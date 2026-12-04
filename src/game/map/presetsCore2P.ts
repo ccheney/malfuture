@@ -5,7 +5,7 @@
 import { clamp, lerp, smoothstep } from '../../engine/math.js';
 import { BIOME, fbm2D, paintDisk, type LegacyMapContext } from './constants.js';
 import { paintAsphaltPolyline } from './roadsAndUrban.js';
-import { paintSeepStream } from './terrainSculpting.js';
+import { paintCliffMesa, paintFordCrossing, paintSeepStream, paintWaterBay } from './terrainSculpting.js';
 
 export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
   const { id, seed, GS, GC, heights, biomes, moisture, walkGrid, buildGrid, seepNodes, salvageNodes } = ctx;
@@ -15,8 +15,9 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
     for (let tz = 0; tz < GS; tz++) {
       for (let tx = 0; tx < GS; tx++) {
         const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        heights[idx] = (n - 0.5) * 0.55;
+        const n = fbm2D(tx * 0.052, tz * 0.052, seed);
+        const ridge = fbm2D(tx * 0.095, tz * 0.095, seed + 17) - 0.5;
+        heights[idx] = (n - 0.5) * 0.65 + ridge * 0.25;
         biomes[idx] = BIOME.DIRT;
       }
     }
@@ -45,6 +46,12 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
         }
       }
     }
+
+    // Symmetrical navigable waterfront cooling basins & shallow fords in NW & SE pockets
+    paintWaterBay(19, 48, 7.5, 5.5, biomes, heights, moisture, walkGrid, buildGrid, seed + 51, GS);
+    paintWaterBay(124, 95, 7.5, 5.5, biomes, heights, moisture, walkGrid, buildGrid, seed + 59, GS);
+    paintFordCrossing(16, 48, 23, 48, 2.0, biomes, heights, moisture, walkGrid, buildGrid, -0.22, GS);
+    paintFordCrossing(120, 95, 127, 95, 2.0, biomes, heights, moisture, walkGrid, buildGrid, -0.22, GS);
 
     // Acid-seep side streams visible near SW & NE expansions
     paintSeepStream(
@@ -239,7 +246,30 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       }
     }
 
-    // Flanking scenic terraced rock mesas
+    // Perimeter sector-edge highway spurs (for clean Sector Edge Blast Portals)
+    const rustEdgeSpurs = [
+      [
+        [64, 122],
+        [68, 141],
+      ],
+      [
+        [79, 21],
+        [75, 2],
+      ],
+      [
+        [28, 92],
+        [2, 82],
+      ],
+      [
+        [115, 51],
+        [141, 61],
+      ],
+    ];
+    for (const spur of rustEdgeSpurs) {
+      paintAsphaltPolyline(spur, 1.05, biomes, heights, walkGrid, buildGrid, 0.08, GS);
+    }
+
+    // Flanking scenic terraced rock mesas & canyon ridges with open valley passes
     const rockRidges = [
       [10, 68, 5.2],
       [133, 75, 5.2],
@@ -251,19 +281,10 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       [99, 81, 3.6],
     ];
     for (const [rx, rz, rr] of rockRidges) {
-      for (let tz = Math.floor(rz - rr); tz <= Math.ceil(rz + rr); tz++) {
-        for (let tx = Math.floor(rx - rr); tx <= Math.ceil(rx + rr); tx++) {
-          if (tx < 1 || tx >= GS - 1 || tz < 1 || tz >= GS - 1) continue;
-          if (Math.hypot(tx - rx, tz - rz) <= rr) {
-            const idx = tz * GS + tx;
-            biomes[idx] = BIOME.CLIFF;
-            heights[idx] = 2.6;
-            walkGrid[idx] = 0;
-            buildGrid[idx] = 0;
-          }
-        }
-      }
+      paintCliffMesa(rx, rz, rr, 2.65, biomes, heights, walkGrid, buildGrid, seed + rx + rz, ctx.spawns, GS);
     }
+    paintCliffMesa(52, 22, 4.0, 2.45, biomes, heights, walkGrid, buildGrid, seed + 173, ctx.spawns, GS);
+    paintCliffMesa(91, 121, 4.0, 2.45, biomes, heights, walkGrid, buildGrid, seed + 197, ctx.spawns, GS);
 
     ctx.baseHeight = 2.0;
 
@@ -348,7 +369,7 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
     paintDisk(walkGrid, GC, GC, 13.0, 1, GS);
     paintDisk(buildGrid, GC, GC, 13.0, 0, GS);
 
-    // Outer megacity canyon cliff rims behind SW/NE flanks
+    // Outer megacity canyon cliff rims behind SW/NE flanks + sculpted valley flank ridges
     const cliffBanks = [
       [3, 110, 6, 139],
       [6, 137, 34, 140],
@@ -366,6 +387,14 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
         }
       }
     }
+    paintCliffMesa(44, 13, 4.4, 2.3, biomes, heights, walkGrid, buildGrid, seed + 211, ctx.spawns, GS);
+    paintCliffMesa(99, 130, 4.4, 2.3, biomes, heights, walkGrid, buildGrid, seed + 223, ctx.spawns, GS);
+
+    // Navigable outer waterfront shipping basins & shallow fords
+    paintWaterBay(11, 70, 5.5, 6.0, biomes, heights, moisture, walkGrid, buildGrid, seed + 233, GS);
+    paintWaterBay(132, 73, 5.5, 6.0, biomes, heights, moisture, walkGrid, buildGrid, seed + 241, GS);
+    paintFordCrossing(11, 66, 11, 75, 1.9, biomes, heights, moisture, walkGrid, buildGrid, -0.22, GS);
+    paintFordCrossing(132, 68, 132, 77, 1.9, biomes, heights, moisture, walkGrid, buildGrid, -0.22, GS);
 
     // 4 wide industrial highway causeways across the chasm + arterial ring roads
     const bridges = [
@@ -409,6 +438,22 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
         [48, 22],
         [83, 18],
         [117, 16],
+      ],
+      [
+        [20, 82],
+        [2, 82],
+      ],
+      [
+        [123, 62],
+        [141, 62],
+      ],
+      [
+        [60, 125],
+        [60, 141],
+      ],
+      [
+        [83, 18],
+        [83, 2],
       ],
     ];
     for (const road of bridges) {
@@ -585,6 +630,34 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
       GS
     );
 
+    // Perimeter sector-edge arterial spurs
+    for (const spur of [
+      [
+        [22, GC],
+        [2, GC],
+      ],
+      [
+        [121, GC],
+        [141, GC],
+      ],
+      [
+        [GC, 22],
+        [GC, 2],
+      ],
+      [
+        [GC, 121],
+        [GC, 141],
+      ],
+    ]) {
+      paintAsphaltPolyline(spur, 1.05, biomes, heights, walkGrid, buildGrid, 0.35, GS);
+    }
+
+    // Flanking navigable geothermal cooling lagoons & shallow fords
+    paintWaterBay(24, 42, 6.0, 5.0, biomes, heights, moisture, walkGrid, buildGrid, seed + 251, GS);
+    paintWaterBay(119, 101, 6.0, 5.0, biomes, heights, moisture, walkGrid, buildGrid, seed + 257, GS);
+    paintFordCrossing(20, 42, 28, 42, 1.9, biomes, heights, moisture, walkGrid, buildGrid, -0.22, GS);
+    paintFordCrossing(115, 101, 123, 101, 1.9, biomes, heights, moisture, walkGrid, buildGrid, -0.22, GS);
+
     const bankRects = [
       [3, 108, 6, 139],
       [6, 137, 34, 140],
@@ -604,15 +677,16 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
     }
 
     for (const [cx, cz, cr] of [
-      [11, 11, 8.5],
+      [9, 9, 5.8],
       [132, 132, 8.5],
       [52, 52, 3.8],
       [91, 91, 3.8],
+      [54, 18, 4.4],
+      [89, 125, 4.4],
+      [18, 54, 4.4],
+      [125, 89, 4.4],
     ]) {
-      paintDisk(biomes, cx, cz, cr, BIOME.CLIFF, GS);
-      paintDisk(heights, cx, cz, cr, 2.5, GS);
-      paintDisk(walkGrid, cx, cz, cr, 0, GS);
-      paintDisk(buildGrid, cx, cz, cr, 0, GS);
+      paintCliffMesa(cx, cz, cr, 2.5, biomes, heights, walkGrid, buildGrid, seed + cx + cz, ctx.spawns, GS);
     }
 
     ctx.baseHeight = 0.45;

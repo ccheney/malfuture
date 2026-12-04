@@ -46,3 +46,10 @@ void main() {
     `Expected "'tileUv' : undeclared identifier" in error log, got: ${combinedErrors}`
   );
 });
+
+test('terrainCel.frag stays within 11 image samplers and includes procedural crosswalk & wet-curb SSR uniforms', () => {
+  const { TERRAIN_CEL_FS } = shaderExports;
+  const samplerMatches = TERRAIN_CEL_FS.match(/uniform\s+sampler2D\s+/g) || [];
+  assert.ok(samplerMatches.length <= 11, `Expected <= 11 sampler2D uniforms, found ${samplerMatches.length}`);
+  assert.ok(TERRAIN_CEL_FS.includes('uDisableWetCurbSsr'), 'terrainCel.frag must declare uDisableWetCurbSsr');
+});

@@ -228,14 +228,21 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   assert.equal(bridge.isSupported(), true);
   assert.equal(bridge.syncMatchState({ inMatch: true, modalOpen: false }), true);
   assert.equal(bridge.isRegistered(), true);
-  assert.equal(registered.size, 16);
+  assert.equal(registered.size, 17);
   assert.deepEqual(bridge.getRegisteredToolNames(), [...WEBMCP_TOOL_NAMES]);
 
-  // Verify 7 readOnlyHint tools and 9 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
+  // Verify 8 readOnlyHint tools and 9 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
   for (const name of WEBMCP_READONLY_TOOL_NAMES) {
     assert.equal(registered.get(name).tool.annotations?.readOnlyHint, true, `${name} must have readOnlyHint: true`);
   }
+  assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 8);
   assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 9);
+
+  const geoRes = JSON.parse(await registered.get('get_sector_geography').tool.execute({}));
+  assert.equal(geoRes.ok, true);
+  assert.ok(Array.isArray(geoRes.urbanDistricts) && Array.isArray(geoRes.bridges));
+  assert.ok(Array.isArray(geoRes.tunnels) && Array.isArray(geoRes.edgePortals));
+  assert.ok(Array.isArray(geoRes.vignettes) && geoRes.hazards);
   assert.equal(registered.get('sell_building').tool.annotations?.consequentialHint, true);
   assert.equal(registered.get('trigger_superweapon').tool.annotations?.consequentialHint, true);
   assert.equal(registered.get('surrender').tool.annotations?.consequentialHint, true);
@@ -406,10 +413,10 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   bridge.syncMatchState({ inMatch: true, modalOpen: true });
   assert.equal(bridge.isRegistered(), false);
   assert.equal(registered.size, 0);
-  assert.equal(abortedSignals.length, 16);
+  assert.equal(abortedSignals.length, 17);
 
   bridge.syncMatchState({ inMatch: true, modalOpen: false });
-  assert.equal(registered.size, 16);
+  assert.equal(registered.size, 17);
   bridge.setEnabled(false);
   assert.equal(registered.size, 0);
   bridge.destroy();

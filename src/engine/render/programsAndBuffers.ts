@@ -7,6 +7,7 @@ import type { BuildingState, FactionDef, SimulationLike, TeamState, UnitState } 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
+import { WAVE6_LIGHT_EMITTERS, WAVE6_NON_SHADOW_PROPS } from '../../assets/cityPropsWave6.js';
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
@@ -219,6 +220,9 @@ export interface PerfReliefOptions {
   shadowSkip?: number;
   trimAmbientFx?: boolean;
   ambientTrafficScale?: number | null;
+  signageIntervalMs?: number | null;
+  maxEnvLights?: number | null;
+  enableWetCurbSsr?: boolean;
 }
 
 export interface GraphicsOptions {
@@ -566,6 +570,13 @@ export interface RenderMapLike {
   getHeightAtWorld?: (wx: number, wz: number) => number;
   worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
   geoVents?: Array<Record<string, any>>;
+  tunnels?: Array<Record<string, any>>;
+  edgePortals?: Array<Record<string, any>>;
+  ambientEmitters?: Array<Record<string, any>>;
+  waterfalls?: Array<Record<string, any>>;
+  sluices?: Array<Record<string, any>>;
+  sluiceGates?: Array<Record<string, any>>;
+  vignettes?: Array<Record<string, any>>;
 }
 
 export interface RenderFogLike {
@@ -1143,6 +1154,29 @@ export interface RendererContext {
   _randP: () => number;
   _randRange: (min: number, max: number) => number;
   _pushParticle: (p: PooledParticle) => void;
+  _emitPooledParticle: (
+    kind: string,
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    size: number,
+    endSize: number,
+    maxLife: number,
+    gravity: number,
+    drag: number,
+    bounce: number,
+    rot: number,
+    vrot: number,
+    r: number,
+    g: number,
+    b: number,
+    emissive: number,
+    alpha: number,
+    fxMode: number
+  ) => void;
   _spawnBlastParticles: (fx: BlastEffectLike, profile: string) => void;
   _renderPooledParticles: (sim: RenderSimulationLike | null | undefined, camera: CameraLike) => void;
   _drawWeatherParticles: (sim: RenderSimulationLike | null | undefined, camera: CameraLike, time: number) => void;
@@ -1371,6 +1405,25 @@ export const NON_BUILDING_PROP_TYPES = new Set<string>([
 export const isCityBuildingProp = (type: string | null | undefined): boolean =>
   Boolean(type && !NON_BUILDING_PROP_TYPES.has(type));
 
+export const NON_SHADOW_PROP_TYPES = new Set<string>([
+  'bushMoss',
+  'sporeFern',
+  'acidIslet',
+  'cyberCrateCluster',
+  ...WAVE6_NON_SHADOW_PROPS,
+]);
+
+export function registerNonShadowPropTypes(types: Iterable<string>): void {
+  for (const type of types) {
+    if (typeof type === 'string' && type.length > 0) {
+      NON_SHADOW_PROP_TYPES.add(type);
+    }
+  }
+}
+
+export const isShadowCastingProp = (type: string | null | undefined): boolean =>
+  Boolean(type && !NON_SHADOW_PROP_TYPES.has(type));
+
 // AoE4-style unit-to-building visual scaling on the battlefield (sidebar UI icons keep 1.0x)
 export const UNIT_VISUAL_SCALE: Record<string, number> = {
   droid: 0.54,
@@ -1510,7 +1563,7 @@ const STYLE_NEONS: ReadonlyArray<readonly [number, number, number, number, numbe
   [0.95, 0.18, 0.24, 0.34, 0.72, 1.0], // 9: Stealth Blacknet
 ];
 
-interface CityGlowSpec {
+export interface CityGlowSpec {
   r: number;
   g: number;
   b: number;
@@ -1519,8 +1572,11 @@ interface CityGlowSpec {
   y?: number;
 }
 
+export { WAVE6_LIGHT_EMITTERS };
+
 const STATIC_CITY_GLOW_SPECS: Record<string, CityGlowSpec> = {
   ...WAVE5_LIGHT_EMITTERS,
+  ...WAVE6_LIGHT_EMITTERS,
   megaTower: { r: 0.28, g: 0.9, b: 1.0, intensity: 1.25 },
   cyberSpire: { r: 0.96, g: 0.28, b: 0.78, intensity: 1.35 },
   holoMall: { r: 0.34, g: 0.88, b: 1.0, intensity: 1.15 },

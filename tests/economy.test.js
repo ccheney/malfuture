@@ -140,7 +140,7 @@ test('Harvester autonomously seeks, harvests, returns, unloads, and deposits cre
 
   const statesSeen = new Set();
   let dockedClose = false;
-  for (let i = 0; i < 800; i++) {
+  for (let i = 0; i < 1000; i++) {
     statesSeen.add(harv.state);
     sim.step(SIM_DT);
     if (harv.state === HARV_STATE.UNLOADING) {

@@ -3,12 +3,14 @@
  * directional shadow map frustum, common lighting uniform binding, and shadow depth pass.
  */
 
-import { clamp, lerp, Mat4, Vec3 } from '../math.js';
+import { TILE_SIZE, clamp, lerp, Mat4, Vec3 } from '../math.js';
 import { PALETTE, getTeamColor } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import {
   SHADOW_RES,
   MAX_POINT_LIGHTS,
+  NON_SHADOW_PROP_TYPES,
+  WAVE6_LIGHT_EMITTERS,
   getFactionColors,
   type CameraLike,
   type FactionColorSet,
@@ -32,13 +34,54 @@ interface PointLightCandidate {
   d2: number;
 }
 
-interface CityLightSpec {
+export interface CityLightSpec {
   r: number;
   g: number;
   b: number;
   rad: number;
   y: number;
   intensity: number;
+}
+
+interface AmbientEmitterLike {
+  x?: number;
+  y?: number;
+  z?: number;
+  tx?: number;
+  tz?: number;
+  r?: number;
+  g?: number;
+  b?: number;
+  color?: readonly [number, number, number] | number[];
+  rad?: number;
+  radius?: number;
+  intensity?: number;
+  kind?: string;
+}
+
+const PROP_LIGHT_EMITTERS: Record<string, CityLightSpec> = {
+  ...WAVE5_LIGHT_EMITTERS,
+  ...WAVE6_LIGHT_EMITTERS,
+  streetLamp: { r: 1.0, g: 0.78, b: 0.38, rad: 10.5, y: 2.3, intensity: 0.82 },
+  holoBillboard: { r: 0.3, g: 0.94, b: 1.0, rad: 10.5, y: 2.2, intensity: 0.78 },
+  neonBillboardStack: { r: 1.0, g: 0.42, b: 0.78, rad: 12.0, y: 3.0, intensity: 0.85 },
+  holoMall: { r: 0.34, g: 0.88, b: 1.0, rad: 13.0, y: 3.0, intensity: 0.75 },
+  vertSignTower: { r: 1.0, g: 0.56, b: 0.24, rad: 12.5, y: 3.6, intensity: 0.76 },
+  nightMarketBazaar: { r: 1.0, g: 0.72, b: 0.26, rad: 11.5, y: 1.6, intensity: 0.88 },
+  holoMonument: { r: 0.32, g: 0.94, b: 1.0, rad: 11.5, y: 2.5, intensity: 0.8 },
+  ramenArcade: { r: 1.0, g: 0.62, b: 0.25, rad: 11.0, y: 1.8, intensity: 0.8 },
+  transitArcade: { r: 0.35, g: 0.88, b: 1.0, rad: 11.5, y: 2.0, intensity: 0.76 },
+};
+
+/**
+ * Register or override static prop point-light emitter specs (extensible for Wave 6+ props).
+ */
+export function registerPropLightEmitters(emitters: Record<string, CityLightSpec>): void {
+  for (const [key, spec] of Object.entries(emitters)) {
+    if (key && spec) {
+      PROP_LIGHT_EMITTERS[key] = spec;
+    }
+  }
 }
 
 interface CityLightCandidate extends CityLightSpec {
@@ -321,26 +364,14 @@ export const lightingMethods = {
       pushLight(ol.x, ol.y, ol.z, ol.rad, ol.r, ol.g, ol.b, ol.int * nightBoost);
     }
 
-    // Priority 4: Glowing city architecture, street lamps & neon bazaars
+    // Priority 4: Glowing city architecture, Wave 6 props, ambientEmitters, tunnels & edge portals
     const cityPropLights: CityLightCandidate[] = [];
     const sProps = this.staticProps || [];
-    const CITY_LIGHT_SPECS: Record<string, CityLightSpec> = {
-      ...WAVE5_LIGHT_EMITTERS,
-      streetLamp: { r: 1.0, g: 0.78, b: 0.38, rad: 10.5, y: 2.3, intensity: 0.82 },
-      holoBillboard: { r: 0.3, g: 0.94, b: 1.0, rad: 10.5, y: 2.2, intensity: 0.78 },
-      neonBillboardStack: { r: 1.0, g: 0.42, b: 0.78, rad: 12.0, y: 3.0, intensity: 0.85 },
-      holoMall: { r: 0.34, g: 0.88, b: 1.0, rad: 13.0, y: 3.0, intensity: 0.75 },
-      vertSignTower: { r: 1.0, g: 0.56, b: 0.24, rad: 12.5, y: 3.6, intensity: 0.76 },
-      nightMarketBazaar: { r: 1.0, g: 0.72, b: 0.26, rad: 11.5, y: 1.6, intensity: 0.88 },
-      holoMonument: { r: 0.32, g: 0.94, b: 1.0, rad: 11.5, y: 2.5, intensity: 0.8 },
-      ramenArcade: { r: 1.0, g: 0.62, b: 0.25, rad: 11.0, y: 1.8, intensity: 0.8 },
-      transitArcade: { r: 0.35, g: 0.88, b: 1.0, rad: 11.5, y: 2.0, intensity: 0.76 },
-    };
     const pStride = Math.max(1, Math.floor(sProps.length / 420));
-    for (let i = 0; i < sProps.length && cityPropLights.length < 40; i += pStride) {
+    for (let i = 0; i < sProps.length && cityPropLights.length < 48; i += pStride) {
       const p = sProps[i];
       if (!p || p.state === 'destroyed') continue;
-      const spec = CITY_LIGHT_SPECS[p.type];
+      const spec = PROP_LIGHT_EMITTERS[p.type];
       if (!spec) continue;
       const px = p.x ?? 0;
       const pz = p.z ?? 0;
@@ -349,10 +380,114 @@ export const lightingMethods = {
       if (!this._isWorldVisible(sim, px, pz)) continue;
       cityPropLights.push({ ...spec, x: px, y: (p.y ?? 0) + spec.y, z: pz, d2 });
     }
+
+    const activeMap = sim?.map || this.map;
+    const ambientEmitters = (activeMap as { ambientEmitters?: AmbientEmitterLike[] } | null | undefined)
+      ?.ambientEmitters;
+    if (Array.isArray(ambientEmitters)) {
+      for (let i = 0; i < ambientEmitters.length && cityPropLights.length < 64; i++) {
+        const ae = ambientEmitters[i];
+        if (!ae) continue;
+        const ax = ae.x ?? (ae.tx !== undefined ? (ae.tx + 0.5) * TILE_SIZE : undefined);
+        const az = ae.z ?? (ae.tz !== undefined ? (ae.tz + 0.5) * TILE_SIZE : undefined);
+        if (ax === undefined || az === undefined || !Number.isFinite(ax) || !Number.isFinite(az)) continue;
+        const d2 = (ax - cx) * (ax - cx) + (az - cz) * (az - cz);
+        if (d2 > 48 * 48) continue;
+        if (!this._isWorldVisible(sim, ax, az)) continue;
+        const warm = ae.kind === 'warm' || ae.kind === 'flare' || ae.kind === 'beacon';
+        const r = ae.color?.[0] ?? ae.r ?? (warm ? 1.0 : 0.28);
+        const g = ae.color?.[1] ?? ae.g ?? (warm ? 0.62 : 0.92);
+        const b = ae.color?.[2] ?? ae.b ?? (warm ? 0.22 : 1.0);
+        const ay = ae.y ?? this.sampleTerrainHeight(ax, az) + 1.8;
+        cityPropLights.push({
+          x: ax,
+          y: ay,
+          z: az,
+          r,
+          g,
+          b,
+          rad: ae.rad ?? ae.radius ?? 10.5,
+          intensity: ae.intensity ?? 0.78,
+          d2,
+        });
+      }
+    }
+
+    const tunnels = activeMap?.tunnels;
+    if (Array.isArray(tunnels)) {
+      for (let i = 0; i < tunnels.length && cityPropLights.length < 72; i++) {
+        const tun = tunnels[i];
+        if (!tun) continue;
+        const endpoints: Array<[number | undefined, number | undefined]> = [
+          [
+            typeof tun.ax === 'number' ? (tun.ax + 0.5) * TILE_SIZE : undefined,
+            typeof tun.az === 'number' ? (tun.az + 0.5) * TILE_SIZE : undefined,
+          ],
+          [
+            typeof tun.bx === 'number' ? (tun.bx + 0.5) * TILE_SIZE : undefined,
+            typeof tun.bz === 'number' ? (tun.bz + 0.5) * TILE_SIZE : undefined,
+          ],
+        ];
+        for (let e = 0; e < endpoints.length; e++) {
+          const [ex, ez] = endpoints[e];
+          if (ex === undefined || ez === undefined || !Number.isFinite(ex) || !Number.isFinite(ez)) continue;
+          const d2 = (ex - cx) * (ex - cx) + (ez - cz) * (ez - cz);
+          if (d2 > 48 * 48) continue;
+          if (!this._isWorldVisible(sim, ex, ez)) continue;
+          const ey = this.sampleTerrainHeight(ex, ez) + 2.4;
+          cityPropLights.push({
+            x: ex,
+            y: ey,
+            z: ez,
+            r: 1.0,
+            g: 0.6,
+            b: 0.2,
+            rad: 10.5,
+            intensity: 0.76,
+            d2,
+          });
+        }
+      }
+    }
+
+    const edgePortals = activeMap?.edgePortals;
+    if (Array.isArray(edgePortals)) {
+      for (let i = 0; i < edgePortals.length && cityPropLights.length < 80; i++) {
+        const ep = edgePortals[i];
+        if (!ep) continue;
+        const ex = typeof ep.x === 'number' ? ep.x : typeof ep.tx === 'number' ? (ep.tx + 0.5) * TILE_SIZE : undefined;
+        const ez = typeof ep.z === 'number' ? ep.z : typeof ep.tz === 'number' ? (ep.tz + 0.5) * TILE_SIZE : undefined;
+        if (ex === undefined || ez === undefined || !Number.isFinite(ex) || !Number.isFinite(ez)) continue;
+        const d2 = (ex - cx) * (ex - cx) + (ez - cz) * (ez - cz);
+        if (d2 > 48 * 48) continue;
+        if (!this._isWorldVisible(sim, ex, ez)) continue;
+        const ey = this.sampleTerrainHeight(ex, ez) + 2.5;
+        cityPropLights.push({
+          x: ex,
+          y: ey,
+          z: ez,
+          r: 0.36,
+          g: 0.88,
+          b: 1.0,
+          rad: 11.5,
+          intensity: 0.82,
+          d2,
+        });
+      }
+    }
+
+    const rawMaxEnvLights = this.perfRelief?.maxEnvLights;
+    const maxEnvLights =
+      rawMaxEnvLights !== null && rawMaxEnvLights !== undefined && Number.isFinite(rawMaxEnvLights)
+        ? Math.max(0, Math.floor(rawMaxEnvLights))
+        : 14;
+
     cityPropLights.sort((a, b) => a.d2 - b.d2);
-    for (let i = 0; i < cityPropLights.length && count < MAX_POINT_LIGHTS - 4; i++) {
+    let envLightsAdded = 0;
+    for (let i = 0; i < cityPropLights.length && envLightsAdded < maxEnvLights && count < MAX_POINT_LIGHTS - 4; i++) {
       const cl = cityPropLights[i];
       pushLight(cl.x, cl.y, cl.z, cl.rad, cl.r, cl.g, cl.b, cl.intensity * nightBoost);
+      envLightsAdded++;
     }
 
     // Priority 5: Brightest crystal clusters closest to camera target
@@ -510,6 +645,9 @@ export const lightingMethods = {
     if (u.uAcidLevelOffset) gl.uniform1f(u.uAcidLevelOffset, this._envUniforms.acidLevelOffset || 0);
     if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
     if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+    if (u.uDisableWetCurbSsr) {
+      gl.uniform1f(u.uDisableWetCurbSsr, this.perfRelief?.enableWetCurbSsr === false ? 1.0 : 0.0);
+    }
 
     if (u.uPointLightCount) gl.uniform1i(u.uPointLightCount, this._pointLightCount);
     if (u['uPointLightPosRad[0]'] || u.uPointLightPosRad) {
@@ -600,7 +738,7 @@ export const lightingMethods = {
       for (let i = 0; i < this._propBatches.length; i++) {
         const batch = this._propBatches[i];
         const drawCount = batch.visibleCount ?? batch.count;
-        if (!batch.castShadow || drawCount <= 0) continue;
+        if (!batch.castShadow || NON_SHADOW_PROP_TYPES.has(batch.type) || drawCount <= 0) continue;
         if (iProg._uniforms.uPropHeightScale) {
           gl.uniform1f(iProg._uniforms.uPropHeightScale, batch.heightScale ?? 1.0);
         }

@@ -49,6 +49,16 @@ export interface ToastEntry {
   createdAt: number;
 }
 
+export interface SectorIntroInfo {
+  sectorName?: string;
+  districtCount?: number;
+  bridgeCount?: number;
+  tunnelCount?: number;
+  edgePortalCount?: number;
+  hazardSummary?: string | null;
+  callsign?: string | null;
+}
+
 interface DoctrineChoiceMeta {
   id: string;
   short: string;
@@ -1402,6 +1412,40 @@ export class HudV2 {
 
   getToasts(): ToastEntry[] {
     return this._toasts.slice();
+  }
+
+  /**
+   * Displays an auto-dismissing tactical Sector Intro Toast on match launch with sector name,
+   * urban district count, bridge/tunnel corridor telemetry, and active hazard summary.
+   */
+  showSectorIntroToast(info: SectorIntroInfo = {}, durationMs = 5400): number {
+    const sector = String(info.sectorName || 'CONTESTED SECTOR')
+      .replace(/[<>&]/g, '')
+      .trim()
+      .toUpperCase();
+    const districts = Math.max(0, Math.round(Number(info.districtCount ?? 0)));
+    const bridges = Math.max(0, Math.round(Number(info.bridgeCount ?? 0)));
+    const tunnels = Math.max(0, Math.round(Number(info.tunnelCount ?? 0)));
+    const portals = Math.max(0, Math.round(Number(info.edgePortalCount ?? 0)));
+    const hazards = String(info.hazardSummary || 'NOMINAL GRID')
+      .replace(/[<>&]/g, '')
+      .trim()
+      .toUpperCase();
+    const callsign = String(info.callsign || '')
+      .replace(/[<>&]/g, '')
+      .trim()
+      .toUpperCase();
+
+    const corridorParts: string[] = [];
+    if (districts > 0) corridorParts.push(`${districts} DISTRICT${districts === 1 ? '' : 'S'}`);
+    if (bridges > 0) corridorParts.push(`${bridges} BRIDGE${bridges === 1 ? '' : 'S'}`);
+    if (tunnels > 0) corridorParts.push(`${tunnels} TUNNEL${tunnels === 1 ? '' : 'S'}`);
+    if (portals > 0) corridorParts.push(`${portals} PORTAL${portals === 1 ? '' : 'S'}`);
+    const corridorLine = corridorParts.length > 0 ? corridorParts.join(' · ') : 'OPEN COMBAT SECTOR';
+
+    const title = callsign ? `SECTOR DEPLOYMENT // ${sector} (${callsign})` : `SECTOR DEPLOYMENT // ${sector}`;
+    const detail = `${corridorLine} — HAZARDS: ${hazards}`;
+    return this.pushToast(title, detail, 'info', clamp(Number(durationMs) || 5400, 2200, 9000));
   }
 
   /**

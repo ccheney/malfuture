@@ -10,7 +10,7 @@ import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE, getTeamColor } from '../../assets/palette.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
-import { getAtlasSlotUv, SIGNAGE_SLOTS_BY_KIND } from '../htmlSignageAtlas.js';
+import { getAtlasSlotUv, getHqSlotIndex, SIGNAGE_SLOTS_BY_KIND } from '../htmlSignageAtlas.js';
 import {
   getFactionColors,
   isCityBuildingProp,
@@ -57,9 +57,30 @@ export interface SignageQuad {
   seed: number;
 }
 
+export interface BuildingSignageLike {
+  id?: number | string;
+  type?: string;
+  team?: number;
+  x?: number;
+  y?: number;
+  z?: number;
+  tx?: number;
+  tz?: number;
+  w?: number;
+  h?: number;
+  yaw?: number;
+  hp?: number;
+  maxHp?: number;
+  hpMax?: number;
+  dead?: boolean;
+  buildProgress?: number;
+  seed?: number;
+}
+
 export interface SignageCollectOptions {
   staticProps?: PropInstanceLike[];
   waystations?: PropInstanceLike[];
+  buildings?: ReadonlyArray<BuildingSignageLike>;
   sim?: RenderSimulationLike | null;
   camBounds?: CullBounds | null;
   camTargetX?: number;
@@ -84,6 +105,7 @@ export interface SignageDrawOptions {
   camera?: CameraLike | null;
   time?: number;
   staticProps?: PropInstanceLike[];
+  buildings?: ReadonlyArray<BuildingSignageLike>;
   camBounds?: CullBounds | null;
   ignoreFog?: boolean;
   isBuildingExplored?:
@@ -189,6 +211,41 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
     { x: -0.619, y: 0.94, z: 1.28, w: 1.04, h: 0.22, yaw: -0.34, slotType: 'marquee' },
     { x: 0.619, y: 0.94, z: 1.28, w: 1.04, h: 0.22, yaw: 0.34, slotType: 'marquee' },
   ],
+
+  // Tier 3 — Wave 6 Infrastructure, Highway, Harbor & Corridor Signage
+  highwayGantrySpan: [
+    { x: 0, y: 3.15, z: 0.36, w: 3.4, h: 0.68, yaw: 0, slotType: 'highway' },
+    { x: 0, y: 3.15, z: -0.36, w: 3.4, h: 0.68, yaw: Math.PI, slotType: 'highway' },
+  ],
+  cantileverSignMast: [{ x: 1.05, y: 2.95, z: 0.24, w: 2.1, h: 0.52, yaw: 0, slotType: 'highway' }],
+  highwayTollBooth: [{ x: 0, y: 2.25, z: 0.95, w: 2.4, h: 0.42, yaw: 0, slotType: 'toll' }],
+  neonLanternArch: [{ x: 0, y: 2.55, z: 0.26, w: 1.65, h: 0.36, yaw: 0, slotType: 'marquee' }],
+  hologramProjectorPad: [
+    { x: 0, y: 1.45, z: 0.18, w: 1.35, h: 0.72, yaw: 0, slotType: 'news' },
+    { x: 0, y: 1.45, z: -0.18, w: 1.35, h: 0.72, yaw: Math.PI, slotType: 'news' },
+  ],
+  fuelCanopyBay: [{ x: 0, y: 2.1, z: 1.45, w: 2.8, h: 0.48, yaw: 0, slotType: 'fuel' }],
+  vendingKioskRow: [{ x: 0, y: 1.15, z: 0.58, w: 1.85, h: 0.32, yaw: 0, slotType: 'marquee' }],
+  harborBeaconLighthouse: [{ x: 0, y: 3.7, z: 0.62, w: 1.1, h: 0.44, yaw: 0, slotType: 'harbor' }],
+  tunnelPortalArch: [{ x: 0, y: 2.8, z: 0.92, w: 2.6, h: 0.52, yaw: 0, slotType: 'tunnel' }],
+  sectorEdgeBlastPortal: [{ x: 0, y: 3.25, z: 0.88, w: 2.85, h: 0.58, yaw: 0, slotType: 'portal' }],
+};
+
+/**
+ * World-space signage mounts anchored onto player-built structures.
+ * Yard slots dynamically resolve to `getHqSlotIndex(building.team)` so each multiplayer
+ * commander displays their own scrubbed callsign marquee on their HQ.
+ */
+export const BUILDING_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
+  yard: [
+    { x: 0, y: 2.25, z: 2.38, w: 2.75, h: 0.92, yaw: 0, slotType: 'hq' },
+    { x: -2.38, y: 2.45, z: 0, w: 2.35, h: 0.82, yaw: -Math.PI * 0.5, slotType: 'hq' },
+  ],
+  refinery: [{ x: 0, y: 1.95, z: 1.78, w: 2.15, h: 0.78, yaw: 0, slotType: 'refinery' }],
+  superweapon: [
+    { x: 0, y: 2.85, z: 2.18, w: 2.25, h: 0.84, yaw: 0, slotType: 'superweapon' },
+    { x: -2.18, y: 2.85, z: 0, w: 2.05, h: 0.76, yaw: -Math.PI * 0.5, slotType: 'superweapon' },
+  ],
 };
 
 function selectSlotIndex(slotType: string, seedInt: number): number {
@@ -292,6 +349,7 @@ function getInfluenceTint(sim: RenderSimulationLike | null | undefined, wx: numb
 export function collectVisibleSignageQuads({
   staticProps = [],
   waystations = [],
+  buildings = [],
   sim = null,
   camBounds = null,
   camTargetX = 0,
@@ -422,6 +480,96 @@ export function collectVisibleSignageQuads({
 
   emitFromList(staticProps, false);
   emitFromList(waystations, true);
+
+  if (Array.isArray(buildings) && buildings.length > 0) {
+    for (let i = 0; i < buildings.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
+      const b = buildings[i];
+      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0)) continue;
+      if ((b.buildProgress ?? 1) < 0.98) continue;
+      const bType = typeof b.type === 'string' ? b.type : '';
+      const mounts = BUILDING_SIGNAGE_MOUNTS[bType];
+      if (!mounts || mounts.length === 0) continue;
+
+      const wx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
+      const wz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
+
+      if (camBounds) {
+        if (wx + 8 < camBounds.minX || wx - 8 > camBounds.maxX || wz + 8 < camBounds.minZ || wz - 8 > camBounds.maxZ) {
+          continue;
+        }
+      }
+      const dx = wx - camTargetX;
+      const dz = wz - camTargetZ;
+      if (dx * dx + dz * dz > maxD2) continue;
+
+      if (!ignoreFog && sim?.fog) {
+        const explored =
+          typeof isBuildingExplored === 'function'
+            ? isBuildingExplored(
+                sim,
+                b.tx ?? Math.floor(wx / TILE_SIZE),
+                b.tz ?? Math.floor(wz / TILE_SIZE),
+                b.w ?? 2,
+                b.h ?? 2
+              )
+            : isExplored(wx, wz);
+        if (!explored) continue;
+      }
+
+      const wy =
+        typeof b.y === 'number' && Number.isFinite(b.y)
+          ? b.y
+          : typeof sampleTerrainHeight === 'function'
+            ? sampleTerrainHeight(wx, wz)
+            : (sim?.map?.getHeightAtWorld?.(wx, wz) ?? sim?.map?.getHeightAt?.(wx, wz) ?? 0);
+      const yaw = b.yaw ?? 0;
+      const cosP = Math.cos(yaw);
+      const sinP = Math.sin(yaw);
+
+      const maxHp = b.maxHp ?? b.hpMax ?? 0;
+      const hpRatio = maxHp > 0 && b.hp !== undefined ? clamp(b.hp / maxHp, 0, 1) : 1.0;
+      const glitchAmt = hpRatio < 0.6 ? clamp((0.6 - hpRatio) / 0.6, 0.18, 1.0) : 0.0;
+      const teamId = typeof b.team === 'number' ? b.team : 0;
+      const tint = resolveTeamInfluenceTint(sim, teamId);
+      const seedBase = Math.round((b.seed ?? (typeof b.id === 'number' ? b.id : i) * 11 + wx * 0.25 + wz * 0.45) * 10);
+
+      for (let m = 0; m < mounts.length && quads.length < MAX_SIGNAGE_QUADS; m++) {
+        const mt = mounts[m];
+        const slotIndex = mt.slotType === 'hq' ? getHqSlotIndex(teamId) : selectSlotIndex(mt.slotType, seedBase + m);
+        const uv = getAtlasSlotUv(slotIndex) as [number, number, number, number];
+
+        const cx = wx + mt.x * cosP + mt.z * sinP;
+        const cy = wy + mt.y;
+        const cz = wz - mt.x * sinP + mt.z * cosP;
+
+        const mYaw = mt.yaw || 0;
+        const cosM = Math.cos(mYaw);
+        const sinM = Math.sin(mYaw);
+        const rx = cosM * cosP + -sinM * sinP;
+        const rz = -cosM * sinP + -sinM * cosP;
+        const nx = sinM * cosP + cosM * sinP;
+        const nz = -sinM * sinP + cosM * cosP;
+
+        quads.push({
+          cx,
+          cy,
+          cz,
+          rx,
+          rz,
+          nx,
+          nz,
+          hw: mt.w * 0.5,
+          hh: mt.h * 0.5,
+          uv,
+          tint,
+          glitchAmt,
+          emissive: bType === 'yard' ? 1.45 : 1.32,
+          seed: (seedBase + m) * 0.17,
+        });
+      }
+    }
+  }
+
   return quads;
 }
 
@@ -446,6 +594,10 @@ export class SignagePass {
   /**
    * Build and submit 1 batched draw call into the active MRT G-Buffer.
    */
+  collect(opts: SignageCollectOptions): SignageQuad[] {
+    return collectVisibleSignageQuads(opts);
+  }
+
   draw({
     program,
     atlas,
@@ -453,6 +605,7 @@ export class SignagePass {
     camera,
     time = 0,
     staticProps,
+    buildings,
     camBounds,
     ignoreFog = false,
     isBuildingExplored = null,
@@ -474,9 +627,10 @@ export class SignagePass {
       sim?.waystations ||
       sim?.map?.waystations ||
       [];
-    const quads = collectVisibleSignageQuads({
+    const quads = this.collect({
       staticProps,
       waystations,
+      buildings: buildings ?? (sim?.buildings as BuildingSignageLike[] | undefined) ?? [],
       sim,
       camBounds,
       camTargetX: camera?.targetX ?? 0,

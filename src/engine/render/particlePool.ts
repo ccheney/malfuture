@@ -20,6 +20,81 @@ interface SmokeEmitterItem {
   smokeUntil?: number;
 }
 
+interface GeoVentEmitterItem {
+  x?: number;
+  wx?: number;
+  y?: number;
+  z?: number;
+  wz?: number;
+  tx?: number;
+  tz?: number;
+  tapped?: boolean;
+}
+
+const _colScratch: [number, number, number] = [0, 0, 0];
+const _q0: [number, number, number] = [0, 0, 0];
+const _q1: [number, number, number] = [0, 0, 0];
+const _q2: [number, number, number] = [0, 0, 0];
+const _q3: [number, number, number] = [0, 0, 0];
+const _freeParticleSlots: PooledParticle[] = [];
+const _ambientAccumByCtx = new WeakMap<object, number>();
+
+function recycleParticleSlot(p: PooledParticle | undefined): void {
+  if (p && _freeParticleSlots.length < MAX_PARTICLES) {
+    _freeParticleSlots.push(p);
+  }
+}
+
+function assignParticle(
+  target: PooledParticle,
+  kind: string,
+  x: number,
+  y: number,
+  z: number,
+  vx: number,
+  vy: number,
+  vz: number,
+  size: number,
+  endSize: number,
+  life: number,
+  maxLife: number,
+  gravity: number,
+  drag: number,
+  bounce: number,
+  rot: number,
+  vrot: number,
+  r: number,
+  g: number,
+  b: number,
+  emissive: number,
+  alpha: number,
+  fxMode: number
+): PooledParticle {
+  target.kind = kind;
+  target.x = x;
+  target.y = y;
+  target.z = z;
+  target.vx = vx;
+  target.vy = vy;
+  target.vz = vz;
+  target.size = size;
+  target.endSize = endSize;
+  target.life = life;
+  target.maxLife = maxLife;
+  target.gravity = gravity;
+  target.drag = drag;
+  target.bounce = bounce;
+  target.rot = rot;
+  target.vrot = vrot;
+  target.r = r;
+  target.g = g;
+  target.b = b;
+  target.emissive = emissive;
+  target.alpha = alpha;
+  target.fxMode = fxMode;
+  return target;
+}
+
 export const particlePoolMethods = {
   _randP(this: RendererContext): number {
     let x = this._particleRng | 0;
@@ -44,7 +119,98 @@ export const particlePoolMethods = {
       this._particles.push(p);
     } else {
       const idx = this._particleCursor % cap;
+      recycleParticleSlot(this._particles[idx]);
       this._particles[idx] = p;
+      this._particleCursor = (idx + 1) % cap;
+    }
+  },
+
+  _emitPooledParticle(
+    this: RendererContext,
+    kind: string,
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    size: number,
+    endSize: number,
+    maxLife: number,
+    gravity: number,
+    drag: number,
+    bounce: number,
+    rot: number,
+    vrot: number,
+    r: number,
+    g: number,
+    b: number,
+    emissive: number,
+    alpha: number,
+    fxMode: number
+  ): void {
+    const rawCap = this.perfRelief?.maxParticles;
+    const cap =
+      rawCap !== null && rawCap !== undefined && Number.isFinite(rawCap)
+        ? clamp(Math.floor(rawCap), 1, MAX_PARTICLES)
+        : MAX_PARTICLES;
+    if (this._particles.length < cap) {
+      const slot = _freeParticleSlots.pop() || ({} as PooledParticle);
+      assignParticle(
+        slot,
+        kind,
+        x,
+        y,
+        z,
+        vx,
+        vy,
+        vz,
+        size,
+        endSize,
+        maxLife,
+        maxLife,
+        gravity,
+        drag,
+        bounce,
+        rot,
+        vrot,
+        r,
+        g,
+        b,
+        emissive,
+        alpha,
+        fxMode
+      );
+      this._particles.push(slot);
+    } else {
+      const idx = this._particleCursor % cap;
+      const slot = this._particles[idx] || _freeParticleSlots.pop() || ({} as PooledParticle);
+      assignParticle(
+        slot,
+        kind,
+        x,
+        y,
+        z,
+        vx,
+        vy,
+        vz,
+        size,
+        endSize,
+        maxLife,
+        maxLife,
+        gravity,
+        drag,
+        bounce,
+        rot,
+        vrot,
+        r,
+        g,
+        b,
+        emissive,
+        alpha,
+        fxMode
+      );
+      this._particles[idx] = slot;
       this._particleCursor = (idx + 1) % cap;
     }
   },
@@ -116,35 +282,201 @@ export const particlePoolMethods = {
           if (this._randP() > 0.38) continue;
           const wy = (item.y !== undefined ? item.y : this.sampleTerrainHeight(wx, wz)) + yOff;
           const maxLife = this._randRange(1.5, 2.3);
-          this._pushParticle({
-            kind: 'smoke',
-            x: wx + this._randRange(-0.35, 0.35),
-            y: wy,
-            z: wz + this._randRange(-0.35, 0.35),
-            vx: this._randRange(-0.35, 0.35),
-            vy: this._randRange(0.95, 1.75),
-            vz: this._randRange(-0.35, 0.35),
-            size: szBase * this._randRange(0.8, 1.2),
-            endSize: szBase * this._randRange(2.4, 3.6),
-            life: maxLife,
+          this._emitPooledParticle(
+            'smoke',
+            wx + this._randRange(-0.35, 0.35),
+            wy,
+            wz + this._randRange(-0.35, 0.35),
+            this._randRange(-0.35, 0.35),
+            this._randRange(0.95, 1.75),
+            this._randRange(-0.35, 0.35),
+            szBase * this._randRange(0.8, 1.2),
+            szBase * this._randRange(2.4, 3.6),
             maxLife,
-            gravity: -0.25,
-            drag: 0.75,
-            bounce: 0.0,
-            rot: 0,
-            vrot: 0,
-            r: 0.2,
-            g: 0.22,
-            b: 0.26,
-            emissive: 0.0,
-            alpha: 0.56,
-            fxMode: 2.0,
-          });
+            -0.25,
+            0.75,
+            0.0,
+            0,
+            0,
+            0.2,
+            0.22,
+            0.26,
+            0.0,
+            0.56,
+            2.0
+          );
           emitted++;
         }
       };
       emitWispFrom(sim?.rubblePiles, 0.42, 0.34, 4);
       emitWispFrom(sim?.wreckage, 0.26, 0.24, 6);
+    }
+
+    // Ambient Wave 6 prop & geothermal steam wisps, flare ember sparks, and cyan holo motes (zero-GC pooled)
+    const rawCap = this.perfRelief?.maxParticles;
+    const poolCap =
+      rawCap !== null && rawCap !== undefined && Number.isFinite(rawCap)
+        ? clamp(Math.floor(rawCap), 1, MAX_PARTICLES)
+        : MAX_PARTICLES;
+    const nextAmbientAccum = (_ambientAccumByCtx.get(this) ?? 0) + dt;
+    if (nextAmbientAccum >= 0.18) {
+      _ambientAccumByCtx.set(this, 0);
+      if (!this.perfRelief?.trimAmbientFx && this._particles.length < Math.min(poolCap, 720)) {
+        const bounds = this._ambientCullBounds;
+        const cMinX = bounds ? bounds.minX : -1e9;
+        const cMaxX = bounds ? bounds.maxX : 1e9;
+        const cMinZ = bounds ? bounds.minZ : -1e9;
+        const cMaxZ = bounds ? bounds.maxZ : 1e9;
+        const sProps = this.staticProps || [];
+        const pStride = Math.max(1, Math.floor(sProps.length / 360));
+        let ambientEmitted = 0;
+
+        for (let i = 0; i < sProps.length && ambientEmitted < 5; i += pStride) {
+          const p = sProps[i];
+          if (!p || p.state === 'destroyed') continue;
+          const pt = p.type;
+          const isFlare = pt === 'industrialFlareStack';
+          const isSteam = pt === 'steamVentGrate';
+          const isHolo =
+            pt === 'hologramProjectorPad' ||
+            pt === 'holoBillboard' ||
+            pt === 'holoMonument' ||
+            pt === 'neonLanternArch';
+          if (!isFlare && !isSteam && !isHolo) continue;
+
+          const wx = p.x ?? 0;
+          const wz = p.z ?? 0;
+          if (wx < cMinX || wx > cMaxX || wz < cMinZ || wz > cMaxZ) continue;
+          if (!this._isWorldVisible(sim, wx, wz)) continue;
+          if (this._randP() > (isFlare ? 0.55 : isSteam ? 0.42 : 0.34)) continue;
+
+          const sc = p.scale ?? 1.0;
+          const gy = p.y !== undefined ? p.y : this.sampleTerrainHeight(wx, wz);
+
+          if (isFlare) {
+            const maxLife = this._randRange(0.75, 1.35);
+            const hot = this._randP() > 0.35;
+            this._emitPooledParticle(
+              'flare_ember',
+              wx + this._randRange(-0.22, 0.22),
+              gy + 4.8 * sc,
+              wz + this._randRange(-0.22, 0.22),
+              this._randRange(-0.85, 0.85),
+              this._randRange(2.4, 4.4),
+              this._randRange(-0.85, 0.85),
+              this._randRange(0.09, 0.16),
+              0.03,
+              maxLife,
+              -0.4,
+              0.9,
+              0.0,
+              this._randRange(0, 6.28),
+              this._randRange(-4, 4),
+              1.0,
+              hot ? 0.72 : 0.46,
+              hot ? 0.24 : 0.12,
+              2.4,
+              0.96,
+              1.0
+            );
+            ambientEmitted++;
+          } else if (isSteam) {
+            const maxLife = this._randRange(1.4, 2.2);
+            this._emitPooledParticle(
+              'steam_wisp',
+              wx + this._randRange(-0.32, 0.32),
+              gy + 0.28 * sc,
+              wz + this._randRange(-0.32, 0.32),
+              this._randRange(-0.28, 0.28),
+              this._randRange(0.85, 1.55),
+              this._randRange(-0.28, 0.28),
+              0.26 * sc,
+              1.12 * sc,
+              maxLife,
+              -0.32,
+              1.05,
+              0.0,
+              this._randRange(0, 6.28),
+              this._randRange(-0.8, 0.8),
+              0.84,
+              0.9,
+              0.96,
+              0.12,
+              0.34,
+              1.0
+            );
+            ambientEmitted++;
+          } else if (isHolo) {
+            const maxLife = this._randRange(1.1, 1.8);
+            const warmLantern = pt === 'neonLanternArch';
+            this._emitPooledParticle(
+              'holo_mote',
+              wx + this._randRange(-0.55, 0.55) * sc,
+              gy + this._randRange(0.5, 1.9) * sc,
+              wz + this._randRange(-0.55, 0.55) * sc,
+              this._randRange(-0.25, 0.25),
+              this._randRange(0.55, 1.15),
+              this._randRange(-0.25, 0.25),
+              this._randRange(0.08, 0.13),
+              0.04,
+              maxLife,
+              -0.18,
+              1.1,
+              0.0,
+              this._randRange(0, 6.28),
+              this._randRange(-2.5, 2.5),
+              warmLantern ? 1.0 : 0.24,
+              warmLantern ? 0.38 : 0.94,
+              warmLantern ? 0.56 : 1.0,
+              1.85,
+              0.76,
+              1.0
+            );
+            ambientEmitted++;
+          }
+        }
+
+        // Geothermal cracks / vents soft steam wisps
+        const geoVents = (sim?.hazards?.geoVents || sim?.map?.geoVents || []) as GeoVentEmitterItem[];
+        for (let i = 0; i < geoVents.length && ambientEmitted < 7; i++) {
+          const gv = geoVents[i];
+          if (!gv || gv.tapped) continue;
+          const wx = gv.x ?? gv.wx ?? (gv.tx !== undefined ? (gv.tx + 0.5) * 2 : undefined);
+          const wz = gv.z ?? gv.wz ?? (gv.tz !== undefined ? (gv.tz + 0.5) * 2 : undefined);
+          if (wx === undefined || wz === undefined) continue;
+          if (wx < cMinX || wx > cMaxX || wz < cMinZ || wz > cMaxZ) continue;
+          if (!this._isWorldVisible(sim, wx, wz)) continue;
+          if (this._randP() > 0.45) continue;
+          const wy = gv.y !== undefined ? gv.y : this.sampleTerrainHeight(wx, wz);
+          const maxLife = this._randRange(1.5, 2.3);
+          this._emitPooledParticle(
+            'steam_wisp',
+            wx + this._randRange(-0.35, 0.35),
+            wy + 0.35,
+            wz + this._randRange(-0.35, 0.35),
+            this._randRange(-0.3, 0.3),
+            this._randRange(1.0, 1.75),
+            this._randRange(-0.3, 0.3),
+            0.34,
+            1.35,
+            maxLife,
+            -0.35,
+            1.0,
+            0.0,
+            this._randRange(0, 6.28),
+            this._randRange(-0.9, 0.9),
+            0.86,
+            0.91,
+            0.94,
+            0.15,
+            0.36,
+            1.0
+          );
+          ambientEmitted++;
+        }
+      }
+    } else {
+      _ambientAccumByCtx.set(this, nextAmbientAccum);
     }
 
     if (this._particles.length === 0) return;
@@ -154,9 +486,15 @@ export const particlePoolMethods = {
       const p = list[i];
       p.life -= dt;
       if (p.life <= 0) {
+        recycleParticleSlot(p);
         list[i] = list[list.length - 1];
         list.pop();
         continue;
+      }
+
+      if (p.kind === 'ember' || p.kind === 'flare_ember' || p.kind === 'holo_mote' || p.kind === 'shimmer_mote') {
+        p.vx += Math.sin(p.life * 8.5 + p.rot) * 1.35 * dt;
+        p.vz += Math.cos(p.life * 7.2 - p.rot) * 1.35 * dt;
       }
 
       p.vy -= p.gravity * dt;
@@ -223,15 +561,24 @@ export const particlePoolMethods = {
       if (!this._isWorldVisible(sim, p.x, p.z)) continue;
 
       const prog = clamp(1.0 - p.life / Math.max(0.001, p.maxLife), 0, 1);
-      const fade =
-        p.kind === 'smoke' || p.kind === 'fire'
+      const isSteam = p.kind === 'steam' || p.kind === 'steam_wisp';
+      const isEmber = p.kind === 'ember' || p.kind === 'flare_ember';
+      const isHoloMote = p.kind === 'holo_mote' || p.kind === 'shimmer_mote';
+      const fade = isSteam
+        ? clamp(Math.sin(prog * Math.PI) * (1.0 - prog * 0.25), 0, 1)
+        : p.kind === 'smoke' || p.kind === 'fire'
           ? clamp((1.0 - prog) * Math.min(1.0, prog * 5.0 + 0.35), 0, 1)
           : clamp(1.0 - prog * prog, 0, 1);
-      const alpha = clamp(p.alpha * fade, 0, 1);
+      let alpha = clamp(p.alpha * fade, 0, 1);
+      if (isHoloMote) {
+        alpha *= 0.55 + 0.45 * Math.sin(p.life * 14.0 + p.rot);
+      }
       if (alpha < 0.02) continue;
 
       const sz = lerp(p.size, p.endSize, prog);
-      const col: RgbTuple = [p.r, p.g, p.b];
+      _colScratch[0] = p.r;
+      _colScratch[1] = p.g;
+      _colScratch[2] = p.b;
 
       if (p.kind === 'spark' || p.kind === 'arc') {
         const spd = Math.hypot(p.vx, p.vy, p.vz);
@@ -259,17 +606,65 @@ export const particlePoolMethods = {
         const ty = p.y - dirY * streakLen;
         const tz = p.z - dirZ * streakLen;
 
-        this._pushFxQuad(
-          [tx - sx, ty - sy, tz - szVec],
-          [tx + sx, ty + sy, tz + szVec],
-          [p.x + sx, p.y + sy, p.z + szVec],
-          [p.x - sx, p.y - sy, p.z - szVec],
-          col,
-          p.emissive,
-          alpha,
-          0.0,
-          0
-        );
+        _q0[0] = tx - sx;
+        _q0[1] = ty - sy;
+        _q0[2] = tz - szVec;
+        _q1[0] = tx + sx;
+        _q1[1] = ty + sy;
+        _q1[2] = tz + szVec;
+        _q2[0] = p.x + sx;
+        _q2[1] = p.y + sy;
+        _q2[2] = p.z + szVec;
+        _q3[0] = p.x - sx;
+        _q3[1] = p.y - sy;
+        _q3[2] = p.z - szVec;
+
+        this._pushFxQuad(_q0, _q1, _q2, _q3, _colScratch, p.emissive, alpha, 0.0, 0);
+      } else if (isEmber) {
+        const flicker = 0.72 + 0.28 * Math.sin(p.life * 26.0 + p.rot);
+        const spd = Math.hypot(p.vx, p.vy, p.vz);
+        if (spd > 1.0) {
+          const dirX = p.vx / spd;
+          const dirY = p.vy / spd;
+          const dirZ = p.vz / spd;
+          const streakLen = clamp(spd * 0.07, sz * 1.6, 0.85);
+          let sx = dirY * fzCam - dirZ * fyCam;
+          let sy = dirZ * fxCam - dirX * fzCam;
+          let szVec = dirX * fyCam - dirY * fxCam;
+          const sLen = Math.hypot(sx, sy, szVec);
+          if (sLen > 0.001) {
+            sx = (sx / sLen) * sz;
+            sy = (sy / sLen) * sz;
+            szVec = (szVec / sLen) * sz;
+          } else {
+            sx = rx * sz;
+            sy = ry * sz;
+            szVec = rz * sz;
+          }
+          const tx = p.x - dirX * streakLen;
+          const ty = p.y - dirY * streakLen;
+          const tz = p.z - dirZ * streakLen;
+          _q0[0] = tx - sx;
+          _q0[1] = ty - sy;
+          _q0[2] = tz - szVec;
+          _q1[0] = tx + sx;
+          _q1[1] = ty + sy;
+          _q1[2] = tz + szVec;
+          _q2[0] = p.x + sx;
+          _q2[1] = p.y + sy;
+          _q2[2] = p.z + szVec;
+          _q3[0] = p.x - sx;
+          _q3[1] = p.y - sy;
+          _q3[2] = p.z - szVec;
+          this._pushFxQuad(_q0, _q1, _q2, _q3, _colScratch, p.emissive * flicker, alpha, 1.0, 0);
+        } else {
+          this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive * flicker, alpha, 1.0);
+        }
+      } else if (isHoloMote) {
+        const shimmer = 0.72 + 0.28 * Math.sin(p.life * 18.0 + p.rot);
+        this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive * shimmer, alpha, 1.0);
+      } else if (isSteam) {
+        this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive, alpha, 1.0);
       } else if (p.kind === 'debris' || p.kind === 'shard') {
         const c = Math.cos(p.rot);
         const s = Math.sin(p.rot);
@@ -282,19 +677,22 @@ export const particlePoolMethods = {
         const by = (-ry * s + uy * c) * hh;
         const bz = (-rz * s + uz * c) * hh;
 
-        this._pushFxQuad(
-          [p.x - ax - bx, p.y - ay - by, p.z - az - bz],
-          [p.x + ax - bx, p.y + ay - by, p.z + az - bz],
-          [p.x + ax + bx, p.y + ay + by, p.z + az + bz],
-          [p.x - ax + bx, p.y - ay + by, p.z - az + bz],
-          col,
-          p.emissive,
-          alpha,
-          0.0,
-          0
-        );
+        _q0[0] = p.x - ax - bx;
+        _q0[1] = p.y - ay - by;
+        _q0[2] = p.z - az - bz;
+        _q1[0] = p.x + ax - bx;
+        _q1[1] = p.y + ay - by;
+        _q1[2] = p.z + az - bz;
+        _q2[0] = p.x + ax + bx;
+        _q2[1] = p.y + ay + by;
+        _q2[2] = p.z + az + bz;
+        _q3[0] = p.x - ax + bx;
+        _q3[1] = p.y - ay + by;
+        _q3[2] = p.z - az + bz;
+
+        this._pushFxQuad(_q0, _q1, _q2, _q3, _colScratch, p.emissive, alpha, 0.0, 0);
       } else {
-        this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, col, p.emissive, alpha, p.fxMode);
+        this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive, alpha, p.fxMode);
       }
     }
   },

@@ -175,6 +175,33 @@ export interface MapEdgePortal {
   label: string;
 }
 
+export interface AmbientEmitterAnchor {
+  x: number;
+  z: number;
+  kind: 'flare' | 'steam' | 'mist' | 'vent' | 'hologram';
+  intensity?: number;
+  color?: string;
+}
+
+export interface CatenaryLink {
+  x0: number;
+  y0: number;
+  z0: number;
+  x1: number;
+  y1: number;
+  z1: number;
+  sag?: number;
+  kind?: 'power' | 'pipe';
+}
+
+export interface MapVignetteAnchor {
+  kind: string;
+  name: string;
+  cx: number;
+  cz: number;
+  yaw: number;
+}
+
 export interface MapFeatureAnchor extends WorldTilePoint {
   id: string;
 }
@@ -333,6 +360,9 @@ export interface MapDataFields {
   cryoLeaks?: MapHazardAnchor[];
   streetTransformers?: MapHazardAnchor[];
   scrapFields?: ScrapFieldSpec[];
+  ambientEmitters?: AmbientEmitterAnchor[];
+  catenaryLinks?: CatenaryLink[];
+  vignettes?: MapVignetteAnchor[];
   _baseCornerR?: Float32Array;
   _baseCornerG?: Float32Array;
   _baseCornerB?: Float32Array;

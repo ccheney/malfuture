@@ -34,6 +34,7 @@ export const WEBMCP_READONLY_TOOL_NAMES = Object.freeze([
   'get_visible_enemies',
   'get_map_objectives',
   'get_tech_and_build_options',
+  'get_sector_geography',
 ] as const);
 
 export const WEBMCP_ACTION_TOOL_NAMES = Object.freeze([
@@ -74,6 +75,15 @@ export interface WebMcpSimLike extends Omit<
     worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
     getHeightAtWorld?: (wx: number, wz: number) => number;
     geoVents?: Array<Record<string, unknown>>;
+    urbanDistricts?: Array<Record<string, unknown>>;
+    bridges?: Array<Record<string, unknown>>;
+    tunnels?: Array<Record<string, unknown>>;
+    edgePortals?: Array<Record<string, unknown>>;
+    vignettes?: Array<Record<string, unknown>>;
+    stealthParks?: Array<Record<string, unknown>>;
+    cryoLeaks?: Array<Record<string, unknown>>;
+    streetTransformers?: Array<Record<string, unknown>>;
+    collapsibleChokes?: Array<Record<string, unknown>>;
   };
   crystalSim?: {
     amount?: ArrayLike<number>;
@@ -1531,6 +1541,160 @@ export class WebMcpBridge {
       }
     );
 
+    // 7b. get_sector_geography
+    const getSectorGeography = this._wrapTool(
+      {
+        name: 'get_sector_geography',
+        description:
+          'Return active map geography & infrastructure: urbanDistricts, bridges, tunnels, edgePortals, vignettes, and sector hazards.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { readOnlyHint: true },
+      },
+      () => {
+        const { sim } = requireActiveSim();
+        const map = sim.map || {};
+        const fog = sim.fog;
+        const isWorldExplored = (wx: number, wz: number): boolean => {
+          if (!fog) return true;
+          const tile = map.worldToTile?.(wx, wz) || {
+            tx: Math.floor(wx / TILE_SIZE),
+            tz: Math.floor(wz / TILE_SIZE),
+          };
+          if (typeof fog.isVisible === 'function' && fog.isVisible(tile.tx, tile.tz)) return true;
+          if (typeof fog.isExplored === 'function' && fog.isExplored(tile.tx, tile.tz)) return true;
+          return false;
+        };
+
+        const toWorldCoord = (txOrX: unknown, rawX: unknown): number => {
+          if (typeof rawX === 'number' && Number.isFinite(rawX)) return round1(rawX);
+          if (typeof txOrX === 'number' && Number.isFinite(txOrX)) return round1((txOrX + 0.5) * TILE_SIZE);
+          return 0;
+        };
+
+        const urbanDistricts = (Array.isArray(map.urbanDistricts) ? map.urbanDistricts : []).map((d, idx) => {
+          const tx = Number(d.tx ?? 0);
+          const tz = Number(d.tz ?? 0);
+          const tw = Number(d.w ?? d.width ?? 0);
+          const th = Number(d.h ?? d.height ?? 0);
+          const x = toWorldCoord(tx + tw * 0.5 - 0.5, d.x ?? d.wx);
+          const z = toWorldCoord(tz + th * 0.5 - 0.5, d.z ?? d.wz);
+          return {
+            id: d.id ?? `district_${idx}`,
+            name: d.name ?? d.label ?? `District ${idx + 1}`,
+            archetype: d.archetype ?? d.kind ?? d.type ?? 'commercial',
+            x,
+            z,
+            radius: round1(Number(d.radius ?? Math.max(tw, th) * TILE_SIZE * 0.5)),
+            explored: isWorldExplored(x, z),
+          };
+        });
+
+        const liveBridges = Array.isArray(sim.worldMechanics?.bridges) ? sim.worldMechanics.bridges : [];
+        const mapBridges = Array.isArray(map.bridges) ? map.bridges : [];
+        const bridgeList = liveBridges.length > 0 ? liveBridges : mapBridges;
+        const bridges = bridgeList.map((br, idx) => {
+          const b = br as Record<string, unknown>;
+          const x = toWorldCoord(b.tx, b.x ?? b.wx);
+          const z = toWorldCoord(b.tz, b.z ?? b.wz);
+          return {
+            id: b.id ?? `bridge_${idx}`,
+            name: b.name ?? b.label ?? 'Highway Span',
+            state: b.state ?? ((b.hp as number | undefined) === 0 ? 'destroyed' : 'intact'),
+            x,
+            z,
+            x1: typeof b.x1 === 'number' ? round1(b.x1) : undefined,
+            z1: typeof b.z1 === 'number' ? round1(b.z1) : undefined,
+            x2: typeof b.x2 === 'number' ? round1(b.x2) : undefined,
+            z2: typeof b.z2 === 'number' ? round1(b.z2) : undefined,
+            explored: isWorldExplored(x, z),
+          };
+        });
+
+        const tunnels = (Array.isArray(map.tunnels) ? map.tunnels : []).map((tn, idx) => {
+          const x = toWorldCoord(tn.tx, tn.x ?? tn.wx ?? tn.x1);
+          const z = toWorldCoord(tn.tz, tn.z ?? tn.wz ?? tn.z1);
+          return {
+            id: tn.id ?? `tunnel_${idx}`,
+            name: tn.name ?? tn.label ?? 'Sub-Arterial Tunnel',
+            kind: tn.kind ?? tn.type ?? 'tunnel',
+            x,
+            z,
+            x2: typeof tn.x2 === 'number' ? round1(tn.x2) : undefined,
+            z2: typeof tn.z2 === 'number' ? round1(tn.z2) : undefined,
+            explored: isWorldExplored(x, z),
+          };
+        });
+
+        const edgePortals = (Array.isArray(map.edgePortals) ? map.edgePortals : []).map((ep, idx) => {
+          const x = toWorldCoord(ep.tx, ep.x ?? ep.wx);
+          const z = toWorldCoord(ep.tz, ep.z ?? ep.wz);
+          return {
+            id: ep.id ?? `edge_portal_${idx}`,
+            name: ep.name ?? ep.label ?? 'Sector Edge Blast Portal',
+            edge: ep.edge ?? ep.side ?? null,
+            x,
+            z,
+            explored: isWorldExplored(x, z),
+          };
+        });
+
+        const vignettes = (Array.isArray(map.vignettes) ? map.vignettes : []).map((vg, idx) => {
+          const x = toWorldCoord(vg.tx, vg.x ?? vg.wx);
+          const z = toWorldCoord(vg.tz, vg.z ?? vg.wz);
+          return {
+            id: vg.id ?? `vignette_${idx}`,
+            name: vg.name ?? vg.label ?? vg.kind ?? 'Sector Landmark',
+            kind: vg.kind ?? vg.type ?? 'vignette',
+            x,
+            z,
+            explored: isWorldExplored(x, z),
+          };
+        });
+
+        const hz = (sim.hazards || {}) as Record<string, unknown>;
+        const normalizeHazards = (
+          arr: unknown,
+          kind: string
+        ): Array<{ id: unknown; kind: string; x: number; z: number; active: boolean; explored: boolean }> =>
+          (Array.isArray(arr) ? arr : []).map((item, idx) => {
+            const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+            const x = toWorldCoord(rec.tx, rec.x ?? rec.wx);
+            const z = toWorldCoord(rec.tz, rec.z ?? rec.wz);
+            return {
+              id: rec.id ?? `${kind}_${idx}`,
+              kind,
+              x,
+              z,
+              active: rec.active !== false && rec.triggered !== true && rec.collapsed !== true,
+              explored: isWorldExplored(x, z),
+            };
+          });
+
+        const hazards = {
+          activeDisaster: sim.disasters?.activeDisaster?.type ?? null,
+          stealthParks: normalizeHazards(hz.stealthParks ?? map.stealthParks, 'stealth_park'),
+          cryoLeaks: normalizeHazards(hz.cryoLeaks ?? map.cryoLeaks, 'cryo_leak'),
+          streetTransformers: normalizeHazards(
+            hz.transformers ?? hz.streetTransformers ?? map.streetTransformers,
+            'transformer'
+          ),
+          collapsibleChokes: normalizeHazards(hz.collapsibleChokes ?? map.collapsibleChokes, 'choke'),
+        };
+
+        return {
+          ok: true,
+          mapId: map.id || 'unknown',
+          mapName: map.name || map.id || 'Unknown Sector',
+          urbanDistricts,
+          bridges,
+          tunnels,
+          edgePortals,
+          vignettes,
+          hazards,
+        };
+      }
+    );
+
     // 8. train_unit
     const trainUnit = this._wrapTool(
       {
@@ -2098,6 +2262,7 @@ export class WebMcpBridge {
       getVisibleEnemies,
       getMapObjectives,
       getTechAndBuildOptions,
+      getSectorGeography,
       trainUnit,
       placeBuilding,
       issueUnitOrder,

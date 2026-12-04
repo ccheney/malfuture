@@ -14,6 +14,7 @@ import { buildExpansionModels } from './expansionModels.js';
 import { buildWave2Models } from './wave2Models.js';
 import { buildWave4CityProps } from './cityPropsWave4.js';
 import { buildWave5CityProps } from './cityPropsWave5.js';
+import { buildWave6CityProps } from './cityPropsWave6.js';
 import { enhanceBuildingsForWave4Scale } from './buildingScaleWave4.js';
 
 export type Vec3Tuple = [number, number, number];
@@ -1596,6 +1597,7 @@ function buildProps(): ModelMap<CpuMesh> {
     serverVault: makeModel('serverVault', { body: makePart(serverVault) }),
     ...buildWave4CityProps({ MeshBuilder, M, makePart, makeModel }),
     ...buildWave5CityProps({ MeshBuilder, M, makePart, makeModel }),
+    ...buildWave6CityProps({ MeshBuilder, M, makePart, makeModel }),
   };
 }
 

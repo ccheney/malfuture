@@ -4,6 +4,7 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, lerpAngle } from '../../engine/math.js';
 import { BIOME, getSpawnZoneBounds } from '../mapGen.js';
+import { MAX_EFFECTS } from './propsAndCraters.js';
 import type { Simulation } from '../simulation.js';
 
 const CARDINAL_DIRS: ReadonlyArray<[number, number]> = [
@@ -679,6 +680,71 @@ export const cityAmbientMethods = {
 
       c.yaw = Math.atan2(c.vx, c.vz);
       c.bobPhase += dt * (c.panicking ? 15.0 : 8.5);
+    }
+
+    // 4. Deterministic ambient emitters (steam vents, flare stack embers, waterfall mist, tunnel vent wisps)
+    const emitters = (
+      this.map as
+        | { ambientEmitters?: Array<{ x: number; z: number; kind: string; intensity?: number; color?: string }> }
+        | undefined
+    )?.ambientEmitters;
+    if (Array.isArray(emitters) && emitters.length > 0 && Array.isArray(this.effects)) {
+      const ambientCap = Math.max(0, MAX_EFFECTS - 48);
+      if (this.effects.length < ambientCap && (this.tick % 4 === 0 || dt >= 0.2)) {
+        const stride = Math.max(1, Math.ceil(emitters.length / 24));
+        const phase = (this.tick >> 2) % stride;
+        for (let i = phase; i < emitters.length && this.effects.length < ambientCap; i += stride) {
+          const em = emitters[i];
+          if (!em || !Number.isFinite(em.x) || !Number.isFinite(em.z)) continue;
+          const intensity = clamp(em.intensity ?? 1.0, 0.25, 2.0);
+          if (rng.next() > clamp(0.32 * intensity, 0.12, 0.72)) continue;
+          const baseY = this.map.getHeightAtWorld(em.x, em.z);
+          const kindLower = String(em.kind || 'steam').toLowerCase();
+          const jx = clamp(em.x + rng.range(-0.42, 0.42), 2.0, WORLD_SIZE - 2.0);
+          const jz = clamp(em.z + rng.range(-0.42, 0.42), 2.0, WORLD_SIZE - 2.0);
+
+          if (kindLower.includes('flare') || kindLower.includes('ember')) {
+            const life = rng.range(0.65, 1.15);
+            this.effects.push({
+              id: this._fxSeq++,
+              type: 'bio_spark',
+              x: jx,
+              y: baseY + rng.range(3.6, 4.7),
+              z: jz,
+              radius: rng.range(0.22, 0.36) * Math.sqrt(intensity),
+              color: em.color || '#ff8833',
+              life,
+              maxLife: life,
+            });
+          } else if (kindLower.includes('mist') || kindLower.includes('waterfall')) {
+            const life = rng.range(1.0, 1.55);
+            this.effects.push({
+              id: this._fxSeq++,
+              type: 'smoke',
+              x: clamp(em.x + rng.range(-0.8, 0.8), 2.0, WORLD_SIZE - 2.0),
+              y: baseY + rng.range(0.25, 1.05),
+              z: clamp(em.z + rng.range(-0.8, 0.8), 2.0, WORLD_SIZE - 2.0),
+              radius: rng.range(0.6, 1.0) * Math.sqrt(intensity),
+              color: em.color || '#bfeaff',
+              life,
+              maxLife: life,
+            });
+          } else {
+            const life = rng.range(0.85, 1.35);
+            this.effects.push({
+              id: this._fxSeq++,
+              type: 'smoke',
+              x: jx,
+              y: baseY + rng.range(0.28, 0.88),
+              z: jz,
+              radius: rng.range(0.42, 0.76) * Math.sqrt(intensity),
+              color: em.color || (kindLower.includes('tunnel') ? '#b8d0dc' : '#cde4f0'),
+              life,
+              maxLife: life,
+            });
+          }
+        }
+      }
     }
   },
 };

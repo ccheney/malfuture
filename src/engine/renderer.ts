@@ -772,6 +772,13 @@ export class ComicRenderer {
             ? 0.2
             : 0.5
           : 1.0;
+    const signageIntervalMs =
+      relief.signageIntervalMs != null && Number.isFinite(relief.signageIntervalMs)
+        ? Math.max(40, Math.round(relief.signageIntervalMs))
+        : null;
+    if (signageIntervalMs != null && this.signageAtlas) {
+      this.signageAtlas.updateIntervalMs = signageIntervalMs;
+    }
     this.perfRelief = {
       level,
       dprCap: relief.dprCap != null && Number.isFinite(relief.dprCap) ? relief.dprCap : null,
@@ -784,6 +791,12 @@ export class ComicRenderer {
       shadowSkip: Math.max(1, Math.floor(relief.shadowSkip ?? 1)),
       trimAmbientFx: Boolean(relief.trimAmbientFx),
       ambientTrafficScale: nextTrafficScale,
+      signageIntervalMs,
+      maxEnvLights:
+        relief.maxEnvLights != null && Number.isFinite(relief.maxEnvLights)
+          ? Math.max(0, Math.floor(relief.maxEnvLights))
+          : null,
+      enableWetCurbSsr: relief.enableWetCurbSsr ?? true,
     };
     this._trimParticlePool(nextMaxP);
   }
@@ -1138,6 +1151,7 @@ export class ComicRenderer {
       camera,
       time,
       staticProps: this.staticProps,
+      buildings: sim?.buildings ?? [],
       camBounds,
       ignoreFog: this.ignoreFog,
       isBuildingExplored: this._isBuildingExplored?.bind(this),

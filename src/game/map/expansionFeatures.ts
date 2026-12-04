@@ -24,6 +24,7 @@ import {
 } from './constants.js';
 import { buildMapBridges } from './roadsAndUrban.js';
 import { scatterSectorPoints, type ScatterAvoidPoint } from './resourcesAndObjectives.js';
+import { canPlaceOnSurface, pushAmbientEmitter, type VignettePlacementContext } from './vignettes.js';
 
 interface PlaceAnchorOptions {
   minSpawnDist?: number;
@@ -647,4 +648,157 @@ export function attachExpansionFeatures(
   map.geoVents = geoVents;
   map.cryoLeaks = cryoLeaks;
   map.streetTransformers = streetTransformers;
+
+  // Seed cohesive ambient emitters on geological vents, cryo leaks, stealth parks, vaults & waterfalls
+  for (let i = 0; i < geoVents.length; i++) {
+    const gv = geoVents[i];
+    pushAmbientEmitter(map, gv.x, gv.z, 'vent', 1.0, '#ff7a33');
+    pushAmbientEmitter(map, gv.x + 0.65, gv.z - 0.65, 'steam', 0.85);
+  }
+  for (let i = 0; i < cryoLeaks.length; i++) {
+    const cl = cryoLeaks[i];
+    pushAmbientEmitter(map, cl.x, cl.z, 'mist', 0.9, '#4ae8ff');
+  }
+  for (let i = 0; i < stealthParks.length; i++) {
+    const sp = stealthParks[i];
+    pushAmbientEmitter(map, sp.x, sp.z, 'mist', 0.78, '#38f2a0');
+  }
+  for (let i = 0; i < vaultSpawns.length; i++) {
+    const v = vaultSpawns[i];
+    pushAmbientEmitter(map, v.x, v.z, 'hologram', 0.85, '#ffd04a');
+  }
+  const waterfallSites = detectWaterfallSites(map);
+  for (let i = 0; i < waterfallSites.length; i++) {
+    const wf = waterfallSites[i];
+    const w = map.tileToWorld(wf.waterTx, wf.waterTz);
+    pushAmbientEmitter(map, w.x, w.z, 'mist', 0.95, '#7ef2ff');
+  }
+}
+
+interface WaterfallSite {
+  waterTx: number;
+  waterTz: number;
+  bankTx: number;
+  bankTz: number;
+  yaw: number;
+}
+
+function detectWaterfallSites(map: GameMapLike): WaterfallSite[] {
+  const { biomes, heights, spawns } = map;
+  const sites: WaterfallSite[] = [];
+  for (let tz = 6; tz < MAP_SIZE - 6 && sites.length < 6; tz += 3) {
+    for (let tx = 6; tx < MAP_SIZE - 6 && sites.length < 6; tx += 3) {
+      const idx = tz * MAP_SIZE + tx;
+      if (biomes[idx] !== BIOME.WATER && biomes[idx] !== BIOME.SEEP) continue;
+      if (minDistToSpawns(tx, tz, spawns) < 18) continue;
+      if (sites.some((s) => Math.hypot(s.waterTx - tx, s.waterTz - tz) < 18)) continue;
+
+      const waterH = heights[idx];
+      let bestDrop = 0;
+      let bankTx = -1;
+      let bankTz = -1;
+      for (const [dx, dz] of [
+        [2, 0],
+        [-2, 0],
+        [0, 2],
+        [0, -2],
+      ]) {
+        const bx = tx + dx;
+        const bz = tz + dz;
+        const bIdx = bz * MAP_SIZE + bx;
+        const drop = heights[bIdx] - waterH;
+        if ((biomes[bIdx] === BIOME.CLIFF || drop >= 1.25) && drop > bestDrop) {
+          bestDrop = drop;
+          bankTx = bx;
+          bankTz = bz;
+        }
+      }
+      if (bankTx >= 0) {
+        sites.push({
+          waterTx: tx,
+          waterTz: tz,
+          bankTx,
+          bankTz,
+          yaw: Math.atan2(tx - bankTx, tz - bankTz),
+        });
+      }
+    }
+  }
+  return sites;
+}
+
+/**
+ * Frame geological vents, cryo leaks, stealth parks, guarded vaults, transformers,
+ * and waterfall basins with cohesive Wave 6 infrastructure without blocking A* paths or build footprints.
+ */
+export function frameExpansionFeatures(ctx: VignettePlacementContext): void {
+  const { map } = ctx;
+  const placeIfValid = (
+    type: string,
+    tx: number,
+    tz: number,
+    surface: 'land' | 'bank' | 'water_or_seep',
+    yaw: number,
+    minPeer = 3.0
+  ): boolean => {
+    const rx = Math.round(tx);
+    const rz = Math.round(tz);
+    if (!canPlaceOnSurface(ctx, type, rx, rz, surface, { minSpawnDist: 16 })) return false;
+    if (!ctx.farEnough(type, rx, rz, minPeer)) return false;
+    return ctx.registerProp(type, rx, rz, 0.94, 1.08, yaw, 0.05) !== null;
+  };
+
+  // 1. Frame geoVents (keep 3x3 center & south exit apron clear for geotap placement)
+  const geoVents = map.geoVents || [];
+  for (let i = 0; i < geoVents.length; i++) {
+    const gv = geoVents[i];
+    // Passable steamVentGrate on northern/lateral rim tile + retaining wall at safe radius 3
+    placeIfValid('steamVentGrate', gv.tx, gv.tz - 2, 'land', 0, 3.5);
+    placeIfValid('concreteRetainingWall', gv.tx - 3, gv.tz - 2, 'land', Math.PI * 0.5, 4.0);
+    placeIfValid('pipelineSegmentRun', gv.tx + 3, gv.tz - 1, 'land', 0, 4.0);
+  }
+
+  // 2. Frame cryoLeaks
+  const cryoLeaks = map.cryoLeaks || [];
+  for (let i = 0; i < cryoLeaks.length; i++) {
+    const cl = cryoLeaks[i];
+    placeIfValid('pipelineJunctionValve', cl.tx + 2, cl.tz - 2, 'land', 0.4, 4.0);
+    placeIfValid('concreteRetainingWall', cl.tx - 2, cl.tz - 2, 'land', -0.4, 4.0);
+  }
+
+  // 3. Frame stealthParks with eco-cyber canopies & pines (radius >= 3 outside anchorClearSet)
+  const stealthParks = map.stealthParks || [];
+  for (let i = 0; i < stealthParks.length; i++) {
+    const sp = stealthParks[i];
+    placeIfValid('overgrownConservatoryArch', sp.tx, sp.tz - 3, 'land', 0, 5.0);
+    placeIfValid('cyberPineGrove', sp.tx + 3, sp.tz + 2, 'land', 0.6, 3.5);
+    placeIfValid('cyberPineGrove', sp.tx - 3, sp.tz + 2, 'land', 2.1, 3.5);
+  }
+
+  // 4. Frame guarded vaults with perimeter checkpoint barricades (keep south entrance open)
+  const vaults = map.vaultSpawns || [];
+  for (let i = 0; i < vaults.length; i++) {
+    const v = vaults[i];
+    placeIfValid('checkpointBarricade', v.tx - 3, v.tz - 2, 'land', Math.PI * 0.25, 3.5);
+    placeIfValid('checkpointBarricade', v.tx + 3, v.tz - 2, 'land', -Math.PI * 0.25, 3.5);
+    placeIfValid('jerseyBarrierRun', v.tx - 3, v.tz + 2, 'land', Math.PI * 0.5, 3.5);
+    placeIfValid('jerseyBarrierRun', v.tx + 3, v.tz + 2, 'land', Math.PI * 0.5, 3.5);
+  }
+
+  // 5. Frame streetTransformers
+  const transformers = map.streetTransformers || [];
+  for (let i = 0; i < transformers.length; i++) {
+    const tr = transformers[i];
+    if (!placeIfValid('jerseyBarrierRun', tr.tx + 2, tr.tz, 'land', 0, 3.5)) {
+      placeIfValid('jerseyBarrierRun', tr.tx - 2, tr.tz, 'land', 0, 3.5);
+    }
+  }
+
+  // 6. Frame waterfall / steep cascade basins
+  const waterfalls = detectWaterfallSites(map);
+  for (let i = 0; i < waterfalls.length; i++) {
+    const wf = waterfalls[i];
+    placeIfValid('floatingChannelBuoy', wf.waterTx, wf.waterTz, 'water_or_seep', wf.yaw, 5.0);
+    placeIfValid('concreteRetainingWall', wf.bankTx, wf.bankTz, 'bank', wf.yaw, 5.0);
+  }
 }

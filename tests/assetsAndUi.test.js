@@ -1099,3 +1099,42 @@ test('Boot splash HTML/CSS/JS, Fog city glow shader/renderer config & Core Vault
     'Socketed Yard stats must display concrete active Vault bonuses'
   );
 });
+
+test('Phase 5 Neon Atlas: HTML-in-Canvas 2048x2048 slots, callsign sanitization, building signage mounts & AI sector ticker', async () => {
+  const { sanitizeCallsignForSignage, getHqSlotIndex, SIGNAGE_ATLAS_WIDTH, SIGNAGE_ATLAS_HEIGHT, SIGNAGE_SLOTS } =
+    await import('../src/engine/htmlSignageAtlas.js');
+  const { BUILDING_SIGNAGE_MOUNTS, PROP_SIGNAGE_MOUNTS } = await import('../src/engine/render/signagePass.js');
+  const { generateSectorTickerHeadline } = await import('../src/ai/localAi.js');
+  const { PERF_RELIEF_LEVELS } = await import('../src/engine/perfGovernor.js');
+
+  assert.equal(SIGNAGE_ATLAS_WIDTH, 2048);
+  assert.equal(SIGNAGE_ATLAS_HEIGHT, 2048);
+  assert.ok(SIGNAGE_SLOTS.length >= 28 && SIGNAGE_SLOTS.length <= 32);
+
+  assert.equal(sanitizeCallsignForSignage('<script>alert(1)</script>'), 'ALERT 1');
+  assert.equal(sanitizeCallsignForSignage('  <b onclick=x>nova_01</b>\u200B\n  '), 'NOVA_01');
+  assert.equal(sanitizeCallsignForSignage('cyber_ace-99'), 'CYBER_ACE-99');
+  assert.equal(sanitizeCallsignForSignage('   \u0000\u200B!!!   '), 'CMDR');
+  assert.ok(sanitizeCallsignForSignage('ABCDEFGHIJKLMNOPQRSTUVWXYZ').length <= 16);
+  assert.ok(getHqSlotIndex(0) >= 0 && getHqSlotIndex(1) >= 0);
+
+  assert.ok(BUILDING_SIGNAGE_MOUNTS.yard?.length >= 1, 'Player Yard must define signage mounts');
+  assert.ok(BUILDING_SIGNAGE_MOUNTS.refinery?.length >= 1, 'Refinery must define signage mounts');
+  assert.ok(BUILDING_SIGNAGE_MOUNTS.superweapon?.length >= 1, 'Superweapon must define signage mounts');
+  assert.ok(PROP_SIGNAGE_MOUNTS.highwayGantrySpan?.length >= 1, 'Wave 6 highwayGantrySpan must define signage mounts');
+
+  const ticker = await generateSectorTickerHeadline({
+    mapId: 'rustbasin',
+    mapName: 'Rust Basin',
+    districtNames: ['CORE PLAZA'],
+    bridgeCount: 2,
+    tunnelCount: 1,
+    activeDisaster: 'Neon Rain',
+  });
+  assert.ok(typeof ticker.headline === 'string' && ticker.headline.length >= 6);
+  assert.ok(
+    Object.values(PERF_RELIEF_LEVELS).every(
+      (t) => typeof t.signageIntervalMs === 'number' && typeof t.maxEnvLights === 'number'
+    )
+  );
+});

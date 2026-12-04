@@ -16,7 +16,6 @@ import {
   INDUSTRIAL_ACCENTS,
   BIO_CIVIC_PROPS,
   BIO_CIVIC_ACCENTS,
-  FRONTIER_OUTSKIRT_SPECS,
   hasAdjacentBiome,
   minDistToSpawns,
   isInsideSpawnBuildZone,
@@ -26,6 +25,13 @@ import {
   type GameMapLike,
 } from './constants.js';
 import { generateUrbanDistricts } from './roadsAndUrban.js';
+import {
+  COLORED_WAVE6_PROP_TYPES,
+  populateFrontierVignettes,
+  populateHighwayAndBridgeDressing,
+  type VignettePlacementContext,
+} from './vignettes.js';
+import { frameExpansionFeatures } from './expansionFeatures.js';
 
 export interface PopulatePropsOptions {
   densityMult?: number;
@@ -49,7 +55,7 @@ export function populateRichProps(
   const allowSparseDry = !!propOpts.allowSparseDry;
   const isLegacy2P = LEGACY_2P_MAPS.has(map.id) && densityMult >= 0.72 && !map.isProcedural;
   const scaleCount = (n: number): number => Math.max(2, Math.round(n * densityMult));
-  const maxPropCap = densityMult < 0.65 ? 2300 : densityMult > 0.95 ? 4500 : 4100;
+  const maxPropCap = densityMult < 0.65 ? 2500 : densityMult > 0.95 ? 4600 : 4300;
   const occupied = new Set<number>();
   const propTileMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
   const crystalBuildingClearance = new Uint8Array(MAP_SIZE * MAP_SIZE);
@@ -180,6 +186,7 @@ export function populateRichProps(
     const b = biomes[idx];
     if (b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
       return false;
+    if (!allowImpassable && hasAdjacentBiome(biomes, tx, tz, BIOME.RAMP, 2)) return false;
     if (!allowSeep && b === BIOME.SEEP) return false;
     if (!allowImpassable && walkGrid[idx] !== 1) return false;
     return true;
@@ -237,23 +244,21 @@ export function populateRichProps(
     tz: number,
     scaleMin: number,
     scaleMax: number,
-    yawOverride: number | null = null
-  ): void => {
+    yawOverride: number | null = null,
+    jitter = 0.32
+  ): MapProp => {
     const idx = tz * MAP_SIZE + tx;
     occupied.add(idx);
     propTileMap[idx] = 1;
     const { x, z } = map.tileToWorld(tx, tz);
-    const wx = clamp(x + rng.range(-0.32, 0.32), 2.5, WORLD_SIZE - 2.5);
-    const wz = clamp(z + rng.range(-0.32, 0.32), 2.5, WORLD_SIZE - 2.5);
+    const wx = clamp(x + (jitter > 0 ? rng.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
+    const wz = clamp(z + (jitter > 0 ? rng.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
     const wy = map.getHeightAtWorld(wx, wz);
     const dIdx = districtTileIndex[idx];
     const districtBias =
       dIdx >= 0 ? (dIdx * 3 + Math.floor(tx / 32)) % 10 : (Math.floor(tx / 24) * 3 + Math.floor(tz / 24)) % 10;
-    const colorStyle = COLORED_URBAN_TYPES.has(type)
-      ? rng.next() < (dIdx >= 0 ? 0.62 : 0.42)
-        ? districtBias
-        : rng.int(0, 9)
-      : -1;
+    const isColored = COLORED_URBAN_TYPES.has(type) || COLORED_WAVE6_PROP_TYPES.has(type);
+    const colorStyle = isColored ? (rng.next() < (dIdx >= 0 ? 0.62 : 0.42) ? districtBias : rng.int(0, 9)) : -1;
     const prop: MapProp = {
       type,
       x: wx,
@@ -273,6 +278,7 @@ export function populateRichProps(
       propBuckets.set(key, bucket);
     }
     bucket.push(prop);
+    return prop;
   };
 
   // Reserve a tight 3-tile ring around Salvage Relays for clean capture
@@ -771,29 +777,26 @@ export function populateRichProps(
     false
   );
 
-  // Non-skyscraper cyberpunk infrastructure & civic outskirts (Phase 1 excludes monorailStation from random scatter)
-  const poolByName: Record<string, Array<[number, number]>> = {
-    baseRim: baseRimTiles,
-    roadside: roadsideTiles,
-    dirtScatter: dirtScatterTiles,
-    riverbank: riverbankTiles,
-    cliffRim: cliffRimTiles,
-    curb: curbTiles,
-    outerRidge: outerRidgeTiles,
+  // Cohesive Wave 6 Frontier Diorama Vignettes, Highway/Bridge/Tunnel/Portal Dressing & Expansion Framing
+  // (Replaces random open-dirt FRONTIER_OUTSKIRT_SPECS building scatter!)
+  const vignetteCtx: VignettePlacementContext = {
+    map,
+    rng,
+    occupied,
+    usedCrystals,
+    propTileMap,
+    crystalBuildingClearance,
+    districtTileIndex,
+    maxPropCap,
+    farEnough,
+    registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08) => {
+      if (props.length >= maxPropCap) return null;
+      return addProp(type, tx, tz, scaleMin, scaleMax, yawOverride, jitter);
+    },
   };
-  for (const [kind, poolNames, targetCount, minDist] of FRONTIER_OUTSKIRT_SPECS) {
-    if (kind === 'monorailStation') continue;
-    addFrontierPool(
-      kind,
-      poolNames.map((n) => poolByName[n]),
-      targetCount,
-      minDist,
-      0.94,
-      1.26,
-      false,
-      false
-    );
-  }
+  populateFrontierVignettes(vignetteCtx);
+  populateHighwayAndBridgeDressing(vignetteCtx);
+  frameExpansionFeatures(vignetteCtx);
 
   // River/chasm islets (acidIslet) & overhead drones (skyDrone)
   const isletCap = scaleCount(44);

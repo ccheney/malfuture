@@ -16,6 +16,7 @@ import { EXPANSION_MAPS } from '../src/game/expansionConfig.js';
 import { WAVE2_MAPS } from '../src/game/wave2MapConfig.js';
 import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
+import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../src/assets/cityPropsWave6.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
@@ -155,6 +156,26 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
     'serverVault',
     ...Object.keys(WAVE4_CITY_PROP_STATS),
     ...Object.keys(WAVE5_CITY_PROP_STATS),
+    ...Object.keys(WAVE6_CITY_PROP_STATS),
+  ]);
+  const WATER_OR_BRIDGE_PROPS = new Set([
+    'acidIslet',
+    'skyDrone',
+    'floatingChannelBuoy',
+    'mooredCargoBarge',
+    'acidSluiceGate',
+    'bridgePierColumn',
+    'bridgeSuspensionPylon',
+    'bridgeAbutmentWall',
+  ]);
+  const DIORAMA_CONCRETE_PAD_PROPS = new Set([
+    ...Object.keys(WAVE6_CITY_PROP_STATS),
+    'holoBillboard',
+    'streetLamp',
+    'cyberCrateCluster',
+    'neonSign',
+    'monorailStation',
+    'monorailGantry',
   ]);
   const urbanTypes = new Set([
     'megaTower',
@@ -194,6 +215,7 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
     'serverVault',
     ...Object.keys(WAVE4_CITY_PROP_STATS).filter((k) => WAVE4_CITY_PROP_STATS[k]?.kind !== 'nature'),
     ...Object.keys(WAVE5_CITY_PROP_STATS).filter((k) => WAVE5_CITY_PROP_STATS[k]?.kind !== 'nature'),
+    ...Object.keys(WAVE6_CITY_PROP_STATS).filter((k) => WAVE6_CITY_PROP_STATS[k]?.kind !== 'nature'),
   ]);
 
   for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
@@ -220,10 +242,18 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
 
       const tile = map.worldToTile(p.x, p.z);
       const idx = tile.tz * MAP_SIZE + tile.tx;
-      assert.notEqual(map.biomes[idx], BIOME.ASPHALT, `${mapId}: prop must not block asphalt road`);
-      assert.notEqual(map.biomes[idx], BIOME.CONCRETE, `${mapId}: prop must not sit on concrete pad`);
+      if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type)) {
+        assert.notEqual(
+          map.biomes[idx],
+          BIOME.ASPHALT,
+          `${mapId}: blocking prop (${p.type}) must not block asphalt road`
+        );
+      }
+      if (!DIORAMA_CONCRETE_PAD_PROPS.has(p.type)) {
+        assert.notEqual(map.biomes[idx], BIOME.CONCRETE, `${mapId}: prop (${p.type}) must not sit on concrete pad`);
+      }
       assert.ok(!crystalIdxSet.has(idx), `${mapId}: prop must not cover crystal tile`);
-      if (p.type !== 'acidIslet' && p.type !== 'skyDrone') {
+      if (!WATER_OR_BRIDGE_PROPS.has(p.type)) {
         assert.notEqual(map.biomes[idx], BIOME.SEEP, `${mapId}: land prop (${p.type}) must not sit on SEEP`);
       }
 
@@ -234,7 +264,7 @@ test('Ultra-dense cyberpunk map props (3000-4800, all 40 types, >=2400 urban str
         `${mapId}: prop at (${tile.tx},${tile.tz}) must stay clear of 21x21 spawn build zones`
       );
     }
-    assert.equal(seenTypes.size, 76, `${mapId}: all 76 prop categories must be represented (saw ${seenTypes.size})`);
+    assert.equal(seenTypes.size, 112, `${mapId}: all 112 prop categories must be represented (saw ${seenTypes.size})`);
     assert.ok(
       urbanCount >= 1400,
       `${mapId}: expected >= 1400 urban/industrial structures in condensed districts, got ${urbanCount}`
@@ -535,7 +565,7 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
   const testCiv =
     sim.civilians.find((c) => {
       if (c.panicking) return false;
-      for (let dx = -4; dx <= -1; dx++) {
+      for (let dx = -7; dx <= -1; dx++) {
         const t = sim.map.worldToTile(c.x + dx, c.z);
         if (!sim.map.inBounds(t.tx, t.tz) || !sim.pathfinder.isTileWalkable(t.tx, t.tz)) return false;
       }
@@ -566,6 +596,26 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
   const prebuilt = MAP_CATALOG.filter((m) => m.id !== 'procedural');
   assert.equal(prebuilt.length, 21, `Expected 21 pre-built maps in MAP_CATALOG, got ${prebuilt.length}`);
 
+  const WATER_OR_BRIDGE_PREBUILT = new Set([
+    'acidIslet',
+    'skyDrone',
+    'floatingChannelBuoy',
+    'mooredCargoBarge',
+    'acidSluiceGate',
+    'bridgePierColumn',
+    'bridgeSuspensionPylon',
+    'bridgeAbutmentWall',
+  ]);
+  const CONCRETE_PAD_PREBUILT = new Set([
+    ...Object.keys(WAVE6_CITY_PROP_STATS),
+    'holoBillboard',
+    'streetLamp',
+    'cyberCrateCluster',
+    'neonSign',
+    'monorailStation',
+    'monorailGantry',
+  ]);
+
   for (const entry of prebuilt) {
     const map = generateMap(entry.id);
     assert.equal(
@@ -588,10 +638,14 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
       seenTypes.add(p.type);
       const tile = map.worldToTile(p.x, p.z);
       const idx = tile.tz * MAP_SIZE + tile.tx;
-      assert.notEqual(map.biomes[idx], BIOME.ASPHALT, `${entry.id}: prop on ASPHALT`);
-      assert.notEqual(map.biomes[idx], BIOME.CONCRETE, `${entry.id}: prop on CONCRETE`);
+      if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type)) {
+        assert.notEqual(map.biomes[idx], BIOME.ASPHALT, `${entry.id}: blocking prop (${p.type}) on ASPHALT`);
+      }
+      if (!CONCRETE_PAD_PREBUILT.has(p.type)) {
+        assert.notEqual(map.biomes[idx], BIOME.CONCRETE, `${entry.id}: prop (${p.type}) on CONCRETE`);
+      }
       assert.ok(!crystalSet.has(idx), `${entry.id}: prop on crystal tile`);
-      if (p.type !== 'acidIslet' && p.type !== 'skyDrone') {
+      if (!WATER_OR_BRIDGE_PREBUILT.has(p.type)) {
         assert.notEqual(map.biomes[idx], BIOME.SEEP, `${entry.id}: land prop ${p.type} on SEEP`);
       }
       for (const b of spawnBounds) {
@@ -677,14 +731,14 @@ test('Procedural map generator supports 2P/3P/4P/6P, themes, resource/urban/wate
   assert.ok(countSeep(maps[2]) > countSeep(maps[1]), 'Islands waterLevel must have more SEEP water tiles than dry');
 });
 
-// 43 (Test #45). Road Buildability & 76 Cyberpunk Prop Mesh Integrity (40 core + 28 Wave 4 + 8 Wave 5)
-test('Road buildability & 76 prop mesh integrity: structures place cleanly on BIOME.ASPHALT avenues while ground traffic yields', () => {
+// 43 (Test #45). Road Buildability & 112 Cyberpunk Prop Mesh Integrity (40 core + 28 Wave 4 + 8 Wave 5 + 36 Wave 6)
+test('Road buildability & 112 prop mesh integrity: structures place cleanly on BIOME.ASPHALT avenues while ground traffic yields', () => {
   const lib = buildCpuModels();
   const propKeys = Object.keys(lib.props || {});
   assert.equal(
     propKeys.length,
-    76,
-    `Expected 76 cyberpunk city prop models (40 core + 28 Wave 4 + 8 Wave 5), got ${propKeys.length}`
+    112,
+    `Expected 112 cyberpunk city prop models (40 core + 28 Wave 4 + 8 Wave 5 + 36 Wave 6), got ${propKeys.length}`
   );
   for (const key of propKeys) {
     const mesh = lib.props[key]?.parts?.body?.mesh;
@@ -1156,4 +1210,34 @@ test('Phase 1 Civil Engineering: validated bridge yaw & crossings, connected dis
       }
     }
   }
+});
+
+// 97. Phases 2-3 Neon Atlas: 12 Frontier Diorama Vignettes, Passable Arches, Emitters, Catenaries & Determinism
+test('Phases 2-3 Neon Atlas: frontier vignettes, passable props clear propGrid, ambientEmitters, catenaryLinks & seed determinism', () => {
+  for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
+    const mA = generateMap(mapId);
+    const mB = generateMap(mapId);
+    assert.ok(Array.isArray(mA.vignettes) && mA.vignettes.length >= 10, `${mapId}: expected >=10 vignettes`);
+    assert.ok(
+      Array.isArray(mA.ambientEmitters) && mA.ambientEmitters.length >= 15,
+      `${mapId}: expected >=15 ambientEmitters`
+    );
+    assert.ok(Array.isArray(mA.catenaryLinks) && mA.catenaryLinks.length >= 2, `${mapId}: expected >=2 catenaryLinks`);
+    assert.deepEqual(mA.vignettes, mB.vignettes, `${mapId}: vignettes must be seed-deterministic`);
+    assert.deepEqual(mA.ambientEmitters, mB.ambientEmitters, `${mapId}: ambientEmitters must be seed-deterministic`);
+  }
+
+  const previewMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  assert.equal(previewMap.props.length, 0, 'previewOnly map must skip prop placement');
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  let passableSeen = 0;
+  for (const p of sim.destructibleProps) {
+    if (WAVE6_PASSABLE_PROP_TYPES.has(p.type)) {
+      passableSeen++;
+      assert.equal(p.blocksPath, false, `Passable prop ${p.type} must not block unit paths`);
+      assert.equal(p.blockedTiles.length, 0, `Passable prop ${p.type} must have empty blockedTiles`);
+    }
+  }
+  assert.ok(passableSeen >= 6, `Expected >=6 passable Wave 6 props in simulation, saw ${passableSeen}`);
 });

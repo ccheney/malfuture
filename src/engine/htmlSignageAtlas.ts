@@ -2,21 +2,27 @@
  * HtmlSignageAtlas — Live HTML-in-Canvas (`content="drawable"` + `gl.texElementSubImage2D`)
  * cyberpunk signage texture atlas with seamless Canvas2D fallback.
  *
- * Packs 16 reactive signage tiles into a single 2048x1024 RGBA8 texture atlas:
- *  - 0..3   : Wide Billboards (512x256)
- *  - 4..7   : Tall Neo-Tokyo Vertical Blades (256x512)
- *  - 8..11  : Square Holo-Ads & Monument Plaques (256x256)
- *  - 12..15 : Ultra-Wide Ticker & Maglev Marquees (512x128)
+ * Packs 32 reactive signage tiles into a 2048x2048 RGBA8 mipmapped texture atlas
+ * across 8 rows of 256px:
+ *  - 0..3   : Wide Billboards (512x256, y=0)
+ *  - 4..7   : Tall Neo-Tokyo Vertical Blades (256x512, y=256..768 left)
+ *  - 8..11  : Square Holo-Ads & Monument Plaques (256x256, y=256 right)
+ *  - 12..15 : Ultra-Wide Ticker & Maglev Marquees (512x128, y=512..768 right)
+ *  - 16..19 : Wave 6 Highway, Harbor, Tunnel & Portal Signage (512x256, y=768)
+ *  - 20..22 : Player Structure Telemetry w/ Vector SVG Gauges (Refinery, Superweapon, Power/Edicts, y=1024)
+ *  - 23..28 : Multiplayer HQ Callsign Marquees for Teams 0..5 (512x256, y=1280..1792)
+ *  - 29..31 : Wave 6 Fuel Canopy, Toll Gantry & AI Sector News Ticker (1024x256, y=1536..2048)
  */
 
 import { clamp } from './math.js';
 import { createTexture2D } from './gl.js';
 
 export const SIGNAGE_ATLAS_WIDTH = 2048;
-export const SIGNAGE_ATLAS_HEIGHT = 1024;
+export const SIGNAGE_ATLAS_HEIGHT = 2048;
 export const SIGNAGE_UPDATE_INTERVAL_MS = 80; // 12.5 Hz throttled upload (< 0.5 ms/frame)
 
-export type SignageSlotKind = 'wide' | 'tall' | 'square' | 'marquee';
+export type SignageSlotKind = 'wide' | 'tall' | 'square' | 'marquee' | 'banner' | 'hq' | 'telemetry';
+export type SignageSvgKind = 'sparkline' | 'ring' | 'powerbar';
 
 export interface SignageSlotDef {
   id: string;
@@ -25,11 +31,28 @@ export interface SignageSlotDef {
   y: number;
   w: number;
   h: number;
+  svgKind?: SignageSvgKind;
 }
 
 export interface SignageBountyInfo {
   targetFaction: string;
   reward: number;
+}
+
+export interface SignageTeamSummary {
+  teamId: number;
+  faction: string;
+  callsign: string;
+  yardTier: number;
+  yardHpRatio: number;
+  superweaponCharge: number;
+  superweaponReady: boolean;
+  powerProduced: number;
+  powerConsumed: number;
+  lowPower: boolean;
+  activeEdict: string | null;
+  credits: number;
+  alloy: number;
 }
 
 export interface SignageState {
@@ -45,6 +68,19 @@ export interface SignageState {
   trainStatus: string;
   trainEtaSec: number;
   dominantFaction: string;
+  newsHeadline?: string;
+  playerCallsigns?: Record<number, string>;
+  teamSummaries?: SignageTeamSummary[];
+  localCredits?: number;
+  localAlloy?: number;
+  localPowerProduced?: number;
+  localPowerConsumed?: number;
+  localLowPower?: boolean;
+  localSuperweaponCharge?: number;
+  localSuperweaponReady?: boolean;
+  hasSuperweaponBuilding?: boolean;
+  activeEdict?: string | null;
+  economyHistory?: number[];
 }
 
 export interface SignageTileDescriptor {
@@ -55,6 +91,11 @@ export interface SignageTileDescriptor {
   accent: string;
   alert: boolean;
   ion: boolean;
+  svgKind?: SignageSvgKind | null;
+  svgRatio?: number;
+  svgValues?: number[];
+  svgAlert?: boolean;
+  animBucket?: number;
 }
 
 interface SignageTileRefs {
@@ -62,6 +103,10 @@ interface SignageTileRefs {
   kicker: HTMLDivElement;
   title: HTMLDivElement;
   sub: HTMLDivElement;
+  svgWrap?: HTMLDivElement | null;
+  svgPrimary?: SVGElement | null;
+  svgSecondary?: SVGElement | null;
+  svgBars?: SVGElement[];
 }
 
 interface DrawableCanvasLike extends HTMLCanvasElement {
@@ -81,33 +126,59 @@ interface DrawableWebGL2Context extends WebGL2RenderingContext {
 }
 
 export const SIGNAGE_SLOTS: readonly SignageSlotDef[] = [
-  // Row 0: 4 Wide Billboards (512x256)
-  { id: 'wide_market', kind: 'wide', x: 0, y: 0, w: 512, h: 256 },
+  // Row 0 (y=0..256): 4 Wide Billboards (512x256)
+  { id: 'wide_market', kind: 'wide', x: 0, y: 0, w: 512, h: 256, svgKind: 'sparkline' },
   { id: 'wide_bounty', kind: 'wide', x: 512, y: 0, w: 512, h: 256 },
   { id: 'wide_faction', kind: 'wide', x: 1024, y: 0, w: 512, h: 256 },
   { id: 'wide_synth', kind: 'wide', x: 1536, y: 0, w: 512, h: 256 },
 
-  // Left half rows 1-2: 4 Tall Vertical Blades (256x512)
+  // Rows 1-2 left (y=256..768, x=0..1024): 4 Tall Neo-Tokyo Vertical Blades (256x512)
   { id: 'tall_kanji', kind: 'tall', x: 0, y: 256, w: 256, h: 512 },
   { id: 'tall_hotel', kind: 'tall', x: 256, y: 256, w: 256, h: 512 },
   { id: 'tall_ramen', kind: 'tall', x: 512, y: 256, w: 256, h: 512 },
   { id: 'tall_corp', kind: 'tall', x: 768, y: 256, w: 256, h: 512 },
 
-  // Right half top: 4 Square Holo-Ads (256x256)
+  // Row 1 right (y=256..512, x=1024..2048): 4 Square Holo-Ads (256x256)
   { id: 'sq_monument', kind: 'square', x: 1024, y: 256, w: 256, h: 256 },
-  { id: 'sq_telemetry', kind: 'square', x: 1280, y: 256, w: 256, h: 256 },
+  { id: 'sq_telemetry', kind: 'square', x: 1280, y: 256, w: 256, h: 256, svgKind: 'powerbar' },
   { id: 'sq_hazard', kind: 'square', x: 1536, y: 256, w: 256, h: 256 },
   { id: 'sq_bazaar', kind: 'square', x: 1792, y: 256, w: 256, h: 256 },
 
-  // Right half mid: 4 Ultra-Wide Marquees (512x128)
+  // Row 2 right (y=512..768, x=1024..2048): 4 Ultra-Wide Marquees (512x128)
   { id: 'marq_maglev', kind: 'marquee', x: 1024, y: 512, w: 512, h: 128 },
   { id: 'marq_ticker', kind: 'marquee', x: 1536, y: 512, w: 512, h: 128 },
   { id: 'marq_mall', kind: 'marquee', x: 1024, y: 640, w: 512, h: 128 },
   { id: 'marq_alert', kind: 'marquee', x: 1536, y: 640, w: 512, h: 128 },
+
+  // Row 3 (y=768..1024): 4 Wave-6 Infrastructure Billboards (512x256)
+  { id: 'wide_highway', kind: 'wide', x: 0, y: 768, w: 512, h: 256 },
+  { id: 'wide_harbor', kind: 'wide', x: 512, y: 768, w: 512, h: 256 },
+  { id: 'wide_tunnel', kind: 'wide', x: 1024, y: 768, w: 512, h: 256 },
+  { id: 'wide_portal', kind: 'wide', x: 1536, y: 768, w: 512, h: 256 },
+
+  // Row 4 (y=1024..1280): Player Structure Telemetry Slots w/ SVG Micro-Charts
+  { id: 'bldg_refinery', kind: 'telemetry', x: 0, y: 1024, w: 512, h: 256, svgKind: 'sparkline' },
+  { id: 'bldg_superweapon', kind: 'telemetry', x: 512, y: 1024, w: 512, h: 256, svgKind: 'ring' },
+  { id: 'bldg_power', kind: 'banner', x: 1024, y: 1024, w: 1024, h: 256, svgKind: 'powerbar' },
+
+  // Row 5 (y=1280..1536): Multiplayer HQ Callsign Marquees (Teams 0..3)
+  { id: 'hq_team_0', kind: 'hq', x: 0, y: 1280, w: 512, h: 256 },
+  { id: 'hq_team_1', kind: 'hq', x: 512, y: 1280, w: 512, h: 256 },
+  { id: 'hq_team_2', kind: 'hq', x: 1024, y: 1280, w: 512, h: 256 },
+  { id: 'hq_team_3', kind: 'hq', x: 1536, y: 1280, w: 512, h: 256 },
+
+  // Row 6 (y=1536..1792): Multiplayer HQ Callsign Marquees (Teams 4..5) + Fuel Canopy Banner
+  { id: 'hq_team_4', kind: 'hq', x: 0, y: 1536, w: 512, h: 256 },
+  { id: 'hq_team_5', kind: 'hq', x: 512, y: 1536, w: 512, h: 256 },
+  { id: 'wide_fuel', kind: 'banner', x: 1024, y: 1536, w: 1024, h: 256 },
+
+  // Row 7 (y=1792..2048): Toll Plaza Banner + AI Sector News Ticker Banner
+  { id: 'wide_toll', kind: 'banner', x: 0, y: 1792, w: 1024, h: 256 },
+  { id: 'wide_news', kind: 'banner', x: 1024, y: 1792, w: 1024, h: 256 },
 ];
 
 export const SIGNAGE_SLOTS_BY_KIND: Record<string, readonly number[]> = {
-  wide: [0, 1, 2, 3],
+  wide: [0, 1, 2, 3, 16, 17],
   tall: [4, 5, 6, 7],
   square: [8, 9, 10, 11],
   marquee: [12, 13, 14, 15],
@@ -117,7 +188,33 @@ export const SIGNAGE_SLOTS_BY_KIND: Record<string, readonly number[]> = {
   hotel: [5],
   ramen: [6, 11],
   monument: [8, 9],
+  highway: [16, 30],
+  harbor: [17],
+  tunnel: [18],
+  portal: [19],
+  refinery: [20],
+  superweapon: [21],
+  power: [22],
+  hq: [23, 24, 25, 26, 27, 28],
+  hq_0: [23],
+  hq_1: [24],
+  hq_2: [25],
+  hq_3: [26],
+  hq_4: [27],
+  hq_5: [28],
+  fuel: [29],
+  toll: [30],
+  news: [31],
+  bazaar: [11, 29],
 };
+
+/**
+ * Return the dedicated atlas slot index (23..28) for multiplayer team `teamId`'s HQ marquee.
+ */
+export function getHqSlotIndex(teamId: number): number {
+  const idx = clamp(Math.floor(Number(teamId) || 0), 0, 5);
+  return 23 + idx;
+}
 
 interface FactionSignageBrand {
   name: string;
@@ -135,6 +232,52 @@ const FACTION_SIGNAGE_BRANDS: Record<string, FactionSignageBrand> = {
 };
 
 const ATLAS_STYLE_ID = 'world-signage-atlas-styles';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const SUPERWEAPON_COOLDOWN_SEC = 90;
+
+/**
+ * Strictly sanitize user-supplied multiplayer callsigns before rendering onto 3D signage.
+ * Strips HTML tags, control/zero-width chars, restricts to `[A-Za-z0-9 _.-]`,
+ * collapses whitespace, uppercases, clamps to 16 chars, and falls back to `'CMDR'`.
+ * Callers must ALWAYS assign the result via `.textContent` — never `.innerHTML`.
+ */
+export function sanitizeCallsignForSignage(raw: unknown): string {
+  if (raw == null) return 'CMDR';
+  const scrubbed = String(raw)
+    // Strip complete or partial HTML tags and angle brackets
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[<>]/g, ' ')
+    // Strip ASCII control characters and DEL
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    // Strip Unicode zero-width / directional formatting characters
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
+    // Keep only safe ASCII callsign characters
+    .replace(/[^A-Za-z0-9 _.-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase()
+    .slice(0, 16)
+    .trim();
+  return scrubbed || 'CMDR';
+}
+
+function sanitizeSignageLine(raw: unknown, maxLen = 72, fallback = ''): string {
+  if (raw == null) return fallback;
+  const cleaned = String(raw)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[<>]/g, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return fallback;
+  if (cleaned.length > maxLen) {
+    return `${cleaned.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
+  }
+  return cleaned;
+}
 
 /**
  * Return normalized `[u0, v0, u1, v1]` texture coordinates for atlas slot `slotIndex`.
@@ -162,6 +305,19 @@ export function isHtmlInCanvasSupported(gl: WebGL2RenderingContext | null, canva
   return true;
 }
 
+function normalizeCallsignRecord(raw?: Record<number, string> | null): Record<number, string> {
+  const out: Record<number, string> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw)) {
+    const idx = Number(k);
+    if (!Number.isInteger(idx) || idx < 0 || idx > 15) continue;
+    if (typeof v === 'string' && v.trim()) {
+      out[idx] = sanitizeCallsignForSignage(v);
+    }
+  }
+  return out;
+}
+
 /**
  * Extract live match reactivity state for cyberpunk billboards from simulation & env uniforms.
  * Pure & safe against partial/mocked sim objects.
@@ -171,7 +327,8 @@ export function extractSignageStateFromSim(
   sim: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   envUniforms: any = null,
-  timeSec = 0
+  timeSec = 0,
+  playerCallsigns?: Record<number, string>
 ): SignageState {
   const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
   const reentryActive = Boolean(
@@ -285,6 +442,61 @@ export function extractSignageStateFromSim(
   const localTeam: number = sim?.localTeam ?? sim?.playerTeam ?? 0;
   const dominantFaction: string = teams[localTeam]?.faction || teams[0]?.faction || 'ironbloom';
 
+  const cleanCallsigns = normalizeCallsignRecord(playerCallsigns);
+  const buildings = Array.isArray(sim?.buildings) ? sim.buildings : [];
+
+  const teamSummaries: SignageTeamSummary[] = [];
+  const maxTeams = Math.min(6, Math.max(teams.length, Object.keys(cleanCallsigns).length > 0 ? 2 : 0));
+  for (let tid = 0; tid < maxTeams; tid++) {
+    const t = teams[tid] || {};
+    const faction = String(t.faction || (tid === 1 ? 'glassbone' : 'ironbloom'));
+    const rawName =
+      cleanCallsigns[tid] || t.callsign || t.name || (t.isHuman === false ? `AI-${tid + 1}` : `P${tid + 1}`);
+    const callsign = sanitizeCallsignForSignage(rawName);
+    if (!cleanCallsigns[tid]) cleanCallsigns[tid] = callsign;
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let yard: any = null;
+    let hasSw = false;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0) || b.team !== tid) continue;
+      if (b.type === 'yard' && !yard) yard = b;
+      if (b.type === 'superweapon' && (b.buildProgress ?? 1) >= 1) hasSw = true;
+    }
+
+    const yardTier = clamp(Math.round(Number(yard?.yardTier ?? 1)), 1, 4);
+    const yardMaxHp = Math.max(1, Number(yard?.maxHp ?? 1800));
+    const yardHpRatio = yard ? clamp(Number(yard.hp ?? yardMaxHp) / yardMaxHp, 0, 1) : 0;
+
+    const swCd = Math.max(0, Number(t.powerCooldowns?.catalyst_strike ?? 0));
+    const swCharge = hasSw ? clamp(1 - swCd / SUPERWEAPON_COOLDOWN_SEC, 0, 1) : 0;
+    const swReady = hasSw && swCd <= 0.05 && !t.lowPower;
+
+    const dirBonuses = sim?.strategy?.getDirectiveBonuses?.(tid) || sim?.strategy?.directives?.[tid] || null;
+    const activeEdict =
+      dirBonuses?.activeId && Number(dirBonuses.activeTimer ?? 0) > 0.05 ? String(dirBonuses.activeId) : null;
+
+    teamSummaries.push({
+      teamId: tid,
+      faction,
+      callsign,
+      yardTier,
+      yardHpRatio,
+      superweaponCharge: swCharge,
+      superweaponReady: swReady,
+      powerProduced: Math.round(Number(t.powerProduced ?? 0)),
+      powerConsumed: Math.round(Number(t.powerConsumed ?? 0)),
+      lowPower: Boolean(t.lowPower),
+      activeEdict,
+      credits: Math.round(Number(t.credits ?? 0)),
+      alloy: Math.round(Number(t.alloy ?? 0)),
+    });
+  }
+
+  const localSummary = teamSummaries[localTeam] || teamSummaries[0] || null;
+  const localTeamObj = teams[localTeam] || teams[0] || null;
+
   return {
     time: Number.isFinite(timeSec) ? timeSec : (sim?.time ?? 0),
     disasterReentry,
@@ -304,6 +516,28 @@ export function extractSignageStateFromSim(
     trainStatus,
     trainEtaSec,
     dominantFaction,
+    playerCallsigns: cleanCallsigns,
+    teamSummaries,
+    localCredits: localSummary?.credits ?? Math.round(Number(localTeamObj?.credits ?? 0)),
+    localAlloy: localSummary?.alloy ?? Math.round(Number(localTeamObj?.alloy ?? 0)),
+    localPowerProduced: localSummary?.powerProduced ?? Math.round(Number(localTeamObj?.powerProduced ?? 40)),
+    localPowerConsumed: localSummary?.powerConsumed ?? Math.round(Number(localTeamObj?.powerConsumed ?? 0)),
+    localLowPower: localSummary?.lowPower ?? Boolean(localTeamObj?.lowPower),
+    localSuperweaponCharge: localSummary?.superweaponCharge ?? 0,
+    localSuperweaponReady: localSummary?.superweaponReady ?? false,
+    hasSuperweaponBuilding: Boolean(
+      localSummary &&
+      buildings.some(
+        (b: { team?: number; type?: string; dead?: boolean; hp?: number; buildProgress?: number }) =>
+          b &&
+          !b.dead &&
+          (b.hp ?? 1) > 0 &&
+          b.team === localTeam &&
+          b.type === 'superweapon' &&
+          (b.buildProgress ?? 1) >= 1
+      )
+    ),
+    activeEdict: localSummary?.activeEdict ?? null,
   };
 }
 
@@ -336,6 +570,16 @@ function injectAtlasStylesOnce(): void {
       overflow: hidden;
       box-shadow: inset 0 0 26px rgba(46, 238, 255, 0.22);
       animation: sg-neon-flicker 4.2s ease-in-out infinite;
+    }
+    #world-signage-atlas .sg-tile.sg-hq {
+      border-width: 5px;
+      background: linear-gradient(135deg, rgba(16, 28, 54, 0.97) 0%, #070a13 88%);
+    }
+    #world-signage-atlas .sg-tile.sg-banner .sg-title {
+      font-size: 40px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     #world-signage-atlas .sg-tile::after {
       content: '';
@@ -379,8 +623,18 @@ function injectAtlasStylesOnce(): void {
       letter-spacing: 0.08em;
     }
     #world-signage-atlas .sg-wide .sg-sub,
-    #world-signage-atlas .sg-square .sg-sub {
-      padding-right: 126px;
+    #world-signage-atlas .sg-square .sg-sub,
+    #world-signage-atlas .sg-telemetry .sg-sub {
+      padding-right: 146px;
+    }
+    #world-signage-atlas .sg-svg-wrap {
+      position: absolute;
+      right: 18px;
+      bottom: 16px;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
     #world-signage-atlas .sg-eq {
       position: absolute;
@@ -445,8 +699,42 @@ function injectAtlasStylesOnce(): void {
   document.head?.appendChild(style);
 }
 
+function createScratchCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas | null {
+  if (typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+  if (typeof OffscreenCanvas !== 'undefined') {
+    return new OffscreenCanvas(w, h);
+  }
+  return null;
+}
+
+function buildSparklinePoints(values: number[], w: number, h: number): { line: string; area: string } {
+  const pts = values.length >= 2 ? values : [0.42, 0.48, 0.44, 0.55, 0.51, 0.62];
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of pts) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  const span = Math.max(0.01, max - min);
+  const coords: Array<[number, number]> = [];
+  for (let i = 0; i < pts.length; i++) {
+    const x = (i / Math.max(1, pts.length - 1)) * (w - 8) + 4;
+    const norm = clamp((pts[i] - min) / span, 0, 1);
+    const y = h - 6 - norm * (h - 14);
+    coords.push([x, y]);
+  }
+  const line = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const area = `${coords[0][0].toFixed(1)},${(h - 4).toFixed(1)} ${line} ${coords[coords.length - 1][0].toFixed(1)},${(h - 4).toFixed(1)}`;
+  return { line, area };
+}
+
 /**
- * Manages the 2048x1024 WebGL2 cyberpunk signage atlas texture, supporting both
+ * Manages the 2048x2048 mipmapped WebGL2 cyberpunk signage atlas texture, supporting both
  * HTML-in-Canvas (`gl.texElementSubImage2D`) and procedural Canvas2D fallback (`gl.texSubImage2D`).
  */
 export class HtmlSignageAtlas {
@@ -458,18 +746,24 @@ export class HtmlSignageAtlas {
   useHtmlInCanvas: boolean;
   updateIntervalMs: number;
   texture: WebGLTexture | null;
+  slotSignatures: string[];
   private _texWidth: number;
   private _texHeight: number;
   private _state: SignageState;
+  private _persistedCallsigns: Record<number, string>;
+  private _persistedHeadline: string;
+  private _economyHistory: number[];
+  private _lastHistorySampleTime: number;
   private _lastUploadMs: number;
   private _dirty: boolean;
   private _paintPending: boolean;
   private _atlasEl: HTMLDivElement | null;
   private _tileEls: SignageTileRefs[];
-  private _tileCache: string[];
   private _boundOnPaint: (() => void) | null;
   private _fallbackCanvas: HTMLCanvasElement | OffscreenCanvas | null;
   private _fallbackCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  private _scratchCanvas: HTMLCanvasElement | OffscreenCanvas | null;
+  private _scratchCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
 
   constructor(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | null = null) {
     this.gl = gl;
@@ -480,15 +774,25 @@ export class HtmlSignageAtlas {
     this.useHtmlInCanvas = false;
     this.updateIntervalMs = SIGNAGE_UPDATE_INTERVAL_MS;
 
+    const glAny = gl as unknown as {
+      LINEAR_MIPMAP_LINEAR?: number;
+      LINEAR?: number;
+    };
+    const minFilter = glAny.LINEAR_MIPMAP_LINEAR ?? glAny.LINEAR ?? 0x2703;
     this.texture = createTexture2D(gl, this.width, this.height, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
-      minFilter: gl.LINEAR,
+      minFilter,
       magFilter: gl.LINEAR,
       wrapS: gl.CLAMP_TO_EDGE,
       wrapT: gl.CLAMP_TO_EDGE,
     });
+    this._generateMipmapsSafe();
     this._texWidth = this.width;
     this._texHeight = this.height;
 
+    this._persistedCallsigns = {};
+    this._persistedHeadline = '';
+    this._economyHistory = [1.0, 1.02, 1.05, 1.04, 1.08, 1.12];
+    this._lastHistorySampleTime = -Infinity;
     this._state = extractSignageStateFromSim(null, null, 0);
     this._lastUploadMs = -Infinity;
     this._dirty = true;
@@ -496,13 +800,24 @@ export class HtmlSignageAtlas {
 
     this._atlasEl = null;
     this._tileEls = [];
-    this._tileCache = new Array<string>(SIGNAGE_SLOTS.length).fill('');
+    this.slotSignatures = new Array<string>(SIGNAGE_SLOTS.length).fill('');
     this._boundOnPaint = null;
 
     this._fallbackCanvas = null;
     this._fallbackCtx = null;
+    this._scratchCanvas = null;
+    this._scratchCtx = null;
 
     this._initBackend();
+  }
+
+  private _generateMipmapsSafe(): void {
+    const gl = this.gl;
+    if (!gl || !this.texture || gl.isContextLost?.()) return;
+    if (typeof gl.generateMipmap !== 'function') return;
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   private _getEffectiveDpr(): number {
@@ -526,7 +841,92 @@ export class HtmlSignageAtlas {
     this._texHeight = targetH;
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, targetW, targetH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    if (typeof gl.generateMipmap === 'function') {
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
     gl.bindTexture(gl.TEXTURE_2D, null);
+    this.slotSignatures.fill('');
+  }
+
+  private _createSlotSvg(
+    svgKind: SignageSvgKind
+  ): { wrap: HTMLDivElement; primary: SVGElement | null; secondary: SVGElement | null; bars: SVGElement[] } | null {
+    if (typeof document === 'undefined' || typeof document.createElementNS !== 'function') return null;
+    try {
+      const wrap = document.createElement('div');
+      wrap.className = 'sg-svg-wrap';
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      const bars: SVGElement[] = [];
+
+      if (svgKind === 'sparkline') {
+        svg.setAttribute('viewBox', '0 0 132 48');
+        svg.setAttribute('width', '132');
+        svg.setAttribute('height', '48');
+        const area = document.createElementNS(SVG_NS, 'polygon');
+        area.setAttribute('fill', 'rgba(46, 238, 255, 0.18)');
+        const line = document.createElementNS(SVG_NS, 'polyline');
+        line.setAttribute('fill', 'none');
+        line.setAttribute('stroke', '#2eeeff');
+        line.setAttribute('stroke-width', '2.5');
+        line.setAttribute('stroke-linecap', 'round');
+        line.setAttribute('stroke-linejoin', 'round');
+        svg.appendChild(area);
+        svg.appendChild(line);
+        wrap.appendChild(svg);
+        return { wrap, primary: line, secondary: area, bars };
+      }
+
+      if (svgKind === 'ring') {
+        svg.setAttribute('viewBox', '0 0 64 64');
+        svg.setAttribute('width', '64');
+        svg.setAttribute('height', '64');
+        const track = document.createElementNS(SVG_NS, 'circle');
+        track.setAttribute('cx', '32');
+        track.setAttribute('cy', '32');
+        track.setAttribute('r', '24');
+        track.setAttribute('fill', 'none');
+        track.setAttribute('stroke', 'rgba(255,255,255,0.16)');
+        track.setAttribute('stroke-width', '6');
+
+        const arc = document.createElementNS(SVG_NS, 'circle');
+        arc.setAttribute('cx', '32');
+        arc.setAttribute('cy', '32');
+        arc.setAttribute('r', '24');
+        arc.setAttribute('fill', 'none');
+        arc.setAttribute('stroke', '#ff47a3');
+        arc.setAttribute('stroke-width', '6');
+        arc.setAttribute('stroke-linecap', 'round');
+        const circ = (2 * Math.PI * 24).toFixed(2);
+        arc.setAttribute('stroke-dasharray', circ);
+        arc.setAttribute('stroke-dashoffset', circ);
+        arc.setAttribute('transform', 'rotate(-90 32 32)');
+
+        svg.appendChild(track);
+        svg.appendChild(arc);
+        wrap.appendChild(svg);
+        return { wrap, primary: arc, secondary: null, bars };
+      }
+
+      // powerbar
+      svg.setAttribute('viewBox', '0 0 136 28');
+      svg.setAttribute('width', '136');
+      svg.setAttribute('height', '28');
+      for (let i = 0; i < 10; i++) {
+        const rect = document.createElementNS(SVG_NS, 'rect');
+        rect.setAttribute('x', String(i * 13 + 2));
+        rect.setAttribute('y', '4');
+        rect.setAttribute('width', '9');
+        rect.setAttribute('height', '20');
+        rect.setAttribute('rx', '1');
+        rect.setAttribute('fill', 'rgba(255,255,255,0.14)');
+        svg.appendChild(rect);
+        bars.push(rect);
+      }
+      wrap.appendChild(svg);
+      return { wrap, primary: svg, secondary: null, bars };
+    } catch {
+      return null;
+    }
   }
 
   private _initBackend(): void {
@@ -563,7 +963,21 @@ export class HtmlSignageAtlas {
           el.appendChild(title);
           el.appendChild(sub);
 
-          if (slot.kind === 'wide' || slot.kind === 'square') {
+          let svgWrap: HTMLDivElement | null = null;
+          let svgPrimary: SVGElement | null = null;
+          let svgSecondary: SVGElement | null = null;
+          let svgBars: SVGElement[] = [];
+
+          if (slot.svgKind) {
+            const created = this._createSlotSvg(slot.svgKind);
+            if (created) {
+              svgWrap = created.wrap;
+              svgPrimary = created.primary;
+              svgSecondary = created.secondary;
+              svgBars = created.bars;
+              el.appendChild(svgWrap);
+            }
+          } else if (slot.kind === 'wide' || slot.kind === 'square') {
             const eq = document.createElement('div');
             eq.className = 'sg-eq';
             for (let b = 0; b < 8; b++) {
@@ -577,7 +991,7 @@ export class HtmlSignageAtlas {
           }
 
           root.appendChild(el);
-          return { el, kicker, title, sub };
+          return { el, kicker, title, sub, svgWrap, svgPrimary, svgSecondary, svgBars };
         });
 
         canvas.appendChild(root);
@@ -592,12 +1006,17 @@ export class HtmlSignageAtlas {
             this._ensureTextureSize(true);
             this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture);
             (this.gl as DrawableWebGL2Context).texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, 0, 0, this._atlasEl);
+            if (typeof this.gl.generateMipmap === 'function') {
+              this.gl.generateMipmap(this.gl.TEXTURE_2D);
+            }
             this.gl.bindTexture(this.gl.TEXTURE_2D, null);
           } catch {
             // Gracefully downgrade to Canvas2D fallback if runtime texElementSubImage2D rejects
             this._teardownDomBackend();
             this._initFallbackCanvas();
-            this._uploadFallbackCanvas();
+            this.slotSignatures.fill('');
+            const descriptors = this._buildTileDescriptors(this._state);
+            this._paintAndUploadDirtyFallback(descriptors, this._state.time || 0);
           }
         };
         canvas.addEventListener('paint', this._boundOnPaint);
@@ -614,17 +1033,10 @@ export class HtmlSignageAtlas {
   private _initFallbackCanvas(): void {
     this.useHtmlInCanvas = false;
     this._ensureTextureSize(false);
-    if (typeof document !== 'undefined') {
-      const c = document.createElement('canvas');
-      c.width = this.width;
-      c.height = this.height;
-      this._fallbackCanvas = c;
-      this._fallbackCtx = c.getContext('2d');
-    } else if (typeof OffscreenCanvas !== 'undefined') {
-      const c = new OffscreenCanvas(this.width, this.height);
-      this._fallbackCanvas = c;
-      this._fallbackCtx = c.getContext('2d');
-    }
+    this._fallbackCanvas = createScratchCanvas(this.width, this.height);
+    this._fallbackCtx = this._fallbackCanvas ? this._fallbackCanvas.getContext('2d') : null;
+    this._scratchCanvas = createScratchCanvas(this.width, 256);
+    this._scratchCtx = this._scratchCanvas ? this._scratchCanvas.getContext('2d') : null;
   }
 
   private _teardownDomBackend(): void {
@@ -652,7 +1064,16 @@ export class HtmlSignageAtlas {
       prev.marketTrend !== next.marketTrend ||
       prev.trainStatus !== next.trainStatus ||
       prev.trainEtaSec !== next.trainEtaSec ||
-      prev.dominantFaction !== next.dominantFaction
+      prev.dominantFaction !== next.dominantFaction ||
+      prev.newsHeadline !== next.newsHeadline ||
+      prev.localCredits !== next.localCredits ||
+      prev.localAlloy !== next.localAlloy ||
+      prev.localPowerProduced !== next.localPowerProduced ||
+      prev.localPowerConsumed !== next.localPowerConsumed ||
+      prev.localLowPower !== next.localLowPower ||
+      prev.localSuperweaponCharge !== next.localSuperweaponCharge ||
+      prev.localSuperweaponReady !== next.localSuperweaponReady ||
+      prev.activeEdict !== next.activeEdict
     ) {
       return true;
     }
@@ -662,30 +1083,83 @@ export class HtmlSignageAtlas {
     if (prevB && nextB && (prevB.targetFaction !== nextB.targetFaction || prevB.reward !== nextB.reward)) {
       return true;
     }
+    const prevTeams = prev.teamSummaries || [];
+    const nextTeams = next.teamSummaries || [];
+    if (prevTeams.length !== nextTeams.length) return true;
+    for (let i = 0; i < nextTeams.length; i++) {
+      const a = prevTeams[i];
+      const b = nextTeams[i];
+      if (
+        a.callsign !== b.callsign ||
+        a.faction !== b.faction ||
+        a.yardTier !== b.yardTier ||
+        Math.round(a.yardHpRatio * 20) !== Math.round(b.yardHpRatio * 20) ||
+        Math.round(a.superweaponCharge * 20) !== Math.round(b.superweaponCharge * 20) ||
+        a.activeEdict !== b.activeEdict
+      ) {
+        return true;
+      }
+    }
     return false;
   }
 
   setEnabled(enabled: boolean): void {
     const next = Boolean(enabled);
-    if (next && !this.enabled) {
-      this._dirty = true;
-    } else if (next) {
+    if (next) {
       this._dirty = true;
     }
     this.enabled = next;
   }
 
   updateState(partialState: Partial<SignageState> = {}): void {
-    const nextState: SignageState = { ...this._state, ...partialState };
+    if (partialState.playerCallsigns) {
+      this._persistedCallsigns = {
+        ...this._persistedCallsigns,
+        ...normalizeCallsignRecord(partialState.playerCallsigns),
+      };
+    }
+    if (typeof partialState.newsHeadline === 'string') {
+      this._persistedHeadline = sanitizeSignageLine(partialState.newsHeadline, 84);
+    }
+    const nextState: SignageState = {
+      ...this._state,
+      ...partialState,
+      playerCallsigns: {
+        ...this._persistedCallsigns,
+        ...(partialState.playerCallsigns ? normalizeCallsignRecord(partialState.playerCallsigns) : {}),
+      },
+      newsHeadline: partialState.newsHeadline !== undefined ? this._persistedHeadline : this._state.newsHeadline,
+      economyHistory: partialState.economyHistory || this._economyHistory,
+    };
     if (this._stateChanged(nextState) || this._lastUploadMs < 0) {
       this._dirty = true;
     }
     this._state = nextState;
   }
 
+  private _recordEconomySample(state: SignageState, timeSec: number): void {
+    const t = Number.isFinite(state.time) ? state.time : timeSec;
+    if (t < this._lastHistorySampleTime - 1) {
+      this._economyHistory = [state.marketRate || 1.0];
+      this._lastHistorySampleTime = t;
+      return;
+    }
+    if (t - this._lastHistorySampleTime >= 1.5 || this._economyHistory.length < 2) {
+      this._lastHistorySampleTime = t;
+      const sample =
+        (state.localCredits ?? 0) > 0
+          ? (state.localCredits ?? 0) * 0.001 + (state.localAlloy ?? 0) * 0.002
+          : state.marketRate || 1.0;
+      this._economyHistory.push(Number(sample.toFixed(3)));
+      if (this._economyHistory.length > 14) {
+        this._economyHistory.shift();
+      }
+    }
+  }
+
   /**
-   * Update signage state from sim & throttle GPU atlas repaint/upload to ~12.5 Hz
-   * (updating promptly when `setEnabled(true)` or meaningful `updateState()` marks dirty).
+   * Update signage state from sim & throttle GPU atlas repaint/upload to ~12.5 Hz.
+   * Only uploads dirty slots via `gl.texSubImage2D` and regenerates mipmaps when >=1 slot uploaded.
    */
   update(
     sim: unknown,
@@ -696,11 +1170,18 @@ export class HtmlSignageAtlas {
     if (!this.enabled) return;
 
     if (sim || envUniforms) {
-      const nextState = extractSignageStateFromSim(sim, envUniforms, timeSec);
+      const nextState = extractSignageStateFromSim(sim, envUniforms, timeSec, this._persistedCallsigns);
+      if (this._persistedHeadline && !nextState.newsHeadline) {
+        nextState.newsHeadline = this._persistedHeadline;
+      }
+      this._recordEconomySample(nextState, timeSec);
+      nextState.economyHistory = this._economyHistory;
       if (this._stateChanged(nextState)) {
         this._dirty = true;
       }
       this._state = nextState;
+    } else {
+      this._recordEconomySample(this._state, timeSec);
     }
 
     if (!this._dirty && nowMs - this._lastUploadMs < this.updateIntervalMs) {
@@ -712,8 +1193,8 @@ export class HtmlSignageAtlas {
 
     const descriptors = this._buildTileDescriptors(this._state);
     if (this.useHtmlInCanvas && this._atlasEl) {
-      this._syncDomTiles(descriptors);
-      if (!this._paintPending && typeof this.canvas?.requestPaint === 'function') {
+      const dirtyCount = this._syncDomTiles(descriptors);
+      if (dirtyCount > 0 && !this._paintPending && typeof this.canvas?.requestPaint === 'function') {
         this._paintPending = true;
         try {
           this.canvas.requestPaint();
@@ -722,9 +1203,16 @@ export class HtmlSignageAtlas {
         }
       }
     } else if (this._fallbackCtx) {
-      this._paintFallbackCanvas(descriptors, this._state.time || timeSec);
-      this._uploadFallbackCanvas();
+      this._paintAndUploadDirtyFallback(descriptors, this._state.time || timeSec);
     }
+  }
+
+  private _computeSlotSignature(slotIdx: number, d: SignageTileDescriptor): string {
+    const svgPart = d.svgKind
+      ? `|${d.svgKind}:${Math.round((d.svgRatio ?? 0) * 100)}:${(d.svgValues || []).slice(-6).join(',')}:${d.svgAlert ? 1 : 0}`
+      : '';
+    const animPart = d.animBucket !== undefined ? `|a:${d.animBucket}` : '';
+    return `${slotIdx}|${d.kicker}|${d.title}|${d.sub}|${d.border}|${d.accent}|${d.alert ? 1 : 0}|${d.ion ? 1 : 0}${svgPart}${animPart}`;
   }
 
   _buildTileDescriptors(st: SignageState): SignageTileDescriptor[] {
@@ -754,6 +1242,45 @@ export class HtmlSignageAtlas {
           ? '!! ACID SURGE WARNING !!'
           : null;
 
+    const ecoHist = st.economyHistory && st.economyHistory.length >= 2 ? st.economyHistory : this._economyHistory;
+    const prod = Math.max(0, st.localPowerProduced ?? 40);
+    const cons = Math.max(0, st.localPowerConsumed ?? 0);
+    const pwrRatio = cons > 0 ? clamp(prod / Math.max(1, cons * 1.4), 0, 1) : 1.0;
+    const lowPwr = Boolean(st.localLowPower || cons > prod);
+    const swRatio = clamp(st.localSuperweaponCharge ?? 0, 0, 1);
+    const swPct = Math.round(swRatio * 100);
+    const swReady = Boolean(st.localSuperweaponReady || swRatio >= 0.995);
+    const edictLabel = st.activeEdict ? st.activeEdict.replace(/_/g, ' ').toUpperCase() : 'GRID NOMINAL';
+    const newsLine = sanitizeSignageLine(
+      st.newsHeadline ||
+        (reentry
+          ? 'ORBITAL ALERT: HIGH-ENERGY RE-ENTRY CORRIDOR ACTIVE'
+          : `${brand.name} SEISMOLOGY: VITRIX EXCHANGE AT ${rateStr} VTX/ALY`),
+      78
+    );
+
+    const teamSummaries = st.teamSummaries || [];
+    const callsigns = st.playerCallsigns || this._persistedCallsigns;
+    const hqDescriptors: SignageTileDescriptor[] = [];
+    for (let tid = 0; tid < 6; tid++) {
+      const ts = teamSummaries[tid];
+      const tFaction = ts?.faction || (tid === 1 ? 'glassbone' : tid === 2 ? 'chitin' : 'ironbloom');
+      const tBrand = FACTION_SIGNAGE_BRANDS[tFaction] || FACTION_SIGNAGE_BRANDS.ironbloom;
+      const callsign = sanitizeCallsignForSignage(ts?.callsign || callsigns[tid] || `P${tid + 1}`);
+      const tier = ts?.yardTier ?? 1;
+      const hpPct = ts ? Math.round(ts.yardHpRatio * 100) : 100;
+      const edictSub = ts?.activeEdict ? ` · ${ts.activeEdict.replace(/_/g, ' ').toUpperCase()}` : '';
+      hqDescriptors.push({
+        kicker: `P${tid + 1} // ${tBrand.name} · T${tier}`,
+        title: callsign,
+        sub: `HQ INTEGRITY ${hpPct}%${edictSub}`,
+        border: hpPct < 40 ? '#ff3850' : tBrand.primary,
+        accent: tBrand.accent,
+        alert: hpPct < 35 || reentry,
+        ion,
+      });
+    }
+
     return [
       // 0..3: Wide
       {
@@ -764,6 +1291,8 @@ export class HtmlSignageAtlas {
         accent: '#ffd666',
         alert: reentry,
         ion,
+        svgKind: 'sparkline',
+        svgValues: ecoHist,
       },
       {
         kicker: ion ? 'COMMS DISRUPTED' : 'SYNDICATE CONTRACT',
@@ -843,12 +1372,15 @@ export class HtmlSignageAtlas {
       },
       {
         kicker: 'DATA NODE',
-        title: ion ? 'ERR//99' : 'SYNC OK',
-        sub: 'QUANTUM BUS',
-        border: '#3ce8ff',
+        title: ion ? 'ERR//99' : lowPwr ? 'LOW PWR' : 'SYNC OK',
+        sub: `GRID ${prod}/${cons} MW`,
+        border: lowPwr ? '#ffaa38' : '#3ce8ff',
         accent: '#62ff9c',
         alert: false,
         ion,
+        svgKind: 'powerbar',
+        svgRatio: pwrRatio,
+        svgAlert: lowPwr,
       },
       {
         kicker: 'REACTOR',
@@ -906,122 +1438,361 @@ export class HtmlSignageAtlas {
         alert: Boolean(emergencyKicker),
         ion,
       },
+
+      // 16..19: Wave 6 Infrastructure
+      {
+        kicker: 'EXPRESSWAY // RT-04',
+        title: reentry ? 'LOCKDOWN ACTIVE' : 'HEAVY FREIGHT LANE',
+        sub: 'ARTERIAL TRANSIT CORRIDOR',
+        border: reentry ? '#ff3850' : '#2eeeff',
+        accent: '#ffd666',
+        alert: reentry,
+        ion,
+      },
+      {
+        kicker: 'HARBOR CONTROL // SEAPORT',
+        title: acid ? 'ACID SURGE ALERT' : 'BERTH 01-06 CLEAR',
+        sub: 'COASTAL BEACON ONLINE',
+        border: acid ? '#62ff5e' : '#3ce8ff',
+        accent: '#ffd666',
+        alert: acid,
+        ion,
+      },
+      {
+        kicker: 'SUBTERRANEAN BORE',
+        title: 'TUNNEL VENTILATION',
+        sub: 'CLEARANCE 8.4M // KEEP MOVING',
+        border: '#ffaa38',
+        accent: '#2eeeff',
+        alert: false,
+        ion,
+      },
+      {
+        kicker: 'SECTOR PERIMETER GATE',
+        title: 'BLAST PORTAL // ARMED',
+        sub: 'OFF-MAP CONVOY ACCESS',
+        border: '#c842ff',
+        accent: '#3ce8ff',
+        alert: reentry,
+        ion,
+      },
+
+      // 20..22: Player Structure Telemetry w/ SVG Vector Gauges
+      {
+        kicker: 'REFINERY TELEMETRY',
+        title: `${st.localCredits ?? 0} VTX // ${st.localAlloy ?? 0} ALY`,
+        sub: `EXCHANGE ${rateStr} ${trendArrow}`,
+        border: '#2eeeff',
+        accent: '#ffd666',
+        alert: false,
+        ion,
+        svgKind: 'sparkline',
+        svgValues: ecoHist,
+      },
+      {
+        kicker: 'ORBITAL CATALYST SILO',
+        title: st.hasSuperweaponBuilding ? (swReady ? 'STRIKE READY' : `CHARGING ${swPct}%`) : 'SILO STANDBY',
+        sub: st.hasSuperweaponBuilding ? (lowPwr ? 'LOW POWER HOLD' : 'TARGETING UPLINK') : 'CATALYST ARRAY',
+        border: swReady ? '#ff47a3' : '#c842ff',
+        accent: swReady ? '#ffe066' : '#2eeeff',
+        alert: swReady,
+        ion,
+        svgKind: 'ring',
+        svgRatio: st.hasSuperweaponBuilding ? swRatio : 0.15,
+        svgAlert: swReady,
+      },
+      {
+        kicker: `TECH GRID // ${edictLabel}`,
+        title: lowPwr ? `BROWNOUT ${prod}/${cons} MW` : `POWER SURPLUS ${prod}/${cons} MW`,
+        sub: `${brand.name} RESONANCE NETWORK`,
+        border: lowPwr ? '#ff3850' : '#62ff9c',
+        accent: '#ffd666',
+        alert: lowPwr,
+        ion,
+        svgKind: 'powerbar',
+        svgRatio: pwrRatio,
+        svgAlert: lowPwr,
+      },
+
+      // 23..28: Multiplayer HQ Callsign Marquees (Teams 0..5)
+      ...hqDescriptors,
+
+      // 29..31: Wave 6 Fuel Canopy, Toll Plaza & AI Sector News Ticker
+      {
+        kicker: 'SYNTH-DIESEL & VENDING',
+        title: 'REFUEL BAY // 24H',
+        sub: 'AUTO-DISPENSER ONLINE',
+        border: '#ff9438',
+        accent: '#2eeeff',
+        alert: false,
+        ion,
+      },
+      {
+        kicker: 'HIGHWAY TOLL GANTRY',
+        title: `${brand.name} CHECKPOINT`,
+        sub: 'CARGO SCAN ACTIVE',
+        border: brand.primary,
+        accent: brand.accent,
+        alert: reentry,
+        ion,
+      },
+      {
+        kicker: 'ORBITAL NEWS NETWORK // ONN',
+        title: newsLine,
+        sub: 'SECTOR BROADCAST TICKER',
+        border: '#2eeeff',
+        accent: '#ff47a3',
+        alert: reentry,
+        ion,
+      },
     ];
   }
 
-  private _syncDomTiles(descriptors: readonly SignageTileDescriptor[]): void {
+  private _syncDomTiles(descriptors: readonly SignageTileDescriptor[]): number {
+    let dirtyCount = 0;
     for (let i = 0; i < this._tileEls.length; i++) {
       const slot = SIGNAGE_SLOTS[i];
       const d = descriptors[i];
       const refs = this._tileEls[i];
-      const sig = `${d.kicker}|${d.title}|${d.sub}|${d.border}|${d.accent}|${d.alert}|${d.ion}`;
-      if (this._tileCache[i] === sig) continue;
-      this._tileCache[i] = sig;
+      if (!d || !refs) continue;
+      const sig = this._computeSlotSignature(i, d);
+      if (this.slotSignatures[i] === sig) continue;
+      this.slotSignatures[i] = sig;
+      dirtyCount++;
 
       refs.el.className = `sg-tile sg-${slot.kind}${d.alert ? ' is-alert' : ''}${d.ion ? ' is-ion' : ''}`;
       refs.el.style.setProperty('--sg-border', d.border);
       refs.el.style.setProperty('--sg-accent', d.accent);
+      // Always write via textContent — never innerHTML
       refs.kicker.textContent = d.kicker;
       refs.title.textContent = d.title;
       refs.sub.textContent = d.sub;
+
+      if (d.svgKind === 'sparkline' && refs.svgPrimary && refs.svgSecondary) {
+        const { line, area } = buildSparklinePoints(d.svgValues || [], 132, 48);
+        refs.svgPrimary.setAttribute('points', line);
+        refs.svgPrimary.setAttribute('stroke', d.border);
+        refs.svgSecondary.setAttribute('points', area);
+      } else if (d.svgKind === 'ring' && refs.svgPrimary) {
+        const circ = 2 * Math.PI * 24;
+        const offset = circ * (1 - clamp(d.svgRatio ?? 0, 0, 1));
+        refs.svgPrimary.setAttribute('stroke-dashoffset', offset.toFixed(2));
+        refs.svgPrimary.setAttribute('stroke', d.svgAlert ? '#ffe066' : d.border);
+      } else if (d.svgKind === 'powerbar' && refs.svgBars && refs.svgBars.length > 0) {
+        const filled = Math.round(clamp(d.svgRatio ?? 0, 0, 1) * refs.svgBars.length);
+        for (let b = 0; b < refs.svgBars.length; b++) {
+          const active = b < filled;
+          const col = !active ? 'rgba(255,255,255,0.14)' : d.svgAlert ? '#ff4757' : b >= 8 ? '#62ff9c' : d.border;
+          refs.svgBars[b].setAttribute('fill', col);
+        }
+      }
     }
+    return dirtyCount;
   }
 
-  private _paintFallbackCanvas(descriptors: readonly SignageTileDescriptor[], timeSec: number): void {
-    const ctx = this._fallbackCtx;
-    if (!ctx) return;
-
+  private _paintFallbackSlot(
+    ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+    s: SignageSlotDef,
+    d: SignageTileDescriptor,
+    slotIdx: number,
+    timeSec: number
+  ): void {
+    // Clear slot rect cleanly before redrawing
     ctx.fillStyle = '#060911';
-    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.fillRect(s.x, s.y, s.w, s.h);
 
-    for (let i = 0; i < SIGNAGE_SLOTS.length; i++) {
-      const s = SIGNAGE_SLOTS[i];
-      const d = descriptors[i];
+    // Background
+    ctx.fillStyle = d.alert ? '#26080f' : d.ion ? '#170b2b' : '#091224';
+    ctx.fillRect(s.x + 2, s.y + 2, s.w - 4, s.h - 4);
 
-      // Background
-      ctx.fillStyle = d.alert ? '#26080f' : d.ion ? '#170b2b' : '#091224';
-      ctx.fillRect(s.x + 2, s.y + 2, s.w - 4, s.h - 4);
+    // Neon border
+    ctx.strokeStyle = d.border;
+    ctx.lineWidth = s.kind === 'hq' ? 5 : 4;
+    ctx.strokeRect(s.x + 4, s.y + 4, s.w - 8, s.h - 8);
 
-      // Neon border
-      ctx.strokeStyle = d.border;
-      ctx.lineWidth = 4;
-      ctx.strokeRect(s.x + 4, s.y + 4, s.w - 8, s.h - 8);
+    // Subtle scanline accent bars
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    for (let y = s.y + 12; y < s.y + s.h - 8; y += 12) {
+      ctx.fillRect(s.x + 8, y, s.w - 16, 2);
+    }
 
-      // Subtle scanline & waveform accent bars
-      ctx.fillStyle = 'rgba(255,255,255,0.04)';
-      for (let y = s.y + 12; y < s.y + s.h - 8; y += 12) {
-        ctx.fillRect(s.x + 8, y, s.w - 16, 2);
+    if (s.kind === 'tall') {
+      ctx.fillStyle = d.accent;
+      ctx.font = 'bold 20px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(d.kicker, s.x + s.w * 0.5, s.y + 18, s.w - 24);
+
+      ctx.fillStyle = '#f2fbff';
+      ctx.font = '900 34px monospace';
+      const chars = Array.from(d.title).slice(0, 8);
+      const stepY = Math.min(44, (s.h - 130) / Math.max(1, chars.length));
+      const startY = s.y + (s.h - chars.length * stepY) * 0.5;
+      for (let c = 0; c < chars.length; c++) {
+        ctx.fillText(chars[c], s.x + s.w * 0.5, startY + c * stepY);
       }
 
-      if (s.kind === 'tall') {
-        // Kicker header
-        ctx.fillStyle = d.accent;
-        ctx.font = 'bold 20px monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        ctx.fillText(d.kicker, s.x + s.w * 0.5, s.y + 18, s.w - 24);
+      ctx.fillStyle = d.border;
+      ctx.font = 'bold 18px monospace';
+      ctx.fillText(d.sub, s.x + s.w * 0.5, s.y + s.h - 40, s.w - 24);
+      return;
+    }
 
-        // Vertical character stack
-        ctx.fillStyle = '#f2fbff';
-        ctx.font = '900 34px monospace';
-        const chars = Array.from(d.title).slice(0, 8);
-        const stepY = Math.min(44, (s.h - 130) / Math.max(1, chars.length));
-        const startY = s.y + (s.h - chars.length * stepY) * 0.5;
-        for (let c = 0; c < chars.length; c++) {
-          ctx.fillText(chars[c], s.x + s.w * 0.5, startY + c * stepY);
-        }
+    if (s.kind === 'marquee') {
+      ctx.fillStyle = d.accent;
+      ctx.font = 'bold 16px monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(d.kicker, s.x + 18, s.y + 14, s.w - 36);
 
-        ctx.fillStyle = d.border;
-        ctx.font = 'bold 18px monospace';
-        ctx.fillText(d.sub, s.x + s.w * 0.5, s.y + s.h - 40, s.w - 24);
-      } else if (s.kind === 'marquee') {
-        ctx.fillStyle = d.accent;
-        ctx.font = 'bold 16px monospace';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillText(d.kicker, s.x + 18, s.y + 14, s.w - 36);
+      const scrollOffset = ((timeSec * 48 + slotIdx * 70) % 120) - 60;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(s.x + 12, s.y + 38, s.w - 24, s.h - 52);
+      ctx.clip();
+      ctx.fillStyle = '#f2fbff';
+      ctx.font = '900 30px monospace';
+      ctx.fillText(d.title, s.x + 22 - scrollOffset * 0.4, s.y + 50);
+      ctx.restore();
+      return;
+    }
 
-        const scrollOffset = ((timeSec * 48 + i * 70) % 120) - 60;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(s.x + 12, s.y + 38, s.w - 24, s.h - 52);
-        ctx.clip();
-        ctx.fillStyle = '#f2fbff';
-        ctx.font = '900 30px monospace';
-        ctx.fillText(d.title, s.x + 22 - scrollOffset * 0.4, s.y + 50);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = d.accent;
-        ctx.font = 'bold 18px monospace';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillText(d.kicker, s.x + 18, s.y + 18, s.w - 36);
+    ctx.fillStyle = d.accent;
+    ctx.font = 'bold 18px monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(d.kicker, s.x + 18, s.y + 18, s.w - 36);
 
-        ctx.fillStyle = '#f2fbff';
-        ctx.font = s.kind === 'square' ? '900 32px monospace' : '900 38px monospace';
-        ctx.fillText(d.title, s.x + 18, s.y + s.h * 0.42, s.w - 36);
+    ctx.fillStyle = '#f2fbff';
+    ctx.font =
+      s.kind === 'square' ? '900 32px monospace' : s.kind === 'hq' ? '900 44px monospace' : '900 38px monospace';
+    ctx.fillText(d.title, s.x + 18, s.y + s.h * 0.42, s.w - 36);
 
-        // Animated audio/market equalizer bars on wide/square tiles
-        const barCount = 8;
-        const barW = 10;
-        for (let b = 0; b < barCount; b++) {
-          const bh = 8 + Math.abs(Math.sin(timeSec * 3.8 + i * 1.7 + b * 0.8)) * 26;
-          ctx.fillStyle = b % 2 === 0 ? d.border : d.accent;
-          ctx.fillRect(s.x + s.w - 22 - (barCount - b) * (barW + 4), s.y + s.h - 18 - bh, barW, bh);
-        }
+    // Vector micro-chart / gauge overlays matching DOM SVG widgets
+    if (d.svgKind === 'sparkline') {
+      const gx = s.x + s.w - 150;
+      const gy = s.y + s.h - 68;
+      const gw = 132;
+      const gh = 48;
+      const pts = d.svgValues && d.svgValues.length >= 2 ? d.svgValues : [1, 1.05, 1.02, 1.1];
+      let min = Infinity;
+      let max = -Infinity;
+      for (const v of pts) {
+        if (v < min) min = v;
+        if (v > max) max = v;
+      }
+      const span = Math.max(0.01, max - min);
+      ctx.strokeStyle = d.border;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let p = 0; p < pts.length; p++) {
+        const px = gx + (p / Math.max(1, pts.length - 1)) * (gw - 8) + 4;
+        const norm = clamp((pts[p] - min) / span, 0, 1);
+        const py = gy + gh - 6 - norm * (gh - 14);
+        if (p === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    } else if (d.svgKind === 'ring') {
+      const rCx = s.x + s.w - 50;
+      const rCy = s.y + s.h - 48;
+      const rad = 22;
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(rCx, rCy, rad, 0, Math.PI * 2);
+      ctx.stroke();
 
-        ctx.fillStyle = '#b9d6f0';
-        ctx.font = 'bold 17px monospace';
-        ctx.fillText(d.sub, s.x + 18, s.y + s.h - 40, s.w - 140);
+      ctx.strokeStyle = d.svgAlert ? '#ffe066' : d.border;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(rCx, rCy, rad, -Math.PI * 0.5, -Math.PI * 0.5 + clamp(d.svgRatio ?? 0, 0, 1) * Math.PI * 2);
+      ctx.stroke();
+    } else if (d.svgKind === 'powerbar') {
+      const bx = s.x + s.w - 150;
+      const by = s.y + s.h - 42;
+      const filled = Math.round(clamp(d.svgRatio ?? 0, 0, 1) * 10);
+      for (let b = 0; b < 10; b++) {
+        ctx.fillStyle =
+          b < filled ? (d.svgAlert ? '#ff4757' : b >= 8 ? '#62ff9c' : d.border) : 'rgba(255,255,255,0.14)';
+        ctx.fillRect(bx + b * 13, by, 9, 20);
+      }
+    } else if (s.kind === 'wide' || s.kind === 'square') {
+      const barCount = 8;
+      const barW = 10;
+      for (let b = 0; b < barCount; b++) {
+        const bh = 8 + Math.abs(Math.sin(timeSec * 3.8 + slotIdx * 1.7 + b * 0.8)) * 26;
+        ctx.fillStyle = b % 2 === 0 ? d.border : d.accent;
+        ctx.fillRect(s.x + s.w - 22 - (barCount - b) * (barW + 4), s.y + s.h - 18 - bh, barW, bh);
       }
     }
+
+    ctx.fillStyle = '#b9d6f0';
+    ctx.font = 'bold 17px monospace';
+    ctx.fillText(d.sub, s.x + 18, s.y + s.h - 40, s.w - 164);
   }
 
-  private _uploadFallbackCanvas(): void {
+  private _paintAndUploadDirtyFallback(descriptors: readonly SignageTileDescriptor[], timeSec: number): void {
+    const ctx = this._fallbackCtx;
     const gl = this.gl;
-    if (!gl || !this.texture || !this._fallbackCanvas || gl.isContextLost?.()) return;
+    if (!ctx || !gl || !this.texture || !this._fallbackCanvas || gl.isContextLost?.()) return;
+
+    const dirtyIndices: number[] = [];
+    for (let i = 0; i < SIGNAGE_SLOTS.length; i++) {
+      const d = descriptors[i];
+      if (!d) continue;
+      const sig = this._computeSlotSignature(i, d);
+      if (this.slotSignatures[i] === sig) continue;
+      this.slotSignatures[i] = sig;
+      dirtyIndices.push(i);
+      this._paintFallbackSlot(ctx, SIGNAGE_SLOTS[i], d, i, timeSec);
+    }
+
+    if (dirtyIndices.length === 0) return;
+
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this._fallbackCanvas);
+    if (dirtyIndices.length === SIGNAGE_SLOTS.length) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this._fallbackCanvas);
+    } else if (dirtyIndices.length <= 2 && this._scratchCanvas && this._scratchCtx) {
+      for (const idx of dirtyIndices) {
+        const s = SIGNAGE_SLOTS[idx];
+        this._scratchCanvas.width = s.w;
+        this._scratchCanvas.height = s.h;
+        this._scratchCtx.drawImage(this._fallbackCanvas, s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, s.x, s.y, gl.RGBA, gl.UNSIGNED_BYTE, this._scratchCanvas);
+      }
+    } else if (this._scratchCanvas && this._scratchCtx) {
+      // Batch contiguous dirty horizontal row spans
+      const intervals = dirtyIndices
+        .map((idx) => ({ y0: SIGNAGE_SLOTS[idx].y, y1: SIGNAGE_SLOTS[idx].y + SIGNAGE_SLOTS[idx].h }))
+        .sort((a, b) => a.y0 - b.y0);
+      const merged: Array<{ y0: number; y1: number }> = [];
+      for (const iv of intervals) {
+        const prev = merged[merged.length - 1];
+        if (prev && iv.y0 <= prev.y1) {
+          prev.y1 = Math.max(prev.y1, iv.y1);
+        } else {
+          merged.push({ ...iv });
+        }
+      }
+      for (const band of merged) {
+        const bandH = band.y1 - band.y0;
+        if (band.y0 === 0 && bandH === this.height) {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this._fallbackCanvas);
+        } else {
+          this._scratchCanvas.width = this.width;
+          this._scratchCanvas.height = bandH;
+          this._scratchCtx.drawImage(this._fallbackCanvas, 0, band.y0, this.width, bandH, 0, 0, this.width, bandH);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, band.y0, gl.RGBA, gl.UNSIGNED_BYTE, this._scratchCanvas);
+        }
+      }
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this._fallbackCanvas);
+    }
+
+    if (typeof gl.generateMipmap === 'function') {
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
@@ -1033,5 +1804,7 @@ export class HtmlSignageAtlas {
     this.texture = null;
     this._fallbackCanvas = null;
     this._fallbackCtx = null;
+    this._scratchCanvas = null;
+    this._scratchCtx = null;
   }
 }

@@ -8,6 +8,7 @@ import { BIOME, getSpawnZoneBounds } from '../mapGen.js';
 import { CRYSTAL_NONE } from '../crystalSim.js';
 import { WAVE4_CITY_PROP_STATS } from '../../assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../../assets/cityPropsWave5.js';
+import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
 import type { SimBuildingState, SimProp, SimUnitState, Simulation } from '../simulation.js';
 
 export const MAX_RUBBLE_PILES = 300;
@@ -35,6 +36,7 @@ export interface PropSpec {
   footprint: number;
   explosive: boolean;
   kind?: string;
+  passable?: boolean;
 }
 
 export const PROP_SPECS: Record<string, PropSpec> = {
@@ -83,6 +85,7 @@ export const PROP_SPECS: Record<string, PropSpec> = {
   streetLamp: { hp: 85, radius: 0.9, footprint: 1, explosive: false },
   ...WAVE4_CITY_PROP_STATS,
   ...WAVE5_CITY_PROP_STATS,
+  ...WAVE6_CITY_PROP_STATS,
 };
 
 export interface AttackerRef {
@@ -259,23 +262,26 @@ export const propsAndCratersMethods = {
       const spec = PROP_SPECS[p.type];
       if (!spec) continue;
 
+      const isPassable = Boolean(spec.passable || WAVE6_PASSABLE_PROP_TYPES.has(p.type));
       const blockedTiles: number[] = [];
-      if (spec.footprint >= 2) {
-        const tx0 = Math.floor(p.x / TILE_SIZE - 0.5);
-        const tz0 = Math.floor(p.z / TILE_SIZE - 0.5);
-        for (let dz = 0; dz < 2; dz++) {
-          for (let dx = 0; dx < 2; dx++) {
-            const cx = tx0 + dx;
-            const cz = tz0 + dz;
-            if (isBlockedTileAllowed(cx, cz)) {
-              blockedTiles.push(cz * MAP_SIZE + cx);
+      if (!isPassable) {
+        if (spec.footprint >= 2) {
+          const tx0 = Math.floor(p.x / TILE_SIZE - 0.5);
+          const tz0 = Math.floor(p.z / TILE_SIZE - 0.5);
+          for (let dz = 0; dz < 2; dz++) {
+            for (let dx = 0; dx < 2; dx++) {
+              const cx = tx0 + dx;
+              const cz = tz0 + dz;
+              if (isBlockedTileAllowed(cx, cz)) {
+                blockedTiles.push(cz * MAP_SIZE + cx);
+              }
             }
           }
-        }
-      } else {
-        const tile = this.map.worldToTile(p.x, p.z);
-        if (isBlockedTileAllowed(tile.tx, tile.tz)) {
-          blockedTiles.push(tile.tz * MAP_SIZE + tile.tx);
+        } else {
+          const tile = this.map.worldToTile(p.x, p.z);
+          if (isBlockedTileAllowed(tile.tx, tile.tz)) {
+            blockedTiles.push(tile.tz * MAP_SIZE + tile.tx);
+          }
         }
       }
 
@@ -285,7 +291,8 @@ export const propsAndCratersMethods = {
       p.maxHp = spec.hp;
       p.radius = spec.radius * clamp(baseScale, 0.75, 1.45);
       p.explosive = spec.explosive;
-      p.blocksPath = true;
+      p.passable = isPassable;
+      p.blocksPath = !isPassable;
       p.state = 'intact';
       p.collapseProgress = 0;
       p.baseY = p.y;

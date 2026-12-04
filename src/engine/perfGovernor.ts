@@ -12,7 +12,7 @@
 
 export const PRESSURE_STATES = Object.freeze(['nominal', 'fair', 'serious', 'critical'] as const);
 export type PressureState = (typeof PRESSURE_STATES)[number];
-export type ReliefLevel = 0 | 1 | 2;
+export type ReliefLevel = 0 | 1 | 2 | 3 | 4;
 export type ReliefSource = 'none' | 'disabled' | 'pressure-observer' | 'long-animation-frame' | 'frame-time';
 
 export interface PerfReliefSpec {
@@ -26,8 +26,13 @@ export interface PerfReliefSpec {
   readonly allowExtraShadows: boolean;
   readonly shadowCadence: number;
   readonly ambientTrafficScale: number;
+  readonly signageIntervalMs: number;
+  readonly maxEnvLights: number;
+  readonly enableWetCurbSsr: boolean;
   readonly label: string;
 }
+
+export type PerfRelief = PerfReliefSpec;
 
 export interface PerfReliefState extends PerfReliefSpec {
   enabled: boolean;
@@ -64,6 +69,8 @@ export interface PerfGovernorOptions {
   cooldownMs?: number;
   l1FrameMs?: number;
   l2FrameMs?: number;
+  l3FrameMs?: number;
+  l4FrameMs?: number;
   calmFrameMs?: number;
   emaAlpha?: number;
   maxDtSampleMs?: number;
@@ -88,6 +95,9 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     allowExtraShadows: true,
     shadowCadence: 1,
     ambientTrafficScale: 1.0,
+    signageIntervalMs: 110,
+    maxEnvLights: 14,
+    enableWetCurbSsr: true,
     label: '',
   }),
   1: Object.freeze({
@@ -101,6 +111,9 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     allowExtraShadows: false,
     shadowCadence: 2,
     ambientTrafficScale: 0.5,
+    signageIntervalMs: 180,
+    maxEnvLights: 10,
+    enableWetCurbSsr: true,
     label: 'AUTO-TUNE · L1',
   }),
   2: Object.freeze({
@@ -114,7 +127,42 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     allowExtraShadows: false,
     shadowCadence: 2,
     ambientTrafficScale: 0.2,
+    signageIntervalMs: 320,
+    maxEnvLights: 6,
+    enableWetCurbSsr: false,
     label: 'THERMAL RELIEF · L2',
+  }),
+  3: Object.freeze({
+    level: 3 as const,
+    dprCap: 0.9,
+    maxParticles: 160,
+    dprScale: 0.6,
+    particleScale: 0.22,
+    maxPointLights: 8,
+    allowRtGi: false,
+    allowExtraShadows: false,
+    shadowCadence: 3,
+    ambientTrafficScale: 0.1,
+    signageIntervalMs: 500,
+    maxEnvLights: 4,
+    enableWetCurbSsr: false,
+    label: 'THERMAL RELIEF · L3',
+  }),
+  4: Object.freeze({
+    level: 4 as const,
+    dprCap: 0.75,
+    maxParticles: 100,
+    dprScale: 0.5,
+    particleScale: 0.12,
+    maxPointLights: 6,
+    allowRtGi: false,
+    allowExtraShadows: false,
+    shadowCadence: 4,
+    ambientTrafficScale: 0.0,
+    signageIntervalMs: 800,
+    maxEnvLights: 2,
+    enableWetCurbSsr: false,
+    label: 'THERMAL RELIEF · L4',
   }),
 });
 
@@ -126,6 +174,8 @@ const DEFAULT_OPTIONS = {
   cooldownMs: 9000,
   l1FrameMs: 23.8, // < ~42 FPS
   l2FrameMs: 35.7, // < ~28 FPS
+  l3FrameMs: 55.0, // < ~18 FPS
+  l4FrameMs: 75.0, // < ~13 FPS
   calmFrameMs: 20.0, // >= 50 FPS
   emaAlpha: 0.15,
   maxDtSampleMs: 250,
@@ -193,6 +243,8 @@ export class PerfGovernor {
   private _cooldownMs: number;
   private _l1FrameMs: number;
   private _l2FrameMs: number;
+  private _l3FrameMs: number;
+  private _l4FrameMs: number;
   private _calmFrameMs: number;
   private _emaAlpha: number;
   private _maxDtSampleMs: number;
@@ -211,6 +263,8 @@ export class PerfGovernor {
   private _activeReliefSource: ReliefSource;
   private _l1SinceMs: number | null;
   private _l2SinceMs: number | null;
+  private _l3SinceMs: number | null;
+  private _l4SinceMs: number | null;
   private _calmSinceMs: number | null;
   private _timerId: ReturnType<typeof setTimeout> | null;
   private _timerTargetMs: number | null;
@@ -226,6 +280,8 @@ export class PerfGovernor {
     this._cooldownMs = Math.max(0, options.cooldownMs ?? DEFAULT_OPTIONS.cooldownMs);
     this._l1FrameMs = options.l1FrameMs ?? DEFAULT_OPTIONS.l1FrameMs;
     this._l2FrameMs = options.l2FrameMs ?? DEFAULT_OPTIONS.l2FrameMs;
+    this._l3FrameMs = options.l3FrameMs ?? DEFAULT_OPTIONS.l3FrameMs;
+    this._l4FrameMs = options.l4FrameMs ?? DEFAULT_OPTIONS.l4FrameMs;
     this._calmFrameMs = options.calmFrameMs ?? DEFAULT_OPTIONS.calmFrameMs;
     this._emaAlpha = options.emaAlpha ?? DEFAULT_OPTIONS.emaAlpha;
     this._maxDtSampleMs = options.maxDtSampleMs ?? DEFAULT_OPTIONS.maxDtSampleMs;
@@ -259,6 +315,8 @@ export class PerfGovernor {
 
     this._l1SinceMs = null;
     this._l2SinceMs = null;
+    this._l3SinceMs = null;
+    this._l4SinceMs = null;
     this._calmSinceMs = null;
 
     this._timerId = null;
@@ -377,6 +435,9 @@ export class PerfGovernor {
       allowExtraShadows: spec.allowExtraShadows,
       shadowCadence: spec.shadowCadence,
       ambientTrafficScale: spec.ambientTrafficScale,
+      signageIntervalMs: spec.signageIntervalMs,
+      maxEnvLights: spec.maxEnvLights,
+      enableWetCurbSsr: spec.enableWetCurbSsr,
       avgFrameMs: this._hasFrameSample ? Math.round(this._emaFrameMs * 10) / 10 : 0,
       label: spec.label,
       tooltip: formatTooltip(spec.level, this._enabled, pressureState, source, this._emaFrameMs),
@@ -419,6 +480,8 @@ export class PerfGovernor {
     this._activeReliefSource = 'none';
     this._l1SinceMs = null;
     this._l2SinceMs = null;
+    this._l3SinceMs = null;
+    this._l4SinceMs = null;
     this._calmSinceMs = null;
   }
 
@@ -532,6 +595,8 @@ export class PerfGovernor {
 
   private _computeFrameDemand(): ReliefLevel | null {
     if (!this._hasFrameSample) return 0;
+    if (this._emaFrameMs >= this._l4FrameMs) return 4;
+    if (this._emaFrameMs >= this._l3FrameMs) return 3;
     if (this._emaFrameMs >= this._l2FrameMs) return 2;
     if (this._emaFrameMs >= this._l1FrameMs) return 1;
     if (this._emaFrameMs <= this._calmFrameMs) return 0;
@@ -546,55 +611,51 @@ export class PerfGovernor {
     const frameDemand = this._computeFrameDemand();
 
     const effectiveFrameDemand = frameDemand === null ? Math.min(this._level, 1) : frameDemand;
-    const desiredLevel = Math.max(pressureDemand, effectiveFrameDemand);
-    const frameAllowsStepDown = this._level === 2 ? effectiveFrameDemand <= 1 : frameDemand === 0;
-    const pressureAllowsStepDown = pressureDemand === 0;
+    const desiredLevel = Math.max(pressureDemand, effectiveFrameDemand) as ReliefLevel;
+    const frameAllowsStepDown = this._level >= 2 ? effectiveFrameDemand <= this._level - 1 : frameDemand === 0;
+    const pressureAllowsStepDown = pressureDemand <= this._level - 1;
 
     if (desiredLevel > this._level) {
       this._calmSinceMs = null;
+      if (desiredLevel >= 1 && this._l1SinceMs === null) this._l1SinceMs = now;
+      if (desiredLevel >= 2 && this._l2SinceMs === null) this._l2SinceMs = now;
+      else if (desiredLevel < 2) this._l2SinceMs = null;
+      if (desiredLevel >= 3 && this._l3SinceMs === null) this._l3SinceMs = now;
+      else if (desiredLevel < 3) this._l3SinceMs = null;
+      if (desiredLevel >= 4 && this._l4SinceMs === null) this._l4SinceMs = now;
+      else if (desiredLevel < 4) this._l4SinceMs = null;
 
-      if (desiredLevel >= 2) {
-        if (this._l2SinceMs === null) this._l2SinceMs = now;
-        if (this._l1SinceMs === null) this._l1SinceMs = now;
+      let nextLevel: ReliefLevel = this._level;
+      if (desiredLevel >= 4 && this._l4SinceMs !== null && now - this._l4SinceMs >= this._criticalEscalateMs) {
+        nextLevel = 4;
+      } else if (desiredLevel >= 3 && this._l3SinceMs !== null && now - this._l3SinceMs >= this._criticalEscalateMs) {
+        nextLevel = 3;
+      } else if (desiredLevel >= 2 && this._l2SinceMs !== null && now - this._l2SinceMs >= this._criticalEscalateMs) {
+        nextLevel = 2;
+      } else if (this._level === 0 && this._l1SinceMs !== null && now - this._l1SinceMs >= this._seriousEscalateMs) {
+        nextLevel = 1;
+      }
 
-        if (now - this._l2SinceMs >= this._criticalEscalateMs) {
-          this._level = 2;
-          this._activeReliefSource =
-            pressureDemand >= 2
-              ? 'pressure-observer'
-              : this._lastSource === 'long-animation-frame'
-                ? 'long-animation-frame'
-                : 'frame-time';
-        } else if (this._level === 0 && now - this._l1SinceMs >= this._seriousEscalateMs) {
-          this._level = 1;
-          this._activeReliefSource =
-            pressureDemand >= 1
-              ? 'pressure-observer'
-              : this._lastSource === 'long-animation-frame'
-                ? 'long-animation-frame'
-                : 'frame-time';
-        }
-      } else {
-        this._l2SinceMs = null;
-        if (this._l1SinceMs === null) this._l1SinceMs = now;
-
-        if (this._level < 1 && now - this._l1SinceMs >= this._seriousEscalateMs) {
-          this._level = 1;
-          this._activeReliefSource =
-            pressureDemand >= 1
-              ? 'pressure-observer'
-              : this._lastSource === 'long-animation-frame'
-                ? 'long-animation-frame'
-                : 'frame-time';
-        }
+      if (nextLevel > this._level) {
+        this._level = nextLevel;
+        this._activeReliefSource =
+          pressureDemand >= nextLevel
+            ? 'pressure-observer'
+            : this._lastSource === 'long-animation-frame'
+              ? 'long-animation-frame'
+              : 'frame-time';
       }
     } else if (desiredLevel === this._level) {
+      if (desiredLevel < 4) this._l4SinceMs = null;
+      if (desiredLevel < 3) this._l3SinceMs = null;
       if (desiredLevel < 2) this._l2SinceMs = null;
       if (desiredLevel < 1) this._l1SinceMs = null;
       this._calmSinceMs = null;
     } else {
       // desiredLevel < this._level: step down one level at a time after sustained calm cooldown.
-      this._l2SinceMs = null;
+      if (desiredLevel < 4) this._l4SinceMs = null;
+      if (desiredLevel < 3) this._l3SinceMs = null;
+      if (desiredLevel < 2) this._l2SinceMs = null;
       if (desiredLevel === 0) this._l1SinceMs = null;
 
       if (pressureAllowsStepDown && frameAllowsStepDown) {
@@ -624,8 +685,16 @@ export class PerfGovernor {
   private _syncTimer(now: number): void {
     let nextTarget: number | null = null;
 
+    if (this._l4SinceMs !== null && this._level < 4) {
+      nextTarget = this._l4SinceMs + this._criticalEscalateMs;
+    }
+    if (this._l3SinceMs !== null && this._level < 3) {
+      const l3Target = this._l3SinceMs + this._criticalEscalateMs;
+      nextTarget = nextTarget === null ? l3Target : Math.min(nextTarget, l3Target);
+    }
     if (this._l2SinceMs !== null && this._level < 2) {
-      nextTarget = this._l2SinceMs + this._criticalEscalateMs;
+      const l2Target = this._l2SinceMs + this._criticalEscalateMs;
+      nextTarget = nextTarget === null ? l2Target : Math.min(nextTarget, l2Target);
     }
     if (this._l1SinceMs !== null && this._level < 1) {
       const l1Target = this._l1SinceMs + this._seriousEscalateMs;

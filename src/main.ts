@@ -11,12 +11,12 @@ import type {
   RenderUiStateLike,
   UploadedMeshLike,
 } from './engine/render/programsAndBuffers.js';
-import { extractSignageStateFromSim } from './engine/htmlSignageAtlas.js';
+import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { WakeLockManager } from './engine/wakeLock.js';
 import { AudioEngine } from './engine/audio.js';
 import { MusicEngine } from './engine/music.js';
-import { Camera } from './engine/camera.js';
+import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import { createModelLibrary } from './assets/models.js';
 import { SIM_DT, FACTIONS, MAPS, BUILDINGS, UNITS, RESEARCH, POWERS, getDefName } from './game/config.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
@@ -658,6 +658,21 @@ async function main(): Promise<void> {
   let lastReadyBuilding: string | null = null;
   let harvCycleIdx = 0;
 
+  interface OpeningCameraGlideState {
+    elapsed: number;
+    duration: number;
+    fromX: number;
+    fromZ: number;
+    fromHeight: number;
+    toX: number;
+    toZ: number;
+    toHeight: number;
+  }
+  let cameraGlide: OpeningCameraGlideState | null = null;
+  let sectorNewsHeadline = '';
+  let lastTickerRefreshSec = -999;
+  let tickerFetchInFlight = false;
+
   const btnVoicePtt = document.getElementById('btn-voice-ptt');
   const syncVoiceBtnUi = () => {
     if (!btnVoicePtt) return;
@@ -881,8 +896,99 @@ async function main(): Promise<void> {
     audio.playClick();
   };
 
+  const cancelCameraGlide = () => {
+    if (!cameraGlide) return;
+    cameraGlide = null;
+    camera.goalTargetX = camera.targetX;
+    camera.goalTargetZ = camera.targetZ;
+    camera.goalHeight = camera.height;
+  };
+
+  const resolvePlayerCallsigns = (): Record<number, string> => {
+    const map: Record<number, string> = {};
+    const lobby = netSession.getLobbyState();
+    const slots = Array.isArray(lobby?.slots) ? lobby.slots : [];
+    let teamIdx = 0;
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      if (!s || s.type === 'open') continue;
+      if (s.type === 'human' && s.name) {
+        map[teamIdx] = sanitizeCallsignForSignage(s.name);
+      }
+      teamIdx++;
+    }
+    const localTeam = getLocalTeam();
+    if (!map[localTeam]) {
+      const localRaw =
+        netSession.callsign ||
+        dialogsRef?.mpCallsignInput?.value ||
+        (typeof localStorage !== 'undefined' ? localStorage.getItem('malfuture_callsign') : null) ||
+        'CMDR';
+      map[localTeam] = sanitizeCallsignForSignage(localRaw);
+    }
+    return map;
+  };
+
+  const refreshSectorNewsTicker = (activeSim: Simulation | null, nowTimeSec: number) => {
+    if (!activeSim || tickerFetchInFlight) return;
+    tickerFetchInFlight = true;
+    lastTickerRefreshSec = nowTimeSec;
+    const localTeam = getLocalTeam();
+    const ts = activeSim.teams?.[localTeam];
+    const mapGeo = (activeSim.map || {}) as unknown as {
+      id?: string;
+      name?: string;
+      urbanDistricts?: Array<{ name?: string; label?: string }>;
+      bridges?: Array<unknown>;
+      tunnels?: Array<unknown>;
+    };
+    const liveBridges = activeSim.worldMechanics?.bridges || [];
+    const bridgeCount = liveBridges.length > 0 ? liveBridges.length : (mapGeo.bridges?.length ?? 0);
+    const intactBridges =
+      liveBridges.length > 0 ? liveBridges.filter((b) => b && b.state !== 'destroyed').length : bridgeCount;
+    const sw = (activeSim.buildings || []).find(
+      (b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'superweapon'
+    ) as { cooldown?: number; maxCooldown?: number } | undefined;
+    const swPct = sw ? Math.round(clamp(1 - (sw.cooldown ?? 0) / Math.max(1, sw.maxCooldown ?? 90), 0, 1) * 100) : 0;
+    const callsigns = resolvePlayerCallsigns();
+    const districtNames = Array.isArray(mapGeo.urbanDistricts)
+      ? mapGeo.urbanDistricts.map((d) => String(d?.name || d?.label || '')).filter(Boolean)
+      : [];
+    const disasterRaw = (activeSim.disasters as { activeDisaster?: { type?: string } | null } | null | undefined)
+      ?.activeDisaster?.type;
+    void localAi
+      .generateSectorTickerHeadline({
+        mapId: mapGeo.id || currentMatchOpts.mapId || 'rustbasin',
+        mapName: mapGeo.name || MAPS[mapGeo.id || currentMatchOpts.mapId || '']?.name || 'CONTESTED SECTOR',
+        faction: ts?.faction || 'ironbloom',
+        playerCallsign: callsigns[localTeam],
+        matchTimeSec: activeSim.time ?? nowTimeSec,
+        credits: ts?.credits ?? 0,
+        alloy: ts?.alloy ?? 0,
+        districtNames,
+        bridgeCount,
+        intactBridges,
+        tunnelCount: Array.isArray(mapGeo.tunnels) ? mapGeo.tunnels.length : 0,
+        activeDisaster: disasterRaw ? disasterRaw.replace(/_/g, ' ') : null,
+        superweaponPct: swPct,
+        superweaponReady: Boolean(sw && (sw.cooldown ?? 0) <= 0),
+        unitsLost: (ts as { unitsLost?: number } | undefined)?.unitsLost ?? 0,
+        seed: Math.floor((activeSim.time ?? nowTimeSec) / 18),
+      })
+      .then((res) => {
+        if (res?.headline) {
+          sectorNewsHeadline = res.headline;
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        tickerFetchInFlight = false;
+      });
+  };
+
   const jumpToHomeYard = () => {
     if (!sim) return;
+    cancelCameraGlide();
     const localTeam = getLocalTeam();
     const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
     const spawn = sim.map?.spawns?.[localTeam] || sim.map?.spawns?.[0];
@@ -928,6 +1034,7 @@ async function main(): Promise<void> {
 
   const jumpToAlert = () => {
     if (!sim) return;
+    cancelCameraGlide();
     const ping = typeof sim.getLatestAlertPing === 'function' ? sim.getLatestAlertPing() : null;
     if (ping && Number.isFinite(ping.x) && Number.isFinite(ping.z)) {
       camera.jumpTo(ping.x, ping.z);
@@ -955,6 +1062,7 @@ async function main(): Promise<void> {
 
   const jumpToHarvester = () => {
     if (!sim) return;
+    cancelCameraGlide();
     const localTeam = getLocalTeam();
     const harvs = sim.units.filter((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && u.type === 'harvester');
     if (harvs.length === 0) return;
@@ -1259,23 +1367,104 @@ async function main(): Promise<void> {
       });
     }
 
-    // Center camera on local player's Construction Yard
+    // Center camera on local player's Construction Yard (or sweep in via Opening Tactical Camera Glide)
     const spawn = sim.map?.spawns?.[resolvedLocalTeam] || sim.map?.spawns?.[0];
     const yard = sim.buildings.find((b) => b.team === resolvedLocalTeam && b.type === 'yard');
     const startX = yard ? yard.x : spawn ? (spawn.tx + 0.5) * TILE_SIZE : WORLD_SIZE * 0.2;
     const startZ = yard ? yard.z : spawn ? (spawn.tz + 0.5) * TILE_SIZE : WORLD_SIZE * 0.8;
     camera.resetYaw(true);
-    camera.jumpTo(startX, startZ, true);
+
+    const mapGeo = (sim.map || {}) as unknown as {
+      name?: string;
+      urbanDistricts?: Array<{
+        x?: number;
+        z?: number;
+        wx?: number;
+        wz?: number;
+        tx?: number;
+        tz?: number;
+        w?: number;
+        h?: number;
+      }>;
+      bridges?: Array<{ x?: number; z?: number; wx?: number; wz?: number; tx?: number; tz?: number }>;
+      tunnels?: Array<unknown>;
+      edgePortals?: Array<unknown>;
+      stealthParks?: Array<unknown>;
+      cryoLeaks?: Array<unknown>;
+      streetTransformers?: Array<unknown>;
+      collapsibleChokes?: Array<unknown>;
+    };
+
+    if (!opts.startPaused && !opts.isReplay) {
+      const focalDistrict = Array.isArray(mapGeo.urbanDistricts) ? mapGeo.urbanDistricts[0] : null;
+      const focalBridge = Array.isArray(mapGeo.bridges) ? mapGeo.bridges[0] : null;
+      const focal = focalDistrict || focalBridge;
+      const fx =
+        focal && typeof (focal.x ?? focal.wx) === 'number'
+          ? Number(focal.x ?? focal.wx)
+          : focal && typeof focal.tx === 'number'
+            ? (focal.tx + (Number((focal as { w?: number }).w ?? 0) * 0.5 || 0.5)) * TILE_SIZE
+            : WORLD_SIZE * 0.5;
+      const fz =
+        focal && typeof (focal.z ?? focal.wz) === 'number'
+          ? Number(focal.z ?? focal.wz)
+          : focal && typeof focal.tz === 'number'
+            ? (focal.tz + (Number((focal as { h?: number }).h ?? 0) * 0.5 || 0.5)) * TILE_SIZE
+            : WORLD_SIZE * 0.5;
+      // Start over central corridor blended cleanly toward map center, swooping onto player's Yard over ~3.2s
+      const fromX = clamp(fx * 0.72 + WORLD_SIZE * 0.5 * 0.28, 12, WORLD_SIZE - 12);
+      const fromZ = clamp(fz * 0.72 + WORLD_SIZE * 0.5 * 0.28, 12, WORLD_SIZE - 12);
+      const fromHeight = Math.min(camera.maxHeight, CAMERA_DEFAULTS.defaultHeight + 16);
+      camera.jumpTo(fromX, fromZ, true);
+      camera.height = fromHeight;
+      camera.goalHeight = fromHeight;
+      camera.updateMatrices();
+      cameraGlide = {
+        elapsed: 0,
+        duration: 3.2,
+        fromX,
+        fromZ,
+        fromHeight,
+        toX: startX,
+        toZ: startZ,
+        toHeight: CAMERA_DEFAULTS.defaultHeight,
+      };
+    } else {
+      cameraGlide = null;
+      camera.jumpTo(startX, startZ, true);
+    }
 
     setPaused(Boolean(opts.startPaused));
     autosaveAccum = 0;
     lastCataclysmMusic = false;
+    sectorNewsHeadline = '';
+    lastTickerRefreshSec = -999;
     uiState.selectedMapObject = null;
     uiState.hoveredMapObject = null;
     if (!opts.startPaused) {
       pushMatchHistoryGuard();
       if (!opts.isReplay) {
         triggerAiBanter(resolvedPlayerFaction, 'match_start', { mapId });
+        const districtCount = Array.isArray(mapGeo.urbanDistricts) ? mapGeo.urbanDistricts.length : 0;
+        const bridgeCount = sim.worldMechanics?.bridges?.length || mapGeo.bridges?.length || 0;
+        const tunnelCount = Array.isArray(mapGeo.tunnels) ? mapGeo.tunnels.length : 0;
+        const edgePortalCount = Array.isArray(mapGeo.edgePortals) ? mapGeo.edgePortals.length : 0;
+        const hazardTags: string[] = [];
+        if ((mapGeo.stealthParks?.length ?? 0) > 0) hazardTags.push('STEALTH PARKS');
+        if ((mapGeo.cryoLeaks?.length ?? 0) > 0) hazardTags.push('CRYO LEAKS');
+        if ((mapGeo.streetTransformers?.length ?? 0) > 0) hazardTags.push('VOLTAIC XFORMERS');
+        if ((mapGeo.collapsibleChokes?.length ?? 0) > 0) hazardTags.push('COLLAPSIBLE CHOKES');
+        const callsigns = resolvePlayerCallsigns();
+        hudRef?.hudV2?.showSectorIntroToast?.({
+          sectorName: mapGeo.name || MAPS[mapId]?.name || mapId,
+          districtCount,
+          bridgeCount,
+          tunnelCount,
+          edgePortalCount,
+          hazardSummary: hazardTags.length > 0 ? hazardTags.join(' · ') : 'NOMINAL GRID',
+          callsign: callsigns[resolvedLocalTeam] || null,
+        });
+        refreshSectorNewsTicker(sim, 0);
       }
     }
     syncWebMcp();
@@ -1408,6 +1597,7 @@ async function main(): Promise<void> {
       const cyaw = Number.isFinite(saved.camera.yaw) ? saved.camera.yaw : camera.defaultYaw;
       const rawCh = saved.camera.height ?? saved.camera.zoom;
       const ch = Number.isFinite(rawCh) ? rawCh : camera.height;
+      cancelCameraGlide();
       camera.targetX = cx;
       camera.goalTargetX = cx;
       camera.targetZ = cz;
@@ -2360,7 +2550,10 @@ async function main(): Promise<void> {
   };
 
   minimap = new MinimapController(minimapCanvas, {
-    onPanCamera: (wx: number, wz: number) => camera.jumpTo(wx, wz),
+    onPanCamera: (wx: number, wz: number) => {
+      cancelCameraGlide();
+      camera.jumpTo(wx, wz);
+    },
     onIssueMove: (wx: number, wz: number, queue = false) => {
       if (!sim) return;
       const localTeam = getLocalTeam();
@@ -3113,6 +3306,16 @@ async function main(): Promise<void> {
     true
   );
 
+  const interruptGlideOnUserInput = () => {
+    if (cameraGlide) {
+      cancelCameraGlide();
+    }
+  };
+  window.addEventListener('pointerdown', interruptGlideOnUserInput, { capture: true, passive: true });
+  window.addEventListener('mousedown', interruptGlideOnUserInput, { capture: true, passive: true });
+  window.addEventListener('wheel', interruptGlideOnUserInput, { capture: true, passive: true });
+  window.addEventListener('keydown', interruptGlideOnUserInput, { capture: true, passive: true });
+
   webMcp = new WebMcpBridge({
     enabled: settings.webmcpEnabled,
     getSim: () => sim as unknown as WebMcpSimLike | null,
@@ -3813,6 +4016,23 @@ async function main(): Promise<void> {
 
     syncCanvasSize();
     input.update(rawDt);
+    if (cameraGlide && !uiState.paused && !dialogs.isAnyModalOpen()) {
+      cameraGlide.elapsed += rawDt;
+      const rawT = clamp(cameraGlide.elapsed / cameraGlide.duration, 0, 1);
+      const easeT = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+      const curX = cameraGlide.fromX + (cameraGlide.toX - cameraGlide.fromX) * easeT;
+      const curZ = cameraGlide.fromZ + (cameraGlide.toZ - cameraGlide.fromZ) * easeT;
+      const curH = cameraGlide.fromHeight + (cameraGlide.toHeight - cameraGlide.fromHeight) * easeT;
+      camera.targetX = curX;
+      camera.goalTargetX = curX;
+      camera.targetZ = curZ;
+      camera.goalTargetZ = curZ;
+      camera.height = curH;
+      camera.goalHeight = curH;
+      if (rawT >= 1) {
+        cameraGlide = null;
+      }
+    }
     camera.update(rawDt);
     audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
     audio.update(rawDt);
@@ -4025,7 +4245,16 @@ async function main(): Promise<void> {
       };
       const alpha = uiState.paused ? 1 : clamp(accumulator / SIM_DT, 0, 1);
 
-      renderer?.updateSignageState?.(extractSignageStateFromSim(sim, renderer._envUniforms, timeSec));
+      if (!uiState.paused && timeSec - lastTickerRefreshSec >= 22) {
+        refreshSectorNewsTicker(sim, timeSec);
+      }
+      if (renderer) {
+        const signageState = extractSignageStateFromSim(sim, renderer._envUniforms, timeSec, resolvePlayerCallsigns());
+        if (sectorNewsHeadline) {
+          signageState.newsHeadline = sectorNewsHeadline;
+        }
+        renderer.updateSignageState?.(signageState);
+      }
       renderer?.render(
         sim as unknown as RenderSimulationLike,
         camera as unknown as RenderCameraLike,

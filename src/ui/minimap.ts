@@ -953,14 +953,22 @@ export class MinimapController {
           ctx.stroke();
         } else {
           ctx.strokeStyle = 'rgba(8, 12, 18, 0.85)';
-          ctx.lineWidth = 3.4;
+          ctx.lineWidth = 3.6;
           ctx.beginPath();
           ctx.moveTo(x0, y0);
           ctx.lineTo(x1, y1);
           ctx.stroke();
 
           ctx.strokeStyle = '#6f869c';
-          ctx.lineWidth = 2.2;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+
+          // Subtle cyan transit center bar for intact highway bridges
+          ctx.strokeStyle = 'rgba(44, 246, 255, 0.88)';
+          ctx.lineWidth = 1.05;
           ctx.beginPath();
           ctx.moveTo(x0, y0);
           ctx.lineTo(x1, y1);
@@ -968,6 +976,65 @@ export class MinimapController {
         }
         ctx.restore();
       }
+    }
+
+    // Sub-Arterial Tunnels (amber chevrons)
+    const tunnels = Array.isArray(sim.map?.tunnels) ? sim.map.tunnels : [];
+    for (const tn of tunnels) {
+      if (!tn) continue;
+      const pos = this._entityWorldPos(tn.x != null || tn.wx != null || tn.tx != null ? tn : { x: tn.x1, z: tn.z1 });
+      if (!pos) continue;
+      const tx = Math.floor(pos.wx / TILE_SIZE);
+      const tz = Math.floor(pos.wz / TILE_SIZE);
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const px = (pos.wx / WORLD_SIZE) * W;
+      const py = (pos.wz / WORLD_SIZE) * H;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(8, 12, 18, 0.9)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-2.6, 1.5);
+      ctx.lineTo(0, -1.8);
+      ctx.lineTo(2.6, 1.5);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f5b93b';
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      ctx.moveTo(-2.6, 1.5);
+      ctx.lineTo(0, -1.8);
+      ctx.lineTo(2.6, 1.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Sector Edge Blast Portals (violet diamonds)
+    const edgePortals = Array.isArray(sim.map?.edgePortals) ? sim.map.edgePortals : [];
+    for (const ep of edgePortals) {
+      if (!ep) continue;
+      const pos = this._entityWorldPos(ep);
+      if (!pos) continue;
+      const tx = Math.floor(pos.wx / TILE_SIZE);
+      const tz = Math.floor(pos.wz / TILE_SIZE);
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const px = (pos.wx / WORLD_SIZE) * W;
+      const py = (pos.wz / WORLD_SIZE) * H;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(px, py - 3.3);
+      ctx.lineTo(px + 3.1, py);
+      ctx.lineTo(px, py + 3.3);
+      ctx.lineTo(px - 3.1, py);
+      ctx.closePath();
+      ctx.fillStyle = '#c842ff';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(8, 12, 18, 0.92)';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -1156,6 +1223,30 @@ export class MinimapController {
         ctx.fillRect(2.0, -1.1, 2.4, 2.2);
         ctx.restore();
       }
+    }
+
+    // Urban Diorama Vignettes (subtle civic landmark reticles)
+    const vignettes = Array.isArray(sim.map?.vignettes) ? sim.map.vignettes : [];
+    for (const vg of vignettes) {
+      if (!vg) continue;
+      const pos = this._entityWorldPos(vg.x != null || vg.wx != null || vg.tx != null ? vg : { x: vg.cx, z: vg.cz });
+      if (!pos) continue;
+      const tx = Math.floor(pos.wx / TILE_SIZE);
+      const tz = Math.floor(pos.wz / TILE_SIZE);
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const px = (pos.wx / WORLD_SIZE) * W;
+      const py = (pos.wz / WORLD_SIZE) * H;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(8, 12, 18, 0.72)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(60, 232, 255, 0.82)';
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 209, 102, 0.9)';
+      ctx.fillRect(px - 0.8, py - 0.8, 1.6, 1.6);
+      ctx.restore();
     }
   }
 

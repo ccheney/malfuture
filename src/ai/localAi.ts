@@ -623,6 +623,98 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
   };
 }
 
+export interface SectorTickerContext {
+  mapId?: string;
+  mapName?: string;
+  faction?: string;
+  playerCallsign?: string;
+  matchTimeSec?: number;
+  credits?: number;
+  alloy?: number;
+  districtNames?: ReadonlyArray<string>;
+  bridgeCount?: number;
+  intactBridges?: number;
+  tunnelCount?: number;
+  activeDisaster?: string | null;
+  superweaponPct?: number;
+  superweaponReady?: boolean;
+  unitsLost?: number;
+  seed?: number;
+}
+
+export interface SectorTickerResult {
+  headline: string;
+  source: 'ai' | 'fallback';
+}
+
+const TICKER_ROTATION_TEMPLATES: ReadonlyArray<
+  (ctx: {
+    sector: string;
+    district: string;
+    faction: string;
+    credits: number;
+    alloy: number;
+    bridges: string;
+    tunnels: string;
+  }) => string
+> = [
+  (c) => `ORBITAL WIRE // ${c.sector} GRID STABLE — ${c.district} TELEMETRY NOMINAL`,
+  (c) => `LOGISTICS NET // ${c.faction} RESERVE ${c.credits} CR // ${c.alloy}T ALLOY ON LEDGER`,
+  (c) => `TRANSIT ADVISORY // ${c.bridges} — ${c.tunnels} CLEARED FOR ARMOR`,
+  (c) => `NEON ATLAS // ORBITAL SCAN SWEEPING ${c.district} — BLACK MARKET SURGE`,
+  (c) => `MAGLEV DISPATCH // CARGO RELAYS LOCKED ACROSS ${c.sector} CORRIDORS`,
+];
+
+/**
+ * Deterministic cyberpunk orbital-broadcast headline generator for in-world news signage
+ * and HUD tickers when on-device Chrome `LanguageModel` is unavailable.
+ */
+export function buildDeterministicSectorHeadline(context: SectorTickerContext = {}): SectorTickerResult {
+  const sector = sanitizePlainText(context.mapName || context.mapId || 'SECTOR 07', 28).toUpperCase() || 'SECTOR 07';
+  const factionId = normalizeFactionId(context.faction);
+  const factionLabel = sanitizePlainText(FACTION_AI_PERSONAS[factionId]?.name || factionId, 18).toUpperCase();
+  const credits = Math.max(0, Math.round(Number(context.credits ?? 0)));
+  const alloy = Math.max(0, Math.round(Number(context.alloy ?? 0)));
+  const districts = Array.isArray(context.districtNames)
+    ? context.districtNames.map((d) => sanitizePlainText(d, 22).toUpperCase()).filter(Boolean)
+    : [];
+  const timeBucket = Math.max(
+    0,
+    Math.floor(Number(context.matchTimeSec ?? 0) / 18) + Math.floor(Number(context.seed ?? 0))
+  );
+  const district = districts.length > 0 ? districts[timeBucket % districts.length] : `${sector} CORE`;
+  const bridgeCount = Math.max(0, Math.round(Number(context.bridgeCount ?? 0)));
+  const intactBridges = Math.max(0, Math.round(Number(context.intactBridges ?? bridgeCount)));
+  const tunnelCount = Math.max(0, Math.round(Number(context.tunnelCount ?? 0)));
+  const bridges = bridgeCount > 0 ? `${intactBridges}/${bridgeCount} BRIDGES ONLINE` : 'SURFACE LANES OPEN';
+  const tunnels = tunnelCount > 0 ? `${tunnelCount} SUB-TUNNELS ACTIVE` : 'NO SUB-CORRIDORS';
+
+  let headline = '';
+  const disaster = sanitizePlainText(context.activeDisaster || '', 28).toUpperCase();
+  const swPct = Math.max(0, Math.min(100, Math.round(Number(context.superweaponPct ?? 0))));
+  const unitsLost = Math.max(0, Math.round(Number(context.unitsLost ?? 0)));
+
+  if (context.superweaponReady || swPct >= 100) {
+    headline = `RED ALERT // SUPERWEAPON ARRAY ARMED IN ${sector} — IMPACT IMMINENT`;
+  } else if (disaster) {
+    headline = `HAZARD WIRE // ${disaster} DETECTED OVER ${district} — REROUTE UNITS`;
+  } else if (swPct >= 65 && timeBucket % 2 === 0) {
+    headline = `ORBITAL SCAN // ${factionLabel} STRATEGIC CAPACITOR AT ${swPct}% IN ${sector}`;
+  } else if (bridgeCount > 0 && intactBridges < bridgeCount && timeBucket % 3 === 1) {
+    headline = `INFRASTRUCTURE ALERT // BRIDGE SPAN SEVERED IN ${sector} — ${bridges}`;
+  } else if (unitsLost >= 10 && timeBucket % 4 === 2) {
+    headline = `COMBAT WIRE // ${unitsLost} CHASSIS SCRAPPED ACROSS ${district} PERIMETER`;
+  } else {
+    const template = TICKER_ROTATION_TEMPLATES[timeBucket % TICKER_ROTATION_TEMPLATES.length];
+    headline = template({ sector, district, faction: factionLabel, credits, alloy, bridges, tunnels });
+  }
+
+  return {
+    headline: sanitizePlainText(headline, 92).toUpperCase() || 'ORBITAL WIRE // SECTOR TELEMETRY NOMINAL',
+    source: 'fallback',
+  };
+}
+
 export class LocalAiManager {
   private _enabled: boolean;
   private _banterCooldownMs: number;
@@ -1180,6 +1272,69 @@ export class LocalAiManager {
   }
 
   /**
+   * Generate a punchy in-world cyberpunk orbital broadcast headline for the Sector News Ticker
+   * signage banner, optionally enriched via an already-ready on-device Chrome `LanguageModel`.
+   */
+  async generateSectorTickerHeadline(context: SectorTickerContext = {}): Promise<SectorTickerResult> {
+    const fallback = buildDeterministicSectorHeadline(context);
+    if (this._destroyed || !this._enabled) {
+      return fallback;
+    }
+
+    const baseSession = await this._ensureReadyBaseSession();
+    if (!baseSession) {
+      return fallback;
+    }
+
+    let cloned: LocalLanguageModelSession | null = null;
+    const { signal, cleanup } = this._trackAbortSignal(Math.min(this._promptTimeoutMs || 3500, 3500));
+    try {
+      cloned = typeof baseSession.clone === 'function' ? await baseSession.clone({ signal }) : baseSession;
+      const sector = sanitizePlainText(context.mapName || context.mapId || 'SECTOR 07', 28);
+      const factionId = normalizeFactionId(context.faction);
+      const compactCtx = sanitizePlainText(
+        JSON.stringify({
+          sector,
+          faction: factionId,
+          matchTimeSec: Math.round(Number(context.matchTimeSec ?? 0)),
+          credits: Math.round(Number(context.credits ?? 0)),
+          alloy: Math.round(Number(context.alloy ?? 0)),
+          activeDisaster: context.activeDisaster || null,
+          superweaponPct: Math.round(Number(context.superweaponPct ?? 0)),
+          intactBridges: context.intactBridges ?? context.bridgeCount ?? 0,
+          tunnelCount: context.tunnelCount ?? 0,
+        }),
+        320
+      );
+      const prompt = [
+        'Write ONE cyberpunk orbital news broadcast ticker headline (plain text only, no quotes, no HTML, max 76 chars) based on:',
+        compactCtx,
+      ].join('\n');
+      const raw = await cloned.prompt(prompt, { signal });
+      const cleaned = sanitizePlainText(raw, 92)
+        .replace(/^["'`]+|["'`]+$/g, '')
+        .toUpperCase();
+      if (cleaned.length >= 12) {
+        return {
+          headline: cleaned,
+          source: 'ai',
+        };
+      }
+    } catch {
+      // Fall back cleanly to deterministic orbital broadcast headline
+    } finally {
+      cleanup();
+      if (cloned && cloned !== baseSession) {
+        try {
+          cloned.destroy?.();
+        } catch {}
+      }
+    }
+
+    return fallback;
+  }
+
+  /**
    * Zero-backend P2P chat translation via `LanguageDetector` + `Translator`.
    * Returns `{ translated: string | null, sourceLang: string | null, targetLang?: string, original: string }`.
    */
@@ -1327,4 +1482,18 @@ export class LocalAiManager {
     this._cooldowns.clear();
     this._banterRotation.clear();
   }
+}
+
+/**
+ * Convenience helper for generating a Sector News Ticker headline using an optional
+ * `LocalAiManager` instance or deterministic orbital templates.
+ */
+export async function generateSectorTickerHeadline(
+  context: SectorTickerContext = {},
+  manager?: LocalAiManager | null
+): Promise<SectorTickerResult> {
+  if (manager) {
+    return manager.generateSectorTickerHeadline(context);
+  }
+  return buildDeterministicSectorHeadline(context);
 }

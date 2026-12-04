@@ -113,6 +113,7 @@ export interface Wave2RendererHost {
   _ambientCullBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
   _envUniforms?: { snow?: number } | null;
   _stats?: { drawCalls: number; triangles: number; fxVertices: number };
+  staticProps?: Array<Record<string, any>>;
   gbuffer?: { rt1?: WebGLTexture | null } | null;
   sampleTerrainHeight?: (wx: number, wz: number) => number;
   _isFriendlyTeam?: (sim: any, teamId: number) => boolean;
@@ -2853,6 +2854,286 @@ export class Wave2Renderer {
       const ty = by + 22.0;
       const tz = bz + 8.8;
       this._pushBeamRibbon(tx, ty, tz, bx, by, bz, 2.2 + (i % 2) * 0.9, camera, sunCol, 0.45, shaftAlpha, 9.0, 1);
+    }
+
+    // 10b. Tunnel & Edge-Portal Dark-Depth Recesses, Light-Curtains & Caution Beacons
+    const mapObj = sim?.map as
+      | {
+          tunnels?: Array<Record<string, any>>;
+          edgePortals?: Array<Record<string, any>>;
+          waterfalls?: Array<Record<string, any>>;
+          sluices?: Array<Record<string, any>>;
+          sluiceGates?: Array<Record<string, any>>;
+          vignettes?: Array<Record<string, any>>;
+          props?: Array<Record<string, any>>;
+        }
+      | null
+      | undefined;
+    const tunnels = Array.isArray(mapObj?.tunnels) ? mapObj.tunnels : [];
+    for (let i = 0; i < tunnels.length; i++) {
+      const tun = tunnels[i];
+      if (!tun) continue;
+      const ax = typeof tun.ax === 'number' ? (tun.ax + 0.5) * TILE_SIZE : typeof tun.x === 'number' ? tun.x : null;
+      const az = typeof tun.az === 'number' ? (tun.az + 0.5) * TILE_SIZE : typeof tun.z === 'number' ? tun.z : null;
+      const bx = typeof tun.bx === 'number' ? (tun.bx + 0.5) * TILE_SIZE : null;
+      const bz = typeof tun.bz === 'number' ? (tun.bz + 0.5) * TILE_SIZE : null;
+
+      let dirX = typeof tun.yaw === 'number' ? Math.sin(tun.yaw) : 0;
+      let dirZ = typeof tun.yaw === 'number' ? Math.cos(tun.yaw) : 1;
+      if (ax !== null && az !== null && bx !== null && bz !== null) {
+        const dx = bx - ax;
+        const dz = bz - az;
+        const dLen = Math.hypot(dx, dz);
+        if (dLen > 0.01) {
+          dirX = dx / dLen;
+          dirZ = dz / dLen;
+        }
+      }
+      const perpX = -dirZ;
+      const perpZ = dirX;
+      const portalEnds: Array<[number | null, number | null, number, number]> = [
+        [ax, az, -dirX, -dirZ],
+        [bx, bz, dirX, dirZ],
+      ];
+
+      for (let e = 0; e < portalEnds.length; e++) {
+        const [px, pz, outX, outZ] = portalEnds[e];
+        if (px === null || pz === null) continue;
+        if (!inBounds(px, pz, 12.0) || !this._isExplored(sim, px, pz)) continue;
+        const py = this._sampleHeight(sim, px, pz);
+        // Recessed shadow threshold
+        this._pushGroundQuad(px - outX * 0.45, py + 0.08, pz - outZ * 0.45, 2.0, [0.03, 0.04, 0.07], 0.0, 0.68, 1.0, 0);
+        // Dark-depth vertical recess curtain across tunnel mouth
+        this._pushFxQuad(
+          [px - perpX * 1.45, py + 0.04, pz - perpZ * 1.45],
+          [px + perpX * 1.45, py + 0.04, pz + perpZ * 1.45],
+          [px + perpX * 1.45, py + 2.45, pz + perpZ * 1.45],
+          [px - perpX * 1.45, py + 2.45, pz - perpZ * 1.45],
+          [0.03, 0.04, 0.07],
+          0.0,
+          0.74,
+          6.0,
+          0
+        );
+        // Warm sodium light-curtain spilling out of tunnel portal
+        this._pushFxQuad(
+          [px - perpX * 1.25, py + 0.14, pz - perpZ * 1.25],
+          [px + perpX * 1.25, py + 0.14, pz + perpZ * 1.25],
+          [px + outX * 2.4 + perpX * 1.55, py + 0.1, pz + outZ * 2.4 + perpZ * 1.55],
+          [px + outX * 2.4 - perpX * 1.55, py + 0.1, pz + outZ * 2.4 - perpZ * 1.55],
+          [1.0, 0.66, 0.22],
+          1.35,
+          0.22 + nightAmt * 0.22,
+          9.0,
+          0
+        );
+        // Flanking amber caution beacons
+        for (const side of [-1, 1] as const) {
+          const pulse = 0.52 + 0.48 * Math.sin(time * 4.8 + i * 1.9 + side * Math.PI);
+          this._pushBillboard(
+            px + perpX * 1.55 * side,
+            py + 2.25,
+            pz + perpZ * 1.55 * side,
+            0.34,
+            0.34,
+            camera,
+            [1.0, 0.58, 0.14],
+            2.1,
+            0.86 * pulse,
+            1.0,
+            0
+          );
+        }
+      }
+    }
+
+    const edgePortals = Array.isArray(mapObj?.edgePortals) ? mapObj.edgePortals : [];
+    for (let i = 0; i < edgePortals.length; i++) {
+      const ep = edgePortals[i];
+      if (!ep) continue;
+      const px = typeof ep.x === 'number' ? ep.x : typeof ep.tx === 'number' ? (ep.tx + 0.5) * TILE_SIZE : null;
+      const pz = typeof ep.z === 'number' ? ep.z : typeof ep.tz === 'number' ? (ep.tz + 0.5) * TILE_SIZE : null;
+      if (px === null || pz === null) continue;
+      if (!inBounds(px, pz, 12.0) || !this._isExplored(sim, px, pz)) continue;
+      const yaw = typeof ep.yaw === 'number' ? ep.yaw : 0;
+      const fwdX = Math.sin(yaw);
+      const fwdZ = Math.cos(yaw);
+      const perpX = Math.cos(yaw);
+      const perpZ = -Math.sin(yaw);
+      const py = this._sampleHeight(sim, px, pz);
+
+      this._pushGroundQuad(px, py + 0.08, pz, 2.2, [0.04, 0.05, 0.09], 0.0, 0.64, 1.0, 0);
+      this._pushFxQuad(
+        [px - perpX * 1.7, py + 0.08, pz - perpZ * 1.7],
+        [px + perpX * 1.7, py + 0.08, pz + perpZ * 1.7],
+        [px + perpX * 1.7, py + 2.9, pz + perpZ * 1.7],
+        [px - perpX * 1.7, py + 2.9, pz - perpZ * 1.7],
+        [0.04, 0.05, 0.1],
+        0.0,
+        0.68,
+        6.0,
+        0
+      );
+      // Translucent cyan-violet portal light-curtain
+      this._pushFxQuad(
+        [px - perpX * 1.55, py + 0.18, pz - perpZ * 1.55],
+        [px + perpX * 1.55, py + 0.18, pz + perpZ * 1.55],
+        [px + perpX * 1.55, py + 2.85, pz + perpZ * 1.55],
+        [px - perpX * 1.55, py + 2.85, pz - perpZ * 1.55],
+        [0.34, 0.88, 1.0],
+        1.45,
+        0.28 + nightAmt * 0.24,
+        6.0,
+        0
+      );
+      this._pushBeamRibbon(
+        px,
+        py + 0.14,
+        pz,
+        px + fwdX * 3.2,
+        py + 0.1,
+        pz + fwdZ * 3.2,
+        1.65,
+        camera,
+        [0.64, 0.36, 1.0],
+        1.3,
+        0.2 + nightAmt * 0.2,
+        9.0,
+        0
+      );
+      for (const side of [-1, 1] as const) {
+        const pulse = 0.55 + 0.45 * Math.sin(time * 5.2 + i * 2.1 + side * Math.PI);
+        const beaconCol: Wave2RgbColor = side > 0 ? [0.36, 0.94, 1.0] : [1.0, 0.36, 0.72];
+        this._pushBillboard(
+          px + perpX * 1.8 * side,
+          py + 2.55,
+          pz + perpZ * 1.8 * side,
+          0.36,
+          0.36,
+          camera,
+          beaconCol,
+          2.1,
+          0.88 * pulse,
+          1.0,
+          0
+        );
+      }
+    }
+
+    // 10c. Rotating Volumetric Searchlight Sweep Beams on harborBeaconLighthouse & Shimmering Mist Halos on Waterfall/Sluice Sites
+    const staticProps = Array.isArray(this.renderer?.staticProps)
+      ? this.renderer.staticProps
+      : Array.isArray(mapObj?.props)
+        ? mapObj.props
+        : [];
+    let mistIdx = 0;
+    const emitMistHalo = (wx: number, wz: number, wyOpt?: number, radOpt?: number): void => {
+      if (!inBounds(wx, wz, 14.0) || !this._isExplored(sim, wx, wz)) return;
+      const wy = wyOpt ?? this._sampleHeight(sim, wx, wz);
+      const rad = radOpt ?? 3.8;
+      const pulse = 0.94 + 0.06 * Math.sin(time * 1.8 + mistIdx);
+      this._pushGroundQuad(wx, wy + 0.16, wz, rad * pulse, [0.74, 0.95, 1.0], 0.72, 0.3, 11.0, 0);
+      this._pushBillboard(
+        wx + Math.sin(time * 0.9 + mistIdx) * 0.38,
+        wy + 0.95,
+        wz + Math.cos(time * 0.8 + mistIdx) * 0.38,
+        rad * 0.72,
+        rad * 0.46,
+        camera,
+        [0.84, 0.98, 1.0],
+        0.55,
+        0.22,
+        11.0,
+        0
+      );
+      mistIdx++;
+    };
+
+    for (let i = 0; i < staticProps.length; i++) {
+      const p = staticProps[i];
+      if (!p || p.state === 'destroyed') continue;
+      const pType = String(p.type || '');
+      if (pType === 'harborBeaconLighthouse') {
+        const px = p.x ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+        const pz = p.z ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+        if (!inBounds(px, pz, 28.0) || !this._isExplored(sim, px, pz)) continue;
+        const sc = p.scale ?? 1.0;
+        const py = p.y ?? this._sampleHeight(sim, px, pz);
+        const lanternY = py + 5.2 * sc;
+        const ang = time * 0.82 + (p.seed ?? i * 1.73);
+        const beamLen = 22.0 * sc;
+        const endX = px + Math.cos(ang) * beamLen;
+        const endZ = pz + Math.sin(ang) * beamLen;
+        const endY = this._sampleHeight(sim, endX, endZ) + 0.25;
+        this._pushBeamRibbon(
+          px,
+          lanternY,
+          pz,
+          endX,
+          endY,
+          endZ,
+          2.3 * sc,
+          camera,
+          [0.54, 0.94, 1.0],
+          1.55,
+          0.18 + nightAmt * 0.22,
+          9.0,
+          0
+        );
+        this._pushBeamRibbon(
+          px,
+          lanternY,
+          pz,
+          endX,
+          endY,
+          endZ,
+          0.72 * sc,
+          camera,
+          [0.9, 0.99, 1.0],
+          2.1,
+          0.22 + nightAmt * 0.22,
+          9.0,
+          0
+        );
+        this._pushGroundQuad(endX, endY + 0.08, endZ, 3.2 * sc, [0.58, 0.96, 1.0], 1.45, 0.2 + nightAmt * 0.22, 1.0, 0);
+        this._pushBillboard(px, lanternY, pz, 0.65 * sc, 0.65 * sc, camera, [0.88, 0.99, 1.0], 2.2, 0.85, 1.0, 0);
+      } else {
+        const lower = pType.toLowerCase();
+        if (
+          lower.includes('sluice') ||
+          lower.includes('waterfall') ||
+          lower.includes('spillway') ||
+          lower.includes('weir')
+        ) {
+          const px = p.x ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+          const pz = p.z ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+          emitMistHalo(px, pz, p.y, 3.6 * (p.scale ?? 1.0));
+        }
+      }
+    }
+
+    for (const siteList of [mapObj?.waterfalls, mapObj?.sluices, mapObj?.sluiceGates]) {
+      if (!Array.isArray(siteList)) continue;
+      for (let i = 0; i < siteList.length; i++) {
+        const s = siteList[i];
+        if (!s) continue;
+        const sx = s.x ?? s.wx ?? (typeof s.tx === 'number' ? (s.tx + 0.5) * TILE_SIZE : null);
+        const sz = s.z ?? s.wz ?? (typeof s.tz === 'number' ? (s.tz + 0.5) * TILE_SIZE : null);
+        if (sx === null || sz === null) continue;
+        emitMistHalo(sx, sz, s.y, s.radius);
+      }
+    }
+    if (Array.isArray(mapObj?.vignettes)) {
+      for (let i = 0; i < mapObj.vignettes.length; i++) {
+        const v = mapObj.vignettes[i];
+        if (!v) continue;
+        const kind = String(v.kind || v.type || '').toLowerCase();
+        if (!kind.includes('waterfall') && !kind.includes('sluice') && !kind.includes('spillway')) continue;
+        const vx = v.x ?? v.cx ?? v.wx ?? (typeof v.tx === 'number' ? (v.tx + 0.5) * TILE_SIZE : null);
+        const vz = v.z ?? v.cz ?? v.wz ?? (typeof v.tz === 'number' ? (v.tz + 0.5) * TILE_SIZE : null);
+        if (vx === null || vz === null) continue;
+        emitMistHalo(vx, vz, v.y, v.radius);
+      }
     }
 
     // 11. Pooled Wave 2 Particles

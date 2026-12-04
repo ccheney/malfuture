@@ -537,6 +537,38 @@ export class ExpansionRenderer {
       const norm = this._normalizeModel(item);
       if (norm) this.models[key] = norm;
     }
+
+    if (!this.models.bridge_suspension_pylon) {
+      const pylonModel = this._buildSuspensionPylonModel();
+      if (pylonModel) this.models.bridge_suspension_pylon = pylonModel;
+    }
+  }
+
+  private _buildSuspensionPylonModel(): NormalizedExpansionModel | null {
+    const body = new MeshBuilder();
+    const concrete = { color: PALETTE.terrain.concrete, specHatch: 0.0, emissive: 0.0, factionMask: 0.0 };
+    const gunmetal = { color: PALETTE.metal.gunmetal, specHatch: 0.65, emissive: 0.0, factionMask: 0.0 };
+    const steel = { color: PALETTE.metal.deepSteel, specHatch: 0.75, emissive: 0.0, factionMask: 0.0 };
+    const cyan = { color: PALETTE.vitrix.voltaicMid, specHatch: 0.6, emissive: 1.3, factionMask: 1.0 };
+    const beacon = { color: PALETTE.fx.attackRed, specHatch: 0.4, emissive: 1.5, factionMask: 0.0 };
+
+    for (const sx of [-2.68, 2.68]) {
+      body.addBeveledBox(sx, -0.55, 0, 0.96, 1.35, 1.18, 0.06, concrete);
+      body.addBeveledBox(sx, 2.65, 0, 0.54, 5.4, 0.72, 0.06, gunmetal);
+      body.addBox(sx, 5.48, 0, 0.66, 0.28, 0.86, steel);
+      body.addBox(sx, 5.82, 0, 0.36, 0.38, 0.44, gunmetal);
+      body.addBox(sx, 6.12, 0, 0.18, 0.24, 0.18, beacon);
+      body.addBox(sx + Math.sign(sx) * 0.29, 2.85, 0, 0.06, 4.4, 0.18, cyan);
+    }
+    body.addBox(0, 4.28, 0, 5.2, 0.36, 0.42, steel);
+    body.addBox(0, 5.44, 0, 5.2, 0.42, 0.46, gunmetal);
+    body.addBox(0, 5.44, 0.25, 4.4, 0.14, 0.05, cyan);
+    body.addBox(0, 5.44, -0.25, 4.4, 0.14, 0.05, cyan);
+
+    return this._normalizeModel({
+      id: 'bridge_suspension_pylon',
+      parts: { body: { mesh: body.build(), pivot: [0, 0, 0], parent: null } },
+    });
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1156,6 +1188,20 @@ export class ExpansionRenderer {
               emissiveBoost: br.state === 'holo' ? 1.35 + 0.25 * Math.sin(time * 4.5 + s) : 0.85,
               castShadow: br.state !== 'holo',
             });
+          }
+
+          if (lenTiles >= 10) {
+            const pylonOffsets =
+              lenTiles >= 18 ? [-lenWorld * 0.28, 0, lenWorld * 0.28] : [-lenWorld * 0.24, lenWorld * 0.24];
+            for (let pIdx = 0; pIdx < pylonOffsets.length; pIdx++) {
+              const pOff = pylonOffsets[pIdx];
+              pushMesh('bridge_suspension_pylon', wx + dx * pOff, deckY, wz + dz * pOff, {
+                yaw,
+                team: br.state === 'holo' ? (br.owner ?? -1) : -1,
+                emissiveBoost: br.state === 'holo' ? 1.45 : 1.05,
+                castShadow: br.state !== 'holo',
+              });
+            }
           }
         }
       }
@@ -2269,11 +2315,69 @@ export class ExpansionRenderer {
       }
     }
 
-    // 5. Bridges (Holo Deck Glow & Destroyed Kiosk Indicators)
+    // 5. Bridges (Holo Deck Glow, Suspension Stay Cables & Destroyed Kiosk Indicators)
     const bridges = sim?.worldMechanics?.bridges || sim?.bridges || sim?.map?.bridges || [];
     for (let i = 0; i < bridges.length; i++) {
       const br = bridges[i];
       if (!br) continue;
+      const lenTiles = br.length || 6;
+      const axis = br.axis || 'z';
+      const bwx = br.x ?? br.wx ?? ((br.tx ?? 0) + (axis === 'x' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
+      const bwz = br.z ?? br.wz ?? ((br.tz ?? 0) + (axis === 'z' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
+      const lenWorld = lenTiles * TILE_SIZE;
+
+      if (
+        lenTiles >= 10 &&
+        br.state !== 'destroyed' &&
+        inBounds(bwx, bwz, lenWorld * 0.65 + 8.0) &&
+        this._isExplored(sim, bwx, bwz)
+      ) {
+        const yaw = Number.isFinite(br.yaw) ? br.yaw : axis === 'x' ? Math.PI * 0.5 : 0;
+        const dx = Math.sin(yaw);
+        const dz = Math.cos(yaw);
+        const px = Math.cos(yaw);
+        const pz = -Math.sin(yaw);
+        const deckY = br.y ?? 0.22;
+        const saddleY = deckY + 5.55;
+        const anchorY = deckY + 1.15;
+        const isHolo = br.state === 'holo';
+        const cableCol: RgbColor = isHolo ? PALETTE.vitrix.voltaicCore : [0.58, 0.84, 0.94];
+        const cableEmissive = isHolo ? 1.9 : 0.85;
+        const cableAlpha = isHolo ? 0.84 : 0.72;
+        const pylonOffsets =
+          lenTiles >= 18 ? [-lenWorld * 0.28, 0, lenWorld * 0.28] : [-lenWorld * 0.24, lenWorld * 0.24];
+        const stepSpan = lenWorld * 0.085;
+
+        for (let pIdx = 0; pIdx < pylonOffsets.length; pIdx++) {
+          const pOff = pylonOffsets[pIdx];
+          for (const side of [-1, 1]) {
+            const topX = bwx + dx * pOff + px * side * 2.68;
+            const topZ = bwz + dz * pOff + pz * side * 2.68;
+            for (const dir of [-1, 1]) {
+              for (let k = 1; k <= 2; k++) {
+                const aOff = clamp(pOff + dir * k * stepSpan, -lenWorld * 0.48, lenWorld * 0.48);
+                const ax = bwx + dx * aOff + px * side * 2.48;
+                const az = bwz + dz * aOff + pz * side * 2.48;
+                this._pushBeamRibbon(
+                  topX,
+                  saddleY,
+                  topZ,
+                  ax,
+                  anchorY,
+                  az,
+                  0.055,
+                  camera,
+                  cableCol,
+                  cableEmissive,
+                  cableAlpha,
+                  0
+                );
+              }
+            }
+          }
+        }
+      }
+
       const kx = br.kioskX ?? (br.kioskTx !== undefined ? (br.kioskTx + 0.5) * TILE_SIZE : null);
       const kz = br.kioskZ ?? (br.kioskTz !== undefined ? (br.kioskTz + 0.5) * TILE_SIZE : null);
       if (kx !== null && kz !== null && inBounds(kx, kz) && this._isExplored(sim, kx, kz)) {
@@ -2286,6 +2390,73 @@ export class ExpansionRenderer {
               : PALETTE.fx.selectGreen;
         const pulse = br.state === 'destroyed' ? 0.65 + 0.35 * Math.sin(time * 8.0 + i) : 0.7;
         this._pushBillboard(kx, ky, kz, 0.45 * pulse, 0.45 * pulse, camera, kCol, 2.0, 0.9, 1.0, 0);
+      }
+    }
+
+    // 5b. Overhead Catenary Power & Pipe Ribbons
+    const catenaryLinks = (
+      sim?.map as
+        | {
+            catenaryLinks?: Array<{
+              x0: number;
+              y0: number;
+              z0: number;
+              x1: number;
+              y1: number;
+              z1: number;
+              sag?: number;
+              kind?: string;
+            }>;
+          }
+        | undefined
+    )?.catenaryLinks;
+    if (Array.isArray(catenaryLinks)) {
+      const segs = 6;
+      for (let i = 0; i < catenaryLinks.length; i++) {
+        if (this._fxVertCount + segs * 4 >= 16200) break;
+        const lk = catenaryLinks[i];
+        if (
+          !lk ||
+          !Number.isFinite(lk.x0) ||
+          !Number.isFinite(lk.y0) ||
+          !Number.isFinite(lk.z0) ||
+          !Number.isFinite(lk.x1) ||
+          !Number.isFinite(lk.y1) ||
+          !Number.isFinite(lk.z1)
+        ) {
+          continue;
+        }
+        const mx = (lk.x0 + lk.x1) * 0.5;
+        const mz = (lk.z0 + lk.z1) * 0.5;
+        const span = Math.hypot(lk.x1 - lk.x0, lk.z1 - lk.z0);
+        if (!inBounds(mx, mz, span * 0.5 + 4.0)) continue;
+        if (!this._isExplored(sim, lk.x0, lk.z0) && !this._isExplored(sim, lk.x1, lk.z1)) continue;
+
+        const sag = Number.isFinite(lk.sag) ? (lk.sag as number) : Math.min(2.2, span * 0.11);
+        const kind = String(lk.kind || 'power').toLowerCase();
+        const isPipe = kind === 'pipe' || kind === 'pipeline' || kind === 'steam';
+        const halfW = isPipe ? 0.095 : 0.045;
+        const col: RgbColor = isPipe
+          ? PALETTE.metal.rust
+          : kind === 'neon'
+            ? PALETTE.vitrix.voltaicMid
+            : [0.22, 0.28, 0.34];
+        const emissive = isPipe ? 0.12 : kind === 'neon' ? 1.45 : 0.35;
+        const alpha = isPipe ? 0.88 : 0.78;
+
+        let prevX = lk.x0;
+        let prevY = lk.y0;
+        let prevZ = lk.z0;
+        for (let s = 1; s <= segs; s++) {
+          const f = s / segs;
+          const nx = lerp(lk.x0, lk.x1, f);
+          const nz = lerp(lk.z0, lk.z1, f);
+          const ny = lerp(lk.y0, lk.y1, f) - 4.0 * sag * f * (1.0 - f);
+          this._pushBeamRibbon(prevX, prevY, prevZ, nx, ny, nz, halfW, camera, col, emissive, alpha, 0);
+          prevX = nx;
+          prevY = ny;
+          prevZ = nz;
+        }
       }
     }
 

@@ -272,11 +272,13 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
     });
   }
 
-  // 9. Destructible / Holo Bridges
+  // 9. Destructible / Holo Bridges & Highway Spans
+  const seenBridgeKeys = new Set<string>();
   const bridges = sim.worldMechanics?.bridges || [];
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
     if (!br) continue;
+    seenBridgeKeys.add(`${Math.round(br.x)}:${Math.round(br.z)}`);
     if (!isExploredOrVisible(sim, localTeam, br.x, br.z, 2)) continue;
     items.push({
       kind: 'bridge',
@@ -284,6 +286,70 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
       x: br.x,
       y: groundY(sim, br.x, br.z, br.y),
       z: br.z,
+      hitRadiusPx: 32,
+      worldRadius: 7.5,
+      priority: 5,
+    });
+  }
+  const mapGeo = (sim.map || {}) as {
+    bridges?: Array<{
+      id?: number | string;
+      x?: number;
+      y?: number;
+      z?: number;
+      tx?: number;
+      tz?: number;
+      name?: string;
+    }>;
+    tunnels?: Array<{
+      id?: number | string;
+      x?: number;
+      y?: number;
+      z?: number;
+      x1?: number;
+      z1?: number;
+      tx?: number;
+      tz?: number;
+      name?: string;
+    }>;
+    edgePortals?: Array<{
+      id?: number | string;
+      x?: number;
+      y?: number;
+      z?: number;
+      tx?: number;
+      tz?: number;
+      edge?: string;
+      name?: string;
+    }>;
+    vignettes?: Array<{
+      id?: number | string;
+      x?: number;
+      y?: number;
+      z?: number;
+      cx?: number;
+      cz?: number;
+      tx?: number;
+      tz?: number;
+      kind?: string;
+      name?: string;
+      label?: string;
+    }>;
+  };
+  const mapBridges = Array.isArray(mapGeo.bridges) ? mapGeo.bridges : [];
+  for (let i = 0; i < mapBridges.length; i++) {
+    const br = mapBridges[i];
+    if (!br) continue;
+    const bx = typeof br.x === 'number' ? br.x : ((br.tx ?? 0) + 0.5) * TILE_SIZE;
+    const bz = typeof br.z === 'number' ? br.z : ((br.tz ?? 0) + 0.5) * TILE_SIZE;
+    if (seenBridgeKeys.has(`${Math.round(bx)}:${Math.round(bz)}`)) continue;
+    if (!isExploredOrVisible(sim, localTeam, bx, bz, 2)) continue;
+    items.push({
+      kind: 'bridge',
+      id: typeof br.id === 'number' ? br.id : 1000 + i,
+      x: bx,
+      y: groundY(sim, bx, bz, br.y),
+      z: bz,
       hitRadiusPx: 32,
       worldRadius: 7.5,
       priority: 5,
@@ -397,6 +463,66 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
       hitRadiusPx: 28,
       worldRadius: 4.5,
       priority: 8,
+    });
+  }
+
+  // 16. Sub-Arterial Tunnels
+  const tunnels = Array.isArray(mapGeo.tunnels) ? mapGeo.tunnels : [];
+  for (let i = 0; i < tunnels.length; i++) {
+    const tn = tunnels[i];
+    if (!tn) continue;
+    const tx = typeof tn.x === 'number' ? tn.x : typeof tn.x1 === 'number' ? tn.x1 : ((tn.tx ?? 0) + 0.5) * TILE_SIZE;
+    const tz = typeof tn.z === 'number' ? tn.z : typeof tn.z1 === 'number' ? tn.z1 : ((tn.tz ?? 0) + 0.5) * TILE_SIZE;
+    if (!isExploredOrVisible(sim, localTeam, tx, tz, 2)) continue;
+    items.push({
+      kind: 'tunnel',
+      id: typeof tn.id === 'number' ? tn.id : 2000 + i,
+      x: tx,
+      y: groundY(sim, tx, tz, tn.y),
+      z: tz,
+      hitRadiusPx: 28,
+      worldRadius: 6.0,
+      priority: 6,
+    });
+  }
+
+  // 17. Sector Edge Blast Portals
+  const edgePortals = Array.isArray(mapGeo.edgePortals) ? mapGeo.edgePortals : [];
+  for (let i = 0; i < edgePortals.length; i++) {
+    const ep = edgePortals[i];
+    if (!ep) continue;
+    const ex = typeof ep.x === 'number' ? ep.x : ((ep.tx ?? 0) + 0.5) * TILE_SIZE;
+    const ez = typeof ep.z === 'number' ? ep.z : ((ep.tz ?? 0) + 0.5) * TILE_SIZE;
+    if (!isExploredOrVisible(sim, localTeam, ex, ez, 2)) continue;
+    items.push({
+      kind: 'edge_portal',
+      id: typeof ep.id === 'number' ? ep.id : 3000 + i,
+      x: ex,
+      y: groundY(sim, ex, ez, ep.y),
+      z: ez,
+      hitRadiusPx: 28,
+      worldRadius: 6.5,
+      priority: 6,
+    });
+  }
+
+  // 18. Urban Diorama Vignettes & Sector Landmarks
+  const vignettes = Array.isArray(mapGeo.vignettes) ? mapGeo.vignettes : [];
+  for (let i = 0; i < vignettes.length; i++) {
+    const vg = vignettes[i];
+    if (!vg) continue;
+    const vx = typeof vg.x === 'number' ? vg.x : typeof vg.cx === 'number' ? vg.cx : ((vg.tx ?? 0) + 0.5) * TILE_SIZE;
+    const vz = typeof vg.z === 'number' ? vg.z : typeof vg.cz === 'number' ? vg.cz : ((vg.tz ?? 0) + 0.5) * TILE_SIZE;
+    if (!isExploredOrVisible(sim, localTeam, vx, vz, 2)) continue;
+    items.push({
+      kind: 'vignette',
+      id: typeof vg.id === 'number' ? vg.id : 4000 + i,
+      x: vx,
+      y: groundY(sim, vx, vz, vg.y),
+      z: vz,
+      hitRadiusPx: 26,
+      worldRadius: 5.5,
+      priority: 7,
     });
   }
 
@@ -711,7 +837,48 @@ export function describeMapObject(
 
   if (kind === 'bridge') {
     const br = (sim.worldMechanics?.bridges || []).find((item) => item && item.id === id);
-    if (!br) return null;
+    if (!br) {
+      const mapGeo = (sim.map || {}) as {
+        bridges?: Array<{
+          id?: number | string;
+          x?: number;
+          y?: number;
+          z?: number;
+          tx?: number;
+          tz?: number;
+          name?: string;
+        }>;
+      };
+      const mapBridges = Array.isArray(mapGeo.bridges) ? mapGeo.bridges : [];
+      const fallbackIdx = typeof id === 'number' && id >= 1000 ? id - 1000 : -1;
+      const mbr =
+        mapBridges.find((item) => item && item.id === id) ||
+        (fallbackIdx >= 0 ? mapBridges[fallbackIdx] : undefined) ||
+        null;
+      if (!mbr) return null;
+      const bx = typeof mbr.x === 'number' ? mbr.x : ((mbr.tx ?? 0) + 0.5) * TILE_SIZE;
+      const bz = typeof mbr.z === 'number' ? mbr.z : ((mbr.tz ?? 0) + 0.5) * TILE_SIZE;
+      return {
+        kind,
+        id,
+        title: String(mbr.name || `HIGHWAY BRIDGE #${id}`).toUpperCase(),
+        subtitle: 'ELEVATED TRANSIT CROSSING · INTACT',
+        ringBadge: 'CYAN TRANSIT SPAN',
+        accentColor: '#2cf6ff',
+        emblemKey: 'bridge',
+        barLabel: 'INTEGRITY',
+        barRatio: 1,
+        barText: 'PASSABLE SPAN',
+        barClass: 'hp-fill',
+        badges: ['HIGHWAY CORRIDOR', 'GROUND PASSABLE'],
+        howToUse: 'Move armor and infantry columns across the highway span to bypass river/chasm terrain.',
+        benefit: 'Provides high-speed armored transit across sector chokepoints.',
+        x: bx,
+        y: groundY(sim, bx, bz, mbr.y),
+        z: bz,
+        worldRadius: 7.5,
+      };
+    }
     const intact = br.state !== 'destroyed';
     const holo = Boolean(br.holoActive);
     const ratio = intact
@@ -926,6 +1093,136 @@ export function describeMapObject(
       y: groundY(sim, sf.x, sf.z, sf.y),
       z: sf.z,
       worldRadius: 4.5,
+    };
+  }
+
+  const kindStr = kind as string;
+  const mapGeo = (sim.map || {}) as {
+    tunnels?: Array<{
+      id?: number | string;
+      x?: number;
+      y?: number;
+      z?: number;
+      x1?: number;
+      z1?: number;
+      tx?: number;
+      tz?: number;
+      name?: string;
+      kind?: string;
+    }>;
+    edgePortals?: Array<{
+      id?: number | string;
+      x?: number;
+      y?: number;
+      z?: number;
+      tx?: number;
+      tz?: number;
+      edge?: string;
+      name?: string;
+    }>;
+    vignettes?: Array<{
+      id?: number | string;
+      x?: number;
+      y?: number;
+      z?: number;
+      cx?: number;
+      cz?: number;
+      tx?: number;
+      tz?: number;
+      kind?: string;
+      name?: string;
+      label?: string;
+      description?: string;
+    }>;
+  };
+
+  if (kindStr === 'tunnel') {
+    const tunnels = Array.isArray(mapGeo.tunnels) ? mapGeo.tunnels : [];
+    const idx = typeof id === 'number' && id >= 2000 ? id - 2000 : -1;
+    const tn = tunnels.find((item) => item && item.id === id) || (idx >= 0 ? tunnels[idx] : undefined) || null;
+    if (!tn) return null;
+    const tx = typeof tn.x === 'number' ? tn.x : typeof tn.x1 === 'number' ? tn.x1 : ((tn.tx ?? 0) + 0.5) * TILE_SIZE;
+    const tz = typeof tn.z === 'number' ? tn.z : typeof tn.z1 === 'number' ? tn.z1 : ((tn.tz ?? 0) + 0.5) * TILE_SIZE;
+    return {
+      kind: 'tunnel',
+      id,
+      title: String(tn.name || 'SUB-ARTERIAL TUNNEL PORTAL').toUpperCase(),
+      subtitle: 'UNDERGROUND TRANSIT CORRIDOR · REINFORCED',
+      ringBadge: 'AMBER CORRIDOR NODE',
+      accentColor: '#f5b93b',
+      emblemKey: 'bridge',
+      barLabel: 'CORRIDOR',
+      barRatio: 1,
+      barText: 'PORTAL ACTIVE',
+      barClass: 'cargo-fill',
+      badges: ['SUBTERRANEAN LANE', 'FLANK ROUTE'],
+      howToUse: 'Use tunnel portal approaches as fortified staging lanes or ambush chokepoints near districts.',
+      benefit: 'Marks a reinforced sub-surface highway portal linking contested city quadrants.',
+      x: tx,
+      y: groundY(sim, tx, tz, tn.y),
+      z: tz,
+      worldRadius: 6.0,
+    };
+  }
+
+  if (kindStr === 'edge_portal') {
+    const portals = Array.isArray(mapGeo.edgePortals) ? mapGeo.edgePortals : [];
+    const idx = typeof id === 'number' && id >= 3000 ? id - 3000 : -1;
+    const ep = portals.find((item) => item && item.id === id) || (idx >= 0 ? portals[idx] : undefined) || null;
+    if (!ep) return null;
+    const ex = typeof ep.x === 'number' ? ep.x : ((ep.tx ?? 0) + 0.5) * TILE_SIZE;
+    const ez = typeof ep.z === 'number' ? ep.z : ((ep.tz ?? 0) + 0.5) * TILE_SIZE;
+    const edgeTag = ep.edge ? `${String(ep.edge).toUpperCase()} PERIMETER` : 'SECTOR PERIMETER';
+    return {
+      kind: 'edge_portal',
+      id,
+      title: String(ep.name || 'SECTOR EDGE BLAST PORTAL').toUpperCase(),
+      subtitle: `${edgeTag} · BULKHEAD GATEWAY`,
+      ringBadge: 'VIOLET PERIMETER SEAL',
+      accentColor: '#c842ff',
+      emblemKey: 'garrison',
+      barLabel: 'SEAL',
+      barRatio: 1,
+      barText: 'PERIMETER LOCKED',
+      barClass: 'cargo-fill',
+      badges: ['BLAST GATEWAY', edgeTag],
+      howToUse:
+        'Anchor perimeter defense turrets and radar pylons around edge blast portals to guard flank approaches.',
+      benefit: 'Heavy armored bulkhead gateway marking a strategic sector boundary entry corridor.',
+      x: ex,
+      y: groundY(sim, ex, ez, ep.y),
+      z: ez,
+      worldRadius: 6.5,
+    };
+  }
+
+  if (kindStr === 'vignette') {
+    const vignettes = Array.isArray(mapGeo.vignettes) ? mapGeo.vignettes : [];
+    const idx = typeof id === 'number' && id >= 4000 ? id - 4000 : -1;
+    const vg = vignettes.find((item) => item && item.id === id) || (idx >= 0 ? vignettes[idx] : undefined) || null;
+    if (!vg) return null;
+    const vx = typeof vg.x === 'number' ? vg.x : typeof vg.cx === 'number' ? vg.cx : ((vg.tx ?? 0) + 0.5) * TILE_SIZE;
+    const vz = typeof vg.z === 'number' ? vg.z : typeof vg.cz === 'number' ? vg.cz : ((vg.tz ?? 0) + 0.5) * TILE_SIZE;
+    const label = String(vg.label || vg.name || vg.kind || 'URBAN SECTOR VIGNETTE').toUpperCase();
+    return {
+      kind: 'vignette',
+      id,
+      title: label,
+      subtitle: vg.description ? String(vg.description).toUpperCase() : 'CIVIC INFRASTRUCTURE LANDMARK',
+      ringBadge: 'SECTOR DIORAMA · LANDMARK',
+      accentColor: '#3ce8ff',
+      emblemKey: 'tech_landmark',
+      barLabel: 'STATUS',
+      barRatio: 1,
+      barText: 'CIVIC GRID ONLINE',
+      barClass: 'hp-fill',
+      badges: ['CITY LANDMARK', String(vg.kind || 'URBAN').toUpperCase()],
+      howToUse: 'Use civic plaza geometry for line-of-sight breaks, infantry staging, and urban flank maneuvers.',
+      benefit: 'Dense megacity landmark anchoring local street blocks and tactical cover lanes.',
+      x: vx,
+      y: groundY(sim, vx, vz, vg.y),
+      z: vz,
+      worldRadius: 5.5,
     };
   }
 
