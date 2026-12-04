@@ -130,6 +130,7 @@ function summarizeReports(label, reports) {
     pipelineCrossingsWithoutBridgeTotal: sum((r) => r.pipelineCrossingsWithoutBridge),
     bridgesNamedByNoCrossingTotal: sum((r) => r.bridgesNamedByNoCrossing),
     crossingsNamingForeignBridgeTotal: sum((r) => r.crossingsNamingForeignBridge),
+    bridgeCrossingsNamingNoBridgeTotal: sum((r) => r.bridgeCrossingsNamingNoBridge),
     pipeBridgesWithoutPipeOnBothApproachesTotal: sum((r) => r.pipeBridgesWithoutPipeOnBothApproaches),
     powerLinksWithFewerThanTwoPylonsTotal: sum((r) => r.powerLinksWithFewerThanTwoPylons),
     crystalTilesOnAsphaltTotal: sum((r) => r.crystalTilesOnAsphalt),
@@ -391,7 +392,12 @@ function assertPhase1Rows(key, report) {
   assert.equal(
     report.crossingsNamingForeignBridge,
     0,
-    `${key}: expected every crossing's bridgeId to name a span with its own ends (#41), got ${report.crossingsNamingForeignBridge}`
+    `${key}: expected every crossing's bridgeId to name a span it belongs to by its ends or deck (#41), got ${report.crossingsNamingForeignBridge}`
+  );
+  assert.equal(
+    report.bridgeCrossingsNamingNoBridge,
+    0,
+    `${key}: expected every bridge, causeway and viaduct crossing to name a span (#41), got ${report.bridgeCrossingsNamingNoBridge}`
   );
 }
 

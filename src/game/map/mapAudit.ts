@@ -24,8 +24,7 @@ import {
   getPlaceById,
   hasAlternateRoadRoute,
   isBridgePropOnValidGraphSite,
-  BRIDGE_END_MATCH,
-  crossingBridgeEndGap,
+  crossingBelongsToBridge,
 } from './worldGraph.js';
 
 const AUDIT_BIOME = {
@@ -209,10 +208,13 @@ export interface MapAuditReport {
   /** Bridges and viaducts (`mapData.bridges`, `mapData.viaducts`) that no `worldGraph` crossing names. Enforced at 0 (#41). */
   bridgesNamedByNoCrossing: number;
   /**
-   * `worldGraph` crossings whose `bridgeId` names no bridge or viaduct, or one whose two ends are not
-   * within `BRIDGE_END_MATCH` tiles of the crossing's own ends (`crossingBridgeEndGap`). Enforced at 0 (#41).
+   * `worldGraph` crossings whose `bridgeId` names no bridge or viaduct, or a span the crossing does not
+   * belong to (`crossingBelongsToBridge`: both ends within `BRIDGE_END_MATCH` tiles of the span's ends,
+   * or both ends on its deck). Enforced at 0 (#41).
    */
   crossingsNamingForeignBridge: number;
+  /** Bridge, causeway and viaduct crossings with no `bridgeId`. Enforced at 0 (#41). */
+  bridgeCrossingsNamingNoBridge: number;
   /** All props on the map. */
   totalPropsCount: number;
   /**
@@ -1228,6 +1230,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
 
   let bridgesNamedByNoCrossing = 0;
   let crossingsNamingForeignBridge = 0;
+  let bridgeCrossingsNamingNoBridge = 0;
   {
     const spans = [...(mapData.bridges || []), ...(mapData.viaducts || [])];
     const spanById = new Map(spans.map((sp) => [sp.id, sp]));
@@ -1237,10 +1240,13 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       const crossings = links[li].crossings;
       for (let ci = 0; ci < crossings.length; ci++) {
         const cr = crossings[ci];
-        if (cr.bridgeId === undefined) continue;
+        if (cr.bridgeId === undefined) {
+          if (cr.kind === 'bridge' || cr.kind === 'causeway' || cr.kind === 'viaduct') bridgeCrossingsNamingNoBridge++;
+          continue;
+        }
         namedIds.add(cr.bridgeId);
         const sp = spanById.get(cr.bridgeId);
-        if (!sp || crossingBridgeEndGap(cr, sp) > BRIDGE_END_MATCH) crossingsNamingForeignBridge++;
+        if (!sp || !crossingBelongsToBridge(cr, sp)) crossingsNamingForeignBridge++;
       }
     }
     for (let i = 0; i < spans.length; i++) if (!namedIds.has(spans[i].id)) bridgesNamedByNoCrossing++;
@@ -1288,6 +1294,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     crystalTilesOnAsphalt,
     bridgesNamedByNoCrossing,
     crossingsNamingForeignBridge,
+    bridgeCrossingsNamingNoBridge,
     totalPropsCount: props.length,
     outskirtsStructuresTotal,
     outskirtsStructuresInScene,
