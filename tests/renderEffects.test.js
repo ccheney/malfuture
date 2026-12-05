@@ -1,6 +1,7 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { DEAD_COLOR_STYLE } from '../src/engine/render/programsAndBuffers.js';
+import { generateMap } from '../src/game/mapGen.js';
 
 /**
  * Turn a scalar GLSL function (float args, float locals, fract/smoothstep/mix) into a JS function,
@@ -287,4 +288,965 @@ test('#89: wet aprons in rain, <=1 border searchlight sweep per scene, and ambie
 
   const drones = collectIndustrialSkyDrones(sim, [{ type: 'skyDrone', x: 25, z: 85, colorStyle: 0 }], bounds);
   assert.equal(drones.length, 2, 'Expected 1 landfill/industrial scene orbit + 1 live skyDrone orbit');
+});
+
+test('#93: HtmlSignageAtlas supports HTML-in-Canvas (texElementSubImage2D + requestPaint) and Canvas2D fallback with identical tile words', async () => {
+  const { HtmlSignageAtlas, SIGNAGE_SLOTS, isHtmlInCanvasSupported } =
+    await import('../src/engine/htmlSignageAtlas.js');
+
+  const prevDoc = globalThis.document;
+  const prevOffscreen = globalThis.OffscreenCanvas;
+
+  const mock2dCtx = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'measureText') return (s) => ({ width: String(s || '').length * 8 });
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+
+  const makeMockElement = (tag) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const children = [];
+    const styleProps = {};
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: '',
+      className: '',
+      textContent: '',
+      dataset: {},
+      children,
+      parentNode: null,
+      style: new Proxy(styleProps, {
+        set(t, k, v) {
+          t[k] = v;
+          return true;
+        },
+        get(t, k) {
+          if (k === 'setProperty') return (prop, val) => (t[prop] = val);
+          return t[k] ?? '';
+        },
+      }),
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      appendChild(child) {
+        child.parentNode = this;
+        children.push(child);
+        return child;
+      },
+      removeChild(child) {
+        const idx = children.indexOf(child);
+        if (idx >= 0) children.splice(idx, 1);
+        child.parentNode = null;
+        return child;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const arr = listeners.get(type);
+        if (arr) {
+          const idx = arr.indexOf(fn);
+          if (idx >= 0) arr.splice(idx, 1);
+        }
+      },
+      dispatchPaint(ev = {}) {
+        for (const fn of listeners.get('paint') || []) fn(ev);
+      },
+    };
+    if (tag.toLowerCase() === 'canvas') {
+      el.width = 0;
+      el.height = 0;
+      el.getContext = () => mock2dCtx;
+    }
+    return el;
+  };
+
+  const head = makeMockElement('head');
+  const ids = new Map();
+  globalThis.document = {
+    head,
+    getElementById: (id) => ids.get(id) ?? null,
+    createElement: (tag) => {
+      const el = makeMockElement(tag);
+      const origDesc = Object.getOwnPropertyDescriptor(el, 'id');
+      Object.defineProperty(el, 'id', {
+        get: () => origDesc.value,
+        set: (v) => {
+          origDesc.value = v;
+          if (v) ids.set(v, el);
+        },
+      });
+      return el;
+    },
+    createElementNS: (_ns, tag) => makeMockElement(tag),
+  };
+
+  globalThis.OffscreenCanvas = class {
+    constructor(w, h) {
+      this.width = w;
+      this.height = h;
+    }
+    getContext() {
+      return mock2dCtx;
+    }
+  };
+
+  const makeMockGl = (withElementUpload, throwOnElementUpload = false) => {
+    const texElementCalls = [];
+    const texSubImageCalls = [];
+    const gl = {
+      TEXTURE_2D: 0x0de1,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      LINEAR: 0x2601,
+      LINEAR_MIPMAP_LINEAR: 0x2703,
+      CLAMP_TO_EDGE: 0x812f,
+      RGBA8: 0x8058,
+      RGBA: 0x1908,
+      UNSIGNED_BYTE: 0x1401,
+      UNPACK_ROW_LENGTH: 0x0cf2,
+      UNPACK_SKIP_PIXELS: 0x0cf4,
+      UNPACK_SKIP_ROWS: 0x0cf3,
+      _caps: { maxTextureSize: 4096 },
+      createTexture: () => ({ id: 'tex' }),
+      deleteTexture() {},
+      bindTexture() {},
+      texParameteri() {},
+      texParameterf() {},
+      pixelStorei() {},
+      texImage2D() {},
+      generateMipmap() {},
+      getExtension: () => null,
+      texSubImage2D(...args) {
+        texSubImageCalls.push(args);
+      },
+      texElementCalls,
+      texSubImageCalls,
+    };
+    if (withElementUpload) {
+      gl.texElementSubImage2D = (...args) => {
+        texElementCalls.push(args);
+        if (throwOnElementUpload) throw new Error('Simulated runtime texElementSubImage2D failure');
+      };
+    }
+    return gl;
+  };
+
+  try {
+    // 1. HTML-in-Canvas path active when texElementSubImage2D + requestPaint exist
+    const canvas = makeMockElement('canvas');
+    let paintRequests = 0;
+    canvas.requestPaint = () => {
+      paintRequests++;
+    };
+    canvas.getContext = () => mock2dCtx;
+    const htmlGl = makeMockGl(true, false);
+    assert.equal(isHtmlInCanvasSupported(htmlGl, canvas), true);
+    assert.equal(isHtmlInCanvasSupported(makeMockGl(false), canvas), false);
+
+    const htmlAtlas = new HtmlSignageAtlas(htmlGl, canvas);
+    assert.equal(htmlAtlas.useHtmlInCanvas, true);
+    assert.equal(canvas.getAttribute('content'), 'drawable');
+
+    const sim = {
+      time: 5,
+      teams: [{ faction: 'ironbloom', credits: 1500, alloy: 200, powerProduced: 40, powerConsumed: 35 }],
+      localTeam: 0,
+      tradeMarket: { vitrixToAlloyRate: 1.5, trend: 0.25 },
+    };
+    htmlAtlas.update(sim, { night: 0.5, wetness: 0 }, 5, 100);
+    assert.equal(paintRequests, 1, 'Expected requestPaint() to trigger for dirty HTML tiles');
+    canvas.dispatchPaint();
+    assert.ok(htmlGl.texElementCalls.length >= 1, 'Expected texElementSubImage2D to upload HTML atlas');
+    assert.equal(htmlGl.texSubImageCalls.length, 0, 'HTML path should not fall back to texSubImage2D');
+
+    // Collect DOM words across all 32 slots and compare against Canvas2D fallback descriptors
+    const domRoot = canvas.children.find((c) => c.id === 'world-signage-atlas');
+    assert.ok(domRoot);
+    assert.equal(domRoot.children.length, SIGNAGE_SLOTS.length);
+
+    const c2dGl = makeMockGl(false);
+    const c2dAtlas = new HtmlSignageAtlas(c2dGl, null);
+    assert.equal(c2dAtlas.useHtmlInCanvas, false);
+    c2dAtlas.update(sim, { night: 0.5, wetness: 0 }, 5, 100);
+    assert.ok(c2dGl.texSubImageCalls.length >= 1, 'Canvas2D fallback should upload via texSubImage2D');
+    assert.deepEqual(
+      htmlAtlas.slotSignatures.map((s) => s.replace(/\|a:\d+$/, '')),
+      c2dAtlas.slotSignatures,
+      'All 32 tile signatures/words must match'
+    );
+
+    // 2. Runtime downgrade to Canvas2D fallback if texElementSubImage2D throws inside paint
+    const downgradeCanvas = makeMockElement('canvas');
+    downgradeCanvas.requestPaint = () => {};
+    const errGl = makeMockGl(true, true);
+    const errAtlas = new HtmlSignageAtlas(errGl, downgradeCanvas);
+    assert.equal(errAtlas.useHtmlInCanvas, true);
+    errAtlas.update(sim, { night: 0.5, wetness: 0 }, 5, 100);
+    downgradeCanvas.dispatchPaint();
+    assert.equal(errAtlas.useHtmlInCanvas, false, 'Must downgrade cleanly to Canvas2D if texElementSubImage2D throws');
+    assert.ok(errGl.texSubImageCalls.length >= 1, 'Downgraded atlas must immediately upload Canvas2D fallback');
+
+    htmlAtlas.dispose();
+    c2dAtlas.dispose();
+    errAtlas.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.OffscreenCanvas = prevOffscreen;
+  }
+});
+
+test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, halves at PerfGovernor >= 2, and routes mounts in SignagePass', async () => {
+  const {
+    WAYFINDING_ATLAS_HEIGHT,
+    WAYFINDING_ATLAS_WIDTH,
+    WAYFINDING_SLOTS,
+    WAYFINDING_SQUARE_COUNT,
+    WAYFINDING_WIDE_COUNT,
+    WayfindingAtlas,
+    buildWayfindingPlan,
+    formatWayfindingPlateText,
+    resolveWayfindingSlotForProp,
+  } = await import('../src/engine/wayfindingAtlas.js');
+  const { collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
+
+  assert.equal(WAYFINDING_ATLAS_WIDTH, 2048);
+  assert.equal(WAYFINDING_ATLAS_HEIGHT, 2048);
+  assert.equal(WAYFINDING_WIDE_COUNT, 48);
+  assert.equal(WAYFINDING_SQUARE_COUNT, 10);
+  assert.equal(WAYFINDING_SLOTS.length, 58);
+
+  // Verify non-overlapping slots inside 2048x2048
+  let areaSum = 0;
+  for (let i = 0; i < WAYFINDING_SLOTS.length; i++) {
+    const a = WAYFINDING_SLOTS[i];
+    areaSum += a.w * a.h;
+    assert.ok(a.x >= 0 && a.y >= 0 && a.x + a.w <= 2048 && a.y + a.h <= 2048);
+    for (let j = i + 1; j < WAYFINDING_SLOTS.length; j++) {
+      const b = WAYFINDING_SLOTS[j];
+      const overlap = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+      assert.equal(overlap, false, `Wayfinding slots ${i} and ${j} must not overlap`);
+    }
+  }
+  assert.equal(areaSum, 48 * 512 * 128 + 10 * 256 * 256);
+
+  const mapBlackout = generateMap('blackout_megaplex', 7541);
+  const mapRustbasin = generateMap('rustbasin', 1337);
+  const planB = buildWayfindingPlan(mapBlackout);
+  const planR = buildWayfindingPlan(mapRustbasin);
+
+  // Each plate paints the words of the sign list entry that claimed it (counts per preset are
+  // measured separately, since they change with generation).
+  for (const plan of [planB, planR]) {
+    assert.ok(plan.wideUsed <= WAYFINDING_WIDE_COUNT && plan.squareUsed <= WAYFINDING_SQUARE_COUNT);
+    for (const plate of plan.plates) {
+      const sign = plan.signBySlot.get(plate.slotIndex);
+      assert.ok(sign, `plate ${plate.slotIndex} must come from a sign list entry`);
+      const text = formatWayfindingPlateText(sign);
+      assert.deepEqual([plate.kicker, plate.title, plate.sub], [text.kicker, text.title, text.sub]);
+    }
+  }
+
+  // Verify Canvas2D bake once per match + 0 per-frame repaints + PerfGovernor >= 2 half-res
+  const prevDoc = globalThis.document;
+  const prevOffscreen = globalThis.OffscreenCanvas;
+  const drawnTexts = [];
+  const mock2dCtx = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'fillText') {
+          return (text) => drawnTexts.push(String(text));
+        }
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+  globalThis.document = undefined;
+  globalThis.OffscreenCanvas = class {
+    constructor(w, h) {
+      this.width = w;
+      this.height = h;
+    }
+    getContext() {
+      return mock2dCtx;
+    }
+  };
+  let subImageUploads = 0;
+  let mipmapCount = 0;
+  const mockGl = {
+    TEXTURE_2D: 0x0de1,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    LINEAR: 0x2601,
+    LINEAR_MIPMAP_LINEAR: 0x2703,
+    CLAMP_TO_EDGE: 0x812f,
+    RGBA8: 0x8058,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    createTexture: () => ({ id: 'wfTex' }),
+    deleteTexture() {},
+    bindTexture() {},
+    texParameteri() {},
+    texParameterf() {},
+    texImage2D() {},
+    texSubImage2D() {
+      subImageUploads++;
+    },
+    generateMipmap() {
+      mipmapCount++;
+    },
+    getExtension: () => null,
+  };
+
+  try {
+    const wf = new WayfindingAtlas(mockGl, null);
+    assert.equal(wf.ensureBaked(mapBlackout, 0), true);
+    assert.equal(wf.width, 2048);
+    assert.equal(wf.height, 2048);
+    assert.ok(wf.lastMemoryBytes <= 23_000_000, '2048x2048 RGBA8 + mipmaps must stay ~22 MB');
+    assert.equal(wf.bakeCount, 1);
+    assert.equal(wf.paintCount, 1);
+    assert.equal(subImageUploads, 1);
+    assert.ok(mipmapCount >= 1);
+    for (const p of planB.plates) {
+      for (const line of p.titleLines) {
+        assert.ok(drawnTexts.includes(line), `Canvas2D fallback must paint "${line}"`);
+      }
+    }
+
+    // Subsequent frames must perform 0 repaints
+    for (let f = 0; f < 10; f++) {
+      assert.equal(wf.ensureBaked(mapBlackout, 0), false);
+    }
+    assert.equal(wf.bakeCount, 1);
+    assert.equal(wf.paintCount, 1);
+    assert.equal(subImageUploads, 1);
+
+    // PerfGovernor level >= 2 halves atlas to 1024x1024
+    assert.equal(wf.ensureBaked(mapBlackout, 2), true);
+    assert.equal(wf.width, 1024);
+    assert.equal(wf.height, 1024);
+    assert.ok(wf.lastMemoryBytes <= 6_000_000);
+    wf.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.OffscreenCanvas = prevOffscreen;
+  }
+
+  // SignagePass shows a prop's own plate on its mount, and the live atlas everywhere else.
+  const destSign = planB.signs.find(
+    (sg) =>
+      sg.kind === 'destination' &&
+      sg.propType === 'highwayGantrySpan' &&
+      sg.face === 0 &&
+      planB.slotBySignKey.has(`${sg.propKey}#0`)
+  );
+  assert.ok(destSign);
+  const gantry = mapBlackout.props.find(
+    (pr) =>
+      pr.type === 'highwayGantrySpan' &&
+      `${pr.type}@${Math.round(pr.x * 100)},${Math.round(pr.z * 100)}` === destSign.propKey
+  );
+  assert.ok(gantry);
+  const expectedSlot = resolveWayfindingSlotForProp(gantry, planB, 'highway', 0);
+  const quads = collectVisibleSignageQuads({
+    staticProps: [gantry, { type: 'holoBillboard', x: 10, y: 0, z: 10, yaw: 0, colorStyle: 0 }],
+    wayfindingPlan: planB,
+    camTargetX: gantry.x,
+    camTargetZ: gantry.z,
+    maxDist: 500,
+    ignoreFog: true,
+  });
+  assert.ok(expectedSlot >= 0);
+  assert.ok(
+    quads.some((q) => q.atlas === 'wayfinding' && q.slotIndex === expectedSlot),
+    'the gantry face shows its own destination plate'
+  );
+  assert.ok(
+    quads.some((q) => q.atlas === 'live'),
+    'Expected non-wayfinding billboard to remain on live atlas'
+  );
+});
+
+test('#95: Street (<=1024, within 70u) and Ground (decals 10..15, zero quads) sign tiers', async () => {
+  const { MAX_STREET_QUADS, collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
+  const { DECAL_ATLAS_SIZE, DECAL_ID, bakeGroundDecalMap, buildProceduralDecalAtlas, createGroundLayersState } =
+    await import('../src/engine/render/groundLayers.js');
+  const { buildWayfindingPlan } = await import('../src/engine/wayfindingAtlas.js');
+
+  assert.equal(MAX_STREET_QUADS, 1024);
+
+  // 1. Street tier: every sign obeys the 70 u cut-off around the camera target.
+  const streetMap = generateMap('rustbasin', 1337);
+  const streetQuads = collectVisibleSignageQuads({
+    staticProps: streetMap.props,
+    sim: { map: streetMap },
+    wayfindingPlan: buildWayfindingPlan(streetMap),
+    camTargetX: 0,
+    camTargetZ: 0,
+    maxDist: 70,
+    ignoreFog: true,
+  });
+  assert.ok(streetQuads.length > 0, 'street signs near the camera target still show');
+  assert.ok(
+    streetQuads.every((q) => q.tier === 'street' && Math.hypot(q.cx, q.cz) <= 78),
+    'Street quads must obey the 70 u distance cut-off'
+  );
+
+  // 2. Street tier stays strictly within 1,024 quads
+  const denseStreetProps = Array.from({ length: 300 }, (_, i) => ({
+    type: 'vertSignTower',
+    x: 100 + (i % 20) * 1.5,
+    y: 0,
+    z: 100 + Math.floor(i / 20) * 1.5,
+    yaw: 0,
+    colorStyle: 0,
+  }));
+  const denseQuads = collectVisibleSignageQuads({
+    staticProps: denseStreetProps,
+    sim: { map: { size: 192, worldGraph: { places: [], links: [] } } },
+    camTargetX: 115,
+    camTargetZ: 110,
+    maxDist: 70,
+    ignoreFog: true,
+  });
+  const denseStreetCount = denseQuads.filter((q) => q.tier === 'street').length;
+  assert.equal(denseStreetCount, 1024, 'Street tier must stay strictly within 1,024 quads');
+
+  // 3. Ground tier: procedural decal atlas tiles 10..15 populated cleanly & stamped onto roads
+  const atlas = buildProceduralDecalAtlas(DECAL_ATLAS_SIZE);
+  const tilePx = DECAL_ATLAS_SIZE / 4;
+  for (let id = DECAL_ID.ROAD_PAINT_RESERVED_START; id <= DECAL_ID.ROAD_PAINT_RESERVED_END; id++) {
+    const col = id % 4;
+    const row = Math.floor(id / 4);
+    let paintedPx = 0;
+    for (let ly = 0; ly < tilePx; ly++) {
+      for (let lx = 0; lx < tilePx; lx++) {
+        const o = ((row * tilePx + ly) * DECAL_ATLAS_SIZE + (col * tilePx + lx)) * 4;
+        if (atlas[o] > 128 && atlas[o + 3] > 128) paintedPx++;
+      }
+    }
+    assert.ok(
+      paintedPx >= 40,
+      `Expected ground road-paint decal tile ${id} to have crisp painted pixels, got ${paintedPx}`
+    );
+  }
+
+  const map = generateMap('rustbasin', 1337);
+  const walkSnap = map.walkGrid.slice();
+  const buildSnap = map.buildGrid.slice();
+  const glState = createGroundLayersState();
+  bakeGroundDecalMap(glState, map);
+  assert.deepEqual(map.walkGrid, walkSnap, 'Ground road paint must never mutate walkGrid');
+  assert.deepEqual(map.buildGrid, buildSnap, 'Ground road paint must never mutate buildGrid');
+
+  const stampedRoadIds = new Set();
+  for (let i = 0; i < glState.decalPixels.length; i += 4) {
+    const id = glState.decalPixels[i] & 0x0f;
+    if (id >= 10 && id <= 15) stampedRoadIds.add(id);
+  }
+  assert.ok(
+    stampedRoadIds.size >= 3,
+    `Expected road paint decal IDs 10..15 stamped on map, got ${[...stampedRoadIds]}`
+  );
+});
+
+test('#95: no place-name strip stands over bases, districts, portals or scenes (removed by owner decision)', async () => {
+  const wayfinding = await import('../src/engine/wayfindingAtlas.js');
+  const signage = await import('../src/engine/render/signagePass.js');
+  const { WAYFINDING_SLOTS, buildWayfindingPlan } = wayfinding;
+  const { collectVisibleSignageQuads } = signage;
+
+  // The atlas has no strip slots and the modules export nothing for them.
+  assert.ok(WAYFINDING_SLOTS.every((slot) => slot.kind === 'wide' || slot.kind === 'square'));
+  for (const name of ['WAYFINDING_SKYLINE_COUNT', 'WAYFINDING_SKYLINE_FIRST_SLOT', 'SKYLINE_PLACE_RANK']) {
+    assert.equal(wayfinding[name], undefined, `wayfindingAtlas exports no ${name}`);
+  }
+  assert.equal(signage.MAX_SKYLINE_QUADS, undefined, 'signagePass exports no MAX_SKYLINE_QUADS');
+
+  for (const [mapId, seed] of [
+    ['blackout_megaplex', 7541],
+    ['rustbasin', 1337],
+  ]) {
+    const map = generateMap(mapId, seed);
+    const plan = buildWayfindingPlan(map);
+    assert.equal('skylineSlotByPlaceId' in plan, false, `${mapId}: the plan maps no place to a strip`);
+    // Every plate is a sign list entry's plate; none is a bare place name.
+    for (const plate of plan.plates) {
+      assert.ok(plan.signBySlot.has(plate.slotIndex), `${mapId}: plate ${plate.slotIndex} comes from a sign`);
+    }
+    // Over each base and district, with the whole map explored, only street signs within the 70 u
+    // cut-off show, and every wayfinding quad is a sign's own plate.
+    const places = map.worldGraph.places.filter((pl) => pl.kind === 'base' || pl.kind === 'district');
+    assert.ok(places.length > 0);
+    for (const pl of places) {
+      const tx = (pl.tx + 0.5) * 2;
+      const tz = (pl.tz + 0.5) * 2;
+      const quads = collectVisibleSignageQuads({
+        staticProps: map.props,
+        sim: { map },
+        wayfindingPlan: plan,
+        camTargetX: tx,
+        camTargetZ: tz,
+        maxDist: 70,
+        ignoreFog: true,
+      });
+      for (const q of quads) {
+        assert.equal(q.tier, 'street', `${mapId}: every quad is a street sign`);
+        assert.ok(Math.hypot(q.cx - tx, q.cz - tz) <= 78, `${mapId}: no quad stands beyond the street cut-off`);
+        if (q.atlas === 'wayfinding') {
+          assert.ok(plan.signBySlot.has(q.slotIndex), `${mapId}: wayfinding quad ${q.slotIndex} is a sign's plate`);
+        }
+      }
+    }
+  }
+});
+
+test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated read-only reactive signs', async () => {
+  const { collectVisibleSignageQuads, createReactiveSignState, updateReactiveSigns } =
+    await import('../src/engine/render/signagePass.js');
+  const { HtmlSignageAtlas, SIGNAGE_SLOTS, extractSignageStateFromSim } =
+    await import('../src/engine/htmlSignageAtlas.js');
+
+  // 1. Abandoned scene kit with DEAD_COLOR_STYLE prop emits dead sign quad with zero new atlas slots
+  const abandonedProps = [
+    { type: 'holoBillboard', x: 60, y: 0, z: 60, yaw: 0, scale: 1, colorStyle: DEAD_COLOR_STYLE },
+  ];
+  const abandonedQuads = collectVisibleSignageQuads({
+    staticProps: abandonedProps,
+    sim: {
+      map: {
+        size: 192,
+        sceneSites: [{ id: 'ab1', kitId: 'strip_mall', state: 'abandoned', tx: 30, tz: 30, x: 60, z: 60 }],
+      },
+    },
+    camTargetX: 60,
+    camTargetZ: 60,
+    ignoreFog: true,
+  });
+  assert.equal(abandonedQuads.length, 1, 'Abandoned scene kit prop must emit 1 dead sign quad');
+  assert.equal(abandonedQuads[0].dead, true);
+  assert.ok(abandonedQuads[0].emissive <= 0.25, 'Dead sign quad must use low brightness');
+  assert.ok(
+    abandonedQuads[0].slotIndex >= 0 && abandonedQuads[0].slotIndex < SIGNAGE_SLOTS.length,
+    'Dead sign must reuse existing atlas slots with zero new atlas cells'
+  );
+
+  // 2. FoW-gated reactive signs: strictly read-only on sim. Each sign copies reactive values only
+  // while its own tile is visible; the zone flag and countdown only while the landmark or impact is.
+  const mapSize = 64;
+  const fogGrid = new Uint8Array(mapSize * mapSize).fill(1); // explored (not visible) initially
+  const sim = {
+    time: 40,
+    localTeam: 0,
+    fog: { grid: fogGrid },
+    teams: [
+      { id: 0, faction: 'ironbloom', lowPower: false },
+      { id: 1, faction: 'glassbone', lowPower: false },
+      { id: 2, faction: 'chitin', lowPower: false },
+    ],
+    buildings: [{ id: 1, type: 'yard', team: 1, tx: 20, tz: 20, w: 2, h: 2, hp: 1000, buildProgress: 1 }],
+    worldMechanics: {
+      techLandmarks: [{ id: 'substation_north', type: 'geo_reactor', tx: 40, tz: 40, owner: 0, powerLost: false }],
+    },
+    disasters: {
+      getVisualState: () => ({
+        warningReticle: { tx: 20, tz: 20, timeLeft: 9.2, duration: 12 },
+      }),
+    },
+    map: {
+      size: mapSize,
+      urbanDistricts: [{ id: 'd_center', kind: 'commercial', cx: 20, cz: 20, radius: 10 }],
+    },
+  };
+  const reactive = createReactiveSignState();
+  // A district sign on tile (16,20): inside the district, outside the substation's 26-tile reach.
+  const districtSign = { type: 'substationRelayTower', x: 33, y: 0, z: 41, yaw: 0, colorStyle: 0 };
+  const signTint = () =>
+    collectVisibleSignageQuads({
+      staticProps: [districtSign],
+      sim,
+      reactiveState: reactive,
+      camTargetX: 33,
+      camTargetZ: 41,
+      ignoreFog: true,
+    })[0].tint;
+  // The collect pass reads fog per sign tile, so pass the real fog (ignoreFog only skips culling here).
+  const signTintFogged = () =>
+    collectVisibleSignageQuads({
+      staticProps: [districtSign],
+      sim,
+      reactiveState: reactive,
+      camTargetX: 33,
+      camTargetZ: 41,
+      ignoreFog: false,
+      isBuildingExplored: () => true,
+    })[0].tint;
+
+  // Enemy yard and impact tile in fog: no owner, no countdown, and the sign copies nothing.
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(reactive.districts.get('d_center').lastSeenTint, null, 'Fogged enemy building must not set an owner');
+  assert.equal(reactive.lastSeenDisasterSec, null, 'Fogged disaster warning must not update until visible');
+  const baseTint = signTintFogged();
+  assert.equal(reactive.signs.size, 0, 'a sign memory starts empty');
+
+  // Yard visible, sign tile still in fog: the district knows, the sign does not change.
+  fogGrid[21 * mapSize + 21] = 2;
+  fogGrid[20 * mapSize + 20] = 2;
+  updateReactiveSigns(reactive, sim, false);
+  const team1Tint = reactive.districts.get('d_center').lastSeenTint;
+  assert.ok(Array.isArray(team1Tint) && team1Tint.length === 3, 'Visible enemy building sets the owner');
+  assert.ok(Math.abs((reactive.lastSeenDisasterSec ?? 0) - 9.2) < 0.01);
+  assert.deepEqual(signTintFogged(), baseTint, 'a sign in fog keeps what it showed');
+
+  // Sign tile visible: it copies the owner tint.
+  fogGrid[20 * mapSize + 16] = 2;
+  assert.deepEqual(signTintFogged(), team1Tint);
+
+  // Owner changes to team 2 while the sign tile is back in fog: the sign keeps team 1.
+  fogGrid[20 * mapSize + 16] = 1;
+  sim.buildings[0].team = 2;
+  updateReactiveSigns(reactive, sim, false);
+  const team2Tint = reactive.districts.get('d_center').lastSeenTint;
+  assert.notDeepEqual(team2Tint, team1Tint);
+  assert.deepEqual(signTintFogged(), team1Tint, 'Sign in fog must continue showing last-seen owner tint');
+  fogGrid[20 * mapSize + 16] = 2;
+  assert.deepEqual(signTintFogged(), team2Tint, 'Visible sign must update tint to new owner');
+  assert.deepEqual(signTint(), team2Tint);
+
+  // Substation (40,40) changes hands to enemy while fogged -> hidden; when visible -> triggers POWER LOST
+  sim.worldMechanics.techLandmarks[0].owner = 1;
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(reactive.substations.get('substation_north').lastSeenPowerLost, false);
+  assert.equal(reactive.anyVisiblePowerLost, false);
+
+  fogGrid[40 * mapSize + 40] = 2;
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(reactive.substations.get('substation_north').lastSeenPowerLost, true);
+  assert.equal(reactive.anyVisiblePowerLost, true);
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(reactive.anyVisiblePowerLost, true, 'stays lost on the next frame, not a one-frame blip');
+
+  // Zone sign near substation routes to POWER LOST telemetry tile (slot 9) with substation owner tint
+  const zoneQuads = collectVisibleSignageQuads({
+    staticProps: [{ type: 'substationRelayTower', x: 82, y: 0, z: 82, yaw: 0, colorStyle: 0 }],
+    sim,
+    reactiveState: reactive,
+    camTargetX: 82,
+    camTargetZ: 82,
+    ignoreFog: true,
+  });
+  assert.equal(zoneQuads.length, 1);
+  assert.equal(
+    zoneQuads[0].slotIndex,
+    9,
+    'Zone sign under compromised substation must display POWER LOST telemetry slot'
+  );
+
+  // Verify HtmlSignageAtlas descriptors render disaster countdown & POWER LOST
+  const st = extractSignageStateFromSim(sim, null, 40);
+  assert.equal(st.zonePowerLost, false, 'the sim extract never sets the gated flags');
+  assert.equal(st.disasterWarningSec, null);
+  st.zonePowerLost = reactive.anyVisiblePowerLost;
+  st.disasterWarningSec = reactive.lastSeenDisasterSec;
+  const descriptors = HtmlSignageAtlas.prototype._buildTileDescriptors.call(
+    { _economyHistory: [1, 1.1], _persistedCallsigns: {}, _persistedHeadline: '' },
+    st
+  );
+  assert.equal(descriptors[9].title, 'POWER LOST');
+  assert.equal(descriptors[22].title, 'POWER LOST');
+  assert.equal(descriptors[10].title, 'IMPACT IN 10S');
+
+  // Verify strictly read-only on frozen sim
+  const frozenBefore = JSON.stringify({
+    buildings: sim.buildings,
+    techLandmarks: sim.worldMechanics.techLandmarks,
+    urbanDistricts: sim.map.urbanDistricts,
+  });
+  Object.freeze(sim.buildings[0]);
+  Object.freeze(sim.worldMechanics.techLandmarks[0]);
+  Object.freeze(sim.map.urbanDistricts[0]);
+  Object.freeze(sim.map);
+  Object.freeze(sim);
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(
+    JSON.stringify({
+      buildings: sim.buildings,
+      techLandmarks: sim.worldMechanics.techLandmarks,
+      urbanDistricts: sim.map.urbanDistricts,
+    }),
+    frozenBefore,
+    'updateReactiveSigns must never mutate sim or sim.map'
+  );
+});
+
+test('#97: shader animations (UV scroll, scanline wipe, flipbook) cost 0 repaints and <=4 hero animBuckets throttle at ~10Hz with changedElements + PerfGovernor >= 2 gating', async () => {
+  const { HERO_ANIM_INTERVAL_MS, HERO_ANIM_SLOT_INDICES, HtmlSignageAtlas, MAX_HERO_ANIM_TILES } =
+    await import('../src/engine/htmlSignageAtlas.js');
+  const { SIGNAGE_ANIM_MODE, collectVisibleSignageQuads, resolveSignageAnimMode } =
+    await import('../src/engine/render/signagePass.js');
+
+  assert.equal(MAX_HERO_ANIM_TILES, 4);
+  assert.ok(HERO_ANIM_SLOT_INDICES.length <= 4);
+  assert.equal(HERO_ANIM_INTERVAL_MS, 100);
+
+  // 1. Ordinary non-hero signs receive shader animation modes (UV scroll, scanline wipe, flipbook)
+  assert.equal(resolveSignageAnimMode('marquee', 13, false, false), SIGNAGE_ANIM_MODE.UV_SCROLL);
+  assert.equal(resolveSignageAnimMode('tall', 4, false, false), SIGNAGE_ANIM_MODE.SCANLINE_WIPE);
+  assert.equal(resolveSignageAnimMode('ramen', 6, false, false), SIGNAGE_ANIM_MODE.FLIPBOOK);
+  assert.equal(resolveSignageAnimMode('highway', 16, true, false), SIGNAGE_ANIM_MODE.STATIC);
+  assert.equal(resolveSignageAnimMode('wide', 2, false, true), SIGNAGE_ANIM_MODE.STATIC);
+
+  const quads = collectVisibleSignageQuads({
+    staticProps: [
+      { type: 'holoArcadePlaza', x: 50, y: 0, z: 50, yaw: 0, colorStyle: 0 },
+      { type: 'ramenArcade', x: 54, y: 0, z: 50, yaw: 0, colorStyle: 0 },
+      { type: 'vertSignTower', x: 58, y: 0, z: 50, yaw: 0, colorStyle: 0 },
+    ],
+    camTargetX: 54,
+    camTargetZ: 50,
+    ignoreFog: true,
+  });
+  assert.ok(quads.some((q) => q.animMode === SIGNAGE_ANIM_MODE.UV_SCROLL));
+  assert.ok(quads.some((q) => q.animMode === SIGNAGE_ANIM_MODE.SCANLINE_WIPE));
+  assert.ok(quads.some((q) => q.animMode === SIGNAGE_ANIM_MODE.FLIPBOOK));
+
+  // 2. Hero animBucket gating: <=4 hero tiles, ~10Hz, changedElements-only, pause offscreen, 0 at PerfGovernor>=2, static still on C2D
+  const prevDoc = globalThis.document;
+  const prevOffscreen = globalThis.OffscreenCanvas;
+  const mock2dCtx = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'measureText') return (s) => ({ width: String(s || '').length * 8 });
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+  const makeEl = (tag) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const children = [];
+    const styleProps = {};
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: '',
+      className: '',
+      textContent: '',
+      dataset: {},
+      children,
+      parentNode: null,
+      width: 0,
+      height: 0,
+      getContext: () => mock2dCtx,
+      style: new Proxy(styleProps, {
+        set(t, k, v) {
+          t[k] = v;
+          return true;
+        },
+        get(t, k) {
+          if (k === 'setProperty') return (prop, val) => (t[prop] = val);
+          return t[k] ?? '';
+        },
+      }),
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      appendChild(c) {
+        c.parentNode = this;
+        children.push(c);
+        return c;
+      },
+      removeChild(c) {
+        const idx = children.indexOf(c);
+        if (idx >= 0) children.splice(idx, 1);
+        c.parentNode = null;
+        return c;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener() {},
+      dispatchPaint(ev = {}) {
+        for (const fn of listeners.get('paint') || []) fn(ev);
+      },
+    };
+    return el;
+  };
+  const head = makeEl('head');
+  const ids = new Map();
+  globalThis.document = {
+    head,
+    getElementById: (id) => ids.get(id) ?? null,
+    createElement: (tag) => {
+      const el = makeEl(tag);
+      const d = Object.getOwnPropertyDescriptor(el, 'id');
+      Object.defineProperty(el, 'id', {
+        get: () => d.value,
+        set: (v) => {
+          d.value = v;
+          if (v) ids.set(v, el);
+        },
+      });
+      return el;
+    },
+    createElementNS: (_ns, tag) => makeEl(tag),
+  };
+  globalThis.OffscreenCanvas = class {
+    constructor(w, h) {
+      this.width = w;
+      this.height = h;
+    }
+    getContext() {
+      return mock2dCtx;
+    }
+  };
+
+  const makeGl = (withHtml) => {
+    const texElementCalls = [];
+    const texSubCalls = [];
+    const gl = {
+      TEXTURE_2D: 0x0de1,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      LINEAR: 0x2601,
+      LINEAR_MIPMAP_LINEAR: 0x2703,
+      CLAMP_TO_EDGE: 0x812f,
+      RGBA8: 0x8058,
+      RGBA: 0x1908,
+      UNSIGNED_BYTE: 0x1401,
+      _caps: { maxTextureSize: 4096 },
+      createTexture: () => ({ id: 't' }),
+      deleteTexture() {},
+      bindTexture() {},
+      texParameteri() {},
+      texParameterf() {},
+      pixelStorei() {},
+      texImage2D() {},
+      generateMipmap() {},
+      getExtension: () => null,
+      texSubImage2D(...a) {
+        texSubCalls.push(a);
+      },
+      texElementCalls,
+      texSubCalls,
+    };
+    if (withHtml) {
+      gl.texElementSubImage2D = (...a) => texElementCalls.push(a);
+    }
+    return gl;
+  };
+
+  try {
+    const canvas = makeEl('canvas');
+    let reqCount = 0;
+    canvas.requestPaint = () => {
+      reqCount++;
+    };
+    const htmlGl = makeGl(true);
+    const atlas = new HtmlSignageAtlas(htmlGl, canvas);
+    const sim = {
+      time: 0,
+      teams: [{ faction: 'ironbloom', credits: 1000, alloy: 100, powerProduced: 40, powerConsumed: 30 }],
+      localTeam: 0,
+      tradeMarket: { vitrixToAlloyRate: 1.25, trend: 0.1 },
+    };
+
+    // Initial bake
+    atlas.update(sim, null, 0.0, 1000);
+    assert.equal(reqCount, 1);
+    canvas.dispatchPaint();
+
+    // Advance 100ms (~10 Hz): only <=4 hero slots repaint & upload individually
+    sim.time = 0.12;
+    atlas.update(sim, null, 0.12, 1105);
+    assert.equal(reqCount, 2);
+    canvas.dispatchPaint();
+    assert.ok(
+      atlas.lastUploadedSlots.length >= 1 && atlas.lastUploadedSlots.length <= 4,
+      `Expected <= 4 hero slots uploaded at 10Hz, got ${atlas.lastUploadedSlots}`
+    );
+    assert.ok(
+      atlas.lastUploadedSlots.every((idx) => HERO_ANIM_SLOT_INDICES.includes(idx)),
+      'Only hero slots should trigger 10Hz repaints'
+    );
+
+    // Explicit PaintEvent.changedElements uploads ONLY the reported element(s)
+    const domRoot = canvas.children.find((c) => c.id === 'world-signage-atlas');
+    const hero0El = domRoot.children[HERO_ANIM_SLOT_INDICES[0]];
+    assert.equal(hero0El.getAttribute('drawable'), '');
+    sim.time = 0.24;
+    atlas.update(sim, null, 0.24, 1210);
+    canvas.dispatchPaint({ changedElements: [hero0El] });
+    assert.deepEqual(atlas.lastUploadedSlots, [HERO_ANIM_SLOT_INDICES[0]]);
+
+    // Offscreen hero quad pausing: setVisibleSlots excluding hero tiles pauses all hero repaints
+    atlas.setVisibleSlots(new Set([2, 4])); // non-hero tiles visible only
+    assert.equal(atlas.getActiveHeroSlots().length, 0);
+    const reqBeforePause = reqCount;
+    sim.time = 0.45;
+    atlas.update(sim, null, 0.45, 1400);
+    assert.equal(reqCount, reqBeforePause, 'Offscreen hero tiles must pause 10Hz repaints');
+
+    // PerfGovernor >= 2 disables hero animBuckets completely even when visible
+    atlas.setVisibleSlots(new Set(HERO_ANIM_SLOT_INDICES));
+    assert.equal(atlas.getActiveHeroSlots().length, 4);
+    atlas.setPerfLevel(2);
+    assert.equal(atlas.getActiveHeroSlots().length, 0);
+    const reqBeforePerf2 = reqCount;
+    sim.time = 0.65;
+    atlas.update(sim, null, 0.65, 1600);
+    sim.time = 0.85;
+    atlas.update(sim, null, 0.85, 1800);
+    assert.equal(reqCount, reqBeforePerf2, 'PerfGovernor >= 2 must have 0 hero repaints');
+
+    // Canvas2D fallback keeps hero tiles as static stills (0 animated slots, 0 10Hz repaints)
+    const c2dGl = makeGl(false);
+    const c2dAtlas = new HtmlSignageAtlas(c2dGl, null);
+    assert.equal(c2dAtlas.getActiveHeroSlots().length, 0);
+    c2dAtlas.update(sim, null, 0.0, 1000);
+    const uploadsAfterInit = c2dGl.texSubCalls.length;
+    c2dAtlas.update(sim, null, 0.12, 1110);
+    c2dAtlas.update(sim, null, 0.24, 1220);
+    assert.equal(
+      c2dGl.texSubCalls.length,
+      uploadsAfterInit,
+      'Canvas2D fallback must render static still with 0 10Hz repaints'
+    );
+
+    atlas.dispose();
+    c2dAtlas.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.OffscreenCanvas = prevOffscreen;
+  }
 });

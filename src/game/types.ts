@@ -3,8 +3,8 @@
  * networking, entity stats, map objects, and HUD callbacks.
  */
 
-/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1; bump B = 3 for Phase 2a/2b; bump C = 4 for Phase 3 themes & curated seeds). */
-export const MAPGEN_VERSION = 4;
+/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1; bump B = 3 for Phase 2a/2b; bump C = 4 for Phase 3 themes & curated seeds; bump D = 5 for the Phase 5 hazard warning rows, #100). */
+export const MAPGEN_VERSION = 5;
 
 export type PlaceKind = 'base' | 'district' | 'scene' | 'resource' | 'junction' | 'portal';
 export type StarshipMissionPhase =

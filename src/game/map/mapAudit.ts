@@ -40,7 +40,18 @@ import {
   hasAlternateRoadRoute,
   isBridgePropOnValidGraphSite,
   crossingBelongsToBridge,
+  type Link,
+  type Place,
 } from './worldGraph.js';
+import {
+  buildWayfindingSignList,
+  CLOSED_ROAD_END_RADIUS,
+  collectMapHazards,
+  createRoadGraphQueryCtx,
+  getAnchoredSignToPlaceDistance,
+  resolveSignRoadAnchor,
+  type WayfindingSignSpec,
+} from './wayfindingSigns.js';
 
 const AUDIT_BIOME = {
   DIRT: 0,
@@ -480,8 +491,27 @@ export interface MapAuditReport {
   hasSettlementLoop: boolean;
   /** `settlementCount >= 3 && !hasSettlementLoop`. */
   threePlusSettlementsNoLoop: boolean;
+  signTruth: SignTruthReport;
   /** Deterministic work counters copied from `mapData.generationMetrics` (no wall-clock time). */
   generationMetrics: MapGenerationMetrics;
+}
+
+export type { WayfindingSignDestination, WayfindingSignKind, WayfindingSignSpec } from './wayfindingSigns.js';
+
+export interface SignTruthReport {
+  totalSigns: number;
+  destinationSignsCount: number;
+  unreachableOrMissingDestinationCount: number;
+  distanceMismatchCount: number;
+  maxDistanceErrorTiles: number;
+  hazardsTotal: number;
+  hazardsWithWarningSignCount: number;
+  hazardsMissingWarningSignCount: number;
+  hazardWarningCoverageRatio: number;
+  closedRoadSignsCount: number;
+  closedRoadViolationCount: number;
+  violations: string[];
+  passed: boolean;
 }
 
 function clampInt(val: number, min: number, max: number): number {
@@ -1465,6 +1495,153 @@ function buildAnchorFairnessReport(
 }
 
 /**
+ * Audit wayfinding sign truth on the list the atlas paints (`buildWayfindingSignList`, one entry per
+ * prop face), unless a list is passed in:
+ * - 0 destination signs naming an unreachable or missing place
+ * - All destination sign distances match worldGraph path length within 1 tile
+ * - 100% of hazards have a perimeter warning sign
+ */
+export function auditSignTruth(
+  mapData: MapDataFields,
+  customSigns?: ReadonlyArray<WayfindingSignSpec>
+): SignTruthReport {
+  const graph = mapData.worldGraph;
+  const signs: ReadonlyArray<WayfindingSignSpec> = customSigns ?? buildWayfindingSignList(mapData);
+
+  const placeById = new Map<number, Place>();
+  const placeByName = new Map<string, Place>();
+  if (graph && Array.isArray(graph.places)) {
+    for (let i = 0; i < graph.places.length; i++) {
+      const p = graph.places[i];
+      if (!p) continue;
+      placeById.set(p.id, p);
+      if (typeof p.name === 'string' && p.name.trim()) {
+        placeByName.set(p.name.trim().toLowerCase(), p);
+      }
+    }
+  }
+
+  const queryCtx = graph ? createRoadGraphQueryCtx(graph) : null;
+  const violations: string[] = [];
+  let destinationSignsCount = 0;
+  let unreachableOrMissingDestinationCount = 0;
+  let distanceMismatchCount = 0;
+  let maxDistanceErrorTiles = 0;
+  let closedRoadSignsCount = 0;
+  let closedRoadViolationCount = 0;
+  const linkById = new Map<number, Link>();
+  for (const l of graph?.links || []) {
+    if (l) linkById.set(l.id, l);
+  }
+
+  for (let i = 0; i < signs.length; i++) {
+    const sign = signs[i];
+    if (!sign) continue;
+    if (sign.kind === 'closed_road') {
+      // "ROAD CLOSED" is true only beside a link that is severed now.
+      closedRoadSignsCount++;
+      const link = sign.closedLinkId !== undefined ? linkById.get(sign.closedLinkId) : undefined;
+      if (!link) {
+        closedRoadViolationCount++;
+        violations.push(`sign ${sign.id}: closed-road board names missing link ${String(sign.closedLinkId)}`);
+      } else if (link.state !== 'severed') {
+        closedRoadViolationCount++;
+        violations.push(`sign ${sign.id}: closed-road board on link ${link.id}, which is ${link.state}`);
+      } else if (distanceToPath(sign.tx, sign.tz, link.path) > CLOSED_ROAD_END_RADIUS) {
+        closedRoadViolationCount++;
+        violations.push(`sign ${sign.id}: closed-road board stands away from severed link ${link.id}`);
+      }
+      continue;
+    }
+    if (sign.kind !== 'destination' && (!sign.destinations || sign.destinations.length === 0)) continue;
+
+    destinationSignsCount++;
+    const dests = sign.destinations || [];
+    const signAnchor = queryCtx ? resolveSignRoadAnchor(queryCtx, sign.tx, sign.tz) : null;
+    for (let di = 0; di < dests.length; di++) {
+      const d = dests[di];
+      const nameKey = typeof d.placeName === 'string' ? d.placeName.trim().toLowerCase() : '';
+      const placeByNameMatch = nameKey ? placeByName.get(nameKey) : undefined;
+      const placeByIdMatch = d.placeId !== undefined ? placeById.get(d.placeId) : undefined;
+      const target =
+        placeByNameMatch && (d.placeId === undefined || placeByNameMatch.id === d.placeId)
+          ? placeByNameMatch
+          : !nameKey
+            ? placeByIdMatch
+            : undefined;
+
+      if (!target || !signAnchor) {
+        unreachableOrMissingDestinationCount++;
+        violations.push(`sign ${sign.id}: missing place "${d.placeName}"`);
+        continue;
+      }
+
+      const expectedDist = getAnchoredSignToPlaceDistance(signAnchor, target.id);
+      if (!Number.isFinite(expectedDist)) {
+        unreachableOrMissingDestinationCount++;
+        violations.push(`sign ${sign.id}: unreachable place "${d.placeName}" (id=${target.id})`);
+        continue;
+      }
+
+      const err = Math.abs(d.distanceTiles - expectedDist);
+      if (err > maxDistanceErrorTiles) maxDistanceErrorTiles = Math.round(err * 1000) / 1000;
+      if (err > 1.0) {
+        distanceMismatchCount++;
+        violations.push(
+          `sign ${sign.id}: distance mismatch to "${d.placeName}" (signed=${d.distanceTiles}, graph=${expectedDist.toFixed(2)})`
+        );
+      }
+    }
+  }
+
+  const hazards = collectMapHazards(mapData);
+  const hazardSigns = signs.filter((s) => s.kind === 'hazard');
+  let hazardsWithWarningSignCount = 0;
+  for (let hi = 0; hi < hazards.length; hi++) {
+    const hz = hazards[hi];
+    // A hazard is signed by a board that names it, or (for a board with no hazard id) one of the
+    // same kind beside it. A board for another hazard does not count.
+    const matched = hazardSigns.some((hs) =>
+      hs.hazardId !== undefined
+        ? String(hs.hazardId) === hz.id && hs.hazardKind === hz.kind
+        : hs.hazardKind === hz.kind && Math.hypot(hs.tx - hz.tx, hs.tz - hz.tz) <= 8.5
+    );
+    if (matched) {
+      hazardsWithWarningSignCount++;
+    } else {
+      violations.push(`hazard ${hz.kind}:${hz.id} at (${hz.tx},${hz.tz}) missing perimeter warning sign`);
+    }
+  }
+
+  const hazardsTotal = hazards.length;
+  const hazardsMissingWarningSignCount = hazardsTotal - hazardsWithWarningSignCount;
+  const hazardWarningCoverageRatio =
+    hazardsTotal > 0 ? Math.round((hazardsWithWarningSignCount / hazardsTotal) * 10000) / 10000 : 1;
+
+  const passed =
+    unreachableOrMissingDestinationCount === 0 &&
+    distanceMismatchCount === 0 &&
+    closedRoadViolationCount === 0 &&
+    hazardsMissingWarningSignCount === 0;
+
+  return {
+    totalSigns: signs.length,
+    destinationSignsCount,
+    unreachableOrMissingDestinationCount,
+    distanceMismatchCount,
+    maxDistanceErrorTiles,
+    hazardsTotal,
+    hazardsWithWarningSignCount,
+    hazardsMissingWarningSignCount,
+    hazardWarningCoverageRatio,
+    closedRoadSignsCount,
+    closedRoadViolationCount,
+    violations,
+    passed,
+  };
+}
+
+/**
  * Compute a pure, deterministic audit report for any generated skirmish map.
  */
 export function auditMap(mapData: MapDataFields): MapAuditReport {
@@ -2275,6 +2452,8 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   }
   const cutCrossingsDisconnectingSpawnsCount = cutCrossingsDisconnectingSpawns.length;
 
+  const signTruth = auditSignTruth(mapData);
+
   return {
     mapId: mapData.id,
     seed: mapData.seed,
@@ -2386,6 +2565,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     settlementCount,
     hasSettlementLoop,
     threePlusSettlementsNoLoop: settlementCount >= 3 && !hasSettlementLoop,
+    signTruth,
     generationMetrics,
   };
 }
