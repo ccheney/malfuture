@@ -503,6 +503,10 @@ export interface RenderEntityData {
   scale?: number;
   rocketStage?: string;
   rocketProgress?: number;
+  flightCount?: number;
+  catchCarriageY?: number;
+  catchArmClose?: number;
+  missionPhase?: string;
   vetRank?: number;
   isLeviathan?: boolean;
   [key: string]: unknown;
@@ -518,6 +522,8 @@ export interface RenderableItem {
   wy: number;
   wz: number;
   yaw: number;
+  pitch?: number;
+  roll?: number;
   sx: number;
   sy: number;
   sz: number;
@@ -869,9 +875,43 @@ export interface RenderSimulationLike {
       x: number;
       y: number;
       z: number;
+      padX?: number;
+      padY?: number;
+      padZ?: number;
+      dirX?: number;
+      dirZ?: number;
       vy?: number;
       age?: number;
       duration?: number;
+      phase?: string;
+      satsDeployed?: boolean;
+      padDestroyed?: boolean;
+      booster?: {
+        x: number;
+        y: number;
+        z: number;
+        yaw: number;
+        pitch: number;
+        roll: number;
+        throttle: number;
+        flameKind: string;
+        caught: boolean;
+        crashed: boolean;
+        visible: boolean;
+      };
+      ship?: {
+        x: number;
+        y: number;
+        z: number;
+        yaw: number;
+        pitch: number;
+        roll: number;
+        throttle: number;
+        flameKind: string;
+        caught: boolean;
+        crashed: boolean;
+        visible: boolean;
+      };
     }>;
     burnupSats?: Array<{
       id?: number;
@@ -907,9 +947,43 @@ export interface RenderSimulationLike {
       x: number;
       y: number;
       z: number;
+      padX?: number;
+      padY?: number;
+      padZ?: number;
+      dirX?: number;
+      dirZ?: number;
       vy?: number;
       age?: number;
       duration?: number;
+      phase?: string;
+      satsDeployed?: boolean;
+      padDestroyed?: boolean;
+      booster?: {
+        x: number;
+        y: number;
+        z: number;
+        yaw: number;
+        pitch: number;
+        roll: number;
+        throttle: number;
+        flameKind: string;
+        caught: boolean;
+        crashed: boolean;
+        visible: boolean;
+      };
+      ship?: {
+        x: number;
+        y: number;
+        z: number;
+        yaw: number;
+        pitch: number;
+        roll: number;
+        throttle: number;
+        flameKind: string;
+        caught: boolean;
+        crashed: boolean;
+        visible: boolean;
+      };
     }>;
     burnupSats?: Array<{
       id?: number;
