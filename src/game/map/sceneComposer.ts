@@ -887,94 +887,39 @@ function recordTerrainTile(undo: TerrainUndoEntry[], seen: Set<number>, map: Gam
   });
 }
 
-function isBeaconKitLight(kitId: string, color?: string): boolean {
-  if (/beacon|relay|watchtower|checkpoint|border|heliostat|lighthouse/i.test(kitId)) return true;
-  if (typeof color === 'string' && /^#?[0-9a-f]{6}$/i.test(color)) {
-    const hex = color.startsWith('#') ? color.slice(1) : color;
-    const r = parseInt(hex.slice(0, 2), 16);
-    const g = parseInt(hex.slice(2, 4), 16);
-    const b = parseInt(hex.slice(4, 6), 16);
-    if (r >= 220 && g <= 96 && b <= 96) return true;
-  }
-  return false;
+export interface KitEmitterPlacement {
+  /** Tile that the emitter at kit-local `(dx, dz)` lands on. */
+  tileOf: (dx: number, dz: number) => readonly [number, number];
+  /** Emitters are skipped once `map.ambientEmitters` holds this many entries. */
+  cap: number;
+  /** Intensity for an emitter spec that sets none. */
+  defaultIntensity: number;
+  /** Swap a colour that collides with a hazard family hue for neutral cyan. */
+  substituteHazardHue: boolean;
 }
 
-function emitKitLightsAndEmitters(
-  map: GameMapLike,
-  kit: SceneKit,
-  originTx: number,
-  originTz: number,
-  rx: number,
-  rz: number,
-  fx: number,
-  fz: number,
-  size: number,
-  emitterCap = 160
-): void {
-  if (!Array.isArray(map.ambientEmitters)) return;
-  const lightTaggedTiles = new Map<number, { yOffset?: number; radius?: number; intensity?: number }>();
-  let dynamicLightsAdded = 0;
-  if (Array.isArray(kit.lights)) {
-    for (let li = 0; li < kit.lights.length && dynamicLightsAdded < 2; li++) {
-      if (map.ambientEmitters.length >= emitterCap) break;
-      const lt = kit.lights[li];
-      if (!lt || !lt.dynamic) continue;
-      const ltx = clampInt(Math.round(originTx + rx * lt.dx + fx * lt.dz), 2, size - 3);
-      const ltz = clampInt(Math.round(originTz + rz * lt.dx + fz * lt.dz), 2, size - 3);
-      const tileKey = ltz * size + ltx;
-      const hasColocatedLightEmitter =
-        Array.isArray(kit.emitters) &&
-        kit.emitters.some((em) => {
-          if (em.kind !== 'flare' && em.kind !== 'hologram') return false;
-          const etx = clampInt(Math.round(originTx + rx * em.dx + fx * em.dz), 2, size - 3);
-          const etz = clampInt(Math.round(originTz + rz * em.dx + fz * em.dz), 2, size - 3);
-          return etx === ltx && etz === ltz;
-        });
-      if (hasColocatedLightEmitter) {
-        lightTaggedTiles.set(tileKey, { yOffset: lt.y, radius: lt.radius, intensity: lt.intensity });
-        dynamicLightsAdded++;
-        continue;
-      }
-      const lw = map.tileToWorld(ltx, ltz);
-      const safeColor = lt.color && HAZARD_RESERVED_HUE_SET.has(lt.color.toLowerCase()) ? '#78d8ff' : lt.color;
-      const kind: AmbientEmitterAnchor['kind'] = lt.kind ?? (isBeaconKitLight(kit.id, safeColor) ? 'beacon' : 'warm');
-      const entry: AmbientEmitterAnchor = {
-        x: lw.x,
-        z: lw.z,
-        ...(lt.y !== undefined ? { yOffset: lt.y } : {}),
-        kind,
-        intensity: lt.intensity,
-        radius: lt.radius,
-        ...(safeColor ? { color: safeColor } : {}),
-        hero: true,
-      };
-      map.ambientEmitters.push(entry);
-      dynamicLightsAdded++;
-    }
-  }
-  if (Array.isArray(kit.emitters)) {
-    for (let ei = 0; ei < kit.emitters.length; ei++) {
-      if (map.ambientEmitters.length >= emitterCap) break;
-      const em = kit.emitters[ei];
-      const etx = clampInt(Math.round(originTx + rx * em.dx + fx * em.dz), 2, size - 3);
-      const etz = clampInt(Math.round(originTz + rz * em.dx + fz * em.dz), 2, size - 3);
-      const ew = map.tileToWorld(etx, etz);
-      const safeColor = em.color && HAZARD_RESERVED_HUE_SET.has(em.color.toLowerCase()) ? '#78d8ff' : em.color;
-      const promoted = lightTaggedTiles.get(etz * size + etx);
-      const resolvedSound = em.sound ?? kit.sound ?? kit.soundId;
-      const entry: AmbientEmitterAnchor = {
-        x: ew.x,
-        z: ew.z,
-        kind: em.kind,
-        intensity: promoted?.intensity ?? em.intensity ?? 0.85,
-        ...(safeColor ? { color: safeColor } : {}),
-        ...(resolvedSound ? { sound: resolvedSound } : {}),
-        ...(promoted?.yOffset !== undefined ? { yOffset: promoted.yOffset } : {}),
-        ...(promoted?.radius !== undefined ? { radius: promoted.radius } : {}),
-        ...(promoted ? { hero: true } : {}),
-      };
-      map.ambientEmitters.push(entry);
-    }
+/**
+ * Push a kit's emitters into `map.ambientEmitters`, with the kit's `sound` attached.
+ * The list holds emitters only: a kit's lights are read from the kit definition by the
+ * renderer (light map bake and hero lights), never stored here.
+ */
+export function emitKitEmitters(map: GameMapLike, kit: SceneKit, placement: KitEmitterPlacement): void {
+  if (!Array.isArray(map.ambientEmitters) || !Array.isArray(kit.emitters)) return;
+  for (let ei = 0; ei < kit.emitters.length; ei++) {
+    if (map.ambientEmitters.length >= placement.cap) break;
+    const em = kit.emitters[ei];
+    const [etx, etz] = placement.tileOf(em.dx, em.dz);
+    const ew = map.tileToWorld(etx, etz);
+    const color =
+      placement.substituteHazardHue && em.color && HAZARD_RESERVED_HUE_SET.has(em.color.toLowerCase())
+        ? '#78d8ff'
+        : em.color;
+    const sound = em.sound ?? kit.sound ?? kit.soundId;
+    const entry: AmbientEmitterAnchor = color
+      ? { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? placement.defaultIntensity, color }
+      : { x: ew.x, z: ew.z, kind: em.kind, intensity: em.intensity ?? placement.defaultIntensity };
+    if (sound) entry.sound = sound;
+    map.ambientEmitters.push(entry);
   }
 }
 
@@ -1774,7 +1719,15 @@ export function composeSceneKits(
         if (signProp && signProp.id !== undefined) propIds.push(signProp.id);
       }
 
-      emitKitLightsAndEmitters(map, kit, cand.tx, cand.tz, rx, rz, fx, fz, size, 160);
+      emitKitEmitters(map, kit, {
+        tileOf: (dx, dz) => [
+          clampInt(Math.round(cand.tx + rx * dx + fx * dz), 2, size - 3),
+          clampInt(Math.round(cand.tz + rz * dx + fz * dz), 2, size - 3),
+        ],
+        cap: 160,
+        defaultIntensity: 0.85,
+        substituteHazardHue: true,
+      });
     }
 
     const recordBase: SiteUndoRecord = {
@@ -1979,7 +1932,13 @@ export function composeSceneKits(
             placeRulePart(kit.satellites[si], false);
           }
         }
-        emitKitLightsAndEmitters(map, kit, anchor.tx, anchor.tz, 0, 0, 0, 0, size, 160);
+        // Rule kits keep every emitter on the anchor tile, as before (cap 240, default 0.8).
+        emitKitEmitters(map, kit, {
+          tileOf: () => [anchor.tx, anchor.tz],
+          cap: 240,
+          defaultIntensity: 0.8,
+          substituteHazardHue: false,
+        });
         const anchorW = map.tileToWorld(anchor.tx, anchor.tz);
         const siteRecord: SiteUndoRecord = {
           site: {
