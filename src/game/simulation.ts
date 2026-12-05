@@ -46,6 +46,8 @@ import type {
 export { HARV_STATE, SALVAGER_STATE } from './sim/harvesters.js';
 export {
   COVER_DEFAULT_DAMAGE_MULT,
+  WALL_COVER_DAMAGE_MULT,
+  coverFieldMultiplierAfterWall,
   getCoverDamageMultiplier,
   getUnitCoverField,
   isInfantryUnit,

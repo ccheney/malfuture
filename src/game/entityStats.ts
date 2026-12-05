@@ -16,7 +16,7 @@ import {
   getDefDesc,
 } from './config.js';
 import { clamp } from '../engine/math.js';
-import { getCoverDamageMultiplier } from './sim/combat.js';
+import { coverFieldMultiplierAfterWall, getCoverDamageMultiplier } from './sim/combat.js';
 import type {
   BuildingDef,
   BuildingState,
@@ -427,9 +427,10 @@ export function getEntityInspectorData(
       ? sim.getCoverDamageMultiplier(unitEntity)
       : getCoverDamageMultiplier(sim as Parameters<typeof getCoverDamageMultiplier>[0], unitEntity);
     if (coverMult < 0.999) {
-      incomingMult *= coverMult;
+      // Does not stack with wall cover: the stronger of the two applies
+      incomingMult *= coverFieldMultiplierAfterWall(coverMult, Boolean(sim.isUnitBehindFriendlyWall?.(unitEntity)));
       const coverDrPct = Math.round((1 - coverMult) * 100);
-      buffs.push({ label: `Cover Field (-${coverDrPct}% DMG)`, kind: 'buff' });
+      buffs.push({ label: `Cover Field (-${coverDrPct}% DMG, all but radiation · not with Wall Cover)`, kind: 'buff' });
     }
     if ((relicBonuses?.armorMult ?? 1.0) > 1.0) incomingMult /= relicBonuses?.armorMult ?? 1.0;
     if ((stratDoc?.armorMult ?? 1.0) > 1.0) incomingMult /= stratDoc?.armorMult ?? 1.0;

@@ -86,7 +86,24 @@ export function isUnitInCover(
   return getUnitCoverField(sim, unit) !== null;
 }
 
-/** Incoming weapon damage multiplier for `unit` (e.g. 0.78 for infantry in cover, 1.0 otherwise). */
+/** Damage multiplier behind a friendly fortress wall (applied in `damageUnit`). */
+export const WALL_COVER_DAMAGE_MULT = 0.7;
+
+/**
+ * Extra multiplier a cover field adds on top of wall cover. Field cover and wall cover do not
+ * stack: the stronger of the two applies, so behind a wall (0.7) a 0.78 field adds nothing.
+ */
+export function coverFieldMultiplierAfterWall(fieldMult: number, behindWall: boolean): number {
+  if (!(fieldMult < 1)) return 1;
+  if (!behindWall) return fieldMult;
+  return Math.min(1, fieldMult / WALL_COVER_DAMAGE_MULT);
+}
+
+/**
+ * Incoming damage multiplier for `unit` from a cover field (e.g. 0.78 for infantry in a field,
+ * 1.0 otherwise). `damageUnit` applies it to every hit except radiation: direct fire, projectiles,
+ * splash, support powers and hazards.
+ */
 export function getCoverDamageMultiplier(
   sim: CoverSimLike | null | undefined,
   unit: CoverEligibleUnit | null | undefined

@@ -1913,15 +1913,16 @@ export function describeMapObject(
         (cf) =>
           cf && ((site?.id != null && cf.siteId === site.id) || Math.hypot(cf.x - vx, cf.z - vz) <= (cf.radius || 6.5))
       ) || null;
-    const coverRadius = matchedCover?.radius ?? site?.coverRadius ?? kitDef?.coverField?.radius ?? 0;
-    const coverDamageMult = matchedCover?.damageMult ?? site?.coverDamageMult ?? kitDef?.coverField?.damageMult ?? 1;
+    // Only a generated field counts: a host kit whose field was dropped for fairness shows no cover
+    const coverRadius = matchedCover?.radius ?? 0;
+    const coverDamageMult = matchedCover?.damageMult ?? 1;
     const coverExplored =
       coverRadius > 0 && isExploredOrVisible(sim, localTeam, matchedCover?.x ?? vx, matchedCover?.z ?? vz, 2);
     const hasVisibleCoverRule = sceneRulesOn && coverExplored && coverRadius > 0 && coverDamageMult < 1;
     const coverDrPct = hasVisibleCoverRule ? Math.round((1 - coverDamageMult) * 100) : 0;
     const coverBadge = hasVisibleCoverRule ? [`INFANTRY COVER (-${coverDrPct}% DMG)`] : [];
     const coverRuleLine = hasVisibleCoverRule
-      ? ` Cover Field: Ground infantry within ${Math.round(coverRadius * 10) / 10}u take -${coverDrPct}% incoming damage (no bonus for vehicles or aircraft).`
+      ? ` Cover Field: Ground infantry within ${Math.round(coverRadius * 10) / 10}u take -${coverDrPct}% damage from every source except radiation, including splash, support powers and hazards; it does not stack with wall cover (the stronger applies) and gives vehicles and aircraft nothing.`
       : '';
 
     return {
