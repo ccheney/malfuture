@@ -106,9 +106,12 @@ export function collectOpenFlatDustDevils(
   // Fallback scan on open dirt tiles if no open_flats sceneSites are in bounds
   if (out.length === 0 && mapObj.biomes && mapObj.size) {
     const sz = mapObj.size;
-    const tMinX = Math.max(4, Math.floor(minX / TILE_SIZE));
+    // The lattice is anchored to the map (multiples of 13 x 11 tiles), not to the view,
+    // so an anchor stays put while the camera pans.
+    const latticeStart = (tMin: number, step: number): number => Math.ceil(Math.max(4, tMin) / step) * step;
+    const tMinX = latticeStart(Math.floor(minX / TILE_SIZE), 13);
     const tMaxX = Math.min(sz - 5, Math.ceil(maxX / TILE_SIZE));
-    const tMinZ = Math.max(4, Math.floor(minZ / TILE_SIZE));
+    const tMinZ = latticeStart(Math.floor(minZ / TILE_SIZE), 11);
     const tMaxZ = Math.min(sz - 5, Math.ceil(maxZ / TILE_SIZE));
     for (let tz = tMinZ; tz <= tMaxZ && out.length < 3; tz += 11) {
       for (let tx = tMinX; tx <= tMaxX && out.length < 3; tx += 13) {

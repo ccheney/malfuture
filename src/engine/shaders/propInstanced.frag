@@ -219,7 +219,10 @@ void main() {
       cadence = steadyHum * ballastDip;
     }
     float emissiveAmt = vFlags.x * cadence * (1.0 + uWeatherNight * 1.15);
-    vec3 satEmissive = baseColor * clamp(emissiveAmt, 0.18, 1.75);
+    // Blinking faces need the wide range to read as off; unflagged faces keep the original 0.85-1.65 look.
+    vec3 satEmissive = blinkMode > 0
+      ? baseColor * clamp(emissiveAmt, 0.18, 1.75)
+      : baseColor * clamp(emissiveAmt, 0.85, 1.65);
     litColor = mix(litColor, satEmissive, clamp(emissiveAmt * 0.52, 0.0, 0.86));
     emissiveColor += baseColor * min(emissiveAmt, 1.85);
   }

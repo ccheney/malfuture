@@ -795,3 +795,22 @@ test('Item 12: per-frame sprite and smoke collection reuses the per-map candidat
   assert.ok(coldReads >= 2000, 'the first frame builds the list');
   assert.ok(typeReads <= 10 * 2 * 5 * 2, `later frames touch candidates only (read type ${typeReads} times)`);
 });
+
+test('Small: the dust-devil fallback lattice stays put while the camera pans', async () => {
+  const { collectOpenFlatDustDevils } = await import('../src/engine/render/fxDronesAndTraffic.js');
+  const size = MAP_TILES;
+  const map = { size, biomes: new Uint8Array(size * size), walkGrid: new Uint8Array(size * size), sceneSites: [] };
+  const sim = { map };
+  const anchors = (minX, minZ) =>
+    collectOpenFlatDustDevils(sim, { minX, maxX: minX + 90, minZ, maxZ: minZ + 90 }, 0, 0).map((a) => `${a.x},${a.z}`);
+  const a = anchors(60, 60);
+  const b = anchors(63.7, 61.3); // pan by less than one lattice step
+  assert.ok(a.length > 0);
+  const shared = a.filter((k) => b.includes(k));
+  assert.ok(shared.length > 0, 'anchors in both views are the same anchors');
+  for (const k of b) {
+    const [x, z] = k.split(',').map(Number);
+    assert.equal((x / TILE - 0.5) % 13, 0, 'x sits on the map lattice');
+    assert.equal((z / TILE - 0.5) % 11, 0, 'z sits on the map lattice');
+  }
+});
