@@ -2935,6 +2935,52 @@ test('Issue #61: explored-but-fogged rule kits display last-seen owner instead o
   assert.equal(describeMapObject(sim, { kind: 'choke', id: 1 }, 0), null);
 });
 
+test('Issue #61: the minimap draws geothermal vents and street transformers as last seen, not live, under fog', () => {
+  const h = createRuleTellTestHarness();
+  const fogGrid = new Uint8Array(192 * 192);
+  const fogObj = { size: 192, grid: fogGrid };
+  const vent = { id: 7, x: 82, z: 82, suppressed: false, tappedBuildingId: null };
+  const transformer = { id: 3, x: 122, z: 82, hp: 100, maxHp: 100, destroyed: false };
+  const sim = {
+    localTeam: 0,
+    mutators: { sceneRules: true },
+    teams: [{ id: 0, allianceTeam: 0 }],
+    isAllyTeam: (a, b) => a === b,
+    worldMechanics: { techLandmarks: [], garrisons: [], bridges: [], collapsibleChokes: [], sacredSites: [] },
+    hazards: { cryoLeaks: [], stealthParks: [], geoVents: [vent], streetTransformers: [transformer] },
+    salvageNodes: [],
+    caches: { caches: [], vaults: [] },
+    relics: { relics: [] },
+    map: { size: 192, sceneSites: [] },
+  };
+  const draw = () => {
+    h.resetDraw();
+    MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, sim, fogGrid, 0, 228, 228, 1);
+    return h.getDrawColors();
+  };
+
+  // Seen while visible: an active vent (amber) and a standing transformer (violet).
+  fogGrid.fill(FOG_VISIBLE);
+  syncFogMemory(sim, 0, fogObj);
+  // Out of sight, the vent is tapped and the transformer destroyed.
+  fogGrid.fill(FOG_EXPLORED);
+  vent.tappedBuildingId = 55;
+  transformer.destroyed = true;
+  transformer.hp = 0;
+  syncFogMemory(sim, 0, fogObj);
+  const fogged = draw();
+  assert.ok(fogged.includes('#ff9914'), 'a fogged vent keeps its last-seen active colour');
+  assert.ok(!fogged.includes('#70c890'), 'a fogged vent does not show the tap made out of sight');
+  assert.ok(fogged.includes('#b34dff'), 'a fogged transformer stays on the minimap until it is seen destroyed');
+
+  // Seen again: both show their live state.
+  fogGrid.fill(FOG_VISIBLE);
+  syncFogMemory(sim, 0, fogObj);
+  const live = draw();
+  assert.ok(live.includes('#70c890'), 'a visible tapped vent shows the tapped colour');
+  assert.ok(!live.includes('#b34dff'), 'a visible destroyed transformer is gone');
+});
+
 test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and respects sceneRules mutator', () => {
   const sim = {
     localTeam: 0,

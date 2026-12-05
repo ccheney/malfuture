@@ -14,9 +14,11 @@ import {
   getRememberedChoke,
   getRememberedCryoLeak,
   getRememberedGarrison,
+  getRememberedGeoVent,
   getRememberedSacredSite,
   getRememberedSalvageNode,
   getRememberedTechLandmark,
+  getRememberedTransformer,
   getRememberedVault,
   getRememberedWaystation,
 } from '../game/fogMemory.js';
@@ -1529,7 +1531,8 @@ export class MinimapController {
       ctx.restore();
     }
 
-    // Geothermal Vents (strictly explored-gated amber warning triangle, muted green when geo-tapped)
+    // Geothermal Vents (strictly explored-gated amber warning triangle, muted green when geo-tapped,
+    // as last seen)
     const geoVents = sim.hazards?.geoVents || sim.map?.geoVents || [];
     for (const gv of geoVents) {
       if (!gv) continue;
@@ -1540,7 +1543,7 @@ export class MinimapController {
       if (!this._isTileExplored(fog, tx, tz)) continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
-      const suppressed = Boolean(gv.suppressed || gv.tappedBuildingId != null);
+      const { suppressed } = getRememberedGeoVent(sim, { ...gv, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
       const col = suppressed ? '#70c890' : '#ff9914';
       const r = 3.0;
       ctx.save();
@@ -1561,15 +1564,16 @@ export class MinimapController {
       ctx.restore();
     }
 
-    // Street Transformers (strictly explored-gated violet EMP mark, hidden once destroyed)
+    // Street Transformers (strictly explored-gated violet EMP mark, hidden once seen destroyed)
     const transformers = sim.hazards?.streetTransformers || sim.map?.streetTransformers || [];
     for (const st of transformers) {
-      if (!st || st.destroyed || (typeof st.hp === 'number' && st.hp <= 0)) continue;
+      if (!st) continue;
       const pos = this._entityWorldPos(st);
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!this._isTileExplored(fog, tx, tz)) continue;
+      if (getRememberedTransformer(sim, { ...st, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog).destroyed) continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
       ctx.save();
