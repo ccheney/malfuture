@@ -131,6 +131,12 @@ export interface GroundLightSyncResult {
   dirtyRect: GroundDirtyRect | null;
 }
 
+/**
+ * Inner edge of the cover ring's texel band as a fraction of the decal radius (#112). The atlas
+ * draws the ring at 0.88 with its ink edge and cardinal brackets inside 0.74..1.0.
+ */
+export const COVER_RING_INNER_NORM = 0.74;
+
 export interface BakedCoverDecalEntry {
   wx: number;
   wz: number;
@@ -177,7 +183,6 @@ interface SceneSiteLike {
   z?: number;
   yaw?: number;
   hazardKind?: string;
-  coverRadius?: number;
 }
 
 interface ExtendedRenderMap extends RenderMapLike {
@@ -429,16 +434,19 @@ export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Ar
       const r = Math.hypot(cx, cy) * 2.0; // 0 at center, 1 at edge
       const ang = Math.atan2(cy, cx);
 
-      // 0. COVER_PERIMETER: subtle dashed tactical perimeter outline + cardinal brackets (#112)
+      // 0. COVER_PERIMETER: dashed perimeter ring + cardinal brackets (#112). R is the cyan core,
+      // G a wider dark ink edge drawn under it so the ring reads under a lit kit.
       {
         const ringBand = 1.0 - smoothstep(0.022, 0.052, Math.abs(r - 0.88));
+        const inkBand = 1.0 - smoothstep(0.045, 0.085, Math.abs(r - 0.88));
         const dashMask = Math.sin(ang * 12.0) > -0.15 ? 1.0 : 0.14;
         const cardinalTick =
           Math.abs(Math.cos(ang * 2.0)) > 0.96 && r >= 0.78 && r <= 0.88
             ? 1.0 - smoothstep(0.02, 0.05, Math.abs(Math.sin(ang * 2.0)))
             : 0.0;
         const outline = Math.max(ringBand * dashMask, cardinalTick * 0.85);
-        setTilePixel(DECAL_ID.NONE, lx, ly, outline * 0.85, outline * 0.45, 0.2, outline * 0.75);
+        const edge = Math.max(inkBand * dashMask, cardinalTick);
+        setTilePixel(DECAL_ID.NONE, lx, ly, outline * 0.9, edge * 0.85, 0.2, edge * 0.8);
       }
 
       // 1. PARKING_BAY: parallel stalls & wheel stops
@@ -1863,54 +1871,14 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
         backupTexels: null,
       });
     }
-  } else if (Array.isArray(sceneSites)) {
-    for (let i = 0; i < sceneSites.length; i++) {
-      const site = sceneSites[i];
-      if (!site || !site.kitId) continue;
-      const kit = getSceneKitById(site.kitId);
-      const radius = site.coverRadius ?? kit?.coverField?.radius;
-      if (!radius || !(radius > 0)) continue;
-      const wx =
-        typeof site.x === 'number' ? site.x : typeof site.tx === 'number' ? (site.tx + 0.5) * TILE_SIZE : undefined;
-      const wz =
-        typeof site.z === 'number' ? site.z : typeof site.tz === 'number' ? (site.tz + 0.5) * TILE_SIZE : undefined;
-      if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
-      const radiusCode = chooseDecalRadiusCode(radius);
-      const decRad = DECAL_RADIUS_TABLE[clamp(radiusCode, 0, 3)];
-      const tx =
-        typeof site.tx === 'number'
-          ? clamp(Math.floor(site.tx), 0, mapTiles - 1)
-          : clamp(Math.floor(wx / TILE_SIZE), 0, mapTiles - 1);
-      const tz =
-        typeof site.tz === 'number'
-          ? clamp(Math.floor(site.tz), 0, mapTiles - 1)
-          : clamp(Math.floor(wz / TILE_SIZE), 0, mapTiles - 1);
-      const x0 = clamp(Math.floor((wx - decRad) * scale), 0, texSize - 1);
-      const x1 = clamp(Math.ceil((wx + decRad) * scale), 0, texSize - 1);
-      const z0 = clamp(Math.floor((wz - decRad) * scale), 0, texSize - 1);
-      const z1 = clamp(Math.ceil((wz + decRad) * scale), 0, texSize - 1);
-      state.coverDecals.push({
-        wx,
-        wz,
-        tx,
-        tz,
-        radius,
-        radiusCode,
-        revealed: false,
-        x0,
-        z0,
-        x1,
-        z1,
-        backupTexels: null,
-      });
-    }
   }
 }
 
 /**
  * Incrementally reveal/hide Cover Field ground perimeter outlines in `decalPixels`
  * ONLY when their tile is explored (`fogGrid != 0`) AND `sim.mutators?.sceneRules !== false`.
- * Preserves all existing road paint decals (`10..15`), hazard rings (`3`), stains, and wet aprons.
+ * Only empty texels on the ring band are written; every baked decal, stain and the rest of the
+ * disc is left as baked, and wet-apron bits are kept.
  */
 export function syncGroundDecalFogAndRules(
   state: GroundLayersState,
@@ -1962,6 +1930,8 @@ export function syncGroundDecalFogAndRules(
       const backup = entry.backupTexels;
       const radiusWorld = DECAL_RADIUS_TABLE[clamp(entry.radiusCode, 0, 3)];
       const rSq = radiusWorld * radiusWorld;
+      const innerWorld = Math.max(0, radiusWorld * COVER_RING_INNER_NORM - invScale);
+      const innerSq = innerWorld * innerWorld;
 
       for (let pz = entry.z0; pz <= entry.z1; pz++) {
         const texWorldZ = (pz + 0.5) * invScale;
@@ -1978,16 +1948,16 @@ export function syncGroundDecalFogAndRules(
 
           const texWorldX = (px + 0.5) * invScale;
           const dx = texWorldX - entry.wx;
-          if (dx * dx + dz * dz > rSq) continue;
+          const d2 = dx * dx + dz * dz;
+          // Only the ring band; the rest of the disc stays as baked
+          if (d2 > rSq || d2 < innerSq) continue;
 
           const prevR = pixels[o];
           const prevA = pixels[o + 3];
-          const prevDecalId = prevR & 0x0f;
-          // Preserve road paint (10..15), hazard rings (3), and pad markings (1, 2, 7, 8, 9)
-          if (prevDecalId !== 0 && !(prevDecalId >= 4 && prevDecalId <= 6)) continue;
+          // A texel holds one decal: never replace a baked decal or a stain stamp, only empty ground
+          if ((prevR & 0x0f) !== DECAL_ID.NONE || ((prevA >> 5) & 0x03) !== 0) continue;
 
           const prevWet = (prevA & 0x80) !== 0;
-          const prevStain = (prevA >> 5) & 0x03;
           const [rByte, gByte, bByte, aByte] = packDecalTexel(
             DECAL_ID.NONE,
             DECAL_HUE_ID.CYAN,
@@ -1995,7 +1965,7 @@ export function syncGroundDecalFogAndRules(
             entry.radiusCode,
             dx,
             dz,
-            prevStain,
+            0,
             prevWet
           );
           pixels[o] = rByte;

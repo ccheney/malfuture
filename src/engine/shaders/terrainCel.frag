@@ -308,12 +308,19 @@ void main() {
       else if (decalHueId == 6) decalTint = vec3(0.27, 0.92, 1.00);
       else if (decalHueId == 7) decalTint = vec3(0.42, 0.31, 0.23);
 
-      float paintScale = hasCoverOutline ? 0.44 : 0.86;
-      float inkScale = hasCoverOutline ? 0.28 : 0.52;
-      float paintW = atlasSample.r * dryMask * paintScale;
-      float inkW = atlasSample.g * dryMask * inkScale;
-      landAlbedo = mix(landAlbedo, decalTint, paintW);
-      landAlbedo = mix(landAlbedo, uInkColor * 1.25, inkW);
+      if (hasCoverOutline) {
+        // Cover ring: dark ink edge first, cyan core on top, faint glow so it reads under lit kits and at night
+        float coverInkW = atlasSample.g * dryMask * 0.62;
+        float coverPaintW = atlasSample.r * dryMask * 0.72;
+        landAlbedo = mix(landAlbedo, uInkColor * 0.6, coverInkW);
+        landAlbedo = mix(landAlbedo, decalTint, coverPaintW);
+        decalGlow += decalTint * (atlasSample.r * dryMask * (0.08 + uWeatherNight * 0.22));
+      } else {
+        float paintW = atlasSample.r * dryMask * 0.86;
+        float inkW = atlasSample.g * dryMask * 0.52;
+        landAlbedo = mix(landAlbedo, decalTint, paintW);
+        landAlbedo = mix(landAlbedo, uInkColor * 1.25, inkW);
+      }
       if (decalId == 3) {
         decalGlow += decalTint * (atlasSample.r * dryMask * (0.14 + uWeatherNight * 0.24));
       }
