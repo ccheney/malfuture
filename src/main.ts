@@ -5,7 +5,8 @@
  */
 import { createGL, uploadMesh, type CpuMeshInput } from './engine/gl.js';
 import { ComicRenderer, type RenderCameraLike } from './engine/renderer.js';
-import { triggerRenderImpactFrame } from './engine/render/postProcess.js';
+import { setImpactFrameReducedMotion } from './engine/render/postProcess.js';
+import { setRenderFxSeeking } from './engine/render/particlePool.js';
 import type {
   ModelLibraryLike,
   RenderSimulationLike,
@@ -161,6 +162,7 @@ import {
   PovViewCache,
   SpectatorBypass,
   isVoiceActionAllowedWhileObserving,
+  isPositionalCueVisible,
 } from './game/observerGate.js';
 import { LocalAiManager, FACTION_AI_PERSONAS, buildDeterministicOrbitalDebrief } from './ai/localAi.js';
 import {
@@ -1337,11 +1339,26 @@ async function main(): Promise<void> {
     uiState.reducedMotion = effectiveReducedMotion;
     (audio as { setCaptionsEnabled?: (v: boolean) => void }).setCaptionsEnabled?.(settings.captionsEnabled);
     (camera as { setReducedMotion?: (v: boolean) => void }).setReducedMotion?.(effectiveReducedMotion);
+    // Impact frames, hitstop, hit tilt and the brownout flicker read this through the renderer.
+    if (renderer) setImpactFrameReducedMotion(renderer, effectiveReducedMotion);
     saveKeybindMap(settings.keybinds);
     inputRef?.setKeybinds?.(settings.keybinds, false);
     hudRef?.setKeybinds?.(settings.keybinds);
     dialogsRef?.setKeybinds?.(settings.keybinds);
   };
+
+  // In Auto mode, follow the OS reduced-motion preference live (camera shake, glides, impact frames, HUD).
+  try {
+    const reducedMotionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    reducedMotionQuery?.addEventListener?.('change', () => {
+      if (settings.reducedMotionMode === 'auto') applyAccessibilitySettings();
+    });
+  } catch {
+    // matchMedia unavailable: Auto mode keeps the value read at start-up.
+  }
 
   const mergeSettingsPatch = (prev: MainSettings, patch: Partial<MainSettings>): MainSettings => ({
     ...prev,
@@ -2258,6 +2275,7 @@ async function main(): Promise<void> {
     if (activeSeekToken) {
       activeSeekToken.cancelled = true;
       activeSeekToken = null;
+      setRenderFxSeeking(renderer, false, sim as unknown as RenderSimulationLike | null);
     }
     observerAutoDirector = false;
     observerHud?.exit();
@@ -2289,6 +2307,8 @@ async function main(): Promise<void> {
       const wasPlaying = activeSeekToken ? seekResumePlaying : pb.playing && !pb.paused;
       seekResumePlaying = wasPlaying;
       activeSeekToken = token;
+      // Effects from fast-forwarded time spawn no particles, shake, hitstop or impact frames.
+      setRenderFxSeeking(renderer, true);
       // Hold playback while the seek runs so the frame loop cannot step past the target.
       pb.pause();
       void pb
@@ -2296,6 +2316,7 @@ async function main(): Promise<void> {
         .then(() => {
           if (token.cancelled) return;
           activeSeekToken = null;
+          setRenderFxSeeking(renderer, false, sim as unknown as RenderSimulationLike);
           // Announcements and toasts queued while fast-forwarding belong to skipped time.
           discardPendingSimEvents();
           audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
@@ -5673,6 +5694,11 @@ async function main(): Promise<void> {
     const localFaction = sim.teams?.[localTeam]?.faction || 'ironbloom';
     let handledBuildComplete = false;
     let handledAlert = false;
+    // Fog is read from the view the renderer draws: the local team, or the replay POV team.
+    const cueView = getRenderSim() || sim;
+    const cueIgnoreFog = Boolean(renderer?.ignoreFog);
+    const cueVisible = (x: number | undefined, z: number | undefined): boolean =>
+      isPositionalCueVisible(cueView, cueIgnoreFog, x, z);
 
     // 1. Drain structured faction-tagged audio & announcer event bus (sim.drainAudioEvents)
     const drained = typeof sim.drainAudioEvents === 'function' ? sim.drainAudioEvents() : null;
@@ -5735,6 +5761,8 @@ async function main(): Promise<void> {
             break;
           }
           case 'weapon':
+            // Gunfire inside the fog stays silent (zero-cheat fog); observers with full vision hear it all.
+            if (!cueVisible(wx, wz)) break;
             audio.playWeapon?.(ev.weaponType || ev.projectile || 'tracer', wx, wz, fac);
             music.notifyCombat(ev.weaponType === 'rail' ? 1.2 : 0.45, false);
             break;
@@ -5773,12 +5801,6 @@ async function main(): Promise<void> {
           case 'building_collapse':
             audio.playBuildingCollapse?.(wx, wz, fac);
             music.notifyCombat(3.6, true);
-            if (
-              !camera.reducedMotion &&
-              (wx === undefined || wz === undefined || Math.hypot(wx - camera.targetX, wz - camera.targetZ) <= 85)
-            ) {
-              triggerRenderImpactFrame(renderer, 0.65, 2, false);
-            }
             break;
           case 'crater_impact':
             audio.playCraterImpact?.(wx, wz, typeof ev.size === 'number' ? ev.size : Number(ev.size) || 1.0, fac);
@@ -5788,13 +5810,6 @@ async function main(): Promise<void> {
             audio.playPower?.(ev.cue || ev.powerId || '', wx, wz, fac);
             music.notifyCombat(3.5, true);
             triggerAiBanter(fac, 'superweapon', { powerId: ev.powerId || ev.cue });
-            if (
-              (ev.powerId === 'catalyst_strike' || ev.cue === 'catalyst_strike') &&
-              !camera.reducedMotion &&
-              (wx === undefined || wz === undefined || Math.hypot(wx - camera.targetX, wz - camera.targetZ) <= 95)
-            ) {
-              triggerRenderImpactFrame(renderer, 0.9, 2, false);
-            }
             break;
           case 'radar_ping':
             audio.playRadarPing?.(ev.pingKind || 'enemy', fac);
@@ -5859,9 +5874,6 @@ async function main(): Promise<void> {
               ev.kind === 'relic_alert'
             ) {
               music.notifyCombat(3.5, true);
-            }
-            if (ev.kind === 'orbital_impact' && !camera.reducedMotion) {
-              triggerRenderImpactFrame(renderer, 1.05, 2, false);
             }
             break;
           case 'sleeper_spring':
@@ -5960,15 +5972,10 @@ async function main(): Promise<void> {
           case 'catalyst_strike':
             audio.playCrystalDetonate(evX, evZ);
             music.notifyCombat(4.5, true);
-            if (
-              !camera.reducedMotion &&
-              (evX === undefined || evZ === undefined || Math.hypot(evX - camera.targetX, evZ - camera.targetZ) <= 95)
-            ) {
-              triggerRenderImpactFrame(renderer, 0.9, 2, false);
-            }
             break;
           case 'shot':
           case 'muzzle': {
+            if (!cueVisible(evX, evZ)) break;
             const proj =
               typeof ev.projectile === 'string' && ev.projectile
                 ? ev.projectile

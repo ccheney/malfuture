@@ -25,7 +25,16 @@ function getImpactFrameState(ctx: object): ImpactFrameState {
 }
 
 /**
- * Sync reduced-motion state for the render-only impact frame punch.
+ * True when the player's reduced-motion setting (or the OS preference in Auto mode) is on for this renderer.
+ * Read by render-only motion: impact frames, hitstop, hit tilt and the brownout flicker.
+ */
+export function isRenderReducedMotion(ctx: object | null | undefined): boolean {
+  if (!ctx) return false;
+  return Boolean(_impactFrameByCtx.get(ctx)?.reducedMotion);
+}
+
+/**
+ * Sync the reduced-motion setting into the renderer (main.ts applies it with the other accessibility settings).
  * When enabled, any pending impact punch is cleared immediately.
  */
 export function setImpactFrameReducedMotion(ctx: object | null | undefined, enabled: boolean): void {

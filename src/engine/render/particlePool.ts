@@ -5,7 +5,8 @@
 
 import { clamp, lerp } from '../math.js';
 import { isAmbientLifeEnabled, collectOpenFlatDustDevils, collectHighMastLampMoths } from './fxDronesAndTraffic.js';
-import { triggerRenderImpactFrame } from './postProcess.js';
+import { triggerRenderImpactFrame, isRenderReducedMotion } from './postProcess.js';
+import { impactScreenFalloff } from '../camera.js';
 import {
   MAX_PARTICLES,
   isDeadPropColorStyle,
@@ -125,7 +126,138 @@ function emitRuinSmokeWisps(
 }
 
 interface HitstopPooledParticle extends PooledParticle {
-  hitstopFrames?: number;
+  /** Seconds this particle stays frozen after a heavy impact (render time, not frames). */
+  hitstopTime?: number;
+}
+
+/** Hitstop length for a heavy structure death, and for orbital and catalyst strikes. */
+export const HITSTOP_SECONDS = 0.034;
+export const HITSTOP_STRIKE_SECONDS = 0.05;
+/** At most one impact frame in this window, however many heavy blasts land in it. */
+export const IMPACT_FRAME_COOLDOWN_SECONDS = 0.35;
+/** Impact frames need the blast this far into the view (impactScreenFalloff), so edge blasts only shake. */
+export const IMPACT_FRAME_MIN_FALLOFF = 0.5;
+/** A big explosion this close to a building centre seen last frame is that building's death (net x/z round to 0.1). */
+const STRUCTURE_DEATH_MATCH_RADIUS = 0.75;
+
+/** Hitstop stamped on every particle assigned while a heavy blast spawns, including reused slots. */
+let _armedHitstopSeconds = 0;
+
+/** Render-only impact feel state per renderer (never read by the simulation). */
+interface ImpactFeelState {
+  /** Render seconds advanced by the particle step; the cooldown clock. */
+  clock: number;
+  lastImpactAt: number;
+  /** Building centres from the previous frame, to tell a structure death from any other big explosion. */
+  bldCount: number;
+  bldX: Float64Array;
+  bldZ: Float64Array;
+  /** While a replay seek fast-forwards, new effects are marked seen and spawn nothing. */
+  seeking: boolean;
+  accepted: number;
+  rejected: number;
+}
+
+const _impactFeelByCtx = new WeakMap<object, ImpactFeelState>();
+
+function getImpactFeelState(ctx: object): ImpactFeelState {
+  let st = _impactFeelByCtx.get(ctx);
+  if (!st) {
+    st = {
+      clock: 0,
+      lastImpactAt: -Infinity,
+      bldCount: 0,
+      bldX: new Float64Array(64),
+      bldZ: new Float64Array(64),
+      seeking: false,
+      accepted: 0,
+      rejected: 0,
+    };
+    _impactFeelByCtx.set(ctx, st);
+  }
+  return st;
+}
+
+/** Accepted and rejected impact-frame counts for one renderer (for tests and debugging). */
+export function getImpactFrameStats(ctx: object): { accepted: number; rejected: number } {
+  const st = getImpactFeelState(ctx);
+  return { accepted: st.accepted, rejected: st.rejected };
+}
+
+/**
+ * Hold render effects while a replay seek fast-forwards. New effects are marked seen without particles,
+ * shake, hitstop or impact frames. Turning it off with the simulation marks every effect created during
+ * the last chunk as seen too, so nothing from skipped time bursts out on the next frame.
+ */
+export function setRenderFxSeeking(
+  ctx: RendererContext | object | null | undefined,
+  seeking: boolean,
+  sim?: RenderSimulationLike | null
+): void {
+  if (!ctx) return;
+  const st = getImpactFeelState(ctx);
+  st.seeking = Boolean(seeking);
+  st.bldCount = 0;
+  const seen = (ctx as { _seenFxIds?: Set<string | number> })._seenFxIds;
+  const effects = sim?.effects || sim?.fx;
+  if (seen && Array.isArray(effects)) {
+    for (let i = 0; i < effects.length; i++) {
+      const id = effects[i]?.id;
+      if (id !== undefined && id !== null) seen.add(id);
+    }
+  }
+}
+
+function snapshotBuildingCentres(st: ImpactFeelState, sim: RenderSimulationLike | null | undefined): void {
+  const list = sim?.buildings;
+  const n = Array.isArray(list) ? list.length : 0;
+  if (st.bldX.length < n) {
+    let cap = st.bldX.length;
+    while (cap < n) cap *= 2;
+    st.bldX = new Float64Array(cap);
+    st.bldZ = new Float64Array(cap);
+  }
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    const b = list![i] as { x?: number; z?: number } | undefined;
+    if (!b || typeof b.x !== 'number' || typeof b.z !== 'number') continue;
+    st.bldX[count] = b.x;
+    st.bldZ[count] = b.z;
+    count++;
+  }
+  st.bldCount = count;
+}
+
+/**
+ * True when a big explosion sits on the centre of a building the renderer saw last frame (or that is still
+ * listed this frame, as on a net client whose snapshot lags the event). A unit or prop cannot die on a
+ * building centre, so this singles out structure deaths without any extra simulation state.
+ */
+function isStructureDeathBlast(
+  st: ImpactFeelState,
+  sim: RenderSimulationLike | null | undefined,
+  fx: { x?: number; z?: number }
+): boolean {
+  const fx0 = fx.x ?? NaN;
+  const fz0 = fx.z ?? NaN;
+  if (!Number.isFinite(fx0) || !Number.isFinite(fz0)) return false;
+  const r2 = STRUCTURE_DEATH_MATCH_RADIUS * STRUCTURE_DEATH_MATCH_RADIUS;
+  for (let i = 0; i < st.bldCount; i++) {
+    const dx = st.bldX[i] - fx0;
+    const dz = st.bldZ[i] - fz0;
+    if (dx * dx + dz * dz <= r2) return true;
+  }
+  const list = sim?.buildings;
+  if (Array.isArray(list)) {
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i] as { x?: number; z?: number } | undefined;
+      if (!b || typeof b.x !== 'number' || typeof b.z !== 'number') continue;
+      const dx = b.x - fx0;
+      const dz = b.z - fz0;
+      if (dx * dx + dz * dz <= r2) return true;
+    }
+  }
+  return false;
 }
 
 function recycleParticleSlot(p: PooledParticle | undefined): void {
@@ -181,7 +313,7 @@ function assignParticle(
   target.emissive = emissive;
   target.alpha = alpha;
   target.fxMode = fxMode;
-  (target as HitstopPooledParticle).hitstopFrames = 0;
+  (target as HitstopPooledParticle).hitstopTime = _armedHitstopSeconds;
   return target;
 }
 
@@ -200,6 +332,7 @@ export const particlePoolMethods = {
   },
 
   _pushParticle(this: RendererContext, p: PooledParticle): void {
+    (p as HitstopPooledParticle).hitstopTime = _armedHitstopSeconds;
     const rawCap = this.perfRelief?.maxParticles;
     const cap =
       rawCap !== null && rawCap !== undefined && Number.isFinite(rawCap)
@@ -322,22 +455,25 @@ export const particlePoolMethods = {
       this._seenFxIds = liveIds;
     }
 
+    const feel = getImpactFeelState(this);
+    if (dt > 0) feel.clock += dt;
+    const reducedMotion =
+      isRenderReducedMotion(this) || Boolean((camera as { reducedMotion?: boolean } | null | undefined)?.reducedMotion);
+
     for (let i = 0; i < effects.length; i++) {
       const fx = effects[i];
       if (!fx || fx.id === undefined || fx.id === null) continue;
       if (this._seenFxIds.has(fx.id)) continue;
       this._seenFxIds.add(fx.id);
+      if (feel.seeking) continue;
 
       const vis = this._isWorldVisible(sim, fx.x ?? 0, fx.z ?? 0);
       if (!vis) continue;
 
-      if ((fx.shake ?? 0) > 0 && camera && typeof camera.addShake === 'function') {
-        const dist = Math.hypot((fx.x ?? 0) - (camera.targetX ?? 0), (fx.z ?? 0) - (camera.targetZ ?? 0));
-        const u = clamp(1.25 - dist / 75.0, 0.0, 1.0);
-        const atten = u * u * (3.0 - 2.0 * u);
-        if (atten > 0) {
-          camera.addShake((fx.shake ?? 0) * atten);
-        }
+      const viewProj = camera?.viewProj;
+      const falloff = viewProj ? impactScreenFalloff(viewProj, fx.x ?? 0, fx.y ?? 0, fx.z ?? 0) : 0;
+      if ((fx.shake ?? 0) > 0 && falloff > 0 && camera && typeof camera.addShake === 'function') {
+        camera.addShake((fx.shake ?? 0) * falloff);
       }
 
       const fxKind = fx.kind || fx.type;
@@ -345,27 +481,30 @@ export const particlePoolMethods = {
         fx.blastProfile ||
         (fxKind === 'building_collapse' ? 'building_collapse' : fxKind === 'catalyst_beam' ? 'crystal_vitrix' : null);
       if (profile) {
-        const startCount = this._particles.length;
-        this._spawnBlastParticles(fx, profile);
-        const isHeavyImpact =
-          fxKind === 'building_collapse' || fxKind === 'catalyst_beam' || profile === 'orbital_impact';
-        const reducedMotion = Boolean((camera as { reducedMotion?: boolean } | null | undefined)?.reducedMotion);
-        if (isHeavyImpact && !reducedMotion) {
-          const punchFrames = profile === 'orbital_impact' || fxKind === 'catalyst_beam' ? 3 : 2;
-          const endCount = this._particles.length;
-          for (let pi = startCount; pi < endCount; pi++) {
-            const hp = this._particles[pi] as HitstopPooledParticle | undefined;
-            if (hp) hp.hitstopFrames = punchFrames;
+        // Heavy impacts: a structure dying (its big explosion on the building centre), an orbital impact or a
+        // catalyst strike. Prop collapses (street lamps, fences, cars, explosive props) and unit deaths are not.
+        const isStrike = fxKind === 'catalyst_beam' || profile === 'orbital_impact';
+        const isStructureDeath =
+          !isStrike && fxKind === 'explosion' && fx.big === true && isStructureDeathBlast(feel, sim, fx);
+        const isHeavyImpact = isStrike || isStructureDeath;
+        if (isHeavyImpact && !reducedMotion && falloff >= IMPACT_FRAME_MIN_FALLOFF) {
+          if (feel.clock - feel.lastImpactAt >= IMPACT_FRAME_COOLDOWN_SECONDS) {
+            feel.lastImpactAt = feel.clock;
+            feel.accepted++;
+            _armedHitstopSeconds = isStrike ? HITSTOP_STRIKE_SECONDS : HITSTOP_SECONDS;
+            triggerRenderImpactFrame(this, profile === 'orbital_impact' ? 1.05 : isStrike ? 0.9 : 0.65, 2);
+          } else {
+            feel.rejected++;
           }
-          triggerRenderImpactFrame(
-            this,
-            profile === 'orbital_impact' ? 1.05 : fxKind === 'catalyst_beam' ? 0.9 : 0.65,
-            2,
-            false
-          );
+        }
+        try {
+          this._spawnBlastParticles(fx, profile);
+        } finally {
+          _armedHitstopSeconds = 0;
         }
       }
     }
+    snapshotBuildingCentres(feel, sim);
 
     if (dt <= 0) return;
 
@@ -781,8 +920,8 @@ export const particlePoolMethods = {
     const list = this._particles;
     for (let i = list.length - 1; i >= 0; i--) {
       const p = list[i] as HitstopPooledParticle;
-      if ((p.hitstopFrames ?? 0) > 0) {
-        p.hitstopFrames!--;
+      if ((p.hitstopTime ?? 0) > 0) {
+        p.hitstopTime = Math.max(0, p.hitstopTime! - dt);
         continue;
       }
       p.life -= dt;

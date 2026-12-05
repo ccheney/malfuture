@@ -56,6 +56,33 @@ const FRUSTUM_NDC_CORNERS: readonly [number, number][] = [
 
 const DEG2RAD = Math.PI / 180;
 
+/** Screen-space reach of impact feel: full strength inside this NDC box, nothing past SHAKE_NDC_OUTER. */
+export const SHAKE_NDC_INNER = 0.7;
+export const SHAKE_NDC_OUTER = 1.15;
+
+/**
+ * How strongly an impact at a world point should shake the camera or flash the screen, from 0 to 1.
+ * Measured in screen space (the larger of |ndc.x| and |ndc.y|), so the reach follows the camera height:
+ * a blast just off screen at the lowest zoom gives 0, and one on screen at the highest zoom keeps full strength.
+ * Points behind the camera give 0. Render-only; never read by the simulation.
+ */
+export function impactScreenFalloff(
+  viewProj: ArrayLike<number> | null | undefined,
+  wx: number,
+  wy: number,
+  wz: number
+): number {
+  if (!viewProj || viewProj.length < 16 || !Number.isFinite(wx) || !Number.isFinite(wz)) return 0;
+  const y = Number.isFinite(wy) ? wy : 0;
+  const cx = viewProj[0] * wx + viewProj[4] * y + viewProj[8] * wz + viewProj[12];
+  const cy = viewProj[1] * wx + viewProj[5] * y + viewProj[9] * wz + viewProj[13];
+  const cw = viewProj[3] * wx + viewProj[7] * y + viewProj[11] * wz + viewProj[15];
+  if (!(cw > 1e-4)) return 0;
+  const r = Math.max(Math.abs(cx / cw), Math.abs(cy / cw));
+  const u = clamp((SHAKE_NDC_OUTER - r) / (SHAKE_NDC_OUTER - SHAKE_NDC_INNER), 0, 1);
+  return u * u * (3 - 2 * u);
+}
+
 export class RTSCamera {
   pitch: number;
   defaultYaw: number;
@@ -151,9 +178,10 @@ export class RTSCamera {
 
   /**
    * Add transient impact camera shake (clamped <= 1.0) for heavy blasts & building collapses.
-   * When world coordinates (worldX, worldZ) are provided, attenuates smoothly to 0.0 beyond max radius.
+   * When world coordinates (worldX, worldZ) are provided, scales by impactScreenFalloff, so blasts off screen
+   * add nothing at any camera height.
    */
-  addShake(amount: number, worldX?: number, worldZ?: number): void {
+  addShake(amount: number, worldX?: number, worldZ?: number, worldY = 0): void {
     if (this._reducedMotion) {
       this._shake = 0;
       return;
@@ -166,9 +194,7 @@ export class RTSCamera {
       Number.isFinite(worldX) &&
       Number.isFinite(worldZ)
     ) {
-      const dist = Math.hypot(worldX - this.targetX, worldZ - this.targetZ);
-      const u = clamp(1.25 - dist / 75.0, 0.0, 1.0);
-      const atten = u * u * (3.0 - 2.0 * u);
+      const atten = impactScreenFalloff(this.viewProj, worldX, worldY, worldZ);
       if (atten <= 0) return;
       amt *= atten;
     }
