@@ -835,3 +835,58 @@ test('tour_map: at most six places per call, and the description says the path p
   assert.ok(src.includes('input.places.length > TOUR_MAP_MAX_PLACES'));
   assert.ok(src.includes('Returns at once; the path then plays for the returned durationSec'));
 });
+
+// ---------------------------------------------------------------------------
+// After the master merge: observers, the redesigned HUD, and the discovery cues
+// ---------------------------------------------------------------------------
+
+test('Intro decision: a viewer with no team (spectating host, replay) never gets the player intro (#123)', () => {
+  const always = { matchIntroMode: 'always', visitedMapIds: [] };
+  assert.deepEqual(
+    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: always, isObserver: true, reducedMotion: false }),
+    {
+      play: false,
+      reason: 'observer',
+    }
+  );
+  assert.equal(shouldPlayMatchIntro({ mapId: 'rustbasin', settings: always, isReplay: true }).reason, 'replay');
+  assert.equal(shouldPlayMatchIntro({ mapId: 'rustbasin', settings: always, reducedMotion: false }).play, true);
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  assert.ok(mainSrc.includes('isObserver: !(resolvedLocalTeam >= 0),'), 'startSkirmish passes the local team');
+});
+
+test('Overlay: every top-level HUD container of the redesigned HUD is hidden and inert during the intro (#105)', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'styles/hud/matchIntro.css'), 'utf8');
+  for (const id of MATCH_INTRO_HUD_IDS) {
+    assert.ok(html.includes(`id="${id}"`), `#${id} exists in index.html`);
+    assert.ok(css.includes(`body.is-match-intro #${id}`), `#${id} is hidden by matchIntro.css`);
+    assert.ok(css.includes(`body.is-intro-handover #${id}`), `#${id} fades in at hand-over`);
+  }
+  // The player HUD parts that stand on their own in #app (the ribbon, the status chips, the intel column)
+  for (const id of ['tactical-strip', 'hud-status-chips', 'hud-intel-column', 'bottom-left-stack', 'command-sidebar']) {
+    assert.ok(MATCH_INTRO_HUD_IDS.includes(id), `#${id} is covered by the intro`);
+  }
+});
+
+test('Discovery cues wait while the intro stinger still rings (#92, #106)', () => {
+  withMockAudio(() => {
+    const music = new MusicEngine();
+    music.unlock();
+    music.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+    const explored = new Set();
+    const sim = {
+      tick: 10,
+      map: { size: 64, sceneSites: [{ id: 's1', kitId: 'convoy_wreckage', tx: 20, tz: 20 }] },
+      fog: { isExplored: (tx, tz) => explored.has(`${tx},${tz}`) },
+    };
+    assert.equal(music.checkLandmarkDiscovery(sim), null, 'the first check only records what is explored');
+    assert.equal(music.playIntroStinger('rustbasin'), true);
+    assert.equal(music.isIntroStingerAudible(), true);
+    explored.add('20,20');
+    assert.equal(music.checkLandmarkDiscovery(sim), null, 'no cue over the stinger');
+    music.stopIntroStinger({ fadeSec: 0 });
+    assert.equal(music.isIntroStingerAudible(), false);
+    assert.equal(music.checkLandmarkDiscovery(sim), 'orbital-wreck', 'the cue plays once the stinger is done');
+  });
+});

@@ -2493,6 +2493,8 @@ async function main(): Promise<void> {
         visitedMapIds: introSettingsState.visitedMapIds,
       },
       isReplay: Boolean(opts.isReplay),
+      // A spectating host or teamless viewer has no base: the player intro would fly to someone else's (#123)
+      isObserver: !(resolvedLocalTeam >= 0),
       startPaused: Boolean(opts.startPaused),
       reducedMotion: prefersReducedMotion(),
     });

@@ -39,6 +39,7 @@ export interface IntroCameraPose {
 export type IntroDecisionReason =
   | 'play'
   | 'replay'
+  | 'observer'
   | 'reconnect'
   | 'loaded_save'
   | 'start_paused'
@@ -55,6 +56,8 @@ export interface ShouldPlayMatchIntroOptions {
   mapId?: string | null;
   settings?: Pick<IntroSettingsState, 'matchIntroMode' | 'visitedMapIds'> | null;
   isReplay?: boolean;
+  /** The local player has no team (spectating host, unassigned guest): there is no base to fly to. */
+  isObserver?: boolean;
   isReconnect?: boolean;
   isLoadedSave?: boolean;
   startPaused?: boolean;
@@ -237,6 +240,7 @@ export function prefersReducedMotion(
 
 export function shouldPlayMatchIntro(opts: ShouldPlayMatchIntroOptions = {}): IntroDecision {
   if (opts.isReplay) return { play: false, reason: 'replay' };
+  if (opts.isObserver) return { play: false, reason: 'observer' };
   if (opts.isReconnect) return { play: false, reason: 'reconnect' };
   if (opts.isLoadedSave) return { play: false, reason: 'loaded_save' };
   if (opts.startPaused) return { play: false, reason: 'start_paused' };
