@@ -36,6 +36,8 @@ export interface CameraPath {
   durationSec: number;
   fixedPitchDeg: number;
   waypoints: Array<[number, number]>;
+  /** Intro only: the road the wave of lights travels along, far end first, ending at the base. */
+  wavePath?: Array<[number, number]>;
 }
 
 export interface CameraPathSample extends CameraPose {
@@ -64,6 +66,12 @@ export interface MatchIntroPathOptions {
   landmark?: WorldOrTilePoint | null;
   /** Optional explicit enemy spawn coordinates to reinforce player-side Voronoi bounds. */
   enemySpawns?: ReadonlyArray<WorldOrTilePoint>;
+  /** Live viewport aspect ratio (width / height) used to keep other starts out of the frame. Default 16:9. */
+  aspect?: number;
+  /** Camera yaw in radians (default `CAMERA_DEFAULTS.yawDeg`). */
+  yawRad?: number;
+  /** Extra ground margin around another start that must stay out of frame (default 4 tiles). */
+  framingMargin?: number;
 }
 
 export interface PlaceTourPathOptions {
@@ -291,6 +299,237 @@ function samplePolylineAt(pts: ReadonlyArray<readonly [number, number]>, fractio
   return [last[0], last[1]];
 }
 
+/** The glide runs between these intro times; 0..1 s and 9..10 s are still (#104 table). */
+export const INTRO_GLIDE_START_SEC = 1.0;
+export const INTRO_GLIDE_END_SEC = 9.0;
+/** The landmark is passed at this time when the route has one (inside the 4..7.5 s row). */
+export const INTRO_LANDMARK_PASS_SEC = 5.75;
+const INTRO_GLIDE_SAMPLES = 64;
+const GLIDE_SPLINE_STEPS = 24;
+
+export interface FrameFootprintOptions {
+  aspect?: number;
+  yawRad?: number;
+  pitchDeg?: number;
+  fovDeg?: number;
+}
+
+/**
+ * Ground footprint (y = 0) of the camera frame looking at (x, z) from `height`, with the game camera's
+ * pitch, field of view and yaw. Returns the four corners (near-left, near-right, far-right, far-left).
+ */
+export function computeFrameFootprint(
+  x: number,
+  z: number,
+  height: number,
+  opts: FrameFootprintOptions = {}
+): Array<[number, number]> {
+  const pitch = (opts.pitchDeg ?? CAMERA_DEFAULTS.pitchDeg) * DEG2RAD;
+  const yaw = opts.yawRad ?? CAMERA_DEFAULTS.yawDeg * DEG2RAD;
+  const aspect = opts.aspect && opts.aspect > 0 ? opts.aspect : 16 / 9;
+  const tanY = Math.tan(((opts.fovDeg ?? CAMERA_DEFAULTS.fovDeg) * DEG2RAD) / 2);
+  const tanX = tanY * aspect;
+  const horiz = height / Math.tan(pitch);
+  const eye = [x - Math.sin(yaw) * horiz, height, z + Math.cos(yaw) * horiz];
+  let fx = x - eye[0];
+  let fy = -eye[1];
+  let fz = z - eye[2];
+  const fl = Math.hypot(fx, fy, fz) || 1;
+  fx /= fl;
+  fy /= fl;
+  fz /= fl;
+  // right = forward x up(0,1,0); camera up = right x forward
+  let rx = -fz;
+  let rz = fx;
+  const rl = Math.hypot(rx, rz) || 1;
+  rx /= rl;
+  rz /= rl;
+  const ux = -rz * fy;
+  const uy = rz * fx - rx * fz;
+  const uz = rx * fy;
+  const corners: Array<[number, number]> = [];
+  const signs: Array<[number, number]> = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
+  for (let i = 0; i < signs.length; i++) {
+    const [sx, sy] = signs[i];
+    const dx = fx + rx * tanX * sx + ux * tanY * sy;
+    const dy = fy + uy * tanY * sy;
+    const dz = fz + rz * tanX * sx + uz * tanY * sy;
+    // Rays at or above the horizon never meet the ground: cap them far out along their direction
+    const tHit = dy < -1e-4 ? -eye[1] / dy : (WORLD_SIZE * 4) / Math.max(Math.hypot(dx, dz), 1e-4);
+    corners.push([eye[0] + dx * tHit, eye[2] + dz * tHit]);
+  }
+  return corners;
+}
+
+function distanceToConvexPolygon(px: number, pz: number, poly: ReadonlyArray<readonly [number, number]>): number {
+  let inside = true;
+  let minD = Infinity;
+  let sign = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const ex = b[0] - a[0];
+    const ez = b[1] - a[1];
+    const cross = ex * (pz - a[1]) - ez * (px - a[0]);
+    const s = cross > 0 ? 1 : cross < 0 ? -1 : 0;
+    if (s !== 0) {
+      if (sign === 0) sign = s;
+      else if (s !== sign) inside = false;
+    }
+    const len2 = ex * ex + ez * ez || 1;
+    const h = clamp(((px - a[0]) * ex + (pz - a[1]) * ez) / len2, 0, 1);
+    minD = Math.min(minD, Math.hypot(px - (a[0] + ex * h), pz - (a[1] + ez * h)));
+  }
+  return inside ? 0 : minD;
+}
+
+/**
+ * True when no point (another player's start) lies inside the frame footprint or within `margin` of it.
+ */
+export function frameExcludesPoints(
+  x: number,
+  z: number,
+  height: number,
+  points: ReadonlyArray<{ x: number; z: number }>,
+  opts: FrameFootprintOptions & { margin?: number } = {}
+): boolean {
+  if (points.length === 0) return true;
+  const poly = computeFrameFootprint(x, z, height, opts);
+  const margin = Math.max(0, opts.margin ?? 0);
+  for (let i = 0; i < points.length; i++) {
+    if (distanceToConvexPolygon(points[i].x, points[i].z, poly) <= margin) return false;
+  }
+  return true;
+}
+
+interface ContinuousGlide {
+  totalLength: number;
+  landmarkArc: number | null;
+  pointAt: (arc: number) => [number, number];
+}
+
+/** One centripetal Catmull-Rom spline through the route points, sampled densely and indexed by arc length. */
+function buildContinuousGlide(route: ReadonlyArray<readonly [number, number]>, landmarkIdx: number): ContinuousGlide {
+  const pts: Array<[number, number]> = [];
+  const cum: number[] = [];
+  let landmarkArc: number | null = null;
+  const push = (p: [number, number]) => {
+    if (pts.length === 0) {
+      pts.push(p);
+      cum.push(0);
+      return;
+    }
+    const prev = pts[pts.length - 1];
+    pts.push(p);
+    cum.push(cum[cum.length - 1] + Math.hypot(p[0] - prev[0], p[1] - prev[1]));
+  };
+  if (route.length === 0) {
+    return { totalLength: 0, landmarkArc: null, pointAt: () => [WORLD_SIZE * 0.5, WORLD_SIZE * 0.5] };
+  }
+  push([route[0][0], route[0][1]]);
+  for (let i = 0; i < route.length - 1; i++) {
+    const p0 = route[Math.max(0, i - 1)];
+    const p1 = route[i];
+    const p2 = route[i + 1];
+    const p3 = route[Math.min(route.length - 1, i + 2)];
+    const knot = (a: readonly [number, number], b: readonly [number, number]) =>
+      Math.max(1e-3, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
+    const t01 = knot(p0, p1);
+    const t12 = knot(p1, p2);
+    const t23 = knot(p2, p3);
+    for (let k = 1; k <= GLIDE_SPLINE_STEPS; k++) {
+      const u = k / GLIDE_SPLINE_STEPS;
+      const out: [number, number] = [0, 0];
+      for (let c = 0; c < 2; c++) {
+        // Barry-Goldman form of centripetal Catmull-Rom on the [p1, p2] span
+        const t0 = 0;
+        const t1 = t01;
+        const t2 = t1 + t12;
+        const t3 = t2 + t23;
+        const t = t1 + (t2 - t1) * u;
+        const a1 = ((t1 - t) / (t1 - t0)) * p0[c] + ((t - t0) / (t1 - t0)) * p1[c];
+        const a2 = ((t2 - t) / (t2 - t1)) * p1[c] + ((t - t1) / (t2 - t1)) * p2[c];
+        const a3 = ((t3 - t) / (t3 - t2)) * p2[c] + ((t - t2) / (t3 - t2)) * p3[c];
+        const b1 = ((t2 - t) / (t2 - t0)) * a1 + ((t - t0) / (t2 - t0)) * a2;
+        const b2 = ((t3 - t) / (t3 - t1)) * a2 + ((t - t1) / (t3 - t1)) * a3;
+        out[c] = ((t2 - t) / (t2 - t1)) * b1 + ((t - t1) / (t2 - t1)) * b2;
+      }
+      if (k === GLIDE_SPLINE_STEPS) {
+        out[0] = p2[0];
+        out[1] = p2[1];
+      }
+      push(out);
+    }
+    if (i + 1 === landmarkIdx) landmarkArc = cum[cum.length - 1];
+  }
+  const total = cum[cum.length - 1];
+  return {
+    totalLength: total,
+    landmarkArc,
+    pointAt: (arc: number) => {
+      const a = clamp(arc, 0, total);
+      let lo = 0;
+      let hi = cum.length - 1;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (cum[mid] <= a) lo = mid;
+        else hi = mid;
+      }
+      const span = cum[hi] - cum[lo];
+      const u = span > 1e-9 ? (a - cum[lo]) / span : 0;
+      return [lerp(pts[lo][0], pts[hi][0], u), lerp(pts[lo][1], pts[hi][1], u)];
+    },
+  };
+}
+
+/**
+ * Monotone time-to-arc mapping for the glide: zero speed at the start and the end (eased at the two ends
+ * only), no stop in between, and an optional knot that puts the landmark at its time (Fritsch-Carlson).
+ */
+export function buildGlideTimeWarp(
+  t0: number,
+  t1: number,
+  totalLength: number,
+  knot: { time: number; arc: number } | null
+): (t: number) => number {
+  const xs: number[] = [t0];
+  const ys: number[] = [0];
+  if (knot && knot.time > t0 + 1e-3 && knot.time < t1 - 1e-3 && knot.arc > 1e-3 && knot.arc < totalLength - 1e-3) {
+    xs.push(knot.time);
+    ys.push(knot.arc);
+  }
+  xs.push(t1);
+  ys.push(totalLength);
+  const n = xs.length;
+  const d: number[] = [];
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / Math.max(1e-6, xs[i + 1] - xs[i]));
+  const m: number[] = new Array(n).fill(0);
+  for (let i = 1; i < n - 1; i++) {
+    m[i] = d[i - 1] > 0 && d[i] > 0 ? (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i]) : 0;
+  }
+  return (t: number) => {
+    if (t <= t0) return 0;
+    if (t >= t1) return totalLength;
+    let i = 0;
+    while (i < n - 2 && t > xs[i + 1]) i++;
+    const h = xs[i + 1] - xs[i];
+    const s = (t - xs[i]) / h;
+    const s2 = s * s;
+    const s3 = s2 * s;
+    return (
+      (2 * s3 - 3 * s2 + 1) * ys[i] +
+      (s3 - 2 * s2 + s) * h * m[i] +
+      (-2 * s3 + 3 * s2) * ys[i + 1] +
+      (s3 - s2) * h * m[i + 1]
+    );
+  };
+}
+
 /**
  * Build the 10-second staged match intro camera path from the `worldGraph` highway link
  * leading to the player's base. Strictly stays on the player's side of the map and ends
@@ -317,9 +556,6 @@ export function buildMatchIntroPath(
   const maxH = options.maxHeight ?? CAMERA_DEFAULTS.maxHeight;
   const endH = defaultPose.height;
   const holdH = clamp(Math.max(maxH, endH), minH, maxH);
-  const midH = clamp(Math.max(endH + 14, lerp(holdH, endH, 0.55)), minH, holdH);
-  const landmarkH = clamp(lerp(midH, endH, 0.45), minH, holdH);
-  const settleApproachH = clamp(lerp(midH, endH, 0.8), minH, holdH);
 
   const places = Array.isArray(worldGraph?.places) ? worldGraph!.places : [];
   const links = Array.isArray(worldGraph?.links) ? worldGraph!.links : [];
@@ -483,72 +719,119 @@ export function buildMatchIntroPath(
   const passPos: [number, number] = landmarkPt
     ? clampToPlayerSide(lerp(landmarkPt[0], spawnWorld.x, 0.25), lerp(landmarkPt[1], spawnWorld.z, 0.25))
     : clampToPlayerSide(lerp(hwNear[0], spawnWorld.x, 0.45), lerp(hwNear[1], spawnWorld.z, 0.45));
-  const postLandmarkPos = clampToPlayerSide(
-    lerp(passPos[0], defaultPose.x, 0.65),
-    lerp(passPos[1], defaultPose.z, 0.65)
-  );
+  // One continuous glide: route points ordered so the camera only ever closes on the base (the landmark is
+  // passed before the approach, never after it), joined by one spline and eased at the two ends only.
+  const routeCandidates: Array<{ pt: [number, number]; isLandmark: boolean }> = [
+    { pt: hwMid, isLandmark: false },
+    { pt: hwNear, isLandmark: false },
+  ];
+  if (landmarkPt) routeCandidates.push({ pt: passPos, isLandmark: true });
+  const distToBase = (pt: readonly [number, number]) => Math.hypot(pt[0] - defaultPose.x, pt[1] - defaultPose.z);
+  const holdDist = distToBase(holdPos);
+  routeCandidates.sort((a, b) => distToBase(b.pt) - distToBase(a.pt));
+  const route: Array<[number, number]> = [holdPos];
+  let landmarkRouteIdx = -1;
+  for (let i = 0; i < routeCandidates.length; i++) {
+    const c = routeCandidates[i];
+    const prev = route[route.length - 1];
+    const d = distToBase(c.pt);
+    if (d >= holdDist - 1 || d < 6) continue;
+    if (Math.hypot(c.pt[0] - prev[0], c.pt[1] - prev[1]) < 4) {
+      if (c.isLandmark) landmarkRouteIdx = route.length - 1;
+      continue;
+    }
+    route.push(c.pt);
+    if (c.isLandmark) landmarkRouteIdx = route.length - 1;
+  }
+  route.push([defaultPose.x, defaultPose.z]);
 
-  // 7.5..9s settle -> 9..10s hold on exact defaultPose (preserving saved zoom)
+  const glide = buildContinuousGlide(route, landmarkRouteIdx);
+  const glideStart = INTRO_GLIDE_START_SEC * timeScale;
+  const glideEnd = INTRO_GLIDE_END_SEC * timeScale;
+  const landmarkTime = INTRO_LANDMARK_PASS_SEC * timeScale;
+  const aspect = options.aspect && options.aspect > 0 ? options.aspect : 16 / 9;
+  const yawRad = options.yawRad ?? CAMERA_DEFAULTS.yawDeg * DEG2RAD;
+  const framingMargin = options.framingMargin ?? 4 * tileSize;
+  const excludeFromFrame = enemyPoints.slice();
+
+  const fitHeight = (x: number, z: number, nominal: number): number => {
+    if (excludeFromFrame.length === 0) return nominal;
+    if (frameExcludesPoints(x, z, nominal, excludeFromFrame, { aspect, yawRad, margin: framingMargin })) {
+      return nominal;
+    }
+    // Lower the camera (shrinking the frame) until no other start is inside it, never below the end height
+    let lo = Math.min(endH, nominal);
+    let hi = nominal;
+    for (let iter = 0; iter < 16; iter++) {
+      const mid = (lo + hi) * 0.5;
+      if (frameExcludesPoints(x, z, mid, excludeFromFrame, { aspect, yawRad, margin: framingMargin })) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  };
+
+  const stageLabel = (t: number): string =>
+    t < INTRO_GLIDE_START_SEC * timeScale
+      ? 'hold'
+      : t < 4.0 * timeScale
+        ? 'highway'
+        : t < 7.5 * timeScale
+          ? 'landmark'
+          : t < glideEnd
+            ? 'settle'
+            : 'unlock';
+
+  const holdFitH = fitHeight(holdPos[0], holdPos[1], holdH);
   const keyframes: CameraPathKeyframe[] = [
-    { x: holdPos[0], z: holdPos[1], height: holdH, time: 0.0 * timeScale, ease: 'hold', label: 'hold' },
-    { x: holdPos[0], z: holdPos[1], height: holdH, time: 1.0 * timeScale, ease: 'hold', label: 'hold' },
-    {
-      x: hwMid[0],
-      z: hwMid[1],
-      height: lerp(holdH, midH, 0.45),
-      time: 2.5 * timeScale,
-      ease: 'easeInOutCubic',
-      label: 'highway',
-    },
-    { x: hwNear[0], z: hwNear[1], height: midH, time: 4.0 * timeScale, ease: 'easeInOutCubic', label: 'highway' },
-    {
-      x: passPos[0],
-      z: passPos[1],
-      height: landmarkH,
-      time: 5.75 * timeScale,
-      ease: 'easeInOutCubic',
-      label: 'landmark',
-    },
-    {
-      x: postLandmarkPos[0],
-      z: postLandmarkPos[1],
-      height: settleApproachH,
-      time: 7.5 * timeScale,
-      ease: 'easeInOutCubic',
-      label: 'landmark',
-    },
-    {
-      x: defaultPose.x,
-      z: defaultPose.z,
-      height: defaultPose.height,
-      time: 9.0 * timeScale,
-      ease: 'easeOutCubic',
-      label: 'settle',
-    },
-    {
-      x: defaultPose.x,
-      z: defaultPose.z,
-      height: defaultPose.height,
-      time: 10.0 * timeScale,
-      ease: 'hold',
-      label: 'unlock',
-    },
+    { x: holdPos[0], z: holdPos[1], height: holdFitH, time: 0, ease: 'hold', label: 'hold' },
+    { x: holdPos[0], z: holdPos[1], height: holdFitH, time: glideStart, ease: 'hold', label: 'hold' },
   ];
+  const timeWarp = buildGlideTimeWarp(
+    glideStart,
+    glideEnd,
+    glide.totalLength,
+    glide.landmarkArc !== null ? { time: landmarkTime, arc: glide.landmarkArc } : null
+  );
+  for (let i = 1; i <= INTRO_GLIDE_SAMPLES; i++) {
+    const t = glideStart + ((glideEnd - glideStart) * i) / INTRO_GLIDE_SAMPLES;
+    const arc = timeWarp(t);
+    const [gx, gz] = glide.pointAt(arc);
+    const u = glide.totalLength > 1e-6 ? clamp(arc / glide.totalLength, 0, 1) : 1;
+    const nominalH = lerp(holdFitH, endH, u * u * (3 - 2 * u));
+    const last = i === INTRO_GLIDE_SAMPLES;
+    keyframes.push({
+      x: last ? defaultPose.x : gx,
+      z: last ? defaultPose.z : gz,
+      height: last ? endH : fitHeight(gx, gz, nominalH),
+      time: t,
+      ease: 'linear',
+      label: stageLabel(t - 1e-6),
+    });
+  }
+  keyframes.push({
+    x: defaultPose.x,
+    z: defaultPose.z,
+    height: defaultPose.height,
+    time: 10.0 * timeScale,
+    ease: 'hold',
+    label: 'unlock',
+  });
 
-  const waypoints: Array<[number, number]> = [
-    holdPos,
-    hwMid,
-    hwNear,
-    passPos,
-    postLandmarkPos,
-    [defaultPose.x, defaultPose.z],
-  ];
+  const waypoints: Array<[number, number]> = route.map((p) => [p[0], p[1]] as [number, number]);
+
+  // Road the wave of lights travels along: the chosen road, far end first, finishing at the base
+  const wavePath: Array<[number, number]> = safePolyline.map((p) => [p[0], p[1]] as [number, number]);
+  const lastRoad = wavePath[wavePath.length - 1];
+  if (!lastRoad || Math.hypot(lastRoad[0] - defaultPose.x, lastRoad[1] - defaultPose.z) > 1) {
+    wavePath.push([defaultPose.x, defaultPose.z]);
+  }
 
   return {
     keyframes,
     durationSec: totalDur,
     fixedPitchDeg: CAMERA_PATH_FIXED_PITCH_DEG,
     waypoints,
+    wavePath,
   };
 }
 
