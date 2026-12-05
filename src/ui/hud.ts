@@ -258,6 +258,45 @@ export function getPowerButtonState(
   return { state: 'ready', fillPct: 0 };
 }
 
+export type BuildCardState =
+  | 'available'
+  | 'placing'
+  | 'constructing'
+  | 'training'
+  | 'short'
+  | 'locked'
+  | 'done'
+  | 'popcapped';
+
+/**
+ * The state a build card shows (#133). With the hover and focus look in CSS these are the
+ * board's nine states. One state wins, in this order: done, locked, placing, in progress,
+ * population capped, short on funds, available.
+ */
+export function getBuildCardState(input: {
+  kind: string;
+  prereqsMet: boolean;
+  isDone: boolean;
+  isPlacing: boolean;
+  inProgress: boolean;
+  isShort: boolean;
+  isPopCapped: boolean;
+}): BuildCardState {
+  if (input.isDone) return 'done';
+  if (!input.prereqsMet) return 'locked';
+  if (input.isPlacing) return 'placing';
+  if (input.inProgress) return input.kind === 'building' ? 'constructing' : 'training';
+  if (input.isPopCapped) return 'popcapped';
+  if (input.isShort) return 'short';
+  return 'available';
+}
+
+/** A hover-card requirement says met or not in words, not by colour alone (#133). */
+export function formatRequirement(name: string, met: boolean, isResearch: boolean): string {
+  if (met) return `${name} ✓ MET`;
+  return `${name} — ${isResearch ? 'NOT RESEARCHED' : 'NOT BUILT'}`;
+}
+
 export interface ProductionCardEntry {
   kind: 'building' | 'unit' | 'research';
   def: HudEntityDef;
@@ -2097,7 +2136,7 @@ export class HUDController {
       const prereqNames = prereqs.map((p: string) => {
         const pDef = (BUILDINGS as Record<string, HudEntityDef>)[p];
         const pName = pDef ? getDefName(pDef, factionId) : p.toUpperCase();
-        return ownedTypes.has(p) ? `${pName} ✓` : pName;
+        return formatRequirement(pName, ownedTypes.has(p), false);
       });
       const statusText = !prereqsMet
         ? 'LOCKED'
@@ -2213,7 +2252,7 @@ export class HUDController {
         (UNITS as Record<string, HudEntityDef>)[p];
       const pName = pDef ? getDefName(pDef, factionId) : p.toUpperCase();
       const met = ownedTypes.has(p) || isResearchDone(p);
-      return met ? `${pName} ✓` : pName;
+      return formatRequirement(pName, met, Boolean((RESEARCH as Record<string, unknown>)[p]));
     });
     const prereqsMet = prereqList.every((p: string) => ownedTypes.has(p) || isResearchDone(p));
 
@@ -3009,9 +3048,18 @@ export class HUDController {
 
       const pctRounded = Math.round(clamp(pct, 0, 100));
       const pctStr = `${isDone ? 0 : pct.toFixed(1)}%`;
-      const isLockedCard = !prereqsMet && !isDone;
-      const isActiveCard = (pct > 0 || count > 0) && !isPlacingState && !isDone;
-      const unaff = !affordable && !isLockedCard && !isPlacingState && !isDone && !isActiveCard;
+      const cardState = getBuildCardState({
+        kind,
+        prereqsMet,
+        isDone,
+        isPlacing: isPlacingState,
+        inProgress: pct > 0 || count > 0,
+        isShort: !affordable,
+        isPopCapped,
+      });
+      const isLockedCard = cardState === 'locked';
+      const isActiveCard = cardState === 'constructing' || cardState === 'training';
+      const unaff = cardState === 'short';
       const stateKey = `${isLockedCard ? 1 : 0}|${isDone ? 1 : 0}|${isPlacingState ? 1 : 0}|${isActiveCard ? 1 : 0}|${isPopCapped ? 1 : 0}|${popCost}|${unaff ? shortfall.label : ''}|${count}|${costText}|${alloyText}|${pctRounded}|${cardShort}`;
       if (entry._lastStateKey === stateKey) continue;
       entry._lastStateKey = stateKey;
@@ -3020,6 +3068,7 @@ export class HUDController {
       costEl.textContent = costText;
       alloyEl.textContent = alloyText;
 
+      if (btn.dataset.cardState !== cardState) btn.dataset.cardState = cardState;
       btn.disabled = isLockedCard || isDone || isPopCapped;
       btn.classList.toggle('locked', isLockedCard);
       btn.classList.toggle('lk', isLockedCard);
@@ -3069,7 +3118,8 @@ export class HUDController {
       }
 
       if (doneTag) doneTag.hidden = !isDone;
-      if (count > 0 && !isDone) {
+      // Training shows its queue (×1 and up); construction shows a count only for several sites.
+      if (count > (kind === 'building' ? 1 : 0) && !isDone) {
         queueBadge.hidden = false;
         queueBadge.textContent = `×${count}`;
       } else {

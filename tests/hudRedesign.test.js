@@ -203,3 +203,52 @@ test('surrender: one two-step control in the menu, hidden during replay playback
   assert.ok(!read('src', 'ui', 'dialogs.ts').includes('btnLobbySurrender'));
   assert.match(read('src', 'main.ts'), /canSurrender: !replayManager\.playback/);
 });
+
+test('build cards: one state per card from the classifier, each with its CSS look (#133)', async () => {
+  const { getBuildCardState, formatRequirement } = await import('../src/ui/hud.js');
+  const base = {
+    kind: 'unit',
+    prereqsMet: true,
+    isDone: false,
+    isPlacing: false,
+    inProgress: false,
+    isShort: false,
+    isPopCapped: false,
+  };
+  const cases = [
+    [{}, 'available'],
+    [{ kind: 'building', isPlacing: true }, 'placing'],
+    [{ kind: 'building', inProgress: true }, 'constructing'],
+    [{ inProgress: true }, 'training'],
+    [{ kind: 'research', inProgress: true }, 'training'],
+    [{ isShort: true }, 'short'],
+    [{ prereqsMet: false, isShort: true }, 'locked'],
+    [{ kind: 'research', isDone: true, prereqsMet: false }, 'done'],
+    [{ isPopCapped: true, isShort: true }, 'popcapped'],
+  ];
+  for (const [over, want] of cases) {
+    assert.equal(getBuildCardState({ ...base, ...over }), want, JSON.stringify(over));
+  }
+  // Eight states from the classifier plus hover/focus in CSS make the board's nine.
+  const css = read('styles', 'hud', 'commandDock.css');
+  for (const sel of [
+    '.prod-card:hover:not(:disabled)',
+    '.prod-card:focus-visible:not(:disabled)',
+    '.prod-card.lk',
+    '.prod-card.pc',
+    '.prod-card.ab',
+    '.prod-card.na',
+    '.prod-card.is-pop-capped',
+    '.prod-card.research-done',
+  ]) {
+    assert.ok(css.includes(sel), `${sel} has a rule`);
+  }
+  const hud = read('src', 'ui', 'hud.ts');
+  assert.match(hud, /btn\.dataset\.cardState = cardState/);
+  // A single construction site has no ×1 badge; training queues show ×1 and up.
+  assert.match(hud, /count > \(kind === 'building' \? 1 : 0\)/);
+  // Requirement lines say met or not in words.
+  assert.equal(formatRequirement('Vitrix Refinery', true, false), 'Vitrix Refinery ✓ MET');
+  assert.equal(formatRequirement('Vitrix Refinery', false, false), 'Vitrix Refinery — NOT BUILT');
+  assert.equal(formatRequirement('Sat Optics', false, true), 'Sat Optics — NOT RESEARCHED');
+});
