@@ -1079,11 +1079,12 @@ export function populateRichProps(
   // River/chasm natural islets (acidIslet)
   activeStage = 'acid_islet';
   const isletCap = naturalSet.isletProps.length > 0 ? scaleCount(44) : 0;
+  const isletKinds = new Set<string>(naturalSet.isletProps);
   let isletCount = 0;
   for (const pool of [seepTiles, marshTiles]) {
     for (let i = 0; i < pool.length && isletCount < isletCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceNaturalOutskirts(tx, tz, ISLET_ZONES, true, true, true) || !farEnough('acidIslet', tx, tz, 6.2))
+      if (!canPlaceNaturalOutskirts(tx, tz, ISLET_ZONES, true, true, true) || !farEnough(isletKinds, tx, tz, 6.2))
         continue;
       const isletKind = naturalSet.isletProps[rng.int(0, naturalSet.isletProps.length - 1)];
       addProp(isletKind, tx, tz, 0.9, 1.42);
