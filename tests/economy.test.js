@@ -2,7 +2,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../src/engine/math.js';
+import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
 import {
   SIM_DT,
   BUILDINGS,
@@ -10,7 +10,6 @@ import {
   RESEARCH,
   UI_CATEGORIES,
   CRYSTAL_CONFIG,
-  LAUNCHPAD_CONFIG,
   STARTING_CREDITS,
   SALVAGE_RELAY_RATE,
   SALVAGE_RELAY_VTX_RATE,
@@ -36,7 +35,6 @@ import { DOCTRINES } from '../src/game/strategySystem.js';
 import { getInspectableMapObjects, describeMapObject } from '../src/game/mapObjects.js';
 import { getEntityInspectorData } from '../src/game/entityStats.js';
 import { Simulation, HARV_STATE, SALVAGER_STATE } from '../src/game/simulation.js';
-import { getStarlinkPositions } from '../src/game/sim/buildingsAndPowers.js';
 import { assertAllFinite, placeNearSpawn } from './helpers.js';
 
 // 2. Crystal Spread & 2.2x Moisture Boost
@@ -1828,159 +1826,8 @@ test('Boot screen START COMMAND button, reserved building exit aprons & Harveste
   );
 });
 
-test('Orbital Launchpad 3-stage launch, 2-pass 5-sat Starlink sweep & burn-up + Maglev 3-car train docking', () => {
-  const sim = new Simulation(generateMap('metro_spine'), { enableAI: false, seed: 4242 });
-  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
-  assert.ok(yard);
-  sim.teams[0].credits = 8000;
-  sim.teams[0].alloy = 4000;
-
-  // Place power + prereqs (Refinery + Radar) then Launchpad near player base
-  sim.placeBuilding(0, 'power', yard.tx - 6, yard.tz, { free: true, instant: true });
-  sim.placeBuilding(0, 'power', yard.tx - 6, yard.tz + 4, { free: true, instant: true });
-  sim.placeBuilding(0, 'refinery', yard.tx + 6, yard.tz, { free: true, instant: true });
-  sim.placeBuilding(0, 'radar', yard.tx + 6, yard.tz + 4, { free: true, instant: true });
-  const pad = sim.placeBuilding(0, 'launchpad', yard.tx, yard.tz - 6, { free: true, instant: true });
-  assert.ok(pad, 'Launchpad must be placeable once Refinery & Radar are built');
-  assert.equal(pad.rocketStage, 'empty');
-  assert.equal(pad.flightCount, 0);
-  assert.equal(LAUNCHPAD_CONFIG.launchCost, 0, 'Launch action must have zero credit cost');
-  assert.equal(LAUNCHPAD_CONFIG.launchAlloy, 0, 'Launch action must have zero alloy cost');
-
-  // Stage 1: Build reusable Starship stack once (18s)
-  assert.equal(sim.launchpadAction(0, pad.id, 'build_rocket'), true);
-  assert.equal(pad.rocketStage, 'building_rocket');
-  for (let i = 0; i < 370; i++) sim.step(SIM_DT); // 18.5s > 18s
-  assert.equal(pad.rocketStage, 'rocket_ready');
-
-  // Stage 2: Load 5 Starlink satellites (8s)
-  assert.equal(sim.launchpadAction(0, pad.id, 'build_sat'), true);
-  assert.equal(pad.rocketStage, 'building_sat');
-  for (let i = 0; i < 170; i++) sim.step(SIM_DT); // 8.5s > 8s
-  assert.equal(pad.rocketStage, 'ready_to_launch');
-
-  // Stage 3: Launch reusable two-stage Starship -> hot-stage -> deploy sats -> Mechazilla catches & restacks
-  assert.equal(sim.launchpadAction(0, pad.id, 'launch'), true);
-  assert.equal(pad.rocketStage, 'launching', 'Launchpad must enter launching during Starship flight');
-  assert.equal(sim.orbitalSat.launchingRockets.length, 1, 'Starship mission must run in launchingRockets');
-
-  // T+4.2s: hot-stage separation has occurred
-  for (let i = 0; i < 84; i++) sim.step(SIM_DT);
-  const midMission = sim.orbitalSat.launchingRockets[0];
-  assert.ok(midMission, 'Mission still active at T+4.2s');
-  assert.equal(midMission.phase, 'stage_sep', 'Stage separation phase active at T+4.2s');
-  assert.equal(midMission.booster.flameKind, 'raptor_amber');
-  assert.equal(midMission.ship.flameKind, 'vacuum_cyan');
-
-  // Advance to T+10.5s: Starlink satellites deployed concurrently while Booster returns
-  for (let i = 0; i < 126; i++) sim.step(SIM_DT);
-  assert.equal(sim.orbitalSat.active, true, 'Starlink constellation must begin pass 1 around T+10s');
-  assert.equal(sim.orbitalSat.passesRemaining, 2);
-  assert.equal(sim.orbitalSat.satCount, 5);
-
-  // Advance to T+13.5s: Super Heavy caught by Mechazilla while Starship continues toward belly-flop
-  for (let i = 0; i < 60; i++) sim.step(SIM_DT);
-  assert.equal(midMission.booster.caught, true, 'Super Heavy must be caught around T+13.5s');
-
-  // Advance to T+20.5s: Starship caught by Mechazilla
-  for (let i = 0; i < 140; i++) sim.step(SIM_DT);
-  assert.equal(midMission.ship.caught, true, 'Starship must be caught around T+20.5s');
-
-  // Advance through T+23.5s restacking -> pad returns directly to rocket_ready with flightCount === 1
-  for (let i = 0; i < 70; i++) sim.step(SIM_DT);
-  assert.equal(pad.rocketStage, 'rocket_ready', 'Launchpad must return directly to rocket_ready after restack');
-  assert.equal(pad.flightCount, 1, 'flightCount must increment on successful recovery');
-  assert.equal(sim.orbitalSat.launchingRockets.length, 0);
-
-  // Repeat Launch #2: only build_sat -> launch required (no rocket rebuild)
-  assert.equal(
-    sim.launchpadAction(0, pad.id, 'build_rocket'),
-    false,
-    'Cannot rebuild rocket when stack is already ready'
-  );
-  assert.equal(sim.launchpadAction(0, pad.id, 'build_sat'), true, 'Can immediately load next 5 Starlink sats');
-  for (let i = 0; i < 170; i++) sim.step(SIM_DT);
-  assert.equal(pad.rocketStage, 'ready_to_launch');
-  assert.equal(sim.launchpadAction(0, pad.id, 'launch'), true);
-  for (let i = 0; i < 480; i++) sim.step(SIM_DT); // 24s > 23.5s
-  assert.equal(pad.rocketStage, 'rocket_ready');
-  assert.equal(pad.flightCount, 2, 'Repeat launch must increment flightCount to 2');
-
-  const satPos0 = getStarlinkPositions({ ...sim.orbitalSat, progress: 0.1 });
-  const satPos1 = getStarlinkPositions({ ...sim.orbitalSat, progress: 0.75 });
-  assert.equal(satPos0.length, 5);
-  assert.ok(
-    Math.hypot(satPos1[0].x - satPos0[0].x, satPos1[0].z - satPos0[0].z) > 10,
-    'getStarlinkPositions must advance satellite coordinates along swath as progress increases'
-  );
-
-  // Verify 75% final-pass seamless in-map atmospheric burn-up
-  sim.orbitalSat.passesRemaining = 1;
-  sim.orbitalSat.progress = 0.73;
-  sim.orbitalSat.active = true;
-  const preBurnupNodes = getStarlinkPositions({
-    ...sim.orbitalSat,
-    progress: LAUNCHPAD_CONFIG.finalPassBurnupProgress,
-  });
-  for (let i = 0; i < 30; i++) {
-    sim.step(SIM_DT);
-    if (sim.orbitalSat.burnupSats.length > 0 && sim.orbitalSat.passesRemaining === 0 && !sim.orbitalSat.active) break;
-  }
-  assert.equal(
-    sim.orbitalSat.burnupSats.length,
-    5,
-    'Starlink constellation must spawn 5 atmospheric burnupSats at 75% progress on final pass'
-  );
-  assert.ok(
-    sim.orbitalSat.burnupSats.every((bs) => bs.y <= 50),
-    'Burn-up satellites must spawn within visible sky altitude (y <= 50)'
-  );
-  // Confirm seamless handoff from live 75% positions (no backward teleport)
-  assert.ok(
-    Math.hypot(
-      sim.orbitalSat.burnupSats[0].x - preBurnupNodes[0].x,
-      sim.orbitalSat.burnupSats[0].z - preBurnupNodes[0].z
-    ) < 4.0,
-    'Lead burn-up satellite must spawn seamlessly near live 75% Starlink position'
-  );
-  assert.equal(sim.orbitalSat.active, false);
-  assert.equal(sim.orbitalSat.passesRemaining, 0);
-
-  // Track burn-up through disintegration and verify all 5 stay strictly within [0, WORLD_SIZE]
-  for (let i = 0; i < 120; i++) {
-    sim.step(SIM_DT);
-    for (const bs of sim.orbitalSat.burnupSats) {
-      assert.ok(
-        bs.x >= 0 && bs.x <= WORLD_SIZE && bs.z >= 0 && bs.z <= WORLD_SIZE,
-        `Burn-up satellite must disintegrate inside map bounds (${bs.x.toFixed(1)}, ${bs.z.toFixed(1)})`
-      );
-    }
-  }
-  assert.equal(sim.orbitalSat.burnupSats.length, 0, 'Burn-up satellites must finish disintegrating');
-
-  // Verify pad destroyed mid-flight edge case: sats still deploy at T+10s, stages abort catch & self-terminate
-  const pad2 = sim.placeBuilding(0, 'launchpad', yard.tx + 6, yard.tz - 6, { free: true, instant: true });
-  assert.ok(pad2);
-  assert.equal(sim.launchpadAction(0, pad2.id, 'build_rocket'), true);
-  for (let i = 0; i < 370; i++) sim.step(SIM_DT);
-  assert.equal(sim.launchpadAction(0, pad2.id, 'build_sat'), true);
-  for (let i = 0; i < 170; i++) sim.step(SIM_DT);
-  const prevPasses = sim.orbitalSat.passesRemaining;
-  assert.equal(sim.launchpadAction(0, pad2.id, 'launch'), true);
-  for (let i = 0; i < 40; i++) sim.step(SIM_DT); // T+2.0s
-  pad2.hp = 0; // Destroy pad mid-flight
-  for (let i = 0; i < 180; i++) sim.step(SIM_DT); // Advance past T+10.0s sat deploy (to T+11.0s)
-  assert.ok(
-    sim.orbitalSat.passesRemaining > prevPasses || sim.orbitalSat.active,
-    'Starship must still deploy Starlink satellites even if Launchpad is destroyed mid-flight'
-  );
-  for (let i = 0; i < 200; i++) sim.step(SIM_DT); // Advance past T+19.5s crash abort (to T+21.0s)
-  assert.equal(
-    sim.orbitalSat.launchingRockets.some((r) => r.buildingId === pad2.id),
-    false,
-    'Booster and Starship must abort catch and terminate cleanly when home Launchpad is destroyed'
-  );
-
+// The Orbital Launchpad / Starlink flight tests live in tests/orbitalLaunchpad.test.js.
+test('Maglev 3-car train docks at route stations on maglev_ringline', () => {
   // Verify Maglev 3-car train & station docking on maglev_ringline
   const magSim = new Simulation(generateMap('maglev_ringline'), { enableAI: false, seed: 4242 });
   const maglev = magSim.worldMechanics?.maglev;
