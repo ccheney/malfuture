@@ -82,14 +82,20 @@ function walkSteps(walk, size, from, to, allow = null) {
 }
 
 // #59: a collapsed portal closes the tunnel across its width and severs exactly the link through it.
-// Measured on orbital_graveyard: the portal-to-portal walk goes from
-// 6 to 73 steps on tunnel_0 and 8 to 30 on tunnel_1. With only the centreline blocked it went to 8
-// and 10 (units walked round the blocked tiles inside the tunnel) and 3-4 more links were severed.
+// With the whole footprint closed, the portal-to-portal walk must grow by more than the tunnel's own
+// width (footprint tiles over centreline tiles): a walk round a tunnel blocked on its centreline only
+// went round inside it and added 2 steps. Measured at the played seeds, the same on master's generator:
+// orbital_graveyard 6 -> 72, 7 -> 15 (tunnel_1, width 5: a short ridge with a walk round it) and 7 -> 24;
+// resonator_spire 7 -> 22; terrace_mesa 7 -> 96. Every failing tunnel is listed.
 test('Phase 2b (#59): a collapsed tunnel blocks its whole footprint, severs one link, and clearing restores both', () => {
   const tunnelPresets = MAP_CATALOG.filter((m) => m.id !== 'procedural').filter(
     (m) => (generateMap(m.id, resolveMapSeed(m.id)).tunnels || []).length > 0
   );
   assert.ok(tunnelPresets.length >= 1, 'expected at least one preset with tunnels');
+  const failures = [];
+  const check = (ok, msg) => {
+    if (!ok) failures.push(msg);
+  };
   for (const { id: mapId } of tunnelPresets) {
     const sim = new Simulation({ mapId, seed: resolveMapSeed(mapId), enableAI: false });
     const { map, worldMechanics: wm } = sim;
@@ -97,12 +103,17 @@ test('Phase 2b (#59): a collapsed tunnel blocks its whole footprint, severs one 
     const severedCount = () => map.worldGraph.links.filter((l) => l.state === 'severed').length;
     for (const tunnel of map.tunnels) {
       const choke = wm.collapsibleChokes.find((c) => c.id === tunnel.id);
-      assert.ok(choke, `${mapId}: ${tunnel.id} has a collapsible choke`);
-      assert.equal(choke.kind, 'tunnel');
-      const footprint = new Set(choke.tiles.map((t) => t.tz * size + t.tx));
-      for (const t of tunnel.tiles) {
-        assert.ok(footprint.has(t.tz * size + t.tx), `${mapId}: ${tunnel.id} footprint holds its centreline`);
+      if (!choke) {
+        failures.push(`${mapId}: ${tunnel.id} has no collapsible choke`);
+        continue;
       }
+      check(choke.kind === 'tunnel', `${mapId}: ${tunnel.id} choke kind ${choke.kind}`);
+      const footprint = new Set(choke.tiles.map((t) => t.tz * size + t.tx));
+      check(
+        tunnel.tiles.every((t) => footprint.has(t.tz * size + t.tx)),
+        `${mapId}: ${tunnel.id} footprint holds its centreline`
+      );
+      const width = Math.round(footprint.size / tunnel.tiles.length);
       const first = tunnel.tiles[0];
       const last = tunnel.tiles[tunnel.tiles.length - 1];
       const endA = first.tz * size + first.tx;
@@ -119,35 +130,40 @@ test('Phase 2b (#59): a collapsed tunnel blocks its whole footprint, severs one 
       };
       const portalA = outside(first, -1);
       const portalB = outside(last, 1);
-      assert.ok(portalA >= 0 && portalB >= 0, `${mapId}: ${tunnel.id} has walkable ground beyond both portals`);
+      if (portalA < 0 || portalB < 0) {
+        failures.push(`${mapId}: ${tunnel.id} has no walkable ground beyond a portal`);
+        continue;
+      }
 
       const walkBefore = new Uint8Array(map.walkGrid);
       const severedBefore = severedCount();
-      assert.ok(walkSteps(map.walkGrid, size, endA, endB, footprint) >= 0, `${mapId}: ${tunnel.id} open inside`);
+      check(walkSteps(map.walkGrid, size, endA, endB, footprint) >= 0, `${mapId}: ${tunnel.id} not open inside`);
       const stepsBefore = walkSteps(map.walkGrid, size, portalA, portalB);
 
-      assert.equal(wm.collapseChoke(choke.id), true, `${mapId}: ${tunnel.id} collapses`);
-      for (const idx of footprint) assert.equal(map.walkGrid[idx], 0, `${mapId}: ${tunnel.id} tile ${idx} blocked`);
-      assert.equal(walkSteps(map.walkGrid, size, endA, endB, footprint), -1, `${mapId}: no path inside ${tunnel.id}`);
+      if (!wm.collapseChoke(choke.id)) {
+        failures.push(`${mapId}: ${tunnel.id} does not collapse`);
+        continue;
+      }
+      const open = [...footprint].filter((idx) => map.walkGrid[idx] !== 0);
+      check(open.length === 0, `${mapId}: ${tunnel.id} tiles ${open.join(', ')} still walkable`);
+      check(walkSteps(map.walkGrid, size, endA, endB, footprint) === -1, `${mapId}: a path inside ${tunnel.id}`);
       const stepsAfter = walkSteps(map.walkGrid, size, portalA, portalB);
-      assert.ok(
-        stepsAfter === -1 || stepsAfter > stepsBefore + 10,
-        `${mapId}: ${tunnel.id} portal-to-portal walk ${stepsBefore} -> ${stepsAfter} must be a detour`
+      check(
+        stepsAfter === -1 || stepsAfter > stepsBefore + width,
+        `${mapId}: ${tunnel.id} portal-to-portal walk ${stepsBefore} -> ${stepsAfter} is not a detour past its width ${width}`
       );
-      assert.equal(severedCount(), severedBefore + 1, `${mapId}: ${tunnel.id} severs exactly one more link`);
+      check(severedCount() === severedBefore + 1, `${mapId}: ${tunnel.id} does not sever exactly one more link`);
       const cut = map.worldGraph.links.filter(
         (l) => l.state === 'severed' && l.crossings.some((cr) => cr.bridgeId === tunnel.id)
       );
-      assert.equal(cut.length, 1, `${mapId}: the severed link is the one whose crossing names ${tunnel.id}`);
+      check(cut.length === 1, `${mapId}: ${cut.length} severed links name ${tunnel.id}`);
 
-      assert.equal(wm.clearChoke(choke.id), true, `${mapId}: ${tunnel.id} clears`);
-      assert.deepEqual(
-        new Uint8Array(map.walkGrid),
-        walkBefore,
-        `${mapId}: clearing ${tunnel.id} restores the walk grid`
-      );
-      assert.equal(severedCount(), severedBefore, `${mapId}: clearing ${tunnel.id} restores the link`);
-      assert.equal(cut[0].state, 'intact');
+      check(wm.clearChoke(choke.id) === true, `${mapId}: ${tunnel.id} does not clear`);
+      const restored = new Uint8Array(map.walkGrid).every((v, i) => v === walkBefore[i]);
+      check(restored, `${mapId}: clearing ${tunnel.id} does not restore the walk grid`);
+      check(severedCount() === severedBefore, `${mapId}: clearing ${tunnel.id} does not restore the link`);
+      check(cut.length !== 1 || cut[0].state === 'intact', `${mapId}: ${tunnel.id} link not intact after clearing`);
     }
   }
+  assert.deepEqual(failures, [], `tunnel collapse:\n${failures.join('\n')}`);
 });

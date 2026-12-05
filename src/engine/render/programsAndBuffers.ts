@@ -5,9 +5,15 @@
 
 import type { BuildingState, FactionDef, SimulationLike, TeamState, UnitState } from '../../game/types.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
-import { PALETTE } from '../../assets/palette.js';
+import { DISTRICT_STYLE_NEONS, PALETTE } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_LIGHT_EMITTERS, WAVE6_NON_SHADOW_PROPS } from '../../assets/cityPropsWave6.js';
+import {
+  WAVE7_CRASHED_HULK_PARTS,
+  WAVE7_LIGHT_EMITTERS,
+  WAVE7_NON_BUILDING_PROP_TYPES,
+  WAVE7_NON_SHADOW_PROPS,
+} from '../../assets/cityPropsWave7.js';
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
@@ -47,6 +53,7 @@ import {
   SIGNAGE_FS,
 } from '../shaders.js';
 import { ICON_STUDIO_VS, ICON_STUDIO_FS } from './iconBaker.js';
+import { DEAD_COLOR_STYLE } from '../../game/map/constants.js';
 
 export type GLContextLike = WebGL2RenderingContext;
 
@@ -1593,6 +1600,9 @@ export const NON_BUILDING_PROP_TYPES = new Set<string>([
   'acidIslet',
   'cyberCrateCluster',
   'pipeBridge',
+  ...WAVE7_NON_BUILDING_PROP_TYPES,
+  // The crashed ship's hulk parts are wreckage, not buildings (#66): no 1.2x scale, no building glow.
+  ...WAVE7_CRASHED_HULK_PARTS,
 ]);
 
 export const isCityBuildingProp = (type: string | null | undefined): boolean =>
@@ -1604,6 +1614,7 @@ export const NON_SHADOW_PROP_TYPES = new Set<string>([
   'acidIslet',
   'cyberCrateCluster',
   ...WAVE6_NON_SHADOW_PROPS,
+  ...WAVE7_NON_SHADOW_PROPS,
 ]);
 
 export function registerNonShadowPropTypes(types: Iterable<string>): void {
@@ -1746,19 +1757,27 @@ export function createRendererPrograms(gl: GLContextLike): RendererProgramMap {
   return programs;
 }
 
-// District neon palettes matching resolveBuildingPalette() in shaders.js
-const STYLE_NEONS: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
-  [1.0, 0.18, 0.62, 0.18, 0.94, 1.0], // 0: Neo-Tokyo Magenta
-  [1.0, 0.66, 0.18, 1.0, 0.92, 0.62], // 1: Brutalist Terracotta
-  [0.2, 0.96, 0.56, 0.1, 0.8, 0.78], // 2: Bio-Corp Ceramic
-  [1.0, 0.22, 0.28, 1.0, 0.52, 0.14], // 3: Syndicate Crimson
-  [0.22, 0.6, 1.0, 0.82, 0.96, 1.0], // 4: Arcology Cobalt
-  [0.76, 1.0, 0.22, 1.0, 0.68, 0.14], // 5: Acid Ochre Yard
-  [0.68, 0.32, 1.0, 1.0, 0.36, 0.56], // 6: Ultraviolet Market
-  [1.0, 0.82, 0.28, 0.28, 0.9, 0.88], // 7: Chalk Solar-Tech
-  [1.0, 0.42, 0.12, 0.34, 0.95, 0.68], // 8: Verdigris Foundry
-  [0.95, 0.18, 0.24, 0.34, 0.72, 1.0], // 9: Stealth Blacknet
-];
+// District neon palettes matching resolveBuildingPalette() in propInstanced.vert. The dead style is
+// defined once, with the map's colour styles (#77).
+export { DEAD_COLOR_STYLE };
+
+export function isDeadPropColorStyle(colorStyle: number | null | undefined): boolean {
+  return (
+    colorStyle !== undefined &&
+    colorStyle !== null &&
+    Number.isFinite(colorStyle) &&
+    Math.round(colorStyle) === DEAD_COLOR_STYLE
+  );
+}
+
+export interface PropCityGlow {
+  r: number;
+  g: number;
+  b: number;
+  weight: number;
+}
+
+const STYLE_NEONS = DISTRICT_STYLE_NEONS;
 
 export interface CityGlowSpec {
   r: number;
@@ -1769,11 +1788,12 @@ export interface CityGlowSpec {
   y?: number;
 }
 
-export { WAVE6_LIGHT_EMITTERS };
+export { WAVE6_LIGHT_EMITTERS, WAVE7_LIGHT_EMITTERS };
 
 const STATIC_CITY_GLOW_SPECS: Record<string, CityGlowSpec> = {
   ...WAVE5_LIGHT_EMITTERS,
   ...WAVE6_LIGHT_EMITTERS,
+  ...WAVE7_LIGHT_EMITTERS,
   megaTower: { r: 0.28, g: 0.9, b: 1.0, intensity: 1.25 },
   cyberSpire: { r: 0.96, g: 0.28, b: 0.78, intensity: 1.35 },
   holoMall: { r: 0.34, g: 0.88, b: 1.0, intensity: 1.15 },
@@ -1800,6 +1820,42 @@ const STATIC_CITY_GLOW_SPECS: Record<string, CityGlowSpec> = {
   megaplexBlock: { r: 0.98, g: 0.46, b: 0.74, intensity: 0.9 },
   neonShantyStack: { r: 1.0, g: 0.68, b: 0.28, intensity: 0.8 },
 };
+
+/**
+ * Compute city-glow texture splat RGB + weight for a static map prop, or null when the prop
+ * emits no glow (non-glowing prop types, destroyed props, or DEAD_COLOR_STYLE === 10).
+ */
+export function resolvePropCityGlow(prop: PropInstanceLike | null | undefined): PropCityGlow | null {
+  if (!prop || prop.state === 'destroyed' || isDeadPropColorStyle(prop.colorStyle)) return null;
+  const spec = STATIC_CITY_GLOW_SPECS[prop.type];
+  let r: number;
+  let g: number;
+  let b: number;
+  let weight: number;
+  if (spec) {
+    r = spec.r;
+    g = spec.g;
+    b = spec.b;
+    weight = (spec.intensity ?? 0.85) * (prop.scale ?? 1.0);
+  } else if (isCityBuildingProp(prop.type)) {
+    r = 0.45;
+    g = 0.78;
+    b = 0.95;
+    weight = 0.55 * (prop.scale ?? 1.0);
+  } else {
+    return null;
+  }
+
+  if (prop.colorStyle !== undefined && Number.isFinite(prop.colorStyle) && prop.colorStyle >= 0) {
+    const pal = STYLE_NEONS[Math.round(prop.colorStyle) % STYLE_NEONS.length];
+    if (pal) {
+      r = r * 0.4 + (pal[0] * 0.62 + pal[3] * 0.38) * 0.6;
+      g = g * 0.4 + (pal[1] * 0.62 + pal[4] * 0.38) * 0.6;
+      b = b * 0.4 + (pal[2] * 0.62 + pal[5] * 0.38) * 0.6;
+    }
+  }
+  return { r, g, b, weight };
+}
 
 export const programsAndBuffersMethods = {
   /**
@@ -2196,36 +2252,13 @@ export const programsAndBuffersMethods = {
       add(z1 * W + x1, w11);
     };
 
-    // 1. Splat ONLY static neutral map props (never player buildings or enemy units!)
+    // 1. Splat ONLY static neutral map props (never player buildings, enemy units, or dead-style props!)
     const props = Array.isArray(map?.props) ? map.props : [];
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
-      if (!p || p.state === 'destroyed') continue;
-      const spec = STATIC_CITY_GLOW_SPECS[p.type];
-      let r: number, g: number, b: number, weight: number;
-      if (spec) {
-        r = spec.r;
-        g = spec.g;
-        b = spec.b;
-        weight = (spec.intensity ?? 0.85) * (p.scale ?? 1.0);
-      } else if (isCityBuildingProp(p.type)) {
-        r = 0.45;
-        g = 0.78;
-        b = 0.95;
-        weight = 0.55 * (p.scale ?? 1.0);
-      } else {
-        continue;
-      }
-
-      if (p.colorStyle !== undefined && Number.isFinite(p.colorStyle) && p.colorStyle >= 0) {
-        const pal = STYLE_NEONS[Math.round(p.colorStyle) % STYLE_NEONS.length];
-        if (pal) {
-          r = r * 0.4 + (pal[0] * 0.62 + pal[3] * 0.38) * 0.6;
-          g = g * 0.4 + (pal[1] * 0.62 + pal[4] * 0.38) * 0.6;
-          b = b * 0.4 + (pal[2] * 0.62 + pal[5] * 0.38) * 0.6;
-        }
-      }
-      splat(p.x ?? 0, p.z ?? 0, r, g, b, weight);
+      const glow = resolvePropCityGlow(p);
+      if (!glow) continue;
+      splat(p.x ?? 0, p.z ?? 0, glow.r, glow.g, glow.b, glow.weight);
     }
 
     // 2. Subtle neutral crystal seep, acid, highway arteries, bridge/tunnel portals & flare glow

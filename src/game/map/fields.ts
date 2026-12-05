@@ -580,28 +580,6 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
 
   const crystalAnchors = extractCrystalClusterAnchors(mapData.initialCrystals || [], size);
 
-  const objectiveAnchors: Array<{ tx: number; tz: number; spawnLimit: number }> = [];
-  for (const lm of mapData.techLandmarks || []) {
-    if (Number.isFinite(lm.tx) && Number.isFinite(lm.tz)) {
-      const mirrored = lm.type === 'substation' || lm.type === 'watch_post';
-      objectiveAnchors.push({
-        tx: clampInt(Math.round(lm.tx), 0, size - 1),
-        tz: clampInt(Math.round(lm.tz), 0, size - 1),
-        spawnLimit: mirrored ? 1 : 2,
-      });
-    }
-  }
-  for (const g of mapData.garrisons || []) {
-    if (g.type === 'fortified_ruin' && Number.isFinite(g.tx) && Number.isFinite(g.tz)) {
-      objectiveAnchors.push({
-        tx: clampInt(Math.round(g.tx), 0, size - 1),
-        tz: clampInt(Math.round(g.tz), 0, size - 1),
-        spawnLimit: 2,
-      });
-    }
-  }
-  objectiveAnchors.sort((a, b) => a.tz * size + a.tx - (b.tz * size + b.tx));
-
   for (let si = 0; si < spawnResults.length; si++) {
     const res = spawnResults[si];
     if (res.startIdx < 0) continue;
@@ -646,28 +624,7 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
     }
   }
 
-  // Phase 2b anchor lanes (#64): from each new rule anchor, follow the walk path to its nearest spawns
-  // and mark only the stretches that leave the roads and the lanes above, at radius 1. Where the path
-  // runs on asphalt or an existing lane nothing new is marked, so district streets keep their dressing.
-  const anchorLaneCore = new Uint8Array(N);
-  for (let k = 0; k < objectiveAnchors.length; k++) {
-    const anchor = objectiveAnchors[k];
-    const rankedSpawns: Array<{ si: number; goalIdx: number; dist: number }> = [];
-    for (let si = 0; si < spawnResults.length; si++) {
-      const res = spawnResults[si];
-      if (res.startIdx < 0) continue;
-      const goalIdx = pickClosestWalkableTarget(anchor.tx, anchor.tz, 4, size, biomes, walkGrid, res.distances);
-      if (goalIdx >= 0 && res.distances[goalIdx] < FIELD_DIST_UNREACHABLE) {
-        rankedSpawns.push({ si, goalIdx, dist: res.distances[goalIdx] });
-      }
-    }
-    rankedSpawns.sort((a, b) => a.dist - b.dist || a.si - b.si);
-    for (let r = 0; r < Math.min(anchor.spawnLimit, rankedSpawns.length); r++) {
-      const item = rankedSpawns[r];
-      markLeavingStretch(spawnResults[item.si], item.goalIdx, biomes, laneCore, anchorLaneCore);
-    }
-  }
-  const anchorLanes = widenMask(anchorLaneCore, size, 1);
+  const anchorLanes = markKeptWalkPaths(mapData, spawnResults, salvageNodes);
 
   // Widen lane corridors by radius 2 so lanes stay clear of blocking decoration
   const lanes = new Uint8Array(N);
@@ -700,27 +657,99 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
     distToDistrict,
     spawnPathDistances,
     lanes,
+    ...(mapData.mapTheme?.zoneMix ? { zoneMix: { ...mapData.mapTheme.zoneMix } } : {}),
     anchorLanes,
   };
 }
 
 /**
- * Walk the path from `goalIdx` back to the spawn in `res` and put into `out` every tile of it that is
- * neither asphalt nor in `laneCore`: the stretches where the path leaves the roads and lanes.
+ * Kept-clear walk paths (#64, #19) on the map's walk grid with `blocked` tiles taken out: the walk grid
+ * the prop stage sees once the network and scene props stand, so the path kept clear is the route
+ * units take around them. See `markKeptWalkPaths`.
  */
-function markLeavingStretch(
-  res: SpawnPathResult,
-  goalIdx: number,
-  biomes: Uint8Array,
-  laneCore: Uint8Array,
-  out: Uint8Array
-): void {
+export function computeKeptWalkPaths(mapData: MapDataFields, blocked: Uint8Array): Uint8Array {
+  const size = mapData.size;
+  const N = size * size;
+  const walk = new Uint8Array(mapData.walkGrid);
+  for (let i = 0; i < N; i++) if (blocked[i]) walk[i] = 0;
+  const stepMask = buildTerrainStepMask(size, mapData.biomes, mapData.heights, walk);
+  const rawCost = new Int32Array(N);
+  const spawnResults = (mapData.spawns || []).map((sp) =>
+    computeSpawnWalkableField(sp.tx, sp.tz, size, mapData.biomes, walk, stepMask, rawCost)
+  );
+  const salvageNodes = (mapData.salvageNodes || [])
+    .map((n) => ({ tx: clampInt(Math.round(n.tx), 0, size - 1), tz: clampInt(Math.round(n.tz), 0, size - 1) }))
+    .sort((a, b) => a.tz * size + a.tx - (b.tz * size + b.tx));
+  return markKeptWalkPaths({ ...mapData, walkGrid: walk }, spawnResults, salvageNodes);
+}
+
+/**
+ * From each new rule anchor and each salvage relay, follow the walk path to its nearest spawns (one for
+ * a mirrored landmark, two otherwise) and mark the whole path, roads and lane cores included, at radius
+ * 1. District buildings stay off these paths and move to the nearest free tile beside them
+ * (`urbanProps`), so the contested walks stay even without the radius-2 `lanes` mask, which no longer
+ * turns district buildings away.
+ */
+function markKeptWalkPaths(
+  mapData: MapDataFields,
+  spawnResults: ReadonlyArray<SpawnPathResult>,
+  salvageNodes: ReadonlyArray<{ tx: number; tz: number }>
+): Uint8Array {
+  const size = mapData.size;
+  const N = size * size;
+  const { biomes, walkGrid } = mapData;
+  const objectiveAnchors: Array<{ tx: number; tz: number; spawnLimit: number }> = [];
+  for (const lm of mapData.techLandmarks || []) {
+    if (Number.isFinite(lm.tx) && Number.isFinite(lm.tz)) {
+      const mirrored = lm.type === 'substation' || lm.type === 'watch_post';
+      objectiveAnchors.push({
+        tx: clampInt(Math.round(lm.tx), 0, size - 1),
+        tz: clampInt(Math.round(lm.tz), 0, size - 1),
+        spawnLimit: mirrored ? 1 : 2,
+      });
+    }
+  }
+  for (const g of mapData.garrisons || []) {
+    if (g.type === 'fortified_ruin' && Number.isFinite(g.tx) && Number.isFinite(g.tz)) {
+      objectiveAnchors.push({
+        tx: clampInt(Math.round(g.tx), 0, size - 1),
+        tz: clampInt(Math.round(g.tz), 0, size - 1),
+        spawnLimit: 2,
+      });
+    }
+  }
+  objectiveAnchors.sort((a, b) => a.tz * size + a.tx - (b.tz * size + b.tx));
+
+  const anchorLaneCore = new Uint8Array(N);
+  const laneAnchors = [...objectiveAnchors, ...salvageNodes.map((n) => ({ ...n, spawnLimit: 2 }))];
+  for (let k = 0; k < laneAnchors.length; k++) {
+    const anchor = laneAnchors[k];
+    const rankedSpawns: Array<{ si: number; goalIdx: number; dist: number }> = [];
+    for (let si = 0; si < spawnResults.length; si++) {
+      const res = spawnResults[si];
+      if (res.startIdx < 0) continue;
+      const goalIdx = pickClosestWalkableTarget(anchor.tx, anchor.tz, 4, size, biomes, walkGrid, res.distances);
+      if (goalIdx >= 0 && res.distances[goalIdx] < FIELD_DIST_UNREACHABLE) {
+        rankedSpawns.push({ si, goalIdx, dist: res.distances[goalIdx] });
+      }
+    }
+    rankedSpawns.sort((a, b) => a.dist - b.dist || a.si - b.si);
+    for (let r = 0; r < Math.min(anchor.spawnLimit, rankedSpawns.length); r++) {
+      const item = rankedSpawns[r];
+      markWalkPath(spawnResults[item.si], item.goalIdx, anchorLaneCore);
+    }
+  }
+  return widenMask(anchorLaneCore, size, 1);
+}
+
+/** Walk the path from `goalIdx` back to the spawn in `res` and put every tile of it into `out`. */
+function markWalkPath(res: SpawnPathResult, goalIdx: number, out: Uint8Array): void {
   if (res.startIdx < 0 || goalIdx < 0) return;
   if (goalIdx !== res.startIdx && res.parent[goalIdx] < 0) return;
   let cur = goalIdx;
   let guard = res.parent.length;
   while (cur >= 0 && guard-- > 0) {
-    if (!laneCore[cur] && biomes[cur] !== BIOME.ASPHALT) out[cur] = 1;
+    out[cur] = 1;
     if (cur === res.startIdx) return;
     cur = res.parent[cur];
   }

@@ -7,7 +7,7 @@ layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 aColor;
 layout(location = 4) in vec3 aFlags;
 layout(location = 5) in vec4 iPosScale;     // wx, wy, wz, scale
-layout(location = 6) in vec4 iRotPhaseType; // yaw, seed, 0, objectId
+layout(location = 6) in vec4 iRotPhaseType; // yaw, seed, colorStyle (-1=unstyled, 0..9=palettes, 10=dead), objectId
 
 // @include ./commonUbo.glsl
 uniform float uPropHeightScale;
@@ -64,10 +64,14 @@ void resolveBuildingPalette(int idx, out vec3 hull, out vec3 trim, out vec3 neon
     // Verdigris Foundry
     hull = vec3(0.25, 0.38, 0.36); trim = vec3(0.58, 0.34, 0.22);
     neonA = vec3(1.00, 0.42, 0.12); neonB = vec3(0.34, 0.95, 0.68);
-  } else {
+  } else if (idx == 9) {
     // Stealth Blacknet
     hull = vec3(0.16, 0.18, 0.21); trim = vec3(0.30, 0.34, 0.39);
     neonA = vec3(0.95, 0.18, 0.24); neonB = vec3(0.34, 0.72, 1.00);
+  } else {
+    // 10 (DEAD_COLOR_STYLE): Dead / Abandoned (powered-down weathered ash/slate & dark unlit neon faces)
+    hull = vec3(0.22, 0.23, 0.24); trim = vec3(0.14, 0.14, 0.15);
+    neonA = vec3(0.09, 0.10, 0.11); neonB = vec3(0.11, 0.11, 0.12);
   }
 }
 
@@ -94,6 +98,7 @@ void main() {
   vViewNormal = normalize(mat3(uView) * worldN);
   float seed = iRotPhaseType.y;
   float styleIdx = iRotPhaseType.z;
+  bool isDeadStyle = styleIdx > 9.5;
   float seedRand = fract(sin(seed * 12.9898) * 43758.5453);
   vec3 resolvedColor = aColor;
   vec3 pNeonA = vec3(0.18, 0.94, 1.00);
@@ -107,6 +112,19 @@ void main() {
       else if (aFlags.z < 2.5) resolvedColor = pTrim * mix(0.90, 1.10, seedRand);
       else if (aFlags.z < 3.5) resolvedColor = pNeonA;
       else resolvedColor = pNeonB;
+    }
+  }
+  if (isDeadStyle) {
+    float luma = dot(resolvedColor, vec3(0.299, 0.587, 0.114));
+    if (aFlags.x > 0.1) {
+      // Powered-down emissive sign/trim faces look dark and unlit
+      resolvedColor = mix(vec3(0.08, 0.09, 0.10), vec3(luma) * 0.24, 0.35);
+    } else if (aFlags.z <= 0.5) {
+      // Desaturate and weather/darken unstyled props (foliage, rocks, props with vertex colors)
+      resolvedColor = mix(resolvedColor, vec3(luma), 0.72) * mix(0.64, 0.78, seedRand);
+    } else {
+      // Subtle soot/weathering variation across recolorable hull/trim
+      resolvedColor *= mix(0.84, 0.98, seedRand);
     }
   }
 

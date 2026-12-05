@@ -1216,7 +1216,7 @@ test('Unlocked Corporate Vaults crack for adjacent units (4.0u) and ground comba
 // Phase 2b (#56-#59): Watch Post radar, Fortified Ruin (3 infantry), Sealable Cryo Leaks & Causeway/Viaduct/Tunnel mechanics
 test('Phase 2b (#56-#59): Watch Post 10u radar, Fortified Ruin 3-unit cap, Sealable Cryo Leak & Viaduct/Causeway/Tunnel links', () => {
   // 1. Watch Post (#56): unique IDs & 10-tile fog radar radius
-  const simWp = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 1337 });
+  const simWp = new Simulation({ mapId: 'rustbasin', enableAI: false });
   const wps = simWp.worldMechanics.techLandmarks.filter((l) => l.type === 'watch_post');
   assert.ok(wps.length >= 2, 'Expected mirrored watch_post landmarks');
   assert.equal(new Set(wps.map((w) => w.id)).size, wps.length, 'Watch posts must have unique IDs');
@@ -1350,7 +1350,7 @@ test('Phase 2b (#56-#59): Watch Post 10u radar, Fortified Ruin 3-unit cap, Seala
 // no armour, 1,100 HP, and master's 12-unit range (14 with a rocket droid) and 0.75 s volleys.
 test('Phase 2b (#60): strongpoints and bunkers keep master HP, damage, range and fire rate', () => {
   for (const sceneRules of [true, false]) {
-    const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 1337, mutators: { sceneRules } });
+    const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, mutators: { sceneRules } });
     const wm = sim.worldMechanics;
     for (const type of ['garrison_strongpoint', 'precinct_bunker']) {
       const g = wm.garrisons.find((it) => it.type === type);

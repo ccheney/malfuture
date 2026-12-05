@@ -64,6 +64,7 @@ import {
   populateScrapFields,
 } from './resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './expansionFeatures.js';
+import { resolveMapTheme } from './mapThemes.js';
 import { runSceneStage } from './sceneComposer.js';
 import { finalizeRoadStage } from './roadStage.js';
 import { populateRichProps } from './urbanProps.js';
@@ -883,18 +884,20 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   const baseCornerHeights = new Float32Array(cornerHeights);
   const craterDepth = new Float32Array(N);
   const previewOnly = !!procOpts.previewOnly;
+  const mapTheme = resolveMapTheme('procedural', theme);
 
   const map = createMapObject({
     mapgenVersion: MAPGEN_VERSION,
     id: 'procedural',
     seed,
     theme,
+    mapTheme,
     isProcedural: true,
     expansion: false,
     terrainFeatures: {},
-    forceNight: false,
-    neonRain: false,
-    ionStormBias: null,
+    forceNight: Boolean(mapTheme.sky.lockNight),
+    neonRain: Boolean(mapTheme.sky.weatherBias === 'neon_rain'),
+    ionStormBias: mapTheme.sky.ionStormBias ?? null,
     proceduralConfig: {
       players,
       theme,

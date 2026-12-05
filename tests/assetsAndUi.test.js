@@ -38,6 +38,23 @@ import { WAVE2_BUILDING_IDS, WAVE2_UNIT_IDS, WAVE2_FEATURE_MODEL_IDS } from '../
 import { WAVE2_SFX_MANIFEST, WAVE2_FACTION_AUDIO_PROFILES, WAVE2_MUSIC_TRACKS } from '../src/engine/wave2Audio.js';
 import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
+import {
+  WAVE7_CITY_PROP_STATS,
+  WAVE7_NON_BUILDING_PROP_TYPES,
+  WAVE7_NON_SHADOW_PROP_TYPES,
+  WAVE7_PASSABLE_PROP_TYPES,
+  WAVE7_PROP_LIGHT_SPECS,
+  WAVE7_RECOLORABLE_PROP_TYPES,
+  WAVE7_CRASHED_HULK_PARTS,
+  buildWave7CityPropGeometry,
+} from '../src/assets/cityPropsWave7.js';
+import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
+import {
+  NON_BUILDING_PROP_TYPES,
+  NON_SHADOW_PROP_TYPES,
+  WAVE7_LIGHT_EMITTERS,
+  isCityBuildingProp,
+} from '../src/engine/render/programsAndBuffers.js';
 import { getInspectableMapObjects, describeMapObject, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary } from '../src/game/entityStats.js';
 import { TERRAIN_CEL_FS, CRYSTAL_INSTANCED_FS } from '../src/engine/shaders.js';
@@ -298,8 +315,8 @@ test('135 faction buildings (27x5), 90 non-humanoid faction units (18x5), and de
   assert.ok(countModelVerts(lib.debris.unitWreck) > 0);
 });
 
-// 35 (Test #37). Tactical Radar Alert Pings, 32 ElevenLabs Voice Cues (190 MP3s) & OST True Shuffle
-test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and 42-track OST true Fisher-Yates shuffle', () => {
+// 35 (Test #37). Tactical Radar Alert Pings, 32 ElevenLabs Voice Cues (190 MP3s) & 67-Track OST True Shuffle
+test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and 67-track OST true Fisher-Yates shuffle', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   sim.drainAudioEvents(); // flush init events
 
@@ -2006,7 +2023,7 @@ test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (s
   const uvMatches = (a, b) => a.every((v, idx) => Math.abs(v - b[idx]) < 1e-6);
   const hazardRadius = HAZARD_SIGN_RADIUS_TILES * TILE_SIZE;
 
-  const sim = new Simulation({ mapId: 'blackout_megaplex', seed: 1337, enableAI: false });
+  const sim = new Simulation({ mapId: 'blackout_megaplex', enableAI: false });
   const anchors = [...sim.hazards.geoVents, ...sim.hazards.cryoLeaks].map((a) => [a.x, a.z]);
   assert.ok(anchors.length > 0, 'Match must have geo vents or cryo leaks');
   const distToHazard = (x, z) => Math.min(...anchors.map(([ax, az]) => Math.hypot(x - ax, z - az)));
@@ -2997,6 +3014,52 @@ test('Issue #61: explored-but-fogged rule kits display last-seen owner instead o
   assert.equal(describeMapObject(sim, { kind: 'choke', id: 1 }, 0), null);
 });
 
+test('Issue #61: the minimap draws geothermal vents and street transformers as last seen, not live, under fog', () => {
+  const h = createRuleTellTestHarness();
+  const fogGrid = new Uint8Array(192 * 192);
+  const fogObj = { size: 192, grid: fogGrid };
+  const vent = { id: 7, x: 82, z: 82, suppressed: false, tappedBuildingId: null };
+  const transformer = { id: 3, x: 122, z: 82, hp: 100, maxHp: 100, destroyed: false };
+  const sim = {
+    localTeam: 0,
+    mutators: { sceneRules: true },
+    teams: [{ id: 0, allianceTeam: 0 }],
+    isAllyTeam: (a, b) => a === b,
+    worldMechanics: { techLandmarks: [], garrisons: [], bridges: [], collapsibleChokes: [], sacredSites: [] },
+    hazards: { cryoLeaks: [], stealthParks: [], geoVents: [vent], streetTransformers: [transformer] },
+    salvageNodes: [],
+    caches: { caches: [], vaults: [] },
+    relics: { relics: [] },
+    map: { size: 192, sceneSites: [] },
+  };
+  const draw = () => {
+    h.resetDraw();
+    MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, sim, fogGrid, 0, 228, 228, 1);
+    return h.getDrawColors();
+  };
+
+  // Seen while visible: an active vent (amber) and a standing transformer (violet).
+  fogGrid.fill(FOG_VISIBLE);
+  syncFogMemory(sim, 0, fogObj);
+  // Out of sight, the vent is tapped and the transformer destroyed.
+  fogGrid.fill(FOG_EXPLORED);
+  vent.tappedBuildingId = 55;
+  transformer.destroyed = true;
+  transformer.hp = 0;
+  syncFogMemory(sim, 0, fogObj);
+  const fogged = draw();
+  assert.ok(fogged.includes('#ff9914'), 'a fogged vent keeps its last-seen active colour');
+  assert.ok(!fogged.includes('#70c890'), 'a fogged vent does not show the tap made out of sight');
+  assert.ok(fogged.includes('#b34dff'), 'a fogged transformer stays on the minimap until it is seen destroyed');
+
+  // Seen again: both show their live state.
+  fogGrid.fill(FOG_VISIBLE);
+  syncFogMemory(sim, 0, fogObj);
+  const live = draw();
+  assert.ok(live.includes('#70c890'), 'a visible tapped vent shows the tapped colour');
+  assert.ok(!live.includes('#b34dff'), 'a visible destroyed transformer is gone');
+});
+
 test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and respects sceneRules mutator', () => {
   const sim = {
     localTeam: 0,
@@ -3088,6 +3151,508 @@ test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and
   const css = fs.readFileSync(cssPath, 'utf8');
   assert.match(css, /\.owned-anchors-strip/, 'expansion.css must style .owned-anchors-strip');
   assert.match(css, /\.owned-anchor-chip/, 'expansion.css must style .owned-anchor-chip');
+});
+
+test('Wave 7 scaffolding (#66): cityPropsWave7 exports, non-building 1.0x scale / no building glow, triangle budget, and match placement', () => {
+  const lib = buildCpuModels();
+  const w7Ids = Object.keys(WAVE7_CITY_PROP_STATS);
+  assert.ok(w7Ids.length >= 1, 'Expected at least 1 starter Wave 7 prop in WAVE7_CITY_PROP_STATS');
+  assert.equal(typeof buildWave7CityPropGeometry, 'function');
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES instanceof Set);
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES instanceof Set);
+  assert.ok(WAVE7_NON_BUILDING_PROP_TYPES instanceof Set);
+  assert.ok(Array.isArray(WAVE7_RECOLORABLE_PROP_TYPES));
+  assert.equal(typeof WAVE7_PROP_LIGHT_SPECS, 'object');
+  assert.equal(WAVE7_LIGHT_EMITTERS, WAVE7_PROP_LIGHT_SPECS);
+
+  // Reused 3-piece crashed hulk exists in expansion models with no duplicate prop mesh
+  for (const partId of WAVE7_CRASHED_HULK_PARTS) {
+    assert.ok(lib.expansion?.[partId]?.parts?.body?.mesh, `Missing reused crashed hulk part: ${partId}`);
+  }
+
+  for (const id of w7Ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts?.body?.mesh, `Missing Wave 7 prop model in lib.props: ${id}`);
+    const mesh = model.parts.body.mesh;
+    assertAllFinite(mesh.vertices, `wave7.props.${id}.vertices`);
+    assert.ok(
+      mesh.triangleCount > 0 && mesh.triangleCount <= 2308,
+      `Wave 7 prop ${id} tris out of bounds (${mesh.triangleCount})`
+    );
+    assert.ok(PROP_SPECS[id], `Missing PROP_SPECS entry for Wave 7 prop ${id}`);
+    if (WAVE7_NON_BUILDING_PROP_TYPES.has(id)) {
+      assert.ok(NON_BUILDING_PROP_TYPES.has(id), `${id} must be registered in NON_BUILDING_PROP_TYPES`);
+      assert.equal(
+        isCityBuildingProp(id),
+        false,
+        `${id} must not be classified as a city building (no 1.2x scale or building glow)`
+      );
+    }
+    if (WAVE7_NON_SHADOW_PROP_TYPES.has(id)) {
+      assert.ok(NON_SHADOW_PROP_TYPES.has(id), `${id} must be registered in NON_SHADOW_PROP_TYPES`);
+    }
+  }
+
+  // Starter Wave 7 prop (barrelCluster) stays near median tri budget and spawns cleanly in a real match
+  assert.ok(
+    lib.props.barrelCluster.parts.body.mesh.triangleCount <= 350,
+    `Expected starter barrelCluster <= 350 tris, got ${lib.props.barrelCluster.parts.body.mesh.triangleCount}`
+  );
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const spawnedBarrel = sim.destructibleProps.find((p) => p.type === 'barrelCluster');
+  assert.ok(spawnedBarrel, 'Expected starter Wave 7 prop barrelCluster to place in rustbasin match');
+  assert.ok(
+    Number.isFinite(spawnedBarrel.propId) && spawnedBarrel.propId !== 0 && spawnedBarrel.id === spawnedBarrel.propId,
+    'Starter Wave 7 prop must receive stable non-zero propId'
+  );
+});
+
+test('Wave 7 #67-#69: Energy/Signal, Extraction/Process & Logistics/Waste 25 props build cleanly within triangle budget', async () => {
+  const { PROP_SIGNAGE_MOUNTS } = await import('../src/engine/render/signagePass.js');
+  const lib = buildCpuModels();
+
+  const energySignalIds = [
+    'substationYard',
+    'heliostatReceiverTower',
+    'relayMast',
+    'windTurbine',
+    'batteryBank',
+    'geothermalWellhead',
+  ];
+  const extractionProcessIds = [
+    'refineryColumnCluster',
+    'sphericalTank',
+    'pumpHouse',
+    'pipelineStraight',
+    'pipelineElbow',
+    'pipelineExpansionLoop',
+    'quarryCrusher',
+    'conveyorRun',
+    'mineHeadframe',
+    'outfallWeir',
+  ];
+  const logisticsWasteIds = [
+    'gantryCrane',
+    'containerStack',
+    'magnetCrane',
+    'scrapPileSmall',
+    'scrapPileMedium',
+    'scrapPileLarge',
+    'crushedCarStack',
+    'landfillMound',
+    'droneChargingPad',
+  ];
+  const all25Ids = [...energySignalIds, ...extractionProcessIds, ...logisticsWasteIds];
+  assert.equal(all25Ids.length, 25);
+
+  const triCounts = [];
+  for (const id of all25Ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts?.body?.mesh, `Missing Wave 7 prop model: ${id}`);
+    const mesh = model.parts.body.mesh;
+    assertAllFinite(mesh.vertices, `wave7.props.${id}.vertices`);
+    assert.ok(
+      mesh.triangleCount > 0 && mesh.triangleCount <= 2308,
+      `Wave 7 prop ${id} tris out of budget (${mesh.triangleCount})`
+    );
+    triCounts.push(mesh.triangleCount);
+
+    assert.ok(WAVE7_CITY_PROP_STATS[id], `Missing WAVE7_CITY_PROP_STATS row for ${id}`);
+    assert.ok(PROP_SPECS[id], `Missing PROP_SPECS row for ${id}`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id} must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.ok(NON_BUILDING_PROP_TYPES.has(id), `${id} must be in NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id} must remain 1.0x non-building prop`);
+  }
+
+  triCounts.sort((a, b) => a - b);
+  const medianTris = triCounts[Math.floor(triCounts.length / 2)];
+  assert.ok(
+    medianTris >= 150 && medianTris <= 350,
+    `Expected median triangle count near ~232, got ${medianTris} (min=${triCounts[0]}, max=${triCounts[triCounts.length - 1]})`
+  );
+
+  // Passable & non-shadow registrations
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES.has('droneChargingPad'), 'droneChargingPad must be passable');
+  assert.equal(PROP_SPECS.droneChargingPad.passable, true, 'PROP_SPECS.droneChargingPad.passable must be true');
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has('droneChargingPad'), 'droneChargingPad must be in NON_SHADOW');
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has('scrapPileSmall'), 'scrapPileSmall must be in NON_SHADOW');
+
+  // Light emitters & signage mounts
+  for (const litId of [
+    'substationYard',
+    'heliostatReceiverTower',
+    'relayMast',
+    'windTurbine',
+    'batteryBank',
+    'geothermalWellhead',
+    'refineryColumnCluster',
+    'sphericalTank',
+    'pumpHouse',
+    'quarryCrusher',
+    'outfallWeir',
+    'gantryCrane',
+    'magnetCrane',
+    'droneChargingPad',
+  ]) {
+    const spec = WAVE7_LIGHT_EMITTERS[litId];
+    assert.ok(spec && spec.rad > 0 && spec.intensity > 0, `Missing WAVE7_LIGHT_EMITTERS spec for ${litId}`);
+    assertAllFinite([spec.r, spec.g, spec.b, spec.rad, spec.y, spec.intensity], `light.${litId}`);
+  }
+
+  for (const signedId of ['substationYard', 'batteryBank', 'pumpHouse', 'gantryCrane', 'droneChargingPad']) {
+    assert.ok(PROP_SIGNAGE_MOUNTS[signedId]?.length >= 1, `Missing PROP_SIGNAGE_MOUNTS for ${signedId}`);
+  }
+});
+
+test('Wave 7 ruins & megastructure (#70): 8 prop models, median tri budget, dead sign mounts & fortified_ruin host', async () => {
+  const { RUINS_MEGASTRUCTURE_PROP_STATS } = await import('../src/assets/wave7/ruinsMegastructure.js');
+  const { PROP_SIGNAGE_MOUNTS, collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
+  const lib = buildCpuModels();
+  const ids = Object.keys(RUINS_MEGASTRUCTURE_PROP_STATS);
+  assert.deepEqual(ids.sort(), [
+    'brokenPylon',
+    'collapsedSpan',
+    'damSegment',
+    'deadBillboardFrame',
+    'fallenDeckSlab',
+    'megastructureRib',
+    'ruinedWallCorner',
+    'signBoneyardHeap',
+  ]);
+
+  const tris = [];
+  for (const id of ids) {
+    const mesh = lib.props[id]?.parts?.body?.mesh;
+    assert.ok(mesh && mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id}: invalid tri count`);
+    tris.push(mesh.triangleCount);
+    assert.ok(PROP_SPECS[id], `${id}: missing PROP_SPECS entry`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id}: must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id}: must keep 1.0x scale with no building glow`);
+  }
+  tris.sort((a, b) => a - b);
+  const medianTris = tris[Math.floor(tris.length / 2)];
+  assert.ok(medianTris <= 350, `Expected ruins median tris near ~232, got ${medianTris} (${tris.join(', ')})`);
+
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES.has('megastructureRib'));
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES.has('fallenDeckSlab'));
+  assert.ok(WAVE7_LIGHT_EMITTERS.megastructureRib, 'megastructureRib must expose surviving light row emitter');
+
+  for (const deadId of ['deadBillboardFrame', 'signBoneyardHeap']) {
+    const mounts = PROP_SIGNAGE_MOUNTS[deadId];
+    assert.ok(Array.isArray(mounts) && mounts.length >= 1, `${deadId}: expected dead sign mount`);
+    assert.equal(mounts[0].dead, true, `${deadId}: mount must be flagged dead`);
+    const quads = collectVisibleSignageQuads({
+      staticProps: [{ type: deadId, x: 100, y: 0, z: 100, yaw: 0, scale: 1 }],
+      camTargetX: 100,
+      camTargetZ: 100,
+      ignoreFog: true,
+    });
+    assert.equal(quads.length, mounts.length, `${deadId}: dead sign mount must emit quad`);
+    assert.equal(quads[0].emissive, 0, `${deadId}: dead sign quad must be unlit (emissive=0)`);
+    assert.equal(quads[0].glitchAmt, 0, `${deadId}: a dead sign quad must not glitch (#77)`);
+  }
+  // signage.frag reads an emissive of exactly 0 as no glow, so a dead mount writes nothing to the
+  // emissive target (no bloom) instead of the 0.25 floor live signs get (#77).
+  const signageFrag = fs.readFileSync('src/engine/shaders/signage.frag', 'utf8');
+  assert.match(signageFrag, /float emBoost = vFlags\.y <= 0\.0 \? 0\.0 : max\(0\.25, vFlags\.y\);/);
+
+  const fortifiedRuinKit = RULE_OBJECTIVE_KITS.find((k) => k.id === 'rule_fortified_ruin');
+  assert.equal(fortifiedRuinKit?.nucleus.propType, 'megastructureRib');
+});
+
+test('Wave 7 crossing hardware (#71): 6 prop models, crossing-plate mounts, causeway/tunnel placement & intact pathing', async () => {
+  const { CROSSING_HARDWARE_PROP_STATS } = await import('../src/assets/wave7/crossingHardware.js');
+  const { PROP_SIGNAGE_MOUNTS } = await import('../src/engine/render/signagePass.js');
+  const { Pathfinder } = await import('../src/game/pathfinding.js');
+  const lib = buildCpuModels();
+  const ids = Object.keys(CROSSING_HARDWARE_PROP_STATS);
+  assert.deepEqual(ids.sort(), [
+    'causewayCulvert',
+    'interchangeRamp',
+    'reflectorPostRow',
+    'roofedTunnelPortal',
+    'viaductDeck',
+    'viaductPier',
+  ]);
+
+  const tris = [];
+  for (const id of ids) {
+    const mesh = lib.props[id]?.parts?.body?.mesh;
+    assert.ok(mesh && mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id}: invalid tri count`);
+    tris.push(mesh.triangleCount);
+    assert.ok(PROP_SPECS[id], `${id}: missing PROP_SPECS entry`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id}: must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id}: must keep 1.0x scale with no building glow`);
+  }
+  tris.sort((a, b) => a - b);
+  const medianTris = tris[Math.floor(tris.length / 2)];
+  assert.ok(
+    medianTris <= 350,
+    `Expected crossing hardware median tris near ~232, got ${medianTris} (${tris.join(', ')})`
+  );
+
+  for (const passableId of [
+    'viaductDeck',
+    'roofedTunnelPortal',
+    'causewayCulvert',
+    'interchangeRamp',
+    'reflectorPostRow',
+  ]) {
+    assert.ok(WAVE7_PASSABLE_PROP_TYPES.has(passableId), `${passableId}: must be passable`);
+  }
+  assert.equal(WAVE7_PASSABLE_PROP_TYPES.has('viaductPier'), false, 'viaductPier must remain non-passable off-lane');
+
+  for (const signedId of [
+    'bridgeSuspensionPylon',
+    'viaductPier',
+    'viaductDeck',
+    'roofedTunnelPortal',
+    'causewayCulvert',
+  ]) {
+    const mounts = PROP_SIGNAGE_MOUNTS[signedId];
+    assert.ok(Array.isArray(mounts) && mounts.length >= 1, `${signedId}: expected crossing-plate sign mount`);
+  }
+
+  // Each half runs on a map that has the crossing at its played seed: tunnel portals on orbital_graveyard,
+  // causeway culverts on rustbasin (orbital_graveyard has no causeway). Both keep the spawns A* connected.
+  const { resolveMapSeed } = await import('../src/game/mapGen.js');
+  for (const [mapId, type] of [
+    ['orbital_graveyard', 'roofedTunnelPortal'],
+    ['rustbasin', 'causewayCulvert'],
+  ]) {
+    const sim = new Simulation({ mapId, enableAI: false, seed: resolveMapSeed(mapId) });
+    const placed = sim.destructibleProps.filter((p) => p.type === type);
+    assert.ok(placed.length >= 1, `Expected ${type} on ${mapId} at its played seed`);
+    for (const p of placed) {
+      assert.equal(p.blocksPath, false, `${mapId}: ${p.type} must not block unit pathing over/under crossings`);
+      assert.equal(p.blockedTiles.length, 0, `${mapId}: ${p.type} must have empty blockedTiles`);
+    }
+    const pf = new Pathfinder(sim.map);
+    pf.updatePropObstacles(sim.destructibleProps);
+    const [a, b] = sim.map.spawns;
+    const path = pf.findPath(a.tx, a.tz, b.tx, b.tz);
+    assert.ok(path.length >= 2, `${mapId}: crossings with Wave 7 hardware must keep the spawns A* connected`);
+  }
+});
+
+test('Wave 7 settlement (#72): 8 prop models, median tri budget, light emitters, sign mounts & shrineGate passability', async () => {
+  const { SETTLEMENT_PROP_STATS } = await import('../src/assets/wave7/settlement.js');
+  const { PROP_SIGNAGE_MOUNTS } = await import('../src/engine/render/signagePass.js');
+  const lib = buildCpuModels();
+  const ids = Object.keys(SETTLEMENT_PROP_STATS);
+  assert.deepEqual(ids.sort(), [
+    'frontierBrazier',
+    'frontierGreenhouseTunnel',
+    'marketStall',
+    'shantyHutA',
+    'shantyHutB',
+    'shrineGate',
+    'stringLightPole',
+    'waterCollector',
+  ]);
+
+  const tris = [];
+  for (const id of ids) {
+    const mesh = lib.props[id]?.parts?.body?.mesh;
+    assert.ok(mesh && mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id}: invalid tri count`);
+    tris.push(mesh.triangleCount);
+    assert.ok(PROP_SPECS[id], `${id}: missing PROP_SPECS entry`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id}: must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id}: must keep 1.0x scale with no building glow`);
+  }
+  tris.sort((a, b) => a - b);
+  const medianTris = tris[Math.floor(tris.length / 2)];
+  assert.ok(medianTris <= 350, `Expected settlement median tris near ~232, got ${medianTris} (${tris.join(', ')})`);
+
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES.has('shrineGate'), 'shrineGate must be passable');
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has('stringLightPole'));
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has('frontierBrazier'));
+  assert.ok(NON_SHADOW_PROP_TYPES.has('stringLightPole'));
+  assert.ok(NON_SHADOW_PROP_TYPES.has('frontierBrazier'));
+
+  for (const litId of [
+    'shantyHutA',
+    'shantyHutB',
+    'marketStall',
+    'stringLightPole',
+    'frontierGreenhouseTunnel',
+    'frontierBrazier',
+    'shrineGate',
+  ]) {
+    assert.ok(WAVE7_LIGHT_EMITTERS[litId], `${litId}: expected entry in WAVE7_LIGHT_EMITTERS`);
+  }
+  assert.equal(WAVE7_LIGHT_EMITTERS.waterCollector, undefined, 'waterCollector must stay unlit');
+  assert.ok(PROP_SIGNAGE_MOUNTS.marketStall?.length >= 1, 'marketStall must have sign mount');
+  assert.ok(PROP_SIGNAGE_MOUNTS.shrineGate?.length >= 1, 'shrineGate must have sign mount');
+
+  // Verify overall median triangle count across all 22 Stage 3B-2 Wave 7 props stays near ~232
+  const all22Ids = [
+    'megastructureRib',
+    'collapsedSpan',
+    'fallenDeckSlab',
+    'damSegment',
+    'deadBillboardFrame',
+    'signBoneyardHeap',
+    'ruinedWallCorner',
+    'brokenPylon',
+    'viaductPier',
+    'viaductDeck',
+    'roofedTunnelPortal',
+    'causewayCulvert',
+    'interchangeRamp',
+    'reflectorPostRow',
+    ...ids,
+  ];
+  const allTris = all22Ids.map((id) => lib.props[id].parts.body.mesh.triangleCount).sort((a, b) => a - b);
+  const overallMedian = allTris[Math.floor(allTris.length / 2)];
+  assert.ok(overallMedian <= 320, `Expected Stage 3B-2 overall median <= 320, got ${overallMedian}`);
+});
+
+test('Wave 7 border and security props (#73): finite geometry, triangle budget, light emitters, and offLane non-building specs', () => {
+  const lib = buildCpuModels();
+  const ids = ['borderWallSegment', 'searchlightWatchtower', 'securityBarrierArm', 'chevronPostRow', 'tankTrapCluster'];
+
+  const triCounts = [];
+  for (const id of ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts?.body?.mesh, `Missing border/security prop model: ${id}`);
+    const mesh = model.parts.body.mesh;
+    assertAllFinite(mesh.vertices, `wave7.borderSecurity.${id}.vertices`);
+    assert.ok(mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id} tris out of bounds (${mesh.triangleCount})`);
+    triCounts.push(mesh.triangleCount);
+
+    assert.ok(WAVE7_CITY_PROP_STATS[id], `Missing WAVE7_CITY_PROP_STATS for ${id}`);
+    assert.ok(PROP_SPECS[id], `Missing PROP_SPECS for ${id}`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id} must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.ok(NON_BUILDING_PROP_TYPES.has(id), `${id} must be in NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id} must not be classified as a city building`);
+  }
+
+  triCounts.sort((a, b) => a - b);
+  const median = triCounts[Math.floor(triCounts.length / 2)];
+  assert.ok(median <= 400, `Border/security median triangle count too high: ${median}`);
+
+  assert.ok(WAVE7_PASSABLE_PROP_TYPES.has('chevronPostRow'), 'chevronPostRow must be passable');
+  assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has('chevronPostRow'), 'chevronPostRow must be non-shadow');
+  assert.ok(NON_SHADOW_PROP_TYPES.has('chevronPostRow'), 'chevronPostRow must be in NON_SHADOW_PROP_TYPES');
+
+  assert.equal(WAVE7_PASSABLE_PROP_TYPES.has('borderWallSegment'), false, 'borderWallSegment blocks off-lane movement');
+  assert.equal(WAVE7_PASSABLE_PROP_TYPES.has('tankTrapCluster'), false, 'tankTrapCluster blocks off-lane movement');
+
+  for (const litId of ['searchlightWatchtower', 'securityBarrierArm']) {
+    const emitter = WAVE7_LIGHT_EMITTERS[litId];
+    assert.ok(emitter && emitter.rad > 0 && emitter.intensity > 0, `Expected light emitter for ${litId}`);
+  }
+});
+
+test('Wave 7 natural variety props (#74): strictly unlit, non-building nature specs, passable/non-shadow scrub, and triangle budget', () => {
+  const lib = buildCpuModels();
+  const ids = [
+    'deadTree',
+    'stumpCluster',
+    'boulderField',
+    'rockSpire',
+    'reedBed',
+    'dryGrassTuft',
+    'thornScrub',
+    'marshFungus',
+  ];
+  const passableExpected = new Set(['reedBed', 'dryGrassTuft', 'thornScrub', 'marshFungus']);
+  const triCounts = [];
+
+  for (const id of ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts?.body?.mesh, `Missing natural variety prop model: ${id}`);
+    const mesh = model.parts.body.mesh;
+    assertAllFinite(mesh.vertices, `wave7.naturalVariety.${id}.vertices`);
+    assert.ok(mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id} tris out of bounds (${mesh.triangleCount})`);
+    triCounts.push(mesh.triangleCount);
+
+    // Verify every vertex is strictly unlit (emissive === 0 at offset +11 in 14-float stride)
+    for (let v = 0; v < mesh.vertexCount; v++) {
+      assert.equal(mesh.vertices[v * 14 + 11], 0, `${id} vertex ${v} must be strictly unlit (emissive === 0)`);
+    }
+
+    assert.equal(WAVE7_LIGHT_EMITTERS[id], undefined, `${id} must carry zero WAVE7_LIGHT_EMITTERS entries`);
+    assert.equal(WAVE7_CITY_PROP_STATS[id]?.kind, 'nature', `${id} must have kind: 'nature'`);
+    assert.ok(PROP_SPECS[id], `Missing PROP_SPECS for ${id}`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id} must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.ok(NON_BUILDING_PROP_TYPES.has(id), `${id} must be in NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id} must not be classified as a city building`);
+
+    if (passableExpected.has(id)) {
+      assert.ok(WAVE7_PASSABLE_PROP_TYPES.has(id), `${id} must be passable`);
+      assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has(id), `${id} must be non-shadow`);
+      assert.ok(NON_SHADOW_PROP_TYPES.has(id), `${id} must be in NON_SHADOW_PROP_TYPES`);
+    } else {
+      assert.equal(WAVE7_PASSABLE_PROP_TYPES.has(id), false, `${id} should remain a solid natural obstacle`);
+    }
+  }
+
+  triCounts.sort((a, b) => a - b);
+  const median = triCounts[Math.floor(triCounts.length / 2)];
+  assert.ok(median <= 350, `Natural variety median triangle count too high: ${median}`);
+});
+
+test('Wave 7 ground clutter and ambient movers (#75): passable, non-shadow, non-building, zero pathing/buildable impact, and triangle budget', () => {
+  const lib = buildCpuModels();
+  const ids = [
+    'barrelCluster',
+    'tyreStack',
+    'coneRow',
+    'cableSpool',
+    'palletStack',
+    'tarpedCargo',
+    'scavengerDroneFlock',
+    'frontierHaulTruck',
+    'dustDevilVortex',
+    'ashMothSwarm',
+  ];
+  const triCounts = [];
+
+  for (const id of ids) {
+    const model = lib.props?.[id];
+    assert.ok(model && model.parts?.body?.mesh, `Missing ground clutter/mover model: ${id}`);
+    const mesh = model.parts.body.mesh;
+    assertAllFinite(mesh.vertices, `wave7.groundClutter.${id}.vertices`);
+    assert.ok(mesh.triangleCount > 0 && mesh.triangleCount <= 2308, `${id} tris out of bounds (${mesh.triangleCount})`);
+    triCounts.push(mesh.triangleCount);
+
+    assert.ok(WAVE7_CITY_PROP_STATS[id], `Missing WAVE7_CITY_PROP_STATS for ${id}`);
+    assert.ok(PROP_SPECS[id], `Missing PROP_SPECS for ${id}`);
+    assert.ok(WAVE7_PASSABLE_PROP_TYPES.has(id), `${id} must be in WAVE7_PASSABLE_PROP_TYPES`);
+    assert.ok(WAVE7_NON_SHADOW_PROP_TYPES.has(id), `${id} must be in WAVE7_NON_SHADOW_PROP_TYPES`);
+    assert.ok(NON_SHADOW_PROP_TYPES.has(id), `${id} must be in NON_SHADOW_PROP_TYPES`);
+    assert.ok(WAVE7_NON_BUILDING_PROP_TYPES.has(id), `${id} must be in WAVE7_NON_BUILDING_PROP_TYPES`);
+    assert.ok(NON_BUILDING_PROP_TYPES.has(id), `${id} must be in NON_BUILDING_PROP_TYPES`);
+    assert.equal(isCityBuildingProp(id), false, `${id} must not be classified as a city building`);
+  }
+
+  triCounts.sort((a, b) => a - b);
+  const median = triCounts[Math.floor(triCounts.length / 2)];
+  assert.ok(median <= 350, `Ground clutter median triangle count too high: ${median}`);
+
+  // Verify clutter & ambient movers never block unit pathing or buildable land when initialized in Simulation
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const basePropGridSum = sim.pathfinder.propGrid.reduce((acc, v) => acc + v, 0);
+  const extraClutter = ids.map((type, idx) => ({
+    id: 990000 + idx,
+    type,
+    x: 40 + idx * 4,
+    y: sim.map.getHeightAtWorld(40 + idx * 4, 40),
+    z: 40,
+    yaw: 0,
+    scale: 1,
+    stage: 'clutter_test',
+  }));
+  sim.map.props.push(...extraClutter);
+  sim._initDestructibleProps();
+  const afterPropGridSum = sim.pathfinder.propGrid.reduce((acc, v) => acc + v, 0);
+  assert.equal(afterPropGridSum, basePropGridSum, 'Clutter and ambient movers must not change pathfinder propGrid');
+  for (const cp of extraClutter) {
+    assert.equal(cp.blocksPath, false, `${cp.type} must have blocksPath === false`);
+    assert.equal(cp.blockedTiles.length, 0, `${cp.type} must have empty blockedTiles`);
+  }
 });
 
 test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preservation, callsign parity & doctrine sync', () => {
