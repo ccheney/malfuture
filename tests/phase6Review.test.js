@@ -1,0 +1,825 @@
+// Phase 6 review fixes (#103 to #111): skip guard, HUD inert and live title, intro decision order, multiplayer
+// hold and command queue, stinger hand-over, continuous glide and frame footprint, wave and day-start grade.
+// Everything here runs on small hand-made inputs; per-preset measurements are taken elsewhere.
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { TILE_SIZE } from '../src/engine/math.js';
+import { CAMERA_DEFAULTS } from '../src/engine/camera.js';
+import {
+  INTRO_GLIDE_END_SEC,
+  INTRO_GLIDE_START_SEC,
+  buildMatchIntroPath,
+  computeFrameFootprint,
+  frameExcludesPoints,
+  sampleCameraPath,
+} from '../src/engine/cameraPath.js';
+import {
+  INTRO_GRADE_HOLD_END_SEC,
+  INTRO_GRADE_RELEASE_END_SEC,
+  INTRO_WAVE_END_SEC,
+  INTRO_WAVE_START_SEC,
+  MATCH_INTRO_DURATION_SEC,
+  gradeIntroNight,
+  introDayGradeAt,
+  introWaveAt,
+  introWaveRoadDistance,
+  packIntroWavePath,
+} from '../src/engine/introTimeline.js';
+import {
+  MATCH_INTRO_HANDOVER_CLASS,
+  MATCH_INTRO_HUD_IDS,
+  createMatchIntroOverlay,
+  installMatchIntroSkipGuard,
+  isIntroSkipKey,
+  setMatchIntroHudInert,
+} from '../src/ui/matchIntro.js';
+import {
+  MatchIntroSession,
+  advanceHeldSimulation,
+  isSimClockHeld,
+  nextTrackedZoomHeight,
+  shouldPlayMatchIntro,
+} from '../src/ui/introSettings.js';
+import { INTRO_GUEST_RELEASE_GRACE_MS, INTRO_SYNC_TIMEOUT_MS, NetSession } from '../src/net/netSync.js';
+import { MAP_INTRO_STINGERS, MusicEngine, SOUNDTRACK_CATALOG, TRACK_MAP } from '../src/engine/music.js';
+import { TOUR_MAP_MAX_PLACES } from '../src/net/webmcp.js';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+
+// ---------------------------------------------------------------------------
+// Small DOM stand-ins (Node has EventTarget and Event, not a document)
+// ---------------------------------------------------------------------------
+
+function makeEvent(type, props = {}) {
+  const e = new Event(type, { cancelable: true, bubbles: true });
+  for (const [k, v] of Object.entries(props)) Object.defineProperty(e, k, { value: v });
+  return e;
+}
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add: (...n) => n.forEach((x) => set.add(x)),
+    remove: (...n) => n.forEach((x) => set.delete(x)),
+    contains: (n) => set.has(n),
+    toggle: (n, force) => {
+      const on = force === undefined ? !set.has(n) : Boolean(force);
+      if (on) set.add(n);
+      else set.delete(n);
+      return on;
+    },
+  };
+}
+
+function makeEl(tag = 'div') {
+  const attrs = {};
+  const el = {
+    tagName: String(tag).toUpperCase(),
+    id: '',
+    className: '',
+    hidden: false,
+    textContent: '',
+    inert: false,
+    offsetWidth: 0,
+    children: [],
+    parentNode: null,
+    style: { opacity: '', backgroundColor: '', setProperty() {}, removeProperty() {} },
+    classList: makeClassList(),
+    attributes: attrs,
+    setAttribute: (k, v) => {
+      attrs[k] = String(v);
+    },
+    removeAttribute: (k) => {
+      delete attrs[k];
+    },
+    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+    appendChild(child) {
+      child.parentNode = el;
+      el.children.push(child);
+      return child;
+    },
+    removeChild(child) {
+      el.children = el.children.filter((c) => c !== child);
+      child.parentNode = null;
+      return child;
+    },
+  };
+  return el;
+}
+
+function makeDoc() {
+  const body = makeEl('body');
+  const app = makeEl('div');
+  app.id = 'app';
+  const hud = new Map(MATCH_INTRO_HUD_IDS.map((id) => [id, Object.assign(makeEl('div'), { id })]));
+  const doc = {
+    body,
+    createElement: (t) => makeEl(t),
+    getElementById: (id) => (id === 'app' ? app : hud.get(id) || null),
+  };
+  app.ownerDocument = doc;
+  return { doc, app, body, hud };
+}
+
+// ---------------------------------------------------------------------------
+// #107 / review item 2: the input that skips the intro does nothing else
+// ---------------------------------------------------------------------------
+
+test('Skip guard: Space, a click and the wheel each end the intro and reach nothing behind it (#107)', () => {
+  const win = new EventTarget();
+  let clock = 0;
+  let locked = true;
+  let skips = 0;
+  const reached = [];
+  installMatchIntroSkipGuard(win, {
+    isSwallowing: () => locked,
+    canSkip: () => true,
+    onSkip: () => {
+      skips++;
+      locked = false; // the intro hands over synchronously
+    },
+    now: () => clock,
+  });
+  // The game's own listeners: bubble phase on window, registered after the guard (as in main.ts)
+  for (const type of ['keydown', 'keyup', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'wheel']) {
+    win.addEventListener(type, (e) => reached.push(`${type}:${e.code ?? ''}`));
+  }
+  // An earlier-registered capture listener on window still runs (unlockAudio in main.ts); it is harmless
+  const space = makeEvent('keydown', { key: ' ', code: 'Space' });
+  win.dispatchEvent(space);
+  assert.equal(skips, 1, 'Space skips');
+  assert.equal(space.defaultPrevented, true);
+  win.dispatchEvent(makeEvent('keydown', { key: ' ', code: 'Space', repeat: true }));
+  win.dispatchEvent(makeEvent('keyup', { key: ' ', code: 'Space' }));
+  assert.deepEqual(reached, [], 'neither the Space press, its repeat nor its release reaches the game (no pause)');
+
+  // Next key after the gesture passes through normally
+  win.dispatchEvent(makeEvent('keydown', { key: 'a', code: 'KeyA' }));
+  assert.deepEqual(reached, ['keydown:KeyA']);
+  reached.length = 0;
+
+  // Click on a hidden HUD button: the whole pointer gesture is swallowed
+  locked = true;
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    clock += 20;
+    win.dispatchEvent(makeEvent(type));
+  }
+  assert.equal(skips, 2, 'a click skips once');
+  assert.deepEqual(reached, [], 'no part of the skipping click reaches the HUD');
+  clock += 50;
+  win.dispatchEvent(makeEvent('click'));
+  assert.deepEqual(reached, ['click:'], 'a later click is a normal click');
+  reached.length = 0;
+
+  // Wheel: the first tick skips, the trailing ticks of the same scroll are swallowed (no zoom)
+  locked = true;
+  for (let i = 0; i < 6; i++) {
+    clock += 30;
+    win.dispatchEvent(makeEvent('wheel', { deltaY: 100 }));
+  }
+  assert.equal(skips, 3);
+  assert.deepEqual(reached, [], 'no wheel tick of the skipping scroll zooms the camera');
+  clock += 1000;
+  win.dispatchEvent(makeEvent('wheel', { deltaY: 100 }));
+  assert.deepEqual(reached, ['wheel:'], 'a wheel tick after the scroll has settled zooms normally');
+});
+
+test('Skip guard: bare modifiers and key repeat never skip; nothing is swallowed once input unlocks (#107)', () => {
+  const win = new EventTarget();
+  let locked = true;
+  let skips = 0;
+  const reached = [];
+  installMatchIntroSkipGuard(win, {
+    isSwallowing: () => locked,
+    canSkip: () => true,
+    onSkip: () => {
+      skips++;
+      locked = false;
+    },
+    now: () => 0,
+  });
+  win.addEventListener('keydown', (e) => reached.push(e.key));
+  for (const key of ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']) {
+    win.dispatchEvent(makeEvent('keydown', { key, code: key }));
+  }
+  win.dispatchEvent(makeEvent('keydown', { key: 'x', code: 'KeyX', repeat: true }));
+  assert.equal(skips, 0);
+  assert.deepEqual(reached, [], 'held while the HUD is hidden, but not a skip');
+  assert.equal(isIntroSkipKey({ key: 'Shift' }), false);
+  assert.equal(isIntroSkipKey({ key: 'Escape' }), true);
+
+  locked = false;
+  win.dispatchEvent(makeEvent('keydown', { key: 'Shift', code: 'ShiftLeft' }));
+  assert.deepEqual(reached, ['Shift'], 'after hand-over the guard passes everything through');
+});
+
+test('Saved zoom: the frame the intro ends in, and scripted moves, are never recorded as a player zoom (#103)', () => {
+  // Baseline is null right after the intro (or a tour) ends: that frame only re-baselines
+  assert.equal(nextTrackedZoomHeight(null, 48), null);
+  assert.equal(nextTrackedZoomHeight(48, 48.1), null, 'jitter under the threshold is ignored');
+  assert.equal(nextTrackedZoomHeight(48, 33.6), 33.6, 'a real player zoom is tracked');
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  assert.ok(mainSrc.includes('nextTrackedZoomHeight(zoomTrackerBaseline'), 'main.ts uses the tracked-zoom step');
+  assert.ok(/zoomTrackerIdle =[\s\S]{0,200}cameraTourPath/.test(mainSrc), 'a tour is excluded from the zoom tracker');
+});
+
+// ---------------------------------------------------------------------------
+// Review items 13 and 17: HUD inert while hidden, hand-over-only transition, live title
+// ---------------------------------------------------------------------------
+
+test('Overlay: HUD is inert while the intro hides it; only a natural hand-over carries the fade class (#105)', () => {
+  const { doc, app, body, hud } = makeDoc();
+  const overlay = createMatchIntroOverlay(app);
+
+  overlay.showLetterbox();
+  for (const el of hud.values()) assert.equal(el.inert, true, `${el.id} is inert during the intro`);
+
+  overlay.skipImmediate();
+  for (const el of hud.values()) assert.equal(el.inert, false, `${el.id} is live again after a skip`);
+  assert.equal(body.classList.contains(MATCH_INTRO_HANDOVER_CLASS), false, 'a skip shows the HUD with no fade');
+
+  overlay.showLetterbox();
+  overlay.retractLetterboxAndShowHud();
+  for (const el of hud.values()) assert.equal(el.inert, false);
+  assert.equal(body.classList.contains(MATCH_INTRO_HANDOVER_CLASS), true, 'natural hand-over fades the HUD in');
+  overlay.reset();
+  assert.equal(body.classList.contains(MATCH_INTRO_HANDOVER_CLASS), false);
+  assert.equal(setMatchIntroHudInert(doc, false), MATCH_INTRO_HUD_IDS.length);
+  overlay.dispose();
+
+  const css = fs.readFileSync(path.join(ROOT, 'styles/hud/matchIntro.css'), 'utf8');
+  const unscoped = /(^|\n)#top-left-hud,[\s\S]*?\{\s*transition/.test(css);
+  assert.equal(unscoped, false, 'no HUD transition outside the hand-over class');
+  assert.match(css, /body\.is-intro-handover #holo-comms-panel/);
+});
+
+test('Overlay: the title is announced through a polite live region and the root is not aria-hidden (#105)', () => {
+  const { app } = makeDoc();
+  const overlay = createMatchIntroOverlay(app);
+  assert.equal(overlay.root.getAttribute('aria-hidden'), null);
+  assert.equal(overlay.liveRegion.getAttribute('aria-live'), 'polite');
+  assert.equal(overlay.liveRegion.getAttribute('role'), 'status');
+  assert.ok(app.children.includes(overlay.liveRegion), 'the live region sits outside the hidden root');
+  overlay.showTitleCard({ mapName: 'Rustbasin Gulch', themeLine: 'Dust over the gantries.', accentColor: '#f5b841' });
+  assert.equal(overlay.liveRegion.textContent, 'Rustbasin Gulch. Dust over the gantries.');
+  overlay.dispose();
+});
+
+test('Overlay: a natural ending while the title is still up hides the root once the title fades', async () => {
+  const { app } = makeDoc();
+  const overlay = createMatchIntroOverlay(app);
+  overlay.showLetterbox();
+  overlay.showTitleCard({ mapName: 'Caldera', themeLine: '', accentColor: '#2cf6ff' });
+  overlay.retractLetterboxAndShowHud();
+  assert.equal(overlay.root.hidden, false);
+  await new Promise((r) => setTimeout(r, 2280 + 1050 + 60));
+  assert.equal(overlay.root.hidden, true);
+  assert.equal(overlay.root.classList.contains('is-retracting'), false);
+  overlay.dispose();
+});
+
+// ---------------------------------------------------------------------------
+// Review item 12: the mode decides first; reduced motion only changes how a due intro is shown
+// ---------------------------------------------------------------------------
+
+test('Intro decision: "never" and an already visited map win over reduced motion (#107)', () => {
+  const visited = { matchIntroMode: 'first_visit', visitedMapIds: ['rustbasin'] };
+  assert.deepEqual(shouldPlayMatchIntro({ mapId: 'rustbasin', settings: visited, reducedMotion: true }), {
+    play: false,
+    reason: 'already_visited',
+  });
+  assert.deepEqual(
+    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: { matchIntroMode: 'never' }, reducedMotion: true }),
+    { play: false, reason: 'setting_never' }
+  );
+  assert.equal(
+    shouldPlayMatchIntro({ mapId: 'caldera', settings: visited, reducedMotion: true }).reason,
+    'reduced_motion',
+    'a due intro under reduced motion becomes the cut-and-fade title'
+  );
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  assert.ok(mainSrc.includes("const isReducedMotionIntro = introDecision.reason === 'reduced_motion';"));
+});
+
+// ---------------------------------------------------------------------------
+// #108: the hold that ships, the multiplayer command queue and the guest release
+// ---------------------------------------------------------------------------
+
+test('Hold: the frame loop and the step helper share one predicate (#108)', () => {
+  const session = new MatchIntroSession();
+  session.start({ playIntro: true, isMultiplayer: false, nowMs: 0 });
+  assert.equal(isSimClockHeld(session), true);
+  let steps = 0;
+  const sim = { step: () => steps++ };
+  assert.deepEqual(advanceHeldSimulation(session, sim, 0.2, 0.5, 0.05), { steppedTicks: 0, accumulator: 0 });
+  session.skip(1);
+  assert.equal(isSimClockHeld(session), false);
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  assert.ok(
+    /\} else if \(isSimClockHeld\(introSession\)\) \{\s*accumulator = 0;\s*\} else if \(netSession\.isGuest\(\)\)/.test(
+      mainSrc
+    ),
+    'the production branch holds host, guest and offline on the same predicate'
+  );
+  assert.equal(steps, 0);
+});
+
+function createMesh({ introTimeoutMs = 5000 } = {}) {
+  const guests = new Map();
+  const peers = new Map();
+  let failGuestSends = false;
+  const hostRoom = {
+    localPeerId: 'host-1',
+    peers,
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send(peerId, msg) {
+      guests.get(peerId)?.room.onMessage('host-1', msg);
+    },
+    broadcast(msg) {
+      for (const g of guests.values()) g.room.onMessage('host-1', msg);
+      return guests.size;
+    },
+    sendToHost: () => false,
+  };
+  const hostNet = new NetSession({ room: hostRoom, callsign: 'Host', introTimeoutMs });
+  hostNet.role = 'host';
+  hostNet.localTeam = 0;
+  hostNet.roomCode = 'MALF-HOLD';
+  hostNet._peerToSlot.set('host-1', 0);
+  hostNet.lobbyState = hostNet._buildInitialLobbyState({ playerCount: 2 });
+
+  const addGuest = (peerId) => {
+    const room = {
+      localPeerId: peerId,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'host-1', callsign: 'Host' }],
+      getStatus: () => ({ state: 'connected' }),
+      getRttMs: () => 10,
+      close() {},
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        if (failGuestSends) return false;
+        hostNet.room.onMessage(peerId, msg);
+        return true;
+      },
+    };
+    const g = new NetSession({ room, callsign: peerId, introTimeoutMs });
+    g.role = 'guest';
+    g.roomCode = 'MALF-HOLD';
+    guests.set(peerId, g);
+    peers.set(peerId, { peerId, callsign: peerId });
+    room.onPeerJoined({ peerId: 'host-1' });
+    return g;
+  };
+  return { hostNet, addGuest, setFailGuestSends: (v) => (failGuestSends = v) };
+}
+
+test('Multiplayer hold: a guest who skips and orders, and the host, change nothing until the start (#108)', () => {
+  const { hostNet, addGuest } = createMesh();
+  const guest = addGuest('guest-2');
+  const applied = [];
+  hostNet.onCommand = (team, cmd, payload) => applied.push({ team, cmd, payload });
+  const starts = [];
+  hostNet.onIntroStart = (p) => starts.push(['host', p.reason]);
+  guest.onIntroStart = (p) => starts.push(['guest', p.reason]);
+
+  hostNet.launchMatch();
+  assert.equal(hostNet.isIntroStarted(), false);
+
+  // Guest skips: ready message, then orders during the hold
+  assert.equal(guest.notifyIntroReady(), true);
+  assert.equal(guest.sendCommand('move', { unitIds: [1], x: 10, z: 12 }), true);
+  // Host's own command path through the session is held too
+  assert.equal(hostNet.sendCommand('move', { unitIds: [2], x: 4, z: 4 }), true);
+  assert.deepEqual(applied, [], 'nothing reaches the simulation during the hold');
+  assert.equal(starts.length, 0);
+
+  // Host finishes: start announced, held orders applied on the agreed start, in arrival order
+  assert.equal(hostNet.notifyIntroReady({ startTick: 0 }), true);
+  assert.deepEqual(starts, [
+    ['guest', 'all_ready'],
+    ['host', 'all_ready'],
+  ]);
+  assert.deepEqual(
+    applied.map((c) => [c.team, c.cmd]),
+    [
+      [1, 'move'],
+      [0, 'move'],
+    ]
+  );
+  // After the start, commands go straight through
+  assert.equal(guest.sendCommand('stop', { unitIds: [1] }), true);
+  assert.equal(applied.length, 3);
+  hostNet.leave();
+  guest.leave();
+});
+
+function dropIntroStart(hostNet) {
+  const broadcast = hostNet.room.broadcast.bind(hostNet.room);
+  hostNet.room.broadcast = (msg) => (msg && msg.t === 'intro_start' ? 0 : broadcast(msg));
+}
+
+test('Multiplayer hold: the guest leaves the hold on a timer, or on the first host snapshot (#108)', async () => {
+  assert.equal(INTRO_SYNC_TIMEOUT_MS, MATCH_INTRO_DURATION_SEC * 1000, 'the intro length is the timeout');
+
+  // Timer: the host never announces (its message is lost)
+  const a = createMesh({ introTimeoutMs: 20 });
+  const lonely = a.addGuest('guest-lost');
+  dropIntroStart(a.hostNet); // the announcement is lost on the wire
+  const released = [];
+  lonely.onIntroStart = (p) => released.push(p);
+  a.hostNet.launchMatch();
+  await new Promise((r) => setTimeout(r, 20 + INTRO_GUEST_RELEASE_GRACE_MS + 120));
+  assert.equal(released.length, 1);
+  assert.equal(released[0].reason, 'guest_timeout');
+  assert.equal(released[0].timedOut, true);
+  assert.equal(lonely.isIntroStarted(), true);
+  a.hostNet.leave();
+  lonely.leave();
+
+  // Snapshot: the host only broadcasts snapshots once its simulation runs
+  const b = createMesh({ introTimeoutMs: 60_000 });
+  const g = b.addGuest('guest-snap');
+  dropIntroStart(b.hostNet);
+  const viaSnap = [];
+  g.onIntroStart = (p) => viaSnap.push(p);
+  g.onSnapshot = () => viaSnap.push('snapshot');
+  b.hostNet.launchMatch();
+  g.room.onMessage('host-1', { t: 'snap', snap: { mapgenVersion: g.mapgenVersion, netSeq: 1, tick: 0 } });
+  assert.equal(viaSnap.length, 2);
+  assert.equal(viaSnap[0].reason, 'host_snapshot', 'released before the snapshot is applied');
+  assert.equal(viaSnap[1], 'snapshot');
+  b.hostNet.leave();
+  g.leave();
+});
+
+test('Multiplayer hold: a guest is marked ready only when its ready message was sent (#108)', () => {
+  const { hostNet, addGuest, setFailGuestSends } = createMesh();
+  const guest = addGuest('guest-flaky');
+  hostNet.launchMatch();
+  setFailGuestSends(true);
+  assert.equal(guest.notifyIntroReady(), false);
+  assert.equal(guest._introLocalReady, false, 'a failed send can be retried');
+  setFailGuestSends(false);
+  assert.equal(guest.notifyIntroReady(), true);
+  assert.equal(guest._introLocalReady, true);
+  assert.ok(hostNet._introReadyPeers.has('guest-flaky'));
+  hostNet.leave();
+  guest.leave();
+});
+
+test('Multiplayer start writes no simulation clock from the wire (#108)', () => {
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const handler = mainSrc.slice(mainSrc.indexOf('netSession.onIntroStart ='), mainSrc.indexOf('minimap = new'));
+  assert.equal(/sim\.tick\s*=/.test(handler), false);
+  assert.equal(/sim\.time\s*=/.test(handler), false);
+});
+
+// ---------------------------------------------------------------------------
+// #106: the stinger meets the track the music opens into; pad, preload, skip fade
+// ---------------------------------------------------------------------------
+
+function withMockAudio(fn, { failPlay = false } = {}) {
+  const prevAudio = globalThis.Audio;
+  const created = [];
+  globalThis.Audio = class MockAudio {
+    constructor() {
+      this.volume = 1;
+      this.currentTime = 0;
+      this.paused = true;
+      this.readyState = 4;
+      this.src = '';
+      this.loads = 0;
+      created.push(this);
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    load() {
+      this.loads++;
+    }
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      if (failPlay) return Promise.reject(new Error('blocked'));
+      this.paused = false;
+      return Promise.resolve();
+    }
+  };
+  try {
+    return fn(created);
+  } finally {
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
+}
+
+test('Stingers: every map opens at hand-over into the track its stinger was made for, at the same tempo (#106)', () => {
+  withMockAudio(() => {
+    const music = new MusicEngine();
+    music.unlock();
+    const ids = Object.keys(MAP_INTRO_STINGERS);
+    assert.equal(ids.length, 21);
+    let matched = 0;
+    for (const mapId of ids) {
+      const spec = MAP_INTRO_STINGERS[mapId];
+      const handOver = music.resolveIntroHandOverTrack(mapId);
+      assert.equal(handOver, spec.ambientTrack, `${mapId} hands over to its stinger's track`);
+      assert.equal(TRACK_MAP[handOver].bpm, spec.bpm, `${mapId} stinger tempo equals the hand-over track tempo`);
+
+      // The engine really opens that track, even with a theme pack set (which used to win the pool)
+      music.startIntroPad({ mapId, themeMusic: 'frontier_rust', factionId: 'ironbloom' });
+      const pad = music.getState().trackId;
+      assert.equal(pad, SOUNDTRACK_CATALOG.maps[mapId]?.beatless, `${mapId} pad is the map's beatless slot`);
+      assert.equal(TRACK_MAP[pad].beatless, true);
+      assert.equal(music.getState().mode, 'ambient', 'the pad is not a menu track');
+      music.openIntroAmbient({ mapId, themeMusic: 'frontier_rust', factionId: 'ironbloom' });
+      if (music.getState().trackId === spec.ambientTrack) matched++;
+    }
+    assert.equal(matched, 21, '21 of 21 maps reach their own stinger track at hand-over');
+  });
+});
+
+test('Stingers: tracks declared in two keys are the known owner question, and no others appear (#106)', () => {
+  const keysByTrack = new Map();
+  for (const spec of Object.values(MAP_INTRO_STINGERS)) {
+    if (!keysByTrack.has(spec.ambientTrack)) keysByTrack.set(spec.ambientTrack, new Set());
+    keysByTrack.get(spec.ambientTrack).add(spec.key);
+  }
+  const conflicts = [...keysByTrack.entries()]
+    .filter(([, keys]) => keys.size > 1)
+    .map(([id, keys]) => `${id}:${[...keys].sort().join('/')}`)
+    .sort();
+  // Tracks carry no measured key, so these two cannot be settled in code without new audio
+  assert.deepEqual(conflicts, ['dust-orbit:Am/Dm', 'vitrix-nocturne:Cm/Gm']);
+});
+
+test('Stingers: preloaded once, a failed play releases the duck, a skip fades, a natural end rings out (#106)', async () => {
+  await withMockAudio(async (created) => {
+    const music = new MusicEngine();
+    music.unlock();
+    music.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+    assert.equal(music.preloadIntroStinger('rustbasin'), true);
+    const stingerEl = created[created.length - 1];
+    assert.match(stingerEl.src, /intro-rustbasin\.mp3$/);
+    assert.equal(stingerEl.loads, 1);
+    assert.equal(stingerEl.preload, 'auto');
+    assert.equal(music.playIntroStinger('rustbasin'), true);
+    assert.equal(stingerEl.loads, 1, 'playing does not fetch the preloaded file again');
+    assert.equal(stingerEl.paused, false);
+
+    music.stopIntroStinger({ fadeSec: 0.1 });
+    assert.equal(stingerEl.paused, false, 'a skip fades rather than cuts');
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(stingerEl.paused, true);
+    assert.ok(stingerEl.volume < 0.05);
+  });
+
+  await withMockAudio(
+    async () => {
+      const music = new MusicEngine();
+      music.unlock();
+      music.setContext({ mode: 'ambient', mapId: 'caldera', factionId: 'ironbloom' });
+      music.playIntroStinger('caldera');
+      assert.equal(music.getState().voiceDucking, true);
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(music.getState().voiceDucking, false, 'a blocked play does not leave the music ducked');
+    },
+    { failPlay: true }
+  );
+
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const finish = mainSrc.slice(
+    mainSrc.indexOf('const finishMatchIntro ='),
+    mainSrc.indexOf('const completeMatchIntro =')
+  );
+  assert.ok(/if \(skipped\) \{\s*\/\/[^\n]*\n\s*music\.stopIntroStinger\(\{ fadeSec/.test(finish));
+  assert.ok(mainSrc.includes('music.preloadIntroStinger(mapId);'));
+});
+
+// ---------------------------------------------------------------------------
+// #104 / review items 8 and 9: one continuous glide, and other starts kept out of the frame
+// ---------------------------------------------------------------------------
+
+function handMadeTwoSpawnMap() {
+  // Player base south-west, enemy base north-east, a highway into the player's base through a district
+  const places = [
+    { id: 1, kind: 'base', tx: 30, tz: 160, name: 'Home Yard' },
+    { id: 2, kind: 'base', tx: 160, tz: 30, name: 'Enemy Yard' },
+    { id: 3, kind: 'district', tx: 62, tz: 128, name: 'Gantry Row' },
+    { id: 4, kind: 'junction', tx: 92, tz: 100, name: 'Four Ways' },
+  ];
+  const links = [
+    {
+      id: 1,
+      cls: 'highway',
+      from: 4,
+      to: 1,
+      path: [
+        [92, 100],
+        [80, 112],
+        [62, 128],
+        [46, 144],
+        [30, 160],
+      ],
+      crossings: [],
+      state: 'intact',
+    },
+    {
+      id: 2,
+      cls: 'highway',
+      from: 4,
+      to: 2,
+      path: [
+        [92, 100],
+        [126, 64],
+        [160, 30],
+      ],
+      crossings: [],
+      state: 'intact',
+    },
+  ];
+  const spawn = { x: 30.5 * TILE_SIZE, z: 160.5 * TILE_SIZE };
+  const enemy = { x: 160.5 * TILE_SIZE, z: 30.5 * TILE_SIZE };
+  return { worldGraph: { places, links }, spawn, enemy };
+}
+
+const DEFAULT_POSE = (spawn) => ({ x: spawn.x, z: spawn.z, height: CAMERA_DEFAULTS.defaultHeight, pitchDeg: 48 });
+
+test('Glide: one continuous move that only closes on the base, eased at the two ends, landmark first (#104)', () => {
+  const { worldGraph, spawn, enemy } = handMadeTwoSpawnMap();
+  const landmark = { x: 54 * TILE_SIZE, z: 150 * TILE_SIZE };
+  const path = buildMatchIntroPath(worldGraph, spawn, DEFAULT_POSE(spawn), {
+    landmark,
+    enemySpawns: [enemy],
+    aspect: 16 / 9,
+  });
+  const dt = 1 / 60;
+  let prevDist = Infinity;
+  let prevPose = sampleCameraPath(path, INTRO_GLIDE_START_SEC);
+  let minSpeed = Infinity;
+  let closestLandmarkT = 0;
+  let closestLandmarkD = Infinity;
+  for (let t = INTRO_GLIDE_START_SEC; t <= INTRO_GLIDE_END_SEC + 1e-9; t += dt) {
+    const p = sampleCameraPath(path, t);
+    const d = Math.hypot(p.x - spawn.x, p.z - spawn.z);
+    assert.ok(d <= prevDist + 0.5, `t=${t.toFixed(2)}: the camera never moves away from the base (${d} > ${prevDist})`);
+    prevDist = Math.min(prevDist, d);
+    const lmD = Math.hypot(p.x - landmark.x, p.z - landmark.z);
+    if (lmD < closestLandmarkD) {
+      closestLandmarkD = lmD;
+      closestLandmarkT = t;
+    }
+    if (t > INTRO_GLIDE_START_SEC + 0.5 && t < INTRO_GLIDE_END_SEC - 0.5) {
+      minSpeed = Math.min(minSpeed, Math.hypot(p.x - prevPose.x, p.z - prevPose.z, p.height - prevPose.height) / dt);
+    }
+    prevPose = p;
+  }
+  assert.ok(minSpeed > 0.5, `no rest stop in the middle of the glide (min speed ${minSpeed.toFixed(2)} u/s)`);
+  const startSpeed =
+    Math.hypot(
+      sampleCameraPath(path, INTRO_GLIDE_START_SEC + dt).x - sampleCameraPath(path, INTRO_GLIDE_START_SEC).x,
+      sampleCameraPath(path, INTRO_GLIDE_START_SEC + dt).z - sampleCameraPath(path, INTRO_GLIDE_START_SEC).z
+    ) / dt;
+  assert.ok(startSpeed < minSpeed, 'eased in at the start');
+  assert.ok(closestLandmarkT < INTRO_GLIDE_END_SEC - 1, 'the landmark is passed before the final approach');
+  const end = sampleCameraPath(path, MATCH_INTRO_DURATION_SEC);
+  assert.equal(end.x, spawn.x);
+  assert.equal(end.z, spawn.z);
+  assert.equal(end.height, CAMERA_DEFAULTS.defaultHeight);
+});
+
+test('Framing: the ground footprint of the frame never holds another start, at 16:9 and 21:9 (#27)', () => {
+  const { worldGraph, spawn, enemy } = handMadeTwoSpawnMap();
+  // Footprint sanity: the look-at point is inside the frame, and a wider screen sees more ground
+  const narrow = computeFrameFootprint(spawn.x, spawn.z, 102, { aspect: 16 / 9 });
+  const wide = computeFrameFootprint(spawn.x, spawn.z, 102, { aspect: 21 / 9 });
+  const width = (poly) => Math.hypot(poly[2][0] - poly[3][0], poly[2][1] - poly[3][1]);
+  assert.ok(width(wide) > width(narrow));
+  assert.equal(frameExcludesPoints(spawn.x, spawn.z, 102, [{ x: spawn.x, z: spawn.z }]), false);
+
+  // A closer rival start (78 tiles away) that the unfitted hold at maximum height would frame
+  const near = { x: 90.5 * TILE_SIZE, z: 110.5 * TILE_SIZE };
+  const nearGraph = {
+    places: [
+      { id: 1, kind: 'base', tx: 30, tz: 160, name: 'Home Yard' },
+      { id: 2, kind: 'base', tx: 90, tz: 110, name: 'Rival Yard' },
+    ],
+    links: [],
+  };
+  for (const [graph, rival] of [
+    [worldGraph, enemy],
+    [nearGraph, near],
+  ]) {
+    for (const aspect of [16 / 9, 21 / 9]) {
+      const path = buildMatchIntroPath(graph, spawn, DEFAULT_POSE(spawn), { enemySpawns: [rival], aspect });
+      for (let t = 0; t <= MATCH_INTRO_DURATION_SEC + 1e-9; t += 1 / 30) {
+        const p = sampleCameraPath(path, t);
+        assert.ok(
+          frameExcludesPoints(p.x, p.z, p.height, [rival], { aspect }),
+          `aspect ${aspect.toFixed(2)} t=${t.toFixed(2)}: the other start is outside the frame`
+        );
+      }
+    }
+  }
+  const nearPath = buildMatchIntroPath(nearGraph, spawn, DEFAULT_POSE(spawn), { enemySpawns: [near] });
+  const hold = nearPath.keyframes[0];
+  assert.equal(
+    frameExcludesPoints(hold.x, hold.z, CAMERA_DEFAULTS.maxHeight, [near], { margin: 4 * TILE_SIZE }),
+    false,
+    'without the footprint fit the hold would frame the rival start'
+  );
+  assert.ok(hold.height < CAMERA_DEFAULTS.maxHeight, 'the hold is lowered just enough to keep it out');
+});
+
+// ---------------------------------------------------------------------------
+// #104 / review item 10 and the owner's day-start decision: wave timing and shape, day-start grade
+// ---------------------------------------------------------------------------
+
+test('Wave: dark before 1 s, travels far to near along the road from 1 to 4 s, then settles (#104)', () => {
+  const road = [
+    [100, 100],
+    [100, 200],
+    [200, 200],
+  ];
+  const packed = packIntroWavePath(road);
+  assert.equal(packed.length, 200);
+  assert.ok(packed.count >= 2 && packed.count <= 8);
+  // Road distance follows the road, not a radius from its first point
+  assert.ok(Math.abs(introWaveRoadDistance(packed, 100, 150) - 50) < 1e-6);
+  assert.ok(Math.abs(introWaveRoadDistance(packed, 150, 205) - 150) < 1e-6);
+  const radial = Math.hypot(150 - 100, 205 - 100);
+  assert.ok(Math.abs(radial - 150) > 30, 'the road distance differs from the straight-line radius');
+
+  assert.ok(introWaveAt(0.5, 200).front < 0, 'nothing lit before the wave starts');
+  assert.equal(introWaveAt(INTRO_WAVE_START_SEC, 200).weight, 1);
+  const mid = introWaveAt(2.5, 200).front;
+  assert.ok(mid > 0 && mid < 200);
+  assert.ok(introWaveAt(INTRO_WAVE_END_SEC, 200).front >= 200, 'the front reaches the base by 4 s');
+  let prev = -Infinity;
+  for (let t = INTRO_WAVE_START_SEC; t <= INTRO_WAVE_END_SEC; t += 0.05) {
+    const f = introWaveAt(t, 200).front;
+    assert.ok(f >= prev);
+    prev = f;
+  }
+  assert.equal(introWaveAt(INTRO_WAVE_END_SEC + 1.01, 200).weight, 0);
+});
+
+test('Day-start grade: dark from the first frame, holds through the wave, releases with no step (#104)', () => {
+  assert.equal(introDayGradeAt(0, true), 1);
+  assert.equal(introDayGradeAt(INTRO_GRADE_HOLD_END_SEC, true), 1, 'held while the wave runs');
+  assert.ok(INTRO_GRADE_HOLD_END_SEC >= INTRO_WAVE_END_SEC);
+  assert.equal(introDayGradeAt(INTRO_GRADE_RELEASE_END_SEC, true), 0);
+  assert.ok(INTRO_GRADE_RELEASE_END_SEC <= MATCH_INTRO_DURATION_SEC, 'back to the map time of day by the end');
+  let prev = 1;
+  let maxStep = 0;
+  for (let t = 0; t <= MATCH_INTRO_DURATION_SEC; t += 1 / 60) {
+    const g = introDayGradeAt(t, true);
+    assert.ok(g <= prev + 1e-12, 'never darkens again once released');
+    maxStep = Math.max(maxStep, prev - g);
+    prev = g;
+  }
+  assert.ok(maxStep < 0.01, `no visible step between frames (largest ${maxStep.toFixed(4)})`);
+
+  // Skip, intro off, reconnect, loaded save, reduced motion: no grade
+  assert.equal(introDayGradeAt(2, false), 0);
+  // Night starts are unchanged; a released grade is exactly the normal look
+  assert.equal(gradeIntroNight(1, 0.3), 1);
+  assert.equal(gradeIntroNight(0.2, 0), 0.2);
+  assert.equal(gradeIntroNight(0, 1), 1);
+
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const finish = mainSrc.slice(
+    mainSrc.indexOf('const finishMatchIntro ='),
+    mainSrc.indexOf('const completeMatchIntro =')
+  );
+  assert.ok(finish.includes('renderer?.setIntroDayGrade?.(0);'), 'skip restores the look on the same frame');
+  const reset = mainSrc.slice(
+    mainSrc.indexOf('const resetMatchIntro ='),
+    mainSrc.indexOf('const resetMatchIntro =') + 600
+  );
+  assert.ok(reset.includes('renderer?.setIntroDayGrade?.(0);'), 'a new match or a loaded save clears the grade');
+  const restore = mainSrc.slice(mainSrc.indexOf('const restoreSavedPayload ='));
+  assert.ok(restore.slice(0, 3000).includes('resetMatchIntro();'), 'loading a save drops any intro state');
+  // Render only: the grade feeds the renderer's night blend and never the simulation
+  const lighting = fs.readFileSync(path.join(ROOT, 'src/engine/render/lighting.ts'), 'utf8');
+  assert.ok(lighting.includes('gradeIntroNight(night * night * (3 - 2 * night), this._introDayGrade)'));
+  assert.equal(/dayNight\.timeOfDay\s*=/.test(finish + reset), false);
+});
+
+// ---------------------------------------------------------------------------
+// #110: tour_map is capped
+// ---------------------------------------------------------------------------
+
+test('tour_map: at most six places per call, and the description says the path plays after the result (#110)', () => {
+  assert.equal(TOUR_MAP_MAX_PLACES, 6);
+  const src = fs.readFileSync(path.join(ROOT, 'src/net/webmcp.ts'), 'utf8');
+  assert.ok(src.includes('input.places.length > TOUR_MAP_MAX_PLACES'));
+  assert.ok(src.includes('Returns at once; the path then plays for the returned durationSec'));
+});
