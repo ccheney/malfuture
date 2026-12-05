@@ -144,6 +144,175 @@ export interface BuildShortfallResult {
   toastDetail: string;
 }
 
+interface OrderPathPoint {
+  x: number;
+  z: number;
+}
+
+interface OrderPathPointLike {
+  x?: number | null;
+  z?: number | null;
+  wx?: number | null;
+  wz?: number | null;
+}
+
+function toOrderPathPoint(p: OrderPathPointLike | null | undefined): OrderPathPoint | null {
+  const x = p?.x ?? p?.wx;
+  const z = p?.z ?? p?.wz;
+  return typeof x === 'number' && typeof z === 'number' ? { x, z } : null;
+}
+
+function findById(list: unknown, id: unknown): OrderPathPointLike | null {
+  if (id == null || !Array.isArray(list)) return null;
+  return (list.find((e) => e && e.id === id) as OrderPathPointLike | undefined) ?? null;
+}
+
+/**
+ * Where a unit is heading now, in each state that lets the player queue more orders behind it (see
+ * `BUSY_QUEUE_STATES` in `src/game/sim/commands.ts`): the move goal, the attack target, the crystal, the scrap field,
+ * or the drop-off building. `moveGoal` is read only in states whose every order sets it; elsewhere it can be left
+ * over from an earlier order. Returns null when the target is unknown or gone.
+ */
+export function getCurrentOrderTarget(u: Record<string, any>, sim?: Record<string, any> | null): OrderPathPoint | null {
+  switch (String(u.state || '')) {
+    case 'MOVING':
+    case 'ATTACK_MOVE':
+    case 'ENGINEER_ACTION':
+      return toOrderPathPoint(u.moveGoal);
+    case 'ATTACKING': {
+      const id = u.attackTargetId;
+      if (id == null) return null;
+      const target =
+        typeof sim?.findEntityById === 'function'
+          ? sim.findEntityById(id)
+          : (findById(sim?.units, id) ?? findById(sim?.buildings, id));
+      const point = toOrderPathPoint(target);
+      // The sim keeps chasing a target that slips into fog; the line must not follow it there.
+      if (
+        point &&
+        target?.kind !== 'building' &&
+        target?.team !== u.team &&
+        typeof sim?.fog?.isWorldVisible === 'function' &&
+        !sim.fog.isWorldVisible(point.x, point.z)
+      ) {
+        return null;
+      }
+      return point;
+    }
+    case 'ATTACK_PROP':
+      return toOrderPathPoint(findById(sim?.props, u.attackPropId));
+    case 'MOVE_TO_CRYSTAL':
+    case 'HARVESTING': {
+      const c = u.targetCrystal;
+      if (!c || typeof c.tx !== 'number' || typeof c.tz !== 'number') return null;
+      return toOrderPathPoint(
+        sim?.map?.tileToWorld?.(c.tx, c.tz) ?? { x: (c.tx + 0.5) * TILE_SIZE, z: (c.tz + 0.5) * TILE_SIZE }
+      );
+    }
+    case 'RETURN_REFINERY':
+    case 'UNLOADING':
+      return toOrderPathPoint(findById(sim?.buildings, u.targetRefineryId));
+    case 'MOVE_TO_SCRAP':
+    case 'GATHER_SCRAP':
+      return toOrderPathPoint(findById(sim?.scrapFields, u.targetScrapId));
+    case 'RETURN_SMELTER':
+    case 'UNLOAD_SCRAP':
+      return toOrderPathPoint(findById(sim?.buildings, u.targetSmelterId));
+    default:
+      return null;
+  }
+}
+
+/**
+ * World points of a selected unit's order path, in travel order, so each dashed leg starts where the previous one
+ * ends: the unit, where it is heading now (`getCurrentOrderTarget`), then each queued point. A patrol runs from the
+ * unit to the patrol point it is heading to, then round the loop back to that point. Returns no points when nothing
+ * is queued.
+ */
+export function getOrderPathPoints(u: Record<string, any>, sim?: Record<string, any> | null): OrderPathPoint[] {
+  const here = { x: u.wx ?? u.x ?? 0, z: u.wz ?? u.z ?? 0 };
+  const pts: OrderPathPoint[] = [];
+  const patrolPts =
+    Array.isArray(u.patrolPoints) && u.patrolPoints.length >= 2
+      ? u.patrolPoints
+      : Array.isArray(u.patrolPath) && u.patrolPath.length >= 2
+        ? u.patrolPath
+        : null;
+
+  if (patrolPts) {
+    const curIdx = u.patrolIndex ?? 0;
+    const curGoal = toOrderPathPoint(patrolPts[curIdx] || patrolPts[0]);
+    if (curGoal) pts.push(here, curGoal);
+    for (let i = 0; i < patrolPts.length; i++) {
+      const p = toOrderPathPoint(patrolPts[(curIdx + 1 + i) % patrolPts.length]);
+      if (p) pts.push(p);
+    }
+    return pts;
+  }
+
+  const rawQueue = u.waypoints || u.moveQueue || u.queuedOrders || u.queuedMoves || [];
+  const hasQueue = Array.isArray(rawQueue) && rawQueue.length > 0;
+  const state = String(u.state || '').toUpperCase();
+  const isPatrol = state === 'PATROL';
+  if (!hasQueue && !isPatrol) return pts;
+
+  pts.push(here);
+  const goal = getCurrentOrderTarget(u, sim);
+  if (goal) pts.push(goal);
+  const origin = isPatrol ? toOrderPathPoint(u.patrolOrigin) : null;
+  if (origin) pts.push(origin);
+  if (hasQueue) {
+    for (const wp of rawQueue) {
+      const p = toOrderPathPoint(wp);
+      if (p) pts.push(p);
+    }
+  }
+  return pts;
+}
+
+/**
+ * The build tab that lists what a building type produces: the Construction Yard builds structures, and each unit
+ * trainer (Droid Bay, War Foundry, Helipad) trains the units whose `trainer` it is. The default trainer per unit
+ * category matches the production lanes in `src/game/sim/production.ts`. Returns null for any other building.
+ */
+export function getProducerTab(buildingType: string): 'structures' | 'droids' | 'vehicles' | null {
+  if (buildingType === 'yard') return 'structures';
+  for (const def of Object.values(UNITS)) {
+    if (!def || (def.category !== 'droid' && def.category !== 'vehicle')) continue;
+    const trainer = def.trainer || (def.category === 'droid' ? 'droidbay' : 'factory');
+    if (trainer === buildingType) return def.category === 'droid' ? 'droids' : 'vehicles';
+  }
+  return null;
+}
+
+/**
+ * The build tab to open for a new selection: when the selection is only the local team's buildings and they all
+ * produce into the same tab, that tab. Otherwise null, and the open tab stays.
+ */
+export function getProducerTabForSelection(
+  selectedIds: ReadonlyArray<number>,
+  units: ReadonlyArray<Record<string, any> | null | undefined>,
+  buildings: ReadonlyArray<Record<string, any> | null | undefined>,
+  localTeam: number
+): 'structures' | 'droids' | 'vehicles' | null {
+  if (selectedIds.length === 0) return null;
+  const ids = new Set(selectedIds);
+  for (const u of units) {
+    if (u && ids.has(u.id)) return null;
+  }
+  let tab: 'structures' | 'droids' | 'vehicles' | null = null;
+  let found = 0;
+  for (const b of buildings) {
+    if (!b || !ids.has(b.id)) continue;
+    if (b.team !== localTeam) return null;
+    const bTab = getProducerTab(String(b.type || ''));
+    if (!bTab || (tab && tab !== bTab)) return null;
+    tab = bTab;
+    found++;
+  }
+  return found > 0 ? tab : null;
+}
+
 /**
  * Computes exact Vitrix & Alloy shortfalls for an unaffordable build card or toast.
  */
@@ -683,6 +852,7 @@ export class HUDController {
   _lastHudSimTick: number = -1;
   _lastHudUpdateMs: number = 0;
   _lastHudSelKey: string = '';
+  _lastProducerTabSelKey: string = '';
   _lastBuildInfoKey: string = '';
   _lastMapObjKey: string = '';
   _overlaySelectedSet: Set<number> = new Set();
@@ -1785,6 +1955,20 @@ export class HUDController {
     this._lastInspectorKey = '';
   }
 
+  /**
+   * Opens the build tab of a producer when the player selects it, such as Vehicles for a War Foundry. It acts once per
+   * new selection, so a tab the player picks while the building stays selected is kept.
+   */
+  _followSelectedProducerTab(sim: HudSimLike, uiState: Record<string, any>, localTeam: number): void {
+    const ids: number[] = Array.isArray(uiState.selectedIds) ? uiState.selectedIds : [];
+    const key = ids.join(',');
+    if (key === this._lastProducerTabSelKey) return;
+    this._lastProducerTabSelKey = key;
+    if (this.readOnlyMode || uiState.placement?.active) return;
+    const tab = getProducerTabForSelection(ids, sim.units || [], sim.buildings || [], localTeam);
+    if (tab && tab !== this.activeTab) this.setTab(tab);
+  }
+
   setTab(tab: string): void {
     this.activeTab = tab;
     for (const btn of document.querySelectorAll<HTMLElement>('.build-tab')) {
@@ -2107,6 +2291,7 @@ export class HUDController {
 
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const team = sim.teams?.[playerTeam] || sim.players?.[playerTeam] || {};
+    this._followSelectedProducerTab(sim, uiState, playerTeam);
 
     this._updateTacticalStrip(sim, uiState, musicState);
     this._updateCommanderPowers(sim, team, uiState);
@@ -4582,50 +4767,8 @@ export class HUDController {
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam || !selectedSet.has(u.id)) continue;
 
-      const ux = u.wx ?? u.x ?? 0;
       const uy = (u.wy ?? u.y ?? 0) + 0.35;
-      const uz = u.wz ?? u.z ?? 0;
-
-      const pts = [];
-      const patrolPts =
-        Array.isArray(u.patrolPoints) && u.patrolPoints.length >= 2
-          ? u.patrolPoints
-          : Array.isArray(u.patrolPath) && u.patrolPath.length >= 2
-            ? u.patrolPath
-            : null;
-
-      if (patrolPts) {
-        const curIdx = u.patrolIndex ?? 0;
-        const curGoal = patrolPts[curIdx] || patrolPts[0];
-        if (curGoal) {
-          pts.push({ x: ux, z: uz }, { x: curGoal.x ?? curGoal.wx, z: curGoal.z ?? curGoal.wz });
-        }
-        for (let i = 0; i < patrolPts.length; i++) {
-          const p = patrolPts[(curIdx + 1 + i) % patrolPts.length];
-          const px = p.x ?? p.wx;
-          const pz = p.z ?? p.wz;
-          if (px != null && pz != null) pts.push({ x: px, z: pz });
-        }
-      } else {
-        const rawQueue = u.waypoints || u.moveQueue || u.queuedOrders || u.queuedMoves || [];
-        const hasQueue = Array.isArray(rawQueue) && rawQueue.length > 0;
-        const isPatrol = String(u.state || '').toUpperCase() === 'PATROL';
-        if (!hasQueue && !isPatrol) continue;
-
-        pts.push({ x: ux, z: uz });
-        if (u.moveGoal && u.moveGoal.x != null && u.moveGoal.z != null) {
-          pts.push({ x: u.moveGoal.x, z: u.moveGoal.z });
-        }
-        if (isPatrol && u.patrolOrigin && u.patrolOrigin.x != null && u.patrolOrigin.z != null) {
-          pts.push({ x: u.patrolOrigin.x, z: u.patrolOrigin.z });
-        }
-        for (const wp of rawQueue) {
-          const wx = wp.x ?? wp.wx;
-          const wz = wp.z ?? wp.wz;
-          if (wx != null && wz != null) pts.push({ x: wx, z: wz });
-        }
-      }
-
+      const pts = getOrderPathPoints(u, sim as unknown as Record<string, any>);
       if (pts.length < 2) continue;
       const projected = [];
       for (const p of pts) {

@@ -28,7 +28,7 @@
   }
 
   .music-picker-btn {
-    width: 96px;
+    width: clamp(96px, calc(100vw - 1272px), 148px);
   }
 
   .tactical-dock .hudv2-squad-label {
