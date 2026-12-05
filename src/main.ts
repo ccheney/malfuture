@@ -47,7 +47,7 @@ import {
   type CameraGlideState,
 } from './engine/cameraGlide.js';
 import { createModelLibrary } from './assets/models.js';
-import { normalizeColorblindMode, setActiveColorblindMode, type ColorblindMode } from './assets/palette.js';
+import { normalizeColorblindMode, setActiveColorblindMode } from './assets/palette.js';
 import {
   SIM_DT,
   FACTIONS,
@@ -75,14 +75,12 @@ import { VersionMismatchError, versionRefusalMessage } from './game/versionRefus
 import {
   DEFAULT_KEYBINDS,
   InputController,
-  loadKeybindMap,
   normalizeKeybindMap,
   saveKeybindMap,
   type InputAudioLike,
   type InputCameraLike,
   type InputSimLike,
   type InputUiStateLike,
-  type KeybindMap,
 } from './game/input.js';
 import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.js';
 import { StorageManager } from './game/storageManager.js';
@@ -192,8 +190,6 @@ import {
 } from './dev/reviewMode.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from './game/types.js';
 import {
-  DEFAULT_MATCH_INTRO_MODE,
-  DEFAULT_RESET_CAMERA_AT_START,
   MatchIntroSession,
   advanceHeldSimulation,
   isSimClockHeld,
@@ -207,44 +203,8 @@ import {
   shouldPlayMatchIntro,
   shouldPlayOpeningGlide,
   type IntroCameraPose,
-  type MatchIntroMode,
 } from './ui/introSettings.js';
-
-interface MainSettings extends DialogsSettingsState {
-  masterVol: number;
-  sfxVol: number;
-  musicVol: number;
-  sfxMuted: boolean;
-  musicMuted: boolean;
-  panSpeed: number;
-  edgeScroll: boolean;
-  simSpeed: 1 | 2;
-  showDebug: boolean;
-  quality: 'low' | 'medium' | 'high';
-  outlines: boolean;
-  shadows: boolean;
-  bloom: boolean;
-  rayTracing: boolean;
-  cursorLight: boolean;
-  hdrEnabled: boolean;
-  liveSignageEnabled: boolean;
-  perfGovernorEnabled: boolean;
-  wakeLockEnabled: boolean;
-  nativeRtsControls: boolean;
-  rtsDefaultsV2?: boolean;
-  voiceCmdEnabled: boolean;
-  webmcpEnabled: boolean;
-  localAiEnabled: boolean;
-  dayNightEnabled: boolean;
-  weatherEnabled: boolean;
-  matchIntroMode: MatchIntroMode;
-  resetCameraAtStart: boolean;
-  colorblindMode: ColorblindMode;
-  captionsEnabled: boolean;
-  reducedMotionMode: ReducedMotionMode;
-  hudScale: number;
-  keybinds: KeybindMap;
-}
+import { DEFAULT_SETTINGS, loadStoredSettings, saveStoredSettings, type MainSettings } from './ui/settingsStore.js';
 
 interface ProceduralOpts {
   enabled: boolean;
@@ -869,115 +829,7 @@ async function main(): Promise<void> {
   let autosaveAccum = 0;
   let historyGuardPushed = false;
 
-  const SETTINGS_KEY = 'postflesh.settings.v1';
-  const DEFAULT_SETTINGS: MainSettings = {
-    masterVol: 0.85,
-    sfxVol: 0.8,
-    musicVol: 0.5,
-    sfxMuted: false,
-    musicMuted: false,
-    panSpeed: 1.0,
-    edgeScroll: true,
-    simSpeed: 1,
-    showDebug: false,
-    quality: 'high',
-    outlines: true,
-    shadows: true,
-    bloom: true,
-    rayTracing: true,
-    cursorLight: true,
-    hdrEnabled: true,
-    liveSignageEnabled: true,
-    perfGovernorEnabled: true,
-    wakeLockEnabled: true,
-    nativeRtsControls: true,
-    rtsDefaultsV2: true,
-    voiceCmdEnabled: false,
-    webmcpEnabled: true,
-    localAiEnabled: true,
-    dayNightEnabled: true,
-    weatherEnabled: true,
-    matchIntroMode: DEFAULT_MATCH_INTRO_MODE,
-    resetCameraAtStart: DEFAULT_RESET_CAMERA_AT_START,
-    colorblindMode: 'normal',
-    captionsEnabled: true,
-    reducedMotionMode: 'auto',
-    hudScale: 1,
-    keybinds: { ...DEFAULT_KEYBINDS },
-  };
-
-  const loadSettings = (): MainSettings => {
-    const introSettings = loadIntroSettings();
-    const storedKeybinds = loadKeybindMap();
-    try {
-      const raw = window.localStorage?.getItem(SETTINGS_KEY);
-      if (!raw) {
-        return {
-          ...DEFAULT_SETTINGS,
-          matchIntroMode: introSettings.matchIntroMode,
-          resetCameraAtStart: introSettings.resetCameraAtStart,
-          keybinds: storedKeybinds,
-        };
-      }
-      const parsed = JSON.parse(raw) as Partial<MainSettings>;
-      const migratedRts = Boolean(parsed.rtsDefaultsV2);
-      return {
-        masterVol: clamp(Number(parsed.masterVol ?? DEFAULT_SETTINGS.masterVol), 0, 1),
-        sfxVol: clamp(Number(parsed.sfxVol ?? DEFAULT_SETTINGS.sfxVol), 0, 1),
-        musicVol: clamp(Number(parsed.musicVol ?? DEFAULT_SETTINGS.musicVol), 0, 1),
-        sfxMuted: Boolean(parsed.sfxMuted),
-        musicMuted: Boolean(parsed.musicMuted),
-        panSpeed: clamp(Number(parsed.panSpeed ?? DEFAULT_SETTINGS.panSpeed), 0.5, 2.0),
-        edgeScroll: migratedRts ? (parsed.edgeScroll !== undefined ? Boolean(parsed.edgeScroll) : true) : true,
-        simSpeed: parsed.simSpeed === 2 ? 2 : 1,
-        showDebug: Boolean(parsed.showDebug),
-        quality:
-          parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high'
-            ? parsed.quality
-            : 'high',
-        outlines: parsed.outlines !== undefined ? Boolean(parsed.outlines) : true,
-        shadows: parsed.shadows !== undefined ? Boolean(parsed.shadows) : true,
-        bloom: parsed.bloom !== undefined ? Boolean(parsed.bloom) : true,
-        rayTracing: parsed.rayTracing !== undefined ? Boolean(parsed.rayTracing) : true,
-        cursorLight: parsed.cursorLight !== undefined ? Boolean(parsed.cursorLight) : true,
-        hdrEnabled: parsed.hdrEnabled !== undefined ? Boolean(parsed.hdrEnabled) : true,
-        liveSignageEnabled: parsed.liveSignageEnabled !== undefined ? Boolean(parsed.liveSignageEnabled) : true,
-        perfGovernorEnabled: parsed.perfGovernorEnabled !== undefined ? Boolean(parsed.perfGovernorEnabled) : true,
-        wakeLockEnabled: parsed.wakeLockEnabled !== undefined ? Boolean(parsed.wakeLockEnabled) : true,
-        nativeRtsControls: migratedRts
-          ? parsed.nativeRtsControls !== undefined
-            ? Boolean(parsed.nativeRtsControls)
-            : true
-          : true,
-        rtsDefaultsV2: true,
-        voiceCmdEnabled: Boolean(parsed.voiceCmdEnabled),
-        webmcpEnabled: parsed.webmcpEnabled !== undefined ? Boolean(parsed.webmcpEnabled) : true,
-        localAiEnabled: parsed.localAiEnabled !== undefined ? Boolean(parsed.localAiEnabled) : true,
-        dayNightEnabled: parsed.dayNightEnabled !== undefined ? Boolean(parsed.dayNightEnabled) : true,
-        weatherEnabled: parsed.weatherEnabled !== undefined ? Boolean(parsed.weatherEnabled) : true,
-        matchIntroMode:
-          parsed.matchIntroMode !== undefined
-            ? normalizeMatchIntroMode(parsed.matchIntroMode)
-            : introSettings.matchIntroMode,
-        resetCameraAtStart:
-          parsed.resetCameraAtStart !== undefined
-            ? Boolean(parsed.resetCameraAtStart)
-            : introSettings.resetCameraAtStart,
-        colorblindMode: normalizeColorblindMode(parsed.colorblindMode),
-        captionsEnabled: parsed.captionsEnabled !== undefined ? Boolean(parsed.captionsEnabled) : true,
-        reducedMotionMode: normalizeReducedMotionMode(parsed.reducedMotionMode),
-        hudScale: clamp(Number(parsed.hudScale ?? 1), 0.9, 1.15),
-        keybinds: parsed.keybinds ? normalizeKeybindMap(parsed.keybinds) : storedKeybinds,
-      };
-    } catch {
-      return {
-        ...DEFAULT_SETTINGS,
-        matchIntroMode: introSettings.matchIntroMode,
-        resetCameraAtStart: introSettings.resetCameraAtStart,
-        keybinds: storedKeybinds,
-      };
-    }
-  };
+  const loadSettings = (): MainSettings => loadStoredSettings();
 
   const resolveEffectiveReducedMotion = (mode: ReducedMotionMode): boolean =>
     mode === 'on' ? true : mode === 'off' ? false : prefersReducedMotion();
@@ -992,18 +844,7 @@ async function main(): Promise<void> {
   // Goal height the zoom tracker last saw; null re-baselines on the next frame (intro end, tour end, match start)
   let zoomTrackerBaseline: number | null = null;
 
-  const saveSettings = () => {
-    try {
-      window.localStorage?.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    } catch {
-      // Ignore storage quota / private mode failures
-    }
-    saveIntroSettings({
-      matchIntroMode: settings.matchIntroMode,
-      resetCameraAtStart: settings.resetCameraAtStart,
-      savedCameraHeight,
-    });
-  };
+  const saveSettings = () => saveStoredSettings(settings, savedCameraHeight);
 
   const perfGovernor = new PerfGovernor({ enabled: settings.perfGovernorEnabled });
   const wakeLock = new WakeLockManager({ enabled: settings.wakeLockEnabled });

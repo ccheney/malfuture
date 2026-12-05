@@ -12,7 +12,14 @@ import {
 } from '../src/ui/hud.js';
 import { HudV2 } from '../src/ui/hudV2.js';
 import { HoloCommsController } from '../src/ui/holoComms.js';
-import { getManualHotkeys } from '../src/ui/dialogs.js';
+import { DialogsController, getManualHotkeys } from '../src/ui/dialogs.js';
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_STORAGE_KEY,
+  loadStoredSettings,
+  saveStoredSettings,
+} from '../src/ui/settingsStore.js';
+import { INTRO_SETTINGS_STORAGE_KEY } from '../src/ui/introSettings.js';
 import { getDistrictStyleHex } from '../src/ui/minimap.js';
 import {
   DEFAULT_KEYBINDS,
@@ -1694,4 +1701,302 @@ test('Settings dropdowns keep a fixed width so their row labels stay readable', 
   for (const id of ['set-match-intro', 'set-colorblind-mode', 'set-reduced-motion']) {
     assert.match(html, new RegExp(`<select id="${id}" class="lobby-select setting-select"`));
   }
+});
+
+// Settings persistence: every setting survives a reload.
+
+/** A localStorage stand-in shared by the settings, keybind and intro keys. */
+function memoryStorage(seed = {}) {
+  const store = new Map(Object.entries(seed));
+  return {
+    store,
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+}
+
+/**
+ * What applySettings does with a patch before it saves: merge, mirror keybinds to their own key, write.
+ * main.ts's merge is a closure, so the browser check covers it; this covers what reaches storage.
+ */
+function applyAndSave(storage, prev, patch) {
+  const next = { ...prev, ...patch };
+  saveKeybindMap(next.keybinds, storage);
+  saveStoredSettings(next, null, storage);
+  return next;
+}
+
+/** The patch each Settings control, hotkey and audio toggle sends, set to a value that is not the default. */
+const { map: reboundKeys } = resolveKeybindCollision({ ...DEFAULT_KEYBINDS }, 'attackMove', 'KeyZ');
+const NON_DEFAULT_PATCHES = {
+  masterVol: { masterVol: 40 / 100 }, // slider 0..100
+  sfxVol: { sfxVol: 25 / 100 },
+  musicVol: { musicVol: 10 / 100 }, // also the HUD jukebox volume
+  sfxMuted: { sfxMuted: true }, // switch and M hotkey
+  musicMuted: { musicMuted: true }, // switch, N hotkey and boot splash music toggle
+  panSpeed: { panSpeed: 175 / 100 }, // slider 50..200
+  edgeScroll: { edgeScroll: false },
+  simSpeed: { simSpeed: 2 }, // 1x/2x buttons and the speed hotkey
+  showDebug: { showDebug: true },
+  quality: { quality: 'low' },
+  outlines: { outlines: false },
+  shadows: { shadows: false },
+  bloom: { bloom: false },
+  rayTracing: { rayTracing: false },
+  cursorLight: { cursorLight: false },
+  hdrEnabled: { hdrEnabled: false },
+  liveSignageEnabled: { liveSignageEnabled: false },
+  perfGovernorEnabled: { perfGovernorEnabled: false },
+  wakeLockEnabled: { wakeLockEnabled: false },
+  nativeRtsControls: { nativeRtsControls: false },
+  voiceCmdEnabled: { voiceCmdEnabled: true },
+  webmcpEnabled: { webmcpEnabled: false },
+  localAiEnabled: { localAiEnabled: false },
+  dayNightEnabled: { dayNightEnabled: false },
+  weatherEnabled: { weatherEnabled: false },
+  matchIntroMode: { matchIntroMode: 'never' },
+  resetCameraAtStart: { resetCameraAtStart: true },
+  colorblindMode: { colorblindMode: 'tritanopia' },
+  captionsEnabled: { captionsEnabled: false },
+  reducedMotionMode: { reducedMotionMode: 'on' },
+  hudScale: { hudScale: 110 / 100 }, // slider 90..115
+  keybinds: { keybinds: { ...reboundKeys } }, // keybind editor
+};
+
+test('Settings persistence: every setting keeps a non-default value through a reload', () => {
+  const keys = Object.keys(DEFAULT_SETTINGS).filter((k) => k !== 'rtsDefaultsV2');
+  assert.deepEqual(Object.keys(NON_DEFAULT_PATCHES).sort(), keys.sort(), 'every setting has a round-trip case');
+
+  for (const [key, patch] of Object.entries(NON_DEFAULT_PATCHES)) {
+    assert.notDeepEqual(patch[key], DEFAULT_SETTINGS[key], `${key} case is a non-default value`);
+    const storage = memoryStorage();
+    applyAndSave(storage, loadStoredSettings(storage), patch);
+    const reloaded = loadStoredSettings(storage);
+    assert.deepEqual(reloaded[key], patch[key], `${key} survives a reload`);
+  }
+
+  // All at once, then RESET DEFAULTS
+  const storage = memoryStorage();
+  let settings = loadStoredSettings(storage);
+  for (const patch of Object.values(NON_DEFAULT_PATCHES)) settings = applyAndSave(storage, settings, patch);
+  const reloaded = loadStoredSettings(storage);
+  for (const [key, patch] of Object.entries(NON_DEFAULT_PATCHES)) assert.deepEqual(reloaded[key], patch[key], key);
+  assert.equal(JSON.parse(storage.getItem(INTRO_SETTINGS_STORAGE_KEY)).matchIntroMode, 'never');
+  assert.equal(JSON.parse(storage.getItem(KEYBINDS_STORAGE_KEY)).attackMove, 'KeyZ');
+
+  applyAndSave(storage, reloaded, { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } });
+  assert.deepEqual(loadStoredSettings(storage), { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } });
+
+  // The slider ends stay in range
+  for (const hudScale of [0.9, 1.15]) {
+    const s = memoryStorage();
+    applyAndSave(s, loadStoredSettings(s), { hudScale });
+    assert.equal(loadStoredSettings(s).hudScale, hudScale);
+  }
+});
+
+test('Settings persistence: every Settings control and hotkey writes a real settings key through applySettings', () => {
+  const dialogsSrc = read('src', 'ui', 'dialogs.ts');
+  const mainSrc = read('src', 'main.ts');
+  const known = new Set(Object.keys(DEFAULT_SETTINGS));
+  const bound = [...dialogsSrc.matchAll(/bind(?:Switch|Slider)\(this\.\w+,(?:\s*this\.\w+,)?\s*'(\w+)'\)/g)].map(
+    (m) => m[1]
+  );
+  assert.ok(bound.length >= 25, `found ${bound.length} bound controls`);
+  for (const key of bound) assert.ok(known.has(key), `control key ${key} is a stored setting`);
+  for (const m of dialogsSrc.matchAll(/this\.onSettingsChange\(\{ (\w+):/g)) {
+    assert.ok(known.has(m[1]), `onSettingsChange key ${m[1]} is a stored setting`);
+  }
+  // Hotkeys and audio toggles go through applySettings, which saves
+  assert.match(
+    mainSrc,
+    /const toggleMute = \(\) => \{\s*unlockAudio\(\);\s*applySettings\(\{ sfxMuted: !uiState\.muted \}\)/
+  );
+  assert.match(
+    mainSrc,
+    /const toggleMusicMute = \(\) => \{\s*unlockAudio\(\);\s*applySettings\(\{ musicMuted: !uiState\.musicMuted \}\)/
+  );
+  assert.match(
+    mainSrc,
+    /const cycleSpeed = \(\) => \{\s*applySettings\(\{ simSpeed: uiState\.simSpeed === 1 \? 2 : 1 \}\)/
+  );
+  assert.match(mainSrc, /new BootSplashController\(\{[^}]*onToggleMute: toggleMusicMute/);
+  assert.match(mainSrc, /onMusicVolumeChange: \(vol: number\) => applySettings\(\{ musicVol: vol \}\)/);
+  assert.match(mainSrc, /const saveSettings = \(\) => saveStoredSettings\(settings, savedCameraHeight\)/);
+  assert.match(mainSrc, /const loadSettings = \(\): MainSettings => loadStoredSettings\(\)/);
+});
+
+test('Settings persistence: the settings key wins over the keybind and intro mirrors; corrupt values fall back', () => {
+  const custom = { ...DEFAULT_KEYBINDS, attackMove: 'KeyZ', stop: DEFAULT_KEYBINDS.attackMove };
+  const stale = { ...DEFAULT_KEYBINDS, attackMove: 'KeyJ' };
+  const both = memoryStorage({
+    [SETTINGS_STORAGE_KEY]: JSON.stringify({
+      rtsDefaultsV2: true,
+      keybinds: custom,
+      matchIntroMode: 'never',
+      resetCameraAtStart: true,
+    }),
+    [KEYBINDS_STORAGE_KEY]: JSON.stringify(stale),
+    [INTRO_SETTINGS_STORAGE_KEY]: JSON.stringify({ matchIntroMode: 'always', resetCameraAtStart: false }),
+  });
+  const a = loadStoredSettings(both);
+  assert.equal(a.keybinds.attackMove, 'KeyZ');
+  assert.equal(a.matchIntroMode, 'never');
+  assert.equal(a.resetCameraAtStart, true);
+
+  // A settings key without those fields (older save) reads them from the mirrors
+  const mirrorsOnly = memoryStorage({
+    [SETTINGS_STORAGE_KEY]: JSON.stringify({ rtsDefaultsV2: true, masterVol: 0.3 }),
+    [KEYBINDS_STORAGE_KEY]: JSON.stringify(stale),
+    [INTRO_SETTINGS_STORAGE_KEY]: JSON.stringify({ matchIntroMode: 'always', resetCameraAtStart: true }),
+  });
+  const b = loadStoredSettings(mirrorsOnly);
+  assert.equal(b.keybinds.attackMove, 'KeyJ');
+  assert.equal(b.matchIntroMode, 'always');
+  assert.equal(b.resetCameraAtStart, true);
+  assert.equal(b.masterVol, 0.3);
+
+  // No settings key at all (first boot)
+  const firstBoot = loadStoredSettings(memoryStorage({ [KEYBINDS_STORAGE_KEY]: JSON.stringify(stale) }));
+  assert.equal(firstBoot.keybinds.attackMove, 'KeyJ');
+  assert.equal(firstBoot.masterVol, DEFAULT_SETTINGS.masterVol);
+
+  // Corrupt numbers fall back to the default instead of NaN; out-of-range numbers clamp
+  const corrupt = loadStoredSettings(
+    memoryStorage({
+      [SETTINGS_STORAGE_KEY]: JSON.stringify({
+        masterVol: 'loud',
+        sfxVol: null,
+        panSpeed: {},
+        hudScale: 'big',
+        musicVol: 7,
+      }),
+    })
+  );
+  assert.equal(corrupt.masterVol, DEFAULT_SETTINGS.masterVol);
+  assert.equal(corrupt.sfxVol, DEFAULT_SETTINGS.sfxVol);
+  assert.equal(corrupt.panSpeed, DEFAULT_SETTINGS.panSpeed);
+  assert.equal(corrupt.hudScale, 1);
+  assert.equal(corrupt.musicVol, 1);
+  for (const raw of ['{broken', 'null', '[]', '42']) {
+    assert.deepEqual(loadStoredSettings(memoryStorage({ [SETTINGS_STORAGE_KEY]: raw })), {
+      ...DEFAULT_SETTINGS,
+      keybinds: { ...DEFAULT_KEYBINDS },
+    });
+  }
+});
+
+test('Settings persistence: the Settings dialog shows the reloaded values', () => {
+  const storage = memoryStorage();
+  let settings = loadStoredSettings(storage);
+  for (const patch of Object.values(NON_DEFAULT_PATCHES)) settings = applyAndSave(storage, settings, patch);
+  const reloaded = loadStoredSettings(storage);
+
+  const input = (min = 0, max = 100) => ({
+    value: '',
+    min: String(min),
+    max: String(max),
+    checked: false,
+    disabled: false,
+    title: '',
+    style: { setProperty() {} },
+    attrs: { role: 'switch' },
+    getAttribute(k) {
+      return this.attrs[k] ?? null;
+    },
+    setAttribute(k, v) {
+      this.attrs[k] = String(v);
+    },
+  });
+  const qualityBtns = ['low', 'medium', 'high'].map((q) => ({
+    dataset: { quality: q },
+    active: false,
+    classList: {
+      toggle(_c, on) {
+        qualityBtns.find((b) => b.classList === this).active = on;
+      },
+    },
+    setAttribute() {},
+  }));
+  let shownKeybinds = null;
+  const ui = Object.create(DialogsController.prototype);
+  Object.assign(ui, {
+    _lastSettings: {},
+    setMasterVol: input(),
+    setSfxVol: input(),
+    setMusicVol: input(),
+    setPanSpeed: input(50, 200),
+    menuMasterVol: input(),
+    menuSfxVol: input(),
+    menuMusicVol: input(),
+    valMasterVol: fakeEl(),
+    valSfxVol: fakeEl(),
+    valMusicVol: fakeEl(),
+    valPanSpeed: fakeEl(),
+    menuValMasterVol: fakeEl(),
+    menuValSfxVol: fakeEl(),
+    menuValMusicVol: fakeEl(),
+    valHudScale: fakeEl(),
+    setHudScale: input(90, 115),
+    setMatchIntro: input(),
+    setColorblindMode: input(),
+    setReducedMotion: input(),
+    setSimSpeed: fakeEl(),
+    setQualityGroup: { querySelectorAll: () => qualityBtns },
+    menuQualityGroup: null,
+    setKeybinds(k) {
+      shownKeybinds = k;
+    },
+  });
+  const switches = {
+    setSfxMute: 'sfxMuted',
+    setMusicMute: 'musicMuted',
+    setEdgeScroll: 'edgeScroll',
+    setShowDebug: 'showDebug',
+    setOutlines: 'outlines',
+    setShadows: 'shadows',
+    setBloom: 'bloom',
+    setRayTracing: 'rayTracing',
+    setCursorLight: 'cursorLight',
+    setHdr: 'hdrEnabled',
+    setPerfGovernor: 'perfGovernorEnabled',
+    setWakeLock: 'wakeLockEnabled',
+    setNativeRts: 'nativeRtsControls',
+    setVoiceCmd: 'voiceCmdEnabled',
+    setWebmcp: 'webmcpEnabled',
+    setLocalAi: 'localAiEnabled',
+    setDayNight: 'dayNightEnabled',
+    setWeather: 'weatherEnabled',
+    setResetCamera: 'resetCameraAtStart',
+    setCaptions: 'captionsEnabled',
+    menuOutlines: 'outlines',
+    menuShadows: 'shadows',
+    menuBloom: 'bloom',
+  };
+  for (const field of Object.keys(switches)) ui[field] = input();
+  ui.setLiveSignage = input();
+  ui.applySettingsToUI(reloaded);
+
+  assert.equal(ui.setMasterVol.value, '40');
+  assert.equal(ui.setSfxVol.value, '25');
+  assert.equal(ui.setMusicVol.value, '10');
+  assert.equal(ui.menuMusicVol.value, '10');
+  assert.equal(ui.setPanSpeed.value, '175');
+  assert.equal(ui.valPanSpeed.textContent, '175%');
+  assert.equal(ui.setHudScale.value, '110');
+  assert.equal(ui.valHudScale.textContent, '110%');
+  assert.equal(ui.setMatchIntro.value, 'never');
+  assert.equal(ui.setColorblindMode.value, 'tritanopia');
+  assert.equal(ui.setReducedMotion.value, 'on');
+  assert.equal(ui.setSimSpeed.textContent, '2×');
+  assert.equal(qualityBtns.find((b) => b.active)?.dataset.quality, 'low');
+  assert.equal(shownKeybinds.attackMove, 'KeyZ');
+  for (const [field, key] of Object.entries(switches)) {
+    assert.equal(ui[field].checked, reloaded[key], `${field} shows ${key}`);
+    assert.equal(ui[field].attrs['aria-checked'], String(reloaded[key]), `${field} aria-checked`);
+  }
+  // Low quality turns live signage off and locks the switch
+  assert.equal(ui.setLiveSignage.checked, false);
+  assert.equal(ui.setLiveSignage.disabled, true);
 });
