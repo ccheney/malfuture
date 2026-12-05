@@ -23,9 +23,12 @@ import {
   getRememberedChoke,
   getRememberedCryoLeak,
   getRememberedGarrison,
+  getRememberedGeoVent,
   getRememberedSacredSite,
   getRememberedSalvageNode,
+  getRememberedScrapField,
   getRememberedTechLandmark,
+  getRememberedTransformer,
   getRememberedVault,
   getRememberedWaystation,
 } from './fogMemory.js';
@@ -492,7 +495,7 @@ function isExploredOrVisible(
   wz: number,
   radiusTiles = 1
 ): boolean {
-  if (!sim || !sim.fog) return true;
+  if (localTeam < 0 || !sim || !sim.fog) return true;
   const fog = typeof sim.getTeamFog === 'function' ? sim.getTeamFog(localTeam) : sim.fog;
   if (!fog) return true;
   if (typeof fog.isWorldExplored === 'function' && fog.isWorldExplored(wx, wz)) return true;
@@ -508,6 +511,23 @@ function isExploredOrVisible(
     }
   }
   return false;
+}
+
+function isWorldVisible(sim: SimulationLike | null | undefined, localTeam: number, wx: number, wz: number): boolean {
+  if (localTeam < 0 || !sim || !sim.fog) return true;
+  const fog = typeof sim.getTeamFog === 'function' ? sim.getTeamFog(localTeam) : sim.fog;
+  if (!fog) return true;
+  const fogLike = fog as {
+    grid?: ArrayLike<number>;
+    isVisible?: (tx: number, tz: number) => boolean;
+    isWorldVisible?: (wx: number, wz: number) => boolean;
+  };
+  if (typeof fogLike.isWorldVisible === 'function') return fogLike.isWorldVisible(wx, wz);
+  const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+  const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+  if (typeof fogLike.isVisible === 'function') return fogLike.isVisible(tx, tz);
+  if (fogLike.grid) return (fogLike.grid[tz * MAP_SIZE + tx] ?? 0) >= 2;
+  return true;
 }
 
 function getTeamLabel(
@@ -548,7 +568,8 @@ const _inspectableMapObjCache = new WeakMap<SimulationLike, { key: string; items
 export function getInspectableMapObjects(sim: SimulationLike | null | undefined, localTeam = 0): MapObjectStub[] {
   if (!sim) return [];
   const simTick = typeof sim.tick === 'number' ? sim.tick : -1;
-  const fogVer = (sim.fog as { version?: number } | null | undefined)?.version ?? -1;
+  const fogObj = localTeam >= 0 && typeof sim.getTeamFog === 'function' ? sim.getTeamFog(localTeam) : sim.fog;
+  const fogVer = (fogObj as { version?: number } | null | undefined)?.version ?? -1;
   if (simTick > 0) {
     const cacheKey = `${localTeam}:${simTick}:${fogVer}:${sim.caches?.caches?.length ?? 0}:${sim.relics?.relics?.length ?? 0}:${sim.mutators?.sceneRules === false ? 0 : 1}:${sim.map?.coverFields?.length ?? 0}`;
     const cached = _inspectableMapObjCache.get(sim);
@@ -620,7 +641,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
     if (!v) continue;
     if (!isExploredOrVisible(sim, localTeam, v.x, v.z, 2)) continue;
     const memV = getRememberedVault(sim, v, localTeam, false);
-    if (memV.cracked || memV.opened || v.collected) continue;
+    if (memV.cracked || memV.opened) continue;
     items.push({
       kind: 'vault',
       id: v.id,
@@ -633,12 +654,12 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
     });
   }
 
-  // 5. Vault Security Guardians (red ring / hostile neutrals)
+  // 5. Vault Security Guardians (red ring / hostile neutrals — live vision only)
   const guards = sim.caches?.neutralEntities || [];
   for (let i = 0; i < guards.length; i++) {
     const g = guards[i];
     if (!g || g.hp <= 0) continue;
-    if (!isExploredOrVisible(sim, localTeam, g.x, g.z, 1)) continue;
+    if (!isWorldVisible(sim, localTeam, g.x, g.z)) continue;
     items.push({
       kind: 'neutral_guard',
       id: g.id,
@@ -696,7 +717,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
     if (!g || (hideNewSceneRules && isNewSceneRuleItem('garrison', g))) continue;
     if (!isExploredOrVisible(sim, localTeam, g.x, g.z, 2)) continue;
     const memG = getRememberedGarrison(sim, g, localTeam, false);
-    if (memG.destroyed || g.hp <= 0) continue;
+    if (memG.destroyed) continue;
     items.push({
       kind: 'garrison',
       id: g.id,
@@ -818,8 +839,9 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   const transformers = sim.hazards?.streetTransformers || [];
   for (let i = 0; i < transformers.length; i++) {
     const tr = transformers[i];
-    if (!tr || tr.destroyed || (tr.hp !== undefined && tr.hp <= 0)) continue;
-    if (!isExploredOrVisible(sim, localTeam, tr.x, tr.z, 1)) continue;
+    if (!tr || !isExploredOrVisible(sim, localTeam, tr.x, tr.z, 1)) continue;
+    const memTr = getRememberedTransformer(sim, tr, localTeam, false);
+    if (memTr.destroyed) continue;
     items.push({
       kind: 'transformer',
       id: tr.id,
@@ -925,8 +947,9 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   const scrapFields = sim.scrapFields || [];
   for (let i = 0; i < scrapFields.length; i++) {
     const sf = scrapFields[i];
-    if (!sf || (sf.amount ?? 0) <= 0) continue;
-    if (!isExploredOrVisible(sim, localTeam, sf.x, sf.z, 2)) continue;
+    if (!sf || !isExploredOrVisible(sim, localTeam, sf.x, sf.z, 2)) continue;
+    const memSf = getRememberedScrapField(sim, sf, localTeam, false);
+    if (memSf.depleted || memSf.amount <= 0) continue;
     items.push({
       kind: 'scrap_field',
       id: sf.id,
@@ -1241,23 +1264,28 @@ export function describeMapObject(
     const v = (sim.caches?.vaults || []).find((item) => item && item.id === id);
     if (!v) return null;
     const memV = getRememberedVault(sim, v, localTeam, false);
-    if (memV.cracked || memV.opened || v.collected) return null;
-    const aliveGuards = (sim.caches?.neutralEntities || []).filter(
-      (e) => e && e.vaultId === v.id && (e.hp ?? 0) > 0
-    ).length;
-    const locked = !memV.unlocked && aliveGuards > 0;
+    if (memV.cracked || memV.opened) return null;
+    const vaultVis = isWorldVisible(sim, localTeam, v.x, v.z);
+    const aliveGuards = vaultVis
+      ? (sim.caches?.neutralEntities || []).filter((e) => e && e.vaultId === v.id && (e.hp ?? 0) > 0).length
+      : -1;
+    const locked = !memV.unlocked && (aliveGuards < 0 || aliveGuards > 0);
     const accent = locked ? '#ff4757' : '#8bff54';
     return {
       kind,
       id: v.id,
       title: 'PRE-FRACTURE VAULT',
-      subtitle: locked ? `LOCKED TREASURY · ${aliveGuards} GUARDIAN(S) ALIVE` : 'UNLOCKED TREASURY · READY TO LOOT',
+      subtitle: locked
+        ? aliveGuards >= 0
+          ? `LOCKED TREASURY · ${aliveGuards} GUARDIAN(S) ALIVE`
+          : 'LOCKED TREASURY · GUARDED'
+        : 'UNLOCKED TREASURY · READY TO LOOT',
       ringBadge: locked ? 'RED HEX LOCK · GUARDED VAULT' : 'OPEN HEX · UNLOCKED',
       accentColor: accent,
       emblemKey: 'vault',
       barLabel: locked ? 'GUARDS' : 'VAULT',
       barRatio: locked ? 0 : 1,
-      barText: locked ? `${aliveGuards} ACTIVE` : 'UNLOCKED',
+      barText: locked ? (aliveGuards >= 0 ? `${aliveGuards} ACTIVE` : 'GUARDED') : 'UNLOCKED',
       barClass: locked ? 'hp-fill crit' : 'hp-fill',
       badges: [locked ? 'RED HEX · LOCKED' : 'OPEN PICKUP', 'JACKPOT REWARD'],
       howToUse: locked
@@ -1273,7 +1301,7 @@ export function describeMapObject(
 
   if (kind === 'neutral_guard') {
     const g = (sim.caches?.neutralEntities || []).find((item) => item && item.id === id);
-    if (!g || g.hp <= 0) return null;
+    if (!g || g.hp <= 0 || !isWorldVisible(sim, localTeam, g.x, g.z)) return null;
     const isMech = g.type === 'sentry_mech';
     const ratio = clamp(g.hp / Math.max(1, g.maxHp || 380), 0, 1);
     return {
@@ -1359,7 +1387,7 @@ export function describeMapObject(
 
   if (kind === 'garrison') {
     const g = (sim.worldMechanics?.garrisons || []).find((item) => item && item.id === id);
-    if (!g || g.hp <= 0 || (sim.mutators?.sceneRules === false && isNewSceneRuleItem('garrison', g))) return null;
+    if (!g || (sim.mutators?.sceneRules === false && isNewSceneRuleItem('garrison', g))) return null;
     const memG = getRememberedGarrison(sim, g, localTeam, false);
     if (memG.destroyed) return null;
     const occCount = memG.occupantsCount;
@@ -1369,7 +1397,9 @@ export function describeMapObject(
     const armorPct = isRuin ? 20 : isPrecinct ? 40 : 35;
     const rangeBonus = isRuin ? '+1.5 RANGE' : isPrecinct ? '+3.0 RANGE' : '+2.5 RANGE';
     const ownerLabel = occCount > 0 ? getTeamLabel(sim, memG.owner, localTeam) : 'EMPTY BUNKER';
-    const ratio = clamp(g.hp / Math.max(1, g.maxHp || 1200), 0, 1);
+    const maxHp = Math.max(1, g.maxHp || 1200);
+    const curHp = memG.hp ?? maxHp;
+    const ratio = clamp(curHp / maxHp, 0, 1);
     const title = isRuin ? 'FORTIFIED RUIN' : isPrecinct ? 'PRECINCT WATCHHOUSE' : 'FORTIFIED STRONGPOINT';
     return {
       kind,
@@ -1381,7 +1411,7 @@ export function describeMapObject(
       emblemKey: 'garrison',
       barLabel: 'HP',
       barRatio: ratio,
-      barText: `${Math.ceil(g.hp)} / ${Math.ceil(g.maxHp || 1200)} · ${occCount}/${cap} INSIDE`,
+      barText: `${Math.ceil(curHp)} / ${Math.ceil(maxHp)} · ${occCount}/${cap} INSIDE`,
       barClass: 'hp-fill',
       badges: [`${cap} INFANTRY GARRISON`, `CAPACITY ${occCount}/${cap}`, `+${armorPct}% ARMOR`, rangeBonus],
       howToUse: isRuin
@@ -1443,12 +1473,9 @@ export function describeMapObject(
     }
     const memBr = getRememberedBridge(sim, br, localTeam, false);
     const intact = memBr.state !== 'destroyed';
-    const holo = memBr.state === 'holo' || (memBr.state !== 'destroyed' && Boolean(br.holoActive));
-    const ratio = intact
-      ? clamp(memBr.hp / Math.max(1, br.maxHp || 900), 0, 1)
-      : holo
-        ? clamp((br.holoTimer || 0) / 45, 0, 1)
-        : 0;
+    const holo = memBr.state === 'holo';
+    const holoSecs = memBr.holoTimer ?? 0;
+    const ratio = intact ? clamp(memBr.hp / Math.max(1, br.maxHp || 900), 0, 1) : holo ? clamp(holoSecs / 45, 0, 1) : 0;
     const crossingLabel =
       br.kind === 'viaduct' ? 'ELEVATED VIADUCT' : br.kind === 'causeway' ? 'CAUSEWAY SPAN' : 'HIGHWAY BRIDGE';
     // The crossing's display name is the one its plate and the map tools show (#99).
@@ -1471,7 +1498,7 @@ export function describeMapObject(
       barText: intact
         ? `${Math.ceil(memBr.hp)} / ${Math.ceil(br.maxHp || 900)}`
         : holo
-          ? `${Math.ceil(br.holoTimer || 0)}s LEFT`
+          ? `${Math.ceil(holoSecs)}s LEFT`
           : 'SEND SAPPER TO REBUILD',
       barClass: intact ? 'hp-fill' : holo ? 'cargo-fill voltaic' : 'hp-fill crit',
       badges: [
@@ -1498,9 +1525,11 @@ export function describeMapObject(
     if (!gv) return null;
     const gx = gv.x ?? (gv.tx + 0.5) * TILE_SIZE;
     const gz = gv.z ?? (gv.tz + 0.5) * TILE_SIZE;
-    const tapped = Boolean(gv.tappedByBuildingId || gv.suppressed);
+    const memGv = getRememberedGeoVent(sim, gv, localTeam, false);
+    const tapped = memGv.suppressed;
+    const gvVis = isWorldVisible(sim, localTeam, gx, gz);
     const cycle = 45.0;
-    const timer = Number.isFinite(gv.eruptionTimer) ? gv.eruptionTimer : (gv.timer ?? 0);
+    const timer = gvVis ? (Number.isFinite(gv.eruptionTimer) ? gv.eruptionTimer : (gv.timer ?? 0)) : 0;
     return {
       kind,
       id: gv.id ?? id,
@@ -1510,8 +1539,8 @@ export function describeMapObject(
       accentColor: tapped ? '#8bff54' : '#ff8b3d',
       emblemKey: 'geovent',
       barLabel: tapped ? 'TURBINE' : 'ERUPTION',
-      barRatio: tapped ? 1 : clamp(timer / cycle, 0, 1),
-      barText: tapped ? 'SUPPRESSED (+120 PWR)' : `${Math.max(0, Math.ceil(cycle - timer))}s`,
+      barRatio: tapped ? 1 : gvVis ? clamp(timer / cycle, 0, 1) : 0,
+      barText: tapped ? 'SUPPRESSED (+120 PWR)' : gvVis ? `${Math.max(0, Math.ceil(cycle - timer))}s` : 'ACTIVE VENT',
       barClass: tapped ? 'hp-fill' : 'cargo-fill',
       badges: ['+120 POWER W/ GEO-TAP', '45s PLASMA ERUPTION'],
       howToUse:
@@ -1591,7 +1620,8 @@ export function describeMapObject(
     if (!cl) return null;
     const memCl = getRememberedCryoLeak(sim, cl, localTeam, false);
     const sealed = memCl.sealed;
-    const steam = !sealed && (cl.steamTimer || 0) > 0;
+    const clVis = isWorldVisible(sim, localTeam, cl.x, cl.z);
+    const steam = !sealed && clVis && (cl.steamTimer || 0) > 0;
     return {
       kind,
       id: cl.id ?? id,
@@ -1670,9 +1700,12 @@ export function describeMapObject(
 
   if (kind === 'transformer') {
     const tr = (sim.hazards?.streetTransformers || []).find((item) => item && item.id === id);
-    if (!tr || tr.destroyed || (tr.hp !== undefined && tr.hp <= 0)) return null;
+    if (!tr) return null;
+    const memTr = getRememberedTransformer(sim, tr, localTeam, false);
+    if (memTr.destroyed) return null;
     const maxHp = tr.maxHp || 250;
-    const ratio = clamp((tr.hp ?? maxHp) / maxHp, 0, 1);
+    const curHp = memTr.hp ?? maxHp;
+    const ratio = clamp(curHp / maxHp, 0, 1);
     return {
       kind,
       id: tr.id,
@@ -1683,7 +1716,7 @@ export function describeMapObject(
       emblemKey: 'transformer',
       barLabel: 'HP',
       barRatio: ratio,
-      barText: `${Math.ceil(tr.hp ?? maxHp)} / ${maxHp}`,
+      barText: `${Math.ceil(curHp)} / ${maxHp}`,
       barClass: 'cargo-fill voltaic',
       badges: ['9-TILE EMP BLAST', '4.5s STUN + 35 DMG'],
       howToUse: 'Wait for enemy vehicles or drones to pass near this transformer, then destroy it with weapons fire.',
@@ -1722,9 +1755,11 @@ export function describeMapObject(
 
   if (kind === 'scrap_field') {
     const sf = (sim.scrapFields || []).find((item) => item && item.id === id);
-    if (!sf || (sf.amount ?? 0) <= 0) return null;
-    const maxAmt = Math.max(1, sf.maxAmount || sf.amount || 1400);
-    const ratio = clamp((sf.amount ?? 0) / maxAmt, 0, 1);
+    if (!sf) return null;
+    const memSf = getRememberedScrapField(sim, sf, localTeam, false);
+    if (memSf.depleted || memSf.amount <= 0) return null;
+    const maxAmt = Math.max(1, sf.maxAmount || memSf.amount || 1400);
+    const ratio = clamp(memSf.amount / maxAmt, 0, 1);
     const title = sf.isWreckagePile
       ? 'BATTLEFIELD WRECKAGE'
       : sf.isStarter
@@ -1734,13 +1769,13 @@ export function describeMapObject(
       kind,
       id: sf.id,
       title,
-      subtitle: `${Math.round(sf.amount ?? 0)} / ${Math.round(maxAmt)} ALLOY REMAINING`,
+      subtitle: `${Math.round(memSf.amount)} / ${Math.round(maxAmt)} ALLOY REMAINING`,
       ringBadge: 'AMBER SCRAP FIELD · SALVAGER TARGET',
       accentColor: '#f5a623',
       emblemKey: 'salvage_relay',
       barLabel: 'ALLOY',
       barRatio: ratio,
-      barText: `${Math.round(sf.amount ?? 0)} / ${Math.round(maxAmt)} ALY`,
+      barText: `${Math.round(memSf.amount)} / ${Math.round(maxAmt)} ALY`,
       barClass: 'cargo-fill',
       badges: [
         sf.isWreckagePile ? 'WRECK SALVAGE' : sf.isStarter ? 'BASE DEPOSIT' : 'CONTESTED YARD',
@@ -1906,7 +1941,7 @@ export function describeMapObject(
     if (memCh.state === 'cleared') return null;
     const isTunnel = ch.kind === 'tunnel';
     const collapsed = memCh.state === 'collapsed';
-    const curHp = collapsed ? (ch.debrisHp ?? 0) : memCh.hp;
+    const curHp = collapsed ? (memCh.debrisHp ?? ch.debrisMaxHp ?? 350) : memCh.hp;
     const maxHp = collapsed ? (ch.debrisMaxHp ?? 350) : (ch.maxHp ?? 240);
     const ratio = maxHp > 0 ? Math.max(0, Math.min(1, curHp / maxHp)) : 1;
     const clearSecs = Math.round(ch.clearTime ?? 45);

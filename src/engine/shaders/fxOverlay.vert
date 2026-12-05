@@ -16,6 +16,7 @@ out vec3 vFlags;
 out float vLinearDepth;
 out float vSkipDepth;
 out vec2 vRadarParam;
+out vec3 vWorldPos;
 
 void main() {
   vec4 worldPos = vec4(aPos, 1.0);
@@ -26,5 +27,6 @@ void main() {
   vLinearDepth = clamp(length(viewPos.xyz) / 160.0, 0.0, 1.0);
   vSkipDepth = aNormal.x;
   vRadarParam = aNormal.yz;
+  vWorldPos = worldPos.xyz;
   gl_Position = uViewProj * worldPos;
 }

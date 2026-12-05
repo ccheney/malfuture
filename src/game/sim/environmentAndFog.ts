@@ -7,6 +7,7 @@ import { BUILDINGS, TECH_LANDMARKS, UNITS } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import type { SimBuildingState, SimFog, Simulation } from '../simulation.js';
 import { syncFogMemory } from '../fogMemory.js';
+import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer, isIonStormActive } from '../visibilityHelpers.js';
 import { PROP_HASH_CELL, propBucketKey } from './propsAndCraters.js';
 import { getStarlinkPositions } from './buildingsAndPowers.js';
 
@@ -249,14 +250,18 @@ export const environmentAndFogMethods = {
         }
       }
     }
+    const stormActive = isIonStormActive(this);
     if (this.reconZones.length > 0) {
       for (let i = 0; i < this.reconZones.length; i++) {
         const rz = this.reconZones[i];
         if (rz.life <= 0 || !this.isAllyTeam(teamId, rz.team)) continue;
-        tFog.revealCircle(rz.tx + 0.5, rz.tz + 0.5, rz.radiusTiles);
+        tFog.revealCircle(
+          rz.tx + 0.5,
+          rz.tz + 0.5,
+          stormActive ? Math.max(1, Math.round(rz.radiusTiles * 0.5)) : rz.radiusTiles
+        );
       }
     }
-    const stormActive = this.disasters?.activeDisaster?.type === 'ion_storm';
     if (this.worldMechanics?.techLandmarks) {
       for (let i = 0; i < this.worldMechanics.techLandmarks.length; i++) {
         const lm = this.worldMechanics.techLandmarks[i];
@@ -277,11 +282,30 @@ export const environmentAndFogMethods = {
         }
       }
     }
+    if (this.worldMechanics?.garrisons) {
+      for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {
+        const g = this.worldMechanics.garrisons[i];
+        if (g && !g.destroyed && g.owner >= 0 && this.isAllyTeam(teamId, g.owner)) {
+          tFog.revealCircle(g.x / TILE_SIZE, g.z / TILE_SIZE, 7);
+        }
+      }
+    }
+    if (this.relics?.relics) {
+      for (let i = 0; i < this.relics.relics.length; i++) {
+        const r = this.relics.relics[i];
+        if (r && (r.exposed || r.carrierId != null)) {
+          tFog.revealCircle(r.x / TILE_SIZE, r.z / TILE_SIZE, 3);
+        }
+      }
+    }
+
     const cin = this.disasters?.cinematic;
     if (cin && cin.active && cin.timeLeft > 0) {
       tFog.revealCircle(cin.focusX / TILE_SIZE, cin.focusZ / TILE_SIZE, cin.revealRadius || 18);
     }
+    tFog.syncTexData();
     tFog.version++;
+    syncFogMemory(this, teamId, tFog);
     return tFog;
   },
 
@@ -332,14 +356,18 @@ export const environmentAndFogMethods = {
       }
     }
 
+    const stormActive = isIonStormActive(this);
     if (this.reconZones.length > 0) {
       for (let i = 0; i < this.reconZones.length; i++) {
         const rz = this.reconZones[i];
         if (rz.life <= 0 || !this.isAllyTeam(lt, rz.team)) continue;
-        this.fog.revealCircle(rz.tx + 0.5, rz.tz + 0.5, rz.radiusTiles);
+        this.fog.revealCircle(
+          rz.tx + 0.5,
+          rz.tz + 0.5,
+          stormActive ? Math.max(1, Math.round(rz.radiusTiles * 0.5)) : rz.radiusTiles
+        );
       }
     }
-    const stormActive = this.disasters?.activeDisaster?.type === 'ion_storm';
     if (this.worldMechanics?.techLandmarks) {
       for (let i = 0; i < this.worldMechanics.techLandmarks.length; i++) {
         const lm = this.worldMechanics.techLandmarks[i];
@@ -395,7 +423,7 @@ export const environmentAndFogMethods = {
         if (!u || u.hp <= 0 || !this.isEnemyTeam(lt, u.team)) continue;
         const tx = clamp(Math.floor(u.x / TILE_SIZE), 0, MAP_SIZE - 1);
         const tz = clamp(Math.floor(u.z / TILE_SIZE), 0, MAP_SIZE - 1);
-        const visible = grid[tz * MAP_SIZE + tx] === 2;
+        const visible = grid[tz * MAP_SIZE + tx] === 2 && !isEnemyUnitConcealedToViewer(u, this, lt, false);
         if (visible) {
           u.lastSeenLocalTime = this.time;
           if (!u.wasVisibleToLocal) {
@@ -414,7 +442,7 @@ export const environmentAndFogMethods = {
         if (!b || b.hp <= 0 || !this.isEnemyTeam(lt, b.team)) continue;
         const tx = clamp(Math.floor(b.x / TILE_SIZE), 0, MAP_SIZE - 1);
         const tz = clamp(Math.floor(b.z / TILE_SIZE), 0, MAP_SIZE - 1);
-        const visible = grid[tz * MAP_SIZE + tx] === 2;
+        const visible = grid[tz * MAP_SIZE + tx] === 2 && !isEnemySleeperHiddenToViewer(b, this, lt, false);
         if (visible) {
           b.lastSeenLocalTime = this.time;
           if (!b.wasVisibleToLocal) {

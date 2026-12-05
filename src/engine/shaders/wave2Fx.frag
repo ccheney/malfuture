@@ -7,14 +7,18 @@ in vec3 vFlags;
 in float vLinearDepth;
 in float vSkipDepth;
 in vec2 vRadarParam;
+in vec3 vWorldPos;
 
 uniform sampler2D uDepthTex;
+uniform sampler2D uFogTex;
 uniform vec2 uResolution;
 uniform vec3 uInkColor;
 uniform float uTime;
 uniform float uSkipDepthTest;
 uniform float uHdrEnabled;
 uniform float uHdrP3;
+uniform float uMapWorldSize;
+uniform float uIgnoreFog;
 
 out vec4 outColor;
 
@@ -80,7 +84,12 @@ void main() {
     col = mix(outerCol, coreCol, clamp(bodyGlow * 0.65 + caustic * 0.35, 0.0, 1.0)) * (1.0 + emissive * 0.55);
     alpha *= clamp((bodyGlow * 0.72 + midVeil * 0.46 + wispEdge * 0.42) * slowPulse, 0.0, 1.0);
   } else if (mode >= 7.5 && mode < 8.5) {
-    // Mode 8: persistent vehicle tire / tread track decal
+    // Mode 8: persistent vehicle tire / tread track decal (shroud-gated in fog)
+    if (uIgnoreFog < 0.5 && uMapWorldSize > 0.0) {
+      vec2 fuv = clamp(vWorldPos.xz / uMapWorldSize, 0.002, 0.998);
+      float fGround = texture(uFogTex, fuv).r;
+      if (smoothstep(0.12, 0.36, fGround) < 0.01) discard;
+    }
     float edgeFade = smoothstep(0.0, 0.18, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));
     float sideFade = smoothstep(0.04, 0.22, vUv.x) * (1.0 - smoothstep(0.78, 0.96, vUv.x));
     float lug = 0.55 + 0.45 * step(0.42, fract(vUv.y * 5.0));

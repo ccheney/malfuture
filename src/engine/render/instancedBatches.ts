@@ -89,6 +89,8 @@ interface DebrisCacheState {
   maxX: number;
   minZ: number;
   maxZ: number;
+  fogVer: number;
+  ignoreFog: boolean;
 }
 
 export const instancedBatchesMethods = {
@@ -683,6 +685,9 @@ export const instancedBatchesMethods = {
     const rubbleLast = rubbleLen > 0 ? rubble![rubbleLen - 1] : null;
     const wreckFirst = wreckLen > 0 ? wreck![0] : null;
     const wreckLast = wreckLen > 0 ? wreck![wreckLen - 1] : null;
+    const fogObj = sim?.fog && typeof sim.fog === 'object' && 'version' in sim.fog ? sim.fog : null;
+    const fogVer = typeof fogObj?.version === 'number' ? fogObj.version : -1;
+    const ignoreFog = Boolean(this.ignoreFog);
 
     const holder = this as { _debrisCacheState?: DebrisCacheState };
     let cs = holder._debrisCacheState;
@@ -700,11 +705,15 @@ export const instancedBatchesMethods = {
         maxX: NaN,
         minZ: NaN,
         maxZ: NaN,
+        fogVer: -2,
+        ignoreFog: false,
       };
       holder._debrisCacheState = cs;
     }
 
     const boundsSame =
+      fogVer === cs.fogVer &&
+      ignoreFog === cs.ignoreFog &&
       Math.abs(minX - cs.minX) < 0.05 &&
       Math.abs(maxX - cs.maxX) < 0.05 &&
       Math.abs(minZ - cs.minZ) < 0.05 &&
@@ -728,6 +737,8 @@ export const instancedBatchesMethods = {
     cs.maxX = maxX;
     cs.minZ = minZ;
     cs.maxZ = maxZ;
+    cs.fogVer = fogVer;
+    cs.ignoreFog = ignoreFog;
 
     let boundAny = false;
 
@@ -750,6 +761,7 @@ export const instancedBatchesMethods = {
         const wx = item.x ?? 0;
         const wz = item.z ?? 0;
         if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
+        if (!this._isWorldVisible(sim, wx, wz)) continue;
         const wy = item.y !== undefined ? item.y : this.sampleTerrainHeight(wx, wz);
         const o = count * 8;
         data[o] = wx;
@@ -914,6 +926,7 @@ export const instancedBatchesMethods = {
         const wx = item.x ?? 0;
         const wz = item.z ?? 0;
         if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
+        if (!this._isWorldVisible(sim, wx, wz)) continue;
 
         const scale = item.scale ?? 1.0;
         let wy = item.y !== undefined ? item.y : this.sampleTerrainHeight(wx, wz);

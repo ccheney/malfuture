@@ -20,6 +20,8 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, Mat4 } from './math.js';
 import { PALETTE, getPalette, getTeamColor, hexToRgb } from '../assets/palette.js';
+import { getRememberedCryoLeak, getRememberedGeoVent, getRememberedTransformer } from '../game/fogMemory.js';
+import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../game/visibilityHelpers.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { BIOME as MAP_BIOME } from '../game/mapGen.js';
 import { isDeadPropColorStyle } from './render/programsAndBuffers.js';
@@ -113,6 +115,8 @@ export interface Wave2RendererHost {
   camera?: Wave2CameraLike | null;
   width?: number;
   height?: number;
+  fogTex?: WebGLTexture | null;
+  mapWorldSize?: number;
   hdrActive?: boolean;
   hdrColorSpace?: string;
   hdrPeak?: number;
@@ -615,12 +619,12 @@ export function getUnitVeterancyStyle(unit: any): UnitVeterancyStyle {
 }
 
 /**
- * Returns 0..1 silhouette fade for concealed units (Stealth Bio-Parks or stealthed pods).
+ * Returns 0..1 silhouette fade for concealed units (Stealth Bio-Parks, Cryo steam clouds, or stealthed pods).
  */
 export function getUnitStealthFade(unit: any, sim: any = null): number {
   if (!unit) return 0;
   if ((unit.firingRevealTimer || 0) > 0 || (unit.exposedTimer || 0) > 0) return 0;
-  if (unit.inStealthPark || unit.stealthed || unit.concealed) return 0.72;
+  if (unit.inStealthPark || unit.inSteamCloud || unit.stealthed || unit.cloaked || unit.concealed) return 0.72;
   const parks = sim?.map?.stealthParks || sim?.hazards?.stealthParks || sim?.stealthParks;
   if (Array.isArray(parks) && parks.length > 0 && !unit.flying) {
     const ux = unit.x ?? 0;
@@ -632,6 +636,21 @@ export function getUnitStealthFade(unit: any, sim: any = null): number {
       const pz = pk.z ?? ((pk.tz ?? 0) + 0.5) * TILE_SIZE;
       const r = pk.radius ?? 6.0;
       if ((ux - px) * (ux - px) + (uz - pz) * (uz - pz) <= r * r) {
+        return 0.72;
+      }
+    }
+  }
+  const cryoLeaks = sim?.hazards?.cryoLeaks || sim?.map?.cryoLeaks || sim?.cryoLeaks;
+  if (Array.isArray(cryoLeaks) && cryoLeaks.length > 0 && !unit.flying) {
+    const ux = unit.x ?? 0;
+    const uz = unit.z ?? 0;
+    for (let i = 0; i < cryoLeaks.length; i++) {
+      const cl = cryoLeaks[i];
+      if (!cl || cl.sealed || !((cl.steamTimer || cl.flashBoilTimer || 0) > 0)) continue;
+      const cx = cl.x ?? ((cl.tx ?? 0) + 0.5) * TILE_SIZE;
+      const cz = cl.z ?? ((cl.tz ?? 0) + 0.5) * TILE_SIZE;
+      const r = cl.steamRadius ?? cl.radius ?? 5.5;
+      if ((ux - cx) * (ux - cx) + (uz - cz) * (uz - cz) <= r * r) {
         return 0.72;
       }
     }
@@ -1004,6 +1023,10 @@ export class Wave2Renderer {
     if (typeof sim.fog.isExplored === 'function') return sim.fog.isExplored(tx, tz);
     if (typeof sim.fog.isWorldVisible === 'function') return sim.fog.isWorldVisible(wx, wz);
     return true;
+  }
+
+  _viewerTeam(sim: any): number {
+    return sim?.localTeam ?? sim?.playerTeam ?? 0;
   }
 
   _isFriendlyTeam(sim: any, teamId: number): boolean {
@@ -1572,7 +1595,14 @@ export class Wave2Renderer {
       const yaw = u.yaw ?? 0;
       const isFlying = Boolean(u.flying);
       const isHover = Boolean(u.movementClass === 'hover' || u.type === 'skimmer' || u.maglev);
-      const concealed = !this._isFriendlyTeam(sim, u.team) && getUnitStealthFade(u, sim) > 0.1;
+      const localTeam = this._viewerTeam(sim);
+      const ignoreFog = Boolean(this.renderer?.ignoreFog);
+      const isFriendly = this._isFriendlyTeam(sim, u.team);
+      const unitVisible = isFriendly || this._isVisible(sim, ux, uz);
+      const concealed =
+        !isFriendly &&
+        (isEnemyUnitConcealedToViewer(u, sim, localTeam, ignoreFog) ||
+          (!ignoreFog && getUnitStealthFade(u, sim) > 0.1));
 
       if (u.id != null) {
         seenIds.add(u.id);
@@ -1671,8 +1701,8 @@ export class Wave2Renderer {
         const biome = this._getBiomeAt(sim, ux, uz);
         const inAquatic = biome === BIOME_ID.WATER || biome === BIOME_ID.FORD;
 
-        // Water ripple wakes beneath shallow-ford ground units and hovering skimmers
-        if ((inAquatic || (isHover && biome === BIOME_ID.SEEP)) && !isFlying && !concealed) {
+        // Water ripple wakes beneath shallow-ford ground units and hovering skimmers (only when visible)
+        if ((inAquatic || (isHover && biome === BIOME_ID.SEEP)) && !isFlying && !concealed && unitVisible) {
           if ((biome === BIOME_ID.FORD || isHover) && wakeIdx < MAX_WATER_WAKES) {
             const rad = (u.radius ?? 0.75) * (isHover ? 1.45 : 1.15);
             const intensity = clamp(0.45 + st.speed * 0.14, 0.45, 1.0);
@@ -1688,24 +1718,30 @@ export class Wave2Renderer {
         // Persistent terrain tire/tread tracks & dust puffs behind moving heavy ground vehicles
         const isTracked = HEAVY_TRACKED_TYPES.has(u.type) || (!isFlying && !isHover && (u.radius ?? 0) >= 0.78);
         const isWheeled = LIGHT_WHEELED_TYPES.has(u.type);
-        if ((isTracked || isWheeled) && !isFlying && !isHover && biome !== BIOME_ID.WATER && !concealed) {
-          const td = Math.hypot(ux - st.trackX, uz - st.trackZ);
-          if (td >= 0.56) {
-            const prevY = this._sampleHeight(sim, st.trackX, st.trackZ);
-            const gauge = (u.radius ?? 0.8) * (isTracked ? 0.64 : 0.54);
-            const treadW = isTracked ? (u.type === 'leviathan' || u.type === 'mcv' ? 0.24 : 0.16) : 0.1;
-            const trackCol =
-              biome === BIOME_ID.ASPHALT || biome === BIOME_ID.CONCRETE
-                ? [0.09, 0.1, 0.12]
-                : biome === BIOME_ID.FORD || biome === BIOME_ID.MARSH
-                  ? [0.1, 0.17, 0.15]
-                  : [0.16, 0.12, 0.1];
-            this._stampTrack(st.trackX, prevY, st.trackZ, ux, uy, uz, gauge, treadW, trackCol);
+        if ((isTracked || isWheeled) && !isFlying && !isHover && biome !== BIOME_ID.WATER) {
+          if (!unitVisible || concealed) {
+            // Keep anchor synced while hidden so re-entering vision never streaks a track across the map
             st.trackX = ux;
             st.trackZ = uz;
+          } else {
+            const td = Math.hypot(ux - st.trackX, uz - st.trackZ);
+            if (td >= 0.56) {
+              const prevY = this._sampleHeight(sim, st.trackX, st.trackZ);
+              const gauge = (u.radius ?? 0.8) * (isTracked ? 0.64 : 0.54);
+              const treadW = isTracked ? (u.type === 'leviathan' || u.type === 'mcv' ? 0.24 : 0.16) : 0.1;
+              const trackCol =
+                biome === BIOME_ID.ASPHALT || biome === BIOME_ID.CONCRETE
+                  ? [0.09, 0.1, 0.12]
+                  : biome === BIOME_ID.FORD || biome === BIOME_ID.MARSH
+                    ? [0.1, 0.17, 0.15]
+                    : [0.16, 0.12, 0.1];
+              this._stampTrack(st.trackX, prevY, st.trackZ, ux, uy, uz, gauge, treadW, trackCol);
+              st.trackX = ux;
+              st.trackZ = uz;
+            }
           }
 
-          if (doEmit && isTracked && st.speed > 0.65 && this._isVisible(sim, ux, uz)) {
+          if (doEmit && isTracked && st.speed > 0.65 && unitVisible && !concealed) {
             const r = u.radius ?? 0.85;
             const bx = ux - Math.sin(yaw) * r * 0.9;
             const bz = uz - Math.cos(yaw) * r * 0.9;
@@ -1841,6 +1877,8 @@ export class Wave2Renderer {
 
     // 3. Wave 2 Hazard emitters (Geo-Vents, Cryo Flash-Boil, Street Transformers)
     if (doEmit || doSpark) {
+      const localTeam = this._viewerTeam(sim);
+      const ignoreFog = Boolean(this.renderer?.ignoreFog);
       const geoVents = sim.map?.geoVents || sim.hazards?.geoVents || sim.geoVents || [];
       for (let i = 0; i < geoVents.length; i++) {
         const gv = geoVents[i];
@@ -1849,8 +1887,10 @@ export class Wave2Renderer {
         const gz = gv.z ?? gv.wz ?? ((gv.tz ?? 0) + 0.5) * TILE_SIZE;
         if (!this._isExplored(sim, gx, gz)) continue;
         const gy = gv.y ?? this._sampleHeight(sim, gx, gz);
-        const erupting = Boolean(gv.erupting || (gv.eruptionDurationLeft ?? 0) > 0);
-        const suppressed = Boolean(gv.suppressed || gv.tapped);
+        const vis = this._isVisible(sim, gx, gz);
+        const memGv = getRememberedGeoVent(sim, gv, localTeam, ignoreFog);
+        const erupting = vis && Boolean(gv.erupting || (gv.eruptionDurationLeft ?? 0) > 0);
+        const suppressed = memGv.suppressed;
 
         if (doEmit && this._rand() < (erupting ? 0.95 : suppressed ? 0.35 : 0.65)) {
           this._spawnParticle({
@@ -1875,12 +1915,15 @@ export class Wave2Renderer {
       const cryoLeaks = sim.map?.cryoLeaks || sim.hazards?.cryoLeaks || sim.cryoLeaks || [];
       for (let i = 0; i < cryoLeaks.length; i++) {
         const cl = cryoLeaks[i];
-        if (!cl || cl.sealed) continue;
+        if (!cl) continue;
         const cx = cl.x ?? cl.wx ?? ((cl.tx ?? 0) + 0.5) * TILE_SIZE;
         const cz = cl.z ?? cl.wz ?? ((cl.tz ?? 0) + 0.5) * TILE_SIZE;
         if (!this._isExplored(sim, cx, cz)) continue;
+        const memCl = getRememberedCryoLeak(sim, cl, localTeam, ignoreFog);
+        if (memCl.sealed) continue;
         const cy = cl.y ?? this._sampleHeight(sim, cx, cz);
-        const boiling = (cl.steamTimer || cl.flashBoilTimer || 0) > 0;
+        const vis = this._isVisible(sim, cx, cz);
+        const boiling = vis && (cl.steamTimer || cl.flashBoilTimer || 0) > 0;
         if (doEmit && this._rand() < (boiling ? 0.92 : 0.38)) {
           const rad = cl.radius ?? 4.2;
           this._spawnParticle({
@@ -2046,18 +2089,23 @@ export class Wave2Renderer {
       });
     }
 
-    // 3. Geothermal Vent collars (when uncapped — prefer live hazards state)
+    // 3. Geothermal Vent collars (when uncapped — remember state under fog)
+    const localTeam = this._viewerTeam(sim);
+    const ignoreFog = Boolean(this.renderer?.ignoreFog);
     const geoVents = sim?.hazards?.geoVents?.length ? sim.hazards.geoVents : sim?.map?.geoVents || sim?.geoVents || [];
     for (let i = 0; i < geoVents.length; i++) {
       const gv = geoVents[i];
-      if (!gv || gv.tapped) continue;
+      if (!gv) continue;
       const gx = gv.x ?? gv.wx ?? ((gv.tx ?? 0) + 0.5) * TILE_SIZE;
       const gz = gv.z ?? gv.wz ?? ((gv.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(gx, gz, 8.0) || !this._isExplored(sim, gx, gz)) continue;
+      const memGv = getRememberedGeoVent(sim, gv, localTeam, ignoreFog);
+      if (memGv.suppressed) continue;
       const gy = gv.y ?? this._sampleHeight(sim, gx, gz);
+      const vis = this._isVisible(sim, gx, gz);
       pushItem('geovent_plume', gx, gy, gz, {
         yaw: (i * 1.1) % (Math.PI * 2),
-        emissiveBoost: gv.erupting ? 1.65 : 1.0,
+        emissiveBoost: vis && gv.erupting ? 1.65 : 1.0,
         entity: gv,
       });
     }
@@ -2081,7 +2129,7 @@ export class Wave2Renderer {
       });
     }
 
-    // 5. Street Transformers (prefer live hazards state)
+    // 5. Street Transformers (remember destruction under fog)
     const transformers = sim?.hazards?.streetTransformers?.length
       ? sim.hazards.streetTransformers
       : sim?.map?.streetTransformers || sim?.streetTransformers || [];
@@ -2092,12 +2140,14 @@ export class Wave2Renderer {
       const tz = tr.z ?? tr.wz ?? ((tr.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(tx, tz, 8.0) || !this._isExplored(sim, tx, tz)) continue;
       const ty = tr.y ?? this._sampleHeight(sim, tx, tz);
-      const destroyed = Boolean(tr.destroyed || (tr.hp !== undefined && tr.hp <= 0));
+      const memTr = getRememberedTransformer(sim, tr, localTeam, ignoreFog);
+      const destroyed = memTr.destroyed;
+      const vis = this._isVisible(sim, tx, tz);
       pushItem('street_transformer', tx, ty, tz, {
         yaw: tr.yaw ?? i * 1.57,
         rx: destroyed ? 0.34 : 0,
         emissiveBoost: destroyed ? 0.25 : 1.35,
-        hitFlash: tr.hitFlash || 0,
+        hitFlash: vis ? tr.hitFlash || 0 : 0,
         entity: tr,
       });
     }
@@ -2599,9 +2649,16 @@ export class Wave2Renderer {
       camZ: camera?.targetZ ?? 0,
       isExplored: (wx, wz) => this._isExplored(sim, wx, wz),
       isVisible: (wx, wz) => this._isVisible(sim, wx, wz),
-      canTrack: (u, wx, wz) =>
-        this._isFriendlyTeam(sim, Number(u.team ?? 0)) ||
-        (this._isVisible(sim, wx, wz) && getUnitStealthFade(u, sim) <= 0),
+      canTrack: (u, wx, wz) => {
+        const localTeam = this._viewerTeam(sim);
+        const ignoreFog = Boolean(this.renderer?.ignoreFog);
+        return (
+          this._isFriendlyTeam(sim, Number(u.team ?? 0)) ||
+          (this._isVisible(sim, wx, wz) &&
+            !isEnemyUnitConcealedToViewer(u, sim, localTeam, ignoreFog) &&
+            (ignoreFog || getUnitStealthFade(u, sim) <= 0))
+        );
+      },
       sampleHeight: (wx, wz) => this._sampleHeight(sim, wx, wz),
     });
     return this._searchlights;
@@ -2803,10 +2860,14 @@ export class Wave2Renderer {
     const inBounds = (wx: number, wz: number, pad = 14.0): boolean =>
       wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
 
-    // 1. Persistent terrain tire/tread tracks (Mode 8)
+    const localTeam = this._viewerTeam(sim);
+    const ignoreFog = Boolean(this.renderer?.ignoreFog);
+
+    // 1. Persistent terrain tire/tread tracks (Mode 8 — shroud-gated)
     for (let i = 0; i < this._tracks.length; i++) {
       const tr = this._tracks[i];
       if (!inBounds(tr.ax, tr.az, 4.0)) continue;
+      if (!this._isExplored(sim, tr.ax, tr.az) && !this._isExplored(sim, tr.bx, tr.bz)) continue;
       const fade = clamp(tr.life / 4.0, 0, 1);
       this._pushGroundLine(tr.ax, tr.ay, tr.az, tr.bx, tr.by, tr.bz, tr.hw, tr.col, 0.0, 0.56 * fade, 8.0, 0);
     }
@@ -2821,21 +2882,33 @@ export class Wave2Renderer {
       const cx = cl.x ?? cl.wx ?? ((cl.tx ?? 0) + 0.5) * TILE_SIZE;
       const cz = cl.z ?? cl.wz ?? ((cl.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(cx, cz) || !this._isExplored(sim, cx, cz)) continue;
+      const memCl = getRememberedCryoLeak(sim, cl, localTeam, ignoreFog);
+      const vis = this._isVisible(sim, cx, cz);
       const cy = (cl.y ?? this._sampleHeight(sim, cx, cz)) + 0.05;
       const rad = cl.radius ?? 5.5;
-      this._pushGroundQuad(cx, cy, cz, rad, [0.34, 0.9, 1.0], cl.sealed ? 0.14 : 0.36, cl.sealed ? 0.3 : 0.72, 10.0, 0);
+      this._pushGroundQuad(
+        cx,
+        cy,
+        cz,
+        rad,
+        [0.34, 0.9, 1.0],
+        memCl.sealed ? 0.14 : 0.36,
+        memCl.sealed ? 0.3 : 0.72,
+        10.0,
+        0
+      );
       this._pushGroundQuad(
         cx,
         cy + 0.03,
         cz,
         rad * 0.48,
         [0.68, 0.96, 1.0],
-        cl.sealed ? 0.18 : 0.52,
-        cl.sealed ? 0.25 : 0.65,
+        memCl.sealed ? 0.18 : 0.52,
+        memCl.sealed ? 0.25 : 0.65,
         10.0,
         0
       );
-      if (cl.sealed) continue;
+      if (memCl.sealed) continue;
       // Drifting low-lying cryogenic cold vapor hugging the ruptured tank
       for (let v = 0; v < 2; v++) {
         const ang = time * 0.45 + v * Math.PI + i * 1.3;
@@ -2856,7 +2929,7 @@ export class Wave2Renderer {
         );
       }
 
-      const boilLeft = cl.steamTimer || cl.flashBoilTimer || 0;
+      const boilLeft = vis ? cl.steamTimer || cl.flashBoilTimer || 0 : 0;
       if (boilLeft > 0) {
         const boilFade = clamp(boilLeft / 2.0, 0.25, 1.0);
         this._pushGroundQuad(cx, cy + 0.45, cz, rad * 1.15, [0.82, 0.97, 1.0], 0.55, 0.48 * boilFade, 13.0, 0);
@@ -2910,8 +2983,10 @@ export class Wave2Renderer {
       const gz = gv.z ?? gv.wz ?? ((gv.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(gx, gz) || !this._isExplored(sim, gx, gz)) continue;
       const gy = (gv.y ?? this._sampleHeight(sim, gx, gz)) + 0.08;
-      const erupting = Boolean(gv.erupting || (gv.eruptionDurationLeft ?? 0) > 0);
-      const imminent = !gv.suppressed && !gv.tapped && (gv.eruptionTimer ?? 99) <= 3.0;
+      const vis = this._isVisible(sim, gx, gz);
+      const memGv = getRememberedGeoVent(sim, gv, localTeam, ignoreFog);
+      const erupting = vis && Boolean(gv.erupting || (gv.eruptionDurationLeft ?? 0) > 0);
+      const imminent = vis && !memGv.suppressed && (gv.eruptionTimer ?? 99) <= 3.0;
 
       if (erupting) {
         this._pushGroundQuad(gx, gy + 0.05, gz, gv.radius ?? 5.0, [1.0, 0.48, 0.14], 1.9, 0.65, 3.0, 0);
@@ -2920,7 +2995,7 @@ export class Wave2Renderer {
       } else if (imminent) {
         const warnPulse = 0.55 + 0.45 * Math.sin(time * 12.0);
         this._pushGroundQuad(gx, gy + 0.05, gz, (gv.radius ?? 5.0) * warnPulse, [1.0, 0.58, 0.16], 1.8, 0.72, 3.0, 0);
-      } else if (gv.suppressed || gv.tapped) {
+      } else if (memGv.suppressed) {
         this._pushGroundQuad(gx, gy + 0.05, gz, 2.4, PALETTE.vitrix.voltaicMid, 1.15, 0.26, 1.0, 0);
       }
     }
@@ -2968,6 +3043,12 @@ export class Wave2Renderer {
       const sz = sp.z ?? sp.wz ?? ((sp.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(sx, sz)) continue;
       const isFriendly = this._isFriendlyTeam(sim, sp.team);
+      if (
+        !isFriendly &&
+        (!this._isVisible(sim, sx, sz) || isEnemySleeperHiddenToViewer(sp, sim, localTeam, ignoreFog))
+      ) {
+        continue;
+      }
       const exposed = (sp.exposedTimer || 0) > 0 || sp.state === 'sprung' || sp.sprung;
       if (!isFriendly && !exposed) continue;
 
@@ -3050,6 +3131,12 @@ export class Wave2Renderer {
         );
       } else if (b.type === 'sleeper') {
         const isFriendly = this._isFriendlyTeam(sim, b.team);
+        if (
+          !isFriendly &&
+          (!this._isVisible(sim, bx, bz) || isEnemySleeperHiddenToViewer(b, sim, localTeam, ignoreFog))
+        ) {
+          continue;
+        }
         const exposed = (b.exposedTimer || 0) > 0 || b.state === 'sprung' || b.sprung;
         if (isFriendly || exposed) {
           const ringPhase = (time * 1.4 + i) % 1.0;
@@ -3086,7 +3173,12 @@ export class Wave2Renderer {
       if (!isFriendly && !this._isVisible(sim, ux, uz)) continue;
 
       const stealthFade = getUnitStealthFade(u, sim);
-      if (!isFriendly && stealthFade > 0.1) continue;
+      if (
+        !isFriendly &&
+        (isEnemyUnitConcealedToViewer(u, sim, localTeam, ignoreFog) || (!ignoreFog && stealthFade > 0.1))
+      ) {
+        continue;
+      }
 
       const uy = u.y ?? this._sampleHeight(sim, ux, uz);
       const rad = u.radius ?? 0.75;
@@ -3758,6 +3850,15 @@ export class Wave2Renderer {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, gbufferRt1);
         gl.uniform1i(u.uDepthTex, 0);
+      }
+      const fogTex = this.renderer?.fogTex ?? null;
+      const mapWorldSize = this.renderer?.mapWorldSize || (sim?.map?.size || MAP_SIZE) * TILE_SIZE;
+      if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, mapWorldSize);
+      if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, fogTex && !this.renderer?.ignoreFog ? 0.0 : 1.0);
+      if (fogTex && u.uFogTex) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, fogTex);
+        gl.uniform1i(u.uFogTex, 1);
       }
 
       gl.bindVertexArray(this.fxBatch.vao);

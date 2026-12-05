@@ -7,7 +7,15 @@ import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
 import { VERTEX_STRIDE_BYTES, bindVertexLayout } from '../gl.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
+import { getRememberedScrapField } from '../../game/fogMemory.js';
 import { LAUNCHPAD_STACK, parkedStackPose } from '../../game/launchpadStack.js';
+import {
+  isEnemySleeperHiddenToViewer,
+  isEnemyUnitConcealedToViewer,
+  type VisibilityBuildingLike,
+  type VisibilitySimLike,
+  type VisibilityUnitLike,
+} from '../../game/visibilityHelpers.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import {
   getUnitSecondaryMotion,
@@ -1007,6 +1015,8 @@ export const entityPassMethods = {
     };
 
     let objCounter = 1;
+    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+    const visSim = sim as unknown as VisibilitySimLike | null | undefined;
     const models = this.modelLibrary?.models || {};
     const cMinX = camBounds ? camBounds.minX : -1e9;
     const cMaxX = camBounds ? camBounds.maxX : 1e9;
@@ -1039,7 +1049,13 @@ export const entityPassMethods = {
       const inCamera = wx + pad >= cMinX && wx - pad <= cMaxX && wz + pad >= cMinZ && wz - pad <= cMaxZ;
       const inShadow = wx + pad >= sMinX && wx - pad <= sMaxX && wz + pad >= sMinZ && wz - pad <= sMaxZ;
       if (!inCamera && !inShadow) continue;
-      if (!this._isFriendlyTeam(sim, bTeam) && !this._isBuildingExplored(sim, btx, btz, bw, bh)) continue;
+      if (
+        !this._isFriendlyTeam(sim, bTeam) &&
+        (!this._isBuildingExplored(sim, btx, btz, bw, bh) ||
+          isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, this.ignoreFog))
+      ) {
+        continue;
+      }
 
       const wy = b.y ?? this.sampleTerrainHeight(wx, wz);
       const buildProg = optNum(b.buildProgress) ?? (b.built === false ? 0.5 : 1.0);
@@ -1283,7 +1299,7 @@ export const entityPassMethods = {
     if (scrapModel && Array.isArray(scrapModel.parts)) {
       for (let i = 0; i < scrapFields.length; i++) {
         const sf = scrapFields[i];
-        if (!sf || (sf.amount ?? 0) <= 0) continue;
+        if (!sf) continue;
         const wx = sf.x ?? ((sf.tx ?? 0) + 0.5) * TILE_SIZE;
         const wz = sf.z ?? ((sf.tz ?? 0) + 0.5) * TILE_SIZE;
         const tx = sf.tx ?? Math.floor(wx / TILE_SIZE);
@@ -1292,9 +1308,11 @@ export const entityPassMethods = {
         const inShadow = wx + 5 >= sMinX && wx - 5 <= sMaxX && wz + 5 >= sMinZ && wz - 5 <= sMaxZ;
         if (!inCamera && !inShadow) continue;
         if (!this._isBuildingExplored(sim, tx, tz, 1, 1)) continue;
+        const memSf = getRememberedScrapField(sim, sf, localTeam, this.ignoreFog);
+        if (memSf.depleted || memSf.amount <= 0) continue;
         const wy = sf.y ?? this.sampleTerrainHeight(wx, wz);
         const maxAmt = Math.max(1, sf.maxAmount || 3200);
-        const frac = clamp((sf.amount || 0) / maxAmt, 0, 1);
+        const frac = clamp(memSf.amount / maxAmt, 0, 1);
         const sc = 0.45 + 0.55 * frac;
         const yaw = sf.yaw ?? (i * 1.73) % (Math.PI * 2);
         pushItem(
@@ -1338,7 +1356,13 @@ export const entityPassMethods = {
       const inCamera = wx + uPad >= cMinX && wx - uPad <= cMaxX && wz + uPad >= cMinZ && wz - uPad <= cMaxZ;
       const inShadow = wx + uPad >= sMinX && wx - uPad <= sMaxX && wz + uPad >= sMinZ && wz - uPad <= sMaxZ;
       if (!inCamera && !inShadow) continue;
-      if (!this._isFriendlyTeam(sim, uTeam) && !this._isWorldVisible(sim, wx, wz)) continue;
+      if (
+        !this._isFriendlyTeam(sim, uTeam) &&
+        (!this._isWorldVisible(sim, wx, wz) ||
+          isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, this.ignoreFog))
+      ) {
+        continue;
+      }
       let wy = this.sampleTerrainHeight(wx, wz);
       const isFlying = Boolean(u.flying || UNITS[uType]?.flying);
       if (isFlying) {

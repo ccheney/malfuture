@@ -7,6 +7,13 @@ import { TILE_SIZE, MAP_SIZE, lerp } from '../math.js';
 import { PALETTE, getActiveColorblindMode, getPalette, getSemanticPalette } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import {
+  isEnemySleeperHiddenToViewer,
+  isEnemyUnitConcealedToViewer,
+  type VisibilityBuildingLike,
+  type VisibilitySimLike,
+  type VisibilityUnitLike,
+} from '../../game/visibilityHelpers.js';
+import {
   getUnitVisualScale,
   type CullBounds,
   type ProgramLike,
@@ -250,6 +257,19 @@ export const placementOverlayMethods = {
       const bz = b.z ?? (btz + hTiles * 0.5) * TILE_SIZE;
       const by = b.y ?? this.sampleTerrainHeight(bx, bz);
       const friendly = bTeam === localTeam || this._isFriendlyTeam(sim, bTeam);
+      if (
+        !this.ignoreFog &&
+        !friendly &&
+        (!this._isBuildingExplored(sim, btx, btz, wTiles, hTiles) ||
+          isEnemySleeperHiddenToViewer(
+            b as unknown as VisibilityBuildingLike,
+            sim as unknown as VisibilitySimLike,
+            localTeam,
+            false
+          ))
+      ) {
+        continue;
+      }
 
       const bw = bwHalf + 0.25;
       const bd = bdHalf + 0.25;
@@ -260,7 +280,7 @@ export const placementOverlayMethods = {
       // Rally line for Droid Assembly / War Foundry
       const rallyX = optNum(b.rallyX);
       const rallyZ = optNum(b.rallyZ);
-      if (rallyX !== undefined && rallyZ !== undefined) {
+      if ((friendly || this.ignoreFog) && rallyX !== undefined && rallyZ !== undefined) {
         const ry = this.sampleTerrainHeight(rallyX, rallyZ) + 0.1;
         const segments = 10;
         for (let s = 0; s < segments; s += 2) {
@@ -317,7 +337,16 @@ export const placementOverlayMethods = {
       if (!isSelected && (ux < fxMinX || ux > fxMaxX || uz < fxMinZ || uz > fxMaxZ)) continue;
       const uTeam = numVal(u.team, 0);
       const isFriendly = this._isFriendlyTeam(sim, uTeam);
-      const visible = isFriendly || this._isWorldVisible(sim, ux, uz);
+      const visible =
+        isFriendly ||
+        this.ignoreFog ||
+        (this._isWorldVisible(sim, ux, uz) &&
+          !isEnemyUnitConcealedToViewer(
+            u as unknown as VisibilityUnitLike,
+            sim as unknown as VisibilitySimLike,
+            localTeam,
+            false
+          ));
       if (!visible) continue;
 
       const uType = strVal(u.type);
@@ -600,6 +629,10 @@ export const placementOverlayMethods = {
         const bh = b.h ?? BUILDINGS[bType]?.h ?? 2;
         const btx = b.tx ?? 0;
         const btz = b.tz ?? 0;
+        const bTeam = numVal(b.team, 0);
+        if (!this.ignoreFog && !this._isFriendlyTeam(sim, bTeam) && !this._isBuildingExplored(sim, btx, btz, bw, bh)) {
+          continue;
+        }
         if (Math.hypot(btx + bw * 0.5 - gcx, btz + bh * 0.5 - gcz) <= 24) {
           pushApronBox(btx, btz + bh, bw);
         }

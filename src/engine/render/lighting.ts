@@ -10,6 +10,13 @@ import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import { getSceneKitById } from '../../game/map/sceneKits/index.js';
 import { INTRO_WAVE_PATH_MAX_POINTS, gradeIntroNight } from '../introTimeline.js';
 import { getUnitStealthFade } from '../wave2Renderer.js';
+import {
+  isEnemySleeperHiddenToViewer,
+  isEnemyUnitConcealedToViewer,
+  type VisibilityBuildingLike,
+  type VisibilitySimLike,
+  type VisibilityUnitLike,
+} from '../../game/visibilityHelpers.js';
 import { SearchlightController, type SearchlightPropLike, type SearchlightUnitLike } from './searchlights.js';
 import {
   SHADOW_RES,
@@ -435,9 +442,16 @@ export const lightingMethods = {
       isExplored: (wx, wz) =>
         this.ignoreFog || this._isBuildingExplored(sim, Math.floor(wx / TILE_SIZE), Math.floor(wz / TILE_SIZE), 1, 1),
       isVisible: (wx, wz) => this._isWorldVisible(sim, wx, wz),
-      canTrack: (u, wx, wz) =>
-        this._isFriendlyTeam(sim, Number(u.team ?? 0)) ||
-        (this._isWorldVisible(sim, wx, wz) && getUnitStealthFade(u, sim) <= 0),
+      canTrack: (u, wx, wz) => {
+        const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+        const visSim = sim as unknown as VisibilitySimLike | null | undefined;
+        return (
+          this._isFriendlyTeam(sim, Number(u.team ?? 0)) ||
+          (this._isWorldVisible(sim, wx, wz) &&
+            !isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, this.ignoreFog) &&
+            (this.ignoreFog || getUnitStealthFade(u, sim) <= 0))
+        );
+      },
       sampleHeight: (wx, wz) => this.sampleTerrainHeight(wx, wz),
     });
   },
@@ -609,11 +623,16 @@ export const lightingMethods = {
       bldgLights[idx] = slot;
     };
     const simTime = typeof sim?.time === 'number' ? sim.time : (sim?.tick ?? 0) * 0.05;
+    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+    const visSim = sim as unknown as VisibilitySimLike | null | undefined;
     for (let i = 0; i < bldgs.length; i++) {
       const b = bldgs[i];
       if (!b || (b.hp ?? 0) <= 0 || b.poweredOff) continue;
       const buildProg = b.buildProgress ?? 1;
       if (buildProg < 0.25) continue;
+      if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, this.ignoreFog)) {
+        continue;
+      }
       const bx = b.x ?? 0;
       const bz = b.z ?? 0;
       if (!this._isWorldVisible(sim, bx, bz)) continue;
@@ -644,13 +663,19 @@ export const lightingMethods = {
 
     // Priority 2b: Leviathan bioluminescent illumination field point lights
     const leviUnits = sim?.units || [];
-    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
     const leviInt = (1.18 + 0.12 * Math.sin((sim?.time ?? 0) * 2.1)) * nightBoost;
     for (let i = 0; i < leviUnits.length && count < MAX_POINT_LIGHTS; i++) {
       const u = leviUnits[i];
       if (!u || (u.hp ?? 0) <= 0 || (u.type !== 'leviathan' && !u.isLeviathan)) continue;
       const ux = u.x ?? 0;
       const uz = u.z ?? 0;
+      if (
+        !this._isFriendlyTeam(sim, u.team ?? 0) &&
+        (!this._isWorldVisible(sim, ux, uz) ||
+          isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, this.ignoreFog))
+      ) {
+        continue;
+      }
       if (!this._isWorldVisible(sim, ux, uz)) continue;
       const d2 = (ux - cx) * (ux - cx) + (uz - cz) * (uz - cz);
       if (d2 > 58 * 58) continue;

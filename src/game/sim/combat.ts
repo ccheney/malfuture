@@ -9,6 +9,7 @@ import type { SimBuildingState, SimTarget, SimUnitState, Simulation } from '../s
 import type { ExtendedWaypoint } from './commands.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { isUnitInCombatForSelfRepair } from './repairDrones.js';
+import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
 
 export const COVER_DEFAULT_DAMAGE_MULT = 0.78;
 
@@ -697,7 +698,16 @@ export const combatMethods = {
 
     // 1. Validate explicit attack target
     let target = u.attackTargetId ? this.findEntityById(u.attackTargetId) : null;
-    if (target && (target.hp <= 0 || (target.flying && !weapon?.canHitAir))) {
+    const targetConcealed =
+      target &&
+      typeof target.team === 'number' &&
+      this.isEnemyTeam(u.team, target.team) &&
+      (target.kind === 'unit'
+        ? isEnemyUnitConcealedToViewer(target, this, u.team, false)
+        : target.kind === 'building'
+          ? isEnemySleeperHiddenToViewer(target, this, u.team, false)
+          : false);
+    if (target && (target.hp <= 0 || (target.flying && !weapon?.canHitAir) || targetConcealed)) {
       u.attackTargetId = null;
       target = null;
     }
