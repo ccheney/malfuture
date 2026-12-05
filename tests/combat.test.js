@@ -1067,7 +1067,7 @@ test('Tow-Rig tow + alloy salvage, Leviathan command aura, Compound Lockdown 60%
 });
 
 // 77. 3-Stage Wonder Ascendance & 3P-6P Live Diplomacy + Public Bounties
-test('3-Stage Wonder completion starts Ascendance countdown; 3P+ Diplomacy changes enemy/ally rules & claims Bounties', () => {
+test('3-Stage Wonder completion starts Ascendance countdown; 3P+ Diplomacy between humans changes enemy/ally rules & claims Bounties', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   const sw = sim.map.spawns[0];
   sim.teams[0].credits = 20000;
@@ -1082,8 +1082,8 @@ test('3-Stage Wonder completion starts Ascendance countdown; 3P+ Diplomacy chang
     enableAI: false,
     slots: [
       { slotIndex: 0, isHuman: true, faction: 'ironbloom', allianceTeam: 1 },
-      { slotIndex: 1, isHuman: false, faction: 'glassbone', allianceTeam: 2 },
-      { slotIndex: 2, isHuman: false, faction: 'chitin', allianceTeam: 3 },
+      { slotIndex: 1, isHuman: true, faction: 'glassbone', allianceTeam: 2 },
+      { slotIndex: 2, isHuman: true, faction: 'chitin', allianceTeam: 3 },
     ],
   });
   sim3.teams[0].credits = 3000;

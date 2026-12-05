@@ -7,8 +7,8 @@
  *  - Modulates strategic priorities by personality archetype & faction affinity.
  *  - Enforces coordinated wave readiness (NO 1-3 unit trickle attacks).
  *  - Executes high-level strategy commands via `sim.executeNetCommand`:
- *    Branching Doctrines, Directives, Black Market trades, Wonder advancement,
- *    and 3P–6P FFA/alliance Diplomacy & Public Bounties (never betraying fixed allies).
+ *    Branching Doctrines, Directives, Black Market trades and Wonder advancement.
+ *    The AI never changes a diplomatic stance or posts a bounty: diplomacy is between humans only.
  */
 
 import { FACTIONS } from '../config.js';
@@ -65,8 +65,6 @@ export interface StrategicDecisionActions {
   edictId?: string;
   marketTrade?: { action: string; amount: number };
   advancedWonder?: number;
-  bountyTarget?: number;
-  diplomacy?: { targetTeam: number; stance: string };
 }
 
 export const AI_PERSONALITIES: Readonly<Record<AIPersonalityId, AIPersonalitySpec>> = Object.freeze({
@@ -250,10 +248,7 @@ export class AIUtilityBrain {
   _evalTimer: number;
   _hasEvaluated: boolean;
   _marketCooldown: number;
-  _diplomacyCooldown: number;
-  _bountyCooldown: number;
   _wonderCooldown: number;
-  _initialAllies: Set<number> | null;
   lastGoal: AIBrainState;
 
   constructor(teamId = 1, factionId = 'ironbloom', diffConfig: AIDifficultyConfig = {}, seed = 1337) {
@@ -272,10 +267,7 @@ export class AIUtilityBrain {
     this._hasEvaluated = false;
 
     this._marketCooldown = 0;
-    this._diplomacyCooldown = 0;
-    this._bountyCooldown = 0;
     this._wonderCooldown = 0;
-    this._initialAllies = null;
 
     this.lastGoal = {
       topGoal: 'expandEconomy',
@@ -298,23 +290,6 @@ export class AIUtilityBrain {
       readyCombatCount: 0,
       harvRaidTarget: null,
     };
-  }
-
-  _recordInitialAllies(sim: AISimulationLike | null | undefined): void {
-    if (this._initialAllies || !sim?.teams) return;
-    this._initialAllies = new Set<number>();
-    for (let i = 0; i < sim.teams.length; i++) {
-      if (i === this.teamId) continue;
-      if (sim.isAllyTeam?.(this.teamId, i)) {
-        this._initialAllies.add(i);
-      } else {
-        const myA = sim.teams[this.teamId]?.allianceTeam;
-        const otA = sim.teams[i]?.allianceTeam;
-        if (myA !== undefined && otA !== undefined && myA === otA) {
-          this._initialAllies.add(i);
-        }
-      }
-    }
   }
 
   _isEnemyTeam(sim: AISimulationLike | null | undefined, otherTeam: number | null | undefined): boolean {
@@ -412,8 +387,6 @@ export class AIUtilityBrain {
   ): AIBrainState {
     const stepDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
     this._marketCooldown = Math.max(0, this._marketCooldown - stepDt);
-    this._diplomacyCooldown = Math.max(0, this._diplomacyCooldown - stepDt);
-    this._bountyCooldown = Math.max(0, this._bountyCooldown - stepDt);
     this._wonderCooldown = Math.max(0, this._wonderCooldown - stepDt);
 
     this._evalTimer += stepDt;
@@ -427,7 +400,6 @@ export class AIUtilityBrain {
     const teamState = sim?.teams?.[this.teamId] || {};
     const time = sim?.time || 0;
     this.factionId = teamState.faction || teamState.factionId || this.factionId;
-    this._recordInitialAllies(sim);
 
     const myBuildings = this._getOwnBuildings(sim, snap);
     const myUnits = this._getOwnUnits(sim, snap);
@@ -681,51 +653,6 @@ export class AIUtilityBrain {
     return pair.defense || pair.offense;
   }
 
-  _findRunawayLeader(sim: AISimulationLike | null | undefined): number {
-    const teams = sim?.teams || [];
-    if (teams.length < 3) return -1;
-    let bestTeam = -1;
-    let bestScore = 0;
-
-    // 1. Active Wonder Ascendance or high-stage Wonder (public global threat)
-    const wv = sim?.strategy?.wonderVictory;
-    if (wv?.active && this._isEnemyTeam(sim, wv.team)) {
-      return wv.team;
-    }
-
-    const relicSummary = sim?.relics?.getHudSummary?.();
-    const relicCounts = relicSummary?.teamCounts || {};
-
-    for (let t = 0; t < teams.length; t++) {
-      if (!teams[t] || teams[t].defeated || !this._isEnemyTeam(sim, t)) continue;
-      let score = 0;
-      const rCount = relicCounts[t] || 0;
-      if (rCount >= 2) score += rCount * 45;
-
-      // Public Wonder structures (wonders announce globally)
-      const buildings = sim?.buildings || [];
-      for (let i = 0; i < buildings.length; i++) {
-        const b = buildings[i];
-        if (b && b.team === t && b.hp > 0 && b.type === 'wonder') {
-          const st = sim?.strategy?.wonderStages?.[b.id] ?? b.wonderStage ?? 1;
-          score += 35 + st * 25;
-        }
-      }
-
-      // Score from public stats (kills/buildings/earned) if leader is ahead
-      const st = sim?.stats?.[t];
-      if (st) {
-        score += (st.kills || 0) * 1.5 + (st.buildingsBuilt || 0) * 2.0;
-      }
-
-      if (score > bestScore && score >= 45) {
-        bestScore = score;
-        bestTeam = t;
-      }
-    }
-    return bestTeam;
-  }
-
   executeStrategicDecisions(
     sim: AISimulationLike | null | undefined,
     perceptionSnap: Partial<AIPerceptionSnapshot> = {},
@@ -736,7 +663,6 @@ export class AIUtilityBrain {
     if (!teamState || teamState.defeated) return {};
 
     this.factionId = teamState.faction || teamState.factionId || this.factionId;
-    this._recordInitialAllies(sim);
     const goal = goalState || this.lastGoal;
     const snap: Partial<AIPerceptionSnapshot> = perceptionSnap || {};
     const myBuildings = this._getOwnBuildings(sim, snap);
@@ -816,37 +742,8 @@ export class AIUtilityBrain {
       }
     }
 
-    // 5. 3P–6P FFA / Alliance Diplomacy & Bounties on Hard/Brutal (NEVER betray fixed allies)
-    const isHardPlus = this.difficulty === 'hard' || this.difficulty === 'brutal' || this.difficulty === 'unfair';
-    if (isHardPlus && (sim.teams?.length || 0) >= 3) {
-      const leaderTeam = this._findRunawayLeader(sim);
-      if (leaderTeam >= 0 && this._bountyCooldown <= 0 && (teamState.credits || 0) >= 1800) {
-        const existingContrib = sim.strategy?.bounties?.[leaderTeam]?.contributors?.[this.teamId] || 0;
-        if (
-          existingContrib === 0 &&
-          sim.executeNetCommand(this.teamId, 'postBounty', { targetTeam: leaderTeam, amount: 300 })
-        ) {
-          actions.bountyTarget = leaderTeam;
-          this._bountyCooldown = 35.0;
-        }
-      }
-
-      if (this._diplomacyCooldown <= 0 && leaderTeam >= 0 && sim.strategy?.getDiplomacy && sim.teams) {
-        const teams = sim.teams;
-        for (let t = 0; t < teams.length; t++) {
-          if (t === this.teamId || t === leaderTeam || teams[t]?.defeated) continue;
-          if (this._initialAllies?.has(t)) continue; // Never alter fixed team alliances
-          const curStance = sim.strategy.getDiplomacy(this.teamId, t);
-          if (curStance === 'war') {
-            if (sim.executeNetCommand(this.teamId, 'setDiplomacy', { targetTeam: t, stance: 'ceasefire' })) {
-              actions.diplomacy = { targetTeam: t, stance: 'ceasefire' };
-              this._diplomacyCooldown = 35.0;
-              break;
-            }
-          }
-        }
-      }
-    }
+    // AI commanders never take part in diplomacy or bounties: every stance that involves an AI team
+    // stays as the lobby set it, and the sim rejects such commands (see canUseDiplomacy).
 
     return actions;
   }

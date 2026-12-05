@@ -13,7 +13,7 @@ import type { HudCallbacks, SimulationLike } from '../game/types.js';
 import type { InspectorAction, InspectorBadge, InspectorExtras } from './expansionHud.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
-import { DIRECTIVES } from '../game/strategySystem.js';
+import { DIRECTIVES, isDiplomacyAvailable } from '../game/strategySystem.js';
 import { BUILDINGS, getDefName, getDefShort, getDirectiveText } from '../game/config.js';
 import {
   attachFallbackTooltip,
@@ -2092,12 +2092,15 @@ export class HudV2 {
     if (!this.diplomacyEl) return;
 
     const teams: AnyRecord[] = Array.isArray(sim.teams) ? sim.teams : [];
-    const others = teams.filter((t, idx) => t && (t.id ?? idx) !== playerTeam);
-    const hideDrawer = teams.length < 3 || others.length === 0;
+    // Diplomacy is between human players only: the panel and its top-bar button exist only when the
+    // match rule is on, there are 3+ teams and at least two of them are human, and it lists only the
+    // other humans. AI stances stay as the lobby set them.
+    const others = teams.filter((t, idx) => t && t.isHuman && (t.id ?? idx) !== playerTeam);
+    const hideDrawer = !team?.isHuman || !isDiplomacyAvailable(sim) || others.length === 0;
     this._setHidden('diploDrawerHide', this.diplomacyEl, hideDrawer);
     if (hideDrawer) return;
 
-    const totalPlayers = teams.length;
+    const totalPlayers = others.length + 1;
     this._setText('diploCount', this.diploCountEl, `${totalPlayers}P`);
     this._setText('diploBodyCount', this.diploBodyCountEl, `${totalPlayers}P`);
     const selfFac = String(team.faction || 'COMMAND').toUpperCase();
@@ -2183,9 +2186,12 @@ export class HudV2 {
       const defeated = Boolean(other.defeated || other.surrendered);
       this._setClass(`diploRowCls_${targetId}`, refs.row, `hudv2-diplo-row${defeated ? ' is-defeated' : ''}`);
 
+      // The stance map is keyed by team pair ("0:3"), so read it through getDiplomacy: a truce must
+      // show as TRUCE, not fall through to the ally/enemy fallback below and show as ALLY.
+      const pairKey = playerTeam < targetId ? `${playerTeam}:${targetId}` : `${targetId}:${playerTeam}`;
       const rawStance =
-        summary?.diplomacy?.[targetId] ??
-        strat?.getDiplomacyStance?.(playerTeam, targetId) ??
+        strat?.getDiplomacy?.(playerTeam, targetId) ??
+        summary?.diplomacy?.[pairKey]?.stance ??
         (typeof sim.isEnemyTeam === 'function'
           ? sim.isEnemyTeam(playerTeam, targetId)
             ? 'war'

@@ -772,6 +772,8 @@ export interface MatchMutators {
   bridges: boolean;
   sacredVictory: boolean;
   sceneRules: boolean;
+  /** Stance changes and bounties between human players (3+ teams, 2+ humans). Never involves AI teams. */
+  diplomacy: boolean;
 }
 
 export interface SimulationLike {
