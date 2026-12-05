@@ -3603,6 +3603,7 @@ export class DialogsController {
         for (const b of techFilterBar.querySelectorAll('.tech-filter-btn')) {
           const active = b === btn;
           b.classList.toggle('active', active);
+          b.classList.toggle('on', active);
           b.setAttribute('aria-pressed', String(active));
         }
         this._applyTechFilter();
@@ -3646,6 +3647,7 @@ export class DialogsController {
     const f = this._techFilter || 'all';
     for (const node of this.techTreeContainer.querySelectorAll<HTMLElement>('.tech-graph-node')) {
       const match = f === 'all' || node.dataset.kind === f;
+      node.classList.toggle('is-dimmed', !match);
       node.classList.toggle('is-filtered-out', !match);
     }
   }
@@ -3797,17 +3799,17 @@ export class DialogsController {
       { id: 'catalyst_strike', col: 6, row: 8.2, kind: 'power' },
     ];
 
-    const colW = 204;
-    const colGap = 44;
-    const nodeW = 204;
-    const nodeH = 74;
-    const rowStep = 84;
-    const padX = 18;
-    const headerH = 44;
+    const colW = 200;
+    const colGap = 48;
+    const nodeW = 200;
+    const nodeH = 64;
+    const rowStep = 72;
+    const padX = 16;
+    const headerH = 48;
     const maxRow = 11.0;
 
     const totalW = padX * 2 + eras.length * colW + (eras.length - 1) * colGap;
-    const totalH = headerH + (maxRow + 1) * rowStep + 22;
+    const totalH = headerH + (maxRow + 1) * rowStep + 18;
 
     container.style.width = `${totalW}px`;
     container.style.height = `${totalH}px`;
@@ -3816,10 +3818,10 @@ export class DialogsController {
     for (const era of eras) {
       const x = padX + era.col * (colW + colGap);
       const lane = document.createElement('div');
-      lane.className = 'tech-era-lane';
-      lane.style.left = `${x - 6}px`;
-      lane.style.width = `${colW + 12}px`;
-      lane.style.height = `${totalH - 12}px`;
+      lane.className = era.col % 2 === 1 ? 'tech-era-lane is-odd' : 'tech-era-lane';
+      lane.style.left = `${x - 16}px`;
+      lane.style.width = `${colW + 32}px`;
+      lane.style.height = `${totalH}px`;
 
       const head = document.createElement('div');
       head.className = 'tech-era-header';
@@ -3858,9 +3860,12 @@ export class DialogsController {
         if (ownedBuildings.has(spec.id)) {
           status = 'owned';
           statusLabel = 'ONLINE';
+        } else if (team.readyBuilding === spec.id) {
+          status = 'placing';
+          statusLabel = 'PLACING';
         } else if (queuedBuildings.has(spec.id)) {
           status = 'active-q';
-          statusLabel = team.readyBuilding === spec.id ? 'PLACING' : 'BUILDING';
+          statusLabel = 'BUILDING';
         } else if (prereqsMet) {
           status = 'available';
           statusLabel = 'BUILD';
@@ -3879,7 +3884,7 @@ export class DialogsController {
       } else {
         if (prereqsMet) {
           status = 'owned';
-          statusLabel = 'READY';
+          statusLabel = 'UNLOCKED';
         }
       }
 
@@ -3951,7 +3956,8 @@ export class DialogsController {
         const cls =
           childDone && parentDone
             ? 'edge-owned'
-            : parentDone && (node.status === 'available' || node.status === 'active-q')
+            : parentDone &&
+                (node.status === 'available' || node.status === 'active-q' || node.status === 'placing')
               ? 'edge-available'
               : 'edge-locked';
         path.setAttribute('class', `tech-edge ${cls}`);
@@ -3999,10 +4005,18 @@ export class DialogsController {
             })
             .join('')
         : '<span class="tech-insp-req met">✓ ORBITAL DROP</span>';
-      const unitBadges =
-        unlocks && unlocks.length
-          ? `<div class="tech-insp-unlocks">UNLOCKS: ${unlocks.map((u) => `<span>${u}</span>`).join('')}</div>`
-          : '';
+      const childIds = childrenMap.get(n.id) || [];
+      const childUnlocks = childIds
+        .map((cid) => nodeMap.get(cid))
+        .filter((cn): cn is TechGraphNode => Boolean(cn))
+        .map((cn) => `<span>${getDefName(cn.def, activeFaction)}</span>`);
+      const allUnlockChips = [
+        ...((unlocks || []).map((u) => `<span>${u}</span>`)),
+        ...childUnlocks,
+      ];
+      const unlocksHtml = allUnlockChips.length
+        ? allUnlockChips.join('')
+        : '<span>Nothing further</span>';
 
       const canAct =
         Boolean(sim) &&
@@ -4017,6 +4031,7 @@ export class DialogsController {
       const dShort = getDefShort(def, activeFaction);
       const dName = getDefName(def, activeFaction);
       const dDesc = getDefDesc(def, activeFaction);
+      const kindChip = kind === 'building' ? 'STRUCTURE' : kind === 'research' ? 'RESEARCH' : 'POWER';
       const actLabel =
         kind === 'building'
           ? team.readyBuilding === n.id
@@ -4027,18 +4042,25 @@ export class DialogsController {
             : `ARM ${dShort}`;
 
       this.techInspector.innerHTML = `
-        <div class="tech-insp-left">
-          <div class="tech-insp-head">
-            <span class="tech-insp-title">${dName}</span>
-            <span class="tech-node-badge ${status}">${statusLabel}</span>
-            <span class="tech-insp-cost">${costText}${pwrText}${timeText}</span>
+        <div class="tech-insp-meta">
+          <span class="tech-insp-title">${dName}</span>
+          <div class="tech-insp-chips">
+            <span class="ch tech-node-badge ${status}">${statusLabel}</span>
+            <span class="ch">${kindChip}</span>
           </div>
-          <p class="tech-insp-desc">${dDesc}</p>
-          ${unitBadges}
+          <span class="nm tech-insp-cost">${costText}${pwrText}${timeText}</span>
         </div>
+        <p class="tech-insp-desc">${dDesc}</p>
         <div class="tech-insp-right">
-          <div class="tech-insp-reqs">${prereqBadges}</div>
-          ${canAct ? `<button type="button" id="btn-tech-act" class="comic-btn dialog-btn primary tech-act-btn">${actLabel}</button>` : ''}
+          <div class="tech-insp-block">
+            <span class="lb">REQUIRES</span>
+            <div class="tech-insp-reqs">${prereqBadges}</div>
+          </div>
+          <div class="tech-insp-block">
+            <span class="lb">UNLOCKS</span>
+            <div class="tech-insp-unlocks">${unlocksHtml}</div>
+          </div>
+          ${canAct ? `<button type="button" id="btn-tech-act" class="bt pr dialog-btn primary tech-act-btn">${actLabel}</button>` : ''}
         </div>
       `;
       const actBtn = document.getElementById('btn-tech-act');
@@ -4190,11 +4212,9 @@ export class DialogsController {
               : 'Orbital Drop';
             pop.replaceChildren();
             const head = document.createElement('div');
-            head.className = 'tech-insp-head';
-            head.style.cssText =
-              'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;';
+            head.className = 'tech-tooltip-head';
             const titleEl = document.createElement('strong');
-            titleEl.style.color = '#fff';
+            titleEl.className = 'tech-tooltip-title';
             titleEl.textContent = nodeName;
             const stEl = document.createElement('span');
             stEl.className = `tech-node-badge ${n.status}`;
@@ -4202,11 +4222,11 @@ export class DialogsController {
             head.append(titleEl, stEl);
 
             const metaEl = document.createElement('div');
-            metaEl.style.cssText = 'font-size:10px;color:#2cf6ff;margin-bottom:4px;';
+            metaEl.className = 'tech-tooltip-meta';
             metaEl.textContent = `${costStr}${pwrStr} · Req: ${reqNames}`;
 
             const descNode = document.createElement('div');
-            descNode.style.cssText = 'font-size:11px;color:#cfe2f7;line-height:1.35;';
+            descNode.className = 'tech-tooltip-desc';
             descNode.textContent = nodeDesc;
 
             pop.append(head, metaEl, descNode);
@@ -4218,6 +4238,25 @@ export class DialogsController {
 
       container.appendChild(btn);
       nodeEls.set(n.id, btn);
+    }
+
+    const allFilterBtn = document.querySelector<HTMLButtonElement>('#tech-filter-bar [data-filter="all"]');
+    if (allFilterBtn) {
+      allFilterBtn.textContent = `ALL (${nodeMap.size})`;
+    }
+    const footerCountsEl = document.getElementById('tech-footer-counts');
+    if (footerCountsEl) {
+      let ownedCount = 0;
+      let activeCount = 0;
+      let availCount = 0;
+      let lockedCount = 0;
+      for (const n of nodeMap.values()) {
+        if (n.status === 'owned') ownedCount++;
+        else if (n.status === 'active-q' || n.status === 'placing') activeCount++;
+        else if (n.status === 'available') availCount++;
+        else lockedCount++;
+      }
+      footerCountsEl.textContent = `${ownedCount} ONLINE · ${activeCount} BUILDING · ${availCount} AVAILABLE · ${lockedCount} LOCKED`;
     }
 
     this._applyTechFilter();

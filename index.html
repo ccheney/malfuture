@@ -986,32 +986,36 @@
     </div>
   </dialog>
 
-  <!-- Interactive Node-Graph Tech Tree Modal -->
-  <dialog id="tech-dialog" class="comic-dialog tech-dialog" closedby="any" aria-labelledby="tech-title">
+  <!-- Interactive Node-Graph Tech Tree Modal (#139) -->
+  <dialog id="tech-dialog" class="comic-dialog pl dialog-plate tech-dialog" closedby="any" aria-labelledby="tech-title">
     <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg compact">
-        <div>
-          <div class="banner-kicker">COMMAND PROGRESSION MATRIX // DAG TELEMETRY</div>
+      <header class="dh dialog-banner compact">
+        <div class="dh-title-col">
+          <div class="nm dh-kicker banner-kicker">COMMAND PROGRESSION MATRIX // DAG TELEMETRY</div>
           <h1 id="tech-title" class="comic-title sm">VITRIX TECH TREE</h1>
         </div>
+        <span class="k dh-esc">T</span>
         <form method="dialog">
-          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Tech Tree" autofocus>✕</button>
+          <button type="submit" value="close" class="bt ib close-x" aria-label="Close Tech Tree" autofocus>
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>
+            </svg>
+          </button>
         </form>
-      </div>
+      </header>
       <div class="dialog-body tech-body">
         <div class="tech-toolbar">
           <div id="tech-filter-bar" class="tech-filter-bar" role="group" aria-label="Filter Tech Nodes">
-            <button type="button" class="comic-btn tech-filter-btn active" data-filter="all" aria-pressed="true">ALL (30)</button>
-            <button type="button" class="comic-btn tech-filter-btn" data-filter="building" aria-pressed="false">STRUCTURES</button>
-            <button type="button" class="comic-btn tech-filter-btn" data-filter="research" aria-pressed="false">RESEARCH</button>
-            <button type="button" class="comic-btn tech-filter-btn" data-filter="power" aria-pressed="false">POWERS</button>
+            <button type="button" class="bt tech-filter-btn active on" data-filter="all" aria-pressed="true">ALL</button>
+            <button type="button" class="bt tech-filter-btn" data-filter="building" aria-pressed="false">STRUCTURES</button>
+            <button type="button" class="bt tech-filter-btn" data-filter="research" aria-pressed="false">RESEARCH</button>
+            <button type="button" class="bt tech-filter-btn" data-filter="power" aria-pressed="false">POWERS</button>
           </div>
           <div class="tech-legend" aria-label="Status Legend">
-            <span class="tech-pill owned">OWNED / DONE ✓</span>
-            <span class="tech-pill active-q">IN QUEUE</span>
-            <span class="tech-pill available">AVAILABLE</span>
-            <span class="tech-pill locked">LOCKED</span>
-            <span class="tech-pan-hint">Drag canvas · Hover or click node to trace dependencies</span>
+            <span class="ch tech-pill owned">OWNED / DONE</span>
+            <span class="ch tech-pill active-q">BUILDING</span>
+            <span class="ch tech-pill available">AVAILABLE</span>
+            <span class="ch tech-pill locked">LOCKED</span>
           </div>
         </div>
 
@@ -1021,11 +1025,13 @@
 
         <div id="tech-inspector" class="tech-inspector" aria-live="polite"></div>
         <aside id="tech-node-tooltip" class="comic-panel build-info-card" popover="hint" role="tooltip" aria-hidden="true"></aside>
-
-        <form method="dialog" class="dialog-actions">
-          <button type="submit" value="close" class="comic-btn dialog-btn primary">RETURN TO COMMAND</button>
-        </form>
       </div>
+      <footer class="df tech-footer">
+        <span id="tech-footer-counts" class="nm tech-footer-counts">0 ONLINE · 0 BUILDING · 0 AVAILABLE · 0 LOCKED</span>
+        <form method="dialog" class="tech-footer-actions">
+          <button type="submit" value="close" class="bt pr dialog-btn primary">RETURN TO COMMAND</button>
+        </form>
+      </footer>
     </div>
   </dialog>
 
