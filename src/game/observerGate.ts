@@ -57,6 +57,66 @@ export class ObserverGate {
 }
 
 /**
+ * What can end the phone "spectate" bypass. A share link lets a phone past the mobile gate to
+ * watch that replay only; anything that leads from it into the full game ends the bypass.
+ */
+export type SpectatorBypassEvent =
+  /** The lobby dialog opened, as the pause menu or as the match setup. */
+  | { kind: 'lobby-open'; isPauseMenu: boolean; playbackActive: boolean; playbackEnded: boolean }
+  /** A saved match (autosave or slot) is being restored. */
+  | { kind: 'restore-save' }
+  /** A match starts: a replay keeps the bypass, any other match ends it. */
+  | { kind: 'start-match'; isReplay: boolean };
+
+/**
+ * True when `event` ends the bypass. The pause menu over a replay that is still playing keeps it,
+ * so the viewer can go back to watching; a lobby with no replay running, the setup lobby (the
+ * endgame's CHANGE SETUP included), a restored save and any match other than a replay end it.
+ */
+export function spectatorBypassEnds(event: SpectatorBypassEvent): boolean {
+  switch (event.kind) {
+    case 'restore-save':
+      return true;
+    case 'start-match':
+      return !event.isReplay;
+    case 'lobby-open':
+      return !event.isPauseMenu || !event.playbackActive || event.playbackEnded;
+    default:
+      return true;
+  }
+}
+
+/**
+ * The phone spectate bypass. `onChange` redraws the mobile gate; `notice` is shown on the gate
+ * when the bypass ends with a reason (a share link that failed to load).
+ */
+export class SpectatorBypass {
+  active = false;
+  notice = '';
+  onChange: (bypass: SpectatorBypass) => void = () => {};
+
+  start(): void {
+    this.active = true;
+    this.notice = '';
+    this.onChange(this);
+  }
+
+  /** End the bypass. Returns false when it was not active; the notice is then left as it is. */
+  end(reason = ''): boolean {
+    if (!this.active) return false;
+    this.active = false;
+    if (reason) this.notice = reason;
+    this.onChange(this);
+    return true;
+  }
+
+  /** End the bypass when `event` calls for it. */
+  handle(event: SpectatorBypassEvent): boolean {
+    return spectatorBypassEnds(event) ? this.end() : false;
+  }
+}
+
+/**
  * Voice actions that only move the camera, change selection, pause or touch audio. Every other
  * voice action issues an order and is refused while observing.
  */

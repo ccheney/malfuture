@@ -230,6 +230,8 @@ export interface DialogsControllerOptions {
   onResumeAutosave?: () => void;
   onDiscardAutosave?: () => void;
   onSurrender?: () => void;
+  /** The lobby dialog opened, as the pause menu or as the match setup. */
+  onLobbyOpen?: (info: { isPauseMenu: boolean }) => void;
   onHostMultiplayer?: (callsign: string, lobbyCfg: unknown) => void;
   onJoinMultiplayer?: (code: string, callsign: string) => void;
   onQuickMatch?: (callsign: string, desiredPlayers: number, lobbyCfg: unknown) => void | Promise<void>;
@@ -505,6 +507,7 @@ export class DialogsController {
   onReplay: (config?: unknown) => void;
   onUiClick: () => void;
   onSurrender: () => void;
+  onLobbyOpen: (info: { isPauseMenu: boolean }) => void;
   _surrenderResetTimer: ReturnType<typeof setTimeout> | null;
   onFactionPreview: (factionId: string) => void;
   onSettingsChange: (patch: DialogsSettingsState) => void;
@@ -782,6 +785,7 @@ export class DialogsController {
     onResumeAutosave,
     onDiscardAutosave,
     onSurrender,
+    onLobbyOpen,
     onHostMultiplayer,
     onJoinMultiplayer,
     onQuickMatch,
@@ -821,6 +825,7 @@ export class DialogsController {
     this.onReplay = onReplay || (() => {});
     this.onUiClick = onUiClick || (() => {});
     this.onSurrender = onSurrender || (() => {});
+    this.onLobbyOpen = onLobbyOpen || (() => {});
     this._surrenderResetTimer = null;
     this.onFactionPreview = onFactionPreview || (() => {});
     this.onSettingsChange = onSettingsChange || (() => {});
@@ -3779,6 +3784,7 @@ export class DialogsController {
     settings = null,
   }: { isPauseMenu?: boolean; currentlyPaused?: boolean; settings?: DialogsSettingsState | null } = {}): void {
     if (!this.skirmishDialog || this.skirmishDialog.open) return;
+    this.onLobbyOpen({ isPauseMenu });
     this._wasPausedBeforeModal = currentlyPaused;
     if (settings) this.applySettingsToUI(settings);
     if (this.btnResumeSkirmish) {

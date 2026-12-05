@@ -2344,32 +2344,83 @@ test('Observer gate: replay playback and spectator hosts refuse every local comm
   assert.doesNotMatch(mainSrc, /sim\.localTeam = idx|sim\.playerTeam = idx|sim\.fog = targetFog/);
 });
 
-test('Issue #123: the mobile spectate bypass covers spectating only; every exit to the lobby restores the gate', () => {
-  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
-  const after = (re, n = 400) => {
-    const m = mainSrc.match(re);
-    assert.ok(m, `${re} exists`);
-    return mainSrc.slice(m.index, m.index + n);
+test('Issue #123: the mobile spectate bypass covers spectating only; every way into the full game restores the gate', async () => {
+  const { SpectatorBypass, spectatorBypassEnds } = await import('../src/game/observerGate.js');
+  const playing = { playbackActive: true, playbackEnded: false };
+  const cases = [
+    // [path, event, ends the bypass]
+    ['pause menu (MENU) over a replay still playing', { kind: 'lobby-open', isPauseMenu: true, ...playing }, false],
+    [
+      'MENU once the replay has ended',
+      { kind: 'lobby-open', isPauseMenu: true, playbackActive: true, playbackEnded: true },
+      true,
+    ],
+    [
+      'lobby opened with no replay playing (Exit, briefing lobby, load error)',
+      { kind: 'lobby-open', isPauseMenu: false, playbackActive: false, playbackEnded: false },
+      true,
+    ],
+    [
+      'MENU with no replay playing',
+      { kind: 'lobby-open', isPauseMenu: true, playbackActive: false, playbackEnded: false },
+      true,
+    ],
+    [
+      'endgame CHANGE SETUP after a replay',
+      { kind: 'lobby-open', isPauseMenu: false, playbackActive: true, playbackEnded: true },
+      true,
+    ],
+    ['setup lobby over a live replay', { kind: 'lobby-open', isPauseMenu: false, ...playing }, true],
+    ['Resume Autosave or Load Slot (restoreSavedPayload)', { kind: 'restore-save' }, true],
+    ['a skirmish or online match', { kind: 'start-match', isReplay: false }, true],
+    ['the replay itself starting', { kind: 'start-match', isReplay: true }, false],
+  ];
+  for (const [label, event, ends] of cases) {
+    assert.equal(spectatorBypassEnds(event), ends, label);
+    const bypass = new SpectatorBypass();
+    const seen = [];
+    bypass.onChange = (b) => seen.push(b.active);
+    bypass.start();
+    assert.equal(bypass.handle(event), ends, label);
+    assert.equal(bypass.active, !ends, label);
+    assert.deepEqual(seen, ends ? [true, false] : [true], `${label}: the gate is redrawn when the bypass ends`);
+  }
+
+  // A share link that fails to load ends the bypass with its reason, and a later end keeps it.
+  const failed = new SpectatorBypass();
+  failed.start();
+  assert.equal(failed.end('Replay could not load: Replay not found or expired.'), true);
+  assert.equal(failed.notice, 'Replay could not load: Replay not found or expired.');
+  assert.equal(failed.handle({ kind: 'start-match', isReplay: false }), false, 'already ended');
+  assert.equal(failed.notice, 'Replay could not load: Replay not found or expired.', 'the reason stays on the gate');
+  failed.start();
+  assert.equal(failed.notice, '', 'a new bypass clears the old reason');
+
+  // Every lobby open, from any button, reports itself before the dialog shows.
+  const { DialogsController } = await import('../src/ui/dialogs.js');
+  const opened = [];
+  const fakeDialogs = {
+    skirmishDialog: { open: false, showModal() {} },
+    btnResumeSkirmish: null,
+    btnLobbySurrender: null,
+    hasActiveMatch: true,
+    onLobbyOpen: (info) => opened.push(info.isPauseMenu),
+    applySettingsToUI() {},
+    _renderLobbyAll() {},
+    onPauseChange() {},
+    _syncOpenLobbiesPolling() {},
   };
-  // Observer Exit, the replay bar Exit, the briefing card's lobby button and the load-error fallback end the bypass.
-  assert.match(
-    after(/onExit: \(\) => \{\s*stopReplayPlayback\(\);/),
-    /endSpectatorMobileBypass\(\);[\s\S]*openSkirmish/
-  );
-  assert.match(
-    after(/onLobby: \(\) => \{\s*stopReplayPlayback\(\);/),
-    /endSpectatorMobileBypass\(\);[\s\S]*openSkirmish/
-  );
-  assert.match(after(/observerHud\.showBriefingError\(/), /endSpectatorMobileBypass\(\);[\s\S]*openSkirmish/);
-  assert.match(
-    after(/btnReplayExit\?\.addEventListener\('click', \(\) => \{/),
-    /endSpectatorMobileBypass\(\);[\s\S]*openSkirmish/
-  );
-  // Starting any match that is not a replay ends it too.
-  assert.match(after(/const startSkirmish = \(/), /if \(!opts\.isReplay\) \{[\s\S]*?endSpectatorMobileBypass\(\);/);
-  // Ending the bypass re-runs the gate against the media query and withdraws the spectate button.
-  const end = after(/endSpectatorMobileBypass = \(\) => \{/);
-  assert.match(end, /spectatorMobileBypass = false;/);
-  assert.match(end, /mobileSpectateBtn\.hidden = true/);
-  assert.match(end, /syncGateState\(mq\.matches\)/);
+  DialogsController.prototype.openSkirmish.call(fakeDialogs, { isPauseMenu: true });
+  DialogsController.prototype.openSkirmish.call(fakeDialogs, { isPauseMenu: false });
+  assert.deepEqual(opened, [true, false]);
+
+  // main.ts routes the lobby, restores and match starts through the helper, and the gate shows the notice.
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  assert.match(mainSrc, /onLobbyOpen: \(\{ isPauseMenu \}\) => \{\s*spectatorBypass\.handle\(\{\s*kind: 'lobby-open'/);
+  assert.match(mainSrc, /spectatorBypass\.handle\(\{ kind: 'restore-save' \}\)/);
+  assert.match(mainSrc, /spectatorBypass\.handle\(\{ kind: 'start-match', isReplay: Boolean\(opts\.isReplay\) \}\)/);
+  assert.match(mainSrc, /spectatorBypass\.end\(`Replay could not load: \$\{reason\}`\)/);
+  assert.match(mainSrc, /mobileGateNotice\.textContent = bypass\.notice/);
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.match(html, /id="mobile-gate-notice"[^>]*hidden/);
 });

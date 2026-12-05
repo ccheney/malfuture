@@ -93,7 +93,12 @@ import {
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 import { normalizeRoomCode } from './net/p2p.js';
 import { WebMcpBridge, type WebMcpSimLike } from './net/webmcp.js';
-import { ObserverGate, PovViewCache, isVoiceActionAllowedWhileObserving } from './game/observerGate.js';
+import {
+  ObserverGate,
+  PovViewCache,
+  SpectatorBypass,
+  isVoiceActionAllowedWhileObserving,
+} from './game/observerGate.js';
 import { LocalAiManager, FACTION_AI_PERSONAS } from './ai/localAi.js';
 import {
   computeReviewPoses,
@@ -301,10 +306,11 @@ const nextFrame = (): Promise<void> =>
   });
 
 /**
- * Ends the mobile "spectate" bypass so the mobile gate shows again. `initApp` sets it; every way
- * out of a shared replay to the lobby calls it, so a `?replay=` link unlocks spectating only.
+ * The phone "spectate" bypass a `?replay=` link offers. `initApp` starts it and redraws the mobile
+ * gate when it changes; the lobby, saved-match restores and new matches end it through
+ * `spectatorBypassEnds`, so a share link unlocks spectating only.
  */
-let endSpectatorMobileBypass: () => void = () => {};
+const spectatorBypass = new SpectatorBypass();
 
 async function main(): Promise<void> {
   const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
@@ -1505,7 +1511,6 @@ async function main(): Promise<void> {
     onExit: () => {
       stopReplayPlayback();
       setPaused(true);
-      endSpectatorMobileBypass();
       dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
       audio.playClick();
     },
@@ -1516,9 +1521,8 @@ async function main(): Promise<void> {
 
   const startSkirmish = (opts: MatchOpts = {}) => {
     localAi.releaseSessions?.();
+    spectatorBypass.handle({ kind: 'start-match', isReplay: Boolean(opts.isReplay) });
     if (!opts.isReplay) {
-      // Any match that is not a replay ends the mobile spectate bypass.
-      endSpectatorMobileBypass();
       stopReplayPlayback();
       lastFinalizedReplay = null;
       lastFinalizedReplayBytes = null;
@@ -1877,6 +1881,7 @@ async function main(): Promise<void> {
     // Validate the outer stamp, the inner snapshot and their agreement before anything in the
     // running match is replaced. Throws a plain message; restoreState re-checks as a backstop.
     validateSavedMatchPayload(saved, MAPGEN_VERSION);
+    spectatorBypass.handle({ kind: 'restore-save' });
     localAi.releaseSessions?.();
     stopReplayPlayback();
     const cfg = saved.matchConfig || {};
@@ -2295,7 +2300,6 @@ async function main(): Promise<void> {
   btnReplayExit?.addEventListener('click', () => {
     stopReplayPlayback();
     setPaused(true);
-    endSpectatorMobileBypass();
     dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
     audio.playClick();
   });
@@ -2594,6 +2598,14 @@ async function main(): Promise<void> {
     onDeploy: handleDeployMatch,
     onStartSkirmish: handleDeployMatch,
     onSurrender: handleSurrender,
+    onLobbyOpen: ({ isPauseMenu }) => {
+      spectatorBypass.handle({
+        kind: 'lobby-open',
+        isPauseMenu,
+        playbackActive: Boolean(replayManager.playback),
+        playbackEnded: Boolean(replayManager.playback?.ended),
+      });
+    },
     onResumeAutosave: () => {
       unlockAudio();
       void resumeAutosave();
@@ -5334,17 +5346,18 @@ async function main(): Promise<void> {
         onLobby: () => {
           stopReplayPlayback();
           setPaused(true);
-          endSpectatorMobileBypass();
           document.body?.classList?.add('in-lobby');
           dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
         },
       });
     } catch (err) {
+      const reason = getErrMsg(err) || 'Failed to load replay.';
+      // On a phone the gate comes back here; it shows the reason the replay did not load.
+      spectatorBypass.end(`Replay could not load: ${reason}`);
       startSkirmish({ ...currentMatchOpts, startPaused: true });
       syncCanvasSize();
-      observerHud.showBriefingError(getErrMsg(err) || 'Failed to load replay.', () => {
+      observerHud.showBriefingError(reason, () => {
         observerHud.exit();
-        endSpectatorMobileBypass();
         document.body?.classList?.add('in-lobby');
         dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
       });
@@ -5408,7 +5421,7 @@ function initApp() {
   const urlEl = document.getElementById('mobile-url-text');
   const copyBtn = document.getElementById('mobile-copy-btn');
   const mobileSpectateBtn = document.getElementById('mobile-spectate-btn');
-  let spectatorMobileBypass = false;
+  const mobileGateNotice = document.getElementById('mobile-gate-notice');
   let hasReplayQuery = false;
   try {
     hasReplayQuery = Boolean(new URLSearchParams(window.location.search).get('replay'));
@@ -5462,7 +5475,7 @@ function initApp() {
   let gameBooted = false;
 
   const syncGateState = (matches: boolean) => {
-    const blocked = matches && !spectatorMobileBypass;
+    const blocked = matches && !spectatorBypass.active;
     if (mobileGate) {
       mobileGate.setAttribute('aria-hidden', blocked ? 'false' : 'true');
     }
@@ -5482,16 +5495,19 @@ function initApp() {
   if (mobileSpectateBtn && hasReplayQuery) {
     mobileSpectateBtn.hidden = false;
     mobileSpectateBtn.addEventListener('click', () => {
-      spectatorMobileBypass = true;
-      syncGateState(false);
+      spectatorBypass.start();
     });
   }
-  endSpectatorMobileBypass = () => {
-    if (!spectatorMobileBypass) return;
-    spectatorMobileBypass = false;
-    // The spectate button stays offered only while the page still holds a replay link.
-    if (mobileSpectateBtn) mobileSpectateBtn.hidden = true;
-    syncGateState(mq.matches);
+  spectatorBypass.onChange = (bypass) => {
+    if (!bypass.active) {
+      // Once ended, the share link has done its job: the spectate button is not offered again.
+      if (mobileSpectateBtn) mobileSpectateBtn.hidden = true;
+      if (mobileGateNotice) {
+        mobileGateNotice.textContent = bypass.notice;
+        mobileGateNotice.hidden = !bypass.notice;
+      }
+    }
+    syncGateState(bypass.active ? false : mq.matches);
   };
 
   syncGateState(mq.matches);
