@@ -1478,3 +1478,34 @@ test('Searchlights: pools only light visible ground, unexplored lamps stay dark,
   const gatherAt = renderer.indexOf('this._gatherPointLights(');
   assert.ok(stepAt > 0 && stepAt < gatherAt, 'searchlights step before the point-light gather');
 });
+
+test('Building ground quad: unselected buildings push no FX quad; selection brackets still draw', async () => {
+  const { placementOverlayMethods } = await import('../src/engine/render/placementOverlay.js');
+  const quads = [];
+  const brackets = [];
+  const ctx = {
+    _pushFxQuadRaw: (...args) => quads.push(args),
+    _pushSelectionBrackets: (...args) => brackets.push(args),
+    _pushGroundLine: () => {},
+    sampleTerrainHeight: () => 0,
+    _isFriendlyTeam: (_sim, team) => team === 0,
+    _isWorldVisible: () => true,
+    _isBuildingExplored: () => true,
+  };
+  const sim = {
+    localTeam: 0,
+    buildings: [
+      { id: 1, type: 'power', team: 0, x: 20, z: 20, w: 2, h: 2, hp: 100, buildProgress: 1 },
+      { id: 2, type: 'power', team: 1, x: 40, z: 40, w: 2, h: 2, hp: 100, buildProgress: 1 },
+    ],
+    units: [],
+  };
+  const bounds = { minX: 0, maxX: 100, minZ: 0, maxZ: 100 };
+  placementOverlayMethods._pushSelectionAndUnitAuras.call(ctx, sim, { selectedIds: new Set() }, 0, 1, bounds);
+  assert.equal(quads.length, 0, 'no per-building ground quad (it showed ~3% at the footprint edge)');
+  assert.equal(brackets.length, 0);
+
+  placementOverlayMethods._pushSelectionAndUnitAuras.call(ctx, sim, { selectedIds: new Set([1]) }, 0, 1, bounds);
+  assert.equal(brackets.length, 1, 'a selected building still gets its brackets');
+  assert.equal(quads.length, 0);
+});

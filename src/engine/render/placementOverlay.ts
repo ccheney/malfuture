@@ -211,11 +211,14 @@ export const placementOverlayMethods = {
     const { minX: fxMinX, maxX: fxMaxX, minZ: fxMinZ, maxZ: fxMaxZ } = fxBounds;
     const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
 
-    // 1. Building ground contact-shadow AO + Selection brackets (ref_hud_vfx.png corner bracket style) & Rally lines
+    // 1. Selection brackets (ref_hud_vfx.png corner bracket style) & Rally lines
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i] as RenderEntityData | undefined;
       if (!b || b.dead || (b.hp !== undefined && b.hp <= 0)) continue;
       const isSelected = Boolean(b.selected || (selectedSet && b.id !== undefined && selectedSet.has(b.id)));
+      // No per-building ground quad: the model plinth, the sun shadow and the height-field contact AO in
+      // terrainCel.frag already ground every building, and the old radial quad showed about 3% at the footprint edge.
+      if (!isSelected) continue;
 
       const bType = strVal(b.type);
       const bTeam = numVal(b.team, 0);
@@ -228,45 +231,8 @@ export const placementOverlayMethods = {
       const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - hTiles * 0.5);
       const bx = b.x ?? (btx + wTiles * 0.5) * TILE_SIZE;
       const bz = b.z ?? (btz + hTiles * 0.5) * TILE_SIZE;
-      const inBounds =
-        bx + bwHalf + 2.0 >= fxMinX &&
-        bx - bwHalf - 2.0 <= fxMaxX &&
-        bz + bdHalf + 2.0 >= fxMinZ &&
-        bz - bdHalf - 2.0 <= fxMaxZ;
-      if (!isSelected && !inBounds) continue;
-
       const by = b.y ?? this.sampleTerrainHeight(bx, bz);
       const friendly = bTeam === localTeam || this._isFriendlyTeam(sim, bTeam);
-      if (inBounds && (friendly || this._isBuildingExplored(sim, btx, btz, wTiles, hTiles))) {
-        const sw = bwHalf * 1.18;
-        const sd = bdHalf * 1.18;
-        const sy = by + 0.03;
-        const buildProg = optNum(b.buildProgress) ?? (b.built === false ? 0.5 : 1.0);
-        const aoAlpha = buildProg < 1.0 ? 0.16 + 0.18 * buildProg : 0.34;
-        this._pushFxQuadRaw(
-          bx - sw,
-          sy,
-          bz - sd,
-          bx + sw,
-          sy,
-          bz - sd,
-          bx + sw,
-          sy,
-          bz + sd,
-          bx - sw,
-          sy,
-          bz + sd,
-          PALETTE.ink[0],
-          PALETTE.ink[1],
-          PALETTE.ink[2],
-          0.0,
-          aoAlpha,
-          1.0,
-          0
-        );
-      }
-
-      if (!isSelected) continue;
 
       const bw = bwHalf + 0.25;
       const bd = bdHalf + 0.25;
