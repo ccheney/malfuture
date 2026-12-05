@@ -9,21 +9,23 @@ import { EXPANSION_PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
 import { Simulation } from '../src/game/simulation.js';
 import { PRESET_MAP_THEMES } from '../src/game/map/mapThemes.js';
 import { getSceneKitById } from '../src/game/map/sceneKits/index.js';
-import { SCENIC_KITS_PER_MAP_MAX, SCENIC_KITS_PER_MAP_MIN } from '../src/game/map/sceneKits/selection.js';
+import { SCENIC_KITS_PER_MAP_MAX, SHARED_SMALL_KIT_IDS } from '../src/game/map/sceneKits/selection.js';
 
 const PRESET_IDS = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id);
 
-// Phase 3 (#78): each preset's scenes come from its MapTheme. Kits outside the theme stand only where
-// they dress an anchor the map has (tunnel, edge portal, severed link, highway junction); the hero
-// kit has at least one site; 10 to 14 scenic kits are used. Every failing preset is listed.
-test('Phase 3 (#78): every preset draws its scenes from its MapTheme, places its hero and uses 10-14 kits', () => {
+// Phase 3 (#78, #55): each preset's scenes come from its MapTheme. Kits outside the theme stand only
+// where they dress an anchor the map has (tunnel, edge portal, severed link, highway junction) or come
+// from the shared small-kit tail, which is drawn after the theme's kits; the hero kit has at least one
+// site; 12 to 14 scenic kits are used. Every failing preset is listed.
+const PRESET_SCENIC_KITS_MIN = 12;
+test('Phase 3 (#78): every preset draws its scenes from its MapTheme, places its hero and uses 12-14 kits', () => {
   const failures = [];
   for (const mapId of PRESET_IDS) {
     const theme = PRESET_MAP_THEMES[mapId];
     assert.ok(theme, `${mapId}: has a MapTheme`);
     const map = generateMap(mapId);
     assert.equal(map.mapTheme, theme, `${mapId}: map.mapTheme is its preset theme`);
-    const inTheme = new Set([...theme.kits, theme.hero]);
+    const inTheme = new Set([...theme.kits, theme.hero, ...SHARED_SMALL_KIT_IDS]);
     const scenic = (map.sceneSites || []).filter((s) => !s.rule && !s.hazardKind);
     const outside = [
       ...new Set(
@@ -34,8 +36,8 @@ test('Phase 3 (#78): every preset draws its scenes from its MapTheme, places its
     const heroSites = scenic.filter((s) => s.kitId === theme.hero).length;
     if (heroSites < 1) failures.push(`${mapId}: hero kit ${theme.hero} has no site`);
     const kits = new Set(scenic.map((s) => s.kitId)).size;
-    if (kits < SCENIC_KITS_PER_MAP_MIN || kits > SCENIC_KITS_PER_MAP_MAX) {
-      failures.push(`${mapId}: ${kits} scenic kits, outside ${SCENIC_KITS_PER_MAP_MIN}-${SCENIC_KITS_PER_MAP_MAX}`);
+    if (kits < PRESET_SCENIC_KITS_MIN || kits > SCENIC_KITS_PER_MAP_MAX) {
+      failures.push(`${mapId}: ${kits} scenic kits, outside ${PRESET_SCENIC_KITS_MIN}-${SCENIC_KITS_PER_MAP_MAX}`);
     }
   }
   assert.deepEqual(failures, [], `presets off their MapTheme:\n${failures.join('\n')}`);

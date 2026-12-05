@@ -5,11 +5,15 @@
  * the map has (severed overpass, edge portals, tunnels, highway junctions), then kits drawn from the
  * map's MapTheme (#78; every preset and procedural map has one) on the map's own seeded stream, hero
  * first, so maps of one theme share a character and two seeds of one theme still differ. Reserves
- * stay inside the theme. Pure and deterministic.
+ * stay inside the theme. Behind them stands a shared tail of small kits (`SHARED_SMALL_KIT_IDS`),
+ * drawn only once the theme's own kits are placed and only until the #55 minimum is met. Pure and
+ * deterministic.
  */
 
 import type { MapTheme } from '../../types.js';
 import type { SceneKit } from './types.js';
+import { TIER1_VIGNETTE_KITS } from './tier1Vignettes.js';
+import { TIER2_SCATTER_KITS } from './tier2Scatter.js';
 
 /** Scenic kits used on one map (the #55 table). */
 export const SCENIC_KITS_PER_MAP_MIN = 10;
@@ -18,6 +22,17 @@ export const SCENIC_KITS_PER_MAP_MAX = 14;
 /** Scenic sites on one map (the #55 table); objective kits are not counted. */
 export const SCENIC_SITES_PER_MAP_MIN = 40;
 export const SCENIC_SITES_PER_MAP_MAX = 60;
+
+/**
+ * Small scenic kits any theme may fall back on (#55, #78): the vignette and scatter tiers
+ * (`TIER1_VIGNETTE_KITS`, `TIER2_SCATTER_KITS`) without their anchor-bound kits. No place or landmark
+ * kit (`TIER3_PLACE_KITS`) is in it. They come after a theme's own kits, so a map whose theme kits
+ * find too little room still reaches the #55 minimum without more copies of a landmark and without
+ * raising any kit's cap.
+ */
+export const SHARED_SMALL_KIT_IDS: readonly string[] = [...TIER1_VIGNETTE_KITS, ...TIER2_SCATTER_KITS]
+  .filter((k) => !k.rule && k.anchorBind === undefined)
+  .map((k) => k.id);
 
 /** Minimal seeded stream: `next()` in [0, 1). */
 export interface SelectionRng {
@@ -33,6 +48,12 @@ export interface SceneKitSelection {
   drawn: SceneKit[];
   /** Kits outside the theme. Always empty: a map's reserves stay inside its theme (#78). */
   reserves: SceneKit[];
+  /**
+   * Shared small kits outside the theme, in a seeded order (`SHARED_SMALL_KIT_IDS`). The composer draws
+   * them only after the theme's kits and only while the map is under the #55 minimum. Empty with no
+   * theme, where every free kit is already in the draw.
+   */
+  tail: SceneKit[];
   /** Total scenic kits the map aims to use (anchored + drawn), within the #55 range. */
   kitTarget: number;
   /** Scenic sites the map aims to place, within the #55 range. */
@@ -85,5 +106,12 @@ export function selectSceneKits(
   const span = SCENIC_KITS_PER_MAP_MAX - SCENIC_KITS_PER_MAP_MIN + 1;
   const kitTarget = Math.min(anchored.length + drawn.length, SCENIC_KITS_PER_MAP_MIN + Math.floor(rng.next() * span));
   const siteTarget = 42 + Math.floor(rng.next() * 13);
-  return { objective, anchored, drawn, reserves: [], kitTarget, siteTarget };
+  const tailIds = new Set(SHARED_SMALL_KIT_IDS);
+  const tail = inTheme
+    ? seededShuffle(
+        scenic.filter((k) => tailIds.has(k.id) && !inTheme.has(k.id)),
+        rng
+      )
+    : [];
+  return { objective, anchored, drawn, reserves: [], tail, kitTarget, siteTarget };
 }

@@ -1226,6 +1226,12 @@ function planKitParts(
 }
 
 /** Sites placed per kit by the general scan, by tier: the share of the scenic budget each kit asks for. */
+/**
+ * Kinds of scene a themed map reaches before it stops drawing the shared small-kit tail (#55, #78): two
+ * above the #55 kit minimum, so a map short of room in its theme still shows a dozen kinds.
+ */
+const SCENE_TAIL_KITS_FLOOR = 12;
+
 const TIER_WEIGHT: Readonly<Record<'hero' | 'major' | 'minor', number>> = { hero: 2, major: 4, minor: 5 };
 
 interface Candidate {
@@ -2556,8 +2562,48 @@ export function planSceneSites(
       selected.push(kit.id);
     }
   }
+  // 6b. The theme's own kits are placed inside their caps and spacing and the map is still under the
+  // #55 minimum, or under 12 kinds of scene: the shared tail of small kits, one kit at a time, until
+  // both are met. Caps and spacing are the registry's own.
+  const tail = options.useAllKits ? [] : selection.tail;
+  const underMinimum = (): boolean => scenicCount() < SCENIC_SITES_PER_MAP_MIN || usedKits.size < SCENE_TAIL_KITS_FLOOR;
+  // A tail kit that finds no site in its own zones gets a second pass in any outskirts zone, as the
+  // last fill pass allows the kits in use.
+  for (const relaxed of [false, true]) {
+    ctx.relaxed = relaxed;
+    for (let ti = 0; fillToMinimum && ti < tail.length && underMinimum() && usedKits.size < kitMax; ti++) {
+      const kit = tail[ti];
+      if (usedKits.has(kit.id)) continue;
+      const order = rankCandidates(ctx, kit, base, ((ti + 1) * 2246822519) >>> 0);
+      ranked.set(kit.id, order);
+      const need = Math.max(1, SCENIC_SITES_PER_MAP_MIN - scenicCount());
+      const n = composeGeneralKit(ctx, kit, order, need, sites, sectorCounts);
+      noteUsed(kit, n);
+      if (n > 0) {
+        active.push(kit);
+        selected.push(kit.id);
+      }
+    }
+  }
+  ctx.relaxed = false;
   if (fillToMinimum && scenicCount() < SCENIC_SITES_PER_MAP_MIN) {
     ctx.spacingScale = 0.5;
+    // At half spacing the shared tail goes first while the map is under 12 kinds, so the sites the
+    // minimum still needs add kinds before they add copies.
+    ctx.relaxed = true;
+    for (let ti = 0; ti < tail.length && underMinimum() && usedKits.size < kitMax; ti++) {
+      const kit = tail[ti];
+      if (usedKits.has(kit.id)) continue;
+      const order = rankCandidates(ctx, kit, base, ((ti + 1) * 2246822519) >>> 0);
+      const n = composeGeneralKit(ctx, kit, order, 1, sites, sectorCounts);
+      noteUsed(kit, n);
+      if (n > 0) {
+        ranked.set(kit.id, order);
+        active.push(kit);
+        selected.push(kit.id);
+      }
+    }
+    ctx.relaxed = false;
     const fill = (): void => {
       progress = true;
       while (scenicCount() < SCENIC_SITES_PER_MAP_MIN && progress) {
@@ -2574,9 +2620,12 @@ export function planSceneSites(
       // little denser, so the map still reaches the #55 minimum with the kinds it already has.
       ctx.relaxed = true;
       for (const kit of active) ranked.set(kit.id, rankCandidates(ctx, kit, base, (kit.id.length * 2654435761) >>> 0));
-      // Kinds that found no site in their own zones get one more try first, up to the kit maximum.
-      for (let k = 0; k < queue.length && usedKits.size < kitMax && scenicCount() < SCENIC_SITES_PER_MAP_MIN; k++) {
-        const kit = queue[k];
+      // Kinds that found no site in their own zones get one more try first, up to the kit maximum: the
+      // theme's kits, then the shared small-kit tail while the map is under 12 kinds.
+      const retry = [...queue, ...tail];
+      for (let k = 0; k < retry.length && usedKits.size < kitMax && scenicCount() < SCENIC_SITES_PER_MAP_MIN; k++) {
+        const kit = retry[k];
+        if (k >= queue.length && usedKits.size >= SCENE_TAIL_KITS_FLOOR) break;
         if (usedKits.has(kit.id)) continue;
         const order = rankCandidates(ctx, kit, base, ((k + 1) * 2654435761) >>> 0);
         const n = composeGeneralKit(ctx, kit, order, 1, sites, sectorCounts);
