@@ -391,23 +391,8 @@
       </button>
     </div>
 
-    <!-- Top-Center Mode, Pause, Low-Power & Under-Attack Stack (#136) -->
+    <!-- Top-Center Mode & Pause Banners (#136); alerts and LOW POWER live in #alert-stack -->
     <div id="top-left-hud" class="top-left-hud">
-      <button type="button" id="alert-ticker" class="pl strip-alert" hidden aria-keyshortcuts="B">
-        <i class="alert-dot pulse" aria-hidden="true"></i>
-        <span id="alert-text" class="alert-title">UNDER ATTACK</span>
-        <span id="alert-jump-lbl" class="lb alert-jump">JUMP TO ALERT</span>
-        <span id="alert-keycap" class="k">B</span>
-      </button>
-
-      <!-- Low Power Banner -->
-      <div id="low-power-banner" class="pl low-power-banner" role="status" hidden>
-        <svg class="pulse" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M9 1L3 9h4l-1 6 6-8H8z"/>
-        </svg>
-        <span class="low-power-label">LOW POWER — 50% OUTPUT</span>
-      </div>
-
       <!-- In-Match Pause Status Banner -->
       <div id="pause-banner" class="pl pause-banner" hidden role="status" aria-live="polite">
         <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
@@ -467,6 +452,23 @@
 
     <!-- Zone 3: Bottom-Left Tactical Dock + Selected Inspector Stack -->
     <div id="bottom-left-stack" class="bottom-left-stack">
+      <!-- The one alert stack: chips stack upward from LOW POWER, above the inspector card -->
+      <div id="alert-stack" class="alert-stack">
+        <div id="hudv2-toast-stack" class="hudv2-toast-stack" aria-live="polite" aria-atomic="false"></div>
+        <button type="button" id="alert-ticker" class="pl strip-alert" hidden aria-keyshortcuts="B">
+          <i class="alert-dot pulse" aria-hidden="true"></i>
+          <span id="alert-text" class="alert-title">UNDER ATTACK</span>
+          <span id="alert-jump-lbl" class="lb alert-jump">JUMP TO ALERT</span>
+          <span id="alert-keycap" class="k">B</span>
+        </button>
+        <div id="low-power-banner" class="pl low-power-banner" role="status" hidden>
+          <svg class="pulse" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 1L3 9h4l-1 6 6-8H8z"/>
+          </svg>
+          <span class="low-power-label">LOW POWER — 50% OUTPUT</span>
+        </div>
+      </div>
+
       <section id="inspector-card" class="pl inspector-card" aria-label="Selected Unit Inspector" hidden>
         <div class="inspector-top">
           <div class="inspector-emblem-wrap">
@@ -514,7 +516,7 @@
           <div id="inspector-hint" class="inspector-hint" hidden></div>
         </div>
 
-        <!-- Pinned command row: outside the scrolling details, always in view -->
+        <!-- Command row under the details -->
         <div id="inspector-actions" class="inspector-actions">
           <button type="button" id="cmd-attack-move" class="bt cmd-btn" title="Attack-Move (G)">
             <span class="k cmd-key">G</span> ATK-MOVE

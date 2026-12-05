@@ -38,13 +38,22 @@ body.observer-mode #command-sidebar .sidebar-shell {
   padding: 10px;
 }
 
-/* Pause and alert banners sit above the replay bar on the right, clear of the scoreboard. */
+/* Pause and mode banners sit above the replay bar on the right, clear of the scoreboard. */
 body.observer-mode #top-left-hud {
   top: auto;
   left: auto;
   right: 12px;
   bottom: 88px;
   transform: none;
+}
+
+/* The minimap takes the bottom-left corner here, so the alert stack moves to the top, left of the
+   caster dock (x <= 100vw - 356). Its chips still append at the bottom. */
+body.observer-mode #alert-stack {
+  position: fixed;
+  top: 68px;
+  right: 368px;
+  z-index: 25;
 }
 
 /* Faction comms stay clear of the caster dock column. */
@@ -747,7 +756,8 @@ body.observer-mode #inspector-card {
     display: none;
   }
   /* The replay bar wraps to up to four rows here and shows play or pause itself. */
-  body.observer-mode #top-left-hud {
+  body.observer-mode #top-left-hud,
+  body.observer-mode #alert-stack {
     display: none;
   }
   body.observer-mode #holo-comms-panel {

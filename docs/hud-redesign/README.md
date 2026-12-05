@@ -50,6 +50,14 @@ The boards set display type in Chakra Petch, UI type in Barlow, and numerals in 
 
 Plates use chamfered corners (`clip-path`) and hairline keylines. Every board includes a `prefers-reduced-motion` block that stops its animations.
 
+## Deviations from the boards
+
+These changes follow owner review of the live game and replace what the boards show.
+
+- **One alert stack, bottom-left.** The boards put the under-attack alert and LOW POWER at the top centre (`Main.dc.html`, `HudBase.dc.html`) and toasts in a column on the right. The game has one stack instead, `#alert-stack`, the first child of `#bottom-left-stack`: it sits 8 px above the inspector card when one is open and on the 12 px bottom edge when not. It is 316 px wide, so it ends left of the tactical dock and of holo-comms at 1024 px and up. Chips stack upward, the newest lowest; LOW POWER is pinned at the base and replaces its own periodic reminder chip. Pause, placement and cursor-mode banners stay at the top centre. In observer mode the minimap holds that corner, so the stack moves to the top, left of the caster dock.
+- **Alert chips merge.** Alerts of one family within 32 world units (16 tiles) of a chip on screen refresh that chip and count it (`×N`) instead of adding one. Base, unit and harvester attacks and enemy detected are one family. A combat chip lives 8 s after its last ping or hit; other chips keep their own time. Notices with no place merge by their text. At most four chips show. The rules live in `src/ui/alertStack.ts` and are presentation only: sim pings, voice cues and the `B` jump to the latest alert are unchanged. A chip with the `B` keycap does what `B` does when clicked. The `JUMP TO ALERT` button shows only as a fallback, for a non-attack alert when no chip has shown for 10 s.
+- **The inspector card has no fixed height and never scrolls.** It grows upward to fit its stats, chips and description; chips and tags wrap inside the card. The relic vault chip reads `Relic Vault T3 · 3 Cores` and lists its bonuses in its tooltip. The left intel column ends above the card at any card height.
+
 ## Limits
 
 The boards are drawn at one size, 1440x900. They do not specify behaviour at other viewport sizes. The game viewport in each board is a placeholder; unit and structure renders are the game's own.

@@ -98,6 +98,7 @@ import {
   type HudSimLike,
   type PerfGovernorState,
 } from './ui/hud.js';
+import { alertToastOptions } from './ui/alertStack.js';
 import { MinimapController, minimapViewOptions, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
 import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
@@ -5342,7 +5343,8 @@ async function main(): Promise<void> {
             }
             const toastMsg = announceToastText(ev.cue, fac) || ev.label || null;
             if (toastMsg) {
-              hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800);
+              // The alert stack merges same-family chips near each other (presentation only).
+              hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800, alertToastOptions(ev.cue, ev.pingKind, wx, wz));
             }
             if (ev.cue === 'under_attack' || ev.cue === 'unit_under_attack') {
               music.notifyCombat(3.5, true);
