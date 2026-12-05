@@ -1290,6 +1290,7 @@ async function main(): Promise<void> {
   const replayPovSelect = document.getElementById('replay-pov-select') as HTMLSelectElement | null;
   let replayPovMode: string = 'observer';
   let activeSeekToken: { cancelled: boolean } | null = null;
+  let seekResumePlaying = false;
   let prevDefeatedTeams = new Set<number>();
   let lastRecordedCheckpointTick = -1;
   let lastBattleEventTick = -400;
@@ -1419,13 +1420,18 @@ async function main(): Promise<void> {
       if (!pb || !sim) return;
       if (activeSeekToken) activeSeekToken.cancelled = true;
       const token = { cancelled: false };
+      const wasPlaying = activeSeekToken ? seekResumePlaying : pb.playing && !pb.paused;
+      seekResumePlaying = wasPlaying;
       activeSeekToken = token;
-      const wasPlaying = pb.playing && !pb.paused;
+      // Hold playback while the seek runs so the frame loop cannot step past the target.
+      pb.pause();
       void pb
         .seekToTickAsync(targetTick, sim as unknown as ReplaySimLike, { chunkSize: 120, signal: token })
         .then(() => {
           if (token.cancelled) return;
           activeSeekToken = null;
+          // Announcements and toasts queued while fast-forwarding belong to skipped time.
+          discardPendingSimEvents();
           consumeSelectionSwaps();
           if (replayPovMode !== 'observer') {
             applyReplayPov(replayPovMode);
@@ -2063,7 +2069,10 @@ async function main(): Promise<void> {
       autoPlay: !pausedForBriefing,
       speed: currentReplaySpeed,
       onCheckpointMismatch: (info) => {
-        observerHud?.showDivergenceWarning(info.replaySimVersion, info.currentSimVersion);
+        observerHud?.showDivergenceWarning(info.replaySimVersion, info.currentSimVersion, info.tick);
+      },
+      onDivergenceCleared: () => {
+        observerHud?.hideDivergenceWarning();
       },
       onEnded: () => {
         syncReplayBarUi();
@@ -4087,6 +4096,16 @@ async function main(): Promise<void> {
     path_blocked: '⚠ HARVESTER / SALVAGER PATH BLOCKED — CLEAR OBSTRUCTION OR BUILD A GATE — [B] JUMP',
   };
 
+  /** Drop queued sim audio and alert events without playing them (after a replay seek). */
+  const discardPendingSimEvents = () => {
+    if (!sim) return;
+    if (typeof sim.drainAudioEvents === 'function') sim.drainAudioEvents();
+    const evs = Array.isArray(sim.audioEvents) ? sim.audioEvents : [];
+    let maxSeq = 0;
+    for (let i = 0; i < evs.length; i++) maxSeq = Math.max(maxSeq, evs[i]?.seq ?? i + 1);
+    lastAudioSeq = maxSeq;
+  };
+
   const dispatchAudioCues = () => {
     if (!sim) return;
     const localTeam = getLocalTeam();
@@ -4824,7 +4843,9 @@ async function main(): Promise<void> {
     if (sim && !uiState.paused && !sim.gameOver) {
       if (replayManager.playback) {
         const stepped = replayManager.updatePlayback(rawDt, sim as unknown as ReplaySimLike);
-        if (stepped.length > 0) {
+        if (activeSeekToken) {
+          discardPendingSimEvents();
+        } else if (stepped.length > 0) {
           consumeSelectionSwaps();
           dispatchAudioCues();
         }

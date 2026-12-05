@@ -823,3 +823,141 @@ test('Issue #123 Phase 1: Replay v2 drops v1, threads 28-char callsigns, verifie
   assert.ok(mismatchInfo, 'Checkpoint hash mismatch must trigger onCheckpointMismatch');
   assert.equal(mismatchInfo.expected, 'deadbeef');
 });
+
+test('Issue #123: rewinding a replay with an AI team and seeking forward reaches the same state as continuous play (4800 ticks)', () => {
+  // The AI team plays from its own controller state; the human team gets recorded commands.
+  const opts = () => ({
+    mapId: 'rustbasin',
+    seed: 4242,
+    difficulty: 'normal',
+    enableAI: true,
+    localTeam: -1,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+    slots: [
+      { faction: 'ironbloom', isHuman: true },
+      { faction: 'glassbone', isHuman: false },
+    ],
+  });
+  const recorder = new ReplayManager();
+  recorder.startRecording({
+    mapId: 'rustbasin',
+    seed: 4242,
+    localTeam: -1,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+    teams: [
+      { id: 0, isHuman: true, faction: 'ironbloom' },
+      { id: 1, isHuman: false, faction: 'glassbone' },
+    ],
+  });
+  for (const tick of [40, 400, 1300, 2600, 3900]) {
+    recorder.recordCommand(tick, 0, 'trainUnit', { type: 'droid', category: 'droid' });
+  }
+  const bare = recorder.stopRecording(4800);
+
+  // Continuous play from tick 0 (no keyframe restored), keeping each 600-tick checkpoint as the
+  // recorder would. The rewind then runs on the same controller and sim.
+  const checkpoints = new Map();
+  const mismatches = [];
+  const pb = new PlaybackController(bare, {
+    sim: new Simulation(opts()),
+    onCheckpointMismatch: (i) => mismatches.push(i),
+    onTickCommands: (tick) => {
+      if (tick % 600 === 0 && !checkpoints.has(tick)) checkpoints.set(tick, computeSimCheckpointHash(pb.sim));
+    },
+  });
+  pb.seekToTick(4800);
+  const continuousHash = computeSimCheckpointHash(pb.sim);
+  checkpoints.set(4800, continuousHash);
+  assert.equal(pb.sim.tick, 4800);
+  assert.equal(checkpoints.size, 9);
+  pb._checkpointsByTick = checkpoints;
+  const kfTicks = [...pb._keyframes.keys()].sort((a, b) => a - b);
+  assert.deepEqual(kfTicks, [0, 600, 1200, 1800, 2400, 3000, 3600, 4200, 4800]);
+
+  // Rewind to 700 (restores the 600 keyframe), drop the later keyframes so the forward seek has
+  // to simulate, and seek to 4800 again. Every checkpoint is compared on the way.
+  pb.seekToTick(700);
+  assert.equal(pb.currentTick, 700);
+  assert.equal(pb.sim.tick, 700);
+  for (const t of kfTicks) if (t > 600) pb._keyframes.delete(t);
+  pb.seekToTick(4800);
+  assert.equal(pb.sim.tick, 4800);
+  assert.equal(computeSimCheckpointHash(pb.sim), continuousHash, 'rewind then forward matches continuous play');
+  assert.deepEqual(mismatches, [], 'every checkpoint compared during the seeks matched');
+  assert.equal(pb.diverged, false);
+});
+
+test('Issue #123: seeks compare checkpoints, clear a divergence when they restart before it, check tick 0, thin keyframes and block update', async () => {
+  const opts = () => ({
+    mapId: 'rustbasin',
+    seed: 77,
+    enableAI: false,
+    localTeam: -1,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+  });
+  const rec = new ReplayManager();
+  rec.startRecording({ mapId: 'rustbasin', seed: 77, localTeam: -1, dayNightEnabled: false, weatherEnabled: false });
+  const bare = rec.stopRecording(1800);
+  const ref = new Simulation(opts());
+  const goodCp = [{ tick: 0, hash: computeSimCheckpointHash(ref) }];
+  for (let t = 1; t <= 1800; t++) {
+    ref.step(SIM_DT);
+    if (t % 600 === 0) goodCp.push({ tick: t, hash: computeSimCheckpointHash(ref) });
+  }
+
+  // A wrong checkpoint at 1200 is caught during a seek, cleared by a seek that restarts before
+  // it, and caught again when the seek passes it.
+  const bad = goodCp.map((c) => (c.tick === 1200 ? { ...c, hash: 'deadbeef' } : c));
+  const events = [];
+  const pb = new PlaybackController(
+    { ...bare, checkpoints: bad },
+    {
+      sim: new Simulation(opts()),
+      onCheckpointMismatch: (i) => events.push(`mismatch@${i.tick}`),
+      onDivergenceCleared: () => events.push('cleared'),
+    }
+  );
+  pb.seekToTick(1800);
+  assert.equal(pb.diverged, true);
+  assert.equal(pb.divergedAtTick, 1200);
+  pb.seekToTick(700);
+  assert.equal(pb.diverged, false, 'restarting from the 600 keyframe, before the mismatch, clears it');
+  for (const k of [...pb._keyframes.keys()]) if (k > 600) pb._keyframes.delete(k);
+  pb.seekToTick(1500);
+  assert.deepEqual(events, ['mismatch@1200', 'cleared', 'mismatch@1200']);
+
+  // Tick 0 is compared when playback starts.
+  const zero = [];
+  new PlaybackController(
+    { ...bare, checkpoints: [{ tick: 0, hash: 'deadbeef' }] },
+    { sim: new Simulation(opts()), onCheckpointMismatch: (i) => zero.push(i.tick) }
+  );
+  assert.deepEqual(zero, [0]);
+
+  // Keyframe budget: tick 0 and the newest stay; seeks still match continuous play.
+  const thin = new PlaybackController(
+    { ...bare, checkpoints: goodCp },
+    { sim: new Simulation(opts()), maxKeyframes: 3 }
+  );
+  thin.seekToTick(1800);
+  const kept = [...thin._keyframes.keys()].sort((a, b) => a - b);
+  assert.equal(kept.length, 3);
+  assert.equal(kept[0], 0);
+  assert.equal(kept[kept.length - 1], 1800);
+  thin.seekToTick(100);
+  thin.seekToTick(1800);
+  assert.equal(computeSimCheckpointHash(thin.sim), goodCp[goodCp.length - 1].hash);
+  assert.equal(thin.diverged, false);
+
+  // The frame loop steps nothing while an async seek is between chunks.
+  const pbA = new PlaybackController({ ...bare, checkpoints: goodCp }, { sim: new Simulation(opts()), autoPlay: true });
+  const seekP = pbA.seekToTickAsync(300, pbA.sim, { chunkSize: 100 });
+  assert.equal(pbA.seeking, true);
+  assert.deepEqual(pbA.update(0.25), []);
+  await seekP;
+  assert.equal(pbA.seeking, false);
+  assert.equal(pbA.currentTick, 300);
+});

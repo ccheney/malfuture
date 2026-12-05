@@ -255,7 +255,141 @@ interface SavedSnapshot {
   strategy?: Record<string, unknown> | null;
 }
 
+/**
+ * In-memory playback keyframe: a structural copy of the whole simulation object graph, including
+ * AI controller state and every team's fog, which `serializeState` does not carry. Keyframes are
+ * never saved or sent; they exist so a replay seek restores exactly the state continuous play
+ * reached at that tick.
+ */
+export interface SimKeyframe {
+  readonly kind: 'sim-keyframe';
+  readonly tick: number;
+  readonly graph: Record<string, unknown>;
+  readonly fogMemory: FogMemorySnapshot;
+}
+
+/**
+ * Deep-copies an object graph, keeping prototypes, shared references and cycles. Functions are
+ * kept by reference. `memo` may pre-map source objects to existing targets (restore uses it to
+ * point back-references at the live simulation).
+ */
+export function cloneSimGraph<T>(value: T, memo: Map<unknown, unknown> = new Map()): T {
+  const walk = (v: unknown): unknown => {
+    if (v === null || typeof v !== 'object') return v;
+    const hit = memo.get(v);
+    if (hit !== undefined) return hit;
+    if (ArrayBuffer.isView(v)) {
+      const c = (v as unknown as { slice: () => unknown }).slice();
+      memo.set(v, c);
+      return c;
+    }
+    if (v instanceof ArrayBuffer) {
+      const c = v.slice(0);
+      memo.set(v, c);
+      return c;
+    }
+    if (Array.isArray(v)) {
+      const c: unknown[] = new Array(v.length);
+      memo.set(v, c);
+      for (let i = 0; i < v.length; i++) c[i] = walk(v[i]);
+      return c;
+    }
+    if (v instanceof Map) {
+      const c = new Map();
+      memo.set(v, c);
+      for (const [k, x] of v) c.set(walk(k), walk(x));
+      return c;
+    }
+    if (v instanceof Set) {
+      const c = new Set();
+      memo.set(v, c);
+      for (const x of v) c.add(walk(x));
+      return c;
+    }
+    if (v instanceof Date) {
+      const c = new Date(v.getTime());
+      memo.set(v, c);
+      return c;
+    }
+    const c = Object.create(Object.getPrototypeOf(v)) as Record<string, unknown>;
+    memo.set(v, c);
+    const src = v as Record<string, unknown>;
+    for (const k of Object.keys(src)) c[k] = walk(src[k]);
+    return c;
+  };
+  return walk(value) as T;
+}
+
+/** Fields whose name ends in "version" on these objects are render cache keys; restore bumps them. */
+function collectVersionHolders(sim: Simulation): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [sim as unknown as Record<string, unknown>];
+  const s = sim as unknown as Record<string, unknown>;
+  for (const key of ['fog', 'crystalSim']) {
+    const o = s[key];
+    if (o && typeof o === 'object') out.push(o as Record<string, unknown>);
+  }
+  const fogs = (s.teamFogs as unknown[] | undefined) || [];
+  for (const f of fogs) if (f && typeof f === 'object') out.push(f as Record<string, unknown>);
+  return out;
+}
+
+function readVersionMax(holders: Array<Record<string, unknown>>): number {
+  let max = 0;
+  for (const h of holders) {
+    for (const k of Object.keys(h)) {
+      if (/version$/i.test(k) && typeof h[k] === 'number' && Number.isFinite(h[k] as number)) {
+        max = Math.max(max, h[k] as number);
+      }
+    }
+  }
+  return max;
+}
+
 export const serializationMethods = {
+  /** Capture an in-memory playback keyframe (see `SimKeyframe`). */
+  captureKeyframe(this: Simulation): SimKeyframe {
+    const graph: Record<string, unknown> = {};
+    const memo = new Map<unknown, unknown>([[this, graph]]);
+    const self = this as unknown as Record<string, unknown>;
+    for (const k of Object.keys(self)) graph[k] = cloneSimGraph(self[k], memo);
+    return { kind: 'sim-keyframe', tick: this.tick, graph, fogMemory: cloneSimGraph(exportFogMemory(this)) };
+  },
+
+  /**
+   * Restore a keyframe in place: the simulation keeps its identity (the renderer, HUD and input
+   * hold it), every field is replaced by a fresh copy of the keyframe's, and render-side caches
+   * are told everything changed.
+   */
+  restoreKeyframe(this: Simulation, kf: SimKeyframe): boolean {
+    if (!kf || kf.kind !== 'sim-keyframe' || !kf.graph) return false;
+    const prevVersion = readVersionMax(collectVersionHolders(this));
+    const memo = new Map<unknown, unknown>([[kf.graph, this]]);
+    const next: Record<string, unknown> = {};
+    for (const k of Object.keys(kf.graph)) next[k] = cloneSimGraph(kf.graph[k], memo);
+    const self = this as unknown as Record<string, unknown>;
+    for (const k of Object.keys(self)) {
+      if (!(k in next)) delete self[k];
+    }
+    Object.assign(self, next);
+    importFogMemory(this, cloneSimGraph(kf.fogMemory));
+
+    // Render caches compare these counters by value; move every one past both timelines.
+    const bump = Math.max(prevVersion, readVersionMax(collectVersionHolders(this))) + 1;
+    for (const h of collectVersionHolders(this)) {
+      for (const k of Object.keys(h)) {
+        if (/version$/i.test(k) && typeof h[k] === 'number') h[k] = bump;
+      }
+    }
+    this.fog?.syncTexData?.();
+    this.crystalSim?.rebuildRenderData?.();
+    this.influenceDirty = true;
+    self.propsDirty = true;
+    self._minimapDirty = true;
+    this.terrainFullDirty = true;
+    this._mergeTerrainDirtyBounds(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);
+    return true;
+  },
+
   serializeState(this: Simulation): Record<string, unknown> {
     const encodeBytes = (u8: Uint8Array): string => {
       if (typeof Buffer !== 'undefined') {

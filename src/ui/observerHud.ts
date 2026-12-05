@@ -728,10 +728,19 @@ export class ObserverHud {
     this.cb.onToggleDirector?.(next);
   }
 
-  showDivergenceWarning(replaySimVersion: string, currentSimVersion: string): void {
+  showDivergenceWarning(replaySimVersion: string, currentSimVersion: string, tick?: number): void {
     if (!this._divergenceEl) return;
-    this._divergenceEl.textContent = `CHECKPOINT MISMATCH DETECTED (Replay engine v${replaySimVersion} vs current v${currentSimVersion}) — playback continues cleanly.`;
+    const at = typeof tick === 'number' && Number.isFinite(tick) ? ` at ${formatMatchTime(tick / 20)}` : '';
+    // Only name the engine versions when they differ; equal versions are not the cause.
+    this._divergenceEl.textContent =
+      replaySimVersion && replaySimVersion !== currentSimVersion
+        ? `CHECKPOINT MISMATCH${at} (replay engine v${replaySimVersion}, this build v${currentSimVersion}) — playback may differ from the recorded match.`
+        : `CHECKPOINT MISMATCH${at} — playback no longer matches the recorded match.`;
     this._divergenceEl.hidden = false;
+  }
+
+  hideDivergenceWarning(): void {
+    if (this._divergenceEl) this._divergenceEl.hidden = true;
   }
 
   showBriefingCard(replay: ReplayData, opts: { onWatch: () => void; onLobby: () => void }): void {

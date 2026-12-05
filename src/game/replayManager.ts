@@ -8,6 +8,7 @@ import { FACTIONS, MAPS, SIM_DT } from './config.js';
 import { gzipString, gunzipToString, isGzipBytes } from './storageWorker.js';
 import { MAPGEN_VERSION, type SimulationLike } from './types.js';
 import { versionMismatchError } from './versionRefusal.js';
+import type { SimKeyframe } from './sim/serialization.js';
 
 export const REPLAY_FORMAT = 'malfreplay';
 export const REPLAY_VERSION = 2;
@@ -15,6 +16,12 @@ export const REPLAY_SIM_VERSION = '2.0.0';
 export const REPLAY_TICK_RATE = 20;
 export const REPLAY_SIM_DT = SIM_DT;
 export const KEYFRAME_INTERVAL_TICKS = 600; // 30s at 20 Hz
+/**
+ * Most keyframes a playback keeps in memory. A whole-sim keyframe costs a few MB, so past this
+ * budget older keyframes are thinned (the one closest to its predecessor goes first); tick 0 and
+ * the newest keyframe always stay. A seek then fast-forwards a little further.
+ */
+export const MAX_PLAYBACK_KEYFRAMES = 24;
 export const VALID_PLAYBACK_SPEEDS = Object.freeze([0.5, 1, 2, 4, 8] as const);
 
 export type ReplayEventType = 'elimination' | 'superweapon' | 'relic' | 'battle' | 'ascendance';
@@ -149,6 +156,16 @@ export interface ReplaySimLike extends SimulationLike {
   step?: (dt: number) => void;
   serializeState?: () => Record<string, unknown>;
   restoreState?: (snap: Record<string, unknown>) => boolean;
+  /** Whole-sim in-memory keyframe, including AI controller state and every team's fog. */
+  captureKeyframe?: () => SimKeyframe;
+  restoreKeyframe?: (kf: SimKeyframe) => boolean;
+}
+
+/** A playback keyframe: a whole-sim keyframe when the sim supports it, else a serialized snapshot. */
+export type PlaybackKeyframe = SimKeyframe | Record<string, unknown>;
+
+function isSimKeyframe(kf: PlaybackKeyframe): kf is SimKeyframe {
+  return (kf as SimKeyframe).kind === 'sim-keyframe';
 }
 
 export interface CheckpointMismatchInfo {
@@ -163,8 +180,12 @@ export interface PlaybackOptions {
   sim?: ReplaySimLike | null;
   onTickCommands?: (tick: number, commands: ReplayCommandEntry[]) => void;
   onCheckpointMismatch?: (info: CheckpointMismatchInfo) => void;
+  /** A seek restarted from a keyframe before the first mismatch, so playback matches again. */
+  onDivergenceCleared?: () => void;
   onEnded?: () => void;
   speed?: number;
+  /** Override MAX_PLAYBACK_KEYFRAMES (tests). */
+  maxKeyframes?: number;
   autoPlay?: boolean;
 }
 
@@ -538,16 +559,22 @@ export class PlaybackController {
   sim: ReplaySimLike | null;
   onTickCommands: ((tick: number, commands: ReplayCommandEntry[]) => void) | null;
   onCheckpointMismatch: ((info: CheckpointMismatchInfo) => void) | null;
+  onDivergenceCleared: (() => void) | null;
   onEnded: (() => void) | null;
   tickRate: number;
+  maxKeyframes: number;
   stepDt: number;
   totalTicks: number;
   speed: number;
   _commandsByTick: Map<number, ReplayCommandEntry[]>;
   _checkpointsByTick: Map<number, string>;
-  _keyframes: Map<number, Record<string, unknown>>;
+  _keyframes: Map<number, PlaybackKeyframe>;
   _mismatchNotified: boolean;
   diverged: boolean;
+  /** Tick of the first checkpoint mismatch, or -1. */
+  divergedAtTick: number;
+  /** True while a seek runs; `update` steps nothing until it ends. */
+  seeking: boolean;
   currentTick: number;
   accumulator: number;
   playing: boolean;
@@ -560,7 +587,12 @@ export class PlaybackController {
     this.onTickCommands = typeof options.onTickCommands === 'function' ? options.onTickCommands : null;
     this.onCheckpointMismatch =
       typeof options.onCheckpointMismatch === 'function' ? options.onCheckpointMismatch : null;
+    this.onDivergenceCleared = typeof options.onDivergenceCleared === 'function' ? options.onDivergenceCleared : null;
     this.onEnded = typeof options.onEnded === 'function' ? options.onEnded : null;
+    this.maxKeyframes = Math.max(
+      2,
+      Math.floor(Number(options.maxKeyframes ?? MAX_PLAYBACK_KEYFRAMES) || MAX_PLAYBACK_KEYFRAMES)
+    );
 
     this.tickRate = this.replay.tickRate || REPLAY_TICK_RATE;
     this.stepDt = 1 / this.tickRate;
@@ -587,6 +619,8 @@ export class PlaybackController {
     this._keyframes = new Map();
     this._mismatchNotified = false;
     this.diverged = false;
+    this.divergedAtTick = -1;
+    this.seeking = false;
     this.currentTick = 0;
     this.accumulator = 0;
     this.playing = Boolean(options.autoPlay);
@@ -595,17 +629,87 @@ export class PlaybackController {
 
     if (this.sim) {
       this.captureKeyframe(0, this.sim);
+      this._checkCheckpoint(0, this.sim);
     }
   }
 
   captureKeyframe(tick: number, sim: ReplaySimLike | null = this.sim): boolean {
-    if (!sim || typeof sim.serializeState !== 'function') return false;
+    if (!sim) return false;
     if (this._keyframes.has(tick)) return true;
     try {
-      this._keyframes.set(tick, cloneValue(sim.serializeState()));
+      if (typeof sim.captureKeyframe === 'function') {
+        this._keyframes.set(tick, sim.captureKeyframe());
+      } else if (typeof sim.serializeState === 'function') {
+        // Fallback for sim-likes without whole-sim keyframes: the save snapshot. It does not carry
+        // AI controller state, so a seek from it can differ when AI teams play.
+        this._keyframes.set(tick, cloneValue(sim.serializeState()));
+      } else {
+        return false;
+      }
+      this._thinKeyframes();
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /** Keep at most `maxKeyframes`: drop the keyframe closest to its predecessor (never 0 or the newest). */
+  _thinKeyframes(): void {
+    while (this._keyframes.size > this.maxKeyframes) {
+      const ticks = [...this._keyframes.keys()].sort((a, b) => a - b);
+      let dropIdx = -1;
+      let bestGap = Infinity;
+      for (let i = 1; i < ticks.length - 1; i++) {
+        if (ticks[i] === 0) continue;
+        const gap = ticks[i + 1] - ticks[i - 1];
+        if (gap < bestGap) {
+          bestGap = gap;
+          dropIdx = i;
+        }
+      }
+      if (dropIdx < 0) return;
+      this._keyframes.delete(ticks[dropIdx]);
+    }
+  }
+
+  _restoreKeyframe(tick: number, sim: ReplaySimLike): boolean {
+    const kf = this._keyframes.get(tick);
+    if (!kf) return false;
+    let ok = false;
+    if (isSimKeyframe(kf)) {
+      ok = typeof sim.restoreKeyframe === 'function' ? sim.restoreKeyframe(kf) !== false : false;
+    } else if (typeof sim.restoreState === 'function') {
+      ok = sim.restoreState(cloneValue(kf)) !== false;
+    }
+    if (!ok) return false;
+    this.currentTick = tick;
+    // Restarting before the first mismatch: the re-simulated ticks are checked again.
+    if (this.diverged && tick < this.divergedAtTick) {
+      this.diverged = false;
+      this.divergedAtTick = -1;
+      this._mismatchNotified = false;
+      this.onDivergenceCleared?.();
+    }
+    return true;
+  }
+
+  _checkCheckpoint(tick: number, sim: ReplaySimLike | null): void {
+    if (!sim || this.diverged) return;
+    const expected = this._checkpointsByTick.get(tick);
+    if (!expected) return;
+    const actual = computeSimCheckpointHash(sim);
+    if (actual === expected) return;
+    this.diverged = true;
+    this.divergedAtTick = tick;
+    if (!this._mismatchNotified) {
+      this._mismatchNotified = true;
+      this.onCheckpointMismatch?.({
+        tick,
+        expected,
+        actual,
+        replaySimVersion: this.replay.header.simVersion || 'unknown',
+        currentSimVersion: REPLAY_SIM_VERSION,
+      });
     }
   }
 
@@ -653,15 +757,15 @@ export class PlaybackController {
     this.playing = false;
     this.paused = false;
     this.diverged = false;
+    this.divergedAtTick = -1;
     this._mismatchNotified = false;
     if (sim) {
       this.sim = sim;
-      const snap0 = this._keyframes.get(0);
-      if (snap0 && typeof sim.restoreState === 'function') {
-        sim.restoreState(cloneValue(snap0));
-      } else {
+      if (!this._restoreKeyframe(0, sim)) {
         this.captureKeyframe(0, sim);
       }
+      this.currentTick = 0;
+      this._checkCheckpoint(0, sim);
     }
   }
 
@@ -707,24 +811,8 @@ export class PlaybackController {
       this.captureKeyframe(nextTick, sim);
     }
 
-    if (checkCheckpoints && sim && !this.diverged) {
-      const expected = this._checkpointsByTick.get(nextTick);
-      if (expected) {
-        const actual = computeSimCheckpointHash(sim);
-        if (actual !== expected) {
-          this.diverged = true;
-          if (!this._mismatchNotified) {
-            this._mismatchNotified = true;
-            this.onCheckpointMismatch?.({
-              tick: nextTick,
-              expected,
-              actual,
-              replaySimVersion: this.replay.header.simVersion || 'unknown',
-              currentSimVersion: REPLAY_SIM_VERSION,
-            });
-          }
-        }
-      }
+    if (checkCheckpoints) {
+      this._checkCheckpoint(nextTick, sim);
     }
 
     if (this.totalTicks > 0 && this.currentTick >= this.totalTicks) {
@@ -761,32 +849,15 @@ export class PlaybackController {
     if (sim) this.sim = sim;
     const activeSim = sim || this.sim;
 
+    // Nearest keyframe at or before the target. Going back always restores one; going forward
+    // restores one only when it is ahead of where playback already is.
     let bestKfTick = -1;
-    if (clampedTarget < this.currentTick || !this._keyframes.has(this.currentTick)) {
-      for (const kfTick of this._keyframes.keys()) {
-        if (kfTick <= clampedTarget && kfTick > bestKfTick) {
-          bestKfTick = kfTick;
-        }
-      }
+    for (const kfTick of this._keyframes.keys()) {
+      if (kfTick <= clampedTarget && kfTick > bestKfTick) bestKfTick = kfTick;
     }
-
-    if (clampedTarget < this.currentTick) {
-      if (bestKfTick >= 0 && activeSim && typeof activeSim.restoreState === 'function') {
-        activeSim.restoreState(cloneValue(this._keyframes.get(bestKfTick)!));
-        this.currentTick = bestKfTick;
-      } else if (this._keyframes.has(0) && activeSim && typeof activeSim.restoreState === 'function') {
-        activeSim.restoreState(cloneValue(this._keyframes.get(0)!));
-        this.currentTick = 0;
-      }
-    } else if (clampedTarget > this.currentTick) {
-      for (const kfTick of this._keyframes.keys()) {
-        if (kfTick > this.currentTick && kfTick <= clampedTarget && kfTick > bestKfTick) {
-          bestKfTick = kfTick;
-        }
-      }
-      if (bestKfTick > this.currentTick && activeSim && typeof activeSim.restoreState === 'function') {
-        activeSim.restoreState(cloneValue(this._keyframes.get(bestKfTick)!));
-        this.currentTick = bestKfTick;
+    if (activeSim && bestKfTick >= 0) {
+      if (clampedTarget < this.currentTick || bestKfTick > this.currentTick) {
+        this._restoreKeyframe(bestKfTick, activeSim);
       }
     }
 
@@ -799,10 +870,15 @@ export class PlaybackController {
    * Synchronous seek using cached keyframes + deterministic fast-forward.
    */
   seekToTick(targetTick: number, sim: ReplaySimLike | null = this.sim): number {
-    const clampedTarget = this._prepareSeek(targetTick, sim);
-    const activeSim = sim || this.sim;
-    while (this.currentTick < clampedTarget) {
-      this._executeTick(activeSim, false);
+    this.seeking = true;
+    try {
+      const clampedTarget = this._prepareSeek(targetTick, sim);
+      const activeSim = sim || this.sim;
+      while (this.currentTick < clampedTarget) {
+        this._executeTick(activeSim, true);
+      }
+    } finally {
+      this.seeking = false;
     }
     this.ended = this.totalTicks > 0 && this.currentTick >= this.totalTicks;
     if (this.ended) {
@@ -820,19 +896,24 @@ export class PlaybackController {
     opts: SeekAsyncOptions = {}
   ): Promise<number> {
     const chunkSize = Math.max(10, Math.floor(opts.chunkSize ?? 120));
-    const clampedTarget = this._prepareSeek(targetTick, sim);
-    const activeSim = sim || this.sim;
+    this.seeking = true;
+    try {
+      const clampedTarget = this._prepareSeek(targetTick, sim);
+      const activeSim = sim || this.sim;
 
-    while (this.currentTick < clampedTarget) {
-      if (opts.signal?.cancelled) return this.currentTick;
-      const limit = Math.min(clampedTarget, this.currentTick + chunkSize);
-      while (this.currentTick < limit) {
-        this._executeTick(activeSim, false);
+      while (this.currentTick < clampedTarget) {
+        if (opts.signal?.cancelled) return this.currentTick;
+        const limit = Math.min(clampedTarget, this.currentTick + chunkSize);
+        while (this.currentTick < limit) {
+          this._executeTick(activeSim, true);
+        }
+        opts.onProgress?.(this.currentTick, clampedTarget);
+        if (this.currentTick < clampedTarget) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
       }
-      opts.onProgress?.(this.currentTick, clampedTarget);
-      if (this.currentTick < clampedTarget) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      }
+    } finally {
+      this.seeking = false;
     }
     this.ended = this.totalTicks > 0 && this.currentTick >= this.totalTicks;
     if (this.ended) {
@@ -842,7 +923,7 @@ export class PlaybackController {
   }
 
   update(frameDt: number, sim: ReplaySimLike | null = this.sim): PlaybackStepResult[] {
-    if (!this.playing || this.paused || this.ended) return [];
+    if (!this.playing || this.paused || this.ended || this.seeking) return [];
     if (!Number.isFinite(frameDt) || frameDt <= 0) return [];
 
     this.accumulator += Math.min(frameDt, 0.25) * this.speed;
