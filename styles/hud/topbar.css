@@ -133,6 +133,10 @@
   transition: background-color 0.15s ease;
 }
 
+.res-module-btn > .bar {
+  display: block;
+}
+
 .res-module-btn:hover {
   background: rgba(44, 246, 255, 0.08);
 }

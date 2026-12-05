@@ -251,12 +251,12 @@
         </div>
 
         <button type="button" id="btn-alloy-market" class="res-module res-module-btn res-alloy" popovertarget="hudv2-market-bar" aria-haspopup="dialog" aria-expanded="false" data-tip="Salvage Alloy &amp; Storage" data-tip-detail="Black-Market Exchange">
-          <div class="res-head">
+          <span class="res-head">
             <span class="lb res-lbl">ALLOY</span>
             <span id="alloy-rate" class="nm res-rate">+0/m</span>
             <span id="alloy-value" class="nm res-val">0</span>
-          </div>
-          <div class="bar"><i id="alloy-storage-fill" class="bar-i"></i></div>
+          </span>
+          <span class="bar"><i id="alloy-storage-fill" class="bar-i"></i></span>
           <span id="alloy-storage-text" class="sr-only">0/1600</span>
         </button>
 
@@ -378,7 +378,7 @@
     </div>
 
     <!-- Status Chips Row under Top-Left Ribbon (#131) -->
-    <div id="hud-status-chips" class="hud-status-chips" role="status" aria-label="Sector Telemetry Chips">
+    <div id="hud-status-chips" class="hud-status-chips" role="group" aria-label="Sector Telemetry Chips">
       <div id="orbital-status-pill" class="ch orbital-pill" title="Orbital Satellite Telemetry Sweep (clears Fog of War on pass)">
         <span class="orbital-dot" aria-hidden="true"></span>
         <span id="orbital-status-text">SAT ORBIT</span>
