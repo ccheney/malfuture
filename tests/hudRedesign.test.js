@@ -1708,6 +1708,48 @@ test('Settings dropdowns keep a fixed width so their row labels stay readable', 
   }
 });
 
+test('Skirmish Setup footer keeps Deploy Skirmish inside the dialog down to the mobile gate', () => {
+  // At 1024 px the footer held 1,049 px of fixed-size content in a 950 px row, so Deploy Skirmish
+  // ran 63 px past the window. The summary pill is the one item that shrinks, with an ellipsis.
+  // The rule whose whole selector is `selector` (not a selector list that ends with it).
+  const ruleOf = (css, selector) => {
+    let at = css.indexOf(`\n${selector} {`);
+    while (at > 0 && css[at - 1] === ',') at = css.indexOf(`\n${selector} {`, at + 1);
+    assert.ok(at >= 0, `${selector} rule`);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  const pill = ruleOf(read('styles', 'hud', 'modals.css'), '.lobby-summary-pill');
+  assert.match(pill, /flex: 0 1 auto;/);
+  assert.match(pill, /min-width: 0;/);
+  assert.match(pill, /overflow: hidden;/);
+  assert.match(pill, /text-overflow: ellipsis;/);
+  assert.doesNotMatch(pill, /flex-shrink: 0;/);
+
+  const roster = read('styles', 'hud', 'lobbyRosterSettings.css');
+  assert.match(ruleOf(roster, '.lobby-actions-left'), /flex-shrink: 0;/);
+  const right = ruleOf(roster, '.lobby-actions-right');
+  assert.match(right, /min-width: 0;/);
+  assert.match(right, /justify-content: flex-end;/);
+  assert.match(
+    roster,
+    /\.lobby-actions \.dialog-btn,\n\.lobby-actions \.mp-footer-hint \{\n {2}flex-shrink: 0;\n {2}white-space: nowrap;/
+  );
+
+  // Below 1180 px the buttons tighten so the pill still shows text at the 960 px gate.
+  const responsive = read('styles', 'hud', 'responsive.css');
+  const narrow = responsive.slice(responsive.indexOf('@media (max-width: 1180px)'));
+  const block = narrow.slice(0, narrow.indexOf('\n}\n'));
+  assert.match(block, /\.lobby-actions \.dialog-btn\.secondary \{\n {4}padding: 0 10px;/);
+  assert.match(block, /\.lobby-actions \.lobby-deploy-btn \{\n {4}padding: 0 20px;/);
+
+  const html = read('index.html');
+  const footer = html.slice(html.indexOf('<div class="lobby-actions-right">'));
+  assert.ok(
+    footer.indexOf('id="lobby-summary-pill"') < footer.indexOf('id="btn-deploy-skirmish"'),
+    'pill sits before Deploy Skirmish in the right group'
+  );
+});
+
 // Settings persistence: every setting survives a reload.
 
 /** A localStorage stand-in shared by the settings, keybind and intro keys. */

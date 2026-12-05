@@ -85,6 +85,21 @@
     max-width: 280px;
     margin-left: auto;
   }
+
+  /* Skirmish Setup footer: tighter buttons so the summary pill keeps readable text down to the
+     960 px mobile gate. */
+  .lobby-actions-left,
+  .lobby-actions-right {
+    gap: 8px;
+  }
+
+  .lobby-actions .dialog-btn.secondary {
+    padding: 0 10px;
+  }
+
+  .lobby-actions .lobby-deploy-btn {
+    padding: 0 20px;
+  }
 }
 
 /* The narrowed card (196 px at 1024 px and HUD scale 1.15) cannot fit the full header row. The
