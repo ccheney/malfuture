@@ -13,6 +13,7 @@ import {
   getUnitSelfRepairDroneCount,
 } from '../config.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
+import type { CommandFailure } from '../types.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 
 export const productionMethods = {
@@ -36,21 +37,50 @@ export const productionMethods = {
   },
 
   canQueueProduction(this: Simulation, team: number, category: string, type: string): boolean {
+    return this.getProductionFailureReason(team, category, type) === null;
+  },
+
+  /** The prerequisites in `prereqs` that `team` does not have yet (read-only). */
+  _missingPrereqs(this: Simulation, team: number, prereqs?: string[]): string[] {
+    const out: string[] = [];
+    for (const req of prereqs || []) if (!this.hasPrereqs(team, [req])) out.push(req);
+    return out;
+  },
+
+  /** Credits then Alloy against effective costs; null when the team can pay (read-only). */
+  _fundsFailure(this: Simulation, team: number, credits: number, alloy: number): CommandFailure | null {
     const ts = this.teams[team];
-    if (!ts) return false;
+    if (!ts) return { code: 'REJECTED' };
+    if (ts.credits < credits) return { code: 'INSUFFICIENT_CREDITS', have: Math.floor(ts.credits), need: credits };
+    if ((ts.alloy ?? 0) < alloy) return { code: 'INSUFFICIENT_ALLOY', have: Math.floor(ts.alloy ?? 0), need: alloy };
+    return null;
+  },
+
+  /**
+   * Why `queueProduction(team, category, type)` would refuse, or null. Pure read: no popups, alerts or
+   * audio (`queueProduction` keeps its own failure feedback). Checks run in the order
+   * `canQueueProduction` always used, which is defined as this returning null.
+   */
+  getProductionFailureReason(this: Simulation, team: number, category: string, type: string): CommandFailure | null {
+    const ts = this.teams[team];
+    if (!ts) return { code: 'REJECTED' };
 
     if (category === 'building') {
       const def = BUILDINGS[type];
-      if (!def || !def.buildable) return false;
-      if (ts.readyBuilding || ts.queues.building.length > 0) return false;
-      if (!this.hasPrereqs(team, def.prereq)) return false;
-      if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
-      if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
-      return true;
+      if (!def || !def.buildable) return { code: 'UNKNOWN_TYPE' };
+      if (ts.readyBuilding || ts.queues.building.length > 0) return { code: 'BUILD_PENDING' };
+      if (!this.hasPrereqs(team, def.prereq)) {
+        return { code: 'MISSING_PREREQ', missing: this._missingPrereqs(team, def.prereq) };
+      }
+      return this._fundsFailure(
+        team,
+        this.getEffectiveCost(team, def.cost),
+        this.getEffectiveCost(team, def.alloyCost || 0)
+      );
     }
 
     const def = UNITS[type];
-    if (!def || def.category !== category) return false;
+    if (!def || def.category !== category) return { code: 'UNKNOWN_TYPE' };
     const trainerType = def.trainer || (category === 'droid' ? 'droidbay' : 'factory');
     const trainerCount = Math.max(1, this.getOnlineTrainers(team, trainerType).length);
     const maxQueue = Math.min(30, 5 * trainerCount);
@@ -64,14 +94,40 @@ export const productionMethods = {
     } else {
       laneCount = catQueue.length;
     }
-    if (laneCount >= maxQueue) return false;
-    if (!this.hasPrereqs(team, def.prereq)) return false;
+    if (laneCount >= maxQueue) return { code: 'QUEUE_FULL', have: laneCount, need: maxQueue };
+    if (!this.hasPrereqs(team, def.prereq)) {
+      return { code: 'MISSING_PREREQ', missing: this._missingPrereqs(team, def.prereq) };
+    }
     const popCost = def.popCost ?? 1;
     const pop = this.getPopUsage(team);
-    if (pop.used + pop.queued + popCost > pop.cap) return false;
-    if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
-    if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
-    return true;
+    if (pop.used + pop.queued + popCost > pop.cap) {
+      return { code: 'POP_CAP', have: pop.cap - pop.used - pop.queued, need: popCost };
+    }
+    return this._fundsFailure(
+      team,
+      this.getEffectiveCost(team, def.cost),
+      this.getEffectiveCost(team, def.alloyCost || 0)
+    );
+  },
+
+  /**
+   * Prerequisites and funds for placing `type` straight from the build menu (not from a finished
+   * queue item, which is already paid). Read-only; null when the team can place and pay.
+   */
+  getBuildCostFailureReason(this: Simulation, team: number, type: string): CommandFailure | null {
+    const ts = this.teams[team];
+    const def = BUILDINGS[type];
+    if (!ts) return { code: 'REJECTED' };
+    if (!def || !def.buildable) return { code: 'UNKNOWN_TYPE' };
+    if (ts.readyBuilding === type) return null;
+    if (!this.hasPrereqs(team, def.prereq)) {
+      return { code: 'MISSING_PREREQ', missing: this._missingPrereqs(team, def.prereq) };
+    }
+    return this._fundsFailure(
+      team,
+      this.getEffectiveCost(team, def.cost),
+      this.getEffectiveCost(team, def.alloyCost || 0)
+    );
   },
 
   queueProduction(this: Simulation, team: number, category: string, type: string): boolean {
@@ -169,18 +225,25 @@ export const productionMethods = {
   },
 
   canQueueResearch(this: Simulation, team: number, researchId: string): boolean {
+    return this.getResearchFailureReason(team, researchId) === null;
+  },
+
+  /** Why `queueResearch(team, researchId)` would refuse, or null (read-only, same order as before). */
+  getResearchFailureReason(this: Simulation, team: number, researchId: string): CommandFailure | null {
     const ts = this.teams[team];
     const def = RESEARCH[researchId];
-    if (!ts || !def) return false;
-    if (ts.research.has(researchId)) return false;
-    if (ts.queues.research.some((r) => r.id === researchId || r.type === researchId)) return false;
-    if (ts.queues.research.length >= 6) return false;
-    if (!this.hasPrereqs(team, def.prereq)) return false;
+    if (!ts) return { code: 'REJECTED' };
+    if (!def) return { code: 'UNKNOWN_TYPE' };
+    if (ts.research.has(researchId)) return { code: 'ALREADY_RESEARCHED' };
+    if (ts.queues.research.some((r) => r.id === researchId || r.type === researchId)) {
+      return { code: 'ALREADY_QUEUED' };
+    }
+    if (ts.queues.research.length >= 6) return { code: 'QUEUE_FULL', have: ts.queues.research.length, need: 6 };
+    if (!this.hasPrereqs(team, def.prereq)) {
+      return { code: 'MISSING_PREREQ', missing: this._missingPrereqs(team, def.prereq) };
+    }
     const resMult = this.strategy?.getDirectiveBonuses?.(team)?.researchCostMult ?? 1.0;
-    const creditCost = Math.round(def.cost * resMult);
-    if (ts.credits < creditCost) return false;
-    if ((ts.alloy ?? 0) < (def.alloyCost || 0)) return false;
-    return true;
+    return this._fundsFailure(team, Math.round(def.cost * resMult), def.alloyCost || 0);
   },
 
   queueResearch(this: Simulation, team: number, researchId: string): boolean {

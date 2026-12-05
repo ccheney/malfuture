@@ -420,6 +420,38 @@ export type PlacementFailureReason =
   | 'BLOCKED_TERRAIN'
   | 'BLOCKED_ENTITY';
 
+/**
+ * Why a command would be (or was) refused, from read-only checks on the sender's own team (#167).
+ * Only the team's own funds, prerequisites, queues and population appear here, never anything about
+ * other teams, so a reason never reveals more than the HUD shows.
+ */
+export type CommandFailureCode =
+  | 'UNKNOWN_TYPE'
+  | 'TEAM_DEFEATED'
+  | 'MISSING_PREREQ'
+  | 'QUEUE_FULL'
+  | 'BUILD_PENDING'
+  | 'POP_CAP'
+  | 'INSUFFICIENT_CREDITS'
+  | 'INSUFFICIENT_ALLOY'
+  | 'ALREADY_RESEARCHED'
+  | 'ALREADY_QUEUED'
+  | 'INVALID_AMOUNT'
+  | 'CREDIT_STORAGE_FULL'
+  | 'ALLOY_STORAGE_FULL'
+  | 'REJECTED'
+  | PlacementFailureReason;
+
+export interface CommandFailure {
+  code: CommandFailureCode;
+  /** Funds or population the team has, for INSUFFICIENT_* and POP_CAP. */
+  have?: number;
+  /** Funds or population the order needs. */
+  need?: number;
+  /** Missing prerequisite ids, for MISSING_PREREQ. */
+  missing?: string[];
+}
+
 export interface ProductionQueueItem {
   id?: string;
   type: string;
@@ -783,6 +815,7 @@ export interface SimulationLike {
   playerTeam?: number;
   winner?: number | null;
   gameOver?: boolean;
+  victoryReason?: string | null;
   mutators?: Partial<MatchMutators> & Record<string, unknown>;
   teams?: TeamState[];
   units?: UnitState[];

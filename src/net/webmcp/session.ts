@@ -1,0 +1,107 @@
+/**
+ * WebMCP session phase and connection state (#167).
+ *
+ * Wall-clock reads happen here and in `NetSession`, never in the simulation. Nothing in this module
+ * touches sim state; it only reads what the bridge passes in.
+ */
+
+/** Which tool set is registered: in a match, on the end screen, in a multiplayer lobby, or none. */
+export type WebMcpPhase = 'match' | 'ended' | 'lobby' | 'none';
+
+/** What decides the tool phase (main.ts reads these from the sim, the dialogs and `NetSession`). */
+export interface WebMcpPhaseInputs {
+  /** A match is open on screen (the sim exists and the match view is up). */
+  matchOpen: boolean;
+  gameOver: boolean;
+  /** The player closed the end screen. */
+  endScreenDismissed: boolean;
+  online: boolean;
+  /** `NetSession.inMatch`: true from launch until the player leaves the session. */
+  netInMatch: boolean;
+}
+
+/**
+ * `match` while a match runs, `ended` on the end screen, `lobby` in a multiplayer lobby before launch,
+ * else `none`. Between launch and the open match (and after a multiplayer match) the lobby no longer
+ * takes ready changes, so no lobby tools are registered there.
+ */
+export function resolveWebMcpPhase(inputs: WebMcpPhaseInputs): WebMcpPhase {
+  if (inputs.matchOpen && !inputs.gameOver) return 'match';
+  if (inputs.matchOpen && inputs.gameOver && !inputs.endScreenDismissed) return 'ended';
+  if (inputs.online && !inputs.netInMatch) return 'lobby';
+  return 'none';
+}
+
+/** `offline` skirmish, `live` link, `stalled` snapshots, `disconnected` host, or `ended` match. */
+export type WebMcpSessionState = 'offline' | 'live' | 'stalled' | 'disconnected' | 'ended';
+
+/** A guest is stalled when the last host snapshot is older than this. */
+export const SESSION_STALL_MS = 2_000;
+
+/** How often main.ts refreshes the multiplayer HUD tag (STALLED, RTT) during an online match. */
+export const NET_STATUS_REFRESH_MS = 1_000;
+
+/**
+ * Whether the frame loop should refresh the multiplayer HUD status now. A stall is snapshots not
+ * arriving, so no network event fires for it; a timed refresh is what lets STALLED and the RTT show.
+ * `lastAt` is the frame time of the previous refresh (or a negative number before the first one).
+ */
+export function shouldRefreshNetStatus(
+  now: number,
+  lastAt: number,
+  { online, inMatch }: { online: boolean; inMatch: boolean }
+): boolean {
+  if (!online || !inMatch) return false;
+  return lastAt < 0 || now < lastAt || now - lastAt >= NET_STATUS_REFRESH_MS;
+}
+
+/** What the app reports about the multiplayer link (all fields optional; missing means offline). */
+export interface WebMcpSessionInfo {
+  role?: 'offline' | 'host' | 'guest';
+  /** Guest: the host left or the link dropped. */
+  hostLost?: boolean;
+  /** Guest: wall-clock ms of the last applied host snapshot (0 before the first one). */
+  lastSnapshotAt?: number;
+  rttMs?: number | null;
+  roomCode?: string;
+}
+
+export interface WebMcpSessionStatus {
+  state: WebMcpSessionState;
+  role: 'offline' | 'host' | 'guest';
+  /** Guest: ms since the last host snapshot (null before the first one); host and offline: 0. */
+  lastAuthoritativeUpdateAgeMs: number | null;
+  rttMs: number | null;
+}
+
+/**
+ * `ended` outranks everything (snapshots stop at game over), then `offline`, then `disconnected`.
+ * A guest is `stalled` only after its first snapshot: the intro hold can keep the host quiet for
+ * many seconds at the start of a match.
+ */
+export function resolveSessionStatus(
+  info: WebMcpSessionInfo | null | undefined,
+  { gameOver = false, now = Date.now() }: { gameOver?: boolean; now?: number } = {}
+): WebMcpSessionStatus {
+  const role = info?.role === 'host' || info?.role === 'guest' ? info.role : 'offline';
+  const rttMs = typeof info?.rttMs === 'number' && Number.isFinite(info.rttMs) ? Math.round(info.rttMs) : null;
+  const last = Number(info?.lastSnapshotAt) || 0;
+  const age = role === 'guest' ? (last > 0 ? Math.max(0, Math.round(now - last)) : null) : 0;
+  let state: WebMcpSessionState;
+  if (gameOver) state = 'ended';
+  else if (role === 'offline') state = 'offline';
+  else if (role === 'guest' && info?.hostLost) state = 'disconnected';
+  else if (role === 'guest' && age !== null && age > SESSION_STALL_MS) state = 'stalled';
+  else state = 'live';
+  return { state, role, lastAuthoritativeUpdateAgeMs: age, rttMs: role === 'offline' ? null : rttMs };
+}
+
+/**
+ * Tools kept on the end screen: the match result stays readable, and post-match chat works, until the
+ * player leaves.
+ */
+export const WEBMCP_ENDED_TOOL_NAMES: readonly string[] = Object.freeze([
+  'get_match_status',
+  'get_chat_history',
+  'send_chat',
+]);

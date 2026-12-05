@@ -20,6 +20,7 @@ import { BUILDINGS, FACTIONS, getDefName, getDefShort, getDirectiveText } from '
 import type {
   BlueprintBuff,
   BuildingState,
+  CommandFailure,
   LeviathanAuraBonuses,
   SimulationLike,
   TeamState,
@@ -1290,6 +1291,30 @@ export class StrategySystem {
       clamp(MARKET_BASE_PRICE + wave + this.marketDemand, MARKET_MIN_PRICE, MARKET_MAX_PRICE)
     );
     return this.marketPrice;
+  }
+
+  /**
+   * Why `tradeMarket(team, action, amount)` would refuse, or null (#167). Read-only: it uses the last
+   * computed price and changes nothing. `buy_alloy` spends `amount` credits; `sell_alloy` sells
+   * `amount` alloy.
+   */
+  getTradeFailureReason(team: number, action: string, vtxOrAlloyAmount: number): CommandFailure | null {
+    const ts = this.sim?.teams?.[team];
+    if (!ts) return { code: 'REJECTED' };
+    if (action !== 'buy_alloy' && action !== 'sell_alloy') return { code: 'UNKNOWN_TYPE' };
+    if (!Number.isFinite(vtxOrAlloyAmount) || vtxOrAlloyAmount <= 0) return { code: 'INVALID_AMOUNT' };
+    if (action === 'buy_alloy') {
+      if (Math.min(vtxOrAlloyAmount, ts.credits || 0) < 1) {
+        return { code: 'INSUFFICIENT_CREDITS', have: Math.floor(ts.credits || 0), need: 1 };
+      }
+      if ((ts.alloyStorageCap || 1000) - (ts.alloy || 0) <= 0) return { code: 'ALLOY_STORAGE_FULL' };
+      return null;
+    }
+    if (Math.min(vtxOrAlloyAmount, ts.alloy || 0) <= 0) {
+      return { code: 'INSUFFICIENT_ALLOY', have: Math.floor(ts.alloy || 0), need: 1 };
+    }
+    if ((ts.storageCap || 2000) - (ts.credits || 0) <= 0) return { code: 'CREDIT_STORAGE_FULL' };
+    return null;
   }
 
   tradeMarket(

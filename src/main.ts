@@ -132,7 +132,17 @@ import {
 } from './net/netSync.js';
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 import { normalizeRoomCode } from './net/p2p.js';
-import { WebMcpBridge, type WebMcpSimLike } from './net/webmcp.js';
+import {
+  WebMcpBridge,
+  ackToDispatchResult,
+  buildLobbyStatus,
+  resolveSessionStatus,
+  resolveWebMcpPhase,
+  shouldRefreshNetStatus,
+  type WebMcpPhase,
+  type WebMcpSessionInfo,
+  type WebMcpSimLike,
+} from './net/webmcp.js';
 import {
   ObserverGate,
   PovViewCache,
@@ -707,6 +717,14 @@ async function main(): Promise<void> {
     };
   };
 
+  const getWebMcpSessionInfo = (): WebMcpSessionInfo => ({
+    role: netSession.role,
+    hostLost: netSession.isHostLost(),
+    lastSnapshotAt: netSession.stats.lastSnapshotAt,
+    rttMs: netSession.isOnline() ? netSession.getRttMs() : null,
+    roomCode: netSession.roomCode,
+  });
+
   const updateHudNetStatus = () => {
     if (!hudRef) return;
     if (!netSession.isOnline()) {
@@ -715,8 +733,14 @@ async function main(): Promise<void> {
     }
     const lobby = netSession.getLobbyState();
     const activeSlots = (lobby?.slots || []).filter((s) => s && s.type !== 'closed').length || sim?.teams?.length || 2;
+    const connection = netSession.inMatch
+      ? resolveSessionStatus(getWebMcpSessionInfo(), { gameOver: Boolean(sim?.gameOver) }).state
+      : netSession.isHostLost()
+        ? 'disconnected'
+        : 'live';
     hudRef.setMultiplayerStatus({
       online: true,
+      connection,
       role: netSession.role,
       roomCode: netSession.roomCode,
       rttMs: netSession.getRttMs() ?? undefined,
@@ -743,6 +767,8 @@ async function main(): Promise<void> {
     },
   };
   let endgameShown = false;
+  // The player closed this match's end screen (the read-only WebMCP set goes with it).
+  let endScreenDismissed = false;
   let accumulator = 0;
   let autosaveAccum = 0;
   let historyGuardPushed = false;
@@ -890,10 +916,22 @@ async function main(): Promise<void> {
     void wakeLock.setWanted(wanted, reason);
   };
 
+  // Tool set by phase (#167): the match set, the status and chat tools on the end screen until the
+  // player leaves it, the lobby set in a multiplayer room before launch, or nothing.
+  const currentWebMcpPhase = (): WebMcpPhase =>
+    resolveWebMcpPhase({
+      matchOpen: Boolean(sim && dialogsRef?.hasActiveMatch),
+      gameOver: Boolean(sim?.gameOver),
+      endScreenDismissed,
+      online: netSession.isOnline(),
+      netInMatch: netSession.inMatch,
+    });
   const syncWebMcp = () => {
     if (!webMcp) return;
+    // A new multiplayer session starts a new chat log for get_chat_history
+    if (!netSession.isOnline()) webMcp.clearChat();
     webMcp.syncMatchState({
-      inMatch: Boolean(sim && !sim.gameOver && dialogsRef?.hasActiveMatch),
+      phase: currentWebMcpPhase(),
       modalOpen: Boolean(dialogsRef?.isAnyModalOpen?.()),
     });
   };
@@ -2339,6 +2377,7 @@ async function main(): Promise<void> {
     input.resetInputState?.();
 
     endgameShown = false;
+    endScreenDismissed = false;
     defeatSequencePending = false;
     lastYardHpRatio = 1.0;
     accumulator = 0;
@@ -2822,6 +2861,7 @@ async function main(): Promise<void> {
     input.groups.clear();
 
     endgameShown = Boolean(sim.gameOver);
+    endScreenDismissed = false;
     defeatSequencePending = false;
     lastYardHpRatio = 1.0;
     accumulator = 0;
@@ -3657,6 +3697,8 @@ async function main(): Promise<void> {
       holoComms.resetDefeatOverlay?.();
       audio.resetMixAfterDefeat?.();
       localAi.releaseSessions?.();
+      endScreenDismissed = true;
+      syncWebMcp();
     },
     onCommandMenuAction: async (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => {
       const priorPaused = netSession.isOnline() ? false : dialogs._wasPausedBeforeModal;
@@ -3992,13 +4034,16 @@ async function main(): Promise<void> {
     }
     dialogs.syncMultiplayerState?.(buildUiNetState(lobbyState));
     updateHudNetStatus();
+    syncWebMcp();
   };
   netSession.onStatusChange = () => {
     dialogs.syncMultiplayerState?.(buildUiNetState());
     updateHudNetStatus();
     syncWakeLockWanted();
+    syncWebMcp();
   };
   netSession.onChat = (msg) => {
+    webMcp?.noteChat(msg);
     if (sim && replayManager.isRecording() && msg?.text && msg.scope !== 'system') {
       replayManager.recordChat(sim.tick, msg.senderTeam ?? -1, msg.senderName || 'Commander', msg.text);
     }
@@ -4050,13 +4095,25 @@ async function main(): Promise<void> {
       if (replayManager.isRecording()) {
         replayManager.recordCommand(sim.tick, teamIndex, cmd, payload);
       }
-      sim.executeNetCommand?.(teamIndex, cmd, payload);
+      // The result answers guests that asked for an acknowledgement (#167); the reason is a read of
+      // the sender's own team only.
+      if (sim.executeNetCommand?.(teamIndex, cmd, payload)) return true;
+      return { ok: false, reason: sim.getNetCommandFailureReason?.(teamIndex, cmd, payload) ?? null };
     }
+    return undefined;
   };
   netSession.onSnapshot = (snap: NetSnapshot) => {
     if (sim && netSession.isGuest()) {
       sim.applyNetSnapshot?.(snap);
       consumeSelectionSwaps();
+    }
+  };
+  netSession.onMatchEnd = ({ winner, victoryReason }) => {
+    // Fallback only: the final snapshot (sent first, on the same ordered channel) normally ends it.
+    if (sim && netSession.isGuest() && !sim.gameOver) {
+      sim.gameOver = true;
+      sim.winner = winner;
+      if (victoryReason) sim.victoryReason = victoryReason;
     }
   };
   netSession.onPeerDisconnectedInGame = (slotIdx: number, peerName: string) => {
@@ -5081,7 +5138,13 @@ async function main(): Promise<void> {
         return { ok: false, error: 'Observer mode: commands are disabled' };
       }
       if (netSession.isGuest()) {
-        return Boolean(netSession.sendCommand(cmd, payload));
+        // Resolves with the host's answer: applied, rejected (with a reason), held, or sent (no answer).
+        return netSession.sendCommandAwaitAck(cmd, payload).then(ackToDispatchResult);
+      }
+      if (netSession.isHost() && netSession.isIntroHoldActive()) {
+        // Like the HUD: the host's orders wait for the agreed intro start with its guests' (#108)
+        netSession.sendCommand(cmd, payload);
+        return { ok: true, remote: false, status: 'held' };
       }
       if (!sim || typeof sim.executeNetCommand !== 'function') {
         return { ok: false, error: 'No active match simulation' };
@@ -5091,9 +5154,18 @@ async function main(): Promise<void> {
       if (ok && replayManager.isRecording() && !sim.gameOver) {
         replayManager.recordCommand(sim.tick, localTeam, cmd, payload);
       }
+      const failure = ok ? null : sim.getNetCommandFailureReason?.(localTeam, cmd, payload);
       return ok
-        ? { ok: true, remote: false }
-        : { ok: false, remote: false, error: `Command "${cmd}" failed simulation validation` };
+        ? { ok: true, remote: false, status: 'applied' }
+        : {
+            ok: false,
+            remote: false,
+            status: 'rejected',
+            ...(failure
+              ? { reason: failure.code, have: failure.have, need: failure.need, missing: failure.missing }
+              : {}),
+            error: `Command "${cmd}" failed simulation validation`,
+          };
     },
     setCameraFocus: (x, z) => {
       if (sim?.isCinematicLocked?.() || isOpeningCameraHeld()) return;
@@ -5121,6 +5193,10 @@ async function main(): Promise<void> {
     isReplay: () => Boolean(replayManager.playback),
     isObserving,
     onAction: ({ summary, cmd }) => hudRef?.showToast?.(`CO-PILOT ACTION: ${summary || cmd}`, 2200),
+    getSessionInfo: getWebMcpSessionInfo,
+    sendChat: (text, scope) => netSession.sendChat(text, scope),
+    getLobbyStatus: () => buildLobbyStatus(netSession),
+    setReady: (ready) => netSession.updateMySlot({ ready }),
   });
 
   input = new InputController(gameCanvas, {
@@ -5930,6 +6006,8 @@ async function main(): Promise<void> {
 
   // Main Animation & Fixed-Timestep Loop
   let prevTime = performance.now();
+  // Frame time of the last multiplayer HUD status refresh (UI only, never read by the sim)
+  let lastNetStatusRefreshAt = -1;
   ensureFrameLoop = () => {
     if (loopStarted) return;
     loopStarted = true;
@@ -5980,6 +6058,17 @@ async function main(): Promise<void> {
 
     if (canvasCssDirty || relief.dprCap !== lastSyncDprCap) {
       syncCanvasSize();
+    }
+    // About once a second while online in a match: no event fires while snapshots stop arriving,
+    // so this is what shows STALLED and keeps the RTT current. The HUD writes only changed text.
+    if (
+      shouldRefreshNetStatus(now, lastNetStatusRefreshAt, {
+        online: netSession.isOnline(),
+        inMatch: netSession.inMatch,
+      })
+    ) {
+      lastNetStatusRefreshAt = now;
+      updateHudNetStatus();
     }
     const rawCin = sim?.disasters?.cinematic;
     const activeCin = !sim?.gameOver && rawCin && rawCin.active && rawCin.timeLeft > 0 ? rawCin : null;
@@ -6292,6 +6381,9 @@ async function main(): Promise<void> {
 
     if (sim && sim.gameOver && !endgameShown && !defeatSequencePending) {
       const finishedSim = sim;
+      // Guests learn the result only from a snapshot that carries it: send it now, unthrottled (a
+      // no-op when the frame that ended the match already sent it).
+      if (netSession.isHost()) netSession.broadcastSnapshot(finishedSim as unknown as SimulationLike);
       if (!netSession.isOnline()) clearAutosave();
       if (replayManager.isRecording()) {
         lastFinalizedReplay = replayManager.stopRecording(
