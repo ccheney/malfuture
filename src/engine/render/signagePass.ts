@@ -187,6 +187,7 @@ export interface SignageAtlasLike {
   canvas?: HTMLCanvasElement | null;
   updateIntervalMs?: number;
   updateState?: (partialState: Partial<SignageState>) => void;
+  setReactiveSignals?: (signals: Pick<SignageState, 'zonePowerLost' | 'disasterWarningSec'>) => void;
   setVisibleSlots?: (slots: ReadonlySet<number> | null) => void;
   setPerfLevel?: (level: number) => void;
 }
@@ -196,6 +197,7 @@ export interface DistrictReactiveMemory {
   cx: number;
   cz: number;
   radius: number;
+  /** Owner among the buildings the local team sees now (or owns); signs in view copy it. */
   lastSeenOwner: number;
   lastSeenTint: RgbTuple | null;
 }
@@ -206,15 +208,27 @@ export interface SubstationReactiveMemory {
   tz: number;
   radius: number;
   initialOwner: number;
+  /** Live owner, tint and power state; only signs and tiles in view copy them. */
+  owner: number;
+  powerLost: boolean;
+  tint: RgbTuple | null;
+  /** As last seen on the landmark's own tile; empty until it is first seen. */
   lastSeenOwner: number;
   lastSeenPowerLost: boolean;
   lastSeenTint: RgbTuple | null;
+}
+
+/** What one sign face showed the last time its own tile was in view. */
+export interface SignReactiveMemory {
+  tint: RgbTuple | null;
+  powerLost: boolean;
 }
 
 export interface ReactiveSignState {
   mapRef: unknown;
   districts: Map<string, DistrictReactiveMemory>;
   substations: Map<string, SubstationReactiveMemory>;
+  signs: Map<string, SignReactiveMemory>;
   lastSeenDisasterSec: number | null;
   anyVisiblePowerLost: boolean;
 }
@@ -224,6 +238,7 @@ export function createReactiveSignState(): ReactiveSignState {
     mapRef: null,
     districts: new Map(),
     substations: new Map(),
+    signs: new Map(),
     lastSeenDisasterSec: null,
     anyVisiblePowerLost: false,
   };
@@ -616,10 +631,11 @@ function isPropInAbandonedZone(
 }
 
 /**
- * FoW-gated reactive sign state updater (#96).
- * Strictly read-only on `sim` and `sim.map`; only updates a district, substation,
- * or disaster warning entry while its tile is currently visible (`fogState === 2`),
- * otherwise retaining last-seen state across fog-of-war.
+ * Reactive sign state updater (#96). Strictly read-only on `sim` and `sim.map`.
+ * District owners count only buildings the local team sees now (or owns). Each sign copies
+ * district and substation values only while its own tile is in view (`collectVisibleSignageQuads`).
+ * The zone POWER LOST flag and the disaster countdown change only while the landmark or impact
+ * tile is in view; a landmark entry starts empty, so the first value shown is a seen one.
  */
 export function updateReactiveSigns(
   state: ReactiveSignState,
@@ -654,6 +670,7 @@ export function updateReactiveSigns(
     state.mapRef = map;
     state.districts.clear();
     state.substations.clear();
+    state.signs.clear();
     state.lastSeenDisasterSec = null;
     state.anyVisiblePowerLost = false;
   }
@@ -663,7 +680,8 @@ export function updateReactiveSigns(
   const teams = Array.isArray(sim.teams) ? sim.teams : [];
   const buildings = Array.isArray(sim.buildings) ? (sim.buildings as BuildingSignageLike[]) : [];
 
-  // 1. Districts: owner determined by live buildings inside district perimeter (FoW-gated)
+  // 1. Districts: owner is the nearest completed building inside the perimeter that the local
+  // team sees now or owns. Signs copy it only while their own tile is in view.
   const districts = map?.urbanDistricts || [];
   for (let i = 0; i < districts.length; i++) {
     const d = districts[i];
@@ -681,9 +699,7 @@ export function updateReactiveSigns(
       state.districts.set(did, mem);
     }
 
-    const tx = clamp(Math.round(d.cx), 0, mapSize - 1);
-    const tz = clamp(Math.round(d.cz), 0, mapSize - 1);
-    if (sampleTileFogState(sim, ignoreFog, tx, tz, mapSize) >= 2) {
+    {
       const dWx = (d.cx + 0.5) * TILE_SIZE;
       const dWz = (d.cz + 0.5) * TILE_SIZE;
       const radW = (d.radius ?? 14) * TILE_SIZE + 8;
@@ -696,6 +712,11 @@ export function updateReactiveSigns(
         if (typeof b.team !== 'number' || b.team < 0) continue;
         const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
         const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
+        if (b.team !== localTeam) {
+          const btx = clamp(Math.floor(bx / TILE_SIZE), 0, mapSize - 1);
+          const btz = clamp(Math.floor(bz / TILE_SIZE), 0, mapSize - 1);
+          if (sampleTileFogState(sim, ignoreFog, btx, btz, mapSize) < 2) continue;
+        }
         const d2 = (bx - dWx) * (bx - dWx) + (bz - dWz) * (bz - dWz);
         if (d2 <= radSq && d2 < bestDistSq) {
           bestDistSq = d2;
@@ -727,29 +748,16 @@ export function updateReactiveSigns(
     }
     const tx = typeof lm.tx === 'number' ? Math.round(lm.tx) : Math.floor(Number(lm.x ?? 0) / TILE_SIZE);
     const tz = typeof lm.tz === 'number' ? Math.round(lm.tz) : Math.floor(Number(lm.z ?? 0) / TILE_SIZE);
-    let mem = state.substations.get(lmId);
     const owner = typeof lm.owner === 'number' ? lm.owner : -1;
-    if (!mem) {
-      mem = {
-        id: lmId,
-        tx,
-        tz,
-        radius: 26,
-        initialOwner: owner,
-        lastSeenOwner: owner,
-        lastSeenPowerLost: Boolean(lm.powerLost),
-        lastSeenTint: owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null,
-      };
-      state.substations.set(lmId, mem);
-    }
-
+    const mem = getSubstationMemory(state, lmId, tx, tz, 26, owner);
+    // Changed hands away from its first holder to someone other than the local team. The local
+    // team's own brownout is its LOW PWR state on the atlas, not POWER LOST.
+    const capturedAway = mem.initialOwner !== -1 && owner !== mem.initialOwner && owner !== localTeam;
+    const ownerLowPower =
+      owner >= 0 && owner !== localTeam && Boolean((teams[owner] as { lowPower?: boolean } | undefined)?.lowPower);
+    setSubstationLive(mem, sim, owner, Boolean(lm.powerLost) || ownerLowPower || capturedAway);
     if (sampleTileFogState(sim, ignoreFog, clamp(tx, 0, mapSize - 1), clamp(tz, 0, mapSize - 1), mapSize) >= 2) {
-      const prevOwner = mem.lastSeenOwner;
-      const ownerChanged = prevOwner !== -1 && owner !== prevOwner;
-      const ownerLowPower = owner >= 0 && Boolean((teams[owner] as { lowPower?: boolean } | undefined)?.lowPower);
-      mem.lastSeenOwner = owner;
-      mem.lastSeenTint = owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null;
-      mem.lastSeenPowerLost = Boolean(lm.powerLost) || ownerLowPower || (ownerChanged && owner !== localTeam);
+      copySubstationSeen(mem);
     }
   }
 
@@ -765,29 +773,15 @@ export function updateReactiveSigns(
     const tx = typeof tr.tx === 'number' ? Math.round(tr.tx) : Math.floor(Number(tr.x ?? 0) / TILE_SIZE);
     const tz = typeof tr.tz === 'number' ? Math.round(tr.tz) : Math.floor(Number(tr.z ?? 0) / TILE_SIZE);
     const owner = typeof tr.owner === 'number' ? tr.owner : -1;
-    let mem = state.substations.get(trId);
-    if (!mem) {
-      mem = {
-        id: trId,
-        tx,
-        tz,
-        radius: 18,
-        initialOwner: owner,
-        lastSeenOwner: owner,
-        lastSeenPowerLost: Boolean(tr.destroyed || tr.powerLost),
-        lastSeenTint: owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null,
-      };
-      state.substations.set(trId, mem);
-    }
+    const mem = getSubstationMemory(state, trId, tx, tz, 18, owner);
+    const capturedAway = mem.initialOwner !== -1 && owner !== mem.initialOwner && owner !== localTeam;
+    setSubstationLive(mem, sim, owner, Boolean(tr.destroyed || tr.powerLost) || capturedAway);
     if (sampleTileFogState(sim, ignoreFog, clamp(tx, 0, mapSize - 1), clamp(tz, 0, mapSize - 1), mapSize) >= 2) {
-      const ownerChanged = mem.lastSeenOwner !== -1 && owner !== mem.lastSeenOwner;
-      mem.lastSeenOwner = owner;
-      mem.lastSeenTint = owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null;
-      mem.lastSeenPowerLost = Boolean(tr.destroyed || tr.powerLost || (ownerChanged && owner !== localTeam));
+      copySubstationSeen(mem);
     }
   }
 
-  let anyPowerLost = Boolean((teams[localTeam] as { lowPower?: boolean } | undefined)?.lowPower);
+  let anyPowerLost = false;
   for (const sub of state.substations.values()) {
     if (sub.lastSeenPowerLost) {
       anyPowerLost = true;
@@ -817,6 +811,51 @@ export function updateReactiveSigns(
   }
 
   return state;
+}
+
+function getSubstationMemory(
+  state: ReactiveSignState,
+  id: string,
+  tx: number,
+  tz: number,
+  radius: number,
+  owner: number
+): SubstationReactiveMemory {
+  let mem = state.substations.get(id);
+  if (!mem) {
+    mem = {
+      id,
+      tx,
+      tz,
+      radius,
+      initialOwner: owner,
+      owner,
+      powerLost: false,
+      tint: null,
+      lastSeenOwner: -1,
+      lastSeenPowerLost: false,
+      lastSeenTint: null,
+    };
+    state.substations.set(id, mem);
+  }
+  return mem;
+}
+
+function setSubstationLive(
+  mem: SubstationReactiveMemory,
+  sim: RenderSimulationLike,
+  owner: number,
+  powerLost: boolean
+): void {
+  mem.owner = owner;
+  mem.powerLost = powerLost;
+  mem.tint = owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null;
+}
+
+function copySubstationSeen(mem: SubstationReactiveMemory): void {
+  mem.lastSeenOwner = mem.owner;
+  mem.lastSeenPowerLost = mem.powerLost;
+  mem.lastSeenTint = mem.tint;
 }
 
 /**
@@ -936,30 +975,41 @@ export function collectVisibleSignageQuads({
     let isWayfinding = wfSlot >= 0;
     let slotIndex = isWayfinding ? wfSlot : selectSlotIndex(mt.slotType, seedBase + m);
 
-    // Apply FoW-gated reactive district tint & substation ownership / "POWER LOST" state (#96)
+    // Reactive district tint & substation "POWER LOST" (#96). A sign copies them only while its own
+    // tile is in view; otherwise it keeps what it showed then (nothing, until first seen).
     if (!isDeadSign && reactiveState) {
       const tx = wx / TILE_SIZE;
       const tz = wz / TILE_SIZE;
-      for (const distMem of reactiveState.districts.values()) {
-        if (distMem.lastSeenTint && Math.hypot(tx - distMem.cx, tz - distMem.cz) <= distMem.radius + 6) {
-          tint = distMem.lastSeenTint;
-          break;
+      const signKey = `${type}@${Math.round(wx * 100)},${Math.round(wz * 100)}#${m}`;
+      const mapTiles = sim?.map?.size ?? sim?.map?.width ?? 192;
+      const signTx = clamp(Math.floor(tx), 0, mapTiles - 1);
+      const signTz = clamp(Math.floor(tz), 0, mapTiles - 1);
+      let mem = reactiveState.signs.get(signKey);
+      if (sampleTileFogState(sim, ignoreFog, signTx, signTz, mapTiles) >= 2) {
+        let seenTint: RgbTuple | null = null;
+        let seenPowerLost = false;
+        for (const distMem of reactiveState.districts.values()) {
+          if (distMem.lastSeenTint && Math.hypot(tx - distMem.cx, tz - distMem.cz) <= distMem.radius + 6) {
+            seenTint = distMem.lastSeenTint;
+            break;
+          }
         }
+        for (const subMem of reactiveState.substations.values()) {
+          if (Math.hypot(tx - subMem.tx, tz - subMem.tz) <= subMem.radius) {
+            if (subMem.tint) seenTint = subMem.tint;
+            seenPowerLost = subMem.powerLost;
+            break;
+          }
+        }
+        mem = { tint: seenTint, powerLost: seenPowerLost };
+        reactiveState.signs.set(signKey, mem);
       }
-      for (const subMem of reactiveState.substations.values()) {
-        if (Math.hypot(tx - subMem.tx, tz - subMem.tz) <= subMem.radius) {
-          if (subMem.lastSeenTint) {
-            tint = subMem.lastSeenTint;
-          }
-          if (
-            subMem.lastSeenPowerLost &&
-            (mt.slotType === 'power' || mt.slotType === 'wide' || mt.slotType === 'highway')
-          ) {
-            isWayfinding = false;
-            slotIndex = 9; // sq_telemetry ("POWER LOST") in live atlas
-            glitchAmt = Math.max(glitchAmt, 0.35);
-          }
-          break;
+      if (mem) {
+        if (mem.tint) tint = mem.tint;
+        if (mem.powerLost && (mt.slotType === 'power' || mt.slotType === 'wide' || mt.slotType === 'highway')) {
+          isWayfinding = false;
+          slotIndex = 9; // sq_telemetry ("POWER LOST") in live atlas
+          glitchAmt = Math.max(glitchAmt, 0.35);
         }
       }
     }
@@ -1405,8 +1455,9 @@ export class SignagePass {
       wfAtlas.ensureBaked(sim.map as unknown as WayfindingMapInput, resolvedPerfLevel);
     }
     if (sim) {
+      // One writer: the atlas applies these gated values inside its own update(), at its next tick.
       updateReactiveSigns(this.reactiveState, sim, ignoreFog);
-      atlas.updateState?.({
+      atlas.setReactiveSignals?.({
         disasterWarningSec: this.reactiveState.lastSeenDisasterSec,
         zonePowerLost: this.reactiveState.anyVisiblePowerLost,
       });

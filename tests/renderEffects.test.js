@@ -921,7 +921,8 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     'Dead sign must reuse existing atlas slots with zero new atlas cells'
   );
 
-  // 2. FoW-gated reactive signs: strictly read-only on sim
+  // 2. FoW-gated reactive signs: strictly read-only on sim. Each sign copies reactive values only
+  // while its own tile is visible; the zone flag and countdown only while the landmark or impact is.
   const mapSize = 64;
   const fogGrid = new Uint8Array(mapSize * mapSize).fill(1); // explored (not visible) initially
   const sim = {
@@ -931,8 +932,9 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     teams: [
       { id: 0, faction: 'ironbloom', lowPower: false },
       { id: 1, faction: 'glassbone', lowPower: false },
+      { id: 2, faction: 'chitin', lowPower: false },
     ],
-    buildings: [{ id: 1, type: 'yard', team: 0, tx: 20, tz: 20, w: 2, h: 2, hp: 1000, buildProgress: 1 }],
+    buildings: [{ id: 1, type: 'yard', team: 1, tx: 20, tz: 20, w: 2, h: 2, hp: 1000, buildProgress: 1 }],
     worldMechanics: {
       techLandmarks: [{ id: 'substation_north', type: 'geo_reactor', tx: 40, tz: 40, owner: 0, powerLost: false }],
     },
@@ -947,43 +949,72 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     },
   };
   const reactive = createReactiveSignState();
-  // While district (20,20) and substation (40,40) are in explored fog (1), owner tint & disaster countdown do NOT update
+  // A district sign on tile (16,20): inside the district, outside the substation's 26-tile reach.
+  const districtSign = { type: 'substationRelayTower', x: 33, y: 0, z: 41, yaw: 0, colorStyle: 0 };
+  const signTint = () =>
+    collectVisibleSignageQuads({
+      staticProps: [districtSign],
+      sim,
+      reactiveState: reactive,
+      camTargetX: 33,
+      camTargetZ: 41,
+      ignoreFog: true,
+    })[0].tint;
+  // The collect pass reads fog per sign tile, so pass the real fog (ignoreFog only skips culling here).
+  const signTintFogged = () =>
+    collectVisibleSignageQuads({
+      staticProps: [districtSign],
+      sim,
+      reactiveState: reactive,
+      camTargetX: 33,
+      camTargetZ: 41,
+      ignoreFog: false,
+      isBuildingExplored: () => true,
+    })[0].tint;
+
+  // Enemy yard and impact tile in fog: no owner, no countdown, and the sign copies nothing.
   updateReactiveSigns(reactive, sim, false);
-  assert.equal(reactive.districts.get('d_center').lastSeenTint, null, 'Fogged district must not leak live owner tint');
+  assert.equal(reactive.districts.get('d_center').lastSeenTint, null, 'Fogged enemy building must not set an owner');
   assert.equal(reactive.lastSeenDisasterSec, null, 'Fogged disaster warning must not update until visible');
+  const baseTint = signTintFogged();
+  assert.equal(reactive.signs.size, 0, 'a sign memory starts empty');
 
-  // Reveal district (20,20) -> visible (2): owner tint (team 0) & disaster countdown update
-  fogGrid[20 * mapSize + 20] = 2;
-  updateReactiveSigns(reactive, sim, false);
-  const team0Tint = reactive.districts.get('d_center').lastSeenTint;
-  assert.ok(Array.isArray(team0Tint) && team0Tint.length === 3, 'Visible district must resolve owner tint');
-  assert.ok(Math.abs((reactive.lastSeenDisasterSec ?? 0) - 9.2) < 0.01);
-
-  // District changes owner to team 1 while tile is back in fog (1): sign keeps last-seen team 0 tint
-  fogGrid[20 * mapSize + 20] = 1;
-  sim.buildings[0].team = 1;
-  updateReactiveSigns(reactive, sim, false);
-  assert.deepEqual(
-    reactive.districts.get('d_center').lastSeenTint,
-    team0Tint,
-    'Sign in fog must continue showing last-seen owner tint'
-  );
-
-  // Tile becomes visible again (2) -> updates to team 1 tint
+  // Yard visible, sign tile still in fog: the district knows, the sign does not change.
+  fogGrid[21 * mapSize + 21] = 2;
   fogGrid[20 * mapSize + 20] = 2;
   updateReactiveSigns(reactive, sim, false);
   const team1Tint = reactive.districts.get('d_center').lastSeenTint;
-  assert.notDeepEqual(team1Tint, team0Tint, 'Visible district must update tint to new owner');
+  assert.ok(Array.isArray(team1Tint) && team1Tint.length === 3, 'Visible enemy building sets the owner');
+  assert.ok(Math.abs((reactive.lastSeenDisasterSec ?? 0) - 9.2) < 0.01);
+  assert.deepEqual(signTintFogged(), baseTint, 'a sign in fog keeps what it showed');
+
+  // Sign tile visible: it copies the owner tint.
+  fogGrid[20 * mapSize + 16] = 2;
+  assert.deepEqual(signTintFogged(), team1Tint);
+
+  // Owner changes to team 2 while the sign tile is back in fog: the sign keeps team 1.
+  fogGrid[20 * mapSize + 16] = 1;
+  sim.buildings[0].team = 2;
+  updateReactiveSigns(reactive, sim, false);
+  const team2Tint = reactive.districts.get('d_center').lastSeenTint;
+  assert.notDeepEqual(team2Tint, team1Tint);
+  assert.deepEqual(signTintFogged(), team1Tint, 'Sign in fog must continue showing last-seen owner tint');
+  fogGrid[20 * mapSize + 16] = 2;
+  assert.deepEqual(signTintFogged(), team2Tint, 'Visible sign must update tint to new owner');
+  assert.deepEqual(signTint(), team2Tint);
 
   // Substation (40,40) changes hands to enemy while fogged -> hidden; when visible -> triggers POWER LOST
   sim.worldMechanics.techLandmarks[0].owner = 1;
   updateReactiveSigns(reactive, sim, false);
   assert.equal(reactive.substations.get('substation_north').lastSeenPowerLost, false);
+  assert.equal(reactive.anyVisiblePowerLost, false);
 
   fogGrid[40 * mapSize + 40] = 2;
   updateReactiveSigns(reactive, sim, false);
   assert.equal(reactive.substations.get('substation_north').lastSeenPowerLost, true);
   assert.equal(reactive.anyVisiblePowerLost, true);
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(reactive.anyVisiblePowerLost, true, 'stays lost on the next frame, not a one-frame blip');
 
   // Zone sign near substation routes to POWER LOST telemetry tile (slot 9) with substation owner tint
   const zoneQuads = collectVisibleSignageQuads({
@@ -1003,6 +1034,8 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
 
   // Verify HtmlSignageAtlas descriptors render disaster countdown & POWER LOST
   const st = extractSignageStateFromSim(sim, null, 40);
+  assert.equal(st.zonePowerLost, false, 'the sim extract never sets the gated flags');
+  assert.equal(st.disasterWarningSec, null);
   st.zonePowerLost = reactive.anyVisiblePowerLost;
   st.disasterWarningSec = reactive.lastSeenDisasterSec;
   const descriptors = HtmlSignageAtlas.prototype._buildTileDescriptors.call(

@@ -642,3 +642,119 @@ test('WebMCP geography: no numeric ids, no vignettes that mirror sites, bounded 
   assert.equal(capped.hazards, undefined);
   bridge.destroy();
 });
+
+// ============================================================================
+// #96 Reactive signs: one writer, real update() then draw() order
+// ============================================================================
+test('reactive signs: a landmark captured in fog paints nothing new; once seen, POWER LOST is painted; own brownout is LOW PWR (#96)', async () => {
+  const { HtmlSignageAtlas } = await import('../src/engine/htmlSignageAtlas.js');
+  const { SignagePass } = await import('../src/engine/render/signagePass.js');
+  const ctx2d = new Proxy(
+    {},
+    {
+      get: (_t, k) => (k === 'measureText' ? (s) => ({ width: String(s || '').length * 8 }) : () => {}),
+      set: () => true,
+    }
+  );
+  const prevOffscreen = globalThis.OffscreenCanvas;
+  const prevDoc = globalThis.document;
+  globalThis.OffscreenCanvas = class {
+    constructor(w, h) {
+      this.width = w;
+      this.height = h;
+    }
+    getContext() {
+      return ctx2d;
+    }
+  };
+  globalThis.document = undefined;
+  try {
+    // Atlas GL: enough for the Canvas2D upload path. Pass GL: every call is a no-op, and no
+    // createTexture, so the pass builds no wayfinding atlas of its own.
+    const atlasGl = new Proxy(
+      { _caps: { maxTextureSize: 4096 }, getExtension: () => null, isContextLost: () => false },
+      { get: (t, k) => (k in t ? t[k] : typeof k === 'string' && /^[A-Z_0-9]+$/.test(k) ? 1 : () => ({})) }
+    );
+    const passGl = new Proxy(
+      {},
+      {
+        get: (_t, k) =>
+          k === 'createTexture' ? undefined : typeof k === 'string' && /^[A-Z_0-9]+$/.test(k) ? 1 : () => ({}),
+      }
+    );
+    const atlas = new HtmlSignageAtlas(atlasGl, null);
+    assert.equal(atlas.useHtmlInCanvas, false);
+    const painted = [];
+    const origPaint = atlas._paintFallbackSlot.bind(atlas);
+    atlas._paintFallbackSlot = (ctx, s, d, slotIdx, t) => {
+      painted.push({ slotIdx, title: d.title });
+      return origPaint(ctx, s, d, slotIdx, t);
+    };
+    const pass = new SignagePass(passGl);
+
+    const size = 64;
+    const grid = new Uint8Array(size * size).fill(1);
+    const sim = {
+      time: 10,
+      localTeam: 0,
+      fog: { grid },
+      teams: [
+        { id: 0, faction: 'ironbloom', lowPower: false, powerProduced: 40, powerConsumed: 20 },
+        { id: 1, faction: 'glassbone', lowPower: false },
+      ],
+      buildings: [],
+      worldMechanics: {
+        techLandmarks: [{ id: 'substation_north', type: 'geo_reactor', tx: 40, tz: 40, owner: 0, powerLost: false }],
+      },
+      map: { size, urbanDistricts: [] },
+    };
+    let nowMs = 0;
+    const frame = () => {
+      nowMs += 250;
+      atlas.update(sim, null, nowMs / 1000, nowMs);
+      pass.draw({ program: {}, atlas, sim, staticProps: [], buildings: [], bindCommonLightingUniforms: () => {} });
+    };
+    const telemetry = () => painted.filter((p) => p.slotIdx === 9).map((p) => p.title);
+
+    frame();
+    frame();
+    assert.equal(telemetry().at(-1), 'SYNC OK');
+
+    // Own brownout: LOW PWR, never POWER LOST.
+    sim.teams[0].lowPower = true;
+    frame();
+    frame();
+    assert.equal(telemetry().at(-1), 'LOW PWR');
+    sim.teams[0].lowPower = false;
+    frame();
+    frame();
+    assert.equal(telemetry().at(-1), 'SYNC OK');
+
+    // Captured while the landmark is in fog: nothing new is painted.
+    sim.worldMechanics.techLandmarks[0].owner = 1;
+    const before = painted.length;
+    for (let i = 0; i < 4; i++) frame();
+    assert.deepEqual(
+      painted.slice(before).filter((p) => p.slotIdx === 9),
+      [],
+      'no repaint of the telemetry tile while the landmark is in fog'
+    );
+
+    // Landmark seen: POWER LOST is painted, and stays without the writers fighting.
+    grid[40 * size + 40] = 2;
+    frame();
+    frame();
+    assert.equal(telemetry().at(-1), 'POWER LOST');
+    const settled = painted.length;
+    for (let i = 0; i < 4; i++) frame();
+    assert.deepEqual(
+      painted.slice(settled).filter((p) => p.slotIdx === 9),
+      [],
+      'no repaint every frame once settled'
+    );
+    atlas.dispose();
+  } finally {
+    globalThis.OffscreenCanvas = prevOffscreen;
+    globalThis.document = prevDoc;
+  }
+});
