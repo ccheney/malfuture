@@ -132,7 +132,13 @@ import {
 } from './net/netSync.js';
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 import { normalizeRoomCode } from './net/p2p.js';
-import { WebMcpBridge, type WebMcpSimLike } from './net/webmcp.js';
+import {
+  WebMcpBridge,
+  resolveSessionStatus,
+  type WebMcpPhase,
+  type WebMcpSessionInfo,
+  type WebMcpSimLike,
+} from './net/webmcp.js';
 import {
   ObserverGate,
   PovViewCache,
@@ -707,6 +713,14 @@ async function main(): Promise<void> {
     };
   };
 
+  const getWebMcpSessionInfo = (): WebMcpSessionInfo => ({
+    role: netSession.role,
+    hostLost: netSession.isHostLost(),
+    lastSnapshotAt: netSession.stats.lastSnapshotAt,
+    rttMs: netSession.isOnline() ? netSession.getRttMs() : null,
+    roomCode: netSession.roomCode,
+  });
+
   const updateHudNetStatus = () => {
     if (!hudRef) return;
     if (!netSession.isOnline()) {
@@ -715,8 +729,14 @@ async function main(): Promise<void> {
     }
     const lobby = netSession.getLobbyState();
     const activeSlots = (lobby?.slots || []).filter((s) => s && s.type !== 'closed').length || sim?.teams?.length || 2;
+    const connection = netSession.inMatch
+      ? resolveSessionStatus(getWebMcpSessionInfo(), { gameOver: Boolean(sim?.gameOver) }).state
+      : netSession.isHostLost()
+        ? 'disconnected'
+        : 'live';
     hudRef.setMultiplayerStatus({
       online: true,
+      connection,
       role: netSession.role,
       roomCode: netSession.roomCode,
       rttMs: netSession.getRttMs() ?? undefined,
@@ -743,6 +763,8 @@ async function main(): Promise<void> {
     },
   };
   let endgameShown = false;
+  // The player closed this match's end screen (the read-only WebMCP set goes with it).
+  let endScreenDismissed = false;
   let accumulator = 0;
   let autosaveAccum = 0;
   let historyGuardPushed = false;
@@ -890,10 +912,19 @@ async function main(): Promise<void> {
     void wakeLock.setWanted(wanted, reason);
   };
 
+  // Tool set by phase (#167): the match set, a read-only set on the end screen until the player
+  // leaves it, the lobby set while in a multiplayer room, or nothing.
+  const resolveWebMcpPhase = (): WebMcpPhase => {
+    const matchOpen = Boolean(sim && dialogsRef?.hasActiveMatch);
+    if (matchOpen && sim && !sim.gameOver) return 'match';
+    if (matchOpen && sim?.gameOver && !endScreenDismissed) return 'ended';
+    if (netSession.isOnline() && !(netSession.inMatch && matchOpen)) return 'lobby';
+    return 'none';
+  };
   const syncWebMcp = () => {
     if (!webMcp) return;
     webMcp.syncMatchState({
-      inMatch: Boolean(sim && !sim.gameOver && dialogsRef?.hasActiveMatch),
+      phase: resolveWebMcpPhase(),
       modalOpen: Boolean(dialogsRef?.isAnyModalOpen?.()),
     });
   };
@@ -2339,6 +2370,7 @@ async function main(): Promise<void> {
     input.resetInputState?.();
 
     endgameShown = false;
+    endScreenDismissed = false;
     defeatSequencePending = false;
     lastYardHpRatio = 1.0;
     accumulator = 0;
@@ -2822,6 +2854,7 @@ async function main(): Promise<void> {
     input.groups.clear();
 
     endgameShown = Boolean(sim.gameOver);
+    endScreenDismissed = false;
     defeatSequencePending = false;
     lastYardHpRatio = 1.0;
     accumulator = 0;
@@ -3657,6 +3690,8 @@ async function main(): Promise<void> {
       holoComms.resetDefeatOverlay?.();
       audio.resetMixAfterDefeat?.();
       localAi.releaseSessions?.();
+      endScreenDismissed = true;
+      syncWebMcp();
     },
     onCommandMenuAction: async (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => {
       const priorPaused = netSession.isOnline() ? false : dialogs._wasPausedBeforeModal;
@@ -3992,11 +4027,13 @@ async function main(): Promise<void> {
     }
     dialogs.syncMultiplayerState?.(buildUiNetState(lobbyState));
     updateHudNetStatus();
+    syncWebMcp();
   };
   netSession.onStatusChange = () => {
     dialogs.syncMultiplayerState?.(buildUiNetState());
     updateHudNetStatus();
     syncWakeLockWanted();
+    syncWebMcp();
   };
   netSession.onChat = (msg) => {
     if (sim && replayManager.isRecording() && msg?.text && msg.scope !== 'system') {
@@ -5129,6 +5166,7 @@ async function main(): Promise<void> {
     isReplay: () => Boolean(replayManager.playback),
     isObserving,
     onAction: ({ summary, cmd }) => hudRef?.showToast?.(`CO-PILOT ACTION: ${summary || cmd}`, 2200),
+    getSessionInfo: getWebMcpSessionInfo,
   });
 
   input = new InputController(gameCanvas, {

@@ -43,6 +43,23 @@ import {
 } from '../game/config.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../game/crystalSim.js';
 import { SUPPORTED_COMMANDS } from './netSync.js';
+import { resolveMatchWinner } from '../game/replayManager.js';
+import {
+  WEBMCP_ENDED_TOOL_NAMES,
+  resolveSessionStatus,
+  type WebMcpPhase,
+  type WebMcpSessionInfo,
+} from './webmcp/session.js';
+
+export {
+  SESSION_STALL_MS,
+  WEBMCP_ENDED_TOOL_NAMES,
+  resolveSessionStatus,
+  type WebMcpPhase,
+  type WebMcpSessionInfo,
+  type WebMcpSessionState,
+  type WebMcpSessionStatus,
+} from './webmcp/session.js';
 
 export const WEBMCP_READONLY_TOOL_NAMES = Object.freeze([
   'get_match_status',
@@ -361,6 +378,10 @@ export interface WebMcpBridgeOptions {
   /** True while the local user observes (replay playback or spectator host): every command is refused. */
   isObserving?: () => boolean;
   onAction?: (info: { cmd: string; payload: Record<string, unknown>; summary: string; remote: boolean }) => void;
+  /** Multiplayer link state for `get_match_status.session` (#167). */
+  getSessionInfo?: () => WebMcpSessionInfo | null;
+  /** Wall clock in ms (tests inject one). Never handed to the simulation. */
+  now?: () => number;
   enabled?: boolean;
   allowDevTools?: boolean;
 }
@@ -1078,6 +1099,9 @@ export class WebMcpBridge {
     summary: string;
     remote: boolean;
   }) => void;
+  private _getSessionInfo: () => WebMcpSessionInfo | null;
+  private _now: () => number;
+  private _phase: WebMcpPhase;
   private _enabled: boolean;
   private _allowDevTools: boolean;
   private _toolControllers: AbortController[];
@@ -1103,6 +1127,9 @@ export class WebMcpBridge {
     this._isReplay = typeof opts.isReplay === 'function' ? opts.isReplay : () => false;
     this._isObserving = typeof opts.isObserving === 'function' ? opts.isObserving : () => false;
     this._onAction = typeof opts.onAction === 'function' ? opts.onAction : () => {};
+    this._getSessionInfo = typeof opts.getSessionInfo === 'function' ? opts.getSessionInfo : () => null;
+    this._now = typeof opts.now === 'function' ? opts.now : () => Date.now();
+    this._phase = 'none';
     this._enabled = opts.enabled !== false;
     this._allowDevTools = opts.allowDevTools !== false;
 
@@ -1149,12 +1176,28 @@ export class WebMcpBridge {
     return this._enabled;
   }
 
+  getPhase(): WebMcpPhase {
+    return this._phase;
+  }
+
   /**
-   * Synchronize WebMCP tool registration across match start, restart, lobby, and modal states.
+   * Synchronize WebMCP tool registration across match start, restart, lobby, end screen and modal states.
+   * `phase` picks the tool set; without it, `inMatch` means `match`. A modal hides the match set only:
+   * the end screen and the lobby are modals themselves. Calling again with the same phase keeps the
+   * registered tools as they are.
    */
-  syncMatchState({ inMatch = false, modalOpen = false }: { inMatch?: boolean; modalOpen?: boolean } = {}): boolean {
-    this._active = Boolean(inMatch) && !modalOpen;
+  syncMatchState({
+    inMatch = false,
+    modalOpen = false,
+    phase,
+  }: { inMatch?: boolean; modalOpen?: boolean; phase?: WebMcpPhase } = {}): boolean {
+    let next: WebMcpPhase = phase ?? (inMatch ? 'match' : 'none');
+    if (next === 'match' && modalOpen) next = 'none';
+    const changed = next !== this._phase;
+    this._phase = next;
+    this._active = next !== 'none';
     if (this._active && this._enabled) {
+      if (!changed && this._registered) return true;
       return this.registerAll();
     }
     this.unregisterAll();
@@ -1162,7 +1205,7 @@ export class WebMcpBridge {
   }
 
   /**
-   * Register all 16 structured tools with per-tool `AbortController` cleanup.
+   * Register the tool set of the current phase with per-tool `AbortController` cleanup.
    */
   registerAll(): boolean {
     this.unregisterAll();
@@ -1171,7 +1214,7 @@ export class WebMcpBridge {
     const mc = this._getModelContext();
     if (!mc) return false;
 
-    const tools = this.buildTools();
+    const tools = this.buildToolsForPhase(this._phase === 'none' ? 'match' : this._phase);
     try {
       if (typeof mc.registerTool === 'function') {
         for (const tool of tools) {
@@ -1354,6 +1397,15 @@ export class WebMcpBridge {
     };
   }
 
+  /** The tools registered in `phase` (`match` is the full in-match set from `buildTools`). */
+  buildToolsForPhase(phase: WebMcpPhase): WebMcpToolDefinitionLike[] {
+    if (phase === 'ended') {
+      return this.buildTools().filter((t) => WEBMCP_ENDED_TOOL_NAMES.includes(t.name));
+    }
+    if (phase === 'lobby') return [];
+    return this.buildTools();
+  }
+
   buildTools(): WebMcpToolDefinitionLike[] {
     const requireActiveSim = () => {
       const sim = this._getSim();
@@ -1423,14 +1475,29 @@ export class WebMcpBridge {
           })),
         };
 
+        const session = resolveSessionStatus(this._getSessionInfo(), {
+          gameOver: Boolean(sim.gameOver),
+          now: this._now(),
+        });
+        const result = resolveMatchWinner(sim as unknown as Parameters<typeof resolveMatchWinner>[0]);
         return {
           ok: true,
           mapId,
           mapName: mapMeta?.name || sim.map?.name || mapId,
           mode: this._isOnline() ? 'multiplayer' : 'skirmish',
+          session,
           paused: Boolean(this._isPaused()),
           gameOver: Boolean(sim.gameOver),
           winner: sim.winner ?? null,
+          // The teams that won (sim.winner may hold an alliance id); empty while the match runs.
+          winningTeams: result.winningTeams,
+          localResult: sim.gameOver
+            ? localTeam < 0
+              ? 'observer'
+              : result.winningTeams.includes(localTeam)
+                ? 'victory'
+                : 'defeat'
+            : null,
           victoryReason: sim.victoryReason ?? null,
           timeSec: round1(sim.time),
           tick: sim.tick ?? 0,

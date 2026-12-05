@@ -6,7 +6,14 @@ import { SIM_DT } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
 import { NetSession } from '../src/net/netSync.js';
-import { WebMcpBridge } from '../src/net/webmcp.js';
+import {
+  WebMcpBridge,
+  WEBMCP_TOOL_NAMES,
+  WEBMCP_DEV_TOOL_NAMES,
+  WEBMCP_ENDED_TOOL_NAMES,
+  SESSION_STALL_MS,
+  resolveSessionStatus,
+} from '../src/net/webmcp.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 
 const SLOTS = [
@@ -268,5 +275,115 @@ test('#167: unknown and fogged ids get the same answer (no probing through the f
   assert.equal(await cam(enemyYard.id), await cam(987654));
   sim.scrapFields = [{ id: 31, x: enemyYard.x, z: enemyYard.z, amount: 300 }];
   assert.equal(await msg({ order: 'salvage', scrapFieldId: 31 }), await msg({ order: 'salvage', scrapFieldId: 32 }));
+  bridge.destroy();
+});
+
+// ---------------------------------------------------------------------------
+// 3.1 Connection state, 3.2 the result stays readable after the match
+// ---------------------------------------------------------------------------
+
+test('#167 3.1: session state is offline, live, stalled, disconnected or ended', () => {
+  const now = 100_000;
+  assert.equal(resolveSessionStatus(null, { now }).state, 'offline');
+  assert.equal(resolveSessionStatus({ role: 'host', rttMs: 20 }, { now }).state, 'live');
+  // A guest is not stalled before its first snapshot (the intro hold can be long) ...
+  assert.equal(resolveSessionStatus({ role: 'guest', lastSnapshotAt: 0 }, { now }).state, 'live');
+  assert.equal(resolveSessionStatus({ role: 'guest', lastSnapshotAt: 0 }, { now }).lastAuthoritativeUpdateAgeMs, null);
+  // ... but is once snapshots stop for longer than SESSION_STALL_MS
+  const fresh = resolveSessionStatus({ role: 'guest', lastSnapshotAt: now - 300, rttMs: 41.6 }, { now });
+  assert.deepEqual(fresh, { state: 'live', role: 'guest', lastAuthoritativeUpdateAgeMs: 300, rttMs: 42 });
+  assert.equal(
+    resolveSessionStatus({ role: 'guest', lastSnapshotAt: now - SESSION_STALL_MS - 1 }, { now }).state,
+    'stalled'
+  );
+  assert.equal(
+    resolveSessionStatus({ role: 'guest', hostLost: true, lastSnapshotAt: now }, { now }).state,
+    'disconnected'
+  );
+  // Snapshots stop at game over, so `ended` outranks stalled and disconnected
+  assert.equal(
+    resolveSessionStatus({ role: 'guest', hostLost: true, lastSnapshotAt: now - 60_000 }, { gameOver: true, now })
+      .state,
+    'ended'
+  );
+});
+
+test('#167 3.1: a guest that loses its host reports disconnected in get_match_status', async () => {
+  const { guestNet, guestSim, hostNet, hostSim } = makeNetPair();
+  let clock = 50_000;
+  const { bridge, call } = makeBridge({
+    getSim: () => guestSim,
+    getLocalTeam: () => 1,
+    isOnline: () => guestNet.isOnline(),
+    now: () => clock,
+    getSessionInfo: () => ({
+      role: guestNet.role,
+      hostLost: guestNet.isHostLost(),
+      lastSnapshotAt: guestNet.stats.lastSnapshotAt,
+      rttMs: guestNet.getRttMs(),
+    }),
+  });
+  bridge.syncMatchState({ inMatch: true, modalOpen: false });
+  assert.equal((await call('get_match_status')).session.state, 'live', 'no snapshot yet: live');
+  hostNet.broadcastSnapshot(hostSim, { force: true });
+  clock = guestNet.stats.lastSnapshotAt + 100;
+  const live = await call('get_match_status');
+  assert.equal(live.session.state, 'live');
+  assert.equal(live.session.role, 'guest');
+  assert.equal(live.session.rttMs, 12);
+  assert.equal(live.mode, 'multiplayer');
+  clock += 5_000;
+  assert.equal((await call('get_match_status')).session.state, 'stalled');
+  guestNet.room.onPeerLeft('host', 'peer closed');
+  assert.equal(guestNet.role, 'guest', 'the role stays guest');
+  assert.equal(guestNet.isHostLost(), true);
+  assert.equal((await call('get_match_status')).session.state, 'disconnected');
+  guestNet.leave();
+  assert.equal(guestNet.isHostLost(), false, 'leave() clears it');
+  bridge.destroy();
+});
+
+test('#167 3.2: after game over only the read-only set stays registered (even under the end-screen modal)', async () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
+  let registrations = 0;
+  const { bridge, registered, call } = makeBridge({
+    getSim: () => sim,
+    getLocalTeam: () => 0,
+    dispatchCommand: () => true,
+  });
+  const origRegister = bridge._getModelContext().registerTool;
+  bridge._getModelContext().registerTool = (tool, opts) => {
+    registrations++;
+    return origRegister(tool, opts);
+  };
+  bridge.syncMatchState({ phase: 'match', modalOpen: false });
+  assert.deepEqual(
+    bridge.getRegisteredToolNames(),
+    WEBMCP_TOOL_NAMES.filter((n) => !WEBMCP_DEV_TOOL_NAMES.includes(n))
+  );
+  // The same phase again keeps the registered tools (status events call sync often)
+  const before = registrations;
+  bridge.syncMatchState({ phase: 'match', modalOpen: false });
+  assert.equal(registrations, before, 'no re-registration when nothing changed');
+
+  wipeTeam(sim, 1);
+  for (let i = 0; i < 40 && !sim.gameOver; i++) sim.step(SIM_DT);
+  assert.equal(sim.gameOver, true);
+  bridge.syncMatchState({ phase: 'ended', modalOpen: true });
+  assert.deepEqual(bridge.getRegisteredToolNames(), [...WEBMCP_ENDED_TOOL_NAMES]);
+  assert.equal(registered.has('train_unit'), false, 'action tools leave with the match');
+  const status = await call('get_match_status');
+  assert.equal(status.gameOver, true);
+  assert.equal(status.session.state, 'ended');
+  assert.deepEqual(status.winningTeams, [0]);
+  assert.equal(status.localResult, 'victory');
+  assert.equal(status.winner, sim.winner);
+
+  // Leaving the end screen unregisters it
+  bridge.syncMatchState({ phase: 'none' });
+  assert.equal(registered.size, 0);
+  // The legacy boolean form still works
+  bridge.syncMatchState({ inMatch: true, modalOpen: true });
+  assert.equal(registered.size, 0);
   bridge.destroy();
 });

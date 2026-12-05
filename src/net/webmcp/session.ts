@@ -1,0 +1,59 @@
+/**
+ * WebMCP session phase and connection state (#167).
+ *
+ * Wall-clock reads happen here and in `NetSession`, never in the simulation. Nothing in this module
+ * touches sim state; it only reads what the bridge passes in.
+ */
+
+/** Which tool set is registered: in a match, on the end screen, in a multiplayer lobby, or none. */
+export type WebMcpPhase = 'match' | 'ended' | 'lobby' | 'none';
+
+/** `offline` skirmish, `live` link, `stalled` snapshots, `disconnected` host, or `ended` match. */
+export type WebMcpSessionState = 'offline' | 'live' | 'stalled' | 'disconnected' | 'ended';
+
+/** A guest is stalled when the last host snapshot is older than this. */
+export const SESSION_STALL_MS = 2_000;
+
+/** What the app reports about the multiplayer link (all fields optional; missing means offline). */
+export interface WebMcpSessionInfo {
+  role?: 'offline' | 'host' | 'guest';
+  /** Guest: the host left or the link dropped. */
+  hostLost?: boolean;
+  /** Guest: wall-clock ms of the last applied host snapshot (0 before the first one). */
+  lastSnapshotAt?: number;
+  rttMs?: number | null;
+  roomCode?: string;
+}
+
+export interface WebMcpSessionStatus {
+  state: WebMcpSessionState;
+  role: 'offline' | 'host' | 'guest';
+  /** Guest: ms since the last host snapshot (null before the first one); host and offline: 0. */
+  lastAuthoritativeUpdateAgeMs: number | null;
+  rttMs: number | null;
+}
+
+/**
+ * `ended` outranks everything (snapshots stop at game over), then `offline`, then `disconnected`.
+ * A guest is `stalled` only after its first snapshot: the intro hold can keep the host quiet for
+ * many seconds at the start of a match.
+ */
+export function resolveSessionStatus(
+  info: WebMcpSessionInfo | null | undefined,
+  { gameOver = false, now = Date.now() }: { gameOver?: boolean; now?: number } = {}
+): WebMcpSessionStatus {
+  const role = info?.role === 'host' || info?.role === 'guest' ? info.role : 'offline';
+  const rttMs = typeof info?.rttMs === 'number' && Number.isFinite(info.rttMs) ? Math.round(info.rttMs) : null;
+  const last = Number(info?.lastSnapshotAt) || 0;
+  const age = role === 'guest' ? (last > 0 ? Math.max(0, Math.round(now - last)) : null) : 0;
+  let state: WebMcpSessionState;
+  if (gameOver) state = 'ended';
+  else if (role === 'offline') state = 'offline';
+  else if (role === 'guest' && info?.hostLost) state = 'disconnected';
+  else if (role === 'guest' && age !== null && age > SESSION_STALL_MS) state = 'stalled';
+  else state = 'live';
+  return { state, role, lastAuthoritativeUpdateAgeMs: age, rttMs: role === 'offline' ? null : rttMs };
+}
+
+/** Read-only tools kept on the end screen (the match result stays readable until the player leaves). */
+export const WEBMCP_ENDED_TOOL_NAMES: readonly string[] = Object.freeze(['get_match_status']);
