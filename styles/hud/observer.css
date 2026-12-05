@@ -73,7 +73,10 @@ body.observer-mode #hud-system-bar {
   border-radius: 6px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   cursor: pointer;
-  transition: border-color 0.14s ease, transform 0.12s ease, background 0.14s ease;
+  transition:
+    border-color 0.14s ease,
+    transform 0.12s ease,
+    background 0.14s ease;
 }
 
 .obs-team-card:hover {
@@ -83,7 +86,9 @@ body.observer-mode #hud-system-bar {
 }
 
 .obs-team-card.is-pov {
-  box-shadow: 0 0 0 1px var(--team-col, #2cf6ff), 0 8px 22px rgba(0, 0, 0, 0.55);
+  box-shadow:
+    0 0 0 1px var(--team-col, #2cf6ff),
+    0 8px 22px rgba(0, 0, 0, 0.55);
 }
 
 .obs-team-card.is-defeated {
@@ -699,4 +704,38 @@ body.observer-mode #hud-system-bar {
     left: 12px;
     bottom: 92px;
   }
+}
+
+/* ── Replay publish panels (endgame + saves dialogs). Toggled with the hidden attribute, so the
+   layout lives here and [hidden] always wins. ── */
+.replay-publish-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+.replay-publish-panel.is-compact {
+  gap: 5px;
+  margin-top: 6px;
+  padding: 7px 8px;
+  border: 1px solid rgba(44, 246, 255, 0.28);
+  border-radius: 4px;
+  background: rgba(10, 18, 30, 0.75);
+}
+
+.replay-publish-result {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.replay-publish-result.is-compact {
+  gap: 5px;
+}
+
+.replay-publish-panel[hidden],
+.replay-publish-result[hidden] {
+  display: none;
 }

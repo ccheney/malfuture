@@ -3591,3 +3591,16 @@ test('Issue #125: the scrap-field how-to text names the viewer faction kit', () 
     'Each Lattice Reclaimer hauls up to 32 Alloy per trip back to your nearest Molecular Reclaimer (or Stealth Arcology fallback).'
   );
 });
+
+test('Replay publish panels hide with the hidden attribute: no inline display, and the stylesheet lets [hidden] win (#123)', () => {
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  const css = fs.readFileSync(path.resolve('styles/hud/observer.css'), 'utf8');
+  for (const id of ['endgame-publish-panel', 'endgame-publish-result', 'saves-publish-panel', 'saves-publish-result']) {
+    const tag = html.match(new RegExp(`<div[^>]*id="${id}"[^>]*>`));
+    assert.ok(tag, `${id} exists`);
+    assert.match(tag[0], /\shidden[\s>]/, `${id} starts hidden`);
+    assert.doesNotMatch(tag[0], /style=/, `${id} carries no inline layout that would override hidden`);
+  }
+  assert.match(css, /\.replay-publish-panel\[hidden\],\s*\.replay-publish-result\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(fs.readFileSync(path.resolve('styles/hud.css'), 'utf8'), /@import '\.\/hud\/observer\.css';/);
+});
