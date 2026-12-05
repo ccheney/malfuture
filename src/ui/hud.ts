@@ -238,6 +238,26 @@ export function getAlertButtonState(
   return { hasAlert, urgent, text };
 }
 
+export type PowerButtonState = 'locked' | 'cooldown' | 'ready' | 'active';
+
+/**
+ * The four power button states (#135). The cooldown fill is the share of the power's full
+ * cooldown left, so it starts full after a cast with reduced cooldown too.
+ */
+export function getPowerButtonState(
+  unlocked: boolean,
+  cooldownLeft: number,
+  fullCooldown: number,
+  targeting: boolean
+): { state: PowerButtonState; fillPct: number } {
+  if (!unlocked) return { state: 'locked', fillPct: 0 };
+  if (targeting) return { state: 'active', fillPct: 0 };
+  if (cooldownLeft > 0.05) {
+    return { state: 'cooldown', fillPct: clamp((cooldownLeft / Math.max(1, fullCooldown)) * 100, 0, 100) };
+  }
+  return { state: 'ready', fillPct: 0 };
+}
+
 export interface ProductionCardEntry {
   kind: 'building' | 'unit' | 'research';
   def: HudEntityDef;
@@ -2299,22 +2319,24 @@ export class HUDController {
       const unlocked = owned && online && !lowPowerBlocked;
       const cd = getCooldown(powerId);
       const isActive = uiState.mode === modeKey;
-      const isReady = unlocked && cd <= 0.05;
+      const fullCd =
+        typeof sim.getPowerFullCooldown === 'function'
+          ? sim.getPowerFullCooldown(playerTeam, powerId)
+          : Number(def?.cooldown || 45);
+      const { state, fillPct } = getPowerButtonState(unlocked, cd, fullCd, isActive);
 
-      btn.disabled = !unlocked || cd > 0.05;
-      btn.classList.toggle('locked', !unlocked);
-      btn.classList.toggle('lk', !unlocked);
-      btn.classList.toggle('cooldown', unlocked && !isReady && !isActive);
-      btn.classList.toggle('ready', isReady && !isActive);
-      btn.classList.toggle('active', isActive);
-      btn.classList.toggle('on', isActive);
-      btn.setAttribute('aria-pressed', String(isActive));
+      btn.disabled = state === 'locked' || state === 'cooldown';
+      btn.classList.toggle('locked', state === 'locked');
+      btn.classList.toggle('lk', state === 'locked');
+      btn.classList.toggle('cooldown', state === 'cooldown');
+      btn.classList.toggle('ready', state === 'ready');
+      btn.classList.toggle('active', state === 'active');
+      btn.classList.toggle('on', state === 'active');
+      btn.setAttribute('aria-pressed', String(state === 'active'));
 
       const fillEl = btn.querySelector<HTMLElement>('.power-cd-fill');
-      const maxCd = Math.max(1, Number(def?.cooldown || 45));
       if (fillEl) {
-        const pct = unlocked && cd > 0.05 ? clamp((cd / maxCd) * 100, 0, 100) : 0;
-        fillEl.style.width = `${pct.toFixed(1)}%`;
+        fillEl.style.width = `${fillPct.toFixed(1)}%`;
       }
 
       if (!owned) {

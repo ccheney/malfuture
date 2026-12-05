@@ -163,3 +163,31 @@ test('funds toasts name the item and both shortfalls, from the cost the sim char
   const hud = read('src', 'ui', 'hud.ts');
   assert.ok(!/computeBuildShortfall\([^)]*def\.alloyCost/.test(hud), 'cards do not use the base Alloy cost');
 });
+
+test('power buttons have four distinct states and the cooldown fill starts full (#135)', async () => {
+  const { getPowerButtonState } = await import('../src/ui/hud.js');
+  assert.equal(getPowerButtonState(false, 0, 60, false).state, 'locked');
+  assert.equal(getPowerButtonState(true, 0, 60, false).state, 'ready');
+  assert.equal(getPowerButtonState(true, 0, 60, true).state, 'active');
+  const cd = getPowerButtonState(true, 45, 45, false);
+  assert.equal(cd.state, 'cooldown');
+  assert.equal(cd.fillPct, 100, 'a 45 s reduced cooldown starts at 100%, not 75% of a 60 s base');
+
+  // The sim reports the cooldown castPower sets.
+  const { Simulation } = await import('../src/game/simulation.js');
+  const { POWERS } = await import('../src/game/config.js');
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  assert.equal(sim.getPowerFullCooldown(0, 'emp_shockwave'), POWERS.emp_shockwave.cooldown);
+  sim.teams[0].research.add('upg_swarm_ai');
+  assert.equal(
+    sim.getPowerFullCooldown(0, 'emp_shockwave'),
+    POWERS.emp_shockwave.reducedCooldown ?? POWERS.emp_shockwave.cooldown
+  );
+
+  // Cooldown is styled apart from locked: solid border, not the dashed locked look.
+  const css = read('styles', 'hud', 'inspector.css');
+  const rule = css.match(/\.power-btn\.cooldown,\s*\.power-btn\.cooldown:disabled \{([^}]*)\}/);
+  assert.ok(rule, 'cooldown overrides the disabled look');
+  assert.match(rule[1], /border-style:\s*solid/);
+  assert.match(rule[1], /opacity:\s*1/);
+});

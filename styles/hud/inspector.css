@@ -768,9 +768,14 @@
   color: var(--amber);
 }
 
-.power-btn.cooldown {
-  border-color: rgba(132, 190, 228, 0.34);
-  opacity: 0.92;
+/* Cooldown is disabled but not locked: solid border, full-strength text, the fill shows the wait (#135). */
+.power-btn.cooldown,
+.power-btn.cooldown:disabled {
+  border-style: solid;
+  border-color: rgba(132, 190, 228, 0.5);
+  color: var(--chalk);
+  opacity: 1;
+  cursor: progress;
 }
 
 .power-btn.cooldown .power-status {
