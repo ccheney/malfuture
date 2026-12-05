@@ -954,6 +954,10 @@ async function main(): Promise<void> {
   }
   let activeIntro: ActiveMatchIntroState | null = null;
   let deferredIntroToast: (() => void) | null = null;
+  /** How long the deploy loading screen draws the generated road network before the intro starts. */
+  const LOADING_SCREEN_REVEAL_MS = 900;
+  /** True while the deploy loading screen covers a match that has just started: its intro waits (#109). */
+  let loadingScreenHoldsIntro = false;
   const flushDeferredIntroToast = () => {
     const show = deferredIntroToast;
     deferredIntroToast = null;
@@ -3333,6 +3337,36 @@ async function main(): Promise<void> {
     }
   };
 
+  const revealDeployedMapOnLoadingScreen = () => {
+    const mapData = sim?.map as
+      | {
+          id?: string;
+          name?: string;
+          size?: number;
+          mapTheme?: import('./game/types.js').MapTheme | null;
+          worldGraph?: import('./game/types.js').WorldGraph;
+        }
+      | undefined;
+    if (mapData?.worldGraph) {
+      bootSplash.setMatchContext({
+        mapId: mapData.id,
+        mapName: mapData.name || MAPS[mapData.id || '']?.name || mapData.id,
+        mapTheme: mapData.mapTheme ?? null,
+        worldGraph: mapData.worldGraph,
+        mapSize: mapData.size,
+        revealedLinks: 0,
+      });
+      bootSplash.setRoadProgress(1);
+    }
+    bootSplash.setStage(72, 'ROUTING SECTOR ROADS');
+    setTimeout(() => {
+      // The intro opens on its black curtain, so it can start under the screen's fade-out
+      loadingScreenHoldsIntro = false;
+      bootSplash.setStage(100, 'SECTOR ONLINE');
+      void bootSplash.complete({ waitForStart: false });
+    }, LOADING_SCREEN_REVEAL_MS);
+  };
+
   const handleDeployMatch = (rawOpts: unknown = {}) => {
     const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
     unlockAudio();
@@ -3345,7 +3379,36 @@ async function main(): Promise<void> {
       updateHudNetStatus();
     }
     clearAutosave();
-    startSkirmish({ ...opts, startPaused: false });
+    if (!bootSplash) {
+      startSkirmish({ ...opts, startPaused: false });
+      return;
+    }
+    // Loading screen (#109): the map name and theme go up before the synchronous generation, then the
+    // generated road network is drawn link by link over the warmed-up match while its intro waits.
+    const mapId = String(opts.mapId || opts.map || 'rustbasin');
+    loadingScreenHoldsIntro = true;
+    bootSplash.showForMatch(
+      {
+        mapId,
+        mapName: mapId === 'procedural' ? 'Procedural Sector' : MAPS[mapId]?.name || mapId,
+        mapTheme: opts.procedural?.theme ?? null,
+      },
+      12,
+      'GENERATING SECTOR TOPOLOGY'
+    );
+    // Two frames, so the screen is painted before generation blocks the main thread
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        try {
+          startSkirmish({ ...opts, startPaused: false });
+        } catch (err) {
+          loadingScreenHoldsIntro = false;
+          bootSplash.skipImmediate();
+          throw err;
+        }
+        revealDeployedMapOnLoadingScreen();
+      })
+    );
   };
 
   consumeSelectionSwaps = () => {
@@ -4952,7 +5015,7 @@ async function main(): Promise<void> {
   // pauses the match, presses a hidden HUD button or zooms the camera (#107).
   installMatchIntroSkipGuard(window, {
     isSwallowing: () => !dialogs.isAnyModalOpen() && isMatchIntroInputLocked(),
-    canSkip: () => Boolean(activeIntro?.canSkip || introArmed),
+    canSkip: () => !loadingScreenHoldsIntro && Boolean(activeIntro?.canSkip || introArmed),
     onSkip: () => {
       skipMatchIntro();
     },
@@ -5990,7 +6053,7 @@ async function main(): Promise<void> {
       camera.targetX = camera.targetX + (camera.goalTargetX - camera.targetX) * followBlend;
       camera.targetZ = camera.targetZ + (camera.goalTargetZ - camera.targetZ) * followBlend;
       camera.height = camera.height + (camera.goalHeight - camera.height) * followBlend;
-    } else if (activeIntro && !uiState.paused && !dialogs.isAnyModalOpen()) {
+    } else if (activeIntro && !loadingScreenHoldsIntro && !uiState.paused && !dialogs.isAnyModalOpen()) {
       activeIntro.elapsed += rawDt;
       const tSec = activeIntro.elapsed;
       const pose = sampleCameraPath(activeIntro.path, tSec);

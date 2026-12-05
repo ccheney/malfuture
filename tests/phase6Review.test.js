@@ -900,3 +900,36 @@ test('Discovery cues wait while the intro stinger still rings (#92, #106)', () =
     assert.equal(music.checkLandmarkDiscovery(sim), 'orbital-wreck', 'the cue plays once the stinger is done');
   });
 });
+
+test('A lobby deploy shows the loading screen and holds the intro until it fades (#109)', () => {
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const deploy = mainSrc.slice(
+    mainSrc.indexOf('const handleDeployMatch ='),
+    mainSrc.indexOf('consumeSelectionSwaps =')
+  );
+  assert.ok(deploy.length > 0, 'handleDeployMatch is found');
+  const showAt = deploy.indexOf('bootSplash.showForMatch(');
+  const startAt = deploy.indexOf('startSkirmish({ ...opts, startPaused: false });', showAt);
+  assert.ok(showAt > 0, 'the deploy puts the loading screen up');
+  assert.ok(startAt > showAt, 'the screen goes up before the match is generated');
+  assert.ok(deploy.indexOf('loadingScreenHoldsIntro = true') < showAt, 'the intro is held before the screen shows');
+  assert.ok(
+    /requestAnimationFrame\(\(\) =>\s*requestAnimationFrame\(/.test(deploy),
+    'generation waits for the screen to paint'
+  );
+  assert.ok(deploy.includes('revealDeployedMapOnLoadingScreen()'), 'the generated roads are drawn on the screen');
+
+  const reveal = mainSrc.slice(
+    mainSrc.indexOf('const revealDeployedMapOnLoadingScreen ='),
+    mainSrc.indexOf('const handleDeployMatch =')
+  );
+  assert.ok(reveal.includes('worldGraph: mapData.worldGraph') && reveal.includes('revealedLinks: 0'));
+  assert.ok(reveal.includes('setRoadProgress(1)'), 'the network is drawn link by link to the end');
+  const releaseAt = reveal.indexOf('loadingScreenHoldsIntro = false');
+  assert.ok(releaseAt > reveal.indexOf('setTimeout('), 'the hold is released after the reveal');
+  assert.ok(reveal.indexOf('bootSplash.complete({ waitForStart: false })') > releaseAt);
+
+  // While the screen is up the intro clock does not run and a key press cannot skip it
+  assert.ok(mainSrc.includes('} else if (activeIntro && !loadingScreenHoldsIntro && !uiState.paused'));
+  assert.ok(mainSrc.includes('canSkip: () => !loadingScreenHoldsIntro && Boolean(activeIntro?.canSkip || introArmed)'));
+});
