@@ -4059,6 +4059,14 @@ async function main(): Promise<void> {
       consumeSelectionSwaps();
     }
   };
+  netSession.onMatchEnd = ({ winner, victoryReason }) => {
+    // Fallback only: the final snapshot (sent first, on the same ordered channel) normally ends it.
+    if (sim && netSession.isGuest() && !sim.gameOver) {
+      sim.gameOver = true;
+      sim.winner = winner;
+      if (victoryReason) sim.victoryReason = victoryReason;
+    }
+  };
   netSession.onPeerDisconnectedInGame = (slotIdx: number, peerName: string) => {
     if (sim && netSession.isHost()) {
       // Recorded as a command so playback hands the same team to the AI on the same tick.
@@ -6292,6 +6300,9 @@ async function main(): Promise<void> {
 
     if (sim && sim.gameOver && !endgameShown && !defeatSequencePending) {
       const finishedSim = sim;
+      // Guests learn the result only from a snapshot that carries it: send it now, unthrottled (a
+      // no-op when the frame that ended the match already sent it).
+      if (netSession.isHost()) netSession.broadcastSnapshot(finishedSim as unknown as SimulationLike);
       if (!netSession.isOnline()) clearAutosave();
       if (replayManager.isRecording()) {
         lastFinalizedReplay = replayManager.stopRecording(

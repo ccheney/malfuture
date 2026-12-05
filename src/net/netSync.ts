@@ -448,6 +448,8 @@ export interface NetSessionOptions {
   onIntroStart?: (payload: NetIntroStartPayload) => void;
   onCommand?: (team: number, cmd: NetCommandName | string, payload: Record<string, unknown>, peerId: string) => void;
   onSnapshot?: (snap: NetSnapshot) => void;
+  /** Guest: the host reported the match result (sent after the final snapshot). */
+  onMatchEnd?: (info: NetMatchEndPayload) => void;
   onPeerDisconnectedInGame?: (slotIndex: number, peerName: string, peerId: string) => void;
   onHostDisconnected?: (reason: string) => void;
   onStatusChange?: (status: NetSessionStatus) => void;
@@ -460,6 +462,13 @@ export interface NetSessionOptions {
   onReplayReceived?: (bytes: Uint8Array, meta: Record<string, unknown>) => unknown;
   /** Guest: the host answered the replay request with a refusal. */
   onReplayUnavailable?: (reason: ReplayRefusalReason) => void;
+}
+
+/** Host to guests, once, right after the snapshot that carries `gameOver` (old guests ignore it). */
+export interface NetMatchEndPayload {
+  winner: number | null;
+  victoryReason: string | null;
+  tick: number;
 }
 
 export interface BroadcastSnapshotOptions {
@@ -587,6 +596,7 @@ export class NetSession {
   onIntroStart: (payload: NetIntroStartPayload) => void;
   onCommand: (team: number, cmd: NetCommandName | string, payload: Record<string, unknown>, peerId: string) => void;
   onSnapshot: (snap: NetSnapshot) => void;
+  onMatchEnd: (info: NetMatchEndPayload) => void;
   onPeerDisconnectedInGame: (slotIndex: number, peerName: string, peerId: string) => void;
   onHostDisconnected: (reason: string) => void;
   onStatusChange: (status: NetSessionStatus) => void;
@@ -638,6 +648,12 @@ export class NetSession {
   _replayServedPeers: Set<string>;
   /** Host: the faction slot 0 had when the host became a spectator; restored on toggle off. */
   _hostFactionBeforeSpectating: FactionSelectionId | null;
+  /** Host: the snapshot carrying `gameOver` went out this match (it is always sent, never throttled). */
+  _finalSnapshotSent: boolean;
+  /** Guest: the host's `match_end` result for this match, or null. */
+  _matchEndInfo: NetMatchEndPayload | null;
+  /** Guest: the connection to the host was lost this session (the role stays `guest`). */
+  _hostLost: boolean;
   stats: NetSessionStats;
 
   constructor(opts: NetSessionOptions = {}) {
@@ -655,6 +671,7 @@ export class NetSession {
     this.onIntroStart = opts.onIntroStart || (() => {});
     this.onCommand = opts.onCommand || (() => {});
     this.onSnapshot = opts.onSnapshot || (() => {});
+    this.onMatchEnd = opts.onMatchEnd || (() => {});
     this.onPeerDisconnectedInGame = opts.onPeerDisconnectedInGame || (() => {});
     this.onHostDisconnected = opts.onHostDisconnected || (() => {});
     this.onStatusChange = opts.onStatusChange || (() => {});
@@ -705,6 +722,9 @@ export class NetSession {
     this._replayRequestedPeers = new Set();
     this._replayServedPeers = new Set();
     this._hostFactionBeforeSpectating = null;
+    this._finalSnapshotSent = false;
+    this._matchEndInfo = null;
+    this._hostLost = false;
     this.stats = {
       snapshotsSent: 0,
       snapshotsReceived: 0,
@@ -868,6 +888,7 @@ export class NetSession {
     this.localTeam = -1;
     this.inMatch = false;
     this.lobbyState = null;
+    this._hostLost = false;
 
     const info = await this.room.joinRoom!(roomCode, this.callsign, roomOpts);
     this.roomCode = info.roomCode;
@@ -944,6 +965,8 @@ export class NetSession {
     this.chatHistory = [];
     this._peerToSlot.clear();
     this._resetReplayDelivery();
+    this._resetMatchEnd();
+    this._hostLost = false;
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
@@ -1490,6 +1513,7 @@ export class NetSession {
     this.inMatch = true;
     this.localTeam = this.isSpectatorHost ? -1 : 0;
     this._resetReplayDelivery();
+    this._resetMatchEnd();
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
@@ -1738,6 +1762,10 @@ export class NetSession {
       this._emitError(new Error('Simulation is missing packNetSnapshot(lastEventSeq)'));
       return false;
     }
+    // The snapshot that carries the end of the match is never throttled: the host's frame loop stops
+    // stepping (and broadcasting) at game over, so a skipped one would leave guests in a live match.
+    const isFinal = Boolean(sim.gameOver) && !this._finalSnapshotSent;
+    if (isFinal) force = true;
     if (!force && now - this._lastSnapshotSentAt < this.snapshotIntervalMs) {
       return false;
     }
@@ -1764,6 +1792,15 @@ export class NetSession {
 
     const sent = this.room.broadcast({ t: 'snap', snap: packetSnap });
     const sentCount = Number(sent);
+    if (isFinal) {
+      this._finalSnapshotSent = true;
+      const end: NetMatchEndPayload = {
+        winner: typeof sim.winner === 'number' ? sim.winner : null,
+        victoryReason: typeof sim.victoryReason === 'string' ? sim.victoryReason : null,
+        tick: Math.max(0, Math.floor(Number(sim.tick) || 0)),
+      };
+      this.room.broadcast({ t: 'match_end', ...end });
+    }
     if (sentCount > 0 || force) {
       this._lastSnapshotSentAt = now;
       this.stats.snapshotsSent++;
@@ -1827,6 +1864,21 @@ export class NetSession {
     this._replayImporting = false;
     if (ok) this._replayAccepted = true;
     else this._replayRxTransferId = '';
+  }
+
+  _resetMatchEnd(): void {
+    this._finalSnapshotSent = false;
+    this._matchEndInfo = null;
+  }
+
+  /** Guest: the host reported the end of the match with `match_end`, or null. */
+  getMatchEndInfo(): NetMatchEndPayload | null {
+    return this._matchEndInfo ? { ...this._matchEndInfo } : null;
+  }
+
+  /** Guest: the host left or the link dropped; the session keeps its guest role until `leave()`. */
+  isHostLost(): boolean {
+    return this.role === 'guest' && this._hostLost;
   }
 
   _resetReplayDelivery(): void {
@@ -2192,6 +2244,7 @@ export class NetSession {
         this.localTeam = myTeam >= 0 ? myTeam : 1;
         this.inMatch = true;
         this._resetReplayDelivery();
+        this._resetMatchEnd();
         this._lastAppliedNetSeq = 0;
         this._resetIntroSync();
         this._beginGuestIntroSync();
@@ -2333,6 +2386,19 @@ export class NetSession {
         break;
       }
 
+      case 'match_end': {
+        if (!this.inMatch || this._matchEndInfo) return;
+        const winner = Number(msg.winner);
+        const info: NetMatchEndPayload = {
+          winner: msg.winner != null && Number.isInteger(winner) ? winner : null,
+          victoryReason: typeof msg.victoryReason === 'string' ? msg.victoryReason.slice(0, 64) : null,
+          tick: Math.max(0, Math.floor(Number(msg.tick) || 0)),
+        };
+        this._matchEndInfo = info;
+        this.onMatchEnd({ ...info });
+        break;
+      }
+
       case 'kicked': {
         const reason = typeof msg.reason === 'string' && msg.reason ? msg.reason : 'Removed from lobby';
         this._emitError(new Error(reason));
@@ -2372,6 +2438,7 @@ export class NetSession {
 
   _handleHostDisconnected(reason?: string): void {
     if (this.role !== 'guest') return;
+    this._hostLost = true;
     const msg = reason || 'Host disconnected';
     this.postSystemChat(`Connection lost: ${msg}`);
     this.onHostDisconnected(msg);

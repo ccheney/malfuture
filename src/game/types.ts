@@ -783,6 +783,7 @@ export interface SimulationLike {
   playerTeam?: number;
   winner?: number | null;
   gameOver?: boolean;
+  victoryReason?: string | null;
   mutators?: Partial<MatchMutators> & Record<string, unknown>;
   teams?: TeamState[];
   units?: UnitState[];
