@@ -18,9 +18,45 @@ import {
 } from './programsAndBuffers.js';
 import {
   rewindGroundLayersIfTickWentBack,
+  syncGroundDecalFogAndRules,
   syncGroundHeightFieldBuildings,
   syncGroundLightFogAndDestruction,
+  type GroundDirtyRect,
 } from './groundLayers.js';
+
+/**
+ * Upload a ground-layer pixel array to `tex`: only `rect` when it is a strict sub-rectangle and the
+ * context supports row-length unpacking, otherwise the whole texture.
+ */
+function uploadGroundLayerRect(
+  ctx: RendererContext,
+  tex: WebGLTexture,
+  pixels: Uint8Array,
+  size: number,
+  rect: GroundDirtyRect | null
+): void {
+  const gl = ctx.gl;
+  if (
+    rect &&
+    (rect.x0 > 0 || rect.z0 > 0 || rect.x1 < size - 1 || rect.z1 < size - 1) &&
+    gl.UNPACK_ROW_LENGTH !== undefined &&
+    typeof gl.pixelStorei === 'function'
+  ) {
+    const rw = rect.x1 - rect.x0 + 1;
+    const rh = rect.z1 - rect.z0 + 1;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, size);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, rect.x0);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, rect.z0);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, rect.x0, rect.z0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  } else {
+    ctx._uploadMapTex(tex, pixels, size, size);
+  }
+}
 
 export const terrainPassMethods = {
   _buildAndUploadRoadTex(this: RendererContext, biomes: ArrayLike<number> | null | undefined, size: number): void {
@@ -562,13 +598,14 @@ export const terrainPassMethods = {
     if (!this.groundLayers) return;
     const gl = this.gl;
     const size = this.groundLayers.size;
+    const ignoreFog = Boolean(this.ignoreFog);
     rewindGroundLayersIfTickWentBack(this.groundLayers, sim, sim?.map || this.map);
     // Buildings run on their own signature, so a building placed or destroyed reaches the
     // occluder channel on the next frame whether or not the light map changed.
     if (
       this.heightFieldTex &&
       syncGroundHeightFieldBuildings(this.groundLayers, sim, sim?.map || this.map, this.modelLibrary, {
-        ignoreFog: Boolean(this.ignoreFog),
+        ignoreFog,
         isFriendlyTeam: (team: number) => this._isFriendlyTeam(sim, team),
       })
     ) {
@@ -587,40 +624,17 @@ export const terrainPassMethods = {
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
 
-    if (!this.bakedLightTex) return;
-    const res = syncGroundLightFogAndDestruction(this.groundLayers, sim, Boolean(this.ignoreFog), this.staticProps);
-    if (!res.updated) return;
+    if (this.decalMapTex) {
+      const decalRes = syncGroundDecalFogAndRules(this.groundLayers, sim, ignoreFog);
+      if (decalRes.updated) {
+        uploadGroundLayerRect(this, this.decalMapTex, this.groundLayers.decalPixels, size, decalRes.dirtyRect);
+      }
+    }
 
-    const rect = res.dirtyRect;
-    if (
-      rect &&
-      (rect.x0 > 0 || rect.z0 > 0 || rect.x1 < size - 1 || rect.z1 < size - 1) &&
-      gl.UNPACK_ROW_LENGTH !== undefined &&
-      typeof gl.pixelStorei === 'function'
-    ) {
-      const rw = rect.x1 - rect.x0 + 1;
-      const rh = rect.z1 - rect.z0 + 1;
-      gl.bindTexture(gl.TEXTURE_2D, this.bakedLightTex);
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, size);
-      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, rect.x0);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, rect.z0);
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        rect.x0,
-        rect.z0,
-        rw,
-        rh,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        this.groundLayers.lightPixels
-      );
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-      gl.bindTexture(gl.TEXTURE_2D, null);
-    } else {
-      this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, size, size);
+    if (!this.bakedLightTex) return;
+    const res = syncGroundLightFogAndDestruction(this.groundLayers, sim, ignoreFog, this.staticProps);
+    if (res.updated) {
+      uploadGroundLayerRect(this, this.bakedLightTex, this.groundLayers.lightPixels, size, res.dirtyRect);
     }
   },
 

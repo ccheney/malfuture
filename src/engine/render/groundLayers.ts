@@ -113,6 +113,7 @@ export interface GroundLayersState {
   heightFieldPixels: Uint8Array;
   baseHeightTop: Uint8Array;
   lights: BakedLightEntry[];
+  coverDecals: BakedCoverDecalEntry[];
   lastFogVersion: number;
   lastFogRef: unknown;
   lastPropsVersion: number;
@@ -123,6 +124,7 @@ export interface GroundLayersState {
   rememberedBuildings: Map<string | number, StampedFootprint>;
   lastHeightTerrainVer: number;
   needsFullLightUpload: boolean;
+  needsFullDecalUpload: boolean;
   needsHeightUpload: boolean;
   /** Simulation tick seen by the last sync; a lower tick means a replay seek rewound the match. */
   lastSimTick: number;
@@ -145,6 +147,34 @@ export interface GroundLightSyncResult {
   updated: boolean;
   revealedCount: number;
   extinguishedCount: number;
+  dirtyRect: GroundDirtyRect | null;
+}
+
+/**
+ * Inner edge of the cover ring's texel band as a fraction of the decal radius (#112). The atlas
+ * draws the ring at 0.88 with its ink edge and cardinal brackets inside 0.74..1.0.
+ */
+export const COVER_RING_INNER_NORM = 0.74;
+
+export interface BakedCoverDecalEntry {
+  wx: number;
+  wz: number;
+  tx: number;
+  tz: number;
+  radius: number;
+  radiusCode: number;
+  revealed: boolean;
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  backupTexels: Uint8Array | null;
+}
+
+export interface GroundDecalSyncResult {
+  updated: boolean;
+  revealedCount: number;
+  hiddenCount: number;
   dirtyRect: GroundDirtyRect | null;
 }
 
@@ -447,6 +477,21 @@ export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Ar
       const cy = v - 0.5;
       const r = Math.hypot(cx, cy) * 2.0; // 0 at center, 1 at edge
       const ang = Math.atan2(cy, cx);
+
+      // 0. COVER_PERIMETER: dashed perimeter ring + cardinal brackets (#112). R is the cyan core,
+      // G a wider dark ink edge drawn under it so the ring reads under a lit kit.
+      {
+        const ringBand = 1.0 - smoothstep(0.022, 0.052, Math.abs(r - 0.88));
+        const inkBand = 1.0 - smoothstep(0.045, 0.085, Math.abs(r - 0.88));
+        const dashMask = Math.sin(ang * 12.0) > -0.15 ? 1.0 : 0.14;
+        const cardinalTick =
+          Math.abs(Math.cos(ang * 2.0)) > 0.96 && r >= 0.78 && r <= 0.88
+            ? 1.0 - smoothstep(0.02, 0.05, Math.abs(Math.sin(ang * 2.0)))
+            : 0.0;
+        const outline = Math.max(ringBand * dashMask, cardinalTick * 0.85);
+        const edge = Math.max(inkBand * dashMask, cardinalTick);
+        setTilePixel(DECAL_ID.NONE, lx, ly, outline * 0.9, edge * 0.85, 0.2, edge * 0.8);
+      }
 
       // 1. PARKING_BAY: parallel stalls & wheel stops
       {
@@ -780,6 +825,7 @@ export function createGroundLayersState(size = GROUND_LAYER_SIZE, atlasSize = DE
     heightFieldPixels,
     baseHeightTop,
     lights: [],
+    coverDecals: [],
     lastFogVersion: -1,
     lastFogRef: null,
     lastPropsVersion: -1,
@@ -789,6 +835,7 @@ export function createGroundLayersState(size = GROUND_LAYER_SIZE, atlasSize = DE
     rememberedBuildings: new Map(),
     lastHeightTerrainVer: -1,
     needsFullLightUpload: true,
+    needsFullDecalUpload: false,
     needsHeightUpload: true,
     lastSimTick: -1,
   };
@@ -1609,6 +1656,8 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
   state.mapTiles = mapTiles;
   state.worldSize = worldSize;
   state.decalPixels.fill(0);
+  state.coverDecals = [];
+  state.needsFullDecalUpload = true;
 
   if (!map) return;
 
@@ -1959,6 +2008,186 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
       }
     }
   }
+
+  // 6. Queue static Cover Field perimeter outlines (#112) as FoW- & sceneRules-gated decals
+  const scale = texSize / Math.max(1, worldSize);
+  const coverSource = Array.isArray(extMap.coverFields) && extMap.coverFields.length > 0 ? extMap.coverFields : null;
+  if (coverSource) {
+    for (let i = 0; i < coverSource.length; i++) {
+      const cf = coverSource[i];
+      if (!cf) continue;
+      const wx = typeof cf.x === 'number' ? cf.x : typeof cf.tx === 'number' ? (cf.tx + 0.5) * TILE_SIZE : undefined;
+      const wz = typeof cf.z === 'number' ? cf.z : typeof cf.tz === 'number' ? (cf.tz + 0.5) * TILE_SIZE : undefined;
+      if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+      const radius = typeof cf.radius === 'number' && cf.radius > 0 ? cf.radius : 6.5;
+      const radiusCode = chooseDecalRadiusCode(radius);
+      const decRad = DECAL_RADIUS_TABLE[clamp(radiusCode, 0, 3)];
+      const tx =
+        typeof cf.tx === 'number'
+          ? clamp(Math.floor(cf.tx), 0, mapTiles - 1)
+          : clamp(Math.floor(wx / TILE_SIZE), 0, mapTiles - 1);
+      const tz =
+        typeof cf.tz === 'number'
+          ? clamp(Math.floor(cf.tz), 0, mapTiles - 1)
+          : clamp(Math.floor(wz / TILE_SIZE), 0, mapTiles - 1);
+      const x0 = clamp(Math.floor((wx - decRad) * scale), 0, texSize - 1);
+      const x1 = clamp(Math.ceil((wx + decRad) * scale), 0, texSize - 1);
+      const z0 = clamp(Math.floor((wz - decRad) * scale), 0, texSize - 1);
+      const z1 = clamp(Math.ceil((wz + decRad) * scale), 0, texSize - 1);
+      state.coverDecals.push({
+        wx,
+        wz,
+        tx,
+        tz,
+        radius,
+        radiusCode,
+        revealed: false,
+        x0,
+        z0,
+        x1,
+        z1,
+        backupTexels: null,
+      });
+    }
+  }
+}
+
+/**
+ * Incrementally reveal/hide Cover Field ground perimeter outlines in `decalPixels`
+ * ONLY when their tile is explored (`fogGrid != 0`) AND `sim.mutators?.sceneRules !== false`.
+ * Only texels on the ring band are written, and only empty ground or stain decals there (keeping
+ * their stain overlay and wet-apron bits); the rest of the disc and every other decal stay as baked.
+ */
+export function syncGroundDecalFogAndRules(
+  state: GroundLayersState,
+  sim: RenderSimulationLike | null | undefined,
+  ignoreFog: boolean
+): GroundDecalSyncResult {
+  const entries = state.coverDecals;
+  if (!entries || entries.length === 0) {
+    if (state.needsFullDecalUpload) {
+      state.needsFullDecalUpload = false;
+      return {
+        updated: true,
+        revealedCount: 0,
+        hiddenCount: 0,
+        dirtyRect: { x0: 0, z0: 0, x1: state.size - 1, z1: state.size - 1 },
+      };
+    }
+    return { updated: false, revealedCount: 0, hiddenCount: 0, dirtyRect: null };
+  }
+
+  const texSize = state.size;
+  const mapTiles = state.mapTiles;
+  const worldSize = Math.max(1, state.worldSize);
+  const invScale = worldSize / texSize;
+  const pixels = state.decalPixels;
+  const sceneRulesOn = sim?.mutators?.sceneRules !== false;
+
+  let dirtyRect: GroundDirtyRect | null = state.needsFullDecalUpload
+    ? { x0: 0, z0: 0, x1: texSize - 1, z1: texSize - 1 }
+    : null;
+  let revealedCount = 0;
+  let hiddenCount = 0;
+  let changed = state.needsFullDecalUpload;
+  state.needsFullDecalUpload = false;
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const shouldReveal = sceneRulesOn && sampleTileFogState(sim, ignoreFog, entry.tx, entry.tz, mapTiles) >= 1;
+    if (shouldReveal === entry.revealed) continue;
+
+    const rw = entry.x1 - entry.x0 + 1;
+    const rh = entry.z1 - entry.z0 + 1;
+    if (rw <= 0 || rh <= 0) continue;
+
+    if (shouldReveal) {
+      if (!entry.backupTexels) {
+        entry.backupTexels = new Uint8Array(rw * rh * 4);
+      }
+      const backup = entry.backupTexels;
+      const radiusWorld = DECAL_RADIUS_TABLE[clamp(entry.radiusCode, 0, 3)];
+      const rSq = radiusWorld * radiusWorld;
+      const innerWorld = Math.max(0, radiusWorld * COVER_RING_INNER_NORM - invScale);
+      const innerSq = innerWorld * innerWorld;
+
+      for (let pz = entry.z0; pz <= entry.z1; pz++) {
+        const texWorldZ = (pz + 0.5) * invScale;
+        const dz = texWorldZ - entry.wz;
+        const rowOff = pz * texSize;
+        const bRow = (pz - entry.z0) * rw;
+        for (let px = entry.x0; px <= entry.x1; px++) {
+          const o = (rowOff + px) * 4;
+          const bo = (bRow + (px - entry.x0)) * 4;
+          backup[bo] = pixels[o];
+          backup[bo + 1] = pixels[o + 1];
+          backup[bo + 2] = pixels[o + 2];
+          backup[bo + 3] = pixels[o + 3];
+
+          const texWorldX = (px + 0.5) * invScale;
+          const dx = texWorldX - entry.wx;
+          const d2 = dx * dx + dz * dz;
+          // Only the ring band; the rest of the disc stays as baked
+          if (d2 > rSq || d2 < innerSq) continue;
+
+          const prevR = pixels[o];
+          const prevA = pixels[o + 3];
+          const prevDecalId = prevR & 0x0f;
+          // Keep road paint (10..15), hazard rings (3) and pad markings (1, 2, 7, 8, 9). Ruin kits stain
+          // their whole disc, so on the band a stain decal (4..6) gives way to the ring and keeps its
+          // overlay bits; off the band nothing is touched.
+          if (prevDecalId !== DECAL_ID.NONE && !(prevDecalId >= 4 && prevDecalId <= 6)) continue;
+
+          const prevWet = (prevA & 0x80) !== 0;
+          const prevStain = (prevA >> 5) & 0x03;
+          const [rByte, gByte, bByte, aByte] = packDecalTexel(
+            DECAL_ID.NONE,
+            DECAL_HUE_ID.CYAN,
+            0,
+            entry.radiusCode,
+            dx,
+            dz,
+            prevStain,
+            prevWet
+          );
+          pixels[o] = rByte;
+          pixels[o + 1] = gByte;
+          pixels[o + 2] = bByte;
+          pixels[o + 3] = aByte;
+        }
+      }
+      entry.revealed = true;
+      revealedCount++;
+    } else {
+      const backup = entry.backupTexels;
+      if (backup) {
+        for (let pz = entry.z0; pz <= entry.z1; pz++) {
+          const rowOff = pz * texSize;
+          const bRow = (pz - entry.z0) * rw;
+          for (let px = entry.x0; px <= entry.x1; px++) {
+            const o = (rowOff + px) * 4;
+            const bo = (bRow + (px - entry.x0)) * 4;
+            pixels[o] = backup[bo];
+            pixels[o + 1] = backup[bo + 1];
+            pixels[o + 2] = backup[bo + 2];
+            pixels[o + 3] = backup[bo + 3];
+          }
+        }
+      }
+      entry.revealed = false;
+      hiddenCount++;
+    }
+
+    dirtyRect = mergeDirtyRect(dirtyRect, entry.x0, entry.z0, entry.x1, entry.z1);
+    changed = true;
+  }
+
+  return {
+    updated: changed,
+    revealedCount,
+    hiddenCount,
+    dirtyRect,
+  };
 }
 
 /**

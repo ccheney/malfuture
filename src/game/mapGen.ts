@@ -50,7 +50,9 @@ import {
   type TilePoint,
 } from './map/constants.js';
 import { resolveMapTheme } from './map/mapThemes.js';
-import { runSceneStage } from './map/sceneComposer.js';
+import { COVER_FIELD_FAIRNESS_TOLERANCE } from './map/coverFields.js';
+import { measureSpawnWalkToPoints } from './map/mapAudit.js';
+import { emitCoverFields, runSceneStage } from './map/sceneComposer.js';
 import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
 import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
 import {
@@ -554,6 +556,9 @@ export function generateMap(
   assignSeededPlaceNames(map, seed);
   // Stage 12: a warning row beside each hazard still without a board (#100); no random numbers.
   if (!previewOnly) placeHazardWarningBoards(map, used);
+  // Stage 13: cover fields (#112), once every prop stands: fair on the audit's own walk measure.
+  if (!previewOnly)
+    emitCoverFields(map, (hosts) => measureSpawnWalkToPoints(map, hosts), COVER_FIELD_FAIRNESS_TOLERANCE);
 
   map.generationMetrics = {
     routerNodeExpansions: highwayPlan.routerNodeExpansions,

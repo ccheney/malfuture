@@ -627,6 +627,17 @@ export interface RenderMapLike {
   sluices?: Array<Record<string, any>>;
   sluiceGates?: Array<Record<string, any>>;
   vignettes?: Array<Record<string, any>>;
+  coverFields?: Array<{
+    id?: string;
+    siteId?: string;
+    kitId?: string;
+    tx?: number;
+    tz?: number;
+    x?: number;
+    z?: number;
+    radius?: number;
+    damageMult?: number;
+  }>;
 }
 
 export interface RenderFogLike {
@@ -646,6 +657,10 @@ export interface RenderSimulationLike {
   playerTeam?: number;
   winner?: number | null;
   gameOver?: boolean;
+  mutators?: {
+    sceneRules?: boolean;
+    [key: string]: unknown;
+  };
   teams?: Array<TeamState | Record<string, any>>;
   units?: Array<UnitState | RenderEntityData>;
   buildings?: Array<BuildingState | RenderEntityData>;

@@ -12,7 +12,7 @@
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS, REPAIR_CONFIG } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
-import type { BuildingDef, BuildingState, CrossingKind, TeamState, UnitDef, UnitState } from '../types.js';
+import type { BuildingDef, BuildingState, CoverField, CrossingKind, TeamState, UnitDef, UnitState } from '../types.js';
 
 export const PERCEPTION_UPDATE_INTERVAL = 0.5;
 export const UNIT_MEMORY_DECAY_SEC = 16.0;
@@ -287,6 +287,7 @@ export interface AISimulationLike {
     stealthParks?: AIHazardRecord[];
     cryoLeaks?: AIHazardRecord[];
     streetTransformers?: AIHazardRecord[];
+    coverFields?: CoverField[];
     worldGraph?: {
       links?: Array<{
         id?: number;
@@ -325,6 +326,7 @@ export interface AISimulationLike {
     stealthParks?: AIHazardRecord[];
     cryoLeaks?: AIHazardRecord[];
     streetTransformers?: AIHazardRecord[];
+    coverFields?: CoverField[];
     isUnitConcealed?: (unit: never, team: number) => boolean;
     sealCryoLeak?: (engineer: unknown, leakId?: number | string | null) => unknown;
   } | null;
@@ -408,6 +410,8 @@ export interface KnownEnemyUnit {
   hpEst: number;
   maxHp: number;
   isHarvester: boolean;
+  inCover?: boolean;
+  coverDamageMult?: number;
 }
 
 export interface KnownNeutralGuard {
@@ -607,6 +611,19 @@ export interface KnownChoke {
   lastSeen: number;
 }
 
+export interface KnownCoverField {
+  id: string;
+  siteId: string;
+  kitId: string;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+  radius: number;
+  damageMult: number;
+  lastSeen: number;
+}
+
 export interface AIPerceptionSnapshot {
   time: number;
   team: number;
@@ -633,6 +650,7 @@ export interface AIPerceptionSnapshot {
   knownGarrisons: KnownGarrison[];
   knownBridges: KnownBridge[];
   knownChokes: KnownChoke[];
+  knownCoverFields: KnownCoverField[];
   underAttack: boolean;
   baseThreatPos: { x: number; z: number } | null;
   recentDamageEvents: DamageAlertEvent[];
@@ -782,6 +800,7 @@ export class AIPerception {
   _garrisonMap: Map<number | string, KnownGarrison>;
   _bridgeMap: Map<number | string, KnownBridge>;
   _chokeMap: Map<number | string, KnownChoke>;
+  _coverFieldMap: Map<string, KnownCoverField>;
   knownRelics: KnownRelic[];
   exposedRelics: KnownRelic[];
   visibleRelics: KnownRelic[];
@@ -796,6 +815,7 @@ export class AIPerception {
   knownGarrisons: KnownGarrison[];
   knownBridges: KnownBridge[];
   knownChokes: KnownChoke[];
+  knownCoverFields: KnownCoverField[];
   _myBuildings: AIBuildingState[];
   _myUnits: AIUnitState[];
   underAttack: boolean;
@@ -849,6 +869,7 @@ export class AIPerception {
     this._garrisonMap = new Map();
     this._bridgeMap = new Map();
     this._chokeMap = new Map();
+    this._coverFieldMap = new Map();
 
     this.knownRelics = [];
     this.exposedRelics = [];
@@ -864,6 +885,7 @@ export class AIPerception {
     this.knownGarrisons = [];
     this.knownBridges = [];
     this.knownChokes = [];
+    this.knownCoverFields = [];
 
     this._myBuildings = [];
     this._myUnits = [];
@@ -1137,6 +1159,9 @@ export class AIPerception {
     if (!fog) return;
 
     const hazards = this.sim.hazards;
+    // Cover is judged only against fields this team has explored, as the player's ring is
+    this._refreshKnownCoverFields(fog, now, this.sim.mutators?.sceneRules !== false);
+    const coverFields = this.knownCoverFields;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u || u.hp <= 0 || u.garrisonedIn || !this.isEnemy(u.team)) continue;
@@ -1148,8 +1173,24 @@ export class AIPerception {
 
       const def: UnitDef | undefined = UNITS[u.type];
       const movementClass = getMovementClass(u, def);
-      const flying = Boolean(u.flying || def?.flying);
-      const threatValue = computeUnitThreatValue(u, def);
+      const flying = Boolean(u.flying || u.isAir || def?.flying);
+      const isInfantry = (u.category === 'droid' || def?.category === 'droid') && !flying;
+      let coverDamageMult = 1.0;
+      let inCover = false;
+      if (isInfantry && coverFields.length > 0) {
+        for (let ci = 0; ci < coverFields.length; ci++) {
+          const cf = coverFields[ci];
+          if (!cf || !(cf.radius > 0)) continue;
+          const dx = u.x - cf.x;
+          const dz = u.z - cf.z;
+          if (dx * dx + dz * dz <= cf.radius * cf.radius) {
+            const mult = clamp(cf.damageMult || 0.78, 0.35, 0.99);
+            if (mult < coverDamageMult) coverDamageMult = mult;
+            inCover = true;
+          }
+        }
+      }
+      const threatValue = computeUnitThreatValue(u, def) * (inCover ? 1 / coverDamageMult : 1);
       const maxHp = u.maxHp || def?.hp || u.hp;
       const isHarvester = u.type === 'harvester';
       const existing = this.knownEnemyUnits.get(u.id);
@@ -1165,6 +1206,8 @@ export class AIPerception {
         existing.hpEst = u.hp;
         existing.maxHp = maxHp;
         existing.isHarvester = isHarvester;
+        existing.inCover = inCover;
+        existing.coverDamageMult = coverDamageMult;
       } else {
         this.knownEnemyUnits.set(u.id, {
           id: u.id,
@@ -1179,6 +1222,8 @@ export class AIPerception {
           hpEst: u.hp,
           maxHp,
           isHarvester,
+          inCover,
+          coverDamageMult,
         });
       }
     }
@@ -1789,6 +1834,43 @@ export class AIPerception {
     this.knownChokes = Array.from(this._chokeMap.values());
   }
 
+  /**
+   * Static infantry cover fields (#112): a field becomes known once its centre is explored or
+   * visible, and every field is forgotten while scene rules are off.
+   */
+  _refreshKnownCoverFields(fog: AIFogLike | null, now: number, sceneRulesOn: boolean): void {
+    if (!sceneRulesOn) {
+      this._coverFieldMap.clear();
+      this.knownCoverFields = [];
+      return;
+    }
+    const coverFields = this.sim.map?.coverFields || [];
+    for (let i = 0; i < coverFields.length; i++) {
+      const cf = coverFields[i];
+      if (!cf || !(cf.radius > 0)) continue;
+      const isVis =
+        isWorldVis(fog, cf.x, cf.z) ||
+        Boolean(fog && typeof fog.isVisible === 'function' && fog.isVisible(cf.tx, cf.tz));
+      const isExp =
+        isWorldExp(fog, cf.x, cf.z) ||
+        Boolean(fog && typeof fog.isExplored === 'function' && fog.isExplored(cf.tx, cf.tz));
+      if (!isVis && !isExp) continue;
+      this._coverFieldMap.set(cf.id, {
+        id: cf.id,
+        siteId: cf.siteId,
+        kitId: cf.kitId,
+        tx: cf.tx,
+        tz: cf.tz,
+        x: cf.x,
+        z: cf.z,
+        radius: cf.radius,
+        damageMult: cf.damageMult,
+        lastSeen: now,
+      });
+    }
+    this.knownCoverFields = Array.from(this._coverFieldMap.values());
+  }
+
   _updateUnderAttackState(
     myBuildings: AIBuildingState[],
     myUnits: AIUnitState[],
@@ -1873,6 +1955,7 @@ export class AIPerception {
       knownGarrisons: this.knownGarrisons,
       knownBridges: this.knownBridges,
       knownChokes: this.knownChokes,
+      knownCoverFields: this.knownCoverFields,
       underAttack: this.underAttack,
       baseThreatPos: this.baseThreatPos ? { ...this.baseThreatPos } : null,
       recentDamageEvents: this.recentDamageEvents,

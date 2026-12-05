@@ -358,7 +358,7 @@ Measured on the merged base after Phase 5. The start-view rows use the seed a de
 | Same first tick on every peer | Met on the net mesh, for an early start and for the timeout | `tests/matchIntroNet.test.js`, `tests/phase6Review.test.js` |
 | Start view: a road leaves the 16:9 frame | 77 of 77 | `tests/matchIntroStartView.test.js` |
 | Start view: a lit scene's skyline sign beyond the base stand-off in the 16:9 frame | 67 of 77, the Phase 3 (#81) rule and audit | `tests/matchIntroStartView.test.js` |
-| Start view: that sign explored at hand-over | **45 of 77, accepted by owner decision** | `tests/matchIntroStartView.test.js` |
+| Start view: that sign explored at hand-over | **41 of 77 measured after #112, accepted by owner decision** (was 45, accepted by owner decision; the cover field hosts shift the scene draw and four signs now stand past the 20-tile opening reveal) | `tests/matchIntroStartView.test.js` |
 | Frame time | See below | `tools/measure-intro-frames.mjs` |
 | No intro (mode `never`, or `first_visit` on a seen map): the camera still travels onto the base | Met. The locked 3.2 s opening glide from #151 runs instead of placing the camera; input does not end it early; reduced motion, loaded saves and rejoins place the camera with no move | `tests/phase6Review.test.js`, `tests/hudRedesign.test.js` |
 
@@ -383,6 +383,20 @@ Measured on the merged base after Phase 5. The start-view rows use the seed a de
 - With `always`, the intro ends on the base. A skip also lands on the base.
 - With `never`, and with `first_visit` on a seen map, the camera glides from the map centre onto the base.
 - With `never`, real clicks, a drag, wheel turns, camera keys and a right click during the glide left the path and the landing unchanged.
+
+### Living Maps Later — Infantry Cover Fields (`#112`)
+- **Static deterministic cover fields (`src/game/map/coverFields.ts`, `sceneComposer.ts`, `mapThemes.ts`, `map.coverFields`)**:
+  - A cover field is a static zone (`radius: 6.5`, `damageMult: 0.78`, i.e. `-22%` incoming damage for ground infantry, nothing for vehicles or aircraft). It adds no saved state: fields are regenerated from the map seed and have no effect with `sceneRules: false`.
+  - Fields come only from the 4 ruin kits `megastructure_remnant`, `shanty_settlement`, `quarry_crusher_pit` and `sign_boneyard_lot`. Every preset theme lists at least one of them in `PRESET_MAP_THEMES` (`neon_undercity` lists `sign_boneyard_lot` in place of `shanty_settlement`), and every preset has at least one field at its played seed.
+  - Placement: the composer places a theme's host kits as a set, one site per spawn sector at about the same walk distance from that sector's spawn. A host kit may stand once per spawn even where its own cap is 1; the audit's cap row allows exactly that for host kits.
+  - Fields stay at least `18` tiles from every spawn, `8` from objective sites and hazards, and `7` from salvage.
+  - Fairness rule: for each spawn, take the walk distance to its nearest field; the spread `(max - min) / mean` must be `<= 0.15`. The generator applies it once every prop stands, on the audit's own walk measure: fields are grouped one per player, groups are kept first, then lone fields, and a field that would break the band is dropped (its scene stays, without cover).
+  - Map generator version `6` (`MAPGEN_VERSION`). The map audit baseline was taken again from this generator; the preset `nonTapPowerLinks` floor is `226` (one link fewer on `hex_crossing` and on `terrace_mesa`).
+- **Combat**: cover applies to every hit except radiation. Wall cover (`0.7`) and field cover do not stack; the stronger of the two applies.
+- **AI (`src/game/ai/perception.ts`, `coverTactics.ts`, `squadCommander.ts`)**: the AI only knows fields it has explored. It stages spare infantry in the nearest known field on its own side within `150` u of home (at most `6` units per field; the home reserve only uses a field within `45` u), and does not pull units while an attack wave is forming. An attack may stage in a known field `10`-`40` u from its target, on the approach. Covered enemy infantry counts as tougher (`1 / damageMult`) in its threat estimate.
+- **Map tell and inspector (`groundLayers.ts`, `terrainCel.frag`, `mapObjects.ts`, `entityStats.ts`)**: an inked ring on the outer band of an explored field, which keeps road paint and hazard rings intact. Site and unit inspectors show the cover rule only when the field is explored and rules are on.
+- **Audit and tests**: `mapAudit` reports `coverFieldsCount` and each spawn's walk to its nearest field (`coverFieldsWalkSpread`). The rows are checked in `tests/mapAuditCoverFields.test.js` (21 presets) and `tests/mapAuditCoverFieldsSweep.test.js` (24 procedural configs); rule, combat, AI and ring checks are in `tests/coverFieldsReview.test.js`.
+- **Balance**: not measured. By owner decision the mirror-balance rows for this change are recorded as not measured; no win-rate claim is made.
 
 ---
 

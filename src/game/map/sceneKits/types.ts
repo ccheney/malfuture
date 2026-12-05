@@ -110,6 +110,13 @@ export interface SceneSiteSpec {
   footprint: [number, number];
 }
 
+export interface CoverFieldSpec {
+  /** World-unit radius of the infantry cover perimeter around site center. */
+  radius: number;
+  /** Incoming damage multiplier for infantry inside cover (e.g. 0.78 => -22% damage). */
+  damageMult: number;
+}
+
 export interface SceneKit {
   id: string;
   name?: string;
@@ -135,6 +142,8 @@ export interface SceneKit {
   states: SceneState[];
   blocking: SceneBlocking;
   rule?: KitRule;
+  /** Optional infantry cover field spec (#112); strictly forbidden on rule/hazard kits. */
+  coverField?: CoverFieldSpec;
   /**
    * Objective kits only: the rule's Wave 7 building, a blocking prop that stands outside the 5 u
    * capture ring (and off the kept-clear paths), framing the passable rule parts (#67, #68). Where it

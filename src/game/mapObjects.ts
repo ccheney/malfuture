@@ -30,6 +30,7 @@ import {
   getRememberedWaystation,
 } from './fogMemory.js';
 import type {
+  CoverField,
   MapObjectDescription,
   MapObjectKind,
   MapObjectStub,
@@ -1749,6 +1750,7 @@ export function describeMapObject(
       aiLore?: string;
     }>;
     sceneSites?: Array<SceneSite & { aiLore?: string }>;
+    coverFields?: CoverField[];
     worldGraph?: {
       places?: Array<{ id: number; kind: string; tx: number; tz: number; name: string }>;
     };
@@ -1969,6 +1971,25 @@ export function describeMapObject(
     const stateLabel = site?.state ? site.state.toUpperCase() : 'ACTIVE';
     const subPrefix = vg?.description ? String(vg.description).toUpperCase() : kitLore.subtitle;
 
+    const sceneRulesOn = sim.mutators?.sceneRules !== false;
+    const coverFields = Array.isArray(mapGeo.coverFields) ? mapGeo.coverFields : [];
+    const matchedCover =
+      coverFields.find(
+        (cf) =>
+          cf && ((site?.id != null && cf.siteId === site.id) || Math.hypot(cf.x - vx, cf.z - vz) <= (cf.radius || 6.5))
+      ) || null;
+    // Only a generated field counts: a host kit whose field was dropped for fairness shows no cover
+    const coverRadius = matchedCover?.radius ?? 0;
+    const coverDamageMult = matchedCover?.damageMult ?? 1;
+    const coverExplored =
+      coverRadius > 0 && isExploredOrVisible(sim, localTeam, matchedCover?.x ?? vx, matchedCover?.z ?? vz, 2);
+    const hasVisibleCoverRule = sceneRulesOn && coverExplored && coverRadius > 0 && coverDamageMult < 1;
+    const coverDrPct = hasVisibleCoverRule ? Math.round((1 - coverDamageMult) * 100) : 0;
+    const coverBadge = hasVisibleCoverRule ? [`INFANTRY COVER (-${coverDrPct}% DMG)`] : [];
+    const coverRuleLine = hasVisibleCoverRule
+      ? ` Cover Field: Ground infantry within ${Math.round(coverRadius * 10) / 10}u take -${coverDrPct}% damage from every source except radiation, including splash, support powers and hazards; it does not stack with wall cover (the stronger applies) and gives vehicles and aircraft nothing.`
+      : '';
+
     return {
       kind: 'vignette',
       id,
@@ -1981,9 +2002,9 @@ export function describeMapObject(
       barRatio: 1,
       barText: stateLabel,
       barClass: site?.state === 'abandoned' || site?.state === 'ruined' ? 'cargo-fill' : 'hp-fill',
-      badges: [kitLabel, ...(zoneLabel ? [zoneLabel] : []), stateLabel],
-      howToUse: kitLore.howToUse,
-      benefit: loreText,
+      badges: [kitLabel, ...(zoneLabel ? [zoneLabel] : []), stateLabel, ...coverBadge],
+      howToUse: `${kitLore.howToUse}${coverRuleLine}`,
+      benefit: `${loreText}${coverRuleLine}`,
       x: vx,
       y: groundY(sim, vx, vz, vg?.y),
       z: vz,

@@ -5,6 +5,7 @@
 
 import { WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
 import { WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
+import { coverFieldWalkSpread, nearestCoverFieldWalkPerSpawn } from './coverFields.js';
 import {
   KERB_PASSABLE_ACCENTS,
   SKYLINE_SIGN_PROP_TYPES,
@@ -492,6 +493,14 @@ export interface MapAuditReport {
   /** `settlementCount >= 3 && !hasSettlementLoop`. */
   threePlusSettlementsNoLoop: boolean;
   signTruth: SignTruthReport;
+  coverFieldsCount: number;
+  coverFieldsWithin18TilesCount: number;
+  coverFieldsRuleOverlapCount: number;
+  coverFieldsMinSpawnDistance: number;
+  /** Per spawn, walk distance in tiles to its nearest cover field (#112); `Infinity` when none is reachable. */
+  coverFieldsNearestWalkPerSpawn: number[];
+  /** `(max - min) / mean` of `coverFieldsNearestWalkPerSpawn`; 0 with no field or fewer than two spawns. */
+  coverFieldsWalkSpread: number;
   /** Deterministic work counters copied from `mapData.generationMetrics` (no wall-clock time). */
   generationMetrics: MapGenerationMetrics;
 }
@@ -1197,6 +1206,35 @@ function measureAnchorWalkDist(costs: Int32Array, size: number, tx: number, tz: 
     if (best < WALK_INF) return Math.round((best / 5) * 100) / 100;
   }
   return Infinity;
+}
+
+/**
+ * Walk distance in tiles from each spawn to each point, `out[point][spawn]`, on the prop-aware walk
+ * costs the audit's anchor and cover field fairness rows use (#64, #112). The map generator keeps its
+ * cover fields fair on this same measure.
+ */
+export function measureSpawnWalkToPoints(
+  mapData: MapDataFields,
+  points: ReadonlyArray<{ tx: number; tz: number }>
+): number[][] {
+  const size = mapData.size;
+  const spawns = mapData.spawns || [];
+  if (points.length === 0 || spawns.length === 0) return points.map(() => []);
+  const tileSize = mapData.tileSize || 2;
+  const blocked = new Uint8Array(size * size);
+  for (const p of mapData.props || []) {
+    if (!isBlockingAuditPropType(p.type)) continue;
+    const tx = clampInt(Math.floor(p.x / tileSize), 0, size - 1);
+    const tz = clampInt(Math.floor(p.z / tileSize), 0, size - 1);
+    for (const fIdx of blockingFootprintTiles(p.type, tx, tz, size)) blocked[fIdx] = 1;
+  }
+  const steps = withBlockedTiles(
+    buildTerrainStepMask(size, mapData.biomes, mapData.heights, mapData.walkGrid),
+    size,
+    blocked
+  );
+  const fields = spawns.map((s) => computeSpawnWalkCosts(mapData, s.tx, s.tz, steps, blocked));
+  return points.map((pt) => fields.map((f) => measureAnchorWalkDist(f.costs, size, pt.tx, pt.tz)));
 }
 
 function buildAnchorFairnessReport(
@@ -1998,8 +2036,12 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   const objectiveKitsCount = new Set(sceneSites.filter((s) => s.rule).map((s) => s.kitId)).size;
   const sitesByKitId = new Map<string, number>();
   for (const s of scenicSites) sitesByKitId.set(s.kitId, (sitesByKitId.get(s.kitId) ?? 0) + 1);
+  // A cover field host (#112) may stand once per spawn, so every player can have a field.
   let capOneKitsOverCap = 0;
-  for (const [kitId, n] of sitesByKitId) if (getSceneKitById(kitId)?.maxCount === 1 && n > 1) capOneKitsOverCap++;
+  for (const [kitId, n] of sitesByKitId) {
+    const kit = getSceneKitById(kitId);
+    if (kit?.maxCount === 1 && n > (kit.coverField ? Math.max(1, spawns.length) : 1)) capOneKitsOverCap++;
+  }
   const scenesByState: Record<string, number> = {};
   for (const site of sceneSites) scenesByState[site.state] = (scenesByState[site.state] || 0) + 1;
   const objectiveSitesWithoutProps = sceneSites.filter((s) => s.rule && s.propIds.length === 0).length;
@@ -2454,6 +2496,48 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
 
   const signTruth = auditSignTruth(mapData);
 
+  const coverFields = mapData.coverFields || [];
+  const siteById = new Map(sceneSites.map((s) => [s.id, s]));
+  let coverFieldsWithin18TilesCount = 0;
+  let coverFieldsRuleOverlapCount = 0;
+  let coverFieldsMinSpawnDistance = coverFields.length > 0 ? Infinity : 0;
+  for (let i = 0; i < coverFields.length; i++) {
+    const cf = coverFields[i];
+    if (!cf) continue;
+    let minSp = Infinity;
+    for (let si = 0; si < spawns.length; si++) {
+      const d = Math.hypot(cf.tx - spawns[si].tx, cf.tz - spawns[si].tz);
+      if (d < minSp) minSp = d;
+    }
+    if (minSp < coverFieldsMinSpawnDistance) coverFieldsMinSpawnDistance = Math.round(minSp * 100) / 100;
+    if (minSp < 18) coverFieldsWithin18TilesCount++;
+
+    const hostSite = siteById.get(cf.siteId);
+    const hasRuleOrHazardSite = Boolean(
+      hostSite &&
+      (hostSite.rule ||
+        hostSite.hazardKind ||
+        hostSite.kitId.startsWith('rule_') ||
+        hostSite.kitId.startsWith('hazard_'))
+    );
+    const overlapsRuleAnchor = anchorFairness.anchors.some((a) => Math.hypot(a.tx - cf.tx, a.tz - cf.tz) < 5.0);
+    if (hasRuleOrHazardSite || overlapsRuleAnchor) {
+      coverFieldsRuleOverlapCount++;
+    }
+  }
+  // Fairness row (#112, #64): each spawn's walk to its nearest field, on the same prop-aware walk
+  // costs as the rule anchor fairness report
+  const coverWalk = coverFields.map((cf) =>
+    allPropSpawnFields.map((sf) => measureAnchorWalkDist(sf.costs, mapData.size, cf.tx, cf.tz))
+  );
+  const coverFieldsNearestWalkPerSpawn = nearestCoverFieldWalkPerSpawn(
+    coverWalk,
+    coverFields.map((_, i) => i),
+    spawns.length
+  );
+  const coverFieldsWalkSpread =
+    coverFields.length > 0 ? Math.round(coverFieldWalkSpread(coverFieldsNearestWalkPerSpawn) * 10000) / 10000 : 0;
+
   return {
     mapId: mapData.id,
     seed: mapData.seed,
@@ -2566,6 +2650,12 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     hasSettlementLoop,
     threePlusSettlementsNoLoop: settlementCount >= 3 && !hasSettlementLoop,
     signTruth,
+    coverFieldsCount: coverFields.length,
+    coverFieldsWithin18TilesCount,
+    coverFieldsRuleOverlapCount,
+    coverFieldsMinSpawnDistance,
+    coverFieldsNearestWalkPerSpawn,
+    coverFieldsWalkSpread,
     generationMetrics,
   };
 }

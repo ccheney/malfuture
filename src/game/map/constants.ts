@@ -5,6 +5,7 @@
 import { MAP_SIZE, SeededRNG, clamp, lerp } from '../../engine/math.js';
 import {
   MAPGEN_VERSION,
+  type CoverField,
   type Crossing,
   type CrossingKind,
   type Link,
@@ -36,6 +37,7 @@ export {
   WAVE2_MAP_BY_ID,
   WAVE2_HAZARD_CONFIG,
   EXPANSION_MAPS,
+  type CoverField,
   type Crossing,
   type CrossingKind,
   type Link,
@@ -639,6 +641,7 @@ export interface MapDataFields {
   fields?: MapFields;
   zones?: MapLandUseZones;
   sceneSites?: SceneSite[];
+  coverFields?: CoverField[];
   /**
    * Tiles the scene stage paved as asphalt (spurs and asphalt pads). Spurs are dead ends, so the
    * audit leaves these out when it looks for a settlement road loop. Rebuilt with the map, never saved.

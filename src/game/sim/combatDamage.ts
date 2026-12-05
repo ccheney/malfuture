@@ -13,6 +13,7 @@ import type {
   Simulation,
   WeaponLike,
 } from '../simulation.js';
+import { coverFieldMultiplierAfterWall, getCoverDamageMultiplier } from './combat.js';
 
 export interface DamageMeta {
   isRadiation?: boolean;
@@ -277,6 +278,11 @@ export const combatDamageMethods = {
     let finalAmount = amount;
     if (!meta.isRadiation && this.isUnitBehindFriendlyWall(unit)) {
       finalAmount *= 0.7; // -30% damage behind friendly fortress walls/gates
+    }
+    if (!meta.isRadiation) {
+      // Cover field (#112): every hit but radiation; does not stack with wall cover, the stronger applies
+      const fieldMult = getCoverDamageMultiplier(this, unit);
+      if (fieldMult < 1) finalAmount *= coverFieldMultiplierAfterWall(fieldMult, this.isUnitBehindFriendlyWall(unit));
     }
     const armorMult =
       (this.relics?.getTeamBonuses?.(unit.team)?.armorMult ?? 1.0) *

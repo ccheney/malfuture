@@ -3,11 +3,116 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
-import { REPAIR_CONFIG, BUILDINGS, VETERANCY } from '../config.js';
-import type { WeaponDef } from '../types.js';
+import { REPAIR_CONFIG, BUILDINGS, UNITS, VETERANCY } from '../config.js';
+import type { CoverField, WeaponDef } from '../types.js';
 import type { SimTarget, SimUnitState, Simulation } from '../simulation.js';
 import type { ExtendedWaypoint } from './commands.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
+
+export const COVER_DEFAULT_DAMAGE_MULT = 0.78;
+
+export interface CoverEligibleUnit {
+  type?: string;
+  category?: string;
+  flying?: boolean;
+  isAir?: boolean;
+  x?: number;
+  z?: number;
+  hp?: number;
+  garrisonedIn?: number | string | null;
+}
+
+export interface CoverSimLike {
+  mutators?: { sceneRules?: boolean } | null;
+  map?: { coverFields?: ReadonlyArray<CoverField> } | null;
+}
+
+/**
+ * Returns true only for ground infantry (`category === 'droid'` and not airborne).
+ * Vehicles (`category === 'vehicle'`) and aircraft (`flying` / `isAir`) return false.
+ */
+export function isInfantryUnit(unit: CoverEligibleUnit | null | undefined): boolean {
+  if (!unit) return false;
+  if (unit.flying || unit.isAir) return false;
+  if (unit.category === 'droid') return true;
+  if (!unit.category && unit.type && UNITS[unit.type]) {
+    const def = UNITS[unit.type];
+    return def.category === 'droid' && !def.flying;
+  }
+  return false;
+}
+
+/**
+ * Returns the active CoverField containing `unit`, or null if inert (`sceneRules === false`),
+ * non-infantry, or outside every cover field perimeter.
+ */
+export function getUnitCoverField(
+  sim: CoverSimLike | null | undefined,
+  unit: CoverEligibleUnit | null | undefined
+): CoverField | null {
+  if (!sim || !unit) return null;
+  if (unit.hp !== undefined && unit.hp <= 0) return null;
+  if (unit.garrisonedIn) return null;
+  if (sim.mutators?.sceneRules === false) return null;
+  if (!isInfantryUnit(unit)) return null;
+  const fields = sim.map?.coverFields;
+  if (!Array.isArray(fields) || fields.length === 0) return null;
+  const ux = unit.x;
+  const uz = unit.z;
+  if (typeof ux !== 'number' || typeof uz !== 'number' || !Number.isFinite(ux) || !Number.isFinite(uz)) {
+    return null;
+  }
+  let best: CoverField | null = null;
+  let bestD2 = Infinity;
+  for (let i = 0; i < fields.length; i++) {
+    const cf = fields[i];
+    if (!cf || cf.radius <= 0) continue;
+    const dx = ux - cf.x;
+    const dz = uz - cf.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 <= cf.radius * cf.radius && d2 < bestD2) {
+      bestD2 = d2;
+      best = cf;
+    }
+  }
+  return best;
+}
+
+/** True when `unit` is ground infantry standing inside an active CoverField. */
+export function isUnitInCover(
+  sim: CoverSimLike | null | undefined,
+  unit: CoverEligibleUnit | null | undefined
+): boolean {
+  return getUnitCoverField(sim, unit) !== null;
+}
+
+/** Damage multiplier behind a friendly fortress wall (applied in `damageUnit`). */
+export const WALL_COVER_DAMAGE_MULT = 0.7;
+
+/**
+ * Extra multiplier a cover field adds on top of wall cover. Field cover and wall cover do not
+ * stack: the stronger of the two applies, so behind a wall (0.7) a 0.78 field adds nothing.
+ */
+export function coverFieldMultiplierAfterWall(fieldMult: number, behindWall: boolean): number {
+  if (!(fieldMult < 1)) return 1;
+  if (!behindWall) return fieldMult;
+  return Math.min(1, fieldMult / WALL_COVER_DAMAGE_MULT);
+}
+
+/**
+ * Incoming damage multiplier for `unit` from a cover field (e.g. 0.78 for infantry in a field,
+ * 1.0 otherwise). `damageUnit` applies it to every hit except radiation: direct fire, projectiles,
+ * splash, support powers and hazards.
+ */
+export function getCoverDamageMultiplier(
+  sim: CoverSimLike | null | undefined,
+  unit: CoverEligibleUnit | null | undefined
+): number {
+  const field = getUnitCoverField(sim, unit);
+  if (!field) return 1.0;
+  const mult = field.damageMult;
+  return Number.isFinite(mult) && mult > 0 && mult <= 1.0 ? mult : COVER_DEFAULT_DAMAGE_MULT;
+}
 
 function attackerFallbackPos(sim: Simulation, team: number): { x: number; z: number } {
   const b = sim?.buildings?.find((x) => x && x.team === team && x.hp > 0);
@@ -978,6 +1083,14 @@ export const combatMethods = {
       if (dx * dx + dz * dz <= 20.25) return true; // <= 4.5 world units (~2.25 tiles)
     }
     return false;
+  },
+
+  isUnitInCover(this: Simulation, unit: CoverEligibleUnit | null | undefined): boolean {
+    return isUnitInCover(this, unit);
+  },
+
+  getCoverDamageMultiplier(this: Simulation, unit: CoverEligibleUnit | null | undefined): number {
+    return getCoverDamageMultiplier(this, unit);
   },
 
   _getEffectiveRange(

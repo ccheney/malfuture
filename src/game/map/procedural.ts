@@ -65,7 +65,9 @@ import {
 } from './resourcesAndObjectives.js';
 import { attachExpansionFeatures } from './expansionFeatures.js';
 import { resolveMapTheme } from './mapThemes.js';
-import { runSceneStage } from './sceneComposer.js';
+import { COVER_FIELD_FAIRNESS_TOLERANCE } from './coverFields.js';
+import { measureSpawnWalkToPoints } from './mapAudit.js';
+import { emitCoverFields, runSceneStage } from './sceneComposer.js';
 import { finalizeRoadStage } from './roadStage.js';
 import { populateRichProps } from './urbanProps.js';
 import { placeHazardWarningBoards } from './hazardBoards.js';
@@ -1004,6 +1006,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   assignSeededPlaceNames(map, seed);
   // Stage 12: a warning row beside each hazard still without a board (#100); no random numbers.
   if (!previewOnly) placeHazardWarningBoards(map, used);
+  // Stage 13: cover fields (#112), once every prop stands: fair on the audit's own walk measure.
+  if (!previewOnly)
+    emitCoverFields(map, (hosts) => measureSpawnWalkToPoints(map, hosts), COVER_FIELD_FAIRNESS_TOLERANCE);
 
   map.generationMetrics = {
     routerNodeExpansions: highwayPlan.routerNodeExpansions,

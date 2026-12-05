@@ -395,8 +395,9 @@ function baselineRow(report) {
 const PRESET_FLOOR_ROWS = ['nonTapPowerLinks', 'nonTapPipelineLinks', 'networkPipeBridges'];
 // Phase 2b (#64) plans the network again around the moved relays, so the preset rows were taken again
 // from this generator. The totals over the 21 presets stay at or above master's (Phase 2a), so a later
-// phase that plans the network again is still held to something.
-const PRESET_FLOOR_ROW_TOTALS_MIN = { nonTapPowerLinks: 227, nonTapPipelineLinks: 139, networkPipeBridges: 177 };
+// phase that plans the network again is still held to something. The cover field hosts (#112) change
+// the scene draw, and hex_crossing and terrace_mesa each keep one non-tap power link fewer (226).
+const PRESET_FLOOR_ROW_TOTALS_MIN = { nonTapPowerLinks: 226, nonTapPipelineLinks: 139, networkPipeBridges: 177 };
 // #75 path row: every spawn pair with every prop blocker on its footprint, against the bare walk grid,
 // held per preset at the played seed.
 const PRESET_CEILING_ROWS = [

@@ -273,16 +273,14 @@ export const SWEEP_SHORT_NON_ISLAND_SITES_FLOOR = { 'procedural-3005': 38 };
 // Phase 3 (#55 review): maps short of the #55 minimum beyond the allowance and floors above, each a
 // regression from master. Named with master's count and this generator's, held at this generator's
 // sites and kits, and left out of the shard's short-map count. A map that reaches the minimum again must
-// leave the list.
+// leave the list (13318, 14819 and 21376 left it with the cover field hosts, #112).
 export const SWEEP_SHORT_REGRESSIONS = {
   'procedural-3005': { master: '38 sites, 14 kits', sites: 33, kits: 14 },
-  'procedural-13318': { master: '40 sites, 14 kits', sites: 37, kits: 14 },
-  'procedural-14819': { master: '40 sites, 14 kits', sites: 39, kits: 14 },
   'procedural-17268': { master: '20 sites, 7 kits', sites: 18, kits: 9 },
   'procedural-20823': { master: '40 sites, 14 kits', sites: 33, kits: 14 },
-  'procedural-21376': { master: '40 sites, 13 kits', sites: 39, kits: 14 },
   'procedural-22166': { master: '40 sites, 13 kits', sites: 32, kits: 14 },
-  'procedural-23430': { master: '40 sites, 12 kits', sites: 38, kits: 8 },
+  // #112: the cover field hosts take one more site and one kind fewer here (39 sites, 7 kits).
+  'procedural-23430': { master: '40 sites, 12 kits', sites: 38, kits: 7 },
 };
 
 export function meetsScenicMinimum(report) {

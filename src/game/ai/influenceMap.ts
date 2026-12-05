@@ -20,7 +20,7 @@ import type { AIBuildingState, AIPerceptionSnapshot, AISimulationLike, KnownEnem
 export const GRID_SIZE = 36;
 export const INFLUENCE_UPDATE_INTERVAL = 1.0;
 
-export type InfluenceLayerName = 'threat' | 'control' | 'vulnerability' | 'resource' | 'flankCorridor';
+export type InfluenceLayerName = 'threat' | 'control' | 'vulnerability' | 'resource' | 'flankCorridor' | 'cover';
 
 export interface InfluenceWorldCell {
   wx: number;
@@ -41,6 +41,14 @@ export interface AttackEntryResult extends InfluenceWorldCell {
   threat: number;
   control: number;
   flankCorridor: number;
+  cover?: number;
+  score: number;
+}
+
+export interface CoverSpotResult extends InfluenceWorldCell {
+  cover: number;
+  threat: number;
+  control: number;
   score: number;
 }
 
@@ -101,6 +109,7 @@ export class AIInfluenceMap {
   vulnerability: Float32Array;
   resource: Float32Array;
   flankCorridor: Float32Array;
+  cover: Float32Array;
   layers: Record<InfluenceLayerName, Float32Array>;
   _walkable: Float32Array;
   _hoverWalkable: Float32Array;
@@ -125,6 +134,7 @@ export class AIInfluenceMap {
     this.vulnerability = new Float32Array(N);
     this.resource = new Float32Array(N);
     this.flankCorridor = new Float32Array(N);
+    this.cover = new Float32Array(N);
 
     this.layers = {
       threat: this.threat,
@@ -132,6 +142,7 @@ export class AIInfluenceMap {
       vulnerability: this.vulnerability,
       resource: this.resource,
       flankCorridor: this.flankCorridor,
+      cover: this.cover,
     };
 
     // Cached static terrain masks (36x36)
@@ -378,6 +389,7 @@ export class AIInfluenceMap {
     this.vulnerability.fill(0);
     this.resource.fill(0);
     this.flankCorridor.fill(0);
+    this.cover.fill(0);
     this._friendlyMask.fill(0);
 
     this._refreshTerrainCache(sim);
@@ -398,7 +410,10 @@ export class AIInfluenceMap {
         if (!u) continue;
         const age = Math.max(0, now - (u.lastSeen ?? now));
         const decay = clamp(1.0 - age / 18.0, 0.2, 1.0);
-        const val = (Number.isFinite(u.threatValue) ? u.threatValue : 2.0) * decay;
+        const baseVal = Number.isFinite(u.threatValue)
+          ? u.threatValue
+          : 2.0 * (u.inCover ? 1 / clamp(u.coverDamageMult || 0.78, 0.35, 0.99) : 1.0);
+        const val = baseVal * decay;
         const rad = u.flying ? 18 : 14;
         this._addGaussian(this.threat, u.x, u.z, val, rad);
         if (u.isHarvester || u.type === 'harvester') {
@@ -508,6 +523,9 @@ export class AIInfluenceMap {
 
     // 5. Flank corridor layer (traversable off-main-lane paths, low threat, water/ford edge bonus)
     this._populateFlankLayer(sim, teamId, perceptionSnapshot, myBuildings, enemyHarvs);
+
+    // 6. Cover layer (strictly from FoW-gated perceptionSnapshot.knownCoverFields + sceneRules)
+    this._populateCoverLayer(sim, perceptionSnapshot);
 
     return true;
   }
@@ -774,6 +792,19 @@ export class AIInfluenceMap {
     }
   }
 
+  _populateCoverLayer(sim: AISimulationLike | null | undefined, snap: Partial<AIPerceptionSnapshot>): void {
+    if (sim?.mutators?.sceneRules === false) return;
+    const knownCover = snap.knownCoverFields;
+    if (!Array.isArray(knownCover) || knownCover.length === 0) return;
+    for (let i = 0; i < knownCover.length; i++) {
+      const cf = knownCover[i];
+      if (!cf || !(cf.radius > 0)) continue;
+      const reduction = 1 - clamp(cf.damageMult || 0.78, 0.35, 0.99);
+      const strength = Math.max(1.5, reduction * 20.0);
+      this._addGaussian(this.cover, cf.x, cf.z, strength, Math.max(4, cf.radius));
+    }
+  }
+
   findSafestTile(wx: number, wz: number, minRadius = 0, maxRadius = 40): SafestTileResult {
     const cx = Number.isFinite(wx) ? wx : this.worldSize * 0.5;
     const cz = Number.isFinite(wz) ? wz : this.worldSize * 0.5;
@@ -841,7 +872,7 @@ export class AIInfluenceMap {
     };
   }
 
-  findBestAttackEntry(targetX: number, targetZ: number, preferFlank = false): AttackEntryResult {
+  findBestAttackEntry(targetX: number, targetZ: number, preferFlank = false, preferCover = false): AttackEntryResult {
     const tx = Number.isFinite(targetX) ? targetX : this.worldSize * 0.5;
     const tz = Number.isFinite(targetZ) ? targetZ : this.worldSize * 0.5;
     const minR = 12;
@@ -854,6 +885,7 @@ export class AIInfluenceMap {
     let bestThreat = 0;
     let bestControl = 0;
     let bestFlank = 0;
+    let bestCover = 0;
     let bestScore = -Infinity;
     const cs = this.cellSize;
 
@@ -875,7 +907,12 @@ export class AIInfluenceMap {
         const threat = this.threat[idx];
         const control = this.control[idx];
         const flank = this.flankCorridor[idx];
-        const score = (preferFlank ? flank * 2.2 : flank * 0.6) + control * 0.4 - threat * 1.25;
+        const cover = this.cover[idx];
+        const score =
+          (preferFlank ? flank * 2.2 : flank * 0.6) +
+          (preferCover ? cover * 1.4 : cover * 0.25) +
+          control * 0.4 -
+          threat * 1.25;
         if (score > bestScore) {
           bestScore = score;
           bestGx = gx;
@@ -883,6 +920,7 @@ export class AIInfluenceMap {
           bestThreat = threat;
           bestControl = control;
           bestFlank = flank;
+          bestCover = cover;
         }
       }
     }
@@ -900,6 +938,7 @@ export class AIInfluenceMap {
         threat: bestThreat,
         control: bestControl,
         flankCorridor: bestFlank,
+        cover: bestCover,
         score: bestScore,
       };
     }
@@ -911,8 +950,46 @@ export class AIInfluenceMap {
       threat: this.sample('threat', fallbackPos.wx, fallbackPos.wz),
       control: this.sample('control', fallbackPos.wx, fallbackPos.wz),
       flankCorridor: this.sample('flankCorridor', fallbackPos.wx, fallbackPos.wz),
+      cover: this.sample('cover', fallbackPos.wx, fallbackPos.wz),
       score: 0,
     };
+  }
+
+  findBestCoverSpot(refX: number, refZ: number, minRadius = 0, maxRadius = 45): CoverSpotResult | null {
+    const cx = Number.isFinite(refX) ? refX : this.worldSize * 0.5;
+    const cz = Number.isFinite(refZ) ? refZ : this.worldSize * 0.5;
+    const rMin2 = Math.max(0, minRadius) * Math.max(0, minRadius);
+    const rMax2 = Math.max(minRadius + this.cellSize, maxRadius) * Math.max(minRadius + this.cellSize, maxRadius);
+    const cs = this.cellSize;
+
+    let best: CoverSpotResult | null = null;
+    let bestScore = -Infinity;
+
+    for (let gz = 0; gz < GRID_SIZE; gz++) {
+      const wz = (gz + 0.5) * cs;
+      const dz = wz - cz;
+      const dz2 = dz * dz;
+      const row = gz * GRID_SIZE;
+      for (let gx = 0; gx < GRID_SIZE; gx++) {
+        const idx = row + gx;
+        if (this._walkable[idx] < 0.35) continue;
+        const cover = this.cover[idx];
+        if (cover <= 0.1) continue;
+        const wx = (gx + 0.5) * cs;
+        const dx = wx - cx;
+        const d2 = dx * dx + dz2;
+        if (d2 < rMin2 || d2 > rMax2) continue;
+
+        const threat = this.threat[idx];
+        const control = this.control[idx];
+        const score = cover * 2.5 + control * 0.3 - threat * 0.9;
+        if (score > bestScore) {
+          bestScore = score;
+          best = { wx, wz, x: wx, z: wz, gx, gz, cover, threat, control, score };
+        }
+      }
+    }
+    return best;
   }
 
   findBestExpansionSpot(homeX: number, homeZ: number): ExpansionSpotResult {

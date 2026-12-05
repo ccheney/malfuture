@@ -35,7 +35,13 @@ import {
   WAVE7_CRASHED_HULK_PARTS,
   WAVE7_PASSABLE_PROP_TYPES,
 } from '../../assets/cityPropsWave7.js';
-import type { LinkClass, MapFields, SceneSite, SceneState, ZoneId } from '../types.js';
+import type { CoverField, LinkClass, MapFields, SceneSite, SceneState, ZoneId } from '../types.js';
+import {
+  groupCoverFieldsBySpawn,
+  measureCoverFieldWalkDistances,
+  sampleSpawnWalkDistance,
+  selectFairCoverFields,
+} from './coverFields.js';
 import {
   BIOME,
   COLORED_URBAN_TYPES,
@@ -48,8 +54,14 @@ import {
   type AmbientEmitterAnchor,
   type GameMapLike,
   type MapProp,
+  minDistToSpawns,
 } from './constants.js';
-import { computeMapFields, FIELD_DIST_UNREACHABLE, refreshRoadDistanceField } from './fields.js';
+import {
+  computeMapFields,
+  computeSpawnWalkableDistanceFields,
+  FIELD_DIST_UNREACHABLE,
+  refreshRoadDistanceField,
+} from './fields.js';
 import { resolveRegionDistrictStyle } from './mapThemes.js';
 import { assignLandUseZones, buildWalkableOutskirtsMask, getZoneAt } from './landUse.js';
 import { isNearMajorRoadStructure } from './networkPlanning.js';
@@ -474,6 +486,8 @@ interface PlanContext {
   sitesByKit: Map<string, SceneSite[]>;
   /** Largest `ceil(footprint / 2)` among recorded sites. */
   maxSiteHalf: number;
+  /** Objective sites recorded so far: a cover field keeps clear of them (#112). */
+  coverBlockers: SceneSite[];
   reserved: number[];
   tapLinks: Set<Link>;
   /** Network utility links a tap split at its junction: replanned with the taps, never dropped. */
@@ -619,6 +633,7 @@ function buildPlanContext(map: GameMapLike, fields: MapFields): PlanContext {
     siteCells: new Map(),
     sitesByKit: new Map(),
     maxSiteHalf: 1,
+    coverBlockers: [],
     reserved: [],
     tapLinks: new Set<Link>(),
     tapHosts: new Set<Link>(),
@@ -649,6 +664,250 @@ function recordSite(ctx: PlanContext, site: SceneSite): void {
   else ctx.sitesByKit.set(site.kitId, [site]);
   const half = Math.ceil((site.footprint[0] || 2) * 0.5);
   if (half > ctx.maxSiteHalf) ctx.maxSiteHalf = half;
+  if (isCoverBlocker(site)) ctx.coverBlockers.push(site);
+}
+
+/** Cover field rules (#112): at least 18 tiles from every spawn, 8 from objective sites and hazards, 7 from salvage. */
+const COVER_FIELD_MIN_SPAWN_DIST = 18;
+const COVER_FIELD_BLOCKER_CLEARANCE = 8;
+const COVER_FIELD_SALVAGE_CLEARANCE = 7;
+/** A placed partner field's walk may differ from the first field's by this share (the rule's band is 0.15). */
+const COVER_FIELD_PLACEMENT_BAND = 0.05;
+/** Walk distances tried when placing a set of cover hosts. */
+const COVER_FIELD_PLACEMENT_TRIES = 4;
+/**
+ * Fairness band `composeSceneKits` keeps fields to on its own walk measure, a margin under the rule's
+ * 0.15 (the generators measure on the audit's walk costs instead and use 0.15 itself).
+ */
+const COVER_FIELD_COMPOSER_TOLERANCE = 0.1;
+
+/** A kit whose sites carry a cover field: a cover spec and neither an objective nor an anchor. */
+function isCoverHostKit(kit: SceneKit): boolean {
+  return Boolean(kit.coverField && !kit.rule && !kit.anchorBind);
+}
+
+function isCoverBlocker(site: SceneSite): boolean {
+  return Boolean(site.rule || site.kitId.startsWith('rule_'));
+}
+
+/** A hazard's own scene site never hosts a field (the hazard itself is kept clear by its point). */
+function isHazardSite(site: SceneSite): boolean {
+  return Boolean(site.hazardKind || site.kitId.startsWith('hazard_'));
+}
+
+const hazardPointCache = new WeakMap<object, Array<[number, number]>>();
+
+/** Where the map's hazards are (vents, leaks, transformers, stealth parks, chokes, seeps). */
+function hazardPoints(map: GameMapLike): Array<[number, number]> {
+  const cached = hazardPointCache.get(map);
+  if (cached) return cached;
+  const out: Array<[number, number]> = [];
+  const lists = [
+    map.geoVents,
+    map.cryoLeaks,
+    map.streetTransformers,
+    map.stealthParks,
+    map.collapsibleChokes,
+    map.seepNodes,
+  ] as ReadonlyArray<ReadonlyArray<Record<string, any>> | undefined>;
+  for (const list of lists) {
+    for (const h of list || []) {
+      const tx = Number(h?.pumpTx ?? h?.tx);
+      const tz = Number(h?.pumpTz ?? h?.tz);
+      if (Number.isFinite(tx) && Number.isFinite(tz)) out.push([tx, tz]);
+    }
+  }
+  hazardPointCache.set(map, out);
+  return out;
+}
+
+/** Whether a cover field may stand at (tx, tz) given the spawns, hazards, salvage and `blockers`. */
+function isCoverFieldSpotClear(map: GameMapLike, tx: number, tz: number, blockers: readonly SceneSite[]): boolean {
+  if (minDistToSpawns(tx, tz, map.spawns || []) < COVER_FIELD_MIN_SPAWN_DIST) return false;
+  const b2 = COVER_FIELD_BLOCKER_CLEARANCE * COVER_FIELD_BLOCKER_CLEARANCE;
+  for (const o of blockers) {
+    if ((o.tx - tx) * (o.tx - tx) + (o.tz - tz) * (o.tz - tz) < b2) return false;
+  }
+  for (const [hx, hz] of hazardPoints(map)) {
+    if ((hx - tx) * (hx - tx) + (hz - tz) * (hz - tz) < b2) return false;
+  }
+  const s2 = COVER_FIELD_SALVAGE_CLEARANCE * COVER_FIELD_SALVAGE_CLEARANCE;
+  for (const n of map.salvageNodes || []) {
+    if ((n.tx - tx) * (n.tx - tx) + (n.tz - tz) * (n.tz - tz) < s2) return false;
+  }
+  return true;
+}
+
+/** Walk distance from each spawn to (tx, tz) on `walkFields`. */
+function spawnWalks(ctx: PlanContext, walkFields: readonly Uint16Array[], tx: number, tz: number): number[] {
+  const out = new Array<number>(walkFields.length);
+  for (let si = 0; si < walkFields.length; si++) out[si] = sampleSpawnWalkDistance(walkFields[si], ctx.size, tx, tz);
+  return out;
+}
+
+interface CoverCandidate {
+  kit: SceneKit;
+  c: Candidate;
+  owner: number;
+  d: number;
+  /** `(max - min) / mean` of every spawn's walk here. */
+  spread: number;
+}
+
+/**
+ * Step 5b of `planSceneSites` (#112): place cover host sites so that each spawn has one at about the
+ * same walk distance. `report` is told how many sites each kit placed and the order it used.
+ */
+function placeCoverHostSet(
+  ctx: PlanContext,
+  hostKits: readonly SceneKit[],
+  base: readonly Candidate[],
+  sites: PlannedSite[],
+  report: (kit: SceneKit, n: number, order: Candidate[]) => void
+): void {
+  const spawnCount = (ctx.map.spawns || []).length;
+  if (hostKits.length === 0 || spawnCount < 2) return;
+  // Smallest footprint first: a set of fields should leave the most room for the map's other scenes.
+  const footArea = (k: SceneKit): number => k.site.footprint[0] * k.site.footprint[1];
+  const coverKits = [...hostKits].sort((a, b) => footArea(a) - footArea(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // The walk the fairness rule measures, on the ground as the plan has left it so far (planned blocking
+  // parts count as blocked).
+  const { map } = ctx;
+  const walkGrid = new Uint8Array(map.walkGrid.length);
+  for (let i = 0; i < walkGrid.length; i++) walkGrid[i] = map.walkGrid[i] && !ctx.blocked[i] ? 1 : 0;
+  const walkFields = computeSpawnWalkableDistanceFields(map.spawns, ctx.size, map.biomes, map.heights, walkGrid);
+  const ownerOf = (walk: readonly number[]): { owner: number; d: number; spread: number } => {
+    let owner = -1;
+    let d = Infinity;
+    let max = 0;
+    let sum = 0;
+    for (let si = 0; si < walk.length; si++) {
+      if (walk[si] < d) {
+        d = walk[si];
+        owner = si;
+      }
+      if (walk[si] > max) max = walk[si];
+      sum += walk[si];
+    }
+    const spread = Number.isFinite(max) ? (max - d) / Math.max(1, sum / walk.length) : Infinity;
+    return { owner, d, spread };
+  };
+  const existing: Array<{ owner: number; d: number }> = [];
+  for (const ps of sites) {
+    if (!isCoverHostKit(ps.kit) || !isCoverFieldSpotClear(ctx.map, ps.site.tx, ps.site.tz, ctx.coverBlockers)) continue;
+    const w = ownerOf(spawnWalks(ctx, walkFields, ps.site.tx, ps.site.tz));
+    if (w.owner >= 0 && Number.isFinite(w.d)) existing.push(w);
+  }
+  // Cover hosts may stand in any outskirts zone here, as the start-view pass allows.
+  const wasRelaxed = ctx.relaxed;
+  ctx.relaxed = true;
+  const cands: CoverCandidate[] = [];
+  const orders = new Map<string, Candidate[]>();
+  coverKits.forEach((kit, ki) => {
+    const order = rankCandidates(ctx, kit, base, ((ki + 1) * 2246822519) >>> 0);
+    orders.set(kit.id, order);
+    for (const c of order) {
+      if (!isClearOfSites(ctx, kit, c.tx, c.tz) || !footprintAt(ctx, kit, c)) continue;
+      const w = ownerOf(spawnWalks(ctx, walkFields, c.tx, c.tz));
+      if (w.owner >= 0 && Number.isFinite(w.d)) cands.push({ kit, c, owner: w.owner, d: w.d, spread: w.spread });
+    }
+  });
+  const bandOf = (d: number): number => Math.max(2, d * COVER_FIELD_PLACEMENT_BAND);
+  // Sorted walk distances per sector, existing sites and candidates, for the coverage count.
+  const bySector: number[][] = Array.from({ length: spawnCount }, () => []);
+  for (const e of existing) bySector[e.owner].push(e.d);
+  for (const k of cands) bySector[k.owner].push(k.d);
+  for (const list of bySector) list.sort((x, y) => x - y);
+  const lowerBound = (list: readonly number[], v: number): number => {
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid] < v) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const countNear = (list: readonly number[], d: number, band: number): number =>
+    lowerBound(list, d + band + 1e-9) - lowerBound(list, d - band);
+  // Distances D in order of the thinnest sector's choice (most first, then first seen).
+  const scoredD: Array<{ d: number; covered: number; min: number; at: number }> = [];
+  const seen = new Set<number>();
+  for (const d of [...existing.map((e) => e.d), ...cands.map((k) => k.d)]) {
+    if (seen.has(d)) continue;
+    seen.add(d);
+    const band = bandOf(d);
+    let min = Infinity;
+    for (let si = 0; si < spawnCount; si++) min = Math.min(min, countNear(bySector[si], d, band));
+    if (min <= 0) continue;
+    let covered = 0;
+    for (let si = 0; si < spawnCount; si++) {
+      if (existing.some((e) => e.owner === si && Math.abs(e.d - d) <= band)) covered++;
+    }
+    if (covered === spawnCount) {
+      ctx.relaxed = wasRelaxed;
+      return;
+    }
+    scoredD.push({ d, covered, min, at: scoredD.length });
+  }
+  // Distances the sites already placed meet first (fewest new sites), then the most choice.
+  scoredD.sort((x, y) => y.covered - x.covered || y.min - x.min || x.at - y.at);
+  const commitFrom = (pool: CoverCandidate[]): boolean => {
+    const byKit = new Map<SceneKit, Candidate[]>();
+    for (const k of pool) {
+      const list = byKit.get(k.kit);
+      if (list) list.push(k.c);
+      else byKit.set(k.kit, [k.c]);
+    }
+    for (const kit of coverKits) {
+      const order = byKit.get(kit);
+      if (!order || order.length === 0) continue;
+      let have = 0;
+      for (const s of ctx.existing) if (s.kitId === kit.id) have++;
+      for (const ps of sites) if (ps.kit.id === kit.id) have++;
+      // A cover host stands at most once per spawn, or up to its own cap where that is higher.
+      if (have >= Math.max(kit.maxCount ?? Infinity, spawnCount)) continue;
+      // A slot tries a few candidates only; walk the whole pool a slice at a time.
+      for (let at = 0; at < order.length; at += MAX_ATTEMPTS_PER_SLOT) {
+        const slice = order.slice(at, at + MAX_ATTEMPTS_PER_SLOT);
+        const n = composeGeneralKit(ctx, kit, slice, 1, sites, new Int32Array(spawnCount), undefined, have + 1);
+        if (n > 0) {
+          report(kit, n, orders.get(kit.id) || order);
+          const ps = sites[sites.length - 1];
+          const w = ownerOf(spawnWalks(ctx, walkFields, ps.site.tx, ps.site.tz));
+          existing.push(w);
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  // Try the best few distances until one gives every sector a site; a site placed for a distance
+  // that falls short stays as a scene (the fairness rule leaves it without cover).
+  let complete = false;
+  for (let ti = 0; ti < scoredD.length && ti < COVER_FIELD_PLACEMENT_TRIES && !complete; ti++) {
+    const target = scoredD[ti].d;
+    const band = bandOf(target);
+    complete = true;
+    for (let si = 0; si < spawnCount; si++) {
+      if (existing.some((e) => e.owner === si && Math.abs(e.d - target) <= band)) continue;
+      const pool = cands
+        .filter((k) => k.owner === si && Math.abs(k.d - target) <= band)
+        .sort((x, y) => Math.abs(x.d - target) - Math.abs(y.d - target) || x.c.idx - y.c.idx);
+      if (!commitFrom(pool)) {
+        complete = false;
+        break;
+      }
+    }
+  }
+  if (!complete) {
+    // No distance gave every sector a site: one site every spawn walks about as far to.
+    const pool = cands
+      .filter((k) => k.spread <= COVER_FIELD_PLACEMENT_BAND)
+      .sort((x, y) => x.spread - y.spread || x.c.idx - y.c.idx);
+    commitFrom(pool);
+  }
+  ctx.relaxed = wasRelaxed;
 }
 
 /**
@@ -1591,6 +1850,9 @@ function commitDraft(ctx: PlanContext, draft: SiteDraft, sites: PlannedSite[]): 
     utilityLinkIds: [],
     propIds: [],
     ...(kit.rule ? { rule: kit.rule } : {}),
+    ...(isCoverHostKit(kit) && kit.coverField
+      ? { coverRadius: kit.coverField.radius, coverDamageMult: kit.coverField.damageMult }
+      : {}),
     ...(draft.anchorId !== undefined ? { anchorId: draft.anchorId } : {}),
     ...sceneSiteGroundAndSound(kit),
   };
@@ -1822,10 +2084,12 @@ function rankCandidates(ctx: PlanContext, kit: SceneKit, base: readonly Candidat
   const spurServed =
     (kit.access === 'highway' || kit.access === 'arterial' || kit.access === 'track') &&
     kit.nucleus.surface !== 'asphalt_overhead';
+  const coverHost = isCoverHostKit(kit);
   const scored: Array<{ c: Candidate; score: number }> = [];
   for (const c of base) {
     if (!ctx.relaxed && zoneSet.size > 0 && !zoneSet.has(c.zone)) continue;
     if (ctx.occupied[c.idx]) continue;
+    if (coverHost && !isCoverFieldSpotClear(ctx.map, c.tx, c.tz, ctx.coverBlockers)) continue;
     if (kit.blocking === 'offLane' && (ctx.fields.lanes[c.idx] || ctx.resourceKeepout[c.idx])) continue;
     if (!nucleusPassable && ctx.linkCore[c.idx]) continue;
     let vetoed = false;
@@ -1900,14 +2164,21 @@ function composeGeneralKit(
   quota: number,
   sites: PlannedSite[],
   sectorCounts: Int32Array,
-  accept?: (draft: SiteDraft) => boolean
+  accept?: (draft: SiteDraft) => boolean,
+  maxCountOverride?: number
 ): number {
   let placed = 0;
   let have = 0;
   for (const s of ctx.existing) if (s.kitId === kit.id) have++;
   for (const ps of sites) if (ps.kit.id === kit.id) have++;
   const maxCount =
-    kit.maxCount === undefined ? Infinity : kit.maxCount <= 1 ? kit.maxCount : kit.maxCount * ctx.capFactor;
+    maxCountOverride !== undefined
+      ? maxCountOverride
+      : kit.maxCount === undefined
+        ? Infinity
+        : kit.maxCount <= 1
+          ? kit.maxCount
+          : kit.maxCount * ctx.capFactor;
   const limit = Math.min(quota, maxCount - have);
   for (let slot = 0; slot < limit; slot++) {
     let minSector = Infinity;
@@ -2886,6 +3157,21 @@ export function planSceneSites(
   }
   ctx.relaxed = false;
 
+  // 4b. Cover field hosts (#112): the fairness rule keeps a field only where every spawn walks about as
+  // far to its nearest field, so cover hosts are placed as a set: a walk distance D that every spawn
+  // sector can meet, then a cover host site in each sector at about D from its own spawn (past the
+  // kit's own cap). Where no D suits every sector, one site that every spawn walks about as far to.
+  if (kits === DEFAULT_SCENE_KITS && !options.useAllKits && spawns.length >= 2) {
+    placeCoverHostSet(ctx, queue.filter(isCoverHostKit), base, sites, (kit, n, order) => {
+      noteUsed(kit, n);
+      if (n > 0 && !active.includes(kit)) {
+        ranked.set(kit.id, order);
+        active.push(kit);
+        selected.push(kit.id);
+      }
+    });
+  }
+
   // 5. General kits: the theme draw, then reserves, until the kit target is used and the site target met.
   // A kit whose ground on this map cannot hold its share is not drawn; the next kit takes the slot (#55).
   while (usedKits.size < kitTarget && qi < queue.length && scenicCount() < siteTarget) {
@@ -3000,6 +3286,12 @@ export function planSceneSites(
   // 8. Hazard grounding (#80), after the scenic fill: hazard sites are not scenic sites. A kit list the
   // caller passes in is used as given, so hazard kits join only the registry's own run.
   if (kits === DEFAULT_SCENE_KITS) composeHazardKits(ctx, sites);
+
+  // 9. Cover field hosts again (#112): later scenes may have moved a spawn's walk to its cover host
+  // out of step with the others; fill the sectors the set now misses.
+  if (kits === DEFAULT_SCENE_KITS && !options.useAllKits && spawns.length >= 2) {
+    placeCoverHostSet(ctx, queue.filter(isCoverHostKit), base, sites, (kit, n) => noteUsed(kit, n));
+  }
 
   // Terrain changed under pads and spurs: refresh the road-distance field (zones keep their assignment).
   refreshRoadDistanceField(map, map.fields);
@@ -3214,6 +3506,9 @@ export function runSceneStage(
   });
   finalizeSceneSites(map, plan);
   if (!previewOnly) buildSceneProps(map, plan);
+  // Cover fields (#112) are chosen once every prop stands (the generator calls `emitCoverFields`);
+  // previews carry none.
+  map.coverFields = [];
   return { sceneExpansions: plan.expansions, utilityExpansions: network.expansions + taps.expansions };
 }
 
@@ -3229,5 +3524,58 @@ export function composeSceneKits(
   const plan = planSceneSites(map, kits, options);
   finalizeSceneSites(map, plan);
   buildSceneProps(map, plan);
+  emitCoverFields(map);
   return { sites: plan.sites.map((ps) => ps.site), plan };
+}
+
+/**
+ * Turn the scene sites that carry a cover spec into `map.coverFields` (#112). A site placed too close
+ * to a spawn, an objective, a hazard or salvage loses its cover. On a map with two or more spawns the
+ * fields are grouped one per player and only the groups that keep every spawn's walk to its nearest
+ * field within the fairness band stay (`selectFairCoverFields`); a dropped site keeps its scene without
+ * cover. Ids follow the site ids, so a field is the same on every run of a seed.
+ */
+export function emitCoverFields(
+  map: GameMapLike,
+  measure: (hosts: readonly SceneSite[]) => number[][] = (hosts) => measureCoverFieldWalkDistances(map, hosts),
+  tolerance = COVER_FIELD_COMPOSER_TOLERANCE
+): CoverField[] {
+  const sites = map.sceneSites || [];
+  const blockers = sites.filter(isCoverBlocker);
+  const hosts: SceneSite[] = [];
+  for (const s of sites) {
+    if (!s || !s.coverRadius || s.coverRadius <= 0) continue;
+    if (!isCoverBlocker(s) && !isHazardSite(s) && isCoverFieldSpotClear(map, s.tx, s.tz, blockers)) {
+      hosts.push(s);
+    } else {
+      delete s.coverRadius;
+      delete s.coverDamageMult;
+    }
+  }
+  let kept = hosts;
+  const spawnCount = (map.spawns || []).length;
+  if (hosts.length > 0 && spawnCount >= 2) {
+    const walkDist = measure(hosts);
+    const groups = groupCoverFieldsBySpawn(walkDist, spawnCount);
+    const keep = new Set(selectFairCoverFields(walkDist, groups, spawnCount, tolerance));
+    kept = hosts.filter((s, i) => {
+      if (keep.has(i)) return true;
+      delete s.coverRadius;
+      delete s.coverDamageMult;
+      return false;
+    });
+  }
+  const fields: CoverField[] = kept.map((s) => ({
+    id: `cover_${s.id}`,
+    siteId: s.id,
+    kitId: s.kitId,
+    tx: s.tx,
+    tz: s.tz,
+    x: s.x,
+    z: s.z,
+    radius: s.coverRadius ?? 0,
+    damageMult: s.coverDamageMult ?? 0.78,
+  }));
+  map.coverFields = fields;
+  return fields;
 }

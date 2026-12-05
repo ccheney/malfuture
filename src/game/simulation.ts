@@ -30,6 +30,7 @@ import { StrategySystem } from './strategySystem.js';
 import type {
   BlueprintBuff,
   BuildingState,
+  CoverField,
   FactionId,
   LeviathanAuraBonuses,
   MapTheme,
@@ -46,6 +47,15 @@ import type {
   WeaponDef,
 } from './types.js';
 export { HARV_STATE, SALVAGER_STATE } from './sim/harvesters.js';
+export {
+  COVER_DEFAULT_DAMAGE_MULT,
+  WALL_COVER_DAMAGE_MULT,
+  coverFieldMultiplierAfterWall,
+  getCoverDamageMultiplier,
+  getUnitCoverField,
+  isInfantryUnit,
+  isUnitInCover,
+} from './sim/combat.js';
 import { MAX_EFFECTS, propsAndCratersMethods } from './sim/propsAndCraters.js';
 import { cityAmbientMethods } from './sim/cityAmbient.js';
 import { environmentAndFogMethods } from './sim/environmentAndFog.js';
@@ -860,6 +870,7 @@ export interface SimMap {
   initialCrystals: Array<{ tx: number; tz: number; amount: number; variant?: number }>;
   seepNodes: CrystalSeepNode[];
   geoVents?: Array<Record<string, unknown>>;
+  coverFields?: CoverField[];
   terrainFeatures?: Record<string, unknown>;
   mapTheme?: MapTheme;
   forceNight?: boolean;

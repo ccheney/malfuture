@@ -277,9 +277,10 @@ void main() {
   int decalRadCode = (dAByte >> 3) & 3;
   int decalStainOverlay = (dAByte >> 5) & 3;
   float decalWetPad = float((dAByte >> 7) & 1);
+  bool hasCoverOutline = (decalId == 0 && decalHueId == 6);
   vec3 decalGlow = vec3(0.0);
 
-  if ((decalId > 0 || decalStainOverlay > 0) && waterMask < 0.72) {
+  if ((decalId > 0 || hasCoverOutline || decalStainOverlay > 0) && waterMask < 0.72) {
     float decDx = (decalRaw.g - 0.5) * 32.0;
     float decDz = (decalRaw.b - 0.5) * 32.0;
     vec2 decCenter = decalTexCenter - vec2(decDx, decDz);
@@ -311,7 +312,7 @@ void main() {
       }
     }
 
-    if (decalId > 0 && inBounds > 0.5 && !(decalId >= 4 && decalId <= 6 && decalStainOverlay > 0)) {
+    if ((decalId > 0 || hasCoverOutline) && inBounds > 0.5 && !(decalId >= 4 && decalId <= 6 && decalStainOverlay > 0)) {
       vec2 sampleLocal = localUv;
       if (decalId == 7) {
         sampleLocal = vec2(fract(localPos.y * 0.28), clamp(localPos.x / (decRad * 1.5) + 0.5, 0.05, 0.95));
@@ -328,10 +329,19 @@ void main() {
       else if (decalHueId == 6) decalTint = vec3(0.27, 0.92, 1.00);
       else if (decalHueId == 7) decalTint = vec3(0.42, 0.31, 0.23);
 
-      float paintW = atlasSample.r * dryMask * 0.86;
-      float inkW = atlasSample.g * dryMask * 0.52;
-      landAlbedo = mix(landAlbedo, decalTint, paintW);
-      landAlbedo = mix(landAlbedo, uInkColor * 1.25, inkW);
+      if (hasCoverOutline) {
+        // Cover ring: dark ink edge first, cyan core on top, faint glow so it reads under lit kits and at night
+        float coverInkW = atlasSample.g * dryMask * 0.62;
+        float coverPaintW = atlasSample.r * dryMask * 0.72;
+        landAlbedo = mix(landAlbedo, uInkColor * 0.6, coverInkW);
+        landAlbedo = mix(landAlbedo, decalTint, coverPaintW);
+        decalGlow += decalTint * (atlasSample.r * dryMask * (0.08 + uWeatherNight * 0.22));
+      } else {
+        float paintW = atlasSample.r * dryMask * 0.86;
+        float inkW = atlasSample.g * dryMask * 0.52;
+        landAlbedo = mix(landAlbedo, decalTint, paintW);
+        landAlbedo = mix(landAlbedo, uInkColor * 1.25, inkW);
+      }
       decalGlow += decalTint * decalGlowWeight(decalId, atlasSample.r * dryMask, uWeatherNight);
     }
   }
