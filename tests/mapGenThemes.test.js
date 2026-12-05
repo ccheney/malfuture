@@ -419,6 +419,22 @@ test('Phase 3 (#77): an unmet power need leaves every prop of the site dead and 
   assert.equal(map.ambientEmitters.length, 0, 'a dead site adds no emitter');
 });
 
+// Review item 2: a theme moves and dresses resources but does not change what they are worth. Every
+// contested salvage yard on every preset holds 3,200 Alloy and every starter deposit 1,400, as on master.
+test('Phase 3 (#79): every contested salvage yard on every preset holds the same reserve', () => {
+  const failures = [];
+  for (const { mapId, map } of presets()) {
+    const fields = map.scrapFields || [];
+    const contested = fields.filter((f) => !f.isStarter);
+    if (contested.length < 4) failures.push(`${mapId}: ${contested.length} contested yards`);
+    for (const f of fields) {
+      const want = f.isStarter ? 1400 : 3200;
+      if (f.maxAmount !== want) failures.push(`${mapId}: yard ${f.id} holds ${f.maxAmount}, not ${want}`);
+    }
+  }
+  assert.deepEqual(failures, [], `salvage reserves:\n${failures.join('\n')}`);
+});
+
 // #66: the crashed ship's hulk parts are wreckage drawn at 1.0x with no building glow, and each blocks
 // the 3x3 tiles its hull covers instead of one tile.
 test('Phase 3 (#66, #76): crashed hulk parts are non-building props that block the tiles their hull covers', () => {
