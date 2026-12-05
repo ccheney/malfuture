@@ -1250,3 +1250,209 @@ test('#97: shader animations (UV scroll, scanline wipe, flipbook) cost 0 repaint
     globalThis.OffscreenCanvas = prevOffscreen;
   }
 });
+
+// ---- Searchlights: variety, fog-respecting targets and perf tier budget ----
+
+function searchlightProps(count) {
+  const props = [];
+  for (let i = 0; i < count; i++) {
+    const type = i % 3 === 0 ? 'searchlightWatchtower' : i % 3 === 1 ? 'gantryCrane' : 'harborBeaconLighthouse';
+    props.push({ id: 100 + i, type, x: (i % 8) * 40 + 10, z: Math.floor(i / 8) * 40 + 10, y: 0, yaw: 0 });
+  }
+  return props;
+}
+
+function searchlightStepInput(overrides) {
+  return {
+    props: [],
+    units: [],
+    dt: 1 / 60,
+    alpha: 1,
+    level: 0,
+    night: 1,
+    camX: 0,
+    camZ: 0,
+    bounds: null,
+    isExplored: () => true,
+    isVisible: () => true,
+    canTrack: () => true,
+    sampleHeight: () => 0,
+    ...overrides,
+  };
+}
+
+test('Searchlights: each light gets deterministic variety from a hash, within the documented ranges', async () => {
+  const { SEARCHLIGHT_SWEEP_SPECS, SEARCHLIGHT_TINTS, searchlightVariety, searchlightHash } =
+    await import('../src/engine/render/searchlights.js');
+  const props = searchlightProps(48);
+  const varieties = props.map((p) => {
+    const spec = SEARCHLIGHT_SWEEP_SPECS[p.type];
+    const a = searchlightVariety(p, spec, p.x, p.z);
+    const b = searchlightVariety({ ...p }, spec, p.x, p.z);
+    assert.deepEqual(a, b, 'same prop and position must give the same variety');
+    assert.equal(searchlightHash(p, p.x, p.z), searchlightHash({ ...p }, p.x, p.z));
+    assert.ok(a.speedMul >= 0.6 && a.speedMul <= 1.5, `speedMul ${a.speedMul}`);
+    assert.ok(a.phase >= 0 && a.phase < Math.PI * 2, `phase ${a.phase}`);
+    assert.ok(a.arcMul >= 0.6 && a.arcMul <= 1.35, `arcMul ${a.arcMul}`);
+    assert.ok(a.intensity >= 0.7 && a.intensity <= 1.3, `intensity ${a.intensity}`);
+    assert.ok(a.widthMul >= 0.8 && a.widthMul <= 1.25, `widthMul ${a.widthMul}`);
+    assert.ok(a.dust >= 0.3 && a.dust <= 1.0, `dust ${a.dust}`);
+    assert.ok(a.turnRate >= 1.2 && a.turnRate <= 2.2, `turnRate ${a.turnRate}`);
+    assert.ok(a.flickerDepth >= 0.02 && a.flickerDepth <= 0.08, `flickerDepth ${a.flickerDepth}`);
+    assert.ok(SEARCHLIGHT_TINTS[a.tint], `tint ${a.tint}`);
+    for (const c of a.color) assert.ok(c > 0.3 && c <= 1.0, `colour channel ${c}`);
+    if (p.type === 'harborBeaconLighthouse') {
+      assert.equal(a.tracker, false, 'lighthouses never track units');
+      assert.notEqual(a.tint, 'sodium');
+    }
+    return a;
+  });
+  // Lights differ from each other: speeds, phases and tints spread, and some (not all) track.
+  const speeds = new Set(varieties.map((v) => v.speedMul.toFixed(3)));
+  const phases = new Set(varieties.map((v) => v.phase.toFixed(3)));
+  assert.ok(speeds.size >= 40, `speeds vary (${speeds.size} distinct)`);
+  assert.ok(phases.size >= 40, `phases vary (${phases.size} distinct)`);
+  assert.ok(new Set(varieties.map((v) => v.tint)).size >= 3, 'all three colour temperatures appear');
+  const trackers = varieties.filter((v) => v.tracker).length;
+  assert.ok(trackers > 0 && trackers < varieties.length, `some lights track (${trackers}/${varieties.length})`);
+  // Moving the same prop changes its variety.
+  const p0 = props[0];
+  const spec0 = SEARCHLIGHT_SWEEP_SPECS[p0.type];
+  assert.notDeepEqual(searchlightVariety(p0, spec0, p0.x, p0.z), searchlightVariety(p0, spec0, p0.x + 7, p0.z));
+  // The controller module never reaches for unseeded randomness or wall-clock time.
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../src/engine/render/searchlights.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /Math\.random\(|Date\.now\(|performance\.now\(/);
+});
+
+test('Searchlights: the perf tier budget scales down and adds no light or dust at the lowest tiers', async () => {
+  const { searchlightBudget, SearchlightController } = await import('../src/engine/render/searchlights.js');
+  const levels = [0, 1, 2, 3, 4].map((l) => searchlightBudget(l));
+  for (let i = 1; i < levels.length; i++) {
+    assert.ok(levels[i].maxTracking <= levels[i - 1].maxTracking);
+    assert.ok(levels[i].motesPerBeam <= levels[i - 1].motesPerBeam);
+    assert.ok(levels[i].maxPoolLights <= levels[i - 1].maxPoolLights);
+  }
+  assert.deepEqual(searchlightBudget(0), { maxTracking: 4, motesPerBeam: 6, maxPoolLights: 3 });
+  for (const l of [3, 4]) {
+    assert.equal(searchlightBudget(l).maxPoolLights, 0, `L${l} adds no point light`);
+    assert.equal(searchlightBudget(l).motesPerBeam, 0, `L${l} draws no dust`);
+  }
+  assert.equal(searchlightBudget(4).maxTracking, 0);
+  assert.deepEqual(searchlightBudget(undefined), searchlightBudget(0));
+  assert.deepEqual(searchlightBudget(9), searchlightBudget(4));
+
+  // A controller with many visible lights respects the cap at every level.
+  const props = searchlightProps(24);
+  const units = props.map((p, i) => ({ id: i + 1, x: p.x + 3, z: p.z + 2, hp: 50, team: 0 }));
+  for (let level = 0; level <= 4; level++) {
+    const ctl = new SearchlightController();
+    for (let f = 0; f < 4; f++) ctl.step(searchlightStepInput({ props, units, level }));
+    const b = searchlightBudget(level);
+    assert.ok(ctl.beams.length > 10, 'beams still draw at every level');
+    assert.ok(ctl.poolLights.length <= b.maxPoolLights, `L${level} pools ${ctl.poolLights.length}`);
+    assert.ok(ctl.beams.filter((bm) => bm.tracking).length <= b.maxTracking, `L${level} trackers`);
+    for (const bm of ctl.beams) assert.ok(bm.motes <= b.motesPerBeam);
+    if (level <= 1) assert.equal(ctl.poolLights.length, b.maxPoolLights, `L${level} uses its pool budget`);
+  }
+});
+
+test('Searchlights: lights only pick targets the local team can see and never point at hidden enemies', async () => {
+  const { pickSearchlightTarget } = await import('../src/engine/render/searchlights.js');
+  const hiddenEnemy = { id: 1, x: 2, z: 0, hp: 40, team: 1, hidden: true };
+  const visibleEnemy = { id: 2, x: 6, z: 0, hp: 40, team: 1 };
+  const friendly = { id: 3, x: 0, z: 8, hp: 40, team: 0 };
+  const garrisoned = { id: 4, x: 1, z: 1, hp: 40, team: 0, garrisonedIn: 77 };
+  const dead = { id: 5, x: 1, z: 0, hp: 0, team: 0 };
+  const canTrack = (u) => !u.hidden;
+  // The hidden enemy is nearest but must be skipped; so are garrisoned and dead units.
+  const pick = pickSearchlightTarget(0, 0, 10, [hiddenEnemy, garrisoned, dead, visibleEnemy, friendly], 1, canTrack);
+  assert.equal(pick?.unit.id, 2);
+  assert.equal(pickSearchlightTarget(0, 0, 10, [hiddenEnemy], 1, canTrack), null);
+  // Only a friendly in range: picked.
+  assert.equal(pickSearchlightTarget(0, 0, 10, [hiddenEnemy, friendly], 1, canTrack)?.unit.id, 3);
+  // Out of range: nothing.
+  assert.equal(pickSearchlightTarget(0, 0, 5, [friendly], 1, canTrack), null);
+  // Hysteresis: the current target is kept a little past range, a new one is not picked there.
+  const drifting = { id: 9, x: 11.5, z: 0, hp: 40, team: 0 };
+  assert.equal(pickSearchlightTarget(0, 0, 10, [drifting], 1, canTrack, 9)?.unit.id, 9);
+  assert.equal(pickSearchlightTarget(0, 0, 10, [drifting], 1, canTrack, null), null);
+  // A current target that becomes hidden is dropped at once.
+  const nowHidden = { ...visibleEnemy, hidden: true };
+  assert.equal(pickSearchlightTarget(0, 0, 10, [nowHidden], 1, canTrack, 2), null);
+  // Positions interpolate by alpha.
+  const moving = { id: 10, prevX: 0, prevZ: 0, x: 4, z: 0, hp: 10 };
+  assert.equal(pickSearchlightTarget(0, 0, 10, [moving], 0.5, () => true)?.x, 2);
+});
+
+test('Searchlights: a tracking light follows a visible unit, holds, then resumes sweeping; pause freezes it', async () => {
+  const { SearchlightController, SEARCHLIGHT_HOLD_SECONDS, SEARCHLIGHT_SWEEP_SPECS, searchlightVariety } =
+    await import('../src/engine/render/searchlights.js');
+  // Find a watchtower placement whose hashed variety tracks.
+  let prop = null;
+  for (let i = 0; i < 64 && !prop; i++) {
+    const p = { id: 500 + i, type: 'searchlightWatchtower', x: 20, z: 20, y: 0, yaw: 0 };
+    if (searchlightVariety(p, SEARCHLIGHT_SWEEP_SPECS[p.type], p.x, p.z).tracker) prop = p;
+  }
+  assert.ok(prop, 'a tracking watchtower exists');
+  const unit = { id: 7, x: 20, z: 28, hp: 30, team: 1 };
+  const towardUnit = Math.atan2(8, 0);
+  const angDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  let visible = true;
+  const ctl = new SearchlightController();
+  // The renderer passes the same static prop list every frame; a new list rebuilds the lights.
+  const props = [prop];
+  const units = [unit];
+  const input = (dt) => searchlightStepInput({ props, units, dt, canTrack: () => visible, isVisible: () => true });
+
+  for (let f = 0; f < 240; f++) ctl.step(input(1 / 60));
+  assert.equal(ctl.beams.length, 1);
+  assert.equal(ctl.beams[0].tracking, true);
+  assert.ok(angDiff(ctl.beams[0].angle, towardUnit) < 0.05, 'beam points at the unit');
+  assert.ok(Math.abs(Math.hypot(ctl.beams[0].endX - 20, ctl.beams[0].endZ - 20) - 8) < 0.5, 'beam reaches the unit');
+  assert.equal(ctl.poolLights.length, 1, 'the tracked pool lights the ground');
+
+  // Paused: dt = 0 freezes the clock and the aim.
+  const clock = ctl.clock;
+  const frozen = ctl.beams[0].angle;
+  for (let f = 0; f < 30; f++) ctl.step(input(0));
+  assert.equal(ctl.clock, clock);
+  assert.equal(ctl.beams[0].angle, frozen);
+
+  // The unit slips into fog: the light holds its aim for the hold time ...
+  visible = false;
+  for (let f = 0; f < Math.floor(SEARCHLIGHT_HOLD_SECONDS * 60) - 6; f++) ctl.step(input(1 / 60));
+  assert.equal(ctl.beams[0].tracking, false, 'never follows a unit the local team cannot see');
+  assert.ok(angDiff(ctl.beams[0].angle, frozen) < 1e-6, 'holds its last aim');
+  // ... then eases back onto its sweep and locks to it.
+  for (let f = 0; f < 600; f++) ctl.step(input(1 / 60));
+  const entry = ctl.entries[0];
+  assert.equal(entry.locked, true, 'resumed sweeping');
+  const a1 = ctl.beams[0].angle;
+  for (let f = 0; f < 30; f++) ctl.step(input(1 / 60));
+  assert.ok(angDiff(ctl.beams[0].angle, a1) > 0.01, 'the beam moves again');
+});
+
+test('Searchlights: pools only light visible ground, unexplored lamps stay dark, and the gather adds pools', async () => {
+  const { SearchlightController } = await import('../src/engine/render/searchlights.js');
+  const props = searchlightProps(6);
+  const ctl = new SearchlightController();
+  ctl.step(searchlightStepInput({ props, isVisible: () => false }));
+  assert.ok(ctl.beams.length > 0);
+  assert.equal(ctl.poolLights.length, 0, 'no pool light in fogged ground');
+  ctl.step(searchlightStepInput({ props, isExplored: () => false }));
+  assert.equal(ctl.beams.length, 0, 'lamps on unexplored tiles are not drawn');
+  ctl.step(searchlightStepInput({ props, night: 0 }));
+  const dayPool = ctl.poolLights[0].intensity;
+  ctl.step(searchlightStepInput({ props, night: 1, dt: 0 }));
+  assert.ok(ctl.poolLights[0].intensity > dayPool * 1.5, 'pools are brighter at night');
+
+  // The point-light gather adds the controller's pools.
+  const fs = await import('node:fs');
+  const lighting = fs.readFileSync(new URL('../src/engine/render/lighting.ts', import.meta.url), 'utf8');
+  assert.match(lighting, /_searchlights\?\.poolLights/);
+  const renderer = fs.readFileSync(new URL('../src/engine/renderer.ts', import.meta.url), 'utf8');
+  const stepAt = renderer.indexOf('this._stepSearchlights(');
+  const gatherAt = renderer.indexOf('this._gatherPointLights(');
+  assert.ok(stepAt > 0 && stepAt < gatherAt, 'searchlights step before the point-light gather');
+});
