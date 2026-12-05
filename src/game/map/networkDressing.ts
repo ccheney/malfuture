@@ -163,6 +163,7 @@ function tryPlaceDressingProp(
   options: {
     minSpawnDist?: number;
     allowNearBridge?: boolean;
+    allowOnBridgeDeck?: boolean;
     allowOnLane?: boolean;
     jitter?: number;
     minPeerDist?: number;
@@ -501,7 +502,7 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
   const gridSize = map.size || DEFAULT_GRID_SIZE;
   const graph = map.worldGraph;
 
-  // 1. Bridgehead Abutments, Suspension Pylons & Channel Pier Columns (bridges + dry-ground viaducts)
+  // 1. Bridgehead Abutments, Suspension Pylons, Channel Pier Columns, Viaducts & Causeways (#52, #71)
   const bridges = [
     ...(Array.isArray(map.bridges) ? map.bridges : []),
     ...(Array.isArray(map.viaducts) ? map.viaducts : []),
@@ -517,6 +518,117 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
     const [fx, fz] = hasAxis ? unitDir(bx - ax, bz - az) : yawToDir(yaw);
     const px = fz;
     const pz = -fx;
+    const mx = (ax + bx) * 0.5;
+    const mz = (az + bz) * 0.5;
+    const p1x = ax + (bx - ax) * 0.35;
+    const p1z = az + (bz - az) * 0.35;
+    const p2x = ax + (bx - ax) * 0.65;
+    const p2z = az + (bz - az) * 0.65;
+
+    if (br.kind === 'viaduct') {
+      for (const [dx, dz] of [
+        [mx, mz],
+        [p1x, p1z],
+        [p2x, p2z],
+      ]) {
+        tryPlaceDressingProp(ctx, 'viaductDeck', dx, dz, 'asphalt_overhead', 0.98, 1.04, yaw, {
+          minSpawnDist: 10.0,
+          allowNearBridge: true,
+          allowOnBridgeDeck: true,
+          minPeerDist: 2.8,
+          jitter: 0,
+          stage: 'highway_dressing',
+        });
+      }
+      for (const [sx, sz] of [
+        [mx + px * 2.4, mz + pz * 2.4],
+        [mx - px * 2.4, mz - pz * 2.4],
+        [p1x + px * 2.4, p1z + pz * 2.4],
+        [p2x - px * 2.4, p2z - pz * 2.4],
+      ]) {
+        if (
+          !tryPlaceDressingProp(ctx, 'viaductPier', sx, sz, 'bank', 0.96, 1.08, yaw, {
+            minSpawnDist: 10.0,
+            allowNearBridge: true,
+            minPeerDist: 3.5,
+            stage: 'highway_dressing',
+          })
+        ) {
+          tryPlaceDressingProp(ctx, 'viaductPier', sx, sz, 'water_or_seep', 0.96, 1.08, yaw, {
+            minSpawnDist: 10.0,
+            allowNearBridge: true,
+            minPeerDist: 3.5,
+            stage: 'highway_dressing',
+          });
+        }
+      }
+      for (const [rx, rz] of [
+        [ax - fx * 1.5, az - fz * 1.5],
+        [bx + fx * 1.5, bz + fz * 1.5],
+      ]) {
+        tryPlaceDressingProp(ctx, 'interchangeRamp', rx, rz, 'asphalt_overhead', 0.96, 1.04, yaw, {
+          minSpawnDist: 10.0,
+          allowNearBridge: true,
+          allowOnBridgeDeck: true,
+          minPeerDist: 4.0,
+          jitter: 0,
+          stage: 'highway_dressing',
+        });
+      }
+      for (const [ex, ez, dir] of [
+        [ax, az, -1],
+        [bx, bz, 1],
+      ]) {
+        for (const side of [1, -1]) {
+          tryPlaceDressingProp(
+            ctx,
+            'reflectorPostRow',
+            ex + px * side * 2.1 + fx * dir * 1.5,
+            ez + pz * side * 2.1 + fz * dir * 1.5,
+            'land',
+            0.96,
+            1.04,
+            yaw,
+            {
+              minSpawnDist: 10.0,
+              allowNearBridge: true,
+              minPeerDist: 3.5,
+              stage: 'highway_dressing',
+            }
+          );
+        }
+      }
+      continue;
+    }
+
+    if (br.kind === 'causeway') {
+      for (const [cx, cz] of [
+        [mx, mz],
+        [p1x, p1z],
+        [p2x, p2z],
+      ]) {
+        if (
+          !tryPlaceDressingProp(ctx, 'causewayCulvert', cx, cz, 'asphalt_overhead', 0.98, 1.04, yaw, {
+            minSpawnDist: 10.0,
+            allowNearBridge: true,
+            allowOnBridgeDeck: true,
+            minPeerDist: 3.5,
+            jitter: 0,
+            stage: 'highway_dressing',
+          })
+        ) {
+          tryPlaceDressingProp(ctx, 'causewayCulvert', cx, cz, 'water_or_seep', 0.98, 1.04, yaw, {
+            minSpawnDist: 10.0,
+            allowNearBridge: true,
+            allowOnBridgeDeck: true,
+            minPeerDist: 3.5,
+            jitter: 0,
+            stage: 'highway_dressing',
+          });
+        }
+      }
+    }
+
     for (const [ex, ez, dir] of [
       [ax, az, -1],
       [bx, bz, 1],
@@ -548,15 +660,27 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
           }
           if (placedAbutment) break;
         }
+        tryPlaceDressingProp(
+          ctx,
+          'reflectorPostRow',
+          ex + px * side * 2.1 + fx * dir * 2.5,
+          ez + pz * side * 2.1 + fz * dir * 2.5,
+          'land',
+          0.95,
+          1.05,
+          yaw,
+          {
+            minSpawnDist: 10.0,
+            allowNearBridge: true,
+            minPeerDist: 4.0,
+            stage: 'highway_dressing',
+          }
+        );
       }
     }
 
-    const mx = (ax + bx) * 0.5;
-    const mz = (az + bz) * 0.5;
-    const p1x = ax + (bx - ax) * 0.35;
-    const p1z = az + (bz - az) * 0.35;
-    const p2x = ax + (bx - ax) * 0.65;
-    const p2z = az + (bz - az) * 0.65;
+    if (br.kind === 'causeway') continue;
+
     for (const [sx, sz] of [
       [p1x + px * 2.5, p1z + pz * 2.5],
       [p2x - px * 2.5, p2z - pz * 2.5],
@@ -664,11 +788,12 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
   let soundWallCount = 0;
   let signMastCount = 0;
   let barrierCount = 0;
+  let reflectorCount = 0;
   for (let i = 0; i < hwShoulderSamples.length && map.props.length < ctx.maxPropCap; i++) {
     const [tx, tz, yaw] = hwShoulderSamples[i];
     if (districtTileIndex[tz * gridSize + tx] >= 0) continue;
     const roll = rng.next();
-    if (lightCount < 32 && roll < 0.34) {
+    if (lightCount < 32 && roll < 0.3) {
       if (
         tryPlaceDressingProp(ctx, 'highwayLightPylon', tx, tz, 'land', 0.96, 1.1, yaw + Math.PI * 0.5, {
           minPeerDist: 14.0,
@@ -677,7 +802,7 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       ) {
         lightCount++;
       }
-    } else if (guardrailCount < 22 && roll < 0.54) {
+    } else if (guardrailCount < 22 && roll < 0.48) {
       if (
         tryPlaceDressingProp(ctx, 'roadsideGuardrail', tx, tz, 'land', 0.95, 1.08, yaw, {
           minPeerDist: 12.0,
@@ -686,7 +811,16 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       ) {
         guardrailCount++;
       }
-    } else if (soundWallCount < 16 && roll < 0.7) {
+    } else if (reflectorCount < 14 && roll < 0.62) {
+      if (
+        tryPlaceDressingProp(ctx, 'reflectorPostRow', tx, tz, 'land', 0.95, 1.05, yaw, {
+          minPeerDist: 14.0,
+          stage: 'highway_dressing',
+        })
+      ) {
+        reflectorCount++;
+      }
+    } else if (soundWallCount < 16 && roll < 0.76) {
       if (
         tryPlaceDressingProp(ctx, 'highwaySoundWall', tx, tz, 'land', 0.96, 1.1, yaw, {
           minPeerDist: 15.0,
@@ -695,7 +829,7 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       ) {
         soundWallCount++;
       }
-    } else if (signMastCount < 14 && roll < 0.85) {
+    } else if (signMastCount < 14 && roll < 0.88) {
       if (
         tryPlaceDressingProp(ctx, 'cantileverSignMast', tx, tz, 'land', 0.98, 1.12, yaw, {
           minPeerDist: 22.0,
@@ -718,6 +852,7 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
 
   let gantryCount = 0;
   let lanternCount = 0;
+  let rampCount = 0;
   for (let i = 0; i < hwOverheadSamples.length && map.props.length < ctx.maxPropCap; i++) {
     const [tx, tz, yaw] = hwOverheadSamples[i];
     if (gantryCount < 10) {
@@ -737,6 +872,16 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
         })
       ) {
         lanternCount++;
+      }
+    } else if (rampCount < 4) {
+      if (
+        tryPlaceDressingProp(ctx, 'interchangeRamp', tx, tz, 'asphalt_overhead', 0.98, 1.04, yaw, {
+          minPeerDist: 28.0,
+          jitter: 0,
+          stage: 'highway_dressing',
+        })
+      ) {
+        rampCount++;
       }
     }
   }

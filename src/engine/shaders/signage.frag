@@ -22,7 +22,8 @@ void main() {
   if (fogMasks.x < 0.008) discard;
 
   float glitch = clamp(vFlags.x, 0.0, 1.0);
-  float emBoost = max(0.25, vFlags.y);
+  // An emissive of exactly 0 is a dead mount (#77): it writes nothing to the emissive target.
+  float emBoost = vFlags.y <= 0.0 ? 0.0 : max(0.25, vFlags.y);
   float seed = vFlags.z;
 
   vec2 uv = vUv;

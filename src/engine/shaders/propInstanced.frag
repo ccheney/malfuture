@@ -27,6 +27,7 @@ void main() {
   if (fogMasks.x < 0.008) discard;
 
   float seedRand = vSeedRand;
+  bool isDead = vStyleIdx > 9.5;
   vec3 baseColor = vColor;
   vec3 pNeonA = vNeonA;
   vec3 pNeonB = vNeonB;
@@ -67,10 +68,10 @@ void main() {
       float lobbyBonus = vLocalPos.y < 0.85 ? 0.18 : 0.0;
       float occThresh = clamp(mix(0.36, 0.70, uWeatherNight) + lobbyBonus, 0.0, 0.90);
 
-      // Subtle slow room-switch toggle on only ~4% of occupied rooms (zero strobe)
+      // Subtle slow room-switch toggle on only ~4% of occupied rooms (zero strobe); dead props stay dark
       float isToggleRoom = step(0.955, fract(cellHash * 17.3));
       float switchWave = smoothstep(0.35, 0.58, sin(uTime * 0.22 + cellHash * 41.0));
-      float isLit = cellHash < occThresh ? (1.0 - isToggleRoom * 0.85 * switchWave) : 0.0;
+      float isLit = isDead ? 0.0 : (cellHash < occThresh ? (1.0 - isToggleRoom * 0.85 * switchWave) : 0.0);
 
       // Realistic cyberpunk interior tones + ~22% district neon accent rooms
       vec3 warmGold = vec3(1.00, 0.76, 0.38);
@@ -86,11 +87,13 @@ void main() {
 
       // Subtle top-down blind shade inside lit glass vs dark tinted unlit glass
       float paneGrad = mix(0.76, 1.08, fUv.y);
-      vec3 darkGlass = uInkColor * 1.15 + vec3(0.04, 0.07, 0.11);
+      vec3 darkGlass = isDead
+        ? (uInkColor * 1.05 + vec3(0.025, 0.03, 0.038))
+        : (uInkColor * 1.15 + vec3(0.04, 0.07, 0.11));
       baseColor = mix(darkGlass, roomCol * paneGrad, isLit);
       windowMask = isLit;
       float wInt = mix(0.45, 1.18, uWeatherNight) * (0.85 + 0.30 * fract(cellHash * 3.9));
-      windowGlow = roomCol * paneGrad * (isLit * wInt);
+      windowGlow = isDead ? vec3(0.0) : roomCol * paneGrad * (isLit * wInt);
     }
   }
 
@@ -102,6 +105,17 @@ void main() {
   } else if (vFlags.x < 0.15 && vStyleIdx < -0.5) {
     // Natural foliage & rock tonal variety across 400+ instanced trees/bushes/rocks
     baseColor *= mix(0.89, 1.11, seedRand);
+  }
+
+  // Dead/abandoned style: desaturate, fracture-weather, and add base soot across hull, trim, and unstyled props
+  if (isDead) {
+    float deadLuma = dot(baseColor, vec3(0.299, 0.587, 0.114));
+    baseColor = mix(baseColor, vec3(deadLuma), 0.55);
+    vec3 grimeSample = texture(uPanelInkTex, vWorldPos.xz * 0.14 + vec2(vLocalPos.y * 0.18, vSeed * 0.13)).rgb;
+    float crackMask = mix(0.78, 1.0, grimeSample.g);
+    float grimePatch = mix(0.84, 1.0, grimeSample.b);
+    float baseSoot = 1.0 - clamp(1.0 - vLocalPos.y * 0.28, 0.0, 1.0) * 0.18;
+    baseColor *= crackMask * grimePatch * baseSoot * 0.86;
   }
 
   // Snow accumulation on rooftops, trees & rocks + rain wetness
@@ -117,16 +131,17 @@ void main() {
   }
 
   float unusedShadow;
-  vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks, unusedShadow);
+  float specWeight = isDead ? vFlags.y * 0.30 : vFlags.y;
+  vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, specWeight, fogMasks, unusedShadow);
   if (uWeatherLightning > 0.01) {
     litColor += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.16 * fogMasks.x);
   }
 
-  vec3 emissiveColor = windowGlow;
-  if (windowMask > 0.1) {
+  vec3 emissiveColor = isDead ? vec3(0.0) : windowGlow;
+  if (!isDead && windowMask > 0.1) {
     litColor = mix(litColor, min(windowGlow * 1.12, vec3(1.0)), 0.78);
   }
-  if (vFlags.x > 0.1) {
+  if (!isDead && vFlags.x > 0.1) {
     // Mostly rock-steady cyberpunk neon; ~8% of signs exhibit a subtle ballast dip every ~7-15s
     float signHash = fract(vSeed * 13.7 + floor(vLocalPos.y * 1.1 + 0.5) * 2.9);
     float steadyHum = 0.96 + 0.04 * sin(uTime * 1.6 + vSeed * 23.0);
@@ -142,7 +157,9 @@ void main() {
 
   float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
   vec3 outGlow = emissiveColor * fogVis;
-  litColor = mix(litColor, outGlow, clamp(vFlags.x * 0.35, 0.0, 0.45) * fogVis);
+  if (!isDead) {
+    litColor = mix(litColor, outGlow, clamp(vFlags.x * 0.35, 0.0, 0.45) * fogVis);
+  }
   vec3 cloudEmissive = vec3(0.0);
   vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
   litColor = mix(fogCloudCol, litColor, fogMasks.x);
@@ -163,5 +180,5 @@ void main() {
 
   outColor = vec4(litColor, 1.0);
   outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId * fogIdFade);
-  outEmissive = vec4(outGlow, 0.0);
+  outEmissive = isDead ? vec4(0.0) : vec4(outGlow, 0.0);
 }

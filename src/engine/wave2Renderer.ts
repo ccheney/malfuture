@@ -22,6 +22,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, Mat4 } from './math.js';
 import { PALETTE, getTeamColor, hexToRgb } from '../assets/palette.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { BIOME as MAP_BIOME } from '../game/mapGen.js';
+import { isDeadPropColorStyle } from './render/programsAndBuffers.js';
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
@@ -1347,7 +1348,7 @@ export class Wave2Renderer {
     const poles: Array<{ x: number; y: number; z: number }> = [];
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
-      if (!p) continue;
+      if (!p || isDeadPropColorStyle(p.colorStyle)) continue;
       const t = String(p.type || '');
       const isAnchor =
         t.includes('Tower') ||
@@ -3286,7 +3287,7 @@ export class Wave2Renderer {
 
     for (let i = 0; i < this._lighthouseProps.length; i++) {
       const p = this._lighthouseProps[i];
-      if (!p || p.state === 'destroyed') continue;
+      if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
       const px = p.x ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
       const pz = p.z ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
       if (!inBounds(px, pz, 28.0) || !this._isExplored(sim, px, pz)) continue;

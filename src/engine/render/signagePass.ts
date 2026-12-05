@@ -8,12 +8,14 @@
 
 import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE, getTeamColor } from '../../assets/palette.js';
+import { WAVE7_SIGNAGE_MOUNTS } from '../../assets/cityPropsWave7.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { getAtlasSlotUv, getHqSlotIndex, SIGNAGE_SLOTS_BY_KIND } from '../htmlSignageAtlas.js';
 import {
   getFactionColors,
   isCityBuildingProp,
+  isDeadPropColorStyle,
   type CameraLike,
   type CullBounds,
   type DynamicBufferLike,
@@ -38,6 +40,7 @@ export interface SignageMount {
   h: number;
   yaw?: number;
   slotType: string;
+  dead?: boolean;
 }
 
 export interface SignageQuad {
@@ -228,7 +231,14 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   vendingKioskRow: [{ x: 0, y: 1.15, z: 0.58, w: 1.85, h: 0.32, yaw: 0, slotType: 'marquee' }],
   harborBeaconLighthouse: [{ x: 0, y: 3.7, z: 0.62, w: 1.1, h: 0.44, yaw: 0, slotType: 'harbor' }],
   tunnelPortalArch: [{ x: 0, y: 2.8, z: 0.92, w: 2.6, h: 0.52, yaw: 0, slotType: 'tunnel' }],
+  bridgeSuspensionPylon: [{ x: 0, y: 4.16, z: 0.28, w: 1.24, h: 0.22, yaw: 0, slotType: 'highway' }],
   sectorEdgeBlastPortal: [{ x: 0, y: 3.25, z: 0.88, w: 2.85, h: 0.58, yaw: 0, slotType: 'portal' }],
+
+  // Wave 7 Crossing Hardware crossing-plate mounts (#71)
+  viaductPier: [{ x: 0, y: 1.5, z: 0.44, w: 0.58, h: 0.26, yaw: 0, slotType: 'highway' }],
+  viaductDeck: [{ x: 1.79, y: 0.3, z: 0, w: 1.24, h: 0.24, yaw: Math.PI * 0.5, slotType: 'highway' }],
+  roofedTunnelPortal: [{ x: 0, y: 2.22, z: 1.17, w: 2.04, h: 0.28, yaw: 0, slotType: 'tunnel' }],
+  causewayCulvert: [{ x: 1.9, y: 0.92, z: 0, w: 0.86, h: 0.24, yaw: Math.PI * 0.5, slotType: 'highway' }],
 
   // Hazard perimeter & substation/transformer mounts (sq_hazard slot 10, bldg_power slot 22).
   // `hazard` mounts only show near a geo vent or cryo leak (see resolvePropSignageMounts).
@@ -240,6 +250,15 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   concreteRetainingWall: [{ x: 0, y: 1.08, z: 0.055, w: 0.52, h: 0.52, yaw: 0, slotType: 'hazard' }],
   pipelineJunctionValve: [{ x: -0.36, y: 0.82, z: 0.545, w: 0.48, h: 0.48, yaw: 0, slotType: 'hazard' }],
   pipelineSegmentRun: [{ x: 0, y: 0.68, z: 0.635, w: 0.44, h: 0.44, yaw: 0, slotType: 'hazard' }],
+  ...WAVE7_SIGNAGE_MOUNTS,
+
+  // Wave 7 Ruins & Megastructure dead/unlit sign mounts (#70)
+  deadBillboardFrame: [{ x: 0, y: 2.07, z: 0.1, w: 2.18, h: 0.96, yaw: 0, slotType: 'wide', dead: true }],
+  signBoneyardHeap: [{ x: -0.18, y: 0.82, z: -0.2, w: 1.42, h: 0.74, yaw: 0.28, slotType: 'wide', dead: true }],
+
+  // Wave 7 Settlement sign mounts (#72)
+  marketStall: [{ x: 0, y: 1.78, z: 0.82, w: 0.86, h: 0.28, yaw: 0, slotType: 'market' }],
+  shrineGate: [{ x: 0, y: 2.34, z: 0.16, w: 0.64, h: 0.22, yaw: 0, slotType: 'monument' }],
 };
 
 /**
@@ -547,7 +566,7 @@ export function collectVisibleSignageQuads({
     infCache: Map<PropInstanceLike, RgbTuple | null> | null,
     indexedMounts: SignageMount[] | null = null
   ): void => {
-    if (!p || p.state === 'destroyed') return;
+    if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) return;
     if (p.hp !== undefined && p.hp <= 0) return;
 
     const type = isExpansionEntity ? 'rail_waystation' : p.type;
@@ -646,9 +665,10 @@ export function collectVisibleSignageQuads({
         hw,
         hh,
         uv,
-        tint,
-        glitchAmt,
-        emissive: isExpansionEntity ? 1.35 : 1.25,
+        tint: mt.dead ? PALETTE.metal.gunmetal : tint,
+        // A dead mount neither glitches nor glows (#77): emissive 0 means no glow in signage.frag.
+        glitchAmt: mt.dead ? 0.0 : glitchAmt,
+        emissive: mt.dead ? 0.0 : isExpansionEntity ? 1.35 : 1.25,
         seed: (seedBase + m) * 0.13,
       });
     }

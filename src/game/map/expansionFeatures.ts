@@ -939,12 +939,86 @@ export function attachExpansionFeatures(
   }
 
   // 9. Wave 2 Environmental Hazards & Interactive Nodes (stealthParks, geoVents, cryoLeaks, streetTransformers)
+  const mapMid = MAP_SIZE * 0.5;
+  const inwardOffset = (cx: number, cz: number, radius: number): ExplicitCoordEntry => {
+    let dx = mapMid - cx;
+    let dz = mapMid - cz;
+    const mag = Math.hypot(dx, dz);
+    if (mag < 1e-3) {
+      dx = 1;
+      dz = 0;
+    } else {
+      dx /= mag;
+      dz /= mag;
+    }
+    return [
+      clamp(Math.round(cx + dx * radius), 14, MAP_SIZE - 15),
+      clamp(Math.round(cz + dz * radius), 14, MAP_SIZE - 15),
+    ];
+  };
+  const selectSymmetricPoints = <T extends { tx?: number; tz?: number; cx?: number; cz?: number }>(
+    items: readonly T[],
+    maxPick: number
+  ): T[] => {
+    if (items.length <= 1 || maxPick <= 0) return items.slice(0, maxPick);
+    const getCoord = (item: T): [number, number] => [item.tx ?? item.cx ?? mapMid, item.tz ?? item.cz ?? mapMid];
+    // Find well-mirrored opposite pairs around map center first so spawns stay balanced
+    const used = new Set<number>();
+    const out: T[] = [];
+    const pairs: Array<{ i: number; j: number; err: number; rSum: number }> = [];
+    for (let i = 0; i < items.length; i++) {
+      const [ax, az] = getCoord(items[i]);
+      for (let j = i + 1; j < items.length; j++) {
+        const [bx, bz] = getCoord(items[j]);
+        const err = Math.hypot(ax + bx - MAP_SIZE, az + bz - MAP_SIZE);
+        if (err <= 26) {
+          const rSum = Math.hypot(ax - mapMid, az - mapMid) + Math.hypot(bx - mapMid, bz - mapMid);
+          pairs.push({ i, j, err, rSum });
+        }
+      }
+    }
+    pairs.sort((a, b) => a.err - b.err || a.rSum - b.rSum || a.i - b.i);
+    for (let pi = 0; pi < pairs.length && out.length + 2 <= maxPick; pi++) {
+      const { i, j } = pairs[pi];
+      if (used.has(i) || used.has(j)) continue;
+      used.add(i);
+      used.add(j);
+      out.push(items[i], items[j]);
+    }
+    if (out.length < maxPick) {
+      const rest = items
+        .map((item, idx) => {
+          const [x, z] = getCoord(item);
+          return { item, idx, cDist: Math.hypot(x - mapMid, z - mapMid) };
+        })
+        .filter((e) => !used.has(e.idx) && (e.cDist <= 22 || out.length === 0))
+        .sort((a, b) => a.cDist - b.cDist || a.idx - b.idx);
+      if (rest.length > 0 && out.length < maxPick) {
+        out.push(rest[0].item);
+      }
+    }
+    return out;
+  };
+
   const parkCount = pCount >= 4 ? 4 : 3;
-  const parkTargets: ExplicitCoordEntry[] = Array.isArray(extraHints.explicitStealthParks)
-    ? extraHints.explicitStealthParks
-    : scatterSectorPoints({
+  const parkTargets: ExplicitCoordEntry[] = [];
+  if (Array.isArray(extraHints.explicitStealthParks)) {
+    parkTargets.push(...extraHints.explicitStealthParks);
+  } else {
+    // Ground stealth bio-parks along symmetric bio-civic district fringes first, then fill with sector scatter
+    const bioDistricts = selectSymmetricPoints(
+      (map.urbanDistricts || []).filter((d) => d.kind === 'bio_civic'),
+      parkCount
+    );
+    for (let bi = 0; bi < bioDistricts.length && parkTargets.length < parkCount; bi++) {
+      const bd = bioDistricts[bi];
+      const r = Math.max(7, Math.round(bd.radius + 5));
+      parkTargets.push(inwardOffset(bd.cx, bd.cz, r));
+    }
+    if (parkTargets.length < parkCount) {
+      const scatteredParks = scatterSectorPoints({
         rng: featRng,
-        count: parkCount,
+        count: parkCount - parkTargets.length,
         spawns,
         walkGrid,
         biomes,
@@ -957,7 +1031,10 @@ export function attachExpansionFeatures(
         avoidAsphalt: true,
         avoidMarsh: false,
         usedCrystalSet,
-      }).map((p): ExplicitCoordEntry => [p.tx, p.tz]);
+      });
+      for (const p of scatteredParks) parkTargets.push([p.tx, p.tz]);
+    }
+  }
   const stealthParks: MapHazardAnchor[] = [];
   for (let i = 0; i < parkTargets.length; i++) {
     const [ptx, ptz] = parkTargets[i];
@@ -1089,11 +1166,32 @@ export function attachExpansionFeatures(
   }
 
   const transformerCount = pCount >= 4 ? 6 : 4;
-  const transformerTargets: ExplicitCoordEntry[] = Array.isArray(extraHints.explicitTransformers)
-    ? extraHints.explicitTransformers
-    : scatterSectorPoints({
+  const transformerTargets: ExplicitCoordEntry[] = [];
+  if (Array.isArray(extraHints.explicitTransformers)) {
+    transformerTargets.push(...extraHints.explicitTransformers);
+  } else {
+    // Anchor initial street transformers symmetrically near mirrored substations / district entries before scattering remaining nodes
+    const substationAnchors = selectSymmetricPoints(
+      techLandmarks.filter((l) => l.type === 'substation'),
+      Math.min(2, transformerCount)
+    );
+    for (let si = 0; si < substationAnchors.length && transformerTargets.length < Math.min(2, transformerCount); si++) {
+      const sub = substationAnchors[si];
+      transformerTargets.push(inwardOffset(sub.tx, sub.tz, 5));
+    }
+    const districtsAll = selectSymmetricPoints(
+      map.urbanDistricts || [],
+      Math.max(0, Math.min(2, transformerCount - transformerTargets.length))
+    );
+    for (let di = 0; di < districtsAll.length && transformerTargets.length < Math.min(4, transformerCount); di++) {
+      const d = districtsAll[di];
+      const r = Math.max(6, Math.round(d.radius + 2));
+      transformerTargets.push(inwardOffset(d.cx, d.cz, r));
+    }
+    if (transformerTargets.length < transformerCount) {
+      const scatteredXformers = scatterSectorPoints({
         rng: featRng,
-        count: transformerCount,
+        count: transformerCount - transformerTargets.length,
         spawns,
         walkGrid,
         biomes,
@@ -1105,7 +1203,10 @@ export function attachExpansionFeatures(
         rareUsedRef,
         avoidMarsh: true,
         usedCrystalSet,
-      }).map((p): ExplicitCoordEntry => [p.tx, p.tz]);
+      });
+      for (const p of scatteredXformers) transformerTargets.push([p.tx, p.tz]);
+    }
+  }
   const streetTransformers: MapHazardAnchor[] = [];
   for (let i = 0; i < transformerTargets.length; i++) {
     const [ttx, ttz] = transformerTargets[i];
@@ -1130,15 +1231,24 @@ export function attachExpansionFeatures(
   map.cryoLeaks = cryoLeaks;
   map.streetTransformers = streetTransformers;
 
-  // Seed cohesive ambient emitters on geological vents, cryo leaks, stealth parks, vaults & waterfalls
+  // Seed cohesive warning-hued ambient emitters on geological vents, cryo leaks, transformers, acid seeps & stealth parks
   for (let i = 0; i < geoVents.length; i++) {
     const gv = geoVents[i];
-    pushAmbientEmitter(map, gv.x, gv.z, 'vent', 1.0, '#ff7a33');
-    pushAmbientEmitter(map, gv.x + 0.65, gv.z - 0.65, 'steam', 0.85);
+    pushAmbientEmitter(map, gv.x, gv.z, 'vent', 1.0, '#ff9914');
+    pushAmbientEmitter(map, gv.x + 0.65, gv.z - 0.65, 'steam', 0.85, '#ff9914');
   }
   for (let i = 0; i < cryoLeaks.length; i++) {
     const cl = cryoLeaks[i];
-    pushAmbientEmitter(map, cl.x, cl.z, 'mist', 0.9, '#4ae8ff');
+    pushAmbientEmitter(map, cl.x, cl.z, 'mist', 0.9, '#aaf4ff');
+  }
+  for (let i = 0; i < streetTransformers.length; i++) {
+    const st = streetTransformers[i];
+    pushAmbientEmitter(map, st.x, st.z, 'hologram', 0.85, '#b34dff');
+  }
+  for (let i = 0; i < (map.seepNodes || []).length && i < 4; i++) {
+    const sn = map.seepNodes[i];
+    const sw = map.tileToWorld(sn.tx, sn.tz);
+    pushAmbientEmitter(map, sw.x, sw.z, 'mist', 0.8, '#66ff33');
   }
   for (let i = 0; i < stealthParks.length; i++) {
     const sp = stealthParks[i];

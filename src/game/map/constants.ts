@@ -12,6 +12,7 @@ import {
   type MapFields,
   type MapId,
   type MapLandUseZones,
+  type MapTheme,
   type Place,
   type PlaceKind,
   type SceneSite,
@@ -50,6 +51,173 @@ export {
 
 export const LEGACY_GEN_SIZE = 144;
 export const DEFAULT_ROAD_GRID_LINES = [28, 58, 88, 118, 148, 174];
+export const DEAD_COLOR_STYLE = 10;
+
+export const HAZARD_FAMILY_HUES = {
+  acid: '#66ff33',
+  cryo: '#aaf4ff',
+  heat: '#ff9914',
+  emp: '#b34dff',
+} as const;
+
+export const HAZARD_RESERVED_HUE_SET: ReadonlySet<string> = new Set<string>(Object.values(HAZARD_FAMILY_HUES));
+
+export type HazardHueFamily = keyof typeof HAZARD_FAMILY_HUES;
+
+/**
+ * A hazard family's hue band (#80): hues within this many degrees of the family hue, at HSL saturation
+ * above `HAZARD_HUE_BAND_MIN_SATURATION`, read as that hazard. Non-hazard scenery keeps out of the band
+ * of every family a map has. 6 degrees: at 10, eight of the ten district neon styles fall in a band
+ * and a map with heat, cryo and EMP hazards would have two styles left for four regions.
+ */
+export const HAZARD_HUE_BAND_HALF_WIDTH = 6;
+export const HAZARD_HUE_BAND_MIN_SATURATION = 0.5;
+
+/** Hue in degrees [0, 360) and HSL saturation of a linear RGB colour in 0..1. */
+export function rgbHueSaturation(r: number, g: number, b: number): [number, number] {
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const d = mx - mn;
+  if (d <= 0) return [0, 0];
+  const l = (mx + mn) * 0.5;
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h *= 60;
+  if (h < 0) h += 360;
+  return [h, s];
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+const HAZARD_FAMILY_HUE_DEG: ReadonlyArray<[HazardHueFamily, number]> = (
+  Object.keys(HAZARD_FAMILY_HUES) as HazardHueFamily[]
+).map((f) => [f, rgbHueSaturation(...hexRgb(HAZARD_FAMILY_HUES[f]))[0]]);
+
+/** The hazard family whose hue band holds this colour, or null (`#rrggbb` or linear RGB 0..1). */
+export function hazardHueBandOf(color: string | readonly [number, number, number]): HazardHueFamily | null {
+  const [r, g, b] = typeof color === 'string' ? hexRgb(color) : color;
+  const [h, s] = rgbHueSaturation(r, g, b);
+  if (s <= HAZARD_HUE_BAND_MIN_SATURATION) return null;
+  for (const [family, fh] of HAZARD_FAMILY_HUE_DEG) {
+    const d = Math.abs(h - fh);
+    if (Math.min(d, 360 - d) <= HAZARD_HUE_BAND_HALF_WIDTH) return family;
+  }
+  return null;
+}
+
+/**
+ * Props that are a hazard's own cause or rule building (#80): their lights may carry the family's hue.
+ * Every other prop light, scene emitter and district style keeps out of the bands.
+ */
+export const HAZARD_SOURCE_PROP_TYPES: ReadonlySet<string> = new Set([
+  'geothermalWellhead',
+  'pipelineJunctionValve',
+  'plasmaSubstation',
+  'overgrownConservatoryArch',
+  'outfallWeir',
+  'pumpHouse',
+]);
+
+/**
+ * Passable street accents that stand on a district kerb tile where a blocking pick would close a link
+ * core (#47, #19). The audit reports their share of district props (`districtKerbAccentShare`).
+ */
+export const KERB_PASSABLE_ACCENTS: readonly string[] = [
+  'steamVentGrate',
+  'hologramProjectorPad',
+  'neonLanternArch',
+  'crosswalkSignalArch',
+];
+
+/**
+ * Live (non-dead) signage prop types carrying skyline, wide, tall, marquee,
+ * highway, or beacon mounts in PROP_SIGNAGE_MOUNTS (#81).
+ */
+export const SKYLINE_SIGN_PROP_TYPES: ReadonlySet<string> = new Set<string>([
+  'holoBillboard',
+  'neonSign',
+  'neonBillboardStack',
+  'vertSignTower',
+  'holoMall',
+  'holoArcadePlaza',
+  'neonCapsuleHotel',
+  'holoMonument',
+  'dataMonolith',
+  'rail_waystation',
+  'monorailStation',
+  'megaTower',
+  'cyberSpire',
+  'habBlock',
+  'arcologyBlock',
+  'megaplexBlock',
+  'skylineCitadel',
+  'urbanCanopyBlock',
+  'neonShantyStack',
+  'ramenArcade',
+  'transitArcade',
+  'nightMarketBazaar',
+  'neonFuelDepot',
+  'civicArenaDome',
+  'highwayGantrySpan',
+  'cantileverSignMast',
+  'highwayTollBooth',
+  'neonLanternArch',
+  'hologramProjectorPad',
+  'fuelCanopyBay',
+  'vendingKioskRow',
+  'harborBeaconLighthouse',
+  'tunnelPortalArch',
+  'bridgeSuspensionPylon',
+  'sectorEdgeBlastPortal',
+  'viaductPier',
+  'viaductDeck',
+  'roofedTunnelPortal',
+  'causewayCulvert',
+  'marketStall',
+  'shrineGate',
+]);
+
+// Precomputed CAMERA_DEFAULTS ground projection constants (height=48, pitch=48deg, yaw=45deg, fov=34deg)
+const START_CAM_EYE_X = -30.560726665478168;
+const START_CAM_EYE_Y = 48;
+const START_CAM_EYE_Z = 30.560726665478175;
+const START_CAM_FX = 0.47314678925581505;
+const START_CAM_FY = -0.7431448254773942;
+const START_CAM_FZ = -0.47314678925581516;
+const START_CAM_RX = 0.7071067811865476;
+const START_CAM_RZ = 0.7071067811865475;
+const START_CAM_UX = 0.5254827454987588;
+const START_CAM_UY = 0.6691306063588583;
+const START_CAM_UZ = -0.5254827454987588;
+const START_CAM_TAN_HALF_FOV = 0.3057306814586604;
+
+/**
+ * Pure projection test returning true when tile (tx, tz) projects within the default
+ * RTS start viewport centered on (spawnTx, spawnTz) at y=0 ground height.
+ */
+export function isTileInStartViewport(
+  spawnTx: number,
+  spawnTz: number,
+  tx: number,
+  tz: number,
+  aspect = 16 / 9,
+  ndcMargin = 0.95,
+  tileSize = 2
+): boolean {
+  const vx = (tx - spawnTx) * tileSize - START_CAM_EYE_X;
+  const vy = -START_CAM_EYE_Y;
+  const vz = (tz - spawnTz) * tileSize - START_CAM_EYE_Z;
+  const zc = vx * START_CAM_FX + vy * START_CAM_FY + vz * START_CAM_FZ;
+  if (zc <= 1.0) return false;
+  const xc = vx * START_CAM_RX + vz * START_CAM_RZ;
+  const yc = vx * START_CAM_UX + vy * START_CAM_UY + vz * START_CAM_UZ;
+  const halfY = zc * START_CAM_TAN_HALF_FOV * ndcMargin;
+  const halfX = halfY * aspect;
+  return xc >= -halfX && xc <= halfX && yc >= -halfY && yc <= halfY;
+}
 
 export const BIOME = {
   DIRT: 0,
@@ -76,28 +244,28 @@ export const EXPANSION_MAP_BY_ID: Record<string, (typeof EXPANSION_MAPS)[number]
  * per-map seeds land in Phase 3 (#79).
  */
 export const MAP_SEEDS: Record<string, number> = {
-  // 2P (locked deterministic seeds)
+  // 2P (curated deterministic seeds)
   rustbasin: 104729,
   bridgehead: 224737,
-  caldera: 350377,
+  caldera: 1337,
   // 3P
   triad_foundry: 412903,
   hex_crossing: 523841,
-  slag_delta: 639119,
+  slag_delta: 4242,
   // 4P
   quadrant_megaplex: 741287,
   fourway_overpass: 852913,
   vitrix_basin: 963421,
   // 6P
-  six_sector_ring: 1074209,
-  spire_citadel_hex: 1185317,
+  six_sector_ring: 9733,
+  spire_citadel_hex: 13901,
   grand_causeway: 1296443,
   // Expansion maps
   orbital_graveyard: 1384511,
-  maglev_ringline: 1495627,
-  shattered_causeway: 1606739,
-  resonator_spire: 1717853,
-  blackout_megaplex: 1828969,
+  maglev_ringline: 5309,
+  shattered_causeway: 2746,
+  resonator_spire: 2027,
+  blackout_megaplex: 7541,
   // Wave 2 signature maps
   ...WAVE2_MAP_SEEDS,
 };
@@ -411,6 +579,7 @@ export interface MapDataFields {
   id: string;
   seed: number;
   theme: string;
+  mapTheme?: MapTheme;
   isProcedural: boolean;
   expansion: boolean;
   wave2?: boolean;
@@ -796,11 +965,11 @@ export const DEFAULT_PRESET_MAP_SEED = 1337;
  *   caller passes its own procedural precedence chain here, so this function never reorders the
  *   seed a procedural map gets. A preset never reads it, so a seed the player typed or rerolled
  *   for a procedural map cannot leak into a preset.
- * - With neither, the map falls back to the played seed (`DEFAULT_PRESET_MAP_SEED`, 1337 in
- *   Phase 0) so tests and gameplay generate the same maps.
+ * - With neither, a preset plays its curated seed in `MAP_SEEDS` (Phase 3, #79) and a procedural
+ *   map falls back to `DEFAULT_PRESET_MAP_SEED`, so tests and gameplay generate the same maps.
  */
 export function resolveMapSeed(mapId: MapId, explicitSeed?: unknown, proceduralSeed?: unknown): number {
-  const fallback = DEFAULT_PRESET_MAP_SEED;
+  const fallback = mapId === 'procedural' ? DEFAULT_PRESET_MAP_SEED : (MAP_SEEDS[mapId] ?? DEFAULT_PRESET_MAP_SEED);
   const hasValue = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
   if (mapId === 'procedural' && hasValue(proceduralSeed)) {
     return normalizeSeed(proceduralSeed, fallback);
@@ -808,7 +977,21 @@ export function resolveMapSeed(mapId: MapId, explicitSeed?: unknown, proceduralS
   if (hasValue(explicitSeed)) {
     return normalizeSeed(explicitSeed, fallback);
   }
-  return fallback;
+  return fallback >>> 0;
+}
+
+/**
+ * The seed a skirmish start plays (`startSkirmish` in main.ts): an explicit top-level `seed`
+ * (replay, save, review tool, a host's resolved multiplayer seed) wins; otherwise a procedural map
+ * reads its procedural seed and a preset its curated seed. `procedural` is the config the start
+ * built when `opts.procedural` is absent.
+ */
+export function resolveSkirmishSeed(
+  mapId: MapId,
+  opts: { seed?: unknown; procedural?: { seed?: unknown } | null },
+  procedural?: { seed?: unknown } | null
+): number {
+  return resolveMapSeed(mapId, opts.seed, opts.procedural?.seed ?? opts.seed ?? procedural?.seed);
 }
 
 export function normalizeSeed(raw: unknown, fallback = DEFAULT_PRESET_MAP_SEED): number {

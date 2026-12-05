@@ -3,7 +3,7 @@
  *
  * When a rule object (tech landmark, garrison, waystation, sacred site, salvage
  * relay, bridge/causeway/viaduct, collapsible choke/tunnel, cryo pump/leak,
- * vault, or cache) is visible (`>= FOG_VISIBLE`), its state and owner are
+ * geothermal vent, street transformer, vault, or cache) is visible (`>= FOG_VISIBLE`), its state and owner are
  * recorded per `(sim, team)`. While explored under fog (`=== FOG_EXPLORED`),
  * renderers, minimap, and inspector read the last-seen state instead of live
  * state captured out of sight; with no record yet they read the object's
@@ -45,6 +45,15 @@ export interface RememberedChokeState {
 export interface RememberedCryoLeakState {
   sealed: boolean;
   sealProgress: number;
+}
+
+export interface RememberedGeoVentState {
+  /** Suppressed or tapped by a building: the vent no longer vents heat. */
+  suppressed: boolean;
+}
+
+export interface RememberedTransformerState {
+  destroyed: boolean;
 }
 
 export interface RememberedVaultState {
@@ -529,6 +538,52 @@ export function getRememberedCryoLeak(
   return { sealed: false, sealProgress: 0 };
 }
 
+export function getRememberedGeoVent(
+  sim: unknown,
+  gv: { id?: string | number; x?: number; z?: number; suppressed?: boolean; tappedBuildingId?: unknown },
+  team = 0,
+  ignoreFog = false,
+  fogOverride?: unknown
+): RememberedGeoVentState {
+  const key = entityKey('geo', gv);
+  const bucket = getBucket(sim, team, true);
+  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, gv.x ?? 0, gv.z ?? 0);
+  const live: RememberedGeoVentState = {
+    suppressed: Boolean(gv.suppressed || (gv.tappedBuildingId !== undefined && gv.tappedBuildingId !== null)),
+  };
+  if (vis >= FOG_VISIBLE) {
+    bucket?.set(key, live);
+    return live;
+  }
+  const saved = bucket?.get(key) as RememberedGeoVentState | undefined;
+  if (saved) return saved;
+  return { suppressed: false };
+}
+
+export function getRememberedTransformer(
+  sim: unknown,
+  st: { id?: string | number; x?: number; z?: number; destroyed?: boolean; hp?: number },
+  team = 0,
+  ignoreFog = false,
+  fogOverride?: unknown
+): RememberedTransformerState {
+  const key = entityKey('xfmr', st);
+  const bucket = getBucket(sim, team, true);
+  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, st.x ?? 0, st.z ?? 0);
+  const live: RememberedTransformerState = {
+    destroyed: Boolean(st.destroyed || (typeof st.hp === 'number' && st.hp <= 0)),
+  };
+  if (vis >= FOG_VISIBLE) {
+    bucket?.set(key, live);
+    return live;
+  }
+  const saved = bucket?.get(key) as RememberedTransformerState | undefined;
+  if (saved) return saved;
+  return { destroyed: false };
+}
+
 export function getRememberedVault(
   sim: unknown,
   v: {
@@ -625,7 +680,11 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
       collapsibleChokes?: Array<Parameters<typeof getRememberedChoke>[1]>;
     };
     salvageNodes?: Array<Parameters<typeof getRememberedSalvageNode>[1]>;
-    hazards?: { cryoLeaks?: Array<Parameters<typeof getRememberedCryoLeak>[1]> };
+    hazards?: {
+      cryoLeaks?: Array<Parameters<typeof getRememberedCryoLeak>[1]>;
+      geoVents?: Array<Parameters<typeof getRememberedGeoVent>[1]>;
+      streetTransformers?: Array<Parameters<typeof getRememberedTransformer>[1]>;
+    };
     caches?: {
       vaults?: Array<Parameters<typeof getRememberedVault>[1]>;
       caches?: Array<Parameters<typeof getRememberedCache>[1]>;
@@ -706,6 +765,20 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
       ]) >= FOG_VISIBLE
     ) {
       getRememberedCryoLeak(sim, cl, team, false, grid);
+    }
+  }
+
+  const vents = s.hazards?.geoVents || [];
+  for (let i = 0; i < vents.length; i++) {
+    const gv = vents[i];
+    if (gv && tileFogAt(grid, gv.x ?? 0, gv.z ?? 0) >= FOG_VISIBLE) getRememberedGeoVent(sim, gv, team, false, grid);
+  }
+
+  const transformers = s.hazards?.streetTransformers || [];
+  for (let i = 0; i < transformers.length; i++) {
+    const st = transformers[i];
+    if (st && tileFogAt(grid, st.x ?? 0, st.z ?? 0) >= FOG_VISIBLE) {
+      getRememberedTransformer(sim, st, team, false, grid);
     }
   }
 

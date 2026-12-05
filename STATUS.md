@@ -15,15 +15,15 @@
 - [x] **Phase 4**: Round 2 Targeted Fixes + Round 3 Moebius Visual Overhaul & Deep 3-Tier RTS Tech Tree + Final Verification & Critic Sign-Off
 - [x] **Phase 5**: Adaptive Custom Soundtrack Integration (`assets/music/*.mp3`, `src/engine/music.js`, HUD music controls, HTTP Range streaming in `tools/serve.mjs`)
 - [x] **Phase 6**: 144×144 Theater Overhaul, Future Warfare Arsenal, Multi-Resource Salvage Alloy + Orbital Satellite Sweeps, Organic Blended Terrain, Ultra-Dense Interlocking Megacity, RimWorld/Factorio DAG Tech Tree, Cyberpunk Tactical OS HUD & Instant Dev Mode
-- [x] **Phase 7**: ElevenLabs SFX v3 Studio Audio (72 clips, 4-variation shuffle & anti-stacking), 3D Camera Spatialization (zoom + distance + yaw pan + air low-pass), Priority-First 9-Track Music Rotation & Logical Zero-Shift HUD
-- [x] **Phase 8**: **MALFUTURE** Living Cyberpunk Megacity Overhaul, Destructible City & Deep 3D Craters, 10× Miniature Traffic & Multi-Altitude Skyways, Tactical Phosphor Radar, 3rd Faction (**Chitin Covenant**) + **90 Bespoke Faction 3D Models** (51 buildings + 39 non-humanoid units) & Live 3D Icon Baker, **12 Pre-Built Maps + Procedural Generator**, 6-Player Custom Skirmish Lobby & **Zero-Backend WebRTC P2P Multiplayer**, On-Ground Laser Construction & Returning Finite-Ammo Drone Swarms, **42-Track True-Shuffle OST + 30 ElevenLabs Robotic Vocoder Voice Lines**, Auto-Save/Resume + Navigation Guard, and Zero-Fidelity-Loss Performance Pass (`38/38` PASS, `60.0 FPS`)
+- [x] **Phase 7**: ElevenLabs SFX v3 Studio Audio (72 clips at the time, 125 today: see Current Asset Inventory; 4-variation shuffle & anti-stacking), 3D Camera Spatialization (zoom + distance + yaw pan + air low-pass), Priority-First 9-Track Music Rotation & Logical Zero-Shift HUD
+- [x] **Phase 8**: **MALFUTURE** Living Cyberpunk Megacity Overhaul, Destructible City & Deep 3D Craters, 10× Miniature Traffic & Multi-Altitude Skyways, Tactical Phosphor Radar, 3rd Faction (**Chitin Covenant**) + **90 Bespoke Faction 3D Models** (51 buildings + 39 non-humanoid units) & Live 3D Icon Baker, **12 Pre-Built Maps + Procedural Generator**, 6-Player Custom Skirmish Lobby & **Zero-Backend WebRTC P2P Multiplayer**, On-Ground Laser Construction & Returning Finite-Ammo Drone Swarms, **42-Track True-Shuffle OST + 30 ElevenLabs Robotic Vocoder Voice Lines** (67 tracks and 190 voice lines today: see Current Asset Inventory), Auto-Save/Resume + Navigation Guard, and Zero-Fidelity-Loss Performance Pass (`38/38` PASS, `60.0 FPS`)
 
 ---
 
 ## Locked Architecture & Conventions
 
-- **Coordinate System**: Right-handed Y-up (`X` East, `Y` Up, `Z` South). `TILE_SIZE = 2.0`. Map = `144 × 144` tiles (`288 × 288` world units).
-- **Camera**: ~48° pitch, 45° yaw, 34° FOV classic RTS perspective (`Q`/`E` ±20° yaw nudge, `R` reset, height `22..72`, `far = 300`).
+- **Coordinate System**: Right-handed Y-up (`X` East, `Y` Up, `Z` South). `TILE_SIZE = 2.0`. Map = `192 × 192` tiles (`384 × 384` world units; expanded from `144 × 144` in Living Maps Phase 0–2b).
+- **Camera**: ~48° pitch, 45° yaw, 34° FOV classic RTS perspective (`Q`/`E` ±20° yaw nudge, `R` reset, height `20..102`, `far = 480`).
 - **Art Palette**:
   - Ink outlines: `#111318`
   - Terrain: Terracotta `#c4734d`, Concrete `#9c9b8f`, Asphalt `#4d5662`, Toxic Marsh `#2d5948`, Acid Seep `#72c85c`
@@ -48,6 +48,46 @@
 | REF-G4 | `docs/references/ref_hud_vfx.png` | Right-hand comic sidebar HUD & crystal/combat VFX | Locked |
 | REF-G5 | `docs/references/ref_droids_sheet.png` | Enforcer Droid, Purge Droid, and Droid Assembly robotic designs | Locked |
 
+---
+
+## Current Asset Inventory (Verified on Disk)
+
+| Category | Path Pattern | Verified Count | Breakdown & Provenance / Licensing Notes |
+|---|---|---:|---|
+| **Music OST** | `assets/music/*.mp3` | **67** | `44` ambient (incl. `23+` beatless) + `20` battle + `3` cataclysm; pinned by `tests/assetsAndUi.test.js`. Commercial release of Suno compositions requires an active paid plan with downloads inside the monthly allotment. |
+| **Sound Effects (SFX)** | `assets/sfx/*.mp3` | **125** | Core ElevenLabs `eleven_text_to_sound_v3` cues + variations + Wave 1 (`11`) & Wave 2 SFX (`assets/sfx/*.mp3`). Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
+| **Faction Voice Lines** | `assets/sfx/voices/<faction>/*.mp3` | **190** | `32` tactical cues + `6` `_v2` takes × `5` factions (`ironbloom`, `glassbone`, `chitin`, `aurelia`, `rustborn`); pinned by `tests/assetsAndUi.test.js`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
+
+---
+
+## Wave 7 Reference Sheet Registry & Provenance Log
+
+Shared template: neutral `#7d828a` studio-grey background, 48° hero pitch (`45°` yaw, `34°` FOV), 3 elevations at uniform scale, 5 swatches derived from `src/assets/palette.ts`, and emissive/beacon call-outs. Night variants edit lighting only with fixed geometry.
+
+Sheets are named `ref_w7_<family>_<day|night>.png`, one sheet per prop family, rather than `ref_<set>_<propId>.png` as #65 first proposed: each sheet shows every prop of its family on one template. One row per generated sheet (#65). The full prompt text of each sheet was not kept when the sheets were made; the prompt column holds the summary that was recorded, and the night sheet of each pair is a lighting-only edit of its day sheet.
+
+**Approval:** approved by the owner on 4 December 2026: all 18 sheets, all nine families, day and night (#65).
+
+| ID | Family | Sheet | Tool / Model id | Date | Prompt (summary as kept) |
+|---|---|---|---|---|---|
+| `W7-01-day` | Energy & Signal | `docs/references/ref_w7_energy_signal_day.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: substation yard, heliostat receiver tower, relay mast, wind turbine, battery bank, geothermal wellhead (daylit & cold-flood / red-beacon night lighting edit). Day lighting. |
+| `W7-01-night` | Energy & Signal | `docs/references/ref_w7_energy_signal_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Lighting-only edit of `W7-01-day` with fixed geometry: Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: substation yard, heliostat receiver tower, relay mast, wind turbine, battery bank, geothermal wellhead (daylit & cold-flood / red-beacon night lighting edit). Night lighting. |
+| `W7-02-day` | Extraction & Process | `docs/references/ref_w7_extraction_process_day.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: refinery column cluster, spherical tank, pump house, pipeline straight/elbow/expansion loop, quarry crusher, conveyor run, mine headframe, outfall weir (day & flare/valve-lit night). Day lighting. |
+| `W7-02-night` | Extraction & Process | `docs/references/ref_w7_extraction_process_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Lighting-only edit of `W7-02-day` with fixed geometry: Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: refinery column cluster, spherical tank, pump house, pipeline straight/elbow/expansion loop, quarry crusher, conveyor run, mine headframe, outfall weir (day & flare/valve-lit night). Night lighting. |
+| `W7-03-day` | Logistics & Waste | `docs/references/ref_w7_logistics_waste_day.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: gantry crane, container stack, magnet crane, scrap piles (S/M/L), crushed-car stack, landfill mound, drone charging pad (day & high-mast / pad-ring night). Day lighting. |
+| `W7-03-night` | Logistics & Waste | `docs/references/ref_w7_logistics_waste_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Lighting-only edit of `W7-03-day` with fixed geometry: Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: gantry crane, container stack, magnet crane, scrap piles (S/M/L), crushed-car stack, landfill mound, drone charging pad (day & high-mast / pad-ring night). Night lighting. |
+| `W7-04-day` | Ruins & Megastructure | `docs/references/ref_w7_ruins_megastructure_day.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: megastructure rib, collapsed span, fallen deck slab, dam segment, dead billboard frame, sign boneyard heap, ruined wall corner, broken pylon (day & sparse surviving-strip night). Day lighting. |
+| `W7-04-night` | Ruins & Megastructure | `docs/references/ref_w7_ruins_megastructure_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Lighting-only edit of `W7-04-day` with fixed geometry: Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: megastructure rib, collapsed span, fallen deck slab, dam segment, dead billboard frame, sign boneyard heap, ruined wall corner, broken pylon (day & sparse surviving-strip night). Night lighting. |
+| `W7-05-day` | Settlement | `docs/references/ref_w7_settlement_day.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: shanty huts (2 forms), market stall, string-light pole, frontier greenhouse tunnel, water collector, brazier, shrine gate (day & warm window / string-light night). Day lighting. |
+| `W7-05-night` | Settlement | `docs/references/ref_w7_settlement_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Lighting-only edit of `W7-05-day` with fixed geometry: Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: shanty huts (2 forms), market stall, string-light pole, frontier greenhouse tunnel, water collector, brazier, shrine gate (day & warm window / string-light night). Night lighting. |
+| `W7-06-day` | Border & Security | `docs/references/ref_w7_border_security_day.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: wall segment, watchtower with searchlight, barrier arm, chevron post row, tank traps (day & searchlight/strobe night). Day lighting. |
+| `W7-06-night` | Border & Security | `docs/references/ref_w7_border_security_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Lighting-only edit of `W7-06-day` with fixed geometry: Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: wall segment, watchtower with searchlight, barrier arm, chevron post row, tank traps (day & searchlight/strobe night). Night lighting. |
+| `W7-07-day` | Crossing Hardware | `docs/references/ref_w7_crossing_hardware_day.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: viaduct pier & deck, roofed tunnel portal, causeway culvert, interchange ramp, reflector posts (day & deck-lamp / portal-spill night). Day lighting. |
+| `W7-07-night` | Crossing Hardware | `docs/references/ref_w7_crossing_hardware_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Lighting-only edit of `W7-07-day` with fixed geometry: Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: viaduct pier & deck, roofed tunnel portal, causeway culvert, interchange ramp, reflector posts (day & deck-lamp / portal-spill night). Night lighting. |
+| `W7-08-day` | Natural Variety | `docs/references/ref_w7_natural_variety_day.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: dead tree, stump cluster, boulder field, rock spire, reed bed, dry grass tuft, thorn scrub, marsh fungus (day & cool moonlight / bioluminescent night). Day lighting. |
+| `W7-08-night` | Natural Variety | `docs/references/ref_w7_natural_variety_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Lighting-only edit of `W7-08-day` with fixed geometry: Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: dead tree, stump cluster, boulder field, rock spire, reed bed, dry grass tuft, thorn scrub, marsh fungus (day & cool moonlight / bioluminescent night). Night lighting. |
+| `W7-09-day` | Ground Clutter | `docs/references/ref_w7_ground_clutter_day.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: barrel cluster, tyre stack, cone row, cable spool, pallet stack, tarped cargo (day & barrel-fire / reflector night). Day lighting. |
+| `W7-09-night` | Ground Clutter | `docs/references/ref_w7_ground_clutter_night.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Lighting-only edit of `W7-09-day` with fixed geometry: Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: barrel cluster, tyre stack, cone row, cable spool, pallet stack, tarped cargo (day & barrel-fire / reflector night). Night lighting. |
 ---
 
 ## Round Log
@@ -108,10 +148,10 @@
   - Live headless Chromium (`agent-browser --session postflesh`, `1280×720`): **60.0 FPS**, **0.6–0.8ms renderMs**, **93 drawCalls**, `hasFloatRT1: true`, **0 console/page errors**.
 
 ### Phase 7 — Studio SFX Varieties, 3D Spatial Audio, Full Soundtrack Rotation & Zero-Shift HUD
-- **ElevenLabs SFX v3 Studio Library (`assets/sfx/*.mp3`, 72 files)**:
-  - Generated 24 core sound effects via ElevenLabs `eleven_text_to_sound_v3`, plus 3 extra variations each for 16 frequent UI, harvesting, weapon, and explosion cues (48 additional files = 72 `.mp3` clips total, all 25.9–46.4 KB).
+- **ElevenLabs SFX v3 Studio Library (`assets/sfx/*.mp3`, 72 files in Phase 7; 125 today, see Current Asset Inventory)**:
+  - Generated 24 core sound effects via ElevenLabs `eleven_text_to_sound_v3`, plus 3 extra variations each for 16 frequent UI, harvesting, weapon, and explosion cues (48 additional files = 72 `.mp3` clips total at the time, all 25.9–46.4 KB).
 - **Audio Engine Overhaul (`src/engine/audio.js`)**:
-  - Preloads & decodes all 72 `.mp3` buffers with procedural synthesis fallback while loading/headless.
+  - Preloads & decodes all 72 `.mp3` buffers of the time (125 today) with procedural synthesis fallback while loading/headless.
   - Added no-repeat variant shuffling (`_pickVariant`), per-SFX concurrency caps (`harvest: maxConcurrent = 1` with `0.35s` post-end quiet gap; UI/commander cues `1`; combat/explosions `2`), and a global `12`-voice cap (`_canPlayVoice`) so SFX never loop or stack awkwardly.
   - Added true 3D camera spatialization (`_spatialParams` + `_routeGain`): responds to camera zoom height (`22..72`), horizontal distance from center-screen focus with strict offscreen culling (`harvest` beyond `36` units), camera-yaw stereo panning, and distance low-pass air absorption (`14500 Hz -> 1600 Hz`).
 - **Priority-First Full Soundtrack Rotation (`src/engine/music.js`)**:
@@ -142,7 +182,7 @@
   - Added automatic `localStorage` match Auto-Save & Instant Resume (`malfuture_autosave_v1`), Chrome horizontal-swipe & `beforeunload`/`popstate` navigation guards, and macOS stuck-WASD Meta/blur input fix.
 - **Audio & Music Suite (`assets/music/*.mp3`, `assets/sfx/voices/*/*.mp3`, `src/engine/music.js`, `src/engine/audio.js`)**:
   - **42-Track OST** (28 ambient including 13 pure beatless + 14 battle) with true Fisher-Yates shuffle and cross-reload `malfuture_music_recent_v1` anti-repeat memory.
-  - **30 ElevenLabs Faction Voice Lines** (10 tactical cues × 3 factions) processed through a **3-level per-faction Robotic Vocoder DSP chain** alongside **72 ElevenLabs SFX v3 variations** and faction-tuned acoustic profiles.
+  - **30 ElevenLabs Faction Voice Lines** (10 tactical cues × 3 factions at the time; 190 lines over 5 factions today) processed through a **3-level per-faction Robotic Vocoder DSP chain** alongside **72 ElevenLabs SFX v3 variations** (125 today) and faction-tuned acoustic profiles.
 - **Zero-Fidelity-Loss Performance Pass & Verification (`38/38` PASS, 0 Console/Page/WebGL Errors)**:
   - `node --check` across all `src/**/*.js` + `tools/verify-sim.mjs` and `node tools/verify-sim.mjs`: **38 passed, 0 failed**.
   - Live headless Chromium (`1280×720`): verified `MALFUTURE` solo/MP lobby (`overflowY: 0`), 3-faction baked 3D icons (`16/16` each), Auto-Save -> Reload -> Resume, and live 2-tab WebRTC P2P match (`Host localTeam=0` <-> `Guest localTeam=1`, `1ms` RTT, live command + snapshot sync, 0 errors).
@@ -178,10 +218,13 @@ A second quick run at 72,000 ticks and 10,000 starting credits was stopped befor
 
 ## How to Run
 ```bash
-node tools/serve.mjs
-# Open http://127.0.0.1:4173/ (or http://127.0.0.1:4173/tools/mesh-preview.html for 3D Mesh Lab)
+npm run dev
+# Game:     http://localhost:5173/
+# Mesh Lab: http://localhost:5173/tools/mesh-preview.html
 ```
-Verify headless simulation anytime:
+Verify full TypeScript, lint, format, GLSL shaders, Vitest suites, and production build anytime:
 ```bash
-node tools/verify-sim.mjs
+npm run verify:all
+# Or run simulation/asset Vitest suites directly:
+npm run test
 ```

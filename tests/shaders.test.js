@@ -2,6 +2,17 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import * as shaderExports from '../src/engine/shaders.js';
 import { compileAllShaders, compileShader } from '../tools/verify-shaders.mjs';
+import {
+  DEAD_COLOR_STYLE as BATCH_DEAD_COLOR_STYLE,
+  isDeadPropColorStyle as batchIsDeadPropColorStyle,
+} from '../src/engine/render/instancedBatches.js';
+import {
+  DEAD_COLOR_STYLE,
+  isDeadPropColorStyle,
+  resolvePropCityGlow,
+} from '../src/engine/render/programsAndBuffers.js';
+import { lightingMethods, resolveStaticPropPointLight } from '../src/engine/render/lighting.js';
+import { collectVisibleSignageQuads } from '../src/engine/render/signagePass.js';
 
 test('Every exported shader string starts with #version 300 es and has no unresolved @include', () => {
   const entries = Object.entries(shaderExports);
@@ -73,4 +84,124 @@ test('terrainCel.frag stays within 11 image samplers and UBO shaders declare Com
   ]) {
     assert.ok(src.includes('layout(std140) uniform CommonLighting'), `${key} must declare std140 CommonLighting UBO`);
   }
+});
+
+test('Dead colour style (#77): DEAD_COLOR_STYLE === 10 exported cleanly and propInstanced shaders handle abandoned props', () => {
+  assert.equal(DEAD_COLOR_STYLE, 10);
+  assert.equal(BATCH_DEAD_COLOR_STYLE, 10);
+  assert.equal(isDeadPropColorStyle(10), true);
+  assert.equal(batchIsDeadPropColorStyle(10), true);
+
+  for (const activeStyle of [-1, 0, 1, 5, 9, undefined, null, NaN]) {
+    assert.equal(isDeadPropColorStyle(activeStyle), false, `Style ${String(activeStyle)} must not be treated as dead`);
+  }
+
+  const { PROP_INSTANCED_VS, PROP_INSTANCED_FS } = shaderExports;
+  assert.ok(
+    PROP_INSTANCED_VS.includes('else if (idx == 9)'),
+    'propInstanced.vert must distinguish style 9 from dead 10+'
+  );
+  assert.ok(PROP_INSTANCED_VS.includes('isDeadStyle'), 'propInstanced.vert must detect dead styleIdx');
+  assert.ok(
+    PROP_INSTANCED_VS.includes('aFlags.x > 0.1') && PROP_INSTANCED_VS.includes('aFlags.z <= 0.5'),
+    'propInstanced.vert must weather both emissive sign/trim faces and unstyled props when dead'
+  );
+
+  assert.ok(
+    PROP_INSTANCED_FS.includes('bool isDead = vStyleIdx > 9.5;'),
+    'propInstanced.frag must check vStyleIdx > 9.5'
+  );
+  assert.ok(
+    PROP_INSTANCED_FS.includes('float isLit = isDead ? 0.0'),
+    'propInstanced.frag must force facade window isLit = 0.0 for dead props'
+  );
+  assert.ok(
+    PROP_INSTANCED_FS.includes('windowGlow = isDead ? vec3(0.0)'),
+    'propInstanced.frag must force windowGlow = vec3(0.0) for dead props'
+  );
+  assert.ok(
+    PROP_INSTANCED_FS.includes('if (!isDead && vFlags.x > 0.1)'),
+    'propInstanced.frag must suppress emissive vFlags.x > 0.1 glow on dead props'
+  );
+  assert.ok(
+    PROP_INSTANCED_FS.includes('outEmissive = isDead ? vec4(0.0)'),
+    'propInstanced.frag must force outEmissive = vec4(0.0) on dead props'
+  );
+});
+
+test('Dead colour style (#77): suppresses point lights, city glow splats, and holographic signage quads', () => {
+  const emitterTypes = ['streetLamp', 'holoBillboard', 'holoMall', 'megastructureRib'];
+
+  for (const type of emitterTypes) {
+    assert.ok(
+      resolveStaticPropPointLight({ type, x: 100, z: 100, colorStyle: 0 }) !== null,
+      `${type} with colorStyle 0 must emit a point light`
+    );
+    assert.ok(
+      resolveStaticPropPointLight({ type, x: 100, z: 100 }) !== null,
+      `${type} with undefined colorStyle must emit a point light`
+    );
+    assert.equal(
+      resolveStaticPropPointLight({ type, x: 100, z: 100, colorStyle: DEAD_COLOR_STYLE }),
+      null,
+      `${type} with DEAD_COLOR_STYLE (10) must not emit a point light`
+    );
+
+    assert.ok(
+      resolvePropCityGlow({ type, x: 100, z: 100, colorStyle: 0 }) !== null,
+      `${type} with colorStyle 0 must contribute city glow`
+    );
+    assert.equal(
+      resolvePropCityGlow({ type, x: 100, z: 100, colorStyle: DEAD_COLOR_STYLE }),
+      null,
+      `${type} with DEAD_COLOR_STYLE (10) must not wrap 10 % 10 === 0 or splat city glow`
+    );
+  }
+
+  // Verify _gatherPointLights end-to-end with dead vs lit staticProps
+  const makeMockCtx = (staticProps) => ({
+    _pointLightPosRad: new Float32Array(24 * 4),
+    _pointLightColor: new Float32Array(24 * 4),
+    _pointLightCount: 0,
+    _envUniforms: { night: 1.0, wetness: 0.0 },
+    staticProps,
+    crystalInstData: new Float32Array(0),
+    _voltaicInstData: new Float32Array(0),
+    viridianInstCount: 0,
+    voltaicInstCount: 0,
+    _isWorldVisible: () => true,
+    sampleTerrainHeight: () => 0,
+  });
+
+  const deadOnlyCtx = makeMockCtx([
+    { type: 'streetLamp', x: 100, y: 0, z: 100, colorStyle: DEAD_COLOR_STYLE },
+    { type: 'holoMall', x: 112, y: 0, z: 100, colorStyle: DEAD_COLOR_STYLE },
+    { type: 'megastructureRib', x: 100, y: 0, z: 114, colorStyle: DEAD_COLOR_STYLE },
+  ]);
+  lightingMethods._gatherPointLights.call(deadOnlyCtx, { map: {} }, { targetX: 104, targetZ: 104 });
+  assert.equal(deadOnlyCtx._pointLightCount, 0, 'Dead-style props must emit zero point lights');
+
+  const litCtx = makeMockCtx([
+    { type: 'streetLamp', x: 100, y: 0, z: 100, colorStyle: 0 },
+    { type: 'holoMall', x: 112, y: 0, z: 100, colorStyle: DEAD_COLOR_STYLE },
+  ]);
+  lightingMethods._gatherPointLights.call(litCtx, { map: {} }, { targetX: 104, targetZ: 104 });
+  assert.equal(litCtx._pointLightCount, 1, 'Only active (non-dead) prop must emit a point light');
+
+  // Verify signage overlay suppression for dead-style city props
+  const activeQuads = collectVisibleSignageQuads({
+    staticProps: [{ type: 'holoBillboard', x: 100, y: 0, z: 100, yaw: 0, scale: 1, colorStyle: 0 }],
+    camTargetX: 100,
+    camTargetZ: 100,
+    ignoreFog: true,
+  });
+  assert.ok(activeQuads.length > 0, 'Active holoBillboard must emit signage quads');
+
+  const deadQuads = collectVisibleSignageQuads({
+    staticProps: [{ type: 'holoBillboard', x: 100, y: 0, z: 100, yaw: 0, scale: 1, colorStyle: DEAD_COLOR_STYLE }],
+    camTargetX: 100,
+    camTargetZ: 100,
+    ignoreFog: true,
+  });
+  assert.equal(deadQuads.length, 0, 'Dead-style holoBillboard must emit zero signage quads');
 });

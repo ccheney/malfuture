@@ -15,7 +15,7 @@ import { runMirrorBalance } from '../tools/mirror-balance.mjs';
 import { assertAllFinite, placeNearSpawn } from './helpers.js';
 
 // 11. AI & Economy Skirmish Stress Test (Zero NaNs)
-// Runs on the played rustbasin map: no explicit seed, so resolveMapSeed gives the preset seed (1337)
+// Runs on the played rustbasin map: no explicit seed, so resolveMapSeed gives the preset's curated seed
 // that players get. The seed used to be 2026, which is also the map seed, so the test depended on a
 // map nobody plays and moved with every generator change. On the played map the AI's sixth unit
 // arrives at tick 3,138; the deadline below leaves a ~20% margin and is asserted directly, and the run
@@ -663,7 +663,6 @@ test('Phase 2b (#62): AI prioritizes known substation when short of power & NEVE
     playerFaction: 'ironbloom',
     aiFaction: 'glassbone',
     difficulty: 'hard',
-    seed: 1337,
     enableAI: false,
   });
   const ne = sim.map.spawns[1];

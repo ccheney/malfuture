@@ -22,62 +22,19 @@ import { WAVE2_MAPS } from '../src/game/wave2MapConfig.js';
 import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../src/assets/cityPropsWave6.js';
+import {
+  WAVE7_CITY_PROP_STATS,
+  WAVE7_CRASHED_HULK_PARTS,
+  WAVE7_PASSABLE_PROP_TYPES,
+} from '../src/assets/cityPropsWave7.js';
 import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
 
-const CORE_PROP_TYPES = [
-  'treeCluster',
-  'bushMoss',
-  'sporeFern',
-  'megaTower',
-  'cyberSpire',
-  'habBlock',
-  'arcologyBlock',
-  'megaplexBlock',
-  'skylineCitadel',
-  'urbanCanopyBlock',
-  'pyramidZiggurat',
-  'hexArcology',
-  'neonShantyStack',
-  'dataMonolith',
-  'domeConservatory',
-  'vertSignTower',
-  'refinerySiloBlock',
-  'cantileverPlaza',
-  'commsRelayTower',
-  'transitArcade',
-  'industrialComplex',
-  'ruinedOverpass',
-  'holoBillboard',
-  'neonSign',
-  'pipeBridge',
-  'cyberCrateCluster',
-  'cyberFence',
-  'streetLamp',
-  'parkedCar',
-  'acidIslet',
-  'skyDrone',
-  'rockCrag',
-  'neoPagoda',
-  'holoMall',
-  'skybridgeTwin',
-  'ramenArcade',
-  'corpPyramid',
-  'neonBillboardStack',
-  'monorailGantry',
-  'serverVault',
-];
-
-const REGISTERED_PROP_TYPES = new Set([
-  ...CORE_PROP_TYPES,
-  ...Object.keys(WAVE4_CITY_PROP_STATS),
-  ...Object.keys(WAVE5_CITY_PROP_STATS),
-  ...Object.keys(WAVE6_CITY_PROP_STATS),
-]);
+import { MAP_SEEDS } from '../src/game/map/constants.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
 import { buildLinkLaneClearanceMask } from '../src/game/map/propPlacement.js';
-import { assertAllFinite, networkUtilitySiteKeys, placeNearSpawn } from './helpers.js';
+import { assertAllFinite, networkUtilitySiteKeys, placeNearSpawn, REGISTERED_PROP_TYPES } from './helpers.js';
 
 // 1. Map Generation & Terrain Mesh
 for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
@@ -170,7 +127,8 @@ test('A* pathfinding prevents diagonal corner cutting and falls back to nearest 
 
 // 13. Dense Cyberpunk Urban Map Overhaul, Salvage Relays & Opening Reconnaissance Vista
 test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban structures), 6 Salvage Relays, 15x15 concrete pads, clear 21x21 build zones, and Opening Vista', () => {
-  const allowedProps = REGISTERED_PROP_TYPES;
+  // The crashed ship's hulk parts are expansion models placed as scene props (#76).
+  const allowedProps = new Set([...REGISTERED_PROP_TYPES, ...WAVE7_CRASHED_HULK_PARTS]);
   const WATER_OR_BRIDGE_PROPS = new Set([
     'acidIslet',
     'skyDrone',
@@ -180,9 +138,13 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
     'bridgePierColumn',
     'bridgeSuspensionPylon',
     'bridgeAbutmentWall',
+    'viaductPier',
+    'viaductDeck',
+    'causewayCulvert',
   ]);
   const DIORAMA_CONCRETE_PAD_PROPS = new Set([
     ...Object.keys(WAVE6_CITY_PROP_STATS),
+    ...Object.keys(WAVE7_CITY_PROP_STATS),
     'holoBillboard',
     'streetLamp',
     'cyberCrateCluster',
@@ -229,6 +191,7 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
     ...Object.keys(WAVE4_CITY_PROP_STATS).filter((k) => WAVE4_CITY_PROP_STATS[k]?.kind !== 'nature'),
     ...Object.keys(WAVE5_CITY_PROP_STATS).filter((k) => WAVE5_CITY_PROP_STATS[k]?.kind !== 'nature'),
     ...Object.keys(WAVE6_CITY_PROP_STATS).filter((k) => WAVE6_CITY_PROP_STATS[k]?.kind !== 'nature'),
+    ...Object.keys(WAVE7_CITY_PROP_STATS).filter((k) => WAVE7_CITY_PROP_STATS[k]?.kind !== 'nature'),
   ]);
 
   for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
@@ -258,7 +221,7 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
       const tile = map.worldToTile(p.x, p.z);
       const idx = tile.tz * MAP_SIZE + tile.tx;
       const isNonBlockingAmbient = p.type === 'skyDrone' || p.type === 'acidIslet';
-      if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type)) {
+      if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type) && !WAVE7_PASSABLE_PROP_TYPES.has(p.type)) {
         assert.notEqual(
           map.biomes[idx],
           BIOME.ASPHALT,
@@ -300,14 +263,14 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
         );
       }
     }
-    // Coverage, not "every type on every map": at seed 1337 master placed 100-111 of its 112 types per
-    // map and no map had all 112, so the old exact check only held at the old per-map test seeds. This
-    // branch places 98-109 of 109. Becomes a per-theme coverage check when theme packs land (Phase 3, #78).
-    // The three bridge-shaped props are placed only on world-graph sites (#44), so they are not counted.
-    const minPropTypes = Math.max(80, Math.floor((allowedProps.size - graphBridgeProps.size) * 0.85));
+    // #78 "Tests to replace": each preset places at least its theme's stored floor of prop types (95% of
+    // the count at its played seed). Every registered type on some preset, and types per kit and natural
+    // set, are checked over all 21 presets in mapGenThemes.test.js.
+    const minPropTypes = map.mapTheme?.propTypeFloor;
+    assert.ok(minPropTypes > 0, `${mapId}: theme ${map.mapTheme?.id} stores a prop-type floor`);
     assert.ok(
       seenTypes.size >= minPropTypes,
-      `${mapId}: expected >= ${minPropTypes} represented active prop categories (of ${allowedProps.size - graphBridgeProps.size}), got ${seenTypes.size}`
+      `${mapId}: expected >= ${minPropTypes} prop types under theme ${map.mapTheme.id}, got ${seenTypes.size}`
     );
     assert.ok(
       urbanCount >= 1400,
@@ -677,9 +640,13 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
     'bridgePierColumn',
     'bridgeSuspensionPylon',
     'bridgeAbutmentWall',
+    'viaductPier',
+    'viaductDeck',
+    'causewayCulvert',
   ]);
   const CONCRETE_PAD_PREBUILT = new Set([
     ...Object.keys(WAVE6_CITY_PROP_STATS),
+    ...Object.keys(WAVE7_CITY_PROP_STATS),
     'holoBillboard',
     'streetLamp',
     'cyberCrateCluster',
@@ -710,7 +677,7 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
       seenTypes.add(p.type);
       const tile = map.worldToTile(p.x, p.z);
       const idx = tile.tz * MAP_SIZE + tile.tx;
-      if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type)) {
+      if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type) && !WAVE7_PASSABLE_PROP_TYPES.has(p.type)) {
         assert.notEqual(map.biomes[idx], BIOME.ASPHALT, `${entry.id}: blocking prop (${p.type}) on ASPHALT`);
       }
       if (!CONCRETE_PAD_PREBUILT.has(p.type)) {
@@ -1350,7 +1317,11 @@ test('resolveMapSeed unifies preset and procedural seed resolution across game a
   for (const entry of MAP_CATALOG) {
     if (entry.id === 'procedural') continue;
     const resolved = resolveMapSeed(entry.id);
-    assert.equal(resolved, 1337, `${entry.id}: Phase 0 resolveMapSeed must return played seed 1337`);
+    assert.equal(
+      resolved,
+      MAP_SEEDS[entry.id],
+      `${entry.id}: resolveMapSeed must return the curated played seed (#79)`
+    );
     const map = generateMap(entry.id);
     assert.equal(map.seed, resolved, `${entry.id}: generateMap(id) must use resolveMapSeed(id)`);
   }

@@ -10,7 +10,7 @@
  */
 
 import { SeededRNG } from '../../engine/math.js';
-import type { Place, PlaceKind, SceneSite, WorldGraph } from '../types.js';
+import type { Place, PlaceKind, SceneSite, SignTone, WorldGraph } from '../types.js';
 import type { MapDataFields } from './constants.js';
 
 export const PLACE_NAMES_STAGE = 'place_names';
@@ -47,6 +47,15 @@ const EDGELANDS_PREFIXES = [
   'Relay',
   'Hollow',
 ] as const;
+
+const TONE_PREFIXES: Record<SignTone, readonly string[]> = {
+  corporate: ['Aegis', 'Helios', 'Kestrel', 'Meridian', 'Omni', 'Vanguard', 'Nexus', 'Apex', 'Solstice', 'Chrome'],
+  industrial: ['Slag', 'Foundry', 'Smelt', 'Gantry', 'Turbine', 'Press', 'Cinder', 'Volt', 'Ferro', 'Quarry'],
+  frontier: ['Dust', 'Redrock', 'Mesa', 'Wash', 'Cairn', 'Scraper', 'Ochre', 'Drift', 'Barrens', 'Outland'],
+  bio: ['Spore', 'Canopy', 'Mire', 'Veridian', 'Brack', 'Lichen', 'Blight', 'Silt', 'Tidal', 'Algal'],
+  military: ['Bastion', 'Redoubt', 'Picket', 'Flank', 'Ward', 'Rampart', 'Salient', 'Watch', 'Hardpoint', 'Silo'],
+  blackout: ['Blackout', 'Deadgrid', 'Null', 'Subzero', 'Nightfall', 'Shadow', 'Static', 'Cold', 'Unlit', 'Mute'],
+};
 
 const CALLSIGNS = [
   'Kestrel',
@@ -268,6 +277,7 @@ interface PlaceContext {
   junctionKindByPlaceId: Map<number, 'maglev' | 'bridgehead' | 'road'>;
   sceneHintByPlaceId: Map<number, 'overpass' | 'vault' | 'site'>;
   mapSize: number;
+  prefixes: readonly string[];
 }
 
 function nearestMatch(
@@ -381,6 +391,11 @@ function buildPlaceContext(map: Partial<MapDataFields>, graph: WorldGraph): Plac
     }
   }
 
+  const tonePrefixes =
+    map.mapTheme?.signTone && TONE_PREFIXES[map.mapTheme.signTone]
+      ? [...TONE_PREFIXES[map.mapTheme.signTone], ...EDGELANDS_PREFIXES]
+      : EDGELANDS_PREFIXES;
+
   return {
     districtKindByPlaceId,
     siteByPlaceId,
@@ -388,17 +403,19 @@ function buildPlaceContext(map: Partial<MapDataFields>, graph: WorldGraph): Plac
     junctionKindByPlaceId,
     sceneHintByPlaceId,
     mapSize,
+    prefixes: tonePrefixes,
   };
 }
 
 function generateCandidateName(rng: SeededRNG, place: Place, ctx: PlaceContext): string {
   const kind: PlaceKind = place.kind;
+  const prefixes = ctx.prefixes;
 
   if (kind === 'base') {
     const roll = rng.int(0, 2);
     if (roll === 0) return `FOB ${pick(rng, CALLSIGNS)}`;
     if (roll === 1) return joinDistinctPair(pick(rng, CALLSIGNS), pick(rng, BASE_NOUNS));
-    return `${pick(rng, EDGELANDS_PREFIXES)} ${pick(rng, BASE_NOUNS)}`;
+    return `${pick(rng, prefixes)} ${pick(rng, BASE_NOUNS)}`;
   }
 
   if (kind === 'district') {
@@ -411,43 +428,43 @@ function generateCandidateName(rng: SeededRNG, place: Place, ctx: PlaceContext):
           : DISTRICT_CORE_NOUNS;
     const roll = rng.int(0, 3);
     if (roll === 0) return joinDistinctPair(pick(rng, CALLSIGNS), pick(rng, nouns));
-    if (roll === 1) return joinDistinctPair(pick(rng, EDGELANDS_PREFIXES), pick(rng, nouns));
-    if (roll === 2) return `${pick(rng, EDGELANDS_PREFIXES)}-${pick(rng, CALLSIGNS)} ${pick(rng, nouns)}`;
-    return `${pick(rng, EDGELANDS_PREFIXES)} ${pick(rng, nouns)} ${pick(rng, SECTOR_TAGS)}`;
+    if (roll === 1) return joinDistinctPair(pick(rng, prefixes), pick(rng, nouns));
+    if (roll === 2) return `${pick(rng, prefixes)}-${pick(rng, CALLSIGNS)} ${pick(rng, nouns)}`;
+    return `${pick(rng, prefixes)} ${pick(rng, nouns)} ${pick(rng, SECTOR_TAGS)}`;
   }
 
   if (kind === 'resource') {
     const rKind = ctx.resourceKindByPlaceId.get(place.id) ?? 'salvage';
     if (rKind === 'salvage') {
       return rng.next() < 0.65
-        ? joinDistinctPair(pick(rng, EDGELANDS_PREFIXES), pick(rng, RESOURCE_SALVAGE_NOUNS))
+        ? joinDistinctPair(pick(rng, prefixes), pick(rng, RESOURCE_SALVAGE_NOUNS))
         : `${pick(rng, CALLSIGNS)} ${pick(rng, RESOURCE_SALVAGE_NOUNS)}`;
     }
     if (rKind === 'starfire') {
       return rng.next() < 0.65
         ? joinDistinctPair(pick(rng, RESOURCE_STARFIRE_ADJS), pick(rng, RESOURCE_SEEP_NOUNS))
-        : `${pick(rng, EDGELANDS_PREFIXES)} ${pick(rng, RESOURCE_STARFIRE_ADJS)} ${pick(rng, RESOURCE_SEEP_NOUNS)}`;
+        : `${pick(rng, prefixes)} ${pick(rng, RESOURCE_STARFIRE_ADJS)} ${pick(rng, RESOURCE_SEEP_NOUNS)}`;
     }
     if (rKind === 'seep') {
-      return joinDistinctPair(pick(rng, EDGELANDS_PREFIXES), pick(rng, RESOURCE_SEEP_NOUNS));
+      return joinDistinctPair(pick(rng, prefixes), pick(rng, RESOURCE_SEEP_NOUNS));
     }
-    return joinDistinctPair(pick(rng, EDGELANDS_PREFIXES), pick(rng, RESOURCE_SCRAP_NOUNS));
+    return joinDistinctPair(pick(rng, prefixes), pick(rng, RESOURCE_SCRAP_NOUNS));
   }
 
   if (kind === 'junction') {
     const jKind = ctx.junctionKindByPlaceId.get(place.id) ?? 'road';
     if (jKind === 'maglev') {
       return rng.next() < 0.55
-        ? `${pick(rng, EDGELANDS_PREFIXES)} ${pick(rng, JUNCTION_MAGLEV_NOUNS)}`
+        ? `${pick(rng, prefixes)} ${pick(rng, JUNCTION_MAGLEV_NOUNS)}`
         : `${pick(rng, CALLSIGNS)} ${pick(rng, JUNCTION_MAGLEV_NOUNS)}`;
     }
     if (jKind === 'bridgehead') {
       return rng.next() < 0.55
-        ? `${pick(rng, EDGELANDS_PREFIXES)} ${pick(rng, JUNCTION_BRIDGE_NOUNS)}`
+        ? `${pick(rng, prefixes)} ${pick(rng, JUNCTION_BRIDGE_NOUNS)}`
         : `${getCardinalPrefix(place.tx, place.tz, ctx.mapSize)} ${pick(rng, JUNCTION_BRIDGE_NOUNS)}`;
     }
     const roll = rng.int(0, 2);
-    if (roll === 0) return joinDistinctPair(pick(rng, EDGELANDS_PREFIXES), pick(rng, JUNCTION_NOUNS));
+    if (roll === 0) return joinDistinctPair(pick(rng, prefixes), pick(rng, JUNCTION_NOUNS));
     if (roll === 1) return `${pick(rng, JUNCTION_NOUNS)} ${pick(rng, SECTOR_TAGS)}`;
     return `${pick(rng, CALLSIGNS)} ${pick(rng, JUNCTION_NOUNS)}`;
   }
@@ -456,8 +473,8 @@ function generateCandidateName(rng: SeededRNG, place: Place, ctx: PlaceContext):
     const dir = getCardinalPrefix(place.tx, place.tz, ctx.mapSize);
     const roll = rng.int(0, 2);
     if (roll === 0) return `${dir} ${pick(rng, PORTAL_NOUNS)}`;
-    if (roll === 1) return `${dir} ${pick(rng, EDGELANDS_PREFIXES)} ${pick(rng, PORTAL_NOUNS)}`;
-    return joinDistinctPair(pick(rng, EDGELANDS_PREFIXES), pick(rng, PORTAL_NOUNS));
+    if (roll === 1) return `${dir} ${pick(rng, prefixes)} ${pick(rng, PORTAL_NOUNS)}`;
+    return joinDistinctPair(pick(rng, prefixes), pick(rng, PORTAL_NOUNS));
   }
 
   // 'scene'
@@ -465,7 +482,7 @@ function generateCandidateName(rng: SeededRNG, place: Place, ctx: PlaceContext):
   if (sHint === 'overpass') {
     return rng.next() < 0.55
       ? `${pick(rng, SCENE_OVERPASS_ADJS)} ${pick(rng, SCENE_OVERPASS_NOUNS)}`
-      : `${pick(rng, EDGELANDS_PREFIXES)} ${pick(rng, SCENE_OVERPASS_NOUNS)}`;
+      : `${pick(rng, prefixes)} ${pick(rng, SCENE_OVERPASS_NOUNS)}`;
   }
   if (sHint === 'vault') {
     return rng.next() < 0.6
@@ -474,9 +491,9 @@ function generateCandidateName(rng: SeededRNG, place: Place, ctx: PlaceContext):
   }
 
   const roll = rng.int(0, 2);
-  if (roll === 0) return joinDistinctPair(pick(rng, EDGELANDS_PREFIXES), pick(rng, SCENE_NOUNS));
+  if (roll === 0) return joinDistinctPair(pick(rng, prefixes), pick(rng, SCENE_NOUNS));
   if (roll === 1) return joinDistinctPair(pick(rng, CALLSIGNS), pick(rng, SCENE_NOUNS));
-  return `${pick(rng, EDGELANDS_PREFIXES)} ${pick(rng, SCENE_NOUNS)} ${pick(rng, SECTOR_TAGS)}`;
+  return `${pick(rng, prefixes)} ${pick(rng, SCENE_NOUNS)} ${pick(rng, SECTOR_TAGS)}`;
 }
 
 function claimUniqueName(rng: SeededRNG, usedNames: Set<string>, generate: () => string): string {

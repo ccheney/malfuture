@@ -21,6 +21,12 @@ import {
   WAVE6_COLORED_PROP_TYPES,
   WAVE6_PASSABLE_PROP_TYPES,
 } from '../../assets/cityPropsWave6.js';
+import {
+  WAVE7_CITY_PROP_STATS,
+  WAVE7_COLORED_PROP_TYPES,
+  WAVE7_CRASHED_HULK_PARTS,
+  WAVE7_PASSABLE_PROP_TYPES,
+} from '../../assets/cityPropsWave7.js';
 
 const DEFAULT_GRID_SIZE = 192;
 
@@ -29,10 +35,70 @@ function clampInt(v: number, lo: number, hi: number): number {
 }
 
 export const WAVE6_PROP_TYPES = new Set<string>(Object.keys(WAVE6_CITY_PROP_STATS));
+export const WAVE7_PROP_TYPES = new Set<string>(Object.keys(WAVE7_CITY_PROP_STATS));
 
-export const PASSABLE_OVERHEAD_PROPS = WAVE6_PASSABLE_PROP_TYPES;
+/** Ambient and natural props units walk through; the audit and the kept-clear paths treat them as open. */
+export const NON_BLOCKING_AMBIENT_PROPS = new Set([
+  'treeCluster',
+  'bushMoss',
+  'sporeFern',
+  'rockCrag',
+  'acidIslet',
+  'skyDrone',
+  'reedBed',
+  'dryGrassTuft',
+  'thornScrub',
+  'marshFungus',
+  'scavengerDroneFlock',
+  'dustDevilVortex',
+  'ashMothSwarm',
+]);
+
+export const PASSABLE_OVERHEAD_PROPS = new Set<string>([...WAVE6_PASSABLE_PROP_TYPES, ...WAVE7_PASSABLE_PROP_TYPES]);
+
+/** Whether a prop of `type` blocks the tile it stands on for walking (the audit's rule). */
+export function isWalkBlockingProp(type: string): boolean {
+  return !PASSABLE_OVERHEAD_PROPS.has(type) && !NON_BLOCKING_AMBIENT_PROPS.has(type);
+}
+
+/**
+ * Blocking footprints wider than one tile (#66, #75): the simulation blocks an n x n square of tiles
+ * centred on the prop (`propsAndCraters.ts`). The scene composer checks and reserves the same tiles, and
+ * the kept-clear paths and the audit block them, so the generator and the simulation agree.
+ */
+const WIDE_FOOTPRINTS = new Map<string, number>([
+  ...Object.entries(WAVE7_CITY_PROP_STATS)
+    .filter(([, st]) => st.footprint >= 2 && !st.passable)
+    .map(([type, st]): [string, number] => [type, Math.round(st.footprint)]),
+  ...WAVE7_CRASHED_HULK_PARTS.map((type): [string, number] => [type, 3]),
+]);
+
+/** Footprint side in tiles of a blocking map prop: 1 unless listed in `WIDE_FOOTPRINTS`. */
+export function blockingFootprintSize(type: string): number {
+  return WIDE_FOOTPRINTS.get(type) ?? 1;
+}
+
+/**
+ * Tile indices a blocking prop of `type` at tile `(tx, tz)` (standing at the tile centre) blocks, in
+ * bounds only: the simulation's n x n square, whose first tile is `floor(t + 1 - n / 2)`.
+ */
+export function blockingFootprintTiles(type: string, tx: number, tz: number, size: number): number[] {
+  const n = blockingFootprintSize(type);
+  if (n <= 1) return tx >= 0 && tx < size && tz >= 0 && tz < size ? [tz * size + tx] : [];
+  const o = Math.floor(1 - n / 2);
+  const out: number[] = [];
+  for (let dz = 0; dz < n; dz++) {
+    for (let dx = 0; dx < n; dx++) {
+      const cx = tx + o + dx;
+      const cz = tz + o + dz;
+      if (cx >= 0 && cx < size && cz >= 0 && cz < size) out.push(cz * size + cx);
+    }
+  }
+  return out;
+}
 
 export const COLORED_WAVE6_PROP_TYPES = new Set<string>(WAVE6_COLORED_PROP_TYPES);
+export const COLORED_WAVE7_PROP_TYPES = new Set<string>(WAVE7_COLORED_PROP_TYPES);
 
 export interface SeededRngLike {
   next(): number;
@@ -50,6 +116,12 @@ export interface VignettePlacementContext {
   districtTileIndex: Int16Array;
   reservedClearSet?: Set<number>;
   linkCoreMask?: Uint8Array;
+  /**
+   * Kept-clear walk paths (#19, #64, `fields.anchorLanes`) the stage keeps blocking props off. Set by
+   * the stages that run after the district props (skirts, highway dressing), so they do not close the
+   * route the district stages left open.
+   */
+  keptPaths?: Uint8Array;
   maxPropCap: number;
   stats?: { placementAttempts: number };
   farEnough: (type: string | null, tx: number, tz: number, minDist: number) => boolean;
@@ -332,28 +404,34 @@ export function canPlaceOnSurface(
     minSpawnDist?: number;
     allowNearDistrict?: boolean;
     allowNearBridge?: boolean;
+    allowOnBridgeDeck?: boolean;
     allowOnLane?: boolean;
   } = {}
 ): boolean {
   if (ctx.stats) ctx.stats.placementAttempts++;
-  const { map, occupied, usedCrystals, crystalBuildingClearance, reservedClearSet } = ctx;
+  const { map, occupied, propTileMap, usedCrystals, crystalBuildingClearance, reservedClearSet } = ctx;
   const gridSize = map.size || DEFAULT_GRID_SIZE;
   if (map.props.length >= ctx.maxPropCap) return false;
   if (tx < 2 || tx >= gridSize - 2 || tz < 2 || tz >= gridSize - 2) return false;
   const idx = tz * gridSize + tx;
-  if (occupied.has(idx) || usedCrystals.has(idx)) return false;
-  if (reservedClearSet && reservedClearSet.has(idx)) return false;
+  const isPassable = PASSABLE_OVERHEAD_PROPS.has(type);
+  if (options.allowOnBridgeDeck && isPassable) {
+    // Passable crossing hardware (#71) may stand on a bridge deck tile; never on another prop.
+    if (propTileMap[idx] === 1 || usedCrystals.has(idx)) return false;
+  } else {
+    if (occupied.has(idx) || usedCrystals.has(idx)) return false;
+    if (reservedClearSet && reservedClearSet.has(idx)) return false;
+  }
   if (isInsideSpawnBuildZone(tx, tz, map.spawns)) return false;
   const minSpawn = options.minSpawnDist ?? 15.0;
   if (minDistToSpawns(tx, tz, map.spawns) < minSpawn) return false;
 
   const b = map.biomes[idx];
-  const isPassable = PASSABLE_OVERHEAD_PROPS.has(type);
   const linkCoreMask = ctx.linkCoreMask ?? (ctx.linkCoreMask = buildLinkCoreMask(map));
 
   if (surface === 'asphalt_overhead') {
     if (!isPassable && type !== 'sectorEdgeBlastPortal') return false;
-    if (type === 'tunnelPortalArch' || type === 'tunnelRoofVentDeck') {
+    if (type === 'tunnelPortalArch' || type === 'roofedTunnelPortal' || type === 'tunnelRoofVentDeck') {
       return (b === BIOME.ASPHALT || b === BIOME.DIRT) && map.walkGrid[idx] === 1;
     }
     return b === BIOME.ASPHALT && map.walkGrid[idx] === 1;
@@ -378,6 +456,7 @@ export function canPlaceOnSurface(
     if (b !== BIOME.DIRT && b !== BIOME.MARSH) return false;
     if (map.walkGrid[idx] !== 1) return false;
     if (!isPassable && linkCoreMask[idx]) return false;
+    if (!isPassable && ctx.keptPaths?.[idx]) return false;
     if (!options.allowNearBridge && isNearBridgeOrSalvage(map, tx, tz, 2.2)) return false;
     return true;
   }
@@ -387,6 +466,7 @@ export function canPlaceOnSurface(
   if (map.walkGrid[idx] !== 1) return false;
   if (!isPassable && linkCoreMask[idx]) return false;
   if (!isPassable && !options.allowOnLane && map.fields?.lanes?.[idx]) return false;
+  if (!isPassable && ctx.keptPaths?.[idx]) return false;
   if (!isPassable && crystalBuildingClearance[idx]) return false;
   if (!isPassable && isNearProtectedTerrain(map, tx, tz, 2)) return false;
   if (!options.allowNearBridge && isNearBridgeOrSalvage(map, tx, tz, 2.5)) return false;
