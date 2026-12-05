@@ -987,6 +987,12 @@ async function main(): Promise<void> {
     audio.playClick();
   };
 
+  const prevMusicTrack = () => {
+    unlockAudio();
+    music.prevTrack?.();
+    audio.playClick();
+  };
+
   const nextMusicTrack = () => {
     unlockAudio();
     music.nextTrack();
@@ -2974,7 +2980,9 @@ async function main(): Promise<void> {
     },
     onToggleMute: toggleMute,
     onToggleMusic: toggleMusicMute,
+    onPrevTrack: prevMusicTrack,
     onNextTrack: nextMusicTrack,
+    onMusicVolumeChange: (vol: number) => applySettings({ musicVol: vol }),
     musicCatalog: music.getCatalog(),
     onSelectTrack: (trackId: string) => {
       unlockAudio();

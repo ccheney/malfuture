@@ -392,6 +392,14 @@ export class HUDController {
   musicJukeboxPopover: HTMLElement | null;
   musicJukeboxCount: HTMLElement | null;
   musicJukeboxModeBtn: HTMLButtonElement | null;
+  musicJukeboxEq: HTMLElement | null;
+  musicJukeboxNowTitle: HTMLElement | null;
+  musicJukeboxNowTag: HTMLElement | null;
+  btnJukeboxPrev: HTMLButtonElement | null;
+  btnJukeboxPlay: HTMLButtonElement | null;
+  btnJukeboxNext: HTMLButtonElement | null;
+  musicJukeboxVol: HTMLInputElement | null;
+  musicJukeboxVolPct: HTMLElement | null;
   musicJukeboxTabs: HTMLElement | null;
   musicJukeboxList: HTMLElement | null;
   _musicCatalog: HudMusicTrack[];
@@ -583,6 +591,14 @@ export class HUDController {
     this.musicJukeboxPopover = document.getElementById('music-jukebox-popover');
     this.musicJukeboxCount = document.getElementById('music-jukebox-count');
     this.musicJukeboxModeBtn = document.getElementById('btn-music-mode-toggle') as HTMLButtonElement | null;
+    this.musicJukeboxEq = document.getElementById('music-jukebox-eq');
+    this.musicJukeboxNowTitle = document.getElementById('music-jukebox-now-title');
+    this.musicJukeboxNowTag = document.getElementById('music-jukebox-now-tag');
+    this.btnJukeboxPrev = document.getElementById('btn-jukebox-prev') as HTMLButtonElement | null;
+    this.btnJukeboxPlay = document.getElementById('btn-jukebox-play') as HTMLButtonElement | null;
+    this.btnJukeboxNext = document.getElementById('btn-jukebox-next') as HTMLButtonElement | null;
+    this.musicJukeboxVol = document.getElementById('music-jukebox-vol') as HTMLInputElement | null;
+    this.musicJukeboxVolPct = document.getElementById('music-jukebox-vol-pct');
     this.musicJukeboxTabs = document.getElementById('music-jukebox-tabs');
     this.musicJukeboxList = document.getElementById('music-jukebox-list');
     this._musicCatalog =
@@ -1316,6 +1332,26 @@ export class HUDController {
       const nextManual = !this._domCache.musicManualMode;
       this.cb.onSetMusicManualMode?.(nextManual);
     });
+    this.btnJukeboxPrev?.addEventListener('click', (e: MouseEvent) => {
+      e.stopPropagation();
+      this.cb.onPrevTrack?.();
+    });
+    this.btnJukeboxPlay?.addEventListener('click', (e: MouseEvent) => {
+      e.stopPropagation();
+      this.cb.onToggleMusic?.();
+    });
+    this.btnJukeboxNext?.addEventListener('click', (e: MouseEvent) => {
+      e.stopPropagation();
+      this.cb.onNextTrack?.();
+    });
+    this.musicJukeboxVol?.addEventListener('input', () => {
+      const val = Math.max(0, Math.min(100, Number(this.musicJukeboxVol?.value || 0)));
+      this.musicJukeboxVol?.style.setProperty('--v', `${val}%`);
+      if (this.musicJukeboxVolPct) {
+        this.musicJukeboxVolPct.textContent = `${Math.round(val)}%`;
+      }
+      this.cb.onMusicVolumeChange?.(val / 100);
+    });
     const musicJukeboxTabs = this.musicJukeboxTabs;
     musicJukeboxTabs?.addEventListener('click', (e: MouseEvent) => {
       const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-mood]');
@@ -1324,6 +1360,7 @@ export class HUDController {
       for (const tab of musicJukeboxTabs.querySelectorAll<HTMLElement>('[data-mood]')) {
         const active = tab.dataset.mood === this._jukeboxFilter;
         tab.classList.toggle('is-active', active);
+        tab.classList.toggle('on', active);
         tab.setAttribute('aria-selected', String(active));
       }
       this._renderJukeboxList();
@@ -2368,9 +2405,46 @@ export class HUDController {
       if (this._domCache.musicManualMode !== manualMode) {
         this._domCache.musicManualMode = manualMode;
         if (this.musicJukeboxModeBtn) {
-          this.musicJukeboxModeBtn.textContent = manualMode ? 'FREE PLAY' : 'AUTO MOOD';
+          const isAuto = !manualMode;
+          this.musicJukeboxModeBtn.classList.toggle('on', isAuto);
           this.musicJukeboxModeBtn.classList.toggle('is-manual', manualMode);
+          this.musicJukeboxModeBtn.setAttribute('aria-checked', String(isAuto));
           this.musicJukeboxModeBtn.setAttribute('aria-pressed', String(manualMode));
+        }
+      }
+      this._setText('jukeboxNowTitle', this.musicJukeboxNowTitle, musicState.title || 'OFFLINE');
+      const curTrack = this._musicCatalog.find((t) => t.id === musicState.trackId);
+      const nowMood = curTrack?.beatless ? 'CHILL' : (musicState.mode || 'AMBIENT').toUpperCase();
+      this._setText(
+        'jukeboxNowTag',
+        this.musicJukeboxNowTag,
+        `${nowMood} · ${musicState.bpm || 0}${musicState.tag ? ` · ${String(musicState.tag).toUpperCase()}` : ''}`
+      );
+      if (this.musicJukeboxEq) {
+        this.musicJukeboxEq.classList.toggle('is-paused', effectivelyMuted);
+      }
+      if (this.btnJukeboxPlay && this._domCache.jukeboxPlaying !== !effectivelyMuted) {
+        this._domCache.jukeboxPlaying = !effectivelyMuted;
+        this.btnJukeboxPlay.classList.toggle('on', !effectivelyMuted);
+        this.btnJukeboxPlay.innerHTML = effectivelyMuted
+          ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5l7 4.5-7 4.5z"/></svg>'
+          : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>';
+      }
+      if (this.musicJukeboxVol) {
+        const setVolEl = document.getElementById('set-music-vol') as HTMLInputElement | null;
+        const rawVol =
+          typeof (uiState as Record<string, unknown>).musicVol === 'number'
+            ? Math.round(((uiState as Record<string, unknown>).musicVol as number) * 100)
+            : setVolEl
+              ? Math.round(Number(setVolEl.value || 50))
+              : null;
+        if (rawVol !== null && this._domCache.jukeboxVol !== rawVol) {
+          this._domCache.jukeboxVol = rawVol;
+          this.musicJukeboxVol.value = String(rawVol);
+          this.musicJukeboxVol.style.setProperty('--v', `${rawVol}%`);
+          if (this.musicJukeboxVolPct) {
+            this.musicJukeboxVolPct.textContent = `${rawVol}%`;
+          }
         }
       }
       if (musicState.trackId !== this._lastActiveTrackId) {
@@ -2411,23 +2485,27 @@ export class HUDController {
       return t.mood === filter;
     });
     if (this.musicJukeboxCount) {
-      this.musicJukeboxCount.textContent = `SOUNDTRACK (${items.length}/${this._musicCatalog.length})`;
+      this.musicJukeboxCount.textContent = `(${items.length}/${this._musicCatalog.length})`;
     }
     this.musicJukeboxList.replaceChildren();
     for (let i = 0; i < items.length; i++) {
       const tr = items[i];
       const row = document.createElement('button');
       row.type = 'button';
-      row.className = 'music-jukebox-row';
+      row.className = 'tr music-jukebox-row';
       row.dataset.trackId = tr.id;
       row.setAttribute('role', 'option');
       const isCur = tr.id === this._lastActiveTrackId;
-      if (isCur) row.classList.add('is-active');
+      if (isCur) row.classList.add('is-active', 'on');
       row.setAttribute('aria-selected', String(isCur));
+
+      const num = document.createElement('span');
+      num.className = 'music-jukebox-row-no';
+      num.textContent = String(i + 1).padStart(2, '0');
 
       const left = document.createElement('span');
       left.className = 'music-jukebox-row-main';
-      left.textContent = `${isCur ? '▶ ' : ''}${tr.title}`;
+      left.textContent = `${tr.title}`;
 
       const meta = document.createElement('span');
       meta.className = `music-jukebox-row-mood mood-${tr.mood}`;
@@ -2435,7 +2513,7 @@ export class HUDController {
       meta.textContent = `${moodTxt} · ${tr.bpm || 0}`;
 
       row.title = `${tr.title} — ${tr.tag || 'Malfuture OST'} (${tr.bpm || 0} BPM)`;
-      row.append(left, meta);
+      row.append(num, left, meta);
       row.addEventListener('click', (e) => {
         e.stopPropagation();
         this.cb.onSelectTrack?.(tr.id);
@@ -2449,12 +2527,8 @@ export class HUDController {
     for (const row of this.musicJukeboxList.querySelectorAll<HTMLElement>('.music-jukebox-row')) {
       const isCur = row.dataset.trackId === this._lastActiveTrackId;
       row.classList.toggle('is-active', isCur);
+      row.classList.toggle('on', isCur);
       row.setAttribute('aria-selected', String(isCur));
-      const main = row.querySelector('.music-jukebox-row-main');
-      if (main) {
-        const cleanTitle = (main.textContent || '').replace(/^▶\s*/, '');
-        main.textContent = isCur ? `▶ ${cleanTitle}` : cleanTitle;
-      }
     }
   }
 

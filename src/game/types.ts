@@ -947,9 +947,11 @@ export interface HudCallbacks {
   onTogglePause?: () => void;
   onToggleMute?: () => void;
   onToggleMusic?: () => void;
+  onPrevTrack?: () => void;
   onNextTrack?: () => void;
   onSelectTrack?: (trackId: string) => void;
   onSetMusicManualMode?: (manual: boolean) => void;
+  onMusicVolumeChange?: (vol: number) => void;
   onOpenHelp?: () => void;
   onOpenMenu?: () => void;
   onToggleRepairMode?: () => void;

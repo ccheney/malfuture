@@ -336,15 +336,43 @@
       </div>
     </header>
 
-    <div id="music-jukebox-popover" class="comic-panel music-jukebox-popover" popover="auto" role="dialog" aria-label="Soundtrack Jukebox">
+    <div id="music-jukebox-popover" class="pl comic-panel music-jukebox-popover" popover="auto" role="dialog" aria-label="Soundtrack Jukebox">
       <div class="music-jukebox-head">
-        <span id="music-jukebox-count" class="music-jukebox-title">SOUNDTRACK (44 TRACKS)</span>
-        <button type="button" id="btn-music-mode-toggle" class="comic-btn music-jukebox-mode-btn" title="Toggle Free Play (stay on your selected track) vs Adaptive Auto-Mood">AUTO MOOD</button>
+        <svg class="jukebox-note-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M6 12V3.5l7-1.5v8.5M6 12a2 2 0 11-4 0 2 2 0 014 0zM13 10.5a2 2 0 11-4 0 2 2 0 014 0z"/>
+        </svg>
+        <span class="jukebox-brand">SOUNDTRACK</span>
+        <span id="music-jukebox-count" class="nm music-jukebox-title">(44/44)</span>
+        <span class="lb jukebox-auto-lbl">AUTO MOOD</span>
+        <button type="button" id="btn-music-mode-toggle" class="sw music-jukebox-mode-btn" role="switch" aria-checked="true" title="Toggle Free Play (stay on your selected track) vs Adaptive Auto-Mood" aria-label="Auto mood"></button>
       </div>
+      <div class="jukebox-now-playing">
+        <span id="music-jukebox-eq" class="eq" aria-hidden="true">
+          <i class="eq-b1"></i><i class="eq-b2"></i><i class="eq-b3"></i><i class="eq-b4"></i><i class="eq-b5"></i>
+        </span>
+        <div class="jukebox-now-meta">
+          <div id="music-jukebox-now-title" class="jukebox-now-title">OFFLINE</div>
+          <div id="music-jukebox-now-tag" class="nm jukebox-now-tag">AMBIENT · 0 BPM</div>
+        </div>
+        <button type="button" id="btn-jukebox-prev" class="bt ib" aria-label="Previous track">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.5 3.5L5.5 8l6 4.5zM4 3.5v9"/></svg>
+        </button>
+        <button type="button" id="btn-jukebox-play" class="bt ib on" aria-label="Toggle music mute">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>
+        </button>
+        <button type="button" id="btn-jukebox-next" class="bt ib" aria-label="Next track">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3.5l6 4.5-6 4.5zM12 3.5v9"/></svg>
+        </button>
+      </div>
+      <label class="jukebox-vol-row">
+        <span class="lb">MUSIC</span>
+        <input id="music-jukebox-vol" class="rg jukebox-vol-range" type="range" min="0" max="100" value="50" aria-label="Music volume">
+        <span id="music-jukebox-vol-pct" class="nm jukebox-vol-pct">50%</span>
+      </label>
       <div id="music-jukebox-tabs" class="music-jukebox-tabs" role="tablist" aria-label="Filter Calm Tracks">
-        <button type="button" class="music-jukebox-tab is-active" data-mood="all" role="tab" aria-selected="true">ALL</button>
-        <button type="button" class="music-jukebox-tab" data-mood="beatless" role="tab" aria-selected="false">CHILL</button>
-        <button type="button" class="music-jukebox-tab" data-mood="rhythmic" role="tab" aria-selected="false">AMBIENT</button>
+        <button type="button" class="bt music-jukebox-tab on is-active" data-mood="all" role="tab" aria-selected="true">ALL</button>
+        <button type="button" class="bt music-jukebox-tab" data-mood="beatless" role="tab" aria-selected="false">CHILL</button>
+        <button type="button" class="bt music-jukebox-tab" data-mood="rhythmic" role="tab" aria-selected="false">AMBIENT</button>
       </div>
       <div id="music-jukebox-list" class="music-jukebox-list" role="listbox" aria-label="All Soundtrack Tracks"></div>
     </div>
