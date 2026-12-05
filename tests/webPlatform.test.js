@@ -2146,6 +2146,11 @@ test('Observer gate: replay viewers and spectating hosts cannot surrender (#123)
   const body = mainSrc.slice(mainSrc.indexOf('const handleSurrender = () => {'));
   const guard = body.indexOf('observerGate.canSurrender(');
   assert.ok(guard > 0 && guard < body.indexOf('surrenderTeam'), 'the gate is asked first');
+  // The command menu's two-step surrender is offered only when the gate allows it.
+  assert.match(
+    mainSrc,
+    /canSurrender: !replayManager\.playback && observerGate\.canSurrender\(Boolean\(sim\?\.gameOver\)\)/
+  );
 });
 
 test('Observer gate: replay playback and spectator hosts refuse every local command path, with or without a fog POV (#123)', async () => {

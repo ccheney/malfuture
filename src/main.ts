@@ -3504,7 +3504,8 @@ async function main(): Promise<void> {
         isOnline: netSession.isOnline(),
         matchTimeSec: sim?.time || 0,
         subtitle: `${mapName} · ${playersCount}P SKIRMISH · ${facName}`,
-        canSurrender: !replayManager.playback,
+        // Replay viewers and spectating hosts hold no team to give up.
+        canSurrender: !replayManager.playback && observerGate.canSurrender(Boolean(sim?.gameOver)),
       });
     },
     onToggleRepairMode: () => {
