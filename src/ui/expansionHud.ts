@@ -88,13 +88,14 @@ const OWNED_LANDMARK_TAGS: Record<string, { label: string; ruleTag: string }> = 
 };
 
 /**
- * Collects all tactical map rule anchors currently controlled by `playerTeam` (or allies).
+ * Collects the tactical map rule anchors held by `playerTeam` itself. Allied anchors are left out:
+ * the panel lists only what this player claimed. A negative team (an observer with no POV) holds none.
  */
 export function collectOwnedAnchors(
   sim: (SimulationLike & AnyRecord) | null | undefined,
   playerTeam = 0
 ): OwnedAnchorEntry[] {
-  if (!sim) return [];
+  if (!sim || !(playerTeam >= 0)) return [];
   const anchors: OwnedAnchorEntry[] = [];
   const hideNewSceneRules = sim.mutators?.sceneRules === false;
   const worldSys = sim.world || sim.worldMechanics || null;
@@ -104,7 +105,7 @@ export function collectOwnedAnchors(
     const lm = landmarks[i];
     if (!lm || (hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm))) continue;
     const owner = lm.owner ?? -1;
-    if (owner < 0 || !isFriendlyTeam(sim, playerTeam, owner)) continue;
+    if (owner !== playerTeam) continue;
     const meta = OWNED_LANDMARK_TAGS[lm.type] || {
       label: String(lm.type || 'LANDMARK').toUpperCase(),
       ruleTag: 'TECH',
@@ -125,7 +126,7 @@ export function collectOwnedAnchors(
     if (!g || g.destroyed || (g.hp ?? 1) <= 0 || (hideNewSceneRules && isNewSceneRuleItem('garrison', g))) continue;
     const occCount = Array.isArray(g.occupants) ? g.occupants.length : (g.garrisonCount ?? 0);
     const owner = g.owner ?? -1;
-    if (occCount <= 0 || owner < 0 || !isFriendlyTeam(sim, playerTeam, owner)) continue;
+    if (occCount <= 0 || owner !== playerTeam) continue;
     const isRuin = g.type === 'fortified_ruin';
     const isPrecinct = g.type === 'precinct_bunker';
     anchors.push({
@@ -143,11 +144,11 @@ export function collectOwnedAnchors(
     const sn = relays[i];
     if (!sn) continue;
     const owner = sn.owner ?? -1;
-    if (owner < 0 || !isFriendlyTeam(sim, playerTeam, owner)) continue;
+    if (owner !== playerTeam) continue;
     anchors.push({
       kind: 'salvage_relay',
       id: sn.id ?? i + 1,
-      label: `RELAY #${sn.id ?? i + 1}`,
+      label: 'RELAY',
       ruleTag: '+1.6 ALY/s',
       x: sn.x ?? 0,
       z: sn.z ?? 0,
@@ -159,11 +160,11 @@ export function collectOwnedAnchors(
     const ws = waystations[i];
     if (!ws) continue;
     const owner = ws.owner ?? -1;
-    if (owner < 0 || !isFriendlyTeam(sim, playerTeam, owner)) continue;
+    if (owner !== playerTeam) continue;
     anchors.push({
       kind: 'waystation',
       id: ws.id ?? i + 1,
-      label: `WAYSTATION #${ws.id ?? i + 1}`,
+      label: 'WAYSTATION',
       ruleTag: 'FREIGHT',
       x: ws.x ?? 0,
       z: ws.z ?? 0,
@@ -175,11 +176,11 @@ export function collectOwnedAnchors(
     const s = sacredSites[i];
     if (!s) continue;
     const owner = s.owner ?? -1;
-    if (owner < 0 || !isFriendlyTeam(sim, playerTeam, owner)) continue;
+    if (owner !== playerTeam) continue;
     anchors.push({
       kind: 'sacred_site',
       id: s.id ?? i + 1,
-      label: `RESONATOR #${s.id ?? i + 1}`,
+      label: 'RESONATOR',
       ruleTag: 'SACRED',
       x: s.x ?? 0,
       z: s.z ?? 0,
@@ -187,6 +188,21 @@ export function collectOwnedAnchors(
   }
 
   return anchors;
+}
+
+/**
+ * The team whose anchors the panel lists. A player sees their own team. An observer (replay or
+ * spectator host) passes `observerPovTeam`: the POV team the observer HUD shows, or -1 for the
+ * all-map view, which lists no anchors.
+ */
+export function resolveAnchorsTeam(
+  sim: AnyRecord | null | undefined,
+  uiState: { observerPovTeam?: number | null } | null | undefined = {}
+): number {
+  const pov = uiState?.observerPovTeam;
+  if (typeof pov === 'number' && Number.isFinite(pov)) return pov >= 0 ? Math.floor(pov) : -1;
+  const own = sim?.localTeam ?? sim?.playerTeam ?? 0;
+  return typeof own === 'number' && Number.isFinite(own) ? own : -1;
 }
 
 export interface InspectorBadge {
@@ -1197,7 +1213,7 @@ export class ExpansionHud {
     this._updateVaultStrip(sim, playerTeam, team, uiState);
     this._updateCataclysmBanner(sim);
     this._updateAscendanceBanner(sim, playerTeam);
-    this._updateOwnedAnchorsStrip(sim, playerTeam);
+    this._updateOwnedAnchorsStrip(sim, resolveAnchorsTeam(sim, uiState));
   }
 
   _updateVaultStrip(sim: AnyRecord, playerTeam: number, team: AnyRecord, uiState: AnyRecord): void {
@@ -1225,25 +1241,23 @@ export class ExpansionHud {
           if (isFriendlyTeam(sim, playerTeam, r.socketTeam)) {
             friendlySocketed++;
             slotClasses[i] = 'is-friendly-socket';
-            slotTitles[i] = `Core #${i + 1}: Socketed in Friendly Vault`;
+            slotTitles[i] = 'Core: Socketed in Friendly Vault';
           } else {
             slotClasses[i] = 'is-enemy';
-            slotTitles[i] = `Core #${i + 1}: Socketed by Hostile Force`;
+            slotTitles[i] = 'Core: Socketed by Hostile Force';
           }
         } else if (r.carrierTeam != null && r.carrierTeam >= 0) {
           if (isFriendlyTeam(sim, playerTeam, r.carrierTeam)) {
             friendlyCarried++;
             slotClasses[i] = 'is-friendly-carrier';
-            slotTitles[i] = `Core #${i + 1}: Carried by Friendly Unit`;
+            slotTitles[i] = 'Core: Carried by Friendly Unit';
           } else {
             slotClasses[i] = 'is-enemy';
-            slotTitles[i] = `Core #${i + 1}: Carried by Hostile Unit`;
+            slotTitles[i] = 'Core: Carried by Hostile Unit';
           }
         } else {
           slotClasses[i] = 'is-ground';
-          slotTitles[i] = r.exposed
-            ? `Core #${i + 1}: Unclaimed (Beacon Exposed)`
-            : `Core #${i + 1}: Unclaimed in Sector`;
+          slotTitles[i] = r.exposed ? 'Core: Unclaimed (Beacon Exposed)' : 'Core: Unclaimed in Sector';
         }
       }
     } else if (summary) {

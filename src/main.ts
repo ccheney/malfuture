@@ -310,6 +310,8 @@ interface MainUiState extends InputUiStateLike {
   musicMuted: boolean;
   showDebug: boolean;
   virtualCursor: { active: boolean; x: number; y: number; mode: string };
+  /** While observing: the fog POV team the HUD shows (-1 is the all-map view). Null for a player. */
+  observerPovTeam?: number | null;
 }
 
 interface SavedCameraState {
@@ -6539,6 +6541,7 @@ async function main(): Promise<void> {
         sim.time ?? timeSec,
         minimapViewOptions(isObserving(), povTeam, Boolean(renderer?.ignoreFog))
       );
+      uiState.observerPovTeam = isObserving() ? povTeam : null;
       hud.update(renderSim as unknown as HudSimLike, uiState, metrics, music.getState());
       if (observerHud?.active) {
         observerHud.update(

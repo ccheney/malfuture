@@ -3235,6 +3235,69 @@ test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and
   assert.match(css, /\.owned-anchor-chip/, 'expansion.css must style .owned-anchor-chip');
 });
 
+test('ANCHORS panel lists only the own team, follows the observer POV, and shows no raw ids', async () => {
+  const { resolveAnchorsTeam } = await import('../src/ui/expansionHud.js');
+  const sim = {
+    localTeam: 0,
+    mutators: { sceneRules: true },
+    teams: [
+      { id: 0, allianceTeam: 0, faction: 'ironbloom' },
+      { id: 1, allianceTeam: 0, faction: 'vitrix' },
+      { id: 2, allianceTeam: 2, faction: 'chitin' },
+    ],
+    salvageNodes: [
+      { id: 1, x: 40, z: 40, owner: 0 },
+      { id: 2, x: 60, z: 60, owner: 0 },
+      { id: 3, x: 80, z: 80, owner: 1 },
+      { id: 4, x: 90, z: 90, owner: 2 },
+    ],
+    worldMechanics: {
+      techLandmarks: [
+        { id: 1, type: 'substation', x: 60, z: 60, owner: 1 },
+        { id: 2, type: 'overwatch_spire', x: 70, z: 70, owner: 0 },
+      ],
+      garrisons: [{ id: 1, type: 'strongpoint', x: 120, z: 120, hp: 900, occupants: [1, 2], owner: 1 }],
+      maglev: { waystations: [{ id: 'ws_3', x: 140, z: 140, owner: 0 }] },
+      sacredSites: [
+        { id: 'sacred_0', x: 160, z: 160, owner: 0 },
+        { id: 'sacred_1', x: 170, z: 170, owner: 1 },
+      ],
+    },
+  };
+
+  // Own team only: an ally on the same alliance is left out, and so is the enemy.
+  const own = collectOwnedAnchors(sim, 0);
+  assert.deepEqual(own.map((a) => a.label).sort(), ['OVERWATCH', 'RELAY', 'RELAY', 'RESONATOR', 'WAYSTATION']);
+  const ally = collectOwnedAnchors(sim, 1);
+  assert.deepEqual(ally.map((a) => a.label).sort(), ['RELAY', 'RESONATOR', 'STRONGPOINT', 'SUBSTATION']);
+  assert.equal(collectOwnedAnchors(sim, -1).length, 0, 'a team of -1 (no team) holds no anchors');
+
+  for (const a of [...own, ...ally]) {
+    assert.ok(!a.label.includes('#'), `${a.label} carries no # suffix`);
+    assert.ok(!/sacred_|ws_\d/.test(a.label), `${a.label} shows no raw id`);
+  }
+
+  // A player reads its own team; an observer reads the POV team, and the all-map view reads none.
+  assert.equal(resolveAnchorsTeam(sim, {}), 0);
+  assert.equal(resolveAnchorsTeam(sim, { observerPovTeam: null }), 0);
+  assert.equal(resolveAnchorsTeam(sim, { observerPovTeam: 2 }), 2);
+  assert.equal(resolveAnchorsTeam(sim, { observerPovTeam: -1 }), -1);
+  assert.equal(resolveAnchorsTeam({ localTeam: -1 }, {}), -1);
+});
+
+test('map object titles carry no #id suffix', () => {
+  const src = fs.readFileSync(
+    path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'src', 'game', 'mapObjects.ts'),
+    'utf8'
+  );
+  assert.ok(!src.includes('#${'), 'mapObjects.ts builds no `#${id}` title');
+  const hudSrc = fs.readFileSync(
+    path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'src', 'ui', 'expansionHud.ts'),
+    'utf8'
+  );
+  assert.ok(!hudSrc.includes('#${'), 'expansionHud.ts builds no `#${id}` label');
+});
+
 // HUD Redesign Epic #129 (#130-#145)
 test('HUD Redesign (#130-#145): self-hosted fonts, tokens, 5-col lens strip, card states, vet.name, zero inline modal styles, popovers, reduced motion & PerfGovernor', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');

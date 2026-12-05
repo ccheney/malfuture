@@ -1127,7 +1127,7 @@ export function describeMapObject(
     return {
       kind,
       id: n.id,
-      title: `SALVAGE RELAY #${n.id}`,
+      title: 'SALVAGE RELAY',
       subtitle: owner < 0 ? 'CONTESTABLE OBJECTIVE · NEUTRAL' : `OBJECTIVE · ${ownerLabel}`,
       ringBadge: ringLabel,
       accentColor: accent,
@@ -1162,7 +1162,7 @@ export function describeMapObject(
     return {
       kind,
       id: s.id,
-      title: `SACRED RESONATOR #${s.id}`,
+      title: 'SACRED RESONATOR',
       subtitle: owner < 0 ? 'KING-OF-THE-HILL SPIRE · NEUTRAL' : `RESONATOR HELD · ${ownerLabel}`,
       ringBadge: owner < 0 ? 'STAR RUNE · SACRED OBJECTIVE' : `HELD · ${ownerLabel}`,
       accentColor: accent,
@@ -1232,7 +1232,7 @@ export function describeMapObject(
     return {
       kind,
       id: v.id,
-      title: `PRE-FRACTURE VAULT #${v.id}`,
+      title: 'PRE-FRACTURE VAULT',
       subtitle: locked ? `LOCKED TREASURY · ${aliveGuards} GUARDIAN(S) ALIVE` : 'UNLOCKED TREASURY · READY TO LOOT',
       ringBadge: locked ? 'RED HEX LOCK · GUARDED VAULT' : 'OPEN HEX · UNLOCKED',
       accentColor: accent,
@@ -1286,7 +1286,7 @@ export function describeMapObject(
     return {
       kind,
       id: r.id,
-      title: `SINGULARITY CORE #${r.id}`,
+      title: 'SINGULARITY CORE',
       subtitle: 'PRE-FRACTURE RELIC · COLLECTIBLE OBJECTIVE',
       ringBadge: 'DIAMOND SIGIL · RELIC',
       accentColor: '#2cf6ff',
@@ -1404,9 +1404,7 @@ export function describeMapObject(
         kind,
         id,
         title: String(
-          bridgeDisplayName(sim.map?.worldGraph as WorldGraph | undefined, mbr.id ?? id) ||
-            mbr.name ||
-            `HIGHWAY BRIDGE #${id}`
+          bridgeDisplayName(sim.map?.worldGraph as WorldGraph | undefined, mbr.id ?? id) || mbr.name || 'HIGHWAY BRIDGE'
         ).toUpperCase(),
         subtitle: 'ELEVATED TRANSIT CROSSING · INTACT',
         ringBadge: 'CYAN TRANSIT SPAN',
@@ -1445,7 +1443,7 @@ export function describeMapObject(
     return {
       kind,
       id: br.id,
-      title: crossingName ? crossingName.toUpperCase() : `${crossingLabel} #${br.id}`,
+      title: crossingName ? crossingName.toUpperCase() : crossingLabel,
       subtitle: crossingName ? `${crossingLabel} · ${stateText}` : stateText,
       ringBadge: intact ? 'CROSSING · DESTRUCTIBLE' : holo ? 'CYAN HOLO-SPAN' : 'DESTROYED · HACKABLE',
       accentColor: holo ? '#2cf6ff' : intact ? '#f5c438' : '#ff4757',
@@ -1679,10 +1677,10 @@ export function describeMapObject(
     const maxAmt = Math.max(1, sf.maxAmount || sf.amount || 1400);
     const ratio = clamp((sf.amount ?? 0) / maxAmt, 0, 1);
     const title = sf.isWreckagePile
-      ? `BATTLEFIELD WRECKAGE #${sf.id}`
+      ? 'BATTLEFIELD WRECKAGE'
       : sf.isStarter
-        ? `STARTER SCRAP DEPOSIT #${sf.id}`
-        : `CONTESTED SALVAGE YARD #${sf.id}`;
+        ? 'STARTER SCRAP DEPOSIT'
+        : 'CONTESTED SALVAGE YARD';
     return {
       kind,
       id: sf.id,
@@ -1831,7 +1829,7 @@ export function describeMapObject(
     return {
       kind: 'waystation',
       id: ws.id ?? id,
-      title: `MAGLEV WAYSTATION #${ws.id ?? id}`,
+      title: 'MAGLEV WAYSTATION',
       subtitle: owner < 0 ? 'FREIGHT PLATFORM · CAPTURABLE' : `FREIGHT PLATFORM · ${ownerLabel}`,
       ringBadge: owner < 0 ? 'MAGLEV NETWORK · TRANSFER' : `CONTROLLED · ${ownerLabel}`,
       accentColor: accent,
@@ -1866,7 +1864,7 @@ export function describeMapObject(
     return {
       kind: 'choke',
       id: ch.id ?? id,
-      title: isTunnel ? `COLLAPSIBLE TUNNEL #${ch.id ?? id}` : `AVENUE GANTRY CHOKE #${ch.id ?? id}`,
+      title: isTunnel ? 'COLLAPSIBLE TUNNEL' : 'AVENUE GANTRY CHOKE',
       subtitle: collapsed
         ? isTunnel
           ? 'COLLAPSED TUNNEL RUBBLE · IMPASSABLE'
