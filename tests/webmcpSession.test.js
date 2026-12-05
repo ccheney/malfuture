@@ -20,6 +20,8 @@ import {
   CHAT_LOG_LIMIT,
   CHAT_RATE_LIMIT,
   CHAT_RATE_WINDOW_MS,
+  buildLobbyStatus,
+  resolveWebMcpPhase,
 } from '../src/net/webmcp.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 
@@ -354,7 +356,7 @@ test('#167 3.1: a guest that loses its host reports disconnected in get_match_st
   bridge.destroy();
 });
 
-test('#167 3.2: after game over only the read-only set stays registered (even under the end-screen modal)', async () => {
+test('#167 3.2: after game over only the end-screen set (status and chat) stays registered, even under the end-screen modal', async () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
   let registrations = 0;
   const { bridge, registered, call } = makeBridge({
@@ -820,28 +822,6 @@ test('#167 4.2: a guest trade is applied by the host and acknowledged', async ()
 // 5.1 Chat tools
 // ---------------------------------------------------------------------------
 
-/** What main.ts reports to get_lobby_status. */
-function lobbyStatusOf(net) {
-  const lobby = net.getLobbyState();
-  if ((net.role !== 'host' && net.role !== 'guest') || !lobby) return null;
-  const slots = lobby.slots.map((s) => ({
-    slotIndex: s.slotIndex,
-    type: s.type,
-    name: s.name,
-    faction: s.faction,
-    allianceTeam: s.allianceTeam,
-    ready: Boolean(s.ready),
-    isMe: Boolean(s.peerId) && s.peerId === net.localPeerId,
-  }));
-  return {
-    role: net.role,
-    roomCode: 'ABCD',
-    mapId: lobby.mapId,
-    mySlot: slots.find((s) => s.isMe)?.slotIndex ?? null,
-    slots,
-  };
-}
-
 test('#167 5.1: guest chat goes through the host; history pages on a local seq and marks text untrusted', async () => {
   const { hostNet, guestNet, hostSim, guestSim } = makeNetPair();
   hostNet.lobbyState.slots[1].name = 'Guest';
@@ -949,7 +929,7 @@ test('#167 5.2: the lobby phase registers the lobby tools; set_ready changes onl
 
   const { bridge, registered, call } = makeBridge({
     isOnline: () => true,
-    getLobbyStatus: () => lobbyStatusOf(guestNet),
+    getLobbyStatus: () => buildLobbyStatus(guestNet),
     setReady: (ready) => guestNet.updateMySlot({ ready }),
     sendChat: (text, scope) => guestNet.sendChat(text, scope),
   });
@@ -975,7 +955,7 @@ test('#167 5.2: the lobby phase registers the lobby tools; set_ready changes onl
   // No slot (a spectator host): refused
   const spectator = makeBridge({
     isOnline: () => true,
-    getLobbyStatus: () => ({ ...lobbyStatusOf(guestNet), mySlot: null }),
+    getLobbyStatus: () => ({ ...buildLobbyStatus(guestNet), mySlot: null }),
     setReady: () => assert.fail('must not be called'),
   });
   spectator.bridge.syncMatchState({ phase: 'lobby' });
@@ -986,4 +966,56 @@ test('#167 5.2: the lobby phase registers the lobby tools; set_ready changes onl
   assert.equal(registered.size, 0);
   bridge.destroy();
   spectator.bridge.destroy();
+});
+
+test('#167 5.2: the host cannot set ready, and the lobby closes at launch', async () => {
+  const { hostNet } = makeNetPair();
+  hostNet.inMatch = false;
+  hostNet.lobbyState.mapId = 'rustbasin';
+  let setCalls = 0;
+  const { bridge, call } = makeBridge({
+    isOnline: () => true,
+    getLobbyStatus: () => buildLobbyStatus(hostNet),
+    setReady: (ready) => {
+      setCalls++;
+      return hostNet.updateMySlot({ ready });
+    },
+  });
+  bridge.syncMatchState({ phase: 'lobby' });
+  const status = await call('get_lobby_status');
+  assert.equal(status.role, 'host');
+  assert.equal(status.mySlot, 0);
+  const refused = await call('set_ready', { ready: false });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /host launches/);
+  assert.equal(setCalls, 0);
+  assert.equal(hostNet.lobbyState.slots[0].ready, true, 'the host slot stays ready');
+
+  // From launch on, the lobby takes no ready changes: no lobby status, and the phase leaves lobby
+  hostNet.inMatch = true;
+  assert.equal(buildLobbyStatus(hostNet), null);
+  assert.equal((await call('get_lobby_status')).ok, false);
+  bridge.destroy();
+});
+
+test('#167: resolveWebMcpPhase picks match, ended, lobby or none', () => {
+  const base = { matchOpen: false, gameOver: false, endScreenDismissed: false, online: false, netInMatch: false };
+  assert.equal(resolveWebMcpPhase(base), 'none', 'offline menu');
+  assert.equal(resolveWebMcpPhase({ ...base, matchOpen: true }), 'match');
+  assert.equal(resolveWebMcpPhase({ ...base, matchOpen: true, gameOver: true }), 'ended');
+  assert.equal(resolveWebMcpPhase({ ...base, matchOpen: true, gameOver: true, endScreenDismissed: true }), 'none');
+  assert.equal(resolveWebMcpPhase({ ...base, online: true }), 'lobby', 'multiplayer lobby before launch');
+  assert.equal(resolveWebMcpPhase({ ...base, online: true, netInMatch: true }), 'none', 'launched, match not open yet');
+  assert.equal(
+    resolveWebMcpPhase({
+      ...base,
+      online: true,
+      netInMatch: true,
+      matchOpen: true,
+      gameOver: true,
+      endScreenDismissed: true,
+    }),
+    'none',
+    'after a multiplayer match'
+  );
 });

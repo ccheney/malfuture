@@ -58,6 +58,50 @@ export interface WebMcpLobbyStatus {
   slots: WebMcpLobbySlot[];
 }
 
+/** The `NetSession` fields `buildLobbyStatus` reads. */
+export interface LobbyNetLike {
+  role: string;
+  inMatch: boolean;
+  localPeerId: string | null;
+  roomCode?: string | null;
+  getLobbyState: () => {
+    roomCode?: string;
+    mapId?: string;
+    slots?: Array<{
+      slotIndex: number;
+      type: string;
+      peerId: string | null;
+      name: string;
+      faction: string;
+      allianceTeam: number;
+      ready: boolean;
+    }>;
+  } | null;
+}
+
+/** The lobby as `get_lobby_status` reports it, or null outside a lobby (and once the match launched). */
+export function buildLobbyStatus(net: LobbyNetLike): WebMcpLobbyStatus | null {
+  const role = net.role;
+  const lobby = net.getLobbyState();
+  if ((role !== 'host' && role !== 'guest') || !lobby || net.inMatch) return null;
+  const slots = (lobby.slots || []).map((s) => ({
+    slotIndex: s.slotIndex,
+    type: s.type,
+    name: s.name,
+    faction: s.faction,
+    allianceTeam: s.allianceTeam,
+    ready: Boolean(s.ready),
+    isMe: Boolean(s.peerId) && s.peerId === net.localPeerId,
+  }));
+  return {
+    role,
+    roomCode: net.roomCode || lobby.roomCode || '',
+    mapId: lobby.mapId || '',
+    mySlot: slots.find((s) => s.isMe)?.slotIndex ?? null,
+    slots,
+  };
+}
+
 /** Bridge-local chat log with its own receive counter. */
 export class ChatLog {
   private _entries: ChatLogEntry[] = [];
@@ -234,7 +278,8 @@ export function buildLobbyTools(ctx: ChatLobbyToolContext): {
   const setReady = ctx.wrapTool(
     {
       name: 'set_ready',
-      description: "Set this player's own lobby ready flag (it never changes another slot).",
+      description:
+        "Guest only: set this player's own lobby ready flag (it never changes another slot). The host launches the match instead.",
       inputSchema: {
         type: 'object',
         properties: { ready: { type: 'boolean' } },
@@ -245,13 +290,15 @@ export function buildLobbyTools(ctx: ChatLobbyToolContext): {
     },
     (input: { ready: boolean }) => {
       const lobby = readLobby();
+      // The host has no ready toggle in the lobby UI; a host change could not be undone there
+      if (lobby.role !== 'guest') return { ok: false, error: 'Only a guest sets ready; the host launches the match' };
       if (lobby.mySlot === null) return { ok: false, error: 'This player holds no lobby slot' };
       if (!ctx.setReady) return { ok: false, error: 'Ready is not available' };
       const ready = Boolean(input.ready);
       if (!ctx.setReady(ready)) return { ok: false, error: 'The ready change was not sent' };
       ctx.onAction({ cmd: 'setReady', payload: { ready }, summary: ready ? 'Ready' : 'Not ready', remote: false });
       // A guest's change goes through the host; get_lobby_status shows it once the host's lobby update lands
-      return { ok: true, ready, slotIndex: lobby.mySlot, status: lobby.role === 'guest' ? 'sent' : 'applied' };
+      return { ok: true, ready, slotIndex: lobby.mySlot, status: 'sent' };
     }
   );
 
