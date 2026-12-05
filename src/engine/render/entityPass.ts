@@ -8,6 +8,7 @@ import { VERTEX_STRIDE_BYTES, bindVertexLayout } from '../gl.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import { LAUNCHPAD_STACK, parkedStackPose } from '../../game/launchpadStack.js';
+import { isRenderReducedMotion } from './postProcess.js';
 import {
   getUnitSecondaryMotion,
   getUnitVeterancyStyle,
@@ -301,6 +302,37 @@ const SEC_MOTION_SCRATCH: UnitSecondaryMotion = {
 };
 
 const _unitHitTiltCache = new WeakMap<object, { prev: number; ang: number }>();
+
+/**
+ * Emissive scale for a building under a power brownout: a dim level with a fast flicker, or a steady dim level
+ * when reduced motion is on. Multiplies the building's own glow (obelisk charge, yard tier) rather than replacing it.
+ */
+export function brownoutEmissiveScale(time: number, index: number, reducedMotion: boolean): number {
+  if (reducedMotion) return 0.45;
+  return 0.45 + 0.1 * Math.sin(time * 13.7 + index * 2.3) * Math.sin(time * 5.3 + index);
+}
+
+/**
+ * Emissive level for a building. Brownout sag shows only for teams whose power the viewer may know: friendly
+ * teams, or every team for an observer with full vision. Remembered enemy buildings in fog keep full glow.
+ */
+export function buildingEmissiveLevel(opts: {
+  type: string;
+  buildProgress: number;
+  poweredOff: boolean;
+  lowPowerKnown: boolean;
+  charge: number;
+  yardTier: number;
+  time: number;
+  index: number;
+  reducedMotion: boolean;
+}): number {
+  if (opts.buildProgress < 1.0) return 0.7 + 0.45 * Math.sin(opts.time * 7.0 + opts.index);
+  if (opts.poweredOff) return 0.08;
+  const base =
+    opts.type === 'obelisk' ? 1.0 + opts.charge * 1.5 : opts.type === 'yard' ? 1.0 + (opts.yardTier - 1) * 0.22 : 1.0;
+  return opts.lowPowerKnown ? base * brownoutEmissiveScale(opts.time, opts.index, opts.reducedMotion) : base;
+}
 
 function numVal(v: unknown, fallback = 0): number {
   return typeof v === 'number' ? v : fallback;
@@ -733,6 +765,7 @@ export const entityPassMethods = {
     const drawList = holder._drawListBuf || (holder._drawListBuf = []);
     const itemPool = holder._renderablePool || (holder._renderablePool = []);
     holder._partMatCursor = 0;
+    const reducedMotion = isRenderReducedMotion(this);
     let itemCount = 0;
     const pushItem = (
       entity: RenderEntityData,
@@ -852,8 +885,10 @@ export const entityPassMethods = {
       const bSy = baseScaleY * (isWallB ? 1.25 : 1.32) * tierY;
       const bSz = (isWallB ? 1.0 : 1.2) * tierXZ;
 
-      const teamLowPower = Boolean((sim?.teams?.[bTeam] as { lowPower?: boolean } | undefined)?.lowPower);
-      const brownoutEmissive = 0.45 + 0.1 * Math.sin(time * 13.7 + i * 2.3) * Math.sin(time * 5.3 + i);
+      // A remembered enemy building in fog must not show that team's live power state.
+      const teamLowPower =
+        (this.ignoreFog || this._isFriendlyTeam(sim, bTeam)) &&
+        Boolean((sim?.teams?.[bTeam] as { lowPower?: boolean } | undefined)?.lowPower);
       pushItem(
         b,
         model as { parts: ModelPartLike[] },
@@ -869,17 +904,17 @@ export const entityPassMethods = {
         bSz,
         encodeObjectId(objCounter++),
         this._getEntityTeamColors(sim, b),
-        buildProg < 1.0
-          ? 0.7 + 0.45 * Math.sin(time * 7.0 + i)
-          : b.poweredOff
-            ? 0.08
-            : teamLowPower
-              ? brownoutEmissive
-              : bType === 'obelisk'
-                ? 1.0 + numVal(b.charge, 0) * 1.5
-                : bType === 'yard'
-                  ? 1.0 + (yardTier - 1) * 0.22
-                  : 1.0,
+        buildingEmissiveLevel({
+          type: bType,
+          buildProgress: buildProg,
+          poweredOff: Boolean(b.poweredOff),
+          lowPowerKnown: teamLowPower,
+          charge: numVal(b.charge, 0),
+          yardTier,
+          time,
+          index: i,
+          reducedMotion,
+        }),
         buildProg,
         numVal(b.hitFlash, 0)
       );
@@ -1155,7 +1190,7 @@ export const entityPassMethods = {
       const hitFlash = numVal(u.hitFlash, 0);
       let hitPitch = 0;
       let hitRoll = 0;
-      if (hitFlash > 0.005) {
+      if (hitFlash > 0.005 && !reducedMotion) {
         let hf = _unitHitTiltCache.get(u);
         if (!hf) {
           hf = { prev: 0, ang: (numVal(u.id, i) * 2.399963) % (Math.PI * 2) };

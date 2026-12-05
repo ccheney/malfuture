@@ -1478,3 +1478,430 @@ test('Searchlights: pools only light visible ground, unexplored lamps stay dark,
   const gatherAt = renderer.indexOf('this._gatherPointLights(');
   assert.ok(stepAt > 0 && stepAt < gatherAt, 'searchlights step before the point-light gather');
 });
+
+test('Building ground quad: unselected buildings push no FX quad; selection brackets still draw', async () => {
+  const { placementOverlayMethods } = await import('../src/engine/render/placementOverlay.js');
+  const quads = [];
+  const brackets = [];
+  const ctx = {
+    _pushFxQuadRaw: (...args) => quads.push(args),
+    _pushSelectionBrackets: (...args) => brackets.push(args),
+    _pushGroundLine: () => {},
+    sampleTerrainHeight: () => 0,
+    _isFriendlyTeam: (_sim, team) => team === 0,
+    _isWorldVisible: () => true,
+    _isBuildingExplored: () => true,
+  };
+  const sim = {
+    localTeam: 0,
+    buildings: [
+      { id: 1, type: 'power', team: 0, x: 20, z: 20, w: 2, h: 2, hp: 100, buildProgress: 1 },
+      { id: 2, type: 'power', team: 1, x: 40, z: 40, w: 2, h: 2, hp: 100, buildProgress: 1 },
+    ],
+    units: [],
+  };
+  const bounds = { minX: 0, maxX: 100, minZ: 0, maxZ: 100 };
+  placementOverlayMethods._pushSelectionAndUnitAuras.call(ctx, sim, { selectedIds: new Set() }, 0, 1, bounds);
+  assert.equal(quads.length, 0, 'no per-building ground quad (it showed ~3% at the footprint edge)');
+  assert.equal(brackets.length, 0);
+
+  placementOverlayMethods._pushSelectionAndUnitAuras.call(ctx, sim, { selectedIds: new Set([1]) }, 0, 1, bounds);
+  assert.equal(brackets.length, 1, 'a selected building still gets its brackets');
+  assert.equal(quads.length, 0);
+});
+
+test('Decal atlas: every lookup uses textureGrad with gradients from the continuous world position', async () => {
+  const { TERRAIN_CEL_FS } = await import('../src/engine/shaders.js');
+  const { compileShader } = await import('../tools/verify-shaders.mjs');
+  const main = TERRAIN_CEL_FS.slice(TERRAIN_CEL_FS.indexOf('void main()'));
+  // Derivatives come first, in uniform control flow, before any early return.
+  const dIdx = main.indexOf('vec2 worldDx = dFdx(vWorldPos.xz);');
+  assert.ok(dIdx > 0 && dIdx < main.indexOf('return;'), 'world derivatives are taken before the first return');
+  assert.ok(main.includes('vec2 worldDy = dFdy(vWorldPos.xz);'));
+  // No plain texture() on the atlas: the fract() wrap and the NEAREST per-cell decal centres jump, and an
+  // implicit derivative across that jump picks the coarsest mip (stray atlas texels around decal edges).
+  assert.equal(/texture\(\s*uDecalAtlasTex/.test(TERRAIN_CEL_FS), false, 'no implicit-derivative atlas lookups');
+  const grads = TERRAIN_CEL_FS.match(/textureGrad\(\s*uDecalAtlasTex/g) || [];
+  assert.equal(grads.length, 2, 'stain and decal lookups both pass explicit gradients');
+  assert.ok(main.includes('decalLocalX(worldDx.x, worldDx.y, decYaw)'), 'decal gradients rotate the world derivatives');
+  assert.equal(/dFd[xy]\(\s*(localUv|stainLocal|sampleLocal|stainUv)/.test(TERRAIN_CEL_FS), false);
+  const fs = await compileShader({ name: 'terrainCel.frag', source: TERRAIN_CEL_FS, stage: 'fragment' });
+  assert.equal(fs.ok, true, `terrainCel.frag compile failed: ${(fs.errors || []).join('\n')}`);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Impact feel: impact frames, hitstop, shake reach, seek and fog gates (render-only; inputs come from a real sim)
+// ---------------------------------------------------------------------------------------------------------------
+
+async function makeFeelCtx() {
+  const { particlePoolMethods } = await import('../src/engine/render/particlePool.js');
+  const { blastParticleMethods } = await import('../src/engine/render/blastParticles.js');
+  return Object.assign({}, particlePoolMethods, blastParticleMethods, {
+    _particles: [],
+    _particleCursor: 0,
+    _seenFxIds: new Set(),
+    _particleRng: 0x1234567,
+    _ruinSmokeAccum: 0,
+    perfRelief: { trimAmbientFx: true },
+    _ambientCullBounds: { minX: 0, maxX: 384, minZ: 0, maxZ: 384 },
+    staticProps: [],
+    ignoreFog: false,
+    sampleTerrainHeight: () => 0,
+    _isWorldVisible(sim, wx, wz) {
+      return this.ignoreFog || !sim?.fog?.isWorldVisible || sim.fog.isWorldVisible(wx, wz);
+    },
+  });
+}
+
+async function makeFeelSim() {
+  const { Simulation } = await import('../src/game/simulation.js');
+  const sim = new Simulation({ mapId: 'quadrant_megaplex', seed: 4242, enableAI: false });
+  sim.step();
+  return sim;
+}
+
+async function cameraOver(x, z, height = 48) {
+  const { RTSCamera } = await import('../src/engine/camera.js');
+  const cam = new RTSCamera({ targetX: x, targetZ: z, height, aspect: 16 / 9, reducedMotion: false });
+  cam.updateMatrices();
+  return cam;
+}
+
+/** Kill a building the way the sim does (killBuilding, then the dead sweep that removes it). */
+function destroyBuilding(sim, b) {
+  b.hp = 0;
+  sim.killBuilding(b, null);
+  sim._cleanupDead();
+}
+
+test('Impact frames: prop collapses, explosive props and unit deaths are not heavy; a yard death in view is', async () => {
+  const { getImpactFrameStats } = await import('../src/engine/render/particlePool.js');
+  const sim = await makeFeelSim();
+  const ctx = await makeFeelCtx();
+  ctx.ignoreFog = true; // isolate the classification from fog here
+
+  const props = (sim.map.props || []).filter((p) => p && p.state === 'intact');
+  const plain = props.find((p) => !p.explosive);
+  const explosive = props.find((p) => p.explosive);
+  assert.ok(plain && explosive, 'the map has plain and explosive props');
+
+  let cam = await cameraOver(plain.x, plain.z);
+  ctx._ingestAndStepParticles(sim, cam, 0); // first frame: snapshot of building centres
+  sim._collapseProp(plain, null);
+  assert.ok(
+    sim.effects.some((e) => e.type === 'building_collapse'),
+    'a prop collapse makes a building_collapse effect'
+  );
+  ctx._ingestAndStepParticles(sim, cam, 1 / 60);
+  assert.equal(getImpactFrameStats(ctx).accepted, 0, 'prop collapse: no impact frame');
+
+  cam = await cameraOver(explosive.x, explosive.z);
+  sim._collapseProp(explosive, null);
+  ctx._ingestAndStepParticles(sim, cam, 1);
+  assert.equal(
+    getImpactFrameStats(ctx).accepted,
+    0,
+    'explosive prop (big explosion off any building): no impact frame'
+  );
+
+  const sp = sim.map.spawns[0];
+  const tank = sim.spawnUnit(0, 'tank', sp.x + 12, sp.z + 12);
+  assert.ok(tank);
+  cam = await cameraOver(tank.x, tank.z);
+  ctx._ingestAndStepParticles(sim, cam, 1);
+  tank.hp = 0;
+  sim.killUnit(tank, null);
+  sim._cleanupDead();
+  ctx._ingestAndStepParticles(sim, cam, 1);
+  assert.equal(getImpactFrameStats(ctx).accepted, 0, 'tank death: no impact frame');
+
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(yard);
+  cam = await cameraOver(yard.x, yard.z);
+  ctx._ingestAndStepParticles(sim, cam, 1);
+  destroyBuilding(sim, yard);
+  assert.ok(!sim.buildings.includes(yard), 'the dead yard is gone from sim.buildings before the render sees it');
+  ctx._ingestAndStepParticles(sim, cam, 1 / 60);
+  assert.equal(getImpactFrameStats(ctx).accepted, 1, 'yard destroyed in view: one impact frame');
+});
+
+test('Impact frames: two structure deaths in quick succession give one; the cooldown is render time', async () => {
+  const { getImpactFrameStats, IMPACT_FRAME_COOLDOWN_SECONDS } = await import('../src/engine/render/particlePool.js');
+  const { placeNearSpawn } = await import('./helpers.js');
+  const sim = await makeFeelSim();
+  const ctx = await makeFeelCtx();
+  const a = placeNearSpawn(sim, 0, 'power');
+  const b = placeNearSpawn(sim, 0, 'power');
+  const c = placeNearSpawn(sim, 0, 'power');
+  assert.ok(a && b && c);
+  const cam = await cameraOver((a.x + b.x) / 2, (a.z + b.z) / 2, 60);
+  ctx._ingestAndStepParticles(sim, cam, 1 / 60);
+
+  destroyBuilding(sim, a);
+  ctx._ingestAndStepParticles(sim, cam, 1 / 60);
+  destroyBuilding(sim, b);
+  ctx._ingestAndStepParticles(sim, cam, 1 / 60);
+  assert.deepEqual(
+    getImpactFrameStats(ctx),
+    { accepted: 1, rejected: 1 },
+    'second death inside the cooldown is dropped'
+  );
+
+  for (let t = 0; t < IMPACT_FRAME_COOLDOWN_SECONDS + 0.05; t += 1 / 60) ctx._ingestAndStepParticles(sim, cam, 1 / 60);
+  destroyBuilding(sim, c);
+  ctx._ingestAndStepParticles(sim, cam, 1 / 60);
+  assert.equal(getImpactFrameStats(ctx).accepted, 2, 'after the cooldown the next death lands');
+});
+
+test('Impact frames: an enemy structure dying in fog or off screen gives no flash and no shake', async () => {
+  const { getImpactFrameStats } = await import('../src/engine/render/particlePool.js');
+  const sim = await makeFeelSim();
+  const ctx = await makeFeelCtx();
+  const enemyYard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  assert.ok(enemyYard);
+  assert.equal(sim.fog.isWorldVisible(enemyYard.x, enemyYard.z), false, 'enemy base starts in fog');
+  const cam = await cameraOver(enemyYard.x, enemyYard.z);
+  ctx._ingestAndStepParticles(sim, cam, 1 / 60);
+  destroyBuilding(sim, enemyYard);
+  ctx._ingestAndStepParticles(sim, cam, 1 / 60);
+  assert.equal(getImpactFrameStats(ctx).accepted, 0, 'fogged: no impact frame');
+  assert.equal(cam._shake, 0, 'fogged: no shake');
+  assert.equal(ctx._particles.length, 0, 'fogged: no blast particles');
+
+  // Own yard, but the camera looks at the far side of the map at the lowest height.
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const far = await cameraOver(yard.x + 60, yard.z, 20);
+  ctx._ingestAndStepParticles(sim, far, 1 / 60);
+  destroyBuilding(sim, yard);
+  ctx._ingestAndStepParticles(sim, far, 1 / 60);
+  assert.equal(getImpactFrameStats(ctx).accepted, 0, 'off screen: no impact frame');
+  assert.equal(far._shake, 0, 'off screen at height 20: no shake');
+});
+
+test('Hitstop: seconds, not frames, and it reaches particles that reuse slots in a full pool', async () => {
+  const { HITSTOP_SECONDS } = await import('../src/engine/render/particlePool.js');
+  const sim = await makeFeelSim();
+  const ctx = await makeFeelCtx();
+  ctx.perfRelief = { trimAmbientFx: true, maxParticles: 40 };
+  for (let i = 0; i < 40; i++) {
+    ctx._pushParticle({
+      kind: 'spark',
+      x: 0,
+      y: 5,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      size: 1,
+      endSize: 1,
+      life: 60,
+      maxLife: 60,
+      gravity: 0,
+      drag: 0,
+      bounce: 0,
+      rot: 0,
+      vrot: 0,
+      r: 1,
+      g: 1,
+      b: 1,
+      emissive: 0,
+      alpha: 1,
+      fxMode: 1,
+    });
+  }
+  assert.equal(ctx._particles.length, 40, 'pool is full');
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const cam = await cameraOver(yard.x, yard.z);
+  ctx._ingestAndStepParticles(sim, cam, 0);
+  destroyBuilding(sim, yard);
+  ctx._ingestAndStepParticles(sim, cam, 0);
+  const frozen = ctx._particles.filter((p) => p.hitstopTime > 0);
+  assert.ok(frozen.length > 0, 'blast particles written into reused slots carry the hitstop');
+  assert.equal(ctx._particles.length, 40);
+  const probe = frozen[0];
+  const y0 = probe.y;
+  // At 240 Hz, a frame-counted hitstop would end after ~8 ms; this one lasts HITSTOP_SECONDS.
+  const frames240 = Math.floor((HITSTOP_SECONDS - 0.004) * 240);
+  for (let i = 0; i < frames240; i++) ctx._ingestAndStepParticles(sim, cam, 1 / 240);
+  assert.equal(probe.y, y0, 'still frozen just before the hitstop time');
+  for (let i = 0; i < 4; i++) ctx._ingestAndStepParticles(sim, cam, 1 / 240);
+  assert.ok(probe.hitstopTime === 0, 'hitstop ended after its time');
+});
+
+test('Reduced motion and seeks: no impact frame or hitstop; seek fast-forward ingests nothing', async () => {
+  const { getImpactFrameStats, setRenderFxSeeking } = await import('../src/engine/render/particlePool.js');
+  const { setImpactFrameReducedMotion, isRenderReducedMotion } = await import('../src/engine/render/postProcess.js');
+  const sim = await makeFeelSim();
+  const ctx = await makeFeelCtx();
+  setImpactFrameReducedMotion(ctx, true);
+  assert.equal(isRenderReducedMotion(ctx), true);
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const cam = await cameraOver(yard.x, yard.z);
+  ctx._ingestAndStepParticles(sim, cam, 0);
+  destroyBuilding(sim, yard);
+  ctx._ingestAndStepParticles(sim, cam, 0);
+  assert.equal(getImpactFrameStats(ctx).accepted, 0, 'reduced motion: no impact frame');
+  assert.equal(ctx._particles.filter((p) => p.hitstopTime > 0).length, 0, 'reduced motion: no hitstop');
+  setImpactFrameReducedMotion(ctx, false);
+
+  // Seek: effects created while fast-forwarding, and in the chunk after the last rendered frame, spawn nothing.
+  const ctx2 = await makeFeelCtx();
+  const cam2 = await cameraOver(sim.map.spawns[0].x, sim.map.spawns[0].z);
+  ctx2._ingestAndStepParticles(sim, cam2, 0);
+  ctx2._particles.length = 0; // drop what the yard above left behind; count only what the seek adds
+  cam2._shake = 0;
+  setRenderFxSeeking(ctx2, true);
+  const power = sim.buildings.find((b) => b.team === 0 && b.hp > 0);
+  destroyBuilding(sim, power);
+  ctx2._ingestAndStepParticles(sim, cam2, 1 / 60);
+  const unit = sim.spawnUnit(0, 'tank', sim.map.spawns[0].x + 6, sim.map.spawns[0].z + 6);
+  unit.hp = 0;
+  sim.killUnit(unit, null);
+  sim._cleanupDead();
+  setRenderFxSeeking(ctx2, false, sim);
+  ctx2._ingestAndStepParticles(sim, cam2, 1 / 60);
+  assert.equal(ctx2._particles.length, 0, 'no blast particles from skipped time');
+  assert.equal(cam2._shake, 0, 'no shake from skipped time');
+  assert.equal(getImpactFrameStats(ctx2).accepted, 0);
+  for (const e of sim.effects) assert.ok(ctx2._seenFxIds.has(e.id), 'every effect from the seek is marked seen');
+});
+
+test('Shake reach follows the camera: off screen at height 20 gives 0, on screen at height 102 stays strong', async () => {
+  const { impactScreenFalloff } = await import('../src/engine/camera.js');
+  const right = (cam, d) => [cam.targetX + Math.cos(cam.yaw) * d, cam.targetZ + Math.sin(cam.yaw) * d];
+  const low = await cameraOver(192, 192, 20);
+  const high = await cameraOver(192, 192, 102);
+  const [lx, lz] = right(low, 60);
+  const [hx, hz] = right(high, 60);
+  assert.equal(impactScreenFalloff(low.viewProj, 192, 0, 192), 1, 'centre of the screen: full');
+  assert.equal(impactScreenFalloff(low.viewProj, lx, 0, lz), 0, 'height 20, 60 u to the side (off screen): 0');
+  assert.ok(impactScreenFalloff(high.viewProj, hx, 0, hz) >= 0.8, 'height 102, 60 u to the side (on screen): strong');
+  // The old fixed 75 u radius gave 0.43 for both; the camera now agrees with what is on screen.
+  low.addShake(0.8, lx, lz);
+  assert.equal(low._shake, 0, 'addShake with world coordinates uses the same falloff');
+  high.addShake(0.8, hx, hz);
+  assert.ok(high._shake >= 0.64);
+  // Behind the camera
+  assert.equal(
+    impactScreenFalloff(low.viewProj, low.eye[0] - (192 - low.eye[0]) * 3, 0, low.eye[2] - (192 - low.eye[2]) * 3),
+    0
+  );
+});
+
+test('Sleeper rings: a hostile exposed sleeper rings only where the viewer can see; observers see all', async () => {
+  const { ExpansionRenderer } = await import('../src/engine/expansionRenderer.js');
+  const rings = [];
+  const noop = () => {};
+  const erSelf = {
+    _lastTime: 0,
+    renderer: { ignoreFog: false },
+    _stepParticles: noop,
+    _computeCullBounds: () => ({ minX: -1e6, maxX: 1e6, minZ: -1e6, maxZ: 1e6 }),
+    _isExplored: ExpansionRenderer.prototype._isExplored,
+    _isVisible: ExpansionRenderer.prototype._isVisible,
+    _sampleHeight: () => 0,
+    _getTeamColors: () => ({ primary: [1, 1, 1], secondary: [1, 1, 1] }),
+    _pushRing: (x, y, z) => rings.push({ x, z }),
+    _pushSiteMarking: noop,
+    _pushBillboard: noop,
+    _pushGroundGlyph: noop,
+    _pushGroundLine: noop,
+    _pushBeamRibbon: noop,
+    _pushVerticalColumn: noop,
+    _pushFxQuad: noop,
+    _pushFxQuadRaw: noop,
+    _particles: [],
+    _fxVertCount: 0,
+  };
+  const seen = new Set(['10,10']);
+  const sim = {
+    time: 1,
+    localTeam: 0,
+    disasters: {},
+    fog: { isWorldVisible: (x, z) => seen.has(`${x},${z}`) },
+    sleepers: {
+      sleepers: [
+        { team: 1, x: 10, z: 10, exposedTimer: 3, state: 'dormant', blastRadius: 7 }, // hostile, exposed, visible
+        { team: 1, x: 90, z: 90, exposedTimer: 3, state: 'dormant', blastRadius: 7 }, // hostile, exposed, in fog
+        { team: 0, x: 50, z: 50, exposedTimer: 3, state: 'dormant', blastRadius: 7 }, // own
+      ],
+    },
+  };
+  ExpansionRenderer.prototype._buildFxGeometry.call(erSelf, sim, { time: 1, camera: null });
+  const at = (x, z) => rings.filter((r) => r.x === x && r.z === z).length;
+  assert.ok(at(10, 10) > 0, 'visible exposed hostile sleeper rings');
+  assert.equal(at(90, 90), 0, 'exposedTimer is the sleeper’s, not the viewer’s: a fogged hostile sleeper stays hidden');
+  assert.ok(at(50, 50) > 0, 'own sleeper rings');
+
+  rings.length = 0;
+  erSelf.renderer.ignoreFog = true;
+  ExpansionRenderer.prototype._buildFxGeometry.call(erSelf, sim, { time: 1, camera: null });
+  assert.ok(at(90, 90) > 0, 'an observer with full vision sees every exposed sleeper');
+});
+
+test('Brownout sag: friendly or observer only, scales the building glow, and holds still under reduced motion', async () => {
+  const { buildingEmissiveLevel, brownoutEmissiveScale } = await import('../src/engine/render/entityPass.js');
+  const base = {
+    buildProgress: 1,
+    poweredOff: false,
+    charge: 0,
+    yardTier: 1,
+    time: 3.7,
+    index: 2,
+    reducedMotion: false,
+  };
+  // Not known (remembered enemy building in fog): full glow whatever that team's live power is.
+  assert.equal(buildingEmissiveLevel({ ...base, type: 'power', lowPowerKnown: false }), 1);
+  // Known brownout scales, never replaces: a charged obelisk and a tier 3 yard stay brighter than a plain building.
+  const plain = buildingEmissiveLevel({ ...base, type: 'power', lowPowerKnown: true });
+  const obelisk = buildingEmissiveLevel({ ...base, type: 'obelisk', charge: 0.8, lowPowerKnown: true });
+  const yard = buildingEmissiveLevel({ ...base, type: 'yard', yardTier: 3, lowPowerKnown: true });
+  assert.ok(plain < 0.6);
+  assert.ok(Math.abs(obelisk - plain * (1 + 0.8 * 1.5)) < 1e-9, 'obelisk charge glow is scaled by the sag');
+  assert.ok(Math.abs(yard - plain * (1 + 2 * 0.22)) < 1e-9, 'yard tier glow is scaled by the sag');
+  // Reduced motion: dim, no flicker.
+  const still = new Set();
+  for (let t = 0; t < 2; t += 0.05) still.add(brownoutEmissiveScale(t, 3, true));
+  assert.deepEqual([...still], [0.45]);
+  const moving = new Set();
+  for (let t = 0; t < 2; t += 0.05) moving.add(brownoutEmissiveScale(t, 3, false).toFixed(4));
+  assert.ok(moving.size > 10, 'flicker without reduced motion');
+
+  // The pass asks whose power it may show before reading lowPower, and passes reduced motion to tilt and flicker.
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../src/engine/render/entityPass.ts', import.meta.url), 'utf8');
+  assert.match(
+    src,
+    /\(this\.ignoreFog \|\| this\._isFriendlyTeam\(sim, bTeam\)\) &&\s*Boolean\(\(sim\?\.teams\?\.\[bTeam\]/
+  );
+  assert.match(src, /if \(hitFlash > 0\.005 && !reducedMotion\)/);
+  assert.match(src, /const reducedMotion = isRenderReducedMotion\(this\);/);
+});
+
+test('Positional cues: gunfire in fog stays silent; observers with full vision hear everything', async () => {
+  const { isPositionalCueVisible } = await import('../src/game/observerGate.js');
+  const view = { fog: { isWorldVisible: (x) => x < 100 } };
+  assert.equal(isPositionalCueVisible(view, false, 50, 50), true);
+  assert.equal(isPositionalCueVisible(view, false, 150, 50), false, 'fogged weapon cue');
+  assert.equal(isPositionalCueVisible(view, true, 150, 50), true, 'observer');
+  assert.equal(isPositionalCueVisible(view, false, undefined, undefined), true, 'unpositioned cue');
+  assert.equal(isPositionalCueVisible(null, false, 150, 50), true, 'no fog at all');
+
+  // main.ts: the weapon and legacy shot cases ask the gate first, and no impact frame is triggered from the
+  // audio stream any more (the fog-gated particle path owns impact frames).
+  const fs = await import('node:fs');
+  const main = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+  const weapon = main.slice(main.indexOf("case 'weapon':"), main.indexOf("case 'explosion': {"));
+  assert.match(weapon, /if \(!cueVisible\(wx, wz\)\) break;/);
+  const shot = main.slice(main.indexOf("case 'shot':"), main.indexOf('audio.playShot('));
+  assert.match(shot, /if \(!cueVisible\(evX, evZ\)\) break;/);
+  assert.equal(main.includes('triggerRenderImpactFrame'), false);
+  assert.match(main, /isPositionalCueVisible\(cueView, cueIgnoreFog, x, z\)/);
+  assert.match(main, /const cueView = getRenderSim\(\) \|\| sim;/);
+  // Reduced motion reaches the renderer, and Auto mode follows the OS preference live.
+  assert.match(main, /if \(renderer\) setImpactFrameReducedMotion\(renderer, effectiveReducedMotion\);/);
+  assert.match(main, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)[\s\S]{0,200}addEventListener\?\.\('change'/);
+  // Replay seeks hold render effects and release them with the sim, so skipped time bursts nothing.
+  assert.match(main, /setRenderFxSeeking\(renderer, true\);/);
+  assert.match(main, /setRenderFxSeeking\(renderer, false, sim as unknown as RenderSimulationLike\);/);
+});

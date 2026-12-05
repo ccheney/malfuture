@@ -232,3 +232,22 @@ export class PovViewCache<T extends object> {
     this._views.clear();
   }
 }
+
+/**
+ * Whether a positional cue (a weapon sound, an impact) at a world point may reach the viewer: always for
+ * observers with full vision (`ignoreFog`), otherwise only when the point is visible in the fog of the view
+ * the renderer draws (the local team, or the POV team in a replay). Cues without a position always pass.
+ * Read-only; never called during a simulation step.
+ */
+export function isPositionalCueVisible(
+  view: { fog?: unknown } | null | undefined,
+  ignoreFog: boolean,
+  wx: number | undefined,
+  wz: number | undefined
+): boolean {
+  if (ignoreFog) return true;
+  if (typeof wx !== 'number' || typeof wz !== 'number' || !Number.isFinite(wx) || !Number.isFinite(wz)) return true;
+  const fog = view?.fog as { isWorldVisible?: (x: number, z: number) => boolean } | null | undefined;
+  if (!fog || typeof fog.isWorldVisible !== 'function') return true;
+  return Boolean(fog.isWorldVisible(wx, wz));
+}

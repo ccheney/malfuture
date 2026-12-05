@@ -54,6 +54,10 @@ float decalLocalY(float relX, float relZ, float yaw) {
 }
 
 void main() {
+  // Screen derivatives of the continuous world position, taken in uniform control flow. Decal atlas lookups
+  // build their gradients from these, so the fract() wrap and the per-cell decal centres never pick a coarse mip.
+  vec2 worldDx = dFdx(vWorldPos.xz);
+  vec2 worldDy = dFdy(vWorldPos.xz);
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
   vec2 mapUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
@@ -291,15 +295,21 @@ void main() {
     vec2 relW = vWorldPos.xz - decCenter;
     vec2 localPos = vec2(decalLocalX(relW.x, relW.y, decYaw), decalLocalY(relW.x, relW.y, decYaw));
     vec2 localUv = localPos / (decRad * 2.0) + 0.5;
+    vec2 localDx = vec2(decalLocalX(worldDx.x, worldDx.y, decYaw), decalLocalY(worldDx.x, worldDx.y, decYaw));
+    vec2 localDy = vec2(decalLocalX(worldDy.x, worldDy.y, decYaw), decalLocalY(worldDy.x, worldDy.y, decYaw));
     float inBounds = step(0.0, localUv.x) * step(localUv.x, 1.0) * step(0.0, localUv.y) * step(localUv.y, 1.0);
     float dryMask = (1.0 - waterMask) * mix(0.45, 1.0, craterDarken);
 
     if (decalStainOverlay > 0) {
       int stainTile = decalStainOverlay == 1 ? 5 : (decalStainOverlay == 2 ? 4 : 6);
       vec2 stainOrigin = vec2(mod(float(stainTile), 4.0), floor(float(stainTile) / 4.0)) * 0.25;
-      vec2 stainLocal = (decalId >= 4 && decalId <= 6) ? localUv : fract(vWorldPos.xz * 0.075 + organicWarp * 1.2);
+      bool stainOnDecal = decalId >= 4 && decalId <= 6;
+      vec2 stainLocal = stainOnDecal ? localUv : fract(vWorldPos.xz * 0.075 + organicWarp * 1.2);
       vec2 stainUv = stainOrigin + clamp(stainLocal, 0.04, 0.96) * 0.25;
-      vec4 stainSample = texture(uDecalAtlasTex, stainUv);
+      float stainScale = stainOnDecal ? 0.25 / (decRad * 2.0) : 0.25 * 0.075;
+      vec2 stainDx = (stainOnDecal ? localDx : worldDx) * stainScale;
+      vec2 stainDy = (stainOnDecal ? localDy : worldDy) * stainScale;
+      vec4 stainSample = textureGrad(uDecalAtlasTex, stainUv, stainDx, stainDy);
       float radFade = 1.0 - smoothstep(0.22, 0.98, length(localPos) / max(decRad, 0.5));
       float stainAmt = stainSample.r * radFade * (1.0 - waterMask);
       if (decalStainOverlay == 1) {
@@ -316,11 +326,20 @@ void main() {
 
     if ((decalId > 0 || hasCoverOutline) && inBounds > 0.5 && !(decalId >= 4 && decalId <= 6 && decalStainOverlay > 0)) {
       vec2 sampleLocal = localUv;
+      vec2 sampleDx = localDx / (decRad * 2.0);
+      vec2 sampleDy = localDy / (decRad * 2.0);
       if (decalId == 7) {
         sampleLocal = vec2(fract(localPos.y * 0.28), clamp(localPos.x / (decRad * 1.5) + 0.5, 0.05, 0.95));
+        sampleDx = vec2(localDx.y * 0.28, localDx.x / (decRad * 1.5));
+        sampleDy = vec2(localDy.y * 0.28, localDy.x / (decRad * 1.5));
       }
       vec2 tileOrigin = vec2(mod(float(decalId), 4.0), floor(float(decalId) / 4.0)) * 0.25;
-      vec4 atlasSample = texture(uDecalAtlasTex, tileOrigin + clamp(sampleLocal, 0.04, 0.96) * 0.25);
+      vec4 atlasSample = textureGrad(
+        uDecalAtlasTex,
+        tileOrigin + clamp(sampleLocal, 0.04, 0.96) * 0.25,
+        sampleDx * 0.25,
+        sampleDy * 0.25
+      );
 
       vec3 decalTint = vec3(0.84, 0.82, 0.72);
       if (decalHueId == 1) decalTint = vec3(0.40, 1.00, 0.20);
