@@ -659,7 +659,13 @@ body.in-lobby #app > *:not(#game-canvas) {
 @media (prefers-reduced-motion: reduce) {
   .boot-backdrop,
   .boot-card,
-  .boot-start-btn {
+  .boot-bg-img,
+  .boot-pulse-dot,
+  .boot-progress-fill::after,
+  .boot-eq-bars span,
+  .boot-start-wrap,
+  .boot-start-btn,
+  .boot-start-btn::after {
     animation: none !important;
     transition: none !important;
   }
