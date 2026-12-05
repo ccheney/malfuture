@@ -1005,7 +1005,6 @@ export function populateRichProps(
     }
   }
 
-  const lanesMask = map.fields?.lanes;
   const getEffectiveZone = (tx: number, tz: number): string | null => {
     if (!map.zones) return null;
     const direct = getZoneAt(map.zones, tx, tz);
@@ -1035,7 +1034,8 @@ export function populateRichProps(
     if (!canPlaceProp(tx, tz, allowImpassable, allowSeep, allowNearCrystal)) return false;
     const idx = tz * MAP_SIZE + tx;
     if (sceneFootprintMask[idx] || districtFootprintMask[idx] || linkCoreMask[idx]) return false;
-    if (lanesMask && lanesMask[idx]) return false;
+    // Natural scatter keeps off the kept-clear walk paths but not the radius-2 `lanes` mask, which cost
+    // the outskirts about a sixth of their islets and pine groves (#19).
     if (anchorLanesMask && anchorLanesMask[idx]) return false;
     const zone = getEffectiveZone(tx, tz);
     if (zone !== null && !allowedZones.has(zone)) return false;
