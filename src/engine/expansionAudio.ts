@@ -133,7 +133,8 @@ export const EXPANSION_SFX_MANIFEST: Record<string, ExpansionSfxManifestEntry> =
   },
   maglev_horn: {
     urls: ['./assets/sfx/maglev_horn.mp3'],
-    gain: 0.64,
+    // Every train docking sounds this horn, so it stays well under combat and alerts.
+    gain: 0.3,
     jitter: 0.04,
     maxConcurrent: 1,
   },

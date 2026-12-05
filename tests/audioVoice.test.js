@@ -13,6 +13,10 @@ import {
   AmbienceAudioEngine,
   SOUND_BED_URLS,
   AMBIENCE_ONESHOT_URLS,
+  AMBIENCE_ONESHOT_GAIN_TRIM,
+  WEATHER_RAIN_AIR_FREQ,
+  resolveSoundBedKind,
+  resolveThemeAmbienceBed,
   AMBIENCE_LOOP_CROSSFADE_SEC,
   selectAmbienceSlotAssignments,
 } from '../src/engine/ambienceAudio.js';
@@ -20,7 +24,7 @@ import { mp3DurationSeconds } from './helpers.js';
 import { MusicEngine } from '../src/engine/music.js';
 import { VoiceCommander, parseVoiceCommand, SPEECH_BIASING_PHRASES } from '../src/game/voiceCommander.js';
 import { HoloCommsController, FACTION_HOLO_PROFILES, getTransmissionMetaForCue } from '../src/ui/holoComms.js';
-import { playExpansionSynthFallback } from '../src/engine/expansionAudio.js';
+import { EXPANSION_SFX_MANIFEST, playExpansionSynthFallback } from '../src/engine/expansionAudio.js';
 import { Simulation } from '../src/game/simulation.js';
 import { SIM_DT } from '../src/game/config.js';
 import { FACTION_LORE, PLAYABLE_FACTIONS } from '../src/game/factionLore.js';
@@ -996,7 +1000,7 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
         { x: 105, z: 96, kind: 'vent', intensity: 0.9, sound: 'amb_geo_flare' }, // ~9m -> geothermal
         { x: 112, z: 96, kind: 'hologram', intensity: 0.9, sound: 'amb_neon_buzz' }, // ~16m -> neon_crowd
         { x: 118, z: 96, kind: 'flare', intensity: 0.9, sound: 'amb_flare_roar' }, // ~22m -> flare
-        { x: 122, z: 120, kind: 'mist', intensity: 0.9, sound: 'amb_relic_hum' }, // ~35m -> crystal
+        { x: 122, z: 120, kind: 'mist', intensity: 0.9, sound: 'amb_relic_hum' }, // ~35m -> transformer
       ],
       urbanDistricts: [{ id: 'd0', kind: 'commercial', cx: 110, cz: 110, radius: 18 }],
     };
@@ -1046,10 +1050,10 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
     }
     const openLandBeds = ambience.getSlotStates().filter((s) => s.active && s.targetGain > 0.05);
     assert.equal(openLandBeds.length, 1);
-    assert.equal(openLandBeds[0].bedKind, 'crystal');
+    assert.equal(openLandBeds[0].bedKind, 'wind', 'the crystal themes play the wind bed');
 
-    // Verify all 10 beds & 5 one-shots URLs are exposed
-    assert.equal(Object.keys(SOUND_BED_URLS).length, 10);
+    // Verify all 9 beds & 5 one-shots URLs are exposed
+    assert.equal(Object.keys(SOUND_BED_URLS).length, 9);
     assert.equal(Object.keys(AMBIENCE_ONESHOT_URLS).length, 5);
 
     ambience.destroy();
@@ -1266,11 +1270,11 @@ test('AmbienceAudioEngine one-shot scheduler is seed-deterministic, handles 404 
   }
 });
 
-test('ElevenLabs ambience beds & one-shots (#91): all 10 looping beds run 20 to 30 s and the 5 one-shots are short cues', () => {
+test('ElevenLabs ambience beds & one-shots (#91): all 9 looping beds run 20 to 30 s and the 5 one-shots are short cues', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const bedEntries = Object.entries(SOUND_BED_URLS);
   const oneShotEntries = Object.entries(AMBIENCE_ONESHOT_URLS);
-  assert.equal(bedEntries.length, 10, `Expected 10 ambience bed URLs, got ${bedEntries.length}`);
+  assert.equal(bedEntries.length, 9, `Expected 9 ambience bed URLs, got ${bedEntries.length}`);
   assert.equal(oneShotEntries.length, 5, `Expected 5 ambience one-shot URLs, got ${oneShotEntries.length}`);
 
   // Lengths read from the MPEG frames: #91 asks for 20 to 30 s beds; one-shots are short cues.
@@ -1986,4 +1990,74 @@ test('Simulation applies 15s fog hysteresis and emits each disaster announcement
   sim.disasters?.triggerDisaster?.('ion_storm');
   const ionEvs = sim.drainAudioEvents().filter((e) => e.kind === 'announce' && e.cue === 'ion_storm');
   assert.equal(ionEvs.length, 1, 'Ion storm disaster must emit ion_storm announcement exactly once');
+});
+
+test('rain plays once and quietly, the crystal tone is gone and horns sit low', () => {
+  const camera = { targetX: 100, targetZ: 100, height: 48, yaw: 0 };
+  const rainBeds = (list) => list.filter((c) => c.bedKind === 'rain_metal');
+  const raining = { weather: { enabled: true, type: 'downpour', precipIntensity: 1 } };
+
+  // A clear rain theme map plays one quiet rain bed as its open-land bed.
+  const rainTheme = { seed: 7, mapTheme: { ambience: 'neon_downpour' }, ambientEmitters: [], sceneSites: [] };
+  const dry = rainBeds(
+    selectAmbienceSlotAssignments({ map: rainTheme, camera, sim: { weather: { type: 'clear' } } }, 6)
+  );
+  assert.equal(dry.length, 1, 'the rain theme plays its bed when dry');
+  assert.ok(dry[0].targetGain <= 0.3, `the rain theme bed sits low (got ${dry[0].targetGain})`);
+  assert.equal(dry[0].spatial.airFreq, WEATHER_RAIN_AIR_FREQ, 'the rain theme bed rolls off the hiss');
+
+  // Rain over a rain theme still plays one rain bed, never the weather bed and the theme bed together.
+  const wet = rainBeds(selectAmbienceSlotAssignments({ map: rainTheme, camera, sim: raining }, 6));
+  assert.equal(wet.length, 1, 'rain over a rain theme plays one rain bed');
+  assert.equal(wet[0].sourceType, 'weather');
+  assert.ok(wet[0].targetGain <= 0.3, `downpour rain stays quiet (got ${wet[0].targetGain})`);
+
+  // Rain over another theme adds the rain bed at a background level beside the theme bed.
+  const windTheme = { seed: 7, mapTheme: { ambience: 'wind_dust' }, ambientEmitters: [], sceneSites: [] };
+  const mixed = selectAmbienceSlotAssignments({ map: windTheme, camera, sim: raining }, 6);
+  assert.equal(rainBeds(mixed).length, 1);
+  assert.ok(rainBeds(mixed)[0].targetGain <= 0.3);
+  assert.ok(
+    mixed.some((c) => c.bedKind === 'wind'),
+    'the theme bed still plays under the rain'
+  );
+
+  // The wobbling crystal bed is removed: no source resolves to it and its file is gone.
+  assert.ok(!('crystal' in SOUND_BED_URLS));
+  for (const raw of ['crystal_chime', 'spire_resonance']) {
+    assert.equal(resolveThemeAmbienceBed(raw), 'wind', `${raw} theme plays the wind bed`);
+  }
+  for (const raw of ['amb_relic_hum', 'crystal', 'crystal_field', 'relic_vault', 'spire_glow']) {
+    assert.ok(resolveSoundBedKind(raw, 'wind') in SOUND_BED_URLS, `${raw} resolves to a shipped bed`);
+  }
+  assert.equal(resolveSoundBedKind('amb_relic_hum', 'wind'), 'transformer');
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  assert.ok(!fs.existsSync(path.join(rootDir, 'assets/sfx/amb_crystal.mp3')), 'the crystal bed file is removed');
+
+  // Horns: the ambience ship horn and the maglev dock horn both play well under other sounds.
+  assert.ok(AMBIENCE_ONESHOT_GAIN_TRIM.ship_horn <= 0.4);
+  for (const [kind, trim] of Object.entries(AMBIENCE_ONESHOT_GAIN_TRIM)) {
+    assert.ok(kind in AMBIENCE_ONESHOT_URLS && trim > 0 && trim <= 1, `${kind} trim is a cut, not a boost`);
+  }
+  assert.ok(EXPANSION_SFX_MANIFEST.maglev_horn.gain <= 0.3, 'the maglev horn sample plays at 0.3 or less');
+});
+
+test('the maglev horn is silent past its range instead of a quiet far-off call', () => {
+  const audio = new AudioEngine();
+  audio.listener = { x: 0, z: 0, height: 48, yaw: 0 };
+  const played = [];
+  audio._ready = () => true;
+  audio.muted = false;
+  audio.volume = 1;
+  audio.masterVolume = 1;
+  audio._playSample = (cue, opts) => {
+    played.push({ cue, gain: opts.gain });
+    return 'played';
+  };
+  assert.equal(audio.playExpansionSfx('maglev_horn', { wx: 400, wz: 400 }), false, 'a far train docks unheard');
+  assert.equal(played.length, 0);
+  assert.equal(audio.playExpansionSfx('maglev_horn', { wx: 10, wz: 0 }), true, 'a nearby train sounds its horn');
+  assert.equal(played.length, 1);
+  // Other expansion cues keep their floor and still reach the player from afar.
+  assert.equal(audio.playExpansionSfx('crate_alarm', { wx: 400, wz: 400 }), true);
 });
