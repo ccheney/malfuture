@@ -1178,6 +1178,71 @@ test('road paint: the decal frame the shader uses reads a word left to right for
   assert.deepEqual([...seen].sort(), [10, 13], 'the road carries a SLOW stencil and straight arrows');
 });
 
+test('road paint: every road word reads upright and unmirrored from the default camera on the presets (#95)', async () => {
+  const { TERRAIN_CEL_FS } = await import('../src/engine/shaders.js');
+  const { DECAL_ID, bakeGroundDecalMap, createGroundLayersState } =
+    await import('../src/engine/render/groundLayers.js');
+  const { RTSCamera } = await import('../src/engine/camera.js');
+  const { generateMap, resolveMapSeed } = await import('../src/game/mapGen.js');
+  const localX = glslScalarFn(TERRAIN_CEL_FS, 'decalLocalX');
+  const localY = glslScalarFn(TERRAIN_CEL_FS, 'decalLocalY');
+  const decodeYaw = (r, a) => (((r >> 7) << 3) | (a & 7)) * ((Math.PI * 2) / 16);
+  const names = { 12: 'STOP', 13: 'SLOW', 14: 'XING', 15: 'EXIT' };
+  const seen = new Set();
+  let checked = 0;
+
+  for (const mapId of ['blackout_megaplex', 'rustbasin', 'bridgehead', 'sunken_harbor', 'quadrant_megaplex']) {
+    const map = generateMap(mapId, resolveMapSeed(mapId));
+    const st = createGroundLayersState();
+    bakeGroundDecalMap(st, map);
+    const cell = st.worldSize / st.size;
+    const decals = new Map();
+    for (let pz = 0; pz < st.size; pz++) {
+      for (let px = 0; px < st.size; px++) {
+        const o = (pz * st.size + px) * 4;
+        const id = st.decalPixels[o] & 0x0f;
+        if (id < DECAL_ID.ROAD_ARROW_STRAIGHT) continue;
+        // The decal centre the shader recovers from the texel's stored offset.
+        const cx = (px + 0.5) * cell - (st.decalPixels[o + 1] / 255 - 0.5) * 32;
+        const cz = (pz + 0.5) * cell - (st.decalPixels[o + 2] / 255 - 0.5) * 32;
+        const yaw = decodeYaw(st.decalPixels[o], st.decalPixels[o + 3]);
+        decals.set(`${id}@${Math.round(cx)},${Math.round(cz)}`, { id, cx, cz, yaw });
+      }
+    }
+    for (const { id, cx, cz, yaw } of decals.values()) {
+      // World (x, z) -> atlas (u, v) as the shader applies it; invert it to get the world directions of
+      // the paint's right (+u) and top (-v).
+      const a = localX(1, 0, yaw);
+      const b = localX(0, 1, yaw);
+      const c = localY(1, 0, yaw);
+      const d = localY(0, 1, yaw);
+      const det = a * d - b * c;
+      const right = [d / det, -c / det];
+      const top = [b / det, -a / det];
+      // Project through the default camera centred on the decal (screen y up).
+      const cam = new RTSCamera({ targetX: cx, targetZ: cz });
+      const at = (x, z) => {
+        const p = cam.worldToScreen(x, 0, z, 1920, 1080);
+        return [p.x, -p.y];
+      };
+      const o0 = at(cx, cz);
+      const r1 = at(cx + right[0], cz + right[1]);
+      const t1 = at(cx + top[0], cz + top[1]);
+      const sr = [r1[0] - o0[0], r1[1] - o0[1]];
+      const su = [t1[0] - o0[0], t1[1] - o0[1]];
+      const label = `${mapId}: decal ${id} at (${cx.toFixed(1)}, ${cz.toFixed(1)}), yaw ${((yaw * 180) / Math.PI).toFixed(1)}`;
+      assert.ok(sr[0] * su[1] - sr[1] * su[0] > 0, `${label} is mirrored on screen`);
+      if (names[id]) {
+        seen.add(id);
+        checked++;
+        assert.ok(su[1] > 1e-6, `${label}: ${names[id]} must have its top toward the top of the screen`);
+      }
+    }
+  }
+  assert.ok(checked > 0);
+  assert.deepEqual([...seen].sort(), [12, 13, 14, 15], 'STOP, SLOW, XING and EXIT are all checked');
+});
+
 // ============================================================================
 // #94 Wayfinding atlas resolution follows the PerfGovernor's own level, through renderer.ts
 // ============================================================================
@@ -1549,9 +1614,9 @@ test('signs follow a replay rewind: a sign on a prop destroyed after a keyframe 
   assert.equal(near().length, before, 'after the rewind the sign is drawn again');
 });
 
-test('road paint: EXIT is painted on the road inside each edge portal and reads for a driver heading out (#95)', async () => {
+test('road paint: EXIT is painted on the road inside each edge portal, turned to read from the camera (#95)', async () => {
   const { generateMap, resolveMapSeed } = await import('../src/game/mapGen.js');
-  const { DECAL_ID, bakeGroundDecalMap, createGroundLayersState } =
+  const { DECAL_ID, bakeGroundDecalMap, createGroundLayersState, readableRoadWordYaw } =
     await import('../src/engine/render/groundLayers.js');
   const map = generateMap('rustbasin', resolveMapSeed('rustbasin'));
   const st = createGroundLayersState();
@@ -1573,8 +1638,11 @@ test('road paint: EXIT is painted on the road inside each edge portal and reads 
     const e = [...exits.values()].find((v) => Math.hypot(v.cx - ep.x, v.cz - ep.z) < 8);
     assert.ok(e, `an EXIT stands inside ${ep.id}`);
     assert.ok(e.cx > 0 && e.cx < ws && e.cz > 0 && e.cz < ws, 'on the map');
-    // The word's forward (sin yaw, cos yaw) points from the paint toward the portal, out of the map.
-    const fwd = Math.sin(e.yaw) * (ep.x - e.cx) + Math.cos(e.yaw) * (ep.z - e.cz);
-    assert.ok(fwd > 0, `${ep.id}: EXIT faces the way out`);
+    // The paint stands inside the portal, toward the map from it.
+    const inward = Math.sin(ep.yaw ?? 0) * (e.cx - ep.x) + Math.cos(ep.yaw ?? 0) * (e.cz - ep.z);
+    assert.ok(inward > 0, `${ep.id}: EXIT is painted inside the portal`);
+    // The word faces out of the map, turned (by whole quarter turns) to read upright from the camera.
+    const expected = readableRoadWordYaw((ep.yaw ?? 0) + Math.PI);
+    assert.ok(Math.abs(Math.cos(e.yaw - expected) - 1) < 1e-9, `${ep.id}: EXIT yaw is its readable turn`);
   }
 });

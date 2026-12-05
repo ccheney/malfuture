@@ -7,6 +7,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
+import { CAMERA_DEFAULTS } from '../camera.js';
 import { PALETTE, hexToRgb } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
 import { HAZARD_FAMILY_HUES, SKYLINE_SIGN_PROP_TYPES } from '../../game/map/constants.js';
@@ -694,6 +695,32 @@ export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Ar
   stampRoadWord(DECAL_ID.ROAD_TEXT_EXIT, 'EXIT', false);
 
   return data;
+}
+
+/**
+ * Ground yaw of the screen's top under the default camera. The camera at yaw `c` sits behind its target
+ * at (-sin c, cos c) and looks along (sin c, -cos c), which is ground yaw PI - c (+X east, +Z south).
+ */
+export const DEFAULT_SCREEN_UP_YAW = Math.PI - CAMERA_DEFAULTS.yawDeg * (Math.PI / 180);
+
+/** Turns tried, in order, to make a road word upright: as stamped, half turn, then quarter turns. */
+const ROAD_WORD_TURNS = [0, Math.PI, Math.PI / 2, -Math.PI / 2] as const;
+
+/**
+ * Yaw for a painted road word (#95) so it reads upright and left to right from the default camera.
+ * The decal frame is a rotation, so a word's top faces its yaw. A word stamped with its road's yaw is
+ * upside down where the road runs toward the camera and on its side where the road runs across the
+ * screen, so the word takes the first turn (none, half, quarter) that leaves its top less than 90
+ * degrees from the screen's top. The yaw is quantized as `packDecalTexel` packs it. Arrows keep their
+ * road's yaw: they point the way traffic goes.
+ */
+export function readableRoadWordYaw(yaw: number, screenUpYaw = DEFAULT_SCREEN_UP_YAW): number {
+  const step = (Math.PI * 2) / 16;
+  for (const turn of ROAD_WORD_TURNS) {
+    const packed = Math.round((yaw + turn) / step) * step;
+    if (Math.cos(packed - screenUpYaw) > 1e-6) return packed;
+  }
+  return yaw;
 }
 
 export function packDecalTexel(
@@ -1790,8 +1817,24 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
   stampHazardRing(extMap.streetTransformers, DECAL_HUE_ID.EMP, DECAL_STAIN_OVERLAY.NONE, true, 5.4);
 
   // 5. Ground-tier road paint decals (#95, reserved IDs 10..15, zero quads, crisp non-blooming paint)
+  // Words (STOP, SLOW, XING, EXIT) turn to read upright from the camera; arrows keep the traffic direction.
   const stampRoadPaint = (wx: number, wz: number, decalId: number, hueId: number, yaw: number): void => {
-    stampGroundDecal(pixels, texSize, worldSize, wx, wz, 0, decalId, hueId, yaw, DECAL_STAIN_OVERLAY.NONE, false, true);
+    const isWord = decalId >= DECAL_ID.ROAD_TEXT_STOP && decalId <= DECAL_ID.ROAD_TEXT_EXIT;
+    const paintYaw = isWord ? readableRoadWordYaw(yaw) : yaw;
+    stampGroundDecal(
+      pixels,
+      texSize,
+      worldSize,
+      wx,
+      wz,
+      0,
+      decalId,
+      hueId,
+      paintYaw,
+      DECAL_STAIN_OVERLAY.NONE,
+      false,
+      true
+    );
   };
 
   if (Array.isArray(extMap.edgePortals)) {
@@ -1801,8 +1844,8 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
       const wx = typeof ep.x === 'number' ? ep.x : typeof ep.tx === 'number' ? (ep.tx + 0.5) * TILE_SIZE : undefined;
       const wz = typeof ep.z === 'number' ? ep.z : typeof ep.tz === 'number' ? (ep.tz + 0.5) * TILE_SIZE : undefined;
       if (wx === undefined || wz === undefined) continue;
-      // A portal's yaw points into the map. EXIT is painted on the road inside the portal and reads
-      // for a driver heading out, so it faces the other way.
+      // A portal's yaw points into the map. EXIT is painted on the road inside the portal, facing out
+      // of the map; stampRoadPaint then turns it to read upright from the camera.
       const yaw = ep.yaw ?? 0;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
