@@ -85,7 +85,7 @@ export interface AIUnitState extends Partial<UnitState> {
   maxHp: number;
   garrisonedIn?: number | string | null;
   attackTargetId?: number | string | null;
-  towingTargetId?: number | string | null;
+  towingTargetId?: number | null;
   cooldown?: number;
   isMcv?: boolean;
   isLeviathan?: boolean;
@@ -427,7 +427,7 @@ export interface AISimulationLike {
     isBuildingLockedDown?: (building: never) => boolean;
     isDirectiveUnlocked?: (team: number, edictId: string) => boolean;
   } | null;
-  getEffectiveCost?: (team: number, baseCost: number) => number;
+  getEffectiveCost?: (team: number, baseCost: number, kind?: 'unit' | 'building' | 'other') => number;
   getInfluenceSources?: (
     team: number
   ) => Array<{ tx: number; tz: number; radiusTiles?: number; kind?: string; sourceType?: string }>;

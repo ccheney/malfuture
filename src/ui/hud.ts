@@ -381,10 +381,12 @@ export function getEffectiveItemCost(
     return { vtx: Math.round(cost * mult), alloy: alloyCost };
   }
   if (typeof sim?.getEffectiveCost === 'function') {
-    return { vtx: sim.getEffectiveCost(team, cost), alloy: sim.getEffectiveCost(team, alloyCost) };
+    const costKind = kind === 'building' ? 'building' : 'unit';
+    return { vtx: sim.getEffectiveCost(team, cost, costKind), alloy: sim.getEffectiveCost(team, alloyCost, costKind) };
   }
   const facId = sim?.teams?.[team]?.faction as FactionId | undefined;
-  const mult = (facId && FACTIONS[facId]?.costMult) || 1.0;
+  const facDef = facId ? FACTIONS[facId] : undefined;
+  const mult = (kind !== 'building' ? facDef?.unitCostMult : undefined) ?? facDef?.costMult ?? 1.0;
   return { vtx: Math.round(cost * mult), alloy: Math.round(alloyCost * mult) };
 }
 

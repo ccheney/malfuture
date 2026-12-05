@@ -560,6 +560,9 @@ export class HazardSystem {
   _isRevealedByViewer(x: number, z: number, subjectTeam: number, viewerTeam: number): boolean {
     const sim = this.sim;
     if (!sim) return false;
+    const detectMult =
+      (sim.strategy?.getDirectiveBonuses?.(subjectTeam) as { detectRadiusMult?: number } | null | undefined)
+        ?.detectRadiusMult ?? 1.0;
 
     // 1. Recon Sweep zones
     const reconZones = sim.reconZones;
@@ -571,9 +574,9 @@ export class HazardSystem {
         const rx = typeof rz.x === 'number' && Number.isFinite(rz.x) ? rz.x : ((rz.tx ?? 0) + 0.5) * TILE_SIZE;
         const rzPos = typeof rz.z === 'number' && Number.isFinite(rz.z) ? rz.z : ((rz.tz ?? 0) + 0.5) * TILE_SIZE;
         const radWorld =
-          typeof rz.radiusWorld === 'number' && Number.isFinite(rz.radiusWorld)
+          (typeof rz.radiusWorld === 'number' && Number.isFinite(rz.radiusWorld)
             ? rz.radiusWorld
-            : (rz.radiusTiles || 10) * TILE_SIZE;
+            : (rz.radiusTiles || 10) * TILE_SIZE) * detectMult;
         if (Math.hypot(x - rx, z - rzPos) <= radWorld) return true;
       }
     }
@@ -593,21 +596,22 @@ export class HazardSystem {
         const radarTiles = lm.visionRadius || cfgRadar;
         if (radarTiles <= 0) continue;
         if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, lm.owner) : !this._isEnemy(subjectTeam, lm.owner)) continue;
-        const visWorld = radarTiles * TILE_SIZE;
+        const visWorld = radarTiles * TILE_SIZE * detectMult;
         if (Math.hypot(x - lm.x, z - lm.z) <= visWorld) return true;
       }
     }
 
-    // 3. Adjacent detector (unit or building within 4.5u)
-    const detR2 = STEALTH_DETECTOR_RADIUS * STEALTH_DETECTOR_RADIUS;
+    // 3. Adjacent detector (unit or building within 4.5u, scaled by detectRadiusMult)
+    const detRadius = STEALTH_DETECTOR_RADIUS * detectMult;
+    const detR2 = detRadius * detRadius;
     if (sim._unitGridBuiltTick === sim.tick && sim._unitGridCells) {
       const invCell = 1.0 / (sim._unitGridCellSize || 10);
       const dim = sim._unitGridDim || 29;
       const maxC = dim - 1;
-      const minCx = clamp(Math.floor((x - STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
-      const maxCx = clamp(Math.floor((x + STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
-      const minCz = clamp(Math.floor((z - STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
-      const maxCz = clamp(Math.floor((z + STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
+      const minCx = clamp(Math.floor((x - detRadius) * invCell), 0, maxC);
+      const maxCx = clamp(Math.floor((x + detRadius) * invCell), 0, maxC);
+      const minCz = clamp(Math.floor((z - detRadius) * invCell), 0, maxC);
+      const maxCz = clamp(Math.floor((z + detRadius) * invCell), 0, maxC);
       for (let cz = minCz; cz <= maxCz; cz++) {
         const rowOff = cz * dim;
         for (let cx = minCx; cx <= maxCx; cx++) {
@@ -629,7 +633,7 @@ export class HazardSystem {
           const u = units[i];
           if (!u || u.hp <= 0 || u.garrisonedIn) continue;
           if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, u.team) : !this._isEnemy(subjectTeam, u.team)) continue;
-          if (Math.hypot(u.x - x, u.z - z) <= STEALTH_DETECTOR_RADIUS) return true;
+          if (Math.hypot(u.x - x, u.z - z) <= detRadius) return true;
         }
       }
     }
@@ -643,10 +647,10 @@ export class HazardSystem {
       const invCell = 1.0 / (sim._unitGridCellSize || 10);
       const dim = sim._unitGridDim || 29;
       const maxC = dim - 1;
-      const minCx = clamp(Math.floor((x - STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
-      const maxCx = clamp(Math.floor((x + STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
-      const minCz = clamp(Math.floor((z - STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
-      const maxCz = clamp(Math.floor((z + STEALTH_DETECTOR_RADIUS) * invCell), 0, maxC);
+      const minCx = clamp(Math.floor((x - detRadius) * invCell), 0, maxC);
+      const maxCx = clamp(Math.floor((x + detRadius) * invCell), 0, maxC);
+      const minCz = clamp(Math.floor((z - detRadius) * invCell), 0, maxC);
+      const maxCz = clamp(Math.floor((z + detRadius) * invCell), 0, maxC);
       for (let cz = minCz; cz <= maxCz; cz++) {
         const rowOff = cz * dim;
         for (let cx = minCx; cx <= maxCx; cx++) {
@@ -666,7 +670,7 @@ export class HazardSystem {
         const b = buildings[i];
         if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
         if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, b.team) : !this._isEnemy(subjectTeam, b.team)) continue;
-        if (Math.hypot(b.x - x, b.z - z) <= STEALTH_DETECTOR_RADIUS) return true;
+        if (Math.hypot(b.x - x, b.z - z) <= detRadius) return true;
       }
     }
 

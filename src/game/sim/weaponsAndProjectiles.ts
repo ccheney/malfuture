@@ -107,6 +107,15 @@ export const weaponsAndProjectilesMethods = {
     const relicDefDmgMult = attacker.kind === 'building' ? (relicBonuses?.defenseDamageMult ?? 1.0) : 1.0;
     const leviAura = attacker.kind === 'unit' ? (this.strategy?.getLeviathanAura?.(attacker)?.damageMult ?? 1.0) : 1.0;
     const blueprintMult = this.strategy?.getBlueprintBuff?.(attacker.team)?.damageMult ?? 1.0;
+    const wonderDmgMult =
+      attacker.kind === 'unit' ? (this.strategy?.getWonderBonuses?.(attacker.team)?.damageMult ?? 1.0) : 1.0;
+    const ambushMult =
+      attacker.kind === 'building' && attacker.type === 'sleeper' && (attacker.ambushShotsRemaining || 0) > 0
+        ? (weapon.ambushBonusMult ?? 1.5)
+        : 1.0;
+    if (attacker.kind === 'building' && ambushMult > 1.0) {
+      attacker.ambushShotsRemaining = Math.max(0, (attacker.ambushShotsRemaining || 0) - 1);
+    }
     const hazAccMult = this.hazards?.getAccuracyMult?.(attacker) ?? 1.0;
     const dmg =
       weapon.damage *
@@ -118,6 +127,8 @@ export const weaponsAndProjectilesMethods = {
       (stratDoc?.damageMult ?? 1.0) *
       leviAura *
       blueprintMult *
+      wonderDmgMult *
+      ambushMult *
       hazAccMult;
 
     const isFlyingAttacker = attacker.kind === 'unit' && attacker.flying;

@@ -274,7 +274,9 @@ export const combatMethods = {
       }
       u.selfRepairCooldown = Math.max(0, (u.selfRepairCooldown || 0) - dt);
 
-      const unitRegenMult = this.relics?.getTeamBonuses?.(u.team)?.vitrixRegenMult ?? 1.0;
+      const unitRegenMult =
+        (this.relics?.getTeamBonuses?.(u.team)?.vitrixRegenMult ?? 1.0) *
+        (this.strategy?.getDoctrineBonuses?.(u.team)?.regenMult ?? 1.0);
       if (u.selfRepair > 0 && u.hp < u.maxHp) {
         u.hp = Math.min(u.maxHp, u.hp + u.selfRepair * unitRegenMult * dt);
       }
@@ -362,7 +364,7 @@ export const combatMethods = {
         const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
         const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
         const moveCode = u.maglev || u.movementClass === 'hover' ? 1 : 0;
-        if (this.pathfinder.isWorldWalkableFast(nextX, nextZ, this._getAlliance(u.team), moveCode)) {
+        if (this.pathfinder.isWorldWalkableFast(nextX, nextZ, this._getAlliance(u.team), moveCode, u.team)) {
           u.x = nextX;
           u.z = nextZ;
           u.y = this.map.getHeightAtWorld(u.x, u.z) + (moveCode === 1 ? u.hoverOffset || 0.35 : 0);
@@ -425,7 +427,10 @@ export const combatMethods = {
           u.targetCrystal = { tx, tz };
           const w = this.map.tileToWorld(tx, tz);
           u.moveGoal = { x: w.x, z: w.z };
-          u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
+          u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
+            teamAlliance: this._getAlliance(u.team),
+            teamId: u.team,
+          });
           u.state = HARV_STATE.MOVE_TO_CRYSTAL;
           u.stuckTimer = 0;
           return true;
@@ -917,16 +922,16 @@ export const combatMethods = {
       u.x = nx;
       u.z = nz;
       u.y = this.map.getHeightAtWorld(u.x, u.z) + u.hoverHeight;
-    } else if (this.pathfinder.isWorldWalkableFast(nx, nz, alliance, moveCode)) {
+    } else if (this.pathfinder.isWorldWalkableFast(nx, nz, alliance, moveCode, u.team)) {
       u.vx = (nx - u.x) / dt;
       u.vz = (nz - u.z) / dt;
       u.x = nx;
       u.z = nz;
       u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
-    } else if (this.pathfinder.isWorldWalkableFast(nx, u.z, alliance, moveCode)) {
+    } else if (this.pathfinder.isWorldWalkableFast(nx, u.z, alliance, moveCode, u.team)) {
       u.x = nx;
       u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
-    } else if (this.pathfinder.isWorldWalkableFast(u.x, nz, alliance, moveCode)) {
+    } else if (this.pathfinder.isWorldWalkableFast(u.x, nz, alliance, moveCode, u.team)) {
       u.z = nz;
       u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
     } else {

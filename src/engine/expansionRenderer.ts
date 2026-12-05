@@ -1342,7 +1342,7 @@ export class ExpansionRenderer {
         (dVis.crashedHulk ? (Array.isArray(dVis.crashedHulk) ? dVis.crashedHulk : [dVis.crashedHulk]) : []);
       for (let i = 0; i < rawHulks.length; i++) {
         const h = rawHulks[i];
-        if (!h) continue;
+        if (!h || h.scrapped || h.salvaged) continue;
         if (Array.isArray(h.pieces) && h.pieces.length > 0) {
           for (let pIdx = 0; pIdx < h.pieces.length; pIdx++) {
             const pc = h.pieces[pIdx];
@@ -2099,7 +2099,7 @@ export class ExpansionRenderer {
           (dVis.crashedHulk ? (Array.isArray(dVis.crashedHulk) ? dVis.crashedHulk : [dVis.crashedHulk]) : []);
         for (let i = 0; i < hulks.length; i++) {
           const h = hulks[i];
-          if (!h) continue;
+          if (!h || h.scrapped || h.salvaged) continue;
           const hx = h.x ?? h.wx ?? 0;
           const hz = h.z ?? h.wz ?? 0;
           const hy = h.y ?? this._sampleHeight(sim, hx, hz);

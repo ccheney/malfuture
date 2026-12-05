@@ -29,6 +29,7 @@ export interface WorldCoord {
 
 export interface PathOptions {
   teamAlliance?: number;
+  teamId?: number;
   movementClass?: MovementClass | string;
   smooth?: boolean;
   allowPartial?: boolean;
@@ -58,21 +59,24 @@ function normalizeMovementClass(movementClass: string | undefined): MovementClas
 function resolvePathOptions(
   teamAllianceOrOptions: PathOptionInput = -1,
   movementClassArg: string = 'ground'
-): { teamAlliance: number; movementClass: MovementClass } {
+): { teamAlliance: number; teamId: number; movementClass: MovementClass } {
   if (teamAllianceOrOptions && typeof teamAllianceOrOptions === 'object') {
     return {
       teamAlliance: teamAllianceOrOptions.teamAlliance ?? -1,
+      teamId: teamAllianceOrOptions.teamId ?? -1,
       movementClass: normalizeMovementClass(teamAllianceOrOptions.movementClass ?? movementClassArg),
     };
   }
   if (typeof teamAllianceOrOptions === 'string') {
     return {
       teamAlliance: -1,
+      teamId: -1,
       movementClass: normalizeMovementClass(teamAllianceOrOptions),
     };
   }
   return {
     teamAlliance: typeof teamAllianceOrOptions === 'number' ? teamAllianceOrOptions : -1,
+    teamId: -1,
     movementClass: normalizeMovementClass(movementClassArg),
   };
 }
@@ -170,6 +174,8 @@ export class Pathfinder {
   map: PathfinderMapLike;
   buildingGrid: Uint8Array;
   gateTeamGrid: Int8Array;
+  gateOwnerGrid: Int8Array;
+  allyMatrix: Uint8Array | null;
   propGrid: Uint8Array;
   _gScore: Float32Array;
   _cameFrom: Int32Array;
@@ -181,6 +187,7 @@ export class Pathfinder {
   _lastExhaustedStamp: number;
   _lastExhaustedStartIdx: number;
   _lastExhaustedAlliance: number;
+  _lastExhaustedTeamId: number;
   _lastExhaustedMoveClass: string;
   _lastExhaustedGridVer: number;
 
@@ -190,6 +197,9 @@ export class Pathfinder {
     this.buildingGrid = new Uint8Array(N);
     this.gateTeamGrid = new Int8Array(N);
     this.gateTeamGrid.fill(-1);
+    this.gateOwnerGrid = new Int8Array(N);
+    this.gateOwnerGrid.fill(-1);
+    this.allyMatrix = null;
     this.propGrid = new Uint8Array(N);
 
     // Pre-allocated A* scratch buffers (stamp-based, zero per-query allocations)
@@ -203,6 +213,7 @@ export class Pathfinder {
     this._lastExhaustedStamp = 0;
     this._lastExhaustedStartIdx = -1;
     this._lastExhaustedAlliance = -2;
+    this._lastExhaustedTeamId = -2;
     this._lastExhaustedMoveClass = '';
     this._lastExhaustedGridVer = 0;
   }
@@ -217,18 +228,22 @@ export class Pathfinder {
     this.invalidateReachabilityCache();
     this.buildingGrid.fill(0);
     this.gateTeamGrid.fill(-1);
+    this.gateOwnerGrid.fill(-1);
     if (!buildings) return;
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (!b || b.hp <= 0) continue;
       if (BUILDINGS[b.type]?.isGate) {
         const alliance = teams?.[b.team]?.allianceTeam ?? b.allianceTeam ?? b.team ?? 0;
+        const ownerTeam = b.team ?? -1;
         for (let dz = 0; dz < b.h; dz++) {
           for (let dx = 0; dx < b.w; dx++) {
             const x = b.tx + dx;
             const z = b.tz + dz;
             if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
-              this.gateTeamGrid[z * MAP_SIZE + x] = alliance;
+              const gIdx = z * MAP_SIZE + x;
+              this.gateTeamGrid[gIdx] = alliance;
+              this.gateOwnerGrid[gIdx] = ownerTeam;
             }
           }
         }
@@ -287,14 +302,29 @@ export class Pathfinder {
     return this.map.biomes[tz * MAP_SIZE + tx];
   }
 
-  _isTileWalkableFast(tx: number, tz: number, teamAlliance: number, moveCode: number): boolean {
+  _isTileWalkableFast(tx: number, tz: number, teamAlliance: number, moveCode: number, teamId = -1): boolean {
     if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) return false;
     if (moveCode === 2) return true;
 
     const idx = tz * MAP_SIZE + tx;
     if (this.buildingGrid[idx] !== 0 || this.propGrid[idx] !== 0) return false;
-    const gateTeam = this.gateTeamGrid[idx];
-    if (gateTeam >= 0 && gateTeam !== teamAlliance) return false;
+    const gateOwner = this.gateOwnerGrid[idx];
+    if (gateOwner >= 0) {
+      if (teamId >= 0 && this.allyMatrix) {
+        if (
+          gateOwner !== teamId &&
+          (gateOwner >= 8 || teamId >= 8 || this.allyMatrix[(teamId << 3) | gateOwner] !== 1)
+        ) {
+          return false;
+        }
+      } else {
+        const gateTeam = this.gateTeamGrid[idx];
+        if (gateTeam >= 0 && gateTeam !== teamAlliance) return false;
+      }
+    } else {
+      const gateTeam = this.gateTeamGrid[idx];
+      if (gateTeam >= 0 && gateTeam !== teamAlliance) return false;
+    }
 
     const biome = this.map.biomes ? this.map.biomes[idx] : BIOME.DIRT;
     if (moveCode === 1) {
@@ -332,17 +362,17 @@ export class Pathfinder {
     teamAllianceOrOptions: PathOptionInput = -1,
     movementClassArg: string = 'ground'
   ): boolean {
-    const { teamAlliance, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    const { teamAlliance, teamId, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
     const moveCode = movementClass === 'air' ? 2 : movementClass === 'hover' ? 1 : 0;
-    return this._isTileWalkableFast(tx, tz, teamAlliance, moveCode);
+    return this._isTileWalkableFast(tx, tz, teamAlliance, moveCode, teamId);
   }
 
-  isWorldWalkableFast(wx: number, wz: number, teamAlliance: number, moveCode: number): boolean {
+  isWorldWalkableFast(wx: number, wz: number, teamAlliance: number, moveCode: number, teamId = -1): boolean {
     if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
     if (wx < 0 || wx >= WORLD_SIZE || wz < 0 || wz >= WORLD_SIZE) return false;
     const tx = Math.floor(wx / TILE_SIZE);
     const tz = Math.floor(wz / TILE_SIZE);
-    return this._isTileWalkableFast(tx, tz, teamAlliance, moveCode);
+    return this._isTileWalkableFast(tx, tz, teamAlliance, moveCode, teamId);
   }
 
   isWorldWalkable(
@@ -369,7 +399,79 @@ export class Pathfinder {
   ): TileCoord | null {
     const cx = clamp(tx, 0, MAP_SIZE - 1);
     const cz = clamp(tz, 0, MAP_SIZE - 1);
-    if (this.isTileWalkable(cx, cz, teamAllianceOrOptions, movementClassArg)) return { tx: cx, tz: cz };
+    const { teamAlliance, teamId, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    const moveCode = movementClass === 'air' ? 2 : movementClass === 'hover' ? 1 : 0;
+    if (this._isTileWalkableFast(cx, cz, teamAlliance, moveCode, teamId)) return { tx: cx, tz: cz };
+
+    const biomes = this.map?.biomes;
+    const heights = this.map?.heights;
+    const cIdx = cz * MAP_SIZE + cx;
+    const cBiome = biomes ? biomes[cIdx] : BIOME.DIRT;
+    const originBlockedTerrain =
+      moveCode === 0 && (cBiome === BIOME.CLIFF || cBiome === BIOME.WATER || cBiome === BIOME.SEEP);
+
+    if (moveCode === 0 && heights && biomes && !originBlockedTerrain) {
+      const visited = new Uint8Array(MAP_SIZE * MAP_SIZE);
+      visited[cIdx] = 1;
+      let frontier: number[] = [cIdx];
+      const maxSteps = maxRadius * 2;
+      for (let step = 1; step <= maxSteps && frontier.length > 0; step++) {
+        const nextFrontier: number[] = [];
+        let best: TileCoord | null = null;
+        let bestScore = Infinity;
+        for (let fi = 0; fi < frontier.length; fi++) {
+          const pIdx = frontier[fi];
+          const px = pIdx % MAP_SIZE;
+          const pz = (pIdx - px) / MAP_SIZE;
+          for (let d = 0; d < 8; d++) {
+            const dx = NB_DX[d];
+            const dz = NB_DZ[d];
+            const nx = px + dx;
+            const nz = pz + dz;
+            if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
+            if (Math.max(Math.abs(nx - cx), Math.abs(nz - cz)) > maxRadius) continue;
+            const nIdx = nz * MAP_SIZE + nx;
+            if (visited[nIdx]) continue;
+            const nb = biomes[nIdx];
+            if (nb === BIOME.CLIFF || nb === BIOME.WATER || nb === BIOME.SEEP) continue;
+            if (d >= 4) {
+              const bx1 = biomes[pz * MAP_SIZE + (px + dx)];
+              const bx2 = biomes[(pz + dz) * MAP_SIZE + px];
+              if (
+                bx1 === BIOME.CLIFF ||
+                bx1 === BIOME.WATER ||
+                bx1 === BIOME.SEEP ||
+                bx2 === BIOME.CLIFF ||
+                bx2 === BIOME.WATER ||
+                bx2 === BIOME.SEEP ||
+                !this._canStepBetweenFast(px, pz, px + dx, pz, 0) ||
+                !this._canStepBetweenFast(px, pz, px, pz + dz, 0) ||
+                !this._canStepBetweenFast(px + dx, pz, nx, nz, 0) ||
+                !this._canStepBetweenFast(px, pz + dz, nx, nz, 0)
+              ) {
+                continue;
+              }
+            } else if (!this._canStepBetweenFast(px, pz, nx, nz, 0)) {
+              continue;
+            }
+            visited[nIdx] = 1;
+            nextFrontier.push(nIdx);
+            if (this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) {
+              const dGoal = Math.hypot(nx - cx, nz - cz);
+              const dStart = Math.hypot(nx - preferTowardsX, nz - preferTowardsZ);
+              const score = dGoal + dStart * 0.05;
+              if (score < bestScore) {
+                bestScore = score;
+                best = { tx: nx, tz: nz };
+              }
+            }
+          }
+        }
+        if (best) return best;
+        frontier = nextFrontier;
+      }
+      return null;
+    }
 
     let best: TileCoord | null = null;
     let bestScore = Infinity;
@@ -380,7 +482,7 @@ export class Pathfinder {
           if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
           const nx = cx + dx;
           const nz = cz + dz;
-          if (!this.isTileWalkable(nx, nz, teamAllianceOrOptions, movementClassArg)) continue;
+          if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
           const dGoal = Math.hypot(nx - cx, nz - cz);
           const dStart = Math.hypot(nx - preferTowardsX, nz - preferTowardsZ);
           const score = dGoal + dStart * 0.05;
@@ -404,9 +506,10 @@ export class Pathfinder {
     x1: number,
     z1: number,
     teamAllianceOrOptions: PathOptionInput = -1,
-    movementClassArg: string = 'ground'
+    movementClassArg: string = 'ground',
+    avoidFord = false
   ): boolean {
-    const { teamAlliance, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    const { teamAlliance, teamId, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
     const moveCode = movementClass === 'air' ? 2 : movementClass === 'hover' ? 1 : 0;
     if (moveCode === 2) {
       return (
@@ -414,6 +517,7 @@ export class Pathfinder {
       );
     }
 
+    const biomes = avoidFord && moveCode === 0 ? this.map?.biomes : undefined;
     let cx = x0;
     let cz = z0;
     const dx = Math.abs(x1 - x0);
@@ -423,7 +527,8 @@ export class Pathfinder {
     let err = dx - dz;
 
     while (true) {
-      if (!this._isTileWalkableFast(cx, cz, teamAlliance, moveCode)) return false;
+      if (!this._isTileWalkableFast(cx, cz, teamAlliance, moveCode, teamId)) return false;
+      if (biomes && biomes[cz * MAP_SIZE + cx] === BIOME.FORD) return false;
       if (cx === x1 && cz === z1) return true;
       const e2 = 2 * err;
       let steppedX = false;
@@ -443,8 +548,10 @@ export class Pathfinder {
       // Check both orthogonal corners on diagonal or simultaneous steps
       if (steppedX && steppedZ) {
         if (
-          !this._isTileWalkableFast(cx + sx, cz, teamAlliance, moveCode) ||
-          !this._isTileWalkableFast(cx, cz + sz, teamAlliance, moveCode) ||
+          !this._isTileWalkableFast(cx + sx, cz, teamAlliance, moveCode, teamId) ||
+          !this._isTileWalkableFast(cx, cz + sz, teamAlliance, moveCode, teamId) ||
+          (biomes &&
+            (biomes[cz * MAP_SIZE + (cx + sx)] === BIOME.FORD || biomes[(cz + sz) * MAP_SIZE + cx] === BIOME.FORD)) ||
           !this._canStepBetweenFast(cx, cz, cx + sx, cz, moveCode) ||
           !this._canStepBetweenFast(cx, cz, cx, cz + sz, moveCode) ||
           !this._canStepBetweenFast(cx + sx, cz, nx, nz, moveCode) ||
@@ -454,14 +561,14 @@ export class Pathfinder {
         }
       } else if (steppedX) {
         if (
-          !this._isTileWalkableFast(nx, cz, teamAlliance, moveCode) ||
+          !this._isTileWalkableFast(nx, cz, teamAlliance, moveCode, teamId) ||
           !this._canStepBetweenFast(cx, cz, nx, cz, moveCode)
         ) {
           return false;
         }
       } else if (steppedZ) {
         if (
-          !this._isTileWalkableFast(cx, nz, teamAlliance, moveCode) ||
+          !this._isTileWalkableFast(cx, nz, teamAlliance, moveCode, teamId) ||
           !this._canStepBetweenFast(cx, cz, cx, nz, moveCode)
         ) {
           return false;
@@ -478,21 +585,32 @@ export class Pathfinder {
     movementClassArg: string = 'ground'
   ): TileCoord[] {
     if (!tilePath || tilePath.length <= 2) return tilePath;
-    const { teamAlliance, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
-    if (movementClass === 'air') return [tilePath[0], tilePath[tilePath.length - 1]];
+    const opts = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    if (opts.movementClass === 'air') return [tilePath[0], tilePath[tilePath.length - 1]];
+    const biomes = opts.movementClass === 'ground' ? this.map?.biomes : undefined;
     const out: TileCoord[] = [tilePath[0]];
     let anchor = 0;
     while (anchor < tilePath.length - 1) {
       let farthest = anchor + 1;
       for (let probe = tilePath.length - 1; probe > anchor + 1; probe--) {
+        let subPathHasFord = false;
+        if (biomes) {
+          for (let k = anchor; k <= probe; k++) {
+            if (biomes[tilePath[k].tz * MAP_SIZE + tilePath[k].tx] === BIOME.FORD) {
+              subPathHasFord = true;
+              break;
+            }
+          }
+        }
         if (
           this.hasLineOfSight(
             tilePath[anchor].tx,
             tilePath[anchor].tz,
             tilePath[probe].tx,
             tilePath[probe].tz,
-            teamAlliance,
-            movementClass
+            opts,
+            opts.movementClass,
+            !subPathHasFord
           )
         ) {
           farthest = probe;
@@ -513,7 +631,8 @@ export class Pathfinder {
   findPath(startTx: number, startTz: number, goalTx: number, goalTz: number, options: PathOptions = {}): TileCoord[] {
     const smooth = typeof options === 'object' ? options.smooth !== false : true;
     const allowPartial = typeof options === 'object' ? !!options.allowPartial : false;
-    const { teamAlliance, movementClass } = resolvePathOptions(options);
+    const resolvedOpts = resolvePathOptions(options);
+    const { teamAlliance, teamId, movementClass } = resolvedOpts;
     const moveCode = movementClass === 'air' ? 2 : movementClass === 'hover' ? 1 : 0;
     let sx = clamp(Math.round(startTx), 0, MAP_SIZE - 1);
     let sz = clamp(Math.round(startTz), 0, MAP_SIZE - 1);
@@ -528,15 +647,15 @@ export class Pathfinder {
       ];
     }
 
-    if (!this._isTileWalkableFast(sx, sz, teamAlliance, moveCode)) {
-      const nearestStart = this.findNearestWalkable(sx, sz, 6, gx, gz, teamAlliance, movementClass);
+    if (!this._isTileWalkableFast(sx, sz, teamAlliance, moveCode, teamId)) {
+      const nearestStart = this.findNearestWalkable(sx, sz, 6, gx, gz, resolvedOpts);
       if (!nearestStart) return [];
       sx = nearestStart.tx;
       sz = nearestStart.tz;
     }
 
-    if (!this._isTileWalkableFast(gx, gz, teamAlliance, moveCode)) {
-      const nearestGoal = this.findNearestWalkable(gx, gz, 14, sx, sz, teamAlliance, movementClass);
+    if (!this._isTileWalkableFast(gx, gz, teamAlliance, moveCode, teamId)) {
+      const nearestGoal = this.findNearestWalkable(gx, gz, 14, sx, sz, resolvedOpts);
       if (!nearestGoal) return [];
       gx = nearestGoal.tx;
       gz = nearestGoal.tz;
@@ -554,6 +673,7 @@ export class Pathfinder {
       this._lastExhaustedGridVer === this._gridVersion &&
       this._lastExhaustedStartIdx === startIdx &&
       this._lastExhaustedAlliance === teamAlliance &&
+      this._lastExhaustedTeamId === teamId &&
       this._lastExhaustedMoveClass === movementClass &&
       this._closedStamp[goalIdx] !== this._stamp
     ) {
@@ -601,7 +721,7 @@ export class Pathfinder {
         const nz = cz + dz;
         if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
 
-        if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode)) continue;
+        if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
         if (!this._canStepBetweenFast(cx, cz, nx, nz, moveCode)) continue;
         cardinalOk |= 1 << i;
 
@@ -634,7 +754,7 @@ export class Pathfinder {
         const nIdx = nz * MAP_SIZE + nx;
         if (this._closedStamp[nIdx] === stamp) continue;
 
-        if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode)) continue;
+        if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
         if (!this._canStepBetweenFast(cx, cz, nx, nz, moveCode)) continue;
 
         const cost = NB_COST[i];
@@ -658,6 +778,7 @@ export class Pathfinder {
       this._lastExhaustedStamp = stamp;
       this._lastExhaustedStartIdx = startIdx;
       this._lastExhaustedAlliance = teamAlliance;
+      this._lastExhaustedTeamId = teamId;
       this._lastExhaustedMoveClass = movementClass;
       this._lastExhaustedGridVer = this._gridVersion;
     } else {
@@ -678,7 +799,7 @@ export class Pathfinder {
     reversed.push({ tx: sx, tz: sz });
     reversed.reverse();
 
-    return smooth ? this.smoothTilePath(reversed, teamAlliance, movementClass) : reversed;
+    return smooth ? this.smoothTilePath(reversed, resolvedOpts) : reversed;
   }
 
   /**
@@ -696,10 +817,10 @@ export class Pathfinder {
     }
 
     // If the final goal tile was directly walkable, snap final waypoint to exact requested world coords
-    const { teamAlliance, movementClass } = resolvePathOptions(options);
+    const resolvedOpts = resolvePathOptions(options);
     if (tilePath.length > 0) {
       const last = tilePath[tilePath.length - 1];
-      if (last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkable(wx1, wz1, teamAlliance, movementClass)) {
+      if (last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkable(wx1, wz1, resolvedOpts)) {
         if (waypoints.length === 0) {
           waypoints.push({ x: clamp(wx1, 1, WORLD_SIZE - 1), z: clamp(wz1, 1, WORLD_SIZE - 1) });
         } else {

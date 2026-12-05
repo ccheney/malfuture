@@ -16,7 +16,7 @@
  */
 
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
-import { BUILDINGS, FACTIONS, getDefName, getDefShort, getDirectiveText } from './config.js';
+import { BUILDINGS, FACTIONS, UNITS, getDefName, getDefShort, getDirectiveText } from './config.js';
 import type {
   BlueprintBuff,
   BuildingState,
@@ -68,6 +68,7 @@ export interface StrategyDoctrineResult {
   rangeMult: number;
   regenMult: number;
   costMult: number;
+  unitCostOnly?: boolean;
   [key: string]: unknown;
 }
 
@@ -106,6 +107,7 @@ export interface DoctrineDef {
   readonly rangeMult: number;
   readonly regenMult: number;
   readonly costMult: number;
+  readonly unitCostOnly?: boolean;
 }
 
 export interface LogisticsDrone {
@@ -257,10 +259,17 @@ export interface StrategyWreckLike {
 
 export interface StrategyHulkLike {
   id: number;
-  x: number;
-  z: number;
+  x?: number;
+  z?: number;
   y?: number;
+  wx?: number;
+  wz?: number;
+  wy?: number;
   scrapped?: boolean;
+  salvaged?: boolean;
+  hp?: number;
+  pieces?: Array<{ x: number; y: number; z: number; [key: string]: unknown }>;
+  bridgePos?: { x: number; y: number; z: number };
   [key: string]: unknown;
 }
 
@@ -282,6 +291,8 @@ export interface StrategySimLike extends Omit<SimulationLike, 'teams' | 'buildin
   isAllyTeam?: (a: number, b: number) => boolean;
   _rebuildDiplomacyMatrices?: () => void;
   _getAlliance?: (team: number) => number;
+  _recalcUnitStats?: (unit: StrategyUnitLike) => void;
+  getEffectiveCost?: (team: number, baseCost: number, kind?: 'unit' | 'building' | 'other') => number;
   pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
   _emitAudioEvent?: (ev: Record<string, unknown>) => void;
   pushAlert?: (kind: string, msg: string, x: number, z: number, team?: number) => void;
@@ -331,8 +342,8 @@ export const ADJACENCY_POWER_BONUS_PER_NEIGHBOR = 15;
 export const WALL_BASTION_STEP = 0.15;
 export const WALL_BASTION_MAX = 0.3;
 
-export const RELAY_PYLON_INFLUENCE_TILES = 14;
-export const AEGIS_SHIELD_MAX_HP = 650;
+export const RELAY_PYLON_INFLUENCE_TILES = 16;
+export const AEGIS_SHIELD_MAX_HP = 1400;
 export const AEGIS_SHIELD_RADIUS = 14.0;
 export const AEGIS_RECHARGE_RATE = 22.0;
 export const AEGIS_RECHARGE_DELAY = 4.0;
@@ -576,6 +587,7 @@ export const DOCTRINES = Object.freeze({
     rangeMult: 1.0,
     regenMult: 1.0,
     costMult: 0.9,
+    unitCostOnly: true,
   }),
 });
 
@@ -872,6 +884,7 @@ export class StrategySystem {
     let powerNeighbors = 0;
     let hubNeighbors = 0;
     let wallNeighbors = 0;
+    let relayNeighbors = 0;
 
     for (let i = 0; i < buildings.length; i++) {
       const other = buildings[i];
@@ -888,6 +901,14 @@ export class StrategySystem {
       }
       if (TURRET_TYPES.has(building.type) && WALL_TYPES.has(other.type)) {
         wallNeighbors++;
+      }
+      if (
+        TURRET_TYPES.has(building.type) &&
+        other.type === 'relay_pylon' &&
+        !other.poweredOff &&
+        (other.empTimer || 0) <= 1.5
+      ) {
+        relayNeighbors++;
       }
     }
 
@@ -915,6 +936,10 @@ export class StrategySystem {
       wallBastionBonus = true;
       tags.push('wall_bastion');
     }
+    if (TURRET_TYPES.has(building.type) && relayNeighbors > 0) {
+      bastionFireRateMult *= 1.15;
+      tags.push('relay_boost');
+    }
 
     const result: StrategyAdjacencyResult = {
       powerBonus,
@@ -922,7 +947,7 @@ export class StrategySystem {
       bastionFireRateMult,
       bastionArmorMult,
       wallBastionBonus,
-      neighborCount: hubNeighbors + powerNeighbors + wallNeighbors,
+      neighborCount: hubNeighbors + powerNeighbors + wallNeighbors + relayNeighbors,
       tags,
     };
     if (canCache) {
@@ -1082,7 +1107,10 @@ export class StrategySystem {
       if (!b || b.type !== 'aegis_dome' || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
       aliveDomeIds.add(b.id);
       const doc = this.getDoctrineBonuses(b.team);
-      const maxPool = Math.round(AEGIS_SHIELD_MAX_HP * doc.shieldMult);
+      const facId = this.sim?.teams?.[b.team]?.faction;
+      const facObj = facId ? (FACTIONS as Record<string, { buildingShieldMult?: number }>)[facId] : undefined;
+      const shieldMult = (facObj?.buildingShieldMult ?? 1.0) * doc.shieldMult;
+      const maxPool = Math.round(AEGIS_SHIELD_MAX_HP * shieldMult);
       let dome = this.shieldDomes.get(b.id);
       if (!dome) {
         dome = {
@@ -1108,11 +1136,12 @@ export class StrategySystem {
         remDt -= used;
       }
       if (dome.rechargeDelay <= 0 && remDt > 0 && online && dome.shieldHp < dome.maxShieldHp) {
-        dome.shieldHp = Math.min(dome.maxShieldHp, dome.shieldHp + AEGIS_RECHARGE_RATE * doc.shieldMult * remDt);
+        dome.shieldHp = Math.min(dome.maxShieldHp, dome.shieldHp + AEGIS_RECHARGE_RATE * shieldMult * remDt);
       }
 
       b.shieldHp = dome.shieldHp;
       b.maxShieldHp = dome.maxShieldHp;
+      b.shieldMaxHp = dome.maxShieldHp;
     }
 
     for (const id of this.shieldDomes.keys()) {
@@ -1415,6 +1444,14 @@ export class StrategySystem {
 
     this.doctrines[team] = doc.id;
     this._doctrineCache.delete(team);
+    if (typeof this.sim?._recalcUnitStats === 'function' && Array.isArray(this.sim?.units)) {
+      for (let i = 0; i < this.sim.units.length; i++) {
+        const u = this.sim.units[i];
+        if (u && u.hp > 0 && u.team === team) {
+          this.sim._recalcUnitStats(u);
+        }
+      }
+    }
     this.sim?.recalculateEconomy?.();
     this._emitAudio('doctrine_chosen', { team, doctrineId: doc.id });
     this.sim?.pushAlert?.('doctrine', `DOCTRINE: ${doc.name.toUpperCase()}`, WORLD_SIZE * 0.5, WORLD_SIZE * 0.5, team);
@@ -1444,6 +1481,7 @@ export class StrategySystem {
           rangeMult: 1.0,
           regenMult: 1.0,
           costMult: 1.0,
+          unitCostOnly: false,
         }
       : {
           doctrineId: doc.id,
@@ -1460,6 +1498,7 @@ export class StrategySystem {
           rangeMult: doc.rangeMult,
           regenMult: doc.regenMult,
           costMult: doc.costMult,
+          unitCostOnly: Boolean(doc.unitCostOnly),
         };
     this._doctrineCache.set(team, res);
     return res;
@@ -1507,7 +1546,9 @@ export class StrategySystem {
     }
 
     if (!foundObj && Array.isArray(sim?.disasters?.crashedHulks)) {
-      const h = sim.disasters.crashedHulks.find((item) => item && item.id === rawId && !item.scrapped);
+      const h = sim.disasters.crashedHulks.find(
+        (item) => item && item.id === rawId && !item.scrapped && !item.salvaged
+      );
       if (h) {
         foundKind = 'hulk';
         foundObj = h;
@@ -1516,8 +1557,12 @@ export class StrategySystem {
 
     if (!foundObj || !foundKind) return false;
 
-    const dist = Math.hypot((foundObj.x ?? 0) - rigUnit.x, (foundObj.z ?? 0) - rigUnit.z);
-    if (dist > 6.5) return false;
+    const fx = foundObj.x ?? (foundObj as StrategyHulkLike).wx ?? 0;
+    const fz = foundObj.z ?? (foundObj as StrategyHulkLike).wz ?? 0;
+    const rigDef = UNITS[rigUnit.type] as (typeof UNITS)[string] & { towRange?: number };
+    const maxTowDist = rigDef?.towRange ?? 6.5;
+    const dist = Math.hypot(fx - rigUnit.x, fz - rigUnit.z);
+    if (dist > maxTowDist) return false;
 
     rigUnit.towingTargetId = foundObj.id;
     rigUnit.towingTargetKind = foundKind;
@@ -1526,8 +1571,8 @@ export class StrategySystem {
       team: rigUnit.team,
       targetKind: foundKind,
       targetId: foundObj.id,
-      x: foundObj.x,
-      z: foundObj.z,
+      x: fx,
+      z: fz,
     });
     this._emitPopup('TOW LATCHED', rigUnit.x, rigUnit.z, rigUnit.team, '#ffc14d');
     return { ok: true, rigId: rigUnit.id, targetKind: foundKind, targetId: foundObj.id };
@@ -1546,13 +1591,15 @@ export class StrategySystem {
         continue;
       }
 
-      let targetObj: { id: number; x: number; z: number; y?: number; [key: string]: unknown } | null = null;
+      let targetObj: { id: number; x?: number; z?: number; y?: number; [key: string]: unknown } | null = null;
       if (tow.targetKind === 'unit') {
         targetObj = units.find((u) => u && u.id === tow.targetId && u.hp > 0) || null;
       } else if (tow.targetKind === 'wreck') {
         targetObj = (sim?.wreckage || []).find((w) => w && w.id === tow.targetId) || null;
       } else if (tow.targetKind === 'hulk') {
-        targetObj = (sim?.disasters?.crashedHulks || []).find((h) => h && h.id === tow.targetId && !h.scrapped) || null;
+        targetObj =
+          (sim?.disasters?.crashedHulks || []).find((h) => h && h.id === tow.targetId && !h.scrapped && !h.salvaged) ||
+          null;
       }
 
       if (!targetObj) {
@@ -1564,11 +1611,38 @@ export class StrategySystem {
 
       // Drag towed target 1.8 units behind rig
       const yaw = rig.yaw || 0;
-      targetObj.x = clamp(rig.x - Math.sin(yaw) * 1.8, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
-      targetObj.z = clamp(rig.z - Math.cos(yaw) * 1.8, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
-      targetObj.y = getGroundY(sim, targetObj.x, targetObj.z);
-      tow.x = targetObj.x;
-      tow.z = targetObj.z;
+      const oldX = (targetObj.x ?? (targetObj as StrategyHulkLike).wx ?? rig.x) as number;
+      const oldZ = (targetObj.z ?? (targetObj as StrategyHulkLike).wz ?? rig.z) as number;
+      const newX = clamp(rig.x - Math.sin(yaw) * 1.8, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
+      const newZ = clamp(rig.z - Math.cos(yaw) * 1.8, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
+      const newY = getGroundY(sim, newX, newZ);
+      const dx = newX - oldX;
+      const dz = newZ - oldZ;
+      targetObj.x = newX;
+      targetObj.z = newZ;
+      targetObj.y = newY;
+      if (tow.targetKind === 'hulk') {
+        const hulk = targetObj as StrategyHulkLike;
+        hulk.wx = newX;
+        hulk.wy = newY;
+        hulk.wz = newZ;
+        if (Array.isArray(hulk.pieces)) {
+          for (let pi = 0; pi < hulk.pieces.length; pi++) {
+            const p = hulk.pieces[pi];
+            if (!p) continue;
+            p.x += dx;
+            p.z += dz;
+            p.y = getGroundY(sim, p.x, p.z);
+          }
+        }
+        if (hulk.bridgePos) {
+          hulk.bridgePos.x += dx;
+          hulk.bridgePos.z += dz;
+          hulk.bridgePos.y = getGroundY(sim, hulk.bridgePos.x, hulk.bridgePos.z) + 0.6;
+        }
+      }
+      tow.x = newX;
+      tow.z = newZ;
       if (tow.targetKind === 'unit') {
         targetObj.empTimer = Math.max(Number(targetObj.empTimer) || 0, 1.0);
       }
@@ -1593,9 +1667,15 @@ export class StrategySystem {
 
       if (deliveredTo) {
         const doc = this.getDoctrineBonuses(rig.team);
-        const factionSalvage = sim?.teams?.[rig.team]?.faction === 'rustborn' ? 1.25 : 1.0;
+        const facId = sim?.teams?.[rig.team]?.faction || '';
+        const facObj = facId
+          ? (FACTIONS as Record<string, { wreckRecoveryMult?: number; salvageMult?: number }>)[facId]
+          : undefined;
+        const factionSalvage = facObj?.wreckRecoveryMult ?? facObj?.salvageMult ?? (facId === 'rustborn' ? 1.25 : 1.0);
+        const rigDef = UNITS[rig.type] as (typeof UNITS)[string] & { salvageBonus?: number };
+        const rigBonus = 1 + (rigDef?.salvageBonus ?? 0);
         const baseAlloy = tow.targetKind === 'unit' ? 75 : tow.targetKind === 'hulk' ? 65 : 45;
-        const awardAlloy = Math.round(baseAlloy * doc.salvageMult * factionSalvage);
+        const awardAlloy = Math.round(baseAlloy * doc.salvageMult * factionSalvage * rigBonus);
 
         if (typeof sim?.depositAlloy === 'function') {
           sim.depositAlloy(rig.team, awardAlloy, { silent: true });
@@ -1608,13 +1688,15 @@ export class StrategySystem {
           targetObj.hp = 0;
           targetObj._deadHandled = true;
         } else if (tow.targetKind === 'wreck' && Array.isArray(sim?.wreckage)) {
-          const idx = sim.wreckage.indexOf(targetObj);
+          const idx = sim.wreckage.indexOf(targetObj as StrategyWreckLike);
           if (idx >= 0) {
             sim.wreckage.splice(idx, 1);
             if (sim.wreckageVersion !== undefined) sim.wreckageVersion++;
           }
         } else if (tow.targetKind === 'hulk') {
           targetObj.scrapped = true;
+          targetObj.salvaged = true;
+          targetObj.hp = 0;
         }
 
         this.blueprintBuffs[rig.team] = {
@@ -1632,6 +1714,34 @@ export class StrategySystem {
           '#ffd94a'
         );
         this._emitAudio('salvage_scrapped', { team: rig.team, alloy: awardAlloy, x: deliveredTo.x, z: deliveredTo.z });
+      }
+    }
+
+    // Idle Tow-Rigs field-repair nearby allied non-flying vehicles
+    for (let ui = 0; ui < units.length; ui++) {
+      const rig = units[ui];
+      if (!rig || rig.type !== 'towrig' || rig.hp <= 0 || (rig.empTimer || 0) > 0) continue;
+      if (rig.towingTargetId !== undefined && rig.towingTargetId !== null) continue;
+      const rigDef = UNITS[rig.type] as (typeof UNITS)[string] & { repairRate?: number; towRange?: number };
+      const repairRate = rigDef?.repairRate ?? 0;
+      const repairRange = rigDef?.towRange ?? 6.5;
+      if (repairRate <= 0) continue;
+      let bestAlly: StrategyUnitLike | null = null;
+      let bestDistSq = repairRange * repairRange;
+      for (let aj = 0; aj < units.length; aj++) {
+        const other = units[aj];
+        const otherMaxHp = typeof other.maxHp === 'number' ? other.maxHp : 0;
+        if (!other || other.id === rig.id || other.hp <= 0 || other.hp >= otherMaxHp) continue;
+        if (other.flying || other.garrisonedIn || other.category !== 'vehicle') continue;
+        if (!this._isAlly(rig.team, other.team)) continue;
+        const dSq = (other.x - rig.x) ** 2 + (other.z - rig.z) ** 2;
+        if (dSq <= bestDistSq) {
+          bestDistSq = dSq;
+          bestAlly = other;
+        }
+      }
+      if (bestAlly && typeof bestAlly.maxHp === 'number') {
+        bestAlly.hp = Math.min(bestAlly.maxHp, bestAlly.hp + repairRate * dt);
       }
     }
 
@@ -1834,6 +1944,23 @@ export class StrategySystem {
       return { ok: true, buildingId: b.id, stage: 3, ascendanceActive: true };
     }
 
+    const baseVtxCost = (BUILDINGS.wonder as { stageCost?: number })?.stageCost ?? 2200;
+    const baseAlloyCost = (BUILDINGS.wonder as { stageAlloyCost?: number })?.stageAlloyCost ?? 750;
+    const vtxCost =
+      typeof this.sim?.getEffectiveCost === 'function'
+        ? this.sim.getEffectiveCost(team, baseVtxCost, 'building')
+        : baseVtxCost;
+    const alloyCost =
+      typeof this.sim?.getEffectiveCost === 'function'
+        ? this.sim.getEffectiveCost(team, baseAlloyCost, 'building')
+        : baseAlloyCost;
+    const ts = this.sim?.teams?.[team];
+    if (!ts || (ts.credits ?? 0) < vtxCost || (ts.alloy ?? 0) < alloyCost) {
+      return false;
+    }
+    ts.credits -= vtxCost;
+    ts.alloy = (ts.alloy ?? 0) - alloyCost;
+
     const nextStage = currentStage + 1;
     this.wonderStages[b.id] = nextStage;
     b.wonderStage = nextStage;
@@ -1853,6 +1980,32 @@ export class StrategySystem {
       buildingId: b.id,
       stage: nextStage,
       ascendanceActive: nextStage >= 3,
+    };
+  }
+
+  getWonderBonuses(team: number): {
+    stage: number;
+    active: boolean;
+    damageMult: number;
+    prodSpeedMult: number;
+  } {
+    const buildings = this.sim?.buildings || [];
+    let bestStage = 0;
+    let stage3Online = false;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.type !== 'wonder' || b.team !== team || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+      const st = this.wonderStages[b.id] ?? b.wonderStage ?? 1;
+      if (st > bestStage) bestStage = st;
+      if (st >= 3 && !b.poweredOff && (b.empTimer || 0) <= 1.5) {
+        stage3Online = true;
+      }
+    }
+    return {
+      stage: bestStage,
+      active: stage3Online,
+      damageMult: stage3Online ? 1.1 : 1.0,
+      prodSpeedMult: stage3Online ? 1.1 : 1.0,
     };
   }
 
@@ -2352,6 +2505,7 @@ export class StrategySystem {
     }
     if (Array.isArray(d.shieldDomes)) {
       this.shieldDomes.clear();
+      const bMap = this.sim?.buildingById as Map<number, StrategyBuildingLike> | undefined;
       for (let i = 0; i < d.shieldDomes.length; i++) {
         const row = d.shieldDomes[i];
         this.shieldDomes.set(row[0], {
@@ -2361,6 +2515,12 @@ export class StrategySystem {
           maxShieldHp: row[3],
           rechargeDelay: 0,
         });
+        const b = bMap ? bMap.get(row[0]) : this.sim?.buildings?.find((item) => item && item.id === row[0]);
+        if (b) {
+          b.shieldHp = row[2];
+          b.maxShieldHp = row[3];
+          b.shieldMaxHp = row[3];
+        }
       }
     }
     if (Array.isArray(d.directives)) {
@@ -2380,7 +2540,16 @@ export class StrategySystem {
     }
     this._directiveCache.clear();
     this._blueprintCache.clear();
-    if (d.wonderStages) this.wonderStages = { ...d.wonderStages };
+    if (d.wonderStages) {
+      this.wonderStages = { ...d.wonderStages };
+      const buildings = this.sim?.buildings || [];
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
+        if (b && b.type === 'wonder' && this.wonderStages[b.id] !== undefined) {
+          b.wonderStage = this.wonderStages[b.id];
+        }
+      }
+    }
     if (Array.isArray(d.wonderVictory)) {
       if (d.wonderVictory[0]) {
         this.wonderVictory.active = true;

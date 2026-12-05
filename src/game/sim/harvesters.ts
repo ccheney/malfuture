@@ -68,13 +68,16 @@ export const harvesterMethods = {
       wz: number
     ): { path: Array<{ x: number; z: number }>; dest: { x: number; z: number } } | null => {
       const t = this.map.worldToTile(wx, wz);
-      if (!this.pathfinder.isTileWalkable(t.tx, t.tz, teamAlliance, moveClass)) return null;
+      if (!this.pathfinder.isTileWalkable(t.tx, t.tz, { teamAlliance, teamId: u.team, movementClass: moveClass })) {
+        return null;
+      }
       const start = this.map.worldToTile(u.x, u.z);
       if (start.tx === t.tx && start.tz === t.tz) {
         return { path: [{ x: wx, z: wz }], dest: { x: wx, z: wz } };
       }
       const path = this.pathfinder.findPathWorld(u.x, u.z, wx, wz, {
         teamAlliance,
+        teamId: u.team,
         movementClass: moveClass,
         allowPartial: false,
       });
@@ -153,6 +156,7 @@ export const harvesterMethods = {
         }
         const path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
           teamAlliance: this._getAlliance(u.team),
+          teamId: u.team,
           allowPartial: false,
         });
         if (path.length > 0) {
@@ -241,7 +245,10 @@ export const harvesterMethods = {
           u.targetCrystal = adj;
           const w = this.crystalSim.getTileCrystalWorldPos(adj.tx, adj.tz);
           if (Math.hypot(w.x - u.x, w.z - u.z) > 2.15) {
-            u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
+            u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
+              teamAlliance: this._getAlliance(u.team),
+              teamId: u.team,
+            });
             u.state = HARV_STATE.MOVE_TO_CRYSTAL;
             return;
           }
@@ -260,7 +267,10 @@ export const harvesterMethods = {
 
       const w = this.crystalSim.getTileCrystalWorldPos(tc.tx, tc.tz);
       if (Math.hypot(w.x - u.x, w.z - u.z) > 2.25) {
-        u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
+        u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
+          teamAlliance: this._getAlliance(u.team),
+          teamId: u.team,
+        });
         u.state = u.path.length > 0 ? HARV_STATE.MOVE_TO_CRYSTAL : HARV_STATE.SEEK_CRYSTAL;
         return;
       }
@@ -610,6 +620,7 @@ export const harvesterMethods = {
         u.targetScrapId = target.id;
         const path = this.pathfinder.findPathWorld(u.x, u.z, target.x, target.z, {
           teamAlliance: this._getAlliance(u.team),
+          teamId: u.team,
           movementClass: u.movementClass || 'ground',
           allowPartial: false,
         });

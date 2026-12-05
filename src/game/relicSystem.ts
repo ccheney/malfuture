@@ -878,7 +878,7 @@ export class RelicSystem {
     if (typeof this.sim?.map?.worldToTile === 'function' && typeof this.sim?.canPlaceBuilding === 'function') {
       const t = this.sim.map.worldToTile(pos.x, pos.z);
       if (this.sim.canPlaceBuilding(team, 'turret', t.tx, t.tz, { ignoreInfluence: true })) {
-        this.sim.placeBuilding?.(team, 'turret', t.tx, t.tz, { instant: true, free: true });
+        this.sim.placeBuilding?.(team, 'turret', t.tx, t.tz, { instant: true, free: true, ignoreInfluence: true });
       }
     }
 

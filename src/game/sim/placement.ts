@@ -67,9 +67,14 @@ export const placementMethods = {
       return cached.sources;
     }
     const sources: InfluenceSource[] = [];
+    const hasStrategyPylons = typeof this.strategy?.getExtraInfluenceSources === 'function';
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
       if (!b || b.hp <= 0 || b.team !== team || (b.buildProgress ?? 1.0) < 1.0) continue;
+      if (b.type === 'relay_pylon') {
+        if (hasStrategyPylons) continue;
+        if (b.poweredOff || (b.empTimer || 0) > 1.5) continue;
+      }
       const rTiles = this._getBuildingInfluenceRadius(b.type);
       sources.push({
         x: b.x,
@@ -163,9 +168,10 @@ export const placementMethods = {
     const def = BUILDINGS[b.type];
     if (!def || !def.isWall) return;
     const faction = this.getFaction(b.team);
+    const bldgHpMult = faction.buildingHpMult ?? faction.hpMult ?? 1.0;
     const tierHpMult = tier >= 3 ? 2.6 : tier === 2 ? 1.75 : 1.0;
-    const oldMax = b.maxHp || Math.round(def.hp * faction.hpMult);
-    const newMax = Math.round(def.hp * faction.hpMult * tierHpMult);
+    const oldMax = b.maxHp || Math.round(def.hp * bldgHpMult);
+    const newMax = Math.round(def.hp * bldgHpMult * tierHpMult);
     b.wallTier = tier;
     if (newMax > oldMax) {
       b.hp = Math.min(newMax, (b.hp || oldMax) + (newMax - oldMax));
@@ -521,9 +527,9 @@ export const placementMethods = {
     const wallCreditRefund = upgradeWall && !free && !fromReady ? Math.max(0, upgradeWall._paidCredits || 0) : 0;
     if (!free && !fromReady) {
       if (!this.hasPrereqs(team, def.prereq)) return null;
-      const effCost = this.getEffectiveCost(team, def.cost);
+      const effCost = this.getEffectiveCost(team, def.cost, 'building');
       const netCreditCost = Math.max(0, effCost - wallCreditRefund);
-      const effAlloy = this.getEffectiveCost(team, def.alloyCost || 0);
+      const effAlloy = this.getEffectiveCost(team, def.alloyCost || 0, 'building');
       if (ts.credits < netCreditCost || (ts.alloy ?? 0) < effAlloy) {
         this._emitInsufficientFunds(team);
         return null;
@@ -699,7 +705,7 @@ export const placementMethods = {
     }
 
     const faction = this.getFaction(team);
-    const maxHp = Math.round(def.hp * faction.hpMult);
+    const maxHp = Math.round(def.hp * (faction.buildingHpMult ?? faction.hpMult ?? 1.0));
     const wx = (tx + def.w * 0.5) * TILE_SIZE;
     const wz = (tz + def.h * 0.5) * TILE_SIZE;
     const wy = this.map.getHeightAtWorld(wx, wz);
@@ -929,8 +935,11 @@ export const placementMethods = {
     const alliance = this._getAlliance(b.team);
     for (let i = 0; i < candidates.length; i++) {
       const [cx, cz] = candidates[i];
-      if (this.pathfinder.isTileWalkable(cx, cz, alliance)) return { tx: cx, tz: cz };
+      if (this.pathfinder.isTileWalkable(cx, cz, { teamAlliance: alliance, teamId: b.team })) return { tx: cx, tz: cz };
     }
-    return this.pathfinder.findNearestWalkable(b.tx + Math.floor(b.w / 2), b.tz + b.h, 6, b.tx, b.tz, alliance);
+    return this.pathfinder.findNearestWalkable(b.tx + Math.floor(b.w / 2), b.tz + b.h, 6, b.tx, b.tz, {
+      teamAlliance: alliance,
+      teamId: b.team,
+    });
   },
 };

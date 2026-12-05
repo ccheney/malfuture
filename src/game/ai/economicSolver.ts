@@ -248,13 +248,14 @@ export class AIEconomicSolver {
     alloy: number;
   } {
     if (!def) return { credits: 0, alloy: 0 };
+    const kind: 'unit' | 'building' = 'w' in def ? 'building' : 'unit';
     const credits =
       typeof this.sim?.getEffectiveCost === 'function'
-        ? this.sim.getEffectiveCost(this.team, def.cost || 0)
+        ? this.sim.getEffectiveCost(this.team, def.cost || 0, kind)
         : def.cost || 0;
     const alloy =
       typeof this.sim?.getEffectiveCost === 'function'
-        ? this.sim.getEffectiveCost(this.team, def.alloyCost || 0)
+        ? this.sim.getEffectiveCost(this.team, def.alloyCost || 0, kind)
         : def.alloyCost || 0;
     return { credits, alloy };
   }

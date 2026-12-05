@@ -995,6 +995,10 @@ export const netCommandsMethods = {
         wps || null,
         u.selfRepairDrones ?? 0,
         u.selfRepairDronesMax ?? 0,
+        Math.round((u.overshield as number) || 0),
+        r1((u.overshieldTimer as number) || 0),
+        u.towingTargetId ?? null,
+        u.towingTargetKind ?? null,
       ];
       units.push(row);
     }

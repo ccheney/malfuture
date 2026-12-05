@@ -938,24 +938,30 @@ export interface SimPathfinder {
   buildingGrid: Uint8Array;
   propGrid: Uint8Array;
   gateTeamGrid?: Int8Array;
+  allyMatrix?: Uint8Array | null;
   updateBuildingObstacles: (buildings: SimBuildingState[], teams: SimTeamState[]) => void;
   updatePropObstacles: (props: SimProp[]) => void;
   clearPropTiles: (tiles?: number[]) => void;
-  _isTileWalkableFast: (tx: number, tz: number, teamAlliance: number, moveCode: number) => boolean;
-  isWorldWalkableFast: (wx: number, wz: number, teamAlliance: number, moveCode: number) => boolean;
+  _isTileWalkableFast: (tx: number, tz: number, teamAlliance: number, moveCode: number, teamId?: number) => boolean;
+  isWorldWalkableFast: (wx: number, wz: number, teamAlliance: number, moveCode: number, teamId?: number) => boolean;
   hasLineOfSight: (
     x0: number,
     z0: number,
     x1: number,
     z1: number,
-    teamAllianceOrOptions?: number | { teamAlliance?: number; movementClass?: string },
+    teamAllianceOrOptions?: number | { teamAlliance?: number; teamId?: number; movementClass?: string },
     movementClassArg?: string
   ) => boolean;
-  isTileWalkable: (tx: number, tz: number, teamAlliance?: number, movementClass?: string) => boolean;
+  isTileWalkable: (
+    tx: number,
+    tz: number,
+    teamAlliance?: number | { teamAlliance?: number; teamId?: number; movementClass?: string },
+    movementClass?: string
+  ) => boolean;
   isWorldWalkable: (
     wx: number,
     wz: number,
-    opts?: number | { teamAlliance?: number; movementClass?: string }
+    opts?: number | { teamAlliance?: number; teamId?: number; movementClass?: string }
   ) => boolean;
   findNearestWalkable: (
     tx: number,
@@ -963,7 +969,7 @@ export interface SimPathfinder {
     maxRadius?: number,
     avoidTx?: number,
     avoidTz?: number,
-    teamAlliance?: number,
+    teamAlliance?: number | { teamAlliance?: number; teamId?: number; movementClass?: string },
     movementClass?: string
   ) => { tx: number; tz: number } | null;
   findPathWorld: (
@@ -971,7 +977,7 @@ export interface SimPathfinder {
     sz: number,
     tx: number,
     tz: number,
-    opts?: { teamAlliance?: number; movementClass?: string; allowPartial?: boolean }
+    opts?: { teamAlliance?: number; teamId?: number; movementClass?: string; allowPartial?: boolean }
   ) => Array<{ x: number; z: number }>;
   _gridVersion?: number;
   invalidateReachabilityCache?: () => void;
@@ -1139,6 +1145,7 @@ export interface SimSleeperSystem {
   registerSleeper?: (building: SimBuildingState) => void;
   isVisibleToTeam: (building: SimBuildingState, team: number) => boolean;
   springSleeper?: (team: number, id: unknown) => boolean;
+  getSleeperState?: (idOrObj: unknown) => { state?: string; [key: string]: unknown } | null;
   packNet?: () => Record<string, unknown> | null;
   applyNet?: (data: Record<string, unknown>) => void;
   serialize?: () => Record<string, unknown> | null;
@@ -1198,6 +1205,12 @@ export interface SimStrategySystem {
   resetAiStances?: () => boolean;
   postBounty?: (team: number, targetTeam: unknown, amount: unknown) => boolean;
   advanceWonder?: (team: number, wonderId: unknown) => boolean;
+  getWonderBonuses?: (team: number) => {
+    stage: number;
+    active: boolean;
+    damageMult: number;
+    prodSpeedMult: number;
+  };
   towTarget: (rig: SimUnitState, targetId: unknown) => boolean;
   sabotageFactory: (sapper: SimUnitState, building: SimBuildingState) => boolean;
   packNet?: () => Record<string, unknown> | null;
@@ -1441,7 +1454,10 @@ export class Simulation {
       this.map.craterDepth = new Float32Array(MAP_SIZE * MAP_SIZE);
     }
     this.crystalSim = createCrystalSim(this.map, this.rng) as unknown as SimCrystalSim;
+    this._allyMatrix = new Uint8Array(64);
+    this._enemyMatrix = new Uint8Array(64);
     this.pathfinder = new Pathfinder(this.map) as unknown as SimPathfinder;
+    this.pathfinder.allyMatrix = this._allyMatrix;
     this.fog = new FogOfWar(this.map.size) as unknown as SimFog;
     this.teamFogs = [];
 
@@ -1597,8 +1613,6 @@ export class Simulation {
     this.repairDroneById = new Map();
     this.unitRepairDroneById = new Map();
     this.scrapFieldById = new Map();
-    this._allyMatrix = new Uint8Array(64);
-    this._enemyMatrix = new Uint8Array(64);
     const vLen = Math.max(8, this.teams.length);
     this._victoryEssential = new Int32Array(vLen);
     this._victoryCoreProd = new Int32Array(vLen);
@@ -1882,6 +1896,7 @@ export class Simulation {
         }
       }
     }
+    this.pathfinder?.invalidateReachabilityCache?.();
   }
 
   isEnemyTeam(teamA: number | null | undefined, teamB: number | null | undefined): boolean {

@@ -231,7 +231,7 @@ export interface InputSimLike extends Omit<
   getLatestAlertPing?: () => { wx?: number; wz?: number; x?: number; z?: number } | null;
   isEnemyTeam?: (teamA: number, teamB: number) => boolean;
   willBulldozeProps?: (tx: number, tz: number, w: number, h: number) => boolean;
-  getEffectiveCost?: (team: number, baseCost: number) => number;
+  getEffectiveCost?: (team: number, baseCost: number, kind?: 'unit' | 'building' | 'other') => number;
   getWallReplacementTarget?: (team: number, type: string, tx: number, tz: number) => { _paidCredits?: number } | null;
   placeBuilding?: (team: number, type: string, tx: number, tz: number) => unknown;
   pickDestructibleProp?: (
@@ -2320,10 +2320,12 @@ export class InputController {
     const playerTeam = this._getLocalTeam(sim);
     const def = p.type ? (BUILDINGS as Record<string, BuildingDef>)[p.type] : undefined;
     const unitCost =
-      typeof sim.getEffectiveCost === 'function' ? sim.getEffectiveCost(playerTeam, def?.cost || 0) : def?.cost || 0;
+      typeof sim.getEffectiveCost === 'function'
+        ? sim.getEffectiveCost(playerTeam, def?.cost || 0, 'building')
+        : def?.cost || 0;
     const unitAlloy =
       typeof sim.getEffectiveCost === 'function'
-        ? sim.getEffectiveCost(playerTeam, def?.alloyCost || 0)
+        ? sim.getEffectiveCost(playerTeam, def?.alloyCost || 0, 'building')
         : def?.alloyCost || 0;
     const ts = sim.teams?.[playerTeam];
     let remCredits = ts?.credits ?? 0;
@@ -2962,22 +2964,28 @@ export class InputController {
         );
         const nearHulk = nearWreck
           ? null
-          : (sim.disasters?.crashedHulks || []).find(
-              (h) =>
-                h &&
-                !h.scrapped &&
-                this._isWorldExplored(sim, h.x, h.z) &&
-                Math.hypot(h.x - clickWorld.wx, h.z - clickWorld.wz) <= 3.0
-            );
+          : (sim.disasters?.crashedHulks || []).find((h) => {
+              if (!h || h.scrapped || h.salvaged) return false;
+              const hx = (h.x ?? h.wx) as number | undefined;
+              const hz = (h.z ?? h.wz) as number | undefined;
+              return (
+                hx !== undefined &&
+                hz !== undefined &&
+                this._isWorldExplored(sim, hx, hz) &&
+                Math.hypot(hx - clickWorld.wx, hz - clickWorld.wz) <= 5.5
+              );
+            });
         const towObj = nearWreck || nearHulk;
         if (towObj) {
+          const tx = (towObj.x ?? (towObj as { wx?: number }).wx ?? 0) as number;
+          const tz = (towObj.z ?? (towObj as { wz?: number }).wz ?? 0) as number;
           if (!this._dispatch('towTarget', { unitIds: towIds, targetId: towObj.id })) {
             sim.executeNetCommand?.(playerTeam, 'towTarget', { unitIds: towIds, targetId: towObj.id });
           }
-          this._pushMarker(towObj.x, towObj.z, 'harvest');
+          this._pushMarker(tx, tz, 'harvest');
           this.audio?.playExpansionSfx?.('tow_hook', {
-            wx: towObj.x,
-            wz: towObj.z,
+            wx: tx,
+            wz: tz,
             faction: this._getLocalFaction(sim),
           });
           return;

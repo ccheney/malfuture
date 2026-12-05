@@ -866,7 +866,11 @@ test('Wave 2 Factions (aurelia, rustborn), models (135 blds / 85 units / 8 featu
     assert.ok(getDefName(UNITS.towrig, fId).length > 0);
   }
   assert.ok(FACTIONS.aurelia.speedMult > 1.0 && FACTIONS.aurelia.powerOutputMult > 1.0);
-  assert.ok(FACTIONS.rustborn.costMult < 1.0 && FACTIONS.rustborn.salvageMult > 1.0);
+  assert.ok(
+    (FACTIONS.rustborn.unitCostMult ?? FACTIONS.rustborn.costMult) < 1.0 &&
+      FACTIONS.rustborn.costMult === 1.0 &&
+      FACTIONS.rustborn.salvageMult > 1.0
+  );
 
   assert.equal(WAVE2_BUILDING_IDS.length, 5);
   assert.equal(WAVE2_UNIT_IDS.length, 3);

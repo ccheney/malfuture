@@ -164,6 +164,8 @@ export interface BridgeEntry {
   hp: number;
   maxHp: number;
   holoTeam: number;
+  holoTimer?: number;
+  holoActive?: boolean;
   tiles: TileSpanEntry[];
 }
 
@@ -288,6 +290,8 @@ export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog
   pushEffect?: (effect: Record<string, unknown>) => void;
   pushAlert?: (kind: string, message: string, x: number, z: number, team: number) => void;
   spawnUnit?: (team: number, type: string, x: number, z: number, yaw?: number) => UnitState | null;
+  _recalcUnitStats?: (unit: UnitState) => void;
+  stats?: Array<{ unitsBuilt?: number; [key: string]: unknown }>;
   damageUnit?: (unit: UnitState, dmg: number, source: unknown, opts?: Record<string, unknown>) => void;
   depositCredits?: (team: number, amount: number, x?: number, z?: number) => number;
   depositAlloy?: (team: number, amount: number, opts?: Record<string, unknown>) => number;
@@ -1453,7 +1457,7 @@ export class WorldMechanics {
     const units = this.sim?.units || [];
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
-      if (!u || u.hp <= 0 || u.flying) continue;
+      if (!u || u.hp <= 0 || u.flying || u.maglev || u.movementClass === 'hover') continue;
       const ut = this.sim?.map?.worldToTile?.(u.x, u.z) || {
         tx: Math.floor(u.x / TILE_SIZE),
         tz: Math.floor(u.z / TILE_SIZE),
@@ -1519,6 +1523,8 @@ export class WorldMechanics {
     target.state = 'holo';
     target.hp = Math.round(target.maxHp * 0.75);
     target.holoTeam = sapper.team;
+    target.holoTimer = 45.0;
+    target.holoActive = true;
     this._setBridgeWalkability(target, true);
     this._syncWorldGraphCrossingStates();
 
@@ -1613,10 +1619,14 @@ export class WorldMechanics {
             this.sim.unitById.delete(tempId);
             this.sim.unitById.set(occ.id, spawned);
           }
-          spawned.hp = Math.min(spawned.maxHp, Math.max(1, occ.hp));
           spawned.kills = occ.kills || 0;
           spawned.vetRank = occ.vetRank || 0;
+          this.sim._recalcUnitStats?.(spawned);
+          spawned.hp = Math.min(spawned.maxHp, Math.max(1, occ.hp));
           spawned.garrisonedIn = null;
+          if (this.sim.stats?.[occ.team]) {
+            this.sim.stats[occ.team].unitsBuilt = Math.max(0, (this.sim.stats[occ.team].unitsBuilt || 0) - 1);
+          }
           restored = spawned;
         }
       } else {
@@ -1760,7 +1770,7 @@ export class WorldMechanics {
     const units = this.sim?.units || [];
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
-      if (!u || u.hp <= 0 || u.flying) continue;
+      if (!u || u.hp <= 0 || u.flying || u.maglev || u.movementClass === 'hover') continue;
       const d = Math.hypot(u.x - c.x, u.z - c.z);
       if (d <= 3.2) {
         this.sim?.damageUnit?.(u, 65 * (1 - 0.4 * (d / 3.2)), attacker, { isChokeCollapse: true });
@@ -2146,7 +2156,7 @@ export class WorldMechanics {
     }
   }
 
-  _updateBridges(_dt: number): void {
+  _updateBridges(dt: number): void {
     const sim = this.sim;
     const units = sim?.units || [];
     const useGrid = sim?._unitGridBuiltTick === sim?.tick && Boolean(sim?._unitGridCells);
@@ -2155,6 +2165,15 @@ export class WorldMechanics {
     const maxC = dim - 1;
     for (let i = 0; i < this.bridges.length; i++) {
       const b = this.bridges[i];
+      if (b.state === 'holo') {
+        const rem = Math.max(0, (b.holoTimer ?? 45.0) - dt);
+        b.holoTimer = rem;
+        b.holoActive = rem > 0;
+        if (rem <= 0) {
+          this.destroyBridge(b.id);
+        }
+        continue;
+      }
       if (b.state !== 'destroyed') continue;
       // Auto-hack if friendly Sapper stands at Kiosk
       if (useGrid && sim?._unitGridCells) {
@@ -2586,6 +2605,9 @@ export class WorldMechanics {
         b.holoTeam,
         b.kind,
       ]),
+      holoBridgeTimers: this.bridges
+        .filter((b) => b.state === 'holo')
+        .map((b): [number | string, number] => [b.id, r1(b.holoTimer ?? 0)]),
       garrisons: this.garrisons.map((g): [number | string, number, number, number, number, number] => [
         g.id,
         g.owner,
@@ -2626,6 +2648,7 @@ export class WorldMechanics {
           maglevTrain?: [number, number, number, number, string, number, number] | null;
           waystations?: Array<[number | string, number, number, number]>;
           bridges?: Array<[number | string, string, number, number, CrossingKind?]>;
+          holoBridgeTimers?: Array<[number | string, number]>;
           garrisons?: Array<[number | string, number, number, number, number, number]>;
           sacredSites?: Array<[number | string, number, number, number]>;
           sacredVictory?: number[];
@@ -2712,11 +2735,19 @@ export class WorldMechanics {
           b.hp = row[2];
           b.holoTeam = row[3];
           if (row[4]) b.kind = row[4];
+          b.holoActive = b.state === 'holo';
           if (prevState !== b.state) {
             this._setBridgeWalkability(b, b.state !== 'destroyed');
             graphDirty = true;
           }
         }
+      }
+    }
+    if (Array.isArray(data.holoBridgeTimers)) {
+      for (let i = 0; i < data.holoBridgeTimers.length; i++) {
+        const [bid, timer] = data.holoBridgeTimers[i];
+        const b = this.bridges.find((item) => item.id === bid);
+        if (b) b.holoTimer = timer;
       }
     }
     if (Array.isArray(data.garrisons)) {

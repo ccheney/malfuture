@@ -545,8 +545,14 @@ export interface UnitState {
   droneMax: number;
   droneReserve: number;
   selfRepairActive: boolean;
+  selfRepair?: number;
   selfRepairDrones?: number;
   selfRepairDronesMax?: number;
+  inSteamCloud?: boolean;
+  overshield?: number;
+  overshieldTimer?: number;
+  towingTargetId?: number | null;
+  towingTargetKind?: string | null;
   [key: string]: unknown;
 }
 
@@ -600,6 +606,9 @@ export interface BuildingState {
   catchCarriageY?: number;
   catchArmClose?: number;
   missionPhase?: StarshipMissionPhase | '';
+  sleeperState?: string;
+  stealthed?: boolean;
+  ambushShotsRemaining?: number;
   rallyPoint: { x: number; z: number } | null;
   [key: string]: unknown;
 }
@@ -615,6 +624,7 @@ export interface RelicTeamBonuses {
   buildSpeedMult?: number;
   armorMult?: number;
   vitrixRegenMult?: number;
+  siegeSplashBonus?: number;
   defenseDamageMult?: number;
   defenseFireRateMult?: number;
   activeEffects?: string[];
@@ -627,6 +637,7 @@ export interface StrategyDirectiveBonuses {
   activeTimer?: number;
   cooldownTimer?: number;
   label?: string;
+  name?: string | null;
   rofMult?: number;
   speedMult?: number;
   buildSpeedMult?: number;
@@ -641,13 +652,21 @@ export interface StrategyDirectiveBonuses {
 
 export interface StrategyDoctrineBonuses {
   id?: string;
+  doctrineId?: string | null;
   label?: string;
+  name?: string | null;
   damageMult?: number;
   rangeMult?: number;
   speedMult?: number;
   armorMult?: number;
+  hpMult?: number;
   buildSpeedMult?: number;
+  powerMult?: number;
   salvageMult?: number;
+  shieldMult?: number;
+  regenMult?: number;
+  costMult?: number;
+  unitCostOnly?: boolean;
   [key: string]: unknown;
 }
 
@@ -897,6 +916,16 @@ export interface SimulationLike {
     getLeviathanAura?: (unit: UnitState) => LeviathanAuraBonuses | null;
     getBlueprintBuff?: (team: number) => BlueprintBuff | null;
     isBuildingLockedDown?: (building: BuildingState) => boolean;
+    getWonderBonuses?: (team: number) => {
+      stage: number;
+      active: boolean;
+      damageMult: number;
+      prodSpeedMult: number;
+    };
+    getLogisticsBoost?: (team: number) => number;
+    getExtraInfluenceSources?: (
+      team: number
+    ) => Array<{ tx: number; tz: number; radiusTiles: number; sourceType?: string }>;
     [key: string]: unknown;
   } | null;
   disasters?: {
@@ -907,6 +936,7 @@ export interface SimulationLike {
   } | null;
   hazards?: {
     getTerrainSpeedMult?: (unit: UnitState) => number;
+    getAccuracyMult?: (unit: UnitState) => number;
     geoVents?: Array<Record<string, any>>;
     streetTransformers?: Array<Record<string, any>>;
     stealthParks?: Array<Record<string, any>>;
