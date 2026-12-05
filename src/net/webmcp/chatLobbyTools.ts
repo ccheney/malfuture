@@ -55,6 +55,8 @@ export interface WebMcpLobbyStatus {
   roomCode: string;
   mapId: string;
   mySlot: number | null;
+  /** The host watches as an observer and holds no slot. */
+  spectatorHost: boolean;
   slots: WebMcpLobbySlot[];
 }
 
@@ -66,6 +68,7 @@ export interface LobbyNetLike {
   roomCode?: string | null;
   getLobbyState: () => {
     roomCode?: string;
+    isSpectatorHost?: boolean;
     mapId?: string;
     slots?: Array<{
       slotIndex: number;
@@ -98,6 +101,7 @@ export function buildLobbyStatus(net: LobbyNetLike): WebMcpLobbyStatus | null {
     roomCode: net.roomCode || lobby.roomCode || '',
     mapId: lobby.mapId || '',
     mySlot: slots.find((s) => s.isMe)?.slotIndex ?? null,
+    spectatorHost: Boolean(lobby.isSpectatorHost),
     slots,
   };
 }
@@ -268,6 +272,9 @@ export function buildLobbyTools(ctx: ChatLobbyToolContext): {
         roomCode: lobby.roomCode,
         mapId: lobby.mapId,
         mySlot: lobby.mySlot,
+        // No slot: this player watches (a spectator host)
+        isObserver: lobby.mySlot === null,
+        spectatorHost: lobby.spectatorHost,
         myReady: lobby.slots.find((s) => s.isMe)?.ready ?? null,
         allHumansReady: humans.length > 0 && humans.every((s) => s.ready),
         slots: lobby.slots.map((s) => ({ ...s, untrustedText: true })),

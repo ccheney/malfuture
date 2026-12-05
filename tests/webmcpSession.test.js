@@ -783,6 +783,15 @@ test('#167 4.2: trade_alloy buys and sells on the host and refuses with a reason
   assert.equal(empty.ok, false);
   assert.equal(empty.reason, 'INSUFFICIENT_ALLOY');
 
+  ts.credits = 0;
+  const broke = await call('trade_alloy', { action: 'buy', spendCredits: 50 });
+  assert.equal(broke.reason, 'INSUFFICIENT_CREDITS');
+  ts.credits = 500;
+  ts.alloy = ts.alloyStorageCap || 1000;
+  assert.equal((await call('trade_alloy', { action: 'buy', spendCredits: 50 })).reason, 'ALLOY_STORAGE_FULL');
+  ts.credits = ts.storageCap || 2000;
+  assert.equal((await call('trade_alloy', { action: 'sell', sellAlloy: 50 })).reason, 'CREDIT_STORAGE_FULL');
+
   assert.equal((await call('trade_alloy', { action: 'buy' })).ok, false, 'buy needs spendCredits');
   assert.equal((await call('trade_alloy', { action: 'buy', spendCredits: 5, sellAlloy: 5 })).ok, false);
   assert.equal((await call('trade_alloy', { action: 'steal', spendCredits: 5 })).ok, false);
@@ -939,6 +948,7 @@ test('#167 5.2: the lobby phase registers the lobby tools; set_ready changes onl
   const before = await call('get_lobby_status');
   assert.equal(before.role, 'guest');
   assert.equal(before.mySlot, 1);
+  assert.equal(before.isObserver, false);
   assert.equal(before.myReady, false);
   assert.equal(before.allHumansReady, false);
   assert.ok(before.slots.every((s) => s.untrustedText === true));
@@ -995,6 +1005,27 @@ test('#167 5.2: the host cannot set ready, and the lobby closes at launch', asyn
   hostNet.inMatch = true;
   assert.equal(buildLobbyStatus(hostNet), null);
   assert.equal((await call('get_lobby_status')).ok, false);
+  bridge.destroy();
+});
+
+test('#167 5.2: the registered set follows the phase: lobby, match, end screen', async () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
+  const { bridge, registered } = makeBridge({
+    getSim: () => sim,
+    getLocalTeam: () => 0,
+    isOnline: () => true,
+    getLobbyStatus: () => null,
+  });
+  bridge.syncMatchState({ phase: 'lobby' });
+  assert.deepEqual([...registered.keys()], [...WEBMCP_LOBBY_TOOL_NAMES]);
+  bridge.syncMatchState({ phase: 'match' });
+  assert.deepEqual(
+    [...registered.keys()],
+    WEBMCP_TOOL_NAMES.filter((n) => !WEBMCP_DEV_TOOL_NAMES.includes(n))
+  );
+  assert.ok(!registered.has('set_ready'));
+  bridge.syncMatchState({ phase: 'ended' });
+  assert.deepEqual([...registered.keys()], [...WEBMCP_ENDED_TOOL_NAMES]);
   bridge.destroy();
 });
 
