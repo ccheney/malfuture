@@ -34,7 +34,12 @@ const CONCRETE_PAD_LAND_PROPS = new Set<string>([
   'monorailGantry',
 ]);
 import type { CoverField, KitRule, LinkClass, MapFields, Place, SceneSite, SceneState, ZoneId } from '../types.js';
-import { measureCoverFieldWalkDistances, selectFairCoverFields } from './coverFields.js';
+import {
+  COVER_FIELD_FAIRNESS_TOLERANCE,
+  measureCoverFieldWalkDistances,
+  sampleSpawnWalkDistance,
+  selectFairCoverFields,
+} from './coverFields.js';
 import {
   BIOME,
   COLORED_URBAN_TYPES,
@@ -3060,7 +3065,10 @@ export function composeSceneKits(
         let dSum = 0;
         let euclidOwner = spawnIdx;
         for (let si = 0; si < map.spawns.length; si++) {
-          const d = Math.hypot(tx - map.spawns[si].tx, tz - map.spawns[si].tz);
+          // Cover kits are matched on walk distance, the measure their fairness rule uses
+          const d = isCoverKit
+            ? sampleSpawnWalkDistance(fields.spawnPathDistances[si], size, tx, tz)
+            : Math.hypot(tx - map.spawns[si].tx, tz - map.spawns[si].tz);
           dSum += d;
           if (d > dMax) dMax = d;
           if (d < d0) {
@@ -3090,11 +3098,15 @@ export function composeSceneKits(
 
     // Sort candidates strictly by tile index before scoring, then rank deterministically
     candidates.sort((a, b) => a.idx - b.idx);
+    // A cover kit placed fewer times than there are players prefers spots every spawn reaches about
+    // equally (straight line here; the walk-distance fairness rule decides at the end)
     if (isCoverKit && map.spawns.length >= 2 && targetCount < map.spawns.length) {
       candidates.sort(
         (a, b) =>
-          (a.contestedSpread <= 0.15 ? 0 : 1) - (b.contestedSpread <= 0.15 ? 0 : 1) ||
-          a.allSpread + a.contestedSpread - (b.allSpread + b.contestedSpread) ||
+          (a.allSpread <= COVER_FIELD_FAIRNESS_TOLERANCE ? 0 : 1) -
+            (b.allSpread <= COVER_FIELD_FAIRNESS_TOLERANCE ? 0 : 1) ||
+          a.allSpread - b.allSpread ||
+          a.contestedSpread - b.contestedSpread ||
           b.score - a.score ||
           a.idx - b.idx
       );
@@ -3226,8 +3238,10 @@ export function composeSceneKits(
       if (!placedSymmetric && scenicSitesCount < scenicLoopMax) {
         const contestedFallback = [...candidates].sort(
           (a, b) =>
-            (a.contestedSpread <= 0.15 ? 0 : 1) - (b.contestedSpread <= 0.15 ? 0 : 1) ||
-            a.allSpread + a.contestedSpread - (b.allSpread + b.contestedSpread) ||
+            (a.allSpread <= COVER_FIELD_FAIRNESS_TOLERANCE ? 0 : 1) -
+              (b.allSpread <= COVER_FIELD_FAIRNESS_TOLERANCE ? 0 : 1) ||
+            a.allSpread - b.allSpread ||
+            a.contestedSpread - b.contestedSpread ||
             b.score - a.score ||
             a.idx - b.idx
         );

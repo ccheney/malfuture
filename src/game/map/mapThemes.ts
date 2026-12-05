@@ -305,6 +305,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'frontier_sign_gantry',
       'substation_switchyard',
       'refinery_flare_works',
+      'quarry_crusher_pit', // cover field host (#112)
     ],
     districtStyles: [3, 1, 5],
     naturalSet: 'volcanic',
@@ -340,6 +341,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'substation_switchyard',
       'tank_farm_depot',
       'wind_turbine_ridge',
+      'megastructure_remnant', // cover field host (#112)
     ],
     districtStyles: [3, 5, 9],
     naturalSet: 'volcanic',
@@ -373,6 +375,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'refinery_flare_works',
       'container_freight_yard',
       'scrapyard_breaker',
+      'quarry_crusher_pit', // cover field host (#112)
     ],
     districtStyles: [1, 3, 8],
     naturalSet: 'urban_scrub',
@@ -406,6 +409,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'substation_switchyard',
       'megastructure_remnant',
       'wind_turbine_ridge',
+      'quarry_crusher_pit', // cover field host (#112)
     ],
     districtStyles: [4, 6, 0],
     naturalSet: 'highland',
@@ -439,6 +443,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'greenhouse_farm',
       'landfill_flare_pit',
       'wind_turbine_ridge',
+      'quarry_crusher_pit', // cover field host (#112)
     ],
     districtStyles: [8, 5, 2],
     naturalSet: 'marsh',
@@ -505,6 +510,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'tank_farm_depot',
       'container_freight_yard',
       'greenhouse_farm',
+      'quarry_crusher_pit', // cover field host (#112)
     ],
     districtStyles: [2, 8, 4],
     naturalSet: 'marsh',
@@ -538,6 +544,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'refinery_flare_works',
       'substation_switchyard',
       'landfill_flare_pit',
+      'shanty_settlement', // cover field host (#112)
     ],
     districtStyles: [5, 3, 9],
     naturalSet: 'volcanic',
@@ -604,6 +611,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'substation_switchyard',
       'wind_turbine_ridge',
       'border_wall_checkpoint',
+      'quarry_crusher_pit', // cover field host (#112)
     ],
     districtStyles: [4, 7, 3],
     naturalSet: 'highland',
@@ -637,6 +645,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'container_freight_yard',
       'border_wall_checkpoint',
       'tank_farm_depot',
+      'shanty_settlement', // cover field host (#112)
     ],
     districtStyles: [8, 4, 1],
     naturalSet: 'coastal',
@@ -736,6 +745,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'greenhouse_farm',
       'tank_farm_depot',
       'wind_turbine_ridge',
+      'shanty_settlement', // cover field host (#112)
     ],
     districtStyles: [2, 8, 5],
     naturalSet: 'coastal',
@@ -868,6 +878,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'billboard_forest',
       'comm_array_outpost',
       'refinery_flare_works',
+      'shanty_settlement', // cover field host (#112)
     ],
     districtStyles: [1, 7, 5],
     naturalSet: 'highland',
@@ -934,6 +945,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'scrapyard_breaker',
       'landfill_flare_pit',
       'crashed_ship',
+      'shanty_settlement', // cover field host (#112)
     ],
     districtStyles: [1, 7, 9],
     naturalSet: 'arid',
