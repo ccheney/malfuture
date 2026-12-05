@@ -29,7 +29,13 @@ import {
   getUiCategoryLabel,
 } from '../game/config.js';
 import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
-import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
+import {
+  DEFAULT_KEYBINDS,
+  formatKeyCodeLabel,
+  keyCodeToAriaShortcut,
+  normalizeKeybindMap,
+  type KeybindMap,
+} from '../game/input.js';
 import { TILE_SIZE, clamp, projectToScreen, type ScreenProjection } from '../engine/math.js';
 import { SOUNDTRACK_CATALOG } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
@@ -1980,6 +1986,16 @@ export class HUDController {
       setBadge('#btn-power-catalyst .power-key', kb.powerCatalyst);
       setBadge('#btn-tech .cmd-key', kb.techTree);
 
+      // Titles and shortcut attributes that name a key follow the bindings too.
+      const setTitle = (sel: string, text: string) => {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (el) el.title = text;
+      };
+      setTitle('#cmd-attack-move', `Attack-Move (${formatKeyCodeLabel(kb.attackMove)})`);
+      setTitle('#cmd-stop', `Stop (${formatKeyCodeLabel(kb.stop)})`);
+      setTitle('#btn-tech', `Open Command Progression Tech Tree (${formatKeyCodeLabel(kb.techTree)})`);
+      document.getElementById('alert-ticker')?.setAttribute('aria-keyshortcuts', keyCodeToAriaShortcut(kb.jumpAlert));
+
       document
         .getElementById('btn-pause')
         ?.setAttribute('data-tip-keys', `${formatKeyCodeLabel(kb.pauseAlt)} ${formatKeyCodeLabel(kb.pause)}`);
@@ -2042,7 +2058,9 @@ export class HUDController {
     const factionId = team.faction || this._activeFaction || 'ironbloom';
 
     if (lowPowerBlocked) {
-      this._highlightDockCard('building', 'power', 'LOW POWER — Build Turbine Plant');
+      // A terse status naming this faction's power plant; the highlighted card shows what to build.
+      const plantName = (getDefName(BUILDINGS.power, factionId) || 'Power Plant').toUpperCase();
+      this._highlightDockCard('building', 'power', `LOW POWER · ${plantName}`);
       return;
     }
 
@@ -2167,7 +2185,19 @@ export class HUDController {
       const nameEl = btn.querySelector<HTMLElement>('.power-name');
       if (nameEl) nameEl.textContent = getDefShort(def, resolved).toUpperCase();
       btn.removeAttribute('title');
-      btn.setAttribute('aria-label', `${getDefName(def, resolved)} (${hotkey}) — ${getDefDesc(def, resolved)}`);
+      // The visible content (name, key, LOCKED / cooldown status) stays the accessible name, so state changes
+      // are read; the full name and description go in a description instead.
+      btn.removeAttribute('aria-label');
+      const descId = `${btn.id || powerId}-desc`;
+      let descEl = btn.querySelector<HTMLElement>(`#${descId}`);
+      if (!descEl) {
+        descEl = document.createElement('span');
+        descEl.id = descId;
+        descEl.hidden = true;
+        btn.appendChild(descEl);
+      }
+      descEl.textContent = `${getDefName(def, resolved)} (${hotkey}): ${getDefDesc(def, resolved)}`;
+      btn.setAttribute('aria-describedby', descId);
     };
     syncPowerButtonMeta(this.btnPowerEmp, 'emp_shockwave', formatKeyCodeLabel(kb.powerEmp));
     syncPowerButtonMeta(this.btnPowerRecon, 'recon_sweep', formatKeyCodeLabel(kb.powerRecon));
@@ -2276,7 +2306,7 @@ export class HUDController {
     toolbar.className = 'prod-grid-toolbar';
     const compactBtn = document.createElement('button');
     compactBtn.type = 'button';
-    compactBtn.className = this._compactLockedCats ? 'bt prod-compact-btn on' : 'bt prod-compact-btn';
+    compactBtn.className = this._compactLockedCats ? 'bt prod-compact-btn is-active' : 'bt prod-compact-btn';
     compactBtn.setAttribute('aria-pressed', String(this._compactLockedCats));
     compactBtn.textContent = this._compactLockedCats ? 'AVAILABLE FIRST: ON' : 'COMPACT LOCKED';
     compactBtn.addEventListener('click', () => {
@@ -3849,7 +3879,10 @@ export class HUDController {
     if (this.placementTagEl) {
       if (placing) {
         const isValid = Boolean(uiState.placement?.valid);
-        const tagText = isValid ? '✓ VALID GROUND' : `✕ ${blockedShortLabel || 'BLOCKED · INVALID'}`;
+        // The check and cross glyphs back up the green and red in the colour-vision modes only.
+        const glyphs = getActiveColorblindMode() !== 'normal';
+        const blockedText = blockedShortLabel || 'BLOCKED · INVALID';
+        const tagText = isValid ? `${glyphs ? '✓ ' : ''}VALID GROUND` : glyphs ? `✕ ${blockedText}` : blockedText;
         this.placementTagEl.hidden = false;
         this.placementTagEl.dataset.valid = String(isValid);
         this._setText('placeTagText', this.placementTagEl, tagText);
@@ -5053,6 +5086,7 @@ export class HUDController {
     }
 
     const sem = getSemanticPalette();
+    const stdColors = getActiveColorblindMode() === 'normal';
 
     // Marquee selection box
     const box = uiState.marquee;
@@ -5069,7 +5103,7 @@ export class HUDController {
       ctx.lineWidth = 4;
       ctx.strokeRect(x, y, bw, bh);
 
-      ctx.strokeStyle = sem.friendlyHex;
+      ctx.strokeStyle = stdColors ? '#a8ff4a' : sem.friendlyHex;
       ctx.lineWidth = 2;
       ctx.strokeRect(x, y, bw, bh);
     }
@@ -5079,8 +5113,8 @@ export class HUDController {
     if (pl?.active && Array.isArray(pl.lineTiles) && pl.lineTiles.length >= 1) {
       const segs = pl.lineCount || 0;
       const costText = pl.lineAlloy > 0 ? `$${pl.lineCost || 0} + ${pl.lineAlloy} ALLOY` : `$${pl.lineCost || 0}`;
-      const prefix = segs > 0 ? '✓' : '✕';
-      const label = `${prefix} WALL LINE: ${segs} SEGMENT${segs === 1 ? '' : 'S'} · ${costText}`;
+      const prefix = stdColors ? '' : segs > 0 ? '✓ ' : '✕ ';
+      const label = `${prefix}WALL LINE: ${segs} SEGMENT${segs === 1 ? '' : 'S'} · ${costText}`;
       ctx.font = '700 12px "Chakra Petch", "JetBrains Mono", monospace';
       const tw = ctx.measureText(label).width;
       const pw = tw + 24;
@@ -5091,7 +5125,7 @@ export class HUDController {
       ctx.strokeStyle = segs > 0 ? sem.validHex : sem.invalidHex;
       ctx.lineWidth = 1.5;
       ctx.strokeRect(px, py, pw, 28);
-      ctx.fillStyle = segs > 0 ? sem.validHex : sem.invalidHex;
+      ctx.fillStyle = stdColors ? (segs > 0 ? '#b8fff0' : '#ffb8b2') : segs > 0 ? sem.validHex : sem.invalidHex;
       ctx.textBaseline = 'middle';
       ctx.fillText(label, px + 12, py + 14);
     }
@@ -5353,7 +5387,7 @@ export class HUDController {
           ctx.fillStyle =
             (sim.teams?.length || 2) > 2 || getActiveColorblindMode() !== 'normal'
               ? this._getTeamColorHex(sim, u.team)
-              : sem.enemyHex;
+              : '#e25236';
         }
         const fillW = Math.round(bw * ratio);
         ctx.fillRect(bx, by, fillW, 4);
@@ -5534,7 +5568,7 @@ export class HUDController {
             ctx.fillStyle =
               (sim.teams?.length || 2) > 2 || getActiveColorblindMode() !== 'normal'
                 ? this._getTeamColorHex(sim, b.team)
-                : sem.enemyHex;
+                : '#e25236';
           }
           const fillW = Math.round(bw * ratio);
           ctx.fillRect(bx, by, fillW, 5);
@@ -5545,6 +5579,7 @@ export class HUDController {
             }
           }
           if (isEnemy) {
+            ctx.fillStyle = sem.enemyHex;
             ctx.strokeStyle = '#111318';
             ctx.lineWidth = 1;
             ctx.beginPath();
@@ -5635,7 +5670,8 @@ export class HUDController {
       const ratio = clamp(dr.hp / Math.max(1, dr.maxHp || 65), 0, 1);
       ctx.fillStyle = '#111318';
       ctx.fillRect(bx - 1, by - 1, bw + 2, 4);
-      ctx.fillStyle = dr.team === playerTeam ? semDr.hpHighHex : semDr.enemyHex;
+      ctx.fillStyle =
+        dr.team === playerTeam ? semDr.hpHighHex : getActiveColorblindMode() === 'normal' ? '#e25236' : semDr.enemyHex;
       ctx.fillRect(bx, by, Math.round(bw * ratio), 2);
     }
   }
@@ -5650,6 +5686,9 @@ export class HUDController {
   ): void {
     const markers = uiState.orderMarkers || [];
     const sem = getSemanticPalette();
+    // Standard mode keeps the original ring markers; the diamond backs up the attack colour in the
+    // colour-vision modes.
+    const stdColors = getActiveColorblindMode() === 'normal';
     for (let i = markers.length - 1; i >= 0; i--) {
       const m = markers[i];
       const age = timeSec - m.bornAt;
@@ -5663,10 +5702,13 @@ export class HUDController {
 
       const isAttack = m.kind === 'attack' || m.kind === 'catalyst';
       const isScan = m.kind === 'harvest' || m.kind === 'patrol' || m.kind === 'recon';
+      const diamond = isAttack && !stdColors;
       const color = isAttack
         ? sem.enemyHex
         : isScan
-          ? sem.allyHex
+          ? stdColors
+            ? '#2cf6ff'
+            : sem.allyHex
           : m.kind === 'rally'
             ? sem.neutralHex
             : sem.friendlyHex;
@@ -5677,7 +5719,7 @@ export class HUDController {
       ctx.strokeStyle = '#111318';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      if (isAttack) {
+      if (diamond) {
         ctx.moveTo(scr.x, scr.y - r);
         ctx.lineTo(scr.x + r, scr.y);
         ctx.lineTo(scr.x, scr.y + r);
@@ -5694,7 +5736,7 @@ export class HUDController {
 
       // Comic directional chevrons on attack/move
       for (let k = 0; k < 4; k++) {
-        const ang = (k * Math.PI) / 2 + (isAttack ? Math.PI / 4 : 0);
+        const ang = (k * Math.PI) / 2 + ((stdColors ? m.kind === 'attack' : isAttack) ? Math.PI / 4 : 0);
         const ix = scr.x + Math.cos(ang) * (r + 3);
         const iy = scr.y + Math.sin(ang) * (r + 3);
         const ox = scr.x + Math.cos(ang) * (r + 9);

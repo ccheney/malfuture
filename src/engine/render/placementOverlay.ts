@@ -4,7 +4,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, lerp } from '../math.js';
-import { PALETTE } from '../../assets/palette.js';
+import { PALETTE, getActiveColorblindMode, getPalette, getSemanticPalette } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import {
   getUnitVisualScale,
@@ -253,8 +253,8 @@ export const placementOverlayMethods = {
 
       const bw = bwHalf + 0.25;
       const bd = bdHalf + 0.25;
-      const bCol =
-        bTeam === localTeam ? PALETTE.fx.selectGreen : friendly ? PALETTE.fx.harvestCyan : PALETTE.fx.attackRed;
+      const selFx = getPalette().fx; // Standard mode: PALETTE.fx; colour-vision modes: their friend/foe colours
+      const bCol = bTeam === localTeam ? selFx.selectGreen : friendly ? selFx.harvestCyan : selFx.attackRed;
       this._pushSelectionBrackets(bx, by, bz, bw, bd, bCol, 0.96);
 
       // Rally line for Droid Assembly / War Foundry
@@ -457,14 +457,15 @@ export const placementOverlayMethods = {
 
       if (isSelected) {
         const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+        const selFx = getPalette().fx; // Standard mode: PALETTE.fx; colour-vision modes: their friend/foe colours
         const col =
           uTeam === localTeam
             ? uType === 'harvester'
-              ? PALETTE.fx.harvestCyan
-              : PALETTE.fx.selectGreen
+              ? selFx.harvestCyan
+              : selFx.selectGreen
             : isFriendly
-              ? PALETTE.fx.harvestCyan
-              : PALETTE.fx.attackRed;
+              ? selFx.harvestCyan
+              : selFx.attackRed;
         this._pushSelectionBrackets(ux, uy, uz, rad, rad, col, 0.95);
         // Queued move and patrol paths are drawn once, by the HUD overlay (getOrderPathPoints in src/ui/hud.ts).
       }
@@ -515,9 +516,12 @@ export const placementOverlayMethods = {
     const def = BUILDINGS[placement.type] || { w: placement.w || 2, h: placement.h || 2, influenceRadius: 0 };
     const pw = placement.w ?? def.w;
     const ph = placement.h ?? def.h;
-    const validCol = PALETTE.fx.selectGreen;
+    // Standard mode keeps the green and red footprint; the colour-vision modes use their valid and
+    // invalid colours.
+    const sem = getActiveColorblindMode() === 'normal' ? null : getSemanticPalette();
+    const validCol = sem ? sem.validRgb : PALETTE.fx.selectGreen;
     const bulldozeCol = BULLDOZE_COL;
-    const badCol = PALETTE.fx.attackRed;
+    const badCol = sem ? sem.invalidRgb : PALETTE.fx.attackRed;
 
     if (Array.isArray(placement.lineTiles) && placement.lineTiles.length > 0) {
       for (let lt = 0; lt < placement.lineTiles.length; lt++) {
@@ -608,7 +612,7 @@ export const placementOverlayMethods = {
       const cx = (placement.tx + pw * 0.5) * TILE_SIZE;
       const cz = (placement.tz + ph * 0.5) * TILE_SIZE;
       const r = infRadTiles * TILE_SIZE;
-      const ringCol = placement.valid ? PALETTE.fx.harvestCyan : PALETTE.fx.attackRed;
+      const ringCol = placement.valid ? (sem ? sem.allyRgb : PALETTE.fx.harvestCyan) : badCol;
       const ringAlpha = placement.valid ? 0.72 : 0.42;
       const segs = 36;
       const spinOff = time * 0.22;

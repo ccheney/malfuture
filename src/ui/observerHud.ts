@@ -3,7 +3,7 @@
  * Direct DOM implementation with zero runtime dependencies.
  */
 
-import { getTeamColor, PALETTE } from '../assets/palette.js';
+import { getActiveColorblindMode, getTeamColor, PALETTE } from '../assets/palette.js';
 import { BUILDINGS, FACTIONS, RESEARCH, UNITS } from '../game/config.js';
 import type { ReplayData, ReplayTimelineEvent } from '../game/replayManager.js';
 import type { FactionId, SimulationLike } from '../game/types.js';
@@ -152,7 +152,7 @@ export function resolveObserverTeamColor(sim: AnyRecord | null | undefined, team
   const isTwoDistinct =
     teams.length <= 2 &&
     (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
-  if (isTwoDistinct && teamId <= 1) {
+  if (getActiveColorblindMode() === 'normal' && isTwoDistinct && teamId <= 1) {
     const facPal = (PALETTE.factions as Record<string, { primaryHex?: string } | undefined>)[faction];
     if (facPal?.primaryHex) return facPal.primaryHex;
   }

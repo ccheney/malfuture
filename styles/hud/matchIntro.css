@@ -175,27 +175,27 @@ body.is-match-intro #hudv2-diplomacy-drawer {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  body.is-intro-handover #tactical-strip,
-  body.is-intro-handover #hud-status-chips,
-  body.is-intro-handover #top-left-hud,
-  body.is-intro-handover #hud-intel-column,
-  body.is-intro-handover #bottom-left-stack,
-  body.is-intro-handover #command-sidebar,
-  body.is-intro-handover #holo-comms-panel,
-  body.is-intro-handover #hudv2-diplomacy-drawer {
+  :where(:root:not([data-reduced-motion='false'])) body.is-intro-handover #tactical-strip,
+  :where(:root:not([data-reduced-motion='false'])) body.is-intro-handover #hud-status-chips,
+  :where(:root:not([data-reduced-motion='false'])) body.is-intro-handover #top-left-hud,
+  :where(:root:not([data-reduced-motion='false'])) body.is-intro-handover #hud-intel-column,
+  :where(:root:not([data-reduced-motion='false'])) body.is-intro-handover #bottom-left-stack,
+  :where(:root:not([data-reduced-motion='false'])) body.is-intro-handover #command-sidebar,
+  :where(:root:not([data-reduced-motion='false'])) body.is-intro-handover #holo-comms-panel,
+  :where(:root:not([data-reduced-motion='false'])) body.is-intro-handover #hudv2-diplomacy-drawer {
     transition: none;
   }
 
-  .match-intro-bar {
+  :where(:root:not([data-reduced-motion='false'])) .match-intro-bar {
     transition: none;
   }
 
-  .match-intro-title-card {
+  :where(:root:not([data-reduced-motion='false'])) .match-intro-title-card {
     transform: none;
     transition: opacity 0.35s ease;
   }
 
-  .match-intro-title-card.is-fading-out {
+  :where(:root:not([data-reduced-motion='false'])) .match-intro-title-card.is-fading-out {
     transform: none;
     transition: opacity 0.65s ease;
   }

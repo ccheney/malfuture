@@ -787,13 +787,13 @@ dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dz,
-  .saves-drop-zone,
-  .mi.arm::after {
+  :where(:root:not([data-reduced-motion='false'])) .dz,
+  :where(:root:not([data-reduced-motion='false'])) .saves-drop-zone,
+  :where(:root:not([data-reduced-motion='false'])) .mi.arm::after {
     animation: none !important;
   }
 
-  .mi {
+  :where(:root:not([data-reduced-motion='false'])) .mi {
     transition: none !important;
   }
 }

@@ -398,31 +398,37 @@ function makeTeamColor(
   };
 }
 
+/*
+ * Team presets for the colour-vision modes. Every primary stays clear of the mode's own-side, ally,
+ * neutral, HP-high/mid and valid colours (SEMANTIC_PALETTES below), as seen with that colour-vision
+ * deficiency, so an enemy team never reads as friendly, unowned or healthy. A team may share the red
+ * family of the semantic enemy colour: that is the colour an enemy is meant to have.
+ */
 const DEUTER_PROTAN_TEAMS: readonly TeamColor[] = [
   makeTeamColor(0, 'okabe-blue', 'Cobalt Signal', '#0072b2', '#56b4e9', '#e4eff8', '#4db8ff'),
-  makeTeamColor(1, 'okabe-orange', 'Amber Flare', '#e69f00', '#f0e442', '#3a2a0a', '#ffd24d'),
-  makeTeamColor(2, 'okabe-sky', 'Ice Cyan', '#56b4e9', '#ffffff', '#122c3d', '#8fd6ff'),
-  makeTeamColor(3, 'okabe-purple', 'Orchid Pulse', '#cc79a7', '#f0e442', '#2f1928', '#e8a6cb'),
-  makeTeamColor(4, 'okabe-vermilion', 'Burnt Vermilion', '#d55e00', '#f0e442', '#3a1a08', '#ff8533'),
-  makeTeamColor(5, 'okabe-yellow', 'Solar Lemon', '#f0e442', '#ffffff', '#2e2b09', '#fff685'),
+  makeTeamColor(1, 'okabe-vermilion', 'Burnt Vermilion', '#d55e00', '#f0e442', '#3a1a08', '#ff8533'),
+  makeTeamColor(2, 'okabe-chalk', 'Chalk White', '#f2f2f2', '#0072b2', '#1c2026', '#ffffff'),
+  makeTeamColor(3, 'okabe-violet', 'Violet Pulse', '#6f6cff', '#d6d5ff', '#1a1940', '#9c9aff'),
+  makeTeamColor(4, 'okabe-umber', 'Burnt Umber', '#a8693f', '#f0d2b8', '#2b1a0f', '#d08a5a'),
+  makeTeamColor(5, 'okabe-mint', 'Pale Mint', '#b3ffb3', '#ffffff', '#16301a', '#d6ffd6'),
 ];
 
 const TRITAN_TEAMS: readonly TeamColor[] = [
   makeTeamColor(0, 'tritan-crimson', 'Signal Crimson', '#d55e00', '#ffd670', '#3a170a', '#ff8847'),
-  makeTeamColor(1, 'tritan-teal', 'Bio-Teal', '#009e73', '#9effeb', '#0b2e24', '#38e8b8'),
-  makeTeamColor(2, 'tritan-magenta', 'Neon Rose', '#cc79a7', '#ffe0f0', '#311726', '#f09fd0'),
-  makeTeamColor(3, 'tritan-slate', 'Glacier Slate', '#56b4e9', '#ffffff', '#132836', '#8fd6ff'),
-  makeTeamColor(4, 'tritan-gold', 'Solar Gold', '#f0e442', '#ffffff', '#332f0a', '#fff685'),
-  makeTeamColor(5, 'tritan-cobalt', 'Deep Cobalt', '#0072b2', '#9ed9ff', '#0c2233', '#42b3ff'),
+  makeTeamColor(1, 'tritan-violet', 'Deep Violet', '#9a5cff', '#e2d4ff', '#1f1238', '#b98cff'),
+  makeTeamColor(2, 'tritan-magenta', 'Neon Rose', '#ff5fe0', '#ffe0f7', '#38122f', '#ff94ec'),
+  makeTeamColor(3, 'tritan-chalk', 'Chalk White', '#f2f2f2', '#d55e00', '#1c2026', '#ffffff'),
+  makeTeamColor(4, 'tritan-lime', 'Pale Lime', '#b8ff70', '#ffffff', '#1d300c', '#d4ffa6'),
+  makeTeamColor(5, 'tritan-cobalt', 'Deep Cobalt', '#1f7fd6', '#9ed9ff', '#0c2233', '#42b3ff'),
 ];
 
 const HIGH_CONTRAST_TEAMS: readonly TeamColor[] = [
-  makeTeamColor(0, 'hc-cyan', 'Hyper Cyan', '#00f6ff', '#ffffff', '#051a20', '#70fbff'),
-  makeTeamColor(1, 'hc-amber', 'Hyper Amber', '#ffe600', '#ffffff', '#262000', '#fff066'),
-  makeTeamColor(2, 'hc-magenta', 'Hyper Magenta', '#ff4df0', '#ffffff', '#290826', '#ff8ff6'),
-  makeTeamColor(3, 'hc-lime', 'Hyper Lime', '#a8ff4a', '#ffffff', '#132605', '#c8ff8a'),
-  makeTeamColor(4, 'hc-orange', 'Hyper Orange', '#ff7b00', '#ffffff', '#2b1300', '#ffa64d'),
-  makeTeamColor(5, 'hc-white', 'Pure Chalk', '#ffffff', '#00f6ff', '#161c24', '#ffffff'),
+  makeTeamColor(0, 'hc-blue', 'Hyper Blue', '#3d9bff', '#ffffff', '#06162b', '#7dbdff'),
+  makeTeamColor(1, 'hc-orange', 'Hyper Orange', '#ff7b00', '#ffffff', '#2b1300', '#ffa64d'),
+  makeTeamColor(2, 'hc-rose', 'Hyper Rose', '#ff1f6a', '#ffffff', '#2b0614', '#ff6b9c'),
+  makeTeamColor(3, 'hc-white', 'Pure Chalk', '#ffffff', '#3d9bff', '#161c24', '#ffffff'),
+  makeTeamColor(4, 'hc-violet', 'Hyper Violet', '#b36bff', '#ffffff', '#1e0b33', '#cf9cff'),
+  makeTeamColor(5, 'hc-olive', 'Hyper Olive', '#7a9900', '#ffffff', '#1a2100', '#a6cc1a'),
 ];
 
 export const COLORBLIND_TEAM_PRESETS: Readonly<Record<ColorblindMode, readonly TeamColor[]>> = Object.freeze({
@@ -465,6 +471,8 @@ function makeSemantic(
 }
 
 export const SEMANTIC_PALETTES: Readonly<Record<ColorblindMode, SemanticPalette>> = Object.freeze({
+  // Standard mode keeps the HUD colours from before the colour-vision modes: the HP ramp, order
+  // markers and wall-line outline.
   normal: makeSemantic(
     '#8bff54',
     '#3ef7ff',
@@ -473,8 +481,8 @@ export const SEMANTIC_PALETTES: Readonly<Record<ColorblindMode, SemanticPalette>
     '#8bff54',
     '#f5c438',
     '#ff463d',
-    '#8bff54',
-    '#ff463d',
+    '#3df2b8',
+    '#ff5a52',
     '#f5c438'
   ),
   deuteranopia: makeSemantic(
@@ -563,11 +571,16 @@ export function getSemanticPalette(mode?: ColorblindMode): SemanticPalette {
   return SEMANTIC_PALETTES[resolved] || SEMANTIC_PALETTES.normal;
 }
 
+const _paletteByMode = new Map<ColorblindMode, PaletteConfig>();
+
+/** PALETTE with the friend/foe FX colours of a colour-vision mode. Built once per mode, so render passes can call it per frame. */
 export function getPalette(mode?: ColorblindMode): PaletteConfig {
   const resolved = mode ? normalizeColorblindMode(mode) : _activeColorblindMode;
   if (resolved === 'normal') return PALETTE;
+  const cached = _paletteByMode.get(resolved);
+  if (cached) return cached;
   const sem = SEMANTIC_PALETTES[resolved];
-  return {
+  const built: PaletteConfig = {
     ...PALETTE,
     fx: {
       ...PALETTE.fx,
@@ -577,4 +590,6 @@ export function getPalette(mode?: ColorblindMode): PaletteConfig {
       gold: hexToRgb(sem.neutralHex),
     },
   };
+  _paletteByMode.set(resolved, built);
+  return built;
 }

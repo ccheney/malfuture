@@ -11,8 +11,9 @@ import {
   getProducerTabForSelection,
 } from '../src/ui/hud.js';
 import { HudV2 } from '../src/ui/hudV2.js';
+import { BUILDINGS, getDefName } from '../src/game/config.js';
 import { HoloCommsController } from '../src/ui/holoComms.js';
-import { DialogsController, getManualHotkeys } from '../src/ui/dialogs.js';
+import { DialogsController, getManualHotkeys, reducedMotionDataset } from '../src/ui/dialogs.js';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
@@ -20,11 +21,14 @@ import {
   saveStoredSettings,
 } from '../src/ui/settingsStore.js';
 import { INTRO_SETTINGS_STORAGE_KEY } from '../src/ui/introSettings.js';
-import { getDistrictStyleHex } from '../src/ui/minimap.js';
+import { MinimapController, getDistrictStyleHex } from '../src/ui/minimap.js';
 import {
   DEFAULT_KEYBINDS,
   KEYBINDS_STORAGE_KEY,
+  createKeybindSync,
+  getKeybindRefusal,
   isValidBindableKeyCode,
+  normalizeKeybindMap,
   loadKeybindMap,
   resolveKeybindCollision,
   saveKeybindMap,
@@ -33,6 +37,7 @@ import { COLORBLIND_MODES, getSemanticPalette, getTeamColor, setActiveColorblind
 import { Camera, CAMERA_DEFAULTS } from '../src/engine/camera.js';
 import {
   advanceLobbySceneIndex,
+  LOBBY_ENTRANCE_END_ANIMATIONS,
   LobbyStage,
   LOBBY_SCENE_STORAGE_KEY,
   LOBBY_SCENES,
@@ -1113,9 +1118,9 @@ test('accessibility keybinds: defaults, persistence, reserved keys, and collisio
 
   // Dynamic manual hotkeys reflect remaps while 1-arg default remains intact
   const defaultList = getManualHotkeys('chitin');
-  assert.equal(defaultList.length, 15);
+  assert.equal(defaultList.length, 17);
   const remappedList = getManualHotkeys('ironbloom', swapped);
-  assert.equal(remappedList.length, 15);
+  assert.equal(remappedList.length, 17);
   const ordersRow = remappedList.find((e) => e.desc.startsWith('Attack-Move / Stop'));
   assert.ok(ordersRow);
   assert.equal(ordersRow.keys[0], 'Z');
@@ -1597,10 +1602,10 @@ test('lobby stage: reduced motion drops the drift and unfold for a short fade', 
   assert.match(block, /#skirmish-dialog\.is-entering \{\s*animation:\s*lobbyReducedIn 150ms/);
   assert.match(block, /#skirmish-dialog\.is-entering \.lobby-fx \{\s*display:\s*none/);
   assert.match(block, /#skirmish-dialog:not\(\[open\]\) \{\s*transform:\s*none/);
-  // The panel hands its fill to the effect layer only when motion is allowed.
+  // The panel hands its fill to the effect layer only when motion is allowed (and the in-game setting is not On).
   assert.match(
     css,
-    /@media \(prefers-reduced-motion: no-preference\) \{\s*#skirmish-dialog\.is-entering \{\s*background:\s*transparent/
+    /@media \(prefers-reduced-motion: no-preference\) \{\s*:where\(:root:not\(\[data-reduced-motion='true'\]\)\) #skirmish-dialog\.is-entering \{\s*background:\s*transparent/
   );
   // Both endings clear the entrance classes.
   assert.match(
@@ -1999,4 +2004,708 @@ test('Settings persistence: the Settings dialog shows the reloaded values', () =
   // Low quality turns live signage off and locks the switch
   assert.equal(ui.setLiveSignage.checked, false);
   assert.equal(ui.setLiveSignage.disabled, true);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Colour-vision modes on the battlefield, team presets, and the Standard-mode HUD colours.
+// ---------------------------------------------------------------------------------------------
+
+/** Canvas 2D stand-in that records every fill and stroke with the style in force at the time. */
+function makeRecordingCtx() {
+  const ops = [];
+  const state = { fillStyle: '#000', strokeStyle: '#000', path: [] };
+  const ctx = new Proxy(state, {
+    get(target, prop) {
+      if (prop === 'ops') return ops;
+      if (prop in target) return target[prop];
+      if (prop === 'beginPath') return () => (target.path = []);
+      if (prop === 'moveTo' || prop === 'lineTo' || prop === 'arc')
+        return () => target.path.push(prop === 'arc' ? 'arc' : 'line');
+      if (prop === 'fill') return () => ops.push({ op: 'fill', style: target.fillStyle, path: [...target.path] });
+      if (prop === 'stroke') return () => ops.push({ op: 'stroke', style: target.strokeStyle, path: [...target.path] });
+      if (prop === 'fillRect') return (x, y, w, h) => ops.push({ op: 'fillRect', style: target.fillStyle, x, y, w, h });
+      if (prop === 'strokeRect') return () => ops.push({ op: 'strokeRect', style: target.strokeStyle });
+      if (prop === 'fillText') return (t) => ops.push({ op: 'fillText', style: target.fillStyle, text: String(t) });
+      if (prop === 'measureText') return (t) => ({ width: String(t).length * 6 });
+      return () => {};
+    },
+    set(target, prop, value) {
+      target[prop] = value;
+      return true;
+    },
+  });
+  return ctx;
+}
+
+/** A view-projection that maps world x/z onto the screen with every point visible. */
+function flatViewProj() {
+  const vp = new Float32Array(16);
+  vp[0] = 0.01;
+  vp[5] = 0.01;
+  vp[15] = 1;
+  return vp;
+}
+
+test('colour-vision modes reach the 3D battlefield: team colours, cache, observer and placement footprint', async () => {
+  const { lightingMethods } = await import('../src/engine/render/lighting.js');
+  const { placementOverlayMethods } = await import('../src/engine/render/placementOverlay.js');
+  const { resolveObserverTeamColor } = await import('../src/ui/observerHud.js');
+  const { PALETTE } = await import('../src/assets/palette.js');
+  const { getFactionColors } = await import('../src/engine/render/programsAndBuffers.js');
+  const sim = { teams: [{ faction: 'ironbloom' }, { faction: 'glassbone' }] };
+  const renderer = {};
+  try {
+    setActiveColorblindMode('normal');
+    // Standard 1v1: faction colours, unchanged.
+    assert.deepEqual(
+      [...lightingMethods._getEntityTeamColors.call(renderer, sim, { team: 1 }).primary],
+      [...getFactionColors('glassbone').primary]
+    );
+    assert.equal(resolveObserverTeamColor(sim, 1), PALETTE.factions.glassbone.primaryHex);
+
+    // Switching mode mid-match, on the same renderer, recolours through the team preset.
+    setActiveColorblindMode('deuteranopia');
+    const t1 = getTeamColor(1, 'deuteranopia');
+    assert.deepEqual(
+      [...lightingMethods._getEntityTeamColors.call(renderer, sim, { team: 1 }).primary],
+      [...t1.primary]
+    );
+    assert.deepEqual(
+      [...lightingMethods._getEntityTeamColors.call(renderer, sim, { team: 1, faction: 'glassbone' }).primary],
+      [...t1.primary],
+      'entities that carry their faction follow the mode too'
+    );
+    assert.equal(resolveObserverTeamColor(sim, 1), t1.primaryHex);
+
+    // And back: the cache does not hold the colour-vision colours over.
+    setActiveColorblindMode('normal');
+    assert.deepEqual(
+      [...lightingMethods._getEntityTeamColors.call(renderer, sim, { team: 1 }).primary],
+      [...getFactionColors('glassbone').primary]
+    );
+
+    // Placement footprint: Standard green/red, colour-vision valid/invalid.
+    const footprint = (valid) => {
+      const quads = [];
+      const ctx = {
+        sampleTerrainHeight: () => 0,
+        _pushFxQuadRaw: (...a) => quads.push(a.slice(12, 15)),
+        _pushFxQuad() {},
+        _pushGroundLine() {},
+        _getEntityTeamColors: () => ({ primary: [1, 1, 1] }),
+      };
+      const ui = { placement: { type: 'power', tx: 10, tz: 10, valid, w: 2, h: 2 } };
+      placementOverlayMethods._pushPlacementOverlay.call(ctx, { localTeam: 0, buildings: [] }, ui, 1);
+      return quads[0];
+    };
+    assert.deepEqual(footprint(true), [...PALETTE.fx.selectGreen]);
+    assert.deepEqual(footprint(false), [...PALETTE.fx.attackRed]);
+    for (const mode of ['deuteranopia', 'tritanopia', 'high_contrast']) {
+      setActiveColorblindMode(mode);
+      const sem = getSemanticPalette(mode);
+      assert.deepEqual(footprint(true), [...sem.validRgb], `${mode} valid footprint`);
+      assert.deepEqual(footprint(false), [...sem.invalidRgb], `${mode} invalid footprint`);
+    }
+  } finally {
+    setActiveColorblindMode('normal');
+  }
+});
+
+// CIE76 colour difference, optionally as seen with a colour-vision deficiency (Machado et al. 2009, severity 1).
+const CVD_MATRICES = {
+  deuteranopia: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+  protanopia: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  tritanopia: [
+    [1.255528, -0.076749, -0.178779],
+    [-0.078411, 0.930809, 0.147602],
+    [0.004733, 0.691367, 0.3039],
+  ],
+};
+const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const linearToSrgb = (c) => {
+  const v = Math.min(1, Math.max(0, c));
+  return v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+};
+function hexToLab(hex, mode) {
+  let rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const m = CVD_MATRICES[mode];
+  if (m) {
+    const l = rgb.map(srgbToLinear);
+    rgb = m.map((r) => linearToSrgb(r[0] * l[0] + r[1] * l[1] + r[2] * l[2]));
+  }
+  const [r, g, b] = rgb.map(srgbToLinear);
+  const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
+  const x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+  const y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+/** The smaller of the plain difference and the difference as seen in the mode's colour vision. */
+function colourDistance(a, b, mode) {
+  const d = (m) => {
+    const p = hexToLab(a, m);
+    const q = hexToLab(b, m);
+    return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  };
+  return Math.min(d(null), d(mode));
+}
+
+test('colour-vision team presets stay clear of the semantic colours and of each other', () => {
+  // 22 sits above every collision the review found (the closest, Tritanopia team 1 against own HP-high, was 20.7).
+  const MIN_DE = 22;
+  for (const mode of COLORBLIND_MODES) {
+    if (mode === 'normal') continue; // Standard keeps its original colours; 1v1 uses faction colours there.
+    const sem = getSemanticPalette(mode);
+    // Own side, allies, neutral, health and valid ground. The enemy red family is left out: an enemy
+    // team may wear the colour an enemy is meant to have.
+    const reserved = {
+      friendly: sem.friendlyHex,
+      ally: sem.allyHex,
+      neutral: sem.neutralHex,
+      hpHigh: sem.hpHighHex,
+      hpMid: sem.hpMidHex,
+      valid: sem.validHex,
+      warning: sem.warningHex,
+    };
+    const teams = [0, 1, 2, 3, 4, 5].map((i) => getTeamColor(i, mode).primaryHex);
+    teams.forEach((hex, i) => {
+      for (const [role, rhex] of Object.entries(reserved)) {
+        const d = colourDistance(hex, rhex, mode);
+        assert.ok(d >= MIN_DE, `${mode}: team ${i} ${hex} vs ${role} ${rhex} only ${d.toFixed(1)} apart`);
+      }
+      for (let j = i + 1; j < teams.length; j++) {
+        const d = colourDistance(hex, teams[j], mode);
+        assert.ok(d >= MIN_DE, `${mode}: team ${i} ${hex} vs team ${j} ${teams[j]} only ${d.toFixed(1)} apart`);
+      }
+    });
+  }
+});
+
+test('minimap own units follow the colour-vision mode and keep their Standard tints', () => {
+  const mini = Object.create(MinimapController.prototype);
+  try {
+    setActiveColorblindMode('normal');
+    assert.equal(mini._ownUnitHex('#2cf6ff'), '#2cf6ff');
+    assert.equal(mini._ownUnitHex('#f5c438'), '#f5c438');
+    for (const mode of ['deuteranopia', 'protanopia', 'tritanopia', 'high_contrast']) {
+      setActiveColorblindMode(mode);
+      assert.equal(mini._ownUnitHex('#f5c438'), getSemanticPalette(mode).friendlyHex);
+    }
+  } finally {
+    setActiveColorblindMode('normal');
+  }
+  const src = read('src', 'ui', 'minimap.ts');
+  assert.doesNotMatch(src, /u\.team === playerTeam \? '#2cf6ff'/, 'own gunship colour is not hard-coded');
+  assert.doesNotMatch(src, /\? '#ff9f43' : '#f5c438'\) :/, 'own harvester colour is not hard-coded');
+});
+
+test('Standard mode draws the HUD overlay colours from before the colour-vision work', () => {
+  const hud = Object.create(HUDController.prototype);
+  hud._projScratch = { x: 0, y: 0, ndcZ: 0, visible: true };
+  hud._projScratch2 = { x: 0, y: 0, ndcZ: 0, visible: true };
+  hud._overlaySelectedSet = new Set();
+  const vp = flatViewProj();
+  const markers = () => [
+    { kind: 'attack', wx: 10, wz: 10, bornAt: 0 },
+    { kind: 'harvest', wx: 20, wz: 20, bornAt: 0 },
+  ];
+  const sim = {
+    localTeam: 0,
+    teams: [{ faction: 'ironbloom' }, { faction: 'glassbone' }],
+    units: [],
+    buildings: [
+      { id: 7, team: 1, type: 'power', hp: 50, maxHp: 400, x: 30, z: 30 },
+      { id: 8, team: 1, type: 'power', hp: 300, maxHp: 400, x: 40, z: 40 },
+    ],
+    repairDrones: [],
+  };
+  try {
+    setActiveColorblindMode('normal');
+    let ctx = makeRecordingCtx();
+    hud._drawOrderMarkers(ctx, { orderMarkers: markers() }, vp, 800, 600, 0.1);
+    // The marker outline is the coloured stroke that follows the dark backing stroke of the same path.
+    const rings = (ops) =>
+      ops
+        .filter((o, i) => o.op === 'stroke' && o.style !== '#111318' && ops[i - 1]?.style === '#111318')
+        .map((o) => [o.style, o.path.includes('arc') ? 'ring' : 'diamond']);
+    // Markers draw newest first.
+    assert.deepEqual(
+      rings(ctx.ops),
+      [
+        ['#2cf6ff', 'ring'],
+        ['#ff463d', 'ring'],
+      ],
+      'Standard: ring markers in the original colours'
+    );
+
+    ctx = makeRecordingCtx();
+    hud._drawEntityOverlays(ctx, sim, { selectedIds: [] }, vp, 800, 600);
+    const bars = ctx.ops.filter((o) => o.op === 'fillRect' && o.h === 5).map((o) => o.style);
+    assert.ok(bars.includes('#e25236'), 'Standard 1v1 enemy building HP bar keeps #e25236');
+    // Building enemy marker at <= 25% HP is filled with the enemy colour, not the dark stripe colour.
+    const markerFills = ctx.ops.filter((o) => o.op === 'fill').map((o) => o.style);
+    assert.equal(markerFills.length, 2);
+    for (const f of markerFills) assert.equal(f, getSemanticPalette('normal').enemyHex);
+
+    setActiveColorblindMode('deuteranopia');
+    ctx = makeRecordingCtx();
+    hud._drawOrderMarkers(ctx, { orderMarkers: markers() }, vp, 800, 600, 0.1);
+    assert.deepEqual(
+      rings(ctx.ops),
+      [
+        [getSemanticPalette('deuteranopia').allyHex, 'ring'],
+        [getSemanticPalette('deuteranopia').enemyHex, 'diamond'],
+      ],
+      'colour-vision attack marker is a diamond'
+    );
+  } finally {
+    setActiveColorblindMode('normal');
+  }
+
+  const sem = getSemanticPalette('normal');
+  assert.equal(sem.validHex, '#3df2b8', 'Standard wall-line valid outline');
+  assert.equal(sem.invalidHex, '#ff5a52', 'Standard wall-line invalid outline');
+  const hudSrc = read('src', 'ui', 'hud.ts');
+  assert.match(hudSrc, /stdColors \? '#a8ff4a' : sem\.friendlyHex/, 'Standard marquee outline');
+  assert.match(hudSrc, /stdColors \? \(segs > 0 \? '#b8fff0' : '#ffb8b2'\)/, 'Standard wall-line text tints');
+  assert.match(hudSrc, /`\$\{glyphs \? '✓ ' : ''\}VALID GROUND`/, 'placement tag glyphs only in colour-vision modes');
+});
+
+/** Splits a selector list on its top-level commas (not the ones inside `:not(...)` or `:where(...)`). */
+const splitSelectors = (sel) => {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of sel) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+};
+
+test('Reduced Motion On ends the lobby entrance and stops the drift; Off wins over the OS setting', () => {
+  // The root attribute: On and Off are explicit, Auto leaves the OS media query in charge.
+  assert.equal(reducedMotionDataset('on', true), 'true');
+  assert.equal(reducedMotionDataset('on', false), 'true');
+  assert.equal(reducedMotionDataset('off', true), 'false');
+  assert.equal(reducedMotionDataset('auto', true), 'true');
+  assert.equal(reducedMotionDataset('auto', false), 'auto');
+  assert.match(read('src', 'main.ts'), /dataset\.reducedMotion = reducedMotionDataset\(/);
+
+  // Every rule in an OS reduced-motion block steps aside when the in-game setting is Off.
+  const offGate = ":where(:root:not([data-reduced-motion='false']))";
+  const sheets = [
+    ...fs.readdirSync(path.join(rootDir, 'styles')).map((f) => `styles/${f}`),
+    ...fs.readdirSync(path.join(rootDir, 'styles', 'hud')).map((f) => `styles/hud/${f}`),
+  ].filter((f) => f.endsWith('.css'));
+  let gated = 0;
+  for (const file of sheets) {
+    const css = read(...file.split('/')).replace(/\/\*[\s\S]*?\*\//g, '');
+    const head = '@media (prefers-reduced-motion: reduce) {';
+    for (let i = css.indexOf(head); i >= 0; i = css.indexOf(head, i + 1)) {
+      let depth = 1;
+      let k = i + head.length;
+      while (depth) {
+        if (css[k] === '{') depth++;
+        else if (css[k] === '}') depth--;
+        k++;
+      }
+      for (const { sel } of cssRules(css.slice(i + head.length, k - 1))) {
+        for (const one of splitSelectors(sel)) {
+          assert.ok(one.trim().startsWith(offGate), `${file}: "${one.trim()}" ignores the in-game Off setting`);
+          gated++;
+        }
+      }
+    }
+  }
+  assert.ok(gated > 40, `checked ${gated} reduced-motion selectors`);
+
+  // In-game On: the lobby entrance swaps to the short fade whose end clears it, the fx layers are
+  // hidden, and the scene stops drifting.
+  const lobby = read('styles', 'hud', 'lobbyEntrance.css');
+  const onRule = (selector) =>
+    cssRules(lobby).find((r) =>
+      splitSelectors(r.sel).some((s) => s.trim() === `:root[data-reduced-motion='true'] ${selector}`)
+    );
+  assert.match(onRule('#skirmish-dialog.is-entering')?.body || '', /animation:\s*lobbyReducedIn/);
+  assert.match(onRule('#skirmish-dialog.is-entering .lobby-fx')?.body || '', /display:\s*none/);
+  assert.match(onRule('.lobby-stage.is-raised .lobby-stage-img')?.body || '', /animation:\s*none/);
+  assert.ok(LOBBY_ENTRANCE_END_ANIMATIONS.includes('lobbyReducedIn'));
+  // The full-motion transparent panel is not used while On, and is used while Off whatever the OS says.
+  assert.match(lobby, /:where\(:root:not\(\[data-reduced-motion='true'\]\)\) #skirmish-dialog\.is-entering \{/);
+  assert.match(
+    lobby,
+    /:root\[data-reduced-motion='false'\] #skirmish-dialog\.is-entering \{\s*background: transparent/
+  );
+
+  // The blanket animation kill leaves the lobby entrance layers to their own rules.
+  const tokens = read('styles', 'hud', 'tokens.css');
+  for (const prefix of [offGate, ":root[data-reduced-motion='true']"]) {
+    const kill = cssRules(tokens).find((r) => r.sel.includes(`${prefix} .comic-dialog`));
+    assert.ok(kill, `${prefix} blanket kill present`);
+    for (const one of splitSelectors(kill.sel).filter((s) => s.includes('.comic-dialog'))) {
+      assert.match(one, /:not\(\.lobby-fx, \.lobby-fx \*\)/, `${one.trim()} exempts the lobby fx`);
+    }
+  }
+});
+
+test('HUD scale zooms each HUD block once: no --hud-scale zoom inside another (#176)', () => {
+  // Every simple `.class` / `#id` rule that applies the HUD scale as a zoom.
+  const zoomed = new Set();
+  for (const dir of [['styles'], ['styles', 'hud']]) {
+    for (const f of fs.readdirSync(path.join(rootDir, ...dir)).filter((n) => n.endsWith('.css'))) {
+      for (const { sel, body } of cssRules(read(...dir, f))) {
+        if (!/zoom:\s*var\(--hud-scale/.test(body)) continue;
+        for (const one of splitSelectors(sel)) {
+          const m = one.trim().match(/^([.#])([\w-]+)$/);
+          assert.ok(m, `${f}: HUD-scale zoom on a simple class or id selector (got "${one.trim()}")`);
+          zoomed.add(one.trim());
+        }
+      }
+    }
+  }
+  assert.ok(zoomed.has('#command-sidebar'));
+  assert.ok(!zoomed.has('.build-tabs'), 'the build-tab rail inherits the sidebar zoom');
+
+  // Walk index.html and the panels mounted from script; no zoomed element sits inside another.
+  const html = read('index.html').replace(/<!--[\s\S]*?-->/g, '');
+  const voidTags = new Set([
+    'area',
+    'base',
+    'br',
+    'col',
+    'embed',
+    'hr',
+    'img',
+    'input',
+    'link',
+    'meta',
+    'source',
+    'wbr',
+  ]);
+  const stack = [];
+  let checked = 0;
+  for (const m of html.matchAll(/<(\/?)([a-zA-Z][\w-]*)([^>]*?)(\/?)>/g)) {
+    const [, close, tag, attrs, selfClose] = m;
+    if (close) {
+      while (stack.length && stack.pop().tag !== tag);
+      continue;
+    }
+    const id = attrs.match(/\bid="([^"]+)"/)?.[1];
+    const classes = (attrs.match(/\bclass="([^"]+)"/)?.[1] || '').split(/\s+/);
+    const zoom = (id && zoomed.has(`#${id}`)) || classes.some((c) => zoomed.has(`.${c}`));
+    if (zoom) {
+      checked++;
+      const outer = stack.find((s) => s.zoom);
+      assert.ok(!outer, `<${tag} ${attrs.trim()}> is zoomed inside an already zoomed <${outer?.tag} ${outer?.attrs}>`);
+    }
+    if (!selfClose && !voidTags.has(tag.toLowerCase())) stack.push({ tag, attrs: attrs.trim(), zoom });
+  }
+  assert.ok(checked >= 6, `checked ${checked} zoomed HUD blocks`);
+  // The first-match coach panel is mounted on #app, which has no zoom of its own.
+  assert.match(read('src', 'ui', 'ftueCoach.ts'), /document\.getElementById\('app'\) \|\| document\.body/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Keybinds: pushes, the editor, unsafe keys, and live key labels.
+// ---------------------------------------------------------------------------------------------
+
+/** A small DOM element stand-in: attributes, classes, children, id and class selectors. */
+class FakeEl {
+  constructor(tag = 'div', id = '') {
+    this.tagName = tag.toUpperCase();
+    this.id = id;
+    this.children = [];
+    this.attrs = {};
+    this.dataset = {};
+    this.style = { setProperty() {}, removeProperty() {} };
+    this.textContent = '';
+    this.title = '';
+    this.hidden = false;
+    this.className = '';
+    const self = this;
+    this.classList = {
+      add: (...c) => (self.className = [...new Set([...self.className.split(' ').filter(Boolean), ...c])].join(' ')),
+      remove: (...c) =>
+        (self.className = self.className
+          .split(' ')
+          .filter((x) => x && !c.includes(x))
+          .join(' ')),
+      toggle: (c, on) => ((on ?? !self.classList.contains(c)) ? self.classList.add(c) : self.classList.remove(c)),
+      contains: (c) => self.className.split(' ').includes(c),
+    };
+  }
+  setAttribute(k, v) {
+    this.attrs[k] = String(v);
+  }
+  getAttribute(k) {
+    return k in this.attrs ? this.attrs[k] : null;
+  }
+  hasAttribute(k) {
+    return k in this.attrs;
+  }
+  removeAttribute(k) {
+    delete this.attrs[k];
+  }
+  addEventListener() {}
+  append(...c) {
+    this.children.push(...c);
+  }
+  appendChild(c) {
+    this.children.push(c);
+    return c;
+  }
+  replaceChildren(...c) {
+    this.children = c;
+  }
+  _all() {
+    return this.children.flatMap((c) => (c instanceof FakeEl ? [c, ...c._all()] : []));
+  }
+  querySelectorAll(sel) {
+    return this._all().filter((e) =>
+      sel.startsWith('#') ? e.id === sel.slice(1) : e.classList.contains(sel.slice(1))
+    );
+  }
+  querySelector(sel) {
+    return this.querySelectorAll(sel)[0] || null;
+  }
+}
+
+function withFakeDom(elements, fn, extra = {}) {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  globalThis.document = {
+    documentElement: new FakeEl('html'),
+    body: new FakeEl('body'),
+    createElement: (t) => new FakeEl(t),
+    getElementById: (id) => elements[`#${id}`] || null,
+    querySelector: (sel) => elements[sel] || null,
+    querySelectorAll: () => [],
+    ...extra.document,
+  };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, ...extra.window };
+  try {
+    return fn();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+}
+
+test('settings changes push keybinds only when the map changed, once per receiver (#176)', () => {
+  const saved = [];
+  const sync = createKeybindSync((m) => saved.push(m));
+  const pushes = [];
+  const hud = { setKeybinds: () => pushes.push('hud') };
+  const dialogs = { setKeybinds: () => pushes.push('dialogs') };
+  const push = (r, m) => r.setKeybinds(m);
+  const map = { ...DEFAULT_KEYBINDS };
+  // Boot: the HUD and dialogs do not exist yet; they get the map when they appear.
+  assert.equal(sync(map, [null, null], push), 0);
+  assert.equal(sync({ ...map }, [hud, dialogs], push), 2);
+  // Mute, music, speed and volume changes re-apply an equal map: nothing is rebuilt or saved again.
+  for (let i = 0; i < 5; i++) assert.equal(sync({ ...map }, [hud, dialogs], push), 0);
+  assert.deepEqual(pushes, ['hud', 'dialogs']);
+  assert.equal(saved.length, 1);
+  // A remap reaches everyone once.
+  assert.equal(sync({ ...map, stop: 'KeyJ', springSleeper: 'KeyZ' }, [hud, dialogs], push), 2);
+  assert.equal(saved.length, 2);
+
+  const main = read('src', 'main.ts');
+  const body = main.slice(main.indexOf('const applyAccessibilitySettings'), main.indexOf('const mergeSettingsPatch'));
+  assert.match(body, /syncKeybinds\(settings\.keybinds, \[ftueCoach, inputRef, hudRef, dialogsRef\]/);
+  assert.doesNotMatch(body, /hudRef\?\.setKeybinds|dialogsRef\?\.setKeybinds|saveKeybindMap\(/);
+});
+
+test('keybind editor: named buttons, focus kept through a capture, live status, unsafe keys refused (#176)', () => {
+  const list = new FakeEl('div', 'settings-keybinds-list');
+  const status = new FakeEl('span', 'settings-keybind-status');
+  let captureHandler = null;
+  const patches = [];
+  const dialogs = Object.create(DialogsController.prototype);
+  Object.assign(dialogs, {
+    settingsKeybindsList: list,
+    settingsKeybindStatus: status,
+    _keybinds: { ...DEFAULT_KEYBINDS },
+    _capturingKeybindAction: null,
+    _onKeybindCaptureKeyDown: null,
+    _helpFaction: 'ironbloom',
+    _helpQuery: '',
+    _helpCategory: 'ALL',
+    helpDialog: null,
+    setVoiceCmd: { checked: true },
+    onUiClick() {},
+    onSettingsChange: (p) => patches.push(p),
+  });
+  const key = (code) => ({ code, preventDefault() {}, stopPropagation() {} });
+  withFakeDom(
+    {},
+    () => {
+      dialogs._renderKeybindRows();
+      const stopBtn = () => list.querySelectorAll('.setting-keybind-btn').find((b) => b.dataset.action === 'stop');
+      const btn = stopBtn();
+      assert.equal(btn.textContent, 'Z');
+      assert.equal(btn.getAttribute('aria-label'), 'Stop Units: Z');
+
+      dialogs._startKeybindCapture('stop');
+      assert.equal(stopBtn(), btn, 'starting a capture keeps the same button, so focus stays on it');
+      assert.equal(btn.getAttribute('aria-label'), 'Stop Units: press a key');
+      assert.equal(btn.getAttribute('aria-pressed'), 'true');
+
+      captureHandler(key('F5'));
+      assert.match(status.textContent, /Function keys are reserved/);
+      captureHandler(key('KeyV'));
+      assert.match(status.textContent, /push-to-talk/);
+      assert.equal(patches.length, 0, 'refused keys bind nothing');
+
+      captureHandler(key('Backslash'));
+      assert.equal(stopBtn(), btn, 'finishing a capture keeps the same button');
+      assert.equal(btn.getAttribute('aria-label'), 'Stop Units: \\');
+      assert.equal(patches.at(-1).keybinds.stop, 'Backslash');
+    },
+    {
+      window: {
+        addEventListener: (_t, fn) => (captureHandler = fn),
+        removeEventListener() {},
+      },
+    }
+  );
+
+  // A swap may not move V onto another action while voice commands are on.
+  dialogs._keybinds = { ...DEFAULT_KEYBINDS };
+  withFakeDom(
+    {},
+    () => {
+      dialogs._renderKeybindRows();
+      dialogs._startKeybindCapture('powerRecon'); // V
+      captureHandler(key('KeyX')); // EMP would get V
+      assert.match(status.textContent, /cannot take V/);
+    },
+    { window: { addEventListener: (_t, fn) => (captureHandler = fn), removeEventListener() {} } }
+  );
+
+  const html = read('index.html');
+  assert.match(
+    html,
+    /id="settings-keybind-status" class="[^"]*settings-keybinds-status[^"]*" role="status" aria-live="polite"/
+  );
+  assert.match(read('styles', 'hud', 'lobbyRosterSettings.css'), /\.settings-keybinds-status \{/);
+
+  // Unsafe keys: function keys are reserved, and a stored F5 binding falls back to the default.
+  for (const f of ['F5', 'F11', 'F12']) assert.equal(isValidBindableKeyCode(f), false, `${f} is reserved`);
+  assert.equal(normalizeKeybindMap({ ...DEFAULT_KEYBINDS, powerEmp: 'F5' }).powerEmp, DEFAULT_KEYBINDS.powerEmp);
+  assert.equal(getKeybindRefusal('KeyV', { voiceCommandsOn: false }), null);
+  assert.match(getKeybindRefusal('KeyV', { voiceCommandsOn: true }), /push-to-talk/);
+  for (const k of ['KeyH', 'BracketLeft', 'BracketRight']) {
+    assert.equal(getKeybindRefusal(k, {}), null);
+    assert.match(getKeybindRefusal(k, { observing: true }), /observer view/);
+  }
+});
+
+test('power buttons keep their visible state as the name; remapped keys reach titles and shortcuts (#176, #177)', () => {
+  const mk = (id) => new FakeEl('button', id);
+  const els = {
+    '#btn-power-emp': mk('btn-power-emp'),
+    '#btn-power-recon': mk('btn-power-recon'),
+    '#btn-power-catalyst': mk('btn-power-catalyst'),
+    '#cmd-attack-move': mk('cmd-attack-move'),
+    '#cmd-stop': mk('cmd-stop'),
+    '#btn-tech': mk('btn-tech'),
+    '#alert-ticker': mk('alert-ticker'),
+  };
+  const hud = Object.create(HUDController.prototype);
+  Object.assign(hud, {
+    _activeFaction: 'ironbloom',
+    btnPowerEmp: els['#btn-power-emp'],
+    btnPowerRecon: els['#btn-power-recon'],
+    btnPowerCatalyst: els['#btn-power-catalyst'],
+    productionGrid: null,
+  });
+  withFakeDom(els, () => {
+    hud.setKeybinds({
+      ...DEFAULT_KEYBINDS,
+      stop: 'KeyJ',
+      springSleeper: 'KeyZ',
+      attackMove: 'KeyF',
+      toggleDebug: 'KeyG',
+    });
+  });
+  const emp = els['#btn-power-emp'];
+  assert.equal(emp.getAttribute('aria-label'), null, 'no aria-label hides the LOCKED / cooldown status');
+  const descId = emp.getAttribute('aria-describedby');
+  const desc = emp.querySelector(`#${descId}`);
+  assert.ok(desc && desc.hidden && /\(X\): /.test(desc.textContent), 'name, key and description in the description');
+  assert.equal(els['#cmd-stop'].title, 'Stop (J)');
+  assert.equal(els['#cmd-attack-move'].title, 'Attack-Move (F)');
+  assert.match(els['#btn-tech'].title, /\(T\)$/);
+  assert.equal(els['#alert-ticker'].getAttribute('aria-keyshortcuts'), 'B');
+  withFakeDom(els, () => hud.setKeybinds({ ...DEFAULT_KEYBINDS, jumpAlert: 'Slash' }));
+  assert.equal(els['#alert-ticker'].getAttribute('aria-keyshortcuts'), '/');
+  assert.doesNotMatch(read('index.html'), /id="btn-power-[a-z]+"[^>]*aria-label/);
+
+  // Command menu resume and tech dialog keycaps follow the bindings.
+  const resume = new FakeEl('span');
+  const techEsc = new FakeEl('span');
+  const dialogs = Object.create(DialogsController.prototype);
+  Object.assign(dialogs, {
+    settingsKeybindsList: null,
+    helpDialog: null,
+    _helpFaction: 'ironbloom',
+    _helpQuery: '',
+    _helpCategory: 'ALL',
+  });
+  withFakeDom({ '#btn-cmd-resume .k': resume, '#tech-dialog .dh-esc': techEsc }, () =>
+    dialogs.setKeybinds({
+      ...DEFAULT_KEYBINDS,
+      pauseAlt: 'KeyF',
+      toggleDebug: 'Space',
+      techTree: 'KeyY',
+      advanceWonder: 'KeyT',
+    })
+  );
+  assert.equal(resume.textContent, 'F');
+  assert.equal(techEsc.textContent, 'Y');
+
+  // The Field Manual lists chat and the strategy actions, with remapped keys.
+  const rows = getManualHotkeys('ironbloom', {
+    ...DEFAULT_KEYBINDS,
+    chat: 'Backslash',
+    springSleeper: 'KeyU',
+    packDeploy: 'KeyJ',
+  });
+  assert.deepEqual(rows.find((r) => r.desc.startsWith('Open chat')).keys, ['\\']);
+  assert.deepEqual(rows.find((r) => r.desc.startsWith('Spring Sleeper')).keys, ['U', 'L', 'Y', 'K']);
+});
+
+test('low power names the faction power plant without instructions; compact toggle uses is-active (#177)', () => {
+  const hud = Object.create(HUDController.prototype);
+  const shown = [];
+  hud._highlightDockCard = (kind, id, text) => shown.push([kind, id, text]);
+  hud._guideMissingPrerequisite(
+    { localTeam: 0, teams: [{ faction: 'chitin' }], buildings: [] },
+    'power',
+    'catalyst_strike',
+    [],
+    true
+  );
+  const plant = getDefName(BUILDINGS.power, 'chitin').toUpperCase();
+  assert.deepEqual(shown[0], ['building', 'power', `LOW POWER · ${plant}`]);
+  assert.doesNotMatch(shown[0][2], /Build|Turbine/);
+
+  assert.match(read('src', 'ui', 'hud.ts'), /'bt prod-compact-btn is-active'/);
+  assert.doesNotMatch(read('src', 'ui', 'hud.ts'), /prod-compact-btn on'/);
+  assert.match(read('styles', 'hud', 'commandDock.css'), /\.prod-compact-btn\.is-active/);
 });

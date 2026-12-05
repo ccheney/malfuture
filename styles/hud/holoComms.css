@@ -695,19 +695,19 @@ body.has-command-bar .holo-comms-panel {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .holo-comms-viewport::before,
-  .holo-comms-ring::before,
-  #holo-comms-panel.is-glitch-light,
-  #holo-comms-panel.is-glitch-heavy,
-  #holo-comms-panel.is-critical,
-  #holo-comms-panel.is-critical::after,
-  #defeat-signal-loss-overlay::before,
-  .signal-loss-static {
+  :where(:root:not([data-reduced-motion='false'])) .holo-comms-viewport::before,
+  :where(:root:not([data-reduced-motion='false'])) .holo-comms-ring::before,
+  :where(:root:not([data-reduced-motion='false'])) #holo-comms-panel.is-glitch-light,
+  :where(:root:not([data-reduced-motion='false'])) #holo-comms-panel.is-glitch-heavy,
+  :where(:root:not([data-reduced-motion='false'])) #holo-comms-panel.is-critical,
+  :where(:root:not([data-reduced-motion='false'])) #holo-comms-panel.is-critical::after,
+  :where(:root:not([data-reduced-motion='false'])) #defeat-signal-loss-overlay::before,
+  :where(:root:not([data-reduced-motion='false'])) .signal-loss-static {
     animation: none !important;
   }
 
-  #defeat-signal-loss-overlay.is-active,
-  .defeat-signal-loss-overlay.is-active {
+  :where(:root:not([data-reduced-motion='false'])) #defeat-signal-loss-overlay.is-active,
+  :where(:root:not([data-reduced-motion='false'])) .defeat-signal-loss-overlay.is-active {
     transition: opacity 2.2s linear;
   }
 }

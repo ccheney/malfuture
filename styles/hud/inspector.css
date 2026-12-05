@@ -890,9 +890,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .insp-hp-fill,
-  .power-btn,
-  .dock-btn {
+  :where(:root:not([data-reduced-motion='false'])) .insp-hp-fill,
+  :where(:root:not([data-reduced-motion='false'])) .power-btn,
+  :where(:root:not([data-reduced-motion='false'])) .dock-btn {
     animation: none !important;
     transition: none !important;
   }

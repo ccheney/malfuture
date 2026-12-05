@@ -857,27 +857,32 @@ body[data-perf-level]:not([data-perf-level='0'])
   }
 }
 
+/*
+ * Reduced motion: the OS setting applies unless the in-game setting is Off (data-reduced-motion='false'),
+ * and the in-game On (data-reduced-motion='true') applies whatever the OS says. The lobby entrance layers
+ * (.lobby-fx) are left to styles/hud/lobbyEntrance.css, whose own reduced-motion rules end the entrance.
+ */
 @media (prefers-reduced-motion: reduce) {
-  .pl,
-  .flow,
-  .pulse,
-  #app *,
-  #app *::before,
-  #app *::after,
-  .comic-dialog *,
-  .comic-dialog *::before,
-  .comic-dialog *::after {
+  :where(:root:not([data-reduced-motion='false'])) .pl,
+  :where(:root:not([data-reduced-motion='false'])) .flow,
+  :where(:root:not([data-reduced-motion='false'])) .pulse,
+  :where(:root:not([data-reduced-motion='false'])) #app *,
+  :where(:root:not([data-reduced-motion='false'])) #app *::before,
+  :where(:root:not([data-reduced-motion='false'])) #app *::after,
+  :where(:root:not([data-reduced-motion='false'])) .comic-dialog *:not(.lobby-fx, .lobby-fx *),
+  :where(:root:not([data-reduced-motion='false'])) .comic-dialog *:not(.lobby-fx, .lobby-fx *)::before,
+  :where(:root:not([data-reduced-motion='false'])) .comic-dialog *:not(.lobby-fx, .lobby-fx *)::after {
     animation: none !important;
   }
-  .comic-btn,
-  .bt,
-  .sw,
-  .sw::after,
-  .in,
-  .mi,
-  .prod-card,
-  .gr-arc,
-  .hudv2-directive-btn {
+  :where(:root:not([data-reduced-motion='false'])) .comic-btn,
+  :where(:root:not([data-reduced-motion='false'])) .bt,
+  :where(:root:not([data-reduced-motion='false'])) .sw,
+  :where(:root:not([data-reduced-motion='false'])) .sw::after,
+  :where(:root:not([data-reduced-motion='false'])) .in,
+  :where(:root:not([data-reduced-motion='false'])) .mi,
+  :where(:root:not([data-reduced-motion='false'])) .prod-card,
+  :where(:root:not([data-reduced-motion='false'])) .gr-arc,
+  :where(:root:not([data-reduced-motion='false'])) .hudv2-directive-btn {
     transition-duration: 0.01ms !important;
   }
 }
@@ -888,9 +893,9 @@ body[data-perf-level]:not([data-perf-level='0'])
 :root[data-reduced-motion='true'] #app *,
 :root[data-reduced-motion='true'] #app *::before,
 :root[data-reduced-motion='true'] #app *::after,
-:root[data-reduced-motion='true'] .comic-dialog *,
-:root[data-reduced-motion='true'] .comic-dialog *::before,
-:root[data-reduced-motion='true'] .comic-dialog *::after {
+:root[data-reduced-motion='true'] .comic-dialog *:not(.lobby-fx, .lobby-fx *),
+:root[data-reduced-motion='true'] .comic-dialog *:not(.lobby-fx, .lobby-fx *)::before,
+:root[data-reduced-motion='true'] .comic-dialog *:not(.lobby-fx, .lobby-fx *)::after {
   animation: none !important;
 }
 

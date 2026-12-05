@@ -589,7 +589,7 @@
         </div>
 
         <div id="powers-bar" class="powers-bar" role="region" aria-label="Commander Powers">
-          <button type="button" id="btn-power-emp" class="bt lk power-btn locked" aria-label="EMP Shockwave — Requires Aegis EMP Pylon">
+          <button type="button" id="btn-power-emp" class="bt lk power-btn locked">
             <i class="power-cd-fill" aria-hidden="true"></i>
             <span class="k power-key">X</span>
             <span class="power-meta">
@@ -597,7 +597,7 @@
               <span id="power-emp-status" class="nm power-status">LOCKED · PYLON REQ</span>
             </span>
           </button>
-          <button type="button" id="btn-power-recon" class="bt lk power-btn locked" aria-label="Orbital Sat-Scan — Requires Orbital Sat-Link Uplink">
+          <button type="button" id="btn-power-recon" class="bt lk power-btn locked">
             <i class="power-cd-fill" aria-hidden="true"></i>
             <span class="k power-key">V</span>
             <span class="power-meta">
@@ -605,7 +605,7 @@
               <span id="power-recon-status" class="nm power-status">LOCKED · SAT-LINK REQ</span>
             </span>
           </button>
-          <button type="button" id="btn-power-catalyst" class="bt lk power-btn locked" aria-label="Catalyst Strike — Requires Catalyst Cannon">
+          <button type="button" id="btn-power-catalyst" class="bt lk power-btn locked">
             <i class="power-cd-fill" aria-hidden="true"></i>
             <span class="k power-key">C</span>
             <span class="power-meta">
@@ -1376,7 +1376,7 @@
           <section id="settings-keybinds-section" class="settings-keybinds-section" aria-label="Key Remapping">
             <div class="settings-keybinds-head">
               <div class="sh"><span class="nm sh-num">06</span>KEYBINDINGS</div>
-              <span id="settings-keybind-status" class="nm setting-val">CLICK A KEY TO REBIND</span>
+              <span id="settings-keybind-status" class="nm setting-val settings-keybinds-status" role="status" aria-live="polite">CLICK A KEY TO REBIND</span>
               <button type="button" id="btn-reset-keybinds" class="bt strip-btn">RESET KEYS</button>
             </div>
             <div id="settings-keybinds-list" class="settings-keybinds-grid"></div>

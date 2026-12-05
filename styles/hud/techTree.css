@@ -593,9 +593,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tech-edge,
-  .tech-port,
-  .tech-graph-node {
+  :where(:root:not([data-reduced-motion='false'])) .tech-edge,
+  :where(:root:not([data-reduced-motion='false'])) .tech-port,
+  :where(:root:not([data-reduced-motion='false'])) .tech-graph-node {
     transition: none !important;
   }
 }

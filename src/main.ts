@@ -76,6 +76,7 @@ import {
   DEFAULT_KEYBINDS,
   InputController,
   normalizeKeybindMap,
+  createKeybindSync,
   saveKeybindMap,
   type InputAudioLike,
   type InputCameraLike,
@@ -121,6 +122,7 @@ import {
   getReplayPovLabel,
   getReplayProgress,
   normalizeReducedMotionMode,
+  reducedMotionDataset,
   type AutosaveSummary,
   type DialogsSettingsState,
   type EndgameDebriefData,
@@ -1218,27 +1220,35 @@ async function main(): Promise<void> {
     });
   };
 
+  const syncKeybinds = createKeybindSync((map) => saveKeybindMap(map));
   const applyAccessibilitySettings = () => {
     const effectiveReducedMotion = resolveEffectiveReducedMotion(settings.reducedMotionMode);
     setActiveColorblindMode(settings.colorblindMode);
     if (typeof document !== 'undefined' && document.documentElement) {
       document.documentElement.dataset.colorblind = settings.colorblindMode;
-      document.documentElement.dataset.reducedMotion = effectiveReducedMotion ? 'true' : 'false';
+      // 'true' and 'false' are the in-game On and Off and override the OS media query in the stylesheets;
+      // Auto leaves the OS setting in charge ('auto'), so a change there still applies live.
+      document.documentElement.dataset.reducedMotion = reducedMotionDataset(
+        settings.reducedMotionMode,
+        effectiveReducedMotion
+      );
       document.documentElement.style.setProperty('--hud-scale', String(settings.hudScale));
     }
     holoComms.setCaptionsEnabled(settings.captionsEnabled);
     holoComms.setReducedMotion(settings.reducedMotionMode === 'auto' ? null : effectiveReducedMotion);
     ftueCoach.setReducedMotion(effectiveReducedMotion);
-    ftueCoach.setKeybinds(settings.keybinds);
+
     uiState.reducedMotion = effectiveReducedMotion;
     (audio as { setCaptionsEnabled?: (v: boolean) => void }).setCaptionsEnabled?.(settings.captionsEnabled);
     (camera as { setReducedMotion?: (v: boolean) => void }).setReducedMotion?.(effectiveReducedMotion);
     // Impact frames, hitstop, hit tilt and the brownout flicker read this through the renderer.
     if (renderer) setImpactFrameReducedMotion(renderer, effectiveReducedMotion);
-    saveKeybindMap(settings.keybinds);
-    inputRef?.setKeybinds?.(settings.keybinds, false);
-    hudRef?.setKeybinds?.(settings.keybinds);
-    dialogsRef?.setKeybinds?.(settings.keybinds);
+    // Only a changed map (or a receiver that has not had it yet) is pushed: re-pushing rebuilt the build grid
+    // and keybind rows on every mute, speed or volume change.
+    syncKeybinds(settings.keybinds, [ftueCoach, inputRef, hudRef, dialogsRef], (r, map) => {
+      if (r === inputRef) inputRef?.setKeybinds?.(map, false);
+      else r.setKeybinds?.(map);
+    });
   };
 
   // In Auto mode, follow the OS reduced-motion preference live (camera shake, glides, impact frames, HUD).

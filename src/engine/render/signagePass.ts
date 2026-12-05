@@ -7,7 +7,7 @@
  */
 
 import { TILE_SIZE, clamp } from '../math.js';
-import { PALETTE, getTeamColor } from '../../assets/palette.js';
+import { PALETTE, getActiveColorblindMode, getTeamColor } from '../../assets/palette.js';
 import { WAVE7_SIGNAGE_MOUNTS } from '../../assets/cityPropsWave7.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
@@ -417,7 +417,7 @@ function resolveTeamInfluenceTint(sim: RenderSimulationLike | null | undefined, 
     teams.length <= 2 &&
     (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
 
-  if (isTwoPlayerDistinct && teamId <= 1) {
+  if (getActiveColorblindMode() === 'normal' && isTwoPlayerDistinct && teamId <= 1) {
     const fc = getFactionColors(faction);
     return fc.glow || fc.primary || fc.secondary;
   }

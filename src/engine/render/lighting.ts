@@ -5,7 +5,7 @@
 
 import { TILE_SIZE, clamp, lerp, Mat4, Vec3 } from '../math.js';
 import { COMMON_LIGHTING_UBO_BINDING, COMMON_LIGHTING_UBO_FLOATS } from '../gl.js';
-import { PALETTE, getTeamColor, hexToRgb } from '../../assets/palette.js';
+import { PALETTE, getActiveColorblindMode, getTeamColor, hexToRgb } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import { getSceneKitById } from '../../game/map/sceneKits/index.js';
 import { INTRO_WAVE_PATH_MAX_POINTS, gradeIntroNight } from '../introTimeline.js';
@@ -332,12 +332,20 @@ export const lightingMethods = {
     const holder = this as {
       _teamColorSim?: unknown;
       _teamColorTeamsLen?: number;
+      _teamColorMode?: string;
       _teamColorByTeam?: Array<FactionColorSet | undefined>;
       _teamColorByKey?: Map<string, FactionColorSet>;
     };
-    if (holder._teamColorSim !== sim || holder._teamColorTeamsLen !== teams.length) {
+    // The colour-vision mode is part of the key, so switching it mid-match recolours the battlefield.
+    const colorMode = getActiveColorblindMode();
+    if (
+      holder._teamColorSim !== sim ||
+      holder._teamColorTeamsLen !== teams.length ||
+      holder._teamColorMode !== colorMode
+    ) {
       holder._teamColorSim = sim;
       holder._teamColorTeamsLen = teams.length;
+      holder._teamColorMode = colorMode;
       holder._teamColorByTeam = [];
       holder._teamColorByKey = new Map();
     }
@@ -352,7 +360,9 @@ export const lightingMethods = {
       (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
 
     let result: FactionColorSet;
-    if (isTwoPlayerDistinct && teamId <= 1) {
+    // Faction colours only in Standard mode: the colour-vision modes use their team presets, as the
+    // HUD and minimap do.
+    if (colorMode === 'normal' && isTwoPlayerDistinct && teamId <= 1) {
       result = getFactionColors(faction);
     } else {
       const tc = getTeamColor((typeof teamObj?.colorIndex === 'number' ? teamObj.colorIndex : undefined) ?? teamId);

@@ -947,10 +947,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .endgame-hero::after,
-  .endgame-title,
-  .stat-tile,
-  .gr::after {
+  :where(:root:not([data-reduced-motion='false'])) .endgame-hero::after,
+  :where(:root:not([data-reduced-motion='false'])) .endgame-title,
+  :where(:root:not([data-reduced-motion='false'])) .stat-tile,
+  :where(:root:not([data-reduced-motion='false'])) .gr::after {
     animation: none !important;
   }
 }
