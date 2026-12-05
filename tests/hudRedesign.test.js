@@ -51,3 +51,27 @@ test('the ribbon VTX rate returns to the income after storage stops being full (
   // Only HUDController writes the ribbon figure.
   assert.ok(!read('src', 'ui', 'hudV2.ts').includes("'ribbon-vtx-rate'"));
 });
+
+test('Settings offers only the simulation speeds applySettings keeps (#138)', () => {
+  const main = read('src', 'main.ts');
+  // applySettings keeps 2 and turns every other value into 1.
+  assert.match(main, /simSpeed: \(patch\.simSpeed \?\? settings\.simSpeed\) === 2 \? 2 : 1/);
+  const supported = new Set([1, 2]);
+  const offered = [...read('index.html').matchAll(/data-sim-speed="(\d+)"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(offered, [1, 2]);
+  for (const v of offered) assert.ok(supported.has(v), `${v}× is applied as ${v}×`);
+  // Each speed button starts with aria-pressed.
+  for (const m of read('index.html').matchAll(/<button[^>]*data-sim-speed="\d+"[^>]*>/g)) {
+    assert.match(m[0], /aria-pressed="(true|false)"/);
+  }
+});
+
+test('Settings has no unsaved-changes counter: changes apply and save live (#138)', () => {
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  assert.ok(!dialogs.includes('bumpSettingsDirty'), 'no counter that only counts up');
+  assert.ok(!dialogs.includes('UNSAVED CHANGE'));
+  // applySettings saves every change.
+  const main = read('src', 'main.ts');
+  const apply = main.slice(main.indexOf('const applySettings'), main.indexOf('const applySettings') + 6000);
+  assert.match(apply, /saveSettings\(\);/);
+});
