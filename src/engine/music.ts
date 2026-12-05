@@ -1014,7 +1014,7 @@ export const DISCOVERY_STINGERS: readonly DiscoveryStingerSpec[] = [
     id: 'geothermal-flare',
     title: 'Geothermal Flare Discovery',
     url: './assets/music/stingers/discover-geothermal-flare.mp3',
-    kitIds: ['geothermal_flare_station', 'refinery_flare_works', 'landfill_flare'],
+    kitIds: ['geothermal_flare_station', 'refinery_flare_works', 'landfill_flare_pit'],
   },
   {
     id: 'monorail-overpass',
@@ -1689,6 +1689,7 @@ export class MusicEngine {
 
   private _resolvePool(mode: MusicPoolMode = this.mode): string[] {
     const mapSlot = mode !== 'menu' ? SOUNDTRACK_CATALOG.maps[this.mapId] : undefined;
+    const factionSlot = mode === 'menu' && this.factionId ? SOUNDTRACK_CATALOG.factions[this.factionId] : undefined;
     if (mode === 'cataclysm') {
       const cat = this._fisherYatesShuffle(
         Object.values(TRACK_MAP)
@@ -1725,6 +1726,13 @@ export class MusicEngine {
             ? [mapSlot.beatless]
             : [mapSlot.ambient, mapSlot.beatless];
       for (const id of candidates) {
+        if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
+          preferredIds.push(id);
+        }
+      }
+    }
+    if (factionSlot) {
+      for (const id of [factionSlot.ambient, factionSlot.beatless]) {
         if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
           preferredIds.push(id);
         }
@@ -2345,6 +2353,13 @@ export class MusicEngine {
   }
 
   private _applyDeckVolumes(): void {
+    const stingerMuted = this.isEffectivelyMuted();
+    if (this._stingerEl) {
+      this._stingerEl.volume = stingerMuted ? 0 : Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.9));
+    }
+    if (this._introStingerEl && this._introStingerFadeTimer === null) {
+      this._introStingerEl.volume = stingerMuted ? 0 : Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.92));
+    }
     const targetVol = this._computeTargetMusicVolume();
     if (!this._fade.active) {
       const activeDeck = this._decks[this._activeIdx];

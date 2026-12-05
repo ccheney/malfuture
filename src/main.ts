@@ -581,6 +581,7 @@ async function main(): Promise<void> {
   let mpStatusAccum = 0;
   let lastCataclysmMusic = false;
   let lastYardHpRatio = 1.0;
+  let hadLocalYard = false;
   let defeatSequencePending = false;
   let currentReplaySpeed = 1;
   const getLocalTeam = (): number => sim?.localTeam ?? sim?.playerTeam ?? 0;
@@ -2314,6 +2315,7 @@ async function main(): Promise<void> {
     canvasCssDirty = true;
 
     lastYardHpRatio = 1.0;
+    hadLocalYard = false;
     accumulator = 0;
     autosaveAccum = 0;
     harvCycleIdx = 0;
@@ -5806,12 +5808,23 @@ async function main(): Promise<void> {
           case 'tow_hook':
             audio.playExpansionSfx?.(ev.kind, { wx, wz, faction: fac });
             break;
+          case 'sleeper_sprung':
+            audio.playExpansionSfx?.('sleeper_spring', { wx, wz, faction: fac });
+            break;
           case 'geovent_eruption':
             audio.playExpansionSfx?.('geotap_vent', { wx, wz, faction: fac });
             music.notifyCombat(1.5);
             break;
           case 'cryo_boil':
+          case 'cryo_flash_boil':
+          case 'cryo_sealed':
             audio.playExpansionSfx?.('cryo_hiss', { wx, wz, faction: fac });
+            break;
+          case 'cache_drop':
+            audio.playExpansionSfx?.('crate_alarm', { wx, wz, faction: fac });
+            break;
+          case 'salvage_scrapped':
+            audio.playExpansionSfx?.('market_trade', { wx, wz, faction: fac });
             break;
           case 'directive_activated':
           case 'doctrine_chosen':
@@ -6585,11 +6598,13 @@ async function main(): Promise<void> {
 
       // Track local Construction Yard damage for holo-comms glitches & voice alerts
       const localTeam = getLocalTeam();
-      const localFaction = sim.teams?.[localTeam]?.faction || 'ironbloom';
-      const yard = (sim.buildings || []).find(
-        (b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard'
-      );
+      const localFaction = (localTeam >= 0 ? sim.teams?.[localTeam]?.faction : undefined) || 'ironbloom';
+      const yard =
+        localTeam >= 0
+          ? (sim.buildings || []).find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard')
+          : undefined;
       if (yard && !sim.gameOver) {
+        hadLocalYard = true;
         const maxHp = Math.max(1, yard.maxHp || BUILDINGS.yard?.hp || 2000);
         const hpRatio = clamp(yard.hp / maxHp, 0, 1);
         if (hpRatio < lastYardHpRatio - 0.005) {
@@ -6606,6 +6621,11 @@ async function main(): Promise<void> {
           holoComms.clearYardDamage();
         }
         lastYardHpRatio = hpRatio;
+      } else if (hadLocalYard && localTeam >= 0 && !sim.gameOver) {
+        hadLocalYard = false;
+        lastYardHpRatio = 0;
+        holoComms.notifyYardDamage(0, { faction: localFaction });
+        audio.playAnnouncement?.('yard_lost', localFaction);
       }
     }
     if (netSession.isOnline()) {

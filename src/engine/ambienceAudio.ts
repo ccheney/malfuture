@@ -953,7 +953,7 @@ export class AmbienceAudioEngine {
 
   unlock(externalCtx: AudioContext | null = null, output: AmbienceOutputOptions = {}): boolean {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted') {
         this.ctx.resume?.().catch(() => {});
       }
       return true;
@@ -992,7 +992,7 @@ export class AmbienceAudioEngine {
     // Files load per map, on first use (see update), not all at once here.
     this._initSlots();
 
-    if (ctx.state === 'suspended') {
+    if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
       ctx.resume?.().catch(() => {});
     }
     return true;

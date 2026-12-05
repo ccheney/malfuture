@@ -735,8 +735,9 @@ export const entityPassMethods = {
         rx = moving ? Math.sin(walkPhase) * 0.45 : 0;
       } else if (role === 'legR') {
         rx = moving ? -Math.sin(walkPhase) * 0.45 : 0;
-      } else if (role === 'rotor') {
-        ry = time * 18.0;
+      } else if (role.startsWith('rotor')) {
+        const dir = role === 'rotorR' || role === 'rotor1' || role === 'rotor2' ? -1 : 1;
+        ry = time * 18.0 * dir;
       } else if (role === 'ring') {
         ry = -time * 2.6;
         rx = Math.sin(time * 2.0 + numVal(entity.id, 0)) * 0.22;

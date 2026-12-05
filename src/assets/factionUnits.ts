@@ -1790,11 +1790,11 @@ export function buildFactionUnits({
       barrel.addBox(bx, 0.08, 0.82, 0.05, 0.04, 1.44, MAT.cyanGlow);
       barrel.addBox(bx, -0.08, 0.82, 0.05, 0.04, 1.44, MAT.cyanSoft);
     }
-    barrel.addBox(0, 0, 0.26, 0.36, 0.18, 0.2, MAT.obsidian);
+    barrel.addBox(0, 0, 0.26, 0.38, 0.18, 0.2, MAT.obsidian);
     barrel.addBox(0, 0, 0.94, 0.34, 0.16, 0.1, MAT.faction1);
 
-    // Floating energy ring encircling the rail breech
-    const ringPivot: Vec3Tuple = [0, 0.9, 0.22];
+    // Floating energy ring encircling the rail breech (turret-local pivot)
+    const ringPivot: Vec3Tuple = [0, 0.28, 0.38];
     const ring = new MeshBuilder();
     addHoloRing(ring, 0.44, 8, 0.22, 0.06, 0.05, MAT.cyanGlow, 0.22, 0);
 
@@ -1809,7 +1809,7 @@ export function buildFactionUnits({
         body: makePart(body),
         turret: makePart(turret, turretPivot),
         barrel: makePart(barrel, barrelPivot, 'turret'),
-        ring: makePart(ring, ringPivot),
+        ring: makePart(ring, ringPivot, 'turret'),
         crystal: makePart(crystal, crystalPivot),
       },
       { radius: 0.88, faction: 'glassbone' }

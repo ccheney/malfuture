@@ -1039,7 +1039,10 @@ export function enhanceBuildingsForWave4Scale(
       if (!model || !model.parts || !model.parts.body || !model.parts.body.mesh) continue;
       const oldDims = OLD_BUILDING_FOOTPRINTS[id];
       const def = (BUILDINGS as Record<string, { w?: number; h?: number } | undefined>)[id];
-      if (!oldDims || !def) continue;
+      if (!oldDims || !def) {
+        if (!model.bounds) model.bounds = computeModelBounds(model.parts);
+        continue;
+      }
 
       const [oldW, oldH] = oldDims;
       const newW = def.w || oldW;
@@ -1072,7 +1075,10 @@ export function enhanceBuildingsForWave4Scale(
         continue;
       }
 
-      if (!needsScale && !isBastion2x2) continue;
+      if (!needsScale && !isBastion2x2) {
+        if (!model.bounds) model.bounds = computeModelBounds(model.parts);
+        continue;
+      }
 
       const limX = newW * TILE_SIZE * 0.49 - 0.02;
       const limZ = newH * TILE_SIZE * 0.49 - 0.02;

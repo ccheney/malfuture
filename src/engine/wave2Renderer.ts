@@ -2102,6 +2102,24 @@ export class Wave2Renderer {
       });
     }
 
+    // 6. Stealth Bio-Park centerpiece trees
+    const stealthParks = sim?.hazards?.stealthParks?.length
+      ? sim.hazards.stealthParks
+      : sim?.map?.stealthParks || sim?.stealthParks || [];
+    for (let i = 0; i < stealthParks.length; i++) {
+      const sp = stealthParks[i];
+      if (!sp) continue;
+      const sx = sp.x ?? sp.wx ?? ((sp.tx ?? 0) + 0.5) * TILE_SIZE;
+      const sz = sp.z ?? sp.wz ?? ((sp.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (!inBounds(sx, sz, 8.0) || !this._isExplored(sim, sx, sz)) continue;
+      const sy = sp.y ?? this._sampleHeight(sim, sx, sz);
+      pushItem('stealth_biopark_tree', sx, sy, sz, {
+        yaw: sp.yaw ?? (i * 1.9) % (Math.PI * 2),
+        emissiveBoost: 1.2,
+        entity: sp,
+      });
+    }
+
     return items;
   }
 
@@ -2120,10 +2138,14 @@ export class Wave2Renderer {
     let tx = 0,
       ty = 0,
       tz = 0;
+    let sx = 1,
+      sy = 1,
+      sz = 1;
     const entity = item.entity;
 
-    if (role === 'rotor') {
-      ry = time * 16.0;
+    if (role.startsWith('rotor')) {
+      const dir = role === 'rotorR' || role === 'rotor1' || role === 'rotor2' ? -1 : 1;
+      ry = time * 16.0 * dir;
     } else if (role === 'turbine') {
       ry = time * (entity?.suppressed || entity?.active !== false ? 6.4 : 2.2);
     } else if (role === 'ring') {
@@ -2131,6 +2153,15 @@ export class Wave2Renderer {
     } else if (role === 'ringInner') {
       ry = -time * 2.1;
       rx = Math.sin(time * 1.6) * 0.18;
+    } else if (role === 'crystal') {
+      ry = time * 1.6;
+      ty = Math.sin(time * 3.2 + (Number(entity?.id) || 0)) * 0.08;
+    } else if (role === 'beacon') {
+      ry = time * 3.2;
+      const p = 1.0 + 0.12 * Math.sin(time * 6.0);
+      sx = p;
+      sy = p;
+      sz = p;
     } else if (role === 'antenna') {
       const m = this.getUnitSecondaryMotion(entity, time);
       rx = m.antennaWhipX;
@@ -2143,11 +2174,24 @@ export class Wave2Renderer {
     }
 
     const [px, py, pz] = pivot;
-    if (px === 0 && py === 0 && pz === 0 && rx === 0 && ry === 0 && rz === 0 && tx === 0 && ty === 0 && tz === 0) {
+    if (
+      px === 0 &&
+      py === 0 &&
+      pz === 0 &&
+      rx === 0 &&
+      ry === 0 &&
+      rz === 0 &&
+      tx === 0 &&
+      ty === 0 &&
+      tz === 0 &&
+      sx === 1 &&
+      sy === 1 &&
+      sz === 1
+    ) {
       out.set(parentMat);
       return;
     }
-    Mat4.fromTRS(this._localPartMat, px + tx, py + ty, pz + tz, rx, ry, rz, 1, 1, 1);
+    Mat4.fromTRS(this._localPartMat, px + tx, py + ty, pz + tz, rx, ry, rz, sx, sy, sz);
     Mat4.multiply(out, parentMat, this._localPartMat);
   }
 

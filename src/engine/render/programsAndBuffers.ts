@@ -9,12 +9,8 @@ import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
 import { DISTRICT_STYLE_NEONS, PALETTE } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_LIGHT_EMITTERS, WAVE6_NON_SHADOW_PROPS } from '../../assets/cityPropsWave6.js';
-import {
-  WAVE7_CRASHED_HULK_PARTS,
-  WAVE7_LIGHT_EMITTERS,
-  WAVE7_NON_BUILDING_PROP_TYPES,
-  WAVE7_NON_SHADOW_PROPS,
-} from '../../assets/cityPropsWave7.js';
+import { NON_BUILDING_PROP_TYPES, isCityBuildingProp } from '../../assets/propClassification.js';
+import { WAVE7_LIGHT_EMITTERS, WAVE7_NON_SHADOW_PROPS } from '../../assets/cityPropsWave7.js';
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
@@ -1620,24 +1616,7 @@ export const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
 export const MAX_POINT_LIGHTS = 24;
 export const MAX_PARTICLES = 900;
 
-export const NON_BUILDING_PROP_TYPES = new Set<string>([
-  'streetLamp',
-  'parkedCar',
-  'cyberFence',
-  'treeCluster',
-  'bushMoss',
-  'sporeFern',
-  'rockCrag',
-  'acidIslet',
-  'cyberCrateCluster',
-  'pipeBridge',
-  ...WAVE7_NON_BUILDING_PROP_TYPES,
-  // The crashed ship's hulk parts are wreckage, not buildings (#66): no 1.2x scale, no building glow.
-  ...WAVE7_CRASHED_HULK_PARTS,
-]);
-
-export const isCityBuildingProp = (type: string | null | undefined): boolean =>
-  Boolean(type && !NON_BUILDING_PROP_TYPES.has(type));
+export { NON_BUILDING_PROP_TYPES, isCityBuildingProp };
 
 export const NON_SHADOW_PROP_TYPES = new Set<string>([
   'bushMoss',

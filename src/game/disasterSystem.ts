@@ -1734,18 +1734,21 @@ export class DisasterSystem {
       if (this._wreckSmokeTimer <= 0) {
         this._wreckSmokeTimer = 1.6;
         const h = this.crashedHulks[this._randInt(0, this.crashedHulks.length - 1)];
+        const fx = h.wx + this._randRange(-3.2, 3.2);
+        const fz = h.wz + this._randRange(-3.2, 3.2);
         this.sim.pushEffect({
           type: 'explosion',
           blastProfile: 'fuel_thermobaric',
-          x: h.wx + this._randRange(-3.2, 3.2),
+          x: fx,
           y: (h.wy ?? 0) + 0.9,
-          z: h.wz + this._randRange(-3.2, 3.2),
+          z: fz,
           radius: 1.8,
           big: false,
           shake: 0,
           life: 0.9,
           maxLife: 0.9,
         });
+        this._emitAudio('wreckage_fire', { x: fx, z: fz });
       }
     }
 

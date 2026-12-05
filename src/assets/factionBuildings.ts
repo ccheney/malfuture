@@ -865,7 +865,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
         mb.addBeveledBox(cx, y0 + 0.14, cz, alongX ? 0.68 : 0.92, 0.28, alongX ? 0.92 : 0.68, 0.04, FM.ironDark);
         mb.addBox(cx, y0 + wallHeight * 0.5 + 0.1, cz, wMain, wallHeight, dMain, M.gunmetal);
         mb.addBox(cx, y0 + wallHeight + 0.18, cz, alongX ? 0.68 : 0.8, 0.14, alongX ? 0.8 : 0.68, M.steel);
-        mb.addBox(cx, y0 + 0.34, cz, alongX ? 0.66 : 0.78, 0.1, alongX ? 0.78 : 0.66, M.faction1);
+        mb.addBox(cx, y0 + 0.34, cz, alongX ? 0.64 : 0.78, 0.1, alongX ? 0.78 : 0.64, M.faction1);
         out[key] = makePart(mb);
       }
       return out;
@@ -1483,7 +1483,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       const t = new MeshBuilder();
       t.addPrism(0, 0.22, -0.04, 3, 0.36, 0.62, 0.4, { ...FM.obsidian, aspectX: 1.05, aspectZ: 1.32 });
       t.addBox(0, 0.38, -0.1, 0.44, 0.1, 0.68, FM.chromeWhite);
-      t.addBox(0, 0.26, 0.36, 0.28, 0.09, 0.08, FM.holoCyan);
+      t.addBox(0, 0.35, 0.26, 0.22, 0.07, 0.08, FM.holoCyan);
       t.addBox(-0.38, 0.22, -0.08, 0.09, 0.22, 0.58, M.faction1);
       t.addBox(0.38, 0.22, -0.08, 0.09, 0.22, 0.58, M.faction1);
 
@@ -2298,7 +2298,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       const barrel = new MeshBuilder();
       for (const bx of [-0.18, 0.18]) {
         barrel.addPrism(bx, 0, 0.36, 5, 0.05, 0.1, 0.76, { ...FM.bioBone, axis: 'z' });
-        barrel.addBox(bx, 0.04, 0.56, 0.06, 0.06, 0.36, FM.acidGlow);
+        barrel.addBox(bx, 0.04, 0.54, 0.06, 0.06, 0.34, FM.acidGlow);
       }
       return makeModel(
         'turret',

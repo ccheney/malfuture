@@ -305,8 +305,8 @@ export function buildSettlementProps({ MeshBuilder, M, makePart, makeModel }: Mo
   // Lower tie beam (nuki) with warm amber trim
   shrineGate.addBox(0, 2.12, 0, 3.25, 0.18, 0.24, M.steel);
   shrineGate.addBox(0, 2.01, 0, 2.75, 0.06, 0.28, warmWin);
-  // Central plaque frame
-  shrineGate.addBox(0, 2.34, 0.08, 0.72, 0.28, 0.14, M.steel);
+  // Central plaque frame (kept clear of upper Torii crown beam cyan underside at y=2.42..2.48)
+  shrineGate.addBox(0, 2.31, 0.08, 0.72, 0.24, 0.14, M.steel);
   // Upper Torii crown beam (kasagi) with flared upturned ends & cyan neon underside
   shrineGate.addBox(0, 2.58, 0, 3.65, 0.22, 0.38, M.basalt);
   shrineGate.addBox(-1.95, 2.66, 0, 0.48, 0.18, 0.34, { ...M.basalt, rot: [0, 0, -0.26] });
