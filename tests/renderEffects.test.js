@@ -693,7 +693,6 @@ test('#95: Skyline (<=32, exempt from 70u), Street (<=1024), and Ground (decals 
     await import('../src/engine/render/signagePass.js');
   const { DECAL_ATLAS_SIZE, DECAL_ID, bakeGroundDecalMap, buildProceduralDecalAtlas, createGroundLayersState } =
     await import('../src/engine/render/groundLayers.js');
-  const { TERRAIN_CEL_FS } = await import('../src/engine/shaders.js');
 
   assert.equal(MAX_SKYLINE_QUADS, 32);
   assert.equal(MAX_STREET_QUADS, 1024);
@@ -789,10 +788,6 @@ test('#95: Skyline (<=32, exempt from 70u), Street (<=1024), and Ground (decals 
   assert.ok(
     stampedRoadIds.size >= 3,
     `Expected road paint decal IDs 10..15 stamped on map, got ${[...stampedRoadIds]}`
-  );
-  assert.ok(
-    TERRAIN_CEL_FS.includes('if (decalId == 3)'),
-    'Only hazard rings (3) add bloom glow; road text 10..15 stay sharp'
   );
 });
 

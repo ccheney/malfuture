@@ -1091,11 +1091,31 @@ test('Prompt API copy with nothing explored yet: fallback lines name only the ma
 // ============================================================================
 // #95 Road words and arrows: the decal frame in terrainCel.frag is a rotation, never a reflection
 // ============================================================================
+// Run a GLSL function from a shader source in JS: scalar maths, vec2/vec4 values as {x, y, z, w}.
+const GLSL_LIB = {
+  sin: Math.sin,
+  cos: Math.cos,
+  exp: Math.exp,
+  pow: Math.pow,
+  floor: Math.floor,
+  max: Math.max,
+  min: Math.min,
+  fract: (x) => x - Math.floor(x),
+  mod: (x, y) => x - y * Math.floor(x / y),
+  step: (edge, x) => (x < edge ? 0 : 1),
+  mix: (a, b, t) => a * (1 - t) + b * t,
+  clamp: (x, lo, hi) => Math.min(Math.max(x, lo), hi),
+  dot: (a, b) => a.x * b.x + a.y * b.y,
+  vec2: (x, y) => ({ x, y }),
+  vec4: (x, y, z, w) => ({ x, y, z, w }),
+};
 function glslScalarFn(source, name) {
-  const m = source.match(new RegExp(`float\\s+${name}\\s*\\(([^)]*)\\)\\s*\\{([\\s\\S]*?)\\n\\}`));
+  const m = source.match(new RegExp(`(?:float|vec2|vec4)\\s+${name}\\s*\\(([^)]*)\\)\\s*\\{([\\s\\S]*?)\\n\\}`));
   assert.ok(m, `GLSL function ${name} not found`);
   const params = m[1].split(',').map((p) => p.trim().split(/\s+/).pop());
-  return new Function(...params, `const { sin, cos } = Math;\n${m[2].replace(/\bfloat\s+/g, 'let ')}`);
+  const body = m[2].replace(/\b(?:float|int|vec2|vec4)\s+(?=\w+\s*=)/g, 'let ').replace(/(\d)\.(\d)/g, '$1.$2');
+  const fn = new Function('lib', ...params, `const { ${Object.keys(GLSL_LIB).join(', ')} } = lib;\n${body}`);
+  return (...args) => fn(GLSL_LIB, ...args);
 }
 
 test('road paint: the decal frame the shader uses reads a word left to right for a viewer facing its yaw (#95)', async () => {
@@ -1394,4 +1414,93 @@ test('crossing names: each bridge carries one name on its plate, its inspector c
     crossingPlates.some((p) => bridges.some((br) => bridgeDisplayName(sim.map.worldGraph, br.id) === p.placeName)),
     'some crossing plate names a bridge'
   );
+});
+
+// ============================================================================
+// Shader behaviour, run in JS from the shipped GLSL (#95, #96, #97)
+// ============================================================================
+test('ground decals: only hazard rings glow; painted road words and arrows stay matte (#95)', async () => {
+  const { TERRAIN_CEL_FS } = await import('../src/engine/shaders.js');
+  const glow = glslScalarFn(TERRAIN_CEL_FS, 'decalGlowWeight');
+  assert.ok(glow(3, 1, 0) > 0.1 && glow(3, 1, 1) > glow(3, 1, 0), 'a hazard ring glows, more at night');
+  for (let id = 0; id < 16; id++) {
+    if (id === 3) continue;
+    assert.equal(glow(id, 1, 1), 0, `decal ${id} adds no glow`);
+  }
+});
+
+test('signage shader: every atlas slot is its own tile, and animations stay inside it (#97)', async () => {
+  const { SIGNAGE_FS } = await import('../src/engine/shaders.js');
+  const { SIGNAGE_SLOTS, getAtlasSlotUv } = await import('../src/engine/htmlSignageAtlas.js');
+  const tileRect = glslScalarFn(SIGNAGE_FS, 'getSignageTileRect');
+  const marquee = glslScalarFn(SIGNAGE_FS, 'marqueeScrollU');
+  const wipe = glslScalarFn(SIGNAGE_FS, 'wipeBoostAt');
+  const flip = glslScalarFn(SIGNAGE_FS, 'flipCellAt');
+  const eps = 1e-6;
+  for (let i = 0; i < SIGNAGE_SLOTS.length; i++) {
+    const [u0, v0, u1, v1] = getAtlasSlotUv(i);
+    const rect = tileRect({ x: (u0 + u1) / 2, y: (v0 + v1) / 2 });
+    // The shader's tile holds the whole slot, and every point of the slot resolves to the same tile.
+    assert.ok(rect.x <= u0 + eps && rect.y <= v0 + eps, `slot ${i}: tile starts at or before the slot`);
+    assert.ok(rect.x + rect.z >= u1 - eps && rect.y + rect.w >= v1 - eps, `slot ${i}: tile ends at or after the slot`);
+    for (const [fx, fy] of [
+      [0.01, 0.01],
+      [0.99, 0.01],
+      [0.01, 0.99],
+      [0.99, 0.99],
+    ]) {
+      const r = tileRect({ x: u0 + (u1 - u0) * fx, y: v0 + (v1 - v0) * fy });
+      assert.deepEqual(r, rect, `slot ${i}: one tile across the slot`);
+    }
+    // No other slot overlaps this tile, so a scroll inside it never shows a neighbour.
+    for (let j = 0; j < SIGNAGE_SLOTS.length; j++) {
+      if (j === i) continue;
+      const [a0, b0, a1, b1] = getAtlasSlotUv(j);
+      const overlapX = Math.min(a1, rect.x + rect.z) - Math.max(a0, rect.x);
+      const overlapY = Math.min(b1, rect.y + rect.w) - Math.max(b0, rect.y);
+      assert.ok(overlapX <= eps || overlapY <= eps, `slot ${j} overlaps the tile of slot ${i}`);
+    }
+    // The marquee wraps inside the tile at every time.
+    let moved = false;
+    for (let t = 0; t < 40; t += 0.37) {
+      for (const fx of [0, 0.25, 0.5, 0.999]) {
+        const u = marquee(u0 + (u1 - u0) * fx, rect.x, rect.z, t, 0.4);
+        assert.ok(u >= rect.x - eps && u <= rect.x + rect.z + eps, `slot ${i}: marquee u ${u} left its tile at t=${t}`);
+        if (Math.abs(u - marquee(u0 + (u1 - u0) * fx, rect.x, rect.z, 0, 0.4)) > 1e-3) moved = true;
+      }
+    }
+    assert.ok(moved, `slot ${i}: the marquee scrolls`);
+  }
+  // The wipe is a band: bright at its position, dark half a tile away.
+  const t = 0.8;
+  const pos = (t * 0.45 + 0.2 * 0.73) % 1;
+  assert.ok(Math.abs(wipe(pos, t, 0.2) - 0.48) < 1e-9);
+  assert.ok(wipe((pos + 0.5) % 1, t, 0.2) < 0.01);
+  // The flipbook shows 4 cells in turn, 2.5 a second.
+  const cells = [];
+  for (let k = 0; k < 8; k++) cells.push(flip(k * 0.4 + 0.01, 0));
+  assert.deepEqual(cells, [0, 1, 2, 3, 0, 1, 2, 3]);
+});
+
+test('signage shader: a dead sign loses some of its letters, the same ones every frame (#96)', async () => {
+  const { SIGNAGE_FS } = await import('../src/engine/shaders.js');
+  const mask = glslScalarFn(SIGNAGE_FS, 'deadLetterMask');
+  for (const seed of [0.13, 0.57, 0.91]) {
+    let dark = 0;
+    let total = 0;
+    const shift = seed * 3.7;
+    for (let cy = 0; cy < 6; cy++) {
+      // Letter cell k spans x in [(k - shift) / 18, (k + 1 - shift) / 18).
+      for (let k = Math.ceil(shift); k < 18 + Math.floor(shift); k++) {
+        const m = mask({ x: (k - shift + 0.5) / 18, y: (cy + 0.5) / 6 }, seed);
+        assert.ok(m === 0.1 || m === 1, `mask is dark or lit, got ${m}`);
+        // Every point of one letter cell is the same.
+        assert.equal(mask({ x: (k - shift + 0.1) / 18, y: (cy + 0.9) / 6 }, seed), m);
+        assert.equal(mask({ x: (k - shift + 0.9) / 18, y: (cy + 0.1) / 6 }, seed), m);
+        if (m === 0.1) dark++;
+        total++;
+      }
+    }
+    assert.ok(dark / total > 0.2 && dark / total < 0.6, `seed ${seed}: ${dark} of ${total} letters dark`);
+  }
 });

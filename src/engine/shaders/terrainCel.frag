@@ -37,6 +37,11 @@ const float BAKED_NIGHT_GAIN = 0.5;
 // right (-cos yaw, sin yaw). Atlas u runs along the right and atlas v from the far (forward) edge to the
 // near edge, so a word reads left to right, top to bottom, for a viewer facing the decal's yaw, and an
 // arrow drawn pointing up the tile points forward. The frame is a rotation, never a reflection.
+// Only hazard rings (decal 3) glow; painted road words and arrows (10..15) stay matte.
+float decalGlowWeight(int decalId, float paint, float night) {
+  return decalId == 3 ? paint * (0.14 + night * 0.24) : 0.0;
+}
+
 float decalLocalX(float relX, float relZ, float yaw) {
   return -relX * cos(yaw) + relZ * sin(yaw);
 }
@@ -325,9 +330,7 @@ void main() {
       float inkW = atlasSample.g * dryMask * 0.52;
       landAlbedo = mix(landAlbedo, decalTint, paintW);
       landAlbedo = mix(landAlbedo, uInkColor * 1.25, inkW);
-      if (decalId == 3) {
-        decalGlow += decalTint * (atlasSample.r * dryMask * (0.14 + uWeatherNight * 0.24));
-      }
+      decalGlow += decalTint * decalGlowWeight(decalId, atlasSample.r * dryMask, uWeatherNight);
     }
   }
 
