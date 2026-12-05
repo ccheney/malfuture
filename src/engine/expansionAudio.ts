@@ -168,14 +168,14 @@ export const EXPANSION_VOICE_CUES: readonly string[] = [
 ];
 
 export const EXPANSION_VOICE_PRIORITIES: Record<string, number> = {
-  orbital_warning: 5,
-  enemy_relic: 4,
-  ion_storm: 4,
-  relic_detected: 3,
+  orbital_warning: 4,
+  enemy_relic: 3,
+  ion_storm: 3,
   relic_secured: 3,
-  bridge_destroyed: 3,
-  tech_captured: 2,
-  cache_recovered: 2,
+  relic_detected: 2,
+  bridge_destroyed: 2,
+  tech_captured: 1,
+  cache_recovered: 1,
 };
 
 export const EXPANSION_VOICE_COOLDOWNS: Record<string, number> = {

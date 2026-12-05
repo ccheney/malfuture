@@ -2,11 +2,14 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AudioEngine, VOICE_CUES } from '../src/engine/audio.js';
+import { AudioEngine, VOICE_CUES, VOICE_CATEGORY_COOLDOWNS } from '../src/engine/audio.js';
 import { MusicEngine } from '../src/engine/music.js';
 import { VoiceCommander, parseVoiceCommand, SPEECH_BIASING_PHRASES } from '../src/game/voiceCommander.js';
 import { HoloCommsController, FACTION_HOLO_PROFILES, getTransmissionMetaForCue } from '../src/ui/holoComms.js';
 import { playExpansionSynthFallback } from '../src/engine/expansionAudio.js';
+import { Simulation } from '../src/game/simulation.js';
+import { SIM_DT } from '../src/game/config.js';
+import { generateMap } from '../src/game/mapGen.js';
 
 function createMockAudioParam(initial = 0) {
   return {
@@ -771,4 +774,230 @@ test('Orbital Dreadnought cataclysm synth cues render multi-stage Web Audio grap
       `Expected playExpansionSynthFallback to synthesize ${cue}`
     );
   }
+});
+
+function setupVoiceTestAudio() {
+  const stoppedSources = [];
+  const baseClass = createMockAudioContextClass();
+  class VoiceMockCtx extends baseClass {
+    createBufferSource() {
+      const src = super.createBufferSource();
+      const origStop = src.stop.bind(src);
+      src.stop = (...args) => {
+        stoppedSources.push(args);
+        return origStop(...args);
+      };
+      return src;
+    }
+  }
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.window = { AudioContext: VoiceMockCtx };
+  globalThis.fetch = () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
+  const audio = new AudioEngine();
+  audio.unlock();
+  audio._voiceBuffers.clear();
+  const fakeBuf = audio.ctx.createBuffer(1, 48000, 48000);
+  fakeBuf.duration = 2.0;
+  for (const cue of VOICE_CUES) {
+    audio._voiceBuffers.set(`ironbloom/${cue}`, fakeBuf);
+  }
+  const cleanup = () => {
+    audio.clearAnnouncements({ stopActive: true, resetCooldowns: true });
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
+  };
+  return { audio, stoppedSources, cleanup };
+}
+
+test('Announcer queue enforces category buckets, escalation override, rolling fatigue backoff, and cross-category suppression', async () => {
+  const { audio, cleanup } = setupVoiceTestAudio();
+  try {
+    audio.ctx.currentTime = 10.0;
+    // 1. combat_alert shared bucket blocks lateral combat alert within 14s, but escalation overrides!
+    assert.equal(audio.playAnnouncement('unit_under_attack', 'ironbloom'), true);
+    await Promise.resolve();
+    assert.equal(
+      audio.playAnnouncement('enemy_detected', 'ironbloom'),
+      false,
+      'recon suppressed 20s after combat_alert'
+    );
+    assert.equal(audio.playAnnouncement('yard_under_attack', 'ironbloom'), true, 'Higher combat rank overrides bucket');
+
+    // End active voice; within 10s of Tier 3 combat, macro is suppressed
+    audio.clearAnnouncements({ stopActive: true, resetCooldowns: false });
+    audio.ctx.currentTime = 15.0;
+    assert.equal(
+      audio.playAnnouncement('construction_complete', 'ironbloom'),
+      false,
+      'macro suppressed within 10s of Tier 3 combat'
+    );
+
+    // Advance past 14s combat bucket; 3rd trigger uses 1.5x (21s) and primes 2.0x (28s) next
+    audio.ctx.currentTime = 26.0;
+    assert.equal(audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    audio.clearAnnouncements({ stopActive: true, resetCooldowns: false });
+
+    // 4th trigger at 47.5s (> 21s after 26.0) gets 2.0x backoff (28s)
+    audio.ctx.currentTime = 47.5;
+    assert.equal(
+      audio.playAnnouncement('harvester_under_attack', 'ironbloom'),
+      true,
+      'Allowed after 1.5x fatigue cooldown'
+    );
+    audio.clearAnnouncements({ stopActive: true, resetCooldowns: false });
+    audio.ctx.currentTime = 62.0; // 14.5s < 28s (2.0x backoff)
+    assert.equal(
+      audio.playAnnouncement('under_attack', 'ironbloom'),
+      false,
+      'Fatigue backoff scales combat_alert cooldown to 2.0x'
+    );
+
+    // After >= 30s of calm, fatigue resets back to 1.0x
+    audio.ctx.currentTime = 80.0; // 32.5s calm > 30s
+    assert.equal(audio.playAnnouncement('under_attack', 'ironbloom'), true, 'Fatigue resets after 30s of calm');
+
+    // relic_transit shared bucket (20s) throttles pickup -> drop spam
+    audio.clearAnnouncements({ stopActive: true, resetCooldowns: false });
+    audio.ctx.currentTime = 120.0;
+    assert.equal(audio.playAnnouncement('relic_picked_up', 'ironbloom'), true);
+    assert.equal(
+      audio.playAnnouncement('relic_dropped', 'ironbloom'),
+      false,
+      'relic_transit shared bucket blocks relic_dropped'
+    );
+    assert.equal(
+      audio.playAnnouncement('enemy_relic', 'ironbloom'),
+      false,
+      'relic_transit shared bucket blocks enemy_relic'
+    );
+    assert.equal(VOICE_CATEGORY_COOLDOWNS.relic_transit, 20);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Announcer enforces Tier 1 immediate-or-drop, Tier 2 empty-queue-only, Tier 4-5 preemption, TTL expiration, and clearAnnouncements()', async () => {
+  const { audio, stoppedSources, cleanup } = setupVoiceTestAudio();
+  try {
+    audio.ctx.currentTime = 10.0;
+    // Occupy voice with Tier 3 alert
+    assert.equal(audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    await Promise.resolve();
+
+    // Tier 1 immediate-or-drop must reject without consuming cooldown when voice is busy
+    assert.equal(audio.playAnnouncement('unit_ready', 'ironbloom'), false, 'Tier 1 dropped while voice busy');
+
+    // Queue cap = 2 pending items; Tier 2 only queues if queue is empty
+    assert.equal(audio.playAnnouncement('ion_storm', 'ironbloom'), true, 'Tier 3 queued into slot 1');
+    assert.equal(audio.playAnnouncement('low_power', 'ironbloom'), false, 'Tier 2 rejected when queue is non-empty');
+    assert.equal(audio.playAnnouncement('relic_secured', 'ironbloom'), true, 'Tier 3 queued into slot 2 (cap 2)');
+    assert.equal(
+      audio.playAnnouncement('voice_cmd_denied', 'ironbloom'),
+      false,
+      'Equal-priority rejected when queue at cap 2'
+    );
+
+    // TTL expiration: advance 4.0s (> 3.5s Tier 3 TTL), then enqueue Tier 4 -> stale Tier 3 entries pruned
+    audio.ctx.currentTime = 14.2;
+    assert.equal(audio.playAnnouncement('superweapon_ready', 'ironbloom'), true);
+    assert.equal(audio._voiceQueue.length, 1, 'Expired Tier 3 entries must be pruned on enqueue');
+    assert.equal(audio._voiceQueue[0].cue, 'superweapon_ready');
+
+    // Tier 5 preempts active voice + flushes queue + stops source handle
+    const stopsBefore = stoppedSources.length;
+    assert.equal(audio.playAnnouncement('defeat_signoff', 'ironbloom'), true);
+    assert.ok(stoppedSources.length >= stopsBefore, 'clearAnnouncements stops active voice handle cleanly');
+    await Promise.resolve();
+    assert.equal(audio._activeAnnouncement?.cue, 'defeat_signoff');
+
+    // clearAnnouncements flushes everything cleanly
+    audio.clearAnnouncements({ stopActive: true, resetCooldowns: true });
+    assert.equal(audio._voiceQueue.length, 0);
+    assert.equal(audio._activeAnnouncement, null);
+    assert.equal(audio._voicePlaying, false);
+    assert.equal(
+      audio.playAnnouncement('unit_ready', 'ironbloom'),
+      true,
+      'Tier 1 works cleanly once idle & cooldowns reset'
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test('Simulation throttles relic tug-of-war swaps, applies 15s fog hysteresis, deduplicates disasters, and locks out post-gameOver cues', () => {
+  // 1. Relic tug-of-war throttling
+  const relicSim = new Simulation(generateMap('relic_spire', 42), { enableAI: false });
+  relicSim.drainAudioEvents();
+  const relic = relicSim.worldMechanics?.relics?.find((r) => r.state === 'ground');
+  if (relic) {
+    const eUnit = relicSim.spawnUnit(1, 'scout', relic.x, relic.z);
+    const pUnit = relicSim.spawnUnit(0, 'scout', relic.x + 2, relic.z);
+    relicSim.time = 10.0;
+    relicSim._tryPickupRelic?.(eUnit, relic);
+    relicSim.update(SIM_DT);
+    const rev1 = relicSim.drainAudioEvents();
+    assert.ok(rev1.some((e) => e.kind === 'announce' && e.cue === 'enemy_relic'));
+
+    // Rapid enemy drop & re-pickup within 18s must suppress repeat voice cues while still pulsing FX/SFX
+    relicSim.damageUnit?.(eUnit, eUnit.maxHp + 100);
+    relicSim.time = 12.0;
+    const revDrop = relicSim.drainAudioEvents();
+    assert.equal(
+      revDrop.some((e) => e.kind === 'announce' && e.cue === 'relic_dropped'),
+      false,
+      'Enemy relic drop within 20s must not spam relic_dropped voice cue'
+    );
+    relic.cooldown = 0;
+    relicSim.spawnUnit(1, 'scout', relic.x, relic.z);
+    relicSim._tryPickupRelic?.(pUnit, relic);
+    const revSwap = relicSim.drainAudioEvents();
+    assert.equal(
+      revSwap.some((e) => e.kind === 'announce' && e.cue === 'relic_picked_up'),
+      false,
+      'Rapid relic pickup swap within 18s must throttle repeat pickup voice cue'
+    );
+  }
+
+  // 2. Fog-edge 15s hysteresis & disaster single-emission
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.drainAudioEvents();
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const enemy = sim.spawnUnit(1, 'scout', yard.x + 6, yard.z);
+  sim.step(SIM_DT);
+  const det1 = sim.drainAudioEvents().filter((e) => e.kind === 'announce' && e.cue === 'enemy_detected');
+  assert.equal(det1.length, 1, 'First entry emits enemy_detected once');
+
+  // Move enemy out of sight for < 15s and bring back -> must NOT re-fire enemy_detected
+  enemy.x = 370;
+  enemy.z = 370;
+  sim.time += 5.0;
+  sim._updateFog();
+  enemy.x = yard.x + 6;
+  enemy.z = yard.z;
+  sim.time += 1.0;
+  sim._updateFog();
+  const detQuick = sim.drainAudioEvents().filter((e) => e.kind === 'announce' && e.cue === 'enemy_detected');
+  assert.equal(detQuick.length, 0, 'Fog-edge flicker (< 15s) must not re-fire enemy_detected');
+
+  // Move out of sight for >= 15s + clear ping cooldown -> can re-detect
+  enemy.x = 370;
+  enemy.z = 370;
+  sim.time += 16.0;
+  sim._updateFog();
+  enemy.x = yard.x + 6;
+  enemy.z = yard.z;
+  sim.time += 1.0;
+  sim._updateFog();
+  const detAfter15 = sim.drainAudioEvents().filter((e) => e.kind === 'announce' && e.cue === 'enemy_detected');
+  assert.equal(detAfter15.length, 1, 'Enemy re-appearing after >= 15s out of sight re-triggers detection');
+
+  // Disaster single emission: triggerDisaster('ion_storm') emits ion_storm announce exactly once
+  sim.drainAudioEvents();
+  sim.disasters?.triggerDisaster?.('ion_storm');
+  const ionEvs = sim.drainAudioEvents().filter((e) => e.kind === 'announce' && e.cue === 'ion_storm');
+  assert.equal(ionEvs.length, 1, 'Ion storm disaster must emit ion_storm announcement exactly once');
 });

@@ -660,6 +660,7 @@ export const economyMethods = {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
     const now = this.time;
     const dedupRadius = kind === 'enemy' ? 24 : 20;
+    const isRelicMilestone = cue === 'relic_secured' || cue === 'enemy_relic_socketed' || cue === 'relic_stolen';
     const dedupCooldown =
       kind === 'enemy'
         ? 14.0
@@ -671,7 +672,9 @@ export const economyMethods = {
               ? 16.0
               : kind === 'superweapon'
                 ? 10.0
-                : 5.0;
+                : kind === 'relic' && !isRelicMilestone
+                  ? 12.0
+                  : 5.0;
 
     // Prune stale history records (> 45s old)
     for (let i = this._alertPingRecords.length - 1; i >= 0; i--) {
@@ -680,7 +683,8 @@ export const economyMethods = {
       }
     }
 
-    // Deduplicate same kind within spatial+temporal window, and suppress unit_attack near recent base attack
+    // Deduplicate same kind within spatial+temporal window, suppress unit_attack near recent base attack,
+    // and suppress enemy_detected pings inside active combat zones
     for (let i = 0; i < this._alertPingRecords.length; i++) {
       const r = this._alertPingRecords[i];
       const d = Math.hypot(r.x - x, r.z - z);
@@ -688,6 +692,9 @@ export const economyMethods = {
         return null;
       }
       if (kind === 'unit_attack' && r.kind === 'attack' && d <= 16.0 && now - r.time < 12.0) {
+        return null;
+      }
+      if (kind === 'enemy' && (r.kind === 'attack' || r.kind === 'unit_attack') && d <= 24.0 && now - r.time < 20.0) {
         return null;
       }
     }

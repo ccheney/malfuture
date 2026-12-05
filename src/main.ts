@@ -3692,6 +3692,19 @@ async function main(): Promise<void> {
     path_blocked: '⚠ HARVESTER / SALVAGER PATH BLOCKED — CLEAR OBSTRUCTION OR BUILD A GATE — [B] JUMP',
   };
 
+  const VIEWPORT_SUPPRESSIBLE_CUES = new Set(['enemy_detected', 'unit_under_attack', 'relic_dropped']);
+  const isWorldPosInViewport = (wx: unknown, wz: unknown): boolean => {
+    if (typeof wx !== 'number' || typeof wz !== 'number' || !Number.isFinite(wx) || !Number.isFinite(wz)) {
+      return false;
+    }
+    const vw = gameCanvas?.clientWidth || window.innerWidth || 0;
+    const vh = gameCanvas?.clientHeight || window.innerHeight || 0;
+    if (vw <= 0 || vh <= 0) return false;
+    const proj = camera.worldToScreen(wx, 0, wz, vw, vh);
+    if (!proj || !proj.visible) return false;
+    return proj.x >= vw * 0.1 && proj.x <= vw * 0.9 && proj.y >= vh * 0.1 && proj.y <= vh * 0.9;
+  };
+
   const dispatchAudioCues = () => {
     if (!sim) return;
     const localTeam = getLocalTeam();
@@ -3713,8 +3726,11 @@ async function main(): Promise<void> {
           case 'announce': {
             if (ev.cue === 'path_blocked') {
               audio.playAlert?.(fac);
-            } else if (ev.cue) {
-              audio.playAnnouncement?.(ev.cue, fac);
+            } else if (ev.cue && !sim.gameOver) {
+              const suppressVoice = VIEWPORT_SUPPRESSIBLE_CUES.has(ev.cue) && isWorldPosInViewport(wx, wz);
+              if (!suppressVoice) {
+                audio.playAnnouncement?.(ev.cue, fac);
+              }
             }
             if (ev.pingKind) {
               audio.playRadarPing?.(ev.pingKind, fac);
@@ -4466,7 +4482,7 @@ async function main(): Promise<void> {
       const yard = (sim.buildings || []).find(
         (b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard'
       );
-      if (yard) {
+      if (yard && !sim.gameOver) {
         const maxHp = Math.max(1, yard.maxHp || BUILDINGS.yard?.hp || 2000);
         const hpRatio = clamp(yard.hp / maxHp, 0, 1);
         if (hpRatio < lastYardHpRatio - 0.005) {
@@ -4546,6 +4562,7 @@ async function main(): Promise<void> {
         syncWebMcp();
         syncWakeLockWanted();
         if (!replayManager.playback) {
+          audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
           audio.playAnnouncement?.(isVictory ? 'victory_signoff' : 'defeat_signoff', localFaction);
         }
         dialogs.openEndgame(endgamePayload);
@@ -4575,7 +4592,7 @@ async function main(): Promise<void> {
 
       if (!isVictory && !replayManager.playback) {
         defeatSequencePending = true;
-        audio.playAnnouncement?.('yard_lost', localFaction);
+        audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.06 });
         holoComms.playSignalLossDefeat({
           faction: localFaction,
           durationMs: 2200,

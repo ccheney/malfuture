@@ -145,6 +145,7 @@ export interface SimUnitState extends UnitState {
   _deadHandled?: boolean;
   _pendingGarrisonId?: number | string;
   wasVisibleToLocal?: boolean;
+  lastSeenLocalTime?: number;
   _blockedSec?: number;
   _blockedRepathAt?: number;
   _blockedGridVer?: number;
@@ -192,6 +193,7 @@ export interface SimBuildingState extends BuildingState {
   _deployHpRatio?: number;
   _deadHandled?: boolean;
   wasVisibleToLocal?: boolean;
+  lastSeenLocalTime?: number;
   _infSources?: InfluenceSource[];
   _infTick?: number;
   _infVer?: number;

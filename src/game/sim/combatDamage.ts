@@ -373,7 +373,13 @@ export const combatDamageMethods = {
     if (building.team === lt) {
       this.pushAlert('attack', 'BASE UNDER ATTACK!', building.x, building.z, lt);
       if (this._simInitialized) {
-        this.pushAlertPing('attack', building.x, building.z, 'BASE UNDER ATTACK', 'under_attack');
+        this.pushAlertPing(
+          'attack',
+          building.x,
+          building.z,
+          'BASE UNDER ATTACK',
+          building.type === 'yard' ? null : 'under_attack'
+        );
       }
     }
     if (building.hp <= 0) {

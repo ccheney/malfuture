@@ -251,27 +251,37 @@ test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and
   );
   assert.ok(sim.getLatestAlertPing(), 'getLatestAlertPing() must return latest alert');
 
-  // Building damage -> under_attack ping + announce event
+  // Yard damage -> attack ping without duplicate under_attack voice cue (yard_under_attack owns Yard speech)
   sim.damageBuilding(yard, 40);
-  const evs2 = sim.drainAudioEvents();
+  const evsYard = sim.drainAudioEvents();
   assert.ok(
     sim.alertPings.some((p) => p.kind === 'attack'),
-    'Base damage must push attack radar alert ping'
+    'Yard damage must push attack radar alert ping'
   );
-  assert.ok(
-    evs2.some((e) => e.kind === 'announce' && e.cue === 'under_attack'),
-    'Must emit under_attack voice cue'
+  assert.equal(
+    evsYard.some((e) => e.kind === 'announce' && e.cue === 'under_attack'),
+    false,
+    'Yard damage must NOT duplicate generic under_attack voice cue'
   );
 
   // Low power -> low_power announce
   const sw = sim.map.spawns[0];
   sim.placeBuilding(0, 'factory', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
+  const techBld = sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
   sim.step(SIM_DT);
   const evs3 = sim.drainAudioEvents();
   assert.ok(
     evs3.some((e) => e.kind === 'announce' && e.cue === 'low_power'),
     'Power deficit must emit low_power voice cue'
+  );
+
+  // Non-yard building damage -> attack ping + under_attack announce event (far enough from previous attack ping)
+  sim.time += 16;
+  sim.damageBuilding(techBld, 40);
+  const evs2 = sim.drainAudioEvents();
+  assert.ok(
+    evs2.some((e) => e.kind === 'announce' && e.cue === 'under_attack'),
+    'Non-yard building damage must emit under_attack voice cue'
   );
 
   // Silos full -> silos_full announce

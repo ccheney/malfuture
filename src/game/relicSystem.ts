@@ -29,6 +29,8 @@ export interface RelicEntry {
   revealAt: number;
   phase: number;
   source: string;
+  lastAlertTime?: number;
+  lastCarrierTeam?: number;
 }
 
 export interface AscendanceState {
@@ -104,14 +106,27 @@ export interface RelicSimLike extends Omit<SimulationLike, 'map'> {
   _emitAudioEvent?: (ev: Record<string, unknown>) => void;
   pushEffect?: (effect: Record<string, unknown>) => void;
   pushAlert?: (kind: string, message: string, x: number, z: number, team: number) => void;
-  pushAlertPing?: (kind: string, x: number, z: number, label: string, sound?: string) => void;
+  pushAlertPing?: (kind: string, x: number, z: number, label: string, sound?: string | null) => void;
   damageUnit?: (unit: UnitState, dmg: number, source: unknown, opts?: Record<string, unknown>) => void;
   spawnUnit?: (team: number, type: string, x: number, z: number, yaw?: number) => unknown;
   canPlaceBuilding?: (team: number, type: string, tx: number, tz: number, opts?: Record<string, unknown>) => boolean;
   placeBuilding?: (team: number, type: string, tx: number, tz: number, opts?: Record<string, unknown>) => unknown;
 }
 
-type RelicNetRow = [number, number, number, number, number | null, number, number | null, number, number, number];
+type RelicNetRow = [
+  number,
+  number,
+  number,
+  number,
+  number | null,
+  number,
+  number | null,
+  number,
+  number,
+  number,
+  number?,
+  number?,
+];
 
 const APEX_PROTOCOL_SPECS: Record<string, { name: string; summary: string; effects: string[] }> = {
   ironbloom: {
@@ -375,6 +390,8 @@ export class RelicSystem {
       revealAt,
       phase: ((this.nextRelicId - 1) * 1.17) % (Math.PI * 2),
       source: opts.source || 'spawn',
+      lastAlertTime: -999,
+      lastCarrierTeam: -1,
     };
     this.relics.push(relic);
     if (relic.exposed && sim?._simInitialized) {
@@ -460,12 +477,16 @@ export class RelicSystem {
     {
       const lt = this.sim?.localTeam ?? 0;
       const isEnemy = this.sim?.isEnemyTeam ? this.sim.isEnemyTeam(lt, unit.team) : unit.team !== lt;
+      const now = this.sim?.time ?? 0;
+      const canVoice = now - (bestRelic.lastAlertTime ?? -999) >= 18.0;
+      bestRelic.lastCarrierTeam = unit.team;
+      if (canVoice) bestRelic.lastAlertTime = now;
       this.sim?.pushAlertPing?.(
         'relic',
         unit.x,
         unit.z,
         isEnemy ? 'ENEMY SEIZED SINGULARITY CORE' : 'SINGULARITY CORE RECOVERED',
-        isEnemy ? 'enemy_relic' : 'relic_picked_up'
+        canVoice ? (isEnemy ? 'enemy_relic' : 'relic_picked_up') : null
       );
     }
     return bestRelic;
@@ -503,7 +524,20 @@ export class RelicSystem {
     this._triggerDropShockwave(relic.x, relic.y, relic.z, prevTeam, unitId);
     this._emitPopup('CORE DROPPED!', relic.x, relic.z, prevTeam >= 0 ? prevTeam : 0, '#ff9c38');
     this._emitAudio('relic_dropped', { x: relic.x, z: relic.z, reason, relicId: relic.id });
-    this.sim?.pushAlertPing?.('relic', relic.x, relic.z, 'SINGULARITY CORE DROPPED', 'relic_dropped');
+    {
+      const lt = this.sim?.localTeam ?? 0;
+      const isLocalOrAlly = prevTeam >= 0 && (prevTeam === lt || Boolean(this.sim?.isAllyTeam?.(lt, prevTeam)));
+      const now = this.sim?.time ?? 0;
+      const canVoice = isLocalOrAlly || now - (relic.lastAlertTime ?? -999) >= 20.0;
+      if (canVoice) relic.lastAlertTime = now;
+      this.sim?.pushAlertPing?.(
+        'relic',
+        relic.x,
+        relic.z,
+        'SINGULARITY CORE DROPPED',
+        canVoice ? 'relic_dropped' : null
+      );
+    }
     return relic;
   }
 
@@ -1234,6 +1268,8 @@ export class RelicSystem {
         r.socketTeam,
         r.exposed ? 1 : 0,
         r1(r.cooldown),
+        r.lastAlertTime !== undefined && r.lastAlertTime > -900 ? r1(r.lastAlertTime) : -999,
+        r.lastCarrierTeam ?? -1,
       ]),
       ascendance: this.ascendance.active
         ? ([
@@ -1279,6 +1315,8 @@ export class RelicSystem {
           revealAt: RELIC_REVEAL_TIME,
           phase: 0,
           source: 'net',
+          lastAlertTime: typeof row[10] === 'number' ? row[10] : -999,
+          lastCarrierTeam: typeof row[11] === 'number' ? row[11] : -1,
         };
         r.x = row[1];
         r.y = row[2];
@@ -1289,6 +1327,8 @@ export class RelicSystem {
         r.socketTeam = row[7];
         r.exposed = Boolean(row[8]);
         r.cooldown = row[9] || 0;
+        if (typeof row[10] === 'number') r.lastAlertTime = row[10];
+        if (typeof row[11] === 'number') r.lastCarrierTeam = row[11];
         next.push(r);
       }
       this.relics = next;
