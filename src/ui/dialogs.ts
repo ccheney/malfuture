@@ -358,6 +358,38 @@ const URBAN_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.urbanDensity || [])
 
 const WATER_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.waterLevel || []).map((w) => [w.id, w.label]));
 
+/**
+ * Fills a lobby roster identity cell (swatch, slot number, title, sub-label) using text nodes only.
+ * The title can carry a peer-supplied callsign, so it must never be parsed as markup.
+ */
+export function fillLobbySlotIdentity(
+  idCell: HTMLElement,
+  index: number,
+  tc: { primaryHex: string; glowHex: string; name: string },
+  titleText: string,
+  subText: string
+): void {
+  const doc = idCell.ownerDocument || document;
+  const swatch = doc.createElement('span');
+  swatch.className = 'lobby-slot-swatch';
+  swatch.style.setProperty('--slot-color', tc.primaryHex);
+  swatch.style.setProperty('--slot-glow', tc.glowHex);
+  swatch.title = tc.name;
+  const num = doc.createElement('span');
+  num.textContent = String(index + 1);
+  swatch.appendChild(num);
+  const labels = doc.createElement('div');
+  labels.className = 'lobby-slot-labels';
+  const title = doc.createElement('span');
+  title.className = 'lobby-slot-title';
+  title.textContent = String(titleText ?? '');
+  const sub = doc.createElement('span');
+  sub.className = 'lobby-slot-sub';
+  sub.textContent = String(subText ?? '');
+  labels.append(title, sub);
+  idCell.replaceChildren(swatch, labels);
+}
+
 function parseSeedValue(raw: unknown): number {
   const s = String(raw ?? '').trim();
   if (!s) return 1337;
@@ -2523,15 +2555,13 @@ export class DialogsController {
       // Column 1: Slot identity + Team color swatch
       const idCell = document.createElement('div');
       idCell.className = 'lobby-slot-identity';
-      idCell.innerHTML = `
-        <span class="lobby-slot-swatch" style="--slot-color:${tc.primaryHex};--slot-glow:${tc.glowHex}" title="${tc.name}">
-          <span>${i + 1}</span>
-        </span>
-        <div class="lobby-slot-labels">
-          <span class="lobby-slot-title">${slot.isHuman ? 'You (Commander)' : `AI Commander ${i + 1}`}</span>
-          <span class="lobby-slot-sub">${slot.isHuman ? 'Local Player' : tc.name}</span>
-        </div>
-      `;
+      fillLobbySlotIdentity(
+        idCell,
+        i,
+        tc,
+        slot.isHuman ? 'You (Commander)' : `AI Commander ${i + 1}`,
+        slot.isHuman ? 'Local Player' : tc.name
+      );
 
       // Column 2: Faction selector
       const factionSel = document.createElement('select');
@@ -2682,15 +2712,8 @@ export class DialogsController {
           : slotType === 'closed'
             ? 'DISABLED'
             : tc.name.toUpperCase();
-      idCell.innerHTML = `
-        <span class="lobby-slot-swatch" style="--slot-color:${tc.primaryHex};--slot-glow:${tc.glowHex}" title="${tc.name}">
-          <span>${i + 1}</span>
-        </span>
-        <div class="lobby-slot-labels">
-          <span class="lobby-slot-title">${titleText}</span>
-          <span class="lobby-slot-sub">${subText}</span>
-        </div>
-      `;
+      // Peer callsigns are untrusted: the identity cell is built from text nodes, never markup.
+      fillLobbySlotIdentity(idCell, i, tc, titleText, subText);
 
       // Column 2: Faction selector (editable for own slot, or Host editing AI slots)
       let factionCell: HTMLSelectElement | HTMLDivElement;
@@ -3079,18 +3102,36 @@ export class DialogsController {
         ['Urban', URBAN_LABELS[urbanDensity] || 'Standard'],
         ['Layout', isProc ? WATER_LABELS[waterLevel] || waterLevel : titleCase(layout)],
       ];
-      this.lobbyPreviewSpecs.innerHTML = specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+      // Map settings can arrive from a peer host: build the spec list from text nodes.
+      this.lobbyPreviewSpecs.replaceChildren(
+        ...specs.map(([k, v]) => {
+          const row = document.createElement('div');
+          const dt = document.createElement('dt');
+          dt.textContent = String(k ?? '');
+          const dd = document.createElement('dd');
+          dd.textContent = String(v ?? '');
+          row.append(dt, dd);
+          return row;
+        })
+      );
     }
 
     const activeSlots = this.lobbyState.slots.slice(0, playerCount);
     if (this.lobbySpawnLegend) {
-      this.lobbySpawnLegend.innerHTML = activeSlots
-        .map((s, idx) => {
+      this.lobbySpawnLegend.replaceChildren(
+        ...activeSlots.map((s, idx) => {
           const tc = getTeamColor(s.colorIndex);
           const fShort = s.faction === 'random' ? 'RND' : FACTIONS[s.faction]?.shortName?.slice(0, 3) || 'CMD';
-          return `<span class="spawn-leg-pill" title="Slot ${idx + 1} · Team ${s.allianceTeam}"><i style="background:${tc.primaryHex}"></i>${idx + 1}:${fShort}·T${s.allianceTeam}</span>`;
+          const alliance = Number.isInteger(s.allianceTeam) ? s.allianceTeam : idx + 1;
+          const pill = document.createElement('span');
+          pill.className = 'spawn-leg-pill';
+          pill.title = `Slot ${idx + 1} · Team ${alliance}`;
+          const dot = document.createElement('i');
+          dot.style.background = tc.primaryHex;
+          pill.append(dot, `${idx + 1}:${fShort}·T${alliance}`);
+          return pill;
         })
-        .join('');
+      );
     }
 
     // Draw fast previewOnly map onto #lobby-map-preview

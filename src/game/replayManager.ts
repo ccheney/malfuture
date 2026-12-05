@@ -4,7 +4,7 @@
  * Pure ES module with zero runtime npm dependencies.
  */
 
-import { MAPS, SIM_DT } from './config.js';
+import { FACTIONS, MAPS, SIM_DT } from './config.js';
 import { gzipString, gunzipToString, isGzipBytes } from './storageWorker.js';
 import { MAPGEN_VERSION, type SimulationLike } from './types.js';
 import { versionMismatchError } from './versionRefusal.js';
@@ -225,6 +225,11 @@ export function buildDefaultReplayTitle(teams: Array<{ name?: unknown }>, mapId:
   return `${names[0]}, ${names[1]} +${names.length - 2} — ${mapName}`;
 }
 
+/** Replay files are untrusted: only known faction ids survive normalization. */
+function normalizeFactionId(raw: unknown, fallback = 'ironbloom'): string {
+  return typeof raw === 'string' && Object.hasOwn(FACTIONS, raw) ? raw : fallback;
+}
+
 function normalizeTeamMeta(raw: Record<string, unknown> | undefined, idx: number): ReplayTeamMeta {
   const t = raw && typeof raw === 'object' ? raw : {};
   const id = Number.isInteger(t.id) ? (t.id as number) : idx;
@@ -234,7 +239,7 @@ function normalizeTeamMeta(raw: Record<string, unknown> | undefined, idx: number
     ...t,
     id,
     name: sanitizeReplayText(t.name, 28, fallbackName),
-    faction: String(t.faction || 'ironbloom'),
+    faction: normalizeFactionId(t.faction),
     allianceTeam: Number.isInteger(t.allianceTeam) ? (t.allianceTeam as number) : id + 1,
     colorIndex: Number.isInteger(t.colorIndex) ? (t.colorIndex as number) : id,
     isHuman,
@@ -378,7 +383,7 @@ function normalizeSummary(raw: unknown, header: ReplayHeader, totalTicks: number
     return {
       id,
       name: sanitizeReplayText(obj.name ?? hdrTeam?.name, 28, hdrTeam?.name || `Commander ${id + 1}`),
-      faction: String(obj.faction || hdrTeam?.faction || 'ironbloom'),
+      faction: normalizeFactionId(obj.faction, hdrTeam?.faction || 'ironbloom'),
       allianceTeam: Number.isInteger(obj.allianceTeam)
         ? (obj.allianceTeam as number)
         : (hdrTeam?.allianceTeam ?? id + 1),

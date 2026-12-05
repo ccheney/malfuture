@@ -3230,3 +3230,84 @@ test('Issue #123 Phase 1: MinimapController ignoreFog bypasses shroud and Observ
     globalThis.document = prevDoc;
   }
 });
+
+test('Lobby roster renders peer callsigns as text, never as markup (#123)', async () => {
+  const { DialogsController, fillLobbySlotIdentity } = await import('../src/ui/dialogs.js');
+  const created = [];
+  const makeEl = (tag) => {
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      title: '',
+      value: '',
+      selected: false,
+      dataset: {},
+      children: [],
+      style: { setProperty() {}, background: '' },
+      textContent: '',
+      _html: '',
+      get innerHTML() {
+        return this._html;
+      },
+      set innerHTML(v) {
+        this._html = String(v);
+      },
+      append(...nodes) {
+        for (const n of nodes) this.children.push(typeof n === 'string' ? { textContent: n } : n);
+      },
+      appendChild(n) {
+        this.children.push(n);
+        return n;
+      },
+      replaceChildren(...nodes) {
+        this.children.length = 0;
+        this.append(...nodes);
+      },
+      setAttribute() {},
+      addEventListener() {},
+    };
+    created.push(el);
+    return el;
+  };
+  const prevDoc = globalThis.document;
+  globalThis.document = { createElement: makeEl };
+  try {
+    const callsign = '<b>x</b><i>y</i>';
+    const cell = makeEl('div');
+    fillLobbySlotIdentity(cell, 0, { primaryHex: '#fff', glowHex: '#fff', name: 'Cyan' }, callsign, 'CONNECTED');
+    assert.equal(cell.innerHTML, '');
+    const titleEl = created.find((e) => e.className === 'lobby-slot-title');
+    assert.equal(titleEl.textContent, callsign);
+
+    created.length = 0;
+    const roster = makeEl('div');
+    const fake = {
+      lobbyRosterList: roster,
+      lobbyRosterCount: null,
+      lobbyTeamPresets: null,
+      mpState: {
+        role: 'guest',
+        localTeam: 1,
+        isSpectatorHost: false,
+        slots: [
+          { type: 'human', name: callsign, faction: 'ironbloom', allianceTeam: 1, colorIndex: 0, ready: true },
+          { type: 'human', name: 'Guest', faction: 'glassbone', allianceTeam: 2, colorIndex: 1, ready: false },
+        ],
+      },
+      _getAllianceModeLabel: () => '1v1',
+      _renderTeamPresets() {},
+      onMultiplayerMySlotChange() {},
+      onMultiplayerHostSlotChange() {},
+      onFactionPreview() {},
+      onUiClick() {},
+    };
+    DialogsController.prototype._renderMultiplayerRoster.call(fake);
+    const titles = created.filter((e) => e.className === 'lobby-slot-title').map((e) => e.textContent);
+    assert.deepEqual(titles, [callsign, 'Guest (YOU)']);
+    for (const el of created) {
+      assert.ok(!el.innerHTML.includes('<b>'), `no element may parse the callsign as markup (${el.className})`);
+    }
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
