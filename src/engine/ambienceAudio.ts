@@ -218,8 +218,12 @@ export function bedLevelTrim(bed: AmbienceBedId): number {
   return Math.pow(10, (AMBIENCE_BED_TARGET_RMS_DBFS - measured) / 20);
 }
 
-/** Length of the equal-power crossfade folded into the end of a decoded bed. */
-export const AMBIENCE_LOOP_CROSSFADE_SEC = 0.25;
+/**
+ * Length of the equal-power crossfade folded into the end of a decoded bed. Measured on the ten bed
+ * files: at 1.0 s the level step across the loop point (50 ms windows) is below the 95th percentile of
+ * each file's own window-to-window changes; at 0.25 s three beds (transformer, harbor, pipeline) were above it.
+ */
+export const AMBIENCE_LOOP_CROSSFADE_SEC = 1.0;
 
 /**
  * Prepare decoded bed channels for seamless looping, in place: scale by `trim`, then fold the
