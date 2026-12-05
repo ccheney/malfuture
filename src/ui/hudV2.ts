@@ -1469,7 +1469,7 @@ export class HudV2 {
           [1, 2, 3, 4, 5]
             .map(
               (n) =>
-                `<button type="button" class="comic-btn hudv2-squad-tab is-empty" data-group="${n}" title="Recall Control Group ${n} (Press ${n}; Ctrl+${n} to assign)">
+                `<button type="button" class="comic-btn hudv2-squad-tab is-empty" data-group="${n}" aria-label="Control Group ${n}" aria-keyshortcuts="${n}">
                   <span class="hudv2-squad-key">[${n}]</span>
                   <span class="hudv2-squad-count">0</span>
                 </button>`

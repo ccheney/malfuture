@@ -478,3 +478,18 @@ test('the ribbon uses the tooltip plate, keys as keycaps, and no native title (#
   });
   assert.match(read('src', 'ui', 'hud.ts'), /querySelectorAll<HTMLElement>\('#tactical-strip \[data-tip\]'\)/);
 });
+
+test('no title or subhint tells the player what to press (#129)', () => {
+  const html = read('index.html');
+  for (const text of [
+    'Hold Esc to exit fullscreen when key lock is active',
+    'Click or B',
+    'Ctrl+1 to assign',
+    'Click to open Black-Market Exchange',
+    'Hold V or Click',
+  ]) {
+    assert.ok(!html.includes(text), `"${text}" is gone`);
+  }
+  assert.doesNotMatch(read('src', 'ui', 'hudV2.ts'), /to assign\)/);
+  assert.match(html, /id="alert-ticker"[^>]*aria-keyshortcuts="B"/);
+});

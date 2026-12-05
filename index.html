@@ -395,7 +395,7 @@
 
     <!-- Top-Center Mode, Pause, Low-Power & Under-Attack Stack (#136) -->
     <div id="top-left-hud" class="top-left-hud">
-      <button type="button" id="alert-ticker" class="pl strip-alert" hidden title="Jump to latest alert (Click or B)">
+      <button type="button" id="alert-ticker" class="pl strip-alert" hidden aria-keyshortcuts="B">
         <i class="alert-dot pulse" aria-hidden="true"></i>
         <span id="alert-text" class="alert-title">UNDER ATTACK</span>
         <span id="alert-jump-lbl" class="lb alert-jump">JUMP TO ALERT</span>
@@ -556,11 +556,11 @@
         <div id="tactical-dock-row1" class="tactical-dock-row1">
           <div id="hudv2-squad-tabs" class="hudv2-squad-tabs" role="group" aria-label="Control Group Squad Tabs">
             <span class="lb hudv2-squad-label">SQUADS</span>
-            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="1" title="Recall Control Group 1 (Press 1; Ctrl+1 to assign)"><span class="k hudv2-squad-key">1</span><span class="hudv2-squad-count">0</span></button>
-            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="2" title="Recall Control Group 2 (Press 2; Ctrl+2 to assign)"><span class="k hudv2-squad-key">2</span><span class="hudv2-squad-count">0</span></button>
-            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="3" title="Recall Control Group 3 (Press 3; Ctrl+3 to assign)"><span class="k hudv2-squad-key">3</span><span class="hudv2-squad-count">0</span></button>
-            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="4" title="Recall Control Group 4 (Press 4; Ctrl+4 to assign)"><span class="k hudv2-squad-key">4</span><span class="hudv2-squad-count">0</span></button>
-            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="5" title="Recall Control Group 5 (Press 5; Ctrl+5 to assign)"><span class="k hudv2-squad-key">5</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="1" aria-label="Control Group 1" aria-keyshortcuts="1"><span class="k hudv2-squad-key">1</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="2" aria-label="Control Group 2" aria-keyshortcuts="2"><span class="k hudv2-squad-key">2</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="3" aria-label="Control Group 3" aria-keyshortcuts="3"><span class="k hudv2-squad-key">3</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="4" aria-label="Control Group 4" aria-keyshortcuts="4"><span class="k hudv2-squad-key">4</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="5" aria-label="Control Group 5" aria-keyshortcuts="5"><span class="k hudv2-squad-key">5</span><span class="hudv2-squad-count">0</span></button>
           </div>
           <div id="quick-select-bar" class="quick-select-bar" role="group" aria-label="Quick Selection">
             <button type="button" id="btn-home" class="bt dock-btn" title="Jump to Construction Yard (H)">HQ<span class="k">H</span></button>
@@ -1203,7 +1203,7 @@
           <section class="settings-col">
             <div class="sh"><span class="nm sh-num">03</span>CONTROLS, VOICE &amp; PLATFORM AI</div>
             <div class="row setting-switch-row">
-              <label for="set-native-rts" class="rl switch-label">NATIVE RTS CONTROLS (LOCK KEYS)<span class="setting-subhint">Hold Esc to exit fullscreen when key lock is active</span></label>
+              <label for="set-native-rts" class="rl switch-label">NATIVE RTS CONTROLS (LOCK KEYS)</label>
               <input type="checkbox" switch id="set-native-rts" class="pf-switch" checked>
             </div>
             <div class="row setting-switch-row">
