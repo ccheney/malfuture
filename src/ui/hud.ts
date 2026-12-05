@@ -1413,7 +1413,7 @@ export class HUDController {
       }
       return;
     }
-    const roleTag = info.role === 'host' ? 'P2P HOST' : 'P2P';
+    const roleTag = info.role === 'host' ? 'HOST' : 'ONLINE';
     const parts = [roleTag];
     if (info.roomCode) parts.push(info.roomCode);
     if (info.role === 'host' && info.maxSlots) {

@@ -85,7 +85,7 @@ function renderReplayHtml(meta: ReplayMeta, baseUrl: string): string {
   const watchPath = `/?replay=${encodeURIComponent(meta.id)}`;
   const ogImageUrl = `${baseUrl}/api/replay-og?id=${encodeURIComponent(meta.id)}`;
   const playersDesc = meta.teams.map((t) => `${t.name} (${t.faction})`).join(' vs ');
-  const description = `${playersDesc} on ${meta.mapName} (${formatDuration(meta.durationSec)}). Watch full 20 Hz match telemetry in AoE4-style Observer Mode.`;
+  const description = `${playersDesc} on ${meta.mapName} (${formatDuration(meta.durationSec)}). Watch the full match in AoE4-style Observer Mode.`;
   const title = `${meta.title} — MALFUTURE Observer Replay`;
 
   // JSON.stringify output is safe inside <script> once `<` is escaped (no `</script>` break-out).

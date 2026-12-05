@@ -143,7 +143,7 @@ const textDecoder = new TextDecoder();
 function getSubtle(): PqcSubtleCrypto {
   const subtle = globalThis.crypto?.subtle as unknown as PqcSubtleCrypto | undefined;
   if (!subtle) {
-    throw new Error('Web Crypto API (crypto.subtle) is unavailable');
+    throw new Error('Secure connections are unavailable in this browser (open the game over HTTPS)');
   }
   return subtle;
 }

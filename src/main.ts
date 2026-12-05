@@ -1387,7 +1387,7 @@ async function main(): Promise<void> {
   bootSplashRef = bootSplash;
   music.tryAutoplay(() => bootSplashRef?.syncAudio?.(music.getState()));
 
-  bootSplash.setStage(16, 'INITIALIZING WEBGL2 & OPFS STORAGE');
+  bootSplash.setStage(16, 'INITIALIZING DISPLAY & SAVE STORAGE');
   await nextFrame();
   await storage.init().catch(() => {});
   const gl = createGL(gameCanvas);
@@ -1396,17 +1396,14 @@ async function main(): Promise<void> {
   await nextFrame();
   const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, uploadMeshWithBounds);
 
-  bootSplash.setStage(48, 'COMPILING CEL-SHADED & GI SHADERS');
+  bootSplash.setStage(48, 'INKING COMIC VISUALS & NEON LIGHT');
   await nextFrame();
   renderer = await ComicRenderer.createAsync(gameCanvas, models as unknown as ModelLibraryLike, {
     hdrEnabled: settings.hdrEnabled,
     liveSignageEnabled: settings.liveSignageEnabled,
-    onProgress: ({ completed, total, ratio, key }) => {
+    onProgress: ({ completed, total, ratio }) => {
       const pct = 48 + Math.round((ratio ?? completed / Math.max(1, total)) * 34);
-      const label = key
-        ? `COMPILING SHADER · ${String(key).toUpperCase()} (${completed}/${total})`
-        : `COMPILING CEL-SHADED & GI SHADERS (${completed}/${total})`;
-      bootSplash.setStage(pct, label);
+      bootSplash.setStage(pct, `INKING COMIC VISUALS & NEON LIGHT (${completed}/${total})`);
     },
   });
   applySettings();
@@ -3851,7 +3848,7 @@ async function main(): Promise<void> {
         dialogs.syncMultiplayerState?.(buildUiNetState());
         updateHudNetStatus();
       } catch (err) {
-        hudRef?.showToast?.(getErrMsg(err) || 'Failed to host P2P room', 4000);
+        hudRef?.showToast?.(getErrMsg(err) || 'Failed to host room', 4000);
         dialogs.syncMultiplayerState?.(buildUiNetState());
       }
     },
@@ -3864,7 +3861,7 @@ async function main(): Promise<void> {
         dialogs.syncMultiplayerState?.(buildUiNetState());
         updateHudNetStatus();
       } catch (err) {
-        hudRef?.showToast?.(getErrMsg(err) || 'Failed to join P2P room', 4000);
+        hudRef?.showToast?.(getErrMsg(err) || 'Failed to join room', 4000);
         dialogs.syncMultiplayerState?.(buildUiNetState());
       }
     },
@@ -4026,10 +4023,8 @@ async function main(): Promise<void> {
       dialogs.openSdpFallbackDrawer?.(info?.reason);
       dialogs.syncMultiplayerState?.(buildUiNetState());
       updateHudNetStatus();
-      hudRef?.showToast?.(
-        `P2P reconnect failed${info?.reason ? ` (${info.reason})` : ''} — Direct SDP fallback opened`,
-        4500
-      );
+      // info.reason is an internal transport code; the player only needs the way forward.
+      hudRef?.showToast?.('Reconnect failed — manual invite opened', 4500);
     };
   }
   netSession.onCommand = (teamIndex: number, cmd: string, payload: Record<string, unknown>) => {
@@ -4059,7 +4054,7 @@ async function main(): Promise<void> {
     updateHudNetStatus();
   };
   netSession.onError = (err: Error | string) => {
-    hudRef?.showToast?.(getErrMsg(err) || 'P2P transport error', 4000);
+    hudRef?.showToast?.(getErrMsg(err) || 'Connection error', 4000);
   };
   netSession.onMatchStart = ({ matchConfig, mapSeed, localTeam, isSpectatorHost, role }: NetMatchStartPayload) => {
     unlockAudio();
@@ -4276,7 +4271,7 @@ async function main(): Promise<void> {
     onCycleSpeed: cycleSpeed,
     onTogglePause: () => {
       if (netSession.isOnline()) {
-        hud.showToast('Pause disabled during live P2P match', 2200);
+        hud.showToast('Pause disabled during live multiplayer match', 2200);
         return;
       }
       togglePause();

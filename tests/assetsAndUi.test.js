@@ -1372,6 +1372,40 @@ test('boot music chip keeps one width whatever the state word, icon or track tit
   }
 });
 
+test('player-facing text names no build tech, but keeps the post-quantum callout', async () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  // Visible page text: the title plus the body, without comments, scripts and JSON-LD.
+  const title = html.match(/<title>([^<]*)<\/title>/)[1];
+  const body = html
+    .slice(html.indexOf('<body'))
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<script[\s\S]*?<\/script>/g, '');
+  // Case-insensitive names, plus SNAP/SDP/P2P as upper-case acronyms (a unit may still snap).
+  const techWords =
+    /WebGL|GLSL|shader|lockstep|20 ?Hz|WebRTC|SCTP|OPFS|IndexedDB|WebMCP|Vercel|TypeScript|Gemini|Prompt API|HTML-in-Canvas|Origin Trial/i;
+  const tech = { test: (t) => techWords.test(t) || /\b(?:SNAP|SDP|P2P)\b/.test(t) };
+  assert.ok(!tech.test(title), `<title> names build tech: ${title}`);
+  const visible = body.replace(/<[^>]*\b(?:id|class|for|data-[\w-]+)="[^"]*"/g, '<x');
+  const hit =
+    visible.match(new RegExp(`.{0,40}(?:${techWords.source}).{0,40}`, 'i')) ||
+    visible.match(/.{0,40}\b(?:SNAP|SDP|P2P)\b.{0,40}/);
+  assert.ok(!hit, `index.html body names build tech: ${hit?.[0]}`);
+  assert.ok(
+    html.includes(
+      '<span id="boot-pqc-info" title="Post-Quantum Cryptography: Hybrid X25519-ML-KEM-768 &amp; ML-DSA-65">POST-QUANTUM ML-KEM-768 / ML-DSA-65</span>'
+    ),
+    'the boot screen keeps its post-quantum callout'
+  );
+
+  const { BOOT_TACTICAL_TIPS } = await import('../src/ui/bootSplash.js');
+  for (const tip of BOOT_TACTICAL_TIPS) assert.ok(!tech.test(tip), `boot tip names build tech: ${tip}`);
+  const main = fs.readFileSync(path.join(rootDir, 'src/main.ts'), 'utf8');
+  for (const m of main.matchAll(/bootSplash\.setStage\(\d+, '([^']*)'\)/g)) {
+    assert.ok(!tech.test(m[1]), `boot stage names build tech: ${m[1]}`);
+  }
+});
+
 test('Phase 5 Neon Atlas: HTML-in-Canvas 2048x2048 slots, callsign sanitization, building signage mounts & AI sector ticker', async () => {
   const {
     extractSignageStateFromSim,

@@ -30,7 +30,7 @@ export const BOOT_TACTICAL_TIPS: readonly string[] = Object.freeze([
   'Use Stealth Bio-Parks to conceal ambush squads and flank enemy Salvage Crawlers.',
   'Right-click with Salvage Crawlers on world scrap fields or battlefield wreckage to haul Alloy.',
   'Press [Space] to pause & mute, [T] for the Tech Tree, and [H] to snap to your Yard.',
-  'Host or join 2–6 player Peer-to-Peer WebRTC skirmishes with zero central game server.',
+  'Host or join 2–6 player online skirmishes from the lobby.',
 ]);
 
 const EMBER_COLORS = ['#2cf6ff', '#f5b93b', '#c842ff', '#9eff38', '#7ef9ff'];

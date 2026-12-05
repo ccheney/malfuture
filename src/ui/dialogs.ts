@@ -2828,34 +2828,34 @@ export class DialogsController {
       const phase = this.mpState.connectionPhase || '';
       const trackerTotal = this.mpState.trackerTotalCount ?? 0;
       const trackerConnected = this.mpState.trackerConnectedCount ?? 0;
-      const trackerPart = trackerTotal > 0 ? ` · Trackers ${trackerConnected}/${trackerTotal}` : '';
+      const trackerPart = trackerTotal > 0 ? ` · Lobby Links ${trackerConnected}/${trackerTotal}` : '';
       const pingPart = this.mpState.rttMs > 0 ? ` · ${this.mpState.rttMs}ms` : '';
       if (this.mpStatusPill) {
         if (isHost) {
           if (peerCount > 0 || phase === 'connected') {
             this.mpStatusPill.textContent = `Connected · ${humanCount}/${maxSlots}${pingPart}${trackerPart}`;
           } else if (phase === 'negotiating') {
-            this.mpStatusPill.textContent = `Negotiating P2P · ${humanCount}/${maxSlots}${trackerPart}`;
+            this.mpStatusPill.textContent = `Linking Players · ${humanCount}/${maxSlots}${trackerPart}`;
           } else if (trackerTotal > 0 && trackerConnected === 0) {
-            this.mpStatusPill.textContent = `Contacting Trackers · ${humanCount}/${maxSlots}${trackerPart}`;
+            this.mpStatusPill.textContent = `Finding Lobby · ${humanCount}/${maxSlots}${trackerPart}`;
           } else {
             this.mpStatusPill.textContent = `Hosting · ${humanCount}/${maxSlots}${trackerPart}`;
           }
         } else if (peerCount > 0 || phase === 'connected') {
           this.mpStatusPill.textContent = `Connected · ${humanCount}/${maxSlots}${pingPart}${trackerPart}`;
         } else if (phase === 'reconnecting') {
-          this.mpStatusPill.textContent = `Reconnecting P2P…${trackerPart}`;
+          this.mpStatusPill.textContent = `Reconnecting…${trackerPart}`;
         } else if (phase === 'negotiating') {
-          this.mpStatusPill.textContent = `Negotiating P2P…${trackerPart}`;
+          this.mpStatusPill.textContent = `Linking Players…${trackerPart}`;
         } else if (trackerTotal > 0 && trackerConnected === 0) {
-          this.mpStatusPill.textContent = `Contacting Trackers…${trackerPart}`;
+          this.mpStatusPill.textContent = `Finding Lobby…${trackerPart}`;
         } else {
-          this.mpStatusPill.textContent = `Contacting Trackers -> Negotiating P2P${trackerPart}`;
+          this.mpStatusPill.textContent = `Finding Host…${trackerPart}`;
         }
       }
       if (this.mpSnapBadge) {
-        const snapLabel = this.mpState.snapNegotiated ? 'SNAP: ON' : 'SNAP: OFF';
-        const dcPart = this.mpState.dataChannelOpenMs != null ? ` · DC ${this.mpState.dataChannelOpenMs}ms` : '';
+        const snapLabel = this.mpState.snapNegotiated ? 'FAST LINK: ON' : 'FAST LINK: OFF';
+        const dcPart = this.mpState.dataChannelOpenMs != null ? ` · OPEN ${this.mpState.dataChannelOpenMs}ms` : '';
         this.mpSnapBadge.textContent = `${snapLabel}${dcPart}`;
         this.mpSnapBadge.hidden = false;
       }
@@ -5536,9 +5536,8 @@ export class DialogsController {
     } | null;
   } = {}): void {
     if (this.savesBackendKicker && backendInfo) {
-      const backendName = String(backendInfo.backend || 'storage').toUpperCase();
-      const gz = backendInfo.gzipSupported ? 'GZIP' : 'RAW';
-      this.savesBackendKicker.textContent = `${backendName} · ${gz} STORAGE`;
+      // Players see where saves live, not which browser storage API holds them.
+      this.savesBackendKicker.textContent = 'LOCAL ARCHIVE';
     }
     if (this.saveSlotNameInput) {
       this.saveSlotNameInput.disabled = !hasActiveMatch;
@@ -5552,11 +5551,8 @@ export class DialogsController {
     }
     const footerSummaryEl = document.getElementById('saves-footer-summary');
     if (footerSummaryEl) {
-      const backendLabel = backendInfo
-        ? `${String(backendInfo.backend || 'opfs').toUpperCase()} + ${backendInfo.gzipSupported ? 'GZIP' : 'RAW'}`
-        : 'OPFS + GZIP';
       const replayCount = Array.isArray(replays) ? replays.length : 0;
-      footerSummaryEl.textContent = `${backendLabel} · ${usedSlots} OF ${Math.max(visibleSlots.length, 5)} SLOTS USED · ${replayCount} REPLAYS ARCHIVED`;
+      footerSummaryEl.textContent = `${usedSlots} OF ${Math.max(visibleSlots.length, 5)} SLOTS USED · ${replayCount} REPLAYS ARCHIVED`;
     }
 
     if (this.saveSlotsList) {
@@ -5671,7 +5667,7 @@ export class DialogsController {
         const tot = formatClock(playbackState.totalSec || 0);
         this.savesReplayStatus.textContent = `REPLAY LOADED · ${cur} / ${tot} (${playbackState.speed || 1}×)`;
       } else if (hasActiveMatch) {
-        this.savesReplayStatus.textContent = 'Recording 20 Hz command stream — ready to export.';
+        this.savesReplayStatus.textContent = 'Recording this match — ready to export.';
       } else if (exportReady) {
         this.savesReplayStatus.textContent = 'Match replay ready to export (.malfreplay).';
       } else {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>MALFUTURE — Cyberpunk WebGL2 Real-Time Strategy</title>
+  <title>MALFUTURE — Cyberpunk Real-Time Strategy</title>
   <meta name="description" content="Command Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn in MALFUTURE — a browser-based WebGL2 cyberpunk RTS featuring destructible megacities, 2–6 player peer-to-peer multiplayer, procedural maps, and a 42-track adaptive soundtrack.">
   <meta name="keywords" content="MALFUTURE, cyberpunk RTS, WebGL2 game, browser RTS, real-time strategy, peer-to-peer multiplayer, WebRTC RTS, procedural maps, indie strategy game">
   <meta name="author" content="Chris Cheney">
@@ -90,11 +90,11 @@
       <div class="mobile-gate-body">
         <div class="banner-kicker">DESKTOP COMMAND REQUIRED</div>
         <h1 id="mobile-gate-title" class="mobile-gate-title">MALFUTURE</h1>
-        <p class="mobile-gate-copy">MALFUTURE is a WebGL2 real-time strategy game built for desktop screens (960px+) with mouse box-select and keyboard tactical hotkeys.</p>
+        <p class="mobile-gate-copy">MALFUTURE is a real-time strategy game built for desktop screens (960px+) with mouse box-select and keyboard tactical hotkeys.</p>
         <div class="mobile-gate-specs" aria-label="Recommended Desktop Requirements">
           <span class="mobile-spec-pill">DESKTOP 960PX+</span>
           <span class="mobile-spec-pill">MOUSE + KEYBOARD</span>
-          <span class="mobile-spec-pill">WEBGL2 BROWSER</span>
+          <span class="mobile-spec-pill">MODERN BROWSER</span>
         </div>
         <div class="mobile-url-box">
           <span class="mobile-url-label">OPEN ON DESKTOP</span>
@@ -122,10 +122,6 @@
         <span>SECTOR 04 // NEON MONOLITH</span>
       </div>
       <div class="boot-topbar-right">
-        <span>WEBGL2 ENGINE</span>
-        <span class="boot-sep" aria-hidden="true">|</span>
-        <span>20 HZ LOCKSTEP</span>
-        <span class="boot-sep" aria-hidden="true">|</span>
         <span id="boot-pqc-info" title="Post-Quantum Cryptography: Hybrid X25519-ML-KEM-768 &amp; ML-DSA-65">POST-QUANTUM ML-KEM-768 / ML-DSA-65</span>
       </div>
     </header>
@@ -151,7 +147,7 @@
 
       <div class="boot-progress-panel" role="status" aria-live="polite">
         <div class="boot-stage-row">
-          <span id="boot-stage-text" class="boot-stage-text">INITIALIZING WEBGL2 PIPELINE</span>
+          <span id="boot-stage-text" class="boot-stage-text">INITIALIZING TACTICAL DISPLAY</span>
           <span id="boot-progress-pct" class="boot-progress-pct">0%</span>
         </div>
         <div class="boot-progress-track" aria-hidden="true">
@@ -698,7 +694,7 @@
         <div class="lobby-banner-right">
           <div id="lobby-mode-toggle" class="lobby-mode-toggle" role="tablist" aria-label="Lobby Mode">
             <button type="button" role="tab" id="btn-mode-solo" class="lobby-mode-btn" data-mode="solo" aria-selected="true" tabindex="0">Solo Skirmish</button>
-            <button type="button" role="tab" id="btn-mode-mp" class="lobby-mode-btn" data-mode="multiplayer" aria-selected="false" tabindex="-1">Multiplayer (P2P)</button>
+            <button type="button" role="tab" id="btn-mode-mp" class="lobby-mode-btn" data-mode="multiplayer" aria-selected="false" tabindex="-1">Multiplayer</button>
           </div>
         </div>
       </div>
@@ -716,7 +712,7 @@
         </div>
 
         <!-- Multiplayer (P2P) Connection Bar & Collapsible Direct SDP Drawer -->
-        <section id="mp-bar" class="mp-bar" hidden aria-label="Peer-to-Peer Multiplayer Connection">
+        <section id="mp-bar" class="mp-bar" hidden aria-label="Multiplayer Connection">
           <div id="mp-offline-card" class="mp-row">
             <div class="mp-field-inline">
               <label for="mp-callsign" class="mp-inline-label">Callsign</label>
@@ -739,7 +735,7 @@
               <input type="text" id="mp-room-input" class="lobby-seed-input mp-room-input" maxlength="12" spellcheck="false" autocomplete="off" placeholder="MALF-XXXX">
             </div>
             <button type="button" id="btn-mp-join" class="comic-btn mp-action-btn mp-join-btn">Join</button>
-            <button type="button" id="btn-mp-sdp-toggle" class="comic-btn mp-sdp-toggle-btn" aria-expanded="false" title="Direct Offline SDP Handshake for firewalled networks">SDP ▾</button>
+            <button type="button" id="btn-mp-sdp-toggle" class="comic-btn mp-sdp-toggle-btn" aria-expanded="false" title="Connect by swapping invite codes by hand, for firewalled networks">Manual ▾</button>
           </div>
 
           <div id="mp-open-lobbies" class="mp-open-lobbies">
@@ -759,7 +755,7 @@
               <button type="button" id="btn-mp-copy-code" class="comic-btn mp-mini-btn">Copy Code</button>
               <button type="button" id="btn-mp-copy-link" class="comic-btn mp-mini-btn">COPY INVITE LINK</button>
               <span id="mp-status-pill" class="mp-status-pill" aria-live="polite">Hosting · 1/2 · 0ms</span>
-              <span id="mp-snap-badge" class="mp-status-pill" hidden title="WebRTC SNAP &amp; DataChannel Open Latency">SNAP: OFF</span>
+              <span id="mp-snap-badge" class="mp-status-pill" hidden title="Fast connection setup, and how long the link took to open">FAST LINK: OFF</span>
               <button type="button" id="btn-mp-public-toggle" class="comic-btn mp-mini-btn mp-public-toggle" hidden title="Toggle listing in Open Lobbies">PRIVATE</button>
               <button type="button" id="btn-mp-spectator-host" class="comic-btn mp-mini-btn" hidden aria-pressed="false" title="Host without occupying a player slot">HOST AS OBSERVER: OFF</button>
             </div>
@@ -768,7 +764,7 @@
                 <label for="mp-callsign-live" class="mp-inline-label">Callsign</label>
                 <input type="text" id="mp-callsign-live" class="lobby-seed-input mp-callsign-live-input" value="Commander" maxlength="28" spellcheck="false" autocomplete="off" placeholder="Commander">
               </div>
-              <button type="button" id="btn-mp-sdp-toggle-live" class="comic-btn mp-mini-btn" aria-expanded="false" title="Direct Offline SDP Handshake">Direct SDP ▾</button>
+              <button type="button" id="btn-mp-sdp-toggle-live" class="comic-btn mp-mini-btn" aria-expanded="false" title="Connect by swapping invite codes by hand">Manual Invite ▾</button>
               <button type="button" id="btn-mp-leave" class="comic-btn mp-mini-btn danger-btn">Leave Room</button>
             </div>
           </div>
@@ -967,7 +963,7 @@
           </div>
           <div class="lobby-actions-right">
             <div id="lobby-summary-pill" class="lobby-summary-pill" aria-live="polite">2P · Rustbasin Gulch · 1v1 · $1,500</div>
-            <span id="mp-offline-hint" class="mp-footer-hint" hidden>Host or join a P2P room above</span>
+            <span id="mp-offline-hint" class="mp-footer-hint" hidden>Host or join a room above</span>
             <span id="mp-guest-wait-label" class="mp-footer-hint" hidden>Waiting for host to launch...</span>
             <button type="button" id="btn-mp-ready" class="comic-btn dialog-btn secondary" hidden>Ready</button>
             <button type="button" id="btn-mp-launch" class="comic-btn dialog-btn primary lobby-deploy-btn" hidden>Launch Match</button>
@@ -1245,7 +1241,7 @@
               <span id="voice-pack-status" class="nm setting-val setting-warn-note">CHECKING…</span>
             </div>
             <div class="row setting-switch-row">
-              <label for="set-webmcp" class="rl switch-label">WEBMCP CO-PILOT TOOLS</label>
+              <label for="set-webmcp" class="rl switch-label">AI AGENT CO-PILOT TOOLS</label>
               <input type="checkbox" switch id="set-webmcp" class="pf-switch" checked>
             </div>
             <div class="row setting-switch-row">
@@ -1451,7 +1447,7 @@
     <div class="dialog-chrome">
       <header class="dh dialog-banner compact">
         <div class="dh-title-col">
-          <div id="saves-backend-kicker" class="nm dh-kicker banner-kicker">OPFS + GZIP ARCHIVE</div>
+          <div id="saves-backend-kicker" class="nm dh-kicker banner-kicker">LOCAL ARCHIVE</div>
           <h1 id="saves-title" class="comic-title sm">SAVES &amp; REPLAYS</h1>
         </div>
         <span class="k dh-esc">ESC</span>
@@ -1479,7 +1475,7 @@
           <section class="saves-column">
             <div class="sh saves-sh">
               <span class="nm sh-num">02</span>
-              <span>20 HZ BATTLEFIELD REPLAYS</span>
+              <span>BATTLEFIELD REPLAYS</span>
               <span class="nm saves-subcount">.MALFREPLAY</span>
             </div>
             <div id="saves-drop-zone" class="dz saves-drop-zone">
@@ -1528,7 +1524,7 @@
         </div>
       </div>
       <footer class="df saves-footer">
-        <span id="saves-footer-summary" class="nm saves-footer-summary">OPFS + GZIP · 0 OF 5 SLOTS USED</span>
+        <span id="saves-footer-summary" class="nm saves-footer-summary">0 OF 5 SLOTS USED</span>
         <form method="dialog" class="saves-footer-actions">
           <button type="submit" value="close" class="bt pr dialog-btn primary">CLOSE</button>
         </form>
@@ -1538,9 +1534,9 @@
 
   <noscript>
     <main style="max-width:680px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;color:#eef3fa;background:#0d141f;border:2px solid #2cf6ff;">
-      <h1>MALFUTURE — Cyberpunk WebGL2 Real-Time Strategy</h1>
-      <p>Command Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn across destructible cyberpunk megacities in single-player skirmish or 2–6 player peer-to-peer WebRTC multiplayer, featuring 12 tactical maps, procedural map generation, and a 42-track adaptive soundtrack.</p>
-      <p>Please enable JavaScript and WebGL2 in a modern desktop browser to play MALFUTURE.</p>
+      <h1>MALFUTURE — Cyberpunk Real-Time Strategy</h1>
+      <p>Command Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn across destructible cyberpunk megacities in single-player skirmish or 2–6 player online multiplayer, featuring 12 tactical maps, procedural map generation, and a 42-track adaptive soundtrack.</p>
+      <p>Please enable JavaScript in a modern desktop browser to play MALFUTURE.</p>
     </main>
   </noscript>
   <script type="module" src="./src/main.ts"></script>

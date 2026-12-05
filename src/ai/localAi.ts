@@ -1226,7 +1226,12 @@ export class LocalAiManager {
     }
     const lm = this._getLanguageModelApi();
     if (!lm || typeof lm.create !== 'function') {
-      return { ok: false, availability: 'unavailable', progress: 0, error: 'LanguageModel API unavailable' };
+      return {
+        ok: false,
+        availability: 'unavailable',
+        progress: 0,
+        error: 'On-device AI is not available in this browser',
+      };
     }
 
     const avail = await this.checkAvailability();

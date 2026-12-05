@@ -817,7 +817,7 @@ export class VoiceCommander {
   async installLanguagePack(lang = this.lang): Promise<{ ok: boolean; status: string; error: string | null }> {
     const Ctor = this._getCtor();
     if (!Ctor || typeof Ctor.install !== 'function') {
-      return { ok: false, status: 'unsupported', error: 'SpeechRecognition.install is unavailable' };
+      return { ok: false, status: 'unsupported', error: 'Voice pack install is not available in this browser' };
     }
 
     try {
