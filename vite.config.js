@@ -1,6 +1,23 @@
 import { copyFileSync, cpSync, existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
+
+/** Folders whose `.png` files are source art: only the WebP derivatives beside them ship. */
+const PNG_SOURCE_DIRS = ['portraits', 'lobby-bg'];
+
+/**
+ * Decides whether a file under `assets/` is copied into `dist/assets/`.
+ * - HUD fonts are imported by the stylesheet, so Vite already emits them hashed; only their
+ *   licences are copied, so the .woff2 files do not ship twice.
+ * - The 1024 px portrait and lobby-background PNGs are source art; the game loads the WebP files.
+ */
+export function shouldCopyStaticAsset(src, assetsDir) {
+  const parts = relative(assetsDir, src).split(sep);
+  const name = parts[parts.length - 1].toLowerCase();
+  if (parts[0] === 'fonts' && name.endsWith('.woff2')) return false;
+  if (parts.length > 1 && PNG_SOURCE_DIRS.includes(parts[0]) && name.endsWith('.png')) return false;
+  return true;
+}
 
 /**
  * Copies runtime static media (`assets/` audio/images) and root metadata files
@@ -16,13 +33,10 @@ function copyStaticRuntimeAssets() {
       const staticAssetsSrc = resolve(rootDir, 'assets');
       const staticAssetsDst = resolve(outDir, 'assets');
       if (existsSync(staticAssetsSrc)) {
-        // The HUD fonts are imported by the stylesheet, so Vite already emits them hashed;
-        // copy only their licences here so the .woff2 files do not ship twice.
-        const fontsDir = resolve(staticAssetsSrc, 'fonts');
         cpSync(staticAssetsSrc, staticAssetsDst, {
           recursive: true,
           force: false,
-          filter: (src) => !(src.startsWith(fontsDir) && src.endsWith('.woff2')),
+          filter: (src) => shouldCopyStaticAsset(src, staticAssetsSrc),
         });
       }
       for (const file of ['manifest.webmanifest', 'robots.txt', 'sitemap.xml']) {

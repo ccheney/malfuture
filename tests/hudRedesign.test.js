@@ -558,10 +558,7 @@ test('optional fixes: valid alloy button markup, quiet status chips, no dead pro
   assert.doesNotMatch(alloy, /<div/);
   assert.doesNotMatch(html, /id="hud-status-chips"[^>]*role="status"/);
   assert.ok(!read('src', 'ui', 'hud.ts').includes("'prod-progress'"));
-  assert.match(
-    read('vite.config.js'),
-    /filter: \(src\) => !\(src\.startsWith\(fontsDir\) && src\.endsWith\('\.woff2'\)\)/
-  );
+  assert.match(read('vite.config.js'), /parts\[0\] === 'fonts' && name\.endsWith\('\.woff2'\)\) return false;/);
 });
 
 test('per-frame HUD work: the tab rail is looked up once and the debug panel writes text only (#132)', () => {

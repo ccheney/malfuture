@@ -9,6 +9,7 @@
 
 import type { FactionId } from '../game/types.js';
 import { getFactionCallsign, getHoloCueMeta, lookupFactionDefEntry } from '../game/factionLore.js';
+import { HoloPortraitDeck, PORTRAIT_FLAVORS, hash01, syntheticVoiceEnvelope, type PortraitFx } from './holoPortrait.js';
 
 export type TransmissionSeverity = 'normal' | 'alert' | 'critical';
 
@@ -45,6 +46,13 @@ export interface HoloCommsState {
   severity: TransmissionSeverity;
   yardHpRatio: number;
   glitchLevel: number;
+  /**
+   * Transmission glitch 0..1: follows the voice while a line transmits and settles after.
+   * Separate from `glitchLevel` (Yard damage), which stacks on top of it.
+   */
+  transmitGlitch: number;
+  /** What the avatar draws: the faction portrait, or the procedural face until it loads. */
+  avatar: 'portrait' | 'procedural';
   defeatActive: boolean;
 }
 
@@ -382,6 +390,22 @@ export class HoloCommsController {
   private _defeatTimers: Array<ReturnType<typeof setTimeout>>;
   private _defeatCleanup: (() => void) | null;
   private _defeatCompleteCb: (() => void) | null;
+  private _portraits: HoloPortraitDeck;
+  /** Seconds left in the current transmit window, and seconds since it opened. */
+  private _txRemaining: number;
+  private _txClock: number;
+  private _transmitGlitch: number;
+  private _driveSlow: number;
+  private _analyserLive: number;
+  private _onsetCount: number;
+  private _onsetCooldown: number;
+  private _tearT: number;
+  private _burstT: number;
+  private _slipT: number;
+  private _slipDir: number;
+  private _avatar: 'portrait' | 'procedural';
+  /** Last glitch inputs handed to the portrait (inspected by tests). */
+  _lastFx: PortraitFx;
   canvas: HTMLCanvasElement | null;
   /** prefers-reduced-motion: the ring and meter hold still (#137). */
   _reducedMotion: boolean;
@@ -432,6 +456,21 @@ export class HoloCommsController {
     this._defeatCleanup = null;
     this._defeatCompleteCb = null;
 
+    this._portraits = new HoloPortraitDeck(this.doc);
+    this._txRemaining = 0;
+    this._txClock = 0;
+    this._transmitGlitch = 0;
+    this._driveSlow = 0;
+    this._analyserLive = 0;
+    this._onsetCount = 0;
+    this._onsetCooldown = 0;
+    this._tearT = 0;
+    this._burstT = 0;
+    this._slipT = 0;
+    this._slipDir = 1;
+    this._avatar = 'procedural';
+    this._lastFx = { level: 0, phase: 0, tear: 0, tearSeed: 0, burst: 0, slip: 0, hiccup: 0, still: true };
+
     this.canvas = null;
     this.ctx = null;
     this.titleEl = null;
@@ -458,6 +497,11 @@ export class HoloCommsController {
 
   setAudioEngine(audio: HoloCommsAudioLike | null): void {
     this.audio = audio || null;
+  }
+
+  /** Start loading a faction's portrait (match start, or first open). Never blocks. */
+  preloadPortrait(faction: string): void {
+    this._portraits.request(normalizeFaction(faction, this.faction));
   }
 
   setExternalLoop(enabled: boolean): void {
@@ -550,6 +594,7 @@ export class HoloCommsController {
     durationMs,
     severity,
     cue = null,
+    transmitMs,
   }: {
     faction?: string;
     title?: string;
@@ -557,6 +602,8 @@ export class HoloCommsController {
     durationMs?: number;
     severity?: TransmissionSeverity;
     cue?: string | null;
+    /** How long the line itself transmits (the voice clip); the rest of the card is calm. */
+    transmitMs?: number;
   } = {}): void {
     if (this._defeatActive && severity !== 'critical') return;
 
@@ -568,6 +615,13 @@ export class HoloCommsController {
     const showMs = Math.max(400, Number(durationMs ?? cueMeta?.durationMs ?? 2500));
 
     this._applyFactionVars();
+    this._portraits.request(this.faction);
+    // The transmit window drives the glitch. A voice line passes its own length; otherwise the
+    // card transmits for most of its time on screen and goes calm for the tail.
+    const txMs =
+      Number.isFinite(transmitMs) && Number(transmitMs) > 0 ? Number(transmitMs) : clamp(showMs * 0.62, 700, 2600);
+    if (this._txRemaining <= 0) this._txClock = 0;
+    this._txRemaining = Math.max(this._txRemaining, Math.min(txMs, showMs) / 1000);
     this.active = true;
 
     if (this.rootEl) {
@@ -603,6 +657,14 @@ export class HoloCommsController {
   hideTransmission(): void {
     this._clearHideTimer();
     this.active = false;
+    this._txRemaining = 0;
+    this._txClock = 0;
+    this._transmitGlitch = 0;
+    this._driveSlow = 0;
+    this._analyserLive = 0;
+    this._tearT = 0;
+    this._burstT = 0;
+    this._slipT = 0;
     if (this.rootEl) {
       this.rootEl.classList?.remove('is-active', 'is-severity-alert', 'is-severity-critical');
       this.rootEl.setAttribute?.('aria-hidden', 'true');
@@ -947,7 +1009,7 @@ export class HoloCommsController {
     }
   }
 
-  _sampleAudioSpectrum(t: number): { bins: Float32Array; level: number } {
+  _sampleAudioSpectrum(t: number): { bins: Float32Array; level: number; raw: number } {
     const analyser = this.audio?.getVoiceAnalyser?.() || null;
     const bins = 36;
     const out = this._binsBuf;
@@ -974,17 +1036,21 @@ export class HoloCommsController {
       }
     }
 
-    // Smooth animated fallback when AudioContext / Analyser is silent or unavailable
+    const raw = level;
+    // Smooth animated fallback when AudioContext / Analyser is silent or unavailable (muted
+    // sessions never play the line). It talks while the card transmits and idles low after.
     if (level < 0.03 && this.active) {
-      const speechPulse = 0.22 + 0.2 * Math.max(0, Math.sin(t * 7.2)) + 0.14 * Math.max(0, Math.sin(t * 13.7 + 1.1));
+      const talking = this._txRemaining > 0 ? 1 : 0.25;
+      const speechPulse =
+        (0.22 + 0.2 * Math.max(0, Math.sin(t * 7.2)) + 0.14 * Math.max(0, Math.sin(t * 13.7 + 1.1))) * talking;
       for (let i = 0; i < bins; i++) {
         const wave = 0.5 + 0.5 * Math.sin(t * 9.5 + i * 0.55) * Math.cos(t * 4.3 - i * 0.28);
         out[i] = clamp(speechPulse * (0.45 + 0.55 * wave), 0.04, 0.92);
       }
-      level = clamp(speechPulse, 0.15, 0.75);
+      level = clamp(speechPulse, 0.05, 0.75);
     }
 
-    return { bins: out, level };
+    return { bins: out, level, raw };
   }
 
   renderFrame(dt = 0.016): void {
@@ -1004,6 +1070,11 @@ export class HoloCommsController {
       this._explosionFlash = Math.max(0, this._explosionFlash - dt * 2.4);
     }
 
+    const t = this._phase;
+    const { bins, level, raw } = this._sampleAudioSpectrum(t);
+    this._updateMeter(bins, level);
+    const fx = this._updateTransmission(dt, raw);
+
     const ctx = this.ctx;
     const canvas = this.canvas;
     if (!ctx || !canvas) return;
@@ -1012,10 +1083,7 @@ export class HoloCommsController {
     const h = canvas.height || 156;
     const cx = w * 0.5;
     const cy = h * 0.5;
-    const t = this._phase;
     const prof = FACTION_HOLO_PROFILES[this.faction] || FACTION_HOLO_PROFILES.ironbloom;
-    const { bins, level } = this._sampleAudioSpectrum(t);
-    this._updateMeter(bins, level);
 
     ctx.clearRect(0, 0, w, h);
 
@@ -1035,10 +1103,114 @@ export class HoloCommsController {
     const squashY = this._crtSquash > 0 ? Math.max(0.03, 1 - this._crtSquash * 0.97) : 1;
     const shakeAmp = this._glitchLevel >= 3 ? 3.8 : this._glitchLevel === 2 ? 2.1 : this._glitchLevel === 1 ? 0.9 : 0;
     const jitterX = shakeAmp > 0 ? (Math.sin(t * 53) + Math.cos(t * 37)) * 0.5 * shakeAmp : 0;
-    const jitterY = Math.sin(t * 2.2) * 2.2 + (shakeAmp > 0 ? Math.sin(t * 61) * 0.45 * shakeAmp : 0);
+    const shakeY = shakeAmp > 0 ? Math.sin(t * 61) * 0.45 * shakeAmp : 0;
 
     ctx.save();
-    ctx.translate(cx + jitterX, cy + jitterY);
+    // Painted portrait as a transmitted feed; Yard shake and the defeat squash still apply.
+    ctx.translate(cx + jitterX, cy + shakeY);
+    ctx.scale(1 + this._crtSquash * 0.22, squashY);
+    const drewPortrait = this._portraits.draw(ctx, this.faction, w, h, fx);
+    ctx.restore();
+    this._avatar = drewPortrait ? 'portrait' : 'procedural';
+
+    if (!drewPortrait) this._drawProceduralAvatar(ctx, prof, w, h, t, bins, level, jitterX, shakeY, squashY);
+
+    this._drawOverlays(ctx, w, h, t);
+  }
+
+  /**
+   * Advance the transmit window and turn the drive signal into glitch inputs. The drive is the
+   * voice analyser when it carries signal, else a deterministic pseudo-syllable envelope while
+   * the card transmits (muted sessions never play the line, so the analyser stays silent).
+   */
+  private _updateTransmission(dt: number, analyserLevel: number): PortraitFx {
+    const flavor = PORTRAIT_FLAVORS[this.faction] || PORTRAIT_FLAVORS.ironbloom;
+    const transmitting = this.active && this._txRemaining > 0;
+    if (transmitting) {
+      this._txClock += dt;
+      this._txRemaining = Math.max(0, this._txRemaining - dt);
+    }
+    if (analyserLevel > 0.04) this._analyserLive = 0.6;
+    else this._analyserLive = Math.max(0, this._analyserLive - dt);
+
+    let drive = 0;
+    if (this._analyserLive > 0) {
+      drive = clamp(analyserLevel * 1.35, 0, 1);
+    } else if (transmitting) {
+      const seed = flavor.syllableHz * 10;
+      const fadeIn = clamp(this._txClock / 0.08, 0, 1);
+      const fadeOut = clamp(this._txRemaining / 0.15, 0, 1);
+      drive = syntheticVoiceEnvelope(this._txClock, flavor.syllableHz, seed) * fadeIn * fadeOut;
+    }
+
+    // Fast attack, slower release, so the level settles after the line.
+    const k = drive > this._transmitGlitch ? 1 - Math.exp(-dt / 0.03) : 1 - Math.exp(-dt / 0.22);
+    this._transmitGlitch += (drive - this._transmitGlitch) * k;
+    if (this._transmitGlitch < 0.002) this._transmitGlitch = 0;
+
+    // Syllable onsets (rising edges in the drive) fire tears, bursts and the rare hold slip.
+    this._onsetCooldown = Math.max(0, this._onsetCooldown - dt);
+    const rising = drive - this._driveSlow;
+    this._driveSlow += (drive - this._driveSlow) * (1 - Math.exp(-dt / 0.12));
+    if (rising > 0.16 && drive > 0.28 && this._onsetCooldown <= 0) {
+      this._onsetCount++;
+      this._onsetCooldown = 0.09;
+      const n = this._onsetCount;
+      this._tearT = flavor.tearHold * (0.7 + 0.6 * hash01(n * 1.37));
+      if (hash01(n * 2.71 + 0.5) < flavor.burstChance) this._burstT = 0.12 + 0.1 * hash01(n * 4.3);
+      if (hash01(n * 5.19 + 0.25) < flavor.slipChance) {
+        this._slipT = 0.14;
+        this._slipDir = hash01(n * 8.11) < 0.5 ? -1 : 1;
+      }
+    }
+    this._tearT = Math.max(0, this._tearT - dt);
+    this._burstT = Math.max(0, this._burstT - dt);
+    this._slipT = Math.max(0, this._slipT - dt);
+
+    const still = this._reducedMotion;
+    const tearHold = Math.max(0.01, flavor.tearHold);
+    const fx = this._lastFx;
+    fx.still = still;
+    fx.phase = this._phase;
+    fx.level = still ? 0 : this._transmitGlitch;
+    // A tear holds its shift for its whole life, then snaps clean.
+    fx.tear =
+      still || this._tearT <= 0
+        ? 0
+        : (0.6 + 0.4 * clamp(this._tearT / tearHold, 0, 1)) * (0.6 + this._transmitGlitch * 0.4);
+    fx.tearSeed = this._onsetCount;
+    fx.burst = still ? 0 : clamp(this._burstT / 0.12, 0, 1);
+    // The slip runs as a quick roll of up to a third of the frame, then snaps back.
+    fx.slip = still || this._slipT <= 0 ? 0 : Math.round(this._slipDir * Math.sin((this._slipT / 0.14) * Math.PI) * 50);
+    // Calm feed: a small hiccup roughly every few seconds, never while a line transmits.
+    fx.hiccup = 0;
+    if (!still && this._transmitGlitch < 0.05) {
+      const bucket = Math.floor(this._phase / 2.9);
+      const at = 0.2 + 2.4 * hash01(bucket * 3.3 + 0.7);
+      const into = this._phase - bucket * 2.9 - at;
+      if (hash01(bucket * 1.9) < 0.7 && into >= 0 && into < 0.08) {
+        fx.hiccup = 1 - into / 0.08;
+        fx.tearSeed = 1000 + bucket;
+      }
+    }
+    return fx;
+  }
+
+  private _drawProceduralAvatar(
+    ctx: CanvasRenderingContext2D,
+    prof: HoloFactionProfile,
+    w: number,
+    h: number,
+    t: number,
+    bins: Float32Array,
+    level: number,
+    jitterX: number,
+    shakeY: number,
+    squashY: number
+  ): void {
+    const jitterY = Math.sin(t * 2.2) * 2.2 + shakeY;
+    ctx.save();
+    ctx.translate(w * 0.5 + jitterX, h * 0.5 + jitterY);
     ctx.scale(1 + this._crtSquash * 0.22, squashY);
 
     // Audio-reactive waveform ring
@@ -1075,7 +1247,12 @@ export class HoloCommsController {
     this._drawFactionCommander(ctx, prof, baseRadius * 0.78, t, level);
 
     ctx.restore();
+  }
 
+  /** Scanlines, Yard-damage glitch slices and the explosion flash, over either avatar. */
+  private _drawOverlays(ctx: CanvasRenderingContext2D, w: number, h: number, t: number): void {
+    const cx = w * 0.5;
+    const cy = h * 0.5;
     // Horizontal scanlines (cached offscreen canvas per dimension)
     if (typeof this.doc?.createElement === 'function') {
       const scanKey = `${w}x${h}`;
@@ -1354,6 +1531,8 @@ export class HoloCommsController {
       severity: this.severity,
       yardHpRatio: this.yardHpRatio,
       glitchLevel: this._glitchLevel,
+      transmitGlitch: this._transmitGlitch,
+      avatar: this._avatar,
       defeatActive: this._defeatActive,
     };
   }

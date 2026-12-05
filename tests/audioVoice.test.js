@@ -2110,3 +2110,129 @@ test('the maglev horn is silent past its range instead of a quiet far-off call',
   // Other expansion cues keep their floor and still reach the player from afar.
   assert.equal(audio.playExpansionSfx('crate_alarm', { wx: 400, wz: 400 }), true);
 });
+
+test('holo-comms portrait: procedural fallback without an image, transmission glitch while muted, Yard glitch unchanged, still under reduced motion', async () => {
+  const { PORTRAIT_FLAVORS, syntheticVoiceEnvelope, portraitUrl } = await import('../src/ui/holoPortrait.js');
+  const prevDocument = globalThis.document;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
+  const rootEl = createMockElement('div');
+  // A document whose elements are plain objects (no Image): the deck must give up and fall back.
+  globalThis.document = {
+    getElementById: (id) => (id === 'holo-comms-panel' ? rootEl : null),
+    addEventListener() {},
+    removeEventListener() {},
+    createElement: (tag) => (tag === 'img' ? {} : createMockElement(tag)),
+  };
+  // Muted session: no line plays, so the analyser is silent the whole time.
+  const silentAnalyser = {
+    frequencyBinCount: 128,
+    getByteFrequencyData(buf) {
+      buf.fill(0);
+    },
+  };
+  try {
+    assert.deepEqual(Object.keys(PORTRAIT_FLAVORS).sort(), ['aurelia', 'chitin', 'glassbone', 'ironbloom', 'rustborn']);
+    assert.match(portraitUrl('chitin'), /assets\/portraits\/chitin\.webp$/);
+    // The synthetic envelope is deterministic and has syllable onsets.
+    const env = Array.from({ length: 40 }, (_, i) => syntheticVoiceEnvelope(i * 0.025, 4.2, 42));
+    assert.deepEqual(
+      env,
+      Array.from({ length: 40 }, (_, i) => syntheticVoiceEnvelope(i * 0.025, 4.2, 42))
+    );
+    assert.ok(Math.max(...env) > 0.4 && Math.min(...env) < 0.1);
+
+    const holo = new HoloCommsController({ rootEl, audio: { getVoiceAnalyser: () => silentAnalyser } });
+    holo.setExternalLoop(true);
+    holo._reducedMotion = false;
+    holo.showTransmission({ faction: 'glassbone', cue: 'unit_ready', durationMs: 6000, transmitMs: 800 });
+    assert.equal(holo.getState().avatar, 'procedural', 'no image: procedural face');
+    assert.ok(holo.getState().transmitGlitch < 0.1, 'opens near zero');
+
+    let peak = 0;
+    let tears = 0;
+    for (let i = 0; i < 40; i++) {
+      holo.renderFrame(0.02);
+      peak = Math.max(peak, holo.getState().transmitGlitch);
+      if (holo._lastFx.tear > 0) tears++;
+    }
+    assert.ok(peak > 0.3, `transmission glitch rises while the line transmits, muted (peak ${peak})`);
+    assert.ok(tears > 0, 'syllable onsets fire slice tears');
+    assert.equal(holo.getState().avatar, 'procedural');
+
+    // Past the transmit window the card stays up but the feed settles.
+    for (let i = 0; i < 100; i++) holo.renderFrame(0.02);
+    assert.ok(holo.getState().active);
+    assert.ok(holo.getState().transmitGlitch < 0.01, 'transmission glitch settles after the line');
+
+    // Yard damage keeps its own levels and stacks on top.
+    holo.showTransmission({ faction: 'glassbone', cue: 'unit_ready', durationMs: 6000, transmitMs: 800 });
+    holo.notifyYardDamage(0.45, { forceOpen: false });
+    for (let i = 0; i < 10; i++) holo.renderFrame(0.02);
+    assert.equal(holo.getState().glitchLevel, 2);
+    assert.ok(holo.getState().transmitGlitch > 0);
+    holo.clearYardDamage();
+    assert.equal(holo.getState().glitchLevel, 0);
+    holo.hideTransmission();
+    assert.equal(holo.getState().transmitGlitch, 0);
+
+    // Unmuted session: a voice analyser with signal drives the glitch on its own, and the
+    // synthetic envelope is not added on top of it.
+    let voiceByte = 0;
+    const liveAnalyser = {
+      frequencyBinCount: 128,
+      getByteFrequencyData(buf) {
+        buf.fill(voiceByte);
+      },
+    };
+    const live = new HoloCommsController({ rootEl, audio: { getVoiceAnalyser: () => liveAnalyser } });
+    live.setExternalLoop(true);
+    live._reducedMotion = false;
+    live.showTransmission({ faction: 'chitin', cue: 'unit_ready', durationMs: 6000, transmitMs: 1200 });
+    // Byte 40 reads as level 40/255*1.8, and the drive is that times 1.35.
+    voiceByte = 40;
+    const steady = (40 / 255) * 1.8 * 1.35;
+    for (let i = 0; i < 15; i++) live.renderFrame(0.02);
+    for (let i = 0; i < 30; i++) {
+      live.renderFrame(0.02);
+      const g = live.getState().transmitGlitch;
+      assert.ok(Math.abs(g - steady) < 0.02, `glitch follows the analyser, not the envelope (${g} vs ${steady})`);
+    }
+    // A loud line clamps at 1.
+    voiceByte = 255;
+    for (let i = 0; i < 20; i++) {
+      live.renderFrame(0.02);
+      const g = live.getState().transmitGlitch;
+      assert.ok(g >= 0 && g <= 1, `glitch stays in 0..1 (${g})`);
+    }
+    assert.ok(live.getState().transmitGlitch > 0.95, 'a loud line drives the glitch near full');
+    // The line ends: the analyser goes quiet and the feed settles.
+    voiceByte = 0;
+    for (let i = 0; i < 60; i++) live.renderFrame(0.02);
+    assert.ok(live.getState().transmitGlitch < 0.01, 'glitch settles once the voice stops');
+    live.destroy();
+
+    // Reduced motion: phase frozen and every jitter input zero, frame after frame.
+    holo._reducedMotion = true;
+    holo.showTransmission({ faction: 'rustborn', cue: 'unit_ready', durationMs: 6000, transmitMs: 2000 });
+    const phase = holo._phase;
+    for (let i = 0; i < 30; i++) {
+      holo.renderFrame(0.02);
+      const fx = holo._lastFx;
+      assert.equal(fx.still, true);
+      assert.equal(fx.level, 0);
+      assert.equal(fx.tear, 0);
+      assert.equal(fx.burst, 0);
+      assert.equal(fx.slip, 0);
+      assert.equal(fx.hiccup, 0);
+    }
+    assert.equal(holo._phase, phase, 'phase holds still');
+    holo.destroy();
+  } finally {
+    globalThis.document = prevDocument;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
+});
