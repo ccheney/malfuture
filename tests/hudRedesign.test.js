@@ -20,7 +20,7 @@ import {
   saveStoredSettings,
 } from '../src/ui/settingsStore.js';
 import { INTRO_SETTINGS_STORAGE_KEY } from '../src/ui/introSettings.js';
-import { getDistrictStyleHex } from '../src/ui/minimap.js';
+import { MinimapController, getDistrictStyleHex } from '../src/ui/minimap.js';
 import {
   DEFAULT_KEYBINDS,
   KEYBINDS_STORAGE_KEY,
@@ -1999,4 +1999,277 @@ test('Settings persistence: the Settings dialog shows the reloaded values', () =
   // Low quality turns live signage off and locks the switch
   assert.equal(ui.setLiveSignage.checked, false);
   assert.equal(ui.setLiveSignage.disabled, true);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Colour-vision modes on the battlefield, team presets, and the Standard-mode HUD colours.
+// ---------------------------------------------------------------------------------------------
+
+/** Canvas 2D stand-in that records every fill and stroke with the style in force at the time. */
+function makeRecordingCtx() {
+  const ops = [];
+  const state = { fillStyle: '#000', strokeStyle: '#000', path: [] };
+  const ctx = new Proxy(state, {
+    get(target, prop) {
+      if (prop === 'ops') return ops;
+      if (prop in target) return target[prop];
+      if (prop === 'beginPath') return () => (target.path = []);
+      if (prop === 'moveTo' || prop === 'lineTo' || prop === 'arc')
+        return () => target.path.push(prop === 'arc' ? 'arc' : 'line');
+      if (prop === 'fill') return () => ops.push({ op: 'fill', style: target.fillStyle, path: [...target.path] });
+      if (prop === 'stroke') return () => ops.push({ op: 'stroke', style: target.strokeStyle, path: [...target.path] });
+      if (prop === 'fillRect') return (x, y, w, h) => ops.push({ op: 'fillRect', style: target.fillStyle, x, y, w, h });
+      if (prop === 'strokeRect') return () => ops.push({ op: 'strokeRect', style: target.strokeStyle });
+      if (prop === 'fillText') return (t) => ops.push({ op: 'fillText', style: target.fillStyle, text: String(t) });
+      if (prop === 'measureText') return (t) => ({ width: String(t).length * 6 });
+      return () => {};
+    },
+    set(target, prop, value) {
+      target[prop] = value;
+      return true;
+    },
+  });
+  return ctx;
+}
+
+/** A view-projection that maps world x/z onto the screen with every point visible. */
+function flatViewProj() {
+  const vp = new Float32Array(16);
+  vp[0] = 0.01;
+  vp[5] = 0.01;
+  vp[15] = 1;
+  return vp;
+}
+
+test('colour-vision modes reach the 3D battlefield: team colours, cache, observer and placement footprint', async () => {
+  const { lightingMethods } = await import('../src/engine/render/lighting.js');
+  const { placementOverlayMethods } = await import('../src/engine/render/placementOverlay.js');
+  const { resolveObserverTeamColor } = await import('../src/ui/observerHud.js');
+  const { PALETTE } = await import('../src/assets/palette.js');
+  const { getFactionColors } = await import('../src/engine/render/programsAndBuffers.js');
+  const sim = { teams: [{ faction: 'ironbloom' }, { faction: 'glassbone' }] };
+  const renderer = {};
+  try {
+    setActiveColorblindMode('normal');
+    // Standard 1v1: faction colours, unchanged.
+    assert.deepEqual(
+      [...lightingMethods._getEntityTeamColors.call(renderer, sim, { team: 1 }).primary],
+      [...getFactionColors('glassbone').primary]
+    );
+    assert.equal(resolveObserverTeamColor(sim, 1), PALETTE.factions.glassbone.primaryHex);
+
+    // Switching mode mid-match, on the same renderer, recolours through the team preset.
+    setActiveColorblindMode('deuteranopia');
+    const t1 = getTeamColor(1, 'deuteranopia');
+    assert.deepEqual(
+      [...lightingMethods._getEntityTeamColors.call(renderer, sim, { team: 1 }).primary],
+      [...t1.primary]
+    );
+    assert.deepEqual(
+      [...lightingMethods._getEntityTeamColors.call(renderer, sim, { team: 1, faction: 'glassbone' }).primary],
+      [...t1.primary],
+      'entities that carry their faction follow the mode too'
+    );
+    assert.equal(resolveObserverTeamColor(sim, 1), t1.primaryHex);
+
+    // And back: the cache does not hold the colour-vision colours over.
+    setActiveColorblindMode('normal');
+    assert.deepEqual(
+      [...lightingMethods._getEntityTeamColors.call(renderer, sim, { team: 1 }).primary],
+      [...getFactionColors('glassbone').primary]
+    );
+
+    // Placement footprint: Standard green/red, colour-vision valid/invalid.
+    const footprint = (valid) => {
+      const quads = [];
+      const ctx = {
+        sampleTerrainHeight: () => 0,
+        _pushFxQuadRaw: (...a) => quads.push(a.slice(12, 15)),
+        _pushFxQuad() {},
+        _pushGroundLine() {},
+        _getEntityTeamColors: () => ({ primary: [1, 1, 1] }),
+      };
+      const ui = { placement: { type: 'power', tx: 10, tz: 10, valid, w: 2, h: 2 } };
+      placementOverlayMethods._pushPlacementOverlay.call(ctx, { localTeam: 0, buildings: [] }, ui, 1);
+      return quads[0];
+    };
+    assert.deepEqual(footprint(true), [...PALETTE.fx.selectGreen]);
+    assert.deepEqual(footprint(false), [...PALETTE.fx.attackRed]);
+    for (const mode of ['deuteranopia', 'tritanopia', 'high_contrast']) {
+      setActiveColorblindMode(mode);
+      const sem = getSemanticPalette(mode);
+      assert.deepEqual(footprint(true), [...sem.validRgb], `${mode} valid footprint`);
+      assert.deepEqual(footprint(false), [...sem.invalidRgb], `${mode} invalid footprint`);
+    }
+  } finally {
+    setActiveColorblindMode('normal');
+  }
+});
+
+// CIE76 colour difference, optionally as seen with a colour-vision deficiency (Machado et al. 2009, severity 1).
+const CVD_MATRICES = {
+  deuteranopia: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+  protanopia: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  tritanopia: [
+    [1.255528, -0.076749, -0.178779],
+    [-0.078411, 0.930809, 0.147602],
+    [0.004733, 0.691367, 0.3039],
+  ],
+};
+const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const linearToSrgb = (c) => {
+  const v = Math.min(1, Math.max(0, c));
+  return v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+};
+function hexToLab(hex, mode) {
+  let rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const m = CVD_MATRICES[mode];
+  if (m) {
+    const l = rgb.map(srgbToLinear);
+    rgb = m.map((r) => linearToSrgb(r[0] * l[0] + r[1] * l[1] + r[2] * l[2]));
+  }
+  const [r, g, b] = rgb.map(srgbToLinear);
+  const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
+  const x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+  const y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+/** The smaller of the plain difference and the difference as seen in the mode's colour vision. */
+function colourDistance(a, b, mode) {
+  const d = (m) => {
+    const p = hexToLab(a, m);
+    const q = hexToLab(b, m);
+    return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  };
+  return Math.min(d(null), d(mode));
+}
+
+test('colour-vision team presets stay clear of the semantic colours and of each other', () => {
+  // 22 sits above every collision the review found (the closest, Tritanopia team 1 against own HP-high, was 20.7).
+  const MIN_DE = 22;
+  for (const mode of COLORBLIND_MODES) {
+    if (mode === 'normal') continue; // Standard keeps its original colours; 1v1 uses faction colours there.
+    const sem = getSemanticPalette(mode);
+    // Own side, allies, neutral, health and valid ground. The enemy red family is left out: an enemy
+    // team may wear the colour an enemy is meant to have.
+    const reserved = {
+      friendly: sem.friendlyHex,
+      ally: sem.allyHex,
+      neutral: sem.neutralHex,
+      hpHigh: sem.hpHighHex,
+      hpMid: sem.hpMidHex,
+      valid: sem.validHex,
+      warning: sem.warningHex,
+    };
+    const teams = [0, 1, 2, 3, 4, 5].map((i) => getTeamColor(i, mode).primaryHex);
+    teams.forEach((hex, i) => {
+      for (const [role, rhex] of Object.entries(reserved)) {
+        const d = colourDistance(hex, rhex, mode);
+        assert.ok(d >= MIN_DE, `${mode}: team ${i} ${hex} vs ${role} ${rhex} only ${d.toFixed(1)} apart`);
+      }
+      for (let j = i + 1; j < teams.length; j++) {
+        const d = colourDistance(hex, teams[j], mode);
+        assert.ok(d >= MIN_DE, `${mode}: team ${i} ${hex} vs team ${j} ${teams[j]} only ${d.toFixed(1)} apart`);
+      }
+    });
+  }
+});
+
+test('minimap own units follow the colour-vision mode and keep their Standard tints', () => {
+  const mini = Object.create(MinimapController.prototype);
+  try {
+    setActiveColorblindMode('normal');
+    assert.equal(mini._ownUnitHex('#2cf6ff'), '#2cf6ff');
+    assert.equal(mini._ownUnitHex('#f5c438'), '#f5c438');
+    for (const mode of ['deuteranopia', 'protanopia', 'tritanopia', 'high_contrast']) {
+      setActiveColorblindMode(mode);
+      assert.equal(mini._ownUnitHex('#f5c438'), getSemanticPalette(mode).friendlyHex);
+    }
+  } finally {
+    setActiveColorblindMode('normal');
+  }
+  const src = read('src', 'ui', 'minimap.ts');
+  assert.doesNotMatch(src, /u\.team === playerTeam \? '#2cf6ff'/, 'own gunship colour is not hard-coded');
+  assert.doesNotMatch(src, /\? '#ff9f43' : '#f5c438'\) :/, 'own harvester colour is not hard-coded');
+});
+
+test('Standard mode draws the HUD overlay colours from before the colour-vision work', () => {
+  const hud = Object.create(HUDController.prototype);
+  hud._projScratch = { x: 0, y: 0, ndcZ: 0, visible: true };
+  hud._projScratch2 = { x: 0, y: 0, ndcZ: 0, visible: true };
+  hud._overlaySelectedSet = new Set();
+  const vp = flatViewProj();
+  const markers = () => [
+    { kind: 'attack', wx: 10, wz: 10, bornAt: 0 },
+    { kind: 'harvest', wx: 20, wz: 20, bornAt: 0 },
+  ];
+  const sim = {
+    localTeam: 0,
+    teams: [{ faction: 'ironbloom' }, { faction: 'glassbone' }],
+    units: [],
+    buildings: [
+      { id: 7, team: 1, type: 'power', hp: 50, maxHp: 400, x: 30, z: 30 },
+      { id: 8, team: 1, type: 'power', hp: 300, maxHp: 400, x: 40, z: 40 },
+    ],
+    repairDrones: [],
+  };
+  try {
+    setActiveColorblindMode('normal');
+    let ctx = makeRecordingCtx();
+    hud._drawOrderMarkers(ctx, { orderMarkers: markers() }, vp, 800, 600, 0.1);
+    // The marker outline is the coloured stroke that follows the dark backing stroke of the same path.
+    const rings = (ops) =>
+      ops
+        .filter((o, i) => o.op === 'stroke' && o.style !== '#111318' && ops[i - 1]?.style === '#111318')
+        .map((o) => [o.style, o.path.includes('arc') ? 'ring' : 'diamond']);
+    // Markers draw newest first.
+    assert.deepEqual(
+      rings(ctx.ops),
+      [
+        ['#2cf6ff', 'ring'],
+        ['#ff463d', 'ring'],
+      ],
+      'Standard: ring markers in the original colours'
+    );
+
+    ctx = makeRecordingCtx();
+    hud._drawEntityOverlays(ctx, sim, { selectedIds: [] }, vp, 800, 600);
+    const bars = ctx.ops.filter((o) => o.op === 'fillRect' && o.h === 5).map((o) => o.style);
+    assert.ok(bars.includes('#e25236'), 'Standard 1v1 enemy building HP bar keeps #e25236');
+    // Building enemy marker at <= 25% HP is filled with the enemy colour, not the dark stripe colour.
+    const markerFills = ctx.ops.filter((o) => o.op === 'fill').map((o) => o.style);
+    assert.equal(markerFills.length, 2);
+    for (const f of markerFills) assert.equal(f, getSemanticPalette('normal').enemyHex);
+
+    setActiveColorblindMode('deuteranopia');
+    ctx = makeRecordingCtx();
+    hud._drawOrderMarkers(ctx, { orderMarkers: markers() }, vp, 800, 600, 0.1);
+    assert.deepEqual(
+      rings(ctx.ops),
+      [
+        [getSemanticPalette('deuteranopia').allyHex, 'ring'],
+        [getSemanticPalette('deuteranopia').enemyHex, 'diamond'],
+      ],
+      'colour-vision attack marker is a diamond'
+    );
+  } finally {
+    setActiveColorblindMode('normal');
+  }
+
+  const sem = getSemanticPalette('normal');
+  assert.equal(sem.validHex, '#3df2b8', 'Standard wall-line valid outline');
+  assert.equal(sem.invalidHex, '#ff5a52', 'Standard wall-line invalid outline');
+  const hudSrc = read('src', 'ui', 'hud.ts');
+  assert.match(hudSrc, /stdColors \? '#a8ff4a' : sem\.friendlyHex/, 'Standard marquee outline');
+  assert.match(hudSrc, /stdColors \? \(segs > 0 \? '#b8fff0' : '#ffb8b2'\)/, 'Standard wall-line text tints');
+  assert.match(hudSrc, /`\$\{glyphs \? '✓ ' : ''\}VALID GROUND`/, 'placement tag glyphs only in colour-vision modes');
 });

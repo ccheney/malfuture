@@ -3849,7 +3849,10 @@ export class HUDController {
     if (this.placementTagEl) {
       if (placing) {
         const isValid = Boolean(uiState.placement?.valid);
-        const tagText = isValid ? '✓ VALID GROUND' : `✕ ${blockedShortLabel || 'BLOCKED · INVALID'}`;
+        // The check and cross glyphs back up the green and red in the colour-vision modes only.
+        const glyphs = getActiveColorblindMode() !== 'normal';
+        const blockedText = blockedShortLabel || 'BLOCKED · INVALID';
+        const tagText = isValid ? `${glyphs ? '✓ ' : ''}VALID GROUND` : glyphs ? `✕ ${blockedText}` : blockedText;
         this.placementTagEl.hidden = false;
         this.placementTagEl.dataset.valid = String(isValid);
         this._setText('placeTagText', this.placementTagEl, tagText);
@@ -5053,6 +5056,7 @@ export class HUDController {
     }
 
     const sem = getSemanticPalette();
+    const stdColors = getActiveColorblindMode() === 'normal';
 
     // Marquee selection box
     const box = uiState.marquee;
@@ -5069,7 +5073,7 @@ export class HUDController {
       ctx.lineWidth = 4;
       ctx.strokeRect(x, y, bw, bh);
 
-      ctx.strokeStyle = sem.friendlyHex;
+      ctx.strokeStyle = stdColors ? '#a8ff4a' : sem.friendlyHex;
       ctx.lineWidth = 2;
       ctx.strokeRect(x, y, bw, bh);
     }
@@ -5079,8 +5083,8 @@ export class HUDController {
     if (pl?.active && Array.isArray(pl.lineTiles) && pl.lineTiles.length >= 1) {
       const segs = pl.lineCount || 0;
       const costText = pl.lineAlloy > 0 ? `$${pl.lineCost || 0} + ${pl.lineAlloy} ALLOY` : `$${pl.lineCost || 0}`;
-      const prefix = segs > 0 ? '✓' : '✕';
-      const label = `${prefix} WALL LINE: ${segs} SEGMENT${segs === 1 ? '' : 'S'} · ${costText}`;
+      const prefix = stdColors ? '' : segs > 0 ? '✓ ' : '✕ ';
+      const label = `${prefix}WALL LINE: ${segs} SEGMENT${segs === 1 ? '' : 'S'} · ${costText}`;
       ctx.font = '700 12px "Chakra Petch", "JetBrains Mono", monospace';
       const tw = ctx.measureText(label).width;
       const pw = tw + 24;
@@ -5091,7 +5095,7 @@ export class HUDController {
       ctx.strokeStyle = segs > 0 ? sem.validHex : sem.invalidHex;
       ctx.lineWidth = 1.5;
       ctx.strokeRect(px, py, pw, 28);
-      ctx.fillStyle = segs > 0 ? sem.validHex : sem.invalidHex;
+      ctx.fillStyle = stdColors ? (segs > 0 ? '#b8fff0' : '#ffb8b2') : segs > 0 ? sem.validHex : sem.invalidHex;
       ctx.textBaseline = 'middle';
       ctx.fillText(label, px + 12, py + 14);
     }
@@ -5353,7 +5357,7 @@ export class HUDController {
           ctx.fillStyle =
             (sim.teams?.length || 2) > 2 || getActiveColorblindMode() !== 'normal'
               ? this._getTeamColorHex(sim, u.team)
-              : sem.enemyHex;
+              : '#e25236';
         }
         const fillW = Math.round(bw * ratio);
         ctx.fillRect(bx, by, fillW, 4);
@@ -5534,7 +5538,7 @@ export class HUDController {
             ctx.fillStyle =
               (sim.teams?.length || 2) > 2 || getActiveColorblindMode() !== 'normal'
                 ? this._getTeamColorHex(sim, b.team)
-                : sem.enemyHex;
+                : '#e25236';
           }
           const fillW = Math.round(bw * ratio);
           ctx.fillRect(bx, by, fillW, 5);
@@ -5545,6 +5549,7 @@ export class HUDController {
             }
           }
           if (isEnemy) {
+            ctx.fillStyle = sem.enemyHex;
             ctx.strokeStyle = '#111318';
             ctx.lineWidth = 1;
             ctx.beginPath();
@@ -5635,7 +5640,8 @@ export class HUDController {
       const ratio = clamp(dr.hp / Math.max(1, dr.maxHp || 65), 0, 1);
       ctx.fillStyle = '#111318';
       ctx.fillRect(bx - 1, by - 1, bw + 2, 4);
-      ctx.fillStyle = dr.team === playerTeam ? semDr.hpHighHex : semDr.enemyHex;
+      ctx.fillStyle =
+        dr.team === playerTeam ? semDr.hpHighHex : getActiveColorblindMode() === 'normal' ? '#e25236' : semDr.enemyHex;
       ctx.fillRect(bx, by, Math.round(bw * ratio), 2);
     }
   }
@@ -5650,6 +5656,9 @@ export class HUDController {
   ): void {
     const markers = uiState.orderMarkers || [];
     const sem = getSemanticPalette();
+    // Standard mode keeps the original ring markers; the diamond backs up the attack colour in the
+    // colour-vision modes.
+    const stdColors = getActiveColorblindMode() === 'normal';
     for (let i = markers.length - 1; i >= 0; i--) {
       const m = markers[i];
       const age = timeSec - m.bornAt;
@@ -5663,10 +5672,13 @@ export class HUDController {
 
       const isAttack = m.kind === 'attack' || m.kind === 'catalyst';
       const isScan = m.kind === 'harvest' || m.kind === 'patrol' || m.kind === 'recon';
+      const diamond = isAttack && !stdColors;
       const color = isAttack
         ? sem.enemyHex
         : isScan
-          ? sem.allyHex
+          ? stdColors
+            ? '#2cf6ff'
+            : sem.allyHex
           : m.kind === 'rally'
             ? sem.neutralHex
             : sem.friendlyHex;
@@ -5677,7 +5689,7 @@ export class HUDController {
       ctx.strokeStyle = '#111318';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      if (isAttack) {
+      if (diamond) {
         ctx.moveTo(scr.x, scr.y - r);
         ctx.lineTo(scr.x + r, scr.y);
         ctx.lineTo(scr.x, scr.y + r);
@@ -5694,7 +5706,7 @@ export class HUDController {
 
       // Comic directional chevrons on attack/move
       for (let k = 0; k < 4; k++) {
-        const ang = (k * Math.PI) / 2 + (isAttack ? Math.PI / 4 : 0);
+        const ang = (k * Math.PI) / 2 + ((stdColors ? m.kind === 'attack' : isAttack) ? Math.PI / 4 : 0);
         const ix = scr.x + Math.cos(ang) * (r + 3);
         const iy = scr.y + Math.sin(ang) * (r + 3);
         const ox = scr.x + Math.cos(ang) * (r + 9);

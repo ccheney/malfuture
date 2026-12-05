@@ -694,7 +694,7 @@ export class MinimapController {
       const col =
         memSn.owner >= 0
           ? memSn.owner === playerTeam
-            ? sem.friendlyHex
+            ? this._ownUnitHex('#a8ff4a')
             : this._teamColorHex(sim, memSn.owner)
           : sem.neutralHex;
       ctx.save();
@@ -766,7 +766,7 @@ export class MinimapController {
         ctx.strokeStyle = '#080c12';
         ctx.lineWidth = 1.8;
         ctx.stroke();
-        ctx.fillStyle = u.team === playerTeam ? '#2cf6ff' : this._teamColorHex(sim, u.team);
+        ctx.fillStyle = u.team === playerTeam ? this._ownUnitHex('#2cf6ff') : this._teamColorHex(sim, u.team);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(px - 0.65, py - 0.65, 1.3, 1.3);
@@ -787,7 +787,9 @@ export class MinimapController {
         ctx.lineWidth = 1.6;
         ctx.stroke();
         ctx.fillStyle =
-          u.team === playerTeam ? (u.type === 'salvager' ? '#ff9f43' : '#f5c438') : this._teamColorHex(sim, u.team);
+          u.team === playerTeam
+            ? this._ownUnitHex(u.type === 'salvager' ? '#ff9f43' : '#f5c438')
+            : this._teamColorHex(sim, u.team);
         ctx.fill();
         ctx.restore();
         continue;
@@ -1018,14 +1020,22 @@ export class MinimapController {
       const py = ((p.z ?? p.wz ?? 0) / WORLD_SIZE) * H;
       const kind = p.kind || 'enemy';
       const semPing = getSemanticPalette();
+      // Standard mode keeps the original ping colours.
+      const stdPing = getActiveColorblindMode() === 'normal';
       const primaryCol =
         kind === 'attack' || kind === 'enemy'
-          ? semPing.enemyHex
+          ? stdPing
+            ? '#ff3b5c'
+            : semPing.enemyHex
           : kind === 'unit_attack' || kind === 'blocked'
-            ? semPing.warningHex
+            ? stdPing
+              ? '#ffae2b'
+              : semPing.warningHex
             : kind === 'superweapon'
               ? '#c842ff'
-              : semPing.allyHex;
+              : stdPing
+                ? '#2cf6ff'
+                : semPing.allyHex;
 
       ctx.save();
       const phase = (age * 1.45) % 1;
@@ -1255,7 +1265,7 @@ export class MinimapController {
         ctx.save();
         ctx.lineCap = 'butt';
         if (state === 'destroyed') {
-          ctx.strokeStyle = semBr.invalidHex;
+          ctx.strokeStyle = getActiveColorblindMode() === 'normal' ? 'rgba(255, 71, 87, 0.85)' : semBr.invalidHex;
           ctx.lineWidth = 1.8;
           ctx.setLineDash([2.5, 2]);
           ctx.beginPath();
@@ -2001,6 +2011,11 @@ export class MinimapController {
     const oAll = sim.teams?.[teamId]?.allianceTeam;
     if (pAll !== undefined && oAll !== undefined) return pAll === oAll;
     return false;
+  }
+
+  /** Own-unit marker colour: the Standard-mode tint, or the colour-vision mode's friendly colour. */
+  _ownUnitHex(standardHex: string): string {
+    return getActiveColorblindMode() === 'normal' ? standardHex : getSemanticPalette().friendlyHex;
   }
 
   _teamColorHex(sim: MinimapSimLike | null | undefined, team: number): string {
