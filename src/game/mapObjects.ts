@@ -59,37 +59,37 @@ const LANDMARK_META: Record<string, LandmarkMetaEntry> = {
   overwatch_spire: {
     title: 'OVERWATCH SENSOR SPIRE',
     badges: ['24-TILE RADAR', 'EXPOSES STEALTH'],
-    howToUse: 'Move ground combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Permanently reveals a 24-tile radar zone and exposes nearby Stealth Parks & Sleeper pods.',
   },
   nano_gantry: {
     title: 'NANO-REPAIR GANTRY',
     badges: ['+2.5 HP/s REPAIR', '12-TILE AURA'],
-    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Automatically repairs nearby friendly vehicles & droids (+2.5 HP/s) within 12 tiles.',
   },
   skydrop_pad: {
     title: 'ORBITAL SKYDROP PAD',
     badges: ['90s DROP-POD', 'REINFORCEMENTS'],
-    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Unlocks orbital reinforcement Skydrop pods (90s cooldown).',
   },
   geo_reactor: {
     title: 'GEOTHERMAL REACTOR',
     badges: ['+90 POWER', '+1.5 ALLOY/s'],
-    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Grants +90 global Power grid capacity and +1.5 Alloy/s passive income.',
   },
   substation: {
     title: 'GRID SUBSTATION',
     badges: ['+60 POWER', 'FAST CAPTURE'],
-    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Grants +60 global Power grid capacity while controlled.',
   },
   watch_post: {
     title: 'FRONTIER WATCH POST',
     badges: ['10-TILE RADAR', 'SCOUT POST'],
-    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Reveals a permanent 10-tile radar radius around the watch post.',
   },
 };
@@ -768,7 +768,7 @@ export function describeMapObject(
       barClass: 'cargo-fill voltaic',
       badges: ['HOLD ALL 3 TO WIN', '4.5s CAPTURE'],
       howToUse:
-        'Station friendly ground units inside the 8-point star rune for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.',
+        'Station friendly combat units inside the 8-point star rune for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.',
       benefit:
         'Controlling all 3 Sacred Resonators starts a 6-minute Sacred Ascendance Victory countdown for your alliance.',
       x: s.x,
@@ -784,7 +784,7 @@ export function describeMapObject(
     const meta = LANDMARK_META[lm.type] || {
       title: 'PRE-FRACTURE TECH LANDMARK',
       badges: ['TECH FACILITY'],
-      howToUse: 'Move ground units or a Sapper Droid into the holographic triad to claim.',
+      howToUse: 'Move combat units or a Sapper Droid into the holographic triad to claim.',
       benefit: 'Grants strategic map bonuses while controlled.',
     };
     const mem = getRememberedTechLandmark(sim, lm, localTeam, false);
@@ -1417,7 +1417,7 @@ export function describeMapObject(
       barText: owner >= 0 ? 'DOCK ACTIVE' : `${Math.round(prog * 100)}%`,
       barClass: 'cargo-fill',
       badges: ['MAGLEV TRANSFER', ownerLabel],
-      howToUse: 'Park ground units inside the 5u platform ring to claim freight train cargo drops.',
+      howToUse: 'Park combat units inside the 5u platform ring to claim freight train cargo drops.',
       benefit: 'Periodically receives automated Alloy & Vitrix freight drops from the armored Maglev train.',
       x: ws.x,
       y: groundY(sim, ws.x, ws.z, ws.y),
