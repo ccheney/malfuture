@@ -386,8 +386,15 @@ test('AudioEngine playbackStats underrun shedding/recovery and voice ducking wit
     assert.equal(tel.shedLevel, 2);
     assert.ok(tel.maxGlobalVoices <= 6);
     audio._totalActiveVoices = Math.max(3, audio.getEffectiveMaxGlobalVoices() - 1);
-    assert.equal(audio._canPlayVoice('shot_tracer'), false, 'Rapid non-critical tracer must shed at level 2');
-    assert.equal(audio._canPlayVoice('alert'), true, 'Critical alert cues must remain preserved under shedding');
+    assert.equal(
+      audio._admitVoice('shot_tracer', false, audio._effectiveGain('shot_tracer')),
+      null,
+      'Rapid non-critical tracer must shed at level 2'
+    );
+    assert.ok(
+      audio._admitVoice('alert', false, audio._effectiveGain('alert')),
+      'Critical alert cues must remain preserved under shedding'
+    );
 
     // After 10s glitch-free -> step down 2 -> 1, then another 10s -> 0
     audio.ctx.currentTime = 17.5;
@@ -1403,6 +1410,16 @@ function setupVoiceTestAudio({ clipSec = 2.0 } = {}) {
   audio.unlock();
   audio._voiceBuffers.clear();
   audio._voiceVariants.clear();
+  // The voice queue runs on the wall clock (performance.now, faked here); the mock context's
+  // clock follows it, so setting ctx.currentTime only moves the context's origin.
+  let ctxOffset = audio.ctx.currentTime - performance.now() / 1000;
+  Object.defineProperty(audio.ctx, 'currentTime', {
+    configurable: true,
+    get: () => performance.now() / 1000 + ctxOffset,
+    set: (v) => {
+      ctxOffset = v - performance.now() / 1000;
+    },
+  });
   const setClip = (cue, sec) => {
     const buf = audio.ctx.createBuffer(1, 48000, 48000);
     buf.duration = sec;
@@ -1437,9 +1454,8 @@ function setupVoiceTestAudio({ clipSec = 2.0 } = {}) {
     }
     while (left > 1e-9) {
       const d = Math.min(step, left);
-      audio.ctx.currentTime += d;
-      fireEnded();
       await vi.advanceTimersByTimeAsync(d * 1000);
+      fireEnded();
       left -= d;
     }
   };
@@ -2127,31 +2143,36 @@ test('Muted caption decoupling (#176): captions emit when muted/unplayable, drai
     assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), false, 'duplicate active cue blocked');
     assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true, 'Tier 3 queues behind active caption');
 
-    // Advance past 420ms caption hold + 1200ms breathing gap -> queued caption drains without getting stuck
-    await h.tick(0.5);
+    // Advance past the caption hold (the 2 s clip at rate 0.96) + 1200ms breathing gap -> queued
+    // caption drains without getting stuck
+    await h.tick(lineSec() - 0.075 + 0.05);
     assert.equal(h.audio._voicePlaying, false);
     await h.tick(1.3);
     assert.equal(h.starts.length, 2);
     assert.equal(h.starts[1].cue, 'ion_storm');
 
     // Also works when AudioContext is suspended or null
-    await h.tick(2.0);
+    await h.tick(2.5);
     h.audio.clearAnnouncements({ resetCooldowns: true });
     h.audio.ctx.state = 'suspended';
     assert.equal(h.audio.playAnnouncement('superweapon_ready', 'ironbloom'), true);
     assert.equal(h.starts.length, 3);
     assert.equal(h.starts[2].cue, 'superweapon_ready');
 
-    // Disabling captions suppresses emission when muted and when unmuted
-    await h.tick(1.0);
+    // Disabling captions refuses a muted line; an audible line still emits, flagged captions:false,
+    // so the card and portrait show without caption text
+    await h.tick(2.5);
     h.audio.clearAnnouncements({ resetCooldowns: true });
     h.audio.setCaptionsEnabled(false);
     assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), false, 'muted + captions off refuses');
     h.audio.setMuted(false);
     h.audio.ctx.state = 'running';
+    const flags = [];
+    h.audio.onAnnouncement((ev) => flags.push({ captions: ev.captions, audible: ev.audible }));
     assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true, 'unmuted audio still plays');
     await h.tick(0);
-    assert.equal(h.starts.length, 3, 'captionsEnabled=false suppresses onAnnouncement even when audio plays');
+    assert.equal(h.starts.length, 4, 'captionsEnabled=false still emits for an audible line');
+    assert.deepEqual(flags, [{ captions: false, audible: true }]);
   } finally {
     h.cleanup();
   }
@@ -2394,7 +2415,7 @@ test('MusicEngine Web Audio routing, pause/defeat low-pass, fallback, and catacl
     audio.fadeOutForDefeat(1.2);
     assert.equal(audio.airLowpass.frequency.lastTarget, 420);
     assert.equal(audio.musicLowpass.frequency.lastTarget, 420);
-    assert.equal(audio.musicGain.gain.lastTarget, 0.08);
+    assert.equal(audio.musicGain.gain.lastTarget, 0.5, 'music bus eases down; the low-pass carries the defeat');
 
     audio.resetMixAfterDefeat();
     assert.equal(audio.airLowpass.frequency.lastTarget, 14500);
@@ -2412,7 +2433,9 @@ test('MusicEngine Web Audio routing, pause/defeat low-pass, fallback, and catacl
 
     music.notifyCombat(5.0, true);
     music.update(0.2);
-    music.setContext({ mode: 'ambient' });
+    // The cataclysm exit in main.ts picks battle from the combat heat, as here
+    const exitMode = music.sustainedCombatSec >= 1.6 || music.combatHeat >= 6.0 ? 'battle' : 'ambient';
+    music.setContext({ mode: exitMode });
     assert.equal(
       music.getState().mode,
       'battle',
@@ -2562,5 +2585,541 @@ test('holo-comms portrait: procedural fallback without an image, transmission gl
     globalThis.document = prevDocument;
     globalThis.requestAnimationFrame = prevRaf;
     globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
+});
+
+/* ==========================================================================
+ * Voice queue, captions and music bus fixes (#176 captions, #178 follow-up)
+ * ========================================================================*/
+
+/** A resume() that stays pending until the test settles it, like iOS after an interruption. */
+function holdResume(ctx) {
+  const calls = { count: 0, settle: null };
+  ctx.resume = function () {
+    calls.count++;
+    return new Promise((resolve) => {
+      calls.settle = () => {
+        this.state = 'running';
+        resolve();
+      };
+    });
+  };
+  return calls;
+}
+
+test('captions off: an audible line still emits its transmission, flagged captions:false (#176)', async () => {
+  const h = setupVoiceTestAudio();
+  const events = [];
+  h.audio.onAnnouncement((ev) => events.push(ev));
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    h.audio.setCaptionsEnabled(false);
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    await h.tick(0);
+    assert.ok(h.activeVoice(), 'the voice plays');
+    assert.equal(events.length, 1, 'the card still opens for an audible line');
+    assert.equal(events[0].cue, 'under_attack');
+    assert.equal(events[0].captions, false);
+    assert.equal(events[0].audible, true);
+
+    // Muted with captions off: nothing to hear and nothing to read, so the line is refused.
+    await h.tick(lineSec() + 0.1);
+    h.audio.clearAnnouncements({ resetCooldowns: true });
+    h.audio.setMuted(true);
+    assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), false);
+    assert.equal(events.length, 1);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('HoloComms with captions off shows the card and portrait but no caption text and no log entry (#176)', () => {
+  const prevDocument = globalThis.document;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
+  const rootEl = createMockElement('div');
+  globalThis.document = {
+    getElementById: (id) => (id === 'holo-comms-panel' ? rootEl : null),
+    addEventListener() {},
+    removeEventListener() {},
+    createElement: (tag) => (tag === 'img' ? {} : createMockElement(tag)),
+  };
+  try {
+    const holo = new HoloCommsController({ rootEl, audio: { getVoiceAnalyser: () => null } });
+    holo.setExternalLoop(true);
+    holo.setCaptionsEnabled(false);
+    holo.showTransmission({ faction: 'chitin', cue: 'under_attack', transmitMs: 1500, captions: false });
+    assert.equal(holo.getState().active, true, 'card opens');
+    assert.equal(rootEl.hidden, false);
+    assert.ok(rootEl.classList.contains('is-active'));
+    const subtitleEl = rootEl.querySelector('.holo-comms-subtitle');
+    assert.equal(subtitleEl.textContent, '', 'no caption text');
+    assert.equal(holo.getCaptionHistory().length, 0, 'no caption log entry');
+    holo._reducedMotion = false;
+    let peak = 0;
+    for (let i = 0; i < 30; i++) {
+      holo.renderFrame(0.02);
+      peak = Math.max(peak, holo.getState().transmitGlitch);
+    }
+    assert.ok(peak > 0.1, `transmission glitch still runs (peak ${peak})`);
+
+    // Captions back on: text and log return.
+    holo.setCaptionsEnabled(true);
+    holo.showTransmission({ faction: 'chitin', cue: 'under_attack', transmitMs: 1500, captions: true });
+    assert.notEqual(subtitleEl.textContent, '');
+    assert.equal(holo.getCaptionHistory().length, 1);
+    holo.destroy();
+  } finally {
+    globalThis.document = prevDocument;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
+});
+
+test('voice queue runs on the wall clock: a frozen or missing AudioContext does not stall it (#178)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    // A suspended context's clock stands still.
+    Object.defineProperty(h.audio.ctx, 'currentTime', { configurable: true, writable: true, value: 10.0 });
+    h.audio.setMuted(true);
+    h.audio.ctx.state = 'suspended';
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true);
+    // Only wall-clock time passes; the suspended context's clock stays at 10.0.
+    await vi.advanceTimersByTimeAsync(8000);
+    assert.deepEqual(
+      h.starts.map((s) => s.cue),
+      ['under_attack', 'ion_storm'],
+      'the queued caption drains'
+    );
+    await vi.advanceTimersByTimeAsync(60000);
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true, 'the cooldown expires');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('voice cooldowns stamped before the AudioContext exists still expire after it is created (#178)', async () => {
+  // First context creation: stamps taken before unlock must not hold cues after it.
+  const g = setupVoiceTestAudio();
+  const cues = [];
+  g.audio.onAnnouncement((ev) => cues.push(ev.cue));
+  try {
+    const ctx = g.audio.ctx;
+    await vi.advanceTimersByTimeAsync(60000);
+    g.audio.ctx = null; // not unlocked yet
+    assert.equal(g.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    assert.deepEqual(cues, ['under_attack'], 'caption before unlock');
+    await vi.advanceTimersByTimeAsync(20000);
+    g.audio.ctx = ctx;
+    // A fresh context's clock starts near zero, far behind the wall clock.
+    Object.defineProperty(ctx, 'currentTime', { configurable: true, writable: true, value: 0.05 });
+    assert.equal(g.audio.playAnnouncement('under_attack', 'ironbloom'), true, 'cooldown measured on one clock');
+  } finally {
+    g.cleanup();
+  }
+});
+
+test('audible but suspended: the line waits for resume and then plays its voice (#178)', async () => {
+  const h = setupVoiceTestAudio();
+  const events = [];
+  h.audio.onAnnouncement((ev) => events.push(ev));
+  try {
+    const resume = holdResume(h.audio.ctx);
+    h.audio.ctx.currentTime = 10.0;
+    h.audio.ctx.state = 'suspended';
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(events.length, 0, 'not consumed as a caption while resume is pending');
+    assert.ok(resume.count >= 1, 'resume requested');
+    resume.settle();
+    await h.tick(0.2);
+    assert.ok(h.activeVoice(), 'the voice clip plays after resume');
+    assert.equal(events.length, 1);
+    assert.equal(events[0].audible, true);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('audible but suspended: when resume never settles, the line falls back to a caption (#178)', async () => {
+  // Resume never settles: a caption after a short wait, not a lost line.
+  const s = setupVoiceTestAudio();
+  const sEvents = [];
+  s.audio.onAnnouncement((ev) => sEvents.push(ev));
+  try {
+    holdResume(s.audio.ctx);
+    s.audio.ctx.currentTime = 10.0;
+    s.audio.ctx.state = 'suspended';
+    assert.equal(s.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    await vi.advanceTimersByTimeAsync(500);
+    assert.equal(sEvents.length, 0);
+    await vi.advanceTimersByTimeAsync(1500);
+    assert.equal(sEvents.length, 1, 'falls back to a caption');
+    assert.equal(sEvents[0].audible, false);
+    assert.equal(sEvents[0].captions, true);
+  } finally {
+    s.cleanup();
+  }
+
+  // Same with captions off: nothing is shown, and the line resumes if the context comes back in its TTL.
+  const c = setupVoiceTestAudio();
+  const cEvents = [];
+  c.audio.onAnnouncement((ev) => cEvents.push(ev));
+  try {
+    const resume = holdResume(c.audio.ctx);
+    c.audio.setCaptionsEnabled(false);
+    c.audio.ctx.state = 'suspended';
+    assert.equal(c.audio.playAnnouncement('superweapon_ready', 'ironbloom'), true);
+    await vi.advanceTimersByTimeAsync(2000);
+    assert.equal(cEvents.length, 0, 'no caption with captions off');
+    assert.equal(c.audio._voiceQueue.length, 1, 'the Tier 4 line keeps its place until its TTL');
+    resume.settle();
+    await c.tick(0.2);
+    assert.equal(cEvents.length, 1);
+    assert.equal(cEvents[0].audible, true);
+    assert.ok(c.activeVoice(), 'the voice plays once the context runs');
+  } finally {
+    c.cleanup();
+  }
+});
+
+test('muted captions hold for the clip length, not 420 ms (#176)', async () => {
+  const h = setupVoiceTestAudio({ clipSec: 2.0 });
+  const events = [];
+  h.audio.onAnnouncement((ev) => events.push(ev));
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    h.audio.setMuted(true);
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true);
+    const clipLine = 2.0 / 0.96;
+    assert.ok(Math.abs(events[0].durationSec - clipLine) < 0.01, `caption lasts the clip (${events[0].durationSec})`);
+    await h.tick(clipLine - 0.05);
+    assert.equal(h.audio._voicePlaying, true, 'first caption still holds');
+    await h.tick(0.1 + 1.2);
+    assert.deepEqual(
+      h.starts.map((s) => s.cue),
+      ['under_attack', 'ion_storm']
+    );
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('UI clicks over the voice cap never evict alert pings or explosions; gains compare like with like (#178)', () => {
+  const h = setupVoiceTestAudio();
+  try {
+    const audio = h.audio;
+    audio.maxGlobalVoices = 3;
+    const buf = audio.ctx.createBuffer(1, 128, 48000);
+    for (const k of ['explosion_big', 'radar_ping_attack', 'click', 'select']) audio.samples.set(k, [buf]);
+    audio.ctx.currentTime = 20;
+    assert.equal(audio._playSample('explosion_big', { gain: 1 }), 'played');
+    audio.ctx.currentTime = 20.01;
+    assert.equal(audio._playSample('explosion_big', { gain: 0.9 }), 'played');
+    audio.ctx.currentTime = 20.02;
+    assert.equal(audio._playSample('radar_ping_attack', { gain: 1 }), 'played');
+    const before = [...audio._activeVoiceMeta.values()].map((v) => v.key).sort();
+    audio.ctx.currentTime = 20.1;
+    audio.playClick();
+    audio.ctx.currentTime = 20.2;
+    audio.playSelect();
+    const after = [...audio._activeVoiceMeta.values()].map((v) => v.key);
+    for (const k of before) assert.ok(after.includes(k), `${k} survives the UI cue`);
+    assert.ok(after.includes('click') && after.includes('select'), 'UI cues still play over the cap');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('sample, synth and orbital voices record effectiveGain the same way: manifest gain x caller gain (#178)', () => {
+  const h = setupVoiceTestAudio();
+  try {
+    const audio = h.audio;
+    const buf = audio.ctx.createBuffer(1, 128, 48000);
+    const metaFor = (key) => [...audio._activeVoiceMeta.values()].find((v) => v.key === key);
+    const reset = () => {
+      audio._activeVoices.clear();
+      audio._activeVoiceMeta.clear();
+      audio._synthExpiries.clear();
+      audio._totalActiveVoices = 0;
+    };
+    // Off-screen orbital launch: caller gain 0.9. Sample path first, then the synth path.
+    for (const [key, play] of [
+      ['rocket_launch', () => audio.playRocketLaunch(null, null, 'ironbloom')],
+      ['mechazilla_catch', () => audio.playMechazillaCatch(null, null, 'ironbloom')],
+    ]) {
+      const callGain = key === 'rocket_launch' ? 0.9 : 0.84;
+      reset();
+      audio.samples.set(key, [buf]);
+      audio.ctx.currentTime += 5;
+      assert.equal(audio._playSample(key, { gain: callGain }), 'played');
+      const sampleGain = metaFor(key).effectiveGain;
+      reset();
+      audio.samples.delete(key);
+      audio.ctx.currentTime += 5;
+      play();
+      const synth = metaFor(key);
+      assert.ok(synth, `${key} synth voice tracked`);
+      assert.ok(
+        Math.abs(synth.effectiveGain - sampleGain) < 1e-9,
+        `${key}: synth ${synth.effectiveGain} vs sample ${sampleGain}`
+      );
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('a voice is evicted only once the incoming sound will play; synth stop list is cleared (#178)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    const audio = h.audio;
+    audio.maxGlobalVoices = 2;
+    const buf = audio.ctx.createBuffer(1, 128, 48000);
+    audio.samples.set('harvest', [buf]);
+    audio.samples.set('shot_tracer', [buf]);
+    audio.ctx.currentTime = 5;
+    assert.equal(audio._playSample('harvest', { gain: 0.4 }), 'played');
+    audio.ctx.currentTime = 5.01;
+    assert.equal(audio._playSample('shot_tracer', { gain: 0.3 }), 'played');
+    // An expansion cue with no sample and no synth fallback: nothing plays, nothing is evicted.
+    audio.ctx.currentTime = 5.1;
+    assert.equal(audio.playExpansionSfx('no_such_expansion_cue', { gain: 1 }), false);
+    assert.deepEqual([...audio._activeVoiceMeta.values()].map((v) => v.key).sort(), ['harvest', 'shot_tracer']);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('the synth stop list is released once a synth voice is built (#178)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    const audio = h.audio;
+    audio.ctx.currentTime = 6;
+    audio.playRocketLaunch(null, null, 'ironbloom');
+    await Promise.resolve();
+    assert.equal(audio._currentSynthStopFns, null, 'stop list released after the synth voice is built');
+  } finally {
+    h.cleanup();
+  }
+});
+
+function setupMusicBus({ failDeckIndex = -1 } = {}) {
+  const prevWindow = globalThis.window;
+  const prevAudio = globalThis.Audio;
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve({ ok: false });
+  globalThis.Audio = class MockHtmlAudio {
+    constructor() {
+      this.volume = 1;
+      this.currentTime = 0;
+      this.paused = true;
+      this.readyState = 4;
+      this.duration = 180;
+      this.dataset = {};
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    load() {}
+  };
+  const baseClass = createMockAudioContextClass();
+  let mediaCalls = 0;
+  class MediaMockCtx extends baseClass {
+    constructor(opts) {
+      super(opts);
+      this.listeners = new Map();
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) {
+      this.listeners.get(type)?.delete(fn);
+    }
+    fire(type) {
+      for (const fn of this.listeners.get(type) || []) fn({ type });
+    }
+    createMediaElementSource(el) {
+      const idx = mediaCalls++;
+      if (idx === failDeckIndex) throw new Error('media element already captured');
+      return createMockNode({ mediaElement: el });
+    }
+  }
+  globalThis.window = { AudioContext: MediaMockCtx };
+  const music = new MusicEngine();
+  const audio = new AudioEngine({ music });
+  const restore = () => {
+    music._clearErrorRetryTimer?.();
+    globalThis.window = prevWindow;
+    globalThis.Audio = prevAudio;
+    globalThis.fetch = prevFetch;
+  };
+  return { music, audio, restore };
+}
+
+test('ending a match during a cataclysm settles on ambient music, even with combat heat (#178)', () => {
+  const { music, audio, restore } = setupMusicBus();
+  try {
+    audio.unlock();
+    music.unlock();
+    music.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+    music.setContext({ mode: 'cataclysm' });
+    music.notifyCombat(8, true);
+    music.setContext({ mode: 'ambient', matchOver: true });
+    assert.equal(music.getState().mode, 'ambient', 'end screen is not battle music');
+    for (let i = 0; i < 40; i++) music.update(0.1);
+    assert.equal(music.getState().mode, 'ambient', 'and does not climb back to battle');
+  } finally {
+    restore();
+  }
+});
+
+test('music mute, pause, unmute keeps the pause low-pass; defeat filters rather than silences (#178)', () => {
+  const { music, audio, restore } = setupMusicBus();
+  try {
+    audio.unlock();
+    music.unlock();
+    music.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+    music.setMuted(true);
+    music.setPauseMuted(true);
+    music.setMuted(false);
+    assert.equal(audio.musicLowpass.frequency.lastTarget, 520, 'paused music is low-passed after unmute');
+    music.setPauseMuted(false);
+    assert.equal(audio.musicLowpass.frequency.lastTarget, 20000);
+  } finally {
+    restore();
+  }
+});
+
+test('defeat low-passes the music bus without pulling it to near silence (#178)', () => {
+  const { music, audio, restore } = setupMusicBus();
+  try {
+    audio.unlock();
+    music.unlock();
+    music.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+    audio.fadeOutForDefeat(1.2);
+    assert.equal(audio.musicLowpass.frequency.lastTarget, 420);
+    assert.ok(
+      audio.musicGain.gain.lastTarget >= 0.4,
+      `defeat keeps the music audible (${audio.musicGain.gain.lastTarget})`
+    );
+  } finally {
+    restore();
+  }
+});
+
+test('music decks that attached keep playing when a later deck fails to attach (#178)', () => {
+  const { music, audio, restore } = setupMusicBus({ failDeckIndex: 1 });
+  try {
+    audio.unlock();
+    music.unlock();
+    music.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+    const attached = music._decks.find((d) => d && d._mediaSource);
+    assert.ok(attached, 'deck 0 attached');
+    // Point the active deck at the attached one and settle levels.
+    music._activeIdx = music._decks.indexOf(attached);
+    music._fade.active = false;
+    music._applyDeckVolumes();
+    assert.ok(attached._gainNode.gain.value > 0, `captured deck is not left silent (${attached._gainNode.gain.value})`);
+  } finally {
+    restore();
+  }
+});
+
+test('the shared AudioContext resumes from gestures and state changes even with SFX muted (#178)', () => {
+  const { music, audio, restore } = setupMusicBus();
+  try {
+    audio.unlock();
+    music.unlock();
+    audio.setMuted(true);
+    const resume = holdResume(audio.ctx);
+    audio.ctx.state = 'interrupted';
+    audio.unlock(); // a later gesture
+    assert.equal(resume.count, 1, 'a gesture resumes an interrupted context with SFX muted');
+    resume.settle();
+  } finally {
+    restore();
+  }
+});
+
+test('the shared AudioContext asks to resume when its state drops to suspended (#178)', () => {
+  const { music, audio, restore } = setupMusicBus();
+  try {
+    audio.unlock();
+    music.unlock();
+    audio.setMuted(true);
+    const resume2 = holdResume(audio.ctx);
+    audio.ctx.state = 'suspended';
+    audio.ctx.fire('statechange');
+    assert.equal(resume2.count, 1, 'statechange to suspended asks to resume');
+  } finally {
+    restore();
+  }
+});
+
+test('holo-comms has a narrow-window rule that keeps it right of the alert stack (#176)', () => {
+  const css = fs.readFileSync(path.join(import.meta.dirname, '..', 'styles', 'hud', 'responsive.css'), 'utf8');
+  assert.match(css, /#holo-comms-panel\s*\{[^}]*left:/, 'a responsive rule keeps holo-comms right of the alert stack');
+  assert.match(
+    css,
+    /@container holo-comms \(max-width: 250px\)[\s\S]*?\.holo-comms-meter\s*\{\s*display: none;/,
+    'the narrowed card drops the meter instead of clipping its header'
+  );
+  // holo-comms stays a polite live region: voiced lines without an alert chip must still be read.
+  const html = fs.readFileSync(path.join(import.meta.dirname, '..', 'index.html'), 'utf8');
+  assert.match(html, /id="holo-comms-panel"[^>]*aria-live="polite"/);
+  const holo = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'ui', 'holoComms.ts'), 'utf8');
+  assert.doesNotMatch(holo, /setAttribute\?\.\('aria-live'/);
+});
+
+test('a Tier 1 line starts even when the wall clock moves between enqueue and drain (#178)', async () => {
+  const h = setupVoiceTestAudio();
+  const realNow = performance.now;
+  try {
+    // A real clock moves a little on every read; fake timers hold it still.
+    let drift = 0;
+    performance.now = function () {
+      drift += 0.5;
+      return realNow.call(performance) + drift;
+    };
+    assert.equal(h.audio.playAnnouncement('unit_ready', 'ironbloom'), true);
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'unit_ready', 'the Tier 1 line is not pruned on its way in');
+  } finally {
+    performance.now = realNow;
+    h.cleanup();
+  }
+});
+
+test('a sample with no buffer evicts nothing at the voice cap (#178)', () => {
+  const h = setupVoiceTestAudio();
+  try {
+    const audio = h.audio;
+    audio.maxGlobalVoices = 1;
+    const buf = audio.ctx.createBuffer(1, 128, 48000);
+    audio.samples.set('harvest', [buf]);
+    audio.samples.set('explosion_big', [undefined]);
+    audio.ctx.currentTime = 5;
+    assert.equal(audio._playSample('harvest', { gain: 0.4 }), 'played');
+    audio.ctx.currentTime = 5.1;
+    assert.equal(audio._playSample('explosion_big', { gain: 1 }), 'missing');
+    assert.deepEqual(
+      [...audio._activeVoiceMeta.values()].map((v) => v.key),
+      ['harvest'],
+      'the harvest voice keeps playing'
+    );
+  } finally {
+    h.cleanup();
   }
 });

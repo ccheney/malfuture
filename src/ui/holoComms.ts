@@ -776,6 +776,7 @@ export class HoloCommsController {
     severity,
     cue = null,
     transmitMs,
+    captions = true,
   }: {
     faction?: string;
     title?: string;
@@ -785,6 +786,11 @@ export class HoloCommsController {
     cue?: string | null;
     /** How long the line itself transmits (the voice clip); the rest of the card is calm. */
     transmitMs?: number;
+    /**
+     * False for a voiced line while the player has captions off: the card, portrait and glitch
+     * still show, but the caption text stays empty and the line is not logged.
+     */
+    captions?: boolean;
   } = {}): void {
     if (this._defeatActive && severity !== 'critical') return;
 
@@ -816,10 +822,14 @@ export class HoloCommsController {
       this.rootEl.classList?.toggle('is-severity-alert', this.severity === 'alert');
       this.rootEl.classList?.toggle('is-severity-critical', this.severity === 'critical');
     }
+    const showCaption = captions !== false;
     if (this.titleEl) this.titleEl.textContent = this.title;
-    if (this.subtitleEl) this.subtitleEl.textContent = this.subtitle;
+    if (this.subtitleEl) this.subtitleEl.textContent = showCaption ? this.subtitle : '';
+    this.rootEl?.classList?.toggle?.('is-caption-hidden', !showCaption);
     this._syncSignalBadge();
-    this._recordCaptionEntry(this.faction, this.title, this.subtitle, this.severity);
+    if (showCaption) {
+      this._recordCaptionEntry(this.faction, this.title, this.subtitle, this.severity);
+    }
 
     this._clearHideTimer();
     if (!this._defeatActive) {

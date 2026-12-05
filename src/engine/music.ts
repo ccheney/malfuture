@@ -64,6 +64,8 @@ export interface MusicContextOptions {
   factionId?: string;
   themeMusic?: string;
   immediate?: boolean;
+  /** The match has ended: settle on the mode given and drop combat heat, whatever mode came before. */
+  matchOver?: boolean;
 }
 
 export interface DiscoveryStingerSpec {
@@ -121,6 +123,8 @@ interface MusicDeckAudio extends HTMLAudioElement {
   _expectedTrackId: string | null;
   _mediaSource?: MediaElementAudioSourceNode | null;
   _gainNode?: GainNode | null;
+  /** True once this deck's gain node feeds the shared music bus. */
+  _webAudioRouted?: boolean;
 }
 
 interface CrossfadeState {
@@ -1431,18 +1435,18 @@ export class MusicEngine {
           } catch {}
         }
         deck._gainNode.connect(destination);
+        deck._webAudioRouted = true;
         connectedCount++;
       } catch {
-        this._webAudioConnected = false;
-        this._applyDeckVolumes();
-        return false;
+        // This deck stays on its element volume. A deck routed before it keeps its gain node:
+        // its element now plays only through the graph, so dropping the route would silence it.
+        deck._webAudioRouted = false;
       }
     }
-    if (connectedCount === 0) return false;
-    this._webAudioConnected = true;
+    this._webAudioConnected = connectedCount > 0;
     this._applyDeckVolumes();
-    this._syncMusicFilter();
-    return true;
+    if (connectedCount > 0) this._syncMusicFilter();
+    return connectedCount > 0;
   }
 
   setDefeatMixActive(active: boolean): void {
@@ -1480,7 +1484,7 @@ export class MusicEngine {
   private _setDeckLevel(deck: MusicDeckAudio | undefined, level: number, immediate = false): void {
     if (!deck) return;
     const clamped = Math.max(0, Math.min(1, level));
-    if (this._webAudioConnected && deck._gainNode && this._webAudioCtx) {
+    if (deck._webAudioRouted && deck._gainNode && this._webAudioCtx) {
       deck.volume = 1;
       const now = this._webAudioCtx.currentTime || 0;
       const g = deck._gainNode.gain;
@@ -1490,6 +1494,9 @@ export class MusicEngine {
       } else {
         g.value = clamped;
       }
+    } else if (this._webAudioConnected && this.isEffectivelyMuted()) {
+      // A deck left off the graph has no pause filter, so it mutes where routed decks muffle.
+      deck.volume = 0;
     } else {
       deck.volume = clamped;
     }
@@ -1898,22 +1905,23 @@ export class MusicEngine {
     }
   }
 
-  setContext({ mode, mapId, mapSeed, factionId, themeMusic, immediate = false }: MusicContextOptions = {}): void {
+  setContext({
+    mode,
+    mapId,
+    mapSeed,
+    factionId,
+    themeMusic,
+    immediate = false,
+    matchOver = false,
+  }: MusicContextOptions = {}): void {
     const prevMode = this.mode;
     let changed = false;
     let modeChanged = false;
     const isMatchStart = mapId !== undefined || mapSeed !== undefined;
 
-    let nextMode = mode;
-    if (
-      prevMode === 'cataclysm' &&
-      nextMode === 'ambient' &&
-      !isMatchStart &&
-      !this.manualMode &&
-      (this.sustainedCombatSec >= 1.6 || this.combatHeat >= 6.0)
-    ) {
-      nextMode = 'battle';
-    }
+    // The mode is taken as given. The cataclysm exit picks battle or ambient itself from the
+    // combat heat, and the end of a match asks for ambient and means it.
+    const nextMode = mode;
 
     if (nextMode && nextMode !== this.mode) {
       this.mode = nextMode;
@@ -1944,7 +1952,7 @@ export class MusicEngine {
       this._discoverySeeded = false;
     }
 
-    if (nextMode === 'menu' || isMatchStart || (nextMode === 'ambient' && prevMode !== 'cataclysm')) {
+    if (nextMode === 'menu' || isMatchStart || matchOver || (nextMode === 'ambient' && prevMode !== 'cataclysm')) {
       this.combatHeat = 0;
       this.sustainedCombatSec = 0;
       this.calmSec = 0;
@@ -2080,6 +2088,7 @@ export class MusicEngine {
   setMuted(muted: boolean): void {
     this.muted = Boolean(muted);
     this._applyDeckVolumes();
+    this._syncMusicFilter();
   }
 
   setVolume(vol: number): void {

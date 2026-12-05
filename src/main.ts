@@ -501,6 +501,12 @@ async function main(): Promise<void> {
   }
 
   let bootSplashRef: BootSplashController | null = null;
+  // Music and SFX share one AudioContext. After the first unlock, every later gesture still
+  // resumes it when the browser has suspended or interrupted it (iOS calls, tab switches),
+  // whatever the SFX mute says.
+  function resumeAudioOnGesture(): void {
+    audio.resumeContext();
+  }
   function unlockAudio(): void {
     audio.unlock();
     ambience.unlock(audio.ctx, audio.getAmbienceOutput());
@@ -512,6 +518,11 @@ async function main(): Promise<void> {
       window.removeEventListener('keydown', unlockAudio, true);
       window.removeEventListener('touchstart', unlockAudio, true);
       window.removeEventListener('click', unlockAudio, true);
+      // pointerup, touchend, click and keydown carry user activation (touchstart does not on iOS).
+      window.addEventListener('pointerup', resumeAudioOnGesture, { capture: true });
+      window.addEventListener('touchend', resumeAudioOnGesture, { capture: true, passive: true });
+      window.addEventListener('click', resumeAudioOnGesture, { capture: true });
+      window.addEventListener('keydown', resumeAudioOnGesture, { capture: true });
     }
   }
   window.addEventListener('pointerdown', unlockAudio, { capture: true });
@@ -520,8 +531,11 @@ async function main(): Promise<void> {
   window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
   window.addEventListener('click', unlockAudio, { capture: true });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && !music.unlocked) {
+    if (document.visibilityState !== 'visible') return;
+    if (!music.unlocked) {
       music.tryAutoplay(() => bootSplashRef?.syncAudio?.(music.getState()));
+    } else {
+      audio.resumeContext();
     }
   });
 
@@ -610,9 +624,10 @@ async function main(): Promise<void> {
     return v.view;
   };
 
-  audio.onAnnouncement(({ cue, faction, durationSec }) => {
-    // The line's own length is the transmit window that drives the portrait glitch.
-    holoComms.showTransmission({ cue, faction, transmitMs: Number(durationSec) * 1000 });
+  audio.onAnnouncement(({ cue, faction, durationSec, captions }) => {
+    // The line's own length is the transmit window that drives the portrait glitch. With captions
+    // off an audible line still opens the card, without its caption text or a log entry.
+    holoComms.showTransmission({ cue, faction, transmitMs: Number(durationSec) * 1000, captions });
   });
 
   const virtualCursorEl = document.getElementById('virtual-cursor-overlay');
@@ -6721,7 +6736,7 @@ async function main(): Promise<void> {
         if (!lastFinalizedReplay) netSession.requestReplayFromHost();
       }
       lastCataclysmMusic = false;
-      music.setContext({ mode: 'ambient' });
+      music.setContext({ mode: 'ambient', matchOver: true });
       const st = finishedSim.stats?.[localTeam] || finishedSim.stats?.[0] || {};
       // sim.winner can hold a team id or an alliance id; read the winning teams instead when known.
       const endgameCallsigns = resolvePlayerCallsigns();
