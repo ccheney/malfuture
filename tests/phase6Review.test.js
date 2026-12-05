@@ -1078,6 +1078,11 @@ test('clicks, drags, the wheel and keys do not end the no-intro opening glide ea
   );
   assert.equal(mainSrc.split('cancelCameraGlide(true)').length - 1, 1, 'only the save restore forces the cancel');
   assert.ok(/const interruptGlideOnUserInput = [\s\S]{0,600}cancelCameraGlide\(\);/.test(mainSrc));
+  // A WebMCP tour or camera focus waits for it too.
+  assert.ok(/setCameraFocus: \(x, z\) => \{\s*if \([^\n]*isCameraGlideLocked\(cameraGlide\)\) return;/.test(mainSrc));
+  assert.ok(
+    /playCameraPath: \(path\) => \{[\s\S]{0,200}isCameraGlideLocked\(cameraGlide\)\) return false;/.test(mainSrc)
+  );
   for (const fn of ['jumpToHomeYard', 'jumpToAlert', 'jumpToHarvester']) {
     assert.ok(
       new RegExp(`const ${fn} = \\(\\) => \\{\\s*if \\([^\\n]*isCameraGlideLocked\\(cameraGlide\\)`).test(mainSrc),

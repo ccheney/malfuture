@@ -5085,7 +5085,7 @@ async function main(): Promise<void> {
         : { ok: false, remote: false, error: `Command "${cmd}" failed simulation validation` };
     },
     setCameraFocus: (x, z) => {
-      if (sim?.isCinematicLocked?.()) return;
+      if (sim?.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
       cameraTourPath = null;
       camera.jumpTo(x, z);
     },
@@ -5096,7 +5096,8 @@ async function main(): Promise<void> {
       pitchDeg: CAMERA_DEFAULTS.pitchDeg,
     }),
     playCameraPath: (path) => {
-      if (sim?.isCinematicLocked?.() || activeIntro) return false;
+      // The locked opening glide is not cut short by a tour either
+      if (sim?.isCinematicLocked?.() || activeIntro || isCameraGlideLocked(cameraGlide)) return false;
       cameraGlide = null;
       cameraTourPath = { path, elapsed: 0 };
       return true;
