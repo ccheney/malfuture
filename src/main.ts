@@ -323,7 +323,7 @@ async function main(): Promise<void> {
   let bootSplashRef: BootSplashController | null = null;
   function unlockAudio(): void {
     audio.unlock();
-    ambience.unlock(audio.ctx);
+    ambience.unlock(audio.ctx, audio.getAmbienceOutput());
     music.unlock();
     bootSplashRef?.syncAudio?.(music.getState());
     if (music.unlocked && !music._pendingStart) {
@@ -4381,10 +4381,15 @@ async function main(): Promise<void> {
     audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
     audio.update(rawDt);
     const activeSimForAmbience = dialogs.hasActiveMatch && sim && !sim.gameOver ? sim : null;
+    const ambienceFog = activeSimForAmbience?.fog;
     ambience.update(rawDt, {
       sim: activeSimForAmbience,
       map: activeSimForAmbience?.map ?? null,
       camera,
+      isExplored:
+        renderer?.ignoreFog || typeof ambienceFog?.isWorldExplored !== 'function'
+          ? null
+          : (wx: number, wz: number) => ambienceFog.isWorldExplored(wx, wz),
     });
     if (activeSimForAmbience) {
       music.checkLandmarkDiscovery(activeSimForAmbience);

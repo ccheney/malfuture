@@ -882,11 +882,33 @@ test('AmbienceAudioEngine spatial pan/zoom attenuation matches AudioEngine._spat
   globalThis.window = { AudioContext: MockCtx };
   try {
     const audio = new AudioEngine();
+    // Expected values come from the pre-#90 AudioEngine._spatialParams, so the shared helper
+    // cannot drift from the maths the one-shot SFX used before it was extracted.
     const cases = [
-      { listener: { x: 96, z: 96, height: 24, yaw: 0 }, wx: 114, wz: 96 },
-      { listener: { x: 96, z: 96, height: 72, yaw: 0 }, wx: 72, wz: 110 },
-      { listener: { x: 50, z: 120, height: 48, yaw: Math.PI / 4 }, wx: 85, wz: 92 },
-      { listener: { x: 100, z: 100, height: 36, yaw: -0.35 }, wx: 100, wz: 170 },
+      {
+        listener: { x: 96, z: 96, height: 24, yaw: 0 },
+        wx: 114,
+        wz: 96,
+        want: { gain: 0.710249, pan: 0.76, airFreq: 11273, audible: true, dist: 18 },
+      },
+      {
+        listener: { x: 96, z: 96, height: 72, yaw: 0 },
+        wx: 72,
+        wz: 110,
+        want: { gain: 0.234663, pan: -0.537634, airFreq: 8723, audible: true, dist: 27.784888 },
+      },
+      {
+        listener: { x: 50, z: 120, height: 48, yaw: Math.PI / 4 },
+        wx: 85,
+        wz: 92,
+        want: { gain: 0.173186, pan: 0.166322, airFreq: 7300, audible: true, dist: 44.82187 },
+      },
+      {
+        listener: { x: 100, z: 100, height: 36, yaw: -0.35 },
+        wx: 100,
+        wz: 170,
+        want: { gain: 0.014773, pan: -0.76, airFreq: 4239, audible: false, dist: 70 },
+      },
     ];
 
     for (const c of cases) {
@@ -903,7 +925,12 @@ test('AmbienceAudioEngine spatial pan/zoom attenuation matches AudioEngine._spat
         panScale: 0.76,
         heightInfluence: 1.0,
       });
-      assert.deepEqual(shared, expected);
+      for (const field of ['gain', 'pan', 'dist']) {
+        assert.ok(Math.abs(shared[field] - c.want[field]) < 1e-6, `${field}: ${shared[field]} vs ${c.want[field]}`);
+        assert.ok(Math.abs(expected[field] - c.want[field]) < 1e-6, `AudioEngine ${field} drifted`);
+      }
+      assert.equal(shared.airFreq, c.want.airFreq);
+      assert.equal(shared.audible, c.want.audible);
 
       const assignments = selectAmbienceSlotAssignments(
         {

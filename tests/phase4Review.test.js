@@ -819,6 +819,234 @@ test('Small: the dust-devil fallback lattice stays put while the camera pans', a
 // Items 9 to 11: ambience beds and discovery cues
 // ---------------------------------------------------------------------------------------------
 
+function makeParam(value) {
+  return {
+    value,
+    cancelScheduledValues() {},
+    setValueAtTime(v) {
+      this.value = v;
+    },
+    setTargetAtTime(v) {
+      this.value = v;
+    },
+  };
+}
+
+function makeNode(extra = {}) {
+  return {
+    outputs: [],
+    connect(dest) {
+      this.outputs.push(dest);
+      return dest;
+    },
+    disconnect() {},
+    ...extra,
+  };
+}
+
+/** A small AudioContext stand-in that records sources and buffers. */
+class TinyAudioContext {
+  constructor() {
+    this.state = 'running';
+    this.currentTime = 1;
+    this.sampleRate = 48000;
+    this.destination = makeNode({ name: 'destination' });
+    this.sources = [];
+    this.decodes = 0;
+  }
+  resume() {
+    return Promise.resolve();
+  }
+  createGain() {
+    return makeNode({ gain: makeParam(1) });
+  }
+  createBiquadFilter() {
+    return makeNode({ type: 'lowpass', frequency: makeParam(1000), Q: makeParam(1) });
+  }
+  createStereoPanner() {
+    return makeNode({ pan: makeParam(0) });
+  }
+  createBuffer(channels, length, sampleRate) {
+    const data = Array.from({ length: channels }, () => new Float32Array(length));
+    return {
+      numberOfChannels: channels,
+      length,
+      sampleRate,
+      duration: length / sampleRate,
+      getChannelData: (c) => data[c],
+    };
+  }
+  createBufferSource() {
+    const src = makeNode({ buffer: null, loop: false, loopStart: 0, loopEnd: 0, start() {}, stop() {} });
+    this.sources.push(src);
+    return src;
+  }
+  decodeAudioData() {
+    this.decodes++;
+    // One second of a constant 0.1 signal at 1 kHz, two channels.
+    const buf = this.createBuffer(2, 1000, 1000);
+    buf.getChannelData(0).fill(0.1);
+    buf.getChannelData(1).fill(0.1);
+    return Promise.resolve(buf);
+  }
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+test('Item 9: positional beds wait for explored fog; theme and district beds do not', async () => {
+  const { selectAmbienceSlotAssignments } = await import('../src/engine/ambienceAudio.js');
+  const explored = new Set();
+  const isExplored = (wx, wz) => explored.has(`${Math.floor(wx / TILE)},${Math.floor(wz / TILE)}`);
+  const map = {
+    mapTheme: { ambience: 'wind_dust' },
+    ambientEmitters: [{ x: 100, z: 96, kind: 'flare', intensity: 1, sound: 'amb_flare_roar' }],
+    sceneSites: [{ id: 's', kitId: 'grid_power_substation', state: 'intact', x: 92, z: 96, sound: 'amb_transformer' }],
+    urbanDistricts: [{ id: 'd', kind: 'commercial', cx: 96, cz: 104, radius: 18 }],
+  };
+  const camera = { targetX: 96, targetZ: 96, height: 40, yaw: 0 };
+  const kinds = (fn) =>
+    selectAmbienceSlotAssignments({ map, camera, isExplored: fn }, 6)
+      .map((c) => c.sourceType)
+      .sort();
+
+  assert.deepEqual(kinds(isExplored), ['district', 'fallback'], 'black shroud: no emitter or site bed');
+  explored.add('50,48'); // the flare emitter's tile
+  assert.deepEqual(kinds(isExplored), ['district', 'emitter', 'fallback']);
+  explored.add('46,48'); // the substation site's tile
+  assert.deepEqual(kinds(isExplored), ['district', 'emitter', 'fallback', 'site']);
+  assert.deepEqual(kinds(null), ['district', 'emitter', 'fallback', 'site'], 'fog off: everything in range plays');
+});
+
+test('Item 11: the ambience bus joins the shared chain and does not apply master volume twice', async () => {
+  const { AmbienceAudioEngine } = await import('../src/engine/ambienceAudio.js');
+  const ctx = new TinyAudioContext();
+  const compressor = makeNode({ name: 'compressor' });
+  const queued = [];
+  const ambience = new AmbienceAudioEngine({ masterVolume: 0.5 });
+  const prevFetch = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = (url) => {
+    fetched.push(url);
+    return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
+  };
+  try {
+    ambience.unlock(ctx, { destination: compressor, enqueueLoad: (priority, task) => queued.push({ priority, task }) });
+    assert.deepEqual(ambience.masterGain.outputs, [compressor], 'the bus feeds the shared compressor');
+    assert.equal(ambience.masterGain.gain.value, 1, 'master volume is left to the shared master gain');
+    ambience.setMasterVolume(0.3);
+    assert.equal(ambience.masterGain.gain.value, 1);
+    ambience.setMuted(true);
+    assert.equal(ambience.masterGain.gain.value, 0);
+    ambience.setMuted(false);
+
+    assert.equal(queued.length, 0, 'nothing loads at unlock');
+    const map = { mapTheme: { ambience: 'wind_dust' }, ambientEmitters: [{ x: 10, z: 10, kind: 'flare' }] };
+    ambience.update(0.016, { map, camera: { targetX: 150, targetZ: 150, height: 40, yaw: 0 } });
+    await Promise.all(queued.map((q) => q.task()));
+    assert.deepEqual(fetched.sort(), ['./assets/sfx/amb_flare.mp3', './assets/sfx/amb_wind.mp3']);
+    assert.ok(
+      queued.every((q) => q.priority === 3),
+      'beds go through the shared queue'
+    );
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
+  }
+
+  // A standalone engine (no shared chain) still applies its own master volume.
+  const solo = new AmbienceAudioEngine({ masterVolume: 0.5 });
+  const soloCtx = new TinyAudioContext();
+  solo.unlock(soloCtx);
+  assert.equal(solo.masterGain.gain.value, 0.5);
+  assert.deepEqual(solo.masterGain.outputs, [soloCtx.destination]);
+});
+
+test('Item 11: a decoded bed is levelled, loops past a crossfade, and replaces the procedural buffer', async () => {
+  const { AmbienceAudioEngine, bedLevelTrim } = await import('../src/engine/ambienceAudio.js');
+  const ctx = new TinyAudioContext();
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
+  try {
+    const ambience = new AmbienceAudioEngine();
+    ambience.unlock(ctx);
+    const map = { mapTheme: { ambience: 'wind_dust' } };
+    const camera = { targetX: 96, targetZ: 96, height: 40, yaw: 0 };
+    ambience.update(0.016, { map, camera });
+    const first = ctx.sources[0];
+    assert.ok(first, 'the wind bed starts at once on the procedural buffer');
+    assert.equal(first.loopStart, 0);
+
+    await flush();
+    await flush();
+    assert.equal(ctx.decodes, 1);
+    for (let i = 0; i < 40; i++) ambience.update(0.05, { map, camera });
+    const decodedSrc = ctx.sources.find((s) => s.buffer && s.buffer.sampleRate === 1000);
+    assert.ok(decodedSrc, 'the decoded buffer takes over');
+    assert.equal(decodedSrc.loopStart, 0.25, 'loop starts after the folded crossfade');
+    assert.equal(decodedSrc.loopEnd, 1);
+    const level = decodedSrc.buffer.getChannelData(0)[500];
+    assert.ok(Math.abs(level - 0.1 * bedLevelTrim('wind')) < 1e-6, 'the bed is trimmed to the common level');
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
+  }
+});
+
+test('Item 11: the loop crossfade removes the seam step and keeps the level', async () => {
+  const { prepareLoopedBedChannels } = await import('../src/engine/ambienceAudio.js');
+  const rate = 1000;
+  const len = 4000;
+  // A slow ramp: the raw file jumps from about +1 back to -1 at the seam.
+  const raw = new Float32Array(len);
+  for (let i = 0; i < len; i++) raw[i] = -1 + (2 * i) / (len - 1);
+  const data = raw.slice();
+  const loopStart = prepareLoopedBedChannels([data], rate, 0.5, 0.25);
+  assert.equal(loopStart, 250);
+  const rawSeam = Math.abs(raw[0] - raw[len - 1]);
+  const seam = Math.abs(data[loopStart] - data[len - 1]);
+  let maxStep = 0;
+  for (let i = loopStart + 1; i < len; i++) maxStep = Math.max(maxStep, Math.abs(data[i] - data[i - 1]));
+  assert.ok(rawSeam > 1.9);
+  assert.ok(seam <= maxStep * 1.01, `seam step ${seam} is no larger than a step inside the loop (${maxStep})`);
+  assert.ok(Math.abs(data[1000] - raw[1000] * 0.5) < 1e-6, 'samples outside the fade are only trimmed');
+  assert.equal(prepareLoopedBedChannels([new Float32Array(4)], rate), 0, 'too short to crossfade');
+});
+
+test('Item 11: emitters are re-ranked about ten times a second, and at once after a camera jump', async () => {
+  const { AmbienceAudioEngine } = await import('../src/engine/ambienceAudio.js');
+  const ctx = new TinyAudioContext();
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve({ ok: false, status: 404 });
+  try {
+    const ambience = new AmbienceAudioEngine();
+    ambience.unlock(ctx);
+    let scans = 0;
+    const emitters = [{ x: 100, z: 96, kind: 'flare', intensity: 1 }];
+    const map = {
+      mapTheme: { ambience: 'wind_dust' },
+      get ambientEmitters() {
+        scans++;
+        return emitters;
+      },
+    };
+    const camera = { targetX: 96, targetZ: 96, height: 40, yaw: 0 };
+    ambience.update(1 / 60, { map, camera });
+    // A camera jump re-ranks on the same frame; that also measures the reads one ranking makes.
+    scans = 0;
+    ambience.update(1 / 60, { map, camera: { ...camera, targetX: 160 } });
+    const perRank = scans;
+    assert.ok(perRank > 0, 'a camera jump re-ranks on the same frame');
+    ambience.update(1 / 60, { map, camera });
+    scans = 0;
+    for (let i = 0; i < 60; i++) ambience.update(1 / 60, { map, camera });
+    const ranks = scans / perRank;
+    assert.ok(ranks >= 9 && ranks <= 11, `one second of frames ranks ${ranks} times`);
+  } finally {
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
+  }
+});
+
 test('Item 10: a loaded save plays no cue for landmarks already explored; the next new one plays', async () => {
   const { MusicEngine } = await import('../src/engine/music.js');
   const prevAudio = globalThis.Audio;

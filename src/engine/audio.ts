@@ -1690,6 +1690,20 @@ export class AudioEngine {
     });
   }
 
+  /**
+   * Output options for the looping ambience bus: it joins the mastering chain at the compressor
+   * (so it shares the compressor, limiter and master volume) and loads through this engine's queue.
+   */
+  getAmbienceOutput(): {
+    destination: AudioNode | null;
+    enqueueLoad: (priority: number, task: () => Promise<void>) => void;
+  } {
+    return {
+      destination: this.compressor ?? this.master ?? null,
+      enqueueLoad: (priority, task) => this._enqueuePreload(priority, task),
+    };
+  }
+
   setMuted(muted: boolean): void {
     this.muted = Boolean(muted);
     this._syncGains();
