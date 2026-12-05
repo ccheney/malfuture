@@ -56,6 +56,11 @@ body.observer-mode #alert-stack {
   z-index: 25;
 }
 
+/* Below the diplomacy toggle when the drawer shows (3 or more players). */
+body.observer-mode #app:has(> .hudv2-diplomacy-drawer:not([hidden])) #alert-stack {
+  top: 104px;
+}
+
 /* Faction comms stay clear of the caster dock column. */
 body.observer-mode #holo-comms-panel {
   right: 368px;

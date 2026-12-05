@@ -1682,8 +1682,12 @@ export class HudV2 {
       this._toastCards.set(chip.id, refs);
       const id = chip.id;
       card.addEventListener('click', () => {
-        // A chip with the B keycap does what B does: jump to the latest alert.
-        if (this.alertModel.chips.find((c) => c.id === id)?.jump) this.cb.onJumpToAlert?.();
+        // A placed chip jumps to its own place and stays while its alert lasts; others dismiss.
+        const c = this.alertModel.chips.find((x) => x.id === id);
+        if (c && c.x != null && c.z != null && this.cb.onJumpToAlertAt) {
+          this.cb.onJumpToAlertAt(c.x, c.z);
+          return;
+        }
         this._dismissToast(id);
       });
       this.toastStackEl.appendChild(card);

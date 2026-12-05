@@ -1079,9 +1079,9 @@ test('inspector: nothing in the card scrolls, and no line is wider or taller tha
     'styles/expansion.css',
   ];
   const cardPart =
-    /inspector-(card|top|details|stats|buffs|badges|exp|desc|hint|header|title|actions|emblem)|insp-|squad-(strip|chip)|#inspector-|stance-group|\.bar-(row|track)/;
-  // Decorative clips only: the emblem square, the HP bar track and the stance button group.
-  const decorativeClip = new Set(['.inspector-emblem-wrap', '.bar-track', '.stance-group']);
+    /inspector-(card|top|details|stats|buffs|badges|exp|desc|hint|header|title|actions|emblem)|insp-|squad-(strip|chip)|#inspector-|stance-group|\.bar-(row|track)|yard-(upg|upgrade|cancel|max)/;
+  // Decorative clips only: the emblem square, the HP and yard-upgrade bar tracks, the stance group.
+  const decorativeClip = new Set(['.inspector-emblem-wrap', '.bar-track', '.yard-upgrade-track', '.stance-group']);
   let checked = 0;
   for (const file of sheets) {
     for (const { sel, body } of cssRules(read(...file.split('/')))) {
@@ -1116,6 +1116,11 @@ test('inspector: nothing in the card scrolls, and no line is wider or taller tha
   assert.match(rule('.inspector-badges'), /max-width: 64%;/);
   assert.match(rule('.inspector-buffs'), /flex-wrap: wrap;/);
   assert.match(rule('.inspector-actions'), /flex-wrap: wrap;/);
+  // At 1420 px and narrower every card, the map-object one too, ends left of the dock (x = 444).
+  assert.match(
+    read('styles', 'hud', 'responsive.css'),
+    /@media \(max-width: 1420px\) \{[\s\S]*?\.inspector-card\.is-map-object \{\s*width: 420px;/
+  );
   // The left intel column ends above whatever height the card has, published by the HUD.
   assert.match(
     read('styles', 'hud', 'responsive.css'),
@@ -1194,6 +1199,11 @@ test('alert stack: one stack at the bottom-left, above the inspector, LOW POWER 
   for (const vw of [1024, 1280]) assert.ok(stackRight < vw - commsRight - commsW, `clear of holo-comms at ${vw} px`);
   const narrowDockLeft = Number(/\.tactical-dock \{\s*left: (\d+)px;/.exec(read('styles', 'hud', 'responsive.css'))[1]);
   assert.ok(stackRight < Math.min(narrowDockLeft, num(insp, '.tactical-dock', 'left')), 'clear of the tactical dock');
+  // Short windows show three chips at most, so a tall card and the stack stay under the top bar.
+  assert.match(
+    read('styles', 'hud', 'responsive.css'),
+    /@media \(max-height: 850px\) \{[\s\S]*?\.hudv2-toast-stack > \.hudv2-toast:nth-last-child\(n \+ 4\) \{\s*display: none;/
+  );
   // Viewers: the minimap holds the bottom-left corner, so the stack goes left of the caster dock.
   assert.match(
     read('styles', 'hud', 'observer.css'),
@@ -1266,6 +1276,10 @@ test('alert stack: alerts of one family in one place merge into one chip; other 
     3100
   );
   assert.equal(m.live(3100).length, 3);
+  // Outside combat a place merges only the same event: dropped after detected is a new chip.
+  const relic = (title) => ({ title, tone: 'amber', ttlMs: 4200, family: 'ping:relic', x: 112, z: 100 });
+  assert.equal(m.push(relic('◆ SINGULARITY CORE DROPPED'), 3200).merged, false);
+  assert.equal(m.push(relic('◆ SINGULARITY CORE DETECTED'), 3300).merged, true);
   // After the window a new alert there is a new chip.
   const later = 2500 + ALERT_COMBAT_TTL_MS + 1;
   assert.equal(m.push(combat('⚠ UNIT UNDER ATTACK', 2, 110, 104), later).merged, false);
@@ -1344,7 +1358,9 @@ test('alert stack: the HUD merges chips, keeps the LOW POWER reminder out, and m
     main,
     /hud\.showToast\?\.\(toastMsg, ev\.pingKind \? 4200 : 2800, alertToastOptions\(ev\.cue, ev\.pingKind, wx, wz\)\);/
   );
-  // [B] still jumps to the latest sim alert ping.
+  // A placed chip jumps to its own place; [B] still jumps to the latest sim alert ping.
+  assert.match(main, /onJumpToAlertAt: jumpToAlertAt,/);
+  assert.match(read('src', 'ui', 'hudV2.ts'), /this\.cb\.onJumpToAlertAt\(c\.x, c\.z\);\s*return;/);
   assert.match(
     main,
     /const ping = typeof sim\.getLatestAlertPing === 'function' \? sim\.getLatestAlertPing\(\) : null;/

@@ -145,6 +145,8 @@ export class AlertStackModel {
       if (c.expiresAt <= now) continue;
       if (placed) {
         if (c.family !== family || c.x == null || c.z == null) continue;
+        // Outside combat a place can hold different events (a core detected, then dropped).
+        if (family !== 'combat' && c.title !== input.title) continue;
         const d = Math.hypot(c.x - (input.x as number), c.z - (input.z as number));
         if (d <= this.radius && d < bestD) {
           best = c;

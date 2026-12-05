@@ -7,6 +7,11 @@
     width: 420px;
   }
 
+  /* The map-object card too, so it ends left of the tactical dock (x = 444). */
+  .inspector-card.is-map-object {
+    width: 420px;
+  }
+
   .tactical-dock {
     left: 444px;
     width: max(360px, calc(100vw - 444px - 354px));
@@ -42,6 +47,11 @@
   .hud-intel-column {
     max-height: calc(100vh - 110px - var(--inspector-card-h, 222px));
     overflow-y: auto;
+  }
+
+  /* Three alert chips at most, so a tall inspector card and the stack stay under the top bar. */
+  .hudv2-toast-stack > .hudv2-toast:nth-last-child(n + 4) {
+    display: none;
   }
 
   .build-tabs {

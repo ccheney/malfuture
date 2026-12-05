@@ -1102,7 +1102,7 @@ export class HUDController {
     this.hudV2 = new HudV2({
       callbacks: {
         onUiClick: () => this.cb.onUiClick?.(),
-        onJumpToAlert: () => this.cb.onJumpToAlert?.(),
+        onJumpToAlertAt: (x, z) => this.cb.onJumpToAlertAt?.(x, z),
         onLensChange: (lens) => this.cb.onLensChange?.(lens),
         onTradeMarket: (action, amt) => this.cb.onTradeMarket?.(action, amt),
         onActivateDirective: (id) => this.cb.onActivateDirective?.(id),

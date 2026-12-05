@@ -1785,6 +1785,18 @@ async function main(): Promise<void> {
     jumpToHomeYard();
   };
 
+  const jumpToAlertAt = (x: number, z: number) => {
+    if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    cancelCameraGlide();
+    camera.jumpTo(x, z);
+    if (typeof audio.playRadarPing === 'function') {
+      audio.playRadarPing('lock', sim.teams?.[getLocalTeam()]?.faction);
+    } else {
+      audio.playClick();
+    }
+  };
+
   const jumpToHarvester = () => {
     if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
     cancelCameraGlide();
@@ -4227,6 +4239,7 @@ async function main(): Promise<void> {
     },
     onJumpHome: jumpToHomeYard,
     onJumpToAlert: jumpToAlert,
+    onJumpToAlertAt: jumpToAlertAt,
     onJumpToHarvester: jumpToHarvester,
     onSelectAllArmy: selectAllArmy,
     onOpenTechTree: openTechTree,
