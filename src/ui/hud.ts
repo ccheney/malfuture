@@ -174,6 +174,70 @@ export function computeBuildShortfall(
   };
 }
 
+/**
+ * The VTX and Alloy a click is charged, as the sim charges it (#133): buildings and units pay
+ * `sim.getEffectiveCost` on both resources; research pays the directive research multiplier on
+ * VTX and the base Alloy cost (`queueResearch`).
+ */
+export function getEffectiveItemCost(
+  sim: HudSimLike | null | undefined,
+  team: number,
+  kind: string,
+  def: { cost?: number; alloyCost?: number } | Record<string, any> | null | undefined
+): { vtx: number; alloy: number } {
+  const cost = Number(def?.cost) || 0;
+  const alloyCost = Number(def?.alloyCost) || 0;
+  if (kind === 'research') {
+    const mult = sim?.strategy?.getDirectiveBonuses?.(team)?.researchCostMult ?? 1.0;
+    return { vtx: Math.round(cost * mult), alloy: alloyCost };
+  }
+  if (typeof sim?.getEffectiveCost === 'function') {
+    return { vtx: sim.getEffectiveCost(team, cost), alloy: sim.getEffectiveCost(team, alloyCost) };
+  }
+  const facId = sim?.teams?.[team]?.faction as FactionId | undefined;
+  const mult = (facId && FACTIONS[facId]?.costMult) || 1.0;
+  return { vtx: Math.round(cost * mult), alloy: Math.round(alloyCost * mult) };
+}
+
+/** Toast detail for a click the player cannot pay for: the item and both shortfalls (#136). */
+export function formatFundsToastDetail(itemName: string, shortfall: BuildShortfallResult): string {
+  return shortfall.isShort ? `${itemName} is ${shortfall.toastDetail}.` : `Insufficient resources for ${itemName}.`;
+}
+
+/** Toast tone from the glyph a notice starts with (`⚠ BASE UNDER ATTACK — [B] JUMP` is an alert). */
+export function toastToneForMessage(message: string): string {
+  const head = String(message || '')
+    .trim()
+    .charAt(0);
+  if (head === '⚠' || head === '✕' || head === '☄') return 'alert';
+  if (head === '✓') return 'success';
+  if (head === '$') return 'warning';
+  if (head === '◆' || head === '◈') return 'amber';
+  if (head === '✦') return 'doctrine';
+  return 'info';
+}
+
+/** What the alert button shows: sim alert pings and fresh sim alerts, never toasts (#136). */
+export function getAlertButtonState(
+  latestPing: { kind?: string; label?: string } | null | undefined,
+  freshAlert: { type?: string; kind?: string; message?: string; text?: string } | null | undefined
+): { hasAlert: boolean; urgent: boolean; text: string } {
+  const pingAttack =
+    Boolean(latestPing) &&
+    (latestPing?.kind === 'attack' || latestPing?.kind === 'enemy' || latestPing?.kind === 'unit_attack');
+  const alertAttack = Boolean(freshAlert) && (freshAlert?.type === 'attack' || freshAlert?.kind === 'attack');
+  const urgent = pingAttack || alertAttack;
+  const hasAlert = Boolean(latestPing || freshAlert);
+  const text = urgent
+    ? 'UNDER ATTACK'
+    : latestPing
+      ? latestPing.label || 'TACTICAL ALERT'
+      : freshAlert
+        ? freshAlert.message || freshAlert.text || 'TACTICAL ALERT'
+        : '';
+  return { hasAlert, urgent, text };
+}
+
 export interface ProductionCardEntry {
   kind: 'building' | 'unit' | 'research';
   def: HudEntityDef;
@@ -526,8 +590,6 @@ export class HUDController {
   _catHeaders: Map<string, HTMLElement>;
   _collapsedCats: Set<string>;
   _domCache: Record<string, unknown>;
-  _toastMessage: string;
-  _toastUntil: number;
 
   _mpStatusEl: HTMLElement | null;
   _chatRoot: HTMLElement | null;
@@ -759,8 +821,6 @@ export class HUDController {
       // Ignore storage failures
     }
     this._domCache = Object.create(null);
-    this._toastMessage = '';
-    this._toastUntil = 0;
 
     this._mpStatusEl = null;
     this._chatRoot = null;
@@ -956,9 +1016,14 @@ export class HUDController {
     el.hidden = b;
   }
 
+  /**
+   * Notices go to the toast stack, never to the alert button: the alert button shows sim alerts
+   * and pings only (#136).
+   */
   showToast(message: string, durationMs = 3000): void {
-    this._toastMessage = String(message || '');
-    this._toastUntil = performance.now() + durationMs;
+    const text = String(message || '').trim();
+    if (!text) return;
+    this.hudV2?.pushToast?.(text, '', toastToneForMessage(text), durationMs);
   }
 
   _initMultiplayerChrome(): void {
@@ -2392,24 +2457,8 @@ export class HUDController {
     const activePings = sim.alertPings || [];
     const latestPing = activePings.length > 0 ? activePings[activePings.length - 1] : null;
     const isFreshLegacy = latestLegacy && (sim.time ?? 0) - (latestLegacy.time ?? 0) < 10.0;
-    const hasToast = this._toastMessage && performance.now() < this._toastUntil;
     if (this.alertTextEl && this.alertBtn) {
-      const hasAlert = Boolean(hasToast || latestPing || isFreshLegacy);
-      const urgent = Boolean(
-        (!hasToast &&
-          latestPing &&
-          (latestPing.kind === 'attack' || latestPing.kind === 'enemy' || latestPing.kind === 'unit_attack')) ||
-        (!hasToast && isFreshLegacy && (latestLegacy.type === 'attack' || latestLegacy.kind === 'attack'))
-      );
-      const alertTxt = hasToast
-        ? this._toastMessage
-        : urgent
-          ? 'UNDER ATTACK'
-          : latestPing
-            ? latestPing.label || 'TACTICAL ALERT'
-            : isFreshLegacy
-              ? latestLegacy.message || latestLegacy.text || 'TACTICAL ALERT'
-              : '';
+      const { hasAlert, urgent, text: alertTxt } = getAlertButtonState(latestPing, isFreshLegacy ? latestLegacy : null);
       this._setHidden('alertTicker', this.alertBtn, !hasAlert);
       if (hasAlert) {
         this._setText('alertText', this.alertTextEl, alertTxt);
