@@ -2178,6 +2178,42 @@ test('holo-comms portrait: procedural fallback without an image, transmission gl
     holo.hideTransmission();
     assert.equal(holo.getState().transmitGlitch, 0);
 
+    // Unmuted session: a voice analyser with signal drives the glitch on its own, and the
+    // synthetic envelope is not added on top of it.
+    let voiceByte = 0;
+    const liveAnalyser = {
+      frequencyBinCount: 128,
+      getByteFrequencyData(buf) {
+        buf.fill(voiceByte);
+      },
+    };
+    const live = new HoloCommsController({ rootEl, audio: { getVoiceAnalyser: () => liveAnalyser } });
+    live.setExternalLoop(true);
+    live._reducedMotion = false;
+    live.showTransmission({ faction: 'chitin', cue: 'unit_ready', durationMs: 6000, transmitMs: 1200 });
+    // Byte 40 reads as level 40/255*1.8, and the drive is that times 1.35.
+    voiceByte = 40;
+    const steady = (40 / 255) * 1.8 * 1.35;
+    for (let i = 0; i < 15; i++) live.renderFrame(0.02);
+    for (let i = 0; i < 30; i++) {
+      live.renderFrame(0.02);
+      const g = live.getState().transmitGlitch;
+      assert.ok(Math.abs(g - steady) < 0.02, `glitch follows the analyser, not the envelope (${g} vs ${steady})`);
+    }
+    // A loud line clamps at 1.
+    voiceByte = 255;
+    for (let i = 0; i < 20; i++) {
+      live.renderFrame(0.02);
+      const g = live.getState().transmitGlitch;
+      assert.ok(g >= 0 && g <= 1, `glitch stays in 0..1 (${g})`);
+    }
+    assert.ok(live.getState().transmitGlitch > 0.95, 'a loud line drives the glitch near full');
+    // The line ends: the analyser goes quiet and the feed settles.
+    voiceByte = 0;
+    for (let i = 0; i < 60; i++) live.renderFrame(0.02);
+    assert.ok(live.getState().transmitGlitch < 0.01, 'glitch settles once the voice stops');
+    live.destroy();
+
     // Reduced motion: phase frozen and every jitter input zero, frame after frame.
     holo._reducedMotion = true;
     holo.showTransmission({ faction: 'rustborn', cue: 'unit_ready', durationMs: 6000, transmitMs: 2000 });
