@@ -3148,3 +3148,141 @@ test('og:video tags point at a small silent mp4 share clip', () => {
   assert.equal(bytes.subarray(4, 8).toString('latin1'), 'ftyp');
   assert.ok(bytes.length < 5 * 1024 * 1024, `og-video.mp4 is ${bytes.length} bytes, over 5 MB`);
 });
+
+test('Issue #223: LocalAiManager prevents VRAM/session/translator leaks and serializes clone-less prompts', async () => {
+  // 1. Late-resolving downloadModel session after stall timeout is destroyed instead of leaking
+  let leakedResolvedDestroyed = 0;
+  let resolveLate = null;
+  const stalledLm = {
+    async availability() {
+      return 'downloadable';
+    },
+    create() {
+      return new Promise((resolve) => {
+        resolveLate = resolve;
+      });
+    },
+  };
+  const stallAi = new LocalAiManager({ LanguageModel: stalledLm });
+  const dlRes = await stallAi.downloadModel({ stallTimeoutMs: 15 });
+  assert.equal(dlRes.ok, false);
+  assert.equal(dlRes.stalled, true);
+  resolveLate({
+    destroy() {
+      leakedResolvedDestroyed++;
+    },
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(leakedResolvedDestroyed, 1, 'late-resolving downloadModel session must be destroyed');
+  stallAi.destroy();
+
+  // 2. _ensureModeSession does not allocate idle _baseSession when samplingMode create succeeds,
+  //    and clone-less sessions serialize concurrent prompts instead of overlapping.
+  let createCalls = 0;
+  let activePrompts = 0;
+  let maxConcurrentPrompts = 0;
+  const modeLm = {
+    async availability() {
+      return 'available';
+    },
+    async create(opts) {
+      createCalls++;
+      assert.ok(opts.samplingMode, 'samplingMode session created directly without idle base session');
+      return {
+        async prompt() {
+          activePrompts++;
+          maxConcurrentPrompts = Math.max(maxConcurrentPrompts, activePrompts);
+          await new Promise((r) => setTimeout(r, 12));
+          activePrompts--;
+          return JSON.stringify({ headline: 'SECTOR 07 GRID SURGE ACROSS SLAG QUARTER' });
+        },
+        destroy() {},
+      };
+    },
+  };
+  const modeAi = new LocalAiManager({ LanguageModel: modeLm });
+  const [t1, t2] = await Promise.all([
+    modeAi.generateSectorTickerHeadline({ mapName: 'Rustbasin', districtNames: ['Slag Quarter'] }),
+    modeAi.generateSectorTickerHeadline({ mapName: 'Rustbasin', districtNames: ['Slag Quarter'] }),
+  ]);
+  assert.equal(createCalls, 1, 'only one creative session created (no idle base session)');
+  assert.equal(maxConcurrentPrompts, 1, 'clone-less session prompts serialize without overlap');
+  assert.equal(t1.source, 'ai');
+  assert.equal(t2.source, 'ai');
+  modeAi.destroy();
+
+  // 3. Concurrent detectAndTranslate calls deduplicate LanguageDetector.create & Translator.create
+  let detCreateCalls = 0;
+  let trCreateCalls = 0;
+  const dedupeAi = new LocalAiManager({
+    LanguageDetector: {
+      async availability() {
+        return 'available';
+      },
+      async create() {
+        detCreateCalls++;
+        await new Promise((r) => setTimeout(r, 10));
+        return {
+          async detect() {
+            return [{ detectedLanguage: 'es', confidence: 0.99 }];
+          },
+          destroy() {},
+        };
+      },
+    },
+    Translator: {
+      async availability() {
+        return 'available';
+      },
+      async create() {
+        trCreateCalls++;
+        await new Promise((r) => setTimeout(r, 10));
+        return {
+          async translate(s) {
+            return `EN:${s}`;
+          },
+          destroy() {},
+        };
+      },
+    },
+  });
+  const [tr1, tr2] = await Promise.all([
+    dedupeAi.detectAndTranslate('Hola', 'en'),
+    dedupeAi.detectAndTranslate('Adios', 'en'),
+  ]);
+  assert.equal(detCreateCalls, 1, 'LanguageDetector.create deduplicated');
+  assert.equal(trCreateCalls, 1, 'Translator.create deduplicated');
+  assert.equal(tr1.translated, 'EN:Hola');
+  assert.equal(tr2.translated, 'EN:Adios');
+  dedupeAi.destroy();
+});
+
+test('Issue #223: vercel.json scopes immutable caching to Vite hashed files and sets baseline security headers', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
+  const rootHeaders = (vercelCfg.headers || []).find((h) => h.source === '/(.*)')?.headers || [];
+  for (const [key, expected] of [
+    ['X-Content-Type-Options', 'nosniff'],
+    ['Referrer-Policy', 'strict-origin-when-cross-origin'],
+    ['X-Frame-Options', 'SAMEORIGIN'],
+  ]) {
+    assert.ok(
+      rootHeaders.some((h) => h.key === key && h.value === expected),
+      `vercel.json missing ${key}: ${expected}`
+    );
+  }
+  const immutableEntry = (vercelCfg.headers || []).find((h) =>
+    (h.headers || []).some((hdr) => hdr.key === 'Cache-Control' && hdr.value.includes('immutable'))
+  );
+  assert.ok(immutableEntry, 'vercel.json defines immutable cache rule');
+  assert.notEqual(immutableEntry.source, '/assets/(.*)', 'must not mark unhashed /assets/* immutable');
+  const re = new RegExp(`^${immutableEntry.source}$`);
+  assert.equal(re.test('/assets/index-AbCd1234.js'), true);
+  assert.equal(re.test('/assets/hud-Xy90Zw12.css'), true);
+  assert.equal(re.test('/assets/chakra-petch-500-De56Fg78.woff2'), true);
+  assert.equal(re.test('/assets/lobby-bg-1600-DFIgrEGd.webp'), true);
+  assert.equal(re.test('/assets/apple-touch-icon.png'), false);
+  assert.equal(re.test('/assets/lobby-bg/lobby-bg-1600.webp'), false);
+  assert.equal(re.test('/assets/music/ironbloom.mp3'), false);
+  assert.equal(re.test('/assets/og-image.png'), false);
+});

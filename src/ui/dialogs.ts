@@ -327,7 +327,7 @@ export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
     keys: ['I', 'T', 'H', 'Esc'],
     desc: 'Harvester / Tech Tree / Home Yard / Cancel',
   },
-  { category: 'SYSTEM', keys: ['V (Voice ON)', 'MIC'], desc: 'Push-to-talk local Voice Commander' },
+  { category: 'SYSTEM', keys: ['` (Voice ON)', 'MIC'], desc: 'Push-to-talk local Voice Commander' },
   { category: 'SYSTEM', keys: ['Enter'], desc: 'Open chat / Send message' },
   {
     category: 'SYSTEM',
@@ -379,6 +379,12 @@ export function getManualHotkeys(factionId: string, keybinds?: Partial<KeybindMa
         ...entry,
         keys: kbMap ? [kb('harvester'), kb('techTree'), kb('homeYard'), 'Esc'] : entry.keys,
         desc: `${getDefName(UNITS.harvester, fac)} / Tech Tree / ${getDefShort(BUILDINGS.yard, fac)} / Cancel`,
+      };
+    }
+    if (keys === '` (Voice ON) MIC' && kbMap) {
+      return {
+        ...entry,
+        keys: [`${kb('voicePtt')} (Voice ON)`, 'MIC'],
       };
     }
     if (keys === 'Space P B M N O F' && kbMap) {
@@ -722,6 +728,7 @@ type TechGraphNode = {
   prereqsMet: boolean;
   status: string;
   statusLabel: string;
+  progressPct?: number;
   def: TechEntityDef;
   x: number;
   y: number;
@@ -1362,6 +1369,9 @@ export class DialogsController {
   lobbyMutatorsHost: HTMLElement | null;
   _mutatorHud: ExpansionHud;
   skirmishConfig?: { playerFaction?: string };
+  private _dialogSeq = 0;
+  private _dialogOpenSeq = new WeakMap<HTMLDialogElement, number>();
+  private _dialogSuppressSeq = new WeakMap<HTMLDialogElement, number>();
 
   constructor({
     onDeploy,
@@ -1834,6 +1844,7 @@ export class DialogsController {
     const skirmishDialog = this.skirmishDialog;
     if (skirmishDialog) {
       skirmishDialog.addEventListener('close', () => {
+        if (this._shouldIgnoreSuppressedClose(skirmishDialog)) return;
         this._stopOpenLobbiesPolling();
         // The close event is a queued task: a path that reopened the lobby since keeps its stage and entrance.
         if (!skirmishDialog.open) {
@@ -1865,6 +1876,7 @@ export class DialogsController {
     const helpDialog = this.helpDialog;
     if (helpDialog) {
       helpDialog.addEventListener('close', () => {
+        if (this._shouldIgnoreSuppressedClose(helpDialog)) return;
         helpDialog.returnValue = '';
         this.onUiClick();
         if (!this.isAnyModalOpen()) {
@@ -1877,6 +1889,7 @@ export class DialogsController {
     const techDialog = this.techDialog;
     if (techDialog) {
       techDialog.addEventListener('close', () => {
+        if (this._shouldIgnoreSuppressedClose(techDialog)) return;
         techDialog.returnValue = '';
         this.onUiClick();
         if (!this.isAnyModalOpen()) {
@@ -1889,6 +1902,7 @@ export class DialogsController {
     const settingsDialog = this.settingsDialog;
     if (settingsDialog) {
       settingsDialog.addEventListener('close', () => {
+        if (this._shouldIgnoreSuppressedClose(settingsDialog)) return;
         this._cancelKeybindCapture();
         settingsDialog.returnValue = '';
         this.onUiClick();
@@ -2082,6 +2096,7 @@ export class DialogsController {
         dropZoneEl?.classList.toggle('is-drag-over', active);
       };
       savesDialog.addEventListener('close', () => {
+        if (this._shouldIgnoreSuppressedClose(savesDialog)) return;
         savesDialog.returnValue = '';
         setDropHintState(false);
         this.onUiClick();
@@ -2175,6 +2190,7 @@ export class DialogsController {
         if (submitter?.value === 'setup') this.lobbyStage.raise();
       });
       endgameDialog.addEventListener('close', () => {
+        if (this._shouldIgnoreSuppressedClose(endgameDialog)) return;
         const rv = endgameDialog.returnValue;
         endgameDialog.returnValue = '';
         this.onEndgameClose();
@@ -4368,6 +4384,7 @@ export class DialogsController {
     }
     this.applySettingsToUI(settings);
     this.syncFtueUi();
+    this._markDialogOpened?.(this.settingsDialog);
     this.settingsDialog.showModal();
     this.onPauseChange(true);
   }
@@ -4704,6 +4721,7 @@ export class DialogsController {
     // The stage covers the battlefield before the dialog exists (idempotent after boot raised it).
     const stage = this.lobbyStage as LobbyStage | undefined;
     stage?.raise();
+    this._markDialogOpened?.(this.skirmishDialog);
     this.skirmishDialog.showModal();
     if (stage) playLobbyEntrance(this.skirmishDialog, stage);
     this.onPauseChange(true);
@@ -4741,6 +4759,7 @@ export class DialogsController {
     if (!dialog) return;
 
     dialog.addEventListener('close', () => {
+      if (this._shouldIgnoreSuppressedClose(dialog)) return;
       const rv = dialog.returnValue;
       dialog.returnValue = '';
       this._surrenderCtrl.cancel();
@@ -4829,6 +4848,7 @@ export class DialogsController {
     if (this.btnMenuSurrender) {
       this.btnMenuSurrender.hidden = !isCommandMenuSurrenderShown(this.hasActiveMatch, canSurrender);
     }
+    this._markDialogOpened?.(this.commandMenuDialog);
     this.commandMenuDialog.showModal();
     if (!isOnline) {
       this.onPauseChange(true);
@@ -5079,6 +5099,7 @@ export class DialogsController {
       }
     }
     this._renderHelpHotkeys();
+    this._markDialogOpened?.(this.helpDialog);
     this.helpDialog.showModal();
     this.onPauseChange(true);
   }
@@ -5242,6 +5263,7 @@ export class DialogsController {
       this._techSelectedId = focusNodeId;
     }
     this._renderTechTree(sim);
+    this._markDialogOpened?.(this.techDialog);
     this.techDialog.showModal();
     this.onPauseChange(true);
     if (this.techTreeViewport) {
@@ -5290,6 +5312,22 @@ export class DialogsController {
     const queuedResearch = new Set<string>(
       (team.queues?.research || []).map((q: { id?: string; type: string }) => q.id || q.type)
     );
+    const buildingProgMap = new Map<string, number>();
+    for (const q of team.queues?.building || []) {
+      if (!q || buildingProgMap.has(q.type)) continue;
+      const bt = Math.max(0.001, Number(q.buildTime ?? BUILDINGS[q.type]?.buildTime ?? 1));
+      buildingProgMap.set(q.type, Math.max(0, Math.min(100, (Number(q.progress ?? 0) / bt) * 100)));
+    }
+    if (team.readyBuilding) {
+      buildingProgMap.set(team.readyBuilding, 100);
+    }
+    const researchProgMap = new Map<string, number>();
+    for (const q of team.queues?.research || []) {
+      const id = q?.id || q?.type;
+      if (!id || researchProgMap.has(id)) continue;
+      const bt = Math.max(0.001, Number(q.buildTime ?? RESEARCH[id]?.buildTime ?? 1));
+      researchProgMap.set(id, Math.max(0, Math.min(100, (Number(q.progress ?? 0) / bt) * 100)));
+    }
 
     const isResearchDone = (id: string): boolean => {
       if (sim && typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
@@ -5390,6 +5428,13 @@ export class DialogsController {
         researchDone: spec.kind === 'research' && isResearchDone(spec.id),
       });
 
+      const progressPct =
+        status === 'active-q'
+          ? spec.kind === 'research'
+            ? (researchProgMap.get(spec.id) ?? 0)
+            : (buildingProgMap.get(spec.id) ?? 0)
+          : undefined;
+
       const info: TechGraphNode = {
         ...spec,
         def,
@@ -5399,6 +5444,7 @@ export class DialogsController {
         prereqsMet,
         status,
         statusLabel,
+        progressPct,
       };
       nodeMap.set(spec.id, info);
       for (const p of prereq) {
@@ -5614,6 +5660,9 @@ export class DialogsController {
       btn.style.top = `${n.y}px`;
       btn.style.width = `${nodeW}px`;
       btn.style.height = `${nodeH}px`;
+      if (n.status === 'active-q') {
+        btn.style.setProperty('--prog', `${(n.progressPct ?? 0).toFixed(1)}%`);
+      }
 
       const icon = document.createElement('div');
       icon.className = 'tech-node-icon';
@@ -5883,6 +5932,7 @@ export class DialogsController {
       }
     }
 
+    this._markDialogOpened?.(this.endgameDialog);
     this.endgameDialog.showModal();
     this.onPauseChange(true);
   }
@@ -5983,6 +6033,7 @@ export class DialogsController {
     }
     this.renderSavesAndReplays(data);
     if (!this.savesDialog.open) {
+      this._markDialogOpened?.(this.savesDialog);
       this.savesDialog.showModal();
     }
     this.onPauseChange(true);
@@ -6296,6 +6347,53 @@ export class DialogsController {
     }
   }
 
+  private _markDialogOpened(dialog: HTMLDialogElement | null): void {
+    if (!dialog) return;
+    this._dialogOpenSeq.set(dialog, ++this._dialogSeq);
+  }
+
+  private _shouldIgnoreSuppressedClose(dialog: HTMLDialogElement | null): boolean {
+    if (!dialog) return false;
+    if (dialog.open) return true;
+    const sup = this._dialogSuppressSeq.get(dialog) ?? 0;
+    const opened = this._dialogOpenSeq.get(dialog) ?? 0;
+    if (sup > opened) {
+      this._dialogSuppressSeq.delete(dialog);
+      dialog.returnValue = '';
+      return true;
+    }
+    return false;
+  }
+
+  resetPublishPanels(): void {
+    this._savesPublishTargetSource = 'current';
+    for (const [panel, titleEl, statusEl, resultEl, urlEl, btn] of [
+      [
+        this.savesPublishPanel,
+        this.savesPublishTitle,
+        this.savesPublishStatus,
+        this.savesPublishResult,
+        this.savesPublishUrl,
+        this.btnSavesPublishConfirm,
+      ],
+      [
+        this.endgamePublishPanel,
+        this.endgamePublishTitle,
+        this.endgamePublishStatus,
+        this.endgamePublishResult,
+        this.endgamePublishUrl,
+        this.btnEndgamePublishConfirm,
+      ],
+    ] as const) {
+      if (panel) panel.hidden = true;
+      if (titleEl) titleEl.value = '';
+      if (statusEl) statusEl.textContent = '';
+      if (resultEl) resultEl.hidden = true;
+      if (urlEl) urlEl.value = '';
+      if (btn) btn.disabled = false;
+    }
+  }
+
   closeAll(): void {
     const endgameWasOpen = Boolean(this.endgameDialog?.open);
     for (const d of [
@@ -6307,7 +6405,10 @@ export class DialogsController {
       this.endgameDialog,
       this.commandMenuDialog,
     ]) {
-      if (d && d.open) d.close('');
+      if (d && d.open) {
+        this._dialogSuppressSeq.set(d, ++this._dialogSeq);
+        d.close('');
+      }
     }
     if (endgameWasOpen) {
       this.onEndgameClose();

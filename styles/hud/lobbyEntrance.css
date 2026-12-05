@@ -585,6 +585,11 @@ body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-bloom {
 
 :root[data-reduced-motion='true'] #skirmish-dialog.is-entering {
   animation: lobbyReducedIn 150ms linear backwards;
+  background: var(--glass-solid, #0b111a);
+  border-color: rgba(138, 186, 224, 0.22);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(44, 246, 255, 0.14);
 }
 
 :root[data-reduced-motion='true'] #skirmish-dialog.is-entering .lobby-fx {
@@ -611,4 +616,3 @@ body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-bloom {
 :root[data-reduced-motion='true'] #skirmish-dialog:not([open]) {
   transform: none;
 }
-

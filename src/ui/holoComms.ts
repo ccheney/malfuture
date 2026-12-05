@@ -1167,6 +1167,13 @@ export class HoloCommsController {
     this._emitState();
   }
 
+  resetForMatch(): void {
+    this.hideTransmission();
+    this.toggleCaptionLog(false);
+    this.clearCaptionHistory();
+    this.resetDefeatOverlay();
+  }
+
   _cleanupDefeatRuntime(): void {
     if (this._defeatCleanup) {
       this._defeatCleanup();

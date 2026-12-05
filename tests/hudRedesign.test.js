@@ -518,7 +518,7 @@ test('the ribbon uses the tooltip plate, keys as keycaps, and no native title (#
   assert.equal((ribbon.match(/\stitle="/g) || []).length, 0, 'no native title in the ribbon');
   assert.ok((ribbon.match(/\sdata-tip="/g) || []).length >= 15);
   assert.doesNotMatch(ribbon, /Click to open|Hold V or Click|\(Space \/ P\)/);
-  assert.match(ribbon, /id="btn-voice-ptt"[^>]*data-tip-keys="V"/);
+  assert.match(ribbon, /id="btn-voice-ptt"[^>]*data-tip-keys="`"/);
   assert.deepEqual(getRibbonTip({ tip: 'Pause / Resume', tipKeys: 'SPACE P' }), {
     title: 'Pause / Resume',
     detail: '',
@@ -2708,4 +2708,443 @@ test('low power names the faction power plant without instructions; compact togg
   assert.match(read('src', 'ui', 'hud.ts'), /'bt prod-compact-btn is-active'/);
   assert.doesNotMatch(read('src', 'ui', 'hud.ts'), /prod-compact-btn on'/);
   assert.match(read('styles', 'hud', 'commandDock.css'), /\.prod-compact-btn\.is-active/);
+});
+
+test('Issue #223: ExpansionHud mutator-only mount does not hijack live HUD widgets or callbacks', async () => {
+  const { ExpansionHud } = await import('../src/ui/expansionHud.js');
+  const prevDoc = globalThis.document;
+  const elementsById = new Map();
+  const makeMockEl = (tag) => {
+    const listeners = new Map();
+    const attrs = new Map();
+    const classes = new Set();
+    const el = {
+      tagName: String(tag || 'DIV').toUpperCase(),
+      _id: '',
+      get id() {
+        return this._id;
+      },
+      set id(v) {
+        this._id = String(v || '');
+        if (this._id) elementsById.set(this._id, this);
+      },
+      className: '',
+      hidden: false,
+      dataset: {},
+      style: {},
+      children: [],
+      parentElement: null,
+      _innerHTML: '',
+      textContent: '',
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (c, force) => {
+          const next = force !== undefined ? Boolean(force) : !classes.has(c);
+          if (next) classes.add(c);
+          else classes.delete(c);
+          return next;
+        },
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      hasAttribute: (k) => attrs.has(k),
+      removeAttribute: (k) => attrs.delete(k),
+      addEventListener: (t, fn) => {
+        if (!listeners.has(t)) listeners.set(t, []);
+        listeners.get(t).push(fn);
+      },
+      dispatchEvent: (ev) => {
+        for (const fn of listeners.get(ev.type) || []) fn(ev);
+        return true;
+      },
+      appendChild(c) {
+        c.parentElement = this;
+        this.children.push(c);
+        return c;
+      },
+      append(...nodes) {
+        for (const n of nodes) this.appendChild(n);
+      },
+      replaceChildren(...nodes) {
+        this.children.length = 0;
+        this.append(...nodes);
+      },
+      closest(sel) {
+        if (sel === '#expansion-calldowns' && this._id === 'expansion-calldowns') return this;
+        if (sel === '#relic-vault-toggle-btn' && this._id === 'relic-vault-toggle-btn') return this;
+        if (sel === '.owned-anchor-chip' && this.className.includes('owned-anchor-chip')) return this;
+        return this.parentElement?.closest?.(sel) || null;
+      },
+      querySelector(sel) {
+        if (sel.startsWith('#')) return elementsById.get(sel.slice(1)) || null;
+        if (sel.startsWith('.')) {
+          const cls = sel.slice(1);
+          const find = (node) => {
+            if (node.className.split(/\s+/).includes(cls)) return node;
+            for (const ch of node.children || []) {
+              const hit = find(ch);
+              if (hit) return hit;
+            }
+            return null;
+          };
+          return find(this);
+        }
+        return null;
+      },
+      querySelectorAll() {
+        return [];
+      },
+      set innerHTML(html) {
+        this._innerHTML = html;
+        if (html.includes('id="btn-calldown-bunker"')) {
+          const vaultToggle = makeMockEl('button');
+          vaultToggle.id = 'relic-vault-toggle-btn';
+          const bunker = makeMockEl('button');
+          bunker.id = 'btn-calldown-bunker';
+          const skydrop = makeMockEl('button');
+          skydrop.id = 'btn-calldown-skydrop';
+          const calldowns = makeMockEl('div');
+          calldowns.id = 'expansion-calldowns';
+          calldowns.append(bunker, skydrop);
+          this.append(vaultToggle, calldowns);
+        } else if (html.includes('id="cataclysm-jump-btn"')) {
+          const jump = makeMockEl('button');
+          jump.id = 'cataclysm-jump-btn';
+          this.append(jump);
+        } else if (html.includes('id="owned-anchors-list"')) {
+          const list = makeMockEl('div');
+          list.id = 'owned-anchors-list';
+          this.append(list);
+        }
+      },
+      get innerHTML() {
+        return this._innerHTML;
+      },
+    };
+    return el;
+  };
+  const intelCol = makeMockEl('div');
+  intelCol.id = 'hud-intel-column';
+  const mutatorsHost = makeMockEl('div');
+  mutatorsHost.id = 'lobby-mutators-host';
+
+  globalThis.document = {
+    body: makeMockEl('body'),
+    createElement: (tag) => makeMockEl(tag),
+    getElementById: (id) => elementsById.get(id) || null,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  try {
+    // 1. DialogsController mounts mutators-only before HUDController mounts
+    const mutatorHud = new ExpansionHud();
+    mutatorHud.mount({ mutatorsContainer: mutatorsHost, mutators: {}, onMutatorChange: () => {} });
+    assert.equal(elementsById.has('relic-vault-strip'), false, 'mutator mount must not build vault strip');
+    assert.equal(elementsById.has('cataclysm-banner'), false, 'mutator mount must not build cataclysm banner');
+    assert.equal(elementsById.has('owned-anchors-strip'), false, 'mutator mount must not build anchors strip');
+
+    // 2. HUDController mounts real ExpansionHud afterwards and binds all callbacks
+    let bunkerCalls = 0;
+    let skyDropCalls = 0;
+    const jumped = [];
+    const liveHud = new ExpansionHud({
+      callbacks: {
+        onCallDropBunker: () => bunkerCalls++,
+        onCallSkyDrop: () => skyDropCalls++,
+        onJumpToTarget: (pos) => jumped.push(pos),
+      },
+    });
+    liveHud.mount({});
+    liveHud._lastCataclysmTarget = { x: 42, z: 84 };
+    elementsById.get('btn-calldown-bunker').dispatchEvent({ type: 'click', stopPropagation() {} });
+    elementsById.get('btn-calldown-skydrop').dispatchEvent({ type: 'click', stopPropagation() {} });
+    elementsById.get('cataclysm-jump-btn').dispatchEvent({ type: 'click', stopPropagation() {} });
+    const anchorBtn = makeMockEl('button');
+    anchorBtn.className = 'owned-anchor-chip';
+    anchorBtn.dataset = { x: '12', z: '34' };
+    elementsById.get('owned-anchors-list').appendChild(anchorBtn);
+    elementsById.get('owned-anchors-list').dispatchEvent({ type: 'click', target: anchorBtn });
+
+    assert.equal(bunkerCalls, 1);
+    assert.equal(skyDropCalls, 1);
+    assert.deepEqual(jumped, [
+      { x: 42, z: 84 },
+      { x: 12, z: 34 },
+    ]);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('Issue #223: --lime token alias, #hudv2-command-bar placement/observer/intro, and HudV2/CSS guards', async () => {
+  const tokens = read('styles', 'hud', 'tokens.css');
+  assert.match(tokens, /--lime:\s*var\(--acid-lime\);/);
+  assert.match(tokens, /\.rts-virtual-hover:is\([^)]*\.prod-card[^)]*\.build-tab[^)]*\.dock-btn/);
+
+  const hudV2Css = read('styles', 'hudV2.css');
+  assert.match(
+    hudV2Css,
+    /\.hudv2-command-bar\s*\{\s*position:\s*fixed;\s*right:\s*354px;\s*bottom:\s*108px;\s*z-index:\s*19;[\s\S]*zoom:\s*var\(--hud-scale,\s*1\);/
+  );
+  assert.match(hudV2Css, /:root\[data-reduced-motion='true'\]\s+\.hudv2-directive-btn\.is-active/);
+  assert.doesNotMatch(hudV2Css, /hudv2-edict-btn|hudv2-squad-btn/);
+
+  for (const rel of [
+    ['styles', 'expansion.css'],
+    ['styles', 'loading.css'],
+    ['styles', 'hud', 'lobbyEntrance.css'],
+  ]) {
+    assert.match(read(...rel), /:root\[data-reduced-motion='true'\]/, `${rel.join('/')} honors data-reduced-motion`);
+  }
+
+  const { MATCH_INTRO_HUD_IDS } = await import('../src/ui/matchIntro.js');
+  assert.ok(MATCH_INTRO_HUD_IDS.includes('hudv2-command-bar'));
+  assert.match(read('styles', 'hud', 'observer.css'), /body\.observer-mode #hudv2-command-bar/);
+
+  // _updateDirectivesAndDoctrines skips playerTeam < 0 and hides command bar
+  const hv2 = Object.create(HudV2.prototype);
+  let cmdHidden = false;
+  hv2.commandBarEl = {
+    get hidden() {
+      return cmdHidden;
+    },
+    set hidden(v) {
+      cmdHidden = Boolean(v);
+    },
+  };
+  hv2._domCache = Object.create(null);
+  hv2._setHidden = (k, el, v) => {
+    hv2._domCache[k] = v;
+    if (el) el.hidden = v;
+  };
+  hv2._updateDirectivesAndDoctrines({ teams: [{ faction: 'ironbloom' }] }, -1, {}, null, null);
+  assert.equal(cmdHidden, true);
+
+  // Settings keybind status class & 0.5x / 8x replay buttons
+  const html = read('index.html');
+  assert.match(html, /id="settings-keybind-status" class="nm settings-keybinds-status"/);
+  assert.match(html, /class="bt nm replay-speed-btn" data-replay-speed="0\.5"/);
+  assert.match(html, /class="bt nm replay-speed-btn" data-replay-speed="8"/);
+});
+
+test('Issue #223: dialogs.closeAll suppresses stale dialog close macrotasks and resets publish panels', async () => {
+  const { DialogsController } = await import('../src/ui/dialogs.js');
+  let endgameCloseCount = 0;
+  let pauseChangeCount = 0;
+  const mkDialog = () => {
+    const listeners = new Map();
+    return {
+      open: false,
+      returnValue: '',
+      addEventListener: (t, fn) => {
+        if (!listeners.has(t)) listeners.set(t, []);
+        listeners.get(t).push(fn);
+      },
+      showModal() {
+        this.open = true;
+      },
+      close(rv = '') {
+        this.open = false;
+        this.returnValue = rv;
+        // Simulate browser macrotask close event firing after closeAll() returns
+        queueMicrotask(() => {
+          for (const fn of listeners.get('close') || []) fn();
+        });
+      },
+      contains: () => false,
+    };
+  };
+
+  const ctrl = Object.create(DialogsController.prototype);
+  ctrl._dialogSeq = 0;
+  ctrl._dialogOpenSeq = new WeakMap();
+  ctrl._dialogSuppressSeq = new WeakMap();
+  ctrl.skirmishDialog = mkDialog();
+  ctrl.helpDialog = mkDialog();
+  ctrl.techDialog = mkDialog();
+  ctrl.settingsDialog = mkDialog();
+  ctrl.savesDialog = mkDialog();
+  ctrl.endgameDialog = mkDialog();
+  ctrl.commandMenuDialog = mkDialog();
+  ctrl._wasPausedBeforeModal = false;
+  ctrl._endgameCanRematch = true;
+  ctrl._stopOpenLobbiesPolling = () => {};
+  ctrl.lobbyStage = { lower() {} };
+  ctrl.onEndgameClose = () => endgameCloseCount++;
+  ctrl.onPauseChange = () => pauseChangeCount++;
+  ctrl.onUiClick = () => {};
+  ctrl.onModalClose = () => {};
+  ctrl.isAnyModalOpen = () => false;
+
+  // Bind close handlers like _bindEvents
+  ctrl.endgameDialog.addEventListener('close', () => {
+    if (ctrl._shouldIgnoreSuppressedClose(ctrl.endgameDialog)) return;
+    ctrl.onEndgameClose();
+  });
+  ctrl.skirmishDialog.addEventListener('close', () => {
+    if (ctrl._shouldIgnoreSuppressedClose(ctrl.skirmishDialog)) return;
+    ctrl.onPauseChange(false);
+  });
+
+  ctrl._markDialogOpened(ctrl.endgameDialog);
+  ctrl.endgameDialog.showModal();
+  ctrl._markDialogOpened(ctrl.skirmishDialog);
+  ctrl.skirmishDialog.showModal();
+
+  ctrl.closeAll();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(endgameCloseCount, 1, 'closeAll fires onEndgameClose exactly once');
+  assert.equal(pauseChangeCount, 0, 'suppressed skirmishDialog close does not leak onPauseChange');
+
+  // Re-opening and closing normally fires onEndgameClose again
+  ctrl._markDialogOpened(ctrl.endgameDialog);
+  ctrl.endgameDialog.showModal();
+  ctrl.endgameDialog.close('');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(endgameCloseCount, 2);
+
+  // resetPublishPanels hides and clears both publish panels
+  ctrl.savesPublishPanel = { hidden: false };
+  ctrl.savesPublishTitle = { value: 'Old Replay' };
+  ctrl.savesPublishStatus = { textContent: 'Published!' };
+  ctrl.savesPublishResult = { hidden: false };
+  ctrl.savesPublishUrl = { value: 'https://malfuture.com/r/123' };
+  ctrl.btnSavesPublishConfirm = { disabled: true };
+  ctrl.endgamePublishPanel = { hidden: false };
+  ctrl.endgamePublishTitle = { value: 'Old' };
+  ctrl.endgamePublishStatus = { textContent: 'Done' };
+  ctrl.endgamePublishResult = { hidden: false };
+  ctrl.endgamePublishUrl = { value: 'https://malfuture.com/r/456' };
+  ctrl.btnEndgamePublishConfirm = { disabled: true };
+  ctrl.resetPublishPanels();
+  assert.equal(ctrl.savesPublishPanel.hidden, true);
+  assert.equal(ctrl.savesPublishTitle.value, '');
+  assert.equal(ctrl.savesPublishUrl.value, '');
+  assert.equal(ctrl.btnSavesPublishConfirm.disabled, false);
+  assert.equal(ctrl.endgamePublishPanel.hidden, true);
+});
+
+test('Issue #223: InputController pointercancel/Escape wall abort, KeyZ non-combat stop, bookmark yaw/height, voicePtt', async () => {
+  const { InputController, KEYBIND_ACTION_META } = await import('../src/game/input.js');
+  assert.ok(
+    KEYBIND_ACTION_META.some((m) => m.id === 'voicePtt' && m.defaultCode === 'Backquote'),
+    'voicePtt is rebindable and does not collide with KeyV powerRecon'
+  );
+  assert.equal(DEFAULT_KEYBINDS.powerRecon, 'KeyV');
+  assert.equal(DEFAULT_KEYBINDS.voicePtt, 'Backquote');
+
+  const voiceEntry = getManualHotkeys('ironbloom', { ...DEFAULT_KEYBINDS, voicePtt: 'Slash' }).find((e) =>
+    e.desc.includes('Voice Commander')
+  );
+  assert.equal(voiceEntry?.keys[0], '/ (Voice ON)');
+
+  // Wall painting abort on resetInputState / pointercancel, KeyZ stops non-combat units, bookmark restores yaw/height
+  const fakeCam = {
+    targetX: 10,
+    targetZ: 20,
+    goalTargetX: 10,
+    goalTargetZ: 20,
+    yaw: 0.78,
+    goalYaw: 0.78,
+    height: 36,
+    goalHeight: 36,
+    minHeight: 14,
+    maxHeight: 80,
+    jumpTo(x, z) {
+      this.goalTargetX = x;
+      this.goalTargetZ = z;
+    },
+  };
+  const stoppedIds = [];
+  const fakeSim = {
+    localTeam: 0,
+    units: [
+      { id: 11, type: 'harvester', team: 0, hp: 100, dead: false },
+      { id: 12, type: 'engineer', team: 0, hp: 80, dead: false },
+    ],
+    buildings: [],
+    issueStop(ids) {
+      stoppedIds.push(...ids);
+    },
+  };
+  const canvasListeners = new Map();
+  const fakeCanvas = {
+    clientWidth: 1280,
+    clientHeight: 720,
+    style: { cursor: '' },
+    addEventListener: (t, fn) => {
+      if (!canvasListeners.has(t)) canvasListeners.set(t, []);
+      canvasListeners.get(t).push(fn);
+    },
+    hasPointerCapture: () => false,
+    setPointerCapture() {},
+    releasePointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+  };
+  const uiState = {
+    mode: 'normal',
+    selectedIds: [11, 12],
+    orderMarkers: [],
+    marquee: { active: false, x0: null, y0: null, x1: null, y1: null },
+    placement: {
+      active: true,
+      type: 'wall',
+      tx: 5,
+      tz: 5,
+      valid: true,
+      lineTiles: [{ tx: 5, tz: 5, valid: true }],
+      lineCount: 1,
+    },
+  };
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  globalThis.document = { documentElement: { addEventListener() {} }, addEventListener() {} };
+  try {
+    const ic = new InputController(fakeCanvas, {
+      camera: fakeCam,
+      getSim: () => fakeSim,
+      uiState,
+      nativeRtsControls: true,
+    });
+    let committed = 0;
+    ic._commitWallDragLine = () => {
+      committed++;
+      return true;
+    };
+    ic._wallPainting = true;
+    ic._leftDown = true;
+    for (const fn of canvasListeners.get('pointercancel') || []) {
+      fn({ type: 'pointercancel', button: 0, pointerId: 1 });
+    }
+    assert.equal(committed, 0, 'pointercancel must not commit wall purchases');
+    assert.equal(ic._wallPainting, false);
+    assert.equal(uiState.placement.lineTiles, null);
+
+    // KeyZ stops harvester & engineer (non-combat units)
+    ic._onKeyDown({ code: 'KeyZ', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false });
+    assert.deepEqual(stoppedIds, [11, 12]);
+
+    // Bookmark saves and restores yaw & height
+    fakeCam.yaw = 1.25;
+    fakeCam.height = 48;
+    fakeCam.goalTargetX = 50;
+    fakeCam.goalTargetZ = 60;
+    ic.saveCameraBookmark(3);
+    fakeCam.yaw = 0.5;
+    fakeCam.goalYaw = 0.5;
+    fakeCam.height = 22;
+    fakeCam.goalHeight = 22;
+    assert.equal(ic.jumpToCameraBookmark(3), true);
+    assert.equal(fakeCam.goalTargetX, 50);
+    assert.equal(fakeCam.goalTargetZ, 60);
+    assert.equal(fakeCam.goalYaw, 1.25);
+    assert.equal(fakeCam.goalHeight, 48);
+    ic.destroy();
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+  }
 });

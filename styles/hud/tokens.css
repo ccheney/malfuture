@@ -88,6 +88,7 @@
   --cobalt: #2b9bf0;
   --orchid: #d47bff;
   --acid-lime: #9eff38;
+  --lime: var(--acid-lime);
   --viridian: #6df28a;
   --viridian-mid: #38d36f;
   --voltaic: #2cf6ff;
@@ -916,6 +917,19 @@ body.rts-fullscreen-cursor * {
   cursor: none !important;
 }
 
-.rts-virtual-hover:is(button, .build-card, .hudv2-build-card, .tactical-btn, .hud-tab, [role='button']) {
+.rts-virtual-hover:is(
+  button,
+  .prod-card,
+  .build-tab,
+  .dock-btn,
+  .power-btn,
+  .hud-icon-btn,
+  .hudv2-toast,
+  .hudv2-squad-tab,
+  .hudv2-directive-btn,
+  .hudv2-doctrine-btn,
+  .owned-anchor-chip,
+  [role='button']
+) {
   filter: brightness(1.14);
 }

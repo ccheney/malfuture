@@ -736,3 +736,16 @@ body.in-lobby #app > *:not(#game-canvas) {
     transition: none !important;
   }
 }
+
+:root[data-reduced-motion='true'] .boot-backdrop,
+:root[data-reduced-motion='true'] .boot-card,
+:root[data-reduced-motion='true'] .boot-bg-img,
+:root[data-reduced-motion='true'] .boot-pulse-dot,
+:root[data-reduced-motion='true'] .boot-progress-fill::after,
+:root[data-reduced-motion='true'] .boot-eq-bars span,
+:root[data-reduced-motion='true'] .boot-start-wrap,
+:root[data-reduced-motion='true'] .boot-start-btn,
+:root[data-reduced-motion='true'] .boot-start-btn::after {
+  animation: none !important;
+  transition: none !important;
+}

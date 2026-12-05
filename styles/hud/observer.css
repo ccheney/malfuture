@@ -14,7 +14,8 @@ body.observer-mode #command-sidebar .sidebar-footer,
 body.observer-mode #tactical-strip > :not(#hud-system-bar),
 body.observer-mode #btn-surrender,
 body.observer-mode #replay-playback-bar,
-body.observer-mode #inspector-actions {
+body.observer-mode #inspector-actions,
+body.observer-mode #hudv2-command-bar {
   display: none !important;
 }
 
