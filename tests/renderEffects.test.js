@@ -1788,6 +1788,96 @@ test('Shake reach follows the camera: off screen at height 20 gives 0, on screen
   );
 });
 
+test('Sleeper rings: a hostile exposed sleeper rings only where the viewer can see; observers see all', async () => {
+  const { ExpansionRenderer } = await import('../src/engine/expansionRenderer.js');
+  const rings = [];
+  const noop = () => {};
+  const erSelf = {
+    _lastTime: 0,
+    renderer: { ignoreFog: false },
+    _stepParticles: noop,
+    _computeCullBounds: () => ({ minX: -1e6, maxX: 1e6, minZ: -1e6, maxZ: 1e6 }),
+    _isExplored: ExpansionRenderer.prototype._isExplored,
+    _isVisible: ExpansionRenderer.prototype._isVisible,
+    _sampleHeight: () => 0,
+    _getTeamColors: () => ({ primary: [1, 1, 1], secondary: [1, 1, 1] }),
+    _pushRing: (x, y, z) => rings.push({ x, z }),
+    _pushSiteMarking: noop,
+    _pushBillboard: noop,
+    _pushGroundGlyph: noop,
+    _pushGroundLine: noop,
+    _pushBeamRibbon: noop,
+    _pushVerticalColumn: noop,
+    _pushFxQuad: noop,
+    _pushFxQuadRaw: noop,
+    _particles: [],
+    _fxVertCount: 0,
+  };
+  const seen = new Set(['10,10']);
+  const sim = {
+    time: 1,
+    localTeam: 0,
+    disasters: {},
+    fog: { isWorldVisible: (x, z) => seen.has(`${x},${z}`) },
+    sleepers: {
+      sleepers: [
+        { team: 1, x: 10, z: 10, exposedTimer: 3, state: 'dormant', blastRadius: 7 }, // hostile, exposed, visible
+        { team: 1, x: 90, z: 90, exposedTimer: 3, state: 'dormant', blastRadius: 7 }, // hostile, exposed, in fog
+        { team: 0, x: 50, z: 50, exposedTimer: 3, state: 'dormant', blastRadius: 7 }, // own
+      ],
+    },
+  };
+  ExpansionRenderer.prototype._buildFxGeometry.call(erSelf, sim, { time: 1, camera: null });
+  const at = (x, z) => rings.filter((r) => r.x === x && r.z === z).length;
+  assert.ok(at(10, 10) > 0, 'visible exposed hostile sleeper rings');
+  assert.equal(at(90, 90), 0, 'exposedTimer is the sleeper’s, not the viewer’s: a fogged hostile sleeper stays hidden');
+  assert.ok(at(50, 50) > 0, 'own sleeper rings');
+
+  rings.length = 0;
+  erSelf.renderer.ignoreFog = true;
+  ExpansionRenderer.prototype._buildFxGeometry.call(erSelf, sim, { time: 1, camera: null });
+  assert.ok(at(90, 90) > 0, 'an observer with full vision sees every exposed sleeper');
+});
+
+test('Brownout sag: friendly or observer only, scales the building glow, and holds still under reduced motion', async () => {
+  const { buildingEmissiveLevel, brownoutEmissiveScale } = await import('../src/engine/render/entityPass.js');
+  const base = {
+    buildProgress: 1,
+    poweredOff: false,
+    charge: 0,
+    yardTier: 1,
+    time: 3.7,
+    index: 2,
+    reducedMotion: false,
+  };
+  // Not known (remembered enemy building in fog): full glow whatever that team's live power is.
+  assert.equal(buildingEmissiveLevel({ ...base, type: 'power', lowPowerKnown: false }), 1);
+  // Known brownout scales, never replaces: a charged obelisk and a tier 3 yard stay brighter than a plain building.
+  const plain = buildingEmissiveLevel({ ...base, type: 'power', lowPowerKnown: true });
+  const obelisk = buildingEmissiveLevel({ ...base, type: 'obelisk', charge: 0.8, lowPowerKnown: true });
+  const yard = buildingEmissiveLevel({ ...base, type: 'yard', yardTier: 3, lowPowerKnown: true });
+  assert.ok(plain < 0.6);
+  assert.ok(Math.abs(obelisk - plain * (1 + 0.8 * 1.5)) < 1e-9, 'obelisk charge glow is scaled by the sag');
+  assert.ok(Math.abs(yard - plain * (1 + 2 * 0.22)) < 1e-9, 'yard tier glow is scaled by the sag');
+  // Reduced motion: dim, no flicker.
+  const still = new Set();
+  for (let t = 0; t < 2; t += 0.05) still.add(brownoutEmissiveScale(t, 3, true));
+  assert.deepEqual([...still], [0.45]);
+  const moving = new Set();
+  for (let t = 0; t < 2; t += 0.05) moving.add(brownoutEmissiveScale(t, 3, false).toFixed(4));
+  assert.ok(moving.size > 10, 'flicker without reduced motion');
+
+  // The pass asks whose power it may show before reading lowPower, and passes reduced motion to tilt and flicker.
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../src/engine/render/entityPass.ts', import.meta.url), 'utf8');
+  assert.match(
+    src,
+    /\(this\.ignoreFog \|\| this\._isFriendlyTeam\(sim, bTeam\)\) &&\s*Boolean\(\(sim\?\.teams\?\.\[bTeam\]/
+  );
+  assert.match(src, /if \(hitFlash > 0\.005 && !reducedMotion\)/);
+  assert.match(src, /const reducedMotion = isRenderReducedMotion\(this\);/);
+});
+
 test('Positional cues: gunfire in fog stays silent; observers with full vision hear everything', async () => {
   const { isPositionalCueVisible } = await import('../src/game/observerGate.js');
   const view = { fog: { isWorldVisible: (x) => x < 100 } };

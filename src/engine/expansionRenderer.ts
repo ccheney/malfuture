@@ -3586,7 +3586,8 @@ export class ExpansionRenderer {
         if (!inBounds(sx, sz)) continue;
         const isFriendly = ignoreFog || sp.team === localTeam;
         const exposed = (sp.exposedTimer || 0) > 0 || sp.state === 'sprung' || Boolean(sp.sprung);
-        if (!isFriendly && !exposed) continue;
+        // exposedTimer belongs to the sleeper, not to a team: a hostile ring also needs the spot in the viewer's vision.
+        if (!isFriendly && (!exposed || !this._isVisible(sim, sx, sz))) continue;
 
         const sy = (sp.y ?? this._sampleHeight(sim, sx, sz)) + 0.15;
         const blastR = sp.blastRadius || sp.triggerRadius || 7.5;
