@@ -792,3 +792,12 @@
     anchor-name: --hud-active-anchor;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .insp-hp-fill,
+  .power-btn,
+  .dock-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}

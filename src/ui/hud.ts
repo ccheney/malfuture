@@ -306,6 +306,9 @@ export function updatePerfGovernorPill(
   el.dataset.level = String(level);
   el.dataset.pressure = pressure;
   el.dataset.source = source;
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.dataset.perfLevel = String(level);
+  }
 
   if (!enabled || level === 0) {
     el.hidden = true;

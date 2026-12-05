@@ -1162,3 +1162,12 @@
   color: var(--acid-lime, #9eff38);
   font-weight: 800;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .cataclysm-banner,
+  .ascendance-banner,
+  .owned-anchor-chip {
+    animation: none !important;
+    transition: none !important;
+  }
+}

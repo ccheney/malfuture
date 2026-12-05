@@ -219,7 +219,6 @@
 
 /* Positioned DAG Node Cards */
 .tech-graph-node {
-  position: relative;
   position: absolute;
   z-index: 2;
   display: flex;

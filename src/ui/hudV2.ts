@@ -1792,11 +1792,7 @@ export class HudV2 {
       }
     }
     const alloyCard = this.marketBarEl.querySelector<HTMLElement>('#hudv2-alloy-rate-card');
-    this._setClass(
-      'alloyRateCls',
-      alloyCard,
-      `hudv2-rate-pill alloy${alloyPerMin < -0.5 ? ' is-negative' : ''}`
-    );
+    this._setClass('alloyRateCls', alloyCard, `hudv2-rate-pill alloy${alloyPerMin < -0.5 ? ' is-negative' : ''}`);
 
     const credits = Math.floor(Number(team.credits ?? 0));
     const alloy = Math.floor(Number(team.alloy ?? 0));
@@ -2191,11 +2187,7 @@ export class HudV2 {
       for (const sb of refs.stanceBtns) {
         const s = sb.dataset.stance;
         const active = s === stance;
-        this._setClass(
-          `diploStCls_${targetId}_${s}`,
-          sb,
-          `bt hudv2-stance-btn${active ? ' is-active on' : ''}`
-        );
+        this._setClass(`diploStCls_${targetId}_${s}`, sb, `bt hudv2-stance-btn${active ? ' is-active on' : ''}`);
         this._setDisabled(`diploStDis_${targetId}_${s}`, sb, defeated);
       }
 

@@ -215,13 +215,33 @@ export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
   { category: 'ORDERS', keys: ['Shift + Build Click'], desc: 'Queue 5× Droids or Vehicles' },
   { category: 'CAMERA', keys: ['W A S D', 'Arrows'], desc: 'Pan tactical camera (or Middle-Mouse drag)' },
   { category: 'CAMERA', keys: ['Wheel', 'Q E', 'R'], desc: 'Zoom height / Nudge yaw ±20° / Reset yaw' },
-  { category: 'GROUPS', keys: ['1–9', 'Ctrl', 'Shift', 'Alt'], desc: 'Recall (2× center) / Assign / Add / Steal control group' },
-  { category: 'CAMERA', keys: ['F1–F4', 'Ctrl+F1–F4'], desc: 'Jump camera bookmark (F1 Manual, F2 Army) / Save bookmark' },
+  {
+    category: 'GROUPS',
+    keys: ['1–9', 'Ctrl', 'Shift', 'Alt'],
+    desc: 'Recall (2× center) / Assign / Add / Steal control group',
+  },
+  {
+    category: 'CAMERA',
+    keys: ['F1–F4', 'Ctrl+F1–F4'],
+    desc: 'Jump camera bookmark (F1 Manual, F2 Army) / Save bookmark',
+  },
   { category: 'GROUPS', keys: ['.', ','], desc: 'Cycle idle workers / Cycle idle combat units' },
-  { category: 'ORDERS', keys: ['G', 'Z', 'U', 'X', 'V', 'C'], desc: 'Attack-Move / Stop / Pack or Deploy MCV / EMP / Sat-Scan / Catalyst' },
-  { category: 'SYSTEM', keys: ['I', 'T', 'H', 'Esc'], desc: 'Harvester / Tech Tree / Home Yard / Cancel (Hold Esc to exit fullscreen)' },
+  {
+    category: 'ORDERS',
+    keys: ['G', 'Z', 'U', 'X', 'V', 'C'],
+    desc: 'Attack-Move / Stop / Pack or Deploy MCV / EMP / Sat-Scan / Catalyst',
+  },
+  {
+    category: 'SYSTEM',
+    keys: ['I', 'T', 'H', 'Esc'],
+    desc: 'Harvester / Tech Tree / Home Yard / Cancel (Hold Esc to exit fullscreen)',
+  },
   { category: 'SYSTEM', keys: ['V (Voice ON)', 'MIC'], desc: 'Push-to-talk local Voice Commander' },
-  { category: 'SYSTEM', keys: ['Space', 'P', 'B', 'M', 'N', 'O', 'F'], desc: 'Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug' },
+  {
+    category: 'SYSTEM',
+    keys: ['Space', 'P', 'B', 'M', 'N', 'O', 'F'],
+    desc: 'Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug',
+  },
 ];
 
 export function filterManualHotkeys(
@@ -4404,8 +4424,7 @@ export class DialogsController {
         const cls =
           childDone && parentDone
             ? 'edge-owned'
-            : parentDone &&
-                (node.status === 'available' || node.status === 'active-q' || node.status === 'placing')
+            : parentDone && (node.status === 'available' || node.status === 'active-q' || node.status === 'placing')
               ? 'edge-available'
               : 'edge-locked';
         path.setAttribute('class', `tech-edge ${cls}`);
@@ -4458,13 +4477,8 @@ export class DialogsController {
         .map((cid) => nodeMap.get(cid))
         .filter((cn): cn is TechGraphNode => Boolean(cn))
         .map((cn) => `<span>${getDefName(cn.def, activeFaction)}</span>`);
-      const allUnlockChips = [
-        ...((unlocks || []).map((u) => `<span>${u}</span>`)),
-        ...childUnlocks,
-      ];
-      const unlocksHtml = allUnlockChips.length
-        ? allUnlockChips.join('')
-        : '<span>Nothing further</span>';
+      const allUnlockChips = [...(unlocks || []).map((u) => `<span>${u}</span>`), ...childUnlocks];
+      const unlocksHtml = allUnlockChips.length ? allUnlockChips.join('') : '<span>Nothing further</span>';
 
       const canAct =
         Boolean(sim) &&
@@ -4785,7 +4799,9 @@ export class DialogsController {
       }
       for (const t of Array.isArray(teams) ? teams.slice(0, 4) : []) {
         const chip = document.createElement('span');
-        const facInfo = t.faction ? (FACTIONS as Record<string, { name?: string; shortName?: string }>)[t.faction] : null;
+        const facInfo = t.faction
+          ? (FACTIONS as Record<string, { name?: string; shortName?: string }>)[t.faction]
+          : null;
         const facLabel = (facInfo?.name || facInfo?.shortName || String(t.faction || 'COMMAND')).toUpperCase();
         chip.className = `ch endgame-team-chip ${t.isHuman ? 'is-player' : 'is-hostile'}`;
         chip.textContent = t.isHuman ? `YOU · ${facLabel}` : `AI COMMANDER ${t.id + 1} · ${facLabel}`;
@@ -4950,7 +4966,9 @@ export class DialogsController {
     }
     const footerSummaryEl = document.getElementById('saves-footer-summary');
     if (footerSummaryEl) {
-      const backendLabel = backendInfo ? `${String(backendInfo.backend || 'opfs').toUpperCase()} + ${backendInfo.gzipSupported ? 'GZIP' : 'RAW'}` : 'OPFS + GZIP';
+      const backendLabel = backendInfo
+        ? `${String(backendInfo.backend || 'opfs').toUpperCase()} + ${backendInfo.gzipSupported ? 'GZIP' : 'RAW'}`
+        : 'OPFS + GZIP';
       const replayCount = Array.isArray(replays) ? replays.length : 0;
       footerSummaryEl.textContent = `${backendLabel} · ${usedSlots} OF ${Math.max(visibleSlots.length, 5)} SLOTS USED · ${replayCount} REPLAYS ARCHIVED`;
     }

@@ -1111,3 +1111,14 @@
     width: 288px;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .hudv2-toast,
+  .hudv2-toast-drain,
+  .hudv2-toast::before,
+  .hudv2-edict-btn.is-active,
+  .hudv2-squad-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}

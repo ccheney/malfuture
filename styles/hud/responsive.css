@@ -1,6 +1,41 @@
 /* =========================================================
-   Responsive Adjustments
+   Responsive Adjustments (1280x720, 1440x900, 1920x1080, 2560x1440, #145)
    ========================================================= */
+@media (max-width: 1420px) {
+  .inspector-card {
+    width: 420px;
+    height: 196px;
+  }
+
+  .tactical-dock {
+    left: 444px;
+    width: max(360px, calc(100vw - 444px - 354px));
+  }
+
+  .top-left-hud {
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(316px, calc(100vw - 680px));
+  }
+
+  .hudv2-toast-stack {
+    width: min(292px, calc(100vw - 700px));
+  }
+}
+
+@media (max-height: 850px) {
+  .hud-intel-column {
+    max-height: calc(100vh - 332px);
+    overflow-y: auto;
+  }
+
+  .build-tabs {
+    top: auto;
+    bottom: 12px;
+    height: min(418px, calc(100vh - 300px));
+  }
+}
+
 @media (max-width: 1180px) {
   .top-left-hud {
     max-width: calc(100vw - 660px);

@@ -905,3 +905,13 @@
 .info-card-req.locked {
   color: #ff9aa3;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .prod-card,
+  .prod-tab,
+  .prod-tab .tab-progress,
+  .prod-pct-fill {
+    animation: none !important;
+    transition: none !important;
+  }
+}
