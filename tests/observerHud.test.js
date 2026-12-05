@@ -336,6 +336,14 @@ test('observer cards are forwardable controls, and value updates keep every card
     tabButtons[1].dispatch('click');
     hud.update(sim, playback);
     checkStable('production', [body.children[0]]);
+    // Neither team is producing: each row still says so instead of showing nothing.
+    for (const row of body.children) {
+      const chips = findAll(row, (n) => n.classList.contains('obs-prod-chip'));
+      assert.deepEqual(
+        chips.map((c) => c.textContent),
+        ['QUEUES IDLE']
+      );
+    }
 
     tabButtons[3].dispatch('click');
     hud.update(sim, playback);

@@ -115,7 +115,8 @@ interface ObserverProdView {
   nameEl: HTMLElement;
   popEl: HTMLElement;
   chips: HTMLElement;
-  chipKey: string;
+  /** Null until the first fill, so an idle queue still gets its IDLE chip. */
+  chipKey: string | null;
 }
 
 /** Writes text only when it changed, so steady values cost no DOM work. */
@@ -1250,7 +1251,7 @@ export class ObserverHud {
         chips.className = 'obs-prod-chips';
         row.append(head, chips);
         body.appendChild(row);
-        this._prodViews.set(s.id, { nameEl, popEl, chips, chipKey: '' });
+        this._prodViews.set(s.id, { nameEl, popEl, chips, chipKey: null });
       }
       return;
     }
