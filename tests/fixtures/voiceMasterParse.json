@@ -1,0 +1,2352 @@
+{
+  "wall turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallturret"
+    }
+  },
+  "build wall turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallturret"
+    }
+  },
+  "train wall turret": null,
+  "fire wall turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallturret"
+    }
+  },
+  "wall gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "build wall gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "train wall gate": null,
+  "fire wall gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "alloy silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "alloysilo"
+    }
+  },
+  "build alloy silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "alloysilo"
+    }
+  },
+  "train alloy silo": null,
+  "fire alloy silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "alloysilo"
+    }
+  },
+  "alloy vault": {
+    "action": "build",
+    "params": {
+      "buildingType": "alloysilo"
+    }
+  },
+  "build alloy vault": {
+    "action": "build",
+    "params": {
+      "buildingType": "alloysilo"
+    }
+  },
+  "train alloy vault": null,
+  "fire alloy vault": {
+    "action": "build",
+    "params": {
+      "buildingType": "alloysilo"
+    }
+  },
+  "alloy smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "build alloy smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "train alloy smelter": null,
+  "fire alloy smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "vitrix refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "build vitrix refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "train vitrix refinery": null,
+  "fire vitrix refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "crystal silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "build crystal silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "train crystal silo": null,
+  "fire crystal silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "turbine plant": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "build turbine plant": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "train turbine plant": null,
+  "fire turbine plant": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "power plant": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "build power plant": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "train power plant": null,
+  "fire power plant": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "droid bay": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "build droid bay": {
+    "action": "build",
+    "params": {
+      "buildingType": "droidbay"
+    }
+  },
+  "train droid bay": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "fire droid bay": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "war factory": {
+    "action": "build",
+    "params": {
+      "buildingType": "factory"
+    }
+  },
+  "build war factory": {
+    "action": "build",
+    "params": {
+      "buildingType": "factory"
+    }
+  },
+  "train war factory": null,
+  "fire war factory": {
+    "action": "build",
+    "params": {
+      "buildingType": "factory"
+    }
+  },
+  "vehicle factory": {
+    "action": "build",
+    "params": {
+      "buildingType": "factory"
+    }
+  },
+  "build vehicle factory": {
+    "action": "build",
+    "params": {
+      "buildingType": "factory"
+    }
+  },
+  "train vehicle factory": null,
+  "fire vehicle factory": {
+    "action": "build",
+    "params": {
+      "buildingType": "factory"
+    }
+  },
+  "armor bay": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "build armor bay": {
+    "action": "build",
+    "params": {
+      "buildingType": "factory"
+    }
+  },
+  "train armor bay": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "fire armor bay": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "radar array": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "build radar array": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "train radar array": null,
+  "fire radar array": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "emp tower": {
+    "action": "build",
+    "params": {
+      "buildingType": "emptower"
+    }
+  },
+  "build emp tower": {
+    "action": "build",
+    "params": {
+      "buildingType": "emptower"
+    }
+  },
+  "train emp tower": null,
+  "fire emp tower": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "emp dome": {
+    "action": "build",
+    "params": {
+      "buildingType": "emptower"
+    }
+  },
+  "build emp dome": {
+    "action": "build",
+    "params": {
+      "buildingType": "emptower"
+    }
+  },
+  "train emp dome": null,
+  "fire emp dome": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "sam site": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "build sam site": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "train sam site": null,
+  "fire sam site": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "anti air": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "build anti air": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "train anti air": null,
+  "fire anti air": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "repair bay": {
+    "action": "build",
+    "params": {
+      "buildingType": "repairbay"
+    }
+  },
+  "build repair bay": {
+    "action": "build",
+    "params": {
+      "buildingType": "repairbay"
+    }
+  },
+  "train repair bay": null,
+  "fire repair bay": {
+    "action": "build",
+    "params": {
+      "buildingType": "repairbay"
+    }
+  },
+  "repair pad": {
+    "action": "build",
+    "params": {
+      "buildingType": "repairbay"
+    }
+  },
+  "build repair pad": {
+    "action": "build",
+    "params": {
+      "buildingType": "repairbay"
+    }
+  },
+  "train repair pad": null,
+  "fire repair pad": {
+    "action": "build",
+    "params": {
+      "buildingType": "repairbay"
+    }
+  },
+  "tech center": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "build tech center": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "train tech center": null,
+  "fire tech center": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "tech lab": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "build tech lab": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "train tech lab": null,
+  "fire tech lab": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "research lab": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "build research lab": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "train research lab": null,
+  "fire research lab": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "drone hive": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "build drone hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "train drone hive": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "fire drone hive": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "prism tower": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "build prism tower": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "train prism tower": null,
+  "fire prism tower": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "laser tower": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "build laser tower": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "train laser tower": null,
+  "fire laser tower": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "gun turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "build gun turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "train gun turret": null,
+  "fire gun turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "defense turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "build defense turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "train defense turret": null,
+  "fire defense turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "super weapon": {
+    "action": "build",
+    "params": {
+      "buildingType": "superweapon"
+    }
+  },
+  "build super weapon": {
+    "action": "build",
+    "params": {
+      "buildingType": "superweapon"
+    }
+  },
+  "train super weapon": null,
+  "fire super weapon": {
+    "action": "build",
+    "params": {
+      "buildingType": "superweapon"
+    }
+  },
+  "superweapon": {
+    "action": "build",
+    "params": {
+      "buildingType": "superweapon"
+    }
+  },
+  "build superweapon": {
+    "action": "build",
+    "params": {
+      "buildingType": "superweapon"
+    }
+  },
+  "train superweapon": null,
+  "fire superweapon": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "orbital cannon": {
+    "action": "build",
+    "params": {
+      "buildingType": "superweapon"
+    }
+  },
+  "build orbital cannon": {
+    "action": "build",
+    "params": {
+      "buildingType": "superweapon"
+    }
+  },
+  "train orbital cannon": null,
+  "fire orbital cannon": {
+    "action": "build",
+    "params": {
+      "buildingType": "superweapon"
+    }
+  },
+  "turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "build turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "train turret": null,
+  "fire turret": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "turbine": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "build turbine": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "train turbine": null,
+  "fire turbine": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "power": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "build power": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "train power": null,
+  "fire power": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "generator": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "build generator": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "train generator": null,
+  "fire generator": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "build refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "train refinery": null,
+  "fire refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "extractor": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "build extractor": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "train extractor": null,
+  "fire extractor": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "build smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "train smelter": null,
+  "fire smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "build silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "train silo": null,
+  "fire silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "barracks": {
+    "action": "build",
+    "params": {
+      "buildingType": "droidbay"
+    }
+  },
+  "build barracks": {
+    "action": "build",
+    "params": {
+      "buildingType": "droidbay"
+    }
+  },
+  "train barracks": null,
+  "fire barracks": {
+    "action": "build",
+    "params": {
+      "buildingType": "droidbay"
+    }
+  },
+  "droidbay": {
+    "action": "build",
+    "params": {
+      "buildingType": "droidbay"
+    }
+  },
+  "build droidbay": {
+    "action": "build",
+    "params": {
+      "buildingType": "droidbay"
+    }
+  },
+  "train droidbay": null,
+  "fire droidbay": {
+    "action": "build",
+    "params": {
+      "buildingType": "droidbay"
+    }
+  },
+  "factory": {
+    "action": "build",
+    "params": {
+      "buildingType": "factory"
+    }
+  },
+  "build factory": {
+    "action": "build",
+    "params": {
+      "buildingType": "factory"
+    }
+  },
+  "train factory": null,
+  "fire factory": {
+    "action": "build",
+    "params": {
+      "buildingType": "factory"
+    }
+  },
+  "radar": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "build radar": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "train radar": null,
+  "fire radar": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "sam": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "build sam": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "train sam": null,
+  "fire sam": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "tech": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "build tech": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "train tech": null,
+  "fire tech": {
+    "action": "build",
+    "params": {
+      "buildingType": "tech"
+    }
+  },
+  "helipad": {
+    "action": "build",
+    "params": {
+      "buildingType": "helipad"
+    }
+  },
+  "build helipad": {
+    "action": "build",
+    "params": {
+      "buildingType": "helipad"
+    }
+  },
+  "train helipad": null,
+  "fire helipad": {
+    "action": "build",
+    "params": {
+      "buildingType": "helipad"
+    }
+  },
+  "airfield": {
+    "action": "build",
+    "params": {
+      "buildingType": "helipad"
+    }
+  },
+  "build airfield": {
+    "action": "build",
+    "params": {
+      "buildingType": "helipad"
+    }
+  },
+  "train airfield": null,
+  "fire airfield": {
+    "action": "build",
+    "params": {
+      "buildingType": "helipad"
+    }
+  },
+  "heliport": {
+    "action": "build",
+    "params": {
+      "buildingType": "helipad"
+    }
+  },
+  "build heliport": {
+    "action": "build",
+    "params": {
+      "buildingType": "helipad"
+    }
+  },
+  "train heliport": null,
+  "fire heliport": {
+    "action": "build",
+    "params": {
+      "buildingType": "helipad"
+    }
+  },
+  "hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "build hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "train hive": null,
+  "fire hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "build obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "train obelisk": null,
+  "fire obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "build wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "train wall": null,
+  "fire wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "build barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "train barrier": null,
+  "fire barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "build gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "train gate": null,
+  "fire gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "salvage crawler": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "build salvage crawler": null,
+  "train salvage crawler": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "fire salvage crawler": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "flame tank": {
+    "action": "train",
+    "params": {
+      "unitType": "flamer",
+      "count": 1
+    }
+  },
+  "build flame tank": null,
+  "train flame tank": {
+    "action": "train",
+    "params": {
+      "unitType": "flamer",
+      "count": 1
+    }
+  },
+  "fire flame tank": {
+    "action": "train",
+    "params": {
+      "unitType": "flamer",
+      "count": 1
+    }
+  },
+  "siege tank": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "build siege tank": null,
+  "train siege tank": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "fire siege tank": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "battle tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "build battle tank": null,
+  "train battle tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "fire battle tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "heavy tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "build heavy tank": null,
+  "train heavy tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "fire heavy tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "rocket trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "build rocket trooper": null,
+  "train rocket trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "fire rocket trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "missile trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "build missile trooper": null,
+  "train missile trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "fire missile trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "anti tank": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "build anti tank": null,
+  "train anti tank": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "fire anti tank": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "recon buggy": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "build recon buggy": null,
+  "train recon buggy": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "fire recon buggy": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "emp walker": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "build emp walker": null,
+  "train emp walker": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "fire emp walker": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "rail gun": {
+    "action": "train",
+    "params": {
+      "unitType": "railgun",
+      "count": 1
+    }
+  },
+  "build rail gun": null,
+  "train rail gun": {
+    "action": "train",
+    "params": {
+      "unitType": "railgun",
+      "count": 1
+    }
+  },
+  "fire rail gun": {
+    "action": "train",
+    "params": {
+      "unitType": "railgun",
+      "count": 1
+    }
+  },
+  "rail tank": {
+    "action": "train",
+    "params": {
+      "unitType": "railgun",
+      "count": 1
+    }
+  },
+  "build rail tank": null,
+  "train rail tank": {
+    "action": "train",
+    "params": {
+      "unitType": "railgun",
+      "count": 1
+    }
+  },
+  "fire rail tank": {
+    "action": "train",
+    "params": {
+      "unitType": "railgun",
+      "count": 1
+    }
+  },
+  "mobile construction vehicle": {
+    "action": "train",
+    "params": {
+      "unitType": "mcv",
+      "count": 1
+    }
+  },
+  "build mobile construction vehicle": null,
+  "train mobile construction vehicle": {
+    "action": "train",
+    "params": {
+      "unitType": "mcv",
+      "count": 1
+    }
+  },
+  "fire mobile construction vehicle": {
+    "action": "train",
+    "params": {
+      "unitType": "mcv",
+      "count": 1
+    }
+  },
+  "salvager": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "build salvager": null,
+  "train salvager": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "fire salvager": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "crawler": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "build crawler": null,
+  "train crawler": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "fire crawler": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "harvester": {
+    "action": "train",
+    "params": {
+      "unitType": "harvester",
+      "count": 1
+    }
+  },
+  "build harvester": null,
+  "train harvester": {
+    "action": "train",
+    "params": {
+      "unitType": "harvester",
+      "count": 1
+    }
+  },
+  "fire harvester": {
+    "action": "train",
+    "params": {
+      "unitType": "harvester",
+      "count": 1
+    }
+  },
+  "collector": {
+    "action": "train",
+    "params": {
+      "unitType": "harvester",
+      "count": 1
+    }
+  },
+  "build collector": null,
+  "train collector": {
+    "action": "train",
+    "params": {
+      "unitType": "harvester",
+      "count": 1
+    }
+  },
+  "fire collector": {
+    "action": "train",
+    "params": {
+      "unitType": "harvester",
+      "count": 1
+    }
+  },
+  "miner": {
+    "action": "train",
+    "params": {
+      "unitType": "harvester",
+      "count": 1
+    }
+  },
+  "build miner": null,
+  "train miner": {
+    "action": "train",
+    "params": {
+      "unitType": "harvester",
+      "count": 1
+    }
+  },
+  "fire miner": {
+    "action": "train",
+    "params": {
+      "unitType": "harvester",
+      "count": 1
+    }
+  },
+  "flamer": {
+    "action": "train",
+    "params": {
+      "unitType": "flamer",
+      "count": 1
+    }
+  },
+  "build flamer": null,
+  "train flamer": {
+    "action": "train",
+    "params": {
+      "unitType": "flamer",
+      "count": 1
+    }
+  },
+  "fire flamer": {
+    "action": "train",
+    "params": {
+      "unitType": "flamer",
+      "count": 1
+    }
+  },
+  "pyro": {
+    "action": "train",
+    "params": {
+      "unitType": "flamer",
+      "count": 1
+    }
+  },
+  "build pyro": null,
+  "train pyro": {
+    "action": "train",
+    "params": {
+      "unitType": "flamer",
+      "count": 1
+    }
+  },
+  "fire pyro": {
+    "action": "train",
+    "params": {
+      "unitType": "flamer",
+      "count": 1
+    }
+  },
+  "siege": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "build siege": null,
+  "train siege": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "fire siege": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "artillery": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "build artillery": null,
+  "train artillery": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "fire artillery": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "mortar": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "build mortar": null,
+  "train mortar": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "fire mortar": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "build tank": null,
+  "train tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "fire tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "armor": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "build armor": null,
+  "train armor": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "fire armor": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "rocket": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "build rocket": null,
+  "train rocket": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "fire rocket": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "engineer": {
+    "action": "train",
+    "params": {
+      "unitType": "engineer",
+      "count": 1
+    }
+  },
+  "build engineer": null,
+  "train engineer": {
+    "action": "train",
+    "params": {
+      "unitType": "engineer",
+      "count": 1
+    }
+  },
+  "fire engineer": {
+    "action": "train",
+    "params": {
+      "unitType": "engineer",
+      "count": 1
+    }
+  },
+  "sapper": {
+    "action": "train",
+    "params": {
+      "unitType": "engineer",
+      "count": 1
+    }
+  },
+  "build sapper": null,
+  "train sapper": {
+    "action": "train",
+    "params": {
+      "unitType": "engineer",
+      "count": 1
+    }
+  },
+  "fire sapper": {
+    "action": "train",
+    "params": {
+      "unitType": "engineer",
+      "count": 1
+    }
+  },
+  "purge": {
+    "action": "train",
+    "params": {
+      "unitType": "purge",
+      "count": 1
+    }
+  },
+  "build purge": null,
+  "train purge": {
+    "action": "train",
+    "params": {
+      "unitType": "purge",
+      "count": 1
+    }
+  },
+  "fire purge": {
+    "action": "train",
+    "params": {
+      "unitType": "purge",
+      "count": 1
+    }
+  },
+  "hazmat": {
+    "action": "train",
+    "params": {
+      "unitType": "purge",
+      "count": 1
+    }
+  },
+  "build hazmat": null,
+  "train hazmat": {
+    "action": "train",
+    "params": {
+      "unitType": "purge",
+      "count": 1
+    }
+  },
+  "fire hazmat": {
+    "action": "train",
+    "params": {
+      "unitType": "purge",
+      "count": 1
+    }
+  },
+  "droid": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "build droid": null,
+  "train droid": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "fire droid": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "build trooper": null,
+  "train trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "fire trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "infantry": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "build infantry": null,
+  "train infantry": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "fire infantry": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "soldier": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "build soldier": null,
+  "train soldier": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "fire soldier": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "scout": {
+    "action": "train",
+    "params": {
+      "unitType": "scout",
+      "count": 1
+    }
+  },
+  "build scout": null,
+  "train scout": {
+    "action": "train",
+    "params": {
+      "unitType": "scout",
+      "count": 1
+    }
+  },
+  "fire scout": {
+    "action": "train",
+    "params": {
+      "unitType": "scout",
+      "count": 1
+    }
+  },
+  "buggy": {
+    "action": "train",
+    "params": {
+      "unitType": "scout",
+      "count": 1
+    }
+  },
+  "build buggy": null,
+  "train buggy": {
+    "action": "train",
+    "params": {
+      "unitType": "scout",
+      "count": 1
+    }
+  },
+  "fire buggy": {
+    "action": "train",
+    "params": {
+      "unitType": "scout",
+      "count": 1
+    }
+  },
+  "gunship": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "build gunship": null,
+  "train gunship": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "fire gunship": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "helicopter": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "build helicopter": null,
+  "train helicopter": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "fire helicopter": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "chopper": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "build chopper": null,
+  "train chopper": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "fire chopper": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "vtol": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "build vtol": null,
+  "train vtol": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "fire vtol": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "swarmer": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "build swarmer": null,
+  "train swarmer": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "fire swarmer": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "drones": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "build drones": null,
+  "train drones": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "fire drones": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "drone": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "build drone": null,
+  "train drone": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "fire drone": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "walker": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "build walker": null,
+  "train walker": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "fire walker": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "mech": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "build mech": null,
+  "train mech": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "fire mech": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "railgun": {
+    "action": "train",
+    "params": {
+      "unitType": "railgun",
+      "count": 1
+    }
+  },
+  "build railgun": null,
+  "train railgun": {
+    "action": "train",
+    "params": {
+      "unitType": "railgun",
+      "count": 1
+    }
+  },
+  "fire railgun": {
+    "action": "train",
+    "params": {
+      "unitType": "railgun",
+      "count": 1
+    }
+  },
+  "mcv": {
+    "action": "train",
+    "params": {
+      "unitType": "mcv",
+      "count": 1
+    }
+  },
+  "build mcv": null,
+  "train mcv": {
+    "action": "train",
+    "params": {
+      "unitType": "mcv",
+      "count": 1
+    }
+  },
+  "fire mcv": {
+    "action": "train",
+    "params": {
+      "unitType": "mcv",
+      "count": 1
+    }
+  },
+  "catalyst strike": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "build catalyst strike": null,
+  "train catalyst strike": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "fire catalyst strike": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "orbital strike": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "build orbital strike": null,
+  "train orbital strike": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "fire orbital strike": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "orbital beam": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "build orbital beam": null,
+  "train orbital beam": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "fire orbital beam": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "build fire superweapon": {
+    "action": "build",
+    "params": {
+      "buildingType": "superweapon"
+    }
+  },
+  "train fire superweapon": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "fire fire superweapon": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "catalyst": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "build catalyst": null,
+  "train catalyst": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "fire catalyst": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "emp shockwave": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "build emp shockwave": null,
+  "train emp shockwave": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "fire emp shockwave": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "emp pulse": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "build emp pulse": null,
+  "train emp pulse": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "fire emp pulse": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "emp blast": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "build emp blast": null,
+  "train emp blast": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "fire emp blast": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "fire emp": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "build fire emp": null,
+  "train fire emp": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "fire fire emp": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "shockwave": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "build shockwave": null,
+  "train shockwave": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "fire shockwave": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "recon sweep": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "build recon sweep": null,
+  "train recon sweep": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "fire recon sweep": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "sat scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "build sat scan": null,
+  "train sat scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "fire sat scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "radar scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "build radar scan": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "train radar scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "fire radar scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "recon": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "build recon": null,
+  "train recon": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "fire recon": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "build scan": null,
+  "train scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "fire scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  }
+}

@@ -7,6 +7,7 @@ import { MusicEngine } from '../src/engine/music.js';
 import { VoiceCommander, parseVoiceCommand, SPEECH_BIASING_PHRASES } from '../src/game/voiceCommander.js';
 import { HoloCommsController, FACTION_HOLO_PROFILES, getTransmissionMetaForCue } from '../src/ui/holoComms.js';
 import { playExpansionSynthFallback } from '../src/engine/expansionAudio.js';
+import { FACTION_LORE, PLAYABLE_FACTIONS } from '../src/game/factionLore.js';
 
 function createMockAudioParam(initial = 0) {
   return {
@@ -568,6 +569,104 @@ test('VoiceCommander parseVoiceCommand parses all RTS categories and wraps Speec
   } finally {
     globalThis.SpeechRecognitionPhrase = prevPhrase;
   }
+});
+
+const VOICE_MASTER_PARSE = JSON.parse(
+  fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'voiceMasterParse.json'), 'utf8')
+);
+
+function voiceResult(phrase) {
+  const r = parseVoiceCommand(phrase);
+  return r ? { action: r.action, params: r.params } : null;
+}
+
+test('Voice Commander: every generic alias, bare and after build / train / fire, parses as recorded on master (#125)', () => {
+  const phrases = Object.keys(VOICE_MASTER_PARSE);
+  assert.ok(phrases.length > 400, 'the recorded list covers the generic alias tables');
+  const drift = [];
+  for (const phrase of phrases) {
+    const got = voiceResult(phrase);
+    if (JSON.stringify(got) !== JSON.stringify(VOICE_MASTER_PARSE[phrase])) {
+      drift.push(`${phrase}: ${JSON.stringify(got)} (master ${JSON.stringify(VOICE_MASTER_PARSE[phrase])})`);
+    }
+  }
+  assert.deepEqual(drift, []);
+});
+
+test('Voice Commander: ordinary speech with lore words does not trigger a command (#125)', () => {
+  // Results recorded on master; the faction lore aliases must not change them.
+  const cases = [
+    ['harvest the vitrix', null],
+    ['defend the vitrix', null],
+    ['vitrix refinery', { action: 'build', params: { buildingType: 'refinery' } }],
+    ['orbital cannon', { action: 'build', params: { buildingType: 'superweapon' } }],
+    ['scout the orbital wreck', { action: 'train', params: { unitType: 'scout', count: 1 } }],
+    ['go to optical', null],
+    ['select executive', null],
+    ['executive charter-rig', null],
+    ['attack hostile', null],
+    ['select chitin units', null],
+    ['select all armored units', null],
+    ['go to the convoy', null],
+    ['move to vector', null],
+    ['attack the obsidian tower', null],
+    ['obelisk', { action: 'build', params: { buildingType: 'obelisk' } }],
+    ['build obelisk', { action: 'build', params: { buildingType: 'obelisk' } }],
+  ];
+  for (const [phrase, expected] of cases) {
+    assert.deepEqual(voiceResult(phrase), expected, phrase);
+  }
+  // With a train verb the full lore name is a train order (Aurelia's MCV), as the sweep below requires.
+  assert.deepEqual(voiceResult('train executive charter-rig'), {
+    action: 'train',
+    params: { unitType: 'mcv', count: 1 },
+  });
+  assert.deepEqual(voiceResult('train k-9 striker'), { action: 'train', params: { unitType: 'droid', count: 1 } });
+  assert.deepEqual(voiceResult('train three six-cell hive-truck'), {
+    action: 'train',
+    params: { unitType: 'swarmer', count: 3 },
+  });
+  assert.deepEqual(voiceResult('build sovereign spire'), { action: 'build', params: { buildingType: 'wonder' } });
+  assert.deepEqual(voiceResult('build spire'), { action: 'build', params: { buildingType: 'wonder' } });
+});
+
+// Card shorts that a generic alias also uses, with what they resolve to: the generic alias keeps its
+// master meaning (`obelisk` is the obelisk building; `catalyst` and `orbital` sit inside the generic
+// power phrases, so "build catalyst" stays no command, as on master).
+const VOICE_SHARED_SHORTS = {
+  buildings: {
+    'glassbone:wonder:OBELISK': 'obelisk',
+    'chitin:superweapon:CATALYST': null,
+    'aurelia:superweapon:ORBITAL': null,
+  },
+  units: {},
+  powers: {},
+};
+
+test('Voice Commander: build / train / fire with every faction lore name and card short resolves to that id (#125)', () => {
+  const verbs = { buildings: 'build', units: 'train', powers: 'fire' };
+  const keyOf = { buildings: 'buildingType', units: 'unitType', powers: 'powerType' };
+  const misses = [];
+  for (const fid of PLAYABLE_FACTIONS) {
+    for (const cat of ['buildings', 'units', 'powers']) {
+      for (const [id, entry] of Object.entries(FACTION_LORE[fid][cat])) {
+        for (const [kind, text] of [
+          ['name', entry.name],
+          ['short', entry.short],
+        ]) {
+          const sharedKey = `${fid}:${id}:${text}`;
+          const expected =
+            kind === 'short' && sharedKey in VOICE_SHARED_SHORTS[cat] ? VOICE_SHARED_SHORTS[cat][sharedKey] : id;
+          const r = parseVoiceCommand(`${verbs[cat]} ${text}`);
+          const got = r?.params?.[keyOf[cat]] ?? null;
+          if (got !== expected || (cat === 'units' && r?.params?.count !== 1)) {
+            misses.push(`${fid} ${cat} ${id} ${kind} "${text}" -> ${JSON.stringify(r?.params ?? null)}`);
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(misses, []);
 });
 
 test('All 30 new ElevenLabs v4 MP3s + 10 victory/defeat signoff MP3s exist on disk and are > 10 KB each', () => {

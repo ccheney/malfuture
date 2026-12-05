@@ -193,74 +193,56 @@ function normalizeAliasPhrase(raw: string): string {
     .trim();
 }
 
-const GENERIC_SINGLE_WORDS = new Set([
-  'yard',
-  'grid',
-  'hive',
-  'tech',
-  'wall',
-  'unit',
-  'core',
-  'pad',
-  'pod',
-  'rig',
-  'bay',
-  'lab',
-  'scan',
-  'pulse',
-  'strike',
-  'spire',
-  'tower',
-  'node',
-  'tank',
-]);
+/**
+ * Faction lore aliases (#125). Each faction's full names, the last two words of
+ * names with three or more words, and the card shorts map to the base id.
+ * A lore alias only matches when the transcript carries a verb of its own
+ * category (build / train / fire), so ordinary speech without a verb parses
+ * exactly as the generic tables do. A phrase that two ids of one category
+ * share, or that a generic alias of any category contains (`catalyst`,
+ * `orbital`), is left out, so the generic phrases keep their meaning.
+ */
+const GENERIC_ALIAS_PHRASES: readonly string[] = [...BUILDING_ALIASES, ...UNIT_ALIASES, ...POWER_ALIASES].map(
+  (row) => row[0]
+);
 
-function buildFactionAliasList(
-  category: 'buildings' | 'units' | 'powers',
-  baseAliases: readonly AliasRow[]
-): readonly AliasRow[] {
-  const seen = new Map<string, AliasRow>();
-  for (const row of baseAliases) {
-    seen.set(row[0], row);
-  }
-  // Collect distinctive single-word tail nouns / names that are unambiguous across IDs in this category
-  const tokenTargets = new Map<string, { id: string; label: string } | 'ambiguous'>();
-  const addLoreRow = (phrase: string, id: string, label: string) => {
+function isInsideGenericAlias(phrase: string): boolean {
+  const re = new RegExp(`\\b${phrase.replaceAll(/\s+/g, '\\s+')}\\b`);
+  return GENERIC_ALIAS_PHRASES.some((generic) => re.test(generic));
+}
+
+function buildLoreAliasList(category: 'buildings' | 'units' | 'powers'): readonly AliasRow[] {
+  const targets = new Map<string, { id: string; label: string } | 'shared'>();
+  const add = (phrase: string, id: string, label: string) => {
     const clean = normalizeAliasPhrase(phrase);
-    if (!clean || clean.length < 3 || seen.has(clean)) return;
-    seen.set(clean, [clean, id, label]);
+    if (clean.length < 3 || isInsideGenericAlias(clean)) return;
+    const cur = targets.get(clean);
+    if (!cur) targets.set(clean, { id, label });
+    else if (cur !== 'shared' && cur.id !== id) targets.set(clean, 'shared');
   };
   for (const fid of PLAYABLE_FACTIONS) {
     const table: Readonly<Record<string, LoreEntry>> = FACTION_LORE[fid][category];
     for (const [id, entry] of Object.entries(table)) {
-      addLoreRow(entry.name, id, entry.name);
-      const normName = normalizeAliasPhrase(entry.name);
-      const words = normName.split(' ');
-      if (words.length >= 3) {
-        addLoreRow(words.slice(-2).join(' '), id, entry.name);
-      }
-      const normShort = normalizeAliasPhrase(entry.short);
-      if (normShort.length >= 4 && !GENERIC_SINGLE_WORDS.has(normShort)) {
-        addLoreRow(normShort, id, entry.name);
-      }
-      if (words[0] && words[0].length >= 6 && !GENERIC_SINGLE_WORDS.has(words[0])) {
-        const cur = tokenTargets.get(words[0]);
-        if (!cur) tokenTargets.set(words[0], { id, label: entry.name });
-        else if (cur !== 'ambiguous' && cur.id !== id) tokenTargets.set(words[0], 'ambiguous');
-      }
+      const words = normalizeAliasPhrase(entry.name).split(' ');
+      add(entry.name, id, entry.name);
+      if (words.length >= 3) add(words.slice(-2).join(' '), id, entry.name);
+      add(entry.short, id, entry.name);
     }
   }
-  for (const [tok, target] of tokenTargets) {
-    if (target !== 'ambiguous' && !seen.has(tok)) {
-      seen.set(tok, [tok, target.id, target.label]);
-    }
+  const rows: AliasRow[] = [];
+  for (const [phrase, target] of targets) {
+    if (target !== 'shared') rows.push([phrase, target.id, target.label]);
   }
-  return Object.freeze([...seen.values()].sort((a, b) => b[0].length - a[0].length));
+  // Longest phrase first, so "flak box turret wall" wins over "turret wall".
+  rows.sort((a, b) => b[0].length - a[0].length || (a[0] < b[0] ? -1 : 1));
+  return Object.freeze(rows);
 }
 
-const ALL_BUILDING_ALIASES = buildFactionAliasList('buildings', BUILDING_ALIASES);
-const ALL_UNIT_ALIASES = buildFactionAliasList('units', UNIT_ALIASES);
-const ALL_POWER_ALIASES = buildFactionAliasList('powers', POWER_ALIASES);
+const LORE_BUILDING_ALIASES = buildLoreAliasList('buildings');
+const LORE_UNIT_ALIASES = buildLoreAliasList('units');
+const LORE_POWER_ALIASES = buildLoreAliasList('powers');
+
+const POWER_VERB_RE = /\b(fire|launch|use|activate|cast|trigger|unleash|call\s+in)\b/;
 
 export type VoiceCommandCategory = 'selection' | 'camera' | 'build' | 'train' | 'tactical' | 'power' | 'system';
 
@@ -562,7 +544,9 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
   // 4. Commander Powers (check before build so "fire superweapon" / "orbital strike" routes to power)
   const isExplicitBuildVerb = /\b(build|construct|place|make|erect|deploy)\b/.test(norm);
   if (!isExplicitBuildVerb) {
-    const powerMatch = findAliasMatch(norm, ALL_POWER_ALIASES);
+    const powerMatch =
+      (POWER_VERB_RE.test(norm) ? findAliasMatch(norm, LORE_POWER_ALIASES) : null) ||
+      findAliasMatch(norm, POWER_ALIASES);
     if (powerMatch) {
       return {
         action: 'power',
@@ -590,8 +574,9 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
   const trainVerb = /\b(train|produce|queue|recruit|make|spawn|deploy)\b/.test(norm);
 
   if (buildVerb || !trainVerb) {
-    const bMatch = findAliasMatch(norm, ALL_BUILDING_ALIASES);
-    if (bMatch && (buildVerb || !findAliasMatch(norm, ALL_UNIT_ALIASES))) {
+    const bMatch =
+      (buildVerb ? findAliasMatch(norm, LORE_BUILDING_ALIASES) : null) || findAliasMatch(norm, BUILDING_ALIASES);
+    if (bMatch && (buildVerb || !findAliasMatch(norm, UNIT_ALIASES))) {
       return {
         action: 'build',
         category: 'build',
@@ -605,9 +590,11 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
 
   // 6. Train units
   if (trainVerb || !buildVerb) {
-    const uMatch = findAliasMatch(norm, ALL_UNIT_ALIASES);
+    const uMatch = (trainVerb ? findAliasMatch(norm, LORE_UNIT_ALIASES) : null) || findAliasMatch(norm, UNIT_ALIASES);
     if (uMatch) {
-      const parsedCount = parseSmallNumber(norm);
+      // Count from the words around the name, so "K-9 Striker" or "Six-Cell Hive-Truck" is not read as a count.
+      const countText = norm.replace(new RegExp(`\\b${uMatch.matchedPhrase.replaceAll(/\s+/g, '\\s+')}\\b`), ' ');
+      const parsedCount = parseSmallNumber(countText);
       const count = parsedCount !== null ? Math.min(5, Math.max(1, parsedCount)) : 1;
       return {
         action: 'train',
