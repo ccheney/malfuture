@@ -543,3 +543,10 @@ test('optional fixes: valid alloy button markup, quiet status chips, no dead pro
     /filter: \(src\) => !\(src\.startsWith\(fontsDir\) && src\.endsWith\('\.woff2'\)\)/
   );
 });
+
+test('per-frame HUD work: the tab rail is looked up once and the debug panel writes text only (#132)', () => {
+  const hud = read('src', 'ui', 'hud.ts');
+  assert.match(hud, /this\._tabRail \?\?= Array\.from\(document\.querySelectorAll<HTMLElement>\('\.build-tab'\)/);
+  assert.doesNotMatch(hud, /simEl\.innerHTML|renderEl\.innerHTML/);
+  assert.doesNotMatch(read('src', 'ui', 'hudV2.ts'), /getElementById\('ribbon-vtx-rate'\)/);
+});

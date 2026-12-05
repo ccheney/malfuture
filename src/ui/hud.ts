@@ -663,6 +663,7 @@ export class HUDController {
   _catHeaders: Map<string, HTMLElement>;
   _collapsedCats: Set<string>;
   _domCache: Record<string, unknown>;
+  _tabRail: { tabBtn: HTMLElement; name: string; barEl: HTMLElement | null }[] | null = null;
 
   _mpStatusEl: HTMLElement | null;
   _chatRoot: HTMLElement | null;
@@ -2966,12 +2967,20 @@ export class HUDController {
         vehicles: headPct(vQueue),
         research: headPct(rQueue),
       };
-      for (const tabBtn of document.querySelectorAll<HTMLElement>('.build-tab')) {
-        const tName = tabBtn.dataset.tab || '';
-        const p = tabPcts[tName] ?? 0;
-        const barEl = tabBtn.querySelector<HTMLElement>('.tab-progress');
+      // The rail's buttons are static: look them up once and write only on change.
+      this._tabRail ??= Array.from(document.querySelectorAll<HTMLElement>('.build-tab'), (tabBtn) => ({
+        tabBtn,
+        name: tabBtn.dataset.tab || '',
+        barEl: tabBtn.querySelector<HTMLElement>('.tab-progress'),
+      }));
+      for (const { tabBtn, name, barEl } of this._tabRail) {
+        const p = tabPcts[name] ?? 0;
+        const h = `${p.toFixed(1)}%`;
+        const key = `tabRail:${name}`;
+        if (this._domCache[key] === h) continue;
+        this._domCache[key] = h;
         tabBtn.classList.toggle('has-activity', p > 0);
-        if (barEl) barEl.style.height = `${p.toFixed(1)}%`;
+        if (barEl) barEl.style.height = h;
       }
     }
 
@@ -4403,8 +4412,15 @@ export class HUDController {
     const renderEl = document.getElementById('dbg-render');
     const tickEl = document.getElementById('dbg-tick');
     if (fpsEl) fpsEl.textContent = fps;
-    if (simEl) simEl.innerHTML = `${simMs}<span class="debug-unit"> ms</span>`;
-    if (renderEl) renderEl.innerHTML = `${renderMs}<span class="debug-unit"> ms</span>`;
+    // Write only the leading number; the static " ms" unit span stays in place.
+    const setLead = (el: HTMLElement | null, v: string): void => {
+      const node = el?.firstChild;
+      if (node && node.nodeType === 3) {
+        if (node.nodeValue !== v) node.nodeValue = v;
+      } else if (el) el.textContent = v;
+    };
+    setLead(simEl, simMs);
+    setLead(renderEl, renderMs);
     if (tickEl) tickEl.textContent = String(tick);
 
     this.debugText.textContent =
