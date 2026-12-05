@@ -30,6 +30,22 @@ import {
   WAVE2_DIRECTIVES,
 } from './wave2Factions.js';
 import { WAVE2_MAPS, WAVE2_HAZARD_CONFIG } from './wave2MapConfig.js';
+import {
+  FACTION_LORE,
+  PLAYABLE_FACTIONS,
+  normalizeFactionId,
+  getFactionLore,
+  lookupFactionDefEntry,
+  getFactionCallsign,
+  getYardTierName,
+  getVetRankName,
+  getDirectiveText,
+  getUiTabLabel,
+  getUiCategoryLabel,
+  getRoleTagLabel,
+  getHoloCueMeta,
+  getTechTreeEraHeaders,
+} from './factionLore.js';
 import type {
   BuildingDef,
   FactionDef,
@@ -73,6 +89,20 @@ export {
   WAVE2_DIRECTIVES,
   WAVE2_MAPS,
   WAVE2_HAZARD_CONFIG,
+  FACTION_LORE,
+  PLAYABLE_FACTIONS,
+  normalizeFactionId,
+  getFactionLore,
+  lookupFactionDefEntry,
+  getFactionCallsign,
+  getYardTierName,
+  getVetRankName,
+  getDirectiveText,
+  getUiTabLabel,
+  getUiCategoryLabel,
+  getRoleTagLabel,
+  getHoloCueMeta,
+  getTechTreeEraHeaders,
 };
 
 export const SIM_TICK_HZ = 20;
@@ -2005,7 +2035,12 @@ export function getDefName(
   factionId: FactionId | string | null = null
 ): string {
   if (!def) return '';
-  return (factionId ? def.factionNames?.[factionId]?.name : undefined) || def.name || def.id || '';
+  if (factionId) {
+    const lore = lookupFactionDefEntry(def.id, factionId);
+    if (lore?.name) return lore.name;
+    if (def.factionNames?.[factionId]?.name) return def.factionNames[factionId]!.name!;
+  }
+  return def.name || def.id || '';
 }
 
 export function getDefShort(
@@ -2013,7 +2048,12 @@ export function getDefShort(
   factionId: FactionId | string | null = null
 ): string {
   if (!def) return '';
-  return (factionId ? def.factionNames?.[factionId]?.short : undefined) || def.short || getDefName(def, factionId);
+  if (factionId) {
+    const lore = lookupFactionDefEntry(def.id, factionId);
+    if (lore?.short) return lore.short;
+    if (def.factionNames?.[factionId]?.short) return def.factionNames[factionId]!.short!;
+  }
+  return def.short || getDefName(def, factionId);
 }
 
 export function getDefDesc(
@@ -2021,5 +2061,10 @@ export function getDefDesc(
   factionId: FactionId | string | null = null
 ): string {
   if (!def) return '';
-  return (factionId ? def.factionNames?.[factionId]?.desc : undefined) || def.desc || '';
+  if (factionId) {
+    const lore = lookupFactionDefEntry(def.id, factionId);
+    if (lore?.desc) return lore.desc;
+    if (def.factionNames?.[factionId]?.desc) return def.factionNames[factionId]!.desc!;
+  }
+  return def.desc || '';
 }

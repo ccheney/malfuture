@@ -14,7 +14,19 @@ import {
   getDefName,
   getDefShort,
   getDefDesc,
+  PLAYABLE_FACTIONS,
+  getFactionCallsign,
+  getYardTierName,
+  getVetRankName,
+  getDirectiveText,
+  getUiTabLabel,
+  getUiCategoryLabel,
+  getTechTreeEraHeaders,
+  WAVE2_DOCTRINES,
 } from '../src/game/config.js';
+import { DIRECTIVES, DOCTRINES } from '../src/game/strategySystem.js';
+import { FACTION_HOLO_PROFILES } from '../src/ui/holoComms.js';
+import { FACTION_AI_PERSONAS } from '../src/ai/localAi.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { SOUNDTRACK_CATALOG, MusicEngine } from '../src/engine/music.js';
 import { VOICE_CUES } from '../src/engine/audio.js';
@@ -492,8 +504,11 @@ test('Ironbloom Syndicate Cybertruck naming helpers and 3D origami mesh validati
   assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
   assert.equal(getDefShort(UNITS.scout, 'ironbloom'), 'CYBERTRUCK');
   assert.ok(getDefDesc(UNITS.scout, 'ironbloom').toLowerCase().includes('stainless-steel wedge'));
-  assert.equal(getDefName(UNITS.scout, 'glassbone'), 'Recon Buggy');
-  assert.equal(getDefName(UNITS.scout, 'chitin'), 'Recon Buggy');
+  assert.equal(getDefName(UNITS.scout, 'cyberpunk-invalid-fallback'), 'Recon Buggy');
+  assert.equal(getDefName(UNITS.scout, 'glassbone'), 'Refractor Delta-Bike');
+  assert.equal(getDefName(UNITS.scout, 'chitin'), 'Locust Skimmer');
+  assert.equal(getDefName(UNITS.scout, 'aurelia'), 'Outrider Coupe');
+  assert.equal(getDefName(UNITS.scout, 'rustborn'), 'Dune-Ripper Technical');
 
   const lib = buildCpuModels();
   const ibScout = getUnitModel(lib, 'scout', 'ironbloom');
@@ -979,8 +994,12 @@ test('Entity Stats Inspector: descriptions, live boosted stats & modifier badges
     'Optics Tank range must show buff state'
   );
   assert.ok(
-    boostedInfo.buffs.some((m) => m.label.includes('Voltaic') || m.label.includes('Sat-Link')),
-    'Tank buffs list active research'
+    boostedInfo.buffs.some(
+      (m) =>
+        m.label.includes(getDefName(RESEARCH.upg_voltaic_ammo, 'ironbloom')) ||
+        m.label.includes(getDefShort(RESEARCH.upg_sat_optics, 'ironbloom'))
+    ),
+    'Tank buffs list active faction-themed research'
   );
 
   // Upgraded T3 wall armor DR buff + multi-selection summary
@@ -3009,4 +3028,99 @@ test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and
   const css = fs.readFileSync(cssPath, 'utf8');
   assert.match(css, /\.owned-anchors-strip/, 'expansion.css must style .owned-anchors-strip');
   assert.match(css, /\.owned-anchor-chip/, 'expansion.css must style .owned-anchor-chip');
+});
+
+test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preservation, callsign parity & doctrine sync', () => {
+  const bIds = Object.keys(BUILDINGS);
+  const uIds = Object.keys(UNITS);
+  const rIds = Object.keys(RESEARCH);
+  const pIds = Object.keys(POWERS);
+  const dIds = Object.keys(DIRECTIVES);
+
+  assert.equal(PLAYABLE_FACTIONS.length, 5);
+  assert.equal(bIds.length, 27);
+  assert.equal(uIds.length, 18);
+  assert.equal(rIds.length, 14);
+  assert.equal(pIds.length, 3);
+  assert.equal(dIds.length, 3);
+
+  for (const fac of PLAYABLE_FACTIONS) {
+    // 27 buildings
+    for (const id of bIds) {
+      const def = BUILDINGS[id];
+      const name = getDefName(def, fac);
+      const short = getDefShort(def, fac);
+      const desc = getDefDesc(def, fac);
+      assert.ok(name.length > 0 && name !== id, `Building ${id} missing themed name for ${fac}`);
+      assert.ok(short.length > 0, `Building ${id} missing short name for ${fac}`);
+      assert.ok(desc.length > 10, `Building ${id} missing description for ${fac}`);
+    }
+    // 18 units
+    for (const id of uIds) {
+      const def = UNITS[id];
+      const name = getDefName(def, fac);
+      const short = getDefShort(def, fac);
+      const desc = getDefDesc(def, fac);
+      assert.ok(name.length > 0 && name !== id, `Unit ${id} missing themed name for ${fac}`);
+      assert.ok(short.length > 0, `Unit ${id} missing short name for ${fac}`);
+      assert.ok(desc.length > 10, `Unit ${id} missing description for ${fac}`);
+    }
+    // 14 research upgrades
+    for (const id of rIds) {
+      const def = RESEARCH[id];
+      assert.ok(getDefName(def, fac).length > 0, `Research ${id} missing name for ${fac}`);
+      assert.ok(getDefShort(def, fac).length > 0, `Research ${id} missing short for ${fac}`);
+      assert.ok(getDefDesc(def, fac).length > 10, `Research ${id} missing desc for ${fac}`);
+    }
+    // 3 powers
+    for (const id of pIds) {
+      const def = POWERS[id];
+      assert.ok(getDefName(def, fac).length > 0, `Power ${id} missing name for ${fac}`);
+      assert.ok(getDefShort(def, fac).length > 0, `Power ${id} missing short for ${fac}`);
+      assert.ok(getDefDesc(def, fac).length > 10, `Power ${id} missing desc for ${fac}`);
+    }
+    // 3 directives
+    for (const id of dIds) {
+      const dt = getDirectiveText(id, fac);
+      assert.ok(
+        dt.name.length > 0 && dt.short.length > 0 && dt.desc.length > 10,
+        `Directive ${id} incomplete for ${fac}`
+      );
+    }
+    // 4 yard tiers, 3 vet ranks, 4 sidebar tabs, callsigns, era headers
+    const tierNames = [1, 2, 3, 4].map((t) => getYardTierName(t, fac));
+    assert.equal(new Set(tierNames).size, 4, `Yard tiers for ${fac} must be unique`);
+    const vetNames = [0, 1, 2].map((r) => getVetRankName(r, fac));
+    assert.equal(new Set(vetNames).size, 3, `Vet ranks for ${fac} must be unique`);
+    const tabNames = ['structures', 'droids', 'vehicles', 'research'].map((t) => getUiTabLabel(t, fac));
+    assert.equal(new Set(tabNames).size, 4, `Sidebar tabs for ${fac} must be unique`);
+    assert.ok(getUiCategoryLabel('droids', 'combat', fac).length > 0);
+    assert.equal(getTechTreeEraHeaders(fac).length, 7);
+
+    // Unified callsigns between HoloComms and LocalAi
+    const expectedCallsign = getFactionCallsign(fac);
+    assert.equal(FACTION_HOLO_PROFILES[fac].callsign, expectedCallsign);
+    assert.equal(FACTION_AI_PERSONAS[fac].callsign, expectedCallsign);
+
+    // Starlink constraint preserved across all 5 factions
+    assert.ok(getDefDesc(BUILDINGS.launchpad, fac).includes('Starlink'), `${fac} launchpad must preserve Starlink`);
+    assert.ok(
+      getDefName(RESEARCH.upg_sat_optics, fac).includes('Starlink') &&
+        getDefDesc(RESEARCH.upg_sat_optics, fac).includes('Starlink'),
+      `${fac} upg_sat_optics must preserve Starlink`
+    );
+  }
+
+  // Distinct faction identity checks (no cross-faction collapse)
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(UNITS.droid, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(UNITS.tank, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(BUILDINGS.yard, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getUiTabLabel('structures', f))).size, 5);
+
+  // Cybertruck constraint preserved for Ironbloom
+  assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
+  assert.equal(getDefShort(UNITS.scout, 'ironbloom'), 'CYBERTRUCK');
+
+  // Reconciled doctrine IDs between WAVE2_DOCTRINES and strategySystem DOCTRINES
+  assert.deepEqual(Object.keys(WAVE2_DOCTRINES).sort(), Object.keys(DOCTRINES).sort());
 });

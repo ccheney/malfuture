@@ -8,6 +8,7 @@
  */
 
 import type { FactionId } from '../game/types.js';
+import { getFactionCallsign, getHoloCueMeta } from '../game/factionLore.js';
 
 export type TransmissionSeverity = 'normal' | 'alert' | 'critical';
 
@@ -59,7 +60,7 @@ export interface HoloCommsOptions {
 export const FACTION_HOLO_PROFILES: Readonly<Record<FactionId, HoloFactionProfile>> = Object.freeze({
   ironbloom: {
     id: 'ironbloom',
-    callsign: 'FORGE-MARSHAL',
+    callsign: getFactionCallsign('ironbloom'),
     factionLabel: 'IRONBLOOM SYNDICATE',
     primary: '#ff8a38',
     secondary: '#ff3d2e',
@@ -68,7 +69,7 @@ export const FACTION_HOLO_PROFILES: Readonly<Record<FactionId, HoloFactionProfil
   },
   glassbone: {
     id: 'glassbone',
-    callsign: 'PRISM TACTICAL AI',
+    callsign: getFactionCallsign('glassbone'),
     factionLabel: 'GLASSBONE COLLECTIVE',
     primary: '#35d8ff',
     secondary: '#f5c438',
@@ -77,7 +78,7 @@ export const FACTION_HOLO_PROFILES: Readonly<Record<FactionId, HoloFactionProfil
   },
   chitin: {
     id: 'chitin',
-    callsign: 'SWARM ORACLE',
+    callsign: getFactionCallsign('chitin'),
     factionLabel: 'CHITIN COVENANT',
     primary: '#c842ff',
     secondary: '#9eff38',
@@ -86,7 +87,7 @@ export const FACTION_HOLO_PROFILES: Readonly<Record<FactionId, HoloFactionProfil
   },
   aurelia: {
     id: 'aurelia',
-    callsign: 'ORBITAL DIRECTOR',
+    callsign: getFactionCallsign('aurelia'),
     factionLabel: 'AURELIA DIRECTORATE',
     primary: '#7ef9ff',
     secondary: '#f6d465',
@@ -95,7 +96,7 @@ export const FACTION_HOLO_PROFILES: Readonly<Record<FactionId, HoloFactionProfil
   },
   rustborn: {
     id: 'rustborn',
-    callsign: 'SCRAPYARD OPERATOR',
+    callsign: getFactionCallsign('rustborn'),
     factionLabel: 'RUSTBORN NOMADS',
     primary: '#f59b2e',
     secondary: '#ff5938',
@@ -309,13 +310,30 @@ function normalizeFaction(faction: unknown, fallback: FactionId = 'ironbloom'): 
   return fallback in FACTION_HOLO_PROFILES ? fallback : 'ironbloom';
 }
 
-export function getTransmissionMetaForCue(cue: unknown): TransmissionMeta {
+export function getTransmissionMetaForCue(cue: unknown, factionId: string | null = null): TransmissionMeta {
   if (!cue || typeof cue !== 'string') {
     return { title: 'COMMAND TRANSMISSION', subtitle: '', severity: 'normal', durationMs: 2400 };
   }
   const key = cue.toLowerCase();
-  if (CUE_TRANSMISSION_META[key]) {
-    return CUE_TRANSMISSION_META[key];
+  const base = CUE_TRANSMISSION_META[key];
+  if (factionId) {
+    const themed = getHoloCueMeta(key, factionId, base || null);
+    if (base) {
+      return {
+        ...base,
+        title: themed.title,
+        subtitle: themed.subtitle,
+      };
+    }
+    return {
+      title: themed.title,
+      subtitle: themed.subtitle,
+      severity: 'normal',
+      durationMs: 2300,
+    };
+  }
+  if (base) {
+    return base;
   }
   return {
     title: key.replaceAll('_', ' ').toUpperCase(),
@@ -503,8 +521,8 @@ export class HoloCommsController {
   } = {}): void {
     if (this._defeatActive && severity !== 'critical') return;
 
-    const cueMeta = cue ? getTransmissionMetaForCue(cue) : null;
     this.faction = normalizeFaction(faction || this.faction, this.faction);
+    const cueMeta = cue ? getTransmissionMetaForCue(cue, this.faction) : null;
     this.title = title ?? cueMeta?.title ?? 'COMMAND UPLINK';
     this.subtitle = subtitle ?? cueMeta?.subtitle ?? '';
     this.severity = severity || cueMeta?.severity || 'normal';

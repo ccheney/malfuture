@@ -2827,7 +2827,11 @@ async function main(): Promise<void> {
       music.setManualMode(manual);
       audio.playClick();
     },
-    onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
+    onOpenHelp: () =>
+      dialogs.openHelp({
+        currentlyPaused: uiState.paused,
+        factionId: sim?.teams?.[getLocalTeam()]?.faction || currentMatchOpts.playerFaction || 'ironbloom',
+      }),
     onOpenMenu: () => dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: uiState.paused, settings }),
     onToggleRepairMode: () => {
       uiState.placement.active = false;
@@ -3540,7 +3544,11 @@ async function main(): Promise<void> {
     },
     onToggleMute: toggleMute,
     onToggleMusic: toggleMusicMute,
-    onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
+    onOpenHelp: () =>
+      dialogs.openHelp({
+        currentlyPaused: uiState.paused,
+        factionId: sim?.teams?.[getLocalTeam()]?.faction || currentMatchOpts.playerFaction || 'ironbloom',
+      }),
     onOpenTechTree: openTechTree,
     onOpenSettings: openSettingsModal,
     onJumpToAlert: jumpToAlert,

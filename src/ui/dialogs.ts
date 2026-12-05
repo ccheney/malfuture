@@ -18,6 +18,7 @@ import {
   getDefName,
   getDefShort,
   getDefDesc,
+  getTechTreeEraHeaders,
 } from '../game/config.js';
 import { getTeamColor } from '../assets/palette.js';
 import { generateMap, BIOME } from '../game/mapGen.js';
@@ -2710,7 +2711,7 @@ export class DialogsController {
     const title = fDef ? fDef.name : 'Random Doctrine';
     const desc = fDef
       ? fDef.tagline
-      : 'Assigns Ironbloom heavy armor, Glassbone prism mobility, or Chitin Vitrix-healing swarm at orbital drop.';
+      : 'Assigns Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn doctrine at orbital drop.';
 
     const chipsHtml = meta.chips
       .map((c) => `<span class="faction-brief-chip accent-${c.accent}">${c.label}</span>`)
@@ -3543,13 +3544,95 @@ export class DialogsController {
     this._syncOpenLobbiesPolling();
   }
 
-  openHelp({ currentlyPaused = false } = {}): void {
+  openHelp({
+    currentlyPaused = false,
+    factionId = null,
+  }: { currentlyPaused?: boolean; factionId?: string | null } = {}): void {
     if (!this.helpDialog || this.helpDialog.open) return;
     if (!this.skirmishDialog?.open) {
       this._wasPausedBeforeModal = currentlyPaused;
     }
+    const rawFac =
+      factionId ||
+      this.lobbyState?.slots?.[0]?.faction ||
+      (this.skirmishConfig?.playerFaction as string | undefined) ||
+      'ironbloom';
+    const fac = rawFac === 'random' ? 'ironbloom' : rawFac;
+    this._syncHelpManualFactionCopy(fac);
     this.helpDialog.showModal();
     this.onPauseChange(true);
+  }
+
+  private _syncHelpManualFactionCopy(fac: string): void {
+    if (!this.helpDialog) return;
+    const notesLists = this.helpDialog.querySelectorAll<HTMLUListElement>('.manual-notes');
+    const makeLi = (lead: string, rest: string, leadClass = ''): HTMLLIElement => {
+      const li = document.createElement('li');
+      const strong = document.createElement('strong');
+      if (leadClass) strong.className = leadClass;
+      strong.textContent = lead;
+      li.append(strong, document.createTextNode(` ${rest}`));
+      return li;
+    };
+    const yard = getDefName(BUILDINGS.yard, fac);
+    const yardShort = getDefShort(BUILDINGS.yard, fac);
+    const mcvShort = getDefShort(UNITS.mcv, fac);
+    const alloySilo = getDefName(BUILDINGS.alloysilo, fac);
+    const refinery = getDefName(BUILDINGS.refinery, fac);
+    const factory = getDefName(BUILDINGS.factory, fac);
+    const droidbay = getDefName(BUILDINGS.droidbay, fac);
+    const helipad = getDefName(BUILDINGS.helipad, fac);
+    const hive = getDefName(BUILDINGS.hive, fac);
+    const swarmer = getDefName(UNITS.swarmer, fac);
+    const empTower = getDefName(BUILDINGS.emptower, fac);
+    const empWalker = getDefName(UNITS.empwalker, fac);
+    const empPower = getDefName(POWERS.emp_shockwave, fac);
+    const railgun = getDefName(UNITS.railgun, fac);
+    const tech = getDefName(BUILDINGS.tech, fac);
+    const launchpad = getDefName(BUILDINGS.launchpad, fac);
+    const satOptics = getDefName(RESEARCH.upg_sat_optics, fac);
+    const aiTelemetry = getDefName(RESEARCH.upg_ai_telemetry, fac);
+
+    if (notesLists[0]) {
+      notesLists[0].replaceChildren(
+        makeLi(
+          'Viridian Reefs ($7/unit):',
+          `Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via ${refinery} structures.`,
+          'viridian'
+        ),
+        makeLi(
+          'Voltaic Slag-Vents ($13/unit):',
+          'Conductive fumaroles with heavy radiation that chain-detonate under explosive fire.',
+          'voltaic'
+        ),
+        makeLi(
+          `Salvage Alloy & ${alloySilo}:`,
+          `Advanced units require Alloy capped by storage; build ${alloySilo}s to expand capacity.`
+        ),
+        makeLi(
+          `${mcvShort} Relocation & Scaling:`,
+          `Pack your ${yard} [U] or build ${mcvShort}s at a ${factory} to expand. Multiple ${factory}, ${droidbay}, or ${helipad} structures speed training linearly.`
+        ),
+        makeLi(
+          'Starlink Orbital Pass:',
+          `Launch your 5-satellite Starlink array from the ${launchpad} to sweep the sector and clear Fog of War along its ground track.`
+        )
+      );
+    }
+    if (notesLists[1]) {
+      notesLists[1].replaceChildren(
+        makeLi(
+          `${hive} / ${swarmer}:`,
+          `Launches rocket-armed micro-drone sorties; countered cleanly by ${empTower} & ${empWalker} interception.`
+        ),
+        makeLi(`${empWalker} & ${empPower} [X]:`, 'Vaporizes airborne micro-drones and EMP-stuns enemy forces.'),
+        makeLi(`${railgun}:`, 'High-velocity kinetic bolt pierces heavy armor across long sightlines.'),
+        makeLi(
+          `${satOptics} & ${aiTelemetry}:`,
+          `${tech} (${yardShort} Tier 3) research expanding weapon range, sight & targeting brackets.`
+        )
+      );
+    }
   }
 
   _bindTechGraphControls(): void {
@@ -3660,19 +3743,30 @@ export class DialogsController {
       return Boolean(r[id]);
     };
 
-    const eras = [
-      { col: 0, title: '01 // ORBITAL DROP', sub: 'Base Core' },
-      { col: 1, title: '02 // CORE GRID', sub: 'Power & Refining' },
-      { col: 2, title: '03 // SECTOR ASSEMBLY', sub: 'Production & Alloy' },
-      { col: 3, title: '04 // TACTICAL UPLINKS', sub: 'Defense & Sat-Link' },
-      { col: 4, title: '05 // SWARM & RESONANCE', sub: 'EMP, Pods & Lab' },
-      { col: 5, title: '06 // APEX SYSTEMS', sub: 'Tier-3 Mastery' },
-      { col: 6, title: '07 // ORBITAL STRIKE', sub: 'Superweapon' },
-    ];
-
-    const activeFaction = sim?.teams?.[playerTeam]?.faction || this.skirmishConfig?.playerFaction || 'ironbloom';
+    const activeFaction =
+      sim?.teams?.[playerTeam]?.faction ||
+      ((this.skirmishConfig?.playerFaction as string | undefined) === 'random'
+        ? 'ironbloom'
+        : (this.skirmishConfig?.playerFaction as string | undefined)) ||
+      'ironbloom';
+    const techTitleEl = document.getElementById('tech-title');
+    if (techTitleEl) {
+      const fShort = FACTIONS[activeFaction]?.shortName || 'VITRIX';
+      techTitleEl.textContent = `${fShort} TECH TREE`;
+    }
+    const eras = getTechTreeEraHeaders(activeFaction);
     const layoutRows = [
-      { id: 'yard', col: 0, row: 3.6, kind: 'building' },
+      {
+        id: 'yard',
+        col: 0,
+        row: 3.6,
+        kind: 'building',
+        unlocks: [
+          getDefShort(BUILDINGS.geotap, activeFaction),
+          getDefShort(BUILDINGS.relay_pylon, activeFaction),
+          getDefShort(BUILDINGS.sleeper, activeFaction),
+        ],
+      },
 
       { id: 'power', col: 1, row: 1.4, kind: 'building' },
       { id: 'refinery', col: 1, row: 5.2, kind: 'building' },
@@ -3699,6 +3793,8 @@ export class DialogsController {
           getDefShort(UNITS.scout, activeFaction),
           getDefShort(UNITS.flamer, activeFaction),
           getDefShort(UNITS.tank, activeFaction),
+          `+${getDefShort(UNITS.towrig, activeFaction)}`,
+          `+${getDefShort(UNITS.skimmer, activeFaction)}`,
         ],
       },
 
@@ -3736,6 +3832,9 @@ export class DialogsController {
           `+${getDefShort(UNITS.purge, activeFaction)}`,
           `+${getDefShort(UNITS.siege, activeFaction)}`,
           `+${getDefShort(UNITS.railgun, activeFaction)}`,
+          `+${getDefShort(UNITS.leviathan, activeFaction)}`,
+          getDefShort(BUILDINGS.aegis_dome, activeFaction),
+          getDefShort(BUILDINGS.wonder, activeFaction),
         ],
       },
       { id: 'launchpad', col: 4, row: 9.0, kind: 'building' },

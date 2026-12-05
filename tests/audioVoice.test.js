@@ -455,6 +455,11 @@ test('VoiceCommander parseVoiceCommand parses all RTS categories and wraps Speec
   assert.deepEqual(parseVoiceCommand('recon sweep')?.params, { powerType: 'recon_sweep' });
   assert.deepEqual(parseVoiceCommand('emp pulse')?.params, { powerType: 'emp_shockwave' });
   assert.deepEqual(parseVoiceCommand('orbital strike')?.params, { powerType: 'catalyst_strike' });
+  // Faction-themed voice aliases (Ironbloom, Chitin, Glassbone, Aurelia, Rustborn)
+  assert.deepEqual(parseVoiceCommand('train cybertruck')?.params, { unitType: 'scout', count: 1 });
+  assert.deepEqual(parseVoiceCommand('train karkinos')?.params, { unitType: 'tank', count: 1 });
+  assert.deepEqual(parseVoiceCommand('build brood nexus')?.params, { buildingType: 'yard' });
+  assert.deepEqual(parseVoiceCommand('fire slag hammer')?.params, { powerType: 'catalyst_strike' });
   assert.equal(parseVoiceCommand('pause game')?.action, 'pause');
   assert.equal(parseVoiceCommand('resume game')?.action, 'resume');
   assert.equal(parseVoiceCommand('next track')?.action, 'nextTrack');
@@ -666,6 +671,8 @@ test('HoloCommsController handles 5 faction transmissions, Yard damage glitch st
     const holo = new HoloCommsController({ rootEl, overlayEl, audio: mockAudio, defaultFaction: 'ironbloom' });
     assert.equal(Object.keys(FACTION_HOLO_PROFILES).length, 5);
     assert.equal(getTransmissionMetaForCue('yard_critical').severity, 'critical');
+    assert.equal(getTransmissionMetaForCue('yard_under_attack', 'chitin').title, 'BROOD NEXUS WOUNDED');
+    assert.equal(getTransmissionMetaForCue('low_power', 'rustborn').title, 'DYNAMOS CHOKING');
 
     for (const fac of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
       holo.showTransmission({ faction: fac, cue: 'voice_online', durationMs: 1200 });

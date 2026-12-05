@@ -164,11 +164,6 @@ export interface FactionDef {
   secondaryColor: string;
   accentColor?: string;
   glowColor?: string;
-  buildingNames?: Record<string, string>;
-  buildingShorts?: Record<string, string>;
-  unitNames?: Record<string, string>;
-  unitShorts?: Record<string, string>;
-  descriptions?: Record<string, string>;
 }
 
 export interface WeaponDef {
