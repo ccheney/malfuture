@@ -127,6 +127,14 @@ export interface MinimapSimLike extends Omit<
   [key: string]: any;
 }
 
+function isTileExploredInFog(fog: Uint8Array | number[] | null | undefined, tx: number, tz: number): boolean {
+  if (!fog) return true;
+  const gridSize = fog.length === MAP_SIZE * MAP_SIZE ? MAP_SIZE : Math.max(1, Math.round(Math.sqrt(fog.length || 0)));
+  const cx = clamp(Math.floor(tx), 0, gridSize - 1);
+  const cz = clamp(Math.floor(tz), 0, gridSize - 1);
+  return (fog[cz * gridSize + cx] ?? 0) >= 1;
+}
+
 export interface MinimapRenderOptions {
   ignoreFog?: boolean;
   povTeam?: number;
@@ -1033,17 +1041,16 @@ export class MinimapController {
   }
 
   _isTileExplored(fog: Uint8Array | number[] | null, tx: number, tz: number): boolean {
-    if (!fog) return true;
-    const cx = clamp(Math.floor(tx), 0, MAP_SIZE - 1);
-    const cz = clamp(Math.floor(tz), 0, MAP_SIZE - 1);
-    return fog[cz * MAP_SIZE + cx] >= 1;
+    return isTileExploredInFog(fog, tx, tz);
   }
 
   _isTileVisible(fog: Uint8Array | number[] | null, tx: number, tz: number): boolean {
     if (!fog) return true;
-    const cx = clamp(Math.floor(tx), 0, MAP_SIZE - 1);
-    const cz = clamp(Math.floor(tz), 0, MAP_SIZE - 1);
-    return fog[cz * MAP_SIZE + cx] >= 2;
+    const gridSize =
+      fog.length === MAP_SIZE * MAP_SIZE ? MAP_SIZE : Math.max(1, Math.round(Math.sqrt(fog.length || 0)));
+    const cx = clamp(Math.floor(tx), 0, gridSize - 1);
+    const cz = clamp(Math.floor(tz), 0, gridSize - 1);
+    return (fog[cz * gridSize + cx] ?? 0) >= 2;
   }
 
   _entityWorldPos(obj: AnyRecord | number[] | null | undefined): { wx: number; wz: number } | null {

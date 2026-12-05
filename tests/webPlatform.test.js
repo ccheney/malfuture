@@ -10,13 +10,21 @@ import {
   buildVisibleSnapshot,
   WEBMCP_TOOL_NAMES,
   WEBMCP_READONLY_TOOL_NAMES,
+  WEBMCP_DEV_TOOL_NAMES,
   WEBMCP_ACTION_TOOL_NAMES,
 } from '../src/net/webmcp.js';
 import {
   LocalAiManager,
   SUPPORTED_AI_FACTIONS,
+  AI_COPY_SLOT_LIMITS,
+  BANTER_JSON_SCHEMA,
+  TICKER_JSON_SCHEMA,
+  DEBRIEF_JSON_SCHEMA,
+  SIGNAGE_BATCH_JSON_SCHEMA,
   sanitizePlainText,
   buildDeterministicOrbitalDebrief,
+  buildDeterministicSectorHeadline,
+  buildDeterministicMatchSignageCopy,
 } from '../src/ai/localAi.js';
 import {
   NetSession,
@@ -228,14 +236,15 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   assert.equal(bridge.isSupported(), true);
   assert.equal(bridge.syncMatchState({ inMatch: true, modalOpen: false }), true);
   assert.equal(bridge.isRegistered(), true);
-  assert.equal(registered.size, 17);
+  assert.equal(registered.size, 20);
   assert.deepEqual(bridge.getRegisteredToolNames(), [...WEBMCP_TOOL_NAMES]);
 
-  // Verify 8 readOnlyHint tools and 9 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
-  for (const name of WEBMCP_READONLY_TOOL_NAMES) {
+  // Verify 10 readOnlyHint tools + 1 dev readOnlyHint tool and 9 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
+  for (const name of [...WEBMCP_READONLY_TOOL_NAMES, ...WEBMCP_DEV_TOOL_NAMES]) {
     assert.equal(registered.get(name).tool.annotations?.readOnlyHint, true, `${name} must have readOnlyHint: true`);
   }
-  assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 8);
+  assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 10);
+  assert.equal(WEBMCP_DEV_TOOL_NAMES.length, 1);
   assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 9);
 
   const geoRes = JSON.parse(await registered.get('get_sector_geography').tool.execute({}));
@@ -243,6 +252,8 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   assert.ok(Array.isArray(geoRes.urbanDistricts) && geoRes.urbanDistricts.length > 0 && Array.isArray(geoRes.bridges));
   assert.ok(geoRes.urbanDistricts[0].x > 0 && geoRes.urbanDistricts[0].z > 0 && geoRes.urbanDistricts[0].radius > 0);
   assert.ok(Array.isArray(geoRes.tunnels) && Array.isArray(geoRes.edgePortals));
+  assert.ok(Array.isArray(geoRes.places) && geoRes.places.length > 0 && Array.isArray(geoRes.links));
+  assert.ok(Array.isArray(geoRes.crossings) && Array.isArray(geoRes.sceneSites));
   assert.ok(Array.isArray(geoRes.vignettes) && geoRes.vignettes.length > 0 && geoRes.hazards);
   assert.ok(geoRes.vignettes[0].x > 0 && geoRes.vignettes[0].z > 0);
   assert.equal(registered.get('sell_building').tool.annotations?.consequentialHint, true);
@@ -415,10 +426,10 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   bridge.syncMatchState({ inMatch: true, modalOpen: true });
   assert.equal(bridge.isRegistered(), false);
   assert.equal(registered.size, 0);
-  assert.equal(abortedSignals.length, 17);
+  assert.equal(abortedSignals.length, 20);
 
   bridge.syncMatchState({ inMatch: true, modalOpen: false });
-  assert.equal(registered.size, 17);
+  assert.equal(registered.size, 20);
   bridge.setEnabled(false);
   assert.equal(registered.size, 0);
   bridge.destroy();
@@ -455,7 +466,10 @@ test('LocalAiManager checks availability without auto-download, supports explici
         async clone() {
           return {
             async prompt(_p, pOpts) {
-              if (pOpts?.responseConstraint) {
+              if (pOpts?.responseConstraint?.properties?.text) {
+                return JSON.stringify({ text: '<img src=x onerror=alert(1)>Hold the ridge!' });
+              }
+              if (pOpts?.responseConstraint?.properties?.tacticalGrade) {
                 return JSON.stringify({
                   headline: '<b>Ironbloom Prevails</b>',
                   tacticalGrade: 'A',
@@ -2124,6 +2138,539 @@ test('attachFallbackTooltip handles synthetic virtual-cursor hovers even when na
     if (prevHtmlButton === undefined) delete globalThis.HTMLButtonElement;
     else globalThis.HTMLButtonElement = prevHtmlButton;
   }
+});
+
+// ============================================================================
+// #101 WebMCP WorldGraph routes, place descriptions, FoW-clean geography & dev-only audit_map
+// ============================================================================
+test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_place, rule objectives, and dev-only audit_map (#101)', async () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 202 });
+  const registered = new Map();
+  const mockModelContext = {
+    registerTool(tool, { signal }) {
+      registered.set(tool.name, { tool, signal });
+      signal.addEventListener('abort', () => registered.delete(tool.name));
+    },
+  };
+  const bridge = new WebMcpBridge({
+    modelContext: mockModelContext,
+    getSim: () => sim,
+    getLocalTeam: () => 0,
+  });
+  assert.equal(bridge.syncMatchState({ inMatch: true, modalOpen: false }), true);
+
+  // Prepare deterministic FoW state: keep only ownYard radius explored, fog everything else
+  sim.fog.grid.fill(FOG_UNEXPLORED);
+  const ownYard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(ownYard);
+  const ownTx = Math.floor(ownYard.x / TILE_SIZE);
+  const ownTz = Math.floor(ownYard.z / TILE_SIZE);
+  const revealDisk = (cx, cz, r = 6) => {
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const tx = cx + dx;
+        const tz = cz + dz;
+        if (tx >= 0 && tz >= 0 && tx < sim.fog.size && tz < sim.fog.size) {
+          sim.fog.grid[tz * sim.fog.size + tx] = FOG_VISIBLE;
+        }
+      }
+    }
+  };
+  revealDisk(ownTx, ownTz, 7);
+
+  // Find a scene site & a hazard on the far side of the map and ensure they are fogged
+  const farTx = sim.fog.size - 12;
+  const farTz = sim.fog.size - 12;
+  sim.map.vignettes = sim.map.vignettes || [];
+  sim.map.vignettes.push({
+    id: 'secret_fog_vignette',
+    name: 'Shadowed Vault Vignette',
+    kind: 'ruin',
+    tx: farTx,
+    tz: farTz,
+    x: (farTx + 0.5) * TILE_SIZE,
+    z: (farTz + 0.5) * TILE_SIZE,
+  });
+  sim.map.sceneSites = sim.map.sceneSites || [];
+  sim.map.sceneSites.push({
+    id: 'secret_fog_site',
+    kitId: 'cooling_tower_ruin',
+    name: 'Hidden Reactor Ruin',
+    zone: 'industrial_fringe',
+    state: 'ruined',
+    tier: 'major',
+    blocking: 'offLane',
+    access: 'none',
+    tx: farTx,
+    tz: farTz,
+    x: (farTx + 0.5) * TILE_SIZE,
+    z: (farTz + 0.5) * TILE_SIZE,
+    yaw: 0,
+    footprint: [4, 4],
+    placeId: null,
+    spurLinkId: null,
+    utilityLinkIds: [],
+    propIds: [],
+  });
+  sim.hazards = sim.hazards || {};
+  sim.hazards.cryoLeaks = [
+    ...(sim.hazards.cryoLeaks || []),
+    { id: 'fogged_cryo_hazard', tx: farTx, tz: farTz, x: (farTx + 0.5) * TILE_SIZE, z: (farTz + 0.5) * TILE_SIZE },
+  ];
+  // Add an explored hazard near ownYard to verify explored hazards ARE present
+  sim.hazards.stealthParks = [
+    ...(sim.hazards.stealthParks || []),
+    {
+      id: 'explored_stealth_park',
+      tx: ownTx + 2,
+      tz: ownTz + 2,
+      x: (ownTx + 2.5) * TILE_SIZE,
+      z: (ownTz + 2.5) * TILE_SIZE,
+    },
+  ];
+
+  // Unexplored scene place in worldGraph must also be omitted from geography & routing
+  const hiddenScenePlaceId = sim.map.worldGraph.places.length;
+  sim.map.worldGraph.places.push({
+    id: hiddenScenePlaceId,
+    kind: 'scene',
+    tx: farTx,
+    tz: farTz,
+    name: 'Hidden Reactor Ruin',
+  });
+
+  // Rule site: hidden in fog -> omitted from get_map_objectives; revealed -> included
+  sim.map.sceneSites.push({
+    id: 'rule_fog_site',
+    kitId: 'relay_mast',
+    name: 'North Relay Mast',
+    zone: 'energy_belt',
+    state: 'intact',
+    tier: 'major',
+    blocking: 'offLane',
+    access: 'none',
+    tx: farTx - 2,
+    tz: farTz - 2,
+    x: (farTx - 1.5) * TILE_SIZE,
+    z: (farTz - 1.5) * TILE_SIZE,
+    yaw: 0,
+    footprint: [3, 3],
+    placeId: null,
+    spurLinkId: null,
+    utilityLinkIds: [],
+    propIds: [],
+    rule: { host: 'relay' },
+  });
+
+  const geoFogged = JSON.parse(await registered.get('get_sector_geography').tool.execute({}));
+  assert.equal(geoFogged.ok, true);
+  assert.equal(
+    geoFogged.vignettes.some((v) => v.id === 'secret_fog_vignette'),
+    false,
+    'Unexplored vignettes must be omitted completely'
+  );
+  assert.equal(
+    geoFogged.sceneSites.some((s) => s.id === 'secret_fog_site'),
+    false,
+    'Unexplored sceneSites must be omitted completely'
+  );
+  assert.equal(
+    geoFogged.places.some((p) => p.name === 'Hidden Reactor Ruin'),
+    false,
+    'Unexplored scene places must be omitted from worldGraph places'
+  );
+  assert.equal(
+    geoFogged.hazards.cryoLeaks.some((h) => h.id === 'fogged_cryo_hazard'),
+    false,
+    'Unexplored hazards must be omitted completely'
+  );
+  assert.equal(
+    geoFogged.hazards.stealthParks.some((h) => h.id === 'explored_stealth_park'),
+    true,
+    'Explored hazards must appear'
+  );
+  // Only explored places are listed, so every listed place, link end and crossing is on explored ground.
+  const exploredAt = (tx, tz) => sim.fog.grid[Math.floor(tz) * sim.fog.size + Math.floor(tx)] !== FOG_UNEXPLORED;
+  assert.ok(geoFogged.places.every((p) => exploredAt(p.tx, p.tz)));
+  const listedNames = new Set(geoFogged.places.map((p) => p.name));
+  assert.ok(geoFogged.links.every((l) => listedNames.has(l.fromName) && listedNames.has(l.toName)));
+  assert.ok(geoFogged.crossings.every((c) => exploredAt(c.tx, c.tz)));
+
+  const objFogged = JSON.parse(await registered.get('get_map_objectives').tool.execute({}));
+  assert.equal(
+    objFogged.ruleSites.some((r) => r.id === 'rule_fog_site'),
+    false,
+    'Fogged rule kits must be omitted from get_map_objectives'
+  );
+
+  // Reveal the rule site and verify it appears in get_map_objectives
+  revealDisk(farTx - 2, farTz - 2, 2);
+  const objRevealed = JSON.parse(await registered.get('get_map_objectives').tool.execute({}));
+  assert.equal(
+    objRevealed.ruleSites.some((r) => r.id === 'rule_fog_site'),
+    true,
+    'Visible rule kits must appear in get_map_objectives'
+  );
+
+  // find_route: rejects numeric IDs & unexplored scene names; routes between two canonical base/district names
+  const idRouteRes = JSON.parse(await registered.get('find_route').tool.execute({ from: '0', to: '1' }));
+  assert.equal(idRouteRes.ok, false);
+  assert.match(idRouteRes.error, /canonical place name/i);
+
+  // Give the hidden place a road, so only the fog gate can refuse the route. The rule-site reveal above
+  // also uncovered its corner, so fog it again first.
+  for (let tz = farTz - 4; tz < sim.fog.size; tz++) {
+    for (let tx = farTx - 4; tx < sim.fog.size; tx++) sim.fog.grid[tz * sim.fog.size + tx] = FOG_UNEXPLORED;
+  }
+  const linkFrom = sim.map.worldGraph.places[0];
+  sim.map.worldGraph.links.push({
+    id: sim.map.worldGraph.links.length,
+    from: linkFrom.id,
+    to: hiddenScenePlaceId,
+    cls: 'arterial',
+    state: 'intact',
+    path: [
+      [linkFrom.tx, linkFrom.tz],
+      [farTx, farTz],
+    ],
+    crossings: [],
+  });
+  const fogRouteRes = JSON.parse(
+    await registered.get('find_route').tool.execute({
+      from: linkFrom.name,
+      to: 'Hidden Reactor Ruin',
+    })
+  );
+  assert.equal(fogRouteRes.ok, false);
+  assert.match(fogRouteRes.error, /Unknown or unexplored place "Hidden Reactor Ruin"/);
+
+  const basePlaces = sim.map.worldGraph.places.filter((p) => p.kind === 'base');
+  assert.ok(basePlaces.length >= 2);
+  // Unexplored places follow the minimap rule: a route to a fogged base fails like an unknown name.
+  const fogBaseRes = JSON.parse(
+    await registered.get('find_route').tool.execute({ from: basePlaces[0].name, to: basePlaces[1].name })
+  );
+  const unknownRes = JSON.parse(
+    await registered.get('find_route').tool.execute({ from: basePlaces[0].name, to: 'No Such Place' })
+  );
+  assert.equal(fogBaseRes.ok, false);
+  assert.equal(fogBaseRes.error.replace(basePlaces[1].name, 'X'), unknownRes.error.replace('No Such Place', 'X'));
+  // Once every graph place has been explored, the base-to-base route resolves.
+  for (const p of sim.map.worldGraph.places) revealDisk(p.tx, p.tz, 0);
+  const routeRes = JSON.parse(
+    await registered.get('find_route').tool.execute({
+      from: basePlaces[0].name,
+      to: basePlaces[1].name,
+    })
+  );
+  assert.equal(routeRes.ok, true);
+  assert.ok(Array.isArray(routeRes.linkChain) && routeRes.linkChain.length > 0);
+  assert.ok(Array.isArray(routeRes.crossings));
+  assert.ok(routeRes.totalPathLengthTiles > 0 && routeRes.totalPathLengthWorld > 0);
+
+  // describe_place: returns zone, lore, nearby resources, and omits unexplored secrets
+  const nearbyPlace =
+    sim.map.worldGraph.places.find((p) => p.kind === 'base' && Math.hypot(p.tx - ownTx, p.tz - ownTz) < 12) ||
+    basePlaces[0];
+  revealDisk(nearbyPlace.tx, nearbyPlace.tz, 6);
+  sim.caches = sim.caches || { caches: [], vaults: [] };
+  sim.caches.caches = [
+    ...(sim.caches.caches || []),
+    {
+      id: 'visible_cache_near',
+      kind: 'credits',
+      x: (nearbyPlace.tx + 1.5) * TILE_SIZE,
+      z: (nearbyPlace.tz + 1.5) * TILE_SIZE,
+      collected: false,
+    },
+    {
+      id: 'fogged_cache_near',
+      kind: 'credits',
+      x: (nearbyPlace.tx + 10.5) * TILE_SIZE,
+      z: (nearbyPlace.tz + 10.5) * TILE_SIZE,
+      collected: false,
+    },
+  ];
+  const descRes = JSON.parse(await registered.get('describe_place').tool.execute({ name: nearbyPlace.name }));
+  assert.equal(descRes.ok, true);
+  assert.ok(typeof descRes.zone === 'string' && descRes.zone.length > 0);
+  assert.ok(typeof descRes.lore === 'string' && descRes.lore.length > 0);
+  assert.equal(
+    descRes.nearbySecrets.caches.some((c) => c.id === 'visible_cache_near'),
+    true
+  );
+  assert.equal(
+    descRes.nearbySecrets.caches.some((c) => c.id === 'fogged_cache_near'),
+    false,
+    'Unexplored secrets near a place must be omitted when fogged'
+  );
+
+  // audit_map dev-only check
+  assert.equal(registered.get('audit_map')?.tool.annotations?.readOnlyHint, true);
+  const auditRes = JSON.parse(await registered.get('audit_map').tool.execute({}));
+  assert.equal(auditRes.ok, true);
+  assert.ok(auditRes.signTruth && typeof auditRes.signTruth.passed === 'boolean');
+
+  // When allowDevTools is false (simulating prod guard), audit_map is absent
+  const prodRegistered = new Map();
+  const prodBridge = new WebMcpBridge({
+    modelContext: {
+      registerTool(tool) {
+        prodRegistered.set(tool.name, tool);
+      },
+    },
+    getSim: () => sim,
+    allowDevTools: false,
+  });
+  prodBridge.syncMatchState({ inMatch: true, modalOpen: false });
+  assert.equal(prodRegistered.has('audit_map'), false, 'audit_map must be absent when dev tools are disabled');
+
+  // The shipped gate: a production build (import.meta.env.DEV false) registers no audit_map, even with
+  // the runtime option left at its default.
+  const { vi } = await import('vitest');
+  vi.stubEnv('DEV', false);
+  const shippedRegistered = new Map();
+  const shippedBridge = new WebMcpBridge({
+    modelContext: {
+      registerTool(tool) {
+        shippedRegistered.set(tool.name, tool);
+      },
+    },
+    getSim: () => sim,
+  });
+  try {
+    shippedBridge.syncMatchState({ inMatch: true, modalOpen: false });
+    assert.equal(shippedRegistered.has('find_route'), true);
+    assert.equal(shippedRegistered.has('audit_map'), false, 'audit_map must be absent from a production build');
+  } finally {
+    shippedBridge.destroy();
+    vi.unstubAllEnvs();
+  }
+
+  prodBridge.destroy();
+  bridge.destroy();
+});
+
+// ============================================================================
+// #102 Prompt API copy grounded in canonical map place names & authored fallbacks
+// ============================================================================
+test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonical place names with strict schemas, samplingMode, and zero src/game leaks (#102)', async () => {
+  // 1. Offline fallbacks across all 6 SignTone themes weave canonical place names and obey max slot lengths
+  const sampleInput = {
+    mapId: 'rustbasin',
+    mapName: 'Rustbasin Fringe',
+    faction: 'ironbloom',
+    districtNames: ['Slag Quarter', 'Cinder Market'],
+    landmarkNames: ['Cooling Tower Nine', 'Vesper Viaduct'],
+    sites: [
+      {
+        id: 'site_tower',
+        name: 'Cooling Tower Nine',
+        kitId: 'cooling_tower_ruin',
+        zone: 'industrial_fringe',
+        authoredLore: 'Collapsed hyperbolic condenser venting bitter coolant mist.',
+      },
+      {
+        id: 'site_viaduct',
+        name: 'Vesper Viaduct',
+        kitId: 'ruined_overpass',
+        zone: 'border',
+        authoredLore: 'Sheared highway deck overlooking the basin approach.',
+      },
+    ],
+  };
+
+  for (const tone of ['corporate', 'industrial', 'frontier', 'bio', 'military', 'blackout']) {
+    const res = buildDeterministicMatchSignageCopy({ ...sampleInput, signTone: tone });
+    assert.equal(res.source, 'fallback');
+    assert.equal(res.themeTone, tone);
+    assert.ok(res.tickerLines.length >= 2 && res.adSlogans.length >= 2 && res.shopNames.length >= 2);
+    for (const line of res.tickerLines) {
+      assert.ok(line.length <= AI_COPY_SLOT_LIMITS.tickerHeadline, `${tone} ticker exceeds max length`);
+    }
+    for (const ad of res.adSlogans) {
+      assert.ok(ad.length <= AI_COPY_SLOT_LIMITS.adSlogan, `${tone} ad exceeds max length`);
+    }
+    for (const shop of res.shopNames) {
+      assert.ok(shop.length <= AI_COPY_SLOT_LIMITS.shopName, `${tone} shop exceeds max length`);
+    }
+    assert.ok(res.siteLore['Cooling Tower Nine'] && res.siteLore['site_tower']);
+    assert.ok(res.siteLore['Cooling Tower Nine'].length <= AI_COPY_SLOT_LIMITS.siteLore);
+    const combinedPlaces = [...res.tickerLines, ...res.adSlogans].join(' ');
+    assert.ok(
+      combinedPlaces.includes('SLAG QUARTER') || combinedPlaces.includes('COOLING TOWER NINE'),
+      `${tone} fallback must ground copy in canonical place names`
+    );
+  }
+
+  // Deterministic sector ticker weaves landmarkNames + respects 76-char limit
+  const tickerOffline = buildDeterministicSectorHeadline({
+    mapName: 'Rustbasin Fringe',
+    districtNames: ['Slag Quarter'],
+    landmarkNames: ['Cooling Tower Nine'],
+    activeDisaster: 'ion_storm',
+    matchTimeSec: 36,
+  });
+  assert.equal(tickerOffline.source, 'fallback');
+  assert.ok(tickerOffline.headline.includes('COOLING TOWER NINE'));
+  assert.ok(tickerOffline.headline.length <= AI_COPY_SLOT_LIMITS.tickerHeadline);
+
+  // Deterministic debrief weaves placeKillCounts hotspots
+  const debriefOffline = buildDeterministicOrbitalDebrief({
+    victory: true,
+    faction: 'ironbloom',
+    mapName: 'Rustbasin Fringe',
+    placeNames: ['Slag Quarter', 'Cooling Tower Nine'],
+    placeKillCounts: [
+      { placeName: 'Vesper Viaduct', kills: 11, losses: 2 },
+      { placeName: 'Slag Quarter', kills: 4, losses: 1 },
+    ],
+    durationSec: 300,
+    creditsHarvested: 8000,
+    enemiesDestroyed: 15,
+    unitsLost: 3,
+    buildingsBuilt: 7,
+  });
+  assert.equal(debriefOffline.source, 'fallback');
+  assert.ok(debriefOffline.turningPoint.includes('Vesper Viaduct') && debriefOffline.turningPoint.includes('11'));
+  assert.ok(debriefOffline.strengths.some((s) => s.includes('Vesper Viaduct')));
+
+  // 2. Online mock LanguageModel: every prompt carries responseConstraint; samplingMode is a create() option
+  // (one session per mode), never a prompt() one, and raw temperature/topK are never passed.
+  const recordedCalls = [];
+  const mockLanguageModel = {
+    async availability() {
+      return 'available';
+    },
+    async create(createOpts) {
+      assert.equal('temperature' in (createOpts || {}), false, 'create() must not pass raw temperature');
+      assert.equal('topK' in (createOpts || {}), false, 'create() must not pass raw topK');
+      const mode = createOpts?.samplingMode ?? null;
+      return {
+        async clone() {
+          return {
+            async prompt(promptText, opts) {
+              recordedCalls.push({ promptText, opts, mode });
+              assert.ok(opts?.responseConstraint, 'Every prompt call must pass responseConstraint');
+              assert.equal('samplingMode' in (opts || {}), false, 'samplingMode belongs to create()');
+              assert.equal('temperature' in (opts || {}), false, 'prompt() must not pass raw temperature');
+              assert.equal('topK' in (opts || {}), false, 'prompt() must not pass raw topK');
+
+              if (opts.responseConstraint === SIGNAGE_BATCH_JSON_SCHEMA) {
+                return JSON.stringify({
+                  tickerLines: [
+                    'AURELIA WIRE // CONVOY SURGE REPORTED ACROSS VESPER VIADUCT & SLAG QUARTER',
+                    'NEON EXCHANGE // COOLING TOWER NINE SUBSTATION ROUTING +22% SURPLUS',
+                  ],
+                  adSlogans: ['CHROME OPTICS // SEE PAST VESPER VIADUCT', 'SLAG-CAST STEEL IN SLAG QUARTER'],
+                  shopNames: ['VESPER RAMEN SYNTH', 'SLAG ARC WELDING'],
+                  siteLore: [
+                    {
+                      siteName: 'Cooling Tower Nine',
+                      lore: 'Twin floodlights pierce coolant steam rising beside Slag Quarter.',
+                    },
+                  ],
+                });
+              }
+              if (opts.responseConstraint === TICKER_JSON_SCHEMA) {
+                return JSON.stringify({
+                  headline: 'ORBITAL ALERT // HEAVY ARMOR SPOTTED AT COOLING TOWER NINE APPROACH',
+                });
+              }
+              if (opts.responseConstraint === BANTER_JSON_SCHEMA) {
+                return JSON.stringify({
+                  text: 'Union armor rolling past Slag Quarter — keep harvesters covered!',
+                });
+              }
+              if (opts.responseConstraint === DEBRIEF_JSON_SCHEMA) {
+                return JSON.stringify({
+                  headline: 'Vesper Viaduct Secured',
+                  tacticalGrade: 'S',
+                  turningPoint: 'Decisive armor ambush at Vesper Viaduct broke the enemy flank.',
+                  strengths: ['Controlled Vesper Viaduct with 11 kills'],
+                  improvements: ['Expand earlier to Slag Quarter'],
+                  commanderSignoff: 'Steel holds.',
+                });
+              }
+              throw new Error('Unexpected schema');
+            },
+            destroy() {},
+          };
+        },
+        destroy() {},
+      };
+    },
+  };
+
+  const ai = new LocalAiManager({ LanguageModel: mockLanguageModel });
+  const batch = await ai.generateMatchSignageCopyBatch({ ...sampleInput, signTone: 'corporate' });
+  assert.equal(batch.source, 'ai');
+  assert.equal(recordedCalls.length, 1, 'Signage batch must execute in ONE prompt call');
+  assert.equal(recordedCalls[0].mode, 'creative', 'ads and shop names use the creative session');
+  assert.ok(batch.tickerLines[0].includes('VESPER VIADUCT'));
+  assert.ok(batch.siteLore['site_tower'].includes('Slag Quarter'));
+  // The place names reach the model: they are in the prompt text, not only in the mock's reply.
+  assert.ok(recordedCalls[0].promptText.includes('Cooling Tower Nine'));
+  assert.ok(recordedCalls[0].promptText.includes('Slag Quarter'));
+
+  const tickerAi = await ai.generateSectorTickerHeadline({
+    mapName: 'Rustbasin Fringe',
+    districtNames: ['Slag Quarter'],
+    landmarkNames: ['Cooling Tower Nine'],
+  });
+  assert.equal(tickerAi.source, 'ai');
+  assert.equal(recordedCalls[1].mode, 'creative');
+  assert.ok(recordedCalls[1].promptText.includes('Cooling Tower Nine'));
+
+  const banterAi = await ai.generateFactionBanter({
+    faction: 'ironbloom',
+    event: 'match_start',
+    context: { placeNames: ['Slag Quarter'] },
+  });
+  assert.equal(banterAi.source, 'ai');
+  assert.equal(recordedCalls[2].mode, 'creative');
+  assert.ok(recordedCalls[2].promptText.includes('Slag Quarter'), 'banter context reaches the prompt');
+
+  const debriefAi = await ai.generateOrbitalDebrief({
+    victory: true,
+    faction: 'ironbloom',
+    placeNames: ['Vesper Viaduct', 'Slag Quarter'],
+    placeKillCounts: [{ placeName: 'Vesper Viaduct', kills: 11, losses: 2 }],
+  });
+  assert.equal(debriefAi.source, 'ai');
+  assert.equal(recordedCalls[3].mode, 'predictable');
+  assert.ok(recordedCalls[3].promptText.includes('Vesper Viaduct: 11 enemy losses seen'));
+  assert.ok(debriefAi.turningPoint.includes('Vesper Viaduct'));
+
+  // 3. Zero src/ai/ imports inside src/game/
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const gameDir = path.join(rootDir, 'src/game');
+  const walkTs = (dir) => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkTs(full));
+      else if (entry.isFile() && entry.name.endsWith('.ts')) out.push(full);
+    }
+    return out;
+  };
+  const srcAiDir = path.join(rootDir, 'src/ai') + path.sep;
+  for (const file of walkTs(gameDir)) {
+    const src = fs.readFileSync(file, 'utf8');
+    const importMatches = src.matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g);
+    for (const match of importMatches) {
+      const spec = match[1];
+      if (!spec.startsWith('.')) continue;
+      const resolved = path.resolve(path.dirname(file), spec);
+      assert.equal(
+        resolved.startsWith(srcAiDir) || resolved === path.join(rootDir, 'src/ai/localAi.js'),
+        false,
+        `${path.relative(rootDir, file)} must NOT import from src/ai/ (found ${spec})`
+      );
+    }
+  }
+
+  ai.destroy();
 });
 
 test('Observer gate: replay viewers and spectating hosts cannot surrender (#123)', async () => {

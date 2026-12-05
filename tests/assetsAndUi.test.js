@@ -77,6 +77,7 @@ import { MinimapController, minimapViewOptions, resolveMinimapFogView } from '..
 import { ExpansionHud, collectOwnedAnchors } from '../src/ui/expansionHud.js';
 import { Simulation } from '../src/game/simulation.js';
 import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
+import { SIGNAGE_POSTERS, HtmlSignageAtlas, extractSignageStateFromSim } from '../src/engine/htmlSignageAtlas.js';
 import { LAUNCHPAD_STACK } from '../src/game/launchpadStack.js';
 import { VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
 import { assertAllFinite, mp3DurationSeconds } from './helpers.js';
@@ -2081,6 +2082,7 @@ test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (s
     'concreteRetainingWall',
     'pipelineJunctionValve',
     'pipelineSegmentRun',
+    'chevronPostRow',
   ];
   for (const propType of HAZARD_TYPES) {
     assert.ok(
@@ -2102,8 +2104,10 @@ test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (s
   const hazardRadius = HAZARD_SIGN_RADIUS_TILES * TILE_SIZE;
 
   const sim = new Simulation({ mapId: 'blackout_megaplex', enableAI: false });
-  const anchors = [...sim.hazards.geoVents, ...sim.hazards.cryoLeaks].map((a) => [a.x, a.z]);
-  assert.ok(anchors.length > 0, 'Match must have geo vents or cryo leaks');
+  // The gate uses the map hazards the wayfinding sign list puts boards beside, all six kinds (#100).
+  const { collectMapHazards } = await import('../src/game/map/wayfindingSigns.js');
+  const anchors = collectMapHazards(sim.map).map((h) => [(h.tx + 0.5) * TILE_SIZE, (h.tz + 0.5) * TILE_SIZE]);
+  assert.ok(anchors.length > 0, 'Match must have hazards');
   const distToHazard = (x, z) => Math.min(...anchors.map(([ax, az]) => Math.hypot(x - ax, z - az)));
 
   // Synthetic props: a barrier beside a hazard, one far from any hazard, and fog-gated copies.
@@ -2142,7 +2146,7 @@ test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (s
   assert.equal(powerQuads.length, 1, 'Only the explored substation emits bldg_power');
   assert.equal(quads.length, 2, 'A barrier far from any hazard and unexplored props emit nothing');
 
-  // Real match props: the hazard mount follows distance to a vent or leak, not prop type.
+  // Real match props: the hazard mount follows distance to a hazard, not prop type.
   const candidates = sim.map.props.filter((p) => HAZARD_TYPES.includes(p.type));
   const near = candidates.filter((p) => distToHazard(p.x, p.z) <= hazardRadius);
   const far = candidates.filter((p) => distToHazard(p.x, p.z) > hazardRadius);
@@ -3952,6 +3956,134 @@ test('Wave 7 ground clutter and ambient movers (#75): passable, non-shadow, non-
   }
 });
 
+test('Phase 5 signage poster art (#98): all 8 PNGs are 256x256 on disk and wired into HtmlSignageAtlas with safe headless fallback', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const expectedFiles = [
+    'assets/posters/poster_ironbloom_corp.png',
+    'assets/posters/poster_glassbone_grid.png',
+    'assets/posters/poster_chitin_covenant.png',
+    'assets/posters/poster_vitrix_hazard.png',
+    'assets/posters/poster_noodle_bazaar.png',
+    'assets/posters/poster_salvage_depot.png',
+    'assets/posters/poster_maglev_ringline.png',
+    'assets/posters/poster_blackout_sector.png',
+  ];
+
+  assert.equal(SIGNAGE_POSTERS.length, 8, 'SIGNAGE_POSTERS must list all 8 poster sprites');
+  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  for (const rel of expectedFiles) {
+    const abs = path.join(rootDir, rel);
+    assert.ok(fs.existsSync(abs), `Missing poster PNG on disk: ${rel}`);
+    const buf = fs.readFileSync(abs);
+    assert.ok(buf.length >= 24, `Poster PNG too small: ${rel}`);
+    assert.ok(buf.subarray(0, 8).equals(pngMagic), `Invalid PNG magic header for ${rel}`);
+    assert.equal(buf.subarray(12, 16).toString('ascii'), 'IHDR', `Expected IHDR chunk in ${rel}`);
+    assert.equal(buf.readUInt32BE(16), 256, `Poster width must be 256px for ${rel}`);
+    assert.equal(buf.readUInt32BE(20), 256, `Poster height must be 256px for ${rel}`);
+  }
+
+  const metaUrls = new Set(SIGNAGE_POSTERS.map((p) => p.url));
+  for (const rel of expectedFiles) {
+    assert.ok(metaUrls.has(`./${rel}`), `SIGNAGE_POSTERS must include ./${rel}`);
+  }
+
+  const mockGl = {
+    RGBA8: 0x8058,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    TEXTURE_2D: 0x0de1,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    LINEAR_MIPMAP_LINEAR: 0x2703,
+    LINEAR: 0x2601,
+    CLAMP_TO_EDGE: 0x812f,
+    createTexture: () => ({}),
+    bindTexture: () => {},
+    texParameteri: () => {},
+    texParameterf: () => {},
+    texImage2D: () => {},
+    texSubImage2D: () => {},
+    generateMipmap: () => {},
+    deleteTexture: () => {},
+    isContextLost: () => false,
+  };
+
+  const atlas = new HtmlSignageAtlas(mockGl, null);
+  assert.equal(atlas.useHtmlInCanvas, false, 'Headless Node without canvas must fall back cleanly');
+
+  const wiredUrls = new Set();
+  for (const faction of ['ironbloom', 'glassbone', 'chitin']) {
+    const state = { ...extractSignageStateFromSim(null, null, 1.0), dominantFaction: faction };
+    const descriptors = atlas._buildTileDescriptors(state);
+    assert.equal(descriptors.length, 32);
+    for (const d of descriptors) {
+      if (d.posterUrl) wiredUrls.add(d.posterUrl);
+    }
+    atlas.updateState(state);
+    atlas.update(null, null, 1.0, 200);
+  }
+
+  for (const rel of expectedFiles) {
+    assert.ok(wiredUrls.has(`./${rel}`), `Poster ./${rel} must be actively wired into signage descriptors`);
+  }
+  atlas.dispose();
+});
+
+// ============================================================================
+// Phase 5 (#99): Bespoke SceneKit Inspector Lore and place names
+// ============================================================================
+test('Phase 5 (#99): inspector shows site.name + bespoke kit lore', async () => {
+  const { SCENE_KIT_LORE, getSceneKitLore } = await import('../src/game/mapObjects.js');
+  const { TIER3_PLACE_KITS } = await import('../src/game/map/sceneKits/tier3Places.js');
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 2027 });
+  const places = sim.map.worldGraph?.places || [];
+  const sites = sim.map.sceneSites || [];
+  assert.ok(places.length > 0 && sites.length > 0, 'Expected worldGraph places and sceneSites on generated map');
+
+  // 1. Every scenic and hazard SceneKit has bespoke authored lore (never generic). Rule kits have no
+  // card of their own: the inspector shows the object that stands there.
+  const { DEFAULT_SCENE_KITS } = await import('../src/game/map/sceneKits/index.js');
+  const scenicKits = DEFAULT_SCENE_KITS.filter((k) => !k.id.startsWith('rule_'));
+  assert.ok(scenicKits.length >= TIER1_VIGNETTE_KITS.length + TIER2_SCATTER_KITS.length + TIER3_PLACE_KITS.length + 6);
+  const seenLore = new Set();
+  for (const kit of scenicKits) {
+    assert.ok(SCENE_KIT_LORE[kit.id], `Missing SCENE_KIT_LORE entry for SceneKit "${kit.id}"`);
+    const entry = getSceneKitLore(kit.id, 'intact', 'industrial_fringe');
+    assert.ok(entry.lore.length >= 25, `Kit "${kit.id}" lore too short`);
+    assert.equal(entry.lore.includes('Dense megacity landmark'), false);
+    assert.equal(entry.subtitle.includes('CIVIC INFRASTRUCTURE LANDMARK'), false);
+    assert.equal(seenLore.has(entry.lore), false, `Duplicate lore detected on kit "${kit.id}"`);
+    seenLore.add(entry.lore);
+  }
+
+  // 2. Inspector returns canonical site.name + bespoke kit lore + optional cosmetic localAi lore override
+  sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
+  const scenicSite = sites.find((s) => !s.rule && !s.hazardKind && SCENE_KIT_LORE[s.kitId]);
+  assert.ok(scenicSite, 'Expected at least one non-rule scenic SceneSite');
+  const inspectables = getInspectableMapObjects(sim, 0);
+  const vgStub = inspectables.find(
+    (o) => o.kind === 'vignette' && Math.hypot(o.x - scenicSite.x, o.z - scenicSite.z) <= 2.0
+  );
+  assert.ok(vgStub, 'Expected inspectable vignette stub for scenic SceneSite');
+
+  const desc = describeMapObject(sim, vgStub, 0);
+  assert.ok(desc);
+  assert.equal(desc.title, scenicSite.name, 'Inspector title must match canonical seeded site.name');
+  assert.equal(desc.benefit, getSceneKitLore(scenicSite.kitId, scenicSite.state, scenicSite.zone).lore);
+  assert.equal(desc.subtitle.includes('CIVIC INFRASTRUCTURE LANDMARK'), false);
+
+  // Cosmetic localAi override replaces lore line cleanly without touching canonical place name
+  sim.map.aiSiteLore = { [scenicSite.id]: '<b>Neon freight</b> drones idle beside the bay.' };
+  const aiDesc = describeMapObject(sim, vgStub, 0);
+  assert.ok(aiDesc);
+  assert.equal(aiDesc.title, scenicSite.name, 'AI lore override must preserve canonical site.name');
+  assert.equal(aiDesc.benefit, 'Neon freight drones idle beside the bay.');
+});
+
 test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preservation, callsign parity & doctrine sync', () => {
   const bIds = Object.keys(BUILDINGS);
   const uIds = Object.keys(UNITS);
@@ -4431,6 +4563,86 @@ test('Issue #123 Phase 1: MinimapController ignoreFog bypasses shroud and Observ
     assert.equal(obsHud.activeTab, 'graphs');
     obsHud.exit();
     assert.equal(root.hidden, true);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('Minimap draws no place-name text: the #99 labels were removed by owner decision', async () => {
+  const minimapModule = await import('../src/ui/minimap.js');
+  for (const name of ['collectExploredPlaceLabels', 'fitMinimapLabelText']) {
+    assert.equal(minimapModule[name], undefined, `minimap exports no ${name}`);
+  }
+  assert.equal(typeof MinimapController.prototype._drawPlaceLabels, 'undefined');
+
+  // A context that records every text draw; every other call is a no-op.
+  const texts = [];
+  const makeCtx = () =>
+    new Proxy(
+      {},
+      {
+        get(target, prop) {
+          if (prop in target) return target[prop];
+          if (prop === 'fillText' || prop === 'strokeText') return (t) => texts.push(String(t));
+          if (prop === 'createImageData')
+            return (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+          if (prop === 'getImageData')
+            return (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+          if (prop === 'createRadialGradient' || prop === 'createLinearGradient') return () => ({ addColorStop() {} });
+          if (prop === 'measureText') return (t) => ({ width: String(t).length * 4 });
+          return () => {};
+        },
+        set(target, prop, value) {
+          target[prop] = value;
+          return true;
+        },
+      }
+    );
+  const makeCanvas = () => {
+    const ctx = makeCtx();
+    return { width: 456, height: 456, getContext: () => ctx, addEventListener() {} };
+  };
+  const prevDoc = globalThis.document;
+  globalThis.document = { createElement: () => makeCanvas(), getElementById: () => null, body: null };
+  try {
+    const mini = new MinimapController(makeCanvas());
+    const names = ['Meridian Staging', 'Ochre Lock', 'Amber Rift', 'Bypass 17', 'Drift Gate'];
+    const sim = {
+      localTeam: 0,
+      tick: 20,
+      time: 1,
+      teams: [{ id: 0, faction: 'ironbloom', colorIndex: 0, allianceTeam: 1, queues: {} }],
+      buildings: [],
+      units: [],
+      map: {
+        id: 'labels_removed',
+        size: 144,
+        spawns: [{ tx: 20, tz: 20 }],
+        worldGraph: {
+          places: [
+            { id: 0, kind: 'base', name: names[0], tx: 20, tz: 20 },
+            { id: 1, kind: 'scene', name: names[1], tx: 70, tz: 30 },
+            { id: 2, kind: 'district', name: names[2], tx: 40, tz: 100 },
+            { id: 3, kind: 'junction', name: names[3], tx: 100, tz: 100 },
+            { id: 4, kind: 'portal', name: names[4], tx: 130, tz: 70 },
+          ],
+          links: [],
+        },
+        urbanDistricts: [{ id: 'd0', label: names[2], cx: 40, cz: 100, radius: 10 }],
+        sceneSites: [{ id: 's0', kitId: 'tier3_place', name: names[1], tx: 70, tz: 30, tier: 'hero' }],
+      },
+    };
+    // The whole map explored (observer view) and the local team's fog: no place name is drawn.
+    mini.render(sim, null, 1, { ignoreFog: true, povTeam: -1 });
+    sim.fog = { version: 1, grid: new Uint8Array(144 * 144).fill(1) };
+    mini.render(sim, null, 1, { ignoreFog: false });
+    for (const name of names) {
+      assert.equal(
+        texts.some((t) => t.includes(name)),
+        false,
+        `the minimap must not draw "${name}"`
+      );
+    }
   } finally {
     globalThis.document = prevDoc;
   }

@@ -7,6 +7,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
+import { CAMERA_DEFAULTS } from '../camera.js';
 import { PALETTE, hexToRgb } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
 import { HAZARD_FAMILY_HUES, SKYLINE_SIGN_PROP_TYPES } from '../../game/map/constants.js';
@@ -42,6 +43,12 @@ export const DECAL_ID = {
   QUARANTINE_STRIPES: 8,
   DEPOT_BAYS: 9,
   ROAD_PAINT_RESERVED_START: 10,
+  ROAD_ARROW_STRAIGHT: 10,
+  ROAD_ARROW_TURN: 11,
+  ROAD_TEXT_STOP: 12,
+  ROAD_TEXT_SLOW: 13,
+  ROAD_TEXT_XING: 14,
+  ROAD_TEXT_EXIT: 15,
   ROAD_PAINT_RESERVED_END: 15,
 } as const;
 
@@ -145,6 +152,7 @@ interface LinkLike {
   cls?: string;
   path?: ReadonlyArray<readonly [number, number]>;
   state?: string;
+  crossings?: ReadonlyArray<{ kind?: string; a?: readonly [number, number]; b?: readonly [number, number] }>;
 }
 
 interface DistrictLike {
@@ -174,6 +182,10 @@ interface ExtendedRenderMap extends RenderMapLike {
   };
   urbanDistricts?: DistrictLike[];
   sceneSites?: SceneSiteLike[];
+  edgePortals?: Array<{ tx?: number; tz?: number; x?: number; z?: number; yaw?: number }>;
+  bridges?: Array<{ tx?: number; tz?: number; x?: number; z?: number; ax?: number; az?: number; yaw?: number }>;
+  viaducts?: Array<{ tx?: number; tz?: number; x?: number; z?: number; ax?: number; az?: number; yaw?: number }>;
+  tunnels?: Array<{ ax?: number; az?: number; bx?: number; bz?: number; yaw?: number }>;
   cryoLeaks?: Array<Record<string, unknown>>;
   streetTransformers?: Array<Record<string, unknown>>;
 }
@@ -554,10 +566,161 @@ export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Ar
         const paint = Math.max(bracket, centerCross);
         setTilePixel(DECAL_ID.DEPOT_BAYS, lx, ly, paint, paint * 0.35, 0.25, paint * 0.85);
       }
+
+      // 10. ROAD_ARROW_STRAIGHT: crisp forward lane arrow
+      {
+        const shaft = Math.abs(cx) < 0.075 && v > 0.32 && v < 0.84 ? 1.0 : 0.0;
+        const headV = clamp((v - 0.14) / 0.24, 0, 1);
+        const head = v >= 0.14 && v <= 0.38 && Math.abs(cx) < headV * 0.24 ? 1.0 : 0.0;
+        const paint = Math.max(shaft, head);
+        const outline =
+          paint < 0.5 &&
+          ((Math.abs(cx) < 0.115 && v > 0.28 && v < 0.88) ||
+            (v >= 0.1 && v <= 0.42 && Math.abs(cx) < clamp((v - 0.1) / 0.28, 0, 1) * 0.29))
+            ? 0.75
+            : 0.0;
+        const wear = 0.84 + 0.16 * vnoise(u * 18, v * 18);
+        setTilePixel(
+          DECAL_ID.ROAD_ARROW_STRAIGHT,
+          lx,
+          ly,
+          paint * wear,
+          outline,
+          0.12,
+          Math.max(paint * 0.9, outline * 0.6)
+        );
+      }
+
+      // 11. ROAD_ARROW_TURN: forward-right directional merge/turn arrow
+      {
+        const stem = Math.abs(cx + 0.1) < 0.065 && v > 0.44 && v < 0.84 ? 1.0 : 0.0;
+        const bend = Math.abs(cy + 0.06 + cx * 0.5) < 0.07 && cx >= -0.14 && cx <= 0.2 ? 1.0 : 0.0;
+        const tipX = 0.26;
+        const tipY = -0.18;
+        const dxTip = tipX - cx;
+        const dyTip = cy - tipY;
+        const head = dxTip >= 0 && dxTip <= 0.22 && Math.abs(dyTip - dxTip * 0.35) < dxTip * 0.75 + 0.02 ? 1.0 : 0.0;
+        const paint = Math.max(stem, Math.max(bend, head));
+        const wear = 0.84 + 0.16 * vnoise(u * 18 + 3.1, v * 18);
+        setTilePixel(DECAL_ID.ROAD_ARROW_TURN, lx, ly, paint * wear, paint * 0.25, 0.12, paint * 0.9);
+      }
     }
   }
 
+  // 12..15: Crisp 5x7 bitmap road-stencil words ("STOP", "SLOW", "XING", "EXIT") + stop bar
+  const GLYPHS: Record<string, readonly string[]> = {
+    S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
+    T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+    O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+    P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+    L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+    W: ['10001', '10001', '10001', '10101', '10101', '11011', '10001'],
+    X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
+    I: ['11111', '00100', '00100', '00100', '00100', '00100', '11111'],
+    N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+    G: ['01111', '10000', '10000', '10111', '10001', '10001', '01110'],
+    E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  };
+
+  const stampRoadWord = (tileId: number, word: string, withTopBar: boolean): void => {
+    const letters = word.split('');
+    const scaleX = Math.max(1, Math.floor((tilePx - 12) / (letters.length * 6)));
+    const scaleY = Math.max(2, Math.floor((tilePx * 0.42) / 7));
+    const totalW = letters.length * 5 * scaleX + (letters.length - 1) * scaleX;
+    const totalH = 7 * scaleY;
+    const startX = Math.floor((tilePx - totalW) * 0.5);
+    const startY = Math.floor((tilePx - totalH) * (withTopBar ? 0.58 : 0.5));
+
+    const mask = new Uint8Array(tilePx * tilePx);
+    if (withTopBar) {
+      for (let y = Math.floor(tilePx * 0.16); y < Math.floor(tilePx * 0.25); y++) {
+        for (let x = 6; x < tilePx - 6; x++) {
+          mask[y * tilePx + x] = 1;
+        }
+      }
+    }
+    for (let li = 0; li < letters.length; li++) {
+      const glyph = GLYPHS[letters[li]];
+      if (!glyph) continue;
+      const gx0 = startX + li * 6 * scaleX;
+      for (let gy = 0; gy < 7; gy++) {
+        const row = glyph[gy];
+        for (let gx = 0; gx < 5; gx++) {
+          if (row[gx] !== '1') continue;
+          for (let sy = 0; sy < scaleY; sy++) {
+            const py = startY + gy * scaleY + sy;
+            if (py < 0 || py >= tilePx) continue;
+            for (let sx = 0; sx < scaleX; sx++) {
+              const px = gx0 + gx * scaleX + sx;
+              if (px >= 0 && px < tilePx) {
+                mask[py * tilePx + px] = 1;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    for (let ly = 0; ly < tilePx; ly++) {
+      for (let lx = 0; lx < tilePx; lx++) {
+        const on = mask[ly * tilePx + lx] === 1;
+        let outline = false;
+        if (!on) {
+          for (let dy = -1; dy <= 1 && !outline; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = lx + dx;
+              const ny = ly + dy;
+              if (nx >= 0 && nx < tilePx && ny >= 0 && ny < tilePx && mask[ny * tilePx + nx] === 1) {
+                outline = true;
+                break;
+              }
+            }
+          }
+        }
+        if (on) {
+          const wear = 0.86 + 0.14 * vnoise((lx / tilePx) * 16, (ly / tilePx) * 16);
+          setTilePixel(tileId, lx, ly, wear, 0.0, 0.1, 0.92);
+        } else if (outline) {
+          setTilePixel(tileId, lx, ly, 0.0, 0.85, 0.0, 0.72);
+        } else {
+          setTilePixel(tileId, lx, ly, 0.0, 0.0, 0.0, 0.0);
+        }
+      }
+    }
+  };
+
+  stampRoadWord(DECAL_ID.ROAD_TEXT_STOP, 'STOP', true);
+  stampRoadWord(DECAL_ID.ROAD_TEXT_SLOW, 'SLOW', false);
+  stampRoadWord(DECAL_ID.ROAD_TEXT_XING, 'XING', true);
+  stampRoadWord(DECAL_ID.ROAD_TEXT_EXIT, 'EXIT', false);
+
   return data;
+}
+
+/**
+ * Ground yaw of the screen's top under the default camera. The camera at yaw `c` sits behind its target
+ * at (-sin c, cos c) and looks along (sin c, -cos c), which is ground yaw PI - c (+X east, +Z south).
+ */
+export const DEFAULT_SCREEN_UP_YAW = Math.PI - CAMERA_DEFAULTS.yawDeg * (Math.PI / 180);
+
+/** Turns tried, in order, to make a road word upright: as stamped, half turn, then quarter turns. */
+const ROAD_WORD_TURNS = [0, Math.PI, Math.PI / 2, -Math.PI / 2] as const;
+
+/**
+ * Yaw for a painted road word (#95) so it reads upright and left to right from the default camera.
+ * The decal frame is a rotation, so a word's top faces its yaw. A word stamped with its road's yaw is
+ * upside down where the road runs toward the camera and on its side where the road runs across the
+ * screen, so the word takes the first turn (none, half, quarter) that leaves its top less than 90
+ * degrees from the screen's top. The yaw is quantized as `packDecalTexel` packs it. Arrows keep their
+ * road's yaw: they point the way traffic goes.
+ */
+export function readableRoadWordYaw(yaw: number, screenUpYaw = DEFAULT_SCREEN_UP_YAW): number {
+  const step = (Math.PI * 2) / 16;
+  for (const turn of ROAD_WORD_TURNS) {
+    const packed = Math.round((yaw + turn) / step) * step;
+    if (Math.cos(packed - screenUpYaw) > 1e-6) return packed;
+  }
+  return yaw;
 }
 
 export function packDecalTexel(
@@ -1414,6 +1577,30 @@ function stampWetPadBox(
  * in hazard family hues, scorch/oil/acid outfall stains, scene pad wet-reflect
  * hooks, and visible track link tinting.
  */
+/**
+ * Side of the bend at B for a road running A -> B -> C, in world X/Z (+X east, +Z south, so the right
+ * of a heading (dx, dz) is (-dz, dx)). 'straight' when the turn is gentler than acos(0.85) or a leg
+ * is too short to tell.
+ */
+export function classifyRoadBend(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number
+): 'left' | 'right' | 'straight' {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const nx = cx - bx;
+  const nz = cz - bz;
+  const dLen = Math.hypot(dx, dz);
+  const nLen = Math.hypot(nx, nz);
+  if (dLen <= 0 || nLen <= 2) return 'straight';
+  if ((dx * nx + dz * nz) / (dLen * nLen) >= 0.85) return 'straight';
+  return dx * nz - dz * nx > 0 ? 'right' : 'left';
+}
+
 export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike | null | undefined): void {
   const texSize = state.size;
   const mapTiles = map?.width || map?.size || MAP_SIZE;
@@ -1628,6 +1815,150 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
   stampHazardRing(map.geoVents, DECAL_HUE_ID.HEAT, DECAL_STAIN_OVERLAY.SCORCH, false, 6.2);
   stampHazardRing(extMap.cryoLeaks, DECAL_HUE_ID.CRYO, DECAL_STAIN_OVERLAY.NONE, true, 5.8);
   stampHazardRing(extMap.streetTransformers, DECAL_HUE_ID.EMP, DECAL_STAIN_OVERLAY.NONE, true, 5.4);
+
+  // 5. Ground-tier road paint decals (#95, reserved IDs 10..15, zero quads, crisp non-blooming paint)
+  // Words (STOP, SLOW, XING, EXIT) turn to read upright from the camera; arrows keep the traffic direction.
+  const stampRoadPaint = (wx: number, wz: number, decalId: number, hueId: number, yaw: number): void => {
+    const isWord = decalId >= DECAL_ID.ROAD_TEXT_STOP && decalId <= DECAL_ID.ROAD_TEXT_EXIT;
+    const paintYaw = isWord ? readableRoadWordYaw(yaw) : yaw;
+    stampGroundDecal(
+      pixels,
+      texSize,
+      worldSize,
+      wx,
+      wz,
+      0,
+      decalId,
+      hueId,
+      paintYaw,
+      DECAL_STAIN_OVERLAY.NONE,
+      false,
+      true
+    );
+  };
+
+  if (Array.isArray(extMap.edgePortals)) {
+    for (let i = 0; i < extMap.edgePortals.length; i++) {
+      const ep = extMap.edgePortals[i];
+      if (!ep) continue;
+      const wx = typeof ep.x === 'number' ? ep.x : typeof ep.tx === 'number' ? (ep.tx + 0.5) * TILE_SIZE : undefined;
+      const wz = typeof ep.z === 'number' ? ep.z : typeof ep.tz === 'number' ? (ep.tz + 0.5) * TILE_SIZE : undefined;
+      if (wx === undefined || wz === undefined) continue;
+      // A portal's yaw points into the map. EXIT is painted on the road inside the portal, facing out
+      // of the map; stampRoadPaint then turns it to read upright from the camera.
+      const yaw = ep.yaw ?? 0;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      stampRoadPaint(wx + fx * 6, wz + fz * 6, DECAL_ID.ROAD_TEXT_EXIT, DECAL_HUE_ID.AMBER, yaw + Math.PI);
+    }
+  }
+
+  for (const cr of [...(extMap.bridges || []), ...(extMap.viaducts || [])]) {
+    if (!cr) continue;
+    const wx = typeof cr.x === 'number' ? cr.x : typeof cr.tx === 'number' ? (cr.tx + 0.5) * TILE_SIZE : undefined;
+    const wz = typeof cr.z === 'number' ? cr.z : typeof cr.tz === 'number' ? (cr.tz + 0.5) * TILE_SIZE : undefined;
+    if (wx === undefined || wz === undefined) continue;
+    const yaw = cr.yaw ?? 0;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    stampRoadPaint(wx - fx * 8, wz - fz * 8, DECAL_ID.ROAD_TEXT_XING, DECAL_HUE_ID.AMBER, yaw);
+  }
+  if (Array.isArray(extMap.tunnels)) {
+    for (let i = 0; i < extMap.tunnels.length; i++) {
+      const tun = extMap.tunnels[i];
+      if (!tun || typeof tun.ax !== 'number' || typeof tun.az !== 'number') continue;
+      const yaw = tun.yaw ?? 0;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      stampRoadPaint(
+        (tun.ax + 0.5) * TILE_SIZE - fx * 6,
+        (tun.az + 0.5) * TILE_SIZE - fz * 6,
+        DECAL_ID.ROAD_TEXT_XING,
+        DECAL_HUE_ID.AMBER,
+        yaw
+      );
+    }
+  }
+
+  if (Array.isArray(links)) {
+    for (let i = 0; i < links.length; i++) {
+      const link = links[i];
+      if (
+        !link ||
+        (link.cls !== 'highway' && link.cls !== 'arterial') ||
+        !Array.isArray(link.path) ||
+        link.path.length < 2
+      ) {
+        continue;
+      }
+      if (link.state === 'severed') {
+        const midPt = link.path[Math.floor(link.path.length / 2)];
+        const prevPt = link.path[Math.max(0, Math.floor(link.path.length / 2) - 1)];
+        if (midPt && prevPt) {
+          const yaw = Math.atan2(midPt[0] - prevPt[0], midPt[1] - prevPt[1]);
+          stampRoadPaint(
+            (midPt[0] + 0.5) * TILE_SIZE,
+            (midPt[1] + 0.5) * TILE_SIZE,
+            DECAL_ID.ROAD_TEXT_STOP,
+            DECAL_HUE_ID.AMBER,
+            yaw
+          );
+        }
+        continue;
+      }
+
+      // Stamp directional lane arrows & approach STOP/SLOW stencils along highways & arterials
+      let accumDist = 0;
+      for (let p = 0; p < link.path.length - 1; p++) {
+        const ptA = link.path[p];
+        const ptB = link.path[p + 1];
+        if (!ptA || !ptB) continue;
+        const ax = (ptA[0] + 0.5) * TILE_SIZE;
+        const az = (ptA[1] + 0.5) * TILE_SIZE;
+        const bx = (ptB[0] + 0.5) * TILE_SIZE;
+        const bz = (ptB[1] + 0.5) * TILE_SIZE;
+        const segLen = Math.hypot(bx - ax, bz - az);
+        if (segLen < 4) continue;
+        const yaw = Math.atan2(bx - ax, bz - az);
+
+        // The turn arrow is a forward-right arrow, so it marks right bends only; a left bend keeps the
+        // straight arrow (decal ids are 4 bits and all 16 are used, so there is no mirrored tile).
+        let isTurn = false;
+        if (p + 2 < link.path.length && link.path[p + 2]) {
+          const ptC = link.path[p + 2];
+          isTurn = classifyRoadBend(ax, az, bx, bz, (ptC[0] + 0.5) * TILE_SIZE, (ptC[1] + 0.5) * TILE_SIZE) === 'right';
+        }
+
+        if (p === 0 && link.cls === 'highway') {
+          stampRoadPaint(
+            ax + ((bx - ax) / segLen) * 5,
+            az + ((bz - az) / segLen) * 5,
+            DECAL_ID.ROAD_TEXT_SLOW,
+            DECAL_HUE_ID.AMBER,
+            yaw
+          );
+        }
+
+        const stepDist = 18;
+        for (let d = 9; d < segLen - 4; d += stepDist) {
+          accumDist += stepDist;
+          const t = d / segLen;
+          const id = isTurn && d + stepDist >= segLen - 4 ? DECAL_ID.ROAD_ARROW_TURN : DECAL_ID.ROAD_ARROW_STRAIGHT;
+          stampRoadPaint(ax + (bx - ax) * t, az + (bz - az) * t, id, DECAL_HUE_ID.DEFAULT, yaw);
+        }
+
+        if (p === link.path.length - 2 && link.cls === 'arterial' && accumDist > 16) {
+          stampRoadPaint(
+            bx - ((bx - ax) / segLen) * 5,
+            bz - ((bz - az) / segLen) * 5,
+            DECAL_ID.ROAD_TEXT_STOP,
+            DECAL_HUE_ID.DEFAULT,
+            yaw
+          );
+        }
+      }
+    }
+  }
 }
 
 /**
