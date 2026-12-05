@@ -289,58 +289,6 @@
   text-shadow: 0 0 8px rgba(255, 71, 87, 0.38);
 }
 
-.prod-pop-badge {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  z-index: 3;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 8px;
-  font-weight: 800;
-  background: rgba(5, 8, 13, 0.88);
-  color: #a9f6ff;
-  border: 1px solid rgba(44, 246, 255, 0.35);
-  padding: 0 4px;
-  line-height: 1.35;
-}
-
-.prod-pop-badge.is-capped {
-  color: #ffb8bf;
-  border-color: rgba(255, 71, 87, 0.72);
-  background: rgba(66, 17, 24, 0.92);
-}
-
-.prod-pop-cap-tag {
-  position: absolute;
-  left: 3px;
-  right: 3px;
-  top: 22px;
-  z-index: 4;
-  font-family: var(--font-mono);
-  font-size: 7.5px;
-  font-weight: 800;
-  line-height: 1.15;
-  text-align: center;
-  letter-spacing: 0.03em;
-  color: #ffd5d8;
-  background: rgba(94, 20, 30, 0.94);
-  border: 1px solid rgba(255, 71, 87, 0.82);
-  padding: 2px 3px;
-  pointer-events: none;
-}
-
-.prod-pop-cap-tag[hidden] {
-  display: none;
-}
-
-.prod-card.is-pop-capped {
-  opacity: 0.56;
-  border-color: rgba(255, 71, 87, 0.55);
-  cursor: not-allowed;
-  filter: grayscale(0.35);
-}
-
 .info-cost-chip.pop {
   color: var(--viridian);
 }

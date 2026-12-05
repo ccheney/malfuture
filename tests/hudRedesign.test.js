@@ -785,3 +785,62 @@ test('settings switches keep the knob inside the track when on', () => {
   const fallback = rule('.pf-switch.pf-switch-fallback:checked::after');
   assert.doesNotMatch(fallback, /transform|left:/);
 });
+
+test('build cards: the pop badge is a corner tag and no later sheet covers the icon', () => {
+  // The manifest's cascade order; a card rule in a later sheet silently overrides the dock's.
+  const manifest = read('styles', 'hud.css');
+  const sheets = [...manifest.matchAll(/@import '\.\/hud\/([\w-]+\.css)';/g)].map((m) => m[1]);
+  const dockAt = sheets.indexOf('commandDock.css');
+  assert.ok(dockAt >= 0, 'commandDock.css is in the manifest');
+
+  const rulesFor = (css, selector) => {
+    const out = [];
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const sels = m[1].split(',').map((s) => s.trim());
+      if (sels.includes(selector)) out.push(m[2]);
+    }
+    return out;
+  };
+  const props = (body) =>
+    Object.fromEntries(
+      body
+        .split(';')
+        .map((d) => d.trim())
+        .filter(Boolean)
+        .map((d) => [d.slice(0, d.indexOf(':')).trim(), d.slice(d.indexOf(':') + 1).trim()])
+    );
+
+  // No sheet after the dock restyles a build card part
+  for (const sheet of sheets.slice(dockAt + 1)) {
+    const css = read('styles', 'hud', sheet);
+    for (const m of css.matchAll(/([^{}]+)\{/g)) {
+      assert.ok(
+        !/\.prod-(card|thumb|art|pop|power|lock|queue)/.test(m[1]),
+        `${sheet} restyles a build card: ${m[1].trim()}`
+      );
+    }
+  }
+
+  const dock = read('styles', 'hud', 'commandDock.css');
+  const pop = rulesFor(dock, '.prod-pop-badge').map(props);
+  assert.equal(pop.length, 1, 'one pop badge rule');
+  assert.equal(pop[0].right, '3px');
+  assert.equal(pop[0].bottom, '3px');
+  assert.ok(!('top' in pop[0]) && !('left' in pop[0]) && !('inset' in pop[0]), 'anchored to one corner, not stretched');
+
+  // The build time keeps the top-left corner to itself
+  const power = props(rulesFor(dock, '.prod-power')[0]);
+  assert.equal(power.left, '3px');
+  assert.equal(power.top, '3px');
+
+  // The pop-capped card keeps the dock's amber tag, with no dimming of the whole card
+  const capped = props(rulesFor(dock, '.prod-card.is-pop-capped')[0]);
+  assert.ok(!('opacity' in capped) && !('filter' in capped));
+});
+
+test('minimap: no decorative radar sweep turns over the map', () => {
+  assert.ok(!read('index.html').includes('minimap-sweep'), 'the sweep element is gone');
+  assert.ok(!read('styles', 'hud', 'commandDock.css').includes('.minimap-sweep'), 'and its rule');
+  // The lobby still uses the shared keyframes
+  assert.ok(read('styles', 'hud', 'tokens.css').includes('@keyframes sweep'));
+});
