@@ -24,7 +24,12 @@ import {
   recordMatchResult,
   resetMatchHistory,
 } from '../src/ui/matchHistory.js';
-import { buildGuidedSkirmishOptions, buildNewSeedRematchOptions } from '../src/ui/dialogs.js';
+import {
+  DialogsController,
+  buildNewSeedRematchOptions,
+  canOfferSoloRematch,
+  withFirstMatchCoach,
+} from '../src/ui/dialogs.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
 import { PLAYABLE_FACTIONS } from '../src/game/config.js';
@@ -226,7 +231,8 @@ test('FTUE 5-milestone progression on real Simulation without mutating sim state
     keybinds: { attackMove: 'KeyJ' },
   });
   assert.equal(remapped.activeStep?.keyCap, 'J');
-  assert.match(remapped.activeStep?.hint || '', /\[J\]/);
+  // The key lives in the key cap only; the status line names no key and no panel
+  assert.doesNotMatch(remapped.activeStep?.hint || '', /\[J\]|\bpress\b|\bopen\b/i);
 
   // 4. Issue Attack-Move (or contest relay/cover field)
   const combatUnit = sim.units.find((u) => u.id === 9102);
@@ -382,17 +388,6 @@ test('Local match history (postflesh.matchHistory.v1): records faction & difficu
 });
 
 test('Guided Skirmish & New Seed Rematch helpers + HUD/CSS/HTML wiring invariants (#179)', () => {
-  const guided = buildGuidedSkirmishOptions('aurelia');
-  assert.equal(guided.mapId, 'rustbasin');
-  assert.equal(guided.difficulty, 'easy');
-  assert.equal(guided.playerFaction, 'aurelia');
-  assert.equal(guided.forceFtue, true);
-  assert.equal(guided.slots[1].difficulty, 'easy');
-
-  const guidedRandom = buildGuidedSkirmishOptions('random');
-  assert.equal(guidedRandom.playerFaction, 'ironbloom');
-  assert.equal(guidedRandom.aiFaction, 'glassbone');
-
   const baseOpts = {
     mapId: 'rustbasin',
     playerFaction: 'chitin',
@@ -418,6 +413,7 @@ test('Guided Skirmish & New Seed Rematch helpers + HUD/CSS/HTML wiring invariant
   // HTML hooks present
   const html = read('index.html');
   assert.ok(html.includes('id="btn-guided-skirmish"'));
+  assert.ok(html.includes('id="btn-endgame-play-again"'));
   assert.ok(html.includes('id="lobby-history-badge"'));
   assert.ok(html.includes('id="btn-replay-coach"'));
   assert.ok(html.includes('id="btn-endgame-new-seed"'));
@@ -432,4 +428,224 @@ test('Guided Skirmish & New Seed Rematch helpers + HUD/CSS/HTML wiring invariant
   assert.match(ftueCss, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(ftueCss, /\[data-reduced-motion=['"]true['"]\]/);
   assert.ok(!/\.prod-(card|thumb|art|pop|power|lock|queue)/.test(ftueCss));
+
+  // The coach sits above the Holo-Comms box (bottom 108px, at most 92px tall) whether or not it is active
+  const holoCss = read('styles', 'hud', 'holoComms.css');
+  assert.match(holoCss, /#holo-comms-panel,\n\.holo-comms-panel \{[^}]*right: 354px;\s*bottom: 108px;/);
+  const coachRule = ftueCss.slice(ftueCss.indexOf('#ftue-coach-panel,\n.ftue-coach-panel {'));
+  assert.match(coachRule, /^[^}]*right: 354px;\s*bottom: 208px;/);
+  assert.doesNotMatch(ftueCss, /holo-comms-panel\.is-active/);
+  assert.match(ftueCss, /#holo-comms-panel\.is-log-open\) #ftue-coach-panel \{\s*bottom: 376px;/);
+});
+
+function makeFogGrid(size = 192) {
+  return { size, grid: new Uint8Array(size * size) };
+}
+
+function exploreWorld(fog, wx, wz, radiusTiles = 2) {
+  const cx = Math.floor(wx / 2);
+  const cz = Math.floor(wz / 2);
+  for (let dz = -radiusTiles; dz <= radiusTiles; dz++) {
+    for (let dx = -radiusTiles; dx <= radiusTiles; dx++) {
+      const tx = cx + dx;
+      const tz = cz + dz;
+      if (tx >= 0 && tz >= 0 && tx < fog.size && tz < fog.size) fog.grid[tz * fog.size + tx] = 1;
+    }
+  }
+}
+
+test('Guided Skirmish launches the lobby setup unchanged with the coach forced on (#179 review)', () => {
+  const lobby = {
+    lobbyState: {
+      mapId: 'quadrant_megaplex',
+      procedural: { enabled: false, players: 4, theme: 'megacity', seed: 4242, seedText: '4242' },
+      startingCredits: 7500,
+      mutators: { relics: false, disasters: 'off', diplomacy: false },
+      slots: [
+        { faction: 'aurelia', difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
+        { faction: 'chitin', difficulty: 'hard', allianceTeam: 2, colorIndex: 3 },
+        { faction: 'rustborn', difficulty: 'brutal', allianceTeam: 2, colorIndex: 4 },
+        { faction: 'glassbone', difficulty: 'easy', allianceTeam: 3, colorIndex: 5 },
+      ],
+    },
+    _getActivePlayerCount: () => 4,
+  };
+  const deployOpts = DialogsController.prototype.getSkirmishOptions.call(lobby);
+  const guidedOpts = withFirstMatchCoach(DialogsController.prototype.getSkirmishOptions.call(lobby));
+  assert.equal(guidedOpts.forceFtue, true);
+  assert.equal(guidedOpts.startingCredits, 7500);
+  assert.equal(guidedOpts.mapId, 'quadrant_megaplex');
+  assert.equal(guidedOpts.mutators.relics, false);
+  assert.equal(guidedOpts.mutators.disasters, 'off');
+  assert.equal(guidedOpts.slots.length, 4);
+  assert.equal(guidedOpts.slots[2].difficulty, 'brutal');
+  const { forceFtue: _forced, ...guidedWithoutCoach } = guidedOpts;
+  assert.deepEqual(guidedWithoutCoach, deployOpts, 'Guided sends exactly the Deploy Skirmish options');
+  assert.equal('forceFtue' in deployOpts, false);
+
+  // The guided close branch never writes a curated setup back over the lobby
+  const src = read('src', 'ui', 'dialogs.ts');
+  const branch = src.slice(
+    src.indexOf("rv === 'guided'"),
+    src.indexOf('this.onPauseChange(this._wasPausedBeforeModal)')
+  );
+  assert.match(branch, /withFirstMatchCoach\(this\.getSkirmishOptions\(\)\)/);
+  assert.doesNotMatch(branch, /setSkirmishOptions/);
+  assert.doesNotMatch(src, /buildGuidedSkirmishOptions/);
+  const html = read('index.html');
+  assert.doesNotMatch(html, /Rustbasin Gulch vs Easy AI/);
+});
+
+test('Step 4 target is fog-gated and uses the remembered relay owner (#179 review)', () => {
+  const yard = { id: 1, team: 0, type: 'yard', x: 20, z: 20, hp: 2000 };
+  const fog = makeFogGrid();
+  const sim = {
+    localTeam: 0,
+    fog,
+    buildings: [yard],
+    units: [],
+    salvageNodes: [
+      { id: 1, x: 40, z: 20, owner: -1 },
+      { id: 2, x: 120, z: 20, owner: -1 },
+    ],
+    map: { coverFields: [{ id: 'cf1', label: 'Near Cover', x: 30, z: 30, radius: 6.5 }] },
+  };
+
+  // Nothing explored: no target, even with relays and a cover field next to the base
+  assert.equal(findNearestFtueObjective(sim, 0), null);
+
+  // A farther explored relay wins over a nearer unexplored relay and an unexplored cover field
+  exploreWorld(fog, 120, 20);
+  let t = findNearestFtueObjective(sim, 0);
+  assert.equal(t?.kind, 'salvage_relay');
+  assert.equal(t?.x, 120);
+
+  // Relay 2 seen while ours, then fog drops back to explored-only: the remembered owner skips it
+  const vis = makeFogGrid();
+  exploreWorld(vis, 120, 20);
+  for (let i = 0; i < vis.grid.length; i++) if (vis.grid[i] === 1) vis.grid[i] = 2;
+  sim.fog = vis;
+  sim.salvageNodes[1].owner = 0;
+  assert.equal(findNearestFtueObjective(sim, 0), null, 'visible relay owned by us is not a target');
+  sim.fog = fog;
+  sim.salvageNodes[1].owner = 1; // changed hands behind the fog
+  assert.equal(findNearestFtueObjective(sim, 0), null, 'remembered as ours, so still skipped');
+
+  // Explored cover field qualifies
+  exploreWorld(fog, 30, 30);
+  t = findNearestFtueObjective(sim, 0);
+  assert.equal(t?.kind, 'cover_field');
+  assert.equal(t?.label, 'NEAR COVER');
+
+  // Without a target the step still completes on an Attack-Move
+  const blind = { ...sim, fog: makeFogGrid() };
+  const res = evaluateFtueMilestones(blind, 0, {
+    completedIds: new Set(['build_power', 'build_refinery', 'build_producer_train']),
+    attackMoveIssued: false,
+  });
+  assert.equal(res.activeStep?.id, 'attack_move_or_contest');
+  assert.equal(res.target, null);
+  const done = evaluateFtueMilestones(blind, 0, {
+    completedIds: new Set(['build_power', 'build_refinery', 'build_producer_train']),
+    attackMoveIssued: true,
+  });
+  assert.equal(done.steps[3].done, true);
+});
+
+test('Step 4 targets only explored tiles on real presets at tick 0 (#179 review)', () => {
+  for (const mapId of ['triad_foundry', 'hex_crossing', 'quadrant_megaplex', 'fourway_overpass']) {
+    const map = generateMap(mapId);
+    const sim = new Simulation(map, { mapId, playerFaction: 'ironbloom', difficulty: 'easy', enableAI: false });
+    sim.step();
+    const t = findNearestFtueObjective(sim, 0);
+    if (t) {
+      assert.ok(sim.fog.isWorldExplored(t.x, t.z), `${mapId}: target ${t.label} sits on an explored tile`);
+    }
+  }
+});
+
+test('Step 4 ignores harvesters, scouts and engineers near a relay; armed units count (#179 review)', () => {
+  const base = [
+    { id: 1, team: 0, type: 'yard', x: 20, z: 20, hp: 2000 },
+    { id: 2, team: 0, type: 'power', x: 24, z: 20, hp: 650 },
+    { id: 3, team: 0, type: 'refinery', x: 30, z: 20, hp: 1100 },
+    { id: 4, team: 0, type: 'factory', x: 36, z: 20, hp: 1250 },
+  ];
+  const sticky = new Set(['build_power', 'build_refinery', 'build_producer_train']);
+  for (const type of ['harvester', 'engineer', 'salvager']) {
+    const sim = {
+      buildings: base,
+      units: [{ id: 10, team: 0, type, x: 61, z: 20, hp: 500 }],
+      // The sim starts a capture for any unit type; that alone must not complete the step
+      salvageNodes: [{ id: 1, x: 60, z: 20, owner: -1, captureTeam: 0 }],
+      map: { coverFields: [] },
+    };
+    const res = evaluateFtueMilestones(sim, 0, { completedIds: sticky });
+    assert.equal(res.steps[3].done, false, `${type} beside a relay does not complete step 4`);
+  }
+  const armed = {
+    buildings: base,
+    units: [{ id: 11, team: 0, type: 'tank', x: 61, z: 20, hp: 500 }],
+    salvageNodes: [{ id: 1, x: 60, z: 20, owner: -1, captureTeam: -1 }],
+    map: { coverFields: [] },
+  };
+  assert.equal(evaluateFtueMilestones(armed, 0, { completedIds: sticky }).steps[3].done, true);
+});
+
+test('Step 5 shows UPGRADING during a real sim yard upgrade (#179 review)', () => {
+  const map = generateMap('rustbasin', 1337);
+  const sim = new Simulation(map, {
+    mapId: 'rustbasin',
+    playerFaction: 'ironbloom',
+    difficulty: 'easy',
+    enableAI: false,
+  });
+  const sticky = new Set(['build_power', 'build_refinery', 'build_producer_train', 'attack_move_or_contest']);
+  sim.teams[0].credits = 100000;
+  sim.teams[0].alloy = 100000;
+  assert.equal(sim.upgradeYard(0), true, 'sim accepts the yard upgrade');
+  sim.step();
+  const yard = sim.buildings.find((b) => b && b.team === 0 && b.type === 'yard');
+  assert.ok(yard.upgradingTier >= 2 && yard.upgradeProgress > 0, 'sim fields are upgradingTier/upgradeProgress');
+  const res = evaluateFtueMilestones(sim, 0, { completedIds: sticky, factionId: 'ironbloom' });
+  assert.equal(res.activeStep?.id, 'upgrade_yard');
+  assert.equal(res.steps[4].inProgress, true);
+  assert.match(res.steps[4].hint, /^UPGRADING · /);
+});
+
+test('Coach status lines are terse verb + name, never panel or key instructions (#179 review)', () => {
+  for (const factionId of PLAYABLE_FACTIONS) {
+    const res = evaluateFtueMilestones(
+      { buildings: [{ id: 1, team: 0, type: 'yard', x: 20, z: 20, hp: 2000 }], units: [] },
+      0,
+      { factionId }
+    );
+    for (const step of res.steps) {
+      assert.match(step.hint, /^([A-Z-]+ · .+)?$/, `${factionId} ${step.id}: "${step.hint}"`);
+      assert.doesNotMatch(step.hint, /sidebar|\bopen\b|\bpress\b|\bselect\b|\[/i);
+    }
+  }
+  const coachSrc = read('src', 'ui', 'ftueCoach.ts');
+  assert.doesNotMatch(coachSrc, /on the right sidebar|Finish the enemy/);
+  const hudSrc = read('src', 'ui', 'hud.ts');
+  const cue = hudSrc.slice(hudSrc.indexOf('_drawFtueObjectiveCue('), hudSrc.indexOf('_drawMapObjectOverlay('));
+  assert.doesNotMatch(cue, /fillText|ATK-MOVE/, 'the world cue draws no text board');
+});
+
+test('Endgame solo rematch buttons hide after online, replay and observer matches (#179 review)', () => {
+  assert.equal(canOfferSoloRematch({}), true);
+  assert.equal(canOfferSoloRematch({ online: true }), false);
+  assert.equal(canOfferSoloRematch({ multiplayer: true }), false);
+  assert.equal(canOfferSoloRematch({ replayPlayback: true }), false);
+  assert.equal(canOfferSoloRematch({ observer: true }), false);
+
+  const main = read('src', 'main.ts');
+  assert.match(main, /canRematch: canOfferSoloRematch\(\{/);
+  const dialogsSrc = read('src', 'ui', 'dialogs.ts');
+  assert.match(dialogsSrc, /btnEndgameNewSeed\.hidden = !canRematch/);
+  assert.match(dialogsSrc, /btnEndgamePlayAgain\.hidden = !canRematch/);
+  assert.match(dialogsSrc, /rv === 'replay' && this\._endgameCanRematch/);
+  assert.match(dialogsSrc, /rv === 'new-seed' && this\._endgameCanRematch/);
+  // .bt sets display, so a hidden dialog button needs its own display: none
+  assert.match(read('styles', 'hud', 'modals.css'), /\.dialog-btn\[hidden\] \{\s*display: none;/);
 });

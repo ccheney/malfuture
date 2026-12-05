@@ -975,37 +975,28 @@ export function getNativeRtsStatusText({
   return 'ON · WINDOWED';
 }
 
-/** Builds a curated 2P Guided Skirmish config on Easy AI with the FTUE coach forced active (#179). */
-export function buildGuidedSkirmishOptions(playerFaction = 'ironbloom') {
-  const fac =
-    playerFaction && playerFaction !== 'random' && FACTIONS[playerFaction as keyof typeof FACTIONS]
-      ? playerFaction
-      : 'ironbloom';
-  const aiFaction = fac === 'ironbloom' ? 'glassbone' : 'ironbloom';
-  return {
-    mapId: 'rustbasin',
-    map: 'rustbasin',
-    procedural: {
-      enabled: false,
-      players: 2,
-      theme: MAPS.rustbasin?.theme || 'wasteland',
-      resources: 'standard',
-      urbanDensity: 'standard',
-      waterLevel: 'rivers',
-      seed: 1337,
-    },
-    playerFaction: fac,
-    aiFaction,
-    faction: fac,
-    difficulty: 'easy',
-    startingCredits: 1500,
-    mutators: { ...EXPANSION_MUTATOR_DEFAULTS },
-    slots: [
-      { slotIndex: 0, isHuman: true, faction: fac, difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
-      { slotIndex: 1, isHuman: false, faction: aiFaction, difficulty: 'easy', allianceTeam: 2, colorIndex: 1 },
-    ],
-    forceFtue: true,
-  };
+/**
+ * Guided Skirmish (#179): the lobby's current setup, exactly as Deploy Skirmish sends it, with the
+ * First-Match Coach forced on. It never rewrites the lobby; the coach does not depend on the map,
+ * roster or difficulty.
+ */
+export function withFirstMatchCoach<T extends Record<string, unknown>>(deployOpts: T): T & { forceFtue: true } {
+  return { ...deployOpts, forceFtue: true };
+}
+
+/** Endgame PLAY AGAIN and NEW SEED REMATCH restart a solo skirmish, so they show only after one. */
+export function canOfferSoloRematch({
+  online = false,
+  multiplayer = false,
+  replayPlayback = false,
+  observer = false,
+}: {
+  online?: boolean;
+  multiplayer?: boolean;
+  replayPlayback?: boolean;
+  observer?: boolean;
+} = {}): boolean {
+  return !online && !multiplayer && !replayPlayback && !observer;
 }
 
 /** Rolls a fresh procedural map seed while preserving the current roster, faction, and AI difficulty (#179). */
@@ -1102,6 +1093,9 @@ export class DialogsController {
   btnResumeSkirmish: HTMLButtonElement | null;
   btnDeploySkirmish: HTMLButtonElement | null;
   btnGuidedSkirmish: HTMLButtonElement | null;
+  btnEndgameNewSeed: HTMLButtonElement | null = null;
+  btnEndgamePlayAgain: HTMLButtonElement | null = null;
+  _endgameCanRematch = true;
   lobbyHistoryBadge: HTMLElement | null;
   btnLobbySettings: HTMLButtonElement | null;
   btnLobbySaves: HTMLButtonElement | null;
@@ -1471,6 +1465,8 @@ export class DialogsController {
     this.btnResumeSkirmish = document.getElementById('btn-resume-skirmish') as HTMLButtonElement | null;
     this.btnDeploySkirmish = document.getElementById('btn-deploy-skirmish') as HTMLButtonElement | null;
     this.btnGuidedSkirmish = document.getElementById('btn-guided-skirmish') as HTMLButtonElement | null;
+    this.btnEndgameNewSeed = document.getElementById('btn-endgame-new-seed') as HTMLButtonElement | null;
+    this.btnEndgamePlayAgain = document.getElementById('btn-endgame-play-again') as HTMLButtonElement | null;
     this.lobbyHistoryBadge = document.getElementById('lobby-history-badge');
     this.btnLobbySettings = document.getElementById('btn-lobby-settings') as HTMLButtonElement | null;
     this.btnLobbySaves = document.getElementById('btn-lobby-saves') as HTMLButtonElement | null;
@@ -1842,8 +1838,8 @@ export class DialogsController {
         } else if (rv === 'guided') {
           this.hasActiveMatch = true;
           this.onUiClick();
-          const cfg = buildGuidedSkirmishOptions(this.lobbyState.slots[0]?.faction);
-          this.setSkirmishOptions(cfg);
+          // Same options object the deploy branch sends; the lobby keeps the player's setup.
+          const cfg = withFirstMatchCoach(this.getSkirmishOptions());
           this.onGuidedSkirmish(cfg);
         } else {
           this.onPauseChange(this._wasPausedBeforeModal);
@@ -2171,9 +2167,9 @@ export class DialogsController {
         endgameDialog.returnValue = '';
         this.onEndgameClose();
         this.onUiClick();
-        if (rv === 'replay') {
+        if (rv === 'replay' && this._endgameCanRematch) {
           this.onReplay(this.getSkirmishOptions());
-        } else if (rv === 'new-seed') {
+        } else if (rv === 'new-seed' && this._endgameCanRematch) {
           this.onNewSeedRematch(this.getSkirmishOptions());
         } else if (rv === 'setup') {
           this.openSkirmish({ isPauseMenu: false });
@@ -5736,6 +5732,7 @@ export class DialogsController {
   openEndgame({
     victory,
     observerMode = false,
+    canRematch = true,
     reason,
     mapName,
     teams,
@@ -5746,6 +5743,8 @@ export class DialogsController {
   }: {
     victory: boolean;
     observerMode?: boolean;
+    /** False after an online, replay or observer match: PLAY AGAIN and NEW SEED REMATCH hide. */
+    canRematch?: boolean;
     reason?: string;
     mapName?: string;
     localTeam?: number;
@@ -5779,6 +5778,9 @@ export class DialogsController {
     const grWrap = gradeColEl?.querySelector('.gr');
     grWrap?.setAttribute('aria-label', 'Tactical grade pending');
 
+    this._endgameCanRematch = Boolean(canRematch);
+    if (this.btnEndgameNewSeed) this.btnEndgameNewSeed.hidden = !canRematch;
+    if (this.btnEndgamePlayAgain) this.btnEndgamePlayAgain.hidden = !canRematch;
     if (this.btnEndgameExportReplay) {
       this.btnEndgameExportReplay.hidden = !canExportReplay;
     }

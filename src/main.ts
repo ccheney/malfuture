@@ -111,6 +111,7 @@ import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
   DialogsController,
   buildNewSeedRematchOptions,
+  canOfferSoloRematch,
   getReplayPovLabel,
   getReplayProgress,
   normalizeReducedMotionMode,
@@ -564,6 +565,8 @@ async function main(): Promise<void> {
   const replayManager = new ReplayManager();
   const holoComms = new HoloCommsController({ audio });
   let matchHistoryRecorded = false;
+  // The running match was started online (host or guest); the endgame offers no solo rematch then.
+  let currentMatchWasMultiplayer = false;
   let staleJoinTimer: ReturnType<typeof setTimeout> | null = null;
   let sim: Simulation | null = null;
   let hudRef: HUDController | null = null;
@@ -2398,6 +2401,7 @@ async function main(): Promise<void> {
     };
 
     currentMatchOpts = { ...matchConfig };
+    currentMatchWasMultiplayer = Boolean(opts.isMultiplayer || isNetClient || netSession.isOnline());
     if (!opts.isMultiplayer && !opts.isReplay) {
       dialogs.setSkirmishOptions(currentMatchOpts);
     }
@@ -2922,6 +2926,7 @@ async function main(): Promise<void> {
     }
 
     currentMatchOpts = { ...cfg, mapId, map: mapId, procedural, seed: mapSeed };
+    currentMatchWasMultiplayer = false;
     dialogs.setSkirmishOptions(currentMatchOpts);
 
     const resolvedPlayerFaction = sim.teams?.[0]?.faction || cfg.playerFaction || 'ironbloom';
@@ -6728,6 +6733,12 @@ async function main(): Promise<void> {
       const endgamePayload = {
         victory: isVictory,
         observerMode: isObserverEndgame,
+        canRematch: canOfferSoloRematch({
+          online: netSession.isOnline(),
+          multiplayer: currentMatchWasMultiplayer,
+          replayPlayback: Boolean(replayManager.playback),
+          observer: isObserverEndgame,
+        }),
         reason: finishedSim.victoryReason ? victoryReasonMap[finishedSim.victoryReason] || undefined : undefined,
         mapName: MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
         canExportReplay: Boolean(

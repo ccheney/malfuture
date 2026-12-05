@@ -295,7 +295,7 @@ dialog::backdrop {
   box-shadow: 0 0 22px rgba(44, 246, 255, 0.32);
 }
 
-.dialog-btn.secondary[hidden] {
+.dialog-btn[hidden] {
   display: none;
 }
 
