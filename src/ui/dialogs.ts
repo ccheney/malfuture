@@ -277,6 +277,91 @@ type TechGraphNode = {
   y: number;
 };
 
+/** Tech tree node layout (id, column, row, kind); unlock chips come from `getTechTreeUnlocks`. */
+export const TECH_TREE_LAYOUT: ReadonlyArray<{ id: string; col: number; row: number; kind: string }> = [
+  { id: 'yard', col: 0, row: 3.6, kind: 'building' },
+
+  { id: 'power', col: 1, row: 1.4, kind: 'building' },
+  { id: 'refinery', col: 1, row: 5.2, kind: 'building' },
+  { id: 'wall', col: 1, row: 7.6, kind: 'building' },
+
+  { id: 'droidbay', col: 2, row: 1.4, kind: 'building' },
+  { id: 'silo', col: 2, row: 2.8, kind: 'building' },
+  { id: 'alloysilo', col: 2, row: 3.9, kind: 'building' },
+  { id: 'extractor', col: 2, row: 5.1, kind: 'building' },
+  { id: 'factory', col: 2, row: 6.4, kind: 'building' },
+
+  { id: 'turret', col: 3, row: 0.4, kind: 'building' },
+  { id: 'upg_rad_shield', col: 3, row: 1.5, kind: 'research' },
+  { id: 'radar', col: 3, row: 2.7, kind: 'building' },
+  { id: 'repairbay', col: 3, row: 6.4, kind: 'building' },
+  { id: 'wallturret', col: 3, row: 7.6, kind: 'building' },
+  { id: 'upg_wall_t2', col: 3, row: 8.7, kind: 'research' },
+
+  { id: 'emptower', col: 4, row: 0.0, kind: 'building' },
+  { id: 'upg_sensors', col: 4, row: 1.0, kind: 'research' },
+  { id: 'upg_sat_optics', col: 4, row: 2.0, kind: 'research' },
+  { id: 'recon_sweep', col: 4, row: 3.0, kind: 'power' },
+  { id: 'sam', col: 4, row: 4.0, kind: 'building' },
+  { id: 'upg_harv_boost', col: 4, row: 5.0, kind: 'research' },
+  { id: 'hive', col: 4, row: 6.0, kind: 'building' },
+  { id: 'upg_armor_hp', col: 4, row: 7.0, kind: 'research' },
+  { id: 'tech', col: 4, row: 8.0, kind: 'building' },
+  { id: 'launchpad', col: 4, row: 9.0, kind: 'building' },
+  { id: 'upg_edict_overdrive', col: 4, row: 10.0, kind: 'research' },
+  { id: 'upg_edict_silent_grid', col: 4, row: 11.0, kind: 'research' },
+
+  { id: 'emp_shockwave', col: 5, row: 0.0, kind: 'power' },
+  { id: 'upg_ai_telemetry', col: 5, row: 1.5, kind: 'research' },
+  { id: 'helipad', col: 5, row: 2.7, kind: 'building' },
+  { id: 'obelisk', col: 5, row: 3.8, kind: 'building' },
+  { id: 'upg_voltaic_ammo', col: 5, row: 4.9, kind: 'research' },
+  { id: 'upg_swarm_ai', col: 5, row: 6.0, kind: 'research' },
+  { id: 'upg_power_grid', col: 5, row: 7.1, kind: 'research' },
+  { id: 'superweapon', col: 5, row: 8.1, kind: 'building' },
+  { id: 'upg_wall_t3', col: 5, row: 9.2, kind: 'research' },
+  { id: 'upg_edict_scorched', col: 5, row: 10.3, kind: 'research' },
+
+  { id: 'catalyst_strike', col: 6, row: 8.2, kind: 'power' },
+];
+
+export interface TechTreeUnlock {
+  readonly id: string;
+  readonly kind: 'unit' | 'building';
+  /** True when the definition lists more than one prerequisite (rendered with a `+`). */
+  readonly needsMore: boolean;
+}
+
+/**
+ * Unlock chips for each tech tree node, read from the `prereq` of the unit and
+ * building definitions. A definition that is not a node of its own is listed
+ * under its last prerequisite, so each chip appears once and every chip's
+ * definition names that node as a prerequisite.
+ */
+export function getTechTreeUnlocks(nodeIds: ReadonlySet<string>): Map<string, TechTreeUnlock[]> {
+  const out = new Map<string, TechTreeUnlock[]>();
+  const defs: Array<[string, 'unit' | 'building', readonly string[]]> = [
+    ...Object.entries(UNITS).map(([id, def]): [string, 'unit', readonly string[]] => [id, 'unit', def.prereq || []]),
+    ...Object.entries(BUILDINGS).map(([id, def]): [string, 'building', readonly string[]] => [
+      id,
+      'building',
+      def.prereq || [],
+    ]),
+  ];
+  for (const [id, kind, prereq] of defs) {
+    if (nodeIds.has(id) || prereq.length === 0) continue;
+    const anchor = prereq[prereq.length - 1];
+    if (!nodeIds.has(anchor)) continue;
+    let list = out.get(anchor);
+    if (!list) {
+      list = [];
+      out.set(anchor, list);
+    }
+    list.push({ id, kind, needsMore: prereq.length > 1 });
+  }
+  return out;
+}
+
 const DEFAULT_SLOT_FACTIONS: string[] = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'ironbloom'];
 
 const FACTION_BRIEF_META: Record<
@@ -3755,105 +3840,19 @@ export class DialogsController {
       techTitleEl.textContent = `${fShort} TECH TREE`;
     }
     const eras = getTechTreeEraHeaders(activeFaction);
-    const layoutRows = [
-      {
-        id: 'yard',
-        col: 0,
-        row: 3.6,
-        kind: 'building',
-        unlocks: [
-          getDefShort(BUILDINGS.geotap, activeFaction),
-          getDefShort(BUILDINGS.relay_pylon, activeFaction),
-          getDefShort(BUILDINGS.sleeper, activeFaction),
-        ],
-      },
+    const layoutRows = TECH_TREE_LAYOUT;
 
-      { id: 'power', col: 1, row: 1.4, kind: 'building' },
-      { id: 'refinery', col: 1, row: 5.2, kind: 'building' },
-      { id: 'wall', col: 1, row: 7.6, kind: 'building' },
-
-      {
-        id: 'droidbay',
-        col: 2,
-        row: 1.4,
-        kind: 'building',
-        unlocks: [getDefShort(UNITS.droid, activeFaction), getDefShort(UNITS.rocket, activeFaction)],
-      },
-      { id: 'silo', col: 2, row: 2.8, kind: 'building' },
-      { id: 'alloysilo', col: 2, row: 3.9, kind: 'building' },
-      { id: 'extractor', col: 2, row: 5.1, kind: 'building' },
-      {
-        id: 'factory',
-        col: 2,
-        row: 6.4,
-        kind: 'building',
-        unlocks: [
-          getDefShort(UNITS.harvester, activeFaction),
-          getDefShort(UNITS.mcv, activeFaction),
-          getDefShort(UNITS.scout, activeFaction),
-          getDefShort(UNITS.flamer, activeFaction),
-          getDefShort(UNITS.tank, activeFaction),
-          `+${getDefShort(UNITS.towrig, activeFaction)}`,
-          `+${getDefShort(UNITS.skimmer, activeFaction)}`,
-        ],
-      },
-
-      { id: 'turret', col: 3, row: 0.4, kind: 'building' },
-      { id: 'upg_rad_shield', col: 3, row: 1.5, kind: 'research' },
-      {
-        id: 'radar',
-        col: 3,
-        row: 2.7,
-        kind: 'building',
-        unlocks: [
-          getDefShort(UNITS.engineer, activeFaction),
-          `+${getDefShort(UNITS.swarmer, activeFaction)}`,
-          `+${getDefShort(UNITS.empwalker, activeFaction)}`,
-        ],
-      },
-      { id: 'repairbay', col: 3, row: 6.4, kind: 'building' },
-      { id: 'wallturret', col: 3, row: 7.6, kind: 'building' },
-      { id: 'upg_wall_t2', col: 3, row: 8.7, kind: 'research' },
-
-      { id: 'emptower', col: 4, row: 0.0, kind: 'building' },
-      { id: 'upg_sensors', col: 4, row: 1.0, kind: 'research' },
-      { id: 'upg_sat_optics', col: 4, row: 2.0, kind: 'research' },
-      { id: 'recon_sweep', col: 4, row: 3.0, kind: 'power' },
-      { id: 'sam', col: 4, row: 4.0, kind: 'building' },
-      { id: 'upg_harv_boost', col: 4, row: 5.0, kind: 'research' },
-      { id: 'hive', col: 4, row: 6.0, kind: 'building' },
-      { id: 'upg_armor_hp', col: 4, row: 7.0, kind: 'research' },
-      {
-        id: 'tech',
-        col: 4,
-        row: 8.0,
-        kind: 'building',
-        unlocks: [
-          `+${getDefShort(UNITS.purge, activeFaction)}`,
-          `+${getDefShort(UNITS.siege, activeFaction)}`,
-          `+${getDefShort(UNITS.railgun, activeFaction)}`,
-          `+${getDefShort(UNITS.leviathan, activeFaction)}`,
-          getDefShort(BUILDINGS.aegis_dome, activeFaction),
-          getDefShort(BUILDINGS.wonder, activeFaction),
-        ],
-      },
-      { id: 'launchpad', col: 4, row: 9.0, kind: 'building' },
-      { id: 'upg_edict_overdrive', col: 4, row: 10.0, kind: 'research' },
-      { id: 'upg_edict_silent_grid', col: 4, row: 11.0, kind: 'research' },
-
-      { id: 'emp_shockwave', col: 5, row: 0.0, kind: 'power' },
-      { id: 'upg_ai_telemetry', col: 5, row: 1.5, kind: 'research' },
-      { id: 'helipad', col: 5, row: 2.7, kind: 'building', unlocks: [getDefShort(UNITS.gunship, activeFaction)] },
-      { id: 'obelisk', col: 5, row: 3.8, kind: 'building' },
-      { id: 'upg_voltaic_ammo', col: 5, row: 4.9, kind: 'research' },
-      { id: 'upg_swarm_ai', col: 5, row: 6.0, kind: 'research' },
-      { id: 'upg_power_grid', col: 5, row: 7.1, kind: 'research' },
-      { id: 'superweapon', col: 5, row: 8.1, kind: 'building' },
-      { id: 'upg_wall_t3', col: 5, row: 9.2, kind: 'research' },
-      { id: 'upg_edict_scorched', col: 5, row: 10.3, kind: 'research' },
-
-      { id: 'catalyst_strike', col: 6, row: 8.2, kind: 'power' },
-    ];
+    const unlockMap = getTechTreeUnlocks(new Set(layoutRows.map((r) => r.id)));
+    const layoutWithUnlocks = layoutRows.map((r) => {
+      const ids = unlockMap.get(r.id);
+      if (!ids || ids.length === 0) return r;
+      const unlocks = ids.map((u) => {
+        const def = u.kind === 'unit' ? UNITS[u.id] : BUILDINGS[u.id];
+        const short = def ? getDefShort(def, activeFaction) : u.id.toUpperCase();
+        return u.needsMore ? `+${short}` : short;
+      });
+      return { ...r, unlocks };
+    });
 
     const colW = 204;
     const colGap = 44;
@@ -3902,7 +3901,7 @@ export class DialogsController {
           ? (RESEARCH as Record<string, TechEntityDef>)[id]
           : (POWERS as Record<string, TechEntityDef>)[id];
 
-    for (const spec of layoutRows) {
+    for (const spec of layoutWithUnlocks) {
       const def = getDef(spec.kind, spec.id);
       if (!def) continue;
       const x = padX + spec.col * (colW + colGap);

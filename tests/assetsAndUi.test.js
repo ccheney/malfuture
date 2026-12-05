@@ -3124,3 +3124,32 @@ test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preser
   // Reconciled doctrine IDs between WAVE2_DOCTRINES and strategySystem DOCTRINES
   assert.deepEqual(Object.keys(WAVE2_DOCTRINES).sort(), Object.keys(DOCTRINES).sort());
 });
+
+test('Tech tree unlock chips come from the definitions: every chip lists its node as a prerequisite (#125)', async () => {
+  const { TECH_TREE_LAYOUT, getTechTreeUnlocks } = await import('../src/ui/dialogs.js');
+  const nodeIds = new Set(TECH_TREE_LAYOUT.map((n) => n.id));
+  const unlocks = getTechTreeUnlocks(nodeIds);
+  const seen = new Set();
+  for (const [nodeId, chips] of unlocks) {
+    assert.ok(nodeIds.has(nodeId), `${nodeId} is a tree node`);
+    for (const chip of chips) {
+      const def = chip.kind === 'unit' ? UNITS[chip.id] : BUILDINGS[chip.id];
+      assert.ok(def, `${chip.id} has a definition`);
+      assert.ok(def.prereq.includes(nodeId), `${chip.id} lists ${nodeId} as a prerequisite`);
+      assert.equal(chip.needsMore, def.prereq.length > 1, `${chip.id} needsMore`);
+      assert.ok(!nodeIds.has(chip.id), `${chip.id} is not also a node`);
+      assert.ok(!seen.has(chip.id), `${chip.id} appears once`);
+      seen.add(chip.id);
+    }
+  }
+  const ids = (node) => (unlocks.get(node) || []).map((c) => c.id).sort();
+  // The yard unlocks none of geotap / relay_pylon / sleeper; they sit under refinery, power and radar.
+  assert.deepEqual(ids('yard'), ['wallgate']);
+  assert.deepEqual(ids('refinery'), ['geotap']);
+  assert.deepEqual(ids('power'), ['relay_pylon']);
+  assert.ok(ids('radar').includes('sleeper'));
+  assert.deepEqual(ids('droidbay'), ['droid', 'rocket']);
+  assert.deepEqual(ids('helipad'), ['gunship']);
+  // Every unit is reachable from some node.
+  for (const id of Object.keys(UNITS)) assert.ok(seen.has(id), `${id} has a chip`);
+});
