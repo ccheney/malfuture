@@ -737,13 +737,41 @@ export class P2PRoom {
 
   /**
    * Broadcast an application message to all connected peers (optionally excluding one).
+   * Serializes the frame once across all recipients.
    */
   broadcast(msg: unknown, excludePeerId: string | null = null): number {
+    let serialized: string | null = null;
     let sent = 0;
     for (const [peerId, peer] of this._peers) {
       if (peerId === excludePeerId) continue;
       if (peer.open && peer.dc && peer.dc.readyState === 'open') {
-        if (this._sendFrame(peer, { __p2p: 'app', payload: msg })) {
+        if (serialized === null) {
+          try {
+            serialized = JSON.stringify({ __p2p: 'app', payload: msg });
+          } catch (err) {
+            this._emitError(err);
+            return 0;
+          }
+        }
+        if (this._sendFrame(peer, serialized)) {
+          sent++;
+        }
+      }
+    }
+    return sent;
+  }
+
+  /**
+   * Broadcast a pre-serialized `{ __p2p: 'app', payload: ... }` frame string to all connected
+   * peers without re-serializing per peer.
+   */
+  broadcastSerialized(serializedFrame: string, excludePeerId: string | null = null): number {
+    if (typeof serializedFrame !== 'string') return 0;
+    let sent = 0;
+    for (const [peerId, peer] of this._peers) {
+      if (peerId === excludePeerId) continue;
+      if (peer.open && peer.dc && peer.dc.readyState === 'open') {
+        if (this._sendFrame(peer, serializedFrame)) {
           sent++;
         }
       }
@@ -1863,14 +1891,18 @@ export class P2PRoom {
     }
   }
 
-  _sendFrame(peer: PeerRecord | null | undefined, obj: unknown): boolean {
+  _sendFrame(peer: PeerRecord | null | undefined, objOrSerialized: unknown): boolean {
     if (!peer?.dc || peer.dc.readyState !== 'open') return false;
     let serialized: string;
-    try {
-      serialized = JSON.stringify(obj);
-    } catch (err) {
-      this._emitError(err);
-      return false;
+    if (typeof objOrSerialized === 'string') {
+      serialized = objOrSerialized;
+    } else {
+      try {
+        serialized = JSON.stringify(objOrSerialized);
+      } catch (err) {
+        this._emitError(err);
+        return false;
+      }
     }
 
     if (serialized.length <= CHUNK_THRESHOLD_CHARS) {

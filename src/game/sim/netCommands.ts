@@ -4,9 +4,365 @@
 
 import { clamp, lerp, lerpAngle } from '../../engine/math.js';
 import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, UNITS } from '../config.js';
-import { MAPGEN_VERSION, type NetCommandName, type NetSnapshot } from '../types.js';
+import { MAPGEN_VERSION, type NetCommandName, type NetSnapshot, type NetTeamSnapshot } from '../types.js';
 import type { SimBuildingState, SimNetEvent, Simulation } from '../simulation.js';
 import { serializeWaypoints } from './commands.js';
+
+export interface NetDeltaSnapshot extends NetSnapshot {
+  delta?: boolean;
+  baseNetSeq?: number;
+  removedUnits?: number[];
+  removedBuildings?: number[];
+  removedSwarms?: number[];
+  removedRepairDrones?: number[];
+  removedUnitRepairDrones?: number[];
+  removedScrapFields?: number[];
+}
+
+export interface BufferedNetSnapshot {
+  snap: NetSnapshot;
+  arrivalMs: number;
+  simTime: number;
+  serverTime: number;
+  netSeq: number;
+}
+
+export interface NetBuildingInterpFields {
+  _netTurretYaw?: number;
+  _netGateOpen?: number;
+  _netCatchCarriageY?: number;
+  _netCatchArmClose?: number;
+}
+
+interface SimNetInterpState {
+  smoothingActive: boolean;
+  targetTime: number;
+  hasTargetTime: boolean;
+}
+
+const simNetInterpMap = new WeakMap<Simulation, SimNetInterpState>();
+
+export function getSimNetInterpState(sim: Simulation): SimNetInterpState {
+  let state = simNetInterpMap.get(sim);
+  if (!state) {
+    state = { smoothingActive: false, targetTime: 0, hasTargetTime: false };
+    simNetInterpMap.set(sim, state);
+  }
+  return state;
+}
+
+interface SnapshotEntityIndex {
+  units: Map<number, unknown[]>;
+  buildings: Map<number, unknown[]>;
+  activeSwarms: Map<number, unknown[]>;
+  repairDrones: Map<number, unknown[]>;
+  unitRepairDrones: Map<number, unknown[]>;
+}
+
+const snapshotIndexCache = new WeakMap<NetSnapshot, SnapshotEntityIndex>();
+
+function indexRowsById(rows: unknown[][] | undefined): Map<number, unknown[]> {
+  const map = new Map<number, unknown[]>();
+  if (!Array.isArray(rows)) return map;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (Array.isArray(row) && typeof row[0] === 'number' && !Array.isArray(row[1])) {
+      map.set(row[0], row);
+    }
+  }
+  return map;
+}
+
+function getSnapshotIndex(snap: NetSnapshot): SnapshotEntityIndex {
+  let idx = snapshotIndexCache.get(snap);
+  if (!idx) {
+    idx = {
+      units: indexRowsById(snap.units),
+      buildings: indexRowsById(snap.buildings),
+      activeSwarms: indexRowsById(snap.activeSwarms),
+      repairDrones: indexRowsById(snap.repairDrones),
+      unitRepairDrones: indexRowsById(snap.unitRepairDrones),
+    };
+    snapshotIndexCache.set(snap, idx);
+  }
+  return idx;
+}
+
+export function deepEqualJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a == null || b == null) return a === b;
+  if (typeof a !== typeof b) return false;
+  if (typeof a !== 'object') return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!deepEqualJson(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA);
+  const keysB = Object.keys(objB);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i++) {
+    const k = keysA[i];
+    if (!Object.prototype.hasOwnProperty.call(objB, k)) return false;
+    if (!deepEqualJson(objA[k], objB[k])) return false;
+  }
+  return true;
+}
+
+function diffEntityRows(
+  rows: unknown[][],
+  baseRows: unknown[][] | undefined
+): { entries: unknown[][]; removed: number[] } {
+  const baseById = new Map<number, unknown[]>();
+  if (Array.isArray(baseRows)) {
+    for (let i = 0; i < baseRows.length; i++) {
+      const brow = baseRows[i];
+      if (Array.isArray(brow) && typeof brow[0] === 'number') {
+        baseById.set(brow[0], brow);
+      }
+    }
+  }
+  const seenIds = new Set<number>();
+  const entries: unknown[][] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const id = row[0] as number;
+    seenIds.add(id);
+    const base = baseById.get(id);
+    if (!base) {
+      entries.push(row);
+      continue;
+    }
+    const patch: unknown[] = [];
+    const maxLen = Math.max(row.length, base.length);
+    for (let col = 1; col < maxLen; col++) {
+      const curVal = row[col];
+      const baseVal = base[col];
+      const equal =
+        typeof curVal === 'object' || typeof baseVal === 'object' ? deepEqualJson(curVal, baseVal) : curVal === baseVal;
+      if (!equal) {
+        patch.push(col, curVal);
+      }
+    }
+    if (patch.length > 0) {
+      entries.push([id, patch]);
+    }
+  }
+
+  const removed: number[] = [];
+  for (const baseId of baseById.keys()) {
+    if (!seenIds.has(baseId)) {
+      removed.push(baseId);
+    }
+  }
+  return { entries, removed };
+}
+
+function diffTeams(teams: NetTeamSnapshot[], baseTeams: NetTeamSnapshot[] | undefined): NetTeamSnapshot[] {
+  const out: NetTeamSnapshot[] = [];
+  for (let i = 0; i < teams.length; i++) {
+    const t = teams[i];
+    const bt = baseTeams?.[i];
+    if (!bt) {
+      out.push(t);
+      continue;
+    }
+    const patch: Record<string, unknown> = {};
+    let changed = false;
+
+    const scalarKeys: Array<keyof NetTeamSnapshot> = [
+      'faction',
+      'colorIndex',
+      'allianceTeam',
+      'isHuman',
+      'defeated',
+      'surrendered',
+      'credits',
+      'alloy',
+      'alloyIncome',
+      'alloyDrain',
+      'vtxRelayIncome',
+      'storageCap',
+      'alloyStorageCap',
+      'powerProduced',
+      'powerConsumed',
+      'lowPower',
+      'readyBuilding',
+    ];
+    for (let k = 0; k < scalarKeys.length; k++) {
+      const key = scalarKeys[k];
+      if (t[key] !== bt[key]) {
+        patch[key] = t[key];
+        changed = true;
+      }
+    }
+    if (!deepEqualJson(t.research, bt.research)) {
+      patch.research = t.research;
+      changed = true;
+    }
+    const queuePatch: Record<string, unknown> = {};
+    let queuesChanged = false;
+    const queueKeys: Array<keyof NetTeamSnapshot['queues']> = ['building', 'droid', 'vehicle', 'research'];
+    for (let k = 0; k < queueKeys.length; k++) {
+      const qk = queueKeys[k];
+      if (!deepEqualJson(t.queues[qk], bt.queues?.[qk])) {
+        queuePatch[qk] = t.queues[qk];
+        queuesChanged = true;
+      }
+    }
+    if (queuesChanged) {
+      patch.queues = queuePatch;
+      changed = true;
+    }
+    if (!deepEqualJson(t.powerCooldowns, bt.powerCooldowns)) {
+      patch.powerCooldowns = t.powerCooldowns;
+      changed = true;
+    }
+    if (!deepEqualJson(t.stats, bt.stats)) {
+      const statsPatch: Record<string, unknown> = {};
+      const sObj = t.stats || {};
+      const bStats = bt.stats || {};
+      for (const sk of Object.keys(sObj)) {
+        if (!deepEqualJson(sObj[sk], bStats[sk])) {
+          statsPatch[sk] = sObj[sk];
+        }
+      }
+      patch.stats = statsPatch;
+      changed = true;
+    }
+
+    if (changed) {
+      patch.id = t.id;
+      out.push(patch as unknown as NetTeamSnapshot);
+    } else {
+      out.push(null as unknown as NetTeamSnapshot);
+    }
+  }
+  return out;
+}
+
+function reconstructEntityRows(
+  baseRows: unknown[][] | undefined,
+  deltaRows: unknown[][] | undefined,
+  removedIds: number[] | undefined
+): unknown[][] {
+  const byId = new Map<number, unknown[]>();
+  if (Array.isArray(baseRows)) {
+    for (let i = 0; i < baseRows.length; i++) {
+      const r = baseRows[i];
+      if (Array.isArray(r) && typeof r[0] === 'number') {
+        byId.set(r[0], r);
+      }
+    }
+  }
+  if (Array.isArray(removedIds)) {
+    for (let i = 0; i < removedIds.length; i++) {
+      byId.delete(removedIds[i]);
+    }
+  }
+  if (Array.isArray(deltaRows)) {
+    for (let i = 0; i < deltaRows.length; i++) {
+      const entry = deltaRows[i];
+      if (!Array.isArray(entry) || typeof entry[0] !== 'number') continue;
+      const id = entry[0];
+      if (Array.isArray(entry[1])) {
+        const base = byId.get(id);
+        if (!base) continue;
+        const nextRow = base.slice();
+        const patch = entry[1] as unknown[];
+        for (let p = 0; p + 1 < patch.length; p += 2) {
+          nextRow[patch[p] as number] = patch[p + 1];
+        }
+        byId.set(id, nextRow);
+      } else {
+        byId.set(id, entry);
+      }
+    }
+  }
+  return Array.from(byId.values());
+}
+
+/**
+ * Reconstruct a complete `NetSnapshot` from an acknowledged baseline keyframe/full snapshot
+ * and an incoming `NetDeltaSnapshot` without mutating either input.
+ */
+export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: NetDeltaSnapshot): NetSnapshot {
+  if (!deltaSnap || !deltaSnap.delta) return deltaSnap;
+  const baseTeams = Array.isArray(baseSnap.teams) ? baseSnap.teams : [];
+  const deltaTeams = Array.isArray(deltaSnap.teams) ? deltaSnap.teams : [];
+  const teamCount = Math.max(baseTeams.length, deltaTeams.length);
+  const teams: NetTeamSnapshot[] = [];
+  for (let i = 0; i < teamCount; i++) {
+    const bt = baseTeams[i];
+    const dt = deltaTeams[i] as
+      | (Partial<NetTeamSnapshot> & { queues?: Partial<NetTeamSnapshot['queues']> })
+      | null
+      | undefined;
+    if (!dt) {
+      if (bt) teams.push(bt);
+    } else if (!bt) {
+      teams.push(dt as NetTeamSnapshot);
+    } else {
+      teams.push({
+        ...bt,
+        ...dt,
+        queues: dt.queues
+          ? {
+              building: dt.queues.building ?? bt.queues.building,
+              droid: dt.queues.droid ?? bt.queues.droid,
+              vehicle: dt.queues.vehicle ?? bt.queues.vehicle,
+              research: dt.queues.research ?? bt.queues.research,
+            }
+          : bt.queues,
+        stats: dt.stats ? { ...bt.stats, ...dt.stats } : bt.stats,
+      });
+    }
+  }
+
+  return {
+    mapgenVersion: deltaSnap.mapgenVersion ?? baseSnap.mapgenVersion,
+    netSeq: deltaSnap.netSeq,
+    serverTime: deltaSnap.serverTime,
+    eventSeq: deltaSnap.eventSeq,
+    tick: deltaSnap.tick,
+    time: deltaSnap.time,
+    winner: deltaSnap.winner !== undefined ? deltaSnap.winner : baseSnap.winner,
+    gameOver: deltaSnap.gameOver !== undefined ? deltaSnap.gameOver : baseSnap.gameOver,
+    teams,
+    units: reconstructEntityRows(baseSnap.units, deltaSnap.units, deltaSnap.removedUnits),
+    buildings: reconstructEntityRows(baseSnap.buildings, deltaSnap.buildings, deltaSnap.removedBuildings),
+    activeSwarms: reconstructEntityRows(baseSnap.activeSwarms, deltaSnap.activeSwarms, deltaSnap.removedSwarms),
+    repairDrones: reconstructEntityRows(baseSnap.repairDrones, deltaSnap.repairDrones, deltaSnap.removedRepairDrones),
+    unitRepairDrones: reconstructEntityRows(
+      baseSnap.unitRepairDrones,
+      deltaSnap.unitRepairDrones,
+      deltaSnap.removedUnitRepairDrones
+    ),
+    salvageNodes: reconstructEntityRows(baseSnap.salvageNodes, deltaSnap.salvageNodes, undefined),
+    scrapFields: reconstructEntityRows(baseSnap.scrapFields, deltaSnap.scrapFields, deltaSnap.removedScrapFields),
+    orbitalSats: deltaSnap.orbitalSats !== undefined ? deltaSnap.orbitalSats : baseSnap.orbitalSats,
+    orbitalSat: deltaSnap.orbitalSat !== undefined ? deltaSnap.orbitalSat : baseSnap.orbitalSat,
+    reconZones: deltaSnap.reconZones !== undefined ? deltaSnap.reconZones : baseSnap.reconZones,
+    dayNight: deltaSnap.dayNight !== undefined ? deltaSnap.dayNight : baseSnap.dayNight,
+    weather: deltaSnap.weather !== undefined ? deltaSnap.weather : baseSnap.weather,
+    mutators: deltaSnap.mutators !== undefined ? deltaSnap.mutators : baseSnap.mutators,
+    victoryReason: deltaSnap.victoryReason !== undefined ? deltaSnap.victoryReason : baseSnap.victoryReason,
+    relics: deltaSnap.relics !== undefined ? deltaSnap.relics : baseSnap.relics,
+    caches: deltaSnap.caches !== undefined ? deltaSnap.caches : baseSnap.caches,
+    worldMechanics: deltaSnap.worldMechanics !== undefined ? deltaSnap.worldMechanics : baseSnap.worldMechanics,
+    disasters: deltaSnap.disasters !== undefined ? deltaSnap.disasters : baseSnap.disasters,
+    sleepers: deltaSnap.sleepers !== undefined ? deltaSnap.sleepers : baseSnap.sleepers,
+    hazards: deltaSnap.hazards !== undefined ? deltaSnap.hazards : baseSnap.hazards,
+    strategy: deltaSnap.strategy !== undefined ? deltaSnap.strategy : baseSnap.strategy,
+    events: deltaSnap.events || [],
+  };
+}
 
 export const netCommandsMethods = {
   executeNetCommand(
@@ -481,7 +837,8 @@ export const netCommandsMethods = {
     }
   },
 
-  packNetSnapshot(this: Simulation, lastEventSeq = 0): NetSnapshot {
+  packNetSnapshot(this: Simulation, lastEventSeq: number | boolean = 0, baseline?: NetSnapshot | null): NetSnapshot {
+    const minEventSeq = typeof lastEventSeq === 'number' && Number.isFinite(lastEventSeq) ? lastEventSeq : 0;
     const r1 = (n: number | undefined): number => Math.round((n || 0) * 10) / 10;
     const r2 = (n: number | undefined): number => Math.round((n || 0) * 100) / 100;
 
@@ -816,11 +1173,12 @@ export const netCommandsMethods = {
     const events: SimNetEvent[] = [];
     for (let i = 0; i < this._netEvents.length; i++) {
       const ev = this._netEvents[i];
-      if ((ev.seq ?? 0) > lastEventSeq) events.push(ev);
+      if ((ev.seq ?? 0) > minEventSeq) events.push(ev);
     }
 
-    return {
-      mapgenVersion: this.map?.mapgenVersion ?? MAPGEN_VERSION,
+    const mapgenVersion = this.map?.mapgenVersion ?? MAPGEN_VERSION;
+    const fullSnap: NetSnapshot = {
+      mapgenVersion,
       eventSeq: this._netEventSeq,
       tick: this.tick,
       time: r2(this.time),
@@ -857,11 +1215,124 @@ export const netCommandsMethods = {
       strategy: this.strategy?.packNet?.() || null,
       events,
     };
+
+    const validBaseline =
+      baseline &&
+      typeof baseline === 'object' &&
+      !(baseline as NetDeltaSnapshot).delta &&
+      baseline.mapgenVersion === mapgenVersion;
+    if (!validBaseline) {
+      return fullSnap;
+    }
+
+    const unitDiff = diffEntityRows(units, baseline.units);
+    const bldDiff = diffEntityRows(buildings, baseline.buildings);
+    const swarmDiff = diffEntityRows(activeSwarms, baseline.activeSwarms);
+    const rdDiff = diffEntityRows(repairDrones, baseline.repairDrones);
+    const urdDiff = diffEntityRows(unitRepairDrones, baseline.unitRepairDrones);
+    const salvageDiff = diffEntityRows(salvageNodes, baseline.salvageNodes);
+    const scrapDiff = diffEntityRows(scrapFields, baseline.scrapFields);
+
+    const deltaSnap: NetDeltaSnapshot = {
+      mapgenVersion,
+      delta: true,
+      baseNetSeq: baseline.netSeq ?? 0,
+      eventSeq: fullSnap.eventSeq,
+      tick: fullSnap.tick,
+      time: fullSnap.time,
+      winner: fullSnap.winner,
+      gameOver: fullSnap.gameOver,
+      teams: diffTeams(teams, baseline.teams),
+      units: unitDiff.entries,
+      buildings: bldDiff.entries,
+      activeSwarms: swarmDiff.entries,
+      repairDrones: rdDiff.entries,
+      unitRepairDrones: urdDiff.entries,
+      salvageNodes: salvageDiff.entries,
+      scrapFields: scrapDiff.entries,
+      events,
+    };
+
+    if (unitDiff.removed.length > 0) deltaSnap.removedUnits = unitDiff.removed;
+    if (bldDiff.removed.length > 0) deltaSnap.removedBuildings = bldDiff.removed;
+    if (swarmDiff.removed.length > 0) deltaSnap.removedSwarms = swarmDiff.removed;
+    if (rdDiff.removed.length > 0) deltaSnap.removedRepairDrones = rdDiff.removed;
+    if (urdDiff.removed.length > 0) deltaSnap.removedUnitRepairDrones = urdDiff.removed;
+    if (scrapDiff.removed.length > 0) deltaSnap.removedScrapFields = scrapDiff.removed;
+
+    if (!deepEqualJson(orbitalSats, baseline.orbitalSats)) deltaSnap.orbitalSats = orbitalSats;
+    if (!deepEqualJson(orbitalSat, baseline.orbitalSat)) deltaSnap.orbitalSat = orbitalSat;
+    if (!deepEqualJson(reconZones, baseline.reconZones)) deltaSnap.reconZones = reconZones;
+    if (!deepEqualJson(fullSnap.dayNight, baseline.dayNight)) deltaSnap.dayNight = fullSnap.dayNight;
+    if (!deepEqualJson(fullSnap.weather, baseline.weather)) deltaSnap.weather = fullSnap.weather;
+    if (!deepEqualJson(fullSnap.mutators, baseline.mutators)) deltaSnap.mutators = fullSnap.mutators;
+    if (fullSnap.victoryReason !== baseline.victoryReason) deltaSnap.victoryReason = fullSnap.victoryReason;
+    if (!deepEqualJson(fullSnap.relics, baseline.relics)) deltaSnap.relics = fullSnap.relics;
+    if (!deepEqualJson(fullSnap.caches, baseline.caches)) deltaSnap.caches = fullSnap.caches;
+    if (!deepEqualJson(fullSnap.worldMechanics, baseline.worldMechanics)) {
+      deltaSnap.worldMechanics = fullSnap.worldMechanics;
+    }
+    if (!deepEqualJson(fullSnap.disasters, baseline.disasters)) deltaSnap.disasters = fullSnap.disasters;
+    if (!deepEqualJson(fullSnap.sleepers, baseline.sleepers)) deltaSnap.sleepers = fullSnap.sleepers;
+    if (!deepEqualJson(fullSnap.hazards, baseline.hazards)) deltaSnap.hazards = fullSnap.hazards;
+    if (!deepEqualJson(fullSnap.strategy, baseline.strategy)) deltaSnap.strategy = fullSnap.strategy;
+
+    return deltaSnap;
   },
 
-  stepNetClient(this: Simulation, dt = SIM_DT): void {
+  stepNetClient(this: Simulation, dt = SIM_DT, snapshotBuffer?: readonly BufferedNetSnapshot[]): void {
     const stepDt = typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : SIM_DT;
-    const alpha = Math.min(1.0, stepDt * 14.0);
+    const interpState = getSimNetInterpState(this);
+    interpState.smoothingActive = true;
+
+    let idx0: SnapshotEntityIndex | null = null;
+    let idx1: SnapshotEntityIndex | null = null;
+    let bufferFrac = 1;
+    let hasJitterPair = false;
+
+    if (Array.isArray(snapshotBuffer) && snapshotBuffer.length >= 2) {
+      const oldest = snapshotBuffer[0];
+      const latest = snapshotBuffer[snapshotBuffer.length - 1];
+      if (latest.simTime > oldest.simTime) {
+        const prevLatest = snapshotBuffer[snapshotBuffer.length - 2];
+        const snapSpan = clamp(latest.simTime - prevLatest.simTime, 0.04, 0.16);
+        const playoutLead = Math.min(snapSpan, latest.simTime - oldest.simTime);
+        const idealTime = latest.simTime - playoutLead;
+        const err = idealTime - this.time;
+        if (Math.abs(err) > 0.5 || this.time < oldest.simTime || this.time > latest.simTime) {
+          this.time = clamp(idealTime, oldest.simTime, latest.simTime);
+        } else {
+          const rate = clamp(1.0 + err * 4.0, 0.75, 1.35);
+          this.time = clamp(this.time + stepDt * rate, oldest.simTime, latest.simTime);
+        }
+      } else {
+        this.time = latest.simTime;
+      }
+
+      let s0 = snapshotBuffer[0];
+      let s1 = snapshotBuffer[1];
+      for (let i = 0; i < snapshotBuffer.length - 1; i++) {
+        const a = snapshotBuffer[i];
+        const b = snapshotBuffer[i + 1];
+        s0 = a;
+        s1 = b;
+        if (this.time <= b.simTime) break;
+      }
+      const span = s1.simTime - s0.simTime;
+      bufferFrac = span > 1e-6 ? clamp((this.time - s0.simTime) / span, 0, 1) : 1;
+      idx0 = getSnapshotIndex(s0.snap);
+      idx1 = getSnapshotIndex(s1.snap);
+      hasJitterPair = true;
+    } else if (interpState.hasTargetTime) {
+      const diff = interpState.targetTime - this.time;
+      if (Math.abs(diff) > 0.5) {
+        this.time = interpState.targetTime;
+      } else if (diff > 0) {
+        this.time = Math.min(interpState.targetTime, this.time + stepDt);
+      }
+    }
+
+    const alpha = Math.min(1.0, stepDt * (hasJitterPair ? 24.0 : 14.0));
 
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
@@ -869,6 +1340,37 @@ export const netCommandsMethods = {
       u.prevX = u.x;
       u.prevZ = u.z;
       u.prevYaw = u.yaw;
+      if (hasJitterPair && idx0 && idx1) {
+        const r0 = idx0.units.get(u.id);
+        const r1 = idx1.units.get(u.id);
+        if (r0 && r1) {
+          const x0 = r0[3] as number;
+          const y0 = r0[4] as number;
+          const z0 = r0[5] as number;
+          const yaw0 = r0[6] as number;
+          const tyaw0 = (r0[12] as number | undefined) ?? yaw0;
+          const x1 = r1[3] as number;
+          const y1 = r1[4] as number;
+          const z1 = r1[5] as number;
+          const yaw1 = r1[6] as number;
+          const tyaw1 = (r1[12] as number | undefined) ?? yaw1;
+          const jdx = x1 - x0;
+          const jdz = z1 - z0;
+          if (jdx * jdx + jdz * jdz > 100) {
+            u._netX = x1;
+            u._netY = y1;
+            u._netZ = z1;
+            u._netYaw = yaw1;
+            u._netTurretYaw = tyaw1;
+          } else {
+            u._netX = lerp(x0, x1, bufferFrac);
+            u._netY = lerp(y0, y1, bufferFrac);
+            u._netZ = lerp(z0, z1, bufferFrac);
+            u._netYaw = lerpAngle(yaw0, yaw1, bufferFrac);
+            u._netTurretYaw = lerpAngle(tyaw0, tyaw1, bufferFrac);
+          }
+        }
+      }
       if (u._netX !== undefined && Number.isFinite(u._netX) && u._netZ !== undefined && Number.isFinite(u._netZ)) {
         const dx = u._netX - u.x;
         const dz = u._netZ - u.z;
@@ -889,10 +1391,42 @@ export const netCommandsMethods = {
     }
 
     for (let i = 0; i < this.buildings.length; i++) {
-      const b = this.buildings[i];
+      const b = this.buildings[i] as (SimBuildingState & NetBuildingInterpFields) | undefined;
       if (!b) continue;
       b.animPhase = (b.animPhase || 0) + stepDt;
       b.hitFlash = Math.max(0, (b.hitFlash || 0) - stepDt * 6);
+      if (hasJitterPair && idx0 && idx1) {
+        const r0 = idx0.buildings.get(b.id);
+        const r1 = idx1.buildings.get(b.id);
+        if (r0 && r1) {
+          const ty0 = (r0[8] as number | undefined) ?? 0;
+          const ty1 = (r1[8] as number | undefined) ?? 0;
+          b._netTurretYaw = lerpAngle(ty0, ty1, bufferFrac);
+          const go0 = (r0[17] as number | undefined) ?? 0;
+          const go1 = (r1[17] as number | undefined) ?? 0;
+          b._netGateOpen = lerp(go0, go1, bufferFrac);
+          if (b.type === 'launchpad') {
+            if (typeof r0[29] === 'number' && typeof r1[29] === 'number') {
+              b._netCatchCarriageY = lerp(r0[29], r1[29], bufferFrac);
+            }
+            if (typeof r0[30] === 'number' && typeof r1[30] === 'number') {
+              b._netCatchArmClose = lerp(r0[30], r1[30], bufferFrac);
+            }
+          }
+        }
+      }
+      if (b._netTurretYaw !== undefined && Number.isFinite(b._netTurretYaw)) {
+        b.turretYaw = lerpAngle(b.turretYaw ?? b._netTurretYaw, b._netTurretYaw, alpha);
+      }
+      if (b._netGateOpen !== undefined && Number.isFinite(b._netGateOpen)) {
+        b.gateOpen = lerp(b.gateOpen ?? b._netGateOpen, b._netGateOpen, alpha);
+      }
+      if (b._netCatchCarriageY !== undefined && Number.isFinite(b._netCatchCarriageY)) {
+        b.catchCarriageY = lerp(b.catchCarriageY ?? b._netCatchCarriageY, b._netCatchCarriageY, alpha);
+      }
+      if (b._netCatchArmClose !== undefined && Number.isFinite(b._netCatchArmClose)) {
+        b.catchArmClose = lerp(b.catchArmClose ?? b._netCatchArmClose, b._netCatchArmClose, alpha);
+      }
     }
 
     for (let i = 0; i < this.activeSwarms.length; i++) {
@@ -902,6 +1436,15 @@ export const netCommandsMethods = {
       s.prevY = s.y;
       s.prevZ = s.z;
       s.timer = (s.timer || 0) + stepDt;
+      if (hasJitterPair && idx0 && idx1) {
+        const r0 = idx0.activeSwarms.get(s.id);
+        const r1 = idx1.activeSwarms.get(s.id);
+        if (r0 && r1) {
+          s._netX = lerp(r0[3] as number, r1[3] as number, bufferFrac);
+          s._netY = lerp(r0[4] as number, r1[4] as number, bufferFrac);
+          s._netZ = lerp(r0[5] as number, r1[5] as number, bufferFrac);
+        }
+      }
       if (s._netX !== undefined && Number.isFinite(s._netX) && s._netZ !== undefined && Number.isFinite(s._netZ)) {
         s.x = lerp(s.x, s._netX, alpha);
         s.y = lerp(s.y, s._netY ?? s.y, alpha);
@@ -916,6 +1459,16 @@ export const netCommandsMethods = {
       d.prevY = d.y;
       d.prevZ = d.z;
       d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
+      if (hasJitterPair && idx0 && idx1) {
+        const r0 = idx0.repairDrones.get(d.id);
+        const r1 = idx1.repairDrones.get(d.id);
+        if (r0 && r1) {
+          d._netX = lerp(r0[3] as number, r1[3] as number, bufferFrac);
+          d._netY = lerp(r0[4] as number, r1[4] as number, bufferFrac);
+          d._netZ = lerp(r0[5] as number, r1[5] as number, bufferFrac);
+          d._netYaw = lerpAngle((r0[6] as number | undefined) ?? 0, (r1[6] as number | undefined) ?? 0, bufferFrac);
+        }
+      }
       if (d._netX !== undefined && Number.isFinite(d._netX) && d._netZ !== undefined && Number.isFinite(d._netZ)) {
         d.x = lerp(d.x, d._netX, alpha);
         d.y = lerp(d.y, d._netY ?? d.y, alpha);
@@ -931,6 +1484,16 @@ export const netCommandsMethods = {
       d.prevY = d.y;
       d.prevZ = d.z;
       d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
+      if (hasJitterPair && idx0 && idx1) {
+        const r0 = idx0.unitRepairDrones.get(d.id);
+        const r1 = idx1.unitRepairDrones.get(d.id);
+        if (r0 && r1) {
+          d._netX = lerp(r0[5] as number, r1[5] as number, bufferFrac);
+          d._netY = lerp(r0[6] as number, r1[6] as number, bufferFrac);
+          d._netZ = lerp(r0[7] as number, r1[7] as number, bufferFrac);
+          d._netYaw = lerpAngle((r0[8] as number | undefined) ?? 0, (r1[8] as number | undefined) ?? 0, bufferFrac);
+        }
+      }
       if (d._netX !== undefined && Number.isFinite(d._netX) && d._netZ !== undefined && Number.isFinite(d._netZ)) {
         d.x = lerp(d.x, d._netX, alpha);
         d.y = lerp(d.y, d._netY ?? d.y, alpha);
