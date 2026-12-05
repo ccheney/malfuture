@@ -344,8 +344,237 @@ export const TEAM_COLORS: TeamColor[] = [
   },
 ];
 
-export function getTeamColor(index = 0): TeamColor {
-  const n = TEAM_COLORS.length;
+export type ColorblindMode = 'normal' | 'deuteranopia' | 'protanopia' | 'tritanopia' | 'high_contrast';
+
+export const COLORBLIND_MODES: readonly ColorblindMode[] = Object.freeze([
+  'normal',
+  'deuteranopia',
+  'protanopia',
+  'tritanopia',
+  'high_contrast',
+] as const);
+
+export interface SemanticPalette {
+  friendlyHex: string;
+  allyHex: string;
+  enemyHex: string;
+  neutralHex: string;
+  hpHighHex: string;
+  hpMidHex: string;
+  hpLowHex: string;
+  validHex: string;
+  invalidHex: string;
+  warningHex: string;
+  friendlyRgb: RGB;
+  allyRgb: RGB;
+  enemyRgb: RGB;
+  validRgb: RGB;
+  invalidRgb: RGB;
+}
+
+function makeTeamColor(
+  index: number,
+  id: string,
+  name: string,
+  primaryHex: string,
+  secondaryHex: string,
+  accentHex: string,
+  glowHex: string
+): TeamColor {
+  return {
+    index,
+    id,
+    name,
+    hex: primaryHex,
+    primaryHex,
+    secondaryHex,
+    accentHex,
+    glowHex,
+    rgb: hexToRgb(primaryHex),
+    primary: hexToRgb(primaryHex),
+    secondary: hexToRgb(secondaryHex),
+    accent: hexToRgb(accentHex),
+    glow: hexToRgb(glowHex),
+  };
+}
+
+const DEUTER_PROTAN_TEAMS: readonly TeamColor[] = [
+  makeTeamColor(0, 'okabe-blue', 'Cobalt Signal', '#0072b2', '#56b4e9', '#e4eff8', '#4db8ff'),
+  makeTeamColor(1, 'okabe-orange', 'Amber Flare', '#e69f00', '#f0e442', '#3a2a0a', '#ffd24d'),
+  makeTeamColor(2, 'okabe-sky', 'Ice Cyan', '#56b4e9', '#ffffff', '#122c3d', '#8fd6ff'),
+  makeTeamColor(3, 'okabe-purple', 'Orchid Pulse', '#cc79a7', '#f0e442', '#2f1928', '#e8a6cb'),
+  makeTeamColor(4, 'okabe-vermilion', 'Burnt Vermilion', '#d55e00', '#f0e442', '#3a1a08', '#ff8533'),
+  makeTeamColor(5, 'okabe-yellow', 'Solar Lemon', '#f0e442', '#ffffff', '#2e2b09', '#fff685'),
+];
+
+const TRITAN_TEAMS: readonly TeamColor[] = [
+  makeTeamColor(0, 'tritan-crimson', 'Signal Crimson', '#d55e00', '#ffd670', '#3a170a', '#ff8847'),
+  makeTeamColor(1, 'tritan-teal', 'Bio-Teal', '#009e73', '#9effeb', '#0b2e24', '#38e8b8'),
+  makeTeamColor(2, 'tritan-magenta', 'Neon Rose', '#cc79a7', '#ffe0f0', '#311726', '#f09fd0'),
+  makeTeamColor(3, 'tritan-slate', 'Glacier Slate', '#56b4e9', '#ffffff', '#132836', '#8fd6ff'),
+  makeTeamColor(4, 'tritan-gold', 'Solar Gold', '#f0e442', '#ffffff', '#332f0a', '#fff685'),
+  makeTeamColor(5, 'tritan-cobalt', 'Deep Cobalt', '#0072b2', '#9ed9ff', '#0c2233', '#42b3ff'),
+];
+
+const HIGH_CONTRAST_TEAMS: readonly TeamColor[] = [
+  makeTeamColor(0, 'hc-cyan', 'Hyper Cyan', '#00f6ff', '#ffffff', '#051a20', '#70fbff'),
+  makeTeamColor(1, 'hc-amber', 'Hyper Amber', '#ffe600', '#ffffff', '#262000', '#fff066'),
+  makeTeamColor(2, 'hc-magenta', 'Hyper Magenta', '#ff4df0', '#ffffff', '#290826', '#ff8ff6'),
+  makeTeamColor(3, 'hc-lime', 'Hyper Lime', '#a8ff4a', '#ffffff', '#132605', '#c8ff8a'),
+  makeTeamColor(4, 'hc-orange', 'Hyper Orange', '#ff7b00', '#ffffff', '#2b1300', '#ffa64d'),
+  makeTeamColor(5, 'hc-white', 'Pure Chalk', '#ffffff', '#00f6ff', '#161c24', '#ffffff'),
+];
+
+export const COLORBLIND_TEAM_PRESETS: Readonly<Record<ColorblindMode, readonly TeamColor[]>> = Object.freeze({
+  normal: TEAM_COLORS,
+  deuteranopia: DEUTER_PROTAN_TEAMS,
+  protanopia: DEUTER_PROTAN_TEAMS,
+  tritanopia: TRITAN_TEAMS,
+  high_contrast: HIGH_CONTRAST_TEAMS,
+});
+
+function makeSemantic(
+  friendlyHex: string,
+  allyHex: string,
+  enemyHex: string,
+  neutralHex: string,
+  hpHighHex: string,
+  hpMidHex: string,
+  hpLowHex: string,
+  validHex: string,
+  invalidHex: string,
+  warningHex: string
+): SemanticPalette {
+  return {
+    friendlyHex,
+    allyHex,
+    enemyHex,
+    neutralHex,
+    hpHighHex,
+    hpMidHex,
+    hpLowHex,
+    validHex,
+    invalidHex,
+    warningHex,
+    friendlyRgb: hexToRgb(friendlyHex),
+    allyRgb: hexToRgb(allyHex),
+    enemyRgb: hexToRgb(enemyHex),
+    validRgb: hexToRgb(validHex),
+    invalidRgb: hexToRgb(invalidHex),
+  };
+}
+
+export const SEMANTIC_PALETTES: Readonly<Record<ColorblindMode, SemanticPalette>> = Object.freeze({
+  normal: makeSemantic(
+    '#8bff54',
+    '#3ef7ff',
+    '#ff463d',
+    '#f5c438',
+    '#8bff54',
+    '#f5c438',
+    '#ff463d',
+    '#8bff54',
+    '#ff463d',
+    '#f5c438'
+  ),
+  deuteranopia: makeSemantic(
+    '#56b4e9',
+    '#cc79a7',
+    '#d55e00',
+    '#f0e442',
+    '#56b4e9',
+    '#f0e442',
+    '#d55e00',
+    '#56b4e9',
+    '#d55e00',
+    '#f0e442'
+  ),
+  protanopia: makeSemantic(
+    '#56b4e9',
+    '#cc79a7',
+    '#e69f00',
+    '#f0e442',
+    '#56b4e9',
+    '#f0e442',
+    '#d55e00',
+    '#56b4e9',
+    '#e69f00',
+    '#f0e442'
+  ),
+  tritanopia: makeSemantic(
+    '#00d4a6',
+    '#cc79a7',
+    '#ff4655',
+    '#ffd645',
+    '#00d4a6',
+    '#ffd645',
+    '#ff4655',
+    '#00d4a6',
+    '#ff4655',
+    '#ffd645'
+  ),
+  high_contrast: makeSemantic(
+    '#00f6ff',
+    '#ff4df0',
+    '#ff5252',
+    '#ffe600',
+    '#a8ff4a',
+    '#ffe600',
+    '#ff5252',
+    '#a8ff4a',
+    '#ff5252',
+    '#ffe600'
+  ),
+});
+
+let _activeColorblindMode: ColorblindMode = 'normal';
+
+export function normalizeColorblindMode(raw: unknown): ColorblindMode {
+  if (
+    raw === 'normal' ||
+    raw === 'deuteranopia' ||
+    raw === 'protanopia' ||
+    raw === 'tritanopia' ||
+    raw === 'high_contrast'
+  ) {
+    return raw;
+  }
+  return 'normal';
+}
+
+export function getActiveColorblindMode(): ColorblindMode {
+  return _activeColorblindMode;
+}
+
+export function setActiveColorblindMode(mode: unknown): ColorblindMode {
+  _activeColorblindMode = normalizeColorblindMode(mode);
+  return _activeColorblindMode;
+}
+
+export function getTeamColor(index = 0, mode?: ColorblindMode): TeamColor {
+  const preset = COLORBLIND_TEAM_PRESETS[mode ? normalizeColorblindMode(mode) : _activeColorblindMode] || TEAM_COLORS;
+  const n = preset.length;
   const idx = (((index | 0) % n) + n) % n;
-  return TEAM_COLORS[idx];
+  return preset[idx];
+}
+
+export function getSemanticPalette(mode?: ColorblindMode): SemanticPalette {
+  const resolved = mode ? normalizeColorblindMode(mode) : _activeColorblindMode;
+  return SEMANTIC_PALETTES[resolved] || SEMANTIC_PALETTES.normal;
+}
+
+export function getPalette(mode?: ColorblindMode): PaletteConfig {
+  const resolved = mode ? normalizeColorblindMode(mode) : _activeColorblindMode;
+  if (resolved === 'normal') return PALETTE;
+  const sem = SEMANTIC_PALETTES[resolved];
+  return {
+    ...PALETTE,
+    fx: {
+      ...PALETTE.fx,
+      selectGreen: sem.friendlyRgb,
+      attackRed: sem.enemyRgb,
+      harvestCyan: sem.allyRgb,
+      gold: hexToRgb(sem.neutralHex),
+    },
+  };
 }

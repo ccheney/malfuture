@@ -46,6 +46,7 @@ import {
   type CameraGlideState,
 } from './engine/cameraGlide.js';
 import { createModelLibrary } from './assets/models.js';
+import { normalizeColorblindMode, setActiveColorblindMode, type ColorblindMode } from './assets/palette.js';
 import {
   SIM_DT,
   FACTIONS,
@@ -64,11 +65,16 @@ import { resolveSkirmishSeed } from './game/map/constants.js';
 import { Simulation, validateSavedMatchPayload, type SimBuildingState, type SimUnitState } from './game/simulation.js';
 import { VersionMismatchError, versionRefusalMessage } from './game/versionRefusal.js';
 import {
+  DEFAULT_KEYBINDS,
   InputController,
+  loadKeybindMap,
+  normalizeKeybindMap,
+  saveKeybindMap,
   type InputAudioLike,
   type InputCameraLike,
   type InputSimLike,
   type InputUiStateLike,
+  type KeybindMap,
 } from './game/input.js';
 import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.js';
 import { StorageManager } from './game/storageManager.js';
@@ -105,11 +111,13 @@ import {
   DialogsController,
   getReplayPovLabel,
   getReplayProgress,
+  normalizeReducedMotionMode,
   type AutosaveSummary,
   type DialogsSettingsState,
   type EndgameDebriefData,
   type MultiplayerChatEntry,
   type MultiplayerLobbyState,
+  type ReducedMotionMode,
   type SaveSlotSummary,
 } from './ui/dialogs.js';
 import { BootSplashController } from './ui/bootSplash.js';
@@ -205,6 +213,11 @@ interface MainSettings extends DialogsSettingsState {
   weatherEnabled: boolean;
   matchIntroMode: MatchIntroMode;
   resetCameraAtStart: boolean;
+  colorblindMode: ColorblindMode;
+  captionsEnabled: boolean;
+  reducedMotionMode: ReducedMotionMode;
+  hudScale: number;
+  keybinds: KeybindMap;
 }
 
 interface ProceduralOpts {
@@ -774,10 +787,16 @@ async function main(): Promise<void> {
     weatherEnabled: true,
     matchIntroMode: DEFAULT_MATCH_INTRO_MODE,
     resetCameraAtStart: DEFAULT_RESET_CAMERA_AT_START,
+    colorblindMode: 'normal',
+    captionsEnabled: true,
+    reducedMotionMode: 'auto',
+    hudScale: 1,
+    keybinds: { ...DEFAULT_KEYBINDS },
   };
 
   const loadSettings = (): MainSettings => {
     const introSettings = loadIntroSettings();
+    const storedKeybinds = loadKeybindMap();
     try {
       const raw = window.localStorage?.getItem(SETTINGS_KEY);
       if (!raw) {
@@ -785,6 +804,7 @@ async function main(): Promise<void> {
           ...DEFAULT_SETTINGS,
           matchIntroMode: introSettings.matchIntroMode,
           resetCameraAtStart: introSettings.resetCameraAtStart,
+          keybinds: storedKeybinds,
         };
       }
       const parsed = JSON.parse(raw) as Partial<MainSettings>;
@@ -831,15 +851,24 @@ async function main(): Promise<void> {
           parsed.resetCameraAtStart !== undefined
             ? Boolean(parsed.resetCameraAtStart)
             : introSettings.resetCameraAtStart,
+        colorblindMode: normalizeColorblindMode(parsed.colorblindMode),
+        captionsEnabled: parsed.captionsEnabled !== undefined ? Boolean(parsed.captionsEnabled) : true,
+        reducedMotionMode: normalizeReducedMotionMode(parsed.reducedMotionMode),
+        hudScale: clamp(Number(parsed.hudScale ?? 1), 0.9, 1.15),
+        keybinds: parsed.keybinds ? normalizeKeybindMap(parsed.keybinds) : storedKeybinds,
       };
     } catch {
       return {
         ...DEFAULT_SETTINGS,
         matchIntroMode: introSettings.matchIntroMode,
         resetCameraAtStart: introSettings.resetCameraAtStart,
+        keybinds: storedKeybinds,
       };
     }
   };
+
+  const resolveEffectiveReducedMotion = (mode: ReducedMotionMode): boolean =>
+    mode === 'on' ? true : mode === 'off' ? false : prefersReducedMotion();
 
   let settings: MainSettings = loadSettings();
   let savedCameraHeight: number = (() => {
@@ -1214,55 +1243,78 @@ async function main(): Promise<void> {
     });
   };
 
+  const applyAccessibilitySettings = () => {
+    const effectiveReducedMotion = resolveEffectiveReducedMotion(settings.reducedMotionMode);
+    setActiveColorblindMode(settings.colorblindMode);
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.dataset.colorblind = settings.colorblindMode;
+      document.documentElement.dataset.reducedMotion = effectiveReducedMotion ? 'true' : 'false';
+      document.documentElement.style.setProperty('--hud-scale', String(settings.hudScale));
+    }
+    holoComms.setCaptionsEnabled(settings.captionsEnabled);
+    holoComms.setReducedMotion(settings.reducedMotionMode === 'auto' ? null : effectiveReducedMotion);
+    (audio as { setCaptionsEnabled?: (v: boolean) => void }).setCaptionsEnabled?.(settings.captionsEnabled);
+    (camera as { setReducedMotion?: (v: boolean) => void }).setReducedMotion?.(effectiveReducedMotion);
+    saveKeybindMap(settings.keybinds);
+    inputRef?.setKeybinds?.(settings.keybinds, false);
+    hudRef?.setKeybinds?.(settings.keybinds);
+    dialogsRef?.setKeybinds?.(settings.keybinds);
+  };
+
+  const mergeSettingsPatch = (prev: MainSettings, patch: Partial<MainSettings>): MainSettings => ({
+    ...prev,
+    ...patch,
+    masterVol: clamp(Number(patch.masterVol ?? prev.masterVol), 0, 1),
+    sfxVol: clamp(Number(patch.sfxVol ?? prev.sfxVol), 0, 1),
+    musicVol: clamp(Number(patch.musicVol ?? prev.musicVol), 0, 1),
+    panSpeed: clamp(Number(patch.panSpeed ?? prev.panSpeed), 0.5, 2.0),
+    simSpeed: (patch.simSpeed ?? prev.simSpeed) === 2 ? 2 : 1,
+    quality:
+      patch.quality === 'low' || patch.quality === 'medium' || patch.quality === 'high' ? patch.quality : prev.quality,
+    outlines: patch.outlines !== undefined ? Boolean(patch.outlines) : Boolean(prev.outlines),
+    shadows: patch.shadows !== undefined ? Boolean(patch.shadows) : Boolean(prev.shadows),
+    bloom: patch.bloom !== undefined ? Boolean(patch.bloom) : Boolean(prev.bloom),
+    rayTracing: patch.rayTracing !== undefined ? Boolean(patch.rayTracing) : Boolean(prev.rayTracing),
+    cursorLight: patch.cursorLight !== undefined ? Boolean(patch.cursorLight) : Boolean(prev.cursorLight),
+    hdrEnabled: patch.hdrEnabled !== undefined ? Boolean(patch.hdrEnabled) : Boolean(prev.hdrEnabled),
+    liveSignageEnabled:
+      patch.liveSignageEnabled !== undefined ? Boolean(patch.liveSignageEnabled) : Boolean(prev.liveSignageEnabled),
+    perfGovernorEnabled:
+      patch.perfGovernorEnabled !== undefined ? Boolean(patch.perfGovernorEnabled) : Boolean(prev.perfGovernorEnabled),
+    wakeLockEnabled:
+      patch.wakeLockEnabled !== undefined ? Boolean(patch.wakeLockEnabled) : Boolean(prev.wakeLockEnabled),
+    nativeRtsControls:
+      patch.nativeRtsControls !== undefined ? Boolean(patch.nativeRtsControls) : Boolean(prev.nativeRtsControls),
+    voiceCmdEnabled:
+      patch.voiceCmdEnabled !== undefined ? Boolean(patch.voiceCmdEnabled) : Boolean(prev.voiceCmdEnabled),
+    webmcpEnabled: patch.webmcpEnabled !== undefined ? Boolean(patch.webmcpEnabled) : Boolean(prev.webmcpEnabled),
+    localAiEnabled: patch.localAiEnabled !== undefined ? Boolean(patch.localAiEnabled) : Boolean(prev.localAiEnabled),
+    dayNightEnabled:
+      patch.dayNightEnabled !== undefined ? Boolean(patch.dayNightEnabled) : Boolean(prev.dayNightEnabled),
+    weatherEnabled: patch.weatherEnabled !== undefined ? Boolean(patch.weatherEnabled) : Boolean(prev.weatherEnabled),
+    matchIntroMode:
+      patch.matchIntroMode !== undefined ? normalizeMatchIntroMode(patch.matchIntroMode) : prev.matchIntroMode,
+    resetCameraAtStart:
+      patch.resetCameraAtStart !== undefined ? Boolean(patch.resetCameraAtStart) : Boolean(prev.resetCameraAtStart),
+    colorblindMode:
+      patch.colorblindMode !== undefined ? normalizeColorblindMode(patch.colorblindMode) : prev.colorblindMode,
+    captionsEnabled:
+      patch.captionsEnabled !== undefined ? Boolean(patch.captionsEnabled) : Boolean(prev.captionsEnabled),
+    reducedMotionMode:
+      patch.reducedMotionMode !== undefined
+        ? normalizeReducedMotionMode(patch.reducedMotionMode)
+        : prev.reducedMotionMode,
+    hudScale: clamp(Number(patch.hudScale ?? prev.hudScale ?? 1), 0.9, 1.15),
+    keybinds: patch.keybinds ? normalizeKeybindMap(patch.keybinds) : prev.keybinds,
+  });
+
   const applySettings = (patch: Partial<MainSettings> = {}) => {
     const prevVoice = Boolean(settings.voiceCmdEnabled);
-    const nextQuality =
-      patch.quality === 'low' || patch.quality === 'medium' || patch.quality === 'high'
-        ? patch.quality
-        : settings.quality;
     settings = {
-      ...settings,
-      ...patch,
-      masterVol: clamp(Number(patch.masterVol ?? settings.masterVol), 0, 1),
-      sfxVol: clamp(Number(patch.sfxVol ?? settings.sfxVol), 0, 1),
-      musicVol: clamp(Number(patch.musicVol ?? settings.musicVol), 0, 1),
-      panSpeed: clamp(Number(patch.panSpeed ?? settings.panSpeed), 0.5, 2.0),
+      ...mergeSettingsPatch(settings, patch),
       simSpeed: (patch.simSpeed ?? settings.simSpeed) === 2 ? 2 : 1,
-      quality: nextQuality,
-      outlines: patch.outlines !== undefined ? Boolean(patch.outlines) : Boolean(settings.outlines),
-      shadows: patch.shadows !== undefined ? Boolean(patch.shadows) : Boolean(settings.shadows),
-      bloom: patch.bloom !== undefined ? Boolean(patch.bloom) : Boolean(settings.bloom),
-      rayTracing: patch.rayTracing !== undefined ? Boolean(patch.rayTracing) : Boolean(settings.rayTracing),
-      cursorLight: patch.cursorLight !== undefined ? Boolean(patch.cursorLight) : Boolean(settings.cursorLight),
-      hdrEnabled: patch.hdrEnabled !== undefined ? Boolean(patch.hdrEnabled) : Boolean(settings.hdrEnabled),
-      liveSignageEnabled:
-        patch.liveSignageEnabled !== undefined
-          ? Boolean(patch.liveSignageEnabled)
-          : Boolean(settings.liveSignageEnabled),
-      perfGovernorEnabled:
-        patch.perfGovernorEnabled !== undefined
-          ? Boolean(patch.perfGovernorEnabled)
-          : Boolean(settings.perfGovernorEnabled),
-      wakeLockEnabled:
-        patch.wakeLockEnabled !== undefined ? Boolean(patch.wakeLockEnabled) : Boolean(settings.wakeLockEnabled),
-      nativeRtsControls:
-        patch.nativeRtsControls !== undefined ? Boolean(patch.nativeRtsControls) : Boolean(settings.nativeRtsControls),
-      voiceCmdEnabled:
-        patch.voiceCmdEnabled !== undefined ? Boolean(patch.voiceCmdEnabled) : Boolean(settings.voiceCmdEnabled),
-      webmcpEnabled: patch.webmcpEnabled !== undefined ? Boolean(patch.webmcpEnabled) : Boolean(settings.webmcpEnabled),
-      localAiEnabled:
-        patch.localAiEnabled !== undefined ? Boolean(patch.localAiEnabled) : Boolean(settings.localAiEnabled),
-      dayNightEnabled:
-        patch.dayNightEnabled !== undefined ? Boolean(patch.dayNightEnabled) : Boolean(settings.dayNightEnabled),
-      weatherEnabled:
-        patch.weatherEnabled !== undefined ? Boolean(patch.weatherEnabled) : Boolean(settings.weatherEnabled),
-      matchIntroMode:
-        patch.matchIntroMode !== undefined ? normalizeMatchIntroMode(patch.matchIntroMode) : settings.matchIntroMode,
-      resetCameraAtStart:
-        patch.resetCameraAtStart !== undefined
-          ? Boolean(patch.resetCameraAtStart)
-          : Boolean(settings.resetCameraAtStart),
     };
+    applyAccessibilitySettings();
     uiState.muted = Boolean(settings.sfxMuted);
     uiState.musicMuted = Boolean(settings.musicMuted);
     uiState.simSpeed = settings.simSpeed;
@@ -1811,8 +1863,11 @@ async function main(): Promise<void> {
     }
   };
 
-  const openTechTree = () => {
-    dialogs.openTechTree(sim as unknown as SimulationLike | null, { currentlyPaused: uiState.paused });
+  const openTechTree = (focusNodeId?: string) => {
+    dialogs.openTechTree(sim as unknown as SimulationLike | null, {
+      currentlyPaused: uiState.paused,
+      focusNodeId: focusNodeId || null,
+    });
     audio.playClick();
   };
 
@@ -2452,6 +2507,7 @@ async function main(): Promise<void> {
 
     const introSettingsState = loadIntroSettings();
     const activeIntroMode = opts.matchIntroMode ?? settings.matchIntroMode;
+    const effectiveRm = resolveEffectiveReducedMotion(settings.reducedMotionMode);
     const introDecision = shouldPlayMatchIntro({
       mapId,
       settings: {
@@ -2462,14 +2518,14 @@ async function main(): Promise<void> {
       // A spectating host or teamless viewer has no base: the player intro would fly to someone else's (#123)
       isObserver: !(resolvedLocalTeam >= 0),
       startPaused: Boolean(opts.startPaused),
-      reducedMotion: prefersReducedMotion(),
+      reducedMotion: effectiveRm,
     });
     // Loaded saves go through restoreSavedPayload (no intro); a P2P transport reconnect never restarts the match.
     const shouldPlayIntro = introDecision.play;
     const isReducedMotionIntro = introDecision.reason === 'reduced_motion';
     // No intro: the locked opening glide still carries the camera from the map onto the base.
     const playOpeningGlide = shouldPlayOpeningGlide(introDecision, {
-      reducedMotion: prefersReducedMotion(),
+      reducedMotion: effectiveRm,
       startPaused: Boolean(opts.startPaused),
     });
 
@@ -4061,7 +4117,7 @@ async function main(): Promise<void> {
     },
     onNextTrack: nextMusicTrack,
     onCycleSpeed: cycleSpeed,
-    onResetSettings: () => applySettings({ ...DEFAULT_SETTINGS }),
+    onResetSettings: () => applySettings({ ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } }),
     onTechAction: (kind: string, id: string) => {
       if (dialogsRef) dialogsRef._wasPausedBeforeModal = false;
       dialogsRef?.closeAll();
@@ -5247,6 +5303,7 @@ async function main(): Promise<void> {
     onJumpToHarvester: jumpToHarvester,
     onSelectAllArmy: selectAllArmy,
     onActivatePower: activatePower,
+    onTriggerInspectorAction: (actionId: string) => Boolean(hudRef?.triggerInspectorAction?.(actionId)),
     onModeChange: () => {},
   });
   inputRef = input;

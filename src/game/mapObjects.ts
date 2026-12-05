@@ -550,7 +550,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   const simTick = typeof sim.tick === 'number' ? sim.tick : -1;
   const fogVer = (sim.fog as { version?: number } | null | undefined)?.version ?? -1;
   if (simTick > 0) {
-    const cacheKey = `${localTeam}:${simTick}:${fogVer}:${sim.caches?.caches?.length ?? 0}:${sim.relics?.relics?.length ?? 0}`;
+    const cacheKey = `${localTeam}:${simTick}:${fogVer}:${sim.caches?.caches?.length ?? 0}:${sim.relics?.relics?.length ?? 0}:${sim.mutators?.sceneRules === false ? 0 : 1}:${sim.map?.coverFields?.length ?? 0}`;
     const cached = _inspectableMapObjCache.get(sim);
     if (cached && cached.key === cacheKey) {
       return cached.items;
@@ -868,6 +868,24 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
     });
   }
 
+  // 13b. Infantry Cover Fields (#112 / #177)
+  const coverFields = !hideNewSceneRules && Array.isArray(sim.map?.coverFields) ? sim.map.coverFields : [];
+  for (let i = 0; i < coverFields.length; i++) {
+    const cf = coverFields[i];
+    if (!cf) continue;
+    if (!isExploredOrVisible(sim, localTeam, cf.x, cf.z, 2)) continue;
+    items.push({
+      kind: 'cover_field' as MapObjectKind,
+      id: cf.id,
+      x: cf.x,
+      y: groundY(sim, cf.x, cf.z),
+      z: cf.z,
+      hitRadiusPx: 30,
+      worldRadius: cf.radius || 6.5,
+      priority: 3,
+    });
+  }
+
   // 14. Cryo-Coolant Leaks (hazard pools) & Cryo Relief Pump Stations
   const cryo = sim.hazards?.cryoLeaks || [];
   for (let i = 0; i < cryo.length; i++) {
@@ -1043,7 +1061,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   }
 
   if (simTick > 0) {
-    const cacheKey = `${localTeam}:${simTick}:${fogVer}:${sim.caches?.caches?.length ?? 0}:${sim.relics?.relics?.length ?? 0}`;
+    const cacheKey = `${localTeam}:${simTick}:${fogVer}:${sim.caches?.caches?.length ?? 0}:${sim.relics?.relics?.length ?? 0}:${sim.mutators?.sceneRules === false ? 0 : 1}:${sim.map?.coverFields?.length ?? 0}`;
     _inspectableMapObjCache.set(sim, { key: cacheKey, items });
   }
   return items;
@@ -1504,6 +1522,37 @@ export function describeMapObject(
       y: groundY(sim, gx, gz, gv.y),
       z: gz,
       worldRadius: gv.radius || 5.0,
+    };
+  }
+
+  if ((kind as string) === 'cover_field') {
+    if (sim.mutators?.sceneRules === false) return null;
+    const coverFields = Array.isArray(sim.map?.coverFields) ? sim.map.coverFields : [];
+    const cf = coverFields.find((item) => item && (item.id === id || String(item.id) === String(id))) || null;
+    if (!cf) return null;
+    const sceneSites = (sim.map as { sceneSites?: SceneSite[] } | undefined)?.sceneSites;
+    const site = Array.isArray(sceneSites) ? sceneSites.find((s) => s && s.id === cf.siteId) || null : null;
+    const rad = Math.round((cf.radius || 6.5) * 10) / 10;
+    const drPct = Math.round((1 - (cf.damageMult ?? 0.78)) * 100);
+    return {
+      kind: 'cover_field' as MapObjectKind,
+      id: cf.id,
+      title: site?.name ? `${String(site.name).toUpperCase()} · COVER FIELD` : 'INFANTRY COVER FIELD',
+      subtitle: `TACTICAL INFANTRY COVER · -${drPct}% INCOMING DMG (${rad}u)`,
+      ringBadge: `CYAN COVER RING · -${drPct}% INFANTRY DMG`,
+      accentColor: '#3ef7ff',
+      emblemKey: 'stealth_park',
+      barLabel: 'INFANTRY DR',
+      barRatio: clamp(1 - (cf.damageMult ?? 0.78), 0, 1),
+      barText: `-${drPct}% DMG · ${rad}u RADIUS`,
+      barClass: 'cargo-fill voltaic',
+      badges: ['INFANTRY ONLY', `-${drPct}% DAMAGE`, `${rad}u RING`, 'NO WALL STACK'],
+      howToUse: `Move ground infantry inside the ${rad}u cyan ring before engaging. Vehicles and aircraft gain no cover here.`,
+      benefit: `Reduces incoming non-radiation damage to infantry by ${drPct}% (including splash, support powers, and hazards; does not stack with wall cover).`,
+      x: cf.x,
+      y: groundY(sim, cf.x, cf.z),
+      z: cf.z,
+      worldRadius: cf.radius || 6.5,
     };
   }
 

@@ -798,6 +798,16 @@ dialog::backdrop {
   }
 }
 
+:root[data-reduced-motion='true'] .dz,
+:root[data-reduced-motion='true'] .saves-drop-zone,
+:root[data-reduced-motion='true'] .mi.arm::after {
+  animation: none !important;
+}
+
+:root[data-reduced-motion='true'] .mi {
+  transition: none !important;
+}
+
 /* =========================================================
    Command Menu Modal & 2-Step 3s Surrender (#143)
    ========================================================= */

@@ -14,6 +14,7 @@
   padding: 0 14px;
   pointer-events: auto;
   contain: layout style;
+  zoom: var(--hud-scale, 1);
 }
 
 .ribbon-brand {
@@ -257,10 +258,33 @@
   gap: 6px;
   flex-wrap: wrap;
   pointer-events: none;
+  zoom: var(--hud-scale, 1);
 }
 
 .hud-status-chips > * {
   pointer-events: auto;
+}
+
+.holo-comms-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  height: 20px;
+  border: 1px solid rgba(44, 246, 255, 0.35);
+  background: rgba(11, 20, 32, 0.85);
+  color: var(--voltaic);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.holo-comms-chip-btn[aria-expanded='true'],
+.holo-comms-chip-btn:hover {
+  border-color: var(--voltaic);
+  background: rgba(20, 44, 62, 0.95);
 }
 
 .top-left-hud {
@@ -275,6 +299,7 @@
   gap: 8px;
   pointer-events: none;
   contain: layout style;
+  zoom: var(--hud-scale, 1);
 }
 
 .top-left-hud > * {
@@ -474,6 +499,11 @@
   }
 }
 
+:root[data-reduced-motion='true'] #hud-perf-pill[data-level='2'] .perf-pill-dot,
+:root[data-reduced-motion='true'] .perf-governor-pill[data-level='2'] .perf-pill-dot {
+  animation: none !important;
+}
+
 .strip-alert {
   position: relative;
   width: 316px;
@@ -660,6 +690,7 @@
   flex-direction: column;
   gap: 8px;
   pointer-events: none;
+  zoom: var(--hud-scale, 1);
 }
 
 .hud-intel-column > * {
@@ -1052,6 +1083,10 @@
   .eq i {
     animation: none !important;
   }
+}
+
+:root[data-reduced-motion='true'] .eq i {
+  animation: none !important;
 }
 
 .sidebar-tech-btn {

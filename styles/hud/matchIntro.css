@@ -200,3 +200,28 @@ body.is-match-intro #hudv2-diplomacy-drawer {
     transition: opacity 0.65s ease;
   }
 }
+
+:root[data-reduced-motion='true'] body.is-intro-handover #tactical-strip,
+:root[data-reduced-motion='true'] body.is-intro-handover #hud-status-chips,
+:root[data-reduced-motion='true'] body.is-intro-handover #top-left-hud,
+:root[data-reduced-motion='true'] body.is-intro-handover #hud-intel-column,
+:root[data-reduced-motion='true'] body.is-intro-handover #bottom-left-stack,
+:root[data-reduced-motion='true'] body.is-intro-handover #command-sidebar,
+:root[data-reduced-motion='true'] body.is-intro-handover #holo-comms-panel,
+:root[data-reduced-motion='true'] body.is-intro-handover #hudv2-diplomacy-drawer {
+  transition: none !important;
+}
+
+:root[data-reduced-motion='true'] .match-intro-bar {
+  transition: none !important;
+}
+
+:root[data-reduced-motion='true'] .match-intro-title-card {
+  transform: none;
+  transition: opacity 0.35s ease;
+}
+
+:root[data-reduced-motion='true'] .match-intro-title-card.is-fading-out {
+  transform: none;
+  transition: opacity 0.65s ease;
+}

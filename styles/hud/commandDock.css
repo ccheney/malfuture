@@ -10,6 +10,7 @@
   z-index: 16;
   display: flex;
   pointer-events: none;
+  zoom: var(--hud-scale, 1);
 }
 
 .sidebar-shell {
@@ -94,6 +95,7 @@
   pointer-events: auto;
   z-index: 15;
   animation-delay: 0.14s;
+  zoom: var(--hud-scale, 1);
 }
 
 .build-tab {
@@ -195,6 +197,33 @@
   border: 1px solid var(--line-dim);
   scrollbar-width: thin;
   scrollbar-color: var(--steel-light) var(--void);
+}
+
+.prod-grid-toolbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 1px 2px 3px;
+}
+
+.prod-compact-btn {
+  padding: 2px 7px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--muted-txt);
+  background: rgba(16, 26, 40, 0.85);
+  border: 1px solid rgba(132, 190, 228, 0.28);
+  cursor: pointer;
+}
+
+.prod-compact-btn:hover,
+.prod-compact-btn.is-active {
+  color: var(--voltaic);
+  border-color: rgba(44, 246, 255, 0.6);
+  background: rgba(18, 42, 60, 0.9);
 }
 
 .prod-cat-header {
@@ -317,8 +346,20 @@
 
 .prod-card.locked,
 .prod-card.lk {
-  border-color: rgba(132, 190, 228, 0.2);
-  cursor: not-allowed;
+  border-color: rgba(132, 190, 228, 0.24);
+  cursor: pointer;
+}
+
+.prod-card.locked:hover,
+.prod-card.lk:hover {
+  border-color: var(--amber);
+}
+
+.prod-card.is-prereq-highlight {
+  border-color: var(--amber);
+  box-shadow:
+    0 0 0 2px var(--amber),
+    inset 0 0 18px rgba(245, 185, 59, 0.35);
 }
 
 .prod-card.locked .prod-art svg,
@@ -894,8 +935,20 @@
   .prod-card,
   .prod-tab,
   .prod-tab .tab-progress,
-  .prod-pct-fill {
+  .prod-pct-fill,
+  .prod-cat-header,
+  .prod-cat-chevron {
     animation: none !important;
     transition: none !important;
   }
+}
+
+:root[data-reduced-motion='true'] .prod-card,
+:root[data-reduced-motion='true'] .prod-tab,
+:root[data-reduced-motion='true'] .prod-tab .tab-progress,
+:root[data-reduced-motion='true'] .prod-pct-fill,
+:root[data-reduced-motion='true'] .prod-cat-header,
+:root[data-reduced-motion='true'] .prod-cat-chevron {
+  animation: none !important;
+  transition: none !important;
 }

@@ -46,6 +46,18 @@ export interface HoloCommsState {
   yardHpRatio: number;
   glitchLevel: number;
   defeatActive: boolean;
+  captionsEnabled: boolean;
+  logOpen: boolean;
+  captionCount: number;
+}
+
+export interface CaptionHistoryEntry {
+  id: number;
+  timeLabel: string;
+  faction: FactionId;
+  title: string;
+  subtitle: string;
+  severity: TransmissionSeverity;
 }
 
 export interface HoloCommsOptions {
@@ -385,12 +397,21 @@ export class HoloCommsController {
   canvas: HTMLCanvasElement | null;
   /** prefers-reduced-motion: the ring and meter hold still (#137). */
   _reducedMotion: boolean;
+  _reducedMotionOverride: boolean | null;
   _meterBars: HTMLElement[];
+  captionsEnabled: boolean;
+  logOpen: boolean;
+  captionHistory: CaptionHistoryEntry[];
+  private _captionSeq: number;
   ctx: CanvasRenderingContext2D | null;
   titleEl: HTMLElement | null;
   subtitleEl: HTMLElement | null;
   factionEl: HTMLElement | null;
   signalEl: HTMLElement | null;
+  logBtnEl: HTMLButtonElement | null;
+  logDrawerEl: HTMLElement | null;
+  logListEl: HTMLElement | null;
+  chipLogBtnEl: HTMLButtonElement | null;
 
   constructor(options: HoloCommsOptions = {}) {
     this.doc = typeof document !== 'undefined' ? document : null;
@@ -438,8 +459,18 @@ export class HoloCommsController {
     this.subtitleEl = null;
     this.factionEl = null;
     this.signalEl = null;
+    this.logBtnEl = null;
+    this.logDrawerEl = null;
+    this.logListEl = null;
+    this.chipLogBtnEl = this.doc ? (this.doc.getElementById('btn-comms-log') as HTMLButtonElement | null) : null;
+
+    this.captionsEnabled = true;
+    this.logOpen = false;
+    this.captionHistory = [];
+    this._captionSeq = 0;
 
     this._reducedMotion = false;
+    this._reducedMotionOverride = null;
     this._meterBars = [];
     const mq =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -448,12 +479,55 @@ export class HoloCommsController {
     if (mq) {
       this._reducedMotion = mq.matches;
       mq.addEventListener?.('change', (e) => {
-        this._reducedMotion = e.matches;
+        if (this._reducedMotionOverride === null) {
+          this._reducedMotion = e.matches;
+        }
       });
     }
 
     this._bindDom();
     this._applyFactionVars();
+  }
+
+  setReducedMotion(enabled: boolean | null): void {
+    if (enabled === null) {
+      this._reducedMotionOverride = null;
+      const mq =
+        typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+          ? window.matchMedia('(prefers-reduced-motion: reduce)')
+          : null;
+      this._reducedMotion = Boolean(mq?.matches);
+      return;
+    }
+    this._reducedMotionOverride = Boolean(enabled);
+    this._reducedMotion = Boolean(enabled);
+  }
+
+  setCaptionsEnabled(enabled: boolean): void {
+    this.captionsEnabled = Boolean(enabled);
+    if (!this.captionsEnabled && this.logOpen) {
+      this.toggleCaptionLog(false);
+    }
+    this._syncCaptionLogUi();
+    this._emitState();
+  }
+
+  getCaptionHistory(): readonly CaptionHistoryEntry[] {
+    return this.captionHistory;
+  }
+
+  toggleCaptionLog(open?: boolean): boolean {
+    const next = open === undefined ? !this.logOpen : Boolean(open);
+    this.logOpen = next;
+    this._syncCaptionLogUi();
+    this._emitState();
+    return this.logOpen;
+  }
+
+  clearCaptionHistory(): void {
+    this.captionHistory = [];
+    this._syncCaptionLogUi();
+    this._emitState();
   }
 
   setAudioEngine(audio: HoloCommsAudioLike | null): void {
@@ -481,10 +555,18 @@ export class HoloCommsController {
               <span class="holo-comms-faction"></span>
               <span class="holo-comms-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
               <span class="holo-comms-signal">LINK OK</span>
+              <button type="button" class="bt holo-comms-log-btn" aria-expanded="false" aria-label="Toggle caption history log">LOG</button>
             </div>
             <div class="holo-comms-title"></div>
             <div class="holo-comms-subtitle"></div>
           </div>
+        </div>
+        <div class="holo-comms-log-drawer" role="log" aria-live="off" aria-label="Comms Caption History" hidden>
+          <div class="holo-comms-log-head">
+            <span class="lb">COMMS LOG</span>
+            <button type="button" class="bt holo-comms-log-close" aria-label="Close caption log">✕</button>
+          </div>
+          <div class="holo-comms-log-list"></div>
         </div>
       `;
     }
@@ -499,11 +581,110 @@ export class HoloCommsController {
     this.subtitleEl = this.rootEl.querySelector('.holo-comms-subtitle');
     this.factionEl = this.rootEl.querySelector('.holo-comms-faction');
     this.signalEl = this.rootEl.querySelector('.holo-comms-signal');
+    this.logBtnEl = this.rootEl.querySelector('.holo-comms-log-btn') as HTMLButtonElement | null;
+    this.logDrawerEl = this.rootEl.querySelector('.holo-comms-log-drawer');
+    this.logListEl = this.rootEl.querySelector('.holo-comms-log-list');
+    const closeBtn = this.rootEl.querySelector('.holo-comms-log-close') as HTMLButtonElement | null;
+    this.logBtnEl?.addEventListener?.('click', () => {
+      this.toggleCaptionLog();
+    });
+    closeBtn?.addEventListener?.('click', () => {
+      this.toggleCaptionLog(false);
+    });
+    this.chipLogBtnEl?.addEventListener?.('click', () => {
+      this.toggleCaptionLog();
+    });
     // Guarded: headless hosts may hand in a root with querySelector only.
     this._meterBars =
       typeof this.rootEl.querySelectorAll === 'function'
         ? Array.from(this.rootEl.querySelectorAll<HTMLElement>('.holo-comms-meter > i'))
         : [];
+    this._syncCaptionLogUi();
+  }
+
+  private _formatCaptionTime(): string {
+    const d = new Date();
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${mm}:${ss}`;
+  }
+
+  private _recordCaptionEntry(
+    faction: FactionId,
+    title: string,
+    subtitle: string,
+    severity: TransmissionSeverity
+  ): void {
+    const cleanTitle = String(title || '').trim();
+    const cleanSub = String(subtitle || '').trim();
+    if (!cleanTitle && !cleanSub) return;
+    const entry: CaptionHistoryEntry = {
+      id: ++this._captionSeq,
+      timeLabel: this._formatCaptionTime(),
+      faction,
+      title: cleanTitle,
+      subtitle: cleanSub,
+      severity,
+    };
+    this.captionHistory.push(entry);
+    if (this.captionHistory.length > 40) {
+      this.captionHistory.shift();
+    }
+    this._syncCaptionLogUi();
+  }
+
+  private _syncCaptionLogUi(): void {
+    const showControls = this.captionsEnabled && this.captionHistory.length > 0;
+    if (this.chipLogBtnEl) {
+      this.chipLogBtnEl.hidden = !showControls;
+      this.chipLogBtnEl.setAttribute?.('aria-pressed', String(this.logOpen));
+      this.chipLogBtnEl.textContent = this.logOpen ? 'COMMS ▾' : `COMMS (${this.captionHistory.length})`;
+    }
+    if (this.logBtnEl) {
+      this.logBtnEl.hidden = !this.captionsEnabled;
+      this.logBtnEl.setAttribute?.('aria-expanded', String(this.logOpen));
+      this.logBtnEl.classList?.toggle?.('on', this.logOpen);
+    }
+    if (this.rootEl) {
+      this.rootEl.classList?.toggle?.('is-log-open', this.logOpen && this.captionsEnabled);
+      this.rootEl.classList?.toggle?.('has-captions-off', !this.captionsEnabled);
+      if (this.logOpen && this.captionsEnabled) {
+        this.rootEl.hidden = false;
+        this.rootEl.setAttribute?.('aria-hidden', 'false');
+      }
+    }
+    if (this.logDrawerEl) {
+      this.logDrawerEl.hidden = !(this.logOpen && this.captionsEnabled);
+    }
+    if (this.logListEl && this.doc && typeof this.doc.createElement === 'function') {
+      this.logListEl.replaceChildren?.();
+      if (this.captionHistory.length === 0) {
+        const empty = this.doc.createElement('div');
+        empty.className = 'holo-comms-log-empty';
+        empty.textContent = 'No transmissions logged.';
+        this.logListEl.appendChild?.(empty);
+      } else {
+        for (const item of this.captionHistory) {
+          const row = this.doc.createElement('div');
+          row.className = `holo-comms-log-item is-${item.severity}`;
+          const meta = this.doc.createElement('div');
+          meta.className = 'holo-comms-log-meta';
+          const ts = this.doc.createElement('span');
+          ts.className = 'nm holo-comms-log-time';
+          ts.textContent = item.timeLabel;
+          const ttl = this.doc.createElement('span');
+          ttl.className = 'holo-comms-log-title';
+          ttl.textContent = item.title;
+          meta.append?.(ts, ttl);
+          const body = this.doc.createElement('div');
+          body.className = 'holo-comms-log-text';
+          body.textContent = item.subtitle;
+          row.append?.(meta, body);
+          this.logListEl.appendChild?.(row);
+        }
+        this.logListEl.scrollTop = this.logListEl.scrollHeight || 0;
+      }
+    }
   }
 
   /** Seven voice-meter bars from the spectrum bins (#137); still under reduced motion. */
@@ -584,6 +765,7 @@ export class HoloCommsController {
     if (this.titleEl) this.titleEl.textContent = this.title;
     if (this.subtitleEl) this.subtitleEl.textContent = this.subtitle;
     this._syncSignalBadge();
+    this._recordCaptionEntry(this.faction, this.title, this.subtitle, this.severity);
 
     this._clearHideTimer();
     if (!this._defeatActive) {
@@ -605,7 +787,9 @@ export class HoloCommsController {
     this.active = false;
     if (this.rootEl) {
       this.rootEl.classList?.remove('is-active', 'is-severity-alert', 'is-severity-critical');
-      this.rootEl.setAttribute?.('aria-hidden', 'true');
+      if (!this.logOpen || !this.captionsEnabled) {
+        this.rootEl.setAttribute?.('aria-hidden', 'true');
+      }
     }
     this._stopLoop();
     this._emitState();
@@ -1355,6 +1539,9 @@ export class HoloCommsController {
       yardHpRatio: this.yardHpRatio,
       glitchLevel: this._glitchLevel,
       defeatActive: this._defeatActive,
+      captionsEnabled: this.captionsEnabled,
+      logOpen: this.logOpen,
+      captionCount: this.captionHistory.length,
     };
   }
 

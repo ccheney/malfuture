@@ -99,6 +99,57 @@
   --font-display: 'Chakra Petch', 'DIN Alternate', 'Bahnschrift', sans-serif;
   --font-ui: 'Barlow', 'Avenir Next', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --hud-scale: 1;
+}
+
+/* Colorblind & High-Contrast Palette Presets (#176) */
+:root[data-colorblind='deuteranopia'] {
+  --vermilion: #ff9d3b;
+  --danger: #ff9d3b;
+  --viridian: #47c5ff;
+  --viridian-mid: #1a9ee6;
+  --acid-lime: #ffd447;
+  --voltaic: #59e3ff;
+}
+
+:root[data-colorblind='protanopia'] {
+  --vermilion: #ffae34;
+  --danger: #ffae34;
+  --viridian: #48d2ff;
+  --viridian-mid: #1e9ee0;
+  --acid-lime: #ffe159;
+  --voltaic: #5ee6ff;
+}
+
+:root[data-colorblind='tritanopia'] {
+  --vermilion: #ff5d73;
+  --danger: #ff5d73;
+  --viridian: #4be8d8;
+  --viridian-mid: #1bbda8;
+  --acid-lime: #ffb03b;
+  --voltaic: #4ae5ff;
+  --amber: #ff9d78;
+}
+
+:root[data-colorblind='high_contrast'] {
+  --ink: #000000;
+  --void: #000000;
+  --glass-bg: rgba(0, 0, 0, 0.96);
+  --glass-solid: #000000;
+  --panel-top: #090d14;
+  --panel-bot: #000000;
+  --line-plate: #7ce8ff;
+  --line-dim: rgba(154, 224, 255, 0.52);
+  --line-mid: rgba(154, 224, 255, 0.78);
+  --chalk: #ffffff;
+  --muted-txt: #e0ebf5;
+  --muted-locked: #b9cadc;
+  --voltaic: #5cf8ff;
+  --viridian: #7bffa4;
+  --acid-lime: #fff04d;
+  --vermilion: #ff8f2b;
+  --danger: #ff8f2b;
+  --amber: #ffd24c;
 }
 
 *,
@@ -829,6 +880,30 @@ body[data-perf-level]:not([data-perf-level='0'])
   .hudv2-directive-btn {
     transition-duration: 0.01ms !important;
   }
+}
+
+:root[data-reduced-motion='true'] .pl,
+:root[data-reduced-motion='true'] .flow,
+:root[data-reduced-motion='true'] .pulse,
+:root[data-reduced-motion='true'] #app *,
+:root[data-reduced-motion='true'] #app *::before,
+:root[data-reduced-motion='true'] #app *::after,
+:root[data-reduced-motion='true'] .comic-dialog *,
+:root[data-reduced-motion='true'] .comic-dialog *::before,
+:root[data-reduced-motion='true'] .comic-dialog *::after {
+  animation: none !important;
+}
+
+:root[data-reduced-motion='true'] .comic-btn,
+:root[data-reduced-motion='true'] .bt,
+:root[data-reduced-motion='true'] .sw,
+:root[data-reduced-motion='true'] .sw::after,
+:root[data-reduced-motion='true'] .in,
+:root[data-reduced-motion='true'] .mi,
+:root[data-reduced-motion='true'] .prod-card,
+:root[data-reduced-motion='true'] .gr-arc,
+:root[data-reduced-motion='true'] .hudv2-directive-btn {
+  transition-duration: 0.01ms !important;
 }
 
 body.rts-fullscreen-cursor,

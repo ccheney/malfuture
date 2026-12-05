@@ -5,7 +5,14 @@
  */
 import type { SimulationLike } from '../game/types.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
-import { PALETTE, getTeamColor } from '../assets/palette.js';
+import {
+  PALETTE,
+  getActiveColorblindMode,
+  getSemanticPalette,
+  getTeamColor,
+  normalizeColorblindMode,
+  type ColorblindMode,
+} from '../assets/palette.js';
 import { buildFilletedMaglevPath } from '../game/worldMechanics.js';
 import { isNewSceneRuleItem } from '../game/expansionConfig.js';
 import {
@@ -38,6 +45,63 @@ export const DISTRICT_STYLE_HEX: readonly string[] = [
   '#3ee0c2', // 8: Verdigris Foundry
   '#8c9ab0', // 9: Stealth Blacknet
 ];
+
+export const DISTRICT_STYLE_PRESETS: Readonly<Record<ColorblindMode, readonly string[]>> = Object.freeze({
+  normal: DISTRICT_STYLE_HEX,
+  deuteranopia: [
+    '#56b4e9', // 0: Sky
+    '#e69f00', // 1: Amber
+    '#0072b2', // 2: Cobalt
+    '#d55e00', // 3: Vermilion
+    '#f0e442', // 4: Yellow
+    '#cc79a7', // 5: Orchid
+    '#ffffff', // 6: Chalk
+    '#7ec8f2', // 7: Pale Sky
+    '#b892ff', // 8: Lavender
+    '#9eb3c7', // 9: Steel
+  ],
+  protanopia: [
+    '#56b4e9',
+    '#e69f00',
+    '#0072b2',
+    '#d55e00',
+    '#f0e442',
+    '#cc79a7',
+    '#ffffff',
+    '#7ec8f2',
+    '#b892ff',
+    '#9eb3c7',
+  ],
+  tritanopia: [
+    '#009e73', // 0: Bio-Teal
+    '#d55e00', // 1: Crimson
+    '#56b4e9', // 2: Glacier
+    '#cc79a7', // 3: Rose
+    '#f0e442', // 4: Solar
+    '#0072b2', // 5: Cobalt
+    '#ffffff', // 6: Chalk
+    '#6be8c4', // 7: Mint
+    '#ff9170', // 8: Coral
+    '#9eb3c7', // 9: Steel
+  ],
+  high_contrast: [
+    '#00f6ff',
+    '#ffe600',
+    '#ff4df0',
+    '#a8ff4a',
+    '#ff7b00',
+    '#ffffff',
+    '#70b8ff',
+    '#ffd147',
+    '#70ffe0',
+    '#c8d4e3',
+  ],
+});
+
+export function getDistrictStyleHex(mode?: ColorblindMode): readonly string[] {
+  const resolved = mode ? normalizeColorblindMode(mode) : getActiveColorblindMode();
+  return DISTRICT_STYLE_PRESETS[resolved] || DISTRICT_STYLE_HEX;
+}
 
 function parseHexRgb(hex: unknown): readonly [number, number, number] | null {
   if (typeof hex !== 'string') return null;
@@ -625,9 +689,14 @@ export class MinimapController {
       const sx = (sn.x / WORLD_SIZE) * W;
       const sy = (sn.z / WORLD_SIZE) * H;
       const r = 3.3;
+      const sem = getSemanticPalette();
       const memSn = getRememberedSalvageNode(sim, sn, playerTeam, !fog, fog);
       const col =
-        memSn.owner >= 0 ? (memSn.owner === playerTeam ? '#a8ff4a' : this._teamColorHex(sim, memSn.owner)) : '#f5c438';
+        memSn.owner >= 0
+          ? memSn.owner === playerTeam
+            ? sem.friendlyHex
+            : this._teamColorHex(sim, memSn.owner)
+          : sem.neutralHex;
       ctx.save();
       ctx.fillStyle = 'rgba(8, 12, 18, 0.88)';
       ctx.fillRect(sx - r - 0.8, sy - r - 0.8, (r + 0.8) * 2, (r + 0.8) * 2);
@@ -948,14 +1017,15 @@ export class MinimapController {
       const px = ((p.x ?? p.wx ?? 0) / WORLD_SIZE) * W;
       const py = ((p.z ?? p.wz ?? 0) / WORLD_SIZE) * H;
       const kind = p.kind || 'enemy';
+      const semPing = getSemanticPalette();
       const primaryCol =
         kind === 'attack' || kind === 'enemy'
-          ? '#ff3b5c'
+          ? semPing.enemyHex
           : kind === 'unit_attack' || kind === 'blocked'
-            ? '#ffae2b'
+            ? semPing.warningHex
             : kind === 'superweapon'
               ? '#c842ff'
-              : '#2cf6ff';
+              : semPing.allyHex;
 
       ctx.save();
       const phase = (age * 1.45) % 1;
@@ -1007,8 +1077,9 @@ export class MinimapController {
       const py = ((a.z ?? a.wz ?? 0) / WORLD_SIZE) * H;
       const pulse = (age * 1.6) % 1;
       const radius = 3.0 + pulse * 10.5;
+      const semAlert = getSemanticPalette();
       ctx.save();
-      ctx.strokeStyle = a.type === 'attack' || a.kind === 'attack' ? '#ff463d' : '#f5c438';
+      ctx.strokeStyle = a.type === 'attack' || a.kind === 'attack' ? semAlert.enemyHex : semAlert.warningHex;
       ctx.lineWidth = 1.6;
       ctx.globalAlpha = 1 - pulse;
       ctx.beginPath();
@@ -1180,10 +1251,11 @@ export class MinimapController {
 
         const memBr = getRememberedBridge(sim, br, playerTeam, !fog, fog);
         const state = memBr.state || (br.destroyed ? 'destroyed' : br.holo ? 'holo' : 'intact');
+        const semBr = getSemanticPalette();
         ctx.save();
         ctx.lineCap = 'butt';
         if (state === 'destroyed') {
-          ctx.strokeStyle = 'rgba(255, 71, 87, 0.85)';
+          ctx.strokeStyle = semBr.invalidHex;
           ctx.lineWidth = 1.8;
           ctx.setLineDash([2.5, 2]);
           ctx.beginPath();
@@ -1300,6 +1372,7 @@ export class MinimapController {
 
     // Region colours (#78): each quadrant's district style as a bracket in its outer corner, so a region
     // with no district still shows its colour. Map layout only, no live state.
+    const districtStyleHex = getDistrictStyleHex();
     if (sim.map?.mapTheme?.districtStyles?.length) {
       const regionStyles = regionStylesForMap(sim.map);
       const arm = Math.min(W, H) * 0.18;
@@ -1311,7 +1384,7 @@ export class MinimapController {
         const y0 = q & 2 ? H - 1 : 1;
         const sx = q & 1 ? -1 : 1;
         const sy = q & 2 ? -1 : 1;
-        ctx.strokeStyle = DISTRICT_STYLE_HEX[((regionStyles[q] % 10) + 10) % 10] || '#3899ff';
+        ctx.strokeStyle = districtStyleHex[((regionStyles[q] % 10) + 10) % 10] || '#3899ff';
         ctx.beginPath();
         ctx.moveTo(x0, y0 + sy * arm);
         ctx.lineTo(x0, y0);
@@ -1327,7 +1400,7 @@ export class MinimapController {
       const d = districts[di];
       if (!d || !this._isTileExplored(fog, Math.round(d.cx), Math.round(d.cz))) continue;
       const styleIdx = resolveRegionDistrictStyle(sim.map ?? {}, di, d.cx, d.cz, MAP_SIZE);
-      const styleHex = DISTRICT_STYLE_HEX[((styleIdx % 10) + 10) % 10] || '#3899ff';
+      const styleHex = districtStyleHex[((styleIdx % 10) + 10) % 10] || '#3899ff';
       const px = ((d.cx * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * W;
       const py = ((d.cz * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * H;
       const rad = clamp(((d.radius || 8) * TILE_SIZE * W) / WORLD_SIZE, 4, 18);
@@ -1938,7 +2011,7 @@ export class MinimapController {
     const isTwoPlayerDistinct =
       teams.length <= 2 &&
       (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
-    if (isTwoPlayerDistinct && team <= 1) {
+    if (getActiveColorblindMode() === 'normal' && isTwoPlayerDistinct && team <= 1) {
       return PALETTE.factions[faction]?.primaryHex || (team === 0 ? '#e25236' : '#2b9bf0');
     }
     return getTeamColor(teamObj?.colorIndex ?? team).primaryHex;

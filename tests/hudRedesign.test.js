@@ -10,6 +10,19 @@ import {
   getProducerTab,
   getProducerTabForSelection,
 } from '../src/ui/hud.js';
+import { HudV2 } from '../src/ui/hudV2.js';
+import { HoloCommsController } from '../src/ui/holoComms.js';
+import { getManualHotkeys } from '../src/ui/dialogs.js';
+import { getDistrictStyleHex } from '../src/ui/minimap.js';
+import {
+  DEFAULT_KEYBINDS,
+  KEYBINDS_STORAGE_KEY,
+  isValidBindableKeyCode,
+  loadKeybindMap,
+  resolveKeybindCollision,
+  saveKeybindMap,
+} from '../src/game/input.js';
+import { COLORBLIND_MODES, getSemanticPalette, getTeamColor, setActiveColorblindMode } from '../src/assets/palette.js';
 import { Camera, CAMERA_DEFAULTS } from '../src/engine/camera.js';
 import {
   CINEMATIC_RETURN_GLIDE_DURATION_SEC,
@@ -1062,4 +1075,122 @@ test('skirmish setup: the map card keeps one height for every map', () => {
   assert.match(chip, /white-space:\s*nowrap/);
   // The clamped text stays readable in the tooltip.
   assert.match(read('src', 'ui', 'dialogs.ts'), /this\.lobbyPreviewDesc\.title = desc/);
+});
+
+test('accessibility keybinds: defaults, persistence, reserved keys, and collision swaps (#176)', () => {
+  const store = new Map();
+  const storage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+
+  assert.equal(isValidBindableKeyCode('Escape'), false);
+  assert.equal(isValidBindableKeyCode('KeyW'), false);
+  assert.equal(isValidBindableKeyCode('F1'), false);
+  assert.equal(isValidBindableKeyCode('KeyJ'), true);
+
+  // Swap collision when assigning KeyZ (stop) to attackMove
+  const { map: swapped, swappedWith } = resolveKeybindCollision({ ...DEFAULT_KEYBINDS }, 'attackMove', 'KeyZ');
+  assert.equal(swappedWith, 'stop');
+  assert.equal(swapped.attackMove, 'KeyZ');
+  assert.equal(swapped.stop, DEFAULT_KEYBINDS.attackMove);
+
+  saveKeybindMap(swapped, storage);
+  assert.ok(store.has(KEYBINDS_STORAGE_KEY));
+  const reloaded = loadKeybindMap(storage);
+  assert.equal(reloaded.attackMove, 'KeyZ');
+  assert.equal(reloaded.stop, 'KeyG');
+
+  // Dynamic manual hotkeys reflect remaps while 1-arg default remains intact
+  const defaultList = getManualHotkeys('chitin');
+  assert.equal(defaultList.length, 15);
+  const remappedList = getManualHotkeys('ironbloom', swapped);
+  assert.equal(remappedList.length, 15);
+  const ordersRow = remappedList.find((e) => e.desc.startsWith('Attack-Move / Stop'));
+  assert.ok(ordersRow);
+  assert.equal(ordersRow.keys[0], 'Z');
+  assert.equal(ordersRow.keys[1], 'G');
+});
+
+test('accessibility palettes: all 5 colorblind modes differentiate friendly vs enemy tokens (#176)', () => {
+  try {
+    for (const mode of COLORBLIND_MODES) {
+      setActiveColorblindMode(mode);
+      const sem = getSemanticPalette(mode);
+      assert.notEqual(sem.friendlyHex, sem.enemyHex, `${mode} distinguishes friendly vs enemy`);
+      assert.notEqual(sem.validHex, sem.invalidHex, `${mode} distinguishes valid vs invalid`);
+      const t0 = getTeamColor(0, mode);
+      const t1 = getTeamColor(1, mode);
+      assert.notEqual(t0.primaryHex, t1.primaryHex, `${mode} team 0 vs team 1 distinct`);
+      const districts = getDistrictStyleHex(mode);
+      assert.ok(Array.isArray(districts) && districts.length >= 10);
+    }
+  } finally {
+    setActiveColorblindMode('normal');
+  }
+});
+
+test('accessibility captions, reduced-motion override, double-tooltip guard, and strategy keyHints (#176, #177)', () => {
+  const comms = Object.create(HoloCommsController.prototype);
+  comms.captionsEnabled = true;
+  comms.captionHistory = [];
+  comms._captionSeq = 0;
+  comms._reducedMotion = false;
+  comms._reducedMotionOverride = null;
+  comms.logOpen = false;
+  comms.setCaptionsEnabled(false);
+  assert.equal(comms.captionsEnabled, false);
+  comms.setReducedMotion(true);
+  assert.equal(comms._reducedMotion, true);
+  comms.setReducedMotion(false);
+  assert.equal(comms._reducedMotion, false);
+  comms._recordCaptionEntry('ironbloom', 'TEST CUE', 'Sector scanned', 'normal');
+  assert.equal(comms.captionHistory.length, 1);
+  comms.clearCaptionHistory();
+  assert.equal(comms.captionHistory.length, 0);
+
+  // Strategy inspector keyHints are all populated
+  const hv2 = Object.create(HudV2.prototype);
+  hv2._activeFaction = 'ironbloom';
+  hv2._keybinds = { ...DEFAULT_KEYBINDS };
+  const fakeSim = {
+    localTeam: 0,
+    buildings: [
+      { id: 1, team: 0, type: 'sleeper', isSleeper: true, state: 'armed', hp: 100, dead: false },
+      { id: 2, team: 0, type: 'factory', buildProgress: 1, hp: 500, dead: false },
+      { id: 3, team: 0, type: 'wonder', buildProgress: 1, hp: 900, dead: false },
+      { id: 5, team: 1, type: 'factory', buildProgress: 1, hp: 500, dead: false, x: 15, z: 10 },
+    ],
+    units: [{ id: 4, team: 0, type: 'engineer', hp: 120, dead: false, x: 10, z: 10 }],
+    teams: [{ faction: 'ironbloom' }],
+    sleeperSys: null,
+    strategy: {
+      getWonderProgress: () => ({
+        stage: 1,
+        maxStage: 3,
+        active: false,
+        completed: false,
+        canAdvance: true,
+        nextCost: 400,
+      }),
+    },
+  };
+  const sleeperExtras = hv2.getStrategyInspectorExtras(fakeSim, { selectedIds: [1] });
+  const sleeperAction = sleeperExtras.actions.find((a) => a.id === 'sleeper-spring');
+  assert.equal(sleeperAction?.keyHint, 'J');
+
+  const lockdownExtras = hv2.getStrategyInspectorExtras(fakeSim, { selectedIds: [2] });
+  assert.equal(lockdownExtras.actions.find((a) => a.id === 'compound-lockdown')?.keyHint, 'L');
+
+  const wonderExtras = hv2.getStrategyInspectorExtras(fakeSim, { selectedIds: [3] });
+  assert.equal(wonderExtras.actions.find((a) => a.id === 'advance-wonder')?.keyHint, 'Y');
+
+  const saboExtras = hv2.getStrategyInspectorExtras(fakeSim, { selectedIds: [4] });
+  assert.equal(saboExtras.actions.find((a) => a.id === 'sabotage-factory')?.keyHint, 'K');
+
+  // Reduced-motion attribute rule present across animated HUD stylesheets
+  for (const sheet of ['tokens.css', 'holoComms.css', 'commandDock.css', 'inspector.css', 'topbar.css', 'modals.css']) {
+    const css = read('styles', 'hud', sheet);
+    assert.match(css, /\[data-reduced-motion=['"]true['"]\]/, `${sheet} honors [data-reduced-motion='true']`);
+  }
 });

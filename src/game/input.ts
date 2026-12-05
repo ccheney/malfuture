@@ -263,11 +263,263 @@ export interface InputControllerOptions {
   dispatchCommand?: ((cmd: string, payload?: Record<string, unknown>) => boolean) | null;
   onToggleChat?: (() => void) | null;
   onPackOrDeploy?: (() => void) | null;
+  onTriggerInspectorAction?: ((actionId: string) => boolean) | null;
   onUiNotify?: ((msg: string) => void) | null;
   onCursorChange?: ((cursor: VirtualCursorState) => void) | null;
   onLockChange?: (() => void) | null;
   nativeRtsControls?: boolean;
   edgeScrollEnabled?: boolean;
+  keybinds?: Partial<KeybindMap> | null;
+}
+
+export type KeybindActionId =
+  | 'yawLeft'
+  | 'yawRight'
+  | 'yawReset'
+  | 'attackMove'
+  | 'stop'
+  | 'chat'
+  | 'homeYard'
+  | 'harvester'
+  | 'idleWorker'
+  | 'idleCombat'
+  | 'powerEmp'
+  | 'powerRecon'
+  | 'powerCatalyst'
+  | 'techTree'
+  | 'packDeploy'
+  | 'settings'
+  | 'pause'
+  | 'pauseAlt'
+  | 'jumpAlert'
+  | 'toggleDebug'
+  | 'muteSfx'
+  | 'muteMusic'
+  | 'springSleeper'
+  | 'compoundLockdown'
+  | 'advanceWonder'
+  | 'sabotageFactory';
+
+export type KeybindMap = Record<KeybindActionId, string>;
+
+export interface KeybindActionMeta {
+  id: KeybindActionId;
+  label: string;
+  category: 'ORDERS' | 'CAMERA' | 'GROUPS' | 'SYSTEM';
+  defaultCode: string;
+}
+
+export const KEYBINDS_STORAGE_KEY = 'postflesh.keybinds.v1';
+
+export const KEYBIND_ACTION_META: readonly KeybindActionMeta[] = Object.freeze([
+  { id: 'attackMove', label: 'Attack-Move', category: 'ORDERS', defaultCode: 'KeyG' },
+  { id: 'stop', label: 'Stop Units', category: 'ORDERS', defaultCode: 'KeyZ' },
+  { id: 'packDeploy', label: 'Pack / Deploy MCV', category: 'ORDERS', defaultCode: 'KeyU' },
+  { id: 'powerEmp', label: 'EMP Shockwave', category: 'ORDERS', defaultCode: 'KeyX' },
+  { id: 'powerRecon', label: 'Orbital Sat-Scan', category: 'ORDERS', defaultCode: 'KeyV' },
+  { id: 'powerCatalyst', label: 'Catalyst Strike', category: 'ORDERS', defaultCode: 'KeyC' },
+  { id: 'springSleeper', label: 'Spring Sleeper', category: 'ORDERS', defaultCode: 'KeyJ' },
+  { id: 'compoundLockdown', label: 'Compound Lockdown', category: 'ORDERS', defaultCode: 'KeyL' },
+  { id: 'advanceWonder', label: 'Advance Wonder', category: 'ORDERS', defaultCode: 'KeyY' },
+  { id: 'sabotageFactory', label: 'Sabotage Facility', category: 'ORDERS', defaultCode: 'KeyK' },
+  { id: 'yawLeft', label: 'Rotate Camera Left', category: 'CAMERA', defaultCode: 'KeyQ' },
+  { id: 'yawRight', label: 'Rotate Camera Right', category: 'CAMERA', defaultCode: 'KeyE' },
+  { id: 'yawReset', label: 'Reset Camera Yaw', category: 'CAMERA', defaultCode: 'KeyR' },
+  { id: 'idleWorker', label: 'Cycle Idle Worker', category: 'GROUPS', defaultCode: 'Period' },
+  { id: 'idleCombat', label: 'Cycle Idle Combat', category: 'GROUPS', defaultCode: 'Comma' },
+  { id: 'homeYard', label: 'Jump to Home Yard', category: 'SYSTEM', defaultCode: 'KeyH' },
+  { id: 'harvester', label: 'Cycle Harvesters', category: 'SYSTEM', defaultCode: 'KeyI' },
+  { id: 'techTree', label: 'Tech Tree', category: 'SYSTEM', defaultCode: 'KeyT' },
+  { id: 'jumpAlert', label: 'Jump to Alert', category: 'SYSTEM', defaultCode: 'KeyB' },
+  { id: 'pauseAlt', label: 'Pause (Alt)', category: 'SYSTEM', defaultCode: 'Space' },
+  { id: 'pause', label: 'Pause / Resume', category: 'SYSTEM', defaultCode: 'KeyP' },
+  { id: 'muteSfx', label: 'Mute SFX', category: 'SYSTEM', defaultCode: 'KeyM' },
+  { id: 'muteMusic', label: 'Mute Music', category: 'SYSTEM', defaultCode: 'KeyN' },
+  { id: 'settings', label: 'System Settings', category: 'SYSTEM', defaultCode: 'KeyO' },
+  { id: 'toggleDebug', label: 'Telemetry Overlay', category: 'SYSTEM', defaultCode: 'KeyF' },
+  { id: 'chat', label: 'Toggle Chat', category: 'SYSTEM', defaultCode: 'Enter' },
+] as const);
+
+export const DEFAULT_KEYBINDS: Readonly<KeybindMap> = Object.freeze(
+  Object.fromEntries(KEYBIND_ACTION_META.map((m) => [m.id, m.defaultCode])) as KeybindMap
+);
+
+const RESERVED_KEY_CODES = new Set([
+  'Escape',
+  'Tab',
+  'CapsLock',
+  'ContextMenu',
+  'MetaLeft',
+  'MetaRight',
+  'OSLeft',
+  'OSRight',
+  'ControlLeft',
+  'ControlRight',
+  'ShiftLeft',
+  'ShiftRight',
+  'AltLeft',
+  'AltRight',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'Digit1',
+  'Digit2',
+  'Digit3',
+  'Digit4',
+  'Digit5',
+  'Digit6',
+  'Digit7',
+  'Digit8',
+  'Digit9',
+  'F1',
+  'F2',
+  'F3',
+  'F4',
+]);
+
+export function isValidBindableKeyCode(code: unknown): code is string {
+  if (typeof code !== 'string') return false;
+  const trimmed = code.trim();
+  if (!trimmed || trimmed.length > 24) return false;
+  if (RESERVED_KEY_CODES.has(trimmed)) return false;
+  return /^[A-Za-z0-9]+$/.test(trimmed);
+}
+
+const KEY_LABEL_MAP: Readonly<Record<string, string>> = Object.freeze({
+  Space: 'SPACE',
+  Enter: 'ENTER',
+  Period: '.',
+  Comma: ',',
+  Slash: '/',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  BracketLeft: '[',
+  BracketRight: ']',
+  Minus: '-',
+  Equal: '=',
+  Backquote: '`',
+  Backspace: 'BKSP',
+});
+
+export function formatKeyCodeLabel(code: string): string {
+  if (!code) return '?';
+  if (KEY_LABEL_MAP[code]) return KEY_LABEL_MAP[code];
+  if (code.startsWith('Key') && code.length === 4) return code.slice(3).toUpperCase();
+  if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
+  if (code.startsWith('Numpad')) return `NUM ${code.slice(6).toUpperCase()}`;
+  return code.toUpperCase();
+}
+
+export function normalizeKeybindMap(raw: unknown): KeybindMap {
+  const result = { ...DEFAULT_KEYBINDS } as KeybindMap;
+  if (!raw || typeof raw !== 'object') return result;
+  const src = raw as Record<string, unknown>;
+  const usedCodes = new Set<string>();
+  const pendingFallback: KeybindActionId[] = [];
+
+  for (const meta of KEYBIND_ACTION_META) {
+    const candidate = src[meta.id];
+    const code = isValidBindableKeyCode(candidate) ? candidate : meta.defaultCode;
+    if (!usedCodes.has(code)) {
+      result[meta.id] = code;
+      usedCodes.add(code);
+    } else {
+      pendingFallback.push(meta.id);
+    }
+  }
+
+  for (const actionId of pendingFallback) {
+    const defCode = DEFAULT_KEYBINDS[actionId];
+    if (!usedCodes.has(defCode)) {
+      result[actionId] = defCode;
+      usedCodes.add(defCode);
+      continue;
+    }
+    const free = KEYBIND_ACTION_META.find((m) => !usedCodes.has(m.defaultCode))?.defaultCode;
+    if (free) {
+      result[actionId] = free;
+      usedCodes.add(free);
+    }
+  }
+
+  return result;
+}
+
+export function resolveKeybindCollision(
+  map: KeybindMap,
+  action: KeybindActionId,
+  nextCode: string
+): { map: KeybindMap; swappedWith: KeybindActionId | null } {
+  const next = normalizeKeybindMap(map);
+  if (!isValidBindableKeyCode(nextCode)) {
+    return { map: next, swappedWith: null };
+  }
+  const prevCode = next[action];
+  if (prevCode === nextCode) {
+    return { map: next, swappedWith: null };
+  }
+  let swappedWith: KeybindActionId | null = null;
+  for (const meta of KEYBIND_ACTION_META) {
+    if (meta.id !== action && next[meta.id] === nextCode) {
+      next[meta.id] = prevCode;
+      swappedWith = meta.id;
+      break;
+    }
+  }
+  next[action] = nextCode;
+  return { map: next, swappedWith };
+}
+
+export interface KeybindStorageLike {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+}
+
+function resolveKeybindStorage(explicit?: KeybindStorageLike | null): KeybindStorageLike | null {
+  if (explicit) return explicit;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  } catch {
+    // Restricted storage access
+  }
+  try {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    if (desc && 'value' in desc && desc.value) return desc.value as KeybindStorageLike;
+  } catch {
+    // No-op
+  }
+  return null;
+}
+
+export function loadKeybindMap(storage?: KeybindStorageLike | null): KeybindMap {
+  const store = resolveKeybindStorage(storage);
+  if (!store) return { ...DEFAULT_KEYBINDS };
+  try {
+    const raw = store.getItem(KEYBINDS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_KEYBINDS };
+    return normalizeKeybindMap(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_KEYBINDS };
+  }
+}
+
+export function saveKeybindMap(map: Partial<KeybindMap>, storage?: KeybindStorageLike | null): KeybindMap {
+  const normalized = normalizeKeybindMap(map);
+  const store = resolveKeybindStorage(storage);
+  if (store) {
+    try {
+      store.setItem(KEYBINDS_STORAGE_KEY, JSON.stringify(normalized));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return normalized;
 }
 
 const META_CODES = new Set(['MetaLeft', 'MetaRight', 'OSLeft', 'OSRight']);
@@ -327,9 +579,12 @@ export class InputController {
   dispatchCommand: ((cmd: string, payload?: Record<string, unknown>) => boolean) | null;
   onToggleChat: (() => void) | null;
   onPackOrDeploy: (() => void) | null;
+  onTriggerInspectorAction: ((actionId: string) => boolean) | null;
   onUiNotify: ((msg: string) => void) | null;
   onCursorChange: ((cursor: VirtualCursorState) => void) | null;
   nativeRtsControls: boolean;
+  keybinds: KeybindMap;
+  private _codeToAction: Map<string, KeybindActionId>;
   keysDown: Set<string>;
   private _edgeScrollEnabled: boolean;
   panSpeedMult: number;
@@ -409,11 +664,13 @@ export class InputController {
       dispatchCommand,
       onToggleChat,
       onPackOrDeploy,
+      onTriggerInspectorAction,
       onUiNotify,
       onCursorChange,
       onLockChange,
       nativeRtsControls = true,
       edgeScrollEnabled = true,
+      keybinds,
     }: InputControllerOptions
   ) {
     this.canvas = canvas;
@@ -439,10 +696,14 @@ export class InputController {
     this.dispatchCommand = typeof dispatchCommand === 'function' ? dispatchCommand : null;
     this.onToggleChat = typeof onToggleChat === 'function' ? onToggleChat : null;
     this.onPackOrDeploy = typeof onPackOrDeploy === 'function' ? onPackOrDeploy : null;
+    this.onTriggerInspectorAction = typeof onTriggerInspectorAction === 'function' ? onTriggerInspectorAction : null;
     this.onUiNotify = typeof onUiNotify === 'function' ? onUiNotify : null;
     this.onCursorChange = typeof onCursorChange === 'function' ? onCursorChange : null;
     this.onLockChange = typeof onLockChange === 'function' ? onLockChange : null;
 
+    this.keybinds = keybinds ? normalizeKeybindMap(keybinds) : loadKeybindMap();
+    this._codeToAction = new Map();
+    this._rebuildKeybindLookup();
     this.nativeRtsControls = nativeRtsControls !== undefined ? Boolean(nativeRtsControls) : true;
     this.keysDown = new Set();
     this._edgeScrollEnabled = edgeScrollEnabled !== undefined ? Boolean(edgeScrollEnabled) : true;
@@ -3117,17 +3378,37 @@ export class InputController {
     // Do not trigger single-key combat/camera hotkeys during browser shortcuts (Cmd/Ctrl/Alt + key)
     if (hasModifier) return;
 
-    switch (e.code) {
-      case 'KeyQ':
+    if (e.code === 'Escape') {
+      if (this.uiState.placement.active) {
+        this.uiState.placement.active = false;
+        this.uiState.placement.type = null;
+        this.onModeChange();
+      } else if (this.uiState.mode !== 'normal') {
+        this._clearPropHover();
+        this.uiState.mode = 'normal';
+        this.onModeChange();
+      } else if ((this.uiState.selectedIds?.length || 0) > 0 || this.uiState.selectedMapObject) {
+        this.uiState.selectedIds = [];
+        this.uiState.selectedMapObject = null;
+      } else {
+        this.onOpenMenu();
+      }
+      this._syncVirtualCursorState();
+      return;
+    }
+
+    const action = this._codeToAction.get(e.code);
+    switch (action) {
+      case 'yawLeft':
         this.camera.nudgeYaw?.(-Math.PI / 9);
         break;
-      case 'KeyE':
+      case 'yawRight':
         this.camera.nudgeYaw?.(Math.PI / 9);
         break;
-      case 'KeyR':
+      case 'yawReset':
         this.camera.resetYaw?.();
         break;
-      case 'KeyG':
+      case 'attackMove':
         if (this.hasCombatSelection(sim)) {
           this.uiState.mode = this.uiState.mode === 'attackMove' ? 'normal' : 'attackMove';
           if (this.uiState.mode === 'attackMove') this._updateAttackMoveHover();
@@ -3136,7 +3417,7 @@ export class InputController {
           this._syncVirtualCursorState();
         }
         break;
-      case 'KeyZ': {
+      case 'stop': {
         if (this.hasCombatSelection(sim)) {
           const ids = this._getSelectedFriendlyUnitIds(sim);
           if (ids.length > 0) {
@@ -3148,88 +3429,122 @@ export class InputController {
         }
         break;
       }
-      case 'Enter':
+      case 'chat':
         if (this.onToggleChat) {
           e.preventDefault?.();
           this.releaseLocks();
           this.onToggleChat();
         }
         break;
-      case 'KeyH':
+      case 'homeYard':
         this._centerOnHomeYard(sim);
         break;
-      case 'KeyI':
+      case 'harvester':
         this.onJumpToHarvester();
         break;
-      case 'Period':
+      case 'idleWorker':
         if (this.nativeRtsControls && !e.shiftKey) {
           this.cycleIdleWorker(sim);
         }
         break;
-      case 'Comma':
+      case 'idleCombat':
         if (this.nativeRtsControls && !e.shiftKey) {
           this.cycleIdleCombatUnit(sim);
         }
         break;
-      case 'KeyX':
+      case 'powerEmp':
         this.onActivatePower('emp_shockwave');
         break;
-      case 'KeyV':
+      case 'powerRecon':
         this.onActivatePower('recon_sweep');
         break;
-      case 'KeyC':
+      case 'powerCatalyst':
         this.onActivatePower('catalyst_strike');
         break;
-      case 'KeyT':
+      case 'techTree':
         this.releaseLocks();
         this.onOpenTechTree();
         break;
-      case 'KeyU':
+      case 'packDeploy':
         this.onPackOrDeploy?.();
         break;
-      case 'KeyO':
+      case 'settings':
         this.releaseLocks();
         this.onOpenSettings();
         break;
-      case 'Space':
+      case 'pauseAlt':
         e.preventDefault?.();
         this.onTogglePause?.();
         break;
-      case 'KeyB':
+      case 'jumpAlert':
         this._jumpToAlertOrHome(sim);
         break;
-      case 'KeyF':
+      case 'toggleDebug':
         this.uiState.showDebug = !this.uiState.showDebug;
         break;
-      case 'KeyP':
+      case 'pause':
         this.onTogglePause();
         break;
-      case 'KeyM':
+      case 'muteSfx':
         this.onToggleMute();
         break;
-      case 'KeyN':
+      case 'muteMusic':
         this.onToggleMusic();
         break;
-      case 'Escape':
-        if (this.uiState.placement.active) {
-          this.uiState.placement.active = false;
-          this.uiState.placement.type = null;
-          this.onModeChange();
-        } else if (this.uiState.mode !== 'normal') {
-          this._clearPropHover();
-          this.uiState.mode = 'normal';
-          this.onModeChange();
-        } else if ((this.uiState.selectedIds?.length || 0) > 0 || this.uiState.selectedMapObject) {
-          this.uiState.selectedIds = [];
-          this.uiState.selectedMapObject = null;
-        } else {
-          this.onOpenMenu();
-        }
-        this._syncVirtualCursorState();
+      case 'springSleeper':
+        this.onTriggerInspectorAction?.('sleeper-spring');
+        break;
+      case 'compoundLockdown':
+        this.onTriggerInspectorAction?.('compound-lockdown');
+        break;
+      case 'advanceWonder':
+        this.onTriggerInspectorAction?.('advance-wonder');
+        break;
+      case 'sabotageFactory':
+        this.onTriggerInspectorAction?.('sabotage-factory');
         break;
       default:
         break;
     }
+  }
+
+  private _rebuildKeybindLookup(): void {
+    this._codeToAction.clear();
+    for (const meta of KEYBIND_ACTION_META) {
+      const code = this.keybinds[meta.id];
+      if (code) {
+        this._codeToAction.set(code, meta.id);
+      }
+    }
+  }
+
+  getKeybinds(): KeybindMap {
+    return { ...this.keybinds };
+  }
+
+  setKeybinds(next: Partial<KeybindMap>, persist = true): KeybindMap {
+    this.keybinds = persist
+      ? saveKeybindMap({ ...this.keybinds, ...next })
+      : normalizeKeybindMap({ ...this.keybinds, ...next });
+    this._rebuildKeybindLookup();
+    return this.getKeybinds();
+  }
+
+  setKeybind(
+    action: KeybindActionId,
+    code: string,
+    persist = true
+  ): { map: KeybindMap; swappedWith: KeybindActionId | null } {
+    const res = resolveKeybindCollision(this.keybinds, action, code);
+    this.keybinds = persist ? saveKeybindMap(res.map) : res.map;
+    this._rebuildKeybindLookup();
+    return { map: this.getKeybinds(), swappedWith: res.swappedWith };
+  }
+
+  resetKeybinds(persist = true): KeybindMap {
+    this.keybinds = persist ? saveKeybindMap(DEFAULT_KEYBINDS) : { ...DEFAULT_KEYBINDS };
+    this._rebuildKeybindLookup();
+    return this.getKeybinds();
   }
 
   _assignGroup(sim: InputSimLike, num: number): void {

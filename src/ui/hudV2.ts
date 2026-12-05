@@ -12,7 +12,8 @@
 import type { HudCallbacks, SimulationLike } from '../game/types.js';
 import type { InspectorAction, InspectorBadge, InspectorExtras } from './expansionHud.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
-import { PALETTE, getTeamColor } from '../assets/palette.js';
+import { PALETTE, getActiveColorblindMode, getTeamColor } from '../assets/palette.js';
+import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
 import { DIRECTIVES } from '../game/strategySystem.js';
 import { BUILDINGS, getDefName, getDefShort, getDirectiveText } from '../game/config.js';
 import {
@@ -253,7 +254,12 @@ function _teamColorHex(sim: AnyRecord | null | undefined, team: number): string 
   const teamObj = teams[team] || sim?.players?.[team] || null;
   if (teamObj?.colorHex) return teamObj.colorHex;
   const faction = teamObj?.faction || (team === 1 ? 'glassbone' : team === 2 ? 'chitin' : 'ironbloom');
-  if (teams.length <= 2 && team <= 1 && PALETTE?.factions?.[faction]?.primaryHex) {
+  if (
+    getActiveColorblindMode() === 'normal' &&
+    teams.length <= 2 &&
+    team <= 1 &&
+    PALETTE?.factions?.[faction]?.primaryHex
+  ) {
     return PALETTE.factions[faction].primaryHex;
   }
   return getTeamColor(teamObj?.colorIndex ?? team)?.primaryHex || '#2cf6ff';
@@ -857,6 +863,7 @@ export class HudV2 {
     }
   >;
   private _lastDiploTeamKey: string;
+  private _keybinds: KeybindMap;
   toastStackEl: HTMLElement | null;
 
   constructor({ root = null, callbacks = {} }: { root?: HTMLElement | null; callbacks?: HudV2Callbacks } = {}) {
@@ -924,8 +931,13 @@ export class HudV2 {
     this.diploListEl = null;
     this._diploRowMap = new Map();
     this._lastDiploTeamKey = '';
+    this._keybinds = { ...DEFAULT_KEYBINDS };
 
     this.toastStackEl = null;
+  }
+
+  setKeybinds(keybinds: Partial<KeybindMap> | null | undefined): void {
+    this._keybinds = normalizeKeybindMap(keybinds);
   }
 
   static renderMinimapLensOverlay(
@@ -2271,7 +2283,7 @@ export class HudV2 {
         actions.push({
           id: 'sleeper-spring',
           label: `${sleeperShort}: SPRING`,
-          keyHint: null,
+          keyHint: formatKeyCodeLabel(this._keybinds.springSleeper),
           className: 'comic-btn cmd-btn hudv2-action hudv2-sleeper-spring',
           tone: 'orchid',
           title: `Manually detonate ${sleeperName} to release micro-drones & EMP pulse`,
@@ -2305,7 +2317,7 @@ export class HudV2 {
       actions.push({
         id: 'compound-lockdown',
         label: isLocked ? 'LOCKDOWN ACTIVE' : 'COMPOUND LOCKDOWN',
-        keyHint: null,
+        keyHint: formatKeyCodeLabel(this._keybinds.compoundLockdown),
         className: 'comic-btn cmd-btn hudv2-action hudv2-lockdown',
         tone: 'amber',
         title: 'Fortify structure (+60% armor DR for 12s, pauses training)',
@@ -2334,7 +2346,7 @@ export class HudV2 {
         actions.push({
           id: 'advance-wonder',
           label: `ADVANCE ${wonderShort}`,
-          keyHint: null,
+          keyHint: formatKeyCodeLabel(this._keybinds.advanceWonder),
           className: 'comic-btn cmd-btn hudv2-action hudv2-wonder',
           tone: 'cyan',
           title: `Upgrade ${wonderName} from Stage ${stage} to Stage ${stage + 1}`,
@@ -2375,7 +2387,7 @@ export class HudV2 {
         actions.push({
           id: 'sabotage-factory',
           label: 'SABOTAGE',
-          keyHint: null,
+          keyHint: formatKeyCodeLabel(this._keybinds.sabotageFactory),
           className: 'comic-btn cmd-btn hudv2-action hudv2-sabotage',
           tone: 'danger',
           title: 'Sabotage enemy production facility (stalls queues 15s & siphons credits)',
