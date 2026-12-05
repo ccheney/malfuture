@@ -11,7 +11,8 @@
  *  8. Tier-4 Mobile Command Leviathan Aura (`getLeviathanAura`)
  *  9. Compound Lockdowns (`triggerLockdown`) & Factory Sabotage (`sabotageFactory`)
  * 10. 3-Stage Wonders (`advanceWonder`) -> 240s Wonder Ascendance countdown (`wonderVictory`)
- * 11. 3P–6P Live Diplomacy (`setDiplomacy`) & Public Bounties (`postBounty`)
+ * 11. 3P–6P Live Diplomacy (`setDiplomacy`) & Public Bounties (`postBounty`), between human players only
+ *     and only while the `diplomacy` match rule is on (`canUseDiplomacy`)
  */
 
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
@@ -626,6 +627,48 @@ function getBuildingGapTiles(a: SpatialBoundsLike, b: SpatialBoundsLike): number
   const dx = Math.max(0, Math.abs(a.x - b.x) - ahw - bhw);
   const dz = Math.max(0, Math.abs(a.z - b.z) - ahh - bhh);
   return Math.hypot(dx, dz) / TILE_SIZE;
+}
+
+/** The `diplomacy` match rule; on unless the host turned it off (old saves and configs read as on). */
+export function isDiplomacyRuleOn(sim: Pick<StrategySimLike, 'mutators'> | null | undefined): boolean {
+  return sim?.mutators?.diplomacy !== false;
+}
+
+/** Number of teams a human plays. */
+export function countHumanTeams(sim: Pick<StrategySimLike, 'teams'> | null | undefined): number {
+  const teams = sim?.teams || [];
+  let n = 0;
+  for (let i = 0; i < teams.length; i++) {
+    if (teams[i]?.isHuman) n++;
+  }
+  return n;
+}
+
+/**
+ * Diplomacy exists in a match when the rule is on, there are three or more teams and at least two of
+ * them are human. The HUD shows the Diplomacy panel only then.
+ */
+export function isDiplomacyAvailable(sim: Pick<StrategySimLike, 'teams' | 'mutators'> | null | undefined): boolean {
+  if (!isDiplomacyRuleOn(sim)) return false;
+  if ((sim?.teams?.length || 0) < 3) return false;
+  return countHumanTeams(sim) >= 2;
+}
+
+/**
+ * True when `team` may change its stance toward, or post a bounty on, `targetTeam`: diplomacy is
+ * available and both teams are human. Every relationship that involves an AI team keeps the stance
+ * the lobby gave it for the whole match.
+ */
+export function canUseDiplomacy(
+  sim: Pick<StrategySimLike, 'teams' | 'mutators'> | null | undefined,
+  team: number,
+  targetTeam: number
+): boolean {
+  if (!Number.isInteger(team) || !Number.isInteger(targetTeam)) return false;
+  if (team === targetTeam || team < 0 || targetTeam < 0) return false;
+  if (!isDiplomacyAvailable(sim)) return false;
+  const teams = sim?.teams;
+  return Boolean(teams?.[team]?.isHuman && teams?.[targetTeam]?.isHuman);
 }
 
 function pairKey(a: number, b: number): string {
@@ -1868,12 +1911,11 @@ export class StrategySystem {
     stance: string,
     opts: { force?: boolean } = {}
   ): false | { ok: true; team: number; targetTeam: number; stance: DiplomacyStance; cooldown: number } {
-    if (team === targetTeam || team < 0 || targetTeam < 0) return false;
+    if (!canUseDiplomacy(this.sim, team, targetTeam)) return false;
     const normStance = stance === 'truce' ? 'ceasefire' : stance;
     if (normStance !== 'war' && normStance !== 'ceasefire' && normStance !== 'ally') return false;
     const teams = this.sim?.teams;
     if (teams && (!teams[team] || !teams[targetTeam])) return false;
-    if (teams && teams.length < 3) return false;
 
     const key = pairKey(team, targetTeam);
     const entry = this.diplomacy[key] || { stance: 'war', cooldown: 0 };
@@ -1919,7 +1961,7 @@ export class StrategySystem {
     targetTeam: number,
     vtxAmount: number
   ): false | { ok: true; targetTeam: number; amount: number; totalBounty: number } {
-    if (team === targetTeam || team < 0 || targetTeam < 0) return false;
+    if (!canUseDiplomacy(this.sim, team, targetTeam)) return false;
     if (!Number.isFinite(vtxAmount) || vtxAmount <= 0) return false;
     const teams = this.sim?.teams;
     const poster = teams?.[team];

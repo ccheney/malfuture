@@ -140,7 +140,7 @@ export class AICommander implements AIControllerState {
     // Layer 2 (1.0s): 36x36 spatial influence fields
     this.influenceMap.update(this.sim, this.team, snap);
 
-    // Layer 3 (1.5s): Utility goal evaluation & high-level strategic diplomacy/powers
+    // Layer 3 (1.5s): Utility goal evaluation & high-level strategic powers (no diplomacy: humans only)
     const brainState = this.brain.evaluate(this.sim, snap, this.influenceMap, dt);
     this.lastGoal = brainState;
 

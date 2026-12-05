@@ -15,6 +15,7 @@ export const MUTATOR_DEFAULTS = {
   bridges: true,
   sacredVictory: true,
   sceneRules: true,
+  diplomacy: true,
 };
 
 export const MUTATOR_OPTIONS = [
@@ -108,6 +109,19 @@ export const MUTATOR_OPTIONS = [
     type: 'boolean',
     default: MUTATOR_DEFAULTS.sceneRules,
     desc: 'Enable Substation power, Watch Post radar, Fortified Ruins, sealable Cryo Leaks, and collapsible Tunnel portals.',
+    choices: [
+      { id: 'on', value: true, label: 'Enabled' },
+      { id: 'off', value: false, label: 'Off' },
+    ],
+  },
+  {
+    id: 'diplomacy',
+    key: 'diplomacy',
+    label: 'Diplomacy',
+    shortLabel: 'Diplomacy',
+    type: 'boolean',
+    default: MUTATOR_DEFAULTS.diplomacy,
+    desc: 'Human players can change stance (war, truce, ally) and post bounties on each other in matches with 3+ players and 2+ humans. AI commanders never take part: their stances stay as set in the lobby.',
     choices: [
       { id: 'on', value: true, label: 'Enabled' },
       { id: 'off', value: false, label: 'Off' },
