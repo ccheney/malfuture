@@ -5,7 +5,6 @@
  * Exports:
  * - EXPANSION_SFX_MANIFEST
  * - EXPANSION_VOICE_CUES
- * - EXPANSION_VOICE_PRIORITIES
  * - EXPANSION_VOICE_COOLDOWNS
  * - EXPANSION_MUSIC_TRACKS
  * - playExpansionSynthFallback(ctx, dest, cue, gain)
@@ -167,16 +166,7 @@ export const EXPANSION_VOICE_CUES: readonly string[] = [
   'bridge_destroyed',
 ];
 
-export const EXPANSION_VOICE_PRIORITIES: Record<string, number> = {
-  orbital_warning: 5,
-  enemy_relic: 4,
-  ion_storm: 4,
-  relic_detected: 3,
-  relic_secured: 3,
-  bridge_destroyed: 3,
-  tech_captured: 2,
-  cache_recovered: 2,
-};
+// Expansion cue tiers live in VOICE_PRIORITY (audio.ts) with the rest of the announcer table.
 
 export const EXPANSION_VOICE_COOLDOWNS: Record<string, number> = {
   orbital_warning: 18,
