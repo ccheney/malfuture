@@ -23,6 +23,7 @@ export interface NetDeltaSnapshot extends NetSnapshot {
   removedRepairDrones?: number[];
   removedUnitRepairDrones?: number[];
   removedScrapFields?: number[];
+  removedSalvageNodes?: number[];
 }
 
 export interface BufferedNetSnapshot {
@@ -350,7 +351,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
       deltaSnap.unitRepairDrones,
       deltaSnap.removedUnitRepairDrones
     ),
-    salvageNodes: reconstructEntityRows(baseSnap.salvageNodes, deltaSnap.salvageNodes, undefined),
+    salvageNodes: reconstructEntityRows(baseSnap.salvageNodes, deltaSnap.salvageNodes, deltaSnap.removedSalvageNodes),
     scrapFields: reconstructEntityRows(baseSnap.scrapFields, deltaSnap.scrapFields, deltaSnap.removedScrapFields),
     orbitalSats: deltaSnap.orbitalSats !== undefined ? deltaSnap.orbitalSats : baseSnap.orbitalSats,
     orbitalSat: deltaSnap.orbitalSat !== undefined ? deltaSnap.orbitalSat : baseSnap.orbitalSat,
@@ -1323,6 +1324,7 @@ export const netCommandsMethods = {
     if (rdDiff.removed.length > 0) deltaSnap.removedRepairDrones = rdDiff.removed;
     if (urdDiff.removed.length > 0) deltaSnap.removedUnitRepairDrones = urdDiff.removed;
     if (scrapDiff.removed.length > 0) deltaSnap.removedScrapFields = scrapDiff.removed;
+    if (salvageDiff.removed.length > 0) deltaSnap.removedSalvageNodes = salvageDiff.removed;
 
     if (!deepEqualJson(orbitalSats, baseline.orbitalSats)) deltaSnap.orbitalSats = orbitalSats;
     if (!deepEqualJson(orbitalSat, baseline.orbitalSat)) deltaSnap.orbitalSat = orbitalSat;

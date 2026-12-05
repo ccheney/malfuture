@@ -744,6 +744,9 @@ export const netSnapshotApplyMethods = {
 
     // 4. Sync Salvage Relays, Orbital Satellite & Recon Zones
     if (Array.isArray(snap.salvageNodes)) {
+      // Salvage nodes are fixed map objects that both sides build from the seed, so the guest only syncs
+      // ownership here. A node missing from the snapshot is not removed: the index fallback below matches
+      // nodes by position when ids differ, so a removal pass could drop the wrong node.
       for (let i = 0; i < snap.salvageNodes.length; i++) {
         const row = snap.salvageNodes[i];
         const sn = this.salvageNodes.find((n) => n.id === row[0]) || this.salvageNodes[i];

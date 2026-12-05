@@ -26,6 +26,7 @@ import { placementOverlayMethods } from '../src/engine/render/placementOverlay.j
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation, validateSavedMatchPayload, validateSavedSnapshot } from '../src/game/simulation.js';
 import { ReplayManager, resolveMatchWinner } from '../src/game/replayManager.js';
+import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -3112,4 +3113,22 @@ test('Snapshot sync fidelity: every snapshot a guest rebuilds from deltas equals
     assert.equal(guestSim.teams[t].credits, last.teams[t].credits, `team ${t} credits`);
     assert.deepEqual(guestSim.getPopUsage(t), hostSim.getPopUsage(t), `team ${t} population`);
   }
+});
+
+test('Snapshot sync: a salvage node gone from the host is gone from the rebuilt snapshot', () => {
+  const hostSim = new Simulation(generateMap('rustbasin'), { localTeam: 0, isNetClient: false, enableAI: false });
+  assert.ok(hostSim.salvageNodes.length >= 2, 'the map has salvage nodes');
+  const base = hostSim.packNetSnapshot(0);
+  base.netSeq = 1;
+  const goneId = hostSim.salvageNodes[0].id;
+  hostSim.salvageNodes.splice(0, 1);
+  const delta = hostSim.packNetSnapshot(0, base);
+  assert.equal(delta.delta, true);
+  const rebuilt = reconstructFullNetSnapshot(base, delta);
+  assert.equal(
+    rebuilt.salvageNodes.some((r) => r[0] === goneId),
+    false,
+    'the removed salvage node must not survive the rebuild'
+  );
+  assert.deepEqual(rebuilt.salvageNodes, hostSim.packNetSnapshot(0).salvageNodes);
 });
