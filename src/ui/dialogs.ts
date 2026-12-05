@@ -36,6 +36,7 @@ import { normalizeMatchIntroMode, type MatchIntroMode } from './introSettings.js
 import { normalizeRoomCode } from '../net/p2p.js';
 import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
+import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from '../game/types.js';
 
 export interface TwoStepSurrenderState {
@@ -967,6 +968,7 @@ export class DialogsController {
   onEndgameClose: () => void;
 
   skirmishDialog: HTMLDialogElement | null;
+  lobbyStage: LobbyStage;
   mainMenu: HTMLElement | null;
   skirmishForm: HTMLFormElement | null;
   btnResumeSkirmish: HTMLButtonElement | null;
@@ -1314,6 +1316,7 @@ export class DialogsController {
 
     // Skirmish & Custom Match Lobby refs
     this.skirmishDialog = document.getElementById('skirmish-dialog') as HTMLDialogElement | null;
+    this.lobbyStage = new LobbyStage(document.getElementById('lobby-stage'));
     this.mainMenu = document.getElementById('main-menu');
     this.skirmishForm = document.getElementById('skirmish-form') as HTMLFormElement | null;
     this.btnResumeSkirmish = document.getElementById('btn-resume-skirmish') as HTMLButtonElement | null;
@@ -1660,6 +1663,11 @@ export class DialogsController {
     if (skirmishDialog) {
       skirmishDialog.addEventListener('close', () => {
         this._stopOpenLobbiesPolling();
+        // The close event is a queued task: a path that reopened the lobby since keeps its stage and entrance.
+        if (!skirmishDialog.open) {
+          endLobbyEntrance(skirmishDialog);
+          this.lobbyStage.lower();
+        }
         const rv = skirmishDialog.returnValue;
         skirmishDialog.returnValue = '';
         if (rv === 'deploy') {
@@ -1936,6 +1944,12 @@ export class DialogsController {
 
     const endgameDialog = this.endgameDialog;
     if (endgameDialog) {
+      // CHANGE SETUP: cover the battlefield on the submit itself. The close event that opens the
+      // lobby is a queued task, so a frame could paint between the debrief closing and the lobby.
+      endgameDialog.addEventListener('submit', (e) => {
+        const submitter = (e as SubmitEvent).submitter as HTMLButtonElement | null;
+        if (submitter?.value === 'setup') this.lobbyStage.raise();
+      });
       endgameDialog.addEventListener('close', () => {
         const rv = endgameDialog.returnValue;
         endgameDialog.returnValue = '';
@@ -4418,7 +4432,11 @@ export class DialogsController {
       this.btnResumeSkirmish.hidden = !(isPauseMenu && this.hasActiveMatch);
     }
     this._renderLobbyAll();
+    // The stage covers the battlefield before the dialog exists (idempotent after boot raised it).
+    const stage = this.lobbyStage as LobbyStage | undefined;
+    stage?.raise();
     this.skirmishDialog.showModal();
+    if (stage) playLobbyEntrance(this.skirmishDialog, stage);
     this.onPauseChange(true);
     this._syncOpenLobbiesPolling();
   }
@@ -5839,6 +5857,10 @@ export class DialogsController {
     if (endgameWasOpen) {
       this.onEndgameClose();
     }
+    // Every match start comes through here. The stage also lowers on the lobby's close event, but
+    // a match can start while the lobby is not open (under the boot splash, from a replay link or
+    // the dev API), and the raised stage would then hide the battlefield.
+    if (!this.skirmishDialog?.open) this.lobbyStage?.lower();
     if (!this.isAnyModalOpen()) {
       this.onModalClose();
     }

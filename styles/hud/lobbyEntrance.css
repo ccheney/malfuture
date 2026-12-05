@@ -1,0 +1,563 @@
+/* =========================================================
+   Lobby stage & Skirmish Setup entrance
+   The stage is an opaque key-art layer above the game canvas and below the boot splash (9000), so
+   the battlefield never shows between the splash and the setup dialog. Only its scene fades; the
+   layer itself stays opaque until the dialog closes.
+   The entrance is a holo-panel boot: ignition line, vertical unfold led by the frame, scan sweep,
+   staggered content, one lock-in pulse. Only transform, opacity and clip-path animate, and every
+   intro rule hangs off .is-entering, which is removed at the end, so the rest state is untouched.
+   ========================================================= */
+
+.lobby-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 8990;
+  overflow: hidden;
+  background-color: #04070c;
+  pointer-events: none;
+  contain: strict;
+}
+
+.lobby-stage[hidden] {
+  display: none !important;
+}
+
+.lobby-stage-scene,
+.lobby-stage-bloom,
+.lobby-stage-shade {
+  position: absolute;
+  inset: 0;
+}
+
+.lobby-stage-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 50%;
+  transform-origin: 50% 48%;
+}
+
+/* Exposure bloom: a soft screen-blended flare that lifts the scene as it fades up from black. */
+.lobby-stage-bloom {
+  opacity: 0;
+  background: radial-gradient(
+    ellipse 78% 70% at 50% 46%,
+    rgba(206, 246, 255, 0.5) 0%,
+    rgba(44, 246, 255, 0.16) 46%,
+    rgba(44, 246, 255, 0) 78%
+  );
+  mix-blend-mode: screen;
+}
+
+/* Darkening and vignette: the centre stays calm so the dialog reads; the edges fall to black. */
+.lobby-stage-shade {
+  background:
+    radial-gradient(
+      ellipse 72% 68% at 50% 50%,
+      rgba(4, 7, 12, 0.3) 0%,
+      rgba(4, 7, 12, 0.5) 55%,
+      rgba(2, 4, 8, 0.9) 100%
+    ),
+    linear-gradient(180deg, rgba(4, 7, 12, 0.45) 0%, rgba(4, 7, 12, 0.12) 38%, rgba(4, 7, 12, 0.55) 100%);
+}
+
+/* While the boot splash is up the scene waits in black; its intro starts as the splash fades. */
+body.is-booting .lobby-stage-scene {
+  opacity: 0;
+}
+
+body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-scene {
+  animation: lobbySceneIn 1200ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-bloom {
+  animation: lobbySceneBloom 1000ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+/* Slow cinematic push-in with a faint lateral drift. */
+.lobby-stage.is-raised .lobby-stage-img {
+  animation: lobbySceneDrift 26s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
+
+.lobby-stage.is-lowering {
+  animation: lobbyStageOut 300ms cubic-bezier(0.55, 0, 1, 0.45) forwards;
+}
+
+@keyframes lobbySceneIn {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lobbySceneBloom {
+  0% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes lobbySceneDrift {
+  from {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.06) translate3d(-0.9%, -0.5%, 0);
+  }
+}
+
+@keyframes lobbyStageOut {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---------- Skirmish Setup dialog ---------- */
+
+/* The stage is the backdrop now: the battlefield is never behind this dialog. */
+#skirmish-dialog::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+/* Exit: the panel collapses to a line and goes out, while the dialog stays in the top layer. */
+#skirmish-dialog {
+  transition:
+    opacity 240ms cubic-bezier(0.55, 0, 1, 0.45),
+    transform 240ms cubic-bezier(0.7, 0, 0.84, 0),
+    overlay 240ms allow-discrete,
+    display 240ms allow-discrete;
+}
+
+#skirmish-dialog:not([open]) {
+  opacity: 0;
+  transform: scale(1.012, 0.02);
+  pointer-events: none;
+}
+
+.lobby-fx {
+  display: none;
+}
+
+#skirmish-dialog.is-entering {
+  --lobby-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --lobby-cyan: #2cf6ff;
+}
+
+/* The dialog hands its background, border and shadow to .lobby-fx-fill while it unfolds. */
+@media (prefers-reduced-motion: no-preference) {
+  #skirmish-dialog.is-entering {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+}
+
+#skirmish-dialog.is-entering .lobby-fx {
+  display: block;
+  position: absolute;
+  pointer-events: none;
+}
+
+/* The panel fill (the dialog's own background, border and shadow) sits under the content. */
+#skirmish-dialog.is-entering .lobby-fx-under {
+  inset: -1px;
+  z-index: -1;
+}
+
+.lobby-fx-fill {
+  position: absolute;
+  inset: 0;
+  background: #0b111b;
+  border: 1px solid rgba(138, 186, 224, 0.22);
+  border-radius: 6px;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(44, 246, 255, 0.14);
+}
+
+#skirmish-dialog.is-entering .lobby-fx-over {
+  inset: -1px;
+  z-index: 50;
+  animation: lobbyFxOut 1000ms linear var(--lobby-intro-delay, 0ms) backwards;
+}
+
+.lobby-fx-ignite,
+.lobby-fx-edge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: linear-gradient(90deg, rgba(44, 246, 255, 0.1), #e9fdff 18%, #ffffff 50%, #e9fdff 82%, rgba(44, 246, 255, 0.1));
+  box-shadow:
+    0 0 8px rgba(44, 246, 255, 0.95),
+    0 0 26px rgba(44, 246, 255, 0.55);
+  opacity: 0;
+}
+
+.lobby-fx-scanwrap {
+  position: absolute;
+  inset: 1px;
+  overflow: hidden;
+}
+
+.lobby-fx-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -110px;
+  height: 110px;
+  background: linear-gradient(180deg, rgba(44, 246, 255, 0) 0%, rgba(44, 246, 255, 0.07) 70%, rgba(150, 250, 255, 0.32) 98%, #e9fdff 100%);
+  opacity: 0;
+}
+
+.lobby-fx-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 1px rgba(44, 246, 255, 0.9),
+    0 0 24px rgba(44, 246, 255, 0.5),
+    inset 0 0 30px rgba(44, 246, 255, 0.16);
+  opacity: 0;
+}
+
+.lobby-fx-frame {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(44, 246, 255, 0.7);
+  border-radius: 6px;
+}
+
+/* Two-frame chromatic split on lock-in. */
+.lobby-fx-frame::before,
+.lobby-fx-frame::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: 6px;
+  opacity: 0;
+}
+
+.lobby-fx-frame::before {
+  border: 1px solid rgba(255, 64, 140, 0.85);
+}
+
+.lobby-fx-frame::after {
+  border: 1px solid rgba(120, 255, 250, 0.9);
+}
+
+.lobby-fx-br {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 0 solid var(--lobby-cyan, #2cf6ff);
+  filter: drop-shadow(0 0 4px rgba(44, 246, 255, 0.8));
+}
+
+.lobby-fx-br-tl {
+  left: -6px;
+  top: -6px;
+  border-left-width: 2px;
+  border-top-width: 2px;
+}
+
+.lobby-fx-br-tr {
+  right: -6px;
+  top: -6px;
+  border-right-width: 2px;
+  border-top-width: 2px;
+}
+
+.lobby-fx-br-bl {
+  left: -6px;
+  bottom: -6px;
+  border-left-width: 2px;
+  border-bottom-width: 2px;
+}
+
+.lobby-fx-br-br {
+  right: -6px;
+  bottom: -6px;
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+}
+
+/* 1. Ignition line: draws out from the centre to full width (0-180 ms), then hands over to the edges. */
+#skirmish-dialog.is-entering .lobby-fx-ignite {
+  animation: lobbyIgnite 420ms var(--lobby-ease) var(--lobby-intro-delay, 0ms) backwards;
+}
+
+/* 2. Unfold: the frame and brackets lead, the fill and content follow two to three frames behind. */
+#skirmish-dialog.is-entering .lobby-fx-edge-top {
+  animation: lobbyEdgeUp 480ms var(--lobby-ease) calc(var(--lobby-intro-delay, 0ms) + 120ms) backwards;
+}
+
+#skirmish-dialog.is-entering .lobby-fx-edge-bottom {
+  animation: lobbyEdgeDown 480ms var(--lobby-ease) calc(var(--lobby-intro-delay, 0ms) + 120ms) backwards;
+}
+
+#skirmish-dialog.is-entering .lobby-fx-frame {
+  animation: lobbyFrameUnfold 300ms var(--lobby-ease) calc(var(--lobby-intro-delay, 0ms) + 110ms) backwards;
+}
+
+#skirmish-dialog.is-entering .lobby-fx-fill,
+#skirmish-dialog.is-entering #main-menu,
+#skirmish-dialog.is-entering .lobby-fx-scanwrap {
+  animation: lobbyPanelUnfold 320ms var(--lobby-ease) calc(var(--lobby-intro-delay, 0ms) + 150ms) backwards;
+}
+
+#skirmish-dialog.is-entering .lobby-fx-scan {
+  animation: lobbyScan 540ms cubic-bezier(0.33, 0, 0.2, 1) calc(var(--lobby-intro-delay, 0ms) + 150ms) backwards;
+}
+
+/* 3. Content: sections settle in 50 ms apart. */
+#skirmish-dialog.is-entering .lobby-banner,
+#skirmish-dialog.is-entering .autosave-banner,
+#skirmish-dialog.is-entering .mp-bar,
+#skirmish-dialog.is-entering .lobby-col-roster,
+#skirmish-dialog.is-entering .lobby-col-map,
+#skirmish-dialog.is-entering .lobby-actions {
+  animation: lobbyContentIn 320ms var(--lobby-ease) calc(var(--lobby-intro-delay, 0ms) + var(--lobby-step, 300ms))
+    backwards;
+}
+
+#skirmish-dialog.is-entering .autosave-banner,
+#skirmish-dialog.is-entering .mp-bar {
+  --lobby-step: 350ms;
+}
+
+#skirmish-dialog.is-entering .lobby-col-roster {
+  --lobby-step: 360ms;
+}
+
+#skirmish-dialog.is-entering .lobby-col-map {
+  --lobby-step: 410ms;
+}
+
+#skirmish-dialog.is-entering .lobby-actions {
+  --lobby-step: 460ms;
+}
+
+/* 4. Lock-in: one edge-glow pulse and a two-frame chromatic flicker on the frame. */
+#skirmish-dialog.is-entering .lobby-fx-glow {
+  animation: lobbyGlowPulse 340ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--lobby-intro-delay, 0ms) + 700ms);
+}
+
+#skirmish-dialog.is-entering .lobby-fx-frame::before {
+  animation: lobbyChromaA 34ms steps(1, end) calc(var(--lobby-intro-delay, 0ms) + 720ms);
+}
+
+#skirmish-dialog.is-entering .lobby-fx-frame::after {
+  animation: lobbyChromaB 34ms steps(1, end) calc(var(--lobby-intro-delay, 0ms) + 720ms);
+}
+
+/* Parked on the first frame until the scene behind is decoded. */
+#skirmish-dialog.is-holding,
+#skirmish-dialog.is-holding *,
+#skirmish-dialog.is-holding *::before,
+#skirmish-dialog.is-holding *::after {
+  animation-play-state: paused !important;
+}
+
+@keyframes lobbyIgnite {
+  0% {
+    opacity: 1;
+    transform: scaleX(0);
+  }
+  43% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes lobbyEdgeUp {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  62% {
+    opacity: 1;
+    transform: translateY(calc(var(--lobby-h, 600px) * -0.5));
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(calc(var(--lobby-h, 600px) * -0.5));
+  }
+}
+
+@keyframes lobbyEdgeDown {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  62% {
+    opacity: 1;
+    transform: translateY(calc(var(--lobby-h, 600px) * 0.5));
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(calc(var(--lobby-h, 600px) * 0.5));
+  }
+}
+
+@keyframes lobbyFrameUnfold {
+  from {
+    clip-path: inset(50% -12px 50% -12px);
+  }
+  to {
+    clip-path: inset(-12px -12px -12px -12px);
+  }
+}
+
+/* The negative far edge keeps the fill's drop shadow inside the clip, so nothing pops at the end. */
+@keyframes lobbyPanelUnfold {
+  from {
+    clip-path: inset(50% -120px 50% -120px);
+  }
+  to {
+    clip-path: inset(-120px -120px -120px -120px);
+  }
+}
+
+@keyframes lobbyScan {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(calc(var(--lobby-h, 600px) + 110px));
+  }
+}
+
+@keyframes lobbyContentIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lobbyGlowPulse {
+  0% {
+    opacity: 0;
+  }
+  28% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes lobbyChromaA {
+  0% {
+    opacity: 0.9;
+    transform: translateX(-3px);
+  }
+  50% {
+    opacity: 0.6;
+    transform: translateX(2px);
+  }
+}
+
+@keyframes lobbyChromaB {
+  0% {
+    opacity: 0.9;
+    transform: translateX(3px);
+  }
+  50% {
+    opacity: 0.6;
+    transform: translateX(-2px);
+  }
+}
+
+/* Holds the overlay layer up through lock-in, then lets the real border take over. */
+@keyframes lobbyFxOut {
+  0% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes lobbyReducedIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Reduced motion: no drift, no unfold; the scene and the dialog each fade in about 150 ms. */
+@media (prefers-reduced-motion: reduce) {
+  .lobby-stage.is-raised .lobby-stage-img,
+  body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-bloom {
+    animation: none;
+  }
+
+  body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-scene {
+    animation: lobbyReducedIn 150ms linear backwards;
+  }
+
+  .lobby-stage.is-lowering {
+    animation-duration: 150ms;
+  }
+
+  #skirmish-dialog.is-entering {
+    animation: lobbyReducedIn 150ms linear backwards;
+  }
+
+  #skirmish-dialog.is-entering .lobby-fx {
+    display: none;
+  }
+
+  #skirmish-dialog.is-entering #main-menu,
+  #skirmish-dialog.is-entering .lobby-banner,
+  #skirmish-dialog.is-entering .autosave-banner,
+  #skirmish-dialog.is-entering .mp-bar,
+  #skirmish-dialog.is-entering .lobby-col-roster,
+  #skirmish-dialog.is-entering .lobby-col-map,
+  #skirmish-dialog.is-entering .lobby-actions {
+    animation: none;
+  }
+
+  #skirmish-dialog {
+    transition:
+      opacity 150ms linear,
+      overlay 150ms allow-discrete,
+      display 150ms allow-discrete;
+  }
+
+  #skirmish-dialog:not([open]) {
+    transform: none;
+  }
+}

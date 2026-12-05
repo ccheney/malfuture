@@ -198,6 +198,15 @@
     </footer>
   </section>
 
+  <!-- Lobby stage: opaque key art behind the Skirmish Setup dialog, so the battlefield never shows between the splash and the lobby -->
+  <div id="lobby-stage" class="lobby-stage" hidden aria-hidden="true">
+    <div class="lobby-stage-scene">
+      <img class="lobby-stage-img" src="./assets/lobby-bg/lobby-bg-2560.webp" srcset="./assets/lobby-bg/lobby-bg-1600.webp 1600w, ./assets/lobby-bg/lobby-bg-2560.webp 2560w" sizes="100vw" alt="" decoding="async" loading="lazy">
+    </div>
+    <div class="lobby-stage-bloom"></div>
+    <div class="lobby-stage-shade"></div>
+  </div>
+
   <div id="app">
     <canvas id="game-canvas" content="drawable"></canvas>
     <canvas id="ui-overlay"></canvas>
@@ -685,6 +694,7 @@
 
   <!-- Skirmish & Custom Match Lobby Modal -->
   <dialog id="skirmish-dialog" class="comic-dialog skirmish-dialog" aria-labelledby="skirmish-title">
+    <div class="lobby-fx lobby-fx-under" aria-hidden="true"><span class="lobby-fx-fill"></span></div>
     <div id="main-menu" class="dialog-chrome lobby-chrome">
       <div class="dialog-banner lobby-banner">
         <div class="lobby-banner-left">
@@ -974,6 +984,14 @@
           </div>
         </div>
       </form>
+    </div>
+    <div class="lobby-fx lobby-fx-over" aria-hidden="true">
+      <span class="lobby-fx-ignite"></span>
+      <span class="lobby-fx-edge lobby-fx-edge-top"></span>
+      <span class="lobby-fx-edge lobby-fx-edge-bottom"></span>
+      <span class="lobby-fx-scanwrap"><span class="lobby-fx-scan"></span></span>
+      <span class="lobby-fx-glow"></span>
+      <span class="lobby-fx-frame"><span class="lobby-fx-br lobby-fx-br-tl"></span><span class="lobby-fx-br lobby-fx-br-tr"></span><span class="lobby-fx-br lobby-fx-br-bl"></span><span class="lobby-fx-br lobby-fx-br-br"></span></span>
     </div>
   </dialog>
 
