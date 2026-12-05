@@ -474,3 +474,85 @@ test('Item 8: the fog-gated light loop runs only when fog, props, hazards or the
   syncGroundLightFogAndDestruction(state, sim, false, map.props);
   assert.ok(reads > 0, 'A hazard change runs the loop');
 });
+
+// ---------------------------------------------------------------------------------------------
+// Item 2 / #82: light map exposure
+// ---------------------------------------------------------------------------------------------
+
+function denseDistrictMap() {
+  const props = [];
+  for (let i = 0; i < 40; i++) {
+    props.push({ type: 'streetLamp', x: 100 + (i % 8) * 6, y: 0, z: 100 + Math.floor(i / 8) * 6, colorStyle: 0 });
+  }
+  for (let i = 0; i < 20; i++) {
+    props.push({ type: 'holoBillboard', x: 103 + (i % 5) * 7, y: 0, z: 104 + Math.floor(i / 5) * 7, colorStyle: 2 });
+  }
+  return {
+    size: MAP_TILES,
+    props,
+    worldGraph: {
+      links: [
+        {
+          cls: 'highway',
+          path: [
+            [40, 55],
+            [80, 55],
+          ],
+        },
+        {
+          cls: 'maglev',
+          path: [
+            [50, 40],
+            [50, 70],
+          ],
+        },
+      ],
+    },
+    urbanDistricts: [
+      { kind: 'commercial', cx: 60, cz: 60, radius: 12 },
+      { kind: 'industrial', cx: 70, cz: 52, radius: 10 },
+    ],
+  };
+}
+
+test('Item 2: overlapping pools stay below the exposure ceiling and keep their hue', () => {
+  const map = denseDistrictMap();
+  const state = createGroundLayersState();
+  bakeGroundLightMap(state, map);
+  syncGroundLightFogAndDestruction(state, null, true, map.props);
+  let lit = 0;
+  let over = 0;
+  let white = 0;
+  for (let i = 0; i < state.size * state.size; i++) {
+    const r = state.lightPixels[i * 4];
+    const g = state.lightPixels[i * 4 + 1];
+    const b = state.lightPixels[i * 4 + 2];
+    if (Math.max(r, g, b) > 2) lit++;
+    if (Math.max(r, g, b) > 0.8 * 255) over++;
+    if (Math.min(r, g, b) > 0.8 * 255) white++;
+  }
+  assert.ok(lit > 2000, 'The test map lights a district');
+  assert.equal(over, 0, 'No texel may pass 0.8, however many pools overlap');
+  assert.equal(white, 0, 'No texel may read as white');
+
+  // A lone warm lamp keeps its warm hue at the centre of its pool.
+  const lone = createGroundLayersState();
+  const loneMap = { size: MAP_TILES, props: [{ type: 'streetLamp', x: 300, y: 0, z: 300, colorStyle: 0 }] };
+  bakeGroundLightMap(lone, loneMap);
+  syncGroundLightFogAndDestruction(lone, null, true, loneMap.props);
+  const o = (300 * lone.size + 300) * 4;
+  const [r, g, b] = [lone.lightPixels[o], lone.lightPixels[o + 1], lone.lightPixels[o + 2]];
+  assert.ok(r > g && g > b && b < r * 0.6, `A warm lamp must stay warm, got ${[r, g, b]}`);
+});
+
+test('Item 2: the bake tone curve maps luminance and caps the brightest channel', async () => {
+  const { BAKE_LUMA_CEILING, tonemapBakedLightTexel } = await import('../src/engine/render/groundLayers.js');
+  const out = [0, 0, 0];
+  tonemapBakedLightTexel(40, 24, 8, out); // far past saturation
+  const y = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+  assert.ok(y <= BAKE_LUMA_CEILING + 1e-6);
+  assert.ok(Math.max(...out) <= 1 + 1e-9);
+  assert.ok(Math.abs(out[0] / out[1] - 40 / 24) < 1e-9, 'Channel ratios (hue) are kept');
+  tonemapBakedLightTexel(0, 0, 0, out);
+  assert.deepEqual(out, [0, 0, 0]);
+});

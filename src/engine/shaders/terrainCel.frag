@@ -38,8 +38,10 @@ void main() {
   if (fogMasks.x <= 0.0001 && uShowPlacementGrid < 0.5) {
     vec3 cloudEmissive = vec3(0.0);
     vec3 fogCloudCol = sampleFogCloud(vWorldPos, cloudEmissive);
-    fogCloudCol += bakedLight * (0.14 + uWeatherNight * 0.16);
-    cloudEmissive += bakedLight * (0.22 + uWeatherNight * 0.24);
+    // Links and districts glow faintly through unexplored fog, by night only
+    vec3 fogBaked = bakedLight * mix(0.03, 1.0, uWeatherNight);
+    fogCloudCol += fogBaked * 0.10;
+    cloudEmissive += fogBaked * 0.10;
     outColor = vec4(clamp(fogCloudCol, 0.0, 1.0), 1.0);
     outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
     outEmissive = vec4(cloudEmissive, 0.0);
@@ -463,22 +465,28 @@ void main() {
 
   vec3 cloudEmissive = vec3(0.0);
   vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+  // Baked light map, one budget across its three paths: it tints the lit ground through the albedo
+  // (so tile lines, lot outlines and road paint stay readable), adds a small share to the emissive
+  // buffer for bloom, and feeds the traced bounce in rtGi.frag. Close to nothing by day.
+  float bakedNight = mix(0.03, 1.0, uWeatherNight);
   if (fogMasks.x < 0.999) {
-    fogCloudCol += bakedLight * (0.14 + uWeatherNight * 0.16);
-    cloudEmissive += bakedLight * (0.22 + uWeatherNight * 0.24);
+    vec3 fogBaked = bakedLight * bakedNight;
+    fogCloudCol += fogBaked * 0.10;
+    cloudEmissive += fogBaked * 0.10;
   }
 
-  float bakedScale = mix(0.42, 1.05, uWeatherNight) * (1.0 - waterMask * 0.65);
-  vec3 bakedPool = bakedLight * bakedScale;
-  vec3 landGlow = (rootGlow + slagGlow + decalGlow + bakedPool * 0.68) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  float glowFade = fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  vec3 bakedPool = bakedLight * bakedNight * (1.0 - waterMask * 0.65);
+  vec3 bakedGlow = bakedPool * 0.07 * glowFade;
+  vec3 landGlow = (rootGlow + slagGlow + decalGlow) * glowFade;
   float veinBlend = clamp(max(max(virMask, volMask), starMask) * 0.48, 0.0, 0.58) * fogMasks.x;
   litLand = mix(litLand, landGlow * 1.1, veinBlend);
-  litLand += bakedPool * 0.48 * mix(0.45, 1.0, fogMasks.y) + landGlow * 0.36;
+  litLand += landGlow * 0.42 + bakedPool * (landAlbedo * 0.6 + 0.02) * mix(0.45, 1.0, fogMasks.y);
   litLand = mix(fogCloudCol, litLand, fogMasks.x);
 
   // Animated organic luminous acid-green river water seamlessly blended along curved shorelines
   vec3 finalTerrain = litLand;
-  vec3 finalEmissive = landGlow + cloudEmissive * (1.0 - fogMasks.x);
+  vec3 finalEmissive = landGlow + bakedGlow + cloudEmissive * (1.0 - fogMasks.x);
   if (waterMask > 0.001) {
     float surgeSpeed = 1.0 + acidSurge * 0.85;
     vec2 wUv1 = vWorldPos.xz * 0.065 + vec2(uTime * 0.045 * surgeSpeed, uTime * 0.020 * surgeSpeed);
@@ -507,7 +515,7 @@ void main() {
     riverGlow *= waterPulse * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
 
     finalTerrain = mix(litLand, waterCol, waterMask);
-    finalEmissive = mix(landGlow, riverGlow, waterMask) + cloudEmissive * (1.0 - fogMasks.x);
+    finalEmissive = mix(landGlow + bakedGlow, riverGlow, waterMask) + cloudEmissive * (1.0 - fogMasks.x);
   }
 
   // Unified GPU base influence frontier (single crisp union contour at inf == 0.5, zero internal overlaps)

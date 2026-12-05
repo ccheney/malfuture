@@ -272,21 +272,44 @@ function applyLightSplat(
   return { x0, z0, x1, z1 };
 }
 
+/**
+ * Tone-map accumulated light on luminance, not per channel, so overlapping pools keep their hue
+ * instead of saturating to white. The mapped luminance approaches `BAKE_LUMA_CEILING`; a colour
+ * whose brightest channel would pass 1.0 is scaled down as a whole.
+ */
+export const BAKE_LUMA_CEILING = 0.62;
+
+export function tonemapBakedLightTexel(r: number, g: number, b: number, out: [number, number, number]): void {
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (!(y > 1e-6)) {
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 0;
+    return;
+  }
+  const mappedY = BAKE_LUMA_CEILING * (1 - Math.exp((-y * TONE_EXPOSURE) / BAKE_LUMA_CEILING));
+  let k = mappedY / y;
+  const peak = Math.max(r, g, b) * k;
+  if (peak > 1) k /= peak;
+  out[0] = r * k;
+  out[1] = g * k;
+  out[2] = b * k;
+}
+
 function tonemapLightRect(state: GroundLayersState, x0: number, z0: number, x1: number, z1: number): void {
   const { size, lightAccum, lightPixels } = state;
-  const invScale = TONE_EXPOSURE / ACCUM_SCALE;
+  const inv = 1 / ACCUM_SCALE;
+  const rgb: [number, number, number] = [0, 0, 0];
   for (let pz = z0; pz <= z1; pz++) {
     const rowOff = pz * size;
     for (let px = x0; px <= x1; px++) {
       const idx = rowOff + px;
       const s = idx * 3;
       const d = idx * 4;
-      const r = 1 - Math.exp(-lightAccum[s] * invScale);
-      const g = 1 - Math.exp(-lightAccum[s + 1] * invScale);
-      const b = 1 - Math.exp(-lightAccum[s + 2] * invScale);
-      lightPixels[d] = clamp(Math.round(r * 255), 0, 255);
-      lightPixels[d + 1] = clamp(Math.round(g * 255), 0, 255);
-      lightPixels[d + 2] = clamp(Math.round(b * 255), 0, 255);
+      tonemapBakedLightTexel(lightAccum[s] * inv, lightAccum[s + 1] * inv, lightAccum[s + 2] * inv, rgb);
+      lightPixels[d] = clamp(Math.round(rgb[0] * 255), 0, 255);
+      lightPixels[d + 1] = clamp(Math.round(rgb[1] * 255), 0, 255);
+      lightPixels[d + 2] = clamp(Math.round(rgb[2] * 255), 0, 255);
       lightPixels[d + 3] = 255;
     }
   }
