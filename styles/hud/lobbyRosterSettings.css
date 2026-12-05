@@ -1195,9 +1195,8 @@
   color: var(--amber);
 }
 
+/* The knob already moves by `left` above; a transform here as well pushed it out of the track. */
 .pf-switch.pf-switch-fallback:checked::after {
-  transform: translateX(17px);
-  background: var(--voltaic);
   box-shadow: 0 0 6px var(--voltaic);
 }
 

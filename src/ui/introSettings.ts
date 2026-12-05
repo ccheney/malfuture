@@ -259,6 +259,20 @@ export function shouldPlayMatchIntro(opts: ShouldPlayMatchIntroOptions = {}): In
   return { play: true, reason: 'play' };
 }
 
+/**
+ * When no intro plays at a match start, the locked opening glide carries the camera from the map onto
+ * the base instead. It runs when the mode skipped the intro (`never`, or `first_visit` on a seen map),
+ * and for a live spectator, as before the intro existed. Reduced motion, replays, loaded saves,
+ * rejoins and paused starts place the camera with no move.
+ */
+export function shouldPlayOpeningGlide(
+  decision: IntroDecision,
+  opts: { reducedMotion?: boolean; startPaused?: boolean } = {}
+): boolean {
+  if (decision.play || opts.reducedMotion || opts.startPaused) return false;
+  return decision.reason === 'setting_never' || decision.reason === 'already_visited' || decision.reason === 'observer';
+}
+
 export function resolveMatchCameraPose(
   defaultPose: IntroCameraPose,
   savedZoomHeight: number | null | undefined,

@@ -155,6 +155,11 @@
   flex-shrink: 0;
 }
 
+/* Map-object and expansion tags join the badge row as separate chips. */
+.inspector-exp-badges {
+  display: contents;
+}
+
 .badge[hidden] {
   display: none;
 }

@@ -5,8 +5,16 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { TILE_SIZE } from '../src/engine/math.js';
-import { CAMERA_DEFAULTS } from '../src/engine/camera.js';
+import { TILE_SIZE, WORLD_SIZE } from '../src/engine/math.js';
+import { Camera, CAMERA_DEFAULTS } from '../src/engine/camera.js';
+import {
+  OPENING_GLIDE_DURATION_SEC,
+  canCancelCameraGlide,
+  createCameraGlide,
+  isCameraGlideLocked,
+  resolveOpeningGlideStart,
+  stepCameraGlide,
+} from '../src/engine/cameraGlide.js';
 import {
   INTRO_GLIDE_END_SEC,
   INTRO_GLIDE_START_SEC,
@@ -40,7 +48,9 @@ import {
   advanceHeldSimulation,
   isSimClockHeld,
   nextTrackedZoomHeight,
+  resolveMatchCameraPose,
   shouldPlayMatchIntro,
+  shouldPlayOpeningGlide,
 } from '../src/ui/introSettings.js';
 import { INTRO_GUEST_RELEASE_GRACE_MS, INTRO_SYNC_TIMEOUT_MS, NetSession } from '../src/net/netSync.js';
 import { MAP_INTRO_STINGERS, MusicEngine, SOUNDTRACK_CATALOG, TRACK_MAP } from '../src/engine/music.js';
@@ -944,4 +954,134 @@ test('A lobby deploy shows the loading screen and holds the intro until it fades
   // While the screen is up the intro clock does not run and a key press cannot skip it
   assert.ok(mainSrc.includes('} else if (activeIntro && !loadingScreenHoldsIntro && !uiState.paused'));
   assert.ok(mainSrc.includes('canSkip: () => !loadingScreenHoldsIntro && Boolean(activeIntro?.canSkip || introArmed)'));
+});
+
+// ---------------------------------------------------------------------------
+// Locked opening glide when no intro plays
+// ---------------------------------------------------------------------------
+
+/** The `} else if (playOpeningGlide) {` branch of the match start in main.ts. */
+function openingGlideBranch(mainSrc) {
+  const start = mainSrc.indexOf('} else if (playOpeningGlide) {');
+  assert.ok(start > 0, 'main.ts has a match-start branch for the opening glide');
+  const end = mainSrc.indexOf('} else {', start);
+  assert.ok(end > start);
+  return mainSrc.slice(start, end);
+}
+
+test('a match start with no intro glides onto the base instead of placing the camera there', () => {
+  const visited = { matchIntroMode: 'first_visit', visitedMapIds: ['rustbasin'] };
+  const decide = (opts) => shouldPlayMatchIntro({ mapId: 'rustbasin', reducedMotion: false, ...opts });
+  const glides = (opts, extra = {}) => shouldPlayOpeningGlide(decide(opts), { reducedMotion: false, ...extra });
+
+  // The two ways the mode skips the intro both glide.
+  assert.equal(glides({ settings: { matchIntroMode: 'never', visitedMapIds: [] } }), true, 'mode never glides');
+  assert.equal(glides({ settings: visited }), true, 'first_visit on a seen map glides');
+  // An intro that plays owns the camera itself; the glide does not also run.
+  assert.equal(glides({ settings: { matchIntroMode: 'always', visitedMapIds: [] } }), false);
+  // No move at all: reduced motion, a loaded save, a rejoin, a replay, a paused start.
+  assert.equal(glides({ settings: visited }, { reducedMotion: true }), false, 'reduced motion places the camera');
+  assert.equal(
+    glides({ settings: { matchIntroMode: 'always', visitedMapIds: [] }, reducedMotion: true }, { reducedMotion: true }),
+    false
+  );
+  assert.equal(glides({ settings: visited, isLoadedSave: true }), false, 'a loaded save keeps its saved camera');
+  assert.equal(glides({ settings: visited, isReconnect: true }), false, 'a rejoin is not a match start');
+  assert.equal(glides({ settings: visited, isReplay: true }), false);
+  assert.equal(glides({ settings: visited, startPaused: true }, { startPaused: true }), false);
+
+  // The start point: 72% of the way from the map centre to the first district, 16 above the default height.
+  const map = { urbanDistricts: [{ x: 300, z: 120 }] };
+  const from = resolveOpeningGlideStart(map, WORLD_SIZE, TILE_SIZE, CAMERA_DEFAULTS.defaultHeight, 999);
+  assert.ok(Math.abs(from.x - (300 * 0.72 + WORLD_SIZE * 0.5 * 0.28)) < 1e-9);
+  assert.ok(Math.abs(from.z - (120 * 0.72 + WORLD_SIZE * 0.5 * 0.28)) < 1e-9);
+  assert.equal(from.height, CAMERA_DEFAULTS.defaultHeight + 16);
+  assert.equal(resolveOpeningGlideStart(map, WORLD_SIZE, TILE_SIZE, 40, 50).height, 50, 'capped at the highest');
+  const centre = resolveOpeningGlideStart({}, WORLD_SIZE, TILE_SIZE, 40, 999);
+  assert.equal(centre.x, WORLD_SIZE * 0.5, 'no district or bridge: the glide starts over the centre');
+
+  // main.ts: that branch starts the camera at the glide's start and hands it a locked opening glide that
+  // ends on the pose resolveMatchCameraPose picked, so it cannot fall back to placing the camera on the base.
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  assert.ok(mainSrc.includes('const playOpeningGlide = shouldPlayOpeningGlide(introDecision'));
+  const branch = openingGlideBranch(mainSrc);
+  assert.ok(branch.includes('resolveOpeningGlideStart('), 'the camera starts at the glide start');
+  assert.ok(branch.includes('camera.jumpTo(glideFrom.x, glideFrom.z, true)'));
+  assert.ok(
+    /cameraGlide = createCameraGlide\(\s*glideFrom,\s*\{ x: targetPose\.x, z: targetPose\.z, height: targetPose\.height \},\s*OPENING_GLIDE_DURATION_SEC,\s*true\s*\)/.test(
+      branch
+    ),
+    'a locked glide of the opening length onto the resolved base pose'
+  );
+  assert.ok(!branch.includes('applyIntroTargetPose('), 'the glide branch never places the camera on the base');
+  assert.ok(!branch.includes('applyCameraPathPose('), 'the glide branch never places the camera on the base');
+
+  // The glide lands on the resolved pose, "Reset camera at match start" off with a saved zoom included.
+  const target = resolveMatchCameraPose({ x: 60, z: 330, height: CAMERA_DEFAULTS.defaultHeight, yaw: 0 }, 70, false);
+  const camera = new Camera();
+  camera.jumpTo(from.x, from.z, true);
+  camera.height = from.height;
+  camera.goalHeight = from.height;
+  assert.ok(Math.hypot(camera.targetX - target.x, camera.targetZ - target.z) > 40, 'the camera starts off the base');
+  const glide = createCameraGlide(
+    from,
+    { x: target.x, z: target.z, height: target.height },
+    OPENING_GLIDE_DURATION_SEC,
+    true
+  );
+  let done = false;
+  for (let i = 0; i < 400 && !done; i++) done = stepCameraGlide(glide, camera, 1 / 60);
+  assert.ok(done);
+  assert.ok(Math.abs(camera.targetX - target.x) < 1e-9 && Math.abs(camera.targetZ - target.z) < 1e-9);
+  assert.equal(camera.height, 70, 'it lands at the saved zoom');
+});
+
+test('clicks, drags, the wheel and keys do not end the no-intro opening glide early', () => {
+  const from = resolveOpeningGlideStart({ urbanDistricts: [{ x: 280, z: 200 }] }, WORLD_SIZE, TILE_SIZE, 60, 102);
+  const to = { x: 70, z: 320, height: CAMERA_DEFAULTS.defaultHeight };
+  const camera = new Camera();
+  camera.jumpTo(from.x, from.z, true);
+  camera.height = from.height;
+  camera.goalHeight = from.height;
+  const glide = createCameraGlide(from, to, OPENING_GLIDE_DURATION_SEC, true);
+  assert.equal(isCameraGlideLocked(glide), true);
+
+  let frames = 0;
+  let done = false;
+  while (!done && frames < 1000) {
+    // Every frame the player pans, zooms, turns and clicks; none of it may cancel or move the glide.
+    assert.equal(canCancelCameraGlide(glide), false, 'player input cannot cancel the locked glide');
+    camera.goalTargetX += 25;
+    camera.goalTargetZ -= 25;
+    camera.goalHeight -= 8;
+    camera.goalYaw += 0.3;
+    done = stepCameraGlide(glide, camera, 1 / 60);
+    camera.update(1 / 60);
+    frames++;
+  }
+  assert.ok(done, 'the glide finishes');
+  assert.ok(Math.abs(frames / 60 - OPENING_GLIDE_DURATION_SEC) < 0.05, `it runs its full length (${frames} frames)`);
+  assert.ok(
+    Math.abs(camera.goalTargetX - to.x) < 1e-9 && Math.abs(camera.goalTargetZ - to.z) < 1e-9,
+    'lands on the base'
+  );
+  assert.equal(camera.goalHeight, to.height);
+  assert.equal(camera.goalYaw, camera.defaultYaw);
+
+  // main.ts: the input handler and the jump keys go through the unforced cancel, which a locked glide
+  // refuses; only a loaded save forces it.
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  assert.ok(
+    /const cancelCameraGlide = \(force = false\) => \{[\s\S]{0,700}canCancelCameraGlide\(cameraGlide, force\)/.test(
+      mainSrc
+    )
+  );
+  assert.equal(mainSrc.split('cancelCameraGlide(true)').length - 1, 1, 'only the save restore forces the cancel');
+  assert.ok(/const interruptGlideOnUserInput = [\s\S]{0,600}cancelCameraGlide\(\);/.test(mainSrc));
+  for (const fn of ['jumpToHomeYard', 'jumpToAlert', 'jumpToHarvester']) {
+    assert.ok(
+      new RegExp(`const ${fn} = \\(\\) => \\{\\s*if \\([^\\n]*isCameraGlideLocked\\(cameraGlide\\)`).test(mainSrc),
+      `${fn} waits for the locked glide`
+    );
+  }
 });

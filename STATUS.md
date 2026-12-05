@@ -104,7 +104,6 @@ Settings: `prompt_influence: 0.6`, `loop: true` at `22s` for beds, `loop: false`
 | `harbor` | `assets/sfx/amb_harbor.mp3` | 22s Loop Bed | Dark harbor water lapping against concrete seawall with distant idle dock crane electric motors |
 | `pipeline` | `assets/sfx/amb_pipeline.mp3` | 22s Loop Bed | Steady subterranean industrial pump station mechanical throb and pressurized pipeline liquid flow |
 | `neon_crowd` | `assets/sfx/amb_neon_crowd.mp3` | 22s Loop Bed | Electrical neon sign buzz mixed with very distant nocturnal urban street crowd murmur |
-| `crystal` | `assets/sfx/amb_crystal.mp3` | 22s Loop Bed | Ethereal crystalline mineral shimmer and delicate harmonic glassy resonance hum |
 | `rain_metal` | `assets/sfx/amb_rain_metal.mp3` | 22s Loop Bed | Steady rainfall tapping and drumming evenly on corrugated sheet metal roofs |
 | `geothermal` | `assets/sfx/amb_geothermal.mp3` | 22s Loop Bed | Deep continuous low-frequency geothermal steam vent rumble and pressurized earth hiss |
 | `chime` | `assets/sfx/amb_oneshot_chime.mp3` | 3.0s One-Shot | Two-tone cyberpunk industrial district loudspeaker PA chime, clean crisp chime |
@@ -124,13 +123,12 @@ Levels and loop seams were measured on the decoded files (48 kHz stereo), not li
 | `harbor` | -24.4 dBFS | +2.4 dB | -2.8 dBFS | 0.29 | 1.43 / 2.44 dB |
 | `pipeline` | -22.3 dBFS | +0.3 dB | -6.5 dBFS | 0.63 | 0.43 / 0.77 dB |
 | `neon_crowd` | -25.7 dBFS | +3.7 dB | -6.2 dBFS | 0.28 | 0.13 / 1.23 dB |
-| `crystal` | -20.4 dBFS | -1.6 dB | -7.0 dBFS | 0.77 | 0.71 / 4.15 dB |
 | `rain_metal` | -18.8 dBFS | -3.2 dB | -2.7 dBFS | 0.19 | 4.34 / 5.74 dB |
 | `geothermal` | -21.4 dBFS | -0.6 dB | -9.9 dBFS | 0.05 | 3.40 / 6.22 dB |
 
 The engine folds the first 1.0 s of each bed into its last 1.0 s with an equal-power crossfade and loops from 1.0 s to the end. With a 0.25 s crossfade the seam's level step was above the file's 95th percentile on `transformer`, `harbor` (5.1 dB) and `pipeline`.
 
-Decoded memory: a bed decodes to 8.45 MB (22 s, stereo, 32-bit float, 48 kHz), a one-shot to 0.95 to 1.34 MB. Each of the 21 presets names 9 of the 10 beds (10 on `blackout_megaplex` and `neon_undercity`, which add `rain_metal`) and can play all five one-shots, so a match holds about 76 MB of beds and 6 MB of one-shots once they have loaded. Loading per map therefore saves little today.
+Decoded memory: a bed decodes to 8.45 MB (22 s, stereo, 32-bit float, 48 kHz), a one-shot to 0.95 to 1.34 MB. Each of the 21 presets names 8 of the 9 beds (9 on `blackout_megaplex` and `neon_undercity`, which add `rain_metal`) and can play all five one-shots, so a match holds about 68 MB of beds and 6 MB of one-shots once they have loaded. Loading per map therefore saves little today.
 
 ---
 

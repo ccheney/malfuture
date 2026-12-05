@@ -34,6 +34,16 @@ import {
   introWaveAt,
   packIntroWavePath,
 } from './engine/introTimeline.js';
+import {
+  CINEMATIC_RETURN_GLIDE_DURATION_SEC,
+  OPENING_GLIDE_DURATION_SEC,
+  canCancelCameraGlide,
+  createCameraGlide,
+  isCameraGlideLocked,
+  resolveOpeningGlideStart,
+  stepCameraGlide,
+  type CameraGlideState,
+} from './engine/cameraGlide.js';
 import { createModelLibrary } from './assets/models.js';
 import {
   SIM_DT,
@@ -160,6 +170,7 @@ import {
   resolveMatchCameraPose,
   saveIntroSettings,
   shouldPlayMatchIntro,
+  shouldPlayOpeningGlide,
   type IntroCameraPose,
   type MatchIntroMode,
 } from './ui/introSettings.js';
@@ -912,17 +923,7 @@ async function main(): Promise<void> {
   let lastReadyBuilding: string | null = null;
   let harvCycleIdx = 0;
 
-  interface OpeningCameraGlideState {
-    elapsed: number;
-    duration: number;
-    fromX: number;
-    fromZ: number;
-    fromHeight: number;
-    toX: number;
-    toZ: number;
-    toHeight: number;
-  }
-  let cameraGlide: OpeningCameraGlideState | null = null;
+  let cameraGlide: CameraGlideState | null = null;
   const introSession = new MatchIntroSession();
   let introTargetPose: IntroCameraPose | null = null;
   let introArmed = false;
@@ -1430,7 +1431,8 @@ async function main(): Promise<void> {
     audio.playClick();
   };
 
-  const cancelCameraGlide = () => {
+  /** Ends the running glide. The locked opening glide ends only when `force` is set (a load, a review pose). */
+  const cancelCameraGlide = (force = false) => {
     if (cameraTourPath) {
       // A cancelled tour still ends on the pose it started from (its last keyframe), not mid-path
       const tourKeys = cameraTourPath.path.keyframes;
@@ -1442,7 +1444,7 @@ async function main(): Promise<void> {
       skipMatchIntro();
       return;
     }
-    if (!cameraGlide) return;
+    if (!cameraGlide || !canCancelCameraGlide(cameraGlide, force)) return;
     cameraGlide = null;
     camera.goalTargetX = camera.targetX;
     camera.goalTargetZ = camera.targetZ;
@@ -1700,7 +1702,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToHomeYard = () => {
-    if (!sim || sim.isCinematicLocked?.()) return;
+    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
@@ -1749,7 +1751,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToAlert = () => {
-    if (!sim || sim.isCinematicLocked?.()) return;
+    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
     cancelCameraGlide();
     const ping = typeof sim.getLatestAlertPing === 'function' ? sim.getLatestAlertPing() : null;
     if (ping && Number.isFinite(ping.x) && Number.isFinite(ping.z)) {
@@ -1777,7 +1779,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToHarvester = () => {
-    if (!sim || sim.isCinematicLocked?.()) return;
+    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const harvs = sim.units.filter((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && u.type === 'harvester');
@@ -1872,6 +1874,7 @@ async function main(): Promise<void> {
   let observerAutoDirector = false;
 
   const setObserverCameraTarget = (wx: number, wz: number, immediate = false) => {
+    if (isCameraGlideLocked(cameraGlide)) return;
     cancelCameraGlide();
     if (immediate) {
       camera.jumpTo(wx, wz);
@@ -2456,6 +2459,11 @@ async function main(): Promise<void> {
     // Loaded saves go through restoreSavedPayload (no intro); a P2P transport reconnect never restarts the match.
     const shouldPlayIntro = introDecision.play;
     const isReducedMotionIntro = introDecision.reason === 'reduced_motion';
+    // No intro: the locked opening glide still carries the camera from the map onto the base.
+    const playOpeningGlide = shouldPlayOpeningGlide(introDecision, {
+      reducedMotion: prefersReducedMotion(),
+      startPaused: Boolean(opts.startPaused),
+    });
 
     const mapDisplayName = mapGeo.name || MAPS[mapId]?.name || (mapId === 'procedural' ? 'Procedural Sector' : mapId);
     const themeLine = mapGeo.mapTheme?.brief || MAPS[mapId]?.subtitle || 'ORBITAL SECTOR DEPLOYMENT';
@@ -2575,6 +2583,31 @@ async function main(): Promise<void> {
       externalIntroHooks?.onTitleHit?.(reducedSnap);
       opts.onIntroComplete?.(reducedSnap);
       externalIntroHooks?.onComplete?.(reducedSnap);
+    } else if (playOpeningGlide) {
+      introSession.start({
+        playIntro: false,
+        isMultiplayer: Boolean(opts.isMultiplayer),
+        isReplay: Boolean(opts.isReplay),
+      });
+      const glideFrom = resolveOpeningGlideStart(
+        mapGeo,
+        WORLD_SIZE,
+        TILE_SIZE,
+        CAMERA_DEFAULTS.defaultHeight,
+        camera.maxHeight
+      );
+      camera.jumpTo(glideFrom.x, glideFrom.z, true);
+      camera.height = glideFrom.height;
+      camera.goalHeight = glideFrom.height;
+      camera.updateMatrices();
+      // Locked: the player's input waits until the camera reaches the base. "Reset camera at match
+      // start" still decides the height it lands at.
+      cameraGlide = createCameraGlide(
+        glideFrom,
+        { x: targetPose.x, z: targetPose.z, height: targetPose.height },
+        OPENING_GLIDE_DURATION_SEC,
+        true
+      );
     } else {
       introSession.start({
         playIntro: false,
@@ -2788,7 +2821,7 @@ async function main(): Promise<void> {
       const cyaw = Number.isFinite(saved.camera.yaw) ? saved.camera.yaw : camera.defaultYaw;
       const rawCh = saved.camera.height ?? saved.camera.zoom;
       const ch = Number.isFinite(rawCh) ? rawCh : camera.height;
-      cancelCameraGlide();
+      cancelCameraGlide(true);
       camera.targetX = cx;
       camera.goalTargetX = cx;
       camera.targetZ = cz;
@@ -4143,7 +4176,7 @@ async function main(): Promise<void> {
 
   minimap = new MinimapController(minimapCanvas, {
     onPanCamera: (wx: number, wz: number) => {
-      if (sim?.isCinematicLocked?.()) return;
+      if (sim?.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
       cancelCameraGlide();
       camera.jumpTo(wx, wz);
     },
@@ -5946,16 +5979,12 @@ async function main(): Promise<void> {
         cataclysmOverlayEl.setAttribute('aria-hidden', 'true');
       }
       if (cinematicReturnCam && sim && !sim.gameOver) {
-        cameraGlide = {
-          elapsed: 0,
-          duration: 0.9,
-          fromX: camera.targetX,
-          fromZ: camera.targetZ,
-          fromHeight: camera.height,
-          toX: cinematicReturnCam.x,
-          toZ: cinematicReturnCam.z,
-          toHeight: cinematicReturnCam.height,
-        };
+        cameraGlide = createCameraGlide(
+          { x: camera.targetX, z: camera.targetZ, height: camera.height },
+          { x: cinematicReturnCam.x, z: cinematicReturnCam.z, height: cinematicReturnCam.height },
+          CINEMATIC_RETURN_GLIDE_DURATION_SEC,
+          false
+        );
       }
       cinematicReturnCam = null;
     }
@@ -6078,20 +6107,11 @@ async function main(): Promise<void> {
         camera.goalTargetX = camera.goalTargetX + (gx - camera.goalTargetX) * blend;
         camera.goalTargetZ = camera.goalTargetZ + (gz - camera.goalTargetZ) * blend;
       }
-    } else if (cameraGlide && !uiState.paused && !dialogs.isAnyModalOpen()) {
-      cameraGlide.elapsed += rawDt;
-      const rawT = clamp(cameraGlide.elapsed / cameraGlide.duration, 0, 1);
-      const easeT = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
-      const curX = cameraGlide.fromX + (cameraGlide.toX - cameraGlide.fromX) * easeT;
-      const curZ = cameraGlide.fromZ + (cameraGlide.toZ - cameraGlide.fromZ) * easeT;
-      const curH = cameraGlide.fromHeight + (cameraGlide.toHeight - cameraGlide.fromHeight) * easeT;
-      camera.targetX = curX;
-      camera.goalTargetX = curX;
-      camera.targetZ = curZ;
-      camera.goalTargetZ = curZ;
-      camera.height = curH;
-      camera.goalHeight = curH;
-      if (rawT >= 1) {
+    } else if (cameraGlide) {
+      // The glide waits while paused or behind a menu. A locked glide still pins the camera then, so
+      // a pan made while paused cannot move the view off the glide's path.
+      const glideRunning = !uiState.paused && !dialogs.isAnyModalOpen();
+      if ((glideRunning || cameraGlide.locked) && stepCameraGlide(cameraGlide, camera, glideRunning ? rawDt : 0)) {
         if (introSession.introPlaying) {
           completeMatchIntro(false);
         } else {

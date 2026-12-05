@@ -638,6 +638,9 @@ const NON_CRITICAL_RAPID_CUES = new Set([
   'sacred_pulse',
 ]);
 
+/** Expansion cues heard only near their source: past their range they are silent, not a quiet far-off call. */
+const LOCAL_ONLY_EXPANSION_CUES = new Set(['maglev_horn']);
+
 const PRESERVED_CRITICAL_CUES = new Set([
   'click',
   'select',
@@ -4027,7 +4030,7 @@ export class AudioEngine {
     if (typeof wx === 'number' && typeof wz === 'number' && Number.isFinite(wx) && Number.isFinite(wz)) {
       const sp = this._spatialParams(wx, wz, {
         maxDist: isCataclysmCue ? 260 : 120,
-        minGain: isCataclysmCue ? 0.72 : isNonCritical ? 0 : 0.12,
+        minGain: isCataclysmCue ? 0.72 : isNonCritical || LOCAL_ONLY_EXPANSION_CUES.has(cue) ? 0 : 0.12,
         panScale: isCataclysmCue ? 0.45 : 0.72,
         nonCritical: isNonCritical,
       });

@@ -674,6 +674,15 @@ function findSafeWalkableSpot(
   return { x: cx, z: cz };
 }
 
+/**
+ * Whether a unit holds or contests a capture point (tech landmark, maglev waystation, sacred resonator).
+ * Only armed ground units count: harvesters, salvage crawlers, MCVs and Sappers carry no weapon in their
+ * stats, so they neither start a hold nor block an enemy's. Sappers keep their instant landmark capture.
+ */
+function holdsCapturePoint(u: UnitState | null | undefined): u is UnitState {
+  return Boolean(u && u.hp > 0 && u.team >= 0 && !u.flying && !u.garrisonedIn && u.weapon);
+}
+
 export class WorldMechanics {
   sim: WorldMechanicsSimLike;
   techLandmarks: TechLandmark[];
@@ -1843,7 +1852,7 @@ export class WorldMechanics {
       lm.animPhase = (lm.animPhase + dt * 1.4) % (Math.PI * 2);
       if (!sceneRulesOn && isNewSceneRuleItem('techLandmark', lm)) continue;
 
-      // Sapper instant proximity capture, or ground combat unit capture hold (3.5s)
+      // Sapper instant proximity capture, or an armed ground unit capture hold (TECH_LANDMARKS captureTime)
       let capturedBySapper = false;
       if (sim?._unitGridBuiltTick === sim?.tick && sim?._unitGridCells) {
         const invCell = 1.0 / (sim._unitGridCellSize || 10);
@@ -1953,7 +1962,7 @@ export class WorldMechanics {
           const cell = sim._unitGridCells[rowOff + cx];
           for (let i = 0; i < cell.length; i++) {
             const u = cell[i];
-            if (!u || u.hp <= 0 || u.team < 0 || u.flying || u.garrisonedIn) continue;
+            if (!holdsCapturePoint(u)) continue;
             const dx = u.x - point.x;
             const dz = u.z - point.z;
             if (dx * dx + dz * dz <= r2) {
@@ -1975,7 +1984,7 @@ export class WorldMechanics {
     } else {
       for (let i = 0; i < units.length; i++) {
         const u = units[i];
-        if (!u || u.hp <= 0 || u.team < 0 || u.flying || u.garrisonedIn) continue;
+        if (!holdsCapturePoint(u)) continue;
         if (Math.hypot(u.x - point.x, u.z - point.z) <= radius) {
           if (soleTeam === -1) {
             soleTeam = u.team;
