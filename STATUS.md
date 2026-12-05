@@ -358,7 +358,7 @@ Measured on the merged base after Phase 5. The start-view rows use the seed a de
 | Same first tick on every peer | Met on the net mesh, for an early start and for the timeout | `tests/matchIntroNet.test.js`, `tests/phase6Review.test.js` |
 | Start view: a road leaves the 16:9 frame | 77 of 77 | `tests/matchIntroStartView.test.js` |
 | Start view: a lit scene's skyline sign beyond the base stand-off in the 16:9 frame | 67 of 77, the Phase 3 (#81) rule and audit | `tests/matchIntroStartView.test.js` |
-| Start view: that sign explored at hand-over | **41 of 77 measured after #112, pending acceptance** (was 45, accepted by owner decision; the cover field hosts shift the scene draw and four signs now stand past the 20-tile opening reveal) | `tests/matchIntroStartView.test.js` |
+| Start view: that sign explored at hand-over | **41 of 77 measured after #112, accepted by owner decision** (was 45, accepted by owner decision; the cover field hosts shift the scene draw and four signs now stand past the 20-tile opening reveal) | `tests/matchIntroStartView.test.js` |
 | Frame time | See below | `tools/measure-intro-frames.mjs` |
 | No intro (mode `never`, or `first_visit` on a seen map): the camera still travels onto the base | Met. The locked 3.2 s opening glide from #151 runs instead of placing the camera; input does not end it early; reduced motion, loaded saves and rejoins place the camera with no move | `tests/phase6Review.test.js`, `tests/hudRedesign.test.js` |
 
