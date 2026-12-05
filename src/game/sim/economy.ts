@@ -99,10 +99,18 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
 }
 
 export const economyMethods = {
-  getEffectiveCost(this: Simulation, team: number, baseCost: number): number {
+  getEffectiveCost(
+    this: Simulation,
+    team: number,
+    baseCost: number,
+    kind: 'unit' | 'building' | 'other' = 'other'
+  ): number {
     if (!baseCost || baseCost <= 0) return 0;
-    const mult = this.getFaction(team).costMult ?? 1.0;
-    return Math.max(0, Math.round(baseCost * mult));
+    const faction = this.getFaction(team);
+    const factionMult = kind === 'unit' ? (faction.unitCostMult ?? faction.costMult ?? 1.0) : (faction.costMult ?? 1.0);
+    const docBonus = this.strategy?.getDoctrineBonuses?.(team);
+    const docMult = kind === 'building' && docBonus?.unitCostOnly ? 1.0 : (docBonus?.costMult ?? 1.0);
+    return Math.max(0, Math.round(baseCost * factionMult * docMult));
   },
 
   getTeam(this: Simulation, team: number): SimTeamState | undefined {
@@ -135,8 +143,8 @@ export const economyMethods = {
     const def = BUILDINGS[type];
     if (!ts || !def || !def.buildable) return false;
     if (!this.hasPrereqs(team, def.prereq)) return false;
-    if (ts.credits < this.getEffectiveCost(team, def.cost)) return false;
-    if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0)) return false;
+    if (ts.credits < this.getEffectiveCost(team, def.cost, 'building')) return false;
+    if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0, 'building')) return false;
     return true;
   },
 
@@ -155,11 +163,11 @@ export const economyMethods = {
     const refundCredits =
       b._paidCredits != null
         ? Math.round(b._paidCredits * 0.75)
-        : Math.round(this.getEffectiveCost(team, def?.cost || 0) * 0.75);
+        : Math.round(this.getEffectiveCost(team, def?.cost || 0, 'building') * 0.75);
     const refundAlloy =
       b._paidAlloy != null
         ? Math.round(b._paidAlloy * 0.75)
-        : Math.round(this.getEffectiveCost(team, def?.alloyCost || 0) * 0.75);
+        : Math.round(this.getEffectiveCost(team, def?.alloyCost || 0, 'building') * 0.75);
 
     if (ts) {
       ts.credits += refundCredits;
@@ -220,7 +228,6 @@ export const economyMethods = {
       }
 
       produced += this.worldMechanics?.getTeamPowerBonus?.(t) || 0;
-      produced += this.hazards?.getGeoTapPowerBonus?.(t) || 0;
       produced += this.strategy?.getTeamPowerBonus?.(t) || 0;
       ts.powerProduced = produced;
       ts.powerConsumed = consumed;
@@ -274,6 +281,16 @@ export const economyMethods = {
       if (!u || u.team !== team || u.hp <= 0) continue;
       used += UNITS[u.type]?.popCost ?? 1;
     }
+    const garrisons = this.worldMechanics?.garrisons || [];
+    for (let i = 0; i < garrisons.length; i++) {
+      const g = garrisons[i];
+      if (!g || g.owner !== team || !g.occupants) continue;
+      for (let j = 0; j < g.occupants.length; j++) {
+        const occ = g.occupants[j] as { team?: number; type?: string } | null | undefined;
+        if (!occ || occ.team !== team) continue;
+        used += UNITS[occ.type || '']?.popCost ?? 1;
+      }
+    }
     let queued = 0;
     if (ts?.queues) {
       for (const cat of ['droid', 'vehicle'] as const) {
@@ -305,7 +322,8 @@ export const economyMethods = {
     b.yardTier = clampedTier;
     const tierDef = YARD_TIERS[clampedTier] || YARD_TIERS[1];
     const faction = this.getFaction(b.team);
-    const baseMaxHp = b._baseMaxHp || Math.round((BUILDINGS.yard?.hp || 1800) * (faction?.hpMult ?? 1.0));
+    const buildingHpMult = faction?.buildingHpMult ?? faction?.hpMult ?? 1.0;
+    const baseMaxHp = b._baseMaxHp || Math.round((BUILDINGS.yard?.hp || 1800) * buildingHpMult);
     b._baseMaxHp = baseMaxHp;
     const prevMax = b.maxHp || baseMaxHp;
     const newMax = Math.round(baseMaxHp * (1 + (tierDef.hpBonus || 0)));
@@ -869,7 +887,7 @@ export const economyMethods = {
       return false;
     }
     const def = BUILDINGS[b.type];
-    const refund = Math.round(this.getEffectiveCost(team, def?.cost || 400) * 0.5);
+    const refund = Math.round(this.getEffectiveCost(team, def?.cost || 400, 'building') * 0.5);
     this.teams[team].credits += refund;
 
     this.popups.push({

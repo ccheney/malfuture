@@ -115,6 +115,7 @@ export const commandsMethods = {
     const movementClass = u.movementClass || (u.maglev ? 'hover' : 'ground');
     const path = this.pathfinder.findPathWorld(u.x, u.z, tx, tz, {
       teamAlliance: this._getAlliance(u.team),
+      teamId: u.team,
       movementClass,
     });
     return path.length > 0 ? path : [{ x: tx, z: tz }];
@@ -400,7 +401,10 @@ export const commandsMethods = {
       if (this._isHarvestableCrystalTile(tx, tz)) {
         u.targetCrystal = { tx, tz };
         const w = this.map.tileToWorld(tx, tz);
-        u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, { teamAlliance: this._getAlliance(u.team) });
+        u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
+          teamAlliance: this._getAlliance(u.team),
+          teamId: u.team,
+        });
         u.state = HARV_STATE.MOVE_TO_CRYSTAL;
       } else {
         u.state = HARV_STATE.SEEK_CRYSTAL;

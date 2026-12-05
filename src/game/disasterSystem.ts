@@ -147,13 +147,52 @@ export interface CrashedHulk {
   id: number;
   tx: number;
   tz: number;
+  x: number;
+  y: number;
+  z: number;
   wx: number;
   wz: number;
   wy: number;
+  hp: number;
+  maxHp: number;
+  scrapped: boolean;
+  salvaged: boolean;
   yaw: number;
   createdAt?: number;
   pieces: CrashedHulkPiece[];
   bridgePos: { x: number; y: number; z: number };
+}
+
+function normalizeCrashedHulk(h: Partial<CrashedHulk> & { id: number }): CrashedHulk {
+  const x = h.x ?? h.wx ?? 0;
+  const z = h.z ?? h.wz ?? 0;
+  const y = h.y ?? h.wy ?? 0;
+  const wx = h.wx ?? x;
+  const wz = h.wz ?? z;
+  const wy = h.wy ?? y;
+  const scrapped = Boolean(h.scrapped);
+  const salvaged = Boolean(h.salvaged || scrapped);
+  const maxHp = typeof h.maxHp === 'number' && Number.isFinite(h.maxHp) ? h.maxHp : 1200;
+  const hp = scrapped || salvaged ? 0 : typeof h.hp === 'number' && Number.isFinite(h.hp) ? h.hp : maxHp;
+  return {
+    id: h.id,
+    tx: h.tx ?? 0,
+    tz: h.tz ?? 0,
+    x,
+    y,
+    z,
+    wx,
+    wz,
+    wy,
+    hp,
+    maxHp,
+    scrapped,
+    salvaged,
+    yaw: h.yaw ?? 0,
+    createdAt: h.createdAt,
+    pieces: Array.isArray(h.pieces) ? h.pieces.map((p) => ({ ...p })) : [],
+    bridgePos: h.bridgePos ? { ...h.bridgePos } : { x: wx, y: wy, z: wz },
+  };
 }
 
 export interface LightningBolt {
@@ -680,7 +719,8 @@ export class DisasterSystem {
       const b = tallBuildings[this._randInt(0, tallBuildings.length - 1)];
       return { x: b.x, z: b.z };
     }
-    const landmarks = (sim?.world?.techLandmarks || []).filter((l) => l && Number.isFinite(l.x));
+    const rawLandmarks = sim?.worldMechanics?.techLandmarks || sim?.world?.techLandmarks || [];
+    const landmarks = rawLandmarks.filter((l) => l && Number.isFinite(l.x));
     if (landmarks.length > 0) {
       const lm = landmarks[this._randInt(0, landmarks.length - 1)];
       return { x: lm.x, z: lm.z };
@@ -981,9 +1021,16 @@ export class DisasterSystem {
       id: this._nextHulkId++,
       tx,
       tz,
+      x: wx,
+      y: postCraterY,
+      z: wz,
       wx,
       wz,
       wy: postCraterY,
+      hp: 1200,
+      maxHp: 1200,
+      scrapped: false,
+      salvaged: false,
       yaw,
       createdAt: sim?.time || 0,
       pieces: [
@@ -1287,7 +1334,8 @@ export class DisasterSystem {
     if (typeof biasX !== 'number') {
       // Prefer tall spires, power plants, radar, or world landmarks
       const tallBuildings = (sim.buildings || []).filter((b) => b && b.hp > 0 && TALL_TARGET_TYPES.has(b.type));
-      const landmarks = (sim.world?.techLandmarks || []).filter((l) => l && Number.isFinite(l.x));
+      const rawLandmarks = sim.worldMechanics?.techLandmarks || sim.world?.techLandmarks || [];
+      const landmarks = rawLandmarks.filter((l) => l && Number.isFinite(l.x));
 
       if (tallBuildings.length > 0 && this._rand() < 0.72) {
         targetBuilding = tallBuildings[this._randInt(0, tallBuildings.length - 1)];
@@ -1497,7 +1545,7 @@ export class DisasterSystem {
 
     for (let i = sim.units.length - 1; i >= 0; i--) {
       const u = sim.units[i];
-      if (!u || u.hp <= 0 || u.flying || u.inGarrison) continue;
+      if (!u || u.hp <= 0 || u.flying || u.maglev || u.movementClass === 'hover' || u.garrisonedIn) continue;
 
       const tile = sim.map?.worldToTile
         ? sim.map.worldToTile(u.x, u.z)
@@ -1729,18 +1777,19 @@ export class DisasterSystem {
     }
 
     // Ambient smoke/fire tick on permanent crashed hulks
-    if (this.crashedHulks.length > 0 && typeof this.sim?.pushEffect === 'function') {
+    const activeHulks = this.crashedHulks.filter((h) => h && !h.scrapped && !h.salvaged);
+    if (activeHulks.length > 0 && typeof this.sim?.pushEffect === 'function') {
       this._wreckSmokeTimer -= dt;
       if (this._wreckSmokeTimer <= 0) {
         this._wreckSmokeTimer = 1.6;
-        const h = this.crashedHulks[this._randInt(0, this.crashedHulks.length - 1)];
-        const fx = h.wx + this._randRange(-3.2, 3.2);
-        const fz = h.wz + this._randRange(-3.2, 3.2);
+        const h = activeHulks[this._randInt(0, activeHulks.length - 1)];
+        const fx = (h.wx ?? h.x) + this._randRange(-3.2, 3.2);
+        const fz = (h.wz ?? h.z) + this._randRange(-3.2, 3.2);
         this.sim.pushEffect({
           type: 'explosion',
           blastProfile: 'fuel_thermobaric',
           x: fx,
-          y: (h.wy ?? 0) + 0.9,
+          y: (h.wy ?? h.y ?? 0) + 0.9,
           z: fz,
           radius: 1.8,
           big: false,
@@ -2039,11 +2088,7 @@ export class DisasterSystem {
         : null,
       freighterPos: isOrbitalImpact && d.freighterPos ? { ...d.freighterPos } : null,
       shockwaves: this.shockwaves.map((sw) => ({ ...sw })),
-      crashedHulks: this.crashedHulks.map((h) => ({
-        ...h,
-        pieces: h.pieces.map((p) => ({ ...p })),
-        bridgePos: { ...h.bridgePos },
-      })),
+      crashedHulks: this.crashedHulks.map((h) => normalizeCrashedHulk(h)),
       lightningBolts: this.lightningBolts.map((b) => ({
         ...b,
         trunk: b.trunk.map((pt) => [...pt]),
@@ -2067,11 +2112,7 @@ export class DisasterSystem {
       acidSurgeActive: this.acidSurgeActive,
       acidLevelOffset: this.acidLevelOffset,
       minimapStatic: this.minimapStatic,
-      crashedHulks: this.crashedHulks.map((h) => ({
-        ...h,
-        pieces: h.pieces.map((p) => ({ ...p })),
-        bridgePos: { ...h.bridgePos },
-      })),
+      crashedHulks: this.crashedHulks.map((h) => normalizeCrashedHulk(h)),
       history: this.history.map((h) => ({ ...h })),
       nextDisasterId: this._nextDisasterId,
       nextHulkId: this._nextHulkId,
@@ -2135,13 +2176,7 @@ export class DisasterSystem {
     this.acidLevelOffset =
       typeof data.acidLevelOffset === 'number' && Number.isFinite(data.acidLevelOffset) ? data.acidLevelOffset : 0;
     this.minimapStatic = Boolean(data.minimapStatic);
-    this.crashedHulks = Array.isArray(data.crashedHulks)
-      ? data.crashedHulks.map((h) => ({
-          ...h,
-          pieces: Array.isArray(h.pieces) ? h.pieces.map((p) => ({ ...p })) : [],
-          bridgePos: h.bridgePos ? { ...h.bridgePos } : { x: h.wx, y: h.wy, z: h.wz },
-        }))
-      : [];
+    this.crashedHulks = Array.isArray(data.crashedHulks) ? data.crashedHulks.map((h) => normalizeCrashedHulk(h)) : [];
     this.history = Array.isArray(data.history) ? data.history.map((h) => ({ ...h })) : [];
     this._nextDisasterId = data.nextDisasterId || (this.activeDisaster?.id ? this.activeDisaster.id + 1 : 1);
     this._nextHulkId = data.nextHulkId || this.crashedHulks.length + 1;
@@ -2199,17 +2234,7 @@ export class DisasterSystem {
             freighterPos: d.freighterPos,
           }
         : null,
-      crashedHulks: this.crashedHulks.map((h) => ({
-        id: h.id,
-        tx: h.tx,
-        tz: h.tz,
-        wx: h.wx,
-        wz: h.wz,
-        wy: h.wy,
-        yaw: h.yaw,
-        pieces: h.pieces,
-        bridgePos: h.bridgePos,
-      })),
+      crashedHulks: this.crashedHulks.map((h) => normalizeCrashedHulk(h)),
       lightningBolts: this.lightningBolts.map((b) => ({
         id: b.id,
         x: b.x,
@@ -2274,11 +2299,7 @@ export class DisasterSystem {
     this.cinematic = data.cinematic ? { ...data.cinematic } : null;
 
     if (Array.isArray(data.crashedHulks)) {
-      this.crashedHulks = data.crashedHulks.map((h) => ({
-        ...h,
-        pieces: Array.isArray(h.pieces) ? h.pieces.map((p) => ({ ...p })) : [],
-        bridgePos: h.bridgePos ? { ...h.bridgePos } : { x: h.wx, y: h.wy, z: h.wz },
-      }));
+      this.crashedHulks = data.crashedHulks.map((h) => normalizeCrashedHulk(h));
     }
     if (Array.isArray(data.lightningBolts)) {
       this.lightningBolts = data.lightningBolts.map((b) => ({ ...b }));

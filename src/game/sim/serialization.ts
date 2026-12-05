@@ -110,6 +110,11 @@ interface SavedBuildingState {
   packProgress?: number;
   packDuration?: number;
   rallyCustomized?: boolean;
+  shieldHp?: number;
+  maxShieldHp?: number;
+  sleeperState?: string;
+  stealthed?: boolean;
+  ambushShotsRemaining?: number;
 }
 
 interface SavedUnitState {
@@ -159,6 +164,10 @@ interface SavedUnitState {
   cooldown?: number;
   patrolPoints?: Array<{ x: number; z: number }>;
   patrolIndex?: number;
+  overshield?: number;
+  overshieldTimer?: number;
+  towingTargetId?: number | null;
+  towingTargetKind?: string | null;
 }
 
 interface SavedSalvageNode {
@@ -791,6 +800,11 @@ export const serializationMethods = {
         packProgress: b.packProgress || 0,
         packDuration: b.packDuration || 3.0,
         rallyCustomized: Boolean(b.rallyCustomized),
+        shieldHp: b.shieldHp !== undefined ? b.shieldHp : undefined,
+        maxShieldHp: b.maxShieldHp !== undefined ? b.maxShieldHp : b.shieldMaxHp,
+        sleeperState: b.sleeperState,
+        stealthed: b.stealthed,
+        ambushShotsRemaining: b.ambushShotsRemaining,
       });
     }
 
@@ -848,6 +862,10 @@ export const serializationMethods = {
             ? u.patrolPoints.map((p) => ({ x: p.x, z: p.z }))
             : undefined,
         patrolIndex: u.patrolIndex || 0,
+        overshield: (u.overshield as number) || 0,
+        overshieldTimer: (u.overshieldTimer as number) || 0,
+        towingTargetId: (u.towingTargetId as number | null | undefined) ?? null,
+        towingTargetKind: (u.towingTargetKind as string | null | undefined) ?? null,
       });
     }
 
@@ -1201,6 +1219,12 @@ export const serializationMethods = {
           packing: Boolean(sb.packing),
           packProgress: sb.packProgress || 0,
           packDuration: sb.packDuration || 3.0,
+          shieldHp: sb.shieldHp,
+          maxShieldHp: sb.maxShieldHp,
+          shieldMaxHp: sb.maxShieldHp,
+          sleeperState: sb.sleeperState,
+          stealthed: sb.stealthed,
+          ambushShotsRemaining: sb.ambushShotsRemaining,
         };
         this.buildings.push(building);
         if (sb.id >= maxId) maxId = sb.id + 1;
@@ -1288,6 +1312,12 @@ export const serializationMethods = {
             .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))
             .map((p) => ({ x: p.x, z: p.z }));
         }
+        if (typeof su.overshield === 'number' && Number.isFinite(su.overshield)) u.overshield = su.overshield;
+        if (typeof su.overshieldTimer === 'number' && Number.isFinite(su.overshieldTimer)) {
+          u.overshieldTimer = su.overshieldTimer;
+        }
+        if (su.towingTargetId !== undefined) u.towingTargetId = su.towingTargetId;
+        if (su.towingTargetKind !== undefined) u.towingTargetKind = su.towingTargetKind;
         if (typeof su.patrolIndex === 'number' && Number.isFinite(su.patrolIndex)) {
           u.patrolIndex = su.patrolIndex;
         }

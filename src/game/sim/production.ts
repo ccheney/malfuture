@@ -74,8 +74,8 @@ export const productionMethods = {
       }
       return this._fundsFailure(
         team,
-        this.getEffectiveCost(team, def.cost),
-        this.getEffectiveCost(team, def.alloyCost || 0)
+        this.getEffectiveCost(team, def.cost, 'building'),
+        this.getEffectiveCost(team, def.alloyCost || 0, 'building')
       );
     }
 
@@ -105,8 +105,8 @@ export const productionMethods = {
     }
     return this._fundsFailure(
       team,
-      this.getEffectiveCost(team, def.cost),
-      this.getEffectiveCost(team, def.alloyCost || 0)
+      this.getEffectiveCost(team, def.cost, 'unit'),
+      this.getEffectiveCost(team, def.alloyCost || 0, 'unit')
     );
   },
 
@@ -125,8 +125,8 @@ export const productionMethods = {
     }
     return this._fundsFailure(
       team,
-      this.getEffectiveCost(team, def.cost),
-      this.getEffectiveCost(team, def.alloyCost || 0)
+      this.getEffectiveCost(team, def.cost, 'building'),
+      this.getEffectiveCost(team, def.alloyCost || 0, 'building')
     );
   },
 
@@ -165,9 +165,10 @@ export const productionMethods = {
             return false;
           }
         }
+        const costKind = category === 'building' ? 'building' : 'unit';
         if (
-          tsCheck.credits < this.getEffectiveCost(team, defCheck.cost) ||
-          (tsCheck.alloy ?? 0) < this.getEffectiveCost(team, defCheck.alloyCost || 0)
+          tsCheck.credits < this.getEffectiveCost(team, defCheck.cost, costKind) ||
+          (tsCheck.alloy ?? 0) < this.getEffectiveCost(team, defCheck.alloyCost || 0, costKind)
         ) {
           this._emitInsufficientFunds(team);
         }
@@ -175,9 +176,10 @@ export const productionMethods = {
       return false;
     }
     const ts = this.teams[team];
+    const costKind = category === 'building' ? 'building' : 'unit';
     const def = category === 'building' ? BUILDINGS[type] : UNITS[type];
-    const creditCost = this.getEffectiveCost(team, def.cost);
-    const alloyCost = this.getEffectiveCost(team, def.alloyCost || 0);
+    const creditCost = this.getEffectiveCost(team, def.cost, costKind);
+    const alloyCost = this.getEffectiveCost(team, def.alloyCost || 0, costKind);
     ts.credits -= creditCost;
     ts.alloy -= alloyCost;
 
@@ -207,8 +209,8 @@ export const productionMethods = {
     if (category === 'building' && ts.readyBuilding && ts.queues.building.length === 0) {
       const def = BUILDINGS[ts.readyBuilding];
       if (def && !ts.readyBuildingFree) {
-        ts.credits += ts._readyPaidCredits ?? this.getEffectiveCost(team, def.cost);
-        ts.alloy += ts._readyPaidAlloy ?? this.getEffectiveCost(team, def.alloyCost || 0);
+        ts.credits += ts._readyPaidCredits ?? this.getEffectiveCost(team, def.cost, 'building');
+        ts.alloy += ts._readyPaidAlloy ?? this.getEffectiveCost(team, def.alloyCost || 0, 'building');
       }
       ts.readyBuilding = null;
       ts.readyBuildingFree = false;
@@ -303,11 +305,13 @@ export const productionMethods = {
     const ts = this.teams[u.team];
     if (!def || !ts) return;
     const faction = this.getFaction(u.team);
+    const docBonus = this.strategy?.getDoctrineBonuses?.(u.team);
+    const docHpMult = docBonus?.hpMult ?? 1.0;
     const vet = VETERANCY[u.vetRank || 0] || VETERANCY[0];
     const armorMult = u.type !== 'harvester' && u.type !== 'salvager' && ts.research.has('upg_armor_hp') ? 1.2 : 1.0;
 
     const oldMax = u.maxHp || def.hp;
-    const newMax = Math.round(def.hp * faction.hpMult * armorMult * vet.hpMult);
+    const newMax = Math.round(def.hp * faction.hpMult * docHpMult * armorMult * vet.hpMult);
     if (newMax > oldMax) {
       u.hp = Math.min(newMax, u.hp + (newMax - oldMax));
     } else if (u.hp > newMax) {
@@ -451,12 +455,14 @@ export const productionMethods = {
       const faction = this.getFaction(t);
       const docBonus = this.strategy?.getDoctrineBonuses?.(t);
       const dirBonus = this.strategy?.getDirectiveBonuses?.(t);
+      const wonderBonus = this.strategy?.getWonderBonuses?.(t);
       const logBoost = this.strategy?.getLogisticsBoost?.(t) ?? 1.0;
       const buildSpeedMult =
         (faction.buildSpeedMult ?? 1.0) *
         (this.relics?.getTeamBonuses?.(t)?.buildSpeedMult ?? 1.0) *
         (docBonus?.buildSpeedMult ?? 1.0) *
         (dirBonus?.prodSpeedMult ?? 1.0) *
+        (wonderBonus?.prodSpeedMult ?? 1.0) *
         logBoost *
         this._getUnfairAiMult(t, 'buildRateMult');
       const rate = dt * ts.powerFactor * buildSpeedMult;
@@ -469,8 +475,9 @@ export const productionMethods = {
           ts.readyBuilding = item.type;
           ts.readyBuildingFree = false;
           ts._readyFromAI = false;
-          ts._readyPaidCredits = item.cost ?? this.getEffectiveCost(t, BUILDINGS[item.type]?.cost || 0);
-          ts._readyPaidAlloy = item.alloyCost ?? this.getEffectiveCost(t, BUILDINGS[item.type]?.alloyCost || 0);
+          ts._readyPaidCredits = item.cost ?? this.getEffectiveCost(t, BUILDINGS[item.type]?.cost || 0, 'building');
+          ts._readyPaidAlloy =
+            item.alloyCost ?? this.getEffectiveCost(t, BUILDINGS[item.type]?.alloyCost || 0, 'building');
           ts.queues.building.shift();
           this.pushAudioEvent('build_complete', { type: item.type, team: t });
           const lt = this.localTeam ?? 0;
@@ -601,9 +608,13 @@ export const productionMethods = {
     let sx = clamp(wx, 1.0, WORLD_SIZE - 1.0);
     let sz = clamp(wz, 1.0, WORLD_SIZE - 1.0);
     const alliance = this._getAlliance(team);
-    if (!flying && !this.pathfinder.isWorldWalkable(sx, sz, { teamAlliance: alliance, movementClass })) {
+    if (!flying && !this.pathfinder.isWorldWalkable(sx, sz, { teamAlliance: alliance, teamId: team, movementClass })) {
       const t = this.map.worldToTile(sx, sz);
-      const safe = this.pathfinder.findNearestWalkable(t.tx, t.tz, 8, t.tx, t.tz, alliance, movementClass);
+      const safe = this.pathfinder.findNearestWalkable(t.tx, t.tz, 8, t.tx, t.tz, {
+        teamAlliance: alliance,
+        teamId: team,
+        movementClass,
+      });
       if (safe) {
         const w = this.map.tileToWorld(safe.tx, safe.tz);
         sx = w.x;
@@ -612,8 +623,9 @@ export const productionMethods = {
     }
 
     const sy = this.map.getHeightAtWorld(sx, sz) + hoverHeight;
+    const docHpMult = this.strategy?.getDoctrineBonuses?.(team)?.hpMult ?? 1.0;
     const armorMult = type !== 'harvester' && type !== 'salvager' && ts?.research?.has('upg_armor_hp') ? 1.2 : 1.0;
-    const maxHp = Math.round(def.hp * faction.hpMult * armorMult);
+    const maxHp = Math.round(def.hp * faction.hpMult * docHpMult * armorMult);
     const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
     const radResist = faction.vitrixImmune
       ? 1.0

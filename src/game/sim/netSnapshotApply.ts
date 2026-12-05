@@ -314,6 +314,10 @@ export const netSnapshotApplyMethods = {
         const waypoints = restoreWaypoints(row[18]);
         const selfRepairDrones = row[19] as number | undefined;
         const selfRepairDronesMax = row[20] as number | undefined;
+        const overshield = (row[21] as number | undefined) ?? 0;
+        const overshieldTimer = (row[22] as number | undefined) ?? 0;
+        const towingTargetId = (row[23] as number | null | undefined) ?? null;
+        const towingTargetKind = (row[24] as string | null | undefined) ?? null;
 
         seenUnitIds.add(id);
         let u = existingById.get(id);
@@ -337,6 +341,12 @@ export const netSnapshotApplyMethods = {
           if (droneMax !== undefined) u.droneMax = droneMax;
           if (selfRepairDrones !== undefined) u.selfRepairDrones = selfRepairDrones;
           if (selfRepairDronesMax !== undefined) u.selfRepairDronesMax = selfRepairDronesMax;
+          if (row.length > 21) {
+            u.overshield = overshield;
+            u.overshieldTimer = overshieldTimer;
+            u.towingTargetId = towingTargetId;
+            u.towingTargetKind = towingTargetKind;
+          }
           u._netX = x;
           u._netY = y;
           u._netZ = z;
@@ -367,6 +377,12 @@ export const netSnapshotApplyMethods = {
             if (droneMax !== undefined) u.droneMax = droneMax;
             if (selfRepairDrones !== undefined) u.selfRepairDrones = selfRepairDrones;
             if (selfRepairDronesMax !== undefined) u.selfRepairDronesMax = selfRepairDronesMax;
+            if (row.length > 21) {
+              u.overshield = overshield;
+              u.overshieldTimer = overshieldTimer;
+              u.towingTargetId = towingTargetId;
+              u.towingTargetKind = towingTargetKind;
+            }
             u._netX = x;
             u._netY = y;
             u._netZ = z;

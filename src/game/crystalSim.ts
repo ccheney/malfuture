@@ -1164,11 +1164,14 @@ export function applyEnvironmentalHazards(sim: CrystalSimLike | null | undefined
     const tz = clamp(Math.floor(u.z / TILE_SIZE), 0, MAP_SIZE - 1);
     const idx = tz * MAP_SIZE + tx;
 
-    // Bio-synthetic Vitrix symbionts (e.g. Chitin Covenant) regenerate HP on Vitrix roots/crystals
-    if (factionDef && factionDef.vitrixRegen > 0) {
+    // Bio-synthetic Vitrix symbionts (e.g. Chitin Covenant) regenerate HP on Vitrix roots/crystals (ground units only)
+    if (factionDef && factionDef.vitrixRegen > 0 && !u.flying) {
       if (cs.roots[idx] > 0.15 || cs.amount[idx] > 0) {
         if (u.hp < u.maxHp) {
-          u.hp = Math.min(u.maxHp, u.hp + factionDef.vitrixRegen * dt);
+          const regenMult =
+            (sim.relics?.getTeamBonuses?.(u.team)?.vitrixRegenMult ?? 1.0) *
+            (sim.strategy?.getDoctrineBonuses?.(u.team)?.regenMult ?? 1.0);
+          u.hp = Math.min(u.maxHp, u.hp + factionDef.vitrixRegen * regenMult * dt);
           const prevBioHeal = typeof u._bioHealTimer === 'number' ? u._bioHealTimer : 0;
           u._bioHealTimer = Math.max(0, prevBioHeal - dt);
           if ((u._bioHealTimer as number) <= 0) {

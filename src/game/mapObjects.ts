@@ -858,14 +858,16 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   const hulks = sim.disasters?.crashedHulks || [];
   for (let i = 0; i < hulks.length; i++) {
     const h = hulks[i];
-    if (!h || h.salvaged || h.hp <= 0) continue;
-    if (!isExploredOrVisible(sim, localTeam, h.x, h.z, 2)) continue;
+    if (!h || h.scrapped || h.salvaged || (h.hp !== undefined && h.hp <= 0)) continue;
+    const hx = h.x ?? h.wx ?? 0;
+    const hz = h.z ?? h.wz ?? 0;
+    if (!isExploredOrVisible(sim, localTeam, hx, hz, 2)) continue;
     items.push({
       kind: 'crashed_hulk',
       id: h.id,
-      x: h.x,
-      y: groundY(sim, h.x, h.z, h.y),
-      z: h.z,
+      x: hx,
+      y: groundY(sim, hx, hz, h.y ?? h.wy),
+      z: hz,
       hitRadiusPx: 30,
       worldRadius: 5.5,
       priority: 8,
@@ -1416,7 +1418,7 @@ export function describeMapObject(
       badges: [`${cap} INFANTRY GARRISON`, `CAPACITY ${occCount}/${cap}`, `+${armorPct}% ARMOR`, rangeBonus],
       howToUse: isRuin
         ? 'Select Enforcer or Rocket Droids (up to 3) and right-click the Fortified Ruin to garrison inside (select to eject).'
-        : 'Select Enforcer, Rocket, Purge, or Sapper Droids and right-click the Strongpoint to garrison inside (select to eject).',
+        : 'Select Enforcer or Rocket Droids (up to 4) and right-click the Strongpoint to garrison inside (select to eject).',
       benefit: `Garrisoned infantry gain +${armorPct}% armor cover and fire out with ${rangeBonus.toLowerCase()} to lock down street chokepoints.`,
       x: g.x,
       y: groundY(sim, g.x, g.z, g.y),
@@ -1472,9 +1474,9 @@ export function describeMapObject(
       };
     }
     const memBr = getRememberedBridge(sim, br, localTeam, false);
-    const intact = memBr.state !== 'destroyed';
-    const holo = memBr.state === 'holo';
-    const holoSecs = memBr.holoTimer ?? 0;
+    const holo = memBr.state === 'holo' || (memBr.state !== 'destroyed' && Boolean(br.holoActive));
+    const intact = !holo && memBr.state !== 'destroyed';
+    const holoSecs = memBr.holoTimer ?? br.holoTimer ?? 0;
     const ratio = intact ? clamp(memBr.hp / Math.max(1, br.maxHp || 900), 0, 1) : holo ? clamp(holoSecs / 45, 0, 1) : 0;
     const crossingLabel =
       br.kind === 'viaduct' ? 'ELEVATED VIADUCT' : br.kind === 'causeway' ? 'CAUSEWAY SPAN' : 'HIGHWAY BRIDGE';
@@ -1535,18 +1537,18 @@ export function describeMapObject(
       id: gv.id ?? id,
       title: 'GEOTHERMAL STEAM VENT',
       subtitle: tapped ? 'HARNESSED BY GEO-TAP TURBINE' : 'ACTIVE PLASMA HAZARD · BUILDABLE VENT',
-      ringBadge: tapped ? 'TAPPED · +120 POWER' : 'ORANGE HAZARD RING · GEO-VENT',
+      ringBadge: tapped ? 'TAPPED · +240 POWER' : 'ORANGE HAZARD RING · GEO-VENT',
       accentColor: tapped ? '#8bff54' : '#ff8b3d',
       emblemKey: 'geovent',
       barLabel: tapped ? 'TURBINE' : 'ERUPTION',
       barRatio: tapped ? 1 : gvVis ? clamp(timer / cycle, 0, 1) : 0,
-      barText: tapped ? 'SUPPRESSED (+120 PWR)' : gvVis ? `${Math.max(0, Math.ceil(cycle - timer))}s` : 'ACTIVE VENT',
+      barText: tapped ? 'SUPPRESSED (+240 PWR)' : gvVis ? `${Math.max(0, Math.ceil(cycle - timer))}s` : 'ACTIVE VENT',
       barClass: tapped ? 'hp-fill' : 'cargo-fill',
-      badges: ['+120 POWER W/ GEO-TAP', '45s PLASMA ERUPTION'],
+      badges: ['+240 POWER W/ GEO-TAP', '45s PLASMA ERUPTION'],
       howToUse:
         'Keep units off the orange ring during eruptions, OR build a Geo-Tap Turbine right on top of this vent.',
       benefit:
-        'A Geo-Tap Turbine built on a vent suppresses dangerous 110-dmg eruptions and outputs a massive +120 Power.',
+        'A Geo-Tap Turbine built on a vent suppresses dangerous 110-dmg eruptions and outputs a massive +240 Power.',
       x: gx,
       y: groundY(sim, gx, gz, gv.y),
       z: gz,
@@ -1730,7 +1732,9 @@ export function describeMapObject(
 
   if (kind === 'crashed_hulk') {
     const h = (sim.disasters?.crashedHulks || []).find((item) => item && item.id === id);
-    if (!h || h.salvaged || h.hp <= 0) return null;
+    if (!h || h.scrapped || h.salvaged || (h.hp !== undefined && h.hp <= 0)) return null;
+    const hx = h.x ?? h.wx ?? 0;
+    const hz = h.z ?? h.wz ?? 0;
     return {
       kind,
       id: h.id,
@@ -1746,9 +1750,9 @@ export function describeMapObject(
       badges: ['TOW-RIG TARGET', 'BLUEPRINT +10% DMG'],
       howToUse: `Select a ${kitName(UNITS.towrig)} and right-click this derelict to haul it back to your ${kitName(BUILDINGS.refinery)}, and harvest nearby Starfire crystals.`,
       benefit: 'Delivering the hulk awards a huge Alloy jackpot and a 60s +10% Blueprint weapon damage boost.',
-      x: h.x,
-      y: groundY(sim, h.x, h.z, h.y),
-      z: h.z,
+      x: hx,
+      y: groundY(sim, hx, hz, h.y ?? h.wy),
+      z: hz,
       worldRadius: 5.5,
     };
   }

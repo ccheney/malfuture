@@ -1348,7 +1348,7 @@ test('StrategySystem Adjacency bonuses, relay_pylon influence, aegis_dome shield
   const hpBefore = fac.hp;
   sim.damageBuilding(fac, 100);
   assert.equal(fac.hp, hpBefore, 'Aegis Dome must absorb damage protecting nearby structures');
-  assert.ok(sim.strategy.shieldDomes.get(dome.id).shieldHp < 650, 'Aegis Dome shield pool depletes on absorption');
+  assert.ok(sim.strategy.shieldDomes.get(dome.id).shieldHp < 1400, 'Aegis Dome shield pool depletes on absorption');
 
   for (let i = 0; i < 60; i++) sim.strategy.update(0.1);
   assert.ok(sim.strategy.getLogisticsBoost(0) >= 1.0, 'Logistics boost query works cleanly');

@@ -3287,11 +3287,38 @@ export class Wave2Renderer {
 
       // Tow-Rig magnetic tether beam
       if (u.type === 'towrig' || u.isTowRig) {
-        const target = u.towTarget || (u.towTargetId != null ? unitById.get(u.towTargetId) : null) || u.tetherPos;
-        if (target && target.x !== undefined && target.z !== undefined) {
-          const tx = target.x;
-          const tz = target.z;
-          const ty = (target.y ?? this._sampleHeight(sim, tx, tz)) + 0.55;
+        let target: { x?: number; wx?: number; y?: number; wy?: number; z?: number; wz?: number } | null | undefined =
+          u.towTarget || (u.towTargetId != null ? unitById.get(u.towTargetId) : null) || u.tetherPos;
+        if (!target && u.towingTargetId != null) {
+          if (u.towingTargetKind === 'wreck') {
+            target =
+              ((sim.wreckage as Array<{ id: number; x?: number; y?: number; z?: number }> | undefined) || []).find(
+                (w) => w && w.id === u.towingTargetId
+              ) || null;
+          } else if (u.towingTargetKind === 'hulk') {
+            target =
+              (
+                (sim.disasters?.crashedHulks as
+                  | Array<{
+                      id: number;
+                      x?: number;
+                      wx?: number;
+                      y?: number;
+                      wy?: number;
+                      z?: number;
+                      wz?: number;
+                      scrapped?: boolean;
+                    }>
+                  | undefined) || []
+              ).find((h) => h && h.id === u.towingTargetId && !h.scrapped) || null;
+          } else {
+            target = unitById.get(u.towingTargetId) || null;
+          }
+        }
+        const tx = target?.x ?? target?.wx;
+        const tz = target?.z ?? target?.wz;
+        if (target && tx !== undefined && tz !== undefined) {
+          const ty = (target.y ?? target.wy ?? this._sampleHeight(sim, tx, tz)) + 0.55;
           const sx = ux - Math.sin(u.yaw ?? 0) * (rad * 0.85);
           const sz = uz - Math.cos(u.yaw ?? 0) * (rad * 0.85);
           const sy = uy + 0.75;
@@ -3736,13 +3763,13 @@ export class Wave2Renderer {
       const b = buildings[i];
       if (!b || b.hp <= 0 || b.type !== 'aegis_dome') continue;
       if ((b.buildProgress ?? 1) < 0.99 || b.poweredOff) continue;
-      const shieldHp = b.shieldHp ?? b.aegisShield ?? 650;
-      const maxShieldHp = Math.max(1, b.maxShieldHp ?? 650);
+      const shieldHp = b.shieldHp ?? b.aegisShield ?? 1400;
+      const maxShieldHp = Math.max(1, b.maxShieldHp ?? b.shieldMaxHp ?? 1400);
       if (shieldHp <= 0) continue;
 
       const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
       const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
-      const rad = b.shieldRadius ?? b.radius ?? 9.5;
+      const rad = b.shieldRadius ?? b.radius ?? 14.0;
       if (bx + rad < bounds.minX || bx - rad > bounds.maxX || bz + rad < bounds.minZ || bz - rad > bounds.maxZ) {
         continue;
       }

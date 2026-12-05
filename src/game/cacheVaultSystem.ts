@@ -7,6 +7,7 @@
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, SeededRNG, clamp, lerpAngle } from '../engine/math.js';
 import { RESEARCH, RESEARCH_ORDER, VETERANCY } from './config.js';
 import { detonateCrystal } from './crystalSim.js';
+import type { CrystalSimLike } from './crystalSim.js';
 import type { SimulationLike, TeamState, UnitState } from './types.js';
 
 export const CACHE_PICKUP_RADIUS = 3.2;
@@ -374,9 +375,15 @@ export class CacheVaultSystem {
     return cache;
   }
 
-  spawnAlloyCache(wx: number, wz: number, amount = 220): CacheEntry {
+  spawnAlloyCache(
+    wx: number,
+    wz: number,
+    amountOrOpts: number | { amount?: number; highYield?: boolean; source?: string } = 220
+  ): CacheEntry {
+    const rawAmount = typeof amountOrOpts === 'object' && amountOrOpts !== null ? amountOrOpts.amount : amountOrOpts;
+    const safeAmount = typeof rawAmount === 'number' && Number.isFinite(rawAmount) ? rawAmount : 220;
     return this.spawnCache('alloy_pallet', wx, wz, {
-      amount: Math.max(80, Math.round(amount)),
+      amount: Math.max(80, Math.round(safeAmount)),
       isDropPod: false,
     });
   }
@@ -625,13 +632,19 @@ export class CacheVaultSystem {
 
     switch (cache.kind) {
       case 'alloy_pallet': {
-        const amt = cache.amount ?? rngInt(this._rng(), 120, 260, this._fallbackRng);
+        const amt =
+          typeof cache.amount === 'number' && Number.isFinite(cache.amount)
+            ? cache.amount
+            : rngInt(this._rng(), 120, 260, this._fallbackRng);
         const gained = this._grantAlloy(team, amt);
         this._emitPopup(`+${gained || amt} ALLOY!`, cache.x, cache.z, team, '#f5c438');
         break;
       }
       case 'vitrix_canister': {
-        const amt = cache.amount ?? rngInt(this._rng(), 400, 850, this._fallbackRng);
+        const amt =
+          typeof cache.amount === 'number' && Number.isFinite(cache.amount)
+            ? cache.amount
+            : rngInt(this._rng(), 400, 850, this._fallbackRng);
         const gained = this._grantCredits(team, amt, cache.x, cache.z);
         this._emitPopup(`+$${gained || amt} VTX!`, cache.x, cache.z, team, '#9eff38');
         break;
@@ -779,7 +792,7 @@ export class CacheVaultSystem {
     }
     if (sim?.crystalSim && sim?.map?.worldToTile) {
       const t = sim.map.worldToTile(cache.x, cache.z);
-      (detonateCrystal as unknown as (...args: unknown[]) => number)(sim.crystalSim, t.tx, t.tz);
+      detonateCrystal(t.tx, t.tz, 1.15, sim as unknown as CrystalSimLike);
     }
   }
 
@@ -1143,6 +1156,9 @@ export class CacheVaultSystem {
       ? data.vaults.map((v) => ({ ...v, guardIds: [...(v.guardIds || [])] }))
       : [];
     this.neutralEntities = Array.isArray(data.neutralEntities) ? data.neutralEntities.map((e) => ({ ...e })) : [];
+    this._hasActiveOvershield = Boolean(
+      this.sim?.units?.some((u) => u && u.hp > 0 && ((u.overshieldTimer as number) || 0) > 0)
+    );
     return true;
   }
 

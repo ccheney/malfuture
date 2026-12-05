@@ -320,6 +320,16 @@ export const combatDamageMethods = {
       finalAmount = this.strategy.absorbDomeDamage(unit, finalAmount).remainingDmg;
       if (finalAmount <= 0) return;
     }
+    if (!meta.isRadiation && (unit.overshield ?? 0) > 0 && (unit.overshieldTimer ?? 0) > 0) {
+      const absorbed = Math.min(unit.overshield!, finalAmount);
+      unit.overshield = unit.overshield! - absorbed;
+      finalAmount -= absorbed;
+      if (unit.overshield <= 0) {
+        unit.overshield = 0;
+        unit.overshieldTimer = 0;
+      }
+      if (finalAmount <= 0) return;
+    }
     unit.hp -= finalAmount;
     unit.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
     unit.selfRepairActive = false;
@@ -468,7 +478,10 @@ export const combatDamageMethods = {
         this.isEnemyTeam(attacker.team, unit.team) &&
         this.teams[attacker.team]
       ) {
-        const wreckAlloy = unit.type === 'siege' || unit.type === 'railgun' || unit.type === 'mcv' ? 35 : 18;
+        const wreckMult = this.getFaction(attacker.team).wreckRecoveryMult ?? 1.0;
+        const wreckAlloy = Math.round(
+          (unit.type === 'siege' || unit.type === 'railgun' || unit.type === 'mcv' ? 35 : 18) * wreckMult
+        );
         const addedWreck = Math.round(this.depositAlloy(attacker.team, wreckAlloy, { silent: true }));
         if (addedWreck > 0) {
           this.popups.push({
@@ -618,7 +631,8 @@ export const combatDamageMethods = {
       this.isEnemyTeam(attacker.team, building.team) &&
       this.teams[attacker.team]
     ) {
-      const salvageAlloy = (def?.tier ?? 1) >= 3 ? 45 : 25;
+      const wreckMult = this.getFaction(attacker.team).wreckRecoveryMult ?? 1.0;
+      const salvageAlloy = Math.round(((def?.tier ?? 1) >= 3 ? 45 : 25) * wreckMult);
       const addedSalvage = Math.round(this.depositAlloy(attacker.team, salvageAlloy, { silent: true }));
       if (addedSalvage > 0) {
         this.popups.push({

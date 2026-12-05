@@ -253,7 +253,7 @@ export interface WebMcpSimLike extends Omit<
     [key: string]: unknown;
   } | null;
   getPopUsage?: (team: number) => { used: number; queued: number; cap: number };
-  getEffectiveCost?: (team: number, base: number) => number;
+  getEffectiveCost?: (team: number, base: number, kind?: 'unit' | 'building' | 'other') => number;
   hasPrereqs?: (team: number, reqs: string[]) => boolean;
   canQueueProduction?: (team: number, category: string, id: string) => boolean;
   canQueueResearch?: (team: number, id: string) => boolean;
@@ -2083,16 +2083,16 @@ export class WebMcpBridge {
         const { sim, localTeam } = requireActiveSim();
         const ts = sim.teams?.[localTeam];
         if (!ts) throw new Error(`Invalid local team ${localTeam}`);
-        const getCost = (base: number): number =>
-          typeof sim.getEffectiveCost === 'function' ? sim.getEffectiveCost(localTeam, base) : base;
+        const getCost = (base: number, kind: 'unit' | 'building' = 'building'): number =>
+          typeof sim.getEffectiveCost === 'function' ? sim.getEffectiveCost(localTeam, base, kind) : base;
         const hasPrereqs = (reqs: string[]): boolean =>
           typeof sim.hasPrereqs === 'function' ? Boolean(sim.hasPrereqs(localTeam, reqs)) : true;
 
         const buildings = BUILDING_ORDER.map((id) => BUILDINGS[id])
           .filter((def) => def && def.buildable)
           .map((def) => {
-            const cost = getCost(def.cost);
-            const alloyCost = getCost(def.alloyCost || 0);
+            const cost = getCost(def.cost, 'building');
+            const alloyCost = getCost(def.alloyCost || 0, 'building');
             const prereqsMet = hasPrereqs(def.prereq);
             const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
             const affordable = ts.credits >= cost && (ts.alloy ?? 0) >= alloyCost;
@@ -2115,8 +2115,8 @@ export class WebMcpBridge {
         const units = UNIT_ORDER.map((id) => UNITS[id])
           .filter(Boolean)
           .map((def) => {
-            const cost = getCost(def.cost);
-            const alloyCost = getCost(def.alloyCost || 0);
+            const cost = getCost(def.cost, 'unit');
+            const alloyCost = getCost(def.alloyCost || 0, 'unit');
             const prereqsMet = hasPrereqs(def.prereq);
             const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
             const canQueue =

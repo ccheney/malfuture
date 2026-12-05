@@ -1611,6 +1611,7 @@ export const buildingsAndPowersMethods = {
         const buildSpeedMult =
           (this.getFaction(b.team).buildSpeedMult ?? 1.0) *
           (this.relics?.getTeamBonuses?.(b.team)?.buildSpeedMult ?? 1.0) *
+          (this.strategy?.getWonderBonuses?.(b.team)?.prodSpeedMult ?? 1.0) *
           this._getUnfairAiMult(b.team, 'buildRateMult');
         b.upgradeProgress = Math.min(1.0, (b.upgradeProgress || 0) + (dt / dur) * powerMult * buildSpeedMult);
         if (b.upgradeProgress >= 1.0) {
@@ -1740,7 +1741,9 @@ export const buildingsAndPowersMethods = {
       const wallDef = BUILDINGS[b.type];
       if (wallDef?.isWall && b.hp < b.maxHp) {
         const wallFactionId = this._getTeamFactionId(b.team);
-        const wallRegenMult = this.relics?.getTeamBonuses?.(b.team)?.vitrixRegenMult ?? 1.0;
+        const wallRegenMult =
+          (this.relics?.getTeamBonuses?.(b.team)?.vitrixRegenMult ?? 1.0) *
+          (this.strategy?.getDoctrineBonuses?.(b.team)?.regenMult ?? 1.0);
         const wallRegenRate = Math.min(
           28.0,
           ((wallFactionId === 'chitin' ? 6.0 : 0) + ((b.wallTier || 1) >= 3 ? 14.0 : 0)) * wallRegenMult
@@ -1899,8 +1902,16 @@ export const buildingsAndPowersMethods = {
         }
       }
 
-      // Defensive structures (Turret, SAM, Hive Pod, EMP Pylon & Prism Obelisk)
+      // Defensive structures (Turret, SAM, Hive Pod, EMP Pylon, Sleeper Pod & Prism Obelisk)
       if (b.weapon) {
+        if (b.type === 'sleeper') {
+          const sleeperInfo = this.sleepers?.getSleeperState?.(b.id);
+          const sleeperSt = sleeperInfo?.state ?? b.sleeperState;
+          if (sleeperSt !== 'sprung') {
+            b.cooldown = Math.max(0, b.cooldown - dt);
+            continue;
+          }
+        }
         if (b.poweredOff || (b.requiresPower && ts.lowPower)) {
           b.charge = Math.max(0, b.charge - dt * 1.5);
           continue;
