@@ -1060,6 +1060,7 @@ export class DialogsController {
       el.addEventListener('input', () => {
         this._syncSlider(el, outEl);
         this.onSettingsChange({ [key]: Number(el.value) / 100 });
+        this.bumpSettingsDirty();
       });
     };
     bindSlider(this.setMasterVol, this.valMasterVol, 'masterVol');
@@ -1077,6 +1078,7 @@ export class DialogsController {
           el.setAttribute('aria-checked', String(Boolean(el.checked)));
         }
         this.onSettingsChange({ [key]: Boolean(el.checked) });
+        this.bumpSettingsDirty();
       });
     };
     bindSwitch(this.setSfxMute, 'sfxMuted');
@@ -1116,8 +1118,22 @@ export class DialogsController {
     bindQualityGroup(this.setQualityGroup);
     bindQualityGroup(this.menuQualityGroup);
 
+    const simSpeedGroup = typeof document !== 'undefined' ? document.getElementById('set-sim-speed-group') : null;
+    if (simSpeedGroup) {
+      for (const btn of simSpeedGroup.querySelectorAll<HTMLButtonElement>('.seg-speed-btn')) {
+        btn.addEventListener('click', () => {
+          const targetSpd = Number(btn.dataset.simSpeed || 1);
+          this.onUiClick();
+          if (typeof this.onSettingsChange === 'function') {
+            this.onSettingsChange({ simSpeed: targetSpd });
+          }
+          this.bumpSettingsDirty();
+        });
+      }
+    }
     this.setSimSpeed?.addEventListener('click', () => {
       this.onCycleSpeed();
+      this.bumpSettingsDirty();
     });
     this.btnTestSfx?.addEventListener('click', () => {
       this.onTestSfx();
@@ -3106,10 +3122,25 @@ export class DialogsController {
 
   _syncSlider(el: HTMLInputElement | null, outEl: HTMLElement | null, suffix = '%'): void {
     if (!el) return;
-    el.style.setProperty('--attr-min', el.min || '0');
-    el.style.setProperty('--attr-max', el.max || '100');
-    el.style.setProperty('--control-value', el.value);
-    if (outEl) outEl.textContent = `${Math.round(Number(el.value))}${suffix}`;
+    const min = Number(el.min || 0);
+    const max = Number(el.max || 100);
+    const val = Number(el.value);
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    el.style.setProperty('--attr-min', String(min));
+    el.style.setProperty('--attr-max', String(max));
+    el.style.setProperty('--control-value', String(val));
+    el.style.setProperty('--v', `${pct.toFixed(1)}%`);
+    if (outEl) outEl.textContent = `${Math.round(val)}${suffix}`;
+  }
+
+  bumpSettingsDirty(reset = false): void {
+    if (typeof document === 'undefined') return;
+    const el = document.getElementById('settings-dirty-status');
+    if (!el) return;
+    const cur = reset ? 0 : (Number(el.dataset.changes || '0') || 0) + 1;
+    el.dataset.changes = String(cur);
+    el.classList.toggle('is-dirty', cur > 0);
+    el.textContent = cur === 0 ? 'ALL SETTINGS SAVED' : `${cur} UNSAVED CHANGE${cur > 1 ? 'S' : ''}`;
   }
 
   _installSwitchFallback(): void {
@@ -3186,6 +3217,16 @@ export class DialogsController {
 
     if (this.setSimSpeed && settings.simSpeed != null) {
       this.setSimSpeed.textContent = `${settings.simSpeed}×`;
+    }
+    if (typeof document !== 'undefined' && settings.simSpeed != null) {
+      const simSpeedGroup = document.getElementById('set-sim-speed-group');
+      if (simSpeedGroup) {
+        for (const btn of simSpeedGroup.querySelectorAll<HTMLButtonElement>('.seg-speed-btn')) {
+          const active = Number(btn.dataset.simSpeed || 1) === Number(settings.simSpeed);
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-pressed', String(active));
+        }
+      }
     }
   }
 

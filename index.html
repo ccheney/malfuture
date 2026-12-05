@@ -1029,171 +1029,185 @@
     </div>
   </dialog>
 
-  <!-- Global Audio & Game Settings Modal -->
-  <dialog id="settings-dialog" class="comic-dialog settings-dialog" closedby="any" aria-labelledby="settings-title">
+  <!-- Global Audio & Game Settings Modal (#138) -->
+  <dialog id="settings-dialog" class="comic-dialog pl dialog-plate settings-dialog" closedby="any" aria-labelledby="settings-title">
     <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg compact">
-        <div>
-          <div class="banner-kicker">COMMAND CONSOLE PREFERENCES</div>
+      <header class="dh dialog-banner compact">
+        <div class="dh-title-col">
+          <div class="nm dh-kicker banner-kicker">COMMAND CONSOLE PREFERENCES</div>
           <h1 id="settings-title" class="comic-title sm">SYSTEM SETTINGS</h1>
         </div>
+        <span class="k dh-esc">ESC</span>
         <form method="dialog">
-          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Settings" autofocus>✕</button>
+          <button type="submit" value="close" class="bt ib close-x" aria-label="Close Settings" autofocus>
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>
+            </svg>
+          </button>
         </form>
-      </div>
+      </header>
       <div class="dialog-body settings-body">
         <div class="settings-grid">
-          <section class="help-block settings-block">
-            <h2>AUDIO MIXER</h2>
+          <section class="settings-col">
+            <div class="sh"><span class="nm sh-num">01</span>AUDIO MIXER</div>
             <div class="setting-row">
               <label for="set-master-vol" class="setting-label">
-                <span>MASTER VOLUME</span>
-                <output id="val-master-vol" for="set-master-vol" class="setting-val">85%</output>
+                <span class="rl">MASTER VOLUME</span>
+                <output id="val-master-vol" for="set-master-vol" class="nm setting-val">85%</output>
               </label>
-              <input type="range" id="set-master-vol" class="pf-slider" min="0" max="100" step="1" value="85">
+              <input type="range" id="set-master-vol" class="rg pf-slider" min="0" max="100" step="1" value="85">
             </div>
             <div class="setting-row">
               <label for="set-sfx-vol" class="setting-label">
-                <span>SFX EFFECTS</span>
-                <output id="val-sfx-vol" for="set-sfx-vol" class="setting-val">80%</output>
+                <span class="rl">SFX EFFECTS</span>
+                <output id="val-sfx-vol" for="set-sfx-vol" class="nm setting-val">80%</output>
               </label>
-              <input type="range" id="set-sfx-vol" class="pf-slider" min="0" max="100" step="1" value="80">
+              <input type="range" id="set-sfx-vol" class="rg pf-slider" min="0" max="100" step="1" value="80">
             </div>
             <div class="setting-row">
               <label for="set-music-vol" class="setting-label">
-                <span>SOUNDTRACK MUSIC</span>
-                <output id="val-music-vol" for="set-music-vol" class="setting-val">50%</output>
+                <span class="rl">SOUNDTRACK MUSIC</span>
+                <output id="val-music-vol" for="set-music-vol" class="nm setting-val">50%</output>
               </label>
-              <input type="range" id="set-music-vol" class="pf-slider" min="0" max="100" step="1" value="50">
+              <input type="range" id="set-music-vol" class="rg pf-slider" min="0" max="100" step="1" value="50">
             </div>
-            <div class="setting-switch-row">
-              <label for="set-sfx-mute" class="switch-label">MUTE SFX AUDIO</label>
+            <div class="row setting-switch-row">
+              <label for="set-sfx-mute" class="rl switch-label">MUTE SFX AUDIO</label>
               <input type="checkbox" switch id="set-sfx-mute" class="pf-switch">
             </div>
-            <div class="setting-switch-row">
-              <label for="set-music-mute" class="switch-label">MUTE MUSIC</label>
+            <div class="row setting-switch-row">
+              <label for="set-music-mute" class="rl switch-label">MUTE MUSIC</label>
               <input type="checkbox" switch id="set-music-mute" class="pf-switch">
             </div>
             <div class="setting-btn-row">
-              <button type="button" id="btn-test-sfx" class="comic-btn strip-btn">TEST SFX</button>
-              <button type="button" id="btn-settings-next-track" class="comic-btn strip-btn">NEXT TRACK</button>
+              <button type="button" id="btn-test-sfx" class="bt strip-btn">TEST SFX</button>
+              <button type="button" id="btn-settings-next-track" class="bt strip-btn">NEXT TRACK</button>
             </div>
-            <h2 style="margin-top:8px;">CONTROLS, VOICE &amp; PLATFORM AI</h2>
-            <div class="setting-switch-row">
-              <label for="set-native-rts" class="switch-label">NATIVE RTS CONTROLS (LOCK KEYS)<br><span style="font-size:10px;font-weight:500;color:#8fa3bc;">Hold Esc to exit fullscreen when key lock is active</span></label>
-              <input type="checkbox" switch id="set-native-rts" class="pf-switch" checked>
+
+            <div class="sh sh-gap"><span class="nm sh-num">02</span>SIMULATION &amp; CAMERA</div>
+            <div class="setting-row">
+              <label for="set-pan-speed" class="setting-label">
+                <span class="rl">CAMERA PAN SPEED</span>
+                <output id="val-pan-speed" for="set-pan-speed" class="nm setting-val">100%</output>
+              </label>
+              <input type="range" id="set-pan-speed" class="rg pf-slider" min="50" max="200" step="5" value="100">
             </div>
-            <div class="setting-btn-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-              <button type="button" id="btn-fullscreen-rts" class="comic-btn strip-btn">FULLSCREEN RTS MODE</button>
-              <span id="native-rts-status" class="setting-val" style="font-size:10px;white-space:normal;text-align:right;max-width:250px;line-height:1.3;">READY — ENTER FULLSCREEN TO LOCK KEYS</span>
+            <div class="row setting-switch-row">
+              <span class="rl switch-label">SIMULATION SPEED</span>
+              <div id="set-sim-speed-group" class="seg-group" role="group" aria-label="Simulation Speed">
+                <button type="button" class="bt nm seg-speed-btn active" data-sim-speed="1">1×</button>
+                <button type="button" class="bt nm seg-speed-btn" data-sim-speed="2">2×</button>
+                <button type="button" class="bt nm seg-speed-btn" data-sim-speed="4">4×</button>
+              </div>
+              <button type="button" id="set-sim-speed" class="sr-only" tabindex="-1">1×</button>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-wake-lock" class="switch-label">PREVENT SCREEN SLEEP <span id="set-wake-lock-note" style="font-size:10px;font-weight:500;color:#8fa3bc;" hidden>· Unsupported in this browser</span></label>
-              <input type="checkbox" switch id="set-wake-lock" class="pf-switch" checked>
+            <div class="row setting-switch-row">
+              <label for="set-edge-scroll" class="rl switch-label">VIEWPORT EDGE PANNING</label>
+              <input type="checkbox" switch id="set-edge-scroll" class="pf-switch" checked>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-voice-cmd" class="switch-label">LOCAL VOICE COMMANDS (HOLD V)</label>
-              <input type="checkbox" switch id="set-voice-cmd" class="pf-switch">
-            </div>
-            <div class="setting-btn-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;">
-              <button type="button" id="btn-install-voice-pack" class="comic-btn strip-btn">INSTALL VOICE PACK</button>
-              <span id="voice-pack-status" class="setting-val" style="font-size:10px;">CHECKING…</span>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-webmcp" class="switch-label">WEBMCP CO-PILOT TOOLS</label>
-              <input type="checkbox" switch id="set-webmcp" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-local-ai" class="switch-label">ON-DEVICE AI BANTER &amp; DEBRIEF</label>
-              <input type="checkbox" switch id="set-local-ai" class="pf-switch" checked>
-            </div>
-            <div class="setting-btn-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-              <button type="button" id="btn-download-local-ai" class="comic-btn strip-btn">Download On-Device AI</button>
-              <span id="local-ai-status" class="setting-val" style="font-size:10px;white-space:normal;text-align:right;max-width:260px;line-height:1.3;">CHECKING…</span>
+            <div class="row setting-switch-row setting-row-last">
+              <label for="set-show-debug" class="rl switch-label">TELEMETRY HUD OVERLAY</label>
+              <input type="checkbox" switch id="set-show-debug" class="pf-switch">
             </div>
           </section>
 
-          <section class="help-block settings-block">
-            <h2>GRAPHICS &amp; SIMULATION</h2>
-            <div class="setting-switch-row">
-              <span class="switch-label">GRAPHICS QUALITY</span>
-              <div id="set-quality" class="quality-group" role="group" aria-label="Graphics Quality">
-                <button type="button" class="comic-btn quality-btn" data-quality="low">LOW</button>
-                <button type="button" class="comic-btn quality-btn" data-quality="medium">MED</button>
-                <button type="button" class="comic-btn quality-btn active" data-quality="high">HIGH</button>
+          <section class="settings-col">
+            <div class="sh"><span class="nm sh-num">03</span>CONTROLS, VOICE &amp; PLATFORM AI</div>
+            <div class="row setting-switch-row">
+              <label for="set-native-rts" class="rl switch-label">NATIVE RTS CONTROLS (LOCK KEYS)<span class="setting-subhint">Hold Esc to exit fullscreen when key lock is active</span></label>
+              <input type="checkbox" switch id="set-native-rts" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <button type="button" id="btn-fullscreen-rts" class="bt strip-btn">FULLSCREEN RTS MODE</button>
+              <span id="native-rts-status" class="nm setting-val setting-note-right">READY · LOCK KEYS</span>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-wake-lock" class="rl switch-label">PREVENT SCREEN SLEEP <span id="set-wake-lock-note" class="setting-unavail" hidden>UNAVAILABLE</span></label>
+              <input type="checkbox" switch id="set-wake-lock" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-voice-cmd" class="rl switch-label">LOCAL VOICE COMMANDS (HOLD V)</label>
+              <input type="checkbox" switch id="set-voice-cmd" class="pf-switch">
+            </div>
+            <div class="row setting-switch-row">
+              <button type="button" id="btn-install-voice-pack" class="bt strip-btn">INSTALL VOICE PACK</button>
+              <span id="voice-pack-status" class="nm setting-val setting-warn-note">CHECKING…</span>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-webmcp" class="rl switch-label">WEBMCP CO-PILOT TOOLS</label>
+              <input type="checkbox" switch id="set-webmcp" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-local-ai" class="rl switch-label">ON-DEVICE AI BANTER &amp; DEBRIEF</label>
+              <input type="checkbox" switch id="set-local-ai" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row setting-row-last">
+              <button type="button" id="btn-download-local-ai" class="bt strip-btn">DOWNLOAD ON-DEVICE AI</button>
+              <span id="local-ai-status" class="nm setting-val setting-warn-note">CHECKING…</span>
+            </div>
+          </section>
+
+          <section class="settings-col">
+            <div class="sh"><span class="nm sh-num">04</span>GRAPHICS</div>
+            <div class="row setting-switch-row setting-row-tall">
+              <span class="rl switch-label">GRAPHICS QUALITY</span>
+              <div id="set-quality" class="seg-group quality-group" role="group" aria-label="Graphics Quality">
+                <button type="button" class="bt quality-btn" data-quality="low">LOW</button>
+                <button type="button" class="bt quality-btn" data-quality="medium">MED</button>
+                <button type="button" class="bt quality-btn active" data-quality="high">HIGH</button>
               </div>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-outlines" class="switch-label">COMIC INK OUTLINES</label>
+            <div class="row setting-switch-row">
+              <label for="set-outlines" class="rl switch-label">COMIC INK OUTLINES</label>
               <input type="checkbox" switch id="set-outlines" class="pf-switch" checked>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-shadows" class="switch-label">DYNAMIC SHADOWS</label>
+            <div class="row setting-switch-row">
+              <label for="set-shadows" class="rl switch-label">DYNAMIC SHADOWS</label>
               <input type="checkbox" switch id="set-shadows" class="pf-switch" checked>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-bloom" class="switch-label">NEON BLOOM GLOW</label>
+            <div class="row setting-switch-row">
+              <label for="set-bloom" class="rl switch-label">NEON BLOOM GLOW</label>
               <input type="checkbox" switch id="set-bloom" class="pf-switch" checked>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-raytracing" class="switch-label">RAY-TRACED NEON GI</label>
+            <div class="row setting-switch-row">
+              <label for="set-raytracing" class="rl switch-label">RAY-TRACED NEON GI</label>
               <input type="checkbox" switch id="set-raytracing" class="pf-switch" checked>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-cursor-light" class="switch-label">CURSOR RAY-TRACED GLOW</label>
+            <div class="row setting-switch-row">
+              <label for="set-cursor-light" class="rl switch-label">CURSOR RAY-TRACED GLOW</label>
               <input type="checkbox" switch id="set-cursor-light" class="pf-switch" checked>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-hdr" class="switch-label">TRUE HDR &amp; P3 DISPLAY</label>
-              <div style="display:inline-flex;align-items:center;gap:8px;">
-                <span id="set-hdr-status" class="setting-val" style="font-size:10px;">CHECKING…</span>
-                <input type="checkbox" switch id="set-hdr" class="pf-switch" checked>
-              </div>
+            <div class="row setting-switch-row">
+              <label for="set-hdr" class="rl switch-label">TRUE HDR &amp; P3 DISPLAY</label>
+              <span id="set-hdr-status" class="nm setting-val setting-note-right">CHECKING…</span>
+              <input type="checkbox" switch id="set-hdr" class="pf-switch" checked>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-live-signage" class="switch-label">LIVE CYBERPUNK SIGNAGE</label>
+            <div class="row setting-switch-row">
+              <label for="set-live-signage" class="rl switch-label">LIVE CYBERPUNK SIGNAGE</label>
               <input type="checkbox" switch id="set-live-signage" class="pf-switch" checked>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-perf-governor" class="switch-label">AUTO-TUNE PERF GOVERNOR</label>
+            <div class="row setting-switch-row">
+              <label for="set-perf-governor" class="rl switch-label">AUTO-TUNE PERF GOVERNOR</label>
               <input type="checkbox" switch id="set-perf-governor" class="pf-switch" checked>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-day-night" class="switch-label">DAY / NIGHT CYCLE</label>
+            <div class="row setting-switch-row">
+              <label for="set-day-night" class="rl switch-label">DAY / NIGHT CYCLE</label>
               <input type="checkbox" switch id="set-day-night" class="pf-switch" checked>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-weather" class="switch-label">DYNAMIC WEATHER</label>
+            <div class="row setting-switch-row setting-row-last">
+              <label for="set-weather" class="rl switch-label">DYNAMIC WEATHER</label>
               <input type="checkbox" switch id="set-weather" class="pf-switch" checked>
-            </div>
-            <div class="setting-row">
-              <label for="set-pan-speed" class="setting-label">
-                <span>CAMERA PAN SPEED</span>
-                <output id="val-pan-speed" for="set-pan-speed" class="setting-val">100%</output>
-              </label>
-              <input type="range" id="set-pan-speed" class="pf-slider" min="50" max="200" step="5" value="100">
-            </div>
-            <div class="setting-switch-row">
-              <span class="switch-label">SIMULATION SPEED</span>
-              <button type="button" id="set-sim-speed" class="comic-btn strip-btn">1×</button>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-edge-scroll" class="switch-label">VIEWPORT EDGE PANNING</label>
-              <input type="checkbox" switch id="set-edge-scroll" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-show-debug" class="switch-label">TELEMETRY HUD OVERLAY</label>
-              <input type="checkbox" switch id="set-show-debug" class="pf-switch">
-            </div>
-            <div class="setting-btn-row">
-              <button type="button" id="btn-settings-reset" class="comic-btn strip-btn danger-btn">RESET DEFAULTS</button>
             </div>
           </section>
         </div>
 
-        <form method="dialog" class="dialog-actions">
-          <button type="submit" value="close" class="comic-btn dialog-btn primary">APPLY &amp; CLOSE</button>
-        </form>
+        <footer class="df dialog-actions settings-footer">
+          <button type="button" id="btn-settings-reset" class="bt dg">RESET DEFAULTS</button>
+          <span id="settings-dirty-status" class="nm settings-dirty-status">ALL SETTINGS SAVED</span>
+          <form method="dialog">
+            <button type="submit" value="close" class="bt pr dialog-btn primary">APPLY &amp; CLOSE</button>
+          </form>
+        </footer>
       </div>
     </div>
   </dialog>

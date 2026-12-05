@@ -365,198 +365,232 @@
 }
 
 /* =========================================================
-   System Settings Dialog (Sliders & Switches)
+   System Settings Dialog (3-Column Plate, #138)
    ========================================================= */
 .settings-dialog {
-  max-width: min(720px, calc(100vw - 32px));
-}
-
-.settings-dialog .dialog-banner.compact {
-  padding: 9px 16px;
+  width: min(1080px, calc(100vw - 32px));
+  max-width: min(1080px, calc(100vw - 32px));
+  max-height: min(720px, calc(100vh - 28px));
 }
 
 .settings-dialog .dialog-body {
-  padding: 10px 16px 12px;
-  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
 }
 
 .settings-grid {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  padding: 16px 24px;
+  overflow-y: auto;
 }
 
-.settings-block {
+.settings-col {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+}
+
+.settings-col .row {
+  min-height: 34px;
+}
+
+.setting-row-tall {
+  min-height: 44px !important;
+}
+
+.setting-row-last {
+  border-bottom: 0;
+}
+
+.setting-btn-row {
+  display: flex;
   gap: 6px;
+  padding: 8px 0 0;
 }
 
-.settings-block.help-block {
-  padding: 8px 11px;
-}
-
-.settings-block.help-block h2 {
-  margin: 0 0 3px;
-}
-
-.settings-block .setting-switch-row {
-  padding: 2px 0;
+.setting-btn-row .bt {
+  flex: 1;
 }
 
 .setting-row {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(132, 190, 228, 0.13);
 }
 
 .setting-label {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-family: var(--font-display);
-  font-size: 10px;
-  letter-spacing: 0.05em;
-  color: #d7e1ee;
 }
 
 .setting-val {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--voltaic);
 }
 
-/* Range Slider (modern-web-guidance: separate WebKit / Firefox rules + progress() fallback) */
+.setting-subhint {
+  display: block;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted-txt);
+}
+
+.setting-note-right {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--voltaic);
+  white-space: nowrap;
+}
+
+.setting-warn-note {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--amber);
+  text-align: right;
+}
+
+.setting-unavail {
+  margin-left: 6px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--amber);
+}
+
+.seg-speed-btn {
+  width: 40px;
+  height: 24px;
+  padding: 0;
+}
+
+.quality-btn {
+  width: 52px;
+  height: 28px;
+  padding: 0;
+}
+
+/* Range Slider (.pf-slider synced with --v) */
 .pf-slider {
-  --track-fill: progress(var(--control-value, 85), var(--attr-min, 0), var(--attr-max, 100));
-  --slider-progress: calc(var(--track-fill) * 100%);
+  --v: 85%;
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line-mid);
-  background: linear-gradient(90deg, var(--voltaic) 0% var(--slider-progress), #070b11 var(--slider-progress) 100%);
+  height: 18px;
+  margin: 0;
+  background: transparent;
   cursor: pointer;
-  margin: 2px 0;
-}
-
-@supports not (opacity: progress(1, 0, 100)) {
-  .pf-slider {
-    --slider-progress: calc(
-      (var(--control-value, 85) - var(--attr-min, 0)) / (var(--attr-max, 100) - var(--attr-min, 0)) * 100%
-    );
-  }
 }
 
 .pf-slider:focus-visible {
   outline: 2px solid var(--amber);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
 .pf-slider::-webkit-slider-runnable-track {
-  height: 6px;
-  background: transparent;
+  height: 4px;
+  background: linear-gradient(90deg, var(--voltaic) var(--v, 50%), rgba(132, 190, 228, 0.22) var(--v, 50%));
 }
 
 .pf-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
-  appearance: none;
-  width: 16px;
-  height: 16px;
-  margin-top: -5px;
-  border-radius: 2px;
+  width: 10px;
+  height: 18px;
+  margin-top: -7px;
   background: var(--voltaic);
-  border: 2px solid var(--void);
-  box-shadow: 0 0 8px rgba(44, 246, 255, 0.45);
+  box-shadow: 0 0 12px var(--voltaic);
+  clip-path: polygon(0 0, 100% 0, 100% 70%, 50% 100%, 0 70%);
 }
 
 .pf-slider::-moz-range-track {
-  height: 6px;
-  background: #070b11;
-  border: 1px solid var(--line-mid);
-  border-radius: 999px;
-}
-
-.pf-slider::-moz-range-progress {
-  height: 6px;
-  background: var(--voltaic);
-  border-radius: 999px;
+  height: 4px;
+  background: linear-gradient(90deg, var(--voltaic) var(--v, 50%), rgba(132, 190, 228, 0.22) var(--v, 50%));
 }
 
 .pf-slider::-moz-range-thumb {
+  width: 10px;
+  height: 18px;
+  border: 0;
+  border-radius: 0;
+  background: var(--voltaic);
+}
+
+/* Switch Input styled as .sw */
+.pf-switch {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  width: 38px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(132, 190, 228, 0.45);
+  background: rgba(8, 13, 20, 0.9);
+  cursor: pointer;
+  flex: none;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.pf-switch::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
   width: 14px;
   height: 14px;
-  border-radius: 2px;
+  background: var(--muted-txt);
+  transition:
+    left 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.pf-switch:checked {
+  border-color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.18);
+  box-shadow: 0 0 12px rgba(44, 246, 255, 0.3);
+}
+
+.pf-switch:checked::after {
+  left: 20px;
   background: var(--voltaic);
-  border: 2px solid var(--void);
-  box-shadow: 0 0 8px rgba(44, 246, 255, 0.45);
 }
 
-.setting-switch-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 3px 0;
-  border-bottom: 1px solid rgba(124, 178, 218, 0.1);
-}
-
-.switch-label {
-  font-family: var(--font-display);
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  color: #cbd5e1;
-  cursor: pointer;
-}
-
-.pf-switch {
-  accent-color: var(--voltaic);
-  margin: 0;
-  cursor: pointer;
-  width: 18px;
-  height: 18px;
+.pf-switch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .pf-switch:focus-visible {
   outline: 2px solid var(--amber);
-  outline-offset: 4px;
+  outline-offset: 2px;
 }
 
-.pf-switch.pf-switch-fallback {
-  -webkit-appearance: none;
-  appearance: none;
-  position: relative;
-  width: 36px;
-  height: 19px;
-  border-radius: 999px;
-  background: #090e15;
-  border: 1px solid var(--line-mid);
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease;
-  flex-shrink: 0;
+.settings-footer {
+  margin-top: auto;
 }
 
-.pf-switch.pf-switch-fallback::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: #7c8da3;
-  transition:
-    transform 140ms ease,
-    background-color 140ms ease;
+.settings-dirty-status {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--muted-txt);
 }
 
-.pf-switch.pf-switch-fallback:checked {
-  background: rgba(44, 246, 255, 0.18);
-  border-color: var(--voltaic);
+.settings-dirty-status.is-dirty {
+  color: var(--amber);
 }
 
 .pf-switch.pf-switch-fallback:checked::after {
