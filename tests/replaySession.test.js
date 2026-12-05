@@ -246,9 +246,18 @@ test('Issue #123: main.ts runs these decisions through the shared helpers', () =
     'discardSimEventQueue(sim',
     'endgameSignoffCue({',
     'onVersionNotice: (',
+    'netSession.answerReplayRequests(peerIds, bytes, meta)',
+    'netSession.onReplayUnavailable = (',
   ]) {
     assert.ok(mainSrc.includes(call), `main.ts calls ${call}`);
   }
   assert.ok(!mainSrc.includes('sim.setWeatherEnabled?.('), 'no direct weather toggle bypasses the lock');
   assert.ok(!mainSrc.includes("'aiTakeover', { difficulty"), 'no inline AI takeover bypasses the recorder');
+  assert.ok(
+    !mainSrc.includes('netSession.sendReplayToGuests('),
+    'every replay answer goes through answerReplayRequests'
+  );
+  // The guest's importer reports a failed import, so the guest may ask the host again.
+  const recv = mainSrc.slice(mainSrc.indexOf('netSession.onReplayReceived = async'));
+  assert.ok(recv.indexOf('return false;') > 0 && recv.indexOf('return false;') < recv.indexOf('return true;'));
 });

@@ -1966,6 +1966,112 @@ test('Issue #123: malformed and oversized replay chunks are dropped', () => {
   assert.deepEqual([...g.received[0].bytes], [1, 2, 3]);
 });
 
+test('Issue #123: a replay request the host cannot answer gets a refusal the guest sees, and the guest may ask again', () => {
+  const { hostNet, guests, replayRequests } = makeReplayPair({ guestPeers: ['g-a', 'g-b', 'g-c'] });
+  const refusals = [];
+  for (const [id, g] of guests) {
+    g.net.onReplayUnavailable = (reason) => refusals.push(`${id}:${reason}`);
+    g.net.markMatchOver();
+  }
+  hostNet.markMatchOver();
+
+  // No replay to send (not recorded, export refused, or it changed while exporting).
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true);
+  assert.deepEqual(replayRequests, ['g-a']);
+  hostNet.answerReplayRequests(['g-a'], null);
+  assert.deepEqual(refusals, ['g-a:unavailable']);
+  assert.deepEqual(hostNet.pendingReplayRequests(), [], 'a refused request is forgotten');
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true, 'the guest may ask again');
+  assert.deepEqual(replayRequests, ['g-a', 'g-a'], 'and the host hears it again');
+
+  // Too large for a guest: refused, nothing sent.
+  const tooLarge = new Uint8Array(Math.floor((MAX_REPLAY_TRANSFER_CHUNKS * REPLAY_CHUNK_B64_SIZE * 3) / 4) + 1);
+  assert.equal(guests.get('g-b').net.requestReplayFromHost(), true);
+  hostNet.answerReplayRequests(['g-b'], tooLarge);
+  assert.deepEqual(refusals, ['g-a:unavailable', 'g-b:too_large']);
+  assert.equal(guests.get('g-b').received.length, 0);
+
+  // Sent once; a later request from the same guest is told so instead of left waiting.
+  assert.equal(guests.get('g-c').net.requestReplayFromHost(), true);
+  hostNet.answerReplayRequests(['g-c'], makeReplayBytes(200), { title: 'T' });
+  assert.equal(guests.get('g-c').received.length, 1);
+  guests.get('g-c').net._replayAccepted = false;
+  assert.equal(guests.get('g-c').net.requestReplayFromHost(), true);
+  assert.deepEqual(refusals, ['g-a:unavailable', 'g-b:too_large', 'g-c:already_sent']);
+
+  // An unknown reason from the wire reads as unavailable; a refusal before game over is dropped.
+  const g = guests.get('g-a');
+  g.net.room.onMessage('h-replay', { t: 'replay_unavailable', reason: '__proto__' });
+  assert.equal(refusals.at(-1), 'g-a:unavailable');
+  g.net._resetReplayDelivery();
+  const before = refusals.length;
+  g.net.room.onMessage('h-replay', { t: 'replay_unavailable', reason: 'too_large' });
+  assert.equal(refusals.length, before);
+});
+
+test('Issue #123: a guest counts the replay as received only once it is imported', async () => {
+  const { hostNet, guests } = makeReplayPair({ guestPeers: ['g-a', 'g-b'] });
+  const bytes = makeReplayBytes(30_000);
+  hostNet.markMatchOver();
+
+  // A synchronous refusal from the importer: not accepted, the guest may ask again.
+  const a = guests.get('g-a');
+  a.net.markMatchOver();
+  a.net.onReplayReceived = () => false;
+  assert.equal(hostNet.sendReplayToGuests(bytes, {}, 'g-a'), true);
+  assert.equal(a.net._replayAccepted, false);
+  assert.equal(a.net.requestReplayFromHost(), true);
+
+  // An asynchronous import: while it runs, requests and further transfers wait.
+  const b = guests.get('g-b');
+  b.net.markMatchOver();
+  let finish;
+  const imported = [];
+  b.net.onReplayReceived = (data) => {
+    imported.push(data.byteLength);
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  };
+  assert.equal(hostNet.sendReplayToGuests(bytes, {}, 'g-b'), true);
+  assert.equal(b.net._replayImporting, true);
+  assert.equal(b.net.requestReplayFromHost(), false, 'no request while the import runs');
+  hostNet._replayServedPeers.delete('g-b');
+  hostNet.sendReplayToGuests(bytes, {}, 'g-b');
+  assert.deepEqual(imported, [30_000], 'a second transfer during the import is dropped');
+
+  // The import fails: the guest may ask again and takes the next transfer.
+  finish(false);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(b.net._replayAccepted, false);
+  assert.equal(b.net._replayImporting, false);
+  assert.equal(b.net.requestReplayFromHost(), true);
+
+  // The next import succeeds: now the replay is the match's, and the guest stops asking.
+  b.net.onReplayReceived = async () => true;
+  hostNet._replayServedPeers.delete('g-b');
+  assert.equal(hostNet.sendReplayToGuests(bytes, {}, 'g-b'), true);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(b.net._replayAccepted, true);
+  assert.equal(b.net.requestReplayFromHost(), false);
+
+  // A rejected import counts as a failure too.
+  const { hostNet: h2, guests: g2 } = makeReplayPair();
+  const c = g2.get('g-replay');
+  h2.markMatchOver();
+  c.net.markMatchOver();
+  const errors = [];
+  c.net.onError = (e) => errors.push(e);
+  c.net.onReplayReceived = () => Promise.reject(new Error('corrupt replay'));
+  h2.sendReplayToGuests(bytes, {}, 'g-replay');
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(c.net._replayAccepted, false);
+  assert.equal(c.net.requestReplayFromHost(), true);
+});
+
 test('Issue #123: the host answers each slotted guest one replay request per match and refuses oversized replays', () => {
   const { hostNet, guests, replayRequests } = makeReplayPair({ guestPeers: ['g-a', 'g-b'] });
   // A guest that is not over yet does not ask.

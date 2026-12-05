@@ -63,6 +63,15 @@ export function replayTransferChunkCount(byteLength: number): number {
 }
 
 /** True when guests accept a replay of `byteLength` compressed bytes. */
+/**
+ * Why the host cannot answer a guest's replay request:
+ * - `too_large`: the replay needs more chunks than a guest accepts;
+ * - `already_sent`: the host sent it this match already;
+ * - `unavailable`: the host has no replay to send (not recorded, export failed, or it changed).
+ */
+export type ReplayRefusalReason = 'too_large' | 'already_sent' | 'unavailable';
+const REPLAY_REFUSAL_REASONS: ReadonlySet<string> = new Set(['too_large', 'already_sent', 'unavailable']);
+
 export function replayFitsGuestTransfer(byteLength: number): boolean {
   return byteLength > 0 && replayTransferChunkCount(byteLength) <= MAX_REPLAY_TRANSFER_CHUNKS;
 }
@@ -422,7 +431,13 @@ export interface NetSessionOptions {
   onStatusChange?: (status: NetSessionStatus) => void;
   onError?: (err: Error) => void;
   onReplayRequest?: (peerId: string) => void;
-  onReplayReceived?: (bytes: Uint8Array, meta: Record<string, unknown>) => void;
+  /**
+   * Guest: a replay arrived. Return (or resolve) `false` when it could not be imported; the guest
+   * may then ask again. Anything else counts as the match's replay.
+   */
+  onReplayReceived?: (bytes: Uint8Array, meta: Record<string, unknown>) => unknown;
+  /** Guest: the host answered the replay request with a refusal. */
+  onReplayUnavailable?: (reason: ReplayRefusalReason) => void;
 }
 
 export interface BroadcastSnapshotOptions {
@@ -552,7 +567,8 @@ export class NetSession {
   onStatusChange: (status: NetSessionStatus) => void;
   onError: (err: Error) => void;
   onReplayRequest: (peerId: string) => void;
-  onReplayReceived: (bytes: Uint8Array, meta: Record<string, unknown>) => void;
+  onReplayReceived: (bytes: Uint8Array, meta: Record<string, unknown>) => unknown;
+  onReplayUnavailable: (reason: ReplayRefusalReason) => void;
 
   room: NetRoomLike;
   role: NetRole;
@@ -577,8 +593,10 @@ export class NetSession {
   _replayRxBuffers: Map<string, ReplayRxBuffer>;
   /** The current match has ended (set by the app at game over; cleared at match start). */
   _matchOver: boolean;
-  /** Guest: a replay transfer completed this match; later transfers are dropped. */
+  /** Guest: a replay was received and imported this match; later transfers are dropped. */
   _replayAccepted: boolean;
+  /** Guest: a received replay is being imported; transfers and requests wait for the result. */
+  _replayImporting: boolean;
   /** Guest: the one transfer id taken this match; chunks of other transfers are dropped. */
   _replayRxTransferId: string;
   /** Host: peers that asked for the replay this match. */
@@ -608,6 +626,7 @@ export class NetSession {
     this.onError = opts.onError || (() => {});
     this.onReplayRequest = opts.onReplayRequest || (() => {});
     this.onReplayReceived = opts.onReplayReceived || (() => {});
+    this.onReplayUnavailable = opts.onReplayUnavailable || (() => {});
 
     // Transport layer (allow injected mock room for tests)
     this.room = opts.room || (new P2PRoom(opts.roomOpts || {}) as unknown as NetRoomLike);
@@ -638,6 +657,7 @@ export class NetSession {
     this._replayRxBuffers = new Map();
     this._matchOver = false;
     this._replayAccepted = false;
+    this._replayImporting = false;
     this._replayRxTransferId = '';
     this._replayRequestedPeers = new Set();
     this._replayServedPeers = new Set();
@@ -1587,9 +1607,18 @@ export class NetSession {
     };
   }
 
+  _finishReplayImport(ok: boolean, transferId: string): void {
+    // A new match started while the import ran: its result belongs to the old match.
+    if (transferId !== this._replayRxTransferId) return;
+    this._replayImporting = false;
+    if (ok) this._replayAccepted = true;
+    else this._replayRxTransferId = '';
+  }
+
   _resetReplayDelivery(): void {
     this._matchOver = false;
     this._replayAccepted = false;
+    this._replayImporting = false;
     this._replayRxTransferId = '';
     this._replayRxBuffers.clear();
     this._replayRequestedPeers.clear();
@@ -1649,11 +1678,37 @@ export class NetSession {
   }
 
   /**
+   * Host: tell a guest its replay request will not be answered, so it stops waiting. The request
+   * is forgotten, so the guest may ask again.
+   */
+  refuseReplayRequest(peerId: string, reason: ReplayRefusalReason): boolean {
+    if (this.role !== 'host' || !peerId) return false;
+    this._replayRequestedPeers.delete(peerId);
+    return this.room.send(peerId, { t: 'replay_unavailable', reason }) !== false;
+  }
+
+  /**
+   * Host: answer guests' replay requests with `bytes`, or refuse them when nothing can be sent
+   * (no replay, too large for a guest, or already sent). Every peer gets a transfer or a refusal.
+   */
+  answerReplayRequests(peerIds: string[], bytes: Uint8Array | null, meta: Record<string, unknown> = {}): void {
+    if (this.role !== 'host') return;
+    for (const peerId of peerIds) {
+      if (!peerId) continue;
+      if (this._replayServedPeers.has(peerId)) this.refuseReplayRequest(peerId, 'already_sent');
+      else if (!bytes || bytes.byteLength === 0) this.refuseReplayRequest(peerId, 'unavailable');
+      else if (!replayFitsGuestTransfer(bytes.byteLength)) this.refuseReplayRequest(peerId, 'too_large');
+      else if (!this.sendReplayToGuests(bytes, meta, peerId)) this.refuseReplayRequest(peerId, 'unavailable');
+    }
+  }
+
+  /**
    * Guest requests the completed `.malfreplay` binary from the Host, once the match is over and
-   * until a replay has arrived. The host answers each guest once per match.
+   * until a replay has been imported. The host sends each guest the replay once per match.
    */
   requestReplayFromHost(): boolean {
-    if (this.role !== 'guest' || !this.inMatch || !this._matchOver || this._replayAccepted) return false;
+    if (this.role !== 'guest' || !this.inMatch || !this._matchOver) return false;
+    if (this._replayAccepted || this._replayImporting) return false;
     return this.room.sendToHost({ t: 'request_replay' });
   }
 
@@ -1686,7 +1741,12 @@ export class NetSession {
   _handleReplayRequest(peerId: string): void {
     if (!this.inMatch || !peerId || peerId === this.localPeerId) return;
     if (!this._peerToSlot.has(peerId)) return;
-    if (this._replayRequestedPeers.has(peerId) || this._replayServedPeers.has(peerId)) return;
+    if (this._replayServedPeers.has(peerId)) {
+      // Sent already this match (the guest could not open it): say so rather than stay silent.
+      this.refuseReplayRequest(peerId, 'already_sent');
+      return;
+    }
+    if (this._replayRequestedPeers.has(peerId)) return;
     this._replayRequestedPeers.add(peerId);
     if (this._matchOver) this.onReplayRequest(peerId);
   }
@@ -1924,7 +1984,7 @@ export class NetSession {
         const total = Math.floor(Number(msg.total));
         const data = typeof msg.data === 'string' ? msg.data : '';
         // One replay per match, and only once the match is over: anything else is dropped.
-        if (!this._matchOver || this._replayAccepted) return;
+        if (!this._matchOver || this._replayAccepted || this._replayImporting) return;
         if (this._replayRxTransferId && transferId !== this._replayRxTransferId) return;
         if (
           !data ||
@@ -1966,13 +2026,36 @@ export class NetSession {
             this._emitError(err);
             return;
           }
-          this._replayAccepted = true;
+          // The replay counts only once it is imported; a failed import lets the guest ask again.
+          let result: unknown;
           try {
-            this.onReplayReceived(bytes, buf.meta);
+            result = this.onReplayReceived(bytes, buf.meta);
           } catch (err) {
             this._emitError(err);
+            this._finishReplayImport(false, transferId);
+            return;
+          }
+          if (result && typeof (result as Promise<unknown>).then === 'function') {
+            this._replayImporting = true;
+            (result as Promise<unknown>).then(
+              (ok) => this._finishReplayImport(ok !== false, transferId),
+              (err: unknown) => {
+                this._emitError(err);
+                this._finishReplayImport(false, transferId);
+              }
+            );
+          } else {
+            this._finishReplayImport(result !== false, transferId);
           }
         }
+        break;
+      }
+
+      case 'replay_unavailable': {
+        if (!this._matchOver || this._replayAccepted) return;
+        const reason =
+          typeof msg.reason === 'string' && REPLAY_REFUSAL_REASONS.has(msg.reason) ? msg.reason : 'unavailable';
+        this.onReplayUnavailable(reason as ReplayRefusalReason);
         break;
       }
 

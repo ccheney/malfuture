@@ -3095,46 +3095,69 @@ async function main(): Promise<void> {
   // Host: send the finished match's replay to guests that asked for it. netSession answers each
   // guest once per match and only after `markMatchOver()`; guests drop any other transfer.
   let replayTooLargeWarned = false;
+  // Every asking guest gets the replay or a refusal it shows, so none waits for good.
   const sendFinalReplayToPeers = async (peerIds: string[]) => {
-    if (!netSession.isHost() || !lastFinalizedReplay || !peerIds.length) return;
+    if (!netSession.isHost() || !peerIds.length) return;
     const replay = lastFinalizedReplay;
-    const bytes = lastFinalizedReplayBytes ?? (await replayManager.exportReplayBytes(replay));
-    if (replay !== lastFinalizedReplay) return;
-    lastFinalizedReplayBytes = bytes;
-    if (!replayFitsGuestTransfer(bytes.byteLength)) {
-      if (!replayTooLargeWarned) {
-        replayTooLargeWarned = true;
-        hudRef?.showToast?.(
-          `Replay is too large to send to guests (${(bytes.byteLength / 1048576).toFixed(1)} MB). Export or publish it from here.`,
-          4200
-        );
+    let bytes: Uint8Array | null = null;
+    if (replay) {
+      try {
+        bytes = lastFinalizedReplayBytes ?? (await replayManager.exportReplayBytes(replay));
+      } catch {
+        bytes = null;
       }
-      return;
+      if (replay !== lastFinalizedReplay) bytes = null;
+      else if (bytes) lastFinalizedReplayBytes = bytes;
     }
-    const meta = { title: replay.header?.title || '', mapId: replay.header?.mapId || '' };
-    for (const peerId of peerIds) netSession.sendReplayToGuests(bytes, meta, peerId);
+    if (bytes && !replayFitsGuestTransfer(bytes.byteLength) && !replayTooLargeWarned) {
+      replayTooLargeWarned = true;
+      hudRef?.showToast?.(
+        `Replay is too large to send to guests (${(bytes.byteLength / 1048576).toFixed(1)} MB). Export or publish it from here.`,
+        4200
+      );
+    }
+    const meta = { title: replay?.header?.title || '', mapId: replay?.header?.mapId || '' };
+    netSession.answerReplayRequests(peerIds, bytes, meta);
   };
   netSession.onReplayRequest = (peerId: string) => {
-    void sendFinalReplayToPeers([peerId]).catch(() => {});
+    void sendFinalReplayToPeers([peerId]).catch(() => netSession.refuseReplayRequest(peerId, 'unavailable'));
   };
-  netSession.onReplayReceived = async (bytes: Uint8Array, meta: Record<string, unknown>) => {
+  netSession.onReplayUnavailable = (reason) => {
+    hudRef?.showToast?.(
+      reason === 'too_large'
+        ? 'The match replay is too large to send. Ask the host to publish it.'
+        : reason === 'already_sent'
+          ? 'The host already sent the match replay, and it could not be opened here.'
+          : 'The host has no match replay to send.',
+      4200
+    );
+  };
+  // Resolves false when the replay could not be imported, so the guest may ask again.
+  netSession.onReplayReceived = async (bytes: Uint8Array, meta: Record<string, unknown>): Promise<boolean> => {
+    let replayData: ReplayData;
     try {
-      const replayData = await replayManager.importReplayData(bytes);
-      lastFinalizedReplay = replayData;
-      lastFinalizedReplayBytes = bytes;
-      const mapId = replayData.header?.mapId || (typeof meta?.mapId === 'string' ? meta.mapId : '') || 'skirmish';
-      const replayId = `net-${mapId}-${Date.now()}`;
-      await storage.saveReplay(replayId, bytes, {
+      replayData = await replayManager.importReplayData(bytes);
+    } catch (err) {
+      console.warn('Failed to import replay received from host:', err);
+      return false;
+    }
+    lastFinalizedReplay = replayData;
+    lastFinalizedReplayBytes = bytes;
+    const mapId = replayData.header?.mapId || (typeof meta?.mapId === 'string' ? meta.mapId : '') || 'skirmish';
+    dialogs.enableEndgameReplay(replayData.header?.title || (typeof meta?.title === 'string' ? meta.title : ''));
+    hudRef?.showToast?.(`Match replay received from host (${(bytes.byteLength / 1024).toFixed(1)} KB)`, 2800);
+    try {
+      await storage.saveReplay(`net-${mapId}-${Date.now()}`, bytes, {
         mapName: MAPS[mapId]?.name || mapId,
         totalTicks: replayData.totalTicks || 0,
         commandCount: replayData.commands?.length || 0,
       });
-      dialogs.enableEndgameReplay(replayData.header?.title || (typeof meta?.title === 'string' ? meta.title : ''));
       void refreshSavesDialog();
-      hudRef?.showToast?.(`Match replay received from host (${(bytes.byteLength / 1024).toFixed(1)} KB)`, 2800);
     } catch (err) {
-      console.warn('Failed to import replay received from host:', err);
+      // The replay is in hand for this session (export, publish, watch); only the library copy failed.
+      console.warn('Failed to store replay received from host:', err);
     }
+    return true;
   };
 
   minimap = new MinimapController(minimapCanvas, {
