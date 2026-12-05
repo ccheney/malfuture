@@ -607,11 +607,18 @@ const SKYLINE_SIGN_MIN_HEIGHT = 12;
 const SKYLINE_SIGN_GAP = 1.5;
 /** A skyline strip stands on a sign prop within this many world units of its place. */
 const SKYLINE_SEARCH_RADIUS = 24;
+/** Closest two skyline strips may stand (world units): the strip's full width. */
+const SKYLINE_SIGN_MIN_SPACING = SKYLINE_SIGN_HALF_W * 2;
 /** Neutral tint: signage.frag scales the plate by 0.55 + 0.72 * tint, which is 1.0 here. */
 const SKYLINE_SIGN_TINT: RgbTuple = [0.625, 0.625, 0.625];
 
 /** The best skyline anchor near a place: the highest-ranked sign prop, nearest first on a tie. */
-function findSkylineAnchor(index: SignageSpatialIndex, px: number, pz: number): SignageIndexEntry | null {
+function findSkylineAnchor(
+  index: SignageSpatialIndex,
+  px: number,
+  pz: number,
+  claimed: ReadonlySet<PropInstanceLike>
+): SignageIndexEntry | null {
   const cs = index.chunkSize;
   const cx0 = clamp(Math.floor((px - SKYLINE_SEARCH_RADIUS) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
   const cx1 = clamp(Math.floor((px + SKYLINE_SEARCH_RADIUS) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
@@ -625,7 +632,7 @@ function findSkylineAnchor(index: SignageSpatialIndex, px: number, pz: number): 
       for (let bi = 0; bi < bucket.length; bi++) {
         const entry = bucket[bi];
         const p = entry.prop;
-        if (p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+        if (p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle) || claimed.has(p)) continue;
         if (p.hp !== undefined && p.hp <= 0) continue;
         const prio = SKYLINE_PROP_PRIORITY[p.type];
         if (prio === undefined || entry.mounts.length === 0) continue;
@@ -1219,6 +1226,11 @@ export function collectVisibleSignageQuads({
     const nx = camFacingX / fLen;
     const nz = camFacingZ / fLen;
     const placeById = new Map(places.map((pl) => [pl.id, pl]));
+    // Strips are placed in rank order over every explored place, whatever the camera sees, so a strip
+    // never moves as the view pans. A prop carries one strip, and a strip that would stand within
+    // SKYLINE_SIGN_MIN_SPACING of a higher-ranked one is left out, so two names never overlap.
+    const claimedAnchors = new Set<PropInstanceLike>();
+    const placed: Array<readonly [number, number]> = [];
     for (const [placeId, slotIndex] of skylineSlots) {
       if (skylineQuads.length >= MAX_SKYLINE_QUADS) break;
       const pl = placeById.get(placeId);
@@ -1226,15 +1238,10 @@ export function collectVisibleSignageQuads({
       let wx = (pl.tx + 0.5) * TILE_SIZE;
       let wz = (pl.tz + 0.5) * TILE_SIZE;
       if (!isExplored(wx, wz)) continue;
-      if (camBounds) {
-        const r = SKYLINE_SIGN_HALF_W + SKYLINE_SEARCH_RADIUS;
-        if (wx + r < camBounds.minX || wx - r > camBounds.maxX || wz + r < camBounds.minZ || wz - r > camBounds.maxZ)
-          continue;
-      }
       let ground = sampleHeight(wx, wz);
       let top = ground + SKYLINE_SIGN_MIN_HEIGHT;
       // Stand on the tallest-ranked sign prop near the place, when there is one.
-      const anchor = staticIndex ? findSkylineAnchor(staticIndex, wx, wz) : null;
+      const anchor = staticIndex ? findSkylineAnchor(staticIndex, wx, wz, claimedAnchors) : null;
       if (anchor) {
         const ap = anchor.prop;
         wx = ap.x ?? ap.wx ?? ((ap.tx ?? 0) + 0.5) * TILE_SIZE;
@@ -1246,6 +1253,21 @@ export function collectVisibleSignageQuads({
         for (const mt of anchor.mounts) mountTop = Math.max(mountTop, (mt.y + mt.h * 0.5) * (city ? 1.18 : 1) * sc);
         top = Math.max(ground + SKYLINE_SIGN_MIN_HEIGHT, ground + mountTop + SKYLINE_SIGN_GAP);
       }
+      let crowded = false;
+      for (let k = 0; k < placed.length && !crowded; k++) {
+        crowded = Math.hypot(placed[k][0] - wx, placed[k][1] - wz) < SKYLINE_SIGN_MIN_SPACING;
+      }
+      if (crowded) continue;
+      placed.push([wx, wz]);
+      if (anchor) claimedAnchors.add(anchor.prop);
+      if (
+        camBounds &&
+        (wx + SKYLINE_SIGN_HALF_W < camBounds.minX ||
+          wx - SKYLINE_SIGN_HALF_W > camBounds.maxX ||
+          wz + SKYLINE_SIGN_HALF_W < camBounds.minZ ||
+          wz - SKYLINE_SIGN_HALF_W > camBounds.maxZ)
+      )
+        continue;
       skylineQuads.push({
         cx: wx,
         cy: top + SKYLINE_SIGN_HALF_H,

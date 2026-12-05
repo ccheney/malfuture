@@ -760,6 +760,58 @@ test('#95: Skyline (<=32, exempt from 70u), Street (<=1024), and Ground (decals 
     assert.ok(Math.abs(q.rx - Math.SQRT1_2) < 1e-9 && Math.abs(q.rz - Math.SQRT1_2) < 1e-9, 'reads to screen right');
     assert.ok(q.hw * 2 >= 16 && q.hh * 2 >= 4, 'a 16 x 4 u strip');
   }
+  // Two places never share a strip position. On bridgehead's played seed two pairs of places once
+  // picked the same anchor prop and drew one name over another.
+  const assertSpaced = (quads, label) => {
+    for (let i = 0; i < quads.length; i++) {
+      for (let j = i + 1; j < quads.length; j++) {
+        const d = Math.hypot(quads[i].cx - quads[j].cx, quads[i].cz - quads[j].cz);
+        assert.ok(d >= 16, `${label}: strips ${i} and ${j} stand ${d.toFixed(1)} u apart`);
+      }
+    }
+  };
+  assertSpaced(skylineOnly, 'rustbasin');
+  const bhMap = generateMap('bridgehead', 224737);
+  const bhPlan = buildWayfindingPlan(bhMap);
+  const bhSky = collectVisibleSignageQuads({
+    staticProps: bhMap.props,
+    sim: { map: bhMap },
+    wayfindingPlan: bhPlan,
+    maxDist: 70,
+    ignoreFog: true,
+  }).filter((q) => q.tier === 'skyline');
+  assert.ok(bhSky.length >= WAYFINDING_SKYLINE_COUNT - 2, `bridgehead keeps ${bhSky.length} strips`);
+  assertSpaced(bhSky, 'bridgehead');
+  // A strip does not depend on the view: a camera that sees only part of the map shows a subset of
+  // the same strips at the same places.
+  const half = bhSky.slice(0, 8);
+  const xs = half.map((q) => q.cx);
+  const zs = half.map((q) => q.cz);
+  const box = {
+    minX: Math.min(...xs) - 1,
+    maxX: Math.max(...xs) + 1,
+    minZ: Math.min(...zs) - 1,
+    maxZ: Math.max(...zs) + 1,
+  };
+  const boxed = collectVisibleSignageQuads({
+    staticProps: bhMap.props,
+    sim: { map: bhMap },
+    wayfindingPlan: bhPlan,
+    camBounds: box,
+    maxDist: 70,
+    ignoreFog: true,
+  }).filter((q) => q.tier === 'skyline');
+  for (const q of boxed) {
+    assert.ok(
+      bhSky.some((f) => f.slotIndex === q.slotIndex && f.cx === q.cx && f.cz === q.cz),
+      'a boxed view shows the same strip at the same place'
+    );
+  }
+  for (const q of half)
+    assert.ok(
+      boxed.some((b) => b.slotIndex === q.slotIndex),
+      'strips inside the view stay'
+    );
   assert.ok(
     skylineOnly.some((q) => Math.hypot(q.cx, q.cz) > 120),
     'Skyline quads beyond 70 u must remain visible at full zoom-out'
