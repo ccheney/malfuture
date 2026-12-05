@@ -251,6 +251,24 @@ test('Issue #123: main.ts runs these decisions through the shared helpers', () =
   ]) {
     assert.ok(mainSrc.includes(call), `main.ts calls ${call}`);
   }
+  // The seek drops cues queued while it fast-forwarded: once it settles, and on every frame it runs.
+  const settle = mainSrc.slice(
+    mainSrc.indexOf('.seekToTickAsync(targetTick'),
+    mainSrc.indexOf('pb.play();', mainSrc.indexOf('.seekToTickAsync(targetTick'))
+  );
+  assert.ok(settle.length > 0, 'the seek handler exists');
+  assert.match(
+    settle,
+    /if \(token\.cancelled\) return;[\s\S]*discardPendingSimEvents\(\);[\s\S]*audio\.clearAnnouncements\?\.\(/
+  );
+  assert.match(
+    mainSrc,
+    /replayManager\.updatePlayback\([^)]*\);\s*if \(activeSeekToken\) \{\s*discardPendingSimEvents\(\);/
+  );
+  assert.match(
+    mainSrc,
+    /const discardPendingSimEvents = \(\) => \{\s*if \(!sim\) return;\s*lastAudioSeq = discardSimEventQueue\(/
+  );
   assert.ok(!mainSrc.includes('sim.setWeatherEnabled?.('), 'no direct weather toggle bypasses the lock');
   assert.ok(!mainSrc.includes("'aiTakeover', { difficulty"), 'no inline AI takeover bypasses the recorder');
   assert.ok(

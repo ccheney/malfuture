@@ -2057,6 +2057,23 @@ test('Issue #123: a guest counts the replay as received only once it is imported
   assert.equal(b.net._replayAccepted, true);
   assert.equal(b.net.requestReplayFromHost(), false);
 
+  // The same transfer sent again after the replay was accepted is not delivered a second time.
+  let again = 0;
+  b.net.onReplayReceived = () => {
+    again++;
+    return true;
+  };
+  const sameId = b.net._replayRxTransferId;
+  assert.ok(sameId, 'the accepted transfer id is kept');
+  b.net.room.onMessage('h-replay', {
+    t: 'replay_chunk',
+    transferId: sameId,
+    index: 0,
+    total: 1,
+    data: Buffer.from([7, 7, 7]).toString('base64'),
+  });
+  assert.equal(again, 0);
+
   // A rejected import counts as a failure too.
   const { hostNet: h2, guests: g2 } = makeReplayPair();
   const c = g2.get('g-replay');
