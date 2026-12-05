@@ -32,6 +32,22 @@ import {
   REPLAY_SIM_DT,
   VALID_PLAYBACK_SPEEDS,
 } from '../src/game/replayManager.js';
+import { DialogsController } from '../src/ui/dialogs.js';
+import { EXPANSION_MUTATOR_DEFAULTS } from '../src/ui/expansionHud.js';
+import {
+  SKIRMISH_SETUP_STORAGE_KEY,
+  captureSkirmishSetup,
+  carryRelaunchChoices,
+  loadSkirmishSetup,
+  normalizeSkirmishSetup,
+  parseSeedValue,
+  parseSkirmishSetup,
+  saveSkirmishSetup,
+  serializeSkirmishSetup,
+  shouldRememberSkirmishSetup,
+  shouldRestoreSkirmishSetup,
+  skirmishSetupToOptions,
+} from '../src/ui/skirmishSetupStore.js';
 
 function createMockLocalStorage({ quotaAtByteLimit = Infinity } = {}) {
   const store = new Map();
@@ -886,4 +902,320 @@ test('Issue #123: rewinding a replay with an AI team and seeking forward reaches
   assert.equal(computeSimCheckpointHash(pb.sim), continuousHash, 'rewind then forward matches continuous play');
   assert.deepEqual(mismatches, [], 'every checkpoint compared during the seeks matched');
   assert.equal(pb.diverged, false);
+});
+
+// Last Skirmish Setup (postflesh.skirmishSetup.v1)
+
+const SLOT_FACTION_DEFAULTS = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'ironbloom'];
+
+/** A DialogsController with only the lobby state, as the constructor builds it, and no DOM. */
+function bareLobby() {
+  const lobby = Object.create(DialogsController.prototype);
+  Object.assign(lobby, {
+    _lobbyMode: 'solo',
+    mpState: { role: 'offline', slots: [] },
+    lobbyState: {
+      category: '2',
+      mapId: 'rustbasin',
+      procedural: {
+        enabled: false,
+        players: 2,
+        theme: 'megacity',
+        resources: 'standard',
+        urbanDensity: 'standard',
+        waterLevel: 'rivers',
+        seed: 1337,
+        seedText: '1337',
+      },
+      startingCredits: 1800,
+      mutators: { ...EXPANSION_MUTATOR_DEFAULTS },
+      slots: Array.from({ length: 6 }, (_, i) => ({
+        slotIndex: i,
+        isHuman: i === 0,
+        faction: SLOT_FACTION_DEFAULTS[i],
+        difficulty: 'normal',
+        allianceTeam: i + 1,
+        colorIndex: i,
+      })),
+    },
+    renders: 0,
+    _renderLobbyAll() {
+      this.renders++;
+    },
+    _syncOpenLobbiesPolling() {},
+  });
+  return lobby;
+}
+
+/** What boot does before the restore: the background match writes its options into the lobby. */
+function bootedLobby() {
+  const lobby = bareLobby();
+  lobby.setSkirmishOptions({
+    mapId: 'rustbasin',
+    playerFaction: 'ironbloom',
+    aiFaction: 'glassbone',
+    difficulty: 'normal',
+    startingCredits: 1500,
+  });
+  return lobby;
+}
+
+function chooseFourPlayerSetup(lobby) {
+  const st = lobby.lobbyState;
+  st.mapId = 'quadrant_megaplex';
+  st.category = '4';
+  st.startingCredits = 7500;
+  st.mutators = { ...EXPANSION_MUTATOR_DEFAULTS, relics: false, disasters: 'chaos', diplomacy: false };
+  st.procedural = { ...st.procedural, theme: 'acid_marsh', seedText: 'neon-42', seed: parseSeedValue('neon-42') };
+  st.slots[0].faction = 'random';
+  st.slots[1] = { ...st.slots[1], faction: 'chitin', difficulty: 'brutal', allianceTeam: 1 };
+  st.slots[2] = { ...st.slots[2], faction: 'random', difficulty: 'easy', allianceTeam: 2 };
+  st.slots[3] = { ...st.slots[3], faction: 'aurelia', difficulty: 'hard', allianceTeam: 2 };
+  return lobby;
+}
+
+function memoryStore(seed = {}) {
+  const store = new Map(Object.entries(seed));
+  return { store, getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
+}
+
+test('Skirmish Setup: the launched solo setup comes back in the lobby after a reload', () => {
+  const chosen = chooseFourPlayerSetup(bootedLobby());
+  const storage = memoryStore();
+  saveSkirmishSetup(captureSkirmishSetup(chosen.lobbyState, chosen._getActivePlayerCount()), storage);
+
+  const stored = JSON.parse(storage.getItem(SKIRMISH_SETUP_STORAGE_KEY));
+  assert.equal(stored.version, 1);
+  assert.equal(stored.mapId, 'quadrant_megaplex');
+  assert.equal(stored.players, 4);
+  assert.equal(stored.slots.length, 4);
+  assert.equal(stored.slots[0].faction, 'random', 'a random faction stays random');
+  assert.equal(stored.procedural.seedText, 'neon-42', 'a typed seed stays as typed');
+  assert.equal('forceFtue' in stored, false);
+
+  const restored = bootedLobby();
+  restored.setSkirmishOptions(skirmishSetupToOptions(loadSkirmishSetup(storage)));
+  const st = restored.lobbyState;
+  assert.equal(st.mapId, 'quadrant_megaplex');
+  assert.equal(st.category, '4', 'the map tab follows the restored map');
+  assert.equal(restored._getActivePlayerCount(), 4);
+  assert.equal(st.startingCredits, 7500);
+  assert.deepEqual(st.mutators, chosen.lobbyState.mutators);
+  assert.equal(st.procedural.theme, 'acid_marsh');
+  assert.equal(st.procedural.seedText, 'neon-42');
+  assert.equal(st.procedural.seed, parseSeedValue('neon-42'));
+  assert.deepEqual(
+    st.slots.slice(0, 4).map((s) => [s.faction, s.difficulty, s.allianceTeam, s.colorIndex]),
+    chosen.lobbyState.slots.slice(0, 4).map((s) => [s.faction, s.difficulty, s.allianceTeam, s.colorIndex])
+  );
+  assert.ok(restored.renders >= 2, 'the restore renders the lobby');
+
+  // Deploy from the restored lobby sends what Deploy from the chosen lobby sends (random rolls aside)
+  const a = chosen.getSkirmishOptions();
+  const b = restored.getSkirmishOptions();
+  for (const o of [a, b]) for (const s of o.slots) s.faction = s.faction ? 'x' : s.faction;
+  assert.deepEqual(b, { ...a, playerFaction: b.playerFaction, aiFaction: b.aiFaction, faction: b.faction });
+});
+
+test('Skirmish Setup: a restore shows the lobby a fresh setSkirmishOptions of the launch shows', () => {
+  for (const pick of [
+    (st) => Object.assign(st, { mapId: 'quadrant_megaplex', category: '4', startingCredits: 3000 }),
+    (st) => {
+      Object.assign(st, { mapId: 'procedural', category: 'procedural', startingCredits: 1000 });
+      Object.assign(st.procedural, {
+        enabled: true,
+        players: 6,
+        theme: 'wasteland',
+        resources: 'rich',
+        urbanDensity: 'dense',
+        waterLevel: 'islands',
+        seed: 424242,
+        seedText: '424242',
+      });
+    },
+  ]) {
+    const chosen = bootedLobby();
+    pick(chosen.lobbyState);
+    chosen.lobbyState.slots[2].difficulty = 'hard';
+    chosen.lobbyState.slots[3].allianceTeam = 1;
+    const launched = bootedLobby();
+    launched.setSkirmishOptions(chosen.getSkirmishOptions());
+    const restored = bootedLobby();
+    const record = parseSkirmishSetup(
+      serializeSkirmishSetup(captureSkirmishSetup(chosen.lobbyState, chosen._getActivePlayerCount()))
+    );
+    restored.setSkirmishOptions(skirmishSetupToOptions(record));
+    assert.deepEqual(restored.lobbyState, launched.lobbyState);
+  }
+});
+
+test('Skirmish Setup: every stored field is checked and a bad one falls back', () => {
+  for (const raw of [
+    null,
+    '{oops',
+    '[]',
+    '"text"',
+    '42',
+    JSON.stringify({ version: 2, mapId: 'rustbasin', slots: [] }),
+    JSON.stringify({ mapId: 'rustbasin' }),
+  ]) {
+    assert.equal(parseSkirmishSetup(raw), null, String(raw));
+  }
+  const bad = normalizeSkirmishSetup({
+    version: 1,
+    mapId: 'atlantis',
+    procedural: { players: 5, theme: 'moon', resources: 'rich', seedText: 'x'.repeat(40) },
+    startingCredits: 99999,
+    mutators: { relics: 'yes', caches: 'mega', disasters: 'rare', bogus: true, diplomacy: false },
+    slots: [{ faction: 'zerg' }, { faction: 'chitin', difficulty: 'godlike', allianceTeam: 9, colorIndex: 99 }],
+  });
+  assert.deepEqual(bad, {
+    version: 1,
+    procedural: { resources: 'rich' },
+    mutators: { disasters: 'rare', diplomacy: false },
+    slots: [],
+  });
+  // An unknown map leaves the lobby on its own map and roster
+  const lobby = bootedLobby();
+  const before = structuredClone(lobby.lobbyState);
+  lobby.setSkirmishOptions(skirmishSetupToOptions(bad));
+  assert.equal(lobby.lobbyState.mapId, before.mapId);
+  assert.equal(lobby.lobbyState.startingCredits, 1500);
+  assert.deepEqual(lobby.lobbyState.slots, before.slots);
+  assert.equal(lobby.lobbyState.mutators.disasters, 'rare');
+  assert.equal(lobby.lobbyState.mutators.relics, EXPANSION_MUTATOR_DEFAULTS.relics);
+  assert.equal('bogus' in lobby.lobbyState.mutators, false);
+
+  // Slots are cut or padded to the seats of the chosen map; bad slot fields are dropped one by one
+  const sixOnTwo = normalizeSkirmishSetup({
+    version: 1,
+    mapId: 'rustbasin',
+    slots: [
+      { isHuman: false, faction: 'random', difficulty: 'hard', allianceTeam: 1, colorIndex: 0 },
+      { isHuman: true, faction: 'zerg', difficulty: 'godlike', allianceTeam: 0, colorIndex: -1 },
+      { faction: 'chitin' },
+      { faction: 'chitin' },
+    ],
+  });
+  assert.equal(sixOnTwo.players, 2);
+  assert.deepEqual(sixOnTwo.slots, [
+    { isHuman: true, faction: 'random', allianceTeam: 1, colorIndex: 0 },
+    { isHuman: false },
+  ]);
+  const padded = normalizeSkirmishSetup({
+    version: 1,
+    mapId: 'procedural',
+    procedural: { players: 4 },
+    slots: [{ faction: 'aurelia' }],
+  });
+  assert.equal(padded.slots.length, 4);
+  assert.deepEqual(padded.slots[3], { isHuman: false });
+  const restored = bootedLobby();
+  restored.setSkirmishOptions(skirmishSetupToOptions(padded));
+  assert.equal(restored._getActivePlayerCount(), 4);
+  assert.equal(restored.lobbyState.slots[0].faction, 'aurelia');
+  assert.equal(restored.lobbyState.slots[3].faction, 'aurelia', 'an empty slot keeps the lobby default');
+
+  // A broken value in storage never throws out of the load
+  const throwing = {
+    getItem: () => {
+      throw new Error('denied');
+    },
+    setItem: () => {
+      throw new Error('full');
+    },
+  };
+  assert.equal(loadSkirmishSetup(throwing), null);
+  saveSkirmishSetup(sixOnTwo, throwing);
+});
+
+test('Skirmish Setup: only solo launches write it, and the stored setup stays out of rooms', () => {
+  for (const trigger of ['deploy', 'guided', 'playAgain', 'newSeedRematch']) {
+    assert.equal(shouldRememberSkirmishSetup({ trigger }), true, trigger);
+    assert.equal(shouldRememberSkirmishSetup({ trigger, online: true }), false, `${trigger} online`);
+    assert.equal(shouldRememberSkirmishSetup({ trigger, lobbyRole: 'guest' }), false, `${trigger} guest`);
+    assert.equal(shouldRememberSkirmishSetup({ trigger, lobbyRole: 'host' }), false, `${trigger} host`);
+  }
+  for (const trigger of ['multiplayer', 'replay', 'observer', 'loadedSave', 'boot', 'external', 'review', '']) {
+    assert.equal(shouldRememberSkirmishSetup({ trigger }), false, trigger);
+  }
+  assert.equal(shouldRestoreSkirmishSetup({}), true);
+  assert.equal(shouldRestoreSkirmishSetup({ joining: true }), false);
+  assert.equal(shouldRestoreSkirmishSetup({ externalMatch: true }), false);
+  assert.equal(shouldRestoreSkirmishSetup({ lobbyRole: 'guest' }), false);
+  assert.equal(shouldRestoreSkirmishSetup({ lobbyRole: 'host' }), false);
+
+  // A room's config wins over a restored solo setup in the shared lobby state
+  const storage = memoryStore();
+  saveSkirmishSetup(captureSkirmishSetup(chooseFourPlayerSetup(bootedLobby()).lobbyState, 4), storage);
+  const lobby = bootedLobby();
+  lobby.setSkirmishOptions(skirmishSetupToOptions(loadSkirmishSetup(storage)));
+  lobby.syncMultiplayerState({
+    role: 'guest',
+    lobbyState: {
+      mapId: 'rustbasin',
+      procedural: { enabled: false, players: 2, theme: 'megacity', seed: 77 },
+      startingCredits: 1000,
+      mutators: { relics: true },
+      slots: [
+        { type: 'human', faction: 'glassbone', allianceTeam: 1 },
+        { type: 'human', faction: 'ironbloom', allianceTeam: 2 },
+      ],
+    },
+  });
+  assert.equal(lobby.lobbyState.mapId, 'rustbasin');
+  assert.equal(lobby.lobbyState.startingCredits, 1000);
+  assert.equal(lobby.lobbyState.mutators.disasters, EXPANSION_MUTATOR_DEFAULTS.disasters);
+  assert.equal(lobby.lobbyState.procedural.seedText, '77');
+  assert.equal(lobby.mpState.slots[0].faction, 'glassbone');
+  assert.equal(
+    storage.getItem(SKIRMISH_SETUP_STORAGE_KEY).includes('quadrant_megaplex'),
+    true,
+    'a room never writes the store'
+  );
+
+  // main.ts: only Deploy, Guided, PLAY AGAIN and NEW SEED REMATCH save; the boot restore follows the boot match
+  const main = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
+  const calls = [...main.matchAll(/rememberSkirmishSetup\(([^)]*)\)/g)].map((m) => m[1]);
+  assert.deepEqual(
+    calls.sort(),
+    ["'newSeedRematch', true", "'playAgain', true", "opts.forceFtue ? 'guided' : 'deploy'"].sort()
+  );
+  assert.equal([...main.matchAll(/saveSkirmishSetup\(/g)].length, 1);
+  const startBody = main.slice(
+    main.indexOf('const startSkirmish = (opts: MatchOpts = {}) => {'),
+    main.indexOf('const simDayNightEnabled')
+  );
+  assert.doesNotMatch(startBody, /SkirmishSetup/);
+  const bootMatch = main.lastIndexOf('startSkirmish({ ...currentMatchOpts, startPaused: true });');
+  const restoreAt = main.indexOf('dialogs.setSkirmishOptions(skirmishSetupToOptions(storedSetup))');
+  const lobbyOpen = main.lastIndexOf('dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });');
+  assert.ok(
+    bootMatch > 0 && restoreAt > bootMatch && lobbyOpen > restoreAt,
+    'restore runs after the boot match, before the lobby opens'
+  );
+});
+
+test('Skirmish Setup: PLAY AGAIN and NEW SEED REMATCH keep random factions and typed seeds', () => {
+  const chosen = chooseFourPlayerSetup(bootedLobby());
+  const first = captureSkirmishSetup(chosen.lobbyState, 4);
+  // The launch writes the resolved factions and numeric seed back into the lobby
+  const launchOpts = chosen.getSkirmishOptions();
+  chosen.setSkirmishOptions(launchOpts);
+  assert.notEqual(chosen.lobbyState.slots[0].faction, 'random');
+  assert.equal(chosen.lobbyState.procedural.seedText, String(parseSeedValue('neon-42')));
+
+  const again = carryRelaunchChoices(first, captureSkirmishSetup(chosen.lobbyState, 4), launchOpts);
+  assert.equal(again.slots[0].faction, 'random');
+  assert.equal(again.slots[2].faction, 'random');
+  assert.equal(again.slots[1].faction, 'chitin');
+  assert.equal(again.procedural.seedText, 'neon-42');
+
+  // A faction changed since the roll, and a new rematch seed, are what is stored
+  chosen.lobbyState.slots[0].faction = launchOpts.slots[0].faction === 'rustborn' ? 'glassbone' : 'rustborn';
+  chosen.lobbyState.procedural.seedText = '123456';
+  const rematch = carryRelaunchChoices(first, captureSkirmishSetup(chosen.lobbyState, 4), launchOpts);
+  assert.notEqual(rematch.slots[0].faction, 'random');
+  assert.equal(rematch.procedural.seedText, '123456');
+  assert.deepEqual(carryRelaunchChoices(null, first, launchOpts), first);
 });

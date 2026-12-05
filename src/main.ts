@@ -205,6 +205,15 @@ import {
   type IntroCameraPose,
 } from './ui/introSettings.js';
 import { DEFAULT_SETTINGS, loadStoredSettings, saveStoredSettings, type MainSettings } from './ui/settingsStore.js';
+import {
+  captureSkirmishSetup,
+  carryRelaunchChoices,
+  loadSkirmishSetup,
+  saveSkirmishSetup,
+  shouldRememberSkirmishSetup,
+  shouldRestoreSkirmishSetup,
+  skirmishSetupToOptions,
+} from './ui/skirmishSetupStore.js';
 
 interface ProceduralOpts {
   enabled: boolean;
@@ -3527,8 +3536,18 @@ async function main(): Promise<void> {
     }, LOADING_SCREEN_REVEAL_MS);
   };
 
+  // The lobby setup of a solo launch is kept for the next visit (postflesh.skirmishSetup.v1). Read the
+  // lobby before the launch writes the resolved factions and numeric seed back into it.
+  const rememberSkirmishSetup = (trigger: string, relaunch = false) => {
+    const online = netSession.isOnline();
+    if (!shouldRememberSkirmishSetup({ trigger, online, lobbyRole: dialogs.mpState?.role })) return;
+    const captured = captureSkirmishSetup(dialogs.lobbyState, dialogs._getActivePlayerCount());
+    saveSkirmishSetup(relaunch ? carryRelaunchChoices(loadSkirmishSetup(), captured, currentMatchOpts) : captured);
+  };
+
   const handleDeployMatch = (rawOpts: unknown = {}) => {
     const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
+    rememberSkirmishSetup(opts.forceFtue ? 'guided' : 'deploy');
     unlockAudio();
     bootSplash?.skipImmediate();
     document.body?.classList?.remove('in-lobby');
@@ -3966,6 +3985,7 @@ async function main(): Promise<void> {
     },
     onReplay: (rawOpts?: unknown) => {
       const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
+      rememberSkirmishSetup('playAgain', true);
       unlockAudio();
       clearStaleJoinTimer();
       matchmaker.closeRoom();
@@ -3981,13 +4001,15 @@ async function main(): Promise<void> {
       unlockAudio();
       clearStaleJoinTimer();
       matchmaker.closeRoom();
-      if (netSession.isOnline()) {
+      const online = netSession.isOnline();
+      if (online) {
         netSession.leave();
         updateHudNetStatus();
       }
       clearAutosave();
       const rematchOpts = buildNewSeedRematchOptions({ ...currentMatchOpts, ...opts });
       dialogs.setSkirmishOptions(rematchOpts);
+      if (!online) rememberSkirmishSetup('newSeedRematch', true);
       startSkirmish({ ...rematchOpts, startPaused: false });
     },
     onReplayCoach: () => {
@@ -6968,6 +6990,17 @@ async function main(): Promise<void> {
   ensureFrameLoop();
   await nextFrame();
 
+  // The lobby opens on the last solo setup; the boot match above has already written its own into the lobby.
+  if (
+    shouldRestoreSkirmishSetup({
+      joining: Boolean(joinParam),
+      externalMatch: externalMatchStarted,
+      lobbyRole: dialogs.mpState?.role,
+    })
+  ) {
+    const storedSetup = loadSkirmishSetup();
+    if (storedSetup) dialogs.setSkirmishOptions(skirmishSetupToOptions(storedSetup));
+  }
   if (!externalMatchStarted && !deepLinkReplayHandled) {
     document.body?.classList?.add('in-lobby');
     // Raise the lobby stage under the splash before it can fade: the splash then crossfades onto
