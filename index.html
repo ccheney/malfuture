@@ -398,20 +398,27 @@
         <span class="k mode-banner-keycap">ESC</span>
       </div>
 
-      <!-- In-Match Replay Playback Bar (hidden unless watching .malfreplay) -->
-      <div id="replay-playback-bar" class="pause-banner" hidden role="region" aria-label="Replay Playback Controls" style="gap:8px;border-color:rgba(44,246,255,0.68);background:rgba(10,20,34,0.92);">
-        <span class="pause-dot" aria-hidden="true" style="background:var(--voltaic);"></span>
-        <span id="replay-playback-label">REPLAY · 00:00 / 00:00</span>
-        <button type="button" id="btn-replay-toggle" class="comic-btn strip-btn">PAUSE</button>
-        <div role="group" aria-label="Replay Playback Speed" style="display:inline-flex;gap:3px;">
-          <button type="button" class="comic-btn strip-btn replay-speed-btn active" data-replay-speed="1" aria-pressed="true">1×</button>
-          <button type="button" class="comic-btn strip-btn replay-speed-btn" data-replay-speed="2" aria-pressed="false">2×</button>
-          <button type="button" class="comic-btn strip-btn replay-speed-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+      <!-- In-Match Replay Playback Bar (#141) -->
+      <div id="replay-playback-bar" class="pl replay-playback-bar" hidden role="region" aria-label="Replay Playback Controls">
+        <span class="replay-dot" aria-hidden="true"></span>
+        <span id="replay-playback-label" class="nm replay-playback-label">REPLAY · 00:00 / 00:00</span>
+        <button type="button" id="btn-replay-toggle" class="bt replay-btn">PAUSE</button>
+        <div class="seg-group replay-speed-group" role="group" aria-label="Replay Playback Speed">
+          <button type="button" class="bt nm replay-speed-btn active on" data-replay-speed="1" aria-pressed="true">1×</button>
+          <button type="button" class="bt nm replay-speed-btn" data-replay-speed="2" aria-pressed="false">2×</button>
+          <button type="button" class="bt nm replay-speed-btn" data-replay-speed="4" aria-pressed="false">4×</button>
         </div>
-        <select id="replay-pov-select" class="lobby-select" aria-label="Replay Fog-of-War Perspective" title="Switch Fog-of-War Perspective" style="height:24px;padding:0 8px;font-size:10.5px;">
-          <option value="observer">OBSERVER (ALL MAP)</option>
-        </select>
-        <button type="button" id="btn-replay-exit" class="comic-btn strip-btn danger-btn">EXIT</button>
+        <div id="replay-pov-dropdown" class="replay-pov-dropdown">
+          <button type="button" id="replay-pov-trigger" class="bt replay-pov-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="replay-pov-listbox">
+            <span id="replay-pov-label">OBSERVER (ALL MAP)</span>
+            <svg class="replay-pov-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <ul id="replay-pov-listbox" class="pl dd-list replay-pov-listbox" role="listbox" aria-label="Replay Fog-of-War Perspective" tabindex="-1" hidden></ul>
+          <select id="replay-pov-select" class="replay-pov-native" aria-label="Replay Fog-of-War Perspective" hidden>
+            <option value="observer">OBSERVER (ALL MAP)</option>
+          </select>
+        </div>
+        <button type="button" id="btn-replay-exit" class="bt replay-exit-btn">EXIT</button>
       </div>
 
       <!-- Debug Stats Overlay merged into Left Intel Column (#137) -->
@@ -1291,50 +1298,79 @@
     </div>
   </dialog>
 
-  <!-- Multi-Slot Saves & 20 Hz .malfreplay Archive Modal (#16) -->
-  <dialog id="saves-dialog" class="comic-dialog settings-dialog" closedby="any" aria-labelledby="saves-title">
+  <!-- Multi-Slot Saves & 20 Hz .malfreplay Archive Modal (#141) -->
+  <dialog id="saves-dialog" class="comic-dialog pl dialog-plate saves-dialog" closedby="any" aria-labelledby="saves-title">
     <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg compact">
-        <div>
-          <div id="saves-backend-kicker" class="banner-kicker">OPFS + GZIP ARCHIVE</div>
+      <header class="dh dialog-banner compact">
+        <div class="dh-title-col">
+          <div id="saves-backend-kicker" class="nm dh-kicker banner-kicker">OPFS + GZIP ARCHIVE</div>
           <h1 id="saves-title" class="comic-title sm">SAVES &amp; REPLAYS</h1>
         </div>
+        <span class="k dh-esc">ESC</span>
         <form method="dialog">
-          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Saves and Replays" autofocus>✕</button>
+          <button type="submit" value="close" class="bt ib close-x" aria-label="Close Saves and Replays" autofocus>
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>
+            </svg>
+          </button>
         </form>
-      </div>
-      <div class="dialog-body settings-body">
-        <div class="settings-grid">
-          <section class="help-block settings-block">
-            <h2>SAVE SLOTS (SLOT-1 TO SLOT-5)</h2>
-            <input type="text" id="save-slot-name-input" class="lobby-seed-input" maxlength="40" autocomplete="off" placeholder="Optional custom save label (e.g. Bridge Push)..." style="width:100%;margin-bottom:6px;">
-            <div id="save-slots-list" style="display:flex;flex-direction:column;gap:7px;"></div>
+      </header>
+      <div class="dialog-body saves-body">
+        <div class="saves-grid">
+          <section class="saves-column">
+            <div class="sh saves-sh">
+              <span class="nm sh-num">01</span>
+              <span>SAVE SLOTS</span>
+              <span id="saves-used-count" class="nm saves-subcount">0 / 5 USED</span>
+            </div>
+            <label class="lb saves-label" for="save-slot-name-input">CUSTOM SAVE LABEL</label>
+            <input type="text" id="save-slot-name-input" class="in saves-name-input" maxlength="40" autocomplete="off" placeholder="Optional custom save label (e.g. Bridge Push)...">
+            <div id="save-slots-list" class="save-slots-list"></div>
           </section>
 
-          <section class="help-block settings-block">
-            <h2>20 HZ BATTLEFIELD REPLAYS (.MALFREPLAY)</h2>
-            <div style="display:flex;flex-wrap:wrap;gap:6px;">
-              <button type="button" id="btn-replay-export" class="comic-btn strip-btn">Export Current Match</button>
-              <button type="button" id="btn-replay-import" class="comic-btn strip-btn">Import .malfreplay</button>
-              <input type="file" id="replay-file-input" accept=".malfreplay,.gz,.json,application/gzip,application/json" hidden>
+          <section class="saves-column">
+            <div class="sh saves-sh">
+              <span class="nm sh-num">02</span>
+              <span>20 HZ BATTLEFIELD REPLAYS</span>
+              <span class="nm saves-subcount">.MALFREPLAY</span>
             </div>
-            <div id="saves-replay-drop-hint" style="font-size:10px;color:#8fa3bc;margin-top:4px;">Drag &amp; drop a <code>.malfreplay</code> file onto this window to import &amp; play.</div>
-            <div class="setting-switch-row" style="margin-top:4px;">
-              <span class="switch-label">PLAYBACK SPEED</span>
-              <div id="saves-replay-speed-group" class="quality-group" role="group" aria-label="Replay Playback Speed">
-                <button type="button" class="comic-btn quality-btn active" data-replay-speed="1" aria-pressed="true">1×</button>
-                <button type="button" class="comic-btn quality-btn" data-replay-speed="2" aria-pressed="false">2×</button>
-                <button type="button" class="comic-btn quality-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+            <div id="saves-drop-zone" class="dz saves-drop-zone">
+              <svg class="dz-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 10.5v-8M4.8 5.5L8 2.5l3.2 3M2.5 10v3.5h11V10"/>
+              </svg>
+              <div class="dz-body">
+                <span class="lb dz-title">.MALFREPLAY DROP ZONE</span>
+                <div class="dz-actions">
+                  <button type="button" id="btn-replay-export" class="bt">EXPORT CURRENT MATCH</button>
+                  <button type="button" id="btn-replay-import" class="bt">IMPORT .MALFREPLAY</button>
+                  <input type="file" id="replay-file-input" accept=".malfreplay,.gz,.json,application/gzip,application/json" hidden>
+                </div>
+                <div id="saves-replay-drop-hint" class="dz-hint">Drag &amp; drop a <code>.malfreplay</code> file onto this window to import &amp; play.</div>
               </div>
             </div>
-            <div id="saves-replay-status" class="setting-val" style="font-size:10.5px;color:#b8cbe0;">No active replay loaded.</div>
-            <div id="replay-archive-list" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;"></div>
+            <div class="row saves-speed-row">
+              <span class="rl">PLAYBACK SPEED</span>
+              <div id="saves-replay-speed-group" class="seg-group saves-speed-group" role="group" aria-label="Replay Playback Speed">
+                <button type="button" class="bt nm quality-btn active on" data-replay-speed="1" aria-pressed="true">1×</button>
+                <button type="button" class="bt nm quality-btn" data-replay-speed="2" aria-pressed="false">2×</button>
+                <button type="button" class="bt nm quality-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+              </div>
+            </div>
+            <div class="row saves-status-row" role="status">
+              <i id="saves-replay-status-dot" class="saves-status-dot" aria-hidden="true"></i>
+              <span id="saves-replay-status" class="nm saves-status-txt">No active replay loaded.</span>
+            </div>
+            <span class="lb saves-archive-label">REPLAY ARCHIVE</span>
+            <div id="replay-archive-list" class="replay-archive-list"></div>
           </section>
         </div>
-        <form method="dialog" class="dialog-actions">
-          <button type="submit" value="close" class="comic-btn dialog-btn primary">CLOSE</button>
-        </form>
       </div>
+      <footer class="df saves-footer">
+        <span id="saves-footer-summary" class="nm saves-footer-summary">OPFS + GZIP · 0 OF 5 SLOTS USED</span>
+        <form method="dialog" class="saves-footer-actions">
+          <button type="submit" value="close" class="bt pr dialog-btn primary">CLOSE</button>
+        </form>
+      </footer>
     </div>
   </dialog>
 

@@ -1252,7 +1252,33 @@ async function main(): Promise<void> {
   const btnReplayToggle = document.getElementById('btn-replay-toggle');
   const btnReplayExit = document.getElementById('btn-replay-exit');
   const replayPovSelect = document.getElementById('replay-pov-select') as HTMLSelectElement | null;
+  const replayPovTrigger = document.getElementById('replay-pov-trigger') as HTMLButtonElement | null;
+  const replayPovLabel = document.getElementById('replay-pov-label');
+  const replayPovListbox = document.getElementById('replay-pov-listbox') as HTMLUListElement | null;
   let replayPovMode: string = '0';
+
+  const closeReplayPovMenu = () => {
+    if (!replayPovListbox || !replayPovTrigger) return;
+    replayPovListbox.hidden = true;
+    replayPovTrigger.setAttribute('aria-expanded', 'false');
+  };
+
+  const syncReplayPovListboxUi = (selectedVal: string) => {
+    if (replayPovListbox) {
+      const items = replayPovListbox.querySelectorAll<HTMLLIElement>('[role="option"]');
+      for (const item of items) {
+        const isSel = item.dataset.value === selectedVal;
+        item.setAttribute('aria-selected', String(isSel));
+        item.classList.toggle('is-active', isSel);
+        if (isSel && replayPovLabel) {
+          replayPovLabel.textContent = item.textContent || 'OBSERVER (ALL MAP)';
+        }
+      }
+    } else if (replayPovSelect && replayPovLabel) {
+      const opt = Array.from(replayPovSelect.options).find((o) => o.value === selectedVal);
+      replayPovLabel.textContent = opt?.textContent || 'OBSERVER (ALL MAP)';
+    }
+  };
 
   const applyReplayPov = (pov: string) => {
     replayPovMode = pov;
@@ -1262,6 +1288,7 @@ async function main(): Promise<void> {
       if (replayPovSelect && replayPovSelect.value !== 'observer') {
         replayPovSelect.value = 'observer';
       }
+      syncReplayPovListboxUi('observer');
       return;
     }
     if (renderer) renderer.ignoreFog = false;
@@ -1289,6 +1316,7 @@ async function main(): Promise<void> {
     if (replayPovSelect && replayPovSelect.value !== String(idx)) {
       replayPovSelect.value = String(idx);
     }
+    syncReplayPovListboxUi(String(idx));
   };
 
   const syncReplayPovOptions = () => {
@@ -1307,7 +1335,26 @@ async function main(): Promise<void> {
       opt.textContent = `P${i + 1} · ${facName} (FoW)`;
       replayPovSelect.appendChild(opt);
     }
-    replayPovSelect.value = replayPovMode === 'observer' ? 'observer' : String(getLocalTeam());
+    const targetVal = replayPovMode === 'observer' ? 'observer' : String(getLocalTeam());
+    replayPovSelect.value = targetVal;
+    if (replayPovListbox) {
+      replayPovListbox.replaceChildren();
+      for (const opt of replayPovSelect.options) {
+        const li = document.createElement('li');
+        li.setAttribute('role', 'option');
+        li.className = 'replay-pov-option';
+        li.dataset.value = opt.value;
+        li.id = `replay-pov-opt-${opt.value}`;
+        li.tabIndex = -1;
+        li.textContent = opt.textContent || opt.value;
+        li.setAttribute('aria-selected', String(opt.value === targetVal));
+        if (opt.value === targetVal) {
+          li.classList.add('is-active');
+        }
+        replayPovListbox.appendChild(li);
+      }
+    }
+    syncReplayPovListboxUi(targetVal);
   };
 
   replayPovSelect?.addEventListener('change', () => {
@@ -1315,11 +1362,89 @@ async function main(): Promise<void> {
     audio.playClick();
   });
 
+  if (replayPovTrigger && replayPovListbox) {
+    const commitPovOption = (optEl: HTMLLIElement | null) => {
+      if (!optEl) return;
+      const val = optEl.dataset.value || 'observer';
+      if (replayPovSelect) {
+        replayPovSelect.value = val;
+      }
+      applyReplayPov(val);
+      closeReplayPovMenu();
+      replayPovTrigger.focus();
+      audio.playClick();
+    };
+    const openPovMenu = (focusEdge: 'selected' | 'first' | 'last' = 'selected') => {
+      replayPovListbox.hidden = false;
+      replayPovTrigger.setAttribute('aria-expanded', 'true');
+      const items = Array.from(replayPovListbox.querySelectorAll<HTMLLIElement>('[role="option"]'));
+      const target =
+        focusEdge === 'first'
+          ? items[0]
+          : focusEdge === 'last'
+            ? items[items.length - 1]
+            : items.find((el) => el.getAttribute('aria-selected') === 'true') || items[0];
+      target?.focus();
+    };
+    replayPovTrigger.addEventListener('click', () => {
+      if (replayPovListbox.hidden) openPovMenu('selected');
+      else closeReplayPovMenu();
+    });
+    replayPovTrigger.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openPovMenu('selected');
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        openPovMenu('last');
+      }
+    });
+    replayPovListbox.addEventListener('click', (e: MouseEvent) => {
+      const li = (e.target as HTMLElement | null)?.closest<HTMLLIElement>('[role="option"]');
+      commitPovOption(li || null);
+    });
+    replayPovListbox.addEventListener('keydown', (e: KeyboardEvent) => {
+      const items = Array.from(replayPovListbox.querySelectorAll<HTMLLIElement>('[role="option"]'));
+      if (items.length === 0) return;
+      const curIdx = items.indexOf(document.activeElement as HTMLLIElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        items[(curIdx + 1) % items.length]?.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(curIdx - 1 + items.length) % items.length]?.focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0]?.focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        commitPovOption((document.activeElement as HTMLLIElement | null) || items[0]);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeReplayPovMenu();
+        replayPovTrigger.focus();
+      }
+    });
+    document.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (replayPovListbox.hidden) return;
+      const target = e.target as Node | null;
+      if (target && !replayPovTrigger.contains(target) && !replayPovListbox.contains(target)) {
+        closeReplayPovMenu();
+      }
+    });
+  }
+
   syncReplayBarUi = () => {
     const pb = replayManager.playback;
     const active = Boolean(pb);
     if (replayBarEl) replayBarEl.hidden = !active;
-    if (!active || !pb) return;
+    if (!active || !pb) {
+      closeReplayPovMenu();
+      return;
+    }
     const st = pb.getState();
     const fmt = (sec: number) => {
       const s = Math.max(0, Math.floor(sec || 0));
@@ -1335,6 +1460,7 @@ async function main(): Promise<void> {
       for (const b of replayBarEl.querySelectorAll<HTMLElement>('[data-replay-speed]')) {
         const activeSpd = Number(b.dataset.replaySpeed) === st.speed;
         b.classList.toggle('active', activeSpd);
+        b.classList.toggle('on', activeSpd);
         b.setAttribute('aria-pressed', String(activeSpd));
       }
     }

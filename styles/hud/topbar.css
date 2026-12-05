@@ -1209,3 +1209,140 @@
 .hud-mp-status-pill[hidden] {
   display: none;
 }
+
+/* =========================================================
+   In-Match Replay Playback Bar & POV Listbox (#141)
+   ========================================================= */
+.replay-playback-bar {
+  position: relative;
+  width: auto;
+  min-width: 316px;
+  max-width: min(640px, calc(100vw - 48px));
+  height: 36px;
+  padding: 0 12px;
+  --c: 8px;
+  --ln: var(--orchid);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--chalk);
+}
+
+.replay-playback-bar[hidden] {
+  display: none;
+}
+
+.replay-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  background: var(--orchid);
+  box-shadow: 0 0 10px var(--orchid);
+}
+
+.replay-playback-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f0d6ff;
+  white-space: nowrap;
+}
+
+.replay-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 10px;
+}
+
+.replay-speed-group {
+  display: inline-flex;
+}
+
+.replay-speed-btn {
+  width: 34px;
+  height: 24px;
+  padding: 0;
+  font-size: 10px;
+}
+
+.replay-pov-dropdown {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.replay-pov-trigger {
+  height: 24px;
+  padding: 0 8px;
+  gap: 6px;
+  font-size: 10px;
+  border-color: rgba(212, 123, 255, 0.55);
+  color: #f3dcff;
+}
+
+.replay-pov-caret {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.replay-pov-listbox {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 200px;
+  max-height: 220px;
+  overflow-y: auto;
+  z-index: 40;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  --ln: var(--orchid);
+  --c: 8px;
+}
+
+.replay-pov-listbox[hidden] {
+  display: none;
+}
+
+.replay-pov-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--chalk);
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.replay-pov-option:hover,
+.replay-pov-option.is-active {
+  background: rgba(212, 123, 255, 0.16);
+  border-color: rgba(212, 123, 255, 0.45);
+}
+
+.replay-pov-option[aria-selected='true'] {
+  color: var(--orchid);
+  font-weight: 700;
+}
+
+.replay-pov-native[hidden] {
+  display: none;
+}
+
+.replay-exit-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 10px;
+  border-color: rgba(255, 90, 69, 0.55);
+  color: #ffb8af;
+}
+
+.replay-exit-btn:hover {
+  border-color: var(--vermilion);
+  background: rgba(255, 90, 69, 0.16);
+  box-shadow: 0 0 12px rgba(255, 90, 69, 0.28);
+}

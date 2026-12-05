@@ -1218,12 +1218,18 @@ export class DialogsController {
 
     const savesDialog = this.savesDialog;
     if (savesDialog) {
+      const dropZoneEl = document.getElementById('saves-drop-zone');
+      const setDropHintState = (active: boolean): void => {
+        dropZoneEl?.classList.toggle('is-drag-over', active);
+        if (this.savesReplayDropHint) {
+          this.savesReplayDropHint.textContent = active
+            ? 'Release .malfreplay file to import & start playback!'
+            : 'Drag & drop a .malfreplay file onto this window to import & play.';
+        }
+      };
       savesDialog.addEventListener('close', () => {
         savesDialog.returnValue = '';
-        if (this.savesReplayDropHint) {
-          this.savesReplayDropHint.textContent = 'Drag & drop a .malfreplay file onto this window to import & play.';
-          this.savesReplayDropHint.style.color = '#8fa3bc';
-        }
+        setDropHintState(false);
         this.onUiClick();
         if (!this.isAnyModalOpen()) {
           this.onPauseChange(this._wasPausedBeforeModal);
@@ -1234,19 +1240,13 @@ export class DialogsController {
       let dragDepth = 0;
       const resetDropVisual = (): void => {
         dragDepth = 0;
-        if (this.savesReplayDropHint) {
-          this.savesReplayDropHint.textContent = 'Drag & drop a .malfreplay file onto this window to import & play.';
-          this.savesReplayDropHint.style.color = '#8fa3bc';
-        }
+        setDropHintState(false);
       };
       savesDialog.addEventListener('dragenter', (e: DragEvent) => {
         if (!e.dataTransfer?.types?.includes('Files')) return;
         e.preventDefault();
         dragDepth++;
-        if (this.savesReplayDropHint) {
-          this.savesReplayDropHint.textContent = 'Release .malfreplay file to import & start playback!';
-          this.savesReplayDropHint.style.color = '#2cf6ff';
-        }
+        setDropHintState(true);
       });
       savesDialog.addEventListener('dragover', (e: DragEvent) => {
         if (!e.dataTransfer?.types?.includes('Files')) return;
@@ -4555,24 +4555,44 @@ export class DialogsController {
       this.saveSlotNameInput.disabled = !hasActiveMatch;
     }
 
+    const visibleSlots = (Array.isArray(slots) ? slots : []).filter((s) => s && s.slotId !== 'autosave');
+    const usedSlots = visibleSlots.filter((s) => s.occupied).length;
+    const usedEl = document.getElementById('saves-used-count');
+    if (usedEl) {
+      usedEl.textContent = `${usedSlots} / ${Math.max(visibleSlots.length, 5)} USED`;
+    }
+    const footerSummaryEl = document.getElementById('saves-footer-summary');
+    if (footerSummaryEl) {
+      const backendLabel = backendInfo ? `${String(backendInfo.backend || 'opfs').toUpperCase()} + ${backendInfo.gzipSupported ? 'GZIP' : 'RAW'}` : 'OPFS + GZIP';
+      const replayCount = Array.isArray(replays) ? replays.length : 0;
+      footerSummaryEl.textContent = `${backendLabel} · ${usedSlots} OF ${Math.max(visibleSlots.length, 5)} SLOTS USED · ${replayCount} REPLAYS ARCHIVED`;
+    }
+
     if (this.saveSlotsList) {
       this.saveSlotsList.replaceChildren();
-      const visibleSlots = (Array.isArray(slots) ? slots : []).filter((s) => s && s.slotId !== 'autosave');
-      for (const slot of visibleSlots) {
+      visibleSlots.forEach((slot, idx) => {
         const row = document.createElement('div');
-        row.className = 'setting-switch-row';
-        row.style.gap = '6px';
+        row.className = `sl ${slot.occupied ? '' : 'em'}`.trim();
+
+        const num = document.createElement('span');
+        num.className = 'nm sl-num';
+        num.textContent = `0${idx + 1}`;
+
+        const thumb = document.createElement('span');
+        thumb.className = 'sl-thumb';
+        thumb.setAttribute('aria-hidden', 'true');
+        thumb.innerHTML = slot.occupied
+          ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 2.5h9l2 2v9h-11zM5 2.5v4h6v-4M5 10.5h6"/></svg>'
+          : '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 
         const info = document.createElement('div');
-        info.style.flex = '1 1 auto';
-        info.style.minWidth = '0';
+        info.className = 'sl-meta';
         const title = document.createElement('div');
-        title.className = 'switch-label';
+        title.className = 'sl-title';
         const slotUpper = String(slot.slotId || '').toUpperCase();
         title.textContent = slot.name ? `${slotUpper} · ${slot.name}` : slotUpper;
         const sub = document.createElement('div');
-        sub.style.fontSize = '10px';
-        sub.style.color = slot.occupied ? '#9fd4ff' : '#6f829a';
+        sub.className = 'sl-sub';
         if (slot.occupied && slot.summary) {
           const m = String(slot.summary.mapName || slot.summary.mapId || 'Skirmish');
           const fac = String(slot.summary.factionName || slot.faction || '');
@@ -4588,13 +4608,12 @@ export class DialogsController {
         info.append(title, sub);
 
         const actions = document.createElement('div');
-        actions.style.display = 'inline-flex';
-        actions.style.gap = '4px';
+        actions.className = 'sl-actions';
 
         const saveBtn = document.createElement('button');
         saveBtn.type = 'button';
-        saveBtn.className = 'comic-btn strip-btn';
-        saveBtn.textContent = 'Save';
+        saveBtn.className = 'bt';
+        saveBtn.textContent = 'SAVE';
         saveBtn.disabled = !hasActiveMatch;
         saveBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -4605,8 +4624,8 @@ export class DialogsController {
 
         const loadBtn = document.createElement('button');
         loadBtn.type = 'button';
-        loadBtn.className = 'comic-btn strip-btn';
-        loadBtn.textContent = 'Load';
+        loadBtn.className = `bt ${slot.occupied ? '' : 'lk'}`.trim();
+        loadBtn.textContent = 'LOAD';
         loadBtn.disabled = !slot.occupied;
         loadBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -4615,9 +4634,11 @@ export class DialogsController {
 
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
-        delBtn.className = 'comic-btn strip-btn danger-btn';
-        delBtn.textContent = '✕';
+        delBtn.className = `bt ib sl-del-btn ${slot.occupied ? '' : 'lk'}`.trim();
+        delBtn.innerHTML =
+          '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4"/></svg>';
         delBtn.title = 'Delete Save Slot';
+        delBtn.setAttribute('aria-label', 'Delete save slot');
         delBtn.disabled = !slot.occupied;
         delBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -4625,9 +4646,9 @@ export class DialogsController {
         });
 
         actions.append(saveBtn, loadBtn, delBtn);
-        row.append(info, actions);
-        this.saveSlotsList.appendChild(row);
-      }
+        row.append(num, thumb, info, actions);
+        this.saveSlotsList?.appendChild(row);
+      });
     }
 
     if (this.savesReplaySpeedGroup && playbackState) {
@@ -4635,17 +4656,22 @@ export class DialogsController {
       for (const btn of this.savesReplaySpeedGroup.querySelectorAll<HTMLElement>('[data-replay-speed]')) {
         const active = Number(btn.dataset.replaySpeed) === spd;
         btn.classList.toggle('active', active);
+        btn.classList.toggle('on', active);
         btn.setAttribute('aria-pressed', String(active));
       }
     }
 
     const exportReady = canExportReplay !== undefined ? Boolean(canExportReplay) : Boolean(hasActiveMatch);
 
+    const statusRowEl = this.savesReplayStatus?.closest('.saves-status-row');
+    const replayLoaded = Boolean(playbackState && (playbackState.totalTicks ?? 0) > 0);
+    statusRowEl?.classList.toggle('is-active', replayLoaded);
+
     if (this.savesReplayStatus) {
-      if (playbackState && (playbackState.totalTicks ?? 0) > 0) {
+      if (replayLoaded && playbackState) {
         const cur = formatClock(playbackState.elapsedSec || 0);
         const tot = formatClock(playbackState.totalSec || 0);
-        this.savesReplayStatus.textContent = `Loaded: ${cur} / ${tot} (${playbackState.speed || 1}×)`;
+        this.savesReplayStatus.textContent = `REPLAY LOADED · ${cur} / ${tot} (${playbackState.speed || 1}×)`;
       } else if (hasActiveMatch) {
         this.savesReplayStatus.textContent = 'Recording 20 Hz command stream — ready to export.';
       } else if (exportReady) {
@@ -4664,37 +4690,39 @@ export class DialogsController {
       const list = Array.isArray(replays) ? replays : [];
       if (list.length === 0) {
         const empty = document.createElement('div');
-        empty.style.fontSize = '10.5px';
-        empty.style.color = '#7b8fa8';
+        empty.className = 'saves-empty';
         empty.textContent = 'No saved .malfreplay archives yet.';
         this.replayArchiveList.appendChild(empty);
       } else {
         for (const rep of list) {
           const row = document.createElement('div');
-          row.className = 'setting-switch-row';
-          row.style.gap = '6px';
+          row.className = 'sl sl-replay';
+
+          const icon = document.createElement('span');
+          icon.className = 'sl-replay-icon';
+          icon.setAttribute('aria-hidden', 'true');
+          icon.innerHTML =
+            '<svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11v9h-11zM2.5 6.5h11M5.5 3.5v3M10.5 3.5v3M7 8.5l2.5 1.5L7 11.5z"/></svg>';
 
           const info = document.createElement('div');
-          info.style.flex = '1 1 auto';
-          info.style.minWidth = '0';
+          info.className = 'sl-meta';
           const lbl = document.createElement('div');
-          lbl.className = 'switch-label';
+          lbl.className = 'sl-title';
           lbl.textContent = String(rep.mapName || rep.replayId || 'Replay');
           const sub = document.createElement('div');
-          sub.style.fontSize = '10px';
-          sub.style.color = '#9fd4ff';
+          sub.className = 'sl-sub';
           const dur = formatClock((rep.totalTicks || 0) / 20);
           sub.textContent = `${dur} · ${rep.commandCount || 0} cmds`;
           info.append(lbl, sub);
 
           const actions = document.createElement('div');
-          actions.style.display = 'inline-flex';
-          actions.style.gap = '4px';
+          actions.className = 'sl-actions';
 
           const playBtn = document.createElement('button');
           playBtn.type = 'button';
-          playBtn.className = 'comic-btn strip-btn';
-          playBtn.textContent = 'Play';
+          playBtn.className = 'bt';
+          playBtn.innerHTML =
+            '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 3.5l7 4.5-7 4.5z"/></svg><span>PLAY</span>';
           playBtn.addEventListener('click', () => {
             this.onUiClick();
             this.onPlayStoredReplay(rep.replayId);
@@ -4702,15 +4730,17 @@ export class DialogsController {
 
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
-          delBtn.className = 'comic-btn strip-btn danger-btn';
-          delBtn.textContent = '✕';
+          delBtn.className = 'bt ib sl-del-btn';
+          delBtn.innerHTML =
+            '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4"/></svg>';
+          delBtn.setAttribute('aria-label', 'Delete replay archive');
           delBtn.addEventListener('click', () => {
             this.onUiClick();
             this.onDeleteStoredReplay(rep.replayId);
           });
 
           actions.append(playBtn, delBtn);
-          row.append(info, actions);
+          row.append(icon, info, actions);
           this.replayArchiveList.appendChild(row);
         }
       }
