@@ -359,8 +359,10 @@ export interface MapAuditReport {
   scenicScenesCount: number;
   /** Scene sites of objective kits (with a `rule`). */
   ruleScenesCount: number;
-  /** Distinct scenic kits used on this map. The #55 table wants 10 to 14. */
+  /** Distinct scenic kits used on this map, the small start-view kit left out. The #55 table wants 10 to 14. */
   scenicKitsCount: number;
+  /** Scenic kits with `maxCount` 1 that placed more than one site (#55 review). Must be 0. */
+  capOneKitsOverCap: number;
   /** Distinct objective kits used on this map. */
   objectiveKitsCount: number;
   /** Objective sites (with a `rule`) that framed no props at all. Held at the preset baseline. */
@@ -1820,6 +1822,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     scenicSites.filter((s) => !getSceneKitById(s.kitId)?.startViewOnly).map((s) => s.kitId)
   ).size;
   const objectiveKitsCount = new Set(sceneSites.filter((s) => s.rule).map((s) => s.kitId)).size;
+  const sitesByKitId = new Map<string, number>();
+  for (const s of scenicSites) sitesByKitId.set(s.kitId, (sitesByKitId.get(s.kitId) ?? 0) + 1);
+  let capOneKitsOverCap = 0;
+  for (const [kitId, n] of sitesByKitId) if (getSceneKitById(kitId)?.maxCount === 1 && n > 1) capOneKitsOverCap++;
   const scenesByState: Record<string, number> = {};
   for (const site of sceneSites) scenesByState[site.state] = (scenesByState[site.state] || 0) + 1;
   const objectiveSitesWithoutProps = sceneSites.filter((s) => s.rule && s.propIds.length === 0).length;
@@ -2348,6 +2354,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     scenicScenesCount,
     ruleScenesCount,
     scenicKitsCount,
+    capOneKitsOverCap,
     objectiveKitsCount,
     objectiveSitesWithoutProps,
     nonTapPowerLinks,
