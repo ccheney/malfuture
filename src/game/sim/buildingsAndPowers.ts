@@ -3,7 +3,15 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
-import { REPAIR_CONFIG, BUILDINGS, POWERS, YARD_TIERS, LAUNCHPAD_CONFIG } from '../config.js';
+import {
+  REPAIR_CONFIG,
+  BUILDINGS,
+  POWERS,
+  YARD_TIERS,
+  LAUNCHPAD_CONFIG,
+  getDefName,
+  getYardTierName,
+} from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
 import type { SimOrbitalSat, SimRepairDrone, Simulation } from '../simulation.js';
 
@@ -188,7 +196,8 @@ export const buildingsAndPowersMethods = {
         });
       }
       this.pushAudioEvent('emp_shockwave', { x: gx, z: gz, team, big: true });
-      this.pushAlert('power', 'EMP SHOCKWAVE DEPLOYED!', gx, gz, team);
+      const empName = getDefName(POWERS.emp_shockwave, this._getTeamFactionId(team)).toUpperCase();
+      this.pushAlert('power', `${empName} DEPLOYED!`, gx, gz, team);
       return true;
     }
 
@@ -242,7 +251,8 @@ export const buildingsAndPowersMethods = {
         maxLife: 0.35,
       });
       this.pushAudioEvent('catalyst_strike', { x: gx, z: gz, team });
-      this.pushAlert('power', 'CATALYST STRIKE INBOUND!', gx, gz, team);
+      const catName = getDefName(POWERS.catalyst_strike, this._getTeamFactionId(team)).toUpperCase();
+      this.pushAlert('power', `${catName} INBOUND!`, gx, gz, team);
       this.createCrater(gx, gz, 6.0, 1.55);
       this._damageNearbyProps(gx, gz, radius + 1.5, baseDmg * 1.15, launcher);
       this._damageGroundTrafficInRadius(gx, gz, radius + 2.0, baseDmg);
@@ -819,7 +829,8 @@ export const buildingsAndPowersMethods = {
           if (b.team === (this.localTeam ?? 0)) {
             if (b.type === 'superweapon' && !ts?.lowPower && (ts?.powerCooldowns?.catalyst_strike || 0) <= 0) {
               this._prevLocalSuperweaponReady = true;
-              this.pushAlertPing('superweapon', b.x, b.z, 'CATALYST STRIKE READY', 'superweapon_ready');
+              const catName = getDefName(POWERS.catalyst_strike, bFaction).toUpperCase();
+              this.pushAlertPing('superweapon', b.x, b.z, `${catName} READY`, 'superweapon_ready');
             } else {
               this._emitAudioEvent({
                 kind: 'announce',
@@ -886,8 +897,9 @@ export const buildingsAndPowersMethods = {
             wz: b.z,
           });
           if (b.team === (this.localTeam ?? 0)) {
+            const tierTitle = getYardTierName(nextTier, bFaction);
             this.popups.push({
-              text: `${(tierDef?.name || `TIER ${nextTier}`).toUpperCase()} ONLINE (${tierDef?.popCap || 32} POP)!`,
+              text: `${tierTitle.toUpperCase()} ONLINE (${tierDef?.popCap || 32} POP)!`,
               x: b.x,
               y: b.y + 3.6,
               z: b.z,
@@ -896,13 +908,7 @@ export const buildingsAndPowersMethods = {
               life: 2.0,
               maxLife: 2.0,
             });
-            this.pushAlert(
-              'ready',
-              `${tierDef?.name || `HQ Tier ${nextTier}`} complete — Pop Cap ${tierDef?.popCap}`,
-              b.x,
-              b.z,
-              b.team
-            );
+            this.pushAlert('ready', `${tierTitle} complete — Pop Cap ${tierDef?.popCap}`, b.x, b.z, b.team);
             this._emitAudioEvent({
               kind: 'announce',
               cue: 'construction_complete',

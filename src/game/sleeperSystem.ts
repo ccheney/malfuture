@@ -10,6 +10,7 @@
  */
 
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { BUILDINGS, getDefName, getDefShort } from './config.js';
 import { TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
 import type { BuildingState, SimulationLike, TeamState, UnitState } from './types.js';
 
@@ -576,9 +577,12 @@ export class SleeperSystem {
         life: 0.55,
         maxLife: 0.55,
       });
-      this._emitPopup('SLEEPER AMBUSH SPRUNG!', s.x, s.z, s.team, '#38e8ff');
+      const sFac = sim.teams?.[s.team]?.faction || 'ironbloom';
+      const sShort = getDefShort(BUILDINGS.sleeper, sFac).toUpperCase();
+      const sName = getDefName(BUILDINGS.sleeper, sFac).toUpperCase();
+      this._emitPopup(`${sShort} SPRUNG!`, s.x, s.z, s.team, '#38e8ff');
       this._emitAudio('sleeper_sprung', { x: s.x, z: s.z, team: s.team, sleeperId: s.id });
-      sim.pushAlertPing?.('ambush', s.x, s.z, 'SLEEPER AMBUSH DETONATED', 'sleeper_sprung');
+      sim.pushAlertPing?.('ambush', s.x, s.z, `${sName} DETONATED`, 'sleeper_sprung');
     }
 
     return { ok: true, sleeper: s, hitCount, totalDamage };
