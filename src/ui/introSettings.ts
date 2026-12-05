@@ -1,7 +1,8 @@
 /**
- * Match Intro Settings, Reduced-Motion & Replay/Reconnect/Save Guards (`src/game/introSettings.ts`).
+ * Match Intro Settings, Reduced-Motion & Replay/Reconnect/Save Guards (`src/ui/introSettings.ts`).
  *
- * Pure, SSR/Node-safe module managing:
+ * UI-layer module (not pure): it reads `localStorage`, `matchMedia` and the wall clock, so it lives under
+ * `src/ui/` and nothing on the simulation path may import it. It stays Node-safe for tests. It manages:
  *   1. `matchIntroMode`: `'always' | 'first_visit' | 'never'` (default `'first_visit'`), tracking visited map IDs
  *   2. `resetCameraAtStart`: boolean (default `false`; preserves saved camera zoom when off)
  *   3. `savedCameraHeight`: optional persisted camera zoom height
@@ -240,15 +241,16 @@ export function shouldPlayMatchIntro(opts: ShouldPlayMatchIntroOptions = {}): In
   if (opts.isLoadedSave) return { play: false, reason: 'loaded_save' };
   if (opts.startPaused) return { play: false, reason: 'start_paused' };
 
-  const reduced = opts.reducedMotion !== undefined ? Boolean(opts.reducedMotion) : prefersReducedMotion();
-  if (reduced) return { play: false, reason: 'reduced_motion' };
-
+  // The mode decides whether an intro is due at all; reduced motion only changes how a due intro is shown.
   const mode = normalizeMatchIntroMode(opts.settings?.matchIntroMode);
   if (mode === 'never') return { play: false, reason: 'setting_never' };
 
   if (mode === 'first_visit' && hasVisitedMap(opts.mapId, opts.settings)) {
     return { play: false, reason: 'already_visited' };
   }
+
+  const reduced = opts.reducedMotion !== undefined ? Boolean(opts.reducedMotion) : prefersReducedMotion();
+  if (reduced) return { play: false, reason: 'reduced_motion' };
 
   return { play: true, reason: 'play' };
 }
@@ -279,6 +281,17 @@ export function resolveMatchCameraPose(
     height: resolvedHeight,
     yaw: defaultPose.yaw,
   };
+}
+
+/**
+ * Zoom tracker step: a saved zoom only follows a change the player made after the baseline was taken.
+ * `baseline === null` means a scripted move (intro, tour) just ended, so this frame only re-baselines.
+ * Returns the height to save, or null when nothing should be saved.
+ */
+export function nextTrackedZoomHeight(baseline: number | null, goalHeight: number, epsilon = 0.25): number | null {
+  if (!Number.isFinite(goalHeight)) return null;
+  if (baseline === null || !Number.isFinite(baseline)) return null;
+  return Math.abs(goalHeight - baseline) > epsilon ? goalHeight : null;
 }
 
 function getNowMs(): number {
@@ -397,6 +410,14 @@ export interface AdvanceHeldSimulationResult {
 }
 
 /**
+ * The one predicate the frame loop uses to hold the simulation clock (single-player intro, multiplayer
+ * agreed-start hold). While it is true no simulation step runs, for host, guest and offline alike.
+ */
+export function isSimClockHeld(introSession: Pick<MatchIntroSession, 'simClockHeld'> | null | undefined): boolean {
+  return Boolean(introSession?.simClockHeld);
+}
+
+/**
  * Advances simulation at fixed `simDt` unless `introSession.simClockHeld` is active,
  * holding single-player tick 0 until intro completion/skip so AI gets zero head start.
  */
@@ -409,7 +430,7 @@ export function advanceHeldSimulation(
   simSpeed = 1,
   onTickStepped?: () => void
 ): AdvanceHeldSimulationResult {
-  if (introSession.simClockHeld) {
+  if (isSimClockHeld(introSession)) {
     return { steppedTicks: 0, accumulator: 0 };
   }
   let nextAcc = accumulator + rawDt * simSpeed;

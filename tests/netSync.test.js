@@ -16,7 +16,7 @@ import {
 import { CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
-import { MatchIntroSession, advanceHeldSimulation } from '../src/game/introSettings.js';
+import { MatchIntroSession, advanceHeldSimulation } from '../src/ui/introSettings.js';
 import { ReplayManager } from '../src/game/replayManager.js';
 import { Simulation } from '../src/game/simulation.js';
 

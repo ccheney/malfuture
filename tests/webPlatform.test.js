@@ -83,7 +83,7 @@ import {
   resolveMatchCameraPose,
   saveIntroSettings,
   shouldPlayMatchIntro,
-} from '../src/game/introSettings.js';
+} from '../src/ui/introSettings.js';
 
 function createEventTargetMock(extra = {}) {
   const listeners = new Map();

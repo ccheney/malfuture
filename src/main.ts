@@ -25,6 +25,14 @@ import {
   type CameraPath,
   type CameraPose,
 } from './engine/cameraPath.js';
+import {
+  INTRO_STINGER_SKIP_FADE_SEC,
+  INTRO_WAVE_PRE_FRONT,
+  MATCH_INTRO_DURATION_SEC,
+  introDayGradeAt,
+  introWaveAt,
+  packIntroWavePath,
+} from './engine/introTimeline.js';
 import { createModelLibrary } from './assets/models.js';
 import { SIM_DT, FACTIONS, MAPS, BUILDINGS, UNITS, RESEARCH, POWERS, getDefName } from './game/config.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
@@ -55,7 +63,7 @@ import {
 } from './ui/dialogs.js';
 import { BootSplashController } from './ui/bootSplash.js';
 import { HoloCommsController } from './ui/holoComms.js';
-import { createMatchIntroOverlay } from './ui/matchIntro.js';
+import { createMatchIntroOverlay, installMatchIntroSkipGuard } from './ui/matchIntro.js';
 import { installSafariHintGuard, installAnchoredContainerQueries } from './ui/popoverHelpers.js';
 import {
   NetSession,
@@ -95,7 +103,9 @@ import {
   DEFAULT_RESET_CAMERA_AT_START,
   MatchIntroSession,
   advanceHeldSimulation,
+  isSimClockHeld,
   loadIntroSettings,
+  nextTrackedZoomHeight,
   markMapVisited,
   normalizeMatchIntroMode,
   prefersReducedMotion,
@@ -104,7 +114,7 @@ import {
   shouldPlayMatchIntro,
   type IntroCameraPose,
   type MatchIntroMode,
-} from './game/introSettings.js';
+} from './ui/introSettings.js';
 
 interface MainSettings extends DialogsSettingsState {
   masterVol: number;
@@ -197,13 +207,9 @@ interface MatchOpts {
   isNetClient?: boolean;
   isMultiplayer?: boolean;
   isReplay?: boolean;
-  isReconnect?: boolean;
-  isLoadedSave?: boolean;
-  skipIntro?: boolean;
   matchIntroMode?: 'always' | 'first_visit' | 'never';
   resetCameraAtStart?: boolean;
   savedZoom?: number;
-  holdSimulationDuringIntro?: boolean;
   onIntroStart?: (info: MatchIntroSnapshot) => void;
   onIntroTitleHit?: (info: MatchIntroSnapshot) => void;
   onIntroComplete?: (info: MatchIntroSnapshot) => void;
@@ -735,6 +741,8 @@ async function main(): Promise<void> {
   })();
   let lastPersistedCameraHeight = savedCameraHeight;
   let cameraHeightSaveAccum = 0;
+  // Goal height the zoom tracker last saw; null re-baselines on the next frame (intro end, tour end, match start)
+  let zoomTrackerBaseline: number | null = null;
 
   const saveSettings = () => {
     try {
@@ -834,13 +842,12 @@ async function main(): Promise<void> {
     themeMusic?: string;
     waveOriginX: number;
     waveOriginZ: number;
-    waveMaxDist: number;
+    wavePathLength: number;
     stingerTriggered: boolean;
     titleTriggered: boolean;
     ambientOpened: boolean;
     letterboxRetracted: boolean;
     reducedMotion: boolean;
-    holdSimulation: boolean;
     canSkip: boolean;
     onStart?: (info: MatchIntroSnapshot) => void;
     onTitleHit?: (info: MatchIntroSnapshot) => void;
@@ -848,6 +855,12 @@ async function main(): Promise<void> {
     onSkip?: (info: MatchIntroSnapshot) => void;
   }
   let activeIntro: ActiveMatchIntroState | null = null;
+  let deferredIntroToast: (() => void) | null = null;
+  const flushDeferredIntroToast = () => {
+    const show = deferredIntroToast;
+    deferredIntroToast = null;
+    show?.();
+  };
   let externalIntroHooks: MatchIntroHooks | null = null;
   const introOverlay: MatchIntroOverlayAdapter = createMatchIntroOverlay(document.getElementById('app'));
 
@@ -1009,8 +1022,16 @@ async function main(): Promise<void> {
     } else if (introTargetPose) {
       applyIntroTargetPose(introTargetPose);
     }
+    // The frame that ends the intro is never recorded as a player zoom
+    zoomTrackerBaseline = null;
     renderer?.clearIntroPowerWave?.();
-    (music as unknown as { stopIntroStinger?: () => void })?.stopIntroStinger?.();
+    // Same frame as the skip: back to the map's own time of day
+    renderer?.setIntroDayGrade?.(0);
+    if (skipped) {
+      // A skip cuts the stinger with a short fade; a natural ending lets its tail ring out under the ambient track
+      music.stopIntroStinger({ fadeSec: INTRO_STINGER_SKIP_FADE_SEC });
+    }
+    flushDeferredIntroToast();
     if (skipped) {
       introOverlay.skipImmediate();
     } else {
@@ -1021,8 +1042,7 @@ async function main(): Promise<void> {
     document.body?.classList?.remove('intro-active');
     if (intro && !intro.ambientOpened) {
       intro.ambientOpened = true;
-      music.setContext({
-        mode: 'ambient',
+      music.openIntroAmbient({
         mapId: intro.mapId,
         factionId: intro.factionId,
         mapSeed: intro.mapSeed,
@@ -1060,6 +1080,22 @@ async function main(): Promise<void> {
   };
 
   const completeMatchIntro = (isSkip: boolean): boolean => finishMatchIntro(isSkip);
+
+  /** Drop any intro state without hand-over hooks (new match, loaded save). */
+  const resetMatchIntro = () => {
+    activeIntro = null;
+    cameraGlide = null;
+    cameraTourPath = null;
+    introArmed = false;
+    deferredIntroToast = null;
+    zoomTrackerBaseline = null;
+    introOverlay.reset();
+    renderer?.clearIntroPowerWave?.();
+    renderer?.setIntroDayGrade?.(0);
+    music.stopIntroStinger({ fadeSec: 0 });
+    document.body?.classList?.remove('is-match-intro');
+    document.body?.classList?.remove('intro-active');
+  };
 
   const skipMatchIntro = (): boolean => finishMatchIntro(true);
   let cinematicReturnCam: { x: number; z: number; height: number } | null = null;
@@ -1353,7 +1389,13 @@ async function main(): Promise<void> {
   };
 
   const cancelCameraGlide = () => {
-    cameraTourPath = null;
+    if (cameraTourPath) {
+      // A cancelled tour still ends on the pose it started from (its last keyframe), not mid-path
+      const tourKeys = cameraTourPath.path.keyframes;
+      const returnKey = tourKeys[tourKeys.length - 1];
+      cameraTourPath = null;
+      if (returnKey) applyCameraPathPose(camera, returnKey);
+    }
     if (activeIntro) {
       skipMatchIntro();
       return;
@@ -2055,14 +2097,7 @@ async function main(): Promise<void> {
       pitchDeg: CAMERA_DEFAULTS.pitchDeg,
     };
 
-    activeIntro = null;
-    cameraGlide = null;
-    introArmed = false;
-    introOverlay.reset();
-    renderer?.clearIntroPowerWave?.();
-    (music as unknown as { stopIntroStinger?: () => void })?.stopIntroStinger?.();
-    document.body?.classList?.remove('is-match-intro');
-    document.body?.classList?.remove('intro-active');
+    resetMatchIntro();
 
     const introSettingsState = loadIntroSettings();
     const activeIntroMode = opts.matchIntroMode ?? settings.matchIntroMode;
@@ -2073,19 +2108,12 @@ async function main(): Promise<void> {
         visitedMapIds: introSettingsState.visitedMapIds,
       },
       isReplay: Boolean(opts.isReplay),
-      isReconnect: Boolean(opts.isReconnect),
-      isLoadedSave: Boolean(opts.isLoadedSave),
       startPaused: Boolean(opts.startPaused),
       reducedMotion: prefersReducedMotion(),
     });
-    const shouldPlayIntro = introDecision.play && !opts.skipIntro;
-    const isReducedMotionIntro =
-      !opts.skipIntro &&
-      !opts.startPaused &&
-      !opts.isReplay &&
-      !opts.isReconnect &&
-      !opts.isLoadedSave &&
-      introDecision.reason === 'reduced_motion';
+    // Loaded saves go through restoreSavedPayload (no intro); a P2P transport reconnect never restarts the match.
+    const shouldPlayIntro = introDecision.play;
+    const isReducedMotionIntro = introDecision.reason === 'reduced_motion';
 
     const mapDisplayName = mapGeo.name || MAPS[mapId]?.name || (mapId === 'procedural' ? 'Procedural Sector' : mapId);
     const themeLine = mapGeo.mapTheme?.brief || MAPS[mapId]?.subtitle || 'ORBITAL SECTOR DEPLOYMENT';
@@ -2097,8 +2125,6 @@ async function main(): Promise<void> {
         playIntro: true,
         isMultiplayer: Boolean(opts.isMultiplayer),
         isReplay: Boolean(opts.isReplay),
-        isReconnect: Boolean(opts.isReconnect),
-        isLoadedSave: Boolean(opts.isLoadedSave),
       });
       const enemySpawns: Array<{ x: number; z: number }> = [];
       const allSpawns = Array.isArray(mapGeo.spawns) ? mapGeo.spawns : [];
@@ -2112,18 +2138,24 @@ async function main(): Promise<void> {
       const introPath = buildMatchIntroPath(mapGeo.worldGraph, { x: startX, z: startZ }, defaultPose, {
         landmark,
         enemySpawns,
-        durationSec: 10.0,
+        durationSec: MATCH_INTRO_DURATION_SEC,
+        aspect: camera.aspect,
+        yawRad: camera.yaw,
       });
 
       const startPose = sampleCameraPath(introPath, 0);
       const waveOrigin = introPath.waypoints[0] || [startPose.x, startPose.z];
-      const waveMaxDist = Math.max(96, Math.hypot(defaultPose.x - waveOrigin[0], defaultPose.z - waveOrigin[1]) + 72);
+      const packedWavePath = packIntroWavePath(introPath.wavePath);
+      renderer?.setIntroWavePath?.(packedWavePath.data);
+      // A day start is graded dark from the first frame (render only; the sim's time of day is untouched)
+      renderer?.setIntroDayGrade?.(introDayGradeAt(0, true));
+      music.preloadIntroStinger(mapId);
       applyCameraPathPose(camera, startPose);
       introOverlay.setCurtainOpacity(1.0);
       introOverlay.showLetterbox();
       document.body?.classList?.add('is-match-intro');
       document.body?.classList?.add('intro-active');
-      renderer?.setIntroPowerWave?.(waveOrigin[0], waveOrigin[1], -30, 1.0);
+      renderer?.setIntroPowerWave?.(waveOrigin[0], waveOrigin[1], INTRO_WAVE_PRE_FRONT, 1.0);
       renderer?.warmUpMatch?.(
         sim as unknown as RenderSimulationLike,
         camera as unknown as RenderCameraLike,
@@ -2144,13 +2176,15 @@ async function main(): Promise<void> {
         themeMusic: map?.mapTheme?.music,
         waveOriginX: waveOrigin[0],
         waveOriginZ: waveOrigin[1],
-        waveMaxDist,
+        wavePathLength:
+          packedWavePath.count > 0
+            ? packedWavePath.length
+            : Math.max(96, Math.hypot(defaultPose.x - waveOrigin[0], defaultPose.z - waveOrigin[1]) + 72),
         stingerTriggered: false,
         titleTriggered: false,
         ambientOpened: false,
         letterboxRetracted: false,
         reducedMotion: false,
-        holdSimulation: Boolean(opts.holdSimulationDuringIntro),
         canSkip: false,
         onStart: opts.onIntroStart,
         onTitleHit: opts.onIntroTitleHit,
@@ -2170,8 +2204,6 @@ async function main(): Promise<void> {
         playIntro: false,
         isMultiplayer: Boolean(opts.isMultiplayer),
         isReplay: Boolean(opts.isReplay),
-        isReconnect: Boolean(opts.isReconnect),
-        isLoadedSave: Boolean(opts.isLoadedSave),
       });
       applyIntroTargetPose(targetPose);
       applyCameraPathPose(camera, defaultPose);
@@ -2206,8 +2238,6 @@ async function main(): Promise<void> {
         playIntro: false,
         isMultiplayer: Boolean(opts.isMultiplayer),
         isReplay: Boolean(opts.isReplay),
-        isReconnect: Boolean(opts.isReconnect),
-        isLoadedSave: Boolean(opts.isLoadedSave),
       });
       applyIntroTargetPose(targetPose);
       applyCameraPathPose(camera, defaultPose);
@@ -2254,7 +2284,7 @@ async function main(): Promise<void> {
         if ((mapGeo.streetTransformers?.length ?? 0) > 0) hazardTags.push('VOLTAIC XFORMERS');
         if ((mapGeo.collapsibleChokes?.length ?? 0) > 0) hazardTags.push('COLLAPSIBLE CHOKES');
         const callsigns = resolvePlayerCallsigns();
-        hudRef?.hudV2?.showSectorIntroToast?.({
+        const sectorToastInfo = {
           sectorName: mapGeo.name || MAPS[mapId]?.name || mapId,
           districtCount,
           bridgeCount,
@@ -2262,21 +2292,30 @@ async function main(): Promise<void> {
           edgePortalCount,
           hazardSummary: hazardTags.length > 0 ? hazardTags.join(' · ') : 'NOMINAL GRID',
           callsign: callsigns[resolvedLocalTeam] || null,
-        });
+        };
+        const showSectorToast = () => hudRef?.hudV2?.showSectorIntroToast?.(sectorToastInfo);
+        // Held until hand-over while the intro owns the screen (the toast stack is not under the letterbox)
+        if (activeIntro) deferredIntroToast = showSectorToast;
+        else showSectorToast();
         lastTickerRefreshSec = 0;
       }
     }
     syncWebMcp();
     syncWakeLockWanted();
     const introPadsMusic = Boolean(activeIntro && !activeIntro.ambientOpened);
-    music.setContext({
-      mode: opts.startPaused || introPadsMusic ? 'menu' : 'ambient',
+    const matchMusicContext = {
       mapId,
       factionId: resolvedPlayerFaction,
       mapSeed: map?.seed ?? mapSeed,
       themeMusic: map?.mapTheme?.music,
       immediate: Boolean(opts.immediateAudio),
-    });
+    };
+    if (introPadsMusic) {
+      // Stripped-back pad from the map's own beatless slot until the music opens at 7.5 s
+      music.startIntroPad(matchMusicContext);
+    } else {
+      music.setContext({ ...matchMusicContext, mode: opts.startPaused ? 'menu' : 'ambient' });
+    }
   };
 
   pushMatchHistoryGuard = () => {
@@ -2399,10 +2438,9 @@ async function main(): Promise<void> {
     lastReadyBuilding = sim.teams?.[0]?.readyBuilding || null;
     harvCycleIdx = 0;
 
+    resetMatchIntro();
     introSession.reset();
-    introArmed = false;
     introTargetPose = null;
-    document.body?.classList?.remove('intro-active');
     if (saved.camera) {
       const cx = Number.isFinite(saved.camera.x) ? saved.camera.x : camera.targetX;
       const cz = Number.isFinite(saved.camera.z) ? saved.camera.z : camera.targetZ;
@@ -3377,11 +3415,8 @@ async function main(): Promise<void> {
     }
   };
   netSession.onIntroStart = ({ startTick }: NetIntroStartPayload) => {
+    // Every peer's clock is held at the same tick, so the start needs no clock write from the wire
     accumulator = 0;
-    if (sim && sim.tick < startTick) {
-      sim.tick = startTick;
-      sim.time = startTick * SIM_DT;
-    }
     const wasPlaying = introSession.introPlaying || Boolean(activeIntro);
     introSession.applyNetIntroStart(startTick);
     if (wasPlaying) {
@@ -4162,6 +4197,16 @@ async function main(): Promise<void> {
     true
   );
 
+  // While the intro owns the screen the skipping input is stopped in the capture phase, so it never also
+  // pauses the match, presses a hidden HUD button or zooms the camera (#107).
+  installMatchIntroSkipGuard(window, {
+    isSwallowing: () => !dialogs.isAnyModalOpen() && isMatchIntroInputLocked(),
+    canSkip: () => Boolean(activeIntro?.canSkip || introArmed),
+    onSkip: () => {
+      skipMatchIntro();
+    },
+  });
+
   const interruptGlideOnUserInput = () => {
     if (dialogs.isAnyModalOpen()) return;
     if (activeIntro || introSession.introPlaying) {
@@ -4176,7 +4221,6 @@ async function main(): Promise<void> {
   };
   window.addEventListener('pointerdown', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('mousedown', interruptGlideOnUserInput, { capture: true, passive: true });
-  window.addEventListener('click', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('wheel', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('keydown', interruptGlideOnUserInput, { capture: true, passive: true });
 
@@ -5106,23 +5150,20 @@ async function main(): Promise<void> {
       const curtainOpacity = tSec < 1.0 ? 1.0 - clamp(tSec / 1.0, 0, 1) : 0;
       introOverlay.setCurtainOpacity(curtainOpacity);
 
-      // 0..6.5s: render-only power-up wave along the intro highway path (far -> near)
-      if (tSec < 1.0) {
-        renderer?.setIntroPowerWave?.(activeIntro.waveOriginX, activeIntro.waveOriginZ, -30, 1.0);
-      } else if (tSec <= 6.5) {
-        const waveT = clamp((tSec - 1.0) / 4.5, 0, 1);
-        const waveEase = waveT * waveT * (3 - 2 * waveT);
-        const waveDist = activeIntro.waveMaxDist * waveEase;
-        const waveWeight = tSec <= 5.5 ? 1.0 : 1.0 - clamp((tSec - 5.5) / 1.0, 0, 1);
-        renderer?.setIntroPowerWave?.(activeIntro.waveOriginX, activeIntro.waveOriginZ, waveDist, waveWeight);
+      // 1..4s: render-only power-up wave travelling far -> near along the road the camera follows
+      const wave = introWaveAt(tSec, activeIntro.wavePathLength);
+      if (wave.weight > 0) {
+        renderer?.setIntroPowerWave?.(activeIntro.waveOriginX, activeIntro.waveOriginZ, wave.front, wave.weight);
       } else {
         renderer?.clearIntroPowerWave?.();
       }
+      // Day-start grade: dark while the wave runs, released to the map's own time of day by hand-over
+      renderer?.setIntroDayGrade?.(introDayGradeAt(tSec, true));
 
       // 4.0s: decoration landmark pass + title card + intro stinger hit
       if (tSec >= 4.0 && !activeIntro.stingerTriggered) {
         activeIntro.stingerTriggered = true;
-        (music as unknown as { playIntroStinger?: (id: string) => void })?.playIntroStinger?.(activeIntro.mapId);
+        music.playIntroStinger(activeIntro.mapId);
       }
       if (tSec >= 4.0 && !activeIntro.titleTriggered) {
         activeIntro.titleTriggered = true;
@@ -5139,8 +5180,7 @@ async function main(): Promise<void> {
       // 7.5s: settle on default Yard pose + open ambient music
       if (tSec >= 7.5 && !activeIntro.ambientOpened) {
         activeIntro.ambientOpened = true;
-        music.setContext({
-          mode: 'ambient',
+        music.openIntroAmbient({
           mapId: activeIntro.mapId,
           factionId: activeIntro.factionId,
           mapSeed: activeIntro.mapSeed,
@@ -5153,6 +5193,7 @@ async function main(): Promise<void> {
         activeIntro.letterboxRetracted = true;
         introOverlay.retractLetterboxAndShowHud();
         document.body?.classList?.remove('is-match-intro');
+        flushDeferredIntroToast();
       }
 
       if (tSec >= activeIntro.duration) {
@@ -5187,10 +5228,21 @@ async function main(): Promise<void> {
       }
     }
     camera.update(rawDt);
-    if (!introSession.introPlaying && !cameraGlide && !activeCin && dialogs.hasActiveMatch && !uiState.paused) {
+    const zoomTrackerIdle =
+      introSession.introPlaying ||
+      Boolean(activeIntro) ||
+      Boolean(cameraTourPath) ||
+      Boolean(cameraGlide) ||
+      Boolean(activeCin);
+    if (zoomTrackerIdle || !dialogs.hasActiveMatch) {
+      // Scripted camera moves (intro, tour, glide, cinematic) are never a player zoom
+      zoomTrackerBaseline = null;
+    } else if (!uiState.paused) {
       const clampedGoalH = clamp(camera.goalHeight, camera.minHeight, camera.maxHeight);
-      if (Math.abs(clampedGoalH - savedCameraHeight) > 0.25) {
-        savedCameraHeight = clampedGoalH;
+      const trackedChange = nextTrackedZoomHeight(zoomTrackerBaseline, clampedGoalH);
+      zoomTrackerBaseline = clampedGoalH;
+      if (trackedChange !== null) {
+        savedCameraHeight = trackedChange;
       }
       if (Math.abs(savedCameraHeight - lastPersistedCameraHeight) > 0.25) {
         cameraHeightSaveAccum += rawDt;
@@ -5230,7 +5282,7 @@ async function main(): Promise<void> {
           dispatchAudioCues();
         }
         syncReplayBarUi();
-      } else if (introSession.simClockHeld || activeIntro?.holdSimulation) {
+      } else if (isSimClockHeld(introSession)) {
         accumulator = 0;
       } else if (netSession.isGuest()) {
         sim.stepNetClient?.(rawDt);

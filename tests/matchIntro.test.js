@@ -25,7 +25,7 @@ import {
   MatchIntroSession,
   resolveMatchCameraPose,
   shouldPlayMatchIntro,
-} from '../src/game/introSettings.js';
+} from '../src/ui/introSettings.js';
 import { createMatchIntroOverlay } from '../src/ui/matchIntro.js';
 import { NetSession, SUPPORTED_COMMAND_LIST } from '../src/net/netSync.js';
 
@@ -534,12 +534,11 @@ test('Phase 6 Acceptance [3/5]: Time from skip input to camera & HUD control < 1
 
   // 3. Verify main.ts wires immediate skip listeners & intro suppression guards
   const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
-  for (const evName of ['pointerdown', 'mousedown', 'click', 'wheel', 'keydown']) {
-    assert.ok(
-      mainSrc.includes(`window.addEventListener('${evName}', interruptGlideOnUserInput`),
-      `src/main.ts must bind ${evName} for instant intro skip`
-    );
-  }
+  // The guard itself is driven with real events in tests/phase6Review.test.js
+  assert.ok(
+    mainSrc.includes('installMatchIntroSkipGuard(window'),
+    'src/main.ts must install the capture-phase intro skip guard on window'
+  );
   assert.equal(
     shouldPlayMatchIntro({
       mapId: 'rustbasin',
