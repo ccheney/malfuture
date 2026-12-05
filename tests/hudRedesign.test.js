@@ -300,3 +300,33 @@ test('hotkey filter matches keys typed without spaces (#140)', async () => {
   assert.equal(chitin.length, MANUAL_HOTKEYS.length);
   assert.ok(!chitin.some((e) => /Hold Esc/.test(e.desc)), 'no instruction text');
 });
+
+test('tech tree: done research is its own state and the legend lists every state the graph shows (#139)', async () => {
+  const { TECH_NODE_STATUSES, getTechNodeStatus } = await import('../src/ui/dialogs.js');
+  const base = { prereqsMet: true, owned: false, placing: false, queued: false, researchDone: false };
+  const produced = new Set([
+    getTechNodeStatus({ ...base, kind: 'building', owned: true }).status,
+    getTechNodeStatus({ ...base, kind: 'building', placing: true }).status,
+    getTechNodeStatus({ ...base, kind: 'building', queued: true }).status,
+    getTechNodeStatus({ ...base, kind: 'building' }).status,
+    getTechNodeStatus({ ...base, kind: 'building', prereqsMet: false }).status,
+    getTechNodeStatus({ ...base, kind: 'research', researchDone: true }).status,
+    getTechNodeStatus({ ...base, kind: 'research', queued: true }).status,
+    getTechNodeStatus({ ...base, kind: 'power' }).status,
+  ]);
+  assert.deepEqual([...produced].sort(), [...TECH_NODE_STATUSES].sort());
+  assert.equal(getTechNodeStatus({ ...base, kind: 'research', researchDone: true }).status, 'done');
+  const html = read('index.html');
+  const legend = html.slice(
+    html.indexOf('class="tech-legend"'),
+    html.indexOf('</div>', html.indexOf('class="tech-legend"'))
+  );
+  const pills = [...legend.matchAll(/class="ch tech-pill ([a-z-]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(pills, [...TECH_NODE_STATUSES]);
+  const css = read('styles', 'hud', 'techTree.css');
+  for (const st of TECH_NODE_STATUSES) {
+    for (const sel of [`.tech-pill.${st}`, `.tech-graph-node.${st}`, `.tech-node-badge.${st}`]) {
+      assert.ok(css.includes(`${sel} {`), `${sel} styled`);
+    }
+  }
+});

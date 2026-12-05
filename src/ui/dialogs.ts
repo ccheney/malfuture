@@ -235,6 +235,35 @@ export function isCommandMenuSurrenderShown(hasActiveMatch: boolean, canSurrende
   return Boolean(hasActiveMatch && canSurrender);
 }
 
+/** Every state a tech tree node can show, in legend order (#139). */
+export const TECH_NODE_STATUSES = ['owned', 'done', 'placing', 'active-q', 'available', 'locked'] as const;
+export type TechNodeStatus = (typeof TECH_NODE_STATUSES)[number];
+
+/** A tech node's state and tag: owned structures, done research, placing, building, available, locked. */
+export function getTechNodeStatus(input: {
+  kind: string;
+  prereqsMet: boolean;
+  owned: boolean;
+  placing: boolean;
+  queued: boolean;
+  researchDone: boolean;
+}): { status: TechNodeStatus; label: string } {
+  if (input.kind === 'building') {
+    if (input.owned) return { status: 'owned', label: 'ONLINE' };
+    if (input.placing) return { status: 'placing', label: 'PLACING' };
+    if (input.queued) return { status: 'active-q', label: 'BUILDING' };
+    if (input.prereqsMet) return { status: 'available', label: 'BUILD' };
+    return { status: 'locked', label: 'LOCKED' };
+  }
+  if (input.kind === 'research') {
+    if (input.researchDone) return { status: 'done', label: 'DONE ✓' };
+    if (input.queued) return { status: 'active-q', label: 'RESEARCHING' };
+    if (input.prereqsMet) return { status: 'available', label: 'RESEARCH' };
+    return { status: 'locked', label: 'LOCKED' };
+  }
+  return input.prereqsMet ? { status: 'owned', label: 'UNLOCKED' } : { status: 'locked', label: 'LOCKED' };
+}
+
 export interface ManualHotkeyEntry {
   category: 'SELECT' | 'ORDERS' | 'CAMERA' | 'GROUPS' | 'SYSTEM';
   keys: readonly string[];
@@ -4454,39 +4483,14 @@ export class DialogsController {
       const prereq: string[] = def.prereq || [];
       const prereqsMet = prereq.every((p: string) => ownedBuildings.has(p) || isResearchDone(p));
 
-      let status = 'locked';
-      let statusLabel = 'LOCKED';
-      if (spec.kind === 'building') {
-        if (ownedBuildings.has(spec.id)) {
-          status = 'owned';
-          statusLabel = 'ONLINE';
-        } else if (team.readyBuilding === spec.id) {
-          status = 'placing';
-          statusLabel = 'PLACING';
-        } else if (queuedBuildings.has(spec.id)) {
-          status = 'active-q';
-          statusLabel = 'BUILDING';
-        } else if (prereqsMet) {
-          status = 'available';
-          statusLabel = 'BUILD';
-        }
-      } else if (spec.kind === 'research') {
-        if (isResearchDone(spec.id)) {
-          status = 'owned';
-          statusLabel = 'DONE ✓';
-        } else if (queuedResearch.has(spec.id)) {
-          status = 'active-q';
-          statusLabel = 'RESEARCHING';
-        } else if (prereqsMet) {
-          status = 'available';
-          statusLabel = 'RESEARCH';
-        }
-      } else {
-        if (prereqsMet) {
-          status = 'owned';
-          statusLabel = 'UNLOCKED';
-        }
-      }
+      const { status, label: statusLabel } = getTechNodeStatus({
+        kind: spec.kind,
+        prereqsMet,
+        owned: ownedBuildings.has(spec.id),
+        placing: team.readyBuilding === spec.id,
+        queued: spec.kind === 'research' ? queuedResearch.has(spec.id) : queuedBuildings.has(spec.id),
+        researchDone: spec.kind === 'research' && isResearchDone(spec.id),
+      });
 
       const info: TechGraphNode = {
         ...spec,
@@ -4551,8 +4555,8 @@ export class DialogsController {
 
         const path = document.createElementNS(SVG_NS, 'path');
         path.setAttribute('d', `M ${x0} ${y0} C ${x0 + dx} ${y0}, ${x1 - dx} ${y1}, ${x1} ${y1}`);
-        const parentDone = parent.status === 'owned';
-        const childDone = node.status === 'owned';
+        const parentDone = parent.status === 'owned' || parent.status === 'done';
+        const childDone = node.status === 'owned' || node.status === 'done';
         const cls =
           childDone && parentDone
             ? 'edge-owned'
@@ -4845,7 +4849,7 @@ export class DialogsController {
       let availCount = 0;
       let lockedCount = 0;
       for (const n of nodeMap.values()) {
-        if (n.status === 'owned') ownedCount++;
+        if (n.status === 'owned' || n.status === 'done') ownedCount++;
         else if (n.status === 'active-q' || n.status === 'placing') activeCount++;
         else if (n.status === 'available') availCount++;
         else lockedCount++;
