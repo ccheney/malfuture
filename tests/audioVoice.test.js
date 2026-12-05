@@ -13,8 +13,10 @@ import {
   AmbienceAudioEngine,
   SOUND_BED_URLS,
   AMBIENCE_ONESHOT_URLS,
+  AMBIENCE_LOOP_CROSSFADE_SEC,
   selectAmbienceSlotAssignments,
 } from '../src/engine/ambienceAudio.js';
+import { mp3DurationSeconds } from './helpers.js';
 import { MusicEngine } from '../src/engine/music.js';
 import { VoiceCommander, parseVoiceCommand, SPEECH_BIASING_PHRASES } from '../src/game/voiceCommander.js';
 import { HoloCommsController, FACTION_HOLO_PROFILES, getTransmissionMetaForCue } from '../src/ui/holoComms.js';
@@ -977,6 +979,25 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
     assert.ok(activeBeds.includes('neon_crowd'), 'Third nearest on-screen emitter (neon_crowd) must claim a slot');
     assert.ok(!activeBeds.includes('harbor'), 'Off-screen emitter must not displace closer on-screen emitters');
 
+    // What reaches the audio graph: a few frames of gliding later, each active slot's gain node is
+    // driven above zero, the nearest emitter louder than a farther one, and panned to its side.
+    for (let i = 0; i < 20; i++) {
+      ambience.update(0.05, { sim: { weather: { enabled: true, type: 'clear' } }, map, camera });
+    }
+    const graphSlot = (bed) => {
+      const snap = ambience.getSlotStates().find((s) => s.active && s.bedKind === bed);
+      assert.ok(snap, `${bed} holds a slot`);
+      return ambience._slots[snap.index];
+    };
+    const near = graphSlot('pipeline');
+    const far = graphSlot('neon_crowd');
+    assert.ok(near.gainNode.gain.value > 0.01, 'the nearest bed is audible in the graph');
+    assert.ok(near.gainNode.gain.value > far.gainNode.gain.value, 'a nearer emitter plays louder');
+    assert.ok(far.panner.pan.value > near.panner.pan.value, 'an emitter to the right pans further right');
+    for (const slot of ambience._slots) {
+      if (!slot.bedKind) assert.equal(slot.gainNode.gain.value, 0, 'an idle slot stays silent');
+    }
+
     // AudioEngine's 12-voice one-shot SFX cap must remain completely untouched
     assert.equal(audio.getAudioTelemetry().activeVoices, 0);
 
@@ -1210,25 +1231,27 @@ test('AmbienceAudioEngine one-shot scheduler is seed-deterministic, handles 404 
   }
 });
 
-test('ElevenLabs ambience beds & one-shots (#91): all 10 looping beds and 5 one-shots exist as non-empty MP3s', () => {
+test('ElevenLabs ambience beds & one-shots (#91): all 10 looping beds run 20 to 30 s and the 5 one-shots are short cues', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const bedEntries = Object.entries(SOUND_BED_URLS);
   const oneShotEntries = Object.entries(AMBIENCE_ONESHOT_URLS);
   assert.equal(bedEntries.length, 10, `Expected 10 ambience bed URLs, got ${bedEntries.length}`);
   assert.equal(oneShotEntries.length, 5, `Expected 5 ambience one-shot URLs, got ${oneShotEntries.length}`);
 
+  // Lengths read from the MPEG frames: #91 asks for 20 to 30 s beds; one-shots are short cues.
   for (const [id, url] of bedEntries) {
     const abs = path.join(rootDir, url.replace(/^\.\//, ''));
     assert.ok(fs.existsSync(abs), `Missing ElevenLabs ambience bed MP3 for ${id}: ${url}`);
-    const stat = fs.statSync(abs);
-    assert.ok(stat.size > 200_000, `Expected 22s loop bed ${url} > 200 KB, got ${stat.size} bytes`);
+    const seconds = mp3DurationSeconds(fs.readFileSync(abs));
+    assert.ok(seconds >= 20 && seconds <= 30, `Bed ${url} runs ${seconds.toFixed(2)} s, expected 20 to 30 s`);
+    assert.ok(seconds > 4 * AMBIENCE_LOOP_CROSSFADE_SEC, `Bed ${url} is long enough for the loop crossfade`);
   }
 
   for (const [id, url] of oneShotEntries) {
     const abs = path.join(rootDir, url.replace(/^\.\//, ''));
     assert.ok(fs.existsSync(abs), `Missing ElevenLabs ambience one-shot MP3 for ${id}: ${url}`);
-    const stat = fs.statSync(abs);
-    assert.ok(stat.size > 40_000, `Expected one-shot ${url} > 40 KB, got ${stat.size} bytes`);
+    const seconds = mp3DurationSeconds(fs.readFileSync(abs));
+    assert.ok(seconds >= 1.5 && seconds <= 5, `One-shot ${url} runs ${seconds.toFixed(2)} s, expected 1.5 to 5 s`);
   }
 });
 

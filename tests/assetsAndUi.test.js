@@ -71,7 +71,7 @@ import { Simulation } from '../src/game/simulation.js';
 import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
 import { LAUNCHPAD_STACK } from '../src/game/launchpadStack.js';
 import { VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
-import { assertAllFinite } from './helpers.js';
+import { assertAllFinite, mp3DurationSeconds } from './helpers.js';
 
 // 30 (Test #32). 75-Track OST Catalog (67 base + 8 Phase 4 Suno Theme Packs), 8 Discovery Stingers & Audio Asset Integrity
 test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 cataclysm), all 5 factions & 21 maps + theme packs mapped, and all 75 MP3s + 8 discovery stingers exist on disk', async () => {
@@ -113,38 +113,6 @@ test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 catacl
     assert.equal(SOUNDTRACK_CATALOG.tracks[slot.battle]?.mood, 'battle');
   }
   assert.equal(DISCOVERY_STINGERS.length, 8, `Expected 8 Tier-1 discovery stingers, got ${DISCOVERY_STINGERS.length}`);
-  /** Duration of an MPEG-1/2 Layer III file from its frame headers (skips an ID3v2 tag). */
-  function mp3DurationSeconds(buf) {
-    let o = 0;
-    if (buf.length > 10 && buf.toString('latin1', 0, 3) === 'ID3') {
-      o = 10 + ((buf[6] << 21) | (buf[7] << 14) | (buf[8] << 7) | buf[9]);
-    }
-    const BITRATES_V1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
-    const BITRATES_V2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
-    const RATES = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
-    let samples = 0;
-    let rate = 0;
-    while (o + 4 <= buf.length) {
-      if (buf[o] !== 0xff || (buf[o + 1] & 0xe0) !== 0xe0) {
-        o++;
-        continue;
-      }
-      const version = (buf[o + 1] >> 3) & 3;
-      const brIdx = buf[o + 2] >> 4;
-      const srIdx = (buf[o + 2] >> 2) & 3;
-      if (version === 1 || brIdx === 0 || brIdx === 15 || srIdx === 3 || ((buf[o + 1] >> 1) & 3) !== 1) {
-        o++;
-        continue;
-      }
-      rate = RATES[version][srIdx];
-      const kbps = (version === 3 ? BITRATES_V1 : BITRATES_V2)[brIdx];
-      const perFrame = version === 3 ? 1152 : 576;
-      const len = Math.floor(((perFrame / 8) * kbps * 1000) / rate) + ((buf[o + 2] >> 1) & 1);
-      samples += perFrame;
-      o += len;
-    }
-    return rate ? samples / rate : 0;
-  }
   for (const stinger of DISCOVERY_STINGERS) {
     const abs = path.join(rootDir, stinger.url.replace(/^\.\//, ''));
     assert.ok(fs.existsSync(abs), `Discovery stinger MP3 must exist on disk: ${stinger.url}`);
