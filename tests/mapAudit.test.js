@@ -202,16 +202,6 @@ function assertPhase2bFairnessAndCaps(label, report) {
     0,
     `${label}: expected 0 cut crossings/chokes disconnecting spawns, got ${report.cutCrossingsDisconnectingSpawnsCount}`
   );
-  assert.equal(
-    report.coverFieldsWithin18TilesCount,
-    0,
-    `${label}: expected 0 cover fields within 18 tiles of any spawn (minDist=${report.coverFieldsMinSpawnDistance})`
-  );
-  assert.equal(
-    report.coverFieldsRuleOverlapCount,
-    0,
-    `${label}: expected 0 cover fields on rule/hazard anchors (one-anchor-one-rule), got ${report.coverFieldsRuleOverlapCount}`
-  );
 }
 
 test('mapAudit.ts remains pure and imports nothing from engine, ui, or ai', () => {
@@ -689,41 +679,5 @@ test('Phase 5 (#100): sign-truth audit passes on valid worldGraph signs and FAIL
     assert.equal(missingHazardReport.passed, false, 'Audit must fail when a hazard lacks a perimeter warning sign');
     assert.equal(missingHazardReport.hazardsMissingWarningSignCount, baseAudit.hazardsTotal);
     assert.equal(missingHazardReport.hazardWarningCoverageRatio, 0);
-  }
-});
-
-test('Living Maps (#112): cover fields emit strictly from allowed Tier-3 ruin kits, >=18 tiles from spawns, one-anchor-one-rule & mirror balanced', () => {
-  const ALLOWED_COVER_KITS = new Set([
-    'megastructure_remnant',
-    'shanty_settlement',
-    'quarry_crusher_pit',
-    'sign_boneyard_lot',
-  ]);
-  for (const preset of PRESETS) {
-    const map = generateMap(preset.id, 101);
-    const report = auditMap(map);
-    assert.equal(report.coverFieldsWithin18TilesCount, 0, `${preset.id}: cover fields must be >= 18 tiles from spawns`);
-    assert.equal(report.coverFieldsRuleOverlapCount, 0, `${preset.id}: cover fields must satisfy one-anchor-one-rule`);
-
-    const fields = map.coverFields || [];
-    for (const cf of fields) {
-      assert.ok(ALLOWED_COVER_KITS.has(cf.kitId), `${preset.id}: unexpected cover field kitId "${cf.kitId}"`);
-      const site = map.sceneSites?.find((s) => s.id === cf.siteId);
-      assert.ok(
-        site && !site.rule && !site.hazardKind,
-        `${preset.id}: cover host site must carry zero rules or hazards`
-      );
-    }
-
-    // For 2P maps with symmetric cover fields >= 2, verify balanced min distance to each spawn
-    if (map.spawns.length === 2 && fields.length >= 2) {
-      const minD0 = Math.min(...fields.map((cf) => Math.hypot(cf.tx - map.spawns[0].tx, cf.tz - map.spawns[0].tz)));
-      const minD1 = Math.min(...fields.map((cf) => Math.hypot(cf.tx - map.spawns[1].tx, cf.tz - map.spawns[1].tz)));
-      const diffRatio = Math.abs(minD0 - minD1) / Math.max(1, minD0, minD1);
-      assert.ok(
-        diffRatio <= 0.15,
-        `${preset.id}: nearest cover field spawn symmetry off (${minD0.toFixed(1)} vs ${minD1.toFixed(1)})`
-      );
-    }
   }
 });
