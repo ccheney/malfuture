@@ -746,12 +746,9 @@ body.observer-mode #inspector-card {
   body.observer-mode #command-sidebar {
     display: none;
   }
-  /* The replay bar wraps to up to three rows (about 130px) here. */
+  /* The replay bar wraps to up to four rows here and shows play or pause itself. */
   body.observer-mode #top-left-hud {
-    left: 12px;
-    bottom: 150px;
-    width: auto;
-    max-width: none;
+    display: none;
   }
   body.observer-mode #holo-comms-panel {
     display: none;
@@ -759,6 +756,13 @@ body.observer-mode #inspector-card {
   body.observer-mode #inspector-card {
     left: 12px;
     bottom: 184px;
+  }
+}
+
+/* A phone held sideways has no room for the inspector between the scoreboard and the replay bar. */
+@media (max-height: 540px) {
+  body.observer-mode #inspector-card {
+    display: none;
   }
 }
 
