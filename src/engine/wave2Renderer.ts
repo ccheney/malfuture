@@ -56,10 +56,13 @@ export interface UnitMotionState {
   trackZ: number;
   vx: number;
   vz: number;
+  prevVx?: number;
+  prevVz?: number;
   speed: number;
   yaw: number;
   angularVel: number;
   smoothedAccel: number;
+  accel?: number;
   pitch: number;
 }
 
@@ -521,6 +524,18 @@ const ZERO_SECONDARY_MOTION: UnitSecondaryMotion = Object.freeze({
   antennaWhipZ: 0,
   antennaBob: 0,
 });
+
+const _motionUpdateScratch: UnitSecondaryMotion = {
+  barrelRecoil: 0,
+  barrelOffsetZ: 0,
+  barrelPitch: 0,
+  chassisPitch: 0,
+  chassisRoll: 0,
+  chassisBob: 0,
+  antennaWhipX: 0,
+  antennaWhipZ: 0,
+  antennaBob: 0,
+};
 
 export function getUnitSecondaryMotion(
   unit: any,
@@ -1646,37 +1661,56 @@ export class Wave2Renderer {
             trackZ: uz,
             vx: u.vx ?? 0,
             vz: u.vz ?? 0,
+            prevVx: u.vx ?? 0,
+            prevVz: u.vz ?? 0,
             speed: 0,
             yaw,
             angularVel: 0,
             smoothedAccel: 0,
+            accel: 0,
             pitch: 0,
           };
           this._unitMotion.set(u.id, st);
         }
 
         if (stepDt > 0.0001) {
-          const nvx = u.vx !== undefined ? u.vx : (ux - st.lastX) / stepDt;
-          const nvz = u.vz !== undefined ? u.vz : (uz - st.lastZ) / stepDt;
+          const nvx = typeof u.vx === 'number' && Number.isFinite(u.vx) ? u.vx : (ux - st.lastX) / stepDt;
+          const nvz = typeof u.vz === 'number' && Number.isFinite(u.vz) ? u.vz : (uz - st.lastZ) / stepDt;
           const nSpeed = Math.hypot(nvx, nvz);
           const fx = Math.sin(yaw);
           const fz = Math.cos(yaw);
-          const rawAccel = ((nvx - st.vx) * fx + (nvz - st.vz) * fz) / stepDt;
-          st.smoothedAccel = lerp(st.smoothedAccel, clamp(rawAccel, -28, 28), 0.25);
+          const dvx = nvx - st.vx;
+          const dvz = nvz - st.vz;
+          const effDt = Math.max(stepDt, 0.04);
+          if (Math.abs(dvx) > 1e-4 || Math.abs(dvz) > 1e-4) {
+            const rawAccel = (dvx * fx + dvz * fz) / effDt;
+            const accelBlend = 1 - Math.exp(-10.0 * stepDt);
+            st.smoothedAccel = lerp(st.smoothedAccel, clamp(rawAccel, -28, 28), accelBlend);
+          } else {
+            st.smoothedAccel *= Math.exp(-5.5 * stepDt);
+          }
 
           let dYaw = (yaw - st.yaw + Math.PI) % (Math.PI * 2);
           if (dYaw < 0) dYaw += Math.PI * 2;
           dYaw -= Math.PI;
-          st.angularVel = lerp(st.angularVel, clamp(dYaw / stepDt, -6, 6), 0.3);
+          if (Math.abs(dYaw) > 1e-4) {
+            const yawBlend = 1 - Math.exp(-11.0 * stepDt);
+            st.angularVel = lerp(st.angularVel, clamp(dYaw / effDt, -6, 6), yawBlend);
+          } else {
+            st.angularVel *= Math.exp(-7.0 * stepDt);
+          }
 
-          const m = getUnitSecondaryMotion(u, time, st);
-          st.pitch = m.chassisPitch;
+          st.prevVx = st.vx;
+          st.prevVz = st.vz;
+          st.accel = st.smoothedAccel;
           st.vx = nvx;
           st.vz = nvz;
           st.speed = nSpeed;
           st.yaw = yaw;
           st.lastX = ux;
           st.lastZ = uz;
+          const m = getUnitSecondaryMotion(u, time, st, _motionUpdateScratch);
+          st.pitch = m.chassisPitch;
         }
 
         const biome = this._getBiomeAt(sim, ux, uz);

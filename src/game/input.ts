@@ -17,6 +17,7 @@ import {
   projectToScreen,
   type Mat4Like,
 } from '../engine/math.js';
+import { CAMERA_DEFAULTS } from '../engine/camera.js';
 import { BUILDINGS, UNITS, getDefName } from './config.js';
 import { pickMapObjectAtScreen } from './mapObjects.js';
 import type { BuildingDef, BuildingState, SimulationLike, UnitDef, UnitState } from './types.js';
@@ -64,6 +65,7 @@ export interface InputCameraLike {
   viewProj?: Mat4Like | null;
   invViewProj?: Mat4Like | null;
   height?: number;
+  goalHeight?: number;
   distance?: number;
   yaw?: number;
   targetX?: number;
@@ -1382,12 +1384,15 @@ export class InputController {
           }
         }
         e.preventDefault();
+        const rawWheelDelta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
+        const wheelDelta = clamp(rawWheelDelta, -240, 240);
         if (typeof this.camera.zoomBy === 'function') {
-          this.camera.zoomBy(e.deltaY * 0.03);
+          this.camera.zoomBy(wheelDelta * 0.03);
         } else if (typeof this.camera.zoom === 'function') {
-          this.camera.zoom(e.deltaY);
+          this.camera.zoom(wheelDelta);
         } else if (typeof this.camera.adjustHeight === 'function') {
-          this.camera.adjustHeight(e.deltaY * 0.03);
+          const curH = this.camera.goalHeight ?? this.camera.height ?? CAMERA_DEFAULTS.defaultHeight;
+          this.camera.adjustHeight(wheelDelta * 0.03 * (curH / CAMERA_DEFAULTS.defaultHeight));
         }
       },
       nonPassiveOpts
@@ -1673,7 +1678,8 @@ export class InputController {
   }
 
   _panByScreenDelta(dx: number, dy: number): void {
-    const speedScale = (this.camera.height || this.camera.distance || 36) * 0.0022;
+    const camHeight = this.camera.height || this.camera.distance || CAMERA_DEFAULTS.defaultHeight;
+    const speedScale = camHeight * 0.0022;
     if (typeof this.camera.panBy === 'function') {
       this.camera.panBy(-dx * speedScale, -dy * speedScale, false);
     } else if (typeof this.camera.panScreen === 'function') {
@@ -3451,7 +3457,9 @@ export class InputController {
 
     if (forward !== 0 || right !== 0) {
       const len = Math.hypot(forward, right) || 1;
-      const panSpeed = 34 * (this.panSpeedMult || 1.0) * dt;
+      const camHeight = this.camera.height || this.camera.distance || CAMERA_DEFAULTS.defaultHeight;
+      const heightScale = camHeight / CAMERA_DEFAULTS.defaultHeight;
+      const panSpeed = 34 * heightScale * (this.panSpeedMult || 1.0) * dt;
       const fx = right / len;
       const fz = -forward / len;
       if (typeof this.camera.panBy === 'function') {

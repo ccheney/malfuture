@@ -12,6 +12,7 @@ import {
   getUnitSecondaryMotion,
   getUnitVeterancyStyle,
   getUnitStealthFade,
+  type UnitMotionState,
   type UnitSecondaryMotion,
 } from '../wave2Renderer.js';
 import {
@@ -299,6 +300,8 @@ const SEC_MOTION_SCRATCH: UnitSecondaryMotion = {
   antennaBob: 0,
 };
 
+const _unitHitTiltCache = new WeakMap<object, { prev: number; ang: number }>();
+
 function numVal(v: unknown, fallback = 0): number {
   return typeof v === 'number' ? v : fallback;
 }
@@ -502,7 +505,13 @@ export const entityPassMethods = {
       const spd = Math.hypot(numVal(entity.vx, 0), numVal(entity.vz, 0));
       const moving = Boolean(entity.moving) || spd > 0.2 || numVal(entity.speedNow, 0) > 0.2;
       const stateStr = cachedStateLower ?? String(entity.state || '').toLowerCase();
-      const sm = cachedSm ?? getUnitSecondaryMotion(entity, time, null, SEC_MOTION_SCRATCH);
+      const motionState =
+        entity.id != null
+          ? ((
+              this.wave2Renderer as { _unitMotion?: Map<string | number, UnitMotionState> } | null | undefined
+            )?._unitMotion?.get(entity.id) ?? null)
+          : null;
+      const sm = cachedSm ?? getUnitSecondaryMotion(entity, time, motionState, SEC_MOTION_SCRATCH);
 
       if (role === 'chassis' || role === 'body') {
         if (entity.type === 'harvester' && moving) {
@@ -541,7 +550,8 @@ export const entityPassMethods = {
       } else if (role === 'barrel') {
         if (!part.parent) ry = numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
         const recoil = numVal(entity.recoil, 0);
-        tz = recoil ? -Math.abs(recoil) : sm.barrelOffsetZ;
+        const directRecoilZ = recoil ? -Math.abs(recoil) : 0;
+        tz = recoil ? directRecoilZ * 0.55 + sm.barrelOffsetZ * 0.45 : sm.barrelOffsetZ;
         rx += sm.barrelPitch;
       } else if (role === 'antenna' || role === 'mast') {
         rx += sm.antennaWhipX;
@@ -668,7 +678,13 @@ export const entityPassMethods = {
     let sm: UnitSecondaryMotion | null = null;
     let stateLower: string | null = null;
     if (!item.isBuilding) {
-      sm = getUnitSecondaryMotion(item.entity, time, null, SEC_MOTION_SCRATCH);
+      const motionState =
+        item.entity?.id != null
+          ? ((
+              this.wave2Renderer as { _unitMotion?: Map<string | number, UnitMotionState> } | null | undefined
+            )?._unitMotion?.get(item.entity.id) ?? null)
+          : null;
+      sm = getUnitSecondaryMotion(item.entity, time, motionState, SEC_MOTION_SCRATCH);
       stateLower = String(item.entity?.state || '').toLowerCase();
     }
 
@@ -836,6 +852,8 @@ export const entityPassMethods = {
       const bSy = baseScaleY * (isWallB ? 1.25 : 1.32) * tierY;
       const bSz = (isWallB ? 1.0 : 1.2) * tierXZ;
 
+      const teamLowPower = Boolean((sim?.teams?.[bTeam] as { lowPower?: boolean } | undefined)?.lowPower);
+      const brownoutEmissive = 0.45 + 0.1 * Math.sin(time * 13.7 + i * 2.3) * Math.sin(time * 5.3 + i);
       pushItem(
         b,
         model as { parts: ModelPartLike[] },
@@ -855,11 +873,13 @@ export const entityPassMethods = {
           ? 0.7 + 0.45 * Math.sin(time * 7.0 + i)
           : b.poweredOff
             ? 0.08
-            : bType === 'obelisk'
-              ? 1.0 + numVal(b.charge, 0) * 1.5
-              : bType === 'yard'
-                ? 1.0 + (yardTier - 1) * 0.22
-                : 1.0,
+            : teamLowPower
+              ? brownoutEmissive
+              : bType === 'obelisk'
+                ? 1.0 + numVal(b.charge, 0) * 1.5
+                : bType === 'yard'
+                  ? 1.0 + (yardTier - 1) * 0.22
+                  : 1.0,
         buildProg,
         numVal(b.hitFlash, 0)
       );
@@ -1132,6 +1152,25 @@ export const entityPassMethods = {
       const uYaw = numVal(u.yaw, 0);
       const yaw = lerpAngle(numVal(u.prevYaw, uYaw), uYaw, alpha);
       const uScale = getUnitVisualScale(uType);
+      const hitFlash = numVal(u.hitFlash, 0);
+      let hitPitch = 0;
+      let hitRoll = 0;
+      if (hitFlash > 0.005) {
+        let hf = _unitHitTiltCache.get(u);
+        if (!hf) {
+          hf = { prev: 0, ang: (numVal(u.id, i) * 2.399963) % (Math.PI * 2) };
+          _unitHitTiltCache.set(u, hf);
+        } else if (hitFlash > hf.prev + 0.15) {
+          hf.ang = (hf.ang + 2.399963 + (time % 1.0) * 1.7) % (Math.PI * 2);
+        }
+        hf.prev = hitFlash;
+        const tilt = hitFlash * hitFlash * 0.11;
+        hitPitch = Math.cos(hf.ang) * tilt;
+        hitRoll = Math.sin(hf.ang) * tilt;
+      } else {
+        const hf = _unitHitTiltCache.get(u);
+        if (hf && hf.prev > 0) hf.prev = 0;
+      }
 
       pushItem(
         u,
@@ -1150,7 +1189,9 @@ export const entityPassMethods = {
         this._getEntityTeamColors(sim, u),
         1.0,
         1.0,
-        numVal(u.hitFlash, 0)
+        hitFlash,
+        hitPitch,
+        hitRoll
       );
     }
 

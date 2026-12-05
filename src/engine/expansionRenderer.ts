@@ -2406,11 +2406,19 @@ export class ExpansionRenderer {
       const tCol = this._getTeamColors(sim, owner).primary;
       // Waving Garrison pennant banner atop mast + glowing muzzle slits + fire flashes
       const wave = Math.sin(time * 6.5 + i) * 0.14;
-      this._pushFxQuad(
-        [wx - 1.15, wy + 2.82, wz - 1.15],
-        [wx - 0.15, wy + 2.8 + wave, wz - 1.15 + wave * 0.5],
-        [wx - 0.15, wy + 3.24 + wave, wz - 1.15 + wave * 0.5],
-        [wx - 1.15, wy + 3.26, wz - 1.15],
+      this._pushFxQuadRaw(
+        wx - 1.15,
+        wy + 2.82,
+        wz - 1.15,
+        wx - 0.15,
+        wy + 2.8 + wave,
+        wz - 1.15 + wave * 0.5,
+        wx - 0.15,
+        wy + 3.24 + wave,
+        wz - 1.15 + wave * 0.5,
+        wx - 1.15,
+        wy + 3.26,
+        wz - 1.15,
         tCol,
         1.35,
         0.95,
@@ -2544,11 +2552,19 @@ export class ExpansionRenderer {
         const fZ = tz + fz * (2.55 + beamLen);
         const nearW = 0.28;
         const farW = docked ? 0.72 : 1.05;
-        this._pushFxQuad(
-          [nX - px * nearW, ty + 0.42, nZ - pz * nearW],
-          [nX + px * nearW, ty + 0.42, nZ + pz * nearW],
-          [fX + px * farW, ty + 0.1, fZ + pz * farW],
-          [fX - px * farW, ty + 0.1, fZ - pz * farW],
+        this._pushFxQuadRaw(
+          nX - px * nearW,
+          ty + 0.42,
+          nZ - pz * nearW,
+          nX + px * nearW,
+          ty + 0.42,
+          nZ + pz * nearW,
+          fX + px * farW,
+          ty + 0.1,
+          fZ + pz * farW,
+          fX - px * farW,
+          ty + 0.1,
+          fZ - pz * farW,
           [0.74, 0.94, 1.0],
           0.75,
           beamAlpha,
@@ -3279,13 +3295,17 @@ export class ExpansionRenderer {
         this._pushVerticalColumn(sx, sy, sz, 85.0, 6.4 * fade, camera, [1.0, 0.76, 0.32], 2.6, fade * 0.78, 1);
       }
 
-      // Forked 3D cel-lightning bolts during Ion Storms
+      // Forked 3D cel-lightning bolts during Ion Storms + pre-strike / strike ground warning rings
       const bolts = dVis.lightningBolts || [];
       for (let i = 0; i < bolts.length; i++) {
         const b = bolts[i];
         if (!b) continue;
-        const fade = b.life !== undefined ? clamp(b.life / Math.max(0.01, b.maxLife || 0.35), 0, 1) : 1.0;
+        const maxLife = Math.max(0.01, b.maxLife || 0.35);
+        const fade = b.life !== undefined ? clamp(b.life / maxLife, 0, 1) : 1.0;
         if (fade <= 0.02) continue;
+        const tBolt = 1.0 - fade;
+        const easeBolt = 1.0 - Math.pow(1.0 - tBolt, 2.2);
+        const boltRadius = b.radius || 3.5;
 
         if (Array.isArray(b.trunk) && b.trunk.length >= 2) {
           for (let s = 1; s < b.trunk.length; s++) {
@@ -3379,7 +3399,17 @@ export class ExpansionRenderer {
           const gx = lastPt?.[0] ?? b.x ?? 0;
           const gz = lastPt?.[2] ?? b.z ?? 0;
           const gy = lastPt?.[1] ?? this._sampleHeight(sim, gx, gz);
-          this._pushRing(gx, gy + 0.18, gz, 3.2 * (1.25 - fade * 0.4), [0.58, 0.92, 1.0], 2.4, fade * 0.94, 1);
+          this._pushRing(gx, gy + 0.16, gz, boltRadius, [0.76, 0.48, 1.0], 2.1, fade * 0.85, 1);
+          this._pushRing(
+            gx,
+            gy + 0.18,
+            gz,
+            boltRadius * lerp(1.3, 0.25, easeBolt),
+            [0.58, 0.92, 1.0],
+            2.4,
+            fade * 0.94,
+            1
+          );
           continue;
         }
 
@@ -3422,7 +3452,63 @@ export class ExpansionRenderer {
           py = ny;
           pz = nz;
         }
-        this._pushRing(tx, ty + 0.16, tz, 2.8 * (1.2 - fade * 0.4), [0.58, 0.92, 1.0], 2.2, fade * 0.9, 1);
+        this._pushRing(tx, ty + 0.14, tz, boltRadius, [0.76, 0.48, 1.0], 2.0, fade * 0.82, 1);
+        this._pushRing(
+          tx,
+          ty + 0.16,
+          tz,
+          boltRadius * lerp(1.3, 0.25, easeBolt),
+          [0.58, 0.92, 1.0],
+          2.2,
+          fade * 0.9,
+          1
+        );
+      }
+
+      // Sleeper ambush warning / strike ground rings (friendly or sensor-exposed/sprung only)
+      const sleepers = sim?.sleepers?.sleepers || sim?.sleepers?.pods || sim?.sleepers?.items || [];
+      for (let i = 0; i < sleepers.length; i++) {
+        const sp = sleepers[i];
+        if (!sp || (sp.hp !== undefined && sp.hp <= 0)) continue;
+        const sx = sp.x ?? sp.wx ?? ((sp.tx ?? 0) + 0.5) * TILE_SIZE;
+        const sz = sp.z ?? sp.wz ?? ((sp.tz ?? 0) + 0.5) * TILE_SIZE;
+        if (!inBounds(sx, sz)) continue;
+        const isFriendly = ignoreFog || sp.team === localTeam;
+        const exposed = (sp.exposedTimer || 0) > 0 || sp.state === 'sprung' || Boolean(sp.sprung);
+        if (!isFriendly && !exposed) continue;
+
+        const sy = (sp.y ?? this._sampleHeight(sim, sx, sz)) + 0.15;
+        const blastR = sp.blastRadius || sp.triggerRadius || 7.5;
+        if (sp.state === 'sprung' && (sp.sprungTimer ?? 0) < 0.85) {
+          const tSprung = clamp((sp.sprungTimer ?? 0) / 0.85, 0, 1);
+          const easeSprung = 1.0 - Math.pow(1.0 - tSprung, 2.4);
+          const fadeSprung = 1.0 - tSprung;
+          this._pushRing(sx, sy, sz, blastR, [1.0, 0.34, 0.24], 2.1, fadeSprung * 0.88, 1);
+          this._pushRing(
+            sx,
+            sy + 0.03,
+            sz,
+            blastR * (0.18 + 0.86 * easeSprung),
+            [0.36, 0.94, 1.0],
+            2.3,
+            fadeSprung * 0.94,
+            1
+          );
+        } else if ((sp.exposedTimer || 0) > 0 && sp.state !== 'depleted') {
+          const warnPulse = (time * 1.8 + i * 0.23) % 1.0;
+          const easeWarn = 1.0 - Math.pow(1.0 - warnPulse, 2.0);
+          this._pushRing(sx, sy, sz, blastR, [1.0, 0.42, 0.22], 1.9, 0.72, 1);
+          this._pushRing(
+            sx,
+            sy + 0.02,
+            sz,
+            blastR * lerp(1.05, 0.25, easeWarn),
+            [1.0, 0.76, 0.24],
+            2.0,
+            (1.0 - warnPulse) * 0.85,
+            1
+          );
+        }
       }
 
       // Acid Surge luminous geyser rings & rising corrosive mist around seep nodes / focal spot

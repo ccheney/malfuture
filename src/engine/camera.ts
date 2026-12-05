@@ -15,6 +15,7 @@ import {
   projectToScreen,
   type ScreenProjection,
 } from './math.js';
+import { prefersReducedMotion } from '../ui/introSettings.js';
 
 export interface CameraOptions {
   pitchDeg?: number;
@@ -30,6 +31,7 @@ export interface CameraOptions {
   targetZ?: number;
   height?: number;
   aspect?: number;
+  reducedMotion?: boolean;
 }
 
 export const CAMERA_DEFAULTS = {
@@ -84,6 +86,7 @@ export class RTSCamera {
   invViewProj: Float32Array;
   private _shake: number;
   private _shakeTime: number;
+  private _reducedMotion: boolean;
 
   constructor(options: CameraOptions = {}) {
     this.pitch = (options.pitchDeg ?? CAMERA_DEFAULTS.pitchDeg) * DEG2RAD;
@@ -125,16 +128,50 @@ export class RTSCamera {
 
     this._shake = 0;
     this._shakeTime = 0;
+    this._reducedMotion = options.reducedMotion !== undefined ? Boolean(options.reducedMotion) : prefersReducedMotion();
 
     this.updateMatrices();
   }
 
+  get reducedMotion(): boolean {
+    return this._reducedMotion;
+  }
+
+  /**
+   * Toggle reduced-motion mode. When enabled, camera shake clamps to 0 and glides snap cleanly.
+   */
+  setReducedMotion(enabled: boolean): void {
+    this._reducedMotion = Boolean(enabled);
+    if (this._reducedMotion) {
+      this._shake = 0;
+      this._shakeTime = 0;
+      this.updateMatrices();
+    }
+  }
+
   /**
    * Add transient impact camera shake (clamped <= 1.0) for heavy blasts & building collapses.
+   * When world coordinates (worldX, worldZ) are provided, attenuates smoothly to 0.0 beyond max radius.
    */
-  addShake(amount: number): void {
-    const amt = Number(amount) || 0;
+  addShake(amount: number, worldX?: number, worldZ?: number): void {
+    if (this._reducedMotion) {
+      this._shake = 0;
+      return;
+    }
+    let amt = Number(amount) || 0;
     if (amt <= 0) return;
+    if (
+      typeof worldX === 'number' &&
+      typeof worldZ === 'number' &&
+      Number.isFinite(worldX) &&
+      Number.isFinite(worldZ)
+    ) {
+      const dist = Math.hypot(worldX - this.targetX, worldZ - this.targetZ);
+      const u = clamp(1.25 - dist / 75.0, 0.0, 1.0);
+      const atten = u * u * (3.0 - 2.0 * u);
+      if (atten <= 0) return;
+      amt *= atten;
+    }
     this._shake = clamp(this._shake + amt, 0, 1.0);
   }
 
@@ -176,10 +213,13 @@ export class RTSCamera {
   }
 
   /**
-   * Zoom camera height by delta (positive zooms out, negative zooms in).
+   * Zoom camera height proportionally with current goalHeight (positive zooms out, negative zooms in).
    */
   zoomBy(delta: number): void {
-    this.goalHeight = clamp(this.goalHeight + delta, this.minHeight, this.maxHeight);
+    if (!Number.isFinite(delta) || delta === 0) return;
+    const baseH = Math.max(this.minHeight, this.goalHeight);
+    const factor = Math.exp(clamp(delta / CAMERA_DEFAULTS.defaultHeight, -2.5, 2.5));
+    this.goalHeight = clamp(baseH * factor, this.minHeight, this.maxHeight);
   }
 
   /**
@@ -236,19 +276,41 @@ export class RTSCamera {
   }
 
   updateMatrices(): void {
-    const horizDist = this.height / Math.tan(this.pitch);
     const sinY = Math.sin(this.yaw);
     const cosY = Math.cos(this.yaw);
 
     let sx = 0;
     let sy = 0;
     let sz = 0;
-    if (this._shake > 0.0005) {
-      const amp = this._shake * this._shake * 0.52 * (this.height / CAMERA_DEFAULTS.defaultHeight);
+    let pitchKick = 0;
+    let rollKick = 0;
+    if (!this._reducedMotion && this._shake > 0.0005) {
+      const trauma = this._shake * this._shake;
+      const amp = trauma * 0.52 * (this.height / CAMERA_DEFAULTS.defaultHeight);
       const st = this._shakeTime;
       sx = (Math.sin(st * 67.3) + 0.5 * Math.cos(st * 113.7)) * amp;
       sy = Math.sin(st * 83.1 + 1.3) * 0.45 * amp;
       sz = (Math.cos(st * 71.9 + 0.7) + 0.5 * Math.sin(st * 127.3)) * amp;
+      if (this._shake > 0.25) {
+        pitchKick = Math.sin(st * 53.9 + 0.4) * trauma * 0.016;
+        rollKick = Math.cos(st * 47.3 + 1.1) * trauma * 0.015;
+      }
+    }
+
+    const effPitch = clamp(this.pitch + pitchKick, 0.25, 1.45);
+    const camDist = this.height / Math.sin(this.pitch);
+    const horizDist = pitchKick !== 0 ? camDist * Math.cos(effPitch) : this.height / Math.tan(this.pitch);
+    const eyeY = pitchKick !== 0 ? camDist * Math.sin(effPitch) : this.height;
+
+    if (rollKick !== 0) {
+      const sr = Math.sin(rollKick);
+      this.up[0] = cosY * sr;
+      this.up[1] = Math.cos(rollKick);
+      this.up[2] = sinY * sr;
+    } else {
+      this.up[0] = 0;
+      this.up[1] = 1;
+      this.up[2] = 0;
     }
 
     // At yaw=45 deg, eye sits SW of target looking NE (+X East, -Z North)
@@ -257,7 +319,7 @@ export class RTSCamera {
     this.target[2] = this.targetZ + sz;
 
     this.eye[0] = this.targetX - sinY * horizDist + sx;
-    this.eye[1] = this.height + sy;
+    this.eye[1] = eyeY + sy;
     this.eye[2] = this.targetZ + cosY * horizDist + sz;
 
     Mat4.lookAt(this.view, this.eye, this.target, this.up);
