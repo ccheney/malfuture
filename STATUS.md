@@ -66,6 +66,8 @@ Shared template: neutral `#7d828a` studio-grey background, 48° hero pitch (`45�
 
 Sheets are named `ref_w7_<family>_<day|night>.png`, one sheet per prop family, rather than `ref_<set>_<propId>.png` as #65 first proposed: each sheet shows every prop of its family on one template. One row per generated sheet (#65). The full prompt text of each sheet was not kept when the sheets were made; the prompt column holds the summary that was recorded, and the night sheet of each pair is a lighting-only edit of its day sheet.
 
+**Approval:** approved by the owner on 4 December 2026: all 18 sheets, all nine families, day and night (#65).
+
 | ID | Family | Sheet | Tool / Model id | Date | Prompt (summary as kept) |
 |---|---|---|---|---|---|
 | `W7-01-day` | Energy & Signal | `docs/references/ref_w7_energy_signal_day.png` | `image-generator` / Nano Banana (`gemini-3.1-flash-image`) | 2026-12-04 | Moebius ligne-claire orthogonal sheet on `#7d828a` grey at 48° pitch: substation yard, heliostat receiver tower, relay mast, wind turbine, battery bank, geothermal wellhead (daylit & cold-flood / red-beacon night lighting edit). Day lighting. |
