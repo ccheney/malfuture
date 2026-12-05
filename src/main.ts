@@ -121,6 +121,7 @@ import {
   getReplayPovLabel,
   getReplayProgress,
   normalizeReducedMotionMode,
+  reducedMotionDataset,
   type AutosaveSummary,
   type DialogsSettingsState,
   type EndgameDebriefData,
@@ -1223,7 +1224,12 @@ async function main(): Promise<void> {
     setActiveColorblindMode(settings.colorblindMode);
     if (typeof document !== 'undefined' && document.documentElement) {
       document.documentElement.dataset.colorblind = settings.colorblindMode;
-      document.documentElement.dataset.reducedMotion = effectiveReducedMotion ? 'true' : 'false';
+      // 'true' and 'false' are the in-game On and Off and override the OS media query in the stylesheets;
+      // Auto leaves the OS setting in charge ('auto'), so a change there still applies live.
+      document.documentElement.dataset.reducedMotion = reducedMotionDataset(
+        settings.reducedMotionMode,
+        effectiveReducedMotion
+      );
       document.documentElement.style.setProperty('--hud-scale', String(settings.hudScale));
     }
     holoComms.setCaptionsEnabled(settings.captionsEnabled);

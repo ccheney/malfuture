@@ -12,7 +12,7 @@ import {
 } from '../src/ui/hud.js';
 import { HudV2 } from '../src/ui/hudV2.js';
 import { HoloCommsController } from '../src/ui/holoComms.js';
-import { DialogsController, getManualHotkeys } from '../src/ui/dialogs.js';
+import { DialogsController, getManualHotkeys, reducedMotionDataset } from '../src/ui/dialogs.js';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
@@ -33,6 +33,7 @@ import { COLORBLIND_MODES, getSemanticPalette, getTeamColor, setActiveColorblind
 import { Camera, CAMERA_DEFAULTS } from '../src/engine/camera.js';
 import {
   advanceLobbySceneIndex,
+  LOBBY_ENTRANCE_END_ANIMATIONS,
   LobbyStage,
   LOBBY_SCENE_STORAGE_KEY,
   LOBBY_SCENES,
@@ -2272,4 +2273,87 @@ test('Standard mode draws the HUD overlay colours from before the colour-vision 
   assert.match(hudSrc, /stdColors \? '#a8ff4a' : sem\.friendlyHex/, 'Standard marquee outline');
   assert.match(hudSrc, /stdColors \? \(segs > 0 \? '#b8fff0' : '#ffb8b2'\)/, 'Standard wall-line text tints');
   assert.match(hudSrc, /`\$\{glyphs \? '✓ ' : ''\}VALID GROUND`/, 'placement tag glyphs only in colour-vision modes');
+});
+
+/** Splits a selector list on its top-level commas (not the ones inside `:not(...)` or `:where(...)`). */
+const splitSelectors = (sel) => {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of sel) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+};
+
+test('Reduced Motion On ends the lobby entrance and stops the drift; Off wins over the OS setting', () => {
+  // The root attribute: On and Off are explicit, Auto leaves the OS media query in charge.
+  assert.equal(reducedMotionDataset('on', true), 'true');
+  assert.equal(reducedMotionDataset('on', false), 'true');
+  assert.equal(reducedMotionDataset('off', true), 'false');
+  assert.equal(reducedMotionDataset('auto', true), 'true');
+  assert.equal(reducedMotionDataset('auto', false), 'auto');
+  assert.match(read('src', 'main.ts'), /dataset\.reducedMotion = reducedMotionDataset\(/);
+
+  // Every rule in an OS reduced-motion block steps aside when the in-game setting is Off.
+  const offGate = ":where(:root:not([data-reduced-motion='false']))";
+  const sheets = [
+    ...fs.readdirSync(path.join(rootDir, 'styles')).map((f) => `styles/${f}`),
+    ...fs.readdirSync(path.join(rootDir, 'styles', 'hud')).map((f) => `styles/hud/${f}`),
+  ].filter((f) => f.endsWith('.css'));
+  let gated = 0;
+  for (const file of sheets) {
+    const css = read(...file.split('/')).replace(/\/\*[\s\S]*?\*\//g, '');
+    const head = '@media (prefers-reduced-motion: reduce) {';
+    for (let i = css.indexOf(head); i >= 0; i = css.indexOf(head, i + 1)) {
+      let depth = 1;
+      let k = i + head.length;
+      while (depth) {
+        if (css[k] === '{') depth++;
+        else if (css[k] === '}') depth--;
+        k++;
+      }
+      for (const { sel } of cssRules(css.slice(i + head.length, k - 1))) {
+        for (const one of splitSelectors(sel)) {
+          assert.ok(one.trim().startsWith(offGate), `${file}: "${one.trim()}" ignores the in-game Off setting`);
+          gated++;
+        }
+      }
+    }
+  }
+  assert.ok(gated > 40, `checked ${gated} reduced-motion selectors`);
+
+  // In-game On: the lobby entrance swaps to the short fade whose end clears it, the fx layers are
+  // hidden, and the scene stops drifting.
+  const lobby = read('styles', 'hud', 'lobbyEntrance.css');
+  const onRule = (selector) =>
+    cssRules(lobby).find((r) =>
+      splitSelectors(r.sel).some((s) => s.trim() === `:root[data-reduced-motion='true'] ${selector}`)
+    );
+  assert.match(onRule('#skirmish-dialog.is-entering')?.body || '', /animation:\s*lobbyReducedIn/);
+  assert.match(onRule('#skirmish-dialog.is-entering .lobby-fx')?.body || '', /display:\s*none/);
+  assert.match(onRule('.lobby-stage.is-raised .lobby-stage-img')?.body || '', /animation:\s*none/);
+  assert.ok(LOBBY_ENTRANCE_END_ANIMATIONS.includes('lobbyReducedIn'));
+  // The full-motion transparent panel is not used while On, and is used while Off whatever the OS says.
+  assert.match(lobby, /:where\(:root:not\(\[data-reduced-motion='true'\]\)\) #skirmish-dialog\.is-entering \{/);
+  assert.match(
+    lobby,
+    /:root\[data-reduced-motion='false'\] #skirmish-dialog\.is-entering \{\s*background: transparent/
+  );
+
+  // The blanket animation kill leaves the lobby entrance layers to their own rules.
+  const tokens = read('styles', 'hud', 'tokens.css');
+  for (const prefix of [offGate, ":root[data-reduced-motion='true']"]) {
+    const kill = cssRules(tokens).find((r) => r.sel.includes(`${prefix} .comic-dialog`));
+    assert.ok(kill, `${prefix} blanket kill present`);
+    for (const one of splitSelectors(kill.sel).filter((s) => s.includes('.comic-dialog'))) {
+      assert.match(one, /:not\(\.lobby-fx, \.lobby-fx \*\)/, `${one.trim()} exempts the lobby fx`);
+    }
+  }
 });

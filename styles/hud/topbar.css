@@ -493,8 +493,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #hud-perf-pill[data-level='2'] .perf-pill-dot,
-  .perf-governor-pill[data-level='2'] .perf-pill-dot {
+  :where(:root:not([data-reduced-motion='false'])) #hud-perf-pill[data-level='2'] .perf-pill-dot,
+  :where(:root:not([data-reduced-motion='false'])) .perf-governor-pill[data-level='2'] .perf-pill-dot {
     animation: none;
   }
 }
@@ -1080,7 +1080,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .eq i {
+  :where(:root:not([data-reduced-motion='false'])) .eq i {
     animation: none !important;
   }
 }

@@ -229,9 +229,9 @@ body.observer-mode #ftue-coach-panel {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #ftue-coach-panel,
-  .ftue-coach-panel,
-  .ftue-pip {
+  :where(:root:not([data-reduced-motion='false'])) #ftue-coach-panel,
+  :where(:root:not([data-reduced-motion='false'])) .ftue-coach-panel,
+  :where(:root:not([data-reduced-motion='false'])) .ftue-pip {
     transition: none;
     animation: none;
   }

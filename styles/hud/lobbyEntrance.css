@@ -154,13 +154,20 @@ body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-bloom {
   --lobby-cyan: #2cf6ff;
 }
 
-/* The dialog hands its background, border and shadow to .lobby-fx-fill while it unfolds. */
+/* The dialog hands its background, border and shadow to .lobby-fx-fill while it unfolds: with full
+   motion from the OS unless the in-game Reduced Motion is On, or whenever it is Off. */
 @media (prefers-reduced-motion: no-preference) {
-  #skirmish-dialog.is-entering {
+  :where(:root:not([data-reduced-motion='true'])) #skirmish-dialog.is-entering {
     background: transparent;
     border-color: transparent;
     box-shadow: none;
   }
+}
+
+:root[data-reduced-motion='false'] #skirmish-dialog.is-entering {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 #skirmish-dialog.is-entering .lobby-fx {
@@ -517,47 +524,91 @@ body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-bloom {
   }
 }
 
-/* Reduced motion: no drift, no unfold; the scene and the dialog each fade in about 150 ms. */
+/* Reduced motion (the OS setting, unless the in-game setting is Off): no drift, no unfold; the scene and the dialog each fade in about 150 ms. */
 @media (prefers-reduced-motion: reduce) {
-  .lobby-stage.is-raised .lobby-stage-img,
-  body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-bloom {
+  :where(:root:not([data-reduced-motion='false'])) .lobby-stage.is-raised .lobby-stage-img,
+  :where(:root:not([data-reduced-motion='false'])) body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-bloom {
     animation: none;
   }
 
-  body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-scene {
+  :where(:root:not([data-reduced-motion='false'])) body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-scene {
     animation: lobbyReducedIn 150ms linear backwards;
   }
 
-  .lobby-stage.is-lowering {
+  :where(:root:not([data-reduced-motion='false'])) .lobby-stage.is-lowering {
     animation-duration: 150ms;
   }
 
-  #skirmish-dialog.is-entering {
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering {
     animation: lobbyReducedIn 150ms linear backwards;
   }
 
-  #skirmish-dialog.is-entering .lobby-fx {
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering .lobby-fx {
     display: none;
   }
 
-  #skirmish-dialog.is-entering #main-menu,
-  #skirmish-dialog.is-entering .lobby-banner,
-  #skirmish-dialog.is-entering .autosave-banner,
-  #skirmish-dialog.is-entering .mp-bar,
-  #skirmish-dialog.is-entering .lobby-col-roster,
-  #skirmish-dialog.is-entering .lobby-col-map,
-  #skirmish-dialog.is-entering .lobby-actions {
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering #main-menu,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering .lobby-banner,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering .autosave-banner,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering .mp-bar,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering .lobby-col-roster,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering .lobby-col-map,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering .lobby-actions {
     animation: none;
   }
 
-  #skirmish-dialog {
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog {
     transition:
       opacity 150ms linear,
       overlay 150ms allow-discrete,
       display 150ms allow-discrete;
   }
 
-  #skirmish-dialog:not([open]) {
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog:not([open]) {
     transform: none;
   }
 }
+
+/* The in-game Reduced Motion On setting, whatever the OS says. */
+:root[data-reduced-motion='true'] .lobby-stage.is-raised .lobby-stage-img,
+:root[data-reduced-motion='true'] body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-bloom {
+  animation: none;
+}
+
+:root[data-reduced-motion='true'] body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-scene {
+  animation: lobbyReducedIn 150ms linear backwards;
+}
+
+:root[data-reduced-motion='true'] .lobby-stage.is-lowering {
+  animation-duration: 150ms;
+}
+
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering {
+  animation: lobbyReducedIn 150ms linear backwards;
+}
+
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering .lobby-fx {
+  display: none;
+}
+
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering #main-menu,
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering .lobby-banner,
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering .autosave-banner,
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering .mp-bar,
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering .lobby-col-roster,
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering .lobby-col-map,
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering .lobby-actions {
+  animation: none;
+}
+
+:root[data-reduced-motion='true'] #skirmish-dialog {
+  transition:
+    opacity 150ms linear,
+    overlay 150ms allow-discrete,
+    display 150ms allow-discrete;
+}
+
+:root[data-reduced-motion='true'] #skirmish-dialog:not([open]) {
+  transform: none;
+}
+

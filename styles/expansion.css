@@ -1164,9 +1164,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #cataclysm-banner,
-  #ascendance-banner,
-  .owned-anchor-chip {
+  :where(:root:not([data-reduced-motion='false'])) #cataclysm-banner,
+  :where(:root:not([data-reduced-motion='false'])) #ascendance-banner,
+  :where(:root:not([data-reduced-motion='false'])) .owned-anchor-chip {
     animation: none !important;
     transition: none !important;
   }

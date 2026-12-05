@@ -932,12 +932,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .prod-card,
-  .prod-tab,
-  .prod-tab .tab-progress,
-  .prod-pct-fill,
-  .prod-cat-header,
-  .prod-cat-chevron {
+  :where(:root:not([data-reduced-motion='false'])) .prod-card,
+  :where(:root:not([data-reduced-motion='false'])) .prod-tab,
+  :where(:root:not([data-reduced-motion='false'])) .prod-tab .tab-progress,
+  :where(:root:not([data-reduced-motion='false'])) .prod-pct-fill,
+  :where(:root:not([data-reduced-motion='false'])) .prod-cat-header,
+  :where(:root:not([data-reduced-motion='false'])) .prod-cat-chevron {
     animation: none !important;
     transition: none !important;
   }

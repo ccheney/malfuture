@@ -472,6 +472,17 @@ export function normalizeReducedMotionMode(v: unknown): ReducedMotionMode {
   return v === 'on' || v === 'off' || v === 'auto' ? v : 'auto';
 }
 
+/**
+ * The `data-reduced-motion` value on the root element. 'true' and 'false' are the in-game On and Off and
+ * win over the OS `prefers-reduced-motion` rules in the stylesheets; Auto gives 'true' when the OS asks for
+ * reduced motion and otherwise 'auto', which leaves the OS media query in charge.
+ */
+export function reducedMotionDataset(mode: ReducedMotionMode, effective: boolean): 'true' | 'false' | 'auto' {
+  if (mode === 'on') return 'true';
+  if (mode === 'off') return 'false';
+  return effective ? 'true' : 'auto';
+}
+
 export interface DialogsSettingsState {
   masterVol?: number;
   sfxVol?: number;
