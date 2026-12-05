@@ -52,20 +52,13 @@
   src: url('../../assets/fonts/barlow-600.woff2') format('woff2');
 }
 
+/* JetBrains Mono ships as one variable font (wght axis 400 to 800). */
 @font-face {
   font-family: 'JetBrains Mono';
   font-style: normal;
-  font-weight: 500;
+  font-weight: 400 800;
   font-display: swap;
-  src: url('../../assets/fonts/jetbrains-mono-500.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'JetBrains Mono';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('../../assets/fonts/jetbrains-mono-700.woff2') format('woff2');
+  src: url('../../assets/fonts/jetbrains-mono-variable.woff2') format('woff2');
 }
 
 :root {

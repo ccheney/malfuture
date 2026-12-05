@@ -634,3 +634,12 @@ test('inspector: the command row is pinned outside the scrolling details, so com
   assert.match(hud, /this\.inspectorActionsEl = document\.getElementById\('inspector-actions'\)/);
   assert.match(hud, /aw\.id = 'inspector-exp-actions';[\s\S]{0,80}cmdBar\.appendChild\(aw\);/);
 });
+
+test('JetBrains Mono ships once, as one variable @font-face with a weight range (#130)', () => {
+  const tokens = read('styles', 'hud', 'tokens.css');
+  const faces = tokens.match(/@font-face \{[^}]*font-family: 'JetBrains Mono';[^}]*\}/g) || [];
+  assert.equal(faces.length, 1);
+  assert.match(faces[0], /font-weight: 400 800;/);
+  assert.match(faces[0], /jetbrains-mono-variable\.woff2/);
+  assert.ok(!fs.existsSync(path.join(rootDir, 'assets', 'fonts', 'jetbrains-mono-700.woff2')));
+});
