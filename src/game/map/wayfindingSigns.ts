@@ -625,7 +625,30 @@ function nearestProp(
   return best;
 }
 
-/** Display name of a crossing: the scene or junction place it belongs to, or the two places it joins. */
+/**
+ * Display name of crossing `index` on `link` (#99): the scene or junction place it belongs to, or the two
+ * places it joins. The crossing plate, the inspector card and the map tools all show this name.
+ */
+export function crossingDisplayName(graph: WorldGraph, link: Link, index: number): string {
+  const cr = link.crossings[index];
+  return crossingName(graph, link, (cr.a[0] + cr.b[0]) * 0.5, (cr.a[1] + cr.b[1]) * 0.5, index, cr.kind);
+}
+
+/** Display name of the crossing a bridge spans (`Crossing.bridgeId`), or null when no link crosses there. */
+export function bridgeDisplayName(graph: WorldGraph | null | undefined, bridgeId: string | number): string | null {
+  if (!graph || !Array.isArray(graph.links)) return null;
+  const id = String(bridgeId);
+  for (const l of graph.links) {
+    const crossings = Array.isArray(l?.crossings) ? l.crossings : [];
+    for (let ci = 0; ci < crossings.length; ci++) {
+      if (crossings[ci].bridgeId !== undefined && String(crossings[ci].bridgeId) === id) {
+        return crossingDisplayName(graph, l, ci);
+      }
+    }
+  }
+  return null;
+}
+
 function crossingName(graph: WorldGraph, link: Link, mx: number, mz: number, index: number, kind: string): string {
   let nearName = '';
   let bestD = 12;

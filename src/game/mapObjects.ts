@@ -29,8 +29,16 @@ import {
   getRememberedVault,
   getRememberedWaystation,
 } from './fogMemory.js';
-import type { MapObjectDescription, MapObjectKind, MapObjectStub, SceneSite, SimulationLike } from './types.js';
+import type {
+  MapObjectDescription,
+  MapObjectKind,
+  MapObjectStub,
+  SceneSite,
+  SimulationLike,
+  WorldGraph,
+} from './types.js';
 import { getSceneKitById } from './map/sceneKits/index.js';
+import { bridgeDisplayName } from './map/wayfindingSigns.js';
 
 export type { MapObjectDescription, MapObjectKind, MapObjectStub };
 
@@ -1394,7 +1402,11 @@ export function describeMapObject(
       return {
         kind,
         id,
-        title: String(mbr.name || `HIGHWAY BRIDGE #${id}`).toUpperCase(),
+        title: String(
+          bridgeDisplayName(sim.map?.worldGraph as WorldGraph | undefined, mbr.id ?? id) ||
+            mbr.name ||
+            `HIGHWAY BRIDGE #${id}`
+        ).toUpperCase(),
         subtitle: 'ELEVATED TRANSIT CROSSING · INTACT',
         ringBadge: 'CYAN TRANSIT SPAN',
         accentColor: '#2cf6ff',
@@ -1422,11 +1434,18 @@ export function describeMapObject(
         : 0;
     const crossingLabel =
       br.kind === 'viaduct' ? 'ELEVATED VIADUCT' : br.kind === 'causeway' ? 'CAUSEWAY SPAN' : 'HIGHWAY BRIDGE';
+    // The crossing's display name is the one its plate and the map tools show (#99).
+    const crossingName = bridgeDisplayName(sim.map?.worldGraph as WorldGraph | undefined, br.id);
+    const stateText = holo
+      ? 'HOLO-BRIDGE ACTIVE'
+      : intact
+        ? 'DESTRUCTIBLE CROSSING · INTACT'
+        : 'COLLAPSED SPAN · IMPASSABLE';
     return {
       kind,
       id: br.id,
-      title: `${crossingLabel} #${br.id}`,
-      subtitle: holo ? 'HOLO-BRIDGE ACTIVE' : intact ? 'DESTRUCTIBLE CROSSING · INTACT' : 'COLLAPSED SPAN · IMPASSABLE',
+      title: crossingName ? crossingName.toUpperCase() : `${crossingLabel} #${br.id}`,
+      subtitle: crossingName ? `${crossingLabel} · ${stateText}` : stateText,
       ringBadge: intact ? 'CROSSING · DESTRUCTIBLE' : holo ? 'CYAN HOLO-SPAN' : 'DESTROYED · HACKABLE',
       accentColor: holo ? '#2cf6ff' : intact ? '#f5c438' : '#ff4757',
       emblemKey: 'bridge',

@@ -24,6 +24,7 @@ import type { MapDataFields } from '../game/map/constants.js';
 import { getSceneKitLore } from '../game/mapObjects.js';
 import { getSceneKitById } from '../game/map/sceneKits/index.js';
 import { ROAD_LINK_CLASSES } from '../game/map/worldGraph.js';
+import { bridgeDisplayName, crossingDisplayName } from '../game/map/wayfindingSigns.js';
 import { getRememberedBridge, getRememberedChoke } from '../game/fogMemory.js';
 import { auditMap } from '../game/map/mapAudit.js';
 import { TILE_SIZE, MAP_SIZE } from '../engine/math.js';
@@ -1798,7 +1799,8 @@ export class WebMcpBridge {
           const rawState = b.state ?? ((b.hp as number | undefined) === 0 ? 'destroyed' : 'intact');
           return {
             id: b.id ?? `bridge_${idx}`,
-            name: b.name ?? b.label ?? 'Highway Span',
+            name:
+              bridgeDisplayName(map.worldGraph, String(b.id ?? `bridge_${idx}`)) ?? b.name ?? b.label ?? 'Highway Span',
             state: explored ? rawState : 'unknown',
             x,
             z,
@@ -1946,6 +1948,7 @@ export class WebMcpBridge {
         }
 
         const crossings: Array<{
+          name: string;
           cls: Link['cls'];
           kind: Crossing['kind'];
           bridgeId: string | null;
@@ -1979,11 +1982,13 @@ export class WebMcpBridge {
             lenTiles = Math.hypot(fromPlace.tx - toPlace.tx, fromPlace.tz - toPlace.tz);
           }
           const linkCrossings = Array.isArray(link.crossings) ? link.crossings : [];
-          for (const c of linkCrossings) {
+          for (let ci = 0; ci < linkCrossings.length; ci++) {
+            const c = linkCrossings[ci];
             const midTx = (c.a[0] + c.b[0]) * 0.5;
             const midTz = (c.a[1] + c.b[1]) * 0.5;
             if (!isTileExplored(sim, midTx, midTz, localTeam)) continue;
             crossings.push({
+              name: graph ? crossingDisplayName(graph, link, ci) : c.kind,
               cls: link.cls,
               kind: c.kind,
               bridgeId: c.bridgeId ?? null,
@@ -2244,6 +2249,7 @@ export class WebMcpBridge {
         steps.reverse();
 
         const crossings: Array<{
+          name: string;
           kind: Crossing['kind'];
           bridgeId: string | null;
           from: string;
@@ -2264,6 +2270,7 @@ export class WebMcpBridge {
             const midTx = (c.a[0] + c.b[0]) * 0.5;
             const midTz = (c.a[1] + c.b[1]) * 0.5;
             const item = {
+              name: crossingDisplayName(graph, s.link, s.link.crossings.indexOf(c)),
               kind: c.kind,
               bridgeId: c.bridgeId ?? null,
               from: s.fromPlace.name,

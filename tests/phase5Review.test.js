@@ -1357,3 +1357,41 @@ test('hazard boards: every hazard on a played preset has one, and each listed bo
     }
   }
 });
+
+// ============================================================================
+// #99 One name per crossing: the plate, the inspector card and the map tools agree
+// ============================================================================
+test('crossing names: each bridge carries one name on its plate, its inspector card and the map tools (#99)', async () => {
+  const { describeMapObject } = await import('../src/game/mapObjects.js');
+  const { bridgeDisplayName } = await import('../src/game/map/wayfindingSigns.js');
+  const { sim, call, setFog } = webMcpHarness();
+  setFog(FOG_VISIBLE);
+  const signs = buildWayfindingSignList(sim.map);
+  const crossingPlates = signs.filter((s) => s.kind === 'crossing');
+  const geo = await call('get_sector_geography', { include: ['bridges', 'crossings'], maxItemsPerList: 200 });
+  const bridges = sim.worldMechanics.bridges;
+  assert.ok(bridges.length >= 2, 'rustbasin has bridges');
+  let checked = 0;
+  for (const br of bridges) {
+    const name = bridgeDisplayName(sim.map.worldGraph, br.id);
+    if (!name) continue;
+    checked++;
+    assert.doesNotMatch(name, /#|bridge_\d/, `${br.id}: a display name, not an id`);
+    const card = describeMapObject(sim, { kind: 'bridge', id: br.id }, 0);
+    assert.equal(card?.title, name.toUpperCase(), `${br.id}: inspector title`);
+    assert.equal(geo.bridges.find((b) => b.id === br.id)?.name, name, `${br.id}: get_sector_geography bridge name`);
+    assert.ok(
+      geo.crossings.some((c) => c.bridgeId === br.id && c.name === name),
+      `${br.id}: get_sector_geography crossing name`
+    );
+    const plate = crossingPlates.find(
+      (s) => Math.hypot(s.tx - br.tx, s.tz - br.tz) <= 6 && s.crossingKind === (br.kind ?? 'bridge')
+    );
+    if (plate) assert.equal(plate.placeName, name, `${br.id}: crossing plate`);
+  }
+  assert.ok(checked >= 2, 'at least two bridges are named');
+  assert.ok(
+    crossingPlates.some((p) => bridges.some((br) => bridgeDisplayName(sim.map.worldGraph, br.id) === p.placeName)),
+    'some crossing plate names a bridge'
+  );
+});
