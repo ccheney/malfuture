@@ -311,6 +311,7 @@ function baselineRow(report) {
     networkPipeBridges: report.networkPipeBridges,
     networkUtilitySitesOnLane: report.networkUtilitySitesOnLane,
     objectiveSitesWithoutProps: report.objectiveSitesWithoutProps,
+    spawnToSpawnPropPathDeltaRatio: report.spawnToSpawnPropPathDeltaRatio,
     objectCounts: report.objectCounts,
   };
 }
@@ -322,7 +323,13 @@ const PRESET_FLOOR_ROWS = ['nonTapPowerLinks', 'nonTapPipelineLinks', 'networkPi
 // from this generator. The totals over the 21 presets stay at or above master's (Phase 2a), so a later
 // phase that plans the network again is still held to something.
 const PRESET_FLOOR_ROW_TOTALS_MIN = { nonTapPowerLinks: 227, nonTapPipelineLinks: 139, networkPipeBridges: 177 };
-const PRESET_CEILING_ROWS = ['networkUtilitySitesOnLane', 'objectiveSitesWithoutProps'];
+// #75 path row: every spawn pair with every prop blocker on its footprint, against the bare walk grid,
+// held per preset at the played seed.
+const PRESET_CEILING_ROWS = [
+  'networkUtilitySitesOnLane',
+  'objectiveSitesWithoutProps',
+  'spawnToSpawnPropPathDeltaRatio',
+];
 
 function buildBaseline() {
   const { presets, sweep } = collectReports();

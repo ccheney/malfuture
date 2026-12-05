@@ -442,6 +442,12 @@ export interface MapAuditReport {
    */
   roadServedScenesMissingSpurCount: number;
   spawnToSpawnPathDeltaRatio: number;
+  /**
+   * #75 path row: the largest walk-cost rise over every spawn pair with every walk-blocking prop on
+   * its footprint tiles (the simulation's blockers), against the bare walk grid. Infinity when a pair
+   * that walks on bare ground no longer connects.
+   */
+  spawnToSpawnPropPathDeltaRatio: number;
   linkLaneBlockingViolationsCount: number;
   anchorFairness: AnchorFairnessReport;
   /**
@@ -2031,6 +2037,26 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       spawnToSpawnPathDeltaRatio = Math.round(spawnToSpawnPathDeltaRatio * 100000) / 100000;
     }
   }
+  let spawnToSpawnPropPathDeltaRatio = 0;
+  for (let i = 0; i < spawns.length - 1 && Number.isFinite(spawnToSpawnPropPathDeltaRatio); i++) {
+    for (let j = i + 1; j < spawns.length; j++) {
+      const dstIdx = baseSpawnFields[j].startIdx;
+      if (dstIdx < 0) continue;
+      const baseCost = baseSpawnFields[i].costs[dstIdx];
+      if (baseCost >= WALK_INF || baseCost <= 0) continue;
+      const propIdx = allPropSpawnFields[j].startIdx >= 0 ? allPropSpawnFields[j].startIdx : dstIdx;
+      const propCost = allPropSpawnFields[i].costs[propIdx];
+      if (propCost >= WALK_INF) {
+        spawnToSpawnPropPathDeltaRatio = Infinity;
+        break;
+      }
+      const delta = Math.max(0, propCost / baseCost - 1);
+      if (delta > spawnToSpawnPropPathDeltaRatio) spawnToSpawnPropPathDeltaRatio = delta;
+    }
+  }
+  if (Number.isFinite(spawnToSpawnPropPathDeltaRatio)) {
+    spawnToSpawnPropPathDeltaRatio = Math.round(spawnToSpawnPropPathDeltaRatio * 100000) / 100000;
+  }
   const anchorFairness = buildAnchorFairnessReport(mapData, allPropSpawnFields);
 
   const roadEndsNotAtPlace = countRoadEndsNotAtPlace(mapData);
@@ -2342,6 +2368,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     roadServedScenesCount,
     roadServedScenesMissingSpurCount,
     spawnToSpawnPathDeltaRatio,
+    spawnToSpawnPropPathDeltaRatio,
     linkLaneBlockingViolationsCount,
     anchorFairness,
     roadEndsNotAtPlace,
