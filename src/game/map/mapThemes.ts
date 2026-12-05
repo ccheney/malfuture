@@ -3,7 +3,9 @@
  * Strictly independent of src/engine/render, src/ui, and src/ai, with zero non-deterministic calls.
  */
 
+import { DISTRICT_STYLE_NEONS } from '../../assets/palette.js';
 import type { MapTheme, NaturalSetId, ZoneId } from '../types.js';
+import { hazardHueBandOf, type HazardHueFamily } from './constants.js';
 
 export type { MapTheme };
 
@@ -957,25 +959,92 @@ export function resolveMapTheme(mapId: string, archetypeTheme = 'wasteland'): Ma
   return ARCHETYPE_THEMES.wasteland;
 }
 
+/** The map fields region colours read: its theme, hazards and districts. */
+export interface RegionStyleSource {
+  mapTheme?: MapTheme | null;
+  geoVents?: ReadonlyArray<unknown> | null;
+  cryoLeaks?: ReadonlyArray<unknown> | null;
+  streetTransformers?: ReadonlyArray<unknown> | null;
+  seepNodes?: ReadonlyArray<unknown> | null;
+  urbanDistricts?: ReadonlyArray<{ cx: number; cz: number }> | null;
+}
+
+/** Hazard hue families present on a map (#80): heat vents, cryo leaks, EMP transformers, acid seeps. */
+export function hazardFamiliesOnMap(map: RegionStyleSource): Set<HazardHueFamily> {
+  const out = new Set<HazardHueFamily>();
+  if ((map.geoVents?.length ?? 0) > 0) out.add('heat');
+  if ((map.cryoLeaks?.length ?? 0) > 0) out.add('cryo');
+  if ((map.streetTransformers?.length ?? 0) > 0) out.add('emp');
+  if ((map.seepNodes?.length ?? 0) > 0) out.add('acid');
+  return out;
+}
+
+/** Whether neither neon of district style `style` sits in the hue band of one of `families` (#80). */
+export function isStyleClearOfHazards(style: number, families: ReadonlySet<HazardHueFamily>): boolean {
+  const n = DISTRICT_STYLE_NEONS[style];
+  if (!n) return false;
+  const a = hazardHueBandOf([n[0], n[1], n[2]]);
+  const b = hazardHueBandOf([n[3], n[4], n[5]]);
+  return !(a && families.has(a)) && !(b && families.has(b));
+}
+
+/** Number of regions a map's colours split into: its four quadrants. */
+export const MAP_REGION_COUNT = 4;
+
 /**
- * Resolve a deterministic district/region colorStyle from `theme.districtStyles`, ensuring distinct
- * districts or opposite map quadrants select different palette indices.
+ * One district style per region (quadrant), all different (#78): the theme's styles that keep out of
+ * the hazard bands of `families` (#80), in pack order, then the other clear styles 0-9 in order until
+ * there is one per region. The palettes themselves are not repainted.
+ */
+export function resolveRegionStyles(
+  theme: MapTheme | null | undefined,
+  families: ReadonlySet<HazardHueFamily>
+): number[] {
+  const pool: number[] = [];
+  for (const st of theme?.districtStyles ?? []) {
+    if (!pool.includes(st) && isStyleClearOfHazards(st, families)) pool.push(st);
+  }
+  for (let st = 0; st < DISTRICT_STYLE_NEONS.length && pool.length < MAP_REGION_COUNT; st++) {
+    if (!pool.includes(st) && isStyleClearOfHazards(st, families)) pool.push(st);
+  }
+  if (pool.length === 0) pool.push(...(theme?.districtStyles?.length ? theme.districtStyles : [4]));
+  return Array.from({ length: MAP_REGION_COUNT }, (_, q) => pool[q % pool.length]);
+}
+
+const REGION_STYLE_CACHE = new WeakMap<object, number[]>();
+
+/** The region styles of a map, computed once per map object. */
+export function regionStylesForMap(map: RegionStyleSource): number[] {
+  let styles = REGION_STYLE_CACHE.get(map);
+  if (!styles) {
+    styles = resolveRegionStyles(map.mapTheme, hazardFamiliesOnMap(map));
+    REGION_STYLE_CACHE.set(map, styles);
+  }
+  return styles;
+}
+
+/** Region (quadrant 0-3) of a tile: +1 east of the centre line, +2 south of it. */
+export function mapRegionAt(tx: number, tz: number, size = 192): number {
+  const half = size * 0.5;
+  return (tx >= half ? 1 : 0) + (tz >= half ? 2 : 0);
+}
+
+/**
+ * The colorStyle of a district prop or coloured scene part: its region's style (#78). A district
+ * (`regionIdx` >= 0) takes the region of its centre, so one district has one colour; anything else
+ * takes the region of its own tile. A map with no theme styles keeps the legacy spread.
  */
 export function resolveRegionDistrictStyle(
-  theme: MapTheme | undefined,
+  map: RegionStyleSource,
   regionIdx: number,
   tx: number,
   tz: number,
   size = 192
 ): number {
-  const styles = theme?.districtStyles;
-  if (Array.isArray(styles) && styles.length > 0) {
-    if (regionIdx >= 0) {
-      return styles[regionIdx % styles.length];
-    }
-    const half = size * 0.5;
-    const quadrant = (tx >= half ? 1 : 0) + (tz >= half ? 2 : 0);
-    return styles[quadrant % styles.length];
+  if (Array.isArray(map.mapTheme?.districtStyles) && map.mapTheme.districtStyles.length > 0) {
+    const d = regionIdx >= 0 ? map.urbanDistricts?.[regionIdx] : undefined;
+    const q = d ? mapRegionAt(Math.round(d.cx), Math.round(d.cz), size) : mapRegionAt(tx, tz, size);
+    return regionStylesForMap(map)[q];
   }
   return regionIdx >= 0
     ? (regionIdx * 3 + Math.floor(tx / 32)) % 10

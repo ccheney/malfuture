@@ -23,17 +23,17 @@ import {
   getRememberedWaystation,
 } from '../game/fogMemory.js';
 import { getStarlinkPositions } from '../game/sim/buildingsAndPowers.js';
-import { resolveRegionDistrictStyle } from '../game/map/mapThemes.js';
+import { regionStylesForMap, resolveRegionDistrictStyle } from '../game/map/mapThemes.js';
 import { renderMinimapLensOverlay } from './hudV2.js';
 
-const DISTRICT_STYLE_HEX: readonly string[] = [
+export const DISTRICT_STYLE_HEX: readonly string[] = [
   '#ff2e9e', // 0: Neo-Tokyo Magenta
-  '#ffa82e', // 1: Brutalist Terracotta
+  '#ff7a2e', // 1: Brutalist Terracotta (kept out of the heat hue band, #80)
   '#33f58f', // 2: Bio-Corp Ceramic
   '#ff3847', // 3: Syndicate Crimson
   '#3899ff', // 4: Arcology Cobalt
   '#c2ff38', // 5: Acid Ochre Yard
-  '#ad52ff', // 6: Ultraviolet Market
+  '#d452ff', // 6: Ultraviolet Market (kept out of the EMP hue band, #80)
   '#ffd147', // 7: Chalk Solar-Tech
   '#3ee0c2', // 8: Verdigris Foundry
   '#8c9ab0', // 9: Stealth Blacknet
@@ -1214,12 +1214,35 @@ export class MinimapController {
       ctx.restore();
     }
 
+    // Region colours (#78): each quadrant's district style as a bracket in its outer corner, so a region
+    // with no district still shows its colour. Map layout only, no live state.
+    if (sim.map?.mapTheme?.districtStyles?.length) {
+      const regionStyles = regionStylesForMap(sim.map);
+      const arm = Math.min(W, H) * 0.18;
+      ctx.save();
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.8;
+      for (let q = 0; q < regionStyles.length; q++) {
+        const x0 = q & 1 ? W - 1 : 1;
+        const y0 = q & 2 ? H - 1 : 1;
+        const sx = q & 1 ? -1 : 1;
+        const sy = q & 2 ? -1 : 1;
+        ctx.strokeStyle = DISTRICT_STYLE_HEX[((regionStyles[q] % 10) + 10) % 10] || '#3899ff';
+        ctx.beginPath();
+        ctx.moveTo(x0, y0 + sy * arm);
+        ctx.lineTo(x0, y0);
+        ctx.lineTo(x0 + sx * arm, y0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Explored-only District Style Markers (reflecting theme.districtStyles palette per region)
     const districts = Array.isArray(sim.map?.urbanDistricts) ? sim.map.urbanDistricts : [];
     for (let di = 0; di < districts.length; di++) {
       const d = districts[di];
       if (!d || !this._isTileExplored(fog, Math.round(d.cx), Math.round(d.cz))) continue;
-      const styleIdx = resolveRegionDistrictStyle(sim.map?.mapTheme, di, d.cx, d.cz, MAP_SIZE);
+      const styleIdx = resolveRegionDistrictStyle(sim.map ?? {}, di, d.cx, d.cz, MAP_SIZE);
       const styleHex = DISTRICT_STYLE_HEX[((styleIdx % 10) + 10) % 10] || '#3899ff';
       const px = ((d.cx * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * W;
       const py = ((d.cz * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * H;

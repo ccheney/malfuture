@@ -31,6 +31,7 @@ import { generateUrbanDistricts } from './roadsAndUrban.js';
 import { getZoneAt } from './landUse.js';
 import { getThemeNaturalSet, resolveRegionDistrictStyle } from './mapThemes.js';
 import {
+  blockingFootprintTiles,
   buildLinkCoreMask,
   COLORED_WAVE6_PROP_TYPES,
   COLORED_WAVE7_PROP_TYPES,
@@ -356,7 +357,7 @@ export function populateRichProps(
     const wz = clamp(z + (jitter > 0 ? r.range(-jitter, jitter) : 0), 2.5, WORLD_SIZE - 2.5);
     const wy = map.getHeightAtWorld(wx, wz);
     const dIdx = districtTileIndex[idx];
-    const districtBias = resolveRegionDistrictStyle(map.mapTheme, dIdx, tx, tz, MAP_SIZE);
+    const districtBias = resolveRegionDistrictStyle(map, dIdx, tx, tz, MAP_SIZE);
     const isColored =
       COLORED_URBAN_TYPES.has(type) || COLORED_WAVE6_PROP_TYPES.has(type) || COLORED_WAVE7_PROP_TYPES.has(type);
     let colorStyle = -1;
@@ -544,13 +545,14 @@ export function populateRichProps(
     for (const p of props) {
       if (!isWalkBlockingProp(p.type)) continue;
       const t = map.worldToTile(p.x, p.z);
-      if (t.tx >= 0 && t.tz >= 0 && t.tx < MAP_SIZE && t.tz < MAP_SIZE) blocked[t.tz * MAP_SIZE + t.tx] = 1;
+      for (const idx of blockingFootprintTiles(p.type, t.tx, t.tz, MAP_SIZE)) blocked[idx] = 1;
     }
     anchorLanesMask = computeKeptWalkPaths(map as Parameters<typeof computeKeptWalkPaths>[0], blocked);
     map.fields.anchorLanes = anchorLanesMask;
   }
 
-  const farEnough = (type: string | null, tx: number, tz: number, minDist: number): boolean => {
+  /** No prop (of `type`, or of any type in the set) within `minDist` world units of the tile centre. */
+  const farEnough = (type: string | ReadonlySet<string> | null, tx: number, tz: number, minDist: number): boolean => {
     const wx = (tx + 0.5) * TILE_SIZE;
     const wz = (tz + 0.5) * TILE_SIZE;
     const cx = Math.floor(wx / cellSize);
@@ -562,7 +564,7 @@ export function populateRichProps(
         if (!bucket) continue;
         for (let i = 0; i < bucket.length; i++) {
           const p = bucket[i];
-          if (type !== null && p.type !== type) continue;
+          if (type !== null && (typeof type === 'string' ? p.type !== type : !type.has(p.type))) continue;
           if (Math.hypot(p.x - wx, p.z - wz) < minDist) return false;
         }
       }
@@ -1022,6 +1024,7 @@ export function populateRichProps(
     }
   }
 
+  const lanesMask = map.fields?.lanes;
   const getEffectiveZone = (tx: number, tz: number): string | null => {
     if (!map.zones) return null;
     const direct = getZoneAt(map.zones, tx, tz);
@@ -1051,8 +1054,7 @@ export function populateRichProps(
     if (!canPlaceProp(tx, tz, allowImpassable, allowSeep, allowNearCrystal)) return false;
     const idx = tz * MAP_SIZE + tx;
     if (sceneFootprintMask[idx] || districtFootprintMask[idx] || linkCoreMask[idx]) return false;
-    // Natural scatter keeps off the kept-clear walk paths but not the radius-2 `lanes` mask, which cost
-    // the outskirts about a sixth of their islets and pine groves (#19).
+    if (lanesMask && lanesMask[idx]) return false;
     if (anchorLanesMask && anchorLanesMask[idx]) return false;
     const zone = getEffectiveZone(tx, tz);
     if (zone !== null && !allowedZones.has(zone)) return false;
@@ -1101,12 +1103,14 @@ export function populateRichProps(
   // Geological crags & Wave 7 boulder/spire formations along cliff slopes & outer ridges
   activeStage = 'rock_crag';
   const rockPool = naturalSet.rockProps.length > 0 ? naturalSet.rockProps : ['rockCrag'];
+  // Spacing compares against every kind the pool can draw (#74), not one type.
+  const rockKinds = new Set<string>(rockPool);
   const cragCap = scaleCount(112);
   let cragCount = 0;
   for (const pool of [cliffSlopeTiles, cliffRimTiles, ...(isLegacy2P ? [] : [outerRidgeTiles])]) {
     for (let i = 0; i < pool.length && cragCount < cragCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceNaturalOutskirts(tx, tz, CRAG_ZONES, true, false) || !farEnough('rockCrag', tx, tz, 5.2)) continue;
+      if (!canPlaceNaturalOutskirts(tx, tz, CRAG_ZONES, true, false) || !farEnough(rockKinds, tx, tz, 5.2)) continue;
       const rockKind = rockPool[rng.int(0, rockPool.length - 1)];
       addProp(rockKind, tx, tz, 0.9, 1.45);
       cragCount++;
@@ -1116,6 +1120,7 @@ export function populateRichProps(
   // Natural frontier trees, dead trees, stumps, moss bushes & ferns filtered by theme.naturalSet
   activeStage = 'tree_cluster';
   const treePool = naturalSet.treeProps.length > 0 ? naturalSet.treeProps : ['treeCluster'];
+  const treeKinds = new Set<string>(treePool);
   const treeCap = scaleCount(300);
   let treeCount = 0;
   for (const pool of [riverbankTiles, cliffRimTiles, marshTiles, baseRimTiles, dirtScatterTiles]) {
@@ -1125,7 +1130,7 @@ export function populateRichProps(
       const [tx, tz] = pool[i];
       if (!canPlaceNaturalOutskirts(tx, tz, TREE_ZONES, true, false)) continue;
       const dist = pool === dirtScatterTiles ? 7.6 : 4.8;
-      if (!farEnough('treeCluster', tx, tz, dist)) continue;
+      if (!farEnough(treeKinds, tx, tz, dist)) continue;
       const zone = getEffectiveZone(tx, tz);
       const treeKind =
         (zone === 'waterfront' || zone === 'market_fringe') && treePool.includes('cyberPineGrove') && rng.next() < 0.28
@@ -1139,12 +1144,13 @@ export function populateRichProps(
 
   activeStage = 'spore_fern';
   const fernPool = naturalSet.fernProps.length > 0 ? naturalSet.fernProps : ['sporeFern'];
+  const fernKinds = new Set<string>(fernPool);
   const fernCap = scaleCount(130);
   let fernCount = 0;
   for (const pool of [marshTiles, riverbankTiles, baseRimTiles, ...(isLegacy2P ? [] : [dirtScatterTiles])]) {
     for (let i = 0; i < pool.length && fernCount < fernCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceNaturalOutskirts(tx, tz, FERN_ZONES, false, false, true) || !farEnough('sporeFern', tx, tz, 5.5))
+      if (!canPlaceNaturalOutskirts(tx, tz, FERN_ZONES, false, false, true) || !farEnough(fernKinds, tx, tz, 5.5))
         continue;
       const fernKind = fernPool[rng.int(0, fernPool.length - 1)];
       addProp(fernKind, tx, tz, 0.85, 1.38);
@@ -1154,12 +1160,13 @@ export function populateRichProps(
 
   activeStage = 'bush_moss';
   const bushPool = naturalSet.bushProps.length > 0 ? naturalSet.bushProps : ['bushMoss'];
+  const bushKinds = new Set<string>(bushPool);
   const bushCap = scaleCount(178);
   let bushCount = 0;
   for (const pool of [marshTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
     for (let i = 0; i < pool.length && bushCount < bushCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceNaturalOutskirts(tx, tz, BUSH_ZONES, false, false, true) || !farEnough('bushMoss', tx, tz, 5.5))
+      if (!canPlaceNaturalOutskirts(tx, tz, BUSH_ZONES, false, false, true) || !farEnough(bushKinds, tx, tz, 5.5))
         continue;
       const bushKind = bushPool[rng.int(0, bushPool.length - 1)];
       addProp(bushKind, tx, tz, 0.82, 1.36);
