@@ -1,0 +1,473 @@
+// Phase 5 review fixes (#26, #93 to #102): sign list, sign truth, wayfinding atlas, WebMCP fog,
+// reactive signs and Prompt API copy. Every case runs on a small hand-made input.
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import { buildWayfindingSignList, turnArrowForHeadings, wayfindingPropKey } from '../src/game/map/wayfindingSigns.js';
+import { auditSignTruth } from '../src/game/map/mapAudit.js';
+import {
+  WAYFINDING_SLOTS,
+  WayfindingAtlas,
+  buildWayfindingPlan,
+  fitPlateFontPx,
+  formatHazardTypeLabel,
+  formatWayfindingPlateText,
+  isWayfindingMountCompatible,
+  resolveWayfindingSlotForProp,
+} from '../src/engine/wayfindingAtlas.js';
+
+const TILE = 2;
+// World position of a prop standing on tile (tx, tz).
+const at = (tx, tz) => ({ x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE });
+// Prop yaw whose first sign face is read by traffic heading (dx, dz): the face normal points back
+// at the reader, so normal = -(dx, dz) = (sin yaw, cos yaw).
+const yawForTravel = (dx, dz) => Math.atan2(-dx, -dz);
+
+/**
+ * Hand-made map, tiles:
+ *
+ *   Ashfall Commons (10,50) ── L0 highway ── Kestrel Junction (50,50) ── L1 highway ── Basalt Terrace (90,50)
+ *                                                    │
+ *                                               L2 arterial
+ *                                                    │
+ *                                            Drift Arcade (50,90)
+ *
+ * One two-faced gantry stands on L0 at tile (30,50), facing traffic both ways.
+ */
+function makeHandMap({ severL1 = false, extraProps = [], geoVents = [], sceneSites = [] } = {}) {
+  const places = [
+    { id: 0, kind: 'district', tx: 10, tz: 50, name: 'Ashfall Commons' },
+    { id: 1, kind: 'junction', tx: 50, tz: 50, name: 'Kestrel Junction' },
+    { id: 2, kind: 'district', tx: 90, tz: 50, name: 'Basalt Terrace' },
+    { id: 3, kind: 'scene', tx: 50, tz: 90, name: 'Drift Arcade' },
+  ];
+  const links = [
+    {
+      id: 0,
+      cls: 'highway',
+      from: 0,
+      to: 1,
+      path: [
+        [10, 50],
+        [30, 50],
+        [50, 50],
+      ],
+      crossings: [],
+      state: 'intact',
+    },
+    {
+      id: 1,
+      cls: 'highway',
+      from: 1,
+      to: 2,
+      path: [
+        [50, 50],
+        [70, 50],
+        [90, 50],
+      ],
+      crossings: [],
+      state: severL1 ? 'severed' : 'intact',
+    },
+    {
+      id: 2,
+      cls: 'arterial',
+      from: 1,
+      to: 3,
+      path: [
+        [50, 50],
+        [50, 70],
+        [50, 90],
+      ],
+      crossings: [],
+      state: 'intact',
+    },
+  ];
+  const gantry = { id: 1, type: 'highwayGantrySpan', ...at(30, 50), y: 0, yaw: yawForTravel(1, 0), scale: 1 };
+  return {
+    id: 'hand',
+    seed: 1,
+    size: 128,
+    tileSize: TILE,
+    worldGraph: { places, links },
+    props: [gantry, ...extraProps],
+    sceneSites,
+    urbanDistricts: [],
+    edgePortals: [],
+    geoVents,
+  };
+}
+
+test('#94: destination signs name the next two places along the link the face is read from', () => {
+  const map = makeHandMap();
+  const signs = buildWayfindingSignList(map);
+  const dest = signs.filter((s) => s.kind === 'destination');
+  assert.equal(dest.length, 2, 'one sign per gantry face');
+
+  const east = dest.find((s) => s.face === 0);
+  const west = dest.find((s) => s.face === 1);
+  // Heading east from tile 30: the junction is 20 tiles on, Basalt Terrace 20 + 40 tiles, straight on.
+  assert.deepEqual(
+    east.destinations.map((d) => [d.placeName, d.distanceTiles, d.arrow]),
+    [
+      ['Kestrel Junction', 20, '↑'],
+      ['Basalt Terrace', 60, '↑'],
+    ]
+  );
+  // Heading west: Ashfall Commons, 20 tiles, and nothing beyond it.
+  assert.deepEqual(
+    west.destinations.map((d) => [d.placeName, d.distanceTiles, d.arrow]),
+    [['Ashfall Commons', 20, '↑']]
+  );
+  assert.equal(auditSignTruth(map, signs).passed, true);
+});
+
+test('#94: turn arrows use +X east, +Z south, so a left bend never gets a right arrow', () => {
+  assert.equal(turnArrowForHeadings(1, 0, 1, 0), '↑');
+  assert.equal(turnArrowForHeadings(1, 0, 0, 1), '→', 'east then south is a right turn');
+  assert.equal(turnArrowForHeadings(1, 0, 0, -1), '←', 'east then north is a left turn');
+  assert.equal(turnArrowForHeadings(0, -1, 1, -1), '↗', 'north then north-east bears right');
+  assert.equal(turnArrowForHeadings(1, 0, -1, 0), null, 'a U-turn is never on a sign');
+
+  // With L1 severed, the walk past Kestrel Junction turns south onto L2: a right turn heading east.
+  const map = makeHandMap({ severL1: true });
+  const east = buildWayfindingSignList(map).find((s) => s.kind === 'destination' && s.face === 0);
+  assert.deepEqual(
+    east.destinations.map((d) => [d.placeName, d.distanceTiles, d.arrow]),
+    [
+      ['Kestrel Junction', 20, '↑'],
+      ['Drift Arcade', 60, '→'],
+    ]
+  );
+});
+
+test('#100: sign truth fails when a road a sign depends on is severed, and checks closed-road boards', () => {
+  const intact = makeHandMap();
+  const signs = buildWayfindingSignList(intact);
+  assert.equal(auditSignTruth(intact, signs).passed, true);
+
+  // Same signs, L1 now severed: Basalt Terrace can no longer be reached from the gantry.
+  const severed = makeHandMap({ severL1: true });
+  const report = auditSignTruth(severed, signs);
+  assert.equal(report.passed, false);
+  assert.equal(report.unreachableOrMissingDestinationCount, 1);
+  assert.match(report.violations.join('\n'), /unreachable place "Basalt Terrace"/);
+
+  // A barrier at the junction end of the severed link carries ROAD CLOSED, and passes.
+  const barrier = { id: 2, type: 'jerseyBarrierRun', ...at(53, 50), y: 0, yaw: 0, scale: 1 };
+  const closedMap = makeHandMap({ severL1: true, extraProps: [barrier] });
+  const closedSigns = buildWayfindingSignList(closedMap);
+  const closed = closedSigns.filter((s) => s.kind === 'closed_road');
+  assert.equal(closed.length, 1);
+  assert.equal(closed[0].closedLinkId, 1);
+  const closedReport = auditSignTruth(closedMap, closedSigns);
+  assert.equal(closedReport.closedRoadSignsCount, 1);
+  assert.equal(closedReport.closedRoadViolationCount, 0);
+  assert.equal(closedReport.passed, true);
+
+  // The same board once the link is intact again is a lie, and is not skipped.
+  const reopened = makeHandMap({ extraProps: [barrier] });
+  const reopenedReport = auditSignTruth(reopened, closedSigns);
+  assert.equal(reopenedReport.closedRoadViolationCount, 1);
+  assert.equal(reopenedReport.passed, false);
+});
+
+test('#100: a hazard counts as signed only by a board for that hazard', () => {
+  const vents = [
+    { id: 'vent_a', tx: 70, tz: 70, radius: 3 },
+    { id: 'vent_b', tx: 20, tz: 80, radius: 3 },
+  ];
+  const board = { id: 3, type: 'jerseyBarrierRun', ...at(73, 70), y: 0, yaw: 0, scale: 1 };
+  const crosswalk = { id: 4, type: 'crosswalkSignalArch', ...at(22, 80), y: 0, yaw: 0, scale: 1 };
+  const map = makeHandMap({ geoVents: vents, extraProps: [board, crosswalk] });
+  const signs = buildWayfindingSignList(map);
+  const hazardSigns = signs.filter((s) => s.kind === 'hazard');
+  assert.equal(hazardSigns.length, 1, 'a crosswalk arch has no sign mount, so it carries no board');
+  assert.equal(hazardSigns[0].hazardId, 'vent_a');
+  assert.equal(hazardSigns[0].causeName, 'Geothermal Vent');
+
+  const report = auditSignTruth(map, signs);
+  assert.equal(report.hazardsTotal, 2);
+  assert.equal(report.hazardsWithWarningSignCount, 1);
+  assert.equal(report.passed, false);
+  assert.match(report.violations.join('\n'), /hazard heat:vent_b/);
+
+  // A board for vent_a moved next to vent_b still does not sign vent_b.
+  const moved = signs.map((s) => (s.kind === 'hazard' ? { ...s, tx: 22, tz: 80 } : s));
+  assert.equal(auditSignTruth(map, moved).hazardsWithWarningSignCount, 1);
+});
+
+test('#94: hazard boards name type and cause only, cover every hazard kind, and never cut a word', () => {
+  for (const kind of ['acid', 'cryo', 'heat', 'emp', 'stealth', 'choke', 'cryo_leak']) {
+    assert.notEqual(formatHazardTypeLabel(kind), 'HAZARD', `${kind} needs a type label`);
+  }
+  const text = formatWayfindingPlateText({
+    id: 'h',
+    kind: 'hazard',
+    tx: 0,
+    tz: 0,
+    hazardKind: 'cryo',
+    hazardId: 'x',
+    causeName: 'Cryo Relief Pump House',
+  });
+  assert.equal(text.kicker, 'HAZARD // CRYO');
+  assert.equal(text.title, 'CAUSE: CRYO RELIEF PUMP HOUSE');
+
+  // Two hazards of the same kit share one board, and that board names no site.
+  const sites = [
+    { id: 's1', kitId: 'hazard_x', name: 'Pyre Shanty 01', hazardKind: 'heat', tx: 70, tz: 70, tier: 'minor' },
+    { id: 's2', kitId: 'hazard_x', name: 'Onyx Watchpost', hazardKind: 'heat', tx: 20, tz: 80, tier: 'minor' },
+  ];
+  const map = makeHandMap({
+    geoVents: [
+      { id: 'vent_a', tx: 70, tz: 70, radius: 3 },
+      { id: 'vent_b', tx: 20, tz: 80, radius: 3 },
+    ],
+    sceneSites: sites,
+    extraProps: [
+      { id: 3, type: 'jerseyBarrierRun', ...at(73, 70), y: 0, yaw: 0, scale: 1 },
+      { id: 4, type: 'checkpointBarricade', ...at(23, 80), y: 0, yaw: 0, scale: 1 },
+    ],
+  });
+  const plan = buildWayfindingPlan(map);
+  const hazardPlates = plan.plates.filter((p) => p.plateKind === 'hazard');
+  assert.equal(hazardPlates.length, 1, 'same type and cause share one board');
+  for (const plate of plan.plates) {
+    const words = `${plate.kicker} ${plate.title} ${plate.sub}`;
+    assert.ok(!words.includes('…'), `plate "${words}" must not cut a word`);
+    for (const site of sites) {
+      assert.ok(!words.includes(site.name.toUpperCase()), `shared board must not name ${site.name}`);
+    }
+  }
+});
+
+test('#94: plates fit the whole name, both paths use one font size, and long names step down', () => {
+  const longName = 'Cinder Weighstation Terminal';
+  const text = formatWayfindingPlateText({
+    id: 'd',
+    kind: 'destination',
+    tx: 0,
+    tz: 0,
+    linkId: 4,
+    linkCls: 'highway',
+    destinations: [{ placeName: longName, placeId: 9, distanceTiles: 62, arrow: '↑' }],
+  });
+  assert.equal(text.title, `↑ ${longName.toUpperCase()} · 124M`);
+  assert.equal(text.sub, '', 'a one-place sign leaves the second line empty');
+  const wide = WAYFINDING_SLOTS[0];
+  const px = fitPlateFontPx(text.title, 32, wide.w - 32, (0.6 + 0.05) * 1.04);
+  assert.ok(px < 32, 'a long destination line steps the font down instead of cutting the name');
+  assert.ok(Array.from(text.title).length * px * 0.65 <= wide.w - 32);
+});
+
+test('#94: a prop shows only its own sign, per face, and keeps its tile when it has none', () => {
+  const stray = { id: 9, type: 'highwayGantrySpan', ...at(120, 120), y: 0, yaw: 0, scale: 1 };
+  const map = makeHandMap({ extraProps: [stray] });
+  const plan = buildWayfindingPlan(map);
+  const gantry = map.props[0];
+  const front = resolveWayfindingSlotForProp(gantry, plan, 'highway', 0);
+  const back = resolveWayfindingSlotForProp(gantry, plan, 'highway', Math.PI);
+  assert.ok(front >= 0 && back >= 0 && front !== back, 'each face of a gantry has its own plate');
+  const plate = (slot) => plan.plates.find((p) => p.slotIndex === slot);
+  assert.equal(plate(front).title, '↑ KESTREL JUNCTION · 40M');
+  assert.equal(plate(front).sub, 'NEXT: ↑ BASALT TERRACE · 120M');
+  assert.equal(plate(back).title, '↑ ASHFALL COMMONS · 40M');
+  assert.equal(resolveWayfindingSlotForProp(stray, plan, 'highway', 0), -1, 'no road, no plate');
+  assert.equal(
+    resolveWayfindingSlotForProp({ ...gantry, x: gantry.x + 3 }, plan, 'highway', 0),
+    -1,
+    'a nearby prop does not borrow another prop’s plate'
+  );
+
+  // What every prop resolves to is exactly the list the audit checks.
+  const painted = [];
+  for (const sign of plan.signs) {
+    const prop = map.props.find((p) => wayfindingPropKey(p) === sign.propKey);
+    const mountYaw = sign.face === 1 ? Math.PI : 0;
+    const slot = resolveWayfindingSlotForProp(prop, plan, 'highway', mountYaw);
+    if (slot < 0) continue;
+    assert.deepEqual(
+      [plate(slot).kicker, plate(slot).title, plate(slot).sub],
+      (({ kicker, title, sub }) => [kicker, title, sub])(formatWayfindingPlateText(sign))
+    );
+    painted.push(sign);
+  }
+  assert.ok(painted.length >= 2);
+  assert.equal(auditSignTruth(map, painted).passed, true);
+});
+
+test('#94: plates go only on mounts close to their shape', () => {
+  const wide = 0;
+  const square = 48;
+  assert.equal(isWayfindingMountCompatible(wide, 3.4, 0.68), true, 'gantry 5:1');
+  assert.equal(isWayfindingMountCompatible(wide, 1.65, 0.36), true, 'lantern arch');
+  assert.equal(isWayfindingMountCompatible(wide, 0.56, 1.08), false, 'tall neon sign');
+  assert.equal(isWayfindingMountCompatible(wide, 1.44, 0.82), false, 'holo billboard');
+  assert.equal(isWayfindingMountCompatible(square, 0.38, 0.38), true, 'hazard fence plate');
+  assert.equal(isWayfindingMountCompatible(square, 2.4, 0.42), false);
+});
+
+function makeFakeDom() {
+  const makeEl = (tag) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const children = [];
+    const styleProps = {};
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: '',
+      className: '',
+      textContent: '',
+      children,
+      parentNode: null,
+      style: new Proxy(styleProps, {
+        set(t, k, v) {
+          t[k] = v;
+          return true;
+        },
+        get(t, k) {
+          if (k === 'setProperty') return (prop, val) => (t[prop] = val);
+          return t[k] ?? '';
+        },
+      }),
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      appendChild(child) {
+        child.parentNode = this;
+        children.push(child);
+        return child;
+      },
+      removeChild(child) {
+        const idx = children.indexOf(child);
+        if (idx >= 0) children.splice(idx, 1);
+        child.parentNode = null;
+        return child;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const arr = listeners.get(type) || [];
+        const idx = arr.indexOf(fn);
+        if (idx >= 0) arr.splice(idx, 1);
+      },
+      dispatchPaint(ev) {
+        for (const fn of listeners.get('paint') || []) fn(ev);
+      },
+    };
+    return el;
+  };
+  const ctx = new Proxy(
+    { texts: [] },
+    {
+      get(t, prop) {
+        if (prop === 'texts') return t.texts;
+        if (prop === 'fillText') return (text) => t.texts.push(String(text));
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+  const ids = new Map();
+  const document = {
+    head: makeEl('head'),
+    getElementById: (id) => ids.get(id) ?? null,
+    createElement: (tag) => {
+      const el = makeEl(tag);
+      if (tag === 'canvas') el.getContext = () => ctx;
+      let idValue = '';
+      Object.defineProperty(el, 'id', {
+        get: () => idValue,
+        set: (v) => {
+          idValue = v;
+          if (v) ids.set(v, el);
+        },
+      });
+      return el;
+    },
+  };
+  return { document, makeEl, ctx };
+}
+
+function makeRecordingGl() {
+  const calls = [];
+  return {
+    calls,
+    TEXTURE_2D: 0x0de1,
+    LINEAR: 0x2601,
+    LINEAR_MIPMAP_LINEAR: 0x2703,
+    CLAMP_TO_EDGE: 0x812f,
+    RGBA8: 0x8058,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    createTexture: () => ({ id: 'wf' }),
+    deleteTexture() {},
+    bindTexture() {},
+    texParameteri() {},
+    texParameterf() {},
+    texImage2D() {},
+    generateMipmap() {},
+    getExtension: () => null,
+    texSubImage2D() {
+      calls.push('canvas2d');
+    },
+    texElementSubImage2D(_t, _l, _x, _y, el) {
+      calls.push(`html:${el?.id}`);
+    },
+  };
+}
+
+test('#94: the HTML path bakes Canvas2D first and uploads only once its own plates are painted', () => {
+  const prevDoc = globalThis.document;
+  const { document, makeEl, ctx } = makeFakeDom();
+  globalThis.document = document;
+  try {
+    const canvas = makeEl('canvas');
+    let paintRequests = 0;
+    canvas.requestPaint = () => paintRequests++;
+    const gl = makeRecordingGl();
+    const atlas = new WayfindingAtlas(gl, canvas);
+    const map = makeHandMap();
+    assert.equal(atlas.ensureBaked(map, 0), true);
+    assert.deepEqual(gl.calls, ['canvas2d'], 'Canvas2D fills the texture before any paint event');
+    assert.ok(ctx.texts.includes('↑ KESTREL JUNCTION · 40M'));
+    assert.equal(atlas.useHtmlInCanvas, true);
+    assert.equal(paintRequests, 1);
+
+    // A paint event for the live sign atlas on the same canvas is not ours: nothing uploads.
+    const otherRoot = makeEl('div');
+    canvas.dispatchPaint({ changedElements: [otherRoot] });
+    assert.deepEqual(gl.calls, ['canvas2d']);
+    assert.equal(atlas.htmlUploadCount, 0);
+
+    // Once the wayfinding root is reported painted, it uploads once.
+    const root = canvas.children.find((c) => c.id === 'world-wayfinding-atlas');
+    assert.ok(root && root.children.length === atlas.plan.plates.length);
+    canvas.dispatchPaint({ changedElements: [root] });
+    assert.deepEqual(gl.calls, ['canvas2d', 'html:world-wayfinding-atlas']);
+    canvas.dispatchPaint({ changedElements: [root] });
+    assert.equal(atlas.htmlUploadCount, 1, 'never repainted after the bake');
+
+    // Same words on both paths: the DOM title of each plate is its Canvas2D title.
+    for (let i = 0; i < root.children.length; i++) {
+      const title = root.children[i].children[1];
+      assert.equal(title.textContent, atlas.plan.plates[i].titleLines.join('\n'));
+      assert.equal(title.style.fontSize, `${atlas.plan.plates[i].titlePx}px`);
+    }
+
+    // PerfGovernor level 2: the same plan is repainted at half size straight away, on Canvas2D.
+    const planBefore = atlas.plan;
+    assert.equal(atlas.ensureBaked(map, 2), true);
+    assert.equal(atlas.plan, planBefore, 'the plan is kept across a resolution change');
+    assert.equal(atlas.width, 1024);
+    assert.equal(gl.calls.at(-1), 'canvas2d');
+    atlas.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});

@@ -16,9 +16,16 @@
 import { TILE_SIZE, clamp } from './math.js';
 import { createTexture2D } from './gl.js';
 import { isHtmlInCanvasSupported } from './htmlSignageAtlas.js';
-import { ROAD_LINK_CLASSES, distanceToPath, getPlaceById } from '../game/map/worldGraph.js';
-import { getSceneKitById } from '../game/map/sceneKits/index.js';
-import type { Crossing, Link, Place, SceneSite, WorldGraph } from '../game/types.js';
+import {
+  buildWayfindingSignList,
+  destinationFaceForMountYaw,
+  normalizeHazardKind,
+  wayfindingPropKey,
+  type WayfindingSignDestination,
+  type WayfindingSignMapInput,
+  type WayfindingSignSpec,
+} from '../game/map/wayfindingSigns.js';
+import type { SceneSite, WorldGraph } from '../game/types.js';
 
 export const WAYFINDING_ATLAS_WIDTH = 2048;
 export const WAYFINDING_ATLAS_HEIGHT = 2048;
@@ -54,6 +61,12 @@ export interface WayfindingPlateDescriptor {
   districtId?: string;
   crossingKind?: string;
   hazardKind?: string;
+  /** Font sizes (px at 2048²) chosen so each line fits its plate, the same on both paint paths. */
+  kickerPx: number;
+  titlePx: number;
+  subPx: number;
+  /** Title split into lines (one line on wide plates, up to two on square plates). */
+  titleLines: string[];
 }
 
 export interface WayfindingPropRef {
@@ -73,22 +86,11 @@ export interface WayfindingPlan {
   plates: WayfindingPlateDescriptor[];
   wideUsed: number;
   squareUsed: number;
-  portalSlotByAnchor: Array<{ tx: number; tz: number; slotIndex: number }>;
-  closedSlotByLink: Array<{
-    linkId: number;
-    ax: number;
-    az: number;
-    bx: number;
-    bz: number;
-    mx: number;
-    mz: number;
-    slotIndex: number;
-  }>;
-  crossingSlotByAnchor: Array<{ tx: number; tz: number; kind: string; slotIndex: number }>;
-  hazardSlotBySite: Array<{ siteId: string; tx: number; tz: number; radius: number; slotIndex: number }>;
-  gatewaySlotByDistrict: Array<{ districtId: string; cx: number; cz: number; radius: number; slotIndex: number }>;
-  gatewaySlotBySite: Array<{ siteId: string; tx: number; tz: number; slotIndex: number }>;
-  destinationSlotByPoint: Array<{ tx: number; tz: number; yawKey: number; slotIndex: number }>;
+  /** The map's sign list this plan lays out (`buildWayfindingSignList`). */
+  signs: WayfindingSignSpec[];
+  /** Plate per sign face: key `${propKey}#${face}`, or `${propKey}#*` for every face of the prop. */
+  slotBySignKey: Map<string, number>;
+  signBySlot: Map<number, WayfindingSignSpec>;
 }
 
 export interface WayfindingMapInput {
@@ -145,6 +147,7 @@ export interface WayfindingMapInput {
   }>;
   sceneSites?: ReadonlyArray<SceneSite>;
   props?: ReadonlyArray<WayfindingPropRef>;
+  tileSize?: number;
 }
 
 interface DrawableCanvasLike extends HTMLCanvasElement {
@@ -211,7 +214,7 @@ export function getWayfindingSlotUv(slotIndex: number): [number, number, number,
   ];
 }
 
-function cleanLabel(raw: unknown, maxLen = 30, fallback = 'SECTOR NODE'): string {
+function cleanLabel(raw: unknown, fallback = 'SECTOR NODE'): string {
   if (raw == null) return fallback;
   const s = String(raw)
     .replace(/<[^>]*>/g, ' ')
@@ -219,12 +222,12 @@ function cleanLabel(raw: unknown, maxLen = 30, fallback = 'SECTOR NODE'): string
     .replace(/\s+/g, ' ')
     .trim()
     .toUpperCase();
-  if (!s) return fallback;
-  return s.length > maxLen ? `${s.slice(0, maxLen - 1).trimEnd()}…` : s;
+  return s || fallback;
 }
 
-function formatHazardTypeLabel(kind: string | undefined): string {
-  switch (kind) {
+/** Hazard type label for every hazard kind (`SceneSite.hazardKind`) and rule hazard name. */
+export function formatHazardTypeLabel(kind: string | undefined): string {
+  switch (normalizeHazardKind(kind)) {
     case 'heat':
       return 'THERMAL';
     case 'cryo':
@@ -236,14 +239,14 @@ function formatHazardTypeLabel(kind: string | undefined): string {
     case 'stealth':
       return 'STEALTH MASK';
     case 'choke':
-      return 'CHECKPOINT';
+      return 'COLLAPSE RISK';
     default:
       return 'HAZARD';
   }
 }
 
 function hazardColors(kind: string | undefined): { border: string; accent: string; alert: boolean } {
-  switch (kind) {
+  switch (normalizeHazardKind(kind)) {
     case 'heat':
       return { border: '#ff9914', accent: '#ffe066', alert: true };
     case 'cryo':
@@ -259,616 +262,244 @@ function hazardColors(kind: string | undefined): { border: string; accent: strin
   }
 }
 
-function computeTurnArrow(fromTx: number, fromTz: number, yaw: number, toTx: number, toTz: number): string {
-  const dx = toTx - fromTx;
-  const dz = toTz - fromTz;
-  const len = Math.hypot(dx, dz);
-  if (len < 0.5) return '↑';
-  const vx = dx / len;
-  const vz = dz / len;
-  // Prop forward (+Z in local rotated by yaw: (sin(yaw), cos(yaw)), right = (cos(yaw), -sin(yaw)))
-  const fx = Math.sin(yaw);
-  const fz = Math.cos(yaw);
-  const rx = Math.cos(yaw);
-  const rz = -Math.sin(yaw);
-  const fwd = vx * fx + vz * fz;
-  const right = vx * rx + vz * rz;
-  const angle = Math.atan2(right, fwd); // 0 = straight ahead, +PI/2 = right, -PI/2 = left
-  const deg = (angle * 180) / Math.PI;
-  if (deg >= -22.5 && deg < 22.5) return '↑';
-  if (deg >= 22.5 && deg < 67.5) return '↗';
-  if (deg >= 67.5 && deg < 112.5) return '→';
-  if (deg >= 112.5 && deg < 157.5) return '↘';
-  if (deg >= -67.5 && deg < -22.5) return '↖';
-  if (deg >= -112.5 && deg < -67.5) return '←';
-  if (deg >= -157.5 && deg < -112.5) return '↙';
-  return '↓';
+// Plate typography, shared by the HTML and Canvas2D paths so both fit the same words the same way.
+const PLATE_PAD = { wide: { x: 16, y: 10 }, square: { x: 18, y: 16 } } as const;
+const KICKER_PX = 16;
+const TITLE_PX = { wide: 32, square: 28 } as const;
+const SUB_PX = 17;
+const MIN_TEXT_PX = 11;
+// Monospace advance (0.6 em) plus each line's letter spacing, with a little slack.
+const KICKER_ADVANCE_EM = (0.6 + 0.14) * 1.04;
+const TITLE_ADVANCE_EM = (0.6 + 0.05) * 1.04;
+const SUB_ADVANCE_EM = (0.6 + 0.06) * 1.04;
+
+/** Largest font size (<= `basePx`) at which `text` fits `maxWidthPx`, never below `MIN_TEXT_PX`. */
+export function fitPlateFontPx(text: string, basePx: number, maxWidthPx: number, advanceEm: number): number {
+  const chars = Array.from(text).length;
+  if (chars === 0) return basePx;
+  const fit = Math.floor(maxWidthPx / (chars * advanceEm));
+  return Math.max(MIN_TEXT_PX, Math.min(basePx, fit));
 }
 
-interface ReachablePlaceHit {
-  place: Place;
-  distTiles: number;
-  arrow: string;
+/** Split `text` into at most two lines at a space, keeping the longer line as short as possible. */
+function splitTwoLines(text: string): string[] {
+  const words = text.split(' ');
+  if (words.length < 2) return [text];
+  let best: string[] = [text];
+  let bestLen = Array.from(text).length;
+  for (let i = 1; i < words.length; i++) {
+    const a = words.slice(0, i).join(' ');
+    const b = words.slice(i).join(' ');
+    const len = Math.max(Array.from(a).length, Array.from(b).length);
+    if (len < bestLen) {
+      bestLen = len;
+      best = [a, b];
+    }
+  }
+  return best;
 }
 
-function findNextTwoPlacesAlongLink(
-  graph: WorldGraph,
-  tx: number,
-  tz: number,
-  yaw: number,
-  primaryLink: Link | null
-): ReachablePlaceHit[] {
-  if (!graph || !Array.isArray(graph.places) || graph.places.length === 0) return [];
-
-  // Build adjacency over road links (non-severed preferred)
-  const adj = new Map<number, Array<{ to: number; link: Link; lenTiles: number }>>();
-  for (let i = 0; i < graph.links.length; i++) {
-    const l = graph.links[i];
-    if (!ROAD_LINK_CLASSES.has(l.cls) || l.state === 'severed') continue;
-    const fp = getPlaceById(graph, l.from);
-    const tp = getPlaceById(graph, l.to);
-    if (!fp || !tp) continue;
-    const len = Math.max(4, Math.hypot(tp.tx - fp.tx, tp.tz - fp.tz));
-    let a = adj.get(l.from);
-    if (!a) {
-      a = [];
-      adj.set(l.from, a);
-    }
-    a.push({ to: l.to, link: l, lenTiles: len });
-    let b = adj.get(l.to);
-    if (!b) {
-      b = [];
-      adj.set(l.to, b);
-    }
-    b.push({ to: l.from, link: l, lenTiles: len });
-  }
-
-  const fx = Math.sin(yaw);
-  const fz = Math.cos(yaw);
-
-  // Start from primaryLink's forward endpoint (or nearest place)
-  const seedIds: number[] = [];
-  if (primaryLink) {
-    const pFrom = getPlaceById(graph, primaryLink.from);
-    const pTo = getPlaceById(graph, primaryLink.to);
-    if (pFrom && pTo) {
-      const dFrom = (pFrom.tx - tx) * fx + (pFrom.tz - tz) * fz;
-      const dTo = (pTo.tx - tx) * fx + (pTo.tz - tz) * fz;
-      if (dTo >= dFrom) {
-        seedIds.push(pTo.id, pFrom.id);
-      } else {
-        seedIds.push(pFrom.id, pTo.id);
-      }
-    }
-  }
-
-  if (seedIds.length === 0) {
-    // Pick nearest place in worldGraph
-    let bestId = -1;
-    let bestD = Infinity;
-    for (let i = 0; i < graph.places.length; i++) {
-      const p = graph.places[i];
-      if (p.kind === 'resource') continue;
-      const d = Math.hypot(p.tx - tx, p.tz - tz);
-      if (d < bestD) {
-        bestD = d;
-        bestId = p.id;
-      }
-    }
-    if (bestId >= 0) seedIds.push(bestId);
-  }
-
-  const visited = new Set<number>();
-  const queue: Array<{ id: number; dist: number; hops: number }> = [];
-  for (const id of seedIds) {
-    const p = getPlaceById(graph, id);
-    if (!p) continue;
-    visited.add(id);
-    queue.push({ id, dist: Math.hypot(p.tx - tx, p.tz - tz), hops: 0 });
-  }
-
-  const candidates: Array<{ place: Place; distTiles: number; score: number }> = [];
-  while (queue.length > 0) {
-    const cur = queue.shift()!;
-    const p = getPlaceById(graph, cur.id);
-    if (p && p.kind !== 'resource' && cur.dist >= 3.5) {
-      const kindBonus =
-        p.kind === 'district' || p.kind === 'base' ? 0 : p.kind === 'portal' || p.kind === 'scene' ? 8 : 22;
-      const forwardDot = ((p.tx - tx) * fx + (p.tz - tz) * fz) / Math.max(1, Math.hypot(p.tx - tx, p.tz - tz));
-      const dirPenalty = forwardDot < -0.35 ? 25 : 0;
-      candidates.push({ place: p, distTiles: cur.dist, score: cur.dist + kindBonus + dirPenalty });
-    }
-    if (cur.hops >= 3 || candidates.length >= 16) continue;
-    for (const edge of adj.get(cur.id) || []) {
-      if (visited.has(edge.to)) continue;
-      visited.add(edge.to);
-      queue.push({ id: edge.to, dist: cur.dist + edge.lenTiles, hops: cur.hops + 1 });
-    }
-  }
-
-  candidates.sort((a, b) => a.score - b.score || a.place.id - b.place.id);
-  const out: ReachablePlaceHit[] = [];
-  const seenNames = new Set<string>();
-  for (let i = 0; i < candidates.length && out.length < 2; i++) {
-    const c = candidates[i];
-    const key = c.place.name.toLowerCase();
-    if (seenNames.has(key)) continue;
-    seenNames.add(key);
-    out.push({
-      place: c.place,
-      distTiles: Math.max(4, Math.round(c.distTiles)),
-      arrow: computeTurnArrow(tx, tz, yaw, c.place.tx, c.place.tz),
-    });
-  }
-  return out;
+function routeTag(sign: WayfindingSignSpec): string {
+  if (sign.linkId === undefined) return 'ARTERIAL CORRIDOR';
+  const cls = sign.linkCls ? ` // ${cleanLabel(sign.linkCls)}` : '';
+  return `RT-${String(sign.linkId + 1).padStart(2, '0')}${cls}`;
 }
 
-function quantizeYawKey(yaw: number): number {
-  const twoPi = Math.PI * 2;
-  const norm = ((yaw % twoPi) + twoPi) % twoPi;
-  return Math.round((norm / twoPi) * 8) % 8;
+function destinationLine(d: WayfindingSignDestination): string {
+  return `${d.arrow || '↑'} ${cleanLabel(d.placeName)} · ${Math.round(d.distanceTiles * TILE_SIZE)}M`;
 }
+
+type PlateText = Pick<
+  WayfindingPlateDescriptor,
+  'plateKind' | 'kicker' | 'title' | 'sub' | 'border' | 'accent' | 'alert'
+>;
+
+/** The words a sign shows. Pure formatting of the sign list entry; nothing is derived here. */
+export function formatWayfindingPlateText(sign: WayfindingSignSpec): PlateText | null {
+  switch (sign.kind) {
+    case 'destination': {
+      const dests = sign.destinations || [];
+      if (dests.length === 0) return null;
+      return {
+        plateKind: 'destination',
+        kicker: routeTag(sign),
+        title: destinationLine(dests[0]),
+        sub: dests[1] ? `NEXT: ${destinationLine(dests[1])}` : '',
+        border: '#2eeeff',
+        accent: '#ffd666',
+        alert: false,
+      };
+    }
+    case 'portal':
+      return {
+        plateKind: 'portal',
+        kicker: 'PERIMETER EXIT // OFF-MAP LINK',
+        title: `↑ ${cleanLabel(sign.placeName, 'PERIMETER GATE')}`,
+        sub: 'SECTOR BORDER // CONVOY GATE',
+        border: '#c842ff',
+        accent: '#3ce8ff',
+        alert: false,
+      };
+    case 'closed_road':
+      return {
+        plateKind: 'closed',
+        kicker: `DETOUR // RT-${String((sign.closedLinkId ?? 0) + 1).padStart(2, '0')} SEVERED`,
+        title: 'ROAD CLOSED',
+        sub: `${cleanLabel(sign.fromName, 'SECTOR A')} — ${cleanLabel(sign.toName, 'SECTOR B')} SPAN OUT`,
+        border: '#ff3850',
+        accent: '#ffd666',
+        alert: true,
+      };
+    case 'crossing': {
+      const kind = cleanLabel(sign.crossingKind, 'BRIDGE');
+      const meters = Math.max(8, Math.round((sign.spanTiles ?? 4) * TILE_SIZE));
+      return {
+        plateKind: 'crossing',
+        kicker: `${kind} CROSSING`,
+        title: cleanLabel(sign.placeName, kind),
+        sub: `${sign.crossingKind === 'tunnel' ? 'BORE' : 'SPAN'} ${meters}M`,
+        border: sign.crossingKind === 'tunnel' ? '#ffaa38' : '#2eeeff',
+        accent: '#ffd666',
+        alert: false,
+      };
+    }
+    case 'gateway': {
+      const type = cleanLabel(String(sign.districtKind || 'urban').replace(/_/g, ' '), 'URBAN');
+      return sign.siteId
+        ? {
+            plateKind: 'gateway',
+            kicker: `SITE ENTRANCE // ${type}`,
+            title: cleanLabel(sign.placeName),
+            sub: 'SITE ACCESS',
+            border: '#3ce8ff',
+            accent: '#62ff9c',
+            alert: false,
+          }
+        : {
+            plateKind: 'gateway',
+            kicker: `DISTRICT GATEWAY // ${type}`,
+            title: cleanLabel(sign.placeName),
+            sub: `ENTER ${type} DISTRICT`,
+            border: '#2eeeff',
+            accent: '#ffd666',
+            alert: false,
+          };
+    }
+    case 'hazard': {
+      // A board is shared by every hazard with the same type and cause, so it names no site.
+      const colors = hazardColors(sign.hazardKind);
+      return {
+        plateKind: 'hazard',
+        kicker: `HAZARD // ${formatHazardTypeLabel(sign.hazardKind)}`,
+        title: `CAUSE: ${cleanLabel(sign.causeName, 'SECTOR HAZARD')}`,
+        sub: 'KEEP CLEAR',
+        border: colors.border,
+        accent: colors.accent,
+        alert: colors.alert,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+function layoutPlateText(
+  text: PlateText,
+  slot: WayfindingSlotDef
+): Pick<WayfindingPlateDescriptor, 'kickerPx' | 'titlePx' | 'subPx' | 'titleLines'> {
+  const pad = PLATE_PAD[slot.kind];
+  const maxW = slot.w - pad.x * 2;
+  const titleLines = slot.kind === 'square' ? splitTwoLines(text.title) : [text.title];
+  let titlePx: number = TITLE_PX[slot.kind];
+  for (const line of titleLines) {
+    titlePx = Math.min(titlePx, fitPlateFontPx(line, TITLE_PX[slot.kind], maxW, TITLE_ADVANCE_EM));
+  }
+  return {
+    kickerPx: fitPlateFontPx(text.kicker, KICKER_PX, maxW, KICKER_ADVANCE_EM),
+    titlePx,
+    subPx: fitPlateFontPx(text.sub, SUB_PX, maxW, SUB_ADVANCE_EM),
+    titleLines,
+  };
+}
+
+/** Key of one sign face of one prop in `WayfindingPlan.slotBySignKey`. */
+function signFaceKey(propKey: string, face: number | undefined): string {
+  return face === undefined ? `${propKey}#*` : `${propKey}#${face}`;
+}
+
+/** Scene kit entrance plates are capped so destination signs keep most of the wide plates. */
+export const WAYFINDING_SITE_GATEWAY_CAP = 8;
+
+const WIDE_PRIORITY: Readonly<Record<string, number>> = {
+  portal: 0,
+  closed_road: 1,
+  crossing: 2,
+  gateway: 3,
+  destination: 4,
+};
 
 /**
- * Pure deterministic builder extracting all 64 wayfinding plates from canonical
- * `worldGraph` places, links, crossings, edgePortals, districts, and `sceneSites`.
+ * Lay out the map's sign list (`buildWayfindingSignList`) on the 64 plates. Signs with the same
+ * words share a plate. When the plates run out, a sign gets no plate and its prop keeps its tile.
  */
 export function buildWayfindingPlan(map: WayfindingMapInput | null | undefined): WayfindingPlan {
   const mapId = String(map?.id || 'unknown');
   const mapSeed = Number(map?.seed ?? 0);
-  const graph: WorldGraph = map?.worldGraph || { places: [], links: [] };
+  const signs = buildWayfindingSignList(map as WayfindingSignMapInput | null | undefined);
   const plates: WayfindingPlateDescriptor[] = [];
-
-  const portalSlotByAnchor: WayfindingPlan['portalSlotByAnchor'] = [];
-  const closedSlotByLink: WayfindingPlan['closedSlotByLink'] = [];
-  const crossingSlotByAnchor: WayfindingPlan['crossingSlotByAnchor'] = [];
-  const hazardSlotBySite: WayfindingPlan['hazardSlotBySite'] = [];
-  const gatewaySlotByDistrict: WayfindingPlan['gatewaySlotByDistrict'] = [];
-  const gatewaySlotBySite: WayfindingPlan['gatewaySlotBySite'] = [];
-  const destinationSlotByPoint: WayfindingPlan['destinationSlotByPoint'] = [];
-
+  const slotBySignKey = new Map<string, number>();
+  const signBySlot = new Map<number, WayfindingSignSpec>();
+  const slotByText = new Map<string, number>();
   let nextWide = 0;
   let nextSquare = WAYFINDING_WIDE_COUNT;
+  let siteGatewayPlates = 0;
 
-  const pushWide = (plate: Omit<WayfindingPlateDescriptor, 'slotIndex'>): number => {
-    if (nextWide >= WAYFINDING_WIDE_COUNT) return -1;
-    const slotIndex = nextWide++;
-    plates.push({ ...plate, slotIndex });
-    return slotIndex;
-  };
-
-  const pushSquare = (plate: Omit<WayfindingPlateDescriptor, 'slotIndex'>): number => {
-    if (nextSquare >= WAYFINDING_TOTAL_SLOTS) return -1;
-    const slotIndex = nextSquare++;
-    plates.push({ ...plate, slotIndex });
-    return slotIndex;
-  };
-
-  // 1. Portal signs (wide): off-map destination from worldGraph 'portal' places / edgePortals
-  const portalPlaces = graph.places.filter((p) => p.kind === 'portal').sort((a, b) => a.id - b.id);
-  const edgePortals = Array.isArray(map?.edgePortals) ? map!.edgePortals! : [];
-  if (edgePortals.length > 0) {
-    for (let i = 0; i < edgePortals.length; i++) {
-      const ep = edgePortals[i];
-      let matchedPlace: Place | null = null;
-      let bestD = 8;
-      for (const pp of portalPlaces) {
-        const d = Math.hypot(pp.tx - ep.tx, pp.tz - ep.tz);
-        if (d < bestD) {
-          bestD = d;
-          matchedPlace = pp;
-        }
-      }
-      const destName = cleanLabel(matchedPlace?.name || ep.label || `PERIMETER GATE ${i + 1}`, 26);
-      const slotIndex = pushWide({
-        plateKind: 'portal',
-        kicker: 'PERIMETER EXIT // OFF-MAP LINK',
-        title: `↑ ${destName}`,
-        sub: 'SECTOR BORDER // CONVOY GATE',
-        border: '#c842ff',
-        accent: '#3ce8ff',
-        alert: false,
-        anchorTx: ep.tx,
-        anchorTz: ep.tz,
-        placeId: matchedPlace?.id,
-      });
-      if (slotIndex >= 0) {
-        portalSlotByAnchor.push({ tx: ep.tx, tz: ep.tz, slotIndex });
-      }
-    }
-  } else {
-    for (let i = 0; i < portalPlaces.length; i++) {
-      const pp = portalPlaces[i];
-      const destName = cleanLabel(pp.name, 26);
-      const slotIndex = pushWide({
-        plateKind: 'portal',
-        kicker: 'PERIMETER EXIT // OFF-MAP LINK',
-        title: `↑ ${destName}`,
-        sub: 'SECTOR BORDER // CONVOY GATE',
-        border: '#c842ff',
-        accent: '#3ce8ff',
-        alert: false,
-        anchorTx: pp.tx,
-        anchorTz: pp.tz,
-        placeId: pp.id,
-      });
-      if (slotIndex >= 0) {
-        portalSlotByAnchor.push({ tx: pp.tx, tz: pp.tz, slotIndex });
-      }
-    }
-  }
-
-  // 2. Closed-road boards (wide): "ROAD CLOSED" + severed link endpoints / reason
-  const severedLinks = graph.links.filter((l) => l.state === 'severed').sort((a, b) => a.id - b.id);
-  for (let i = 0; i < severedLinks.length; i++) {
-    const l = severedLinks[i];
-    const fp = getPlaceById(graph, l.from);
-    const tp = getPlaceById(graph, l.to);
-    const midPt = l.path.length > 0 ? l.path[Math.floor(l.path.length / 2)] : [fp?.tx ?? 0, fp?.tz ?? 0];
-    const ax = l.path[0]?.[0] ?? fp?.tx ?? midPt[0];
-    const az = l.path[0]?.[1] ?? fp?.tz ?? midPt[1];
-    const bx = l.path[l.path.length - 1]?.[0] ?? tp?.tx ?? midPt[0];
-    const bz = l.path[l.path.length - 1]?.[1] ?? tp?.tz ?? midPt[1];
-    const fromLabel = cleanLabel(fp?.name || 'SECTOR A', 14);
-    const toLabel = cleanLabel(tp?.name || 'SECTOR B', 14);
-    const slotIndex = pushWide({
-      plateKind: 'closed',
-      kicker: `DETOUR // RT-${String(l.id + 1).padStart(2, '0')} SEVERED`,
-      title: 'ROAD CLOSED',
-      sub: `${fromLabel} — ${toLabel} SPAN OUT`,
-      border: '#ff3850',
-      accent: '#ffd666',
-      alert: true,
-      anchorTx: midPt[0],
-      anchorTz: midPt[1],
-      linkId: l.id,
-    });
-    if (slotIndex >= 0) {
-      closedSlotByLink.push({
-        linkId: l.id,
-        ax,
-        az,
-        bx,
-        bz,
-        mx: midPt[0],
-        mz: midPt[1],
-        slotIndex,
-      });
-    }
-  }
-
-  // 3. Gateway signs (wide): Place name + district type (urbanDistricts + key sceneSites)
-  const districts = Array.isArray(map?.urbanDistricts) ? map!.urbanDistricts! : [];
-  const districtPlaces = graph.places.filter((p) => p.kind === 'district').sort((a, b) => a.id - b.id);
-  for (let i = 0; i < districts.length; i++) {
-    const d = districts[i];
-    let matchedPlace: Place | null = null;
-    let bestD = 8;
-    for (const dp of districtPlaces) {
-      const dist = Math.hypot(dp.tx - d.cx, dp.tz - d.cz);
-      if (dist < bestD) {
-        bestD = dist;
-        matchedPlace = dp;
-      }
-    }
-    const name = cleanLabel(matchedPlace?.name || d.label || `DISTRICT ${i + 1}`, 24);
-    const dType = cleanLabel((d.kind || 'urban').replace(/_/g, ' '), 18, 'URBAN');
-    const slotIndex = pushWide({
-      plateKind: 'gateway',
-      kicker: `DISTRICT GATEWAY // ${dType}`,
-      title: name,
-      sub: `ENTER ${dType} DISTRICT`,
-      border: '#2eeeff',
-      accent: '#ffd666',
-      alert: false,
-      anchorTx: d.cx,
-      anchorTz: d.cz,
-      placeId: matchedPlace?.id,
-      districtId: d.id || `district_${i}`,
-    });
-    if (slotIndex >= 0) {
-      gatewaySlotByDistrict.push({
-        districtId: d.id || `district_${i}`,
-        cx: d.cx,
-        cz: d.cz,
-        radius: d.radius ?? 14,
-        slotIndex,
-      });
-    }
-  }
-
-  // Reserve up to 12 wide slots for scene-kit entrance gateways (prioritizing hero/major/non-hazard sites)
-  const sites = Array.isArray(map?.sceneSites) ? map!.sceneSites! : [];
-  const sortedGatewaySites = [...sites]
-    .filter((s) => !s.hazardKind && s.rule?.host !== 'hazardSource' && s.kitId !== 'rule_severed_overpass')
+  const ordered = signs
+    .map((sign, order) => ({ sign, order }))
     .sort((a, b) => {
-      const tierRank = (t: string) => (t === 'hero' ? 0 : t === 'major' ? 1 : 2);
-      return tierRank(a.tier) - tierRank(b.tier) || (a.placeId ?? 9999) - (b.placeId ?? 9999);
+      const pa = a.sign.kind === 'hazard' ? 9 : (WIDE_PRIORITY[a.sign.kind] ?? 8);
+      const pb = b.sign.kind === 'hazard' ? 9 : (WIDE_PRIORITY[b.sign.kind] ?? 8);
+      if (pa !== pb) return pa - pb;
+      // Gateways: districts before scene kits. Destinations: the sign nearest its first place first.
+      if (a.sign.kind === 'gateway')
+        return Number(Boolean(a.sign.siteId)) - Number(Boolean(b.sign.siteId)) || a.order - b.order;
+      if (a.sign.kind === 'destination') {
+        const da = a.sign.destinations?.[0]?.distanceTiles ?? Infinity;
+        const db = b.sign.destinations?.[0]?.distanceTiles ?? Infinity;
+        return da - db || a.order - b.order;
+      }
+      return a.order - b.order;
     });
-  const gatewaySiteCap = Math.min(14, Math.max(0, WAYFINDING_WIDE_COUNT - nextWide - 12));
-  for (let i = 0; i < sortedGatewaySites.length && i < gatewaySiteCap; i++) {
-    const s = sortedGatewaySites[i];
-    const linkedPlace = s.placeId != null ? getPlaceById(graph, s.placeId) : undefined;
-    const siteName = cleanLabel(linkedPlace?.name || s.name || s.kitId, 24);
-    const zoneLabel = cleanLabel(String(s.zone || 'sector').replace(/_/g, ' '), 18, 'SECTOR');
-    const slotIndex = pushWide({
-      plateKind: 'gateway',
-      kicker: `SITE ENTRANCE // ${zoneLabel}`,
-      title: siteName,
-      sub: `${s.tier.toUpperCase()} SECTOR ACCESS`,
-      border: '#3ce8ff',
-      accent: '#62ff9c',
-      alert: false,
-      anchorTx: s.tx,
-      anchorTz: s.tz,
-      placeId: linkedPlace?.id,
-      siteId: s.id,
-    });
-    if (slotIndex >= 0) {
-      gatewaySlotBySite.push({ siteId: s.id, tx: s.tx, tz: s.tz, slotIndex });
-    }
-  }
 
-  // 4. Destination signs (wide): next two places along link + distance + turn arrow for gantries & junctions
-  const roadLinks = graph.links.filter((l) => ROAD_LINK_CLASSES.has(l.cls) && l.state !== 'severed');
-  const gantryAndJunctionProps = (Array.isArray(map?.props) ? map!.props! : []).filter(
-    (p) => p.type === 'highwayGantrySpan' || p.type === 'cantileverSignMast'
-  );
-  // Deterministic de-duplication by nearest road link + quantized direction so we fill remaining wide slots cleanly
-  const destCandidates: Array<{ tx: number; tz: number; yaw: number; link: Link | null; hits: ReachablePlaceHit[] }> =
-    [];
-  for (let i = 0; i < gantryAndJunctionProps.length; i++) {
-    const gp = gantryAndJunctionProps[i];
-    const tx = gp.tx ?? (gp.x !== undefined ? gp.x / TILE_SIZE : 0);
-    const tz = gp.tz ?? (gp.z !== undefined ? gp.z / TILE_SIZE : 0);
-    const yaw = gp.yaw ?? 0;
-
-    // Skip gantries sitting right at an edgePortal (they get Portal plates!)
-    let nearPortal = false;
-    for (const p of portalSlotByAnchor) {
-      if (Math.hypot(p.tx - tx, p.tz - tz) <= 10) {
-        nearPortal = true;
-        break;
-      }
-    }
-    if (nearPortal) continue;
-
-    // Skip masts sitting right at a severed link (they get ROAD CLOSED!)
-    let nearSevered = false;
-    for (const c of closedSlotByLink) {
-      if (
-        Math.hypot(c.mx - tx, c.mz - tz) <= 10 ||
-        Math.hypot(c.ax - tx, c.az - tz) <= 6 ||
-        Math.hypot(c.bx - tx, c.bz - tz) <= 6
-      ) {
-        nearSevered = true;
-        break;
-      }
-    }
-    if (nearSevered) continue;
-
-    let bestLink: Link | null = null;
-    let bestD = 8;
-    for (let li = 0; li < roadLinks.length; li++) {
-      const l = roadLinks[li];
-      const d = distanceToPath(tx, tz, l.path);
-      if (d < bestD) {
-        bestD = d;
-        bestLink = l;
-      }
-    }
-    const hits = findNextTwoPlacesAlongLink(graph, tx, tz, yaw, bestLink);
-    if (hits.length > 0) {
-      destCandidates.push({ tx, tz, yaw, link: bestLink, hits });
-    }
-  }
-
-  // Group identical destination pairs + arrow combinations to maximize unique coverage in <= remaining wide slots
-  const sigToSlot = new Map<string, number>();
-  for (let i = 0; i < destCandidates.length; i++) {
-    const dc = destCandidates[i];
-    const h0 = dc.hits[0];
-    const h1 = dc.hits[1];
-    const routeTag = dc.link
-      ? `RT-${String(dc.link.id + 1).padStart(2, '0')} // ${dc.link.cls.toUpperCase()}`
-      : 'ARTERIAL CORRIDOR';
-    const d0World = Math.round(h0.distTiles * TILE_SIZE);
-    const title = `${h0.arrow} ${cleanLabel(h0.place.name, 19)} · ${d0World}M`;
-    const sub = h1
-      ? `NEXT: ${h1.arrow} ${cleanLabel(h1.place.name, 18)} · ${Math.round(h1.distTiles * TILE_SIZE)}M`
-      : `${h0.place.kind.toUpperCase()} JUNCTION CORRIDOR`;
-    const sig = `${routeTag}|${title}|${sub}`;
-
-    let slotIndex = sigToSlot.get(sig);
+  for (const { sign } of ordered) {
+    if (!sign.propKey) continue;
+    const text = formatWayfindingPlateText(sign);
+    if (!text) continue;
+    const square = text.plateKind === 'hazard';
+    const textKey = `${square ? 'sq' : 'wide'}|${text.plateKind}|${text.kicker}|${text.title}|${text.sub}`;
+    let slotIndex = slotByText.get(textKey);
     if (slotIndex === undefined) {
-      if (nextWide < WAYFINDING_WIDE_COUNT) {
-        slotIndex = pushWide({
-          plateKind: 'destination',
-          kicker: routeTag,
-          title,
-          sub,
-          border: '#2eeeff',
-          accent: '#ffd666',
-          alert: false,
-          anchorTx: dc.tx,
-          anchorTz: dc.tz,
-          linkId: dc.link?.id,
-          placeId: h0.place.id,
-        });
-        if (slotIndex >= 0) sigToSlot.set(sig, slotIndex);
-      } else {
-        slotIndex = -1;
-      }
-    }
-    if (slotIndex >= 0) {
-      destinationSlotByPoint.push({
-        tx: dc.tx,
-        tz: dc.tz,
-        yawKey: quantizeYawKey(dc.yaw),
+      if (square ? nextSquare >= WAYFINDING_TOTAL_SLOTS : nextWide >= WAYFINDING_WIDE_COUNT) continue;
+      if (sign.kind === 'gateway' && sign.siteId && siteGatewayPlates >= WAYFINDING_SITE_GATEWAY_CAP) continue;
+      if (sign.kind === 'gateway' && sign.siteId) siteGatewayPlates++;
+      slotIndex = square ? nextSquare++ : nextWide++;
+      const slot = WAYFINDING_SLOTS[slotIndex];
+      plates.push({
         slotIndex,
+        ...text,
+        ...layoutPlateText(text, slot),
+        anchorTx: sign.tx,
+        anchorTz: sign.tz,
+        linkId: sign.linkId,
+        placeId: sign.destinations?.[0]?.placeId ?? sign.placeId,
+        siteId: sign.siteId,
+        crossingKind: sign.crossingKind,
+        hazardKind: sign.hazardKind,
       });
+      slotByText.set(textKey, slotIndex);
+      signBySlot.set(slotIndex, sign);
     }
-  }
-
-  // Also ensure every junction place has a destination fallback even if no gantry prop was near it
-  const junctions = graph.places.filter((p) => p.kind === 'junction').sort((a, b) => a.id - b.id);
-  for (let i = 0; i < junctions.length && nextWide < WAYFINDING_WIDE_COUNT; i++) {
-    const jp = junctions[i];
-    const hits = findNextTwoPlacesAlongLink(graph, jp.tx, jp.tz, 0, null);
-    if (hits.length === 0) continue;
-    const h0 = hits[0];
-    const h1 = hits[1];
-    const title = `${h0.arrow} ${cleanLabel(h0.place.name, 19)} · ${Math.round(h0.distTiles * TILE_SIZE)}M`;
-    const sub = h1
-      ? `NEXT: ${h1.arrow} ${cleanLabel(h1.place.name, 18)} · ${Math.round(h1.distTiles * TILE_SIZE)}M`
-      : `${cleanLabel(jp.name, 22)} INTERCHANGE`;
-    const sig = `JUNCTION|${title}|${sub}`;
-    let slotIndex = sigToSlot.get(sig);
-    if (slotIndex === undefined) {
-      slotIndex = pushWide({
-        plateKind: 'destination',
-        kicker: `${cleanLabel(jp.name, 20)} // JUNCTION`,
-        title,
-        sub,
-        border: '#2eeeff',
-        accent: '#ffd666',
-        alert: false,
-        anchorTx: jp.tx,
-        anchorTz: jp.tz,
-        placeId: h0.place.id,
-      });
-      if (slotIndex >= 0) sigToSlot.set(sig, slotIndex);
-    }
-    if (slotIndex >= 0) {
-      destinationSlotByPoint.push({ tx: jp.tx, tz: jp.tz, yawKey: 0, slotIndex });
-    }
-  }
-
-  // 5. Crossing plates (square, slots 48..63): bridge, tunnel, viaduct, causeway, ford
-  const crossingRecords: Array<{ kind: Crossing['kind']; tx: number; tz: number; name: string; span: string }> = [];
-  const seenCrossKeys = new Set<string>();
-  const addCrossing = (kind: Crossing['kind'], tx: number, tz: number, name: string, span: string): void => {
-    const k = `${kind}:${Math.round(tx / 4)}:${Math.round(tz / 4)}`;
-    if (seenCrossKeys.has(k)) return;
-    seenCrossKeys.add(k);
-    crossingRecords.push({ kind, tx, tz, name, span });
-  };
-
-  for (let li = 0; li < graph.links.length; li++) {
-    const l = graph.links[li];
-    const fp = getPlaceById(graph, l.from);
-    const tp = getPlaceById(graph, l.to);
-    for (let ci = 0; ci < l.crossings.length; ci++) {
-      const cr = l.crossings[ci];
-      const mx = (cr.a[0] + cr.b[0]) * 0.5;
-      const mz = (cr.a[1] + cr.b[1]) * 0.5;
-      const spanM = Math.max(8, Math.round(Math.hypot(cr.b[0] - cr.a[0], cr.b[1] - cr.a[1]) * TILE_SIZE));
-      // Match a nearby named scene place if one exists, otherwise name from link destinations
-      let nearName = '';
-      let bestD = 12;
-      for (const p of graph.places) {
-        if (p.kind !== 'scene' && p.kind !== 'junction') continue;
-        const d = Math.hypot(p.tx - mx, p.tz - mz);
-        if (d < bestD) {
-          bestD = d;
-          nearName = p.name;
-        }
-      }
-      const label =
-        nearName || (fp && tp ? `${fp.name.split(' ')[0]}-${tp.name.split(' ')[0]} Span` : `${cr.kind} ${ci + 1}`);
-      addCrossing(cr.kind, mx, mz, label, `SPAN ${spanM}M`);
-    }
-  }
-
-  for (const br of [...(map?.bridges || []), ...(map?.viaducts || [])]) {
-    const k = (br.kind === 'viaduct' ? 'viaduct' : br.kind === 'causeway' ? 'causeway' : 'bridge') as Crossing['kind'];
-    addCrossing(
-      k,
-      br.tx,
-      br.tz,
-      `${k.toUpperCase()} ${br.id || ''}`.trim(),
-      `SPAN ${Math.round((br.length || 8) * TILE_SIZE)}M`
-    );
-  }
-  for (const tun of map?.tunnels || []) {
-    const tunSite = sites.find((s) => s.kitId.includes('tunnel') && Math.hypot(s.tx - tun.cx, s.tz - tun.cz) <= 14);
-    const tunPlace = tunSite?.placeId != null ? getPlaceById(graph, tunSite.placeId) : undefined;
-    addCrossing(
-      'tunnel',
-      tun.cx,
-      tun.cz,
-      tunPlace?.name || tunSite?.name || `TUNNEL ${tun.id || ''}`.trim(),
-      `BORE ${Math.round((tun.length || 10) * TILE_SIZE)}M`
-    );
-  }
-
-  // Cap crossings at <= 8 square slots so >= 8 square slots remain for hazard boards
-  const crossingCap = Math.min(8, crossingRecords.length);
-  for (let i = 0; i < crossingCap; i++) {
-    const cr = crossingRecords[i];
-    const slotIndex = pushSquare({
-      plateKind: 'crossing',
-      kicker: `${cr.kind.toUpperCase()} CROSSING`,
-      title: cleanLabel(cr.name, 16),
-      sub: cr.span,
-      border: cr.kind === 'tunnel' ? '#ffaa38' : '#2eeeff',
-      accent: '#ffd666',
-      alert: false,
-      anchorTx: cr.tx,
-      anchorTz: cr.tz,
-      crossingKind: cr.kind,
-    });
-    if (slotIndex >= 0) {
-      crossingSlotByAnchor.push({ tx: cr.tx, tz: cr.tz, kind: cr.kind, slotIndex });
-    }
-  }
-
-  // 6. Hazard boards (square): hazard type + cause named by its scene kit
-  const hazardSites = sites.filter((s) => Boolean(s.hazardKind) || s.rule?.host === 'hazardSource');
-  const hazardSigToSlot = new Map<string, number>();
-  for (let i = 0; i < hazardSites.length; i++) {
-    const hs = hazardSites[i];
-    const kit = getSceneKitById(hs.kitId);
-    const hKind = hs.hazardKind || (hs.rule?.host === 'hazardSource' ? hs.rule.hazard : 'hazard');
-    const causeName = cleanLabel(kit?.name || hs.kitId.replace(/^hazard_/, '').replace(/_/g, ' '), 20, 'SECTOR HAZARD');
-    const siteName = cleanLabel(
-      (hs.placeId != null ? getPlaceById(graph, hs.placeId)?.name : undefined) || hs.name || causeName,
-      16
-    );
-    const sig = `${hKind}|${causeName}`;
-    let slotIndex = hazardSigToSlot.get(sig);
-    if (slotIndex === undefined && nextSquare < WAYFINDING_TOTAL_SLOTS) {
-      const colors = hazardColors(hKind);
-      slotIndex = pushSquare({
-        plateKind: 'hazard',
-        kicker: `HAZARD // ${formatHazardTypeLabel(hKind)}`,
-        title: siteName,
-        sub: `CAUSE: ${causeName}`,
-        border: colors.border,
-        accent: colors.accent,
-        alert: colors.alert,
-        anchorTx: hs.tx,
-        anchorTz: hs.tz,
-        siteId: hs.id,
-        hazardKind: hKind,
-      });
-      if (slotIndex >= 0) {
-        hazardSigToSlot.set(sig, slotIndex);
-      }
-    } else if (slotIndex === undefined && hazardSlotBySite.length > 0) {
-      // Reuse closest matching hazardKind board if >8 distinct hazard variants exist
-      const sameKind = plates.find((p) => p.plateKind === 'hazard' && p.hazardKind === hKind);
-      slotIndex = sameKind ? sameKind.slotIndex : hazardSlotBySite[0].slotIndex;
-    }
-    if (slotIndex !== undefined && slotIndex >= 0) {
-      hazardSlotBySite.push({
-        siteId: hs.id,
-        tx: hs.tx,
-        tz: hs.tz,
-        radius: Math.max(8, Math.max(hs.footprint?.[0] ?? 6, hs.footprint?.[1] ?? 6) + 3),
-        slotIndex,
-      });
-    }
+    slotBySignKey.set(signFaceKey(sign.propKey, sign.face), slotIndex);
   }
 
   return {
@@ -877,155 +508,48 @@ export function buildWayfindingPlan(map: WayfindingMapInput | null | undefined):
     plates,
     wideUsed: nextWide,
     squareUsed: nextSquare - WAYFINDING_WIDE_COUNT,
-    portalSlotByAnchor,
-    closedSlotByLink,
-    crossingSlotByAnchor,
-    hazardSlotBySite,
-    gatewaySlotByDistrict,
-    gatewaySlotBySite,
-    destinationSlotByPoint,
+    signs,
+    slotBySignKey,
+    signBySlot,
   };
 }
 
-const PORTAL_PROP_TYPES = new Set(['sectorEdgeBlastPortal']);
-const CROSSING_PROP_TYPES = new Set([
-  'bridgeSuspensionPylon',
-  'tunnelPortalArch',
-  'roofedTunnelPortal',
-  'viaductPier',
-  'viaductDeck',
-  'causewayCulvert',
-]);
-const HAZARD_FENCE_PROP_TYPES = new Set([
-  'jerseyBarrierRun',
-  'checkpointBarricade',
-  'concreteRetainingWall',
-  'pipelineJunctionValve',
-  'pipelineSegmentRun',
-]);
-const GATEWAY_PROP_TYPES = new Set([
-  'cantileverSignMast',
-  'holoBillboard',
-  'neonSign',
-  'neonLanternArch',
-  'shrineGate',
-]);
-const DEST_PROP_TYPES = new Set(['highwayGantrySpan', 'cantileverSignMast']);
+/** Aspect of a mount must be within this factor of its plate's aspect for the plate to show. */
+export const WAYFINDING_MOUNT_ASPECT_TOLERANCE = 2.2;
+
+/** True when a `w x h` mount can show `slotIndex` without stretching it more than the tolerance. */
+export function isWayfindingMountCompatible(slotIndex: number, w: number, h: number): boolean {
+  const slot = WAYFINDING_SLOTS[slotIndex];
+  if (!slot || !(w > 0) || !(h > 0)) return false;
+  const plateAspect = slot.w / slot.h;
+  const mountAspect = w / h;
+  return Math.max(plateAspect / mountAspect, mountAspect / plateAspect) <= WAYFINDING_MOUNT_ASPECT_TOLERANCE;
+}
 
 /**
- * Resolve which baked wayfinding plate slot (if any) should be shown on a given prop.
- * Returns `-1` when the prop should use the live reactive `HtmlSignageAtlas` instead.
+ * The plate a prop's sign mount shows, or `-1` to keep the live `HtmlSignageAtlas` tile. A prop
+ * shows a plate only when its own sign list entry put one there.
  */
 export function resolveWayfindingSlotForProp(
   prop: WayfindingPropRef,
   plan: WayfindingPlan | null | undefined,
-  slotType?: string
+  _slotType?: string,
+  mountYaw = 0
 ): number {
-  if (!plan || plan.plates.length === 0) return -1;
-  const tx = prop.tx ?? (prop.x !== undefined ? prop.x / TILE_SIZE : 0);
-  const tz = prop.tz ?? (prop.z !== undefined ? prop.z / TILE_SIZE : 0);
-  const type = prop.type;
+  if (!plan || plan.plates.length === 0 || !prop || typeof prop.type !== 'string') return -1;
+  const key = wayfindingPropKey(prop);
+  const anyFace = plan.slotBySignKey.get(signFaceKey(key, undefined));
+  if (anyFace !== undefined) return anyFace;
+  const face = destinationFaceForMountYaw(prop.type, mountYaw);
+  return plan.slotBySignKey.get(signFaceKey(key, face)) ?? -1;
+}
 
-  // 1. Sector Edge Blast Portals & last gantry before map edge -> Portal sign
-  if (PORTAL_PROP_TYPES.has(type) && plan.portalSlotByAnchor.length > 0) {
-    let best = -1;
-    let bestD = Infinity;
-    for (const p of plan.portalSlotByAnchor) {
-      const d = Math.hypot(p.tx - tx, p.tz - tz);
-      if (d < bestD) {
-        bestD = d;
-        best = p.slotIndex;
-      }
-    }
-    return best;
-  }
-  if (type === 'highwayGantrySpan' && plan.portalSlotByAnchor.length > 0) {
-    let best = -1;
-    let bestD = 16;
-    for (const p of plan.portalSlotByAnchor) {
-      const d = Math.hypot(p.tx - tx, p.tz - tz);
-      if (d < bestD) {
-        bestD = d;
-        best = p.slotIndex;
-      }
-    }
-    if (best >= 0) return best;
-  }
-
-  // 2. Closed-road boards on severed links
-  if (
-    (type === 'cantileverSignMast' || type === 'checkpointBarricade' || type === 'jerseyBarrierRun') &&
-    plan.closedSlotByLink.length > 0
-  ) {
-    for (const c of plan.closedSlotByLink) {
-      if (
-        Math.hypot(c.mx - tx, c.mz - tz) <= 10 ||
-        Math.hypot(c.ax - tx, c.az - tz) <= 6 ||
-        Math.hypot(c.bx - tx, c.bz - tz) <= 6
-      ) {
-        return c.slotIndex;
-      }
-    }
-  }
-
-  // 3. Crossing plates on bridges, tunnels, viaducts, causeways
-  if (CROSSING_PROP_TYPES.has(type) && plan.crossingSlotByAnchor.length > 0) {
-    let best = -1;
-    let bestD = 20;
-    for (const c of plan.crossingSlotByAnchor) {
-      const d = Math.hypot(c.tx - tx, c.tz - tz);
-      if (d < bestD) {
-        bestD = d;
-        best = c.slotIndex;
-      }
-    }
-    if (best >= 0) return best;
-  }
-
-  // 4. Hazard boards on hazard perimeter fences / masts inside hazard sites
-  if ((HAZARD_FENCE_PROP_TYPES.has(type) || type === 'cantileverSignMast') && plan.hazardSlotBySite.length > 0) {
-    for (const h of plan.hazardSlotBySite) {
-      if (Math.hypot(h.tx - tx, h.tz - tz) <= h.radius) {
-        return h.slotIndex;
-      }
-    }
-  }
-
-  // 5. Gateway signs at scene-kit entrances & first block of districts
-  if (GATEWAY_PROP_TYPES.has(type) || slotType === 'wide') {
-    for (const gs of plan.gatewaySlotBySite) {
-      if (Math.hypot(gs.tx - tx, gs.tz - tz) <= 9) {
-        return gs.slotIndex;
-      }
-    }
-    if (GATEWAY_PROP_TYPES.has(type)) {
-      for (const gd of plan.gatewaySlotByDistrict) {
-        const d = Math.hypot(gd.cx - tx, gd.cz - tz);
-        if (d <= gd.radius + 4) {
-          return gd.slotIndex;
-        }
-      }
-    }
-  }
-
-  // 6. Destination signs on highwayGantrySpan and junction cantileverSignMasts
-  if (DEST_PROP_TYPES.has(type) && plan.destinationSlotByPoint.length > 0) {
-    const yawKey = quantizeYawKey(prop.yaw ?? 0);
-    let best = -1;
-    let bestScore = Infinity;
-    for (const dp of plan.destinationSlotByPoint) {
-      const d = Math.hypot(dp.tx - tx, dp.tz - tz);
-      if (d > 24) continue;
-      const yawPen = dp.yawKey === yawKey ? 0 : 4;
-      if (d + yawPen < bestScore) {
-        bestScore = d + yawPen;
-        best = dp.slotIndex;
-      }
-    }
-    if (best >= 0) return best;
-  }
-
-  return -1;
+/** The sign list entry painted on a plate (the first sign that claimed it). */
+export function getWayfindingSignForSlot(
+  plan: WayfindingPlan | null | undefined,
+  slotIndex: number
+): WayfindingSignSpec | undefined {
+  return plan?.signBySlot.get(slotIndex);
 }
 
 function injectWayfindingStylesOnce(): void {
@@ -1070,9 +594,8 @@ function injectWayfindingStylesOnce(): void {
       letter-spacing: 0.14em;
       text-transform: uppercase;
       color: var(--wf-accent, #ffd666);
-      white-space: nowrap;
+      white-space: pre;
       overflow: hidden;
-      text-overflow: ellipsis;
     }
     #world-wayfinding-atlas .wf-title {
       font-size: 32px;
@@ -1080,23 +603,17 @@ function injectWayfindingStylesOnce(): void {
       font-weight: 900;
       letter-spacing: 0.05em;
       color: #f4fbff;
-      white-space: nowrap;
+      white-space: pre;
       overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    #world-wayfinding-atlas .wf-square .wf-title {
-      font-size: 28px;
-      white-space: normal;
-      word-break: break-word;
     }
     #world-wayfinding-atlas .wf-sub {
       font-size: 17px;
       font-weight: 700;
       letter-spacing: 0.06em;
       color: #b9d6f0;
-      white-space: nowrap;
+      white-space: pre;
       overflow: hidden;
-      text-overflow: ellipsis;
+      min-height: 1em;
     }
   `;
   document.head?.appendChild(style);
@@ -1136,7 +653,10 @@ export class WayfindingAtlas {
   private _lastHalfRes: boolean;
   private _atlasEl: HTMLDivElement | null;
   private _pendingHtmlUpload: boolean;
-  private _boundOnPaint: (() => void) | null;
+  private _plateEls: Set<unknown>;
+  /** HTML-in-Canvas uploads that replaced the Canvas2D bake. */
+  htmlUploadCount: number;
+  private _boundOnPaint: ((ev?: Event & { changedElements?: unknown[] }) => void) | null;
   private _fallbackCanvas: HTMLCanvasElement | OffscreenCanvas | null;
   private _fallbackCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
 
@@ -1156,6 +676,8 @@ export class WayfindingAtlas {
     this._lastHalfRes = false;
     this._atlasEl = null;
     this._pendingHtmlUpload = false;
+    this._plateEls = new Set<unknown>();
+    this.htmlUploadCount = 0;
     this._boundOnPaint = null;
     this._fallbackCanvas = null;
     this._fallbackCtx = null;
@@ -1224,17 +746,17 @@ export class WayfindingAtlas {
   /**
    * Ensure the wayfinding atlas is baked once for `map` at `perfLevel`.
    * Returns `true` only when a bake occurred; subsequent frames return `false` with zero repaints.
+   *
+   * The plan is built once per map. A change of resolution (PerfGovernor level 2) repaints the
+   * same plan into the resized texture straight away on the Canvas2D path, so no frame shows an
+   * empty plate.
    */
   ensureBaked(map: WayfindingMapInput | null | undefined, perfLevel = 0): boolean {
     if (!map || !map.worldGraph) return false;
     const halfRes = perfLevel >= 2;
     const mapKey = `${String(map.id || '')}:${Number(map.seed ?? 0)}:${map.worldGraph.places?.length ?? 0}:${map.worldGraph.links?.length ?? 0}`;
-    if (
-      this._lastMapRef === map &&
-      this._lastMapKey === mapKey &&
-      this._lastHalfRes === halfRes &&
-      this.bakeCount > 0
-    ) {
+    const sameMap = this._lastMapRef === map && this._lastMapKey === mapKey && this.plan !== null;
+    if (sameMap && this._lastHalfRes === halfRes && this.bakeCount > 0) {
       return false;
     }
 
@@ -1243,25 +765,25 @@ export class WayfindingAtlas {
     this._lastHalfRes = halfRes;
     this.lastPerfLevel = perfLevel;
     this._resizeTextureIfNeeded(halfRes);
-    this.plan = buildWayfindingPlan(map);
+    if (!sameMap || !this.plan) {
+      this.plan = buildWayfindingPlan(map);
+    }
     this.bakeCount++;
 
-    // Always paint Canvas2D immediately so texture is populated on frame 0 even before async paint event,
-    // and also support HTML-in-Canvas one-shot paint when supported at native resolution.
+    // Canvas2D first on every path, so the texture holds every plate from this frame on. The
+    // HTML-in-Canvas paint then replaces it once the browser has painted the plate subtree.
+    this._bakeCanvas2dOnce(this.plan);
     if (!halfRes && this.canvas && isHtmlInCanvasSupported(this.gl, this.canvas)) {
       this._bakeHtmlOnce(this.plan);
-    } else {
-      this._bakeCanvas2dOnce(this.plan);
+    } else if (this._atlasEl) {
+      this._teardownHtmlBackend();
     }
     return true;
   }
 
   private _bakeHtmlOnce(plan: WayfindingPlan): void {
     const canvas = this.canvas;
-    if (!canvas || typeof document === 'undefined') {
-      this._bakeCanvas2dOnce(plan);
-      return;
-    }
+    if (!canvas || typeof document === 'undefined') return;
     try {
       injectWayfindingStylesOnce();
       if (canvas.getAttribute('content') !== 'drawable') {
@@ -1280,6 +802,7 @@ export class WayfindingAtlas {
       while (root.children.length > 0 && typeof root.removeChild === 'function') {
         root.removeChild(root.children[root.children.length - 1]);
       }
+      this._plateEls = new Set<unknown>();
 
       for (let i = 0; i < plan.plates.length; i++) {
         const p = plan.plates[i];
@@ -1297,25 +820,34 @@ export class WayfindingAtlas {
 
         const kicker = document.createElement('div');
         kicker.className = 'wf-kicker';
+        kicker.style.fontSize = `${p.kickerPx}px`;
         kicker.textContent = p.kicker;
 
         const title = document.createElement('div');
         title.className = 'wf-title';
-        title.textContent = p.title;
+        title.style.fontSize = `${p.titlePx}px`;
+        title.textContent = p.titleLines.join('\n');
 
         const sub = document.createElement('div');
         sub.className = 'wf-sub';
+        sub.style.fontSize = `${p.subPx}px`;
         sub.textContent = p.sub;
 
         el.appendChild(kicker);
         el.appendChild(title);
         el.appendChild(sub);
         root.appendChild(el);
+        this._plateEls.add(el);
       }
 
       if (!this._boundOnPaint) {
-        this._boundOnPaint = () => {
+        this._boundOnPaint = (ev?: Event & { changedElements?: unknown[] }) => {
           if (!this._pendingHtmlUpload || !this.texture || !this._atlasEl || this.gl.isContextLost?.()) return;
+          // The canvas is shared with the live sign atlas, so most paint events are not ours.
+          // Upload only once the browser reports the plate subtree painted; until then the
+          // Canvas2D bake stays in the texture and the request stays pending.
+          const changed = ev && Array.isArray(ev.changedElements) ? ev.changedElements : null;
+          if (changed && !changed.some((el) => el === this._atlasEl || this._plateEls.has(el))) return;
           this._pendingHtmlUpload = false;
           try {
             const drawableGl = this.gl as DrawableWebGL2Context;
@@ -1326,6 +858,7 @@ export class WayfindingAtlas {
             }
             this.gl.bindTexture(this.gl.TEXTURE_2D, null);
             this.paintCount++;
+            this.htmlUploadCount++;
           } catch {
             this._teardownHtmlBackend();
             if (this.plan) {
@@ -1378,24 +911,31 @@ export class WayfindingAtlas {
       ctx.lineWidth = Math.max(1.5, 4 * scale);
       ctx.strokeRect(sx + 3 * scale, sy + 3 * scale, sw - 6 * scale, sh - 6 * scale);
 
-      const padX = (slot.kind === 'square' ? 18 : 16) * scale;
-      const padY = (slot.kind === 'square' ? 16 : 10) * scale;
+      const pad = PLATE_PAD[slot.kind];
+      const padX = pad.x * scale;
+      const padY = pad.y * scale;
       const maxW = Math.max(16, sw - padX * 2);
 
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillStyle = p.accent;
-      ctx.font = `bold ${Math.max(8, Math.round(16 * scale))}px monospace`;
+      ctx.font = `bold ${Math.max(6, Math.round(p.kickerPx * scale))}px monospace`;
       ctx.fillText(p.kicker, sx + padX, sy + padY, maxW);
 
       ctx.fillStyle = '#f4fbff';
-      const titlePx = Math.max(10, Math.round((slot.kind === 'square' ? 28 : 32) * scale));
+      const titlePx = Math.max(6, Math.round(p.titlePx * scale));
       ctx.font = `900 ${titlePx}px monospace`;
-      ctx.fillText(p.title, sx + padX, sy + sh * 0.36, maxW);
+      const lineH = Math.round(titlePx * 1.08);
+      const titleTop = slot.kind === 'square' ? sy + sh * 0.3 : sy + sh * 0.36;
+      for (let li = 0; li < p.titleLines.length; li++) {
+        ctx.fillText(p.titleLines[li], sx + padX, titleTop + li * lineH, maxW);
+      }
 
-      ctx.fillStyle = '#b9d6f0';
-      ctx.font = `bold ${Math.max(8, Math.round(17 * scale))}px monospace`;
-      ctx.fillText(p.sub, sx + padX, sy + sh - padY - Math.round(18 * scale), maxW);
+      if (p.sub) {
+        ctx.fillStyle = '#b9d6f0';
+        ctx.font = `bold ${Math.max(6, Math.round(p.subPx * scale))}px monospace`;
+        ctx.fillText(p.sub, sx + padX, sy + sh - padY - Math.round(18 * scale), maxW);
+      }
     }
 
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
@@ -1416,6 +956,7 @@ export class WayfindingAtlas {
       this._atlasEl.parentNode.removeChild(this._atlasEl);
     }
     this._atlasEl = null;
+    this._plateEls = new Set<unknown>();
     this._pendingHtmlUpload = false;
     this.useHtmlInCanvas = false;
   }

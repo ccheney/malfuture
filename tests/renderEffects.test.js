@@ -614,6 +614,8 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     WAYFINDING_WIDE_COUNT,
     WayfindingAtlas,
     buildWayfindingPlan,
+    formatWayfindingPlateText,
+    resolveWayfindingSlotForProp,
   } = await import('../src/engine/wayfindingAtlas.js');
   const { collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
 
@@ -642,21 +644,17 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
   const planB = buildWayfindingPlan(mapBlackout);
   const planR = buildWayfindingPlan(mapRustbasin);
 
-  assert.ok(planB.plates.some((p) => p.plateKind === 'destination' && /\d+M/.test(p.title)));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'gateway'));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'portal'));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'closed' && p.title === 'ROAD CLOSED'));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'hazard' && p.sub.startsWith('CAUSE:')));
-  assert.ok(planR.plates.some((p) => p.plateKind === 'crossing'));
-
-  // Verify every portal & gateway plate title comes from canonical worldGraph place names
-  const placeNames = new Set(mapBlackout.worldGraph.places.map((p) => p.name.toUpperCase()));
-  const portalPlate = planB.plates.find((p) => p.plateKind === 'portal');
-  assert.ok(portalPlate);
-  assert.ok(
-    Array.from(placeNames).some((name) => portalPlate.title.includes(name.slice(0, 12))),
-    `Expected portal plate "${portalPlate.title}" to reference canonical worldGraph portal place`
-  );
+  // Each plate paints the words of the sign list entry that claimed it (counts per preset are
+  // measured separately, since they change with generation).
+  for (const plan of [planB, planR]) {
+    assert.ok(plan.wideUsed <= WAYFINDING_WIDE_COUNT && plan.squareUsed <= WAYFINDING_SQUARE_COUNT);
+    for (const plate of plan.plates) {
+      const sign = plan.signBySlot.get(plate.slotIndex);
+      assert.ok(sign, `plate ${plate.slotIndex} must come from a sign list entry`);
+      const text = formatWayfindingPlateText(sign);
+      assert.deepEqual([plate.kicker, plate.title, plate.sub], [text.kicker, text.title, text.sub]);
+    }
+  }
 
   // Verify Canvas2D bake once per match + 0 per-frame repaints + PerfGovernor >= 2 half-res
   const prevDoc = globalThis.document;
@@ -726,7 +724,9 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     assert.equal(subImageUploads, 1);
     assert.ok(mipmapCount >= 1);
     for (const p of planB.plates) {
-      assert.ok(drawnTexts.includes(p.title), `Canvas2D fallback must paint "${p.title}"`);
+      for (const line of p.titleLines) {
+        assert.ok(drawnTexts.includes(line), `Canvas2D fallback must paint "${line}"`);
+      }
     }
 
     // Subsequent frames must perform 0 repaints
@@ -748,26 +748,34 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     globalThis.OffscreenCanvas = prevOffscreen;
   }
 
-  // Verify SignagePass routes wayfinding props to atlas === 'wayfinding' and non-wayfinding to 'live'
-  const portalAnchor = planB.portalSlotByAnchor[0];
-  const gantryAnchor = planB.destinationSlotByPoint[0];
-  const hazardAnchor = planB.hazardSlotBySite[0];
+  // SignagePass shows a prop's own plate on its mount, and the live atlas everywhere else.
+  const destSign = planB.signs.find(
+    (sg) =>
+      sg.kind === 'destination' &&
+      sg.propType === 'highwayGantrySpan' &&
+      sg.face === 0 &&
+      planB.slotBySignKey.has(`${sg.propKey}#0`)
+  );
+  assert.ok(destSign);
+  const gantry = mapBlackout.props.find(
+    (pr) =>
+      pr.type === 'highwayGantrySpan' &&
+      `${pr.type}@${Math.round(pr.x * 100)},${Math.round(pr.z * 100)}` === destSign.propKey
+  );
+  assert.ok(gantry);
+  const expectedSlot = resolveWayfindingSlotForProp(gantry, planB, 'highway', 0);
   const quads = collectVisibleSignageQuads({
-    staticProps: [
-      { type: 'sectorEdgeBlastPortal', x: portalAnchor.tx * 2, y: 0, z: portalAnchor.tz * 2, yaw: 0, colorStyle: 0 },
-      { type: 'highwayGantrySpan', x: gantryAnchor.tx * 2, y: 0, z: gantryAnchor.tz * 2, yaw: 0, colorStyle: 0 },
-      { type: 'jerseyBarrierRun', x: hazardAnchor.tx * 2, y: 0, z: hazardAnchor.tz * 2, yaw: 0, colorStyle: 0 },
-      { type: 'holoBillboard', x: 10, y: 0, z: 10, yaw: 0, colorStyle: 0 },
-    ],
+    staticProps: [gantry, { type: 'holoBillboard', x: 10, y: 0, z: 10, yaw: 0, colorStyle: 0 }],
     wayfindingPlan: planB,
-    camTargetX: portalAnchor.tx * 2,
-    camTargetZ: portalAnchor.tz * 2,
+    camTargetX: gantry.x,
+    camTargetZ: gantry.z,
     maxDist: 500,
     ignoreFog: true,
   });
+  assert.ok(expectedSlot >= 0);
   assert.ok(
-    quads.some((q) => q.atlas === 'wayfinding'),
-    'Expected wayfinding quads for portal/gantry/hazard mounts'
+    quads.some((q) => q.atlas === 'wayfinding' && q.slotIndex === expectedSlot),
+    'the gantry face shows its own destination plate'
   );
   assert.ok(
     quads.some((q) => q.atlas === 'live'),

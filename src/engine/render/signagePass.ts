@@ -22,6 +22,7 @@ import { sampleTileFogState } from './groundLayers.js';
 import {
   WayfindingAtlas,
   getWayfindingSlotUv,
+  isWayfindingMountCompatible,
   resolveWayfindingSlotForProp,
   type WayfindingMapInput,
   type WayfindingPlan,
@@ -927,7 +928,11 @@ export function collectVisibleSignageQuads({
     let tint = resolveTint(p, wx, wz, infCache);
     const seedBase = Math.round((p.seed ?? i * 7 + wx * 0.3 + wz * 0.5) * 10);
 
-    const wfSlot = !isExpansionEntity ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType) : -1;
+    const wfResolved = !isExpansionEntity
+      ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType, mt.yaw || 0)
+      : -1;
+    // A plate shows only on a mount whose shape is close to the plate's, so it is never stretched.
+    const wfSlot = wfResolved >= 0 && isWayfindingMountCompatible(wfResolved, mt.w, mt.h) ? wfResolved : -1;
     let isWayfinding = wfSlot >= 0;
     let slotIndex = isWayfinding ? wfSlot : selectSlotIndex(mt.slotType, seedBase + m);
 
