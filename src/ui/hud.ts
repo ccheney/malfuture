@@ -29,7 +29,13 @@ import {
   getUiCategoryLabel,
 } from '../game/config.js';
 import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
-import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
+import {
+  DEFAULT_KEYBINDS,
+  formatKeyCodeLabel,
+  keyCodeToAriaShortcut,
+  normalizeKeybindMap,
+  type KeybindMap,
+} from '../game/input.js';
 import { TILE_SIZE, clamp, projectToScreen, type ScreenProjection } from '../engine/math.js';
 import { SOUNDTRACK_CATALOG } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
@@ -1980,6 +1986,16 @@ export class HUDController {
       setBadge('#btn-power-catalyst .power-key', kb.powerCatalyst);
       setBadge('#btn-tech .cmd-key', kb.techTree);
 
+      // Titles and shortcut attributes that name a key follow the bindings too.
+      const setTitle = (sel: string, text: string) => {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (el) el.title = text;
+      };
+      setTitle('#cmd-attack-move', `Attack-Move (${formatKeyCodeLabel(kb.attackMove)})`);
+      setTitle('#cmd-stop', `Stop (${formatKeyCodeLabel(kb.stop)})`);
+      setTitle('#btn-tech', `Open Command Progression Tech Tree (${formatKeyCodeLabel(kb.techTree)})`);
+      document.getElementById('alert-ticker')?.setAttribute('aria-keyshortcuts', keyCodeToAriaShortcut(kb.jumpAlert));
+
       document
         .getElementById('btn-pause')
         ?.setAttribute('data-tip-keys', `${formatKeyCodeLabel(kb.pauseAlt)} ${formatKeyCodeLabel(kb.pause)}`);
@@ -2042,7 +2058,9 @@ export class HUDController {
     const factionId = team.faction || this._activeFaction || 'ironbloom';
 
     if (lowPowerBlocked) {
-      this._highlightDockCard('building', 'power', 'LOW POWER — Build Turbine Plant');
+      // A terse status naming this faction's power plant; the highlighted card shows what to build.
+      const plantName = (getDefName(BUILDINGS.power, factionId) || 'Power Plant').toUpperCase();
+      this._highlightDockCard('building', 'power', `LOW POWER · ${plantName}`);
       return;
     }
 
@@ -2167,7 +2185,19 @@ export class HUDController {
       const nameEl = btn.querySelector<HTMLElement>('.power-name');
       if (nameEl) nameEl.textContent = getDefShort(def, resolved).toUpperCase();
       btn.removeAttribute('title');
-      btn.setAttribute('aria-label', `${getDefName(def, resolved)} (${hotkey}) — ${getDefDesc(def, resolved)}`);
+      // The visible content (name, key, LOCKED / cooldown status) stays the accessible name, so state changes
+      // are read; the full name and description go in a description instead.
+      btn.removeAttribute('aria-label');
+      const descId = `${btn.id || powerId}-desc`;
+      let descEl = btn.querySelector<HTMLElement>(`#${descId}`);
+      if (!descEl) {
+        descEl = document.createElement('span');
+        descEl.id = descId;
+        descEl.hidden = true;
+        btn.appendChild(descEl);
+      }
+      descEl.textContent = `${getDefName(def, resolved)} (${hotkey}): ${getDefDesc(def, resolved)}`;
+      btn.setAttribute('aria-describedby', descId);
     };
     syncPowerButtonMeta(this.btnPowerEmp, 'emp_shockwave', formatKeyCodeLabel(kb.powerEmp));
     syncPowerButtonMeta(this.btnPowerRecon, 'recon_sweep', formatKeyCodeLabel(kb.powerRecon));
@@ -2276,7 +2306,7 @@ export class HUDController {
     toolbar.className = 'prod-grid-toolbar';
     const compactBtn = document.createElement('button');
     compactBtn.type = 'button';
-    compactBtn.className = this._compactLockedCats ? 'bt prod-compact-btn on' : 'bt prod-compact-btn';
+    compactBtn.className = this._compactLockedCats ? 'bt prod-compact-btn is-active' : 'bt prod-compact-btn';
     compactBtn.setAttribute('aria-pressed', String(this._compactLockedCats));
     compactBtn.textContent = this._compactLockedCats ? 'AVAILABLE FIRST: ON' : 'COMPACT LOCKED';
     compactBtn.addEventListener('click', () => {

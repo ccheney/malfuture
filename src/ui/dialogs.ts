@@ -25,7 +25,7 @@ import {
   DEFAULT_KEYBINDS,
   KEYBIND_ACTION_META,
   formatKeyCodeLabel,
-  isValidBindableKeyCode,
+  getKeybindRefusal,
   normalizeKeybindMap,
   resolveKeybindCollision,
   type KeybindActionId,
@@ -318,11 +318,17 @@ export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
     desc: 'Attack-Move / Stop / Pack or Deploy MCV / EMP / Sat-Scan / Catalyst',
   },
   {
+    category: 'ORDERS',
+    keys: ['J', 'L', 'Y', 'K'],
+    desc: 'Spring Sleeper / Compound Lockdown / Advance Wonder / Sabotage Facility',
+  },
+  {
     category: 'SYSTEM',
     keys: ['I', 'T', 'H', 'Esc'],
     desc: 'Harvester / Tech Tree / Home Yard / Cancel',
   },
   { category: 'SYSTEM', keys: ['V (Voice ON)', 'MIC'], desc: 'Push-to-talk local Voice Commander' },
+  { category: 'SYSTEM', keys: ['Enter'], desc: 'Open chat / Send message' },
   {
     category: 'SYSTEM',
     keys: ['Space', 'P', 'B', 'M', 'N', 'O', 'F'],
@@ -358,6 +364,15 @@ export function getManualHotkeys(factionId: string, keybinds?: Partial<KeybindMa
           : entry.keys,
         desc: `Attack-Move / Stop / Pack or Deploy ${getDefShort(UNITS.mcv, fac)} / ${pShort('emp_shockwave')} / ${pShort('recon_sweep')} / ${pShort('catalyst_strike')}`,
       };
+    }
+    if (keys === 'J L Y K' && kbMap) {
+      return {
+        ...entry,
+        keys: [kb('springSleeper'), kb('compoundLockdown'), kb('advanceWonder'), kb('sabotageFactory')],
+      };
+    }
+    if (keys === 'Enter' && kbMap) {
+      return { ...entry, keys: [kb('chat')] };
     }
     if (keys === 'I T H Esc') {
       return {
@@ -4857,6 +4872,10 @@ export class DialogsController {
         const badge = document.querySelector<HTMLElement>(`#${id} .k`);
         if (badge) badge.textContent = formatKeyCodeLabel(this._keybinds[action]);
       }
+      const resumeKey = document.querySelector<HTMLElement>('#btn-cmd-resume .k');
+      if (resumeKey) resumeKey.textContent = formatKeyCodeLabel(this._keybinds.pauseAlt);
+      const techCloseKey = document.querySelector<HTMLElement>('#tech-dialog .dh-esc');
+      if (techCloseKey) techCloseKey.textContent = formatKeyCodeLabel(this._keybinds.techTree);
       const btnSettings = document.getElementById('btn-settings');
       if (btnSettings) btnSettings.setAttribute('data-tip-keys', formatKeyCodeLabel(this._keybinds.settings));
       const btnMute = document.getElementById('btn-mute');
@@ -4883,11 +4902,7 @@ export class DialogsController {
       window.removeEventListener('keydown', this._onKeybindCaptureKeyDown, true);
     }
     this._onKeybindCaptureKeyDown = null;
-    if (this.settingsKeybindsList) {
-      for (const btn of this.settingsKeybindsList.querySelectorAll<HTMLButtonElement>('.setting-keybind-btn')) {
-        btn.classList.remove('is-capturing');
-      }
-    }
+    this._renderKeybindRows();
   }
 
   private _startKeybindCapture(actionId: KeybindActionId): void {
@@ -4918,13 +4933,24 @@ export class DialogsController {
         }
         return;
       }
-      if (!isValidBindableKeyCode(e.code)) {
-        if (this.settingsKeybindStatus) {
-          this.settingsKeybindStatus.textContent = 'Key reserved or unsupported — press another key (Esc to cancel).';
-        }
+      const refusalContext = {
+        voiceCommandsOn: Boolean(this.setVoiceCmd?.checked),
+        observing: typeof document !== 'undefined' && Boolean(document.body?.classList.contains('observer-mode')),
+      };
+      const refusal = getKeybindRefusal(e.code, refusalContext);
+      if (refusal) {
+        if (this.settingsKeybindStatus) this.settingsKeybindStatus.textContent = refusal;
         return;
       }
       const { map: next, swappedWith } = resolveKeybindCollision(this._keybinds, actionId, e.code);
+      // A swap must not hand the old key to another action when that key is refused there (V with voice on).
+      if (swappedWith && getKeybindRefusal(next[swappedWith], refusalContext)) {
+        if (this.settingsKeybindStatus) {
+          const swappedName = KEYBIND_ACTION_META.find((m) => m.id === swappedWith)?.label || swappedWith;
+          this.settingsKeybindStatus.textContent = `${formatKeyCodeLabel(e.code)} is used by ${swappedName}, which cannot take ${formatKeyCodeLabel(next[swappedWith])}. Press another key (Esc to cancel).`;
+        }
+        return;
+      }
       this._cancelKeybindCapture();
       this.setKeybinds(next);
       if (this.settingsKeybindStatus) {
@@ -4943,44 +4969,53 @@ export class DialogsController {
     window.addEventListener('keydown', onKeyDown, true);
   }
 
+  /**
+   * Builds the keybind rows once, then updates each key button in place, so starting or finishing a capture
+   * keeps focus on the same button. Each button is named "{action}: {key}" for screen readers.
+   */
   private _renderKeybindRows(): void {
     const host = this.settingsKeybindsList;
     if (!host) return;
-    host.replaceChildren();
-    for (const meta of KEYBIND_ACTION_META) {
-      const actionId = meta.id;
-      const row = document.createElement('div');
-      row.className = 'setting-keybind-row';
+    const existing = host.querySelectorAll<HTMLButtonElement>('.setting-keybind-btn');
+    if (existing.length !== KEYBIND_ACTION_META.length) {
+      host.replaceChildren();
+      for (const meta of KEYBIND_ACTION_META) {
+        const actionId = meta.id;
+        const row = document.createElement('div');
+        row.className = 'setting-keybind-row';
 
-      const info = document.createElement('span');
-      info.className = 'setting-keybind-label';
-      const cat = document.createElement('span');
-      cat.className = 'setting-keybind-cat';
-      cat.textContent = meta.category;
-      const name = document.createElement('span');
-      name.textContent = meta.label;
-      info.append(cat, name);
+        const info = document.createElement('span');
+        info.className = 'setting-keybind-label';
+        const cat = document.createElement('span');
+        cat.className = 'setting-keybind-cat';
+        cat.textContent = meta.category;
+        const name = document.createElement('span');
+        name.textContent = meta.label;
+        info.append(cat, name);
 
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'bt setting-keybind-btn';
-      btn.dataset.action = actionId;
-      const capturing = this._capturingKeybindAction === actionId;
-      if (capturing) {
-        btn.classList.add('is-capturing');
-        btn.textContent = 'PRESS KEY…';
-        btn.setAttribute('aria-pressed', 'true');
-      } else {
-        btn.textContent = formatKeyCodeLabel(this._keybinds[actionId]);
-        btn.setAttribute('aria-pressed', 'false');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bt setting-keybind-btn';
+        btn.dataset.action = actionId;
+        btn.addEventListener('click', () => {
+          this.onUiClick();
+          this._startKeybindCapture(actionId);
+        });
+
+        row.append(info, btn);
+        host.appendChild(row);
       }
-      btn.addEventListener('click', () => {
-        this.onUiClick();
-        this._startKeybindCapture(actionId);
-      });
-
-      row.append(info, btn);
-      host.appendChild(row);
+    }
+    for (const btn of host.querySelectorAll<HTMLButtonElement>('.setting-keybind-btn')) {
+      const actionId = btn.dataset.action as KeybindActionId;
+      const meta = KEYBIND_ACTION_META.find((m) => m.id === actionId);
+      const label = meta?.label || actionId;
+      const capturing = this._capturingKeybindAction === actionId;
+      const keyLabel = formatKeyCodeLabel(this._keybinds[actionId]);
+      btn.classList.toggle('is-capturing', capturing);
+      btn.textContent = capturing ? 'PRESS KEY…' : keyLabel;
+      btn.setAttribute('aria-pressed', String(capturing));
+      btn.setAttribute('aria-label', capturing ? `${label}: press a key` : `${label}: ${keyLabel}`);
     }
   }
 

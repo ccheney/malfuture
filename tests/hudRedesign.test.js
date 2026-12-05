@@ -11,6 +11,7 @@ import {
   getProducerTabForSelection,
 } from '../src/ui/hud.js';
 import { HudV2 } from '../src/ui/hudV2.js';
+import { BUILDINGS, getDefName } from '../src/game/config.js';
 import { HoloCommsController } from '../src/ui/holoComms.js';
 import { DialogsController, getManualHotkeys, reducedMotionDataset } from '../src/ui/dialogs.js';
 import {
@@ -24,7 +25,10 @@ import { MinimapController, getDistrictStyleHex } from '../src/ui/minimap.js';
 import {
   DEFAULT_KEYBINDS,
   KEYBINDS_STORAGE_KEY,
+  createKeybindSync,
+  getKeybindRefusal,
   isValidBindableKeyCode,
+  normalizeKeybindMap,
   loadKeybindMap,
   resolveKeybindCollision,
   saveKeybindMap,
@@ -1114,9 +1118,9 @@ test('accessibility keybinds: defaults, persistence, reserved keys, and collisio
 
   // Dynamic manual hotkeys reflect remaps while 1-arg default remains intact
   const defaultList = getManualHotkeys('chitin');
-  assert.equal(defaultList.length, 15);
+  assert.equal(defaultList.length, 17);
   const remappedList = getManualHotkeys('ironbloom', swapped);
-  assert.equal(remappedList.length, 15);
+  assert.equal(remappedList.length, 17);
   const ordersRow = remappedList.find((e) => e.desc.startsWith('Attack-Move / Stop'));
   assert.ok(ordersRow);
   assert.equal(ordersRow.keys[0], 'Z');
@@ -2413,4 +2417,295 @@ test('HUD scale zooms each HUD block once: no --hud-scale zoom inside another (#
   assert.ok(checked >= 6, `checked ${checked} zoomed HUD blocks`);
   // The first-match coach panel is mounted on #app, which has no zoom of its own.
   assert.match(read('src', 'ui', 'ftueCoach.ts'), /document\.getElementById\('app'\) \|\| document\.body/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Keybinds: pushes, the editor, unsafe keys, and live key labels.
+// ---------------------------------------------------------------------------------------------
+
+/** A small DOM element stand-in: attributes, classes, children, id and class selectors. */
+class FakeEl {
+  constructor(tag = 'div', id = '') {
+    this.tagName = tag.toUpperCase();
+    this.id = id;
+    this.children = [];
+    this.attrs = {};
+    this.dataset = {};
+    this.style = { setProperty() {}, removeProperty() {} };
+    this.textContent = '';
+    this.title = '';
+    this.hidden = false;
+    this.className = '';
+    const self = this;
+    this.classList = {
+      add: (...c) => (self.className = [...new Set([...self.className.split(' ').filter(Boolean), ...c])].join(' ')),
+      remove: (...c) =>
+        (self.className = self.className
+          .split(' ')
+          .filter((x) => x && !c.includes(x))
+          .join(' ')),
+      toggle: (c, on) => ((on ?? !self.classList.contains(c)) ? self.classList.add(c) : self.classList.remove(c)),
+      contains: (c) => self.className.split(' ').includes(c),
+    };
+  }
+  setAttribute(k, v) {
+    this.attrs[k] = String(v);
+  }
+  getAttribute(k) {
+    return k in this.attrs ? this.attrs[k] : null;
+  }
+  hasAttribute(k) {
+    return k in this.attrs;
+  }
+  removeAttribute(k) {
+    delete this.attrs[k];
+  }
+  addEventListener() {}
+  append(...c) {
+    this.children.push(...c);
+  }
+  appendChild(c) {
+    this.children.push(c);
+    return c;
+  }
+  replaceChildren(...c) {
+    this.children = c;
+  }
+  _all() {
+    return this.children.flatMap((c) => (c instanceof FakeEl ? [c, ...c._all()] : []));
+  }
+  querySelectorAll(sel) {
+    return this._all().filter((e) =>
+      sel.startsWith('#') ? e.id === sel.slice(1) : e.classList.contains(sel.slice(1))
+    );
+  }
+  querySelector(sel) {
+    return this.querySelectorAll(sel)[0] || null;
+  }
+}
+
+function withFakeDom(elements, fn, extra = {}) {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  globalThis.document = {
+    documentElement: new FakeEl('html'),
+    body: new FakeEl('body'),
+    createElement: (t) => new FakeEl(t),
+    getElementById: (id) => elements[`#${id}`] || null,
+    querySelector: (sel) => elements[sel] || null,
+    querySelectorAll: () => [],
+    ...extra.document,
+  };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, ...extra.window };
+  try {
+    return fn();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+}
+
+test('settings changes push keybinds only when the map changed, once per receiver (#176)', () => {
+  const saved = [];
+  const sync = createKeybindSync((m) => saved.push(m));
+  const pushes = [];
+  const hud = { setKeybinds: () => pushes.push('hud') };
+  const dialogs = { setKeybinds: () => pushes.push('dialogs') };
+  const push = (r, m) => r.setKeybinds(m);
+  const map = { ...DEFAULT_KEYBINDS };
+  // Boot: the HUD and dialogs do not exist yet; they get the map when they appear.
+  assert.equal(sync(map, [null, null], push), 0);
+  assert.equal(sync({ ...map }, [hud, dialogs], push), 2);
+  // Mute, music, speed and volume changes re-apply an equal map: nothing is rebuilt or saved again.
+  for (let i = 0; i < 5; i++) assert.equal(sync({ ...map }, [hud, dialogs], push), 0);
+  assert.deepEqual(pushes, ['hud', 'dialogs']);
+  assert.equal(saved.length, 1);
+  // A remap reaches everyone once.
+  assert.equal(sync({ ...map, stop: 'KeyJ', springSleeper: 'KeyZ' }, [hud, dialogs], push), 2);
+  assert.equal(saved.length, 2);
+
+  const main = read('src', 'main.ts');
+  const body = main.slice(main.indexOf('const applyAccessibilitySettings'), main.indexOf('const mergeSettingsPatch'));
+  assert.match(body, /syncKeybinds\(settings\.keybinds, \[ftueCoach, inputRef, hudRef, dialogsRef\]/);
+  assert.doesNotMatch(body, /hudRef\?\.setKeybinds|dialogsRef\?\.setKeybinds|saveKeybindMap\(/);
+});
+
+test('keybind editor: named buttons, focus kept through a capture, live status, unsafe keys refused (#176)', () => {
+  const list = new FakeEl('div', 'settings-keybinds-list');
+  const status = new FakeEl('span', 'settings-keybind-status');
+  let captureHandler = null;
+  const patches = [];
+  const dialogs = Object.create(DialogsController.prototype);
+  Object.assign(dialogs, {
+    settingsKeybindsList: list,
+    settingsKeybindStatus: status,
+    _keybinds: { ...DEFAULT_KEYBINDS },
+    _capturingKeybindAction: null,
+    _onKeybindCaptureKeyDown: null,
+    _helpFaction: 'ironbloom',
+    _helpQuery: '',
+    _helpCategory: 'ALL',
+    helpDialog: null,
+    setVoiceCmd: { checked: true },
+    onUiClick() {},
+    onSettingsChange: (p) => patches.push(p),
+  });
+  const key = (code) => ({ code, preventDefault() {}, stopPropagation() {} });
+  withFakeDom(
+    {},
+    () => {
+      dialogs._renderKeybindRows();
+      const stopBtn = () => list.querySelectorAll('.setting-keybind-btn').find((b) => b.dataset.action === 'stop');
+      const btn = stopBtn();
+      assert.equal(btn.textContent, 'Z');
+      assert.equal(btn.getAttribute('aria-label'), 'Stop Units: Z');
+
+      dialogs._startKeybindCapture('stop');
+      assert.equal(stopBtn(), btn, 'starting a capture keeps the same button, so focus stays on it');
+      assert.equal(btn.getAttribute('aria-label'), 'Stop Units: press a key');
+      assert.equal(btn.getAttribute('aria-pressed'), 'true');
+
+      captureHandler(key('F5'));
+      assert.match(status.textContent, /Function keys are reserved/);
+      captureHandler(key('KeyV'));
+      assert.match(status.textContent, /push-to-talk/);
+      assert.equal(patches.length, 0, 'refused keys bind nothing');
+
+      captureHandler(key('Backslash'));
+      assert.equal(stopBtn(), btn, 'finishing a capture keeps the same button');
+      assert.equal(btn.getAttribute('aria-label'), 'Stop Units: \\');
+      assert.equal(patches.at(-1).keybinds.stop, 'Backslash');
+    },
+    {
+      window: {
+        addEventListener: (_t, fn) => (captureHandler = fn),
+        removeEventListener() {},
+      },
+    }
+  );
+
+  // A swap may not move V onto another action while voice commands are on.
+  dialogs._keybinds = { ...DEFAULT_KEYBINDS };
+  withFakeDom(
+    {},
+    () => {
+      dialogs._renderKeybindRows();
+      dialogs._startKeybindCapture('powerRecon'); // V
+      captureHandler(key('KeyX')); // EMP would get V
+      assert.match(status.textContent, /cannot take V/);
+    },
+    { window: { addEventListener: (_t, fn) => (captureHandler = fn), removeEventListener() {} } }
+  );
+
+  const html = read('index.html');
+  assert.match(
+    html,
+    /id="settings-keybind-status" class="[^"]*settings-keybinds-status[^"]*" role="status" aria-live="polite"/
+  );
+  assert.match(read('styles', 'hud', 'lobbyRosterSettings.css'), /\.settings-keybinds-status \{/);
+
+  // Unsafe keys: function keys are reserved, and a stored F5 binding falls back to the default.
+  for (const f of ['F5', 'F11', 'F12']) assert.equal(isValidBindableKeyCode(f), false, `${f} is reserved`);
+  assert.equal(normalizeKeybindMap({ ...DEFAULT_KEYBINDS, powerEmp: 'F5' }).powerEmp, DEFAULT_KEYBINDS.powerEmp);
+  assert.equal(getKeybindRefusal('KeyV', { voiceCommandsOn: false }), null);
+  assert.match(getKeybindRefusal('KeyV', { voiceCommandsOn: true }), /push-to-talk/);
+  for (const k of ['KeyH', 'BracketLeft', 'BracketRight']) {
+    assert.equal(getKeybindRefusal(k, {}), null);
+    assert.match(getKeybindRefusal(k, { observing: true }), /observer view/);
+  }
+});
+
+test('power buttons keep their visible state as the name; remapped keys reach titles and shortcuts (#176, #177)', () => {
+  const mk = (id) => new FakeEl('button', id);
+  const els = {
+    '#btn-power-emp': mk('btn-power-emp'),
+    '#btn-power-recon': mk('btn-power-recon'),
+    '#btn-power-catalyst': mk('btn-power-catalyst'),
+    '#cmd-attack-move': mk('cmd-attack-move'),
+    '#cmd-stop': mk('cmd-stop'),
+    '#btn-tech': mk('btn-tech'),
+    '#alert-ticker': mk('alert-ticker'),
+  };
+  const hud = Object.create(HUDController.prototype);
+  Object.assign(hud, {
+    _activeFaction: 'ironbloom',
+    btnPowerEmp: els['#btn-power-emp'],
+    btnPowerRecon: els['#btn-power-recon'],
+    btnPowerCatalyst: els['#btn-power-catalyst'],
+    productionGrid: null,
+  });
+  withFakeDom(els, () => {
+    hud.setKeybinds({
+      ...DEFAULT_KEYBINDS,
+      stop: 'KeyJ',
+      springSleeper: 'KeyZ',
+      attackMove: 'KeyF',
+      toggleDebug: 'KeyG',
+    });
+  });
+  const emp = els['#btn-power-emp'];
+  assert.equal(emp.getAttribute('aria-label'), null, 'no aria-label hides the LOCKED / cooldown status');
+  const descId = emp.getAttribute('aria-describedby');
+  const desc = emp.querySelector(`#${descId}`);
+  assert.ok(desc && desc.hidden && /\(X\): /.test(desc.textContent), 'name, key and description in the description');
+  assert.equal(els['#cmd-stop'].title, 'Stop (J)');
+  assert.equal(els['#cmd-attack-move'].title, 'Attack-Move (F)');
+  assert.match(els['#btn-tech'].title, /\(T\)$/);
+  assert.equal(els['#alert-ticker'].getAttribute('aria-keyshortcuts'), 'B');
+  withFakeDom(els, () => hud.setKeybinds({ ...DEFAULT_KEYBINDS, jumpAlert: 'Slash' }));
+  assert.equal(els['#alert-ticker'].getAttribute('aria-keyshortcuts'), '/');
+  assert.doesNotMatch(read('index.html'), /id="btn-power-[a-z]+"[^>]*aria-label/);
+
+  // Command menu resume and tech dialog keycaps follow the bindings.
+  const resume = new FakeEl('span');
+  const techEsc = new FakeEl('span');
+  const dialogs = Object.create(DialogsController.prototype);
+  Object.assign(dialogs, {
+    settingsKeybindsList: null,
+    helpDialog: null,
+    _helpFaction: 'ironbloom',
+    _helpQuery: '',
+    _helpCategory: 'ALL',
+  });
+  withFakeDom({ '#btn-cmd-resume .k': resume, '#tech-dialog .dh-esc': techEsc }, () =>
+    dialogs.setKeybinds({
+      ...DEFAULT_KEYBINDS,
+      pauseAlt: 'KeyF',
+      toggleDebug: 'Space',
+      techTree: 'KeyY',
+      advanceWonder: 'KeyT',
+    })
+  );
+  assert.equal(resume.textContent, 'F');
+  assert.equal(techEsc.textContent, 'Y');
+
+  // The Field Manual lists chat and the strategy actions, with remapped keys.
+  const rows = getManualHotkeys('ironbloom', {
+    ...DEFAULT_KEYBINDS,
+    chat: 'Backslash',
+    springSleeper: 'KeyU',
+    packDeploy: 'KeyJ',
+  });
+  assert.deepEqual(rows.find((r) => r.desc.startsWith('Open chat')).keys, ['\\']);
+  assert.deepEqual(rows.find((r) => r.desc.startsWith('Spring Sleeper')).keys, ['U', 'L', 'Y', 'K']);
+});
+
+test('low power names the faction power plant without instructions; compact toggle uses is-active (#177)', () => {
+  const hud = Object.create(HUDController.prototype);
+  const shown = [];
+  hud._highlightDockCard = (kind, id, text) => shown.push([kind, id, text]);
+  hud._guideMissingPrerequisite(
+    { localTeam: 0, teams: [{ faction: 'chitin' }], buildings: [] },
+    'power',
+    'catalyst_strike',
+    [],
+    true
+  );
+  const plant = getDefName(BUILDINGS.power, 'chitin').toUpperCase();
+  assert.deepEqual(shown[0], ['building', 'power', `LOW POWER · ${plant}`]);
+  assert.doesNotMatch(shown[0][2], /Build|Turbine/);
+
+  assert.match(read('src', 'ui', 'hud.ts'), /'bt prod-compact-btn is-active'/);
+  assert.doesNotMatch(read('src', 'ui', 'hud.ts'), /prod-compact-btn on'/);
+  assert.match(read('styles', 'hud', 'commandDock.css'), /\.prod-compact-btn\.is-active/);
 });

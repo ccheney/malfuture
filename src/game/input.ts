@@ -383,10 +383,20 @@ const RESERVED_KEY_CODES = new Set([
   'Digit7',
   'Digit8',
   'Digit9',
+  // F1-F4 are camera bookmarks; F5 reloads, F11 is fullscreen, F12 opens dev tools, and the rest have
+  // browser or OS defaults that a game binding would not stop.
   'F1',
   'F2',
   'F3',
   'F4',
+  'F5',
+  'F6',
+  'F7',
+  'F8',
+  'F9',
+  'F10',
+  'F11',
+  'F12',
 ]);
 
 export function isValidBindableKeyCode(code: unknown): code is string {
@@ -395,6 +405,29 @@ export function isValidBindableKeyCode(code: unknown): code is string {
   if (!trimmed || trimmed.length > 24) return false;
   if (RESERVED_KEY_CODES.has(trimmed)) return false;
   return /^[A-Za-z0-9]+$/.test(trimmed);
+}
+
+/** Keys the observer view reads while observing (caster panel, replay seek). */
+export const OBSERVER_KEY_CODES: readonly string[] = Object.freeze(['KeyH', 'BracketLeft', 'BracketRight']);
+
+/**
+ * Why a key cannot be bound right now, as a short status line, or null when it can. Beyond the fixed reserved
+ * keys, V is push-to-talk while voice commands are on (that handler runs first and stops the key), and the
+ * observer keys are read by the observer view while observing.
+ */
+export function getKeybindRefusal(
+  code: string,
+  context: { voiceCommandsOn?: boolean; observing?: boolean } = {}
+): string | null {
+  if (/^F([1-9]|1[0-2])$/.test(code)) return 'Function keys are reserved. Press another key (Esc to cancel).';
+  if (!isValidBindableKeyCode(code)) return 'Key reserved or unsupported. Press another key (Esc to cancel).';
+  if (code === 'KeyV' && context.voiceCommandsOn) {
+    return 'V is push-to-talk while voice commands are on. Press another key (Esc to cancel).';
+  }
+  if (context.observing && OBSERVER_KEY_CODES.includes(code)) {
+    return 'H, [ and ] control the observer view. Press another key (Esc to cancel).';
+  }
+  return null;
 }
 
 const KEY_LABEL_MAP: Readonly<Record<string, string>> = Object.freeze({
@@ -421,6 +454,15 @@ export function formatKeyCodeLabel(code: string): string {
   if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
   if (code.startsWith('Numpad')) return `NUM ${code.slice(6).toUpperCase()}`;
   return code.toUpperCase();
+}
+
+/** The `aria-keyshortcuts` value for a key code: the key the browser reports ("B", "Space", "Enter", "."). */
+export function keyCodeToAriaShortcut(code: string): string {
+  if (code.startsWith('Key') && code.length === 4) return code.slice(3).toUpperCase();
+  if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
+  if (code === 'Space' || code === 'Enter' || code === 'Backspace' || /^F\d+$/.test(code)) return code;
+  const label = KEY_LABEL_MAP[code];
+  return label && label.length === 1 ? label : code;
 }
 
 export function normalizeKeybindMap(raw: unknown): KeybindMap {
@@ -456,6 +498,43 @@ export function normalizeKeybindMap(raw: unknown): KeybindMap {
   }
 
   return result;
+}
+
+export interface KeybindReceiver {
+  setKeybinds?: (keybinds: KeybindMap, ...rest: never[]) => unknown;
+}
+
+/**
+ * Hands the keybind map to the HUD, dialogs, input and coach only when it changed, or to a receiver that has
+ * not had the current map yet. Settings are applied on every mute, music, speed or volume change; pushing an
+ * unchanged map rebuilt the build grid and keybind rows each time, dropping hover, focus and highlights.
+ * `onChange` runs once per new map (for example to persist it).
+ */
+export function createKeybindSync(
+  onChange?: (map: KeybindMap) => void
+): (
+  map: KeybindMap,
+  receivers: ReadonlyArray<KeybindReceiver | null | undefined>,
+  push: (receiver: KeybindReceiver, map: KeybindMap) => void
+) => number {
+  let lastKey = '';
+  let served = new WeakSet<object>();
+  return (map, receivers, push) => {
+    const key = JSON.stringify(map);
+    if (key !== lastKey) {
+      lastKey = key;
+      served = new WeakSet();
+      onChange?.(map);
+    }
+    let pushed = 0;
+    for (const r of receivers) {
+      if (!r || served.has(r)) continue;
+      served.add(r);
+      push(r, map);
+      pushed++;
+    }
+    return pushed;
+  };
 }
 
 export function resolveKeybindCollision(
