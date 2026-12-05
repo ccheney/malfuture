@@ -31,7 +31,7 @@ export const BORDER_SECURITY_NON_BUILDING_PROP_TYPES: ReadonlyArray<string> = [
 export const BORDER_SECURITY_RECOLORABLE_PROP_TYPES: ReadonlyArray<string> = [];
 
 export const BORDER_SECURITY_PROP_STATS: Record<string, Wave7CityPropStat> = {
-  borderWallSegment: { hp: 280, radius: 1.55, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
+  borderWallSegment: { hp: 280, radius: 1.55, footprint: 2, explosive: false, kind: 'urban', nonBuilding: true },
   searchlightWatchtower: { hp: 240, radius: 1.35, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
   securityBarrierArm: { hp: 130, radius: 1.3, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
   chevronPostRow: {

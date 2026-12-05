@@ -49,7 +49,7 @@ export const RUINS_MEGASTRUCTURE_PROP_STATS: Record<string, Wave7CityPropStat> =
   collapsedSpan: {
     hp: 290,
     radius: 1.85,
-    footprint: 1,
+    footprint: 2,
     explosive: false,
     kind: 'urban',
     nonBuilding: true,
@@ -66,7 +66,7 @@ export const RUINS_MEGASTRUCTURE_PROP_STATS: Record<string, Wave7CityPropStat> =
   damSegment: {
     hp: 360,
     radius: 1.85,
-    footprint: 1,
+    footprint: 2,
     explosive: false,
     kind: 'urban',
     nonBuilding: true,
@@ -106,7 +106,7 @@ export const RUINS_MEGASTRUCTURE_PROP_STATS: Record<string, Wave7CityPropStat> =
 };
 
 export const RUINS_MEGASTRUCTURE_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
-  megastructureRib: { r: 0.17, g: 0.96, b: 1.0, rad: 11.5, y: 2.9, intensity: 0.78 },
+  megastructureRib: { r: 0.17, g: 0.72, b: 1.0, rad: 11.5, y: 2.9, intensity: 0.78 },
 };
 
 export function buildRuinsMegastructureProps({

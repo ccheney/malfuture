@@ -24,6 +24,7 @@ import {
 import {
   WAVE7_CITY_PROP_STATS,
   WAVE7_COLORED_PROP_TYPES,
+  WAVE7_CRASHED_HULK_PARTS,
   WAVE7_PASSABLE_PROP_TYPES,
 } from '../../assets/cityPropsWave7.js';
 
@@ -58,6 +59,42 @@ export const PASSABLE_OVERHEAD_PROPS = new Set<string>([...WAVE6_PASSABLE_PROP_T
 /** Whether a prop of `type` blocks the tile it stands on for walking (the audit's rule). */
 export function isWalkBlockingProp(type: string): boolean {
   return !PASSABLE_OVERHEAD_PROPS.has(type) && !NON_BLOCKING_AMBIENT_PROPS.has(type);
+}
+
+/**
+ * Blocking footprints wider than one tile (#66, #75): the simulation blocks an n x n square of tiles
+ * centred on the prop (`propsAndCraters.ts`). The scene composer checks and reserves the same tiles, and
+ * the kept-clear paths and the audit block them, so the generator and the simulation agree.
+ */
+const WIDE_FOOTPRINTS = new Map<string, number>([
+  ...Object.entries(WAVE7_CITY_PROP_STATS)
+    .filter(([, st]) => st.footprint >= 2 && !st.passable)
+    .map(([type, st]): [string, number] => [type, Math.round(st.footprint)]),
+  ...WAVE7_CRASHED_HULK_PARTS.map((type): [string, number] => [type, 3]),
+]);
+
+/** Footprint side in tiles of a blocking map prop: 1 unless listed in `WIDE_FOOTPRINTS`. */
+export function blockingFootprintSize(type: string): number {
+  return WIDE_FOOTPRINTS.get(type) ?? 1;
+}
+
+/**
+ * Tile indices a blocking prop of `type` at tile `(tx, tz)` (standing at the tile centre) blocks, in
+ * bounds only: the simulation's n x n square, whose first tile is `floor(t + 1 - n / 2)`.
+ */
+export function blockingFootprintTiles(type: string, tx: number, tz: number, size: number): number[] {
+  const n = blockingFootprintSize(type);
+  if (n <= 1) return tx >= 0 && tx < size && tz >= 0 && tz < size ? [tz * size + tx] : [];
+  const o = Math.floor(1 - n / 2);
+  const out: number[] = [];
+  for (let dz = 0; dz < n; dz++) {
+    for (let dx = 0; dx < n; dx++) {
+      const cx = tx + o + dx;
+      const cz = tz + o + dz;
+      if (cx >= 0 && cx < size && cz >= 0 && cz < size) out.push(cz * size + cx);
+    }
+  }
+  return out;
 }
 
 export const COLORED_WAVE6_PROP_TYPES = new Set<string>(WAVE6_COLORED_PROP_TYPES);

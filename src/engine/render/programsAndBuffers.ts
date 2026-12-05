@@ -5,7 +5,7 @@
 
 import type { BuildingState, FactionDef, SimulationLike, TeamState, UnitState } from '../../game/types.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
-import { PALETTE } from '../../assets/palette.js';
+import { DISTRICT_STYLE_NEONS, PALETTE } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_LIGHT_EMITTERS, WAVE6_NON_SHADOW_PROPS } from '../../assets/cityPropsWave6.js';
 import {
@@ -1703,18 +1703,7 @@ export interface PropCityGlow {
   weight: number;
 }
 
-const STYLE_NEONS: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
-  [1.0, 0.18, 0.62, 0.18, 0.94, 1.0], // 0: Neo-Tokyo Magenta
-  [1.0, 0.66, 0.18, 1.0, 0.92, 0.62], // 1: Brutalist Terracotta
-  [0.2, 0.96, 0.56, 0.1, 0.8, 0.78], // 2: Bio-Corp Ceramic
-  [1.0, 0.22, 0.28, 1.0, 0.52, 0.14], // 3: Syndicate Crimson
-  [0.22, 0.6, 1.0, 0.82, 0.96, 1.0], // 4: Arcology Cobalt
-  [0.76, 1.0, 0.22, 1.0, 0.68, 0.14], // 5: Acid Ochre Yard
-  [0.68, 0.32, 1.0, 1.0, 0.36, 0.56], // 6: Ultraviolet Market
-  [1.0, 0.82, 0.28, 0.28, 0.9, 0.88], // 7: Chalk Solar-Tech
-  [1.0, 0.42, 0.12, 0.34, 0.95, 0.68], // 8: Verdigris Foundry
-  [0.95, 0.18, 0.24, 0.34, 0.72, 1.0], // 9: Stealth Blacknet
-];
+const STYLE_NEONS = DISTRICT_STYLE_NEONS;
 
 export interface CityGlowSpec {
   r: number;

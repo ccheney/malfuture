@@ -43,13 +43,13 @@ export const EXTRACTION_PROCESS_RECOLORABLE_PROP_TYPES: string[] = [];
 
 export const EXTRACTION_PROCESS_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
   refineryColumnCluster: { r: 1.0, g: 0.5, b: 0.16, rad: 14.0, y: 4.5, intensity: 1.05 },
-  sphericalTank: { r: 1.0, g: 0.72, b: 0.28, rad: 9.0, y: 2.3, intensity: 0.68 },
+  sphericalTank: { r: 1.0, g: 0.84, b: 0.28, rad: 9.0, y: 2.3, intensity: 0.68 },
   pumpHouse: { r: 0.28, g: 0.92, b: 1.0, rad: 10.5, y: 1.5, intensity: 0.82 },
-  pipelineStraight: { r: 1.0, g: 0.68, b: 0.24, rad: 6.5, y: 0.85, intensity: 0.45 },
-  pipelineElbow: { r: 1.0, g: 0.68, b: 0.24, rad: 6.5, y: 0.85, intensity: 0.45 },
-  pipelineExpansionLoop: { r: 1.0, g: 0.68, b: 0.24, rad: 7.5, y: 0.85, intensity: 0.52 },
-  quarryCrusher: { r: 1.0, g: 0.66, b: 0.24, rad: 11.0, y: 2.5, intensity: 0.84 },
-  conveyorRun: { r: 1.0, g: 0.72, b: 0.28, rad: 7.5, y: 1.2, intensity: 0.5 },
+  pipelineStraight: { r: 1.0, g: 0.84, b: 0.24, rad: 6.5, y: 0.85, intensity: 0.45 },
+  pipelineElbow: { r: 1.0, g: 0.84, b: 0.24, rad: 6.5, y: 0.85, intensity: 0.45 },
+  pipelineExpansionLoop: { r: 1.0, g: 0.84, b: 0.24, rad: 7.5, y: 0.85, intensity: 0.52 },
+  quarryCrusher: { r: 1.0, g: 0.84, b: 0.24, rad: 11.0, y: 2.5, intensity: 0.84 },
+  conveyorRun: { r: 1.0, g: 0.84, b: 0.28, rad: 7.5, y: 1.2, intensity: 0.5 },
   mineHeadframe: { r: 1.0, g: 0.58, b: 0.22, rad: 9.5, y: 3.7, intensity: 0.65 },
   outfallWeir: { r: 0.52, g: 0.96, b: 0.36, rad: 10.5, y: 0.9, intensity: 0.85 },
 };

@@ -21,9 +21,9 @@ export const ENERGY_SIGNAL_PROP_STATS: Record<string, Wave7CityPropStat> = {
   substationYard: { hp: 230, radius: 1.8, footprint: 1, explosive: true, kind: 'urban', nonBuilding: true },
   heliostatReceiverTower: { hp: 260, radius: 1.45, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
   relayMast: { hp: 155, radius: 1.15, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
-  windTurbine: { hp: 195, radius: 1.25, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
+  windTurbine: { hp: 195, radius: 1.25, footprint: 2, explosive: false, kind: 'urban', nonBuilding: true },
   batteryBank: { hp: 210, radius: 1.65, footprint: 1, explosive: true, kind: 'urban', nonBuilding: true },
-  geothermalWellhead: { hp: 240, radius: 1.6, footprint: 1, explosive: true, kind: 'urban', nonBuilding: true },
+  geothermalWellhead: { hp: 240, radius: 1.6, footprint: 2, explosive: true, kind: 'urban', nonBuilding: true },
 };
 
 export const ENERGY_SIGNAL_PROP_SPECS = ENERGY_SIGNAL_PROP_STATS;
@@ -34,11 +34,11 @@ export const ENERGY_SIGNAL_NON_SHADOW_PROP_TYPES: string[] = [];
 export const ENERGY_SIGNAL_RECOLORABLE_PROP_TYPES: string[] = [];
 
 export const ENERGY_SIGNAL_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
-  substationYard: { r: 0.45, g: 0.92, b: 1.0, rad: 12.5, y: 2.5, intensity: 0.88 },
+  substationYard: { r: 0.45, g: 0.82, b: 1.0, rad: 12.5, y: 2.5, intensity: 0.88 },
   heliostatReceiverTower: { r: 1.0, g: 0.78, b: 0.34, rad: 14.5, y: 4.1, intensity: 1.05 },
   relayMast: { r: 1.0, g: 0.28, b: 0.22, rad: 10.5, y: 4.5, intensity: 0.78 },
   windTurbine: { r: 1.0, g: 0.28, b: 0.22, rad: 10.0, y: 4.85, intensity: 0.74 },
-  batteryBank: { r: 0.26, g: 0.88, b: 1.0, rad: 9.5, y: 1.1, intensity: 0.72 },
+  batteryBank: { r: 0.26, g: 0.75, b: 1.0, rad: 9.5, y: 1.1, intensity: 0.72 },
   geothermalWellhead: { r: 1.0, g: 0.72, b: 0.28, rad: 8.5, y: 1.45, intensity: 0.62 },
 };
 

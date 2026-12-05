@@ -24,7 +24,15 @@ export const LOGISTICS_WASTE_PROP_STATS: Record<string, Wave7CityPropStat> = {
   gantryCrane: { hp: 270, radius: 1.85, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
   containerStack: { hp: 230, radius: 1.75, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
   magnetCrane: { hp: 250, radius: 1.75, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
-  scrapPileSmall: { hp: 90, radius: 0.85, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
+  scrapPileSmall: {
+    hp: 90,
+    radius: 0.85,
+    footprint: 1,
+    explosive: false,
+    passable: true,
+    kind: 'urban',
+    nonBuilding: true,
+  },
   scrapPileMedium: { hp: 145, radius: 1.25, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
   scrapPileLarge: { hp: 210, radius: 1.7, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
   crushedCarStack: { hp: 165, radius: 1.25, footprint: 1, explosive: false, kind: 'urban', nonBuilding: true },
@@ -43,16 +51,16 @@ export const LOGISTICS_WASTE_PROP_STATS: Record<string, Wave7CityPropStat> = {
 export const LOGISTICS_WASTE_PROP_SPECS = LOGISTICS_WASTE_PROP_STATS;
 
 export const LOGISTICS_WASTE_NON_BUILDING_PROP_TYPES: string[] = Object.keys(LOGISTICS_WASTE_PROP_STATS);
-export const LOGISTICS_WASTE_PASSABLE_PROP_TYPES: string[] = ['droneChargingPad'];
+export const LOGISTICS_WASTE_PASSABLE_PROP_TYPES: string[] = ['droneChargingPad', 'scrapPileSmall'];
 export const LOGISTICS_WASTE_NON_SHADOW_PROP_TYPES: string[] = ['scrapPileSmall', 'droneChargingPad'];
 export const LOGISTICS_WASTE_RECOLORABLE_PROP_TYPES: string[] = [];
 
 export const LOGISTICS_WASTE_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
-  gantryCrane: { r: 1.0, g: 0.94, b: 0.84, rad: 14.0, y: 3.3, intensity: 0.95 },
-  magnetCrane: { r: 1.0, g: 0.76, b: 0.32, rad: 11.5, y: 2.0, intensity: 0.85 },
+  gantryCrane: { r: 1.0, g: 0.97, b: 0.84, rad: 14.0, y: 3.3, intensity: 0.95 },
+  magnetCrane: { r: 1.0, g: 0.85, b: 0.32, rad: 11.5, y: 2.0, intensity: 0.85 },
   scrapPileMedium: { r: 1.0, g: 0.58, b: 0.22, rad: 7.0, y: 0.65, intensity: 0.46 },
   scrapPileLarge: { r: 1.0, g: 0.56, b: 0.2, rad: 8.0, y: 0.85, intensity: 0.55 },
-  droneChargingPad: { r: 0.24, g: 0.94, b: 1.0, rad: 10.0, y: 0.75, intensity: 0.85 },
+  droneChargingPad: { r: 0.24, g: 0.75, b: 1.0, rad: 10.0, y: 0.75, intensity: 0.85 },
 };
 
 export const LOGISTICS_WASTE_SIGNAGE_MOUNTS: Record<string, Wave7SignageMount[]> = {

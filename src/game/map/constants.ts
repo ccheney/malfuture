@@ -62,6 +62,65 @@ export const HAZARD_FAMILY_HUES = {
 
 export const HAZARD_RESERVED_HUE_SET: ReadonlySet<string> = new Set<string>(Object.values(HAZARD_FAMILY_HUES));
 
+export type HazardHueFamily = keyof typeof HAZARD_FAMILY_HUES;
+
+/**
+ * A hazard family's hue band (#80): hues within this many degrees of the family hue, at HSL saturation
+ * above `HAZARD_HUE_BAND_MIN_SATURATION`, read as that hazard. Non-hazard scenery keeps out of the band
+ * of every family a map has. 6 degrees: at 10, eight of the ten district neon styles fall in a band
+ * and a map with heat, cryo and EMP hazards would have two styles left for four regions.
+ */
+export const HAZARD_HUE_BAND_HALF_WIDTH = 6;
+export const HAZARD_HUE_BAND_MIN_SATURATION = 0.5;
+
+/** Hue in degrees [0, 360) and HSL saturation of a linear RGB colour in 0..1. */
+export function rgbHueSaturation(r: number, g: number, b: number): [number, number] {
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const d = mx - mn;
+  if (d <= 0) return [0, 0];
+  const l = (mx + mn) * 0.5;
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h *= 60;
+  if (h < 0) h += 360;
+  return [h, s];
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+const HAZARD_FAMILY_HUE_DEG: ReadonlyArray<[HazardHueFamily, number]> = (
+  Object.keys(HAZARD_FAMILY_HUES) as HazardHueFamily[]
+).map((f) => [f, rgbHueSaturation(...hexRgb(HAZARD_FAMILY_HUES[f]))[0]]);
+
+/** The hazard family whose hue band holds this colour, or null (`#rrggbb` or linear RGB 0..1). */
+export function hazardHueBandOf(color: string | readonly [number, number, number]): HazardHueFamily | null {
+  const [r, g, b] = typeof color === 'string' ? hexRgb(color) : color;
+  const [h, s] = rgbHueSaturation(r, g, b);
+  if (s <= HAZARD_HUE_BAND_MIN_SATURATION) return null;
+  for (const [family, fh] of HAZARD_FAMILY_HUE_DEG) {
+    const d = Math.abs(h - fh);
+    if (Math.min(d, 360 - d) <= HAZARD_HUE_BAND_HALF_WIDTH) return family;
+  }
+  return null;
+}
+
+/**
+ * Props that are a hazard's own cause or rule building (#80): their lights may carry the family's hue.
+ * Every other prop light, scene emitter and district style keeps out of the bands.
+ */
+export const HAZARD_SOURCE_PROP_TYPES: ReadonlySet<string> = new Set([
+  'geothermalWellhead',
+  'pipelineJunctionValve',
+  'plasmaSubstation',
+  'overgrownConservatoryArch',
+  'outfallWeir',
+  'pumpHouse',
+]);
+
 /**
  * Passable street accents that stand on a district kerb tile where a blocking pick would close a link
  * core (#47, #19). The audit reports their share of district props (`districtKerbAccentShare`).
