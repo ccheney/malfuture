@@ -18,6 +18,7 @@ import {
   collectRelicEvents,
   validateAndNormalizeReplay,
   MAX_REPLAY_COMMANDS,
+  MAX_PLAYBACK_KEYFRAMES,
 } from '../src/game/replayManager.js';
 
 test('Issue #123: seeks compare checkpoints, clear a divergence when they restart before it, check tick 0, thin keyframes and block update', async () => {
@@ -285,4 +286,114 @@ test('Issue #123: loading a replay checks team count, command count and string f
   assert.throws(() => validateAndNormalizeReplay(withHeader({ title: { a: 1 } })), /header\.title must be a string/);
   const tooMany = { ...base, commands: new Array(MAX_REPLAY_COMMANDS + 1) }; // sparse: checked before it is read
   assert.throws(() => validateAndNormalizeReplay(tooMany), /more than 200000 commands/);
+});
+
+test('Issue #123: a rewind restores the live map in place, so craters before and after it show in height queries', () => {
+  // Two AI teams on rustbasin. First pass: play to 1300 and keep the state there, crater the map at
+  // 1500, rewind to 1300 and compare at 1300. Comparing at the end tick cannot see a stale map.
+  const sim = new Simulation({
+    mapId: 'rustbasin',
+    seed: 4242,
+    enableAI: true,
+    localTeam: -1,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+    slots: [
+      { faction: 'ironbloom', isHuman: false },
+      { faction: 'glassbone', isHuman: false },
+    ],
+  });
+  const recorder = new ReplayManager();
+  recorder.startRecording({ mapId: 'rustbasin', seed: 4242, localTeam: -1, teams: [{ id: 0 }, { id: 1 }] });
+  const pb = new PlaybackController(recorder.stopRecording(2000), { sim });
+  const live = {
+    map: sim.map,
+    pathfinderMap: sim.pathfinder.map,
+    crystalMap: sim.crystalSim.map,
+    cornerHeights: sim.map.cornerHeights,
+    heights: sim.map.heights,
+  };
+  const wx = 60;
+  const wz = 60;
+
+  pb.seekToTick(1300);
+  const firstState = JSON.stringify(sim.serializeState());
+  const firstHeight = sim.map.getHeightAtWorld(wx, wz);
+  const firstAmbient = sim._ambientRng.state;
+
+  pb.seekToTick(1500);
+  sim.map.sculptCrater(wx, wz, 3.0, 1.5);
+  const crateredHeight = sim.map.getHeightAtWorld(wx, wz);
+  assert.ok(crateredHeight < firstHeight - 0.5, `the crater lowers the ground (${firstHeight} -> ${crateredHeight})`);
+
+  // Rewind: restores the 1200 keyframe and plays 100 ticks.
+  pb.seekToTick(1300);
+  assert.equal(sim.tick, 1300);
+  assert.equal(sim.map, live.map, 'sim.map keeps its identity');
+  assert.equal(sim.pathfinder.map, live.map, 'the pathfinder reads the live map');
+  assert.equal(sim.crystalSim.map, live.map, 'the crystal sim reads the live map');
+  assert.equal(sim.map.cornerHeights, live.cornerHeights, 'height arrays are restored in place');
+  assert.equal(sim.map.heights, live.heights);
+  assert.equal(sim.map.getHeightAtWorld(wx, wz), firstHeight, 'the later crater is gone from height queries');
+  assert.equal(sim._ambientRng.state, firstAmbient, 'ambient traffic RNG matches the first pass');
+  assert.equal(JSON.stringify(sim.serializeState()), firstState, 'the whole serialized state matches the first pass');
+
+  // A crater made after the rewind shows in height queries.
+  sim.map.sculptCrater(wx, wz, 3.0, 1.5);
+  assert.ok(sim.map.getHeightAtWorld(wx, wz) < firstHeight - 0.5, 'a crater after a rewind lowers the ground');
+
+  // Views over one buffer still share it after a restore.
+  assert.equal(sim.fog.texData32?.buffer ?? null, sim.fog.texData?.buffer ?? null);
+  assert.equal(sim.crystalSim.instanceData.buffer, sim.crystalSim._instanceBuffer.buffer);
+});
+
+test('Issue #123: consecutive keyframes share what did not change, and the budget is 12', () => {
+  assert.equal(MAX_PLAYBACK_KEYFRAMES, 12);
+  const sim = new Simulation({
+    mapId: 'rustbasin',
+    seed: 99,
+    enableAI: true,
+    localTeam: -1,
+    slots: [
+      { faction: 'ironbloom', isHuman: false },
+      { faction: 'chitin', isHuman: false },
+    ],
+  });
+  for (let i = 0; i < 600; i++) sim.step(SIM_DT);
+  const a = sim.captureKeyframe();
+  for (let i = 0; i < 600; i++) sim.step(SIM_DT);
+  const b = sim.captureKeyframe();
+  const collect = (kf) => {
+    const objs = new Set();
+    const bufs = new Set();
+    const walk = (v) => {
+      if (v === null || typeof v !== 'object' || objs.has(v)) return;
+      objs.add(v);
+      if (v instanceof ArrayBuffer) return void bufs.add(v);
+      if (ArrayBuffer.isView(v)) return void bufs.add(v.buffer);
+      if (v instanceof Map) {
+        for (const [k, x] of v) {
+          walk(k);
+          walk(x);
+        }
+      } else if (v instanceof Set) {
+        for (const x of v) walk(x);
+      } else for (const k of Object.keys(v)) walk(v[k]);
+    };
+    walk(kf.graph);
+    return { objs, bufs };
+  };
+  const ca = collect(a);
+  const cb = collect(b);
+  const sharedObjs = [...cb.objs].filter((o) => ca.objs.has(o)).length;
+  const bytes = (set) => [...set].reduce((n, buf) => n + buf.byteLength, 0);
+  const sharedBytes = bytes(new Set([...cb.bufs].filter((x) => ca.bufs.has(x))));
+  assert.ok(sharedObjs / cb.objs.size > 0.5, `most objects are shared (${sharedObjs} of ${cb.objs.size})`);
+  assert.ok(
+    sharedBytes / bytes(cb.bufs) > 0.4,
+    `the map's unchanged arrays are shared (${sharedBytes} of ${bytes(cb.bufs)} bytes)`
+  );
+  assert.equal(b.graph.map.props, a.graph.map.props, 'untouched props are one shared copy');
+  // Render data rebuilt on restore is left out entirely.
+  assert.notEqual(b.graph.crystalSim._instanceBuffer instanceof Float32Array, true);
 });

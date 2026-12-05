@@ -28,11 +28,13 @@ export const REPLAY_TICK_RATE = 20;
 export const REPLAY_SIM_DT = SIM_DT;
 export const KEYFRAME_INTERVAL_TICKS = 600; // 30s at 20 Hz
 /**
- * Most keyframes a playback keeps in memory. A whole-sim keyframe costs a few MB, so past this
- * budget older keyframes are thinned (the one closest to its predecessor goes first); tick 0 and
- * the newest keyframe always stay. A seek then fast-forwards a little further.
+ * Most keyframes a playback keeps in memory. Keyframes share every buffer and object that did not
+ * change since the previous one; measured on four-team quadrant_megaplex at 12 minutes, the first
+ * keyframe holds about 8 MB of heap and each later one about 3.5 MB, so 12 keyframes hold about
+ * 45 MB. Past this budget older keyframes are thinned (the one closest to its predecessor goes
+ * first); tick 0 and the newest keyframe always stay. A seek then fast-forwards a little further.
  */
-export const MAX_PLAYBACK_KEYFRAMES = 24;
+export const MAX_PLAYBACK_KEYFRAMES = 12;
 export const VALID_PLAYBACK_SPEEDS = Object.freeze([0.5, 1, 2, 4, 8] as const);
 
 export type ReplayEventType = 'elimination' | 'superweapon' | 'relic' | 'battle' | 'ascendance';

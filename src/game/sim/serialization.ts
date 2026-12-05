@@ -261,35 +261,135 @@ interface SavedSnapshot {
 }
 
 /**
- * In-memory playback keyframe: a structural copy of the whole simulation object graph, including
- * AI controller state and every team's fog, which `serializeState` does not carry. Keyframes are
+ * In-memory playback keyframe: a structural copy of the simulation object graph, including AI
+ * controller state and every team's fog, which `serializeState` does not carry. Keyframes are
  * never saved or sent; they exist so a replay seek restores exactly the state continuous play
  * reached at that tick.
+ *
+ * - The map is restored in place: `sim.map`, `pathfinder.map`, the crystal sim and the renderer
+ *   all hold the one live map, and its height queries close over its own arrays.
+ * - Array buffers and objects that did not change since the previous keyframe of the same
+ *   simulation are shared between keyframes (most of the map, props and road tiles never change
+ *   after generation). Shared parts are only ever read: restore copies out of them.
+ * - Render data rebuilt from other state (crystal instances and textures, fog textures, crystal
+ *   world-position caches) is not captured; restore keeps the live arrays and rebuilds them.
  */
 export interface SimKeyframe {
   readonly kind: 'sim-keyframe';
   readonly tick: number;
   readonly graph: Record<string, unknown>;
   readonly fogMemory: FogMemorySnapshot;
+  /** Path of each value left out -> the marker that stands for it in `graph`. */
+  readonly transients: Readonly<Record<string, object>>;
 }
 
+export interface CloneSimGraphOptions {
+  /** Values to leave out, each mapped to the marker object that stands in for it. */
+  skip?: ReadonlyMap<unknown, object>;
+  /** Copies an array buffer; defaults to `buffer.slice(0)`. May return a shared, read-only copy. */
+  copyBuffer?: (buffer: ArrayBuffer) => ArrayBuffer;
+  /**
+   * Source object -> its copy in an earlier clone. A new copy whose fields are all identical to
+   * that earlier copy's is dropped and the earlier copy is shared instead; the map is updated.
+   */
+  reuse?: WeakMap<object, object>;
+}
+
+function sameShallow(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
+    if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b)) return false;
+    return a.buffer === b.buffer && a.byteOffset === b.byteOffset && a.byteLength === b.byteLength;
+  }
+  if (Array.isArray(a)) {
+    const bb = b as unknown[];
+    if (a.length !== bb.length) return false;
+    for (let i = 0; i < a.length; i++) if (!Object.is(a[i], bb[i])) return false;
+    return true;
+  }
+  if (a instanceof Map) {
+    const bm = b as Map<unknown, unknown>;
+    if (a.size !== bm.size) return false;
+    const ib = bm.entries();
+    for (const [k, v] of a) {
+      const n = ib.next().value as [unknown, unknown];
+      if (!Object.is(k, n[0]) || !Object.is(v, n[1])) return false;
+    }
+    return true;
+  }
+  if (a instanceof Set) {
+    const bs = b as Set<unknown>;
+    if (a.size !== bs.size) return false;
+    const ib = bs.values();
+    for (const v of a) if (!Object.is(v, ib.next().value)) return false;
+    return true;
+  }
+  if (a instanceof Date) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  const ra = a as Record<string, unknown>;
+  const rb = b as Record<string, unknown>;
+  for (let i = 0; i < ka.length; i++) {
+    if (ka[i] !== kb[i] || !Object.is(ra[ka[i]], rb[kb[i]])) return false;
+  }
+  return true;
+}
+
+type ViewCtor = new (buffer: ArrayBuffer, byteOffset: number, length: number) => ArrayBufferView;
+
 /**
- * Deep-copies an object graph, keeping prototypes, shared references and cycles. Functions are
- * kept by reference. `memo` may pre-map source objects to existing targets (restore uses it to
- * point back-references at the live simulation).
+ * Deep-copies an object graph, keeping prototypes, shared references and cycles. Typed arrays
+ * that view the same buffer still view one (copied) buffer. Functions are kept by reference.
+ * `memo` may pre-map source objects to existing targets (restore uses it to point back-references
+ * at the live simulation and map).
  */
-export function cloneSimGraph<T>(value: T, memo: Map<unknown, unknown> = new Map()): T {
-  const walk = (v: unknown): unknown => {
+export function cloneSimGraph<T>(
+  value: T,
+  memo: Map<unknown, unknown> = new Map(),
+  opts: CloneSimGraphOptions = {}
+): T {
+  const copyBuffer = opts.copyBuffer || ((b: ArrayBuffer) => b.slice(0));
+  const reuse = opts.reuse;
+  // `walk` and `copy` recurse into each other; the holder lets each name the other.
+  const fns: { walk: (v: unknown) => unknown; copy: (v: object) => unknown } = {
+    walk: (v) => v,
+    copy: (v) => v,
+  };
+  fns.walk = (v: unknown): unknown => {
     if (v === null || typeof v !== 'object') return v;
     const hit = memo.get(v);
     if (hit !== undefined) return hit;
-    if (ArrayBuffer.isView(v)) {
-      const c = (v as unknown as { slice: () => unknown }).slice();
+    const marker = opts.skip?.get(v);
+    if (marker) return marker;
+    const c = fns.copy(v);
+    if (reuse && !(v instanceof ArrayBuffer)) {
+      // A copy identical field by field to the earlier one is shared. Members of a cycle never
+      // match (they hold the new, in-progress copy), so only finished subtrees are shared.
+      const prev = reuse.get(v);
+      if (prev && prev !== c && sameShallow(c, prev)) {
+        memo.set(v, prev);
+        return prev;
+      }
+      reuse.set(v, c as object);
+    }
+    return c;
+  };
+  const walk = (v: unknown): unknown => fns.walk(v);
+  fns.copy = (v: object): unknown => {
+    if (v instanceof ArrayBuffer) {
+      const c = copyBuffer(v);
       memo.set(v, c);
       return c;
     }
-    if (v instanceof ArrayBuffer) {
-      const c = v.slice(0);
+    if (ArrayBuffer.isView(v)) {
+      const buf = walk(v.buffer) as ArrayBuffer;
+      const c =
+        v instanceof DataView
+          ? new DataView(buf, v.byteOffset, v.byteLength)
+          : new (v.constructor as ViewCtor)(buf, v.byteOffset, (v as unknown as { length: number }).length);
       memo.set(v, c);
       return c;
     }
@@ -325,6 +425,88 @@ export function cloneSimGraph<T>(value: T, memo: Map<unknown, unknown> = new Map
   return walk(value) as T;
 }
 
+function buffersEqual(a: ArrayBuffer, b: ArrayBuffer): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  const n4 = a.byteLength >> 2;
+  const a32 = new Int32Array(a, 0, n4);
+  const b32 = new Int32Array(b, 0, n4);
+  for (let i = 0; i < n4; i++) if (a32[i] !== b32[i]) return false;
+  const a8 = new Uint8Array(a);
+  const b8 = new Uint8Array(b);
+  for (let i = n4 << 2; i < a.byteLength; i++) if (a8[i] !== b8[i]) return false;
+  return true;
+}
+
+/** Per simulation: source buffer -> the copy the last keyframe took of it. */
+const keyframeBufferCopies = new WeakMap<object, WeakMap<ArrayBuffer, ArrayBuffer>>();
+/** Per simulation: source object -> the copy the last keyframe took of it (see `reuse`). */
+const keyframeObjectCopies = new WeakMap<object, WeakMap<object, object>>();
+
+/** `[path, owner, key]` for every derived render field a keyframe leaves out. */
+function keyframeTransientFields(sim: Simulation): Array<[string, Record<string, unknown>, string]> {
+  const out: Array<[string, Record<string, unknown>, string]> = [];
+  const s = sim as unknown as Record<string, unknown>;
+  const cs = s.crystalSim as Record<string, unknown> | null | undefined;
+  if (cs && typeof cs === 'object') {
+    for (const k of [
+      '_instanceBuffer',
+      'instanceData',
+      'rootTexData',
+      'activeCrystalTiles',
+      '_rowActiveCounts',
+      '_crystalWorldX',
+      '_crystalWorldY',
+      '_crystalWorldZ',
+    ]) {
+      if (cs[k] && typeof cs[k] === 'object') out.push([`crystalSim.${k}`, cs, k]);
+    }
+  }
+  const fogs: Array<[string, unknown]> = [['fog', s.fog]];
+  const teamFogs = (s.teamFogs as unknown[] | undefined) || [];
+  teamFogs.forEach((f, i) => fogs.push([`teamFogs.${i}`, f]));
+  for (const [path, f] of fogs) {
+    if (!f || typeof f !== 'object') continue;
+    const fog = f as Record<string, unknown>;
+    for (const k of ['texData', 'texData32']) {
+      if (fog[k] && typeof fog[k] === 'object') out.push([`${path}.${k}`, fog, k]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Restore `kf` into the live object `live` in place: typed arrays are written into the live
+ * arrays (closures over them keep working), functions stay, every other field gets a fresh copy.
+ */
+function restoreObjectInPlace(
+  live: Record<string, unknown>,
+  kf: Record<string, unknown>,
+  memo: Map<unknown, unknown>
+): void {
+  for (const key of Object.keys(kf)) {
+    const kv = kf[key];
+    const lv = live[key];
+    if (typeof kv === 'function') continue;
+    if (
+      ArrayBuffer.isView(kv) &&
+      !(kv instanceof DataView) &&
+      ArrayBuffer.isView(lv) &&
+      lv.constructor === kv.constructor &&
+      (lv as unknown as { length: number }).length === (kv as unknown as { length: number }).length
+    ) {
+      (lv as unknown as { set: (src: ArrayBufferView) => void }).set(kv);
+      memo.set(kv, lv);
+      const whole = (x: ArrayBufferView) => x.byteOffset === 0 && x.byteLength === x.buffer.byteLength;
+      if (whole(kv) && whole(lv) && !memo.has(kv.buffer)) memo.set(kv.buffer, lv.buffer);
+      continue;
+    }
+    live[key] = cloneSimGraph(kv, memo);
+  }
+  for (const key of Object.keys(live)) {
+    if (!(key in kf) && typeof live[key] !== 'function') delete live[key];
+  }
+}
+
 /** Fields whose name ends in "version" on these objects are render cache keys; restore bumps them. */
 function collectVersionHolders(sim: Simulation): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [sim as unknown as Record<string, unknown>];
@@ -353,30 +535,90 @@ function readVersionMax(holders: Array<Record<string, unknown>>): number {
 export const serializationMethods = {
   /** Capture an in-memory playback keyframe (see `SimKeyframe`). */
   captureKeyframe(this: Simulation): SimKeyframe {
+    let copies = keyframeBufferCopies.get(this);
+    if (!copies) {
+      copies = new WeakMap();
+      keyframeBufferCopies.set(this, copies);
+    }
+    const shared = copies;
+    const copyBuffer = (src: ArrayBuffer): ArrayBuffer => {
+      const prev = shared.get(src);
+      if (prev && buffersEqual(prev, src)) return prev;
+      const c = src.slice(0);
+      shared.set(src, c);
+      return c;
+    };
+    const skip = new Map<unknown, object>();
+    const transients: Record<string, object> = {};
+    for (const [path, owner, key] of keyframeTransientFields(this)) {
+      const marker = skip.get(owner[key]) || Object.freeze({ keyframeTransient: path });
+      skip.set(owner[key], marker);
+      transients[path] = marker;
+    }
+    let reuse = keyframeObjectCopies.get(this);
+    if (!reuse) {
+      reuse = new WeakMap();
+      keyframeObjectCopies.set(this, reuse);
+    }
     const graph: Record<string, unknown> = {};
     const memo = new Map<unknown, unknown>([[this, graph]]);
     const self = this as unknown as Record<string, unknown>;
-    for (const k of Object.keys(self)) graph[k] = cloneSimGraph(self[k], memo);
-    return { kind: 'sim-keyframe', tick: this.tick, graph, fogMemory: cloneSimGraph(exportFogMemory(this)) };
+    for (const k of Object.keys(self)) graph[k] = cloneSimGraph(self[k], memo, { skip, copyBuffer, reuse });
+    return {
+      kind: 'sim-keyframe',
+      tick: this.tick,
+      graph,
+      fogMemory: cloneSimGraph(exportFogMemory(this)),
+      transients,
+    };
   },
 
   /**
-   * Restore a keyframe in place: the simulation keeps its identity (the renderer, HUD and input
-   * hold it), every field is replaced by a fresh copy of the keyframe's, and render-side caches
-   * are told everything changed.
+   * Restore a keyframe in place: the simulation and its map keep their identity (the renderer,
+   * HUD, input, pathfinder and crystal sim hold them), every other field is replaced by a fresh
+   * copy of the keyframe's, derived render data is rebuilt, and render caches are told
+   * everything changed.
    */
   restoreKeyframe(this: Simulation, kf: SimKeyframe): boolean {
     if (!kf || kf.kind !== 'sim-keyframe' || !kf.graph) return false;
+    const self = this as unknown as Record<string, unknown>;
     const prevVersion = readVersionMax(collectVersionHolders(this));
+    const liveTransients = new Map<string, unknown>(
+      keyframeTransientFields(this).map(([path, owner, key]) => [path, owner[key]])
+    );
     const memo = new Map<unknown, unknown>([[kf.graph, this]]);
+    // Values left out of the keyframe resolve to the live ones, wherever they are referenced.
+    for (const [path, marker] of Object.entries(kf.transients || {})) {
+      if (liveTransients.has(path)) memo.set(marker, liveTransients.get(path));
+    }
+
+    // The map first, in place, so every other holder resolves to the live map and its arrays.
+    const liveMap = self.map as Record<string, unknown> | null | undefined;
+    const kfMap = kf.graph.map as Record<string, unknown> | null | undefined;
+    if (liveMap && kfMap && typeof liveMap === 'object' && typeof kfMap === 'object') {
+      memo.set(kfMap, liveMap);
+      restoreObjectInPlace(liveMap, kfMap, memo);
+    }
+
     const next: Record<string, unknown> = {};
     for (const k of Object.keys(kf.graph)) next[k] = cloneSimGraph(kf.graph[k], memo);
-    const self = this as unknown as Record<string, unknown>;
     for (const k of Object.keys(self)) {
       if (!(k in next)) delete self[k];
     }
     Object.assign(self, next);
     importFogMemory(this, cloneSimGraph(kf.fogMemory));
+
+    // The crystal world-position caches hold heights; recompute them against the restored map.
+    const cs = this.crystalSim as unknown as Record<string, unknown> | null;
+    if (cs) {
+      for (const k of ['_crystalWorldX', '_crystalWorldY', '_crystalWorldZ']) {
+        const arr = cs[k];
+        if (arr instanceof Float32Array) arr.fill(NaN);
+      }
+    }
+    // The ambient-city unit mask is cleared through a module-level dirty list that belongs to the
+    // timeline that ran last; make the next update clear the whole mask instead.
+    delete self._ambientMaskSimRef;
 
     // Render caches compare these counters by value; move every one past both timelines.
     const bump = Math.max(prevVersion, readVersionMax(collectVersionHolders(this))) + 1;
@@ -386,6 +628,7 @@ export const serializationMethods = {
       }
     }
     this.fog?.syncTexData?.();
+    for (const f of (this.teamFogs || []) as Array<{ syncTexData?: () => void } | null>) f?.syncTexData?.();
     this.crystalSim?.rebuildRenderData?.();
     this.influenceDirty = true;
     self.propsDirty = true;
