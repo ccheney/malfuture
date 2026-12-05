@@ -559,17 +559,18 @@ export const VOICE_CUES: readonly string[] = [
   'defeat_signoff',
 ];
 const VOICE_CUES_SET = new Set<string>(VOICE_CUES);
-const CORE_PRELOAD_KEYS = new Set<string>([
+export const CORE_PRELOAD_KEYS = new Set<string>([
   'select',
-  'move',
-  'attack',
-  'ui_click',
-  'laser',
-  'cannon',
-  'rocket',
+  'order_move',
+  'order_attack',
+  'click',
+  'shot_prism',
+  'shot_shell',
+  'shot_missile',
+  'shot_tracer',
+  'alert',
   'explosion_small',
   'explosion_big',
-  'hit_metal',
   'build_start',
   'build_complete',
 ]);
@@ -1752,6 +1753,14 @@ export class AudioEngine {
       gn.gain.setValueAtTime(0.0001, t0);
       gn.gain.linearRampToValueAtTime(0.24 * g, t0 + 0.02);
       gn.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      const noiseCleanup: AudioNode[] = [src, bp, gn];
+      src.onended = () => {
+        for (let i = 0; i < noiseCleanup.length; i++) {
+          try {
+            noiseCleanup[i].disconnect();
+          } catch {}
+        }
+      };
       src.connect(bp);
       bp.connect(gn);
       gn.connect(out);
@@ -1767,6 +1776,14 @@ export class AudioEngine {
       gn.gain.setValueAtTime(0.0001, t0);
       gn.gain.linearRampToValueAtTime(0.14 * g, t0 + 0.015);
       gn.gain.exponentialRampToValueAtTime(0.0001, t0 + Math.min(dur, 0.48));
+      const oscCleanup: AudioNode[] = [osc, gn];
+      osc.onended = () => {
+        for (let i = 0; i < oscCleanup.length; i++) {
+          try {
+            oscCleanup[i].disconnect();
+          } catch {}
+        }
+      };
       osc.connect(gn);
       gn.connect(out);
       osc.start(t0);
@@ -2106,10 +2123,16 @@ export class AudioEngine {
       stopFn,
     });
 
+    const cleanup: AudioNode[] = [src];
     src.onended = () => {
       this._activeVoiceMeta.delete(src);
       if (activeSet.delete(src)) {
         this._totalActiveVoices = Math.max(0, this._totalActiveVoices - 1);
+      }
+      for (let i = 0; i < cleanup.length; i++) {
+        try {
+          cleanup[i].disconnect();
+        } catch {}
       }
       if (cfg?.postEndGapSec && cfg.postEndGapSec > 0 && this.ctx) {
         this._blockedUntil.set(key, this.ctx.currentTime + cfg.postEndGapSec);
@@ -2118,13 +2141,17 @@ export class AudioEngine {
 
     const facProf = faction ? FACTION_AUDIO_PROFILES[normalizeFaction(faction, this.localFaction)] : null;
     src.connect(gNode);
-    this._routeGain(gNode, {
-      pan,
-      reverb,
-      drive: drive || Boolean(facProf?.driveDefault),
-      airFreq,
-      faction,
-    });
+    this._routeGain(
+      gNode,
+      {
+        pan,
+        reverb,
+        drive: drive || Boolean(facProf?.driveDefault),
+        airFreq,
+        faction,
+      },
+      cleanup
+    );
     src.start(this.ctx.currentTime);
     return 'played';
   }
@@ -2702,6 +2729,33 @@ export class AudioEngine {
         this._playTone('sawtooth', 82, 54, 0.16, 0.06 * g, 0, { ...baseOpts, filterFreq: 480 });
         this._playFM(640, 320, 110, 140, 0.08, 0.04 * g, 0.03, { ...baseOpts, filterFreq: 1650 });
       }
+    } else if (fac === 'aurelia') {
+      // Aristocratic orbital crystalline fifths & clean harmonic sheen
+      if (category === 'ui' || category === 'select') {
+        this._playTone('sine', 1318.5, 1975.5, 0.042, 0.03 * g, 0, { ...baseOpts, reverb: 0.22 });
+      } else if (category === 'weapon') {
+        this._playTone('sine', 1480, 740, 0.038, 0.038 * g, 0, { ...baseOpts, filterFreq: 4200, reverb: 0.18 });
+        this._playTone('triangle', 740, 520, 0.028, 0.025 * g, 0.005, baseOpts);
+      } else if (category === 'explosion') {
+        this._playFM(880, 220, 220, 110, 0.18, 0.065 * g, 0.008, { ...baseOpts, filterFreq: 4200, reverb: 0.32 });
+      } else if (category === 'build') {
+        this._playTone('sine', 659.25, 987.77, 0.11, 0.042 * g, 0.008, { ...baseOpts, reverb: 0.28 });
+        this._playTone('sine', 1318.5, 1975.5, 0.13, 0.026 * g, 0.04, { ...baseOpts, reverb: 0.32 });
+      }
+    } else if (fac === 'rustborn') {
+      // Gritty diesel torque, scrap-iron clang & sub-harmonic thump
+      if (category === 'ui' || category === 'select') {
+        this._playTone('triangle', 112, 64, 0.04, 0.052 * g, 0, { ...baseOpts, drive: true });
+        this._playFilteredNoise('bandpass', 940, 480, 2.0, 0.026, 0.028 * g, 0.004, { ...baseOpts, warm: true });
+      } else if (category === 'weapon') {
+        this._playTone('sawtooth', 108, 42, 0.06, 0.062 * g, 0, { ...baseOpts, filterFreq: 680, drive: true });
+      } else if (category === 'explosion') {
+        this._playTone('sine', 66, 20, 0.3, 0.145 * g, 0, { ...baseOpts, drive: true });
+        this._playFilteredNoise('bandpass', 780, 220, 1.5, 0.16, 0.065 * g, 0.018, { ...baseOpts, brown: true });
+      } else if (category === 'build') {
+        this._playFilteredNoise('bandpass', 1550, 560, 1.8, 0.1, 0.048 * g, 0.01, { ...baseOpts, warm: true });
+        this._playTone('sawtooth', 124, 58, 0.09, 0.068 * g, 0, { ...baseOpts, filterFreq: 620, drive: true });
+      }
     }
   }
 
@@ -2733,6 +2787,14 @@ export class AudioEngine {
       g.gain.setValueAtTime(0.0001, t0 + delay);
       g.gain.linearRampToValueAtTime(peak, t0 + delay + 0.005);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + delay + dur);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+        } catch {}
+        try {
+          g.disconnect();
+        } catch {}
+      };
       osc.connect(g);
       g.connect(out);
       osc.start(t0 + delay);
@@ -2754,6 +2816,17 @@ export class AudioEngine {
         ng.gain.setValueAtTime(0.0001, t0);
         ng.gain.linearRampToValueAtTime(0.035, t0 + 0.006);
         ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.055);
+        n.onended = () => {
+          try {
+            n.disconnect();
+          } catch {}
+          try {
+            bp.disconnect();
+          } catch {}
+          try {
+            ng.disconnect();
+          } catch {}
+        };
         n.connect(bp);
         bp.connect(ng);
         ng.connect(out);
@@ -2866,6 +2939,17 @@ export class AudioEngine {
       combWet.connect(shaper);
       shaper.connect(postLp);
       postLp.connect(outGain);
+      if (fac === 'rustborn' && cfg.subHarmonicFreq && cfg.subHarmonicGain) {
+        const subLp = ctx.createBiquadFilter();
+        subLp.type = 'lowpass';
+        subLp.frequency.value = Math.max(80, cfg.subHarmonicFreq * 4);
+        const subGain = ctx.createGain();
+        subGain.gain.value = cfg.subHarmonicGain;
+        src.connect(subLp);
+        subLp.connect(subGain);
+        subGain.connect(outGain);
+        cleanupNodes.push(subLp, subGain);
+      }
       if (out) outGain.connect(out);
 
       cleanupNodes.push(hp, lp, dryGain, ringMod, wetGain, modSum, combDelay, combFb, combWet, shaper, postLp, outGain);
@@ -2933,6 +3017,17 @@ export class AudioEngine {
 
       modSum.connect(outGain);
       combWet.connect(outGain);
+      if (fac === 'aurelia' && cfg.shimmerMix && cfg.shimmerFreq) {
+        const shimFilter = ctx.createBiquadFilter();
+        shimFilter.type = 'highpass';
+        shimFilter.frequency.value = cfg.shimmerFreq;
+        const shimGain = ctx.createGain();
+        shimGain.gain.value = cfg.shimmerMix;
+        shelf.connect(shimFilter);
+        shimFilter.connect(shimGain);
+        shimGain.connect(outGain);
+        cleanupNodes.push(shimFilter, shimGain);
+      }
       if (out) outGain.connect(out);
 
       cleanupNodes.push(hp, shelf, dryGain, ringMod, wetGain, modSum, combDelay, combFb, combWet, outGain);
@@ -4321,6 +4416,15 @@ export class AudioEngine {
       // Sleek electromagnetic rail-catapult zip + crystalline shimmer
       this._playFM(520, 1480, 260, 180, 0.16, 0.075 * g, 0, { ...opts, filterFreq: 3400, reverb: 0.22 });
       this._playTone('sine', 1240, 1860, 0.12, 0.045 * g, 0.02, { ...opts, reverb: 0.25 });
+    } else if (faction === 'aurelia') {
+      // Aristocratic orbital grav-catapult ascent + crisp harmonic chime
+      this._playFM(660, 1760, 330, 140, 0.17, 0.068 * g, 0, { ...opts, filterFreq: 4000, reverb: 0.26 });
+      this._playTone('sine', 1318.5, 1975.5, 0.13, 0.04 * g, 0.02, { ...opts, reverb: 0.28 });
+    } else if (faction === 'rustborn') {
+      // Diesel pneumatic kick + gritty scrap-rotor spool-up
+      this._playFilteredNoise('bandpass', 920, 360, 1.6, 0.14, 0.08 * g, 0, { ...opts, warm: true });
+      this._playTone('sawtooth', 110, 265, 0.19, 0.075 * g, 0.01, { ...opts, filterFreq: 720, drive: true });
+      this._playTone('sine', 76, 38, 0.1, 0.105 * g, 0, { ...opts, drive: true });
     } else {
       // Chitin organic swarm burst: chittering wings + resonant bio-buzz
       this._playFM(280, 620, 74, 210, 0.19, 0.08 * g, 0, { ...opts, filterFreq: 1650 });
@@ -4346,6 +4450,14 @@ export class AudioEngine {
       // Precision mag-dock descent chime
       this._playTone('sine', 1320, 780, 0.11, 0.045 * g, 0, { ...opts, reverb: 0.2 });
       this._playTone('sine', 880, 660, 0.08, 0.038 * g, 0.045, { ...opts, reverb: 0.2 });
+    } else if (faction === 'aurelia') {
+      // Crisp orbital mag-clamp harmonic descent
+      this._playTone('sine', 1568, 987.77, 0.11, 0.042 * g, 0, { ...opts, reverb: 0.24 });
+      this._playTone('sine', 987.77, 659.25, 0.08, 0.035 * g, 0.045, { ...opts, reverb: 0.24 });
+    } else if (faction === 'rustborn') {
+      // Heavy mechanical latch clunk + diesel vent down
+      this._playTone('sawtooth', 240, 82, 0.12, 0.068 * g, 0, { ...opts, filterFreq: 760, drive: true });
+      this._playFilteredNoise('bandpass', 820, 260, 1.7, 0.08, 0.05 * g, 0.025, { ...opts, warm: true });
     } else {
       // Chitin hive re-docking slurp & click
       this._playFM(520, 210, 62, 140, 0.12, 0.06 * g, 0, { ...opts, filterFreq: 1350 });
@@ -4598,8 +4710,24 @@ export class AudioEngine {
       if (isCataclysmCue && this.ctx && this.sfxGain) {
         const layerBus = this.ctx.createGain();
         layerBus.gain.value = 1;
-        this._routeGain(layerBus, { pan, airFreq, faction });
-        playExpansionSynthFallback(this.ctx, layerBus, cue, Math.min(1.0, finalGain * 0.85));
+        const layerCleanup: AudioNode[] = [];
+        this._routeGain(layerBus, { pan, airFreq, faction }, layerCleanup);
+        const layerOk = playExpansionSynthFallback(this.ctx, layerBus, cue, Math.min(1.0, finalGain * 0.85), {
+          onComplete: () => {
+            for (let i = 0; i < layerCleanup.length; i++) {
+              try {
+                layerCleanup[i].disconnect();
+              } catch {}
+            }
+          },
+        });
+        if (!layerOk) {
+          for (let i = 0; i < layerCleanup.length; i++) {
+            try {
+              layerCleanup[i].disconnect();
+            } catch {}
+          }
+        }
       }
       return true;
     }
@@ -4610,15 +4738,28 @@ export class AudioEngine {
     if (!admission) return false;
     const synthBus = this.ctx.createGain();
     synthBus.gain.value = 1;
-    this._routeGain(synthBus, { pan, airFreq, faction });
+    const busCleanup: AudioNode[] = [];
+    this._routeGain(synthBus, { pan, airFreq, faction }, busCleanup);
+    const disconnectBus = (): void => {
+      for (let i = 0; i < busCleanup.length; i++) {
+        try {
+          busCleanup[i].disconnect();
+        } catch {}
+      }
+    };
+    const synthMeta = { durationSec: 0.35, stopFn: () => {} };
     const played = Boolean(
-      playExpansionSynthFallback(this.ctx, synthBus, cue, finalGain) ||
-      playWave2SynthFallback(this.ctx, synthBus, cue, finalGain)
+      playExpansionSynthFallback(this.ctx, synthBus, cue, finalGain, {
+        onComplete: disconnectBus,
+        outMeta: synthMeta,
+      }) ||
+      playWave2SynthFallback(this.ctx, synthBus, cue, finalGain, {
+        onComplete: disconnectBus,
+        outMeta: synthMeta,
+      })
     );
     if (!played) {
-      try {
-        synthBus.disconnect();
-      } catch {}
+      disconnectBus();
       return false;
     }
     this._commitAdmission(admission);
@@ -4629,8 +4770,11 @@ export class AudioEngine {
         synthBus.gain.setValueAtTime?.(Math.max(0.0001, synthBus.gain.value ?? 1), tNow);
         synthBus.gain.linearRampToValueAtTime?.(0.0001, tNow + 0.015);
       } catch {}
+      try {
+        synthMeta.stopFn();
+      } catch {}
     };
-    this._trackSynthVoice(cue, 0.35, {
+    this._trackSynthVoice(cue, synthMeta.durationSec, {
       priority: this._getSfxPriority(cue, isCritical),
       effectiveGain,
       stopFn,

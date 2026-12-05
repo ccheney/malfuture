@@ -1426,11 +1426,11 @@ function buildRustbornCoreBuilding(id: string): ModelDef<CpuMesh> {
 
     const chopstickL = new MeshBuilder();
     chopstickL.addBeveledBox(0, 0, 1.1, 0.26, 0.34, 2.25, 0.04, FM.scrapIron);
-    chopstickL.addBox(0.08, 0.04, 1.15, 0.1, 0.18, 2.0, FM.rustAmber);
+    chopstickL.addBox(0.1, 0.04, 1.15, 0.1, 0.18, 2.0, FM.rustAmber);
 
     const chopstickR = new MeshBuilder();
     chopstickR.addBeveledBox(0, 0, 1.1, 0.26, 0.34, 2.25, 0.04, FM.scrapIron);
-    chopstickR.addBox(-0.08, 0.04, 1.15, 0.1, 0.18, 2.0, FM.rustAmber);
+    chopstickR.addBox(-0.1, 0.04, 1.15, 0.1, 0.18, 2.0, FM.rustAmber);
 
     return makeModel(
       'launchpad',
@@ -2037,9 +2037,12 @@ function buildCoreUnitForFaction(id: string, factionId: string): ModelDef<CpuMes
       body.addBox(sx * 0.58, 0.46, -0.04, 0.56, 0.09, 0.48, { ...t.accent, rot: [0, 0, -sx * 0.12] });
       body.addCylinder(sx * 0.82, 0.46, -0.04, 0.2, 0.24, 0.26, 8, t.trim);
     }
-    const rotor = new MeshBuilder();
-    rotor.addBox(-0.82, 0, 0, 0.44, 0.04, 0.1, t.secondary);
-    rotor.addBox(0.82, 0, 0, 0.44, 0.04, 0.1, t.secondary);
+    const rotorL = new MeshBuilder();
+    rotorL.addBox(0, 0, 0, 0.44, 0.04, 0.1, t.secondary);
+    rotorL.addBox(0, 0, 0, 0.1, 0.04, 0.44, t.trim);
+    const rotorR = new MeshBuilder();
+    rotorR.addBox(0, 0, 0, 0.44, 0.04, 0.1, t.secondary);
+    rotorR.addBox(0, 0, 0, 0.1, 0.04, 0.44, t.trim);
     const turret = new MeshBuilder();
     turret.addBox(0, 0.04, 0, 0.28, 0.12, 0.28, t.trim);
     const barrel = new MeshBuilder();
@@ -2048,7 +2051,8 @@ function buildCoreUnitForFaction(id: string, factionId: string): ModelDef<CpuMes
       'gunship',
       {
         body: makePart(body, [0, 0, 0], null, t.base),
-        rotor: makePart(rotor, [0, 0.64, -0.04], null, t.secondary),
+        rotorL: makePart(rotorL, [-0.82, 0.64, -0.04], null, t.secondary),
+        rotorR: makePart(rotorR, [0.82, 0.64, -0.04], null, t.secondary),
         turret: makePart(turret, [0, 0.28, 0.26], null, t.trim),
         barrel: makePart(barrel, [0, 0, 0.14], 'turret', M.steel),
       },
@@ -2113,70 +2117,82 @@ function buildCoreUnitForFaction(id: string, factionId: string): ModelDef<CpuMes
  * ==========================================================================*/
 
 function buildWave2Features(): ModelMap<CpuMesh> {
-  // 1-3: wonder_stage1, wonder_stage2, wonder_stage3
+  // 1-3: wonder_stage1, wonder_stage2, wonder_stage3 — aerial stage crowns hovering above the Wonder spire (no ground pads)
   const wonder_stage1 = (() => {
-    const body = new MeshBuilder();
-    body.addBeveledBox(0, 0.2, 0, 5.4, 0.4, 5.4, 0.1, M.pad);
-    body.addPrism(0, 0.62, 0, 8, 1.95, 2.35, 0.56, M.steel);
-    body.addCylinder(0, 1.12, 0, 0.78, 0.96, 0.64, 8, M.faction1);
+    const ring = new MeshBuilder();
+    addHoloRing(ring, 1.72, 10, 0.12, 0.14, M.goldMetal, 0);
     for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      body.addBox(Math.cos(a) * 1.68, 0.92, Math.sin(a) * 1.68, 0.46, 0.88, 0.46, M.goldMetal);
+      const a = (i / 4) * Math.PI * 2;
+      ring.addBox(Math.cos(a) * 1.72, 0.16, Math.sin(a) * 1.72, 0.24, 0.42, 0.18, {
+        ...M.cyanGlow,
+        rot: [0, -a + Math.PI * 0.5, 0],
+      });
     }
-    return makeModel('wonder_stage1', { body: makePart(body, [0, 0, 0], null, M.steel) }, { w: 3, h: 3 });
+    const beacon = new MeshBuilder();
+    beacon.addPrism(0, 0, 0, 6, 0.08, 0.28, 0.54, M.cyanGlow);
+    return makeModel(
+      'wonder_stage1',
+      {
+        ring: makePart(ring, [0, 2.4, 0], null, M.goldMetal),
+        beacon: makePart(beacon, [0, 3.25, 0], null, M.cyanGlow),
+      },
+      { w: 3, h: 3 }
+    );
   })();
 
   const wonder_stage2 = (() => {
-    const body = new MeshBuilder();
-    body.addBeveledBox(0, 0.2, 0, 5.4, 0.4, 5.4, 0.1, M.pad);
-    body.addPrism(0, 0.62, 0, 8, 1.95, 2.35, 0.56, M.steel);
-    body.addPrism(0, 1.75, 0, 6, 0.72, 1.18, 1.95, M.chalk);
+    const ring = new MeshBuilder();
+    addHoloRing(ring, 1.88, 12, 0.13, 0.15, M.cyanGlow, 0);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      body.addBox(Math.cos(a) * 1.48, 1.62, Math.sin(a) * 1.48, 0.42, 2.25, 0.48, {
-        ...M.faction1,
-        rot: [0.18, -a + Math.PI * 0.5, 0],
+      ring.addBox(Math.cos(a) * 1.88, 0.24, Math.sin(a) * 1.88, 0.26, 0.68, 0.22, {
+        ...M.goldMetal,
+        rot: [0.16, -a + Math.PI * 0.5, 0],
       });
     }
-    const ring = new MeshBuilder();
-    addHoloRing(ring, 1.24, 12, 0.11, 0.12, M.cyanGlow, 0);
+    const ringInner = new MeshBuilder();
+    addHoloRing(ringInner, 1.24, 10, 0.1, 0.12, M.goldMetal, 0);
+    const crystal = new MeshBuilder();
+    crystal.addPrism(0, 0.32, 0, 6, 0.06, 0.28, 0.64, M.cyanGlow);
+    crystal.addPrism(0, -0.22, 0, 6, 0.28, 0.04, 0.44, M.cyanSoft);
     return makeModel(
       'wonder_stage2',
       {
-        body: makePart(body, [0, 0, 0], null, M.chalk),
         ring: makePart(ring, [0, 2.65, 0], null, M.cyanGlow),
+        ringInner: makePart(ringInner, [0, 3.15, 0], null, M.goldMetal),
+        crystal: makePart(crystal, [0, 3.85, 0], null, M.cyanGlow),
       },
       { w: 3, h: 3 }
     );
   })();
 
   const wonder_stage3 = (() => {
-    const body = new MeshBuilder();
-    body.addBeveledBox(0, 0.2, 0, 5.4, 0.4, 5.4, 0.1, M.pad);
-    body.addPrism(0, 0.62, 0, 8, 1.95, 2.35, 0.56, M.steel);
-    body.addPrism(0, 2.35, 0, 6, 0.52, 1.15, 3.2, M.chalk);
+    const ring = new MeshBuilder();
+    addHoloRing(ring, 2.05, 14, 0.14, 0.16, M.cyanGlow, 0);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      body.addBox(Math.cos(a) * 1.42, 2.25, Math.sin(a) * 1.42, 0.44, 3.4, 0.52, {
+      ring.addBox(Math.cos(a) * 2.05, 0.34, Math.sin(a) * 2.05, 0.28, 0.96, 0.22, {
         ...M.faction1,
-        rot: [0.2, -a + Math.PI * 0.5, 0],
+        rot: [0.18, -a + Math.PI * 0.5, 0],
       });
-      body.addBox(Math.cos(a) * 1.28, 2.45, Math.sin(a) * 1.28, 0.16, 2.8, 0.14, {
+      ring.addBox(Math.cos(a) * 1.92, 0.44, Math.sin(a) * 1.92, 0.14, 0.82, 0.12, {
         ...M.goldMetal,
-        rot: [0.2, -a + Math.PI * 0.5, 0],
+        rot: [0.18, -a + Math.PI * 0.5, 0],
       });
     }
-    const ring = new MeshBuilder();
-    addHoloRing(ring, 1.38, 14, 0.12, 0.14, M.cyanGlow, 0);
-    addHoloRing(ring, 0.98, 10, 0.1, 0.12, M.goldMetal, 0.62);
+    const ringInner = new MeshBuilder();
+    addHoloRing(ringInner, 1.42, 12, 0.11, 0.13, M.goldMetal, 0);
     const crystal = new MeshBuilder();
     crystal.addCrystalCluster(0, 0, 0, 6, 0.44, 1.25, { seed: 2026, emissive: 1.6 });
+    const beacon = new MeshBuilder();
+    beacon.addPrism(0, 0.16, 0, 6, 0.04, 0.24, 0.56, M.goldMetal);
     return makeModel(
       'wonder_stage3',
       {
-        body: makePart(body, [0, 0, 0], null, M.chalk),
-        ring: makePart(ring, [0, 3.45, 0], null, M.cyanGlow),
+        ring: makePart(ring, [0, 3.25, 0], null, M.cyanGlow),
+        ringInner: makePart(ringInner, [0, 3.7, 0], null, M.goldMetal),
         crystal: makePart(crystal, [0, 4.45, 0], null, M.cyanGlow),
+        beacon: makePart(beacon, [0, 5.5, 0], null, M.goldMetal),
       },
       { w: 3, h: 3 }
     );
@@ -2285,20 +2301,24 @@ function buildWave2Features(): ModelMap<CpuMesh> {
     ]) {
       body.addCylinder(dx, 0.28, dz, 0.14, 0.16, 0.08, 8, M.steel);
     }
-    const rotor = new MeshBuilder();
-    for (const [dx, dz] of [
-      [-0.32, -0.26],
-      [0.32, -0.26],
-      [-0.32, 0.26],
-      [0.32, 0.26],
-    ]) {
-      rotor.addBox(dx, 0, dz, 0.24, 0.02, 0.05, M.cyanGlow);
+    const rotorOffsets: ReadonlyArray<Vec3Tuple> = [
+      [-0.32, 0.34, -0.26],
+      [0.32, 0.34, -0.26],
+      [-0.32, 0.34, 0.26],
+      [0.32, 0.34, 0.26],
+    ];
+    const rotorParts: Record<string, ModelPart<CpuMesh>> = {};
+    for (let i = 0; i < rotorOffsets.length; i++) {
+      const rMb = new MeshBuilder();
+      rMb.addBox(0, 0, 0, 0.24, 0.02, 0.05, M.cyanGlow);
+      rMb.addBox(0, 0, 0, 0.05, 0.02, 0.24, M.cyanGlow);
+      rotorParts[`rotor${i}`] = makePart(rMb, rotorOffsets[i], null, M.cyanGlow);
     }
     const beacon = new MeshBuilder();
     beacon.addBox(0, 0, 0, 0.12, 0.08, 0.12, M.cyanGlow);
     return makeModel('logistics_drone', {
       body: makePart(body, [0, 0, 0], null, FM.aureliaWhite),
-      rotor: makePart(rotor, [0, 0.34, 0], null, M.cyanGlow),
+      ...rotorParts,
       beacon: makePart(beacon, [0, 0.38, 0.22], null, M.cyanGlow),
     });
   })();

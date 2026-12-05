@@ -15,7 +15,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
-import { isCityBuildingProp } from '../engine/render/programsAndBuffers.js';
+import { isCityBuildingProp } from '../assets/propClassification.js';
 import { TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
 import { BIOME } from './mapGen.js';
 import type { BuildingState, SimulationLike, UnitState } from './types.js';

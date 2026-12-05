@@ -96,6 +96,12 @@ export const WAVE6_CITY_PROP_STATS: Record<string, Wave6CityPropStat> = {
   cyberPineGrove: { hp: 120, radius: 1.4, footprint: 1, explosive: false, kind: 'nature' },
 };
 
+/**
+ * All Wave 6 highway/bridge/street/utility/trees/clutter props are non-building props:
+ * kept at 1.0x scale with no generic skyscraper cityGlowTex splat and no 4.7m building clearance.
+ */
+export const WAVE6_NON_BUILDING_PROP_TYPES = new Set<string>(Object.keys(WAVE6_CITY_PROP_STATS));
+
 export const WAVE6_COLORED_PROP_TYPES: string[] = [
   'highwayGantrySpan',
   'highwayTollBooth',

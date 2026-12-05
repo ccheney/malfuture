@@ -819,11 +819,11 @@ test('Faction building/unit names, short labels, upgrades, and prereqs use consi
   );
 });
 
-// 66. All 26 Wave 1 Expansion 3D Models Exist & Have Valid Finite Geometry
-test('All 26 Expansion 3D models in buildCpuModels().expansion contain finite non-empty geometry', () => {
+// 66. All 27 Wave 1 Expansion 3D Models Exist & Have Valid Finite Geometry (includes maglev_car)
+test('All 27 Expansion 3D models in buildCpuModels().expansion contain finite non-empty geometry', () => {
   const lib = buildCpuModels();
   assert.ok(lib.expansion, 'Model library must expose expansion category');
-  assert.equal(EXPANSION_MODEL_IDS.length, 26, 'Must define all 26 Wave 1 expansion model IDs');
+  assert.equal(EXPANSION_MODEL_IDS.length, 27, 'Must define all 27 Wave 1 expansion model IDs');
   for (const id of EXPANSION_MODEL_IDS) {
     const m = lib.expansion[id];
     assert.ok(m && m.parts, `Missing expansion 3D model: ${id}`);
@@ -5355,4 +5355,179 @@ test('Site markings: salvage relays paint the remembered owner and capture under
   assert.deepEqual(marks[1].col, [1.0, 0.3, 0.2]);
   assert.equal(Math.floor(marks[1].pz / 2), 2, 'capture bar layer');
   assert.ok(marks[0].pz > 0, 'hovered / capturing relay paint is emphasised');
+});
+
+test('Issue #222: gunship/logistics_drone rotor pivots, wonder aerial crowns, stealth_biopark_tree, Wave 6 prop boundary, maglev_car, launchpad bounds & z-fighting offsets', async () => {
+  const { Mat4 } = await import('../src/engine/math.js');
+  const { entityPassMethods } = await import('../src/engine/render/entityPass.js');
+  const { WAVE6_CITY_PROP_STATS, WAVE6_NON_BUILDING_PROP_TYPES } = await import('../src/assets/cityPropsWave6.js');
+  const { NON_BUILDING_PROP_TYPES: ASSETS_NON_BUILDING, isCityBuildingProp: assetsIsCityBuilding } =
+    await import('../src/assets/propClassification.js');
+
+  const lib = buildCpuModels();
+
+  // 1. gunship (rotorL/rotorR on Wave 2 aurelia/rustborn) and logistics_drone (rotor0..3) have centered nacelle pivots & counter-rotate
+  for (const fac of ['aurelia', 'rustborn']) {
+    const gunship = getUnitModel(lib, 'gunship', fac);
+    assert.ok(gunship?.parts?.rotorL && gunship?.parts?.rotorR, `${fac} gunship must define rotorL & rotorR`);
+    assert.equal(gunship.parts.rotor, undefined, `${fac} gunship must not use a single center rotor`);
+    assert.deepEqual(gunship.parts.rotorL.pivot, [-0.82, 0.64, -0.04]);
+    assert.deepEqual(gunship.parts.rotorR.pivot, [0.82, 0.64, -0.04]);
+    for (const rKey of ['rotorL', 'rotorR']) {
+      const verts = gunship.parts[rKey].mesh.vertices;
+      for (let i = 0; i < verts.length; i += VERTEX_STRIDE) {
+        assert.ok(Math.hypot(verts[i], verts[i + 2]) < 0.7, `${fac} gunship ${rKey} vertices must be local to pivot`);
+      }
+    }
+  }
+
+  const drone = lib.wave2.logistics_drone;
+  assert.ok(drone?.parts, 'logistics_drone wave2 model must exist');
+  assert.equal(drone.parts.rotor, undefined, 'logistics_drone must not use a single center rotor');
+  for (let i = 0; i < 4; i++) {
+    const rp = drone.parts[`rotor${i}`];
+    assert.ok(rp, `logistics_drone must define rotor${i}`);
+    assert.equal(Math.abs(rp.pivot[0]), 0.32);
+    assert.equal(rp.pivot[1], 0.34);
+    assert.equal(Math.abs(rp.pivot[2]), 0.26);
+    const verts = rp.mesh.vertices;
+    for (let j = 0; j < verts.length; j += VERTEX_STRIDE) {
+      assert.ok(Math.hypot(verts[j], verts[j + 2]) < 0.3, `logistics_drone rotor${i} vertices must be local to pivot`);
+    }
+  }
+
+  // EntityPass & Wave2Renderer both spin role.startsWith('rotor') with counter-rotation
+  const epCtx = {
+    _tmpMatA: Mat4.create(),
+    _tmpMatB: Mat4.create(),
+    _tmpMatC: Mat4.create(),
+    _localPartMat: Mat4.create(),
+    _modelMat: Mat4.create(),
+  };
+  const baseMat = Mat4.create();
+  const itemStub = { entity: { hp: 100 }, isBuilding: false };
+  const matL = Mat4.create();
+  const matR = Mat4.create();
+  entityPassMethods._computePartMatrix.call(
+    epCtx,
+    matL,
+    baseMat,
+    { role: 'rotorL', pivot: [-0.82, 0.64, -0.04] },
+    itemStub.entity,
+    false,
+    0.05,
+    null
+  );
+  entityPassMethods._computePartMatrix.call(
+    epCtx,
+    matR,
+    baseMat,
+    { role: 'rotorR', pivot: [0.82, 0.64, -0.04] },
+    itemStub.entity,
+    false,
+    0.05,
+    null
+  );
+  assert.ok(Math.abs(matL[12] - -0.82) < 1e-5 && Math.abs(matL[14] - -0.04) < 1e-5, 'rotorL spins around its pivot');
+  assert.ok(Math.abs(matR[12] - 0.82) < 1e-5 && Math.abs(matR[14] - -0.04) < 1e-5, 'rotorR spins around its pivot');
+  assert.ok(matL[2] * matR[2] < 0, 'rotorL and rotorR must counter-rotate');
+
+  const w2Stub = Object.assign(Object.create(Wave2Renderer.prototype), {
+    _tmpMatA: Mat4.create(),
+    _tmpMatB: Mat4.create(),
+    _tmpMatC: Mat4.create(),
+    _localPartMat: Mat4.create(),
+  });
+  const w2L = Mat4.create();
+  const w2R = Mat4.create();
+  w2Stub._computePartMatrix(w2L, baseMat, { role: 'rotor0', pivot: [-0.32, 0.34, -0.26] }, itemStub, 0.05);
+  w2Stub._computePartMatrix(w2R, baseMat, { role: 'rotor1', pivot: [0.32, 0.34, -0.26] }, itemStub, 0.05);
+  assert.ok(Math.abs(w2L[12] - -0.32) < 1e-5 && w2L[2] * w2R[2] < 0, 'Wave2Renderer counter-rotates quad rotors');
+
+  // 2. wonder_stage1..3 have pure aerial crown meshes (no ground slab near y=0 or 5.4x5.4 base pad) and animate crystal/beacon
+  for (const wid of ['wonder_stage1', 'wonder_stage2', 'wonder_stage3']) {
+    const model = lib.wave2[wid];
+    assert.ok(model?.parts, `${wid} must exist`);
+    let minWorldY = Infinity;
+    let maxExtentXZ = 0;
+    for (const part of Object.values(model.parts)) {
+      const [px, py, pz] = part.pivot || [0, 0, 0];
+      const verts = part.mesh.vertices;
+      for (let i = 0; i < verts.length; i += VERTEX_STRIDE) {
+        const wy = py + verts[i + 1];
+        if (wy < minWorldY) minWorldY = wy;
+        const ex = Math.max(Math.abs(px + verts[i]), Math.abs(pz + verts[i + 2]));
+        if (ex > maxExtentXZ) maxExtentXZ = ex;
+      }
+    }
+    assert.ok(minWorldY > 1.5, `${wid} must be elevated above the ground (minWorldY=${minWorldY})`);
+    assert.ok(maxExtentXZ < 2.4, `${wid} must not retain a 5.4x5.4 ground slab (maxExtentXZ=${maxExtentXZ})`);
+  }
+  const c0 = Mat4.create();
+  const c1 = Mat4.create();
+  w2Stub._computePartMatrix(c0, baseMat, { role: 'crystal', pivot: [0, 3.5, 0] }, itemStub, 0.0);
+  w2Stub._computePartMatrix(c1, baseMat, { role: 'crystal', pivot: [0, 3.5, 0] }, itemStub, 0.8);
+  assert.notEqual(c0[13], c1[13], 'crystal part must bob smoothly in Y');
+  assert.notEqual(c0[0], c1[0], 'crystal part must spin in yaw');
+  const b0 = Mat4.create();
+  const b1 = Mat4.create();
+  w2Stub._computePartMatrix(b0, baseMat, { role: 'beacon', pivot: [0, 5.2, 0] }, itemStub, 0.0);
+  w2Stub._computePartMatrix(b1, baseMat, { role: 'beacon', pivot: [0, 5.2, 0] }, itemStub, 0.4);
+  assert.ok(b0[0] !== b1[0] || b0[5] !== b1[5], 'beacon part must animate scale/rotation');
+
+  // 3. stealth_biopark_tree rendered in Wave2Renderer._collectWave2MeshItems for explored stealthParks
+  let parkExplored = true;
+  const collectCtx = Object.assign(Object.create(Wave2Renderer.prototype), {
+    renderer: { _ambientCullBounds: null },
+    models: { stealth_biopark_tree: { parts: [{ role: 'body', vao: {}, indexCount: 6 }] } },
+    _sampleHeight: () => 0,
+    _isVisible: () => true,
+    _isExplored: () => parkExplored,
+    _getTeamColors: () => ({ primary: [0.2, 0.9, 0.6], secondary: [0.1, 0.5, 0.4] }),
+  });
+  const parkSim = {
+    localTeam: 0,
+    buildings: [],
+    units: [],
+    hazards: { stealthParks: [{ id: 1, x: 50, z: 50, radius: 6 }] },
+    bridgeCrossings: [],
+    stealthNodes: [],
+    wonderZones: [],
+    tunnels: [],
+  };
+  const parkItems = collectCtx._collectWave2MeshItems(parkSim, 1.0, null, { minX: 0, maxX: 100, minZ: 0, maxZ: 100 });
+  assert.ok(
+    parkItems.some((it) => it.modelKey === 'stealth_biopark_tree'),
+    'Explored stealthParks must collect stealth_biopark_tree mesh items'
+  );
+  parkExplored = false;
+  assert.equal(
+    collectCtx._collectWave2MeshItems(parkSim, 1.0, null, { minX: 0, maxX: 100, minZ: 0, maxZ: 100 }).length,
+    0,
+    'Unexplored stealthParks must stay hidden under fog'
+  );
+
+  // 4. Wave 6 props & hazardSystem import boundary
+  assert.equal(WAVE6_NON_BUILDING_PROP_TYPES.size, Object.keys(WAVE6_CITY_PROP_STATS).length);
+  for (const w6Type of Object.keys(WAVE6_CITY_PROP_STATS)) {
+    assert.equal(ASSETS_NON_BUILDING.has(w6Type), true, `${w6Type} must be in NON_BUILDING_PROP_TYPES`);
+    assert.equal(assetsIsCityBuilding(w6Type), false, `${w6Type} must not be classified as a city building prop`);
+    assert.equal(isCityBuildingProp(w6Type), false);
+  }
+  const hazardSrc = fs.readFileSync(
+    path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'src', 'game', 'hazardSystem.ts'),
+    'utf8'
+  );
+  assert.doesNotMatch(hazardSrc, /engine\/render/, 'hazardSystem.ts must not import from engine/render/');
+
+  // 5. maglev_car in EXPANSION_MODEL_IDS, core launchpad bounds, glassbone/railgun ring parent
+  assert.ok(EXPANSION_MODEL_IDS.includes('maglev_car'));
+  assert.ok(lib.expansion.maglev_car?.parts?.body, 'maglev_car expansion model must exist');
+  for (const fac of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
+    const pad = getBuildingModel(lib, 'launchpad', fac);
+    assert.ok(pad.bounds && Number.isFinite(pad.bounds.maxY) && pad.bounds.maxY > 0, `${fac} launchpad needs bounds`);
+  }
+  const railgun = getUnitModel(lib, 'railgun', 'glassbone');
+  assert.equal(railgun.parts.ring.parent, 'turret', 'glassbone railgun ring must parent to turret');
+  assert.deepEqual(railgun.parts.ring.pivot, [0, 0.28, 0.38]);
 });

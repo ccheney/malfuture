@@ -284,6 +284,49 @@ function _getContextResources(ctx: BaseAudioContext): SynthContextResources {
   return res;
 }
 
+interface SynthCallTracker {
+  dest: AudioNode;
+  ctx: BaseAudioContext;
+  pending: number;
+  maxDur: number;
+  sources: Array<{ stop?: (when?: number) => void }>;
+  onComplete?: () => void;
+  completed: boolean;
+}
+
+export interface SynthFallbackOpts {
+  onComplete?: () => void;
+  outMeta?: { durationSec: number; stopFn: () => void };
+}
+
+let _activeTracker: SynthCallTracker | null = null;
+
+function _disconnectNodes(nodes: ReadonlyArray<AudioNode | null | undefined>): void {
+  for (let i = 0; i < nodes.length; i++) {
+    try {
+      nodes[i]?.disconnect?.();
+    } catch {}
+  }
+}
+
+function _finishTrackerNode(tracker: SynthCallTracker | null): void {
+  if (!tracker || tracker.completed) return;
+  tracker.pending = Math.max(0, tracker.pending - 1);
+  if (tracker.pending > 0) return;
+  tracker.completed = true;
+  const res = _ctxResources.get(tracker.ctx);
+  const shaper = res?.driveByDest?.get(tracker.dest);
+  if (shaper) {
+    try {
+      shaper.disconnect?.();
+    } catch {}
+    res?.driveByDest?.delete(tracker.dest);
+  }
+  try {
+    tracker.onComplete?.();
+  } catch {}
+}
+
 function _connectOut(ctx: BaseAudioContext, node: AudioNode, dest: AudioNode, drive = false): void {
   if (drive && typeof ctx.createWaveShaper === 'function') {
     const res = _getContextResources(ctx);
@@ -338,6 +381,7 @@ function _tone(
   gainNode.gain.linearRampToValueAtTime(amp, t0 + atk);
   gainNode.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
 
+  const cleanup: AudioNode[] = [osc, gainNode];
   if (filterType && typeof ctx.createBiquadFilter === 'function') {
     const filt = ctx.createBiquadFilter();
     filt.type = filterType;
@@ -348,11 +392,22 @@ function _tone(
     }
     osc.connect(filt);
     filt.connect(gainNode);
+    cleanup.push(filt);
   } else {
     osc.connect(gainNode);
   }
 
   _connectOut(ctx, gainNode, dest, drive);
+  const tracker = _activeTracker;
+  if (tracker) {
+    tracker.pending += 1;
+    tracker.maxDur = Math.max(tracker.maxDur, delay + d);
+    tracker.sources.push(osc);
+  }
+  osc.onended = () => {
+    _disconnectNodes(cleanup);
+    _finishTrackerNode(tracker);
+  };
   osc.start(t0);
   osc.stop(t0 + d + 0.02);
 }
@@ -403,6 +458,7 @@ function _fm(
   mod.connect(modGain);
   modGain.connect(carrier.frequency);
 
+  const cleanup: AudioNode[] = [carrier, mod, modGain, gainNode];
   if (filterF0 && typeof ctx.createBiquadFilter === 'function') {
     const filt = ctx.createBiquadFilter();
     filt.type = 'lowpass';
@@ -413,11 +469,22 @@ function _fm(
     }
     carrier.connect(filt);
     filt.connect(gainNode);
+    cleanup.push(filt);
   } else {
     carrier.connect(gainNode);
   }
 
   _connectOut(ctx, gainNode, dest, drive);
+  const tracker = _activeTracker;
+  if (tracker) {
+    tracker.pending += 1;
+    tracker.maxDur = Math.max(tracker.maxDur, delay + d);
+    tracker.sources.push(carrier, mod);
+  }
+  carrier.onended = () => {
+    _disconnectNodes(cleanup);
+    _finishTrackerNode(tracker);
+  };
   mod.start(t0);
   carrier.start(t0);
   mod.stop(t0 + d + 0.02);
@@ -460,9 +527,20 @@ function _noise(
   gainNode.gain.linearRampToValueAtTime(clamp(peak, 0.001, 1.0), t0 + atk);
   gainNode.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
 
+  const cleanup: AudioNode[] = [src, filt, gainNode];
   src.connect(filt);
   filt.connect(gainNode);
   _connectOut(ctx, gainNode, dest, drive);
+  const tracker = _activeTracker;
+  if (tracker) {
+    tracker.pending += 1;
+    tracker.maxDur = Math.max(tracker.maxDur, delay + d);
+    tracker.sources.push(src);
+  }
+  src.onended = () => {
+    _disconnectNodes(cleanup);
+    _finishTrackerNode(tracker);
+  };
   const offset = Math.random() * 0.35;
   src.start(t0, offset, d + 0.03);
 }
@@ -470,7 +548,13 @@ function _noise(
 /**
  * Crisp procedural Web Audio synth fallback for every expansion SFX, alarm, and voice cue.
  */
-export function playExpansionSynthFallback(ctx: BaseAudioContext, dest: AudioNode, cue: string, gain = 1.0): boolean {
+export function playExpansionSynthFallback(
+  ctx: BaseAudioContext,
+  dest: AudioNode,
+  cue: string,
+  gain = 1.0,
+  opts?: SynthFallbackOpts
+): boolean {
   if (!ctx || !dest || ctx.state === 'closed') return false;
   if (typeof ctx.createOscillator !== 'function' || typeof ctx.createGain !== 'function') {
     return false;
@@ -480,6 +564,46 @@ export function playExpansionSynthFallback(ctx: BaseAudioContext, dest: AudioNod
   const g = clamp(Number.isFinite(gain) ? gain : 1.0, 0.0, 1.5);
   if (g <= 0.002) return false;
 
+  const tracker: SynthCallTracker = {
+    dest,
+    ctx,
+    pending: 0,
+    maxDur: 0.35,
+    sources: [],
+    onComplete: opts?.onComplete,
+    completed: false,
+  };
+  const prevTracker = _activeTracker;
+  _activeTracker = tracker;
+  try {
+    const ok = _playExpansionCue(ctx, dest, key, g);
+    if (!ok) return false;
+    if (opts?.outMeta) {
+      opts.outMeta.durationSec = tracker.maxDur;
+      opts.outMeta.stopFn = () => {
+        const stopAt = (ctx.currentTime || 0) + 0.02;
+        for (let i = 0; i < tracker.sources.length; i++) {
+          try {
+            tracker.sources[i].stop?.(stopAt);
+          } catch {
+            try {
+              tracker.sources[i].stop?.();
+            } catch {}
+          }
+        }
+      };
+    }
+    if (tracker.pending === 0) {
+      tracker.completed = true;
+      opts?.onComplete?.();
+    }
+    return true;
+  } finally {
+    _activeTracker = prevTracker;
+  }
+}
+
+function _playExpansionCue(ctx: BaseAudioContext, dest: AudioNode, key: string, g: number): boolean {
   switch (key) {
     case 'orbital_reentry': {
       // 3.4s Multi-stage supersonic plasma descent shriek, atmospheric pressure roar, dual sonic booms & pre-impact sub swell

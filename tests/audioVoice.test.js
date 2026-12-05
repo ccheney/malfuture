@@ -3160,3 +3160,251 @@ test('Issue #223: VoiceCommander processLocally false-positive guard & make/depl
     globalThis.webkitSpeechRecognition = prevWSR;
   }
 });
+
+test('Issue #222: Web Audio nodes disconnect onended without leaks and track true synth duration', async () => {
+  const { SFX_MANIFEST, CORE_PRELOAD_KEYS } = await import('../src/engine/audio.js');
+  for (const key of CORE_PRELOAD_KEYS) {
+    assert.ok(SFX_MANIFEST[key], `CORE_PRELOAD_KEYS entry "${key}" must exist in SFX_MANIFEST`);
+  }
+
+  const baseClass = createMockAudioContextClass();
+  let activeConnections = 0;
+  const createdSources = [];
+  const createdOscs = [];
+  class LeakCheckAudioCtx extends baseClass {
+    _track(node) {
+      let connected = false;
+      const origConnect = node.connect;
+      const origDisconnect = node.disconnect;
+      node.connect = function (...args) {
+        if (!connected) {
+          connected = true;
+          activeConnections++;
+        }
+        return origConnect?.apply(this, args);
+      };
+      node.disconnect = function (...args) {
+        if (connected) {
+          connected = false;
+          activeConnections--;
+        }
+        return origDisconnect?.apply(this, args);
+      };
+      return node;
+    }
+    createGain() {
+      return this._track(super.createGain());
+    }
+    createBiquadFilter() {
+      return this._track(super.createBiquadFilter());
+    }
+    createWaveShaper() {
+      return this._track(super.createWaveShaper());
+    }
+    createStereoPanner() {
+      return this._track(
+        createMockNode({
+          pan: createMockAudioParam(0),
+        })
+      );
+    }
+    createIIRFilter() {
+      return this._track(createMockNode());
+    }
+    createOscillator() {
+      const osc = this._track(
+        createMockNode({
+          type: 'sine',
+          frequency: createMockAudioParam(440),
+          onended: null,
+          start() {},
+          stop() {},
+        })
+      );
+      createdOscs.push(osc);
+      return osc;
+    }
+    createBufferSource() {
+      const src = this._track(
+        createMockNode({
+          buffer: null,
+          loop: false,
+          playbackRate: createMockAudioParam(1),
+          onended: null,
+          start() {},
+          stop() {},
+        })
+      );
+      createdSources.push(src);
+      return src;
+    }
+  }
+
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.window = { AudioContext: LeakCheckAudioCtx };
+  globalThis.fetch = () => Promise.resolve({ ok: false, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) });
+  try {
+    const audio = new AudioEngine();
+    audio.unlock();
+    const baseline = activeConnections;
+    const buf = audio.ctx.createBuffer(1, 256, 48000);
+    audio.samples.set('explosion_small', [buf]);
+    audio._noiseBuffer = buf;
+
+    const flushEnded = () => {
+      while (createdSources.length > 0) {
+        createdSources.pop().onended?.();
+      }
+      while (createdOscs.length > 0) {
+        createdOscs.pop().onended?.();
+      }
+    };
+
+    for (let i = 0; i < 40; i++) {
+      audio._playSample('explosion_small', { gain: 0.4, pan: 0.25 });
+      audio.playStaticBurst(0.05, 0.2);
+      audio._playVoiceChirp('ironbloom', false);
+      flushEnded();
+    }
+    assert.equal(
+      activeConnections,
+      baseline,
+      `Per-SFX transient nodes leaked across 40 plays (remaining=${activeConnections - baseline})`
+    );
+
+    // Warm persistent distance filter cache once, then assert repeated plays leak zero nodes
+    audio.ctx.currentTime = 8.0;
+    audio.playExpansionSfx('orbital_reentry', { wx: 20, wz: 20 });
+    flushEnded();
+    const afterWarm = activeConnections;
+
+    // Expansion synth fallback tracks true > 0.35s duration and disconnects bus/shaper on end
+    audio.maxGlobalVoices = 8;
+    audio.ctx.currentTime = 10.0;
+    audio.playExpansionSfx('orbital_reentry', { wx: 20, wz: 20 });
+    const expiry = [...audio._synthExpiries.values()].find((v) => v.key === 'orbital_reentry');
+    assert.ok(expiry && expiry.expiresAt - 10.0 > 1.0, 'orbital_reentry synth must track true duration > 1s');
+    flushEnded();
+    assert.equal(activeConnections, afterWarm, 'Expansion synth bus and nodes must disconnect when all sources end');
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('Issue #222: silent cues reconnected, discovery stinger fixed, MusicEngine previewFaction & stinger volumes, Safari interrupted & Wave 2 audio', async () => {
+  const { resolveDiscoveryStinger, SOUNDTRACK_CATALOG } = await import('../src/engine/music.js');
+  const { DisasterSystem } = await import('../src/game/disasterSystem.js');
+
+  // 1. DISCOVERY_STINGERS landfill_flare_pit
+  assert.equal(resolveDiscoveryStinger('landfill_flare_pit')?.id, 'geothermal-flare');
+
+  // 2. DisasterSystem emits wreckage_fire on hulk smoke tick
+  const audioEvents = [];
+  const ds = new DisasterSystem({
+    seed: 1337,
+    pushEffect: () => {},
+    pushAudioEvent: (kind, data) => audioEvents.push({ kind, ...(data || {}) }),
+  });
+  ds.crashedHulks = [{ wx: 42, wy: 1, wz: 84 }];
+  ds._wreckSmokeTimer = 0.01;
+  ds.update(0.05);
+  assert.equal(audioEvents[0]?.kind, 'wreckage_fire', 'DisasterSystem wreckage tick must emit wreckage_fire');
+
+  // 3. main.ts dispatches sleeper_sprung, cryo_flash_boil, cryo_sealed, cache_drop, salvage_scrapped & yard_lost
+  const mainSrc = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
+  for (const cue of [
+    'sleeper_sprung',
+    'cryo_flash_boil',
+    'cryo_sealed',
+    'cache_drop',
+    'salvage_scrapped',
+    'yard_lost',
+  ]) {
+    assert.ok(mainSrc.includes(`'${cue}'`), `main.ts must handle audio cue "${cue}"`);
+  }
+
+  // 4. MusicEngine.previewFaction selects faction ambient theme & _applyDeckVolumes syncs active stinger elements
+  const { music, audio, restore } = setupMusicBus();
+  try {
+    music.unlock();
+    for (const fac of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
+      music.previewFaction(fac);
+      const bag = music._resetShuffleBag('menu');
+      assert.equal(
+        bag[0],
+        SOUNDTRACK_CATALOG.factions[fac].ambient,
+        `previewFaction(${fac}) must lead menu pool with faction theme`
+      );
+    }
+
+    music.unlocked = true;
+    music.muted = false;
+    music.volume = 0.8;
+    music.masterVolume = 1.0;
+    music.playDiscoveryStinger('geothermal-flare');
+    assert.ok(music._stingerEl && music._stingerEl.volume > 0.7);
+    music.setMuted(true);
+    assert.equal(music._stingerEl.volume, 0, 'Muting must silence an active discovery stinger');
+    music.setMuted(false);
+    music.setVolume(0.5);
+    assert.ok(Math.abs(music._stingerEl.volume - 0.5 * 0.9) < 1e-6);
+
+    music.playIntroStinger('ashfall_crater');
+    assert.ok(music._introStingerEl && music._introStingerEl.volume > 0);
+    music.setMuted(true);
+    assert.equal(music._introStingerEl.volume, 0, 'Muting must silence an active intro stinger');
+
+    // 5. AmbienceAudioEngine resumes Safari 'interrupted' context
+    const ambience = new AmbienceAudioEngine();
+    let resumed = 0;
+    const fakeAmbCtx = {
+      state: 'interrupted',
+      currentTime: 0,
+      destination: createMockNode(),
+      createGain: () => createMockNode({ gain: createMockAudioParam(1) }),
+      createBiquadFilter: () =>
+        createMockNode({ type: 'lowpass', frequency: createMockAudioParam(1000), Q: createMockAudioParam(0.7) }),
+      resume() {
+        resumed++;
+        this.state = 'running';
+        return Promise.resolve();
+      },
+    };
+    ambience.unlock(fakeAmbCtx);
+    assert.equal(resumed, 1, 'AmbienceAudioEngine.unlock must resume an interrupted AudioContext');
+
+    // 6. Wave 2 factions aurelia & rustborn have dedicated drone/accent/vocoder branches
+    audio.unlock();
+    const origFilter = audio.ctx.createBiquadFilter.bind(audio.ctx);
+    const createdFilterTypes = [];
+    audio.ctx.createBiquadFilter = () => {
+      const f = origFilter();
+      createdFilterTypes.push(f);
+      return f;
+    };
+    audio.ctx.createDelay = () => createMockNode({ delayTime: createMockAudioParam(0) });
+    audio.ctx.createWaveShaper = () => createMockNode({ curve: null, oversample: 'none' });
+    audio.ctx.createOscillator = () =>
+      createMockNode({ type: 'sine', frequency: createMockAudioParam(440), onended: null, start() {}, stop() {} });
+    const dummySrc = createMockNode({ playbackRate: createMockAudioParam(1) });
+    const dummyEnv = audio.ctx.createGain();
+    audio._buildRoboticVocoderChain(dummySrc, 'aurelia', 2.0, dummyEnv);
+    const aureliaFilters = createdFilterTypes.map((f) => f.type);
+    assert.ok(aureliaFilters.includes('highpass'), 'aurelia vocoder branch adds shimmer highpass');
+
+    createdFilterTypes.length = 0;
+    audio._buildRoboticVocoderChain(dummySrc, 'rustborn', 2.0, dummyEnv);
+    assert.doesNotThrow(() => {
+      audio.playDroneLaunch('aurelia');
+      audio.playDroneLaunch('rustborn');
+      audio.playDroneReturn('aurelia');
+      audio.playDroneReturn('rustborn');
+      audio._playFactionAccent('aurelia', 0.4, 0, true);
+      audio._playFactionAccent('rustborn', 0.4, 0, true);
+    });
+  } finally {
+    restore();
+  }
+});

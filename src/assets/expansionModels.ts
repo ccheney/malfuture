@@ -53,6 +53,7 @@ export const EXPANSION_MODEL_IDS: string[] = [
   'skydrop_pad',
   'geo_reactor',
   'maglev_train',
+  'maglev_car',
   'rail_waystation',
   'bridge_span_solid',
   'bridge_span_holo',
@@ -244,7 +245,7 @@ function buildCrashedHulkStern() {
   body.addBeveledBox(0, 1.65, 0.6, 1.75, 0.95, 2.4, 0.12, { ...M.chalk, rot: [0.22, 0.12, -0.12] });
   for (const sx of [-1, 1]) {
     body.addCylinder(sx * 1.25, 0.85, -1.65, 0.58, 0.74, 2.0, 10, { ...M.steel, axis: 'z', rot: [0.22, 0.12, -0.12] });
-    body.addCylinder(sx * 1.25, 0.72, -2.55, 0.42, 0.52, 0.35, 10, {
+    body.addCylinder(sx * 1.25 - 0.254, 1.084, -2.673, 0.42, 0.52, 0.36, 10, {
       ...M.orangeGlow,
       axis: 'z',
       rot: [0.22, 0.12, -0.12],
