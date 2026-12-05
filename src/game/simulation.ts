@@ -1588,22 +1588,44 @@ export class Simulation {
     };
     const weatherEnabled = neonRain ? true : options.weatherEnabled !== false;
     const bias = sky?.weatherBias ?? (neonRain ? 'neon_rain' : null);
-    const immediateInit = neonRain ? 'rain' : bias === 'rain' || bias === 'snow' ? bias : 'clear';
+    const immediateInit = neonRain
+      ? 'rain'
+      : bias === 'rain' || bias === 'downpour' || bias === 'snow' || bias === 'blizzard' || bias === 'windstorm'
+        ? bias
+        : 'clear';
     const initWeather = weatherEnabled ? immediateInit : 'clear';
     const rainAngle = 0.65;
-    const initWindSpeed = initWeather === 'snow' ? 3.8 : initWeather === 'rain' ? 4.2 : 1.4;
-    const initPrecip = initWeather === 'rain' || initWeather === 'snow' ? 0.65 : 0;
+    const initWindSpeed =
+      initWeather === 'windstorm'
+        ? 14.5
+        : initWeather === 'blizzard'
+          ? 12.2
+          : initWeather === 'downpour'
+            ? 7.8
+            : initWeather === 'rain'
+              ? 4.2
+              : initWeather === 'snow'
+                ? 3.8
+                : 1.4;
+    const initPrecip =
+      initWeather === 'downpour' || initWeather === 'blizzard'
+        ? 1.0
+        : initWeather === 'rain' || initWeather === 'snow'
+          ? 0.65
+          : initWeather === 'windstorm'
+            ? 0.32
+            : 0;
     this.weather = {
       enabled: weatherEnabled,
       neonRain,
       bias,
       type: initWeather,
       targetType: initWeather,
-      transitionTimer: bias && bias !== 'clear' ? 24 : 68,
-      intensity: initPrecip,
+      transitionTimer: initWeather === 'clear' && bias && bias !== 'clear' ? 24 : 68,
+      intensity: Math.max(initPrecip, initWeather === 'windstorm' ? 0.85 : 0),
       precipIntensity: initPrecip,
-      snowDepth: initWeather === 'snow' ? 0.72 : 0,
-      wetness: initWeather === 'rain' ? 0.72 : 0,
+      snowDepth: initWeather === 'blizzard' ? 1.0 : initWeather === 'snow' ? 0.72 : 0,
+      wetness: initWeather === 'downpour' ? 1.0 : initWeather === 'rain' ? 0.72 : 0,
       windAngle: rainAngle,
       windSpeed: initWindSpeed,
       windX: Math.cos(rainAngle) * initWindSpeed,

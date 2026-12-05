@@ -3,8 +3,7 @@
  * Must remain strictly independent of src/engine, src/ui, and src/ai.
  */
 
-import { WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
-import { WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
+import { WAVE6_PASSABLE_PROP_TYPES, WAVE7_PASSABLE_PROP_TYPES } from '../../assets/passablePropTypes.js';
 import { coverFieldWalkSpread, nearestCoverFieldWalkPerSpawn } from './coverFields.js';
 import {
   KERB_PASSABLE_ACCENTS,
@@ -968,7 +967,7 @@ function countAsphaltOnWaterNoStructure(mapData: MapDataFields): number {
   // Count contiguous clusters of uncovered water-crossing asphalt
   let clusters = 0;
   const visited = new Uint8Array(N);
-  const queue = new Int32Array(256);
+  const queue = new Int32Array(N);
   for (let i = 0; i < N; i++) {
     if (!flagged[i] || visited[i]) continue;
     clusters++;

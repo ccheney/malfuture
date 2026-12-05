@@ -6,6 +6,7 @@ import {
   generateMap,
   generateProceduralMap,
   resolveMapSeed,
+  resolveThemeGroundColors,
   getSpawnZoneBounds,
   buildTerrainMesh,
   deformTerrainVertices,
@@ -17,6 +18,7 @@ import {
   deriveStablePropId,
 } from '../src/game/mapGen.js';
 import { buildCpuModels, getBuildingModel } from '../src/assets/models.js';
+import { PALETTE } from '../src/assets/palette.js';
 import { EXPANSION_MAPS } from '../src/game/expansionConfig.js';
 import { WAVE2_MAPS } from '../src/game/wave2MapConfig.js';
 import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
@@ -434,7 +436,7 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
   );
 
   // 2. Ground units slow inside deep craters while flying Gunships maintain full speed
-  const simSpeed = new Simulation({ mapId: 'caldera', enableAI: false });
+  const simSpeed = new Simulation({ mapId: 'caldera', enableAI: false, weatherEnabled: false });
   simSpeed.map.walkGrid.fill(1);
   simSpeed.pathfinder.propGrid.fill(0);
   simSpeed.map.craterDepth.fill(0);
@@ -1356,4 +1358,207 @@ test('Every prop id stage maps to a distinct, positive 24-bit stage key, and gen
   for (const stage of seenStages) {
     assert.ok(PROP_ID_STAGES.includes(stage), `stage "${stage}" stamps prop ids but is not in PROP_ID_STAGES`);
   }
+  assert.ok(PROP_ID_STAGES.includes('hazard_board'), 'hazard_board stage must be registered in PROP_ID_STAGES');
+});
+
+test('MapTheme.ground 3-color palette, 4-tile crater corner sampling, weatherBias startup, symmetry & hazard kits (#224)', async () => {
+  const { terrainPassMethods } = await import('../src/engine/render/terrainPass.js');
+  const { getSceneKitById } = await import('../src/game/map/sceneKits/index.js');
+
+  // 1. Mutating only map.mapTheme.ground shifts DIRT/CLIFF vertex colors in both buildTerrainMesh and TerrainPass,
+  //    and missing mapTheme falls back to PALETTE.terrain
+  const mTheme = generateMap('rustbasin');
+  let dirtTx = -1;
+  let dirtTz = -1;
+  let cliffTx = -1;
+  let cliffTz = -1;
+  for (let z = 20; z < MAP_SIZE - 20 && (dirtTx < 0 || cliffTx < 0); z++) {
+    for (let x = 20; x < MAP_SIZE - 20; x++) {
+      const b = mTheme.biomes[z * MAP_SIZE + x];
+      if (dirtTx < 0 && b === BIOME.DIRT) {
+        dirtTx = x;
+        dirtTz = z;
+      } else if (cliffTx < 0 && b === BIOME.CLIFF) {
+        cliffTx = x;
+        cliffTz = z;
+      }
+      if (dirtTx >= 0 && cliffTx >= 0) break;
+    }
+  }
+  assert.ok(dirtTx >= 0 && cliffTx >= 0, 'Expected DIRT and CLIFF tiles on rustbasin');
+
+  const baseMesh = buildTerrainMesh(mTheme);
+  const basePass = terrainPassMethods._buildTerrainMesh(mTheme, MAP_SIZE);
+
+  mTheme.mapTheme = {
+    ...mTheme.mapTheme,
+    ground: ['#18d940', '#202699', '#f224a8'],
+  };
+  const mutMesh = buildTerrainMesh(mTheme);
+  const mutPass = terrainPassMethods._buildTerrainMesh(mTheme, MAP_SIZE);
+
+  for (const [label, tx, tz] of [
+    ['DIRT', dirtTx, dirtTz],
+    ['CLIFF', cliffTx, cliffTz],
+  ]) {
+    const vOff = (tz * MAP_SIZE + tx) * 4 * TERRAIN_VERTEX_STRIDE + 8;
+    const meshDiff =
+      Math.abs(baseMesh.vertices[vOff] - mutMesh.vertices[vOff]) +
+      Math.abs(baseMesh.vertices[vOff + 1] - mutMesh.vertices[vOff + 1]) +
+      Math.abs(baseMesh.vertices[vOff + 2] - mutMesh.vertices[vOff + 2]);
+    assert.ok(
+      meshDiff > 0.08,
+      `buildTerrainMesh must tint ${label} tiles from MapTheme.ground alone (diff=${meshDiff})`
+    );
+
+    const passOff = (tz * MAP_SIZE + tx) * 4 * 14 + 8;
+    const passDiff =
+      Math.abs(basePass.vertices[passOff] - mutPass.vertices[passOff]) +
+      Math.abs(basePass.vertices[passOff + 1] - mutPass.vertices[passOff + 1]) +
+      Math.abs(basePass.vertices[passOff + 2] - mutPass.vertices[passOff + 2]);
+    assert.ok(
+      passDiff > 0.08,
+      `terrainPassMethods._buildTerrainMesh must tint ${label} tiles from MapTheme.ground alone (diff=${passDiff})`
+    );
+  }
+
+  mTheme.mapTheme = undefined;
+  const fallbackGround = resolveThemeGroundColors(mTheme);
+  assert.equal(fallbackGround.hasThemeGround, false);
+  assert.deepEqual(fallbackGround.primary, PALETTE.terrain.dirt);
+  assert.deepEqual(fallbackGround.dark, PALETTE.terrain.dirtDark);
+  assert.deepEqual(fallbackGround.highlight, PALETTE.terrain.sandstone);
+  const fallbackPass = terrainPassMethods._buildTerrainMesh(mTheme, MAP_SIZE);
+  const cliffPassOff = (cliffTz * MAP_SIZE + cliffTx) * 4 * 14 + 8;
+  const wx = cliffTx;
+  const wz = cliffTz;
+  const expectedMult = 0.94 + Math.sin(wx * 0.22) * Math.cos(wz * 0.24) * 0.07;
+  assert.ok(
+    Math.abs(fallbackPass.vertices[cliffPassOff] - Math.min(1, PALETTE.terrain.cliff[0] * expectedMult)) < 1e-4,
+    'Missing mapTheme must fall back to PALETTE.terrain.cliff in TerrainPass'
+  );
+
+  // 2. Crater sculpting and deformTerrainVertices sample all 4 incident tiles at concrete pad boundaries
+  const craterSim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  craterSim.map.biomes.fill(BIOME.DIRT);
+  craterSim.map.biomes[60 * MAP_SIZE + 60] = BIOME.CONCRETE;
+  craterSim.map.heights.fill(0.5);
+  craterSim.map.cornerHeights.fill(0.5);
+  const cWorld = craterSim.map.tileToWorld(60, 60);
+  const dWorld = craterSim.map.tileToWorld(80, 80);
+  craterSim.createCrater(cWorld.x - 0.8, cWorld.z - 0.8, 3.0, 0.8);
+  craterSim.createCrater(dWorld.x - 0.8, dWorld.z - 0.8, 3.0, 0.8);
+  const padCornerNW = craterSim.map.cornerHeights[60 * (MAP_SIZE + 1) + 60];
+  const dirtCornerNW = craterSim.map.cornerHeights[80 * (MAP_SIZE + 1) + 80];
+  const meshCrater = buildTerrainMesh(craterSim.map);
+  deformTerrainVertices(craterSim.map, meshCrater.vertices, 58, 62, 58, 62);
+  const dirtCornerY =
+    meshCrater.vertices[(59 * MAP_SIZE + 59) * 4 * TERRAIN_VERTEX_STRIDE + 2 * TERRAIN_VERTEX_STRIDE + 1];
+  const padCornerY = meshCrater.vertices[(60 * MAP_SIZE + 60) * 4 * TERRAIN_VERTEX_STRIDE + 1];
+  assert.ok(Math.abs(dirtCornerY - padCornerY) < 1e-5, 'Incident corner on pad edge must remain welded');
+  assert.ok(
+    padCornerNW < 0.5 && padCornerNW > dirtCornerNW,
+    'Concrete pad incident tile must damp corner crater depth'
+  );
+
+  // 3. Simulation honors all sky.weatherBias variants at match start
+  const windSim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  assert.equal(windSim.weather.type, 'windstorm', 'rustbasin weatherBias windstorm must start in windstorm');
+  assert.ok(
+    windSim.weather.transitionTimer >= 60,
+    `already-active weatherBias must stay active >= 60s, got ${windSim.weather.transitionTimer}`
+  );
+  const neonSim = new Simulation({ mapId: 'blackout_megaplex', enableAI: false });
+  assert.equal(neonSim.weather.type, 'rain', 'blackout_megaplex weatherBias neon_rain must start in rain');
+  assert.equal(neonSim.weather.neonRain, true, 'blackout_megaplex must enable neonRain');
+
+  const downpourMap = generateMap('rustbasin');
+  downpourMap.mapTheme = { ...downpourMap.mapTheme, sky: { ...downpourMap.mapTheme.sky, weatherBias: 'downpour' } };
+  const downpourSim = new Simulation({ mapId: 'rustbasin', map: downpourMap, enableAI: false });
+  assert.equal(downpourSim.weather.type, 'downpour');
+  assert.ok(downpourSim.weather.intensity >= 0.85, 'downpour must initialize heavy rain intensity');
+
+  const blizzardMap = generateMap('rustbasin');
+  blizzardMap.mapTheme = { ...blizzardMap.mapTheme, sky: { ...blizzardMap.mapTheme.sky, weatherBias: 'blizzard' } };
+  const blizzardSim = new Simulation({ mapId: 'rustbasin', map: blizzardMap, enableAI: false });
+  assert.equal(blizzardSim.weather.type, 'blizzard');
+  assert.ok(blizzardSim.weather.intensity >= 0.85 && blizzardSim.weather.snowDepth > 0);
+
+  // 4. Procedural skirmish rotational symmetry across 2/3/4/6 players & vitrix_basin cardinal plateau symmetry
+  for (const players of [2, 3, 4, 6]) {
+    const proc = generateProceduralMap({ seed: 4242, players, theme: 'wasteland', waterLevel: 'rivers' });
+    assert.equal(proc.spawns.length, players, `Expected ${players} spawns for ${players}P procedural map`);
+    const buildFracs = proc.spawns.map((sp) => {
+      let ok = 0;
+      let tot = 0;
+      for (let dz = -14; dz <= 14; dz++) {
+        for (let dx = -14; dx <= 14; dx++) {
+          tot++;
+          if (proc.buildGrid[(sp.tz + dz) * MAP_SIZE + (sp.tx + dx)] === 1) ok++;
+        }
+      }
+      return ok / tot;
+    });
+    const spread = Math.max(...buildFracs) - Math.min(...buildFracs);
+    assert.ok(spread <= 0.05, `${players}P procedural buildable spread around spawns too high: ${spread.toFixed(4)}`);
+  }
+
+  const vitrix = generateMap('vitrix_basin');
+  const vitrixCorners = [
+    vitrix.heights[12 * MAP_SIZE + 12],
+    vitrix.heights[12 * MAP_SIZE + (MAP_SIZE - 13)],
+    vitrix.heights[(MAP_SIZE - 13) * MAP_SIZE + 12],
+    vitrix.heights[(MAP_SIZE - 13) * MAP_SIZE + (MAP_SIZE - 13)],
+  ];
+  assert.ok(
+    Math.max(...vitrixCorners) - Math.min(...vitrixCorners) < 0.05,
+    `vitrix_basin corner plateaus must be symmetric across all 4 quadrants: ${vitrixCorners.join(', ')}`
+  );
+  const vitrixOuterCliffs = vitrix.spawns.map((sp) => {
+    const isWest = sp.tx < MAP_SIZE * 0.5;
+    const isNorth = sp.tz < MAP_SIZE * 0.5;
+    const axisX = Math.abs(sp.tx - MAP_SIZE * 0.5) > Math.abs(sp.tz - MAP_SIZE * 0.5);
+    let outerCliffs = 0;
+    let totalCliffs = 0;
+    for (let dz = -12; dz <= 12; dz++) {
+      for (let dx = -12; dx <= 12; dx++) {
+        const tx = sp.tx + dx;
+        const tz = sp.tz + dz;
+        if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) continue;
+        if (vitrix.biomes[tz * MAP_SIZE + tx] !== BIOME.CLIFF) continue;
+        totalCliffs++;
+        const onOuterRim = axisX ? (isWest ? dx <= -11 : dx >= 11) : isNorth ? dz <= -11 : dz >= 11;
+        if (onOuterRim) outerCliffs++;
+      }
+    }
+    return { outerCliffs, totalCliffs };
+  });
+  assert.equal(
+    new Set(vitrixOuterCliffs.map((c) => c.outerCliffs)).size,
+    1,
+    `vitrix_basin outer 12-tile cliff skirts must match across all 4 cardinal spawns: ${vitrixOuterCliffs
+      .map((c) => c.outerCliffs)
+      .join(', ')}`
+  );
+  const vitrixTotalSpread =
+    Math.max(...vitrixOuterCliffs.map((c) => c.totalCliffs)) - Math.min(...vitrixOuterCliffs.map((c) => c.totalCliffs));
+  assert.ok(
+    vitrixTotalSpread <= 20,
+    `vitrix_basin 12-tile cliff count spread across spawns too high: ${vitrixOuterCliffs
+      .map((c) => c.totalCliffs)
+      .join(', ')}`
+  );
+
+  // 5. makeHazardGroundingKit marks passable pieces non-blocking and preserves emitters without warningHue
+  const geoKit = getSceneKitById('hazard_geo_wellhead');
+  assert.ok(geoKit && geoKit.emitters.length >= 1, 'hazard_geo_wellhead must retain emitter');
+  const stealthKit = getSceneKitById('hazard_stealth_edge');
+  assert.ok(stealthKit, 'hazard_stealth_edge kit must exist');
+  assert.equal(stealthKit.nucleus.propType, 'overgrownConservatoryArch');
+  assert.equal(
+    stealthKit.nucleus.blocksPath,
+    false,
+    'Passable overgrownConservatoryArch piece must set blocksPath: false'
+  );
+  assert.ok(stealthKit.emitters.length >= 1, 'hazard_stealth_edge must emit mist even when warningHue omitted');
 });

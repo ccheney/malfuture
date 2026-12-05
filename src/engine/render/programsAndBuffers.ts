@@ -604,6 +604,7 @@ export interface RenderMapLike {
   biomes?: ArrayLike<number>;
   moisture?: ArrayLike<number>;
   craterDepth?: Float32Array;
+  mapTheme?: { ground?: readonly (string | undefined)[] };
   props?: PropInstanceLike[];
   seepNodes?: Array<Record<string, any>>;
   seeps?: Array<Record<string, any>>;

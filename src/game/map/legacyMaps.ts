@@ -570,7 +570,6 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
         tz: clamp(Math.round(GC + Math.sin(rad) * (i % 2 === 0 ? 46 : 36)), 12, GS - 13),
       });
     }
-    ctx.roadGridLines = [26, 118];
     expansionHints.explicitCryoLeaks = [
       [50, 50],
       [93, 93],
@@ -620,7 +619,6 @@ export function runLegacyMapRecipe(id: string, seed: number, reqPlayers: number 
     salvageNodes: [],
     baseHeight: 2.0,
     theme: 'megacity',
-    roadGridLines: null,
     preserveRoadElevation: false,
     presetRoads: [],
     expansionHints: {},
@@ -647,7 +645,6 @@ export function runLegacyMapRecipe(id: string, seed: number, reqPlayers: number 
     salvageNodes: ctx.salvageNodes,
     baseHeight: ctx.baseHeight,
     theme: ctx.theme,
-    roadGridLines: ctx.roadGridLines,
     preserveRoadElevation: ctx.preserveRoadElevation,
     presetRoads: ctx.presetRoads,
     expansionHints: ctx.expansionHints,

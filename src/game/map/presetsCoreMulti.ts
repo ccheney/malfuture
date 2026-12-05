@@ -540,12 +540,13 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
 
     // Elevated plateau cliff skirts around each spawn with wide asphalt ramps into the basin
     for (const s of spawns) {
-      const isSW = s.tx < GC;
+      const isWest = s.tx < GC;
+      const isNorth = s.tz < GC;
       const b = {
-        minX: isSW ? s.tx - 7 : s.tx - 6,
-        maxX: isSW ? s.tx + 6 : s.tx + 7,
-        minZ: isSW ? s.tz - 7 : s.tz - 6,
-        maxZ: isSW ? s.tz + 6 : s.tz + 7,
+        minX: isWest ? s.tx - 7 : s.tx - 6,
+        maxX: isWest ? s.tx + 6 : s.tx + 7,
+        minZ: isNorth ? s.tz - 7 : s.tz - 6,
+        maxZ: isNorth ? s.tz + 6 : s.tz + 7,
       };
       for (let tz = b.minZ - 3; tz <= b.maxZ + 3; tz++) {
         for (let tx = b.minX - 3; tx <= b.maxX + 3; tx++) {

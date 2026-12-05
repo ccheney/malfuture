@@ -3,8 +3,8 @@
  * networking, entity stats, map objects, and HUD callbacks.
  */
 
-/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1; bump B = 3 for Phase 2a/2b; bump C = 4 for Phase 3 themes & curated seeds; bump D = 5 for the Phase 5 hazard warning rows, #100; bump E = 6 for cover field hosts and placement, #112). */
-export const MAPGEN_VERSION = 6;
+/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1; bump B = 3 for Phase 2a/2b; bump C = 4 for Phase 3 themes & curated seeds; bump D = 5 for the Phase 5 hazard warning rows, #100; bump E = 6 for cover field hosts and placement, #112; bump F = 7 for viaduct crossings, slope ramps, MapTheme.ground 3D palette, and procedural symmetry, #224). */
+export const MAPGEN_VERSION = 7;
 
 export type PlaceKind = 'base' | 'district' | 'scene' | 'resource' | 'junction' | 'portal';
 export type StarshipMissionPhase =
@@ -33,7 +33,7 @@ export interface RocketStagePose {
   visible: boolean;
 }
 export type LinkClass = 'highway' | 'arterial' | 'track' | 'maglev' | 'power' | 'pipeline';
-export type CrossingKind = 'ford' | 'bridge' | 'causeway' | 'viaduct' | 'tunnel';
+export type CrossingKind = 'ford' | 'bridge' | 'causeway' | 'viaduct' | 'tunnel' | 'ramp';
 
 export type ZoneId =
   | 'energy_belt'

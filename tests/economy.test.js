@@ -110,7 +110,7 @@ test('Crystal root spread, sprouting, and 2.2x moisture acceleration', () => {
 
 // 3. Seep Node Regrowth & Harvest Values
 test('Harvest tile payout & 18s Seep Node regrowth after depletion', () => {
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   const node = sim.map.seepNodes[0];
   const idx = node.tz * MAP_SIZE + node.tx;
 
@@ -133,7 +133,7 @@ test('Harvest tile payout & 18s Seep Node regrowth after depletion', () => {
 
 // 6. Harvester Autonomous Loop & Credit Generation
 test('Harvester autonomously seeks, harvests, returns, unloads, and deposits credits', () => {
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   sim.teams[0].credits = 500;
   const harv = sim.units.find((u) => u.team === 0 && u.type === 'harvester');
   assert.ok(harv, 'Team 0 must start with a Bulk Harvester');
@@ -193,7 +193,7 @@ test('Harvester autonomously seeks, harvests, returns, unloads, and deposits cre
 
 // 7. Building Placement, Low-Power Slowdown, Production, Sell/Repair
 test('Building placement validation, production queues, low-power slowdown, sell/repair', () => {
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   sim.teams[0].credits = 6000;
   sim.teams[0].alloy = 2000;
   const sw = sim.map.spawns[0];
@@ -481,7 +481,7 @@ test('Dev Mode is removed and wall turret fortifications are cost/power balanced
 
 // 32 (Test #34). Growing Base Influence Zone, Demolished Buildability, Rubble/Wreckage, Deep Craters & Flatten
 test('Growing Base Influence Zone, cleared building buildability, persistent rubble/wreckage, deep craters & flattenCraterArea', () => {
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   sim.teams[0].credits = 8000;
   const sw = sim.map.spawns[0];
 
@@ -651,7 +651,7 @@ test('On-ground construction (0->1.0), cancelConstruction 75% refund, and return
 
 // 39 (Test #41). Vitrix Crystal Buildability, Zero Damage, Regrowth Blocking & P2P Event Sync
 test('Vitrix crystal buildability: builds cleanly over Viridian & Voltaic tiles, clears footprint, blocks 18s regrowth & syncs clearCrystal net event', () => {
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   sim.teams[0].credits = 8000;
   const sw = sim.map.spawns[0];
   const tx = sw.tx - 6;
@@ -958,7 +958,7 @@ test('Self-repair micro-drones, base-wide destroyable Repair Depot drones, and A
   assert.equal(BUILDINGS.repairbay.power, -45);
   assert.equal(BUILDINGS.repairbay.droneMax, 6);
 
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   const sw = sim.map.spawns[0];
   const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
   // Freeze passive Alloy trickle so repair drain is observable cleanly on team 0
@@ -1258,7 +1258,7 @@ test('Multiple factories scale queue cap and build speed linearly; Helipad train
     assert.ok(validResCats.has(def.uiCategory), `Research ${def.id} missing valid uiCategory`);
   }
 
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   sim.teams[0].credits = 30000;
   sim.teams[0].alloy = 3000;
   const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
@@ -1317,7 +1317,7 @@ test('Multiple factories scale queue cap and build speed linearly; Helipad train
 
 // 74. Strategy System: Adjacency District, Relay Pylon Build Influence, Aegis Dome Absorption & Logistics Drones
 test('StrategySystem Adjacency bonuses, relay_pylon influence, aegis_dome shield & logistics drones', () => {
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   const sw = sim.map.spawns[0];
   const fac = sim.placeBuilding(0, 'factory', sw.tx - 7, sw.tz + 2, {
     free: true,
@@ -1356,7 +1356,7 @@ test('StrategySystem Adjacency bonuses, relay_pylon influence, aegis_dome shield
 
 // 75. Directives (Research-Gated), Silent Grid Discount, Black-Market Exchange & Branching Doctrines (All 5 Factions)
 test('Directives require research unlock, track active/cooldown timers, apply Silent Grid discount, and Doctrines lock mutually exclusive', () => {
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   const sw = sim.map.spawns[0];
   sim.teams[0].credits = 5000;
   sim.teams[0].alloy = 600;
@@ -1423,7 +1423,7 @@ test('Directives require research unlock, track active/cooldown timers, apply Si
 
 // 97. Finite AoE4 Crystal Veins & Seep Mother Node Depletion
 test('Finite AoE4 Crystal Veins & Seep Node depletion: reserve exhausts with zero infinite bloom once drained', () => {
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   const cs = sim.crystalSim;
   const sp0 = sim.map.spawns[0];
 
@@ -1519,7 +1519,7 @@ test('Active Salvage Economy: SALVAGE_SMELTER_RATE === 0, Smelter spawns Salvage
   assert.equal(SALVAGE_SMELTER_RATE, 0, 'SALVAGE_SMELTER_RATE must be 0');
   assert.equal(BASE_ALLOY_TRICKLE, 0.25, 'BASE_ALLOY_TRICKLE must be 0.25');
 
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   assert.ok(
     sim.scrapFields.length >= 6,
     `Expected >= 6 scrap fields (starter + contested), got ${sim.scrapFields.length}`
@@ -1617,7 +1617,7 @@ test('Yard 4-Tier Upgrades (32->56->84->120), Pop Cap enforcement, upgradeYard/c
   assert.equal(YARD_TIERS[3].popCap, 84);
   assert.equal(YARD_TIERS[4].popCap, 120);
 
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   sim.teams[0].credits = 20000;
   sim.teams[0].alloy = 6000;
   const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
@@ -1761,7 +1761,7 @@ test('Boot screen START COMMAND button, reserved building exit aprons & Harveste
     'bootSplash.js must wait for user START click'
   );
 
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   sim.teams[0].credits = 9000;
   sim.teams[0].alloy = 2000;
   const ref = sim.buildings.find((b) => b.team === 0 && b.type === 'refinery');

@@ -17,13 +17,7 @@ import type { Wave7CityPropStat } from '../cityPropsWave7.js';
 import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from '../models.js';
 import { PALETTE } from '../palette.js';
 
-export const CROSSING_HARDWARE_PASSABLE_PROP_TYPES: readonly string[] = [
-  'viaductDeck',
-  'roofedTunnelPortal',
-  'causewayCulvert',
-  'interchangeRamp',
-  'reflectorPostRow',
-];
+export { CROSSING_HARDWARE_PASSABLE_PROP_TYPES } from '../passablePropTypes.js';
 
 export const CROSSING_HARDWARE_NON_SHADOW_PROP_TYPES: readonly string[] = [
   'viaductDeck',

@@ -247,6 +247,12 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   assert.equal(WEBMCP_DEV_TOOL_NAMES.length, 1);
   assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 12);
 
+  const firstVig = sim.map.vignettes?.[0];
+  if (firstVig) {
+    const vtx = Math.floor((firstVig.cx ?? 0) / TILE_SIZE);
+    const vtz = Math.floor((firstVig.cz ?? 0) / TILE_SIZE);
+    sim.fog.revealCircle(vtx, vtz, 2);
+  }
   const geoRes = JSON.parse(await registered.get('get_sector_geography').tool.execute({}));
   assert.equal(geoRes.ok, true);
   assert.ok(Array.isArray(geoRes.urbanDistricts) && geoRes.urbanDistricts.length > 0 && Array.isArray(geoRes.bridges));

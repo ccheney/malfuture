@@ -396,8 +396,10 @@ const PRESET_FLOOR_ROWS = ['nonTapPowerLinks', 'nonTapPipelineLinks', 'networkPi
 // Phase 2b (#64) plans the network again around the moved relays, so the preset rows were taken again
 // from this generator. The totals over the 21 presets stay at or above master's (Phase 2a), so a later
 // phase that plans the network again is still held to something. The cover field hosts (#112) change
-// the scene draw, and hex_crossing and terrace_mesa each keep one non-tap power link fewer (226).
-const PRESET_FLOOR_ROW_TOTALS_MIN = { nonTapPowerLinks: 226, nonTapPipelineLinks: 139, networkPipeBridges: 177 };
+// the scene draw, and hex_crossing and terrace_mesa each keep one non-tap power link fewer (226);
+// enabling preset tunnel adoption (#224) restores 7 preset tunnels on orbital_graveyard (10 total vs
+// 3 before), leaving one fewer non-tap power link there (225).
+const PRESET_FLOOR_ROW_TOTALS_MIN = { nonTapPowerLinks: 225, nonTapPipelineLinks: 139, networkPipeBridges: 177 };
 // #75 path row: every spawn pair with every prop blocker on its footprint, against the bare walk grid,
 // held per preset at the played seed.
 const PRESET_CEILING_ROWS = [
@@ -444,9 +446,9 @@ test('Map audit baseline: work counters stay within 25% of the committed per-map
       // #64: Phase 2b moves objects onto contested ground but places as many of each as master; the
       // baseline holds master's counts. Bridges and tunnels follow the road plan, which follows the
       // relays #64 moves, so the baseline takes them from this generator where the plan changed:
-      // terrace_mesa has 0 tunnels (master 1; the highway from Tether Atrium to Bulwark Conservatory no
-      // longer runs through the ridge), procedural-4001 has 2 tunnels (3), and procedural-1001, 2003,
-      // 2004 and 4003 have one bridge fewer.
+      // terrace_mesa and resonator_spire have 0 tunnels (open-air slope ramps replaced former slope
+      // tunnels), procedural-4001 has 0 tunnels (3), and procedural-1001, 2003, 2004 and 4003 have one
+      // bridge fewer.
       assert.deepEqual(row.objectCounts, base.objectCounts, `${key}: object counts differ from the baseline`);
       if (group !== 'presets') return;
       for (const r of PRESET_FLOOR_ROWS) {

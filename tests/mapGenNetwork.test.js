@@ -701,3 +701,417 @@ test('Tracks are routed over walkable land from a road to every resource place, 
     }
   }
 });
+
+test('Cliff-rimmed dry gorges become viaducts, one-sided mesa steps become ramps (no open-air slope tunnels), and sparse place IDs stay safe (#224)', async () => {
+  const { precomputeCrossingCandidates, inspectPolylineAndStampCrossings } =
+    await import('../src/game/map/crossings.js');
+  const { createWorldGraph, addPlace, getPlaceById } = await import('../src/game/map/worldGraph.js');
+  const { adoptPresetRoads } = await import('../src/game/map/presetRoadAdoption.js');
+
+  // 1. Cliff-rimmed dry gorge between two elevated plateaus must classify as 'viaduct', not 'tunnel'
+  {
+    const size = 64;
+    const biomes = new Uint8Array(size * size);
+    const heights = new Float32Array(size * size).fill(0.15);
+    const walkGrid = new Uint8Array(size * size).fill(1);
+    const fineKeepout = new Uint8Array(size * size);
+    for (let z = 0; z < size; z++) {
+      for (let x = 0; x < size; x++) {
+        if (x <= 20 || x >= 28) heights[z * size + x] = 1.25;
+        if ((x >= 21 && x <= 22) || (x >= 26 && x <= 27)) {
+          heights[z * size + x] = 0.6;
+          biomes[z * size + x] = BIOME.CLIFF;
+          walkGrid[z * size + x] = 0;
+        }
+      }
+    }
+    const cands = precomputeCrossingCandidates({
+      biomes,
+      heights,
+      walkGrid,
+      fineKeepout,
+      spawns: [{ tx: 8, tz: 8 }],
+      gridSize: size,
+      cellStep: 4,
+      cw: Math.ceil(size / 4),
+      mode: 'highway',
+    });
+    const kinds = [...cands.values()].flat().map((c) => c.kind);
+    assert.ok(kinds.includes('viaduct'), 'Cliff-rimmed dry gorge must offer viaduct candidates');
+    assert.equal(kinds.includes('tunnel'), false, 'Cliff-rimmed dry gorge must not be misclassified as tunnel');
+  }
+
+  // 2. One-sided mesa/terrace step (high plateau stepping down onto low flat plain) must become 'ramp', not 'tunnel'
+  {
+    const size = 64;
+    const biomes = new Uint8Array(size * size);
+    const heights = new Float32Array(size * size).fill(0.15);
+    const walkGrid = new Uint8Array(size * size).fill(1);
+    const buildGrid = new Uint8Array(size * size).fill(1);
+    const fineKeepout = new Uint8Array(size * size);
+    for (let z = 0; z < size; z++) {
+      for (let x = 0; x < size; x++) {
+        if (x <= 26) heights[z * size + x] = 1.25;
+        if (x >= 27 && x <= 31) {
+          heights[z * size + x] = 0.7;
+          biomes[z * size + x] = BIOME.CLIFF;
+          walkGrid[z * size + x] = 0;
+        }
+      }
+    }
+    const cands = precomputeCrossingCandidates({
+      biomes,
+      heights,
+      walkGrid,
+      fineKeepout,
+      spawns: [{ tx: 8, tz: 8 }],
+      gridSize: size,
+      cellStep: 4,
+      cw: Math.ceil(size / 4),
+      mode: 'highway',
+    });
+    const kinds = [...cands.values()].flat().map((c) => c.kind);
+    assert.ok(kinds.includes('ramp'), 'One-sided mesa cliff step must offer ramp candidates');
+    assert.equal(kinds.includes('tunnel'), false, 'One-sided mesa cliff step must not offer tunnel candidates');
+
+    const tunnels = [];
+    const stamped = inspectPolylineAndStampCrossings({
+      pts: [
+        [20, 32],
+        [40, 32],
+      ],
+      linkClass: 'highway',
+      allowBridges: true,
+      allowTunnels: true,
+      paintAsphalt: true,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      spawns: [{ tx: 8, tz: 8 }],
+      gridSize: size,
+      seenBridgeMidpoints: [],
+      seenTunnelMidpoints: [],
+      autoBridges: [],
+      tunnels,
+    });
+    assert.ok(
+      stamped.crossings.some((c) => c.kind === 'ramp'),
+      'Mesa step polyline must stamp a ramp crossing'
+    );
+    assert.equal(tunnels.length, 0, 'Mesa step must not stamp an open-air tunnel');
+  }
+
+  // 3. Real preset regression checks: nomad_badlands restores viaducts; terrace_mesa & resonator_spire have 0 slope tunnels
+  const nomad = generateMap('nomad_badlands');
+  assert.ok(nomad.viaducts.length >= 3, `nomad_badlands must restore >= 3 viaducts, got ${nomad.viaducts.length}`);
+  assert.ok(
+    nomad.props.some((p) => p.type === 'viaductPier') && nomad.props.some((p) => p.type === 'viaductDeck'),
+    'nomad_badlands viaducts must place viaductPier and viaductDeck props'
+  );
+  for (const id of ['terrace_mesa', 'resonator_spire']) {
+    const m = generateMap(id);
+    assert.equal(m.tunnels.length, 0, `${id} must have 0 open-air slope tunnels (got ${m.tunnels.length})`);
+  }
+
+  // 4. Non-index place IDs (place.id !== array index) must work in adoptPresetRoads and addTrackLink
+  {
+    const g = createWorldGraph();
+    const pA = addPlace(g, 'base', 10, 32, 'Alpha');
+    const pB = addPlace(g, 'base', 54, 32, 'Beta');
+    const pRes = addPlace(g, 'resource', 32, 48, 'Crystal');
+    pRes.id = 99;
+    assert.notEqual(pRes.id, g.places.indexOf(pRes), 'Test requires place.id !== array index');
+    assert.equal(getPlaceById(g, pRes.id), pRes);
+
+    const adopted = adoptPresetRoads({
+      graph: g,
+      polylines: [
+        [
+          [10, 32],
+          [54, 32],
+        ],
+      ],
+      places: [pA, pB],
+      districtRadiusById: new Map(),
+      requiredCrossings: [{ kind: 'bridge', a: [28, 32], b: [36, 32] }],
+    });
+    assert.equal(adopted.matchedCrossings.has(0), true);
+    assert.equal(g.links[0].crossings.length, 1);
+
+    const { addTrackLink } = await import('../src/game/map/trackRouter.js');
+    const size = 64;
+    const biomes = new Uint8Array(size * size);
+    const walkGrid = new Uint8Array(size * size).fill(1);
+    for (let x = 10; x <= 54; x++) biomes[32 * size + x] = BIOME.ASPHALT;
+    const track = addTrackLink(g, { biomes, walkGrid, gridSize: size }, pRes.id, new Map(), { expansions: 0 });
+    assert.ok(track && track.to === pRes.id, 'Track link must reference sparse resource place.id');
+  }
+
+  // 5. Negative one-sided 1.25 -> 0.75 plateau step (skirt without a dip below both ends) must not become a viaduct
+  {
+    const size = 64;
+    const biomes = new Uint8Array(size * size);
+    const heights = new Float32Array(size * size).fill(0.75);
+    const walkGrid = new Uint8Array(size * size).fill(1);
+    const buildGrid = new Uint8Array(size * size).fill(1);
+    const fineKeepout = new Uint8Array(size * size);
+    for (let z = 0; z < size; z++) {
+      for (let x = 0; x < size; x++) {
+        if (x <= 24) heights[z * size + x] = 1.25;
+        if (x >= 25 && x <= 28) {
+          heights[z * size + x] = 0.95;
+          biomes[z * size + x] = BIOME.CLIFF;
+          walkGrid[z * size + x] = 0;
+        }
+      }
+    }
+    const cands = precomputeCrossingCandidates({
+      biomes,
+      heights,
+      walkGrid,
+      fineKeepout,
+      spawns: [{ tx: 8, tz: 8 }],
+      gridSize: size,
+      cellStep: 4,
+      cw: Math.ceil(size / 4),
+      mode: 'highway',
+    });
+    const kinds = [...cands.values()].flat().map((c) => c.kind);
+    assert.equal(kinds.includes('viaduct'), false, 'One-sided 1.25 -> 0.75 plateau step must not offer viaduct');
+    assert.ok(kinds.includes('ramp'), 'One-sided 1.25 -> 0.75 plateau step must offer ramp');
+
+    const autoBridges = [];
+    const stampedNoPaint = inspectPolylineAndStampCrossings({
+      pts: [
+        [18, 32],
+        [38, 32],
+      ],
+      linkClass: 'highway',
+      allowBridges: true,
+      allowTunnels: true,
+      paintAsphalt: false,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      spawns: [{ tx: 8, tz: 8 }],
+      gridSize: size,
+      seenBridgeMidpoints: [],
+      seenTunnelMidpoints: [],
+      autoBridges,
+      tunnels: [],
+    });
+    assert.equal(
+      stampedNoPaint.crossings.some((c) => c.kind === 'viaduct'),
+      false,
+      'One-sided 1.25 -> 0.75 step must not stamp a viaduct crossing'
+    );
+    assert.equal(autoBridges.length, 0, 'One-sided 1.25 -> 0.75 step must not emit an auto-viaduct');
+
+    const stampedPaint = inspectPolylineAndStampCrossings({
+      pts: [
+        [18, 32],
+        [38, 32],
+      ],
+      linkClass: 'highway',
+      allowBridges: true,
+      allowTunnels: true,
+      paintAsphalt: true,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      spawns: [{ tx: 8, tz: 8 }],
+      gridSize: size,
+      seenBridgeMidpoints: [],
+      seenTunnelMidpoints: [],
+      autoBridges: [],
+      tunnels: [],
+    });
+    assert.ok(
+      stampedPaint.crossings.some((c) => c.kind === 'ramp'),
+      'One-sided 1.25 -> 0.75 step with paintAsphalt must stamp a ramp'
+    );
+  }
+
+  // 6. Positive ridge tunnel fixture + preset tunnel adoption via inspectLinkCrossings
+  {
+    const size = 64;
+    const biomes = new Uint8Array(size * size);
+    const heights = new Float32Array(size * size).fill(0.45);
+    const walkGrid = new Uint8Array(size * size).fill(1);
+    const buildGrid = new Uint8Array(size * size).fill(1);
+    const fineKeepout = new Uint8Array(size * size);
+    for (let z = 0; z < size; z++) {
+      for (let x = 27; x <= 33; x++) {
+        heights[z * size + x] = 1.45;
+        biomes[z * size + x] = BIOME.CLIFF;
+        walkGrid[z * size + x] = 0;
+      }
+    }
+    for (let x = 14; x <= 26; x++) biomes[32 * size + x] = BIOME.ASPHALT;
+    for (let x = 34; x <= 48; x++) biomes[32 * size + x] = BIOME.ASPHALT;
+    const cands = precomputeCrossingCandidates({
+      biomes,
+      heights,
+      walkGrid,
+      fineKeepout,
+      spawns: [{ tx: 8, tz: 8 }],
+      gridSize: size,
+      cellStep: 4,
+      cw: Math.ceil(size / 4),
+      mode: 'highway',
+    });
+    const kinds = [...cands.values()].flat().map((c) => c.kind);
+    assert.ok(kinds.includes('tunnel'), 'Flanked high CLIFF ridge must offer tunnel candidates');
+
+    const g = createWorldGraph();
+    const pA = addPlace(g, 'base', 14, 32, 'West');
+    const pB = addPlace(g, 'base', 48, 32, 'East');
+    const adopted = adoptPresetRoads({
+      graph: g,
+      polylines: [
+        [
+          [14, 32],
+          [48, 32],
+        ],
+      ],
+      places: [pA, pB],
+      districtRadiusById: new Map(),
+      requiredCrossings: [],
+      inspectLinkCrossings: (pts) =>
+        inspectPolylineAndStampCrossings({
+          pts,
+          linkClass: 'highway',
+          allowBridges: true,
+          allowTunnels: true,
+          paintAsphalt: false,
+          biomes,
+          heights,
+          walkGrid,
+          buildGrid,
+          spawns: [{ tx: 8, tz: 8 }],
+          gridSize: size,
+          seenBridgeMidpoints: [],
+          seenTunnelMidpoints: [],
+          autoBridges: [],
+          tunnels: [],
+        }).crossings,
+    });
+    assert.equal(adopted.linkIds.length, 1);
+    assert.ok(
+      g.links[0].crossings.some((c) => c.kind === 'tunnel'),
+      'Preset link crossing a flanked ridge must adopt a tunnel crossing via inspectLinkCrossings'
+    );
+  }
+
+  // 7. Mesa-edge clip (clipping the edge of a circular cliff mesa: only inner flank elevated) must classify and stamp as 'ramp', never 'tunnel'
+  {
+    const size = 64;
+    const biomes = new Uint8Array(size * size);
+    const heights = new Float32Array(size * size).fill(0.45);
+    const walkGrid = new Uint8Array(size * size).fill(1);
+    const buildGrid = new Uint8Array(size * size).fill(1);
+    const fineKeepout = new Uint8Array(size * size);
+    for (let z = 0; z < size; z++) {
+      for (let x = 0; x < size; x++) {
+        if (Math.hypot(x - 32, z - 44) <= 12.2) {
+          heights[z * size + x] = 1.45;
+          biomes[z * size + x] = BIOME.CLIFF;
+          walkGrid[z * size + x] = 0;
+        }
+      }
+    }
+    const edgeClipPts = [
+      [18, 42],
+      [30, 30],
+    ];
+    for (let s = 0; s <= 40; s++) {
+      const t = s / 40;
+      const px = Math.round(18 + (30 - 18) * t);
+      const pz = Math.round(42 + (30 - 42) * t);
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const tx = px + dx;
+          const tz = pz + dz;
+          const idx = tz * size + tx;
+          if (biomes[idx] !== BIOME.CLIFF) biomes[idx] = BIOME.ASPHALT;
+        }
+      }
+    }
+
+    const cands = precomputeCrossingCandidates({
+      biomes,
+      heights,
+      walkGrid,
+      fineKeepout,
+      spawns: [{ tx: 8, tz: 8 }],
+      gridSize: size,
+      cellStep: 4,
+      cw: Math.ceil(size / 4),
+      mode: 'highway',
+    });
+    const edgeClipCands = [...cands.values()]
+      .flat()
+      .filter((c) => Math.max(c.ax, c.bx) <= 30 && Math.min(c.az, c.bz) <= 34);
+    assert.ok(
+      edgeClipCands.some((c) => c.kind === 'ramp'),
+      'Single-flank mesa edge clip must classify as ramp in precomputeCrossingCandidates'
+    );
+    assert.equal(
+      edgeClipCands.some((c) => c.kind === 'tunnel'),
+      false,
+      'Single-flank mesa edge clip must not classify as tunnel in precomputeCrossingCandidates'
+    );
+
+    const tunnelsNoPaint = [];
+    const stampedNoPaint = inspectPolylineAndStampCrossings({
+      pts: edgeClipPts,
+      linkClass: 'highway',
+      allowBridges: true,
+      allowTunnels: true,
+      paintAsphalt: false,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      spawns: [{ tx: 8, tz: 8 }],
+      gridSize: size,
+      seenBridgeMidpoints: [],
+      seenTunnelMidpoints: [],
+      autoBridges: [],
+      tunnels: tunnelsNoPaint,
+    });
+    assert.equal(tunnelsNoPaint.length, 0, 'Single-flank mesa edge clip must not stamp a tunnel');
+    assert.equal(
+      stampedNoPaint.crossings.some((c) => c.kind === 'tunnel'),
+      false,
+      'Single-flank mesa edge clip must not return a tunnel crossing'
+    );
+
+    const tunnelsPaint = [];
+    const stampedPaint = inspectPolylineAndStampCrossings({
+      pts: edgeClipPts,
+      linkClass: 'highway',
+      allowBridges: true,
+      allowTunnels: true,
+      paintAsphalt: true,
+      biomes,
+      heights,
+      walkGrid,
+      buildGrid,
+      spawns: [{ tx: 8, tz: 8 }],
+      gridSize: size,
+      seenBridgeMidpoints: [],
+      seenTunnelMidpoints: [],
+      autoBridges: [],
+      tunnels: tunnelsPaint,
+    });
+    assert.equal(tunnelsPaint.length, 0, 'Painted single-flank mesa edge clip must not stamp a tunnel');
+    assert.ok(
+      stampedPaint.crossings.some((c) => c.kind === 'ramp'),
+      'Painted single-flank mesa edge clip must stamp a ramp'
+    );
+  }
+});

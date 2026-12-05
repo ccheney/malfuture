@@ -19,7 +19,7 @@ import type { Wave7CityPropStat } from '../cityPropsWave7.js';
 import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from '../models.js';
 import { PALETTE } from '../palette.js';
 
-export const RUINS_MEGASTRUCTURE_PASSABLE_PROP_TYPES: readonly string[] = ['megastructureRib', 'fallenDeckSlab'];
+export { RUINS_MEGASTRUCTURE_PASSABLE_PROP_TYPES } from '../passablePropTypes.js';
 
 export const RUINS_MEGASTRUCTURE_NON_SHADOW_PROP_TYPES: readonly string[] = ['fallenDeckSlab'];
 

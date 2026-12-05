@@ -23,18 +23,7 @@ import type { Wave7CityPropStat } from '../cityPropsWave7.js';
 import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from '../models.js';
 import { PALETTE } from '../palette.js';
 
-export const GROUND_CLUTTER_PASSABLE_PROP_TYPES: ReadonlyArray<string> = [
-  'barrelCluster',
-  'tyreStack',
-  'coneRow',
-  'cableSpool',
-  'palletStack',
-  'tarpedCargo',
-  'scavengerDroneFlock',
-  'frontierHaulTruck',
-  'dustDevilVortex',
-  'ashMothSwarm',
-];
+export { GROUND_CLUTTER_PASSABLE_PROP_TYPES } from '../passablePropTypes.js';
 
 export const GROUND_CLUTTER_NON_SHADOW_PROP_TYPES: ReadonlyArray<string> = [
   'barrelCluster',

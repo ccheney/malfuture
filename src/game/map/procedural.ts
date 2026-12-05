@@ -184,7 +184,9 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     }
   }
 
-  // Primary cross-axis orientation orthogonal to spawn axis (with wild variance)
+  const baseAngleRad = (baseAngleDeg * Math.PI) / 180;
+  const bisectorAng = baseAngleRad + Math.PI / players;
+  const symRng = new SeededRNG((mixedSeed ^ 0x6a3c9e17) >>> 0);
   const orderedSpawns = [...spawns].sort((a, b) => Math.atan2(a.tz - cz, a.tx - cx) - Math.atan2(b.tz - cz, b.tx - cx));
   const midAngles = [];
   for (let i = 0; i < orderedSpawns.length; i++) {
@@ -208,6 +210,130 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     return roll < 0.18;
   };
   const useBlueHydro = preferBlueWater(theme, rng.next());
+  const deflectPtsFromSpawns = (
+    rawPts: ReadonlyArray<readonly [number, number]>,
+    minClear: number
+  ): Array<[number, number]> => {
+    if (rawPts.length < 2) return rawPts.map(([x, z]) => [Math.round(x), Math.round(z)]);
+    // Subdivide finely and push around a consistent perpendicular side of any close spawn so
+    // consecutive points never jump to opposite sides of a spawn and cut across its build zone.
+    const r0 = rawPts[0];
+    const r1 = rawPts[rawPts.length - 1];
+    const lineDx = r1[0] - r0[0];
+    const lineDz = r1[1] - r0[1];
+    const lineLen = Math.hypot(lineDx, lineDz) || 1;
+    const lnx = -lineDz / lineLen;
+    const lnz = lineDx / lineLen;
+
+    const dirX = lineDx / lineLen;
+    const dirZ = lineDz / lineLen;
+    const minChordClear = 15.5 * scale + (minClear - 14.5 * scale) * 0.6;
+    const pushSigns = spawns.map((sp) => {
+      const sideDot = (sp.tx - r0[0]) * lnx + (sp.tz - r0[1]) * lnz;
+      let sign = sideDot >= 0 ? -1 : 1;
+      const ox = sp.tx + lnx * sign * minClear;
+      const oz = sp.tz + lnz * sign * minClear;
+      if (ox < 4 || ox > MAP_SIZE - 5 || oz < 4 || oz > MAP_SIZE - 5) {
+        const fx = sp.tx - lnx * sign * minClear;
+        const fz = sp.tz - lnz * sign * minClear;
+        const flipInBounds = fx >= 4 && fx <= MAP_SIZE - 5 && fz >= 4 && fz <= MAP_SIZE - 5;
+        const toCenterDot = (cx - sp.tx) * (lnx * sign) + (cz - sp.tz) * (lnz * sign);
+        if (flipInBounds || toCenterDot < 0) sign = -sign;
+      }
+      return sign;
+    });
+
+    const pushPoint = (px: number, pz: number): [number, number] => {
+      let x = px;
+      let z = pz;
+      for (let i = 0; i < spawns.length; i++) {
+        const sp = spawns[i];
+        const pushSign = pushSigns[i];
+        const d = Math.hypot(x - sp.tx, z - sp.tz);
+        if (d < minClear) {
+          const along = (x - sp.tx) * dirX + (z - sp.tz) * dirZ;
+          const perpNeeded = Math.sqrt(Math.max(0, minClear * minClear - along * along));
+          const curPerp = (x - sp.tx) * lnx + (z - sp.tz) * lnz;
+          if (curPerp * pushSign < perpNeeded) {
+            x = sp.tx + dirX * along + lnx * pushSign * perpNeeded;
+            z = sp.tz + dirZ * along + lnz * pushSign * perpNeeded;
+          }
+          x = clamp(x, 3, MAP_SIZE - 4);
+          z = clamp(z, 3, MAP_SIZE - 4);
+          const dAfter = Math.hypot(x - sp.tx, z - sp.tz);
+          if (dAfter < minChordClear) {
+            const rx = dAfter > 0.5 ? x - sp.tx : cx - sp.tx;
+            const rz = dAfter > 0.5 ? z - sp.tz : cz - sp.tz;
+            const rLen = Math.hypot(rx, rz) || 1;
+            x = clamp(sp.tx + (rx / rLen) * (minClear + 0.5), 3, MAP_SIZE - 4);
+            z = clamp(sp.tz + (rz / rLen) * (minClear + 0.5), 3, MAP_SIZE - 4);
+          }
+        }
+      }
+      return [clamp(Math.round(x), 3, MAP_SIZE - 4), clamp(Math.round(z), 3, MAP_SIZE - 4)];
+    };
+
+    const dense: Array<[number, number]> = [];
+    for (let i = 0; i < rawPts.length - 1; i++) {
+      const [ax, az] = rawPts[i];
+      const [bx, bz] = rawPts[i + 1];
+      const segLen = Math.hypot(bx - ax, bz - az);
+      const steps = Math.max(1, Math.ceil(segLen / (3 * scale)));
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        dense.push([ax + (bx - ax) * t, az + (bz - az) * t]);
+      }
+    }
+    dense.push([r1[0], r1[1]]);
+    let result = dense.map(([px, pz]) => pushPoint(px, pz));
+
+    // Subdivide only chords that cut close enough to intrude on a spawn build zone.
+    for (let pass = 0; pass < 4; pass++) {
+      const next: Array<[number, number]> = [result[0]];
+      let splitAny = false;
+      for (let k = 0; k < result.length - 1; k++) {
+        const a = result[k];
+        const b = result[k + 1];
+        const vx = b[0] - a[0];
+        const vz = b[1] - a[1];
+        const lenSq = vx * vx + vz * vz;
+        let arcPt: [number, number] | null = null;
+        if (lenSq >= 4.0) {
+          for (let i = 0; i < spawns.length; i++) {
+            const sp = spawns[i];
+            const t = clamp(((sp.tx - a[0]) * vx + (sp.tz - a[1]) * vz) / lenSq, 0, 1);
+            const qx = a[0] + vx * t;
+            const qz = a[1] + vz * t;
+            const d = Math.hypot(qx - sp.tx, qz - sp.tz);
+            if (d < minChordClear) {
+              const rx = d > 1.0 ? qx - sp.tx : lnx * pushSigns[i];
+              const rz = d > 1.0 ? qz - sp.tz : lnz * pushSigns[i];
+              const rLen = Math.hypot(rx, rz) || 1;
+              let wx = clamp(Math.round(sp.tx + (rx / rLen) * (minClear + 0.5)), 3, MAP_SIZE - 4);
+              let wz = clamp(Math.round(sp.tz + (rz / rLen) * (minClear + 0.5)), 3, MAP_SIZE - 4);
+              if (Math.hypot(wx - sp.tx, wz - sp.tz) < minChordClear) {
+                const inX = cx - sp.tx;
+                const inZ = cz - sp.tz;
+                const inLen = Math.hypot(inX, inZ) || 1;
+                wx = clamp(Math.round(sp.tx + (inX / inLen) * (minClear + 0.5)), 3, MAP_SIZE - 4);
+                wz = clamp(Math.round(sp.tz + (inZ / inLen) * (minClear + 0.5)), 3, MAP_SIZE - 4);
+              }
+              arcPt = [wx, wz];
+              break;
+            }
+          }
+        }
+        if (arcPt) {
+          next.push(arcPt);
+          splitAny = true;
+        }
+        next.push(b);
+      }
+      result = next;
+      if (!splitAny) break;
+    }
+    return result;
+  };
   const paintChannel = (
     pts: ReadonlyArray<readonly [number, number]>,
     rad: number,
@@ -215,11 +341,12 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     seedOff: number,
     forceType: 'water' | 'seep' | null = null
   ): void => {
+    const safePts = deflectPtsFromSpawns(pts, 14.5 * scale + bankRad);
     const useWater = forceType === 'water' ? true : forceType === 'seep' ? false : useBlueHydro;
     if (useWater) {
-      paintWaterStream(pts, rad, bankRad, biomes, heights, moisture, walkGrid, buildGrid, mixedSeed + seedOff);
+      paintWaterStream(safePts, rad, bankRad, biomes, heights, moisture, walkGrid, buildGrid, mixedSeed + seedOff);
     } else {
-      paintSeepStream(pts, rad, bankRad, biomes, heights, moisture, walkGrid, buildGrid, mixedSeed + seedOff);
+      paintSeepStream(safePts, rad, bankRad, biomes, heights, moisture, walkGrid, buildGrid, mixedSeed + seedOff);
     }
   };
   const buildWavePath = (
@@ -317,29 +444,33 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         MAP_SIZE
       );
     } else if (archetype === 'delta_forks') {
-      const branches = Math.max(3, players);
-      const angOff = rng.range(0, Math.PI * 2);
+      const branches = players === 2 ? 4 : players;
+      const forkAmp = symRng.range(5, 9) * scale;
+      const forkPhase = symRng.range(0, Math.PI * 2);
       for (let i = 0; i < branches; i++) {
-        const ang = (i / branches) * Math.PI * 2 + angOff + rng.range(-0.22, 0.22);
-        const pts = buildWavePath(ang, 0, 10 * scale, 72 * scale, rng.range(5, 10) * scale, 0.1, i * 1.9);
+        const ang = bisectorAng + (i / branches) * Math.PI * 2;
+        const pts = buildWavePath(ang, 0, 10 * scale, 72 * scale, forkAmp, 0.1, forkPhase);
         paintChannel(pts, seepRad * 0.95, bankRad * 0.95, 101 + i * 29);
       }
       paintWaterBay(cx, cz, 12 * scale, 12 * scale, biomes, heights, moisture, walkGrid, buildGrid, mixedSeed + 17);
     } else if (archetype === 'serpentine_canyon') {
       const pts = buildWavePath(primaryCrossAng, 0, -76 * scale, 76 * scale, 15 * scale, 0.09, rng.range(0, 6.28));
       paintChannel(pts, seepRad * 1.1, bankRad * 1.2, 53);
-      // Canyon ridge cliffs along inner bends away from spawns
-      for (const offsetSide of [-24 * scale, 24 * scale]) {
+      // Symmetric canyon ridge mesas along spawn bisectors away from spawns
+      const canyonRad = symRng.range(22, 30) * scale;
+      const canyonMesaR = symRng.range(5.5, 7.5) * scale;
+      for (let i = 0; i < players; i++) {
+        const ang = bisectorAng + (i / players) * Math.PI * 2;
         paintCliffMesa(
-          cx + perpCos * offsetSide + crossCos * rng.range(-18, 18),
-          cz + perpSin * offsetSide + crossSin * rng.range(-18, 18),
-          rng.range(6, 8) * scale,
+          cx + Math.cos(ang) * canyonRad,
+          cz + Math.sin(ang) * canyonRad,
+          canyonMesaR,
           2.35,
           biomes,
           heights,
           walkGrid,
           buildGrid,
-          mixedSeed + Math.round(offsetSide),
+          mixedSeed + 200 + i * 29,
           spawns
         );
       }
@@ -420,26 +551,32 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     const islands = [];
     for (const s of spawns) islands.push({ x: s.tx, z: s.tz, r: 21 * scale });
     if (archetype === 'archipelago') {
-      islands.push({ x: cx + rng.range(-6, 6), z: cz + rng.range(-6, 6), r: 16 * scale });
-      const ringCount = rng.int(4, 6);
-      const rOff = rng.range(0, Math.PI * 2);
+      islands.push({ x: cx, z: cz, r: (players <= 3 ? 16.5 : 16.0) * scale });
+      const ringCount = players <= 3 ? 6 : players;
+      const ringRad = symRng.range(35, 47) * scale;
+      const ringR = (ringCount >= 6 ? symRng.range(12.2, 14.8) : symRng.range(12.8, 15.6)) * scale;
       for (let i = 0; i < ringCount; i++) {
-        const ang = rOff + (i / ringCount) * Math.PI * 2 + rng.range(-0.2, 0.2);
-        const rad = rng.range(32, 54) * scale;
+        const ang = bisectorAng + (i / ringCount) * Math.PI * 2;
         islands.push({
-          x: clamp(cx + Math.cos(ang) * rad, 22, MAP_SIZE - 23),
-          z: clamp(cz + Math.sin(ang) * rad, 22, MAP_SIZE - 23),
-          r: rng.range(11, 16) * scale,
+          x: clamp(cx + Math.cos(ang) * ringRad, 22, MAP_SIZE - 23),
+          z: clamp(cz + Math.sin(ang) * ringRad, 22, MAP_SIZE - 23),
+          r: ringR,
         });
       }
     } else if (archetype === 'atoll_ring') {
-      islands.push({ x: cx, z: cz, r: 19 * scale });
-      for (let i = 0; i < 6; i++) {
-        const ang = (i / 6) * Math.PI * 2 + baseAngleDeg * (Math.PI / 180) + 0.52;
+      islands.push({ x: cx, z: cz, r: 18 * scale });
+      const atollCount = players === 4 ? 8 : 6;
+      const atollR =
+        (atollCount === 8 ? symRng.range(9.5, 11.8) : players === 6 ? symRng.range(13.0, 15.0) : symRng.range(12, 15)) *
+        scale;
+      const atollRad = (atollCount === 8 ? 46 : 42) * scale;
+      const atollOff = players === 4 ? bisectorAng : baseAngleRad + 0.52;
+      for (let i = 0; i < atollCount; i++) {
+        const ang = (i / atollCount) * Math.PI * 2 + atollOff;
         islands.push({
-          x: clamp(cx + Math.cos(ang) * (42 * scale), 20, MAP_SIZE - 21),
-          z: clamp(cz + Math.sin(ang) * (42 * scale), 20, MAP_SIZE - 21),
-          r: rng.range(12, 15) * scale,
+          x: clamp(cx + Math.cos(ang) * atollRad, 20, MAP_SIZE - 21),
+          z: clamp(cz + Math.sin(ang) * atollRad, 20, MAP_SIZE - 21),
+          r: atollR,
         });
       }
     } else {
@@ -484,15 +621,52 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   } else {
     // Dry land: distinct highland / ridge / terrace formations
     if (archetype === 'highland_mesas' || archetype === 'urban_tiered') {
-      const platCount = rng.int(2, 4);
-      const pRot = rng.range(0, Math.PI * 2);
-      for (let i = 0; i < platCount; i++) {
-        const ang = pRot + (i / platCount) * Math.PI * 2;
-        const rad = i === 0 && rng.next() < 0.5 ? 0 : rng.range(26, 48) * scale;
-        const px = Math.round(cx + Math.cos(ang) * rad);
-        const pz = Math.round(cz + Math.sin(ang) * rad);
-        const rx = Math.round(rng.range(10, 15) * scale);
-        const rz = Math.round(rng.range(10, 15) * scale);
+      const hasCenterPlat = symRng.next() < 0.45;
+      const ringCount = players;
+      const ringRad = (players >= 6 ? symRng.range(24, 38) : symRng.range(28, 44)) * scale;
+      const rx = Math.round((players >= 6 ? symRng.range(8, 11) : symRng.range(10, 13.5)) * scale);
+      const rz = rx;
+      if (hasCenterPlat) {
+        const cr = Math.round(symRng.range(10, 13) * scale);
+        paintTerracedPlateau(
+          cx,
+          cz,
+          cr,
+          cr,
+          1.85,
+          biomes,
+          heights,
+          walkGrid,
+          buildGrid,
+          mixedSeed + 41,
+          spawns,
+          { minSpawnDist: 14.5 },
+          MAP_SIZE
+        );
+        for (let i = 0; i < players; i++) {
+          const ang = bisectorAng + (i / players) * Math.PI * 2;
+          const ux = Math.cos(ang);
+          const uz = Math.sin(ang);
+          paintSwitchbackRamp(
+            [
+              [Math.round(cx + ux * (cr + 4)), Math.round(cz + uz * (cr + 4))],
+              [Math.round(cx + ux * (cr - 3)), Math.round(cz + uz * (cr - 3))],
+            ],
+            2.1,
+            baseHeight,
+            1.85,
+            biomes,
+            heights,
+            walkGrid,
+            buildGrid,
+            MAP_SIZE
+          );
+        }
+      }
+      for (let i = 0; i < ringCount; i++) {
+        const ang = bisectorAng + (i / ringCount) * Math.PI * 2;
+        const px = Math.round(cx + Math.cos(ang) * ringRad);
+        const pz = Math.round(cz + Math.sin(ang) * ringRad);
         paintTerracedPlateau(
           px,
           pz,
@@ -505,13 +679,15 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
           buildGrid,
           mixedSeed + 41 + i * 19,
           spawns,
-          {},
+          { minSpawnDist: 14.5 },
           MAP_SIZE
         );
+        const ux = Math.cos(ang);
+        const uz = Math.sin(ang);
         paintSwitchbackRamp(
           [
-            [px, pz - rz - 4],
-            [px, pz - rz + 3],
+            [Math.round(px - ux * (rx + 4)), Math.round(pz - uz * (rz + 4))],
+            [Math.round(px - ux * (rx - 3)), Math.round(pz - uz * (rz - 3))],
           ],
           2.1,
           baseHeight,
@@ -524,8 +700,8 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         );
         paintSwitchbackRamp(
           [
-            [px, pz + rz + 4],
-            [px, pz + rz - 3],
+            [Math.round(px + ux * (rx + 4)), Math.round(pz + uz * (rz + 4))],
+            [Math.round(px + ux * (rx - 3)), Math.round(pz + uz * (rz - 3))],
           ],
           2.1,
           baseHeight,
@@ -538,45 +714,62 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         );
       }
     } else if (archetype === 'twin_ridges') {
-      for (const side of [-26 * scale, 26 * scale]) {
-        for (let k = -1; k <= 1; k++) {
-          const rx = cx + perpCos * side + crossCos * k * (24 * scale);
-          const rz = cz + perpSin * side + crossSin * k * (24 * scale);
-          paintCliffMesa(
-            rx,
-            rz,
-            rng.range(6.5, 9.0) * scale,
-            rng.range(2.1, 2.8),
-            biomes,
-            heights,
-            walkGrid,
-            buildGrid,
-            mixedSeed + (k + 4) * 23,
-            spawns
-          );
-        }
+      const ridgeRad = symRng.range(24, 34) * scale;
+      const ridgeMesaR = symRng.range(6.0, 8.2) * scale;
+      const ridgeH = symRng.range(2.1, 2.75);
+      for (let i = 0; i < players; i++) {
+        const ang = bisectorAng + (i / players) * Math.PI * 2;
+        paintCliffMesa(
+          cx + Math.cos(ang) * ridgeRad,
+          cz + Math.sin(ang) * ridgeRad,
+          ridgeMesaR,
+          ridgeH,
+          biomes,
+          heights,
+          walkGrid,
+          buildGrid,
+          mixedSeed + (i + 4) * 23,
+          spawns
+        );
       }
     }
   }
 
-  // 3. Varied cliff mesas shaped by theme & seed
-  const extraMesaCount =
-    waterLevel === 'islands' ? 0 : rng.int(2, theme === 'wasteland' || theme === 'voltaic_caldera' ? 6 : 4);
-  for (let i = 0; i < extraMesaCount; i++) {
-    const ang = rng.range(0, Math.PI * 2);
-    const rad = rng.range(24, 64) * scale;
-    paintCliffMesa(
-      cx + Math.cos(ang) * rad,
-      cz + Math.sin(ang) * rad,
-      rng.range(4.2, 7.2) * scale,
-      theme === 'voltaic_caldera' ? 2.55 : 2.15,
-      biomes,
-      heights,
-      walkGrid,
-      buildGrid,
-      mixedSeed + 300 + i * 29,
-      spawns
-    );
+  // 3. Varied cliff mesas shaped by theme & seed (rotationally symmetric per spawn sector; skip
+  // river-crossed megacity and already-terraced archetypes so dry city riverbanks stay open).
+  const mesaRingCount =
+    waterLevel === 'islands' ||
+    archetype === 'highland_mesas' ||
+    archetype === 'urban_tiered' ||
+    (theme === 'megacity' && waterLevel === 'rivers')
+      ? 0
+      : players >= 6
+        ? 1
+        : symRng.int(1, theme === 'wasteland' || theme === 'voltaic_caldera' ? 2 : 1);
+  for (let r = 0; r < mesaRingCount; r++) {
+    const sectorSpan = (Math.PI * 2) / players;
+    const bisectorClear = players >= 6;
+    const angOff = (bisectorClear ? symRng.range(0.38, 0.62) : symRng.range(0.22, 0.78)) * sectorSpan;
+    const rad = (bisectorClear ? symRng.range(24, 44) : symRng.range(28, 52)) * scale;
+    const mr = symRng.range(3.4, 5.2) * scale;
+    const mh = theme === 'voltaic_caldera' ? 2.55 : 2.15;
+    for (let i = 0; i < players; i++) {
+      const ang = baseAngleRad + angOff + i * sectorSpan;
+      paintCliffMesa(
+        cx + Math.cos(ang) * rad,
+        cz + Math.sin(ang) * rad,
+        mr,
+        mh,
+        biomes,
+        heights,
+        walkGrid,
+        buildGrid,
+        mixedSeed + 300 + r * 97 + i * 29,
+        spawns,
+        MAP_SIZE,
+        true
+      );
+    }
   }
 
   // 4. Road network topology (4 distinct styles per seed!)
@@ -639,24 +832,10 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         true
       );
     }
-    paintAsphaltPolyline(
-      [
-        [spawns[0].tx, spawns[0].tz],
-        [cx, cz],
-      ],
-      1.25,
-      biomes,
-      heights,
-      walkGrid,
-      buildGrid,
-      roadH,
-      MAP_SIZE,
-      true
-    );
-    if (spawns[1])
+    for (const sp of spawns) {
       paintAsphaltPolyline(
         [
-          [spawns[1].tx, spawns[1].tz],
+          [sp.tx, sp.tz],
           [cx, cz],
         ],
         1.25,
@@ -668,6 +847,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
         MAP_SIZE,
         true
       );
+    }
     procGridLines = theme === 'megacity' ? [56, 136] : [];
   } else {
     // beltway_loop
@@ -871,13 +1051,13 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     restoreRoadTerrain?.();
   }
   let highwayPlan = runRoadStage();
+  const triedRelays: TilePoint[] = [];
   if (contestedRelays) {
-    const tried: TilePoint[] = [];
     for (let round = 0; round < RELAY_REPICK_ROUNDS; round++) {
       const outside = relaysOutsideContestedBand(salvageNodes, spawns, roadTerrain);
       if (outside.length === 0) break;
-      for (const i of outside) tried.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
-      pickRelays(highwayPlan, outside, tried);
+      for (const i of outside) triedRelays.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
+      pickRelays(highwayPlan, outside, triedRelays);
       restoreRoadTerrain?.();
       highwayPlan = runRoadStage();
     }
@@ -939,27 +1119,51 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
 
   // Seed initial crystals scaled by resources
   const used = new Set<number>();
-  for (const s of salvageNodes) {
-    for (let dz = -2; dz <= 2; dz++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        used.add((s.tz + dz) * MAP_SIZE + (s.tx + dx));
+  const seedRelayUsedTiles = (): void => {
+    used.clear();
+    for (const s of salvageNodes) {
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          used.add((s.tz + dz) * MAP_SIZE + (s.tx + dx));
+        }
       }
     }
-  }
+  };
+  seedRelayUsedTiles();
 
   // Road stage: bridges, viaducts, the one road cleanup pass, the severed overpass and resource tracks, before any
   // crystal, anchor or prop is placed. Corner heights follow the final road terrain.
   const trackCounter = { expansions: 0 };
-  finalizeRoadStage(map, {
-    trackCounter,
-    usedTiles: used,
-    hints: { autoBridges: highwayPlan.autoBridges },
-    districts: urbanDistricts,
-    salvageNodes,
-    starterClusters,
-    seepNodes,
-    preserveElevation: false,
-  });
+  const runFinalRoadStage = (): void => {
+    trackCounter.expansions = 0;
+    finalizeRoadStage(map, {
+      trackCounter,
+      usedTiles: used,
+      hints: { autoBridges: highwayPlan.autoBridges },
+      districts: urbanDistricts,
+      salvageNodes,
+      starterClusters,
+      seepNodes,
+      preserveElevation: false,
+    });
+  };
+  runFinalRoadStage();
+  if (contestedRelays) {
+    for (let round = 0; round < RELAY_REPICK_ROUNDS; round++) {
+      const outside = relaysOutsideContestedBand(salvageNodes, spawns, roadTerrain);
+      if (outside.length === 0) break;
+      for (const i of outside) triedRelays.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
+      pickRelays(highwayPlan, outside, triedRelays);
+      restoreRoadTerrain?.();
+      delete map.severedOverpass;
+      highwayPlan = runRoadStage();
+      map.tunnels = highwayPlan.tunnels;
+      map.edgePortals = highwayPlan.edgePortals;
+      map.worldGraph = highwayPlan.worldGraph;
+      seedRelayUsedTiles();
+      runFinalRoadStage();
+    }
+  }
   map.cornerHeights.set(buildCornerHeights(heights));
   map.baseCornerHeights.set(map.cornerHeights);
 

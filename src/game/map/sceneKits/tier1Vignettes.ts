@@ -246,6 +246,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     satellites: [
       { propType: 'tunnelRoofVentDeck', dx: 0, dz: 3, surface: 'asphalt_overhead', blocksPath: false, optional: true },
       { propType: 'tunnelRoofVentDeck', dx: 0, dz: -3, surface: 'asphalt_overhead', blocksPath: false, optional: true },
+      { propType: 'concreteRetainingWall', dx: 2, dz: 0, surface: 'bank', blocksPath: true, optional: true },
     ],
     ground: { padRadius: 0, padBiome: 'none', markings: 'lanes', stain: 'none' },
     lights: [{ dx: 0, dz: 0, y: 2.2, color: '#ffc844', radius: 11, intensity: 0.8, dynamic: true }],

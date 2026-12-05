@@ -308,7 +308,7 @@ test('Repair Depot heals nearby units (repair_spark) & Sapper Droid repairs and 
 
 // 18. Flying Gunship over River/Cliff, SAM Anti-Air, Flamer & Purge Crystal Suppression
 test('Flying Gunship traverses rivers/cliffs, SAM/Rocket anti-air vs Tank ground-only, and Purge chem reduction', () => {
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   sim.teams[0].credits = 6000;
   sim.teams[0].alloy = 2000;
   placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -6, -1);
