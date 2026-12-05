@@ -276,7 +276,7 @@ function _normalizeStance(raw: unknown): 'ally' | 'truce' | 'war' {
   return 'war';
 }
 
-function _formatRatePerMin(val: unknown): string {
+export function formatRatePerMin(val: unknown): string {
   const n = Math.round(Number(val) || 0);
   return `${n >= 0 ? '+' : ''}${n}/m`;
 }
@@ -806,6 +806,8 @@ export class HudV2 {
   private _toastTimers: Set<ReturnType<typeof setTimeout>>;
   marketBarEl: HTMLElement | null;
   vtxRateEl: HTMLElement | null;
+  /** Last VTX income estimate per minute, read by the ribbon. */
+  lastVtxPerMin = 0;
   alloyRateEl: HTMLElement | null;
   marketPriceEl: HTMLElement | null;
   marketTrendEl: HTMLElement | null;
@@ -1777,14 +1779,10 @@ export class HudV2 {
         : Number(team.alloyIncome ?? 0) - Number(team.alloyDrain ?? 0);
     const alloyPerMin = alloyNetPerSec * 60;
 
-    this._setText('vtxRate', this.vtxRateEl, _formatRatePerMin(vtxPerMin));
-    this._setText('alloyRate', this.alloyRateEl, _formatRatePerMin(alloyPerMin));
-    if (typeof document !== 'undefined') {
-      const ribbonVtx = document.getElementById('ribbon-vtx-rate');
-      if (ribbonVtx && ribbonVtx.textContent !== 'FULL') {
-        ribbonVtx.textContent = _formatRatePerMin(vtxPerMin);
-      }
-    }
+    this._setText('vtxRate', this.vtxRateEl, formatRatePerMin(vtxPerMin));
+    this._setText('alloyRate', this.alloyRateEl, formatRatePerMin(alloyPerMin));
+    // The ribbon's #ribbon-vtx-rate has one writer, HUDController, which reads this figure (#131).
+    this.lastVtxPerMin = vtxPerMin;
     const alloyCard = this.marketBarEl.querySelector<HTMLElement>('#hudv2-alloy-rate-card');
     this._setClass('alloyRateCls', alloyCard, `hudv2-rate-pill alloy${alloyPerMin < -0.5 ? ' is-negative' : ''}`);
 

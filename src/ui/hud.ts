@@ -34,7 +34,7 @@ import { SOUNDTRACK_CATALOG } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary, STARSHIP_PHASE_LABELS } from '../game/entityStats.js';
 import { ExpansionHud } from './expansionHud.js';
-import { HudV2 } from './hudV2.js';
+import { HudV2, formatRatePerMin } from './hudV2.js';
 import {
   attachFallbackTooltip,
   closePopover,
@@ -2652,8 +2652,12 @@ export class HUDController {
       this.resVtxModEl.classList.toggle('is-full', isVtxFull);
       this.resVtxModEl.title = `Vitrix storage ${credits} / ${storage}`;
     }
-    if (this.vtxRateEl && isVtxFull) {
-      this._setText('ribbonVtxRate', this.vtxRateEl, 'FULL');
+    if (this.vtxRateEl) {
+      this._setText(
+        'ribbonVtxRate',
+        this.vtxRateEl,
+        isVtxFull ? 'FULL' : formatRatePerMin(this.hudV2?.lastVtxPerMin ?? 0)
+      );
     }
     if (this.alloyEl) {
       this._setText('alloy', this.alloyEl, String(alloy).toLocaleString());
