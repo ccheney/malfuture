@@ -473,6 +473,9 @@ export class InputController {
   }
 
   _getLocalTeam(sim: InputSimLike | null | undefined): number {
+    // Read-only (observer) input owns no team, so no selection counts as friendly and every
+    // order path below finds nothing to command.
+    if (this.readOnly) return -1;
     return sim?.localTeam ?? sim?.playerTeam ?? 0;
   }
 
@@ -512,6 +515,8 @@ export class InputController {
   }
 
   _dispatch(cmd: string, payload?: Record<string, unknown>): boolean {
+    // `true` means "handled": callers then skip their local sim call, which is what an observer needs.
+    if (this.readOnly) return true;
     return typeof this.dispatchCommand === 'function' ? Boolean(this.dispatchCommand(cmd, payload)) : false;
   }
 
@@ -1902,6 +1907,7 @@ export class InputController {
   }
 
   _commitWallDragLine(): boolean {
+    if (this.readOnly) return false;
     const sim = this.getSim();
     const p = this.uiState.placement;
     if (!sim || !p.active) return false;
@@ -1938,6 +1944,7 @@ export class InputController {
   }
 
   _tryPlaceContinuousWall(): boolean {
+    if (this.readOnly) return false;
     const sim = this.getSim();
     const p = this.uiState.placement;
     if (!sim || !p.active) return false;
@@ -1963,6 +1970,7 @@ export class InputController {
   }
 
   _confirmPlacement(): void {
+    if (this.readOnly) return;
     const sim = this.getSim();
     const p = this.uiState.placement;
     if (!sim || !p.active) return;
@@ -2025,6 +2033,7 @@ export class InputController {
   }
 
   _issueAttackMoveAtPointer(e: { shiftKey?: boolean } | null = null): void {
+    if (this.readOnly) return;
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
     const queue = Boolean(e?.shiftKey);
@@ -2055,6 +2064,7 @@ export class InputController {
   }
 
   _issuePatrolAtPointer(e: { shiftKey?: boolean } | null = null): void {
+    if (this.readOnly) return;
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
     const queue = Boolean(e?.shiftKey);
@@ -2078,6 +2088,7 @@ export class InputController {
   }
 
   _castCalldownAtPointer(cmdName: string, markerKind = 'recon'): void {
+    if (this.readOnly) return;
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
     if (sim && world) {
@@ -2101,6 +2112,7 @@ export class InputController {
   }
 
   _castPowerAtPointer(powerId: string): void {
+    if (this.readOnly) return;
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
     if (sim && world) {
@@ -2117,6 +2129,7 @@ export class InputController {
   }
 
   _issueRallyAtPointer() {
+    if (this.readOnly) return;
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
     if (sim && world) {
@@ -2132,6 +2145,7 @@ export class InputController {
   }
 
   _repairAtPointer() {
+    if (this.readOnly) return;
     const sim = this.getSim();
     if (!sim) return;
     const playerTeam = this._getLocalTeam(sim);
@@ -2147,6 +2161,7 @@ export class InputController {
   }
 
   _sellAtPointer() {
+    if (this.readOnly) return;
     const sim = this.getSim();
     if (!sim) return;
     const playerTeam = this._getLocalTeam(sim);
@@ -2939,6 +2954,7 @@ export class InputController {
   }
 
   _setRally(sim: InputSimLike, buildingIds: number[], wx: number, wz: number): void {
+    if (this.readOnly) return;
     if (this._dispatch('setRally', { buildingIds, wx, wz })) {
       const idSet = new Set(buildingIds);
       for (const b of sim.buildings || []) {

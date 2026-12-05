@@ -2125,3 +2125,199 @@ test('attachFallbackTooltip handles synthetic virtual-cursor hovers even when na
     else globalThis.HTMLButtonElement = prevHtmlButton;
   }
 });
+
+test('Observer gate: replay playback and spectator hosts refuse every local command path, with or without a fog POV (#123)', async () => {
+  const { ObserverGate, createPovSimView, PovViewCache, isVoiceActionAllowedWhileObserving } =
+    await import('../src/game/observerGate.js');
+  const { computeSimCheckpointHash } = await import('../src/game/replayManager.js');
+
+  // 1. One flag: playback (playing, paused, seeking or ended), spectator host, or no local team.
+  const state = { playbackActive: false, spectatorHost: false, localTeam: 0 };
+  const gate = new ObserverGate(() => state);
+  assert.equal(gate.isObserving(), false, 'a player with a team commands normally');
+  state.playbackActive = true;
+  assert.equal(gate.isObserving(), true, 'replay playback observes whether it is playing or paused');
+  state.playbackActive = false;
+  state.spectatorHost = true;
+  assert.equal(gate.isObserving(), true, 'a spectator host observes');
+  state.spectatorHost = false;
+  state.localTeam = -1;
+  assert.equal(gate.isObserving(), true, 'no local team observes');
+
+  // 2. The POV is a render view: the sim's localTeam, playerTeam and fog never change.
+  const sim = new Simulation({
+    mapId: 'rustbasin',
+    enableAI: false,
+    seed: 505,
+    localTeam: -1,
+    slots: [
+      { faction: 'ironbloom', isHuman: true },
+      { faction: 'glassbone', isHuman: true },
+    ],
+  });
+  const simFog = sim.fog;
+  const pov = createPovSimView(sim, 1);
+  assert.equal(pov.view.localTeam, 1);
+  assert.equal(pov.view.playerTeam, 1);
+  assert.notEqual(pov.view.fog, simFog);
+  assert.deepEqual(Array.from(pov.view.fog.grid), Array.from(sim.teamFogs[1].grid));
+  pov.view.localTeam = 0;
+  pov.view.propsDirty = true;
+  assert.equal(sim.localTeam, -1, 'POV never writes sim.localTeam');
+  assert.equal(sim.playerTeam ?? -1, -1);
+  assert.equal(sim.fog, simFog, 'POV never swaps sim.fog');
+  assert.equal(sim.propsDirty, true, 'render-side dirty flags still reach the sim');
+  const cache = new PovViewCache();
+  assert.equal(cache.get(sim, 1), cache.get(sim, 1), 'one view per sim and team');
+
+  // 3. Every input path is refused while read-only, with units of a POV team selected.
+  const calls = [];
+  for (const key of Object.getOwnPropertyNames(Object.getPrototypeOf(sim))) {
+    if (!/^(issue|queue|place|sell|repair|toggle|execute|cancel|upgrade|setRally|launch|deploy|pack)/.test(key))
+      continue;
+    if (typeof sim[key] !== 'function') continue;
+    const orig = sim[key].bind(sim);
+    sim[key] = (...args) => {
+      calls.push(key);
+      return orig(...args);
+    };
+  }
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const mockWindow = createEventTargetMock();
+  globalThis.window = mockWindow;
+  globalThis.document = createEventTargetMock({ documentElement: createEventTargetMock() });
+  const canvas = createEventTargetMock({
+    clientWidth: 1280,
+    clientHeight: 720,
+    style: { cursor: '' },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+  });
+  const yard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  const tank = sim.spawnUnit(1, 'tank', yard.x + 6, yard.z);
+  const enemy = sim.spawnUnit(0, 'tank', yard.x + 12, yard.z);
+  const uiState = {
+    selectedIds: [tank.id, yard.id],
+    selectedMapObject: null,
+    mode: 'normal',
+    placement: { active: true, type: 'power', tx: yard.tx + 8, tz: yard.tz, valid: true },
+    marquee: { active: false, x0: 0, y0: 0, x1: 0, y1: 0 },
+    orderMarkers: [],
+  };
+  const dispatched = [];
+  const controller = new InputController(canvas, {
+    camera: { targetX: 50, targetZ: 50, goalTargetX: 50, goalTargetZ: 50, yaw: 0.78, height: 32, jumpTo() {} },
+    getSim: () => pov.view,
+    uiState,
+    dispatchCommand: (cmd, payload) => {
+      dispatched.push({ cmd, payload });
+      return false;
+    },
+  });
+  try {
+    controller.setReadOnly(true);
+    const hashBefore = computeSimCheckpointHash(sim);
+    controller.screenToWorld = () => ({ wx: enemy.x, wz: enemy.z });
+    for (const code of ['KeyZ', 'KeyS', 'KeyA', 'KeyP', 'KeyX', 'KeyH', 'Delete']) {
+      mockWindow.dispatchEvent({ type: 'keydown', code, preventDefault() {} });
+      mockWindow.dispatchEvent({ type: 'keyup', code, preventDefault() {} });
+    }
+    controller._handleRightClick({ shiftKey: false });
+    controller._issueAttackMoveAtPointer({ shiftKey: false });
+    controller._issuePatrolAtPointer({ shiftKey: false });
+    controller._confirmPlacement();
+    controller._castPowerAtPointer('catalyst_strike');
+    controller._castCalldownAtPointer('reconSweep');
+    controller._issueRallyAtPointer();
+    controller._repairAtPointer();
+    controller._sellAtPointer();
+    controller._setRally(sim, [yard.id], enemy.x, enemy.z);
+    assert.equal(controller._getLocalTeam(pov.view), -1, 'read-only input owns no team');
+    assert.deepEqual(dispatched, [], 'no command leaves read-only input');
+    assert.deepEqual(calls, [], 'no sim mutation runs from read-only input');
+    assert.equal(yard.rallyPoint ?? null, null);
+    for (let i = 0; i < 20; i++) sim.step(1 / 20);
+    const ref = new Simulation({
+      mapId: 'rustbasin',
+      enableAI: false,
+      seed: 505,
+      localTeam: -1,
+      slots: [
+        { faction: 'ironbloom', isHuman: true },
+        { faction: 'glassbone', isHuman: true },
+      ],
+    });
+    ref.spawnUnit(1, 'tank', yard.x + 6, yard.z);
+    ref.spawnUnit(0, 'tank', yard.x + 12, yard.z);
+    assert.equal(computeSimCheckpointHash(ref), hashBefore);
+    for (let i = 0; i < 20; i++) ref.step(1 / 20);
+    assert.equal(computeSimCheckpointHash(sim), computeSimCheckpointHash(ref), 'observer input left the sim as it was');
+  } finally {
+    controller.destroy?.();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+  }
+
+  // 4. WebMCP refuses while observing, paused or not.
+  const registered = new Map();
+  const mcpDispatched = [];
+  let paused = false;
+  const bridge = new WebMcpBridge({
+    modelContext: {
+      registerTool(tool) {
+        registered.set(tool.name, tool);
+      },
+    },
+    getSim: () => sim,
+    getLocalTeam: () => 1,
+    isPaused: () => paused,
+    isObserving: () => true,
+    dispatchCommand: (cmd, payload) => {
+      mcpDispatched.push({ cmd, payload });
+      return true;
+    },
+  });
+  bridge.syncMatchState({ inMatch: true, modalOpen: false });
+  for (const p of [false, true]) {
+    paused = p;
+    const res = JSON.parse(await registered.get('surrender').execute({}));
+    assert.equal(res.ok, false);
+    assert.match(res.error, /observer|replay|paused/i);
+  }
+  assert.deepEqual(mcpDispatched, []);
+  bridge.destroy();
+
+  // 5. Voice: only camera, selection, pause and audio actions are allowed while observing.
+  for (const a of [
+    'train',
+    'build',
+    'stop',
+    'retreat',
+    'attackMove',
+    'power',
+    'upgradeYard',
+    'cancelBuild',
+    'packOrDeploy',
+  ]) {
+    assert.equal(isVoiceActionAllowedWhileObserving(a), false, `voice "${a}" is an order`);
+  }
+  for (const a of ['selectAllArmy', 'cameraHome', 'pause', 'toggleMute']) {
+    assert.equal(isVoiceActionAllowedWhileObserving(a), true);
+  }
+
+  // 6. main.ts: every local command entry point asks the gate first.
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const entry = (re) => {
+    const m = mainSrc.match(re);
+    assert.ok(m, `entry point ${re} exists`);
+    return mainSrc.slice(m.index, m.index + 400);
+  };
+  assert.match(entry(/const dispatchCommand = \(/), /isObserving\(\)/);
+  assert.match(entry(/const triggerProductionClick = \(/), /isObserving\(\)/);
+  assert.match(entry(/const activatePower = \(/), /isObserving\(\)/);
+  assert.match(entry(/const runPlayerCommand = \(/), /isObserving\(\)/);
+  assert.match(entry(/const handleVoiceCommand = \(/), /isObserving\(\)/);
+  assert.match(entry(/onIssueMove: \(/), /isObserving\(\)/);
+  assert.match(entry(/webMcp = new WebMcpBridge\(/), /isObserving\(\)/);
+  assert.doesNotMatch(mainSrc, /sim\.localTeam = idx|sim\.playerTeam = idx|sim\.fog = targetFog/);
+});

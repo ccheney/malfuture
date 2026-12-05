@@ -19,15 +19,9 @@ import { MusicEngine } from './engine/music.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import { createModelLibrary } from './assets/models.js';
 import { SIM_DT, FACTIONS, MAPS, BUILDINGS, UNITS, RESEARCH, POWERS, getDefName } from './game/config.js';
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
+import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
-import {
-  Simulation,
-  validateSavedMatchPayload,
-  type SimBuildingState,
-  type SimFog,
-  type SimUnitState,
-} from './game/simulation.js';
+import { Simulation, validateSavedMatchPayload, type SimBuildingState, type SimUnitState } from './game/simulation.js';
 import { VersionMismatchError, versionRefusalMessage } from './game/versionRefusal.js';
 import {
   InputController,
@@ -77,6 +71,7 @@ import {
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 import { normalizeRoomCode } from './net/p2p.js';
 import { WebMcpBridge, type WebMcpSimLike } from './net/webmcp.js';
+import { ObserverGate, PovViewCache, isVoiceActionAllowedWhileObserving } from './game/observerGate.js';
 import { LocalAiManager, FACTION_AI_PERSONAS } from './ai/localAi.js';
 import {
   computeReviewPoses,
@@ -413,6 +408,24 @@ async function main(): Promise<void> {
   let defeatSequencePending = false;
   let currentReplaySpeed = 1;
   const getLocalTeam = (): number => sim?.localTeam ?? sim?.playerTeam ?? 0;
+  // One observer flag for every local command path: replay playback (playing, paused or seeking)
+  // and spectator hosting are read-only. Guest commands and recorded replay commands bypass it.
+  const observerGate = new ObserverGate(() => ({
+    playbackActive: Boolean(replayManager.playback),
+    spectatorHost: Boolean(netSession.isSpectatorHost),
+    localTeam: getLocalTeam(),
+  }));
+  const isObserving = (): boolean => observerGate.isObserving();
+  // Fog POV while observing: a render-only view; never written into sim.localTeam.
+  let povTeam = -1;
+  const povViews = new PovViewCache<Simulation>();
+  const getRenderSim = (): Simulation | null => {
+    if (!sim) return null;
+    if (povTeam < 0 || !isObserving()) return sim;
+    const v = povViews.get(sim, povTeam);
+    v.refresh();
+    return v.view;
+  };
 
   audio.onAnnouncement(({ cue, faction }) => {
     holoComms.showTransmission({ cue, faction });
@@ -477,7 +490,7 @@ async function main(): Promise<void> {
     if (sim?.isCinematicLocked?.()) {
       return true;
     }
-    if (replayManager.playback?.playing || netSession.isSpectatorHost || getLocalTeam() < 0) {
+    if (isObserving()) {
       return true;
     }
     if (netSession.isGuest()) {
@@ -1224,7 +1237,7 @@ async function main(): Promise<void> {
   };
 
   const activatePower = (powerId: string) => {
-    if (!sim) return;
+    if (!sim || isObserving()) return;
     const localTeam = getLocalTeam();
     const def = (POWERS as Record<string, PowerDef | undefined>)[powerId];
     if (!def) return;
@@ -1294,39 +1307,28 @@ async function main(): Promise<void> {
 
   const applyReplayPov = (pov: string) => {
     replayPovMode = pov || 'observer';
+    if (!sim || !isObserving()) {
+      // A player's own client keeps its own fog; only observers pick a POV.
+      replayPovMode = 'observer';
+      povTeam = -1;
+      observerHud?.setPovMode?.(replayPovMode);
+      return;
+    }
     observerHud?.setPovMode?.(replayPovMode);
-    if (!sim) return;
     if (replayPovMode === 'observer') {
+      povTeam = -1;
       if (renderer) renderer.ignoreFog = true;
-      sim.localTeam = -1;
-      sim.playerTeam = -1;
       if (replayPovSelect && replayPovSelect.value !== 'observer') {
         replayPovSelect.value = 'observer';
       }
       return;
     }
-    if (renderer) renderer.ignoreFog = false;
+    // The POV is a render and fog choice: the renderer, minimap and HUD read a view of the sim
+    // (getRenderSim) that reports this team. sim.localTeam, sim.playerTeam and sim.fog are untouched.
     const idx = clamp(Math.floor(Number(replayPovMode) || 0), 0, Math.max(0, (sim.teams?.length || 1) - 1));
-    const targetFog = sim.teamFogs?.[idx] as
-      | (SimFog & { _trackTexture?: boolean; texData?: Uint8Array | null; size?: number })
-      | undefined;
-    if (targetFog) {
-      if (!targetFog.texData) {
-        const size = targetFog.size || sim.map?.size || MAP_SIZE;
-        targetFog._trackTexture = true;
-        targetFog.texData = new Uint8Array(size * size * 4);
-      }
-      sim.fog = targetFog;
-    }
-    sim.localTeam = idx;
-    sim.playerTeam = idx;
-    if (typeof sim.updateTeamFog === 'function') {
-      sim.updateTeamFog(idx);
-    } else {
-      sim._updateFog?.();
-    }
-    sim.fog?.syncTexData?.();
-    if (sim.fog) sim.fog.version++;
+    povTeam = idx;
+    if (renderer) renderer.ignoreFog = false;
+    povViews.get(sim, idx).refresh();
     const teamFaction = sim.teams?.[idx]?.faction;
     if (teamFaction) {
       hud?.setFactionTheme(teamFaction);
@@ -1352,7 +1354,7 @@ async function main(): Promise<void> {
       opt.textContent = `${t?.name || `P${i + 1}`} · ${facName} (FoW)`;
       replayPovSelect.appendChild(opt);
     }
-    replayPovSelect.value = replayPovMode === 'observer' ? 'observer' : String(getLocalTeam());
+    replayPovSelect.value = replayPovMode === 'observer' || povTeam < 0 ? 'observer' : String(povTeam);
   };
 
   replayPovSelect?.addEventListener('change', () => {
@@ -1395,6 +1397,9 @@ async function main(): Promise<void> {
     hud?.setReadOnly?.(false);
     input?.setReadOnly?.(false);
     if (renderer) renderer.ignoreFog = false;
+    povTeam = -1;
+    replayPovMode = 'observer';
+    povViews.clear();
     if (!replayManager.playback) return;
     replayManager.stopPlayback();
     syncReplayBarUi();
@@ -1608,6 +1613,8 @@ async function main(): Promise<void> {
       const isLiveObserver = resolvedLocalTeam < 0;
       hud?.setReadOnly?.(isLiveObserver);
       input?.setReadOnly?.(isLiveObserver);
+      povTeam = -1;
+      povViews.clear();
       if (isLiveObserver) {
         replayPovMode = 'observer';
         if (renderer) renderer.ignoreFog = true;
@@ -2237,7 +2244,7 @@ async function main(): Promise<void> {
   });
 
   const triggerProductionClick = (kind: string, type: string, event: MouseEvent | null = null) => {
-    if (!sim || replayManager.playback) return;
+    if (!sim || isObserving()) return;
     unlockAudio();
     const localTeam = getLocalTeam();
     if (localTeam < 0) return;
@@ -3055,7 +3062,7 @@ async function main(): Promise<void> {
       camera.jumpTo(wx, wz);
     },
     onIssueMove: (wx: number, wz: number, queue = false) => {
-      if (!sim || sim.isCinematicLocked?.()) return;
+      if (!sim || sim.isCinematicLocked?.() || isObserving()) return;
       const localTeam = getLocalTeam();
       const selectedUnits = sim.units.filter(
         (u) => u && u.hp > 0 && u.team === localTeam && uiState.selectedIds.includes(u.id)
@@ -3078,7 +3085,7 @@ async function main(): Promise<void> {
   });
 
   const runPlayerCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
-    if (!sim || replayManager.playback) return false;
+    if (!sim || isObserving()) return false;
     if (dispatchCommand(cmd, payload)) {
       return true;
     }
@@ -3580,6 +3587,10 @@ async function main(): Promise<void> {
     if (!cmd) return false;
     const localTeam = getLocalTeam();
     const localFaction = sim?.teams?.[localTeam]?.faction || 'ironbloom';
+    if (isObserving() && !isVoiceActionAllowedWhileObserving(cmd.action)) {
+      audio.playAnnouncement?.('voice_cmd_denied', localFaction);
+      return false;
+    }
     let ok = true;
     switch (cmd.action) {
       case 'selectAllArmy':
@@ -3870,8 +3881,8 @@ async function main(): Promise<void> {
     getSim: () => sim as unknown as WebMcpSimLike | null,
     getLocalTeam,
     dispatchCommand: (cmd, payload) => {
-      if (replayManager.playback?.playing) {
-        return { ok: false, error: 'Replay active' };
+      if (isObserving()) {
+        return { ok: false, error: 'Observer mode: commands are disabled' };
       }
       if (netSession.isGuest()) {
         return Boolean(netSession.sendCommand(cmd, payload));
@@ -3897,7 +3908,8 @@ async function main(): Promise<void> {
     },
     isPaused: () => uiState.paused,
     isOnline: () => netSession.isOnline(),
-    isReplay: () => Boolean(replayManager.playback?.playing),
+    isReplay: () => Boolean(replayManager.playback),
+    isObserving,
     onAction: ({ summary, cmd }) => hudRef?.showToast?.(`CO-PILOT ACTION: ${summary || cmd}`, 2200),
   });
 
@@ -5068,6 +5080,8 @@ async function main(): Promise<void> {
 
     const renderT0 = performance.now();
     if (sim) {
+      // Observers with a fog POV render through a view of the sim; everyone else renders the sim.
+      const renderSim = getRenderSim() || sim;
       const timeSec = import.meta.env.DEV && devReviewActive ? REVIEW_FIXED_TIME_SEC : now * 0.001;
       const simTick = sim.tick ?? -1;
       const tickChanged = simTick !== lastFrameSimTick;
@@ -5153,24 +5167,34 @@ async function main(): Promise<void> {
       if (renderer && (simTick !== lastSignageExtractTick || timeSec - lastSignageExtractSec >= 0.1)) {
         lastSignageExtractTick = simTick;
         lastSignageExtractSec = timeSec;
-        const signageState = extractSignageStateFromSim(sim, renderer._envUniforms, timeSec, resolvePlayerCallsigns());
+        const signageState = extractSignageStateFromSim(
+          renderSim,
+          renderer._envUniforms,
+          timeSec,
+          resolvePlayerCallsigns()
+        );
         if (sectorNewsHeadline) {
           signageState.newsHeadline = sectorNewsHeadline;
         }
         renderer.updateSignageState?.(signageState);
       }
       renderer?.render(
-        sim as unknown as RenderSimulationLike,
+        renderSim as unknown as RenderSimulationLike,
         camera as unknown as RenderCameraLike,
         renderUiStateObj as unknown as RenderUiStateLike,
         timeSec,
         alpha
       );
-      minimap.render(sim as unknown as MinimapSimLike, camera as unknown as MinimapCameraLike, sim.time ?? timeSec, {
-        ignoreFog: Boolean(renderer?.ignoreFog),
-        povTeam: replayPovMode === 'observer' || getLocalTeam() < 0 ? -1 : getLocalTeam(),
-      });
-      hud.update(sim as unknown as HudSimLike, uiState, metrics, music.getState());
+      minimap.render(
+        renderSim as unknown as MinimapSimLike,
+        camera as unknown as MinimapCameraLike,
+        sim.time ?? timeSec,
+        {
+          ignoreFog: Boolean(renderer?.ignoreFog),
+          povTeam: isObserving() ? povTeam : -1,
+        }
+      );
+      hud.update(renderSim as unknown as HudSimLike, uiState, metrics, music.getState());
       if (observerHud?.active) {
         observerHud.update(
           sim as unknown as Parameters<typeof observerHud.update>[0],
@@ -5185,7 +5209,7 @@ async function main(): Promise<void> {
           hud.debugText.textContent += `\nAUDIO: ${at.state || 'closed'} | VOICES: ${at.activeVoices}/${at.maxGlobalVoices} | SHED: L${at.shedLevel} | UNDERRUNS: ${at.underrunCount} | LAT: ${lat}`;
         }
       }
-      hud.renderOverlay(sim as unknown as HudSimLike, camera, uiState, timeSec);
+      hud.renderOverlay(renderSim as unknown as HudSimLike, camera, uiState, timeSec);
     }
     metrics.renderMs = performance.now() - renderT0;
   }
