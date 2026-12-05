@@ -18,6 +18,7 @@ import {
   assertPhase1Rows,
   assertPhase2aRows,
   assertPhase2bRows,
+  assertPhase3Rows,
   assertEveryMap,
   mapDataOnly,
   summarizePhase2a,
@@ -248,6 +249,14 @@ test('Phase 2b Map Audit: all 21 presets enforce the scene rule rows (#56-#64)',
   const { presets: reports } = collectReports();
   assertEveryMap('presets', reports, (report) => assertPhase2bRows(report.mapId, report));
   console.info('[mapAudit] Phase 2b Presets Summary:', JSON.stringify(summarizePhase2b('presets-21', reports)));
+});
+
+// ---------------------------------------------------------------------------
+// Phase 3 (#19): district buildings are not turned into kerb accents by the kept-clear paths.
+// ---------------------------------------------------------------------------
+test('Phase 3 Map Audit: all 21 presets hold their kerb-accent share of district props (#19)', () => {
+  const { presets: reports } = collectReports();
+  assertEveryMap('presets', reports, (report) => assertPhase3Rows(report.mapId, report));
 });
 
 // ---------------------------------------------------------------------------

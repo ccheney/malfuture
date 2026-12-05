@@ -427,6 +427,43 @@ export function summarizePhase2b(label, reports) {
   };
 }
 
+// Phase 3 (#19): the share of district props that are passable kerb accents, not buildings. Each
+// preset's ceiling is its measured share with the kept-clear paths fixed plus 0.02, rounded up to the
+// hundredth; the sweep holds every map under one ceiling. A rise means kept-clear lanes are turning
+// district buildings into accents again (before the fix the share was about 0.42).
+export const DISTRICT_KERB_ACCENT_SHARE_CEILING = {
+  rustbasin: 0.08,
+  bridgehead: 0.06,
+  caldera: 0.08,
+  triad_foundry: 0.1,
+  hex_crossing: 0.09,
+  slag_delta: 0.04,
+  quadrant_megaplex: 0.13,
+  fourway_overpass: 0.13,
+  vitrix_basin: 0.09,
+  six_sector_ring: 0.08,
+  spire_citadel_hex: 0.09,
+  grand_causeway: 0.1,
+  orbital_graveyard: 0.1,
+  maglev_ringline: 0.09,
+  shattered_causeway: 0.11,
+  resonator_spire: 0.07,
+  blackout_megaplex: 0.1,
+  sunken_harbor: 0.07,
+  terrace_mesa: 0.05,
+  neon_undercity: 0.09,
+  nomad_badlands: 0.09,
+};
+export const SWEEP_DISTRICT_KERB_ACCENT_SHARE_CEILING = 0.19;
+
+export function assertPhase3Rows(key, report, { ceiling = DISTRICT_KERB_ACCENT_SHARE_CEILING[key] } = {}) {
+  assert.ok(ceiling !== undefined, `${key}: has a kerb-accent share ceiling (#19)`);
+  assert.ok(
+    report.districtKerbAccentShare <= ceiling,
+    `${key}: kerb accents are ${report.districtKerbAccentShare} of district props, above its ceiling ${ceiling} (#19)`
+  );
+}
+
 // ---------------------------------------------------------------------------
 // 200-seed sweep shards. Shard i checks PROCEDURAL_SWEEP_200[SWEEP_SHARDS[i].start .. end - 1].
 // The #55 shortfall allowance is restated per shard: each shard allows at most `shortMapsMax` maps
@@ -565,8 +602,13 @@ export function runSweepShard(index) {
     );
   });
 
-  test(`Phase 3 Map Audit: 200-seed procedural sweep ${label} holds the start-view share (#81)`, () => {
+  test(`Phase 3 Map Audit: 200-seed procedural sweep ${label} holds the start-view share (#81) and the kerb-accent share (#19)`, () => {
     const all = getMaps();
+    assertEveryMap(label, all, ({ key, report }) =>
+      assertPhase3Rows(key, report, { ceiling: SWEEP_DISTRICT_KERB_ACCENT_SHARE_CEILING })
+    );
+    const maxAccentShare = Math.max(...all.map(({ report }) => report.districtKerbAccentShare));
+    console.info(`[mapAudit] Phase 3 kerb-accent share: ${label} max ${maxAccentShare}`);
     // Phase 3 (#81): the share of spawns whose start frame shows a lit scene's skyline sign is held at
     // the shard's measured floor; a procedural map places nothing where no site fits the frame.
     const spawnTotal = all.reduce((n, { report }) => n + report.spawnCount, 0);

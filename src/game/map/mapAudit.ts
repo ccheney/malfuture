@@ -6,6 +6,7 @@
 import { WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
 import { WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
 import {
+  KERB_PASSABLE_ACCENTS,
   SKYLINE_SIGN_PROP_TYPES,
   isTileInStartViewport,
   type MapDataFields,
@@ -425,6 +426,12 @@ export interface MapAuditReport {
    * abandoned, overgrown or ruined, and one of its sign props projects inside the frame.
    */
   startViewSpawnsFilled: number;
+  /**
+   * Share of district props (stage `district_*`) that are passable kerb accents
+   * (`KERB_PASSABLE_ACCENTS`) rather than buildings and street furniture (#19). A rise means kept-clear
+   * lanes are turning district buildings into accents.
+   */
+  districtKerbAccentShare: number;
   /** Number of distinct vignette kinds. */
   sceneKindsCount: number;
   /** Sorted distinct vignette kinds. */
@@ -1938,6 +1945,19 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     }
   }
 
+  let districtProps = 0;
+  let districtKerbAccents = 0;
+  {
+    const accents = new Set(KERB_PASSABLE_ACCENTS);
+    for (const p of props) {
+      if (!p.stage?.startsWith('district_')) continue;
+      districtProps++;
+      if (accents.has(p.type)) districtKerbAccents++;
+    }
+  }
+  const districtKerbAccentShare =
+    districtProps > 0 ? Math.round((districtKerbAccents / districtProps) * 10000) / 10000 : 0;
+
   // Spawn-to-spawn path delta after scenes & anchor fairness walkable path distances
   let spawnToSpawnPathDeltaRatio = 0;
   const terrainSteps = buildTerrainStepMask(size, biomes, mapData.heights, mapData.walkGrid);
@@ -2273,6 +2293,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     spurLinksWithUnpavedPath,
     scenicPartsInsideKeepout,
     startViewSpawnsFilled,
+    districtKerbAccentShare,
     sceneKindsCount: sceneKinds.length,
     sceneKinds,
     roadServedScenesCount,
