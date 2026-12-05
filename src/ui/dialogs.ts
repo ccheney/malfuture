@@ -29,6 +29,45 @@ import { normalizeRoomCode } from '../net/p2p.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from '../game/types.js';
 
+export interface ManualHotkeyEntry {
+  category: 'SELECT' | 'ORDERS' | 'CAMERA' | 'GROUPS' | 'SYSTEM';
+  keys: readonly string[];
+  desc: string;
+}
+
+export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
+  { category: 'SELECT', keys: ['Left-Click', 'Drag'], desc: 'Select unit, building, or marquee box' },
+  { category: 'SELECT', keys: ['Double-Click'], desc: 'Select all visible units of same type' },
+  { category: 'SELECT', keys: ['Shift + Click'], desc: 'Add or remove from selection' },
+  { category: 'ORDERS', keys: ['Right-Click'], desc: 'Smart Order: Move / Attack / Capture / Harvest / Rally' },
+  { category: 'ORDERS', keys: ['Shift + Right-Click'], desc: 'Queue waypoints (Move / Attack-Move / Patrol / Gather)' },
+  { category: 'ORDERS', keys: ['Shift + Build Click'], desc: 'Queue 5× Droids or Vehicles' },
+  { category: 'CAMERA', keys: ['W A S D', 'Arrows'], desc: 'Pan tactical camera (or Middle-Mouse drag)' },
+  { category: 'CAMERA', keys: ['Wheel', 'Q E', 'R'], desc: 'Zoom height / Nudge yaw ±20° / Reset yaw' },
+  { category: 'GROUPS', keys: ['1–9', 'Ctrl', 'Shift', 'Alt'], desc: 'Recall (2× center) / Assign / Add / Steal control group' },
+  { category: 'CAMERA', keys: ['F1–F4', 'Ctrl+F1–F4'], desc: 'Jump camera bookmark (F1 Manual, F2 Army) / Save bookmark' },
+  { category: 'GROUPS', keys: ['.', ','], desc: 'Cycle idle workers / Cycle idle combat units' },
+  { category: 'ORDERS', keys: ['G', 'Z', 'U', 'X', 'V', 'C'], desc: 'Attack-Move / Stop / Pack or Deploy MCV / EMP / Sat-Scan / Catalyst' },
+  { category: 'SYSTEM', keys: ['I', 'T', 'H', 'Esc'], desc: 'Harvester / Tech Tree / Home Yard / Cancel (Hold Esc to exit fullscreen)' },
+  { category: 'SYSTEM', keys: ['V (Voice ON)', 'MIC'], desc: 'Push-to-talk local Voice Commander' },
+  { category: 'SYSTEM', keys: ['Space', 'P', 'B', 'M', 'N', 'O', 'F'], desc: 'Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug' },
+];
+
+export function filterManualHotkeys(
+  entries: readonly ManualHotkeyEntry[],
+  query = '',
+  category = 'ALL'
+): ManualHotkeyEntry[] {
+  const cat = (category || 'ALL').trim().toUpperCase();
+  const q = (query || '').trim().toLowerCase();
+  return entries.filter((entry) => {
+    if (cat !== 'ALL' && entry.category !== cat) return false;
+    if (!q) return true;
+    const haystack = `${entry.category} ${entry.keys.join(' ')} ${entry.desc}`.toLowerCase();
+    return haystack.includes(q);
+  });
+}
+
 export interface LobbyProceduralConfig {
   enabled: boolean;
   players: number;
@@ -515,6 +554,13 @@ export class DialogsController {
   lobbyCreditsGroup: HTMLElement | null;
 
   helpDialog: HTMLDialogElement | null;
+  helpHotkeyFilter: HTMLInputElement | null;
+  helpHotkeyCount: HTMLElement | null;
+  helpHotkeyCats: HTMLElement | null;
+  helpHotkeyRows: HTMLElement | null;
+  helpHotkeyEmpty: HTMLElement | null;
+  _helpCategory: string;
+  _helpQuery: string;
   techDialog: HTMLDialogElement | null;
   techTreeViewport: HTMLElement | null;
   techTreeContainer: HTMLElement | null;
@@ -810,6 +856,13 @@ export class DialogsController {
 
     // Other Modals
     this.helpDialog = document.getElementById('help-dialog') as HTMLDialogElement | null;
+    this.helpHotkeyFilter = document.getElementById('help-hotkey-filter') as HTMLInputElement | null;
+    this.helpHotkeyCount = document.getElementById('help-hotkey-count');
+    this.helpHotkeyCats = document.getElementById('help-hotkey-cats');
+    this.helpHotkeyRows = document.getElementById('help-hotkey-rows');
+    this.helpHotkeyEmpty = document.getElementById('help-hotkey-empty');
+    this._helpCategory = 'ALL';
+    this._helpQuery = '';
     this.techDialog = document.getElementById('tech-dialog') as HTMLDialogElement | null;
     this.techTreeViewport = document.getElementById('tech-tree-viewport');
     this.techTreeContainer = document.getElementById('tech-tree-container');
@@ -974,6 +1027,7 @@ export class DialogsController {
     this._bindEvents();
     this._bindLobbyEvents();
     this._bindTechGraphControls();
+    this._bindHelpControls();
     this._installClosedByFallback();
     this._renderLobbyAll();
   }
@@ -3584,11 +3638,80 @@ export class DialogsController {
     this._syncOpenLobbiesPolling();
   }
 
+  _bindHelpControls(): void {
+    if (this.helpHotkeyFilter) {
+      this.helpHotkeyFilter.addEventListener('input', () => {
+        this._helpQuery = this.helpHotkeyFilter?.value || '';
+        this._renderHelpHotkeys();
+      });
+    }
+    if (this.helpHotkeyCats) {
+      this.helpHotkeyCats.addEventListener('click', (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-cat]');
+        if (!btn) return;
+        this._helpCategory = btn.dataset.cat || 'ALL';
+        for (const el of this.helpHotkeyCats?.querySelectorAll<HTMLButtonElement>('[data-cat]') || []) {
+          const active = el === btn;
+          el.classList.toggle('on', active);
+          el.classList.toggle('active', active);
+          el.setAttribute('aria-pressed', String(active));
+        }
+        this._renderHelpHotkeys();
+        this.onUiClick();
+      });
+    }
+    this._renderHelpHotkeys();
+  }
+
+  _renderHelpHotkeys(): void {
+    const filtered = filterManualHotkeys(MANUAL_HOTKEYS, this._helpQuery, this._helpCategory);
+    if (this.helpHotkeyCount) {
+      this.helpHotkeyCount.textContent = `${filtered.length} / ${MANUAL_HOTKEYS.length} BINDINGS`;
+    }
+    if (this.helpHotkeyRows) {
+      this.helpHotkeyRows.replaceChildren();
+      for (const entry of filtered) {
+        const row = document.createElement('div');
+        row.className = 'row hk';
+        const keysWrap = document.createElement('span');
+        keysWrap.className = 'hk-keys';
+        for (const keyText of entry.keys) {
+          const kSpan = document.createElement('span');
+          kSpan.className = 'k';
+          kSpan.textContent = keyText;
+          keysWrap.appendChild(kSpan);
+        }
+        const descEl = document.createElement('span');
+        descEl.className = 'hk-desc';
+        descEl.textContent = entry.desc;
+        row.append(keysWrap, descEl);
+        this.helpHotkeyRows.appendChild(row);
+      }
+    }
+    if (this.helpHotkeyEmpty) {
+      this.helpHotkeyEmpty.hidden = filtered.length > 0;
+    }
+  }
+
   openHelp({ currentlyPaused = false } = {}): void {
     if (!this.helpDialog || this.helpDialog.open) return;
     if (!this.skirmishDialog?.open) {
       this._wasPausedBeforeModal = currentlyPaused;
     }
+    this._helpCategory = 'ALL';
+    this._helpQuery = '';
+    if (this.helpHotkeyFilter) {
+      this.helpHotkeyFilter.value = '';
+    }
+    if (this.helpHotkeyCats) {
+      for (const el of this.helpHotkeyCats.querySelectorAll<HTMLButtonElement>('[data-cat]')) {
+        const active = (el.dataset.cat || 'ALL') === 'ALL';
+        el.classList.toggle('on', active);
+        el.classList.toggle('active', active);
+        el.setAttribute('aria-pressed', String(active));
+      }
+    }
+    this._renderHelpHotkeys();
     this.helpDialog.showModal();
     this.onPauseChange(true);
   }

@@ -929,60 +929,102 @@
     </div>
   </dialog>
 
-  <!-- Field Manual / Help Modal -->
-  <dialog id="help-dialog" class="comic-dialog" closedby="any" aria-labelledby="help-title">
+  <!-- Field Manual / Help Modal (#140) -->
+  <dialog id="help-dialog" class="comic-dialog pl dialog-plate help-dialog" closedby="any" aria-labelledby="help-title">
     <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg compact">
-        <h1 id="help-title" class="comic-title sm">FIELD MANUAL</h1>
+      <header class="dh dialog-banner compact">
+        <div class="dh-title-col">
+          <div class="nm dh-kicker banner-kicker">COMMAND REFERENCE</div>
+          <h1 id="help-title" class="comic-title sm">FIELD MANUAL</h1>
+        </div>
+        <input id="help-hotkey-filter" class="in help-filter-input" type="search" aria-label="Filter hotkeys" placeholder="FILTER HOTKEYS">
+        <span class="k dh-esc">F1</span>
         <form method="dialog">
-          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Field Manual">✕</button>
+          <button type="submit" value="close" class="bt ib close-x" aria-label="Close Field Manual">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>
+            </svg>
+          </button>
         </form>
-      </div>
+      </header>
       <div class="dialog-body help-body">
         <div class="help-grid">
-          <section class="help-block">
-            <h2>CONTROLS &amp; HOTKEYS</h2>
-            <dl class="hotkey-list">
-              <div><dt>Left-Click / Drag</dt><dd>Select unit, building, or marquee box</dd></div>
-              <div><dt>Double-Click</dt><dd>Select all visible units of same type</dd></div>
-              <div><dt>Shift + Click</dt><dd>Add or remove from selection</dd></div>
-              <div><dt>Right-Click</dt><dd>Smart Order: Move / Attack / Capture / Harvest / Rally</dd></div>
-              <div><dt>Shift + Right-Click</dt><dd>Queue waypoints (Move / Attack-Move / Patrol / Gather)</dd></div>
-              <div><dt>Shift + Build Click</dt><dd>Queue 5× Droids or Vehicles</dd></div>
-              <div><dt>WASD / Arrows</dt><dd>Pan tactical camera (or Middle-Mouse drag)</dd></div>
-              <div><dt>Wheel / Q E / R</dt><dd>Zoom height / Nudge yaw ±20° / Reset yaw</dd></div>
-              <div><dt>1–9 / Ctrl / Shift / Alt</dt><dd>Recall (2× center) / Assign / Add / Steal control group</dd></div>
-              <div><dt>F1–F4 / Ctrl+F1–F4</dt><dd>Jump camera bookmark (F1 Manual, F2 Army) / Save bookmark</dd></div>
-              <div><dt>. / ,</dt><dd>Cycle idle workers / Cycle idle combat units</dd></div>
-              <div><dt>G / Z / U / X / V / C</dt><dd>Attack-Move / Stop / Pack or Deploy MCV / EMP / Sat-Scan / Catalyst</dd></div>
-              <div><dt>I / T / H / Esc</dt><dd>Harvester / Tech Tree / Home Yard / Cancel (Hold Esc to exit fullscreen)</dd></div>
-              <div><dt>V (Voice ON) / MIC</dt><dd>Push-to-talk local Voice Commander</dd></div>
-              <div><dt>Space / P / B / M / N / O / F</dt><dd>Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug</dd></div>
-            </dl>
+          <section class="help-block help-col-hotkeys">
+            <div class="sh">
+              <span class="nm sh-num">01</span>
+              <span>CONTROLS &amp; HOTKEYS</span>
+              <span id="help-hotkey-count" class="nm help-hotkey-count">15 / 15 BINDINGS</span>
+            </div>
+            <div id="help-hotkey-cats" class="help-hotkey-cats" role="group" aria-label="Hotkey category">
+              <button type="button" class="bt help-cat-btn on active" data-cat="ALL" aria-pressed="true">ALL</button>
+              <button type="button" class="bt help-cat-btn" data-cat="SELECT" aria-pressed="false">SELECT</button>
+              <button type="button" class="bt help-cat-btn" data-cat="ORDERS" aria-pressed="false">ORDERS</button>
+              <button type="button" class="bt help-cat-btn" data-cat="CAMERA" aria-pressed="false">CAMERA</button>
+              <button type="button" class="bt help-cat-btn" data-cat="GROUPS" aria-pressed="false">GROUPS</button>
+              <button type="button" class="bt help-cat-btn" data-cat="SYSTEM" aria-pressed="false">SYSTEM</button>
+            </div>
+            <div id="help-hotkey-rows" class="hotkey-list help-hotkey-rows"></div>
+            <div id="help-hotkey-empty" class="help-hotkey-empty" hidden>No bindings match this filter.</div>
           </section>
 
-          <section class="help-block">
-            <h2>VITRIX, ALLOY &amp; ORBITAL SAT</h2>
-            <ul class="manual-notes">
-              <li><strong class="viridian">Viridian Reefs ($7/unit):</strong> Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via Vitrix Refineries.</li>
-              <li><strong class="voltaic">Voltaic Slag-Vents ($13/unit):</strong> Conductive fumaroles with heavy radiation that <strong>chain-detonate</strong> under explosive fire.</li>
-              <li><strong>Salvage Alloy &amp; Vaults:</strong> Advanced units require <em>Alloy</em> capped by storage; build <em>Alloy Vaults</em> to expand capacity.</li>
-              <li><strong>MCV Relocation &amp; Multi-Factory Scaling:</strong> Pack your Yard [U] or build MCVs at a War Foundry to expand. Multiple Foundries, Droid Bays, or Helipads speed up training linearly!</li>
-              <li><strong>Orbital Telemetry Pass:</strong> Your orbiting satellite sweeps the theater periodically, clearing Fog of War along its ground track.</li>
-            </ul>
-            <h2>FUTURE WARFARE COUNTERS</h2>
-            <ul class="manual-notes">
-              <li><strong>Swarm Hive Turret / Hive Carrier:</strong> Launches rocket-armed micro-drones; countered cleanly by <em>Aegis EMP Pylons</em> &amp; <em>Aegis Disruptors</em>.</li>
-              <li><strong>Aegis Disruptor &amp; EMP Shockwave [X]:</strong> Vaporizes airborne drones and stuns enemy robotics.</li>
-              <li><strong>Maglev Rail-Tank:</strong> High-velocity kinetic slug pierces heavy armor across long sightlines.</li>
-              <li><strong>Orbital Sat-Link HUD &amp; Palantir AI Mesh:</strong> Resonance Lab research expanding sight, target brackets &amp; drone autonomy.</li>
-            </ul>
+          <section class="help-block help-col-brief">
+            <div class="sh"><span class="nm sh-num">02</span>VITRIX, ALLOY &amp; ORBITAL SAT</div>
+            <div class="help-vitrix-cards">
+              <div class="help-vitrix-card">
+                <div class="help-vitrix-head">
+                  <i class="help-vitrix-dot viridian" aria-hidden="true"></i>
+                  <b>VIRIDIAN REEFS</b>
+                  <span class="nm help-vitrix-rate">$7<span class="help-vitrix-unit"> / UNIT</span></span>
+                </div>
+                <div class="help-vitrix-copy">Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via Vitrix Refineries.</div>
+              </div>
+              <div class="help-vitrix-card">
+                <div class="help-vitrix-head">
+                  <i class="help-vitrix-dot voltaic" aria-hidden="true"></i>
+                  <b>VOLTAIC SLAG-VENTS</b>
+                  <span class="nm help-vitrix-rate">$13<span class="help-vitrix-unit"> / UNIT</span></span>
+                </div>
+                <div class="help-vitrix-copy">Conductive fumaroles with heavy radiation that <b class="help-hazard-txt">chain-detonate</b> under explosive fire.</div>
+              </div>
+            </div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 5l5-3 5 3v6l-5 3-5-3zM8 2v12M3 5l5 3 5-3"/></svg></span>
+              <div><b>Salvage Alloy &amp; Vaults</b><span>Advanced units require Alloy capped by storage; build Alloy Vaults to expand capacity.</span></div>
+            </div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 10h12M4 10V6l3-2h2l3 2v4M5 13h6"/></svg></span>
+              <div><b>MCV Relocation &amp; Multi-Factory Scaling</b><span>Pack your Yard <span class="k">U</span> or build MCVs at a War Foundry to expand. Multiple Foundries, Droid Bays, or Helipads speed up training linearly.</span></div>
+            </div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2"/></svg></span>
+              <div><b>Orbital Telemetry Pass</b><span>Your orbiting satellite sweeps the theater periodically, clearing Fog of War along its ground track.</span></div>
+            </div>
+
+            <div class="sh help-sh-counters"><span class="nm sh-num">03</span>FUTURE WARFARE COUNTERS</div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2l5 3v6l-5 3-5-3V5zM6 7h4M8 5v6"/></svg></span>
+              <div><b>Swarm Hive Turret / Hive Carrier</b><span>Launches rocket-armed micro-drones; countered cleanly by Aegis EMP Pylons &amp; Aegis Disruptors.</span></div>
+            </div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M9 1L4 9h4l-1 6 5-8H8z"/></svg></span>
+              <div><b>Aegis Disruptor &amp; EMP Shockwave <span class="k">X</span></b><span>Vaporizes airborne drones and stuns enemy robotics.</span></div>
+            </div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 11h12M4 11V8h6l3 2v1M5 8V6h4"/></svg></span>
+              <div><b>Maglev Rail-Tank</b><span>High-velocity kinetic slug pierces heavy armor across long sightlines.</span></div>
+            </div>
+            <div class="nt nt-last">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 2h4M6.5 2v4L3 13.5h10L9.5 6V2"/></svg></span>
+              <div><b>Orbital Sat-Link HUD &amp; Palantir AI Mesh</b><span>Resonance Lab research expanding sight, target brackets &amp; drone autonomy.</span></div>
+            </div>
           </section>
         </div>
-        <form method="dialog" class="dialog-actions">
-          <button type="submit" value="close" class="comic-btn dialog-btn primary" autofocus>RETURN TO COMMAND</button>
-        </form>
       </div>
+      <footer class="df help-footer">
+        <form method="dialog" class="help-footer-actions">
+          <button type="submit" value="close" class="bt pr dialog-btn primary" autofocus>RETURN TO COMMAND</button>
+        </form>
+      </footer>
     </div>
   </dialog>
 

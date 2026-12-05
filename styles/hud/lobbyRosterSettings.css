@@ -266,72 +266,234 @@
   color: var(--voltaic);
 }
 
-/* Help Modal */
+/* Field Manual / Help Modal (#140) */
+.help-dialog {
+  width: min(1280px, calc(100vw - 28px));
+  max-width: min(1280px, calc(100vw - 28px));
+  height: min(800px, calc(100vh - 28px));
+  max-height: min(800px, calc(100vh - 28px));
+  --c: 20px;
+}
+
+.help-filter-input {
+  margin-left: auto;
+  width: 220px;
+}
+
+.help-body {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 24px;
+  overflow: auto;
+}
+
 .help-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 14px;
+  display: flex;
+  gap: 28px;
+  min-height: 0;
+  align-items: flex-start;
 }
 
 .help-block {
-  background: rgba(5, 8, 13, 0.72);
-  border: 1px solid var(--line-dim);
-  padding: 10px 12px;
+  background: transparent;
+  border: 0;
+  padding: 0;
 }
 
-.help-block h2 {
-  margin: 0 0 8px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--voltaic);
-  letter-spacing: 0.08em;
+.help-col-hotkeys {
+  width: 620px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
 }
 
-.hotkey-list {
+.help-col-brief {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.help-hotkey-count {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--muted-txt);
+}
+
+.help-hotkey-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 34px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.help-cat-btn {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.help-hotkey-rows {
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
 }
 
-.hotkey-list > div {
+.hk {
+  padding: 4px 8px;
+  transition: background 0.15s;
+}
+
+.hk:hover {
+  background: rgba(44, 246, 255, 0.09);
+}
+
+.hk-keys {
+  width: 184px;
+  flex: none;
   display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-  border-bottom: 1px solid rgba(124, 178, 218, 0.1);
-  padding-bottom: 3px;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
-.hotkey-list dt {
-  font-family: var(--font-mono);
+.hk-desc {
+  flex: 1;
+  color: #c9d6e6;
+  font-size: 12px;
+}
+
+.help-hotkey-empty {
+  padding: 24px 8px;
+  color: var(--muted-txt);
+  font-size: 12px;
+}
+
+.help-vitrix-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.help-vitrix-card {
+  padding: 10px 12px;
+  background: rgba(132, 190, 228, 0.08);
+  border: 1px solid rgba(132, 190, 228, 0.2);
+}
+
+.help-vitrix-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.help-vitrix-head b {
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--chalk);
+}
+
+.help-vitrix-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+}
+
+.help-vitrix-dot.viridian {
+  background: #4dffa6;
+  box-shadow: 0 0 10px #4dffa6;
+}
+
+.help-vitrix-dot.voltaic {
+  background: var(--voltaic);
+  box-shadow: 0 0 10px var(--voltaic);
+}
+
+.help-vitrix-rate {
+  margin-left: auto;
+  font-size: 13px;
   font-weight: 700;
   color: var(--amber);
-  white-space: nowrap;
 }
 
-.hotkey-list dd {
-  margin: 0;
-  text-align: right;
-  color: #cbd7e5;
+.help-vitrix-unit {
+  font-size: 10px;
+  color: var(--muted-txt);
 }
 
-.manual-notes {
-  margin: 0 0 10px;
-  padding-left: 16px;
+.help-vitrix-copy {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #c9d6e6;
+}
+
+.help-hazard-txt {
+  color: #ffb3a8;
+}
+
+.help-sh-counters {
+  margin-top: 14px;
+}
+
+.nt {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 11px;
-  color: #cbd5e1;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(132, 190, 228, 0.13);
 }
 
-.manual-notes .viridian {
-  color: var(--viridian);
+.nt.nt-last {
+  border-bottom: 0;
 }
-.manual-notes .voltaic {
+
+.nt-icon {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(132, 190, 228, 0.3);
+  background: rgba(10, 16, 26, 0.85);
   color: var(--voltaic);
+}
+
+.nt-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.nt b {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--chalk);
+}
+
+.nt div > span {
+  font-size: 12px;
+  color: #c9d6e6;
+}
+
+.help-footer-actions {
+  margin-left: auto;
+}
+
+@media (max-width: 1080px) {
+  .help-grid {
+    flex-direction: column;
+  }
+
+  .help-col-hotkeys {
+    width: 100%;
+  }
 }
 
 /* Endgame Stats */
