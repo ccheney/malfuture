@@ -546,7 +546,7 @@ test('Stingers: every map opens at hand-over into the track its stinger was made
   });
 });
 
-test('Stingers: each measured key is one its track reads in, except the four maps still to be replaced (#106)', () => {
+test('Stingers: each measured key is one its track reads in (#106)', () => {
   // Tonics measured from the first 20 s of each ambient track (STATUS.md, Phase 6 stinger provenance).
   // slag-rain has no single tonic: Eb major, C minor and G minor read about equally, so any of the three counts.
   const TRACK_TONICS = {
@@ -568,8 +568,8 @@ test('Stingers: each measured key is one its track reads in, except the four map
     assert.ok(tonics, `${spec.ambientTrack} has a measured tonic`);
     if (!tonics.includes(spec.key.replace(/m$/, ''))) offTonic.push(`${spec.mapId}:${spec.key}`);
   }
-  // No new take of these four matched its track; they keep their first file until replaced.
-  assert.deepEqual(offTonic.sort(), ['fourway_overpass:E', 'grand_causeway:F', 'slag_delta:F', 'sunken_harbor:F']);
+  // fourway_overpass, grand_causeway, slag_delta and sunken_harbor get there with a take shifted up a semitone.
+  assert.deepEqual(offTonic, []);
 });
 
 test('Stingers: preloaded once, a failed play releases the duck, a skip fades, a natural end rings out (#106)', async () => {

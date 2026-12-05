@@ -1044,11 +1044,12 @@ export function resolveDiscoveryStinger(kitId: string): DiscoveryStingerSpec | n
 }
 
 /**
- * Twenty-one Suno Platinum match-intro stingers (4.8 to 8.4 s) at each preset map's ambient BPM (#106).
+ * Twenty-one Suno Platinum match-intro stingers (4.4 to 8.4 s) at each preset map's ambient BPM (#106).
  * `key` is the strongest key reading measured from the file, not the key asked for. On a short one-shot the
- * mode is approximate, and so is the tonic where the fifth is as loud as the root. Seventeen match their
- * ambient track; `fourway_overpass`, `grand_causeway`, `slag_delta` and `sunken_harbor` do not yet
- * (STATUS.md, Phase 6 stinger provenance).
+ * mode is approximate, and so is the tonic where the fifth is as loud as the root. Every tonic is one its
+ * ambient track reads in. `fourway_overpass`, `grand_causeway`, `slag_delta` and `sunken_harbor` are takes
+ * shifted up one semitone to get there, and three of them stay a loose match (STATUS.md, Phase 6 stinger
+ * provenance).
  */
 export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> = {
   rustbasin: {
@@ -1102,7 +1103,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Slag Delta Intro Stinger',
     url: './assets/music/stingers/intro-slag_delta.mp3',
     bpm: 86,
-    key: 'F',
+    key: 'Eb',
     ambientTrack: 'slag-rain',
   },
   quadrant_megaplex: {
@@ -1120,7 +1121,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Fourway Overpass Intro Stinger',
     url: './assets/music/stingers/intro-fourway_overpass.mp3',
     bpm: 88,
-    key: 'E',
+    key: 'Eb',
     ambientTrack: 'chrome-horizon',
   },
   vitrix_basin: {
@@ -1156,7 +1157,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Grand Causeway Intro Stinger',
     url: './assets/music/stingers/intro-grand_causeway.mp3',
     bpm: 86,
-    key: 'F',
+    key: 'Eb',
     ambientTrack: 'slag-rain',
   },
   orbital_graveyard: {
@@ -1210,7 +1211,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Sunken Harbor Intro Stinger',
     url: './assets/music/stingers/intro-sunken_harbor.mp3',
     bpm: 86,
-    key: 'F',
+    key: 'Eb',
     ambientTrack: 'slag-rain',
   },
   terrace_mesa: {
