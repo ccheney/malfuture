@@ -8,6 +8,8 @@ import {
   DEFAULT_REPLAY_TTL_SEC,
   MAX_REPLAY_COMMANDS,
   sanitizeMetaText,
+  extractReplayMeta,
+  validateReplayV2Payload,
 } from '../api/_replayStore.ts';
 import { createReplaysHandler, rateLimitKeyForIp } from '../api/replays.ts';
 import { createReplayPageHandler } from '../api/replay-page.ts';
@@ -81,7 +83,7 @@ function makeSampleReplayV2(overrides = {}) {
   };
 }
 
-test('Replay API uploads binary & JSON v2 payloads, extracts metadata, serves immutable downloads & honors 90-day TTL', async () => {
+test('Replay API uploads binary & JSON v2 payloads, extracts metadata, serves downloads cached for less than their lifetime & honors 90-day TTL', async () => {
   let nowMs = 1_700_000_000_000;
   const store = createMemoryStore(() => nowMs);
   const replays = createReplaysHandler({ store, now: () => nowMs, baseUrl: 'https://malfuture.com' });
@@ -116,11 +118,13 @@ test('Replay API uploads binary & JSON v2 payloads, extracts metadata, serves im
   assert.equal(postBin.statusCode, 201);
   assert.equal(postBin.json().meta.title, 'Binary Match');
 
-  // 3. GET raw binary with immutable cache-control
+  // 3. GET raw binary: cached, but never as immutable, since the record expires
   const getBlob = await invoke(replays, { method: 'GET', url: `/api/replays?id=${created.id}` });
   assert.equal(getBlob.statusCode, 200);
   assert.equal(getBlob.getHeader('content-type'), 'application/gzip');
-  assert.match(getBlob.getHeader('cache-control'), /immutable/);
+  assert.doesNotMatch(getBlob.getHeader('cache-control'), /immutable/);
+  const maxAges = [...getBlob.getHeader('cache-control').matchAll(/max-age=(\d+)/g)].map((m) => Number(m[1]));
+  assert.ok(maxAges.length > 0 && maxAges.every((a) => a < DEFAULT_REPLAY_TTL_SEC), 'no cache outlives the replay');
   const decoded = JSON.parse(gunzipSync(getBlob.buffer).toString('utf8'));
   assert.equal(decoded.v, 2);
 
@@ -546,4 +550,45 @@ test('Replay upload rate limit keys IPv6 on the /64, prefers the platform addres
   assert.equal(sanitizeMetaText('Alpha\u202Egnp.exe\u0007\u0000 Beta\u2066x\u2069', 40), 'Alphagnp.exe Betax');
   assert.equal(sanitizeMetaText('a\u200eb\u200fc\u0085d\u007f', 40), 'abcd');
   assert.equal(sanitizeMetaText('\u202e\u202e', 40, 'fallback'), 'fallback');
+});
+
+test('Replay API: store read failures answer 503, and the share card reads an empty winner list like the client', async () => {
+  const down = createMemoryStore();
+  for (const k of ['getMeta', 'getBlob', 'exists']) {
+    down[k] = async () => {
+      throw new Error('ECONNRESET');
+    };
+  }
+  const replays = createReplaysHandler({ store: down, rateLimitMax: 1000 });
+  for (const url of ['/api/replays?id=abc123&meta=1', '/api/replays?id=abc123']) {
+    const res = await invoke(replays, { method: 'GET', url });
+    assert.equal(res.statusCode, 503, url);
+    assert.equal(res.json().code, 'STORE_UNAVAILABLE', url);
+    assert.equal(res.getHeader('cache-control'), 'no-store', url);
+  }
+  const upload = await invoke(replays, {
+    method: 'POST',
+    body: { blob: makeGz(makeSampleReplayV2()).toString('base64') },
+  });
+  assert.equal(upload.statusCode, 503, 'an id check that cannot reach the store is an outage');
+  assert.equal(upload.json().code, 'STORE_UNAVAILABLE');
+
+  // An empty or unknown-only winningTeams list falls back to the winning alliance, as the client does.
+  const { validateAndNormalizeReplay } = await import('../src/game/replayManager.js');
+  const { MAPGEN_VERSION } = await import('../src/game/mapGen.js');
+  for (const winningTeams of [[], [9]]) {
+    const raw = makeSampleReplayV2({
+      mapgenVersion: MAPGEN_VERSION,
+      summary: { winner: 2, winningTeams, durationSec: 120 },
+    });
+    raw.header.mapgenVersion = MAPGEN_VERSION;
+    const meta = extractReplayMeta('abc123', validateReplayV2Payload(raw), 100, { createdAt: 0, ttlSec: null });
+    const client = validateAndNormalizeReplay(raw).summary;
+    assert.deepEqual(client.winningTeams, [1]);
+    assert.deepEqual(
+      meta.teams.filter((t) => t.isWinner).map((t) => t.id),
+      client.winningTeams,
+      `card and client agree for winningTeams ${JSON.stringify(winningTeams)}`
+    );
+  }
 });

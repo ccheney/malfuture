@@ -443,10 +443,19 @@ export function extractReplayMeta(
   // `summary.winner` is the winning alliance id and `summary.winningTeams` lists its teams.
   const winner =
     Number.isInteger(summary.winner) && (summary.winner as number) >= 0 ? (summary.winner as number) : null;
-  const winningTeams = Array.isArray(summary.winningTeams)
-    ? new Set((summary.winningTeams as unknown[]).filter((v): v is number => Number.isInteger(v)))
-    : null;
   const rawTeams = Array.isArray(hdr.teams) ? hdr.teams : [];
+  // Read like the client does: only ids of teams in the header count, and an empty list (older
+  // recordings carry only `winner`) falls back to the teams of the winning alliance.
+  const headerIds = new Set(
+    rawTeams.map((rt, idx) => {
+      const id = rt && typeof rt === 'object' ? (rt as Record<string, unknown>).id : undefined;
+      return Number.isInteger(id) ? (id as number) : idx;
+    })
+  );
+  const listed = Array.isArray(summary.winningTeams)
+    ? (summary.winningTeams as unknown[]).filter((v): v is number => Number.isInteger(v) && headerIds.has(v as number))
+    : [];
+  const winningTeams = listed.length ? new Set(listed) : null;
   const teams: ReplayMetaTeam[] = rawTeams.slice(0, 6).map((rt, idx) => {
     const t = (rt && typeof rt === 'object' ? rt : {}) as Record<string, unknown>;
     const tid = Number.isInteger(t.id) ? (t.id as number) : idx;

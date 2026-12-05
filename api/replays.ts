@@ -282,6 +282,15 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
       return;
     }
 
+    // A store that cannot be reached is an outage (503), not a fault in this service.
+    const fromStore = async <T>(read: () => Promise<T>): Promise<T> => {
+      try {
+        return await read();
+      } catch {
+        throw new ReplayHttpError('Replay hosting is unavailable right now', 503, 'STORE_UNAVAILABLE');
+      }
+    };
+
     try {
       if (method === 'GET') {
         const id = getQueryParam(req, 'id').trim();
@@ -291,7 +300,7 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
         }
         const wantMeta = getQueryParam(req, 'meta') === '1' || getQueryParam(req, 'meta') === 'true';
         if (wantMeta) {
-          const meta = await store.getMeta(id);
+          const meta = await fromStore(() => store.getMeta(id));
           if (!meta) {
             sendJson(res, 404, { ok: false, error: 'Replay not found or expired' });
             return;
@@ -300,7 +309,7 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
           return;
         }
 
-        const blobB64 = await store.getBlob(id);
+        const blobB64 = await fromStore(() => store.getBlob(id));
         if (!blobB64) {
           sendJson(res, 404, { ok: false, error: 'Replay not found or expired' });
           return;
@@ -309,7 +318,8 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
         res.statusCode = 200;
         res.setHeader('Content-Type', 'application/gzip');
         res.setHeader('Content-Disposition', `attachment; filename="malfuture-${id}.malfreplay"`);
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        // Not immutable: a shared replay expires after 90 days, and its id may be issued again.
+        res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
         res.end(buf);
         return;
       }
@@ -363,13 +373,13 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
 
         let id = wantSlug;
         if (id) {
-          if (await store.exists(id)) {
+          if (await fromStore(() => store.exists(id))) {
             throw new ReplayHttpError('Requested vanity slug already exists', 409, 'SLUG_CONFLICT');
           }
         } else {
           for (let attempt = 0; attempt < 6; attempt++) {
             const candidate = generateReplayId();
-            if (!(await store.exists(candidate))) {
+            if (!(await fromStore(() => store.exists(candidate)))) {
               id = candidate;
               break;
             }
