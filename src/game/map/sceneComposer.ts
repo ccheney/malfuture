@@ -139,6 +139,12 @@ const TAP_END_OFFSET = 3;
 /** Site candidates are sampled every this many tiles. */
 const CANDIDATE_STRIDE = 2;
 /**
+ * Most sites a theme kit's ground must hold for the kit to be drawn (#55). A kit with room for three
+ * sites is drawn even when its quota asks for more, so a large map does not drop a kit for its last few
+ * sites; one with room for fewer than its share is not drawn.
+ */
+const SCENE_GROUND_SHARE_MAX = 3;
+/**
  * Band beside the maglev route a station kit stands in (`nearMaglev`, `offMaglev`), in tiles. The
  * route's own tiles and the lanes along it leave nothing within 4; at 9 a 5x5 station stands beside
  * the track on every preset that has one (#78).
@@ -2793,12 +2799,13 @@ export function planSceneSites(
   };
 
   /**
-   * Whether a queued kit's ground on this map can hold its share of sites, its quota within its cap (#55). The hero is
+   * Whether a queued kit's ground on this map can hold its share of sites (#55): its quota, within its
+   * cap and at most `SCENE_GROUND_SHARE_MAX`. The hero is
    * placed before this check; a kit list the caller passes in is used as given.
    */
   const hasGround = (kit: SceneKit, order: readonly Candidate[], quota: number): boolean => {
     if (kits !== DEFAULT_SCENE_KITS || options.useAllKits) return true;
-    const share = Math.max(1, Math.min(quota, kit.maxCount ?? Infinity));
+    const share = Math.max(1, Math.min(quota, kit.maxCount ?? Infinity, SCENE_GROUND_SHARE_MAX));
     return kitGround(ctx, kit, order, share) >= share;
   };
 
