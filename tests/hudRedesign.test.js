@@ -647,3 +647,51 @@ test('JetBrains Mono ships once, as one variable @font-face with a weight range 
   assert.match(faces[0], /jetbrains-mono-variable\.woff2/);
   assert.ok(!fs.existsSync(path.join(rootDir, 'assets', 'fonts', 'jetbrains-mono-700.woff2')));
 });
+
+test('inspector: each landmark tag is its own chip and ownership shows once (#134)', async () => {
+  const { Simulation } = await import('../src/game/simulation.js');
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 4242 });
+  const post = sim.worldMechanics.techLandmarks.find((l) => l.type === 'watch_post');
+  post.owner = 0;
+  post.captureTeam = -1;
+  post.captureProgress = 0;
+
+  const makeEl = (tag) => {
+    const el = {
+      tagName: tag,
+      className: '',
+      textContent: '',
+      hidden: false,
+      style: {},
+      children: [],
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      appendChild(c) {
+        el.children.push(c);
+        return c;
+      },
+      replaceChildren(...c) {
+        el.children = [...c];
+      },
+    };
+    return el;
+  };
+  const prevDoc = globalThis.document;
+  globalThis.document = { createElement: makeEl };
+  try {
+    const badges = makeEl('span');
+    const hud = bareHud({ _expBadgesEl: badges, _lastMapObjKey: '' });
+    hud._renderMapObjectInspector(sim, { selectedMapObject: { kind: 'tech_landmark', id: post.id } });
+
+    const labels = badges.children.map((c) => c.textContent);
+    assert.deepEqual(labels, ['ONLINE · YOUR CONTROL', 'TECH FACILITY', '10-TILE RADAR', 'SCOUT POST']);
+    for (const chip of badges.children) {
+      assert.equal(chip.tagName, 'span');
+      assert.ok(chip.className.split(' ').includes('ch'), `${chip.textContent} is a chip: ${chip.className}`);
+    }
+    assert.equal(labels.filter((l) => l.includes('YOUR CONTROL')).length, 1, 'ownership shows once');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+  // The tag wrapper lays its chips out in the badge row instead of as inline text.
+  assert.match(read('styles', 'hud', 'inspector.css'), /\.inspector-exp-badges \{\s*display: contents;/);
+});
