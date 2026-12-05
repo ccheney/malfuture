@@ -48,22 +48,11 @@ void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   if (fogMasks.x < 0.008) discard;
 
-  // Mode < -0.5: Pre-bloom MRT sprites (-1.x), hero smoke ribbons (-2.x), and wet apron reflect mask (<= -2.5)
+  // Mode < -0.5: Pre-bloom MRT sprites (-1.x) and hero smoke ribbons (-2.x).
+  // Both write premultiplied colour; fxPass blends sprites (ONE, ONE) and smoke (ONE, ONE_MINUS_SRC_ALPHA).
   if (vFlags.x < -0.5) {
     float fogVis = fogMasks.x * mix(0.28, 1.0, fogMasks.y);
     float seed = vFlags.z;
-    if (vFlags.x <= -2.5) {
-      // Wet scene-pad / service-apron surface reflect mask written into gbuffer.rt2.a for rtGi sign smearing
-      vec2 p = vUv * 2.0 - 1.0;
-      float edge = 1.0 - smoothstep(0.76, 1.0, max(abs(p.x), abs(p.y)));
-      float puddleWave = 0.72 + 0.28 * sin(vWorldPos.x * 0.65 + seed) * cos(vWorldPos.z * 0.65 - seed * 0.7);
-      float wetAlpha = clamp(vFlags.y * edge * puddleWave * fogMasks.x, 0.0, 0.88);
-      if (wetAlpha < 0.02) discard;
-      outColor = vec4(0.0);
-      outNormalDepthId = vec4(0.5, 0.5, 1.0, 0.0);
-      outEmissive = vec4(0.0, 0.0, 0.0, wetAlpha);
-      return;
-    }
     if (vFlags.x > -1.5) {
       // Pre-bloom emissive billboard sprite (0=flare, 1=weld, 2=beacon, 3=brazier)
       vec2 p = vUv * 2.0 - 1.0;
@@ -81,8 +70,8 @@ void main() {
         float arcHash = fract(sin(arcTick * 78.233 + seed * 19.1) * 43758.5453);
         pulse = arcHash > 0.42 ? (0.85 + 0.55 * arcHash) : 0.14;
       } else if (subtype == 2) {
-        // Obstruction beacon halo: 40 cycles/minute (0.6667 Hz)
-        float phase = fract(uTime * 0.6667 + fract(seed * 0.371));
+        // Obstruction beacon halo: 40 cycles/minute (0.6667 Hz); seed is the shared blink phase
+        float phase = fract(uTime * 0.6667 + seed);
         pulse = smoothstep(0.0, 0.08, phase) * (1.0 - smoothstep(0.24, 0.42, phase));
         pulse = mix(0.12, 1.45, pulse);
       } else {
@@ -102,7 +91,7 @@ void main() {
         glowCol = clamp(glowCol, vec3(0.0), vec3(2.8));
       }
       float outAlpha = clamp(shape * min(1.0, pulse * 0.95) * fogVis, 0.0, 1.0);
-      outColor = vec4(spriteCol * min(1.35, emBoost * 0.55), outAlpha);
+      outColor = vec4(spriteCol * min(1.35, emBoost * 0.55) * outAlpha, outAlpha);
       outNormalDepthId = vec4(0.5, 0.5, 1.0, 0.0);
       outEmissive = vec4(glowCol * shape, 0.0);
       return;
@@ -133,9 +122,10 @@ void main() {
     float smokeAlpha = clamp(bodyMask * vertEnv * mix(0.72, 0.36, h) * fogMasks.x, 0.0, 0.86);
     if (smokeAlpha < 0.01) discard;
     vec3 baseEmber = vec3(1.0, 0.48, 0.14) * emberBase * fogVis * 0.85;
-    outColor = vec4(smokeBase, smokeAlpha);
+    outColor = vec4(smokeBase * smokeAlpha, smokeAlpha);
     outNormalDepthId = vec4(0.5, 0.5, 1.0, 0.0);
-    outEmissive = vec4(baseEmber, 0.0);
+    // Alpha is the smoke's coverage, so the "over" blend dims the glow behind it; the ember adds on top.
+    outEmissive = vec4(baseEmber * smokeAlpha, smokeAlpha);
     return;
   }
 
@@ -146,7 +136,8 @@ void main() {
   float rem20 = rem100 - isDeadSign * 20.0;
   float isWayfinding = step(9.5, rem20);
   float glitch = clamp(rem20 - isWayfinding * 10.0, 0.0, 1.0);
-  float emBoost = max(0.25, vFlags.y);
+  // An emissive of exactly 0 is a dead mount (#77): it writes nothing to the emissive target.
+  float emBoost = vFlags.y <= 0.0 ? 0.0 : max(0.25, vFlags.y);
   float seed = vFlags.z;
 
   vec2 uv = vUv;

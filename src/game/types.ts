@@ -7,6 +7,31 @@
 export const MAPGEN_VERSION = 4;
 
 export type PlaceKind = 'base' | 'district' | 'scene' | 'resource' | 'junction' | 'portal';
+export type StarshipMissionPhase =
+  | 'liftoff'
+  | 'stage_sep'
+  | 'booster_return'
+  | 'sat_deploy'
+  | 'booster_catch'
+  | 'ship_reentry'
+  | 'ship_flip'
+  | 'ship_catch'
+  | 'restacking';
+export type RocketFlameKind = 'none' | 'raptor_amber' | 'vacuum_cyan' | 'landing_gold' | 'reentry_plasma';
+
+export interface RocketStagePose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  throttle: number;
+  flameKind: RocketFlameKind;
+  caught: boolean;
+  crashed: boolean;
+  visible: boolean;
+}
 export type LinkClass = 'highway' | 'arterial' | 'track' | 'maglev' | 'power' | 'pipeline';
 export type CrossingKind = 'ford' | 'bridge' | 'causeway' | 'viaduct' | 'tunnel';
 
@@ -40,6 +65,11 @@ export interface MapTheme {
   hero: string;
   districtStyles: number[];
   naturalSet: NaturalSetId;
+  /**
+   * #78: the fewest distinct prop types a preset on this theme places at its played seed: 95% of the
+   * count measured when the floor was set. Procedural themes leave it out.
+   */
+  propTypeFloor?: number;
   sky: MapThemeSky;
   signTone: SignTone;
   ambience: string;
@@ -64,6 +94,11 @@ export interface MapFields {
   lanes: Uint8Array;
   /** Optional theme-driven zone weight multipliers propagated from MapTheme.zoneMix. */
   zoneMix?: Partial<Record<ZoneId, number>>;
+  /**
+   * Kept-clear walk paths (#64, #19): the whole walk path from each new rule anchor and each salvage
+   * relay to its nearest spawns, widened by one tile. Blocking props are refused on it.
+   */
+  anchorLanes?: Uint8Array;
 }
 
 export interface MapLandUseZones {
@@ -102,8 +137,13 @@ export interface SceneSite {
   z: number;
   yaw: number;
   footprint: [number, number];
+  /** The `'scene'` place of a site with a spur or a utility tap, else null. */
   placeId: number | null;
+  /** The routed, paved `'arterial'` spur from the road network to `placeId`, else null. */
   spurLinkId: number | null;
+  /** The road link a site stands on (portal, tunnel deck, toll, gantry, interchange, severed overpass), else null. */
+  hostLinkId: number | null;
+  /** Utility links that feed the site: its taps, or the line it stands beside. */
   utilityLinkIds: number[];
   propIds: number[];
   rule?: KitRule;
@@ -144,17 +184,15 @@ export interface WorldGraph {
   links: Link[];
 }
 
+/**
+ * A map id (preset id or 'procedural'). Plain alias of `string`: it documents intent but the
+ * compiler accepts any string, so it does not catch a mistyped map id.
+ */
 export type MapId = string;
 
 export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rustborn';
 
 export type FactionSelectionId = FactionId | 'random';
-
-export interface FactionOverrideText {
-  name?: string;
-  short?: string;
-  desc?: string;
-}
 
 export interface FactionDef {
   id: FactionId | string;
@@ -182,11 +220,6 @@ export interface FactionDef {
   secondaryColor: string;
   accentColor?: string;
   glowColor?: string;
-  buildingNames?: Record<string, string>;
-  buildingShorts?: Record<string, string>;
-  unitNames?: Record<string, string>;
-  unitShorts?: Record<string, string>;
-  descriptions?: Record<string, string>;
 }
 
 export interface WeaponDef {
@@ -228,7 +261,6 @@ export interface BuildingDef {
   prereq: string[];
   buildable: boolean;
   desc: string;
-  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
   nonEssentialForVictory?: boolean;
   spawnsHarvester?: boolean;
   spawnsSalvager?: boolean;
@@ -288,7 +320,6 @@ export interface UnitDef {
   radResist: number;
   weapon: WeaponDef | null;
   desc: string;
-  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
   isEngineer?: boolean;
   cargoCapacity?: number;
   cargoCap?: number;
@@ -328,7 +359,6 @@ export interface ResearchDef {
   buildTime: number;
   prereq: string[];
   desc: string;
-  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
 }
 
 export interface PowerDef {
@@ -517,6 +547,10 @@ export interface BuildingState {
   rocketProgress?: number;
   rocketTimer?: number;
   rocketDuration?: number;
+  flightCount?: number;
+  catchCarriageY?: number;
+  catchArmClose?: number;
+  missionPhase?: StarshipMissionPhase | '';
   rallyPoint: { x: number; z: number } | null;
   [key: string]: unknown;
 }
@@ -850,10 +884,14 @@ export interface SimulationLike {
   buildingById?: Map<number, BuildingState>;
 }
 
+export type EntityStatBadgeTone = 'veterancy' | 'cover' | 'repair' | 'power' | 'emp' | 'harvest' | 'idle';
+
 export interface EntityStatBadge {
   label: string;
   kind: 'trait' | 'buff' | 'debuff';
   title?: string;
+  /** Chip tone by modifier kind (#134); chips without one use the kind's tone. */
+  tone?: EntityStatBadgeTone;
 }
 
 export interface EntityStatRow {
@@ -965,9 +1003,11 @@ export interface HudCallbacks {
   onTogglePause?: () => void;
   onToggleMute?: () => void;
   onToggleMusic?: () => void;
+  onPrevTrack?: () => void;
   onNextTrack?: () => void;
   onSelectTrack?: (trackId: string) => void;
   onSetMusicManualMode?: (manual: boolean) => void;
+  onMusicVolumeChange?: (vol: number) => void;
   onOpenHelp?: () => void;
   onOpenMenu?: () => void;
   onToggleRepairMode?: () => void;
@@ -983,6 +1023,10 @@ export interface HudCallbacks {
   onCommandReturnCargo?: () => void;
   onCommandRallyMode?: () => void;
   onCommandPowerToggle?: () => void;
+  /** Toggle repair on the selected own structures (#134). */
+  onCommandRepair?: () => void;
+  /** Sell the selected own structures (#134). */
+  onCommandSell?: () => void;
   onPackYard?: () => void;
   onDeployMcv?: () => void;
   onSurrender?: () => void;

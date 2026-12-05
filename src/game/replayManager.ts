@@ -7,6 +7,7 @@
 import { SIM_DT } from './config.js';
 import { gzipString, gunzipToString, isGzipBytes } from './storageWorker.js';
 import { MAPGEN_VERSION, type SimulationLike } from './types.js';
+import { versionMismatchError } from './versionRefusal.js';
 
 export const REPLAY_FORMAT = 'malfreplay';
 export const REPLAY_VERSION = 1;
@@ -182,8 +183,7 @@ export function validateAndNormalizeReplay(raw: unknown): ReplayData {
   const rawMapgenVersion =
     obj.mapgenVersion !== undefined ? obj.mapgenVersion : (obj.header as Record<string, unknown>).mapgenVersion;
   if (rawMapgenVersion !== MAPGEN_VERSION) {
-    const gotLabel = rawMapgenVersion === undefined ? 'unversioned' : String(rawMapgenVersion);
-    throw new Error(`Incompatible replay map generator version (${gotLabel}, expected ${MAPGEN_VERSION}).`);
+    throw versionMismatchError('replay', rawMapgenVersion, MAPGEN_VERSION);
   }
   if (!Array.isArray(obj.commands)) {
     throw new Error('Invalid .malfreplay payload: commands must be an array');

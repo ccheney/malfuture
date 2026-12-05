@@ -3,14 +3,16 @@
  *
  * When a rule object (tech landmark, garrison, waystation, sacred site, salvage
  * relay, bridge/causeway/viaduct, collapsible choke/tunnel, cryo pump/leak,
- * vault, or cache) is visible (`>= FOG_VISIBLE`), its state and owner are
+ * geothermal vent, street transformer, vault, or cache) is visible (`>= FOG_VISIBLE`), its state and owner are
  * recorded per `(sim, team)`. While explored under fog (`=== FOG_EXPLORED`),
  * renderers, minimap, and inspector read the last-seen state instead of live
- * state captured out of sight.
+ * state captured out of sight; with no record yet they read the object's
+ * generation-time state (unowned, intact), never the live one (#61). The memory
+ * is saved with the match (`exportFogMemory` / `importFogMemory`).
  */
 
 import { MAP_SIZE, TILE_SIZE, clamp } from '../engine/math.js';
-import { FOG_EXPLORED, FOG_VISIBLE } from './fogOfWar.js';
+import { FOG_VISIBLE } from './fogOfWar.js';
 
 export interface FogGridLike {
   size?: number;
@@ -43,6 +45,15 @@ export interface RememberedChokeState {
 export interface RememberedCryoLeakState {
   sealed: boolean;
   sealProgress: number;
+}
+
+export interface RememberedGeoVentState {
+  /** Suppressed or tapped by a building: the vent no longer vents heat. */
+  suppressed: boolean;
+}
+
+export interface RememberedTransformerState {
+  destroyed: boolean;
 }
 
 export interface RememberedVaultState {
@@ -85,6 +96,38 @@ function getBucket(sim: unknown, team: number, create = true): TeamMemoryBucket 
 export function clearFogMemory(sim: unknown): void {
   if (!sim || typeof sim !== 'object') return;
   SIM_MEMORY.delete(sim);
+}
+
+/** Saved form of the fog memory: per team, its `[key, record]` pairs in insertion order. */
+export type FogMemorySnapshot = Array<[number, Array<[string, unknown]>]>;
+
+/** The fog memory of every team in `sim`, as plain data for a save (#61). */
+export function exportFogMemory(sim: unknown): FogMemorySnapshot {
+  if (!sim || typeof sim !== 'object') return [];
+  const teamMap = SIM_MEMORY.get(sim);
+  if (!teamMap) return [];
+  const out: FogMemorySnapshot = [];
+  for (const [team, bucket] of teamMap) {
+    out.push([team, [...bucket].map(([key, rec]): [string, unknown] => [key, { ...(rec as object) }])]);
+  }
+  return out;
+}
+
+/** Replace the fog memory of `sim` with a saved `exportFogMemory` snapshot. */
+export function importFogMemory(sim: unknown, data: unknown): void {
+  if (!sim || typeof sim !== 'object') return;
+  SIM_MEMORY.delete(sim);
+  if (!Array.isArray(data)) return;
+  for (const entry of data) {
+    if (!Array.isArray(entry) || !Array.isArray(entry[1])) continue;
+    const bucket = getBucket(sim, Number(entry[0]), true);
+    if (!bucket) continue;
+    for (const pair of entry[1]) {
+      if (Array.isArray(pair) && typeof pair[0] === 'string' && pair[1] && typeof pair[1] === 'object') {
+        bucket.set(pair[0], { ...(pair[1] as object) });
+      }
+    }
+  }
 }
 
 interface ResolvedGrid {
@@ -194,7 +237,7 @@ export function getRememberedTechLandmark(
   }
   const saved = bucket?.get(key) as RememberedOwnerState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return { owner: -1, captureTeam: -1, captureProgress: 0 };
 }
 
 function readGarrisonLive(g: {
@@ -243,9 +286,7 @@ export function getRememberedGarrison(
   }
   const saved = bucket?.get(key) as RememberedGarrisonState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED
-    ? live
-    : { owner: -1, occupantsCount: 0, destroyed: false, captureTeam: -1, captureProgress: 0 };
+  return { owner: -1, occupantsCount: 0, destroyed: false, captureTeam: -1, captureProgress: 0 };
 }
 
 function readWaystationLive(ws: {
@@ -285,7 +326,7 @@ export function getRememberedWaystation(
   }
   const saved = bucket?.get(key) as RememberedOwnerState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return { owner: -1, captureTeam: -1, captureProgress: 0 };
 }
 
 export function getRememberedSacredSite(
@@ -318,7 +359,7 @@ export function getRememberedSacredSite(
   }
   const saved = bucket?.get(key) as RememberedOwnerState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return { owner: -1, captureTeam: -1, captureProgress: 0 };
 }
 
 export function getRememberedSalvageNode(
@@ -350,7 +391,7 @@ export function getRememberedSalvageNode(
   }
   const saved = bucket?.get(key) as RememberedOwnerState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return { owner: -1, captureTeam: -1, captureProgress: 0 };
 }
 
 function bridgeVisibility(
@@ -412,7 +453,7 @@ export function getRememberedBridge(
   }
   const saved = bucket?.get(key) as RememberedBridgeState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { state: 'intact', holoTeam: -1, hp: br.maxHp ?? br.hp ?? 0 };
+  return { state: 'intact', holoTeam: -1, hp: br.maxHp ?? br.hp ?? 0 };
 }
 
 export function getRememberedChoke(
@@ -456,7 +497,7 @@ export function getRememberedChoke(
   }
   const saved = bucket?.get(key) as RememberedChokeState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { state: 'intact', hp: ch.maxHp ?? ch.hp ?? 0, clearTimer: 0 };
+  return { state: 'intact', hp: ch.maxHp ?? ch.hp ?? 0, clearTimer: 0 };
 }
 
 export function getRememberedCryoLeak(
@@ -494,7 +535,53 @@ export function getRememberedCryoLeak(
   }
   const saved = bucket?.get(key) as RememberedCryoLeakState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { sealed: false, sealProgress: 0 };
+  return { sealed: false, sealProgress: 0 };
+}
+
+export function getRememberedGeoVent(
+  sim: unknown,
+  gv: { id?: string | number; x?: number; z?: number; suppressed?: boolean; tappedBuildingId?: unknown },
+  team = 0,
+  ignoreFog = false,
+  fogOverride?: unknown
+): RememberedGeoVentState {
+  const key = entityKey('geo', gv);
+  const bucket = getBucket(sim, team, true);
+  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, gv.x ?? 0, gv.z ?? 0);
+  const live: RememberedGeoVentState = {
+    suppressed: Boolean(gv.suppressed || (gv.tappedBuildingId !== undefined && gv.tappedBuildingId !== null)),
+  };
+  if (vis >= FOG_VISIBLE) {
+    bucket?.set(key, live);
+    return live;
+  }
+  const saved = bucket?.get(key) as RememberedGeoVentState | undefined;
+  if (saved) return saved;
+  return { suppressed: false };
+}
+
+export function getRememberedTransformer(
+  sim: unknown,
+  st: { id?: string | number; x?: number; z?: number; destroyed?: boolean; hp?: number },
+  team = 0,
+  ignoreFog = false,
+  fogOverride?: unknown
+): RememberedTransformerState {
+  const key = entityKey('xfmr', st);
+  const bucket = getBucket(sim, team, true);
+  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, st.x ?? 0, st.z ?? 0);
+  const live: RememberedTransformerState = {
+    destroyed: Boolean(st.destroyed || (typeof st.hp === 'number' && st.hp <= 0)),
+  };
+  if (vis >= FOG_VISIBLE) {
+    bucket?.set(key, live);
+    return live;
+  }
+  const saved = bucket?.get(key) as RememberedTransformerState | undefined;
+  if (saved) return saved;
+  return { destroyed: false };
 }
 
 export function getRememberedVault(
@@ -534,17 +621,15 @@ export function getRememberedVault(
   }
   const saved = bucket?.get(key) as RememberedVaultState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED
-    ? live
-    : {
-        state: 'locked',
-        unlocked: false,
-        cracked: false,
-        opened: false,
-        owner: -1,
-        hackTeam: -1,
-        hackProgress: 0,
-      };
+  return {
+    state: 'locked',
+    unlocked: false,
+    cracked: false,
+    opened: false,
+    owner: -1,
+    hackTeam: -1,
+    hackProgress: 0,
+  };
 }
 
 export function getRememberedCache(
@@ -576,7 +661,7 @@ export function getRememberedCache(
   }
   const saved = bucket?.get(key) as RememberedCacheState | undefined;
   if (saved) return saved;
-  return vis >= FOG_EXPLORED ? live : { collected: false, open: false, owner: -1 };
+  return { collected: false, open: false, owner: -1 };
 }
 
 /**
@@ -595,7 +680,11 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
       collapsibleChokes?: Array<Parameters<typeof getRememberedChoke>[1]>;
     };
     salvageNodes?: Array<Parameters<typeof getRememberedSalvageNode>[1]>;
-    hazards?: { cryoLeaks?: Array<Parameters<typeof getRememberedCryoLeak>[1]> };
+    hazards?: {
+      cryoLeaks?: Array<Parameters<typeof getRememberedCryoLeak>[1]>;
+      geoVents?: Array<Parameters<typeof getRememberedGeoVent>[1]>;
+      streetTransformers?: Array<Parameters<typeof getRememberedTransformer>[1]>;
+    };
     caches?: {
       vaults?: Array<Parameters<typeof getRememberedVault>[1]>;
       caches?: Array<Parameters<typeof getRememberedCache>[1]>;
@@ -676,6 +765,20 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
       ]) >= FOG_VISIBLE
     ) {
       getRememberedCryoLeak(sim, cl, team, false, grid);
+    }
+  }
+
+  const vents = s.hazards?.geoVents || [];
+  for (let i = 0; i < vents.length; i++) {
+    const gv = vents[i];
+    if (gv && tileFogAt(grid, gv.x ?? 0, gv.z ?? 0) >= FOG_VISIBLE) getRememberedGeoVent(sim, gv, team, false, grid);
+  }
+
+  const transformers = s.hazards?.streetTransformers || [];
+  for (let i = 0; i < transformers.length; i++) {
+    const st = transformers[i];
+    if (st && tileFogAt(grid, st.x ?? 0, st.z ?? 0) >= FOG_VISIBLE) {
+      getRememberedTransformer(sim, st, team, false, grid);
     }
   }
 

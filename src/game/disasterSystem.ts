@@ -370,7 +370,6 @@ export class DisasterSystem {
     if (raw === 'frequent' || raw === true) return 'frequent';
     if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
     if (typeof raw === 'string' && raw.trim().length > 0) return raw.trim();
-    if (this.sim?.map?.id === 'blackout_megaplex') return 'frequent';
     return null;
   }
 
@@ -410,23 +409,6 @@ export class DisasterSystem {
     if (!sim) return;
     if (typeof sim.pushAudioEvent === 'function') {
       sim.pushAudioEvent(type, data);
-    }
-  }
-
-  _emitAnnouncement(cue: string, label: string, wx = WORLD_SIZE * 0.5, wz = WORLD_SIZE * 0.5): void {
-    const sim = this.sim;
-    if (!sim) return;
-    const lt = sim.localTeam ?? 0;
-    const faction = typeof sim._getTeamFactionId === 'function' ? sim._getTeamFactionId(lt) : 'ironbloom';
-    if (typeof sim._emitAudioEvent === 'function') {
-      sim._emitAudioEvent({
-        kind: 'announce',
-        cue,
-        faction,
-        wx,
-        wz,
-        label,
-      });
     }
   }
 
@@ -831,7 +813,6 @@ export class DisasterSystem {
 
     if (!startInImpact) {
       this._emitAudio('orbital_warning', { x: spot.wx, z: spot.wz, radius: ORBITAL_RETICLE_RADIUS });
-      this._emitAnnouncement('orbital_warning', 'ORBITAL DREADNOUGHT REENTRY', spot.wx, spot.wz);
       this._emitAlert(
         'CATACLYSM ALERT: Orbital Dreadnought reentry detected!',
         spot.wx,
@@ -1177,7 +1158,6 @@ export class DisasterSystem {
       revealRadius: 18,
     });
     this._emitAudio('ion_storm', { x: focal.x, z: focal.z });
-    this._emitAnnouncement('ion_storm', 'ELECTROMAGNETIC ION STORM', focal.x, focal.z);
     this._emitAlert(
       'ION STORM ACTIVE: Gunships slowed, Drone Sorties disrupted, Voltaic crystals surging!',
       focal.x,

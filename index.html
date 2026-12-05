@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>MALFUTURE — Cyberpunk WebGL2 Real-Time Strategy</title>
-  <meta name="description" content="Command Ironbloom, Glassbone, or the Chitin Covenant in MALFUTURE — a browser-based WebGL2 cyberpunk RTS featuring destructible megacities, 2–6 player peer-to-peer multiplayer, procedural maps, and a 42-track adaptive soundtrack.">
+  <meta name="description" content="Command Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn in MALFUTURE — a browser-based WebGL2 cyberpunk RTS featuring destructible megacities, 2–6 player peer-to-peer multiplayer, procedural maps, and a 42-track adaptive soundtrack.">
   <meta name="keywords" content="MALFUTURE, cyberpunk RTS, WebGL2 game, browser RTS, real-time strategy, peer-to-peer multiplayer, WebRTC RTS, procedural maps, indie strategy game">
   <meta name="author" content="Chris Cheney">
   <meta name="application-name" content="MALFUTURE">
@@ -40,7 +40,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:url" content="https://malfuture.com/">
   <meta name="twitter:title" content="MALFUTURE — Cyberpunk WebGL2 RTS">
-  <meta name="twitter:description" content="Command Ironbloom, Glassbone, or the Chitin Covenant in a browser-based WebGL2 cyberpunk RTS with destructible cities, procedural maps, and 2–6 player P2P multiplayer.">
+  <meta name="twitter:description" content="Command Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn in a browser-based WebGL2 cyberpunk RTS with destructible cities, procedural maps, and 2–6 player P2P multiplayer.">
   <meta name="twitter:image" content="https://malfuture.com/assets/og-image.png">
   <meta name="twitter:image:alt" content="MALFUTURE — Cyberpunk WebGL2 RTS key artwork.">
 
@@ -53,7 +53,7 @@
       "alternateName": "MALFUTURE — Cyberpunk WebGL2 Real-Time Strategy",
       "url": "https://malfuture.com/",
       "image": "https://malfuture.com/assets/og-image.png",
-      "description": "Command Ironbloom, Glassbone, or the Chitin Covenant in MALFUTURE — a browser-based WebGL2 cyberpunk RTS featuring destructible megacities, 2–6 player peer-to-peer multiplayer, procedural maps, and a 42-track adaptive soundtrack.",
+      "description": "Command Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn in MALFUTURE — a browser-based WebGL2 cyberpunk RTS featuring destructible megacities, 2–6 player peer-to-peer multiplayer, procedural maps, and a 42-track adaptive soundtrack.",
       "genre": ["Real-Time Strategy", "Cyberpunk", "Sci-Fi"],
       "gamePlatform": ["Web Browser", "WebGL2"],
       "operatingSystem": "Windows, macOS, Linux",
@@ -204,7 +204,7 @@
     <canvas id="game-canvas" content="drawable"></canvas>
     <canvas id="ui-overlay"></canvas>
     <div id="virtual-cursor-overlay" class="virtual-cursor-overlay" hidden aria-hidden="true" style="position:fixed;left:0;top:0;width:24px;height:24px;margin:-12px 0 0 -12px;pointer-events:none;z-index:10000;border:1.5px solid #2cf6ff;border-radius:50%;box-shadow:0 0 8px rgba(44,246,255,0.55);display:none;will-change:transform;contain:layout style;"><span style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#a8ff4a;border-radius:50%;"></span></div>
-    <aside id="holo-comms-panel" class="holo-comms-panel" role="status" aria-live="polite" aria-label="Tactical Holo-Comms"></aside>
+    <aside id="holo-comms-panel" class="pl holo-comms-panel" role="status" aria-live="polite" aria-label="Tactical Holo-Comms"></aside>
     <div id="cataclysm-cinematic-overlay" class="cataclysm-cinematic-overlay" hidden aria-hidden="true">
       <div class="cataclysm-cinema-bar cataclysm-cinema-bar-top"></div>
       <div class="cataclysm-cinema-banner">
@@ -215,315 +215,428 @@
     </div>
     <div id="defeat-signal-loss-overlay" class="defeat-signal-loss-overlay" hidden aria-hidden="true"></div>
 
-    <!-- Zone 1: Top-Left Status & Time Controls -->
-    <div id="top-left-hud" class="top-left-hud">
-      <header id="tactical-strip" class="comic-panel hud-status-bar" aria-label="Tactical Status Bar">
-        <div class="strip-brand">MALFUTURE</div>
-        <div class="strip-divider" aria-hidden="true"></div>
-        <div class="time-cluster" role="group" aria-label="Simulation Time Controls">
-          <div id="match-clock" class="strip-clock" title="Match Time">00:00</div>
-          <button type="button" id="btn-pause" class="comic-btn hud-icon-btn" title="Pause / Resume &amp; Mute Music (Space / P)" aria-label="Pause Simulation" aria-pressed="false">
-            <svg class="icon-pause" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-              <rect x="3" y="2.5" width="3.5" height="11" rx="0.8" fill="currentColor"/>
-              <rect x="9.5" y="2.5" width="3.5" height="11" rx="0.8" fill="currentColor"/>
+    <!-- Zone 1: Top 48px Unified Resource Ribbon (#131) -->
+    <header id="tactical-strip" class="pl hud-ribbon" aria-label="Resource and Command Ribbon">
+      <div class="ribbon-brand">
+        <svg viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7zM8 5v6M5.5 6.5v3M10.5 6.5v3"/>
+        </svg>
+        <span class="strip-brand">MALFUTURE</span>
+      </div>
+      <span class="strip-divider" aria-hidden="true"></span>
+
+      <div class="time-cluster" role="group" aria-label="Simulation Time Controls">
+        <div id="match-clock" class="strip-clock nm" data-tip="Match Time">00:00</div>
+        <button type="button" id="btn-pause" class="bt ib hud-icon-btn" data-tip="Pause / Resume" data-tip-keys="SPACE P" aria-label="Pause Simulation" aria-pressed="false">
+          <svg class="icon-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d="M5.5 3v10M10.5 3v10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <svg class="icon-play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <polygon points="4,2.5 13.5,8 4,13.5" fill="currentColor"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-speed" class="bt nm hud-speed-btn" data-tip="Simulation Speed" aria-pressed="false">1×</button>
+      </div>
+      <span class="strip-divider" aria-hidden="true"></span>
+
+      <div class="ribbon-resources" role="group" aria-label="Economy and Grid Resources">
+        <div id="res-vtx-mod" class="res-module res-vtx" data-tip="Vitrix Credits &amp; Storage">
+          <div class="res-head">
+            <span class="lb res-lbl">VTX</span>
+            <span id="ribbon-vtx-rate" class="nm res-rate">+0/m</span>
+            <span id="credits-value" class="nm res-val">0</span>
+          </div>
+          <div class="bar"><i id="storage-fill" class="bar-i"></i></div>
+          <span id="storage-text" class="sr-only">0/2000</span>
+        </div>
+
+        <button type="button" id="btn-alloy-market" class="res-module res-module-btn res-alloy" popovertarget="hudv2-market-bar" aria-haspopup="dialog" aria-expanded="false" data-tip="Salvage Alloy &amp; Storage" data-tip-detail="Black-Market Exchange">
+          <span class="res-head">
+            <span class="lb res-lbl">ALLOY</span>
+            <span id="alloy-rate" class="nm res-rate">+0/m</span>
+            <span id="alloy-value" class="nm res-val">0</span>
+          </span>
+          <span class="bar"><i id="alloy-storage-fill" class="bar-i"></i></span>
+          <span id="alloy-storage-text" class="sr-only">0/1600</span>
+        </button>
+
+        <div id="res-pop-row" class="res-module res-pop" data-tip="Population Cap">
+          <div class="res-head">
+            <span class="lb res-lbl">POP</span>
+            <span id="res-pop-val" class="nm res-val">0/32</span>
+          </div>
+          <div class="bar"><i id="pop-storage-fill" class="bar-i"></i></div>
+        </div>
+
+        <div id="res-power-row" class="res-module res-power" data-tip="Grid Power Balance">
+          <div class="res-head">
+            <span class="lb res-lbl">POWER</span>
+            <span id="power-delta" class="nm res-rate">+20</span>
+            <span id="power-readout" class="nm res-val">20/0</span>
+          </div>
+          <div class="bar"><i id="power-bar-fill" class="bar-i flow"></i></div>
+        </div>
+      </div>
+      <span class="strip-divider" aria-hidden="true"></span>
+
+      <div id="hud-system-bar" class="ribbon-controls">
+        <div id="music-pill" class="music-pill" role="region" aria-label="Audio and Soundtrack">
+          <button type="button" id="btn-music-picker" class="bt music-picker-btn" popovertarget="music-jukebox-popover" aria-haspopup="dialog" aria-expanded="false" data-tip="Soundtrack Jukebox" data-tip-detail="44 calm tracks" aria-label="Open soundtrack jukebox">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 12V3l7-1.5v9"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="11.5" cy="10.5" r="1.6"/>
             </svg>
-            <svg class="icon-play" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-              <polygon points="4,2.2 13.5,8 4,13.8" fill="currentColor"/>
+            <span id="music-title" class="music-track-title" data-tip="Active Soundtrack">RUSTBASIN DRIFT</span>
+            <span id="music-mode-badge" class="music-mode-badge sr-only">CALM</span>
+          </button>
+          <button type="button" id="btn-music-next" class="bt ib hud-icon-btn" data-tip="Next Track" aria-label="Next Soundtrack Track">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 3l7 5-7 5zM13 3v10"/>
             </svg>
           </button>
-          <button type="button" id="btn-speed" class="comic-btn hud-speed-btn" title="Cycle Simulation Speed" aria-pressed="false">1×</button>
+          <button type="button" id="btn-music" class="bt ib hud-icon-btn" data-tip="Soundtrack Music" data-tip-keys="N" aria-label="Mute Soundtrack Music" aria-pressed="false">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 12.2V4.2l7-1.7v8"/>
+              <circle cx="4.5" cy="12.4" r="1.7"/>
+              <circle cx="11.5" cy="10.8" r="1.7"/>
+              <line class="mute-slash" x1="2.2" y1="2.2" x2="13.8" y2="13.8" stroke="#ff5a45" stroke-width="2"/>
+            </svg>
+          </button>
+          <button type="button" id="btn-mute" class="bt ib hud-icon-btn" data-tip="SFX Audio" data-tip-keys="M" aria-label="Mute SFX Audio" aria-pressed="false">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 6h3l4-3v10l-4-3H2z"/>
+              <path class="sfx-waves" d="M11.5 5.5a3.5 3.5 0 010 5"/>
+              <line class="mute-slash" x1="2.2" y1="2.2" x2="13.8" y2="13.8" stroke="#ff5a45" stroke-width="2"/>
+            </svg>
+          </button>
+          <button type="button" id="btn-voice-ptt" class="bt ib hud-icon-btn" hidden data-tip="Voice Commander Push-to-Talk" data-tip-keys="V" aria-label="Voice Commander Push-to-Talk" aria-pressed="false">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="6" y="2" width="4" height="7" rx="2"/><path d="M3.5 8a4.5 4.5 0 009 0M8 12.5V15"/>
+            </svg>
+          </button>
         </div>
-        <div class="strip-divider" aria-hidden="true"></div>
-        <div id="orbital-status-pill" class="orbital-pill" title="Orbital Satellite Telemetry Sweep (clears Fog of War on pass)">
-          <span class="orbital-dot" aria-hidden="true"></span>
-          <span id="orbital-status-text">SAT ORBIT</span>
-        </div>
-        <div id="env-status-pill" class="env-pill" title="Current Time of Day & Weather Conditions">
-          <span id="env-status-icon" class="env-icon" aria-hidden="true">☀</span>
-          <span id="env-status-text">DAY · CLEAR</span>
-        </div>
-        <button type="button" id="hud-perf-pill" class="perf-governor-pill" data-level="0" hidden aria-hidden="true">
-          <span class="perf-pill-dot" aria-hidden="true"></span>
-          <span class="perf-pill-label">AUTO-TUNE · L1</span>
-        </button>
-        <button type="button" id="alert-ticker" class="strip-alert" title="Jump to latest alert (Click or B)">
-          <span class="alert-dot" aria-hidden="true"></span>
-          <span id="alert-text">ALL SYSTEMS NOMINAL</span>
-        </button>
-      </header>
 
-      <!-- Placement / Cursor Mode Banner -->
-      <div id="mode-banner" class="mode-banner" hidden>
-        <span id="mode-banner-text">PLACEMENT MODE</span>
-        <span class="mode-banner-hint">Left-click to confirm · Right-click or Esc to cancel</span>
+        <button type="button" id="btn-fullscreen" class="bt ib hud-icon-btn" data-tip="Fullscreen RTS Mode" data-tip-detail="Locks Esc, Tab and Cmd+W" aria-label="Toggle Fullscreen RTS Mode">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-settings" class="bt ib hud-icon-btn" data-tip="Settings" data-tip-keys="O" aria-label="System Settings">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path stroke-width="2.4" stroke-linecap="butt" d="M8 1v2M8 13v2M1 8h2M13 8h2M11.54 4.46l1.41-1.41M4.46 11.54l-1.41 1.41M11.54 11.54l1.41 1.41M4.46 4.46L3.05 3.05"/>
+            <circle cx="8" cy="8" r="4.4"/>
+            <circle cx="8" cy="8" r="1.6"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-help" class="bt ib hud-icon-btn" data-tip="Field Manual" data-tip-keys="F1" aria-label="Field Manual">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5.5 6a2.5 2.5 0 115 0c0 1.6-2.5 1.8-2.5 3.6M8 12.8v.4"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-menu" class="bt accent hud-menu-btn" data-tip="Command Menu" data-tip-keys="ESC" aria-keyshortcuts="Escape">MENU</button>
+      </div>
+    </header>
+
+    <div id="music-jukebox-popover" class="pl comic-panel music-jukebox-popover" popover="auto" role="dialog" aria-label="Soundtrack Jukebox">
+      <div class="music-jukebox-head">
+        <svg class="jukebox-note-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M6 12V3.5l7-1.5v8.5M6 12a2 2 0 11-4 0 2 2 0 014 0zM13 10.5a2 2 0 11-4 0 2 2 0 014 0z"/>
+        </svg>
+        <span class="jukebox-brand">SOUNDTRACK</span>
+        <span id="music-jukebox-count" class="nm music-jukebox-title">(44/44)</span>
+        <span class="lb jukebox-auto-lbl">AUTO MOOD</span>
+        <button type="button" id="btn-music-mode-toggle" class="sw music-jukebox-mode-btn" role="switch" aria-checked="true" title="Toggle Free Play (stay on your selected track) vs Adaptive Auto-Mood" aria-label="Auto mood"></button>
+      </div>
+      <div class="jukebox-now-playing">
+        <span id="music-jukebox-eq" class="eq" aria-hidden="true">
+          <i class="eq-b1"></i><i class="eq-b2"></i><i class="eq-b3"></i><i class="eq-b4"></i><i class="eq-b5"></i>
+        </span>
+        <div class="jukebox-now-meta">
+          <div id="music-jukebox-now-title" class="jukebox-now-title">OFFLINE</div>
+          <div id="music-jukebox-now-tag" class="nm jukebox-now-tag">AMBIENT · 0 BPM</div>
+        </div>
+        <button type="button" id="btn-jukebox-prev" class="bt ib" aria-label="Previous track">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.5 3.5L5.5 8l6 4.5zM4 3.5v9"/></svg>
+        </button>
+        <button type="button" id="btn-jukebox-play" class="bt ib on" aria-label="Toggle music mute">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>
+        </button>
+        <button type="button" id="btn-jukebox-next" class="bt ib" aria-label="Next track">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3.5l6 4.5-6 4.5zM12 3.5v9"/></svg>
+        </button>
+      </div>
+      <label class="jukebox-vol-row">
+        <span class="lb">MUSIC</span>
+        <input id="music-jukebox-vol" class="rg jukebox-vol-range" type="range" min="0" max="100" value="50" aria-label="Music volume">
+        <span id="music-jukebox-vol-pct" class="nm jukebox-vol-pct">50%</span>
+      </label>
+      <div id="music-jukebox-tabs" class="music-jukebox-tabs" role="tablist" aria-label="Filter Calm Tracks">
+        <button type="button" class="bt music-jukebox-tab on is-active" data-mood="all" role="tab" aria-selected="true">ALL</button>
+        <button type="button" class="bt music-jukebox-tab" data-mood="beatless" role="tab" aria-selected="false">CHILL</button>
+        <button type="button" class="bt music-jukebox-tab" data-mood="rhythmic" role="tab" aria-selected="false">AMBIENT</button>
+      </div>
+      <div id="music-jukebox-list" class="music-jukebox-list" role="listbox" aria-label="All Soundtrack Tracks"></div>
+    </div>
+
+    <!-- Status Chips Row under Top-Left Ribbon (#131) -->
+    <div id="hud-status-chips" class="hud-status-chips" role="group" aria-label="Sector Telemetry Chips">
+      <div id="orbital-status-pill" class="ch orbital-pill" title="Orbital Satellite Telemetry Sweep (clears Fog of War on pass)">
+        <span class="orbital-dot" aria-hidden="true"></span>
+        <span id="orbital-status-text">SAT ORBIT</span>
+      </div>
+      <div id="env-status-pill" class="ch env-pill" title="Current Time of Day &amp; Weather Conditions">
+        <span id="env-status-icon" class="env-icon" aria-hidden="true">☀</span>
+        <span id="env-status-text">DAY · CLEAR</span>
+      </div>
+      <button type="button" id="hud-perf-pill" class="ch perf-governor-pill" data-level="0" hidden aria-hidden="true">
+        <span class="perf-pill-dot" aria-hidden="true"></span>
+        <span class="perf-pill-label">AUTO-TUNE · L1</span>
+      </button>
+    </div>
+
+    <!-- Top-Center Mode, Pause, Low-Power & Under-Attack Stack (#136) -->
+    <div id="top-left-hud" class="top-left-hud">
+      <button type="button" id="alert-ticker" class="pl strip-alert" hidden aria-keyshortcuts="B">
+        <i class="alert-dot pulse" aria-hidden="true"></i>
+        <span id="alert-text" class="alert-title">UNDER ATTACK</span>
+        <span id="alert-jump-lbl" class="lb alert-jump">JUMP TO ALERT</span>
+        <span id="alert-keycap" class="k">B</span>
+      </button>
+
+      <!-- Low Power Banner -->
+      <div id="low-power-banner" class="pl low-power-banner" role="status" hidden>
+        <svg class="pulse" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 1L3 9h4l-1 6 6-8H8z"/>
+        </svg>
+        <span class="low-power-label">LOW POWER — 50% OUTPUT</span>
       </div>
 
       <!-- In-Match Pause Status Banner -->
-      <div id="pause-banner" class="pause-banner" hidden role="status" aria-live="polite">
-        <span class="pause-dot" aria-hidden="true"></span>
-        <span>SIMULATION PAUSED · MUSIC MUTED</span>
-        <span class="pause-hint">PRESS SPACE TO RESUME</span>
+      <div id="pause-banner" class="pl pause-banner" hidden role="status" aria-live="polite">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M5.5 3.5v9M10.5 3.5v9"/>
+        </svg>
+        <span class="pause-title">SIMULATION PAUSED · MUSIC MUTED</span>
+        <span class="k pause-keycap">SPACE</span>
       </div>
 
-      <!-- In-Match Replay Playback Bar (hidden unless watching .malfreplay) -->
-      <div id="replay-playback-bar" class="pause-banner" hidden role="region" aria-label="Replay Playback Controls" style="gap:8px;border-color:rgba(44,246,255,0.68);background:rgba(10,20,34,0.92);">
-        <span class="pause-dot" aria-hidden="true" style="background:var(--voltaic);"></span>
-        <span id="replay-playback-label">REPLAY · 00:00 / 00:00</span>
-        <button type="button" id="btn-replay-toggle" class="comic-btn strip-btn">PAUSE</button>
-        <div role="group" aria-label="Replay Playback Speed" style="display:inline-flex;gap:3px;">
-          <button type="button" class="comic-btn strip-btn replay-speed-btn active" data-replay-speed="1" aria-pressed="true">1×</button>
-          <button type="button" class="comic-btn strip-btn replay-speed-btn" data-replay-speed="2" aria-pressed="false">2×</button>
-          <button type="button" class="comic-btn strip-btn replay-speed-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+      <!-- Placement / Cursor Mode Banner -->
+      <div id="mode-banner" class="pl mode-banner" role="status" hidden>
+        <span id="mode-banner-icon" class="mode-banner-icon" aria-hidden="true"></span>
+        <span id="mode-banner-text" class="mode-banner-title">PLACEMENT MODE</span>
+        <span class="k mode-banner-keycap">ESC</span>
+      </div>
+
+      <!-- In-Match Replay Playback Bar (#141) -->
+      <div id="replay-playback-bar" class="pl replay-playback-bar" hidden role="region" aria-label="Replay Playback Controls">
+        <span class="replay-dot" aria-hidden="true"></span>
+        <span id="replay-playback-label" class="nm replay-playback-label">REPLAY</span>
+        <span id="replay-elapsed" class="nm replay-time">00:00</span>
+        <span id="replay-progress" class="bar replay-progress" role="progressbar" aria-label="Replay progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="replay-progress-fill" class="bar-i"></i></span>
+        <span id="replay-total" class="nm replay-time">00:00</span>
+        <button type="button" id="btn-replay-toggle" class="bt replay-btn">PAUSE</button>
+        <div class="seg-group replay-speed-group" role="group" aria-label="Replay Playback Speed">
+          <button type="button" class="bt nm replay-speed-btn active on" data-replay-speed="1" aria-pressed="true">1×</button>
+          <button type="button" class="bt nm replay-speed-btn" data-replay-speed="2" aria-pressed="false">2×</button>
+          <button type="button" class="bt nm replay-speed-btn" data-replay-speed="4" aria-pressed="false">4×</button>
         </div>
-        <select id="replay-pov-select" class="lobby-select" aria-label="Replay Fog-of-War Perspective" title="Switch Fog-of-War Perspective" style="height:24px;padding:0 8px;font-size:10.5px;">
-          <option value="observer">OBSERVER (ALL MAP)</option>
-        </select>
-        <button type="button" id="btn-replay-exit" class="comic-btn strip-btn danger-btn">EXIT</button>
+        <div id="replay-pov-dropdown" class="replay-pov-dropdown">
+          <button type="button" id="replay-pov-trigger" class="bt replay-pov-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="replay-pov-listbox">
+            <span id="replay-pov-label">OBSERVER · ALL MAP</span>
+            <svg class="replay-pov-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <ul id="replay-pov-listbox" class="pl dd-list replay-pov-listbox" role="listbox" aria-label="Replay Fog-of-War Perspective" tabindex="-1" hidden></ul>
+          <select id="replay-pov-select" class="replay-pov-native" aria-label="Replay Fog-of-War Perspective" hidden>
+            <option value="observer">OBSERVER · ALL MAP</option>
+          </select>
+        </div>
+        <button type="button" id="btn-replay-exit" class="bt replay-exit-btn">EXIT</button>
       </div>
 
-      <!-- Debug Stats Overlay (toggled via F) -->
-      <aside id="debug-panel" class="comic-panel debug-panel" hidden aria-label="Debug Metrics">
-        <div class="debug-title">TELEMETRY</div>
-        <pre id="debug-text"></pre>
-      </aside>
+      <!-- Debug Stats Overlay merged into Left Intel Column (#137) -->
     </div>
 
-    <!-- Zone 2: Top-Right Audio Pod & System Menu Pod -->
-    <div id="hud-system-bar" class="hud-system-bar">
-      <div id="music-pill" class="comic-panel music-pill" role="region" aria-label="Audio and Soundtrack">
-        <button type="button" id="btn-music-picker" class="music-picker-btn" popovertarget="music-jukebox-popover" aria-haspopup="dialog" aria-expanded="false" title="Open Soundtrack Jukebox — Choose Any of 44 Calm Tracks">
-          <span id="music-mode-badge" class="music-mode-badge">CALM</span>
-          <span id="music-title" class="music-track-title" title="Active Soundtrack">RUSTBASIN DRIFT</span>
-          <span class="music-picker-caret" aria-hidden="true">▾</span>
-        </button>
-        <button type="button" id="btn-music-next" class="comic-btn hud-icon-btn" title="Next Soundtrack Track (44 Calm Tracks)" aria-label="Next Soundtrack Track">
-          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-            <polygon points="2.5,3 9.5,8 2.5,13" fill="currentColor"/>
-            <rect x="11" y="3" width="2.4" height="10" rx="0.5" fill="currentColor"/>
-          </svg>
-        </button>
-        <div class="audio-pod-divider" aria-hidden="true"></div>
-        <button type="button" id="btn-music" class="comic-btn hud-icon-btn" title="Toggle Soundtrack Music (N)" aria-label="Mute Soundtrack Music" aria-pressed="false">
-          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-            <path d="M6 12.2V4.2l7-1.7v8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="4.5" cy="12.4" r="1.9" fill="currentColor"/>
-            <circle cx="11.5" cy="10.8" r="1.9" fill="currentColor"/>
-            <line class="mute-slash" x1="2.2" y1="2.2" x2="13.8" y2="13.8" stroke="#ff4757" stroke-width="2" stroke-linecap="round"/>
-          </svg>
-        </button>
-        <button type="button" id="btn-mute" class="comic-btn hud-icon-btn" title="Toggle SFX Audio (M)" aria-label="Mute SFX Audio" aria-pressed="false">
-          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-            <polygon points="2.5,6 5.5,6 9.5,2.8 9.5,13.2 5.5,10 2.5,10" fill="currentColor"/>
-            <path class="sfx-waves" d="M11.6 5.2a3.8 3.8 0 0 1 0 5.6M13.5 3.6a6.1 6.1 0 0 1 0 8.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-            <line class="mute-slash" x1="2.2" y1="2.2" x2="13.8" y2="13.8" stroke="#ff4757" stroke-width="2" stroke-linecap="round"/>
-          </svg>
-        </button>
-        <button type="button" id="btn-voice-ptt" class="comic-btn hud-icon-btn" hidden title="Voice Commander Push-to-Talk (Hold V or Click)" aria-label="Voice Commander Push-to-Talk" aria-pressed="false" style="width:auto;padding:0 6px;font-family:var(--font-mono);font-size:9px;font-weight:800;letter-spacing:0.05em;">MIC</button>
-      </div>
-
-      <div id="music-jukebox-popover" class="comic-panel music-jukebox-popover" popover="auto" role="dialog" aria-label="Soundtrack Jukebox">
-        <div class="music-jukebox-head">
-          <span id="music-jukebox-count" class="music-jukebox-title">SOUNDTRACK (44 TRACKS)</span>
-          <button type="button" id="btn-music-mode-toggle" class="comic-btn music-jukebox-mode-btn" title="Toggle Free Play (stay on your selected track) vs Adaptive Auto-Mood">AUTO MOOD</button>
-        </div>
-        <div id="music-jukebox-tabs" class="music-jukebox-tabs" role="tablist" aria-label="Filter Calm Tracks">
-          <button type="button" class="music-jukebox-tab is-active" data-mood="all" role="tab" aria-selected="true">ALL</button>
-          <button type="button" class="music-jukebox-tab" data-mood="beatless" role="tab" aria-selected="false">CHILL</button>
-          <button type="button" class="music-jukebox-tab" data-mood="rhythmic" role="tab" aria-selected="false">AMBIENT</button>
-        </div>
-        <div id="music-jukebox-list" class="music-jukebox-list" role="listbox" aria-label="All Soundtrack Tracks"></div>
-      </div>
-
-      <div class="comic-panel system-controls" role="group" aria-label="System Screens">
-        <button type="button" id="btn-fullscreen" class="comic-btn hud-icon-btn" title="Fullscreen RTS Mode (Locks Esc / Tab / Cmd+W)" aria-label="Toggle Fullscreen RTS Mode">
-          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-            <path d="M2.5 5.8V2.5h3.3M10.2 2.5h3.3v3.3M13.5 10.2v3.3h-3.3M5.8 13.5H2.5v-3.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </button>
-        <button type="button" id="btn-settings" class="comic-btn hud-icon-btn" title="Audio &amp; Game Settings (O)" aria-label="System Settings">
-          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-            <circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/>
-            <path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-          </svg>
-        </button>
-        <button type="button" id="btn-help" class="comic-btn hud-icon-btn" title="Field Manual (F1)" aria-label="Field Manual">
-          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-            <path d="M5.6 5.7a2.5 2.5 0 1 1 4.1 1.9c-.8.6-1.4 1.1-1.4 2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-            <circle cx="8.3" cy="12.7" r="1.1" fill="currentColor"/>
-          </svg>
-        </button>
-        <button type="button" id="btn-surrender" class="comic-btn danger hud-menu-btn surrender-btn" title="Surrender Match (2-Click Confirm)">GIVE UP</button>
-        <button type="button" id="btn-menu" class="comic-btn accent hud-menu-btn" title="Skirmish Setup / Menu">MENU</button>
-      </div>
+    <!-- Left-Edge 296px Intel Column: Debug Telemetry + Core Vault + Owned Anchors (#137) -->
+    <div id="hud-intel-column" class="hud-intel-column">
+      <aside id="debug-panel" class="pl debug-panel" hidden aria-label="Telemetry Overlay">
+        <div class="debug-cell"><div class="lb">FPS</div><div id="dbg-fps" class="nm debug-val debug-fps">60.0</div></div>
+        <div class="debug-cell"><div class="lb">SIM</div><div id="dbg-sim" class="nm debug-val">0.00<span class="debug-unit"> ms</span></div></div>
+        <div class="debug-cell"><div class="lb">RENDER</div><div id="dbg-render" class="nm debug-val">0.00<span class="debug-unit"> ms</span></div></div>
+        <div class="debug-cell"><div class="lb">TICK</div><div id="dbg-tick" class="nm debug-val">0</div></div>
+        <pre id="debug-text" class="nm debug-lines"></pre>
+      </aside>
+      <div id="expansion-hud-dock" class="expansion-hud-dock"></div>
     </div>
 
     <!-- Zone 3: Bottom-Left Tactical Dock + Selected Inspector Stack -->
     <div id="bottom-left-stack" class="bottom-left-stack">
-      <section id="inspector-card" class="comic-panel inspector-card" aria-label="Selected Unit Inspector" hidden>
+      <section id="inspector-card" class="pl inspector-card" aria-label="Selected Unit Inspector" hidden>
         <div class="inspector-top">
-          <div class="inspector-emblem-box" id="inspector-emblem" aria-hidden="true"></div>
+          <div class="inspector-emblem-wrap">
+            <div class="inspector-emblem-box" id="inspector-emblem" aria-hidden="true"></div>
+            <span id="inspector-emblem-count" class="nm inspector-emblem-count" hidden>×2</span>
+          </div>
           <div class="inspector-top-main">
             <div class="inspector-header">
               <div class="inspector-title-wrap">
                 <h2 id="inspector-name">UNIT</h2>
-                <span id="inspector-sub" class="inspector-sub">READY</span>
+                <span id="inspector-sub" class="lb inspector-sub">READY</span>
               </div>
               <div class="inspector-badges">
-                <span id="inspector-vet" class="badge badge-vet" hidden>★ VETERAN</span>
-                <span id="inspector-kills" class="badge badge-kills" hidden>KILLS 0</span>
-                <span id="inspector-rad" class="badge badge-rad" hidden>RAD HAZARD</span>
-                <span id="inspector-emp" class="badge badge-emp" hidden>EMP STUNNED</span>
-                <span id="inspector-power" class="badge badge-power" hidden>LOW POWER</span>
+                <span id="inspector-vet" class="ch badge badge-vet" hidden>VETERAN</span>
+                <span id="inspector-kills" class="ch badge badge-kills" hidden>KILLS 0</span>
+                <span id="inspector-rad" class="ch badge badge-rad" hidden>RAD HAZARD</span>
+                <span id="inspector-emp" class="ch badge badge-emp" hidden>EMP STUNNED</span>
+                <span id="inspector-power" class="ch pulse badge badge-power" hidden>LOW POWER</span>
               </div>
             </div>
 
             <div class="bar-row">
-              <span class="bar-label">HP</span>
-              <div class="bar-track" aria-label="Health">
+              <span class="lb bar-label">HP</span>
+              <div class="bar bar-track bar-segmented" aria-label="Health">
                 <div id="inspector-hp-fill" class="bar-fill hp-fill"></div>
               </div>
-              <span id="inspector-hp-text" class="bar-value">0 / 0</span>
+              <span id="inspector-hp-text" class="nm bar-value">0 / 0</span>
             </div>
 
             <div id="inspector-cargo-row" class="bar-row" hidden>
-              <span class="bar-label">VITRIX</span>
-              <div class="bar-track" aria-label="Harvester Cargo">
+              <span class="lb bar-label">VITRIX</span>
+              <div class="bar bar-track" aria-label="Harvester Cargo">
                 <div id="inspector-cargo-fill" class="bar-fill cargo-fill"></div>
               </div>
-              <span id="inspector-cargo-text" class="bar-value">0 / 35</span>
+              <span id="inspector-cargo-text" class="nm bar-value">0 / 35</span>
             </div>
           </div>
         </div>
 
         <div class="inspector-details">
-          <p id="inspector-desc" class="inspector-desc" hidden></p>
+          <div id="inspector-squad-strip" class="squad-strip" hidden></div>
           <div id="inspector-stats" class="inspector-stats" hidden aria-label="Unit and Structure Stats"></div>
           <div id="inspector-buffs" class="inspector-buffs" hidden aria-label="Active Upgrades and Modifiers"></div>
+          <p id="inspector-desc" class="inspector-desc" hidden></p>
+          <div id="inspector-hint" class="inspector-hint" hidden></div>
+        </div>
 
-          <div id="inspector-hint" class="inspector-hint" hidden>SAPPER: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS</div>
-
-          <div id="inspector-squad-strip" class="squad-strip" hidden></div>
-
-          <div id="inspector-actions" class="inspector-actions">
-            <button type="button" id="cmd-attack-move" class="comic-btn cmd-btn" title="Attack-Move (G)">
-              <span class="cmd-key">G</span> ATK-MOVE
-            </button>
-            <button type="button" id="cmd-patrol" class="comic-btn cmd-btn" title="Patrol Route" hidden>
-              PATROL
-            </button>
-            <button type="button" id="cmd-stop" class="comic-btn cmd-btn" title="Stop (Z)">
-              <span class="cmd-key">Z</span> STOP
-            </button>
-            <button type="button" id="cmd-pack-yard" class="comic-btn cmd-btn mcv-action" title="Pack Construction Yard into Mobile Construction Vehicle (U)" hidden>
-              <span class="cmd-key">U</span> PACK TO MCV
-            </button>
-            <button type="button" id="cmd-deploy-mcv" class="comic-btn cmd-btn mcv-action" title="Deploy MCV into Construction Yard on Clear 4×4 Ground (U)" hidden>
-              <span class="cmd-key">U</span> DEPLOY YARD
-            </button>
-            <div id="stance-group" class="stance-group" role="group" aria-label="Combat Stance" hidden>
-              <button type="button" id="cmd-stance-agg" class="comic-btn stance-btn" data-stance="aggressive" title="Aggressive Stance — Pursue & engage freely" aria-pressed="true">AGG</button>
-              <button type="button" id="cmd-stance-grd" class="comic-btn stance-btn" data-stance="guard" title="Guard Stance — Defend nearby zone" aria-pressed="false">GRD</button>
-              <button type="button" id="cmd-stance-hld" class="comic-btn stance-btn" data-stance="hold" title="Hold Ground — Never chase" aria-pressed="false">HLD</button>
-            </div>
-            <button type="button" id="cmd-return" class="comic-btn cmd-btn" title="Return Cargo to Refinery" hidden>
-              UNLOAD
-            </button>
-            <button type="button" id="cmd-rally" class="comic-btn cmd-btn" title="Set Rally Point" hidden>
-              RALLY
-            </button>
-            <button type="button" id="cmd-power-toggle" class="comic-btn cmd-btn" title="Toggle Structure Power On/Off" aria-pressed="false" hidden>
-              POWER ON
-            </button>
+        <!-- Pinned command row: outside the scrolling details, always in view -->
+        <div id="inspector-actions" class="inspector-actions">
+          <button type="button" id="cmd-attack-move" class="bt cmd-btn" title="Attack-Move (G)">
+            <span class="k cmd-key">G</span> ATK-MOVE
+          </button>
+          <button type="button" id="cmd-patrol" class="bt cmd-btn" title="Patrol Route" hidden>
+            PATROL
+          </button>
+          <button type="button" id="cmd-stop" class="bt cmd-btn" title="Stop (Z)">
+            <span class="k cmd-key">Z</span> STOP
+          </button>
+          <button type="button" id="cmd-pack-yard" class="bt cmd-btn mcv-action" title="Pack Construction Yard into Mobile Construction Vehicle (U)" hidden>
+            <span class="k cmd-key">U</span> PACK TO MCV
+          </button>
+          <button type="button" id="cmd-deploy-mcv" class="bt cmd-btn mcv-action" title="Deploy MCV into Construction Yard on Clear 4×4 Ground (U)" hidden>
+            <span class="k cmd-key">U</span> DEPLOY YARD
+          </button>
+          <div id="stance-group" class="seg-group stance-group" role="group" aria-label="Combat Stance" hidden>
+            <button type="button" id="cmd-stance-agg" class="bt stance-btn" data-stance="aggressive" title="Aggressive Stance — Pursue &amp; engage freely" aria-pressed="true">AGG</button>
+            <button type="button" id="cmd-stance-grd" class="bt stance-btn" data-stance="guard" title="Guard Stance — Defend nearby zone" aria-pressed="false">GRD</button>
+            <button type="button" id="cmd-stance-hld" class="bt stance-btn" data-stance="hold" title="Hold Ground — Never chase" aria-pressed="false">HLD</button>
           </div>
+          <button type="button" id="cmd-return" class="bt cmd-btn" title="Return Cargo to Refinery" hidden>
+            UNLOAD
+          </button>
+          <button type="button" id="cmd-rally" class="bt cmd-btn" title="Set Rally Point" hidden>
+            RALLY POINT
+          </button>
+          <button type="button" id="cmd-repair" class="bt cmd-btn" title="Repair Structure" aria-pressed="false" hidden>
+            REPAIR
+          </button>
+          <button type="button" id="cmd-sell" class="bt cmd-btn dg" title="Sell Structure" hidden>
+            SELL
+          </button>
+          <button type="button" id="cmd-power-toggle" class="bt cmd-btn" title="Toggle Structure Power On/Off" aria-pressed="false" hidden>
+            POWER ON
+          </button>
         </div>
       </section>
 
-      <div id="tactical-dock" class="tactical-dock">
-        <div id="quick-select-bar" class="comic-panel quick-select-bar" role="group" aria-label="Quick Selection">
-          <button type="button" id="btn-home" class="comic-btn dock-btn" title="Jump to Construction Yard (H)">HQ [H]</button>
-          <button type="button" id="btn-harv" class="comic-btn dock-btn" title="Cycle &amp; Jump to Harvester (I)">
-            <span>HARV [I]</span>
-            <span id="harv-count" class="dock-count">1</span>
-          </button>
-          <button type="button" id="btn-army" class="comic-btn dock-btn" title="Select All Combat Units (F2)">
-            <span>ARMY [F2]</span>
-            <span id="army-count" class="dock-count">0</span>
-          </button>
+      <div id="tactical-dock" class="pl tactical-dock" role="region" aria-label="Squads and Commander Powers">
+        <div id="tactical-dock-row1" class="tactical-dock-row1">
+          <div id="hudv2-squad-tabs" class="hudv2-squad-tabs" role="group" aria-label="Control Group Squad Tabs">
+            <span class="lb hudv2-squad-label">SQUADS</span>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="1" aria-label="Control Group 1" aria-keyshortcuts="1"><span class="k hudv2-squad-key">1</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="2" aria-label="Control Group 2" aria-keyshortcuts="2"><span class="k hudv2-squad-key">2</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="3" aria-label="Control Group 3" aria-keyshortcuts="3"><span class="k hudv2-squad-key">3</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="4" aria-label="Control Group 4" aria-keyshortcuts="4"><span class="k hudv2-squad-key">4</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="5" aria-label="Control Group 5" aria-keyshortcuts="5"><span class="k hudv2-squad-key">5</span><span class="hudv2-squad-count">0</span></button>
+          </div>
+          <div id="quick-select-bar" class="quick-select-bar" role="group" aria-label="Quick Selection">
+            <button type="button" id="btn-home" class="bt dock-btn" title="Jump to Construction Yard (H)">HQ<span class="k">H</span></button>
+            <button type="button" id="btn-harv" class="bt dock-btn" title="Cycle &amp; Jump to Harvester (I)"><span>HARV</span><span id="harv-count" class="nm dock-count">1</span><span class="k">I</span></button>
+            <button type="button" id="btn-army" class="bt dock-btn" title="Select All Combat Units (F2)"><span>ARMY</span><span id="army-count" class="nm dock-count">0</span><span class="k">F2</span></button>
+          </div>
         </div>
 
-        <div id="powers-bar" class="comic-panel powers-bar" role="region" aria-label="Commander Powers">
-          <button type="button" id="btn-power-emp" class="comic-btn power-btn locked" title="EMP Shockwave (X) — Requires Aegis EMP Pylon; vaporizes micro-drones &amp; stuns machines">
-            <span class="power-key">X</span>
-            <span class="power-name">EMP SHOCKWAVE</span>
-            <span id="power-emp-status" class="power-status">PYLON REQ</span>
+        <div id="powers-bar" class="powers-bar" role="region" aria-label="Commander Powers">
+          <button type="button" id="btn-power-emp" class="bt lk power-btn locked" title="EMP Shockwave (X) — Requires Aegis EMP Pylon; vaporizes micro-drones &amp; stuns machines">
+            <i class="power-cd-fill" aria-hidden="true"></i>
+            <span class="k power-key">X</span>
+            <span class="power-meta">
+              <span class="power-name">EMP SHOCKWAVE</span>
+              <span id="power-emp-status" class="nm power-status">LOCKED · PYLON REQ</span>
+            </span>
           </button>
-          <button type="button" id="btn-power-recon" class="comic-btn power-btn locked" title="Orbital Sat-Scan (V) — Requires Orbital Sat-Link Uplink">
-            <span class="power-key">V</span>
-            <span class="power-name">ORBITAL SAT-SCAN</span>
-            <span id="power-recon-status" class="power-status">SAT-LINK REQ</span>
+          <button type="button" id="btn-power-recon" class="bt lk power-btn locked" title="Orbital Sat-Scan (V) — Requires Orbital Sat-Link Uplink">
+            <i class="power-cd-fill" aria-hidden="true"></i>
+            <span class="k power-key">V</span>
+            <span class="power-meta">
+              <span class="power-name">ORBITAL SAT-SCAN</span>
+              <span id="power-recon-status" class="nm power-status">LOCKED · SAT-LINK REQ</span>
+            </span>
           </button>
-          <button type="button" id="btn-power-catalyst" class="comic-btn power-btn danger locked" title="Catalyst Strike (C) — Requires Catalyst Cannon">
-            <span class="power-key">C</span>
-            <span class="power-name">CATALYST STRIKE</span>
-            <span id="power-catalyst-status" class="power-status">CANNON REQ</span>
+          <button type="button" id="btn-power-catalyst" class="bt lk power-btn locked" title="Catalyst Strike (C) — Requires Catalyst Cannon">
+            <i class="power-cd-fill" aria-hidden="true"></i>
+            <span class="k power-key">C</span>
+            <span class="power-meta">
+              <span class="power-name">CATALYST STRIKE</span>
+              <span id="power-catalyst-status" class="nm power-status">LOCKED · CANNON REQ</span>
+            </span>
           </button>
         </div>
       </div>
     </div>
 
+    <span id="placement-validity-tag" class="ch placement-validity-tag" hidden aria-live="polite">VALID GROUND</span>
     <!-- Hover / Focus Production Stats Info Card -->
     <aside id="build-info-card" class="comic-panel build-info-card" popover="hint" role="tooltip" aria-hidden="true"></aside>
 
-    <!-- Right-Hand 260px Command Sidebar -->
+    <!-- Right-Hand 288px Command Sidebar (#131/#132) -->
     <aside id="command-sidebar" aria-label="Command Sidebar">
-      <!-- Docked Vertical Power Meter (Left Edge Wing, matching ref_hud_vfx.png) -->
-      <div id="power-column" class="power-column" title="Grid Power Balance">
-        <div class="power-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="16" height="16">
-            <polygon points="13,2 4,14 11,14 10,22 20,10 13,10" fill="#8bff54" stroke="#111318" stroke-width="1.6" stroke-linejoin="round"/>
-          </svg>
-        </div>
-        <div id="power-segments" class="power-segments" aria-label="Power Meter"></div>
-        <div id="power-readout" class="power-readout">20/0</div>
-      </div>
+      <!-- Vertical 42px Production Category Tab Rail (#132) -->
+      <nav class="pl build-tabs" aria-label="Production categories">
+        <button type="button" class="build-tab active" data-tab="structures" aria-pressed="true" title="Structures">
+          <span class="tab-icon" id="tab-icon-structures" aria-hidden="true"></span>
+          <span class="tab-label">STRUCTURES</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="build-tab" data-tab="droids" aria-pressed="false" title="Droids">
+          <span class="tab-icon" id="tab-icon-droids" aria-hidden="true"></span>
+          <span class="tab-label">DROIDS</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="build-tab" data-tab="vehicles" aria-pressed="false" title="Vehicles">
+          <span class="tab-icon" id="tab-icon-vehicles" aria-hidden="true"></span>
+          <span class="tab-label">VEHICLES</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="build-tab" data-tab="research" aria-pressed="false" title="Research">
+          <span class="tab-icon" id="tab-icon-research" aria-hidden="true"></span>
+          <span class="tab-label">RESEARCH</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+      </nav>
 
-      <!-- Main 260px Sidebar Body -->
-      <div class="sidebar-shell">
-        <!-- Halftone Header + Glowing Credits + Storage -->
-        <div class="sidebar-header halftone-bg">
-          <div class="credits-frame">
-            <div class="credits-row" title="Vitrix Credits (mined from Vitrix Bio-Mineral Reefs)">
-              <span class="credits-currency">VTX</span>
-              <span id="credits-value" class="credits-value">02,600</span>
-            </div>
-            <div class="alloy-row" title="Salvage Alloy (orbital tether trickle, Alloy Smelters, and Salvage Relays)">
-              <span class="alloy-badge">ALLOY</span>
-              <span id="alloy-value" class="alloy-value">0,500</span>
-              <span id="alloy-rate" class="alloy-rate">+2.5/s</span>
-            </div>
-            <div id="res-pop-row" class="res-pop-row" title="Population Cap — Upgrade Construction Yard to expand">
-              <span class="res-pop-label">POP</span>
-              <span id="res-pop-val" class="res-pop-val">0/32</span>
-            </div>
-            <div class="storage-row">
-              <div class="storage-track" title="Vitrix Credit Storage">
-                <div id="storage-fill" class="storage-fill"></div>
-              </div>
-              <span id="storage-text" class="storage-text">2600/2000</span>
-            </div>
-            <div class="storage-row">
-              <div class="storage-track" title="Salvage Alloy Storage Capacity — Build Alloy Vaults to expand">
-                <div id="alloy-storage-fill" class="storage-fill alloy-storage-fill"></div>
-              </div>
-              <span id="alloy-storage-text" class="storage-text">0/1600</span>
-            </div>
-          </div>
-          <div id="low-power-banner" class="low-power-banner" hidden>LOW POWER — 50% OUTPUT</div>
-        </div>
-
+      <div class="sidebar-shell pl">
         <!-- Interactive Tactical Minimap -->
         <div class="minimap-frame">
-          <canvas id="minimap-canvas" width="228" height="228" aria-label="Battlefield Minimap"></canvas>
+          <canvas id="minimap-canvas" width="264" height="264" aria-label="Battlefield Minimap"></canvas>
+          <i class="minimap-sweep" aria-hidden="true"></i>
           <div class="minimap-corner tl" aria-hidden="true"></div>
           <div class="minimap-corner tr" aria-hidden="true"></div>
           <div class="minimap-corner bl" aria-hidden="true"></div>
@@ -531,7 +644,7 @@
         </div>
 
         <!-- Tech Progression Shortcut (belongs with Build & Research Console) -->
-        <button type="button" id="btn-tech" class="comic-btn sidebar-tech-btn" title="Open Command Progression Tech Tree (T)">
+        <button type="button" id="btn-tech" class="bt sidebar-tech-btn" title="Open Command Progression Tech Tree (T)">
           <span class="sidebar-tech-left">
             <svg viewBox="0 0 18 14" width="16" height="12" aria-hidden="true">
               <circle cx="3" cy="7" r="2" fill="currentColor"/>
@@ -541,41 +654,25 @@
             </svg>
             <span>TECH TREE</span>
           </span>
-          <span class="cmd-key">T</span>
+          <span class="k cmd-key">T</span>
         </button>
-
-        <!-- 4 Build Tabs -->
-        <nav class="build-tabs" aria-label="Production Categories">
-          <button type="button" class="build-tab active" data-tab="structures" aria-pressed="true">
-            <span class="tab-icon" id="tab-icon-structures" aria-hidden="true"></span>
-            <span class="tab-label">STRUCTURES</span>
-          </button>
-          <button type="button" class="build-tab" data-tab="droids" aria-pressed="false">
-            <span class="tab-icon" id="tab-icon-droids" aria-hidden="true"></span>
-            <span class="tab-label">DROIDS</span>
-          </button>
-          <button type="button" class="build-tab" data-tab="vehicles" aria-pressed="false">
-            <span class="tab-icon" id="tab-icon-vehicles" aria-hidden="true"></span>
-            <span class="tab-label">VEHICLES</span>
-          </button>
-          <button type="button" class="build-tab" data-tab="research" aria-pressed="false">
-            <span class="tab-icon" id="tab-icon-research" aria-hidden="true"></span>
-            <span class="tab-label">RESEARCH</span>
-          </button>
-        </nav>
 
         <!-- Production Grid -->
         <div id="production-grid" class="production-grid" role="region" aria-label="Production Queue"></div>
 
         <!-- Base Utility Actions: Repair / Sell / Cancel -->
         <div class="sidebar-footer">
-          <button type="button" id="btn-repair" class="comic-btn util-btn" aria-pressed="false" title="Toggle Structure Repair Cursor">
-            <span class="util-icon" aria-hidden="true">🔧</span> REPAIR
+          <button type="button" id="btn-repair" class="bt util-btn" aria-pressed="false" title="Toggle Structure Repair Cursor">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10.5 2a3.5 3.5 0 00-3.2 4.9L2 12.2 3.8 14l5.3-5.3A3.5 3.5 0 0014 5.5l-2.2 2.2-2-.5-.5-2L11.5 3"/>
+            </svg>
+            <span>REPAIR</span>
           </button>
-          <button type="button" id="btn-sell" class="comic-btn util-btn" aria-pressed="false" title="Toggle Structure Sell Cursor">
-            <span class="util-icon" aria-hidden="true">$</span> SELL
+          <button type="button" id="btn-sell" class="bt util-btn" aria-pressed="false" title="Toggle Structure Sell Cursor">
+            <span class="nm sell-sym" aria-hidden="true">$</span>
+            <span>SELL</span>
           </button>
-          <button type="button" id="btn-cancel-build" class="comic-btn util-btn danger" title="Cancel Active Queue">
+          <button type="button" id="btn-cancel-build" class="bt dg util-btn danger" title="Cancel Active Queue">
             CANCEL
           </button>
         </div>
@@ -653,7 +750,7 @@
 
           <div id="mp-live-bar" class="mp-row mp-live-row" hidden>
             <div class="mp-live-left">
-              <button type="button" id="mp-room-code-badge" class="mp-room-badge" title="Click to copy Room Code">MALF-XXXX</button>
+              <button type="button" id="mp-room-code-badge" class="mp-room-badge">MALF-XXXX</button>
               <button type="button" id="btn-mp-copy-code" class="comic-btn mp-mini-btn">Copy Code</button>
               <button type="button" id="btn-mp-copy-link" class="comic-btn mp-mini-btn">COPY INVITE LINK</button>
               <span id="mp-status-pill" class="mp-status-pill" aria-live="polite">Hosting · 1/2 · 0ms</span>
@@ -861,7 +958,6 @@
             <button type="button" id="btn-lobby-settings" class="comic-btn dialog-btn secondary">⚙ Settings</button>
             <button type="button" id="btn-lobby-saves" class="comic-btn dialog-btn secondary">Saves &amp; Replays</button>
             <button type="button" id="btn-lobby-help" class="comic-btn dialog-btn secondary">Field Manual</button>
-            <button type="button" id="btn-lobby-surrender" class="comic-btn dialog-btn danger surrender-btn" hidden>Surrender</button>
           </div>
           <div class="lobby-actions-right">
             <div id="lobby-summary-pill" class="lobby-summary-pill" aria-live="polite">2P · Rustbasin Gulch · 1v1 · $1,500</div>
@@ -877,89 +973,137 @@
     </div>
   </dialog>
 
-  <!-- Field Manual / Help Modal -->
-  <dialog id="help-dialog" class="comic-dialog" closedby="any" aria-labelledby="help-title">
+  <!-- Field Manual / Help Modal (#140) -->
+  <dialog id="help-dialog" class="comic-dialog pl dialog-plate help-dialog" closedby="any" aria-labelledby="help-title">
     <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg compact">
-        <h1 id="help-title" class="comic-title sm">FIELD MANUAL</h1>
+      <header class="dh dialog-banner compact">
+        <div class="dh-title-col">
+          <div class="nm dh-kicker banner-kicker">COMMAND REFERENCE</div>
+          <h1 id="help-title" class="comic-title sm">FIELD MANUAL</h1>
+        </div>
+        <input id="help-hotkey-filter" class="in help-filter-input" type="search" aria-label="Filter hotkeys" placeholder="FILTER HOTKEYS">
+        <span class="k dh-esc">F1</span>
         <form method="dialog">
-          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Field Manual">✕</button>
+          <button type="submit" value="close" class="bt ib close-x" aria-label="Close Field Manual">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>
+            </svg>
+          </button>
         </form>
-      </div>
+      </header>
       <div class="dialog-body help-body">
         <div class="help-grid">
-          <section class="help-block">
-            <h2>CONTROLS &amp; HOTKEYS</h2>
-            <dl class="hotkey-list">
-              <div><dt>Left-Click / Drag</dt><dd>Select unit, building, or marquee box</dd></div>
-              <div><dt>Double-Click</dt><dd>Select all visible units of same type</dd></div>
-              <div><dt>Shift + Click</dt><dd>Add or remove from selection</dd></div>
-              <div><dt>Right-Click</dt><dd>Smart Order: Move / Attack / Capture / Harvest / Rally</dd></div>
-              <div><dt>Shift + Right-Click</dt><dd>Queue waypoints (Move / Attack-Move / Patrol / Gather)</dd></div>
-              <div><dt>Shift + Build Click</dt><dd>Queue 5× Droids or Vehicles</dd></div>
-              <div><dt>WASD / Arrows</dt><dd>Pan tactical camera (or Middle-Mouse drag)</dd></div>
-              <div><dt>Wheel / Q E / R</dt><dd>Zoom height / Nudge yaw ±20° / Reset yaw</dd></div>
-              <div><dt>1–9 / Ctrl / Shift / Alt</dt><dd>Recall (2× center) / Assign / Add / Steal control group</dd></div>
-              <div><dt>F1–F4 / Ctrl+F1–F4</dt><dd>Jump camera bookmark (F1 Manual, F2 Army) / Save bookmark</dd></div>
-              <div><dt>. / ,</dt><dd>Cycle idle workers / Cycle idle combat units</dd></div>
-              <div><dt>G / Z / U / X / V / C</dt><dd>Attack-Move / Stop / Pack or Deploy MCV / EMP / Sat-Scan / Catalyst</dd></div>
-              <div><dt>I / T / H / Esc</dt><dd>Harvester / Tech Tree / Home Yard / Cancel (Hold Esc to exit fullscreen)</dd></div>
-              <div><dt>V (Voice ON) / MIC</dt><dd>Push-to-talk local Voice Commander</dd></div>
-              <div><dt>Space / P / B / M / N / O / F</dt><dd>Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug</dd></div>
-            </dl>
+          <section class="help-block help-col-hotkeys">
+            <div class="sh">
+              <span class="nm sh-num">01</span>
+              <span>CONTROLS &amp; HOTKEYS</span>
+              <span id="help-hotkey-count" class="nm help-hotkey-count">15 / 15 BINDINGS</span>
+            </div>
+            <div id="help-hotkey-cats" class="help-hotkey-cats" role="group" aria-label="Hotkey category">
+              <button type="button" class="bt help-cat-btn on active" data-cat="ALL" aria-pressed="true">ALL</button>
+              <button type="button" class="bt help-cat-btn" data-cat="SELECT" aria-pressed="false">SELECT</button>
+              <button type="button" class="bt help-cat-btn" data-cat="ORDERS" aria-pressed="false">ORDERS</button>
+              <button type="button" class="bt help-cat-btn" data-cat="CAMERA" aria-pressed="false">CAMERA</button>
+              <button type="button" class="bt help-cat-btn" data-cat="GROUPS" aria-pressed="false">GROUPS</button>
+              <button type="button" class="bt help-cat-btn" data-cat="SYSTEM" aria-pressed="false">SYSTEM</button>
+            </div>
+            <div id="help-hotkey-rows" class="hotkey-list help-hotkey-rows"></div>
+            <div id="help-hotkey-empty" class="help-hotkey-empty" hidden>No bindings match this filter.</div>
           </section>
 
-          <section class="help-block">
-            <h2>VITRIX, ALLOY &amp; ORBITAL SAT</h2>
-            <ul class="manual-notes">
-              <li><strong class="viridian">Viridian Reefs ($7/unit):</strong> Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via Vitrix Refineries.</li>
-              <li><strong class="voltaic">Voltaic Slag-Vents ($13/unit):</strong> Conductive fumaroles with heavy radiation that <strong>chain-detonate</strong> under explosive fire.</li>
-              <li><strong>Salvage Alloy &amp; Vaults:</strong> Advanced units require <em>Alloy</em> capped by storage; build <em>Alloy Vaults</em> to expand capacity.</li>
-              <li><strong>MCV Relocation &amp; Multi-Factory Scaling:</strong> Pack your Yard [U] or build MCVs at a War Foundry to expand. Multiple Foundries, Droid Bays, or Helipads speed up training linearly!</li>
-              <li><strong>Orbital Telemetry Pass:</strong> Your orbiting satellite sweeps the theater periodically, clearing Fog of War along its ground track.</li>
-            </ul>
-            <h2>FUTURE WARFARE COUNTERS</h2>
-            <ul class="manual-notes">
-              <li><strong>Swarm Hive Turret / Hive Carrier:</strong> Launches rocket-armed micro-drones; countered cleanly by <em>Aegis EMP Pylons</em> &amp; <em>Aegis Disruptors</em>.</li>
-              <li><strong>Aegis Disruptor &amp; EMP Shockwave [X]:</strong> Vaporizes airborne drones and stuns enemy robotics.</li>
-              <li><strong>Maglev Rail-Tank:</strong> High-velocity kinetic slug pierces heavy armor across long sightlines.</li>
-              <li><strong>Orbital Sat-Link HUD &amp; Palantir AI Mesh:</strong> Resonance Lab research expanding sight, target brackets &amp; drone autonomy.</li>
-            </ul>
+          <section class="help-block help-col-brief">
+            <div class="sh"><span class="nm sh-num">02</span>VITRIX, ALLOY &amp; ORBITAL SAT</div>
+            <div class="help-vitrix-cards">
+              <div class="help-vitrix-card">
+                <div class="help-vitrix-head">
+                  <i class="help-vitrix-dot viridian" aria-hidden="true"></i>
+                  <b>VIRIDIAN REEFS</b>
+                  <span class="nm help-vitrix-rate">$7<span class="help-vitrix-unit"> / UNIT</span></span>
+                </div>
+                <div class="help-vitrix-copy" data-manual-note="refinery">Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via Vitrix Refineries.</div>
+              </div>
+              <div class="help-vitrix-card">
+                <div class="help-vitrix-head">
+                  <i class="help-vitrix-dot voltaic" aria-hidden="true"></i>
+                  <b>VOLTAIC SLAG-VENTS</b>
+                  <span class="nm help-vitrix-rate">$13<span class="help-vitrix-unit"> / UNIT</span></span>
+                </div>
+                <div class="help-vitrix-copy">Conductive fumaroles with heavy radiation that <b class="help-hazard-txt">chain-detonate</b> under explosive fire.</div>
+              </div>
+            </div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 5l5-3 5 3v6l-5 3-5-3zM8 2v12M3 5l5 3 5-3"/></svg></span>
+              <div data-manual-note="alloy"><b>Salvage Alloy &amp; Vaults</b><span>Advanced units require Alloy capped by storage; build Alloy Vaults to expand capacity.</span></div>
+            </div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 10h12M4 10V6l3-2h2l3 2v4M5 13h6"/></svg></span>
+              <div data-manual-note="mcv"><b>MCV Relocation &amp; Multi-Factory Scaling</b><span>Pack your Yard <span class="k">U</span> or build MCVs at a War Foundry to expand. Multiple Foundries, Droid Bays, or Helipads speed up training linearly.</span></div>
+            </div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2"/></svg></span>
+              <div data-manual-note="orbital"><b>Orbital Telemetry Pass</b><span>Your orbiting satellite sweeps the theater periodically, clearing Fog of War along its ground track.</span></div>
+            </div>
+
+            <div class="sh help-sh-counters"><span class="nm sh-num">03</span>FUTURE WARFARE COUNTERS</div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2l5 3v6l-5 3-5-3V5zM6 7h4M8 5v6"/></svg></span>
+              <div data-manual-note="hive"><b>Swarm Hive Turret / Hive Carrier</b><span>Launches rocket-armed micro-drones; countered cleanly by Aegis EMP Pylons &amp; Aegis Disruptors.</span></div>
+            </div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M9 1L4 9h4l-1 6 5-8H8z"/></svg></span>
+              <div data-manual-note="emp"><b>Aegis Disruptor &amp; EMP Shockwave <span class="k">X</span></b><span>Vaporizes airborne drones and stuns enemy robotics.</span></div>
+            </div>
+            <div class="nt">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 11h12M4 11V8h6l3 2v1M5 8V6h4"/></svg></span>
+              <div data-manual-note="railgun"><b>Maglev Rail-Tank</b><span>High-velocity kinetic slug pierces heavy armor across long sightlines.</span></div>
+            </div>
+            <div class="nt nt-last">
+              <span class="nt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 2h4M6.5 2v4L3 13.5h10L9.5 6V2"/></svg></span>
+              <div data-manual-note="research"><b>Orbital Sat-Link HUD &amp; Palantir AI Mesh</b><span>Resonance Lab research expanding sight, target brackets &amp; drone autonomy.</span></div>
+            </div>
           </section>
         </div>
-        <form method="dialog" class="dialog-actions">
-          <button type="submit" value="close" class="comic-btn dialog-btn primary" autofocus>RETURN TO COMMAND</button>
-        </form>
       </div>
+      <footer class="df help-footer">
+        <form method="dialog" class="help-footer-actions">
+          <button type="submit" value="close" class="bt pr dialog-btn primary" autofocus>RETURN TO COMMAND</button>
+        </form>
+      </footer>
     </div>
   </dialog>
 
-  <!-- Interactive Node-Graph Tech Tree Modal -->
-  <dialog id="tech-dialog" class="comic-dialog tech-dialog" closedby="any" aria-labelledby="tech-title">
+  <!-- Interactive Node-Graph Tech Tree Modal (#139) -->
+  <dialog id="tech-dialog" class="comic-dialog pl dialog-plate tech-dialog" closedby="any" aria-labelledby="tech-title">
     <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg compact">
-        <div>
-          <div class="banner-kicker">COMMAND PROGRESSION MATRIX // DAG TELEMETRY</div>
+      <header class="dh dialog-banner compact">
+        <div class="dh-title-col">
+          <div class="nm dh-kicker banner-kicker">COMMAND PROGRESSION MATRIX // DAG TELEMETRY</div>
           <h1 id="tech-title" class="comic-title sm">VITRIX TECH TREE</h1>
         </div>
+        <span class="k dh-esc">T</span>
         <form method="dialog">
-          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Tech Tree" autofocus>✕</button>
+          <button type="submit" value="close" class="bt ib close-x" aria-label="Close Tech Tree" autofocus>
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>
+            </svg>
+          </button>
         </form>
-      </div>
+      </header>
       <div class="dialog-body tech-body">
         <div class="tech-toolbar">
           <div id="tech-filter-bar" class="tech-filter-bar" role="group" aria-label="Filter Tech Nodes">
-            <button type="button" class="comic-btn tech-filter-btn active" data-filter="all" aria-pressed="true">ALL (30)</button>
-            <button type="button" class="comic-btn tech-filter-btn" data-filter="building" aria-pressed="false">STRUCTURES</button>
-            <button type="button" class="comic-btn tech-filter-btn" data-filter="research" aria-pressed="false">RESEARCH</button>
-            <button type="button" class="comic-btn tech-filter-btn" data-filter="power" aria-pressed="false">POWERS</button>
+            <button type="button" class="bt tech-filter-btn active on" data-filter="all" aria-pressed="true">ALL</button>
+            <button type="button" class="bt tech-filter-btn" data-filter="building" aria-pressed="false">STRUCTURES</button>
+            <button type="button" class="bt tech-filter-btn" data-filter="research" aria-pressed="false">RESEARCH</button>
+            <button type="button" class="bt tech-filter-btn" data-filter="power" aria-pressed="false">POWERS</button>
           </div>
           <div class="tech-legend" aria-label="Status Legend">
-            <span class="tech-pill owned">OWNED / DONE ✓</span>
-            <span class="tech-pill active-q">IN QUEUE</span>
-            <span class="tech-pill available">AVAILABLE</span>
-            <span class="tech-pill locked">LOCKED</span>
-            <span class="tech-pan-hint">Drag canvas · Hover or click node to trace dependencies</span>
+            <span class="ch tech-pill owned">OWNED</span>
+            <span class="ch tech-pill done">DONE</span>
+            <span class="ch tech-pill placing">PLACING</span>
+            <span class="ch tech-pill active-q">BUILDING</span>
+            <span class="ch tech-pill available">AVAILABLE</span>
+            <span class="ch tech-pill locked">LOCKED</span>
           </div>
         </div>
 
@@ -969,265 +1113,385 @@
 
         <div id="tech-inspector" class="tech-inspector" aria-live="polite"></div>
         <aside id="tech-node-tooltip" class="comic-panel build-info-card" popover="hint" role="tooltip" aria-hidden="true"></aside>
-
-        <form method="dialog" class="dialog-actions">
-          <button type="submit" value="close" class="comic-btn dialog-btn primary">RETURN TO COMMAND</button>
-        </form>
       </div>
+      <footer class="df tech-footer">
+        <span id="tech-footer-counts" class="nm tech-footer-counts">0 ONLINE · 0 BUILDING · 0 AVAILABLE · 0 LOCKED</span>
+        <form method="dialog" class="tech-footer-actions">
+          <button type="submit" value="close" class="bt pr dialog-btn primary">RETURN TO COMMAND</button>
+        </form>
+      </footer>
     </div>
   </dialog>
 
-  <!-- Global Audio & Game Settings Modal -->
-  <dialog id="settings-dialog" class="comic-dialog settings-dialog" closedby="any" aria-labelledby="settings-title">
+  <!-- Global Audio & Game Settings Modal (#138) -->
+  <dialog id="settings-dialog" class="comic-dialog pl dialog-plate settings-dialog" closedby="any" aria-labelledby="settings-title">
     <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg compact">
-        <div>
-          <div class="banner-kicker">COMMAND CONSOLE PREFERENCES</div>
+      <header class="dh dialog-banner compact">
+        <div class="dh-title-col">
+          <div class="nm dh-kicker banner-kicker">COMMAND CONSOLE PREFERENCES</div>
           <h1 id="settings-title" class="comic-title sm">SYSTEM SETTINGS</h1>
         </div>
+        <span class="k dh-esc">ESC</span>
         <form method="dialog">
-          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Settings" autofocus>✕</button>
+          <button type="submit" value="close" class="bt ib close-x" aria-label="Close Settings" autofocus>
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>
+            </svg>
+          </button>
         </form>
-      </div>
+      </header>
       <div class="dialog-body settings-body">
         <div class="settings-grid">
-          <section class="help-block settings-block">
-            <h2>AUDIO MIXER</h2>
+          <section class="settings-col">
+            <div class="sh"><span class="nm sh-num">01</span>AUDIO MIXER</div>
             <div class="setting-row">
               <label for="set-master-vol" class="setting-label">
-                <span>MASTER VOLUME</span>
-                <output id="val-master-vol" for="set-master-vol" class="setting-val">85%</output>
+                <span class="rl">MASTER VOLUME</span>
+                <output id="val-master-vol" for="set-master-vol" class="nm setting-val">85%</output>
               </label>
-              <input type="range" id="set-master-vol" class="pf-slider" min="0" max="100" step="1" value="85">
+              <input type="range" id="set-master-vol" class="rg pf-slider" min="0" max="100" step="1" value="85">
             </div>
             <div class="setting-row">
               <label for="set-sfx-vol" class="setting-label">
-                <span>SFX EFFECTS</span>
-                <output id="val-sfx-vol" for="set-sfx-vol" class="setting-val">80%</output>
+                <span class="rl">SFX EFFECTS</span>
+                <output id="val-sfx-vol" for="set-sfx-vol" class="nm setting-val">80%</output>
               </label>
-              <input type="range" id="set-sfx-vol" class="pf-slider" min="0" max="100" step="1" value="80">
+              <input type="range" id="set-sfx-vol" class="rg pf-slider" min="0" max="100" step="1" value="80">
             </div>
             <div class="setting-row">
               <label for="set-music-vol" class="setting-label">
-                <span>SOUNDTRACK MUSIC</span>
-                <output id="val-music-vol" for="set-music-vol" class="setting-val">50%</output>
+                <span class="rl">SOUNDTRACK MUSIC</span>
+                <output id="val-music-vol" for="set-music-vol" class="nm setting-val">50%</output>
               </label>
-              <input type="range" id="set-music-vol" class="pf-slider" min="0" max="100" step="1" value="50">
+              <input type="range" id="set-music-vol" class="rg pf-slider" min="0" max="100" step="1" value="50">
             </div>
-            <div class="setting-switch-row">
-              <label for="set-sfx-mute" class="switch-label">MUTE SFX AUDIO</label>
+            <div class="row setting-switch-row">
+              <label for="set-sfx-mute" class="rl switch-label">MUTE SFX AUDIO</label>
               <input type="checkbox" switch id="set-sfx-mute" class="pf-switch">
             </div>
-            <div class="setting-switch-row">
-              <label for="set-music-mute" class="switch-label">MUTE MUSIC</label>
+            <div class="row setting-switch-row">
+              <label for="set-music-mute" class="rl switch-label">MUTE MUSIC</label>
               <input type="checkbox" switch id="set-music-mute" class="pf-switch">
             </div>
             <div class="setting-btn-row">
-              <button type="button" id="btn-test-sfx" class="comic-btn strip-btn">TEST SFX</button>
-              <button type="button" id="btn-settings-next-track" class="comic-btn strip-btn">NEXT TRACK</button>
+              <button type="button" id="btn-test-sfx" class="bt strip-btn">TEST SFX</button>
+              <button type="button" id="btn-settings-next-track" class="bt strip-btn">NEXT TRACK</button>
             </div>
-            <h2 style="margin-top:8px;">CONTROLS, VOICE &amp; PLATFORM AI</h2>
-            <div class="setting-switch-row">
-              <label for="set-native-rts" class="switch-label">NATIVE RTS CONTROLS (LOCK KEYS)<br><span style="font-size:10px;font-weight:500;color:#8fa3bc;">Hold Esc to exit fullscreen when key lock is active</span></label>
-              <input type="checkbox" switch id="set-native-rts" class="pf-switch" checked>
-            </div>
-            <div class="setting-btn-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-              <button type="button" id="btn-fullscreen-rts" class="comic-btn strip-btn">FULLSCREEN RTS MODE</button>
-              <span id="native-rts-status" class="setting-val" style="font-size:10px;white-space:normal;text-align:right;max-width:250px;line-height:1.3;">READY — ENTER FULLSCREEN TO LOCK KEYS</span>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-wake-lock" class="switch-label">PREVENT SCREEN SLEEP <span id="set-wake-lock-note" style="font-size:10px;font-weight:500;color:#8fa3bc;" hidden>· Unsupported in this browser</span></label>
-              <input type="checkbox" switch id="set-wake-lock" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-voice-cmd" class="switch-label">LOCAL VOICE COMMANDS (HOLD V)</label>
-              <input type="checkbox" switch id="set-voice-cmd" class="pf-switch">
-            </div>
-            <div class="setting-btn-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;">
-              <button type="button" id="btn-install-voice-pack" class="comic-btn strip-btn">INSTALL VOICE PACK</button>
-              <span id="voice-pack-status" class="setting-val" style="font-size:10px;">CHECKING…</span>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-webmcp" class="switch-label">WEBMCP CO-PILOT TOOLS</label>
-              <input type="checkbox" switch id="set-webmcp" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-local-ai" class="switch-label">ON-DEVICE AI BANTER &amp; DEBRIEF</label>
-              <input type="checkbox" switch id="set-local-ai" class="pf-switch" checked>
-            </div>
-            <div class="setting-btn-row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-              <button type="button" id="btn-download-local-ai" class="comic-btn strip-btn">Download On-Device AI</button>
-              <span id="local-ai-status" class="setting-val" style="font-size:10px;white-space:normal;text-align:right;max-width:260px;line-height:1.3;">CHECKING…</span>
-            </div>
-          </section>
 
-          <section class="help-block settings-block">
-            <h2>GRAPHICS &amp; SIMULATION</h2>
-            <div class="setting-switch-row">
-              <span class="switch-label">GRAPHICS QUALITY</span>
-              <div id="set-quality" class="quality-group" role="group" aria-label="Graphics Quality">
-                <button type="button" class="comic-btn quality-btn" data-quality="low">LOW</button>
-                <button type="button" class="comic-btn quality-btn" data-quality="medium">MED</button>
-                <button type="button" class="comic-btn quality-btn active" data-quality="high">HIGH</button>
-              </div>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-outlines" class="switch-label">COMIC INK OUTLINES</label>
-              <input type="checkbox" switch id="set-outlines" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-shadows" class="switch-label">DYNAMIC SHADOWS</label>
-              <input type="checkbox" switch id="set-shadows" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-bloom" class="switch-label">NEON BLOOM GLOW</label>
-              <input type="checkbox" switch id="set-bloom" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-raytracing" class="switch-label">RAY-TRACED NEON GI</label>
-              <input type="checkbox" switch id="set-raytracing" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-cursor-light" class="switch-label">CURSOR RAY-TRACED GLOW</label>
-              <input type="checkbox" switch id="set-cursor-light" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-hdr" class="switch-label">TRUE HDR &amp; P3 DISPLAY</label>
-              <div style="display:inline-flex;align-items:center;gap:8px;">
-                <span id="set-hdr-status" class="setting-val" style="font-size:10px;">CHECKING…</span>
-                <input type="checkbox" switch id="set-hdr" class="pf-switch" checked>
-              </div>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-live-signage" class="switch-label">LIVE CYBERPUNK SIGNAGE</label>
-              <input type="checkbox" switch id="set-live-signage" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-perf-governor" class="switch-label">AUTO-TUNE PERF GOVERNOR</label>
-              <input type="checkbox" switch id="set-perf-governor" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-day-night" class="switch-label">DAY / NIGHT CYCLE</label>
-              <input type="checkbox" switch id="set-day-night" class="pf-switch" checked>
-            </div>
-            <div class="setting-switch-row">
-              <label for="set-weather" class="switch-label">DYNAMIC WEATHER</label>
-              <input type="checkbox" switch id="set-weather" class="pf-switch" checked>
-            </div>
+            <div class="sh sh-gap"><span class="nm sh-num">02</span>SIMULATION &amp; CAMERA</div>
             <div class="setting-row">
               <label for="set-pan-speed" class="setting-label">
-                <span>CAMERA PAN SPEED</span>
-                <output id="val-pan-speed" for="set-pan-speed" class="setting-val">100%</output>
+                <span class="rl">CAMERA PAN SPEED</span>
+                <output id="val-pan-speed" for="set-pan-speed" class="nm setting-val">100%</output>
               </label>
-              <input type="range" id="set-pan-speed" class="pf-slider" min="50" max="200" step="5" value="100">
+              <input type="range" id="set-pan-speed" class="rg pf-slider" min="50" max="200" step="5" value="100">
             </div>
-            <div class="setting-switch-row">
-              <span class="switch-label">SIMULATION SPEED</span>
-              <button type="button" id="set-sim-speed" class="comic-btn strip-btn">1×</button>
+            <div class="row setting-switch-row">
+              <span class="rl switch-label">SIMULATION SPEED</span>
+              <div id="set-sim-speed-group" class="seg-group" role="group" aria-label="Simulation Speed">
+                <button type="button" class="bt nm seg-speed-btn active" data-sim-speed="1" aria-pressed="true">1×</button>
+                <button type="button" class="bt nm seg-speed-btn" data-sim-speed="2" aria-pressed="false">2×</button>
+              </div>
+              <button type="button" id="set-sim-speed" class="sr-only" tabindex="-1">1×</button>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-edge-scroll" class="switch-label">VIEWPORT EDGE PANNING</label>
+            <div class="row setting-switch-row">
+              <label for="set-edge-scroll" class="rl switch-label">VIEWPORT EDGE PANNING</label>
               <input type="checkbox" switch id="set-edge-scroll" class="pf-switch" checked>
             </div>
-            <div class="setting-switch-row">
-              <label for="set-show-debug" class="switch-label">TELEMETRY HUD OVERLAY</label>
+            <div class="row setting-switch-row setting-row-last">
+              <label for="set-show-debug" class="rl switch-label">TELEMETRY HUD OVERLAY</label>
               <input type="checkbox" switch id="set-show-debug" class="pf-switch">
             </div>
-            <div class="setting-btn-row">
-              <button type="button" id="btn-settings-reset" class="comic-btn strip-btn danger-btn">RESET DEFAULTS</button>
-            </div>
-          </section>
-        </div>
-
-        <form method="dialog" class="dialog-actions">
-          <button type="submit" value="close" class="comic-btn dialog-btn primary">APPLY &amp; CLOSE</button>
-        </form>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- Endgame Debrief Modal -->
-  <dialog id="endgame-dialog" class="comic-dialog" aria-labelledby="endgame-title">
-    <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg">
-        <div id="endgame-kicker" class="banner-kicker">OPERATION COMPLETE</div>
-        <h1 id="endgame-title" class="comic-title">VICTORY</h1>
-        <p id="endgame-subtitle" class="banner-sub">HOSTILE COMMAND NEUTRALIZED</p>
-      </div>
-      <div class="dialog-body">
-        <div id="endgame-stats" class="stats-grid"></div>
-        <section id="endgame-debrief" class="help-block" hidden aria-label="Orbital Tactical Debrief">
-          <div style="display:flex;flex-direction:column;gap:6px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span class="banner-kicker">ORBITAL TACTICAL DEBRIEF</span>
-              <span id="endgame-debrief-grade" class="tech-node-badge owned">GRADE —</span>
-            </div>
-            <strong id="endgame-debrief-headline" style="font-family:var(--font-display);font-size:13px;color:#fff;"></strong>
-            <p id="endgame-debrief-turning" style="margin:0;font-size:11.5px;color:#cfe2f7;"></p>
-            <div id="endgame-debrief-lists" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px;color:#b8cbe0;"></div>
-            <div id="endgame-debrief-signoff" style="font-family:var(--font-mono);font-size:10px;color:var(--voltaic);"></div>
-          </div>
-        </section>
-        <form method="dialog" class="dialog-actions">
-          <button type="button" id="btn-endgame-export-replay" class="comic-btn dialog-btn secondary" hidden>Export .malfreplay</button>
-          <button type="submit" value="setup" class="comic-btn dialog-btn secondary">CHANGE SETUP</button>
-          <button type="submit" value="replay" class="comic-btn dialog-btn primary" autofocus>PLAY AGAIN</button>
-        </form>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- Multi-Slot Saves & 20 Hz .malfreplay Archive Modal (#16) -->
-  <dialog id="saves-dialog" class="comic-dialog settings-dialog" closedby="any" aria-labelledby="saves-title">
-    <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg compact">
-        <div>
-          <div id="saves-backend-kicker" class="banner-kicker">OPFS + GZIP ARCHIVE</div>
-          <h1 id="saves-title" class="comic-title sm">SAVES &amp; REPLAYS</h1>
-        </div>
-        <form method="dialog">
-          <button type="submit" value="close" class="comic-btn close-x" aria-label="Close Saves and Replays" autofocus>✕</button>
-        </form>
-      </div>
-      <div class="dialog-body settings-body">
-        <div class="settings-grid">
-          <section class="help-block settings-block">
-            <h2>SAVE SLOTS (SLOT-1 TO SLOT-5)</h2>
-            <input type="text" id="save-slot-name-input" class="lobby-seed-input" maxlength="40" autocomplete="off" placeholder="Optional custom save label (e.g. Bridge Push)..." style="width:100%;margin-bottom:6px;">
-            <div id="save-slots-list" style="display:flex;flex-direction:column;gap:7px;"></div>
           </section>
 
-          <section class="help-block settings-block">
-            <h2>20 HZ BATTLEFIELD REPLAYS (.MALFREPLAY)</h2>
-            <div style="display:flex;flex-wrap:wrap;gap:6px;">
-              <button type="button" id="btn-replay-export" class="comic-btn strip-btn">Export Current Match</button>
-              <button type="button" id="btn-replay-import" class="comic-btn strip-btn">Import .malfreplay</button>
-              <input type="file" id="replay-file-input" accept=".malfreplay,.gz,.json,application/gzip,application/json" hidden>
+          <section class="settings-col">
+            <div class="sh"><span class="nm sh-num">03</span>CONTROLS, VOICE &amp; PLATFORM AI</div>
+            <div class="row setting-switch-row">
+              <label for="set-native-rts" class="rl switch-label">NATIVE RTS CONTROLS (LOCK KEYS)</label>
+              <input type="checkbox" switch id="set-native-rts" class="pf-switch" checked>
             </div>
-            <div id="saves-replay-drop-hint" style="font-size:10px;color:#8fa3bc;margin-top:4px;">Drag &amp; drop a <code>.malfreplay</code> file onto this window to import &amp; play.</div>
-            <div class="setting-switch-row" style="margin-top:4px;">
-              <span class="switch-label">PLAYBACK SPEED</span>
-              <div id="saves-replay-speed-group" class="quality-group" role="group" aria-label="Replay Playback Speed">
-                <button type="button" class="comic-btn quality-btn active" data-replay-speed="1" aria-pressed="true">1×</button>
-                <button type="button" class="comic-btn quality-btn" data-replay-speed="2" aria-pressed="false">2×</button>
-                <button type="button" class="comic-btn quality-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+            <div class="row setting-switch-row">
+              <button type="button" id="btn-fullscreen-rts" class="bt strip-btn">FULLSCREEN RTS MODE</button>
+              <span id="native-rts-status" class="nm setting-val setting-note-right">READY · LOCK KEYS</span>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-wake-lock" class="rl switch-label">PREVENT SCREEN SLEEP <span id="set-wake-lock-note" class="setting-unavail" hidden>UNAVAILABLE</span></label>
+              <input type="checkbox" switch id="set-wake-lock" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-voice-cmd" class="rl switch-label">LOCAL VOICE COMMANDS (HOLD V)</label>
+              <input type="checkbox" switch id="set-voice-cmd" class="pf-switch">
+            </div>
+            <div class="row setting-switch-row">
+              <button type="button" id="btn-install-voice-pack" class="bt strip-btn">INSTALL VOICE PACK</button>
+              <span id="voice-pack-status" class="nm setting-val setting-warn-note">CHECKING…</span>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-webmcp" class="rl switch-label">WEBMCP CO-PILOT TOOLS</label>
+              <input type="checkbox" switch id="set-webmcp" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-local-ai" class="rl switch-label">ON-DEVICE AI BANTER &amp; DEBRIEF</label>
+              <input type="checkbox" switch id="set-local-ai" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row setting-row-last">
+              <button type="button" id="btn-download-local-ai" class="bt strip-btn">DOWNLOAD ON-DEVICE AI</button>
+              <span id="local-ai-status" class="nm setting-val setting-warn-note">CHECKING…</span>
+            </div>
+          </section>
+
+          <section class="settings-col">
+            <div class="sh"><span class="nm sh-num">04</span>GRAPHICS</div>
+            <div class="row setting-switch-row setting-row-tall">
+              <span class="rl switch-label">GRAPHICS QUALITY</span>
+              <div id="set-quality" class="seg-group quality-group" role="group" aria-label="Graphics Quality">
+                <button type="button" class="bt quality-btn" data-quality="low">LOW</button>
+                <button type="button" class="bt quality-btn" data-quality="medium">MED</button>
+                <button type="button" class="bt quality-btn active" data-quality="high">HIGH</button>
               </div>
             </div>
-            <div id="saves-replay-status" class="setting-val" style="font-size:10.5px;color:#b8cbe0;">No active replay loaded.</div>
-            <div id="replay-archive-list" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;"></div>
+            <div class="row setting-switch-row">
+              <label for="set-outlines" class="rl switch-label">COMIC INK OUTLINES</label>
+              <input type="checkbox" switch id="set-outlines" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-shadows" class="rl switch-label">DYNAMIC SHADOWS</label>
+              <input type="checkbox" switch id="set-shadows" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-bloom" class="rl switch-label">NEON BLOOM GLOW</label>
+              <input type="checkbox" switch id="set-bloom" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-raytracing" class="rl switch-label">RAY-TRACED NEON GI</label>
+              <input type="checkbox" switch id="set-raytracing" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-cursor-light" class="rl switch-label">CURSOR RAY-TRACED GLOW</label>
+              <input type="checkbox" switch id="set-cursor-light" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-hdr" class="rl switch-label">TRUE HDR &amp; P3 DISPLAY</label>
+              <span id="set-hdr-status" class="nm setting-val setting-note-right">CHECKING…</span>
+              <input type="checkbox" switch id="set-hdr" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-live-signage" class="rl switch-label">LIVE CYBERPUNK SIGNAGE</label>
+              <input type="checkbox" switch id="set-live-signage" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-perf-governor" class="rl switch-label">AUTO-TUNE PERF GOVERNOR</label>
+              <input type="checkbox" switch id="set-perf-governor" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-day-night" class="rl switch-label">DAY / NIGHT CYCLE</label>
+              <input type="checkbox" switch id="set-day-night" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row setting-row-last">
+              <label for="set-weather" class="rl switch-label">DYNAMIC WEATHER</label>
+              <input type="checkbox" switch id="set-weather" class="pf-switch" checked>
+            </div>
           </section>
         </div>
-        <form method="dialog" class="dialog-actions">
-          <button type="submit" value="close" class="comic-btn dialog-btn primary">CLOSE</button>
-        </form>
+
+        <footer class="df dialog-actions settings-footer">
+          <button type="button" id="btn-settings-reset" class="bt dg">RESET DEFAULTS</button>
+          <span id="settings-dirty-status" class="nm settings-dirty-status">ALL SETTINGS SAVED</span>
+          <form method="dialog">
+            <button type="submit" value="close" class="bt pr dialog-btn primary">APPLY &amp; CLOSE</button>
+          </form>
+        </footer>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Command Menu Modal (#143) -->
+  <dialog id="command-menu-dialog" class="comic-dialog pl dialog-plate command-menu-dialog" closedby="any" aria-labelledby="command-menu-title">
+    <div class="dialog-chrome">
+      <header class="dh dialog-banner compact">
+        <div class="dh-title-col">
+          <div id="command-menu-kicker" class="nm dh-kicker command-menu-kicker">SIMULATION PAUSED · 00:00</div>
+          <h1 id="command-menu-title" class="comic-title sm">COMMAND MENU</h1>
+        </div>
+        <span class="k dh-esc">ESC</span>
+      </header>
+      <nav class="cmd-menu-nav" aria-label="Command menu">
+        <button type="button" id="btn-cmd-resume" class="mi go" autofocus>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5l7 4.5-7 4.5z"/></svg>
+          <span>RESUME MATCH</span>
+          <span class="k">SPACE</span>
+        </button>
+        <button type="button" id="btn-cmd-settings" class="mi">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path stroke-width="2.2" stroke-linecap="butt" d="M8 1v2M8 13v2M1 8h2M13 8h2M11.54 4.46l1.41-1.41M4.46 11.54l-1.41 1.41M11.54 11.54l1.41 1.41M4.46 4.46L3.05 3.05"/><circle cx="8" cy="8" r="4.4"/><circle cx="8" cy="8" r="1.6"/></svg>
+          <span>SYSTEM SETTINGS</span>
+          <span class="k">O</span>
+        </button>
+        <button type="button" id="btn-cmd-saves" class="mi">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h8l2 2v9H3zM5.5 2.5v3.5h5V2.5M5.5 13.5v-4h5v4"/></svg>
+          <span>SAVES &amp; REPLAYS</span>
+        </button>
+        <button type="button" id="btn-cmd-tech" class="mi">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h3M10.5 4h3M10.5 12h3M5.5 8l2.5-4h2.5M5.5 8l2.5 4h2.5"/></svg>
+          <span>TECH TREE</span>
+          <span class="k">T</span>
+        </button>
+        <button type="button" id="btn-cmd-manual" class="mi">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h4.2L8 4v9l-.8-1H3zM13 3H8.8L8 4v9l.8-1H13z"/></svg>
+          <span>FIELD MANUAL</span>
+          <span class="k">F1</span>
+        </button>
+        <button type="button" id="btn-cmd-skirmish" class="mi">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5v-7l5.5-4 5.5 4v7H10v-4H6v4z"/></svg>
+          <span>SKIRMISH SETUP</span>
+        </button>
+        <div class="cmd-menu-divider" aria-hidden="true"></div>
+        <button type="button" id="btn-surrender" class="mi dg">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 14V2.5M3.5 3h8l-2 2.75 2 2.75h-8"/></svg>
+          <span id="btn-surrender-label">SURRENDER MATCH</span>
+          <span id="btn-surrender-hint" class="nm cmd-surrender-hint"></span>
+        </button>
+      </nav>
+      <footer class="df cmd-menu-footer">
+        <span id="command-menu-footer" class="nm cmd-menu-footer-txt">SECTOR SKIRMISH</span>
+      </footer>
+    </div>
+  </dialog>
+
+  <!-- Endgame Debrief Modal (#142) -->
+  <dialog id="endgame-dialog" class="comic-dialog pl dialog-plate endgame-dialog" data-outcome="victory" aria-labelledby="endgame-title">
+    <div class="dialog-chrome">
+      <header class="endgame-hero">
+        <div class="endgame-hero-left">
+          <div id="endgame-kicker" class="nm endgame-kicker">SECTOR SECURED</div>
+          <h1 id="endgame-title" class="endgame-title">VICTORY</h1>
+          <p id="endgame-subtitle" class="endgame-subtitle">HOSTILE FORCES &amp; STRUCTURES NEUTRALIZED</p>
+        </div>
+        <div id="endgame-hero-teams" class="endgame-hero-teams"></div>
+      </header>
+      <div class="dialog-body endgame-body">
+        <div id="endgame-stats" class="stats-grid endgame-stats"></div>
+        <div class="endgame-main">
+          <aside id="endgame-grade-col" class="endgame-grade-col" data-grade="">
+            <div class="gr" role="img" aria-label="Tactical grade">
+              <svg class="gr-svg" viewBox="0 0 132 132" aria-hidden="true">
+                <circle class="gr-track" cx="66" cy="66" r="61"/>
+                <circle class="gr-arc" cx="66" cy="66" r="61"/>
+              </svg>
+              <span id="endgame-grade-letter" class="gr-letter">—</span>
+            </div>
+            <span class="lb">TACTICAL GRADE</span>
+            <div id="endgame-grade-scale" class="endgame-grade-scale" aria-hidden="true">
+              <span class="gs" data-grade="S">S</span>
+              <span class="gs" data-grade="A">A</span>
+              <span class="gs" data-grade="B">B</span>
+              <span class="gs" data-grade="C">C</span>
+              <span class="gs" data-grade="D">D</span>
+            </div>
+          </aside>
+          <section id="endgame-debrief" class="endgame-debrief" hidden aria-label="Orbital Tactical Debrief">
+            <div class="sh endgame-debrief-head">
+              <span>ORBITAL TACTICAL DEBRIEF</span>
+              <span id="endgame-debrief-grade" class="ch endgame-debrief-grade">GRADE —</span>
+            </div>
+            <strong id="endgame-debrief-headline" class="endgame-debrief-headline"></strong>
+            <p id="endgame-debrief-turning" class="endgame-debrief-turning"></p>
+            <div id="endgame-debrief-lists" class="endgame-debrief-lists"></div>
+            <div id="endgame-debrief-signoff" class="nm endgame-debrief-signoff"></div>
+          </section>
+        </div>
+      </div>
+      <footer class="df endgame-footer">
+        <button type="button" id="btn-endgame-export-replay" class="bt dialog-btn secondary" hidden>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.8 7.5L8 10.5l3.2-3M2.5 10v3.5h11V10"/></svg>
+          <span>EXPORT .MALFREPLAY</span>
+        </button>
+        <form method="dialog" class="endgame-footer-actions">
+          <button type="submit" value="setup" class="bt dialog-btn secondary">CHANGE SETUP</button>
+          <button type="submit" value="replay" class="bt pr dialog-btn primary" autofocus>PLAY AGAIN</button>
+        </form>
+      </footer>
+    </div>
+  </dialog>
+
+  <!-- Multi-Slot Saves & 20 Hz .malfreplay Archive Modal (#141) -->
+  <dialog id="saves-dialog" class="comic-dialog pl dialog-plate saves-dialog" closedby="any" aria-labelledby="saves-title">
+    <div class="dialog-chrome">
+      <header class="dh dialog-banner compact">
+        <div class="dh-title-col">
+          <div id="saves-backend-kicker" class="nm dh-kicker banner-kicker">OPFS + GZIP ARCHIVE</div>
+          <h1 id="saves-title" class="comic-title sm">SAVES &amp; REPLAYS</h1>
+        </div>
+        <span class="k dh-esc">ESC</span>
+        <form method="dialog">
+          <button type="submit" value="close" class="bt ib close-x" aria-label="Close Saves and Replays" autofocus>
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>
+            </svg>
+          </button>
+        </form>
+      </header>
+      <div class="dialog-body saves-body">
+        <div class="saves-grid">
+          <section class="saves-column">
+            <div class="sh saves-sh">
+              <span class="nm sh-num">01</span>
+              <span>SAVE SLOTS</span>
+              <span id="saves-used-count" class="nm saves-subcount">0 / 5 USED</span>
+            </div>
+            <label class="lb saves-label" for="save-slot-name-input">CUSTOM SAVE LABEL</label>
+            <input type="text" id="save-slot-name-input" class="in saves-name-input" maxlength="40" autocomplete="off">
+            <div id="save-slots-list" class="save-slots-list"></div>
+          </section>
+
+          <section class="saves-column">
+            <div class="sh saves-sh">
+              <span class="nm sh-num">02</span>
+              <span>20 HZ BATTLEFIELD REPLAYS</span>
+              <span class="nm saves-subcount">.MALFREPLAY</span>
+            </div>
+            <div id="saves-drop-zone" class="dz saves-drop-zone">
+              <svg class="dz-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 10.5v-8M4.8 5.5L8 2.5l3.2 3M2.5 10v3.5h11V10"/>
+              </svg>
+              <div class="dz-body">
+                <span class="lb dz-title">.MALFREPLAY DROP ZONE</span>
+                <div class="dz-actions">
+                  <button type="button" id="btn-replay-export" class="bt">EXPORT CURRENT MATCH</button>
+                  <button type="button" id="btn-replay-import" class="bt">IMPORT .MALFREPLAY</button>
+                  <input type="file" id="replay-file-input" accept=".malfreplay,.gz,.json,application/gzip,application/json" hidden>
+                </div>
+              </div>
+            </div>
+            <div class="row saves-speed-row">
+              <span class="rl">PLAYBACK SPEED</span>
+              <div id="saves-replay-speed-group" class="seg-group saves-speed-group" role="group" aria-label="Replay Playback Speed">
+                <button type="button" class="bt nm quality-btn active on" data-replay-speed="1" aria-pressed="true">1×</button>
+                <button type="button" class="bt nm quality-btn" data-replay-speed="2" aria-pressed="false">2×</button>
+                <button type="button" class="bt nm quality-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+              </div>
+            </div>
+            <div class="row saves-status-row" role="status">
+              <i id="saves-replay-status-dot" class="saves-status-dot" aria-hidden="true"></i>
+              <span id="saves-replay-status" class="nm saves-status-txt">No active replay loaded.</span>
+            </div>
+            <span class="lb saves-archive-label">REPLAY ARCHIVE</span>
+            <div id="replay-archive-list" class="replay-archive-list"></div>
+          </section>
+        </div>
+      </div>
+      <footer class="df saves-footer">
+        <span id="saves-footer-summary" class="nm saves-footer-summary">OPFS + GZIP · 0 OF 5 SLOTS USED</span>
+        <form method="dialog" class="saves-footer-actions">
+          <button type="submit" value="close" class="bt pr dialog-btn primary">CLOSE</button>
+        </form>
+      </footer>
     </div>
   </dialog>
 
   <noscript>
     <main style="max-width:680px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;color:#eef3fa;background:#0d141f;border:2px solid #2cf6ff;">
       <h1>MALFUTURE — Cyberpunk WebGL2 Real-Time Strategy</h1>
-      <p>Command Ironbloom, Glassbone, or the Chitin Covenant across destructible cyberpunk megacities in single-player skirmish or 2–6 player peer-to-peer WebRTC multiplayer, featuring 12 tactical maps, procedural map generation, and a 42-track adaptive soundtrack.</p>
+      <p>Command Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn across destructible cyberpunk megacities in single-player skirmish or 2–6 player peer-to-peer WebRTC multiplayer, featuring 12 tactical maps, procedural map generation, and a 42-track adaptive soundtrack.</p>
       <p>Please enable JavaScript and WebGL2 in a modern desktop browser to play MALFUTURE.</p>
     </main>
   </noscript>

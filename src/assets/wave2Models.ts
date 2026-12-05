@@ -15,6 +15,7 @@
 import { TILE_SIZE, SeededRNG } from '../engine/math.js';
 import { MeshBuilder, VERTEX_STRIDE } from '../engine/meshBuilder.js';
 import { PALETTE, hexToRgb } from './palette.js';
+import { LAUNCHPAD_STACK } from '../game/launchpadStack.js';
 import type {
   CpuMesh,
   FactionModelMap,
@@ -930,19 +931,34 @@ function buildAureliaCoreBuilding(id: string): ModelDef<CpuMesh> {
     body.addPrism(0, y0 + 0.24, 0, 8, 2.35, 2.7, 0.48, FM.aureliaNavy);
     body.addCylinder(0, y0 + 0.5, 0, 1.52, 1.52, 0.09, 12, M.recess);
     body.addPrism(0, y0 + 0.56, 0, 8, 1.66, 1.72, 0.07, FM.aureliaGlow);
-    // Sleek pearl-white aero gantry towers + gold orbital trim
-    for (const sx of [-2.2, 2.2]) {
-      body.addBeveledBox(sx, y0 + 2.45, -1.65, 0.72, 4.6, 0.88, 0.08, FM.aureliaWhite);
-      body.addBox(sx, y0 + 2.45, -1.16, 0.22, 3.9, 0.14, FM.aureliaGlow);
-    }
-    body.addBeveledBox(0, y0 + 4.45, -1.65, 5.1, 0.42, 0.72, 0.06, FM.aureliaGold);
-    body.addBox(0, y0 + 3.6, -0.82, 0.44, 0.24, 1.55, FM.aureliaWhite);
+    // Pearl-white & gold aero Mechazilla catch pylon (x: 0, z: -2.35)
+    body.addBeveledBox(0, y0 + 3.55, -2.35, 1.05, 6.8, 0.96, 0.08, FM.aureliaWhite);
+    body.addBox(0, y0 + 3.6, -1.85, 0.28, 6.2, 0.16, FM.aureliaGlow);
+    body.addBeveledBox(0, y0 + 7.05, -2.35, 1.18, 0.36, 1.08, 0.06, FM.aureliaGold);
     for (const cz of [1.2, 2.25]) {
       body.addCylinder(2.35, y0 + 0.88, cz, 0.52, 0.52, 1.25, 10, FM.aureliaPearl);
     }
+
+    const catchCarriage = new MeshBuilder();
+    catchCarriage.addBeveledBox(0, 0, -0.08, 1.38, 0.48, 0.64, 0.05, FM.aureliaNavy);
+    catchCarriage.addBox(0, 0, 0.22, 1.26, 0.18, 0.16, FM.aureliaGold);
+
+    const chopstickL = new MeshBuilder();
+    chopstickL.addBeveledBox(0, 0, 1.1, 0.22, 0.3, 2.25, 0.04, FM.aureliaWhite);
+    chopstickL.addBox(0.08, 0, 1.15, 0.1, 0.16, 2.0, FM.aureliaGold);
+
+    const chopstickR = new MeshBuilder();
+    chopstickR.addBeveledBox(0, 0, 1.1, 0.22, 0.3, 2.25, 0.04, FM.aureliaWhite);
+    chopstickR.addBox(-0.08, 0, 1.15, 0.1, 0.16, 2.0, FM.aureliaGold);
+
     return makeModel(
       'launchpad',
-      { body: makePart(body, [0, 0, 0], null, FM.aureliaWhite) },
+      {
+        body: makePart(body, [0, 0, 0], null, FM.aureliaWhite),
+        catchCarriage: makePart(catchCarriage, [0, LAUNCHPAD_STACK.carriagePivotY, -2.05], null, FM.aureliaNavy),
+        chopstickL: makePart(chopstickL, [-0.58, 0, 0.25], 'catchCarriage', FM.aureliaWhite),
+        chopstickR: makePart(chopstickR, [0.58, 0, 0.25], 'catchCarriage', FM.aureliaWhite),
+      },
       { w: 4, h: 4, faction: 'aurelia' }
     );
   }
@@ -1395,17 +1411,35 @@ function buildRustbornCoreBuilding(id: string): ModelDef<CpuMesh> {
     body.addCylinder(0, y0 + 0.48, 0, 1.48, 1.48, 0.09, 10, M.recess);
     body.addPrism(0, y0 + 0.54, 0, 8, 1.62, 1.68, 0.06, FM.dieselGlow);
     addHazardStrip(body, 0, y0 + 0.5, 2.25, 3.8, 0.07, 0.22, 8, 'x');
-    // Asymmetric scrapyard crane mast & diesel gantry arms
-    body.addBeveledBox(-2.25, y0 + 2.5, -1.75, 0.96, 4.8, 0.96, 0.06, FM.rustPlate);
-    body.addBeveledBox(-1.45, y0 + 4.15, -1.05, 0.34, 0.34, 1.85, 0.04, { ...FM.scrapIron, rot: [0, 0.72, 0] });
-    body.addCylinder(-2.25, y0 + 5.15, -1.75, 0.16, 0.2, 0.65, 6, FM.dieselGlow);
+    // Riveted scrapyard Mechazilla crane mast (x: 0, z: -2.35)
+    body.addBeveledBox(0, y0 + 3.5, -2.35, 1.06, 6.8, 1.02, 0.06, FM.rustPlate);
+    body.addBox(0, y0 + 3.5, -1.82, 0.28, 6.2, 0.14, FM.scrapIron);
+    body.addCylinder(0, y0 + 7.15, -2.35, 0.18, 0.22, 0.65, 6, FM.dieselGlow);
     // Scarred fuel drums
     for (const dx of [2.15, 2.65]) {
       body.addCylinder(dx, y0 + 0.9, -1.8, 0.42, 0.42, 1.38, 8, FM.rustAmber);
     }
+
+    const catchCarriage = new MeshBuilder();
+    catchCarriage.addBeveledBox(0, 0, -0.08, 1.36, 0.52, 0.66, 0.05, FM.rustDark);
+    catchCarriage.addBox(0, 0, 0.22, 1.24, 0.2, 0.18, FM.rustAmber);
+
+    const chopstickL = new MeshBuilder();
+    chopstickL.addBeveledBox(0, 0, 1.1, 0.26, 0.34, 2.25, 0.04, FM.scrapIron);
+    chopstickL.addBox(0.08, 0.04, 1.15, 0.1, 0.18, 2.0, FM.rustAmber);
+
+    const chopstickR = new MeshBuilder();
+    chopstickR.addBeveledBox(0, 0, 1.1, 0.26, 0.34, 2.25, 0.04, FM.scrapIron);
+    chopstickR.addBox(-0.08, 0.04, 1.15, 0.1, 0.18, 2.0, FM.rustAmber);
+
     return makeModel(
       'launchpad',
-      { body: makePart(body, [0, 0, 0], null, FM.rustPlate) },
+      {
+        body: makePart(body, [0, 0, 0], null, FM.rustPlate),
+        catchCarriage: makePart(catchCarriage, [0, LAUNCHPAD_STACK.carriagePivotY, -2.05], null, FM.rustDark),
+        chopstickL: makePart(chopstickL, [-0.58, 0, 0.25], 'catchCarriage', FM.scrapIron),
+        chopstickR: makePart(chopstickR, [0.58, 0, 0.25], 'catchCarriage', FM.scrapIron),
+      },
       { w: 4, h: 4, faction: 'rustborn' }
     );
   }

@@ -1,8 +1,15 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { SIM_DT } from '../src/game/config.js';
-import { MAPGEN_VERSION, generateMap } from '../src/game/mapGen.js';
+import { MAP_CATALOG, SIM_DT } from '../src/game/config.js';
+import { MAPGEN_VERSION, generateMap, resolveMapSeed } from '../src/game/mapGen.js';
+import { TILE_SIZE } from '../src/engine/math.js';
+import { FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
+import { getRememberedTechLandmark } from '../src/game/fogMemory.js';
+import { describeMapObject } from '../src/game/mapObjects.js';
 import { Simulation } from '../src/game/simulation.js';
+import { VersionMismatchError, versionRefusalMessage } from '../src/game/versionRefusal.js';
+import fs from 'node:fs';
+import path from 'node:path';
 import { StorageManager, SAVE_SLOT_IDS, LEGACY_AUTOSAVE_KEY } from '../src/game/storageManager.js';
 import {
   isGzipSupported,
@@ -367,11 +374,11 @@ test('20 Hz .malfreplay recording, gzipped export/import, and 1x/2x/4x PlaybackC
 });
 
 test('MAPGEN_VERSION is stamped on maps/replays and mismatched or unversioned replays are refused with a plain message', async () => {
-  const map = generateMap('rustbasin', 1337);
+  const map = generateMap('rustbasin');
   assert.equal(map.mapgenVersion, MAPGEN_VERSION);
 
   const recorder = new ReplayManager();
-  recorder.startRecording({ mapId: 'rustbasin', seed: 1337, localTeam: 0 });
+  recorder.startRecording({ mapId: 'rustbasin', seed: map.seed, localTeam: 0 });
   const replay = recorder.stopRecording(10);
   assert.equal(replay.mapgenVersion, MAPGEN_VERSION);
   assert.equal(replay.header.mapgenVersion, MAPGEN_VERSION);
@@ -381,12 +388,20 @@ test('MAPGEN_VERSION is stamped on maps/replays and mismatched or unversioned re
   delete unversioned.header.mapgenVersion;
   await assert.rejects(
     () => recorder.importReplayData(JSON.stringify(unversioned)),
-    /map generator version.*unversioned/i,
+    (err) => {
+      assert.equal(
+        err.message,
+        'This replay was recorded on an older version of the game and can no longer be played.'
+      );
+      assert.equal(err.got, undefined, 'version numbers stay on the error for the console');
+      assert.equal(err.expected, MAPGEN_VERSION);
+      return true;
+    },
     'Unversioned replay must be refused with a plain message'
   );
   assert.throws(
     () => new PlaybackController(unversioned),
-    /map generator version.*unversioned/i,
+    /This replay was recorded on an older version of the game/,
     'PlaybackController must refuse unversioned replay with a plain message'
   );
 
@@ -395,24 +410,46 @@ test('MAPGEN_VERSION is stamped on maps/replays and mismatched or unversioned re
   olderVersion.header.mapgenVersion = MAPGEN_VERSION - 1;
   await assert.rejects(
     () => recorder.importReplayData(JSON.stringify(olderVersion)),
-    /map generator version/i,
+    /This replay was recorded on an older version of the game and can no longer be played\./,
     'Mismatched replay version must be refused with a plain message'
   );
 });
 
+test('Version refusals share one plain wording, and an incompatible autosave is announced once', () => {
+  assert.equal(
+    versionRefusalMessage('autosave', 1, 2),
+    'Your saved match was made on an older version of the game and could not be resumed.'
+  );
+  assert.equal(
+    versionRefusalMessage('lobbyHost'),
+    'The host is running a different version of the game. Reload to update.'
+  );
+  const err = new VersionMismatchError('save', 1, 2);
+  assert.doesNotMatch(err.message, /\d/, 'The player message carries no version numbers');
+  assert.match(err.detail, /map generator version 1, expected 2/, 'The console detail keeps the numbers');
+
+  // main.ts drops an incompatible autosave and shows the notice once, after the boot banner is set.
+  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  assert.match(mainSrc, /if \(!pendingAutosaveRefusal \|\| autosaveRefusalShown\) return;/);
+  assert.match(mainSrc, /dialogs\.setAutosaveInfo\?\.\(bootAutosave\);\s*notifyAutosaveRefused\(\);/);
+  assert.match(mainSrc, /dialogsRef\?\.setAutosaveNotice\?\.\(message\);/);
+});
+
 test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve substation, watch_post, fortified_ruin, sealed cryo leaks, crossing kinds, collapsed tunnels, worldGraph state, and sceneRules', async () => {
   // 1. Save/restore round-trip on orbital_graveyard (has substation, watch_post, fortified_ruin, cryoLeaks, causeway, tunnels)
-  const simA = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  const simA = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   const subs = simA.worldMechanics.techLandmarks.filter((l) => l.type === 'substation');
   const wps = simA.worldMechanics.techLandmarks.filter((l) => l.type === 'watch_post');
   const ruins = simA.worldMechanics.garrisons.filter((g) => g.type === 'fortified_ruin');
   const tunnels = simA.worldMechanics.collapsibleChokes.filter((c) => c.kind === 'tunnel');
-  const causeways = simA.worldMechanics.bridges.filter((b) => b.kind === 'causeway');
+  // Since the Phase 1 span rule, the short spans here are built as bridges; causeway kind parity is
+  // checked on shattered_causeway in the net snapshot test. Any span works for the round trip.
+  const causeways = simA.worldMechanics.bridges.filter((b) => b.kind === 'causeway' || b.kind === 'bridge');
   assert.ok(subs.length >= 2, 'Expected multiple substations with unique IDs');
   assert.ok(wps.length >= 2, 'Expected multiple watch_posts with unique IDs');
   assert.ok(ruins.length >= 1, 'Expected fortified_ruin garrison');
   assert.ok(tunnels.length >= 1, 'Expected tunnel choke');
-  assert.ok(causeways.length >= 1, 'Expected causeway crossing');
+  assert.ok(causeways.length >= 1, 'Expected a bridge or causeway span');
   assert.equal(new Set(subs.map((s) => s.id)).size, subs.length, 'Substation IDs must be unique');
   assert.equal(new Set(wps.map((w) => w.id)).size, wps.length, 'Watch Post IDs must be unique');
 
@@ -482,7 +519,7 @@ test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve sub
   assert.equal(simA.worldMechanics.collapseChoke(tunnel.id), true);
 
   const saved = simA.serializeState();
-  const simB = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  const simB = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   simB.worldMechanics.bridges.push({
     ...simA.worldMechanics.bridges.find((b) => b.id === 'viaduct_test'),
     state: 'intact',
@@ -527,7 +564,7 @@ test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve sub
   const causewayB = simB.worldMechanics.bridges.find((b) => b.id === causeway.id);
   const viaductB = simB.worldMechanics.bridges.find((b) => b.id === 'viaduct_test');
   const tunnelB = simB.worldMechanics.collapsibleChokes.find((c) => c.id === tunnel.id);
-  assert.equal(causewayB?.kind, 'causeway');
+  assert.equal(causewayB?.kind, causeway.kind);
   assert.equal(causewayB?.state, 'destroyed');
   assert.equal(viaductB?.kind, 'viaduct');
   assert.equal(viaductB?.state, 'destroyed');
@@ -564,18 +601,16 @@ test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve sub
   // Verify sceneRules: false round-trip via save/restore and .malfreplay PlaybackController
   const simOff = new Simulation({
     mapId: 'orbital_graveyard',
-    seed: 1337,
     enableAI: false,
     mutators: { sceneRules: false },
   });
   const savedOff = simOff.serializeState();
-  const simOffRestored = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false });
+  const simOffRestored = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   assert.equal(simOffRestored.restoreState(savedOff), true);
   assert.equal(simOffRestored.mutators.sceneRules, false);
 
   const matchOptsReplay = {
     mapId: 'orbital_graveyard',
-    seed: 1337,
     enableAI: false,
     mutators: { sceneRules: false },
   };
@@ -608,4 +643,62 @@ test('Phase 2b (#63): serializeState/restoreState and ReplayManager preserve sub
     'Substation stays inert during sceneRules=false replay'
   );
   assert.equal(simPlayRep.worldMechanics.getTeamPowerBonus(0), simLiveRep.worldMechanics.getTeamPowerBonus(0));
+});
+
+// #59: restore loads chokes before bridges and re-blocks every closed crossing last, so a save with
+// every span destroyed and every choke and tunnel collapsed loads with the same walk grid, on every preset.
+test('Phase 2b (#59): a save with every bridge destroyed and every choke collapsed restores the same walk grid on every preset', () => {
+  for (const { id: mapId } of MAP_CATALOG.filter((m) => m.id !== 'procedural')) {
+    const seed = resolveMapSeed(mapId);
+    const simA = new Simulation({ mapId, seed, enableAI: false });
+    const wm = simA.worldMechanics;
+    for (const b of wm.bridges) wm.destroyBridge(b.id);
+    for (const c of wm.collapsibleChokes) wm.collapseChoke(c.id);
+    const walkA = new Uint8Array(simA.map.walkGrid);
+    const simB = new Simulation({ mapId, seed, enableAI: false });
+    assert.equal(simB.restoreState(simA.serializeState()), true, `${mapId}: restore`);
+    assert.deepEqual(new Uint8Array(simB.map.walkGrid), walkA, `${mapId}: restored walk grid matches the saved one`);
+    assert.deepEqual(
+      simB.map.worldGraph.links.map((l) => l.state),
+      simA.map.worldGraph.links.map((l) => l.state),
+      `${mapId}: restored link states match`
+    );
+  }
+});
+
+// #61: what a team last saw under fog is saved with the match. A landmark captured in sight, then
+// lost out of sight, still shows its last-seen owner after a load.
+test('Phase 2b (#61): fog memory survives save and load, and an object never seen shows its generated state', () => {
+  const simA = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
+  const lm = simA.worldMechanics.techLandmarks.find((l) => l.type === 'substation');
+  const other = simA.worldMechanics.techLandmarks.find((l) => l !== lm && l.type === 'watch_post');
+  assert.ok(lm && other);
+  const fog = simA.getTeamFog(0).grid;
+  const size = Math.round(Math.sqrt(fog.length));
+  const tileOf = (o) => Math.floor(o.z / TILE_SIZE) * size + Math.floor(o.x / TILE_SIZE);
+
+  // Seen while team 1 holds it.
+  fog.fill(FOG_EXPLORED);
+  fog[tileOf(lm)] = FOG_VISIBLE;
+  lm.owner = 1;
+  assert.equal(getRememberedTechLandmark(simA, lm, 0).owner, 1);
+  // Lost to team 0 out of sight: the memory keeps team 1.
+  fog[tileOf(lm)] = FOG_EXPLORED;
+  lm.owner = 0;
+  assert.equal(getRememberedTechLandmark(simA, lm, 0).owner, 1, 'out of sight: last-seen owner');
+  // Captured out of sight and never seen: the generated state (unowned), not the live owner.
+  other.owner = 1;
+  assert.equal(getRememberedTechLandmark(simA, other, 0).owner, -1, 'never seen: generated state');
+
+  const simB = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
+  assert.equal(simB.restoreState(simA.serializeState()), true);
+  const lmB = simB.worldMechanics.techLandmarks.find((l) => l.id === lm.id);
+  const otherB = simB.worldMechanics.techLandmarks.find((l) => l.id === other.id);
+  assert.equal(lmB.owner, 0, 'live owner restored');
+  assert.notEqual(simB.getTeamFog(0).grid[tileOf(lmB)], FOG_VISIBLE, 'the landmark is out of sight after load');
+  assert.equal(getRememberedTechLandmark(simB, lmB, 0).owner, 1, 'after load: last-seen owner');
+  assert.equal(getRememberedTechLandmark(simB, otherB, 0).owner, -1, 'after load: never seen stays unowned');
+  const card = describeMapObject(simB, { kind: 'tech_landmark', id: lmB.id }, 0);
+  assert.match(card.subtitle, /LANDMARK · /, 'inspector shows the last-seen owner, not CLAIMABLE');
+  assert.notEqual(card.subtitle, 'TECH LANDMARK · CLAIMABLE');
 });

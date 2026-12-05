@@ -1053,6 +1053,8 @@ export class MusicEngine {
   sustainedCombatSec: number;
   calmSec: number;
   private _discoveredStingers: Set<string>;
+  /** False until the first discovery check of a match has recorded what the fog already shows. */
+  private _discoverySeeded: boolean;
   private _stingerEl: HTMLAudioElement | null;
   private _shuffleBag: string[];
   private _allTracksBag: string[];
@@ -1104,6 +1106,7 @@ export class MusicEngine {
     this.sustainedCombatSec = 0;
     this.calmSec = 0;
     this._discoveredStingers = new Set();
+    this._discoverySeeded = false;
     this._stingerEl = null;
 
     this._shuffleBag = [];
@@ -1363,21 +1366,7 @@ export class MusicEngine {
     const eligibleIds = (moodAvail.length > 0 ? moodAvail : allAvail).map((t) => t.id);
     const eligibleSet = new Set(eligibleIds);
 
-    const themeSlot = mode !== 'menu' && this.themeMusic ? THEME_MUSIC_PACKS[this.themeMusic] : undefined;
     const preferredIds: string[] = [];
-    if (themeSlot) {
-      const themeCandidates =
-        mode === 'battle'
-          ? [themeSlot.battle]
-          : mode === 'beatless'
-            ? [themeSlot.beatless]
-            : [themeSlot.ambient, themeSlot.beatless];
-      for (const id of themeCandidates) {
-        if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
-          preferredIds.push(id);
-        }
-      }
-    }
     if (mapSlot) {
       const candidates =
         mode === 'battle'
@@ -1386,6 +1375,22 @@ export class MusicEngine {
             ? [mapSlot.beatless]
             : [mapSlot.ambient, mapSlot.beatless];
       for (const id of candidates) {
+        if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
+          preferredIds.push(id);
+        }
+      }
+    }
+    // The map's own slots lead (#35); its theme pack's tracks follow in the same pool, and lead on a
+    // procedural map, which has no slots of its own (#92).
+    const themeSlot = mode !== 'menu' && this.themeMusic ? THEME_MUSIC_PACKS[this.themeMusic] : undefined;
+    if (themeSlot) {
+      const themeCandidates =
+        mode === 'battle'
+          ? [themeSlot.battle]
+          : mode === 'beatless'
+            ? [themeSlot.beatless]
+            : [themeSlot.ambient, themeSlot.beatless];
+      for (const id of themeCandidates) {
         if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
           preferredIds.push(id);
         }
@@ -1583,6 +1588,7 @@ export class MusicEngine {
     }
     if (isMatchStart) {
       this._discoveredStingers.clear();
+      this._discoverySeeded = false;
     }
 
     if (mode === 'menu' || mode === 'ambient') {
@@ -2041,8 +2047,10 @@ export class MusicEngine {
   }
 
   /**
-   * Read-only landmark discovery check (#92): plays a one-shot discovery stinger the first time
-   * a Tier-1 / landmark scene site's tile is explored in `fogGrid`. Never mutates `sim`.
+   * Read-only landmark discovery check (#92). A discovery cue plays once per kind: the first time a
+   * tier-1 landmark of that kind is explored. The first check of a match records every landmark the
+   * fog already shows (the starting view, or the explored fog of a loaded save) without playing
+   * anything. Reads the local fog through `isExplored`; never mutates `sim`.
    */
   checkLandmarkDiscovery(
     sim: {
@@ -2052,36 +2060,29 @@ export class MusicEngine {
         sceneSites?: ReadonlyArray<{ id?: string; kitId?: string; tx?: number; tz?: number }>;
       } | null;
       fog?: {
-        grid?: ArrayLike<number>;
-        grids?: ReadonlyArray<ArrayLike<number>>;
         isExplored?: (tx: number, tz: number) => boolean;
       } | null;
-    } | null,
-    localTeam = 0
+    } | null
   ): string | null {
-    if (!sim?.map?.sceneSites || !sim.fog) return null;
+    if (!sim?.map?.sceneSites || !sim.fog || typeof sim.fog.isExplored !== 'function') return null;
     if ((sim.tick ?? 0) < 4) return null;
-    const fogGrid = sim.fog.grids?.[localTeam] ?? sim.fog.grid;
-    const isExploredFn = typeof sim.fog.isExplored === 'function' ? sim.fog.isExplored.bind(sim.fog) : null;
+    const fog = sim.fog as { isExplored: (tx: number, tz: number) => boolean };
     const size = sim.map.size || 192;
-    if (!fogGrid && !isExploredFn) return null;
+    const seeding = !this._discoverySeeded;
+    this._discoverySeeded = true;
 
     for (let i = 0; i < sim.map.sceneSites.length; i++) {
       const site = sim.map.sceneSites[i];
       if (!site || !site.kitId) continue;
       const spec = resolveDiscoveryStinger(site.kitId);
-      if (!spec) continue;
-      const stingerKey = `${spec.id}:${site.id || `${site.tx}_${site.tz}`}`;
-      if (this._discoveredStingers.has(spec.id) || this._discoveredStingers.has(stingerKey)) continue;
+      if (!spec || this._discoveredStingers.has(spec.id)) continue;
       const tx = Math.max(0, Math.min(size - 1, Math.round(site.tx ?? 0)));
       const tz = Math.max(0, Math.min(size - 1, Math.round(site.tz ?? 0)));
-      const explored = isExploredFn ? isExploredFn(tx, tz) : ((fogGrid?.[tz * size + tx] ?? 0) & 1) !== 0;
-      if (explored) {
-        this._discoveredStingers.add(spec.id);
-        this._discoveredStingers.add(stingerKey);
-        this.playDiscoveryStinger(spec.id);
-        return spec.id;
-      }
+      if (!fog.isExplored(tx, tz)) continue;
+      this._discoveredStingers.add(spec.id);
+      if (seeding) continue;
+      this.playDiscoveryStinger(spec.id);
+      return spec.id;
     }
     return null;
   }

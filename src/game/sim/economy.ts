@@ -17,10 +17,13 @@ import {
   BUILDINGS,
   UNITS,
   RESEARCH,
+  POWERS,
   YARD_TIERS,
+  getDefName,
 } from '../config.js';
 import type { FactionDef } from '../types.js';
 import type {
+  AlertPingOptions,
   SimAlertPing,
   SimBuildingState,
   SimBusAudioEvent,
@@ -409,7 +412,8 @@ export const economyMethods = {
     }
     const lt = this.localTeam ?? 0;
     if (added < wanted && team === lt) {
-      this.pushAlert('storage', 'Silos needed! Credit storage full.', worldX || 0, worldZ || 0, team);
+      const siloName = getDefName(BUILDINGS.silo, this._getTeamFactionId(team)) || 'Silos';
+      this.pushAlert('storage', `${siloName}s needed! Credit storage full.`, worldX || 0, worldZ || 0, team);
     }
     if (this._simInitialized && team === lt && ts.credits >= ts.storageCap) {
       if (this.time - (this._announceCooldowns.silos_full ?? -999) >= 30.0) {
@@ -447,7 +451,8 @@ export const economyMethods = {
       this.time - (ts._alloyAlertCooldown ?? -999) >= 20
     ) {
       ts._alloyAlertCooldown = this.time;
-      this.pushAlert('alloy_storage', 'Alloy Vaults needed! Alloy storage full.', 0, 0, team);
+      const alloySiloName = getDefName(BUILDINGS.alloysilo, this._getTeamFactionId(team)) || 'Alloy Vaults';
+      this.pushAlert('alloy_storage', `${alloySiloName} needed! Alloy storage full.`, 0, 0, team);
     }
     return added;
   },
@@ -655,11 +660,14 @@ export const economyMethods = {
     z: number,
     label: string,
     cue: string | null = null,
-    duration = 5.5
+    duration = 5.5,
+    opts: AlertPingOptions = {}
   ): SimAlertPing | null {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    const voiced = opts.voiced !== false;
     const now = this.time;
     const dedupRadius = kind === 'enemy' ? 24 : 20;
+    const isRelicMilestone = cue === 'relic_secured' || cue === 'enemy_relic_socketed' || cue === 'relic_stolen';
     const dedupCooldown =
       kind === 'enemy'
         ? 14.0
@@ -671,7 +679,9 @@ export const economyMethods = {
               ? 16.0
               : kind === 'superweapon'
                 ? 10.0
-                : 5.0;
+                : kind === 'relic' && !isRelicMilestone
+                  ? 12.0
+                  : 5.0;
 
     // Prune stale history records (> 45s old)
     for (let i = this._alertPingRecords.length - 1; i >= 0; i--) {
@@ -680,14 +690,18 @@ export const economyMethods = {
       }
     }
 
-    // Deduplicate same kind within spatial+temporal window, and suppress unit_attack near recent base attack
-    for (let i = 0; i < this._alertPingRecords.length; i++) {
+    // Deduplicate same kind within spatial+temporal window, suppress unit_attack near recent base attack,
+    // and suppress enemy_detected pings inside active combat zones
+    for (let i = 0; !opts.bypassDedup && i < this._alertPingRecords.length; i++) {
       const r = this._alertPingRecords[i];
       const d = Math.hypot(r.x - x, r.z - z);
       if (r.kind === kind && d <= dedupRadius && now - r.time < dedupCooldown) {
         return null;
       }
       if (kind === 'unit_attack' && r.kind === 'attack' && d <= 16.0 && now - r.time < 12.0) {
+        return null;
+      }
+      if (kind === 'enemy' && (r.kind === 'attack' || r.kind === 'unit_attack') && d <= 24.0 && now - r.time < 20.0) {
         return null;
       }
     }
@@ -714,7 +728,10 @@ export const economyMethods = {
 
     if (cue) {
       this._announceCooldowns[cue] = now;
-      this._emitAudioEvent({
+      // The event always carries its cue so the radar ping, toast, combat music and banter
+      // still fire. voiced: false asks the consumer to skip only the spoken line;
+      // voiceForTeam lets it voice the line anyway for that team and its allies.
+      const ev: SimBusAudioEvent = {
         kind: 'announce',
         cue,
         pingKind: kind,
@@ -722,7 +739,10 @@ export const economyMethods = {
         wx: x,
         wz: z,
         label: ping.label,
-      });
+      };
+      if (!voiced) ev.voiced = false;
+      if (typeof opts.voiceForTeam === 'number') ev.voiceForTeam = opts.voiceForTeam;
+      this._emitAudioEvent(ev);
     }
     return ping;
   },
@@ -782,7 +802,8 @@ export const economyMethods = {
     const swReady = Boolean(sw && !ts.lowPower && (ts.powerCooldowns?.catalyst_strike || 0) <= 0);
     if (swReady && !this._prevLocalSuperweaponReady && sw) {
       this._prevLocalSuperweaponReady = true;
-      this.pushAlertPing('superweapon', sw.x, sw.z, 'CATALYST STRIKE READY', 'superweapon_ready');
+      const catName = getDefName(POWERS.catalyst_strike, this._getTeamFactionId(lt)).toUpperCase();
+      this.pushAlertPing('superweapon', sw.x, sw.z, `${catName} READY`, 'superweapon_ready');
     } else if (!swReady) {
       this._prevLocalSuperweaponReady = false;
     }

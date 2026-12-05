@@ -1,7 +1,14 @@
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { computeBuildShortfall, updatePerfGovernorPill } from '../src/ui/hud.js';
+import {
+  MANUAL_HOTKEYS,
+  filterManualHotkeys,
+  computeDebriefStats,
+  createTwoStepSurrenderController,
+} from '../src/ui/dialogs.js';
 import { TILE_SIZE } from '../src/engine/math.js';
 import {
   SIM_DT,
@@ -14,7 +21,19 @@ import {
   getDefName,
   getDefShort,
   getDefDesc,
+  PLAYABLE_FACTIONS,
+  getFactionCallsign,
+  getYardTierName,
+  getVetRankName,
+  getDirectiveText,
+  getUiTabLabel,
+  getUiCategoryLabel,
+  getTechTreeEraHeaders,
 } from '../src/game/config.js';
+import { DIRECTIVES, DOCTRINES } from '../src/game/strategySystem.js';
+import { FACTION_LORE } from '../src/game/factionLore.js';
+import { FACTION_HOLO_PROFILES } from '../src/ui/holoComms.js';
+import { FACTION_AI_PERSONAS } from '../src/ai/localAi.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { SOUNDTRACK_CATALOG, MusicEngine, THEME_MUSIC_PACKS, DISCOVERY_STINGERS } from '../src/engine/music.js';
 import { VOICE_CUES } from '../src/engine/audio.js';
@@ -58,7 +77,9 @@ import { ExpansionHud, collectOwnedAnchors } from '../src/ui/expansionHud.js';
 import { Simulation } from '../src/game/simulation.js';
 import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
 import { SIGNAGE_POSTERS, HtmlSignageAtlas, extractSignageStateFromSim } from '../src/engine/htmlSignageAtlas.js';
-import { assertAllFinite } from './helpers.js';
+import { LAUNCHPAD_STACK } from '../src/game/launchpadStack.js';
+import { VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
+import { assertAllFinite, mp3DurationSeconds } from './helpers.js';
 
 // 30 (Test #32). 75-Track OST Catalog (67 base + 8 Phase 4 Suno Theme Packs), 8 Discovery Stingers & Audio Asset Integrity
 test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 cataclysm), all 5 factions & 21 maps + theme packs mapped, and all 75 MP3s + 8 discovery stingers exist on disk', async () => {
@@ -103,8 +124,11 @@ test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 catacl
   for (const stinger of DISCOVERY_STINGERS) {
     const abs = path.join(rootDir, stinger.url.replace(/^\.\//, ''));
     assert.ok(fs.existsSync(abs), `Discovery stinger MP3 must exist on disk: ${stinger.url}`);
-    const stat = fs.statSync(abs);
-    assert.ok(stat.size > 50_000, `Discovery stinger ${stinger.url} must be > 50 KB (got ${stat.size} bytes)`);
+    const seconds = mp3DurationSeconds(fs.readFileSync(abs));
+    assert.ok(
+      seconds >= 1.5 && seconds <= 2.5,
+      `Discovery stinger ${stinger.url} must be a two-second cue (got ${seconds.toFixed(2)} s)`
+    );
   }
   const prevAudio = globalThis.Audio;
   globalThis.Audio = class MockStingerAudio {
@@ -135,17 +159,20 @@ test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 catacl
     });
     assert.equal(
       testMusic.getState().trackId,
-      'theme-blackout-neon-protocol',
-      'Theme-pack track should be prioritized first'
+      SOUNDTRACK_CATALOG.maps.blackout_megaplex.ambient,
+      "The map's own ambient slot plays first; its theme pack follows in the pool"
     );
+    const explored = new Set();
     const mockSim = {
       tick: 40,
       map: { size: 64, sceneSites: [{ id: 's1', kitId: 'waterfront_cargo_harbor', tx: 10, tz: 10 }] },
-      fog: { grids: [new Uint8Array(64 * 64).fill(1)] },
+      fog: { isExplored: (tx, tz) => explored.has(tz * 64 + tx) },
     };
-    assert.equal(testMusic.checkLandmarkDiscovery(mockSim, 0), 'cargo-harbor');
+    assert.equal(testMusic.checkLandmarkDiscovery(mockSim), null, 'Nothing explored yet');
+    explored.add(10 * 64 + 10);
+    assert.equal(testMusic.checkLandmarkDiscovery(mockSim), 'cargo-harbor');
     assert.equal(
-      testMusic.checkLandmarkDiscovery(mockSim, 0),
+      testMusic.checkLandmarkDiscovery(mockSim),
       null,
       'Discovery stinger should play at most once per match'
     );
@@ -289,7 +316,60 @@ test('135 faction buildings (27x5), 90 non-humanoid faction units (18x5), and de
     assert.ok(vertSigs.size >= 2, `Building ${bType} must have distinct faction geometry across factions`);
   }
   assert.equal(bldCount, 135, 'All 135 faction buildings validated');
-  assert.ok(lib.ambient?.orbital_rocket?.parts?.body, 'Ambient orbital_rocket mesh must exist');
+  assert.ok(lib.ambient?.orbital_booster?.parts?.body, 'Ambient orbital_booster mesh must exist');
+  assert.ok(lib.ambient?.orbital_starship?.parts?.body, 'Ambient orbital_starship mesh must exist');
+  assert.ok(countModelVerts(lib.ambient.orbital_booster) > 0, 'orbital_booster must have positive vertex count');
+  assert.ok(countModelVerts(lib.ambient.orbital_starship) > 0, 'orbital_starship must have positive vertex count');
+  for (const f of factions) {
+    const padModel = getBuildingModel(lib, 'launchpad', f);
+    assert.ok(padModel?.parts?.body, `${f}/launchpad must have body part`);
+    assert.ok(padModel?.parts?.catchCarriage, `${f}/launchpad must have articulated catchCarriage part`);
+    assert.equal(
+      padModel?.parts?.chopstickL?.parent,
+      'catchCarriage',
+      `${f}/launchpad chopstickL must parent to catchCarriage`
+    );
+    assert.equal(
+      padModel?.parts?.chopstickR?.parent,
+      'catchCarriage',
+      `${f}/launchpad chopstickR must parent to catchCarriage`
+    );
+    // The sim places the arms through this pivot: it must be the shared one for every faction
+    assert.equal(
+      padModel.parts.catchCarriage.pivot[1],
+      LAUNCHPAD_STACK.carriagePivotY,
+      `${f}/launchpad carriage pivot must sit at LAUNCHPAD_STACK.carriagePivotY`
+    );
+    assert.equal(padModel.parts.chopstickL.pivot[1], 0, `${f}/launchpad arms must hang at the carriage pivot height`);
+  }
+  // Stage heights and catch pins the sim flies and catches by
+  const meshYRange = (model) => {
+    const v = model.parts.body.mesh.vertices;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < v.length; i += VERTEX_STRIDE) {
+      minY = Math.min(minY, v[i + 1]);
+      maxY = Math.max(maxY, v[i + 1]);
+    }
+    return [minY, maxY];
+  };
+  const [boosterMin, boosterMax] = meshYRange(lib.ambient.orbital_booster);
+  assert.ok(Math.abs(boosterMin) < 0.02 && Math.abs(boosterMax - LAUNCHPAD_STACK.boosterHeight) < 0.02);
+  const [shipMin, shipMax] = meshYRange(lib.ambient.orbital_starship);
+  assert.ok(Math.abs(shipMin) < 0.02 && Math.abs(shipMax - LAUNCHPAD_STACK.shipHeight) < 0.02);
+  // Catch pins stick out past the hull on both sides at the pin height the arms close on
+  const pinVerts = (model, pinY, side) => {
+    const v = model.parts.body.mesh.vertices;
+    let n = 0;
+    for (let i = 0; i < v.length; i += VERTEX_STRIDE) {
+      if (Math.sign(v[i]) === side && Math.abs(v[i]) >= 0.58 && Math.abs(v[i + 1] - pinY) <= 0.07) n++;
+    }
+    return n;
+  };
+  for (const side of [-1, 1]) {
+    assert.ok(pinVerts(lib.ambient.orbital_booster, LAUNCHPAD_STACK.boosterPinY, side) > 0, 'Booster catch pins');
+    assert.ok(pinVerts(lib.ambient.orbital_starship, LAUNCHPAD_STACK.shipPinY, side) > 0, 'Starship catch pins');
+  }
   assert.ok(lib.expansion?.maglev_car?.parts?.body, 'Expansion maglev_car mesh must exist');
 
   let unitCount = 0;
@@ -333,28 +413,36 @@ test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and
   );
   assert.ok(sim.getLatestAlertPing(), 'getLatestAlertPing() must return latest alert');
 
-  // Building damage -> under_attack ping + announce event
+  // Yard damage -> attack ping and announce event kept, but not voiced (yard_under_attack owns Yard speech)
   sim.damageBuilding(yard, 40);
-  const evs2 = sim.drainAudioEvents();
+  const evsYard = sim.drainAudioEvents();
   assert.ok(
     sim.alertPings.some((p) => p.kind === 'attack'),
-    'Base damage must push attack radar alert ping'
+    'Yard damage must push attack radar alert ping'
   );
-  assert.ok(
-    evs2.some((e) => e.kind === 'announce' && e.cue === 'under_attack'),
-    'Must emit under_attack voice cue'
-  );
+  const yardAnnounce = evsYard.find((e) => e.kind === 'announce' && e.cue === 'under_attack');
+  assert.ok(yardAnnounce, 'Yard damage keeps the under_attack event for its ping sound, toast and combat music');
+  assert.equal(yardAnnounce.pingKind, 'attack');
+  assert.equal(yardAnnounce.voiced, false, 'Yard damage must not voice the generic under_attack line');
 
   // Low power -> low_power announce
   const sw = sim.map.spawns[0];
   sim.placeBuilding(0, 'factory', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
+  const techBld = sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
   sim.step(SIM_DT);
   const evs3 = sim.drainAudioEvents();
   assert.ok(
     evs3.some((e) => e.kind === 'announce' && e.cue === 'low_power'),
     'Power deficit must emit low_power voice cue'
   );
+
+  // Non-yard building damage -> attack ping + under_attack announce event (far enough from previous attack ping)
+  sim.time += 16;
+  sim.damageBuilding(techBld, 40);
+  const evs2 = sim.drainAudioEvents();
+  const bldAnnounce = evs2.find((e) => e.kind === 'announce' && e.cue === 'under_attack');
+  assert.ok(bldAnnounce, 'Non-yard building damage must emit under_attack voice cue');
+  assert.notEqual(bldAnnounce.voiced, false, 'Non-yard building damage is voiced');
 
   // Silos full -> silos_full announce
   sim.teams[0].credits = sim.teams[0].storageCap;
@@ -365,20 +453,21 @@ test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and
     'Full storage must emit silos_full voice cue'
   );
 
-  // Enemy picking up relic emits enemy_relic announce cue + SFX
-  const relicSim = new Simulation(generateMap('relic_spire', 42), { enableAI: false });
+  // Enemy picking up a Singularity Core emits the enemy_relic announce cue
+  const relicSim = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   relicSim.drainAudioEvents();
-  const relic = relicSim.worldMechanics?.relics?.find((r) => r.state === 'ground');
-  if (relic) {
-    const eUnit = relicSim.spawnUnit(1, 'scout', relic.x, relic.z);
-    relicSim._tryPickupRelic?.(eUnit, relic);
-    relicSim.update(SIM_DT);
-    const rev = relicSim.drainAudioEvents();
-    assert.ok(
-      rev.some((e) => e.kind === 'announce' && (e.cue === 'enemy_relic' || e.cue === 'relic_picked_up')),
-      'Enemy picking up relic must emit enemy_relic announce cue'
-    );
-  }
+  const relic = relicSim.relics.relics[0];
+  assert.ok(relic, 'orbital_graveyard must spawn a Singularity Core');
+  relic.cooldown = 0;
+  const eUnit = relicSim.spawnUnit(1, 'engineer', relic.x, relic.z);
+  eUnit.x = relic.x;
+  eUnit.z = relic.z;
+  assert.ok(relicSim.relics.tryPickup(eUnit, relic.id), 'enemy engineer must pick up the core');
+  const rev = relicSim.drainAudioEvents();
+  assert.ok(
+    rev.some((e) => e.kind === 'announce' && e.cue === 'enemy_relic' && e.voiced !== false),
+    'Enemy picking up relic must emit a voiced enemy_relic announce cue'
+  );
 
   // Verify all 190 ElevenLabs faction voice MP3s (32 cues x 5 factions + 6 _v2 takes x 5 factions) exist on disk (> 10 KB)
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -574,8 +663,11 @@ test('Ironbloom Syndicate Cybertruck naming helpers and 3D origami mesh validati
   assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
   assert.equal(getDefShort(UNITS.scout, 'ironbloom'), 'CYBERTRUCK');
   assert.ok(getDefDesc(UNITS.scout, 'ironbloom').toLowerCase().includes('stainless-steel wedge'));
-  assert.equal(getDefName(UNITS.scout, 'glassbone'), 'Recon Buggy');
-  assert.equal(getDefName(UNITS.scout, 'chitin'), 'Recon Buggy');
+  assert.equal(getDefName(UNITS.scout, 'cyberpunk-invalid-fallback'), 'Recon Buggy');
+  assert.equal(getDefName(UNITS.scout, 'glassbone'), 'Refractor Delta-Bike');
+  assert.equal(getDefName(UNITS.scout, 'chitin'), 'Locust Skimmer');
+  assert.equal(getDefName(UNITS.scout, 'aurelia'), 'Outrider Coupe');
+  assert.equal(getDefName(UNITS.scout, 'rustborn'), 'Dune-Ripper Technical');
 
   const lib = buildCpuModels();
   const ibScout = getUnitModel(lib, 'scout', 'ironbloom');
@@ -1061,8 +1153,8 @@ test('Entity Stats Inspector: descriptions, live boosted stats & modifier badges
     'Optics Tank range must show buff state'
   );
   assert.ok(
-    boostedInfo.buffs.some((m) => m.label.includes('Voltaic') || m.label.includes('Sat-Link')),
-    'Tank buffs list active research'
+    boostedInfo.buffs.some((m) => m.label.includes('Depleted-Slag Shells') || m.label.includes('STARLINK FC')),
+    'Tank buffs list active faction-themed research'
   );
 
   // Upgraded T3 wall armor DR buff + multi-selection summary
@@ -1647,7 +1739,7 @@ test('HUD hover cards pass pointer events through, sunbeams gate on weather/nigh
   assert.ok(html.includes('id="virtual-cursor-overlay"') && html.includes('z-index:10000'));
   assert.match(expCss, /\.cataclysm-cinematic-overlay\s*\{[\s\S]*pointer-events:\s*none;/);
   assert.match(tokensCss, /body\.rts-fullscreen-cursor\s*,/);
-  assert.match(holoCss, /#holo-comms-panel[\s\S]*right:\s*292px;[\s\S]*bottom:\s*14px;/);
+  assert.match(holoCss, /#holo-comms-panel[\s\S]*right:\s*354px;[\s\S]*bottom:\s*108px;/);
 
   const sim = new Simulation({ mapId: 'blackout_megaplex', difficulty: 'medium', enableAI: false, seed: 2026 });
   sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
@@ -1975,76 +2067,97 @@ test('CommonLighting UBO uploads once per frame and entity G-buffer, shadow, and
   assert.equal(blendEnabled, false, '_drawUnitZoomOutlines must disable BLEND on exit');
 });
 
-test('SignagePass mounts sq_hazard (slot 10) and bldg_power (slot 22) on explored tiles within 1024 quad cap', async () => {
+test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (slot 22) on explored tiles within 1024 quad cap', async () => {
   const { getAtlasSlotUv, SIGNAGE_SLOTS_BY_KIND } = await import('../src/engine/htmlSignageAtlas.js');
-  const { PROP_SIGNAGE_MOUNTS, collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
+  const { PROP_SIGNAGE_MOUNTS, HAZARD_SIGN_RADIUS_TILES, collectVisibleSignageQuads, resolvePropSignageMounts } =
+    await import('../src/engine/render/signagePass.js');
 
   assert.deepEqual(SIGNAGE_SLOTS_BY_KIND.hazard, [10]);
   assert.deepEqual(SIGNAGE_SLOTS_BY_KIND.power, [22]);
 
-  for (const propType of [
+  const HAZARD_TYPES = [
     'jerseyBarrierRun',
     'checkpointBarricade',
     'concreteRetainingWall',
     'pipelineJunctionValve',
     'pipelineSegmentRun',
-  ]) {
+  ];
+  for (const propType of HAZARD_TYPES) {
     assert.ok(
       PROP_SIGNAGE_MOUNTS[propType]?.some((m) => m.slotType === 'hazard'),
       `${propType} must mount sq_hazard (slotType='hazard')`
     );
   }
-  for (const propType of ['substationRelayTower', 'plasmaSubstation', 'utilityPowerPylon']) {
+  for (const propType of ['substationRelayTower', 'plasmaSubstation']) {
     assert.ok(
       PROP_SIGNAGE_MOUNTS[propType]?.some((m) => m.slotType === 'power'),
       `${propType} must mount bldg_power (slotType='power')`
     );
   }
+  assert.equal(PROP_SIGNAGE_MOUNTS.utilityPowerPylon, undefined, 'pylon carries no bldg_power plate');
 
   const hazardUv = getAtlasSlotUv(10);
   const powerUv = getAtlasSlotUv(22);
   const uvMatches = (a, b) => a.every((v, idx) => Math.abs(v - b[idx]) < 1e-6);
+  const hazardRadius = HAZARD_SIGN_RADIUS_TILES * TILE_SIZE;
 
-  const sim = new Simulation({ mapId: 'blackout_megaplex', seed: 1337, enableAI: false });
-  const hazardProp = sim.map.props.find((p) => p.type === 'jerseyBarrierRun' || p.type === 'concreteRetainingWall');
-  const powerProp = sim.map.props.find((p) => p.type === 'substationRelayTower' || p.type === 'plasmaSubstation');
-  assert.ok(hazardProp, 'Match must contain at least one hazard-framing prop');
-  assert.ok(powerProp, 'Match must contain at least one substation/transformer prop');
+  const sim = new Simulation({ mapId: 'blackout_megaplex', enableAI: false });
+  const anchors = [...sim.hazards.geoVents, ...sim.hazards.cryoLeaks].map((a) => [a.x, a.z]);
+  assert.ok(anchors.length > 0, 'Match must have geo vents or cryo leaks');
+  const distToHazard = (x, z) => Math.min(...anchors.map(([ax, az]) => Math.hypot(x - ax, z - az)));
 
-  // Place synthetic unexplored vs explored props to verify FoW gating strictly
+  // Synthetic props: a barrier beside a hazard, one far from any hazard, and fog-gated copies.
+  const [hx, hz] = anchors[0];
+  const nearX = hx + TILE_SIZE * 2;
+  const nearZ = hz;
+  const farX = sim.map.spawns[0].tx * TILE_SIZE;
+  const farZ = sim.map.spawns[0].tz * TILE_SIZE;
   const unexpX = 20;
   const unexpZ = 20;
-  const expX = sim.map.spawns[0].tx * TILE_SIZE;
-  const expZ = sim.map.spawns[0].tz * TILE_SIZE;
+  assert.ok(distToHazard(farX, farZ) > hazardRadius, 'far barrier fixture must be away from every hazard');
+  assert.ok(distToHazard(unexpX, unexpZ) > hazardRadius);
   sim.fog.grid.fill(0);
-  sim.fog.revealCircle(expX / TILE_SIZE, expZ / TILE_SIZE, 12);
+  sim.fog.revealCircle(nearX / TILE_SIZE, nearZ / TILE_SIZE, 6);
+  sim.fog.revealCircle(farX / TILE_SIZE, farZ / TILE_SIZE, 12);
 
   const testProps = [
     { type: 'jerseyBarrierRun', x: unexpX, z: unexpZ, yaw: 0, scale: 1 },
     { type: 'substationRelayTower', x: unexpX + 4, z: unexpZ, yaw: 0, scale: 1 },
-    { type: 'jerseyBarrierRun', x: expX, z: expZ, yaw: 0, scale: 1 },
-    { type: 'substationRelayTower', x: expX + 4, z: expZ, yaw: 0, scale: 1 },
+    { type: 'jerseyBarrierRun', x: nearX, z: nearZ, yaw: 0, scale: 1 },
+    { type: 'jerseyBarrierRun', x: farX, z: farZ, yaw: 0, scale: 1 },
+    { type: 'substationRelayTower', x: farX + 4, z: farZ, yaw: 0, scale: 1 },
   ];
-
-  const fogGatedQuads = collectVisibleSignageQuads({
+  const quads = collectVisibleSignageQuads({
     staticProps: testProps,
     sim,
-    camTargetX: expX,
-    camTargetZ: expZ,
-    maxDist: 500,
+    camTargetX: farX,
+    camTargetZ: farZ,
+    maxDist: 1e6,
     ignoreFog: false,
   });
-  assert.equal(fogGatedQuads.length, 2, 'Only explored hazard and substation props may emit signage quads');
-  assert.ok(
-    fogGatedQuads.some((q) => uvMatches(q.uv, hazardUv)),
-    'Explored hazard prop must emit sq_hazard (slot 10)'
-  );
-  assert.ok(
-    fogGatedQuads.some((q) => uvMatches(q.uv, powerUv)),
-    'Explored substation prop must emit bldg_power (slot 22)'
-  );
+  const hazardQuads = quads.filter((q) => uvMatches(q.uv, hazardUv));
+  const powerQuads = quads.filter((q) => uvMatches(q.uv, powerUv));
+  assert.equal(hazardQuads.length, 1, 'Only the explored barrier beside a hazard emits sq_hazard');
+  assert.ok(Math.hypot(hazardQuads[0].cx - nearX, hazardQuads[0].cz - nearZ) < 3, 'sq_hazard sits on the near barrier');
+  assert.equal(powerQuads.length, 1, 'Only the explored substation emits bldg_power');
+  assert.equal(quads.length, 2, 'A barrier far from any hazard and unexplored props emit nothing');
 
-  // Verify real map match emits both slots when centered near a hazard/substation and stays <= 1024 quads
+  // Real match props: the hazard mount follows distance to a vent or leak, not prop type.
+  const candidates = sim.map.props.filter((p) => HAZARD_TYPES.includes(p.type));
+  const near = candidates.filter((p) => distToHazard(p.x, p.z) <= hazardRadius);
+  const far = candidates.filter((p) => distToHazard(p.x, p.z) > hazardRadius);
+  assert.ok(near.length > 0 && far.length > 0, 'blackout_megaplex has framing props both near and far from hazards');
+  for (const p of near) {
+    assert.ok(resolvePropSignageMounts(p.type, p.x, p.z, anchors).some((m) => m.slotType === 'hazard'));
+  }
+  for (const p of far) {
+    assert.equal(resolvePropSignageMounts(p.type, p.x, p.z, anchors).length, 0, `${p.type} far from hazards`);
+  }
+
+  // Verify a real match emits both slots when centred near a hazard / substation and stays <= 1024 quads
+  const hazardProp = near[0];
+  const powerProp = sim.map.props.find((p) => p.type === 'substationRelayTower' || p.type === 'plasmaSubstation');
+  assert.ok(powerProp, 'Match must contain at least one substation/transformer prop');
   sim.fog.grid.fill(FOG_VISIBLE);
   const nearHazardQuads = collectVisibleSignageQuads({
     staticProps: sim.map.props,
@@ -2058,7 +2171,7 @@ test('SignagePass mounts sq_hazard (slot 10) and bldg_power (slot 22) on explore
   assert.ok(nearHazardQuads.length <= 1024, `Sign quad count must stay <= 1024 (got ${nearHazardQuads.length})`);
   assert.ok(
     nearHazardQuads.some((q) => uvMatches(q.uv, hazardUv)),
-    'Match must emit sq_hazard (slot 10) quads'
+    'Match must emit sq_hazard (slot 10) quads near a hazard'
   );
 
   const nearPowerQuads = collectVisibleSignageQuads({
@@ -2979,6 +3092,52 @@ test('Issue #61: explored-but-fogged rule kits display last-seen owner instead o
   assert.equal(describeMapObject(sim, { kind: 'choke', id: 1 }, 0), null);
 });
 
+test('Issue #61: the minimap draws geothermal vents and street transformers as last seen, not live, under fog', () => {
+  const h = createRuleTellTestHarness();
+  const fogGrid = new Uint8Array(192 * 192);
+  const fogObj = { size: 192, grid: fogGrid };
+  const vent = { id: 7, x: 82, z: 82, suppressed: false, tappedBuildingId: null };
+  const transformer = { id: 3, x: 122, z: 82, hp: 100, maxHp: 100, destroyed: false };
+  const sim = {
+    localTeam: 0,
+    mutators: { sceneRules: true },
+    teams: [{ id: 0, allianceTeam: 0 }],
+    isAllyTeam: (a, b) => a === b,
+    worldMechanics: { techLandmarks: [], garrisons: [], bridges: [], collapsibleChokes: [], sacredSites: [] },
+    hazards: { cryoLeaks: [], stealthParks: [], geoVents: [vent], streetTransformers: [transformer] },
+    salvageNodes: [],
+    caches: { caches: [], vaults: [] },
+    relics: { relics: [] },
+    map: { size: 192, sceneSites: [] },
+  };
+  const draw = () => {
+    h.resetDraw();
+    MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, sim, fogGrid, 0, 228, 228, 1);
+    return h.getDrawColors();
+  };
+
+  // Seen while visible: an active vent (amber) and a standing transformer (violet).
+  fogGrid.fill(FOG_VISIBLE);
+  syncFogMemory(sim, 0, fogObj);
+  // Out of sight, the vent is tapped and the transformer destroyed.
+  fogGrid.fill(FOG_EXPLORED);
+  vent.tappedBuildingId = 55;
+  transformer.destroyed = true;
+  transformer.hp = 0;
+  syncFogMemory(sim, 0, fogObj);
+  const fogged = draw();
+  assert.ok(fogged.includes('#ff9914'), 'a fogged vent keeps its last-seen active colour');
+  assert.ok(!fogged.includes('#70c890'), 'a fogged vent does not show the tap made out of sight');
+  assert.ok(fogged.includes('#b34dff'), 'a fogged transformer stays on the minimap until it is seen destroyed');
+
+  // Seen again: both show their live state.
+  fogGrid.fill(FOG_VISIBLE);
+  syncFogMemory(sim, 0, fogObj);
+  const live = draw();
+  assert.ok(live.includes('#70c890'), 'a visible tapped vent shows the tapped colour');
+  assert.ok(!live.includes('#b34dff'), 'a visible destroyed transformer is gone');
+});
+
 test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and respects sceneRules mutator', () => {
   const sim = {
     localTeam: 0,
@@ -3070,6 +3229,225 @@ test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and
   const css = fs.readFileSync(cssPath, 'utf8');
   assert.match(css, /\.owned-anchors-strip/, 'expansion.css must style .owned-anchors-strip');
   assert.match(css, /\.owned-anchor-chip/, 'expansion.css must style .owned-anchor-chip');
+});
+
+// HUD Redesign Epic #129 (#130-#145)
+test('HUD Redesign (#130-#145): self-hosted fonts, tokens, 5-col lens strip, card states, vet.name, zero inline modal styles, popovers, reduced motion & PerfGovernor', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const fontsDir = path.join(rootDir, 'assets', 'fonts');
+  for (const fontFile of [
+    'barlow-400.woff2',
+    'barlow-500.woff2',
+    'barlow-600.woff2',
+    'chakra-petch-500.woff2',
+    'chakra-petch-600.woff2',
+    'chakra-petch-700.woff2',
+    'jetbrains-mono-variable.woff2',
+    'OFL-Barlow.txt',
+    'OFL-ChakraPetch.txt',
+    'OFL-JetBrainsMono.txt',
+  ]) {
+    assert.ok(fs.existsSync(path.join(fontsDir, fontFile)), `Missing self-hosted font/license: ${fontFile}`);
+  }
+
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const cssFiles = [
+    'styles/hud.css',
+    'styles/hudV2.css',
+    'styles/expansion.css',
+    'styles/loading.css',
+    ...fs
+      .readdirSync(path.join(rootDir, 'styles', 'hud'))
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => path.join('styles', 'hud', f)),
+  ];
+  for (const rel of ['index.html', ...cssFiles]) {
+    const content = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.equal(
+      /fonts\.googleapis\.com|fonts\.gstatic\.com/.test(content),
+      false,
+      `${rel} must not reference external Google Fonts CDN`
+    );
+  }
+
+  // #130 & #132 tokens & 5-col lens strip
+  const tokensCss = fs.readFileSync(path.join(rootDir, 'styles/hud/tokens.css'), 'utf8');
+  assert.match(tokensCss, /--vermilion:\s*#ff5a45/);
+  assert.match(tokensCss, /--orchid:\s*#d47bff/);
+  assert.match(tokensCss, /\[data-perf-level/);
+  const hudV2Css = fs.readFileSync(path.join(rootDir, 'styles/hudV2.css'), 'utf8');
+  assert.match(hudV2Css, /\.hudv2-lens-strip\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/);
+
+  // #133 computeBuildShortfall & no READY badge regression on build/tech cards
+  assert.deepEqual(computeBuildShortfall(600, 150, 250, 100), {
+    shortVtx: 350,
+    shortAlloy: 50,
+    isShort: true,
+    label: '-$350 -50A',
+    toastDetail: 'short $350 and 50 Alloy',
+  });
+  assert.deepEqual(computeBuildShortfall(500, 0, 500, 0), {
+    shortVtx: 0,
+    shortAlloy: 0,
+    isShort: false,
+    label: '',
+    toastDetail: '',
+  });
+  const hudTs = fs.readFileSync(path.join(rootDir, 'src/ui/hud.ts'), 'utf8');
+  const dialogsTs = fs.readFileSync(path.join(rootDir, 'src/ui/dialogs.ts'), 'utf8');
+  assert.match(hudTs, /placingPill\.textContent\s*=\s*['"]PLACING['"]/);
+  assert.equal(
+    /placingPill\.textContent\s*=\s*['"]READY['"]/.test(hudTs),
+    false,
+    'hud.ts build cards must use PLACING, never READY'
+  );
+  assert.equal(
+    /readyTag\.textContent\s*=\s*['"]READY['"]/.test(hudTs),
+    false,
+    'hud.ts build cards must use PLACING, never READY'
+  );
+  assert.equal(/statusLabel\s*=\s*['"]READY['"]/.test(dialogsTs), false, 'dialogs.ts tech nodes must never use READY');
+
+  // #134 vet.name resolves cleanly without undefined
+  const insp = getEntityInspectorData(
+    { teams: [{ faction: 'ironbloom', powerRatio: 1, credits: 500, alloy: 200 }] },
+    { id: 1, type: 'tank', team: 0, hp: 300, maxHp: 300, kills: 12, vetRank: 2 }
+  );
+  assert.ok(insp && insp.buffs.length > 0, 'Inspector data should include veterancy buff for ranked unit');
+  assert.equal(
+    insp.buffs.some((b) => b.label.includes('undefined')),
+    false,
+    `Inspector buff must not contain undefined: ${JSON.stringify(insp.buffs)}`
+  );
+  assert.ok(
+    insp.buffs.some((b) => /^[A-Za-z][A-Za-z -]*\s+\(\+\d+% HP/.test(b.label)),
+    `Veterancy buff should use named rank instead of undefined: ${JSON.stringify(insp.buffs)}`
+  );
+
+  // #140 filterManualHotkeys
+  assert.equal(filterManualHotkeys(MANUAL_HOTKEYS, '', 'ALL').length, MANUAL_HOTKEYS.length);
+  const camOnly = filterManualHotkeys(MANUAL_HOTKEYS, '', 'CAMERA');
+  assert.ok(camOnly.length >= 2 && camOnly.every((e) => e.category === 'CAMERA'));
+  const satHits = filterManualHotkeys(MANUAL_HOTKEYS, 'sat-scan', 'ALL');
+  assert.equal(satHits.length, 1);
+  assert.equal(filterManualHotkeys(MANUAL_HOTKEYS, 'nonexistent_binding_xyz', 'ALL').length, 0);
+
+  // #141 & #142 zero inline style="..." inside #replay-playback-bar, #saves-dialog, #endgame-dialog
+  const extractSection = (startMarker, endMarker) => {
+    const startIdx = html.indexOf(startMarker);
+    assert.ok(startIdx >= 0, `Missing HTML marker: ${startMarker}`);
+    const endIdx = html.indexOf(endMarker, startIdx);
+    assert.ok(endIdx > startIdx, `Missing end marker ${endMarker} after ${startMarker}`);
+    return html.slice(startIdx, endIdx);
+  };
+  const replaySection = extractSection('<div id="replay-playback-bar"', '<!-- Left-Edge 296px Intel Column');
+  const endgameSection = extractSection('<dialog id="endgame-dialog"', '</dialog>');
+  const savesSection = extractSection('<dialog id="saves-dialog"', '</dialog>');
+  assert.equal(/\sstyle=/.test(replaySection), false, '#replay-playback-bar must have zero inline style=');
+  assert.equal(/\sstyle=/.test(endgameSection), false, '#endgame-dialog must have zero inline style=');
+  assert.equal(/\sstyle=/.test(savesSection), false, '#saves-dialog must have zero inline style=');
+
+  // #142 computeDebriefStats zero denominators -> '—'
+  const zeroStats = computeDebriefStats({
+    duration: 0,
+    creditsHarvested: 0,
+    unitsTrained: 0,
+    enemiesDestroyed: 0,
+    buildingsBuilt: 0,
+    unitsLost: 0,
+  });
+  assert.equal(zeroStats.length, 6);
+  for (const tile of zeroStats) {
+    assert.equal(tile.sub, '—', `${tile.label} zero-denominator sub must be em-dash`);
+    assert.equal(/NaN|Infinity/.test(`${tile.value} ${tile.sub}`), false);
+  }
+  const activeStats = computeDebriefStats({
+    duration: 120,
+    creditsHarvested: 2400,
+    unitsTrained: 10,
+    enemiesDestroyed: 15,
+    buildingsBuilt: 6,
+    unitsLost: 5,
+  });
+  assert.equal(activeStats[3].sub, '3.0 : 1 TRADE');
+  assert.equal(activeStats[5].sub, '50% OF TRAINED');
+
+  // #143 #command-menu-dialog & 2-step 3s surrender controller
+  assert.ok(html.includes('id="command-menu-dialog"'), 'index.html must define #command-menu-dialog');
+  assert.ok(html.includes('id="btn-surrender"'), 'index.html must host #btn-surrender inside command menu');
+  vi.useFakeTimers();
+  try {
+    let confirmedCount = 0;
+    const states = [];
+    const ctrl = createTwoStepSurrenderController({
+      durationMs: 3000,
+      onConfirm: () => confirmedCount++,
+      onStateChange: (s) => states.push(s),
+    });
+    assert.equal(ctrl.trigger(), false, 'First click arms surrender instead of confirming');
+    assert.equal(ctrl.getState().armed, true);
+    vi.advanceTimersByTime(3000);
+    assert.equal(ctrl.getState().armed, false, 'Arm expires back to unarmed after 3000ms');
+    assert.equal(confirmedCount, 0);
+
+    assert.equal(ctrl.trigger(), false);
+    ctrl.cancel();
+    assert.equal(ctrl.getState().armed, false, 'Cancel disarms cleanly');
+
+    assert.equal(ctrl.trigger(), false);
+    assert.equal(ctrl.trigger(), true, 'Second click within 3s confirms surrender');
+    assert.equal(confirmedCount, 1);
+    assert.equal(ctrl.getState().confirmed, true);
+    assert.ok(states.length >= 4);
+  } finally {
+    vi.useRealTimers();
+  }
+
+  // #144 black-market popover="auto" & button trigger
+  assert.match(html, /id="btn-alloy-market"[^>]*popovertarget="hudv2-market-bar"/);
+  const hudV2Ts = fs.readFileSync(path.join(rootDir, 'src/ui/hudV2.ts'), 'utf8');
+  assert.match(hudV2Ts, /el\.setAttribute\(['"]popover['"],\s*['"]auto['"]\)/);
+
+  // #145 reduced-motion in every animated stylesheet + PerfGovernor data-perf-level
+  for (const rel of [
+    'styles/hud/tokens.css',
+    'styles/hud/topbar.css',
+    'styles/hud/inspector.css',
+    'styles/hud/commandDock.css',
+    'styles/hud/modals.css',
+    'styles/hud/techTree.css',
+    'styles/hud/holoComms.css',
+    'styles/hudV2.css',
+    'styles/expansion.css',
+    'styles/loading.css',
+  ]) {
+    const content = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.match(
+      content,
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)/,
+      `${rel} missing prefers-reduced-motion rule`
+    );
+  }
+
+  const prevDoc = globalThis.document;
+  const fakePill = {
+    hidden: true,
+    dataset: {},
+    setAttribute() {},
+    removeAttribute() {},
+    replaceChildren() {},
+    append() {},
+    querySelector: (sel) => (sel === '.perf-pill-dot' ? { className: '' } : { textContent: '' }),
+  };
+  globalThis.document = { body: { dataset: {} }, getElementById: () => null, createElement: () => ({ className: '' }) };
+  try {
+    updatePerfGovernorPill({ enabled: true, level: 2, pressureState: 'high' }, fakePill);
+    assert.equal(globalThis.document.body.dataset.perfLevel, '2');
+    updatePerfGovernorPill({ enabled: true, level: 0, pressureState: 'nominal' }, fakePill);
+    assert.equal(globalThis.document.body.dataset.perfLevel, '0');
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });
 
 test('Wave 7 scaffolding (#66): cityPropsWave7 exports, non-building 1.0x scale / no building glow, triangle budget, and match placement', () => {
@@ -3268,8 +3646,12 @@ test('Wave 7 ruins & megastructure (#70): 8 prop models, median tri budget, dead
     });
     assert.equal(quads.length, mounts.length, `${deadId}: dead sign mount must emit quad`);
     assert.equal(quads[0].emissive, 0, `${deadId}: dead sign quad must be unlit (emissive=0)`);
-    assert.equal(quads[0].glitchAmt, 1.0, `${deadId}: dead sign quad must carry full dead/glitch flag`);
+    assert.equal(quads[0].glitchAmt, 0, `${deadId}: a dead sign quad must not glitch (#77)`);
   }
+  // signage.frag reads an emissive of exactly 0 as no glow, so a dead mount writes nothing to the
+  // emissive target (no bloom) instead of the 0.25 floor live signs get (#77).
+  const signageFrag = fs.readFileSync('src/engine/shaders/signage.frag', 'utf8');
+  assert.match(signageFrag, /float emBoost = vFlags\.y <= 0\.0 \? 0\.0 : max\(0\.25, vFlags\.y\);/);
 
   const fortifiedRuinKit = RULE_OBJECTIVE_KITS.find((k) => k.id === 'rule_fortified_ruin');
   assert.equal(fortifiedRuinKit?.nucleus.propType, 'megastructureRib');
@@ -3328,20 +3710,26 @@ test('Wave 7 crossing hardware (#71): 6 prop models, crossing-plate mounts, caus
     assert.ok(Array.isArray(mounts) && mounts.length >= 1, `${signedId}: expected crossing-plate sign mount`);
   }
 
-  // Verify orbital_graveyard places roofedTunnelPortal & causewayCulvert while keeping crossings & spawns A* passable
-  const sim = new Simulation({ mapId: 'orbital_graveyard', enableAI: false, seed: 4242 });
-  const portals = sim.destructibleProps.filter((p) => p.type === 'roofedTunnelPortal');
-  const culverts = sim.destructibleProps.filter((p) => p.type === 'causewayCulvert');
-  assert.ok(portals.length >= 1, 'Expected roofedTunnelPortal on orbital_graveyard cliff tunnels');
-  assert.ok(culverts.length >= 1, 'Expected causewayCulvert on orbital_graveyard causeway');
-  for (const p of [...portals, ...culverts]) {
-    assert.equal(p.blocksPath, false, `${p.type} must not block unit pathing over/under crossings`);
-    assert.equal(p.blockedTiles.length, 0, `${p.type} must have empty blockedTiles`);
+  // Each half runs on a map that has the crossing at its played seed: tunnel portals on orbital_graveyard,
+  // causeway culverts on rustbasin (orbital_graveyard has no causeway). Both keep the spawns A* connected.
+  const { resolveMapSeed } = await import('../src/game/mapGen.js');
+  for (const [mapId, type] of [
+    ['orbital_graveyard', 'roofedTunnelPortal'],
+    ['rustbasin', 'causewayCulvert'],
+  ]) {
+    const sim = new Simulation({ mapId, enableAI: false, seed: resolveMapSeed(mapId) });
+    const placed = sim.destructibleProps.filter((p) => p.type === type);
+    assert.ok(placed.length >= 1, `Expected ${type} on ${mapId} at its played seed`);
+    for (const p of placed) {
+      assert.equal(p.blocksPath, false, `${mapId}: ${p.type} must not block unit pathing over/under crossings`);
+      assert.equal(p.blockedTiles.length, 0, `${mapId}: ${p.type} must have empty blockedTiles`);
+    }
+    const pf = new Pathfinder(sim.map);
+    pf.updatePropObstacles(sim.destructibleProps);
+    const [a, b] = sim.map.spawns;
+    const path = pf.findPath(a.tx, a.tz, b.tx, b.tz);
+    assert.ok(path.length >= 2, `${mapId}: crossings with Wave 7 hardware must keep the spawns A* connected`);
   }
-  const pf = new Pathfinder(sim.map);
-  pf.updatePropObstacles(sim.destructibleProps);
-  const path = pf.findPath(sim.map.spawns[0].tx, sim.map.spawns[0].tz, sim.map.spawns[1].tx, sim.map.spawns[1].tz);
-  assert.ok(path.length >= 2, 'Crossings with Wave 7 hardware must remain 100% A* connected between spawns');
 });
 
 test('Wave 7 settlement (#72): 8 prop models, median tri budget, light emitters, sign mounts & shrineGate passability', async () => {
@@ -3748,4 +4136,269 @@ test('Phase 5 (#99): minimap draws canonical seeded place names strictly on expl
   assert.ok(aiDesc);
   assert.equal(aiDesc.title, scenicSite.name, 'AI lore override must preserve canonical site.name');
   assert.equal(aiDesc.benefit, 'Neon freight drones idle beside the bay.');
+});
+
+test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preservation, callsign parity & doctrine sync', () => {
+  const bIds = Object.keys(BUILDINGS);
+  const uIds = Object.keys(UNITS);
+  const rIds = Object.keys(RESEARCH);
+  const pIds = Object.keys(POWERS);
+  const dIds = Object.keys(DIRECTIVES);
+
+  assert.equal(PLAYABLE_FACTIONS.length, 5);
+  assert.equal(bIds.length, 27);
+  assert.equal(uIds.length, 18);
+  assert.equal(rIds.length, 14);
+  assert.equal(pIds.length, 3);
+  assert.equal(dIds.length, 3);
+
+  for (const fac of PLAYABLE_FACTIONS) {
+    // Every id needs its own lore entry: getDefName falls back to the base name, so check FACTION_LORE itself.
+    const lore = FACTION_LORE[fac];
+    for (const [table, ids] of [
+      ['buildings', bIds],
+      ['units', uIds],
+      ['research', rIds],
+      ['powers', pIds],
+      ['directives', dIds],
+    ]) {
+      for (const id of ids) {
+        const entry = Object.hasOwn(lore[table], id) ? lore[table][id] : null;
+        assert.ok(entry, `${fac} ${table}.${id} has no lore entry`);
+        assert.ok(typeof entry.name === 'string' && entry.name.length > 0, `${fac} ${table}.${id} name`);
+        assert.ok(typeof entry.short === 'string' && entry.short.length > 0, `${fac} ${table}.${id} short`);
+        assert.ok(typeof entry.desc === 'string' && entry.desc.length > 10, `${fac} ${table}.${id} desc`);
+      }
+      assert.deepEqual(Object.keys(lore[table]).sort(), [...ids].sort(), `${fac} ${table} has no extra ids`);
+    }
+    // The edict research and the edict carry one name each (issue table D).
+    for (const [researchId, directiveId] of [
+      ['upg_edict_overdrive', 'martial_overdrive'],
+      ['upg_edict_silent_grid', 'silent_grid'],
+      ['upg_edict_scorched', 'scorched_earth'],
+    ]) {
+      assert.equal(lore.research[researchId].name, lore.directives[directiveId].name, `${fac} ${researchId} name`);
+      assert.equal(lore.research[researchId].short, lore.directives[directiveId].short, `${fac} ${researchId} short`);
+      assert.equal(getDirectiveText(directiveId, fac), lore.directives[directiveId]);
+    }
+    // 4 yard tiers, 3 vet ranks, 4 sidebar tabs, callsigns, era headers
+    const tierNames = [1, 2, 3, 4].map((t) => getYardTierName(t, fac));
+    assert.equal(new Set(tierNames).size, 4, `Yard tiers for ${fac} must be unique`);
+    const vetNames = [0, 1, 2].map((r) => getVetRankName(r, fac));
+    assert.equal(new Set(vetNames).size, 3, `Vet ranks for ${fac} must be unique`);
+    const tabNames = ['structures', 'droids', 'vehicles', 'research'].map((t) => getUiTabLabel(t, fac));
+    assert.equal(new Set(tabNames).size, 4, `Sidebar tabs for ${fac} must be unique`);
+    assert.ok(getUiCategoryLabel('droids', 'combat', fac).length > 0);
+    assert.equal(getTechTreeEraHeaders(fac).length, 7);
+
+    // Unified callsigns between HoloComms and LocalAi
+    const expectedCallsign = getFactionCallsign(fac);
+    assert.equal(FACTION_HOLO_PROFILES[fac].callsign, expectedCallsign);
+    assert.equal(FACTION_AI_PERSONAS[fac].callsign, expectedCallsign);
+
+    // Starlink constraint preserved across all 5 factions
+    assert.ok(getDefDesc(BUILDINGS.launchpad, fac).includes('Starlink'), `${fac} launchpad must preserve Starlink`);
+    assert.ok(
+      getDefName(RESEARCH.upg_sat_optics, fac).includes('Starlink') &&
+        getDefDesc(RESEARCH.upg_sat_optics, fac).includes('Starlink'),
+      `${fac} upg_sat_optics must preserve Starlink`
+    );
+  }
+
+  // Distinct faction identity checks (no cross-faction collapse)
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(UNITS.droid, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(UNITS.tank, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(BUILDINGS.yard, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getUiTabLabel('structures', f))).size, 5);
+
+  // Cybertruck constraint preserved for Ironbloom
+  assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
+  assert.equal(getDefShort(UNITS.scout, 'ironbloom'), 'CYBERTRUCK');
+
+  // DOCTRINES (strategySystem) and DIRECTIVES are the only tables: the wave-2 copies are gone.
+  assert.equal(Object.keys(DOCTRINES).length, 10);
+});
+
+test('Tech tree unlock chips come from the definitions: every chip lists its node as a prerequisite (#125)', async () => {
+  const { TECH_TREE_LAYOUT, getTechTreeUnlocks } = await import('../src/ui/dialogs.js');
+  const nodeIds = new Set(TECH_TREE_LAYOUT.map((n) => n.id));
+  const unlocks = getTechTreeUnlocks(nodeIds);
+  const seen = new Set();
+  for (const [nodeId, chips] of unlocks) {
+    assert.ok(nodeIds.has(nodeId), `${nodeId} is a tree node`);
+    for (const chip of chips) {
+      const def = chip.kind === 'unit' ? UNITS[chip.id] : BUILDINGS[chip.id];
+      assert.ok(def, `${chip.id} has a definition`);
+      assert.ok(def.prereq.includes(nodeId), `${chip.id} lists ${nodeId} as a prerequisite`);
+      assert.equal(chip.needsMore, def.prereq.length > 1, `${chip.id} needsMore`);
+      assert.ok(!nodeIds.has(chip.id), `${chip.id} is not also a node`);
+      assert.ok(!seen.has(chip.id), `${chip.id} appears once`);
+      seen.add(chip.id);
+    }
+  }
+  const ids = (node) => (unlocks.get(node) || []).map((c) => c.id).sort();
+  // The yard unlocks none of geotap / relay_pylon / sleeper; they sit under refinery, power and radar.
+  assert.deepEqual(ids('yard'), ['wallgate']);
+  assert.deepEqual(ids('refinery'), ['geotap']);
+  assert.deepEqual(ids('power'), ['relay_pylon']);
+  assert.ok(ids('radar').includes('sleeper'));
+  assert.deepEqual(ids('droidbay'), ['droid', 'rocket']);
+  assert.deepEqual(ids('helipad'), ['gunship']);
+  // Every unit is reachable from some node.
+  for (const id of Object.keys(UNITS)) assert.ok(seen.has(id), `${id} has a chip`);
+});
+
+test('Issue #125: FACTION_LORE matches the approved name tables A to E cell by cell', () => {
+  const approved = JSON.parse(
+    fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'factionLoreIssue125.json'), 'utf8')
+  );
+  const diffs = [];
+  const cmp = (where, got, want) => {
+    if (got !== want) diffs.push(`${where}: ${JSON.stringify(got)} (approved ${JSON.stringify(want)})`);
+  };
+  let cells = 0;
+  for (const fac of PLAYABLE_FACTIONS) {
+    const want = approved[fac];
+    const lore = FACTION_LORE[fac];
+    for (const table of ['units', 'buildings', 'powers', 'research', 'directives']) {
+      for (const [id, entry] of Object.entries(want[table])) {
+        cmp(`${fac} ${table}.${id}.name`, lore[table][id]?.name, entry.name);
+        cmp(`${fac} ${table}.${id}.short`, lore[table][id]?.short, entry.short);
+        cells += 2;
+      }
+    }
+    for (const [tier, name] of Object.entries(want.yardTiers)) {
+      cmp(`${fac} yardTiers.${tier}`, lore.yardTiers[tier], name);
+      cells += 1;
+    }
+    want.veterancy.forEach((name, i) => cmp(`${fac} veterancy.${i}`, lore.veterancy[i], name));
+    ['structures', 'droids', 'vehicles', 'research'].forEach((tab, i) =>
+      cmp(`${fac} uiTabs.${tab}`, lore.uiTabs[tab], want.uiTabs[i])
+    );
+    cmp(`${fac} callsign`, lore.callsign, want.callsign);
+    cells += 3 + 4 + 1;
+  }
+  assert.equal(cells, 5 * (2 * (18 + 27 + 3 + 14 + 3) + 4 + 8));
+  assert.deepEqual(diffs, []);
+});
+
+test('Issue #125: doctrines and edicts have one table each; the HUD reads edict names from FACTION_LORE', async () => {
+  const config = await import('../src/game/config.js');
+  const wave2 = await import('../src/game/wave2Factions.js');
+  for (const name of ['WAVE2_DOCTRINES', 'WAVE2_DOCTRINE_ORDER', 'WAVE2_DIRECTIVES', 'WAVE2_DIRECTIVE_ORDER']) {
+    assert.ok(!(name in config), `config.ts no longer exports ${name}`);
+    assert.ok(!(name in wave2), `wave2Factions.ts no longer exports ${name}`);
+  }
+  const hudV2Src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'ui', 'hudV2.ts'), 'utf8');
+  const metaBlock = hudV2Src.slice(
+    hudV2Src.indexOf('const DIRECTIVES_META'),
+    hudV2Src.indexOf('const DOCTRINE_BRANCHES')
+  );
+  for (const generic of ['Martial Overdrive', 'Silent Grid', 'Scorched Earth', "short: '", "label: '"]) {
+    assert.ok(!metaBlock.includes(generic), `DIRECTIVES_META carries no edict name (${generic})`);
+  }
+});
+
+test('Issue #125: the population-cap alert and popup name the team yard', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].faction = 'chitin';
+  sim._simInitialized = true;
+  sim.canQueueProduction = () => false;
+  sim.hasPrereqs = () => true;
+  sim.getPopUsage = () => ({ used: 32, queued: 0, cap: 32 });
+  sim.alerts.length = 0;
+  assert.equal(sim.queueProduction(0, 'unit', 'droid'), false);
+  assert.ok(
+    sim.alerts.some((a) => a.type === 'popcap' && a.message === 'Population Cap reached — Upgrade Brood Nexus!'),
+    'pop-cap alert names the Chitin yard'
+  );
+  assert.ok(sim.popups.some((p) => p.text === 'POP CAP — UPGRADE BROOD HUB!'));
+});
+
+test('Issue #125: no generic yard, silo, harvester or superweapon text is left in the in-match HUD sources', () => {
+  const read = (...p) => fs.readFileSync(path.join(import.meta.dirname, '..', ...p), 'utf8');
+  const main = read('src', 'main.ts');
+  for (const generic of ['HARVESTER UNDER ATTACK', 'SILOS NEEDED', 'SUPERWEAPON READY']) {
+    assert.ok(!main.includes(generic), `main.ts toasts do not hardcode ${generic}`);
+  }
+  assert.match(main, /THEMED_ANNOUNCE_TOASTS/);
+  const holo = read('src', 'ui', 'holoComms.ts');
+  for (const generic of [
+    'YARD INTEGRITY CRITICAL',
+    'DEFEND CONSTRUCTION YARD',
+    'Escort carrier to Construction Yard',
+  ]) {
+    assert.ok(!holo.includes(generic), `holoComms.ts does not hardcode ${generic}`);
+  }
+  assert.ok(!read('src', 'game', 'input.ts').includes('Construction Yard cannot be sold'));
+  assert.ok(!read('src', 'ui', 'hud.ts').includes('via Construction Yard Tiers'));
+  assert.ok(!read('index.html').includes('EMP / Sat-Scan / Catalyst</dd>'));
+});
+
+test('Issue #125: veterancy, leviathan aura and Aegis shield chips use the owner faction names', async () => {
+  const { HudV2 } = await import('../src/ui/hudV2.js');
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const tank = sim.spawnUnit(0, 'tank', yard.x + 8, yard.z + 8);
+
+  // Veterancy chip: the faction's rank name, never "undefined".
+  tank.vetRank = 2;
+  for (const [fac, rank] of [
+    ['ironbloom', 'Forge-Elite'],
+    ['chitin', 'Alpha-Brood'],
+    ['aurelia', 'Executive'],
+  ]) {
+    sim.teams[0].faction = fac;
+    const labels = getEntityInspectorData(sim, tank).buffs.map((m) => m.label);
+    assert.ok(
+      labels.some((l) => l.startsWith(`${rank} (+`)),
+      `${fac} vet chip: ${labels.join(' | ')}`
+    );
+    assert.ok(!labels.some((l) => l.includes('undefined')), `${fac} has no undefined chip`);
+  }
+  tank.vetRank = 1;
+  sim.teams[0].faction = 'rustborn';
+  assert.ok(getEntityInspectorData(sim, tank).buffs.some((m) => m.label.startsWith('Road-Dog (+')));
+
+  // Leviathan aura chip: the short name in title case.
+  sim.strategy.getLeviathanAura = () => ({ damageMult: 1.15, armorMult: 1.15 });
+  for (const [fac, aura] of [
+    ['ironbloom', 'Ironclad Aura'],
+    ['glassbone', 'Apex-Arc Aura'],
+    ['chitin', 'Hive-Titan Aura'],
+    ['aurelia', 'Sovereign Aura'],
+    ['rustborn', 'War-Rig Aura'],
+  ]) {
+    sim.teams[0].faction = fac;
+    const labels = getEntityInspectorData(sim, tank).buffs.map((m) => m.label);
+    assert.ok(labels.includes(`${aura} (+15% DMG & Armor)`), `${fac} aura chip: ${labels.join(' | ')}`);
+  }
+
+  // Aegis shield badge: named from the building owner's faction, not the viewer's.
+  sim.teams[0].faction = 'ironbloom';
+  sim.teams[1].faction = 'chitin';
+  const enemyYard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  enemyYard.maxShieldHp = 400;
+  enemyYard.shieldHp = 250;
+  const hud2 = new HudV2({});
+  const extras = hud2.getStrategyInspectorExtras(sim, { selectedIds: [enemyYard.id] });
+  const shield = extras.badges.find((b) => b.id === 'aegis-shield');
+  assert.ok(shield, 'shield badge shown');
+  assert.equal(shield.title, 'Spore-Canopy Membrane Shield Pool');
+});
+
+test('Issue #125: the scrap-field how-to text names the viewer faction kit', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const scrapObj = getInspectableMapObjects(sim, 0, { includeHidden: true }).find((o) => o.kind === 'scrap_field');
+  assert.ok(scrapObj, 'map has a scrap field');
+  sim.teams[0].faction = 'glassbone';
+  const desc = describeMapObject(sim, scrapObj, 0);
+  assert.equal(
+    desc.howToUse,
+    'Build a Molecular Reclaimer (spawns 1 free Lattice Reclaimer) or train more at the Gull-Wing Hangar and right-click this scrap field.'
+  );
+  assert.equal(
+    desc.benefit,
+    'Each Lattice Reclaimer hauls up to 32 Alloy per trip back to your nearest Molecular Reclaimer (or Stealth Arcology fallback).'
+  );
 });
