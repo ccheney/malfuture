@@ -32,6 +32,8 @@ export interface ObserverTeamSnapshot {
   vtxPerMin: number;
   alloyPerMin: number;
   popUsed: number;
+  /** Population held by unit queues, counted against the cap before the units exist. */
+  popQueued: number;
   popCap: number;
   powerProduced: number;
   powerConsumed: number;
@@ -95,6 +97,39 @@ type AnyRecord = Record<string, any>;
 
 const OBSERVER_SPEEDS = [0.5, 1, 2, 4, 8] as const;
 
+interface ObserverCardView {
+  card: HTMLElement;
+  koBadge: HTMLElement;
+  eyeBtn: HTMLButtonElement;
+  vtxVal: HTMLElement;
+  vtxRate: HTMLElement;
+  alyVal: HTMLElement;
+  alyRate: HTMLElement;
+  popVal: HTMLElement;
+  pwrVal: HTMLElement;
+  yrdVal: HTMLElement;
+  armVal: HTMLElement;
+}
+
+interface ObserverProdView {
+  nameEl: HTMLElement;
+  popEl: HTMLElement;
+  chips: HTMLElement;
+  chipKey: string;
+}
+
+/** Writes text only when it changed, so steady values cost no DOM work. */
+function setText(el: { textContent: string | null }, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+/** Whole numbers up to 99,999; above that one decimal of thousands, so a chip cell keeps its width. */
+export function formatStat(n: number): string {
+  const v = Math.round(Number(n) || 0);
+  if (Math.abs(v) < 100000) return String(v);
+  return `${(v / 1000).toFixed(Math.abs(v) < 1000000 ? 1 : 0)}k`;
+}
+
 export function formatMatchTime(sec: number): string {
   const s = Math.max(0, Math.floor(sec || 0));
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -122,6 +157,17 @@ export function createObserverRateState(): ObserverRateState {
     vtxRate: new Map(),
     alloyRate: new Map(),
   };
+}
+
+function progressPct(progress: unknown, total: unknown): number {
+  const p = Number(progress) || 0;
+  const t = Math.max(0.1, Number(total) || 1);
+  return Math.min(100, Math.max(0, Math.round((p / t) * 100)));
+}
+
+function buildingLabel(type: string): string {
+  const def = (BUILDINGS as Record<string, { short?: string; name?: string } | undefined>)[type];
+  return String(def?.short || def?.name || type).toUpperCase();
 }
 
 export function computeObserverSnapshot(
@@ -188,21 +234,31 @@ export function computeObserverSnapshot(
       const arr = Array.isArray(qObj[cat]) ? qObj[cat]! : [];
       for (let qi = 0; qi < arr.length && qi < 3; qi++) {
         const q = arr[qi];
-        if (!q || !q.type) continue;
+        const qType = q?.type ?? q?.id;
+        if (!qType) continue;
         const def =
           cat === 'building'
-            ? (BUILDINGS as Record<string, { short?: string; name?: string } | undefined>)[q.type]
+            ? (BUILDINGS as Record<string, { short?: string; name?: string } | undefined>)[qType]
             : cat === 'research'
-              ? (RESEARCH as Record<string, { short?: string; name?: string } | undefined>)[q.type]
-              : (UNITS as Record<string, { short?: string; name?: string } | undefined>)[q.type];
-        const label = String(def?.short || def?.name || q.type).toUpperCase();
-        const pct = Math.min(100, Math.max(0, Math.round(((q.progress || 0) / Math.max(0.1, q.buildTime || 1)) * 100)));
-        queues.push({ category: cat, id: String(q.type), label, pct });
+              ? (RESEARCH as Record<string, { short?: string; name?: string } | undefined>)[qType]
+              : (UNITS as Record<string, { short?: string; name?: string } | undefined>)[qType];
+        const label = String(def?.short || def?.name || qType).toUpperCase();
+        queues.push({ category: cat, id: String(qType), label, pct: progressPct(q.progress, q.buildTime) });
       }
     }
+    // AI commanders skip the building queue: a paid building waits in readyBuilding until it is placed.
+    if (t?.readyBuilding) {
+      queues.push({
+        category: 'placing',
+        id: String(t.readyBuilding),
+        label: `${buildingLabel(t.readyBuilding)} READY`,
+        pct: 100,
+      });
+    }
 
-    const popCap = typeof sim.getPopCap === 'function' ? sim.getPopCap(idx) : 32;
-    const popUsed = typeof sim.getPopUsed === 'function' ? sim.getPopUsed(idx) : 0;
+    const usage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(idx) : null;
+    const popCap = usage ? Number(usage.cap ?? 0) : typeof sim.getPopCap === 'function' ? sim.getPopCap(idx) : 0;
+    const popUsed = usage ? Number(usage.used ?? 0) : 0;
 
     return {
       id: t?.id ?? idx,
@@ -217,6 +273,7 @@ export function computeObserverSnapshot(
       vtxPerMin: rateState?.vtxRate.get(idx) ?? 0,
       alloyPerMin: rateState?.alloyRate.get(idx) ?? Math.round(Number(t?.alloyIncome ?? 0) * 60),
       popUsed: Math.round(popUsed),
+      popQueued: Math.round(Number(usage?.queued ?? 0)),
       popCap: Math.round(popCap),
       powerProduced: Math.round(Number(t?.powerProduced ?? 0)),
       powerConsumed: Math.round(Number(t?.powerConsumed ?? 0)),
@@ -243,19 +300,45 @@ export function computeObserverSnapshot(
     rateState.prevTime = simTime;
   }
 
+  // Foundations and yard upgrades are the bulk of what AI commanders produce: list them after the queues.
+  const constructing = perTeam.map(() => new Map<string, { count: number; pctSum: number }>());
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     if (!b || b.dead || (b.hp ?? 0) <= 0) continue;
     const snap = perTeam[b.team];
     if (!snap) continue;
     snap.buildingCount++;
+    const progress = Number(b.buildProgress ?? 1);
+    if (progress < 1) {
+      const group = constructing[b.team].get(b.type) || { count: 0, pctSum: 0 };
+      group.count++;
+      group.pctSum += Math.max(0, progress) * 100;
+      constructing[b.team].set(b.type, group);
+    } else if (b.type === 'yard' && Number(b.upgradingTier ?? 0) > 0) {
+      snap.queues.push({
+        category: 'upgrade',
+        id: `yard_t${b.upgradingTier}`,
+        label: `${buildingLabel('yard')} T${b.upgradingTier}`,
+        pct: progressPct(b.upgradeProgress, 1),
+      });
+    }
     if (b.type === 'yard') {
-      snap.yardTier = Math.max(snap.yardTier, Number(b.yardTier ?? 1));
+      if (progress >= 1) snap.yardTier = Math.max(snap.yardTier, Number(b.yardTier ?? 1));
       snap.hqX = b.x ?? (b.tx + (b.w || 4) * 0.5) * 4;
       snap.hqZ = b.z ?? (b.tz + (b.h || 4) * 0.5) * 4;
     } else if (snap.hqX == null) {
       snap.hqX = b.x ?? null;
       snap.hqZ = b.z ?? null;
+    }
+  }
+  for (let ti = 0; ti < perTeam.length; ti++) {
+    for (const [type, group] of constructing[ti]) {
+      perTeam[ti].queues.push({
+        category: 'construction',
+        id: type,
+        label: group.count > 1 ? `${buildingLabel(type)} ×${group.count}` : buildingLabel(type),
+        pct: Math.min(100, Math.max(0, Math.round(group.pctSum / group.count))),
+      });
     }
   }
 
@@ -267,14 +350,14 @@ export function computeObserverSnapshot(
     snap.unitCount++;
     snap.unitCounts[u.type] = (snap.unitCounts[u.type] || 0) + 1;
     const uDef = (UNITS as Record<string, { cost?: number; alloyCost?: number; weapon?: unknown } | undefined>)[u.type];
-    const unitVal = Math.round((uDef?.cost || 100) + (uDef?.alloyCost || 0) * 2.5);
-    snap.armyValue += unitVal;
     if (u.type === 'harvester') {
       snap.harvesters++;
-    } else if (u.type === 'salvager') {
+    } else if (u.type === 'salvager' || u.isSalvager) {
       snap.salvagers++;
     } else if (uDef?.weapon) {
+      // Army value covers the fighting units the ARMY column counts, not harvesters or engineers.
       snap.combatUnitCount++;
+      snap.armyValue += Math.round((uDef.cost || 100) + (uDef.alloyCost || 0) * 2.5);
     }
     if (snap.hqX == null && u.x != null && u.z != null) {
       snap.hqX = u.x;
@@ -417,8 +500,14 @@ export class ObserverHud {
 
   private _builtEventsRef: ReplayTimelineEvent[] | null = null;
   private _builtTotalTicks = -1;
-  private _lastScoreboardKey = '';
-  private _lastCasterKey = '';
+  private _scoreboardStructKey = '';
+  private _casterStructKey = '';
+  private _cardViews: Map<number, ObserverCardView> = new Map();
+  private _latestSnaps: Map<number, ObserverTeamSnapshot> = new Map();
+  private _casterCells: Map<number, HTMLElement[]> = new Map();
+  private _prodViews: Map<number, ObserverProdView> = new Map();
+  private _graphBtns: Map<GraphMetricId, HTMLButtonElement> = new Map();
+  private _graphDrawKey = '';
   private _lastPovKey = '';
   private _graphCanvas: HTMLCanvasElement | null = null;
   private _scrubbing = false;
@@ -653,8 +742,8 @@ export class ObserverHud {
     this.lastHistorySampleSec = -10;
     this._builtEventsRef = null;
     this._builtTotalTicks = -1;
-    this._lastScoreboardKey = '';
-    this._lastCasterKey = '';
+    this._scoreboardStructKey = '';
+    this._casterStructKey = '';
     this._lastPovKey = '';
 
     if (typeof document !== 'undefined') {
@@ -697,7 +786,6 @@ export class ObserverHud {
     for (const [id, btn] of this._casterTabs.entries()) {
       btn.setAttribute('aria-selected', String(id === tab));
     }
-    this._lastCasterKey = '';
   }
 
   toggleCasterVisible(force?: boolean): boolean {
@@ -714,7 +802,7 @@ export class ObserverHud {
     if (this._povSelect && this._povSelect.value !== this.povMode) {
       this._povSelect.value = this.povMode;
     }
-    this._lastScoreboardKey = '';
+    this._syncPovCards();
   }
 
   setAutoDirector(enabled: boolean): void {
@@ -871,6 +959,8 @@ export class ObserverHud {
     if (!this.active || !sim || !this.root) return;
 
     const snapshots = computeObserverSnapshot(sim, this.rateState);
+    this._latestSnaps.clear();
+    for (const snap of snapshots) this._latestSnaps.set(snap.id, snap);
     this._recordHistoryPoint(Number(sim.time ?? 0), snapshots);
     this._syncPovOptions(snapshots);
     this._renderScoreboard(snapshots);
@@ -923,244 +1013,251 @@ export class ObserverHud {
     this._povSelect.value = this.povMode;
   }
 
-  private _renderScoreboard(snapshots: ObserverTeamSnapshot[]): void {
-    if (!this._scoreboardEl) return;
-    const key =
-      this.povMode +
-      '|' +
-      snapshots
-        .map(
-          (s) =>
-            `${s.id}:${s.defeated ? 1 : 0}:${s.credits}:${s.alloy}:${s.vtxPerMin}:${s.alloyPerMin}:${s.popUsed}/${s.popCap}:${s.powerProduced}/${s.powerConsumed}:${s.yardTier}:${s.harvesters}:${s.armyValue}:${s.kills}`
-        )
-        .join('|');
-    if (key === this._lastScoreboardKey) return;
-    this._lastScoreboardKey = key;
+  /** Team identity the scoreboard and caster tables are built from; values alone never rebuild them. */
+  private _teamStructureKey(snapshots: ObserverTeamSnapshot[]): string {
+    return snapshots.map((s) => `${s.id}:${s.name}:${s.factionShort}:${s.allianceTeam}:${s.colorHex}`).join('|');
+  }
 
-    this._scoreboardEl.replaceChildren();
-    for (const s of snapshots) {
-      const card = document.createElement('div');
-      card.className = 'obs-team-card';
-      if (s.defeated) card.classList.add('is-defeated');
-      if (this.povMode === String(s.id)) card.classList.add('is-pov');
-      card.style.setProperty('--team-col', s.colorHex);
-      card.title = `Jump camera to ${s.name}'s HQ`;
-      card.addEventListener('click', () => {
-        if (s.hqX != null && s.hqZ != null) {
-          this.cb.onFocusTeam?.(s.id, s.hqX, s.hqZ);
-        }
-      });
-
-      const head = document.createElement('div');
-      head.className = 'obs-team-head';
-
-      const ident = document.createElement('div');
-      ident.className = 'obs-team-ident';
-      const dot = document.createElement('span');
-      dot.className = 'obs-team-dot';
-      const nameEl = document.createElement('span');
-      nameEl.className = 'obs-team-name';
-      nameEl.textContent = s.name;
-      ident.append(dot, nameEl);
-
-      const tags = document.createElement('div');
-      tags.className = 'obs-team-tags';
-      const facBadge = document.createElement('span');
-      facBadge.className = 'obs-badge';
-      facBadge.textContent = `T${s.allianceTeam} ${s.factionShort}`;
-      tags.appendChild(facBadge);
-
-      if (s.defeated) {
-        const deadBadge = document.createElement('span');
-        deadBadge.className = 'obs-badge is-dead';
-        deadBadge.textContent = 'KO';
-        tags.appendChild(deadBadge);
-      }
-
-      const eyeBtn = document.createElement('button');
-      eyeBtn.type = 'button';
-      eyeBtn.className = 'obs-pov-eye';
-      const isPov = this.povMode === String(s.id);
-      eyeBtn.setAttribute('aria-pressed', String(isPov));
-      eyeBtn.textContent = isPov ? 'FoW' : 'EYE';
-      eyeBtn.title = isPov ? 'Return to ALL MAP view' : `Switch Fog of War POV to ${s.name}`;
-      eyeBtn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        const nextPov = isPov ? 'observer' : String(s.id);
-        this.setPovMode(nextPov);
-        this.cb.onSelectPov?.(nextPov);
-      });
-      tags.appendChild(eyeBtn);
-
-      head.append(ident, tags);
-
-      const metrics = document.createElement('div');
-      metrics.className = 'obs-team-metrics';
-
-      const addMetric = (lbl: string, val: string, rate = '', low = false) => {
-        const m = document.createElement('div');
-        m.className = 'obs-metric';
-        const l = document.createElement('span');
-        l.className = 'obs-metric-lbl';
-        l.textContent = lbl;
-        const v = document.createElement('span');
-        v.className = low ? 'obs-metric-val is-low-power' : 'obs-metric-val';
-        v.textContent = val;
-        m.append(l, v);
-        if (rate) {
-          const r = document.createElement('span');
-          r.className = 'obs-metric-rate';
-          r.textContent = rate;
-          m.appendChild(r);
-        }
-        metrics.appendChild(m);
-      };
-
-      addMetric('VTX', `$${s.credits}`, s.vtxPerMin > 0 ? `+${s.vtxPerMin}/m` : '');
-      addMetric('ALY', `${s.alloy}`, s.alloyPerMin > 0 ? `+${s.alloyPerMin}/m` : '');
-      addMetric('POP', `${s.popUsed}/${s.popCap}`);
-      addMetric(
-        'PWR',
-        `${s.powerProduced - s.powerConsumed >= 0 ? '+' : ''}${s.powerProduced - s.powerConsumed}`,
-        '',
-        s.lowPower
-      );
-      addMetric('YRD', `T${s.yardTier}·H${s.harvesters}`);
-      addMetric('ARM', `${s.armyValue}·K${s.kills}`);
-
-      card.append(head, metrics);
-      this._scoreboardEl.appendChild(card);
+  private _focusTeam(teamId: number): void {
+    const s = this._latestSnaps.get(teamId);
+    if (s && s.hqX != null && s.hqZ != null) {
+      this.cb.onFocusTeam?.(s.id, s.hqX, s.hqZ);
     }
   }
 
-  private _renderCasterPanel(snapshots: ObserverTeamSnapshot[]): void {
-    if (!this._casterBodyEl || !this.casterVisible) return;
+  private _togglePovFor(teamId: number): void {
+    const id = String(teamId);
+    const nextPov = this.povMode === id ? 'observer' : id;
+    this.setPovMode(nextPov);
+    this.cb.onSelectPov?.(nextPov);
+  }
 
-    const key =
-      `${this.activeTab}:${this.graphMetric}:${this.history.length}:` +
-      snapshots
-        .map(
-          (s) =>
-            `${s.id}:${s.credits}:${s.alloy}:${s.vtxPerMin}:${s.alloyPerMin}:${s.harvesters}:${s.salvageRelays}:${s.armyValue}:${s.kills}:${s.losses}:${s.queues.map((q) => `${q.id}${q.pct}`).join(',')}`
-        )
-        .join('|');
-    if (key === this._lastCasterKey) return;
-    this._lastCasterKey = key;
+  private _buildTeamCard(s: ObserverTeamSnapshot): ObserverCardView {
+    const teamId = s.id;
+    const card = document.createElement('div');
+    card.className = 'obs-team-card';
+    // A real control: keyboard reachable, and matched by the fullscreen locked-click forwarding.
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('aria-label', `Jump camera to ${s.name}'s base`);
+    card.title = `Jump camera to ${s.name}'s HQ`;
+    card.style.setProperty('--team-col', s.colorHex);
+    card.addEventListener('click', () => this._focusTeam(teamId));
+    card.addEventListener('keydown', (ev: KeyboardEvent) => {
+      if (ev.target !== card) return;
+      if (ev.key !== 'Enter' && ev.key !== ' ' && ev.code !== 'Space') return;
+      ev.preventDefault();
+      // Space must not reach the global pause hotkey.
+      ev.stopPropagation();
+      this._focusTeam(teamId);
+    });
 
-    this._casterBodyEl.replaceChildren();
+    const head = document.createElement('div');
+    head.className = 'obs-team-head';
+
+    const ident = document.createElement('div');
+    ident.className = 'obs-team-ident';
+    const dot = document.createElement('span');
+    dot.className = 'obs-team-dot';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'obs-team-name';
+    nameEl.textContent = s.name;
+    ident.append(dot, nameEl);
+
+    const tags = document.createElement('div');
+    tags.className = 'obs-team-tags';
+    const facBadge = document.createElement('span');
+    facBadge.className = 'obs-badge';
+    facBadge.textContent = `T${s.allianceTeam} ${s.factionShort}`;
+    const koBadge = document.createElement('span');
+    koBadge.className = 'obs-badge is-dead';
+    koBadge.textContent = 'KO';
+    koBadge.hidden = true;
+
+    const eyeBtn = document.createElement('button');
+    eyeBtn.type = 'button';
+    eyeBtn.className = 'obs-pov-eye';
+    eyeBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this._togglePovFor(teamId);
+    });
+    tags.append(facBadge, koBadge, eyeBtn);
+    head.append(ident, tags);
+
+    const metrics = document.createElement('div');
+    metrics.className = 'obs-team-metrics';
+    const addMetric = (lbl: string, withRate = false): { val: HTMLElement; rate: HTMLElement | null } => {
+      const m = document.createElement('div');
+      m.className = withRate ? 'obs-metric has-rate' : 'obs-metric';
+      const l = document.createElement('span');
+      l.className = 'obs-metric-lbl';
+      l.textContent = lbl;
+      const v = document.createElement('span');
+      v.className = 'obs-metric-val';
+      m.append(l, v);
+      let r: HTMLElement | null = null;
+      if (withRate) {
+        r = document.createElement('span');
+        r.className = 'obs-metric-rate';
+        m.appendChild(r);
+      }
+      metrics.appendChild(m);
+      return { val: v, rate: r };
+    };
+    const vtx = addMetric('VTX', true);
+    const aly = addMetric('ALY', true);
+    const pop = addMetric('POP');
+    const pwr = addMetric('PWR');
+    const yrd = addMetric('YRD');
+    const arm = addMetric('ARM');
+
+    card.append(head, metrics);
+    return {
+      card,
+      koBadge,
+      eyeBtn,
+      vtxVal: vtx.val,
+      vtxRate: vtx.rate!,
+      alyVal: aly.val,
+      alyRate: aly.rate!,
+      popVal: pop.val,
+      pwrVal: pwr.val,
+      yrdVal: yrd.val,
+      armVal: arm.val,
+    };
+  }
+
+  private _updateTeamCard(view: ObserverCardView, s: ObserverTeamSnapshot): void {
+    const isPov = this.povMode === String(s.id);
+    view.card.classList.toggle('is-defeated', s.defeated);
+    view.card.classList.toggle('is-pov', isPov);
+    view.koBadge.hidden = !s.defeated;
+    setText(view.eyeBtn, isPov ? 'FoW' : 'EYE');
+    view.eyeBtn.setAttribute('aria-pressed', String(isPov));
+    const eyeTitle = isPov ? 'Return to ALL MAP view' : `Switch Fog of War POV to ${s.name}`;
+    if (view.eyeBtn.title !== eyeTitle) view.eyeBtn.title = eyeTitle;
+
+    setText(view.vtxVal, `$${formatStat(s.credits)}`);
+    setText(view.vtxRate, s.vtxPerMin > 0 ? `+${formatStat(s.vtxPerMin)}/m` : '');
+    setText(view.alyVal, formatStat(s.alloy));
+    setText(view.alyRate, s.alloyPerMin > 0 ? `+${formatStat(s.alloyPerMin)}/m` : '');
+    setText(view.popVal, `${s.popUsed}/${s.popCap}`);
+    const net = s.powerProduced - s.powerConsumed;
+    setText(view.pwrVal, `${net >= 0 ? '+' : ''}${net}`);
+    view.pwrVal.classList.toggle('is-low-power', s.lowPower);
+    setText(view.yrdVal, `T${s.yardTier}·H${s.harvesters}`);
+    setText(view.armVal, `${formatStat(s.armyValue)}·K${s.kills}`);
+  }
+
+  private _renderScoreboard(snapshots: ObserverTeamSnapshot[]): void {
+    if (!this._scoreboardEl) return;
+    const structKey = this._teamStructureKey(snapshots);
+    if (structKey !== this._scoreboardStructKey) {
+      this._scoreboardStructKey = structKey;
+      this._cardViews.clear();
+      this._scoreboardEl.replaceChildren();
+      for (const s of snapshots) {
+        const view = this._buildTeamCard(s);
+        this._cardViews.set(s.id, view);
+        this._scoreboardEl.appendChild(view.card);
+      }
+    }
+    for (const s of snapshots) {
+      const view = this._cardViews.get(s.id);
+      if (view) this._updateTeamCard(view, s);
+    }
+  }
+
+  private _syncPovCards(): void {
+    for (const [id, view] of this._cardViews) {
+      const s = this._latestSnaps.get(id);
+      if (s) this._updateTeamCard(view, s);
+    }
+  }
+
+  private _buildTeamCell(s: ObserverTeamSnapshot): HTMLTableCellElement {
+    const td = document.createElement('td');
+    const teamDiv = document.createElement('div');
+    teamDiv.className = 'obs-table-team';
+    const dot = document.createElement('span');
+    dot.className = 'obs-team-dot';
+    dot.style.background = s.colorHex;
+    const lbl = document.createElement('span');
+    lbl.textContent = s.name;
+    teamDiv.append(dot, lbl);
+    td.appendChild(teamDiv);
+    return td;
+  }
+
+  private _buildTable(snapshots: ObserverTeamSnapshot[], headers: string[]): Map<number, HTMLElement[]> {
+    const table = document.createElement('table');
+    table.className = 'obs-table';
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    for (const h of headers) {
+      const th = document.createElement('th');
+      th.textContent = h;
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+    const tbody = document.createElement('tbody');
+    const cells = new Map<number, HTMLElement[]>();
+    for (const s of snapshots) {
+      const tr = document.createElement('tr');
+      const row: HTMLElement[] = [];
+      tr.appendChild(this._buildTeamCell(s));
+      for (let i = 1; i < headers.length; i++) {
+        const td = document.createElement('td');
+        row.push(td);
+        tr.appendChild(td);
+      }
+      cells.set(s.id, row);
+      tbody.appendChild(tr);
+    }
+    table.append(thead, tbody);
+    this._casterBodyEl!.appendChild(table);
+    return cells;
+  }
+
+  /** Builds the active tab's body once per tab and team list; later updates only change text. */
+  private _buildCasterBody(snapshots: ObserverTeamSnapshot[]): void {
+    const body = this._casterBodyEl!;
+    body.replaceChildren();
+    this._casterCells.clear();
+    this._prodViews.clear();
+    this._graphBtns.clear();
+    this._graphDrawKey = '';
 
     if (this.activeTab === 'economy') {
-      const table = document.createElement('table');
-      table.className = 'obs-table';
-      const thead = document.createElement('thead');
-      thead.innerHTML = '<tr><th>PLAYER</th><th>VITRIX</th><th>ALLOY</th><th>HARV</th><th>REL</th></tr>';
-      const tbody = document.createElement('tbody');
-      for (const s of snapshots) {
-        const tr = document.createElement('tr');
-        const tdName = document.createElement('td');
-        const teamDiv = document.createElement('div');
-        teamDiv.className = 'obs-table-team';
-        const dot = document.createElement('span');
-        dot.className = 'obs-team-dot';
-        dot.style.background = s.colorHex;
-        const lbl = document.createElement('span');
-        lbl.textContent = s.name;
-        teamDiv.append(dot, lbl);
-        tdName.appendChild(teamDiv);
-
-        const tdVtx = document.createElement('td');
-        tdVtx.textContent = `$${s.credits}${s.vtxPerMin > 0 ? ` (+${s.vtxPerMin})` : ''}`;
-        const tdAly = document.createElement('td');
-        tdAly.textContent = `${s.alloy}${s.alloyPerMin > 0 ? ` (+${s.alloyPerMin})` : ''}`;
-        const tdHarv = document.createElement('td');
-        tdHarv.textContent = String(s.harvesters + s.salvagers);
-        const tdRel = document.createElement('td');
-        tdRel.textContent = String(s.salvageRelays);
-
-        tr.append(tdName, tdVtx, tdAly, tdHarv, tdRel);
-        tbody.appendChild(tr);
-      }
-      table.append(thead, tbody);
-      this._casterBodyEl.appendChild(table);
+      this._casterCells = this._buildTable(snapshots, ['PLAYER', 'VITRIX', 'ALLOY', 'HARV', 'REL']);
       return;
     }
-
+    if (this.activeTab === 'army') {
+      this._casterCells = this._buildTable(snapshots, ['PLAYER', 'ARMY', 'VAL', 'KILLS', 'LOST']);
+      return;
+    }
     if (this.activeTab === 'production') {
       for (const s of snapshots) {
         const row = document.createElement('div');
         row.className = 'obs-prod-row';
         row.style.setProperty('--team-col', s.colorHex);
-
         const head = document.createElement('div');
         head.className = 'obs-prod-team-head';
         const nameEl = document.createElement('span');
-        nameEl.textContent = `${s.name} · T${s.yardTier}`;
         const popEl = document.createElement('span');
-        popEl.textContent = `${s.popUsed}/${s.popCap} POP`;
         head.append(nameEl, popEl);
-
         const chips = document.createElement('div');
         chips.className = 'obs-prod-chips';
-        if (s.queues.length === 0) {
-          const idle = document.createElement('span');
-          idle.className = 'obs-prod-chip';
-          idle.style.opacity = '0.55';
-          idle.textContent = 'QUEUES IDLE';
-          chips.appendChild(idle);
-        } else {
-          for (const q of s.queues) {
-            const chip = document.createElement('span');
-            chip.className = 'obs-prod-chip';
-            chip.textContent = `${q.label} ${q.pct}%`;
-            chips.appendChild(chip);
-          }
-        }
         row.append(head, chips);
-        this._casterBodyEl.appendChild(row);
+        body.appendChild(row);
+        this._prodViews.set(s.id, { nameEl, popEl, chips, chipKey: '' });
       }
-      return;
-    }
-
-    if (this.activeTab === 'army') {
-      const table = document.createElement('table');
-      table.className = 'obs-table';
-      const thead = document.createElement('thead');
-      thead.innerHTML = '<tr><th>PLAYER</th><th>ARMY</th><th>VAL</th><th>KILLS</th><th>LOST</th></tr>';
-      const tbody = document.createElement('tbody');
-      for (const s of snapshots) {
-        const tr = document.createElement('tr');
-        const tdName = document.createElement('td');
-        const teamDiv = document.createElement('div');
-        teamDiv.className = 'obs-table-team';
-        const dot = document.createElement('span');
-        dot.className = 'obs-team-dot';
-        dot.style.background = s.colorHex;
-        const lbl = document.createElement('span');
-        lbl.textContent = s.name;
-        teamDiv.append(dot, lbl);
-        tdName.appendChild(teamDiv);
-
-        const tdCount = document.createElement('td');
-        tdCount.textContent = String(s.combatUnitCount);
-        const tdVal = document.createElement('td');
-        tdVal.textContent = String(s.armyValue);
-        const tdKills = document.createElement('td');
-        tdKills.textContent = String(s.kills);
-        const tdLost = document.createElement('td');
-        tdLost.textContent = String(s.losses);
-
-        tr.append(tdName, tdCount, tdVal, tdKills, tdLost);
-        tbody.appendChild(tr);
-      }
-      table.append(thead, tbody);
-      this._casterBodyEl.appendChild(table);
       return;
     }
 
     // Tab 4: Graphs (<canvas> sparklines)
     const wrap = document.createElement('div');
     wrap.className = 'obs-graph-wrap';
-
     const metricBar = document.createElement('div');
     metricBar.className = 'obs-graph-tabs';
     for (const m of [
@@ -1170,24 +1267,95 @@ export class ObserverHud {
     ]) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `obs-graph-btn${this.graphMetric === m.id ? ' is-active' : ''}`;
+      btn.className = 'obs-graph-btn';
       btn.textContent = m.label;
-      btn.addEventListener('click', () => {
-        this.graphMetric = m.id;
-        this._lastCasterKey = '';
-      });
+      btn.addEventListener('click', () => this.setGraphMetric(m.id));
       metricBar.appendChild(btn);
+      this._graphBtns.set(m.id, btn);
     }
-
     if (!this._graphCanvas) {
       this._graphCanvas = document.createElement('canvas');
       this._graphCanvas.className = 'obs-graph-canvas';
       this._graphCanvas.width = 320;
       this._graphCanvas.height = 150;
     }
-
     wrap.append(metricBar, this._graphCanvas);
-    this._casterBodyEl.appendChild(wrap);
+    body.appendChild(wrap);
+  }
+
+  setGraphMetric(metric: GraphMetricId): void {
+    this.graphMetric = metric;
+    for (const [id, btn] of this._graphBtns) {
+      btn.classList.toggle('is-active', id === metric);
+      btn.setAttribute('aria-pressed', String(id === metric));
+    }
+    this._graphDrawKey = '';
+  }
+
+  private _renderCasterPanel(snapshots: ObserverTeamSnapshot[]): void {
+    if (!this._casterBodyEl || !this.casterVisible) return;
+
+    const structKey = `${this.activeTab}|${this._teamStructureKey(snapshots)}`;
+    if (structKey !== this._casterStructKey) {
+      this._casterStructKey = structKey;
+      this._buildCasterBody(snapshots);
+      if (this.activeTab === 'graphs') this.setGraphMetric(this.graphMetric);
+    }
+
+    if (this.activeTab === 'economy') {
+      for (const s of snapshots) {
+        const c = this._casterCells.get(s.id);
+        if (!c) continue;
+        setText(c[0], `$${formatStat(s.credits)}${s.vtxPerMin > 0 ? ` (+${formatStat(s.vtxPerMin)})` : ''}`);
+        setText(c[1], `${formatStat(s.alloy)}${s.alloyPerMin > 0 ? ` (+${formatStat(s.alloyPerMin)})` : ''}`);
+        setText(c[2], String(s.harvesters + s.salvagers));
+        setText(c[3], String(s.salvageRelays));
+      }
+      return;
+    }
+    if (this.activeTab === 'army') {
+      for (const s of snapshots) {
+        const c = this._casterCells.get(s.id);
+        if (!c) continue;
+        setText(c[0], String(s.combatUnitCount));
+        setText(c[1], formatStat(s.armyValue));
+        setText(c[2], String(s.kills));
+        setText(c[3], String(s.losses));
+      }
+      return;
+    }
+    if (this.activeTab === 'production') {
+      for (const s of snapshots) {
+        const v = this._prodViews.get(s.id);
+        if (!v) continue;
+        setText(v.nameEl, `${s.name} · T${s.yardTier}`);
+        setText(v.popEl, `${s.popUsed}/${s.popCap} POP${s.popQueued > 0 ? ` (+${s.popQueued})` : ''}`);
+        // Chips are display only, so replacing them when the queue changes cannot swallow a click.
+        const chipKey = s.queues.map((q) => `${q.category}:${q.label}:${q.pct}`).join(',');
+        if (chipKey === v.chipKey) continue;
+        v.chipKey = chipKey;
+        v.chips.replaceChildren();
+        if (s.queues.length === 0) {
+          const idle = document.createElement('span');
+          idle.className = 'obs-prod-chip is-idle';
+          idle.textContent = 'QUEUES IDLE';
+          v.chips.appendChild(idle);
+        } else {
+          for (const q of s.queues) {
+            const chip = document.createElement('span');
+            chip.className = `obs-prod-chip is-${q.category}`;
+            chip.textContent = q.category === 'placing' ? q.label : `${q.label} ${q.pct}%`;
+            v.chips.appendChild(chip);
+          }
+        }
+      }
+      return;
+    }
+
+    const last = this.history[this.history.length - 1];
+    const drawKey = `${this.graphMetric}:${this.history.length}:${last?.timeSec ?? -1}`;
+    if (drawKey === this._graphDrawKey) return;
+    this._graphDrawKey = drawKey;
     this._drawSparklineGraph(snapshots);
   }
 
@@ -1311,7 +1479,17 @@ export class ObserverHud {
         dot.className = `obs-event-marker is-${ev.type || 'battle'}`;
         dot.style.left = `${pct.toFixed(2)}%`;
         dot.title = `${formatMatchTime(ev.tick / 20)} · ${ev.label}`;
+        // A control, so fullscreen locked clicks are forwarded to it and the keyboard can reach it.
+        dot.setAttribute('role', 'button');
+        dot.setAttribute('tabindex', '0');
+        dot.setAttribute('aria-label', `Seek to ${formatMatchTime(ev.tick / 20)}: ${ev.label}`);
         dot.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.cb.onSeekTick?.(ev.tick);
+        });
+        dot.addEventListener('keydown', (e: KeyboardEvent) => {
+          if (e.key !== 'Enter' && e.key !== ' ' && e.code !== 'Space') return;
+          e.preventDefault();
           e.stopPropagation();
           this.cb.onSeekTick?.(ev.tick);
         });
