@@ -68,6 +68,7 @@ import { resolveMapTheme } from './mapThemes.js';
 import { runSceneStage } from './sceneComposer.js';
 import { finalizeRoadStage } from './roadStage.js';
 import { populateRichProps } from './urbanProps.js';
+import { placeHazardWarningBoards } from './hazardBoards.js';
 import { assignSeededPlaceNames } from './placeNames.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
@@ -1001,6 +1002,8 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
       });
   // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
   assignSeededPlaceNames(map, seed);
+  // Stage 12: a warning row beside each hazard still without a board (#100); no random numbers.
+  if (!previewOnly) placeHazardWarningBoards(map, used);
 
   map.generationMetrics = {
     routerNodeExpansions: highwayPlan.routerNodeExpansions,

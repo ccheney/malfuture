@@ -222,7 +222,7 @@ test('Phase 2a Objective Kits: every objective hosts one passable framing rule o
 });
 
 test('Shared terrain fields, widened lanes, and land-use zones are pure, complete on outskirts, and deterministic (#47)', async () => {
-  assert.equal(MAPGEN_VERSION, 4, 'MAPGEN_VERSION is 4 since Phase 3 changed preset seeds and themes (#79)');
+  assert.equal(MAPGEN_VERSION, 5, 'MAPGEN_VERSION is 5 since Phase 5 added the hazard warning rows (#100)');
 
   for (const relPath of ['src/game/map/fields.ts', 'src/game/map/landUse.ts']) {
     const src = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');

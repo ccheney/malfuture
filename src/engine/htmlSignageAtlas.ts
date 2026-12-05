@@ -20,6 +20,10 @@ import { createTexture2D } from './gl.js';
 export const SIGNAGE_ATLAS_WIDTH = 2048;
 export const SIGNAGE_ATLAS_HEIGHT = 2048;
 export const SIGNAGE_UPDATE_INTERVAL_MS = 80; // 12.5 Hz throttled upload (< 0.5 ms/frame)
+export const HERO_ANIM_INTERVAL_MS = 100; // ~10 Hz hero animated tile cadence (#97)
+export const MAX_HERO_ANIM_TILES = 4;
+export const HERO_ANIM_SLOT_INDICES: readonly number[] = [0, 12, 21, 31];
+const HERO_ANIM_SLOT_SET = new Set<number>(HERO_ANIM_SLOT_INDICES);
 
 export type SignageSlotKind = 'wide' | 'tall' | 'square' | 'marquee' | 'banner' | 'hq' | 'telemetry';
 export type SignageSvgKind = 'sparkline' | 'ring' | 'powerbar';
@@ -85,7 +89,79 @@ export interface SignageState {
   bridgesHolo?: number;
   nextGeoEruptionSec?: number | null;
   cryoBreachCount?: number;
+  disasterWarningSec?: number | null;
+  zonePowerLost?: boolean;
+  /** Match ad slogan and shop name from the Prompt API batch or its authored fallback (#102). */
+  adSlogan?: string;
+  shopName?: string;
 }
+
+export interface SignagePosterMeta {
+  id: string;
+  url: string;
+  slotId: string;
+  slotIndex: number;
+  subject: string;
+}
+
+export const SIGNAGE_POSTERS: readonly SignagePosterMeta[] = [
+  {
+    id: 'ironbloom_corp',
+    url: './assets/posters/poster_ironbloom_corp.png',
+    slotId: 'wide_faction',
+    slotIndex: 2,
+    subject: 'Ironbloom heavy industry foundry & orbital forge union',
+  },
+  {
+    id: 'glassbone_grid',
+    url: './assets/posters/poster_glassbone_grid.png',
+    slotId: 'sq_monument',
+    slotIndex: 8,
+    subject: 'Glassbone stealth prism security lattice showcase',
+  },
+  {
+    id: 'chitin_covenant',
+    url: './assets/posters/poster_chitin_covenant.png',
+    slotId: 'wide_synth',
+    slotIndex: 3,
+    subject: 'Chitin Covenant bioluminescent bio-synthesis emblem',
+  },
+  {
+    id: 'vitrix_hazard',
+    url: './assets/posters/poster_vitrix_hazard.png',
+    slotId: 'sq_hazard',
+    slotIndex: 10,
+    subject: 'High-voltage Vitrix refinery reactor hazard placard',
+  },
+  {
+    id: 'noodle_bazaar',
+    url: './assets/posters/poster_noodle_bazaar.png',
+    slotId: 'sq_bazaar',
+    slotIndex: 11,
+    subject: 'Night-market synth-noodle cyber bazaar neon sign',
+  },
+  {
+    id: 'salvage_depot',
+    url: './assets/posters/poster_salvage_depot.png',
+    slotId: 'wide_fuel',
+    slotIndex: 29,
+    subject: 'Scrapyard alloy crane & refueling gantry depot poster',
+  },
+  {
+    id: 'maglev_ringline',
+    url: './assets/posters/poster_maglev_ringline.png',
+    slotId: 'wide_highway',
+    slotIndex: 16,
+    subject: 'Maglev transit ringline & arterial expressway corridor map',
+  },
+  {
+    id: 'blackout_sector',
+    url: './assets/posters/poster_blackout_sector.png',
+    slotId: 'wide_portal',
+    slotIndex: 19,
+    subject: 'Blackout frontier perimeter storm lockdown advisory',
+  },
+];
 
 export interface SignageTileDescriptor {
   kicker: string;
@@ -95,6 +171,7 @@ export interface SignageTileDescriptor {
   accent: string;
   alert: boolean;
   ion: boolean;
+  posterUrl?: string;
   svgKind?: SignageSvgKind | null;
   svgRatio?: number;
   svgValues?: number[];
@@ -104,6 +181,7 @@ export interface SignageTileDescriptor {
 
 interface SignageTileRefs {
   el: HTMLDivElement;
+  posterImg?: HTMLImageElement | null;
   kicker: HTMLDivElement;
   title: HTMLDivElement;
   sub: HTMLDivElement;
@@ -570,6 +648,10 @@ export function extractSignageStateFromSim(
     bridgesHolo,
     nextGeoEruptionSec,
     cryoBreachCount,
+    // Fog-gated by the signage pass and applied in HtmlSignageAtlas.update() (#96). The local team's
+    // own brownout is the LOW PWR state, read from its power summary above.
+    disasterWarningSec: null,
+    zonePowerLost: false,
   };
 }
 
@@ -601,7 +683,10 @@ function injectAtlasStylesOnce(): void {
       justify-content: space-between;
       overflow: hidden;
       box-shadow: inset 0 0 26px rgba(46, 238, 255, 0.22);
-      animation: sg-neon-flicker 4.2s ease-in-out infinite;
+    }
+    #world-signage-atlas .sg-tile.is-hero-pulse {
+      box-shadow: inset 0 0 32px rgba(46, 238, 255, 0.34);
+      filter: brightness(1.07);
     }
     #world-signage-atlas .sg-tile.sg-hq {
       border-width: 5px;
@@ -613,11 +698,37 @@ function injectAtlasStylesOnce(): void {
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    #world-signage-atlas .sg-tile > .sg-poster {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.34;
+      pointer-events: none;
+      z-index: 0;
+      display: none;
+    }
+    #world-signage-atlas .sg-tile.has-poster::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+      background: linear-gradient(135deg, rgba(6, 10, 20, 0.72), rgba(6, 10, 20, 0.44));
+    }
+    #world-signage-atlas .sg-tile > .sg-kicker,
+    #world-signage-atlas .sg-tile > .sg-title,
+    #world-signage-atlas .sg-tile > .sg-sub {
+      position: relative;
+      z-index: 2;
+    }
     #world-signage-atlas .sg-tile::after {
       content: '';
       position: absolute;
       inset: 0;
       pointer-events: none;
+      z-index: 2;
       background: repeating-linear-gradient(
         to bottom,
         rgba(255, 255, 255, 0.04) 0px,
@@ -629,7 +740,6 @@ function injectAtlasStylesOnce(): void {
     #world-signage-atlas .sg-tile.is-alert {
       border-color: #ff3850;
       background: radial-gradient(circle at 50% 50%, rgba(92, 14, 22, 0.96), #140409 90%);
-      animation: sg-alert-pulse 0.65s infinite alternate;
     }
     #world-signage-atlas .sg-tile.is-ion {
       border-color: #9e6dff;
@@ -664,6 +774,7 @@ function injectAtlasStylesOnce(): void {
       right: 18px;
       bottom: 16px;
       pointer-events: none;
+      z-index: 2;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -673,17 +784,17 @@ function injectAtlasStylesOnce(): void {
       right: 20px;
       bottom: 18px;
       height: 34px;
+      pointer-events: none;
+      z-index: 2;
       display: flex;
       align-items: flex-end;
       gap: 4px;
-      pointer-events: none;
     }
     #world-signage-atlas .sg-eq-bar {
       width: 10px;
       height: 100%;
       transform-origin: bottom center;
       background: var(--sg-border, #2eeeff);
-      animation: sg-eq-bounce 0.85s ease-in-out infinite alternate;
     }
     #world-signage-atlas .sg-eq-bar:nth-child(odd) {
       background: var(--sg-accent, #ffd666);
@@ -698,7 +809,6 @@ function injectAtlasStylesOnce(): void {
     #world-signage-atlas .sg-marquee .sg-title {
       font-size: 32px;
       white-space: nowrap;
-      animation: sg-ticker-scroll 7s linear infinite;
     }
     @keyframes sg-neon-flicker {
       0%, 92%, 100% {
@@ -779,8 +889,16 @@ export class HtmlSignageAtlas {
   updateIntervalMs: number;
   texture: WebGLTexture | null;
   slotSignatures: string[];
+  lastUploadedSlots: number[];
+  lastAnimatedSlotCount: number;
   private _texWidth: number;
   private _texHeight: number;
+  private _perfLevel: number;
+  private _visibleSlots: Set<number> | null;
+  private _lastHeroBucket: number;
+  private _reactiveSignals: Pick<SignageState, 'zonePowerLost' | 'disasterWarningSec'>;
+  private _persistedAdSlogan: string;
+  private _persistedShopName: string;
   private _state: SignageState;
   private _persistedCallsigns: Record<number, string>;
   private _persistedHeadline: string;
@@ -791,12 +909,15 @@ export class HtmlSignageAtlas {
   private _paintPending: boolean;
   private _atlasEl: HTMLDivElement | null;
   private _tileEls: SignageTileRefs[];
+  private _elToSlotIdx: Map<unknown, number>;
   private _pendingDirtySlots: Set<number>;
-  private _boundOnPaint: (() => void) | null;
+  private _boundOnPaint: ((ev?: Event & { changedElements?: unknown[] }) => void) | null;
   private _fallbackCanvas: HTMLCanvasElement | OffscreenCanvas | null;
   private _fallbackCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   private _scratchCanvas: HTMLCanvasElement | OffscreenCanvas | null;
   private _scratchCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  private _posterImages: Map<string, HTMLImageElement | null>;
+  private _slotPosterUrls: string[];
 
   constructor(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | null = null) {
     this.gl = gl;
@@ -821,6 +942,14 @@ export class HtmlSignageAtlas {
     this._generateMipmapsSafe();
     this._texWidth = this.width;
     this._texHeight = this.height;
+    this._perfLevel = 0;
+    this._visibleSlots = null;
+    this._lastHeroBucket = -1;
+    this._reactiveSignals = { zonePowerLost: false, disasterWarningSec: null };
+    this._persistedAdSlogan = '';
+    this._persistedShopName = '';
+    this.lastUploadedSlots = [];
+    this.lastAnimatedSlotCount = 0;
 
     this._persistedCallsigns = {};
     this._persistedHeadline = '';
@@ -833,6 +962,7 @@ export class HtmlSignageAtlas {
 
     this._atlasEl = null;
     this._tileEls = [];
+    this._elToSlotIdx = new Map();
     this.slotSignatures = new Array<string>(SIGNAGE_SLOTS.length).fill('');
     this._pendingDirtySlots = new Set<number>();
     this._boundOnPaint = null;
@@ -841,6 +971,8 @@ export class HtmlSignageAtlas {
     this._fallbackCtx = null;
     this._scratchCanvas = null;
     this._scratchCtx = null;
+    this._posterImages = new Map();
+    this._slotPosterUrls = new Array<string>(SIGNAGE_SLOTS.length).fill('');
 
     this._initBackend();
   }
@@ -997,11 +1129,31 @@ export class HtmlSignageAtlas {
         this._tileEls = SIGNAGE_SLOTS.map((slot, slotIdx) => {
           const el = document.createElement('div');
           el.className = `sg-tile sg-${slot.kind}`;
+          el.setAttribute('drawable', '');
           el.dataset.slot = slot.id;
           el.style.left = `${slot.x}px`;
           el.style.top = `${slot.y}px`;
           el.style.width = `${slot.w}px`;
           el.style.height = `${slot.h}px`;
+          this._elToSlotIdx.set(el, slotIdx);
+
+          const posterImg = document.createElement('img');
+          posterImg.className = 'sg-poster';
+          posterImg.alt = '';
+          posterImg.decoding = 'async';
+          posterImg.addEventListener('load', () => {
+            this.slotSignatures[slotIdx] = '';
+            this._pendingDirtySlots.add(slotIdx);
+            this._dirty = true;
+            if (!this._paintPending && typeof this.canvas?.requestPaint === 'function') {
+              this._paintPending = true;
+              try {
+                this.canvas.requestPaint();
+              } catch {
+                this._paintPending = false;
+              }
+            }
+          });
 
           const kicker = document.createElement('div');
           kicker.className = 'sg-kicker';
@@ -1010,6 +1162,7 @@ export class HtmlSignageAtlas {
           const sub = document.createElement('div');
           sub.className = 'sg-sub';
 
+          el.appendChild(posterImg);
           el.appendChild(kicker);
           el.appendChild(title);
           el.appendChild(sub);
@@ -1042,7 +1195,7 @@ export class HtmlSignageAtlas {
           }
 
           root.appendChild(el);
-          return { el, kicker, title, sub, svgWrap, svgPrimary, svgSecondary, svgBars };
+          return { el, posterImg, kicker, title, sub, svgWrap, svgPrimary, svgSecondary, svgBars };
         });
 
         canvas.appendChild(root);
@@ -1050,15 +1203,28 @@ export class HtmlSignageAtlas {
         this.useHtmlInCanvas = true;
         this._ensureTextureSize(true);
 
-        this._boundOnPaint = () => {
+        this._boundOnPaint = (ev?: Event & { changedElements?: unknown[] }) => {
           this._paintPending = false;
           if (!this.texture || !this._atlasEl || this.gl.isContextLost?.()) return;
           try {
             this._ensureTextureSize(true);
             const drawableGl = this.gl as DrawableWebGL2Context;
             this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture);
-            const dirtyIds = Array.from(this._pendingDirtySlots);
+
+            const changedTileIds: number[] = [];
+            const rawChanged =
+              ev && 'changedElements' in ev && Array.isArray(ev.changedElements) ? ev.changedElements : null;
+            if (rawChanged) {
+              for (let c = 0; c < rawChanged.length; c++) {
+                const idx = this._elToSlotIdx.get(rawChanged[c]);
+                if (idx !== undefined) changedTileIds.push(idx);
+              }
+            }
+
+            const dirtyIds = changedTileIds.length > 0 ? changedTileIds : Array.from(this._pendingDirtySlots);
             this._pendingDirtySlots.clear();
+            this.lastUploadedSlots = [];
+
             let subUploaded = false;
             if (dirtyIds.length > 0 && dirtyIds.length < SIGNAGE_SLOTS.length) {
               try {
@@ -1068,15 +1234,18 @@ export class HtmlSignageAtlas {
                   const tile = this._tileEls[idx];
                   if (slot && tile?.el) {
                     drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, slot.x, slot.y, tile.el);
+                    this.lastUploadedSlots.push(idx);
                   }
                 }
                 subUploaded = true;
               } catch {
                 subUploaded = false;
+                this.lastUploadedSlots = [];
               }
             }
             if (!subUploaded) {
               drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, 0, 0, this._atlasEl);
+              this.lastUploadedSlots = SIGNAGE_SLOTS.map((_, idx) => idx);
             }
             if (typeof this.gl.generateMipmap === 'function') {
               this.gl.generateMipmap(this.gl.TEXTURE_2D);
@@ -1121,7 +1290,32 @@ export class HtmlSignageAtlas {
     }
     this._atlasEl = null;
     this._tileEls = [];
+    this._elToSlotIdx.clear();
     this.useHtmlInCanvas = false;
+  }
+
+  setVisibleSlots(slots: ReadonlySet<number> | null): void {
+    this._visibleSlots = slots ? new Set<number>(slots) : null;
+  }
+
+  setPerfLevel(level: number): void {
+    this._perfLevel = Math.max(0, Math.floor(Number(level) || 0));
+  }
+
+  isHeroAnimAllowed(): boolean {
+    return this.useHtmlInCanvas && this._perfLevel < 2 && this.updateIntervalMs < 300;
+  }
+
+  getActiveHeroSlots(): number[] {
+    if (!this.isHeroAnimAllowed()) return [];
+    const active: number[] = [];
+    for (let i = 0; i < HERO_ANIM_SLOT_INDICES.length && active.length < MAX_HERO_ANIM_TILES; i++) {
+      const idx = HERO_ANIM_SLOT_INDICES[i];
+      if (this._visibleSlots === null || this._visibleSlots.has(idx)) {
+        active.push(idx);
+      }
+    }
+    return active;
   }
 
   private _stateChanged(next: SignageState): boolean {
@@ -1149,7 +1343,11 @@ export class HtmlSignageAtlas {
       prev.bridgesDestroyed !== next.bridgesDestroyed ||
       prev.bridgesHolo !== next.bridgesHolo ||
       prev.cryoBreachCount !== next.cryoBreachCount ||
-      Math.ceil(prev.nextGeoEruptionSec ?? -1) !== Math.ceil(next.nextGeoEruptionSec ?? -1)
+      Math.ceil(prev.nextGeoEruptionSec ?? -1) !== Math.ceil(next.nextGeoEruptionSec ?? -1) ||
+      Math.ceil(prev.disasterWarningSec ?? -1) !== Math.ceil(next.disasterWarningSec ?? -1) ||
+      Boolean(prev.zonePowerLost) !== Boolean(next.zonePowerLost) ||
+      (prev.adSlogan ?? '') !== (next.adSlogan ?? '') ||
+      (prev.shopName ?? '') !== (next.shopName ?? '')
     ) {
       return true;
     }
@@ -1187,6 +1385,17 @@ export class HtmlSignageAtlas {
     this.enabled = next;
   }
 
+  /**
+   * Fog-gated zone power and disaster countdown from the signage pass (#96). Stored here and applied
+   * by update(), which stays the only writer of the painted state.
+   */
+  setReactiveSignals(signals: Pick<SignageState, 'zonePowerLost' | 'disasterWarningSec'>): void {
+    this._reactiveSignals = {
+      zonePowerLost: Boolean(signals.zonePowerLost),
+      disasterWarningSec: signals.disasterWarningSec ?? null,
+    };
+  }
+
   updateState(partialState: Partial<SignageState> = {}): void {
     if (partialState.playerCallsigns) {
       this._persistedCallsigns = {
@@ -1196,6 +1405,12 @@ export class HtmlSignageAtlas {
     }
     if (typeof partialState.newsHeadline === 'string') {
       this._persistedHeadline = sanitizeSignageLine(partialState.newsHeadline, 84);
+    }
+    if (typeof partialState.adSlogan === 'string') {
+      this._persistedAdSlogan = sanitizeSignageLine(partialState.adSlogan, 44);
+    }
+    if (typeof partialState.shopName === 'string') {
+      this._persistedShopName = sanitizeSignageLine(partialState.shopName, 26);
     }
     const nextState: SignageState = {
       ...this._state,
@@ -1207,6 +1422,11 @@ export class HtmlSignageAtlas {
       newsHeadline: partialState.newsHeadline !== undefined ? this._persistedHeadline : this._state.newsHeadline,
       economyHistory: partialState.economyHistory || this._economyHistory,
     };
+    // The gated flags have one source, setReactiveSignals(); a full state pushed here cannot reset them.
+    nextState.zonePowerLost = this._reactiveSignals.zonePowerLost;
+    nextState.disasterWarningSec = this._reactiveSignals.disasterWarningSec;
+    nextState.adSlogan = this._persistedAdSlogan;
+    nextState.shopName = this._persistedShopName;
     if (this._stateChanged(nextState) || this._lastUploadMs < 0) {
       this._dirty = true;
     }
@@ -1245,7 +1465,12 @@ export class HtmlSignageAtlas {
   ): void {
     if (!this.enabled) return;
 
-    if (Number.isFinite(this._lastUploadMs) && nowMs - this._lastUploadMs < this.updateIntervalMs) {
+    const activeHero = this.getActiveHeroSlots();
+    this.lastAnimatedSlotCount = activeHero.length;
+    const minInterval =
+      activeHero.length > 0 ? Math.min(this.updateIntervalMs, HERO_ANIM_INTERVAL_MS) : this.updateIntervalMs;
+
+    if (Number.isFinite(this._lastUploadMs) && nowMs - this._lastUploadMs < minInterval) {
       return;
     }
 
@@ -1254,6 +1479,10 @@ export class HtmlSignageAtlas {
       if (this._persistedHeadline && !nextState.newsHeadline) {
         nextState.newsHeadline = this._persistedHeadline;
       }
+      nextState.zonePowerLost = this._reactiveSignals.zonePowerLost;
+      nextState.disasterWarningSec = this._reactiveSignals.disasterWarningSec;
+      nextState.adSlogan = this._persistedAdSlogan;
+      nextState.shopName = this._persistedShopName;
       this._recordEconomySample(nextState, timeSec);
       nextState.economyHistory = this._economyHistory;
       if (this._stateChanged(nextState)) {
@@ -1262,6 +1491,17 @@ export class HtmlSignageAtlas {
       this._state = nextState;
     } else {
       this._recordEconomySample(this._state, timeSec);
+      if (Number.isFinite(timeSec) && timeSec !== this._state.time) {
+        this._state = { ...this._state, time: timeSec };
+      }
+    }
+
+    const heroBucket = activeHero.length > 0 ? Math.floor((Math.max(0, timeSec) * 1000) / HERO_ANIM_INTERVAL_MS) : -1;
+    if (heroBucket >= 0 && heroBucket !== this._lastHeroBucket) {
+      this._lastHeroBucket = heroBucket;
+      this._dirty = true;
+    } else if (heroBucket < 0 && this._lastHeroBucket >= 0) {
+      this._lastHeroBucket = -1;
     }
 
     if (!this._dirty && Number.isFinite(this._lastUploadMs)) {
@@ -1287,12 +1527,47 @@ export class HtmlSignageAtlas {
     }
   }
 
+  private _getOrLoadPosterImage(url: string, slotIdx: number): HTMLImageElement | null {
+    this._slotPosterUrls[slotIdx] = url;
+    if (this._posterImages.has(url)) {
+      return this._posterImages.get(url) ?? null;
+    }
+    if (typeof Image === 'undefined') {
+      this._posterImages.set(url, null);
+      return null;
+    }
+    try {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        for (let i = 0; i < this._slotPosterUrls.length; i++) {
+          if (this._slotPosterUrls[i] === url) {
+            this.slotSignatures[i] = '';
+          }
+        }
+        this._dirty = true;
+      };
+      img.onerror = () => {
+        this._posterImages.set(url, null);
+      };
+      img.src = url;
+      this._posterImages.set(url, img);
+      return img;
+    } catch {
+      this._posterImages.set(url, null);
+      return null;
+    }
+  }
+
   private _computeSlotSignature(slotIdx: number, d: SignageTileDescriptor): string {
     const svgPart = d.svgKind
       ? `|${d.svgKind}:${Math.round((d.svgRatio ?? 0) * 100)}:${(d.svgValues || []).slice(-6).join(',')}:${d.svgAlert ? 1 : 0}`
       : '';
+    const posterImg = d.posterUrl ? this._posterImages.get(d.posterUrl) : null;
+    const posterReady = posterImg && posterImg.complete && posterImg.naturalWidth > 0 ? 1 : 0;
+    const posterPart = d.posterUrl ? `|p:${d.posterUrl}:${posterReady}` : '';
     const animPart = d.animBucket !== undefined ? `|a:${d.animBucket}` : '';
-    return `${slotIdx}|${d.kicker}|${d.title}|${d.sub}|${d.border}|${d.accent}|${d.alert ? 1 : 0}|${d.ion ? 1 : 0}${svgPart}${animPart}`;
+    return `${slotIdx}|${d.kicker}|${d.title}|${d.sub}|${d.border}|${d.accent}|${d.alert ? 1 : 0}|${d.ion ? 1 : 0}${svgPart}${posterPart}${animPart}`;
   }
 
   _buildTileDescriptors(st: SignageState): SignageTileDescriptor[] {
@@ -1361,7 +1636,7 @@ export class HtmlSignageAtlas {
       });
     }
 
-    return [
+    const descriptors: SignageTileDescriptor[] = [
       // 0..3: Wide
       {
         kicker: emergencyKicker || 'VITRIX COMMODITIES // LIVE',
@@ -1391,15 +1666,22 @@ export class HtmlSignageAtlas {
         accent: brand.accent,
         alert: false,
         ion,
+        posterUrl:
+          st.dominantFaction === 'glassbone'
+            ? './assets/posters/poster_glassbone_grid.png'
+            : st.dominantFaction === 'chitin'
+              ? './assets/posters/poster_chitin_covenant.png'
+              : './assets/posters/poster_ironbloom_corp.png',
       },
       {
         kicker: 'SYNTH BROADCAST // 88.4',
         title: acid ? 'ACID RAIN ADVISORY' : 'NEO-SECTOR LIVE',
-        sub: acid ? 'CORROSIVE TIDE RISING' : 'VITRIX GRID NOMINAL // 24H',
+        sub: acid ? 'CORROSIVE TIDE RISING' : st.adSlogan || 'VITRIX GRID NOMINAL // 24H',
         border: acid ? '#62ff5e' : '#ff47a3',
         accent: '#3ce8ff',
         alert: acid && !ion,
         ion,
+        posterUrl: './assets/posters/poster_chitin_covenant.png',
       },
 
       // 4..7: Tall
@@ -1424,7 +1706,7 @@ export class HtmlSignageAtlas {
       {
         kicker: '夜食 // 24H',
         title: '合成麺処',
-        sub: 'CYBER RAMEN',
+        sub: st.shopName || 'CYBER RAMEN',
         border: '#ff9438',
         accent: '#ffe066',
         alert: false,
@@ -1449,49 +1731,62 @@ export class HtmlSignageAtlas {
         accent: brand.primary,
         alert: false,
         ion,
+        posterUrl: './assets/posters/poster_glassbone_grid.png',
       },
       {
         kicker: 'DATA NODE',
-        title: ion ? 'ERR//99' : lowPwr ? 'LOW PWR' : 'SYNC OK',
-        sub: `GRID ${prod}/${cons} MW`,
-        border: lowPwr ? '#ffaa38' : '#3ce8ff',
-        accent: '#62ff9c',
-        alert: false,
+        title: st.zonePowerLost ? 'POWER LOST' : ion ? 'ERR//99' : lowPwr ? 'LOW PWR' : 'SYNC OK',
+        sub: st.zonePowerLost ? 'SUBSTATION OFFLINE' : `GRID ${prod}/${cons} MW`,
+        border: st.zonePowerLost ? '#ff3850' : lowPwr ? '#ffaa38' : '#3ce8ff',
+        accent: st.zonePowerLost ? '#ffd666' : '#62ff9c',
+        alert: Boolean(st.zonePowerLost),
         ion,
         svgKind: 'powerbar',
-        svgRatio: pwrRatio,
-        svgAlert: lowPwr,
+        svgRatio: st.zonePowerLost ? 0.1 : pwrRatio,
+        svgAlert: Boolean(st.zonePowerLost || lowPwr),
       },
       {
         kicker:
-          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
-            ? 'GEOTHERMAL VENT'
-            : (st.cryoBreachCount ?? 0) > 0
-              ? 'CRYO PIPELINE'
-              : 'REACTOR',
+          st.disasterWarningSec != null && st.disasterWarningSec > 0
+            ? 'DISASTER WARNING'
+            : st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
+              ? 'GEOTHERMAL VENT'
+              : (st.cryoBreachCount ?? 0) > 0
+                ? 'CRYO PIPELINE'
+                : 'REACTOR',
         title:
-          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
-            ? `ERUPTION ${Math.max(1, Math.ceil(st.nextGeoEruptionSec))}S`
-            : (st.cryoBreachCount ?? 0) > 0
-              ? '-184°C BREACH'
-              : acid
-                ? 'HAZARD'
-                : 'HIGH V',
+          st.disasterWarningSec != null && st.disasterWarningSec > 0
+            ? `IMPACT IN ${Math.max(1, Math.ceil(st.disasterWarningSec))}S`
+            : st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
+              ? `ERUPTION ${Math.max(1, Math.ceil(st.nextGeoEruptionSec))}S`
+              : (st.cryoBreachCount ?? 0) > 0
+                ? '-184°C BREACH'
+                : acid
+                  ? 'HAZARD'
+                  : 'HIGH V',
         sub:
-          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
-            ? 'SEISMIC PRESSURE HIGH'
-            : (st.cryoBreachCount ?? 0) > 0
-              ? 'CRYOGENIC SLIP ZONE'
-              : 'FUEL & POWER',
+          st.disasterWarningSec != null && st.disasterWarningSec > 0
+            ? 'EVACUATE IMPACT ZONE'
+            : st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
+              ? 'SEISMIC PRESSURE HIGH'
+              : (st.cryoBreachCount ?? 0) > 0
+                ? 'CRYOGENIC SLIP ZONE'
+                : 'FUEL & POWER',
         border:
-          st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10
+          (st.disasterWarningSec != null && st.disasterWarningSec > 0) ||
+          (st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10)
             ? '#ff3850'
             : (st.cryoBreachCount ?? 0) > 0
               ? '#3ce8ff'
               : '#ffaa38',
         accent: '#ff4444',
-        alert: reentry || acid || (st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10),
+        alert:
+          (st.disasterWarningSec != null && st.disasterWarningSec > 0) ||
+          reentry ||
+          acid ||
+          (st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10),
         ion,
+        posterUrl: './assets/posters/poster_vitrix_hazard.png',
       },
       {
         kicker: 'BAZAAR',
@@ -1501,6 +1796,7 @@ export class HtmlSignageAtlas {
         accent: '#ffdf66',
         alert: false,
         ion,
+        posterUrl: './assets/posters/poster_noodle_bazaar.png',
       },
 
       // 12..15: Marquee
@@ -1533,11 +1829,16 @@ export class HtmlSignageAtlas {
       },
       {
         kicker: 'SECTOR DISPATCH',
-        title: emergencyKicker || 'ALL TRANSIT CORRIDORS CLEAR',
+        title:
+          st.disasterWarningSec != null && st.disasterWarningSec > 0
+            ? `DISASTER COUNTDOWN // T-${Math.max(1, Math.ceil(st.disasterWarningSec))}S`
+            : st.zonePowerLost
+              ? 'POWER LOST // SUBSTATION ALERT'
+              : emergencyKicker || 'ALL TRANSIT CORRIDORS CLEAR',
         sub: 'GRID TELEMETRY',
-        border: emergencyKicker ? '#ff3850' : '#62ff9c',
+        border: st.disasterWarningSec || st.zonePowerLost || emergencyKicker ? '#ff3850' : '#62ff9c',
         accent: '#ffd666',
-        alert: Boolean(emergencyKicker),
+        alert: Boolean(st.disasterWarningSec || st.zonePowerLost || emergencyKicker),
         ion,
       },
 
@@ -1557,6 +1858,7 @@ export class HtmlSignageAtlas {
         accent: '#ffd666',
         alert: reentry || (st.bridgesDestroyed ?? 0) > 0,
         ion,
+        posterUrl: './assets/posters/poster_maglev_ringline.png',
       },
       {
         kicker: 'HARBOR CONTROL // SEAPORT',
@@ -1584,6 +1886,7 @@ export class HtmlSignageAtlas {
         accent: '#3ce8ff',
         alert: reentry,
         ion,
+        posterUrl: './assets/posters/poster_blackout_sector.png',
       },
 
       // 20..22: Player Structure Telemetry w/ SVG Vector Gauges
@@ -1612,15 +1915,19 @@ export class HtmlSignageAtlas {
       },
       {
         kicker: `TECH GRID // ${edictLabel}`,
-        title: lowPwr ? `BROWNOUT ${prod}/${cons} MW` : `POWER SURPLUS ${prod}/${cons} MW`,
-        sub: `${brand.name} RESONANCE NETWORK`,
-        border: lowPwr ? '#ff3850' : '#62ff9c',
+        title: st.zonePowerLost
+          ? 'POWER LOST'
+          : lowPwr
+            ? `BROWNOUT ${prod}/${cons} MW`
+            : `POWER SURPLUS ${prod}/${cons} MW`,
+        sub: st.zonePowerLost ? 'ZONE SUBSTATION COMPROMISED' : `${brand.name} RESONANCE NETWORK`,
+        border: st.zonePowerLost || lowPwr ? '#ff3850' : '#62ff9c',
         accent: '#ffd666',
-        alert: lowPwr,
+        alert: Boolean(st.zonePowerLost || lowPwr),
         ion,
         svgKind: 'powerbar',
-        svgRatio: pwrRatio,
-        svgAlert: lowPwr,
+        svgRatio: st.zonePowerLost ? 0.1 : pwrRatio,
+        svgAlert: Boolean(st.zonePowerLost || lowPwr),
       },
 
       // 23..28: Multiplayer HQ Callsign Marquees (Teams 0..5)
@@ -1635,6 +1942,7 @@ export class HtmlSignageAtlas {
         accent: '#2eeeff',
         alert: false,
         ion,
+        posterUrl: './assets/posters/poster_salvage_depot.png',
       },
       {
         kicker: 'HIGHWAY TOLL GANTRY',
@@ -1655,6 +1963,20 @@ export class HtmlSignageAtlas {
         ion,
       },
     ];
+
+    // #97: Attach animBucket (~10 Hz) on <=4 visible hero tiles ONLY when HTML-in-Canvas is active
+    // and PerfGovernor < 2; offscreen tiles & Canvas2D fallback stay static (undefined animBucket).
+    const activeHero = typeof this?.getActiveHeroSlots === 'function' ? this.getActiveHeroSlots() : [];
+    if (activeHero.length > 0) {
+      const heroBucket = Math.floor((Math.max(0, st.time || 0) * 1000) / HERO_ANIM_INTERVAL_MS);
+      for (let i = 0; i < activeHero.length; i++) {
+        const idx = activeHero[i];
+        if (descriptors[idx]) {
+          descriptors[idx].animBucket = heroBucket;
+        }
+      }
+    }
+    return descriptors;
   }
 
   private _syncDomTiles(descriptors: readonly SignageTileDescriptor[]): number {
@@ -1670,9 +1992,29 @@ export class HtmlSignageAtlas {
       this._pendingDirtySlots.add(i);
       dirtyCount++;
 
-      refs.el.className = `sg-tile sg-${slot.kind}${d.alert ? ' is-alert' : ''}${d.ion ? ' is-ion' : ''}`;
+      const isHeroPulse = d.animBucket !== undefined && d.animBucket % 2 === 1;
+      const hasPoster = Boolean(d.posterUrl);
+      refs.el.className = `sg-tile sg-${slot.kind}${hasPoster ? ' has-poster' : ''}${d.alert ? ' is-alert' : ''}${d.ion ? ' is-ion' : ''}${isHeroPulse ? ' is-hero-pulse' : ''}`;
+      if (refs.posterImg) {
+        if (d.posterUrl) {
+          if (refs.posterImg.dataset.posterSrc !== d.posterUrl) {
+            refs.posterImg.dataset.posterSrc = d.posterUrl;
+            refs.posterImg.src = d.posterUrl;
+          }
+          refs.posterImg.style.display = 'block';
+        } else {
+          if (refs.posterImg.dataset.posterSrc) {
+            delete refs.posterImg.dataset.posterSrc;
+            refs.posterImg.removeAttribute('src');
+          }
+          refs.posterImg.style.display = 'none';
+        }
+      }
       refs.el.style.setProperty('--sg-border', d.border);
       refs.el.style.setProperty('--sg-accent', d.accent);
+      if (d.animBucket !== undefined) {
+        refs.el.style.setProperty('--sg-anim-bucket', String(d.animBucket));
+      }
       // Always write via textContent — never innerHTML
       refs.kicker.textContent = d.kicker;
       refs.title.textContent = d.title;
@@ -1715,6 +2057,31 @@ export class HtmlSignageAtlas {
     ctx.fillStyle = d.alert ? '#26080f' : d.ion ? '#170b2b' : '#091224';
     ctx.fillRect(s.x + 2, s.y + 2, s.w - 4, s.h - 4);
 
+    // #98: Optional Nano Banana 256x256 poster artwork behind text with dark contrast scrim
+    if (d.posterUrl) {
+      const posterImg = this._getOrLoadPosterImage(d.posterUrl, slotIdx);
+      if (posterImg && posterImg.complete && posterImg.naturalWidth > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(s.x + 2, s.y + 2, s.w - 4, s.h - 4);
+        ctx.clip();
+        const dstW = s.w - 4;
+        const dstH = s.h - 4;
+        const imgAspect = posterImg.naturalWidth / Math.max(1, posterImg.naturalHeight);
+        const dstAspect = dstW / Math.max(1, dstH);
+        const drawW = imgAspect > dstAspect ? dstH * imgAspect : dstW;
+        const drawH = imgAspect > dstAspect ? dstH : dstW / Math.max(0.01, imgAspect);
+        const drawX = s.x + 2 + (dstW - drawW) * 0.5;
+        const drawY = s.y + 2 + (dstH - drawH) * 0.5;
+        ctx.globalAlpha = 0.34;
+        ctx.drawImage(posterImg, drawX, drawY, drawW, drawH);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = 'rgba(6, 10, 20, 0.54)';
+        ctx.fillRect(s.x + 2, s.y + 2, dstW, dstH);
+        ctx.restore();
+      }
+    }
+
     // Neon border
     ctx.strokeStyle = d.border;
     ctx.lineWidth = s.kind === 'hq' ? 5 : 4;
@@ -1755,14 +2122,15 @@ export class HtmlSignageAtlas {
       ctx.textBaseline = 'top';
       ctx.fillText(d.kicker, s.x + 18, s.y + 14, s.w - 36);
 
-      const scrollOffset = ((timeSec * 48 + slotIdx * 70) % 120) - 60;
+      const isStaticHero = HERO_ANIM_SLOT_SET.has(slotIdx) || d.animBucket === undefined;
+      const scrollOffset = isStaticHero ? 0 : ((timeSec * 48 + slotIdx * 70) % 120) - 60;
       ctx.save();
       ctx.beginPath();
       ctx.rect(s.x + 12, s.y + 38, s.w - 24, s.h - 52);
       ctx.clip();
       ctx.fillStyle = '#f2fbff';
       ctx.font = '900 30px monospace';
-      ctx.fillText(d.title, s.x + 22 - scrollOffset * 0.4, s.y + 50);
+      ctx.fillText(d.title, s.x + 22 - scrollOffset * 0.4, s.y + 50, s.w - 44);
       ctx.restore();
       return;
     }
@@ -1831,7 +2199,9 @@ export class HtmlSignageAtlas {
       const barCount = 8;
       const barW = 10;
       for (let b = 0; b < barCount; b++) {
-        const bh = 8 + Math.abs(Math.sin(timeSec * 3.8 + slotIdx * 1.7 + b * 0.8)) * 26;
+        const bh = HERO_ANIM_SLOT_SET.has(slotIdx)
+          ? 12 + ((b * 5 + slotIdx) % 4) * 6
+          : 8 + Math.abs(Math.sin(timeSec * 3.8 + slotIdx * 1.7 + b * 0.8)) * 26;
         ctx.fillStyle = b % 2 === 0 ? d.border : d.accent;
         ctx.fillRect(s.x + s.w - 22 - (barCount - b) * (barW + 4), s.y + s.h - 18 - bh, barW, bh);
       }

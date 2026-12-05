@@ -1369,3 +1369,74 @@ test('Phase 2b (#60): strongpoints and bunkers keep master HP, damage, range and
     }
   }
 });
+
+// Capture points (tech landmarks, maglev waystations, sacred resonators): only armed ground units hold or contest.
+const CAPTURE_POINT_RIGS = {
+  watch_post: () => {
+    const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 4242 });
+    const point = sim.worldMechanics.techLandmarks.find((l) => l.type === 'watch_post');
+    return { sim, point, holdSec: 6.0 };
+  },
+  waystation: () => {
+    const sim = new Simulation(generateMap('maglev_ringline'), { enableAI: false, seed: 4242 });
+    return { sim, point: sim.worldMechanics.maglev.waystations[0], holdSec: 3.0 };
+  },
+  sacred_site: () => {
+    const sim = new Simulation({ mapId: 'resonator_spire', enableAI: false, seed: 4242 });
+    return { sim, point: sim.worldMechanics.sacredSites[0], holdSec: 4.0 };
+  },
+};
+
+/** Run world mechanics for `sec` of sim time through the unit-grid path or the fallback loop. */
+function runCapture(sim, sec, branch) {
+  const ticks = Math.round(sec / SIM_DT);
+  for (let i = 0; i < ticks; i++) {
+    if (branch === 'grid') sim._rebuildUnitSpatialGrid();
+    else sim._unitGridBuiltTick = -1;
+    sim.worldMechanics.update(SIM_DT);
+  }
+}
+
+/** A fresh rig with the point reset to neutral. */
+function neutralRig(makeRig) {
+  const rig = makeRig();
+  assert.ok(rig.point, 'capture point must exist');
+  rig.point.owner = -1;
+  rig.point.captureTeam = -1;
+  rig.point.captureProgress = 0;
+  return rig;
+}
+
+for (const [kind, makeRig] of Object.entries(CAPTURE_POINT_RIGS)) {
+  for (const branch of ['grid', 'fallback']) {
+    test(`Capture point ${kind} (${branch}): a harvester parked inside the radius for 10s does not capture`, () => {
+      const { sim, point } = neutralRig(makeRig);
+      const harv = sim.spawnUnit(0, 'harvester', point.x + 1, point.z);
+      assert.equal(harv.weapon, null, 'harvester is unarmed');
+      runCapture(sim, 10, branch);
+      assert.ok(harv.hp > 0, 'harvester survives the run');
+      assert.equal(point.owner, -1, `${kind}: a harvester must not capture`);
+      assert.equal(point.captureTeam, -1, `${kind}: a harvester must not start a hold`);
+      assert.equal(point.captureProgress, 0, `${kind}: a harvester must not build hold progress`);
+    });
+
+    test(`Capture point ${kind} (${branch}): an armed ground unit captures after the configured hold`, () => {
+      const { sim, point, holdSec } = neutralRig(makeRig);
+      const tank = sim.spawnUnit(0, 'tank', point.x - 1, point.z);
+      runCapture(sim, holdSec - 0.5, branch);
+      assert.equal(point.owner, -1, `${kind}: no capture before the ${holdSec}s hold`);
+      assert.equal(point.captureTeam, 0, `${kind}: the tank holds the point`);
+      runCapture(sim, 1.0, branch);
+      assert.ok(tank.hp > 0, 'tank survives the run');
+      assert.equal(point.owner, 0, `${kind}: an armed ground unit captures after the hold`);
+    });
+
+    test(`Capture point ${kind} (${branch}): a harvester inside the radius does not contest an armed enemy`, () => {
+      const { sim, point, holdSec } = neutralRig(makeRig);
+      sim.spawnUnit(0, 'harvester', point.x + 1, point.z);
+      sim.spawnUnit(1, 'tank', point.x - 1, point.z);
+      runCapture(sim, holdSec + 0.5, branch);
+      assert.equal(point.owner, 1, `${kind}: a harvester must not contest an armed enemy`);
+    });
+  }
+}

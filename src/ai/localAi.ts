@@ -19,6 +19,21 @@ export const SUPPORTED_AI_FACTIONS: readonly FactionId[] = Object.freeze([
 ] as const);
 
 export type AiAvailability = 'available' | 'downloadable' | 'downloading' | 'unavailable';
+export type SamplingMode = 'creative' | 'predictable';
+export type MapSignTone = 'corporate' | 'industrial' | 'frontier' | 'bio' | 'military' | 'blackout';
+
+export const AI_COPY_SLOT_LIMITS = Object.freeze({
+  banterText: 160,
+  tickerHeadline: 76,
+  adSlogan: 44,
+  shopName: 26,
+  siteLore: 140,
+  debriefHeadline: 90,
+  debriefTurningPoint: 220,
+  debriefStrength: 130,
+  debriefImprovement: 130,
+  debriefSignoff: 90,
+} as const);
 
 export interface FactionAiPersona {
   name: string;
@@ -34,7 +49,18 @@ export interface BanterContext {
   stance?: string;
   eventName?: string;
   disasterType?: string;
+  mapName?: string;
+  placeNames?: ReadonlyArray<string>;
+  landmarkNames?: ReadonlyArray<string>;
   [key: string]: unknown;
+}
+
+export interface PlaceKillCount {
+  placeName: string;
+  /** Enemy units and buildings lost in view near this place (the sim records no killer, so not kills). */
+  kills: number;
+  /** The local team's own units and buildings lost near this place. */
+  losses?: number;
 }
 
 export interface MatchStatsSummary {
@@ -64,6 +90,8 @@ export interface MatchSummaryInput {
   faction?: string;
   localTeam?: number;
   mapName?: string;
+  placeNames?: ReadonlyArray<string>;
+  placeKillCounts?: ReadonlyArray<PlaceKillCount>;
   stats?: MatchStatsSummary;
   duration?: number;
   durationSec?: number;
@@ -392,27 +420,85 @@ const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly str
   },
 });
 
-const DEBRIEF_JSON_SCHEMA = Object.freeze({
+export const BANTER_JSON_SCHEMA = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  required: ['text'],
+  properties: {
+    text: { type: 'string', maxLength: AI_COPY_SLOT_LIMITS.banterText },
+  },
+});
+
+export const TICKER_JSON_SCHEMA = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  required: ['headline'],
+  properties: {
+    headline: { type: 'string', maxLength: AI_COPY_SLOT_LIMITS.tickerHeadline },
+  },
+});
+
+export const DEBRIEF_JSON_SCHEMA = Object.freeze({
   type: 'object',
   additionalProperties: false,
   required: ['headline', 'tacticalGrade', 'turningPoint', 'strengths', 'improvements'],
   properties: {
-    headline: { type: 'string' },
+    headline: { type: 'string', maxLength: AI_COPY_SLOT_LIMITS.debriefHeadline },
     tacticalGrade: { type: 'string', enum: ['S', 'A', 'B', 'C', 'D'] },
-    turningPoint: { type: 'string' },
+    turningPoint: { type: 'string', maxLength: AI_COPY_SLOT_LIMITS.debriefTurningPoint },
     strengths: {
       type: 'array',
-      items: { type: 'string' },
+      items: { type: 'string', maxLength: AI_COPY_SLOT_LIMITS.debriefStrength },
       minItems: 1,
       maxItems: 4,
     },
     improvements: {
       type: 'array',
-      items: { type: 'string' },
+      items: { type: 'string', maxLength: AI_COPY_SLOT_LIMITS.debriefImprovement },
       minItems: 1,
       maxItems: 4,
     },
-    commanderSignoff: { type: 'string' },
+    commanderSignoff: { type: 'string', maxLength: AI_COPY_SLOT_LIMITS.debriefSignoff },
+  },
+});
+
+export const SIGNAGE_BATCH_JSON_SCHEMA = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  required: ['tickerLines', 'adSlogans', 'shopNames', 'siteLore'],
+  properties: {
+    tickerLines: {
+      type: 'array',
+      minItems: 2,
+      maxItems: 4,
+      items: { type: 'string', maxLength: AI_COPY_SLOT_LIMITS.tickerHeadline },
+    },
+    adSlogans: {
+      type: 'array',
+      minItems: 2,
+      maxItems: 4,
+      items: { type: 'string', maxLength: AI_COPY_SLOT_LIMITS.adSlogan },
+    },
+    shopNames: {
+      type: 'array',
+      minItems: 2,
+      maxItems: 4,
+      items: { type: 'string', maxLength: AI_COPY_SLOT_LIMITS.shopName },
+    },
+    siteLore: {
+      type: 'array',
+      minItems: 0,
+      maxItems: 6,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['siteName', 'lore'],
+        properties: {
+          siteName: { type: 'string', maxLength: 48 },
+          lore: { type: 'string', maxLength: AI_COPY_SLOT_LIMITS.siteLore },
+        },
+      },
+    },
   },
 });
 
@@ -557,30 +643,62 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
 
   const reasonStr = sanitizePlainText(matchSummary.victoryReason || matchSummary.reason || '', 80);
   const opponentSummary = sanitizePlainText(summarizeOpponents(matchSummary), 110);
+  const mapLabel = sanitizePlainText(matchSummary.mapName || '', 40);
+  const placeKillCounts = Array.isArray(matchSummary.placeKillCounts)
+    ? matchSummary.placeKillCounts
+        .filter((entry) => entry && typeof entry.placeName === 'string' && entry.placeName.trim())
+        .map((entry) => ({
+          placeName: sanitizePlainText(entry.placeName, 40),
+          kills: Math.max(0, Math.round(Number(entry.kills ?? 0))),
+          losses: Math.max(0, Math.round(Number(entry.losses ?? 0))),
+        }))
+        .filter((entry) => entry.kills > 0 || entry.losses > 0)
+        .sort((a, b) => b.kills * 2 + b.losses - (a.kills * 2 + a.losses))
+    : [];
+  const topHotspot = placeKillCounts[0] || null;
+  const fallbackPlace =
+    topHotspot?.placeName ||
+    (Array.isArray(matchSummary.placeNames) && matchSummary.placeNames[0]
+      ? sanitizePlainText(matchSummary.placeNames[0], 40)
+      : '') ||
+    mapLabel;
+  const hotspotClause = topHotspot
+    ? topHotspot.kills > 0
+      ? ` centered on ${topHotspot.placeName} (${topHotspot.kills} enemy losses seen)`
+      : ` near ${topHotspot.placeName}`
+    : fallbackPlace
+      ? ` across ${fallbackPlace}`
+      : '';
   const headline = victory
-    ? sanitizePlainText(`${persona.name}: Sector Secured (${tacticalGrade}-Rank)`, 90)
-    : sanitizePlainText(`${persona.name}: Command Uplink Lost (${tacticalGrade}-Rank)`, 90);
+    ? sanitizePlainText(`${persona.name}: Sector Secured (${tacticalGrade}-Rank)`, AI_COPY_SLOT_LIMITS.debriefHeadline)
+    : sanitizePlainText(
+        `${persona.name}: Command Uplink Lost (${tacticalGrade}-Rank)`,
+        AI_COPY_SLOT_LIMITS.debriefHeadline
+      );
 
   let turningPoint;
   const vsClause = opponentSummary ? ` against ${opponentSummary}` : '';
   if (reasonStr) {
     turningPoint = sanitizePlainText(
-      `${victory ? 'Decisive outcome achieved' : 'Match decided'}${vsClause} via ${reasonStr.toLowerCase()} after ${Math.round(mins)} min (${enemiesDestroyed} kills vs ${unitsLost} losses).`,
-      240
+      `${victory ? 'Decisive outcome achieved' : 'Match decided'}${vsClause}${hotspotClause} via ${reasonStr.toLowerCase()} after ${Math.round(mins)} min (${enemiesDestroyed} kills vs ${unitsLost} losses).`,
+      AI_COPY_SLOT_LIMITS.debriefTurningPoint
     );
   } else if (victory) {
     turningPoint = sanitizePlainText(
-      `Sustained combat efficiency${vsClause} (${enemiesDestroyed} enemy kills, $${Math.round(creditsHarvested).toLocaleString()} harvested over ${Math.round(mins)} min) overwhelmed hostile production.`,
-      240
+      `Sustained combat efficiency${vsClause}${hotspotClause} (${enemiesDestroyed} enemy kills, $${Math.round(creditsHarvested).toLocaleString()} harvested over ${Math.round(mins)} min) overwhelmed hostile production.`,
+      AI_COPY_SLOT_LIMITS.debriefTurningPoint
     );
   } else {
     turningPoint = sanitizePlainText(
-      `Attrition${vsClause} tilted against your forces after ${Math.round(mins)} min (${unitsLost} losses vs ${enemiesDestroyed} kills) before late-tier infrastructure stabilized.`,
-      240
+      `Attrition${vsClause}${hotspotClause} tilted against your forces after ${Math.round(mins)} min (${unitsLost} losses vs ${enemiesDestroyed} kills) before late-tier infrastructure stabilized.`,
+      AI_COPY_SLOT_LIMITS.debriefTurningPoint
     );
   }
 
   const strengths = [];
+  if (topHotspot && topHotspot.kills >= 2) {
+    strengths.push(`Held ${topHotspot.placeName} under pressure (${topHotspot.kills} enemy losses seen there).`);
+  }
   if (kdRatio >= 1.4 || enemiesDestroyed >= 10) {
     strengths.push(`Strong engagement trade ratio (${enemiesDestroyed} kills vs ${unitsLost} losses).`);
   }
@@ -623,9 +741,9 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
     headline,
     tacticalGrade,
     turningPoint,
-    strengths: strengths.slice(0, 3).map((s) => sanitizePlainText(s, 140)),
-    improvements: improvements.slice(0, 2).map((s) => sanitizePlainText(s, 140)),
-    commanderSignoff: sanitizePlainText(persona.signoff, 120),
+    strengths: strengths.slice(0, 3).map((s) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.debriefStrength)),
+    improvements: improvements.slice(0, 2).map((s) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.debriefImprovement)),
+    commanderSignoff: sanitizePlainText(persona.signoff, AI_COPY_SLOT_LIMITS.debriefSignoff),
     source: 'fallback',
   };
 }
@@ -633,12 +751,16 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
 export interface SectorTickerContext {
   mapId?: string;
   mapName?: string;
+  themeId?: string;
+  signTone?: MapSignTone | string;
   faction?: string;
   playerCallsign?: string;
   matchTimeSec?: number;
   credits?: number;
   alloy?: number;
   districtNames?: ReadonlyArray<string>;
+  landmarkNames?: ReadonlyArray<string>;
+  cachedBatchLines?: ReadonlyArray<string>;
   bridgeCount?: number;
   intactBridges?: number;
   tunnelCount?: number;
@@ -654,10 +776,147 @@ export interface SectorTickerResult {
   source: 'ai' | 'fallback';
 }
 
+export interface MatchSignageSitePromptInput {
+  id: string;
+  name: string;
+  kitId?: string;
+  zone?: string;
+  authoredLore?: string;
+}
+
+export interface MatchSignageCopyBatchInput {
+  mapId?: string;
+  mapName?: string;
+  themeId?: string;
+  signTone?: MapSignTone | string;
+  faction?: string;
+  districtNames?: ReadonlyArray<string>;
+  landmarkNames?: ReadonlyArray<string>;
+  sites?: ReadonlyArray<MatchSignageSitePromptInput>;
+  seed?: number;
+}
+
+export interface MatchSignageCopyBatchResult {
+  tickerLines: string[];
+  adSlogans: string[];
+  shopNames: string[];
+  siteLore: Record<string, string>;
+  themeTone: MapSignTone;
+  source: 'ai' | 'fallback';
+}
+
+const VALID_SIGN_TONES = new Set<MapSignTone>(['corporate', 'industrial', 'frontier', 'bio', 'military', 'blackout']);
+
+function normalizeSignTone(tone: unknown): MapSignTone {
+  const s = String(tone || '')
+    .trim()
+    .toLowerCase() as MapSignTone;
+  return VALID_SIGN_TONES.has(s) ? s : 'industrial';
+}
+
+function compactPlaceToken(name: string, maxLen = 14): string {
+  const clean = sanitizePlainText(name, 32).toUpperCase();
+  if (!clean) return 'SECTOR';
+  if (clean.length <= maxLen) return clean;
+  const words = clean.split(/\s+/).filter(Boolean);
+  return sanitizePlainText(words[0] || clean, maxLen);
+}
+
+const THEME_SIGNAGE_FALLBACKS: Readonly<
+  Record<
+    MapSignTone,
+    {
+      tickers: readonly ((a: string, b: string, sector: string) => string)[];
+      ads: readonly ((a: string, b: string) => string)[];
+      shops: readonly ((tokenA: string, tokenB: string) => string)[];
+    }
+  >
+> = Object.freeze({
+  corporate: {
+    tickers: [
+      (a, b) => `AURELIA EXCHANGE // ${a} FUTURES UP +6% — ${b} SENSOR LINK NOMINAL`,
+      (a, b, sec) => `ORBITAL BOARD // ${sec} ZONING LOCKED AROUND ${a} & ${b}`,
+      (a, b) => `SYNDICATE WIRE // CONVOY PRIORITY CORRIDOR OPEN FROM ${a} TO ${b}`,
+    ],
+    ads: [
+      (a) => `CHROME OPTICS: CLEAR VISION OVER ${a}`,
+      (_, b) => `ORBITAL CREDIT: INSURE CARGO AT ${b}`,
+      (a) => `HELIO SYNTH: LUXURY QUARTERS IN ${a}`,
+    ],
+    shops: [(a) => `${a} NOODLE SYNTH`, (_, b) => `${b} BIOMED LOUNGE`, (a) => `${a} DATA BROKER`],
+  },
+  industrial: {
+    tickers: [
+      (a, b) => `FORGE DISPATCH // ${a} SMELTERS AT CAPACITY — ${b} RAIL CLEAR`,
+      (a, b, sec) => `HEAVY GRID // ALLOY HAULERS CLEARED THROUGH ${sec} VIA ${a}`,
+      (a, b) => `UNION WATCH // CHECK COOLANT PRESSURE FROM ${a} TO ${b}`,
+    ],
+    ads: [
+      (a) => `SLAG-CAST ARMOR · FORGED IN ${a}`,
+      (_, b) => `HEAVY TORQUE RIGS AT ${b} YARDS`,
+      (a) => `NO-STOP SHIFTS // ${a} REFINERY`,
+    ],
+    shops: [(a) => `${a} ARC WELDING`, (_, b) => `${b} STEAM WORKS`, (a) => `${a} ALLOY FOUNDRY`],
+  },
+  frontier: {
+    tickers: [
+      (a, b) => `OUTPOST WIRE // CONVOYS RUNNING LIGHTS-ON PAST ${a} & ${b}`,
+      (a, b, sec) => `SCAV NET // ${sec} SALVAGE CLAIMS HOT AROUND ${b}`,
+      (a, b) => `DUST ADVISORY // KEEP FILTERS SEALED BETWEEN ${a} AND ${b}`,
+    ],
+    ads: [
+      (a) => `DUST-PROOF TURBINES AT ${a} DEPOT`,
+      (_, b) => `CASH FOR CORES · ${b} SWAP MEET`,
+      (a) => `RUSTBORN FUEL — PURE OCTANE NEAR ${a}`,
+    ],
+    shops: [(a) => `${a} SALVAGE CO`, (_, b) => `${b} TURBINE YARD`, (a) => `${a} WATER STILLS`],
+  },
+  bio: {
+    tickers: [
+      (a, b) => `XENO MONITOR // VITRIX BLOOM DETECTED NEAR ${b} — SEAL ${a}`,
+      (a, b, sec) => `BIOSPHERE WIRE // ${sec} SPORE DRIFT CROSSING ${a} CORRIDOR`,
+      (a, b) => `CONTAINMENT NET // CARAPACE SIGNATURES REPORTED AROUND ${b}`,
+    ],
+    ads: [
+      (a) => `VITRIX RECOMBINATION · ${a} CLINIC`,
+      (_, b) => `SEALED REBREATHERS FOR ${b} CROSSINGS`,
+      (a) => `CLEAN GENOMICS // ${a} QUARANTINE`,
+    ],
+    shops: [(a) => `${a} MYCO LABS`, (_, b) => `${b} SPORE APOTHECARY`, (a) => `${a} CRYO CLINIC`],
+  },
+  military: {
+    tickers: [
+      (a, b) => `SECTOR COMMAND // OVERWATCH ACTIVE OVER ${a} AND ${b}`,
+      (a, b, sec) => `TACTICAL WIRE // ${sec} ARMOR COLUMNS STAGING NEAR ${a}`,
+      (a, b) => `FIRE CONTROL // RADAR LOCK SWEPT FROM ${a} THROUGH ${b}`,
+    ],
+    ads: [
+      (a) => `AEGIS PLATING · TRUSTED AT ${a}`,
+      (_, b) => `ORBITAL TARGETING OPTICS · ${b}`,
+      (a) => `ENLIST TODAY — DEFEND ${a} SECTOR`,
+    ],
+    shops: [(a) => `${a} MUNITIONS`, (_, b) => `${b} ARMORY BAY`, (a) => `${a} COMBAT RATIONS`],
+  },
+  blackout: {
+    tickers: [
+      (a, b) => `GRID BLACKOUT // ${a} SUBSTATIONS DARK — REROUTE PAST ${b}`,
+      (a, b, sec) => `EMERGENCY WIRE // AUX POWER ONLY IN ${sec} AROUND ${a}`,
+      (a, b) => `SHADOW NET // UNLIT ARMOR MOVING BETWEEN ${a} AND ${b}`,
+    ],
+    ads: [
+      (a) => `AUX FUEL CELLS · SURVIVE ${a} DARK`,
+      (_, b) => `INFRARED VISORS AT ${b} BLACK MARKET`,
+      (a) => `STATIC-FREE RADIOS // ${a} BUNKER`,
+    ],
+    shops: [(a) => `${a} BATTERY DEPOT`, (_, b) => `${b} DARKNET RELAY`, (a) => `${a} FLARE CO`],
+  },
+});
+
 const TICKER_ROTATION_TEMPLATES: ReadonlyArray<
   (ctx: {
     sector: string;
     district: string;
+    landmark: string;
     faction: string;
     credits: number;
     alloy: number;
@@ -666,18 +925,82 @@ const TICKER_ROTATION_TEMPLATES: ReadonlyArray<
   }) => string
 > = [
   (c) => `ORBITAL WIRE // ${c.sector} GRID STABLE — ${c.district} TELEMETRY NOMINAL`,
+  (c) => `RECON ATLAS // ${c.landmark} SENSORS ACTIVE — WATCH ${c.district} FLANKS`,
   (c) => `LOGISTICS NET // ${c.faction} RESERVE ${c.credits} CR // ${c.alloy}T ALLOY ON LEDGER`,
-  (c) => `TRANSIT ADVISORY // ${c.bridges} — ${c.tunnels} CLEARED FOR ARMOR`,
-  (c) => `NEON ATLAS // ORBITAL SCAN SWEEPING ${c.district} — BLACK MARKET SURGE`,
+  (c) => `TRANSIT ADVISORY // ${c.bridges} — ${c.tunnels} PAST ${c.landmark}`,
+  (c) => `NEON ATLAS // ORBITAL SCAN SWEEPING ${c.district} & ${c.landmark}`,
   (c) => `MAGLEV DISPATCH // CARGO RELAYS LOCKED ACROSS ${c.sector} CORRIDORS`,
 ];
+
+/**
+ * Deterministic theme-authored signage/ad/lore generator grounded in canonical map place names
+ * when Chrome Built-in AI (`LanguageModel`) is absent or fails.
+ */
+export function buildDeterministicMatchSignageCopy(
+  input: MatchSignageCopyBatchInput = {}
+): MatchSignageCopyBatchResult {
+  const tone = normalizeSignTone(input.signTone);
+  const bank = THEME_SIGNAGE_FALLBACKS[tone];
+  const sector = sanitizePlainText(input.mapName || input.mapId || 'SECTOR 07', 26).toUpperCase() || 'SECTOR 07';
+  const districts = (Array.isArray(input.districtNames) ? input.districtNames : [])
+    .map((d) => sanitizePlainText(d, 24).toUpperCase())
+    .filter(Boolean);
+  const landmarks = (Array.isArray(input.landmarkNames) ? input.landmarkNames : [])
+    .map((l) => sanitizePlainText(l, 24).toUpperCase())
+    .filter(Boolean);
+  const allPlaces = [...new Set([...districts, ...landmarks])];
+  const placeA = districts[0] || allPlaces[0] || `${sector} CORE`;
+  const placeB = landmarks[0] || allPlaces[1] || districts[1] || placeA;
+  const placeC = allPlaces[2] || placeB;
+  const tokA = compactPlaceToken(placeA, 10);
+  const tokB = compactPlaceToken(placeB, 10);
+
+  const tickerLines = bank.tickers
+    .map((fn, idx) =>
+      sanitizePlainText(
+        fn(idx % 2 === 0 ? placeA : placeC, placeB, sector),
+        AI_COPY_SLOT_LIMITS.tickerHeadline
+      ).toUpperCase()
+    )
+    .filter(Boolean);
+
+  const adSlogans = bank.ads
+    .map((fn) => sanitizePlainText(fn(placeA, placeB), AI_COPY_SLOT_LIMITS.adSlogan).toUpperCase())
+    .filter(Boolean);
+
+  const shopNames = bank.shops
+    .map((fn) => sanitizePlainText(fn(tokA, tokB), AI_COPY_SLOT_LIMITS.shopName).toUpperCase())
+    .filter(Boolean);
+
+  // Fallback lore is the authored line per kit, unchanged: the input carries no site positions, so
+  // a district named here could be the wrong one.
+  const siteLore: Record<string, string> = {};
+  const sites = Array.isArray(input.sites) ? input.sites : [];
+  for (let i = 0; i < sites.length; i++) {
+    const s = sites[i];
+    if (!s || !s.name) continue;
+    const authored = sanitizePlainText(s.authoredLore || '', AI_COPY_SLOT_LIMITS.siteLore);
+    if (!authored) continue;
+    if (s.id) siteLore[s.id] = authored;
+    siteLore[s.name] = authored;
+  }
+
+  return {
+    tickerLines,
+    adSlogans,
+    shopNames,
+    siteLore,
+    themeTone: tone,
+    source: 'fallback',
+  };
+}
 
 /**
  * Deterministic cyberpunk orbital-broadcast headline generator for in-world news signage
  * and HUD tickers when on-device Chrome `LanguageModel` is unavailable.
  */
 export function buildDeterministicSectorHeadline(context: SectorTickerContext = {}): SectorTickerResult {
-  const sector = sanitizePlainText(context.mapName || context.mapId || 'SECTOR 07', 28).toUpperCase() || 'SECTOR 07';
+  const sector = sanitizePlainText(context.mapName || context.mapId || 'SECTOR 07', 26).toUpperCase() || 'SECTOR 07';
   const factionId = normalizeFactionId(context.faction);
   const factionLabel = sanitizePlainText(FACTION_AI_PERSONAS[factionId]?.name || factionId, 18).toUpperCase();
   const credits = Math.max(0, Math.round(Number(context.credits ?? 0)));
@@ -685,11 +1008,21 @@ export function buildDeterministicSectorHeadline(context: SectorTickerContext = 
   const districts = Array.isArray(context.districtNames)
     ? context.districtNames.map((d) => sanitizePlainText(d, 22).toUpperCase()).filter(Boolean)
     : [];
+  const landmarks = Array.isArray(context.landmarkNames)
+    ? context.landmarkNames.map((l) => sanitizePlainText(l, 22).toUpperCase()).filter(Boolean)
+    : [];
+  const placePool = [...new Set([...districts, ...landmarks])];
   const timeBucket = Math.max(
     0,
     Math.floor(Number(context.matchTimeSec ?? 0) / 18) + Math.floor(Number(context.seed ?? 0))
   );
   const district = districts.length > 0 ? districts[timeBucket % districts.length] : `${sector} CORE`;
+  const landmark =
+    landmarks.length > 0
+      ? landmarks[timeBucket % landmarks.length]
+      : placePool.length > 0
+        ? placePool[(timeBucket + 1) % placePool.length]
+        : district;
   const bridgeCount = Math.max(0, Math.round(Number(context.bridgeCount ?? 0)));
   const intactBridges = Math.max(0, Math.round(Number(context.intactBridges ?? bridgeCount)));
   const tunnelCount = Math.max(0, Math.round(Number(context.tunnelCount ?? 0)));
@@ -697,27 +1030,35 @@ export function buildDeterministicSectorHeadline(context: SectorTickerContext = 
   const tunnels = tunnelCount > 0 ? `${tunnelCount} SUB-TUNNELS ACTIVE` : 'NO SUB-CORRIDORS';
 
   let headline = '';
-  const disaster = sanitizePlainText(context.activeDisaster || '', 28).toUpperCase();
+  const disaster = sanitizePlainText(context.activeDisaster || '', 24).toUpperCase();
   const swPct = Math.max(0, Math.min(100, Math.round(Number(context.superweaponPct ?? 0))));
   const unitsLost = Math.max(0, Math.round(Number(context.unitsLost ?? 0)));
 
   if (context.superweaponReady || swPct >= 100) {
     headline = `RED ALERT // SUPERWEAPON ARRAY ARMED IN ${sector} — IMPACT IMMINENT`;
   } else if (disaster) {
-    headline = `HAZARD WIRE // ${disaster} DETECTED OVER ${district} — REROUTE UNITS`;
+    headline = `HAZARD WIRE // ${disaster} DETECTED OVER ${landmark} — REROUTE UNITS`;
   } else if (swPct >= 65 && timeBucket % 2 === 0) {
     headline = `ORBITAL SCAN // ${factionLabel} STRATEGIC CAPACITOR AT ${swPct}% IN ${sector}`;
   } else if (bridgeCount > 0 && intactBridges < bridgeCount && timeBucket % 3 === 1) {
-    headline = `INFRASTRUCTURE ALERT // BRIDGE SPAN SEVERED IN ${sector} — ${bridges}`;
+    headline = `INFRASTRUCTURE ALERT // BRIDGE SPAN SEVERED NEAR ${landmark} — ${bridges}`;
   } else if (unitsLost >= 10 && timeBucket % 4 === 2) {
-    headline = `COMBAT WIRE // ${unitsLost} CHASSIS SCRAPPED ACROSS ${district} PERIMETER`;
+    headline = `COMBAT WIRE // ${unitsLost} CHASSIS SCRAPPED ACROSS ${landmark} PERIMETER`;
+  } else if (Array.isArray(context.cachedBatchLines) && context.cachedBatchLines.length > 0 && timeBucket % 2 === 0) {
+    headline = String(context.cachedBatchLines[timeBucket % context.cachedBatchLines.length] || '');
+  } else if (context.signTone && timeBucket % 3 === 0) {
+    const tone = normalizeSignTone(context.signTone);
+    const bank = THEME_SIGNAGE_FALLBACKS[tone];
+    headline = bank.tickers[timeBucket % bank.tickers.length](district, landmark, sector);
   } else {
     const template = TICKER_ROTATION_TEMPLATES[timeBucket % TICKER_ROTATION_TEMPLATES.length];
-    headline = template({ sector, district, faction: factionLabel, credits, alloy, bridges, tunnels });
+    headline = template({ sector, district, landmark, faction: factionLabel, credits, alloy, bridges, tunnels });
   }
 
   return {
-    headline: sanitizePlainText(headline, 92).toUpperCase() || 'ORBITAL WIRE // SECTOR TELEMETRY NOMINAL',
+    headline:
+      sanitizePlainText(headline, AI_COPY_SLOT_LIMITS.tickerHeadline).toUpperCase() ||
+      'ORBITAL WIRE // SECTOR TELEMETRY NOMINAL',
     source: 'fallback',
   };
 }
@@ -734,6 +1075,9 @@ export class LocalAiManager {
   private _translatorApi: LocalTranslatorApi | null;
   private _baseSession: LocalLanguageModelSession | null;
   private _baseSessionPromise: Promise<LocalLanguageModelSession | null> | null;
+  /** One base session per sampling mode (#102); the mode is a create() option, not a prompt() one. */
+  private _modeSessions = new Map<SamplingMode, LocalLanguageModelSession>();
+  private _modeSessionPromises = new Map<SamplingMode, Promise<LocalLanguageModelSession | null>>();
   private _detector: LocalLanguageDetectorInstance | null;
   private _translators: Map<string, LocalTranslatorInstance>;
   private _cooldowns: Map<string, number>;
@@ -1052,6 +1396,58 @@ export class LocalAiManager {
     return this._baseSessionPromise;
   }
 
+  /**
+   * Base session for a sampling mode. Chrome takes `samplingMode` in `LanguageModel.create()` under the
+   * sampling-parameters origin trial; without the token create() rejects it, and the plain base session
+   * is used for that mode instead.
+   */
+  async _ensureModeSession(mode: SamplingMode): Promise<LocalLanguageModelSession | null> {
+    if (this._destroyed || !this._enabled) return null;
+    const ready = this._modeSessions.get(mode);
+    if (ready) return ready;
+    const pending = this._modeSessionPromises.get(mode);
+    if (pending) return pending;
+    const promise = (async () => {
+      const base = await this._ensureReadyBaseSession();
+      if (!base) return null;
+      const lm = this._getLanguageModelApi();
+      let session: LocalLanguageModelSession = base;
+      if (lm && typeof lm.create === 'function') {
+        try {
+          session = await lm.create({
+            ...MODEL_IO_OPTIONS,
+            samplingMode: mode,
+            initialPrompts: [
+              {
+                role: 'system',
+                content:
+                  'You are a terse cyberpunk RTS tactical communications officer for Malfuture. Respond in plain text only, never HTML or markdown.',
+              },
+            ],
+          });
+        } catch {
+          session = base;
+        }
+      }
+      if (this._destroyed || !this._enabled) {
+        if (session !== base) {
+          try {
+            session.destroy?.();
+          } catch {}
+        }
+        return null;
+      }
+      this._modeSessions.set(mode, session);
+      return session;
+    })();
+    this._modeSessionPromises.set(mode, promise);
+    try {
+      return await promise;
+    } finally {
+      this._modeSessionPromises.delete(mode);
+    }
+  }
+
   _trackAbortSignal(timeoutMs: number): { signal: AbortSignal; cleanup: () => void } {
     const controller = new AbortController();
     this._activeControllers.add(controller);
@@ -1132,7 +1528,7 @@ export class LocalAiManager {
     let cloned: LocalLanguageModelSession | null = null;
     const { signal, cleanup } = this._trackAbortSignal(this._promptTimeoutMs);
     try {
-      baseSession = await this._ensureReadyBaseSession();
+      baseSession = await this._ensureModeSession('creative');
       if (!baseSession) {
         return {
           text: fallbackText,
@@ -1144,10 +1540,28 @@ export class LocalAiManager {
       }
       cloned = typeof baseSession.clone === 'function' ? await baseSession.clone({ signal }) : baseSession;
       const persona = FACTION_AI_PERSONAS[factionId];
-      const ctxSummary = sanitizePlainText(JSON.stringify(context || {}), 180);
-      const prompt = `${persona.primer}\nEvent: ${eventKey}. Context: ${ctxSummary}.\nEmit a 1-2 sentence in-character tactical radio transmission (max 160 chars, plain text, no HTML).`;
-      const raw = await cloned.prompt(prompt, { signal });
-      const text = sanitizePlainText(raw, 200);
+      const ctxSummary = sanitizePlainText(JSON.stringify(context || {}), 220);
+      const prompt = `${persona.primer}\nEvent: ${eventKey}. Context: ${ctxSummary}.\nReturn JSON {"text": "..."} with a 1-2 sentence in-character tactical radio transmission (max ${AI_COPY_SLOT_LIMITS.banterText} chars, plain text, no HTML).`;
+      const raw = await cloned.prompt(prompt, {
+        responseConstraint: BANTER_JSON_SCHEMA,
+        signal,
+      });
+      let extracted = '';
+      if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw) as { text?: unknown };
+          if (typeof parsed?.text === 'string') {
+            extracted = parsed.text;
+          }
+        } catch {
+          extracted = raw;
+        }
+      } else if (typeof raw === 'string') {
+        extracted = raw;
+      } else if (raw && typeof raw === 'object' && typeof (raw as { text?: unknown }).text === 'string') {
+        extracted = String((raw as { text?: unknown }).text);
+      }
+      const text = sanitizePlainText(extracted, AI_COPY_SLOT_LIMITS.banterText);
       if (text) {
         return {
           text,
@@ -1187,7 +1601,7 @@ export class LocalAiManager {
       return fallback;
     }
 
-    const baseSession = await this._ensureReadyBaseSession();
+    const baseSession = await this._ensureModeSession('predictable');
     if (!baseSession) {
       return fallback;
     }
@@ -1205,22 +1619,25 @@ export class LocalAiManager {
       );
       const reasonLabel = sanitizePlainText(matchSummary.victoryReason || matchSummary.reason || '', 80);
       const opponentSummary = sanitizePlainText(summarizeOpponents(matchSummary), 160);
-      const compactSummary = sanitizePlainText(
-        JSON.stringify({
-          ...matchSummary,
-          durationSec: Math.round(durationSec),
-          ...(reasonLabel ? { victoryReason: reasonLabel } : {}),
-          ...(opponentSummary ? { opponents: opponentSummary } : {}),
-        }),
-        900
-      );
+      // Named fields, not a truncated dump: every count reaches the model, and only the places that
+      // have counts (top six) are named.
+      const num = (v: unknown): number => Math.max(0, Math.round(Number(v ?? 0)) || 0);
+      const mapLabel = sanitizePlainText(matchSummary.mapName || '', 40);
+      const placeLines = (Array.isArray(matchSummary.placeKillCounts) ? matchSummary.placeKillCounts : [])
+        .filter((e) => e && typeof e.placeName === 'string' && e.placeName.trim())
+        .slice(0, 6)
+        .map(
+          (e) => `${sanitizePlainText(e.placeName, 40)}: ${num(e.kills)} enemy losses seen, ${num(e.losses)} own losses`
+        );
       const prompt = [
         `${persona.primer}`,
-        `Analyze this completed RTS match telemetry and produce a concise Orbital Tactical Debrief JSON:`,
-        compactSummary,
+        `Analyze this completed RTS match and produce a concise Orbital Tactical Debrief JSON.`,
+        `Outcome: ${matchSummary.victory ? 'victory' : 'defeat'}${mapLabel ? ` on ${mapLabel}` : ''} after ${Math.round(durationSec / 60)} min.`,
+        `Stats: ${num(stats.enemiesDestroyed)} enemies destroyed, ${num(stats.unitsLost)} units lost, ${num(stats.unitsTrained)} units trained, ${num(stats.buildingsBuilt)} buildings built, ${num(stats.creditsHarvested)} credits harvested.`,
+        placeLines.length > 0 ? `Fighting by place: ${placeLines.join('; ')}.` : '',
         reasonLabel ? `Victory condition / reason: ${reasonLabel}.` : '',
         opponentSummary ? `Opponents faced: ${opponentSummary}.` : '',
-        `Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, 1-2 sentence turningPoint referencing match outcome/opponents, 2-3 strengths, 2 improvements, and a short commanderSignoff.`,
+        `Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, 1-2 sentence turningPoint referencing the outcome, opponents and the places above when given (name no other place), 2-3 strengths, 2 improvements, and a short commanderSignoff.`,
       ]
         .filter(Boolean)
         .join('\n');
@@ -1232,25 +1649,28 @@ export class LocalAiManager {
 
       const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as Record<string, unknown> | null;
       if (parsed && typeof parsed === 'object') {
-        const headline = sanitizePlainText(parsed.headline, 110);
+        const headline = sanitizePlainText(parsed.headline, AI_COPY_SLOT_LIMITS.debriefHeadline);
         const tacticalGrade =
           typeof parsed.tacticalGrade === 'string' && VALID_GRADES.has(parsed.tacticalGrade)
             ? parsed.tacticalGrade
             : fallback.tacticalGrade;
-        const turningPoint = sanitizePlainText(parsed.turningPoint, 240);
+        const turningPoint = sanitizePlainText(parsed.turningPoint, AI_COPY_SLOT_LIMITS.debriefTurningPoint);
         const strengths = Array.isArray(parsed.strengths)
           ? parsed.strengths
-              .map((s: unknown) => sanitizePlainText(s, 140))
+              .map((s: unknown) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.debriefStrength))
               .filter(Boolean)
               .slice(0, 3)
           : [];
         const improvements = Array.isArray(parsed.improvements)
           ? parsed.improvements
-              .map((s: unknown) => sanitizePlainText(s, 140))
+              .map((s: unknown) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.debriefImprovement))
               .filter(Boolean)
               .slice(0, 3)
           : [];
-        const commanderSignoff = sanitizePlainText(parsed.commanderSignoff || persona.signoff, 120);
+        const commanderSignoff = sanitizePlainText(
+          parsed.commanderSignoff || persona.signoff,
+          AI_COPY_SLOT_LIMITS.debriefSignoff
+        );
 
         if (headline && turningPoint && strengths.length > 0 && improvements.length > 0) {
           return {
@@ -1288,7 +1708,7 @@ export class LocalAiManager {
       return fallback;
     }
 
-    const baseSession = await this._ensureReadyBaseSession();
+    const baseSession = await this._ensureModeSession('creative');
     if (!baseSession) {
       return fallback;
     }
@@ -1299,10 +1719,22 @@ export class LocalAiManager {
       cloned = typeof baseSession.clone === 'function' ? await baseSession.clone({ signal }) : baseSession;
       const sector = sanitizePlainText(context.mapName || context.mapId || 'SECTOR 07', 28);
       const factionId = normalizeFactionId(context.faction);
+      const districtNames = (Array.isArray(context.districtNames) ? context.districtNames : [])
+        .map((d) => sanitizePlainText(d, 24))
+        .filter(Boolean)
+        .slice(0, 4);
+      const landmarkNames = (Array.isArray(context.landmarkNames) ? context.landmarkNames : [])
+        .map((l) => sanitizePlainText(l, 24))
+        .filter(Boolean)
+        .slice(0, 4);
       const compactCtx = sanitizePlainText(
         JSON.stringify({
           sector,
+          themeId: context.themeId || undefined,
+          signTone: context.signTone || undefined,
           faction: factionId,
+          districtNames,
+          landmarkNames,
           matchTimeSec: Math.round(Number(context.matchTimeSec ?? 0)),
           credits: Math.round(Number(context.credits ?? 0)),
           alloy: Math.round(Number(context.alloy ?? 0)),
@@ -1311,14 +1743,30 @@ export class LocalAiManager {
           intactBridges: context.intactBridges ?? context.bridgeCount ?? 0,
           tunnelCount: context.tunnelCount ?? 0,
         }),
-        320
+        420
       );
       const prompt = [
-        'Write ONE cyberpunk orbital news broadcast ticker headline (plain text only, no quotes, no HTML, max 76 chars) based on:',
+        `Write ONE cyberpunk orbital news ticker headline referencing real districtNames/landmarkNames (plain text JSON {"headline": "..."}, max ${AI_COPY_SLOT_LIMITS.tickerHeadline} chars) based on:`,
         compactCtx,
       ].join('\n');
-      const raw = await cloned.prompt(prompt, { signal });
-      const cleaned = sanitizePlainText(raw, 92)
+      const raw = await cloned.prompt(prompt, {
+        responseConstraint: TICKER_JSON_SCHEMA,
+        signal,
+      });
+      let extracted = '';
+      if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw) as { headline?: unknown };
+          if (typeof parsed?.headline === 'string') extracted = parsed.headline;
+        } catch {
+          extracted = raw;
+        }
+      } else if (typeof raw === 'string') {
+        extracted = raw;
+      } else if (raw && typeof raw === 'object' && typeof (raw as { headline?: unknown }).headline === 'string') {
+        extracted = String((raw as { headline?: unknown }).headline);
+      }
+      const cleaned = sanitizePlainText(extracted, AI_COPY_SLOT_LIMITS.tickerHeadline)
         .replace(/^["'`]+|["'`]+$/g, '')
         .toUpperCase();
       if (cleaned.length >= 12) {
@@ -1329,6 +1777,123 @@ export class LocalAiManager {
       }
     } catch {
       // Fall back cleanly to deterministic orbital broadcast headline
+    } finally {
+      cleanup();
+      if (cloned && cloned !== baseSession) {
+        try {
+          cloned.destroy?.();
+        } catch {}
+      }
+    }
+
+    return fallback;
+  }
+
+  /**
+   * Generate match signage copy (ticker lines, ad slogans, shop names, and per-site lore polish)
+   * in ONE constrained batch call behind match-start user activation, falling back cleanly per theme.
+   */
+  async generateMatchSignageCopyBatch(input: MatchSignageCopyBatchInput = {}): Promise<MatchSignageCopyBatchResult> {
+    const fallback = buildDeterministicMatchSignageCopy(input);
+    if (this._destroyed || !this._enabled) {
+      return fallback;
+    }
+
+    const baseSession = await this._ensureModeSession('creative');
+    if (!baseSession) {
+      return fallback;
+    }
+
+    let cloned: LocalLanguageModelSession | null = null;
+    const { signal, cleanup } = this._trackAbortSignal(Math.max(this._promptTimeoutMs, 6_000));
+    try {
+      cloned = typeof baseSession.clone === 'function' ? await baseSession.clone({ signal }) : baseSession;
+      const sites = (Array.isArray(input.sites) ? input.sites : []).slice(0, 6).map((s) => ({
+        name: sanitizePlainText(s.name, 40),
+        zone: s.zone || 'open_flats',
+        authoredLore: sanitizePlainText(s.authoredLore || '', 90),
+      }));
+      const compactInput = sanitizePlainText(
+        JSON.stringify({
+          mapName: input.mapName || input.mapId || 'Contested Sector',
+          themeId: input.themeId || 'default',
+          signTone: fallback.themeTone,
+          faction: normalizeFactionId(input.faction),
+          districtNames: (input.districtNames || []).slice(0, 6),
+          landmarkNames: (input.landmarkNames || []).slice(0, 8),
+          sites,
+        }),
+        900
+      );
+      const prompt = [
+        `Generate grounded cyberpunk street/orbital signage copy for this RTS map in ONE JSON batch.`,
+        `Ground tickerLines, adSlogans, shopNames, and siteLore in the provided districtNames, landmarkNames, and site names.`,
+        `Max lengths: tickerLines <= ${AI_COPY_SLOT_LIMITS.tickerHeadline}, adSlogans <= ${AI_COPY_SLOT_LIMITS.adSlogan}, shopNames <= ${AI_COPY_SLOT_LIMITS.shopName}, siteLore.lore <= ${AI_COPY_SLOT_LIMITS.siteLore}. Plain text only.`,
+        compactInput,
+      ].join('\n');
+
+      const raw = await cloned.prompt(prompt, {
+        responseConstraint: SIGNAGE_BATCH_JSON_SCHEMA,
+        signal,
+      });
+      const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as {
+        tickerLines?: unknown[];
+        adSlogans?: unknown[];
+        shopNames?: unknown[];
+        siteLore?: Array<{ siteName?: unknown; lore?: unknown }>;
+      } | null;
+
+      if (parsed && typeof parsed === 'object') {
+        const tickerLines = Array.isArray(parsed.tickerLines)
+          ? parsed.tickerLines
+              .map((s) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.tickerHeadline).toUpperCase())
+              .filter(Boolean)
+              .slice(0, 4)
+          : [];
+        const adSlogans = Array.isArray(parsed.adSlogans)
+          ? parsed.adSlogans
+              .map((s) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.adSlogan).toUpperCase())
+              .filter(Boolean)
+              .slice(0, 4)
+          : [];
+        const shopNames = Array.isArray(parsed.shopNames)
+          ? parsed.shopNames
+              .map((s) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.shopName).toUpperCase())
+              .filter(Boolean)
+              .slice(0, 4)
+          : [];
+
+        // Model lore only, and only for sites that were sent: the model must not name new places.
+        const siteLore: Record<string, string> = {};
+        const inputSites = Array.isArray(input.sites) ? input.sites : [];
+        if (Array.isArray(parsed.siteLore)) {
+          for (const entry of parsed.siteLore) {
+            if (!entry || typeof entry !== 'object') continue;
+            const sName = sanitizePlainText(entry.siteName, 48);
+            const lore = sanitizePlainText(entry.lore, AI_COPY_SLOT_LIMITS.siteLore);
+            if (!sName || !lore) continue;
+            const matched = inputSites.find(
+              (s) => s.name.trim().toLowerCase() === sName.toLowerCase() || s.id === sName
+            );
+            if (!matched) continue;
+            if (matched.id) siteLore[matched.id] = lore;
+            siteLore[matched.name] = lore;
+          }
+        }
+
+        if (tickerLines.length > 0 || adSlogans.length > 0 || shopNames.length > 0) {
+          return {
+            tickerLines: tickerLines.length > 0 ? tickerLines : fallback.tickerLines,
+            adSlogans: adSlogans.length > 0 ? adSlogans : fallback.adSlogans,
+            shopNames: shopNames.length > 0 ? shopNames : fallback.shopNames,
+            siteLore,
+            themeTone: fallback.themeTone,
+            source: 'ai',
+          };
+        }
+      }
+    } catch {
+      // Fall back cleanly to deterministic theme-authored copy
     } finally {
       cleanup();
       if (cloned && cloned !== baseSession) {
@@ -1441,6 +2006,14 @@ export class LocalAiManager {
   }
 
   _destroyBaseSession(): void {
+    for (const session of this._modeSessions.values()) {
+      if (session === this._baseSession) continue;
+      try {
+        session.destroy?.();
+      } catch {}
+    }
+    this._modeSessions.clear();
+    this._modeSessionPromises.clear();
     if (this._baseSession) {
       try {
         this._baseSession.destroy?.();

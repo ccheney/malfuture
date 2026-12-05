@@ -10,12 +10,68 @@ in vec3 vColor;
 in vec3 vFlags;
 
 uniform sampler2D uSignageTex;
+uniform sampler2D uWayfindingTex;
+uniform float uDeadSignBrightness;
 
 // @include ./commonLighting.glsl
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
+
+vec4 getSignageTileRect(vec2 p) {
+  if (p.y < 0.125) {
+    return vec4(floor(p.x / 0.25) * 0.25, 0.0, 0.25, 0.125);
+  }
+  if (p.y < 0.375 && p.x < 0.5) {
+    return vec4(floor(p.x / 0.125) * 0.125, 0.125, 0.125, 0.25);
+  }
+  if (p.y < 0.25 && p.x >= 0.5) {
+    return vec4(floor(p.x / 0.125) * 0.125, 0.125, 0.125, 0.125);
+  }
+  if (p.y < 0.375 && p.x >= 0.5) {
+    return vec4(floor(p.x / 0.25) * 0.25, 0.25 + floor((p.y - 0.25) / 0.0625) * 0.0625, 0.25, 0.0625);
+  }
+  if (p.y >= 0.5 && p.y < 0.625 && p.x >= 0.5) {
+    return vec4(0.5, 0.5, 0.5, 0.125);
+  }
+  if (p.y < 0.625) {
+    return vec4(floor(p.x / 0.25) * 0.25, floor(p.y / 0.125) * 0.125, 0.25, 0.125);
+  }
+  if (p.y >= 0.875) {
+    return vec4(floor(p.x / 0.5) * 0.5, 0.875, 0.5, 0.125);
+  }
+  if (p.y >= 0.75 && p.x >= 0.5) {
+    return vec4(0.5, 0.75, 0.5, 0.125);
+  }
+  return vec4(floor(p.x / 0.25) * 0.25, floor(p.y / 0.125) * 0.125, 0.25, 0.125);
+}
+
+// Marquee (#97): scroll u inside its own tile, so the text never runs into the next slot.
+float marqueeScrollU(float u, float tileX, float tileW, float t, float seed) {
+  float padX = 0.002;
+  float spanX = max(0.01, tileW - padX * 2.0);
+  float innerX = clamp((u - (tileX + padX)) / spanX, 0.0, 1.0);
+  return tileX + padX + fract(innerX + t * 0.16 + seed * 0.31) * spanX;
+}
+
+// Scanline wipe (#97): a bright band sweeping down the tile.
+float wipeBoostAt(float y, float t, float seed) {
+  float wipePos = fract(t * 0.45 + seed * 0.73);
+  return exp(-pow((y - wipePos) * 8.5, 2.0)) * 0.48;
+}
+
+// Flipbook (#97): which of the 4 cells shows, at 2.5 frames a second.
+float flipCellAt(float t, float seed) {
+  return floor(mod(t * 2.5 + seed * 4.0, 4.0));
+}
+
+// Dead sign (#96): about 4 letters in 10 go dark, chosen by the sign's seed.
+float deadLetterMask(vec2 p, float seed) {
+  vec2 letterCell = vec2(floor(p.x * 18.0 + seed * 3.7), floor(p.y * 6.0));
+  float letterHash = fract(sin(dot(letterCell, vec2(41.3, 97.7)) + floor(seed * 19.0) * 17.1) * 43758.5453);
+  return mix(0.10, 1.0, step(0.38, letterHash));
+}
 
 void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
@@ -102,13 +158,46 @@ void main() {
     return;
   }
 
-  float glitch = clamp(vFlags.x, 0.0, 1.0);
+  float modeVal = max(0.0, vFlags.x);
+  float animMode = floor(modeVal / 100.0 + 0.001);
+  float rem100 = modeVal - animMode * 100.0;
+  float isDeadSign = step(19.5, rem100);
+  float rem20 = rem100 - isDeadSign * 20.0;
+  float isWayfinding = step(9.5, rem20);
+  float glitch = clamp(rem20 - isWayfinding * 10.0, 0.0, 1.0);
   // An emissive of exactly 0 is a dead mount (#77): it writes nothing to the emissive target.
   float emBoost = vFlags.y <= 0.0 ? 0.0 : max(0.25, vFlags.y);
   float seed = vFlags.z;
 
   vec2 uv = vUv;
   float flicker = 0.96 + 0.04 * sin(uTime * 2.4 + seed * 17.3);
+  vec4 tileRect = getSignageTileRect(vUv);
+  vec2 tileLocal = clamp((vUv - tileRect.xy) / max(tileRect.zw, vec2(0.001)), 0.0, 1.0);
+  float animWipeBoost = 0.0;
+  float flipPhaseBoost = 1.0;
+
+  // Ordinary shader-animated signs (#97, zero CPU repaints):
+  //   animMode 1 = tile-local UV horizontal marquee scroll
+  //   animMode 2 = holographic scanline wipe
+  //   animMode 3 = 4-frame flipbook cell animation
+  if (isDeadSign < 0.5 && isWayfinding < 0.5 && animMode > 0.5) {
+    if (animMode < 1.5) {
+      if (tileLocal.y > 0.28 && tileLocal.y < 0.74) {
+        uv.x = marqueeScrollU(vUv.x, tileRect.x, tileRect.z, uTime, seed);
+      }
+    } else if (animMode < 2.5) {
+      animWipeBoost = wipeBoostAt(tileLocal.y, uTime, seed);
+    } else {
+      float flipCell = flipCellAt(uTime, seed);
+      vec2 cellOffset = vec2(mod(flipCell, 2.0), floor(flipCell * 0.5)) * 0.5;
+      if (tileLocal.x > 0.64 && tileLocal.y > 0.62) {
+        vec2 sub = clamp((tileLocal - vec2(0.64, 0.62)) / vec2(0.32, 0.32), 0.0, 1.0);
+        vec2 flipLocal = vec2(0.64, 0.62) + (cellOffset * 0.5 + sub * 0.25) * vec2(0.32, 0.32);
+        uv = tileRect.xy + flipLocal * tileRect.zw;
+      }
+      flipPhaseBoost = 0.88 + 0.16 * mod(flipCell + 1.0, 2.0);
+    }
+  }
 
   // Battle damage glitch: horizontal scan-band tears, chromatic offset & intermittent blackout
   if (glitch > 0.02) {
@@ -125,11 +214,14 @@ void main() {
   // Subtle CRT micro-scanline modulation
   float scanline = 0.92 + 0.08 * sin(gl_FragCoord.y * 1.45 + uTime * 4.0);
 
-  vec4 texSample = texture(uSignageTex, clamp(uv, 0.001, 0.999));
+  vec2 clampedUv = clamp(uv, 0.001, 0.999);
+  vec4 texSample = isWayfinding > 0.5 ? texture(uWayfindingTex, clampedUv) : texture(uSignageTex, clampedUv);
   if (glitch > 0.12) {
     float chromaShift = 0.0035 * glitch;
-    float rSplit = texture(uSignageTex, clamp(uv + vec2(chromaShift, 0.0), 0.001, 0.999)).r;
-    float bSplit = texture(uSignageTex, clamp(uv - vec2(chromaShift, 0.0), 0.001, 0.999)).b;
+    vec2 uvR = clamp(uv + vec2(chromaShift, 0.0), 0.001, 0.999);
+    vec2 uvB = clamp(uv - vec2(chromaShift, 0.0), 0.001, 0.999);
+    float rSplit = isWayfinding > 0.5 ? texture(uWayfindingTex, uvR).r : texture(uSignageTex, uvR).r;
+    float bSplit = isWayfinding > 0.5 ? texture(uWayfindingTex, uvB).b : texture(uSignageTex, uvB).b;
     texSample.r = mix(texSample.r, rSplit, 0.65);
     texSample.b = mix(texSample.b, bSplit, 0.65);
   }
@@ -138,16 +230,34 @@ void main() {
 
   // Apply subtle territory influence tinting without washing out signage contrast
   vec3 signCol = mix(texSample.rgb, texSample.rgb * (vec3(0.55) + vColor * 0.72), 0.28);
+  if (animWipeBoost > 0.001) {
+    signCol += (vec3(0.20, 0.85, 1.0) + vColor * 0.35) * animWipeBoost;
+  }
+  signCol *= flipPhaseBoost;
+
+  // Dead signs (#96): abandoned/DEAD_COLOR_STYLE signs reuse the same atlas tile at low brightness
+  // with a procedural missing-letter mask and seeded flicker (zero new atlas cells).
+  float deadGlowScale = 1.0;
+  if (isDeadSign > 0.5) {
+    float missingLetterMask = deadLetterMask(vUv, seed);
+    float deadTick = floor(uTime * 7.5 + seed * 23.0);
+    float deadRand = fract(sin(deadTick * 91.7 + seed * 43.3) * 43758.5453);
+    float deadFlicker = mix(0.26, 1.0, step(0.84, deadRand));
+    float deadDim = clamp(uDeadSignBrightness > 0.001 ? uDeadSignBrightness : 0.22, 0.05, 0.45);
+    signCol *= missingLetterMask * deadDim * deadFlicker;
+    flicker = deadFlicker;
+    deadGlowScale = 0.14 * missingLetterMask;
+  }
 
   // Ion storm / orbital re-entry electromagnetic interference shimmer
-  if (uIonStorm > 0.05) {
+  if (uIonStorm > 0.05 && isDeadSign < 0.5) {
     float ionWave = 0.5 + 0.5 * sin(vUv.y * 40.0 - uTime * 24.0 + seed * 11.0);
     signCol = mix(signCol, vec3(0.45, 0.42, 1.0), clamp(uIonStorm * 0.18 * ionWave, 0.0, 0.3));
   }
 
   float fogVis = fogMasks.x * mix(0.26, 1.0, fogMasks.y);
   float nightBoost = 1.0 + uWeatherNight * 0.85;
-  float glowStrength = emBoost * nightBoost * flicker * scanline;
+  float glowStrength = emBoost * nightBoost * flicker * scanline * deadGlowScale;
 
   vec3 litColor = signCol * scanline * flicker * mix(0.55, 1.0, fogMasks.y);
   litColor = applyAtmosphericHaze(litColor, vViewPos);

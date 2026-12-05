@@ -21,7 +21,7 @@ Opened from this folder they do not render. Each `.dc.html` file depends on the 
 | `Manual.dc.html` | Dialog, field manual | Filterable controls and hotkeys, resource reference, counter reference |
 | `Saves.dc.html` | Dialog, saves and replays | Save slots, replay export and import, playback speed, replay archive |
 | `Debrief.dc.html` | Dialog, endgame debrief | Result header, six match stats, tactical grade, debrief text with strengths and improvements |
-| `Menu.dc.html` | Dialog, command menu | Pause menu with a two-step surrender control (a proposal: today `MENU` opens skirmish setup and `GIVE UP` sits in the top bar) |
+| `Menu.dc.html` | Dialog, command menu | Pause menu that opens from `MENU`, with a two-step surrender control that replaces `GIVE UP` in the top bar |
 | `States.dc.html` | States sheet | Build card states, commander power states, selection buffs and health, resource module states, mode banners, replay transport and point-of-view dropdown, toast tones, tooltips and hover cards |
 | `Popovers.dc.html` | Components | Jukebox, resource exchange, and diplomacy popovers; the control kit |
 

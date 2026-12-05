@@ -32,6 +32,7 @@ import {
 } from './game/config.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
+import { getSceneKitLore } from './game/mapObjects.js';
 import { resolveSkirmishSeed } from './game/map/constants.js';
 import { Simulation, validateSavedMatchPayload, type SimBuildingState, type SimUnitState } from './game/simulation.js';
 import { VersionMismatchError, versionRefusalMessage } from './game/versionRefusal.js';
@@ -814,6 +815,16 @@ async function main(): Promise<void> {
   const cataclysmLabelEl = document.getElementById('cataclysm-cinematic-label') as HTMLElement | null;
   const cataclysmSubtitleEl = document.getElementById('cataclysm-cinematic-subtitle') as HTMLElement | null;
   let sectorNewsHeadline = '';
+  let sectorNewsBatchLines: string[] = [];
+  let sectorAdSlogans: string[] = [];
+  let sectorShopNames: string[] = [];
+  const placeKillsByName = new Map<string, number>();
+  const placeLossesByName = new Map<string, number>();
+  const trackedCombatCoords = new Map<
+    number,
+    { ref: { hp: number }; team: number; x: number; z: number; seen: number; visible: boolean }
+  >();
+  let combatSweepStamp = 0;
   let lastTickerRefreshSec = -999;
   let tickerFetchInFlight = false;
   let lastDestroyedBridgeCount = 0;
@@ -1141,16 +1152,173 @@ async function main(): Promise<void> {
     return map;
   };
 
+  const collectMapPlaceContext = (activeSim: Simulation | null) => {
+    const mapGeo = (activeSim?.map || {}) as unknown as {
+      id?: string;
+      name?: string;
+      seed?: number;
+      mapTheme?: { id?: string; signTone?: string };
+      urbanDistricts?: Array<{ name?: string; label?: string; cx?: number; cz?: number }>;
+      worldGraph?: { places?: Array<{ kind?: string; name?: string; tx?: number; tz?: number }> };
+      sceneSites?: Array<{
+        id: string;
+        kitId: string;
+        name: string;
+        zone?: string;
+        state?: string;
+        rule?: unknown;
+        hazardKind?: unknown;
+        tx?: number;
+        tz?: number;
+      }>;
+    };
+    // Prompts and the ticker follow the minimap rule: a place is named only once the local team has
+    // explored it. Site lore is asked for any six sites, since it shows only on explored sites.
+    const fogView = activeSim?.fog as unknown as { isExplored?: (tx: number, tz: number) => boolean } | undefined;
+    const explored = (tx: number | undefined, tz: number | undefined): boolean =>
+      typeof fogView?.isExplored !== 'function' ||
+      (typeof tx === 'number' && typeof tz === 'number' && fogView.isExplored(Math.floor(tx), Math.floor(tz)));
+    const districts = new Set<string>();
+    for (const d of mapGeo.urbanDistricts || []) {
+      const name = String(d?.name || d?.label || '').trim();
+      if (name && explored(d?.cx, d?.cz)) districts.add(name);
+    }
+    const landmarks = new Set<string>();
+    const sites: Array<{ id: string; name: string; kitId: string; zone?: string; authoredLore?: string }> = [];
+    for (const s of mapGeo.sceneSites || []) {
+      if (!s || s.rule || s.hazardKind || !s.name) continue;
+      if (explored(s.tx, s.tz)) landmarks.add(s.name);
+      if (sites.length < 6) {
+        sites.push({
+          id: s.id,
+          name: s.name,
+          kitId: s.kitId,
+          zone: s.zone,
+          authoredLore: getSceneKitLore(s.kitId, s.state, s.zone).lore,
+        });
+      }
+    }
+    for (const p of mapGeo.worldGraph?.places || []) {
+      if (!p?.name || !explored(p.tx, p.tz)) continue;
+      if (p.kind === 'district') districts.add(p.name);
+      else if (p.kind === 'scene') landmarks.add(p.name);
+    }
+    const districtNames = [...districts];
+    const landmarkNames = [...landmarks];
+    return {
+      mapId: mapGeo.id || currentMatchOpts.mapId || 'rustbasin',
+      mapName: mapGeo.name || MAPS[mapGeo.id || currentMatchOpts.mapId || '']?.name || 'CONTESTED SECTOR',
+      themeId: mapGeo.mapTheme?.id,
+      signTone: mapGeo.mapTheme?.signTone,
+      districtNames,
+      landmarkNames,
+      placeNames: [...new Set([...districtNames, ...landmarkNames])],
+      sites,
+      seed: mapGeo.seed,
+    };
+  };
+
+  const triggerMatchStartSignageBatch = (activeSim: Simulation, factionId: string) => {
+    const placeCtx = collectMapPlaceContext(activeSim);
+    if (!settings.localAiEnabled) return;
+    void localAi
+      .generateMatchSignageCopyBatch({
+        mapId: placeCtx.mapId,
+        mapName: placeCtx.mapName,
+        themeId: placeCtx.themeId,
+        signTone: placeCtx.signTone,
+        faction: factionId,
+        districtNames: placeCtx.districtNames,
+        landmarkNames: placeCtx.landmarkNames,
+        sites: placeCtx.sites,
+        seed: placeCtx.seed,
+      })
+      .then((batch) => {
+        if (sim !== activeSim || !batch) return;
+        sectorNewsBatchLines = Array.isArray(batch.tickerLines) ? batch.tickerLines : [];
+        sectorAdSlogans = Array.isArray(batch.adSlogans) ? batch.adSlogans : [];
+        sectorShopNames = Array.isArray(batch.shopNames) ? batch.shopNames : [];
+        if (batch.tickerLines?.length > 0 && !sectorNewsHeadline) {
+          sectorNewsHeadline = batch.tickerLines[0];
+        }
+        // Only model lines replace the authored lore; the fallback would only repeat it with a district.
+        if (batch.source === 'ai' && batch.siteLore && Object.keys(batch.siteLore).length > 0 && activeSim.map) {
+          const m = activeSim.map as unknown as { aiSiteLore?: Record<string, string> };
+          m.aiSiteLore = { ...(m.aiSiteLore || {}), ...batch.siteLore };
+        }
+      })
+      .catch(() => {});
+  };
+
+  // Losses near each place, for the debrief. The sim keeps no death record with the killer's team, so
+  // this counts entities that leave the sim with no hit points left (deploying, packing and selling
+  // keep theirs): the local team's own as losses, and enemies last seen in view as enemy losses
+  // (allies and enemies in fog are not counted). Records are updated in place.
+  const recordPlaceCombatStats = (activeSim: Simulation, localTeam: number) => {
+    const places = (
+      activeSim.map as unknown as { worldGraph?: { places?: Array<{ name?: string; tx: number; tz: number }> } }
+    )?.worldGraph?.places;
+    if (!Array.isArray(places) || places.length === 0) return;
+    const stamp = ++combatSweepStamp;
+    const fogView = activeSim.fog as unknown as { isVisible?: (tx: number, tz: number) => boolean } | null;
+    const track = (ref: { hp: number }, id: number, team: number, x: number, z: number) => {
+      const visible =
+        team === localTeam ||
+        typeof fogView?.isVisible !== 'function' ||
+        fogView.isVisible(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE));
+      const rec = trackedCombatCoords.get(id);
+      if (rec) {
+        rec.ref = ref;
+        rec.team = team;
+        rec.x = x;
+        rec.z = z;
+        rec.seen = stamp;
+        rec.visible = visible;
+      } else {
+        trackedCombatCoords.set(id, { ref, team, x, z, seen: stamp, visible });
+      }
+    };
+    for (let i = 0; i < activeSim.units.length; i++) {
+      const u = activeSim.units[i];
+      if (u && !u.dead && u.hp > 0) track(u, u.id, u.team, u.x, u.z);
+    }
+    for (let i = 0; i < activeSim.buildings.length; i++) {
+      const b = activeSim.buildings[i];
+      if (b && !b.dead && b.hp > 0) track(b, b.id, b.team, b.x, b.z);
+    }
+    for (const [id, rec] of trackedCombatCoords) {
+      if (rec.seen === stamp) continue;
+      trackedCombatCoords.delete(id);
+      if (rec.ref.hp > 0) continue;
+      const isOwn = rec.team === localTeam;
+      if (!isOwn && !(rec.visible && activeSim.isEnemyTeam(localTeam, rec.team))) continue;
+      const tx = rec.x / TILE_SIZE - 0.5;
+      const tz = rec.z / TILE_SIZE - 0.5;
+      let nearestName = '';
+      let bestDistSq = Infinity;
+      for (let i = 0; i < places.length; i++) {
+        const p = places[i];
+        if (!p?.name) continue;
+        const dSq = (p.tx - tx) * (p.tx - tx) + (p.tz - tz) * (p.tz - tz);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          nearestName = p.name;
+        }
+      }
+      if (!nearestName) continue;
+      const byName = isOwn ? placeLossesByName : placeKillsByName;
+      byName.set(nearestName, (byName.get(nearestName) ?? 0) + 1);
+    }
+  };
+
   const refreshSectorNewsTicker = (activeSim: Simulation | null, nowTimeSec: number) => {
     if (!activeSim || tickerFetchInFlight) return;
     tickerFetchInFlight = true;
     lastTickerRefreshSec = nowTimeSec;
     const localTeam = getLocalTeam();
     const ts = activeSim.teams?.[localTeam];
+    const placeCtx = collectMapPlaceContext(activeSim);
     const mapGeo = (activeSim.map || {}) as unknown as {
-      id?: string;
-      name?: string;
-      urbanDistricts?: Array<{ name?: string; label?: string }>;
       bridges?: Array<unknown>;
       tunnels?: Array<unknown>;
     };
@@ -1163,21 +1331,22 @@ async function main(): Promise<void> {
     ) as { cooldown?: number; maxCooldown?: number } | undefined;
     const swPct = sw ? Math.round(clamp(1 - (sw.cooldown ?? 0) / Math.max(1, sw.maxCooldown ?? 90), 0, 1) * 100) : 0;
     const callsigns = resolvePlayerCallsigns();
-    const districtNames = Array.isArray(mapGeo.urbanDistricts)
-      ? mapGeo.urbanDistricts.map((d) => String(d?.name || d?.label || '')).filter(Boolean)
-      : [];
     const disasterRaw = (activeSim.disasters as { activeDisaster?: { type?: string } | null } | null | undefined)
       ?.activeDisaster?.type;
     void localAi
       .generateSectorTickerHeadline({
-        mapId: mapGeo.id || currentMatchOpts.mapId || 'rustbasin',
-        mapName: mapGeo.name || MAPS[mapGeo.id || currentMatchOpts.mapId || '']?.name || 'CONTESTED SECTOR',
+        mapId: placeCtx.mapId,
+        mapName: placeCtx.mapName,
+        themeId: placeCtx.themeId,
+        signTone: placeCtx.signTone,
         faction: ts?.faction || 'ironbloom',
         playerCallsign: callsigns[localTeam],
         matchTimeSec: activeSim.time ?? nowTimeSec,
         credits: ts?.credits ?? 0,
         alloy: ts?.alloy ?? 0,
-        districtNames,
+        districtNames: placeCtx.districtNames,
+        landmarkNames: placeCtx.landmarkNames,
+        cachedBatchLines: sectorNewsBatchLines,
         bridgeCount,
         intactBridges,
         tunnelCount: Array.isArray(mapGeo.tunnels) ? mapGeo.tunnels.length : 0,
@@ -1938,6 +2107,13 @@ async function main(): Promise<void> {
     autosaveAccum = 0;
     lastCataclysmMusic = false;
     sectorNewsHeadline = '';
+    sectorNewsBatchLines = [];
+    sectorAdSlogans = [];
+    sectorShopNames = [];
+    placeKillsByName.clear();
+    placeLossesByName.clear();
+    trackedCombatCoords.clear();
+    combatSweepStamp = 0;
     lastTickerRefreshSec = -999;
     lastDestroyedBridgeCount = 0;
     lastTickerDisaster = '';
@@ -1950,7 +2126,14 @@ async function main(): Promise<void> {
     if (!opts.startPaused) {
       pushMatchHistoryGuard();
       if (!opts.isReplay) {
-        triggerAiBanter(resolvedPlayerFaction, 'match_start', { mapId });
+        const startPlaceCtx = collectMapPlaceContext(sim);
+        triggerAiBanter(resolvedPlayerFaction, 'match_start', {
+          mapId,
+          mapName: startPlaceCtx.mapName,
+          placeNames: startPlaceCtx.districtNames,
+          landmarkNames: startPlaceCtx.landmarkNames,
+        });
+        triggerMatchStartSignageBatch(sim, resolvedPlayerFaction);
         const districtCount = Array.isArray(mapGeo.urbanDistricts) ? mapGeo.urbanDistricts.length : 0;
         const bridgeCount = sim.worldMechanics?.bridges?.length || mapGeo.bridges?.length || 0;
         const tunnelCount = Array.isArray(mapGeo.tunnels) ? mapGeo.tunnels.length : 0;
@@ -1970,7 +2153,7 @@ async function main(): Promise<void> {
           hazardSummary: hazardTags.length > 0 ? hazardTags.join(' · ') : 'NOMINAL GRID',
           callsign: callsigns[resolvedLocalTeam] || null,
         });
-        refreshSectorNewsTicker(sim, 0);
+        lastTickerRefreshSec = 0;
       }
     }
     syncWebMcp();
@@ -5444,10 +5627,22 @@ async function main(): Promise<void> {
         });
         if (signoff) audio.playAnnouncement?.(signoff, localFaction);
         dialogs.openEndgame(endgamePayload);
+        const allTrackedPlaces = new Set([...placeKillsByName.keys(), ...placeLossesByName.keys()]);
+        const placeKillCounts = [...allTrackedPlaces]
+          .map((placeName) => ({
+            placeName,
+            kills: placeKillsByName.get(placeName) ?? 0,
+            losses: placeLossesByName.get(placeName) ?? 0,
+          }))
+          .sort((a, b) => b.kills * 2 + b.losses - (a.kills * 2 + a.losses))
+          .slice(0, 6);
         const debriefSummary = {
           victory: isVictory,
           faction: localFaction,
           mapName: MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
+          // Only the places with counts (top six), not every place on the map.
+          placeNames: placeKillCounts.map((p) => p.placeName),
+          placeKillCounts,
           durationSec: finishedSim.time || 0,
           victoryReason: endgamePayload.reason || finishedSim.victoryReason || undefined,
           teams: endgamePayload.teams,
@@ -5491,6 +5686,7 @@ async function main(): Promise<void> {
       const tickChanged = simTick !== lastFrameSimTick;
       if (tickChanged) {
         lastFrameSimTick = simTick;
+        recordPlaceCombatStats(sim, getLocalTeam());
         // Sync render-friendly radiation/rally aliases only when sim advances (20 Hz)
         for (let i = 0; i < sim.units.length; i++) {
           const u = sim.units[i] as SimUnitState & { irradiated?: boolean };
@@ -5577,9 +5773,20 @@ async function main(): Promise<void> {
           timeSec,
           resolvePlayerCallsigns()
         );
-        if (sectorNewsHeadline) {
-          signageState.newsHeadline = sectorNewsHeadline;
+        const activeTickerLine =
+          sectorNewsHeadline ||
+          (sectorNewsBatchLines.length > 0
+            ? sectorNewsBatchLines[Math.floor(timeSec / 14) % sectorNewsBatchLines.length]
+            : '');
+        if (activeTickerLine) {
+          signageState.newsHeadline = activeTickerLine;
         }
+        // Ad and shop tiles of the live atlas show the batch's slogans and shop names in turn. An empty
+        // string clears the last match's line, which the atlas would otherwise keep.
+        signageState.adSlogan =
+          sectorAdSlogans.length > 0 ? sectorAdSlogans[Math.floor(timeSec / 20) % sectorAdSlogans.length] : '';
+        signageState.shopName =
+          sectorShopNames.length > 0 ? sectorShopNames[Math.floor(timeSec / 30) % sectorShopNames.length] : '';
         renderer.updateSignageState?.(signageState);
       }
       renderer?.render(
