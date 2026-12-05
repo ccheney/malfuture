@@ -1877,8 +1877,8 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
 /**
  * Incrementally reveal/hide Cover Field ground perimeter outlines in `decalPixels`
  * ONLY when their tile is explored (`fogGrid != 0`) AND `sim.mutators?.sceneRules !== false`.
- * Only empty texels on the ring band are written; every baked decal, stain and the rest of the
- * disc is left as baked, and wet-apron bits are kept.
+ * Only texels on the ring band are written, and only empty ground or stain decals there (keeping
+ * their stain overlay and wet-apron bits); the rest of the disc and every other decal stay as baked.
  */
 export function syncGroundDecalFogAndRules(
   state: GroundLayersState,
@@ -1954,10 +1954,14 @@ export function syncGroundDecalFogAndRules(
 
           const prevR = pixels[o];
           const prevA = pixels[o + 3];
-          // A texel holds one decal: never replace a baked decal or a stain stamp, only empty ground
-          if ((prevR & 0x0f) !== DECAL_ID.NONE || ((prevA >> 5) & 0x03) !== 0) continue;
+          const prevDecalId = prevR & 0x0f;
+          // Keep road paint (10..15), hazard rings (3) and pad markings (1, 2, 7, 8, 9). Ruin kits stain
+          // their whole disc, so on the band a stain decal (4..6) gives way to the ring and keeps its
+          // overlay bits; off the band nothing is touched.
+          if (prevDecalId !== DECAL_ID.NONE && !(prevDecalId >= 4 && prevDecalId <= 6)) continue;
 
           const prevWet = (prevA & 0x80) !== 0;
+          const prevStain = (prevA >> 5) & 0x03;
           const [rByte, gByte, bByte, aByte] = packDecalTexel(
             DECAL_ID.NONE,
             DECAL_HUE_ID.CYAN,
@@ -1965,7 +1969,7 @@ export function syncGroundDecalFogAndRules(
             entry.radiusCode,
             dx,
             dz,
-            0,
+            prevStain,
             prevWet
           );
           pixels[o] = rByte;
