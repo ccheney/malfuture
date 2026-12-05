@@ -14,6 +14,10 @@ import {
   isWayfindingMountCompatible,
   resolveWayfindingSlotForProp,
 } from '../src/engine/wayfindingAtlas.js';
+import { Simulation } from '../src/game/simulation.js';
+import { FOG_EXPLORED, FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
+import { WebMcpBridge } from '../src/net/webmcp.js';
+import { TILE_SIZE } from '../src/engine/math.js';
 
 const TILE = 2;
 // World position of a prop standing on tile (tx, tz).
@@ -470,4 +474,171 @@ test('#94: the HTML path bakes Canvas2D first and uploads only once its own plat
   } finally {
     globalThis.document = prevDoc;
   }
+});
+
+// ============================================================================
+// #101 WebMCP fog rules, on a real Simulation
+// ============================================================================
+function webMcpHarness() {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 202 });
+  const tools = new Map();
+  const bridge = new WebMcpBridge({
+    modelContext: {
+      registerTool(tool) {
+        tools.set(tool.name, tool);
+      },
+    },
+    getSim: () => sim,
+    getLocalTeam: () => 0,
+  });
+  bridge.syncMatchState({ inMatch: true, modalOpen: false });
+  const call = async (name, input = {}) => JSON.parse(await tools.get(name).execute(input));
+  const setFog = (value) => sim.fog.grid.fill(value);
+  const setTile = (tx, tz, value, r = 0) => {
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const x = tx + dx;
+        const z = tz + dz;
+        if (x >= 0 && z >= 0 && x < sim.fog.size && z < sim.fog.size) sim.fog.grid[z * sim.fog.size + x] = value;
+      }
+    }
+  };
+  return { sim, bridge, call, setFog, setTile };
+}
+
+test('WebMCP: a bridge destroyed out of sight keeps its last-seen state until it is seen again (#101)', async () => {
+  const { sim, bridge, call, setFog } = webMcpHarness();
+  const graph = sim.map.worldGraph;
+  const br = sim.worldMechanics.bridges.find((b) => b.id === 'bridge_0');
+  assert.ok(br, 'rustbasin seed 202 has bridge_0');
+  const [link] = sim.worldMechanics._findLinksForCrossing(br.id, br.tx, br.tz, br.kind, br.ax, br.az, br.bx, br.bz);
+  assert.ok(link);
+  const fromName = graph.places[link.from].name;
+  const toName = graph.places[link.to].name;
+  const linkState = (geo) =>
+    geo.links.find(
+      (l) => (l.fromName === fromName && l.toName === toName) || (l.fromName === toName && l.toName === fromName)
+    )?.state;
+  const routeUsesLink = (route) =>
+    route.ok &&
+    route.linkChain.some((s) => (s.from === fromName && s.to === toName) || (s.from === toName && s.to === fromName));
+
+  // Seen intact.
+  setFog(FOG_VISIBLE);
+  assert.equal(linkState(await call('get_sector_geography', { include: ['links'], maxItemsPerList: 200 })), 'intact');
+  const routeBefore = await call('find_route', { from: fromName, to: toName });
+  assert.ok(routeUsesLink(routeBefore));
+
+  // Destroyed while only explored: answers are the same as before.
+  setFog(FOG_EXPLORED);
+  assert.equal(sim.worldMechanics.destroyBridge('bridge_0'), true);
+  assert.equal(link.state, 'severed', 'the live graph knows');
+  assert.equal(linkState(await call('get_sector_geography', { include: ['links'], maxItemsPerList: 200 })), 'intact');
+  assert.deepEqual(await call('find_route', { from: fromName, to: toName }), routeBefore);
+
+  // Seen destroyed: the link is severed and routing avoids it; it stays so once out of sight again.
+  setFog(FOG_VISIBLE);
+  assert.equal(linkState(await call('get_sector_geography', { include: ['links'], maxItemsPerList: 200 })), 'severed');
+  assert.equal(routeUsesLink(await call('find_route', { from: fromName, to: toName })), false);
+  setFog(FOG_EXPLORED);
+  assert.equal(linkState(await call('get_sector_geography', { include: ['links'], maxItemsPerList: 200 })), 'severed');
+  const severedOk = await call('find_route', { from: fromName, to: toName, allowSevered: true });
+  assert.ok(routeUsesLink(severedOk), 'allowSevered routes over the link seen severed');
+  bridge.destroy();
+});
+
+test('WebMCP: unexplored places of every kind are hidden like unknown names; site names resolve (#101)', async () => {
+  const { sim, bridge, call, setFog, setTile } = webMcpHarness();
+  const graph = sim.map.worldGraph;
+  setFog(FOG_UNEXPLORED);
+  const kinds = [...new Set(graph.places.map((p) => p.kind))];
+  assert.ok(kinds.includes('base') && kinds.includes('junction'));
+  const unknown = await call('describe_place', { name: 'No Such Place' });
+  assert.equal(unknown.ok, false);
+  for (const kind of kinds) {
+    const p = graph.places.find((q) => q.kind === kind);
+    const res = await call('describe_place', { name: p.name });
+    assert.equal(res.ok, false, `${kind} hidden until explored`);
+    assert.equal(res.error.replace(p.name, 'X'), unknown.error.replace('No Such Place', 'X'), 'same error');
+  }
+  const geo = await call('get_sector_geography', {});
+  assert.deepEqual([geo.places.length, geo.links.length, geo.crossings.length], [0, 0, 0]);
+
+  // A scene site name resolves once explored.
+  const site = sim.map.sceneSites[0];
+  assert.equal((await call('describe_place', { name: site.name })).ok, false);
+  setTile(site.tx, site.tz, FOG_EXPLORED);
+  const desc = await call('describe_place', { name: site.name });
+  assert.equal(desc.ok, true);
+  assert.equal(desc.sceneKit.id, site.kitId);
+
+  // An explored base resolves; its neighbours are only named once explored too.
+  const base = graph.places.find((p) => p.kind === 'base');
+  setTile(base.tx, base.tz, FOG_EXPLORED);
+  const baseDesc = await call('describe_place', { name: base.name });
+  assert.equal(baseDesc.ok, true);
+  assert.deepEqual(baseDesc.connectedPlaces, []);
+  bridge.destroy();
+});
+
+test('WebMCP: live fields of an explored place come only from what is visible now (#101)', async () => {
+  const { sim, bridge, call, setFog, setTile } = webMcpHarness();
+  const vault = sim.caches.vaults[0];
+  const vtx = Math.floor(vault.x / TILE_SIZE);
+  const vtz = Math.floor(vault.z / TILE_SIZE);
+  sim.map.worldGraph.places.push({
+    id: sim.map.worldGraph.places.length,
+    kind: 'junction',
+    tx: vtx,
+    tz: vtz,
+    name: 'Probe Yard',
+  });
+  sim.relics.relics.push({ id: 99, x: vault.x + 2, z: vault.z, ownerTeam: 1, carrierId: null, socketBuildingId: null });
+
+  setFog(FOG_UNEXPLORED);
+  setTile(vtx, vtz, FOG_EXPLORED, 3);
+  const fogged = await call('describe_place', { name: 'Probe Yard' });
+  assert.equal(fogged.ok, true);
+  assert.deepEqual(fogged.nearbySecrets.vaults, [], 'no vault hit points from memory');
+  assert.equal(
+    fogged.nearbySecrets.relics.some((r) => r.id === 99),
+    false,
+    'no relic owner from memory'
+  );
+
+  setTile(vtx, vtz, FOG_VISIBLE, 3);
+  const seen = await call('describe_place', { name: 'Probe Yard' });
+  assert.equal(
+    seen.nearbySecrets.vaults.some((v) => v.id === vault.id && typeof v.hp === 'number'),
+    true
+  );
+  assert.equal(seen.nearbySecrets.relics.find((r) => r.id === 99)?.ownerTeam, 1);
+  bridge.destroy();
+});
+
+test('WebMCP geography: no numeric ids, no vignettes that mirror sites, bounded lists (#101)', async () => {
+  const { sim, bridge, call, setFog } = webMcpHarness();
+  setFog(FOG_EXPLORED);
+  const geo = await call('get_sector_geography', { maxItemsPerList: 200 });
+  for (const p of geo.places) assert.equal('id' in p, false);
+  for (const l of geo.links) {
+    for (const key of ['id', 'from', 'to', 'linkId']) assert.equal(key in l, false, `link.${key}`);
+    assert.equal(typeof l.fromName, 'string');
+  }
+  for (const c of geo.crossings) assert.equal('linkId' in c, false);
+  const siteKeys = new Set(sim.map.sceneSites.map((s) => `${s.kitId}|${s.name}`));
+  assert.equal(
+    geo.vignettes.some((v) => siteKeys.has(`${v.kind}|${v.name}`)),
+    false
+  );
+
+  // Cap and truncation count; include picks sections.
+  const total = sim.map.worldGraph.places.length;
+  assert.ok(total > 5);
+  const capped = await call('get_sector_geography', { include: ['places'], maxItemsPerList: 5 });
+  assert.equal(capped.places.length, 5);
+  assert.equal(capped.truncated.places, total - 5);
+  assert.equal(capped.links, undefined);
+  assert.equal(capped.hazards, undefined);
+  bridge.destroy();
 });

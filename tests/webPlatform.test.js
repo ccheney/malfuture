@@ -2289,9 +2289,12 @@ test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_
     true,
     'Explored hazards must appear'
   );
-  assert.ok(geoFogged.places.every((p) => typeof p.explored === 'boolean'));
-  assert.ok(geoFogged.links.every((l) => typeof l.explored === 'boolean'));
-  assert.ok(geoFogged.crossings.every((c) => typeof c.explored === 'boolean'));
+  // Only explored places are listed, so every listed place, link end and crossing is on explored ground.
+  const exploredAt = (tx, tz) => sim.fog.grid[Math.floor(tz) * sim.fog.size + Math.floor(tx)] !== FOG_UNEXPLORED;
+  assert.ok(geoFogged.places.every((p) => exploredAt(p.tx, p.tz)));
+  const listedNames = new Set(geoFogged.places.map((p) => p.name));
+  assert.ok(geoFogged.links.every((l) => listedNames.has(l.fromName) && listedNames.has(l.toName)));
+  assert.ok(geoFogged.crossings.every((c) => exploredAt(c.tx, c.tz)));
 
   const objFogged = JSON.parse(await registered.get('get_map_objectives').tool.execute({}));
   assert.equal(
@@ -2324,6 +2327,17 @@ test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_
 
   const basePlaces = sim.map.worldGraph.places.filter((p) => p.kind === 'base');
   assert.ok(basePlaces.length >= 2);
+  // Unexplored places follow the minimap rule: a route to a fogged base fails like an unknown name.
+  const fogBaseRes = JSON.parse(
+    await registered.get('find_route').tool.execute({ from: basePlaces[0].name, to: basePlaces[1].name })
+  );
+  const unknownRes = JSON.parse(
+    await registered.get('find_route').tool.execute({ from: basePlaces[0].name, to: 'No Such Place' })
+  );
+  assert.equal(fogBaseRes.ok, false);
+  assert.equal(fogBaseRes.error.replace(basePlaces[1].name, 'X'), unknownRes.error.replace('No Such Place', 'X'));
+  // Once every graph place has been explored, the base-to-base route resolves.
+  for (const p of sim.map.worldGraph.places) revealDisk(p.tx, p.tz, 0);
   const routeRes = JSON.parse(
     await registered.get('find_route').tool.execute({
       from: basePlaces[0].name,

@@ -24,6 +24,7 @@ import type { MapDataFields } from '../game/map/constants.js';
 import { getSceneKitLore } from '../game/mapObjects.js';
 import { getSceneKitById } from '../game/map/sceneKits/index.js';
 import { ROAD_LINK_CLASSES } from '../game/map/worldGraph.js';
+import { getRememberedBridge, getRememberedChoke } from '../game/fogMemory.js';
 import { auditMap } from '../game/map/mapAudit.js';
 import { TILE_SIZE, MAP_SIZE } from '../engine/math.js';
 import {
@@ -51,6 +52,20 @@ export const WEBMCP_READONLY_TOOL_NAMES = Object.freeze([
   'get_sector_geography',
   'find_route',
   'describe_place',
+] as const);
+
+/** Sections `get_sector_geography` can return. */
+export const GEOGRAPHY_SECTIONS = Object.freeze([
+  'urbanDistricts',
+  'bridges',
+  'tunnels',
+  'edgePortals',
+  'places',
+  'links',
+  'crossings',
+  'sceneSites',
+  'vignettes',
+  'hazards',
 ] as const);
 
 export const WEBMCP_DEV_TOOL_NAMES: readonly string[] = Object.freeze(import.meta.env?.DEV ? ['audit_map'] : []);
@@ -400,6 +415,90 @@ export function isWorldPositionExplored(
     tz: Math.floor(wz / TILE_SIZE),
   };
   return isTileExplored(sim, tile.tx, tile.tz, localTeam);
+}
+
+interface CrossingHostLike {
+  id?: string | number;
+  kind?: string;
+  state?: string;
+  tx?: number;
+  tz?: number;
+  x?: number;
+  z?: number;
+  ax?: number;
+  az?: number;
+  bx?: number;
+  bz?: number;
+}
+
+type FindLinksForCrossing = (
+  id: string | number,
+  tx: number,
+  tz: number,
+  kind: string,
+  ax?: number,
+  az?: number,
+  bx?: number,
+  bz?: number
+) => Link[];
+
+/**
+ * Road link states as `team` last saw them (#101). A link is severed when it was broken at map
+ * start (part of the map's geography), or when a bridge or choke on it was destroyed or collapsed
+ * while the team could see it (the same fog memory the minimap reads). A crossing destroyed out of
+ * sight leaves the link as it was last seen.
+ */
+export function getLastSeenLinkStates(
+  sim: WebMcpSimLike | null | undefined,
+  team: number = sim?.localTeam ?? 0
+): Map<number, Link['state']> {
+  const out = new Map<number, Link['state']>();
+  const links = sim?.map?.worldGraph?.links;
+  if (!sim || !Array.isArray(links)) return out;
+  const wm = (sim.worldMechanics || {}) as {
+    bridges?: CrossingHostLike[];
+    collapsibleChokes?: CrossingHostLike[];
+    _findLinksForCrossing?: FindLinksForCrossing;
+  };
+  const fog = getFogForTeam(sim, team);
+  const find: FindLinksForCrossing =
+    typeof wm._findLinksForCrossing === 'function'
+      ? wm._findLinksForCrossing.bind(wm)
+      : (id) =>
+          links.filter((l) =>
+            (l.crossings || []).some((c) => c.bridgeId !== undefined && String(c.bridgeId) === String(id))
+          );
+  const liveCause = new Set<number>();
+  const seenCause = new Set<number>();
+  const hostWorld = (h: CrossingHostLike) => ({
+    x: typeof h.x === 'number' ? h.x : ((h.tx ?? 0) + 0.5) * TILE_SIZE,
+    z: typeof h.z === 'number' ? h.z : ((h.tz ?? 0) + 0.5) * TILE_SIZE,
+  });
+  for (const br of Array.isArray(wm.bridges) ? wm.bridges : []) {
+    if (!br) continue;
+    const matched = find(br.id ?? '', br.tx ?? 0, br.tz ?? 0, br.kind ?? 'bridge', br.ax, br.az, br.bx, br.bz);
+    if (matched.length === 0) continue;
+    if (br.state === 'destroyed') for (const l of matched) liveCause.add(l.id);
+    const mem = getRememberedBridge(sim, { ...br, ...hostWorld(br) }, team, !fog, fog ?? undefined);
+    if (mem.state === 'destroyed') for (const l of matched) seenCause.add(l.id);
+  }
+  for (const ch of Array.isArray(wm.collapsibleChokes) ? wm.collapsibleChokes : []) {
+    if (!ch) continue;
+    const matched = find(ch.id ?? '', ch.tx ?? 0, ch.tz ?? 0, ch.kind ?? 'tunnel');
+    if (matched.length === 0) continue;
+    if (ch.state === 'collapsed') for (const l of matched) liveCause.add(l.id);
+    const mem = getRememberedChoke(sim, { ...ch, ...hostWorld(ch) }, team, !fog, fog ?? undefined);
+    if (mem.state === 'collapsed') for (const l of matched) seenCause.add(l.id);
+  }
+  for (const l of links) {
+    if (!l) continue;
+    if (l.state === 'severed' && !liveCause.has(l.id)) {
+      out.set(l.id, 'severed');
+    } else {
+      out.set(l.id, seenCause.has(l.id) ? 'severed' : 'intact');
+    }
+  }
+  return out;
 }
 
 export function isWorldPositionVisible(
@@ -1638,11 +1737,25 @@ export class WebMcpBridge {
       {
         name: 'get_sector_geography',
         description:
-          'Return active map geography, worldGraph places/links/crossings, explored scene sites, and explored sector hazards (FoW-filtered).',
-        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+          'Return explored map geography: districts, bridges, tunnels, edge portals, world-graph places, links and crossings, scene sites and hazards. Places of every kind (bases, districts, junctions, portals, scenes) appear only once explored, as on the minimap; link state is as last seen. Use include and maxItemsPerList to bound the output.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            include: {
+              type: 'array',
+              items: { type: 'string' },
+              description: `Sections to return (default: all): ${GEOGRAPHY_SECTIONS.join(', ')}.`,
+            },
+            maxItemsPerList: {
+              type: 'number',
+              description: 'Cap per list (default 48, max 200); cut counts are reported in truncated.',
+            },
+          },
+          additionalProperties: false,
+        },
         annotations: { readOnlyHint: true },
       },
-      () => {
+      (input?: { include?: string[]; maxItemsPerList?: number }) => {
         const { sim, localTeam } = requireActiveSim();
         const map = sim.map || {};
         const isWorldExplored = (wx: number, wz: number): boolean => isWorldPositionExplored(sim, wx, wz, localTeam);
@@ -1770,8 +1883,9 @@ export class WebMcpBridge {
           };
         });
 
-        // Explored-only scenic sceneSites and vignettes (unexplored sites are omitted completely to prevent FoW leaks)
-        const sceneSites = (Array.isArray(map.sceneSites) ? map.sceneSites : [])
+        // Explored-only scenic sceneSites (unexplored sites are omitted completely to prevent FoW leaks)
+        const allSites = Array.isArray(map.sceneSites) ? map.sceneSites : [];
+        const sceneSites = allSites
           .filter((site) => site && !site.rule && !site.hazardKind && isTileExplored(sim, site.tx, site.tz, localTeam))
           .map((site) => ({
             id: site.id,
@@ -1788,9 +1902,12 @@ export class WebMcpBridge {
             explored: true,
           }));
 
+        // Vignettes that mirror a scene site (scenic, rule or hazard kit) are not repeated here.
+        const siteVignetteKeys = new Set(allSites.map((site) => `${site.kitId}|${site.name}`));
         const vignettes = (Array.isArray(map.vignettes) ? map.vignettes : [])
           .map((vg, idx) => {
             const vRec = vg as unknown as Record<string, unknown>;
+            if (siteVignetteKeys.has(`${String(vRec.kind ?? '')}|${String(vRec.name ?? '')}`)) return null;
             const x = toWorldCoord(vRec.tx, vRec.x ?? vRec.cx ?? vRec.wx);
             const z = toWorldCoord(vRec.tz, vRec.z ?? vRec.cz ?? vRec.wz);
             const explored = isWorldExplored(x, z);
@@ -1807,71 +1924,53 @@ export class WebMcpBridge {
           })
           .filter((item): item is NonNullable<typeof item> => item !== null);
 
-        // WorldGraph places, links, and crossings (omitting unexplored scene/resource places and their spur links)
+        // WorldGraph places, links and crossings. A place of any kind is listed once explored, as on
+        // the minimap; a link once both its places are; link state is the last-seen state.
         const graph = map.worldGraph;
         const graphPlaces = Array.isArray(graph?.places) ? graph.places : [];
         const graphLinks = Array.isArray(graph?.links) ? graph.links : [];
-        const visiblePlaceById = new Map<number, Place & { explored: boolean }>();
-        const places: Array<{
-          id: number;
-          name: string;
-          kind: Place['kind'];
-          tx: number;
-          tz: number;
-          x: number;
-          z: number;
-          explored: boolean;
-        }> = [];
+        const lastSeenStates = getLastSeenLinkStates(sim, localTeam);
+        const listedPlaceById = new Map<number, Place>();
+        const places: Array<{ name: string; kind: Place['kind']; tx: number; tz: number; x: number; z: number }> = [];
         for (const p of graphPlaces) {
-          const explored = isTileExplored(sim, p.tx, p.tz, localTeam);
-          if (!explored && (p.kind === 'scene' || p.kind === 'resource')) continue;
-          visiblePlaceById.set(p.id, { ...p, explored });
+          if (!isTileExplored(sim, p.tx, p.tz, localTeam)) continue;
+          listedPlaceById.set(p.id, p);
           places.push({
-            id: p.id,
             name: p.name,
             kind: p.kind,
             tx: p.tx,
             tz: p.tz,
             x: round1((p.tx + 0.5) * TILE_SIZE),
             z: round1((p.tz + 0.5) * TILE_SIZE),
-            explored,
           });
         }
 
         const crossings: Array<{
-          linkId: number;
           cls: Link['cls'];
           kind: Crossing['kind'];
           bridgeId: string | null;
+          fromName: string;
+          toName: string;
           a: [number, number];
           b: [number, number];
           tx: number;
           tz: number;
           x: number;
           z: number;
-          explored: boolean;
         }> = [];
         const links: Array<{
-          id: number;
           cls: Link['cls'];
-          from: number;
-          to: number;
           fromName: string;
           toName: string;
-          state: Link['state'] | 'unknown';
+          state: Link['state'];
           lengthTiles: number;
           crossingCount: number;
-          explored: boolean;
         }> = [];
 
         for (const link of graphLinks) {
-          const fromPlace = visiblePlaceById.get(link.from);
-          const toPlace = visiblePlaceById.get(link.to);
+          const fromPlace = listedPlaceById.get(link.from);
+          const toPlace = listedPlaceById.get(link.to);
           if (!fromPlace || !toPlace) continue;
-          const linkExplored =
-            fromPlace.explored && toPlace.explored
-              ? true
-              : link.path.some(([tx, tz]) => isTileExplored(sim, tx, tz, localTeam));
           let lenTiles = 0;
           for (let i = 1; i < link.path.length; i++) {
             lenTiles += Math.hypot(link.path[i][0] - link.path[i - 1][0], link.path[i][1] - link.path[i - 1][1]);
@@ -1883,31 +1982,28 @@ export class WebMcpBridge {
           for (const c of linkCrossings) {
             const midTx = (c.a[0] + c.b[0]) * 0.5;
             const midTz = (c.a[1] + c.b[1]) * 0.5;
+            if (!isTileExplored(sim, midTx, midTz, localTeam)) continue;
             crossings.push({
-              linkId: link.id,
               cls: link.cls,
               kind: c.kind,
               bridgeId: c.bridgeId ?? null,
+              fromName: fromPlace.name,
+              toName: toPlace.name,
               a: c.a,
               b: c.b,
               tx: round1(midTx),
               tz: round1(midTz),
               x: round1((midTx + 0.5) * TILE_SIZE),
               z: round1((midTz + 0.5) * TILE_SIZE),
-              explored: isTileExplored(sim, midTx, midTz, localTeam),
             });
           }
           links.push({
-            id: link.id,
             cls: link.cls,
-            from: link.from,
-            to: link.to,
             fromName: fromPlace.name,
             toName: toPlace.name,
-            state: linkExplored ? link.state : 'unknown',
+            state: lastSeenStates.get(link.id) ?? 'intact',
             lengthTiles: round1(lenTiles),
             crossingCount: linkCrossings.length,
-            explored: linkExplored,
           });
         }
 
@@ -1947,29 +2043,64 @@ export class WebMcpBridge {
           collapsibleChokes: normalizeHazards(hz.collapsibleChokes ?? map.collapsibleChokes, 'choke'),
         };
 
+        // Bounded output: an optional section filter and a cap per list, with what was cut.
+        const sectionNames = GEOGRAPHY_SECTIONS as readonly string[];
+        const wanted = new Set<string>(
+          Array.isArray(input?.include) && input.include.length > 0
+            ? input.include.filter((name) => sectionNames.includes(name))
+            : sectionNames
+        );
+        const cap = Math.max(1, Math.min(200, Math.floor(Number(input?.maxItemsPerList ?? 48)) || 48));
+        const truncated: Record<string, number> = {};
+        const limit = <T>(name: string, list: T[]): T[] | undefined => {
+          if (!wanted.has(name)) return undefined;
+          if (list.length > cap) truncated[name] = (truncated[name] ?? 0) + list.length - cap;
+          return list.slice(0, cap);
+        };
+        const limitedHazards = wanted.has('hazards')
+          ? {
+              activeDisaster: hazards.activeDisaster,
+              geoVents: limit('hazards', hazards.geoVents),
+              stealthParks: limit('hazards', hazards.stealthParks),
+              cryoLeaks: limit('hazards', hazards.cryoLeaks),
+              streetTransformers: limit('hazards', hazards.streetTransformers),
+              collapsibleChokes: limit('hazards', hazards.collapsibleChokes),
+            }
+          : undefined;
+
         return {
           ok: true,
           mapId: map.id || 'unknown',
           mapName: map.name || map.id || 'Unknown Sector',
-          urbanDistricts,
-          bridges,
-          tunnels,
-          edgePortals,
-          places,
-          links,
-          crossings,
-          sceneSites,
-          vignettes,
-          hazards,
+          urbanDistricts: limit('urbanDistricts', urbanDistricts),
+          bridges: limit('bridges', bridges),
+          tunnels: limit('tunnels', tunnels),
+          edgePortals: limit('edgePortals', edgePortals),
+          places: limit('places', places),
+          links: limit('links', links),
+          crossings: limit('crossings', crossings),
+          sceneSites: limit('sceneSites', sceneSites),
+          vignettes: limit('vignettes', vignettes),
+          hazards: limitedHazards,
+          truncated,
         };
       }
     );
 
-    const resolvePlaceByName = (
-      sim: WebMcpSimLike,
-      localTeam: number,
-      rawName: unknown
-    ): { place: Place; graph: WorldGraph } => {
+    interface ResolvedPlace {
+      name: string;
+      kind: Place['kind'];
+      tx: number;
+      tz: number;
+      place: Place | null;
+      site: SceneSite | null;
+    }
+
+    /**
+     * Resolve a canonical name to an explored graph place or an explored scene site. Unknown and
+     * unexplored names give the same error, so a call cannot probe for hidden places.
+     */
+    const resolvePlaceByName = (sim: WebMcpSimLike, localTeam: number, rawName: unknown): ResolvedPlace => {
       if (typeof rawName !== 'string' || !rawName.trim()) {
         throw new Error('Provide a non-empty canonical place name.');
       }
@@ -1978,19 +2109,20 @@ export class WebMcpBridge {
         throw new Error('Pass a canonical place name, not an internal numeric place ID.');
       }
       const graph = sim.map?.worldGraph;
-      if (!graph || !Array.isArray(graph.places)) {
-        throw new Error('Active map has no worldGraph places.');
-      }
       const lower = trimmed.toLowerCase();
-      const place =
-        graph.places.find((p) => p.name === trimmed) || graph.places.find((p) => p.name.trim().toLowerCase() === lower);
-      if (
-        !place ||
-        ((place.kind === 'scene' || place.kind === 'resource') && !isTileExplored(sim, place.tx, place.tz, localTeam))
-      ) {
-        throw new Error(`Unknown or unexplored place "${trimmed}".`);
+      const sameName = (n: string): boolean => n === trimmed || n.trim().toLowerCase() === lower;
+      const place = (Array.isArray(graph?.places) ? graph.places : []).find((p) => sameName(p.name));
+      if (place && isTileExplored(sim, place.tx, place.tz, localTeam)) {
+        const site =
+          (Array.isArray(sim.map?.sceneSites) ? sim.map.sceneSites : []).find((s) => s.placeId === place.id) || null;
+        return { name: place.name, kind: place.kind, tx: place.tx, tz: place.tz, place, site };
       }
-      return { place, graph };
+      const site = (Array.isArray(sim.map?.sceneSites) ? sim.map.sceneSites : []).find((s) => s && sameName(s.name));
+      if (site && isTileExplored(sim, site.tx, site.tz, localTeam)) {
+        const linked = site.placeId != null && graph ? graph.places.find((p) => p.id === site.placeId) || null : null;
+        return { name: site.name, kind: linked?.kind ?? 'scene', tx: site.tx, tz: site.tz, place: linked, site };
+      }
+      throw new Error(`Unknown or unexplored place "${trimmed}".`);
     };
 
     const computeLinkLengthTiles = (link: Link, graph: WorldGraph): number => {
@@ -2011,7 +2143,7 @@ export class WebMcpBridge {
       {
         name: 'find_route',
         description:
-          'Find the shortest worldGraph road route between two canonical place names, returning the link chain, crossings with types, and total path length.',
+          'Find the shortest road route between two explored places, by canonical name: the links with their crossings and types, and the total length. Routes use explored places only, and each link state is as last seen (a bridge destroyed out of sight still counts as intact).',
         inputSchema: {
           type: 'object',
           properties: {
@@ -2019,7 +2151,7 @@ export class WebMcpBridge {
             to: { type: 'string', description: 'Canonical destination place name (not an internal ID).' },
             allowSevered: {
               type: 'boolean',
-              description: 'Allow routing over severed links such as destroyed bridges.',
+              description: 'Allow routing over links last seen severed, such as destroyed bridges.',
             },
           },
           required: ['from', 'to'],
@@ -2029,8 +2161,14 @@ export class WebMcpBridge {
       },
       (input: { from: string; to: string; allowSevered?: boolean }) => {
         const { sim, localTeam } = requireActiveSim();
-        const { place: fromPlace, graph } = resolvePlaceByName(sim, localTeam, input.from);
-        const { place: toPlace } = resolvePlaceByName(sim, localTeam, input.to);
+        const from = resolvePlaceByName(sim, localTeam, input.from);
+        const to = resolvePlaceByName(sim, localTeam, input.to);
+        const graph = sim.map?.worldGraph;
+        if (!graph || !from.place || !to.place) {
+          return { ok: false, error: `No road route found between "${from.name}" and "${to.name}".` };
+        }
+        const fromPlace = from.place;
+        const toPlace = to.place;
         const allowSevered = Boolean(input.allowSevered);
 
         if (fromPlace.id === toPlace.id) {
@@ -2045,16 +2183,16 @@ export class WebMcpBridge {
           };
         }
 
+        const lastSeenStates = getLastSeenLinkStates(sim, localTeam);
         const placeById = new Map<number, Place>(graph.places.map((p) => [p.id, p]));
         const adj = new Map<number, Array<{ nextId: number; link: Link; dist: number }>>();
         for (const link of graph.links || []) {
           if (!ROAD_LINK_CLASSES.has(link.cls)) continue;
-          if (!allowSevered && link.state !== 'intact') continue;
+          if (!allowSevered && lastSeenStates.get(link.id) !== 'intact') continue;
           const a = placeById.get(link.from);
           const b = placeById.get(link.to);
           if (!a || !b) continue;
-          if ((a.kind === 'scene' || a.kind === 'resource') && !isTileExplored(sim, a.tx, a.tz, localTeam)) continue;
-          if ((b.kind === 'scene' || b.kind === 'resource') && !isTileExplored(sim, b.tx, b.tz, localTeam)) continue;
+          if (!isTileExplored(sim, a.tx, a.tz, localTeam) || !isTileExplored(sim, b.tx, b.tz, localTeam)) continue;
           const dist = Math.max(1, computeLinkLengthTiles(link, graph));
           if (!adj.has(link.from)) adj.set(link.from, []);
           if (!adj.has(link.to)) adj.set(link.to, []);
@@ -2107,8 +2245,9 @@ export class WebMcpBridge {
 
         const crossings: Array<{
           kind: Crossing['kind'];
-          linkId: number;
           bridgeId: string | null;
+          from: string;
+          to: string;
           tx: number;
           tz: number;
           x: number;
@@ -2123,8 +2262,9 @@ export class WebMcpBridge {
             const midTz = (c.a[1] + c.b[1]) * 0.5;
             const item = {
               kind: c.kind,
-              linkId: s.link.id,
               bridgeId: c.bridgeId ?? null,
+              from: s.fromPlace.name,
+              to: s.toPlace.name,
               tx: round1(midTx),
               tz: round1(midTz),
               x: round1((midTx + 0.5) * TILE_SIZE),
@@ -2135,9 +2275,8 @@ export class WebMcpBridge {
             return item;
           });
           return {
-            linkId: s.link.id,
             cls: s.link.cls,
-            state: s.link.state,
+            state: lastSeenStates.get(s.link.id) ?? 'intact',
             from: s.fromPlace.name,
             to: s.toPlace.name,
             lengthTiles: round1(s.segLen),
@@ -2163,11 +2302,11 @@ export class WebMcpBridge {
       {
         name: 'describe_place',
         description:
-          'Describe a canonical map place by name: zone, scene kit, lore line, and FoW-filtered nearby resources and secrets.',
+          'Describe an explored place or scene site by canonical name: zone, scene kit, lore line, connected places, and nearby resources and secrets. Live values (amounts, owners, vault hit points) come only from what is visible now.',
         inputSchema: {
           type: 'object',
           properties: {
-            name: { type: 'string', description: 'Canonical place name (not an internal ID).' },
+            name: { type: 'string', description: 'Canonical place or scene site name (not an internal ID).' },
           },
           required: ['name'],
           additionalProperties: false,
@@ -2176,22 +2315,21 @@ export class WebMcpBridge {
       },
       (input: { name: string }) => {
         const { sim, localTeam } = requireActiveSim();
-        const { place, graph } = resolvePlaceByName(sim, localTeam, input.name);
+        const resolved = resolvePlaceByName(sim, localTeam, input.name);
         const map = sim.map || {};
-        const px = (place.tx + 0.5) * TILE_SIZE;
-        const pz = (place.tz + 0.5) * TILE_SIZE;
+        const graph = map.worldGraph;
+        const px = (resolved.tx + 0.5) * TILE_SIZE;
+        const pz = (resolved.tz + 0.5) * TILE_SIZE;
         const radiusTiles = 18;
         const radiusWorld = radiusTiles * TILE_SIZE;
         const distWorld = (wx: number, wz: number): number => Math.hypot(wx - px, wz - pz);
-
-        const site = (Array.isArray(map.sceneSites) ? map.sceneSites : []).find(
-          (s) => s.placeId === place.id || s.name.trim().toLowerCase() === place.name.trim().toLowerCase()
-        );
+        const visibleAt = (wx: number, wz: number): boolean => isWorldPositionVisible(sim, wx, wz, localTeam);
+        const site = resolved.site;
 
         let zone: string = site?.zone || 'open_flats';
         if (!site && map.landUseZones && map.landUseZones.grid && map.landUseZones.size > 0) {
-          const gx = Math.max(0, Math.min(map.landUseZones.size - 1, Math.round(place.tx)));
-          const gz = Math.max(0, Math.min(map.landUseZones.size - 1, Math.round(place.tz)));
+          const gx = Math.max(0, Math.min(map.landUseZones.size - 1, Math.round(resolved.tx)));
+          const gz = Math.max(0, Math.min(map.landUseZones.size - 1, Math.round(resolved.tz)));
           const zIdx = map.landUseZones.grid[gz * map.landUseZones.size + gx];
           if (zIdx !== undefined && zIdx < map.landUseZones.zoneByIndex.length) {
             zone = map.landUseZones.zoneByIndex[zIdx];
@@ -2201,30 +2339,30 @@ export class WebMcpBridge {
         const kit = site ? getSceneKitById(site.kitId) : undefined;
         const authoredInfo = site ? getSceneKitLore(site.kitId, site.state, zone) : null;
         const aiOverride = site
-          ? (map.aiSiteLore?.[site.id] ?? map.aiSiteLore?.[site.name] ?? map.aiSiteLore?.[place.name])
-          : map.aiSiteLore?.[place.name];
+          ? (map.aiSiteLore?.[site.id] ?? map.aiSiteLore?.[site.name] ?? map.aiSiteLore?.[resolved.name])
+          : map.aiSiteLore?.[resolved.name];
         const lore =
           (typeof aiOverride === 'string' && aiOverride.trim() ? aiOverride.trim() : null) ||
           authoredInfo?.lore ||
-          `${place.kind.toUpperCase()} sector ${place.name} in ${zone.replace(/_/g, ' ')}.`;
+          `${resolved.kind.toUpperCase()} sector ${resolved.name} in ${zone.replace(/_/g, ' ')}.`;
 
-        // Nearby resources (strictly FoW-filtered)
+        // Nearby resources: amounts are live, so only tiles and fields in view now are counted.
         let crystalTiles = 0;
         let crystalTotal = 0;
         const cSim = sim.crystalSim;
         const mapSize = map.size || map.width || MAP_SIZE;
         if (cSim?.amount && mapSize > 0) {
-          const minTx = Math.max(0, Math.floor(place.tx - radiusTiles));
-          const maxTx = Math.min(mapSize - 1, Math.ceil(place.tx + radiusTiles));
-          const minTz = Math.max(0, Math.floor(place.tz - radiusTiles));
-          const maxTz = Math.min(mapSize - 1, Math.ceil(place.tz + radiusTiles));
+          const minTx = Math.max(0, Math.floor(resolved.tx - radiusTiles));
+          const maxTx = Math.min(mapSize - 1, Math.ceil(resolved.tx + radiusTiles));
+          const minTz = Math.max(0, Math.floor(resolved.tz - radiusTiles));
+          const maxTz = Math.min(mapSize - 1, Math.ceil(resolved.tz + radiusTiles));
           for (let tz = minTz; tz <= maxTz; tz++) {
             for (let tx = minTx; tx <= maxTx; tx++) {
-              if (Math.hypot(tx - place.tx, tz - place.tz) > radiusTiles) continue;
+              if (Math.hypot(tx - resolved.tx, tz - resolved.tz) > radiusTiles) continue;
               const idx = tz * mapSize + tx;
               const amt = Number(cSim.amount[idx] ?? 0);
               if (amt <= 0) continue;
-              if (!isTileExplored(sim, tx, tz, localTeam)) continue;
+              if (!isTileVisible(sim, tx, tz, localTeam)) continue;
               crystalTiles++;
               crystalTotal += amt;
             }
@@ -2232,13 +2370,7 @@ export class WebMcpBridge {
         }
 
         const scrapFields = (sim.scrapFields || [])
-          .filter(
-            (sf) =>
-              sf &&
-              (sf.amount ?? 0) > 0 &&
-              distWorld(sf.x, sf.z) <= radiusWorld &&
-              isWorldPositionExplored(sim, sf.x, sf.z, localTeam)
-          )
+          .filter((sf) => sf && (sf.amount ?? 0) > 0 && distWorld(sf.x, sf.z) <= radiusWorld && visibleAt(sf.x, sf.z))
           .map((sf) => ({
             id: sf.id,
             x: round1(sf.x),
@@ -2247,16 +2379,12 @@ export class WebMcpBridge {
           }));
 
         const salvageNodes = (sim.salvageNodes || [])
-          .filter((sn) => {
-            if (!sn || distWorld(sn.x, sn.z) > radiusWorld) return false;
-            const snTx = (sn as { tx?: number }).tx;
-            const snTz = (sn as { tz?: number }).tz;
-            return (
-              isAllyOrOwn(sim, localTeam, sn.owner) ||
-              (snTx != null && snTz != null && isTileExplored(sim, snTx, snTz, localTeam)) ||
-              isWorldPositionExplored(sim, sn.x, sn.z, localTeam)
-            );
-          })
+          .filter(
+            (sn) =>
+              sn &&
+              distWorld(sn.x, sn.z) <= radiusWorld &&
+              (isAllyOrOwn(sim, localTeam, sn.owner) || visibleAt(sn.x, sn.z))
+          )
           .map((sn) => ({
             id: sn.id,
             x: round1(sn.x),
@@ -2264,14 +2392,14 @@ export class WebMcpBridge {
             owner: sn.owner ?? -1,
           }));
 
-        // Nearby secrets & hazards (strictly FoW-filtered — unexplored secrets omitted completely)
+        // Nearby secrets: caches, vaults and relics change hands or open, so only visible ones are listed.
         const cacheList = sim.caches?.caches || [];
         const nearbyCaches = cacheList
           .filter((c) => {
             if (!c || c.collected || c.isDecoy) return false;
             const cx = Number(c.x ?? 0);
             const cz = Number(c.z ?? 0);
-            return distWorld(cx, cz) <= radiusWorld && isWorldPositionExplored(sim, cx, cz, localTeam);
+            return distWorld(cx, cz) <= radiusWorld && visibleAt(cx, cz);
           })
           .map((c) => {
             const cx = Number(c.x ?? 0);
@@ -2285,7 +2413,7 @@ export class WebMcpBridge {
             if (!v || v.opened) return false;
             const vx = Number(v.x ?? 0);
             const vz = Number(v.z ?? 0);
-            return distWorld(vx, vz) <= radiusWorld && isWorldPositionExplored(sim, vx, vz, localTeam);
+            return distWorld(vx, vz) <= radiusWorld && visibleAt(vx, vz);
           })
           .map((v) => {
             const vx = Number(v.x ?? 0);
@@ -2299,8 +2427,7 @@ export class WebMcpBridge {
             (r) =>
               r &&
               distWorld(r.x, r.z) <= radiusWorld &&
-              (isAllyOrOwn(sim, localTeam, typeof r.ownerTeam === 'number' ? r.ownerTeam : null) ||
-                isWorldPositionExplored(sim, r.x, r.z, localTeam))
+              (isAllyOrOwn(sim, localTeam, typeof r.ownerTeam === 'number' ? r.ownerTeam : null) || visibleAt(r.x, r.z))
           )
           .map((r) => ({
             id: r.id,
@@ -2315,7 +2442,6 @@ export class WebMcpBridge {
               s && s.id !== site?.id && distWorld(s.x, s.z) <= radiusWorld && isTileExplored(sim, s.tx, s.tz, localTeam)
           )
           .map((s) => ({
-            id: s.id,
             name: s.name,
             kitId: s.kitId,
             hazardKind: s.hazardKind ?? null,
@@ -2324,32 +2450,29 @@ export class WebMcpBridge {
             z: round1(s.z),
           }));
 
-        const placeById = new Map<number, Place>(graph.places.map((p) => [p.id, p]));
         const connectedPlaces: string[] = [];
-        for (const link of graph.links || []) {
-          const otherId = link.from === place.id ? link.to : link.to === place.id ? link.from : null;
-          if (otherId == null) continue;
-          const other = placeById.get(otherId);
-          if (!other) continue;
-          if (
-            (other.kind === 'scene' || other.kind === 'resource') &&
-            !isTileExplored(sim, other.tx, other.tz, localTeam)
-          ) {
-            continue;
+        if (graph && resolved.place) {
+          const placeById = new Map<number, Place>(graph.places.map((p) => [p.id, p]));
+          for (const link of graph.links || []) {
+            const otherId =
+              link.from === resolved.place.id ? link.to : link.to === resolved.place.id ? link.from : null;
+            if (otherId == null) continue;
+            const other = placeById.get(otherId);
+            if (!other || !isTileExplored(sim, other.tx, other.tz, localTeam)) continue;
+            if (!connectedPlaces.includes(other.name)) connectedPlaces.push(other.name);
           }
-          if (!connectedPlaces.includes(other.name)) connectedPlaces.push(other.name);
         }
 
         return {
           ok: true,
-          name: place.name,
-          kind: place.kind,
+          name: resolved.name,
+          kind: resolved.kind,
           zone,
-          tx: place.tx,
-          tz: place.tz,
+          tx: resolved.tx,
+          tz: resolved.tz,
           x: round1(px),
           z: round1(pz),
-          explored: isTileExplored(sim, place.tx, place.tz, localTeam),
+          explored: true,
           sceneKit: site
             ? {
                 id: site.kitId,
