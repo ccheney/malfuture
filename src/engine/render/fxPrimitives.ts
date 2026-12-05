@@ -10,6 +10,8 @@ import { BUILDINGS } from '../../game/config.js';
 import { getStarlinkPositions } from '../../game/sim/buildingsAndPowers.js';
 import { LAUNCHPAD_STACK } from '../../game/launchpadStack.js';
 import { VERTEX_STRIDE_FLOATS } from '../gl.js';
+import { getRememberedSalvageNode } from '../../game/fogMemory.js';
+import { emitSiteMarking, siteMarkingFocus } from './siteMarkings.js';
 import type {
   CameraLike,
   CullBounds,
@@ -1577,63 +1579,58 @@ export const fxPrimitivesMethods = {
     uiState: RenderUiStateLike | null | undefined,
     time: number
   ): void {
-    // 5. Salvage Relay Corner Capture Brackets + Explored Scrap Field Ticks + Tiered Yard Brackets
+    // 5. Salvage Relay loading-bay ground marking (remembered owner and capture under fog)
+    //    + Explored Scrap Field Ticks + Tiered Yard Brackets
     const salvageList = sim?.salvageNodes || [];
+    const relayTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
     for (let i = 0; i < salvageList.length; i++) {
       const sn = salvageList[i];
       if (!sn) continue;
       const snTx = sn.tx ?? Math.floor(sn.x / TILE_SIZE);
       const snTz = sn.tz ?? Math.floor(sn.z / TILE_SIZE);
       if (!this._isBuildingExplored(sim, snTx, snTz, 1, 1)) continue;
-      const y = (sn.y ?? this.sampleTerrainHeight(sn.x, sn.z)) + 0.08;
-      const r = 3.35;
-      const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
-      const capProg = sn.captureProgress ?? 0;
-      const col =
-        sn.owner >= 0
-          ? sn.owner === localTeam
-            ? PALETTE.fx.selectGreen
-            : this._isFriendlyTeam(sim, sn.owner)
-              ? PALETTE.fx.harvestCyan
-              : PALETTE.fx.attackRed
-          : capProg > 0
-            ? PALETTE.fx.gold
-            : PALETTE.factions.ironbloom.secondary;
-      const pulse = capProg > 0 ? 0.72 + 0.28 * Math.sin(time * 9) : 0.74;
-      const prog = sn.owner >= 0 ? 1.0 : clamp(capProg, 0, 1);
-      const ownedFlag = sn.owner >= 0 ? 1.0 : 0.0;
-      this._pushFxQuad(
-        [sn.x - r, y, sn.z - r],
-        [sn.x + r, y, sn.z - r],
-        [sn.x + r, y, sn.z + r],
-        [sn.x - r, y, sn.z + r],
-        col,
-        1.05,
-        pulse,
-        8.0,
-        1,
-        prog,
-        ownedFlag
+      const y = (sn.y ?? this.sampleTerrainHeight(sn.x, sn.z)) + 0.07;
+      const mem = getRememberedSalvageNode(sim, sn, relayTeam, this.ignoreFog);
+      const focus = siteMarkingFocus(uiState, 'salvage_relay', sn.id);
+      emitSiteMarking(
+        (x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, emissive, alpha, mode, skipDepth, paramY, paramZ) =>
+          this._pushFxQuadRaw(
+            x0,
+            y0,
+            z0,
+            x1,
+            y1,
+            z1,
+            x2,
+            y2,
+            z2,
+            x3,
+            y3,
+            z3,
+            r,
+            g,
+            b,
+            emissive,
+            alpha,
+            mode,
+            skipDepth,
+            paramY,
+            paramZ
+          ),
+        sn.x,
+        y,
+        sn.z,
+        0,
+        'relay',
+        {
+          owner: mem.owner,
+          captureTeam: mem.captureTeam,
+          captureProgress: mem.captureProgress,
+          hovered: focus.hovered,
+          selected: focus.selected,
+        },
+        (team) => this._getEntityTeamColors(sim, { team }).primary
       );
-
-      // 4 slim vertical corner telemetry pins marking the capture perimeter
-      const pinOff = 2.48;
-      const pinH = capProg > 0 && sn.owner < 0 ? 2.1 : 1.25;
-      for (let czSign = -1; czSign <= 1; czSign += 2) {
-        for (let cxSign = -1; cxSign <= 1; cxSign += 2) {
-          this._pushVerticalColumn(
-            sn.x + cxSign * pinOff,
-            y,
-            sn.z + czSign * pinOff,
-            pinH,
-            0.085,
-            camera,
-            col,
-            1.45,
-            0.48
-          );
-        }
-      }
     }
 
     // Explored Scrap Field industrial caution ticks & Tier 2-4 Construction Yard architectural brackets

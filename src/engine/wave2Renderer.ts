@@ -2718,7 +2718,8 @@ export class Wave2Renderer {
       const py = (pk.y ?? this._sampleHeight(sim, px, pz)) + 0.1;
       const rad = pk.radius ?? 7.0;
       const breath = 0.97 + 0.03 * Math.sin(time * 1.4 + i);
-      this._pushGroundQuad(px, py, pz, rad * breath, [0.22, 0.88, 0.62], 0.42, 0.58, 11.0, 0);
+      // Muted canopy perimeter: the park's extent matters for stealth, but it should read as foliage, not neon
+      this._pushGroundQuad(px, py, pz, rad * breath, [0.3, 0.6, 0.47], 0.18, 0.34, 11.0, 0);
       for (let m = 0; m < 4; m++) {
         const ang = time * 0.55 + (m * Math.PI) / 2 + i * 1.1;
         const rOrbit = rad * (0.42 + 0.3 * ((m % 2) * 0.7));

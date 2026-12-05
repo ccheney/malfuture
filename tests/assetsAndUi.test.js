@@ -2488,8 +2488,7 @@ test('Objective visible tells: inspector cards (+90 geo & 6s hold) and minimap s
   assert.ok(drawOps >= 2, 'Explored stealthParks & collapsibleChokes must render minimap glyphs');
 
   // Verify ExpansionRenderer 5c capture rings & owner-tinted sign tells respect Fog of War
-  const ringCalls = [];
-  const signCalls = [];
+  const markCalls = [];
   const erSelf = {
     _lastTime: 0,
     _stepParticles() {},
@@ -2501,8 +2500,9 @@ test('Objective visible tells: inspector cards (+90 geo & 6s hold) and minimap s
       primary: teamId === 0 ? [0.1, 0.9, 1.0] : [1.0, 0.3, 0.2],
       secondary: [1, 1, 1],
     }),
-    _pushRing: (x, y, z, radius, col) => ringCalls.push({ x, y, z, radius, col }),
-    _pushBillboard: (x, y, z, _w, _h, _cam, col) => signCalls.push({ x, y, z, col }),
+    _pushRing() {},
+    _pushSiteMarking: (_sim, x, y, z, yaw, kind, state) => markCalls.push({ x, y, z, yaw, kind, state }),
+    _pushBillboard() {},
     _pushGroundGlyph() {},
     _pushGroundLine() {},
     _pushBeamRibbon() {},
@@ -2530,24 +2530,20 @@ test('Objective visible tells: inspector cards (+90 geo & 6s hold) and minimap s
   };
   sim.fog.grid.fill(0);
   ExpansionRenderer.prototype._buildFxGeometry.call(erSelf, erSim, { time: 1.0, camera: null });
-  assert.equal(ringCalls.length, 0, 'Unexplored rule objectives must not emit capture rings');
-  assert.equal(signCalls.length, 0, 'Unexplored rule objectives must not emit framing sign tells');
+  assert.equal(markCalls.length, 0, 'Unexplored rule objectives must not emit ground markings');
 
   sim.fog.grid.fill(FOG_VISIBLE);
   ExpansionRenderer.prototype._buildFxGeometry.call(erSelf, erSim, { time: 1.0, camera: null });
   assert.ok(
-    ringCalls.some((r) => Math.abs(r.radius - 5.0) < 0.01 && r.col[0] < 0.2 && r.col[1] > 0.8),
-    'Explored owned rule objective must emit 5.0u owner-tinted capture ring'
-  );
-  assert.ok(
-    signCalls.some((s) => s.col[0] < 0.2 && s.col[1] > 0.8),
-    'Explored owned rule objective must emit owner-tinted framing tell'
+    markCalls.some(
+      (m) => m.kind === 'geo_reactor' && m.state.owner === 0 && Math.hypot(m.x - geo.x, m.z - geo.z) < 1.0
+    ),
+    'Explored owned rule objective must emit its geo reactor marking carrying the owner for the inlay'
   );
 });
 
 function createRuleTellTestHarness() {
-  const ringCalls = [];
-  const signCalls = [];
+  const markCalls = [];
   const erSelf = {
     _lastTime: 0,
     _stepParticles() {},
@@ -2559,8 +2555,9 @@ function createRuleTellTestHarness() {
       primary: teamId === 0 ? [0.1, 0.9, 1.0] : [1.0, 0.3, 0.2],
       secondary: [1, 1, 1],
     }),
-    _pushRing: (x, y, z, radius, col) => ringCalls.push({ x, y, z, radius, col }),
-    _pushBillboard: (x, y, z, _w, _h, _cam, col) => signCalls.push({ x, y, z, col }),
+    _pushRing() {},
+    _pushSiteMarking: (_sim, x, y, z, yaw, kind, state) => markCalls.push({ x, y, z, yaw, kind, state }),
+    _pushBillboard() {},
     _pushGroundGlyph() {},
     _pushGroundLine() {},
     _pushBeamRibbon() {},
@@ -2630,8 +2627,7 @@ function createRuleTellTestHarness() {
   };
 
   return {
-    ringCalls,
-    signCalls,
+    markCalls,
     erSelf,
     mockCtx,
     miniSelf,
@@ -2890,12 +2886,12 @@ test('Issue #61: 100% of rule kits have ring, FoW-gated minimap glyph, and numer
   MinimapController.prototype._drawExpansionInfrastructure.call(h.miniSelf, h.mockCtx, ruleSim, fogGrid, 228, 228, 1);
   MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, ruleSim, fogGrid, 0, 228, 228, 1);
   MinimapController.prototype._drawExpansionRelics.call(h.miniSelf, h.mockCtx, ruleSim, fogGrid, 0, 228, 228, 1);
-  assert.equal(h.ringCalls.length, 0, 'Unexplored rule kits must emit 0 rings');
+  assert.equal(h.markCalls.length, 0, 'Unexplored rule kits must emit 0 ground markings');
   assert.equal(h.getDrawOps(), 0, 'Unexplored rule kits must emit 0 minimap glyphs');
 
   // Explored FoW: every rule kit emits ring + minimap glyph + inspector card
   fogGrid.fill(FOG_VISIBLE);
-  h.ringCalls.length = 0;
+  h.markCalls.length = 0;
   h.resetDraw();
   ExpansionRenderer.prototype._buildFxGeometry.call(h.erSelf, ruleSim, { time: 1.0, camera: null });
   MinimapController.prototype._drawExpansionInfrastructure.call(h.miniSelf, h.mockCtx, ruleSim, fogGrid, 228, 228, 1);
@@ -2903,33 +2899,44 @@ test('Issue #61: 100% of rule kits have ring, FoW-gated minimap glyph, and numer
   MinimapController.prototype._drawExpansionRelics.call(h.miniSelf, h.mockCtx, ruleSim, fogGrid, 0, 228, 228, 1);
 
   const ruleCenters = [
-    { name: 'salvage_relay', x: 42, z: 42 },
-    { name: 'cryo_pump_station', x: 60, z: 60 },
-    { name: 'stealth_park', x: 74, z: 74 },
-    { name: 'cache', x: 88, z: 88 },
-    { name: 'vault', x: 102, z: 102 },
-    { name: 'relic', x: 116, z: 116 },
-    { name: 'substation', x: 130, z: 42 },
-    { name: 'watch_post', x: 146, z: 42 },
-    { name: 'overwatch_spire', x: 162, z: 42 },
-    { name: 'nano_gantry', x: 178, z: 42 },
-    { name: 'skydrop_pad', x: 194, z: 42 },
-    { name: 'geo_reactor', x: 210, z: 42 },
-    { name: 'fortified_ruin', x: 130, z: 66 },
-    { name: 'garrison_strongpoint', x: 146, z: 66 },
-    { name: 'precinct_bunker', x: 162, z: 66 },
-    { name: 'waystation', x: 130, z: 90 },
-    { name: 'bridge', x: 130, z: 114 },
-    { name: 'causeway', x: 158, z: 114 },
-    { name: 'viaduct', x: 186, z: 114 },
-    { name: 'choke_gantry', x: 130, z: 138 },
-    { name: 'tunnel_portal', x: 158, z: 138 },
+    { name: 'salvage_relay', x: 42, z: 42, marking: null },
+    { name: 'cryo_pump_station', x: 60, z: 60, marking: 'cryo_pump' },
+    { name: 'stealth_park', x: 74, z: 74, marking: 'stealth_park' },
+    { name: 'cache', x: 88, z: 88, marking: 'cache' },
+    { name: 'vault', x: 102, z: 102, marking: 'vault' },
+    { name: 'relic', x: 116, z: 116, marking: 'relic' },
+    { name: 'substation', x: 130, z: 42, marking: 'substation' },
+    { name: 'watch_post', x: 146, z: 42, marking: 'watch_post' },
+    { name: 'overwatch_spire', x: 162, z: 42, marking: 'overwatch_spire' },
+    { name: 'nano_gantry', x: 178, z: 42, marking: 'nano_gantry' },
+    { name: 'skydrop_pad', x: 194, z: 42, marking: 'skydrop_pad' },
+    { name: 'geo_reactor', x: 210, z: 42, marking: 'geo_reactor' },
+    { name: 'fortified_ruin', x: 130, z: 66, marking: 'garrison' },
+    { name: 'garrison_strongpoint', x: 146, z: 66, marking: 'garrison' },
+    { name: 'precinct_bunker', x: 162, z: 66, marking: 'garrison' },
+    { name: 'waystation', x: 130, z: 90, marking: 'waystation' },
+    { name: 'bridge', x: 130, z: 114, marking: 'bridge' },
+    { name: 'causeway', x: 158, z: 114, marking: 'bridge' },
+    { name: 'viaduct', x: 186, z: 114, marking: 'bridge' },
+    { name: 'choke_gantry', x: 130, z: 138, marking: 'choke' },
+    { name: 'tunnel_portal', x: 158, z: 138, marking: 'choke' },
   ];
   for (const rc of ruleCenters) {
+    // Salvage relays are marked by the main renderer's relay pass (see the relay marking test).
+    if (!rc.marking) continue;
     assert.ok(
-      h.ringCalls.some((r) => Math.hypot(r.x - rc.x, r.z - rc.z) <= 2.0),
-      `Rule kit ${rc.name} at (${rc.x},${rc.z}) must have a capture/interaction ring`
+      h.markCalls.some((r) => Math.hypot(r.x - rc.x, r.z - rc.z) <= 2.0 && r.kind === rc.marking),
+      `Rule kit ${rc.name} at (${rc.x},${rc.z}) must have its own '${rc.marking}' ground marking`
     );
+  }
+  assert.ok(
+    !h.markCalls.some((r) => Math.hypot(r.x - 42, r.z - 42) <= 2.0),
+    'The relay site must not get a second marking from the expansion pass'
+  );
+  for (const rc of ruleCenters) {
+    if (!rc.marking) continue;
+    const here = h.markCalls.filter((r) => Math.hypot(r.x - rc.x, r.z - rc.z) <= 2.0);
+    assert.equal(here.length, 1, `Rule kit ${rc.name} must get exactly one marking, got ${here.length}`);
   }
   assert.ok(h.getDrawOps() >= ruleCenters.length, 'All explored rule kits must render minimap glyphs');
 
@@ -2988,13 +2995,13 @@ test('Issue #61: 100% of rule kits have ring, FoW-gated minimap glyph, and numer
       vignettes: decoKits.map((kit, idx) => ({ id: kit.id, kind: kit.id, x: 40 + idx * 8, z: 40 })),
     },
   };
-  h.ringCalls.length = 0;
+  h.markCalls.length = 0;
   h.resetDraw();
   ExpansionRenderer.prototype._buildFxGeometry.call(h.erSelf, decoSim, { time: 1.0, camera: null });
   MinimapController.prototype._drawExpansionInfrastructure.call(h.miniSelf, h.mockCtx, decoSim, fogGrid, 228, 228, 1);
   MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, decoSim, fogGrid, 0, 228, 228, 1);
   MinimapController.prototype._drawExpansionRelics.call(h.miniSelf, h.mockCtx, decoSim, fogGrid, 0, 228, 228, 1);
-  assert.equal(h.ringCalls.length, 0, '0 decoration kits may emit rings');
+  assert.equal(h.markCalls.length, 0, '0 decoration kits may emit ground markings');
   assert.equal(h.getDrawOps(), 0, '0 decoration kits may emit minimap glyphs');
 });
 
@@ -3136,18 +3143,16 @@ test('Issue #61: explored-but-fogged rule kits display last-seen owner instead o
   tunnelCh.hp = 0;
   sim.salvageNodes[0].owner = 1;
 
-  h.ringCalls.length = 0;
+  h.markCalls.length = 0;
   h.resetDraw();
   ExpansionRenderer.prototype._buildFxGeometry.call(h.erSelf, sim, { time: 2.0, camera: null });
   MinimapController.prototype._drawExpansionInfrastructure.call(h.miniSelf, h.mockCtx, sim, fogGrid, 228, 228, 2);
   MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, sim, fogGrid, 0, 228, 228, 2);
 
-  const subRingFog = h.ringCalls.find((r) => Math.hypot(r.x - lmSub.x, r.z - lmSub.z) < 1.0);
-  assert.ok(subRingFog, 'Fogged substation must still render ring');
-  assert.ok(
-    subRingFog.col[0] < 0.2 && subRingFog.col[1] > 0.8,
-    'Fogged substation must show last-seen owner team 0, not live enemy team 1'
-  );
+  const subRingFog = h.markCalls.find((r) => Math.hypot(r.x - lmSub.x, r.z - lmSub.z) < 1.0);
+  assert.ok(subRingFog, 'Fogged substation must still render its marking');
+  assert.equal(subRingFog.kind, 'substation');
+  assert.equal(subRingFog.state.owner, 0, 'Fogged substation must show last-seen owner team 0, not live enemy team 1');
   assert.ok(!h.getDrawColors().includes('#ff4757'), 'Minimap under fog must not leak live hostile #ff4757 state');
   assert.ok(h.getDrawColors().includes('#2cf6ff'), 'Minimap under fog must retain remembered friendly #2cf6ff owner');
   assert.equal(describeMapObject(sim, { kind: 'tech_landmark', id: 1 }, 0)?.subtitle, 'LANDMARK · YOUR CONTROL');
@@ -3156,41 +3161,38 @@ test('Issue #61: explored-but-fogged rule kits display last-seen owner instead o
 
   // Re-gain live visibility -> updates immediately to live team 1 / sealed / collapsed state
   fogGrid.fill(FOG_VISIBLE);
-  h.ringCalls.length = 0;
+  h.markCalls.length = 0;
   h.resetDraw();
   ExpansionRenderer.prototype._buildFxGeometry.call(h.erSelf, sim, { time: 3.0, camera: null });
   MinimapController.prototype._drawExpansionInfrastructure.call(h.miniSelf, h.mockCtx, sim, fogGrid, 228, 228, 3);
   MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, sim, fogGrid, 0, 228, 228, 3);
 
-  const subRingLive = h.ringCalls.find((r) => Math.hypot(r.x - lmSub.x, r.z - lmSub.z) < 1.0);
-  assert.ok(
-    subRingLive.col[0] > 0.8 && subRingLive.col[1] < 0.4,
-    'Visible substation must update to live enemy team 1 color'
-  );
+  const subRingLive = h.markCalls.find((r) => Math.hypot(r.x - lmSub.x, r.z - lmSub.z) < 1.0);
+  assert.equal(subRingLive.state.owner, 1, 'Visible substation must update to live enemy team 1');
   assert.ok(h.getDrawColors().includes('#ff4757'), 'Visible minimap must update to live hostile/collapsed color');
   assert.equal(describeMapObject(sim, { kind: 'tech_landmark', id: 1 }, 0)?.subtitle, 'LANDMARK · HOSTILE P2');
   assert.equal(describeMapObject(sim, { kind: 'cryo_pump_station', id: 1 }, 0)?.barText, 'SEALED');
 
   // sceneRules: false hides all new rule tells (substation, watch_post, fortified_ruin, cryo_pump_station, tunnel)
   sim.mutators.sceneRules = false;
-  h.ringCalls.length = 0;
+  h.markCalls.length = 0;
   h.resetDraw();
   ExpansionRenderer.prototype._buildFxGeometry.call(h.erSelf, sim, { time: 4.0, camera: null });
   MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, sim, fogGrid, 0, 228, 228, 4);
   assert.ok(
-    !h.ringCalls.some((r) => Math.hypot(r.x - lmSub.x, r.z - lmSub.z) < 1.0),
+    !h.markCalls.some((r) => Math.hypot(r.x - lmSub.x, r.z - lmSub.z) < 1.0),
     'sceneRules:false hides substation ring'
   );
   assert.ok(
-    !h.ringCalls.some((r) => Math.hypot(r.x - ruinG.x, r.z - ruinG.z) < 1.0),
+    !h.markCalls.some((r) => Math.hypot(r.x - ruinG.x, r.z - ruinG.z) < 1.0),
     'sceneRules:false hides fortified_ruin ring'
   );
   assert.ok(
-    !h.ringCalls.some((r) => Math.hypot(r.x - cryo1.pumpX, r.z - cryo1.pumpZ) < 1.0),
+    !h.markCalls.some((r) => Math.hypot(r.x - cryo1.pumpX, r.z - cryo1.pumpZ) < 1.0),
     'sceneRules:false hides cryo pump ring'
   );
   assert.ok(
-    !h.ringCalls.some((r) => Math.hypot(r.x - tunnelCh.x, r.z - tunnelCh.z) < 1.0),
+    !h.markCalls.some((r) => Math.hypot(r.x - tunnelCh.x, r.z - tunnelCh.z) < 1.0),
     'sceneRules:false hides tunnel ring'
   );
   assert.equal(h.getDrawOps(), 0, 'sceneRules:false hides all new scene-rule minimap glyphs');
@@ -5201,4 +5203,152 @@ test('holo-comms portraits ship as 384x384 WebP and the vite copy skips the PNG 
     assert.equal(copies(rel), true, `${rel} is copied`);
   }
   assert.equal(copies('fonts/face.woff2'), false, 'hashed fonts still ship once');
+});
+
+test('Site markings: every claimable type has its own stencil mode, quiet paint at rest, and owner / capture layers', async () => {
+  const {
+    SITE_MARKING_KINDS,
+    SITE_MARKING_MODE_BASE,
+    SITE_MARKING_STYLES,
+    emitSiteMarking,
+    siteMarkingEmphasis,
+    siteMarkingFocus,
+    siteMarkingKindForTechLandmark,
+    siteMarkingMode,
+  } = await import('../src/engine/render/siteMarkings.js');
+
+  // One distinct fxOverlay mode per kind, all inside the shader's marking range.
+  const modes = SITE_MARKING_KINDS.map((k) => siteMarkingMode(k));
+  assert.equal(new Set(modes).size, SITE_MARKING_KINDS.length, 'each marking kind needs its own stencil');
+  assert.ok(modes.every((m) => m >= SITE_MARKING_MODE_BASE && Number.isInteger(m)));
+  const frag = fs.readFileSync(path.resolve('src/engine/shaders/fxOverlay.frag'), 'utf8');
+  assert.match(frag, /mode >= 17\.5/, 'fxOverlay must route modes 18+ to the marking stencils');
+  assert.match(frag, /mode >= 16\.5 && mode < 17\.5/, 'mode 17 must be bounded so it does not swallow the markings');
+
+  // Muted paint: no saturated neon (the old ring colours spread 0.68+ between channels).
+  for (const kind of SITE_MARKING_KINDS) {
+    const p = SITE_MARKING_STYLES[kind].paint;
+    assert.ok(Math.max(...p) - Math.min(...p) <= 0.56, `${kind} paint must be muted, got ${p}`);
+    assert.ok(Math.max(...p) <= 0.86, `${kind} paint must not be a bright neon`);
+  }
+  for (const t of ['substation', 'watch_post', 'overwatch_spire', 'nano_gantry', 'skydrop_pad', 'geo_reactor']) {
+    assert.equal(siteMarkingKindForTechLandmark(t), t);
+  }
+  assert.equal(siteMarkingKindForTechLandmark('unknown_landmark'), 'overwatch_spire');
+
+  const teamColor = (t) => (t === 0 ? [0.1, 0.9, 1.0] : [1.0, 0.3, 0.2]);
+  const record = () => {
+    const quads = [];
+    const sink = (...a) =>
+      quads.push({
+        corners: a.slice(0, 12),
+        col: a.slice(12, 15),
+        emissive: a[15],
+        alpha: a[16],
+        mode: a[17],
+        skip: a[18],
+        py: a[19],
+        pz: a[20],
+      });
+    return { quads, sink };
+  };
+
+  // Neutral, at rest: one quiet paint quad, depth-tested.
+  let r = record();
+  assert.equal(emitSiteMarking(r.sink, 10, 0, 10, 0, 'garrison', { owner: -1 }, teamColor), 1);
+  assert.ok(r.quads[0].alpha <= 0.4 && r.quads[0].emissive <= 0.1, 'resting paint must be quiet');
+  assert.equal(r.quads[0].skip, 0, 'markings must be depth-tested so buildings and units cover them');
+  assert.equal(r.quads[0].mode, siteMarkingMode('garrison'));
+
+  // Owned: paint + owner inlay in the owner's colour.
+  r = record();
+  assert.equal(emitSiteMarking(r.sink, 10, 0, 10, 0, 'substation', { owner: 0 }, teamColor), 2);
+  assert.deepEqual(r.quads[1].col, [0.1, 0.9, 1.0]);
+  assert.equal(Math.floor(r.quads[1].pz / 2), 1, 'second quad is the owner inlay layer');
+
+  // Being captured by team 1: paint + capture bar in the capturer's colour with the progress.
+  r = record();
+  emitSiteMarking(r.sink, 10, 0, 10, 0, 'watch_post', { owner: -1, captureTeam: 1, captureProgress: 0.4 }, teamColor);
+  assert.equal(r.quads.length, 2);
+  assert.deepEqual(r.quads[1].col, [1.0, 0.3, 0.2]);
+  assert.equal(Math.floor(r.quads[1].pz / 2), 2);
+  assert.ok(Math.abs(r.quads[1].py - 0.4) < 1e-9);
+  assert.ok(r.quads[0].alpha > 0.6, 'capture in progress emphasises the paint');
+
+  // Contested: owned by 0, being taken by 1 -> inlay (owner) + bar (capturer).
+  r = record();
+  emitSiteMarking(r.sink, 10, 0, 10, 0, 'waystation', { owner: 0, captureTeam: 1, captureProgress: 0.5 }, teamColor);
+  assert.equal(r.quads.length, 3);
+
+  // Emphasis only when relevant.
+  assert.equal(siteMarkingEmphasis({ owner: 0 }), 0);
+  assert.ok(siteMarkingEmphasis({ owner: 0, hovered: true }) > 0);
+  assert.equal(siteMarkingEmphasis({ owner: 0, selected: true }), 1);
+  assert.equal(
+    siteMarkingEmphasis({ owner: 0, captureTeam: 0, captureProgress: 0.5 }),
+    0,
+    'own team topping up is not a capture'
+  );
+  const ui = { hoveredMapObject: { kind: 'garrison', id: 3 }, selectedMapObject: { kind: 'vault', id: 3 } };
+  assert.deepEqual(siteMarkingFocus(ui, 'garrison', 3), { hovered: true, selected: false });
+  assert.deepEqual(siteMarkingFocus(ui, 'vault', 3), { hovered: false, selected: true });
+  assert.deepEqual(siteMarkingFocus(ui, 'garrison', 4), { hovered: false, selected: false });
+
+  // The stencil follows the site yaw: local +X points along (cos yaw, -sin yaw).
+  r = record();
+  emitSiteMarking(r.sink, 0, 0, 0, Math.PI / 2, 'bridge', { owner: -1 }, teamColor);
+  const [x0, , z0, x1, , z1] = r.quads[0].corners;
+  assert.ok(Math.abs(x1 - x0) < 1e-6 && z1 - z0 < 0, 'uv.x must run along the rotated site axis');
+});
+
+test('Site markings: salvage relays paint the remembered owner and capture under fog, never the live state', async () => {
+  const { fxPrimitivesMethods } = await import('../src/engine/render/fxPrimitives.js');
+  const { siteMarkingMode } = await import('../src/engine/render/siteMarkings.js');
+  const fogGrid = new Uint8Array(192 * 192);
+  const fogObj = { size: 192, grid: fogGrid };
+  const relay = { id: 7, tx: 20, tz: 20, x: 41, z: 41, owner: 0, captureTeam: -1, captureProgress: 0 };
+  const sim = { localTeam: 0, fog: fogObj, salvageNodes: [relay], teams: [{ id: 0 }, { id: 1 }] };
+  const quads = [];
+  const self = {
+    ignoreFog: false,
+    _isBuildingExplored: (_s, tx, tz) => (fogGrid[tz * 192 + tx] ?? 0) >= FOG_EXPLORED,
+    sampleTerrainHeight: () => 0,
+    _getEntityTeamColors: (_s, e) => ({ primary: e.team === 0 ? [0.1, 0.9, 1.0] : [1.0, 0.3, 0.2] }),
+    _pushFxQuadRaw: (...a) => quads.push({ col: a.slice(12, 15), mode: a[17], py: a[19], pz: a[20] }),
+    _pushFxQuad() {},
+    _pushRadarDisc() {},
+    _pushRadarContactPings() {},
+    _pushOrbitalLaunchAndBurnupFx() {},
+    _isFriendlyTeam: () => true,
+  };
+  const draw = (uiState = null) => {
+    quads.length = 0;
+    fxPrimitivesMethods._pushTacticalMarkersFx.call(self, sim, { view: null }, uiState, 1.0);
+    return quads.filter((q) => q.mode === siteMarkingMode('relay'));
+  };
+
+  assert.equal(draw().length, 0, 'an unexplored relay has no marking');
+
+  fogGrid.fill(FOG_VISIBLE);
+  syncFogMemory(sim, 0, fogObj);
+  let marks = draw();
+  assert.equal(marks.length, 2, 'a visible owned relay: paint + owner inlay');
+  assert.deepEqual(marks[1].col, [0.1, 0.9, 1.0]);
+
+  // Out of sight, team 1 starts taking it: nothing changes on screen.
+  fogGrid.fill(FOG_EXPLORED);
+  relay.captureTeam = 1;
+  relay.captureProgress = 0.6;
+  relay.owner = -1;
+  marks = draw();
+  assert.equal(marks.length, 2, 'fogged relay keeps its last-seen look');
+  assert.deepEqual(marks[1].col, [0.1, 0.9, 1.0], 'fogged relay must not reveal the capture made out of sight');
+
+  // Back in sight: the capture bar in team 1's colour appears.
+  fogGrid.fill(FOG_VISIBLE);
+  marks = draw({ hoveredMapObject: { kind: 'salvage_relay', id: 7 } });
+  assert.equal(marks.length, 2);
+  assert.deepEqual(marks[1].col, [1.0, 0.3, 0.2]);
+  assert.equal(Math.floor(marks[1].pz / 2), 2, 'capture bar layer');
+  assert.ok(marks[0].pz > 0, 'hovered / capturing relay paint is emphasised');
 });
