@@ -2994,3 +2994,41 @@ test('Snapshot sync: a guest that never acks gets keyframes while acking guests 
     'both guests rebuild the same final state'
   );
 });
+
+test('P2PRoom chunks a large frame once and reuses the chunks for every peer', () => {
+  const room = new P2PRoom();
+  room.role = 'host';
+  room.localPeerId = 'host-p2p';
+  const sent = { a: [], b: [], c: [] };
+  for (const pid of Object.keys(sent)) {
+    room._peers.set(pid, {
+      peerId: pid,
+      callsign: pid,
+      role: 'guest',
+      open: true,
+      dc: { readyState: 'open', send: (s) => sent[pid].push(s), close() {} },
+      pc: null,
+    });
+  }
+  const bigFrame = JSON.stringify({ __p2p: 'app', payload: { t: 'test', pad: 'x'.repeat(40000) } });
+  const origStringify = JSON.stringify;
+  let calls = 0;
+  JSON.stringify = (...args) => {
+    calls++;
+    return origStringify(...args);
+  };
+  let delivered = 0;
+  try {
+    delivered = room.broadcastSerialized(bigFrame);
+  } finally {
+    JSON.stringify = origStringify;
+  }
+  assert.equal(delivered, 3);
+  const chunks = sent.a.length;
+  assert.ok(chunks >= 3);
+  assert.equal(calls, chunks, `chunk frames must be serialized once (${calls} calls for ${chunks} chunks x 3 peers)`);
+  assert.deepEqual(sent.a, sent.b);
+  assert.deepEqual(sent.a, sent.c);
+  const rebuilt = sent.a.map((s) => JSON.parse(s).data).join('');
+  assert.equal(rebuilt, bigFrame);
+});
