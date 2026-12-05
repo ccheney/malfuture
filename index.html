@@ -1267,34 +1267,59 @@
     </div>
   </dialog>
 
-  <!-- Endgame Debrief Modal -->
-  <dialog id="endgame-dialog" class="comic-dialog" aria-labelledby="endgame-title">
+  <!-- Endgame Debrief Modal (#142) -->
+  <dialog id="endgame-dialog" class="comic-dialog pl dialog-plate endgame-dialog" data-outcome="victory" aria-labelledby="endgame-title">
     <div class="dialog-chrome">
-      <div class="dialog-banner halftone-bg">
-        <div id="endgame-kicker" class="banner-kicker">OPERATION COMPLETE</div>
-        <h1 id="endgame-title" class="comic-title">VICTORY</h1>
-        <p id="endgame-subtitle" class="banner-sub">HOSTILE COMMAND NEUTRALIZED</p>
-      </div>
-      <div class="dialog-body">
-        <div id="endgame-stats" class="stats-grid"></div>
-        <section id="endgame-debrief" class="help-block" hidden aria-label="Orbital Tactical Debrief">
-          <div style="display:flex;flex-direction:column;gap:6px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span class="banner-kicker">ORBITAL TACTICAL DEBRIEF</span>
-              <span id="endgame-debrief-grade" class="tech-node-badge owned">GRADE —</span>
+      <header class="endgame-hero">
+        <div class="endgame-hero-left">
+          <div id="endgame-kicker" class="nm endgame-kicker">SECTOR SECURED</div>
+          <h1 id="endgame-title" class="endgame-title">VICTORY</h1>
+          <p id="endgame-subtitle" class="endgame-subtitle">HOSTILE FORCES &amp; STRUCTURES NEUTRALIZED</p>
+        </div>
+        <div id="endgame-hero-teams" class="endgame-hero-teams"></div>
+      </header>
+      <div class="dialog-body endgame-body">
+        <div id="endgame-stats" class="stats-grid endgame-stats"></div>
+        <div class="endgame-main">
+          <aside id="endgame-grade-col" class="endgame-grade-col" data-grade="">
+            <div class="gr" role="img" aria-label="Tactical grade">
+              <svg class="gr-svg" viewBox="0 0 132 132" aria-hidden="true">
+                <circle class="gr-track" cx="66" cy="66" r="61"/>
+                <circle class="gr-arc" cx="66" cy="66" r="61"/>
+              </svg>
+              <span id="endgame-grade-letter" class="gr-letter">—</span>
             </div>
-            <strong id="endgame-debrief-headline" style="font-family:var(--font-display);font-size:13px;color:#fff;"></strong>
-            <p id="endgame-debrief-turning" style="margin:0;font-size:11.5px;color:#cfe2f7;"></p>
-            <div id="endgame-debrief-lists" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px;color:#b8cbe0;"></div>
-            <div id="endgame-debrief-signoff" style="font-family:var(--font-mono);font-size:10px;color:var(--voltaic);"></div>
-          </div>
-        </section>
-        <form method="dialog" class="dialog-actions">
-          <button type="button" id="btn-endgame-export-replay" class="comic-btn dialog-btn secondary" hidden>Export .malfreplay</button>
-          <button type="submit" value="setup" class="comic-btn dialog-btn secondary">CHANGE SETUP</button>
-          <button type="submit" value="replay" class="comic-btn dialog-btn primary" autofocus>PLAY AGAIN</button>
-        </form>
+            <span class="lb">TACTICAL GRADE</span>
+            <div id="endgame-grade-scale" class="endgame-grade-scale" aria-hidden="true">
+              <span class="gs" data-grade="S">S</span>
+              <span class="gs" data-grade="A">A</span>
+              <span class="gs" data-grade="B">B</span>
+              <span class="gs" data-grade="C">C</span>
+              <span class="gs" data-grade="D">D</span>
+            </div>
+          </aside>
+          <section id="endgame-debrief" class="endgame-debrief" hidden aria-label="Orbital Tactical Debrief">
+            <div class="sh endgame-debrief-head">
+              <span>ORBITAL TACTICAL DEBRIEF</span>
+              <span id="endgame-debrief-grade" class="ch endgame-debrief-grade">GRADE —</span>
+            </div>
+            <strong id="endgame-debrief-headline" class="endgame-debrief-headline"></strong>
+            <p id="endgame-debrief-turning" class="endgame-debrief-turning"></p>
+            <div id="endgame-debrief-lists" class="endgame-debrief-lists"></div>
+            <div id="endgame-debrief-signoff" class="nm endgame-debrief-signoff"></div>
+          </section>
+        </div>
       </div>
+      <footer class="df endgame-footer">
+        <button type="button" id="btn-endgame-export-replay" class="bt dialog-btn secondary" hidden>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.8 7.5L8 10.5l3.2-3M2.5 10v3.5h11V10"/></svg>
+          <span>EXPORT .MALFREPLAY</span>
+        </button>
+        <form method="dialog" class="endgame-footer-actions">
+          <button type="submit" value="setup" class="bt dialog-btn secondary">CHANGE SETUP</button>
+          <button type="submit" value="replay" class="bt pr dialog-btn primary" autofocus>PLAY AGAIN</button>
+        </form>
+      </footer>
     </div>
   </dialog>
 

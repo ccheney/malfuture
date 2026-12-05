@@ -4648,6 +4648,7 @@ async function main(): Promise<void> {
       const endgamePayload = {
         victory: isVictory,
         reason: finishedSim.victoryReason ? victoryReasonMap[finishedSim.victoryReason] || undefined : undefined,
+        mapName: MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
         canExportReplay: Boolean(!replayManager.playback && replayManager.getCommandCount() > 0),
         stats: {
           duration: finishedSim.time,

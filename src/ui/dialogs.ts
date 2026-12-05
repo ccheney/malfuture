@@ -29,6 +29,81 @@ import { normalizeRoomCode } from '../net/p2p.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from '../game/types.js';
 
+export interface DebriefRawStats {
+  duration?: number;
+  creditsHarvested?: number;
+  unitsTrained?: number;
+  enemiesDestroyed?: number;
+  buildingsBuilt?: number;
+  unitsLost?: number;
+}
+
+export interface DebriefStatCell {
+  label: string;
+  value: string;
+  sub: string;
+  tone: 'default' | 'amber' | 'lime' | 'vermilion';
+}
+
+export function computeDebriefStats(raw: DebriefRawStats = {}): DebriefStatCell[] {
+  const duration = Number.isFinite(Number(raw.duration)) && Number(raw.duration) > 0 ? Number(raw.duration) : 0;
+  const credits =
+    Number.isFinite(Number(raw.creditsHarvested)) && Number(raw.creditsHarvested) > 0
+      ? Number(raw.creditsHarvested)
+      : 0;
+  const trained =
+    Number.isFinite(Number(raw.unitsTrained)) && Number(raw.unitsTrained) > 0 ? Number(raw.unitsTrained) : 0;
+  const destroyed =
+    Number.isFinite(Number(raw.enemiesDestroyed)) && Number(raw.enemiesDestroyed) > 0
+      ? Number(raw.enemiesDestroyed)
+      : 0;
+  const built =
+    Number.isFinite(Number(raw.buildingsBuilt)) && Number(raw.buildingsBuilt) > 0 ? Number(raw.buildingsBuilt) : 0;
+  const lost = Number.isFinite(Number(raw.unitsLost)) && Number(raw.unitsLost) > 0 ? Number(raw.unitsLost) : 0;
+
+  const ticks = Math.round(duration * 20);
+  const minutes = duration > 0 ? duration / 60 : 0;
+
+  return [
+    {
+      label: 'DURATION',
+      value: formatClock(duration),
+      sub: duration > 0 ? `${ticks.toLocaleString()} TICKS` : '—',
+      tone: 'default',
+    },
+    {
+      label: 'CREDITS HARVESTED',
+      value: `$${Math.round(credits).toLocaleString()}`,
+      sub: minutes > 0 ? `$${Math.round(credits / minutes).toLocaleString()} / MIN` : '—',
+      tone: 'amber',
+    },
+    {
+      label: 'UNITS TRAINED',
+      value: String(Math.round(trained)),
+      sub: minutes > 0 ? `${(trained / minutes).toFixed(1)} / MIN` : '—',
+      tone: 'default',
+    },
+    {
+      label: 'ENEMIES DESTROYED',
+      value: String(Math.round(destroyed)),
+      sub: lost > 0 ? `${(destroyed / lost).toFixed(1)} : 1 TRADE` : '—',
+      tone: 'lime',
+    },
+    {
+      label: 'STRUCTURES BUILT',
+      value: String(Math.round(built)),
+      sub: minutes > 0 ? `${(built / minutes).toFixed(1)} / MIN` : '—',
+      tone: 'default',
+    },
+    {
+      label: 'LOSSES SUSTAINED',
+      value: String(Math.round(lost)),
+      sub: trained > 0 ? `${Math.round((lost / trained) * 100)}% OF TRAINED` : '—',
+      tone: 'vermilion',
+    },
+  ];
+}
+
 export interface ManualHotkeyEntry {
   category: 'SELECT' | 'ORDERS' | 'CAMERA' | 'GROUPS' | 'SYSTEM';
   keys: readonly string[];
@@ -4391,26 +4466,48 @@ export class DialogsController {
   openEndgame({
     victory,
     reason,
+    mapName,
+    teams,
     stats = {},
     canExportReplay = false,
   }: {
     victory: boolean;
     reason?: string;
-    stats?: {
-      duration?: number;
-      creditsHarvested?: number;
-      unitsTrained?: number;
-      enemiesDestroyed?: number;
-      buildingsBuilt?: number;
-      unitsLost?: number;
-    };
+    mapName?: string;
+    teams?: Array<{
+      id: number;
+      faction?: string;
+      allianceTeam?: number;
+      isHuman?: boolean;
+      defeated?: boolean;
+    }>;
+    stats?: DebriefRawStats;
     canExportReplay?: boolean;
   }): void {
     if (!this.endgameDialog || this.endgameDialog.open) return;
 
+    this.endgameDialog.dataset.outcome = victory ? 'victory' : 'defeat';
+
     if (this.endgameDebrief) {
       this.endgameDebrief.hidden = true;
     }
+    const gradeColEl = document.getElementById('endgame-grade-col');
+    if (gradeColEl) {
+      gradeColEl.dataset.grade = '';
+    }
+    const gradeLetterEl = document.getElementById('endgame-grade-letter');
+    if (gradeLetterEl) {
+      gradeLetterEl.textContent = '—';
+    }
+    const gradeScaleEl = document.getElementById('endgame-grade-scale');
+    if (gradeScaleEl) {
+      for (const el of gradeScaleEl.querySelectorAll('.gs')) {
+        el.classList.remove('on');
+      }
+    }
+    const grWrap = gradeColEl?.querySelector('.gr');
+    grWrap?.setAttribute('aria-label', 'Tactical grade pending');
+
     if (this.btnEndgameExportReplay) {
       this.btnEndgameExportReplay.hidden = !canExportReplay;
     }
@@ -4420,33 +4517,51 @@ export class DialogsController {
     }
     if (this.endgameTitle) {
       this.endgameTitle.textContent = victory ? 'VICTORY' : 'DEFEAT';
-      this.endgameTitle.style.color = victory ? '#a8ff4a' : '#ff463d';
     }
     if (this.endgameSubtitle) {
       this.endgameSubtitle.textContent =
         reason || (victory ? 'HOSTILE FORCES & STRUCTURES NEUTRALIZED' : 'ALL FRIENDLY STRUCTURES DESTROYED');
     }
 
+    const heroTeamsEl = document.getElementById('endgame-hero-teams');
+    if (heroTeamsEl) {
+      heroTeamsEl.replaceChildren();
+      if (mapName || (Array.isArray(teams) && teams.length > 0)) {
+        const mapChip = document.createElement('span');
+        mapChip.className = 'ch';
+        const countLabel = Array.isArray(teams) && teams.length > 0 ? ` · ${teams.length}P SKIRMISH` : '';
+        mapChip.textContent = `${String(mapName || 'SECTOR').toUpperCase()}${countLabel}`;
+        heroTeamsEl.appendChild(mapChip);
+      }
+      for (const t of Array.isArray(teams) ? teams.slice(0, 4) : []) {
+        const chip = document.createElement('span');
+        const facInfo = t.faction ? (FACTIONS as Record<string, { name?: string; shortName?: string }>)[t.faction] : null;
+        const facLabel = (facInfo?.name || facInfo?.shortName || String(t.faction || 'COMMAND')).toUpperCase();
+        chip.className = `ch endgame-team-chip ${t.isHuman ? 'is-player' : 'is-hostile'}`;
+        chip.textContent = t.isHuman ? `YOU · ${facLabel}` : `AI COMMANDER ${t.id + 1} · ${facLabel}`;
+        heroTeamsEl.appendChild(chip);
+      }
+    }
+
     if (this.endgameStats) {
       this.endgameStats.replaceChildren();
-      const entries = [
-        ['DURATION', formatClock(stats.duration || 0)],
-        ['CREDITS HARVESTED', `$${Math.round(stats.creditsHarvested || 0).toLocaleString()}`],
-        ['UNITS TRAINED', String(stats.unitsTrained || 0)],
-        ['ENEMIES DESTROYED', String(stats.enemiesDestroyed || 0)],
-        ['STRUCTURES BUILT', String(stats.buildingsBuilt || 0)],
-        ['LOSSES SUSTAINED', String(stats.unitsLost || 0)],
-      ];
-      for (const [label, value] of entries) {
+      const entries = computeDebriefStats(stats);
+      for (const item of entries) {
         const tile = document.createElement('div');
-        tile.className = 'stat-tile';
+        tile.className = 'st stat-tile';
+        if (item.tone !== 'default') {
+          tile.dataset.tone = item.tone;
+        }
         const lEl = document.createElement('span');
-        lEl.className = 'stat-label';
-        lEl.textContent = label;
-        const vEl = document.createElement('span');
+        lEl.className = 'lb stat-label';
+        lEl.textContent = item.label;
+        const vEl = document.createElement('b');
         vEl.className = 'stat-value';
-        vEl.textContent = value;
-        tile.append(lEl, vEl);
+        vEl.textContent = item.value;
+        const sEl = document.createElement('span');
+        sEl.className = 'nm stat-sub';
+        sEl.textContent = item.sub;
+        tile.append(lEl, vEl, sEl);
         this.endgameStats.appendChild(tile);
       }
     }
@@ -4457,8 +4572,29 @@ export class DialogsController {
 
   setEndgameDebrief(debrief: EndgameDebriefData | null | undefined): void {
     if (!this.endgameDebrief || !debrief) return;
+    const rawGrade = String(debrief.tacticalGrade || 'B')
+      .trim()
+      .toUpperCase()
+      .charAt(0);
+    const grade = ['S', 'A', 'B', 'C', 'D'].includes(rawGrade) ? rawGrade : 'B';
+    const srcTag = debrief.source === 'ai' ? 'ON-DEVICE AI' : 'TACTICAL ARCHIVE';
     if (this.endgameDebriefGrade) {
-      this.endgameDebriefGrade.textContent = `GRADE ${debrief.tacticalGrade || 'B'}`;
+      this.endgameDebriefGrade.textContent = `GRADE ${grade} · ${srcTag}`;
+    }
+    const gradeColEl = document.getElementById('endgame-grade-col');
+    if (gradeColEl) {
+      gradeColEl.dataset.grade = grade;
+      gradeColEl.querySelector('.gr')?.setAttribute('aria-label', `Tactical grade ${grade}`);
+    }
+    const gradeLetterEl = document.getElementById('endgame-grade-letter');
+    if (gradeLetterEl) {
+      gradeLetterEl.textContent = grade;
+    }
+    const gradeScaleEl = document.getElementById('endgame-grade-scale');
+    if (gradeScaleEl) {
+      for (const el of gradeScaleEl.querySelectorAll<HTMLElement>('.gs')) {
+        el.classList.toggle('on', el.dataset.grade === grade);
+      }
     }
     if (this.endgameDebriefHeadline) {
       this.endgameDebriefHeadline.textContent = String(debrief.headline || '');
@@ -4468,33 +4604,34 @@ export class DialogsController {
     }
     if (this.endgameDebriefLists) {
       this.endgameDebriefLists.replaceChildren();
-      const buildCol = (heading: string, items: unknown): HTMLDivElement => {
+      const buildCol = (heading: string, isStrength: boolean, items: unknown): HTMLDivElement => {
         const wrap = document.createElement('div');
-        const h = document.createElement('div');
-        h.style.fontWeight = '800';
-        h.style.color = '#e6f2ff';
-        h.style.marginBottom = '3px';
+        const h = document.createElement('span');
+        h.className = isStrength ? 'lb endgame-list-heading-strength' : 'lb endgame-list-heading-improve';
         h.textContent = heading;
         wrap.appendChild(h);
         const ul = document.createElement('ul');
-        ul.style.margin = '0';
-        ul.style.paddingLeft = '16px';
+        ul.className = 'endgame-list-ul';
+        const svgPath = isStrength ? 'M3 8.5l3.2 3.2L13 4.8' : 'M8 13V3.5M4 7.2l4-3.7 4 3.7';
         for (const item of Array.isArray(items) ? items : []) {
           const li = document.createElement('li');
-          li.textContent = String(item);
+          li.className = `endgame-li ${isStrength ? 'is-strength' : 'is-improve'}`;
+          li.innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${svgPath}"/></svg>`;
+          const txt = document.createElement('span');
+          txt.textContent = String(item);
+          li.appendChild(txt);
           ul.appendChild(li);
         }
         wrap.appendChild(ul);
         return wrap;
       };
       this.endgameDebriefLists.append(
-        buildCol('STRENGTHS', debrief.strengths),
-        buildCol('IMPROVEMENTS', debrief.improvements)
+        buildCol('STRENGTHS', true, debrief.strengths),
+        buildCol('IMPROVEMENTS', false, debrief.improvements)
       );
     }
     if (this.endgameDebriefSignoff) {
-      const srcTag = debrief.source === 'ai' ? 'ON-DEVICE AI' : 'TACTICAL ARCHIVE';
-      this.endgameDebriefSignoff.textContent = `${debrief.commanderSignoff || ''} · [${srcTag}]`;
+      this.endgameDebriefSignoff.textContent = String(debrief.commanderSignoff || '');
     }
     this.endgameDebrief.hidden = false;
   }

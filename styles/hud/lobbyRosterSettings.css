@@ -496,34 +496,456 @@
   }
 }
 
-/* Endgame Stats */
-.stats-grid {
+/* =========================================================
+   Endgame Debrief Modal (#142)
+   ========================================================= */
+.endgame-dialog {
+  width: min(1040px, calc(100vw - 28px));
+  max-width: min(1040px, calc(100vw - 28px));
+  max-height: min(664px, calc(100vh - 28px));
+  --c: 20px;
+  --ln: rgba(158, 255, 56, 0.6);
+}
+
+.endgame-dialog[data-outcome='defeat'] {
+  --ln: rgba(255, 90, 69, 0.72);
+}
+
+.endgame-hero {
+  position: relative;
+  min-height: 156px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 16px 32px;
+  overflow: hidden;
+  border-bottom: 1px solid rgba(158, 255, 56, 0.4);
+  background:
+    radial-gradient(ellipse 70% 120% at 22% 50%, rgba(158, 255, 56, 0.2), transparent 70%),
+    repeating-linear-gradient(0deg, rgba(158, 255, 56, 0.05) 0 1px, transparent 1px 4px);
+}
+
+.endgame-dialog[data-outcome='defeat'] .endgame-hero {
+  border-bottom-color: rgba(255, 90, 69, 0.48);
+  background:
+    radial-gradient(ellipse 70% 120% at 22% 50%, rgba(255, 90, 69, 0.22), transparent 70%),
+    repeating-linear-gradient(0deg, rgba(255, 90, 69, 0.05) 0 1px, transparent 1px 4px);
+}
+
+.endgame-hero::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 220px;
+  background: linear-gradient(100deg, transparent, rgba(200, 255, 150, 0.16), transparent);
+  animation: endgameHeroShine 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.endgame-dialog[data-outcome='defeat'] .endgame-hero::after {
+  background: linear-gradient(100deg, transparent, rgba(255, 120, 100, 0.16), transparent);
+}
+
+.endgame-hero-left {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.endgame-kicker {
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: #c9ff8f;
+}
+
+.endgame-dialog[data-outcome='defeat'] .endgame-kicker {
+  color: #ffb3a8;
+}
+
+.endgame-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(44px, 6vw, 76px);
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #a8ff4a;
+  animation: endgameVictoryGlow 2.4s ease-in-out infinite;
+}
+
+.endgame-dialog[data-outcome='defeat'] .endgame-title {
+  color: var(--vermilion);
+  animation: endgameDefeatGlow 2.4s ease-in-out infinite;
+}
+
+.endgame-subtitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--chalk);
+}
+
+.endgame-hero-teams {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.endgame-team-chip.is-player {
+  border-color: rgba(44, 246, 255, 0.6);
+  color: var(--voltaic);
+}
+
+.endgame-team-chip.is-hostile {
+  border-color: rgba(255, 90, 69, 0.6);
+  color: #ffb3a8;
+}
+
+.endgame-body {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 24px;
+  gap: 14px;
+  overflow: auto;
+}
+
+.stats-grid,
+.endgame-stats {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
 }
 
 .stat-tile {
-  background: rgba(5, 8, 13, 0.75);
-  border: 1px solid var(--line-dim);
   padding: 10px 12px;
+  background: rgba(132, 190, 228, 0.08);
+  border: 1px solid rgba(132, 190, 228, 0.22);
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  animation: boot 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 .stat-label {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--muted-txt);
+  letter-spacing: 0.07em;
 }
 
 .stat-value {
+  display: block;
+  margin: 3px 0 1px;
   font-family: var(--font-mono);
+  font-size: 22px;
+  line-height: 26px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  font-size: 16px;
-  font-weight: 800;
+  color: var(--chalk);
+}
+
+.stat-tile[data-tone='amber'] .stat-value {
   color: var(--amber);
+}
+
+.stat-tile[data-tone='lime'] .stat-value {
+  color: var(--lime);
+}
+
+.stat-tile[data-tone='vermilion'] .stat-value {
+  color: #ff8a78;
+}
+
+.stat-sub {
+  font-size: 10px;
+  color: var(--muted-txt);
+}
+
+.endgame-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 28px;
+  align-items: stretch;
+}
+
+.endgame-grade-col {
+  width: 132px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.gr {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  display: grid;
+  place-items: center;
+}
+
+.gr::after {
+  content: '';
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  border: 1px dashed rgba(158, 255, 56, 0.55);
+  animation: sweep 14s linear infinite;
+}
+
+.endgame-dialog[data-outcome='defeat'] .gr::after {
+  border-color: rgba(255, 90, 69, 0.55);
+}
+
+.gr-svg {
+  position: absolute;
+  inset: 0;
+  width: 132px;
+  height: 132px;
+  transform: rotate(-90deg);
+}
+
+.gr-track {
+  fill: none;
+  stroke: rgba(132, 190, 228, 0.2);
+  stroke-width: 7;
+}
+
+.gr-arc {
+  fill: none;
+  stroke: var(--lime);
+  stroke-width: 7;
+  stroke-dasharray: 383.27;
+  stroke-dashoffset: 383.27;
+  transition: stroke-dashoffset 0.5s ease;
+}
+
+.endgame-dialog[data-outcome='defeat'] .gr-arc {
+  stroke: var(--vermilion);
+}
+
+.endgame-grade-col[data-grade='S'] .gr-arc {
+  stroke-dashoffset: 31;
+}
+
+.endgame-grade-col[data-grade='A'] .gr-arc {
+  stroke-dashoffset: 84;
+}
+
+.endgame-grade-col[data-grade='B'] .gr-arc {
+  stroke-dashoffset: 138;
+}
+
+.endgame-grade-col[data-grade='C'] .gr-arc {
+  stroke-dashoffset: 199;
+}
+
+.endgame-grade-col[data-grade='D'] .gr-arc {
+  stroke-dashoffset: 261;
+}
+
+.gr-letter {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-display);
+  font-size: 64px;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--lime);
+  text-shadow: 0 0 26px rgba(158, 255, 56, 0.7);
+}
+
+.endgame-dialog[data-outcome='defeat'] .gr-letter {
+  color: var(--vermilion);
+  text-shadow: 0 0 26px rgba(255, 90, 69, 0.7);
+}
+
+.endgame-grade-scale {
+  display: flex;
+  gap: 5px;
+}
+
+.gs {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid rgba(132, 190, 228, 0.3);
+  color: var(--muted-txt);
+}
+
+.gs.on {
+  border-color: var(--lime);
+  background: var(--lime);
+  color: var(--on-cyan);
+}
+
+.endgame-dialog[data-outcome='defeat'] .gs.on {
+  border-color: var(--vermilion);
+  background: var(--vermilion);
+  color: #ffffff;
+}
+
+.endgame-debrief {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.endgame-debrief[hidden] {
+  display: none;
+}
+
+.endgame-debrief-grade {
+  margin-left: auto;
+  color: var(--muted-txt);
+}
+
+.endgame-debrief-headline {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--chalk);
+}
+
+.endgame-debrief-turning {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 18px;
+  color: #c9d6e6;
+  text-wrap: pretty;
+}
+
+.endgame-debrief-lists {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.endgame-list-heading-strength {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--lime);
+}
+
+.endgame-list-heading-improve {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--amber);
+}
+
+.endgame-list-ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.endgame-li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: #c9d6e6;
+}
+
+.endgame-li svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  margin-top: 2px;
+}
+
+.endgame-li.is-strength svg {
+  color: var(--lime);
+}
+
+.endgame-li.is-improve svg {
+  color: var(--amber);
+}
+
+.endgame-debrief-signoff {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 11px;
+  color: var(--voltaic);
+}
+
+.endgame-footer-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@keyframes endgameHeroShine {
+  from {
+    transform: translateX(-240px);
+  }
+  to {
+    transform: translateX(1100px);
+  }
+}
+
+@keyframes endgameVictoryGlow {
+  0%,
+  100% {
+    text-shadow: 0 0 18px rgba(168, 255, 74, 0.45);
+  }
+  50% {
+    text-shadow: 0 0 42px rgba(168, 255, 74, 0.9);
+  }
+}
+
+@keyframes endgameDefeatGlow {
+  0%,
+  100% {
+    text-shadow: 0 0 18px rgba(255, 90, 69, 0.45);
+  }
+  50% {
+    text-shadow: 0 0 42px rgba(255, 90, 69, 0.9);
+  }
+}
+
+@media (max-width: 960px) {
+  .stats-grid,
+  .endgame-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .endgame-main {
+    flex-direction: column;
+  }
+
+  .endgame-grade-col {
+    width: 100%;
+    flex-direction: row;
+    justify-content: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .endgame-hero::after,
+  .endgame-title,
+  .stat-tile,
+  .gr::after {
+    animation: none !important;
+  }
 }
 
 /* =========================================================
