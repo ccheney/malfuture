@@ -2905,28 +2905,86 @@ function makeClonedNetRig(hostSim, { guests = ['g1'], latency = 0, dropAcks = []
   return { host, hostRoom, guestNets, resolved, framesTo, keyframeRequests, pump, flush, peers };
 }
 
-test('Snapshot sync: a rejected delta costs one keyframe request and loses no events under 2-step latency', () => {
+/** Run a busy host with marker events against `guests`; `onTick(t)` can break a guest mid-run. */
+function runMarkerMatch({ guests, latency, onTick }) {
   const hostSim = new Simulation({ mapId: 'quadrant_megaplex', difficulty: 'brutal', enableAI: true });
-  const rig = makeClonedNetRig(hostSim, { latency: 2 });
-  const guest = rig.guestNets.get('g1');
-  let sentEvents = 0;
-  for (let t = 0; t < 600; t++) {
-    hostSim.step(SIM_DT);
-    if (t === 400) guest._guestFullSnapshots.clear();
-    if (t % 2) continue;
-    hostSim._recordNetEvent({ kind: 'net_test_marker', n: t });
-    sentEvents++;
-    rig.host.broadcastSnapshot(hostSim, { force: true, now: 1000 + t * 50 });
-    rig.pump();
+  const realNow = Date.now;
+  let nowMs = 1000;
+  // The guest's keyframe re-request timer reads the wall clock: pin it to the simulated one.
+  Date.now = () => nowMs;
+  try {
+    const rig = makeClonedNetRig(hostSim, { guests, latency });
+    let sentEvents = 0;
+    for (let t = 0; t < 600; t++) {
+      nowMs = 1000 + t * 50;
+      hostSim.step(SIM_DT);
+      onTick?.(t, rig);
+      if (t % 2) continue;
+      hostSim._recordNetEvent({ kind: 'net_test_marker', n: t });
+      sentEvents++;
+      rig.host.broadcastSnapshot(hostSim, { force: true, now: nowMs });
+      rig.pump();
+    }
+    rig.flush();
+    const markerCounts = (pid) => {
+      const counts = new Map();
+      for (const s of rig.resolved.get(pid)) {
+        for (const e of s.events || []) {
+          if (e.kind === 'net_test_marker') counts.set(e.n, (counts.get(e.n) || 0) + 1);
+        }
+      }
+      return counts;
+    };
+    return { rig, sentEvents, markerCounts };
+  } finally {
+    Date.now = realNow;
   }
-  rig.flush();
-  const got = new Set();
-  for (const s of rig.resolved.get('g1')) {
-    for (const e of s.events || []) if (e.kind === 'net_test_marker') got.add(e.n);
-  }
+}
+
+test('Snapshot sync: a rejected delta costs one keyframe request and loses no events under 2-step latency', () => {
+  const { rig, sentEvents, markerCounts } = runMarkerMatch({
+    guests: ['g1'],
+    latency: 2,
+    onTick: (t, r) => {
+      if (t === 400) r.guestNets.get('g1')._guestFullSnapshots.clear();
+    },
+  });
   const requests = rig.keyframeRequests.get('g1');
-  assert.ok(requests >= 1 && requests <= 1, `one lost baseline must cost one keyframe request (got ${requests})`);
-  assert.equal(got.size, sentEvents, `every marker event must reach the guest (${got.size}/${sentEvents})`);
+  assert.equal(requests, 1, `one lost baseline must cost one keyframe request (got ${requests})`);
+  assert.equal(markerCounts('g1').size, sentEvents, `every marker event must reach the guest`);
+});
+
+test('Snapshot sync: one guest losing its baseline gets a keyframe with its missed events; the other keeps deltas', () => {
+  const { rig, sentEvents, markerCounts } = runMarkerMatch({
+    guests: ['g1', 'g2'],
+    latency: 2,
+    onTick: (t, r) => {
+      if (t === 400) r.guestNets.get('g1')._guestFullSnapshots.clear();
+    },
+  });
+  assert.equal(rig.keyframeRequests.get('g1'), 1);
+  assert.equal(rig.keyframeRequests.get('g2'), 0);
+  assert.equal(markerCounts('g1').size, sentEvents, 'the broken guest gets every marker');
+  const g2 = markerCounts('g2');
+  assert.equal(g2.size, sentEvents, 'the other guest gets every marker');
+  assert.ok(
+    [...g2.values()].every((n) => n === 1),
+    'the other guest is not sent the re-sent events'
+  );
+  const g2Late = rig.framesTo.get('g2').slice(195);
+  assert.ok(
+    g2Late.filter((f) => f.delta).length / g2Late.length > 0.9,
+    'the other guest stays on deltas while the broken one recovers'
+  );
+  const g1Frames = rig.framesTo.get('g1');
+  assert.ok(
+    g1Frames.slice(200).some((f) => !f.delta),
+    'the broken guest got a keyframe'
+  );
+  assert.ok(
+    g1Frames.slice(-20).every((f) => f.delta),
+    'and is back on deltas afterwards'
+  );
 });
 
 test('Snapshot sync: the final game-over snapshot is a keyframe even when the guest lost its baseline', () => {
