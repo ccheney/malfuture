@@ -547,6 +547,32 @@ test('WebMCP: a bridge destroyed out of sight keeps its last-seen state until it
   bridge.destroy();
 });
 
+test('WebMCP: the sim fog memory, with no tool call while visible, keeps a bridge intact once out of sight (#101)', async () => {
+  const { syncFogMemory } = await import('../src/game/fogMemory.js');
+  const { sim, bridge, call, setFog } = webMcpHarness();
+  const graph = sim.map.worldGraph;
+  const br = sim.worldMechanics.bridges.find((b) => b.id === 'bridge_0');
+  const [link] = sim.worldMechanics._findLinksForCrossing(br.id, br.tx, br.tz, br.kind, br.ax, br.az, br.bx, br.bz);
+  const fromName = graph.places[link.from].name;
+  const toName = graph.places[link.to].name;
+  setFog(FOG_VISIBLE);
+  syncFogMemory(sim, 0);
+  setFog(FOG_EXPLORED);
+  sim.worldMechanics.destroyBridge('bridge_0');
+  const geo = await call('get_sector_geography', { include: ['links', 'crossings'], maxItemsPerList: 200 });
+  const l = geo.links.find(
+    (x) => (x.fromName === fromName && x.toName === toName) || (x.fromName === toName && x.toName === fromName)
+  );
+  assert.equal(l.state, 'intact');
+  // Crossings follow one rule in both tools: listed once their midpoint is explored.
+  setFog(FOG_UNEXPLORED);
+  for (const p of graph.places) sim.fog.grid[p.tz * sim.fog.size + p.tx] = FOG_EXPLORED;
+  const route = await call('find_route', { from: fromName, to: toName, allowSevered: true });
+  assert.equal(route.ok, true);
+  assert.deepEqual(route.crossings, [], 'unexplored crossings are not listed');
+  bridge.destroy();
+});
+
 test('WebMCP: unexplored places of every kind are hidden like unknown names; site names resolve (#101)', async () => {
   const { sim, bridge, call, setFog, setTile } = webMcpHarness();
   const graph = sim.map.worldGraph;
@@ -704,7 +730,8 @@ test('reactive signs: a landmark captured in fog paints nothing new; once seen, 
       ],
       buildings: [],
       worldMechanics: {
-        techLandmarks: [{ id: 'substation_north', type: 'geo_reactor', tx: 40, tz: 40, owner: 0, powerLost: false }],
+        // Landmarks start neutral on real maps.
+        techLandmarks: [{ id: 'substation_north', type: 'geo_reactor', tx: 40, tz: 40, owner: -1, powerLost: false }],
       },
       map: { size, urbanDistricts: [] },
     };
@@ -718,6 +745,11 @@ test('reactive signs: a landmark captured in fog paints nothing new; once seen, 
     };
     const telemetry = () => painted.filter((p) => p.slotIdx === 9).map((p) => p.title);
 
+    frame();
+    frame();
+    assert.equal(telemetry().at(-1), 'SYNC OK');
+    // The local team takes the neutral landmark (out of sight): still SYNC OK.
+    sim.worldMechanics.techLandmarks[0].owner = 0;
     frame();
     frame();
     assert.equal(telemetry().at(-1), 'SYNC OK');
@@ -991,6 +1023,11 @@ test('live atlas: the batch ad slogan and shop name reach their tiles and surviv
     assert.equal(painted.get(6).sub, 'CINDER NOODLE');
     atlas.update(sim, null, 5, 5000);
     assert.equal(atlas._state.adSlogan, 'FORGED IN SLAG QUARTER', 'kept across the next extract');
+    // A new match pushes empty lines: the old slogan does not carry over.
+    atlas.updateState({ adSlogan: '', shopName: '' });
+    atlas.update(sim, null, 7, 7000);
+    assert.equal(painted.get(3).sub, 'VITRIX GRID NOMINAL // 24H');
+    assert.equal(painted.get(6).sub, 'CYBER RAMEN');
     atlas.dispose();
   } finally {
     globalThis.OffscreenCanvas = prevOffscreen;
@@ -1029,4 +1066,24 @@ test('road paint bake: a right bend gets the turn arrow, its mirror (a left bend
   assert.ok(right.straight > 0 && left.straight > 0, 'both roads carry straight arrows');
   assert.ok(right.turn > 0, 'right bend: turn arrow stamped');
   assert.equal(left.turn, 0, 'left bend: no forward-right arrow');
+});
+
+test('Prompt API copy with nothing explored yet: fallback lines name only the map, no undefined (#102)', async () => {
+  const { buildDeterministicMatchSignageCopy, buildDeterministicSectorHeadline } = await import('../src/ai/localAi.js');
+  for (const tone of ['corporate', 'industrial', 'frontier', 'bio', 'military', 'blackout']) {
+    const res = buildDeterministicMatchSignageCopy({
+      mapId: 'rustbasin',
+      mapName: 'Rustbasin Fringe',
+      faction: 'ironbloom',
+      districtNames: [],
+      landmarkNames: [],
+      sites: [],
+      signTone: tone,
+    });
+    const all = [...res.tickerLines, ...res.adSlogans, ...res.shopNames].join(' | ');
+    assert.ok(res.tickerLines.length > 0 && res.adSlogans.length > 0, tone);
+    assert.equal(/undefined|null|NaN/i.test(all), false, `${tone}: ${all}`);
+  }
+  const head = buildDeterministicSectorHeadline({ mapName: 'Rustbasin Fringe', districtNames: [], landmarkNames: [] });
+  assert.equal(/undefined|null/i.test(head.headline), false);
 });
