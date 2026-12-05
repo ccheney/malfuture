@@ -1598,10 +1598,10 @@ test('lobby stage: reduced motion drops the drift and unfold for a short fade', 
   assert.match(block, /#skirmish-dialog\.is-entering \{\s*animation:\s*lobbyReducedIn 150ms/);
   assert.match(block, /#skirmish-dialog\.is-entering \.lobby-fx \{\s*display:\s*none/);
   assert.match(block, /#skirmish-dialog:not\(\[open\]\) \{\s*transform:\s*none/);
-  // The panel hands its fill to the effect layer only when motion is allowed.
+  // The panel hands its fill to the effect layer only when motion is allowed (and the in-game setting is not On).
   assert.match(
     css,
-    /@media \(prefers-reduced-motion: no-preference\) \{\s*#skirmish-dialog\.is-entering \{\s*background:\s*transparent/
+    /@media \(prefers-reduced-motion: no-preference\) \{\s*:where\(:root:not\(\[data-reduced-motion='true'\]\)\) #skirmish-dialog\.is-entering \{\s*background:\s*transparent/
   );
   // Both endings clear the entrance classes.
   assert.match(
