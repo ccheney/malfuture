@@ -379,6 +379,7 @@ export const environmentAndFogMethods = {
     syncFogMemory(this, lt, this.fog);
 
     // Enemy Detected radar ping: trigger when hostile units/buildings first enter live local vision
+    // with 15s fog-edge hysteresis so flickering units do not re-trigger
     if (this._simInitialized) {
       const grid = this.fog.grid;
       for (let i = 0; i < this.units.length; i++) {
@@ -387,11 +388,17 @@ export const environmentAndFogMethods = {
         const tx = clamp(Math.floor(u.x / TILE_SIZE), 0, MAP_SIZE - 1);
         const tz = clamp(Math.floor(u.z / TILE_SIZE), 0, MAP_SIZE - 1);
         const visible = grid[tz * MAP_SIZE + tx] === 2;
-        if (visible && !u.wasVisibleToLocal) {
-          u.wasVisibleToLocal = true;
-          this.pushAlertPing('enemy', u.x, u.z, 'ENEMY DETECTED', 'enemy_detected');
-        } else if (!visible) {
-          u.wasVisibleToLocal = false;
+        if (visible) {
+          u.lastSeenLocalTime = this.time;
+          if (!u.wasVisibleToLocal) {
+            u.wasVisibleToLocal = true;
+            this.pushAlertPing('enemy', u.x, u.z, 'ENEMY DETECTED', 'enemy_detected');
+          }
+        } else if (u.wasVisibleToLocal) {
+          const lastSeen = typeof u.lastSeenLocalTime === 'number' ? u.lastSeenLocalTime : -999;
+          if (this.time - lastSeen >= 15.0) {
+            u.wasVisibleToLocal = false;
+          }
         }
       }
       for (let i = 0; i < this.buildings.length; i++) {
@@ -400,11 +407,17 @@ export const environmentAndFogMethods = {
         const tx = clamp(Math.floor(b.x / TILE_SIZE), 0, MAP_SIZE - 1);
         const tz = clamp(Math.floor(b.z / TILE_SIZE), 0, MAP_SIZE - 1);
         const visible = grid[tz * MAP_SIZE + tx] === 2;
-        if (visible && !b.wasVisibleToLocal) {
-          b.wasVisibleToLocal = true;
-          this.pushAlertPing('enemy', b.x, b.z, 'ENEMY DETECTED', 'enemy_detected');
-        } else if (!visible) {
-          b.wasVisibleToLocal = false;
+        if (visible) {
+          b.lastSeenLocalTime = this.time;
+          if (!b.wasVisibleToLocal) {
+            b.wasVisibleToLocal = true;
+            this.pushAlertPing('enemy', b.x, b.z, 'ENEMY DETECTED', 'enemy_detected');
+          }
+        } else if (b.wasVisibleToLocal) {
+          const lastSeen = typeof b.lastSeenLocalTime === 'number' ? b.lastSeenLocalTime : -999;
+          if (this.time - lastSeen >= 15.0) {
+            b.wasVisibleToLocal = false;
+          }
         }
       }
     }

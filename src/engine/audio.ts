@@ -16,7 +16,6 @@ import { WORLD_SIZE } from './math.js';
 import {
   EXPANSION_SFX_MANIFEST,
   EXPANSION_VOICE_CUES,
-  EXPANSION_VOICE_PRIORITIES,
   EXPANSION_VOICE_COOLDOWNS,
   playExpansionSynthFallback,
 } from './expansionAudio.js';
@@ -149,10 +148,22 @@ export interface ExpansionSfxOptions {
   gain?: number;
 }
 
+export interface ClearAnnouncementsOptions {
+  stopActive?: boolean;
+  fadeOutSec?: number;
+  resetCooldowns?: boolean;
+}
+
+export type VoiceCategory = 'combat_alert' | 'recon' | 'relic_transit' | 'relic_milestone' | 'macro';
+
 interface QueuedAnnouncement {
   cue: string;
   faction: string;
   priority: number;
+  category: VoiceCategory | null;
+  catCooldown: number;
+  enqueuedAt: number;
+  expiresAt: number;
 }
 
 interface SpatialParams {
@@ -397,7 +408,7 @@ export const VOICE_COOLDOWNS: Record<string, number> = {
   under_attack: 12,
   unit_under_attack: 14,
   harvester_under_attack: 10,
-  enemy_detected: 14,
+  enemy_detected: 28,
   low_power: 28,
   silos_full: 28,
   insufficient_funds: 5,
@@ -413,7 +424,7 @@ export const VOICE_COOLDOWNS: Record<string, number> = {
   voice_online: 4,
   voice_cmd_ack: 0.6,
   voice_cmd_denied: 1.5,
-  yard_under_attack: 10,
+  yard_under_attack: 18,
   yard_critical: 12,
   yard_lost: 15,
   victory_signoff: 15,
@@ -421,33 +432,138 @@ export const VOICE_COOLDOWNS: Record<string, number> = {
   ...EXPANSION_VOICE_COOLDOWNS,
 };
 
-const VOICE_PRIORITY: Record<string, number> = {
+export const VOICE_PRIORITY: Record<string, number> = {
+  // Tier 5 — Match / Fatal (preempts active + flushes queue)
   yard_lost: 5,
   victory_signoff: 5,
   defeat_signoff: 5,
-  yard_critical: 5,
-  under_attack: 4,
-  yard_under_attack: 4,
+  // Tier 4 — Strategic Critical (preempts Tier <= 2; front of queue; bypasses pacing gap; 6.0s TTL)
+  yard_critical: 4,
+  orbital_warning: 4,
   superweapon_ready: 4,
-  harvester_under_attack: 4,
-  relic_stolen: 5,
-  enemy_relic_socketed: 5,
-  relic_picked_up: 4,
-  relic_dropped: 3,
-  relay_captured: 3,
-  enemy_detected: 3,
-  unit_under_attack: 3,
+  relic_stolen: 4,
+  enemy_relic_socketed: 4,
+  // Tier 3 — Tactical Alert (queued max 2 pending; 3.5s TTL)
+  yard_under_attack: 3,
+  under_attack: 3,
+  harvester_under_attack: 3,
+  ion_storm: 3,
+  relic_secured: 3,
+  enemy_relic: 3,
+  relic_picked_up: 3,
   voice_cmd_denied: 3,
+  // Tier 2 — Recon / Secondary (queued only if queue empty; 2.0s TTL)
+  unit_under_attack: 2,
+  enemy_detected: 2,
+  relic_dropped: 2,
+  relic_detected: 2,
+  bridge_destroyed: 2,
+  relay_captured: 2,
   low_power: 2,
   silos_full: 2,
   research_complete: 2,
   voice_online: 2,
   voice_cmd_ack: 2,
-  construction_complete: 1,
+  // Tier 1 — Macro / Routine (immediate-or-drop; 0.0s TTL)
   unit_ready: 1,
+  construction_complete: 1,
+  cache_recovered: 1,
+  tech_captured: 1,
   insufficient_funds: 1,
-  ...EXPANSION_VOICE_PRIORITIES,
 };
+
+export const VOICE_TTL: Record<number, number> = {
+  5: Number.POSITIVE_INFINITY,
+  4: 6.0,
+  3: 3.5,
+  2: 2.0,
+  1: 0.0,
+};
+
+export const VOICE_CATEGORY: Record<string, VoiceCategory> = {
+  under_attack: 'combat_alert',
+  unit_under_attack: 'combat_alert',
+  harvester_under_attack: 'combat_alert',
+  yard_under_attack: 'combat_alert',
+  enemy_detected: 'recon',
+  relic_picked_up: 'relic_transit',
+  relic_dropped: 'relic_transit',
+  enemy_relic: 'relic_transit',
+  relic_detected: 'relic_transit',
+  relic_stolen: 'relic_milestone',
+  relic_secured: 'relic_milestone',
+  enemy_relic_socketed: 'relic_milestone',
+  unit_ready: 'macro',
+  construction_complete: 'macro',
+  cache_recovered: 'macro',
+  tech_captured: 'macro',
+  relay_captured: 'macro',
+};
+
+export const VOICE_CATEGORY_COOLDOWNS: Record<VoiceCategory, number> = {
+  combat_alert: 14,
+  recon: 28,
+  relic_transit: 20,
+  relic_milestone: 8,
+  macro: 8,
+};
+
+const COMBAT_ALERT_RANK: Record<string, number> = {
+  unit_under_attack: 1,
+  under_attack: 2,
+  harvester_under_attack: 3,
+  yard_under_attack: 4,
+};
+
+const FATIGUE_CATEGORIES = new Set<VoiceCategory>(['combat_alert', 'recon', 'relic_transit']);
+
+/** Localized Tier 2 cues whose spoken line is skipped while the spot is already on screen. */
+export const VIEWPORT_SUPPRESSIBLE_CUES: ReadonlySet<string> = new Set([
+  'enemy_detected',
+  'unit_under_attack',
+  'relic_dropped',
+]);
+
+export interface AnnounceVoiceEvent {
+  cue?: string | null;
+  voiced?: boolean;
+  voiceForTeam?: number;
+  wx?: number;
+  wz?: number;
+}
+
+export interface AnnounceVoiceContext {
+  gameOver: boolean;
+  /** True when the team is the viewer's own team or an ally. */
+  isOwnOrAlly: (team: number) => boolean;
+  /** True when the world position sits inside the inner part of the viewport. */
+  inViewport: (wx: number, wz: number) => boolean;
+}
+
+/**
+ * Decide, on the viewer's side, whether a sim `announce` event is spoken. The event itself
+ * (ping, toast, music, banter) is handled regardless; this only gates playAnnouncement().
+ */
+export function shouldVoiceAnnounceEvent(ev: AnnounceVoiceEvent, ctx: AnnounceVoiceContext): boolean {
+  const cue = ev.cue;
+  if (!cue || cue === 'path_blocked') return false;
+  if (ctx.gameOver) return false;
+  if (ev.voiced === false) {
+    const team = ev.voiceForTeam;
+    if (typeof team !== 'number' || !ctx.isOwnOrAlly(team)) return false;
+  }
+  if (
+    VIEWPORT_SUPPRESSIBLE_CUES.has(cue) &&
+    typeof ev.wx === 'number' &&
+    typeof ev.wz === 'number' &&
+    Number.isFinite(ev.wx) &&
+    Number.isFinite(ev.wz) &&
+    ctx.inViewport(ev.wx, ev.wz)
+  ) {
+    return false;
+  }
+  return true;
+}
 
 const NON_CRITICAL_RAPID_CUES = new Set([
   'shot_tracer',
@@ -624,7 +740,20 @@ export class AudioEngine {
   private _voiceQueue: QueuedAnnouncement[];
   private _voicePlaying: boolean;
   private _activeAnnouncement: QueuedAnnouncement | null;
+  private _activeVoiceSource: AudioBufferSourceNode | null;
+  private _activeVoiceEnvelope: GainNode | null;
+  private _activeVoiceCleanup: (() => void) | null;
+  private _voiceDrainTimer: ReturnType<typeof setTimeout> | null;
+  private _voiceSafetyTimer: ReturnType<typeof setTimeout> | null;
+  private _voiceGeneration: number;
   private _lastCueTime: Map<string, number>;
+  private _lastCueReadyAt: Map<string, number>;
+  private _lastCategoryReadyAt: Map<VoiceCategory, number>;
+  private _categoryHistory: Map<VoiceCategory, number[]>;
+  private _lastCombatAlertAt: number;
+  private _lastCombatAlertRank: number;
+  private _lastTier3CombatAt: number;
+  private _lastVoiceEndedAt: number;
   private _factionDryBus: Map<string, AudioNode>;
   private _factionDriveBus: Map<string, AudioNode>;
   private _driveCurveCache: Map<number, Float32Array<ArrayBuffer>>;
@@ -704,7 +833,20 @@ export class AudioEngine {
     this._voiceQueue = [];
     this._voicePlaying = false;
     this._activeAnnouncement = null;
+    this._activeVoiceSource = null;
+    this._activeVoiceEnvelope = null;
+    this._activeVoiceCleanup = null;
+    this._voiceDrainTimer = null;
+    this._voiceSafetyTimer = null;
+    this._voiceGeneration = 0;
     this._lastCueTime = new Map();
+    this._lastCueReadyAt = new Map();
+    this._lastCategoryReadyAt = new Map();
+    this._categoryHistory = new Map();
+    this._lastCombatAlertAt = -999;
+    this._lastCombatAlertRank = 0;
+    this._lastTier3CombatAt = -999;
+    this._lastVoiceEndedAt = -999;
     this._factionDryBus = new Map();
     this._factionDriveBus = new Map();
     this._driveCurveCache = new Map();
@@ -1399,6 +1541,7 @@ export class AudioEngine {
 
   resetMixAfterDefeat(): void {
     this._defeatMixActive = false;
+    this.clearAnnouncements({ stopActive: true, fadeOutSec: 0.04, resetCooldowns: true });
     if (this.ctx && this.airLowpass?.frequency) {
       const now = this.ctx.currentTime || 0;
       this.airLowpass.frequency.cancelScheduledValues?.(now);
@@ -2108,11 +2251,16 @@ export class AudioEngine {
     return 0.085;
   }
 
-  private _buildRoboticVocoderChain(src: AudioBufferSourceNode, faction: string, stopAt: number): () => void {
+  private _buildRoboticVocoderChain(
+    src: AudioBufferSourceNode,
+    faction: string,
+    stopAt: number,
+    targetOut?: AudioNode | null
+  ): () => void {
     const ctx = this.ctx!;
     const fac = normalizeFaction(faction, this.localFaction);
     const cfg = FACTION_AUDIO_PROFILES[fac].vocoder;
-    const out = this.voiceGain || this.sfxGain;
+    const out = targetOut ?? this.voiceGain ?? this.sfxGain;
     const t0 = ctx.currentTime;
     const cleanupNodes: AudioNode[] = [];
     const oscs: OscillatorNode[] = [];
@@ -2379,37 +2527,286 @@ export class AudioEngine {
     };
   }
 
+  private _pruneExpiredAnnouncements(now: number): void {
+    for (let i = this._voiceQueue.length - 1; i >= 0; i--) {
+      if (now > this._voiceQueue[i].expiresAt) {
+        this._voiceQueue.splice(i, 1);
+      }
+    }
+  }
+
+  private _stopActiveVoice(fadeOutSec = 0.06): void {
+    if (this._voiceSafetyTimer !== null) {
+      clearTimeout(this._voiceSafetyTimer);
+      this._voiceSafetyTimer = null;
+    }
+    const env = this._activeVoiceEnvelope;
+    const src = this._activeVoiceSource;
+    const cleanup = this._activeVoiceCleanup;
+    this._activeVoiceEnvelope = null;
+    this._activeVoiceSource = null;
+    this._activeVoiceCleanup = null;
+    this._activeAnnouncement = null;
+    this._voicePlaying = false;
+
+    const fade = Math.max(0, fadeOutSec);
+    if (env && this.ctx) {
+      const nowT = this.ctx.currentTime || 0;
+      try {
+        env.gain.cancelScheduledValues?.(nowT);
+        env.gain.setValueAtTime?.(env.gain.value ?? 1, nowT);
+        env.gain.linearRampToValueAtTime?.(0, nowT + Math.max(0.01, fade));
+      } catch {}
+    }
+
+    // The vocoder chain and the envelope stay connected until the fade has run, so the
+    // ramp above reaches zero before anything is cut. Teardown runs once, from the
+    // source's onended or from a local fallback timer, and touches only these nodes.
+    let tornDown = false;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    const teardown = (): void => {
+      if (tornDown) return;
+      tornDown = true;
+      if (fallbackTimer !== null) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      if (src) {
+        try {
+          src.onended = null;
+        } catch {}
+      }
+      if (cleanup) {
+        try {
+          cleanup();
+        } catch {}
+      }
+      if (env) {
+        try {
+          env.disconnect();
+        } catch {}
+      }
+    };
+
+    const deferred = Boolean(src && this.ctx && fade > 0.01);
+    if (src) {
+      try {
+        src.onended = deferred ? teardown : null;
+      } catch {}
+      try {
+        if (deferred) {
+          src.stop((this.ctx!.currentTime || 0) + fade);
+        } else {
+          src.stop();
+        }
+      } catch {
+        try {
+          src.stop();
+        } catch {}
+      }
+    }
+    if (deferred) {
+      fallbackTimer = setTimeout(teardown, Math.ceil((fade + 0.05) * 1000));
+    } else {
+      teardown();
+    }
+  }
+
+  clearAnnouncements({
+    stopActive = true,
+    fadeOutSec = 0.06,
+    resetCooldowns = false,
+  }: ClearAnnouncementsOptions = {}): void {
+    if (this._voiceDrainTimer !== null) {
+      clearTimeout(this._voiceDrainTimer);
+      this._voiceDrainTimer = null;
+    }
+    this._voiceQueue.length = 0;
+
+    if (stopActive) {
+      // Only a stopped voice invalidates its completion. A voice left running must
+      // still reach finish() so _voicePlaying clears and the queue can drain again.
+      this._voiceGeneration++;
+      this._stopActiveVoice(fadeOutSec);
+      if (!this._defeatMixActive) {
+        this.setVoiceDucking(false);
+      }
+    }
+
+    if (resetCooldowns) {
+      this._lastCueTime.clear();
+      this._lastCueReadyAt.clear();
+      this._lastCategoryReadyAt.clear();
+      this._categoryHistory.clear();
+      this._lastCombatAlertAt = -999;
+      this._lastCombatAlertRank = 0;
+      this._lastTier3CombatAt = -999;
+      this._lastVoiceEndedAt = -999;
+    }
+  }
+
+  /**
+   * Record one raw trigger for a fatigue bucket and return the multiplier it earns.
+   * Every request counts, refused ones included, so a bucket under steady pressure
+   * reaches 2.0x even when its own cooldown keeps most lines from playing. The history
+   * clears after 30 s without any trigger, and only the last 60 s are counted.
+   * 1 trigger -> 1.0x, 2 -> 1.5x, 3 or more -> 2.0x.
+   */
+  private _recordCategoryTrigger(cat: VoiceCategory, now: number): number {
+    if (!FATIGUE_CATEGORIES.has(cat)) return 1.0;
+    let hist = this._categoryHistory.get(cat);
+    if (!hist) {
+      hist = [];
+      this._categoryHistory.set(cat, hist);
+    }
+    if (hist.length > 0 && now - hist[hist.length - 1] >= 30.0) {
+      hist.length = 0;
+    }
+    while (hist.length > 0 && now - hist[0] > 60.0) {
+      hist.shift();
+    }
+    hist.push(now);
+    if (hist.length >= 3) return 2.0;
+    if (hist.length === 2) return 1.5;
+    return 1.0;
+  }
+
+  private _isTier3Combat(item: QueuedAnnouncement): boolean {
+    return (
+      item.priority >= 3 &&
+      (item.category === 'combat_alert' || item.cue === 'yard_critical' || item.cue === 'orbital_warning')
+    );
+  }
+
+  /**
+   * Write the cooldown and suppression stamps for a line that is starting to play.
+   * Nothing is stamped at enqueue time, so a cue that expires or is evicted while
+   * queued leaves no cooldown behind. Queued items still hold their bucket through
+   * the admission checks in playAnnouncement().
+   */
+  private _commitAnnouncementStamps(item: QueuedAnnouncement, now: number): void {
+    const cooldown = VOICE_COOLDOWNS[item.cue] ?? 3.0;
+    this._lastCueTime.set(item.cue, now);
+    this._lastCueReadyAt.set(item.cue, Math.max(this._lastCueReadyAt.get(item.cue) ?? -999, now + cooldown));
+    if (item.category) {
+      this._lastCategoryReadyAt.set(
+        item.category,
+        Math.max(this._lastCategoryReadyAt.get(item.category) ?? -999, now + item.catCooldown)
+      );
+      if (item.category === 'combat_alert') {
+        this._lastCombatAlertAt = now;
+        this._lastCombatAlertRank = COMBAT_ALERT_RANK[item.cue] ?? 1;
+      }
+    }
+    if (this._isTier3Combat(item)) {
+      this._lastTier3CombatAt = now;
+    }
+  }
+
   playAnnouncement(cue: string, faction = this.localFaction): boolean {
     if (!cue || typeof cue !== 'string') return false;
     const normalizedCue = cue.toLowerCase();
     if (!VOICE_CUES_SET.has(normalizedCue)) return false;
-
-    const fac = normalizeFaction(faction, this.localFaction);
-    const now = this._nowSec();
-    const cooldown = VOICE_COOLDOWNS[normalizedCue] ?? 3.0;
-    const prev = this._lastCueTime.get(normalizedCue) ?? -999;
-    if (now - prev < cooldown) return false;
-
-    // Avoid duplicate queued or active identical cue
-    if (this._activeAnnouncement?.cue === normalizedCue) return false;
-    if (this._voiceQueue.some((item) => item.cue === normalizedCue)) return false;
-
-    this._lastCueTime.set(normalizedCue, now);
-
     if (this.muted || this.volume <= 0.005 || this.masterVolume <= 0.005) return false;
     if (!this.ctx) return false;
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
 
+    const fac = normalizeFaction(faction, this.localFaction);
+    const now = this._nowSec();
+    this._pruneExpiredAnnouncements(now);
+
+    const priority = VOICE_PRIORITY[normalizedCue] ?? 1;
+    const cat = VOICE_CATEGORY[normalizedCue] ?? null;
+
+    // Fatigue counts raw triggers, before any refusal below
+    const fatigueMult = cat ? this._recordCategoryTrigger(cat, now) : 1.0;
+
+    // Avoid duplicate queued or active identical cue (except Tier 5 signoffs which preempt)
+    if (priority < 5) {
+      if (this._activeAnnouncement?.cue === normalizedCue) return false;
+      if (this._voiceQueue.some((item) => item.cue === normalizedCue)) return false;
+    }
+
+    // Per-cue cooldown check (stamped when a line starts playing)
+    const cueReadyAt = this._lastCueReadyAt.get(normalizedCue) ?? -999;
+    if (now < cueReadyAt) return false;
+
+    // Semantic category bucket + escalation + cross-category suppression.
+    // A queued item holds its bucket exactly as a played one does.
+    let supersede: QueuedAnnouncement[] = [];
+    if (cat) {
+      const catReadyAt = this._lastCategoryReadyAt.get(cat) ?? -999;
+      const queuedSameCat = this._voiceQueue.filter((q) => q.category === cat);
+
+      if (cat === 'combat_alert') {
+        const rank = COMBAT_ALERT_RANK[normalizedCue] ?? 1;
+        if (now < catReadyAt && rank <= this._lastCombatAlertRank) return false;
+        if (queuedSameCat.some((q) => (COMBAT_ALERT_RANK[q.cue] ?? 1) >= rank)) return false;
+        // An escalation replaces the lower-rank alert still waiting in the queue
+        supersede = queuedSameCat;
+      } else if (now < catReadyAt || queuedSameCat.length > 0) {
+        return false;
+      }
+
+      if (
+        cat === 'recon' &&
+        (now - this._lastCombatAlertAt < 20.0 || this._voiceQueue.some((q) => q.category === 'combat_alert'))
+      ) {
+        return false;
+      }
+      if (
+        cat === 'macro' &&
+        (now - this._lastTier3CombatAt < 10.0 || this._voiceQueue.some((q) => this._isTier3Combat(q)))
+      ) {
+        return false;
+      }
+    }
+
+    // Queue discipline
+    const queueLenAfterSupersede = this._voiceQueue.length - supersede.length;
+    if (priority <= 1) {
+      // Tier 1: immediate-or-drop (never queues behind active voice or breathing gap)
+      if (this._voicePlaying || queueLenAfterSupersede > 0 || now - this._lastVoiceEndedAt < 1.2) {
+        return false;
+      }
+    } else if (priority === 2) {
+      // Tier 2: queued only if queue is currently empty
+      if (queueLenAfterSupersede > 0) return false;
+    } else if (priority >= 5) {
+      // Tier 5: preempts active voice and flushes queue
+      this.clearAnnouncements({ stopActive: true, fadeOutSec: 0.05 });
+      supersede = [];
+    } else if (priority === 4) {
+      // Tier 4: preempts active voice if active is Tier <= 2; cancels pending drain gap
+      if (this._voicePlaying && this._activeAnnouncement && this._activeAnnouncement.priority <= 2) {
+        this._voiceGeneration++;
+        this._stopActiveVoice(0.05);
+      }
+      if (this._voiceDrainTimer !== null) {
+        clearTimeout(this._voiceDrainTimer);
+        this._voiceDrainTimer = null;
+      }
+    }
+
+    if (supersede.length > 0) {
+      this._voiceQueue = this._voiceQueue.filter((q) => !supersede.includes(q));
+    }
+
+    const ttl = VOICE_TTL[priority] ?? 2.0;
     const item: QueuedAnnouncement = {
       cue: normalizedCue,
       faction: fac,
-      priority: VOICE_PRIORITY[normalizedCue] ?? 1,
+      priority,
+      category: cat,
+      catCooldown: cat ? VOICE_CATEGORY_COOLDOWNS[cat] * fatigueMult : 0,
+      enqueuedAt: now,
+      expiresAt: now + ttl,
     };
 
-    // Priority-insert into bounded queue (max 3 pending announcements)
-    if (this._voiceQueue.length >= 3) {
+    // Priority-insert into bounded queue (max 2 pending items)
+    if (this._voiceQueue.length >= 2) {
       let lowestIdx = this._voiceQueue.length - 1;
       for (let i = 0; i < this._voiceQueue.length; i++) {
         if (this._voiceQueue[i].priority < this._voiceQueue[lowestIdx].priority) {
@@ -2436,8 +2833,35 @@ export class AudioEngine {
     return true;
   }
 
+  private _scheduleDrain(delayMs: number): void {
+    if (this._voiceDrainTimer !== null) {
+      clearTimeout(this._voiceDrainTimer);
+      this._voiceDrainTimer = null;
+    }
+    this._voiceDrainTimer = setTimeout(
+      () => {
+        this._voiceDrainTimer = null;
+        this._drainVoiceQueue();
+      },
+      Math.max(0, Math.round(delayMs))
+    );
+  }
+
   private _drainVoiceQueue(): void {
+    const now = this._nowSec();
+    this._pruneExpiredAnnouncements(now);
     if (this._voicePlaying || this._voiceQueue.length === 0) return;
+
+    // Enforce global breathing gap since last finished voice line (1.2s Tier 1-3, 0s Tier 4-5)
+    const peek = this._voiceQueue[0];
+    if (peek && peek.priority <= 3) {
+      const elapsedSinceEnd = now - this._lastVoiceEndedAt;
+      if (elapsedSinceEnd < 1.2) {
+        this._scheduleDrain((1.2 - elapsedSinceEnd) * 1000);
+        return;
+      }
+    }
+
     if (!this.ctx || this.ctx.state !== 'running') {
       if (this._voiceDuckActive && !this._defeatMixActive) {
         this.setVoiceDucking(false);
@@ -2457,18 +2881,38 @@ export class AudioEngine {
 
     const next = this._voiceQueue.shift();
     if (!next) return;
+    if (this._voiceDrainTimer !== null) {
+      clearTimeout(this._voiceDrainTimer);
+      this._voiceDrainTimer = null;
+    }
+
+    const gen = ++this._voiceGeneration;
     this._voicePlaying = true;
     this._activeAnnouncement = next;
+    this._commitAnnouncementStamps(next, now);
 
     const finish = (): void => {
-      if (this._activeAnnouncement !== next) return;
+      if (this._voiceSafetyTimer !== null) {
+        clearTimeout(this._voiceSafetyTimer);
+        this._voiceSafetyTimer = null;
+      }
+      if (this._activeAnnouncement !== next || this._voiceGeneration !== gen) return;
+      this._activeVoiceSource = null;
+      this._activeVoiceEnvelope = null;
+      this._activeVoiceCleanup = null;
       this._activeAnnouncement = null;
       this._voicePlaying = false;
+      const doneAt = this._nowSec();
+      this._lastVoiceEndedAt = doneAt;
+      this._pruneExpiredAnnouncements(doneAt);
+
       if (this._voiceQueue.length > 0 && !this.muted) {
         if ((!this.ctx || this.ctx.state !== 'running') && this._voiceDuckActive && !this._defeatMixActive) {
           this.setVoiceDucking(false);
         }
-        setTimeout(() => this._drainVoiceQueue(), 180);
+        const upcoming = this._voiceQueue[0];
+        const gapMs = upcoming.priority >= 5 ? 0 : upcoming.priority === 4 ? 250 : 1200;
+        this._scheduleDrain(gapMs);
       } else if (!this._defeatMixActive) {
         this.setVoiceDucking(false);
       }
@@ -2476,16 +2920,29 @@ export class AudioEngine {
 
     this._loadVoiceBuffer(next.faction, next.cue)
       .then((buf) => {
+        if (this._voiceGeneration !== gen || this._activeAnnouncement !== next) return;
         if (!this.ctx || this.ctx.state !== 'running' || this.muted) {
           finish();
           return;
         }
 
+        const playStartNow = this._nowSec();
+        const cueCooldown = VOICE_COOLDOWNS[next.cue] ?? 3.0;
         this.setVoiceDucking(true);
         const chirpDelay = this._playVoiceChirp(next.faction);
 
         if (!buf) {
           // Fallback: tactical chirp + synthetic alert tone if voice MP3 unavailable
+          this._lastCueReadyAt.set(
+            next.cue,
+            Math.max(this._lastCueReadyAt.get(next.cue) ?? -999, playStartNow + 0.42 + cueCooldown)
+          );
+          if (next.category) {
+            this._lastCategoryReadyAt.set(
+              next.category,
+              Math.max(this._lastCategoryReadyAt.get(next.category) ?? -999, playStartNow + 0.42 + next.catCooldown)
+            );
+          }
           this.playRadarPing(
             next.cue === 'under_attack' || next.cue === 'yard_under_attack' || next.cue === 'yard_critical'
               ? 'attack'
@@ -2498,7 +2955,7 @@ export class AudioEngine {
             priority: next.priority,
             durationSec: 1.4,
           });
-          setTimeout(finish, 420);
+          this._voiceSafetyTimer = setTimeout(finish, 420);
           return;
         }
 
@@ -2511,22 +2968,49 @@ export class AudioEngine {
         src.buffer = chosenBuf;
         const rate = FACTION_AUDIO_PROFILES[next.faction]?.vocoder?.playbackRate ?? 1.0;
         const playDur = chosenBuf.duration / Math.max(0.5, rate);
+        const totalDur = chirpDelay + playDur;
         const startAt = this.ctx.currentTime + chirpDelay;
         const stopAt = startAt + playDur;
 
-        const cleanup = this._buildRoboticVocoderChain(src, next.faction, stopAt);
+        // Extend cue & category cooldown windows to cover actual clip playback duration
+        this._lastCueReadyAt.set(
+          next.cue,
+          Math.max(this._lastCueReadyAt.get(next.cue) ?? -999, playStartNow + totalDur + cueCooldown)
+        );
+        if (next.category) {
+          this._lastCategoryReadyAt.set(
+            next.category,
+            Math.max(this._lastCategoryReadyAt.get(next.category) ?? -999, playStartNow + totalDur + next.catCooldown)
+          );
+        }
+
+        const env = this.ctx.createGain();
+        env.gain.value = 1.0;
+        const masterVoiceOut = this.voiceGain || this.sfxGain;
+        if (masterVoiceOut) env.connect(masterVoiceOut);
+
+        const cleanup = this._buildRoboticVocoderChain(src, next.faction, stopAt, env);
+        this._activeVoiceSource = src;
+        this._activeVoiceEnvelope = env;
+        this._activeVoiceCleanup = cleanup;
+
         this._emitAnnouncement({
           cue: next.cue,
           faction: next.faction,
           priority: next.priority,
-          durationSec: chirpDelay + playDur,
+          durationSec: totalDur,
         });
 
         let settled = false;
         const onDone = (): void => {
           if (settled) return;
           settled = true;
-          cleanup();
+          try {
+            cleanup();
+          } catch {}
+          try {
+            env.disconnect();
+          } catch {}
           finish();
         };
 
@@ -2534,10 +3018,10 @@ export class AudioEngine {
         src.start(startAt);
 
         // Safety fallback in case browser skips onended
-        setTimeout(onDone, Math.ceil((chirpDelay + playDur + 0.35) * 1000));
+        this._voiceSafetyTimer = setTimeout(onDone, Math.ceil((totalDur + 0.35) * 1000));
       })
       .catch(() => {
-        finish();
+        if (this._voiceGeneration === gen) finish();
       });
   }
 
