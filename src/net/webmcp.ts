@@ -157,7 +157,7 @@ export interface WebMcpSimLike extends Omit<
   } | null;
   worldMechanics?: {
     sacredSites?: Array<Record<string, unknown>>;
-    techLandmarks?: Array<{ id: number; type?: string; x: number; z: number; owner?: number }>;
+    techLandmarks?: Array<{ id: number | string; type?: string; x: number; z: number; owner?: number }>;
     garrisons?: Array<{
       id: number;
       type?: string;
@@ -279,7 +279,8 @@ export interface VisibleSnapshot {
       owner: number;
     }>;
     scrapFields: Array<{ id: number; x: number; z: number; amount: number }>;
-    techLandmarks: Array<{ id: number; type: string | undefined; x: number; z: number; owner: number }>;
+    /** Generated maps use string ids (`substation_0`); hand-made fixtures may use numbers. Keep the type. */
+    techLandmarks: Array<{ id: number | string; type: string | undefined; x: number; z: number; owner: number }>;
     bridges: Array<{ id: number; state: string | undefined; x: number; z: number }>;
     garrisons: Array<{ id: number; type: string | undefined; x: number; z: number; owner: number; occupants: number }>;
     sacredResonators: Array<{ id: number; x: number; z: number; owner: number }>;
@@ -298,7 +299,8 @@ export interface VisibleSnapshot {
 }
 
 interface JsonSchemaPropertyLike {
-  type?: string;
+  /** One JSON type, or several (any may match), e.g. `['string', 'integer']` for map object ids. */
+  type?: string | string[];
   enum?: string[];
   minimum?: number;
   maximum?: number;
@@ -574,6 +576,23 @@ function isEnemy(sim: WebMcpSimLike | null | undefined, localTeam: number, team:
     return Boolean(sim.isEnemyTeam(localTeam, team));
   }
   return !isAllyOrOwn(sim, localTeam, team);
+}
+
+/** Same rules as `buildVisibleSnapshot`: cloaked, stealthed and armed sleepers never count as seen. */
+function isEntityVisibleTo(sim: WebMcpSimLike, entity: UnitState | BuildingState, localTeam: number): boolean {
+  if (entity.kind === 'building') {
+    return (
+      !entity.stealthed &&
+      !(entity.type === 'sleeper' && entity.state === 'armed') &&
+      isBuildingFootprintVisible(sim, entity as BuildingState, localTeam)
+    );
+  }
+  return !entity.cloaked && !entity.stealthed && isWorldPositionVisible(sim, entity.x, entity.z, localTeam);
+}
+
+/** One answer for unknown, destroyed and fogged ids, so a client cannot probe which ids exist. */
+function notVisibleError(what: string, id: unknown): string {
+  return `${what} ${String(id)} is not visible: unknown, destroyed, or hidden in Fog of War`;
 }
 
 function isUnitIdle(u: UnitState | null | undefined): boolean {
@@ -923,6 +942,18 @@ function validateSchemaInput(
   for (const [key, propSchema] of Object.entries(props)) {
     const val = inputObj[key];
     if (val === undefined) continue;
+    if (Array.isArray(propSchema.type)) {
+      const types = propSchema.type;
+      const matches = types.some(
+        (t) =>
+          validateSchemaInput({ type: 'object', properties: { [key]: { ...propSchema, type: t } } }, { [key]: val })
+            .valid
+      );
+      if (!matches) {
+        return { valid: false, error: `Parameter "${key}" must be one of types: ${types.join(', ')}`, data: inputObj };
+      }
+      continue;
+    }
     const expectedType = propSchema.type;
 
     if (expectedType === 'string') {
@@ -2660,8 +2691,14 @@ export class WebMcpBridge {
             z: { type: 'number' },
             tx: { type: 'integer' },
             tz: { type: 'integer' },
-            targetId: { type: 'integer' },
-            landmarkId: { type: 'integer' },
+            targetId: {
+              type: ['integer', 'string'],
+              description: 'Entity id (attackTarget, salvage returnCargo building), or a landmark id for capture',
+            },
+            landmarkId: {
+              type: ['string', 'integer'],
+              description: 'Tech Landmark id exactly as get_map_objectives returns it (e.g. "substation_0")',
+            },
             scrapFieldId: { type: 'integer' },
             returnCargo: { type: 'boolean' },
             stance: { type: 'string', enum: ['aggressive', 'guard', 'hold'] },
@@ -2679,8 +2716,8 @@ export class WebMcpBridge {
         z?: number;
         tx?: number;
         tz?: number;
-        targetId?: number;
-        landmarkId?: number;
+        targetId?: number | string;
+        landmarkId?: number | string;
         scrapFieldId?: number;
         returnCargo?: boolean;
         stance?: string;
@@ -2736,15 +2773,9 @@ export class WebMcpBridge {
             const target =
               (sim.units || []).find((u) => u && u.id === input.targetId && u.hp > 0) ||
               (sim.buildings || []).find((b) => b && b.id === input.targetId && b.hp > 0);
-            if (!target) {
-              return { ok: false, error: `Target entity ${input.targetId} not found` };
-            }
-            const visible =
-              target.kind === 'building'
-                ? isBuildingFootprintVisible(sim, target, localTeam)
-                : !target.cloaked && !target.stealthed && isWorldPositionVisible(sim, target.x, target.z, localTeam);
-            if (isEnemy(sim, localTeam, target.team) && !visible) {
-              return { ok: false, error: `Target entity ${input.targetId} is hidden in Fog of War` };
+            // Unknown and fogged ids get the same answer, so ids cannot be probed through the fog.
+            if (!target || (isEnemy(sim, localTeam, target.team) && !isEntityVisibleTo(sim, target, localTeam))) {
+              return { ok: false, error: notVisibleError('Target entity', input.targetId) };
             }
             cmd = 'attackTarget';
             payload = { unitIds: ownIds, targetId: input.targetId };
@@ -2773,11 +2804,8 @@ export class WebMcpBridge {
             }
             if (input.scrapFieldId !== undefined) {
               const sf = (sim.scrapFields || []).find((f) => f && f.id === input.scrapFieldId && (f.amount ?? 0) > 0);
-              if (!sf) {
-                return { ok: false, error: `Scrap field ${input.scrapFieldId} not found or depleted` };
-              }
-              if (!isWorldPositionVisible(sim, sf.x, sf.z, localTeam)) {
-                return { ok: false, error: `Scrap field ${input.scrapFieldId} is hidden in Fog of War` };
+              if (!sf || !isWorldPositionVisible(sim, sf.x, sf.z, localTeam)) {
+                return { ok: false, error: notVisibleError('Scrap field', input.scrapFieldId) };
               }
               cmd = 'salvage';
               payload = { unitIds: ownIds, scrapFieldId: sf.id };
@@ -2805,14 +2833,18 @@ export class WebMcpBridge {
             }
             const landmarks = sim.worldMechanics?.techLandmarks || [];
             const rawLandmarkId = input.landmarkId ?? input.targetId;
-            let lm: { id: number; type?: string; x: number; z: number; owner?: number } | undefined;
+            let lm: { id: number | string; type?: string; x: number; z: number; owner?: number } | undefined;
             if (rawLandmarkId !== undefined) {
-              lm = landmarks.find((l) => l && l.id === rawLandmarkId);
-              if (!lm) {
-                return { ok: false, error: `Tech Landmark ${rawLandmarkId} not found` };
-              }
-              if (!isAllyOrOwn(sim, localTeam, lm.owner) && !isWorldPositionVisible(sim, lm.x, lm.z, localTeam)) {
-                return { ok: false, error: `Tech Landmark ${rawLandmarkId} is hidden in Fog of War` };
+              // Exact match first; then the same id written as the other JSON type ("3" for 3). The payload
+              // always carries `lm.id` itself, because the sim compares landmark ids with ===.
+              lm =
+                landmarks.find((l) => l && l.id === rawLandmarkId) ||
+                landmarks.find((l) => l && String(l.id) === String(rawLandmarkId));
+              if (
+                !lm ||
+                (!isAllyOrOwn(sim, localTeam, lm.owner) && !isWorldPositionVisible(sim, lm.x, lm.z, localTeam))
+              ) {
+                return { ok: false, error: notVisibleError('Tech Landmark', rawLandmarkId) };
               }
             } else if (Number.isFinite(input.x) && Number.isFinite(input.z)) {
               const tx = Number(input.x);
@@ -2984,19 +3016,8 @@ export class WebMcpBridge {
           const entity =
             (sim.units || []).find((u) => u && u.id === input.entityId && u.hp > 0) ||
             (sim.buildings || []).find((b) => b && b.id === input.entityId && b.hp > 0);
-          if (!entity) {
-            return { ok: false, error: `Entity ${input.entityId} not found` };
-          }
-          if (isEnemy(sim, localTeam, entity.team)) {
-            const visible =
-              entity.kind === 'building'
-                ? !entity.stealthed &&
-                  !(entity.type === 'sleeper' && entity.state === 'armed') &&
-                  isBuildingFootprintVisible(sim, entity, localTeam)
-                : !entity.cloaked && !entity.stealthed && isWorldPositionVisible(sim, entity.x, entity.z, localTeam);
-            if (!visible) {
-              return { ok: false, error: `Entity ${input.entityId} is hidden in Fog of War` };
-            }
+          if (!entity || (isEnemy(sim, localTeam, entity.team) && !isEntityVisibleTo(sim, entity, localTeam))) {
+            return { ok: false, error: notVisibleError('Entity', input.entityId) };
           }
           targetX = entity.x;
           targetZ = entity.z;

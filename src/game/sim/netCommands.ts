@@ -376,8 +376,9 @@ export const netCommandsMethods = {
 
       case 'captureLandmark': {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
-        if (ids.length === 0 || !this.worldMechanics) return false;
-        const lm = this.worldMechanics.techLandmarks?.find((l) => l && (p.landmarkId == null || l.id === p.landmarkId));
+        // A capture names its landmark; without an id it used to take the first landmark on the map.
+        if (ids.length === 0 || !this.worldMechanics || p.landmarkId == null) return false;
+        const lm = this.worldMechanics.techLandmarks?.find((l) => l && l.id === p.landmarkId);
         if (!lm) return false;
         for (let i = 0; i < ids.length; i++) {
           const u = this.units.find((item) => item.id === ids[i]);
