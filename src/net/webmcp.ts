@@ -27,7 +27,20 @@ import { getSceneKitLore } from '../game/mapObjects.js';
 import { getSceneKitById } from '../game/map/sceneKits/index.js';
 import { ROAD_LINK_CLASSES } from '../game/map/worldGraph.js';
 import { bridgeDisplayName, crossingDisplayName } from '../game/map/wayfindingSigns.js';
-import { getRememberedBridge, getRememberedChoke } from '../game/fogMemory.js';
+import {
+  getRememberedBridge,
+  getRememberedChoke,
+  getRememberedCryoLeak,
+  getRememberedGeoVent,
+  getRememberedTransformer,
+} from '../game/fogMemory.js';
+import {
+  isEnemySleeperHiddenToViewer,
+  isEnemyUnitConcealedToViewer,
+  type VisibilityBuildingLike,
+  type VisibilitySimLike,
+  type VisibilityUnitLike,
+} from '../game/visibilityHelpers.js';
 import { auditMap } from '../game/map/mapAudit.js';
 import { TILE_SIZE, MAP_SIZE } from '../engine/math.js';
 import { CAMERA_DEFAULTS } from '../engine/camera.js';
@@ -764,14 +777,17 @@ function isEnemy(sim: WebMcpSimLike | null | undefined, localTeam: number, team:
 
 /** Same rules as `buildVisibleSnapshot`: cloaked, stealthed and armed sleepers never count as seen. */
 function isEntityVisibleTo(sim: WebMcpSimLike, entity: UnitState | BuildingState, localTeam: number): boolean {
+  const visSim = sim as unknown as VisibilitySimLike;
   if (entity.kind === 'building') {
     return (
-      !entity.stealthed &&
-      !(entity.type === 'sleeper' && entity.state === 'armed') &&
+      !isEnemySleeperHiddenToViewer(entity as unknown as VisibilityBuildingLike, visSim, localTeam, false) &&
       isBuildingFootprintVisible(sim, entity as BuildingState, localTeam)
     );
   }
-  return !entity.cloaked && !entity.stealthed && isWorldPositionVisible(sim, entity.x, entity.z, localTeam);
+  return (
+    !isEnemyUnitConcealedToViewer(entity as unknown as VisibilityUnitLike, visSim, localTeam, false) &&
+    isWorldPositionVisible(sim, entity.x, entity.z, localTeam)
+  );
 }
 
 /** One answer for unknown, destroyed and fogged ids, so a client cannot tell which ids exist. */
@@ -834,7 +850,16 @@ export function buildVisibleSnapshot(
         hasRelicId: u.hasRelicId ?? null,
       });
     } else if (isEnemy(sim, localTeam, u.team)) {
-      if (u.cloaked || u.stealthed) continue;
+      if (
+        isEnemyUnitConcealedToViewer(
+          u as unknown as VisibilityUnitLike,
+          sim as unknown as VisibilitySimLike,
+          localTeam,
+          false
+        )
+      ) {
+        continue;
+      }
       if (!isWorldPositionVisible(sim, u.x, u.z, localTeam)) continue;
       visibleUnitIds.add(u.id);
       visibleEnemyUnits.push({
@@ -874,7 +899,16 @@ export function buildVisibleSnapshot(
         rallyPoint: b.rallyPoint ? { x: round1(b.rallyPoint.x), z: round1(b.rallyPoint.z) } : null,
       });
     } else if (isEnemy(sim, localTeam, b.team)) {
-      if (b.stealthed || (b.type === 'sleeper' && b.state === 'armed')) continue;
+      if (
+        isEnemySleeperHiddenToViewer(
+          b as unknown as VisibilityBuildingLike,
+          sim as unknown as VisibilitySimLike,
+          localTeam,
+          false
+        )
+      ) {
+        continue;
+      }
       if (!isBuildingFootprintVisible(sim, b, localTeam)) continue;
       visibleEnemyBuildings.push({
         id: b.id,
@@ -1037,14 +1071,18 @@ export function buildVisibleSnapshot(
   }
 
   const visibleSacredResonators: VisibleSnapshot['visibleObjectives']['sacredResonators'] = [];
-  for (const sr of sim.worldMechanics?.sacredResonators || sim.worldMechanics?.resonators || []) {
+  const sacredList =
+    sim.worldMechanics?.sacredSites || sim.worldMechanics?.sacredResonators || sim.worldMechanics?.resonators || [];
+  for (const rawSr of sacredList) {
+    const sr = rawSr as { id?: number | string; x: number; z: number; owner?: number };
     if (!sr) continue;
-    if (!isAllyOrOwn(sim, localTeam, sr.owner) && !isWorldPositionVisible(sim, sr.x, sr.z, localTeam)) continue;
+    const srOwner = sr.owner ?? -1;
+    if (!isAllyOrOwn(sim, localTeam, srOwner) && !isWorldPositionVisible(sim, sr.x, sr.z, localTeam)) continue;
     visibleSacredResonators.push({
-      id: sr.id,
+      id: Number(sr.id ?? 0),
       x: round1(sr.x),
       z: round1(sr.z),
-      owner: sr.owner ?? -1,
+      owner: srOwner,
     });
   }
 
@@ -2222,6 +2260,7 @@ export class WebMcpBridge {
           };
         });
 
+        const fog = getFogForTeam(sim, localTeam);
         const liveBridges = Array.isArray(sim.worldMechanics?.bridges) ? sim.worldMechanics.bridges : [];
         const mapBridges = Array.isArray(map.bridges) ? map.bridges : [];
         const bridgeList = liveBridges.length > 0 ? liveBridges : mapBridges;
@@ -2230,12 +2269,20 @@ export class WebMcpBridge {
           const x = toWorldCoord(b.tx, b.x ?? b.wx);
           const z = toWorldCoord(b.tz, b.z ?? b.wz);
           const explored = isWorldExplored(x, z);
-          const rawState = b.state ?? ((b.hp as number | undefined) === 0 ? 'destroyed' : 'intact');
+          const memBr = explored
+            ? getRememberedBridge(
+                sim,
+                b as Parameters<typeof getRememberedBridge>[1],
+                localTeam,
+                !fog,
+                fog ?? undefined
+              )
+            : null;
           return {
             id: b.id ?? `bridge_${idx}`,
             name:
               bridgeDisplayName(map.worldGraph, String(b.id ?? `bridge_${idx}`)) ?? b.name ?? b.label ?? 'Highway Span',
-            state: explored ? rawState : 'unknown',
+            state: memBr ? memBr.state : 'unknown',
             x,
             z,
             x1:
@@ -2458,7 +2505,41 @@ export class WebMcpBridge {
               const z = toWorldCoord(rec.tz, rec.z ?? rec.wz);
               const explored = isWorldExplored(x, z);
               if (!explored) return null;
-              const isActive = rec.active !== false && rec.triggered !== true && rec.collapsed !== true;
+              let isActive = rec.active !== false;
+              if (kind === 'geo_vent') {
+                isActive = !getRememberedGeoVent(
+                  sim,
+                  rec as Parameters<typeof getRememberedGeoVent>[1],
+                  localTeam,
+                  !fog,
+                  fog ?? undefined
+                ).suppressed;
+              } else if (kind === 'cryo_leak') {
+                isActive = !getRememberedCryoLeak(
+                  sim,
+                  rec as Parameters<typeof getRememberedCryoLeak>[1],
+                  localTeam,
+                  !fog,
+                  fog ?? undefined
+                ).sealed;
+              } else if (kind === 'transformer') {
+                isActive = !getRememberedTransformer(
+                  sim,
+                  rec as Parameters<typeof getRememberedTransformer>[1],
+                  localTeam,
+                  !fog,
+                  fog ?? undefined
+                ).destroyed;
+              } else if (kind === 'choke') {
+                const chState = getRememberedChoke(
+                  sim,
+                  rec as Parameters<typeof getRememberedChoke>[1],
+                  localTeam,
+                  !fog,
+                  fog ?? undefined
+                ).state;
+                isActive = rec.active !== false && chState !== 'collapsed' && chState !== 'cleared';
+              }
               return {
                 id: rec.id ?? `${kind}_${idx}`,
                 kind,
@@ -2479,7 +2560,10 @@ export class WebMcpBridge {
             hz.transformers ?? hz.streetTransformers ?? map.streetTransformers,
             'transformer'
           ),
-          collapsibleChokes: normalizeHazards(hz.collapsibleChokes ?? map.collapsibleChokes, 'choke'),
+          collapsibleChokes: normalizeHazards(
+            sim.worldMechanics?.collapsibleChokes ?? hz.collapsibleChokes ?? map.collapsibleChokes,
+            'choke'
+          ),
         };
 
         // Bounded output: an optional section filter and a cap per list, with what was cut.

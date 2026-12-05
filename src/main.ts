@@ -17,6 +17,7 @@ import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { WakeLockManager } from './engine/wakeLock.js';
 import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
+import { shouldPlayHudStrategySfx, shouldPlaySimStrategyAudio } from './game/visibilityHelpers.js';
 import { AmbienceAudioEngine } from './engine/ambienceAudio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
@@ -4854,19 +4855,19 @@ async function main(): Promise<void> {
     onLensChange: (lens: string) => minimap?.setLens?.(lens),
     onTradeMarket: (action: string, amount: number) => {
       if (!sim || replayManager.playback) return;
-      if (runPlayerCommand('tradeMarket', { action, amount })) {
+      if (runPlayerCommand('tradeMarket', { action, amount }) && shouldPlayHudStrategySfx(Boolean(sim.isNetClient))) {
         audio.playExpansionSfx?.('market_trade', { faction: sim.teams?.[getLocalTeam()]?.faction });
       }
     },
     onActivateDirective: (edictId: string) => {
       if (!sim || replayManager.playback) return;
-      if (runPlayerCommand('setDirective', { edictId })) {
+      if (runPlayerCommand('setDirective', { edictId }) && shouldPlayHudStrategySfx(Boolean(sim.isNetClient))) {
         audio.playExpansionSfx?.('edict_activate', { faction: sim.teams?.[getLocalTeam()]?.faction });
       }
     },
     onChooseDoctrine: (doctrineId: string) => {
       if (!sim || replayManager.playback) return;
-      if (runPlayerCommand('chooseDoctrine', { doctrineId })) {
+      if (runPlayerCommand('chooseDoctrine', { doctrineId }) && shouldPlayHudStrategySfx(Boolean(sim.isNetClient))) {
         audio.playExpansionSfx?.('edict_activate', { faction: sim.teams?.[getLocalTeam()]?.faction });
       }
     },
@@ -4886,7 +4887,7 @@ async function main(): Promise<void> {
       if (!sim || replayManager.playback) return;
       const list = Array.isArray(ids) ? ids : [ids];
       for (const buildingId of list) {
-        if (runPlayerCommand('springSleeper', { buildingId })) {
+        if (runPlayerCommand('springSleeper', { buildingId }) && shouldPlayHudStrategySfx(Boolean(sim.isNetClient))) {
           const b = sim.buildings.find((item) => item && item.id === buildingId);
           audio.playExpansionSfx?.('sleeper_spring', {
             wx: b?.x,
@@ -4898,14 +4899,14 @@ async function main(): Promise<void> {
     },
     onTriggerLockdown: (buildingId: number) => {
       if (!sim || replayManager.playback) return;
-      if (runPlayerCommand('triggerLockdown', { buildingId })) {
+      if (runPlayerCommand('triggerLockdown', { buildingId }) && shouldPlayHudStrategySfx(Boolean(sim.isNetClient))) {
         const b = sim.buildings.find((item) => item && item.id === buildingId);
         audio.playExpansionSfx?.('aegis_shield', { wx: b?.x, wz: b?.z, faction: sim.teams?.[getLocalTeam()]?.faction });
       }
     },
     onAdvanceWonder: (buildingId: number) => {
       if (!sim || replayManager.playback) return;
-      if (runPlayerCommand('advanceWonder', { buildingId })) {
+      if (runPlayerCommand('advanceWonder', { buildingId }) && shouldPlayHudStrategySfx(Boolean(sim.isNetClient))) {
         const b = sim.buildings.find((item) => item && item.id === buildingId);
         audio.playExpansionSfx?.('wonder_stage', { wx: b?.x, wz: b?.z, faction: sim.teams?.[getLocalTeam()]?.faction });
       }
@@ -5799,17 +5800,29 @@ async function main(): Promise<void> {
             }
             break;
           case 'sleeper_spring':
+          case 'sleeper_sprung':
           case 'aegis_shield':
-          case 'geotap_vent':
-          case 'cryo_hiss':
           case 'market_trade':
           case 'edict_activate':
           case 'wonder_stage':
-          case 'tow_hook':
-            audio.playExpansionSfx?.(ev.kind, { wx, wz, faction: fac });
+          case 'tow_hook': {
+            const stratOk = shouldPlaySimStrategyAudio(ev.kind, {
+              evTeam: evTeamIdx,
+              localTeam,
+              ignoreFog: cueIgnoreFog,
+              wx,
+              wz,
+              isPosVisible: cueVisible,
+              isAllyTeam: (a, b) => Boolean(sim?.isAllyTeam?.(a, b)),
+            });
+            if (!stratOk) break;
+            const sfxName = ev.kind === 'sleeper_sprung' ? 'sleeper_spring' : ev.kind;
+            audio.playExpansionSfx?.(sfxName, { wx, wz, faction: fac });
             break;
-          case 'sleeper_sprung':
-            audio.playExpansionSfx?.('sleeper_spring', { wx, wz, faction: fac });
+          }
+          case 'geotap_vent':
+          case 'cryo_hiss':
+            audio.playExpansionSfx?.(ev.kind, { wx, wz, faction: fac });
             break;
           case 'geovent_eruption':
             audio.playExpansionSfx?.('geotap_vent', { wx, wz, faction: fac });
@@ -5827,19 +5840,53 @@ async function main(): Promise<void> {
             audio.playExpansionSfx?.('market_trade', { wx, wz, faction: fac });
             break;
           case 'directive_activated':
-          case 'doctrine_chosen':
+          case 'doctrine_chosen': {
+            const stratOk = shouldPlaySimStrategyAudio(ev.kind, {
+              evTeam: evTeamIdx,
+              localTeam,
+              ignoreFog: cueIgnoreFog,
+              wx,
+              wz,
+              isPosVisible: cueVisible,
+              isAllyTeam: (a, b) => Boolean(sim?.isAllyTeam?.(a, b)),
+            });
+            if (!stratOk) break;
             audio.playExpansionSfx?.('edict_activate', { wx, wz, faction: fac });
             break;
-          case 'building_lockdown':
+          }
+          case 'building_lockdown': {
+            const stratOk = shouldPlaySimStrategyAudio(ev.kind, {
+              evTeam: evTeamIdx,
+              localTeam,
+              ignoreFog: cueIgnoreFog,
+              wx,
+              wz,
+              isPosVisible: cueVisible,
+              isAllyTeam: (a, b) => Boolean(sim?.isAllyTeam?.(a, b)),
+            });
+            if (!stratOk) break;
             audio.playExpansionSfx?.('aegis_shield', { wx, wz, faction: fac });
             break;
+          }
           case 'transformer_emp':
             audio.playEmpShockwave?.(true, wx, wz, fac);
             music.notifyCombat(2.2, true);
             break;
-          case 'factory_sabotaged':
+          case 'factory_sabotaged': {
+            const stratOk = shouldPlaySimStrategyAudio(ev.kind, {
+              evTeam: evTeamIdx,
+              victimTeam: typeof ev.victimTeam === 'number' ? ev.victimTeam : null,
+              localTeam,
+              ignoreFog: cueIgnoreFog,
+              wx,
+              wz,
+              isPosVisible: cueVisible,
+              isAllyTeam: (a, b) => Boolean(sim?.isAllyTeam?.(a, b)),
+            });
+            if (!stratOk) break;
             audio.playAlert?.(fac);
             break;
+          }
           case 'diplomacy_changed':
             audio.playAlert?.(fac);
             triggerAiBanter(fac, 'setDiplomacy', {

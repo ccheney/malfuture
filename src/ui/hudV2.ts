@@ -18,6 +18,19 @@ import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type Keybind
 import { DIRECTIVES, isDiplomacyAvailable } from '../game/strategySystem.js';
 import { BUILDINGS, getDefName, getDefShort, getDirectiveText } from '../game/config.js';
 import {
+  getRememberedCache,
+  getRememberedSalvageNode,
+  getRememberedVault,
+  getRememberedWaystation,
+} from '../game/fogMemory.js';
+import {
+  isEnemySleeperHiddenToViewer,
+  isEnemyUnitConcealedToViewer,
+  type VisibilityBuildingLike,
+  type VisibilitySimLike,
+  type VisibilityUnitLike,
+} from '../game/visibilityHelpers.js';
+import {
   attachFallbackTooltip,
   closePopover,
   installAnchoredContainerQueries,
@@ -322,6 +335,7 @@ export function renderMinimapLensOverlay(
   const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
   const effectiveIgnore = ignoreFog || playerTeam < 0;
   const fog = effectiveIgnore ? null : _getFogArray(sim, playerTeam);
+  const visSim = sim as unknown as VisibilitySimLike;
   const scaleX = W / WORLD_SIZE;
   const scaleY = H / WORLD_SIZE;
 
@@ -409,7 +423,8 @@ export function renderMinimapLensOverlay(
       if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
       const px = pos.wx * scaleX;
       const py = pos.wz * scaleY;
-      const owner = node.owner ?? node.team ?? -1;
+      const memSn = getRememberedSalvageNode(sim, node, playerTeam, effectiveIgnore, fog);
+      const owner = memSn.owner;
       ctx.strokeStyle = owner === playerTeam ? '#9eff38' : '#f5b93b';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -423,7 +438,8 @@ export function renderMinimapLensOverlay(
       if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
       const px = pos.wx * scaleX;
       const py = pos.wz * scaleY;
-      const owner = node.owner ?? node.team ?? -1;
+      const memWs = getRememberedWaystation(sim, node, playerTeam, effectiveIgnore, fog);
+      const owner = memWs.owner;
       ctx.strokeStyle = owner === playerTeam ? '#9eff38' : '#f5b93b';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -434,9 +450,11 @@ export function renderMinimapLensOverlay(
     // Supply Caches & Guarded Vaults
     const cacheSys = sim.caches || sim.cacheVaults || sim.cacheVaultSystem || null;
     for (const c of cacheSys?.caches || cacheSys?.items || []) {
-      if (!c || c.collected || c.pickedUp) continue;
+      if (!c) continue;
       const pos = _entityPos(c);
       if (!pos || (!c.exposed && !_isTileExplored(fog, pos.wx, pos.wz))) continue;
+      const memC = getRememberedCache(sim, c, playerTeam, effectiveIgnore || Boolean(c.exposed), fog);
+      if (memC.collected) continue;
       const px = pos.wx * scaleX;
       const py = pos.wz * scaleY;
       ctx.strokeStyle = '#a8ff4a';
@@ -444,9 +462,11 @@ export function renderMinimapLensOverlay(
       ctx.strokeRect(px - 3.5, py - 3.5, 7, 7);
     }
     for (const v of cacheSys?.vaults || sim.map?.vaultSpawns || []) {
-      if (!v || v.cracked || v.opened || v.looted) continue;
+      if (!v) continue;
       const pos = _entityPos(v);
       if (!pos || (!v.exposed && !_isTileExplored(fog, pos.wx, pos.wz))) continue;
+      const memV = getRememberedVault(sim, v, playerTeam, effectiveIgnore || Boolean(v.exposed), fog);
+      if (memV.cracked || memV.opened) continue;
       const px = pos.wx * scaleX;
       const py = pos.wz * scaleY;
       ctx.strokeStyle = '#ff9f43';
@@ -473,7 +493,13 @@ export function renderMinimapLensOverlay(
       if (!u || u.dead || u.hp <= 0 || u.type !== 'harvester') continue;
       const pos = _entityPos(u);
       if (!pos) continue;
-      if (!_isFriendlyTeam(sim, playerTeam, u.team) && !_isTileVisible(fog, pos.wx, pos.wz)) continue;
+      if (
+        !_isFriendlyTeam(sim, playerTeam, u.team) &&
+        (!_isTileVisible(fog, pos.wx, pos.wz) ||
+          isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, playerTeam, effectiveIgnore))
+      ) {
+        continue;
+      }
       const px = pos.wx * scaleX;
       const py = pos.wz * scaleY;
       ctx.strokeStyle = '#f5c438';
@@ -515,7 +541,13 @@ export function renderMinimapLensOverlay(
       if (!u || u.dead || u.hp <= 0) continue;
       if (_isFriendlyTeam(sim, playerTeam, u.team)) continue;
       const pos = _entityPos(u);
-      if (!pos || !_isTileVisible(fog, pos.wx, pos.wz)) continue;
+      if (
+        !pos ||
+        !_isTileVisible(fog, pos.wx, pos.wz) ||
+        isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, playerTeam, effectiveIgnore)
+      ) {
+        continue;
+      }
       const px = pos.wx * scaleX;
       const py = pos.wz * scaleY;
       const isHeavy =
@@ -574,9 +606,10 @@ export function renderMinimapLensOverlay(
       const sTeam = s.team ?? -1;
       const friendly = _isFriendlyTeam(sim, playerTeam, sTeam);
       const visible =
+        effectiveIgnore ||
         friendly ||
-        (typeof sleeperSys?.isVisibleToTeam === 'function' ? sleeperSys.isVisibleToTeam(s, playerTeam) : false) ||
-        Boolean((s.exposedTimer ?? 0) > 0 || s.state === 'sprung' || !s.stealthed);
+        (_isTileVisible(fog, pos.wx, pos.wz) &&
+          !isEnemySleeperHiddenToViewer(s as unknown as VisibilityBuildingLike, visSim, playerTeam, false));
       if (!visible) continue;
       const px = pos.wx * scaleX;
       const py = pos.wz * scaleY;

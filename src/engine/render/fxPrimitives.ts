@@ -10,7 +10,15 @@ import { BUILDINGS } from '../../game/config.js';
 import { getStarlinkPositions } from '../../game/sim/buildingsAndPowers.js';
 import { LAUNCHPAD_STACK } from '../../game/launchpadStack.js';
 import { VERTEX_STRIDE_FLOATS } from '../gl.js';
-import { getRememberedSalvageNode } from '../../game/fogMemory.js';
+import { getRememberedSalvageNode, getRememberedScrapField } from '../../game/fogMemory.js';
+import {
+  isEnemySleeperHiddenToViewer,
+  isEnemyUnitConcealedToViewer,
+  isIonStormActive,
+  type VisibilityBuildingLike,
+  type VisibilitySimLike,
+  type VisibilityUnitLike,
+} from '../../game/visibilityHelpers.js';
 import { emitSiteMarking, siteMarkingFocus } from './siteMarkings.js';
 import type {
   CameraLike,
@@ -381,16 +389,21 @@ export const fxPrimitivesMethods = {
       pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, alertRed, 1.8, glow * 0.85, 3.0, 1);
     };
 
+    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+    const visSim = sim as unknown as VisibilitySimLike | null | undefined;
     const units = sim?.units || [];
     for (let i = 0; i < units.length; i++) {
       const u = units[i] as RenderEntityData | undefined;
       if (!u || u.dead || (u.hp ?? 0) <= 0 || this._isFriendlyTeam(sim, numVal(u.team, 0))) continue;
+      if (isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, this.ignoreFog)) continue;
       emitBlip(u.x ?? 0, u.z ?? 0, false);
     }
     const buildings = sim?.buildings || [];
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i] as RenderEntityData | undefined;
       if (!b || b.dead || (b.hp ?? 0) <= 0 || this._isFriendlyTeam(sim, numVal(b.team, 0))) continue;
+      if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, this.ignoreFog))
+        continue;
       emitBlip(b.x ?? 0, b.z ?? 0, true);
     }
   },
@@ -554,16 +567,21 @@ export const fxPrimitivesMethods = {
       pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, alertRed, 1.8, glow * 0.78, 3.0, 1);
     };
 
+    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+    const visSim = sim as unknown as VisibilitySimLike | null | undefined;
     const units = sim?.units || [];
     for (let i = 0; i < units.length; i++) {
       const u = units[i] as RenderEntityData | undefined;
       if (!u || u.dead || (u.hp ?? 0) <= 0 || this._isFriendlyTeam(sim, numVal(u.team, 0))) continue;
+      if (isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, this.ignoreFog)) continue;
       emitBlip(u.x ?? 0, u.z ?? 0, false);
     }
     const buildings = sim?.buildings || [];
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i] as RenderEntityData | undefined;
       if (!b || b.dead || (b.hp ?? 0) <= 0 || this._isFriendlyTeam(sim, numVal(b.team, 0))) continue;
+      if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, this.ignoreFog))
+        continue;
       emitBlip(b.x ?? 0, b.z ?? 0, true);
     }
   },
@@ -576,7 +594,8 @@ export const fxPrimitivesMethods = {
     time: number
   ): void {
     const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
-    const researchSet = sim?.teams?.[localTeam]?.research as Set<string> | undefined;
+    const satTeam = sat.team ?? localTeam;
+    const researchSet = sim?.teams?.[satTeam]?.research as Set<string> | undefined;
     const hasOptics = Boolean(researchSet?.has?.('upg_sat_optics'));
     const sr = (hasOptics ? 30 : sat.radiusTiles || 22) * TILE_SIZE * 0.48;
     const hw = sr * 1.12;
@@ -1108,9 +1127,7 @@ export const fxPrimitivesMethods = {
         const r = rockets[i];
         if (!r) continue;
         const rTeam = numVal(r.team ?? sat.team, 0);
-        const rtx = Math.floor(r.x / TILE_SIZE);
-        const rtz = Math.floor(r.z / TILE_SIZE);
-        if (!this._isFriendlyTeam(sim, rTeam) && !this._isBuildingExplored(sim, rtx - 1, rtz - 1, 2, 2)) continue;
+        if (!this.ignoreFog && !this._isFriendlyTeam(sim, rTeam) && !this._isWorldVisible(sim, r.x, r.z)) continue;
 
         if (r.booster) {
           drawStagePlume(r.booster, i * 2, 4.8);
@@ -1219,6 +1236,8 @@ export const fxPrimitivesMethods = {
       for (let i = 0; i < burnups.length; i++) {
         const bs = burnups[i];
         if (!bs) continue;
+        const bsTeam = numVal(bs.team ?? sat.team, 0);
+        if (!this.ignoreFog && !this._isFriendlyTeam(sim, bsTeam) && !this._isWorldVisible(sim, bs.x, bs.z)) continue;
         const rawAge = numVal(bs.age, 0);
         if (rawAge < 0) continue;
         const duration = Math.max(0.5, numVal(bs.duration, 4.6));
@@ -1696,14 +1715,16 @@ export const fxPrimitivesMethods = {
     const scrapList = sim?.scrapFields || [];
     for (let i = 0; i < scrapList.length; i++) {
       const sf = scrapList[i];
-      if (!sf || (sf.amount ?? 0) <= 0) continue;
+      if (!sf) continue;
       const sx = sf.x ?? ((sf.tx ?? 0) + 0.5) * TILE_SIZE;
       const sz = sf.z ?? ((sf.tz ?? 0) + 0.5) * TILE_SIZE;
       const tx = sf.tx ?? Math.floor(sx / TILE_SIZE);
       const tz = sf.tz ?? Math.floor(sz / TILE_SIZE);
       if (!this._isBuildingExplored(sim, tx, tz, 1, 1)) continue;
+      const memSf = getRememberedScrapField(sim, sf, relayTeam, this.ignoreFog);
+      if (memSf.depleted || memSf.amount <= 0) continue;
       const sy = (sf.y ?? this.sampleTerrainHeight(sx, sz)) + 0.06;
-      const frac = clamp((sf.amount || 0) / Math.max(1, sf.maxAmount || 3200), 0, 1);
+      const frac = clamp(memSf.amount / Math.max(1, sf.maxAmount || 3200), 0, 1);
       const r = 1.95 * (0.45 + 0.55 * frac);
       pushAlignedGroundQuad(this, sx, sy, sz, r, r, PALETTE.fx.explosionCore, 0.65, 0.42, 14.0, 1, 0.0, frac);
     }
@@ -1729,6 +1750,7 @@ export const fxPrimitivesMethods = {
     }
 
     // Active Recon Sweep Tactical Phosphor Radar Discs + Enemy Contact Pings
+    const stormActive = isIonStormActive(sim as unknown as VisibilitySimLike);
     const reconZones = sim?.reconZones || [];
     for (let i = 0; i < reconZones.length; i++) {
       const z = reconZones[i];
@@ -1737,7 +1759,8 @@ export const fxPrimitivesMethods = {
       const zx = z.x ?? z.wx ?? 0;
       const zz = z.z ?? z.wz ?? 0;
       const zy = this.sampleTerrainHeight(zx, zz) + 0.18;
-      const zr = z.radius ?? (z.radiusTiles ?? 13) * TILE_SIZE;
+      const baseZr = z.radius ?? (z.radiusTiles ?? 13) * TILE_SIZE;
+      const zr = stormActive ? baseZr * 0.5 : baseZr;
       const fade = z.life != null && z.life < 1.2 ? clamp(z.life / 1.2, 0.1, 1.0) : 1.0;
       const sweepSpeed = 1.95;
       const sweepPhase = i * 1.7;
@@ -1746,8 +1769,11 @@ export const fxPrimitivesMethods = {
     }
 
     // Orbiting LEO Starlink Constellation Phased-Array SAR Swath + Contact Pings
-    const sat = sim?.orbitalSat;
-    if (sat && sat.active) {
+    const orbitalSats = sim?.orbitalSats || (sim?.orbitalSat ? [sim.orbitalSat] : []);
+    for (let sIdx = 0; sIdx < orbitalSats.length; sIdx++) {
+      const sat = orbitalSats[sIdx];
+      if (!sat || !sat.active) continue;
+      if (!this.ignoreFog && !this._isFriendlyTeam(sim, numVal(sat.team, 0))) continue;
       this._pushOrbitalSatSwath(sim, sat, camera, time);
     }
     this._pushOrbitalLaunchAndBurnupFx(sim, camera, time);

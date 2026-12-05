@@ -28,17 +28,20 @@ export interface RememberedOwnerState {
 export interface RememberedGarrisonState extends RememberedOwnerState {
   occupantsCount: number;
   destroyed: boolean;
+  hp: number;
 }
 
 export interface RememberedBridgeState {
   state: string;
   holoTeam: number;
   hp: number;
+  holoTimer: number;
 }
 
 export interface RememberedChokeState {
   state: string;
   hp: number;
+  debrisHp: number;
   clearTimer: number;
 }
 
@@ -54,6 +57,12 @@ export interface RememberedGeoVentState {
 
 export interface RememberedTransformerState {
   destroyed: boolean;
+  hp: number;
+}
+
+export interface RememberedScrapFieldState {
+  amount: number;
+  depleted: boolean;
 }
 
 export interface RememberedVaultState {
@@ -137,10 +146,14 @@ interface ResolvedGrid {
 
 function resolveGrid(fog: unknown): ResolvedGrid | null {
   if (!fog || typeof fog !== 'object') return null;
-  const f = fog as FogGridLike & ArrayLike<number>;
+  const f = fog as FogGridLike & Partial<ResolvedGrid> & ArrayLike<number>;
   if (f.grid && typeof f.grid.length === 'number' && f.grid.length > 0) {
     const size = typeof f.size === 'number' && f.size > 0 ? f.size : Math.round(Math.sqrt(f.grid.length)) || MAP_SIZE;
     return { data: f.grid, size };
+  }
+  if (f.data && typeof f.data.length === 'number' && f.data.length > 0) {
+    const size = typeof f.size === 'number' && f.size > 0 ? f.size : Math.round(Math.sqrt(f.data.length)) || MAP_SIZE;
+    return { data: f.data, size };
   }
   if (typeof f.length === 'number' && f.length > 0) {
     const size = Math.round(Math.sqrt(f.length)) || MAP_SIZE;
@@ -245,14 +258,18 @@ function readGarrisonLive(g: {
   occupants?: unknown[];
   garrisonCount?: number;
   destroyed?: boolean;
+  hp?: number;
+  maxHp?: number;
   captureTeam?: number;
   captureProgress?: number;
 }): RememberedGarrisonState {
   const occ = Array.isArray(g.occupants) ? g.occupants.length : (g.garrisonCount ?? 0);
+  const destroyed = Boolean(g.destroyed || (typeof g.hp === 'number' && g.hp <= 0));
   return {
     owner: g.owner ?? -1,
     occupantsCount: occ,
-    destroyed: Boolean(g.destroyed),
+    destroyed,
+    hp: destroyed ? 0 : (g.hp ?? g.maxHp ?? 1200),
     captureTeam: g.captureTeam ?? -1,
     captureProgress: g.captureProgress ?? 0,
   };
@@ -268,6 +285,8 @@ export function getRememberedGarrison(
     occupants?: unknown[];
     garrisonCount?: number;
     destroyed?: boolean;
+    hp?: number;
+    maxHp?: number;
     captureTeam?: number;
     captureProgress?: number;
   },
@@ -286,7 +305,14 @@ export function getRememberedGarrison(
   }
   const saved = bucket?.get(key) as RememberedGarrisonState | undefined;
   if (saved) return saved;
-  return { owner: -1, occupantsCount: 0, destroyed: false, captureTeam: -1, captureProgress: 0 };
+  return {
+    owner: -1,
+    occupantsCount: 0,
+    destroyed: false,
+    hp: g.maxHp ?? g.hp ?? 1200,
+    captureTeam: -1,
+    captureProgress: 0,
+  };
 }
 
 function readWaystationLive(ws: {
@@ -431,6 +457,7 @@ export function getRememberedBridge(
     span?: ReadonlyArray<{ x: number; z: number }>;
     state?: string;
     holoTeam?: number;
+    holoTimer?: number;
     hp?: number;
     maxHp?: number;
   },
@@ -446,6 +473,7 @@ export function getRememberedBridge(
     state: br.state ?? 'intact',
     holoTeam: br.holoTeam ?? -1,
     hp: br.hp ?? br.maxHp ?? 0,
+    holoTimer: br.holoTimer ?? 0,
   };
   if (vis >= FOG_VISIBLE) {
     bucket?.set(key, live);
@@ -453,7 +481,7 @@ export function getRememberedBridge(
   }
   const saved = bucket?.get(key) as RememberedBridgeState | undefined;
   if (saved) return saved;
-  return { state: 'intact', holoTeam: -1, hp: br.maxHp ?? br.hp ?? 0 };
+  return { state: 'intact', holoTeam: -1, hp: br.maxHp ?? br.hp ?? 0, holoTimer: 0 };
 }
 
 export function getRememberedChoke(
@@ -469,6 +497,8 @@ export function getRememberedChoke(
     state?: string;
     hp?: number;
     maxHp?: number;
+    debrisHp?: number;
+    debrisMaxHp?: number;
     clearTimer?: number;
   },
   team = 0,
@@ -489,6 +519,7 @@ export function getRememberedChoke(
   const live: RememberedChokeState = {
     state: ch.state ?? 'intact',
     hp: ch.hp ?? ch.maxHp ?? 0,
+    debrisHp: ch.debrisHp ?? ch.debrisMaxHp ?? 350,
     clearTimer: ch.clearTimer ?? 0,
   };
   if (vis >= FOG_VISIBLE) {
@@ -497,7 +528,7 @@ export function getRememberedChoke(
   }
   const saved = bucket?.get(key) as RememberedChokeState | undefined;
   if (saved) return saved;
-  return { state: 'intact', hp: ch.maxHp ?? ch.hp ?? 0, clearTimer: 0 };
+  return { state: 'intact', hp: ch.maxHp ?? ch.hp ?? 0, debrisHp: ch.debrisMaxHp ?? 350, clearTimer: 0 };
 }
 
 export function getRememberedCryoLeak(
@@ -563,7 +594,7 @@ export function getRememberedGeoVent(
 
 export function getRememberedTransformer(
   sim: unknown,
-  st: { id?: string | number; x?: number; z?: number; destroyed?: boolean; hp?: number },
+  st: { id?: string | number; x?: number; z?: number; destroyed?: boolean; hp?: number; maxHp?: number },
   team = 0,
   ignoreFog = false,
   fogOverride?: unknown
@@ -572,8 +603,10 @@ export function getRememberedTransformer(
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
   const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, st.x ?? 0, st.z ?? 0);
+  const destroyed = Boolean(st.destroyed || (typeof st.hp === 'number' && st.hp <= 0));
   const live: RememberedTransformerState = {
-    destroyed: Boolean(st.destroyed || (typeof st.hp === 'number' && st.hp <= 0)),
+    destroyed,
+    hp: destroyed ? 0 : (st.hp ?? st.maxHp ?? 220),
   };
   if (vis >= FOG_VISIBLE) {
     bucket?.set(key, live);
@@ -581,7 +614,7 @@ export function getRememberedTransformer(
   }
   const saved = bucket?.get(key) as RememberedTransformerState | undefined;
   if (saved) return saved;
-  return { destroyed: false };
+  return { destroyed: false, hp: st.maxHp ?? st.hp ?? 220 };
 }
 
 export function getRememberedVault(
@@ -664,6 +697,40 @@ export function getRememberedCache(
   return { collected: false, open: false, owner: -1 };
 }
 
+export function getRememberedScrapField(
+  sim: unknown,
+  sf: {
+    id?: string | number;
+    x?: number;
+    z?: number;
+    amount?: number;
+    maxAmount?: number;
+    depleted?: boolean;
+  },
+  team = 0,
+  ignoreFog = false,
+  fogOverride?: unknown
+): RememberedScrapFieldState {
+  const key = entityKey('scrap', sf);
+  const bucket = getBucket(sim, team, true);
+  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, sf.x ?? 0, sf.z ?? 0);
+  const amt = sf.amount ?? sf.maxAmount ?? 0;
+  const depleted = Boolean(sf.depleted || amt <= 0);
+  const live: RememberedScrapFieldState = {
+    amount: depleted ? 0 : amt,
+    depleted,
+  };
+  if (vis >= FOG_VISIBLE) {
+    bucket?.set(key, live);
+    return live;
+  }
+  const saved = bucket?.get(key) as RememberedScrapFieldState | undefined;
+  if (saved) return saved;
+  const initialAmt = sf.maxAmount ?? amt;
+  return { amount: initialAmt, depleted: initialAmt <= 0 };
+}
+
 /**
  * Snapshots all currently visible rule objects & world mechanics for `team`
  * so subsequent out-of-sight state changes remain masked under Fog of War.
@@ -680,6 +747,7 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
       collapsibleChokes?: Array<Parameters<typeof getRememberedChoke>[1]>;
     };
     salvageNodes?: Array<Parameters<typeof getRememberedSalvageNode>[1]>;
+    scrapFields?: Array<Parameters<typeof getRememberedScrapField>[1]>;
     hazards?: {
       cryoLeaks?: Array<Parameters<typeof getRememberedCryoLeak>[1]>;
       geoVents?: Array<Parameters<typeof getRememberedGeoVent>[1]>;
@@ -795,6 +863,14 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
     const c = caches[i];
     if (c && tileFogAt(grid, c.x ?? 0, c.z ?? 0) >= FOG_VISIBLE) {
       getRememberedCache(sim, c, team, false, grid);
+    }
+  }
+
+  const scraps = s.scrapFields || [];
+  for (let i = 0; i < scraps.length; i++) {
+    const sf = scraps[i];
+    if (sf && tileFogAt(grid, sf.x ?? 0, sf.z ?? 0) >= FOG_VISIBLE) {
+      getRememberedScrapField(sim, sf, team, false, grid);
     }
   }
 }

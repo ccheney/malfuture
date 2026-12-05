@@ -19,8 +19,16 @@ import {
 } from '../engine/math.js';
 import { CAMERA_DEFAULTS } from '../engine/camera.js';
 import { BUILDINGS, UNITS, getDefName } from './config.js';
+import { getRememberedBridge, getRememberedGarrison, getRememberedTechLandmark } from './fogMemory.js';
 import { pickMapObjectAtScreen } from './mapObjects.js';
 import type { BuildingDef, BuildingState, SimulationLike, UnitDef, UnitState } from './types.js';
+import {
+  isEnemySleeperHiddenToViewer,
+  isEnemyUnitConcealedToViewer,
+  type VisibilityBuildingLike,
+  type VisibilitySimLike,
+  type VisibilityUnitLike,
+} from './visibilityHelpers.js';
 
 /**
  * HUD controls a pointer-locked left click is forwarded to. Anything clickable on the HUD must match it,
@@ -166,7 +174,7 @@ export interface InputBuildingLike extends BuildingState {
 
 export interface InputSimLike extends Omit<
   SimulationLike,
-  'units' | 'buildings' | 'fog' | 'relics' | 'caches' | 'worldMechanics' | 'scrapFields'
+  'units' | 'buildings' | 'fog' | 'getTeamFog' | 'relics' | 'caches' | 'worldMechanics' | 'scrapFields'
 > {
   units?: InputUnitLike[];
   buildings?: InputBuildingLike[];
@@ -176,6 +184,7 @@ export interface InputSimLike extends Omit<
     isWorldExplored?: (wx: number, wz: number) => boolean;
     isExplored?: (tx: number, tz: number) => boolean;
   } | null;
+  getTeamFog?: (teamId?: number) => InputSimLike['fog'];
   relics?: {
     relics?: Array<{
       id: number;
@@ -1110,7 +1119,11 @@ export class InputController {
       }
       if (world && Array.isArray(sim.scrapFields)) {
         const hitField = sim.scrapFields.some(
-          (sf) => sf && (sf.amount ?? 0) > 0 && Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
+          (sf) =>
+            sf &&
+            (sf.amount ?? 0) > 0 &&
+            this._isWorldExplored(sim, sf.x, sf.z) &&
+            Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
         );
         if (hitField) return true;
       }
@@ -2484,7 +2497,9 @@ export class InputController {
       return;
     }
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
-    const prop = world ? sim.pickDestructibleProp(world.wx, world.wz, 2.6) : null;
+    const rawProp = world ? sim.pickDestructibleProp(world.wx, world.wz, 2.6) : null;
+    const prop =
+      rawProp && world && this._isWorldExplored(sim, rawProp.x ?? world.wx, rawProp.z ?? world.wz) ? rawProp : null;
     if (prop) {
       this.uiState.hoverPropId = prop.propId;
       if (this.canvas.style.cursor !== ATTACK_PROP_CURSOR) {
@@ -2513,7 +2528,9 @@ export class InputController {
       const unitIds = this._getSelectedFriendlyUnitIds(sim);
       if (unitIds.length > 0) {
         const combatIds = this._getSelectedCombatUnitIds(sim);
-        const prop = combatIds.length > 0 ? sim.pickDestructibleProp?.(world.wx, world.wz, 2.6) : null;
+        const rawProp = combatIds.length > 0 ? sim.pickDestructibleProp?.(world.wx, world.wz, 2.6) : null;
+        const prop =
+          rawProp && this._isWorldExplored(sim, rawProp.x ?? world.wx, rawProp.z ?? world.wz) ? rawProp : null;
         if (prop) {
           if (!this._dispatch('attackProp', { unitIds: combatIds, propId: prop.propId })) {
             sim.issueAttackProp?.(combatIds, prop.propId);
@@ -2941,12 +2958,16 @@ export class InputController {
       const clickWorld = this.screenToWorld(this.pointerClientX, this.pointerClientY);
       if (clickWorld) {
         const nearWreck = (sim.wreckage || []).find(
-          (w) => w && Math.hypot(w.x - clickWorld.wx, w.z - clickWorld.wz) <= 2.4
+          (w) => w && this._isWorldVisible(sim, w.x, w.z) && Math.hypot(w.x - clickWorld.wx, w.z - clickWorld.wz) <= 2.4
         );
         const nearHulk = nearWreck
           ? null
           : (sim.disasters?.crashedHulks || []).find(
-              (h) => h && !h.scrapped && Math.hypot(h.x - clickWorld.wx, h.z - clickWorld.wz) <= 3.0
+              (h) =>
+                h &&
+                !h.scrapped &&
+                this._isWorldExplored(sim, h.x, h.z) &&
+                Math.hypot(h.x - clickWorld.wx, h.z - clickWorld.wz) <= 3.0
             );
         const towObj = nearWreck || nearHulk;
         if (towObj) {
@@ -3094,6 +3115,7 @@ export class InputController {
           r.carrierId === null &&
           r.socketBuildingId === null &&
           r.cooldown <= 0 &&
+          (r.exposed || this._isWorldExplored(sim, r.x, r.z)) &&
           Math.hypot(r.x - world.wx, r.z - world.wz) <= 2.8
       );
       if (groundRelic) {
@@ -3113,10 +3135,15 @@ export class InputController {
 
     if (sim.worldMechanics) {
       const garr = sim.worldMechanics.garrisons?.find(
-        (g) => g && !g.destroyed && Math.hypot(g.x - world.wx, g.z - world.wz) <= (g.radius || 2.4) + 0.8
+        (g) =>
+          g &&
+          this._isWorldExplored(sim, g.x, g.z) &&
+          !getRememberedGarrison(sim, g, playerTeam, false).destroyed &&
+          Math.hypot(g.x - world.wx, g.z - world.wz) <= (g.radius || 2.4) + 0.8
       );
       if (garr) {
-        if (garr.owner >= 0 && isEnemy(garr.owner)) {
+        const memG = getRememberedGarrison(sim, garr, playerTeam, false);
+        if (memG.owner >= 0 && isEnemy(memG.owner)) {
           const combatIds = this._getSelectedCombatUnitIds(sim);
           if (combatIds.length > 0) {
             if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: `garrison:${garr.id}`, queue })) {
@@ -3143,7 +3170,8 @@ export class InputController {
         const brokenBridge = sim.worldMechanics.bridges?.find(
           (b) =>
             b &&
-            b.state === 'destroyed' &&
+            this._isWorldExplored(sim, b.x, b.z) &&
+            getRememberedBridge(sim, b, playerTeam, false).state === 'destroyed' &&
             (Math.hypot((b.kioskX ?? b.x) - world.wx, (b.kioskZ ?? b.z) - world.wz) <= 3.2 ||
               Math.hypot(b.x - world.wx, b.z - world.wz) <= 3.2)
         );
@@ -3156,7 +3184,11 @@ export class InputController {
           return;
         }
         const landmark = sim.worldMechanics.techLandmarks?.find(
-          (lm) => lm && lm.owner !== playerTeam && Math.hypot(lm.x - world.wx, lm.z - world.wz) <= 3.4
+          (lm) =>
+            lm &&
+            this._isWorldExplored(sim, lm.x, lm.z) &&
+            getRememberedTechLandmark(sim, lm, playerTeam, false).owner !== playerTeam &&
+            Math.hypot(lm.x - world.wx, lm.z - world.wz) <= 3.4
         );
         if (landmark) {
           if (!this._dispatch('captureLandmark', { unitIds: engIds, landmarkId: landmark.id })) {
@@ -3171,7 +3203,7 @@ export class InputController {
 
     if (sim.caches?.neutralEntities) {
       const nt = sim.caches.getNearestNeutralTarget?.(world.wx, world.wz, 2.8);
-      if (nt) {
+      if (nt && this._isWorldVisible(sim, nt.x, nt.z)) {
         const combatIds = this._getSelectedCombatUnitIds(sim);
         if (combatIds.length > 0) {
           if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: `neutral:${nt.id}`, queue })) {
@@ -3213,7 +3245,11 @@ export class InputController {
       .map((u) => u.id);
     if (salvagerIds.length > 0 && Array.isArray(sim.scrapFields)) {
       const scrapField = sim.scrapFields.find(
-        (sf) => sf && (sf.amount ?? 0) > 0 && Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
+        (sf) =>
+          sf &&
+          (sf.amount ?? 0) > 0 &&
+          this._isWorldExplored(sim, sf.x, sf.z) &&
+          Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
       );
       if (scrapField) {
         if (
@@ -3250,7 +3286,8 @@ export class InputController {
     // 3b. Force-fire demolish intact destructible city building (direct Right-Click or Ctrl+Right-Click with combat units)
     const combatIds = this._getSelectedCombatUnitIds(sim);
     if (combatIds.length > 0 && typeof sim.pickDestructibleProp === 'function') {
-      const prop = sim.pickDestructibleProp(world.wx, world.wz, 2.6);
+      const rawProp = sim.pickDestructibleProp(world.wx, world.wz, 2.6);
+      const prop = rawProp && this._isWorldExplored(sim, rawProp.x ?? world.wx, rawProp.z ?? world.wz) ? rawProp : null;
       if (prop) {
         if (!this._dispatch('attackProp', { unitIds: combatIds, propId: prop.propId })) {
           sim.issueAttackProp?.(combatIds, prop.propId);
@@ -3271,6 +3308,30 @@ export class InputController {
     this._playAudioOrClick('playOrder', attackMove ? 'attack' : 'move', this._getLocalFaction(sim));
   }
 
+  _isWorldExplored(sim: InputSimLike, wx: number, wz: number): boolean {
+    const localTeam = this._getLocalTeam(sim);
+    if (localTeam < 0) return true;
+    const fog = sim.getTeamFog?.(localTeam) ?? sim.fog;
+    if (!fog) return true;
+    if (typeof fog.isWorldExplored === 'function') return fog.isWorldExplored(wx, wz);
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    if (typeof fog.isExplored === 'function') return fog.isExplored(tx, tz);
+    if (fog.grid) return (fog.grid[tz * MAP_SIZE + tx] ?? 0) >= 1;
+    return true;
+  }
+
+  _isWorldVisible(sim: InputSimLike, wx: number, wz: number): boolean {
+    const localTeam = this._getLocalTeam(sim);
+    if (localTeam < 0) return true;
+    const fog = sim.getTeamFog?.(localTeam) ?? sim.fog;
+    if (!fog) return true;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    if (fog.grid) return (fog.grid[tz * MAP_SIZE + tx] ?? 0) >= 2;
+    return this._isWorldExplored(sim, wx, wz);
+  }
+
   _findCrystalNearWorld(sim: InputSimLike, wx: number, wz: number): { tx: number; tz: number } | null {
     const amt = sim.crystalSim?.amount || sim.crystals?.amount || sim.crystalAmount;
     if (!amt) return null;
@@ -3283,6 +3344,7 @@ export class InputController {
         const tx = baseTx + dx;
         const tz = baseTz + dz;
         if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) continue;
+        if (!this._isWorldExplored(sim, (tx + 0.5) * TILE_SIZE, (tz + 0.5) * TILE_SIZE)) continue;
         if (amt[tz * MAP_SIZE + tx] > 0) {
           const d = Math.hypot((tx + 0.5) * TILE_SIZE - wx, (tz + 0.5) * TILE_SIZE - wz);
           if (d < bestD) {
@@ -3308,25 +3370,21 @@ export class InputController {
     let bestScore = Infinity;
 
     const localTeam = this._getLocalTeam(sim);
+    const visSim = sim as unknown as VisibilitySimLike;
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0) continue;
       if (filterFn && !filterFn(u)) continue;
       const isHostile =
-        typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(localTeam, u.team) : u.team !== localTeam;
-      if (isHostile && sim.fog?.grid) {
-        const tx = clamp(Math.floor((u.x ?? u.wx ?? 0) / TILE_SIZE), 0, MAP_SIZE - 1);
-        const tz = clamp(Math.floor((u.z ?? u.wz ?? 0) / TILE_SIZE), 0, MAP_SIZE - 1);
-        if (sim.fog.grid[tz * MAP_SIZE + tx] < 2) continue;
+        localTeam >= 0 &&
+        (typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(localTeam, u.team) : u.team !== localTeam);
+      const ux = u.x ?? u.wx ?? 0;
+      const uz = u.z ?? u.wz ?? 0;
+      if (isHostile) {
+        if (!this._isWorldVisible(sim, ux, uz)) continue;
+        if (isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, false)) continue;
       }
       const yOff = (UNITS as Record<string, UnitDef>)[u.type]?.flying ? 2.4 : 0.65;
-      const scr = projectToScreen(
-        u.x ?? u.wx ?? 0,
-        (u.y ?? u.wy ?? 0) + yOff,
-        u.z ?? u.wz ?? 0,
-        this.camera.viewProj,
-        w,
-        h
-      );
+      const scr = projectToScreen(ux, (u.y ?? u.wy ?? 0) + yOff, uz, this.camera.viewProj, w, h);
       if (!scr || !scr.visible) continue;
       const hitR = u.type === 'harvester' || u.type === 'siege' || u.type === 'tank' || u.type === 'gunship' ? 24 : 18;
       const dist = Math.hypot(scr.x - sx, scr.y - sy);
@@ -3359,19 +3417,25 @@ export class InputController {
     let bestDist = Infinity;
 
     const localTeam = this._getLocalTeam(sim);
+    const fogObj = localTeam >= 0 ? (sim.getTeamFog?.(localTeam) ?? sim.fog) : null;
+    const visSim = sim as unknown as VisibilitySimLike;
     for (const b of sim.buildings || []) {
       if (!b || b.dead || b.hp <= 0) continue;
       if (filterFn && !filterFn(b)) continue;
       const isHostile =
-        typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(localTeam, b.team) : b.team !== localTeam;
-      if (isHostile && sim.fog) {
+        localTeam >= 0 &&
+        (typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(localTeam, b.team) : b.team !== localTeam);
+      if (isHostile && fogObj) {
         const explored =
-          typeof sim.fog.isFootprintExplored === 'function'
-            ? sim.fog.isFootprintExplored(b.tx, b.tz, b.w ?? 2, b.h ?? 2)
-            : typeof sim.fog.isExplored === 'function'
-              ? sim.fog.isExplored(b.tx, b.tz)
+          typeof fogObj.isFootprintExplored === 'function'
+            ? fogObj.isFootprintExplored(b.tx, b.tz, b.w ?? 2, b.h ?? 2)
+            : typeof fogObj.isExplored === 'function'
+              ? fogObj.isExplored(b.tx, b.tz)
               : true;
         if (!explored) continue;
+      }
+      if (isHostile && isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, false)) {
+        continue;
       }
 
       const bw = (b.w ?? 2) * TILE_SIZE * 0.52;

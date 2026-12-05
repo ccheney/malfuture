@@ -6,6 +6,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS } from '../config.js';
 import { BIOME } from '../mapGen.js';
 import type { SimBuildingState, SimScrapField, SimUnitState, SimWaypoint, Simulation } from '../simulation.js';
+import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 
 export const VALID_STANCES = new Set(['aggressive', 'guard', 'hold']);
@@ -277,6 +278,9 @@ export const commandsMethods = {
       const cand = this.unitById.get(ids[i]);
       const u = cand && cand.hp > 0 && (cand.isEngineer || cand.type === 'engineer') ? cand : undefined;
       if (!u) continue;
+      if (this.isEnemyTeam(u.team, target.team) && isEnemySleeperHiddenToViewer(target, this, u.team, false)) {
+        continue;
+      }
       if (queue && isUnitBusyForQueue(u)) {
         u.waypoints = u.waypoints || [];
         const wp: ExtendedWaypoint = {
@@ -327,6 +331,15 @@ export const commandsMethods = {
       }
       if (!u.weapon) continue;
       if (target.flying && !u.weapon.canHitAir) continue;
+      if (typeof target.team === 'number' && this.isEnemyTeam(u.team, target.team)) {
+        const concealed =
+          target.kind === 'unit'
+            ? isEnemyUnitConcealedToViewer(target, this, u.team, false)
+            : target.kind === 'building'
+              ? isEnemySleeperHiddenToViewer(target, this, u.team, false)
+              : false;
+        if (concealed) continue;
+      }
 
       if (queue && isUnitBusyForQueue(u)) {
         u.waypoints = u.waypoints || [];

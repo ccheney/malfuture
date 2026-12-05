@@ -31,6 +31,14 @@ import {
 } from '../game/fogMemory.js';
 import { getStarlinkPositions } from '../game/sim/buildingsAndPowers.js';
 import { regionStylesForMap, resolveRegionDistrictStyle } from '../game/map/mapThemes.js';
+import {
+  isEnemySleeperHiddenToViewer,
+  isEnemyUnitConcealedToViewer,
+  isIonStormActive,
+  type VisibilityBuildingLike,
+  type VisibilitySimLike,
+  type VisibilityUnitLike,
+} from '../game/visibilityHelpers.js';
 import { renderMinimapLensOverlay } from './hudV2.js';
 
 export const DISTRICT_STYLE_HEX: readonly string[] = [
@@ -710,9 +718,16 @@ export class MinimapController {
     }
 
     // Tier 1: Buildings
+    const visSim = sim as unknown as VisibilitySimLike;
     const buildings = sim.buildings || [];
     for (const b of buildings) {
       if (!b || b.hp <= 0 || b.dead) continue;
+      if (
+        !ignoreFog &&
+        isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, playerTeam, false)
+      ) {
+        continue;
+      }
       const btx = b.tx ?? Math.floor(Number(b.wx ?? b.x ?? 0) / TILE_SIZE);
       const btz = b.tz ?? Math.floor(Number(b.wz ?? b.z ?? 0) / TILE_SIZE);
       const bw = b.w ?? 2;
@@ -752,6 +767,9 @@ export class MinimapController {
       const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
       const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
       if (!this._isFriendlyTeam(sim, u.team) && fog && fog[tz * MAP_SIZE + tx] < 2) continue;
+      if (!ignoreFog && isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, playerTeam, false)) {
+        continue;
+      }
 
       const px = (wx / WORLD_SIZE) * W;
       const py = (wz / WORLD_SIZE) * H;
@@ -834,6 +852,7 @@ export class MinimapController {
     }
 
     // Active Recon Sweep Tactical Phosphor Radar Discs
+    const stormActive = isIonStormActive(visSim);
     const reconZones = sim.reconZones || [];
     for (let i = 0; i < reconZones.length; i++) {
       const z = reconZones[i];
@@ -841,88 +860,102 @@ export class MinimapController {
       if (z.team != null && !ignoreFog && !this._isFriendlyTeam(sim, z.team)) continue;
       const rx = ((z.x ?? z.wx ?? 0) / WORLD_SIZE) * W;
       const ry = ((z.z ?? z.wz ?? 0) / WORLD_SIZE) * H;
-      const worldR = z.radius ?? (z.radiusTiles ?? 13) * TILE_SIZE;
+      const baseWorldR = z.radius ?? (z.radiusTiles ?? 13) * TILE_SIZE;
+      const worldR = stormActive ? baseWorldR * 0.5 : baseWorldR;
       const pr = Math.max(8, (worldR / WORLD_SIZE) * W);
       const fade = z.life != null && z.life < 1.2 ? clamp(z.life / 1.2, 0.2, 1.0) : 1.0;
       this._drawRadarSweep(ctx, rx, ry, pr, timeSec * 1.95 + i * 1.7, 0.9 * fade);
     }
 
     // Orbiting LEO Starlink Constellation Ground-Track, Phased-Array SAR Swath & Re-entry Streaks
-    const sat = sim.orbitalSat;
-    if (sat && sat.active) {
-      const x0 = (sat.startX / WORLD_SIZE) * W;
-      const y0 = (sat.startZ / WORLD_SIZE) * H;
-      const x1 = (sat.endX / WORLD_SIZE) * W;
-      const y1 = (sat.endZ / WORLD_SIZE) * H;
-      const sx = (sat.x / WORLD_SIZE) * W;
-      const sy = (sat.z / WORLD_SIZE) * H;
-      const worldR =
-        ((sim.teams?.[playerTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles) || 22) * TILE_SIZE;
-      const pr = Math.max(10, (worldR / WORLD_SIZE) * W);
-      const dLen = Math.hypot((sat.endX ?? sat.x) - (sat.startX ?? sat.x), (sat.endZ ?? sat.z) - (sat.startZ ?? sat.z));
-      const dirX = dLen > 0.01 ? ((sat.endX ?? sat.x) - (sat.startX ?? sat.x)) / dLen : Math.SQRT1_2;
-      const dirZ = dLen > 0.01 ? ((sat.endZ ?? sat.z) - (sat.startZ ?? sat.z)) / dLen : -Math.SQRT1_2;
-      const prog = sat.progress ?? 0.5;
-      const isFinalPass = (sat.passesRemaining || 1) <= 1;
-      const nodeFade = isFinalPass
-        ? clamp(prog / 0.05, 0.25, 1.0)
-        : clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.15, 1.0);
-      const swathFade = nodeFade * (isFinalPass && prog > 0.68 ? clamp((0.75 - prog) / 0.07, 0.12, 1.0) : 1.0);
+    const isWorldVis = (wx: number, wz: number): boolean => {
+      if (!fog) return true;
+      const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+      const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+      return fog[tz * MAP_SIZE + tx] >= 2;
+    };
+    const sats = sim.orbitalSats || (sim.orbitalSat ? [sim.orbitalSat] : []);
+    for (let sIdx = 0; sIdx < sats.length; sIdx++) {
+      const sat = sats[sIdx];
+      if (!sat) continue;
+      const satTeam = sat.team ?? playerTeam;
+      if (sat.active && (ignoreFog || this._isFriendlyTeam(sim, satTeam))) {
+        const x0 = (sat.startX / WORLD_SIZE) * W;
+        const y0 = (sat.startZ / WORLD_SIZE) * H;
+        const x1 = (sat.endX / WORLD_SIZE) * W;
+        const y1 = (sat.endZ / WORLD_SIZE) * H;
+        const sx = (sat.x / WORLD_SIZE) * W;
+        const sy = (sat.z / WORLD_SIZE) * H;
+        const worldR =
+          ((sim.teams?.[satTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles) || 22) * TILE_SIZE;
+        const pr = Math.max(10, (worldR / WORLD_SIZE) * W);
+        const dLen = Math.hypot(
+          (sat.endX ?? sat.x) - (sat.startX ?? sat.x),
+          (sat.endZ ?? sat.z) - (sat.startZ ?? sat.z)
+        );
+        const dirX = dLen > 0.01 ? ((sat.endX ?? sat.x) - (sat.startX ?? sat.x)) / dLen : Math.SQRT1_2;
+        const dirZ = dLen > 0.01 ? ((sat.endZ ?? sat.z) - (sat.startZ ?? sat.z)) / dLen : -Math.SQRT1_2;
+        const prog = sat.progress ?? 0.5;
+        const isFinalPass = (sat.passesRemaining || 1) <= 1;
+        const nodeFade = isFinalPass
+          ? clamp(prog / 0.05, 0.25, 1.0)
+          : clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.15, 1.0);
+        const swathFade = nodeFade * (isFinalPass && prog > 0.68 ? clamp((0.75 - prog) / 0.07, 0.12, 1.0) : 1.0);
 
-      ctx.save();
-      ctx.strokeStyle = 'rgba(44, 246, 255, 0.22)';
-      ctx.lineWidth = 0.9;
-      ctx.setLineDash([2.5, 3]);
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * swathFade);
-
-      // 5-node Starlink staggered train blips + optical link line (full brightness until 75% deorbit)
-      const nodes = getStarlinkPositions({
-        x: sat.x,
-        z: sat.z,
-        progress: prog,
-        startX: sat.startX,
-        startZ: sat.startZ,
-        endX: sat.endX,
-        endZ: sat.endZ,
-        satCount: sat.satCount,
-      });
-      if (nodes.length > 0) {
-        ctx.strokeStyle = `rgba(140, 252, 255, ${(0.55 * nodeFade).toFixed(2)})`;
-        ctx.lineWidth = 1.0;
-        ctx.beginPath();
-        for (let k = 0; k < nodes.length; k++) {
-          const nx = (nodes[k].x / WORLD_SIZE) * W;
-          const ny = (nodes[k].z / WORLD_SIZE) * H;
-          if (k === 0) ctx.moveTo(nx, ny);
-          else ctx.lineTo(nx, ny);
-        }
-        ctx.stroke();
-        ctx.fillStyle = `rgba(210, 255, 255, ${(0.95 * nodeFade).toFixed(2)})`;
-        for (let k = 0; k < nodes.length; k++) {
-          const nx = (nodes[k].x / WORLD_SIZE) * W;
-          const ny = (nodes[k].z / WORLD_SIZE) * H;
-          ctx.beginPath();
-          ctx.arc(nx, ny, k === 0 ? 2.2 : 1.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      ctx.restore();
-    }
-
-    // Active rocket liftoff beacons & atmospheric re-entry burn-up streaks on minimap
-    if (sat) {
-      const rockets = sat.launchingRockets || [];
-      if (rockets.length > 0) {
         ctx.save();
-        for (let i = 0; i < rockets.length; i++) {
-          const r = rockets[i];
+        ctx.strokeStyle = 'rgba(44, 246, 255, 0.22)';
+        ctx.lineWidth = 0.9;
+        ctx.setLineDash([2.5, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * swathFade);
+
+        // 5-node Starlink staggered train blips + optical link line (full brightness until 75% deorbit)
+        const nodes = getStarlinkPositions({
+          x: sat.x,
+          z: sat.z,
+          progress: prog,
+          startX: sat.startX,
+          startZ: sat.startZ,
+          endX: sat.endX,
+          endZ: sat.endZ,
+          satCount: sat.satCount,
+        });
+        if (nodes.length > 0) {
+          ctx.strokeStyle = `rgba(140, 252, 255, ${(0.55 * nodeFade).toFixed(2)})`;
+          ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          for (let k = 0; k < nodes.length; k++) {
+            const nx = (nodes[k].x / WORLD_SIZE) * W;
+            const ny = (nodes[k].z / WORLD_SIZE) * H;
+            if (k === 0) ctx.moveTo(nx, ny);
+            else ctx.lineTo(nx, ny);
+          }
+          ctx.stroke();
+          ctx.fillStyle = `rgba(210, 255, 255, ${(0.95 * nodeFade).toFixed(2)})`;
+          for (let k = 0; k < nodes.length; k++) {
+            const nx = (nodes[k].x / WORLD_SIZE) * W;
+            const ny = (nodes[k].z / WORLD_SIZE) * H;
+            ctx.beginPath();
+            ctx.arc(nx, ny, k === 0 ? 2.2 : 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      // Active rocket liftoff beacons & atmospheric re-entry burn-up streaks on minimap
+      const rawRockets = sat.launchingRockets || [];
+      if (rawRockets.length > 0) {
+        ctx.save();
+        for (let i = 0; i < rawRockets.length; i++) {
+          const r = rawRockets[i];
           if (!r) continue;
+          if (!ignoreFog && !this._isFriendlyTeam(sim, r.team ?? satTeam) && !isWorldVis(r.x, r.z)) continue;
           const px = ((r.padX ?? r.x) / WORLD_SIZE) * W;
           const py = ((r.padZ ?? r.z) / WORLD_SIZE) * H;
           const bStage = r.booster;
@@ -980,12 +1013,13 @@ export class MinimapController {
         }
         ctx.restore();
       }
-      const burnups = sat.burnupSats || [];
-      if (burnups.length > 0) {
+      const rawBurnups = sat.burnupSats || [];
+      if (rawBurnups.length > 0) {
         ctx.save();
-        for (let i = 0; i < burnups.length; i++) {
-          const bs = burnups[i];
+        for (let i = 0; i < rawBurnups.length; i++) {
+          const bs = rawBurnups[i];
           if (!bs) continue;
+          if (!ignoreFog && !this._isFriendlyTeam(sim, bs.team ?? satTeam) && !isWorldVis(bs.x, bs.z)) continue;
           const dur = Math.max(0.5, bs.duration || 4.5);
           const fade = clamp(1 - (bs.age || 0) / dur, 0.1, 1);
           const bx = (bs.x / WORLD_SIZE) * W;
