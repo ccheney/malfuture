@@ -12,6 +12,7 @@
 
 import type {
   BuildingState,
+  CommandFailure,
   Crossing,
   Link,
   Place,
@@ -194,6 +195,7 @@ export interface WebMcpSimLike extends Omit<
   hasPrereqs?: (team: number, reqs: string[]) => boolean;
   canQueueProduction?: (team: number, category: string, id: string) => boolean;
   canQueueResearch?: (team: number, id: string) => boolean;
+  getNetCommandFailureReason?: (team: number, cmd: string, payload?: Record<string, unknown>) => CommandFailure | null;
 }
 
 export interface VisibleUnitSummary {
@@ -392,6 +394,52 @@ interface RunCommandResult {
   remote?: boolean;
   cmd?: string;
   payload?: Record<string, unknown>;
+  /** Code from the local pre-check or the host's reply (`INSUFFICIENT_CREDITS`, `POP_CAP`, ...). */
+  reason?: string;
+  have?: number;
+  need?: number;
+  missing?: string[];
+}
+
+const FAILURE_TEXT: Record<string, string> = {
+  UNKNOWN_TYPE: 'unknown or unavailable type',
+  TEAM_DEFEATED: 'your team is defeated',
+  MISSING_PREREQ: 'missing prerequisites',
+  QUEUE_FULL: 'queue is full',
+  BUILD_PENDING: 'a structure is already queued or waiting to be placed',
+  POP_CAP: 'population cap reached (upgrade the Construction Yard)',
+  INSUFFICIENT_CREDITS: 'not enough Vitrix credits',
+  INSUFFICIENT_ALLOY: 'not enough Alloy',
+  ALREADY_RESEARCHED: 'already researched',
+  ALREADY_QUEUED: 'already queued',
+  INVALID_AMOUNT: 'amount must be a positive number',
+  CREDIT_STORAGE_FULL: 'credit storage is full',
+  ALLOY_STORAGE_FULL: 'Alloy storage is full',
+  OUT_OF_INFLUENCE: 'outside build range',
+  BLOCKED_BY_PROP: 'blocked by a prop',
+  BLOCKED_EXIT_ZONE: 'blocks a production exit',
+  BLOCKED_TERRAIN: 'blocked terrain',
+  BLOCKED_ENTITY: 'blocked by a unit or structure',
+  REJECTED: 'rejected by the simulation',
+};
+
+/** `{ ok: false }` result for a failure code, with the team's own have/need and missing prerequisites. */
+export function failureResult(cmd: string, failure: CommandFailure | { code: string }): RunCommandResult {
+  const f = failure as CommandFailure;
+  const detail =
+    f.code === 'MISSING_PREREQ' && f.missing?.length
+      ? `: ${f.missing.join(', ')}`
+      : f.have !== undefined && f.need !== undefined
+        ? ` (have ${f.have}, need ${f.need})`
+        : '';
+  return {
+    ok: false,
+    reason: f.code,
+    ...(f.have !== undefined ? { have: f.have } : {}),
+    ...(f.need !== undefined ? { need: f.need } : {}),
+    ...(f.missing?.length ? { missing: [...f.missing] } : {}),
+    error: `Command "${cmd}" refused: ${FAILURE_TEXT[f.code] || f.code.toLowerCase()}${detail}`,
+  };
 }
 
 function getFogForTeam(sim: WebMcpSimLike | null | undefined, localTeam: number): FogViewLike | null {
@@ -1325,6 +1373,11 @@ export class WebMcpBridge {
     }
 
     const localTeam = this._getLocalTeam();
+    // Local pre-check on the team's own funds, prerequisites, queues and placement. On a guest this
+    // reads the last snapshot, so a borderline order may still be refused (or accepted) by the host.
+    const failure = sim.getNetCommandFailureReason?.(localTeam, cmd, payload);
+    if (failure) return failureResult(cmd, failure);
+
     if (typeof this._dispatchCommand === 'function') {
       const dispatchResult = this._dispatchCommand(cmd, payload);
       if (dispatchResult && typeof dispatchResult === 'object') {
@@ -2660,18 +2713,18 @@ export class WebMcpBridge {
         const count = input.count ?? 1;
         let queued = 0;
         let remote = false;
-        let lastErr: string | null = null;
+        let lastFail: RunCommandResult | null = null;
         for (let i = 0; i < count; i++) {
           const res = this._runCommand('trainUnit', { type: def.id, category: def.category }, `Train ${def.name}`);
           if (!res.ok) {
-            lastErr = res.error ?? null;
+            lastFail = res;
             break;
           }
           queued++;
           remote = Boolean(res.remote);
         }
         if (queued === 0) {
-          return { ok: false, error: lastErr || `Unable to train "${def.id}"` };
+          return lastFail || { ok: false, error: `Unable to train "${def.id}"` };
         }
         return { ok: true, remote, type: def.id, queued };
       }

@@ -387,3 +387,118 @@ test('#167 3.2: after game over only the read-only set stays registered (even un
   assert.equal(registered.size, 0);
   bridge.destroy();
 });
+
+// ---------------------------------------------------------------------------
+// 2.2 Structured rejection reasons and local pre-checks
+// ---------------------------------------------------------------------------
+
+function simWithDroidBay() {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const bay = sim.placeBuilding(0, 'droidbay', yard.tx + 6, yard.tz + 6, {
+    free: true,
+    instant: true,
+    ignoreInfluence: true,
+  });
+  assert.ok(bay, 'a droid bay for the tests');
+  return sim;
+}
+
+test('#167 2.2: production, research and trade failure reasons are pure reads with have/need', () => {
+  const sim = simWithDroidBay();
+  const ts = sim.teams[0];
+  const snapshot = () =>
+    JSON.stringify([ts.credits, ts.alloy, sim.popups.length, sim.alerts.length, sim.strategy.marketPrice, sim.tick]);
+  const before = snapshot();
+
+  assert.equal(sim.getProductionFailureReason(0, 'droid', 'droid'), null);
+  assert.deepEqual(sim.getProductionFailureReason(0, 'vehicle', 'tank'), {
+    code: 'MISSING_PREREQ',
+    missing: ['factory'],
+  });
+  assert.deepEqual(sim.getProductionFailureReason(0, 'droid', 'nope'), { code: 'UNKNOWN_TYPE' });
+  assert.deepEqual(sim.getProductionFailureReason(0, 'building', 'factory'), {
+    code: 'INSUFFICIENT_CREDITS',
+    have: 1500,
+    need: sim.getEffectiveCost(0, 2200),
+  });
+  assert.equal(snapshot(), before, 'no popups, alerts, audio or funds change');
+
+  ts.alloy = 0;
+  assert.equal(sim.getProductionFailureReason(0, 'droid', 'rocket').code, 'INSUFFICIENT_ALLOY');
+  ts.alloy = 200;
+  ts.credits = 100;
+  assert.deepEqual(sim.getProductionFailureReason(0, 'droid', 'droid'), {
+    code: 'INSUFFICIENT_CREDITS',
+    have: 100,
+    need: sim.getEffectiveCost(0, 180),
+  });
+  ts.credits = 1500;
+  const realPop = sim.getPopUsage.bind(sim);
+  sim.getPopUsage = () => ({ used: 32, queued: 0, cap: 32, maxCap: 120 });
+  assert.deepEqual(sim.getProductionFailureReason(0, 'droid', 'droid'), { code: 'POP_CAP', have: 0, need: 1 });
+  assert.equal(sim.canQueueProduction(0, 'droid', 'droid'), false, 'canQueueProduction is reason === null');
+  sim.getPopUsage = realPop;
+  assert.equal(sim.canQueueProduction(0, 'droid', 'droid'), true);
+
+  assert.equal(sim.getResearchFailureReason(0, 'upg_rad_shield'), null);
+  assert.deepEqual(sim.getResearchFailureReason(0, 'upg_voltaic_ammo'), { code: 'MISSING_PREREQ', missing: ['tech'] });
+  ts.research.add('upg_rad_shield');
+  assert.deepEqual(sim.getResearchFailureReason(0, 'upg_rad_shield'), { code: 'ALREADY_RESEARCHED' });
+  assert.equal(sim.canQueueResearch(0, 'upg_rad_shield'), false);
+
+  // The command-level reason the bridge and the host's ack use
+  assert.deepEqual(sim.getNetCommandFailureReason(0, 'trainUnit', { type: 'tank', category: 'vehicle' }), {
+    code: 'MISSING_PREREQ',
+    missing: ['factory'],
+  });
+  assert.equal(sim.getNetCommandFailureReason(0, 'move', { unitIds: [1], x: 1, z: 1 }), null, 'no check for orders');
+
+  // Market: buy spends credits, sell sells alloy
+  const trade = (action, amount) => sim.getNetCommandFailureReason(0, 'tradeMarket', { action, amount })?.code ?? null;
+  assert.equal(trade('buy_alloy', 100), null);
+  assert.equal(trade('buy_alloy', -5), 'INVALID_AMOUNT');
+  assert.equal(trade('sideways', 5), 'UNKNOWN_TYPE');
+  ts.credits = 0;
+  assert.equal(trade('buy_alloy', 100), 'INSUFFICIENT_CREDITS');
+  ts.credits = 500;
+  ts.alloy = ts.alloyStorageCap;
+  assert.equal(trade('buy_alloy', 100), 'ALLOY_STORAGE_FULL');
+  ts.alloy = 0;
+  assert.equal(trade('sell_alloy', 100), 'INSUFFICIENT_ALLOY');
+  ts.alloy = 100;
+  ts.credits = ts.storageCap;
+  assert.equal(trade('sell_alloy', 100), 'CREDIT_STORAGE_FULL');
+  assert.equal(sim.strategy.marketPrice, JSON.parse(before)[4], 'the market price is read, not recomputed');
+});
+
+test('#167 2.2: train_unit and place_building return the reason and send nothing', async () => {
+  const sim = simWithDroidBay();
+  const dispatched = [];
+  const { bridge, call } = makeBridge({
+    getSim: () => sim,
+    getLocalTeam: () => 0,
+    dispatchCommand: (cmd, payload) => {
+      dispatched.push({ cmd, payload });
+      return true;
+    },
+  });
+  bridge.syncMatchState({ inMatch: true, modalOpen: false });
+  sim.teams[0].credits = 50;
+  const train = await call('train_unit', { type: 'droid' });
+  assert.equal(train.ok, false);
+  assert.equal(train.reason, 'INSUFFICIENT_CREDITS');
+  assert.equal(train.have, 50);
+  assert.match(train.error, /not enough Vitrix credits \(have 50, need \d+\)/);
+  const tank = await call('train_unit', { type: 'tank' });
+  assert.equal(tank.reason, 'MISSING_PREREQ');
+  assert.deepEqual(tank.missing, ['factory']);
+  sim.teams[0].credits = 1500;
+  const place = await call('place_building', { type: 'factory', autoPlaceNearBase: true });
+  assert.equal(place.ok, false);
+  assert.equal(place.reason, 'INSUFFICIENT_CREDITS');
+  const research = await call('research_tech', { id: 'upg_voltaic_ammo' });
+  assert.equal(research.reason, 'MISSING_PREREQ');
+  assert.deepEqual(dispatched, [], 'refused orders never leave the bridge');
+  bridge.destroy();
+});

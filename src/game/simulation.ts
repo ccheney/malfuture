@@ -28,6 +28,7 @@ import { SleeperSystem } from './sleeperSystem.js';
 import { HazardSystem } from './hazardSystem.js';
 import { StrategySystem } from './strategySystem.js';
 import type {
+  CommandFailure,
   BlueprintBuff,
   BuildingState,
   CoverField,
@@ -1179,6 +1180,7 @@ export interface SimStrategySystem {
   activateDirective?: (team: number, edictId: unknown) => boolean;
   chooseDoctrine?: (team: number, doctrineId: unknown) => boolean;
   tradeMarket?: (team: number, action: unknown, amount: number) => boolean;
+  getTradeFailureReason?: (team: number, action: string, amount: number) => CommandFailure | null;
   triggerLockdown?: (team: number, buildingId: unknown) => boolean;
   setDiplomacy?: (team: number, targetTeam: unknown, stance: unknown) => boolean;
   resetAiStances?: () => boolean;
