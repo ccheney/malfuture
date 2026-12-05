@@ -35,6 +35,7 @@ import { describeMapObject } from '../game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary, STARSHIP_PHASE_LABELS } from '../game/entityStats.js';
 import { ExpansionHud } from './expansionHud.js';
 import { HudV2, formatRatePerMin } from './hudV2.js';
+import { shouldShowAlertTicker, type AlertToastOptions } from './alertStack.js';
 import {
   attachFallbackTooltip,
   closePopover,
@@ -863,6 +864,8 @@ export class HUDController {
   _lastMapObjKey: string = '';
   _overlaySelectedSet: Set<number> = new Set();
   _inspectorSelectedSet: Set<number> = new Set();
+  /** Sim time of the newest hit alert already used to refresh a combat chip. */
+  _lastAlertTouchTime = -1;
   _cmdPackKeySpan: HTMLSpanElement | null = null;
   _cmdPackTextNode: Text | null = null;
   _cmdPowerLedSpan: HTMLSpanElement | null = null;
@@ -1099,6 +1102,7 @@ export class HUDController {
     this.hudV2 = new HudV2({
       callbacks: {
         onUiClick: () => this.cb.onUiClick?.(),
+        onJumpToAlertAt: (x, z) => this.cb.onJumpToAlertAt?.(x, z),
         onLensChange: (lens) => this.cb.onLensChange?.(lens),
         onTradeMarket: (action, amt) => this.cb.onTradeMarket?.(action, amt),
         onActivateDirective: (id) => this.cb.onActivateDirective?.(id),
@@ -1271,10 +1275,12 @@ export class HUDController {
    * Notices go to the toast stack, never to the alert button: the alert button shows sim alerts
    * and pings only (#136).
    */
-  showToast(message: string, durationMs = 3000): void {
+  showToast(message: string, durationMs = 3000, opts: AlertToastOptions = {}): void {
     const text = String(message || '').trim();
     if (!text) return;
-    this.hudV2?.pushToast?.(text, '', toastToneForMessage(text), durationMs);
+    // The LOW POWER banner pinned at the base of the stack already says it: no reminder chip.
+    if (opts.family === 'power' && this._domCache.lowPower === false) return;
+    this.hudV2?.pushToast?.(text, '', toastToneForMessage(text), durationMs, opts);
   }
 
   _initMultiplayerChrome(): void {
@@ -1607,6 +1613,15 @@ export class HUDController {
     for (const tab of ['structures', 'droids', 'vehicles', 'research']) {
       const el = document.getElementById(`tab-icon-${tab}`);
       if (el) el.innerHTML = TAB_SVGS[tab];
+    }
+    // The inspector card has no fixed height: publish it so the left intel column ends above it.
+    const card = this.inspectorCard;
+    if (card && typeof ResizeObserver !== 'undefined') {
+      const root = document.documentElement;
+      new ResizeObserver(() => {
+        const h = card.hidden ? 0 : Math.ceil(card.getBoundingClientRect().height);
+        root.style.setProperty('--inspector-card-h', `${h}px`);
+      }).observe(card);
     }
   }
 
@@ -2748,9 +2763,22 @@ export class HUDController {
     const activePings = sim.alertPings || [];
     const latestPing = activePings.length > 0 ? activePings[activePings.length - 1] : null;
     const isFreshLegacy = latestLegacy && (sim.time ?? 0) - (latestLegacy.time ?? 0) < 10.0;
+    // A fight that goes on after its ping keeps its chip: each new hit alert refreshes the chip there.
+    const simNow = sim.time ?? 0;
+    if (simNow < this._lastAlertTouchTime) this._lastAlertTouchTime = -1;
+    for (let i = alerts.length - 1; i >= 0; i--) {
+      const a = alerts[i];
+      if (!a || (a.time ?? 0) <= this._lastAlertTouchTime) break;
+      if (a.type === 'attack' && Number.isFinite(a.x) && Number.isFinite(a.z)) {
+        this.hudV2?.touchAlert?.('combat', a.x, a.z);
+      }
+    }
+    if (latestLegacy) this._lastAlertTouchTime = Math.max(this._lastAlertTouchTime, latestLegacy.time ?? 0);
     if (this.alertTextEl && this.alertBtn) {
       const { hasAlert, urgent, text: alertTxt } = getAlertButtonState(latestPing, isFreshLegacy ? latestLegacy : null);
-      this._setHidden('alertTicker', this.alertBtn, !hasAlert);
+      const activity = this.hudV2?.getAlertStackActivity?.() ?? { live: 0, msSinceLastNotice: Infinity };
+      const showTicker = shouldShowAlertTicker({ hasAlert, urgent }, activity.live, activity.msSinceLastNotice);
+      this._setHidden('alertTicker', this.alertBtn, !showTicker);
       if (hasAlert) {
         this._setText('alertText', this.alertTextEl, alertTxt);
       }
@@ -3082,6 +3110,7 @@ export class HUDController {
     const lowPower = produced < consumed;
 
     this._setHidden('lowPower', this.lowPowerBanner, !lowPower);
+    if (lowPower) this.hudV2?.dismissAlertFamily?.('power');
     this._setText('powerReadout', this.powerReadoutEl, `${produced}/${consumed}`);
     if (this.powerDeltaEl) {
       this._setText('powerDelta', this.powerDeltaEl, netPower >= 0 ? `+${netPower}` : `${netPower}`);

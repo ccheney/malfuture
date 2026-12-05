@@ -1,0 +1,257 @@
+/**
+ * One alert stack: the merge rules for the HUD's notice and alert chips.
+ *
+ * Every notice the HUD shows (sim alert pings, announcer cues, funds and build notices) is a chip
+ * in one stack at the bottom-left of the screen. This module decides when a new notice becomes a
+ * new chip and when it refreshes a chip already on screen. It is presentation only: it reads no
+ * sim state, the sim's pings, their order and timing are unchanged, and times are the caller's
+ * wall-clock milliseconds.
+ */
+
+/**
+ * Notices of one family within this many world units (16 tiles at 2 units a tile) merge into one
+ * chip. The sim already drops a ping of the same kind within 20 to 24 units (10 to 12 tiles), so
+ * a smaller radius would never merge anything; 32 units joins an attack, its follow-up hits and
+ * the enemy-detected ping before it into one chip, while a second base or front stays separate.
+ */
+export const ALERT_MERGE_RADIUS = 32;
+
+/**
+ * A combat chip lives this long after its last ping or hit, so a fight that keeps going keeps one
+ * chip. The sim repeats a hit alert at most every 4 s, well inside this window.
+ */
+export const ALERT_COMBAT_TTL_MS = 8000;
+
+/** At most this many chips are on screen; the one refreshed longest ago makes room. */
+export const ALERT_STACK_CAP = 4;
+
+/**
+ * The fallback alert button stays hidden for this long after the last chip, the time a sim alert
+ * stays fresh, so it never takes over from a chip that just expired.
+ */
+export const ALERT_TICKER_QUIET_MS = 10000;
+
+/** Combat cues by severity: a merged chip keeps the most severe title. */
+const COMBAT_CUE_SEVERITY: Record<string, number> = {
+  enemy_detected: 1,
+  unit_under_attack: 2,
+  harvester_under_attack: 3,
+  under_attack: 4,
+};
+
+/** Sim ping kinds that are one fight: base attack, unit or harvester attack, enemy detected. */
+const COMBAT_PING_KINDS = new Set(['attack', 'unit_attack', 'enemy']);
+
+/** The merge family of an announcer cue and its ping kind, or null for a notice with no place. */
+export function alertFamilyFor(cue?: string | null, pingKind?: string | null): string | null {
+  if ((cue && cue in COMBAT_CUE_SEVERITY) || (pingKind && COMBAT_PING_KINDS.has(pingKind))) return 'combat';
+  if (cue === 'low_power') return 'power';
+  if (pingKind) return `ping:${pingKind}`;
+  return null;
+}
+
+export interface AlertToastOptions {
+  family?: string | null;
+  x?: number;
+  z?: number;
+  severity?: number;
+}
+
+/**
+ * Chip options for an announcer event. Only events with a sim ping carry a place; the rest merge
+ * by their text.
+ */
+export function alertToastOptions(
+  cue: string | null | undefined,
+  pingKind: string | null | undefined,
+  wx: number | null | undefined,
+  wz: number | null | undefined
+): AlertToastOptions {
+  const family = alertFamilyFor(cue, pingKind);
+  const opts: AlertToastOptions = { family, severity: (cue && COMBAT_CUE_SEVERITY[cue]) || 0 };
+  if (pingKind && Number.isFinite(wx) && Number.isFinite(wz)) {
+    opts.x = wx as number;
+    opts.z = wz as number;
+  }
+  return opts;
+}
+
+/** Splits the `— [B] JUMP` suffix off a notice: the chip shows a B keycap instead. */
+export function splitJumpSuffix(title: string): { text: string; jump: boolean } {
+  const m = /\s*[—-]+\s*\[B\]\s*JUMP\s*$/i.exec(title);
+  if (!m) return { text: title, jump: false };
+  return { text: title.slice(0, m.index).trim(), jump: true };
+}
+
+export interface AlertChipInput {
+  title: string;
+  detail?: string;
+  tone: string;
+  ttlMs: number;
+  family?: string | null;
+  x?: number;
+  z?: number;
+  severity?: number;
+  jump?: boolean;
+}
+
+export interface AlertChip {
+  id: number;
+  title: string;
+  detail: string;
+  tone: string;
+  family: string | null;
+  x: number | null;
+  z: number | null;
+  severity: number;
+  jump: boolean;
+  count: number;
+  createdAt: number;
+  refreshedAt: number;
+  expiresAt: number;
+}
+
+export interface AlertPushResult {
+  chip: AlertChip;
+  merged: boolean;
+  evicted: AlertChip[];
+}
+
+const hasPlace = (x: unknown, z: unknown): boolean => Number.isFinite(x) && Number.isFinite(z);
+
+export class AlertStackModel {
+  chips: AlertChip[] = [];
+  /** When a chip was last added or refreshed by a notice, for the fallback alert button. */
+  lastNoticeAt = Number.NEGATIVE_INFINITY;
+  private _seq = 0;
+
+  constructor(
+    readonly cap = ALERT_STACK_CAP,
+    readonly radius = ALERT_MERGE_RADIUS
+  ) {}
+
+  /** Chips still on screen at `now`. */
+  live(now: number): AlertChip[] {
+    return this.chips.filter((c) => c.expiresAt > now);
+  }
+
+  /** The live chip a notice merges into, if any. */
+  findMatch(input: AlertChipInput, now: number): AlertChip | null {
+    const family = input.family || null;
+    const placed = Boolean(family) && hasPlace(input.x, input.z);
+    let best: AlertChip | null = null;
+    let bestD = Infinity;
+    for (const c of this.chips) {
+      if (c.expiresAt <= now) continue;
+      if (placed) {
+        if (c.family !== family || c.x == null || c.z == null) continue;
+        // Outside combat a place can hold different events (a core detected, then dropped).
+        if (family !== 'combat' && c.title !== input.title) continue;
+        const d = Math.hypot(c.x - (input.x as number), c.z - (input.z as number));
+        if (d <= this.radius && d < bestD) {
+          best = c;
+          bestD = d;
+        }
+      } else if (c.x == null && c.title === input.title && c.detail === (input.detail || '') && c.tone === input.tone) {
+        return c;
+      }
+    }
+    return best;
+  }
+
+  /** Adds a notice: refreshes the matching chip, or adds a chip and evicts the stalest past the cap. */
+  push(input: AlertChipInput, now: number): AlertPushResult {
+    this.prune(now);
+    this.lastNoticeAt = now;
+    const ttl = input.family === 'combat' ? Math.max(input.ttlMs, ALERT_COMBAT_TTL_MS) : input.ttlMs;
+    const severity = input.severity || 0;
+    const match = this.findMatch(input, now);
+    if (match) {
+      match.count += 1;
+      match.refreshedAt = now;
+      match.expiresAt = Math.max(match.expiresAt, now + ttl);
+      if (severity >= match.severity) {
+        match.severity = severity;
+        match.title = input.title;
+        match.tone = input.tone;
+        match.jump = match.jump || Boolean(input.jump);
+      }
+      if (hasPlace(input.x, input.z)) {
+        match.x = input.x as number;
+        match.z = input.z as number;
+      }
+      return { chip: match, merged: true, evicted: [] };
+    }
+    const evicted: AlertChip[] = [];
+    while (this.chips.length >= this.cap) {
+      let stalest = this.chips[0];
+      for (const c of this.chips) if (c.refreshedAt < stalest.refreshedAt) stalest = c;
+      this.remove(stalest.id);
+      evicted.push(stalest);
+    }
+    const placed = Boolean(input.family) && hasPlace(input.x, input.z);
+    const chip: AlertChip = {
+      id: ++this._seq,
+      title: input.title,
+      detail: input.detail || '',
+      tone: input.tone,
+      family: input.family || null,
+      x: placed ? (input.x as number) : null,
+      z: placed ? (input.z as number) : null,
+      severity,
+      jump: Boolean(input.jump),
+      count: 1,
+      createdAt: now,
+      refreshedAt: now,
+      expiresAt: now + ttl,
+    };
+    this.chips.push(chip);
+    return { chip, merged: false, evicted };
+  }
+
+  /**
+   * Keeps a live chip of `family` near (x, z) on screen, for a fight that goes on after its ping.
+   * Adds no chip and no count.
+   */
+  touch(family: string, x: number, z: number, now: number, ttlMs = ALERT_COMBAT_TTL_MS): AlertChip | null {
+    if (!hasPlace(x, z)) return null;
+    let best: AlertChip | null = null;
+    let bestD = Infinity;
+    for (const c of this.chips) {
+      if (c.expiresAt <= now || c.family !== family || c.x == null || c.z == null) continue;
+      const d = Math.hypot(c.x - x, c.z - z);
+      if (d <= this.radius && d < bestD) {
+        best = c;
+        bestD = d;
+      }
+    }
+    if (best) best.expiresAt = Math.max(best.expiresAt, now + ttlMs);
+    return best;
+  }
+
+  remove(id: number): AlertChip | null {
+    const i = this.chips.findIndex((c) => c.id === id);
+    if (i < 0) return null;
+    return this.chips.splice(i, 1)[0];
+  }
+
+  /** Drops expired chips and returns them. */
+  prune(now: number): AlertChip[] {
+    const gone = this.chips.filter((c) => c.expiresAt <= now);
+    if (gone.length) this.chips = this.chips.filter((c) => c.expiresAt > now);
+    return gone;
+  }
+}
+
+/**
+ * The alert button (`#alert-ticker`, B) is a fallback at the base of the stack. Attacks belong to
+ * their chips, so an attack never shows it; any other alert shows it only when no chip has been
+ * on screen for {@link ALERT_TICKER_QUIET_MS}, so a chip and the button never say the same thing.
+ */
+export function shouldShowAlertTicker(
+  button: { hasAlert: boolean; urgent: boolean },
+  liveChips: number,
+  msSinceLastNotice: number
+): boolean {
+  return button.hasAlert && !button.urgent && liveChips === 0 && msSinceLastNotice >= ALERT_TICKER_QUIET_MS;
+}

@@ -915,9 +915,10 @@ export function getEntityInspectorData(
       });
     }
   } else if (relicBonuses && relicBonuses.tier > 0) {
-    const summaryTxt = relicEffects.length > 0 ? `: ${relicEffects.join(' · ')}` : '';
+    // One short chip: the team-wide bonuses are in its tooltip and the core vault panel, so the
+    // inspector never carries a line wider than the card.
     buffs.push({
-      label: `Relic Vault T${relicBonuses.tier} (${relicBonuses.coreCount} Core${relicBonuses.coreCount > 1 ? 's' : ''})${summaryTxt}`,
+      label: `Relic Vault T${relicBonuses.tier} · ${relicBonuses.coreCount} Core${relicBonuses.coreCount > 1 ? 's' : ''}`,
       kind: 'buff',
       title:
         relicEffects.length > 0

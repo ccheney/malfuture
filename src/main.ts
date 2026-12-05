@@ -98,6 +98,7 @@ import {
   type HudSimLike,
   type PerfGovernorState,
 } from './ui/hud.js';
+import { alertToastOptions } from './ui/alertStack.js';
 import { MinimapController, minimapViewOptions, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
 import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
@@ -1782,6 +1783,18 @@ async function main(): Promise<void> {
       }
     }
     jumpToHomeYard();
+  };
+
+  const jumpToAlertAt = (x: number, z: number) => {
+    if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    cancelCameraGlide();
+    camera.jumpTo(x, z);
+    if (typeof audio.playRadarPing === 'function') {
+      audio.playRadarPing('lock', sim.teams?.[getLocalTeam()]?.faction);
+    } else {
+      audio.playClick();
+    }
   };
 
   const jumpToHarvester = () => {
@@ -4226,6 +4239,7 @@ async function main(): Promise<void> {
     },
     onJumpHome: jumpToHomeYard,
     onJumpToAlert: jumpToAlert,
+    onJumpToAlertAt: jumpToAlertAt,
     onJumpToHarvester: jumpToHarvester,
     onSelectAllArmy: selectAllArmy,
     onOpenTechTree: openTechTree,
@@ -5342,7 +5356,8 @@ async function main(): Promise<void> {
             }
             const toastMsg = announceToastText(ev.cue, fac) || ev.label || null;
             if (toastMsg) {
-              hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800);
+              // The alert stack merges same-family chips near each other (presentation only).
+              hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800, alertToastOptions(ev.cue, ev.pingKind, wx, wz));
             }
             if (ev.cue === 'under_attack' || ev.cue === 'unit_under_attack') {
               music.notifyCombat(3.5, true);

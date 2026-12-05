@@ -1011,6 +1011,8 @@ export interface HudCallbacks {
   onSendChat?: (text: string, scope: string) => void;
   onJumpHome?: () => void;
   onJumpToAlert?: () => void;
+  /** A placed chip in the alert stack jumps to its own place (B still jumps to the latest alert). */
+  onJumpToAlertAt?: (x: number, z: number) => void;
   onJumpToHarvester?: () => void;
   onSelectAllArmy?: () => void;
   onOpenTechTree?: () => void;
