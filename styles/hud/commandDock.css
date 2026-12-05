@@ -45,17 +45,6 @@
   cursor: crosshair;
 }
 
-.minimap-sweep {
-  position: absolute;
-  left: -50%;
-  top: -50%;
-  width: 200%;
-  height: 200%;
-  pointer-events: none;
-  background: conic-gradient(from 0deg, rgba(44, 246, 255, 0.16), transparent 18%);
-  animation: sweep 6s linear infinite;
-}
-
 .minimap-corner {
   position: absolute;
   width: 8px;
