@@ -1675,36 +1675,68 @@ function buildAmbientModels(): ModelMap<CpuMesh> {
   civilian.addBeveledBox(0, 0.86, 0.01, 0.18, 0.18, 0.18, 0.04, M.cityTrim);
   civilian.addBox(0, 0.87, 0.095, 0.2, 0.085, 0.05, M.cityNeonA);
 
-  // 4. orbital_rocket: 2-stage origami Starlink carrier booster standing upright (+Y)
-  const orbitalRocket = new MeshBuilder();
-  // Stage 1 core booster + dark engine bells
-  orbitalRocket.addCylinder(0, 0.22, 0, 0.44, 0.3, 0.44, 8, M.gunmetal);
-  orbitalRocket.addCylinder(0, 0.16, 0, 0.36, 0.36, 0.18, 8, M.amberGlow);
-  orbitalRocket.addCylinder(0, 1.65, 0, 0.42, 0.44, 2.45, 10, M.chalk);
-  orbitalRocket.addCylinder(0, 2.95, 0, 0.44, 0.44, 0.22, 10, M.steel);
-  // 4 swept aerodynamic stabilizer fins
+  // 4. orbital_booster & orbital_starship: reusable two-stage Super Heavy + Starship stack (+Y)
+  const orbitalBooster = new MeshBuilder();
+  // Engine bell ring & nozzle cluster
+  orbitalBooster.addCylinder(0, 0.17, 0, 0.46, 0.34, 0.34, 10, M.gunmetal);
+  orbitalBooster.addCylinder(0, 0.12, 0, 0.34, 0.34, 0.16, 8, M.amberGlow);
+  // Stainless Super Heavy fuselage (y = 0.34..2.80)
+  orbitalBooster.addCylinder(0, 1.57, 0, 0.43, 0.44, 2.46, 12, M.chalk);
+  // Twin dark propellant transfer chines & engine base aerodynamic covers
+  for (const sx of [-0.43, 0.43]) {
+    orbitalBooster.addBox(sx, 1.48, 0, 0.08, 2.05, 0.14, M.steel);
+  }
+  // 4 upper waffle grid fins
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-    orbitalRocket.addBeveledBox(Math.cos(a) * 0.6, 0.68, Math.sin(a) * 0.6, 0.52, 0.92, 0.1, 0.02, {
-      ...M.steel,
-      rot: [0, -a, 0],
-    });
-    orbitalRocket.addBox(Math.cos(a) * 0.82, 0.52, Math.sin(a) * 0.82, 0.12, 0.56, 0.08, {
-      ...M.redNeon,
+    orbitalBooster.addBeveledBox(Math.cos(a) * 0.56, 2.58, Math.sin(a) * 0.56, 0.32, 0.22, 0.08, 0.02, {
+      ...M.gunmetal,
       rot: [0, -a, 0],
     });
   }
-  // Upper Starlink payload stage + glowing cyan telemetry ring + pointed nose cone
-  orbitalRocket.addCylinder(0, 3.45, 0, 0.4, 0.42, 0.78, 10, M.gunmetal);
-  orbitalRocket.addCylinder(0, 3.88, 0, 0.44, 0.44, 0.16, 10, M.cyanGlow);
-  orbitalRocket.addPrism(0, 4.42, 0, 8, 0.05, 0.42, 0.94, M.chalk);
-  orbitalRocket.addPrism(0, 4.95, 0, 6, 0.01, 0.11, 0.28, M.cyanGlow);
+  // Twin lateral Mechazilla catch pins
+  for (const sx of [-0.52, 0.52]) {
+    orbitalBooster.addBox(sx, 2.74, 0, 0.18, 0.12, 0.14, M.steel);
+  }
+  // Vented hot-staging interstage ring (y = 2.80..3.10)
+  orbitalBooster.addCylinder(0, 2.95, 0, 0.44, 0.44, 0.3, 12, M.gunmetal);
+  orbitalBooster.addCylinder(0, 2.95, 0, 0.455, 0.455, 0.08, 12, M.steel);
+
+  const orbitalStarship = new MeshBuilder();
+  // Vacuum Raptor skirt & cyan bell liner (y = 0..0.34)
+  orbitalStarship.addCylinder(0, 0.17, 0, 0.42, 0.32, 0.34, 10, M.gunmetal);
+  orbitalStarship.addCylinder(0, 0.11, 0, 0.32, 0.32, 0.14, 8, M.cyanGlow);
+  // Stainless dorsal body + tapered ogive nosecone (y = 0.34..2.65)
+  orbitalStarship.addCylinder(0, 1.095, 0, 0.42, 0.42, 1.51, 12, M.chalk);
+  orbitalStarship.addPrism(0, 2.22, 0, 8, 0.04, 0.42, 0.74, M.chalk);
+  orbitalStarship.addPrism(0, 2.6, 0, 6, 0.01, 0.1, 0.22, M.cyanGlow);
+  // Dark thermal-tile heat-shield belly (+Z face -> faces straight down during +80 deg belly-flop)
+  orbitalStarship.addBeveledBox(0, 1.12, 0.38, 0.56, 1.48, 0.14, 0.02, M.recess);
+  orbitalStarship.addBeveledBox(0, 2.08, 0.25, 0.38, 0.62, 0.12, 0.02, { ...M.recess, rot: [-0.32, 0, 0] });
+  // Twin lateral Mechazilla catch pins under the forward flaps (upper third, LAUNCHPAD_STACK.shipPinY)
+  for (const sx of [-0.47, 0.47]) {
+    orbitalStarship.addBox(sx, 2.0, 0, 0.24, 0.12, 0.14, M.steel);
+  }
+  // Dorsal Starlink payload-bay dispenser slot (-Z face)
+  orbitalStarship.addBox(0, 1.52, -0.39, 0.38, 0.4, 0.1, M.cyanGlow);
+  // Aft & forward delta aero flaps
+  for (const sx of [-1, 1]) {
+    orbitalStarship.addBeveledBox(sx * 0.54, 0.62, 0.05, 0.32, 0.64, 0.09, 0.02, {
+      ...M.gunmetal,
+      rot: [0, 0, sx * 0.08],
+    });
+    orbitalStarship.addBeveledBox(sx * 0.44, 1.98, 0.06, 0.22, 0.42, 0.07, 0.015, {
+      ...M.recess,
+      rot: [0, 0, sx * 0.28],
+    });
+  }
 
   return {
     hoverCar: makeModel('hoverCar', { body: makePart(scaleBuilder(hoverCar, 0.132, 0.222, 0.182)) }),
     groundCar: makeModel('groundCar', { body: makePart(scaleBuilder(groundCar, 0.138, 0.178, 0.172)) }),
     civilian: makeModel('civilian', { body: makePart(scaleBuilder(civilian, 0.24, 0.242, 0.25)) }),
-    orbital_rocket: makeModel('orbital_rocket', { body: makePart(orbitalRocket) }),
+    orbital_booster: makeModel('orbital_booster', { body: makePart(orbitalBooster) }),
+    orbital_starship: makeModel('orbital_starship', { body: makePart(orbitalStarship) }),
   };
 }
 

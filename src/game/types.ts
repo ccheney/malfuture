@@ -7,6 +7,31 @@
 export const MAPGEN_VERSION = 4;
 
 export type PlaceKind = 'base' | 'district' | 'scene' | 'resource' | 'junction' | 'portal';
+export type StarshipMissionPhase =
+  | 'liftoff'
+  | 'stage_sep'
+  | 'booster_return'
+  | 'sat_deploy'
+  | 'booster_catch'
+  | 'ship_reentry'
+  | 'ship_flip'
+  | 'ship_catch'
+  | 'restacking';
+export type RocketFlameKind = 'none' | 'raptor_amber' | 'vacuum_cyan' | 'landing_gold' | 'reentry_plasma';
+
+export interface RocketStagePose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  throttle: number;
+  flameKind: RocketFlameKind;
+  caught: boolean;
+  crashed: boolean;
+  visible: boolean;
+}
 export type LinkClass = 'highway' | 'arterial' | 'track' | 'maglev' | 'power' | 'pipeline';
 export type CrossingKind = 'ford' | 'bridge' | 'causeway' | 'viaduct' | 'tunnel';
 
@@ -519,6 +544,10 @@ export interface BuildingState {
   rocketProgress?: number;
   rocketTimer?: number;
   rocketDuration?: number;
+  flightCount?: number;
+  catchCarriageY?: number;
+  catchArmClose?: number;
+  missionPhase?: StarshipMissionPhase | '';
   rallyPoint: { x: number; z: number } | null;
   [key: string]: unknown;
 }
