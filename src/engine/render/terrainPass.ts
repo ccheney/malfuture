@@ -555,13 +555,38 @@ export const terrainPassMethods = {
   },
 
   _updateGroundLayers(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
-    if (!this.groundLayers || !this.bakedLightTex) return;
+    if (!this.groundLayers) return;
+    const gl = this.gl;
+    const size = this.groundLayers.size;
+    // Buildings run on their own signature, so a building placed or destroyed reaches the
+    // occluder channel on the next frame whether or not the light map changed.
+    if (
+      this.heightFieldTex &&
+      syncGroundHeightFieldBuildings(this.groundLayers, sim, sim?.map || this.map, this.modelLibrary, {
+        ignoreFog: Boolean(this.ignoreFog),
+        isFriendlyTeam: (team: number) => this._isFriendlyTeam(sim, team),
+      })
+    ) {
+      gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        0,
+        size,
+        size,
+        gl.RG,
+        gl.UNSIGNED_BYTE,
+        this.groundLayers.heightFieldPixels
+      );
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+
+    if (!this.bakedLightTex) return;
     const res = syncGroundLightFogAndDestruction(this.groundLayers, sim, Boolean(this.ignoreFog), this.staticProps);
     if (!res.updated) return;
 
-    const size = this.groundLayers.size;
     const rect = res.dirtyRect;
-    const gl = this.gl;
     if (
       rect &&
       (rect.x0 > 0 || rect.z0 > 0 || rect.x1 < size - 1 || rect.z1 < size - 1) &&
@@ -591,24 +616,6 @@ export const terrainPassMethods = {
       gl.bindTexture(gl.TEXTURE_2D, null);
     } else {
       this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, size, size);
-    }
-    if (
-      this.heightFieldTex &&
-      syncGroundHeightFieldBuildings(this.groundLayers, sim, sim?.map || this.map, this.modelLibrary)
-    ) {
-      gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        0,
-        0,
-        size,
-        size,
-        gl.RG,
-        gl.UNSIGNED_BYTE,
-        this.groundLayers.heightFieldPixels
-      );
-      gl.bindTexture(gl.TEXTURE_2D, null);
     }
   },
 
