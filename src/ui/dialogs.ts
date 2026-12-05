@@ -1461,7 +1461,6 @@ export class DialogsController {
       el.addEventListener('input', () => {
         this._syncSlider(el, outEl);
         this.onSettingsChange({ [key]: Number(el.value) / 100 });
-        this.bumpSettingsDirty();
       });
     };
     bindSlider(this.setMasterVol, this.valMasterVol, 'masterVol');
@@ -1479,7 +1478,6 @@ export class DialogsController {
           el.setAttribute('aria-checked', String(Boolean(el.checked)));
         }
         this.onSettingsChange({ [key]: Boolean(el.checked) });
-        this.bumpSettingsDirty();
       });
     };
     bindSwitch(this.setSfxMute, 'sfxMuted');
@@ -1528,13 +1526,11 @@ export class DialogsController {
           if (typeof this.onSettingsChange === 'function') {
             this.onSettingsChange({ simSpeed: targetSpd });
           }
-          this.bumpSettingsDirty();
         });
       }
     }
     this.setSimSpeed?.addEventListener('click', () => {
       this.onCycleSpeed();
-      this.bumpSettingsDirty();
     });
     this.btnTestSfx?.addEventListener('click', () => {
       this.onTestSfx();
@@ -3532,16 +3528,6 @@ export class DialogsController {
     el.style.setProperty('--control-value', String(val));
     el.style.setProperty('--v', `${pct.toFixed(1)}%`);
     if (outEl) outEl.textContent = `${Math.round(val)}${suffix}`;
-  }
-
-  bumpSettingsDirty(reset = false): void {
-    if (typeof document === 'undefined') return;
-    const el = document.getElementById('settings-dirty-status');
-    if (!el) return;
-    const cur = reset ? 0 : (Number(el.dataset.changes || '0') || 0) + 1;
-    el.dataset.changes = String(cur);
-    el.classList.toggle('is-dirty', cur > 0);
-    el.textContent = cur === 0 ? 'ALL SETTINGS SAVED' : `${cur} UNSAVED CHANGE${cur > 1 ? 'S' : ''}`;
   }
 
   _installSwitchFallback(): void {
