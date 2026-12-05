@@ -132,12 +132,6 @@ export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rust
 
 export type FactionSelectionId = FactionId | 'random';
 
-export interface FactionOverrideText {
-  name?: string;
-  short?: string;
-  desc?: string;
-}
-
 export interface FactionDef {
   id: FactionId | string;
   name: string;
@@ -205,7 +199,6 @@ export interface BuildingDef {
   prereq: string[];
   buildable: boolean;
   desc: string;
-  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
   nonEssentialForVictory?: boolean;
   spawnsHarvester?: boolean;
   spawnsSalvager?: boolean;
@@ -265,7 +258,6 @@ export interface UnitDef {
   radResist: number;
   weapon: WeaponDef | null;
   desc: string;
-  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
   isEngineer?: boolean;
   cargoCapacity?: number;
   cargoCap?: number;
@@ -305,7 +297,6 @@ export interface ResearchDef {
   buildTime: number;
   prereq: string[];
   desc: string;
-  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
 }
 
 export interface PowerDef {

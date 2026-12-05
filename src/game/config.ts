@@ -45,7 +45,6 @@ import type {
   BuildingDef,
   FactionDef,
   FactionId,
-  FactionOverrideText,
   PowerDef,
   ResearchDef,
   UnitDef,
@@ -53,17 +52,7 @@ import type {
   YardTierSpec,
 } from './types.js';
 
-export type {
-  BuildingDef,
-  FactionDef,
-  FactionId,
-  FactionOverrideText,
-  PowerDef,
-  ResearchDef,
-  UnitDef,
-  VeterancyRankSpec,
-  YardTierSpec,
-};
+export type { BuildingDef, FactionDef, FactionId, PowerDef, ResearchDef, UnitDef, VeterancyRankSpec, YardTierSpec };
 
 export {
   EXPANSION_MAPS,
@@ -543,23 +532,6 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     id: 'wall',
     name: 'Fortified Wall',
     short: 'WALL',
-    factionNames: {
-      ironbloom: {
-        name: 'Blast Wall',
-        short: 'BLAST WALL',
-        desc: 'Heavy riveted steel-plate barricade. Resists light fire; links seamlessly and upgrades to T2/T3 Citadel Walls.',
-      },
-      glassbone: {
-        name: 'Prism Barrier',
-        short: 'PRISM WALL',
-        desc: 'Ceramic-obsidian energy barrier pylon. Resists light fire; links seamlessly and upgrades to T2/T3 Citadel Walls.',
-      },
-      chitin: {
-        name: 'Carapace Rampart',
-        short: 'RAMPART',
-        desc: 'Bio-armored chitinous ridge with Vitrix spines (+6 HP/s self-regen). Links seamlessly and upgrades to T2/T3.',
-      },
-    },
     tier: 1,
     uiCategory: 'fortifications',
     nonEssentialForVictory: true,
@@ -583,23 +555,6 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     id: 'wallgate',
     name: 'Fortress Gate',
     short: 'GATE',
-    factionNames: {
-      ironbloom: {
-        name: 'Blast Gatehouse',
-        short: 'BLAST GATE',
-        desc: 'Heavy pass-through steel gatehouse. Opens automatically for friendly armies & harvesters while locking out enemies. Click onto a wall to convert.',
-      },
-      glassbone: {
-        name: 'Aegis Portal',
-        short: 'AEGIS GATE',
-        desc: 'Force-field portal gatehouse. Drops barriers for allied units while blocking hostiles. Click onto a wall to convert.',
-      },
-      chitin: {
-        name: 'Carapace Maw-Gate',
-        short: 'MAW GATE',
-        desc: 'Living chitin gatehouse (+6 HP/s regen). Parts for brood units and harvesters while sealing out enemies. Click onto a wall to convert.',
-      },
-    },
     tier: 1,
     uiCategory: 'fortifications',
     nonEssentialForVictory: true,
@@ -624,23 +579,6 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     id: 'wallturret',
     name: 'Wall Bastion Turret',
     short: 'WALL GUN',
-    factionNames: {
-      ironbloom: {
-        name: 'Bastion Gun-Wall',
-        short: 'GUN WALL',
-        desc: 'Wall-integrated twin heavy autocannon cupola. Links flush with Blast Walls, converts walls in-place, and scales with Wall Tier upgrades.',
-      },
-      glassbone: {
-        name: 'Pulse Wall-Node',
-        short: 'PULSE WALL',
-        desc: 'Wall-integrated twin pulse-laser defense pod. Links flush with Prism Barriers, converts walls in-place, and scales with Wall Tier upgrades.',
-      },
-      chitin: {
-        name: 'Spine Wall-Nest',
-        short: 'SPINE WALL',
-        desc: 'Regenerating chitin wall bastion with bio-plasma dart turret. Links flush with Carapace Ramparts, converts walls in-place, and scales with Wall Tier upgrades.',
-      },
-    },
     tier: 1,
     uiCategory: 'fortifications',
     nonEssentialForVictory: true,
@@ -706,11 +644,6 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     id: 'factory',
     name: 'War Foundry',
     short: 'FOUNDRY',
-    factionNames: {
-      ironbloom: {
-        desc: 'Produces Bulk Harvesters, Salvage Crawlers, MCVs, Cybertrucks, Thermite Crawlers, Scrapper Tanks, Hive Carriers, Aegis Disruptors, Siege Striders & Maglev Rail-Tanks.',
-      },
-    },
     tier: 2,
     uiCategory: 'production',
     w: 5,
@@ -1263,13 +1196,6 @@ export const UNITS: Record<string, UnitDef> = {
     id: 'scout',
     name: 'Recon Buggy',
     short: 'BUGGY',
-    factionNames: {
-      ironbloom: {
-        name: 'Cybertruck',
-        short: 'CYBERTRUCK',
-        desc: 'Armored stainless-steel wedge recon rig with bed-mounted twin autocannon. Fast flanker and Salvage Relay capturer.',
-      },
-    },
     tier: 2,
     category: 'vehicle',
     uiCategory: 'combat',
@@ -1647,17 +1573,6 @@ export const RESEARCH: Record<string, ResearchDef> = {
     name: 'Reinforced Bastion Walls (T2)',
     short: 'WALLS T2',
     uiCategory: 'fortifications',
-    factionNames: {
-      ironbloom: {
-        desc: 'Upgrades all Blast Walls & Bastion Gun-Walls to Tier 2: +65% max HP, reactive armor (-18% all damage), +15% Bastion Gun-Wall damage & +1.0 range.',
-      },
-      glassbone: {
-        desc: 'Upgrades all Prism Barriers & Pulse Wall-Nodes to Tier 2: +65% max HP, reactive armor (-18% all damage), +15% Pulse Wall-Node damage & +1.0 range.',
-      },
-      chitin: {
-        desc: 'Upgrades all Carapace Ramparts & Spine Wall-Nests to Tier 2: +65% max HP, reactive armor (-18% all damage), +15% Spine Wall-Nest damage & +1.0 range.',
-      },
-    },
     cost: 950,
     alloyCost: 300,
     buildTime: 16,
@@ -1669,17 +1584,6 @@ export const RESEARCH: Record<string, ResearchDef> = {
     name: 'Aegis Citadel Walls (T3)',
     short: 'WALLS T3',
     uiCategory: 'fortifications',
-    factionNames: {
-      ironbloom: {
-        desc: 'Upgrades all Blast Walls & Bastion Gun-Walls to Tier 3 Citadel armor: +145% total HP, -28% incoming damage, +10 HP/s self-repair & +25% Bastion Gun-Wall firepower.',
-      },
-      glassbone: {
-        desc: 'Upgrades all Prism Barriers & Pulse Wall-Nodes to Tier 3 Citadel armor: +145% total HP, -28% incoming damage, +10 HP/s self-repair & +25% Pulse Wall-Node firepower.',
-      },
-      chitin: {
-        desc: 'Upgrades all Carapace Ramparts & Spine Wall-Nests to Tier 3 Citadel armor: +145% total HP, -28% incoming damage, +10 HP/s self-repair & +25% Spine Wall-Nest firepower.',
-      },
-    },
     cost: 1650,
     alloyCost: 580,
     buildTime: 20,
@@ -2017,7 +1921,6 @@ export interface DefWithFactionText {
   name?: string;
   short?: string;
   desc?: string;
-  factionNames?: Partial<Record<FactionId | string, FactionOverrideText>>;
 }
 
 export function getDefName(
@@ -2028,7 +1931,6 @@ export function getDefName(
   if (factionId) {
     const lore = lookupFactionDefEntry(def.id, factionId);
     if (lore?.name) return lore.name;
-    if (def.factionNames?.[factionId]?.name) return def.factionNames[factionId]!.name!;
   }
   return def.name || def.id || '';
 }
@@ -2041,7 +1943,6 @@ export function getDefShort(
   if (factionId) {
     const lore = lookupFactionDefEntry(def.id, factionId);
     if (lore?.short) return lore.short;
-    if (def.factionNames?.[factionId]?.short) return def.factionNames[factionId]!.short!;
   }
   return def.short || getDefName(def, factionId);
 }
@@ -2054,7 +1955,6 @@ export function getDefDesc(
   if (factionId) {
     const lore = lookupFactionDefEntry(def.id, factionId);
     if (lore?.desc) return lore.desc;
-    if (def.factionNames?.[factionId]?.desc) return def.factionNames[factionId]!.desc!;
   }
   return def.desc || '';
 }

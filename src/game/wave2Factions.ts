@@ -118,18 +118,6 @@ export const WAVE2_BUILDINGS = {
     requiresGeovent: true,
     creditsPerSec: 12,
     alloyRate: 1.5,
-    factionNames: {
-      aurelia: {
-        name: 'Thermal Siphon Rig',
-        short: 'SIPHON',
-        desc: 'Corporate geothermal siphon generating +240 Grid Power, +12 VTX/s, and +1.5 Alloy/s over a thermal vent.',
-      },
-      rustborn: {
-        name: 'Borehole Steam Rig',
-        short: 'BOREHOLE',
-        desc: 'Heavy-duty wasteland steam drill tapping geothermal fissures for +240 Power and steady salvage yield.',
-      },
-    },
     desc: 'Geothermal fissure extractor. Generates +240 Grid Power plus steady VTX and Alloy trickle when placed on a geothermal vent.',
   },
   sleeper: {
@@ -166,18 +154,6 @@ export const WAVE2_BUILDINGS = {
       canHitAir: true,
       ambushBonusMult: 1.5,
     },
-    factionNames: {
-      aurelia: {
-        name: 'Sub-Floor Rail Ambush',
-        short: 'AMBUSH',
-        desc: 'Cloaked Directorate ambush turret. Remains hidden until enemies enter proximity or SPRING is triggered.',
-      },
-      rustborn: {
-        name: 'Buried Junk Trap-Pod',
-        short: 'TRAP-POD',
-        desc: 'Camouflaged scrap-heap ambush bunker erupting with armor-piercing fire when sprung.',
-      },
-    },
     desc: 'Concealed ambush bunker. Remains stealthed until hostiles approach or SPRING is triggered, dealing +50% opening ambush damage.',
   },
   relay_pylon: {
@@ -202,18 +178,6 @@ export const WAVE2_BUILDINGS = {
     buildable: true,
     isRelayPylon: true,
     powerLinkRadius: 16,
-    factionNames: {
-      aurelia: {
-        name: 'Luminal Grid Beacon',
-        short: 'BEACON',
-        desc: 'Extends Directorate build territory (16 tiles), adds +35 Power, and energizes nearby defenses.',
-      },
-      rustborn: {
-        name: 'Jumper-Cable Tower',
-        short: 'JUMPER',
-        desc: 'Improvised high-voltage relay mast stretching convoy build radius by 16 tiles and adding +35 Power.',
-      },
-    },
     desc: 'Compact grid extender (+35 Power, 16-tile build radius). Chains forward outposts and boosts adjacent defense fire rate.',
   },
   aegis_dome: {
@@ -241,18 +205,6 @@ export const WAVE2_BUILDINGS = {
     shieldRadius: 12.0,
     shieldHp: 1400,
     shieldRegen: 22,
-    factionNames: {
-      aurelia: {
-        name: 'Celestial Aegis Projector',
-        short: 'AEGIS',
-        desc: 'Projects a reinforced hexagonal energy barrier (+15% Aurelia shield capacity) protecting structures and troops.',
-      },
-      rustborn: {
-        name: 'Scrap-Field Projector',
-        short: 'SCRAP-SHD',
-        desc: 'Overdriven electromagnetic dome generator shielding Nomad bases from artillery and orbital bombardments.',
-      },
-    },
     desc: 'Projects a 12-tile hexagonal energy shield dome (1400 barrier HP, regenerates 22/s) absorbing enemy bombardment and Catalyst Strikes.',
   },
   wonder: {
@@ -280,18 +232,6 @@ export const WAVE2_BUILDINGS = {
     wonderStages: 3,
     stageCost: 2200,
     stageAlloyCost: 750,
-    factionNames: {
-      aurelia: {
-        name: 'Sovereign Spire',
-        short: 'SPIRE',
-        desc: 'Gilded 3-stage Directorate monument. Reaching Stage 3 triggers a global Wonder Victory countdown.',
-      },
-      rustborn: {
-        name: 'Iron-Crown Colossus',
-        short: 'COLOSSUS',
-        desc: 'Monumental 3-stage Nomad scrap-citadel spire. Reaching Stage 3 triggers a global Wonder Victory countdown.',
-      },
-    },
     desc: 'Monumental 3-stage Wonder structure (+1000 VTX/Alloy cap). Completing Stage 3 radiates faction-wide buffs and starts Wonder Victory.',
   },
 };
@@ -332,18 +272,6 @@ export const WAVE2_UNITS = {
       splash: 0,
       canHitAir: false,
     },
-    factionNames: {
-      aurelia: {
-        name: 'Recovery Tender',
-        short: 'TENDER',
-        desc: 'Armored Directorate recovery hauler with magnetic grapple tether. Reclaims wrecks and field-repairs allies.',
-      },
-      rustborn: {
-        name: 'Heavy Salvage Tow-Rig',
-        short: 'TOW-RIG',
-        desc: 'Iconic Rustborn salvage hauler (+25% faction wreck bonus). Strips wrecks into Alloy and welds friendly armor.',
-      },
-    },
     desc: 'Heavy armored recovery hauler with magnetic tow-tether. Reclaims vehicle wrecks for bonus Alloy/VTX and repairs friendly vehicles.',
   },
   skimmer: {
@@ -377,18 +305,6 @@ export const WAVE2_UNITS = {
       splash: 0.6,
       canHitAir: true,
       bonusVsVehicle: 1.25,
-    },
-    factionNames: {
-      aurelia: {
-        name: 'Valkyrie Skimmer',
-        short: 'VALKYRIE',
-        desc: 'Sleek Aurelia hover-skimmer gliding across acid rivers and terrain with a precision twin-rail lance.',
-      },
-      rustborn: {
-        name: 'Dust-Skiff Hover',
-        short: 'SKIFF',
-        desc: 'Ducted-fan wasteland hover-skiff skimming acid channels with a salvaged rail-cannon.',
-      },
     },
     desc: 'Fast orbital hover-skimmer armed with a precision rail lance. Skims smoothly over water, acid channels, and shallow fords.',
   },
@@ -424,18 +340,6 @@ export const WAVE2_UNITS = {
       canHitAir: true,
       bonusVsBuilding: 1.35,
       bonusVsVehicle: 1.3,
-    },
-    factionNames: {
-      aurelia: {
-        name: 'Sovereign Dreadnought',
-        short: 'SOVEREIGN',
-        desc: 'Tier-4 Aurelia command super-tank projecting an 11-tile tactical aura and dual orbital rail batteries.',
-      },
-      rustborn: {
-        name: 'Rust-Crown Behemoth',
-        short: 'BEHEMOTH',
-        desc: 'Tier-4 Rustborn diesel land-fortress crushing defensive lines with heavy siege cannons and convoy command halo.',
-      },
     },
     desc: 'Tier-4 super-heavy command juggernaut. Projects a combat aura (+15% ally damage & armor nearby) and crushes fortified bases.',
   },
