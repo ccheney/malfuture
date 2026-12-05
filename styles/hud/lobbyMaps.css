@@ -600,8 +600,11 @@
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+  container-type: inline-size;
 }
 
+/* The card keeps one height for every map, so picking a map never moves the map list below it. Each block whose
+   content varies has a fixed size: the head never wraps, the description is five lines, the legend is two rows. */
 .lobby-preview-head {
   display: flex;
   align-items: center;
@@ -610,6 +613,7 @@
 }
 
 #lobby-preview-name {
+  min-width: 0;
   font-family: var(--font-display);
   font-size: 19px;
   font-weight: 800;
@@ -620,11 +624,32 @@
   text-overflow: ellipsis;
 }
 
+.lobby-preview-head .lobby-tag-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Five lines fit the longest preset description at the full dialog width. A narrower dialog clamps it, and the
+   element's title holds the whole text. */
 .lobby-preview-desc {
+  --lobby-desc-lines: 5;
   margin: 0;
   font-size: 13px;
   line-height: 1.4;
   color: #bac8d8;
+  height: calc(1.4em * var(--lobby-desc-lines));
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lobby-desc-lines);
+  line-clamp: var(--lobby-desc-lines);
+  overflow: hidden;
+}
+
+/* A short window keeps room for the map list: four lines, still enough for each win condition. */
+@media (max-height: 760px) {
+  .lobby-preview-desc {
+    --lobby-desc-lines: 4;
+  }
 }
 
 .lobby-preview-specs {
@@ -662,16 +687,31 @@
   text-overflow: ellipsis;
 }
 
+/* Three pills to a row, so the row count follows the player count alone; two rows are always reserved. */
 .lobby-spawn-legend {
-  display: flex;
-  flex-wrap: wrap;
+  --lobby-legend-row: 21px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, max-content));
+  grid-auto-rows: var(--lobby-legend-row);
   gap: 5px;
+  height: calc(var(--lobby-legend-row) * 2 + 5px);
+}
+
+/* A narrow dialog has no room for three pills to a row: two to a row, three rows reserved. */
+@container (max-width: 259px) {
+  .lobby-spawn-legend {
+    grid-template-columns: repeat(2, minmax(0, max-content));
+    height: calc(var(--lobby-legend-row) * 3 + 10px);
+  }
 }
 
 .spawn-leg-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
   font-family: var(--font-ui);
   font-size: 11.5px;
   font-weight: 600;
@@ -683,6 +723,7 @@
 }
 
 .spawn-leg-pill i {
+  flex-shrink: 0;
   width: 8px;
   height: 8px;
   border-radius: 50%;
