@@ -2421,39 +2421,25 @@ export class ExpansionRenderer {
       const tCol = this._getTeamColors(sim, owner).primary;
       // Waving Garrison pennant banner atop mast + glowing muzzle slits + fire flashes
       const wave = Math.sin(time * 6.5 + i) * 0.14;
-      if (typeof this._pushFxQuadRaw === 'function') {
-        this._pushFxQuadRaw(
-          wx - 1.15,
-          wy + 2.82,
-          wz - 1.15,
-          wx - 0.15,
-          wy + 2.8 + wave,
-          wz - 1.15 + wave * 0.5,
-          wx - 0.15,
-          wy + 3.24 + wave,
-          wz - 1.15 + wave * 0.5,
-          wx - 1.15,
-          wy + 3.26,
-          wz - 1.15,
-          tCol,
-          1.35,
-          0.95,
-          0.0,
-          0
-        );
-      } else {
-        this._pushFxQuad(
-          [wx - 1.15, wy + 2.82, wz - 1.15],
-          [wx - 0.15, wy + 2.8 + wave, wz - 1.15 + wave * 0.5],
-          [wx - 0.15, wy + 3.24 + wave, wz - 1.15 + wave * 0.5],
-          [wx - 1.15, wy + 3.26, wz - 1.15],
-          tCol,
-          1.35,
-          0.95,
-          0.0,
-          0
-        );
-      }
+      this._pushFxQuadRaw(
+        wx - 1.15,
+        wy + 2.82,
+        wz - 1.15,
+        wx - 0.15,
+        wy + 2.8 + wave,
+        wz - 1.15 + wave * 0.5,
+        wx - 0.15,
+        wy + 3.24 + wave,
+        wz - 1.15 + wave * 0.5,
+        wx - 1.15,
+        wy + 3.26,
+        wz - 1.15,
+        tCol,
+        1.35,
+        0.95,
+        0.0,
+        0
+      );
       const slitGlow = gs.firing || gs.fireFlash > 0 ? 2.2 : 1.35;
       const slitCol = gs.firing || gs.fireFlash > 0 ? PALETTE.fx.explosionCore : tCol;
       for (let s = 0; s < 4; s++) {
@@ -2581,39 +2567,25 @@ export class ExpansionRenderer {
         const fZ = tz + fz * (2.55 + beamLen);
         const nearW = 0.28;
         const farW = docked ? 0.72 : 1.05;
-        if (typeof this._pushFxQuadRaw === 'function') {
-          this._pushFxQuadRaw(
-            nX - px * nearW,
-            ty + 0.42,
-            nZ - pz * nearW,
-            nX + px * nearW,
-            ty + 0.42,
-            nZ + pz * nearW,
-            fX + px * farW,
-            ty + 0.1,
-            fZ + pz * farW,
-            fX - px * farW,
-            ty + 0.1,
-            fZ - pz * farW,
-            [0.74, 0.94, 1.0],
-            0.75,
-            beamAlpha,
-            6.0,
-            0
-          );
-        } else {
-          this._pushFxQuad(
-            [nX - px * nearW, ty + 0.42, nZ - pz * nearW],
-            [nX + px * nearW, ty + 0.42, nZ + pz * nearW],
-            [fX + px * farW, ty + 0.1, fZ + pz * farW],
-            [fX - px * farW, ty + 0.1, fZ - pz * farW],
-            [0.74, 0.94, 1.0],
-            0.75,
-            beamAlpha,
-            6.0,
-            0
-          );
-        }
+        this._pushFxQuadRaw(
+          nX - px * nearW,
+          ty + 0.42,
+          nZ - pz * nearW,
+          nX + px * nearW,
+          ty + 0.42,
+          nZ + pz * nearW,
+          fX + px * farW,
+          ty + 0.1,
+          fZ + pz * farW,
+          fX - px * farW,
+          ty + 0.1,
+          fZ - pz * farW,
+          [0.74, 0.94, 1.0],
+          0.75,
+          beamAlpha,
+          6.0,
+          0
+        );
         if (docked) {
           this._pushRing(tx, ty + 0.12, tz, 2.2 + 0.5 * Math.sin(time * 6.0), PALETTE.fx.selectGreen, 1.5, 0.55, 1);
         }
