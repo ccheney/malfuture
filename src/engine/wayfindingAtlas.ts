@@ -4,11 +4,11 @@
  * Baked strictly once after map generation (halved to 1024x1024 at PerfGovernor level >= 2,
  * ~21.3 MB max at 2048x2048 w/ mipmaps, ~5.3 MB at 1024x1024) with ZERO per-frame repaints.
  *
- * Non-overlapping 2048x2048 slot partition (4,194,304 px):
- *   - Slots  0..47 : 48 Wide Plates     (512x128, 4 cols x 12 rows, y = 0..1536)
- *   - Slots 48..57 : 10 Square Plates   (256x256, 8 in the row at y = 1536, 2 at y = 1792)
- *   - Slots 58..81 : 24 Skyline Strips  (256x64, 6 cols x 4 rows, x = 512..2048, y = 1792..2048):
- *     one place name each, for the skyline tier (#95)
+ * Non-overlapping 2048x2048 slot layout:
+ *   - Slots  0..47 : 48 Wide Plates   (512x128, 4 cols x 12 rows, y = 0..1536)
+ *   - Slots 48..57 : 10 Square Plates (256x256, 8 in the row at y = 1536, 2 at y = 1792)
+ *   - x = 512..2048, y = 1792..2048 holds no plate: it held the skyline place-name strips of #95,
+ *     which were removed by owner decision.
  *
  * Plate text comes exclusively from canonical seeded `worldGraph` places, links,
  * crossings, edgePortals, sceneSites (and their scene-kit hazard causes), and renders
@@ -33,16 +33,13 @@ export const WAYFINDING_ATLAS_WIDTH = 2048;
 export const WAYFINDING_ATLAS_HEIGHT = 2048;
 export const WAYFINDING_WIDE_COUNT = 48;
 export const WAYFINDING_SQUARE_COUNT = 10;
-/** Place-name strips for the skyline tier (#95): bases, districts, portals, then scenes, by place id. */
-export const WAYFINDING_SKYLINE_COUNT = 24;
-export const WAYFINDING_SKYLINE_FIRST_SLOT = WAYFINDING_WIDE_COUNT + WAYFINDING_SQUARE_COUNT;
-export const WAYFINDING_TOTAL_SLOTS = WAYFINDING_SKYLINE_FIRST_SLOT + WAYFINDING_SKYLINE_COUNT;
+export const WAYFINDING_TOTAL_SLOTS = WAYFINDING_WIDE_COUNT + WAYFINDING_SQUARE_COUNT;
 
-export type WayfindingPlateKind = 'destination' | 'gateway' | 'portal' | 'closed' | 'crossing' | 'hazard' | 'skyline';
+export type WayfindingPlateKind = 'destination' | 'gateway' | 'portal' | 'closed' | 'crossing' | 'hazard';
 
 export interface WayfindingSlotDef {
   index: number;
-  kind: 'wide' | 'square' | 'skyline';
+  kind: 'wide' | 'square';
   x: number;
   y: number;
   w: number;
@@ -96,8 +93,6 @@ export interface WayfindingPlan {
   /** Plate per sign face: key `${propKey}#${face}`, or `${propKey}#*` for every face of the prop. */
   slotBySignKey: Map<string, number>;
   signBySlot: Map<number, WayfindingSignSpec>;
-  /** Skyline name strip per world-graph place id, in rank order (#95). */
-  skylineSlotByPlaceId: Map<number, number>;
 }
 
 export interface WayfindingMapInput {
@@ -201,19 +196,6 @@ export const WAYFINDING_SLOTS: readonly WayfindingSlotDef[] = (() => {
       h: 256,
     });
   }
-  // 24 skyline strips (256x64): 6 cols x 4 rows beside the last two squares -> x = 512..2048
-  for (let i = 0; i < WAYFINDING_SKYLINE_COUNT; i++) {
-    const col = i % 6;
-    const row = Math.floor(i / 6);
-    slots.push({
-      index: WAYFINDING_SKYLINE_FIRST_SLOT + i,
-      kind: 'skyline',
-      x: 512 + col * 256,
-      y: 1792 + row * 64,
-      w: 256,
-      h: 64,
-    });
-  }
   return slots;
 })();
 
@@ -283,11 +265,10 @@ function hazardColors(kind: string | undefined): { border: string; accent: strin
 }
 
 // Plate typography, shared by the HTML and Canvas2D paths so both fit the same words the same way.
-const PLATE_PAD = { wide: { x: 16, y: 10 }, square: { x: 18, y: 16 }, skyline: { x: 10, y: 6 } } as const;
+const PLATE_PAD = { wide: { x: 16, y: 10 }, square: { x: 18, y: 16 } } as const;
 const KICKER_PX = 16;
-const TITLE_PX = { wide: 32, square: 28, skyline: 40 } as const;
+const TITLE_PX = { wide: 32, square: 28 } as const;
 const SUB_PX = 17;
-const SKYLINE_TWO_LINE_PX = 26;
 const MIN_TEXT_PX = 11;
 // Monospace advance (0.6 em) plus each line's letter spacing, with a little slack.
 const KICKER_ADVANCE_EM = (0.6 + 0.14) * 1.04;
@@ -430,21 +411,6 @@ function layoutPlateText(
 ): Pick<WayfindingPlateDescriptor, 'kickerPx' | 'titlePx' | 'subPx' | 'titleLines'> {
   const pad = PLATE_PAD[slot.kind];
   const maxW = slot.w - pad.x * 2;
-  if (slot.kind === 'skyline') {
-    // One line, or two when that sets the name larger (two lines fit a strip at up to 26 px).
-    const one = fitPlateFontPx(text.title, TITLE_PX.skyline, maxW, TITLE_ADVANCE_EM);
-    const lines = splitTwoLines(text.title);
-    const two =
-      lines.length === 2
-        ? Math.min(
-            SKYLINE_TWO_LINE_PX,
-            ...lines.map((l) => fitPlateFontPx(l, TITLE_PX.skyline, maxW, TITLE_ADVANCE_EM))
-          )
-        : 0;
-    return two > one
-      ? { kickerPx: KICKER_PX, titlePx: two, subPx: SUB_PX, titleLines: lines }
-      : { kickerPx: KICKER_PX, titlePx: one, subPx: SUB_PX, titleLines: [text.title] };
-  }
   const titleLines = slot.kind === 'square' ? splitTwoLines(text.title) : [text.title];
   let titlePx: number = TITLE_PX[slot.kind];
   for (const line of titleLines) {
@@ -466,15 +432,6 @@ function signFaceKey(propKey: string, face: number | undefined): string {
 /** Scene kit entrance plates are capped so destination signs keep most of the wide plates. */
 export const WAYFINDING_SITE_GATEWAY_CAP = 8;
 
-/** Which places get a skyline name strip first (#95); resource and junction places get none. */
-export const SKYLINE_PLACE_RANK: Readonly<Record<string, number>> = { base: 0, district: 1, portal: 2, scene: 3 };
-const SKYLINE_BORDER: Readonly<Record<string, string>> = {
-  base: '#ffd666',
-  district: '#2eeeff',
-  portal: '#c842ff',
-  scene: '#3ce8ff',
-};
-
 const WIDE_PRIORITY: Readonly<Record<string, number>> = {
   portal: 0,
   closed_road: 1,
@@ -484,7 +441,7 @@ const WIDE_PRIORITY: Readonly<Record<string, number>> = {
 };
 
 /**
- * Lay out the map's sign list (`buildWayfindingSignList`) on the 64 plates. Signs with the same
+ * Lay out the map's sign list (`buildWayfindingSignList`) on the 58 plates. Signs with the same
  * words share a plate. When the plates run out, a sign gets no plate and its prop keeps its tile.
  */
 export function buildWayfindingPlan(map: WayfindingMapInput | null | undefined): WayfindingPlan {
@@ -524,7 +481,7 @@ export function buildWayfindingPlan(map: WayfindingMapInput | null | undefined):
     const textKey = `${square ? 'sq' : 'wide'}|${text.plateKind}|${text.kicker}|${text.title}|${text.sub}`;
     let slotIndex = slotByText.get(textKey);
     if (slotIndex === undefined) {
-      if (square ? nextSquare >= WAYFINDING_SKYLINE_FIRST_SLOT : nextWide >= WAYFINDING_WIDE_COUNT) continue;
+      if (square ? nextSquare >= WAYFINDING_TOTAL_SLOTS : nextWide >= WAYFINDING_WIDE_COUNT) continue;
       if (sign.kind === 'gateway' && sign.siteId && siteGatewayPlates >= WAYFINDING_SITE_GATEWAY_CAP) continue;
       if (sign.kind === 'gateway' && sign.siteId) siteGatewayPlates++;
       slotIndex = square ? nextSquare++ : nextWide++;
@@ -547,36 +504,6 @@ export function buildWayfindingPlan(map: WayfindingMapInput | null | undefined):
     slotBySignKey.set(signFaceKey(sign.propKey, sign.face), slotIndex);
   }
 
-  // Skyline strips (#95): one place name each, bases and districts first, then portals and scenes.
-  const skylineSlotByPlaceId = new Map<number, number>();
-  const places = map?.worldGraph?.places ?? [];
-  const ranked = places
-    .filter((pl) => pl && SKYLINE_PLACE_RANK[pl.kind] !== undefined && cleanLabel(pl.name, ''))
-    .sort((a, b) => SKYLINE_PLACE_RANK[a.kind] - SKYLINE_PLACE_RANK[b.kind] || a.id - b.id)
-    .slice(0, WAYFINDING_SKYLINE_COUNT);
-  for (let i = 0; i < ranked.length; i++) {
-    const pl = ranked[i];
-    const slotIndex = WAYFINDING_SKYLINE_FIRST_SLOT + i;
-    const text: PlateText = {
-      plateKind: 'skyline',
-      kicker: '',
-      title: cleanLabel(pl.name),
-      sub: '',
-      border: SKYLINE_BORDER[pl.kind] ?? '#2eeeff',
-      accent: '#ffd666',
-      alert: false,
-    };
-    plates.push({
-      slotIndex,
-      ...text,
-      ...layoutPlateText(text, WAYFINDING_SLOTS[slotIndex]),
-      anchorTx: pl.tx,
-      anchorTz: pl.tz,
-      placeId: pl.id,
-    });
-    skylineSlotByPlaceId.set(pl.id, slotIndex);
-  }
-
   return {
     mapId,
     mapSeed,
@@ -586,7 +513,6 @@ export function buildWayfindingPlan(map: WayfindingMapInput | null | undefined):
     signs,
     slotBySignKey,
     signBySlot,
-    skylineSlotByPlaceId,
   };
 }
 
@@ -659,15 +585,6 @@ function injectWayfindingStylesOnce(): void {
     }
     #world-wayfinding-atlas .wf-plate.wf-square {
       padding: 16px 18px;
-    }
-    #world-wayfinding-atlas .wf-plate.wf-skyline {
-      padding: 6px 10px;
-      justify-content: center;
-      align-items: center;
-    }
-    #world-wayfinding-atlas .wf-plate.wf-skyline .wf-title {
-      text-align: center;
-      line-height: 1.08;
     }
     #world-wayfinding-atlas .wf-plate.is-alert {
       border-color: #ff3850;
@@ -918,13 +835,9 @@ export class WayfindingAtlas {
         sub.style.fontSize = `${p.subPx}px`;
         sub.textContent = p.sub;
 
-        if (slot.kind === 'skyline') {
-          el.appendChild(title);
-        } else {
-          el.appendChild(kicker);
-          el.appendChild(title);
-          el.appendChild(sub);
-        }
+        el.appendChild(kicker);
+        el.appendChild(title);
+        el.appendChild(sub);
         root.appendChild(el);
         this._plateEls.add(el);
       }
@@ -1004,21 +917,6 @@ export class WayfindingAtlas {
       const padX = pad.x * scale;
       const padY = pad.y * scale;
       const maxW = Math.max(16, sw - padX * 2);
-
-      if (slot.kind === 'skyline') {
-        // A place name alone, centred, as large as the strip allows.
-        const px = Math.max(6, Math.round(p.titlePx * scale));
-        ctx.fillStyle = '#f4fbff';
-        ctx.font = `900 ${px}px monospace`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const lineH = Math.round(px * 1.08);
-        const top = sy + sh / 2 - ((p.titleLines.length - 1) * lineH) / 2;
-        for (let li = 0; li < p.titleLines.length; li++) {
-          ctx.fillText(p.titleLines[li], sx + sw / 2, top + li * lineH, maxW);
-        }
-        continue;
-      }
 
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';

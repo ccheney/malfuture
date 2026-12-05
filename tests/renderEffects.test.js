@@ -515,7 +515,6 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     WAYFINDING_ATLAS_HEIGHT,
     WAYFINDING_ATLAS_WIDTH,
     WAYFINDING_SLOTS,
-    WAYFINDING_SKYLINE_COUNT,
     WAYFINDING_SQUARE_COUNT,
     WAYFINDING_WIDE_COUNT,
     WayfindingAtlas,
@@ -529,10 +528,9 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
   assert.equal(WAYFINDING_ATLAS_HEIGHT, 2048);
   assert.equal(WAYFINDING_WIDE_COUNT, 48);
   assert.equal(WAYFINDING_SQUARE_COUNT, 10);
-  assert.equal(WAYFINDING_SKYLINE_COUNT, 24);
-  assert.equal(WAYFINDING_SLOTS.length, 82);
+  assert.equal(WAYFINDING_SLOTS.length, 58);
 
-  // Verify exact non-overlapping 2048x2048 partition
+  // Verify non-overlapping slots inside 2048x2048
   let areaSum = 0;
   for (let i = 0; i < WAYFINDING_SLOTS.length; i++) {
     const a = WAYFINDING_SLOTS[i];
@@ -544,27 +542,18 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
       assert.equal(overlap, false, `Wayfinding slots ${i} and ${j} must not overlap`);
     }
   }
-  assert.equal(areaSum, 2048 * 2048);
+  assert.equal(areaSum, 48 * 512 * 128 + 10 * 256 * 256);
 
   const mapBlackout = generateMap('blackout_megaplex', 7541);
   const mapRustbasin = generateMap('rustbasin', 1337);
   const planB = buildWayfindingPlan(mapBlackout);
   const planR = buildWayfindingPlan(mapRustbasin);
-  const mapsByPlan = new Map([
-    [planB, mapBlackout],
-    [planR, mapRustbasin],
-  ]);
 
   // Each plate paints the words of the sign list entry that claimed it (counts per preset are
   // measured separately, since they change with generation).
   for (const plan of [planB, planR]) {
     assert.ok(plan.wideUsed <= WAYFINDING_WIDE_COUNT && plan.squareUsed <= WAYFINDING_SQUARE_COUNT);
     for (const plate of plan.plates) {
-      if (plate.plateKind === 'skyline') {
-        const place = mapsByPlan.get(plan).worldGraph.places.find((pl) => pl.id === plate.placeId);
-        assert.equal(plate.title, place.name.toUpperCase(), `skyline plate ${plate.slotIndex} names its place`);
-        continue;
-      }
       const sign = plan.signBySlot.get(plate.slotIndex);
       assert.ok(sign, `plate ${plate.slotIndex} must come from a sign list entry`);
       const text = formatWayfindingPlateText(sign);
@@ -699,143 +688,32 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
   );
 });
 
-test('#95: Skyline (<=32, exempt from 70u), Street (<=1024), and Ground (decals 10..15, zero quads) sign tiers', async () => {
-  const { MAX_SKYLINE_QUADS, MAX_STREET_QUADS, collectVisibleSignageQuads } =
-    await import('../src/engine/render/signagePass.js');
+test('#95: Street (<=1024, within 70u) and Ground (decals 10..15, zero quads) sign tiers', async () => {
+  const { MAX_STREET_QUADS, collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
   const { DECAL_ATLAS_SIZE, DECAL_ID, bakeGroundDecalMap, buildProceduralDecalAtlas, createGroundLayersState } =
     await import('../src/engine/render/groundLayers.js');
+  const { buildWayfindingPlan } = await import('../src/engine/wayfindingAtlas.js');
 
-  assert.equal(MAX_SKYLINE_QUADS, 32);
   assert.equal(MAX_STREET_QUADS, 1024);
 
-  // 1. Skyline tier: one place-name strip per ranked place (bases and districts first), exempt from the
-  // 70 u cut-off, facing the camera, within its 32-quad budget.
-  const { WAYFINDING_SKYLINE_COUNT, buildWayfindingPlan, getWayfindingSlotUv } =
-    await import('../src/engine/wayfindingAtlas.js');
-  const skyMap = generateMap('rustbasin', 1337);
-  const skyPlan = buildWayfindingPlan(skyMap);
-  const ranked = [...skyPlan.skylineSlotByPlaceId.keys()].map((id) =>
-    skyMap.worldGraph.places.find((p) => p.id === id)
-  );
-  assert.equal(ranked.length, WAYFINDING_SKYLINE_COUNT);
-  const kinds = ranked.map((p) => p.kind);
-  const firstOther = kinds.findIndex((k) => k !== 'base' && k !== 'district');
-  assert.equal(
-    kinds.filter((k) => k === 'base' || k === 'district').length,
-    skyMap.worldGraph.places.filter((p) => p.kind === 'base' || p.kind === 'district').length,
-    'every base and district has a strip'
-  );
-  assert.ok(
-    kinds.slice(firstOther).every((k) => k !== 'base' && k !== 'district'),
-    'bases and districts come first'
-  );
-  const facing = [-Math.SQRT1_2, Math.SQRT1_2];
-  const distantQuads = collectVisibleSignageQuads({
-    staticProps: skyMap.props,
-    sim: { map: skyMap },
-    wayfindingPlan: skyPlan,
+  // 1. Street tier: every sign obeys the 70 u cut-off around the camera target.
+  const streetMap = generateMap('rustbasin', 1337);
+  const streetQuads = collectVisibleSignageQuads({
+    staticProps: streetMap.props,
+    sim: { map: streetMap },
+    wayfindingPlan: buildWayfindingPlan(streetMap),
     camTargetX: 0,
     camTargetZ: 0,
-    camFacingX: facing[0],
-    camFacingZ: facing[1],
     maxDist: 70,
     ignoreFog: true,
   });
-  const skylineOnly = distantQuads.filter((q) => q.tier === 'skyline');
-  const streetOnly = distantQuads.filter((q) => q.tier === 'street');
-  assert.equal(skylineOnly.length, WAYFINDING_SKYLINE_COUNT, 'one skyline strip per ranked place');
-  assert.ok(skylineOnly.length <= MAX_SKYLINE_QUADS);
-  for (const q of skylineOnly) {
-    const placeId = [...skyPlan.skylineSlotByPlaceId].find(([, slot]) => slot === q.slotIndex)?.[0];
-    const plate = skyPlan.plates.find((p) => p.slotIndex === q.slotIndex);
-    const place = skyMap.worldGraph.places.find((p) => p.id === placeId);
-    assert.equal(q.atlas, 'wayfinding');
-    assert.deepEqual(q.uv, getWayfindingSlotUv(q.slotIndex));
-    assert.equal(plate.title, place.name.toUpperCase(), 'the strip shows its place name');
-    // Within reach of the place, high enough to clear the street signs, facing the camera with the
-    // text running to the screen's right.
-    assert.ok(Math.hypot(q.cx - (place.tx + 0.5) * 2, q.cz - (place.tz + 0.5) * 2) <= 24.01);
-    assert.ok(q.cy - (skyMap.getHeightAtWorld(q.cx, q.cz) ?? 0) >= 12);
-    assert.ok(Math.abs(q.nx * facing[0] + q.nz * facing[1] - 1) < 1e-9, 'faces the camera');
-    assert.ok(Math.abs(q.rx - Math.SQRT1_2) < 1e-9 && Math.abs(q.rz - Math.SQRT1_2) < 1e-9, 'reads to screen right');
-    assert.ok(q.hw * 2 >= 16 && q.hh * 2 >= 4, 'a 16 x 4 u strip');
-  }
-  // Two places never share a strip position. On bridgehead's played seed two pairs of places once
-  // picked the same anchor prop and drew one name over another.
-  const assertSpaced = (quads, label) => {
-    for (let i = 0; i < quads.length; i++) {
-      for (let j = i + 1; j < quads.length; j++) {
-        const d = Math.hypot(quads[i].cx - quads[j].cx, quads[i].cz - quads[j].cz);
-        assert.ok(d >= 16, `${label}: strips ${i} and ${j} stand ${d.toFixed(1)} u apart`);
-      }
-    }
-  };
-  assertSpaced(skylineOnly, 'rustbasin');
-  const bhMap = generateMap('bridgehead', 224737);
-  const bhPlan = buildWayfindingPlan(bhMap);
-  const bhSky = collectVisibleSignageQuads({
-    staticProps: bhMap.props,
-    sim: { map: bhMap },
-    wayfindingPlan: bhPlan,
-    maxDist: 70,
-    ignoreFog: true,
-  }).filter((q) => q.tier === 'skyline');
-  assert.ok(bhSky.length >= WAYFINDING_SKYLINE_COUNT - 2, `bridgehead keeps ${bhSky.length} strips`);
-  assertSpaced(bhSky, 'bridgehead');
-  // A strip does not depend on the view: a camera that sees only part of the map shows a subset of
-  // the same strips at the same places.
-  const half = bhSky.slice(0, 8);
-  const xs = half.map((q) => q.cx);
-  const zs = half.map((q) => q.cz);
-  const box = {
-    minX: Math.min(...xs) - 1,
-    maxX: Math.max(...xs) + 1,
-    minZ: Math.min(...zs) - 1,
-    maxZ: Math.max(...zs) + 1,
-  };
-  const boxed = collectVisibleSignageQuads({
-    staticProps: bhMap.props,
-    sim: { map: bhMap },
-    wayfindingPlan: bhPlan,
-    camBounds: box,
-    maxDist: 70,
-    ignoreFog: true,
-  }).filter((q) => q.tier === 'skyline');
-  for (const q of boxed) {
-    assert.ok(
-      bhSky.some((f) => f.slotIndex === q.slotIndex && f.cx === q.cx && f.cz === q.cz),
-      'a boxed view shows the same strip at the same place'
-    );
-  }
-  for (const q of half)
-    assert.ok(
-      boxed.some((b) => b.slotIndex === q.slotIndex),
-      'strips inside the view stay'
-    );
+  assert.ok(streetQuads.length > 0, 'street signs near the camera target still show');
   assert.ok(
-    skylineOnly.some((q) => Math.hypot(q.cx, q.cz) > 120),
-    'Skyline quads beyond 70 u must remain visible at full zoom-out'
-  );
-  assert.ok(
-    streetOnly.every((q) => Math.hypot(q.cx, q.cz) <= 78),
+    streetQuads.every((q) => q.tier === 'street' && Math.hypot(q.cx, q.cz) <= 78),
     'Street quads must obey the 70 u distance cut-off'
   );
-  // Fog: a strip shows only once its place's tile is explored.
-  const firstPlace = ranked[0];
-  const fogged = collectVisibleSignageQuads({
-    staticProps: skyMap.props,
-    sim: {
-      map: skyMap,
-      fog: {
-        isWorldVisible: (x, z) => Math.hypot(x - (firstPlace.tx + 0.5) * 2, z - (firstPlace.tz + 0.5) * 2) > 1,
-      },
-    },
-    wayfindingPlan: skyPlan,
-    maxDist: 70,
-  }).filter((q) => q.tier === 'skyline');
-  assert.equal(fogged.length, WAYFINDING_SKYLINE_COUNT - 1, 'the unexplored place has no strip');
 
-  // 2. Street tier stays strictly within 1,024 quads while Skyline keeps its +32 budget
+  // 2. Street tier stays strictly within 1,024 quads
   const denseStreetProps = Array.from({ length: 300 }, (_, i) => ({
     type: 'vertSignTower',
     x: 100 + (i % 20) * 1.5,
@@ -891,6 +769,57 @@ test('#95: Skyline (<=32, exempt from 70u), Street (<=1024), and Ground (decals 
     stampedRoadIds.size >= 3,
     `Expected road paint decal IDs 10..15 stamped on map, got ${[...stampedRoadIds]}`
   );
+});
+
+test('#95: no place-name strip stands over bases, districts, portals or scenes (removed by owner decision)', async () => {
+  const wayfinding = await import('../src/engine/wayfindingAtlas.js');
+  const signage = await import('../src/engine/render/signagePass.js');
+  const { WAYFINDING_SLOTS, buildWayfindingPlan } = wayfinding;
+  const { collectVisibleSignageQuads } = signage;
+
+  // The atlas has no strip slots and the modules export nothing for them.
+  assert.ok(WAYFINDING_SLOTS.every((slot) => slot.kind === 'wide' || slot.kind === 'square'));
+  for (const name of ['WAYFINDING_SKYLINE_COUNT', 'WAYFINDING_SKYLINE_FIRST_SLOT', 'SKYLINE_PLACE_RANK']) {
+    assert.equal(wayfinding[name], undefined, `wayfindingAtlas exports no ${name}`);
+  }
+  assert.equal(signage.MAX_SKYLINE_QUADS, undefined, 'signagePass exports no MAX_SKYLINE_QUADS');
+
+  for (const [mapId, seed] of [
+    ['blackout_megaplex', 7541],
+    ['rustbasin', 1337],
+  ]) {
+    const map = generateMap(mapId, seed);
+    const plan = buildWayfindingPlan(map);
+    assert.equal('skylineSlotByPlaceId' in plan, false, `${mapId}: the plan maps no place to a strip`);
+    // Every plate is a sign list entry's plate; none is a bare place name.
+    for (const plate of plan.plates) {
+      assert.ok(plan.signBySlot.has(plate.slotIndex), `${mapId}: plate ${plate.slotIndex} comes from a sign`);
+    }
+    // Over each base and district, with the whole map explored, only street signs within the 70 u
+    // cut-off show, and every wayfinding quad is a sign's own plate.
+    const places = map.worldGraph.places.filter((pl) => pl.kind === 'base' || pl.kind === 'district');
+    assert.ok(places.length > 0);
+    for (const pl of places) {
+      const tx = (pl.tx + 0.5) * 2;
+      const tz = (pl.tz + 0.5) * 2;
+      const quads = collectVisibleSignageQuads({
+        staticProps: map.props,
+        sim: { map },
+        wayfindingPlan: plan,
+        camTargetX: tx,
+        camTargetZ: tz,
+        maxDist: 70,
+        ignoreFog: true,
+      });
+      for (const q of quads) {
+        assert.equal(q.tier, 'street', `${mapId}: every quad is a street sign`);
+        assert.ok(Math.hypot(q.cx - tx, q.cz - tz) <= 78, `${mapId}: no quad stands beyond the street cut-off`);
+        if (q.atlas === 'wayfinding') {
+          assert.ok(plan.signBySlot.has(q.slotIndex), `${mapId}: wayfinding quad ${q.slotIndex} is a sign's plate`);
+        }
+      }
+    }
+  }
 });
 
 test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated read-only reactive signs', async () => {

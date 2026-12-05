@@ -45,36 +45,10 @@ import {
 } from './programsAndBuffers.js';
 
 export const MAX_STREET_QUADS = 1024;
-export const MAX_SKYLINE_QUADS = 32;
-const MAX_SIGNAGE_QUADS = MAX_STREET_QUADS + MAX_SKYLINE_QUADS;
+const MAX_SIGNAGE_QUADS = MAX_STREET_QUADS;
 const MAX_SIGNAGE_VERTS = MAX_SIGNAGE_QUADS * 4;
 const MAX_SIGNAGE_INDICES = MAX_SIGNAGE_QUADS * 6;
 const MAX_SIGNAGE_DIST = 70.0;
-
-const SKYLINE_PROP_PRIORITY: Record<string, number> = {
-  vertSignTower: 1,
-  cyberSpire: 2,
-  megaTower: 3,
-  megaplexBlock: 4,
-  skylineCitadel: 5,
-  arcologyBlock: 6,
-  urbanCanopyBlock: 7,
-  habBlock: 8,
-  dataMonolith: 9,
-  holoMall: 10,
-  neonCapsuleHotel: 11,
-  transitArcade: 12,
-  harborBeaconLighthouse: 13,
-  rail_waystation: 14,
-  monorailStation: 15,
-  civicArenaDome: 16,
-  neonBillboardStack: 17,
-  sectorEdgeBlastPortal: 18,
-  highwayGantrySpan: 19,
-  neonSign: 20,
-  holoBillboard: 21,
-  cantileverSignMast: 22,
-};
 
 export interface SignageMount {
   x: number;
@@ -103,7 +77,7 @@ export interface SignageQuad {
   emissive: number;
   seed: number;
   atlas?: 'live' | 'wayfinding';
-  tier?: 'skyline' | 'street';
+  tier?: 'street';
   slotIndex?: number;
   dead?: boolean;
   animMode?: number;
@@ -139,9 +113,6 @@ export interface SignageCollectOptions {
   camBounds?: CullBounds | null;
   camTargetX?: number;
   camTargetZ?: number;
-  /** Ground direction from the camera target toward the eye; skyline strips face it (#95). */
-  camFacingX?: number;
-  camFacingZ?: number;
   maxDist?: number;
   ignoreFog?: boolean;
   isBuildingExplored?:
@@ -599,58 +570,6 @@ export function resolvePropSignageMounts(
 
 const _signageSpatialCache = new WeakMap<PropInstanceLike[], SignageSpatialIndex>();
 
-// Skyline strips (#95): a 16 x 4 u name stands at least 12 u up, 1.5 u above its anchor prop's signs.
-// From the 102 u camera height a 16 u strip spans about 200 px of a 1080-line view.
-const SKYLINE_SIGN_HALF_W = 8;
-const SKYLINE_SIGN_HALF_H = 2;
-const SKYLINE_SIGN_MIN_HEIGHT = 12;
-const SKYLINE_SIGN_GAP = 1.5;
-/** A skyline strip stands on a sign prop within this many world units of its place. */
-const SKYLINE_SEARCH_RADIUS = 24;
-/** Closest two skyline strips may stand (world units): the strip's full width. */
-const SKYLINE_SIGN_MIN_SPACING = SKYLINE_SIGN_HALF_W * 2;
-/** Neutral tint: signage.frag scales the plate by 0.55 + 0.72 * tint, which is 1.0 here. */
-const SKYLINE_SIGN_TINT: RgbTuple = [0.625, 0.625, 0.625];
-
-/** The best skyline anchor near a place: the highest-ranked sign prop, nearest first on a tie. */
-function findSkylineAnchor(
-  index: SignageSpatialIndex,
-  px: number,
-  pz: number,
-  claimed: ReadonlySet<PropInstanceLike>
-): SignageIndexEntry | null {
-  const cs = index.chunkSize;
-  const cx0 = clamp(Math.floor((px - SKYLINE_SEARCH_RADIUS) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
-  const cx1 = clamp(Math.floor((px + SKYLINE_SEARCH_RADIUS) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
-  const cz0 = clamp(Math.floor((pz - SKYLINE_SEARCH_RADIUS) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
-  const cz1 = clamp(Math.floor((pz + SKYLINE_SEARCH_RADIUS) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
-  let best: SignageIndexEntry | null = null;
-  let bestScore = Infinity;
-  for (let cz = cz0; cz <= cz1; cz++) {
-    for (let cx = cx0; cx <= cx1; cx++) {
-      const bucket = index.chunks[cz * SIGNAGE_CHUNK_GRID + cx];
-      for (let bi = 0; bi < bucket.length; bi++) {
-        const entry = bucket[bi];
-        const p = entry.prop;
-        if (p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle) || claimed.has(p)) continue;
-        if (p.hp !== undefined && p.hp <= 0) continue;
-        const prio = SKYLINE_PROP_PRIORITY[p.type];
-        if (prio === undefined || entry.mounts.length === 0) continue;
-        const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
-        const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
-        const dist = Math.hypot(wx - px, wz - pz);
-        if (dist > SKYLINE_SEARCH_RADIUS) continue;
-        const score = prio * 3.5 + dist;
-        if (score < bestScore) {
-          bestScore = score;
-          best = entry;
-        }
-      }
-    }
-  }
-  return best;
-}
-
 function getSignageSpatialIndex(
   staticProps: PropInstanceLike[],
   sim: RenderSimulationLike | null | undefined
@@ -1007,14 +926,11 @@ export function collectVisibleSignageQuads({
   camBounds = null,
   camTargetX = 0,
   camTargetZ = 0,
-  camFacingX = -Math.SQRT1_2,
-  camFacingZ = Math.SQRT1_2,
   maxDist = MAX_SIGNAGE_DIST,
   ignoreFog = false,
   isBuildingExplored = null,
   sampleTerrainHeight = null,
 }: SignageCollectOptions): SignageQuad[] {
-  const skylineQuads: SignageQuad[] = [];
   const streetQuads: SignageQuad[] = [];
   const maxD2 = maxDist * maxDist;
   const abandonedAreas = collectAbandonedAreas(sim);
@@ -1035,11 +951,6 @@ export function collectVisibleSignageQuads({
     }
     return true;
   };
-
-  const sampleHeight = (wx: number, wz: number): number =>
-    typeof sampleTerrainHeight === 'function'
-      ? sampleTerrainHeight(wx, wz)
-      : (sim?.map?.getHeightAtWorld?.(wx, wz) ?? sim?.map?.getHeightAt?.(wx, wz) ?? 0);
 
   const infVer = (sim as { _influenceVersion?: number } | null | undefined)?._influenceVersion;
   const canCacheInf = typeof infVer === 'number';
@@ -1082,7 +993,6 @@ export function collectVisibleSignageQuads({
     mt: SignageMount,
     m: number,
     isExpansionEntity: boolean,
-    tier: 'skyline' | 'street',
     isDeadSign: boolean,
     infCache: Map<PropInstanceLike, RgbTuple | null> | null
   ): SignageQuad => {
@@ -1183,9 +1093,8 @@ export function collectVisibleSignageQuads({
     const nx = nLx * cosP + nLz * sinP;
     const nz = -nLx * sinP + nLz * cosP;
 
-    const skylineScale = tier === 'skyline' ? 1.24 : 1.0;
-    const hw = mt.w * 0.5 * sc * skylineScale;
-    const hh = mt.h * 0.5 * heightScale * sc * skylineScale;
+    const hw = mt.w * 0.5 * sc;
+    const hh = mt.h * 0.5 * heightScale * sc;
 
     const animMode = resolveSignageAnimMode(mt.slotType, slotIndex, isWayfinding, isDeadSign);
 
@@ -1203,94 +1112,15 @@ export function collectVisibleSignageQuads({
       tint: isDeadSign ? PALETTE.metal.gunmetal : tint,
       // A dead mount neither glitches nor glows (#77): emissive 0 means no glow in signage.frag.
       glitchAmt: mt.dead ? 0.0 : isDeadSign ? 0.0 : glitchAmt,
-      emissive: mt.dead ? 0 : isDeadSign ? 0.18 : tier === 'skyline' ? 1.42 : isExpansionEntity ? 1.35 : 1.25,
+      emissive: mt.dead ? 0 : isDeadSign ? 0.18 : isExpansionEntity ? 1.35 : 1.25,
       seed: (seedBase + m) * 0.13,
       atlas: isWayfinding ? 'wayfinding' : 'live',
-      tier,
+      tier: 'street',
       slotIndex,
       dead: isDeadSign,
       animMode,
     };
   };
-
-  // Skyline tier (#95): one place-name strip per ranked place from the wayfinding atlas, standing above
-  // the tallest sign prop near the place (or above the place itself), turned to face the camera and
-  // sized to read from the 102 u camera height. Exempt from the 70 u street cut-off; fog-gated on the
-  // place's own tile.
-  const skylineSlots = wayfindingPlan?.skylineSlotByPlaceId;
-  const places = (
-    sim?.map as { worldGraph?: { places?: Array<{ id: number; kind: string; tx: number; tz: number }> } } | undefined
-  )?.worldGraph?.places;
-  if (skylineSlots && skylineSlots.size > 0 && Array.isArray(places)) {
-    const fLen = Math.hypot(camFacingX, camFacingZ) || 1;
-    const nx = camFacingX / fLen;
-    const nz = camFacingZ / fLen;
-    const placeById = new Map(places.map((pl) => [pl.id, pl]));
-    // Strips are placed in rank order over every explored place, whatever the camera sees, so a strip
-    // never moves as the view pans. A prop carries one strip, and a strip that would stand within
-    // SKYLINE_SIGN_MIN_SPACING of a higher-ranked one is left out, so two names never overlap.
-    const claimedAnchors = new Set<PropInstanceLike>();
-    const placed: Array<readonly [number, number]> = [];
-    for (const [placeId, slotIndex] of skylineSlots) {
-      if (skylineQuads.length >= MAX_SKYLINE_QUADS) break;
-      const pl = placeById.get(placeId);
-      if (!pl) continue;
-      let wx = (pl.tx + 0.5) * TILE_SIZE;
-      let wz = (pl.tz + 0.5) * TILE_SIZE;
-      if (!isExplored(wx, wz)) continue;
-      let ground = sampleHeight(wx, wz);
-      let top = ground + SKYLINE_SIGN_MIN_HEIGHT;
-      // Stand on the tallest-ranked sign prop near the place, when there is one.
-      const anchor = staticIndex ? findSkylineAnchor(staticIndex, wx, wz, claimedAnchors) : null;
-      if (anchor) {
-        const ap = anchor.prop;
-        wx = ap.x ?? ap.wx ?? ((ap.tx ?? 0) + 0.5) * TILE_SIZE;
-        wz = ap.z ?? ap.wz ?? ((ap.tz ?? 0) + 0.5) * TILE_SIZE;
-        ground = typeof ap.y === 'number' && Number.isFinite(ap.y) ? ap.y : sampleHeight(wx, wz);
-        const city = isCityBuildingProp(ap.type);
-        const sc = (ap.scale ?? 1) * (city ? 1.2 : 1);
-        let mountTop = 0;
-        for (const mt of anchor.mounts) mountTop = Math.max(mountTop, (mt.y + mt.h * 0.5) * (city ? 1.18 : 1) * sc);
-        top = Math.max(ground + SKYLINE_SIGN_MIN_HEIGHT, ground + mountTop + SKYLINE_SIGN_GAP);
-      }
-      let crowded = false;
-      for (let k = 0; k < placed.length && !crowded; k++) {
-        crowded = Math.hypot(placed[k][0] - wx, placed[k][1] - wz) < SKYLINE_SIGN_MIN_SPACING;
-      }
-      if (crowded) continue;
-      placed.push([wx, wz]);
-      if (anchor) claimedAnchors.add(anchor.prop);
-      if (
-        camBounds &&
-        (wx + SKYLINE_SIGN_HALF_W < camBounds.minX ||
-          wx - SKYLINE_SIGN_HALF_W > camBounds.maxX ||
-          wz + SKYLINE_SIGN_HALF_W < camBounds.minZ ||
-          wz - SKYLINE_SIGN_HALF_W > camBounds.maxZ)
-      )
-        continue;
-      skylineQuads.push({
-        cx: wx,
-        cy: top + SKYLINE_SIGN_HALF_H,
-        cz: wz,
-        rx: nz,
-        rz: -nx,
-        nx,
-        nz,
-        hw: SKYLINE_SIGN_HALF_W,
-        hh: SKYLINE_SIGN_HALF_H,
-        uv: getWayfindingSlotUv(slotIndex),
-        tint: SKYLINE_SIGN_TINT,
-        glitchAmt: 0,
-        emissive: 1.42,
-        seed: placeId * 0.13,
-        atlas: 'wayfinding',
-        tier: 'skyline',
-        slotIndex,
-        dead: false,
-        animMode: SIGNAGE_ANIM_MODE.STATIC,
-      });
-    }
-  }
 
   // Street tier (<= 1,024 quads within maxDist = 70 u)
   const emitProp = (
@@ -1325,7 +1155,7 @@ export function collectVisibleSignageQuads({
 
     for (let m = 0; m < mounts.length && streetQuads.length < MAX_STREET_QUADS; m++) {
       const isDeadSign = abandonedProp || Boolean(mounts[m].dead);
-      streetQuads.push(buildPropMountQuad(p, i, mounts[m], m, isExpansionEntity, 'street', isDeadSign, infCache));
+      streetQuads.push(buildPropMountQuad(p, i, mounts[m], m, isExpansionEntity, isDeadSign, infCache));
     }
   };
 
@@ -1450,7 +1280,7 @@ export function collectVisibleSignageQuads({
     }
   }
 
-  return [...skylineQuads, ...streetQuads];
+  return streetQuads;
 }
 
 /**
@@ -1548,8 +1378,6 @@ export class SignagePass {
       camBounds,
       camTargetX: camera?.targetX ?? 0,
       camTargetZ: camera?.targetZ ?? 0,
-      camFacingX: camera?.eye ? camera.eye[0] - (camera.targetX ?? 0) : -Math.SQRT1_2,
-      camFacingZ: camera?.eye ? camera.eye[2] - (camera.targetZ ?? 0) : Math.SQRT1_2,
       ignoreFog,
       isBuildingExplored,
       sampleTerrainHeight,
