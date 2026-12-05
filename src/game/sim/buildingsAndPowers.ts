@@ -10,6 +10,7 @@ import {
   YARD_TIERS,
   LAUNCHPAD_CONFIG,
   getDefName,
+  getDefShort,
   getYardTierName,
 } from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
@@ -1218,7 +1219,7 @@ export const buildingsAndPowersMethods = {
               });
               if (isLocal) {
                 this.popups.push({
-                  text: 'LAUNCHPAD LOST — RECOVERY ABORTED',
+                  text: `${getDefShort(BUILDINGS.launchpad, facId).toUpperCase()} LOST — RECOVERY ABORTED`,
                   x: r.ship.x,
                   y: r.ship.y + 3.0,
                   z: r.ship.z,

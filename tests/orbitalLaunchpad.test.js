@@ -1,7 +1,7 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { WORLD_SIZE } from '../src/engine/math.js';
-import { SIM_DT, LAUNCHPAD_CONFIG } from '../src/game/config.js';
+import { SIM_DT, LAUNCHPAD_CONFIG, BUILDINGS, getDefShort } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
 import { getStarlinkPositions } from '../src/game/sim/buildingsAndPowers.js';
@@ -326,6 +326,11 @@ test('Orbital Launchpad lost mid-mission: satellites still deploy, and every sta
     assert.equal(r.ship.crashed, true, `${c.label}: ship crashed`);
     assert.equal(sat.launchingRockets.includes(r), false, `${c.label}: mission ends`);
     assert.equal(r.satsDeployed, true, `${c.label}: satellites deployed`);
+    const padShort = getDefShort(BUILDINGS.launchpad, sim._getTeamFactionId(0)).toUpperCase();
+    assert.ok(
+      sim.popups.some((p) => p.text === `${padShort} LOST — RECOVERY ABORTED`),
+      `${c.label}: the abort popup names the team's own pad`
+    );
   }
 });
 
