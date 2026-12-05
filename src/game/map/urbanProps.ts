@@ -21,6 +21,7 @@ import {
   isInsideSpawnBuildZone,
   createStageRng,
   deriveStablePropId,
+  KERB_PASSABLE_ACCENTS,
   type TilePoint,
   type MapProp,
   type UrbanDistrict,
@@ -46,8 +47,6 @@ import { frameExpansionFeatures } from './expansionFeatures.js';
 
 /** Tiles around an objective kit's site kept free of district props: its capture radius (#51). */
 const OBJECTIVE_SITE_CLEAR_RADIUS = 3;
-/** Passable street accents that stand on a district kerb tile where a blocking pick would close a lane. */
-const KERB_PASSABLE_ACCENTS = ['steamVentGrate', 'hologramProjectorPad', 'neonLanternArch', 'crosswalkSignalArch'];
 
 export interface PopulatePropsOptions {
   densityMult?: number;
@@ -230,7 +229,6 @@ export function populateRichProps(
 
   const linkCoreMask = buildLinkCoreMask(map);
   const anchorLanesMask = map.fields?.anchorLanes;
-  const laneMask = map.fields?.lanes;
   const canPlaceProp = (
     tx: number,
     tz: number,
@@ -258,12 +256,13 @@ export function populateRichProps(
   // takes in the kerb ring beside a road); a prop units pass through or under may, as on master, where
   // only asphalt is refused (`canPlaceProp`). On a kerb tile inside a district a refused blocking pick
   // gives way to a passable street accent, so the kerb keeps its dressing and the lane stays open.
-  // The Phase 2b anchor lanes (#64, `fields.anchorLanes`) are kept clear of blocking props the same way.
+  // The kept-clear walk paths (#64, #19, `fields.anchorLanes`) are kept clear of blocking props the same
+  // way. The radius-2 `lanes` mask does not turn district buildings away: it covered so much of each
+  // district that the buildings gave way to kerb accents.
   const blocksLane = (kind: string, tx: number, tz: number): boolean =>
     !PASSABLE_OVERHEAD_PROPS.has(kind) &&
-    (linkCoreMask[tz * MAP_SIZE + tx] === 1 ||
-      laneMask?.[tz * MAP_SIZE + tx] === 1 ||
-      anchorLanesMask?.[tz * MAP_SIZE + tx] === 1);
+    (linkCoreMask[tz * MAP_SIZE + tx] === 1 || anchorLanesMask?.[tz * MAP_SIZE + tx] === 1);
+  const onKeptPath = (tx: number, tz: number): boolean => anchorLanesMask?.[tz * MAP_SIZE + tx] === 1;
   const kerbAccent = (tx: number, tz: number): string =>
     KERB_PASSABLE_ACCENTS[(tx * 7 + tz * 3) % KERB_PASSABLE_ACCENTS.length];
 
@@ -629,6 +628,9 @@ export function populateRichProps(
             : i % 3 === 1
               ? 'cyberFence'
               : 'parkedCar';
+      // A kerb tile on a kept-clear walk path takes no dressing; the kerb walk moves on (#19). A blocking
+      // pick on a link core gives way to a passable accent, as before.
+      if (!PASSABLE_OVERHEAD_PROPS.has(streetKind) && onKeptPath(tx, tz)) continue;
       const kind = blocksLane(streetKind, tx, tz) ? kerbAccent(tx, tz) : streetKind;
       const isFurn = STREET_FURNITURE_TYPES.has(kind);
       addProp(kind, tx, tz, 0.92, 1.15, isFurn ? getCardinalRoadYaw(kind, tx, tz) : null);
@@ -755,6 +757,42 @@ export function populateRichProps(
   }
   shuffle(lotCoords);
 
+  // Kept-clear walk paths (#19, #64): a district building turned away from a path tile moves to the
+  // nearest free tile of its own district off the paths, searched ring by ring out to RELOCATE_RADIUS,
+  // at RELOCATE_SPACING of its pass's own spacing. It is placed at once, so it crowds later picks as it
+  // would have on the path.
+  const RELOCATE_RADIUS = 8;
+  const RELOCATE_SPACING = 0.75;
+  type DistrictSpec = { kind: string; minS: number; maxS: number; yaw: number | null };
+  const placeOffPath = (ox: number, oz: number, di: number, minDist: number, spec: DistrictSpec): boolean => {
+    for (let r = 1; r <= RELOCATE_RADIUS; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const tx = ox + dx;
+          const tz = oz + dz;
+          if (tx < 0 || tz < 0 || tx >= MAP_SIZE || tz >= MAP_SIZE) continue;
+          if (districtTileIndex[tz * MAP_SIZE + tx] !== di || onKeptPath(tx, tz)) continue;
+          if (!farEnough(null, tx, tz, minDist) || isTacticalAvenue(tx, tz)) continue;
+          if (!canPlaceProp(tx, tz, false, false)) continue;
+          // The same building moves: a 2x2 block that would land beside asphalt is the one case that
+          // is not moved there, as `pickDistrictProp` never puts one beside asphalt.
+          if (FOOTPRINT_2X2_TYPES.has(spec.kind) && hasBiomeNear(tx, tz, BIOME.ASPHALT, 1)) continue;
+          if (blocksLane(spec.kind, tx, tz)) continue;
+          const yaw =
+            spec.yaw === null
+              ? null
+              : STREET_FURNITURE_TYPES.has(spec.kind)
+                ? getCardinalRoadYaw(spec.kind, tx, tz)
+                : getDistrictBlockYaw(spec.kind, tx, tz);
+          addProp(spec.kind, tx, tz, spec.minS, spec.maxS, yaw);
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   activeStage = 'district_lot';
   const span = lotStride - 1;
   for (let i = 0; i < lotCoords.length && props.length - plannedPropCount < districtBudget; i++) {
@@ -776,14 +814,32 @@ export function populateRichProps(
     }
     if (cands.length === 0) continue;
 
+    // A lot's building stands on the first free tile of the lot off the link cores and kept-clear walk
+    // paths (#19). A lot with no such tile moves its building off the path (`placeOffPath`), or failing
+    // that takes a passable kerb accent.
     const startIdx = rng.int(0, cands.length - 1);
+    let accentAt: [number, number] | null = null;
+    let accentSpec: DistrictSpec | null = null;
+    let built = false;
     for (let k = 0; k < cands.length; k++) {
       const [tx, tz] = cands[(startIdx + k) % cands.length];
       if (!farEnough(null, tx, tz, lotMinDist)) continue;
       const spec = pickDistrictProp(districts[di], tx, tz);
-      if (blocksLane(spec.kind, tx, tz)) addProp(kerbAccent(tx, tz), tx, tz, 0.92, 1.12, null);
-      else addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+      if (blocksLane(spec.kind, tx, tz)) {
+        if (!accentAt) {
+          accentAt = [tx, tz];
+          accentSpec = spec;
+        }
+        continue;
+      }
+      addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+      built = true;
       break;
+    }
+    if (!built && accentAt && accentSpec) {
+      const [ax, az] = accentAt;
+      const moved = onKeptPath(ax, az) && placeOffPath(ax, az, di, lotMinDist * RELOCATE_SPACING, accentSpec);
+      if (!moved) addProp(kerbAccent(ax, az), ax, az, 0.92, 1.12, null);
     }
   }
 
@@ -799,8 +855,11 @@ export function populateRichProps(
         if (isTacticalAvenue(tx, tz)) continue;
         if (!farEnough(null, tx, tz, tightMinDist)) continue;
         const spec = pickDistrictProp(districts[di], tx, tz);
-        if (blocksLane(spec.kind, tx, tz)) addProp(kerbAccent(tx, tz), tx, tz, 0.92, 1.12, null);
-        else addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+        // A building turned away from a kept-clear walk path moves off it (#19); on a link core a
+        // passable kerb accent stands instead, as before.
+        if (!blocksLane(spec.kind, tx, tz)) addProp(spec.kind, tx, tz, spec.minS, spec.maxS, spec.yaw);
+        else if (onKeptPath(tx, tz)) placeOffPath(tx, tz, di, tightMinDist * RELOCATE_SPACING, spec);
+        else addProp(kerbAccent(tx, tz), tx, tz, 0.92, 1.12, null);
       }
     }
   }

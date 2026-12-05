@@ -63,6 +63,17 @@ export const HAZARD_FAMILY_HUES = {
 export const HAZARD_RESERVED_HUE_SET: ReadonlySet<string> = new Set<string>(Object.values(HAZARD_FAMILY_HUES));
 
 /**
+ * Passable street accents that stand on a district kerb tile where a blocking pick would close a link
+ * core (#47, #19). The audit reports their share of district props (`districtKerbAccentShare`).
+ */
+export const KERB_PASSABLE_ACCENTS: readonly string[] = [
+  'steamVentGrate',
+  'hologramProjectorPad',
+  'neonLanternArch',
+  'crosswalkSignalArch',
+];
+
+/**
  * Live (non-dead) signage prop types carrying skyline, wide, tall, marquee,
  * highway, or beacon mounts in PROP_SIGNAGE_MOUNTS (#81).
  */

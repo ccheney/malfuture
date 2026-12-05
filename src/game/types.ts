@@ -65,8 +65,8 @@ export interface MapFields {
   /** Optional theme-driven zone weight multipliers propagated from MapTheme.zoneMix. */
   zoneMix?: Partial<Record<ZoneId, number>>;
   /**
-   * Phase 2b anchor lanes (#64): the stretch of the walk path from each new rule anchor that leaves
-   * asphalt and `lanes`, widened by one tile. Blocking props are refused on it.
+   * Kept-clear walk paths (#64, #19): the whole walk path from each new rule anchor and each salvage
+   * relay to its nearest spawns, widened by one tile. Blocking props are refused on it.
    */
   anchorLanes?: Uint8Array;
 }

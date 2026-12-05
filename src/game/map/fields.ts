@@ -646,12 +646,15 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
     }
   }
 
-  // Phase 2b anchor lanes (#64): from each new rule anchor, follow the walk path to its nearest spawns
-  // and mark only the stretches that leave the roads and the lanes above, at radius 1. Where the path
-  // runs on asphalt or an existing lane nothing new is marked, so district streets keep their dressing.
+  // Kept-clear walk paths (#64, #19): from each new rule anchor and each salvage relay, follow the walk
+  // path to its nearest spawns (one for a mirrored landmark, two otherwise) and mark the whole path,
+  // roads and lane cores included, at radius 1. District buildings stay off these paths and move to the
+  // nearest free tile beside them (`urbanProps`), so the contested walks stay even without the radius-2
+  // `lanes` mask, which no longer turns district buildings away.
   const anchorLaneCore = new Uint8Array(N);
-  for (let k = 0; k < objectiveAnchors.length; k++) {
-    const anchor = objectiveAnchors[k];
+  const laneAnchors = [...objectiveAnchors, ...salvageNodes.map((n) => ({ ...n, spawnLimit: 2 }))];
+  for (let k = 0; k < laneAnchors.length; k++) {
+    const anchor = laneAnchors[k];
     const rankedSpawns: Array<{ si: number; goalIdx: number; dist: number }> = [];
     for (let si = 0; si < spawnResults.length; si++) {
       const res = spawnResults[si];
@@ -664,7 +667,7 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
     rankedSpawns.sort((a, b) => a.dist - b.dist || a.si - b.si);
     for (let r = 0; r < Math.min(anchor.spawnLimit, rankedSpawns.length); r++) {
       const item = rankedSpawns[r];
-      markLeavingStretch(spawnResults[item.si], item.goalIdx, biomes, laneCore, anchorLaneCore);
+      markWalkPath(spawnResults[item.si], item.goalIdx, anchorLaneCore);
     }
   }
   const anchorLanes = widenMask(anchorLaneCore, size, 1);
@@ -705,23 +708,14 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
   };
 }
 
-/**
- * Walk the path from `goalIdx` back to the spawn in `res` and put into `out` every tile of it that is
- * neither asphalt nor in `laneCore`: the stretches where the path leaves the roads and lanes.
- */
-function markLeavingStretch(
-  res: SpawnPathResult,
-  goalIdx: number,
-  biomes: Uint8Array,
-  laneCore: Uint8Array,
-  out: Uint8Array
-): void {
+/** Walk the path from `goalIdx` back to the spawn in `res` and put every tile of it into `out`. */
+function markWalkPath(res: SpawnPathResult, goalIdx: number, out: Uint8Array): void {
   if (res.startIdx < 0 || goalIdx < 0) return;
   if (goalIdx !== res.startIdx && res.parent[goalIdx] < 0) return;
   let cur = goalIdx;
   let guard = res.parent.length;
   while (cur >= 0 && guard-- > 0) {
-    if (!laneCore[cur] && biomes[cur] !== BIOME.ASPHALT) out[cur] = 1;
+    out[cur] = 1;
     if (cur === res.startIdx) return;
     cur = res.parent[cur];
   }
