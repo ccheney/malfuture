@@ -34,6 +34,7 @@ const CONCRETE_PAD_LAND_PROPS = new Set<string>([
   'monorailGantry',
 ]);
 import type { CoverField, KitRule, LinkClass, MapFields, Place, SceneSite, SceneState, ZoneId } from '../types.js';
+import { measureCoverFieldWalkDistances, selectFairCoverFields } from './coverFields.js';
 import {
   BIOME,
   COLORED_URBAN_TYPES,
@@ -4061,12 +4062,60 @@ export function composeSceneKits(
   }
 
   map.sceneSites = acceptedSites;
-  const coverFields: CoverField[] = [];
+  const coverHosts: SceneSite[] = [];
   for (let i = 0; i < acceptedSites.length; i++) {
     const s = acceptedSites[i];
-    if (!s || s.rule || s.hazardKind || s.kitId.startsWith('rule_') || s.kitId.startsWith('hazard_')) continue;
-    if (!s.coverRadius || s.coverRadius <= 0) continue;
-    if (minDistToSpawns(s.tx, s.tz, map.spawns) < 18) continue;
+    if (!s || !s.coverRadius || s.coverRadius <= 0) continue;
+    const eligible =
+      !s.rule &&
+      !s.hazardKind &&
+      !s.kitId.startsWith('rule_') &&
+      !s.kitId.startsWith('hazard_') &&
+      minDistToSpawns(s.tx, s.tz, map.spawns) >= 18;
+    if (eligible) {
+      coverHosts.push(s);
+    } else {
+      delete s.coverRadius;
+      delete s.coverDamageMult;
+    }
+  }
+  // Fairness (#112, #64): keep a field only where every spawn's walk to its nearest field is in the band.
+  let fairHosts = coverHosts;
+  if (coverHosts.length > 0 && map.spawns.length >= 2) {
+    const walkDist = measureCoverFieldWalkDistances(map, coverHosts);
+    const groupBySite = new Map<SceneSite, number>();
+    for (let i = 0; i < acceptedRecords.length; i++) {
+      const gid = acceptedRecords[i].coverGroupId;
+      if (gid !== undefined) groupBySite.set(acceptedRecords[i].site, gid);
+    }
+    const groups: number[][] = [];
+    const groupIndex = new Map<number, number>();
+    for (let i = 0; i < coverHosts.length; i++) {
+      const gid = groupBySite.get(coverHosts[i]);
+      if (gid === undefined) {
+        groups.push([i]);
+        continue;
+      }
+      const at = groupIndex.get(gid);
+      if (at === undefined) {
+        groupIndex.set(gid, groups.length);
+        groups.push([i]);
+      } else {
+        groups[at].push(i);
+      }
+    }
+    const kept = new Set(selectFairCoverFields(walkDist, groups, map.spawns.length));
+    fairHosts = coverHosts.filter((s, i) => {
+      if (kept.has(i)) return true;
+      delete s.coverRadius;
+      delete s.coverDamageMult;
+      return false;
+    });
+  }
+  const coverFields: CoverField[] = [];
+  for (let i = 0; i < fairHosts.length; i++) {
+    const s = fairHosts[i];
+    if (!s.coverRadius) continue;
     coverFields.push({
       id: `cover_${s.id}`,
       siteId: s.id,
