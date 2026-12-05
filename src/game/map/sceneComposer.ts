@@ -2848,8 +2848,10 @@ export function planSceneSites(
           active.push(kit);
           selected.push(kit.id);
         }
-      } else if (!selected.includes(kit.id)) {
-        selected.push(kit.id);
+      } else {
+        // The small kit is a kind of scene like any other: it counts toward the map's kit maximum (14).
+        noteUsed(kit, 1);
+        if (!selected.includes(kit.id)) selected.push(kit.id);
       }
       break;
     }

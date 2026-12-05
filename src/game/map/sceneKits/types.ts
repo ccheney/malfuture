@@ -148,8 +148,8 @@ export interface SceneKit {
   maxCount?: number;
   /**
    * A kit only the start-view pass draws (#81): it fills a spawn's opening frame where none of the
-   * theme's own kits fits. It is in no theme draw and no shared tail, and it is left out of the map's
-   * count of scenic kits.
+   * theme's own kits fits. It is in no theme draw and no shared tail. Once placed it counts as one of
+   * the map's kinds of scene, toward the 14-kit maximum, and its sites count as scenic sites.
    */
   startViewOnly?: boolean;
 }

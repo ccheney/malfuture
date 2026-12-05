@@ -85,13 +85,16 @@ test('Phase 3 (#78): every preset draws its scenes from its MapTheme, places its
     assert.ok(theme, `${mapId}: has a MapTheme`);
     assert.equal(map.mapTheme, theme, `${mapId}: map.mapTheme is its preset theme`);
     const inTheme = new Set([...theme.kits, theme.hero, ...SHARED_SMALL_KIT_IDS]);
-    // The small start-view kit (#81) is drawn by the start-view pass alone and is not a kind of scene.
-    const scenic = (map.sceneSites || []).filter(
-      (s) => !s.rule && !s.hazardKind && !getSceneKitById(s.kitId)?.startViewOnly
-    );
+    // The small start-view kit (#81) is in no theme, but it is a kind of scene and counts toward the maximum.
+    const scenic = (map.sceneSites || []).filter((s) => !s.rule && !s.hazardKind);
     const outside = [
       ...new Set(
-        scenic.filter((s) => !inTheme.has(s.kitId) && !getSceneKitById(s.kitId)?.anchorBind).map((s) => s.kitId)
+        scenic
+          .filter((s) => {
+            const kit = getSceneKitById(s.kitId);
+            return !inTheme.has(s.kitId) && !kit?.anchorBind && !kit?.startViewOnly;
+          })
+          .map((s) => s.kitId)
       ),
     ];
     if (outside.length > 0) failures.push(`${mapId}: kits outside theme ${theme.id}: ${outside.join(', ')}`);
