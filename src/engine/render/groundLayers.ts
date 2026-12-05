@@ -1801,10 +1801,12 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
       const wx = typeof ep.x === 'number' ? ep.x : typeof ep.tx === 'number' ? (ep.tx + 0.5) * TILE_SIZE : undefined;
       const wz = typeof ep.z === 'number' ? ep.z : typeof ep.tz === 'number' ? (ep.tz + 0.5) * TILE_SIZE : undefined;
       if (wx === undefined || wz === undefined) continue;
+      // A portal's yaw points into the map. EXIT is painted on the road inside the portal and reads
+      // for a driver heading out, so it faces the other way.
       const yaw = ep.yaw ?? 0;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
-      stampRoadPaint(wx - fx * 6, wz - fz * 6, DECAL_ID.ROAD_TEXT_EXIT, DECAL_HUE_ID.AMBER, yaw);
+      stampRoadPaint(wx + fx * 6, wz + fz * 6, DECAL_ID.ROAD_TEXT_EXIT, DECAL_HUE_ID.AMBER, yaw + Math.PI);
     }
   }
 

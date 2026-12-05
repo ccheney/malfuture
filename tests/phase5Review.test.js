@@ -1506,3 +1506,77 @@ test('signage shader: a dead sign loses some of its letters, the same ones every
     assert.ok(dark / total > 0.2 && dark / total < 0.6, `seed ${seed}: ${dark} of ${total} letters dark`);
   }
 });
+
+test('signs follow a replay rewind: a sign on a prop destroyed after a keyframe is drawn again once the keyframe is restored', async () => {
+  const { collectVisibleSignageQuads, PROP_SIGNAGE_MOUNTS } = await import('../src/engine/render/signagePass.js');
+  const { SIM_DT } = await import('../src/game/config.js');
+  const sim = new Simulation({
+    mapId: 'rustbasin',
+    seed: 4242,
+    enableAI: false,
+    localTeam: -1,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+    slots: [
+      { faction: 'ironbloom', isHuman: false },
+      { faction: 'glassbone', isHuman: false },
+    ],
+  });
+  for (let i = 0; i < 20; i++) sim.update(SIM_DT);
+  const heldProps = sim.map.props;
+  const sign = sim.destructibleProps.find(
+    (p) => p.state !== 'destroyed' && (PROP_SIGNAGE_MOUNTS[p.type] || []).some((m) => m.slotType !== 'hazard')
+  );
+  assert.ok(sign, 'the map has a destructible prop that carries a sign');
+  const near = () =>
+    collectVisibleSignageQuads({
+      staticProps: heldProps,
+      sim,
+      camBounds: { minX: sign.x - 4, maxX: sign.x + 4, minZ: sign.z - 4, maxZ: sign.z + 4 },
+      camTargetX: sign.x,
+      camTargetZ: sign.z,
+      ignoreFog: true,
+    }).filter((q) => q.tier === 'street' && Math.hypot(q.cx - sign.x, q.cz - sign.z) < 3);
+  const before = near().length;
+  assert.ok(before > 0, 'the sign is drawn');
+
+  const kf = sim.captureKeyframe();
+  sim.damageProp(sign, 1e6, null);
+  for (let i = 0; i < 80; i++) sim.update(SIM_DT);
+  assert.equal(sign.state, 'destroyed');
+  assert.equal(near().length, 0, 'a destroyed prop shows no sign');
+
+  assert.equal(sim.restoreKeyframe(kf), true);
+  assert.equal(sim.map.props, heldProps, 'the renderer still holds the map props array');
+  assert.equal(near().length, before, 'after the rewind the sign is drawn again');
+});
+
+test('road paint: EXIT is painted on the road inside each edge portal and reads for a driver heading out (#95)', async () => {
+  const { generateMap, resolveMapSeed } = await import('../src/game/mapGen.js');
+  const { DECAL_ID, bakeGroundDecalMap, createGroundLayersState } =
+    await import('../src/engine/render/groundLayers.js');
+  const map = generateMap('rustbasin', resolveMapSeed('rustbasin'));
+  const st = createGroundLayersState();
+  bakeGroundDecalMap(st, map);
+  const { decalPixels: px, size: n, worldSize: ws } = st;
+  const exits = new Map();
+  for (let z = 0; z < n; z++) {
+    for (let x = 0; x < n; x++) {
+      const o = (z * n + x) * 4;
+      if ((px[o] & 0x0f) !== DECAL_ID.ROAD_TEXT_EXIT) continue;
+      const cx = ((x + 0.5) * ws) / n - (px[o + 1] / 255 - 0.5) * 32;
+      const cz = ((z + 0.5) * ws) / n - (px[o + 2] / 255 - 0.5) * 32;
+      const yaw = ((((px[o] >> 7) << 3) | (px[o + 3] & 7)) * Math.PI) / 8;
+      exits.set(`${Math.round(cx)},${Math.round(cz)}`, { cx, cz, yaw });
+    }
+  }
+  assert.equal(exits.size, map.edgePortals.length, 'one EXIT per edge portal');
+  for (const ep of map.edgePortals) {
+    const e = [...exits.values()].find((v) => Math.hypot(v.cx - ep.x, v.cz - ep.z) < 8);
+    assert.ok(e, `an EXIT stands inside ${ep.id}`);
+    assert.ok(e.cx > 0 && e.cx < ws && e.cz > 0 && e.cz < ws, 'on the map');
+    // The word's forward (sin yaw, cos yaw) points from the paint toward the portal, out of the map.
+    const fwd = Math.sin(e.yaw) * (ep.x - e.cx) + Math.cos(e.yaw) * (ep.z - e.cz);
+    assert.ok(fwd > 0, `${ep.id}: EXIT faces the way out`);
+  }
+});
