@@ -391,6 +391,7 @@ test('Multiplayer hold: a guest who skips and orders, and the host, change nothi
 
   hostNet.launchMatch();
   assert.equal(hostNet.isIntroStarted(), false);
+  assert.equal(hostNet.isIntroHoldActive(), true);
 
   // Guest skips: ready message, then orders during the hold
   assert.equal(guest.notifyIntroReady(), true);
@@ -414,8 +415,17 @@ test('Multiplayer hold: a guest who skips and orders, and the host, change nothi
     ]
   );
   // After the start, commands go straight through
+  assert.equal(hostNet.isIntroHoldActive(), false);
   assert.equal(guest.sendCommand('stop', { unitIds: [1] }), true);
   assert.equal(applied.length, 3);
+
+  // HUD orders the host gives itself go through the session while it holds, so they wait too
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const dispatch = mainSrc.slice(mainSrc.indexOf('const dispatchCommand = '), mainSrc.indexOf('const buildUiNetState'));
+  assert.match(
+    dispatch,
+    /if \(netSession\.isHost\(\) && netSession\.isIntroHoldActive\(\)\) \{[\s\S]*?netSession\.sendCommand\(cmd, payload\);\s*return true;/
+  );
   hostNet.leave();
   guest.leave();
 });

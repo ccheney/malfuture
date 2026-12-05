@@ -1542,6 +1542,11 @@ export class NetSession {
   }
 
   /** Host side: true from `launchMatch` until the agreed start is announced. Commands are held meanwhile. */
+  /** Host: true while orders wait for the agreed intro start (#108). */
+  isIntroHoldActive(): boolean {
+    return this._isIntroHoldActive();
+  }
+
   _isIntroHoldActive(): boolean {
     return this.role === 'host' && this.inMatch && !this._introStartAnnounced && this._introExpectedPeers.size > 0;
   }

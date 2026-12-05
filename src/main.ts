@@ -621,6 +621,11 @@ async function main(): Promise<void> {
       netSession.sendCommand(cmd, payload);
       return true;
     }
+    if (netSession.isHost() && netSession.isIntroHoldActive()) {
+      // The host's own orders wait for the agreed start in the same queue as its guests' (#108)
+      netSession.sendCommand(cmd, payload);
+      return true;
+    }
     if (replayManager.isRecording() && sim && !sim.gameOver) {
       replayManager.recordCommand(sim.tick, getLocalTeam(), cmd, payload);
     }
