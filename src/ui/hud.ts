@@ -4189,6 +4189,8 @@ export class HUDController {
         (this.cmdReturn && !this.cmdReturn.hidden) ||
         (this.cmdRally && !this.cmdRally.hidden) ||
         (this.cmdPowerToggle && !this.cmdPowerToggle.hidden) ||
+        (this.cmdRepair && !this.cmdRepair.hidden) ||
+        (this.cmdSell && !this.cmdSell.hidden) ||
         (this.cmdCancelConstruction && !this.cmdCancelConstruction.hidden)
       );
       const hasDynamicAction = Boolean(this._expActionsEl && this._expActionsEl.childElementCount > 0);

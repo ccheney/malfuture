@@ -514,44 +514,45 @@
           <div id="inspector-buffs" class="inspector-buffs" hidden aria-label="Active Upgrades and Modifiers"></div>
           <p id="inspector-desc" class="inspector-desc" hidden></p>
           <div id="inspector-hint" class="inspector-hint" hidden></div>
+        </div>
 
-          <div id="inspector-actions" class="inspector-actions">
-            <button type="button" id="cmd-attack-move" class="bt cmd-btn" title="Attack-Move (G)">
-              <span class="k cmd-key">G</span> ATK-MOVE
-            </button>
-            <button type="button" id="cmd-patrol" class="bt cmd-btn" title="Patrol Route" hidden>
-              PATROL
-            </button>
-            <button type="button" id="cmd-stop" class="bt cmd-btn" title="Stop (Z)">
-              <span class="k cmd-key">Z</span> STOP
-            </button>
-            <button type="button" id="cmd-pack-yard" class="bt cmd-btn mcv-action" title="Pack Construction Yard into Mobile Construction Vehicle (U)" hidden>
-              <span class="k cmd-key">U</span> PACK TO MCV
-            </button>
-            <button type="button" id="cmd-deploy-mcv" class="bt cmd-btn mcv-action" title="Deploy MCV into Construction Yard on Clear 4×4 Ground (U)" hidden>
-              <span class="k cmd-key">U</span> DEPLOY YARD
-            </button>
-            <div id="stance-group" class="seg-group stance-group" role="group" aria-label="Combat Stance" hidden>
-              <button type="button" id="cmd-stance-agg" class="bt stance-btn" data-stance="aggressive" title="Aggressive Stance — Pursue &amp; engage freely" aria-pressed="true">AGG</button>
-              <button type="button" id="cmd-stance-grd" class="bt stance-btn" data-stance="guard" title="Guard Stance — Defend nearby zone" aria-pressed="false">GRD</button>
-              <button type="button" id="cmd-stance-hld" class="bt stance-btn" data-stance="hold" title="Hold Ground — Never chase" aria-pressed="false">HLD</button>
-            </div>
-            <button type="button" id="cmd-return" class="bt cmd-btn" title="Return Cargo to Refinery" hidden>
-              UNLOAD
-            </button>
-            <button type="button" id="cmd-rally" class="bt cmd-btn" title="Set Rally Point" hidden>
-              RALLY POINT
-            </button>
-            <button type="button" id="cmd-repair" class="bt cmd-btn" title="Repair Structure" aria-pressed="false" hidden>
-              REPAIR
-            </button>
-            <button type="button" id="cmd-sell" class="bt cmd-btn dg" title="Sell Structure" hidden>
-              SELL
-            </button>
-            <button type="button" id="cmd-power-toggle" class="bt cmd-btn" title="Toggle Structure Power On/Off" aria-pressed="false" hidden>
-              POWER ON
-            </button>
+        <!-- Pinned command row: outside the scrolling details, always in view -->
+        <div id="inspector-actions" class="inspector-actions">
+          <button type="button" id="cmd-attack-move" class="bt cmd-btn" title="Attack-Move (G)">
+            <span class="k cmd-key">G</span> ATK-MOVE
+          </button>
+          <button type="button" id="cmd-patrol" class="bt cmd-btn" title="Patrol Route" hidden>
+            PATROL
+          </button>
+          <button type="button" id="cmd-stop" class="bt cmd-btn" title="Stop (Z)">
+            <span class="k cmd-key">Z</span> STOP
+          </button>
+          <button type="button" id="cmd-pack-yard" class="bt cmd-btn mcv-action" title="Pack Construction Yard into Mobile Construction Vehicle (U)" hidden>
+            <span class="k cmd-key">U</span> PACK TO MCV
+          </button>
+          <button type="button" id="cmd-deploy-mcv" class="bt cmd-btn mcv-action" title="Deploy MCV into Construction Yard on Clear 4×4 Ground (U)" hidden>
+            <span class="k cmd-key">U</span> DEPLOY YARD
+          </button>
+          <div id="stance-group" class="seg-group stance-group" role="group" aria-label="Combat Stance" hidden>
+            <button type="button" id="cmd-stance-agg" class="bt stance-btn" data-stance="aggressive" title="Aggressive Stance — Pursue &amp; engage freely" aria-pressed="true">AGG</button>
+            <button type="button" id="cmd-stance-grd" class="bt stance-btn" data-stance="guard" title="Guard Stance — Defend nearby zone" aria-pressed="false">GRD</button>
+            <button type="button" id="cmd-stance-hld" class="bt stance-btn" data-stance="hold" title="Hold Ground — Never chase" aria-pressed="false">HLD</button>
           </div>
+          <button type="button" id="cmd-return" class="bt cmd-btn" title="Return Cargo to Refinery" hidden>
+            UNLOAD
+          </button>
+          <button type="button" id="cmd-rally" class="bt cmd-btn" title="Set Rally Point" hidden>
+            RALLY POINT
+          </button>
+          <button type="button" id="cmd-repair" class="bt cmd-btn" title="Repair Structure" aria-pressed="false" hidden>
+            REPAIR
+          </button>
+          <button type="button" id="cmd-sell" class="bt cmd-btn dg" title="Sell Structure" hidden>
+            SELL
+          </button>
+          <button type="button" id="cmd-power-toggle" class="bt cmd-btn" title="Toggle Structure Power On/Off" aria-pressed="false" hidden>
+            POWER ON
+          </button>
         </div>
       </section>
 

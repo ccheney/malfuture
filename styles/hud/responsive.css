@@ -7,6 +7,12 @@
     height: 196px;
   }
 
+  /* A smaller portrait leaves the pinned command row room for two rows in 196 px. */
+  .inspector-emblem-wrap {
+    width: 56px;
+    height: 56px;
+  }
+
   .tactical-dock {
     left: 444px;
     width: max(360px, calc(100vw - 444px - 354px));

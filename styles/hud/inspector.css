@@ -22,10 +22,10 @@
   flex-direction: column;
   gap: 8px;
   width: 500px;
-  /* Fixed board height (222, 196 at 1420 and below); long content scrolls inside. */
+  /* Fixed board height (222, 196 at 1420 and below). The header and the command row
+     stay in view; only .inspector-details (stats, chips, description) scrolls between them. */
   height: 222px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   max-width: calc(100vw - 380px);
   padding: 12px;
   animation-delay: 0.16s;
@@ -90,11 +90,24 @@
   gap: 4px;
 }
 
+.inspector-top {
+  flex: none;
+}
+
 .inspector-details {
   display: flex;
   flex-direction: column;
   gap: 7px;
   min-width: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Pinned command row: wraps when it needs more than one row, and the details above shrink. */
+.inspector-card > .inspector-actions {
+  flex: none;
 }
 
 .inspector-header {

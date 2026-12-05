@@ -591,3 +591,45 @@ test('saves and replay bar: no drop sentence or placeholder, SAVED chip, progres
   assert.match(povKeys.slice(0, 1800), /e\.key === 'Tab'\) \{[^}]*closeReplayPovMenu\(\);/);
   assert.match(main, /opt\.textContent = getReplayPovLabel\(i, teams\[i\]\?\.faction, youTeam\);/);
 });
+
+test('inspector: the command row is pinned outside the scrolling details, so commands are always in view (#134)', () => {
+  const html = read('index.html');
+  const card = html.slice(
+    html.indexOf('<section id="inspector-card"'),
+    html.indexOf('</section>', html.indexOf('<section id="inspector-card"'))
+  );
+  const detailsStart = card.indexOf('<div class="inspector-details">');
+  const actionsStart = card.indexOf('<div id="inspector-actions"');
+  assert.ok(detailsStart > 0 && actionsStart > detailsStart);
+  // Walk the details element to its closing tag: the command row must come after it.
+  let depth = 0;
+  let detailsEnd = -1;
+  const tag = /<(\/?)div\b[^>]*>/g;
+  tag.lastIndex = detailsStart;
+  for (let m; (m = tag.exec(card));) {
+    depth += m[1] ? -1 : 1;
+    if (depth === 0) {
+      detailsEnd = m.index;
+      break;
+    }
+  }
+  assert.ok(detailsEnd > 0 && actionsStart > detailsEnd, 'the command row is outside .inspector-details');
+  for (const id of ['cmd-stance-agg', 'cmd-pack-yard', 'cmd-sell', 'cmd-power-toggle', 'cmd-repair']) {
+    assert.ok(card.indexOf(`id="${id}"`) > actionsStart, `${id} sits in the pinned row`);
+  }
+  const css = read('styles', 'hud', 'inspector.css');
+  const rule = (sel) => {
+    const at = css.indexOf(`\n${sel} {`);
+    assert.ok(at >= 0, `${sel} rule`);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  assert.match(rule('.inspector-card'), /height: 222px;[\s\S]*overflow: hidden;/);
+  assert.match(rule('.inspector-details'), /overflow-y: auto;/);
+  assert.match(rule('.inspector-details'), /min-height: 0;/);
+  assert.match(rule('.inspector-card > .inspector-actions'), /flex: none;/);
+  assert.match(rule('.inspector-actions'), /flex-wrap: wrap;/);
+  // Dynamic commands (yard upgrade, launchpad, lockdown, abilities) are appended to the pinned row.
+  const hud = read('src', 'ui', 'hud.ts');
+  assert.match(hud, /this\.inspectorActionsEl = document\.getElementById\('inspector-actions'\)/);
+  assert.match(hud, /aw\.id = 'inspector-exp-actions';[\s\S]{0,80}cmdBar\.appendChild\(aw\);/);
+});
