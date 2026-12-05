@@ -2097,6 +2097,9 @@ const HAZARD_RING: ReadonlyArray<readonly [number, number]> = (() => {
   return out.map(([dx, dz]) => [dx, dz] as const);
 })();
 
+/** Passable warning sign a hazard site stands alone where its cause prop fits nowhere within reach (#80). */
+const HAZARD_WARNING_SIGN = 'chevronPostRow';
+
 const FENCE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [3, 0],
   [-3, 0],
@@ -2156,25 +2159,31 @@ function composeHazardKits(ctx: PlanContext, sites: PlannedSite[]): void {
         ...anchorCheck(ctx, htx, htz, ctx.linkCore),
         vb: (idx) => (map.biomes[idx] === BIOME.CONCRETE ? BIOME.DIRT : map.biomes[idx]),
       };
-      for (const [ox, oz] of HAZARD_RING) {
+      // The full kit first: the cause prop, which blocks, and its fence. Where the cause prop fits on no
+      // tile within reach (lanes and road cores cover the blocking ground), the site falls back to the
+      // passable warning sign alone, so the hazard is still marked.
+      for (let ri = 0; ri < HAZARD_RING.length * 2; ri++) {
+        const warningOnly = ri >= HAZARD_RING.length;
+        const [ox, oz] = HAZARD_RING[ri % HAZARD_RING.length];
         const nx = htx + ox;
         const nz = htz + oz;
         if (nx < 4 || nx >= size - 4 || nz < 4 || nz >= size - 4) continue;
         if (ctx.structureKeepout[nz * size + nx]) continue;
-        if (!canPlacePart(ctx, check, kit.nucleus.propType, true, nx, nz, kit.nucleus.surface ?? 'land')) continue;
+        const nucleusType = warningOnly ? HAZARD_WARNING_SIGN : kit.nucleus.propType;
+        if (!canPlacePart(ctx, check, nucleusType, !warningOnly, nx, nz, kit.nucleus.surface ?? 'land')) continue;
         const parts: PlannedPart[] = [];
         const yaw = vectorToYaw(htx - nx, htz - nz);
         parts.push({
-          propType: kit.nucleus.propType,
+          propType: nucleusType,
           tx: nx,
           tz: nz,
           yaw,
-          scale: partScale(kit.nucleus),
-          blocking: true,
+          scale: warningOnly ? 1 : partScale(kit.nucleus),
+          blocking: !warningOnly,
           sign: false,
         });
         check.taken.add(nz * size + nx);
-        for (const sat of kit.satellites) {
+        for (const sat of warningOnly ? [] : kit.satellites) {
           for (const [fx, fz] of FENCE_OFFSETS) {
             const sx = nx + fx;
             const sz = nz + fz;
@@ -2187,7 +2196,7 @@ function composeHazardKits(ctx: PlanContext, sites: PlannedSite[]): void {
           }
         }
         let taps: TapPlan[] = [];
-        if (kit.needs && kit.needs.length > 0) {
+        if (!warningOnly && kit.needs && kit.needs.length > 0) {
           const plan = planTapGeometry(ctx, kit, nx, nz, new Set(parts.map((p) => p.tz * size + p.tx)));
           if (plan && !fromBase(plan)) taps = plan;
         }
