@@ -3186,3 +3186,39 @@ test('Issue #125: doctrines and edicts have one table each; the HUD reads edict 
     assert.ok(!metaBlock.includes(generic), `DIRECTIVES_META carries no edict name (${generic})`);
   }
 });
+
+test('Issue #125: the population-cap alert and popup name the team yard', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].faction = 'chitin';
+  sim._simInitialized = true;
+  sim.canQueueProduction = () => false;
+  sim.hasPrereqs = () => true;
+  sim.getPopUsage = () => ({ used: 32, queued: 0, cap: 32 });
+  sim.alerts.length = 0;
+  assert.equal(sim.queueProduction(0, 'unit', 'droid'), false);
+  assert.ok(
+    sim.alerts.some((a) => a.type === 'popcap' && a.message === 'Population Cap reached — Upgrade Brood Nexus!'),
+    'pop-cap alert names the Chitin yard'
+  );
+  assert.ok(sim.popups.some((p) => p.text === 'POP CAP — UPGRADE BROOD HUB!'));
+});
+
+test('Issue #125: no generic yard, silo, harvester or superweapon text is left in the in-match HUD sources', () => {
+  const read = (...p) => fs.readFileSync(path.join(import.meta.dirname, '..', ...p), 'utf8');
+  const main = read('src', 'main.ts');
+  for (const generic of ['HARVESTER UNDER ATTACK', 'SILOS NEEDED', 'SUPERWEAPON READY']) {
+    assert.ok(!main.includes(generic), `main.ts toasts do not hardcode ${generic}`);
+  }
+  assert.match(main, /THEMED_ANNOUNCE_TOASTS/);
+  const holo = read('src', 'ui', 'holoComms.ts');
+  for (const generic of [
+    'YARD INTEGRITY CRITICAL',
+    'DEFEND CONSTRUCTION YARD',
+    'Escort carrier to Construction Yard',
+  ]) {
+    assert.ok(!holo.includes(generic), `holoComms.ts does not hardcode ${generic}`);
+  }
+  assert.ok(!read('src', 'game', 'input.ts').includes('Construction Yard cannot be sold'));
+  assert.ok(!read('src', 'ui', 'hud.ts').includes('via Construction Yard Tiers'));
+  assert.ok(!read('index.html').includes('EMP / Sat-Scan / Catalyst</dd>'));
+});

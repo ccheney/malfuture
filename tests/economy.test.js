@@ -174,12 +174,21 @@ test('Harvester autonomously seeks, harvests, returns, unloads, and deposits cre
   sim.issueReturnCargo([harv.id], ref2.id);
   assert.equal(harv.targetRefineryId, ref2.id, 'issueReturnCargo must honor explicit refineryId');
 
+  sim.teams[0].faction = 'rustborn';
   sim.teams[0].credits = sim.teams[0].storageCap - 25;
   const added = sim.depositCredits(0, 100, ref2.x, ref2.z);
   assert.equal(added, 25);
+  // The storage alert names the team's own silo (#125).
   assert.ok(
-    sim.alerts.some((a) => a.type === 'storage' && a.message.includes('Silos needed!')),
-    'Partial storage overflow must trigger Silos needed! alert'
+    sim.alerts.some((a) => a.type === 'storage' && a.message === 'Bolted Hopper Tanks needed! Credit storage full.'),
+    'Partial storage overflow must name the Rustborn silo'
+  );
+  sim.alerts.length = 0;
+  sim.teams[0].faction = 'chitin';
+  sim.depositCredits(0, 100, ref2.x, ref2.z);
+  assert.ok(
+    sim.alerts.some((a) => a.type === 'storage' && a.message === 'Nutrient Cyst-Clusters needed! Credit storage full.'),
+    'Partial storage overflow must name the Chitin silo'
   );
 });
 

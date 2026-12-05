@@ -3678,6 +3678,16 @@ export class DialogsController {
     const satOptics = getDefName(RESEARCH.upg_sat_optics, fac);
     const aiTelemetry = getDefName(RESEARCH.upg_ai_telemetry, fac);
 
+    const powerKeysEl = this.helpDialog.querySelector<HTMLElement>('#manual-keys-powers');
+    if (powerKeysEl) {
+      const pShort = (id: 'emp_shockwave' | 'recon_sweep' | 'catalyst_strike') => getDefShort(POWERS[id], fac);
+      powerKeysEl.textContent = `Attack-Move / Stop / Pack or Deploy ${mcvShort} / ${pShort('emp_shockwave')} / ${pShort('recon_sweep')} / ${pShort('catalyst_strike')}`;
+    }
+    const jumpKeysEl = this.helpDialog.querySelector<HTMLElement>('#manual-keys-jump');
+    if (jumpKeysEl) {
+      jumpKeysEl.textContent = `${getDefName(UNITS.harvester, fac)} / Tech Tree / ${yardShort} / Cancel (Hold Esc to exit fullscreen)`;
+    }
+
     if (notesLists[0]) {
       notesLists[0].replaceChildren(
         makeLi(
@@ -3692,11 +3702,11 @@ export class DialogsController {
         ),
         makeLi(
           `Salvage Alloy & ${alloySilo}:`,
-          `Advanced units require Alloy capped by storage; build ${alloySilo}s to expand capacity.`
+          `Advanced units require Alloy capped by storage; build more ${alloySilo} structures to expand capacity.`
         ),
         makeLi(
           `${mcvShort} Relocation & Scaling:`,
-          `Pack your ${yard} [U] or build ${mcvShort}s at a ${factory} to expand. Multiple ${factory}, ${droidbay}, or ${helipad} structures speed training linearly.`
+          `Pack your ${yard} [U] or build another ${mcvShort} at a ${factory} to expand. Multiple ${factory}, ${droidbay}, or ${helipad} structures speed training linearly.`
         ),
         makeLi(
           'Starlink Orbital Pass:',

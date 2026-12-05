@@ -8,7 +8,7 @@
  */
 
 import type { FactionId } from '../game/types.js';
-import { getFactionCallsign, getHoloCueMeta } from '../game/factionLore.js';
+import { getFactionCallsign, getHoloCueMeta, lookupFactionDefEntry } from '../game/factionLore.js';
 
 export type TransmissionSeverity = 'normal' | 'alert' | 'critical';
 
@@ -131,14 +131,14 @@ export const CUE_TRANSMISSION_META: Readonly<Record<string, TransmissionMeta>> =
     durationMs: 3200,
   },
   yard_critical: {
-    title: 'YARD INTEGRITY CRITICAL',
+    title: 'HQ INTEGRITY CRITICAL',
     subtitle: 'SIGNAL DEGRADING // DEFEND HQ!',
     severity: 'critical',
     durationMs: 3800,
   },
   yard_lost: {
     title: 'COMMAND UPLINK LOST',
-    subtitle: 'Construction Yard destroyed.',
+    subtitle: '{yard} destroyed.',
     severity: 'critical',
     durationMs: 2600,
   },
@@ -240,7 +240,7 @@ export const CUE_TRANSMISSION_META: Readonly<Record<string, TransmissionMeta>> =
   },
   relic_picked_up: {
     title: 'RELIC SECURED',
-    subtitle: 'Escort carrier to Construction Yard.',
+    subtitle: 'Escort carrier to {yard}.',
     severity: 'normal',
     durationMs: 2400,
   },
@@ -315,7 +315,10 @@ export function getTransmissionMetaForCue(cue: unknown, factionId: string | null
     return { title: 'COMMAND TRANSMISSION', subtitle: '', severity: 'normal', durationMs: 2400 };
   }
   const key = cue.toLowerCase();
-  const base = CUE_TRANSMISSION_META[key];
+  const rawBase = CUE_TRANSMISSION_META[key];
+  // `{yard}` in a base subtitle names the faction's yard ("Escort carrier to Brood Nexus.").
+  const yardName = lookupFactionDefEntry('yard', factionId)?.name || 'Construction Yard';
+  const base = rawBase ? { ...rawBase, subtitle: rawBase.subtitle.replaceAll('{yard}', yardName) } : undefined;
   if (factionId) {
     const themed = getHoloCueMeta(key, factionId, base || null);
     if (base) {
@@ -620,16 +623,23 @@ export class HoloCommsController {
     this._syncSignalBadge();
 
     if (nextLevel > 0 && opts.forceOpen !== false && !this._defeatActive) {
+      const fac = opts.faction || this.faction;
+      const yard = lookupFactionDefEntry('yard', fac);
+      const critical = getTransmissionMetaForCue('yard_critical', fac);
       const title =
-        nextLevel >= 3 ? 'YARD INTEGRITY CRITICAL' : nextLevel === 2 ? 'YARD TAKING HEAVY FIRE' : 'PERIMETER IMPACT';
+        nextLevel >= 3
+          ? critical.title
+          : nextLevel === 2
+            ? `${yard?.short || 'HQ'} TAKING HEAVY FIRE`
+            : 'PERIMETER IMPACT';
       const subtitle =
         nextLevel >= 3
-          ? 'SIGNAL DEGRADING // DEFEND CONSTRUCTION YARD'
+          ? critical.subtitle
           : nextLevel === 2
             ? 'Structural armor below 50%!'
-            : 'Construction Yard under attack.';
+            : `${yard?.name || 'Construction Yard'} under attack.`;
       this.showTransmission({
-        faction: opts.faction || this.faction,
+        faction: fac,
         title,
         subtitle,
         durationMs: opts.durationMs ?? (nextLevel >= 3 ? 3600 : 2800),

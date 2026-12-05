@@ -772,6 +772,12 @@ test('HoloCommsController handles 5 faction transmissions, Yard damage glitch st
     assert.equal(getTransmissionMetaForCue('yard_critical').severity, 'critical');
     assert.equal(getTransmissionMetaForCue('yard_under_attack', 'chitin').title, 'BROOD NEXUS WOUNDED');
     assert.equal(getTransmissionMetaForCue('low_power', 'rustborn').title, 'DYNAMOS CHOKING');
+    assert.equal(getTransmissionMetaForCue('relic_picked_up', 'chitin').subtitle, 'Escort carrier to Brood Nexus.');
+    assert.equal(
+      getTransmissionMetaForCue('relic_picked_up', 'aurelia').subtitle,
+      'Escort carrier to Directorate Citadel.'
+    );
+    assert.equal(getTransmissionMetaForCue('relic_picked_up').subtitle, 'Escort carrier to Construction Yard.');
 
     for (const fac of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
       holo.showTransmission({ faction: fac, cue: 'voice_online', durationMs: 1200 });
@@ -783,16 +789,21 @@ test('HoloCommsController handles 5 faction transmissions, Yard damage glitch st
     // Yard damage glitch state escalation
     holo.notifyYardDamage(0.8);
     assert.equal(holo.getState().glitchLevel, 1);
+    // The yard-damage transmission names the faction's yard (last faction shown: rustborn) (#125).
+    assert.equal(holo.subtitle, 'Convoy Rig-Citadel under attack.');
     assert.equal(rootEl.classList.contains('is-glitch-light'), true);
     assert.equal(rootEl.dataset.signal, 'interference');
 
     holo.notifyYardDamage(0.45);
     assert.equal(holo.getState().glitchLevel, 2);
+    assert.equal(holo.title, 'RIG-HUB TAKING HEAVY FIRE');
     assert.equal(rootEl.classList.contains('is-glitch-heavy'), true);
     assert.equal(rootEl.dataset.signal, 'degraded');
 
     holo.notifyYardDamage(0.2);
     assert.equal(holo.getState().glitchLevel, 3);
+    assert.equal(holo.title, 'RIG-HUB FALLING APART');
+    assert.equal(holo.subtitle, 'ALL CREWS BACK TO CAMP // DEFEND HQ!');
     assert.equal(rootEl.classList.contains('is-critical'), true);
     assert.equal(rootEl.dataset.signal, 'critical');
 

@@ -3,7 +3,15 @@
  */
 
 import { WORLD_SIZE, clamp } from '../../engine/math.js';
-import { BUILDINGS, UNITS, RESEARCH, VETERANCY, getDefName, getUnitSelfRepairDroneCount } from '../config.js';
+import {
+  BUILDINGS,
+  UNITS,
+  RESEARCH,
+  VETERANCY,
+  getDefName,
+  getDefShort,
+  getUnitSelfRepairDroneCount,
+} from '../config.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 
@@ -79,8 +87,9 @@ export const productionMethods = {
             if (this._simInitialized && this.time - (this._popCapWarnAt ?? -999) >= 3.0) {
               this._popCapWarnAt = this.time;
               const yard = this.buildings.find((b) => b.team === team && b.type === 'yard' && b.hp > 0);
+              const yardFac = this._getTeamFactionId(team);
               this.popups.push({
-                text: 'POP CAP — UPGRADE HQ!',
+                text: `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, yardFac)}!`,
                 x: yard?.x ?? 24,
                 y: (yard?.y ?? 0) + 3.4,
                 z: yard?.z ?? 24,
@@ -91,7 +100,7 @@ export const productionMethods = {
               });
               this.pushAlert(
                 'popcap',
-                'Population Cap reached — Upgrade Construction Yard!',
+                `Population Cap reached — Upgrade ${getDefName(BUILDINGS.yard, yardFac)}!`,
                 yard?.x ?? 24,
                 yard?.z ?? 24,
                 team

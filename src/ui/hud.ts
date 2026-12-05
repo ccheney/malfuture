@@ -487,6 +487,7 @@ export class HUDController {
   _cmdPowerLedSpan: HTMLSpanElement | null = null;
   _cmdPowerTextSpan: HTMLSpanElement | null = null;
   _lastPackYardState: boolean | null = null;
+  _cmdDeployText: string | null = null;
   _lastPowerToggleOff: boolean | null = null;
   _cachedDialogs: HTMLDialogElement[] | null = null;
   _projScratch: ScreenProjection = { x: 0, y: 0, ndcZ: 0, visible: false };
@@ -1503,6 +1504,11 @@ export class HUDController {
     const harvName = getDefName(UNITS.harvester, resolved) || 'Harvester';
     if (this.btnHome) this.btnHome.title = `Jump to ${yardName} (H)`;
     if (this.btnHarv) this.btnHarv.title = `Cycle ${harvName}s (I)`;
+    const mcvName = getDefName(UNITS.mcv, resolved) || 'MCV';
+    const refineryName = getDefName(BUILDINGS.refinery, resolved) || 'Refinery';
+    if (this.cmdPackYard) this.cmdPackYard.title = `Pack ${yardName} into ${mcvName} (U)`;
+    if (this.cmdDeployMcv) this.cmdDeployMcv.title = `Deploy ${mcvName} into ${yardName} on clear 4×4 ground (U)`;
+    if (this.cmdReturn) this.cmdReturn.title = `Return cargo to ${refineryName}`;
 
     const syncPowerButtonMeta = (btn: HTMLButtonElement | null, powerId: string, hotkey: string): void => {
       if (!btn) return;
@@ -2496,10 +2502,11 @@ export class HUDController {
           this.popValEl.classList.toggle('is-full', isFull);
         }
       }
+      const popYardName = getDefName(BUILDINGS.yard, team.faction || this._activeFaction || 'ironbloom');
       const popTip =
         queued > 0
-          ? `Population: ${used}/${cap} (+${queued} queued) · Max ${maxCap} via Construction Yard Tiers`
-          : `Population: ${used}/${cap} · Max ${maxCap} via Construction Yard Tiers`;
+          ? `Population: ${used}/${cap} (+${queued} queued) · Max ${maxCap} via ${popYardName} tiers`
+          : `Population: ${used}/${cap} · Max ${maxCap} via ${popYardName} tiers`;
       if (this.popRowEl) {
         if (this._domCache.popRowCls !== `${isWarn}|${isFull}`) {
           this._domCache.popRowCls = `${isWarn}|${isFull}`;
@@ -3259,11 +3266,14 @@ export class HUDController {
     if (this.cmdDeployMcv) {
       this.cmdDeployMcv.hidden = !hasMcv;
       if (hasMcv) {
-        const yardShort = getDefShort(BUILDINGS.yard, teamFaction).toUpperCase();
-        const k = document.createElement('span');
-        k.className = 'cmd-key';
-        k.textContent = 'U';
-        this.cmdDeployMcv.replaceChildren(k, document.createTextNode(` DEPLOY ${yardShort}`));
+        const deployText = ` DEPLOY ${getDefShort(BUILDINGS.yard, teamFaction).toUpperCase()}`;
+        if (this._cmdDeployText !== deployText) {
+          this._cmdDeployText = deployText;
+          const k = document.createElement('span');
+          k.className = 'cmd-key';
+          k.textContent = 'U';
+          this.cmdDeployMcv.replaceChildren(k, document.createTextNode(deployText));
+        }
       }
     }
     if (this.stanceGroup) {
