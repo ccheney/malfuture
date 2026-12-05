@@ -3,6 +3,8 @@
 // each file stays under a minute; the 4800-tick AI rewind test stays there.
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { SIM_DT } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
 import {
@@ -406,4 +408,50 @@ test('Issue #123: consecutive keyframes share what did not change, and the budge
   assert.equal(b.graph.map.props, a.graph.map.props, 'untouched props are one shared copy');
   // Render data rebuilt on restore is left out entirely.
   assert.notEqual(b.graph.crystalSim._instanceBuffer instanceof Float32Array, true);
+});
+
+test('A replay seek back re-bakes the light map and forgets remembered buildings (#123)', async () => {
+  const {
+    createGroundLayersState,
+    bakeGroundLightMap,
+    syncGroundLightFogAndDestruction,
+    rewindGroundLayersIfTickWentBack,
+  } = await import('../src/engine/render/groundLayers.js');
+  const map = { size: 192, cryoLeaks: [{ id: 'leak-1', tx: 50, tz: 50 }] };
+  const state = createGroundLayersState();
+  bakeGroundLightMap(state, map);
+  const leakLight = () => state.lights.find((l) => l.hazardKind === 'cryo');
+  assert.ok(leakLight(), 'the leak bakes a light');
+
+  // Later in the match the leak is sealed in view: its light goes out.
+  const later = { tick: 400, propsVersion: 1, hazards: { cryoLeaks: [{ id: 'leak-1', sealed: true }] } };
+  assert.equal(rewindGroundLayersIfTickWentBack(state, later, map), false);
+  syncGroundLightFogAndDestruction(state, later, true, []);
+  assert.equal(leakLight().destroyed, true);
+  state.rememberedBuildings.set(7, { x0: 1, z0: 1, x1: 2, z1: 2, topByte: 200 });
+
+  // Moving forward keeps that state.
+  const evenLater = { ...later, tick: 500 };
+  assert.equal(rewindGroundLayersIfTickWentBack(state, evenLater, map), false);
+  assert.equal(leakLight().destroyed, true);
+
+  // A seek restores a keyframe from before the seal: the light is lit again after the next sync.
+  const earlier = { tick: 120, propsVersion: 2, hazards: { cryoLeaks: [{ id: 'leak-1', sealed: false }] } };
+  assert.equal(rewindGroundLayersIfTickWentBack(state, earlier, map), true);
+  assert.equal(state.rememberedBuildings.size, 0, 'buildings remembered in the later timeline are forgotten');
+  assert.equal(state.needsHeightUpload, true);
+  const res = syncGroundLightFogAndDestruction(state, earlier, true, []);
+  assert.equal(res.updated, true);
+  assert.equal(leakLight().destroyed, false);
+  assert.equal(leakLight().revealed, true);
+
+  // The renderer runs the check before both ground-layer syncs.
+  const pass = fs.readFileSync(path.resolve('src/engine/render/terrainPass.ts'), 'utf8');
+  const body = pass.slice(pass.indexOf('_updateGroundLayers(this'));
+  const at = body.indexOf('rewindGroundLayersIfTickWentBack(');
+  assert.ok(
+    at > 0 &&
+      at < body.indexOf('syncGroundHeightFieldBuildings(') &&
+      at < body.indexOf('syncGroundLightFogAndDestruction(')
+  );
 });

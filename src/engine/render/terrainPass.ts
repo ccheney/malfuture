@@ -16,7 +16,11 @@ import {
   type RenderUiStateLike,
   type RendererContext,
 } from './programsAndBuffers.js';
-import { syncGroundHeightFieldBuildings, syncGroundLightFogAndDestruction } from './groundLayers.js';
+import {
+  rewindGroundLayersIfTickWentBack,
+  syncGroundHeightFieldBuildings,
+  syncGroundLightFogAndDestruction,
+} from './groundLayers.js';
 
 export const terrainPassMethods = {
   _buildAndUploadRoadTex(this: RendererContext, biomes: ArrayLike<number> | null | undefined, size: number): void {
@@ -558,6 +562,7 @@ export const terrainPassMethods = {
     if (!this.groundLayers) return;
     const gl = this.gl;
     const size = this.groundLayers.size;
+    rewindGroundLayersIfTickWentBack(this.groundLayers, sim, sim?.map || this.map);
     // Buildings run on their own signature, so a building placed or destroyed reaches the
     // occluder channel on the next frame whether or not the light map changed.
     if (
