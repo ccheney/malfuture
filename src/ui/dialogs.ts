@@ -781,6 +781,32 @@ function resolveFaction(rawFaction: unknown): string {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
+/**
+ * Replay point-of-view option text: player and faction, `YOU · IRONBLOOM SYNDICATE` for the
+ * recording player and `P2 · …` for the rest (#141). The observer option is `OBSERVER · ALL MAP`.
+ */
+export function getReplayPovLabel(index: number | 'observer', faction: string | undefined, youTeam: number): string {
+  if (index === 'observer') return 'OBSERVER · ALL MAP';
+  const facName = String(FACTIONS[(faction || '') as FactionId]?.name || faction || 'COMMANDER').toUpperCase();
+  return `${index === youTeam ? 'YOU' : `P${index + 1}`} · ${facName}`;
+}
+
+/** Replay transport bar readout: elapsed and total as mm:ss and the played share in percent (#141). */
+export function getReplayProgress(
+  elapsedSec: number,
+  totalSec: number
+): { elapsed: string; total: string; pct: number } {
+  const fmt = (sec: number): string => {
+    const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  };
+  const total = Math.max(0, Number(totalSec) || 0);
+  const raw = Math.max(0, Number(elapsedSec) || 0);
+  const elapsed = total > 0 ? Math.min(raw, total) : raw;
+  const pct = total > 0 ? Math.round((elapsed / total) * 1000) / 10 : 0;
+  return { elapsed: fmt(elapsed), total: fmt(total), pct };
+}
+
 /** Settings status chip for native RTS key lock: a state, never an instruction (#138). */
 export function getNativeRtsStatusText({
   enabled = false,
@@ -1046,7 +1072,6 @@ export class DialogsController {
   btnReplayExport: HTMLButtonElement | null;
   btnReplayImport: HTMLButtonElement | null;
   replayFileInput: HTMLInputElement | null;
-  savesReplayDropHint: HTMLElement | null;
   savesReplaySpeedGroup: HTMLElement | null;
   savesReplayStatus: HTMLElement | null;
   replayArchiveList: HTMLElement | null;
@@ -1376,7 +1401,6 @@ export class DialogsController {
     this.btnReplayExport = document.getElementById('btn-replay-export') as HTMLButtonElement | null;
     this.btnReplayImport = document.getElementById('btn-replay-import') as HTMLButtonElement | null;
     this.replayFileInput = document.getElementById('replay-file-input') as HTMLInputElement | null;
-    this.savesReplayDropHint = document.getElementById('saves-replay-drop-hint');
     this.savesReplaySpeedGroup = document.getElementById('saves-replay-speed-group');
     this.savesReplayStatus = document.getElementById('saves-replay-status');
     this.replayArchiveList = document.getElementById('replay-archive-list');
@@ -1645,11 +1669,6 @@ export class DialogsController {
       const dropZoneEl = document.getElementById('saves-drop-zone');
       const setDropHintState = (active: boolean): void => {
         dropZoneEl?.classList.toggle('is-drag-over', active);
-        if (this.savesReplayDropHint) {
-          this.savesReplayDropHint.textContent = active
-            ? 'Release .malfreplay file to import & start playback!'
-            : 'Drag & drop a .malfreplay file onto this window to import & play.';
-        }
       };
       savesDialog.addEventListener('close', () => {
         savesDialog.returnValue = '';
@@ -5203,7 +5222,14 @@ export class DialogsController {
         });
 
         actions.append(saveBtn, loadBtn, delBtn);
-        row.append(num, thumb, info, actions);
+        row.append(num, thumb, info);
+        if (slot.occupied) {
+          const chip = document.createElement('span');
+          chip.className = 'ch ch-ok sl-chip';
+          chip.textContent = 'SAVED';
+          row.append(chip);
+        }
+        row.append(actions);
         this.saveSlotsList?.appendChild(row);
       });
     }

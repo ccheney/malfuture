@@ -600,6 +600,10 @@ dialog::backdrop {
   height: 22px;
 }
 
+.sl-chip {
+  flex: none;
+}
+
 .sl-meta {
   flex: 1;
   min-width: 0;
@@ -697,15 +701,6 @@ dialog::backdrop {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.dz-hint {
-  font-size: 10.5px;
-  color: var(--muted-txt);
-}
-
-.saves-drop-zone.is-drag-over .dz-hint {
-  color: var(--voltaic);
 }
 
 .saves-speed-group {

@@ -61,6 +61,8 @@ import {
 import { MinimapController, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
 import {
   DialogsController,
+  getReplayPovLabel,
+  getReplayProgress,
   type AutosaveSummary,
   type DialogsSettingsState,
   type EndgameDebriefData,
@@ -1271,7 +1273,10 @@ async function main(): Promise<void> {
   };
 
   const replayBarEl = document.getElementById('replay-playback-bar');
-  const replayLabelEl = document.getElementById('replay-playback-label');
+  const replayElapsedEl = document.getElementById('replay-elapsed');
+  const replayTotalEl = document.getElementById('replay-total');
+  const replayProgressEl = document.getElementById('replay-progress');
+  const replayProgressFillEl = document.getElementById('replay-progress-fill');
   const btnReplayToggle = document.getElementById('btn-replay-toggle');
   const btnReplayExit = document.getElementById('btn-replay-exit');
   const replayPovSelect = document.getElementById('replay-pov-select') as HTMLSelectElement | null;
@@ -1294,12 +1299,12 @@ async function main(): Promise<void> {
         item.setAttribute('aria-selected', String(isSel));
         item.classList.toggle('is-active', isSel);
         if (isSel && replayPovLabel) {
-          replayPovLabel.textContent = item.textContent || 'OBSERVER (ALL MAP)';
+          replayPovLabel.textContent = item.textContent || 'OBSERVER · ALL MAP';
         }
       }
     } else if (replayPovSelect && replayPovLabel) {
       const opt = Array.from(replayPovSelect.options).find((o) => o.value === selectedVal);
-      replayPovLabel.textContent = opt?.textContent || 'OBSERVER (ALL MAP)';
+      replayPovLabel.textContent = opt?.textContent || 'OBSERVER · ALL MAP';
     }
   };
 
@@ -1347,15 +1352,14 @@ async function main(): Promise<void> {
     replayPovSelect.replaceChildren();
     const obsOpt = document.createElement('option');
     obsOpt.value = 'observer';
-    obsOpt.textContent = 'OBSERVER (ALL MAP)';
+    obsOpt.textContent = getReplayPovLabel('observer', undefined, 0);
     replayPovSelect.appendChild(obsOpt);
     const teams = sim.teams || [];
+    const youTeam = getLocalTeam();
     for (let i = 0; i < teams.length; i++) {
-      const t = teams[i];
-      const facName = FACTIONS[t?.faction || '']?.shortName || String(t?.faction || 'CMD').toUpperCase();
       const opt = document.createElement('option');
       opt.value = String(i);
-      opt.textContent = `P${i + 1} · ${facName} (FoW)`;
+      opt.textContent = getReplayPovLabel(i, teams[i]?.faction, youTeam);
       replayPovSelect.appendChild(opt);
     }
     const targetVal = replayPovMode === 'observer' ? 'observer' : String(getLocalTeam());
@@ -1446,9 +1450,14 @@ async function main(): Promise<void> {
         e.preventDefault();
         commitPovOption((document.activeElement as HTMLLIElement | null) || items[0]);
       } else if (e.key === 'Escape') {
+        // Close only the list: the game's Esc handler must not also clear the selection.
         e.preventDefault();
+        e.stopPropagation();
         closeReplayPovMenu();
         replayPovTrigger.focus();
+      } else if (e.key === 'Tab') {
+        // Tab leaves the list closed and moves focus on as usual.
+        closeReplayPovMenu();
       }
     });
     document.addEventListener('pointerdown', (e: PointerEvent) => {
@@ -1469,12 +1478,16 @@ async function main(): Promise<void> {
       return;
     }
     const st = pb.getState();
-    const fmt = (sec: number) => {
-      const s = Math.max(0, Math.floor(sec || 0));
-      return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-    };
-    if (replayLabelEl) {
-      replayLabelEl.textContent = `REPLAY ${st.speed}× · ${fmt(st.elapsedSec)} / ${fmt(st.totalSec)}`;
+    const prog = getReplayProgress(st.elapsedSec, st.totalSec);
+    if (replayElapsedEl && replayElapsedEl.textContent !== prog.elapsed) replayElapsedEl.textContent = prog.elapsed;
+    if (replayTotalEl && replayTotalEl.textContent !== prog.total) replayTotalEl.textContent = prog.total;
+    if (replayProgressEl && replayProgressFillEl) {
+      const w = `${prog.pct}%`;
+      if (replayProgressFillEl.style.width !== w) {
+        replayProgressFillEl.style.width = w;
+        replayProgressEl.setAttribute('aria-valuenow', String(Math.round(prog.pct)));
+        replayProgressEl.setAttribute('aria-valuetext', `${prog.elapsed} of ${prog.total}`);
+      }
     }
     if (btnReplayToggle) {
       btnReplayToggle.textContent = st.ended ? 'RESTART' : st.playing && !st.paused ? 'PAUSE' : 'PLAY';

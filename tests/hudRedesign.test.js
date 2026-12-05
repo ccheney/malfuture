@@ -550,3 +550,44 @@ test('per-frame HUD work: the tab rail is looked up once and the debug panel wri
   assert.doesNotMatch(hud, /simEl\.innerHTML|renderEl\.innerHTML/);
   assert.doesNotMatch(read('src', 'ui', 'hudV2.ts'), /getElementById\('ribbon-vtx-rate'\)/);
 });
+
+test('saves and replay bar: no drop sentence or placeholder, SAVED chip, progress with elapsed and total, POV by player and faction (#141)', async () => {
+  const { getReplayPovLabel, getReplayProgress } = await import('../src/ui/dialogs.js');
+  const html = read('index.html');
+  assert.ok(!html.includes('saves-replay-drop-hint'));
+  assert.ok(!html.includes('onto this window'));
+  assert.doesNotMatch(html, /id="save-slot-name-input"[^>]*placeholder=/);
+  assert.match(html, /<label class="lb saves-label" for="save-slot-name-input">/);
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  assert.ok(!dialogs.includes('onto this window'));
+  assert.match(dialogs, /chip\.className = 'ch ch-ok sl-chip';\s*chip\.textContent = 'SAVED';/);
+
+  const bar = html.slice(
+    html.indexOf('<div id="replay-playback-bar"'),
+    html.indexOf('</div>\n\n      <!-- Debug Stats')
+  );
+  assert.equal((bar.match(/\sstyle="/g) || []).length, 0, 'no inline styles in the replay bar');
+  for (const id of [
+    'replay-elapsed',
+    'replay-progress',
+    'replay-progress-fill',
+    'replay-total',
+    'replay-pov-select',
+    'btn-replay-exit',
+  ]) {
+    assert.ok(bar.includes(`id="${id}"`), id);
+  }
+  assert.deepEqual(getReplayProgress(75, 300), { elapsed: '01:15', total: '05:00', pct: 25 });
+  assert.deepEqual(getReplayProgress(400, 300), { elapsed: '05:00', total: '05:00', pct: 100 });
+  assert.deepEqual(getReplayProgress(10, 0), { elapsed: '00:10', total: '00:00', pct: 0 });
+
+  assert.equal(getReplayPovLabel(0, 'ironbloom', 0), 'YOU · IRONBLOOM SYNDICATE');
+  assert.match(getReplayPovLabel(1, 'glassbone', 0), /^P2 · [A-Z ]+$/);
+  assert.equal(getReplayPovLabel('observer', undefined, 0), 'OBSERVER · ALL MAP');
+  const main = read('src', 'main.ts');
+  assert.ok(!main.includes('(FoW)'));
+  const povKeys = main.slice(main.indexOf("replayPovListbox.addEventListener('keydown'"));
+  assert.match(povKeys.slice(0, 1600), /e\.key === 'Escape'\) \{[^}]*e\.stopPropagation\(\);/);
+  assert.match(povKeys.slice(0, 1800), /e\.key === 'Tab'\) \{[^}]*closeReplayPovMenu\(\);/);
+  assert.match(main, /opt\.textContent = getReplayPovLabel\(i, teams\[i\]\?\.faction, youTeam\);/);
+});
