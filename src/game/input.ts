@@ -17,7 +17,7 @@ import {
   projectToScreen,
   type Mat4Like,
 } from '../engine/math.js';
-import { BUILDINGS, UNITS } from './config.js';
+import { BUILDINGS, UNITS, getDefName } from './config.js';
 import { pickMapObjectAtScreen } from './mapObjects.js';
 import type { BuildingDef, BuildingState, SimulationLike, UnitDef, UnitState } from './types.js';
 
@@ -2148,7 +2148,10 @@ export class InputController {
     const hitB = this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, playerTeam);
     if (hitB) {
       if (hitB.type === 'yard') {
-        this.onUiNotify?.('Construction Yard cannot be sold — press [U] to pack into MCV');
+        const fac = this._getLocalFaction(sim);
+        this.onUiNotify?.(
+          `${getDefName(BUILDINGS.yard, fac)} cannot be sold — press [U] to pack into ${getDefName(UNITS.mcv, fac)}`
+        );
         this._playAudioOrClick('playError');
         return;
       }

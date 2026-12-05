@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MALFUTURE dialog — endgame debrief</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+body{margin:0}
+sc-for,sc-if{display:contents}
+.hud{--ln:rgba(126,186,226,.5);--tx:#e3ebf5;--mu:#9db0c6;--cy:#2cf6ff;--am:#f5b93b;--vm:#ff5a45;--li:#9eff38;--fd:'Chakra Petch','DIN Alternate','Bahnschrift',sans-serif;--fu:'Barlow','Avenir Next','Segoe UI',sans-serif;--fm:'JetBrains Mono',ui-monospace,Menlo,monospace;font-family:var(--fu);font-size:12px;line-height:1.3;color:var(--tx)}
+.hud *{box-sizing:border-box}
+:where(.hud) button{font:inherit;color:inherit;cursor:pointer;margin:0}
+.hud svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.pl{position:absolute;isolation:isolate;background:var(--ln);backdrop-filter:blur(10px);clip-path:polygon(var(--c,10px) 0,100% 0,100% calc(100% - var(--c,10px)),calc(100% - var(--c,10px)) 100%,0 100%,0 var(--c,10px));animation:boot .6s cubic-bezier(.2,.8,.2,1) both}
+.pl::before{content:"";position:absolute;inset:1px;z-index:-1;clip-path:inherit;background:linear-gradient(180deg,rgba(15,23,35,.94),rgba(6,10,16,.95))}
+.lb{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--mu)}
+.nm{font-family:var(--fm);font-variant-numeric:tabular-nums}
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 8px;border:1px solid rgba(132,190,228,.34);background:rgba(20,32,48,.72);font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;transition:border-color .15s,background .15s,box-shadow .15s}
+.bt:hover{border-color:var(--cy);background:rgba(44,246,255,.14);box-shadow:0 0 14px rgba(44,246,255,.28)}
+.bt.on{border-color:var(--am);color:var(--am);background:rgba(245,185,59,.14)}
+.bt.lk{color:#93a6bc;border-style:dashed}
+.ib{width:30px;padding:0}
+.k{font-family:var(--fm);font-size:10px;line-height:14px;padding:0 4px;border:1px solid rgba(44,246,255,.5);color:var(--cy)}
+.ch{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;font-family:var(--fm);font-size:10px;letter-spacing:.04em;background:rgba(6,10,16,.82);border:1px solid rgba(132,190,228,.3);white-space:nowrap}
+.bar{height:4px;background:rgba(132,190,228,.18);overflow:hidden}
+.bar>i{display:block;height:100%}
+.flow{background-image:repeating-linear-gradient(115deg,rgba(255,255,255,.35) 0 6px,transparent 6px 14px);background-size:28px 100%;animation:stripe 1s linear infinite}
+.cd{position:relative;display:flex;flex-direction:column;padding:0;border:1px solid rgba(132,190,228,.28);background:#0a1018;text-align:left;overflow:hidden;clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%);transition:transform .15s,border-color .15s,box-shadow .15s}
+.cd:hover,.cd.hv{border-color:var(--cy);box-shadow:inset 0 0 0 1px var(--cy),inset 0 -26px 30px -18px rgba(44,246,255,.5);transform:translateY(-2px)}
+.cd.lk img{filter:grayscale(.85) brightness(.5)}
+.cd.pc{border-color:var(--li);box-shadow:inset 0 0 0 1px var(--li)}
+.cd.na{border-color:rgba(255,90,69,.55)}
+.cd.na img{filter:saturate(.3) brightness(.55)}
+.cd.ab{border-color:var(--cy)}
+.cd.lk .cdn{color:#93a6bc}
+.cdn{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.03em;padding:4px 6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdm{display:flex;justify-content:space-between;font-family:var(--fm);font-size:9.5px;padding:1px 6px 5px;color:var(--mu)}
+.vt{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:0;border:0;border-bottom:1px solid rgba(132,190,228,.26);background:rgba(14,22,34,.6);font-family:var(--fd);font-size:9.5px;font-weight:600;letter-spacing:.1em;color:var(--mu);transition:color .15s,background .15s}
+.vt:last-child{border-bottom:0}
+.vt span{writing-mode:vertical-rl;transform:rotate(180deg)}
+.vt:hover{color:#fff;background:rgba(44,246,255,.14)}
+.vt.on{color:#06121a;background:var(--cy)}
+.vt i{position:absolute;left:0;bottom:0;width:3px;background:var(--li);box-shadow:0 0 8px var(--li);transition:height .4s}
+.sw{position:relative;width:38px;height:20px;padding:0;border:1px solid rgba(132,190,228,.45);background:rgba(8,13,20,.9);transition:.2s;flex:none}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;background:#9db0c6;transition:.2s}
+.sw.on{border-color:var(--cy);background:rgba(44,246,255,.18);box-shadow:0 0 12px rgba(44,246,255,.3)}
+.sw.on::after{left:20px;background:var(--cy)}
+@keyframes drain{to{width:0} }
+.pulse{animation:pulse 1s ease-in-out infinite}
+@keyframes boot{from{opacity:0;transform:translateY(10px)} }
+@keyframes pulse{50%{opacity:.3} }
+@keyframes stripe{to{background-position:28px 0} }
+@keyframes sweep{to{transform:rotate(360deg)} }
+@keyframes ping{from{transform:scale(.2);opacity:1} to{transform:scale(1);opacity:0} }
+@keyframes wave{50%{transform:scaleY(.2)} }
+@keyframes scan{to{transform:translateY(64px)} }
+@media (prefers-reduced-motion:reduce){.hud *{animation:none!important} }
+.bt.pr{background:var(--cy);border-color:var(--cy);color:#06121a;font-weight:700;box-shadow:0 0 18px rgba(44,246,255,.4)}
+.bt.pr:hover{background:#9ffbff;border-color:#9ffbff;color:#06121a}
+.row{display:flex;align-items:center;gap:12px;min-height:34px;border-bottom:1px solid rgba(132,190,228,.13)}
+.rl{flex:1;min-width:0;font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.sh{display:flex;align-items:baseline;gap:8px;height:30px;font-family:var(--fd);font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--cy)}
+.rg{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:transparent;cursor:pointer}
+.rg::-webkit-slider-runnable-track{height:4px;background:linear-gradient(90deg,var(--cy) var(--v,50%),rgba(132,190,228,.22) var(--v,50%))}
+.rg::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:18px;margin-top:-7px;background:var(--cy);box-shadow:0 0 12px var(--cy);clip-path:polygon(0 0,100% 0,100% 70%,50% 100%,0 70%)}
+.rg::-moz-range-track{height:4px;background:linear-gradient(90deg,var(--cy) var(--v,50%),rgba(132,190,228,.22) var(--v,50%))}
+.rg::-moz-range-thumb{width:10px;height:18px;border:0;border-radius:0;background:var(--cy)}
+.dh{display:flex;align-items:center;gap:16px;height:76px;padding:0 24px;border-bottom:1px solid rgba(132,190,228,.28);background:repeating-linear-gradient(0deg,rgba(44,246,255,.045) 0 1px,transparent 1px 4px)}
+.dh h1{margin:0;font-family:var(--fd);font-size:24px;font-weight:700;letter-spacing:.1em}
+.df{display:flex;align-items:center;gap:8px;height:64px;padding:0 24px;border-top:1px solid rgba(132,190,228,.28)}
+.dim{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);object-fit:cover;filter:blur(7px) brightness(.38) saturate(.8)}
+.hero{position:relative;height:172px;display:flex;align-items:center;gap:24px;padding:0 32px;overflow:hidden;border-bottom:1px solid rgba(158,255,56,.4);background:radial-gradient(ellipse 70% 120% at 22% 50%,rgba(158,255,56,.2),transparent 70%),repeating-linear-gradient(0deg,rgba(158,255,56,.05) 0 1px,transparent 1px 4px)}
+.hero::after{content:"";position:absolute;top:0;bottom:0;left:0;width:220px;background:linear-gradient(100deg,transparent,rgba(200,255,150,.16),transparent);animation:shine 3.6s ease-in-out infinite}
+.vt{margin:0;font-family:var(--fd);font-size:76px;line-height:1;font-weight:700;letter-spacing:.16em;color:#a8ff4a;animation:vglow 2.4s ease-in-out infinite}
+.st{padding:10px 12px;background:rgba(132,190,228,.08);animation:boot .6s cubic-bezier(.2,.8,.2,1) both}
+.st .lb{letter-spacing:.07em}
+.st b{display:block;margin:4px 0 2px;font-family:var(--fm);font-size:24px;line-height:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.st span.nm{font-size:10px;color:#9db0c6}
+.gr{position:relative;width:132px;height:132px;display:grid;place-items:center}
+.gr::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(#9eff38 0 78%,rgba(132,190,228,.2) 78% 100%);mask:radial-gradient(circle,transparent 60px,#000 61px)}
+.gr::after{content:"";position:absolute;inset:10px;border-radius:50%;border:1px dashed rgba(158,255,56,.55);animation:sweep 14s linear infinite}
+.gs{width:22px;height:22px;display:grid;place-items:center;font-family:var(--fm);font-size:11px;font-weight:700;border:1px solid rgba(132,190,228,.3);color:#9db0c6}
+.gs.on{border-color:#9eff38;background:#9eff38;color:#06121a}
+.li{display:flex;gap:8px;padding:5px 0;color:#c9d6e6}
+.li svg{margin-top:1px}
+@keyframes shine{from{transform:translateX(-240px)} to{transform:translateX(1100px)} }
+@keyframes vglow{0%,100%{text-shadow:0 0 18px rgba(168,255,74,.45)} 50%{text-shadow:0 0 42px rgba(168,255,74,.9)} }
+</style>
+</helmet>
+<div class="hud" style="position: relative; width: 1440px; height: 900px; overflow: hidden; background: #05080d">
+<img class="dim" src="/_blob/54d54f6ae0c8b9afab12c88e3b8d4848" alt="">
+<section class="pl" role="dialog" aria-labelledby="endgame-title" style="left: 200px; top: 118px; width: 1040px; height: 664px; --c: 20px; --ln: rgba(158,255,56,.6); display: flex; flex-direction: column">
+<div class="hero">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span class="nm" style="font-size: 11px; letter-spacing: .2em; color: #c9ff8f">SECTOR SECURED</span>
+<h1 id="endgame-title" class="vt">VICTORY</h1>
+<span style="font-family: var(--fd); font-size: 13px; font-weight: 600; letter-spacing: .14em">HOSTILE FORCES &amp; STRUCTURES NEUTRALIZED</span>
+</div>
+<div style="margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+<span class="ch">RUSTBASIN · 2P SKIRMISH</span>
+<span class="ch" style="border-color: rgba(44,246,255,.6); color: #2cf6ff">YOU · IRONBLOOM SYNDICATE</span>
+<span class="ch" style="border-color: rgba(255,90,69,.6); color: #ffb3a8">AI COMMANDER 2 · GLASSBONE COLLECTIVE</span>
+</div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 16px 24px">
+<div class="st" style="animation-delay: .1s"><span class="lb">DURATION</span><b>18:42</b><span class="nm">22,440 TICKS</span></div>
+<div class="st" style="animation-delay: .16s"><span class="lb">CREDITS HARVESTED</span><b style="color: #f5b93b">$14,860</b><span class="nm">$795 / MIN</span></div>
+<div class="st" style="animation-delay: .22s"><span class="lb">UNITS TRAINED</span><b>41</b><span class="nm">2.2 / MIN</span></div>
+<div class="st" style="animation-delay: .28s"><span class="lb">ENEMIES DESTROYED</span><b style="color: #9eff38">37</b><span class="nm">3.1 : 1 TRADE</span></div>
+<div class="st" style="animation-delay: .34s"><span class="lb">STRUCTURES BUILT</span><b>14</b><span class="nm">0.7 / MIN</span></div>
+<div class="st" style="animation-delay: .4s"><span class="lb">LOSSES SUSTAINED</span><b style="color: #ff8a78">12</b><span class="nm">29% OF TRAINED</span></div>
+</div>
+
+<div style="flex: 1; min-height: 0; display: flex; gap: 28px; padding: 0 24px 16px">
+<div style="width: 132px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 30px">
+<div class="gr" role="img" aria-label="Tactical grade A"><span style="font-family: var(--fd); font-size: 68px; line-height: 1; font-weight: 700; color: #9eff38; text-shadow: 0 0 26px rgba(158,255,56,.7)">A</span></div>
+<span class="lb">TACTICAL GRADE</span>
+<div aria-hidden="true" style="display: flex; gap: 5px"><span class="gs">S</span><span class="gs on">A</span><span class="gs">B</span><span class="gs">C</span><span class="gs">D</span></div>
+</div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<div class="sh">ORBITAL TACTICAL DEBRIEF<span class="ch" style="margin-left: auto; letter-spacing: .04em; color: #9db0c6">TACTICAL ARCHIVE</span></div>
+<div style="font-family: var(--fd); font-size: 18px; font-weight: 700; letter-spacing: .04em">Ironbloom Syndicate: Sector Secured (A-Rank)</div>
+<p style="margin: 6px 0 12px; font-size: 13px; line-height: 18px; color: #c9d6e6; text-wrap: pretty">Sustained combat efficiency against Glassbone Collective (37 enemy kills, $14,860 harvested over 19 min) overwhelmed hostile production.</p>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
+<div>
+<span class="lb" style="color: #9eff38">STRENGTHS</span>
+<div class="li"><svg viewBox="0 0 16 16" aria-hidden="true" style="color: #9eff38"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>Strong engagement trade ratio (37 kills vs 12 losses).</div>
+<div class="li"><svg viewBox="0 0 16 16" aria-hidden="true" style="color: #9eff38"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>Robust Vitrix harvesting ($14,860 total secured).</div>
+<div class="li"><svg viewBox="0 0 16 16" aria-hidden="true" style="color: #9eff38"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>Consistent base expansion (14 structures constructed).</div>
+</div>
+<div>
+<span class="lb" style="color: #f5b93b">IMPROVEMENTS</span>
+<div class="li"><svg viewBox="0 0 16 16" aria-hidden="true" style="color: #f5b93b"><path d="M8 13V3.5M4 7.2l4-3.7 4 3.7"/></svg>Expand earlier to secondary Vitrix fields and Salvage Relays to sustain dual-factory output.</div>
+<div class="li"><svg viewBox="0 0 16 16" aria-hidden="true" style="color: #f5b93b"><path d="M8 13V3.5M4 7.2l4-3.7 4 3.7"/></svg>Keep scouts cycling around contested Singularity Cores and caches for map control.</div>
+</div>
+</div>
+<div class="nm" style="margin-top: auto; font-size: 11px; color: #2cf6ff">FORGE-MARSHAL // Steel holds. The Union endures.</div>
+</div>
+</div>
+
+<footer class="df">
+<button class="bt"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.8 7.5L8 10.5l3.2-3M2.5 10v3.5h11V10"/></svg>EXPORT .MALFREPLAY</button>
+<button class="bt" style="margin-left: auto; height: 36px; padding: 0 16px">CHANGE SETUP</button>
+<button class="bt pr" style="height: 36px; padding: 0 22px; font-size: 12px">PLAY AGAIN</button>
+</footer>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
