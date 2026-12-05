@@ -207,6 +207,7 @@ export interface SubstationReactiveMemory {
   tx: number;
   tz: number;
   radius: number;
+  /** First team seen holding it (live); -1 while it has stayed neutral. */
   initialOwner: number;
   /** Live owner, tint and power state; only signs and tiles in view copy them. */
   owner: number;
@@ -752,7 +753,7 @@ export function updateReactiveSigns(
     const mem = getSubstationMemory(state, lmId, tx, tz, 26, owner);
     // Changed hands away from its first holder to someone other than the local team. The local
     // team's own brownout is its LOW PWR state on the atlas, not POWER LOST.
-    const capturedAway = mem.initialOwner !== -1 && owner !== mem.initialOwner && owner !== localTeam;
+    const capturedAway = hasChangedHandsAway(mem, owner, localTeam);
     const ownerLowPower =
       owner >= 0 && owner !== localTeam && Boolean((teams[owner] as { lowPower?: boolean } | undefined)?.lowPower);
     setSubstationLive(mem, sim, owner, Boolean(lm.powerLost) || ownerLowPower || capturedAway);
@@ -774,7 +775,7 @@ export function updateReactiveSigns(
     const tz = typeof tr.tz === 'number' ? Math.round(tr.tz) : Math.floor(Number(tr.z ?? 0) / TILE_SIZE);
     const owner = typeof tr.owner === 'number' ? tr.owner : -1;
     const mem = getSubstationMemory(state, trId, tx, tz, 18, owner);
-    const capturedAway = mem.initialOwner !== -1 && owner !== mem.initialOwner && owner !== localTeam;
+    const capturedAway = hasChangedHandsAway(mem, owner, localTeam);
     setSubstationLive(mem, sim, owner, Boolean(tr.destroyed || tr.powerLost) || capturedAway);
     if (sampleTileFogState(sim, ignoreFog, clamp(tx, 0, mapSize - 1), clamp(tz, 0, mapSize - 1), mapSize) >= 2) {
       copySubstationSeen(mem);
@@ -839,6 +840,15 @@ function getSubstationMemory(
     state.substations.set(id, mem);
   }
   return mem;
+}
+
+/**
+ * Landmarks start neutral (owner -1), so the first team to hold one becomes its holder; it has
+ * changed hands once a different team, other than the local one, holds it.
+ */
+function hasChangedHandsAway(mem: SubstationReactiveMemory, owner: number, localTeam: number): boolean {
+  if (mem.initialOwner === -1 && owner !== -1) mem.initialOwner = owner;
+  return mem.initialOwner !== -1 && owner !== -1 && owner !== mem.initialOwner && owner !== localTeam;
 }
 
 function setSubstationLive(
