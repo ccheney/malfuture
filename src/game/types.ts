@@ -40,6 +40,11 @@ export interface MapTheme {
   hero: string;
   districtStyles: number[];
   naturalSet: NaturalSetId;
+  /**
+   * #78: the fewest distinct prop types a preset on this theme places at its played seed: 95% of the
+   * count measured when the floor was set. Procedural themes leave it out.
+   */
+  propTypeFloor?: number;
   sky: MapThemeSky;
   signTone: SignTone;
   ambience: string;

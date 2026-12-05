@@ -29,62 +29,12 @@ import {
 } from '../src/assets/cityPropsWave7.js';
 import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
 
-const CORE_PROP_TYPES = [
-  'treeCluster',
-  'bushMoss',
-  'sporeFern',
-  'megaTower',
-  'cyberSpire',
-  'habBlock',
-  'arcologyBlock',
-  'megaplexBlock',
-  'skylineCitadel',
-  'urbanCanopyBlock',
-  'pyramidZiggurat',
-  'hexArcology',
-  'neonShantyStack',
-  'dataMonolith',
-  'domeConservatory',
-  'vertSignTower',
-  'refinerySiloBlock',
-  'cantileverPlaza',
-  'commsRelayTower',
-  'transitArcade',
-  'industrialComplex',
-  'ruinedOverpass',
-  'holoBillboard',
-  'neonSign',
-  'pipeBridge',
-  'cyberCrateCluster',
-  'cyberFence',
-  'streetLamp',
-  'parkedCar',
-  'acidIslet',
-  'skyDrone',
-  'rockCrag',
-  'neoPagoda',
-  'holoMall',
-  'skybridgeTwin',
-  'ramenArcade',
-  'corpPyramid',
-  'neonBillboardStack',
-  'monorailGantry',
-  'serverVault',
-];
-
-const REGISTERED_PROP_TYPES = new Set([
-  ...CORE_PROP_TYPES,
-  ...Object.keys(WAVE4_CITY_PROP_STATS),
-  ...Object.keys(WAVE5_CITY_PROP_STATS),
-  ...Object.keys(WAVE6_CITY_PROP_STATS),
-  ...Object.keys(WAVE7_CITY_PROP_STATS),
-]);
 import { MAP_SEEDS } from '../src/game/map/constants.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
 import { buildLinkLaneClearanceMask } from '../src/game/map/propPlacement.js';
-import { assertAllFinite, networkUtilitySiteKeys, placeNearSpawn } from './helpers.js';
+import { assertAllFinite, networkUtilitySiteKeys, placeNearSpawn, REGISTERED_PROP_TYPES } from './helpers.js';
 
 // 1. Map Generation & Terrain Mesh
 for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
@@ -313,14 +263,14 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
         );
       }
     }
-    // Coverage, not "every type on every map": at seed 1337 master placed 100-111 of its 112 types per
-    // map and no map had all 112, so the old exact check only held at the old per-map test seeds. This
-    // branch places 98-109 of 109. Becomes a per-theme coverage check when theme packs land (Phase 3, #78).
-    // The three bridge-shaped props are placed only on world-graph sites (#44), so they are not counted.
-    const minPropTypes = Math.max(80, Math.floor((allowedProps.size - graphBridgeProps.size) * 0.85));
+    // #78 "Tests to replace": each preset places at least its theme's stored floor of prop types (95% of
+    // the count at its played seed). Every registered type on some preset, and types per kit and natural
+    // set, are checked over all 21 presets in mapGenThemes.test.js.
+    const minPropTypes = map.mapTheme?.propTypeFloor;
+    assert.ok(minPropTypes > 0, `${mapId}: theme ${map.mapTheme?.id} stores a prop-type floor`);
     assert.ok(
       seenTypes.size >= minPropTypes,
-      `${mapId}: expected >= ${minPropTypes} represented active prop categories (of ${allowedProps.size - graphBridgeProps.size}), got ${seenTypes.size}`
+      `${mapId}: expected >= ${minPropTypes} prop types under theme ${map.mapTheme.id}, got ${seenTypes.size}`
     );
     assert.ok(
       urbanCount >= 1400,
