@@ -13,10 +13,12 @@
  * `unfair` ('Insane (Unfair 1.4x)') preset enables asymmetric bonuses in simulation.js.
  */
 
-import { AI_DIFFICULTIES } from './config.js';
+import { MAP_SIZE, TILE_SIZE, clamp } from '../engine/math.js';
+import { AI_DIFFICULTIES, BUILDINGS } from './config.js';
 import {
   AIPerception,
   type AIDifficultyConfig,
+  type AIFogLike,
   type AIPerceptionSnapshot,
   type AISimulationLike,
   type KnownEnemyBuilding,
@@ -53,6 +55,7 @@ export interface AIControllerState {
   knownEnemyUnits: Map<number, KnownEnemyUnit>;
   observedThreats: ObservedThreats;
   lastGoal: AIBrainState;
+  _mcvFailCounts: Map<number, number>;
   update: (dt: number) => void;
 }
 
@@ -80,6 +83,7 @@ export class AICommander implements AIControllerState {
   knownEnemyUnits: Map<number, KnownEnemyUnit>;
   observedThreats: ObservedThreats;
   lastGoal: AIBrainState;
+  _mcvFailCounts: Map<number, number>;
 
   constructor(sim: AISimulationLike, teamId = 1, options: AICommanderOptions = {}) {
     this.sim = sim;
@@ -117,6 +121,7 @@ export class AICommander implements AIControllerState {
     this.knownEnemyUnits = this.perception.knownEnemyUnits;
     this.observedThreats = this.perception.observedThreats;
     this.lastGoal = this.brain.lastGoal;
+    this._mcvFailCounts = new Map();
   }
 
   /** Returns true when `otherTeam` is hostile to this AI team. */
@@ -132,9 +137,9 @@ export class AICommander implements AIControllerState {
 
     this._elapsed += dt;
 
-    // Layer 1 (0.5s): Strict Fog-of-War & decaying belief snapshot
-    this.perception.update(dt);
-    const snap = this.perception.getSnapshot();
+    // Layer 1 (0.5s): Strict Fog-of-War & decaying belief snapshot (cached between 0.5s updates)
+    const refreshed = this.perception.update(dt);
+    const snap = refreshed || this.perception.getSnapshot();
     this.observedThreats = snap.observedThreats;
 
     // Layer 2 (1.0s): 36x36 spatial influence fields
@@ -164,7 +169,42 @@ export class AICommander implements AIControllerState {
     this.squads.update(stepDt, snap, this.influenceMap, brainState);
   }
 
-  /** Auto-deploys idle AI MCVs at safe expansion locations when no Yard is close by. */
+  _findLocalDeploySpot(
+    u: { id: number; x: number; z: number },
+    fog: AIFogLike | null | undefined,
+    attemptOffset: number
+  ): { x: number; z: number } | null {
+    const sim = this.sim;
+    if (typeof sim.canDeployMcvAt !== 'function') return null;
+    const yardDef = BUILDINGS.yard || { w: 4, h: 4 };
+    const yw = yardDef.w || 4;
+    const yh = yardDef.h || 4;
+    const baseTx = Math.round(u.x / TILE_SIZE - yw * 0.5);
+    const baseTz = Math.round(u.z / TILE_SIZE - yh * 0.5);
+    const minRadius = attemptOffset > 1 ? 5 : 4;
+    const maxRadius = 18;
+
+    let best: { x: number; z: number; d2: number } | null = null;
+    for (let dz = -maxRadius; dz <= maxRadius; dz++) {
+      for (let dx = -maxRadius; dx <= maxRadius; dx++) {
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minRadius * minRadius || d2 > maxRadius * maxRadius) continue;
+        const tx = baseTx + dx;
+        const tz = baseTz + dz;
+        if (tx < 0 || tz < 0 || tx + yw > MAP_SIZE || tz + yh > MAP_SIZE) continue;
+        const wx = (tx + yw * 0.5) * TILE_SIZE;
+        const wz = (tz + yh * 0.5) * TILE_SIZE;
+        if (fog && typeof fog.isWorldExplored === 'function' && !fog.isWorldExplored(wx, wz)) continue;
+        if (!sim.canDeployMcvAt(this.team, tx, tz, u.id)) continue;
+        if (!best || d2 < best.d2) {
+          best = { x: wx, z: wz, d2 };
+        }
+      }
+    }
+    return best ? { x: best.x, z: best.z } : null;
+  }
+
+  /** Auto-deploys idle AI MCVs at safe expansion locations, escaping unbuildable terrain instead of deadlocking. */
   _handleMcvDeploy(snap: Partial<AIPerceptionSnapshot> | null | undefined): void {
     const sim = this.sim;
     const myUnits = snap?.myUnits || [];
@@ -172,22 +212,58 @@ export class AICommander implements AIControllerState {
     if (myUnits.length === 0) return;
 
     const yards = myBuildings.filter((b) => b && b.hp > 0 && b.type === 'yard');
+    const liveMcvIds = new Set<number>();
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
       if (!u || u.hp <= 0 || u.type !== 'mcv') continue;
+      liveMcvIds.add(u.id);
 
       const nearYard = yards.some((y) => Math.hypot(u.x - y.x, u.z - y.z) < 22);
-      if (yards.length === 0 || (!nearYard && u.state === 'IDLE')) {
-        if (sim.deployMcv?.(this.team, u.id)) continue;
+      const shouldTryDeploy = yards.length === 0 || (!nearYard && u.state === 'IDLE');
+      if (shouldTryDeploy) {
+        if (sim.deployMcv?.(this.team, u.id)) {
+          this._mcvFailCounts.delete(u.id);
+          continue;
+        }
       }
 
-      if (u.state === 'IDLE' && (nearYard || yards.length === 0)) {
+      if (u.state === 'IDLE') {
         const home = yards[0] || myBuildings[0] || u;
+        if (shouldTryDeploy) {
+          const fails = (this._mcvFailCounts.get(u.id) || 0) + 1;
+          this._mcvFailCounts.set(u.id, fails);
+          const localSpot = this._findLocalDeploySpot(u, snap?.fog, fails);
+          if (localSpot && Math.hypot(localSpot.x - u.x, localSpot.z - u.z) > 2) {
+            sim.issueMove?.([u.id], localSpot.x, localSpot.z, { attackMove: false });
+            continue;
+          }
+          const safe = this.influenceMap.findSafestTile?.(u.x, u.z, 8, 28);
+          if (safe && Math.hypot(safe.x - u.x, safe.z - u.z) > 4) {
+            sim.issueMove?.([u.id], safe.x, safe.z, { attackMove: false });
+            continue;
+          }
+          const mapWorld = (sim.map?.size || MAP_SIZE) * TILE_SIZE;
+          const ang = fails * 1.9;
+          const nudgeX = clamp(u.x + Math.cos(ang) * 14, 8, mapWorld - 8);
+          const nudgeZ = clamp(u.z + Math.sin(ang) * 14, 8, mapWorld - 8);
+          sim.issueMove?.([u.id], nudgeX, nudgeZ, { attackMove: false });
+          continue;
+        }
+
         const spot = this.influenceMap.findBestExpansionSpot?.(home.x, home.z);
         if (spot && Math.hypot(spot.x - u.x, spot.z - u.z) > 6) {
           sim.issueMove?.([u.id], spot.x, spot.z, { attackMove: false });
+        } else {
+          const alt = this.influenceMap.findSafestTile?.(home.x, home.z, 24, 56);
+          if (alt && Math.hypot(alt.x - u.x, alt.z - u.z) > 6) {
+            sim.issueMove?.([u.id], alt.x, alt.z, { attackMove: false });
+          }
         }
       }
+    }
+
+    for (const id of this._mcvFailCounts.keys()) {
+      if (!liveMcvIds.has(id)) this._mcvFailCounts.delete(id);
     }
   }
 

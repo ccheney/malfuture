@@ -15,7 +15,13 @@ import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
-import type { AIBuildingState, AIPerceptionSnapshot, AISimulationLike, KnownEnemyUnit } from './perception.js';
+import type {
+  AIBuildingState,
+  AIPerceptionSnapshot,
+  AISimulationLike,
+  KnownEnemyUnit,
+  KnownRelay,
+} from './perception.js';
 
 export const GRID_SIZE = 36;
 export const INFLUENCE_UPDATE_INTERVAL = 1.0;
@@ -75,6 +81,7 @@ const ENEMY_BUILDING_THREAT: Record<string, number> = {
   aegis_dome: 6.0,
   wallturret: 5.5,
   yard: 4.5,
+  launchpad: 4.5,
   factory: 3.0,
   helipad: 3.0,
   droidbay: 2.5,
@@ -90,6 +97,7 @@ const FRIENDLY_BUILDING_CONTROL: Record<string, number> = {
   sleeper: 8.5,
   turret: 7.0,
   wallturret: 5.5,
+  launchpad: 4.0,
 };
 
 function getCrystalValue(variant: number): number {
@@ -112,12 +120,17 @@ export class AIInfluenceMap {
   cover: Float32Array;
   layers: Record<InfluenceLayerName, Float32Array>;
   _walkable: Float32Array;
+  _baseWalkable: Float32Array;
   _hoverWalkable: Float32Array;
   _waterEdge: Float32Array;
   _friendlyMask: Float32Array;
   _crystalGrid: Float32Array;
   _cachedMap: AISimulationLike['map'] | null;
   _cachedWorldSize: number;
+  _crossingSig: string;
+  _lastKnownRelays: KnownRelay[] | null;
+  _lastBuildingGrid: Uint8Array | null;
+  _lastMapSize: number;
   _lastUpdateTime: number;
   _hasUpdated: boolean;
   _enemyHarvsBuf: KnownEnemyUnit[];
@@ -147,12 +160,17 @@ export class AIInfluenceMap {
 
     // Cached static terrain masks (36x36)
     this._walkable = new Float32Array(N);
+    this._baseWalkable = new Float32Array(N);
     this._hoverWalkable = new Float32Array(N);
     this._waterEdge = new Float32Array(N);
     this._friendlyMask = new Float32Array(N);
     this._crystalGrid = new Float32Array(N);
     this._cachedMap = null;
     this._cachedWorldSize = 0;
+    this._crossingSig = '';
+    this._lastKnownRelays = null;
+    this._lastBuildingGrid = null;
+    this._lastMapSize = MAP_SIZE;
 
     this._lastUpdateTime = -Infinity;
     this._hasUpdated = false;
@@ -277,8 +295,10 @@ export class AIInfluenceMap {
     if (this._cachedMap === map && this._cachedWorldSize === this.worldSize) return;
     this._cachedMap = map;
     this._cachedWorldSize = this.worldSize;
+    this._crossingSig = '__reset__';
 
     if (!map || !map.biomes) {
+      this._baseWalkable.fill(1.0);
       this._walkable.fill(1.0);
       this._hoverWalkable.fill(1.0);
       this._waterEdge.fill(0.0);
@@ -358,6 +378,84 @@ export class AIInfluenceMap {
         }
       }
     }
+    this._baseWalkable.set(this._walkable);
+  }
+
+  _applyCrossingWalkability(
+    sim: AISimulationLike | null | undefined,
+    snap: Partial<AIPerceptionSnapshot> | null | undefined
+  ): void {
+    const bridges = snap?.knownBridges;
+    const chokes = snap?.knownChokes;
+    const bLen = Array.isArray(bridges) ? bridges.length : 0;
+    const cLen = Array.isArray(chokes) ? chokes.length : 0;
+    let sig = `${bLen}|${cLen}`;
+    if (bridges) {
+      for (let i = 0; i < bridges.length; i++) {
+        sig += `;b${bridges[i].id}:${bridges[i].state}`;
+      }
+    }
+    if (chokes) {
+      for (let i = 0; i < chokes.length; i++) {
+        sig += `;c${chokes[i].id}:${chokes[i].state}`;
+      }
+    }
+    if (sig === this._crossingSig) return;
+    this._crossingSig = sig;
+    this._walkable.set(this._baseWalkable);
+
+    const cs = this.cellSize || 1;
+    const setAreaWalkable = (wx: number, wz: number, radiusWorld: number, blocked: boolean): void => {
+      const rCells = Math.max(0, Math.floor(radiusWorld / cs));
+      const { gx: cx, gz: cz } = this.worldToCell(wx, wz);
+      for (let dz = -rCells; dz <= rCells; dz++) {
+        const gz = cz + dz;
+        if (gz < 0 || gz >= GRID_SIZE) continue;
+        for (let dx = -rCells; dx <= rCells; dx++) {
+          const gx = cx + dx;
+          if (gx < 0 || gx >= GRID_SIZE) continue;
+          const idx = gz * GRID_SIZE + gx;
+          if (blocked) {
+            this._walkable[idx] = 0;
+          } else if (this._walkable[idx] < 0.85) {
+            this._walkable[idx] = 0.85;
+          }
+        }
+      }
+    };
+
+    const rawBridges = sim?.worldMechanics?.bridges as
+      | Array<{ id?: number | string; tiles?: Array<{ tx?: number; tz?: number; idx?: number }> }>
+      | undefined;
+    if (bridges) {
+      for (let i = 0; i < bridges.length; i++) {
+        const br = bridges[i];
+        if (!br) continue;
+        const blocked = br.state === 'destroyed';
+        const meta = Array.isArray(rawBridges) ? rawBridges.find((item) => item && item.id === br.id) : undefined;
+        if (meta && Array.isArray(meta.tiles) && meta.tiles.length > 0) {
+          for (let ti = 0; ti < meta.tiles.length; ti++) {
+            const t = meta.tiles[ti];
+            const tx = t.tx ?? (t.idx !== undefined ? t.idx % (sim?.map?.size || MAP_SIZE) : 0);
+            const tz = t.tz ?? (t.idx !== undefined ? Math.floor(t.idx / (sim?.map?.size || MAP_SIZE)) : 0);
+            const { gx, gz } = this.worldToCell((tx + 0.5) * TILE_SIZE, (tz + 0.5) * TILE_SIZE);
+            const cIdx = gz * GRID_SIZE + gx;
+            if (blocked) this._walkable[cIdx] = 0;
+            else if (this._walkable[cIdx] < 0.85) this._walkable[cIdx] = 0.85;
+          }
+        } else {
+          setAreaWalkable(br.x, br.z, 4.0, blocked);
+        }
+      }
+    }
+
+    if (chokes) {
+      for (let i = 0; i < chokes.length; i++) {
+        const ch = chokes[i];
+        if (!ch) continue;
+        setAreaWalkable(ch.x, ch.z, 3.5, ch.state === 'collapsed');
+      }
+    }
   }
 
   update(
@@ -393,6 +491,10 @@ export class AIInfluenceMap {
     this._friendlyMask.fill(0);
 
     this._refreshTerrainCache(sim);
+    this._applyCrossingWalkability(sim, perceptionSnapshot);
+    this._lastKnownRelays = perceptionSnapshot?.knownRelays ?? null;
+    this._lastBuildingGrid = sim?.pathfinder?.buildingGrid ?? null;
+    this._lastMapSize = sim?.map?.size || MAP_SIZE;
 
     if (!perceptionSnapshot) return true;
 
@@ -719,6 +821,44 @@ export class AIInfluenceMap {
         this._addGaussian(this.resource, lm.x, lm.z, val, 11);
       }
     }
+
+    const sacredSites = snap.knownSacredSites;
+    if (Array.isArray(sacredSites)) {
+      for (let i = 0; i < sacredSites.length; i++) {
+        const s = sacredSites[i];
+        if (!s) continue;
+        const ownedByAlly = s.owner === teamId || (s.owner >= 0 && Boolean(sim?.isAllyTeam?.(teamId, s.owner)));
+        this._addGaussian(this.resource, s.x, s.z, ownedByAlly ? 5.0 : 20.0, 12);
+      }
+    }
+
+    const waystations = snap.knownWaystations;
+    if (Array.isArray(waystations)) {
+      for (let i = 0; i < waystations.length; i++) {
+        const ws = waystations[i];
+        if (!ws) continue;
+        const ownedByAlly = ws.owner === teamId || (ws.owner >= 0 && Boolean(sim?.isAllyTeam?.(teamId, ws.owner)));
+        this._addGaussian(this.resource, ws.x, ws.z, ownedByAlly ? 4.5 : 17.0, 11);
+      }
+    }
+
+    const cargoDrops = snap.knownCargoDrops;
+    if (Array.isArray(cargoDrops)) {
+      for (let i = 0; i < cargoDrops.length; i++) {
+        const cd = cargoDrops[i];
+        if (!cd) continue;
+        this._addGaussian(this.resource, cd.x, cd.z, 14.0, 9);
+      }
+    }
+
+    const scrapFields = snap.knownScrapFields;
+    if (Array.isArray(scrapFields)) {
+      for (let i = 0; i < scrapFields.length; i++) {
+        const sf = scrapFields[i];
+        if (!sf || sf.amount <= 0) continue;
+        this._addGaussian(this.resource, sf.x, sf.z, clamp(sf.amount / 45, 6.0, 16.0), 10);
+      }
+    }
   }
 
   _populateFlankLayer(
@@ -996,34 +1136,72 @@ export class AIInfluenceMap {
     const hx = Number.isFinite(homeX) ? homeX : this.worldSize * 0.5;
     const hz = Number.isFinite(homeZ) ? homeZ : this.worldSize * 0.5;
     const minDist = 22;
+    const relays = this._lastKnownRelays;
+    const bGrid = this._lastBuildingGrid;
+    const mapSize = this._lastMapSize || MAP_SIZE;
 
-    let best: ExpansionSpotResult | null = null;
-    let bestScore = -Infinity;
+    const scan = (minWalkable: number): ExpansionSpotResult | null => {
+      let best: ExpansionSpotResult | null = null;
+      let bestScore = -Infinity;
 
-    for (let gz = 0; gz < GRID_SIZE; gz++) {
-      const row = gz * GRID_SIZE;
-      for (let gx = 0; gx < GRID_SIZE; gx++) {
-        const idx = row + gx;
-        if (this._walkable[idx] < 0.35) continue;
+      for (let gz = 0; gz < GRID_SIZE; gz++) {
+        const row = gz * GRID_SIZE;
+        for (let gx = 0; gx < GRID_SIZE; gx++) {
+          const idx = row + gx;
+          if (this._walkable[idx] < minWalkable) continue;
 
-        const res = this.resource[idx];
-        if (res <= 0.1) continue;
+          const res = this.resource[idx];
+          if (res <= 0.1) continue;
 
-        const p = this.cellToWorld(gx, gz);
-        const dist = Math.hypot(p.wx - hx, p.wz - hz);
-        if (dist < minDist) continue;
+          const p = this.cellToWorld(gx, gz);
+          const dist = Math.hypot(p.wx - hx, p.wz - hz);
+          if (dist < minDist) continue;
 
-        const threat = this.threat[idx];
-        const control = this.control[idx];
-        const score = res * 1.6 + control * 0.35 - threat * 1.4 - dist * 0.06;
-        if (score > bestScore) {
-          bestScore = score;
-          best = { ...p, gx, gz, resource: res, threat, control, score };
+          // Avoid sitting directly on dense crystal veins or Salvage Relay pads where deployMcv fails
+          const crystalVal = this._crystalGrid[idx] || 0;
+          let relayAdj = 0;
+          if (Array.isArray(relays)) {
+            for (let ri = 0; ri < relays.length; ri++) {
+              const r = relays[ri];
+              if (!r) continue;
+              const dr = Math.hypot(p.wx - r.x, p.wz - r.z);
+              if (dr < 5.5) {
+                relayAdj -= 30;
+              } else if (dr <= 15.0) {
+                relayAdj += 3.5;
+              }
+            }
+          }
+          let bldPen = 0;
+          if (bGrid) {
+            const tx = clamp(Math.floor(p.wx / TILE_SIZE), 0, mapSize - 1);
+            const tz = clamp(Math.floor(p.wz / TILE_SIZE), 0, mapSize - 1);
+            if (bGrid[tz * mapSize + tx] !== 0) bldPen = 24;
+          }
+
+          const threat = this.threat[idx];
+          const control = this.control[idx];
+          const score =
+            res * 1.6 +
+            control * 0.35 -
+            threat * 1.4 -
+            dist * 0.06 -
+            Math.min(18, crystalVal * 1.1) -
+            bldPen +
+            relayAdj;
+          if (score > bestScore) {
+            bestScore = score;
+            best = { ...p, gx, gz, resource: res, threat, control, score };
+          }
         }
       }
-    }
+      return best;
+    };
 
-    if (best) return best;
+    const bestOpen = scan(0.7);
+    if (bestOpen) return bestOpen;
+    const bestFallback = scan(0.35);
+    if (bestFallback) return bestFallback;
     return this.findSafestTile(hx, hz, 24, 64);
   }
 

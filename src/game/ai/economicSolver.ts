@@ -22,7 +22,9 @@ import {
   YARD_TIERS,
   BUILD_RADIUS_TILES,
   SALVAGE_INFLUENCE_RADIUS,
+  LAUNCHPAD_CONFIG,
 } from '../config.js';
+import { GEOTAP_SUPPRESS_RADIUS } from '../hazardSystem.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
 import type { BuildingDef, UnitDef } from '../types.js';
@@ -82,6 +84,8 @@ export interface KnownVentSpot {
   id: number | string;
   x: number;
   z: number;
+  suppressed?: boolean;
+  tappedByTeam?: number;
 }
 
 export interface BuildingPlan {
@@ -109,6 +113,7 @@ const MACRO_SAVING_TYPES = new Set([
   'radar',
   'repairbay',
   'tech',
+  'launchpad',
   'helipad',
   'hive',
   'emptower',
@@ -177,6 +182,7 @@ export class AIEconomicSolver {
   _savingForBuilding: SavingTarget | null;
   _savingForResearch: SavingTarget | null;
   _savingForYard: SavingTarget | null;
+  _plannedSpot: { type: string; tx: number; tz: number } | null;
   _unitProdTimer: number;
   _preFactoryDroidsQueued: number;
   _lastEarnedSample: { time: number; earned: number; vtxPerMin: number };
@@ -210,6 +216,7 @@ export class AIEconomicSolver {
     this._savingForBuilding = null;
     this._savingForResearch = null;
     this._savingForYard = null;
+    this._plannedSpot = null;
     this._unitProdTimer = 0;
     this._preFactoryDroidsQueued = 0;
     this._lastEarnedSample = { time: 0, earned: 0, vtxPerMin: 0 };
@@ -353,7 +360,26 @@ export class AIEconomicSolver {
     };
   }
 
-  _getActiveScrapFields(): ActiveScrapSpot[] {
+  _getActiveScrapFields(perceptionSnap?: Partial<AIPerceptionSnapshot> | null): ActiveScrapSpot[] {
+    if (Array.isArray(perceptionSnap?.knownScrapFields)) {
+      const known = perceptionSnap.knownScrapFields;
+      const active: ActiveScrapSpot[] = [];
+      for (let i = 0; i < known.length; i++) {
+        const sf = known[i];
+        if (!sf || sf.amount <= 0) continue;
+        active.push({
+          raw: sf,
+          x: sf.x,
+          z: sf.z,
+          tx: sf.tx,
+          tz: sf.tz,
+          amount: sf.amount,
+        });
+      }
+      return active;
+    }
+
+    const fog = perceptionSnap?.fog || this.sim?.teamFogs?.[this.team] || this.sim?.fog || null;
     const fields = this.sim?.scrapFields || [];
     const active: ActiveScrapSpot[] = [];
     for (let i = 0; i < fields.length; i++) {
@@ -361,6 +387,13 @@ export class AIEconomicSolver {
       if (!sf || (sf.amount ?? 0) <= 0) continue;
       const sx = sf.x ?? ((sf.tx ?? 0) + 0.5) * TILE_SIZE;
       const sz = sf.z ?? ((sf.tz ?? 0) + 0.5) * TILE_SIZE;
+      if (fog && typeof fog.isWorldExplored === 'function' && !fog.isWorldExplored(sx, sz)) continue;
+      if (
+        !fog &&
+        !this.sim?.isInBuildInfluence?.(this.team, Math.floor(sx / TILE_SIZE), Math.floor(sz / TILE_SIZE), 1, 1)
+      ) {
+        continue;
+      }
       active.push({
         raw: sf,
         x: sx,
@@ -373,8 +406,11 @@ export class AIEconomicSolver {
     return active;
   }
 
-  _getUncoveredScrapFields(myBuildings: AIBuildingState[]): ActiveScrapSpot[] {
-    const active = this._getActiveScrapFields();
+  _getUncoveredScrapFields(
+    myBuildings: AIBuildingState[],
+    perceptionSnap?: Partial<AIPerceptionSnapshot> | null
+  ): ActiveScrapSpot[] {
+    const active = this._getActiveScrapFields(perceptionSnap);
     if (active.length === 0) return [];
     const extractors = myBuildings.filter((b) => b && b.hp > 0 && b.type === 'extractor');
     if (extractors.length === 0) return active;
@@ -564,11 +600,21 @@ export class AIEconomicSolver {
         const key = v.id ?? `${Math.round(v.x)}:${Math.round(v.z)}`;
         if (!seen.has(key)) {
           seen.add(key);
-          vents.push({ id: key, x: v.x, z: v.z });
+          vents.push({
+            id: key,
+            x: v.x,
+            z: v.z,
+            suppressed: v.suppressed,
+            tappedByTeam: v.tappedByTeam,
+          });
         }
       }
     }
-    // Also include vents inside own current build/vision radius (strictly visible to our buildings)
+    // Also include vents inside own sight/fog (strictly FoW-gated)
+    const fog = perceptionSnap?.fog || this.sim?.teamFogs?.[this.team] || this.sim?.fog || null;
+    const geoDef = BUILDINGS.geotap;
+    const gw = geoDef?.w || 3;
+    const gh = geoDef?.h || 3;
     const allVents = this.sim?.hazards?.geoVents || [];
     for (let i = 0; i < allVents.length; i++) {
       const v = allVents[i];
@@ -579,23 +625,43 @@ export class AIEconomicSolver {
       if (seen.has(key)) continue;
       const vtx = Math.floor(vx / TILE_SIZE);
       const vtz = Math.floor(vz / TILE_SIZE);
-      const inOwnSight =
-        myBuildings.some((b) => Math.hypot(b.x - vx, b.z - vz) <= (BUILDINGS[b.type]?.sight || 10) * TILE_SIZE + 8) ||
-        Boolean(this.sim?.isInBuildInfluence?.(this.team, vtx, vtz, 2, 2));
+      const inOwnSight = fog
+        ? Boolean(fog.isWorldVisible?.(vx, vz) || fog.isWorldExplored?.(vx, vz))
+        : myBuildings.some((b) => Math.hypot(b.x - vx, b.z - vz) <= (BUILDINGS[b.type]?.sight || 10) * TILE_SIZE) ||
+          Boolean(this.sim?.isInBuildInfluence?.(this.team, vtx - 1, vtz - 1, gw, gh));
       if (inOwnSight) {
         seen.add(key);
-        vents.push({ id: key, x: vx, z: vz });
+        const isVis = !fog || Boolean(fog.isWorldVisible?.(vx, vz));
+        vents.push({
+          id: key,
+          x: vx,
+          z: vz,
+          suppressed: isVis ? v.suppressed : false,
+          tappedByTeam: isVis ? v.tappedByTeam : v.tappedByTeam === this.team ? this.team : -1,
+        });
       }
     }
     return vents;
   }
 
-  _isVentTapped(vent: KnownVentSpot): boolean {
-    const allBuildings = this.sim?.buildings || [];
-    for (let i = 0; i < allBuildings.length; i++) {
-      const b = allBuildings[i];
+  _isVentTapped(
+    vent: KnownVentSpot,
+    myBuildings?: AIBuildingState[],
+    perceptionSnap?: Partial<AIPerceptionSnapshot> | null
+  ): boolean {
+    if (vent.suppressed || (vent.tappedByTeam ?? -1) >= 0) return true;
+    const own = myBuildings || this._getOwnBuildings(perceptionSnap);
+    for (let i = 0; i < own.length; i++) {
+      const b = own[i];
       if (!b || b.hp <= 0 || b.type !== 'geotap') continue;
       if (Math.hypot(b.x - vent.x, b.z - vent.z) <= 6.0) return true;
+    }
+    const knownEnemy = perceptionSnap?.knownEnemyBuildings;
+    if (knownEnemy && typeof knownEnemy.values === 'function') {
+      for (const b of knownEnemy.values()) {
+        if (!b || b.type !== 'geotap') continue;
+        if (Math.hypot(b.x - vent.x, b.z - vent.z) <= 6.0) return true;
+      }
     }
     return false;
   }
@@ -607,25 +673,34 @@ export class AIEconomicSolver {
     const vents = this._getKnownGeoVents(myBuildings, perceptionSnap);
     if (vents.length === 0) return null;
 
+    const geoDef = BUILDINGS.geotap;
+    const gw = geoDef?.w || 3;
+    const gh = geoDef?.h || 3;
+    const halfW = gw * TILE_SIZE * 0.5;
+    const halfH = gh * TILE_SIZE * 0.5;
     let bestSpot: { tx: number; tz: number } | null = null;
     let bestDist = Infinity;
 
     for (let i = 0; i < vents.length; i++) {
       const v = vents[i];
-      if (this._isVentTapped(v)) continue;
+      if (this._isVentTapped(v, myBuildings, perceptionSnap)) continue;
       const centerTx = Math.floor(v.x / TILE_SIZE);
       const centerTz = Math.floor(v.z / TILE_SIZE);
 
-      for (let dz = -2; dz <= 1; dz++) {
-        for (let dx = -2; dx <= 1; dx++) {
+      for (let dz = -gh; dz <= 1; dz++) {
+        for (let dx = -gw; dx <= 1; dx++) {
           const tx = centerTx + dx;
           const tz = centerTz + dz;
           if (!this.sim.canPlaceBuilding?.(this.team, 'geotap', tx, tz)) continue;
-          const bwx = (tx + 1.0) * TILE_SIZE;
-          const bwz = (tz + 1.0) * TILE_SIZE;
-          const d = Math.hypot(bwx - v.x, bwz - v.z);
-          if (d <= 4.8 && d < bestDist) {
-            bestDist = d;
+          const bwx = (tx + gw * 0.5) * TILE_SIZE;
+          const bwz = (tz + gh * 0.5) * TILE_SIZE;
+          const centerDist = Math.hypot(bwx - v.x, bwz - v.z);
+          const edgeDist = Math.hypot(
+            Math.max(0, Math.abs(bwx - v.x) - halfW),
+            Math.max(0, Math.abs(bwz - v.z) - halfH)
+          );
+          if ((centerDist <= GEOTAP_SUPPRESS_RADIUS || edgeDist <= GEOTAP_SUPPRESS_RADIUS) && centerDist < bestDist) {
+            bestDist = centerDist;
             bestSpot = { tx, tz };
           }
         }
@@ -642,15 +717,18 @@ export class AIEconomicSolver {
     if (vents.length === 0) return null;
     const anchors = this._getInfluenceAnchors(myBuildings);
     if (anchors.length === 0) return null;
+    const geoDef = BUILDINGS.geotap;
+    const gw = geoDef?.w || 3;
+    const gh = geoDef?.h || 3;
 
     let best: KnownVentSpot | null = null;
     let bestD = Infinity;
     for (let i = 0; i < vents.length; i++) {
       const v = vents[i];
-      if (this._isVentTapped(v)) continue;
+      if (this._isVentTapped(v, myBuildings, perceptionSnap)) continue;
       const vtx = v.x / TILE_SIZE;
       const vtz = v.z / TILE_SIZE;
-      if (this.sim?.isInBuildInfluence?.(this.team, Math.floor(vtx) - 1, Math.floor(vtz) - 1, 2, 2)) continue;
+      if (this.sim?.isInBuildInfluence?.(this.team, Math.floor(vtx) - 1, Math.floor(vtz) - 1, gw, gh)) continue;
       for (let a = 0; a < anchors.length; a++) {
         const d = Math.hypot(vtx - anchors[a].tx, vtz - anchors[a].tz);
         if (d <= (anchors[a].radiusTiles || BUILD_RADIUS_TILES) + 15 && d < bestD) {
@@ -791,8 +869,9 @@ export class AIEconomicSolver {
     const isExpansionRefinery = type === 'refinery' && this._countBuildings(myBuildings, 'refinery') >= 1;
     const isExtractor = type === 'extractor';
     const isExpansionExtractor = isExtractor && this._countBuildings(myBuildings, 'extractor') >= 1;
-    const uncoveredScrap = isExtractor ? this._getUncoveredScrapFields(myBuildings) : [];
-    const activeScrap = isExtractor && uncoveredScrap.length === 0 ? this._getActiveScrapFields() : uncoveredScrap;
+    const uncoveredScrap = isExtractor ? this._getUncoveredScrapFields(myBuildings, perceptionSnap) : [];
+    const activeScrap =
+      isExtractor && uncoveredScrap.length === 0 ? this._getActiveScrapFields(perceptionSnap) : uncoveredScrap;
     const isPylon = type === 'relay_pylon';
     const outVent = isPylon ? this._findOutOfReachGeoVent(myBuildings, perceptionSnap) : null;
     const expSpot =
@@ -982,6 +1061,7 @@ export class AIEconomicSolver {
     const hasRadar = this._hasBuilding(myBuildings, 'radar');
     const hasRepairBay = this._hasBuilding(myBuildings, 'repairbay');
     const hasTech = this._hasBuilding(myBuildings, 'tech');
+    const hasLaunchpad = this._hasBuilding(myBuildings, 'launchpad');
     const hasHelipad = this._hasBuilding(myBuildings, 'helipad');
     const hasSuperweapon = this._hasBuilding(myBuildings, 'superweapon');
     const hasAegis = this._hasBuilding(myBuildings, 'aegis_dome');
@@ -1015,8 +1095,8 @@ export class AIEconomicSolver {
       wallCount >= 2 && Boolean(this.findBuildSpot('wallgate', myBuildings, perceptionSnap, influenceMap));
     const canWallTurret = () =>
       wallCount >= 2 && Boolean(this.findBuildSpot('wallturret', myBuildings, perceptionSnap, influenceMap));
-    const activeScrap = this._getActiveScrapFields();
-    const uncoveredScrap = this._getUncoveredScrapFields(myBuildings);
+    const activeScrap = this._getActiveScrapFields(perceptionSnap);
+    const uncoveredScrap = this._getUncoveredScrapFields(myBuildings, perceptionSnap);
     const maxTotalExtractors = 1 + (easy ? 0 : 2); // 1 early + max 2 expansion Smelters near contested scrapFields
     const canBuildExpansionSmelter = () =>
       extractorCount >= 1 &&
@@ -1202,6 +1282,17 @@ export class AIEconomicSolver {
     } else if (this.allowTech && hasTech && obeliskCount < this.maxObelisks) {
       desired = 'obelisk';
       reason = 'heavy_defense';
+    } else if (
+      this.allowTech &&
+      hasRadar &&
+      hasFactory &&
+      !hasLaunchpad &&
+      !easy &&
+      (hasTech || time > 220) &&
+      this.sim?.hasPrereqs?.(this.team, BUILDINGS.launchpad.prereq)
+    ) {
+      desired = 'launchpad';
+      reason = 'orbital_launchpad';
     } else if (turretCount < this.maxTurrets) {
       desired = 'turret';
       reason = 'extra_turret';
@@ -1238,7 +1329,7 @@ export class AIEconomicSolver {
 
     if (!desired) return null;
     const spot = this.findBuildSpot(desired, myBuildings, perceptionSnap, influenceMap);
-    if (!spot && desired !== 'power') return null;
+    if (!spot) return null;
     return { type: desired, reason, spot };
   }
 
@@ -1344,7 +1435,7 @@ export class AIEconomicSolver {
     const completedExtractors = myBuildings.filter(
       (b) => b && b.type === 'extractor' && (b.buildProgress ?? 1.0) >= 1.0
     ).length;
-    const activeScrapCount = this._getActiveScrapFields().length;
+    const activeScrapCount = this._getActiveScrapFields(perceptionSnap).length;
 
     const hasFactory = this._hasBuilding(myBuildings, 'factory', true);
     const hasDroidBay = this._hasBuilding(myBuildings, 'droidbay', true);
@@ -1377,7 +1468,7 @@ export class AIEconomicSolver {
     const savingFactory = activeSaving?.type === 'factory';
     const nearBuildingGoal =
       this._savingForBuilding && (ts.credits || 0) >= (this._savingForBuilding.credits || 0) * 0.5 && combatCount >= 2;
-    const minSaveDefenders = Math.min(3, this.minEarlyDefenders);
+    const minSaveDefenders = this.minEarlyDefenders;
     const isSavingTarget =
       activeSaving &&
       (savingYard ||
@@ -1450,8 +1541,10 @@ export class AIEconomicSolver {
       const scoutCap = brainState?.personality === 'relic_hunter' || brainState?.personality === 'harass' ? 2 : 1;
       addCand('scout', (counts.scout || 0) === 0 && (obs.swarm || 0) < 3 ? 95 : 28, scoutCap);
 
-      // Tow-Rig when Rustborn, wrecks exist, or heavy vehicles observed
-      const wreckCount = (this.sim?.wreckage?.length || 0) + (this.sim?.disasters?.crashedHulks?.length || 0);
+      // Tow-Rig when Rustborn, known wrecks exist, or heavy vehicles observed
+      const wreckCount =
+        (perceptionSnap?.knownWreckage?.length || 0) +
+        (perceptionSnap?.knownCrashedHulks?.filter((h) => h && !h.scrapped).length || 0);
       const towCap = rustborn ? 2 : 1;
       const towWeight = (rustborn ? 46 : 24) + (wreckCount > 0 ? 22 : 0) + ((obs.heavy || 0) > 0 ? 15 : 0);
       addCand('towrig', towWeight, towCap);
@@ -1628,15 +1721,35 @@ export class AIEconomicSolver {
       }
     }
 
-    // 1. Place any ready building cleanly
+    // 1. Place any ready building cleanly (reusing planned spot when valid; refund via cancelProduction if unplaceable)
     if (ts.readyBuilding) {
-      const spot = this.findBuildSpot(ts.readyBuilding, myBuildings, perceptionSnap, influenceMap);
-      if (spot && sim.placeBuilding) {
-        const placed = sim.placeBuilding(this.team, ts.readyBuilding, spot.tx, spot.tz);
-        if (placed && typeof placed === 'object') myBuildings.push(placed);
+      let spot: { tx: number; tz: number } | null = null;
+      if (
+        this._plannedSpot &&
+        this._plannedSpot.type === ts.readyBuilding &&
+        (!sim.canPlaceBuilding ||
+          sim.canPlaceBuilding(this.team, ts.readyBuilding, this._plannedSpot.tx, this._plannedSpot.tz))
+      ) {
+        spot = { tx: this._plannedSpot.tx, tz: this._plannedSpot.tz };
       } else {
-        ts.readyBuilding = null;
+        spot = this.findBuildSpot(ts.readyBuilding, myBuildings, perceptionSnap, influenceMap);
       }
+      let placed: AIBuildingState | null | false = null;
+      if (spot && sim.placeBuilding) {
+        placed = sim.placeBuilding(this.team, ts.readyBuilding, spot.tx, spot.tz);
+        if (placed && typeof placed === 'object') myBuildings.push(placed);
+      }
+      if (!placed) {
+        if (typeof sim.cancelProduction === 'function') {
+          sim.cancelProduction(this.team, 'building', 0);
+        }
+        if (ts.readyBuilding) {
+          ts.readyBuilding = null;
+        }
+      }
+      this._plannedSpot = null;
+    } else {
+      this._plannedSpot = null;
     }
 
     // 2. Queue next structure if building queue is empty
@@ -1662,7 +1775,9 @@ export class AIEconomicSolver {
 
         if (!blockedByHarv2 && !blockedByYardSave && sim.canQueueProduction?.(this.team, 'building', plan.type)) {
           this._savingForBuilding = null;
-          sim.queueProduction?.(this.team, 'building', plan.type);
+          if (sim.queueProduction?.(this.team, 'building', plan.type) && plan.spot) {
+            this._plannedSpot = { type: plan.type, tx: plan.spot.tx, tz: plan.spot.tz };
+          }
         } else if (needHarv2First && UNITS.harvester) {
           const hEff = this._getEffectiveCost(UNITS.harvester);
           this._savingForBuilding = { type: 'harvester', credits: hEff.credits, alloy: hEff.alloy };
@@ -1710,7 +1825,10 @@ export class AIEconomicSolver {
     ).length;
     const harvUrgent = hasFactory && totalHarvs === 0;
     const salvUrgent =
-      hasFactory && completedExtractors > 0 && salvCount + salvInQueue === 0 && this._getActiveScrapFields().length > 0;
+      hasFactory &&
+      completedExtractors > 0 &&
+      salvCount + salvInQueue === 0 &&
+      this._getActiveScrapFields(perceptionSnap).length > 0;
     if (
       this.unitProdCooldown <= 0 ||
       this._unitProdTimer >= this.unitProdCooldown ||
@@ -1737,10 +1855,63 @@ export class AIEconomicSolver {
       if (queued) this._unitProdTimer = 0;
     }
 
+    // 5. Operate Orbital Launchpads (build_rocket -> build_sat -> launch)
+    this._manageLaunchpads(ts, myBuildings);
+
     return {
       rates: this.computeEconomyRates(ts, myBuildings, myUnits),
       savingForBuilding: this._savingForBuilding,
       savingForResearch: this._savingForResearch,
     };
+  }
+
+  _manageLaunchpads(ts: AITeamState, myBuildings: AIBuildingState[]): void {
+    if (!this.allowTech || this.difficulty === 'easy') return;
+    const sim = this.sim;
+    if (!sim) return;
+
+    const triggerAction = (buildingId: number, action: 'build_rocket' | 'build_sat' | 'launch'): boolean => {
+      if (typeof sim.executeNetCommand === 'function') {
+        return Boolean(sim.executeNetCommand(this.team, 'launchpadAction', { buildingId, action }));
+      }
+      if (typeof sim.launchpadAction === 'function') {
+        return Boolean(sim.launchpadAction(this.team, buildingId, action));
+      }
+      return false;
+    };
+
+    const rocketVtx =
+      typeof sim.getEffectiveCost === 'function'
+        ? sim.getEffectiveCost(this.team, LAUNCHPAD_CONFIG.rocketCost)
+        : LAUNCHPAD_CONFIG.rocketCost;
+    const satVtx =
+      typeof sim.getEffectiveCost === 'function'
+        ? sim.getEffectiveCost(this.team, LAUNCHPAD_CONFIG.satCost)
+        : LAUNCHPAD_CONFIG.satCost;
+    const holdFunds = Boolean(this._savingForYard || ts.lowPower);
+
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      if (!b || b.type !== 'launchpad' || (b.buildProgress ?? 1.0) < 1.0 || b.poweredOff || (b.empTimer || 0) > 0) {
+        continue;
+      }
+      const stage = b.rocketStage || 'empty';
+      if (stage === 'ready_to_launch') {
+        const teamSat = sim.orbitalSats?.[this.team];
+        const riding = (teamSat?.launchingRockets || []).filter((r) => !r.satsDeployed).length;
+        const committed = (teamSat?.passesRemaining || 0) + riding * LAUNCHPAD_CONFIG.maxPasses;
+        if (committed + LAUNCHPAD_CONFIG.maxPasses <= LAUNCHPAD_CONFIG.maxOrbitPasses) {
+          triggerAction(b.id, 'launch');
+        }
+      } else if (stage === 'rocket_ready' && !holdFunds) {
+        if ((ts.credits || 0) >= satVtx && (ts.alloy || 0) >= LAUNCHPAD_CONFIG.satAlloy) {
+          triggerAction(b.id, 'build_sat');
+        }
+      } else if (stage === 'empty' && !holdFunds && !this._savingForBuilding) {
+        if ((ts.credits || 0) >= rocketVtx && (ts.alloy || 0) >= LAUNCHPAD_CONFIG.rocketAlloy) {
+          triggerAction(b.id, 'build_rocket');
+        }
+      }
+    }
   }
 }

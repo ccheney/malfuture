@@ -109,6 +109,9 @@ export interface AIBuildingState extends Partial<BuildingState> {
   maxHp: number;
   stealthed?: boolean;
   wonderStage?: number;
+  rocketStage?: string;
+  poweredOff?: boolean;
+  empTimer?: number;
   selfRepairCooldown?: number;
   hitFlash?: number;
 }
@@ -125,7 +128,7 @@ export interface AISalvageNode {
 }
 
 export interface AIScrapField {
-  id?: number;
+  id?: number | string;
   tx?: number;
   tz?: number;
   x?: number;
@@ -269,6 +272,10 @@ export interface AISimulationLike {
   salvageNodes?: AISalvageNode[];
   scrapFields?: AIScrapField[];
   wreckage?: Array<{ id: number; x: number; z: number }>;
+  orbitalSats?: Array<{
+    passesRemaining?: number;
+    launchingRockets?: Array<{ satsDeployed?: boolean }>;
+  } | null>;
   stats?: Array<{ earned?: number; kills?: number; buildingsBuilt?: number; [key: string]: number | undefined }>;
   rng?: { next?: () => number };
   fog?: AIFogLike | null;
@@ -309,6 +316,14 @@ export interface AISimulationLike {
   relics?: {
     relics?: AIRelicRecord[];
     dropBunkerCooldowns?: Record<number, number>;
+    ascendance?: {
+      active?: boolean;
+      team?: number;
+      alliance?: number;
+      timeLeft?: number;
+      duration?: number;
+      totalCores?: number;
+    } | null;
     getTeamBonuses?: (team: number) => {
       apexProtocol?: boolean;
       faction?: string;
@@ -343,6 +358,55 @@ export interface AISimulationLike {
     bridges?: AIBridgeRecord[];
     garrisons?: AIGarrisonRecord[];
     collapsibleChokes?: AIChokeRecord[];
+    sacredSites?: Array<
+      | {
+          id?: number | string;
+          tx?: number;
+          tz?: number;
+          x?: number;
+          z?: number;
+          owner?: number;
+          captureTeam?: number;
+          captureProgress?: number;
+        }
+      | Record<string, unknown>
+    >;
+    sacredVictory?: {
+      active?: boolean;
+      team?: number;
+      alliance?: number;
+      timeLeft?: number;
+      duration?: number;
+    } | null;
+    maglev?: {
+      train?: unknown;
+      active?: boolean;
+      waystations?: Array<{
+        id?: number | string;
+        x: number;
+        z: number;
+        owner?: number;
+        captureTeam?: number;
+        captureProgress?: number;
+        passCooldown?: number;
+      }>;
+      cargoDrops?: Array<{
+        id?: number | string;
+        x: number;
+        z: number;
+        alloy?: number;
+        collected?: boolean;
+      }>;
+    } | null;
+    waystations?: Array<{
+      id?: number | string;
+      x: number;
+      z: number;
+      owner?: number;
+      captureTeam?: number;
+      captureProgress?: number;
+      passCooldown?: number;
+    }>;
     hasSkydropPad?: (team: number) => boolean;
     skydropCooldowns?: Record<number, number>;
   } | null;
@@ -350,7 +414,14 @@ export interface AISimulationLike {
     doctrines?: Record<number, unknown>;
     directives?: Record<number, { activeTimer: number; cooldownTimer: number } | undefined>;
     wonderStages?: Record<number, number>;
-    wonderVictory?: { active?: boolean; team: number } | null;
+    wonderVictory?: {
+      active?: boolean;
+      team: number;
+      alliance?: number;
+      buildingId?: number | null;
+      timeLeft?: number;
+      duration?: number;
+    } | null;
     bounties?: Record<number, { contributors?: Record<number, number> } | undefined>;
     getDiplomacy?: (teamA: number, teamB: number) => string;
     isBuildingLockedDown?: (building: never) => boolean;
@@ -367,10 +438,17 @@ export interface AISimulationLike {
   placeBuilding?: (team: number, type: string, tx: number, tz: number) => AIBuildingState | null | false;
   canQueueProduction?: (team: number, category: string, type: string) => boolean;
   queueProduction?: (team: number, category: string, type: string) => boolean;
+  cancelProduction?: (team: number, category: string, index?: number) => boolean;
   canQueueResearch?: (team: number, id: string) => boolean;
   queueResearch?: (team: number, id: string) => boolean;
   upgradeYard?: (team: number, buildingId: number) => boolean;
+  canDeployMcvAt?: (team: number, tx: number, tz: number, ignoreUnitId?: number | null) => boolean;
   deployMcv?: (team: number, unitId: number) => AIBuildingState | boolean | null;
+  launchpadAction?: (
+    team: number,
+    buildingId: number | null | undefined,
+    action: 'build_rocket' | 'build_sat' | 'launch'
+  ) => boolean;
   repairBuilding?: (team: number, buildingId: number) => boolean;
   issueMove?: (unitIds: number[], wx: number, wz: number, opts?: { attackMove?: boolean; queue?: boolean }) => void;
   issueAttack?: (unitIds: number[], targetId: number | string) => void;
@@ -624,6 +702,62 @@ export interface KnownCoverField {
   lastSeen: number;
 }
 
+export interface KnownSacredSite {
+  id: number | string;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+  owner: number;
+  captureTeam: number;
+  captureProgress: number;
+  lastSeen: number;
+}
+
+export interface KnownWaystation {
+  id: number | string;
+  x: number;
+  z: number;
+  owner: number;
+  captureTeam: number;
+  captureProgress: number;
+  passCooldown: number;
+  lastSeen: number;
+}
+
+export interface KnownCargoDrop {
+  id: number | string;
+  x: number;
+  z: number;
+  alloy: number;
+  lastSeen: number;
+}
+
+export interface KnownScrapField {
+  id: number | string;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+  amount: number;
+  lastSeen: number;
+}
+
+export interface KnownWreckage {
+  id: number;
+  x: number;
+  z: number;
+  lastSeen: number;
+}
+
+export interface KnownCrashedHulk {
+  id: number;
+  x: number;
+  z: number;
+  scrapped: boolean;
+  lastSeen: number;
+}
+
 export interface AIPerceptionSnapshot {
   time: number;
   team: number;
@@ -651,6 +785,12 @@ export interface AIPerceptionSnapshot {
   knownBridges: KnownBridge[];
   knownChokes: KnownChoke[];
   knownCoverFields: KnownCoverField[];
+  knownSacredSites: KnownSacredSite[];
+  knownWaystations: KnownWaystation[];
+  knownCargoDrops: KnownCargoDrop[];
+  knownScrapFields: KnownScrapField[];
+  knownWreckage: KnownWreckage[];
+  knownCrashedHulks: KnownCrashedHulk[];
   underAttack: boolean;
   baseThreatPos: { x: number; z: number } | null;
   recentDamageEvents: DamageAlertEvent[];
@@ -801,6 +941,12 @@ export class AIPerception {
   _bridgeMap: Map<number | string, KnownBridge>;
   _chokeMap: Map<number | string, KnownChoke>;
   _coverFieldMap: Map<string, KnownCoverField>;
+  _sacredSiteMap: Map<number | string, KnownSacredSite>;
+  _waystationMap: Map<number | string, KnownWaystation>;
+  _cargoDropMap: Map<number | string, KnownCargoDrop>;
+  _scrapFieldMap: Map<number | string, KnownScrapField>;
+  _wreckageMap: Map<number, KnownWreckage>;
+  _crashedHulkMap: Map<number, KnownCrashedHulk>;
   knownRelics: KnownRelic[];
   exposedRelics: KnownRelic[];
   visibleRelics: KnownRelic[];
@@ -816,6 +962,13 @@ export class AIPerception {
   knownBridges: KnownBridge[];
   knownChokes: KnownChoke[];
   knownCoverFields: KnownCoverField[];
+  knownSacredSites: KnownSacredSite[];
+  knownWaystations: KnownWaystation[];
+  knownCargoDrops: KnownCargoDrop[];
+  knownScrapFields: KnownScrapField[];
+  knownWreckage: KnownWreckage[];
+  knownCrashedHulks: KnownCrashedHulk[];
+  _cachedSnapshot: AIPerceptionSnapshot | null;
   _myBuildings: AIBuildingState[];
   _myUnits: AIUnitState[];
   underAttack: boolean;
@@ -870,6 +1023,12 @@ export class AIPerception {
     this._bridgeMap = new Map();
     this._chokeMap = new Map();
     this._coverFieldMap = new Map();
+    this._sacredSiteMap = new Map();
+    this._waystationMap = new Map();
+    this._cargoDropMap = new Map();
+    this._scrapFieldMap = new Map();
+    this._wreckageMap = new Map();
+    this._crashedHulkMap = new Map();
 
     this.knownRelics = [];
     this.exposedRelics = [];
@@ -886,6 +1045,13 @@ export class AIPerception {
     this.knownBridges = [];
     this.knownChokes = [];
     this.knownCoverFields = [];
+    this.knownSacredSites = [];
+    this.knownWaystations = [];
+    this.knownCargoDrops = [];
+    this.knownScrapFields = [];
+    this.knownWreckage = [];
+    this.knownCrashedHulks = [];
+    this._cachedSnapshot = null;
 
     this._myBuildings = [];
     this._myUnits = [];
@@ -1010,7 +1176,8 @@ export class AIPerception {
     // 8. Evaluate base attack state from visible threats + own damage alerts
     this._updateUnderAttackState(myBuildings, myUnits, fog, now);
 
-    return this.getSnapshot();
+    this._cachedSnapshot = this._buildSnapshot();
+    return this._cachedSnapshot;
   }
 
   _updateDamageEvents(myBuildings: AIBuildingState[], myUnits: AIUnitState[], now: number): void {
@@ -1832,6 +1999,173 @@ export class AIPerception {
       });
     }
     this.knownChokes = Array.from(this._chokeMap.values());
+
+    // 13. Sacred Resonators (KOTH sites, FoW-gated except sites owned by us)
+    const sacredSites = sim.worldMechanics?.sacredSites || [];
+    for (let i = 0; i < sacredSites.length; i++) {
+      const s = sacredSites[i] as {
+        id?: number | string;
+        tx?: number;
+        tz?: number;
+        x?: number;
+        z?: number;
+        owner?: number;
+        captureTeam?: number;
+        captureProgress?: number;
+      };
+      if (!s || typeof s.x !== 'number' || typeof s.z !== 'number') continue;
+      const sx = s.x;
+      const sz = s.z;
+      const ownerLive = typeof s.owner === 'number' ? s.owner : -1;
+      const isVis = isWorldVis(fog, sx, sz);
+      const isExp = isWorldExp(fog, sx, sz);
+      const isOurs = ownerLive >= 0 && (ownerLive === this.team || this.isAlly(ownerLive));
+      if (!isVis && !isExp && !isOurs) continue;
+
+      const key = s.id ?? i + 1;
+      const prev = this._sacredSiteMap.get(key);
+      this._sacredSiteMap.set(key, {
+        id: key,
+        tx: typeof s.tx === 'number' ? s.tx : Math.floor(sx / TILE_SIZE),
+        tz: typeof s.tz === 'number' ? s.tz : Math.floor(sz / TILE_SIZE),
+        x: sx,
+        z: sz,
+        owner: isVis || isOurs ? ownerLive : (prev?.owner ?? -1),
+        captureTeam: isVis ? (typeof s.captureTeam === 'number' ? s.captureTeam : -1) : (prev?.captureTeam ?? -1),
+        captureProgress: isVis
+          ? typeof s.captureProgress === 'number'
+            ? s.captureProgress
+            : 0
+          : (prev?.captureProgress ?? 0),
+        lastSeen: now,
+      });
+    }
+    this.knownSacredSites = Array.from(this._sacredSiteMap.values());
+
+    // 14. Maglev Waystations & Cargo Drops (FoW-gated except waystations owned by us)
+    const maglevActive = sim.worldMechanics?.maglev?.active !== false;
+    const waystations = maglevActive
+      ? sim.worldMechanics?.maglev?.waystations || sim.worldMechanics?.waystations || []
+      : [];
+    for (let i = 0; i < waystations.length; i++) {
+      const ws = waystations[i];
+      if (!ws) continue;
+      const isVis = isWorldVis(fog, ws.x, ws.z);
+      const isExp = isWorldExp(fog, ws.x, ws.z);
+      const isOurs = (ws.owner ?? -1) >= 0 && (ws.owner === this.team || this.isAlly(ws.owner));
+      if (!isVis && !isExp && !isOurs) continue;
+
+      const key = ws.id ?? i + 1;
+      const prev = this._waystationMap.get(key);
+      this._waystationMap.set(key, {
+        id: key,
+        x: ws.x,
+        z: ws.z,
+        owner: isVis || isOurs ? (ws.owner ?? -1) : (prev?.owner ?? -1),
+        captureTeam: isVis ? (ws.captureTeam ?? -1) : (prev?.captureTeam ?? -1),
+        captureProgress: isVis ? (ws.captureProgress ?? 0) : (prev?.captureProgress ?? 0),
+        passCooldown: isVis ? (ws.passCooldown ?? 0) : (prev?.passCooldown ?? 0),
+        lastSeen: now,
+      });
+    }
+    this.knownWaystations = Array.from(this._waystationMap.values());
+
+    const cargoDrops = maglevActive ? sim.worldMechanics?.maglev?.cargoDrops || [] : [];
+    const activeDropIds = new Set<number | string>();
+    for (let i = 0; i < cargoDrops.length; i++) {
+      const cd = cargoDrops[i];
+      if (!cd || cd.collected) continue;
+      const key = cd.id ?? i + 1;
+      activeDropIds.add(key);
+      if (!isWorldVis(fog, cd.x, cd.z) && !isWorldExp(fog, cd.x, cd.z)) continue;
+      this._cargoDropMap.set(key, {
+        id: key,
+        x: cd.x,
+        z: cd.z,
+        alloy: cd.alloy ?? 240,
+        lastSeen: now,
+      });
+    }
+    for (const [id, rec] of this._cargoDropMap.entries()) {
+      if (!activeDropIds.has(id) && isWorldVis(fog, rec.x, rec.z)) {
+        this._cargoDropMap.delete(id);
+      }
+    }
+    this.knownCargoDrops = Array.from(this._cargoDropMap.values());
+
+    // 15. Scrap Fields (FoW-gated, pruned when visible and depleted/gone)
+    const scrapFields = sim.scrapFields || [];
+    const activeScrapKeys = new Set<number | string>();
+    for (let i = 0; i < scrapFields.length; i++) {
+      const sf = scrapFields[i];
+      if (!sf || (sf.amount ?? 0) <= 0) continue;
+      const sx = sf.x ?? ((sf.tx ?? 0) + 0.5) * TILE_SIZE;
+      const sz = sf.z ?? ((sf.tz ?? 0) + 0.5) * TILE_SIZE;
+      const key = sf.id ?? `${sf.tx ?? Math.floor(sx / TILE_SIZE)}:${sf.tz ?? Math.floor(sz / TILE_SIZE)}`;
+      activeScrapKeys.add(key);
+      const isVis = isWorldVis(fog, sx, sz);
+      const isExp = isWorldExp(fog, sx, sz);
+      if (!isVis && !isExp) continue;
+
+      const prev = this._scrapFieldMap.get(key);
+      this._scrapFieldMap.set(key, {
+        id: key,
+        tx: sf.tx ?? Math.floor(sx / TILE_SIZE),
+        tz: sf.tz ?? Math.floor(sz / TILE_SIZE),
+        x: sx,
+        z: sz,
+        amount: isVis ? (sf.amount ?? 0) : (prev?.amount ?? sf.amount ?? 0),
+        lastSeen: now,
+      });
+    }
+    for (const [key, rec] of this._scrapFieldMap.entries()) {
+      if (!activeScrapKeys.has(key) && isWorldVis(fog, rec.x, rec.z)) {
+        this._scrapFieldMap.delete(key);
+      }
+    }
+    this.knownScrapFields = Array.from(this._scrapFieldMap.values());
+
+    // 16. Vehicle Wreckage & Crashed Hulks (FoW-gated, pruned when seen salvaged/cleared)
+    const wreckage = sim.wreckage || [];
+    const activeWreckIds = new Set<number>();
+    for (let i = 0; i < wreckage.length; i++) {
+      const w = wreckage[i];
+      if (!w) continue;
+      activeWreckIds.add(w.id);
+      if (!isWorldVis(fog, w.x, w.z) && !isWorldExp(fog, w.x, w.z)) continue;
+      this._wreckageMap.set(w.id, { id: w.id, x: w.x, z: w.z, lastSeen: now });
+    }
+    for (const [id, rec] of this._wreckageMap.entries()) {
+      if (!activeWreckIds.has(id) && isWorldVis(fog, rec.x, rec.z)) {
+        this._wreckageMap.delete(id);
+      }
+    }
+    this.knownWreckage = Array.from(this._wreckageMap.values());
+
+    const crashedHulks = sim.disasters?.crashedHulks || [];
+    const activeHulkIds = new Set<number>();
+    for (let i = 0; i < crashedHulks.length; i++) {
+      const h = crashedHulks[i];
+      if (!h) continue;
+      activeHulkIds.add(h.id);
+      const isVis = isWorldVis(fog, h.x, h.z);
+      const isExp = isWorldExp(fog, h.x, h.z);
+      if (!isVis && !isExp) continue;
+      const prev = this._crashedHulkMap.get(h.id);
+      this._crashedHulkMap.set(h.id, {
+        id: h.id,
+        x: h.x,
+        z: h.z,
+        scrapped: isVis ? Boolean(h.scrapped) : Boolean(prev?.scrapped),
+        lastSeen: now,
+      });
+    }
+    for (const [id, rec] of this._crashedHulkMap.entries()) {
+      if (!activeHulkIds.has(id) && isWorldVis(fog, rec.x, rec.z)) {
+        this._crashedHulkMap.delete(id);
+      }
+    }
+    this.knownCrashedHulks = Array.from(this._crashedHulkMap.values());
   }
 
   /**
@@ -1928,7 +2262,7 @@ export class AIPerception {
     }
   }
 
-  getSnapshot(): AIPerceptionSnapshot {
+  _buildSnapshot(): AIPerceptionSnapshot {
     return {
       time: this.sim?.time || 0,
       team: this.team,
@@ -1956,9 +2290,23 @@ export class AIPerception {
       knownBridges: this.knownBridges,
       knownChokes: this.knownChokes,
       knownCoverFields: this.knownCoverFields,
+      knownSacredSites: this.knownSacredSites,
+      knownWaystations: this.knownWaystations,
+      knownCargoDrops: this.knownCargoDrops,
+      knownScrapFields: this.knownScrapFields,
+      knownWreckage: this.knownWreckage,
+      knownCrashedHulks: this.knownCrashedHulks,
       underAttack: this.underAttack,
       baseThreatPos: this.baseThreatPos ? { ...this.baseThreatPos } : null,
       recentDamageEvents: this.recentDamageEvents,
     };
+  }
+
+  getSnapshot(): AIPerceptionSnapshot {
+    if (this._cachedSnapshot) {
+      this._cachedSnapshot.time = this.sim?.time || 0;
+      return this._cachedSnapshot;
+    }
+    return this._buildSnapshot();
   }
 }
