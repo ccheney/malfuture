@@ -1044,10 +1044,11 @@ export function resolveDiscoveryStinger(kitId: string): DiscoveryStingerSpec | n
 }
 
 /**
- * Twenty-one Suno Platinum match-intro stingers, five to eight seconds each, at each preset map's ambient BPM (#106).
- * `key` is the key measured from the audio file, not the one asked for: the tonic is reliable, the mode is the
- * stronger reading on a short one-shot. Eighteen share their ambient track's tonic; `fourway_overpass`,
- * `grand_causeway` and `sunken_harbor` do not yet (STATUS.md, Phase 6 stinger provenance).
+ * Twenty-one Suno Platinum match-intro stingers (4.8 to 8.4 s) at each preset map's ambient BPM (#106).
+ * `key` is the strongest key reading measured from the file, not the key asked for. On a short one-shot the
+ * mode is approximate, and so is the tonic where the fifth is as loud as the root. Seventeen match their
+ * ambient track; `fourway_overpass`, `grand_causeway`, `slag_delta` and `sunken_harbor` do not yet
+ * (STATUS.md, Phase 6 stinger provenance).
  */
 export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> = {
   rustbasin: {
@@ -1101,7 +1102,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Slag Delta Intro Stinger',
     url: './assets/music/stingers/intro-slag_delta.mp3',
     bpm: 86,
-    key: 'G',
+    key: 'F',
     ambientTrack: 'slag-rain',
   },
   quadrant_megaplex: {
