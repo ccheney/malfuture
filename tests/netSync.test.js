@@ -18,6 +18,10 @@ import {
   encodeManualToken,
   decodeManualToken,
   SUPPORTED_COMMAND_LIST,
+  MAX_REPLAY_TRANSFER_CHUNKS,
+  REPLAY_CHUNK_B64_SIZE,
+  replayTransferChunkCount,
+  replayFitsGuestTransfer,
 } from '../src/net/netSync.js';
 import { CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
@@ -1725,87 +1729,194 @@ test('Spectator Host opens Slot 0, hosts 6 human guests, routes Slot 0 cmds/ally
   assert.equal(maxPeersSeen, 5);
 });
 
-test('NetSession transfers multi-chunk >16KB .malfreplay binary from Host to Guests losslessly & supports request_replay', () => {
+function makeReplayPair({ guestPeers = ['g-replay'] } = {}) {
   const hostSentPackets = [];
   const guestSentPackets = [];
-  let guestNet = null;
-  let hostNet = null;
-
+  const guests = new Map();
+  const replayRequests = [];
   const hostRoom = {
     localPeerId: 'h-replay',
-    peers: new Map([['g-replay', { peerId: 'g-replay', callsign: 'Guest1' }]]),
-    getPeers: () => [{ peerId: 'g-replay', callsign: 'Guest1' }],
+    peers: new Map(guestPeers.map((id) => [id, { peerId: id, callsign: id }])),
+    getPeers: () => guestPeers.map((id) => ({ peerId: id, callsign: id })),
     getStatus: () => ({ state: 'connected' }),
     getRttMs: () => 10,
     close() {},
     send(peerId, msg) {
       hostSentPackets.push({ peerId, msg });
-      if (peerId === 'g-replay') guestNet.room.onMessage('h-replay', msg);
+      guests.get(peerId)?.net.room.onMessage('h-replay', msg);
     },
     broadcast(msg) {
       hostSentPackets.push({ peerId: '*', msg });
-      guestNet.room.onMessage('h-replay', msg);
-      return 1;
+      for (const g of guests.values()) g.net.room.onMessage('h-replay', msg);
+      return guests.size;
     },
     sendToHost: () => false,
   };
-
-  const guestRoom = {
-    localPeerId: 'g-replay',
-    peers: new Map(),
-    getPeers: () => [{ peerId: 'h-replay', callsign: 'Host' }],
-    getStatus: () => ({ state: 'connected' }),
-    getRttMs: () => 10,
-    close() {},
-    send() {},
-    broadcast() {},
-    sendToHost(msg) {
-      guestSentPackets.push(msg);
-      hostNet.room.onMessage('g-replay', msg);
-      return true;
-    },
-  };
-
-  const replayBytes = new Uint8Array(22_500);
-  for (let i = 0; i < replayBytes.length; i++) {
-    replayBytes[i] = (i * 73 + (i >> 5)) & 0xff;
-  }
-
-  let replayReqPeer = null;
-  let receivedList = [];
-  hostNet = new NetSession({
+  const hostNet = new NetSession({
     room: hostRoom,
     callsign: 'Host',
-    onReplayRequest: (peerId) => {
-      replayReqPeer = peerId;
-      hostNet.sendReplayToGuests(replayBytes, { title: 'OnDemandTitle' }, peerId);
-    },
+    onReplayRequest: (id) => replayRequests.push(id),
   });
   hostNet.role = 'host';
+  hostNet.inMatch = true;
+  hostNet._peerToSlot.set('h-replay', 0);
+  for (const [i, id] of guestPeers.entries()) {
+    const received = [];
+    const room = {
+      localPeerId: id,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'h-replay', callsign: 'Host' }],
+      getStatus: () => ({ state: 'connected' }),
+      getRttMs: () => 10,
+      close() {},
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        guestSentPackets.push({ from: id, msg });
+        hostNet.room.onMessage(id, msg);
+        return true;
+      },
+    };
+    const net = new NetSession({
+      room,
+      callsign: id,
+      onReplayReceived: (bytes, meta) => received.push({ bytes, meta }),
+    });
+    net.role = 'guest';
+    net.inMatch = true;
+    hostNet._peerToSlot.set(id, i + 1);
+    guests.set(id, { net, received });
+  }
+  return { hostNet, guests, hostSentPackets, guestSentPackets, replayRequests };
+}
 
-  guestNet = new NetSession({
-    room: guestRoom,
-    callsign: 'Guest1',
-    onReplayReceived: (bytes, meta) => {
-      receivedList.push({ bytes, meta });
-    },
-  });
-  guestNet.role = 'guest';
+function makeReplayBytes(n = 22_500) {
+  const bytes = new Uint8Array(n);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 73 + (i >> 5)) & 0xff;
+  return bytes;
+}
 
-  // Broadcast >16KB binary -> multiple base64 chunks -> exact byte parity
-  assert.equal(hostNet.sendReplayToGuests(replayBytes, { title: 'Finals Match', mapId: 'rustbasin' }), true);
+test('NetSession transfers multi-chunk >16KB .malfreplay binary from Host to Guests losslessly & supports request_replay', () => {
+  const { hostNet, guests, hostSentPackets, guestSentPackets, replayRequests } = makeReplayPair();
+  const guest = guests.get('g-replay');
+  const replayBytes = makeReplayBytes();
+  hostNet.onReplayRequest = (peerId) => {
+    replayRequests.push(peerId);
+    hostNet.sendReplayToGuests(replayBytes, { title: 'OnDemandTitle', mapId: 'rustbasin' }, peerId);
+  };
+  hostNet.markMatchOver();
+  guest.net.markMatchOver();
+
+  // Guest requests at its game over -> Host answers that peer with >=3 chunks -> exact byte parity
+  assert.equal(guest.net.requestReplayFromHost(), true);
+  assert.equal(guestSentPackets[0].msg.t, 'request_replay');
+  assert.deepEqual(replayRequests, ['g-replay']);
   assert.ok(hostSentPackets.length >= 3, `Expected >=3 chunks for 22.5KB payload, got ${hostSentPackets.length}`);
-  assert.equal(receivedList.length, 1);
-  assert.equal(receivedList[0].meta.title, 'Finals Match');
-  assert.equal(Buffer.from(receivedList[0].bytes).equals(Buffer.from(replayBytes)), true);
+  assert.equal(guest.received.length, 1);
+  assert.equal(guest.received[0].meta.title, 'OnDemandTitle');
+  assert.equal(Buffer.from(guest.received[0].bytes).equals(Buffer.from(replayBytes)), true);
 
-  // Guest requests replay on demand -> Host answers targetPeerId cleanly
-  assert.equal(guestNet.requestReplayFromHost(), true);
-  assert.equal(guestSentPackets[0].t, 'request_replay');
-  assert.equal(replayReqPeer, 'g-replay');
-  assert.equal(receivedList.length, 2);
-  assert.equal(receivedList[1].meta.title, 'OnDemandTitle');
-  assert.equal(Buffer.from(receivedList[1].bytes).equals(Buffer.from(replayBytes)), true);
+  // Once a replay arrived the guest stops asking.
+  assert.equal(guest.net.requestReplayFromHost(), false);
+});
+
+test('Issue #123: guests accept one replay per match, only after game over', () => {
+  const { hostNet, guests } = makeReplayPair();
+  const guest = guests.get('g-replay');
+  const bytes = makeReplayBytes(30_000);
+
+  // Unsolicited transfer while the match runs (neither side over): dropped.
+  hostNet.markMatchOver();
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Early' }, 'g-replay'), true);
+  assert.equal(guest.received.length, 0, 'mid-match transfer is dropped');
+  assert.equal(guest.net._replayRxBuffers.size, 0, 'mid-match chunks are not buffered');
+
+  // A fresh match on the host side clears the served set; a guest that is over takes one transfer.
+  hostNet._resetReplayDelivery();
+  hostNet.markMatchOver();
+  guest.net.markMatchOver();
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Final' }, 'g-replay'), true);
+  assert.equal(guest.received.length, 1);
+  assert.equal(guest.received[0].meta.title, 'Final');
+
+  // The host sends each peer once per match; a duplicate forced through is dropped by the guest.
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Again' }, 'g-replay'), false);
+  hostNet._replayServedPeers.clear();
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Duplicate' }), true);
+  assert.equal(guest.received.length, 1, 'duplicate transfer is dropped');
+
+  // A second transfer id interleaved with the first is ignored; only the first one completes.
+  const g2 = makeReplayPair().guests.get('g-replay');
+  g2.net.markMatchOver();
+  const mk = (transferId, index, total, data, meta) => ({ t: 'replay_chunk', transferId, index, total, data, meta });
+  const b64 = Buffer.from(bytes.subarray(0, 18_000)).toString('base64');
+  const parts = [b64.slice(0, 12_000), b64.slice(12_000)];
+  g2.net.room.onMessage('h-replay', mk('7', 0, 2, parts[0], { title: 'first' }));
+  g2.net.room.onMessage('h-replay', mk('8', 0, 2, parts[0], { title: 'second' }));
+  g2.net.room.onMessage('h-replay', mk('8', 1, 2, parts[1]));
+  assert.equal(g2.received.length, 0);
+  g2.net.room.onMessage('h-replay', mk('7', 1, 2, parts[1]));
+  assert.equal(g2.received.length, 1);
+  assert.equal(g2.received[0].meta.title, 'first');
+});
+
+test('Issue #123: malformed and oversized replay chunks are dropped', () => {
+  const g = makeReplayPair().guests.get('g-replay');
+  g.net.markMatchOver();
+  const send = (msg) => g.net.room.onMessage('h-replay', { t: 'replay_chunk', ...msg });
+  send({ transferId: '1', index: 0, total: 1, data: 'A'.repeat(12_004) }); // chunk larger than the chunk size
+  send({ transferId: '1', index: 0, total: 1, data: '' }); // empty chunk
+  send({ transferId: '1', index: 0, total: 257, data: 'AAAA' }); // more chunks than a guest accepts
+  send({ transferId: '1', index: 3, total: 2, data: 'AAAA' }); // index out of range
+  send({ transferId: '1', index: -1, total: 2, data: 'AAAA' });
+  send({ transferId: '', index: 0, total: 1, data: 'AAAA' });
+  send({ transferId: '1', index: 'x', total: 1, data: 'AAAA' });
+  send({ transferId: '1', index: 0, total: 1, data: 42 });
+  assert.equal(g.received.length, 0);
+  assert.equal(g.net._replayRxBuffers.size, 0);
+  // A well-formed chunk still lands afterwards.
+  send({ transferId: '1', index: 0, total: 1, data: Buffer.from([1, 2, 3]).toString('base64') });
+  assert.equal(g.received.length, 1);
+  assert.deepEqual([...g.received[0].bytes], [1, 2, 3]);
+});
+
+test('Issue #123: the host answers each slotted guest one replay request per match and refuses oversized replays', () => {
+  const { hostNet, guests, replayRequests } = makeReplayPair({ guestPeers: ['g-a', 'g-b'] });
+  // A guest that is not over yet does not ask.
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), false);
+  guests.get('g-a').net.markMatchOver();
+  guests.get('g-b').net.markMatchOver();
+
+  // Requests that arrive before the host's match is over are kept, not answered.
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true);
+  assert.deepEqual(replayRequests, []);
+  assert.deepEqual(hostNet.pendingReplayRequests(), ['g-a']);
+
+  hostNet.markMatchOver();
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true, 'guest may ask again');
+  assert.equal(guests.get('g-b').net.requestReplayFromHost(), true);
+  assert.equal(guests.get('g-b').net.requestReplayFromHost(), true);
+  assert.deepEqual(replayRequests, ['g-b'], 'repeated requests reach the app once per peer');
+  assert.deepEqual(hostNet.pendingReplayRequests().sort(), ['g-a', 'g-b']);
+
+  // A peer without a slot is never answered.
+  hostNet.room.onMessage('stranger', { t: 'request_replay' });
+  assert.deepEqual(replayRequests, ['g-b']);
+  assert.ok(!hostNet.pendingReplayRequests().includes('stranger'));
+
+  // Serving marks the peer; it drops out of the pending list and is not sent again.
+  assert.equal(hostNet.sendReplayToGuests(makeReplayBytes(100), {}, 'g-a'), true);
+  assert.deepEqual(hostNet.pendingReplayRequests(), ['g-b']);
+  assert.equal(guests.get('g-a').received.length, 1);
+
+  // Over the guest's chunk ceiling: nothing is sent and the caller is told.
+  const limitBytes = Math.floor((MAX_REPLAY_TRANSFER_CHUNKS * REPLAY_CHUNK_B64_SIZE * 3) / 4);
+  assert.equal(replayTransferChunkCount(limitBytes), MAX_REPLAY_TRANSFER_CHUNKS);
+  assert.equal(replayFitsGuestTransfer(limitBytes), true);
+  assert.equal(replayFitsGuestTransfer(limitBytes + 1), false);
+  assert.equal(hostNet.sendReplayToGuests(new Uint8Array(limitBytes + 1), {}, 'g-b'), false);
+  assert.equal(guests.get('g-b').received.length, 0);
+  assert.deepEqual(hostNet.pendingReplayRequests(), ['g-b']);
 });
 
 test('Issue #123: a guest cannot send the host-only aiTakeover command', () => {

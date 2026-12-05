@@ -78,6 +78,7 @@ import {
   type MySlotPatch,
   type NetMatchStartPayload,
   type NetSnapshot,
+  replayFitsGuestTransfer,
 } from './net/netSync.js';
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 import { normalizeRoomCode } from './net/p2p.js';
@@ -2147,7 +2148,13 @@ async function main(): Promise<void> {
         } else if (lastFinalizedReplay) {
           data = lastFinalizedReplay;
         } else {
-          dialogs.setPublishReplayState(scope, { busy: false, error: 'No match replay available to publish yet.' });
+          const asked = netSession.isGuest() && netSession.requestReplayFromHost();
+          dialogs.setPublishReplayState(scope, {
+            busy: false,
+            error: asked
+              ? 'Asked the host for the match replay. Publish again once it arrives.'
+              : 'No match replay available to publish yet.',
+          });
           return;
         }
       } else {
@@ -2209,7 +2216,11 @@ async function main(): Promise<void> {
       (!netSession.isGuest() && (replayManager.isRecording() || replayManager.getCommandCount() > 0))
     );
     if (!canExport) {
-      hudRef?.showToast?.('No match recording available yet', 2200);
+      if (netSession.isGuest() && netSession.requestReplayFromHost()) {
+        hudRef?.showToast?.('Asked the host for the match replay. Try again once it arrives.', 2600);
+      } else {
+        hudRef?.showToast?.('No match recording available yet', 2200);
+      }
       return;
     }
     try {
@@ -3062,27 +3073,30 @@ async function main(): Promise<void> {
     setPaused(false);
     updateHudNetStatus();
   };
-  netSession.onReplayRequest = (peerId: string) => {
-    if (!netSession.isHost()) return;
-    if (lastFinalizedReplayBytes) {
-      netSession.sendReplayToGuests(
-        lastFinalizedReplayBytes,
-        { title: lastFinalizedReplay?.header?.title || '', mapId: lastFinalizedReplay?.header?.mapId || '' },
-        peerId
-      );
-    } else if (lastFinalizedReplay) {
-      void replayManager
-        .exportReplayBytes(lastFinalizedReplay)
-        .then((bytes) => {
-          lastFinalizedReplayBytes = bytes;
-          netSession.sendReplayToGuests(
-            bytes,
-            { title: lastFinalizedReplay?.header?.title || '', mapId: lastFinalizedReplay?.header?.mapId || '' },
-            peerId
-          );
-        })
-        .catch(() => {});
+  // Host: send the finished match's replay to guests that asked for it. netSession answers each
+  // guest once per match and only after `markMatchOver()`; guests drop any other transfer.
+  let replayTooLargeWarned = false;
+  const sendFinalReplayToPeers = async (peerIds: string[]) => {
+    if (!netSession.isHost() || !lastFinalizedReplay || !peerIds.length) return;
+    const replay = lastFinalizedReplay;
+    const bytes = lastFinalizedReplayBytes ?? (await replayManager.exportReplayBytes(replay));
+    if (replay !== lastFinalizedReplay) return;
+    lastFinalizedReplayBytes = bytes;
+    if (!replayFitsGuestTransfer(bytes.byteLength)) {
+      if (!replayTooLargeWarned) {
+        replayTooLargeWarned = true;
+        hudRef?.showToast?.(
+          `Replay is too large to send to guests (${(bytes.byteLength / 1048576).toFixed(1)} MB). Export or publish it from here.`,
+          4200
+        );
+      }
+      return;
     }
+    const meta = { title: replay.header?.title || '', mapId: replay.header?.mapId || '' };
+    for (const peerId of peerIds) netSession.sendReplayToGuests(bytes, meta, peerId);
+  };
+  netSession.onReplayRequest = (peerId: string) => {
+    void sendFinalReplayToPeers([peerId]).catch(() => {});
   };
   netSession.onReplayReceived = async (bytes: Uint8Array, meta: Record<string, unknown>) => {
     try {
@@ -5029,21 +5043,15 @@ async function main(): Promise<void> {
             kills: finishedSim.stats?.[t.id]?.kills || 0,
           })),
         });
-        if (netSession.isHost() && lastFinalizedReplay) {
-          const replaySnapshot = lastFinalizedReplay;
-          void replayManager
-            .exportReplayBytes(replaySnapshot)
-            .then((bytes) => {
-              lastFinalizedReplayBytes = bytes;
-              netSession.sendReplayToGuests(bytes, {
-                title: replaySnapshot.header?.title || '',
-                mapId: replaySnapshot.header?.mapId || '',
-              });
-            })
-            .catch(() => {});
+        if (netSession.isHost()) {
+          // Guests ask for the replay at their own game over; answer any that asked already.
+          netSession.markMatchOver();
+          replayTooLargeWarned = false;
+          void sendFinalReplayToPeers(netSession.pendingReplayRequests()).catch(() => {});
         }
-      } else if (netSession.isGuest() && !lastFinalizedReplay) {
-        netSession.requestReplayFromHost();
+      } else if (netSession.isGuest()) {
+        netSession.markMatchOver();
+        if (!lastFinalizedReplay) netSession.requestReplayFromHost();
       }
       lastCataclysmMusic = false;
       music.setContext({ mode: 'ambient' });

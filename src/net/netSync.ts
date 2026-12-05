@@ -52,7 +52,20 @@ export const SNAPSHOT_INTERVAL_MS = 80; // ~12.5 Hz
 export const MAX_PLAYERS = 6;
 export const MAX_CHAT_HISTORY = 100;
 export const REPLAY_CHUNK_B64_SIZE = 12_000;
-const MAX_REPLAY_TRANSFER_CHUNKS = 256;
+/** A guest drops any replay transfer with more chunks than this (about 2.3 MB compressed). */
+export const MAX_REPLAY_TRANSFER_CHUNKS = 256;
+
+/** Number of `replay_chunk` packets a replay of `byteLength` compressed bytes needs. */
+export function replayTransferChunkCount(byteLength: number): number {
+  const n = Math.max(0, Math.floor(Number(byteLength) || 0));
+  const b64Length = Math.ceil(n / 3) * 4;
+  return Math.max(1, Math.ceil(b64Length / REPLAY_CHUNK_B64_SIZE));
+}
+
+/** True when guests accept a replay of `byteLength` compressed bytes. */
+export function replayFitsGuestTransfer(byteLength: number): boolean {
+  return byteLength > 0 && replayTransferChunkCount(byteLength) <= MAX_REPLAY_TRANSFER_CHUNKS;
+}
 
 interface ReplayRxBuffer {
   total: number;
@@ -562,6 +575,16 @@ export class NetSession {
   _cmdSeq: number;
   _replayTxSeq: number;
   _replayRxBuffers: Map<string, ReplayRxBuffer>;
+  /** The current match has ended (set by the app at game over; cleared at match start). */
+  _matchOver: boolean;
+  /** Guest: a replay transfer completed this match; later transfers are dropped. */
+  _replayAccepted: boolean;
+  /** Guest: the one transfer id taken this match; chunks of other transfers are dropped. */
+  _replayRxTransferId: string;
+  /** Host: peers that asked for the replay this match. */
+  _replayRequestedPeers: Set<string>;
+  /** Host: peers already sent the replay this match; they are not answered again. */
+  _replayServedPeers: Set<string>;
   stats: NetSessionStats;
 
   constructor(opts: NetSessionOptions = {}) {
@@ -611,6 +634,11 @@ export class NetSession {
     this._cmdSeq = 0;
     this._replayTxSeq = 0;
     this._replayRxBuffers = new Map();
+    this._matchOver = false;
+    this._replayAccepted = false;
+    this._replayRxTransferId = '';
+    this._replayRequestedPeers = new Set();
+    this._replayServedPeers = new Set();
     this.stats = {
       snapshotsSent: 0,
       snapshotsReceived: 0,
@@ -848,7 +876,7 @@ export class NetSession {
     this.lobbyState = null;
     this.chatHistory = [];
     this._peerToSlot.clear();
-    this._replayRxBuffers.clear();
+    this._resetReplayDelivery();
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
@@ -1391,6 +1419,7 @@ export class NetSession {
 
     this.inMatch = true;
     this.localTeam = this.isSpectatorHost ? -1 : 0;
+    this._resetReplayDelivery();
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
@@ -1552,9 +1581,33 @@ export class NetSession {
     };
   }
 
+  _resetReplayDelivery(): void {
+    this._matchOver = false;
+    this._replayAccepted = false;
+    this._replayRxTransferId = '';
+    this._replayRxBuffers.clear();
+    this._replayRequestedPeers.clear();
+    this._replayServedPeers.clear();
+  }
+
+  /**
+   * The app calls this once the match has ended. From then on a guest accepts one replay
+   * transfer and a host answers replay requests (once per peer).
+   */
+  markMatchOver(): void {
+    this._matchOver = true;
+  }
+
+  /** Host: peers that asked for the replay this match and have not been sent it yet. */
+  pendingReplayRequests(): string[] {
+    return [...this._replayRequestedPeers].filter((peerId) => !this._replayServedPeers.has(peerId));
+  }
+
   /**
    * Host sends a compressed `.malfreplay` binary over WebRTC in <=12 KB base64 chunks
-   * to all connected guests (or one requesting guest via `targetPeerId`).
+   * to all connected guests (or one requesting guest via `targetPeerId`). Returns false, and
+   * sends nothing, when the replay needs more chunks than a guest accepts
+   * (see `replayFitsGuestTransfer`). Each peer is sent the replay at most once per match.
    */
   sendReplayToGuests(
     bytes: Uint8Array,
@@ -1562,7 +1615,10 @@ export class NetSession {
     targetPeerId: string | null = null
   ): boolean {
     if (this.role !== 'host' || !(bytes instanceof Uint8Array) || bytes.byteLength === 0) return false;
-    const peers = targetPeerId ? [{ peerId: targetPeerId }] : this.room.getPeers();
+    if (!replayFitsGuestTransfer(bytes.byteLength)) return false;
+    const peers = (targetPeerId ? [{ peerId: targetPeerId }] : this.room.getPeers()).filter(
+      (p) => p.peerId && !this._replayServedPeers.has(p.peerId)
+    );
     if (!peers.length) return false;
 
     const b64 = bytesToBase64(bytes);
@@ -1580,20 +1636,18 @@ export class NetSession {
         data: slice,
       };
       if (index === 0) packet.meta = meta;
-      if (targetPeerId) {
-        this.room.send(targetPeerId, packet);
-      } else {
-        this.room.broadcast(packet);
-      }
+      for (const p of peers) this.room.send(p.peerId, packet);
     }
+    for (const p of peers) this._replayServedPeers.add(p.peerId);
     return true;
   }
 
   /**
-   * Guest requests the completed `.malfreplay` binary from the Host.
+   * Guest requests the completed `.malfreplay` binary from the Host, once the match is over and
+   * until a replay has arrived. The host answers each guest once per match.
    */
   requestReplayFromHost(): boolean {
-    if (this.role !== 'guest') return false;
+    if (this.role !== 'guest' || !this.inMatch || !this._matchOver || this._replayAccepted) return false;
     return this.room.sendToHost({ t: 'request_replay' });
   }
 
@@ -1612,11 +1666,23 @@ export class NetSession {
         this._handleGuestCommand(peerId, msg);
         break;
       case 'request_replay':
-        this.onReplayRequest(peerId);
+        this._handleReplayRequest(peerId);
         break;
       default:
         break;
     }
+  }
+
+  /**
+   * Answer a guest's replay request once per match, only for a peer that holds a slot. A request
+   * that arrives before the host's match is over is kept and listed by `pendingReplayRequests`.
+   */
+  _handleReplayRequest(peerId: string): void {
+    if (!this.inMatch || !peerId || peerId === this.localPeerId) return;
+    if (!this._peerToSlot.has(peerId)) return;
+    if (this._replayRequestedPeers.has(peerId) || this._replayServedPeers.has(peerId)) return;
+    this._replayRequestedPeers.add(peerId);
+    if (this._matchOver) this.onReplayRequest(peerId);
   }
 
   _handleGuestHello(peerId: string, msg: Record<string, unknown>): void {
@@ -1828,6 +1894,7 @@ export class NetSession {
         }
         this.localTeam = myTeam >= 0 ? myTeam : 1;
         this.inMatch = true;
+        this._resetReplayDelivery();
         this._lastAppliedNetSeq = 0;
 
         const payload: NetMatchStartPayload = {
@@ -1850,7 +1917,12 @@ export class NetSession {
         const index = Math.floor(Number(msg.index));
         const total = Math.floor(Number(msg.total));
         const data = typeof msg.data === 'string' ? msg.data : '';
+        // One replay per match, and only once the match is over: anything else is dropped.
+        if (!this._matchOver || this._replayAccepted) return;
+        if (this._replayRxTransferId && transferId !== this._replayRxTransferId) return;
         if (
+          !data ||
+          data.length > REPLAY_CHUNK_B64_SIZE ||
           !transferId ||
           !Number.isFinite(index) ||
           !Number.isFinite(total) ||
@@ -1863,10 +1935,8 @@ export class NetSession {
         }
         let buf = this._replayRxBuffers.get(transferId);
         if (!buf) {
-          if (this._replayRxBuffers.size >= 4) {
-            const oldestKey = this._replayRxBuffers.keys().next().value;
-            if (oldestKey !== undefined) this._replayRxBuffers.delete(oldestKey);
-          }
+          this._replayRxBuffers.clear();
+          this._replayRxTransferId = transferId;
           buf = { total, parts: new Array<string | undefined>(total), received: 0, meta: {} };
           this._replayRxBuffers.set(transferId, buf);
         }
@@ -1880,8 +1950,17 @@ export class NetSession {
         }
         if (buf.received === buf.total) {
           this._replayRxBuffers.delete(transferId);
+          let bytes: Uint8Array;
           try {
-            const bytes = base64ToBytes(buf.parts.join(''));
+            bytes = base64ToBytes(buf.parts.join(''));
+          } catch (err) {
+            // A corrupt transfer is dropped; the next one (for example an on-demand request) may land.
+            this._replayRxTransferId = '';
+            this._emitError(err);
+            return;
+          }
+          this._replayAccepted = true;
+          try {
             this.onReplayReceived(bytes, buf.meta);
           } catch (err) {
             this._emitError(err);
