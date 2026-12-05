@@ -47,6 +47,11 @@ body.observer-mode #top-left-hud {
   transform: none;
 }
 
+/* Faction comms stay clear of the caster dock column. */
+body.observer-mode #holo-comms-panel {
+  right: 368px;
+}
+
 body.observer-mode #inspector-card {
   bottom: 88px;
   left: 264px;
@@ -725,7 +730,7 @@ body.observer-mode #inspector-card {
 
 @media (max-width: 960px) {
   .obs-scoreboard-bar {
-    top: 68px;
+    top: 80px;
     max-width: calc(100vw - 24px);
   }
   body.observer-mode #btn-music-picker {
@@ -741,9 +746,19 @@ body.observer-mode #inspector-card {
   body.observer-mode #command-sidebar {
     display: none;
   }
+  /* The replay bar wraps to up to three rows (about 130px) here. */
+  body.observer-mode #top-left-hud {
+    left: 12px;
+    bottom: 150px;
+    width: auto;
+    max-width: none;
+  }
+  body.observer-mode #holo-comms-panel {
+    display: none;
+  }
   body.observer-mode #inspector-card {
     left: 12px;
-    bottom: 92px;
+    bottom: 184px;
   }
 }
 
