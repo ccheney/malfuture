@@ -1577,7 +1577,10 @@ test('A guest hears its yard hit once: the snapshot path keeps the ping but does
     assert.ok(ev, 'yard hit keeps the announce event (ping sound, toast, combat music)');
     assert.equal(ev.pingKind, 'attack');
     assert.equal(ev.voiced, false, 'yard_under_attack owns the yard voice on the guest too');
-    assert.ok(guest.alertPings.some((p) => p.kind === 'attack'), 'radar ping is kept');
+    assert.ok(
+      guest.alertPings.some((p) => p.kind === 'attack'),
+      'radar ping is kept'
+    );
   }
 
   // Any other guest building is still voiced
