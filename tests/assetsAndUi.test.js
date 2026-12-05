@@ -22,7 +22,6 @@ import {
   getUiTabLabel,
   getUiCategoryLabel,
   getTechTreeEraHeaders,
-  WAVE2_DOCTRINES,
 } from '../src/game/config.js';
 import { DIRECTIVES, DOCTRINES } from '../src/game/strategySystem.js';
 import { FACTION_LORE } from '../src/game/factionLore.js';
@@ -3068,6 +3067,7 @@ test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preser
     ]) {
       assert.equal(lore.research[researchId].name, lore.directives[directiveId].name, `${fac} ${researchId} name`);
       assert.equal(lore.research[researchId].short, lore.directives[directiveId].short, `${fac} ${researchId} short`);
+      assert.equal(getDirectiveText(directiveId, fac), lore.directives[directiveId]);
     }
     // 4 yard tiers, 3 vet ranks, 4 sidebar tabs, callsigns, era headers
     const tierNames = [1, 2, 3, 4].map((t) => getYardTierName(t, fac));
@@ -3103,8 +3103,8 @@ test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preser
   assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
   assert.equal(getDefShort(UNITS.scout, 'ironbloom'), 'CYBERTRUCK');
 
-  // Reconciled doctrine IDs between WAVE2_DOCTRINES and strategySystem DOCTRINES
-  assert.deepEqual(Object.keys(WAVE2_DOCTRINES).sort(), Object.keys(DOCTRINES).sort());
+  // DOCTRINES (strategySystem) and DIRECTIVES are the only tables: the wave-2 copies are gone.
+  assert.equal(Object.keys(DOCTRINES).length, 10);
 });
 
 test('Tech tree unlock chips come from the definitions: every chip lists its node as a prerequisite (#125)', async () => {
@@ -3168,4 +3168,21 @@ test('Issue #125: FACTION_LORE matches the approved name tables A to E cell by c
   }
   assert.equal(cells, 5 * (2 * (18 + 27 + 3 + 14 + 3) + 4 + 8));
   assert.deepEqual(diffs, []);
+});
+
+test('Issue #125: doctrines and edicts have one table each; the HUD reads edict names from FACTION_LORE', async () => {
+  const config = await import('../src/game/config.js');
+  const wave2 = await import('../src/game/wave2Factions.js');
+  for (const name of ['WAVE2_DOCTRINES', 'WAVE2_DOCTRINE_ORDER', 'WAVE2_DIRECTIVES', 'WAVE2_DIRECTIVE_ORDER']) {
+    assert.ok(!(name in config), `config.ts no longer exports ${name}`);
+    assert.ok(!(name in wave2), `wave2Factions.ts no longer exports ${name}`);
+  }
+  const hudV2Src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'ui', 'hudV2.ts'), 'utf8');
+  const metaBlock = hudV2Src.slice(
+    hudV2Src.indexOf('const DIRECTIVES_META'),
+    hudV2Src.indexOf('const DOCTRINE_BRANCHES')
+  );
+  for (const generic of ['Martial Overdrive', 'Silent Grid', 'Scorched Earth', "short: '", "label: '"]) {
+    assert.ok(!metaBlock.includes(generic), `DIRECTIVES_META carries no edict name (${generic})`);
+  }
 });

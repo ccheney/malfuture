@@ -87,13 +87,10 @@ const LENS_META: ReadonlyArray<{ id: Hud2Lens; short: string; label: string }> =
 
 interface DirectiveMeta {
   id: string;
-  short: string;
-  label: string;
   requiredResearch: string;
   duration: number;
   cooldown: number;
   accent: 'amber' | 'cyan' | 'crimson';
-  desc: string;
   stats: ReadonlyArray<readonly [string, string, 'pos' | 'neg' | 'neutral']>;
   usageNote: string;
 }
@@ -101,13 +98,10 @@ interface DirectiveMeta {
 const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
   {
     id: 'martial_overdrive',
-    short: 'OVERDRIVE',
-    label: 'Martial Overdrive',
     requiredResearch: DIRECTIVES.martial_overdrive.requiredResearch,
     duration: DIRECTIVES.martial_overdrive.duration,
     cooldown: DIRECTIVES.martial_overdrive.cooldown,
     accent: 'amber',
-    desc: 'Overclocks combat servos and assembly lines across all friendly forces, straining grid efficiency.',
     stats: [
       ['UNIT SPEED', '+20%', 'pos'],
       ['FIRE RATE', '+20%', 'pos'],
@@ -118,13 +112,10 @@ const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
   },
   {
     id: 'silent_grid',
-    short: 'SILENT GRID',
-    label: 'Silent Grid',
     requiredResearch: DIRECTIVES.silent_grid.requiredResearch,
     duration: DIRECTIVES.silent_grid.duration,
     cooldown: DIRECTIVES.silent_grid.cooldown,
     accent: 'cyan',
-    desc: 'Engages ECM radar masking across your grid and cuts VTX costs on queued research upgrades.',
     stats: [
       ['ENEMY DETECT', '-40%', 'pos'],
       ['RESEARCH VTX', '-25%', 'pos'],
@@ -135,13 +126,10 @@ const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
   },
   {
     id: 'scorched_earth',
-    short: 'SCORCHED',
-    label: 'Scorched Earth',
     requiredResearch: DIRECTIVES.scorched_earth.requiredResearch,
     duration: DIRECTIVES.scorched_earth.duration,
     cooldown: DIRECTIVES.scorched_earth.cooldown,
     accent: 'crimson',
-    desc: 'Loads siege thermite charges and arms friendly vehicles to detonate violently when destroyed.',
     stats: [
       ['VS STRUCTURES', '+25%', 'pos'],
       ['UNIT WRECKS', 'VOLATILE', 'pos'],
@@ -1202,11 +1190,11 @@ export class HudV2 {
       badgeText = `WAIT · ${_formatClockSec(cooldownTimer)}`;
       badgeTone = 'is-busy';
       footerClass = 'info-card-req locked';
-      footerText = `${otherDirLore?.name || otherMeta?.label || 'Another Edict'} is currently running (${_formatClockSec(activeTimer)} left). Ready in ${_formatClockSec(cooldownTimer)}.`;
+      footerText = `${otherDirLore?.name || 'Another Edict'} is currently running (${_formatClockSec(activeTimer)} left). Ready in ${_formatClockSec(cooldownTimer)}.`;
       progressHtml = `
         <div class="hudv2-tip-progress is-cooldown">
           <div class="hudv2-tip-progress-head">
-            <span>GRID BUSY · ${otherDirLore?.short || otherMeta?.short || 'EDICT'}</span>
+            <span>GRID BUSY · ${otherDirLore?.short || 'EDICT'}</span>
             <span>CD ${_formatClockSec(cooldownTimer)}</span>
           </div>
           <div class="hudv2-tip-progress-track"><div class="hudv2-tip-progress-fill" style="width:${pct}%"></div></div>
@@ -1235,7 +1223,7 @@ export class HudV2 {
     this._domCache.lastDirTipKey = dirTipKey;
     card.innerHTML = `
       <div class="info-card-head">
-        <h3 class="info-card-title">${dirLore.name || meta.label}</h3>
+        <h3 class="info-card-title">${dirLore.name}</h3>
         <span class="info-card-tier hudv2-tip-badge ${badgeTone}">${badgeText}</span>
       </div>
       <div class="info-card-costs">
@@ -1244,7 +1232,7 @@ export class HudV2 {
         <span class="info-cost-chip alloy">${meta.cooldown}s COOLDOWN</span>
       </div>
       ${progressHtml}
-      <p class="info-card-desc">${dirLore.desc || meta.desc}</p>
+      <p class="info-card-desc">${dirLore.desc}</p>
       <div class="info-card-stats">
         ${meta.stats
           .map(
@@ -1301,7 +1289,7 @@ export class HudV2 {
                 (d) =>
                   `<button type="button" class="comic-btn hudv2-directive-btn is-ready" data-directive="${d.id}" data-accent="${d.accent}" hidden>
                     <span class="hudv2-directive-dot" aria-hidden="true"></span>
-                    <span class="hudv2-directive-name">${d.short}</span>
+                    <span class="hudv2-directive-name">${getDirectiveText(d.id, this._activeFaction || 'ironbloom').short}</span>
                     <span class="hudv2-directive-timer">READY</span>
                     <span class="hudv2-directive-bar" aria-hidden="true"><span class="hudv2-directive-fill"></span></span>
                   </button>`
@@ -1797,7 +1785,7 @@ export class HudV2 {
       const dirLore = getDirectiveText(meta.id, fac);
       const nameSpan = refs.btn?.querySelector?.<HTMLElement>('.hudv2-directive-name');
       if (nameSpan) {
-        this._setText(`dirBtnName_${meta.id}`, nameSpan, dirLore.short || meta.short);
+        this._setText(`dirBtnName_${meta.id}`, nameSpan, dirLore.short);
       }
 
       const isThisActive = hasActiveEdict && activeId === meta.id;
