@@ -1407,6 +1407,9 @@ export class HtmlSignageAtlas {
       newsHeadline: partialState.newsHeadline !== undefined ? this._persistedHeadline : this._state.newsHeadline,
       economyHistory: partialState.economyHistory || this._economyHistory,
     };
+    // The gated flags have one source, setReactiveSignals(); a full state pushed here cannot reset them.
+    nextState.zonePowerLost = this._reactiveSignals.zonePowerLost;
+    nextState.disasterWarningSec = this._reactiveSignals.disasterWarningSec;
     if (this._stateChanged(nextState) || this._lastUploadMs < 0) {
       this._dirty = true;
     }

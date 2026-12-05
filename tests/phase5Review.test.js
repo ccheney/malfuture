@@ -647,7 +647,7 @@ test('WebMCP geography: no numeric ids, no vignettes that mirror sites, bounded 
 // #96 Reactive signs: one writer, real update() then draw() order
 // ============================================================================
 test('reactive signs: a landmark captured in fog paints nothing new; once seen, POWER LOST is painted; own brownout is LOW PWR (#96)', async () => {
-  const { HtmlSignageAtlas } = await import('../src/engine/htmlSignageAtlas.js');
+  const { HtmlSignageAtlas, extractSignageStateFromSim } = await import('../src/engine/htmlSignageAtlas.js');
   const { SignagePass } = await import('../src/engine/render/signagePass.js');
   const ctx2d = new Proxy(
     {},
@@ -712,6 +712,8 @@ test('reactive signs: a landmark captured in fog paints nothing new; once seen, 
     const frame = () => {
       nowMs += 250;
       atlas.update(sim, null, nowMs / 1000, nowMs);
+      // main.ts pushes a full extracted state every few ticks through renderer.updateSignageState().
+      atlas.updateState(extractSignageStateFromSim(sim, null, nowMs / 1000));
       pass.draw({ program: {}, atlas, sim, staticProps: [], buildings: [], bindCommonLightingUniforms: () => {} });
     };
     const telemetry = () => painted.filter((p) => p.slotIdx === 9).map((p) => p.title);
