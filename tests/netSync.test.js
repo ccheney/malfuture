@@ -2533,7 +2533,7 @@ test('Issue #172: jitter-buffer interpolation smoothly advances guest sim.time, 
   assert.ok(startTime >= 0);
 });
 
-test('Issue #173: delta pack/apply round-trip omits unchanged static/idle entities and stays idempotent', () => {
+test('Issue #173: delta pack omits unchanged static/idle entities; applyNetSnapshot refuses a raw delta', () => {
   const slots = [
     { slotIndex: 0, isHuman: true, faction: 'ironbloom', difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
     { slotIndex: 1, isHuman: true, faction: 'chitin', difficulty: 'normal', allianceTeam: 2, colorIndex: 2 },
@@ -2608,29 +2608,10 @@ test('Issue #173: delta pack/apply round-trip omits unchanged static/idle entiti
   const fullBytes = JSON.stringify(fullSnap).length;
   assert.ok(deltaBytes < fullBytes * 0.6, `Delta (${deltaBytes}B) must be much smaller than full (${fullBytes}B)`);
 
-  // Apply delta to guest and verify round-trip + idempotency
-  assert.equal(guestSim.applyNetSnapshot(deltaSnap), true);
-  assert.equal(guestSim.units.length, hostSim.units.filter((u) => u.hp > 0).length);
-  assert.equal(
-    guestSim.units.some((u) => u.id === uKill.id),
-    false,
-    'Killed unit must be removed on guest'
-  );
-  assert.ok(
-    guestSim.units.some((u) => u.id === spawned.id),
-    'Spawned unit must exist on guest'
-  );
-  const guestMoved = guestSim.units.find((u) => u.id === uMove.id);
-  assert.ok(Math.abs(guestMoved._netX - movedTargetX) < 0.05);
-  assert.ok(Math.abs(guestMoved._netZ - movedTargetZ) < 0.05);
-
-  // Idempotency: applying the exact same delta frame again must not duplicate or corrupt state
-  const buildingCountBefore = guestSim.buildings.length;
-  const unitCountBefore = guestSim.units.length;
-  assert.equal(guestSim.applyNetSnapshot(deltaSnap), true);
-  assert.equal(guestSim.buildings.length, buildingCountBefore);
-  assert.equal(guestSim.units.length, unitCountBefore);
-  assert.ok(Math.abs(guestMoved._netX - movedTargetX) < 0.05);
+  // NetSession rebuilds every delta into a full snapshot before the sim sees it; a raw delta is refused.
+  const guestBefore = JSON.stringify(guestSim.units.map((u) => u.id));
+  assert.equal(guestSim.applyNetSnapshot(deltaSnap), false, 'a raw delta must be refused');
+  assert.equal(JSON.stringify(guestSim.units.map((u) => u.id)), guestBefore, 'a refused delta changes nothing');
 });
 
 test('Issue #173: single JSON.stringify per broadcast, chunking over 16KB, baseline acks & full-keyframe fallback', () => {
@@ -3031,4 +3012,104 @@ test('P2PRoom chunks a large frame once and reuses the chunks for every peer', (
   assert.deepEqual(sent.a, sent.c);
   const rebuilt = sent.a.map((s) => JSON.parse(s).data).join('');
   assert.equal(rebuilt, bigFrame);
+});
+
+test('Snapshot sync fidelity: every snapshot a guest rebuilds from deltas equals the host full pack in a busy match', () => {
+  const mutators = { disasters: 'chaos', caches: 'chaos', relics: true };
+  const hostSim = new Simulation({ mapId: 'quadrant_megaplex', difficulty: 'brutal', enableAI: true, mutators });
+  const guestSim = new Simulation({
+    mapId: 'quadrant_megaplex',
+    isNetClient: true,
+    enableAI: false,
+    localTeam: 1,
+    mutators,
+  });
+  const rig = makeClonedNetRig(hostSim, {
+    latency: 2,
+    onSnapshot: (_pid, s) => assert.equal(guestSim.applyNetSnapshot(s), true),
+  });
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  // Everything applyNetSnapshot reads; events and sequence numbers travel separately.
+  const SKIP = new Set(['events', 'netSeq', 'serverTime', 'eventSeq', 'lastEventSeq', 'audioEventSeq']);
+  const ROWS = [
+    'units',
+    'buildings',
+    'activeSwarms',
+    'repairDrones',
+    'unitRepairDrones',
+    'salvageNodes',
+    'scrapFields',
+  ];
+  const norm = (snap) => {
+    const out = {};
+    for (const k of Object.keys(snap).sort()) {
+      if (SKIP.has(k)) continue;
+      out[k] = ROWS.includes(k) ? [...(snap[k] || [])].sort((a, b) => a[0] - b[0]) : snap[k];
+    }
+    return out;
+  };
+  const fullBySeq = new Map();
+  const seen = { removedUnits: 0, removedBuildings: 0, disasters: 0, caches: 0, relics: 0 };
+  let prevFull = null;
+  const enemyYard = () => hostSim.buildings.find((b) => b.team === 2 && b.type === 'yard' && b.hp > 0);
+  for (let t = 0; t < 2400; t++) {
+    if (t === 700) {
+      const yard = enemyYard();
+      hostSim.disasters.triggerDisaster('orbital_crash', yard ? { wx: yard.x, wz: yard.z } : {});
+    }
+    if (t === 1500) hostSim.disasters.triggerDisaster('ion_storm');
+    if (t === 1900) {
+      // A burst of losses on top of whatever the AI and the disasters did.
+      for (const u of hostSim.units.filter((x) => x.team === 3).slice(0, 4)) u.hp = 0;
+      for (const b of hostSim.buildings.filter((x) => x.team === 3 && x.type !== 'yard').slice(0, 2)) b.hp = 0;
+    }
+    hostSim.step(SIM_DT);
+    if (t % 2) continue;
+    const full = clone(hostSim.packNetSnapshot(0));
+    if (prevFull) {
+      for (const k of ['disasters', 'caches', 'relics']) {
+        if (JSON.stringify(full[k]) !== JSON.stringify(prevFull[k])) seen[k]++;
+      }
+    }
+    prevFull = full;
+    const before = rig.host._snapshotSeq;
+    rig.host.broadcastSnapshot(hostSim, { force: true, now: 1000 + t * 50 });
+    if (rig.host._snapshotSeq !== before) fullBySeq.set(rig.host._snapshotSeq, full);
+    rig.pump();
+  }
+  rig.flush();
+  const frames = rig.framesTo.get('g1');
+  for (const f of frames) {
+    if (f.removedUnits?.length) seen.removedUnits++;
+    if (f.removedBuildings?.length) seen.removedBuildings++;
+  }
+  const deltaShare = frames.filter((f) => f.delta).length / frames.length;
+  assert.ok(deltaShare > 0.9, `the run must exercise deltas (share ${deltaShare.toFixed(2)})`);
+  for (const [k, n] of Object.entries(seen)) assert.ok(n > 0, `the run must exercise ${k} (${n})`);
+
+  const resolved = rig.resolved.get('g1');
+  assert.ok(resolved.length >= 1190, `the guest applies every snapshot (${resolved.length})`);
+  for (const s of resolved) {
+    const f = fullBySeq.get(s.netSeq);
+    assert.ok(f, `host pack for netSeq ${s.netSeq}`);
+    assert.deepEqual(norm(clone(s)), norm(f), `rebuilt snapshot ${s.netSeq} differs from the host pack`);
+  }
+
+  // The guest sim built from those snapshots matches the host's last broadcast state.
+  const last = fullBySeq.get(resolved[resolved.length - 1].netSeq);
+  const ids = (rows) => rows.map((r) => r[0]).sort((a, b) => a - b);
+  assert.deepEqual(
+    guestSim.units.map((u) => u.id).sort((a, b) => a - b),
+    ids(last.units)
+  );
+  assert.deepEqual(
+    guestSim.buildings.map((b) => b.id).sort((a, b) => a - b),
+    ids(last.buildings)
+  );
+  const hpById = new Map(last.buildings.map((r) => [r[0], r[5]]));
+  for (const b of guestSim.buildings) assert.equal(b.hp, hpById.get(b.id), `building ${b.id} hp`);
+  for (let t = 0; t < last.teams.length; t++) {
+    assert.equal(guestSim.teams[t].credits, last.teams[t].credits, `team ${t} credits`);
+    assert.deepEqual(guestSim.getPopUsage(t), hostSim.getPopUsage(t), `team ${t} population`);
+  }
 });
