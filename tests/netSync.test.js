@@ -563,7 +563,8 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
   tank.selfRepairCooldown = 0;
   simA.teams[0].research.add('upg_edict_silent_grid');
   assert.ok(simA.executeNetCommand(0, 'setDirective', { edictId: 'silent_grid' }));
-  simA.executeNetCommand(0, 'postBounty', { targetTeam: 1, amount: 300 });
+  // Bounties are between human players in a 3+ team match; restore round-trips the pool as-is.
+  simA.strategy.bounties[1] = { total: 300, contributors: { 0: 300 } };
   simA.step(SIM_DT);
   assert.equal(simA.unitRepairDrones.length, 3, 'Damaged tank spawns 3 unit repair micro-drones');
 
@@ -613,6 +614,7 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
 
 // 86. 1v1 Diplomacy Guard, Ceasefire Non-Victory & HudV2 2P/3P Drawer Visibility
 test('1v1 blocks Diplomacy stance switches, 3P ceasefire never triggers false victory, and HudV2 hides Diplomacy in 2P', () => {
+  // Diplomacy is between human players only, so the 3P match below has three humans.
   // 2P match rejects setDiplomacy('ceasefire'/'ally') and never ends prematurely
   const sim2 = new Simulation({ mapId: 'rustbasin', difficulty: 'easy', enableAI: true });
   assert.equal(sim2.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ceasefire' }), false);
@@ -624,8 +626,8 @@ test('1v1 blocks Diplomacy stance switches, 3P ceasefire never triggers false vi
     enableAI: false,
     slots: [
       { slotIndex: 0, isHuman: true, faction: 'ironbloom', allianceTeam: 1 },
-      { slotIndex: 1, isHuman: false, faction: 'glassbone', allianceTeam: 2 },
-      { slotIndex: 2, isHuman: false, faction: 'chitin', allianceTeam: 3 },
+      { slotIndex: 1, isHuman: true, faction: 'glassbone', allianceTeam: 2 },
+      { slotIndex: 2, isHuman: true, faction: 'chitin', allianceTeam: 3 },
     ],
   });
   assert.ok(sim3.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ceasefire' }));

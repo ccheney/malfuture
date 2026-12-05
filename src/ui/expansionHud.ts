@@ -34,6 +34,7 @@ export interface ExpansionMutators {
   bridges: boolean;
   sacredVictory: boolean;
   sceneRules: boolean;
+  diplomacy: boolean;
 }
 
 export interface ExpansionHudCallbacks extends HudCallbacks {
@@ -242,6 +243,7 @@ export const EXPANSION_MUTATOR_DEFAULTS: Readonly<ExpansionMutators> = Object.fr
   bridges: true,
   sacredVictory: true,
   sceneRules: true,
+  diplomacy: true,
 });
 
 const CACHE_MODES: ReadonlyArray<{ value: CacheMutatorMode; label: string }> = [
@@ -276,6 +278,7 @@ function normalizeMutators(raw: Record<string, unknown> = {}): ExpansionMutators
     sacredVictory:
       src.sacredVictory !== undefined ? Boolean(src.sacredVictory) : EXPANSION_MUTATOR_DEFAULTS.sacredVictory,
     sceneRules: src.sceneRules !== undefined ? Boolean(src.sceneRules) : EXPANSION_MUTATOR_DEFAULTS.sceneRules,
+    diplomacy: src.diplomacy !== undefined ? Boolean(src.diplomacy) : EXPANSION_MUTATOR_DEFAULTS.diplomacy,
   };
 }
 
@@ -1067,6 +1070,16 @@ export class ExpansionHud {
                 <span class="mutator-sub">Substations, watch posts, ruins &amp; sealable leaks</span>
               </div>
               <input type="checkbox" id="mut-scene-rules" class="mutator-switch" data-mutator="sceneRules"${m.sceneRules ? ' checked' : ''}>
+            </div>
+          </div>
+
+          <div class="mutator-item">
+            <div class="mutator-toggle-row">
+              <div class="mutator-label-wrap">
+                <label class="mutator-label" for="mut-diplomacy">Diplomacy</label>
+                <span class="mutator-sub">Stances &amp; bounties between human players</span>
+              </div>
+              <input type="checkbox" id="mut-diplomacy" class="mutator-switch" data-mutator="diplomacy"${m.diplomacy ? ' checked' : ''}>
             </div>
           </div>
 

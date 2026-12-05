@@ -105,6 +105,7 @@ import {
   type HudSimLike,
   type PerfGovernorState,
 } from './ui/hud.js';
+import { alertToastOptions } from './ui/alertStack.js';
 import { MinimapController, minimapViewOptions, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
 import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
@@ -392,6 +393,8 @@ interface PostfleshDebugApi {
   startSkirmish: (opts?: MatchOpts) => void;
   getIntroState: () => MatchIntroSnapshot;
   skipIntro: () => boolean;
+  showHoloTransmission: (opts?: Parameters<HoloCommsController['showTransmission']>[0]) => void;
+  getHoloCommsState: () => ReturnType<HoloCommsController['getState']>;
   registerIntroHooks: (hooks: MatchIntroHooks | null) => void;
   review?: ReviewDebugApi;
 }
@@ -594,8 +597,9 @@ async function main(): Promise<void> {
     return v.view;
   };
 
-  audio.onAnnouncement(({ cue, faction }) => {
-    holoComms.showTransmission({ cue, faction });
+  audio.onAnnouncement(({ cue, faction, durationSec }) => {
+    // The line's own length is the transmit window that drives the portrait glitch.
+    holoComms.showTransmission({ cue, faction, transmitMs: Number(durationSec) * 1000 });
   });
 
   const virtualCursorEl = document.getElementById('virtual-cursor-overlay');
@@ -1860,6 +1864,18 @@ async function main(): Promise<void> {
     jumpToHomeYard();
   };
 
+  const jumpToAlertAt = (x: number, z: number) => {
+    if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    cancelCameraGlide();
+    camera.jumpTo(x, z);
+    if (typeof audio.playRadarPing === 'function') {
+      audio.playRadarPing('lock', sim.teams?.[getLocalTeam()]?.faction);
+    } else {
+      audio.playClick();
+    }
+  };
+
   const jumpToHarvester = () => {
     if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
     cancelCameraGlide();
@@ -2379,6 +2395,7 @@ async function main(): Promise<void> {
     ambience.reset();
     holoComms.resetDefeatOverlay?.();
     holoComms.clearYardDamage?.();
+    holoComms.preloadPortrait(resolvedPlayerFaction);
     try {
       const bakedIcons = renderer?.bakeFactionIcons?.(resolvedPlayerFaction);
       if (bakedIcons) {
@@ -2877,6 +2894,7 @@ async function main(): Promise<void> {
     ambience.reset();
     holoComms.resetDefeatOverlay?.();
     holoComms.clearYardDamage?.();
+    holoComms.preloadPortrait(resolvedPlayerFaction);
     try {
       const bakedIcons = renderer?.bakeFactionIcons?.(resolvedPlayerFaction);
       if (bakedIcons) {
@@ -4475,6 +4493,7 @@ async function main(): Promise<void> {
     },
     onJumpHome: jumpToHomeYard,
     onJumpToAlert: jumpToAlert,
+    onJumpToAlertAt: jumpToAlertAt,
     onJumpToHarvester: jumpToHarvester,
     onSelectAllArmy: selectAllArmy,
     onOpenTechTree: openTechTree,
@@ -5592,7 +5611,8 @@ async function main(): Promise<void> {
             }
             const toastMsg = announceToastText(ev.cue, fac) || ev.label || null;
             if (toastMsg) {
-              hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800);
+              // The alert stack merges same-family chips near each other (presentation only).
+              hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800, alertToastOptions(ev.cue, ev.pingKind, wx, wz));
             }
             if (ev.cue === 'under_attack' || ev.cue === 'unit_under_attack') {
               music.notifyCombat(3.5, true);
@@ -6091,6 +6111,9 @@ async function main(): Promise<void> {
     },
     getIntroState: () => getMatchIntroSnapshot(),
     skipIntro: () => skipMatchIntro(),
+    showHoloTransmission: (opts: Parameters<HoloCommsController['showTransmission']>[0] = {}) =>
+      holoComms.showTransmission(opts),
+    getHoloCommsState: () => holoComms.getState(),
     registerIntroHooks: (hooks: MatchIntroHooks | null) => {
       externalIntroHooks = hooks;
     },
@@ -6826,13 +6849,16 @@ async function main(): Promise<void> {
           sectorShopNames.length > 0 ? sectorShopNames[Math.floor(timeSec / 30) % sectorShopNames.length] : '';
         renderer.updateSignageState?.(signageState);
       }
-      renderer?.render(
-        renderSim as unknown as RenderSimulationLike,
-        camera as unknown as RenderCameraLike,
-        renderUiStateObj as unknown as RenderUiStateLike,
-        timeSec,
-        alpha
-      );
+      // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
+      if (!dialogs?.lobbyStage?.covering) {
+        renderer?.render(
+          renderSim as unknown as RenderSimulationLike,
+          camera as unknown as RenderCameraLike,
+          renderUiStateObj as unknown as RenderUiStateLike,
+          timeSec,
+          alpha
+        );
+      }
       minimap.render(
         renderSim as unknown as MinimapSimLike,
         camera as unknown as MinimapCameraLike,
@@ -6948,6 +6974,9 @@ async function main(): Promise<void> {
 
   if (!externalMatchStarted && !deepLinkReplayHandled) {
     document.body?.classList?.add('in-lobby');
+    // Raise the lobby stage under the splash before it can fade: the splash then crossfades onto
+    // the lobby key art, never onto the battlefield behind it.
+    dialogs.lobbyStage.raise();
   }
   if (!deepLinkReplayHandled) {
     await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });

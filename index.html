@@ -23,7 +23,7 @@
   <!-- HTML-in-Canvas (#8): <meta http-equiv="origin-trial" content="HTML_IN_CANVAS_TOKEN_FOR_HTTPS_MALFUTURE_COM"> -->
 
   <!-- Open Graph / Slack / Discord / Social Unfurl -->
-  <meta property="og:type" content="website">
+  <meta property="og:type" content="video.other">
   <meta property="og:site_name" content="MALFUTURE">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://malfuture.com/">
@@ -35,6 +35,11 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="MALFUTURE — Cel-shaded isometric cyberpunk RTS megacity battle with Ironbloom tanks, Glassbone hover-tanks, Chitin striders, and Vitrix crystals under a cyan radar sweep.">
+  <meta property="og:video" content="https://malfuture.com/assets/og-video.mp4">
+  <meta property="og:video:secure_url" content="https://malfuture.com/assets/og-video.mp4">
+  <meta property="og:video:type" content="video/mp4">
+  <meta property="og:video:width" content="1280">
+  <meta property="og:video:height" content="720">
 
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image">
@@ -197,6 +202,15 @@
       </button>
     </footer>
   </section>
+
+  <!-- Lobby stage: opaque key art behind the Skirmish Setup dialog, so the battlefield never shows between the splash and the lobby -->
+  <div id="lobby-stage" class="lobby-stage" hidden aria-hidden="true">
+    <div class="lobby-stage-scene">
+      <img class="lobby-stage-img" src="./assets/lobby-bg/lobby-bg-2560.webp" srcset="./assets/lobby-bg/lobby-bg-1600.webp 1600w, ./assets/lobby-bg/lobby-bg-2560.webp 2560w" sizes="100vw" alt="" decoding="async" loading="lazy">
+    </div>
+    <div class="lobby-stage-bloom"></div>
+    <div class="lobby-stage-shade"></div>
+  </div>
 
   <div id="app">
     <canvas id="game-canvas" content="drawable"></canvas>
@@ -392,23 +406,8 @@
       <button type="button" id="btn-comms-log" class="ch holo-comms-chip-btn" hidden aria-pressed="false" aria-label="Toggle comms caption history">COMMS</button>
     </div>
 
-    <!-- Top-Center Mode, Pause, Low-Power & Under-Attack Stack (#136) -->
+    <!-- Top-Center Mode & Pause Banners (#136); alerts and LOW POWER live in #alert-stack -->
     <div id="top-left-hud" class="top-left-hud">
-      <button type="button" id="alert-ticker" class="pl strip-alert" hidden aria-keyshortcuts="B">
-        <i class="alert-dot pulse" aria-hidden="true"></i>
-        <span id="alert-text" class="alert-title">UNDER ATTACK</span>
-        <span id="alert-jump-lbl" class="lb alert-jump">JUMP TO ALERT</span>
-        <span id="alert-keycap" class="k">B</span>
-      </button>
-
-      <!-- Low Power Banner -->
-      <div id="low-power-banner" class="pl low-power-banner" role="status" hidden>
-        <svg class="pulse" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M9 1L3 9h4l-1 6 6-8H8z"/>
-        </svg>
-        <span class="low-power-label">LOW POWER — 50% OUTPUT</span>
-      </div>
-
       <!-- In-Match Pause Status Banner -->
       <div id="pause-banner" class="pl pause-banner" hidden role="status" aria-live="polite">
         <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
@@ -468,6 +467,23 @@
 
     <!-- Zone 3: Bottom-Left Tactical Dock + Selected Inspector Stack -->
     <div id="bottom-left-stack" class="bottom-left-stack">
+      <!-- The one alert stack: chips stack upward from LOW POWER, above the inspector card -->
+      <div id="alert-stack" class="alert-stack">
+        <div id="hudv2-toast-stack" class="hudv2-toast-stack" aria-live="polite" aria-atomic="false"></div>
+        <button type="button" id="alert-ticker" class="pl strip-alert" hidden aria-keyshortcuts="B">
+          <i class="alert-dot pulse" aria-hidden="true"></i>
+          <span id="alert-text" class="alert-title">UNDER ATTACK</span>
+          <span id="alert-jump-lbl" class="lb alert-jump">JUMP TO ALERT</span>
+          <span id="alert-keycap" class="k">B</span>
+        </button>
+        <div id="low-power-banner" class="pl low-power-banner" role="status" hidden>
+          <svg class="pulse" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 1L3 9h4l-1 6 6-8H8z"/>
+          </svg>
+          <span class="low-power-label">LOW POWER — 50% OUTPUT</span>
+        </div>
+      </div>
+
       <section id="inspector-card" class="pl inspector-card" aria-label="Selected Unit Inspector" hidden>
         <div class="inspector-top">
           <div class="inspector-emblem-wrap">
@@ -515,7 +531,7 @@
           <div id="inspector-hint" class="inspector-hint" hidden></div>
         </div>
 
-        <!-- Pinned command row: outside the scrolling details, always in view -->
+        <!-- Command row under the details -->
         <div id="inspector-actions" class="inspector-actions">
           <button type="button" id="cmd-attack-move" class="bt cmd-btn" title="Attack-Move (G)">
             <span class="k cmd-key">G</span> ATK-MOVE
@@ -684,6 +700,7 @@
 
   <!-- Skirmish & Custom Match Lobby Modal -->
   <dialog id="skirmish-dialog" class="comic-dialog skirmish-dialog" aria-labelledby="skirmish-title">
+    <div class="lobby-fx lobby-fx-under" aria-hidden="true"><span class="lobby-fx-fill"></span></div>
     <div id="main-menu" class="dialog-chrome lobby-chrome">
       <div class="dialog-banner lobby-banner">
         <div class="lobby-banner-left">
@@ -975,6 +992,14 @@
           </div>
         </div>
       </form>
+    </div>
+    <div class="lobby-fx lobby-fx-over" aria-hidden="true">
+      <span class="lobby-fx-ignite"></span>
+      <span class="lobby-fx-edge lobby-fx-edge-top"></span>
+      <span class="lobby-fx-edge lobby-fx-edge-bottom"></span>
+      <span class="lobby-fx-scanwrap"><span class="lobby-fx-scan"></span></span>
+      <span class="lobby-fx-glow"></span>
+      <span class="lobby-fx-frame"><span class="lobby-fx-br lobby-fx-br-tl"></span><span class="lobby-fx-br lobby-fx-br-tr"></span><span class="lobby-fx-br lobby-fx-br-bl"></span><span class="lobby-fx-br lobby-fx-br-br"></span></span>
     </div>
   </dialog>
 

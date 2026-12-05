@@ -27,6 +27,197 @@ vec3 srgbToLinear(vec3 c) {
   return pow(max(c, vec3(0.0)), vec3(2.2));
 }
 
+// ---- Site marking helpers (modes 18+): thin anti-aliased paint strokes in marking space [-1, 1] ----
+float mkLine(float d, float w) {
+  float aa = max(fwidth(d), 1e-4);
+  return 1.0 - smoothstep(w - aa, w + aa, d);
+}
+
+float mkSeg(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a;
+  vec2 ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+float mkDash(float t, float count, float duty) {
+  float f = fract(t * count);
+  float aa = max(fwidth(t * count), 1e-4);
+  return smoothstep(0.0, aa, f) * (1.0 - smoothstep(duty - aa, duty, f));
+}
+
+// Distance to a square outline of half-size h, and a 0..1 coordinate running along each side.
+float mkBox(vec2 p, float h) {
+  vec2 q = abs(p);
+  return abs(max(q.x, q.y) - h);
+}
+
+float mkSide(vec2 p) {
+  vec2 q = abs(p);
+  return (q.x > q.y ? p.y : p.x) * 0.5 + 0.5;
+}
+
+float mkBrackets(vec2 p, float inset, float arm, float w) {
+  vec2 q = abs(p);
+  float h = mkSeg(q, vec2(inset - arm, inset), vec2(inset, inset));
+  float v = mkSeg(q, vec2(inset, inset - arm), vec2(inset, inset));
+  return mkLine(min(h, v), w);
+}
+
+float mkChevron(vec2 p, vec2 tip, vec2 dir, float size, float w) {
+  vec2 n = vec2(-dir.y, dir.x);
+  float a = mkSeg(p, tip - dir * size + n * size, tip);
+  float b = mkSeg(p, tip - dir * size - n * size, tip);
+  return mkLine(min(a, b), w);
+}
+
+float mkDot(vec2 p, vec2 c, float r) {
+  return mkLine(length(p - c), r);
+}
+
+float mkHash(vec2 c) {
+  return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+// Hazard band across the marking at x = cx: diagonal stripes, painted stripes only.
+float mkHazardBand(vec2 p, float cx, float halfW, float w) {
+  float inBand = mkLine(abs(p.x - cx), halfW) * (1.0 - smoothstep(0.66, 0.7, abs(p.y)));
+  float stripes = mkDash(p.x + p.y, 4.5, 0.5);
+  float edges = mkLine(abs(abs(p.x - cx) - halfW), w) * (1.0 - smoothstep(0.66, 0.7, abs(p.y)));
+  return max(inBand * stripes * 0.85, edges);
+}
+
+// Painted stencil for one marking kind; variant flips a per-kind state (see siteMarkings.ts).
+float siteMarkingPaint(int kind, vec2 p, float variant) {
+  vec2 q = abs(p);
+  float r = length(p);
+  float ang = atan(p.y, p.x);
+  float w = 0.034;
+  float s = 0.0;
+  if (kind == 0) {
+    // Relay: loading-bay corner brackets, dashed inner bay, centre stud
+    s = mkBrackets(p, 0.8, 0.26, w);
+    s = max(s, mkLine(mkBox(p, 0.62), w * 0.8) * mkDash(mkSide(p), 6.0, 0.55) * 0.8);
+    s = max(s, mkLine(abs(q.x + q.y - 0.1) * 0.7071, w));
+  } else if (kind == 1) {
+    // Substation: fence outline, striped warning strip on the front edge, lightning bolt
+    s = mkLine(mkBox(p, 0.78), w * 0.8) * 0.75;
+    float strip = mkLine(abs(p.x - 0.62), 0.07) * (1.0 - smoothstep(0.56, 0.6, q.y));
+    s = max(s, strip * mkDash(p.x + p.y, 6.0, 0.5) * 0.85);
+    float bolt = min(
+      mkSeg(p, vec2(-0.14, 0.24), vec2(0.04, 0.02)),
+      min(mkSeg(p, vec2(0.04, 0.02), vec2(-0.06, -0.02)), mkSeg(p, vec2(-0.06, -0.02), vec2(0.12, -0.24)))
+    );
+    s = max(s, mkLine(bolt, w * 1.2));
+  } else if (kind == 2) {
+    // Watch post: short range arcs on the diagonals, two sight chevrons facing out
+    float d = abs(mod(ang, 1.5707963) - 0.7853982);
+    float arcs = mkLine(abs(r - 0.8), w) * (1.0 - smoothstep(0.24, 0.28, d));
+    s = arcs;
+    s = max(s, mkChevron(p, vec2(0.34, 0.0), vec2(1.0, 0.0), 0.12, w));
+    s = max(s, mkChevron(p, vec2(0.52, 0.0), vec2(1.0, 0.0), 0.12, w) * 0.7);
+    s = max(s, mkDot(p, vec2(0.0), 0.05));
+  } else if (kind == 3) {
+    // Overwatch spire: dotted survey triangle with corner pegs
+    vec2 a = vec2(0.0, 0.78);
+    vec2 b = vec2(0.6755, -0.39);
+    vec2 c = vec2(-0.6755, -0.39);
+    float tri = min(mkSeg(p, a, b), min(mkSeg(p, b, c), mkSeg(p, c, a)));
+    s = mkLine(tri, w) * mkDash(ang / 6.2831853, 22.0, 0.5);
+    s = max(s, max(mkDot(p, a, 0.07), max(mkDot(p, b, 0.07), mkDot(p, c, 0.07))));
+  } else if (kind == 4) {
+    // Nano gantry: service-bay side lines and four repair crosses
+    s = mkLine(abs(q.y - 0.78), w) * (1.0 - smoothstep(0.8, 0.84, q.x));
+    vec2 cq = q - vec2(0.42, 0.38);
+    float cross = min(mkSeg(cq, vec2(-0.1, 0.0), vec2(0.1, 0.0)), mkSeg(cq, vec2(0.0, -0.1), vec2(0.0, 0.1)));
+    s = max(s, mkLine(cross, w * 1.2));
+  } else if (kind == 5) {
+    // Skydrop pad: notched landing square, thin centre X, inward edge ticks
+    s = mkLine(mkBox(p, 0.82), w) * smoothstep(0.16, 0.2, abs(mkSide(p) - 0.5));
+    float x = min(mkSeg(p, vec2(-0.3, -0.3), vec2(0.3, 0.3)), mkSeg(p, vec2(-0.3, 0.3), vec2(0.3, -0.3)));
+    s = max(s, mkLine(x, w));
+    float ticks = min(mkSeg(q, vec2(0.62, 0.0), vec2(0.8, 0.0)), mkSeg(q, vec2(0.0, 0.62), vec2(0.0, 0.8)));
+    s = max(s, mkLine(ticks, w));
+  } else if (kind == 6) {
+    // Geo reactor: radial vent slots around a small square cap
+    float d8 = abs(mod(ang + 0.3926991, 0.7853982) - 0.3926991) * r;
+    float band = smoothstep(0.48, 0.52, r) * (1.0 - smoothstep(0.78, 0.82, r));
+    s = mkLine(d8, 0.035) * band;
+    s = max(s, mkLine(mkBox(p, 0.14), w));
+  } else if (kind == 7) {
+    // Garrison: heavy dashed battlement square with corner posts
+    s = mkLine(mkBox(p, 0.8), w * 1.7) * mkDash(mkSide(p), 4.0, 0.62);
+    vec2 cq = abs(q - vec2(0.6));
+    s = max(s, 1.0 - smoothstep(0.055, 0.07, max(cq.x, cq.y)));
+  } else if (kind == 8) {
+    // Waystation: platform edge lines, tactile dot rows, direction arrow
+    float edge = mkLine(abs(q.y - 0.74), w) * (1.0 - smoothstep(0.88, 0.92, q.x));
+    float cellX = (fract(p.x * 6.0 + 0.5) - 0.5) / 6.0;
+    float dots = mkLine(length(vec2(cellX, q.y - 0.58)), 0.026) * (1.0 - smoothstep(0.8, 0.84, q.x));
+    s = max(edge, dots * 0.8);
+    s = max(s, mkChevron(p, vec2(0.18, 0.0), vec2(1.0, 0.0), 0.14, w));
+    s = max(s, mkLine(mkSeg(p, vec2(-0.2, 0.0), vec2(0.17, 0.0)), w));
+  } else if (kind == 9) {
+    // Bridge: dashed centre line, chevrons at both ends; broken centre when destroyed
+    float centre = mkLine(abs(p.y), w) * mkDash(p.x * 0.5 + 0.5, 6.0, 0.55) * (1.0 - smoothstep(0.62, 0.66, q.x));
+    if (variant > 0.5) centre *= smoothstep(0.26, 0.3, q.x);
+    s = centre;
+    s = max(s, mkChevron(vec2(q.x, p.y), vec2(0.86, 0.0), vec2(1.0, 0.0), 0.16, w * 1.2));
+  } else if (kind == 10) {
+    // Choke: two striped hazard bands across the route; crossed out when collapsed
+    s = max(mkHazardBand(p, 0.62, 0.09, w), mkHazardBand(p, -0.62, 0.09, w));
+    if (variant > 0.5) {
+      float x = min(mkSeg(p, vec2(-0.26, -0.26), vec2(0.26, 0.26)), mkSeg(p, vec2(-0.26, 0.26), vec2(0.26, -0.26)));
+      s = max(s, mkLine(x, w * 1.4));
+    }
+  } else if (kind == 11) {
+    // Cryo pump: pipe run with flanges, valve diamond, frost spokes while leaking
+    float pipe = mkLine(abs(p.y), w) * smoothstep(0.26, 0.3, q.x) * (1.0 - smoothstep(0.84, 0.88, q.x));
+    float flanges = min(mkSeg(q, vec2(0.3, 0.0), vec2(0.3, 0.1)), mkSeg(q, vec2(0.86, 0.0), vec2(0.86, 0.1)));
+    s = max(pipe, mkLine(flanges, w));
+    s = max(s, mkLine(abs(q.x + q.y - 0.2) * 0.7071, w));
+    if (variant < 0.5) {
+      float d6 = abs(mod(ang + 0.2617994, 1.0471976) - 0.5235988) * r;
+      s = max(s, mkLine(d6, w) * smoothstep(0.3, 0.34, r) * (1.0 - smoothstep(0.48, 0.52, r)) * 0.8);
+    }
+  } else if (kind == 12) {
+    // Stealth park: scattered moss dots
+    vec2 cell = floor(p * 5.0);
+    vec2 jitter = vec2(mkHash(cell), mkHash(cell + 7.31)) * 0.5 + 0.25;
+    vec2 centre = (cell + jitter) / 5.0;
+    float keep = step(0.52, mkHash(cell + 3.7)) * (1.0 - smoothstep(0.78, 0.86, length(centre)));
+    s = mkLine(length(p - centre), 0.032) * keep;
+  } else if (kind == 13) {
+    // Relic: four survey stakes joined by a dotted diamond
+    float diamond = abs(q.x + q.y - 0.72) * 0.7071;
+    s = mkLine(diamond, w) * mkDash(ang / 6.2831853, 24.0, 0.4);
+    vec2 sq = vec2(min(q.x, q.y), max(q.x, q.y) - 0.72);
+    s = max(s, 1.0 - smoothstep(0.06, 0.075, abs(sq.x) + abs(sq.y)));
+  } else if (kind == 14) {
+    // Vault: security square with gated sides, keep-out corner stripes, padlock (open when unlocked)
+    float gate = variant > 0.5 ? 0.3 : 0.18;
+    s = mkLine(mkBox(p, 0.76), w) * smoothstep(gate, gate + 0.04, abs(mkSide(p) - 0.5) * 2.0);
+    float corner = step(0.56, q.x) * step(0.56, q.y) * (1.0 - smoothstep(0.7, 0.74, max(q.x, q.y)));
+    s = max(s, corner * mkDash(p.x - p.y, 5.0, 0.45) * 0.8);
+    float body = mkLine(mkBox(p - vec2(0.0, -0.06), 0.1), w);
+    vec2 shackleC = vec2(variant > 0.5 ? 0.06 : 0.0, 0.06);
+    float shackle = mkLine(abs(length(p - shackleC) - 0.07), w) * step(0.06, p.y);
+    s = max(s, max(body, shackle));
+  } else if (kind == 15) {
+    // Cache: drop-zone crosshair with corner ticks
+    float cross = min(mkSeg(q, vec2(0.12, 0.0), vec2(0.48, 0.0)), mkSeg(q, vec2(0.0, 0.12), vec2(0.0, 0.48)));
+    s = mkLine(cross, w);
+    s = max(s, mkBrackets(p, 0.7, 0.2, w));
+  } else {
+    // Sacred site: eight compass ticks, four diagonal studs, inner diamond
+    float d8 = abs(mod(ang + 0.3926991, 0.7853982) - 0.3926991) * r;
+    s = mkLine(d8, w) * smoothstep(0.7, 0.74, r) * (1.0 - smoothstep(0.86, 0.9, r));
+    s = max(s, mkDot(q, vec2(0.36), 0.045));
+    s = max(s, mkLine(abs(q.x + q.y - 0.2) * 0.7071, w));
+  }
+  return clamp(s, 0.0, 1.0);
+}
+
 void main() {
   if (vSkipDepth < 0.5) {
     vec2 screenUv = gl_FragCoord.xy / uResolution;
@@ -444,7 +635,34 @@ void main() {
     float curtain = horizEnv * vertEnv * (0.28 + 0.52 * fil1 + 0.38 * fil2);
     col = mix(vColor, vec3(0.84, 0.98, 1.0), clamp(fil1 * 0.45 + (1.0 - vUv.y) * 0.35, 0.0, 1.0)) * (1.0 + emissive * 0.35);
     alpha *= curtain;
-  } else if (mode >= 16.5) {
+  } else if (mode >= 17.5) {
+    // Modes 18+: per-type site marking painted on the ground (see render/siteMarkings.ts).
+    // paramZ = layer * 2 + emphasis (layer 0 paint, 1 owner inlay, 2 capture bar); paramY = variant or progress.
+    vec2 p = vUv * 2.0 - 1.0;
+    int kind = int(floor(mode - 17.5));
+    float layer = floor(vRadarParam.y * 0.5 + 0.001);
+    float emph = clamp(vRadarParam.y - layer * 2.0, 0.0, 1.0);
+    float edgeFade = 1.0 - smoothstep(0.94, 1.0, max(abs(p.x), abs(p.y)));
+    float shape = 0.0;
+    if (layer < 0.5) {
+      shape = siteMarkingPaint(kind, p, vRadarParam.x);
+      // Worn paint: blocky wear breaks the strokes up so they sit in the ground, not on it
+      float wear = 0.72 + 0.28 * mkHash(floor(p * 15.0) + float(kind) * 3.17);
+      shape *= wear;
+      if (emph > 0.75) shape *= 0.9 + 0.1 * sin(uTime * 4.0);
+    } else if (layer < 1.5) {
+      // Owner inlay: short bars centred on the front and back edges
+      float inlay = min(mkSeg(p, vec2(0.92, -0.22), vec2(0.92, 0.22)), mkSeg(p, vec2(-0.92, -0.22), vec2(-0.92, 0.22)));
+      shape = mkLine(inlay, 0.034);
+    } else {
+      // Capture bar along the near edge: filled part solid, the rest a faint track
+      float prog = clamp(vRadarParam.x, 0.0, 1.0);
+      float bar = mkLine(mkSeg(p, vec2(-0.7, -0.92), vec2(0.7, -0.92)), 0.03);
+      float filled = 1.0 - step(-0.7 + 1.4 * prog, p.x);
+      shape = bar * mix(0.22, 1.0, filled);
+    }
+    alpha *= shape * edgeFade;
+  } else if (mode >= 16.5 && mode < 17.5) {
     // Mode 17: Ethereal Shimmering Nanite Repair Cone (vUv.y = 0 drone emitter -> 1 hull weld target)
     float crossDist = abs(vUv.x - 0.5) * 2.0;
     float radial = exp(-crossDist * crossDist * 2.1) * (1.0 - smoothstep(0.78, 1.0, crossDist));

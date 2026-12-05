@@ -26,7 +26,6 @@ import {
   getRememberedCryoLeak,
   getRememberedGarrison,
   getRememberedSacredSite,
-  getRememberedSalvageNode,
   getRememberedTechLandmark,
   getRememberedVault,
   getRememberedWaystation,
@@ -42,6 +41,14 @@ import {
   type GpuMesh,
 } from './gl.js';
 import { CATENARY_LINK_CAP } from '../game/map/propPlacement.js';
+import {
+  emitSiteMarking,
+  siteMarkingFocus,
+  siteMarkingKindForTechLandmark,
+  type MapObjectFocusLike,
+  type SiteMarkingKind,
+  type SiteMarkingState,
+} from './render/siteMarkings.js';
 import { SHADOW_DEPTH_VS, SHADOW_DEPTH_FS, MESH_CEL_VS, MESH_CEL_FS, FX_OVERLAY_VS, FX_OVERLAY_FS } from './shaders.js';
 
 export type RgbColor = readonly [number, number, number] | number[] | Float32Array;
@@ -1952,6 +1959,50 @@ export class ExpansionRenderer {
     );
   }
 
+  /** Per-type painted ground marking for a claimable or interactable object (see `render/siteMarkings.ts`). */
+  private _pushSiteMarking(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    sim: any,
+    cx: number,
+    cy: number,
+    cz: number,
+    yaw: number,
+    kind: SiteMarkingKind,
+    state: SiteMarkingState
+  ): void {
+    emitSiteMarking(
+      (x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, emissive, alpha, mode, skipDepth, paramY, paramZ) =>
+        this._pushFxQuadRaw(
+          x0,
+          y0,
+          z0,
+          x1,
+          y1,
+          z1,
+          x2,
+          y2,
+          z2,
+          x3,
+          y3,
+          z3,
+          [r, g, b],
+          emissive,
+          alpha,
+          mode,
+          skipDepth,
+          paramY,
+          paramZ
+        ),
+      cx,
+      cy,
+      cz,
+      yaw,
+      kind,
+      state,
+      (team) => this._getTeamColors(sim, team).primary
+    );
+  }
+
   private _spawnParticle(p: ExpansionParticle): void {
     if (this._particles.length < MAX_EXP_PARTICLES) {
       this._particles.push(p);
@@ -2176,19 +2227,7 @@ export class ExpansionRenderer {
         const pulse = 0.75 + 0.25 * Math.sin(time * 4.2 + i);
         const beaconCol = [1.0, 0.82, 0.3];
         const sd = r.exposed ? 1 : 0;
-        this._pushGroundGlyph(
-          wx,
-          wy,
-          wz,
-          2.25 + 0.22 * Math.sin(time * 3.0),
-          beaconCol,
-          1.65,
-          0.9,
-          9.0,
-          sd,
-          0.0,
-          i * 1.3
-        );
+        // The ground stencil is the relic survey marking (section 5c); the beacon column stays.
         this._pushVerticalColumn(wx, wy, wz, 18.0, 0.45 * pulse, camera, beaconCol, 1.7, 0.36, sd);
         this._pushVerticalColumn(wx, wy, wz, 18.0, 0.18, camera, PALETTE.vitrix.voltaicCore, 2.1, 0.62, sd);
         for (let m = 0; m < 3; m++) {
@@ -2261,18 +2300,17 @@ export class ExpansionRenderer {
             : c.type === 'vitrix_canister' || c.type === 'nano_kit'
               ? PALETTE.vitrix.viridianCore
               : PALETTE.vitrix.voltaicCore;
-        const r = 1.45 + 0.12 * Math.sin(time * 4.5 + i);
-        this._pushGroundGlyph(wx, groundY, wz, r, col, 1.45, 0.84, 10.0, 0, 0.0, i * 0.9);
+        // Ground stencil: the cache drop-zone marking (section 5c); a small dim pip marks the crate.
         this._pushBillboard(
           wx,
           groundY + 1.35 + Math.sin(time * 3.5 + i) * 0.25,
           wz,
-          0.36,
-          0.36,
+          0.24,
+          0.24,
           camera,
           col,
-          1.85,
-          0.85,
+          0.9,
+          0.55,
           1.0,
           0
         );
@@ -2291,22 +2329,20 @@ export class ExpansionRenderer {
       const wy = this._sampleHeight(sim, wx, wz) + 0.14;
       const locked = !memVault.unlocked;
       const col = locked ? PALETTE.fx.attackRed : PALETTE.fx.selectGreen;
-      const seed = i * 0.7;
-      this._pushGroundGlyph(wx, wy, wz, 3.0, col, 1.5, locked ? 0.82 : 0.74, 11.0, 0, locked ? 1.0 : 0.0, seed);
+      // Ground stencil: the vault security marking (section 5c); locked vaults keep four dim laser posts.
       if (locked) {
-        const rot = time * 0.22 + seed;
-        for (let k = 0; k < 6; k++) {
-          const ang = rot + (k * Math.PI) / 3;
+        for (let k = 0; k < 4; k++) {
+          const ang = Math.PI * 0.25 + (k * Math.PI) / 2;
           this._pushVerticalColumn(
-            wx + Math.cos(ang) * 2.35,
+            wx + Math.cos(ang) * 3.8,
             wy,
-            wz + Math.sin(ang) * 2.35,
-            1.4,
-            0.1,
+            wz + Math.sin(ang) * 3.8,
+            1.1,
+            0.06,
             camera,
             col,
-            1.8,
-            0.48,
+            1.1,
+            0.32 + 0.06 * Math.sin(time * 2.0 + i),
             0
           );
         }
@@ -2315,34 +2351,14 @@ export class ExpansionRenderer {
 
     const hideNewSceneRules = sim?.mutators?.sceneRules === false;
 
-    // 3. Tech Landmarks, Sacred Resonators & Garrison Banners / Muzzle Slits
+    // 3. Sacred Resonators & Garrison Banners / Muzzle Slits
     const landmarks =
       sim?.worldMechanics?.techLandmarks ||
       sim?.worldMechanics?.landmarks ||
       sim?.techLandmarks ||
       sim?.map?.techLandmarks ||
       [];
-    for (let i = 0; i < landmarks.length; i++) {
-      const lm = landmarks[i];
-      if (!lm || (hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm))) continue;
-      const wx = lm.x ?? lm.wx ?? ((lm.tx ?? 0) + 0.5) * TILE_SIZE;
-      const wz = lm.z ?? lm.wz ?? ((lm.tz ?? 0) + 0.5) * TILE_SIZE;
-      if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;
-      const wy = (lm.y ?? this._sampleHeight(sim, wx, wz)) + 0.14;
-      const owner = getRememberedTechLandmark(sim, { ...lm, x: wx, z: wz }, localTeam, ignoreFog).owner;
-      const owned = owner >= 0;
-      const col = owned ? this._getTeamColors(sim, owner).primary : PALETTE.vitrix.voltaicCore;
-      const seed = i * 1.1;
-      this._pushGroundGlyph(wx, wy, wz, 3.45, col, 1.4, 0.84, 12.0, 0, owned ? 1.0 : 0.0, seed);
-      const rot = time * (owned ? 0.55 : 0.34) + seed;
-      for (let v = 0; v < 3; v++) {
-        const va = rot + Math.PI * 0.5 + (v * Math.PI * 2) / 3;
-        // Match equilateral triangle vertex radius (0.831 * 3.45 ≈ 2.86), noting shader UV y=+Z
-        const vx = wx + Math.cos(va) * 2.86;
-        const vz = wz - Math.sin(va) * 2.86;
-        this._pushVerticalColumn(vx, wy, vz, 5.2, 0.09, camera, col, 1.7, 0.38, 0);
-      }
-    }
+    // Tech landmarks draw their per-type ground marking in section 5c (no extra glyph or posts here).
 
     const sacredSites = sim?.worldMechanics?.sacredSites || sim?.sacredSites || sim?.map?.sacredSites || [];
     for (let i = 0; i < sacredSites.length; i++) {
@@ -2356,7 +2372,7 @@ export class ExpansionRenderer {
       const owned = owner >= 0;
       const col = owned ? this._getTeamColors(sim, owner).primary : PALETTE.vitrix.voltaicCore;
       const pulse = 0.78 + 0.22 * Math.sin(time * 3.8 + i);
-      // Monumental Sacred Resonator sky beam + 8-point celestial star rune + ascending harmonic motes
+      // Monumental Sacred Resonator sky beam + ascending harmonic motes (ground marking in section 5c)
       this._pushVerticalColumn(
         wx,
         wy + 2.4,
@@ -2370,7 +2386,6 @@ export class ExpansionRenderer {
         0
       );
       this._pushVerticalColumn(wx, wy + 2.4, wz, 34.0, 0.3, camera, [1.0, 0.98, 0.88], 2.2, owned ? 0.78 : 0.45, 0);
-      this._pushGroundGlyph(wx, wy, wz, 4.15 * pulse, col, 1.55, 0.9, 13.0, 0, owned ? 1.0 : 0.0, i * 1.7);
       for (let m = 0; m < 4; m++) {
         const ang = time * 1.35 + (m * Math.PI) / 2 + i;
         const spiralH = 1.5 + ((time * 2.4 + m * 3.1) % 12.5);
@@ -2840,53 +2855,44 @@ export class ExpansionRenderer {
       }
     }
 
-    // 5c. Rule-Hosted Objective Capture Rings & Owner-Tinted Framing Tells (FoW-gated)
-    const emitRuleTellRing = (
+    // 5c. Per-type ground markings on claimable / interactable objectives (FoW-gated, remembered state).
+    // Each object type paints its own stencil; ownership is a small owner-coloured inlay and a capture
+    // in progress adds a thin bar. Salvage relays are marked by the main renderer's relay pass.
+    const focusUi = (ctx?.uiState ?? null) as MapObjectFocusLike | null;
+    const markedObjects = new Set<object>();
+    const emitMarking = (
+      kind: SiteMarkingKind,
       rx: number,
       rz: number,
       yaw: number,
-      owner: number,
-      captureTeam: number,
-      captureProgress: number,
-      neutralCol: RgbColor,
-      ringRadius = 5.0
+      state: SiteMarkingState,
+      inspectKind: string,
+      obj: { id?: unknown } | null
     ): void => {
-      const ringTeam = owner >= 0 ? owner : captureTeam;
-      const ringCol = ringTeam >= 0 ? this._getTeamColors(sim, ringTeam).primary : neutralCol;
-      const gy = this._sampleHeight(sim, rx, rz) + 0.08;
-
-      this._pushRing(rx, gy, rz, ringRadius, ringCol, owner >= 0 ? 1.5 : 1.05, owner >= 0 ? 0.62 : 0.38, 1);
-
-      if (owner < 0 && captureTeam >= 0 && captureProgress > 0.02) {
-        const progR = 1.2 + Math.min(1, captureProgress) * (ringRadius - 1.4);
-        this._pushRing(rx, gy + 0.04, rz, progR, ringCol, 1.85, 0.85, 1);
+      // One marking per object, even when two scene sites host the same anchor.
+      if (obj) {
+        if (markedObjects.has(obj)) return;
+        markedObjects.add(obj);
       }
-
-      const signX = rx + Math.cos(yaw) * (ringRadius + 1.0);
-      const signZ = rz - Math.sin(yaw) * (ringRadius + 1.0);
-      if (inBounds(signX, signZ, 2.0)) {
-        const signY = this._sampleHeight(sim, signX, signZ);
-        const signCol = owner >= 0 ? this._getTeamColors(sim, owner).primary : neutralCol;
-        this._pushBillboard(
-          signX,
-          signY + 2.35,
-          signZ,
-          0.42,
-          0.42,
-          camera,
-          signCol,
-          owner >= 0 ? 2.0 : 1.2,
-          0.88,
-          1.0,
-          0
-        );
-      }
+      const focus = siteMarkingFocus(focusUi, inspectKind, obj?.id);
+      const gy = this._sampleHeight(sim, rx, rz) + 0.07;
+      this._pushSiteMarking(sim, rx, gy, rz, yaw, kind, {
+        ...state,
+        hovered: focus.hovered,
+        selected: focus.selected,
+      });
     };
+    const findNear = (list: any[], site: { x: number; z: number; anchorId?: unknown }, maxDist: number): any =>
+      list.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= maxDist)) || null;
 
     const coveredBridgeIds = new Set<string | number>();
     const coveredChokeIds = new Set<string | number>();
     const coveredLeakIds = new Set<string | number>();
     const coveredLeakCoords: Array<{ x: number; z: number }> = [];
+    const markLandmarks = sim?.worldMechanics?.techLandmarks || sim?.map?.techLandmarks || landmarks || [];
+    const markGarrisons = sim?.worldMechanics?.garrisons || sim?.map?.garrisons || [];
+    const markWaystations = sim?.worldMechanics?.maglev?.waystations || sim?.map?.waystations || [];
+    const markRelics = sim?.relics?.relics || [];
 
     const sceneSites = (
       sim?.map as
@@ -2918,88 +2924,86 @@ export class ExpansionRenderer {
           continue;
         }
         if (host === 'bridge' && sim?.mutators?.bridges === false) continue;
-
-        let owner = -1;
-        let captureTeam = -1;
-        let captureProgress = 0;
-        let neutralCol: RgbColor = PALETTE.vitrix.voltaicCore;
-        let skipTell = false;
+        const yaw = site.yaw ?? 0;
 
         if (host === 'techLandmark') {
-          const list = sim?.worldMechanics?.techLandmarks || sim?.map?.techLandmarks || [];
-          const lm =
-            list.find((l: any) => l && (l.id === site.anchorId || Math.hypot(l.x - site.x, l.z - site.z) <= 4.0)) ||
-            null;
-          if (lm) {
-            if (hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm)) skipTell = true;
-            else {
-              const mem = getRememberedTechLandmark(sim, lm, localTeam, ignoreFog);
-              owner = mem.owner;
-              captureTeam = mem.captureTeam;
-              captureProgress = mem.captureProgress;
-            }
-          }
+          const lm = findNear(markLandmarks, site, 4.0);
+          if (lm && hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm)) continue;
+          const mem = lm ? getRememberedTechLandmark(sim, lm, localTeam, ignoreFog) : null;
+          emitMarking(
+            siteMarkingKindForTechLandmark(lm?.type ?? site.rule.type),
+            site.x,
+            site.z,
+            yaw,
+            { owner: mem?.owner ?? -1, captureTeam: mem?.captureTeam, captureProgress: mem?.captureProgress },
+            'tech_landmark',
+            lm
+          );
         } else if (host === 'garrison') {
-          const list = sim?.worldMechanics?.garrisons || sim?.map?.garrisons || [];
-          const g =
-            list.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= 4.0)) ||
-            null;
-          if (g) {
-            if (hideNewSceneRules && isNewSceneRuleItem('garrison', g)) skipTell = true;
-            else {
-              const mem = getRememberedGarrison(sim, g, localTeam, ignoreFog);
-              if (mem.destroyed) skipTell = true;
-              else {
-                owner = mem.occupantsCount > 0 ? mem.owner : -1;
-                captureTeam = mem.captureTeam;
-                captureProgress = mem.captureProgress;
-              }
-            }
+          const g = findNear(markGarrisons, site, 4.0);
+          if (g && hideNewSceneRules && isNewSceneRuleItem('garrison', g)) continue;
+          const mem = g ? getRememberedGarrison(sim, g, localTeam, ignoreFog) : null;
+          if (mem?.destroyed) {
+            if (g) markedObjects.add(g);
+            continue;
           }
-          neutralCol = [1.0, 0.58, 0.24];
+          emitMarking(
+            'garrison',
+            site.x,
+            site.z,
+            yaw,
+            {
+              owner: mem && mem.occupantsCount > 0 ? mem.owner : -1,
+              captureTeam: mem?.captureTeam,
+              captureProgress: mem?.captureProgress,
+            },
+            'garrison',
+            g
+          );
         } else if (host === 'waystation') {
-          const list = sim?.worldMechanics?.maglev?.waystations || sim?.map?.waystations || [];
-          const ws =
-            list.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= 4.0)) ||
-            null;
-          if (ws) {
-            const mem = getRememberedWaystation(sim, ws, localTeam, ignoreFog);
-            owner = mem.owner;
-            captureTeam = mem.captureTeam;
-            captureProgress = mem.captureProgress;
-          }
-          neutralCol = [0.28, 0.9, 1.0];
+          const ws = findNear(markWaystations, site, 4.0);
+          const mem = ws ? getRememberedWaystation(sim, ws, localTeam, ignoreFog) : null;
+          emitMarking(
+            'waystation',
+            site.x,
+            site.z,
+            yaw,
+            { owner: mem?.owner ?? -1, captureTeam: mem?.captureTeam, captureProgress: mem?.captureProgress },
+            'waystation',
+            ws
+          );
         } else if (host === 'bridge') {
-          const list = sim?.worldMechanics?.bridges || bridges || [];
-          const br =
-            list.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= 8.0)) ||
-            null;
-          if (br) {
-            if (br.id !== undefined) coveredBridgeIds.add(br.id);
-            const mem = getRememberedBridge(sim, br, localTeam, ignoreFog);
-            owner = mem.state === 'holo' ? mem.holoTeam : -1;
-            neutralCol = mem.state === 'destroyed' ? PALETTE.fx.gold : PALETTE.fx.selectGreen;
-          } else {
-            neutralCol = PALETTE.fx.selectGreen;
-          }
+          const br = findNear(sim?.worldMechanics?.bridges || bridges || [], site, 8.0);
+          if (br?.id !== undefined) coveredBridgeIds.add(br.id);
+          const mem = br ? getRememberedBridge(sim, br, localTeam, ignoreFog) : null;
+          emitMarking(
+            'bridge',
+            site.x,
+            site.z,
+            yaw,
+            { owner: mem?.state === 'holo' ? mem.holoTeam : -1, variant: mem?.state === 'destroyed' ? 1 : 0 },
+            'bridge',
+            br
+          );
         } else if (host === 'stealthPark') {
-          neutralCol = [0.25, 0.95, 0.56];
+          const parks = sim?.hazards?.stealthParks || sim?.map?.stealthParks || [];
+          const pk = findNear(parks, site, 6.0);
+          emitMarking('stealth_park', site.x, site.z, yaw, { owner: -1 }, 'stealth_park', pk);
         } else if (host === 'choke') {
-          const list = sim?.worldMechanics?.collapsibleChokes || sim?.map?.collapsibleChokes || [];
-          const ch =
-            list.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= 4.5)) ||
-            null;
-          if (ch) {
-            if (hideNewSceneRules && isNewSceneRuleItem('choke', ch)) skipTell = true;
-            else {
-              if (ch.id !== undefined) coveredChokeIds.add(ch.id);
-              const mem = getRememberedChoke(sim, ch, localTeam, ignoreFog);
-              if (mem.state === 'cleared') skipTell = true;
-              neutralCol = mem.state === 'collapsed' ? [1.0, 0.28, 0.34] : [1.0, 0.68, 0.2];
-            }
-          } else {
-            neutralCol = [1.0, 0.68, 0.2];
-          }
+          const ch = findNear(sim?.worldMechanics?.collapsibleChokes || sim?.map?.collapsibleChokes || [], site, 4.5);
+          if (ch && hideNewSceneRules && isNewSceneRuleItem('choke', ch)) continue;
+          if (ch?.id !== undefined) coveredChokeIds.add(ch.id);
+          const mem = ch ? getRememberedChoke(sim, ch, localTeam, ignoreFog) : null;
+          if (mem?.state === 'cleared') continue;
+          emitMarking(
+            'choke',
+            site.x,
+            site.z,
+            yaw,
+            { owner: -1, variant: mem?.state === 'collapsed' ? 1 : 0 },
+            'choke',
+            ch
+          );
         } else if (host === 'hazardSource') {
           const list = sim?.hazards?.cryoLeaks || sim?.map?.cryoLeaks || [];
           const cl =
@@ -3013,57 +3017,160 @@ export class ExpansionRenderer {
           if (cl) {
             if (cl.id !== undefined) coveredLeakIds.add(cl.id);
             coveredLeakCoords.push({ x: cl.pumpX ?? cl.x, z: cl.pumpZ ?? cl.z });
-            const mem = getRememberedCryoLeak(sim, cl, localTeam, ignoreFog);
-            neutralCol = mem.sealed ? PALETTE.fx.selectGreen : [0.33, 0.85, 1.0];
-          } else {
-            neutralCol = [0.33, 0.85, 1.0];
           }
-        } else if (host === 'relic') {
-          const list = sim?.relics?.relics || [];
-          const r = list.find(
-            (x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= 4.0)
+          const mem = cl ? getRememberedCryoLeak(sim, cl, localTeam, ignoreFog) : null;
+          emitMarking(
+            'cryo_pump',
+            site.x,
+            site.z,
+            yaw,
+            { owner: -1, variant: mem?.sealed ? 1 : 0 },
+            'cryo_pump_station',
+            cl
           );
-          if (r && (r.carrierId != null || r.socketBuildingId != null)) skipTell = true;
-          neutralCol = [0.68, 0.45, 1.0];
+        } else if (host === 'relic') {
+          const r = findNear(markRelics, site, 4.0);
+          if (r && (r.carrierId != null || r.socketBuildingId != null)) continue;
+          emitMarking('relic', site.x, site.z, yaw, { owner: -1 }, 'relic', r);
         } else if (host === 'vault') {
-          const v =
-            vaults.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= 4.0)) ||
-            null;
-          if (v) {
-            const mem = getRememberedVault(sim, v, localTeam, ignoreFog);
-            if (mem.cracked || mem.opened) skipTell = true;
-            owner = mem.owner;
-            neutralCol = mem.unlocked ? PALETTE.fx.selectGreen : [1.0, 0.32, 0.42];
-          } else {
-            neutralCol = [1.0, 0.32, 0.42];
+          const v = findNear(vaults, site, 4.0);
+          const mem = v ? getRememberedVault(sim, v, localTeam, ignoreFog) : null;
+          if (mem && (mem.cracked || mem.opened)) {
+            if (v) markedObjects.add(v);
+            continue;
           }
+          emitMarking(
+            'vault',
+            site.x,
+            site.z,
+            yaw,
+            { owner: mem?.owner ?? -1, variant: mem?.unlocked ? 1 : 0 },
+            'vault',
+            v
+          );
         } else if (host === 'cache') {
-          const c =
-            caches.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= 4.0)) ||
-            null;
-          if (c) {
-            const mem = getRememberedCache(sim, c, localTeam, ignoreFog);
-            if (mem.collected) skipTell = true;
-            owner = mem.owner;
+          const c = findNear(caches, site, 4.0);
+          const mem = c ? getRememberedCache(sim, c, localTeam, ignoreFog) : null;
+          if (mem?.collected) {
+            if (c) markedObjects.add(c);
+            continue;
           }
-          neutralCol = [0.66, 1.0, 0.29];
-        } else if (host === 'relay') {
-          const list = sim?.salvageNodes || sim?.map?.salvageNodes || [];
-          const sn =
-            list.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= 4.0)) ||
-            null;
-          if (sn) {
-            const mem = getRememberedSalvageNode(sim, sn, localTeam, ignoreFog);
-            owner = mem.owner;
-            captureTeam = mem.captureTeam;
-            captureProgress = mem.captureProgress;
-          }
-          neutralCol = PALETTE.fx.gold;
+          emitMarking('cache', site.x, site.z, yaw, { owner: mem?.owner ?? -1 }, 'cache', c);
         }
-
-        if (skipTell) continue;
-        emitRuleTellRing(site.x, site.z, site.yaw ?? 0, owner, captureTeam, captureProgress, neutralCol);
       }
+    }
+
+    // Un-hosted objects (maps without a scene site for them): the same markings at the object itself.
+    const objX = (o: any): number => o.x ?? o.wx ?? ((o.tx ?? 0) + 0.5) * TILE_SIZE;
+    const objZ = (o: any): number => o.z ?? o.wz ?? ((o.tz ?? 0) + 0.5) * TILE_SIZE;
+
+    for (let i = 0; i < markLandmarks.length; i++) {
+      const lm = markLandmarks[i];
+      if (!lm || markedObjects.has(lm) || (hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm))) continue;
+      const rx = objX(lm);
+      const rz = objZ(lm);
+      if (!inBounds(rx, rz, 8.0) || !this._isExplored(sim, rx, rz)) continue;
+      const mem = getRememberedTechLandmark(sim, { ...lm, x: rx, z: rz }, localTeam, ignoreFog);
+      emitMarking(
+        siteMarkingKindForTechLandmark(lm.type),
+        rx,
+        rz,
+        lm.yaw ?? 0,
+        { owner: mem.owner, captureTeam: mem.captureTeam, captureProgress: mem.captureProgress },
+        'tech_landmark',
+        lm
+      );
+    }
+
+    for (let i = 0; i < markGarrisons.length; i++) {
+      const g = markGarrisons[i];
+      if (!g || markedObjects.has(g) || (hideNewSceneRules && isNewSceneRuleItem('garrison', g))) continue;
+      const rx = objX(g);
+      const rz = objZ(g);
+      if (!inBounds(rx, rz, 8.0) || !this._isExplored(sim, rx, rz)) continue;
+      const mem = getRememberedGarrison(sim, { ...g, x: rx, z: rz }, localTeam, ignoreFog);
+      if (mem.destroyed) continue;
+      emitMarking(
+        'garrison',
+        rx,
+        rz,
+        g.yaw ?? 0,
+        {
+          owner: mem.occupantsCount > 0 ? mem.owner : -1,
+          captureTeam: mem.captureTeam,
+          captureProgress: mem.captureProgress,
+        },
+        'garrison',
+        g
+      );
+    }
+
+    for (let i = 0; i < markWaystations.length; i++) {
+      const ws = markWaystations[i];
+      if (!ws || markedObjects.has(ws)) continue;
+      const rx = objX(ws);
+      const rz = objZ(ws);
+      if (!inBounds(rx, rz, 8.0) || !this._isExplored(sim, rx, rz)) continue;
+      const mem = getRememberedWaystation(sim, { ...ws, x: rx, z: rz }, localTeam, ignoreFog);
+      emitMarking(
+        'waystation',
+        rx,
+        rz,
+        ws.yaw ?? 0,
+        { owner: mem.owner, captureTeam: mem.captureTeam, captureProgress: mem.captureProgress },
+        'waystation',
+        ws
+      );
+    }
+
+    for (let i = 0; i < sacredSites.length; i++) {
+      const sr = sacredSites[i];
+      if (!sr) continue;
+      const rx = objX(sr);
+      const rz = objZ(sr);
+      if (!inBounds(rx, rz, 8.0) || !this._isExplored(sim, rx, rz)) continue;
+      const mem = getRememberedSacredSite(sim, { ...sr, x: rx, z: rz }, localTeam, ignoreFog);
+      emitMarking(
+        'sacred_site',
+        rx,
+        rz,
+        0,
+        { owner: mem.owner, captureTeam: mem.captureTeam, captureProgress: mem.captureProgress },
+        'sacred_site',
+        sr
+      );
+    }
+
+    for (let i = 0; i < markRelics.length; i++) {
+      const r = markRelics[i];
+      if (!r || markedObjects.has(r) || r.carrierId != null || r.socketBuildingId != null) continue;
+      const rx = objX(r);
+      const rz = objZ(r);
+      if (!inBounds(rx, rz, 8.0) || !(r.exposed || this._isExplored(sim, rx, rz))) continue;
+      emitMarking('relic', rx, rz, 0, { owner: -1 }, 'relic', r);
+    }
+
+    for (let i = 0; i < vaults.length; i++) {
+      const v = vaults[i];
+      if (!v || markedObjects.has(v)) continue;
+      const rx = objX(v);
+      const rz = objZ(v);
+      if (!inBounds(rx, rz, 8.0) || !this._isExplored(sim, rx, rz)) continue;
+      const mem = getRememberedVault(sim, { ...v, x: rx, z: rz }, localTeam, ignoreFog);
+      if (mem.cracked || mem.opened) continue;
+      emitMarking('vault', rx, rz, v.yaw ?? 0, { owner: mem.owner, variant: mem.unlocked ? 1 : 0 }, 'vault', v);
+    }
+
+    for (let i = 0; i < caches.length; i++) {
+      const c = caches[i];
+      if (!c || markedObjects.has(c) || c.consumed) continue;
+      if (c.falling || (c.fallProgress !== undefined && c.fallProgress < 1.0)) continue;
+      const rx = objX(c);
+      const rz = objZ(c);
+      if (!inBounds(rx, rz, 8.0) || !this._isExplored(sim, rx, rz)) continue;
+      const mem = getRememberedCache(sim, { ...c, x: rx, z: rz }, localTeam, ignoreFog);
+      if (mem.collected) continue;
+      emitMarking('cache', rx, rz, 0, { owner: mem.owner }, 'cache', c);
     }
 
     // Un-hosted Bridges / Viaducts (when not covered by a sceneSite)
@@ -3076,10 +3183,16 @@ export class ExpansionRenderer {
       const rz = br.z ?? br.wz ?? ((br.tz ?? 0) + (axis === 'z' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
       if (!inBounds(rx, rz, 8.0) || !this._isExplored(sim, rx, rz)) continue;
       const mem = getRememberedBridge(sim, { ...br, x: rx, z: rz }, localTeam, ignoreFog);
-      const owner = mem.state === 'holo' ? mem.holoTeam : -1;
-      const neutralCol: RgbColor = mem.state === 'destroyed' ? PALETTE.fx.gold : PALETTE.fx.selectGreen;
       const yaw = Number.isFinite(br.yaw) ? br.yaw : axis === 'x' ? Math.PI * 0.5 : 0;
-      emitRuleTellRing(rx, rz, yaw, owner, -1, 0, neutralCol);
+      emitMarking(
+        'bridge',
+        rx,
+        rz,
+        yaw,
+        { owner: mem.state === 'holo' ? mem.holoTeam : -1, variant: mem.state === 'destroyed' ? 1 : 0 },
+        'bridge',
+        br
+      );
     }
 
     // Un-hosted Collapsible Tunnel Portals / Chokes
@@ -3098,9 +3211,8 @@ export class ExpansionRenderer {
       if (!inBounds(rx, rz, 8.0) || !this._isExplored(sim, rx, rz)) continue;
       const mem = getRememberedChoke(sim, { ...ch, x: rx, z: rz }, localTeam, ignoreFog);
       if (mem.state === 'cleared') continue;
-      const neutralCol: RgbColor = mem.state === 'collapsed' ? [1.0, 0.28, 0.34] : [1.0, 0.68, 0.2];
       const yaw = ch.yaw ?? (ch.axis === 'z' ? Math.PI * 0.5 : 0);
-      emitRuleTellRing(rx, rz, yaw, -1, -1, 0, neutralCol);
+      emitMarking('choke', rx, rz, yaw, { owner: -1, variant: mem.state === 'collapsed' ? 1 : 0 }, 'choke', ch);
     }
 
     // Un-hosted Cryo Relief Pump Stations / Cryo Leaks
@@ -3114,8 +3226,7 @@ export class ExpansionRenderer {
         if (coveredLeakCoords.some((c) => Math.hypot(c.x - px, c.z - pz) <= 6.0)) continue;
         if (!inBounds(px, pz, 8.0) || !this._isExplored(sim, px, pz)) continue;
         const mem = getRememberedCryoLeak(sim, cl, localTeam, ignoreFog);
-        const neutralCol: RgbColor = mem.sealed ? PALETTE.fx.selectGreen : [0.33, 0.85, 1.0];
-        emitRuleTellRing(px, pz, 0, -1, -1, 0, neutralCol, 4.2);
+        emitMarking('cryo_pump', px, pz, 0, { owner: -1, variant: mem.sealed ? 1 : 0 }, 'cryo_pump_station', cl);
       }
     }
 

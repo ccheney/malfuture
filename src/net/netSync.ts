@@ -203,6 +203,7 @@ export interface LobbyMutators {
   bridges: boolean;
   sacredVictory: boolean;
   sceneRules: boolean;
+  diplomacy: boolean;
 }
 
 export interface LobbyProceduralConfig {
@@ -540,6 +541,7 @@ function makeDefaultMutators(patch: Record<string, unknown> = {}): LobbyMutators
     bridges: src.bridges !== undefined ? Boolean(src.bridges) : true,
     sacredVictory: src.sacredVictory !== undefined ? Boolean(src.sacredVictory) : true,
     sceneRules: src.sceneRules !== undefined ? Boolean(src.sceneRules) : true,
+    diplomacy: src.diplomacy !== undefined ? Boolean(src.diplomacy) : true,
   };
 }
 

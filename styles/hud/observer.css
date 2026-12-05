@@ -38,13 +38,27 @@ body.observer-mode #command-sidebar .sidebar-shell {
   padding: 10px;
 }
 
-/* Pause and alert banners sit above the replay bar on the right, clear of the scoreboard. */
+/* Pause and mode banners sit above the replay bar on the right, clear of the scoreboard. */
 body.observer-mode #top-left-hud {
   top: auto;
   left: auto;
   right: 12px;
   bottom: 88px;
   transform: none;
+}
+
+/* The minimap takes the bottom-left corner here, so the alert stack moves to the top, left of the
+   caster dock (x <= 100vw - 356). Its chips still append at the bottom. */
+body.observer-mode #alert-stack {
+  position: fixed;
+  top: 68px;
+  right: 368px;
+  z-index: 25;
+}
+
+/* Below the diplomacy toggle when the drawer shows (3 or more players). */
+body.observer-mode #app:has(> .hudv2-diplomacy-drawer:not([hidden])) #alert-stack {
+  top: 104px;
 }
 
 /* Faction comms stay clear of the caster dock column. */
@@ -105,8 +119,8 @@ body.observer-mode #inspector-card {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  min-width: 176px;
-  max-width: 230px;
+  min-width: 196px;
+  max-width: 244px;
   padding: 6px 8px;
   background: rgba(9, 14, 22, 0.9);
   border: 1px solid rgba(124, 178, 218, 0.28);
@@ -218,13 +232,31 @@ body.observer-mode #inspector-card {
   gap: 3px 6px;
   font-family: var(--font-mono);
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
 }
 
+/* The income rate sits on its own line under the value, so a 5-digit stock and rate never run into the
+   next cell's label. */
 .obs-metric {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 3px;
+  column-gap: 3px;
+  row-gap: 0;
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
+}
+
+.obs-metric.has-rate .obs-metric-rate {
+  flex-basis: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.obs-metric-rate:empty::before {
+  /* Keeps the row height steady while a rate is still being sampled. */
+  content: '\00a0';
 }
 
 .obs-metric-lbl {
@@ -233,6 +265,9 @@ body.observer-mode #inspector-card {
 }
 
 .obs-metric-val {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: #e4eef9;
   font-weight: 700;
 }
@@ -398,6 +433,19 @@ body.observer-mode #inspector-card {
   background: rgba(44, 246, 255, 0.12);
   border: 1px solid rgba(44, 246, 255, 0.28);
   color: #daf6ff;
+}
+
+/* Foundations, yard upgrades and paid buildings waiting to be placed. */
+.obs-prod-chip.is-construction,
+.obs-prod-chip.is-upgrade,
+.obs-prod-chip.is-placing {
+  background: rgba(255, 190, 46, 0.12);
+  border-color: rgba(255, 190, 46, 0.32);
+  color: #ffe6ad;
+}
+
+.obs-prod-chip.is-idle {
+  opacity: 0.55;
 }
 
 .obs-graph-wrap {
@@ -747,7 +795,8 @@ body.observer-mode #inspector-card {
     display: none;
   }
   /* The replay bar wraps to up to four rows here and shows play or pause itself. */
-  body.observer-mode #top-left-hud {
+  body.observer-mode #top-left-hud,
+  body.observer-mode #alert-stack {
     display: none;
   }
   body.observer-mode #holo-comms-panel {

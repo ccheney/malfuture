@@ -25,6 +25,14 @@ import {
 import { COLORBLIND_MODES, getSemanticPalette, getTeamColor, setActiveColorblindMode } from '../src/assets/palette.js';
 import { Camera, CAMERA_DEFAULTS } from '../src/engine/camera.js';
 import {
+  advanceLobbySceneIndex,
+  LobbyStage,
+  LOBBY_SCENE_STORAGE_KEY,
+  LOBBY_SCENES,
+  lobbySceneSources,
+  readLobbySceneIndex,
+} from '../src/ui/lobbyStage.js';
+import {
   CINEMATIC_RETURN_GLIDE_DURATION_SEC,
   OPENING_GLIDE_DURATION_SEC,
   canCancelCameraGlide,
@@ -523,7 +531,7 @@ test('no title or subhint tells the player what to press (#129)', () => {
   assert.match(html, /id="alert-ticker"[^>]*aria-keyshortcuts="B"/);
 });
 
-test('layout: settings status is a short state, the inspector holds 222 px at every width, and 1280 fits the dock (#138, #145)', async () => {
+test('layout: settings status is a short state, the inspector has no fixed height, and 1280 fits the dock (#138, #145)', async () => {
   const { getNativeRtsStatusText } = await import('../src/ui/dialogs.js');
   const states = [
     {},
@@ -546,14 +554,14 @@ test('layout: settings status is a short state, the inspector holds 222 px at ev
     inspector.indexOf('.inspector-card {'),
     inspector.indexOf('}', inspector.indexOf('.inspector-card {'))
   );
-  assert.match(card, /\n\s*height: 222px;/);
-  assert.doesNotMatch(card, /min-height/);
+  // No fixed height: the card grows to fit what it shows (owner: no scrolling in this window).
+  assert.doesNotMatch(card, /\n\s*(height|max-height|min-height):/);
   const responsive = read('styles', 'hud', 'responsive.css');
   const narrow = responsive.slice(
     responsive.indexOf('@media (max-width: 1420px)'),
     responsive.indexOf('@media (max-height: 850px)')
   );
-  // The card keeps 222 px at every width; only its width narrows at 1420 and below.
+  // Only its width narrows at 1420 and below.
   assert.doesNotMatch(narrow, /\.inspector-card \{[^}]*height/);
   assert.match(narrow, /\.inspector-card \{\s*width: 420px;\s*\}/);
   assert.doesNotMatch(narrow, /\.inspector-emblem-wrap/);
@@ -571,10 +579,7 @@ test('optional fixes: valid alloy button markup, quiet status chips, no dead pro
   assert.doesNotMatch(alloy, /<div/);
   assert.doesNotMatch(html, /id="hud-status-chips"[^>]*role="status"/);
   assert.ok(!read('src', 'ui', 'hud.ts').includes("'prod-progress'"));
-  assert.match(
-    read('vite.config.js'),
-    /filter: \(src\) => !\(src\.startsWith\(fontsDir\) && src\.endsWith\('\.woff2'\)\)/
-  );
+  assert.match(read('vite.config.js'), /parts\[0\] === 'fonts' && name\.endsWith\('\.woff2'\)\) return false;/);
 });
 
 test('per-frame HUD work: the tab rail is looked up once and the debug panel writes text only (#132)', () => {
@@ -625,7 +630,7 @@ test('saves and replay bar: no drop sentence or placeholder, SAVED chip, progres
   assert.match(main, /opt\.textContent = getReplayPovLabel\(i, teams\[i\]\?\.faction, youTeam\);/);
 });
 
-test('inspector: the command row is pinned outside the scrolling details, so commands are always in view (#134)', () => {
+test('inspector: the command row sits outside the details, under them (#134)', () => {
   const html = read('index.html');
   const card = html.slice(
     html.indexOf('<section id="inspector-card"'),
@@ -656,9 +661,7 @@ test('inspector: the command row is pinned outside the scrolling details, so com
     assert.ok(at >= 0, `${sel} rule`);
     return css.slice(at, css.indexOf('}', at));
   };
-  assert.match(rule('.inspector-card'), /height: 222px;[\s\S]*overflow: hidden;/);
-  assert.match(rule('.inspector-details'), /overflow-y: auto;/);
-  assert.match(rule('.inspector-details'), /min-height: 0;/);
+  assert.doesNotMatch(rule('.inspector-details'), /overflow/);
   assert.match(rule('.inspector-card > .inspector-actions'), /flex: none;/);
   assert.match(rule('.inspector-actions'), /flex-wrap: wrap;/);
   // Dynamic commands (yard upgrade, launchpad, lockdown, abilities) are appended to the pinned row.
@@ -1193,4 +1196,489 @@ test('accessibility captions, reduced-motion override, double-tooltip guard, and
     const css = read('styles', 'hud', sheet);
     assert.match(css, /\[data-reduced-motion=['"]true['"]\]/, `${sheet} honors [data-reduced-motion='true']`);
   }
+});
+
+/** Every `selector { body }` rule in a stylesheet (innermost braces, so rules inside @media too). */
+const cssRules = (css) =>
+  [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    sel: m[1].trim(),
+    body: m[2],
+  }));
+
+test('inspector: nothing in the card scrolls, and no line is wider or taller than its box (owner feedback)', async () => {
+  // Every rule that styles a part of the inspector card, in all the sheets that can.
+  const sheets = [
+    'styles/hud/inspector.css',
+    'styles/hud/responsive.css',
+    'styles/hud/tokens.css',
+    'styles/hudV2.css',
+    'styles/expansion.css',
+  ];
+  const cardPart =
+    /inspector-(card|top|details|stats|buffs|badges|exp|desc|hint|header|title|actions|emblem)|insp-|squad-(strip|chip)|#inspector-|stance-group|\.bar-(row|track)|yard-(upg|upgrade|cancel|max)/;
+  // Decorative clips only: the emblem square, the HP and yard-upgrade bar tracks, the stance group.
+  const decorativeClip = new Set(['.inspector-emblem-wrap', '.bar-track', '.yard-upgrade-track', '.stance-group']);
+  let checked = 0;
+  for (const file of sheets) {
+    for (const { sel, body } of cssRules(read(...file.split('/')))) {
+      if (!cardPart.test(sel) || /tech-insp|observer-mode/.test(sel)) continue;
+      checked++;
+      assert.doesNotMatch(body, /overflow(-[xy])?:\s*(auto|scroll)/, `${file}: ${sel} must not scroll`);
+      if (/overflow(-[xy])?:\s*hidden|text-overflow/.test(body)) {
+        assert.ok(decorativeClip.has(sel), `${file}: ${sel} clips its content`);
+      }
+    }
+  }
+  assert.ok(checked > 30, `found the inspector rules (${checked})`);
+
+  const css = read('styles', 'hud', 'inspector.css');
+  const rule = (sel) => {
+    const at = css.indexOf(`\n${sel} {`);
+    assert.ok(at >= 0, `${sel} rule`);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  // Text boxes size to their text: no fixed height, and long labels wrap inside the chip.
+  for (const sel of [
+    '.inspector-card',
+    '.inspector-details',
+    '.inspector-buffs',
+    '.inspector-stats',
+    '.insp-buff-chip',
+  ]) {
+    assert.doesNotMatch(rule(sel), /\n\s*(height|max-height):/, `${sel} has no fixed height`);
+  }
+  assert.match(rule('.insp-buff-chip'), /min-height: 20px;[\s\S]*max-width: 100%;[\s\S]*white-space: normal;/);
+  assert.match(rule('.inspector-badges .ch'), /height: auto;[\s\S]*white-space: normal;/);
+  assert.match(rule('.inspector-badges'), /max-width: 64%;/);
+  assert.match(rule('.inspector-buffs'), /flex-wrap: wrap;/);
+  assert.match(rule('.inspector-actions'), /flex-wrap: wrap;/);
+  // At 1420 px and narrower every card, the map-object one too, ends left of the dock (x = 444).
+  assert.match(
+    read('styles', 'hud', 'responsive.css'),
+    /@media \(max-width: 1420px\) \{[\s\S]*?\.inspector-card\.is-map-object \{\s*width: 420px;/
+  );
+  // The left intel column ends above whatever height the card has, published by the HUD.
+  assert.match(
+    read('styles', 'hud', 'responsive.css'),
+    /max-height: calc\(100vh - 110px - var\(--inspector-card-h, 222px\)\);/
+  );
+  assert.match(read('src', 'ui', 'hud.ts'), /root\.style\.setProperty\('--inspector-card-h', `\$\{h\}px`\)/);
+
+  // The relic vault chip from the owner's screenshot is one short chip; its bonuses are its tooltip.
+  const { Simulation } = await import('../src/game/simulation.js');
+  const { getEntityInspectorData, getMultiSelectionSummary } = await import('../src/game/entityStats.js');
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.relics.getTeamBonuses = () => ({ tier: 3, coreCount: 3 });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const a = sim.spawnUnit(0, 'tank', yard.x + 8, yard.z + 8);
+  const b = sim.spawnUnit(0, 'harvester', yard.x + 10, yard.z + 8);
+  const relic = getEntityInspectorData(sim, a).buffs.find((x) => x.label.startsWith('Relic Vault'));
+  assert.equal(relic.label, 'Relic Vault T3 · 3 Cores');
+  assert.match(relic.title, /\+20% VTX & Alloy Yield\n\+15% Build Speed/);
+  // A mixed squad keeps the chip (the summary shows at most six).
+  assert.ok(getMultiSelectionSummary(sim, [a, b], false).buffs.some((x) => x.label === relic.label));
+});
+
+test('alert stack: one stack at the bottom-left, above the inspector, LOW POWER at its base (owner feedback)', () => {
+  const html = read('index.html');
+  const slice = (open, close) => html.slice(html.indexOf(open), html.indexOf(close, html.indexOf(open)));
+  const bottomLeft = slice('<div id="bottom-left-stack"', '<section id="inspector-card"');
+  assert.match(
+    bottomLeft,
+    /^<div id="bottom-left-stack"[^>]*>\s*<!--[^>]*-->\s*<div id="alert-stack" class="alert-stack">/
+  );
+  const order = ['id="hudv2-toast-stack"', 'id="alert-ticker"', 'id="low-power-banner"'].map((id) =>
+    bottomLeft.indexOf(id)
+  );
+  assert.ok(
+    order.every((i) => i > 0),
+    'chips, alert button and LOW POWER are in the stack'
+  );
+  assert.deepEqual(
+    [...order].sort((x, y) => x - y),
+    order,
+    'chips above the alert button above LOW POWER'
+  );
+  assert.match(html, /id="alert-ticker"[^>]*aria-keyshortcuts="B"/);
+  const top = slice('<div id="top-left-hud"', '<!-- Debug Stats');
+  for (const id of ['alert-ticker', 'low-power-banner', 'hudv2-toast-stack']) {
+    assert.ok(!top.includes(`id="${id}"`), `${id} left the top-centre stack`);
+    assert.equal(html.split(`id="${id}"`).length, 2, `one #${id}`);
+  }
+  // The HUD keeps the page's stack where it is instead of moving it into #app.
+  assert.match(read('src', 'ui', 'hudV2.ts'), /this\.toastStackEl = existing;\s*if \(!explicitHost\) return;/);
+
+  // The stack flows in .bottom-left-stack (no fixed position of its own) and clears its neighbours.
+  const v2 = read('styles', 'hudV2.css');
+  const toastStack = v2.slice(
+    v2.indexOf('\n.hudv2-toast-stack {'),
+    v2.indexOf('}', v2.indexOf('\n.hudv2-toast-stack {'))
+  );
+  assert.doesNotMatch(toastStack, /position|top:|right:/);
+  assert.ok(
+    !v2.includes('.hudv2-toast-stack {\n  top: 104px;'),
+    'no diplomacy offset for a stack that is not up there'
+  );
+  const insp = read('styles', 'hud', 'inspector.css');
+  const num = (src, sel, prop) => {
+    const at = src.indexOf(`\n${sel} {`);
+    assert.ok(at >= 0, sel);
+    const m = new RegExp(`\\n\\s*${prop}: (\\d+)px;`).exec(src.slice(at, src.indexOf('}', at)));
+    assert.ok(m, `${sel} ${prop}`);
+    return Number(m[1]);
+  };
+  assert.match(insp, /\n\.alert-stack \{\s*display: flex;\s*flex-direction: column;/);
+  const stackRight = num(insp, '.bottom-left-stack', 'left') + num(insp, '.alert-stack', 'width');
+  const comms = read('styles', 'hud', 'holoComms.css');
+  const commsW = Number(/\n\s*width: (\d+)px;/.exec(comms.slice(comms.indexOf('#holo-comms-panel,')))[1]);
+  const commsRight = Number(/\n\s*right: (\d+)px;/.exec(comms.slice(comms.indexOf('#holo-comms-panel,')))[1]);
+  for (const vw of [1024, 1280]) assert.ok(stackRight < vw - commsRight - commsW, `clear of holo-comms at ${vw} px`);
+  const narrowDockLeft = Number(/\.tactical-dock \{\s*left: (\d+)px;/.exec(read('styles', 'hud', 'responsive.css'))[1]);
+  assert.ok(stackRight < Math.min(narrowDockLeft, num(insp, '.tactical-dock', 'left')), 'clear of the tactical dock');
+  // Short windows show three chips at most, so a tall card and the stack stay under the top bar.
+  assert.match(
+    read('styles', 'hud', 'responsive.css'),
+    /@media \(max-height: 850px\) \{[\s\S]*?\.hudv2-toast-stack > \.hudv2-toast:nth-last-child\(n \+ 4\) \{\s*display: none;/
+  );
+  // Viewers: the minimap holds the bottom-left corner, so the stack goes left of the caster dock.
+  assert.match(
+    read('styles', 'hud', 'observer.css'),
+    /body\.observer-mode #alert-stack \{\s*position: fixed;\s*top: 68px;\s*right: 368px;/
+  );
+});
+
+test('alert stack: alerts of one family in one place merge into one chip; other places stay apart', async () => {
+  const {
+    ALERT_COMBAT_TTL_MS,
+    ALERT_MERGE_RADIUS,
+    ALERT_STACK_CAP,
+    AlertStackModel,
+    alertFamilyFor,
+    alertToastOptions,
+    shouldShowAlertTicker,
+    splitJumpSuffix,
+  } = await import('../src/ui/alertStack.js');
+  // The sim already drops same-kind pings within 24 units: the merge radius must reach further.
+  assert.ok(ALERT_MERGE_RADIUS > 24);
+  assert.equal(ALERT_STACK_CAP, 4);
+  for (const [cue, kind] of [
+    ['under_attack', 'attack'],
+    ['unit_under_attack', 'unit_attack'],
+    ['harvester_under_attack', 'unit_attack'],
+    ['enemy_detected', 'enemy'],
+  ]) {
+    assert.equal(alertFamilyFor(cue, kind), 'combat', cue);
+  }
+  assert.equal(alertFamilyFor('low_power', null), 'power');
+  assert.equal(alertFamilyFor('construction_complete', null), null);
+  assert.deepEqual(alertToastOptions('enemy_detected', 'enemy', 40, 60), {
+    family: 'combat',
+    severity: 1,
+    x: 40,
+    z: 60,
+  });
+  assert.deepEqual(alertToastOptions('construction_complete', undefined, 40, 60), { family: null, severity: 0 });
+  assert.deepEqual(splitJumpSuffix('⚠ UNIT UNDER ATTACK — [B] JUMP'), { text: '⚠ UNIT UNDER ATTACK', jump: true });
+  assert.deepEqual(splitJumpSuffix('✓ UNIT READY'), { text: '✓ UNIT READY', jump: false });
+
+  // The owner's case: enemy detected, then two unit attacks in the same area, is one chip.
+  const m = new AlertStackModel();
+  const combat = (title, severity, x, z) => ({
+    title,
+    tone: 'alert',
+    ttlMs: 4200,
+    family: 'combat',
+    severity,
+    x,
+    z,
+    jump: true,
+  });
+  m.push(combat('⚠ ENEMY DETECTED', 1, 100, 100), 0);
+  m.push(combat('⚠ UNIT UNDER ATTACK', 2, 110, 104), 900);
+  const third = m.push(combat('⚠ UNIT UNDER ATTACK', 2, 126, 98), 2100);
+  assert.equal(third.merged, true);
+  assert.equal(m.live(2100).length, 1);
+  assert.equal(third.chip.count, 3);
+  assert.equal(third.chip.title, '⚠ UNIT UNDER ATTACK', 'the attack outranks the detection');
+  // A lower-severity alert there counts but keeps the attack title.
+  assert.equal(m.push(combat('⚠ ENEMY DETECTED', 1, 120, 100), 2500).chip.title, '⚠ UNIT UNDER ATTACK');
+  // An attack on a second front is its own chip.
+  const far = m.push(combat('⚠ BASE UNDER ATTACK', 4, 300, 300), 3000);
+  assert.equal(far.merged, false);
+  assert.equal(m.live(3000).length, 2);
+  // Another family in the same place is its own chip too.
+  m.push(
+    { title: '◆ SINGULARITY CORE DETECTED', tone: 'amber', ttlMs: 4200, family: 'ping:relic', x: 110, z: 100 },
+    3100
+  );
+  assert.equal(m.live(3100).length, 3);
+  // Outside combat a place merges only the same event: dropped after detected is a new chip.
+  const relic = (title) => ({ title, tone: 'amber', ttlMs: 4200, family: 'ping:relic', x: 112, z: 100 });
+  assert.equal(m.push(relic('◆ SINGULARITY CORE DROPPED'), 3200).merged, false);
+  assert.equal(m.push(relic('◆ SINGULARITY CORE DETECTED'), 3300).merged, true);
+  // After the window a new alert there is a new chip.
+  const later = 2500 + ALERT_COMBAT_TTL_MS + 1;
+  assert.equal(m.push(combat('⚠ UNIT UNDER ATTACK', 2, 110, 104), later).merged, false);
+
+  // Notices with no place merge by their text.
+  const n = new AlertStackModel();
+  for (let i = 0; i < 3; i++) n.push({ title: '✓ UNIT READY', tone: 'success', ttlMs: 2800 }, i * 500);
+  assert.equal(n.live(1000).length, 1);
+  assert.equal(n.live(1000)[0].count, 3);
+
+  // At most four chips: the one refreshed longest ago makes room.
+  const c = new AlertStackModel();
+  for (let i = 0; i < 6; i++) {
+    const r = c.push({ title: `NOTICE ${i}`, tone: 'info', ttlMs: 5000 }, i * 100);
+    if (i >= ALERT_STACK_CAP) assert.equal(r.evicted.length, 1);
+  }
+  assert.deepEqual(
+    c.live(600).map((x) => x.title),
+    ['NOTICE 2', 'NOTICE 3', 'NOTICE 4', 'NOTICE 5']
+  );
+
+  // One owner for a fight from first ping to quiet: the chip, refreshed by each hit, and never the
+  // alert button. Hits every 3.9 s (the sim repeats a hit alert at most every 4 s) for 20 s.
+  const f = new AlertStackModel();
+  f.push(combat('⚠ UNIT UNDER ATTACK', 2, 100, 100), 0);
+  let nextHit = 3900;
+  for (let t = 0; t <= 40000; t += 250) {
+    if (t === nextHit && t <= 20000) {
+      assert.ok(f.touch('combat', 104, 98, t), `hit at ${t} ms finds the chip`);
+      nextHit += 3900;
+    }
+    f.prune(t);
+    const live = f.live(t).length;
+    const lastHit = nextHit - 3900;
+    assert.equal(live, t < lastHit + ALERT_COMBAT_TTL_MS ? 1 : 0, `one chip while the fight goes on (${t} ms)`);
+    const urgent = { hasAlert: t < lastHit + 10000, urgent: true };
+    assert.equal(
+      shouldShowAlertTicker(urgent, live, t - f.lastNoticeAt),
+      false,
+      `no alert button for an attack (${t} ms)`
+    );
+  }
+  assert.equal(f.chips.length, 0);
+  assert.equal(f.touch('combat', 100, 100, 41000), null, 'a hit with no chip adds none');
+  // The alert button is a fallback: a quiet stack and a non-attack alert.
+  assert.equal(shouldShowAlertTicker({ hasAlert: true, urgent: false }, 0, 10000), true);
+  assert.equal(shouldShowAlertTicker({ hasAlert: true, urgent: false }, 1, 10000), false);
+  assert.equal(shouldShowAlertTicker({ hasAlert: true, urgent: false }, 0, 4000), false);
+});
+
+test('alert stack: the HUD merges chips, keeps the LOW POWER reminder out, and main passes the place', async () => {
+  const { HudV2 } = await import('../src/ui/hudV2.js');
+  const v2 = new HudV2();
+  const opts = { family: 'combat', severity: 2, x: 100, z: 100 };
+  const id1 = v2.pushToast('⚠ UNIT UNDER ATTACK — [B] JUMP', '', 'alert', 4200, opts);
+  const id2 = v2.pushToast('⚠ UNIT UNDER ATTACK — [B] JUMP', '', 'alert', 4200, { ...opts, x: 112 });
+  assert.equal(id2, id1, 'merged into the first chip');
+  assert.equal(v2.getToasts().length, 1);
+  assert.equal(v2.alertModel.chips[0].title, '⚠ UNIT UNDER ATTACK');
+  assert.equal(v2.alertModel.chips[0].count, 2);
+  assert.notEqual(v2.pushToast('⚠ UNIT UNDER ATTACK — [B] JUMP', '', 'alert', 4200, { ...opts, x: 260 }), id1);
+  assert.equal(v2.getAlertStackActivity().live, 2);
+  v2.dispose();
+
+  const pushed = [];
+  const hud = bareHud({ hudV2: { pushToast: (...args) => pushed.push(args) } });
+  hud._domCache.lowPower = false; // the LOW POWER banner is showing
+  hud.showToast('⚡ GRID BROWNOUT', 2800, { family: 'power', severity: 0 });
+  assert.equal(pushed.length, 0, 'the banner already says it');
+  hud._domCache.lowPower = true;
+  hud.showToast('⚡ GRID BROWNOUT', 2800, { family: 'power', severity: 0 });
+  assert.equal(pushed.length, 1);
+
+  const main = read('src', 'main.ts');
+  assert.match(
+    main,
+    /hud\.showToast\?\.\(toastMsg, ev\.pingKind \? 4200 : 2800, alertToastOptions\(ev\.cue, ev\.pingKind, wx, wz\)\);/
+  );
+  // A placed chip jumps to its own place; [B] still jumps to the latest sim alert ping.
+  assert.match(main, /onJumpToAlertAt: jumpToAlertAt,/);
+  assert.match(read('src', 'ui', 'hudV2.ts'), /this\.cb\.onJumpToAlertAt\(c\.x, c\.z\);\s*return;/);
+  assert.match(
+    main,
+    /const ping = typeof sim\.getLatestAlertPing === 'function' \? sim\.getLatestAlertPing\(\) : null;/
+  );
+});
+
+test('lobby stage: WebP key art ships at 1600 and 2560 for every scene', () => {
+  assert.deepEqual(LOBBY_SCENES, ['lobby-bg', 'lobby-bg_alt1', 'lobby-bg_alt2']);
+  for (const scene of LOBBY_SCENES) {
+    for (const w of [1600, 2560]) {
+      const file = path.join(rootDir, 'assets', 'lobby-bg', `${scene}-${w}.webp`);
+      assert.ok(fs.existsSync(file), `${scene}-${w}.webp exists`);
+      const head = fs.readFileSync(file).subarray(0, 12);
+      assert.equal(head.subarray(0, 4).toString('latin1'), 'RIFF');
+      assert.equal(head.subarray(8, 12).toString('latin1'), 'WEBP');
+      if (w === 2560) assert.ok(fs.statSync(file).size < 360 * 1024, `${scene}-2560.webp stays small`);
+    }
+  }
+});
+
+test('lobby stage: a plain <img> with relative ./assets/lobby-bg/ URLs, never a CSS url()', () => {
+  const html = read('index.html');
+  const stage = html.match(/<div id="lobby-stage" class="lobby-stage" hidden aria-hidden="true">([\s\S]*?)\n  <\/div>/);
+  assert.ok(stage, 'the stage sits in index.html, hidden until raised');
+  const img = stage[1].match(/<img class="lobby-stage-img"[^>]*>/);
+  assert.ok(img, 'the stage holds the key art as an <img>');
+  assert.match(img[0], /src="\.\/assets\/lobby-bg\/lobby-bg-2560\.webp"/);
+  assert.match(
+    img[0],
+    /srcset="\.\/assets\/lobby-bg\/lobby-bg-1600\.webp 1600w, \.\/assets\/lobby-bg\/lobby-bg-2560\.webp 2560w"/
+  );
+  // Lazy while hidden, so the HTML default never downloads a scene the rotation will not show.
+  assert.match(img[0], /loading="lazy"/);
+  // It is a body-level layer, outside #app (whose children the lobby hides) and before it.
+  assert.ok(html.indexOf('id="lobby-stage"') < html.indexOf('<div id="app">'));
+  const css = read('styles', 'hud', 'lobbyEntrance.css');
+  assert.doesNotMatch(css, /url\(/, 'no CSS url(): Vite would hash and ship the art twice');
+  assert.match(read('styles', 'hud.css'), /@import '\.\/hud\/lobbyEntrance\.css';/);
+  const src = lobbySceneSources(1);
+  assert.equal(src.src, './assets/lobby-bg/lobby-bg_alt1-2560.webp');
+  assert.equal(
+    src.srcset,
+    './assets/lobby-bg/lobby-bg_alt1-1600.webp 1600w, ./assets/lobby-bg/lobby-bg_alt1-2560.webp 2560w'
+  );
+  // The stage is opaque from its first frame; only the scene inside it fades up from black.
+  const rule = css.match(/\n\.lobby-stage \{([^}]*)\}/);
+  assert.ok(rule);
+  assert.match(rule[1], /background-color:\s*#04070c/);
+  assert.match(rule[1], /z-index:\s*8990/);
+  // The layer itself only animates on the way out; the fade-up is on the scene inside it.
+  assert.doesNotMatch(css, /\n\.lobby-stage\.is-raised \{/);
+});
+
+test('lobby stage: scenes rotate one per opening, starting from lobby-bg', () => {
+  const store = new Map();
+  const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
+  assert.equal(readLobbySceneIndex(storage), 0, 'a first visit shows lobby-bg');
+  const shown = [];
+  for (let i = 0; i < 5; i++) {
+    const idx = readLobbySceneIndex(storage);
+    shown.push(LOBBY_SCENES[idx]);
+    advanceLobbySceneIndex(storage, idx);
+  }
+  assert.deepEqual(shown, ['lobby-bg', 'lobby-bg_alt1', 'lobby-bg_alt2', 'lobby-bg', 'lobby-bg_alt1']);
+  store.set(LOBBY_SCENE_STORAGE_KEY, 'junk');
+  assert.equal(readLobbySceneIndex(storage), 0);
+  store.set(LOBBY_SCENE_STORAGE_KEY, '7');
+  assert.equal(readLobbySceneIndex(storage), 1);
+  const throwing = {
+    getItem: () => {
+      throw new Error('denied');
+    },
+    setItem: () => {
+      throw new Error('denied');
+    },
+  };
+  assert.equal(readLobbySceneIndex(throwing), 0);
+  assert.equal(advanceLobbySceneIndex(throwing, 2), 0);
+  // Raising is idempotent, so boot raising the stage and the dialog opening advance it once.
+  const ts = read('src', 'ui', 'lobbyStage.ts');
+  assert.match(ts, /raise\(\): void \{[\s\S]*?if \(this\.raised\) return;/);
+});
+
+test('lobby stage: reduced motion drops the drift and unfold for a short fade', () => {
+  const css = read('styles', 'hud', 'lobbyEntrance.css');
+  const at = css.indexOf('@media (prefers-reduced-motion: reduce)');
+  assert.ok(at >= 0);
+  const block = css.slice(at);
+  assert.match(block, /\.lobby-stage\.is-raised \.lobby-stage-img[^{]*\{\s*animation:\s*none/);
+  assert.match(block, /\.lobby-stage-scene \{\s*animation:\s*lobbyReducedIn 150ms/);
+  assert.match(block, /#skirmish-dialog\.is-entering \{\s*animation:\s*lobbyReducedIn 150ms/);
+  assert.match(block, /#skirmish-dialog\.is-entering \.lobby-fx \{\s*display:\s*none/);
+  assert.match(block, /#skirmish-dialog:not\(\[open\]\) \{\s*transform:\s*none/);
+  // The panel hands its fill to the effect layer only when motion is allowed.
+  assert.match(
+    css,
+    /@media \(prefers-reduced-motion: no-preference\) \{\s*#skirmish-dialog\.is-entering \{\s*background:\s*transparent/
+  );
+  // Both endings clear the entrance classes.
+  assert.match(
+    read('src', 'ui', 'lobbyStage.ts'),
+    /LOBBY_ENTRANCE_END_ANIMATIONS = \['lobbyFxOut', 'lobbyReducedIn'\]/
+  );
+});
+
+test('lobby entrance: only transform, opacity and clip-path animate', () => {
+  const css = read('styles', 'hud', 'lobbyEntrance.css');
+  for (const m of css.matchAll(/@keyframes (\w+) \{([\s\S]*?)\n\}/g)) {
+    const props = [...m[2].matchAll(/^\s*([a-z-]+):/gm)].map((p) => p[1]);
+    for (const prop of props) {
+      assert.ok(['transform', 'opacity', 'clip-path'].includes(prop), `@keyframes ${m[1]} animates ${prop}`);
+    }
+  }
+});
+
+test('lobby stage: every open path covers the canvas before the splash or debrief can reveal it', () => {
+  const main = read('src', 'main.ts');
+  // Boot: raised under the splash before complete() starts its fade.
+  const raiseAt = main.indexOf('dialogs.lobbyStage.raise();');
+  const completeAt = main.indexOf(
+    'await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });'
+  );
+  assert.ok(raiseAt > 0 && completeAt > raiseAt, 'the stage is raised before the splash fades');
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  // Every other path goes through openSkirmish, which raises before showModal.
+  const openAt = dialogs.indexOf('\n  openSkirmish({');
+  assert.ok(openAt > 0);
+  const open = [dialogs.slice(openAt, dialogs.indexOf('\n  _syncCommandSurrenderUi(', openAt))];
+  const r = open[0].indexOf('stage?.raise();');
+  const s = open[0].indexOf('this.skirmishDialog.showModal();');
+  const p = open[0].indexOf('playLobbyEntrance(this.skirmishDialog, stage);');
+  assert.ok(r > 0 && s > r && p > s, 'raise, then showModal, then the entrance');
+  // CHANGE SETUP raises on the submit, before the queued close event opens the lobby.
+  assert.match(
+    dialogs,
+    /endgameDialog\.addEventListener\('submit'[\s\S]*?submitter\?\.value === 'setup'\) this\.lobbyStage\.raise\(\)/
+  );
+  // A close lowers the stage only if nothing reopened the lobby since.
+  assert.match(
+    dialogs,
+    /if \(!skirmishDialog\.open\) \{\s*endLobbyEntrance\(skirmishDialog\);\s*this\.lobbyStage\.lower\(\);/
+  );
+  // The stage replaces the blurred battlefield backdrop.
+  assert.match(
+    read('styles', 'hud', 'lobbyEntrance.css'),
+    /#skirmish-dialog::backdrop \{\s*background:\s*transparent;\s*backdrop-filter:\s*none;/
+  );
+  // The splash scene waits in black while booting; its fade-up starts with the splash fade.
+  assert.match(read('styles', 'hud', 'lobbyEntrance.css'), /body\.is-booting \.lobby-stage-scene \{\s*opacity:\s*0;/);
+});
+
+test('lobby stage: a match start lowers the stage even when the lobby never opened, so the battlefield draws', () => {
+  const classes = new Set();
+  const root = {
+    hidden: true,
+    classList: {
+      add: (...c) => c.forEach((x) => classes.add(x)),
+      remove: (...c) => c.forEach((x) => classes.delete(x)),
+      contains: (c) => classes.has(c),
+    },
+    setAttribute() {},
+    querySelector: () => null,
+    addEventListener() {},
+  };
+  const store = new Map();
+  const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
+  const stage = new LobbyStage(root, { storage });
+  assert.equal(stage.covering, false, 'hidden at first');
+  stage.raise();
+  assert.equal(stage.covering, true, 'raised under the splash');
+  assert.equal(root.hidden, false);
+  // Without the stylesheet's fade it goes at once; covering drops as soon as lowering starts.
+  stage.lower();
+  assert.equal(stage.covering, false);
+  assert.equal(root.hidden, true);
+  stage.lower();
+  assert.equal(root.hidden, true, 'lowering twice is harmless');
+
+  // Every match start calls closeAll, which lowers the stage unless the lobby is still open.
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  const closeAll = dialogs.slice(dialogs.indexOf('\n  closeAll(): void {'));
+  assert.match(closeAll, /if \(!this\.skirmishDialog\?\.open\) this\.lobbyStage\?\.lower\(\);/);
+  // The frame loop skips the 3D pass only while the stage covers the canvas.
+  assert.match(read('src', 'main.ts'), /if \(!dialogs\?\.lobbyStage\?\.covering\) \{\s*renderer\?\.render\(/);
 });

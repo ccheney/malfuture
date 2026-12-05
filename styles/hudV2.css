@@ -712,11 +712,6 @@
   max-width: 340px;
 }
 
-/* Toasts start below the closed diplomacy toggle when the drawer is shown. */
-#app:has(> .hudv2-diplomacy-drawer:not([hidden])) .hudv2-toast-stack {
-  top: 104px;
-}
-
 .hudv2-diplomacy-drawer[hidden] {
   display: none;
 }
@@ -976,20 +971,21 @@
 }
 
 /* =========================================================
-   7. Animated Comic Toast Stack (#hudv2-toast-stack, 7 Tones)
+   7. Alert Stack Chips (#hudv2-toast-stack inside #alert-stack, 7 Tones)
    ========================================================= */
+/* In the flow of #alert-stack (styles/hud/inspector.css): new chips append at the bottom and
+   push older ones up. */
 .hudv2-toast-stack {
-  position: fixed;
-  top: 68px;
-  right: 354px;
-  z-index: 25;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
-  width: 292px;
-  max-width: calc(100vw - 380px);
+  width: 100%;
   pointer-events: none;
+}
+
+.hudv2-toast-stack:empty {
+  display: none;
 }
 
 .hudv2-toast {
@@ -1061,13 +1057,40 @@
   --ln: #e6c4ff;
 }
 
+.hudv2-toast-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .hudv2-toast-title {
+  flex: 1;
+  min-width: 0;
   font-family: var(--font-display);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ln);
+  overflow-wrap: anywhere;
+}
+
+/* Merged alerts in one place: ×N beside the title. */
+.hudv2-toast-count {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ln);
+}
+
+.hudv2-toast-key {
+  flex: none;
+}
+
+.hudv2-toast-count[hidden],
+.hudv2-toast-key[hidden] {
+  display: none;
 }
 
 .hudv2-toast-detail {
@@ -1080,7 +1103,7 @@
 @keyframes hudv2ToastIn {
   from {
     opacity: 0;
-    transform: translateY(-10px) scale(0.96);
+    transform: translateY(10px) scale(0.96);
   }
   to {
     opacity: 1;

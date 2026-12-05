@@ -804,8 +804,11 @@ export const netCommandsMethods = {
         return Boolean(this.strategy?.triggerLockdown?.(team, bId));
       }
 
+      // Diplomacy and bounties are for human players only: StrategySystem rejects any command where
+      // the sender or the target is an AI team, or the match turned the diplomacy rule off. A command
+      // payload cannot skip the stance cooldown.
       case 'setDiplomacy': {
-        return Boolean(this.strategy?.setDiplomacy?.(team, p.targetTeam, p.stance, p));
+        return Boolean(this.strategy?.setDiplomacy?.(team, p.targetTeam, p.stance));
       }
 
       case 'postBounty': {

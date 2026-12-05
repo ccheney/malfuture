@@ -563,7 +563,7 @@
   font-size: 9.5px;
 }
 
-/* Unified Mode Banner, Pause Banner & Low-Power Banner (#136) */
+/* Unified Mode Banner, Pause Banner & Low-Power Banner (#136); LOW POWER sits at the base of #alert-stack */
 .mode-banner,
 .pause-banner,
 .low-power-banner {

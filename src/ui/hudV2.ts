@@ -7,14 +7,15 @@
  *  4. Clickable Squad Tabs ([1]..[5]) with live unit counts
  *  5. 3P-6P Live Diplomacy & Public Bounty Drawer
  *  6. Strategy Inspector Extras (SLEEPER: SPRING, COMPOUND LOCKDOWN, ADVANCE WONDER, SABOTAGE)
- *  7. Animated Comic Toast Stack (pushToast)
+ *  7. The one alert stack (pushToast): notices and alerts merge by family and place (alertStack.ts)
  */
 import type { HudCallbacks, SimulationLike } from '../game/types.js';
 import type { InspectorAction, InspectorBadge, InspectorExtras } from './expansionHud.js';
+import { AlertStackModel, splitJumpSuffix, type AlertToastOptions } from './alertStack.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { PALETTE, getActiveColorblindMode, getTeamColor } from '../assets/palette.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
-import { DIRECTIVES } from '../game/strategySystem.js';
+import { DIRECTIVES, isDiplomacyAvailable } from '../game/strategySystem.js';
 import { BUILDINGS, getDefName, getDefShort, getDirectiveText } from '../game/config.js';
 import {
   attachFallbackTooltip,
@@ -62,6 +63,19 @@ export interface ToastEntry {
   tone: string;
   createdAt: number;
 }
+
+interface ToastCardRefs {
+  card: HTMLElement;
+  titleEl: HTMLElement;
+  countEl: HTMLElement;
+  keyEl: HTMLElement;
+  drainEl: HTMLElement;
+  timer: ReturnType<typeof setTimeout> | null;
+  leaving: boolean;
+}
+
+/** Wall-clock milliseconds for chip lifetimes (UI only, never the sim). */
+const toastNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 export interface SectorIntroInfo {
   sectorName?: string;
@@ -812,6 +826,9 @@ export class HudV2 {
   private _toasts: ToastEntry[];
   private _toastSeq: number;
   private _toastTimers: Set<ReturnType<typeof setTimeout>>;
+  /** Merge rules for the alert stack; the DOM below mirrors its chips. */
+  readonly alertModel = new AlertStackModel();
+  private _toastCards = new Map<number, ToastCardRefs>();
   marketBarEl: HTMLElement | null;
   vtxRateEl: HTMLElement | null;
   /** Last VTX income estimate per minute, read by the ribbon. */
@@ -1055,7 +1072,7 @@ export class HudV2 {
 
     // The drawer lives in #app, outside the ribbon: the ribbon plate's clip-path would hide it (#144).
     this._ensureDiplomacyDrawer(opts.diplomacyContainer || appHost);
-    this._ensureToastStack(opts.toastContainer || appHost);
+    this._ensureToastStack(opts.toastContainer || appHost, Boolean(opts.toastContainer));
 
     this._syncLensButtons();
     return this;
@@ -1580,11 +1597,13 @@ export class HudV2 {
     }
   }
 
-  _ensureToastStack(host: HTMLElement | null): void {
+  _ensureToastStack(host: HTMLElement | null, explicitHost = false): void {
     if (!this.toastStackEl) {
       const existing = document.getElementById('hudv2-toast-stack');
       if (existing) {
+        // The page places the stack inside #alert-stack (bottom-left); leave it there.
         this.toastStackEl = existing;
+        if (!explicitHost) return;
       } else {
         const el = document.createElement('div');
         el.id = 'hudv2-toast-stack';
@@ -1595,80 +1614,177 @@ export class HudV2 {
       }
     }
 
-    if (host && this.toastStackEl.parentElement !== host) {
+    if (host && this.toastStackEl.parentElement !== host && (explicitHost || !this.toastStackEl.isConnected)) {
       host.appendChild(this.toastStackEl);
     }
   }
 
   /**
-   * Pushes an animated comic-framed toast notification onto the toast stack.
+   * Pushes a notice onto the one alert stack. A notice of the same family near a live chip (or,
+   * with no place, the same text) refreshes that chip and counts it (×N) instead of adding one.
    * Safe to call in headless Node environments as well as browser DOM.
    */
-  pushToast(title: string, detail = '', tone = 'info', durationMs = 4200): number {
+  pushToast(title: string, detail = '', tone = 'info', durationMs = 4200, opts: AlertToastOptions = {}): number {
     const cleanTitle = String(title || 'ALERT').trim();
     const cleanDetail = String(detail || '').trim();
     const cleanTone = ['info', 'success', 'warning', 'amber', 'danger', 'alert', 'orchid', 'doctrine'].includes(tone)
       ? tone
       : 'info';
     const ttl = clamp(Number(durationMs) || 4200, 800, 15000);
-    const id = ++this._toastSeq;
-    const entry = { id, title: cleanTitle, detail: cleanDetail, tone: cleanTone, createdAt: Date.now() };
+    const { text, jump } = splitJumpSuffix(cleanTitle);
+    const now = toastNow();
+    const res = this.alertModel.push(
+      {
+        title: text,
+        detail: cleanDetail,
+        tone: cleanTone,
+        ttlMs: ttl,
+        family: opts.family ?? null,
+        x: opts.x,
+        z: opts.z,
+        severity: opts.severity ?? 0,
+        jump,
+      },
+      now
+    );
+    const chip = res.chip;
+    this._toastSeq = Math.max(this._toastSeq, chip.id);
 
-    this._toasts.push(entry);
-    if (this._toasts.length > 8) this._toasts.shift();
+    if (!res.merged) {
+      this._toasts.push({ id: chip.id, title: text, detail: cleanDetail, tone: cleanTone, createdAt: Date.now() });
+      if (this._toasts.length > 8) this._toasts.shift();
+    }
+    for (const gone of res.evicted) this._dismissToast(gone.id, true);
 
     if (typeof document === 'undefined' || !this.toastStackEl) {
-      return id;
+      return chip.id;
     }
 
-    while (this.toastStackEl.children.length >= 4) {
-      this.toastStackEl.firstElementChild?.remove();
+    let refs = this._toastCards.get(chip.id);
+    if (!refs) {
+      const card = document.createElement('div');
+      card.dataset.toastId = String(chip.id);
+      card.setAttribute('role', 'status');
+
+      const head = document.createElement('div');
+      head.className = 'hudv2-toast-head';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'hudv2-toast-title';
+      const countEl = document.createElement('span');
+      countEl.className = 'nm hudv2-toast-count';
+      const keyEl = document.createElement('span');
+      keyEl.className = 'k hudv2-toast-key';
+      keyEl.textContent = 'B';
+      head.append(titleEl, countEl, keyEl);
+      card.appendChild(head);
+
+      if (cleanDetail) {
+        const detailEl = document.createElement('div');
+        detailEl.className = 'hudv2-toast-detail';
+        detailEl.textContent = cleanDetail;
+        card.appendChild(detailEl);
+      }
+
+      const drainEl = document.createElement('i');
+      drainEl.className = 'hudv2-toast-drain';
+      drainEl.setAttribute('aria-hidden', 'true');
+      card.appendChild(drainEl);
+
+      refs = { card, titleEl, countEl, keyEl, drainEl, timer: null, leaving: false };
+      this._toastCards.set(chip.id, refs);
+      const id = chip.id;
+      card.addEventListener('click', () => {
+        // A placed chip jumps to its own place and stays while its alert lasts; others dismiss.
+        const c = this.alertModel.chips.find((x) => x.id === id);
+        if (c && c.x != null && c.z != null && this.cb.onJumpToAlertAt) {
+          this.cb.onJumpToAlertAt(c.x, c.z);
+          return;
+        }
+        this._dismissToast(id);
+      });
+      this.toastStackEl.appendChild(card);
+    } else {
+      this._restartToastDrain(refs);
     }
 
-    const card = document.createElement('div');
-    card.className = `pl hudv2-toast tone-${cleanTone}`;
-    card.dataset.toastId = String(id);
-    card.setAttribute('role', 'status');
+    refs.card.className = `pl hudv2-toast tone-${chip.tone}`;
+    refs.titleEl.textContent = chip.title;
+    refs.countEl.textContent = chip.count > 1 ? `×${chip.count}` : '';
+    refs.countEl.hidden = chip.count <= 1;
+    refs.keyEl.hidden = !chip.jump;
+    this._scheduleToastExpiry(chip.id, chip.expiresAt - now);
+    return chip.id;
+  }
 
-    const titleEl = document.createElement('div');
-    titleEl.className = 'hudv2-toast-title';
-    titleEl.textContent = cleanTitle;
-    card.appendChild(titleEl);
+  /** Keeps a live chip of `family` near (x, z) on screen while its fight goes on (no new chip). */
+  touchAlert(family: string, x: number, z: number): void {
+    const now = toastNow();
+    const chip = this.alertModel.touch(family, x, z, now);
+    const refs = chip ? this._toastCards.get(chip.id) : undefined;
+    if (!chip || !refs) return;
+    this._restartToastDrain(refs);
+    this._scheduleToastExpiry(chip.id, chip.expiresAt - now);
+  }
 
-    if (cleanDetail) {
-      const detailEl = document.createElement('div');
-      detailEl.className = 'hudv2-toast-detail';
-      detailEl.textContent = cleanDetail;
-      card.appendChild(detailEl);
+  /** A fresh drain element replays its animation from full. */
+  _restartToastDrain(refs: ToastCardRefs): void {
+    const drainEl = refs.drainEl.cloneNode(false) as HTMLElement;
+    refs.drainEl.replaceWith(drainEl);
+    refs.drainEl = drainEl;
+  }
+
+  /** Removes every chip of one family, e.g. the low-power reminder once the LOW POWER banner shows. */
+  dismissAlertFamily(family: string): void {
+    for (const c of this.alertModel.chips.slice()) {
+      if (c.family === family) this._dismissToast(c.id);
     }
+  }
 
-    const drainEl = document.createElement('i');
-    drainEl.className = 'hudv2-toast-drain';
-    drainEl.setAttribute('aria-hidden', 'true');
-    drainEl.style.animationDuration = `${ttl}ms`;
-    card.appendChild(drainEl);
+  /** Chips on screen and the time since the last notice, for the fallback alert button. */
+  getAlertStackActivity(): { live: number; msSinceLastNotice: number } {
+    const now = toastNow();
+    return { live: this.alertModel.live(now).length, msSinceLastNotice: now - this.alertModel.lastNoticeAt };
+  }
 
-    let dismissed = false;
-    const dismiss = () => {
-      if (dismissed) return;
-      dismissed = true;
-      card.classList.add('is-leaving');
-      const rmTimer = setTimeout(() => {
-        this._toastTimers.delete(rmTimer);
-        card.remove();
-      }, 220);
-      this._toastTimers.add(rmTimer);
-    };
+  _scheduleToastExpiry(id: number, delayMs: number): void {
+    const refs = this._toastCards.get(id);
+    if (!refs) return;
+    if (refs.timer) {
+      clearTimeout(refs.timer);
+      this._toastTimers.delete(refs.timer);
+    }
+    const remaining = Math.max(0, delayMs);
+    refs.drainEl.style.animationDuration = `${Math.round(remaining)}ms`;
+    const timer = setTimeout(() => {
+      this._toastTimers.delete(timer);
+      refs.timer = null;
+      this._dismissToast(id);
+    }, remaining);
+    refs.timer = timer;
+    this._toastTimers.add(timer);
+  }
 
-    card.addEventListener('click', dismiss);
-    const lifeTimer = setTimeout(() => {
-      this._toastTimers.delete(lifeTimer);
-      dismiss();
-    }, ttl);
-    this._toastTimers.add(lifeTimer);
-
-    this.toastStackEl.appendChild(card);
-    return id;
+  _dismissToast(id: number, immediate = false): void {
+    this.alertModel.remove(id);
+    const refs = this._toastCards.get(id);
+    if (!refs || refs.leaving) return;
+    refs.leaving = true;
+    this._toastCards.delete(id);
+    if (refs.timer) {
+      clearTimeout(refs.timer);
+      this._toastTimers.delete(refs.timer);
+      refs.timer = null;
+    }
+    if (immediate) {
+      refs.card.remove();
+      return;
+    }
+    refs.card.classList.add('is-leaving');
+    const rmTimer = setTimeout(() => {
+      this._toastTimers.delete(rmTimer);
+      refs.card.remove();
+    }, 220);
+    this._toastTimers.add(rmTimer);
   }
 
   getToasts(): ToastEntry[] {
@@ -2104,12 +2220,15 @@ export class HudV2 {
     if (!this.diplomacyEl) return;
 
     const teams: AnyRecord[] = Array.isArray(sim.teams) ? sim.teams : [];
-    const others = teams.filter((t, idx) => t && (t.id ?? idx) !== playerTeam);
-    const hideDrawer = teams.length < 3 || others.length === 0;
+    // Diplomacy is between human players only: the panel and its top-bar button exist only when the
+    // match rule is on, there are 3+ teams and at least two of them are human, and it lists only the
+    // other humans. AI stances stay as the lobby set them.
+    const others = teams.filter((t, idx) => t && t.isHuman && (t.id ?? idx) !== playerTeam);
+    const hideDrawer = !team?.isHuman || !isDiplomacyAvailable(sim) || others.length === 0;
     this._setHidden('diploDrawerHide', this.diplomacyEl, hideDrawer);
     if (hideDrawer) return;
 
-    const totalPlayers = teams.length;
+    const totalPlayers = others.length + 1;
     this._setText('diploCount', this.diploCountEl, `${totalPlayers}P`);
     this._setText('diploBodyCount', this.diploBodyCountEl, `${totalPlayers}P`);
     const selfFac = String(team.faction || 'COMMAND').toUpperCase();
@@ -2195,9 +2314,12 @@ export class HudV2 {
       const defeated = Boolean(other.defeated || other.surrendered);
       this._setClass(`diploRowCls_${targetId}`, refs.row, `hudv2-diplo-row${defeated ? ' is-defeated' : ''}`);
 
+      // The stance map is keyed by team pair ("0:3"), so read it through getDiplomacy: a truce must
+      // show as TRUCE, not fall through to the ally/enemy fallback below and show as ALLY.
+      const pairKey = playerTeam < targetId ? `${playerTeam}:${targetId}` : `${targetId}:${playerTeam}`;
       const rawStance =
-        summary?.diplomacy?.[targetId] ??
-        strat?.getDiplomacyStance?.(playerTeam, targetId) ??
+        strat?.getDiplomacy?.(playerTeam, targetId) ??
+        summary?.diplomacy?.[pairKey]?.stance ??
         (typeof sim.isEnemyTeam === 'function'
           ? sim.isEnemyTeam(playerTeam, targetId)
             ? 'war'
@@ -2433,6 +2555,7 @@ export class HudV2 {
       clearTimeout(timer);
     }
     this._toastTimers.clear();
+    this._toastCards.clear();
     for (const cleanup of this._directiveTooltipCleanups) cleanup();
     this._directiveTooltipCleanups = [];
     for (const cleanup of this._doctrineTooltipCleanups) cleanup();

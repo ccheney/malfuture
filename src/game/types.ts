@@ -772,6 +772,8 @@ export interface MatchMutators {
   bridges: boolean;
   sacredVictory: boolean;
   sceneRules: boolean;
+  /** Stance changes and bounties between human players (3+ teams, 2+ humans). Never involves AI teams. */
+  diplomacy: boolean;
 }
 
 export interface SimulationLike {
@@ -1009,6 +1011,8 @@ export interface HudCallbacks {
   onSendChat?: (text: string, scope: string) => void;
   onJumpHome?: () => void;
   onJumpToAlert?: () => void;
+  /** A placed chip in the alert stack jumps to its own place (B still jumps to the latest alert). */
+  onJumpToAlertAt?: (x: number, z: number) => void;
   onJumpToHarvester?: () => void;
   onSelectAllArmy?: () => void;
   onOpenTechTree?: () => void;

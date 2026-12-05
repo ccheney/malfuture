@@ -22,6 +22,13 @@ import { BUILDINGS, UNITS, getDefName } from './config.js';
 import { pickMapObjectAtScreen } from './mapObjects.js';
 import type { BuildingDef, BuildingState, SimulationLike, UnitDef, UnitState } from './types.js';
 
+/**
+ * HUD controls a pointer-locked left click is forwarded to. Anything clickable on the HUD must match it,
+ * most simply by being a real control or carrying role="button" and tabindex.
+ */
+export const LOCKED_CLICK_FORWARD_SELECTOR =
+  'button, a, input, select, label, [role="button"], [tabindex], .build-card, .group-hdr, .hudv2-card, .hudv2-toast, .minimap-wrap';
+
 export type CursorMode = 'normal' | 'attack' | 'attackMove' | 'patrol' | 'place' | 'harvest' | string;
 
 const ATTACK_PROP_CURSOR =
@@ -541,6 +548,24 @@ function isTextInputElement(el: unknown): boolean {
   return false;
 }
 
+/** Moves a range input to the value under `clientX` and fires `input` and `change`, as a real press would. */
+export function setRangeFromClientX(el: HTMLInputElement, clientX: number): void {
+  const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+  if (!rect || !(rect.width > 0)) return;
+  const min = Number(el.min) || 0;
+  const max = el.max === '' || el.max == null ? 100 : Number(el.max);
+  const step = Number(el.step) > 0 ? Number(el.step) : 1;
+  const u = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  const raw = min + u * (max - min);
+  const next = Math.max(min, Math.min(max, min + Math.round((raw - min) / step) * step));
+  if (String(next) === el.value) return;
+  el.value = String(next);
+  if (typeof Event === 'function' && typeof el.dispatchEvent === 'function') {
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+
 function isWorkerUnit(u: InputUnitLike | null | undefined): boolean {
   if (!u) return false;
   const def = (UNITS as Record<string, UnitDef>)[u.type];
@@ -604,6 +629,7 @@ export class InputController {
   _lockedHoverChain: HTMLElement[] = [];
   _lockedMinimapEl: HTMLElement | null = null;
   _lockedMinimapDragging = false;
+  _lockAfterHudClickPending = false;
   _lastCursorMode: CursorMode = 'normal';
   _lastCursorModeAt = 0;
   _lastPlacementActive = false;
@@ -1146,6 +1172,26 @@ export class InputController {
     }
   }
 
+  /** Requests pointer lock after the current HUD press ends and its click has been dispatched. */
+  _lockAfterHudClick(): void {
+    if (this._lockAfterHudClickPending || typeof window === 'undefined') return;
+    this._lockAfterHudClickPending = true;
+    const signal = this._abortController?.signal;
+    const done = () => {
+      window.removeEventListener('pointerup', done, true);
+      window.removeEventListener('pointercancel', done, true);
+      // pointerup runs before the click; a zero timeout runs after it. The press still counts as user
+      // activation, so the lock request is allowed.
+      setTimeout(() => {
+        this._lockAfterHudClickPending = false;
+        if (signal?.aborted) return;
+        void this.requestConfinedPointer();
+      }, 0);
+    };
+    window.addEventListener('pointerup', done, true);
+    window.addEventListener('pointercancel', done, true);
+  }
+
   releasePointerLock() {
     const lockEl = typeof document !== 'undefined' ? document.pointerLockElement : null;
     if (lockEl === this.canvas && typeof document.exitPointerLock === 'function') {
@@ -1362,10 +1408,13 @@ export class InputController {
               return;
             }
             if (e.button === 0) {
-              const interactive = domTarget.closest?.(
-                'button, a, input, select, label, [role="button"], [tabindex], .build-card, .group-hdr, .hudv2-card, .hudv2-toast, .minimap-wrap'
-              ) as HTMLElement | null;
+              const interactive = domTarget.closest?.(LOCKED_CLICK_FORWARD_SELECTOR) as HTMLElement | null;
               if (interactive) {
+                if (interactive.tagName === 'INPUT' && (interactive as HTMLInputElement).type === 'range') {
+                  // A synthetic click does not move a slider: set it from the virtual cursor instead.
+                  setRangeFromClientX(interactive as HTMLInputElement, vx);
+                  return;
+                }
                 if (isTextInputElement(interactive) || interactive.tagName === 'SELECT') {
                   this.releaseLocks();
                   interactive.focus?.();
@@ -1691,6 +1740,12 @@ export class InputController {
           const t = e.target as HTMLElement | null;
           if (t && (isTextInputElement(t) || t.tagName === 'SELECT')) return;
           void this.acquireKeyboardLock();
+          if (t && t !== (this.canvas as unknown as HTMLElement)) {
+            // Locking now would send this press's pointerup to the canvas, and the browser would drop
+            // the click on the HUD control under the cursor. Lock once the click has landed.
+            this._lockAfterHudClick();
+            return;
+          }
           void this.requestConfinedPointer();
         },
         captureOpts

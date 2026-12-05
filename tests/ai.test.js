@@ -390,7 +390,7 @@ test('Wave 3 Layer 3 AIUtilityBrain: 5 personalities, deterministic selectPerson
   assert.ok(goal && goal.topGoal && goal.scores, 'evaluate must return goal state and utility scores');
   assert.ok(goal.targetWaveSize >= 5, `Non-trickle targetWaveSize must be >= 5 (got ${goal.targetWaveSize})`);
 
-  // executeStrategicDecisions selects canonical Doctrine, Directive, Black Market / Bounty cleanly
+  // executeStrategicDecisions selects canonical Doctrine, Directive and Black Market cleanly (never diplomacy or bounties)
   sim.time = 150;
   brain.executeStrategicDecisions(sim, snap, goal);
   const chosenDoctrine = sim.strategy?.doctrines?.[1];

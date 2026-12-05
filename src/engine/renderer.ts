@@ -1485,6 +1485,7 @@ export class ComicRenderer {
     this._updateMapDataTextures(sim);
     this._updateGroundLayers?.(sim);
     this._gatherCrystalInstances(sim, time);
+    this._stepSearchlights(sim, camera, uiState?.paused ? 0 : dt, alpha);
     this._gatherPointLights(sim, camera);
     const maxPointLights = this.perfRelief?.maxPointLights ?? null;
     if (maxPointLights !== null && this._pointLightCount > maxPointLights) {

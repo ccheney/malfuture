@@ -1910,6 +1910,155 @@ test('Fullscreen RTS mode keeps pointer lock across HUD hover/clicks, routes Shi
   }
 });
 
+test('Fullscreen RTS mode locks the pointer only after a pre-lock HUD click lands, and forwards locked slider clicks', async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevEvent = globalThis.Event;
+  const prevMouseEvent = globalThis.MouseEvent;
+  const prevPointerEvent = globalThis.PointerEvent;
+
+  class MockEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      Object.assign(this, init);
+    }
+  }
+  globalThis.Event = MockEvent;
+  globalThis.MouseEvent = MockEvent;
+  globalThis.PointerEvent = MockEvent;
+
+  const mockWindow = createEventTargetMock();
+  const mockDocEl = createEventTargetMock();
+  let pointerLockEl = null;
+  let hoverTarget = null;
+  const mockDocument = createEventTargetMock({
+    documentElement: mockDocEl,
+    body: { tagName: 'BODY' },
+    get fullscreenElement() {
+      return mockDocEl;
+    },
+    get pointerLockElement() {
+      return pointerLockEl;
+    },
+    hidden: false,
+    elementFromPoint() {
+      return hoverTarget;
+    },
+    exitPointerLock() {
+      pointerLockEl = null;
+      mockDocument.dispatchEvent({ type: 'pointerlockchange' });
+    },
+  });
+  globalThis.window = mockWindow;
+  globalThis.document = mockDocument;
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      keyboard: { async lock() {}, unlock() {} },
+      permissions: {
+        async query() {
+          return { state: 'granted' };
+        },
+      },
+    },
+  });
+
+  let lockRequests = 0;
+  const canvas = createEventTargetMock({
+    clientWidth: 1280,
+    clientHeight: 720,
+    style: { cursor: '' },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+    requestPointerLock() {
+      lockRequests++;
+      pointerLockEl = canvas;
+      mockDocument.dispatchEvent({ type: 'pointerlockchange' });
+      return Promise.resolve();
+    },
+  });
+  hoverTarget = canvas;
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 818 });
+  const controller = new InputController(canvas, {
+    camera: { targetX: 50, targetZ: 50, goalTargetX: 50, goalTargetZ: 50, yaw: 0.78, height: 32 },
+    getSim: () => sim,
+    uiState: {
+      selectedIds: [],
+      selectedMapObject: null,
+      mode: 'normal',
+      placement: { active: false, type: null },
+      marquee: { active: false, x0: 0, y0: 0, x1: 0, y1: 0 },
+      orderMarkers: [],
+    },
+    nativeRtsControls: true,
+    edgeScrollEnabled: true,
+    isModalOpen: () => false,
+    isInputLocked: () => false,
+  });
+  const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  try {
+    mockWindow.dispatchEvent({ type: 'pointermove', clientX: 600, clientY: 360 });
+    assert.equal(controller.isPointerLocked(), false);
+
+    // A press on a HUD tab before the lock: locking at pointerdown would move the pointerup to the
+    // canvas and the browser would drop the tab's click.
+    const tab = createDomElementMock('button', { id: 'obs-tab' });
+    mockWindow.dispatchEvent({ type: 'pointerdown', button: 0, target: tab });
+    await nextTask();
+    assert.equal(lockRequests, 0, 'no pointer lock while the HUD press is still down');
+    mockWindow.dispatchEvent({ type: 'pointerdown', button: 0, target: tab });
+    mockWindow.dispatchEvent({ type: 'pointerup', button: 0, target: tab });
+    assert.equal(lockRequests, 0, 'the lock waits until the click has been dispatched');
+    await nextTask();
+    assert.equal(lockRequests, 1, 'the lock is requested once, after the click');
+    assert.equal(controller.isPointerLocked(), true);
+
+    // A press on the canvas itself still locks straight away.
+    controller.releasePointerLock();
+    mockWindow.dispatchEvent({ type: 'pointerdown', button: 0, target: canvas });
+    await nextTask();
+    assert.equal(lockRequests, 2);
+
+    // Locked click on the replay range slider moves it to the virtual cursor and fires input/change.
+    const slider = createDomElementMock('input', {
+      id: 'obs-slider',
+      rect: { left: 0, top: 600, right: 1280, bottom: 620, width: 1280, height: 20 },
+    });
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '1000';
+    slider.step = '';
+    slider.value = '0';
+    slider.closest = (sel) => (sel.includes('input') ? slider : null);
+    const sliderEvents = [];
+    for (const type of ['input', 'change', 'click']) slider.addEventListener(type, () => sliderEvents.push(type));
+    hoverTarget = slider;
+    controller.pointerClientX = 960;
+    controller.pointerClientY = 610;
+    canvas.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 0, clientY: 0, preventDefault() {} });
+    assert.equal(slider.value, '750');
+    assert.deepEqual(sliderEvents, ['input', 'change']);
+    assert.equal(controller.isPointerLocked(), true, 'scrubbing keeps the pointer lock');
+
+    controller.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    for (const [key, prev] of [
+      ['Event', prevEvent],
+      ['MouseEvent', prevMouseEvent],
+      ['PointerEvent', prevPointerEvent],
+    ]) {
+      if (prev === undefined) delete globalThis[key];
+      else globalThis[key] = prev;
+    }
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    else delete globalThis.navigator;
+  }
+});
+
 test('InputController normalizes HiDPI locked movementX/Y via self-calibration and clamps OS lock spikes', async () => {
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
@@ -2974,4 +3123,28 @@ test('Issue #123: the mobile spectate bypass covers spectating only; every way i
   assert.match(mainSrc, /mobileGateNotice\.textContent = bypass\.notice/);
   const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
   assert.match(html, /id="mobile-gate-notice"[^>]*hidden/);
+});
+
+test('og:video tags point at a small silent mp4 share clip', () => {
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  const meta = (prop) => {
+    const m = html.match(new RegExp(`<meta property="${prop.replace(/[:.]/g, '\\$&')}" content="([^"]*)">`));
+    return m ? m[1] : null;
+  };
+  const videoUrl = 'https://malfuture.com/assets/og-video.mp4';
+  assert.equal(meta('og:type'), 'video.other');
+  assert.equal(meta('og:video'), videoUrl);
+  assert.equal(meta('og:video:secure_url'), videoUrl);
+  assert.equal(meta('og:video:type'), 'video/mp4');
+  assert.equal(meta('og:video:width'), '1280');
+  assert.equal(meta('og:video:height'), '720');
+  // The preview frame and X's large image card stay.
+  assert.equal(meta('og:image'), 'https://malfuture.com/assets/og-image.png');
+  assert.match(html, /<meta name="twitter:card" content="summary_large_image">/);
+
+  const file = path.resolve('assets/og-video.mp4');
+  assert.ok(fs.existsSync(file), 'assets/og-video.mp4 is missing');
+  const bytes = fs.readFileSync(file);
+  assert.equal(bytes.subarray(4, 8).toString('latin1'), 'ftyp');
+  assert.ok(bytes.length < 5 * 1024 * 1024, `og-video.mp4 is ${bytes.length} bytes, over 5 MB`);
 });

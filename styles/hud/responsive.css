@@ -2,8 +2,13 @@
    Responsive Adjustments (1280x720, 1440x900, 1920x1080, 2560x1440, #145)
    ========================================================= */
 @media (max-width: 1420px) {
-  /* Narrower only: the card keeps its 222 px height at every width. */
+  /* Narrower only: the card has no fixed height at any width. */
   .inspector-card {
+    width: 420px;
+  }
+
+  /* The map-object card too, so it ends left of the tactical dock (x = 444). */
+  .inspector-card.is-map-object {
     width: 420px;
   }
 
@@ -16,10 +21,6 @@
     left: 50%;
     transform: translateX(-50%);
     width: min(316px, calc(100vw - 680px));
-  }
-
-  .hudv2-toast-stack {
-    width: min(292px, calc(100vw - 700px));
   }
 
   /* 1280x720: room for the resource modules and the whole dock row. */
@@ -42,9 +43,15 @@
 }
 
 @media (max-height: 850px) {
+  /* Ends above the inspector card, whose height the HUD writes to --inspector-card-h. */
   .hud-intel-column {
-    max-height: calc(100vh - 332px);
+    max-height: calc(100vh - 110px - var(--inspector-card-h, 222px));
     overflow-y: auto;
+  }
+
+  /* Three alert chips at most, so a tall inspector card and the stack stay under the top bar. */
+  .hudv2-toast-stack > .hudv2-toast:nth-last-child(n + 4) {
+    display: none;
   }
 
   .build-tabs {
