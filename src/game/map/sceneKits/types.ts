@@ -146,4 +146,10 @@ export interface SceneKit {
    * `SCENE_RELAXED_MAX_COUNT_FACTOR` times this and stand in any outskirts zone.
    */
   maxCount?: number;
+  /**
+   * A kit only the start-view pass draws (#81): it fills a spawn's opening frame where none of the
+   * theme's own kits fits. It is in no theme draw and no shared tail, and it is left out of the map's
+   * count of scenic kits.
+   */
+  startViewOnly?: boolean;
 }

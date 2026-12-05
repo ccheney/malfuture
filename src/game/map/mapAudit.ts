@@ -1815,7 +1815,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   const scenicSites = sceneSites.filter((s) => !s.rule && !s.hazardKind);
   const scenicScenesCount = scenicSites.length;
   const ruleScenesCount = sceneSites.length - scenicScenesCount;
-  const scenicKitsCount = new Set(scenicSites.map((s) => s.kitId)).size;
+  // The small start-view kit (#81) fills opening frames and is left out of the count of kinds.
+  const scenicKitsCount = new Set(
+    scenicSites.filter((s) => !getSceneKitById(s.kitId)?.startViewOnly).map((s) => s.kitId)
+  ).size;
   const objectiveKitsCount = new Set(sceneSites.filter((s) => s.rule).map((s) => s.kitId)).size;
   const scenesByState: Record<string, number> = {};
   for (const site of sceneSites) scenesByState[site.state] = (scenesByState[site.state] || 0) + 1;

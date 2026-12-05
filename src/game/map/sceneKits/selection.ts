@@ -31,7 +31,7 @@ export const SCENIC_SITES_PER_MAP_MAX = 60;
  * raising any kit's cap.
  */
 export const SHARED_SMALL_KIT_IDS: readonly string[] = [...TIER1_VIGNETTE_KITS, ...TIER2_SCATTER_KITS]
-  .filter((k) => !k.rule && k.anchorBind === undefined)
+  .filter((k) => !k.rule && k.anchorBind === undefined && !k.startViewOnly)
   .map((k) => k.id);
 
 /** Minimal seeded stream: `next()` in [0, 1). */
@@ -90,7 +90,8 @@ export function selectSceneKits(
   hasAnchor: (kit: SceneKit) => boolean
 ): SceneKitSelection {
   const objective = kits.filter((k) => Boolean(k.rule));
-  const scenic = kits.filter((k) => !k.rule);
+  // A start-view-only kit (#81) is drawn by the start-view pass alone.
+  const scenic = kits.filter((k) => !k.rule && !k.startViewOnly);
   const inTheme = theme && theme.kits.length > 0 ? new Set<string>([...theme.kits, theme.hero]) : null;
   const heroId = inTheme ? theme?.hero : undefined;
   const anchored = scenic.filter((k) => k.anchorBind !== undefined && hasAnchor(k));

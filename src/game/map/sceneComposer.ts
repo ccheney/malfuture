@@ -429,8 +429,13 @@ interface PlanContext {
   districtRadii: Map<number, number>;
   /** Share of each kit's own spacing enforced between its sites: 1, or lower on the last fill pass. */
   spacingScale: number;
-  /** Last fill pass on small maps: kits may stand in any outskirts zone, up to `SCENE_RELAXED_MAX_COUNT_FACTOR` times their `maxCount`. */
+  /** Kits may stand in any outskirts zone, not only their own (start view, tail and last fill passes). */
   relaxed: boolean;
+  /**
+   * Factor on each kit's `maxCount`: 1, or `SCENE_RELAXED_MAX_COUNT_FACTOR` on the last fill pass of a
+   * small map only. A kit with `maxCount` 1 never places a second site.
+   */
+  capFactor: number;
   /** Scene sites already on the map before this plan (tests compose onto generated maps). */
   existing: readonly SceneSite[];
   /** Existing and committed sites by 8-tile cell (`siteCellKey`), for the clearance check. */
@@ -579,6 +584,7 @@ function buildPlanContext(map: GameMapLike, fields: MapFields): PlanContext {
     districtRadii: districtRadiusByPlaceId(map.worldGraph, map.urbanDistricts || []),
     spacingScale: 1,
     relaxed: false,
+    capFactor: 1,
     existing: map.sceneSites || [],
     siteCells: new Map(),
     sitesByKit: new Map(),
@@ -1817,21 +1823,58 @@ function rankCandidates(ctx: PlanContext, kit: SceneKit, base: readonly Candidat
   return scored.map((s) => s.c);
 }
 
-/** Place up to `quota` sites of a general kit; returns how many it placed. */
+/**
+ * Every tile of spawn (stx, stz)'s 16:9 start frame beyond the stand-off where `kit` may stand, best
+ * first (#81). Unlike the shared base list (every second tile) it takes every tile, so a small kit
+ * finds the narrow gaps a frame leaves. Fields are read directly, not from the plan's cache.
+ */
+function startViewCandidates(ctx: PlanContext, kit: SceneKit, stx: number, stz: number, salt: number): Candidate[] {
+  const { size, map } = ctx;
+  const nucleusPassable = isPartPassable(kit.nucleus);
+  const keep2 = SCENE_BASE_KEEPOUT_RADIUS * SCENE_BASE_KEEPOUT_RADIUS;
+  const reach = 48;
+  const scored: Array<{ c: Candidate; score: number }> = [];
+  // A footprint keeps three tiles off the map edge (`footprintAt`); the centre may stand one further in.
+  const lo = 3 + Math.max(1, Math.floor(kit.site.footprint[0] * 0.5));
+  for (let tz = Math.max(lo, stz - reach); tz <= Math.min(size - 1 - lo, stz + reach); tz++) {
+    for (let tx = Math.max(lo, stx - reach); tx <= Math.min(size - 1 - lo, stx + reach); tx++) {
+      if ((tx - stx) * (tx - stx) + (tz - stz) * (tz - stz) < keep2) continue;
+      if (!isTileInStartViewport(stx, stz, tx, tz)) continue;
+      const idx = tz * size + tx;
+      if (!ctx.outskirts[idx] || ctx.structureKeepout[idx] || ctx.keepout[idx] || ctx.occupied[idx]) continue;
+      if (kit.blocking === 'offLane' && (ctx.fields.lanes[idx] || ctx.resourceKeepout[idx])) continue;
+      if (!nucleusPassable && ctx.linkCore[idx]) continue;
+      const zone = getZoneAt(map.zones, tx, tz);
+      if (!zone) continue;
+      if (kit.site.veto.some((v) => evaluateField(ctx, v, tx, tz, idx) > 0)) continue;
+      let score = 1;
+      for (const [f, w] of kit.site.want) score += w * evaluateField(ctx, f, tx, tz, idx);
+      score += hash2D(tx, tz, (map.seed ^ salt) >>> 0) * 0.01;
+      scored.push({ c: { bi: -1, tx, tz, idx, zone, owner: nearestSpawnSector(ctx.fields, idx) }, score });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score || a.c.idx - b.c.idx);
+  return scored.map((s) => s.c);
+}
+
+/**
+ * Place up to `quota` sites of a general kit; returns how many it placed. `accept`, when given, sees each
+ * finished draft before it is committed; a draft it refuses is not placed.
+ */
 function composeGeneralKit(
   ctx: PlanContext,
   kit: SceneKit,
   ranked: Candidate[],
   quota: number,
   sites: PlannedSite[],
-  sectorCounts: Int32Array
+  sectorCounts: Int32Array,
+  accept?: (draft: SiteDraft) => boolean
 ): number {
   let placed = 0;
   let have = 0;
   for (const s of ctx.existing) if (s.kitId === kit.id) have++;
   for (const ps of sites) if (ps.kit.id === kit.id) have++;
-  const maxCount =
-    kit.maxCount === undefined ? Infinity : ctx.relaxed ? kit.maxCount * SCENE_RELAXED_MAX_COUNT_FACTOR : kit.maxCount;
+  const maxCount = kit.maxCount === undefined ? Infinity : kit.maxCount <= 1 ? kit.maxCount : kit.maxCount * ctx.capFactor;
   const limit = Math.min(quota, maxCount - have);
   for (let slot = 0; slot < limit; slot++) {
     let minSector = Infinity;
@@ -1850,7 +1893,7 @@ function composeGeneralKit(
         if (kit.needs && kit.needs.length > 0 && !planTapGeometry(ctx, kit, c.tx, c.tz, new Set(footprint))) continue;
         attempts++;
         const draft = draftGeneralSite(ctx, kit, c, footprint);
-        if (!draft) continue;
+        if (!draft || (accept && !accept(draft))) continue;
         commitDraft(ctx, draft, sites);
         sectorCounts[c.owner]++;
         placed++;
@@ -1861,6 +1904,24 @@ function composeGeneralKit(
     if (!done) break;
   }
   return placed;
+}
+
+/**
+ * How many sites of `kit` its ranked candidates could hold, counted up to `share`: candidates whose
+ * footprint fits, clear of the sites already placed and at the kit's spacing from each other. Used to
+ * leave a kit undrawn on a map with no ground for it (#55). Places nothing.
+ */
+function kitGround(ctx: PlanContext, kit: SceneKit, ranked: readonly Candidate[], share: number): number {
+  const spacing2 = kit.site.spacing * ctx.spacingScale * (kit.site.spacing * ctx.spacingScale);
+  const held: Candidate[] = [];
+  for (let ci = 0; ci < ranked.length && held.length < share; ci++) {
+    const c = ranked[ci];
+    if (ctx.occupied[c.idx] || !isClearOfSites(ctx, kit, c.tx, c.tz)) continue;
+    if (held.some((h) => (h.tx - c.tx) * (h.tx - c.tx) + (h.tz - c.tz) * (h.tz - c.tz) < spacing2)) continue;
+    if (!footprintAt(ctx, kit, c)) continue;
+    held.push(c);
+  }
+  return held.length;
 }
 
 /** Landmark offsets for objective kits: outside the 5 u capture ring (3 to 5 tiles), nearest first. */
@@ -2631,9 +2692,13 @@ function isStartViewKit(kit: SceneKit): boolean {
  * projects inside the default 16:9 start frame, at or beyond the base stand-off.
  */
 function siteFillsStartView(ps: PlannedSite, stx: number, stz: number): boolean {
-  if (!isStartViewKit(ps.kit)) return false;
+  return isStartViewKit(ps.kit) && partsFillStartView(ps.parts, stx, stz);
+}
+
+/** Whether one of these parts is a skyline sign inside spawn (stx, stz)'s 16:9 start frame, beyond the stand-off. */
+function partsFillStartView(parts: readonly PlannedPart[], stx: number, stz: number): boolean {
   const keep2 = SCENE_BASE_KEEPOUT_RADIUS * SCENE_BASE_KEEPOUT_RADIUS;
-  return ps.parts.some((part) => {
+  return parts.some((part) => {
     if (!SKYLINE_SIGN_PROP_TYPES.has(part.propType)) return false;
     const dx = part.tx - stx;
     const dz = part.tz - stz;
@@ -2700,56 +2765,23 @@ export function planSceneSites(
     selected.push(kit.id);
   }
 
-  // 3. Start view (#81): before the general fill, each spawn whose opening frame holds no lit scene
-  // with a skyline sign gets one, from the map's own kits, inside the 16:9 start frame and at or
-  // beyond the base stand-off (the keep-out leaves no candidate nearer). Where no site fits, nothing
-  // is placed; the audit counts the spawns covered.
-  const spawns = map.spawns || [];
-  const startViewKits = (options.useAllKits ? generalKits : selection.drawn).filter(isStartViewKit);
-  // The frame is small, so the quota lets a kit stand in any outskirts zone, as the last fill pass does.
-  ctx.relaxed = true;
-  for (let si = 0; si < spawns.length && startViewKits.length > 0; si++) {
-    const sp = spawns[si];
-    if (sites.some((ps) => siteFillsStartView(ps, sp.tx, sp.tz))) continue;
-    for (let ki = 0; ki < startViewKits.length; ki++) {
-      const kit = startViewKits[ki];
-      const order = rankCandidates(ctx, kit, base, ((si + 1) * 40503 + ki) >>> 0).filter((c) =>
-        isTileInStartViewport(sp.tx, sp.tz, c.tx, c.tz)
-      );
-      if (order.length === 0) continue;
-      const before = sites.length;
-      if (composeGeneralKit(ctx, kit, order, 1, sites, sectorCounts) === 0) continue;
-      const ps = sites[before];
-      noteUsed(kit, 1);
-      if (!active.includes(kit)) {
-        active.push(kit);
-        selected.push(kit.id);
-      }
-      if (siteFillsStartView(ps, sp.tx, sp.tz)) {
-        ps.startView = true;
-        break;
-      }
-    }
-  }
-
-  ctx.relaxed = false;
-
-  // 4. General kits: the theme draw, then reserves, until the kit target is used and the site target met.
   const queue = options.useAllKits ? generalKits : [...selection.drawn, ...selection.reserves];
   const kitTarget = options.useAllKits ? Infinity : selection.kitTarget;
   let qi = 0;
-  while (usedKits.size < kitTarget && qi < queue.length && scenicCount() < siteTarget) {
-    const kit = queue[qi++];
+  /** Quota for the next queued kit: its share of the sites still wanted, leaving one for each kit still needed. */
+  const quotaFor = (kit: SceneKit): number => {
     const remainingKits = Math.max(1, Math.min(kitTarget - usedKits.size, queue.length - qi + 1));
     const remainingSites = Math.max(1, siteTarget - scenicCount());
-    const weight = TIER_WEIGHT[kit.tier];
-    // Leave at least one site for every kit still needed to reach the kit target.
     const kitsStillNeeded = Math.max(1, kitTarget === Infinity ? 1 : kitTarget - usedKits.size);
-    const quota = Math.max(
+    return Math.max(
       1,
-      Math.min(Math.round((remainingSites / remainingKits) * (weight / 4)), remainingSites - (kitsStillNeeded - 1))
+      Math.min(
+        Math.round((remainingSites / remainingKits) * (TIER_WEIGHT[kit.tier] / 4)),
+        remainingSites - (kitsStillNeeded - 1)
+      )
     );
-    const order = rankCandidates(ctx, kit, base, (qi * 2654435761) >>> 0);
+  };
+  const placeQueued = (kit: SceneKit, quota: number, order: Candidate[]): number => {
     ranked.set(kit.id, order);
     const n = composeGeneralKit(ctx, kit, order, quota, sites, sectorCounts);
     noteUsed(kit, n);
@@ -2757,8 +2789,75 @@ export function planSceneSites(
       active.push(kit);
       selected.push(kit.id);
     }
+    return n;
+  };
+
+  /**
+   * Whether a queued kit's ground on this map can hold its share of sites, its quota within its cap (#55). The hero is
+   * placed before this check; a kit list the caller passes in is used as given.
+   */
+  const hasGround = (kit: SceneKit, order: readonly Candidate[], quota: number): boolean => {
+    if (kits !== DEFAULT_SCENE_KITS || options.useAllKits) return true;
+    const share = Math.max(1, Math.min(quota, kit.maxCount ?? Infinity));
+    return kitGround(ctx, kit, order, share) >= share;
+  };
+
+  // 3. The theme's hero first, before the start view and the other general kits (#78), so its sites are
+  // not lost to their spacing.
+  const heroId = options.useAllKits ? undefined : map.mapTheme?.hero;
+  if (theme && heroId && queue.length > 0 && queue[0].id === heroId && scenicCount() < siteTarget) {
+    const kit = queue[qi++];
+    placeQueued(kit, quotaFor(kit), rankCandidates(ctx, kit, base, (qi * 2654435761) >>> 0));
   }
-  // 5. Fill the site target with more sites of the kits already used (more sites of fewer kinds).
+
+  // 4. Start view (#81): each spawn whose opening frame holds no lit scene with a skyline sign gets one,
+  // inside the 16:9 start frame and at or beyond the base stand-off: the map's own start-view kits
+  // first, then the small start-view kit. A site whose sign would land outside the frame is not placed.
+  // Ordinary caps; the frame is small, so a kit may stand in any outskirts zone.
+  const spawns = map.spawns || [];
+  const startViewKits = [
+    ...(options.useAllKits ? generalKits : selection.drawn).filter(isStartViewKit),
+    ...kits.filter((k) => k.startViewOnly && isStartViewKit(k)),
+  ];
+  ctx.relaxed = true;
+  for (let si = 0; si < spawns.length && startViewKits.length > 0; si++) {
+    const sp = spawns[si];
+    if (sites.some((ps) => siteFillsStartView(ps, sp.tx, sp.tz))) continue;
+    for (let ki = 0; ki < startViewKits.length; ki++) {
+      const kit = startViewKits[ki];
+      const salt = ((si + 1) * 40503 + ki) >>> 0;
+      const order = kit.startViewOnly
+        ? startViewCandidates(ctx, kit, sp.tx, sp.tz, salt)
+        : rankCandidates(ctx, kit, base, salt).filter((c) => isTileInStartViewport(sp.tx, sp.tz, c.tx, c.tz));
+      if (order.length === 0) continue;
+      const before = sites.length;
+      const fills = (d: SiteDraft): boolean => partsFillStartView(d.parts, sp.tx, sp.tz);
+      if (composeGeneralKit(ctx, kit, order, 1, sites, sectorCounts, fills) === 0) continue;
+      sites[before].startView = true;
+      if (!kit.startViewOnly) {
+        noteUsed(kit, 1);
+        if (!active.includes(kit)) {
+          active.push(kit);
+          selected.push(kit.id);
+        }
+      } else if (!selected.includes(kit.id)) {
+        selected.push(kit.id);
+      }
+      break;
+    }
+  }
+  ctx.relaxed = false;
+
+  // 5. General kits: the theme draw, then reserves, until the kit target is used and the site target met.
+  // A kit whose ground on this map cannot hold its share is not drawn; the next kit takes the slot (#55).
+  while (usedKits.size < kitTarget && qi < queue.length && scenicCount() < siteTarget) {
+    const kit = queue[qi++];
+    const quota = quotaFor(kit);
+    const order = rankCandidates(ctx, kit, base, (qi * 2654435761) >>> 0);
+    if (!hasGround(kit, order, quota)) continue;
+    placeQueued(kit, quota, order);
+  }
+  // 6. Fill the site target with more sites of the kits already used (more sites of fewer kinds).
   let progress = true;
   while (scenicCount() < siteTarget && progress) {
     progress = false;
@@ -2767,7 +2866,7 @@ export function planSceneSites(
       if (composeGeneralKit(ctx, kit, ranked.get(kit.id) || [], 1, sites, sectorCounts) > 0) progress = true;
     }
   }
-  // 6. Still short of the #55 minimum: bring in further kits from the queue, up to the kit maximum,
+  // 7. Still short of the #55 minimum: bring in further kits from the queue, up to the kit maximum,
   // then let the kits in use stand closer to their own kind (half their spacing).
 
   const kitMax = options.useAllKits ? Infinity : SCENIC_KITS_PER_MAP_MAX;
@@ -2775,15 +2874,10 @@ export function planSceneSites(
   while (fillToMinimum && scenicCount() < SCENIC_SITES_PER_MAP_MIN && usedKits.size < kitMax && qi < queue.length) {
     const kit = queue[qi++];
     const order = rankCandidates(ctx, kit, base, (qi * 2654435761) >>> 0);
-    ranked.set(kit.id, order);
-    const n = composeGeneralKit(ctx, kit, order, SCENIC_SITES_PER_MAP_MIN - scenicCount(), sites, sectorCounts);
-    noteUsed(kit, n);
-    if (n > 0) {
-      active.push(kit);
-      selected.push(kit.id);
-    }
+    if (!hasGround(kit, order, quotaFor(kit))) continue;
+    placeQueued(kit, SCENIC_SITES_PER_MAP_MIN - scenicCount(), order);
   }
-  // 6b. The theme's own kits are placed inside their caps and spacing and the map is still under the
+  // 7b. The theme's own kits are placed inside their caps and spacing and the map is still under the
   // #55 minimum, or under 12 kinds of scene: the shared tail of small kits, one kit at a time, until
   // both are met. Caps and spacing are the registry's own.
   const tail = options.useAllKits ? [] : selection.tail;
@@ -2840,6 +2934,7 @@ export function planSceneSites(
       // Small maps (island maps above all): the kits in use may take any outskirts zone and stand a
       // little denser, so the map still reaches the #55 minimum with the kinds it already has.
       ctx.relaxed = true;
+      ctx.capFactor = SCENE_RELAXED_MAX_COUNT_FACTOR;
       for (const kit of active) ranked.set(kit.id, rankCandidates(ctx, kit, base, (kit.id.length * 2654435761) >>> 0));
       // Kinds that found no site in their own zones get one more try first, up to the kit maximum: the
       // theme's kits, then the shared small-kit tail while the map is under 12 kinds.
@@ -2859,11 +2954,12 @@ export function planSceneSites(
       }
       fill();
       ctx.relaxed = false;
+      ctx.capFactor = 1;
     }
     ctx.spacingScale = 1;
   }
 
-  // 7. Hazard grounding (#80), after the scenic fill: hazard sites are not scenic sites. A kit list the
+  // 8. Hazard grounding (#80), after the scenic fill: hazard sites are not scenic sites. A kit list the
   // caller passes in is used as given, so hazard kits join only the registry's own run.
   if (kits === DEFAULT_SCENE_KITS) composeHazardKits(ctx, sites);
 
