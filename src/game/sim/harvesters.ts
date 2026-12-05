@@ -419,9 +419,18 @@ export const harvesterMethods = {
 
     if (u.state === HARV_STATE.UNLOADING) {
       const candRef = u.targetRefineryId != null ? this.buildingById.get(u.targetRefineryId) : undefined;
-      const ref = (candRef && candRef.hp > 0 ? candRef : null) || this._findNearestRefinery(u);
+      const ownCand =
+        candRef && candRef.hp > 0 && candRef.team === u.team && candRef.type === 'refinery' ? candRef : null;
+      const ref = ownCand || this._findNearestRefinery(u);
       if (!ref) {
+        u.targetRefineryId = null;
         u.state = HARV_STATE.SEEK_CRYSTAL;
+        return;
+      }
+      if (ref !== ownCand) {
+        u.targetRefineryId = ref.id;
+        u.state = HARV_STATE.RETURN_REFINERY;
+        u.path = [];
         return;
       }
 
@@ -478,8 +487,9 @@ export const harvesterMethods = {
         const wz = (tz + 0.5) * TILE_SIZE;
         const dUnit = Math.hypot(wx - u.x, wz - u.z);
         const dRef = Math.hypot(wx - rx, wz - rz);
-        const isVoltaic = cs.variant[idx] === CRYSTAL_VOLTAIC;
-        const score = dUnit * 0.7 + dRef * 0.55 - (isVoltaic ? 6.0 : 0) - amt * 0.05;
+        const variant = cs.variant[idx];
+        const variantBonus = variant === CRYSTAL_STARFIRE ? 12.0 : variant === CRYSTAL_VOLTAIC ? 6.0 : 0;
+        const score = dUnit * 0.7 + dRef * 0.55 - variantBonus - amt * 0.05;
         if (score < bestScore) {
           bestScore = score;
           best = { tx, tz };
@@ -500,8 +510,9 @@ export const harvesterMethods = {
         const wz = (tz + 0.5) * TILE_SIZE;
         const dUnit = Math.hypot(wx - u.x, wz - u.z);
         const dRef = Math.hypot(wx - rx, wz - rz);
-        const isVoltaic = cs.variant[idx] === CRYSTAL_VOLTAIC;
-        const score = dUnit * 0.7 + dRef * 0.55 - (isVoltaic ? 6.0 : 0) - amt * 0.05;
+        const variant = cs.variant[idx];
+        const variantBonus = variant === CRYSTAL_STARFIRE ? 12.0 : variant === CRYSTAL_VOLTAIC ? 6.0 : 0;
+        const score = dUnit * 0.7 + dRef * 0.55 - variantBonus - amt * 0.05;
         if (score < bestScore) {
           bestScore = score;
           best = { tx, tz };
@@ -543,6 +554,15 @@ export const harvesterMethods = {
       }
     }
     return best;
+  },
+
+  _canGatherScrapFromHere(this: Simulation, u: SimUnitState, field: SimScrapField): boolean {
+    const uTile = this.map.worldToTile(u.x, u.z);
+    const fTile = this.map.worldToTile(field.x, field.z);
+    return this.pathfinder.hasLineOfSight(uTile.tx, uTile.tz, fTile.tx, fTile.tz, {
+      teamAlliance: this._getAlliance(u.team),
+      movementClass: u.movementClass || 'ground',
+    });
   },
 
   _updateSalvager(this: Simulation, u: SimUnitState, dt: number): void {
@@ -593,7 +613,10 @@ export const harvesterMethods = {
           movementClass: u.movementClass || 'ground',
           allowPartial: false,
         });
-        if (path.length > 0 || Math.hypot(target.x - u.x, target.z - u.z) <= 2.5) {
+        if (
+          path.length > 0 ||
+          (Math.hypot(target.x - u.x, target.z - u.z) <= 2.4 && this._canGatherScrapFromHere(u, target))
+        ) {
           this._clearWorkerPathBlocked(u);
           u.path = path;
           u.state = SALVAGER_STATE.MOVE_TO_SCRAP;
@@ -635,7 +658,7 @@ export const harvesterMethods = {
         return;
       }
       const dist = Math.hypot(field.x - u.x, field.z - u.z);
-      if (dist <= 2.4) {
+      if (dist <= 2.4 && this._canGatherScrapFromHere(u, field)) {
         u.path = [];
         u.state = SALVAGER_STATE.GATHER_SCRAP;
         u.stuckTimer = 0;
@@ -646,7 +669,7 @@ export const harvesterMethods = {
       }
       const arrived = this._followPath(u, dt);
       if (arrived || u.stuckTimer > 3.5) {
-        if (Math.hypot(field.x - u.x, field.z - u.z) <= 3.2) {
+        if (Math.hypot(field.x - u.x, field.z - u.z) <= 3.2 && this._canGatherScrapFromHere(u, field)) {
           u.path = [];
           u.state = SALVAGER_STATE.GATHER_SCRAP;
         } else {
@@ -689,7 +712,7 @@ export const harvesterMethods = {
         return;
       }
       const dist = Math.hypot(field.x - u.x, field.z - u.z);
-      if (dist > 3.2) {
+      if (dist > 3.2 || !this._canGatherScrapFromHere(u, field)) {
         u.path = this._computePathForUnit(u, field.x, field.z);
         u.state = u.path.length > 0 ? SALVAGER_STATE.MOVE_TO_SCRAP : SALVAGER_STATE.SEEK_SCRAP;
         return;
@@ -828,10 +851,23 @@ export const harvesterMethods = {
 
     if (u.state === SALVAGER_STATE.UNLOAD_SCRAP) {
       const candDrop = u.targetSmelterId != null ? this.buildingById.get(u.targetSmelterId) : undefined;
-      const drop =
-        (candDrop && candDrop.team === u.team && candDrop.hp > 0 ? candDrop : null) || this._findNearestAlloyDropoff(u);
+      const ownCand =
+        candDrop &&
+        candDrop.team === u.team &&
+        candDrop.hp > 0 &&
+        (candDrop.type === 'extractor' || candDrop.type === 'yard')
+          ? candDrop
+          : null;
+      const drop = ownCand || this._findNearestAlloyDropoff(u);
       if (!drop) {
+        u.targetSmelterId = null;
         u.state = SALVAGER_STATE.RETURN_SMELTER;
+        return;
+      }
+      if (drop !== ownCand) {
+        u.targetSmelterId = drop.id;
+        u.state = SALVAGER_STATE.RETURN_SMELTER;
+        u.path = [];
         return;
       }
 

@@ -1657,7 +1657,7 @@ export class WorldMechanics {
       | UnitState
       | { type?: string; weapon?: { bonusVsBuilding?: number; projectile?: string } | null }
       | null = null,
-    meta: { projectile?: string } = {}
+    meta: { projectile?: string; type?: string } = {}
   ): boolean {
     const sp = this.garrisons.find((g) => g.id === strongpointId);
     if (!sp || sp.destroyed || !Number.isFinite(dmg) || dmg <= 0) return false;
@@ -1665,7 +1665,7 @@ export class WorldMechanics {
 
     let mult = 1.0 - clamp(sp.armor ?? 0, 0, 0.75);
     if (attacker?.weapon?.bonusVsBuilding) mult *= attacker.weapon.bonusVsBuilding;
-    const proj = meta?.projectile || attacker?.weapon?.projectile || '';
+    const proj = meta?.projectile || meta?.type || attacker?.weapon?.projectile || '';
     const isClearer = attacker?.type === 'flamer' || attacker?.type === 'purge' || proj === 'flame' || proj === 'chem';
     if (isClearer) mult *= 1.65;
 

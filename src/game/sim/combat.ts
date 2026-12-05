@@ -5,9 +5,10 @@
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
 import { REPAIR_CONFIG, BUILDINGS, UNITS, VETERANCY } from '../config.js';
 import type { CoverField, WeaponDef } from '../types.js';
-import type { SimTarget, SimUnitState, Simulation } from '../simulation.js';
+import type { SimBuildingState, SimTarget, SimUnitState, Simulation } from '../simulation.js';
 import type { ExtendedWaypoint } from './commands.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
+import { isUnitInCombatForSelfRepair } from './repairDrones.js';
 
 export const COVER_DEFAULT_DAMAGE_MULT = 0.78;
 
@@ -287,11 +288,11 @@ export const combatMethods = {
         u.hp < u.maxHp &&
         u.selfRepairCooldown <= 0 &&
         (u.selfRepairDrones ?? 1) > 0 &&
-        u.state !== 'attack' &&
+        !isUnitInCombatForSelfRepair(u) &&
         (this.teams[u.team]?.alloy ?? 0) > 0.005;
       if (wantsSelfRepair) {
         this._ensureUnitRepairDronesDeployed(u);
-      } else if (u.category !== 'vehicle') {
+      } else {
         u.selfRepairActive = false;
       }
       u._prevHp = u.hp;
@@ -573,12 +574,26 @@ export const combatMethods = {
         // Enemy building: CAPTURE!
         const prevTeam = target.team;
         target.team = u.team;
+        target.allianceTeam = this._getAlliance(u.team);
         target.repairing = false;
         target.poweredOff = false;
         target.cooldown = 0;
         u.engineerTargetId = null;
 
+        for (let di = 0; di < this.repairDrones.length; di++) {
+          const dr = this.repairDrones[di];
+          if (dr && dr.depotId === target.id) {
+            dr.team = u.team;
+            dr.targetId = null;
+            dr.phase = 'returning';
+            dr.beamActive = false;
+          }
+        }
+
+        this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
+        this._influenceVersion = (this._influenceVersion || 0) + 1;
         this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
+        this._updateWallConnections();
         this.recalculateEconomy();
         if (prevTeam === this.localTeam || u.team === this.localTeam) {
           this._rebuildInfluenceField();
@@ -610,7 +625,10 @@ export const combatMethods = {
         });
         this.pushAlert('capture', 'STRUCTURE CAPTURED!', target.x, target.z, u.team);
         this.pushAudioEvent('capture', { x: target.x, z: target.z, team: u.team });
-        if (u.team === 0) this._updateFog();
+        const lt = this.localTeam ?? 0;
+        if (lt < 0 || this.isAllyTeam(lt, u.team) || this.isAllyTeam(lt, prevTeam)) {
+          this._updateFog();
+        }
       }
       return;
     }
@@ -694,7 +712,7 @@ export const combatMethods = {
         scanRange = effWeaponRange * 1.4;
       } else {
         // aggressive: actively engages threats in sight
-        scanRange = Math.max(u.sight || 8, effWeaponRange + 4.0);
+        scanRange = Math.max((u.sight || 8) * TILE_SIZE, effWeaponRange + 4.0);
       }
 
       if (stance === 'guard' && u.guardAnchor && u.state === 'IDLE') {
@@ -1097,17 +1115,17 @@ export const combatMethods = {
     this: Simulation,
     team: number,
     weapon: WeaponDef | null,
-    unit: SimUnitState | null = null
+    attacker: SimUnitState | SimBuildingState | null = null
   ): number {
     if (!weapon) return 0;
     const ts = this.teams[team];
     const docRangeMult = this.strategy?.getDoctrineBonuses?.(team)?.rangeMult ?? 1.0;
     let r = weapon.range * (ts?.research?.has('upg_sat_optics') ? 1.2 : 1.0) * docRangeMult;
-    if (unit && this.isUnitBehindFriendlyWall(unit)) {
+    if (attacker && attacker.kind === 'unit' && this.isUnitBehindFriendlyWall(attacker)) {
       r *= 1.15;
     }
     if (weapon?.projectile === 'swarm' && this.disasters) {
-      r *= this.disasters.getSortieRangeMult(unit || attackerFallbackPos(this, team));
+      r *= this.disasters.getSortieRangeMult(attacker || attackerFallbackPos(this, team));
     }
     return r;
   },

@@ -136,7 +136,7 @@ export const commandsMethods = {
           const tgt = this.findEntityById(u.attackTargetId);
           if (tgt) {
             const targetRadius = tgt.kind === 'building' ? Math.max(tgt.w ?? 1, tgt.h ?? 1) * 0.8 : tgt.radius || 0.5;
-            if (Math.hypot(tgt.x - u.x, tgt.z - u.z) > u.weapon.range + targetRadius) {
+            if (Math.hypot(tgt.x - u.x, tgt.z - u.z) > this._getEffectiveRange(u.team, u.weapon, u) + targetRadius) {
               u.attackTargetId = null;
               u.path = [];
             }
@@ -155,6 +155,7 @@ export const commandsMethods = {
     wz: number,
     options: { attackMove?: boolean; queue?: boolean } = {}
   ): void {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz)) return;
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const attackMove = !!options.attackMove;
     const queue = !!options.queue;
@@ -210,6 +211,8 @@ export const commandsMethods = {
     bz?: number,
     options: { queue?: boolean } = {}
   ): void {
+    if (!Number.isFinite(ax) || !Number.isFinite(az)) return;
+    if ((bx !== undefined || bz !== undefined) && (!Number.isFinite(bx) || !Number.isFinite(bz))) return;
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const hasTwoPoints = bx !== undefined && bz !== undefined;
     const queue = Boolean(options?.queue);
@@ -575,6 +578,7 @@ export const commandsMethods = {
   },
 
   setRallyPoint(this: Simulation, buildingId: number, wx: number, wz: number): boolean {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
     const cand = this.buildingById.get(buildingId);
     const b = cand && cand.hp > 0 ? cand : undefined;
     if (!b) return false;
@@ -637,9 +641,16 @@ export const commandsMethods = {
 
   canDeployMcvAt(this: Simulation, team: number, tx: number, tz: number, ignoreUnitId: number | null = null): boolean {
     const def = BUILDINGS.yard;
-    if (!def || !this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) {
+    if (
+      !def ||
+      !Number.isInteger(tx) ||
+      !Number.isInteger(tz) ||
+      !this.map.inBounds(tx, tz) ||
+      !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)
+    ) {
       return false;
     }
+    const apronGrid = this._ensureExitApronGrid();
     const salvageNodes = this.map.salvageNodes || [];
     for (let dz = 0; dz < def.h; dz++) {
       for (let dx = 0; dx < def.w; dx++) {
@@ -649,6 +660,7 @@ export const commandsMethods = {
         const biome = this.map.biomes[idx];
         const hasGate = this.pathfinder.gateTeamGrid ? this.pathfinder.gateTeamGrid[idx] >= 0 : false;
         if (this.pathfinder.buildingGrid[idx] !== 0 || hasGate) return false;
+        if (apronGrid[idx] !== 0) return false;
         if (biome === BIOME.SEEP || biome === BIOME.WATER) return false;
         if (biome === BIOME.CLIFF && this.map.walkGrid[idx] === 0 && this.pathfinder.propGrid[idx] === 0) return false;
         for (let s = 0; s < salvageNodes.length; s++) {

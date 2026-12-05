@@ -207,11 +207,14 @@ export const productionMethods = {
     if (category === 'building' && ts.readyBuilding && ts.queues.building.length === 0) {
       const def = BUILDINGS[ts.readyBuilding];
       if (def && !ts.readyBuildingFree) {
-        ts.credits += this.getEffectiveCost(team, def.cost);
-        ts.alloy += this.getEffectiveCost(team, def.alloyCost || 0);
+        ts.credits += ts._readyPaidCredits ?? this.getEffectiveCost(team, def.cost);
+        ts.alloy += ts._readyPaidAlloy ?? this.getEffectiveCost(team, def.alloyCost || 0);
       }
       ts.readyBuilding = null;
       ts.readyBuildingFree = false;
+      ts._readyFromAI = false;
+      ts._readyPaidCredits = 0;
+      ts._readyPaidAlloy = 0;
       return true;
     }
     const q = ts.queues[category];
@@ -349,7 +352,8 @@ export const productionMethods = {
           if (def) b.sight = def.sight + bonus;
         }
       }
-      if (team === 0) this._updateFog();
+      const lt = this.localTeam ?? 0;
+      if (lt < 0 || this.isAllyTeam(lt, team)) this._updateFog();
     }
 
     if (researchId === 'upg_power_grid') {
@@ -463,12 +467,17 @@ export const productionMethods = {
         item.progress += rate;
         if (item.progress >= item.buildTime) {
           ts.readyBuilding = item.type;
+          ts.readyBuildingFree = false;
+          ts._readyFromAI = false;
+          ts._readyPaidCredits = item.cost ?? this.getEffectiveCost(t, BUILDINGS[item.type]?.cost || 0);
+          ts._readyPaidAlloy = item.alloyCost ?? this.getEffectiveCost(t, BUILDINGS[item.type]?.alloyCost || 0);
           ts.queues.building.shift();
           this.pushAudioEvent('build_complete', { type: item.type, team: t });
-          if (t === 0) {
-            const yard = this.buildings.find((b) => b.team === 0 && b.type === 'yard');
+          const lt = this.localTeam ?? 0;
+          if (lt >= 0 && t === lt) {
+            const yard = this.buildings.find((b) => b.team === t && b.type === 'yard');
             const bName = getDefName(BUILDINGS[item.type], this._getTeamFactionId(t)) || BUILDINGS[item.type].name;
-            this.pushAlert('ready', `${bName} ready to place`, yard?.x || 24, yard?.z || 134, 0);
+            this.pushAlert('ready', `${bName} ready to place`, yard?.x || 24, yard?.z || 134, t);
           }
         }
       }

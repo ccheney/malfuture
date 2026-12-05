@@ -266,32 +266,7 @@ export const placementMethods = {
     return out;
   },
 
-  getPlacementFailureReason(
-    this: Simulation,
-    team: number,
-    type: string,
-    tx: number,
-    tz: number
-  ): PlacementFailureReason | null {
-    const def = BUILDINGS[type];
-    if (!def) return 'BLOCKED_TERRAIN';
-    if (!this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) {
-      return 'BLOCKED_TERRAIN';
-    }
-
-    const inRange = def.isWall
-      ? this.isInWallInfluence(team, tx, tz, def.w, def.h)
-      : this.isInBuildInfluence(team, tx, tz, def.w, def.h);
-    if (!inRange) {
-      return 'OUT_OF_INFLUENCE';
-    }
-
-    const wallUpgradeTarget = this.getWallReplacementTarget(team, type, tx, tz);
-    const salvageNodes = this.map.salvageNodes || [];
-    let blockedByEntity = false;
-    let blockedByExit = false;
-    let blockedByTerrain = false;
-
+  _ensureExitApronGrid(this: Simulation): Uint8Array {
     if (!this._exitApronGrid) {
       this._exitApronGrid = new Uint8Array(MAP_SIZE * MAP_SIZE);
       this._exitApronBuiltVer = -1;
@@ -316,7 +291,40 @@ export const placementMethods = {
         }
       }
     }
-    const apronGrid = this._exitApronGrid;
+    return this._exitApronGrid;
+  },
+
+  getPlacementFailureReason(
+    this: Simulation,
+    team: number,
+    type: string,
+    tx: number,
+    tz: number,
+    options: { ignoreInfluence?: boolean } = {}
+  ): PlacementFailureReason | null {
+    const def = BUILDINGS[type];
+    if (!def) return 'BLOCKED_TERRAIN';
+    if (!Number.isInteger(tx) || !Number.isInteger(tz)) return 'BLOCKED_TERRAIN';
+    if (!this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) {
+      return 'BLOCKED_TERRAIN';
+    }
+
+    if (!options.ignoreInfluence) {
+      const inRange = def.isWall
+        ? this.isInWallInfluence(team, tx, tz, def.w, def.h)
+        : this.isInBuildInfluence(team, tx, tz, def.w, def.h);
+      if (!inRange) {
+        return 'OUT_OF_INFLUENCE';
+      }
+    }
+
+    const wallUpgradeTarget = this.getWallReplacementTarget(team, type, tx, tz);
+    const salvageNodes = this.map.salvageNodes || [];
+    let blockedByEntity = false;
+    let blockedByExit = false;
+    let blockedByTerrain = false;
+
+    const apronGrid = this._ensureExitApronGrid();
 
     for (let dz = 0; dz < def.h; dz++) {
       for (let dx = 0; dx < def.w; dx++) {
@@ -377,13 +385,28 @@ export const placementMethods = {
       }
     }
 
-    if (def.requiresGeovent && this.hazards?.geoVents && this.hazards.geoVents.length > 0) {
-      const bwx = (tx + def.w * 0.5) * TILE_SIZE;
-      const bwz = (tz + def.h * 0.5) * TILE_SIZE;
-      const onVent = this.hazards.geoVents.some(
-        (v) => v && Math.hypot(v.x - bwx, v.z - bwz) <= (v.radius || 5.0) + 1.5
-      );
-      if (!onVent) blockedByTerrain = true;
+    if (def.requiresGeovent) {
+      const geoVents = this.hazards?.geoVents;
+      if (!geoVents || geoVents.length === 0) {
+        blockedByTerrain = true;
+      } else {
+        const bwx = (tx + def.w * 0.5) * TILE_SIZE;
+        const bwz = (tz + def.h * 0.5) * TILE_SIZE;
+        const matchingVent = geoVents.find((v) => v && Math.hypot(v.x - bwx, v.z - bwz) <= (v.radius || 5.0) + 1.5);
+        if (!matchingVent) {
+          blockedByTerrain = true;
+        } else {
+          const ventTapDist = (matchingVent.radius || 5.0) + 1.5;
+          const alreadyTapped = this.buildings.some(
+            (b) =>
+              b &&
+              b.hp > 0 &&
+              b.type === 'geotap' &&
+              Math.hypot(b.x - matchingVent.x, b.z - matchingVent.z) <= ventTapDist
+          );
+          if (alreadyTapped) blockedByEntity = true;
+        }
+      }
     }
 
     if (blockedByEntity) return 'BLOCKED_ENTITY';
@@ -427,8 +450,15 @@ export const placementMethods = {
     return null;
   },
 
-  canPlaceBuilding(this: Simulation, team: number, type: string, tx: number, tz: number): boolean {
-    return this.getPlacementFailureReason(team, type, tx, tz) === null;
+  canPlaceBuilding(
+    this: Simulation,
+    team: number,
+    type: string,
+    tx: number,
+    tz: number,
+    options: { ignoreInfluence?: boolean } = {}
+  ): boolean {
+    return this.getPlacementFailureReason(team, type, tx, tz, options) === null;
   },
 
   clearCrystalsInArea(this: Simulation, tx: number, tz: number, w: number, h: number): boolean {
@@ -470,17 +500,20 @@ export const placementMethods = {
     if (!def) return null;
     const ts = this.teams[team];
     const free = !!options.free;
-    const fromReady = ts.readyBuilding === type;
+    if (!free && !def.buildable) return null;
+    if (!Number.isInteger(tx) || !Number.isInteger(tz)) return null;
+    const fromReady = !free && ts.readyBuilding === type;
     const fromAIReady = fromReady && Boolean(ts._readyFromAI);
     const instant = !!options.instant || (fromReady && !fromAIReady);
 
     const upgradeWall = this.getWallReplacementTarget(team, type, tx, tz);
     if (options.ignoreInfluence) {
       if (!this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) return null;
-    } else if (this.buildings.some((b) => b.team === team && b.hp > 0)) {
-      if (!this.canPlaceBuilding(team, type, tx, tz)) return null;
     } else {
-      if (!this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) return null;
+      const hasTeamBuilding = this.buildings.some((b) => b.team === team && b.hp > 0);
+      if (!this.canPlaceBuilding(team, type, tx, tz, { ignoreInfluence: !hasTeamBuilding })) {
+        return null;
+      }
     }
 
     let paidCredits = 0;
@@ -675,13 +708,6 @@ export const placementMethods = {
     const padMaxX = (tx + def.w) * TILE_SIZE + 0.5;
     const padMinZ = tz * TILE_SIZE - 0.5;
     const padMaxZ = (tz + def.h) * TILE_SIZE + 0.5;
-    for (let i = 0; i < this.units.length; i++) {
-      const u = this.units[i];
-      if (u.hp <= 0 || u.flying) continue;
-      if (u.x >= padMinX && u.x <= padMaxX && u.z >= padMinZ && u.z <= padMaxZ) {
-        u.z = clamp(padMaxZ + 0.8, 1, WORLD_SIZE - 1);
-      }
-    }
 
     const sightBonus = (ts.research.has('upg_sensors') ? 3 : 0) + (ts.research.has('upg_sat_optics') ? 4 : 0);
     const toCenterX = WORLD_SIZE * 0.5 - wx;
@@ -795,6 +821,60 @@ export const placementMethods = {
     this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
     this._influenceVersion = (this._influenceVersion || 0) + 1;
     this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (u.hp <= 0 || u.flying) continue;
+      if (u.x >= padMinX && u.x <= padMaxX && u.z >= padMinZ && u.z <= padMaxZ) {
+        const alliance = this._getAlliance(u.team);
+        const moveCode = u.maglev || u.movementClass === 'hover' ? 1 : 0;
+        const isValidExitPos = (cx: number, cz: number): boolean => {
+          const x = clamp(cx, 1, WORLD_SIZE - 1);
+          const z = clamp(cz, 1, WORLD_SIZE - 1);
+          if (x >= padMinX && x <= padMaxX && z >= padMinZ && z <= padMaxZ) return false;
+          return this.pathfinder.isWorldWalkableFast(x, z, alliance, moveCode);
+        };
+        const candidates: Array<[number, number]> = [
+          [u.x, clamp(padMaxZ + 0.8, 1, WORLD_SIZE - 1)],
+          [u.x, clamp(padMinZ - 0.8, 1, WORLD_SIZE - 1)],
+          [clamp(padMaxX + 0.8, 1, WORLD_SIZE - 1), u.z],
+          [clamp(padMinX - 0.8, 1, WORLD_SIZE - 1), u.z],
+        ];
+        let destX: number | null = null;
+        let destZ: number | null = null;
+        for (let ci = 0; ci < candidates.length; ci++) {
+          const [cx, cz] = candidates[ci];
+          if (isValidExitPos(cx, cz)) {
+            destX = cx;
+            destZ = cz;
+            break;
+          }
+        }
+        if (destX === null || destZ === null) {
+          const maxR = Math.max(def.w, def.h) + 6;
+          for (let r = 1; r <= maxR && destX === null; r++) {
+            for (let dz = -r; dz <= r && destX === null; dz++) {
+              for (let dx = -r; dx <= r; dx++) {
+                if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+                const candTx = tx + Math.floor(def.w * 0.5) + dx;
+                const candTz = tz + Math.floor(def.h * 0.5) + dz;
+                if (!this.map.inBounds(candTx, candTz)) continue;
+                const cw = this.map.tileToWorld(candTx, candTz);
+                if (isValidExitPos(cw.x, cw.z)) {
+                  destX = cw.x;
+                  destZ = cw.z;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        if (destX !== null && destZ !== null) {
+          u.x = destX;
+          u.z = destZ;
+          u.y = this.map.getHeightAtWorld(u.x, u.z) + (moveCode === 1 ? u.hoverOffset || 0.35 : 0);
+        }
+      }
+    }
     if (def.isWall) {
       this._updateWallConnections();
     }
@@ -802,8 +882,8 @@ export const placementMethods = {
       this.sleepers?.registerSleeper?.(building);
     }
     this.stats[team].buildingsBuilt++;
-    this.recalculateEconomy();
     this._influenceVersion = (this._influenceVersion || 0) + 1;
+    this.recalculateEconomy();
     if (instant && team === this.localTeam) this._rebuildInfluenceField();
 
     if (instant && def.spawnsHarvester) {

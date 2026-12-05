@@ -58,6 +58,7 @@ export interface CrystalSimLike extends Omit<SimulationLike, 'map'> {
   ionStormActive?: boolean;
   acidSurgeActive?: boolean;
   disasters?: (NonNullable<SimulationLike['disasters']> & { ionStormActive?: boolean }) | null;
+  localTeam?: number;
   teams?: TeamState[];
   units?: UnitState[];
   buildings?: BuildingState[];
@@ -958,12 +959,14 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
     const baseSpreadRate = 0.14 / (CRYSTAL_CONFIG.spreadInterval * 0.625); // ~0.14 root/sec baseline
     const baseMaturationRate = 0.9; // amount/sec
     const rowCounts = cs._rowActiveCounts;
+    const sproutedThisTick = new Set<number>();
 
     for (let tz = 0; tz < MAP_SIZE; tz++) {
       if (rowCounts[tz] === 0) continue;
       const rowOff = tz * MAP_SIZE;
       for (let tx = 0; tx < MAP_SIZE; tx++) {
         const idx = rowOff + tx;
+        if (sproutedThisTick.has(idx)) continue;
         const amt = amount[idx];
         if (amt <= 0) continue;
         if ((obstructGrid && obstructGrid[idx]) || (buildingGrid && buildingGrid[idx])) {
@@ -1053,6 +1056,7 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
               variant[nIdx] = rootVariant[nIdx] || v;
               growthScale[nIdx] = 0.38;
               rowCounts[nz]++;
+              sproutedThisTick.add(nIdx);
               needsRebuild = true;
             }
           }
@@ -1203,7 +1207,8 @@ export function applyEnvironmentalHazards(sim: CrystalSimLike | null | undefined
       const dps = baseDps * (1.0 - (u.radResist || 0));
       if (dps > 0) {
         u.takingRad = true;
-        if (u.team === 0 && cs.corrosionAlertCooldown <= 0) {
+        const lt = sim.localTeam ?? 0;
+        if (lt >= 0 && u.team === lt && cs.corrosionAlertCooldown <= 0) {
           cs.corrosionAlertCooldown = 4.0;
           if (sim.popups) {
             sim.popups.push({
@@ -1211,14 +1216,14 @@ export function applyEnvironmentalHazards(sim: CrystalSimLike | null | undefined
               x: u.x,
               y: (u.y ?? map.getHeightAtWorld(u.x, u.z)) + 2.2,
               z: u.z,
-              team: 0,
+              team: lt,
               color: '#a8ff4a',
               life: 1.4,
               maxLife: 1.4,
             });
           }
           if (typeof sim.pushAlert === 'function') {
-            sim.pushAlert('corrosion', 'CORROSION! Unit taking Vitrix radiation!', u.x, u.z, 0);
+            sim.pushAlert('corrosion', 'CORROSION! Unit taking Vitrix radiation!', u.x, u.z, lt);
           }
         }
         if (typeof sim.damageUnit === 'function') {
