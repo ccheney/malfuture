@@ -583,3 +583,55 @@ test('Matchmaker allows players: 0 for Spectator Host open lobbies on register a
   assert.equal(hbFull.data.listed, false);
   assert.equal(hbFull.data.reason, 'full');
 });
+
+test('MatchmakerClient publishes and syncs a spectator host with 0 players, listed as 0/N, and keeps a 28-character host name', async () => {
+  const store = createMemoryStore();
+  const handler = createMatchmakerHandler({ store });
+  const sentBodies = [];
+  const origFetch = globalThis.fetch;
+  const handlerFetch = makeHandlerFetch(handler);
+  globalThis.fetch = (url, init = {}) => {
+    if (typeof init.body === 'string' && init.body) sentBodies.push(JSON.parse(init.body));
+    return handlerFetch(url, init);
+  };
+  const hostName = 'Shoutcaster-Of-The-Neon-Mono'; // 28 characters
+  assert.equal(hostName.length, 28);
+  try {
+    const client = new MatchmakerClient({
+      endpoint: 'https://malfuture.test/api/matchmake',
+      heartbeatIntervalMs: 60_000,
+      pqcMode: 'off',
+    });
+    const reg = await client.publishRoom({
+      roomCode: 'MALF-SP45',
+      hostName,
+      players: 0,
+      maxPlayers: 4,
+      mapId: 'rustbasin',
+      mapName: 'Rustbasin Gulch',
+    });
+    assert.equal(reg.ok, true);
+    assert.equal(reg.listed, true);
+    const registerBody = sentBodies.find((b) => b.action === 'register');
+    assert.equal(registerBody.players, 0, 'Client sends 0, not Math.max(1, players)');
+    assert.equal(reg.room.players, 0);
+    assert.equal(reg.room.hostName, hostName);
+
+    const listed = await client.listRooms();
+    assert.equal(listed.rooms.length, 1);
+    assert.equal(listed.rooms[0].players, 0);
+    assert.equal(listed.rooms[0].maxPlayers, 4);
+    assert.equal(listed.rooms[0].hostName, hostName);
+
+    // A guest joins, then leaves: syncRoom must send 0 again.
+    await client.syncRoom({ players: 1, maxPlayers: 4 });
+    assert.equal((await client.listRooms()).rooms[0].players, 1);
+    await client.syncRoom({ players: 0, maxPlayers: 4 });
+    const hb = sentBodies.filter((b) => b.action === 'heartbeat').at(-1);
+    assert.equal(hb.players, 0);
+    assert.equal((await client.listRooms()).rooms[0].players, 0);
+    await client.closeRoom();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
