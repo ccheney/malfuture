@@ -575,9 +575,21 @@ export function collectRelicEvents(
       ...(typeof r.z === 'number' && Number.isFinite(r.z) ? { z: r.z } : {}),
     };
     if (socketTeam >= 0 && socketTeam !== prev.socketTeam) {
-      out.push({ tick, type: 'relic', team: socketTeam, label: `${teamName(socketTeam)} SECURED A RELIC`, ...pos });
+      out.push({
+        tick,
+        type: 'relic',
+        team: socketTeam,
+        label: `${teamName(socketTeam)} SOCKETED A SINGULARITY CORE`,
+        ...pos,
+      });
     } else if (carrierTeam >= 0 && carrierTeam !== prev.carrierTeam) {
-      out.push({ tick, type: 'relic', team: carrierTeam, label: `${teamName(carrierTeam)} CAPTURED A RELIC`, ...pos });
+      out.push({
+        tick,
+        type: 'relic',
+        team: carrierTeam,
+        label: `${teamName(carrierTeam)} CAPTURED A SINGULARITY CORE`,
+        ...pos,
+      });
     }
     seen.set(r.id, { carrierTeam, socketTeam });
   }
@@ -662,7 +674,8 @@ function validateReplayBounds(obj: Record<string, unknown>): void {
       throw new Error(`Invalid .malfreplay payload: header.${key} must be a string`);
     }
   }
-  if (hdr.teams !== undefined) {
+  // An empty or missing team list means the header did not record teams (the match config does).
+  if (hdr.teams !== undefined && !(Array.isArray(hdr.teams) && hdr.teams.length === 0)) {
     if (!Array.isArray(hdr.teams) || hdr.teams.length < MIN_REPLAY_TEAMS || hdr.teams.length > MAX_REPLAY_TEAMS) {
       throw new Error(`Invalid .malfreplay payload: a replay holds ${MIN_REPLAY_TEAMS} to ${MAX_REPLAY_TEAMS} teams`);
     }
@@ -698,7 +711,6 @@ export function validateAndNormalizeReplay(raw: unknown): ReplayData {
   if (!obj.header || typeof obj.header !== 'object' || Array.isArray(obj.header)) {
     throw new Error('Invalid .malfreplay payload: missing header');
   }
-  validateReplayBounds(obj);
   const rawMapgenVersion =
     obj.mapgenVersion !== undefined ? obj.mapgenVersion : (obj.header as Record<string, unknown>).mapgenVersion;
   if (rawMapgenVersion !== MAPGEN_VERSION) {
@@ -707,6 +719,8 @@ export function validateAndNormalizeReplay(raw: unknown): ReplayData {
   if (!Array.isArray(obj.commands)) {
     throw new Error('Invalid .malfreplay payload: commands must be an array');
   }
+  // Version refusals come first so an old recording gets the plain version message.
+  validateReplayBounds(obj);
 
   const commands = (obj.commands as ReplayCommandInput[])
     .map((entry, idx) => {
