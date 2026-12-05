@@ -1294,3 +1294,27 @@ test('Music access: next reaches every calm track within two passes, previous wi
     }
   });
 });
+
+test('Item 12 (stage 2): a flare sprite learns its prop was destroyed only while the prop is in sight', async () => {
+  const { collectEmissiveSpriteCandidates } = await import('../src/engine/render/fxPass.js');
+  const fog = makeTileFog(1);
+  const ctx = { ignoreFog: false };
+  const sim = { fog, map: { sceneSites: [] }, buildings: [] };
+  const isVisible = (wx, wz) => lightingMethods._isWorldVisible.call(ctx, sim, wx, wz);
+  const stack = { type: 'refineryColumnCluster', x: 60, y: 0, z: 60, colorStyle: 0 };
+  const props = [stack];
+  const sprites = () => collectEmissiveSpriteCandidates(props, { isWorldVisible: isVisible }).length;
+
+  assert.equal(sprites(), 1);
+  stack.state = 'destroyed'; // destroyed in fog
+  assert.equal(sprites(), 1, 'fog keeps the sprite the player last saw, as the column and light map do');
+  setTileFog(fog, 60, 60, 3, 2);
+  assert.equal(sprites(), 0, 'in sight, the sprite goes out');
+  setTileFog(fog, 60, 60, 3, 1);
+  assert.equal(sprites(), 0, 'and stays out in fog afterwards');
+  assert.equal(
+    collectEmissiveSpriteCandidates([{ ...stack, state: 'destroyed' }]).length,
+    0,
+    'no vision callback: live state'
+  );
+});

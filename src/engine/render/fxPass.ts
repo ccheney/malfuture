@@ -194,6 +194,12 @@ export interface EmissiveSpriteCollectOptions {
   camBounds?: CullBounds | null;
   /** Static scenery shows in explored fog, the same rule the prop instances follow. */
   isWorldExplored?: ((wx: number, wz: number) => boolean) | null;
+  /**
+   * Live vision. A sprite learns that its prop was destroyed only while the prop is in sight, the
+   * rule the light map and the smoke columns follow; fog keeps the state last seen. Leave it out
+   * (or null) to follow the live state.
+   */
+  isWorldVisible?: ((wx: number, wz: number) => boolean) | null;
   sampleTerrainHeight?: ((wx: number, wz: number) => number) | null;
   maxSprites?: number;
 }
@@ -227,6 +233,8 @@ interface SpriteSource {
   prop: PropInstanceLike;
   spec: EmissiveSpriteSpec;
   index: number;
+  /** Last prop state seen while the prop was in sight. */
+  seenLit: boolean;
 }
 
 interface SmokeSiteLike {
@@ -286,7 +294,7 @@ function buildStaticFxSources(
       const pid = (p as PropInstanceLike & { id?: number }).id;
       if (typeof pid === 'number') propById.set(pid, p);
       const spec = EMISSIVE_SPRITE_SPECS[p.type];
-      if (spec) sprites.push({ prop: p, spec, index: i });
+      if (spec) sprites.push({ prop: p, spec, index: i, seenLit: true });
 
       const isFlareProp = p.type === 'refineryColumnCluster' || p.type === 'industrialFlareStack';
       const isCrashProp = p.type === 'crashed_hulk_mid';
@@ -406,6 +414,7 @@ export function collectEmissiveSpriteCandidates(
   const maxSprites = Math.max(1, Math.floor(options.maxSprites ?? MAX_PREBLOOM_SPRITES));
   const bounds = options.camBounds ?? null;
   const isExplored = options.isWorldExplored ?? null;
+  const isVisible = options.isWorldVisible ?? null;
   const sampleH = options.sampleTerrainHeight ?? null;
 
   const sources = getStaticFxSources(staticProps, null, _spriteSourceCache).sprites;
@@ -413,8 +422,13 @@ export function collectEmissiveSpriteCandidates(
   let nonHeroSeen = 0;
 
   for (let k = 0; k < sources.length && out.length < maxSprites; k++) {
-    const { prop: p, spec, index: i } = sources[k];
-    if (!isPropLit(p)) continue;
+    const src = sources[k];
+    const { prop: p, spec, index: i } = src;
+    if (isDeadPropColorStyle(p.colorStyle)) continue;
+    const wx = propWorldX(p);
+    const wz = propWorldZ(p);
+    if (!isVisible || isVisible(wx, wz)) src.seenLit = isPropLit(p);
+    if (!src.seenLit) continue;
     if (heroOnly && !spec.hero) continue;
     if (!spec.hero) {
       const keep = !shedHalfNonHero || (nonHeroSeen & 1) === 0;
@@ -422,8 +436,6 @@ export function collectEmissiveSpriteCandidates(
       if (!keep) continue;
     }
 
-    const wx = propWorldX(p);
-    const wz = propWorldZ(p);
     if (bounds) {
       if (wx + 4 < bounds.minX || wx - 4 > bounds.maxX || wz + 4 < bounds.minZ || wz - 4 > bounds.maxZ) {
         continue;
@@ -1340,6 +1352,7 @@ export const fxPassMethods = {
       reliefLevel: this.perfRelief?.level ?? 0,
       camBounds,
       isWorldExplored,
+      isWorldVisible: isWorldVis,
       sampleTerrainHeight: sampleH,
     });
 
