@@ -701,7 +701,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     prereq: ['refinery', 'radar'],
     buildable: true,
     requiresPower: true,
-    desc: 'Early-mid game orbital spaceport. Build a Rocket Booster, assemble a 5-satellite Starlink array, and launch into LEO for 2 full FoW sweep passes before atmospheric burn-up.',
+    desc: 'Reusable two-stage Starship & Mechazilla spaceport. Build a reusable Starship stack once, load 5 Starlink satellites per launch, catch both stages, and sweep FoW across 2 passes.',
   },
   hive: {
     id: 'hive',
@@ -981,17 +981,21 @@ export const BUILDING_ORDER = [
 ];
 
 export const LAUNCHPAD_CONFIG = {
-  rocketCost: 350,
-  rocketAlloy: 80,
-  rocketTime: 10,
-  satCost: 300,
-  satAlloy: 60,
+  rocketCost: 900,
+  rocketAlloy: 220,
+  rocketTime: 18,
+  satCost: 325,
+  satAlloy: 75,
   satTime: 8,
-  launchCost: 150,
-  launchAlloy: 40,
-  ascentDuration: 3.6,
+  launchCost: 0,
+  launchAlloy: 0,
+  missionDuration: 23.5,
+  satDeployTime: 10.0,
+  finalPassBurnupProgress: 0.75,
   satCount: 5,
   maxPasses: 2,
+  /** Passes a team can hold in orbit at once (3 payloads); a launch that would exceed it is refused. */
+  maxOrbitPasses: 6,
   passDuration: 42,
   gapDuration: 3.5,
   burnupDuration: 4.6,

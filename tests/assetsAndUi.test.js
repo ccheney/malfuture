@@ -53,6 +53,8 @@ import { ObserverHud, computeObserverSnapshot } from '../src/ui/observerHud.js';
 import { ExpansionHud, collectOwnedAnchors } from '../src/ui/expansionHud.js';
 import { Simulation } from '../src/game/simulation.js';
 import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
+import { LAUNCHPAD_STACK } from '../src/game/launchpadStack.js';
+import { VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
 import { assertAllFinite } from './helpers.js';
 
 // 30 (Test #32). 67-Track OST Catalog & Audio Asset Integrity
@@ -220,7 +222,60 @@ test('135 faction buildings (27x5), 90 non-humanoid faction units (18x5), and de
     assert.ok(vertSigs.size >= 2, `Building ${bType} must have distinct faction geometry across factions`);
   }
   assert.equal(bldCount, 135, 'All 135 faction buildings validated');
-  assert.ok(lib.ambient?.orbital_rocket?.parts?.body, 'Ambient orbital_rocket mesh must exist');
+  assert.ok(lib.ambient?.orbital_booster?.parts?.body, 'Ambient orbital_booster mesh must exist');
+  assert.ok(lib.ambient?.orbital_starship?.parts?.body, 'Ambient orbital_starship mesh must exist');
+  assert.ok(countModelVerts(lib.ambient.orbital_booster) > 0, 'orbital_booster must have positive vertex count');
+  assert.ok(countModelVerts(lib.ambient.orbital_starship) > 0, 'orbital_starship must have positive vertex count');
+  for (const f of factions) {
+    const padModel = getBuildingModel(lib, 'launchpad', f);
+    assert.ok(padModel?.parts?.body, `${f}/launchpad must have body part`);
+    assert.ok(padModel?.parts?.catchCarriage, `${f}/launchpad must have articulated catchCarriage part`);
+    assert.equal(
+      padModel?.parts?.chopstickL?.parent,
+      'catchCarriage',
+      `${f}/launchpad chopstickL must parent to catchCarriage`
+    );
+    assert.equal(
+      padModel?.parts?.chopstickR?.parent,
+      'catchCarriage',
+      `${f}/launchpad chopstickR must parent to catchCarriage`
+    );
+    // The sim places the arms through this pivot: it must be the shared one for every faction
+    assert.equal(
+      padModel.parts.catchCarriage.pivot[1],
+      LAUNCHPAD_STACK.carriagePivotY,
+      `${f}/launchpad carriage pivot must sit at LAUNCHPAD_STACK.carriagePivotY`
+    );
+    assert.equal(padModel.parts.chopstickL.pivot[1], 0, `${f}/launchpad arms must hang at the carriage pivot height`);
+  }
+  // Stage heights and catch pins the sim flies and catches by
+  const meshYRange = (model) => {
+    const v = model.parts.body.mesh.vertices;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < v.length; i += VERTEX_STRIDE) {
+      minY = Math.min(minY, v[i + 1]);
+      maxY = Math.max(maxY, v[i + 1]);
+    }
+    return [minY, maxY];
+  };
+  const [boosterMin, boosterMax] = meshYRange(lib.ambient.orbital_booster);
+  assert.ok(Math.abs(boosterMin) < 0.02 && Math.abs(boosterMax - LAUNCHPAD_STACK.boosterHeight) < 0.02);
+  const [shipMin, shipMax] = meshYRange(lib.ambient.orbital_starship);
+  assert.ok(Math.abs(shipMin) < 0.02 && Math.abs(shipMax - LAUNCHPAD_STACK.shipHeight) < 0.02);
+  // Catch pins stick out past the hull on both sides at the pin height the arms close on
+  const pinVerts = (model, pinY, side) => {
+    const v = model.parts.body.mesh.vertices;
+    let n = 0;
+    for (let i = 0; i < v.length; i += VERTEX_STRIDE) {
+      if (Math.sign(v[i]) === side && Math.abs(v[i]) >= 0.58 && Math.abs(v[i + 1] - pinY) <= 0.07) n++;
+    }
+    return n;
+  };
+  for (const side of [-1, 1]) {
+    assert.ok(pinVerts(lib.ambient.orbital_booster, LAUNCHPAD_STACK.boosterPinY, side) > 0, 'Booster catch pins');
+    assert.ok(pinVerts(lib.ambient.orbital_starship, LAUNCHPAD_STACK.shipPinY, side) > 0, 'Starship catch pins');
+  }
   assert.ok(lib.expansion?.maglev_car?.parts?.body, 'Expansion maglev_car mesh must exist');
 
   let unitCount = 0;

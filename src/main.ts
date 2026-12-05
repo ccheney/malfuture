@@ -4289,6 +4289,18 @@ async function main(): Promise<void> {
             audio.playRocketLaunch?.(wx, wz, fac);
             music.notifyCombat(2.2, true);
             break;
+          case 'stage_sep':
+            audio.playStageSep?.(wx, wz, fac);
+            break;
+          case 'sonic_boom':
+            audio.playSonicBoom?.(wx, wz, fac);
+            break;
+          case 'sat_deploy':
+            audio.playSatDeploy?.(wx, wz, fac);
+            break;
+          case 'mechazilla_catch':
+            audio.playMechazillaCatch?.(wx, wz, fac);
+            break;
           case 'sat_burnup':
             audio.playSatBurnup?.(wx, wz, fac);
             break;

@@ -621,6 +621,10 @@ export const netCommandsMethods = {
         r2(b.upgradeProgress || 0),
         b.rocketStage || '',
         r2(b.rocketProgress || 0),
+        // Launchpad-only tail: flight count, Mechazilla carriage & arms, mission phase
+        ...(b.type === 'launchpad'
+          ? [b.flightCount || 0, r2(b.catchCarriageY ?? 2.2), r2(b.catchArmClose ?? 0.25), b.missionPhase || '']
+          : []),
       ]);
     }
 
@@ -728,8 +732,50 @@ export const netCommandsMethods = {
         baseY: r1(r.baseY),
         y: r1(r.y),
         z: r1(r.z),
+        padX: r1(r.padX),
+        padY: r1(r.padY),
+        padZ: r1(r.padZ),
+        dirX: r2(r.dirX),
+        dirZ: r2(r.dirZ),
         age: r2(r.age),
         duration: r1(r.duration),
+        phase: r.phase,
+        satsDeployed: Boolean(r.satsDeployed),
+        padDestroyed: Boolean(r.padDestroyed),
+        stageSepFired: Boolean(r.stageSepFired),
+        boosterCatchFired: Boolean(r.boosterCatchFired),
+        shipFlipFired: Boolean(r.shipFlipFired),
+        shipCatchFired: Boolean(r.shipCatchFired),
+        booster: r.booster
+          ? {
+              x: r2(r.booster.x),
+              y: r2(r.booster.y),
+              z: r2(r.booster.z),
+              yaw: r2(r.booster.yaw),
+              pitch: r2(r.booster.pitch),
+              roll: r2(r.booster.roll),
+              throttle: r2(r.booster.throttle),
+              flameKind: r.booster.flameKind,
+              caught: Boolean(r.booster.caught),
+              crashed: Boolean(r.booster.crashed),
+              visible: Boolean(r.booster.visible),
+            }
+          : undefined,
+        ship: r.ship
+          ? {
+              x: r2(r.ship.x),
+              y: r2(r.ship.y),
+              z: r2(r.ship.z),
+              yaw: r2(r.ship.yaw),
+              pitch: r2(r.ship.pitch),
+              roll: r2(r.ship.roll),
+              throttle: r2(r.ship.throttle),
+              flameKind: r.ship.flameKind,
+              caught: Boolean(r.ship.caught),
+              crashed: Boolean(r.ship.crashed),
+              visible: Boolean(r.ship.visible),
+            }
+          : undefined,
       })),
       burnupSats: (sat.burnupSats || []).map((b) => ({
         id: b.id,

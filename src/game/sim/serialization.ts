@@ -27,6 +27,7 @@ import type {
 import { createTeamState } from './economy.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.js';
+import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 
 interface SavedTeamState {
   id?: number;
@@ -98,6 +99,10 @@ interface SavedBuildingState {
   rocketProgress?: number;
   rocketTimer?: number;
   rocketDuration?: number;
+  flightCount?: number;
+  catchCarriageY?: number;
+  catchArmClose?: number;
+  missionPhase?: string;
   upgradePaidCredits?: number;
   upgradePaidAlloy?: number;
   baseMaxHp?: number | null;
@@ -470,6 +475,10 @@ export const serializationMethods = {
         rocketProgress: b.rocketProgress || 0,
         rocketTimer: b.rocketTimer || 0,
         rocketDuration: b.rocketDuration || 0,
+        flightCount: b.type === 'launchpad' ? b.flightCount || 0 : undefined,
+        catchCarriageY: b.type === 'launchpad' ? (b.catchCarriageY ?? 2.2) : undefined,
+        catchArmClose: b.type === 'launchpad' ? (b.catchArmClose ?? 0.25) : undefined,
+        missionPhase: b.type === 'launchpad' ? b.missionPhase || '' : undefined,
         upgradePaidCredits: b._upgradePaidCredits || 0,
         upgradePaidAlloy: b._upgradePaidAlloy || 0,
         baseMaxHp: b._baseMaxHp || null,
@@ -591,7 +600,15 @@ export const serializationMethods = {
       wreckage: this.wreckage.map((w) => ({ ...w })),
       craters: (this._craterHistory || []).map((c) => ({ ...c })),
       crystals,
-      orbitalSats: (this.orbitalSats || []).map(({ lanes: _lanes, ...rest }) => ({ ...rest })),
+      orbitalSats: (this.orbitalSats || []).map(({ lanes: _lanes, launchingRockets, burnupSats, ...rest }) => ({
+        ...rest,
+        launchingRockets: (launchingRockets || []).map((r) => ({
+          ...r,
+          booster: r.booster ? { ...r.booster } : r.booster,
+          ship: r.ship ? { ...r.ship } : r.ship,
+        })),
+        burnupSats: (burnupSats || []).map((bs) => ({ ...bs })),
+      })),
       dayNight: this.dayNight ? { ...this.dayNight } : null,
       weather: this.weather ? { ...this.weather } : null,
       explored: encodeBytes(exploredBytes),
@@ -844,6 +861,13 @@ export const serializationMethods = {
           rocketProgress: sb.rocketProgress || 0,
           rocketTimer: sb.rocketTimer || 0,
           rocketDuration: sb.rocketDuration || 0,
+          flightCount: sb.type === 'launchpad' ? sb.flightCount || 0 : undefined,
+          catchCarriageY: sb.type === 'launchpad' ? (sb.catchCarriageY ?? 2.2) : undefined,
+          catchArmClose: sb.type === 'launchpad' ? (sb.catchArmClose ?? 0.25) : undefined,
+          missionPhase:
+            sb.type === 'launchpad'
+              ? ((sb.missionPhase || '') as typeof sb.missionPhase & import('../types.js').StarshipMissionPhase)
+              : undefined,
           _upgradePaidCredits: sb.upgradePaidCredits || 0,
           _upgradePaidAlloy: sb.upgradePaidAlloy || 0,
           _baseMaxHp:
@@ -1028,7 +1052,24 @@ export const serializationMethods = {
       this.orbitalSats = this.teams.map((_, ti) => {
         const base = this._createTeamOrbitalSat(ti);
         const saved = snap.orbitalSats![ti];
-        return saved ? { ...base, ...saved, team: ti, lanes: base.lanes } : base;
+        if (!saved) return base;
+        return {
+          ...base,
+          ...saved,
+          team: ti,
+          lanes: base.lanes,
+          // Rebuild each mission from its pad: saves from before the two-stage rework lack the pad
+          // frame, both stage poses and the full mission duration.
+          launchingRockets: Array.isArray(saved.launchingRockets)
+            ? saved.launchingRockets.map((r) =>
+                restoreLaunchingRocket(
+                  r as unknown as Record<string, unknown>,
+                  this.buildings.find((b) => b && b.id === r.buildingId && b.type === 'launchpad')
+                )
+              )
+            : [],
+          burnupSats: Array.isArray(saved.burnupSats) ? saved.burnupSats.map((bs) => ({ ...bs })) : [],
+        };
       });
     } else {
       this.orbitalSats = this.teams.map((_, ti) => this._createTeamOrbitalSat(ti));
