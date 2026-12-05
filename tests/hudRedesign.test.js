@@ -904,6 +904,15 @@ test('queued orders: each dashed leg starts where the previous one ends', () => 
   assert.deepEqual(getCurrentOrderTarget({ ...shooter, attackTargetId: 62 }, foggedSim), { x: 70, z: 305 });
   const clearSim = { ...foggedSim, fog: { isWorldVisible: () => true } };
   assert.deepEqual(getCurrentOrderTarget({ ...shooter, attackTargetId: 60 }, clearSim), { x: 64, z: 310 });
+  // A unit shooting a prop: the leg ends at the prop, found by its `propId` in the sim's destructible props. A
+  // destroyed prop, or one the sim no longer holds, adds no leg.
+  const pylon = { propId: 9, id: 1, x: 44, z: 318, state: 'intact' };
+  const propSim = { destructibleProps: [pylon, { propId: 10, x: 1, z: 1, state: 'destroyed' }] };
+  const propShooter = { state: 'ATTACK_PROP' };
+  assert.deepEqual(getCurrentOrderTarget({ ...propShooter, attackPropId: 9 }, propSim), { x: 44, z: 318 });
+  assert.equal(getCurrentOrderTarget({ ...propShooter, attackPropId: 10 }, propSim), null);
+  assert.equal(getCurrentOrderTarget({ ...propShooter, attackPropId: 1 }, propSim), null);
+  assert.equal(getCurrentOrderTarget({ ...propShooter, attackPropId: 11 }, propSim), null);
   // A harvester sent to a crystal, with a move queued behind it: crystal first. Its move goal is stale.
   const harvester = {
     x: 30,

@@ -199,8 +199,14 @@ export function getCurrentOrderTarget(u: Record<string, any>, sim?: Record<strin
       }
       return point;
     }
-    case 'ATTACK_PROP':
-      return toOrderPathPoint(findById(sim?.props, u.attackPropId));
+    case 'ATTACK_PROP': {
+      // `attackPropId` holds the prop's `propId`; destructible props live in `destructibleProps`.
+      const id = u.attackPropId;
+      if (id == null) return null;
+      const list = Array.isArray(sim?.destructibleProps) ? sim.destructibleProps : sim?.props;
+      const prop = Array.isArray(list) ? list.find((p) => p && p.propId === id && p.state !== 'destroyed') : null;
+      return toOrderPathPoint(prop);
+    }
     case 'MOVE_TO_CRYSTAL':
     case 'HARVESTING': {
       const c = u.targetCrystal;
