@@ -372,10 +372,17 @@ export class HUDController {
   debugText: HTMLElement | null;
 
   creditsEl: HTMLElement | null;
+  vtxRateEl: HTMLElement | null;
+  resVtxModEl: HTMLElement | null;
+  resAlloyModEl: HTMLElement | null;
   alloyEl: HTMLElement | null;
   alloyRateEl: HTMLElement | null;
   popRowEl: HTMLElement | null;
   popValEl: HTMLElement | null;
+  popStorageFillEl: HTMLElement | null;
+  resPowerRowEl: HTMLElement | null;
+  powerDeltaEl: HTMLElement | null;
+  powerBarFillEl: HTMLElement | null;
   storageFillEl: HTMLElement | null;
   storageTextEl: HTMLElement | null;
   alloyStorageFillEl: HTMLElement | null;
@@ -563,10 +570,17 @@ export class HUDController {
     this.debugText = document.getElementById('debug-text');
 
     this.creditsEl = document.getElementById('credits-value');
+    this.vtxRateEl = document.getElementById('ribbon-vtx-rate');
+    this.resVtxModEl = document.getElementById('res-vtx-mod');
+    this.resAlloyModEl = document.getElementById('btn-alloy-market');
     this.alloyEl = document.getElementById('alloy-value');
     this.alloyRateEl = document.getElementById('alloy-rate');
     this.popRowEl = document.getElementById('res-pop-row');
     this.popValEl = document.getElementById('res-pop-val');
+    this.popStorageFillEl = document.getElementById('pop-storage-fill');
+    this.resPowerRowEl = document.getElementById('res-power-row');
+    this.powerDeltaEl = document.getElementById('power-delta');
+    this.powerBarFillEl = document.getElementById('power-bar-fill');
     this.storageFillEl = document.getElementById('storage-fill');
     this.storageTextEl = document.getElementById('storage-text');
     this.alloyStorageFillEl = document.getElementById('alloy-storage-fill');
@@ -732,12 +746,12 @@ export class HUDController {
     if (typeof document === 'undefined') return null;
     let pill = document.getElementById('hud-perf-pill') as HTMLButtonElement | null;
     if (!pill) {
-      const strip = document.getElementById('tactical-strip');
+      const strip = document.getElementById('hud-status-chips') || document.getElementById('tactical-strip');
       if (!strip) return null;
       pill = document.createElement('button');
       pill.type = 'button';
       pill.id = 'hud-perf-pill';
-      pill.className = 'perf-governor-pill';
+      pill.className = 'ch perf-governor-pill';
       pill.dataset.level = '0';
       pill.hidden = true;
       pill.setAttribute('aria-hidden', 'true');
@@ -748,11 +762,7 @@ export class HUDController {
       lbl.className = 'perf-pill-label';
       lbl.textContent = 'AUTO-TUNE · L1';
       pill.append(dot, lbl);
-      if (this.alertBtn && this.alertBtn.parentElement === strip) {
-        strip.insertBefore(pill, this.alertBtn);
-      } else {
-        strip.appendChild(pill);
-      }
+      strip.appendChild(pill);
     }
     return pill;
   }
@@ -864,26 +874,13 @@ export class HUDController {
   _initMultiplayerChrome(): void {
     if (typeof document === 'undefined') return;
 
-    // 1. Compact P2P status pill inside #tactical-strip (hidden when offline)
-    const strip = document.getElementById('tactical-strip');
+    // 1. Compact P2P status pill inside #hud-status-chips (hidden when offline)
+    const strip = document.getElementById('hud-status-chips') || document.getElementById('tactical-strip');
     if (strip && !document.getElementById('hud-mp-status-pill')) {
       const pill = document.createElement('div');
       pill.id = 'hud-mp-status-pill';
+      pill.className = 'ch hud-mp-status-pill';
       pill.hidden = true;
-      pill.style.cssText = [
-        'display:none',
-        'align-items:center',
-        'gap:5px',
-        'padding:3px 8px',
-        'border:1px solid rgba(44,246,255,0.55)',
-        'border-radius:4px',
-        'background:rgba(12,24,34,0.88)',
-        'color:#7ef9ff',
-        'font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace',
-        'letter-spacing:0.06em',
-        'white-space:nowrap',
-        'box-shadow:0 0 8px rgba(44,246,255,0.18)',
-      ].join(';');
       strip.appendChild(pill);
       this._mpStatusEl = pill;
     }
@@ -2353,20 +2350,33 @@ export class HUDController {
     const alloyRate = team.alloyIncome ?? 0;
     const alloyDrain = team.alloyDrain ?? 0;
     const alloyNet = alloyRate - alloyDrain;
+    const isVtxFull = credits >= storage;
+    const isAlloyFull = alloy >= alloyCap;
 
     if (this.creditsEl) {
-      const cStr = String(credits)
-        .padStart(5, '0')
-        .replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-      this._setText('credits', this.creditsEl, cStr);
+      this._setText('credits', this.creditsEl, credits.toLocaleString());
+    }
+    if (this.resVtxModEl) {
+      this.resVtxModEl.classList.toggle('is-full', isVtxFull);
+      this.resVtxModEl.title = `Vitrix storage ${credits} / ${storage}`;
+    }
+    if (this.vtxRateEl && isVtxFull) {
+      this._setText('ribbonVtxRate', this.vtxRateEl, 'FULL');
     }
     if (this.alloyEl) {
       this._setText('alloy', this.alloyEl, String(alloy).toLocaleString());
     }
+    if (this.resAlloyModEl) {
+      this.resAlloyModEl.classList.toggle('is-full', isAlloyFull);
+    }
     if (this.alloyRateEl) {
-      const sign = alloyNet >= 0 ? '+' : '';
-      this._setText('alloyRate', this.alloyRateEl, `${sign}${alloyNet.toFixed(1)}/s`);
-      this.alloyRateEl.style.color = alloyDrain > 0.05 ? (alloyNet < 0 ? '#ff6b4a' : '#f5c438') : '';
+      if (isAlloyFull) {
+        this._setText('alloyRate', this.alloyRateEl, 'FULL');
+      } else {
+        const alloyPerMin = Math.round(alloyNet * 60);
+        const sign = alloyPerMin >= 0 ? '+' : '';
+        this._setText('alloyRate', this.alloyRateEl, `${sign}${alloyPerMin}/m`);
+      }
       this.alloyRateEl.title =
         alloyDrain > 0.05
           ? `Income +${alloyRate.toFixed(1)}/s | Repair Drain -${alloyDrain.toFixed(1)}/s`
@@ -2375,17 +2385,15 @@ export class HUDController {
     if (this.storageFillEl) {
       const pct = clamp((credits / storage) * 100, 0, 100);
       this._setStyleWidth('storageW', this.storageFillEl, `${pct.toFixed(1)}%`);
-      const isFull = credits >= storage;
-      if (this._domCache.storageFull !== isFull) {
-        this._domCache.storageFull = isFull;
-        this.storageFillEl.classList.toggle('full', isFull);
+      if (this._domCache.storageFull !== isVtxFull) {
+        this._domCache.storageFull = isVtxFull;
+        this.storageFillEl.classList.toggle('full', isVtxFull);
       }
     }
     this._setText('storageText', this.storageTextEl, `${credits}/${storage}`);
     if (this.alloyStorageFillEl) {
       const aPct = clamp((alloy / alloyCap) * 100, 0, 100);
       this._setStyleWidth('alloyStorageW', this.alloyStorageFillEl, `${aPct.toFixed(1)}%`);
-      const isAlloyFull = alloy >= alloyCap;
       if (this._domCache.alloyStorageFull !== isAlloyFull) {
         this._domCache.alloyStorageFull = isAlloyFull;
         this.alloyStorageFillEl.classList.toggle('full', isAlloyFull);
@@ -2405,11 +2413,10 @@ export class HUDController {
       const isWarn = !isFull && ratio >= 0.85;
       if (this.popValEl) {
         this._setText('popVal', this.popValEl, `${used}/${cap}`);
-        if (this._domCache.popValCls !== `${isWarn}|${isFull}`) {
-          this._domCache.popValCls = `${isWarn}|${isFull}`;
-          this.popValEl.classList.toggle('is-warn', isWarn);
-          this.popValEl.classList.toggle('is-full', isFull);
-        }
+      }
+      if (this.popStorageFillEl) {
+        const popPct = clamp(ratio * 100, 0, 100);
+        this._setStyleWidth('popStorageW', this.popStorageFillEl, `${popPct.toFixed(1)}%`);
       }
       const popTip =
         queued > 0
@@ -2425,51 +2432,26 @@ export class HUDController {
           this._domCache.popTip = popTip;
           this.popRowEl.title = popTip;
         }
-      } else if (this.popValEl && this._domCache.popTip !== popTip) {
-        this._domCache.popTip = popTip;
-        this.popValEl.title = popTip;
       }
     }
 
     const produced = Math.max(0, Math.round(team.powerProduced ?? 20));
     const consumed = Math.max(0, Math.round(team.powerConsumed ?? 0));
+    const netPower = produced - consumed;
     const lowPower = produced < consumed;
 
     this._setHidden('lowPower', this.lowPowerBanner, !lowPower);
     this._setText('powerReadout', this.powerReadoutEl, `${produced}/${consumed}`);
-
-    // Positive grid (produced >= consumed) maps to 62%..100% (green); low-power maps < 55% (amber/red only)
-    let litCount;
-    if (produced >= consumed) {
-      if (produced === 0 && consumed === 0) {
-        litCount = 0;
-      } else if (consumed === 0) {
-        litCount = POWER_SEGMENT_COUNT;
-      } else {
-        const baseGreen = Math.round(POWER_SEGMENT_COUNT * 0.62);
-        const surplusRatio = clamp((produced - consumed) / Math.max(40, consumed), 0, 1);
-        litCount = clamp(
-          baseGreen + Math.round((POWER_SEGMENT_COUNT - baseGreen) * surplusRatio),
-          baseGreen,
-          POWER_SEGMENT_COUNT
-        );
-      }
-    } else {
-      const maxBrownout = Math.floor(POWER_SEGMENT_COUNT * 0.55) - 1;
-      const deficitRatio = produced / Math.max(1, consumed);
-      litCount = clamp(Math.round(deficitRatio * maxBrownout), produced > 0 ? 2 : 1, maxBrownout);
+    if (this.powerDeltaEl) {
+      this._setText('powerDelta', this.powerDeltaEl, netPower >= 0 ? `+${netPower}` : `${netPower}`);
     }
-
-    if (this._domCache.powerLitCount !== litCount) {
-      this._domCache.powerLitCount = litCount;
-      for (let i = 0; i < this._powerSegNodes.length; i++) {
-        const seg = this._powerSegNodes[i];
-        const isLit = i < litCount;
-        let zone = 'red';
-        if (i >= Math.floor(POWER_SEGMENT_COUNT * 0.55)) zone = 'green';
-        else if (i >= Math.floor(POWER_SEGMENT_COUNT * 0.28)) zone = 'amber';
-        seg.className = isLit ? `power-seg lit ${zone}` : 'power-seg';
-      }
+    if (this.resPowerRowEl) {
+      this.resPowerRowEl.classList.toggle('is-deficit', lowPower);
+      this.resPowerRowEl.title = `Grid supply ${produced}, draw ${consumed}`;
+    }
+    if (this.powerBarFillEl) {
+      const barPct = lowPower ? 100 : produced <= 0 ? 0 : clamp((consumed / produced) * 100, 0, 100);
+      this._setStyleWidth('powerBarW', this.powerBarFillEl, `${barPct.toFixed(1)}%`);
     }
   }
 

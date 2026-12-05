@@ -1683,6 +1683,12 @@ export class HudV2 {
 
     this._setText('vtxRate', this.vtxRateEl, `VTX ${_formatRatePerMin(vtxPerMin)}`);
     this._setText('alloyRate', this.alloyRateEl, `ALY ${_formatRatePerMin(alloyPerMin)}`);
+    if (typeof document !== 'undefined') {
+      const ribbonVtx = document.getElementById('ribbon-vtx-rate');
+      if (ribbonVtx && ribbonVtx.textContent !== 'FULL') {
+        ribbonVtx.textContent = _formatRatePerMin(vtxPerMin);
+      }
+    }
     this._setClass(
       'alloyRateCls',
       this.alloyRateEl,
