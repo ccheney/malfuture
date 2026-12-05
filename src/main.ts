@@ -75,6 +75,7 @@ import { VersionMismatchError, versionRefusalMessage } from './game/versionRefus
 import {
   DEFAULT_KEYBINDS,
   InputController,
+  formatKeyCodeLabel,
   normalizeKeybindMap,
   createKeybindSync,
   saveKeybindMap,
@@ -2264,6 +2265,60 @@ async function main(): Promise<void> {
   let lastFinalizedReplay: ReplayData | null = null;
   let lastFinalizedReplayBytes: Uint8Array | null = null;
 
+  const leaveActiveMultiplayerForSolo = () => {
+    clearStaleJoinTimer();
+    matchmaker.closeRoom();
+    if (netSession.isOnline()) {
+      netSession.leave();
+      updateHudNetStatus();
+    }
+    dialogsRef?.syncMultiplayerState?.(buildUiNetState());
+  };
+
+  const resetPerMatchRuntimeState = () => {
+    uiState.selectedIds = [];
+    uiState.mode = 'normal';
+    uiState.placement = { active: false, type: null, tx: 0, tz: 0, valid: false };
+    uiState.marquee.active = false;
+    uiState.unitToGroup.clear();
+    uiState.orderMarkers.length = 0;
+    uiState.selectedMapObject = null;
+    uiState.hoveredMapObject = null;
+
+    inputRef?.groups?.clear?.();
+    inputRef?.resetInputState?.();
+    inputRef?.clearCameraBookmarks?.();
+
+    hudRef?.resetForMatch?.();
+    holoComms.resetForMatch?.();
+    webMcp?.clearChat?.();
+    dialogsRef?.resetPublishPanels?.();
+
+    deferredIntroToast = null;
+    lastCataclysmMusic = false;
+    sectorNewsHeadline = '';
+    sectorNewsBatchLines = [];
+    sectorAdSlogans = [];
+    sectorShopNames = [];
+    placeKillsByName.clear();
+    placeLossesByName.clear();
+    trackedCombatCoords.clear();
+    combatSweepStamp = 0;
+    lastTickerRefreshSec = -999;
+    lastDestroyedBridgeCount = 0;
+    lastTickerDisaster = '';
+    lastCapturedRelics = 0;
+    lastFrameSimTick = -1;
+    lastSignageExtractTick = -1;
+    lastSignageExtractSec = -999;
+    canvasCssDirty = true;
+
+    lastYardHpRatio = 1.0;
+    accumulator = 0;
+    autosaveAccum = 0;
+    harvCycleIdx = 0;
+  };
+
   const startSkirmish = (opts: MatchOpts = {}) => {
     localAi.releaseSessions?.();
     spectatorBypass.handle({ kind: 'start-match', isReplay: Boolean(opts.isReplay) });
@@ -2375,8 +2430,6 @@ async function main(): Promise<void> {
     audio.setLocalFaction?.(resolvedPlayerFaction);
     audio.resetMixAfterDefeat?.();
     ambience.reset();
-    holoComms.resetDefeatOverlay?.();
-    holoComms.clearYardDamage?.();
     holoComms.preloadPortrait(resolvedPlayerFaction);
     try {
       const bakedIcons = renderer?.bakeFactionIcons?.(resolvedPlayerFaction);
@@ -2389,26 +2442,15 @@ async function main(): Promise<void> {
     }
     updateHudNetStatus();
 
-    // Reset UI state
-    uiState.selectedIds = [];
-    uiState.mode = 'normal';
-    uiState.placement = { active: false, type: null, tx: 0, tz: 0, valid: false };
-    uiState.marquee.active = false;
-    uiState.unitToGroup.clear();
-    uiState.orderMarkers.length = 0;
-    input.groups.clear();
-    input.resetInputState?.();
+    resetPerMatchRuntimeState();
 
     endgameShown = false;
     matchHistoryRecorded = false;
     endScreenDismissed = false;
     defeatSequencePending = false;
-    lastYardHpRatio = 1.0;
-    accumulator = 0;
     lastAudioSeq = 0;
     lastAlertTime = -1;
     lastReadyBuilding = null;
-    harvCycleIdx = 0;
 
     if (!opts.isReplay) {
       replayEvents.reset();
@@ -2701,25 +2743,6 @@ async function main(): Promise<void> {
     }
 
     setPaused(Boolean(opts.startPaused));
-    autosaveAccum = 0;
-    lastCataclysmMusic = false;
-    sectorNewsHeadline = '';
-    sectorNewsBatchLines = [];
-    sectorAdSlogans = [];
-    sectorShopNames = [];
-    placeKillsByName.clear();
-    placeLossesByName.clear();
-    trackedCombatCoords.clear();
-    combatSweepStamp = 0;
-    lastTickerRefreshSec = -999;
-    lastDestroyedBridgeCount = 0;
-    lastTickerDisaster = '';
-    lastCapturedRelics = 0;
-    lastFrameSimTick = -1;
-    lastSignageExtractTick = -1;
-    canvasCssDirty = true;
-    uiState.selectedMapObject = null;
-    uiState.hoveredMapObject = null;
     if (!opts.startPaused) {
       pushMatchHistoryGuard();
       if (!opts.isReplay) {
@@ -2845,6 +2868,8 @@ async function main(): Promise<void> {
     validateSavedMatchPayload(saved, MAPGEN_VERSION);
     spectatorBypass.handle({ kind: 'restore-save' });
     localAi.releaseSessions?.();
+    leaveActiveMultiplayerForSolo();
+    if (renderer) renderer.ignoreFog = false;
     stopReplayPlayback();
     const cfg = saved.matchConfig || {};
     const mapId = cfg.mapId || cfg.map || 'rustbasin';
@@ -2876,8 +2901,6 @@ async function main(): Promise<void> {
     audio.setLocalFaction?.(resolvedPlayerFaction);
     audio.resetMixAfterDefeat?.();
     ambience.reset();
-    holoComms.resetDefeatOverlay?.();
-    holoComms.clearYardDamage?.();
     holoComms.preloadPortrait(resolvedPlayerFaction);
     try {
       const bakedIcons = renderer?.bakeFactionIcons?.(resolvedPlayerFaction);
@@ -2889,26 +2912,18 @@ async function main(): Promise<void> {
       console.warn('Icon bake failed:', err);
     }
 
-    uiState.selectedIds = [];
-    uiState.mode = 'normal';
-    uiState.placement = { active: false, type: null, tx: 0, tz: 0, valid: false };
-    uiState.marquee.active = false;
-    uiState.unitToGroup.clear();
-    uiState.orderMarkers.length = 0;
-    input.groups.clear();
+    resetPerMatchRuntimeState();
+    hud?.setReadOnly?.(false);
+    input?.setReadOnly?.(false);
 
     endgameShown = Boolean(sim.gameOver);
     matchHistoryRecorded = Boolean(sim.gameOver);
     endScreenDismissed = false;
     defeatSequencePending = false;
     ftueCoach.resetMatch();
-    lastYardHpRatio = 1.0;
-    accumulator = 0;
-    autosaveAccum = 0;
     lastAudioSeq = sim.audioEvents?.length || 0;
     lastAlertTime = sim.time || -1;
     lastReadyBuilding = sim.teams?.[0]?.readyBuilding || null;
-    harvCycleIdx = 0;
 
     resetMatchIntro();
     introSession.reset();
@@ -3074,6 +3089,7 @@ async function main(): Promise<void> {
       startPaused: Boolean(opts.pausedForBriefing),
     };
     bootSplash?.skipImmediate();
+    leaveActiveMultiplayerForSolo();
     dialogs._wasPausedBeforeModal = false;
     dialogs.closeAll();
     dialogs.hasActiveMatch = true;
@@ -3833,7 +3849,8 @@ async function main(): Promise<void> {
       }
       if (res?.ok) {
         applySettings({ voiceCmdEnabled: true });
-        hudRef?.showToast?.('On-device Voice Pack ready (Hold V)', 2600);
+        const pttLabel = formatKeyCodeLabel(normalizeKeybindMap(settings.keybinds).voicePtt);
+        hudRef?.showToast?.(`On-device Voice Pack ready (Hold ${pttLabel})`, 2600);
       } else {
         hudRef?.showToast?.(res?.error || 'Voice pack install unavailable in this browser', 3200);
       }
@@ -3997,25 +4014,15 @@ async function main(): Promise<void> {
       const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
       rememberSkirmishSetup('playAgain', true);
       unlockAudio();
-      clearStaleJoinTimer();
-      matchmaker.closeRoom();
-      if (netSession.isOnline()) {
-        netSession.leave();
-        updateHudNetStatus();
-      }
+      leaveActiveMultiplayerForSolo();
       clearAutosave();
       startSkirmish({ ...currentMatchOpts, ...opts, startPaused: false });
     },
     onNewSeedRematch: (rawOpts?: unknown) => {
       const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
       unlockAudio();
-      clearStaleJoinTimer();
-      matchmaker.closeRoom();
       const online = netSession.isOnline();
-      if (online) {
-        netSession.leave();
-        updateHudNetStatus();
-      }
+      leaveActiveMultiplayerForSolo();
       clearAutosave();
       const rematchOpts = buildNewSeedRematchOptions({ ...currentMatchOpts, ...opts });
       dialogs.setSkirmishOptions(rematchOpts);
@@ -4327,6 +4334,7 @@ async function main(): Promise<void> {
   netSession.onMatchStart = ({ matchConfig, mapSeed, localTeam, isSpectatorHost, role }: NetMatchStartPayload) => {
     unlockAudio();
     bootSplash?.skipImmediate();
+    leaveActiveMultiplayerForSolo();
     dialogs._wasPausedBeforeModal = false;
     dialogs.closeAll();
     dialogs.hasActiveMatch = true;
@@ -5224,8 +5232,9 @@ async function main(): Promise<void> {
   window.addEventListener(
     'keydown',
     (e) => {
+      const voicePttCode = normalizeKeybindMap(settings.keybinds).voicePtt;
       if (!settings.voiceCmdEnabled || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.code !== 'KeyV') return;
+      if (e.code !== voicePttCode) return;
       if (dialogs.isAnyModalOpen()) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -5242,7 +5251,8 @@ async function main(): Promise<void> {
   window.addEventListener(
     'keyup',
     (e) => {
-      if (e.code !== 'KeyV' || !settings.voiceCmdEnabled) return;
+      const voicePttCode = normalizeKeybindMap(settings.keybinds).voicePtt;
+      if (e.code !== voicePttCode || !settings.voiceCmdEnabled) return;
       if (!dialogs.isAnyModalOpen()) {
         const tag = document.activeElement?.tagName;
         if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
@@ -5297,28 +5307,35 @@ async function main(): Promise<void> {
     if (e.code === 'Digit1') {
       observerHud.setCasterTab('economy');
       e.preventDefault();
+      e.stopImmediatePropagation();
     } else if (e.code === 'Digit2') {
       observerHud.setCasterTab('production');
       e.preventDefault();
+      e.stopImmediatePropagation();
     } else if (e.code === 'Digit3') {
       observerHud.setCasterTab('army');
       e.preventDefault();
+      e.stopImmediatePropagation();
     } else if (e.code === 'Digit4') {
       observerHud.setCasterTab('graphs');
       e.preventDefault();
+      e.stopImmediatePropagation();
     } else if (e.code === 'KeyH') {
       observerHud.toggleCasterVisible();
       e.preventDefault();
+      e.stopImmediatePropagation();
     } else if ((e.code === 'BracketLeft' || (e.code === 'ArrowLeft' && e.shiftKey)) && replayManager.playback) {
       const pb = replayManager.playback;
       const targetTick = Math.max(0, pb.currentTick - 200);
       observerHud.cb.onSeekTick?.(targetTick);
       e.preventDefault();
+      e.stopImmediatePropagation();
     } else if ((e.code === 'BracketRight' || (e.code === 'ArrowRight' && e.shiftKey)) && replayManager.playback) {
       const pb = replayManager.playback;
       const targetTick = Math.min(pb.totalTicks, pb.currentTick + 200);
       observerHud.cb.onSeekTick?.(targetTick);
       e.preventDefault();
+      e.stopImmediatePropagation();
     }
   });
 
@@ -6901,6 +6918,9 @@ async function main(): Promise<void> {
         dt: rawDt,
       });
       uiState.ftueTarget = ftueCoach.getActiveObjectiveTarget();
+      (metrics as Record<string, unknown>).audioTelemetry = uiState.showDebug
+        ? (audio.getAudioTelemetry?.() ?? null)
+        : null;
       hud.update(renderSim as unknown as HudSimLike, uiState, metrics, music.getState());
       if (observerHud?.active) {
         observerHud.update(
@@ -6908,13 +6928,6 @@ async function main(): Promise<void> {
           replayManager.playback ? replayManager.playback.getState() : null,
           replayManager.playback?.replay?.summary?.events || []
         );
-      }
-      if (uiState.showDebug && hud.debugText) {
-        const at = audio.getAudioTelemetry?.();
-        if (at) {
-          const lat = at.averageLatencyMs != null ? `${at.averageLatencyMs.toFixed(1)}ms` : 'n/a';
-          hud.debugText.textContent += `\nAUDIO: ${at.state || 'closed'} | VOICES: ${at.activeVoices}/${at.maxGlobalVoices} | SHED: L${at.shedLevel} | UNDERRUNS: ${at.underrunCount} | LAT: ${lat}`;
-        }
       }
       hud.renderOverlay(renderSim as unknown as HudSimLike, camera, uiState, timeSec);
     }

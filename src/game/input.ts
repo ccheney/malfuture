@@ -73,8 +73,11 @@ export interface InputCameraLike {
   invViewProj?: Mat4Like | null;
   height?: number;
   goalHeight?: number;
+  minHeight?: number;
+  maxHeight?: number;
   distance?: number;
   yaw?: number;
+  goalYaw?: number;
   targetX?: number;
   targetZ?: number;
   goalTargetX?: number;
@@ -305,7 +308,8 @@ export type KeybindActionId =
   | 'springSleeper'
   | 'compoundLockdown'
   | 'advanceWonder'
-  | 'sabotageFactory';
+  | 'sabotageFactory'
+  | 'voicePtt';
 
 export type KeybindMap = Record<KeybindActionId, string>;
 
@@ -345,6 +349,7 @@ export const KEYBIND_ACTION_META: readonly KeybindActionMeta[] = Object.freeze([
   { id: 'settings', label: 'System Settings', category: 'SYSTEM', defaultCode: 'KeyO' },
   { id: 'toggleDebug', label: 'Telemetry Overlay', category: 'SYSTEM', defaultCode: 'KeyF' },
   { id: 'chat', label: 'Toggle Chat', category: 'SYSTEM', defaultCode: 'Enter' },
+  { id: 'voicePtt', label: 'Voice Push-to-Talk', category: 'SYSTEM', defaultCode: 'Backquote' },
 ] as const);
 
 export const DEFAULT_KEYBINDS: Readonly<KeybindMap> = Object.freeze(
@@ -1312,6 +1317,17 @@ export class InputController {
     return this.syncPlatformLocks();
   }
 
+  _abortWallPainting(): void {
+    this._wallPainting = false;
+    this._lastWallTileKey = '';
+    if (this.uiState?.placement) {
+      this.uiState.placement.lineTiles = null;
+      this.uiState.placement.lineCount = 0;
+      this.uiState.placement.lineCost = 0;
+      this.uiState.placement.lineAlloy = 0;
+    }
+  }
+
   resetInputState() {
     this.keysDown.clear();
     if (!this.isPointerLocked()) {
@@ -1319,6 +1335,7 @@ export class InputController {
     }
     this._leftDown = false;
     this._midDragging = false;
+    this._abortWallPainting();
     this._lastUnlockedClientX = Number.NaN;
     this._lastUnlockedClientY = Number.NaN;
     this._pointerOverHud = false;
@@ -1691,11 +1708,12 @@ export class InputController {
     );
 
     const endPointer = (e: PointerEvent) => {
+      const isCancel = e.type === 'pointercancel';
       if (this._lockedMinimapDragging) {
         const target = this._lockedMinimapEl;
         this._lockedMinimapDragging = false;
         this._lockedMinimapEl = null;
-        if (target && typeof PointerEvent === 'function' && typeof target.dispatchEvent === 'function') {
+        if (!isCancel && target && typeof PointerEvent === 'function' && typeof target.dispatchEvent === 'function') {
           const rect = this._getCanvasRect();
           target.dispatchEvent(
             new PointerEvent('pointerup', {
@@ -1713,28 +1731,36 @@ export class InputController {
         return;
       }
 
-      if (this._midDragging && (e.button === 1 || e.button === 0)) {
+      if (this._midDragging && (isCancel || e.button === 1 || e.button === 0)) {
         this._midDragging = false;
         if (this.canvas.hasPointerCapture?.(e.pointerId)) {
           this.canvas.releasePointerCapture(e.pointerId);
         }
-        return;
+        if (!isCancel) return;
       }
 
-      if (e.button === 0 && this._wallPainting) {
-        this._wallPainting = false;
-        this._lastWallTileKey = '';
-        this._commitWallDragLine();
+      if (this._wallPainting && (isCancel || e.button === 0)) {
+        if (isCancel) {
+          this._abortWallPainting();
+        } else {
+          this._wallPainting = false;
+          this._lastWallTileKey = '';
+          this._commitWallDragLine();
+        }
         if (this.canvas.hasPointerCapture?.(e.pointerId)) {
           this.canvas.releasePointerCapture(e.pointerId);
         }
-        return;
+        if (!isCancel) return;
       }
 
-      if (e.button === 0 && this._leftDown) {
+      if (this._leftDown && (isCancel || e.button === 0)) {
         this._leftDown = false;
         if (this.canvas.hasPointerCapture?.(e.pointerId)) {
           this.canvas.releasePointerCapture(e.pointerId);
+        }
+        if (isCancel) {
+          this.uiState.marquee.active = false;
+          return;
         }
         if (this.uiState.marquee.active) {
           this._finishMarqueeSelection(e.shiftKey);
@@ -2601,7 +2627,7 @@ export class InputController {
       if (hitB.type === 'yard') {
         const fac = this._getLocalFaction(sim);
         this.onUiNotify?.(
-          `${getDefName(BUILDINGS.yard, fac)} cannot be sold — press [U] to pack into ${getDefName(UNITS.mcv, fac)}`
+          `${getDefName(BUILDINGS.yard, fac)} cannot be sold — press [${formatKeyCodeLabel(this.keybinds.packDeploy)}] to pack into ${getDefName(UNITS.mcv, fac)}`
         );
         this._playAudioOrClick('playError');
         return;
@@ -2836,9 +2862,7 @@ export class InputController {
 
     // Cancel placement or special cursor mode on right-click
     if (this.uiState.placement.active) {
-      this._wallPainting = false;
-      this.uiState.placement.lineTiles = null;
-      this.uiState.placement.lineCount = 0;
+      this._abortWallPainting();
       this.uiState.placement.active = false;
       this.uiState.placement.type = null;
       this.onModeChange();
@@ -3514,6 +3538,7 @@ export class InputController {
 
     if (e.code === 'Escape') {
       if (this.uiState.placement.active) {
+        this._abortWallPainting();
         this.uiState.placement.active = false;
         this.uiState.placement.type = null;
         this.onModeChange();
@@ -3552,14 +3577,12 @@ export class InputController {
         }
         break;
       case 'stop': {
-        if (this.hasCombatSelection(sim)) {
-          const ids = this._getSelectedFriendlyUnitIds(sim);
-          if (ids.length > 0) {
-            if (!this._dispatch('stop', { unitIds: ids })) {
-              sim.issueStop?.(ids);
-            }
-            this.audio?.playClick?.();
+        const ids = this._getSelectedFriendlyUnitIds(sim);
+        if (ids.length > 0) {
+          if (!this._dispatch('stop', { unitIds: ids })) {
+            sim.issueStop?.(ids);
           }
+          this.audio?.playClick?.();
         }
         break;
       }
@@ -3797,6 +3820,14 @@ export class InputController {
       this.camera.jumpTo(bm.x, bm.z);
     } else if (typeof this.camera.focusOn === 'function') {
       this.camera.focusOn(bm.x, bm.z);
+    }
+    if (typeof bm.yaw === 'number' && Number.isFinite(bm.yaw)) {
+      this.camera.goalYaw = bm.yaw;
+    }
+    if (typeof bm.height === 'number' && Number.isFinite(bm.height)) {
+      const minH = typeof this.camera.minHeight === 'number' ? this.camera.minHeight : 14;
+      const maxH = typeof this.camera.maxHeight === 'number' ? this.camera.maxHeight : 80;
+      this.camera.goalHeight = clamp(bm.height, minH, maxH);
     }
     this.audio?.playClick?.();
     return true;

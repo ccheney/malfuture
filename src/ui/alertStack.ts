@@ -241,6 +241,12 @@ export class AlertStackModel {
     if (gone.length) this.chips = this.chips.filter((c) => c.expiresAt > now);
     return gone;
   }
+
+  /** Clears all active chips and resets lastNoticeAt for a fresh match. */
+  clear(): void {
+    this.chips.length = 0;
+    this.lastNoticeAt = Number.NEGATIVE_INFINITY;
+  }
 }
 
 /**

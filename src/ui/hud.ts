@@ -1647,6 +1647,27 @@ export class HUDController {
     }
   }
 
+  clearChatHistory(): void {
+    this.closeChatInput();
+    this._chatFeed?.replaceChildren?.();
+    this._chatMsgSeq = 0;
+    if (this._chatFadeTimer) {
+      clearTimeout(this._chatFadeTimer);
+      this._chatFadeTimer = null;
+    }
+    if (this._chatRoot) {
+      this._chatRoot.style.opacity = '0';
+    }
+  }
+
+  resetForMatch(): void {
+    this.clearChatHistory();
+    this.hudV2?.resetForMatch?.();
+    this._lastAlertTouchTime = -1;
+    this._lastHudSimTick = -1;
+    this._lastHudSelKey = '';
+  }
+
   _initStaticChrome(): void {
     // Tab icons
     for (const tab of ['structures', 'droids', 'vehicles', 'research']) {
@@ -1995,7 +2016,7 @@ export class HUDController {
       setTitle('#cmd-stop', `Stop (${formatKeyCodeLabel(kb.stop)})`);
       setTitle('#btn-tech', `Open Command Progression Tech Tree (${formatKeyCodeLabel(kb.techTree)})`);
       document.getElementById('alert-ticker')?.setAttribute('aria-keyshortcuts', keyCodeToAriaShortcut(kb.jumpAlert));
-
+      document.getElementById('btn-voice-ptt')?.setAttribute('data-tip-keys', formatKeyCodeLabel(kb.voicePtt));
       document
         .getElementById('btn-pause')
         ?.setAttribute('data-tip-keys', `${formatKeyCodeLabel(kb.pauseAlt)} ${formatKeyCodeLabel(kb.pause)}`);
@@ -2788,11 +2809,17 @@ export class HUDController {
       if (def.id === 'hive')
         bonuses.push('Maintains 80-drone reserve; launches returning 18-drone sorties (range 16.5).');
       if (def.id === 'emptower')
-        bonuses.push(`Intercepts enemy drone swarms & unlocks [X] ${getDefName(POWERS.emp_shockwave, factionId)}.`);
+        bonuses.push(
+          `Intercepts enemy drone swarms & unlocks [${formatKeyCodeLabel(this._keybinds.powerEmp)}] ${getDefName(POWERS.emp_shockwave, factionId)}.`
+        );
       if (def.id === 'radar')
-        bonuses.push(`Reveals tactical Minimap & unlocks [V] ${getDefName(POWERS.recon_sweep, factionId)}.`);
+        bonuses.push(
+          `Reveals tactical Minimap & unlocks [${formatKeyCodeLabel(this._keybinds.powerRecon)}] ${getDefName(POWERS.recon_sweep, factionId)}.`
+        );
       if (def.id === 'superweapon')
-        bonuses.push(`Unlocks [C] ${getDefName(POWERS.catalyst_strike, factionId)} (requires online grid power).`);
+        bonuses.push(
+          `Unlocks [${formatKeyCodeLabel(this._keybinds.powerCatalyst)}] ${getDefName(POWERS.catalyst_strike, factionId)} (requires online grid power).`
+        );
     } else if (kind === 'unit') {
       const w = def.weapon;
       if ((w?.bonusVsAir ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsAir - 1) * 100)}% vs Air & Swarms`);
@@ -5047,9 +5074,26 @@ export class HUDController {
     setLead(renderEl, renderMs);
     if (tickEl) tickEl.textContent = String(tick);
 
-    this.debugText.textContent =
+    const at = metrics.audioTelemetry as
+      | {
+          state?: string;
+          activeVoices?: number;
+          maxGlobalVoices?: number;
+          shedLevel?: number;
+          underrunCount?: number;
+          averageLatencyMs?: number | null;
+        }
+      | null
+      | undefined;
+    const baseText =
       `UNITS ${units} · BLDG ${buildings} · TEAMS ${aliveTeams}/${totalTeams} · MAP ${sim.map?.id || sim.mapId || 'rustbasin'}\n` +
       `CAM (${(metrics.camX || 0).toFixed(1)}, ${(metrics.camZ || 0).toFixed(1)}) H=${(metrics.camH || 0).toFixed(1)}`;
+    if (at) {
+      const lat = at.averageLatencyMs != null ? `${at.averageLatencyMs.toFixed(1)}ms` : 'n/a';
+      this.debugText.textContent = `${baseText}\nAUDIO: ${at.state || 'closed'} | VOICES: ${at.activeVoices}/${at.maxGlobalVoices} | SHED: L${at.shedLevel} | UNDERRUNS: ${at.underrunCount} | LAT: ${lat}`;
+    } else {
+      this.debugText.textContent = baseText;
+    }
   }
 
   renderOverlay(

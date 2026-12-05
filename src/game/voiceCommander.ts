@@ -593,14 +593,20 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
   }
 
   // 5. Build structures
+  // Words like "make", "deploy", and "queue" match TRAIN_VERB_RE; allow them to fall through
+  // to building matching when no unit matches, while strict train verbs ("train", "recruit") stay unit-only.
   const buildVerb = BUILD_VERB_RE.test(norm);
   const trainVerb = TRAIN_VERB_RE.test(norm);
+  const sharedProdVerb = /\b(make|deploy|queue)\b/.test(norm);
+  const uMatch =
+    (trainVerb ? findLoreMatch(norm, LORE_UNIT_ALIASES, TRAIN_VERB_RE) : null) || findAliasMatch(norm, UNIT_ALIASES);
 
-  if (buildVerb || !trainVerb) {
+  if (buildVerb || !trainVerb || (sharedProdVerb && !uMatch)) {
     const bMatch =
-      (buildVerb ? findLoreMatch(norm, LORE_BUILDING_ALIASES, BUILD_VERB_RE) : null) ||
-      findAliasMatch(norm, BUILDING_ALIASES);
-    if (bMatch && (buildVerb || !findAliasMatch(norm, UNIT_ALIASES))) {
+      (buildVerb || sharedProdVerb
+        ? findLoreMatch(norm, LORE_BUILDING_ALIASES, /\b(build|construct|place|erect|make|deploy|queue)\b/)
+        : null) || findAliasMatch(norm, BUILDING_ALIASES);
+    if (bMatch && (buildVerb || !uMatch)) {
       return {
         action: 'build',
         category: 'build',
@@ -614,8 +620,6 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
 
   // 6. Train units
   if (trainVerb || !buildVerb) {
-    const uMatch =
-      (trainVerb ? findLoreMatch(norm, LORE_UNIT_ALIASES, TRAIN_VERB_RE) : null) || findAliasMatch(norm, UNIT_ALIASES);
     if (uMatch) {
       // Count from the words around the name, so "K-9 Striker" or "Six-Cell Hive-Truck" is not read as a count.
       const countText = norm.replace(phraseRegExp(uMatch.matchedPhrase), ' ');
@@ -972,13 +976,8 @@ export class VoiceCommander {
         } catch {
           this._localActive = false;
         }
-      } else if (this.preferLocal) {
-        try {
-          rec.processLocally = true;
-          this._localActive = rec.processLocally === true;
-        } catch {
-          this._localActive = false;
-        }
+      } else {
+        this._localActive = false;
       }
 
       // Apply SpeechRecognitionPhrase command biasing when supported

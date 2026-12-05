@@ -3123,3 +3123,40 @@ test('a sample with no buffer evicts nothing at the voice cap (#178)', () => {
     h.cleanup();
   }
 });
+
+test('Issue #223: VoiceCommander processLocally false-positive guard & make/deploy/queue building fallthrough', async () => {
+  // 1. make/deploy/queue <building> falls through to building match, while strict train <building> stays null
+  assert.deepEqual(voiceResult('make refinery'), { action: 'build', params: { buildingType: 'refinery' } });
+  assert.deepEqual(voiceResult('deploy turret'), { action: 'build', params: { buildingType: 'turret' } });
+  assert.deepEqual(voiceResult('queue barracks'), { action: 'build', params: { buildingType: 'droidbay' } });
+  assert.deepEqual(voiceResult('make tank'), { action: 'train', params: { unitType: 'tank', count: 1 } });
+  assert.equal(voiceResult('train power'), null);
+
+  // 2. When SpeechRecognition does not expose processLocally on the instance, localActive must remain false
+  class LegacySpeechRecognition {
+    constructor() {
+      this.lang = '';
+      this.continuous = false;
+      this.interimResults = false;
+    }
+    start() {
+      this.onstart?.();
+    }
+    stop() {
+      this.onend?.();
+    }
+  }
+  const prevSR = globalThis.SpeechRecognition;
+  const prevWSR = globalThis.webkitSpeechRecognition;
+  globalThis.SpeechRecognition = LegacySpeechRecognition;
+  delete globalThis.webkitSpeechRecognition;
+  try {
+    const vc = new VoiceCommander({ enabled: true, processLocally: true });
+    assert.equal(vc.start(), true);
+    assert.equal(vc.getState().localActive, false, 'legacy SpeechRecognition must not report localActive: true');
+    vc.destroy();
+  } finally {
+    globalThis.SpeechRecognition = prevSR;
+    globalThis.webkitSpeechRecognition = prevWSR;
+  }
+});

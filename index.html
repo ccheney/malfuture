@@ -320,7 +320,7 @@
               <line class="mute-slash" x1="2.2" y1="2.2" x2="13.8" y2="13.8" stroke="#ff5a45" stroke-width="2"/>
             </svg>
           </button>
-          <button type="button" id="btn-voice-ptt" class="bt ib hud-icon-btn" hidden data-tip="Voice Commander Push-to-Talk" data-tip-keys="V" aria-label="Voice Commander Push-to-Talk" aria-pressed="false">
+          <button type="button" id="btn-voice-ptt" class="bt ib hud-icon-btn" hidden data-tip="Voice Commander Push-to-Talk" data-tip-keys="`" aria-label="Voice Commander Push-to-Talk" aria-pressed="false">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="6" y="2" width="4" height="7" rx="2"/><path d="M3.5 8a4.5 4.5 0 009 0M8 12.5V15"/>
             </svg>
@@ -433,9 +433,11 @@
         <span id="replay-total" class="nm replay-time">00:00</span>
         <button type="button" id="btn-replay-toggle" class="bt replay-btn">PAUSE</button>
         <div class="seg-group replay-speed-group" role="group" aria-label="Replay Playback Speed">
+          <button type="button" class="bt nm replay-speed-btn" data-replay-speed="0.5" aria-pressed="false">0.5×</button>
           <button type="button" class="bt nm replay-speed-btn active on" data-replay-speed="1" aria-pressed="true">1×</button>
           <button type="button" class="bt nm replay-speed-btn" data-replay-speed="2" aria-pressed="false">2×</button>
           <button type="button" class="bt nm replay-speed-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+          <button type="button" class="bt nm replay-speed-btn" data-replay-speed="8" aria-pressed="false">8×</button>
         </div>
         <div id="replay-pov-dropdown" class="replay-pov-dropdown">
           <button type="button" id="replay-pov-trigger" class="bt replay-pov-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="replay-pov-listbox">
@@ -1376,7 +1378,7 @@
           <section id="settings-keybinds-section" class="settings-keybinds-section" aria-label="Key Remapping">
             <div class="settings-keybinds-head">
               <div class="sh"><span class="nm sh-num">06</span>KEYBINDINGS</div>
-              <span id="settings-keybind-status" class="nm setting-val settings-keybinds-status" role="status" aria-live="polite">CLICK A KEY TO REBIND</span>
+              <span id="settings-keybind-status" class="nm settings-keybinds-status" role="status" aria-live="polite">CLICK A KEY TO REBIND</span>
               <button type="button" id="btn-reset-keybinds" class="bt strip-btn">RESET KEYS</button>
             </div>
             <div id="settings-keybinds-list" class="settings-keybinds-grid"></div>

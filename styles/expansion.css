@@ -1166,8 +1166,27 @@
 @media (prefers-reduced-motion: reduce) {
   :where(:root:not([data-reduced-motion='false'])) #cataclysm-banner,
   :where(:root:not([data-reduced-motion='false'])) #ascendance-banner,
-  :where(:root:not([data-reduced-motion='false'])) .owned-anchor-chip {
+  :where(:root:not([data-reduced-motion='false'])) .owned-anchor-chip,
+  :where(:root:not([data-reduced-motion='false'])) .relic-slot,
+  :where(:root:not([data-reduced-motion='false'])) .calldown-pill,
+  :where(:root:not([data-reduced-motion='false'])) .cataclysm-bar-fill,
+  :where(:root:not([data-reduced-motion='false'])) .ascendance-fill,
+  :where(:root:not([data-reduced-motion='false'])) .relic-vault-head-btn,
+  :where(:root:not([data-reduced-motion='false'])) .relic-vault-popover {
     animation: none !important;
     transition: none !important;
   }
+}
+
+:root[data-reduced-motion='true'] #cataclysm-banner,
+:root[data-reduced-motion='true'] #ascendance-banner,
+:root[data-reduced-motion='true'] .owned-anchor-chip,
+:root[data-reduced-motion='true'] .relic-slot,
+:root[data-reduced-motion='true'] .calldown-pill,
+:root[data-reduced-motion='true'] .cataclysm-bar-fill,
+:root[data-reduced-motion='true'] .ascendance-fill,
+:root[data-reduced-motion='true'] .relic-vault-head-btn,
+:root[data-reduced-motion='true'] .relic-vault-popover {
+  animation: none !important;
+  transition: none !important;
 }

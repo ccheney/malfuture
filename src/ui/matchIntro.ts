@@ -43,6 +43,7 @@ export const MATCH_INTRO_HUD_IDS: readonly string[] = Object.freeze([
   'holo-comms-panel',
   // Built by the HUD at match start on maps with three or more players
   'hudv2-diplomacy-drawer',
+  'hudv2-command-bar',
 ]);
 
 /** Body class that carries the HUD fade-in transition; only a natural hand-over adds it, a skip never does. */

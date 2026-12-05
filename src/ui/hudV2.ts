@@ -955,6 +955,10 @@ export class HudV2 {
 
   setKeybinds(keybinds: Partial<KeybindMap> | null | undefined): void {
     this._keybinds = normalizeKeybindMap(keybinds);
+    const alertKey = formatKeyCodeLabel(this._keybinds.jumpAlert);
+    for (const refs of this._toastCards.values()) {
+      if (refs.keyEl) refs.keyEl.textContent = alertKey;
+    }
   }
 
   static renderMinimapLensOverlay(
@@ -1674,7 +1678,7 @@ export class HudV2 {
       countEl.className = 'nm hudv2-toast-count';
       const keyEl = document.createElement('span');
       keyEl.className = 'k hudv2-toast-key';
-      keyEl.textContent = 'B';
+      keyEl.textContent = formatKeyCodeLabel(this._keybinds.jumpAlert);
       head.append(titleEl, countEl, keyEl);
       card.appendChild(head);
 
@@ -1960,6 +1964,16 @@ export class HudV2 {
     summary: AnyRecord | null
   ): void {
     if (!this.commandBarEl) return;
+    if (playerTeam < 0) {
+      this._setHidden('cmdBarHide', this.commandBarEl, true);
+      if (this._domCache.hasCmdBar !== false) {
+        this._domCache.hasCmdBar = false;
+        if (typeof document !== 'undefined') {
+          document.body?.classList?.toggle?.('has-command-bar', false);
+        }
+      }
+      return;
+    }
 
     const teamDir =
       summary?.directive ||
@@ -2548,6 +2562,45 @@ export class HudV2 {
     }
 
     return { badges, actions, hint };
+  }
+
+  /** Resets transient HUD 2.0 toasts, drawers, and cached per-match state on match start/load. */
+  resetForMatch(): void {
+    for (const id of [...this._toastCards.keys()]) {
+      this._dismissToast(id, true);
+    }
+    for (const timer of this._toastTimers) {
+      clearTimeout(timer);
+    }
+    this._toastTimers.clear();
+    this._toastCards.clear();
+    this._toasts.length = 0;
+    this.alertModel.clear();
+
+    this._diplomacyOpen = false;
+    this._setAttr('diploExp', this.diploToggleBtn, 'aria-expanded', false);
+    this._setHidden('diploBodyHidden', this.diploBodyEl, true);
+    this._setHidden('diploHide', this.diplomacyEl, true);
+    this._diploRowMap.clear();
+    this.diploListEl?.replaceChildren?.();
+
+    this._lastDirState = { activeId: null, activeTimer: 0, cooldownTimer: 0 };
+    this._lastChosenDoctrineMeta = null;
+    this._marketOpen = false;
+    this._domCache.docChoicesKey = null;
+    this._domCache.hasCmdBar = false;
+    this._setHidden('cmdBarHide', this.commandBarEl, true);
+    this._setHidden('dirRowHide', this.directivesRowEl, true);
+    this._setHidden('docStripHide', this.doctrineStripEl, true);
+    this._setHidden('docBadgeHide', this.doctrineBadgeEl, true);
+    if (typeof document !== 'undefined') {
+      document.body?.classList?.remove?.('has-command-bar');
+    }
+    this._lastSimRef = null;
+    this._lastSimTime = null;
+    this._lastCredits = null;
+    this._lastMarketPrice = null;
+    this._vtxEvents.length = 0;
   }
 
   dispose(): void {

@@ -448,36 +448,51 @@ export class ExpansionHud {
         ? { topHud: containers }
         : (containers as ExpansionMountContainers) || {};
 
-    const hudHost =
-      opts.topHud ||
-      opts.hudContainer ||
-      document.getElementById('hud-intel-column') ||
-      document.getElementById('top-left-hud') ||
-      opts.app ||
-      this.root ||
-      document.getElementById('app') ||
-      document.body;
+    const hasExplicitHudTarget =
+      (typeof HTMLElement !== 'undefined' && containers instanceof HTMLElement) ||
+      Boolean(
+        opts.topHud ||
+        opts.hudContainer ||
+        opts.app ||
+        opts.vaultContainer ||
+        opts.cataclysmContainer ||
+        opts.ascendanceContainer ||
+        opts.anchorsContainer
+      );
 
-    if (!this.dockEl) {
-      this.dockEl = document.getElementById('expansion-hud-dock') || document.createElement('div');
-      this.dockEl.id = 'expansion-hud-dock';
-      this.dockEl.className = 'expansion-hud-dock';
-    }
-    if (
-      hudHost &&
-      this.dockEl.parentElement !== hudHost &&
-      !opts.vaultContainer &&
-      !opts.cataclysmContainer &&
-      !opts.ascendanceContainer &&
-      !opts.anchorsContainer
-    ) {
-      hudHost.appendChild(this.dockEl);
-    }
+    // Lobby mutator-only mounts must not create or bind live-match HUD widgets before HUDController mounts.
+    if (!opts.mutatorsContainer || hasExplicitHudTarget) {
+      const hudHost =
+        opts.topHud ||
+        opts.hudContainer ||
+        document.getElementById('hud-intel-column') ||
+        document.getElementById('top-left-hud') ||
+        opts.app ||
+        this.root ||
+        document.getElementById('app') ||
+        document.body;
 
-    this._ensureVaultStrip(opts.vaultContainer || this.dockEl);
-    this._ensureCataclysmBanner(opts.cataclysmContainer || this.dockEl);
-    this._ensureAscendanceBanner(opts.ascendanceContainer || this.dockEl);
-    this._ensureOwnedAnchorsStrip(opts.anchorsContainer || this.dockEl);
+      if (!this.dockEl) {
+        this.dockEl = document.getElementById('expansion-hud-dock') || document.createElement('div');
+        this.dockEl.id = 'expansion-hud-dock';
+        this.dockEl.className = 'expansion-hud-dock';
+      }
+      if (
+        hudHost &&
+        this.dockEl.parentElement !== hudHost &&
+        !opts.vaultContainer &&
+        !opts.cataclysmContainer &&
+        !opts.ascendanceContainer &&
+        !opts.anchorsContainer
+      ) {
+        hudHost.appendChild(this.dockEl);
+      }
+
+      this._ensureVaultStrip(opts.vaultContainer || this.dockEl);
+      this._ensureCataclysmBanner(opts.cataclysmContainer || this.dockEl);
+      this._ensureAscendanceBanner(opts.ascendanceContainer || this.dockEl);
+      this._ensureOwnedAnchorsStrip(opts.anchorsContainer || this.dockEl);
+    }
 
     if (opts.mutatorsContainer) {
       opts.mutatorsContainer.innerHTML = this.buildMutatorsMarkup(opts.mutators);

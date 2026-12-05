@@ -251,16 +251,17 @@
    3. Directives / Edicts & Branching Doctrines Command Bar
    ========================================================= */
 .hudv2-command-bar {
-  position: absolute;
-  right: 296px;
-  bottom: 12px;
-  z-index: 10;
+  position: fixed;
+  right: 354px;
+  bottom: 108px;
+  z-index: 19;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 5px;
   pointer-events: none;
   max-width: calc(100vw - 756px);
+  zoom: var(--hud-scale, 1);
 }
 
 .hudv2-command-bar[hidden] {
@@ -1138,9 +1139,26 @@
   :where(:root:not([data-reduced-motion='false'])) .hudv2-toast,
   :where(:root:not([data-reduced-motion='false'])) .hudv2-toast-drain,
   :where(:root:not([data-reduced-motion='false'])) .hudv2-toast::before,
-  :where(:root:not([data-reduced-motion='false'])) .hudv2-edict-btn.is-active,
-  :where(:root:not([data-reduced-motion='false'])) .hudv2-squad-btn {
+  :where(:root:not([data-reduced-motion='false'])) .hudv2-directive-btn,
+  :where(:root:not([data-reduced-motion='false'])) .hudv2-directive-btn.is-active,
+  :where(:root:not([data-reduced-motion='false'])) .hudv2-directive-fill,
+  :where(:root:not([data-reduced-motion='false'])) .hudv2-tip-progress-fill,
+  :where(:root:not([data-reduced-motion='false'])) .hudv2-squad-tab,
+  :where(:root:not([data-reduced-motion='false'])) .hudv2-lens-btn {
     animation: none !important;
     transition: none !important;
   }
+}
+
+:root[data-reduced-motion='true'] .hudv2-toast,
+:root[data-reduced-motion='true'] .hudv2-toast-drain,
+:root[data-reduced-motion='true'] .hudv2-toast::before,
+:root[data-reduced-motion='true'] .hudv2-directive-btn,
+:root[data-reduced-motion='true'] .hudv2-directive-btn.is-active,
+:root[data-reduced-motion='true'] .hudv2-directive-fill,
+:root[data-reduced-motion='true'] .hudv2-tip-progress-fill,
+:root[data-reduced-motion='true'] .hudv2-squad-tab,
+:root[data-reduced-motion='true'] .hudv2-lens-btn {
+  animation: none !important;
+  transition: none !important;
 }

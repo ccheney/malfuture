@@ -1078,8 +1078,12 @@ export class LocalAiManager {
   /** One base session per sampling mode (#102); the mode is a create() option, not a prompt() one. */
   private _modeSessions = new Map<SamplingMode, LocalLanguageModelSession>();
   private _modeSessionPromises = new Map<SamplingMode, Promise<LocalLanguageModelSession | null>>();
+  private _sessionPromptLocks = new WeakMap<LocalLanguageModelSession, Promise<void>>();
+  private _sessionGen = 0;
   private _detector: LocalLanguageDetectorInstance | null;
+  private _detectorPromise: Promise<LocalLanguageDetectorInstance | null> | null = null;
   private _translators: Map<string, LocalTranslatorInstance>;
+  private _translatorPromises = new Map<string, Promise<LocalTranslatorInstance | null>>();
   private _cooldowns: Map<string, number>;
   private _banterRotation: Map<string, number>;
   private _inflightBanter: number;
@@ -1203,7 +1207,7 @@ export class LocalAiManager {
       enabled: this._enabled,
       downloading: this._downloading || (availability === 'downloading' && !this._downloadStalled),
       downloadProgress: this._downloadProgress,
-      hasSession: Boolean(this._baseSession),
+      hasSession: Boolean(this._baseSession || this._modeSessions.size > 0),
       detectorSupported: Boolean(detectorApi && typeof detectorApi.create === 'function'),
       translatorSupported: Boolean(translatorApi && typeof translatorApi.create === 'function'),
       stalled: this._downloadStalled,
@@ -1259,6 +1263,7 @@ export class LocalAiManager {
     if (abortController) this._activeControllers.add(abortController);
     let stallTimer: ReturnType<typeof setTimeout> | null = null;
     let settled = false;
+    let timedOutOrAborted = false;
 
     const clearStallTimer = () => {
       if (stallTimer !== null) {
@@ -1302,11 +1307,27 @@ export class LocalAiManager {
           });
         },
       });
+      // Destroy late-resolving sessions if downloadModel timed out, failed, or the manager was destroyed.
+      sessionPromise.then(
+        (lateSession) => {
+          if (
+            lateSession &&
+            (timedOutOrAborted || this._destroyed || !this._enabled) &&
+            lateSession !== this._baseSession
+          ) {
+            try {
+              lateSession.destroy?.();
+            } catch {}
+          }
+        },
+        () => {}
+      );
 
       const stallPromise = new Promise<never>((_, reject) => {
         if (avail === 'available' || stallTimeoutMs <= 0) return;
         stallTimer = setTimeout(() => {
           if (settled || this._downloadProgress > 0.001) return;
+          timedOutOrAborted = true;
           this._downloadStalled = true;
           try {
             abortController?.abort(new Error(stallMessage));
@@ -1319,7 +1340,7 @@ export class LocalAiManager {
       settled = true;
       clearStallTimer();
 
-      if (this._destroyed) {
+      if (this._destroyed || !this._enabled) {
         try {
           session?.destroy?.();
         } catch {}
@@ -1338,6 +1359,7 @@ export class LocalAiManager {
       return { ok: true, availability: 'available', progress: 1 };
     } catch (err) {
       settled = true;
+      timedOutOrAborted = true;
       clearStallTimer();
       this._downloading = false;
       const nextAvail = await this.checkAvailability();
@@ -1371,6 +1393,7 @@ export class LocalAiManager {
     const avail = await this.checkAvailability();
     if (avail !== 'available') return null;
 
+    const gen = this._sessionGen;
     this._baseSessionPromise = (async () => {
       try {
         const session = await createSession({
@@ -1383,7 +1406,7 @@ export class LocalAiManager {
             },
           ],
         });
-        if (this._destroyed || !this._enabled) {
+        if (this._destroyed || !this._enabled || gen !== this._sessionGen) {
           try {
             session?.destroy?.();
           } catch {}
@@ -1404,7 +1427,7 @@ export class LocalAiManager {
   /**
    * Base session for a sampling mode. Chrome takes `samplingMode` in `LanguageModel.create()` under the
    * sampling-parameters origin trial; without the token create() rejects it, and the plain base session
-   * is used for that mode instead.
+   * is used for that mode instead (allocated lazily only as fallback so it never idles in VRAM).
    */
   async _ensureModeSession(mode: SamplingMode): Promise<LocalLanguageModelSession | null> {
     if (this._destroyed || !this._enabled) return null;
@@ -1412,30 +1435,31 @@ export class LocalAiManager {
     if (ready) return ready;
     const pending = this._modeSessionPromises.get(mode);
     if (pending) return pending;
+    const gen = this._sessionGen;
     const promise = (async () => {
-      const base = await this._ensureReadyBaseSession();
-      if (!base) return null;
       const lm = this._getLanguageModelApi();
-      let session: LocalLanguageModelSession = base;
-      if (lm && typeof lm.create === 'function') {
-        try {
-          session = await lm.create({
-            ...MODEL_IO_OPTIONS,
-            samplingMode: mode,
-            initialPrompts: [
-              {
-                role: 'system',
-                content:
-                  'You are a terse cyberpunk RTS tactical communications officer for Malfuture. Respond in plain text only, never HTML or markdown.',
-              },
-            ],
-          });
-        } catch {
-          session = base;
-        }
+      if (!lm || typeof lm.create !== 'function') return null;
+      const avail = await this.checkAvailability();
+      if (avail !== 'available' || this._destroyed || !this._enabled || gen !== this._sessionGen) return null;
+      let session: LocalLanguageModelSession | null = null;
+      try {
+        session = await lm.create({
+          ...MODEL_IO_OPTIONS,
+          samplingMode: mode,
+          initialPrompts: [
+            {
+              role: 'system',
+              content:
+                'You are a terse cyberpunk RTS tactical communications officer for Malfuture. Respond in plain text only, never HTML or markdown.',
+            },
+          ],
+        });
+      } catch {
+        session = await this._ensureReadyBaseSession();
       }
-      if (this._destroyed || !this._enabled) {
-        if (session !== base) {
+      if (!session) return null;
+      if (this._destroyed || !this._enabled || gen !== this._sessionGen) {
+        if (session !== this._baseSession) {
           try {
             session.destroy?.();
           } catch {}
@@ -1450,6 +1474,45 @@ export class LocalAiManager {
       return await promise;
     } finally {
       this._modeSessionPromises.delete(mode);
+    }
+  }
+
+  private async _withPromptSession<T>(
+    baseSession: LocalLanguageModelSession,
+    signal: AbortSignal,
+    fn: (session: LocalLanguageModelSession) => Promise<T>
+  ): Promise<T> {
+    if (typeof baseSession.clone === 'function') {
+      const cloned = await baseSession.clone({ signal });
+      try {
+        return await fn(cloned);
+      } finally {
+        try {
+          cloned?.destroy?.();
+        } catch {}
+      }
+    }
+    const prev = this._sessionPromptLocks.get(baseSession) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.then(
+      () => next,
+      () => next
+    );
+    this._sessionPromptLocks.set(baseSession, tail);
+    await prev;
+    try {
+      if (signal.aborted || this._destroyed || !this._enabled) {
+        throw signal.reason instanceof Error ? signal.reason : new Error('Aborted');
+      }
+      return await fn(baseSession);
+    } finally {
+      release();
+      if (this._sessionPromptLocks.get(baseSession) === tail) {
+        this._sessionPromptLocks.delete(baseSession);
+      }
     }
   }
 
@@ -1529,11 +1592,9 @@ export class LocalAiManager {
     }
 
     this._inflightBanter++;
-    let baseSession: LocalLanguageModelSession | null = null;
-    let cloned: LocalLanguageModelSession | null = null;
     const { signal, cleanup } = this._trackAbortSignal(this._promptTimeoutMs);
     try {
-      baseSession = await this._ensureModeSession('creative');
+      const baseSession = await this._ensureModeSession('creative');
       if (!baseSession) {
         return {
           text: fallbackText,
@@ -1543,14 +1604,15 @@ export class LocalAiManager {
           suppressed: false,
         };
       }
-      cloned = typeof baseSession.clone === 'function' ? await baseSession.clone({ signal }) : baseSession;
       const persona = FACTION_AI_PERSONAS[factionId];
       const ctxSummary = sanitizePlainText(JSON.stringify(context || {}), 220);
       const prompt = `${persona.primer}\nEvent: ${eventKey}. Context: ${ctxSummary}.\nReturn JSON {"text": "..."} with a 1-2 sentence in-character tactical radio transmission (max ${AI_COPY_SLOT_LIMITS.banterText} chars, plain text, no HTML).`;
-      const raw = await cloned.prompt(prompt, {
-        responseConstraint: BANTER_JSON_SCHEMA,
-        signal,
-      });
+      const raw = await this._withPromptSession(baseSession, signal, (session) =>
+        session.prompt(prompt, {
+          responseConstraint: BANTER_JSON_SCHEMA,
+          signal,
+        })
+      );
       let extracted = '';
       if (typeof raw === 'string' && raw.trim().startsWith('{')) {
         try {
@@ -1581,11 +1643,6 @@ export class LocalAiManager {
     } finally {
       cleanup();
       this._inflightBanter = Math.max(0, this._inflightBanter - 1);
-      if (cloned && cloned !== baseSession) {
-        try {
-          cloned.destroy?.();
-        } catch {}
-      }
     }
 
     return {
@@ -1611,10 +1668,8 @@ export class LocalAiManager {
       return fallback;
     }
 
-    let cloned: LocalLanguageModelSession | null = null;
     const { signal, cleanup } = this._trackAbortSignal(this._debriefTimeoutMs);
     try {
-      cloned = typeof baseSession.clone === 'function' ? await baseSession.clone({ signal }) : baseSession;
       const factionId = normalizeFactionId(matchSummary.faction);
       const persona = FACTION_AI_PERSONAS[factionId];
       const stats = matchSummary.stats && typeof matchSummary.stats === 'object' ? matchSummary.stats : matchSummary;
@@ -1647,10 +1702,12 @@ export class LocalAiManager {
         .filter(Boolean)
         .join('\n');
 
-      const raw = await cloned.prompt(prompt, {
-        responseConstraint: DEBRIEF_JSON_SCHEMA,
-        signal,
-      });
+      const raw = await this._withPromptSession(baseSession, signal, (session) =>
+        session.prompt(prompt, {
+          responseConstraint: DEBRIEF_JSON_SCHEMA,
+          signal,
+        })
+      );
 
       const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as Record<string, unknown> | null;
       if (parsed && typeof parsed === 'object') {
@@ -1693,11 +1750,6 @@ export class LocalAiManager {
       // Fall back cleanly to deterministic debrief
     } finally {
       cleanup();
-      if (cloned && cloned !== baseSession) {
-        try {
-          cloned.destroy?.();
-        } catch {}
-      }
     }
 
     return fallback;
@@ -1718,10 +1770,8 @@ export class LocalAiManager {
       return fallback;
     }
 
-    let cloned: LocalLanguageModelSession | null = null;
     const { signal, cleanup } = this._trackAbortSignal(Math.min(this._promptTimeoutMs || 3500, 3500));
     try {
-      cloned = typeof baseSession.clone === 'function' ? await baseSession.clone({ signal }) : baseSession;
       const sector = sanitizePlainText(context.mapName || context.mapId || 'SECTOR 07', 28);
       const factionId = normalizeFactionId(context.faction);
       const districtNames = (Array.isArray(context.districtNames) ? context.districtNames : [])
@@ -1754,10 +1804,12 @@ export class LocalAiManager {
         `Write ONE cyberpunk orbital news ticker headline referencing real districtNames/landmarkNames (plain text JSON {"headline": "..."}, max ${AI_COPY_SLOT_LIMITS.tickerHeadline} chars) based on:`,
         compactCtx,
       ].join('\n');
-      const raw = await cloned.prompt(prompt, {
-        responseConstraint: TICKER_JSON_SCHEMA,
-        signal,
-      });
+      const raw = await this._withPromptSession(baseSession, signal, (session) =>
+        session.prompt(prompt, {
+          responseConstraint: TICKER_JSON_SCHEMA,
+          signal,
+        })
+      );
       let extracted = '';
       if (typeof raw === 'string' && raw.trim().startsWith('{')) {
         try {
@@ -1784,11 +1836,6 @@ export class LocalAiManager {
       // Fall back cleanly to deterministic orbital broadcast headline
     } finally {
       cleanup();
-      if (cloned && cloned !== baseSession) {
-        try {
-          cloned.destroy?.();
-        } catch {}
-      }
     }
 
     return fallback;
@@ -1809,10 +1856,8 @@ export class LocalAiManager {
       return fallback;
     }
 
-    let cloned: LocalLanguageModelSession | null = null;
     const { signal, cleanup } = this._trackAbortSignal(Math.max(this._promptTimeoutMs, 6_000));
     try {
-      cloned = typeof baseSession.clone === 'function' ? await baseSession.clone({ signal }) : baseSession;
       const sites = (Array.isArray(input.sites) ? input.sites : []).slice(0, 6).map((s) => ({
         name: sanitizePlainText(s.name, 40),
         zone: s.zone || 'open_flats',
@@ -1837,10 +1882,12 @@ export class LocalAiManager {
         compactInput,
       ].join('\n');
 
-      const raw = await cloned.prompt(prompt, {
-        responseConstraint: SIGNAGE_BATCH_JSON_SCHEMA,
-        signal,
-      });
+      const raw = await this._withPromptSession(baseSession, signal, (session) =>
+        session.prompt(prompt, {
+          responseConstraint: SIGNAGE_BATCH_JSON_SCHEMA,
+          signal,
+        })
+      );
       const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as {
         tickerLines?: unknown[];
         adSlogans?: unknown[];
@@ -1901,11 +1948,6 @@ export class LocalAiManager {
       // Fall back cleanly to deterministic theme-authored copy
     } finally {
       cleanup();
-      if (cloned && cloned !== baseSession) {
-        try {
-          cloned.destroy?.();
-        } catch {}
-      }
     }
 
     return fallback;
@@ -1942,11 +1984,12 @@ export class LocalAiManager {
         }
       }
 
-      if (!this._detector) {
-        this._detector = await detectorApi.create({ signal });
+      const detector = await this._getOrCreateDetector(detectorApi, signal);
+      if (!detector) {
+        return { translated: null, sourceLang: null, original };
       }
 
-      const detections = await this._detector.detect(original, { signal });
+      const detections = await detector.detect(original, { signal });
       const top = Array.isArray(detections) && detections.length > 0 ? detections[0] : null;
       const detectedLang = top?.detectedLanguage ? normalizeLangTag(top.detectedLanguage) : null;
       const confidence = top?.confidence;
@@ -1974,21 +2017,9 @@ export class LocalAiManager {
         }
       }
 
-      const cacheKey = `${sourceBase}->${targetBase}`;
-      let translator = this._translators.get(cacheKey);
+      const translator = await this._getOrCreateTranslator(translatorApi, sourceBase, targetBase, signal);
       if (!translator) {
-        translator = await translatorApi.create({
-          sourceLanguage: sourceBase,
-          targetLanguage: targetBase,
-          signal,
-        });
-        if (this._destroyed) {
-          try {
-            translator?.destroy?.();
-          } catch {}
-          return { translated: null, sourceLang: null, original };
-        }
-        this._translators.set(cacheKey, translator);
+        return { translated: null, sourceLang: null, original };
       }
 
       const rawTranslated = await translator.translate(original, { signal });
@@ -2010,7 +2041,74 @@ export class LocalAiManager {
     }
   }
 
+  private async _getOrCreateDetector(
+    detectorApi: LocalLanguageDetectorApi,
+    signal: AbortSignal
+  ): Promise<LocalLanguageDetectorInstance | null> {
+    if (this._detector) return this._detector;
+    if (!this._detectorPromise) {
+      const createDetector = detectorApi.create;
+      if (typeof createDetector !== 'function') return null;
+      const gen = this._sessionGen;
+      this._detectorPromise = (async () => {
+        try {
+          const det = await createDetector.call(detectorApi, { signal });
+          if (this._destroyed || !this._enabled || gen !== this._sessionGen) {
+            try {
+              det?.destroy?.();
+            } catch {}
+            return null;
+          }
+          this._detector = det;
+          return det;
+        } finally {
+          this._detectorPromise = null;
+        }
+      })();
+    }
+    return this._detectorPromise;
+  }
+
+  private async _getOrCreateTranslator(
+    translatorApi: LocalTranslatorApi,
+    sourceBase: string,
+    targetBase: string,
+    signal: AbortSignal
+  ): Promise<LocalTranslatorInstance | null> {
+    const cacheKey = `${sourceBase}->${targetBase}`;
+    const cached = this._translators.get(cacheKey);
+    if (cached) return cached;
+    let pending = this._translatorPromises.get(cacheKey);
+    if (!pending) {
+      const createTranslator = translatorApi.create;
+      if (typeof createTranslator !== 'function') return null;
+      const gen = this._sessionGen;
+      pending = (async () => {
+        try {
+          const tr = await createTranslator.call(translatorApi, {
+            sourceLanguage: sourceBase,
+            targetLanguage: targetBase,
+            signal,
+          });
+          if (this._destroyed || !this._enabled || gen !== this._sessionGen) {
+            try {
+              tr?.destroy?.();
+            } catch {}
+            return null;
+          }
+          this._translators.set(cacheKey, tr);
+          return tr;
+        } finally {
+          this._translatorPromises.delete(cacheKey);
+        }
+      })();
+      this._translatorPromises.set(cacheKey, pending);
+    }
+    return pending;
+  }
+
   _destroyBaseSession(): void {
+    this._sessionGen++;
     for (const session of this._modeSessions.values()) {
       if (session === this._baseSession) continue;
       try {
@@ -2037,6 +2135,7 @@ export class LocalAiManager {
     this._activeControllers.clear();
     this._destroyBaseSession();
 
+    this._detectorPromise = null;
     if (this._detector) {
       try {
         this._detector.destroy?.();
@@ -2044,6 +2143,7 @@ export class LocalAiManager {
       this._detector = null;
     }
 
+    this._translatorPromises.clear();
     for (const translator of this._translators.values()) {
       try {
         translator?.destroy?.();

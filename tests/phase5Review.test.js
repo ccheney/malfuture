@@ -882,7 +882,11 @@ test('Prompt API: samplingMode goes to create() with a retry, model lore only fo
   const ai = new LocalAiManager({ LanguageModel });
   const batch = await ai.generateMatchSignageCopyBatch(input);
   assert.equal(batch.source, 'ai');
-  assert.deepEqual(createCalls, [null, 'creative'], 'base session, then a creative one that is refused');
+  assert.deepEqual(
+    createCalls,
+    ['creative', null],
+    'creative mode tried first, falls back to base session when refused'
+  );
   assert.equal('samplingMode' in prompts[0].popts, false);
   assert.deepEqual(batch.siteLore, {
     site_a: 'Model line for the tower.',
@@ -891,7 +895,7 @@ test('Prompt API: samplingMode goes to create() with a retry, model lore only fo
 
   // A refused mode is not retried on every call.
   await ai.generateMatchSignageCopyBatch(input);
-  assert.deepEqual(createCalls, [null, 'creative']);
+  assert.deepEqual(createCalls, ['creative', null]);
 
   // Debrief: named fields; only the places with counts, all of them reach the model.
   const manyPlaces = Array.from({ length: 80 }, (_, i) => `Filler District ${i}`);
@@ -918,7 +922,7 @@ test('Prompt API: samplingMode goes to create() with a retry, model lore only fo
   assert.match(debriefPrompt, /15 enemies destroyed, 3 units lost/);
   assert.match(debriefPrompt, /8000 credits harvested/);
   assert.equal(debriefPrompt.includes('Filler District'), false, 'the full place list is not sent');
-  assert.deepEqual(createCalls, [null, 'creative', 'predictable']);
+  assert.deepEqual(createCalls, ['creative', null, 'predictable']);
   ai.destroy();
 });
 
