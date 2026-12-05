@@ -698,11 +698,12 @@
 /* =========================================================
    5. 3P-6P Live Diplomacy & Public Bounty Drawer
    ========================================================= */
+/* Mounted in #app, below the ribbon and left of the command column (outside the ribbon's clip-path). */
 .hudv2-diplomacy-drawer {
-  position: absolute;
-  top: 96px;
-  right: 294px;
-  z-index: 12;
+  position: fixed;
+  top: 68px;
+  right: 312px;
+  z-index: 26;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -711,11 +712,9 @@
   max-width: 340px;
 }
 
-.hud-system-bar > .hudv2-diplomacy-drawer {
-  position: relative;
-  top: auto;
-  right: auto;
-  margin-top: 0;
+/* Toasts start below the closed diplomacy toggle when the drawer is shown. */
+#app:has(> .hudv2-diplomacy-drawer:not([hidden])) .hudv2-toast-stack {
+  top: 104px;
 }
 
 .hudv2-diplomacy-drawer[hidden] {

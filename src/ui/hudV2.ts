@@ -1037,8 +1037,8 @@ export class HudV2 {
     const bottomStack = opts.squadContainer || document.getElementById('bottom-left-stack') || appHost;
     this._ensureSquadTabs(bottomStack, opts.squadContainer ? null : document.getElementById('tactical-dock'));
 
-    const sysBarHost = typeof document !== 'undefined' ? document.getElementById('hud-system-bar') : null;
-    this._ensureDiplomacyDrawer(opts.diplomacyContainer || sysBarHost || appHost);
+    // The drawer lives in #app, outside the ribbon: the ribbon plate's clip-path would hide it (#144).
+    this._ensureDiplomacyDrawer(opts.diplomacyContainer || appHost);
     this._ensureToastStack(opts.toastContainer || appHost);
 
     this._syncLensButtons();
