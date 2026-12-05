@@ -183,6 +183,21 @@ test('Issue #123: the replay summary records the winning alliance and its teams,
   // FFA, lone human beaten with two alliances alive: sim.winner is an alliance id.
   const ffa = [t(0, 1, true), t(1, 2), t(2, 3)];
   assert.deepEqual(resolveMatchWinner({ gameOver: true, winner: 3, teams: ffa }), { winner: 3, winningTeams: [2] });
+  // A pact allies teams 1 and 2 (alliances 2 and 3) and team 0 is beaten: sim.winner is the local
+  // team id 2, which must not be read as alliance 2.
+  const pact = {
+    gameOver: true,
+    winner: 2,
+    localTeam: 2,
+    teams: [t(0, 1, true), t(1, 2), t(2, 3)],
+    isAllyTeam: (a, b) => a === b || (a + b === 3 && a > 0 && b > 0),
+  };
+  assert.deepEqual(resolveMatchWinner(pact), { winner: 3, winningTeams: [1, 2] });
+  // The same ids with the local team beaten: sim.winner is then an alliance id.
+  assert.deepEqual(resolveMatchWinner({ ...pact, localTeam: 0, teams: [t(0, 1, true), t(1, 2), t(2, 3)] }), {
+    winner: 2,
+    winningTeams: [1],
+  });
   // Objective victories take the alliance from the system that ended the match, not the local team.
   const alive = [t(0, 1), t(1, 2), t(2, 3)];
   assert.deepEqual(

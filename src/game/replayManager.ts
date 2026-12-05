@@ -476,7 +476,9 @@ interface WinnerSimLike {
   gameOver?: boolean;
   winner?: number | null;
   victoryReason?: string | null;
+  localTeam?: number | null;
   teams?: ArrayLike<{ id: number; allianceTeam?: number; defeated?: boolean } | null | undefined> | null;
+  isAllyTeam?: (a: number, b: number) => boolean;
   relics?: { ascendance?: { alliance?: number } | null } | null;
   strategy?: { wonderVictory?: { alliance?: number } | null } | null;
   worldMechanics?: { sacredVictory?: { alliance?: number } | null } | null;
@@ -488,8 +490,10 @@ interface WinnerSimLike {
  * `sim.winner` alone is ambiguous: it holds a team id in a two-team match or when the local team
  * won, and an alliance id otherwise. Objective victories (relic, wonder, sacred resonator) name
  * their alliance on the system that ended the match; an elimination is won by the one alliance
- * left standing, or, when a lone human is beaten with several alliances alive, by the alliance of
- * the team `sim.winner` names. Read once at game over on the main thread, never inside a step.
+ * left standing; when a lone human is beaten with several alliances alive, by the alliance
+ * `sim.winner` names; and when the local team is still standing with only allies left (a pact can
+ * ally teams of different alliances), by the local team and its allies, since `sim.winner` then
+ * holds the local team id. Read once at game over on the main thread, never inside a step.
  */
 export function resolveMatchWinner(sim: WinnerSimLike | null | undefined): {
   winner: number | null;
@@ -527,8 +531,24 @@ export function resolveMatchWinner(sim: WinnerSimLike | null | undefined): {
     } else if (teams.length === 2) {
       alliance = allianceOfTeam(raw as number);
     } else {
-      // Several alliances alive with more than two teams: only a beaten lone human ends the match
-      // here, and sim.winner then holds the winning alliance id.
+      const local = Number.isInteger(sim.localTeam) ? (sim.localTeam as number) : -1;
+      const localStanding = teams.find((t) => t.id === local && !t.defeated);
+      if (localStanding && raw === local) {
+        // Every enemy is beaten and the teams left are allied in play, though their alliance ids
+        // differ: sim.winner holds the local team id, never an alliance id.
+        const allied = (t: { id: number; alliance: number; defeated: boolean }): boolean =>
+          t.alliance === localStanding.alliance ||
+          (!t.defeated && typeof sim.isAllyTeam === 'function' && Boolean(sim.isAllyTeam(local, t.id)));
+        return {
+          winner: localStanding.alliance,
+          winningTeams: teams
+            .filter(allied)
+            .map((t) => t.id)
+            .sort((a, b) => a - b),
+        };
+      }
+      // Otherwise only a beaten lone human ends the match here, and sim.winner then holds the
+      // winning alliance id.
       alliance = teams.some((t) => t.alliance === raw) ? (raw as number) : allianceOfTeam(raw as number);
     }
   }
