@@ -242,6 +242,10 @@ export const netSnapshotApplyMethods = {
         const upgradeProgress = (row[25] as number) || 0;
         const rocketStage = (row[26] as string | undefined) || undefined;
         const rocketProgress = (row[27] as number | undefined) || 0;
+        const flightCount = (row[28] as number | undefined) || 0;
+        const catchCarriageY = row[29] as number | undefined;
+        const catchArmClose = row[30] as number | undefined;
+        const missionPhase = (row[31] as string | undefined) || '';
 
         seenBldIds.add(id);
         const existing = existingBld.get(id);
@@ -288,6 +292,16 @@ export const netSnapshotApplyMethods = {
           existing.upgradeProgress = upgradeProgress;
           if (rocketStage) existing.rocketStage = rocketStage;
           existing.rocketProgress = rocketProgress;
+          if (row.length > 28 && existing.type === 'launchpad') {
+            existing.flightCount = flightCount;
+            if (typeof catchCarriageY === 'number' && Number.isFinite(catchCarriageY)) {
+              existing.catchCarriageY = catchCarriageY;
+            }
+            if (typeof catchArmClose === 'number' && Number.isFinite(catchArmClose)) {
+              existing.catchArmClose = catchArmClose;
+            }
+            existing.missionPhase = missionPhase as SimBuildingState['missionPhase'];
+          }
           if (droneReserve !== undefined) existing.droneReserve = droneReserve;
           if (droneMax !== undefined) existing.droneMax = droneMax;
           if (wasConstructing && buildProgress >= 1.0 && team === this.localTeam) {
@@ -354,6 +368,10 @@ export const netSnapshotApplyMethods = {
             upgradeProgress,
             rocketStage: rocketStage || (type === 'launchpad' ? 'empty' : undefined),
             rocketProgress,
+            flightCount: type === 'launchpad' ? flightCount : undefined,
+            catchCarriageY: type === 'launchpad' ? (catchCarriageY ?? 2.2) : undefined,
+            catchArmClose: type === 'launchpad' ? (catchArmClose ?? 0.25) : undefined,
+            missionPhase: type === 'launchpad' ? (missionPhase as SimBuildingState['missionPhase']) : undefined,
             allianceTeam: this._getAlliance(team),
             droneMax: droneMax ?? (def.droneMax || 0),
             droneReserve: droneReserve ?? (def.droneMax || 0),
@@ -692,17 +710,65 @@ export const netSnapshotApplyMethods = {
           dstSat.satCount = srcSat.satCount;
         }
         if (Array.isArray(srcSat.launchingRockets)) {
-          dstSat.launchingRockets = (srcSat.launchingRockets as Array<Record<string, unknown>>).map((r) => ({
-            id: Number(r.id || 0),
-            buildingId: Number(r.buildingId || 0),
-            team: Number(r.team || 0),
-            x: Number(r.x || 0),
-            baseY: Number(r.baseY || 0),
-            y: Number(r.y || 0),
-            z: Number(r.z || 0),
-            age: Number(r.age || 0),
-            duration: Number(r.duration || 3.6),
-          }));
+          const unpackPose = (
+            raw: unknown,
+            fx: number,
+            fy: number,
+            fz: number
+          ): import('../simulation.js').SimRocketStagePose => {
+            const p = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+            return {
+              x: Number(p.x ?? fx),
+              y: Number(p.y ?? fy),
+              z: Number(p.z ?? fz),
+              yaw: Number(p.yaw ?? 0),
+              pitch: Number(p.pitch ?? 0),
+              roll: Number(p.roll ?? 0),
+              throttle: Number(p.throttle ?? 0),
+              flameKind: (typeof p.flameKind === 'string'
+                ? p.flameKind
+                : 'none') as import('../simulation.js').SimRocketFlameKind,
+              caught: Boolean(p.caught),
+              crashed: Boolean(p.crashed),
+              visible: p.visible === undefined ? true : Boolean(p.visible),
+            };
+          };
+          dstSat.launchingRockets = (srcSat.launchingRockets as Array<Record<string, unknown>>).map((r) => {
+            const rx = Number(r.x || 0);
+            const baseY = Number(r.baseY || 0);
+            const ry = Number(r.y || 0);
+            const rz = Number(r.z || 0);
+            const padX = Number(r.padX ?? rx);
+            const padY = Number(r.padY ?? baseY);
+            const padZ = Number(r.padZ ?? rz);
+            return {
+              id: Number(r.id || 0),
+              buildingId: Number(r.buildingId || 0),
+              team: Number(r.team || 0),
+              x: rx,
+              baseY,
+              y: ry,
+              z: rz,
+              padX,
+              padY,
+              padZ,
+              dirX: Number(r.dirX ?? Math.SQRT1_2),
+              dirZ: Number(r.dirZ ?? Math.SQRT1_2),
+              age: Number(r.age || 0),
+              duration: Number(r.duration || 23.5),
+              phase: (typeof r.phase === 'string'
+                ? r.phase
+                : 'liftoff') as import('../simulation.js').SimStarshipMissionPhase,
+              satsDeployed: Boolean(r.satsDeployed),
+              padDestroyed: Boolean(r.padDestroyed),
+              stageSepFired: Boolean(r.stageSepFired),
+              boosterCatchFired: Boolean(r.boosterCatchFired),
+              shipFlipFired: Boolean(r.shipFlipFired),
+              shipCatchFired: Boolean(r.shipCatchFired),
+              booster: unpackPose(r.booster, rx, ry, rz),
+              ship: unpackPose(r.ship, rx, ry + 3.1, rz),
+            };
+          });
         }
         if (Array.isArray(srcSat.burnupSats)) {
           dstSat.burnupSats = (srcSat.burnupSats as Array<Record<string, unknown>>).map((b) => ({

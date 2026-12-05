@@ -744,17 +744,34 @@ test('Launchpad net command & orbitalSats passes/rockets/burnup snapshot parity'
   assert.ok(pad);
 
   assert.equal(hostSim.executeNetCommand(0, 'launchpadAction', { buildingId: pad.id, action: 'build_rocket' }), true);
-  for (let i = 0; i < 220; i++) hostSim.step(SIM_DT);
+  for (let i = 0; i < 370; i++) hostSim.step(SIM_DT);
   assert.equal(hostSim.executeNetCommand(0, 'launchpadAction', { buildingId: pad.id, action: 'build_sat' }), true);
-  for (let i = 0; i < 180; i++) hostSim.step(SIM_DT);
+  for (let i = 0; i < 170; i++) hostSim.step(SIM_DT);
   assert.equal(hostSim.executeNetCommand(0, 'launchpadAction', { buildingId: pad.id, action: 'launch' }), true);
-  hostSim.step(SIM_DT);
+  for (let i = 0; i < 110; i++) hostSim.step(SIM_DT); // Advance to T+5.5s mid-flight after stage separation
 
   const snap = hostSim.packNetSnapshot(0);
   guestSim.applyNetSnapshot(snap);
-  assert.equal(guestSim.orbitalSats[0].launchingRockets.length, 1, 'Guest must sync ascending Launchpad rocket');
+  assert.equal(guestSim.orbitalSats[0].launchingRockets.length, 1, 'Guest must sync mid-flight Starship mission');
+  const guestRocket = guestSim.orbitalSats[0].launchingRockets[0];
+  assert.equal(guestRocket.phase, 'booster_return');
+  assert.ok(guestRocket.booster && guestRocket.ship, 'Guest must receive dual booster & ship pose telemetry');
+  assert.equal(guestRocket.ship.flameKind, 'vacuum_cyan');
   const guestPad = guestSim.buildings.find((b) => b.id === pad.id);
   assert.equal(guestPad.rocketStage, 'launching');
+  assert.equal(guestPad.missionPhase, 'booster_return');
+  assert.ok(typeof guestPad.catchCarriageY === 'number' && guestPad.catchCarriageY > 2.0);
+
+  // Verify save/restore round-trips flightCount after recovery completes
+  for (let i = 0; i < 380; i++) hostSim.step(SIM_DT); // Complete 23.5s cycle
+  assert.equal(pad.rocketStage, 'rocket_ready');
+  assert.equal(pad.flightCount, 1);
+  const saved = hostSim.serializeState();
+  const restoreSim = new Simulation(generateMap('rustbasin'), { enableAI: false });
+  restoreSim.restoreState(saved);
+  const restoredPad = restoreSim.buildings.find((b) => b.id === pad.id);
+  assert.equal(restoredPad.rocketStage, 'rocket_ready');
+  assert.equal(restoredPad.flightCount, 1);
 });
 
 test('Mismatched or unversioned saves, net snapshots, and lobby handshakes are refused with plain messages', () => {

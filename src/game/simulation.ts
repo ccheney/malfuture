@@ -530,6 +530,33 @@ export interface SimScrapField {
   isWreckagePile: boolean;
 }
 
+export type SimRocketFlameKind = 'none' | 'raptor_amber' | 'vacuum_cyan' | 'landing_gold' | 'reentry_plasma';
+
+export interface SimRocketStagePose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  throttle: number;
+  flameKind: SimRocketFlameKind;
+  caught: boolean;
+  crashed: boolean;
+  visible: boolean;
+}
+
+export type SimStarshipMissionPhase =
+  | 'liftoff'
+  | 'stage_sep'
+  | 'booster_return'
+  | 'sat_deploy'
+  | 'booster_catch'
+  | 'ship_reentry'
+  | 'ship_flip'
+  | 'ship_catch'
+  | 'restacking';
+
 export interface SimLaunchingRocket {
   id: number;
   buildingId: number;
@@ -538,8 +565,22 @@ export interface SimLaunchingRocket {
   baseY: number;
   y: number;
   z: number;
+  padX: number;
+  padY: number;
+  padZ: number;
+  dirX: number;
+  dirZ: number;
   age: number;
   duration: number;
+  phase: SimStarshipMissionPhase;
+  satsDeployed: boolean;
+  padDestroyed: boolean;
+  stageSepFired: boolean;
+  boosterCatchFired: boolean;
+  shipFlipFired: boolean;
+  shipCatchFired: boolean;
+  booster: SimRocketStagePose;
+  ship: SimRocketStagePose;
 }
 
 export interface SimBurnupSat {

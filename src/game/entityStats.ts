@@ -33,6 +33,18 @@ import type {
 
 export type { EntityInspectorData, EntityStatBadge, EntityStatRow, MultiSelectionSummary };
 
+export const STARSHIP_PHASE_LABELS: Record<string, string> = {
+  liftoff: 'LIFTOFF',
+  stage_sep: 'STAGE SEP',
+  booster_return: 'BOOSTER RETURN',
+  sat_deploy: 'DEPLOYING SATS',
+  booster_catch: 'BOOSTER CATCH',
+  ship_reentry: 'SHIP RE-ENTRY',
+  ship_flip: 'FLIP & BURN',
+  ship_catch: 'STARSHIP CATCH',
+  restacking: 'RESTACKING',
+};
+
 type EntityLike = UnitState | BuildingState;
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
@@ -583,20 +595,33 @@ export function getEntityInspectorData(
     if (entity.type === 'launchpad') {
       const stageLabels: Record<string, string> = {
         empty: 'EMPTY PAD',
-        building_rocket: 'BUILDING BOOSTER',
-        rocket_ready: 'BOOSTER READY',
+        building_rocket: 'BUILDING STARSHIP',
+        rocket_ready: 'STARSHIP READY',
         building_sat: 'LOADING STARLINK',
         ready_to_launch: 'ARMED FOR LAUNCH',
-        launching: 'IGNITION / ASCENT',
+        launching: 'FLIGHT ACTIVE',
       };
       const st = String(buildingEntity.rocketStage || 'empty');
+      const mPhase = String(buildingEntity.missionPhase || '');
+      const phaseTxt =
+        st === 'launching' && mPhase && STARSHIP_PHASE_LABELS[mPhase]
+          ? STARSHIP_PHASE_LABELS[mPhase]
+          : stageLabels[st] || st.toUpperCase();
       stats.push({
         id: 'launchpad_stage',
         label: 'GANTRY',
-        value: stageLabels[st] || st.toUpperCase(),
+        value: phaseTxt,
         delta: '',
         state: st === 'ready_to_launch' || st === 'launching' ? 'buff' : 'normal',
       });
+      const flights = Number(buildingEntity.flightCount) || 0;
+      if (flights > 0) {
+        buffs.push({
+          label: `FLIGHT-PROVEN ×${flights}`,
+          kind: 'buff',
+          title: `Completed ${flights} reusable Starship mission${flights === 1 ? '' : 's'} with Mechazilla recovery`,
+        });
+      }
     }
     if (stratAdj?.tags?.includes('power_district')) {
       buffs.push({

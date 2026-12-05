@@ -28,7 +28,7 @@ import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { TILE_SIZE, clamp, projectToScreen, type ScreenProjection } from '../engine/math.js';
 import { SOUNDTRACK_CATALOG } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
-import { getEntityInspectorData, getMultiSelectionSummary } from '../game/entityStats.js';
+import { getEntityInspectorData, getMultiSelectionSummary, STARSHIP_PHASE_LABELS } from '../game/entityStats.js';
 import { ExpansionHud } from './expansionHud.js';
 import { HudV2 } from './hudV2.js';
 import {
@@ -2080,11 +2080,16 @@ export class HUDController {
         this.orbitalPillEl.classList.toggle('active', satAct);
       }
       let satTxt = 'NO SAT · LAUNCHPAD';
-      if (hasRockets) {
-        satTxt = 'SAT LAUNCHING…';
+      if (hasRockets && !sat.active) {
+        const activeRocket = sat.launchingRockets?.[0];
+        const phaseKey = String(activeRocket?.phase || 'liftoff');
+        const phaseTxt = STARSHIP_PHASE_LABELS[phaseKey] || 'LIFTOFF';
+        satTxt = `STARSHIP · ${phaseTxt}`;
       } else if (sat.active) {
         const curPass = Math.max(1, maxPasses - passesLeft + 1);
-        satTxt = `STARLINK ${curPass}/${maxPasses} · ${Math.round((sat.progress || 0) * 100)}%`;
+        const passDenom = passesLeft <= 1 ? LAUNCHPAD_CONFIG.finalPassBurnupProgress : 1.0;
+        const pct = Math.min(100, Math.round(((sat.progress || 0) / Math.max(0.05, passDenom)) * 100));
+        satTxt = `STARLINK ${curPass}/${maxPasses} · ${pct}%`;
       } else if (hasBurnup) {
         satTxt = 'SAT DEORBITING';
       } else if (passesLeft > 0) {
@@ -3277,7 +3282,7 @@ export class HUDController {
         }
       }
 
-      // Orbital Launchpad 3-stage Assembly & Launch Controls
+      // Orbital Launchpad reusable Starship + Mechazilla Assembly & Launch Controls
       const selectedLaunchpad =
         finishedOwnBuildings.length === 1 && finishedOwnBuildings[0].type === 'launchpad'
           ? finishedOwnBuildings[0]
@@ -3285,6 +3290,8 @@ export class HUDController {
       let launchpadCtrl: {
         buildingId: number;
         stage: string;
+        missionPhase: string;
+        flightCount: number;
         pct: number;
         canAfford: boolean;
         cost: number;
@@ -3293,6 +3300,8 @@ export class HUDController {
       let launchpadKey = '';
       if (selectedLaunchpad) {
         const stage = String(selectedLaunchpad.rocketStage || 'empty');
+        const missionPhase = String(selectedLaunchpad.missionPhase || '');
+        const flightCount = Number(selectedLaunchpad.flightCount || 0);
         const pct = Math.round(clamp(selectedLaunchpad.rocketProgress || 0, 0, 1) * 100);
         const teamObj = sim.teams?.[playerTeam] || {};
         const creds = teamObj.credits ?? 0;
@@ -3314,8 +3323,17 @@ export class HUDController {
                 ? LAUNCHPAD_CONFIG.launchAlloy
                 : 0;
         const canAfford = creds >= cost && aly >= alloy;
-        launchpadCtrl = { buildingId: selectedLaunchpad.id, stage, pct, canAfford, cost, alloy };
-        launchpadKey = `lpad:${selectedLaunchpad.id}:${stage}:${canAfford ? 1 : 0}`;
+        launchpadCtrl = {
+          buildingId: selectedLaunchpad.id,
+          stage,
+          missionPhase,
+          flightCount,
+          pct,
+          canAfford,
+          cost,
+          alloy,
+        };
+        launchpadKey = `lpad:${selectedLaunchpad.id}:${stage}:${missionPhase}:${flightCount}:${canAfford ? 1 : 0}`;
       }
 
       const activeYardCtrl = yardCtrl;
@@ -3412,20 +3430,26 @@ export class HUDController {
             }
           }
           if (activeLaunchpadCtrl) {
+            if (activeLaunchpadCtrl.flightCount > 0) {
+              const reuseBadge = document.createElement('span');
+              reuseBadge.className = 'badge yard-max-badge';
+              reuseBadge.textContent = `FLIGHT-PROVEN ×${activeLaunchpadCtrl.flightCount}`;
+              this._expActionsEl.appendChild(reuseBadge);
+            }
             if (activeLaunchpadCtrl.stage === 'empty') {
               const bt = document.createElement('button');
               bt.type = 'button';
               bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
               const titleSp = document.createElement('span');
               titleSp.className = 'yard-upg-title';
-              titleSp.textContent = `BUILD CARRIER ROCKET (${LAUNCHPAD_CONFIG.rocketTime}s)`;
+              titleSp.textContent = `BUILD STARSHIP STACK (${LAUNCHPAD_CONFIG.rocketTime}s)`;
               const costSp = document.createElement('span');
               costSp.className = 'yard-upg-cost';
-              costSp.textContent = `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY`;
+              costSp.textContent = `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY · REUSABLE`;
               bt.append(titleSp, costSp);
               bt.disabled = !activeLaunchpadCtrl.canAfford;
               bt.title = activeLaunchpadCtrl.canAfford
-                ? 'Assemble a two-stage carrier booster on the launchpad'
+                ? 'Construct permanent Super Heavy + Starship stack with Mechazilla recovery'
                 : `Requires $${activeLaunchpadCtrl.cost} VTX and ${activeLaunchpadCtrl.alloy} Alloy`;
               bt.addEventListener('click', () =>
                 this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'build_rocket')
@@ -3433,18 +3457,24 @@ export class HUDController {
               this._expActionsEl.appendChild(bt);
             } else if (
               activeLaunchpadCtrl.stage === 'building_rocket' ||
-              activeLaunchpadCtrl.stage === 'building_sat'
+              activeLaunchpadCtrl.stage === 'building_sat' ||
+              activeLaunchpadCtrl.stage === 'launching'
             ) {
-              const isRocket = activeLaunchpadCtrl.stage === 'building_rocket';
+              const st = activeLaunchpadCtrl.stage;
+              const phaseLabel =
+                st === 'launching' ? STARSHIP_PHASE_LABELS[activeLaunchpadCtrl.missionPhase] || 'STARSHIP FLIGHT' : '';
               const wrap = document.createElement('div');
               wrap.className = 'yard-upgrade-wrap';
               const statusBox = document.createElement('div');
               statusBox.className = 'yard-upgrade-status';
               const lbl = document.createElement('span');
               lbl.className = 'yard-upgrade-label';
-              lbl.textContent = isRocket
-                ? `BUILDING ROCKET · ${activeLaunchpadCtrl.pct}%`
-                : `ASSEMBLING STARLINK · ${activeLaunchpadCtrl.pct}%`;
+              lbl.textContent =
+                st === 'building_rocket'
+                  ? `BUILDING STARSHIP STACK · ${activeLaunchpadCtrl.pct}%`
+                  : st === 'building_sat'
+                    ? `LOADING ${LAUNCHPAD_CONFIG.satCount} STARLINK SATS · ${activeLaunchpadCtrl.pct}%`
+                    : `${phaseLabel} · ${activeLaunchpadCtrl.pct}%`;
               const track = document.createElement('div');
               track.className = 'yard-upgrade-track';
               const fill = document.createElement('div');
@@ -3469,7 +3499,7 @@ export class HUDController {
               bt.append(titleSp, costSp);
               bt.disabled = !activeLaunchpadCtrl.canAfford;
               bt.title = activeLaunchpadCtrl.canAfford
-                ? 'Load 5 Starlink recon satellites into the fairing'
+                ? 'Load 5 Starlink recon satellites into Starship payload bay'
                 : `Requires $${activeLaunchpadCtrl.cost} VTX and ${activeLaunchpadCtrl.alloy} Alloy`;
               bt.addEventListener('click', () =>
                 this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'build_sat')
@@ -3481,22 +3511,20 @@ export class HUDController {
               bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
               const titleSp = document.createElement('span');
               titleSp.className = 'yard-upg-title';
-              titleSp.textContent = 'LAUNCH STARLINK TO ORBIT';
+              titleSp.textContent = 'LAUNCH STARSHIP';
               const costSp = document.createElement('span');
               costSp.className = 'yard-upg-cost';
-              costSp.textContent = `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY · ${LAUNCHPAD_CONFIG.maxPasses} PASSES`;
+              costSp.textContent =
+                activeLaunchpadCtrl.cost === 0 && activeLaunchpadCtrl.alloy === 0
+                  ? `FREE LAUNCH · ${LAUNCHPAD_CONFIG.maxPasses} PASSES`
+                  : `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY · ${LAUNCHPAD_CONFIG.maxPasses} PASSES`;
               bt.append(titleSp, costSp);
               bt.disabled = !activeLaunchpadCtrl.canAfford;
               bt.title = activeLaunchpadCtrl.canAfford
-                ? 'Launch rocket into LEO for 2 global Starlink FoW sweep passes'
+                ? 'Launch Starship into LEO to deploy Starlink and catch both stages via Mechazilla'
                 : `Requires $${activeLaunchpadCtrl.cost} VTX and ${activeLaunchpadCtrl.alloy} Alloy`;
               bt.addEventListener('click', () => this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'launch'));
               this._expActionsEl.appendChild(bt);
-            } else if (activeLaunchpadCtrl.stage === 'launching') {
-              const launchBadge = document.createElement('span');
-              launchBadge.className = 'badge yard-max-badge';
-              launchBadge.textContent = 'LIFTOFF IN PROGRESS · ASCENDING TO LEO';
-              this._expActionsEl.appendChild(launchBadge);
             }
           }
         }
@@ -3505,14 +3533,21 @@ export class HUDController {
         this._yardProgFillEl.style.width = `${activeYardCtrl.pct}%`;
       } else if (
         activeLaunchpadCtrl &&
-        (activeLaunchpadCtrl.stage === 'building_rocket' || activeLaunchpadCtrl.stage === 'building_sat') &&
+        (activeLaunchpadCtrl.stage === 'building_rocket' ||
+          activeLaunchpadCtrl.stage === 'building_sat' ||
+          activeLaunchpadCtrl.stage === 'launching') &&
         this._launchpadProgFillEl &&
         this._launchpadProgLabelEl
       ) {
+        const st = activeLaunchpadCtrl.stage;
+        const phaseLabel =
+          st === 'launching' ? STARSHIP_PHASE_LABELS[activeLaunchpadCtrl.missionPhase] || 'STARSHIP FLIGHT' : '';
         this._launchpadProgLabelEl.textContent =
-          activeLaunchpadCtrl.stage === 'building_rocket'
-            ? `BUILDING ROCKET · ${activeLaunchpadCtrl.pct}%`
-            : `ASSEMBLING STARLINK · ${activeLaunchpadCtrl.pct}%`;
+          st === 'building_rocket'
+            ? `BUILDING STARSHIP STACK · ${activeLaunchpadCtrl.pct}%`
+            : st === 'building_sat'
+              ? `LOADING ${LAUNCHPAD_CONFIG.satCount} STARLINK SATS · ${activeLaunchpadCtrl.pct}%`
+              : `${phaseLabel} · ${activeLaunchpadCtrl.pct}%`;
         this._launchpadProgFillEl.style.width = `${activeLaunchpadCtrl.pct}%`;
       }
     }

@@ -1010,7 +1010,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       );
     })();
 
-    // 22. launchpad (4x4) — Heavy Cyberdyne Spaceport Gantry & Flame-Trench Pad
+    // 22. launchpad (4x4) — Ironbloom Mechazilla Steel Lattice Spaceport & Flame-Trench Pad
     const launchpad = (() => {
       const body = new MeshBuilder();
       const y0 = addIronPad(body, 4, 4);
@@ -1021,30 +1021,26 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       // Angled dual blast deflectors flanking the trench
       body.addBeveledBox(0, y0 + 0.54, 2.25, 2.6, 0.46, 0.85, 0.06, { ...M.steel, rot: [-0.42, 0, 0] });
       body.addBeveledBox(2.25, y0 + 0.54, 0, 0.85, 0.46, 2.6, 0.06, { ...M.steel, rot: [0, 0, 0.42] });
-      // Towering umbilical truss gantry crane (x: -2.2, z: -1.9)
-      for (const ox of [-0.36, 0.36]) {
+      // Towering Mechazilla steel lattice catch tower (x: 0, z: -2.35)
+      for (const ox of [-0.42, 0.42]) {
         for (const oz of [-0.36, 0.36]) {
-          body.addBox(-2.2 + ox, y0 + 2.75, -1.9 + oz, 0.16, 5.4, 0.16, M.steel);
+          body.addBox(ox, y0 + 3.45, -2.35 + oz, 0.16, 6.8, 0.16, M.steel);
         }
       }
-      for (let tier = 0; tier < 5; tier++) {
+      for (let tier = 0; tier < 6; tier++) {
         body.addBeveledBox(
-          -2.2,
-          y0 + 0.72 + tier * 1.05,
-          -1.9,
-          1.04,
+          0,
+          y0 + 0.72 + tier * 1.12,
+          -2.35,
+          1.12,
           0.22,
-          1.04,
+          1.0,
           0.04,
           tier % 2 === 0 ? M.faction1 : FM.ironDark
         );
       }
-      // Three cantilevered service swing arms + top lightning mast
-      for (const armY of [2.1, 3.35, 4.45]) {
-        body.addBox(-1.42, y0 + armY, -1.12, 0.26, 0.2, 1.75, { ...M.faction2, rot: [0, 0.78, 0] });
-      }
-      body.addBox(-2.2, y0 + 5.75, -1.9, 0.12, 0.85, 0.12, M.steel);
-      body.addBox(-2.2, y0 + 6.2, -1.9, 0.24, 0.2, 0.24, FM.furnaceGlow);
+      body.addBox(0, y0 + 7.15, -2.35, 0.14, 0.9, 0.14, M.steel);
+      body.addBox(0, y0 + 7.62, -2.35, 0.28, 0.2, 0.28, FM.furnaceGlow);
       // Twin cryogenic propellant spheres + fueling pipes
       for (const cz of [-2.35, -0.85]) {
         body.addCylinder(2.45, y0 + 0.92, cz, 0.58, 0.58, 1.35, 10, M.chalk);
@@ -1054,7 +1050,30 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       // Launch control bunker
       body.addBeveledBox(-2.15, y0 + 0.65, 2.25, 1.95, 1.12, 1.35, 0.08, FM.ironDark);
       addSlitWindow(body, -2.15, y0 + 0.82, 1.56, 1.35, 0.22, 0.06, FM.furnaceGlow, 0);
-      return makeModel('launchpad', { body: makePart(body) }, { w: 4, h: 4 });
+
+      // Articulated Mechazilla carriage & hydraulic chopstick catch arms
+      const catchCarriage = new MeshBuilder();
+      catchCarriage.addBeveledBox(0, 0, -0.1, 1.32, 0.52, 0.68, 0.05, FM.ironDark);
+      catchCarriage.addBox(0, 0, 0.22, 1.26, 0.22, 0.22, M.faction1);
+
+      const chopstickL = new MeshBuilder();
+      chopstickL.addBeveledBox(0, 0, 1.1, 0.24, 0.32, 2.25, 0.04, M.steel);
+      chopstickL.addBox(0.08, 0.04, 1.15, 0.12, 0.2, 2.0, M.faction2);
+
+      const chopstickR = new MeshBuilder();
+      chopstickR.addBeveledBox(0, 0, 1.1, 0.24, 0.32, 2.25, 0.04, M.steel);
+      chopstickR.addBox(-0.08, 0.04, 1.15, 0.12, 0.2, 2.0, M.faction2);
+
+      return makeModel(
+        'launchpad',
+        {
+          body: makePart(body),
+          catchCarriage: makePart(catchCarriage, [0, y0 + 1.2, -2.05]),
+          chopstickL: makePart(chopstickL, [-0.58, 0, 0.25], 'catchCarriage'),
+          chopstickR: makePart(chopstickR, [0.58, 0, 0.25], 'catchCarriage'),
+        },
+        { w: 4, h: 4 }
+      );
     })();
 
     return {
@@ -1764,7 +1783,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       );
     })();
 
-    // 22. launchpad (4x4) — Stealth Carbon Electromagnetic Mass-Driver Launch Pad
+    // 22. launchpad (4x4) — Glassbone Monolith Mechazilla & Electromagnetic Catch Rails
     const launchpad = (() => {
       const body = new MeshBuilder();
       const y0 = addStealthPad(body, 4, 4);
@@ -1772,24 +1791,41 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       body.addPrism(0, y0 + 0.24, 0, 8, 2.3, 2.75, 0.48, FM.obsidian);
       body.addCylinder(0, y0 + 0.5, 0, 1.5, 1.5, 0.09, 12, M.recess);
       body.addPrism(0, y0 + 0.56, 0, 8, 1.62, 1.68, 0.06, FM.holoCyan);
-      // 3 inward-sweeping stealth magnetic rail pylons + overhead launch crown
-      for (let i = 0; i < 3; i++) {
-        const a = (i / 3) * Math.PI * 2 + 0.35;
-        const bx = Math.cos(a) * 2.45;
-        const bz = Math.sin(a) * 2.45;
-        body.addBeveledBox(bx, y0 + 2.35, bz, 0.62, 4.4, 0.92, 0.08, { ...FM.stealthSlate, rot: [0, -a, 0.2] });
-        body.addBox(Math.cos(a) * 2.15, y0 + 2.45, Math.sin(a) * 2.15, 0.14, 3.85, 0.22, {
-          ...FM.holoCyan,
-          rot: [0, -a, 0.2],
-        });
-        body.addBox(bx, y0 + 1.1, bz, 0.72, 0.85, 0.72, M.faction1);
+      // Twin side magnetic field stabilizer fins
+      for (const sx of [-2.45, 2.45]) {
+        body.addBeveledBox(sx, y0 + 1.85, 0.3, 0.54, 3.2, 0.86, 0.08, FM.stealthSlate);
+        body.addBox(sx * 0.92, y0 + 1.9, 0.3, 0.14, 2.7, 0.2, FM.holoCyan);
       }
-      body.addPrism(0, y0 + 4.42, 0, 6, 1.25, 1.45, 0.24, { ...FM.obsidian, capTop: false, capBottom: false });
-      body.addPrism(0, y0 + 4.58, 0, 6, 1.18, 1.24, 0.08, FM.holoCyan);
+      // Monolith Mechazilla tower mast (x: 0, z: -2.35)
+      body.addPrism(0, y0 + 3.55, -2.35, 6, 0.68, 0.68, 6.9, FM.obsidian);
+      body.addBox(0, y0 + 3.6, -1.96, 0.2, 6.4, 0.16, FM.holoCyan);
+      body.addPrism(0, y0 + 7.1, -2.35, 6, 0.36, 0.36, 0.5, FM.holoIce);
       // Telemetry wing & coolant manifolds
       body.addBeveledBox(-2.2, y0 + 0.68, 2.35, 2.2, 0.98, 1.15, 0.07, FM.chromeWhite);
       body.addBox(-2.2, y0 + 1.05, 1.75, 1.65, 0.14, 0.08, FM.holoCyan);
-      return makeModel('launchpad', { body: makePart(body) }, { w: 4, h: 4 });
+
+      const catchCarriage = new MeshBuilder();
+      catchCarriage.addBeveledBox(0, 0, -0.08, 1.34, 0.48, 0.62, 0.05, FM.obsidian);
+      catchCarriage.addBox(0, 0, 0.22, 1.24, 0.16, 0.16, FM.holoCyan);
+
+      const chopstickL = new MeshBuilder();
+      chopstickL.addBeveledBox(0, 0, 1.1, 0.22, 0.3, 2.25, 0.04, FM.chromeWhite);
+      chopstickL.addBox(0.08, 0, 1.12, 0.1, 0.14, 2.05, FM.holoCyan);
+
+      const chopstickR = new MeshBuilder();
+      chopstickR.addBeveledBox(0, 0, 1.1, 0.22, 0.3, 2.25, 0.04, FM.chromeWhite);
+      chopstickR.addBox(-0.08, 0, 1.12, 0.1, 0.14, 2.05, FM.holoCyan);
+
+      return makeModel(
+        'launchpad',
+        {
+          body: makePart(body),
+          catchCarriage: makePart(catchCarriage, [0, y0 + 1.2, -2.05]),
+          chopstickL: makePart(chopstickL, [-0.58, 0, 0.25], 'catchCarriage'),
+          chopstickR: makePart(chopstickR, [0.58, 0, 0.25], 'catchCarriage'),
+        },
+        { w: 4, h: 4 }
+      );
     })();
 
     return {
@@ -2603,7 +2639,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       );
     })();
 
-    // 22. launchpad (4x4) — Bio-Orbital Spore-Thruster Cradle & Chitin Mandible Gantry
+    // 22. launchpad (4x4) — Chitin Bio-Spire Mechazilla & Articulated Pincer Catch Arms
     const launchpad = (() => {
       const body = new MeshBuilder();
       const y0 = addChitinPad(body, 4, 4);
@@ -2611,22 +2647,43 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       body.addPrism(0, y0 + 0.26, 0, 8, 2.2, 2.65, 0.52, FM.carapace);
       body.addCylinder(0, y0 + 0.54, 0, 1.45, 1.45, 0.1, 10, M.recess);
       body.addPrism(0, y0 + 0.6, 0, 8, 1.58, 1.66, 0.07, FM.orchidGlow);
-      // 4 curved chitinous launch mandibles cradling the rocket pad
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-        const mx = Math.cos(a) * 2.45;
-        const mz = Math.sin(a) * 2.45;
-        body.addPrism(mx, y0 + 1.95, mz, 5, 0.42, 0.72, 3.6, { ...FM.chitinPlate, rot: [0, -a, 0.24] });
-        body.addBox(Math.cos(a) * 1.9, y0 + 3.85, Math.sin(a) * 1.9, 0.34, 0.65, 0.34, {
-          ...FM.acidGlow,
-          rot: [0, -a, 0.3],
+      // 3 perimeter chitinous buttresses
+      for (const a of [0.4, 2.74, -1.57]) {
+        body.addPrism(Math.cos(a) * 2.55, y0 + 1.2, Math.sin(a) * 2.55, 5, 0.42, 0.64, 1.9, {
+          ...FM.chitinPlate,
+          rot: [0, -a, 0.18],
         });
-        body.addPrism(Math.cos(a) * 2.85, y0 + 0.65, Math.sin(a) * 2.85, 6, 0.45, 0.55, 0.95, FM.bioBone);
       }
+      // Towering central dorsal bio-spire catch tower (x: 0, z: -2.35)
+      body.addPrism(0, y0 + 3.55, -2.35, 7, 0.68, 0.72, 6.8, FM.carapace);
+      body.addPrism(0, y0 + 3.65, -2.02, 5, 0.24, 0.28, 6.2, FM.orchidGlow);
+      body.addCone(0, y0 + 7.25, -2.35, 0.36, 0.85, 6, FM.bioBone);
       // Bio-fuel sacs & pulsing neural nexus
       body.addPrism(-2.35, y0 + 0.85, 0, 6, 0.65, 0.78, 1.45, M.faction1);
       body.addPrism(2.35, y0 + 0.85, 0, 6, 0.65, 0.78, 1.45, M.faction1);
-      return makeModel('launchpad', { body: makePart(body) }, { w: 4, h: 4 });
+
+      const catchCarriage = new MeshBuilder();
+      catchCarriage.addPrism(0, 0, -0.06, 6, 0.72, 0.58, 0.6, FM.carapace);
+      catchCarriage.addBox(0, 0, 0.22, 1.24, 0.18, 0.18, FM.acidGlow);
+
+      const chopstickL = new MeshBuilder();
+      chopstickL.addBeveledBox(0, 0, 1.1, 0.24, 0.32, 2.25, 0.04, FM.chitinPlate);
+      chopstickL.addBox(0.08, 0, 1.15, 0.1, 0.16, 1.95, FM.orchidGlow);
+
+      const chopstickR = new MeshBuilder();
+      chopstickR.addBeveledBox(0, 0, 1.1, 0.24, 0.32, 2.25, 0.04, FM.chitinPlate);
+      chopstickR.addBox(-0.08, 0, 1.15, 0.1, 0.16, 1.95, FM.orchidGlow);
+
+      return makeModel(
+        'launchpad',
+        {
+          body: makePart(body),
+          catchCarriage: makePart(catchCarriage, [0, y0 + 1.2, -2.05]),
+          chopstickL: makePart(chopstickL, [-0.58, 0, 0.25], 'catchCarriage'),
+          chopstickR: makePart(chopstickR, [0.58, 0, 0.25], 'catchCarriage'),
+        },
+        { w: 4, h: 4 }
+      );
     })();
 
     return {

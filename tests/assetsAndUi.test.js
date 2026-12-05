@@ -207,7 +207,25 @@ test('135 faction buildings (27x5), 90 non-humanoid faction units (18x5), and de
     assert.ok(vertSigs.size >= 2, `Building ${bType} must have distinct faction geometry across factions`);
   }
   assert.equal(bldCount, 135, 'All 135 faction buildings validated');
-  assert.ok(lib.ambient?.orbital_rocket?.parts?.body, 'Ambient orbital_rocket mesh must exist');
+  assert.ok(lib.ambient?.orbital_booster?.parts?.body, 'Ambient orbital_booster mesh must exist');
+  assert.ok(lib.ambient?.orbital_starship?.parts?.body, 'Ambient orbital_starship mesh must exist');
+  assert.ok(countModelVerts(lib.ambient.orbital_booster) > 0, 'orbital_booster must have positive vertex count');
+  assert.ok(countModelVerts(lib.ambient.orbital_starship) > 0, 'orbital_starship must have positive vertex count');
+  for (const f of factions) {
+    const padModel = getBuildingModel(lib, 'launchpad', f);
+    assert.ok(padModel?.parts?.body, `${f}/launchpad must have body part`);
+    assert.ok(padModel?.parts?.catchCarriage, `${f}/launchpad must have articulated catchCarriage part`);
+    assert.equal(
+      padModel?.parts?.chopstickL?.parent,
+      'catchCarriage',
+      `${f}/launchpad chopstickL must parent to catchCarriage`
+    );
+    assert.equal(
+      padModel?.parts?.chopstickR?.parent,
+      'catchCarriage',
+      `${f}/launchpad chopstickR must parent to catchCarriage`
+    );
+  }
   assert.ok(lib.expansion?.maglev_car?.parts?.body, 'Expansion maglev_car mesh must exist');
 
   let unitCount = 0;

@@ -714,7 +714,11 @@ export class MinimapController {
       const dirX = dLen > 0.01 ? ((sat.endX ?? sat.x) - (sat.startX ?? sat.x)) / dLen : Math.SQRT1_2;
       const dirZ = dLen > 0.01 ? ((sat.endZ ?? sat.z) - (sat.startZ ?? sat.z)) / dLen : -Math.SQRT1_2;
       const prog = sat.progress ?? 0.5;
-      const edgeFade = clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.15, 1.0);
+      const isFinalPass = (sat.passesRemaining || 1) <= 1;
+      const nodeFade = isFinalPass
+        ? clamp(prog / 0.05, 0.25, 1.0)
+        : clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.15, 1.0);
+      const swathFade = nodeFade * (isFinalPass && prog > 0.68 ? clamp((0.75 - prog) / 0.07, 0.12, 1.0) : 1.0);
 
       ctx.save();
       ctx.strokeStyle = 'rgba(44, 246, 255, 0.22)';
@@ -726,12 +730,13 @@ export class MinimapController {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * edgeFade);
+      this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * swathFade);
 
-      // 5-node Starlink staggered train blips + optical link line
+      // 5-node Starlink staggered train blips + optical link line (full brightness until 75% deorbit)
       const nodes = getStarlinkPositions({
         x: sat.x,
         z: sat.z,
+        progress: prog,
         startX: sat.startX,
         startZ: sat.startZ,
         endX: sat.endX,
@@ -739,7 +744,7 @@ export class MinimapController {
         satCount: sat.satCount,
       });
       if (nodes.length > 0) {
-        ctx.strokeStyle = `rgba(140, 252, 255, ${(0.55 * edgeFade).toFixed(2)})`;
+        ctx.strokeStyle = `rgba(140, 252, 255, ${(0.55 * nodeFade).toFixed(2)})`;
         ctx.lineWidth = 1.0;
         ctx.beginPath();
         for (let k = 0; k < nodes.length; k++) {
@@ -749,7 +754,7 @@ export class MinimapController {
           else ctx.lineTo(nx, ny);
         }
         ctx.stroke();
-        ctx.fillStyle = `rgba(210, 255, 255, ${(0.95 * edgeFade).toFixed(2)})`;
+        ctx.fillStyle = `rgba(210, 255, 255, ${(0.95 * nodeFade).toFixed(2)})`;
         for (let k = 0; k < nodes.length; k++) {
           const nx = (nodes[k].x / WORLD_SIZE) * W;
           const ny = (nodes[k].z / WORLD_SIZE) * H;
@@ -769,18 +774,60 @@ export class MinimapController {
         for (let i = 0; i < rockets.length; i++) {
           const r = rockets[i];
           if (!r) continue;
-          const rx = (r.x / WORLD_SIZE) * W;
-          const ry = (r.z / WORLD_SIZE) * H;
-          const pulse = 3.5 + ((timeSec * 3.0) % 1) * 5.0;
-          ctx.strokeStyle = 'rgba(255, 190, 64, 0.85)';
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.arc(rx, ry, pulse, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.fillStyle = '#fff1b8';
-          ctx.beginPath();
-          ctx.arc(rx, ry, 2.3, 0, Math.PI * 2);
-          ctx.fill();
+          const px = ((r.padX ?? r.x) / WORLD_SIZE) * W;
+          const py = ((r.padZ ?? r.z) / WORLD_SIZE) * H;
+          const bStage = r.booster;
+          const sStage = r.ship;
+          if (bStage && bStage.visible !== false && !bStage.crashed) {
+            const bx = (bStage.x / WORLD_SIZE) * W;
+            const by = (bStage.z / WORLD_SIZE) * H;
+            ctx.strokeStyle = 'rgba(255, 190, 64, 0.55)';
+            ctx.lineWidth = 1.0;
+            ctx.setLineDash([2, 2]);
+            ctx.beginPath();
+            ctx.moveTo(bx, by);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#ffbe2e';
+            ctx.beginPath();
+            ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (sStage && sStage.visible !== false && !sStage.crashed) {
+            const sx = (sStage.x / WORLD_SIZE) * W;
+            const sy = (sStage.z / WORLD_SIZE) * H;
+            const pulse = 3.2 + ((timeSec * 3.0) % 1) * 4.5;
+            ctx.strokeStyle = 'rgba(62, 247, 255, 0.72)';
+            ctx.lineWidth = 1.1;
+            ctx.setLineDash([2, 2]);
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            ctx.arc(sx, sy, pulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#e8ffff';
+            ctx.beginPath();
+            ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (!bStage && !sStage) {
+            const rx = (r.x / WORLD_SIZE) * W;
+            const ry = (r.z / WORLD_SIZE) * H;
+            const pulse = 3.5 + ((timeSec * 3.0) % 1) * 5.0;
+            ctx.strokeStyle = 'rgba(255, 190, 64, 0.85)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(rx, ry, pulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#fff1b8';
+            ctx.beginPath();
+            ctx.arc(rx, ry, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
         ctx.restore();
       }

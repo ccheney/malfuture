@@ -5,7 +5,357 @@
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
 import { REPAIR_CONFIG, BUILDINGS, POWERS, YARD_TIERS, LAUNCHPAD_CONFIG } from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
-import type { SimOrbitalSat, SimRepairDrone, Simulation } from '../simulation.js';
+import type {
+  SimLaunchingRocket,
+  SimOrbitalSat,
+  SimRepairDrone,
+  SimRocketStagePose,
+  SimStarshipMissionPhase,
+  Simulation,
+} from '../simulation.js';
+
+const PAD_MOUNT_Y = 0.56;
+const BOOSTER_STACK_Y = 3.1;
+
+function smoothstep01(a: number, b: number, x: number): number {
+  const t = clamp((x - a) / Math.max(1e-5, b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function makeDefaultStagePose(x: number, y: number, z: number, yaw: number): SimRocketStagePose {
+  return {
+    x,
+    y,
+    z,
+    yaw,
+    pitch: 0,
+    roll: 0,
+    throttle: 0,
+    flameKind: 'none',
+    caught: false,
+    crashed: false,
+    visible: true,
+  };
+}
+
+function updateStarshipMissionKinematics(
+  r: SimLaunchingRocket,
+  padAlive: boolean
+): { catchCarriageY: number; catchArmClose: number; events: string[]; completed: boolean; aborted: boolean } {
+  const t = r.age;
+  const dur = Math.max(1.0, r.duration || LAUNCHPAD_CONFIG.missionDuration);
+  const ux = r.dirX;
+  const uz = r.dirZ;
+  const yaw = Math.atan2(ux, uz);
+  const bx0 = r.padX;
+  const by0 = r.padY;
+  const bz0 = r.padZ;
+  const events: string[] = [];
+
+  if (!padAlive) {
+    r.padDestroyed = true;
+  }
+
+  const booster = r.booster || (r.booster = makeDefaultStagePose(bx0, by0 + PAD_MOUNT_Y, bz0, yaw));
+  const ship = r.ship || (r.ship = makeDefaultStagePose(bx0, by0 + PAD_MOUNT_Y + BOOSTER_STACK_Y, bz0, yaw));
+  booster.yaw = yaw;
+  ship.yaw = yaw;
+  booster.roll = 0;
+  ship.roll = 0;
+
+  // Determine mission phase & Mechazilla tower targets
+  let phase: SimStarshipMissionPhase = 'liftoff';
+  let catchCarriageY = 2.4;
+  let catchArmClose = 0.0;
+
+  // --- Super Heavy (Stage 1) Trajectory ---
+  if (!booster.crashed) {
+    booster.visible = true;
+    if (t < 4.0) {
+      const s = smoothstep01(0.0, 4.0, t);
+      const turn = smoothstep01(0.8, 4.0, t);
+      const alt = PAD_MOUNT_Y + 19.0 * Math.pow(s, 1.45);
+      const dr = 4.2 * Math.pow(turn, 1.3);
+      const pitch = 0.24 * turn;
+      booster.x = bx0 + ux * dr;
+      booster.y = by0 + alt;
+      booster.z = bz0 + uz * dr;
+      booster.pitch = pitch;
+      booster.throttle = 1.0;
+      booster.flameKind = 'raptor_amber';
+    } else if (t < 4.8) {
+      const u = smoothstep01(4.0, 4.8, t);
+      const alt = 19.56 + 1.04 * u;
+      const dr = 4.2 + 1.2 * u;
+      const pitch = lerp(0.24, -0.35, u);
+      booster.x = bx0 + ux * dr;
+      booster.y = by0 + alt;
+      booster.z = bz0 + uz * dr;
+      booster.pitch = pitch;
+      booster.throttle = 0.25 * (1.0 - u);
+      booster.flameKind = u < 0.6 ? 'raptor_amber' : 'none';
+    } else if (t < 7.0) {
+      // Flip & boostback burn toward pad
+      const u = smoothstep01(4.8, 7.0, t);
+      const dr = lerp(5.4, 3.2, u);
+      const alt = 20.6 - 3.6 * u * u;
+      const pitch = -0.35 - 0.34 * Math.sin(u * Math.PI);
+      booster.x = bx0 + ux * dr;
+      booster.y = by0 + alt;
+      booster.z = bz0 + uz * dr;
+      booster.pitch = pitch;
+      booster.throttle = t < 6.4 ? 0.85 : 0.0;
+      booster.flameKind = t < 6.4 ? 'raptor_amber' : 'none';
+    } else if (t < 9.8) {
+      // Grid-fin aerodynamic glide back toward launch corridor
+      const u = smoothstep01(7.0, 9.8, t);
+      const dr = lerp(3.2, 1.1, u);
+      const alt = lerp(17.0, 10.0, u);
+      const pitch = lerp(-0.22, -0.1, u);
+      booster.x = bx0 + ux * dr;
+      booster.y = by0 + alt;
+      booster.z = bz0 + uz * dr;
+      booster.pitch = pitch;
+      booster.throttle = 0.0;
+      booster.flameKind = 'none';
+    } else if (t < 12.8) {
+      // Final Raptor landing burn into Mechazilla chopsticks
+      const u = smoothstep01(9.8, 12.8, t);
+      const dr = lerp(1.1, 0.0, u);
+      const alt = lerp(10.0, 4.0, Math.pow(u, 0.85));
+      const pitch = lerp(-0.1, 0.0, smoothstep01(9.8, 11.4, t));
+      booster.x = bx0 + ux * dr;
+      booster.y = by0 + alt;
+      booster.z = bz0 + uz * dr;
+      booster.pitch = pitch;
+      booster.throttle = 0.92 - 0.25 * u;
+      booster.flameKind = 'landing_gold';
+    } else if (t < 14.0) {
+      if (r.padDestroyed) {
+        booster.crashed = true;
+        booster.visible = false;
+        booster.throttle = 0;
+        booster.flameKind = 'none';
+        events.push('booster_crash');
+      } else {
+        if (!r.boosterCatchFired && t >= 12.9) {
+          r.boosterCatchFired = true;
+          booster.caught = true;
+          events.push('booster_catch');
+        }
+        const lowerU = smoothstep01(13.05, 14.0, t);
+        const alt = lerp(4.0, PAD_MOUNT_Y, lowerU);
+        booster.x = bx0;
+        booster.y = by0 + alt;
+        booster.z = bz0;
+        booster.pitch = 0;
+        booster.throttle = t < 13.05 ? 0.35 : 0.0;
+        booster.flameKind = t < 13.05 ? 'landing_gold' : 'none';
+      }
+    } else {
+      if (r.padDestroyed) {
+        booster.visible = false;
+        booster.throttle = 0;
+        booster.flameKind = 'none';
+      } else {
+        booster.caught = true;
+        booster.x = bx0;
+        booster.y = by0 + PAD_MOUNT_Y;
+        booster.z = bz0;
+        booster.pitch = 0;
+        booster.throttle = 0.0;
+        booster.flameKind = 'none';
+      }
+    }
+  }
+
+  // --- Starship (Stage 2) Trajectory ---
+  if (!ship.crashed) {
+    ship.visible = true;
+    if (t < 4.0) {
+      // Seamlessly stacked atop Super Heavy along booster's body axis
+      const sp = Math.sin(booster.pitch);
+      const cp = Math.cos(booster.pitch);
+      ship.x = booster.x + ux * sp * BOOSTER_STACK_Y;
+      ship.y = booster.y + cp * BOOSTER_STACK_Y;
+      ship.z = booster.z + uz * sp * BOOSTER_STACK_Y;
+      ship.pitch = booster.pitch;
+      ship.throttle = 0.0;
+      ship.flameKind = 'none';
+    } else if (t < 4.8) {
+      // Hot-staging separation: Vacuum Raptors ignite!
+      if (!r.stageSepFired) {
+        r.stageSepFired = true;
+        events.push('stage_sep');
+      }
+      const u = smoothstep01(4.0, 4.8, t);
+      const dr = lerp(4.2 + Math.sin(0.24) * BOOSTER_STACK_Y, 7.4, u);
+      const alt = lerp(19.56 + Math.cos(0.24) * BOOSTER_STACK_Y, 26.2, u);
+      ship.x = bx0 + ux * dr;
+      ship.y = by0 + alt;
+      ship.z = bz0 + uz * dr;
+      ship.pitch = lerp(0.24, 0.38, u);
+      ship.throttle = 1.0;
+      ship.flameKind = 'vacuum_cyan';
+    } else if (t < 9.5) {
+      // Upper-stage boost to apogee downrange
+      const u = smoothstep01(4.8, 9.5, t);
+      const dr = lerp(7.4, 16.5, u);
+      const alt = lerp(26.2, 38.0, Math.pow(u, 0.8));
+      ship.x = bx0 + ux * dr;
+      ship.y = by0 + alt;
+      ship.z = bz0 + uz * dr;
+      ship.pitch = lerp(0.38, 1.16, u);
+      ship.throttle = t < 9.2 ? 0.95 : 0.25;
+      ship.flameKind = 'vacuum_cyan';
+    } else if (t < 11.5) {
+      // Level off near apogee & visibly eject 5 Starlink satellites
+      const u = smoothstep01(9.5, 11.5, t);
+      const dr = lerp(16.5, 17.5, u);
+      const alt = 38.0 - 1.2 * u * u;
+      ship.x = bx0 + ux * dr;
+      ship.y = by0 + alt;
+      ship.z = bz0 + uz * dr;
+      ship.pitch = lerp(1.16, 1.38, u);
+      ship.throttle = 0.0;
+      ship.flameKind = 'none';
+      if (!r.satsDeployed && t >= LAUNCHPAD_CONFIG.satDeployTime) {
+        r.satsDeployed = true;
+        events.push('sat_deploy');
+      }
+    } else if (t < 16.5) {
+      // Belly-flop atmospheric re-entry glide (~80 deg pitch, thermal-tile belly facing down)
+      const u = smoothstep01(11.5, 16.5, t);
+      const dr = lerp(17.5, 4.8, u);
+      const alt = lerp(36.8, 14.0, Math.pow(u, 1.08));
+      ship.x = bx0 + ux * dr;
+      ship.y = by0 + alt;
+      ship.z = bz0 + uz * dr;
+      ship.pitch = 1.38;
+      ship.throttle = t >= 12.2 ? 0.85 : 0.3;
+      ship.flameKind = 'reentry_plasma';
+    } else if (t < 18.2) {
+      // Flip-and-burn maneuver
+      if (!r.shipFlipFired) {
+        r.shipFlipFired = true;
+        events.push('sonic_boom');
+      }
+      const u = smoothstep01(16.5, 18.2, t);
+      const dr = lerp(4.8, 1.8, u);
+      const alt = lerp(14.0, 8.2, u);
+      ship.x = bx0 + ux * dr;
+      ship.y = by0 + alt;
+      ship.z = bz0 + uz * dr;
+      ship.pitch = lerp(1.38, 0.0, smoothstep01(16.5, 17.6, t));
+      ship.throttle = 1.0;
+      ship.flameKind = 'landing_gold';
+    } else if (t < 21.2) {
+      // Hover slide laterally into upper Mechazilla chopsticks + clamp at T+20.0s
+      if (r.padDestroyed && t >= 19.5) {
+        ship.crashed = true;
+        ship.visible = false;
+        ship.throttle = 0;
+        ship.flameKind = 'none';
+        events.push('ship_crash');
+      } else {
+        const approachU = smoothstep01(18.2, 19.9, t);
+        const dr = lerp(1.8, 0.0, approachU);
+        const alt = lerp(8.2, 6.4, approachU);
+        ship.x = bx0 + ux * dr;
+        ship.y = by0 + alt;
+        ship.z = bz0 + uz * dr;
+        ship.pitch = 0.0;
+        ship.throttle = t < 20.1 ? 0.55 : 0.0;
+        ship.flameKind = t < 20.1 ? 'landing_gold' : 'none';
+        if (!r.padDestroyed && !r.shipCatchFired && t >= 20.0) {
+          r.shipCatchFired = true;
+          ship.caught = true;
+          events.push('ship_catch');
+        }
+      }
+    } else {
+      // Restacking Starship down onto Super Heavy interstage ring (alt: 6.4 -> PAD_MOUNT_Y + BOOSTER_STACK_Y)
+      const u = smoothstep01(21.2, dur, t);
+      const alt = lerp(6.4, PAD_MOUNT_Y + BOOSTER_STACK_Y, u);
+      ship.x = bx0;
+      ship.y = by0 + alt;
+      ship.z = bz0;
+      ship.pitch = 0.0;
+      ship.throttle = 0.0;
+      ship.flameKind = 'none';
+    }
+  }
+
+  // Determine UI mission phase & Mechazilla carriage/arm articulation
+  if (t < 4.0) {
+    phase = 'liftoff';
+    catchCarriageY = lerp(2.6, 2.4, smoothstep01(0, 1.0, t));
+    catchArmClose = 0.0;
+  } else if (t < 4.8) {
+    phase = 'stage_sep';
+    catchCarriageY = 2.4;
+    catchArmClose = 0.0;
+  } else if (t < 9.5) {
+    phase = 'booster_return';
+    catchCarriageY = lerp(2.4, 5.2, smoothstep01(5.5, 9.5, t));
+    catchArmClose = 0.0;
+  } else if (t < 11.5) {
+    phase = 'sat_deploy';
+    catchCarriageY = 5.2;
+    catchArmClose = 0.0;
+  } else if (t < 12.8) {
+    phase = 'booster_return';
+    catchCarriageY = 5.2;
+    catchArmClose = smoothstep01(12.2, 12.8, t) * 0.25;
+  } else if (t < 14.0) {
+    phase = 'booster_catch';
+    if (t < 13.05) {
+      catchCarriageY = 5.2;
+      catchArmClose = lerp(0.25, 1.0, smoothstep01(12.8, 13.05, t));
+    } else {
+      catchCarriageY = lerp(5.2, 1.8, smoothstep01(13.05, 14.0, t));
+      catchArmClose = 1.0;
+    }
+  } else if (t < 16.5) {
+    phase = 'ship_reentry';
+    if (t < 14.4) {
+      catchCarriageY = 1.8;
+      catchArmClose = lerp(1.0, 0.0, smoothstep01(14.0, 14.4, t));
+    } else {
+      catchCarriageY = lerp(1.8, 5.6, smoothstep01(14.4, 16.5, t));
+      catchArmClose = 0.0;
+    }
+  } else if (t < 18.2) {
+    phase = 'ship_flip';
+    catchCarriageY = 5.6;
+    catchArmClose = 0.0;
+  } else if (t < 21.2) {
+    phase = 'ship_catch';
+    catchCarriageY = 5.6;
+    if (t < 19.9) {
+      catchArmClose = 0.0;
+    } else if (t < 20.2) {
+      catchArmClose = smoothstep01(19.9, 20.2, t);
+    } else {
+      catchArmClose = 1.0;
+    }
+  } else {
+    phase = 'restacking';
+    catchCarriageY = lerp(5.6, 2.8, smoothstep01(21.2, dur, t));
+    catchArmClose = lerp(1.0, 0.25, smoothstep01(dur - 0.7, dur, t));
+  }
+
+  r.phase = phase;
+  // Keep representative (x, y, z) synced to whichever stage is actively airborne for legacy/minimap queries
+  const focusStage = t >= 14.0 || (booster.caught && !ship.caught) ? ship : booster;
+  r.x = focusStage.x;
+  r.y = focusStage.y;
+  r.z = focusStage.z;
+
+  const aborted = r.padDestroyed && t >= 19.5;
+  const completed = !r.padDestroyed && t >= dur;
+  return { catchCarriageY, catchArmClose, events, completed, aborted };
+}
 
 export interface StarlinkNode {
   index: number;
@@ -471,22 +821,53 @@ export const buildingsAndPowersMethods = {
       ts.alloy -= alyCost;
       b.rocketStage = 'launching';
       b.rocketTimer = 0;
-      b.rocketDuration = LAUNCHPAD_CONFIG.ascentDuration;
+      b.rocketDuration = LAUNCHPAD_CONFIG.missionDuration;
       b.rocketProgress = 0;
+      b.missionPhase = 'liftoff';
+      b.catchCarriageY = 2.4;
+      b.catchArmClose = 0.0;
+
+      // Orient downrange flight inward toward map center so the full Starship arc stays visible on-screen
+      const cxWorld = WORLD_SIZE * 0.5;
+      const czWorld = WORLD_SIZE * 0.5;
+      const toCx = cxWorld - b.x;
+      const toCz = czWorld - b.z;
+      const toLen = Math.hypot(toCx, toCz);
+      const dirX = toLen > 0.1 ? toCx / toLen : Math.SQRT1_2;
+      const dirZ = toLen > 0.1 ? toCz / toLen : Math.SQRT1_2;
+      const yaw = Math.atan2(dirX, dirZ);
 
       const sat = this.orbitalSats?.[team];
       if (sat) {
         if (!Array.isArray(sat.launchingRockets)) sat.launchingRockets = [];
+        const boosterPose = makeDefaultStagePose(b.x, b.y + PAD_MOUNT_Y, b.z, yaw);
+        boosterPose.throttle = 1.0;
+        boosterPose.flameKind = 'raptor_amber';
+        const shipPose = makeDefaultStagePose(b.x, b.y + PAD_MOUNT_Y + BOOSTER_STACK_Y, b.z, yaw);
         sat.launchingRockets.push({
           id: this.nextEntityId++,
           buildingId: b.id,
           team,
           x: b.x,
           baseY: b.y,
-          y: b.y + 0.5,
+          y: b.y + PAD_MOUNT_Y,
           z: b.z,
+          padX: b.x,
+          padY: b.y,
+          padZ: b.z,
+          dirX,
+          dirZ,
           age: 0,
-          duration: LAUNCHPAD_CONFIG.ascentDuration,
+          duration: LAUNCHPAD_CONFIG.missionDuration,
+          phase: 'liftoff',
+          satsDeployed: false,
+          padDestroyed: false,
+          stageSepFired: false,
+          boosterCatchFired: false,
+          shipFlipFired: false,
+          shipCatchFired: false,
+          booster: boosterPose,
+          ship: shipPose,
         });
       }
 
@@ -495,18 +876,18 @@ export const buildingsAndPowersMethods = {
         x: b.x,
         y: b.y + 0.3,
         z: b.z,
-        radius: 4.5,
-        life: 0.7,
-        maxLife: 0.7,
+        radius: 5.2,
+        life: 0.75,
+        maxLife: 0.75,
       });
       this.pushAudioEvent('rocket_launch', { team, x: b.x, z: b.z });
       this._emitAudioEvent({ kind: 'rocket_launch', faction: this._getTeamFactionId(team), wx: b.x, wz: b.z });
       if (team === (this.localTeam ?? 0)) {
-        this.pushAlertPing('recon', b.x, b.z, 'ROCKET LAUNCHED — STARLINK DEPLOYING', 'rocket_launch');
+        this.pushAlertPing('recon', b.x, b.z, 'STARSHIP LAUNCHED — STARLINK DEPLOYING', 'rocket_launch');
         this.popups.push({
-          text: 'LIFTOFF! STARLINK CONSTELLATION ASCENDING',
+          text: 'LIFTOFF! STARSHIP STACK ASCENDING',
           x: b.x,
-          y: b.y + 4.8,
+          y: b.y + 5.2,
           z: b.z,
           team,
           color: '#ffbe2e',
@@ -530,28 +911,221 @@ export const buildingsAndPowersMethods = {
       const hasSatLink = this.teams[t]?.research?.has('upg_sat_optics');
       const lanes = sat.lanes && sat.lanes.length > 0 ? sat.lanes : this._buildTeamOrbitalLanes(t);
 
-      // 1. Advance ascending rockets from Launchpads -> deploy Starlink constellation on orbit insertion
+      // 1. Advance two-stage Starship liftoff, hot-stage separation, Starlink deploy & Mechazilla catches
       if (Array.isArray(sat.launchingRockets) && sat.launchingRockets.length > 0) {
         for (let rIdx = sat.launchingRockets.length - 1; rIdx >= 0; rIdx--) {
           const r = sat.launchingRockets[rIdx];
           r.age += dt;
-          const u = clamp(r.age / Math.max(0.5, r.duration || LAUNCHPAD_CONFIG.ascentDuration), 0, 1);
-          r.y = r.baseY + 0.5 + 94.0 * Math.pow(u, 2.35);
-          if (u >= 1.0) {
+          const pad = this.buildings.find(
+            (item) => item && item.id === r.buildingId && item.type === 'launchpad' && item.hp > 0
+          );
+          const padAlive = Boolean(pad);
+          const { catchCarriageY, catchArmClose, events, completed, aborted } = updateStarshipMissionKinematics(
+            r,
+            padAlive
+          );
+          const facId = this._getTeamFactionId(t);
+          const isLocal = t === (this.localTeam ?? 0);
+
+          if (pad) {
+            pad.rocketStage = 'launching';
+            pad.rocketTimer = r.age;
+            pad.rocketDuration = r.duration;
+            pad.rocketProgress = clamp(r.age / Math.max(1.0, r.duration), 0, 1);
+            pad.missionPhase = r.phase;
+            pad.catchCarriageY = catchCarriageY;
+            pad.catchArmClose = catchArmClose;
+          }
+
+          for (let ei = 0; ei < events.length; ei++) {
+            const ev = events[ei];
+            if (ev === 'stage_sep') {
+              this.pushEffect({
+                type: 'ring',
+                x: r.ship.x,
+                y: r.ship.y,
+                z: r.ship.z,
+                radius: 3.4,
+                color: '#7ef2ff',
+                life: 0.55,
+                maxLife: 0.55,
+              });
+              this._emitAudioEvent({ kind: 'stage_sep', faction: facId, wx: r.ship.x, wz: r.ship.z });
+              if (isLocal) {
+                this.popups.push({
+                  text: 'HOT-STAGE SEPARATION',
+                  x: r.ship.x,
+                  y: r.ship.y + 2.6,
+                  z: r.ship.z,
+                  team: t,
+                  color: '#3ef7ff',
+                  life: 1.7,
+                  maxLife: 1.7,
+                });
+              }
+            } else if (ev === 'sat_deploy') {
+              sat.passesRemaining = Math.min(6, (sat.passesRemaining || 0) + LAUNCHPAD_CONFIG.maxPasses);
+              if (!sat.active) {
+                sat.passIndex = (sat.passIndex + 1) % lanes.length;
+                const lane = lanes[sat.passIndex];
+                sat.startX = lane[0];
+                sat.startZ = lane[1];
+                sat.endX = lane[2];
+                sat.endZ = lane[3];
+                sat.x = sat.startX;
+                sat.z = sat.startZ;
+                sat.progress = 0;
+                sat.gapTimer = 0;
+                sat.active = true;
+              }
+              this.pushEffect({
+                type: 'ring',
+                x: r.ship.x,
+                y: r.ship.y,
+                z: r.ship.z,
+                radius: 4.8,
+                color: '#3ef7ff',
+                life: 0.7,
+                maxLife: 0.7,
+              });
+              this._emitAudioEvent({ kind: 'sat_deploy', faction: facId, wx: r.ship.x, wz: r.ship.z });
+              if (isLocal) {
+                this.pushAlertPing(
+                  'recon',
+                  r.ship.x,
+                  r.ship.z,
+                  'STARLINK DEPLOYED — ORBITAL SWEEP ONLINE',
+                  'sat_deploy'
+                );
+                this.popups.push({
+                  text: 'STARLINK ARRAY DEPLOYED!',
+                  x: r.ship.x,
+                  y: r.ship.y + 2.8,
+                  z: r.ship.z,
+                  team: t,
+                  color: '#3ef7ff',
+                  life: 2.0,
+                  maxLife: 2.0,
+                });
+              }
+            } else if (ev === 'booster_catch') {
+              this.pushEffect({
+                type: 'build_slam',
+                x: r.padX,
+                y: r.padY + 4.0,
+                z: r.padZ,
+                radius: 3.0,
+                life: 0.5,
+                maxLife: 0.5,
+              });
+              this._emitAudioEvent({ kind: 'mechazilla_catch', faction: facId, wx: r.padX, wz: r.padZ });
+              if (isLocal) {
+                this.popups.push({
+                  text: 'BOOSTER CAUGHT!',
+                  x: r.padX,
+                  y: r.padY + 5.8,
+                  z: r.padZ,
+                  team: t,
+                  color: '#ffbe2e',
+                  life: 1.8,
+                  maxLife: 1.8,
+                });
+              }
+            } else if (ev === 'sonic_boom') {
+              this.pushEffect({
+                type: 'ring',
+                x: r.ship.x,
+                y: r.ship.y,
+                z: r.ship.z,
+                radius: 4.2,
+                color: '#ffd87a',
+                life: 0.45,
+                maxLife: 0.45,
+              });
+              this._emitAudioEvent({ kind: 'sonic_boom', faction: facId, wx: r.ship.x, wz: r.ship.z });
+            } else if (ev === 'ship_catch') {
+              this.pushEffect({
+                type: 'build_slam',
+                x: r.padX,
+                y: r.padY + 6.4,
+                z: r.padZ,
+                radius: 3.0,
+                life: 0.5,
+                maxLife: 0.5,
+              });
+              this._emitAudioEvent({ kind: 'mechazilla_catch', faction: facId, wx: r.padX, wz: r.padZ });
+              if (isLocal) {
+                this.popups.push({
+                  text: 'STARSHIP CAUGHT!',
+                  x: r.padX,
+                  y: r.padY + 7.2,
+                  z: r.padZ,
+                  team: t,
+                  color: '#a8ff4a',
+                  life: 1.8,
+                  maxLife: 1.8,
+                });
+              }
+            } else if (ev === 'booster_crash') {
+              this.pushEffect({
+                type: 'explosion',
+                blastProfile: 'emp_plasma',
+                x: r.booster.x,
+                y: r.booster.y,
+                z: r.booster.z,
+                radius: 5.5,
+                life: 0.85,
+                maxLife: 0.85,
+              });
+            } else if (ev === 'ship_crash') {
+              this.pushEffect({
+                type: 'explosion',
+                blastProfile: 'emp_plasma',
+                x: r.ship.x,
+                y: r.ship.y,
+                z: r.ship.z,
+                radius: 6.0,
+                life: 0.9,
+                maxLife: 0.9,
+              });
+              if (isLocal) {
+                this.popups.push({
+                  text: 'LAUNCHPAD LOST — RECOVERY ABORTED',
+                  x: r.ship.x,
+                  y: r.ship.y + 3.0,
+                  z: r.ship.z,
+                  team: t,
+                  color: '#ff5244',
+                  life: 2.2,
+                  maxLife: 2.2,
+                });
+              }
+            }
+          }
+
+          if (completed || aborted) {
             sat.launchingRockets.splice(rIdx, 1);
-            sat.passesRemaining = Math.min(6, (sat.passesRemaining || 0) + LAUNCHPAD_CONFIG.maxPasses);
-            if (!sat.active) {
-              sat.passIndex = (sat.passIndex + 1) % lanes.length;
-              const lane = lanes[sat.passIndex];
-              sat.startX = lane[0];
-              sat.startZ = lane[1];
-              sat.endX = lane[2];
-              sat.endZ = lane[3];
-              sat.x = sat.startX;
-              sat.z = sat.startZ;
-              sat.progress = 0;
-              sat.gapTimer = 0;
-              sat.active = true;
+            if (completed && pad) {
+              pad.flightCount = (pad.flightCount || 0) + 1;
+              pad.rocketStage = 'rocket_ready';
+              pad.rocketTimer = 0;
+              pad.rocketProgress = 0;
+              pad.rocketDuration = 0;
+              pad.missionPhase = '';
+              pad.catchCarriageY = 2.6;
+              pad.catchArmClose = 0.25;
+              if (isLocal) {
+                this.popups.push({
+                  text: 'STARSHIP RESTACKED — READY FOR PAYLOAD',
+                  x: pad.x,
+                  y: pad.y + 4.4,
+                  z: pad.z,
+                  team: t,
+                  color: '#a8ff4a',
+                  life: 2.1,
+                  maxLife: 2.1,
+                });
+              }
             }
           }
         }
@@ -559,47 +1133,71 @@ export const buildingsAndPowersMethods = {
 
       // 2. Advance active Starlink pass or inter-pass gap (only while passesRemaining > 0)
       if (sat.active) {
+        const isFinalPass = (sat.passesRemaining || 1) <= 1;
+        const passEnd = isFinalPass ? LAUNCHPAD_CONFIG.finalPassBurnupProgress : 1.0;
         sat.progress += dt / Math.max(4, sat.passDuration || LAUNCHPAD_CONFIG.passDuration);
-        if (sat.progress >= 1.0) {
-          const exitX = sat.endX;
-          const exitZ = sat.endZ;
-          const vx = sat.endX - sat.startX;
-          const vz = sat.endZ - sat.startZ;
-          const vLen = Math.hypot(vx, vz) || 1;
-          const ux = vx / vLen;
-          const uz = vz / vLen;
-          const px = -uz;
-          const pz = ux;
-
-          sat.active = false;
-          sat.progress = 0;
-          sat.passesRemaining = Math.max(0, (sat.passesRemaining || 1) - 1);
-
-          if (sat.passesRemaining > 0) {
+        if (sat.progress >= passEnd) {
+          if (!isFinalPass) {
+            sat.active = false;
+            sat.progress = 0;
+            sat.passesRemaining = Math.max(0, (sat.passesRemaining || 1) - 1);
             sat.gapTimer = hasSatLink ? 2.2 : sat.gapDuration || LAUNCHPAD_CONFIG.gapDuration;
           } else {
-            // Constellation decayed after max passes -> trigger visible atmospheric re-entry burn-up cascade!
+            // Final pass terminates at 75% across the map -> seamless burn-up from live satellite positions
+            const vx = sat.endX - sat.startX;
+            const vz = sat.endZ - sat.startZ;
+            const vLen = Math.hypot(vx, vz) || 1;
+            const ux = vx / vLen;
+            const uz = vz / vLen;
+            const px = -uz;
+            const pz = ux;
+            const liveNodes = getStarlinkPositions({ ...sat, progress: passEnd });
+
+            sat.active = false;
+            sat.progress = 0;
+            sat.passesRemaining = 0;
+
             if (!Array.isArray(sat.burnupSats)) sat.burnupSats = [];
-            const nSats = Math.max(3, sat.satCount || LAUNCHPAD_CONFIG.satCount);
-            const dropCx = clamp(lerp(sat.startX, sat.endX, 0.34), 26, WORLD_SIZE - 26);
-            const dropCz = clamp(lerp(sat.startZ, sat.endZ, 0.34), 26, WORLD_SIZE - 26);
-            for (let k = 0; k < nSats; k++) {
+            const margin = 12;
+            const leadNode = liveNodes[0];
+            const dropCx = clamp(leadNode ? leadNode.x : sat.x, margin, WORLD_SIZE - margin);
+            const dropCz = clamp(leadNode ? leadNode.z : sat.z, margin, WORLD_SIZE - margin);
+
+            for (let k = 0; k < liveNodes.length; k++) {
+              const node = liveNodes[k];
+              const sx = clamp(node.x, margin, WORLD_SIZE - margin);
+              const sz = clamp(node.z, margin, WORLD_SIZE - margin);
+              const groundY = this.map?.getHeightAtWorld?.(sx, sz) ?? 0;
+              const sy = Math.min(50, groundY + 26.0 + (k % 2 === 0 ? 0.9 : 0.0));
+              const dur = Math.max(2.6, LAUNCHPAD_CONFIG.burnupDuration - k * 0.14);
+
+              const tx =
+                ux > 1e-4
+                  ? Math.max(0, (WORLD_SIZE - margin - sx) / ux)
+                  : ux < -1e-4
+                    ? Math.max(0, (margin - sx) / ux)
+                    : Infinity;
+              const tz =
+                uz > 1e-4
+                  ? Math.max(0, (WORLD_SIZE - margin - sz) / uz)
+                  : uz < -1e-4
+                    ? Math.max(0, (margin - sz) / uz)
+                    : Infinity;
+              const safeDist = Math.min(tx, tz);
+              const rawSpeed = 12.2 + (k % 3) * 1.2;
+              const speed = Number.isFinite(safeDist) ? Math.min(rawSpeed, (safeDist * 0.88) / dur) : rawSpeed;
               const sideSign = k === 0 ? 0 : k % 2 === 1 ? 1 : -1;
-              const lat = sideSign * (k === 0 ? 0 : 2.2);
-              const back = -k * 5.2;
-              const sx = clamp(dropCx + ux * back + px * lat, 12, WORLD_SIZE - 12);
-              const sz = clamp(dropCz + uz * back + pz * lat, 12, WORLD_SIZE - 12);
-              const speed = 11.8 + (k % 3) * 1.4;
+
               sat.burnupSats.push({
                 id: this.nextEntityId++,
                 x: sx,
-                y: 34 + k * 1.6,
+                y: sy,
                 z: sz,
-                vx: ux * speed + px * sideSign * 0.9,
-                vy: -5.8 - (k % 2) * 0.6,
-                vz: uz * speed + pz * sideSign * 0.9,
-                age: -k * 0.22,
-                duration: LAUNCHPAD_CONFIG.burnupDuration,
+                vx: ux * speed + px * sideSign * 0.35,
+                vy: -(5.2 + (k % 3) * 0.38),
+                vz: uz * speed + pz * sideSign * 0.35,
+                age: 0,
+                duration: dur,
                 seed: (sat.passIndex + 1) * 31 + k * 17,
               });
             }
@@ -617,7 +1215,7 @@ export const buildingsAndPowersMethods = {
                 maxLife: 1.8,
               });
             }
-            this.pushAudioEvent('sat_burnup', { team: t, x: exitX, z: exitZ });
+            this.pushAudioEvent('sat_burnup', { team: t, x: dropCx, z: dropCz });
             this._emitAudioEvent({ kind: 'sat_burnup', faction: this._getTeamFactionId(t), wx: dropCx, wz: dropCz });
             if (t === (this.localTeam ?? 0)) {
               this.pushAlertPing(
@@ -670,7 +1268,14 @@ export const buildingsAndPowersMethods = {
             b.y += b.vy * dt;
             b.z += b.vz * dt;
           }
-          if (b.age >= b.duration || b.y <= 7.5) {
+          if (
+            b.age >= b.duration ||
+            b.y <= 7.5 ||
+            b.x <= 4 ||
+            b.x >= WORLD_SIZE - 4 ||
+            b.z <= 4 ||
+            b.z >= WORLD_SIZE - 4
+          ) {
             this.pushEffect({
               type: 'explosion',
               blastProfile: 'emp_plasma',
@@ -915,24 +1520,31 @@ export const buildingsAndPowersMethods = {
         }
       }
 
-      // Orbital Launchpad 3-stage rocket -> Starlink payload -> ascent state machine
+      // Orbital Launchpad reusable Starship stack -> Starlink payload -> two-stage flight & Mechazilla recovery
       if (b.type === 'launchpad') {
         const st = b.rocketStage || 'empty';
-        if (st === 'building_rocket' || st === 'building_sat' || st === 'launching') {
-          const powerMult = st === 'launching' ? 1.0 : ts?.lowPower ? 0.55 : 1.0;
-          const dur = Math.max(0.5, b.rocketDuration || LAUNCHPAD_CONFIG.rocketTime);
+        if (st === 'building_rocket' || st === 'building_sat') {
+          const powerMult = ts?.lowPower ? 0.55 : 1.0;
+          const dur = Math.max(
+            0.5,
+            b.rocketDuration || (st === 'building_rocket' ? LAUNCHPAD_CONFIG.rocketTime : LAUNCHPAD_CONFIG.satTime)
+          );
           b.rocketTimer = (b.rocketTimer || 0) + dt * powerMult;
           b.rocketProgress = clamp(b.rocketTimer / dur, 0, 1);
+          b.catchCarriageY = st === 'building_rocket' ? 1.6 + b.rocketProgress * 3.0 : 2.6;
+          b.catchArmClose = st === 'building_rocket' ? 0.55 : 0.45;
           if (b.rocketProgress >= 1.0) {
             if (st === 'building_rocket') {
               b.rocketStage = 'rocket_ready';
               b.rocketTimer = 0;
               b.rocketProgress = 0;
+              b.catchCarriageY = 2.6;
+              b.catchArmClose = 0.35;
               if (b.team === (this.localTeam ?? 0)) {
                 this.popups.push({
-                  text: 'BOOSTER READY — LOAD STARLINK ARRAY',
+                  text: 'STARSHIP STACK READY — LOAD STARLINK ARRAY',
                   x: b.x,
-                  y: b.y + 3.8,
+                  y: b.y + 4.4,
                   z: b.z,
                   team: b.team,
                   color: '#3ef7ff',
@@ -944,11 +1556,13 @@ export const buildingsAndPowersMethods = {
               b.rocketStage = 'ready_to_launch';
               b.rocketTimer = 0;
               b.rocketProgress = 0;
+              b.catchCarriageY = 2.6;
+              b.catchArmClose = 0.15;
               if (b.team === (this.localTeam ?? 0)) {
                 this.popups.push({
                   text: 'STARLINK PAYLOAD ARMED — READY TO LAUNCH',
                   x: b.x,
-                  y: b.y + 4.0,
+                  y: b.y + 4.6,
                   z: b.z,
                   team: b.team,
                   color: '#a8ff4a',
@@ -956,13 +1570,23 @@ export const buildingsAndPowersMethods = {
                   maxLife: 2.0,
                 });
               }
-            } else if (st === 'launching') {
-              b.rocketStage = 'empty';
-              b.rocketTimer = 0;
-              b.rocketProgress = 0;
-              b.rocketDuration = 0;
             }
           }
+        } else if (st === 'launching') {
+          const teamSat = this.orbitalSats?.[b.team];
+          const activeMission = teamSat?.launchingRockets?.some((r) => r.buildingId === b.id);
+          if (!activeMission) {
+            b.rocketStage = 'rocket_ready';
+            b.rocketTimer = 0;
+            b.rocketProgress = 0;
+            b.rocketDuration = 0;
+            b.missionPhase = '';
+            b.catchCarriageY = 2.6;
+            b.catchArmClose = 0.25;
+          }
+        } else {
+          b.catchCarriageY = st === 'empty' ? 2.2 : 2.6;
+          b.catchArmClose = st === 'ready_to_launch' ? 0.15 : st === 'rocket_ready' ? 0.35 : 0.25;
         }
       }
 
