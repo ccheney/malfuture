@@ -601,7 +601,9 @@ export type NetCommandName =
   | 'postBounty'
   | 'advanceWonder'
   | 'towTarget'
-  | 'sabotageFactory';
+  | 'sabotageFactory'
+  /** Host-only: a disconnected player's team is handed to the AI. Never accepted from guests. */
+  | 'aiTakeover';
 
 export interface NetCommand<TPayload extends Record<string, unknown> = Record<string, unknown>> {
   t: 'cmd';

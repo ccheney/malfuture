@@ -46,6 +46,7 @@ import type { SavePayloadLike } from './game/storageWorker.js';
 import {
   ReplayManager,
   REPLAY_SIM_VERSION,
+  environmentTogglesLocked,
   KEYFRAME_INTERVAL_TICKS,
   computeSimCheckpointHash,
   type ReplayData,
@@ -932,8 +933,24 @@ async function main(): Promise<void> {
     syncRtsStatusUi();
     if (sim && !replayManager.playback) {
       sim.speed = uiState.simSpeed;
-      sim.setDayNightEnabled?.(settings.dayNightEnabled);
-      sim.setWeatherEnabled?.(settings.weatherEnabled);
+      // The replay header stores the match's starting day/night and weather, and weather draws
+      // from the sim RNG, so both stay as they started while a match is recorded.
+      if (
+        environmentTogglesLocked({
+          recording: replayManager.isRecording(),
+          gameOver: Boolean(sim.gameOver),
+          playback: false,
+        })
+      ) {
+        const dayNightNow = Boolean(sim.dayNight?.enabled);
+        const weatherNow = Boolean(sim.weather?.enabled);
+        if (dayNightNow !== Boolean(settings.dayNightEnabled) || weatherNow !== Boolean(settings.weatherEnabled)) {
+          hudRef?.showToast?.('Day/night and weather stay as they started while this match is recorded', 2600);
+        }
+      } else {
+        sim.setDayNightEnabled?.(settings.dayNightEnabled);
+        sim.setWeatherEnabled?.(settings.weatherEnabled);
+      }
     }
     dialogsRef?.applySettingsToUI(settings);
     dialogsRef?.setHdrStatus?.(renderer?.getHdrStatus?.());
@@ -3004,7 +3021,10 @@ async function main(): Promise<void> {
   };
   netSession.onPeerDisconnectedInGame = (slotIdx: number, peerName: string) => {
     if (sim && netSession.isHost()) {
-      sim.enableAIForTeam?.(slotIdx, 'normal');
+      // Recorded as a command so playback hands the same team to the AI on the same tick.
+      if (sim.executeNetCommand?.(slotIdx, 'aiTakeover', { difficulty: 'normal' }) && replayManager.isRecording()) {
+        replayManager.recordCommand(sim.tick, slotIdx, 'aiTakeover', { difficulty: 'normal' });
+      }
     }
     hudRef?.showToast?.(`${peerName || `Player ${slotIdx + 1}`} disconnected — AI took command`, 4500);
     updateHudNetStatus();

@@ -31,6 +31,7 @@ import {
   REPLAY_TICK_RATE,
   REPLAY_SIM_DT,
   VALID_PLAYBACK_SPEEDS,
+  environmentTogglesLocked,
 } from '../src/game/replayManager.js';
 
 function createMockLocalStorage({ quotaAtByteLimit = Infinity } = {}) {
@@ -960,4 +961,72 @@ test('Issue #123: seeks compare checkpoints, clear a divergence when they restar
   await seekP;
   assert.equal(pbA.seeking, false);
   assert.equal(pbA.currentTick, 300);
+});
+
+test('Issue #123: an AI takeover after a disconnect is recorded and plays back to the same checkpoint; environment toggles lock while recording', async () => {
+  const opts = () => ({
+    mapId: 'rustbasin',
+    seed: 3131,
+    enableAI: false,
+    localTeam: -1,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+    slots: [
+      { faction: 'ironbloom', isHuman: true },
+      { faction: 'chitin', isHuman: true },
+    ],
+  });
+  // Live host: team 1's player drops at tick 200 and the AI takes the team over.
+  const live = new Simulation(opts());
+  const recorder = new ReplayManager();
+  recorder.startRecording({
+    mapId: 'rustbasin',
+    seed: 3131,
+    localTeam: -1,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+  });
+  for (let t = 0; t < 900; t++) {
+    if (t === 200) {
+      assert.equal(live.executeNetCommand(1, 'aiTakeover', { difficulty: 'normal' }), true);
+      recorder.recordCommand(live.tick, 1, 'aiTakeover', { difficulty: 'normal' });
+    }
+    live.step(SIM_DT);
+  }
+  assert.equal(live.teams[1].isHuman, false);
+  const liveHash = computeSimCheckpointHash(live);
+  const data = recorder.stopRecording(900);
+  data.checkpoints = [{ tick: 900, hash: liveHash }];
+
+  const mismatches = [];
+  const pb = new PlaybackController(data, {
+    sim: new Simulation(opts()),
+    onCheckpointMismatch: (i) => mismatches.push(i),
+  });
+  pb.seekToTick(900);
+  assert.equal(computeSimCheckpointHash(pb.sim), liveHash, 'playback hands the team to the AI on the same tick');
+  assert.deepEqual(mismatches, []);
+
+  // Without the recorded takeover the team stays idle on playback and the match differs.
+  const idle = new PlaybackController({ ...data, commands: [] }, { sim: new Simulation(opts()) });
+  idle.seekToTick(900);
+  assert.notEqual(computeSimCheckpointHash(idle.sim), liveHash);
+
+  // A replay cannot smuggle a prototype key in as the AI difficulty.
+  const odd = new Simulation(opts());
+  assert.equal(odd.executeNetCommand(1, 'aiTakeover', { difficulty: 'constructor' }), true);
+  assert.equal(odd.teams[1].difficulty, 'normal');
+
+  // Day/night and weather: locked while a live match records and during playback.
+  assert.equal(environmentTogglesLocked({ recording: true, gameOver: false, playback: false }), true);
+  assert.equal(environmentTogglesLocked({ recording: false, gameOver: false, playback: true }), true);
+  assert.equal(environmentTogglesLocked({ recording: true, gameOver: true, playback: false }), false);
+  assert.equal(environmentTogglesLocked({ recording: false, gameOver: false, playback: false }), false);
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const applyIdx = mainSrc.indexOf('environmentTogglesLocked({');
+  assert.ok(applyIdx > 0, 'applySettings asks the lock before touching the sim');
+  assert.ok(
+    mainSrc.indexOf('sim.setWeatherEnabled?.(settings.weatherEnabled)', applyIdx) > applyIdx,
+    'the weather toggle is applied only in the unlocked branch'
+  );
 });

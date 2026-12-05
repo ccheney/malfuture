@@ -1728,7 +1728,7 @@ export class Simulation {
     if (!ts || ts.defeated) return false;
     ts.isHuman = false;
     ts.isAI = true;
-    ts.difficulty = AI_DIFFICULTIES[difficulty as keyof typeof AI_DIFFICULTIES] ? difficulty : 'normal';
+    ts.difficulty = Object.hasOwn(AI_DIFFICULTIES, difficulty) ? difficulty : 'normal';
     const existing = this.aiControllers.find((c) => c && c.team === teamIndex);
     if (existing) return true;
     const ctrl = new AIController(this, teamIndex, { difficulty: ts.difficulty }) as unknown as SimAIController;

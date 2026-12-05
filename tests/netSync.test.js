@@ -1807,3 +1807,15 @@ test('NetSession transfers multi-chunk >16KB .malfreplay binary from Host to Gue
   assert.equal(receivedList[1].meta.title, 'OnDemandTitle');
   assert.equal(Buffer.from(receivedList[1].bytes).equals(Buffer.from(replayBytes)), true);
 });
+
+test('Issue #123: a guest cannot send the host-only aiTakeover command', () => {
+  const net = new NetSession();
+  const received = [];
+  net.onCommand = (team, cmd) => received.push({ team, cmd });
+  net.inMatch = true;
+  net._peerToSlot.set('peer-guest', 1);
+  net._handleGuestCommand('peer-guest', { cmd: 'aiTakeover', payload: { difficulty: 'brutal' } });
+  assert.deepEqual(received, []);
+  net._handleGuestCommand('peer-guest', { cmd: 'stop', payload: { unitIds: [1] } });
+  assert.deepEqual(received, [{ team: 1, cmd: 'stop' }]);
+});

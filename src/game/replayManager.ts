@@ -26,6 +26,15 @@ export const VALID_PLAYBACK_SPEEDS = Object.freeze([0.5, 1, 2, 4, 8] as const);
 
 export type ReplayEventType = 'elimination' | 'superweapon' | 'relic' | 'battle' | 'ascendance';
 
+/**
+ * Day/night and weather toggles change a recorded match (weather draws from the sim RNG and
+ * affects units), while the replay header stores only their starting values. They are locked
+ * while a live match is being recorded and during playback.
+ */
+export function environmentTogglesLocked(state: { recording: boolean; gameOver: boolean; playback: boolean }): boolean {
+  return Boolean(state.playback || (state.recording && !state.gameOver));
+}
+
 export interface ReplayTeamMeta {
   id: number;
   name: string;
