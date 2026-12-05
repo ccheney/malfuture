@@ -499,7 +499,11 @@ export class HoloCommsController {
     this.subtitleEl = this.rootEl.querySelector('.holo-comms-subtitle');
     this.factionEl = this.rootEl.querySelector('.holo-comms-faction');
     this.signalEl = this.rootEl.querySelector('.holo-comms-signal');
-    this._meterBars = Array.from(this.rootEl.querySelectorAll<HTMLElement>('.holo-comms-meter > i'));
+    // Guarded: headless hosts may hand in a root with querySelector only.
+    this._meterBars =
+      typeof this.rootEl.querySelectorAll === 'function'
+        ? Array.from(this.rootEl.querySelectorAll<HTMLElement>('.holo-comms-meter > i'))
+        : [];
   }
 
   /** Seven voice-meter bars from the spectrum bins (#137); still under reduced motion. */
