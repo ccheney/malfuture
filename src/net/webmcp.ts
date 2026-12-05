@@ -1,10 +1,11 @@
 /**
  * WebMCP (`document.modelContext`) Bridge (`src/net/webmcp.js`).
  *
- * Exposes MALFUTURE's Fog-of-War-safe tactical intel (7 read-only tools) and
- * validated command pipeline (6 co-pilot action tools) via W3C WebMCP
+ * Exposes MALFUTURE's Fog-of-War-safe tactical intel (12 read-only tools, plus `audit_map` in dev) and
+ * validated command pipeline (12 co-pilot action tools) via W3C WebMCP
  * `document.modelContext.registerTool` (with `provideContext` fallback and
- * per-tool `AbortController` lifecycle cleanup).
+ * per-tool `AbortController` lifecycle cleanup). The registered set follows the phase: the match set,
+ * a short read-only and chat set on the end screen, and lobby and chat tools in a multiplayer lobby.
  *
  * Zero runtime dependencies; completely safe no-op when `document.modelContext`
  * is unavailable.
@@ -44,6 +45,15 @@ import {
 } from '../game/config.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../game/crystalSim.js';
 import { SUPPORTED_COMMANDS } from './netSync.js';
+import { buildTacticalTools, readMarketPrice } from './webmcp/tacticalTools.js';
+import {
+  ChatLog,
+  buildChatTools,
+  buildLobbyTools,
+  type ChatLobbyToolContext,
+  type ChatMessageLike,
+  type WebMcpLobbyStatus,
+} from './webmcp/chatLobbyTools.js';
 import { resolveMatchWinner } from '../game/replayManager.js';
 import {
   WEBMCP_ENDED_TOOL_NAMES,
@@ -52,6 +62,18 @@ import {
   type WebMcpSessionInfo,
 } from './webmcp/session.js';
 
+export { TACTICAL_SNAPSHOT_CAPS, buildTacticalSnapshot, readMarketPrice } from './webmcp/tacticalTools.js';
+export {
+  CHAT_LOG_LIMIT,
+  CHAT_MAX_LENGTH,
+  CHAT_RATE_LIMIT,
+  CHAT_RATE_WINDOW_MS,
+  ChatLog,
+  type ChatLogEntry,
+  type ChatMessageLike,
+  type WebMcpLobbySlot,
+  type WebMcpLobbyStatus,
+} from './webmcp/chatLobbyTools.js';
 export {
   SESSION_STALL_MS,
   WEBMCP_ENDED_TOOL_NAMES,
@@ -73,6 +95,8 @@ export const WEBMCP_READONLY_TOOL_NAMES = Object.freeze([
   'get_sector_geography',
   'find_route',
   'describe_place',
+  'get_tactical_snapshot',
+  'get_chat_history',
 ] as const);
 
 /** Sections `get_sector_geography` can return. */
@@ -102,6 +126,8 @@ export const WEBMCP_ACTION_TOOL_NAMES = Object.freeze([
   'tour_map',
   'toggle_pause',
   'surrender',
+  'trade_alloy',
+  'send_chat',
 ] as const);
 
 /** `underAttack` lists own entities hit within this many ms (bridge memory, wall clock). */
@@ -115,6 +141,14 @@ export const WEBMCP_TOOL_NAMES = Object.freeze([
   ...WEBMCP_DEV_TOOL_NAMES,
   ...WEBMCP_ACTION_TOOL_NAMES,
 ]);
+
+/** Registered in a multiplayer lobby (before the match starts), in this order (#167). */
+export const WEBMCP_LOBBY_TOOL_NAMES = Object.freeze([
+  'get_lobby_status',
+  'set_ready',
+  'get_chat_history',
+  'send_chat',
+] as const);
 
 export interface FogViewLike {
   isVisible?: (tx: number, tz: number) => boolean;
@@ -427,6 +461,12 @@ export interface WebMcpBridgeOptions {
   getSessionInfo?: () => WebMcpSessionInfo | null;
   /** Wall clock in ms (tests inject one). Never handed to the simulation. */
   now?: () => number;
+  /** Sends a chat line as the local player (`NetSession.sendChat`); received lines arrive by `noteChat`. */
+  sendChat?: (text: string, scope: 'all' | 'ally') => boolean;
+  /** The multiplayer lobby, or null outside one (`get_lobby_status`). */
+  getLobbyStatus?: () => WebMcpLobbyStatus | null;
+  /** Sets the local player's own ready flag (`set_ready`). */
+  setReady?: (ready: boolean) => boolean;
   enabled?: boolean;
   allowDevTools?: boolean;
 }
@@ -745,7 +785,7 @@ function round1(n: unknown): number {
 export function buildVisibleSnapshot(
   sim: WebMcpSimLike | null | undefined,
   localTeam: number = sim?.localTeam ?? 0,
-  opts: { maxCrystals?: number } = {}
+  opts: { maxCrystals?: number; includeCrystals?: boolean } = {}
 ): VisibleSnapshot | null {
   if (!sim) return null;
   const maxCrystals = Math.max(1, Math.min(500, Number(opts.maxCrystals) || 120));
@@ -837,7 +877,7 @@ export function buildVisibleSnapshot(
   }
 
   const visibleCrystals: VisibleSnapshot['visibleCrystals'] = [];
-  const cs = sim.crystalSim;
+  const cs = opts.includeCrystals === false ? null : sim.crystalSim;
   if (cs && cs.amount && cs.variant) {
     const size = sim.map?.size || MAP_SIZE;
     for (let tz = 0; tz < size; tz++) {
@@ -1212,6 +1252,11 @@ export class WebMcpBridge {
   }) => void;
   private _getSessionInfo: () => WebMcpSessionInfo | null;
   private _now: () => number;
+  private _sendChat: ((text: string, scope: 'all' | 'ally') => boolean) | null;
+  private _getLobbyStatus: (() => WebMcpLobbyStatus | null) | null;
+  private _setReady: ((ready: boolean) => boolean) | null;
+  /** Chat received by this player, paged by a bridge-local counter (not the host's message id). */
+  private _chatLog: ChatLog;
   private _phase: WebMcpPhase;
   /** Bridge-only damage memory for `underAttack` (never sim state): entity key -> last hp and hit time. */
   private _hpMemory: Map<string, { hp: number; hitAt: number }>;
@@ -1243,6 +1288,10 @@ export class WebMcpBridge {
     this._onAction = typeof opts.onAction === 'function' ? opts.onAction : () => {};
     this._getSessionInfo = typeof opts.getSessionInfo === 'function' ? opts.getSessionInfo : () => null;
     this._now = typeof opts.now === 'function' ? opts.now : () => Date.now();
+    this._sendChat = typeof opts.sendChat === 'function' ? opts.sendChat : null;
+    this._getLobbyStatus = typeof opts.getLobbyStatus === 'function' ? opts.getLobbyStatus : null;
+    this._setReady = typeof opts.setReady === 'function' ? opts.setReady : null;
+    this._chatLog = new ChatLog();
     this._phase = 'none';
     this._hpMemory = new Map();
     this._hpMemorySim = null;
@@ -1656,12 +1705,41 @@ export class WebMcpBridge {
     };
   }
 
+  /** Record a chat line this player received (main.ts calls it from `NetSession.onChat`). */
+  noteChat(msg: ChatMessageLike | null | undefined): void {
+    this._chatLog.note(msg);
+  }
+
+  /** Forget the chat log (leaving a multiplayer session). */
+  clearChat(): void {
+    this._chatLog.clear();
+  }
+
+  _chatLobbyContext(): ChatLobbyToolContext {
+    return {
+      wrapTool: (def, handler) => this._wrapTool(def, handler),
+      chatLog: this._chatLog,
+      isOnline: () => Boolean(this._isOnline()),
+      isObserving: () => Boolean(this._isObserving()),
+      now: () => this._now(),
+      sendChat: this._sendChat,
+      getLobbyStatus: this._getLobbyStatus,
+      setReady: this._setReady,
+      onAction: (info) => this._onAction(info),
+    };
+  }
+
   /** The tools registered in `phase` (`match` is the full in-match set from `buildTools`). */
   buildToolsForPhase(phase: WebMcpPhase): WebMcpToolDefinitionLike[] {
     if (phase === 'ended') {
       return this.buildTools().filter((t) => WEBMCP_ENDED_TOOL_NAMES.includes(t.name));
     }
-    if (phase === 'lobby') return [];
+    if (phase === 'lobby') {
+      const ctx = this._chatLobbyContext();
+      const { getLobbyStatus, setReady } = buildLobbyTools(ctx);
+      const { getChatHistory, sendChat } = buildChatTools(ctx);
+      return [getLobbyStatus, setReady, getChatHistory, sendChat];
+    }
     return this.buildTools();
   }
 
@@ -1784,6 +1862,8 @@ export class WebMcpBridge {
           popQueued: pop.queued ?? 0,
           popCap: pop.cap ?? 0,
           yardTier: yard?.yardTier ?? 1,
+          // Black-market price, credits per 100 Alloy (trade_alloy); a guest's copy can lag one snapshot
+          marketPrice: readMarketPrice(sim),
           readyBuilding: ts.readyBuilding ?? null,
           queues: {
             building: (ts.queues?.building || []).map((q) => ({
@@ -3589,6 +3669,20 @@ export class WebMcpBridge {
       describePlace,
     ];
 
+    const { getTacticalSnapshot, tradeAlloy } = buildTacticalTools({
+      wrapTool: (def, handler) => this._wrapTool(def, handler),
+      requireActiveSim,
+      buildSnapshot: (sim, team) => buildVisibleSnapshot(sim, team, { includeCrystals: false }),
+      collectAlerts: (sim, team) => this._collectAlerts(sim, team),
+      computeUnderAttack: (sim, team) => this._computeUnderAttack(sim, team),
+      sessionStatus: (sim) =>
+        resolveSessionStatus(this._getSessionInfo(), { gameOver: Boolean(sim.gameOver), now: this._now() }),
+      isPaused: () => Boolean(this._isPaused()),
+      runCommand: (cmd, payload, summary) => this._runCommand(cmd, payload, summary),
+    });
+    const chatTools = buildChatTools(this._chatLobbyContext());
+    tools.push(getTacticalSnapshot, chatTools.getChatHistory);
+
     if (import.meta.env?.DEV && this._allowDevTools !== false) {
       const auditMapTool = this._wrapTool(
         {
@@ -3617,7 +3711,9 @@ export class WebMcpBridge {
       setCameraFocus,
       tourMap,
       togglePause,
-      surrender
+      surrender,
+      tradeAlloy,
+      chatTools.sendChat
     );
 
     return tools;

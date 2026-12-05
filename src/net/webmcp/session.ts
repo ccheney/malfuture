@@ -55,5 +55,12 @@ export function resolveSessionStatus(
   return { state, role, lastAuthoritativeUpdateAgeMs: age, rttMs: role === 'offline' ? null : rttMs };
 }
 
-/** Read-only tools kept on the end screen (the match result stays readable until the player leaves). */
-export const WEBMCP_ENDED_TOOL_NAMES: readonly string[] = Object.freeze(['get_match_status']);
+/**
+ * Tools kept on the end screen: the match result stays readable, and post-match chat works, until the
+ * player leaves.
+ */
+export const WEBMCP_ENDED_TOOL_NAMES: readonly string[] = Object.freeze([
+  'get_match_status',
+  'get_chat_history',
+  'send_chat',
+]);

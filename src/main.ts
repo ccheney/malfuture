@@ -138,6 +138,7 @@ import {
   resolveSessionStatus,
   type WebMcpPhase,
   type WebMcpSessionInfo,
+  type WebMcpLobbyStatus,
   type WebMcpSimLike,
 } from './net/webmcp.js';
 import {
@@ -722,6 +723,28 @@ async function main(): Promise<void> {
     roomCode: netSession.roomCode,
   });
 
+  const getWebMcpLobbyStatus = (): WebMcpLobbyStatus | null => {
+    const role = netSession.role;
+    const lobby = netSession.getLobbyState();
+    if ((role !== 'host' && role !== 'guest') || !lobby) return null;
+    const slots = (lobby.slots || []).map((s) => ({
+      slotIndex: s.slotIndex,
+      type: s.type,
+      name: s.name,
+      faction: s.faction,
+      allianceTeam: s.allianceTeam,
+      ready: Boolean(s.ready),
+      isMe: Boolean(s.peerId) && s.peerId === netSession.localPeerId,
+    }));
+    return {
+      role,
+      roomCode: netSession.roomCode || lobby.roomCode || '',
+      mapId: lobby.mapId,
+      mySlot: slots.find((s) => s.isMe)?.slotIndex ?? null,
+      slots,
+    };
+  };
+
   const updateHudNetStatus = () => {
     if (!hudRef) return;
     if (!netSession.isOnline()) {
@@ -924,6 +947,8 @@ async function main(): Promise<void> {
   };
   const syncWebMcp = () => {
     if (!webMcp) return;
+    // A new multiplayer session starts a new chat log for get_chat_history
+    if (!netSession.isOnline()) webMcp.clearChat();
     webMcp.syncMatchState({
       phase: resolveWebMcpPhase(),
       modalOpen: Boolean(dialogsRef?.isAnyModalOpen?.()),
@@ -4037,6 +4062,7 @@ async function main(): Promise<void> {
     syncWebMcp();
   };
   netSession.onChat = (msg) => {
+    webMcp?.noteChat(msg);
     if (sim && replayManager.isRecording() && msg?.text && msg.scope !== 'system') {
       replayManager.recordChat(sim.tick, msg.senderTeam ?? -1, msg.senderName || 'Commander', msg.text);
     }
@@ -5187,6 +5213,9 @@ async function main(): Promise<void> {
     isObserving,
     onAction: ({ summary, cmd }) => hudRef?.showToast?.(`CO-PILOT ACTION: ${summary || cmd}`, 2200),
     getSessionInfo: getWebMcpSessionInfo,
+    sendChat: (text, scope) => netSession.sendChat(text, scope),
+    getLobbyStatus: getWebMcpLobbyStatus,
+    setReady: (ready) => netSession.updateMySlot({ ready }),
   });
 
   input = new InputController(gameCanvas, {
