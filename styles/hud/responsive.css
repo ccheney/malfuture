@@ -65,6 +65,52 @@
   .top-left-hud {
     max-width: calc(100vw - 660px);
   }
+
+  /* At HUD scale above 1 a 280 px card set 354 px from the right reaches back over the 316 px
+     alert stack (it ends at x = 328 before zoom; both zoom alike). The card starts 12 px past the
+     stack and narrows to fit; the auto margin keeps it on the right when there is room. */
+  #holo-comms-panel {
+    container: holo-comms / inline-size;
+    left: 340px;
+    width: auto;
+    max-width: 280px;
+    margin-left: auto;
+  }
+
+  /* The first-match coach sits above Holo-Comms in the same column, so it narrows the same way and
+     stays clear of the alert stack. */
+  #ftue-coach-panel {
+    left: 340px;
+    width: auto;
+    max-width: 280px;
+    margin-left: auto;
+  }
+}
+
+/* The narrowed card (196 px at 1024 px and HUD scale 1.15) cannot fit the full header row. The
+   decorative meter goes, the callsign and the signal badge shrink with an ellipsis, and the card
+   keeps its one-row header and 92 px height, so the coach above it does not move. */
+@container holo-comms (max-width: 250px) {
+  .holo-comms-header {
+    gap: 4px;
+  }
+
+  .holo-comms-meter {
+    display: none;
+  }
+
+  .holo-comms-faction {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .holo-comms-signal {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 920px) {

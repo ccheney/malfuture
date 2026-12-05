@@ -367,6 +367,11 @@ body.has-command-bar .holo-comms-panel {
   overflow: hidden;
 }
 
+/* Captions off: a voiced line keeps its card, portrait and glitch, but no caption line. */
+#holo-comms-panel.is-caption-hidden .holo-comms-subtitle {
+  display: none;
+}
+
 /* =========================================================
    Severity, Damage Disruption & Signal-Glitch States
    ========================================================= */

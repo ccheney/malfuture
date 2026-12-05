@@ -118,7 +118,20 @@ export interface AnnouncementEvent {
   faction: string;
   priority: number;
   durationSec: number;
+  /** The player's captions setting when the line started: false means show the card, not the text. */
+  captions: boolean;
+  /** True when the voice (or its fallback ping) is heard; false for a caption-only line. */
+  audible: boolean;
 }
+
+/** How long a queued line waits for a suspended AudioContext to resume before it becomes a caption. */
+export const VOICE_RESUME_WAIT_SEC = 1.2;
+/** Caption-only hold when the line's clip length is not known yet. */
+export const CAPTION_ONLY_HOLD_SEC = 2.0;
+/** Music bus level during the defeat mix, on top of the 0.16 voice duck (about -22 dB in all). */
+export const DEFEAT_MUSIC_BUS_GAIN = 0.5;
+/** Fallback manifest gain for a key with no SFX_MANIFEST entry (sample and synth paths alike). */
+const DEFAULT_SFX_GAIN = 0.6;
 
 export interface MusicEngineDuckTarget {
   setVoiceDucking?: (
@@ -882,6 +895,8 @@ export class AudioEngine {
   private _activeVoiceMeta: Map<object, ActiveSfxVoice>;
   private _synthExpiries: Map<object, SynthVoiceExpiry>;
   private _currentSynthStopFns: Array<() => void> | null;
+  private _resumeWaitSince: number | null;
+  private _stateChangeCtx: AudioContext | null;
   private _blockedUntil: Map<string, number>;
   private _totalActiveVoices: number;
   maxGlobalVoices: number;
@@ -966,6 +981,8 @@ export class AudioEngine {
     this._activeVoiceMeta = new Map();
     this._synthExpiries = new Map();
     this._currentSynthStopFns = null;
+    this._resumeWaitSince = null;
+    this._stateChangeCtx = null;
     this._blockedUntil = new Map();
     this._totalActiveVoices = 0;
     this.maxGlobalVoices = 12;
@@ -1041,16 +1058,48 @@ export class AudioEngine {
     }
   }
 
-  getMusicOutput(): {
-    ctx: AudioContext | null;
-    destination: AudioNode | null;
-    lowpass: BiquadFilterNode | null;
-  } {
-    return {
-      ctx: this.ctx,
-      destination: this.musicGain ?? this.musicLowpass ?? null,
-      lowpass: this.musicLowpass,
-    };
+  /**
+   * Ask a suspended or interrupted context to run again. Music shares this context, so this runs
+   * whatever the SFX mute says. Called from user gestures, page visibility and state changes.
+   */
+  resumeContext(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const state = String(ctx.state);
+    if (state === 'running' || state === 'closed') return;
+    let pending: Promise<void> | undefined;
+    try {
+      pending = ctx.resume();
+    } catch {
+      return;
+    }
+    Promise.resolve(pending)
+      .then(() => this._onContextRunning())
+      .catch(() => {});
+  }
+
+  private _onContextRunning(): void {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    this._resumeWaitSince = null;
+    this._drainVoiceQueue();
+  }
+
+  private _watchContextState(ctx: AudioContext): void {
+    if (this._stateChangeCtx === ctx || typeof ctx.addEventListener !== 'function') return;
+    this._stateChangeCtx = ctx;
+    ctx.addEventListener('statechange', () => {
+      if (this.ctx !== ctx) return;
+      const state = String(ctx.state);
+      if (state === 'running') {
+        this._onContextRunning();
+        return;
+      }
+      if (state === 'closed') return;
+      // Suspended or interrupted by the system: try again while the page is on screen. Browsers
+      // that need a gesture refuse here; the next gesture resumes it.
+      const visible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+      if (visible) this.resumeContext();
+    });
   }
 
   onAnnouncement(cb: (payload: AnnouncementEvent) => void): () => void {
@@ -1265,9 +1314,8 @@ export class AudioEngine {
       }
     }
 
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
+    this._watchContextState(this.ctx);
+    this.resumeContext();
 
     if (!this._samplesStarted) {
       this._preloadSamples();
@@ -1745,9 +1793,11 @@ export class AudioEngine {
         this.musicLowpass.frequency.cancelScheduledValues?.(now);
         this.musicLowpass.frequency.setTargetAtTime?.(420, now, tau);
       }
+      // The music bus only eases down: the 420 Hz low-pass is the defeat sound, and the voice duck
+      // below already lowers the decks. 0.08 on top of that duck left the filter inaudible.
       if (this.musicGain?.gain) {
         this.musicGain.gain.cancelScheduledValues?.(now);
-        this.musicGain.gain.setTargetAtTime?.(0.08, now, tau);
+        this.musicGain.gain.setTargetAtTime?.(DEFEAT_MUSIC_BUS_GAIN, now, tau);
       }
     }
     this._musicEngine?.setDefeatMixActive?.(true);
@@ -1875,23 +1925,42 @@ export class AudioEngine {
       key,
       token,
       priority: meta.priority ?? this._getSfxPriority(key, false),
-      effectiveGain: meta.effectiveGain ?? SFX_MANIFEST[key]?.gain ?? 0.5,
+      effectiveGain: meta.effectiveGain ?? this._effectiveGain(key),
       startTime: now,
       stopFn: meta.stopFn ?? null,
     });
     return token;
   }
 
-  private _reserveSynthVoice(
-    key: string,
-    durationSec: number,
-    ignoreGlobalCap = false,
-    effectiveGain = SFX_MANIFEST[key]?.gain ?? 0.5
-  ): boolean {
+  /**
+   * One loudness measure for every path (sample, synth, orbital, expansion): the key's manifest
+   * gain times the caller's gain (distance, variation). The equal-tier steal rule compares these.
+   */
+  private _effectiveGain(key: string, callGain = 1): number {
+    const g = Number.isFinite(callGain) ? callGain : 1;
+    return Math.max(0.001, (SFX_MANIFEST[key]?.gain ?? DEFAULT_SFX_GAIN) * g);
+  }
+
+  /**
+   * Reserve a voice slot for a synth sound the caller builds next, in the same call. `callGain`
+   * is the caller's gain (as passed to _playSample), not a pre-multiplied level.
+   */
+  private _reserveSynthVoice(key: string, durationSec: number, ignoreGlobalCap = false, callGain = 1): boolean {
     this._currentSynthStopFns = null;
-    if (!this._canPlayVoice(key, ignoreGlobalCap, effectiveGain)) return false;
+    const effectiveGain = this._effectiveGain(key, callGain);
+    const admission = this._admitVoice(key, ignoreGlobalCap, effectiveGain);
+    if (!admission) return false;
+    // Synth nodes are built right after this returns and cannot fail to start, so evict now.
+    this._commitAdmission(admission);
     const stopFns: Array<() => void> = [];
     this._currentSynthStopFns = stopFns;
+    // The caller builds its nodes synchronously; release the list afterwards so no later tone
+    // is filed under this voice's stop function.
+    const release = (): void => {
+      if (this._currentSynthStopFns === stopFns) this._currentSynthStopFns = null;
+    };
+    if (typeof queueMicrotask === 'function') queueMicrotask(release);
+    else void Promise.resolve().then(release);
     const stopFn = (): void => {
       for (let i = 0; i < stopFns.length; i++) {
         try {
@@ -1907,36 +1976,48 @@ export class AudioEngine {
     return true;
   }
 
-  private _canPlayVoice(key: string, ignoreGlobalCap = false, effectiveGain = SFX_MANIFEST[key]?.gain ?? 0.5): boolean {
-    if (!this.ctx) return false;
+  /**
+   * Decide whether a sound may take a voice slot, without changing anything. Returns null when
+   * refused, else the voice to evict (or none). The caller evicts with _commitAdmission() only
+   * once its own sound is certain to play.
+   */
+  private _admitVoice(
+    key: string,
+    ignoreGlobalCap: boolean,
+    effectiveGain: number
+  ): { victim: ActiveSfxVoice | null } | null {
+    if (!this.ctx) return null;
     this._pruneExpiredSynthVoices();
     const isCritical = ignoreGlobalCap || PRESERVED_CRITICAL_CUES.has(key);
     const effectiveCap = this.getEffectiveMaxGlobalVoices();
     const now = this.ctx.currentTime;
-    if (now < (this._blockedUntil.get(key) ?? 0)) return false;
+    if (now < (this._blockedUntil.get(key) ?? 0)) return null;
 
     const isRapidNonCritical = !isCritical && NON_CRITICAL_RAPID_CUES.has(key);
     if (this._shedLevel >= 2 && isRapidNonCritical && this._totalActiveVoices >= Math.max(3, effectiveCap - 2)) {
       if (key === 'shot_tracer' || key === 'harvest' || key === 'wreckage_fire') {
-        return false;
+        return null;
       }
     }
 
     const active = this._activeVoices.get(key)?.size ?? 0;
     const baseMaxConc = SFX_MANIFEST[key]?.maxConcurrent ?? 2;
     const maxConc = this._shedLevel >= 1 && isRapidNonCritical ? 1 : baseMaxConc;
-    if (active >= maxConc) return false;
+    if (active >= maxConc) return null;
 
     if (this._totalActiveVoices >= effectiveCap) {
-      const incomingPriority = this._getSfxPriority(key, ignoreGlobalCap);
-      const victim = this._findStealableVoice(incomingPriority, effectiveGain);
-      if (victim) {
-        this._evictVoice(victim);
-      } else if (!isCritical) {
-        return false;
-      }
+      // UI and command feedback (clicks, selects, orders) goes over the cap and steals nothing:
+      // a click must never cut an alert ping or an explosion.
+      if (ignoreGlobalCap) return { victim: null };
+      const victim = this._findStealableVoice(this._getSfxPriority(key, false), effectiveGain);
+      if (victim) return { victim };
+      if (!isCritical) return null;
     }
-    return true;
+    return { victim: null };
+  }
+
+  private _commitAdmission(admission: { victim: ActiveSfxVoice | null }): void {
+    if (admission.victim) this._evictVoice(admission.victim);
   }
 
   private _factionPitch(faction: string | null | undefined): number {
@@ -1965,14 +2046,16 @@ export class AudioEngine {
       return 'missing';
     }
     const cfg = SFX_MANIFEST[key];
-    const peak = Math.max(0.001, (cfg?.gain ?? 0.6) * gain);
-    if (!this._canPlayVoice(key, ignoreGlobalCap, peak)) {
+    const peak = this._effectiveGain(key, gain);
+    const admission = this._admitVoice(key, ignoreGlobalCap, peak);
+    if (!admission) {
       return 'blocked';
     }
 
     const idx = this._pickVariant(key, list);
     const buf = list[idx];
     if (!buf) return 'missing';
+    this._commitAdmission(admission);
 
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -2215,14 +2298,39 @@ export class AudioEngine {
     return Date.now() * 0.001;
   }
 
+  /**
+   * The voice queue's clock: wall time in seconds, never the AudioContext clock. A suspended
+   * context's clock stands still and a new one starts near zero, so queue gaps, TTLs and
+   * cooldowns stamped on it stall or jump. Nodes are still scheduled on ctx.currentTime.
+   */
+  private _voiceNowSec(): number {
+    if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+      return performance.now() * 0.001;
+    }
+    return Date.now() * 0.001;
+  }
+
+  private _isVoiceAudible(): boolean {
+    return !this.muted && this.volume > 0.005 && this.masterVolume > 0.005;
+  }
+
+  /** How long a caption-only line holds: its clip length when the clip is loaded, else about 2 s. */
+  private _captionHoldSec(faction: string, cue: string): number {
+    const buf = this._voiceBuffers.get(`${faction}/${cue}`);
+    const dur = buf ? Number(buf.duration) : NaN;
+    if (Number.isFinite(dur) && dur > 0) {
+      const rate = FACTION_AUDIO_PROFILES[faction]?.vocoder?.playbackRate ?? 1.0;
+      return dur / Math.max(0.5, rate);
+    }
+    return CAPTION_ONLY_HOLD_SEC;
+  }
+
   private _ready(tag: string, minIntervalSec = 0.028): boolean {
     this._currentSynthStopFns = null;
     if (this.muted || this.volume <= 0.005 || this.masterVolume <= 0.005) return false;
     if (!this.ctx || this.ctx.state !== 'running') {
       if (!this.ctx) return false;
-      if (this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
-      }
+      this.resumeContext();
       if (this.ctx.state !== 'running') return false;
     }
     this.pollPlaybackStats(false);
@@ -3126,14 +3234,12 @@ export class AudioEngine {
     if (!cue || typeof cue !== 'string') return false;
     const normalizedCue = cue.toLowerCase();
     if (!VOICE_CUES_SET.has(normalizedCue)) return false;
-    const audioAudible = !this.muted && this.volume > 0.005 && this.masterVolume > 0.005;
+    const audioAudible = this._isVoiceAudible();
+    // Nothing to hear and nothing to read: refuse. An audible line always gets its card.
     if ((!audioAudible || !this.ctx) && !this.captionsEnabled) return false;
-    if (this.ctx && this.ctx.state === 'suspended' && audioAudible) {
-      this.ctx.resume().catch(() => {});
-    }
 
     const fac = normalizeFaction(faction, this.localFaction);
-    const now = this._nowSec();
+    const now = this._voiceNowSec();
     this._pruneExpiredAnnouncements(now);
 
     const priority = VOICE_PRIORITY[normalizedCue] ?? 1;
@@ -3250,7 +3356,7 @@ export class AudioEngine {
     if (this.ctx) {
       void this._loadVoiceBuffer(fac, normalizedCue);
     }
-    this._drainVoiceQueue();
+    this._drainVoiceQueue(now);
     return true;
   }
 
@@ -3268,8 +3374,9 @@ export class AudioEngine {
     );
   }
 
-  private _drainVoiceQueue(): void {
-    const now = this._nowSec();
+  /** `at` lets playAnnouncement drain on the instant it enqueued, so a Tier 1 line (TTL 0) survives. */
+  private _drainVoiceQueue(at?: number): void {
+    const now = at ?? this._voiceNowSec();
     this._pruneExpiredAnnouncements(now);
     if (this._voicePlaying || this._voiceQueue.length === 0) return;
 
@@ -3283,23 +3390,32 @@ export class AudioEngine {
       }
     }
 
-    const audioAudible = !this.muted && this.volume > 0.005 && this.masterVolume > 0.005;
+    const audioAudible = this._isVoiceAudible();
     const ctxRunning = Boolean(this.ctx && this.ctx.state === 'running');
+    if (ctxRunning) this._resumeWaitSince = null;
+
+    // Audible, but the context is suspended or interrupted (autoplay policy, an iOS call): hold
+    // the line for resume instead of spending it as a caption, up to VOICE_RESUME_WAIT_SEC. Tier 1
+    // is immediate-or-drop, so it never waits. Nothing is stamped while the line waits.
+    if (audioAudible && this.ctx && !ctxRunning && peek.priority > 1) {
+      if (this._resumeWaitSince === null) {
+        this._resumeWaitSince = now;
+        this.resumeContext();
+      }
+      const waited = now - this._resumeWaitSince;
+      if (waited < VOICE_RESUME_WAIT_SEC) {
+        this._scheduleDrain((VOICE_RESUME_WAIT_SEC - waited) * 1000 + 5);
+        return;
+      }
+    }
+
     const canPlayAudio = audioAudible && ctxRunning;
 
     if (!canPlayAudio && !this.captionsEnabled) {
+      // Audible but the context would not resume, with captions off: the line keeps its place
+      // until its TTL; a later resume drains it.
       if (this._voiceDuckActive && !this._defeatMixActive) {
         this.setVoiceDucking(false);
-      }
-      if (audioAudible && this.ctx && this.ctx.state === 'suspended') {
-        this.ctx
-          .resume()
-          .then(() => this._drainVoiceQueue())
-          .catch(() => {
-            if (this._voiceDuckActive && !this._defeatMixActive) {
-              this.setVoiceDucking(false);
-            }
-          });
       }
       return;
     }
@@ -3327,11 +3443,11 @@ export class AudioEngine {
       this._activeVoiceCleanup = null;
       this._activeAnnouncement = null;
       this._voicePlaying = false;
-      const doneAt = this._nowSec();
+      const doneAt = this._voiceNowSec();
       this._lastVoiceEndedAt = doneAt;
       this._pruneExpiredAnnouncements(doneAt);
 
-      const canContinueAudio = !this.muted && this.volume > 0.005 && this.masterVolume > 0.005;
+      const canContinueAudio = this._isVoiceAudible();
       if (this._voiceQueue.length > 0 && (canContinueAudio || this.captionsEnabled)) {
         if (
           (!this.ctx || this.ctx.state !== 'running' || !canContinueAudio) &&
@@ -3348,49 +3464,43 @@ export class AudioEngine {
       }
     };
 
+    // Caption only: muted, volume at zero, no context yet, or resume did not come in time. The
+    // caption holds for the clip's own length so lines do not replace each other in a blink.
+    const captionOnly = (): void => {
+      if (!this.captionsEnabled) {
+        finish();
+        return;
+      }
+      const holdSec = this._captionHoldSec(next.faction, next.cue);
+      this._emitAnnouncement({
+        cue: next.cue,
+        faction: next.faction,
+        priority: next.priority,
+        durationSec: holdSec,
+        captions: true,
+        audible: false,
+      });
+      this._voiceSafetyTimer = setTimeout(finish, Math.round(holdSec * 1000));
+    };
+
     if (!canPlayAudio) {
       if (this._voiceDuckActive && !this._defeatMixActive) {
         this.setVoiceDucking(false);
       }
-      if (audioAudible && this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
-      }
-      if (this.captionsEnabled) {
-        this._emitAnnouncement({
-          cue: next.cue,
-          faction: next.faction,
-          priority: next.priority,
-          durationSec: 1.4,
-        });
-      }
-      this._voiceSafetyTimer = setTimeout(finish, 420);
+      captionOnly();
       return;
     }
 
     this._loadVoiceBuffer(next.faction, next.cue)
       .then((buf) => {
         if (this._voiceGeneration !== gen || this._activeAnnouncement !== next) return;
-        const stillPlayable =
-          Boolean(this.ctx && this.ctx.state === 'running') &&
-          !this.muted &&
-          this.volume > 0.005 &&
-          this.masterVolume > 0.005;
+        const stillPlayable = Boolean(this.ctx && this.ctx.state === 'running') && this._isVoiceAudible();
         if (!stillPlayable) {
-          if (this.captionsEnabled) {
-            this._emitAnnouncement({
-              cue: next.cue,
-              faction: next.faction,
-              priority: next.priority,
-              durationSec: 1.4,
-            });
-            this._voiceSafetyTimer = setTimeout(finish, 420);
-          } else {
-            finish();
-          }
+          captionOnly();
           return;
         }
 
-        const playStartNow = this._nowSec();
+        const playStartNow = this._voiceNowSec();
         const cueCooldown = VOICE_COOLDOWNS[next.cue] ?? 3.0;
         this.setVoiceDucking(true);
         const chirpDelay = this._playVoiceChirp(next.faction);
@@ -3413,14 +3523,14 @@ export class AudioEngine {
               : 'enemy',
             next.faction
           );
-          if (this.captionsEnabled) {
-            this._emitAnnouncement({
-              cue: next.cue,
-              faction: next.faction,
-              priority: next.priority,
-              durationSec: 1.4,
-            });
-          }
+          this._emitAnnouncement({
+            cue: next.cue,
+            faction: next.faction,
+            priority: next.priority,
+            durationSec: 1.4,
+            captions: this.captionsEnabled,
+            audible: true,
+          });
           this._voiceSafetyTimer = setTimeout(finish, 420);
           return;
         }
@@ -3460,14 +3570,16 @@ export class AudioEngine {
         this._activeVoiceEnvelope = env;
         this._activeVoiceCleanup = cleanup;
 
-        if (this.captionsEnabled) {
-          this._emitAnnouncement({
-            cue: next.cue,
-            faction: next.faction,
-            priority: next.priority,
-            durationSec: totalDur,
-          });
-        }
+        // Always emitted: the card, portrait and glitch follow an audible line even with captions
+        // off; the flag tells the card to leave the caption text and log out.
+        this._emitAnnouncement({
+          cue: next.cue,
+          faction: next.faction,
+          priority: next.priority,
+          durationSec: totalDur,
+          captions: this.captionsEnabled,
+          audible: true,
+        });
 
         let settled = false;
         const onDone = (): void => {
@@ -3679,7 +3791,7 @@ export class AudioEngine {
       ignoreGlobalCap: true,
     });
     if (res === 'blocked') return;
-    if (res === 'missing' && !this._reserveSynthVoice('promote', 0.25, true, sp.gain)) return;
+    if (res === 'missing' && !this._reserveSynthVoice('promote', 0.25, true, 0.72 * sp.gain)) return;
     this._playFactionAccent('build', faction, sp);
     if (res !== 'missing') return;
     const pm = this._factionPitch(faction);
@@ -3796,7 +3908,7 @@ export class AudioEngine {
       ignoreGlobalCap: true,
     });
     if (res === 'blocked') return;
-    if (res === 'missing' && !this._reserveSynthVoice('crystal_detonate', 0.65, true, g)) return;
+    if (res === 'missing' && !this._reserveSynthVoice('crystal_detonate', 0.65, true, 0.9 * g)) return;
     this._playTone('sine', 160 * pm, 24, 0.65, 0.26 * g, 0, {
       drive: true,
       reverb: 0.45,
@@ -3821,7 +3933,7 @@ export class AudioEngine {
 
     const res = this._playSample('harvest', { gain: sp.gain, pan: sp.pan, airFreq: sp.airFreq, faction });
     if (res !== 'missing') return;
-    if (!this._reserveSynthVoice('harvest', 0.14, false, sp.gain * (SFX_MANIFEST.harvest?.gain ?? 0.36))) return;
+    if (!this._reserveSynthVoice('harvest', 0.14, false, sp.gain)) return;
 
     const jit = 0.88 + Math.random() * 0.24;
     const g = sp.gain;
@@ -3847,7 +3959,7 @@ export class AudioEngine {
 
     const res = this._playSample('unload', { gain: sp.gain, pan: sp.pan, airFreq: sp.airFreq, faction });
     if (res !== 'missing') return;
-    if (!this._reserveSynthVoice('unload', 0.36, false, sp.gain * (SFX_MANIFEST.unload?.gain ?? 0.52))) return;
+    if (!this._reserveSynthVoice('unload', 0.36, false, sp.gain)) return;
 
     const g = sp.gain;
     this._playFilteredNoise('lowpass', 520, 150, 0.9, 0.36, 0.11 * g, 0, {
@@ -3910,11 +4022,7 @@ export class AudioEngine {
       faction: fac,
     });
     if (res === 'blocked') return;
-    if (
-      res === 'missing' &&
-      !this._reserveSynthVoice(sampleKey, isHeavy ? 0.3 : 0.18, false, sp.gain * (SFX_MANIFEST[sampleKey]?.gain ?? 0.6))
-    )
-      return;
+    if (res === 'missing' && !this._reserveSynthVoice(sampleKey, isHeavy ? 0.3 : 0.18, false, sp.gain)) return;
     if (fac) {
       this._playFactionAccent('weapon', fac, { ...sp, gain: sp.gain * 0.75 });
     }
@@ -4052,7 +4160,7 @@ export class AudioEngine {
       faction: fac,
     });
     if (res !== 'missing') return;
-    if (!this._reserveSynthVoice('emp_shockwave', big ? 0.45 : 0.28, false, sp.gain * 0.75)) return;
+    if (!this._reserveSynthVoice('emp_shockwave', big ? 0.45 : 0.28, false, sp.gain)) return;
 
     const pm = fac ? this._factionPitch(fac) : 1.0;
     const g = sp.gain;
@@ -4131,11 +4239,7 @@ export class AudioEngine {
       faction: fac,
     });
     if (res === 'blocked') return;
-    if (
-      res === 'missing' &&
-      !this._reserveSynthVoice(expKey, big ? 0.72 : 0.38, false, sp.gain * (SFX_MANIFEST[expKey]?.gain ?? 0.7))
-    )
-      return;
+    if (res === 'missing' && !this._reserveSynthVoice(expKey, big ? 0.72 : 0.38, false, sp.gain)) return;
     if (fac) {
       this._playFactionAccent('explosion', fac, { ...sp, gain: sp.gain * (big ? 0.85 : 0.55) });
     }
@@ -4180,7 +4284,7 @@ export class AudioEngine {
       faction: fac,
     });
     if (res !== 'missing') return;
-    if (!this._reserveSynthVoice('crystal_detonate', 0.56, false, sp.gain * 0.78)) return;
+    if (!this._reserveSynthVoice('crystal_detonate', 0.56, false, sp.gain)) return;
 
     const g = sp.gain;
     const pan = sp.pan;
@@ -4204,7 +4308,7 @@ export class AudioEngine {
     const sp = this._spatialParams(x, z, { maxDist: 72, minGain: 0.04, panScale: 0.68, nonCritical: true });
     if (!sp.audible) return;
     if (!this._ready(`droneLaunch_${faction}`, 0.14)) return;
-    if (!this._reserveSynthVoice('drone_launch', 0.22, false, sp.gain * 0.5)) return;
+    if (!this._reserveSynthVoice('drone_launch', 0.22, false, sp.gain)) return;
 
     const g = sp.gain;
     const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction };
@@ -4230,7 +4334,7 @@ export class AudioEngine {
     const sp = this._spatialParams(x, z, { maxDist: 64, minGain: 0.0, panScale: 0.65, nonCritical: true });
     if (!sp.audible) return;
     if (!this._ready(`droneReturn_${faction}`, 0.16)) return;
-    if (!this._reserveSynthVoice('drone_return', 0.16, false, sp.gain * 0.4)) return;
+    if (!this._reserveSynthVoice('drone_return', 0.16, false, sp.gain)) return;
 
     const g = sp.gain;
     const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction };
@@ -4266,7 +4370,7 @@ export class AudioEngine {
       faction,
     });
     if (res === 'blocked') return;
-    if (res === 'missing' && !this._reserveSynthVoice('explosion_big', 0.82, false, g * 0.8)) return;
+    if (res === 'missing' && !this._reserveSynthVoice('explosion_big', 0.82, false, 0.65 * g)) return;
     this._playTone('sine', 74, 19, 0.78, 0.26 * g, 0, { ...opts, drive: true, reverb: 0.35 });
     this._playFilteredNoise('lowpass', 580, 95, 0.85, 0.82, 0.24 * g, 0.02, {
       ...opts,
@@ -4283,7 +4387,7 @@ export class AudioEngine {
     const sp = this._spatialParams(x, z, { maxDist: 96, minGain: 0.08, panScale: 0.7, nonCritical: true });
     if (!sp.audible) return;
     if (!this._ready('craterImpact', 0.1)) return;
-    if (!this._reserveSynthVoice('crater_impact', 0.42, false, sp.gain * 0.72)) return;
+    if (!this._reserveSynthVoice('crater_impact', 0.42, false, sp.gain)) return;
 
     const g = sp.gain * clamp(0.75 + scale * 0.22, 0.75, 1.25);
     const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction };
@@ -4501,8 +4605,9 @@ export class AudioEngine {
     }
     if (res === 'blocked') return false;
     if (!this.ctx || !this.sfxGain) return false;
-    const effectiveGain = Math.max(0.001, (SFX_MANIFEST[cue]?.gain ?? 0.65) * finalGain);
-    if (!this._canPlayVoice(cue, isCritical, effectiveGain)) return false;
+    const effectiveGain = this._effectiveGain(cue, finalGain);
+    const admission = this._admitVoice(cue, isCritical, effectiveGain);
+    if (!admission) return false;
     const synthBus = this.ctx.createGain();
     synthBus.gain.value = 1;
     this._routeGain(synthBus, { pan, airFreq, faction });
@@ -4516,6 +4621,7 @@ export class AudioEngine {
       } catch {}
       return false;
     }
+    this._commitAdmission(admission);
     const stopFn = (): void => {
       const tNow = this.ctx?.currentTime ?? 0;
       try {
