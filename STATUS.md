@@ -112,30 +112,53 @@ Settings: `prompt_influence: 0.6`, `loop: true` at `22s` for beds, `loop: false`
 | `gantry_creak` | `assets/sfx/amb_oneshot_gantry_creak.mp3` | 3.0s One-Shot | Heavy steel port gantry crane structural girder groaning and metal creak |
 | `far_siren` | `assets/sfx/amb_oneshot_far_siren.mp3` | 3.5s One-Shot | Very distant solitary cyberpunk city patrol siren wail fading in mist |
 
+Levels and loop seams were measured on the decoded files (48 kHz stereo), not listened to:
+
+| Bed | File RMS | Trim to -22 dBFS | Peak after trim | Seam sample step / file's 99th-percentile step | Seam level step (50 ms windows) / file's 95th percentile |
+|---|--:|--:|--:|--:|--:|
+| `wind` | -23.5 dBFS | +1.5 dB | -5.5 dBFS | 0.12 | 0.02 / 6.72 dB |
+| `highway` | -35.8 dBFS | +13.8 dB | -7.6 dBFS | 1.23 | 0.70 / 2.33 dB |
+| `transformer` | -38.7 dBFS | +16.7 dB | -10.9 dBFS | 0.41 | 0.18 / 0.53 dB |
+| `flare` | -9.9 dBFS | -12.1 dB | -11.8 dBFS | 0.74 | 1.34 / 3.94 dB |
+| `harbor` | -24.4 dBFS | +2.4 dB | -2.8 dBFS | 0.29 | 1.43 / 2.44 dB |
+| `pipeline` | -22.3 dBFS | +0.3 dB | -6.5 dBFS | 0.63 | 0.43 / 0.77 dB |
+| `neon_crowd` | -25.7 dBFS | +3.7 dB | -6.2 dBFS | 0.28 | 0.13 / 1.23 dB |
+| `crystal` | -20.4 dBFS | -1.6 dB | -7.0 dBFS | 0.77 | 0.71 / 4.15 dB |
+| `rain_metal` | -18.8 dBFS | -3.2 dB | -2.7 dBFS | 0.19 | 4.34 / 5.74 dB |
+| `geothermal` | -21.4 dBFS | -0.6 dB | -9.9 dBFS | 0.05 | 3.40 / 6.22 dB |
+
+The engine folds the first 1.0 s of each bed into its last 1.0 s with an equal-power crossfade and loops from 1.0 s to the end. With a 0.25 s crossfade the seam's level step was above the file's 95th percentile on `transformer`, `harbor` (5.1 dB) and `pipeline`.
+
+Decoded memory: a bed decodes to 8.45 MB (22 s, stereo, 32-bit float, 48 kHz), a one-shot to 0.95 to 1.34 MB. Each of the 21 presets names 9 of the 10 beds (10 on `blackout_megaplex` and `neon_undercity`, which add `rain_metal`) and can play all five one-shots, so a match holds about 76 MB of beds and 6 MB of one-shots once they have loaded. Loading per map therefore saves little today.
+
 ---
 
 ## Phase 4 Theme Music & Discovery Stingers Provenance (`#92`, Suno Platinum `v6` / `sounds-create`, 2026-12-04)
 
-Shared style block across all 8 theme tracks: `dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion, ... clean mix`.
+Shared style block, the start of every theme-track prompt: `dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion`, then two pack-specific phrases and `clean mix`.
 
-| ID / Clip ID | File | Kind / Duration | Style / Description |
-|---|---|---|---|
-| `theme-frontier-dust-pulse` (`864d502d-1fdc-4111-913f-6ded45a1bd38`) | `assets/music/theme-frontier-dust-pulse.mp3` | `ambient` (75s, `v6`) | Shared style + frontier wasteland slide guitar overtones, moody neon ambience |
-| `theme-frontier-canyon-convoy` (`e8053826-4b3c-48e4-a25d-c3bc188f6295`) | `assets/music/theme-frontier-canyon-convoy.mp3` | `battle` (74.8s, `v6`) | Shared style + frontier wasteland slide guitar overtones, moody neon ambience |
-| `theme-blackout-neon-protocol` (`083b1f19-8ecf-45be-bd1d-ed9e3f08465d`) | `assets/music/theme-blackout-neon-protocol.mp3` | `ambient` (74.8s, `v6`) | Shared style + driving darksynth arpeggio, blackout neon rain tension |
-| `theme-blackout-darksynth` (`18de56ff-1d18-4187-8e79-6246e85c712a`) | `assets/music/theme-blackout-darksynth.mp3` | `battle` (74.6s, `v6`) | Shared style + driving darksynth arpeggio, blackout neon rain tension |
-| `theme-sunken-harbor-tide` (`f8430782-6825-4a69-88e0-171f70353bfc`) | `assets/music/theme-sunken-harbor-tide.mp3` | `ambient` (74.8s, `v6`) | Shared style + deep sonar echo, toxic acid harbor tide texture |
-| `theme-sunken-toxic-drift` (`3994ab01-48ad-4576-a265-98925bdd01d4`) | `assets/music/theme-sunken-toxic-drift.mp3` | `beatless` (74.8s, `v6`) | Shared style + deep sonar echo, toxic acid harbor tide texture |
-| `theme-voltaic-spire-resonance` (`6921ab26-59de-4f05-8723-642e767ff370`) | `assets/music/theme-voltaic-spire-resonance.mp3` | `ambient` (74.8s, `v6`) | Shared style + crystalline harmonic chime, voltaic smelter drive |
-| `theme-foundry-smelter-drive` (`8747380e-9843-482c-a3c3-a28529607613`) | `assets/music/theme-foundry-smelter-drive.mp3` | `battle` (74.8s, `v6`) | Shared style + crystalline harmonic chime, voltaic smelter drive |
-| `toll-checkpoint` (`4e680c72-68dc-436f-9879-03290e5f7f0f`) | `assets/music/stingers/discover-toll-checkpoint.mp3` | Stinger (3.2s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, toll gate chord swell |
-| `cargo-harbor` (`ec42c498-7656-4d26-805d-b99a33606524`) | `assets/music/stingers/discover-cargo-harbor.mp3` | Stinger (4.0s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, cargo harbor chord swell |
-| `orbital-wreck` (`12991e04-dfe1-419e-b267-36493831f084`) | `assets/music/stingers/discover-orbital-wreck.mp3` | Stinger (6.0s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, orbital wreck brass swell |
-| `geothermal-flare` (`c11ae0c6-e6ac-416f-8bec-7242b013c65e`) | `assets/music/stingers/discover-geothermal-flare.mp3` | Stinger (6.0s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, geothermal flare swell |
-| `monorail-overpass` (`3b2d74b9-947f-43a5-99e8-f3fef958cd8e`) | `assets/music/stingers/discover-monorail-overpass.mp3` | Stinger (4.0s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, monorail crystalline bell |
-| `bio-glade` (`c300b43d-e884-4d7b-b2be-a50adfc29c2b`) | `assets/music/stingers/discover-bio-glade.mp3` | Stinger (4.8s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, bio conservatory bell chord |
-| `tunnel-portal` (`99bf317c-04e6-4022-8721-0234cc65a3ec`) | `assets/music/stingers/discover-tunnel-portal.mp3` | Stinger (5.0s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, tunnel voltage chime |
-| `grid-substation` (`94fca948-ffb2-4a27-8d0b-a1226dc310b8`) | `assets/music/stingers/discover-grid-substation.mp3` | Stinger (5.6s, `sounds-create`) | 2-second dark cyberpunk industrial sci-fi synth discovery sting, substation voltage chime |
+Suno returns two takes per generation. Each pair of rows below is the two takes of one generation, so the two rows carry the same full prompt (read back from each clip's metadata). Theme tracks used model `v6`; stingers used `sounds-create`, which records no model id. All clips were created on 2026-12-04.
+
+| ID / Clip ID | File | Kind | Length | Full Suno style prompt |
+|---|---|---|---|---|
+| `theme-frontier-dust-pulse` (`864d502d-1fdc-4111-913f-6ded45a1bd38`) | `assets/music/theme-frontier-dust-pulse.mp3` | `ambient`, `v6` | 75.0 s | `dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion, frontier wasteland slide guitar overtones, moody neon ambience, clean mix` |
+| `theme-frontier-canyon-convoy` (`e8053826-4b3c-48e4-a25d-c3bc188f6295`) | `assets/music/theme-frontier-canyon-convoy.mp3` | `battle`, `v6` | 74.8 s | `dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion, frontier wasteland slide guitar overtones, moody neon ambience, clean mix` |
+| `theme-blackout-neon-protocol` (`083b1f19-8ecf-45be-bd1d-ed9e3f08465d`) | `assets/music/theme-blackout-neon-protocol.mp3` | `ambient`, `v6` | 74.8 s | `dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion, driving darksynth arpeggio, blackout neon rain tension, clean mix` |
+| `theme-blackout-darksynth` (`18de56ff-1d18-4187-8e79-6246e85c712a`) | `assets/music/theme-blackout-darksynth.mp3` | `battle`, `v6` | 74.6 s | `dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion, driving darksynth arpeggio, blackout neon rain tension, clean mix` |
+| `theme-sunken-harbor-tide` (`f8430782-6825-4a69-88e0-171f70353bfc`) | `assets/music/theme-sunken-harbor-tide.mp3` | `ambient`, `v6` | 74.8 s | `dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion, deep sonar echo, toxic acid harbor tide texture, clean mix` |
+| `theme-sunken-toxic-drift` (`3994ab01-48ad-4576-a265-98925bdd01d4`) | `assets/music/theme-sunken-toxic-drift.mp3` | `beatless`, `v6` | 74.8 s | `dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion, deep sonar echo, toxic acid harbor tide texture, clean mix` |
+| `theme-voltaic-spire-resonance` (`6921ab26-59de-4f05-8723-642e767ff370`) | `assets/music/theme-voltaic-spire-resonance.mp3` | `ambient`, `v6` | 74.8 s | `dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion, crystalline harmonic chime, voltaic smelter drive, clean mix` |
+| `theme-foundry-smelter-drive` (`8747380e-9843-482c-a3c3-a28529607613`) | `assets/music/theme-foundry-smelter-drive.mp3` | `battle`, `v6` | 74.8 s | `dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion, crystalline harmonic chime, voltaic smelter drive, clean mix` |
+| `toll-checkpoint` (`4e680c72-68dc-436f-9879-03290e5f7f0f`) | `assets/music/stingers/discover-toll-checkpoint.mp3` | Stinger | 3.2 s generated, 2.0 s shipped | `2-second dark cyberpunk industrial sci-fi synthesizer discovery sting, glowing checkpoint toll gate chord swell, crisp metallic chime` |
+| `cargo-harbor` (`ec42c498-7656-4d26-805d-b99a33606524`) | `assets/music/stingers/discover-cargo-harbor.mp3` | Stinger | 4.0 s generated, 2.0 s shipped | `2-second dark cyberpunk industrial sci-fi synthesizer discovery sting, glowing checkpoint toll gate chord swell, crisp metallic chime` |
+| `orbital-wreck` (`12991e04-dfe1-419e-b267-36493831f084`) | `assets/music/stingers/discover-orbital-wreck.mp3` | Stinger | 6.0 s generated, 2.0 s shipped | `2-second dark cyberpunk industrial sci-fi synthesizer discovery sting, orbital wreck and geothermal flare sub bass brass swell` |
+| `geothermal-flare` (`c11ae0c6-e6ac-416f-8bec-7242b013c65e`) | `assets/music/stingers/discover-geothermal-flare.mp3` | Stinger | 6.0 s generated, 2.0 s shipped | `2-second dark cyberpunk industrial sci-fi synthesizer discovery sting, orbital wreck and geothermal flare sub bass brass swell` |
+| `monorail-overpass` (`3b2d74b9-947f-43a5-99e8-f3fef958cd8e`) | `assets/music/stingers/discover-monorail-overpass.mp3` | Stinger | 4.0 s generated, 2.0 s shipped | `2-second dark cyberpunk industrial sci-fi synthesizer discovery sting, monorail overpass and bio conservatory crystalline synth bell chord` |
+| `bio-glade` (`c300b43d-e884-4d7b-b2be-a50adfc29c2b`) | `assets/music/stingers/discover-bio-glade.mp3` | Stinger | 4.8 s generated, 2.0 s shipped | `2-second dark cyberpunk industrial sci-fi synthesizer discovery sting, monorail overpass and bio conservatory crystalline synth bell chord` |
+| `tunnel-portal` (`99bf317c-04e6-4022-8721-0234cc65a3ec`) | `assets/music/stingers/discover-tunnel-portal.mp3` | Stinger | 5.0 s generated, 2.0 s shipped | `2-second dark cyberpunk industrial sci-fi synthesizer discovery sting, subterranean sluice tunnel and grid substation voltage chime swell` |
+| `grid-substation` (`94fca948-ffb2-4a27-8d0b-a1226dc310b8`) | `assets/music/stingers/discover-grid-substation.mp3` | Stinger | 5.6 s generated, 2.0 s shipped | `2-second dark cyberpunk industrial sci-fi synthesizer discovery sting, subterranean sluice tunnel and grid substation voltage chime swell` |
+
+The stingers were prompted as two-second cues but came back 3.2 to 6.0 s long. Each file is cut to its first 2.0 s with a 0.4 s fade-out and re-encoded at 192 kbps CBR; nothing was generated again. A cue plays once per kind of tier-1 landmark per match, the first time one of that kind is explored.
 
 ---
 
@@ -247,15 +270,18 @@ Shared style block across all 8 theme tracks: `dark cyberpunk industrial sci-fi 
 | **JS Heap Size** | `93.6 MB` | **`65.4 MB`** | **-30.1%** |
 | **Lobby Procedural Preview** | `22.1 ms` (`35.6 ms` w/ mesh) | **`2.45 ms`** (`previewOnly`) | **-88.9%** |
 
-### Living Maps Phase 4 — Baked Light Map, Ground Decals, Theme Haze & Height-Field RTGI Spike (`#82`, `#83`, `#88`, `#113`)
-- **Ground Layers (`src/engine/render/groundLayers.ts`, `terrainPass.ts`, `terrainCel.frag`)**:
-  - Added `384×384` RGBA8 fog-aware baked light map (`#82`, `576 KB`), `384×384` RGBA8 ground decal ID/param texture + `256×256` RGBA8 procedural decal atlas (`#83`, `832 KB`, reserving decal IDs `10..15` for `#95` road paint), and theme-driven height/zoom-faded sky haze (`#88`).
-- **`#113` Map-Space Height-Field RTGI Spike — Measured Decision (SHIPPED)**:
-  - Uploaded a `384×384` `RG8` map-space height field (`288 KB`, terrain height + static prop + dynamic building heights; combined ground-layer GPU memory `1,736,704` bytes = **`1.66 MB` `< 2 MB`**) and marched 6×5 map-space rays against `uBakedLightTex` (`#82`) + 4×3 local dynamic screen-space taps (`<= 96` GI taps/px vs `120` in the 40-tap screen-space filter, `0.80×` tap count) while preserving `rtBlur.frag`, `rayTracing` / `allowRtGi` keys, and the existing `"RAY-TRACED NEON GI"` / `"CURSOR RAY-TRACED GLOW"` labels.
-  - **Headless Chrome (`1280×720`, `blackout_megaplex` `tod=0.85`, PerfGovernor level 0, 0 console errors)**:
-    - Isolated `960×540` RTGI pass (`gl.readPixels`-synced, 200 iterations): **`0.027 ms`** vs **`0.038 ms`** baseline 40-tap screen-space (**`0.71×`** cost, well under `<= 2×` budget).
-    - Full-frame `renderMs` & FPS: `night_overview` (`camH=102`) **`0.980 ms`** / **`60.02 FPS`** (baseline `1.027 ms` / `60.00 FPS`); `spawn_0` (`camH=48`) **`0.673 ms`** / **`60.00 FPS`** (`<< 16.7 ms/frame`).
-    - Occlusion & off-screen light check (`readPixels`, zero `uEmissiveTex` on screen): unoccluded open ground `[13, 10, 4, 255]` vs building-occluded `[1, 1, 1, 255]` vs screen-space fallback `[2, 2, 2, 255]`.
+### Living Maps Phase 4 — Light, Ground, Haze, Ambience and the Traced Bounce (`#82`–`#92`, `#113`)
+- **Ground layers (`src/engine/render/groundLayers.ts`, `terrainPass.ts`, `terrainCel.frag`)**: a `384×384` RGBA8 baked light map (`#82`, 576 KB), a `384×384` RGBA8 decal id/parameter texture and a `256×256` RGBA8 procedural decal atlas (`#83`, 832 KB; decal ids `10..15` are reserved for road paint), and a `384×384` RG8 height field for the traced bounce (`#113`, 288 KB). The four textures take 1,736,704 bytes (1.66 MB).
+- **Light map weight**: in `terrainCel.frag` the map tints the ground through its albedo and sends 7% to the emissive buffer, both weighted by `mix(0.03, BAKED_NIGHT_GAIN, uWeatherNight)` with `BAKED_NIGHT_GAIN = 0.5`; the traced bounce in `rtGi.frag` gathers it at `0.25 * mix(0.05, 1.0, uWeatherNight)`. At full weight 19 of 269 night review shots ran 1.60× to 1.79× master's mean luminance; at 0.5 the worst is 1.56×.
+- **Exposure against master** (all 21 presets, every fixed pose, `1280×720`, one map per capture call): night (`--tod 0.85`) 269 shots, luminance ratio 1.01 / 1.21 / 1.56 (min / median / max), white pixels at most +0.11 points; day (`--tod 0.5`) 269 shots, 0.59 / 1.02 / 1.15, white at most +0.02 points. The 22 day shots under 0.9× are all `night_overview`: on master the sky mask also caught distant ground at full zoom-out (depth saturates at 160 units) and washed it in haze colour; the haze now covers only pixels nothing drew.
+- **Sky haze on screen**: with the haze term off for one capture, no ground pixel changes on any pose of `rustbasin` or `sunken_harbor`; the off-map corners of `spawn_1` change from `[15, 17, 22]` to `[99, 76, 61]` (`rustbasin`) and `[49, 66, 78]` (`sunken_harbor`) by day, and stay near the void colour at night. Before and after on `night_overview` by day (master against this branch, top sixth of the frame, all 21 presets): mean luminance 101 to 131 on master, 62 to 100 here, and the channel standard deviation is equal or higher on every preset, so the distant city is no longer washed out. At night the top band is 5 to 14 levels brighter here, from the light map.
+
+- **`#113` traced bounce: measured result.** `rtGi.frag` marches 6 rays of 5 steps per half-resolution pixel against the `384×384` RG8 height field and gathers the baked light map, plus 4×3 local screen-space taps for dynamic emitters. The `rayTracing` settings key, the `allowRtGi` relief flag and the two labels are unchanged.
+  - **Method.** Headless Chrome, `1280×720`, Apple M2 Max through ANGLE Metal, `--tod 0.85`, every fixed pose on all 21 presets (269 poses), PerfGovernor held at level 0 (`perfGovernorEnabled: false`, level read back as 0 on every pose). GPU time comes from `EXT_disjoint_timer_query_webgl2` `TIME_ELAPSED` queries, alternating frame by frame between the whole frame and the GI draw alone (60 frames per mode per pose, disjoint results dropped). `gl.finish()` does not wait for the GPU in this setup and a repeated-draw loop is collapsed by the GPU, so neither was used. Headless Chrome delivered frames every 33.3 ms in every mode, including with the pass off and on `master`, while an empty page ran at 16.7 ms; the delivered rate therefore does not resolve the rule, and the GPU and CPU times per frame are given instead.
+  - **Frames.** With the traced pass on, the GPU frame time is under 16.7 ms in 99.96% of 8,070 frames (median 6.37 ms, p95 9.59 ms, p99 12.74 ms, max 18.11 ms). The heaviest poses are the `night_overview` shots (median 9.4 to 10.5 ms). CPU time in the frame callback is under 16.7 ms in every frame (median 1.8 ms, p95 2.4 ms).
+  - **Pass cost against the old pass.** On the 72 poses of `rustbasin`, `triad_foundry`, `blackout_megaplex`, `sunken_harbor`, `terrace_mesa` and `nomad_badlands`, run the same way on `master`: master's 40-tap pass has a median of 1.741 ms, the traced pass 1.182 ms (0.68×). Per pose the ratio has a median of 0.61 and a maximum of 1.20; no pose is over 2×. Whole-frame GPU time on those poses with the pass on: `master` median 4.25 ms (99.86% under 16.7 ms), this branch 6.50 ms (99.95%); with the pass off, 1.83 ms and 4.81 ms, so the rest of Phase 4 adds about 3 ms per frame.
+  - **Screenshot pairs** (old gather path forced through `uHasHeightField = 0` against the traced path, same build, `night_overview`, `outskirts_0` and `spawn_0` on `rustbasin`, `blackout_megaplex` and `sunken_harbor`): the traced path brightens 1% to 17% of pixels by 4 levels or more. On the close `spawn_0` poses it adds more light in the outer 10% band of the frame than in the centre (0.68 against 0.24, 0.70 against 0.28, 0.92 against 0.68 levels), which a screen-space gather cannot do; this is the off-screen evidence. A building blocking the bounce is not shown on screen at the fixed poses: the occlusion is the slope test in `rtGi.frag`, and no test or shot isolates it.
+  - **Verdict against the issue's table.** Frames under 16.7 ms: met on GPU and CPU time per frame, not resolvable as a delivered frame rate in headless Chrome. Cost: met (0.68×). Off-screen sources: shown by the edge-band numbers above. Building blocks the bounce: not verified on screen. Texture units in the pass: 5. The labels still say "RAY-TRACED NEON GI" and "CURSOR RAY-TRACED GLOW".
 
 ---
 
