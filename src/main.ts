@@ -2455,6 +2455,35 @@ async function main(): Promise<void> {
       audio.resetMixAfterDefeat?.();
       localAi.releaseSessions?.();
     },
+    onCommandMenuAction: async (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => {
+      const priorPaused = netSession.isOnline() ? false : dialogs._wasPausedBeforeModal;
+      if (action === 'settings') {
+        dialogs.openSettings(settings, { currentlyPaused: priorPaused });
+      } else if (action === 'saves') {
+        await refreshSavesDialog();
+        dialogs.openSavesDialog(
+          {
+            backendInfo: storage.getBackendInfo(),
+            slots: (await storage.listSlots({ includeEmpty: true }).catch(() => [])) as SaveSlotSummary[],
+            replays: await storage.listReplays().catch(() => []),
+            hasActiveMatch: Boolean(sim && !sim.gameOver && dialogsRef?.hasActiveMatch && !replayManager.playback),
+            canExportReplay: Boolean(
+              !replayManager.playback && (replayManager.isRecording() || replayManager.getCommandCount() > 0)
+            ),
+            playbackState: replayManager.playback ? replayManager.playback.getState() : { speed: currentReplaySpeed },
+          },
+          { currentlyPaused: priorPaused }
+        );
+      } else if (action === 'tech') {
+        dialogs.openTechTree(sim as unknown as Parameters<typeof dialogs.openTechTree>[0], {
+          currentlyPaused: priorPaused,
+        });
+      } else if (action === 'manual') {
+        dialogs.openHelp({ currentlyPaused: priorPaused });
+      } else if (action === 'skirmish') {
+        dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: priorPaused, settings });
+      }
+    },
     onOpenSaves: async () => {
       await refreshSavesDialog();
       dialogs.openSavesDialog(
@@ -2958,7 +2987,20 @@ async function main(): Promise<void> {
       audio.playClick();
     },
     onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
-    onOpenMenu: () => dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: uiState.paused, settings }),
+    onOpenMenu: () => {
+      const localTeam = getLocalTeam();
+      const facId = String(sim?.teams?.[localTeam]?.faction || settings?.playerFaction || '');
+      const facName = (FACTIONS[facId]?.name || FACTIONS[facId]?.shortName || facId || 'COMMAND').toUpperCase();
+      const mapId = sim?.map?.id || currentMatchOpts.mapId || 'rustbasin';
+      const mapName = (MAPS[mapId]?.name || mapId).toUpperCase();
+      const playersCount = sim?.teams?.length || 2;
+      dialogs.openCommandMenu({
+        currentlyPaused: uiState.paused,
+        isOnline: netSession.isOnline(),
+        matchTimeSec: sim?.time || 0,
+        subtitle: `${mapName} · ${playersCount}P SKIRMISH · ${facName}`,
+      });
+    },
     onToggleRepairMode: () => {
       uiState.placement.active = false;
       uiState.mode = uiState.mode === 'repair' ? 'normal' : 'repair';

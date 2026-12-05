@@ -438,7 +438,6 @@ export class HUDController {
   storageTextEl: HTMLElement | null;
   alloyStorageFillEl: HTMLElement | null;
   alloyStorageTextEl: HTMLElement | null;
-  btnSurrender: HTMLButtonElement | null;
   lowPowerBanner: HTMLElement | null;
   buildInfoCard: HTMLElement | null;
   hudTooltipPopover: HTMLElement | null;
@@ -510,7 +509,6 @@ export class HUDController {
   _selectedUnfinishedIds: number[];
   _catHeaders: Map<string, HTMLElement>;
   _collapsedCats: Set<string>;
-  _surrenderResetTimer: ReturnType<typeof setTimeout> | null;
   _domCache: Record<string, unknown>;
   _toastMessage: string;
   _toastUntil: number;
@@ -653,7 +651,6 @@ export class HUDController {
     this.storageTextEl = document.getElementById('storage-text');
     this.alloyStorageFillEl = document.getElementById('alloy-storage-fill');
     this.alloyStorageTextEl = document.getElementById('alloy-storage-text');
-    this.btnSurrender = document.getElementById('btn-surrender') as HTMLButtonElement | null;
     this.lowPowerBanner = document.getElementById('low-power-banner');
     this.buildInfoCard = document.getElementById('build-info-card');
     this.hudTooltipPopover = this._ensureHudTooltipPopover();
@@ -736,7 +733,6 @@ export class HUDController {
     } catch {
       // Ignore storage failures
     }
-    this._surrenderResetTimer = null;
     this._domCache = Object.create(null);
     this._toastMessage = '';
     this._toastUntil = 0;
@@ -1333,25 +1329,6 @@ export class HUDController {
       this._renderJukeboxList();
     });
     this.btnHelp?.addEventListener('click', () => this.cb.onOpenHelp?.());
-    this.btnSurrender?.addEventListener('click', () => {
-      if (!this.btnSurrender) return;
-      if (this.btnSurrender.classList.contains('confirming')) {
-        if (this._surrenderResetTimer !== null) clearTimeout(this._surrenderResetTimer);
-        this.btnSurrender.classList.remove('confirming');
-        this.btnSurrender.textContent = 'GIVE UP';
-        this.cb.onSurrender?.();
-      } else {
-        this.btnSurrender.classList.add('confirming');
-        this.btnSurrender.textContent = 'CONFIRM?';
-        if (this._surrenderResetTimer !== null) clearTimeout(this._surrenderResetTimer);
-        this._surrenderResetTimer = setTimeout(() => {
-          if (this.btnSurrender) {
-            this.btnSurrender.classList.remove('confirming');
-            this.btnSurrender.textContent = 'GIVE UP';
-          }
-        }, 3500);
-      }
-    });
     this.btnMenu?.addEventListener('click', () => this.cb.onOpenMenu?.());
 
     this.btnPowerEmp?.addEventListener('click', () => this.cb.onActivatePower?.('emp_shockwave'));

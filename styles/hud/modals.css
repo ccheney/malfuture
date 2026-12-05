@@ -793,7 +793,153 @@ dialog::backdrop {
 
 @media (prefers-reduced-motion: reduce) {
   .dz,
-  .saves-drop-zone {
+  .saves-drop-zone,
+  .mi.arm::after {
     animation: none !important;
   }
+
+  .mi {
+    transition: none !important;
+  }
+}
+
+/* =========================================================
+   Command Menu Modal & 2-Step 3s Surrender (#143)
+   ========================================================= */
+.command-menu-dialog {
+  width: min(440px, calc(100vw - 28px));
+  max-width: min(440px, calc(100vw - 28px));
+  max-height: min(540px, calc(100vh - 28px));
+  --c: 20px;
+}
+
+.command-menu-kicker {
+  color: var(--amber);
+}
+
+.cmd-menu-nav {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 24px;
+  overflow: auto;
+}
+
+.mi {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(132, 190, 228, 0.3);
+  background: rgba(20, 32, 48, 0.6);
+  color: var(--chalk);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-align: left;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    padding 0.15s,
+    box-shadow 0.15s;
+}
+
+.mi:hover {
+  border-color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.14);
+  padding-left: 20px;
+  box-shadow: inset 0 0 24px rgba(44, 246, 255, 0.18);
+}
+
+.mi svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--voltaic);
+}
+
+.mi .k {
+  margin-left: auto;
+}
+
+.mi.go {
+  background: var(--voltaic);
+  border-color: var(--voltaic);
+  color: var(--on-cyan);
+}
+
+.mi.go svg {
+  color: var(--on-cyan);
+}
+
+.mi.go .k {
+  border-color: var(--on-cyan);
+  color: var(--on-cyan);
+}
+
+.mi.go:hover {
+  background: #9ffbff;
+  border-color: #9ffbff;
+  color: var(--on-cyan);
+}
+
+.cmd-menu-divider {
+  height: 1px;
+  margin: 6px 0;
+  background: rgba(132, 190, 228, 0.25);
+  flex: none;
+}
+
+.mi.dg {
+  border-color: rgba(255, 90, 69, 0.6);
+  color: #ffb3a8;
+}
+
+.mi.dg svg {
+  color: var(--vermilion);
+}
+
+.mi.dg:hover {
+  border-color: var(--vermilion);
+  background: rgba(255, 90, 69, 0.16);
+  box-shadow: inset 0 0 24px rgba(255, 90, 69, 0.2);
+}
+
+.mi.arm {
+  position: relative;
+  border-color: var(--vermilion);
+  background: rgba(255, 90, 69, 0.24);
+  color: #ffffff;
+}
+
+.mi.arm::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--vermilion);
+  animation: drain 3s linear both;
+}
+
+.cmd-surrender-hint {
+  margin-left: auto;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.cmd-menu-footer {
+  height: 48px;
+}
+
+.cmd-menu-footer-txt {
+  font-size: 10px;
+  color: var(--muted-txt);
 }

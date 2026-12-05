@@ -29,6 +29,102 @@ import { normalizeRoomCode } from '../net/p2p.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from '../game/types.js';
 
+export interface TwoStepSurrenderState {
+  armed: boolean;
+  confirmed: boolean;
+  remainingMs: number;
+}
+
+export interface TwoStepSurrenderController {
+  trigger: () => boolean;
+  cancel: () => void;
+  getState: () => TwoStepSurrenderState;
+}
+
+export function createTwoStepSurrenderController({
+  durationMs = 3000,
+  tickMs = 250,
+  onConfirm,
+  onStateChange,
+}: {
+  durationMs?: number;
+  tickMs?: number;
+  onConfirm?: () => void;
+  onStateChange?: (state: TwoStepSurrenderState) => void;
+} = {}): TwoStepSurrenderController {
+  let armed = false;
+  let confirmed = false;
+  let remainingMs = 0;
+  let expiryTimer: ReturnType<typeof setTimeout> | null = null;
+  let countdownInterval: ReturnType<typeof setInterval> | null = null;
+  let deadlineMs = 0;
+
+  const clearTimers = (): void => {
+    if (expiryTimer !== null) {
+      clearTimeout(expiryTimer);
+      expiryTimer = null;
+    }
+    if (countdownInterval !== null) {
+      clearInterval(countdownInterval);
+      countdownInterval = null;
+    }
+  };
+
+  const emit = (): void => {
+    onStateChange?.({ armed, confirmed, remainingMs });
+  };
+
+  const cancel = (): void => {
+    clearTimers();
+    const changed = armed || confirmed || remainingMs !== 0;
+    armed = false;
+    confirmed = false;
+    remainingMs = 0;
+    deadlineMs = 0;
+    if (changed) emit();
+  };
+
+  const trigger = (): boolean => {
+    if (confirmed) return false;
+    if (!armed) {
+      clearTimers();
+      armed = true;
+      remainingMs = Math.max(100, durationMs);
+      deadlineMs = Date.now() + remainingMs;
+      emit();
+      const step = Math.max(50, Math.min(tickMs, remainingMs));
+      countdownInterval = setInterval(() => {
+        if (!armed) return;
+        const left = Math.max(0, deadlineMs - Date.now());
+        remainingMs = left;
+        emit();
+      }, step);
+      expiryTimer = setTimeout(() => {
+        clearTimers();
+        armed = false;
+        remainingMs = 0;
+        deadlineMs = 0;
+        emit();
+      }, remainingMs);
+      return false;
+    }
+    clearTimers();
+    armed = false;
+    confirmed = true;
+    remainingMs = 0;
+    deadlineMs = 0;
+    emit();
+    onConfirm?.();
+    return true;
+  };
+
+  return {
+    trigger,
+    cancel,
+    getState: () => ({ armed, confirmed, remainingMs }),
+  };
+}
+
 export interface DebriefRawStats {
   duration?: number;
   creditsHarvested?: number;
@@ -370,6 +466,7 @@ export interface DialogsControllerOptions {
   onToggleChatTranslation?: (enabled: boolean) => void;
   onModalClose?: () => void;
   onEndgameClose?: () => void;
+  onCommandMenuAction?: (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => void;
 }
 
 type GeneratedMapPreview = ReturnType<typeof generateMap>;
@@ -498,6 +595,7 @@ export class DialogsController {
   onUiClick: () => void;
   onSurrender: () => void;
   _surrenderResetTimer: ReturnType<typeof setTimeout> | null;
+  onCommandMenuAction: (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => void;
   onFactionPreview: (factionId: string) => void;
   onSettingsChange: (patch: DialogsSettingsState) => void;
   onTestSfx: () => void;
@@ -647,6 +745,21 @@ export class DialogsController {
   _techTooltipCleanups: Array<() => void>;
   _factionIcons: Record<string, string> | null;
   settingsDialog: HTMLDialogElement | null;
+  commandMenuDialog: HTMLDialogElement | null;
+  commandMenuKicker: HTMLElement | null;
+  commandMenuFooter: HTMLElement | null;
+  btnCmdResume: HTMLButtonElement | null;
+  btnCmdSettings: HTMLButtonElement | null;
+  btnCmdSaves: HTMLButtonElement | null;
+  btnCmdTech: HTMLButtonElement | null;
+  btnCmdManual: HTMLButtonElement | null;
+  btnCmdSkirmish: HTMLButtonElement | null;
+  btnMenuSurrender: HTMLButtonElement | null;
+  btnMenuSurrenderLabel: HTMLElement | null;
+  btnMenuSurrenderHint: HTMLElement | null;
+  _surrenderCtrl: TwoStepSurrenderController;
+  _commandMenuReturnFocus: HTMLElement | null;
+  _wasOnlineCommandMenu: boolean;
 
   setMasterVol: HTMLInputElement | null;
   valMasterVol: HTMLElement | null;
@@ -788,6 +901,7 @@ export class DialogsController {
     onToggleChatTranslation,
     onModalClose,
     onEndgameClose,
+    onCommandMenuAction,
   }: DialogsControllerOptions = {}) {
     const deployHandler = onStartSkirmish || onDeploy || (() => {});
     this.onDeploy = deployHandler;
@@ -797,6 +911,7 @@ export class DialogsController {
     this.onUiClick = onUiClick || (() => {});
     this.onSurrender = onSurrender || (() => {});
     this._surrenderResetTimer = null;
+    this.onCommandMenuAction = onCommandMenuAction || (() => {});
     this.onFactionPreview = onFactionPreview || (() => {});
     this.onSettingsChange = onSettingsChange || (() => {});
     this.onTestSfx = onTestSfx || (() => {});
@@ -949,6 +1064,32 @@ export class DialogsController {
     this._techTooltipCleanups = [];
     this._factionIcons = null;
     this.settingsDialog = document.getElementById('settings-dialog') as HTMLDialogElement | null;
+    this.commandMenuDialog = document.getElementById('command-menu-dialog') as HTMLDialogElement | null;
+    this.commandMenuKicker = document.getElementById('command-menu-kicker');
+    this.commandMenuFooter = document.getElementById('command-menu-footer');
+    this.btnCmdResume = document.getElementById('btn-cmd-resume') as HTMLButtonElement | null;
+    this.btnCmdSettings = document.getElementById('btn-cmd-settings') as HTMLButtonElement | null;
+    this.btnCmdSaves = document.getElementById('btn-cmd-saves') as HTMLButtonElement | null;
+    this.btnCmdTech = document.getElementById('btn-cmd-tech') as HTMLButtonElement | null;
+    this.btnCmdManual = document.getElementById('btn-cmd-manual') as HTMLButtonElement | null;
+    this.btnCmdSkirmish = document.getElementById('btn-cmd-skirmish') as HTMLButtonElement | null;
+    this.btnMenuSurrender = document.getElementById('btn-surrender') as HTMLButtonElement | null;
+    this.btnMenuSurrenderLabel = document.getElementById('btn-surrender-label');
+    this.btnMenuSurrenderHint = document.getElementById('btn-surrender-hint');
+    this._commandMenuReturnFocus = null;
+    this._wasOnlineCommandMenu = false;
+    this._surrenderCtrl = createTwoStepSurrenderController({
+      durationMs: 3000,
+      onConfirm: () => {
+        if (this.commandMenuDialog?.open) {
+          this.commandMenuDialog.close('surrender');
+        }
+        this.onSurrender();
+      },
+      onStateChange: (state) => {
+        this._syncCommandSurrenderUi(state);
+      },
+    });
 
     this.setMasterVol = document.getElementById('set-master-vol') as HTMLInputElement | null;
     this.valMasterVol = document.getElementById('val-master-vol');
@@ -1103,6 +1244,7 @@ export class DialogsController {
     this._bindLobbyEvents();
     this._bindTechGraphControls();
     this._bindHelpControls();
+    this._bindCommandMenuControls();
     this._installClosedByFallback();
     this._renderLobbyAll();
   }
@@ -3472,7 +3614,8 @@ export class DialogsController {
       (this.techDialog && this.techDialog.open) ||
       (this.settingsDialog && this.settingsDialog.open) ||
       (this.savesDialog && this.savesDialog.open) ||
-      (this.endgameDialog && this.endgameDialog.open)
+      (this.endgameDialog && this.endgameDialog.open) ||
+      (this.commandMenuDialog && this.commandMenuDialog.open)
     );
   }
 
@@ -3711,6 +3854,113 @@ export class DialogsController {
     this.skirmishDialog.showModal();
     this.onPauseChange(true);
     this._syncOpenLobbiesPolling();
+  }
+
+  _syncCommandSurrenderUi(state: TwoStepSurrenderState): void {
+    const btn = this.btnMenuSurrender;
+    if (btn) {
+      btn.classList.toggle('arm', state.armed);
+      btn.classList.toggle('confirming', state.armed);
+      btn.setAttribute('aria-pressed', String(state.armed));
+    }
+    if (this.btnMenuSurrenderLabel) {
+      this.btnMenuSurrenderLabel.textContent = state.confirmed
+        ? 'COMMAND SURRENDERED'
+        : state.armed
+          ? 'CONFIRM SURRENDER'
+          : 'SURRENDER MATCH';
+    }
+    if (this.btnMenuSurrenderHint) {
+      if (state.confirmed) {
+        this.btnMenuSurrenderHint.textContent = 'DEBRIEF INCOMING';
+      } else if (state.armed) {
+        const secs = Math.max(1, Math.ceil(state.remainingMs / 1000));
+        this.btnMenuSurrenderHint.textContent = `${secs}S`;
+      } else {
+        this.btnMenuSurrenderHint.textContent = '';
+      }
+    }
+  }
+
+  _bindCommandMenuControls(): void {
+    const dialog = this.commandMenuDialog;
+    if (!dialog) return;
+
+    dialog.addEventListener('close', () => {
+      const rv = dialog.returnValue;
+      dialog.returnValue = '';
+      this._surrenderCtrl.cancel();
+      this.onUiClick();
+      if (rv !== 'nav' && !this.isAnyModalOpen()) {
+        if (!this._wasOnlineCommandMenu) {
+          this.onPauseChange(this._wasPausedBeforeModal);
+        }
+        this.onModalClose();
+        const ret = this._commandMenuReturnFocus;
+        this._commandMenuReturnFocus = null;
+        if (rv !== 'surrender' && ret && ret.isConnected && typeof ret.focus === 'function') {
+          ret.focus();
+        }
+      } else if (rv !== 'nav') {
+        this._commandMenuReturnFocus = null;
+      }
+    });
+
+    this.btnCmdResume?.addEventListener('click', () => {
+      dialog.close('resume');
+    });
+
+    const navTo = (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish'): void => {
+      dialog.close('nav');
+      this.onUiClick();
+      this.onCommandMenuAction(action);
+    };
+
+    this.btnCmdSettings?.addEventListener('click', () => navTo('settings'));
+    this.btnCmdSaves?.addEventListener('click', () => navTo('saves'));
+    this.btnCmdTech?.addEventListener('click', () => navTo('tech'));
+    this.btnCmdManual?.addEventListener('click', () => navTo('manual'));
+    this.btnCmdSkirmish?.addEventListener('click', () => navTo('skirmish'));
+
+    this.btnMenuSurrender?.addEventListener('click', () => {
+      this.onUiClick();
+      this._surrenderCtrl.trigger();
+    });
+  }
+
+  openCommandMenu({
+    currentlyPaused = false,
+    isOnline = false,
+    matchTimeSec = 0,
+    subtitle = '',
+  }: {
+    currentlyPaused?: boolean;
+    isOnline?: boolean;
+    matchTimeSec?: number;
+    subtitle?: string;
+  } = {}): void {
+    if (!this.commandMenuDialog || this.commandMenuDialog.open) return;
+    this._commandMenuReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this._wasOnlineCommandMenu = Boolean(isOnline);
+    if (!isOnline) {
+      this._wasPausedBeforeModal = currentlyPaused;
+    }
+    this._surrenderCtrl.cancel();
+    this._syncCommandSurrenderUi(this._surrenderCtrl.getState());
+    if (this.commandMenuKicker) {
+      const clock = formatClock(matchTimeSec);
+      this.commandMenuKicker.textContent = isOnline ? `ONLINE MATCH LIVE · ${clock}` : `SIMULATION PAUSED · ${clock}`;
+    }
+    if (this.commandMenuFooter) {
+      this.commandMenuFooter.textContent = subtitle || 'SECTOR SKIRMISH';
+    }
+    if (this.btnMenuSurrender) {
+      this.btnMenuSurrender.hidden = !this.hasActiveMatch;
+    }
+    this.commandMenuDialog.showModal();
+    if (!isOnline) {
+      this.onPauseChange(true);
+    }
   }
 
   _bindHelpControls(): void {
@@ -4893,6 +5143,7 @@ export class DialogsController {
       this.settingsDialog,
       this.savesDialog,
       this.endgameDialog,
+      this.commandMenuDialog,
     ]) {
       if (d && d.open) d.close('');
     }
