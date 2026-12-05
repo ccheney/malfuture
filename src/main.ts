@@ -3427,13 +3427,13 @@ async function main(): Promise<void> {
     onOpenSettings: openSettingsModal,
     onActivatePower: activatePower,
     onCallDropBunker: () => {
-      if (!sim) return;
+      if (!sim || replayManager.playback || isObserving()) return;
       uiState.placement.active = false;
       uiState.mode = uiState.mode === 'dropBunker' ? 'normal' : 'dropBunker';
       audio.playClick();
     },
     onCallSkyDrop: () => {
-      if (!sim) return;
+      if (!sim || replayManager.playback || isObserving()) return;
       uiState.placement.active = false;
       uiState.mode = uiState.mode === 'skyDrop' ? 'normal' : 'skyDrop';
       audio.playClick();
