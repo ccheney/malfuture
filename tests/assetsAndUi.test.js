@@ -4504,3 +4504,124 @@ test('The invite link opens the room from the app root, even after a shared repl
   assert.match(src, /buildRoomInviteUrl\(this\.mpState\.roomCode, getAssetRoot\(\), window\.location\.href\)/);
   assert.doesNotMatch(src, /location\.pathname\}\?room=/);
 });
+
+test('Observer mode hides the player HUD by real ids and keeps the minimap and system buttons (#123)', () => {
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  const stylesDir = path.resolve('styles');
+  const cssFiles = fs
+    .readdirSync(stylesDir, { recursive: true })
+    .filter((f) => String(f).endsWith('.css'))
+    .map((f) => path.join(stylesDir, String(f)));
+  const hudSrc = ['src/ui', 'src/main.ts']
+    .flatMap((p) => {
+      const abs = path.resolve(p);
+      if (!fs.statSync(abs).isDirectory()) return [abs];
+      return fs
+        .readdirSync(abs, { recursive: true })
+        .filter((f) => String(f).endsWith('.ts'))
+        .map((f) => path.join(abs, String(f)));
+    })
+    .map((f) => fs.readFileSync(f, 'utf8'))
+    .join('\n');
+
+  // Every id a body.observer-mode rule names exists in the page or is created by HUD code.
+  const observerSelectors = [];
+  for (const file of cssFiles) {
+    const css = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of css.matchAll(/([^{}]+)\{/g)) {
+      for (const sel of m[1].split(',')) {
+        if (sel.includes('body.observer-mode')) observerSelectors.push(sel.trim());
+      }
+    }
+  }
+  assert.ok(observerSelectors.length > 10, 'observer rules are found');
+  const ids = new Set(observerSelectors.flatMap((sel) => [...sel.matchAll(/#([A-Za-z][\w-]*)/g)].map((m) => m[1])));
+  for (const id of ids) {
+    const inPage = html.includes(`id="${id}"`);
+    const inCode = new RegExp(`\\.id = ['"]${id}['"]|id="${id}"`).test(hudSrc);
+    assert.ok(inPage || inCode, `#${id} named by an observer rule exists`);
+  }
+
+  // Every top-level HUD container is classified, so a new one cannot slip into the viewer's screen.
+  const app = html.slice(html.indexOf('<div id="app">'), html.indexOf('<dialog id="skirmish-dialog"'));
+  const topIds = [...app.matchAll(/^ {4}<[a-z]+\b[^>]*\bid="([^"]+)"/gm)].map((m) => m[1]);
+  const hiddenWhole = ['hud-status-chips', 'hud-intel-column'];
+  const trimmed = ['tactical-strip', 'command-sidebar', 'bottom-left-stack', 'top-left-hud'];
+  const sharedWithViewers = [
+    'game-canvas',
+    'ui-overlay',
+    'virtual-cursor-overlay',
+    'holo-comms-panel',
+    'cataclysm-cinematic-overlay',
+    'defeat-signal-loss-overlay',
+    'music-jukebox-popover',
+    'placement-validity-tag',
+    'build-info-card',
+    'observer-hud-root',
+    'replay-briefing-overlay',
+  ];
+  assert.deepEqual(
+    [...topIds].sort(),
+    [...hiddenWhole, ...trimmed, ...sharedWithViewers].sort(),
+    'each top-level HUD container is hidden, trimmed or shared with viewers'
+  );
+
+  // The player-only parts sit in one display: none rule.
+  const observerCss = fs.readFileSync(path.resolve('styles/hud/observer.css'), 'utf8');
+  const hideRule = observerCss.match(
+    /((?:body\.observer-mode [^,{]+,\s*)+body\.observer-mode [^,{]+)\{\s*display:\s*none !important;/
+  );
+  assert.ok(hideRule, 'one rule hides the player-only parts');
+  const hidden = hideRule[1].split(',').map((s) => s.trim().replace(/^body\.observer-mode /, ''));
+  for (const sel of [
+    ...hiddenWhole.map((id) => `#${id}`),
+    '#tactical-dock',
+    '#powers-bar',
+    '#command-sidebar > .build-tabs',
+    '#btn-tech',
+    '#production-grid',
+    '#command-sidebar .sidebar-footer',
+    '#tactical-strip > :not(#hud-system-bar)',
+    '#replay-playback-bar',
+    '#btn-surrender',
+    '#inspector-actions',
+  ]) {
+    assert.ok(hidden.includes(sel), `observer mode hides ${sel}`);
+  }
+  // The squad tabs and the powers live in the hidden dock; the build rail parts live in the sidebar.
+  const dock = html.slice(html.indexOf('id="tactical-dock"'), html.indexOf('id="placement-validity-tag"'));
+  for (const id of ['hudv2-squad-tabs', 'quick-select-bar', 'powers-bar']) {
+    assert.ok(dock.includes(`id="${id}"`), `#${id} sits in the tactical dock`);
+  }
+  const sidebar = html.slice(html.indexOf('<aside id="command-sidebar"'), html.indexOf('id="observer-hud-root"'));
+  const shell = sidebar.slice(sidebar.indexOf('class="sidebar-shell'));
+  const shellChildren = [...shell.matchAll(/^ {8}<[a-z]+\b([^>]*)>/gm)].map((m) => m[1]);
+  assert.equal(shellChildren.length, 4, 'the sidebar shell holds the minimap, tech button, cards and footer');
+  for (const attrs of shellChildren) {
+    const kept = /class="minimap-frame"/.test(attrs);
+    const covered = /id="btn-tech"|id="production-grid"|class="sidebar-footer"/.test(attrs);
+    assert.ok(kept !== covered, `sidebar part ${attrs.trim()} is either the minimap or hidden`);
+  }
+  // The minimap and the system buttons stay: their containers are trimmed, never hidden whole.
+  assert.ok(sidebar.includes('id="minimap-canvas"'));
+  assert.ok(
+    html
+      .slice(html.indexOf('id="tactical-strip"'), html.indexOf('id="music-jukebox-popover"'))
+      .includes('id="hud-system-bar"')
+  );
+  for (const keep of ['#command-sidebar', '#tactical-strip', '#hud-system-bar', '#minimap-canvas', '.minimap-frame']) {
+    assert.ok(!hidden.includes(keep), `${keep} stays on screen for viewers`);
+  }
+  // The minimap sits bottom-left, clear of the replay bar that starts at x = 264.
+  const sidebarRule = observerCss.match(/body\.observer-mode #command-sidebar \{([^}]*)\}/);
+  assert.ok(sidebarRule);
+  const left = Number(sidebarRule[1].match(/left:\s*(\d+)px/)[1]);
+  const width = Number(sidebarRule[1].match(/width:\s*(\d+)px/)[1]);
+  assert.ok(left + width <= 252, 'the minimap ends left of the replay bar');
+  assert.match(observerCss, /\.obs-bottom-bar \{[^}]*left: 264px;/);
+  // On narrow screens the minimap gives way to the replay bar.
+  assert.match(
+    observerCss,
+    /@media \(max-width: 960px\) \{[\s\S]*body\.observer-mode #command-sidebar \{\s*display: none;/
+  );
+});

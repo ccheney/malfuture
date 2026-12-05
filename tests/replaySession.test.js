@@ -269,6 +269,22 @@ test('Issue #123: main.ts runs these decisions through the shared helpers', () =
     mainSrc,
     /const discardPendingSimEvents = \(\) => \{\s*if \(!sim\) return;\s*lastAudioSeq = discardSimEventQueue\(/
   );
+  // The endgame sign-off hears the real playback and viewer state, not constants.
+  assert.match(
+    mainSrc,
+    /endgameSignoffCue\(\{\s*playback: Boolean\(replayManager\.playback\),\s*observer: isObserverEndgame,\s*victory: isVictory,\s*\}\)/
+  );
+  assert.match(mainSrc, /const isObserverEndgame = localTeam < 0;/);
+  // Viewers and replays cannot open the call-down cursors.
+  for (const cb of ['onCallDropBunker', 'onCallSkyDrop']) {
+    assert.match(
+      mainSrc,
+      new RegExp(
+        `${cb}: \\(\\) => \\{\\s*if \\(!sim \\|\\| replayManager\\.playback \\|\\| isObserving\\(\\)\\) return;`
+      ),
+      `${cb} refuses playback and viewers`
+    );
+  }
   assert.ok(!mainSrc.includes('sim.setWeatherEnabled?.('), 'no direct weather toggle bypasses the lock');
   assert.ok(!mainSrc.includes("'aiTakeover', { difficulty"), 'no inline AI takeover bypasses the recorder');
   assert.ok(
