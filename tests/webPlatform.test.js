@@ -236,16 +236,16 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   assert.equal(bridge.isSupported(), true);
   assert.equal(bridge.syncMatchState({ inMatch: true, modalOpen: false }), true);
   assert.equal(bridge.isRegistered(), true);
-  assert.equal(registered.size, 20);
+  assert.equal(registered.size, 21);
   assert.deepEqual(bridge.getRegisteredToolNames(), [...WEBMCP_TOOL_NAMES]);
 
-  // Verify 10 readOnlyHint tools + 1 dev readOnlyHint tool and 9 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
+  // Verify 10 readOnlyHint tools + 1 dev readOnlyHint tool and 10 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
   for (const name of [...WEBMCP_READONLY_TOOL_NAMES, ...WEBMCP_DEV_TOOL_NAMES]) {
     assert.equal(registered.get(name).tool.annotations?.readOnlyHint, true, `${name} must have readOnlyHint: true`);
   }
   assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 10);
   assert.equal(WEBMCP_DEV_TOOL_NAMES.length, 1);
-  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 9);
+  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 10);
 
   const geoRes = JSON.parse(await registered.get('get_sector_geography').tool.execute({}));
   assert.equal(geoRes.ok, true);
@@ -426,10 +426,10 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   bridge.syncMatchState({ inMatch: true, modalOpen: true });
   assert.equal(bridge.isRegistered(), false);
   assert.equal(registered.size, 0);
-  assert.equal(abortedSignals.length, 20);
+  assert.equal(abortedSignals.length, 21);
 
   bridge.syncMatchState({ inMatch: true, modalOpen: false });
-  assert.equal(registered.size, 20);
+  assert.equal(registered.size, 21);
   bridge.setEnabled(false);
   assert.equal(registered.size, 0);
   bridge.destroy();
