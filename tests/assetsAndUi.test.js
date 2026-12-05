@@ -4687,7 +4687,7 @@ test('Issue #123 Phase 1: MinimapController ignoreFog bypasses shroud and Observ
       scrapFields: [],
       alertPings: [],
       getPopCap: () => 56,
-      getPopUsed: (t) => (t === 0 ? 12 : 8),
+      getPopUsage: (t) => ({ used: t === 0 ? 12 : 8, queued: 0, cap: 56, maxCap: 120 }),
     };
 
     // Masked by fog: enemy tank (team 1) and enemy yard (team 1) in unexplored zone are skipped
