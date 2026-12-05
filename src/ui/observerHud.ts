@@ -119,6 +119,15 @@ interface ObserverProdView {
   chipKey: string | null;
 }
 
+/**
+ * A mouse click (detail > 0) focuses a tabindex control; drop that focus so the next Space reaches the
+ * global pause hotkey instead of the control's own key handler. Keyboard activation and forwarded
+ * pointer-lock clicks (detail 0) keep focus where it is.
+ */
+function releasePointerFocus(el: HTMLElement, ev: { detail?: number }): void {
+  if ((ev.detail ?? 0) > 0) el.blur?.();
+}
+
 /** Writes text only when it changed, so steady values cost no DOM work. */
 function setText(el: { textContent: string | null }, text: string): void {
   if (el.textContent !== text) el.textContent = text;
@@ -1043,7 +1052,10 @@ export class ObserverHud {
     card.setAttribute('aria-label', `Jump camera to ${s.name}'s base`);
     card.title = `Jump camera to ${s.name}'s HQ`;
     card.style.setProperty('--team-col', s.colorHex);
-    card.addEventListener('click', () => this._focusTeam(teamId));
+    card.addEventListener('click', (ev: MouseEvent) => {
+      releasePointerFocus(card, ev);
+      this._focusTeam(teamId);
+    });
     card.addEventListener('keydown', (ev: KeyboardEvent) => {
       if (ev.target !== card) return;
       if (ev.key !== 'Enter' && ev.key !== ' ' && ev.code !== 'Space') return;
@@ -1484,8 +1496,9 @@ export class ObserverHud {
         dot.setAttribute('role', 'button');
         dot.setAttribute('tabindex', '0');
         dot.setAttribute('aria-label', `Seek to ${formatMatchTime(ev.tick / 20)}: ${ev.label}`);
-        dot.addEventListener('click', (e) => {
+        dot.addEventListener('click', (e: MouseEvent) => {
           e.stopPropagation();
+          releasePointerFocus(dot, e);
           this.cb.onSeekTick?.(ev.tick);
         });
         dot.addEventListener('keydown', (e: KeyboardEvent) => {

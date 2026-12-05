@@ -22,7 +22,7 @@ const aiVsAiOptions = (extra = {}) => ({
 
 /** Minimal DOM: parent links, attributes, classes and listeners, enough for ObserverHud. */
 function makeDom() {
-  const domRoots = { root: null };
+  const domRoots = { root: null, doc: null };
   const makeEl = (tag) => {
     const attrs = new Map();
     const classes = new Set();
@@ -90,6 +90,12 @@ function makeDom() {
         if (!listeners.has(type)) listeners.set(type, []);
         listeners.get(type).push(fn);
       },
+      focus() {
+        domRoots.doc.activeElement = el;
+      },
+      blur() {
+        if (domRoots.doc.activeElement === el) domRoots.doc.activeElement = null;
+      },
       dispatch(type, init = {}) {
         let stopped = false;
         const ev = {
@@ -106,6 +112,7 @@ function makeDom() {
         for (let cur = el; cur && !stopped; cur = cur.parentNode) {
           for (const fn of cur._listeners.get(type) || []) fn(ev);
         }
+        ev.propagationStopped = stopped;
         return ev;
       },
       _listeners: listeners,
@@ -119,10 +126,12 @@ function makeDom() {
   domRoots.root = root;
   const briefing = makeEl('div');
   const doc = {
+    activeElement: null,
     body: { classList: makeEl('body').classList },
     createElement: makeEl,
     getElementById: () => null,
   };
+  domRoots.doc = doc;
   return { root, briefing, doc };
 }
 
@@ -383,6 +392,70 @@ test('replay timeline markers are forwardable controls that seek', () => {
     markers[0].dispatch('click');
     markers[0].dispatch('keydown', { key: 'Enter', code: 'Enter' });
     assert.deepEqual(seeks, [600, 600]);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+/** Space as the browser routes it: to the focused element first, then to the window pause hotkey. */
+function pressSpace(doc, onPause) {
+  const target = doc.activeElement;
+  if (target) {
+    const ev = target.dispatch('keydown', { key: ' ', code: 'Space' });
+    if (ev.propagationStopped) return false;
+  }
+  onPause();
+  return true;
+}
+
+test('a mouse click on a card or marker drops focus, so Space still reaches the pause hotkey', () => {
+  const prevDoc = globalThis.document;
+  const { root, briefing, doc } = makeDom();
+  globalThis.document = doc;
+  try {
+    const sim = new Simulation(aiVsAiOptions({ enableAI: false }));
+    sim.step(SIM_DT);
+    const focused = [];
+    const seeks = [];
+    let pauses = 0;
+    const hud = new ObserverHud(root, briefing, {
+      onFocusTeam: (id) => focused.push(id),
+      onSeekTick: (t) => seeks.push(t),
+    });
+    hud.enter('replay', 'observer');
+    hud.update(sim, { ...playback, totalTicks: 2400, totalSec: 120 }, [{ tick: 600, type: 'battle', label: 'Clash' }]);
+    const card = root.children[0].children[1];
+    const marker = findAll(root, (n) => n.classList.contains('obs-event-marker'))[0];
+
+    for (const [el, label] of [
+      [card, 'card'],
+      [marker, 'marker'],
+    ]) {
+      // The browser focuses a tabindex element on mousedown, then fires click with detail 1.
+      el.focus();
+      el.dispatch('click', { detail: 1 });
+      assert.notEqual(doc.activeElement, el, `${label}: a mouse click leaves no focus behind`);
+      const before = pauses;
+      assert.equal(
+        pressSpace(doc, () => pauses++),
+        true,
+        `${label}: Space is not swallowed`
+      );
+      assert.equal(pauses, before + 1, `${label}: Space reaches the pause hotkey`);
+    }
+    assert.deepEqual(focused, [1], 'the Space after the card click did not jump the camera again');
+    assert.deepEqual(seeks, [600], 'the Space after the marker click did not seek again');
+
+    // Keyboard activation and forwarded pointer-lock clicks (detail 0) keep focus as before.
+    card.focus();
+    card.dispatch('click', { detail: 0 });
+    assert.equal(doc.activeElement, card, 'a forwarded locked click keeps focus');
+    assert.equal(
+      pressSpace(doc, () => pauses++),
+      false,
+      'Space on a focused card activates the card'
+    );
+    assert.deepEqual(focused, [1, 1, 1]);
   } finally {
     globalThis.document = prevDoc;
   }
