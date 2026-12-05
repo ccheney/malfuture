@@ -1158,8 +1158,9 @@ export class AIPerception {
     if (!fog) return;
 
     const hazards = this.sim.hazards;
-    const sceneRulesOn = this.sim.mutators?.sceneRules !== false;
-    const coverFields = sceneRulesOn ? this.sim.map?.coverFields || [] : [];
+    // Cover is judged only against fields this team has explored, as the player's ring is
+    this._refreshKnownCoverFields(fog, now, this.sim.mutators?.sceneRules !== false);
+    const coverFields = this.knownCoverFields;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u || u.hp <= 0 || u.garrisonedIn || !this.isEnemy(u.team)) continue;
@@ -1827,38 +1828,43 @@ export class AIPerception {
       });
     }
     this.knownChokes = Array.from(this._chokeMap.values());
+  }
 
-    // 13. Static Infantry Cover Fields (strictly FoW explored/visible gated + sceneRules toggle)
+  /**
+   * Static infantry cover fields (#112): a field becomes known once its centre is explored or
+   * visible, and every field is forgotten while scene rules are off.
+   */
+  _refreshKnownCoverFields(fog: AIFogLike | null, now: number, sceneRulesOn: boolean): void {
     if (!sceneRulesOn) {
       this._coverFieldMap.clear();
       this.knownCoverFields = [];
-    } else {
-      const coverFields = sim.map?.coverFields || [];
-      for (let i = 0; i < coverFields.length; i++) {
-        const cf = coverFields[i];
-        if (!cf || !(cf.radius > 0)) continue;
-        const isVis =
-          isWorldVis(fog, cf.x, cf.z) ||
-          Boolean(fog && typeof fog.isVisible === 'function' && fog.isVisible(cf.tx, cf.tz));
-        const isExp =
-          isWorldExp(fog, cf.x, cf.z) ||
-          Boolean(fog && typeof fog.isExplored === 'function' && fog.isExplored(cf.tx, cf.tz));
-        if (!isVis && !isExp) continue;
-        this._coverFieldMap.set(cf.id, {
-          id: cf.id,
-          siteId: cf.siteId,
-          kitId: cf.kitId,
-          tx: cf.tx,
-          tz: cf.tz,
-          x: cf.x,
-          z: cf.z,
-          radius: cf.radius,
-          damageMult: cf.damageMult,
-          lastSeen: now,
-        });
-      }
-      this.knownCoverFields = Array.from(this._coverFieldMap.values());
+      return;
     }
+    const coverFields = this.sim.map?.coverFields || [];
+    for (let i = 0; i < coverFields.length; i++) {
+      const cf = coverFields[i];
+      if (!cf || !(cf.radius > 0)) continue;
+      const isVis =
+        isWorldVis(fog, cf.x, cf.z) ||
+        Boolean(fog && typeof fog.isVisible === 'function' && fog.isVisible(cf.tx, cf.tz));
+      const isExp =
+        isWorldExp(fog, cf.x, cf.z) ||
+        Boolean(fog && typeof fog.isExplored === 'function' && fog.isExplored(cf.tx, cf.tz));
+      if (!isVis && !isExp) continue;
+      this._coverFieldMap.set(cf.id, {
+        id: cf.id,
+        siteId: cf.siteId,
+        kitId: cf.kitId,
+        tx: cf.tx,
+        tz: cf.tz,
+        x: cf.x,
+        z: cf.z,
+        radius: cf.radius,
+        damageMult: cf.damageMult,
+        lastSeen: now,
+      });
+    }
+    this.knownCoverFields = Array.from(this._coverFieldMap.values());
   }
 
   _updateUnderAttackState(
