@@ -8,6 +8,7 @@ import { DialogsController } from '../src/ui/dialogs.js';
 import { populateRichProps } from '../src/game/map/urbanProps.js';
 import {
   NetSession,
+  P2PRoom,
   generateRoomCode,
   normalizeRoomCode,
   isValidRoomCode,
@@ -21,6 +22,7 @@ import {
 } from '../src/net/netSync.js';
 import { CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
+import { placementOverlayMethods } from '../src/engine/render/placementOverlay.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation, validateSavedMatchPayload, validateSavedSnapshot } from '../src/game/simulation.js';
 import { ReplayManager, resolveMatchWinner } from '../src/game/replayManager.js';
@@ -2372,4 +2374,436 @@ test('A guest hears its yard hit once: the snapshot path keeps the ping but does
     assert.ok(ev, 'non-yard hit emits under_attack');
     assert.notEqual(ev.voiced, false, 'non-yard hit is voiced');
   }
+});
+
+test('Issue #172: jitter-buffer interpolation smoothly advances guest sim.time, unit poses & building articulated state', () => {
+  const slots = [
+    { slotIndex: 0, isHuman: true, faction: 'ironbloom', difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
+    { slotIndex: 1, isHuman: true, faction: 'chitin', difficulty: 'normal', allianceTeam: 2, colorIndex: 2 },
+  ];
+  const hostSim = new Simulation(generateMap('rustbasin'), {
+    slots,
+    localTeam: 0,
+    isNetClient: false,
+    enableAI: false,
+  });
+  const guestSim = new Simulation(generateMap('rustbasin'), {
+    slots,
+    localTeam: 1,
+    isNetClient: true,
+    enableAI: false,
+  });
+
+  // Place a turret, gate, and launchpad on host for articulated state interpolation
+  const hYard = hostSim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const placeFree = (type) => {
+    for (let r = 3; r <= 12; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const tx = hYard.tx + dx;
+          const tz = hYard.tz + dz;
+          if (hostSim.canPlaceBuilding(0, type, tx, tz)) {
+            return hostSim.placeBuilding(0, type, tx, tz, { free: true, instant: true });
+          }
+        }
+      }
+    }
+    return null;
+  };
+  assert.ok(placeFree('power') && placeFree('refinery') && placeFree('droidbay') && placeFree('radar'));
+  const turret = placeFree('turret');
+  const gate = placeFree('wallgate');
+  const pad = placeFree('launchpad');
+  assert.ok(turret && gate && pad, 'Must place turret, wallgate, and launchpad');
+
+  const unit = hostSim.units.find((u) => u.team === 0);
+  assert.ok(unit, 'Host must have a unit');
+
+  // Wire mock NetSession host <-> guest
+  let hostNet = null;
+  let guestNet = null;
+  const peers = new Map([['guest-1', { peerId: 'guest-1', callsign: 'Guest' }]]);
+  const hostRoom = {
+    localPeerId: 'host-1',
+    peers,
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send(peerId, msg) {
+      if (peerId === 'guest-1') guestNet.room.onMessage('host-1', msg);
+    },
+    broadcast(msg) {
+      guestNet.room.onMessage('host-1', msg);
+      return 1;
+    },
+    sendToHost: () => false,
+  };
+  const guestRoom = {
+    localPeerId: 'guest-1',
+    peers: new Map(),
+    getPeers: () => [{ peerId: 'host-1', callsign: 'Host' }],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost(msg) {
+      hostNet.room.onMessage('guest-1', msg);
+      return true;
+    },
+  };
+
+  hostNet = new NetSession({ room: hostRoom, callsign: 'Host' });
+  hostNet.role = 'host';
+  hostNet.inMatch = true;
+  guestNet = new NetSession({
+    room: guestRoom,
+    callsign: 'Guest',
+    onSnapshot: (snap) => guestSim.applyNetSnapshot(snap),
+  });
+  guestNet.role = 'guest';
+  guestNet.inMatch = true;
+
+  // Frame 0: initial snapshot
+  hostNet.broadcastSnapshot(hostSim, { force: true, now: 1000 });
+  assert.equal(guestNet.getSnapshotBuffer().length, 1);
+
+  // Activate smoothing via first stepNetClient call
+  guestSim.stepNetClient(0.016, guestNet.getSnapshotBuffer());
+  const startTime = guestSim.time;
+  const gTurret = guestSim.buildings.find((b) => b.id === turret.id);
+  const gGate = guestSim.buildings.find((b) => b.id === gate.id);
+  const gPad = guestSim.buildings.find((b) => b.id === pad.id);
+  const gUnit = guestSim.units.find((u) => u.id === unit.id);
+  assert.ok(gTurret && gGate && gPad && gUnit);
+
+  const unitStartX = unit.x;
+  const turretStartYaw = gTurret.turretYaw;
+
+  // Host advances 80 ms (4 ticks? 2 ticks = 0.1s), moves unit and articulates turret/gate/launchpad
+  hostSim.step(SIM_DT);
+  hostSim.step(SIM_DT);
+  unit.x = unitStartX + 4.0;
+  turret.turretYaw = 1.4;
+  gate.gateOpen = 1.0;
+  pad.catchCarriageY = 12.5;
+  pad.catchArmClose = 0.95;
+  hostNet.broadcastSnapshot(hostSim, { force: true, now: 1100 });
+
+  // Host advances another 100 ms so buffer holds [t0, t1, t2]
+  hostSim.step(SIM_DT);
+  hostSim.step(SIM_DT);
+  unit.x = unitStartX + 8.0;
+  turret.turretYaw = 2.0;
+  hostNet.broadcastSnapshot(hostSim, { force: true, now: 1200 });
+
+  assert.equal(guestNet.getSnapshotBuffer().length, 3);
+  // After snapshot arrival, guestSim.time must NOT have jumped straight to 0.20s
+  assert.ok(guestSim.time < 0.15, `guestSim.time (${guestSim.time}) must stay smooth rather than jumping to 0.20`);
+  // applyNetSnapshot must store _net* targets rather than overwriting turretYaw/gateOpen/catch* directly
+  assert.equal(gTurret.turretYaw, turretStartYaw, 'applyNetSnapshot must not snap turretYaw directly');
+  assert.equal(gGate.gateOpen, 0, 'applyNetSnapshot must not snap gateOpen directly');
+  assert.ok(Math.abs(gPad.catchCarriageY - 2.2) < 0.01, 'applyNetSnapshot must not snap catchCarriageY directly');
+
+  const times = [guestSim.time];
+  const unitXs = [gUnit.x];
+  for (let f = 0; f < 8; f++) {
+    guestSim.stepNetClient(0.016, guestNet.getSnapshotBuffer());
+    times.push(guestSim.time);
+    unitXs.push(gUnit.x);
+  }
+
+  // Verify guestSim.time advances smoothly and monotonically across intermediate frames
+  for (let i = 1; i < times.length; i++) {
+    assert.ok(
+      times[i] > times[i - 1],
+      `guestSim.time must advance smoothly frame ${i}: ${times[i - 1]} -> ${times[i]}`
+    );
+    assert.ok(times[i] - times[i - 1] < 0.03, `step must be smooth (<30ms), got ${times[i] - times[i - 1]}`);
+  }
+  // Verify unit and building articulated values interpolated smoothly toward host targets
+  assert.ok(gUnit.x > unitStartX + 0.5 && gUnit.x < unitStartX + 8.0, `unit.x interpolated (${gUnit.x})`);
+  assert.ok(gTurret.turretYaw > 0.2, `turretYaw smoothed toward target (${gTurret.turretYaw})`);
+  assert.ok(gGate.gateOpen > 0.2 && gGate.gateOpen <= 1.0, `gateOpen smoothed (${gGate.gateOpen})`);
+  assert.ok(gPad.catchCarriageY > 3.0, `catchCarriageY smoothed (${gPad.catchCarriageY})`);
+  assert.ok(gPad.catchArmClose > 0.3, `catchArmClose smoothed (${gPad.catchArmClose})`);
+  assert.ok(startTime >= 0);
+});
+
+test('Issue #173: delta pack/apply round-trip omits unchanged static/idle entities and stays idempotent', () => {
+  const slots = [
+    { slotIndex: 0, isHuman: true, faction: 'ironbloom', difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
+    { slotIndex: 1, isHuman: true, faction: 'chitin', difficulty: 'normal', allianceTeam: 2, colorIndex: 2 },
+  ];
+  const hostSim = new Simulation(generateMap('rustbasin'), {
+    slots,
+    localTeam: 0,
+    isNetClient: false,
+    enableAI: false,
+  });
+  const guestSim = new Simulation(generateMap('rustbasin'), {
+    slots,
+    localTeam: 1,
+    isNetClient: true,
+    enableAI: false,
+  });
+
+  const baseSnap = hostSim.packNetSnapshot(0);
+  baseSnap.netSeq = 1;
+  assert.equal(guestSim.applyNetSnapshot(baseSnap), true);
+
+  // Mutate one unit's position, spawn a new unit, kill another unit, and leave remaining entities idle
+  const uMove = hostSim.units.find((u) => u.team === 0);
+  const uKill = hostSim.units.find((u) => u.team === 1);
+  assert.ok(uMove && uKill);
+  const movedTargetX = uMove.x + 3.5;
+  const movedTargetZ = uMove.z - 2.0;
+  uMove.x = movedTargetX;
+  uMove.z = movedTargetZ;
+  uKill.hp = 0;
+  const spawned = hostSim.spawnUnit(0, 'scout', uMove.x + 2, uMove.z + 2, 0.5);
+  assert.ok(spawned);
+  hostSim.tick += 1;
+  hostSim.time += SIM_DT;
+
+  const fullSnap = hostSim.packNetSnapshot(0);
+  const deltaSnap = hostSim.packNetSnapshot(0, baseSnap);
+
+  assert.equal(deltaSnap.delta, true, 'Delta pack must mark delta: true');
+  assert.equal(deltaSnap.baseNetSeq, 1, 'Delta must reference baseline netSeq');
+  assert.ok(
+    deltaSnap.buildings.length === 0,
+    `Unchanged idle buildings must be omitted from delta (got ${deltaSnap.buildings.length})`
+  );
+  assert.ok(
+    deltaSnap.scrapFields.length === 0,
+    `Unchanged scrapFields must be omitted from delta (got ${deltaSnap.scrapFields.length})`
+  );
+  assert.ok(
+    deltaSnap.salvageNodes.length === 0,
+    `Unchanged salvageNodes must be omitted from delta (got ${deltaSnap.salvageNodes.length})`
+  );
+  assert.deepEqual(deltaSnap.removedUnits, [uKill.id], 'Removed unit ID must be listed in removedUnits');
+
+  // Moved unit entry must be a sparse column patch omitting static fields (type, team, maxHp)
+  const moveEntry = deltaSnap.units.find((r) => r[0] === uMove.id);
+  assert.ok(moveEntry && Array.isArray(moveEntry[1]), 'Changed existing unit must be encoded as sparse patch');
+  const patchCols = new Set();
+  for (let i = 0; i < moveEntry[1].length; i += 2) patchCols.add(moveEntry[1][i]);
+  assert.equal(patchCols.has(1), false, 'Static field type (col 1) must be omitted');
+  assert.equal(patchCols.has(2), false, 'Static field team (col 2) must be omitted');
+  assert.equal(patchCols.has(8), false, 'Static field maxHp (col 8) must be omitted');
+  assert.equal(patchCols.has(3), true, 'Changed x (col 3) must be present');
+  assert.equal(patchCols.has(5), true, 'Changed z (col 5) must be present');
+
+  // Newly created unit must be encoded as a full row
+  const spawnedEntry = deltaSnap.units.find((r) => r[0] === spawned.id);
+  assert.ok(spawnedEntry && !Array.isArray(spawnedEntry[1]) && spawnedEntry[1] === 'scout');
+
+  // Delta payload must be significantly smaller than full keyframe
+  const deltaBytes = JSON.stringify(deltaSnap).length;
+  const fullBytes = JSON.stringify(fullSnap).length;
+  assert.ok(deltaBytes < fullBytes * 0.6, `Delta (${deltaBytes}B) must be much smaller than full (${fullBytes}B)`);
+
+  // Apply delta to guest and verify round-trip + idempotency
+  assert.equal(guestSim.applyNetSnapshot(deltaSnap), true);
+  assert.equal(guestSim.units.length, hostSim.units.filter((u) => u.hp > 0).length);
+  assert.equal(
+    guestSim.units.some((u) => u.id === uKill.id),
+    false,
+    'Killed unit must be removed on guest'
+  );
+  assert.ok(
+    guestSim.units.some((u) => u.id === spawned.id),
+    'Spawned unit must exist on guest'
+  );
+  const guestMoved = guestSim.units.find((u) => u.id === uMove.id);
+  assert.ok(Math.abs(guestMoved._netX - movedTargetX) < 0.05);
+  assert.ok(Math.abs(guestMoved._netZ - movedTargetZ) < 0.05);
+
+  // Idempotency: applying the exact same delta frame again must not duplicate or corrupt state
+  const buildingCountBefore = guestSim.buildings.length;
+  const unitCountBefore = guestSim.units.length;
+  assert.equal(guestSim.applyNetSnapshot(deltaSnap), true);
+  assert.equal(guestSim.buildings.length, buildingCountBefore);
+  assert.equal(guestSim.units.length, unitCountBefore);
+  assert.ok(Math.abs(guestMoved._netX - movedTargetX) < 0.05);
+});
+
+test('Issue #173: single JSON.stringify per broadcast, chunking over 16KB, baseline acks & full-keyframe fallback', () => {
+  const hostSim = new Simulation(generateMap('rustbasin'), { localTeam: 0, isNetClient: false, enableAI: false });
+
+  // 1. Test P2PRoom single serialization + chunking via NetSession.broadcastSnapshot
+  const p2pHost = new P2PRoom();
+  p2pHost.role = 'host';
+  p2pHost.localPeerId = 'host-p2p';
+
+  const sentByPeer = { g1: [], g2: [] };
+  const mkDc = (bucket) => ({
+    readyState: 'open',
+    send(str) {
+      bucket.push(str);
+    },
+    close() {},
+  });
+  p2pHost._peers.set('g1', {
+    peerId: 'g1',
+    callsign: 'G1',
+    role: 'guest',
+    open: true,
+    dc: mkDc(sentByPeer.g1),
+    pc: null,
+  });
+  p2pHost._peers.set('g2', {
+    peerId: 'g2',
+    callsign: 'G2',
+    role: 'guest',
+    open: true,
+    dc: mkDc(sentByPeer.g2),
+    pc: null,
+  });
+
+  const hostNet = new NetSession({ room: p2pHost, callsign: 'Host' });
+  hostNet.role = 'host';
+  hostNet.inMatch = true;
+
+  const origStringify = JSON.stringify;
+  let stringifyCalls = 0;
+  JSON.stringify = (...args) => {
+    stringifyCalls++;
+    return origStringify(...args);
+  };
+  try {
+    const ok = hostNet.broadcastSnapshot(hostSim, { force: true, now: 1000 });
+    assert.equal(ok, true);
+    assert.equal(stringifyCalls, 1, 'broadcastSnapshot across 2 peers must call JSON.stringify exactly once');
+    assert.equal(sentByPeer.g1.length, sentByPeer.g2.length);
+    assert.ok(hostNet.stats.lastSnapshotBytes > 0);
+  } finally {
+    JSON.stringify = origStringify;
+  }
+
+  // Test chunking over CHUNK_THRESHOLD_CHARS with pre-serialized frame
+  sentByPeer.g1.length = 0;
+  sentByPeer.g2.length = 0;
+  const bigFrame = JSON.stringify({ __p2p: 'app', payload: { t: 'test', pad: 'x'.repeat(20000) } });
+  const chunkedSent = p2pHost.broadcastSerialized(bigFrame);
+  assert.equal(chunkedSent, 2);
+  assert.ok(sentByPeer.g1.length >= 2, 'Large pre-serialized frame must chunk across DataChannel');
+  assert.equal(JSON.parse(sentByPeer.g1[0]).__p2p, 'chunk');
+
+  // 2. Test baseline acks & automatic full-keyframe fallback on missed baseline and reconnect
+  const wireToGuest = { g1: [], g2: [] };
+  const guestSessions = {};
+  const mockPeers = new Map([
+    ['g1', { peerId: 'g1', callsign: 'G1' }],
+    ['g2', { peerId: 'g2', callsign: 'G2' }],
+  ]);
+  let hostAckSession = null;
+  const mockHostRoom = {
+    localPeerId: 'host-1',
+    peers: mockPeers,
+    getPeers: () => [...mockPeers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 5,
+    close() {},
+    send() {},
+    broadcast(msg) {
+      for (const pid of mockPeers.keys()) {
+        wireToGuest[pid].push(msg.snap);
+        guestSessions[pid].room.onMessage('host-1', msg);
+      }
+      return mockPeers.size;
+    },
+    sendToHost: () => false,
+  };
+  hostAckSession = new NetSession({ room: mockHostRoom, callsign: 'Host' });
+  hostAckSession.role = 'host';
+  hostAckSession.inMatch = true;
+
+  for (const pid of ['g1', 'g2']) {
+    const gRoom = {
+      localPeerId: pid,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'host-1', callsign: 'Host' }],
+      getStatus: () => ({ state: 'connected' }),
+      getRttMs: () => 5,
+      close() {},
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        hostAckSession.room.onMessage(pid, msg);
+        return true;
+      },
+    };
+    const gs = new NetSession({ room: gRoom, callsign: pid });
+    gs.role = 'guest';
+    gs.inMatch = true;
+    guestSessions[pid] = gs;
+  }
+
+  // Snap 1: first snapshot -> full keyframe (both guests ack netSeq 1)
+  hostAckSession.broadcastSnapshot(hostSim, { force: true, now: 1000 });
+  assert.ok(!wireToGuest.g1[0].delta, 'First snapshot must be a full keyframe');
+
+  // Snap 2: both guests acked 1 -> delta frame
+  hostSim.step(SIM_DT);
+  hostAckSession.broadcastSnapshot(hostSim, { force: true, now: 1100 });
+  assert.equal(wireToGuest.g1[1].delta, true, 'Acked baseline must produce delta frame');
+  assert.equal(wireToGuest.g1[1].baseNetSeq, 1);
+
+  // Missed/mismatched baseline: clear g1's stored baselines and send a delta referencing netSeq 2
+  guestSessions.g1._guestFullSnapshots.clear();
+  hostSim.step(SIM_DT);
+  hostAckSession.broadcastSnapshot(hostSim, { force: true, now: 1200 });
+  assert.equal(wireToGuest.g1[2].delta, true);
+  // g1 rejected the orphaned delta and sent needKeyframe -> Snap 4 falls back to full keyframe!
+  hostSim.step(SIM_DT);
+  hostAckSession.broadcastSnapshot(hostSim, { force: true, now: 1300 });
+  assert.ok(!wireToGuest.g1[3].delta, 'Missing baseline must trigger full-keyframe fallback');
+
+  // Reconnect fallback: g2 rejoins -> next broadcast falls back to full keyframe
+  hostSim.step(SIM_DT);
+  mockHostRoom.onPeerJoined({ peerId: 'g2', callsign: 'G2' });
+  hostAckSession.broadcastSnapshot(hostSim, { force: true, now: 1400 });
+  assert.ok(!wireToGuest.g2[4].delta, 'Guest reconnect must trigger full-keyframe fallback');
+});
+
+test('Issue #172: pending placement ghost rendering clears on host confirmation or 2s timeout', () => {
+  const quads = [];
+  const fakeCtx = {
+    sampleTerrainHeight: () => 0,
+    _pushFxQuadRaw(...args) {
+      quads.push(args);
+    },
+    _pushFxQuad() {},
+    _pushGroundLine() {},
+  };
+
+  const nowMs = Date.now();
+  const uiState = {
+    placement: null,
+    pendingPlacements: [
+      { type: 'power', tx: 10, tz: 12, createdAtMs: nowMs - 200 },
+      { type: 'power', tx: 20, tz: 22, createdAtMs: nowMs - 2500 }, // expired (> 2s)
+    ],
+  };
+  const sim = {
+    isNetClient: true,
+    localTeam: 0,
+    buildings: [],
+  };
+
+  placementOverlayMethods._pushPlacementOverlay.call(fakeCtx, sim, uiState, 1.0);
+  // 3x2 power building = 6 tiles rendered; expired entry pruned
+  assert.equal(uiState.pendingPlacements.length, 1);
+  assert.equal(quads.length, 6, 'Active pending placement ghost must render 6 tiles via _pushFxQuadRaw');
+
+  // Host snapshot confirms building at (10, 12) -> ghost cleared and no longer drawn
+  quads.length = 0;
+  sim.buildings.push({ type: 'power', tx: 10, tz: 12, team: 0, hp: 400 });
+  placementOverlayMethods._pushPlacementOverlay.call(fakeCtx, sim, uiState, 1.1);
+  assert.equal(uiState.pendingPlacements.length, 0, 'Confirmed building must clear pending placement ghost');
+  assert.equal(quads.length, 0);
 });

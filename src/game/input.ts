@@ -1911,6 +1911,29 @@ export class InputController {
     p.lineAlloy = totalAlloy;
   }
 
+  _recordPendingPlacementGhost(type: string | null | undefined, tx: number, tz: number): void {
+    const sim = this.getSim() as (InputSimLike & { isNetClient?: boolean }) | null | undefined;
+    if (!sim?.isNetClient || !type || !Number.isFinite(tx) || !Number.isFinite(tz)) return;
+    if (this._getLocalTeam(sim) < 0) return;
+    const nowMs = Date.now();
+    const ui = this.uiState as InputUiStateLike & {
+      pendingPlacements?: Array<{ type: string; tx: number; tz: number; createdAtMs: number }>;
+    };
+    if (!Array.isArray(ui.pendingPlacements)) {
+      ui.pendingPlacements = [];
+    }
+    for (let i = ui.pendingPlacements.length - 1; i >= 0; i--) {
+      const g = ui.pendingPlacements[i];
+      if (!g || nowMs - g.createdAtMs >= 2000 || (g.tx === tx && g.tz === tz)) {
+        ui.pendingPlacements.splice(i, 1);
+      }
+    }
+    ui.pendingPlacements.push({ type, tx, tz, createdAtMs: nowMs });
+    if (ui.pendingPlacements.length > 64) {
+      ui.pendingPlacements.splice(0, ui.pendingPlacements.length - 64);
+    }
+  }
+
   _commitWallDragLine(): boolean {
     if (this.readOnly) return false;
     const sim = this.getSim();
@@ -1926,6 +1949,7 @@ export class InputController {
       if (!tile.valid) continue;
       let ok = false;
       if (this._dispatch('placeBuilding', { type: p.type, tx: tile.tx, tz: tile.tz })) {
+        this._recordPendingPlacementGhost(p.type, tile.tx, tile.tz);
         ok = true;
       } else if (typeof sim.placeBuilding === 'function') {
         ok = sim.placeBuilding(playerTeam, p.type as string, tile.tx, tile.tz) !== null;
@@ -1983,6 +2007,7 @@ export class InputController {
     this._updatePlacementPreview();
     if (p.valid) {
       if (this._dispatch('placeBuilding', { type: p.type, tx: p.tx, tz: p.tz })) {
+        this._recordPendingPlacementGhost(p.type, p.tx, p.tz);
         this._playAudioOrClick('playBuildComplete');
         p.active = false;
         p.type = null;

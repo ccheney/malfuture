@@ -21,6 +21,52 @@ import type {
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
 import { restoreWaypoints } from './commands.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
+import { getSimNetInterpState, type NetBuildingInterpFields, type NetDeltaSnapshot } from './netCommands.js';
+
+interface OptimisticQueueEntry {
+  id?: string;
+  type: string;
+  progress: number;
+  buildTime: number;
+  _optCreatedAt?: number;
+  _optBaseCount?: number;
+  _optCost?: number;
+  _optAlloy?: number;
+}
+
+function mergeIncomingQueue(
+  prevQueue: OptimisticQueueEntry[] | undefined,
+  incomingRaw: Array<{ id?: string; type: string; progress: number; buildTime: number }>,
+  completedResearch?: Set<string>
+): Array<{ id?: string; type: string; progress: number; buildTime: number }> {
+  const incoming = incomingRaw.map((q) => ({ ...q }));
+  if (!Array.isArray(prevQueue) || prevQueue.length === 0) return incoming;
+  let hasOptimistic = false;
+  for (let i = 0; i < prevQueue.length; i++) {
+    if (prevQueue[i]?._optCreatedAt !== undefined) {
+      hasOptimistic = true;
+      break;
+    }
+  }
+  if (!hasOptimistic) return incoming;
+  const nowMs = Date.now();
+  const incomingCounts = new Map<string, number>();
+  for (let i = 0; i < incoming.length; i++) {
+    const key = incoming[i].type || incoming[i].id || '';
+    incomingCounts.set(key, (incomingCounts.get(key) || 0) + 1);
+  }
+  for (let i = 0; i < prevQueue.length; i++) {
+    const opt = prevQueue[i];
+    if (opt._optCreatedAt === undefined) continue;
+    if (nowMs - opt._optCreatedAt >= 1500) continue;
+    if (completedResearch && completedResearch.has(opt.id || opt.type)) continue;
+    const key = opt.type || opt.id || '';
+    if ((incomingCounts.get(key) || 0) <= (opt._optBaseCount ?? 0)) {
+      incoming.push({ ...opt });
+    }
+  }
+  return incoming;
+}
 
 export const netSnapshotApplyMethods = {
   applyNetSnapshot(this: Simulation, snap: NetSnapshot): boolean {
@@ -30,7 +76,22 @@ export const netSnapshotApplyMethods = {
     const expectedMapgen = this.map?.mapgenVersion ?? MAPGEN_VERSION;
     if (snap.mapgenVersion !== expectedMapgen) return false;
 
-    if (Number.isFinite(snap.time)) this.time = snap.time;
+    const deltaSnap = snap as NetDeltaSnapshot;
+    const isDelta = Boolean(deltaSnap.delta);
+
+    if (Number.isFinite(snap.time)) {
+      const interp = getSimNetInterpState(this);
+      interp.targetTime = snap.time;
+      interp.hasTargetTime = true;
+      if (
+        !interp.smoothingActive ||
+        snap.gameOver ||
+        Math.abs(snap.time - this.time) > 0.5 ||
+        (this.time === 0 && snap.time > 0)
+      ) {
+        this.time = snap.time;
+      }
+    }
     if (Number.isFinite(snap.tick)) this.tick = snap.tick;
     if (snap.winner !== undefined) this.winner = snap.winner;
     if (snap.gameOver !== undefined) this.gameOver = Boolean(snap.gameOver);
@@ -39,21 +100,26 @@ export const netSnapshotApplyMethods = {
     const lt = this.localTeam ?? 0;
     if (Array.isArray(snap.teams)) {
       for (let i = 0; i < snap.teams.length; i++) {
-        const st = snap.teams[i];
+        const st = snap.teams[i] as Partial<NetSnapshot['teams'][number]> | null | undefined;
         const ts = this.teams[i];
         if (!ts || !st) continue;
         const prevLow = Boolean(ts.lowPower);
-        ts.credits = st.credits ?? ts.credits;
-        ts.alloy = st.alloy ?? ts.alloy;
-        ts.alloyIncome = st.alloyIncome ?? ts.alloyIncome;
-        ts.alloyDrain = st.alloyDrain ?? 0;
-        ts.vtxRelayIncome = st.vtxRelayIncome ?? 0;
-        ts.storageCap = st.storageCap ?? ts.storageCap;
-        ts.alloyStorageCap = st.alloyStorageCap ?? ts.alloyStorageCap ?? BASE_ALLOY_STORAGE;
-        ts.powerProduced = st.powerProduced ?? ts.powerProduced;
-        ts.powerConsumed = st.powerConsumed ?? ts.powerConsumed;
-        ts.lowPower = Boolean(st.lowPower);
-        ts.powerFactor = ts.lowPower ? 0.5 : 1.0;
+        if (st.credits !== undefined) ts.credits = st.credits;
+        if (st.alloy !== undefined) ts.alloy = st.alloy;
+        if (st.alloyIncome !== undefined) ts.alloyIncome = st.alloyIncome;
+        if (st.alloyDrain !== undefined) ts.alloyDrain = st.alloyDrain;
+        else if (!isDelta) ts.alloyDrain = 0;
+        if (st.vtxRelayIncome !== undefined) ts.vtxRelayIncome = st.vtxRelayIncome;
+        else if (!isDelta) ts.vtxRelayIncome = 0;
+        if (st.storageCap !== undefined) ts.storageCap = st.storageCap;
+        if (st.alloyStorageCap !== undefined) ts.alloyStorageCap = st.alloyStorageCap;
+        else if (!ts.alloyStorageCap) ts.alloyStorageCap = BASE_ALLOY_STORAGE;
+        if (st.powerProduced !== undefined) ts.powerProduced = st.powerProduced;
+        if (st.powerConsumed !== undefined) ts.powerConsumed = st.powerConsumed;
+        if (st.lowPower !== undefined) {
+          ts.lowPower = Boolean(st.lowPower);
+          ts.powerFactor = ts.lowPower ? 0.5 : 1.0;
+        }
         if (i === lt && this._simInitialized) {
           if (ts.lowPower && (!prevLow || this.time - (this._announceCooldowns.low_power ?? -999) >= 32.0)) {
             this._announceCooldowns.low_power = this.time;
@@ -78,26 +144,46 @@ export const netSnapshotApplyMethods = {
             });
           }
         }
-        ts.readyBuilding = st.readyBuilding || null;
-        ts.defeated = Boolean(st.defeated);
-        ts.surrendered = Boolean(st.surrendered);
-        ts.isHuman = st.isHuman !== undefined ? Boolean(st.isHuman) : ts.isHuman;
-        ts.isAI = !ts.isHuman;
+        if (st.readyBuilding !== undefined) ts.readyBuilding = st.readyBuilding || null;
+        if (st.defeated !== undefined) ts.defeated = Boolean(st.defeated);
+        if (st.surrendered !== undefined) ts.surrendered = Boolean(st.surrendered);
+        if (st.isHuman !== undefined) {
+          ts.isHuman = Boolean(st.isHuman);
+          ts.isAI = !ts.isHuman;
+        }
         if (Array.isArray(st.research)) {
           ts.research = new Set(st.research);
         }
         if (st.queues) {
           ts.queues = {
-            building: (st.queues.building || []).map((q) => ({ ...q })),
-            droid: (st.queues.droid || []).map((q) => ({ ...q })),
-            vehicle: (st.queues.vehicle || []).map((q) => ({ ...q })),
-            research: (st.queues.research || []).map((q) => ({ ...q })),
+            building:
+              st.queues.building !== undefined
+                ? mergeIncomingQueue(ts.queues?.building as OptimisticQueueEntry[], st.queues.building)
+                : ts.queues.building,
+            droid:
+              st.queues.droid !== undefined
+                ? mergeIncomingQueue(ts.queues?.droid as OptimisticQueueEntry[], st.queues.droid)
+                : ts.queues.droid,
+            vehicle:
+              st.queues.vehicle !== undefined
+                ? mergeIncomingQueue(ts.queues?.vehicle as OptimisticQueueEntry[], st.queues.vehicle)
+                : ts.queues.vehicle,
+            research:
+              st.queues.research !== undefined
+                ? mergeIncomingQueue(ts.queues?.research as OptimisticQueueEntry[], st.queues.research, ts.research)
+                : ts.queues.research,
           };
         }
         if (st.powerCooldowns) {
-          ts.powerCooldowns.recon_sweep = st.powerCooldowns.recon_sweep || 0;
-          ts.powerCooldowns.emp_shockwave = st.powerCooldowns.emp_shockwave || 0;
-          ts.powerCooldowns.catalyst_strike = st.powerCooldowns.catalyst_strike || 0;
+          if (st.powerCooldowns.recon_sweep !== undefined) {
+            ts.powerCooldowns.recon_sweep = st.powerCooldowns.recon_sweep || 0;
+          }
+          if (st.powerCooldowns.emp_shockwave !== undefined) {
+            ts.powerCooldowns.emp_shockwave = st.powerCooldowns.emp_shockwave || 0;
+          }
+          if (st.powerCooldowns.catalyst_strike !== undefined) {
+            ts.powerCooldowns.catalyst_strike = st.powerCooldowns.catalyst_strike || 0;
+          }
         }
         if (st.stats && this.stats[i]) {
           Object.assign(this.stats[i], st.stats);
@@ -116,6 +202,86 @@ export const netSnapshotApplyMethods = {
       for (let i = 0; i < snap.units.length; i++) {
         const row = snap.units[i];
         const id = row[0] as number;
+        if (isDelta && Array.isArray(row[1])) {
+          const u = existingById.get(id);
+          if (!u) continue;
+          const patch = row[1] as unknown[];
+          for (let p = 0; p + 1 < patch.length; p += 2) {
+            const col = patch[p] as number;
+            const val = patch[p + 1];
+            switch (col) {
+              case 2:
+                u.team = val as number;
+                break;
+              case 3:
+                u._netX = val as number;
+                break;
+              case 4:
+                u._netY = val as number;
+                break;
+              case 5:
+                u._netZ = val as number;
+                break;
+              case 6:
+                u._netYaw = val as number;
+                break;
+              case 7: {
+                const nextHp = val as number;
+                if (nextHp < u.hp) {
+                  u.hitFlash = 1.0;
+                  if (u.team === lt && this._simInitialized) {
+                    this.pushAlertPing('unit_attack', u.x, u.z, 'UNIT UNDER ATTACK', 'unit_under_attack');
+                  }
+                }
+                u.hp = nextHp;
+                break;
+              }
+              case 8:
+                u.maxHp = val as number;
+                break;
+              case 9:
+                u.state = val as string;
+                break;
+              case 10:
+                u.cargo = (val as number) || 0;
+                break;
+              case 11:
+                u.kills = (val as number) || 0;
+                break;
+              case 12:
+                u._netTurretYaw = val as number;
+                break;
+              case 13:
+                u.vetRank = (val as number) || 0;
+                break;
+              case 14:
+                u.empTimer = (val as number) || 0;
+                break;
+              case 15:
+                if (val !== undefined) u.droneReserve = val as number;
+                break;
+              case 16:
+                if (val !== undefined) u.droneMax = val as number;
+                break;
+              case 17:
+                u.selfRepairActive = Boolean(val);
+                break;
+              case 18:
+                u.waypoints = restoreWaypoints(val);
+                break;
+              case 19:
+                if (val !== undefined) u.selfRepairDrones = val as number;
+                break;
+              case 20:
+                if (val !== undefined) u.selfRepairDronesMax = val as number;
+                break;
+              default:
+                break;
+            }
+          }
+          continue;
+        }
+
         const type = row[1] as string;
         const team = row[2] as number;
         const x = row[3] as number;
@@ -194,13 +360,25 @@ export const netSnapshotApplyMethods = {
             u._netZ = z;
             u._netYaw = yaw;
             u._netTurretYaw = turretYaw;
+            existingById.set(id, u);
           }
         }
       }
 
-      for (let i = this.units.length - 1; i >= 0; i--) {
-        if (!seenUnitIds.has(this.units[i].id)) {
-          this.units.splice(i, 1);
+      if (isDelta) {
+        if (Array.isArray(deltaSnap.removedUnits) && deltaSnap.removedUnits.length > 0) {
+          const removedSet = new Set(deltaSnap.removedUnits);
+          for (let i = this.units.length - 1; i >= 0; i--) {
+            if (removedSet.has(this.units[i].id)) {
+              this.units.splice(i, 1);
+            }
+          }
+        }
+      } else {
+        for (let i = this.units.length - 1; i >= 0; i--) {
+          if (!seenUnitIds.has(this.units[i].id)) {
+            this.units.splice(i, 1);
+          }
         }
       }
     }
@@ -218,6 +396,169 @@ export const netSnapshotApplyMethods = {
       for (let i = 0; i < snap.buildings.length; i++) {
         const row = snap.buildings[i];
         const id = row[0] as number;
+        if (isDelta && Array.isArray(row[1])) {
+          const existing = existingBld.get(id) as (SimBuildingState & NetBuildingInterpFields) | undefined;
+          if (!existing) continue;
+          const patch = row[1] as unknown[];
+          const wasConstructing = (existing.buildProgress ?? 1.0) < 1.0;
+          let nextBuildProg = existing.buildProgress ?? 1.0;
+          for (let p = 0; p + 1 < patch.length; p += 2) {
+            const col = patch[p] as number;
+            const val = patch[p + 1];
+            switch (col) {
+              case 2: {
+                const nextTeam = val as number;
+                if (existing.team !== nextTeam) {
+                  if (existing.team === this.localTeam || nextTeam === this.localTeam) {
+                    localInfluenceChanged = true;
+                  }
+                  existing.team = nextTeam;
+                  buildingsChanged = true;
+                }
+                break;
+              }
+              case 5: {
+                const nextHp = val as number;
+                if (nextHp < existing.hp) {
+                  existing.hitFlash = 1.0;
+                  if (existing.team === lt && this._simInitialized) {
+                    this.pushAlertPing(
+                      'attack',
+                      existing.x,
+                      existing.z,
+                      'BASE UNDER ATTACK',
+                      'under_attack',
+                      undefined,
+                      {
+                        voiced: existing.type !== 'yard',
+                      }
+                    );
+                  }
+                }
+                existing.hp = nextHp;
+                break;
+              }
+              case 6:
+                existing.maxHp = val as number;
+                break;
+              case 7:
+                nextBuildProg = (val as number | undefined) ?? 1.0;
+                existing.constructing = nextBuildProg < 1.0;
+                existing.buildAnim = nextBuildProg;
+                existing.buildProgress = nextBuildProg;
+                break;
+              case 8:
+                existing._netTurretYaw = (val as number | undefined) ?? 0;
+                break;
+              case 11:
+                existing.poweredOff = Boolean(val);
+                break;
+              case 12:
+                existing.repairing = Boolean(val);
+                break;
+              case 13:
+                if (val !== undefined) existing.droneReserve = val as number;
+                break;
+              case 14:
+                if (val !== undefined) existing.droneMax = val as number;
+                break;
+              case 15:
+                existing.wallTier = (val as number) || 1;
+                break;
+              case 16:
+                existing.wallMask = (val as number) || 0;
+                break;
+              case 17:
+                existing._netGateOpen = (val as number) || 0;
+                break;
+              case 18:
+                existing.selfRepairActive = Boolean(val);
+                break;
+              case 19:
+                existing.packing = Boolean(val);
+                existing.packDuration = 3.0;
+                break;
+              case 20:
+                existing.packProgress = (val as number) || 0;
+                existing.packDuration = 3.0;
+                break;
+              case 21: {
+                const rx = val as number | null | undefined;
+                if (typeof rx === 'number' && Number.isFinite(rx)) {
+                  existing.rallyPoint = { x: rx, z: existing.rallyPoint?.z ?? existing.z };
+                } else {
+                  existing.rallyPoint = null;
+                }
+                break;
+              }
+              case 22: {
+                const rz = val as number | null | undefined;
+                if (typeof rz === 'number' && Number.isFinite(rz)) {
+                  existing.rallyPoint = { x: existing.rallyPoint?.x ?? existing.x, z: rz };
+                } else {
+                  existing.rallyPoint = null;
+                }
+                break;
+              }
+              case 23:
+                existing.yardTier = (val as number) || 1;
+                break;
+              case 24:
+                existing.upgradingTier = (val as number) || 0;
+                break;
+              case 25:
+                existing.upgradeProgress = (val as number) || 0;
+                break;
+              case 26:
+                if (val) existing.rocketStage = val as string;
+                break;
+              case 27:
+                existing.rocketProgress = (val as number | undefined) || 0;
+                break;
+              case 28:
+                if (existing.type === 'launchpad') existing.flightCount = (val as number | undefined) || 0;
+                break;
+              case 29:
+                if (existing.type === 'launchpad' && typeof val === 'number' && Number.isFinite(val)) {
+                  existing._netCatchCarriageY = val;
+                }
+                break;
+              case 30:
+                if (existing.type === 'launchpad' && typeof val === 'number' && Number.isFinite(val)) {
+                  existing._netCatchArmClose = val;
+                }
+                break;
+              case 31:
+                if (existing.type === 'launchpad') {
+                  existing.missionPhase = ((val as string | undefined) || '') as SimBuildingState['missionPhase'];
+                }
+                break;
+              default:
+                break;
+            }
+          }
+          if (wasConstructing && nextBuildProg >= 1.0 && existing.team === this.localTeam) {
+            localInfluenceChanged = true;
+            if (this._simInitialized) {
+              this._emitAudioEvent({
+                kind: 'build_complete',
+                faction: this._getTeamFactionId(existing.team),
+                wx: existing.x,
+                wz: existing.z,
+              });
+              this._emitAudioEvent({
+                kind: 'announce',
+                cue: 'construction_complete',
+                faction: this._getTeamFactionId(existing.team),
+                wx: existing.x,
+                wz: existing.z,
+                label: 'CONSTRUCTION COMPLETE',
+              });
+            }
+          }
+          continue;
+        }
+
         const type = row[1] as string;
         const team = row[2] as number;
         const tx = row[3] as number;
@@ -249,7 +590,7 @@ export const netSnapshotApplyMethods = {
         const missionPhase = (row[31] as string | undefined) || '';
 
         seenBldIds.add(id);
-        const existing = existingBld.get(id);
+        const existing = existingBld.get(id) as (SimBuildingState & NetBuildingInterpFields) | undefined;
         if (existing) {
           if (hp < existing.hp) {
             existing.hitFlash = 1.0;
@@ -272,7 +613,7 @@ export const netSnapshotApplyMethods = {
           existing.constructing = buildProgress < 1.0;
           existing.buildAnim = buildProgress;
           existing.buildProgress = buildProgress;
-          existing.turretYaw = turretYaw;
+          existing._netTurretYaw = turretYaw;
           existing.poweredOff = poweredOff;
           existing.repairing = repairing;
           existing.selfRepairActive = selfRepairActive;
@@ -290,7 +631,7 @@ export const netSnapshotApplyMethods = {
           }
           existing.wallTier = wallTier;
           existing.wallMask = wallMask;
-          existing.gateOpen = gateOpen;
+          existing._netGateOpen = gateOpen;
           existing.yardTier = yardTier;
           existing.upgradingTier = upgradingTier;
           existing.upgradeProgress = upgradeProgress;
@@ -299,10 +640,10 @@ export const netSnapshotApplyMethods = {
           if (row.length > 28 && existing.type === 'launchpad') {
             existing.flightCount = flightCount;
             if (typeof catchCarriageY === 'number' && Number.isFinite(catchCarriageY)) {
-              existing.catchCarriageY = catchCarriageY;
+              existing._netCatchCarriageY = catchCarriageY;
             }
             if (typeof catchArmClose === 'number' && Number.isFinite(catchArmClose)) {
-              existing.catchArmClose = catchArmClose;
+              existing._netCatchArmClose = catchArmClose;
             }
             existing.missionPhase = missionPhase as SimBuildingState['missionPhase'];
           }
@@ -335,7 +676,7 @@ export const netSnapshotApplyMethods = {
           const wy = this.map.getHeightAtWorld(wx, wz);
           const ts = this.teams[team];
           const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
-          this.buildings.push({
+          const created: SimBuildingState & NetBuildingInterpFields = {
             id,
             kind: 'building',
             type,
@@ -354,6 +695,7 @@ export const netSnapshotApplyMethods = {
             requiresPower: !!def.requiresPower,
             poweredOff,
             turretYaw,
+            _netTurretYaw: turretYaw,
             cooldown: 0,
             recoil: 0,
             charge: 0,
@@ -367,6 +709,7 @@ export const netSnapshotApplyMethods = {
             wallTier,
             wallMask,
             gateOpen,
+            _netGateOpen: gateOpen,
             yardTier,
             upgradingTier,
             upgradeProgress,
@@ -374,7 +717,9 @@ export const netSnapshotApplyMethods = {
             rocketProgress,
             flightCount: type === 'launchpad' ? flightCount : undefined,
             catchCarriageY: type === 'launchpad' ? (catchCarriageY ?? 2.2) : undefined,
+            _netCatchCarriageY: type === 'launchpad' ? (catchCarriageY ?? 2.2) : undefined,
             catchArmClose: type === 'launchpad' ? (catchArmClose ?? 0.25) : undefined,
+            _netCatchArmClose: type === 'launchpad' ? (catchArmClose ?? 0.25) : undefined,
             missionPhase: type === 'launchpad' ? (missionPhase as SimBuildingState['missionPhase']) : undefined,
             allianceTeam: this._getAlliance(team),
             droneMax: droneMax ?? (def.droneMax || 0),
@@ -395,17 +740,32 @@ export const netSnapshotApplyMethods = {
               Number.isFinite(rallyZ)
                 ? { x: rallyX, z: rallyZ }
                 : null,
-          });
+          };
+          this.buildings.push(created);
+          existingBld.set(id, created);
           buildingsChanged = true;
           if (team === this.localTeam && buildProgress >= 1.0) localInfluenceChanged = true;
         }
       }
 
-      for (let i = this.buildings.length - 1; i >= 0; i--) {
-        if (!seenBldIds.has(this.buildings[i].id)) {
-          if (this.buildings[i].team === this.localTeam) localInfluenceChanged = true;
-          this.buildings.splice(i, 1);
-          buildingsChanged = true;
+      if (isDelta) {
+        if (Array.isArray(deltaSnap.removedBuildings) && deltaSnap.removedBuildings.length > 0) {
+          const removedSet = new Set(deltaSnap.removedBuildings);
+          for (let i = this.buildings.length - 1; i >= 0; i--) {
+            if (removedSet.has(this.buildings[i].id)) {
+              if (this.buildings[i].team === this.localTeam) localInfluenceChanged = true;
+              this.buildings.splice(i, 1);
+              buildingsChanged = true;
+            }
+          }
+        }
+      } else {
+        for (let i = this.buildings.length - 1; i >= 0; i--) {
+          if (!seenBldIds.has(this.buildings[i].id)) {
+            if (this.buildings[i].team === this.localTeam) localInfluenceChanged = true;
+            this.buildings.splice(i, 1);
+            buildingsChanged = true;
+          }
         }
       }
     }
@@ -425,6 +785,27 @@ export const netSnapshotApplyMethods = {
       for (let i = 0; i < snap.activeSwarms.length; i++) {
         const row = snap.activeSwarms[i];
         const id = row[0] as number;
+        if (isDelta && Array.isArray(row[1])) {
+          const existing = existingSwarms.get(id);
+          if (!existing) continue;
+          const patch = row[1] as unknown[];
+          for (let p = 0; p + 1 < patch.length; p += 2) {
+            const col = patch[p] as number;
+            const val = patch[p + 1];
+            if (col === 1) existing.team = val as number;
+            else if (col === 2) existing.faction = (val as string) || 'ironbloom';
+            else if (col === 3) existing._netX = val as number;
+            else if (col === 4) existing._netY = val as number;
+            else if (col === 5) existing._netZ = val as number;
+            else if (col === 6) existing.targetX = val as number;
+            else if (col === 7) existing.targetZ = val as number;
+            else if (col === 8) existing.count = val as number;
+            else if (col === 9) existing.maxCount = val as number;
+            else if (col === 10) existing.phase = (val as string) || 'outbound';
+            else if (col === 11) existing.launcherId = (val as number | null | undefined) ?? null;
+          }
+          continue;
+        }
         const team = row[1] as number;
         const faction = (row[2] as string) || 'ironbloom';
         const x = row[3] as number;
@@ -450,9 +831,9 @@ export const netSnapshotApplyMethods = {
           existing._netX = x;
           existing._netY = y;
           existing._netZ = z;
-          nextSwarms.push(existing);
+          if (!isDelta) nextSwarms.push(existing);
         } else {
-          nextSwarms.push({
+          const created: SimActiveSwarm = {
             id,
             team,
             faction,
@@ -473,10 +854,20 @@ export const netSnapshotApplyMethods = {
             _netX: x,
             _netY: y,
             _netZ: z,
-          });
+          };
+          existingSwarms.set(id, created);
+          if (isDelta) this.activeSwarms.push(created);
+          else nextSwarms.push(created);
         }
       }
-      this.activeSwarms = nextSwarms;
+      if (isDelta) {
+        if (Array.isArray(deltaSnap.removedSwarms) && deltaSnap.removedSwarms.length > 0) {
+          const rem = new Set(deltaSnap.removedSwarms);
+          this.activeSwarms = this.activeSwarms.filter((s) => !rem.has(s.id));
+        }
+      } else {
+        this.activeSwarms = nextSwarms;
+      }
     }
 
     // 3c. Reconcile active repair drones by ID
@@ -489,6 +880,29 @@ export const netSnapshotApplyMethods = {
       for (let i = 0; i < snap.repairDrones.length; i++) {
         const row = snap.repairDrones[i];
         const id = row[0] as number;
+        if (isDelta && Array.isArray(row[1])) {
+          const existing = existingDrones.get(id);
+          if (!existing) continue;
+          const patch = row[1] as unknown[];
+          for (let p = 0; p + 1 < patch.length; p += 2) {
+            const col = patch[p] as number;
+            const val = patch[p + 1];
+            if (col === 1) existing.team = val as number;
+            else if (col === 2) existing.depotId = val as number;
+            else if (col === 3) existing._netX = val as number;
+            else if (col === 4) existing._netY = val as number;
+            else if (col === 5) existing._netZ = val as number;
+            else if (col === 6) existing._netYaw = (val as number | undefined) ?? 0;
+            else if (col === 7) existing.hp = val as number;
+            else if (col === 8) existing.maxHp = val as number;
+            else if (col === 9) existing.phase = (val as string) || 'outbound';
+            else if (col === 10) existing.beamActive = Boolean(val);
+            else if (col === 11) existing.beamX = (val as number | undefined) ?? existing.x;
+            else if (col === 12) existing.beamY = (val as number | undefined) ?? existing.y;
+            else if (col === 13) existing.beamZ = (val as number | undefined) ?? existing.z;
+          }
+          continue;
+        }
         const team = row[1] as number;
         const depotId = row[2] as number;
         const x = row[3] as number;
@@ -517,9 +931,9 @@ export const netSnapshotApplyMethods = {
           existing._netY = y;
           existing._netZ = z;
           existing._netYaw = yaw;
-          nextDrones.push(existing);
+          if (!isDelta) nextDrones.push(existing);
         } else {
-          nextDrones.push({
+          const created: SimRepairDrone = {
             id,
             kind: 'repair_drone',
             team,
@@ -545,10 +959,20 @@ export const netSnapshotApplyMethods = {
             _netY: y,
             _netZ: z,
             _netYaw: yaw,
-          });
+          };
+          existingDrones.set(id, created);
+          if (isDelta) this.repairDrones.push(created);
+          else nextDrones.push(created);
         }
       }
-      this.repairDrones = nextDrones;
+      if (isDelta) {
+        if (Array.isArray(deltaSnap.removedRepairDrones) && deltaSnap.removedRepairDrones.length > 0) {
+          const rem = new Set(deltaSnap.removedRepairDrones);
+          this.repairDrones = this.repairDrones.filter((d) => !rem.has(d.id));
+        }
+      } else {
+        this.repairDrones = nextDrones;
+      }
     }
 
     // 3d. Reconcile active unit self-repair micro-drones by ID
@@ -561,6 +985,32 @@ export const netSnapshotApplyMethods = {
       for (let i = 0; i < snap.unitRepairDrones.length; i++) {
         const row = snap.unitRepairDrones[i];
         const id = row[0] as number;
+        if (isDelta && Array.isArray(row[1])) {
+          const existing = existingMicro.get(id);
+          if (!existing) continue;
+          const patch = row[1] as unknown[];
+          for (let p = 0; p + 1 < patch.length; p += 2) {
+            const col = patch[p] as number;
+            const val = patch[p + 1];
+            if (col === 1) existing.team = val as number;
+            else if (col === 2) existing.ownerUnitId = val as number;
+            else if (col === 3) existing.slotIndex = (val as number | undefined) ?? 0;
+            else if (col === 4) existing.slotCount = (val as number | undefined) ?? 1;
+            else if (col === 5) existing._netX = val as number;
+            else if (col === 6) existing._netY = val as number;
+            else if (col === 7) existing._netZ = val as number;
+            else if (col === 8) existing._netYaw = (val as number | undefined) ?? 0;
+            else if (col === 9) existing.hp = val as number;
+            else if (col === 10) existing.maxHp = val as number;
+            else if (col === 11) existing.phase = ((val as string) || 'darting') as SimUnitRepairDrone['phase'];
+            else if (col === 12) existing.beamActive = Boolean(val);
+            else if (col === 13) existing.beamX = (val as number | undefined) ?? existing.x;
+            else if (col === 14) existing.beamY = (val as number | undefined) ?? existing.y;
+            else if (col === 15) existing.beamZ = (val as number | undefined) ?? existing.z;
+            else if (col === 16) existing.orbitSeed = (val as number | undefined) ?? 0;
+          }
+          continue;
+        }
         const team = row[1] as number;
         const ownerUnitId = row[2] as number;
         const slotIndex = (row[3] as number | undefined) ?? 0;
@@ -595,9 +1045,9 @@ export const netSnapshotApplyMethods = {
           existing._netY = y;
           existing._netZ = z;
           existing._netYaw = yaw;
-          nextMicro.push(existing);
+          if (!isDelta) nextMicro.push(existing);
         } else {
-          nextMicro.push({
+          const created: SimUnitRepairDrone = {
             id,
             kind: 'unit_repair_drone',
             team,
@@ -634,18 +1084,49 @@ export const netSnapshotApplyMethods = {
             _netY: y,
             _netZ: z,
             _netYaw: yaw,
-          });
+          };
+          existingMicro.set(id, created);
+          if (isDelta) this.unitRepairDrones.push(created);
+          else nextMicro.push(created);
         }
       }
-      this.unitRepairDrones = nextMicro;
+      if (isDelta) {
+        if (Array.isArray(deltaSnap.removedUnitRepairDrones) && deltaSnap.removedUnitRepairDrones.length > 0) {
+          const rem = new Set(deltaSnap.removedUnitRepairDrones);
+          this.unitRepairDrones = this.unitRepairDrones.filter((d) => !rem.has(d.id));
+        }
+      } else {
+        this.unitRepairDrones = nextMicro;
+      }
     }
 
     // 4. Sync Salvage Relays, Orbital Satellite & Recon Zones
     if (Array.isArray(snap.salvageNodes)) {
       for (let i = 0; i < snap.salvageNodes.length; i++) {
         const row = snap.salvageNodes[i];
-        const sn = this.salvageNodes.find((n) => n.id === row[0]) || this.salvageNodes[i];
+        const sn = this.salvageNodes.find((n) => n.id === row[0]) || (!isDelta ? this.salvageNodes[i] : undefined);
         if (!sn) continue;
+        if (isDelta && Array.isArray(row[1])) {
+          const patch = row[1] as unknown[];
+          for (let p = 0; p + 1 < patch.length; p += 2) {
+            const col = patch[p] as number;
+            const val = patch[p + 1];
+            if (col === 1) {
+              const nextOwner = val as number;
+              if (sn.owner !== nextOwner) {
+                if (sn.owner === this.localTeam || nextOwner === this.localTeam) {
+                  localInfluenceChanged = true;
+                }
+                sn.owner = nextOwner;
+              }
+            } else if (col === 2) {
+              sn.captureTeam = val as number;
+            } else if (col === 3) {
+              sn.captureProgress = val as number;
+            }
+          }
+          continue;
+        }
         const nextOwner = row[1] as number;
         if (sn.owner !== nextOwner) {
           if (sn.owner === this.localTeam || nextOwner === this.localTeam) {
@@ -658,27 +1139,78 @@ export const netSnapshotApplyMethods = {
       }
     }
     if (Array.isArray(snap.scrapFields)) {
-      const nextScrap: SimScrapField[] = [];
-      let maxScrapId = this._nextScrapFieldId || 1;
-      for (let i = 0; i < snap.scrapFields.length; i++) {
-        const row = snap.scrapFields[i];
-        const sf: SimScrapField = {
-          id: row[0] as number,
-          tx: row[1] as number,
-          tz: row[2] as number,
-          x: row[3] as number,
-          y: row[4] as number,
-          z: row[5] as number,
-          amount: row[6] as number,
-          maxAmount: row[7] as number,
-          isStarter: Boolean(row[8]),
-          isWreckagePile: Boolean(row[9]),
-        };
-        nextScrap.push(sf);
-        if ((sf.id || 0) >= maxScrapId) maxScrapId = sf.id + 1;
+      if (isDelta) {
+        const existingScrap = new Map<number, SimScrapField>();
+        let maxScrapId = this._nextScrapFieldId || 1;
+        for (let i = 0; i < this.scrapFields.length; i++) {
+          existingScrap.set(this.scrapFields[i].id, this.scrapFields[i]);
+        }
+        for (let i = 0; i < snap.scrapFields.length; i++) {
+          const row = snap.scrapFields[i];
+          const id = row[0] as number;
+          if (Array.isArray(row[1])) {
+            const sf = existingScrap.get(id);
+            if (!sf) continue;
+            const patch = row[1] as unknown[];
+            for (let p = 0; p + 1 < patch.length; p += 2) {
+              const col = patch[p] as number;
+              const val = patch[p + 1];
+              if (col === 6) sf.amount = val as number;
+              else if (col === 7) sf.maxAmount = val as number;
+              else if (col === 8) sf.isStarter = Boolean(val);
+              else if (col === 9) sf.isWreckagePile = Boolean(val);
+            }
+          } else {
+            const existingSf = existingScrap.get(id);
+            const sf: SimScrapField = {
+              id,
+              tx: row[1] as number,
+              tz: row[2] as number,
+              x: row[3] as number,
+              y: row[4] as number,
+              z: row[5] as number,
+              amount: row[6] as number,
+              maxAmount: row[7] as number,
+              isStarter: Boolean(row[8]),
+              isWreckagePile: Boolean(row[9]),
+            };
+            if (existingSf) {
+              Object.assign(existingSf, sf);
+            } else {
+              this.scrapFields.push(sf);
+              existingScrap.set(id, sf);
+            }
+            if ((sf.id || 0) >= maxScrapId) maxScrapId = sf.id + 1;
+          }
+        }
+        if (Array.isArray(deltaSnap.removedScrapFields) && deltaSnap.removedScrapFields.length > 0) {
+          const rem = new Set(deltaSnap.removedScrapFields);
+          this.scrapFields = this.scrapFields.filter((sf) => !rem.has(sf.id));
+        }
+        this._nextScrapFieldId = maxScrapId;
+      } else {
+        const nextScrap: SimScrapField[] = [];
+        let maxScrapId = this._nextScrapFieldId || 1;
+        for (let i = 0; i < snap.scrapFields.length; i++) {
+          const row = snap.scrapFields[i];
+          const sf: SimScrapField = {
+            id: row[0] as number,
+            tx: row[1] as number,
+            tz: row[2] as number,
+            x: row[3] as number,
+            y: row[4] as number,
+            z: row[5] as number,
+            amount: row[6] as number,
+            maxAmount: row[7] as number,
+            isStarter: Boolean(row[8]),
+            isWreckagePile: Boolean(row[9]),
+          };
+          nextScrap.push(sf);
+          if ((sf.id || 0) >= maxScrapId) maxScrapId = sf.id + 1;
+        }
+        this.scrapFields = nextScrap;
+        this._nextScrapFieldId = maxScrapId;
       }
-      this.scrapFields = nextScrap;
-      this._nextScrapFieldId = maxScrapId;
     }
 
     if (localInfluenceChanged) {

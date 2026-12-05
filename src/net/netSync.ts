@@ -34,6 +34,13 @@ import {
 import { resolveMapSeed } from '../game/map/constants.js';
 import { MATCH_INTRO_DURATION_SEC } from '../engine/introTimeline.js';
 import { versionMismatchError, versionRefusalMessage } from '../game/versionRefusal.js';
+import {
+  reconstructFullNetSnapshot,
+  type BufferedNetSnapshot,
+  type NetDeltaSnapshot,
+} from '../game/sim/netCommands.js';
+
+export type { BufferedNetSnapshot, NetDeltaSnapshot };
 
 export {
   P2PRoom,
@@ -422,6 +429,7 @@ export interface NetRoomLike {
   completeManualAnswerToken?: (answerToken: string) => Promise<unknown>;
   send: (peerId: string, msg: Record<string, unknown>) => unknown;
   broadcast: (msg: Record<string, unknown>, excludePeerId?: string | null) => number | void;
+  broadcastSerialized?: (serializedFrame: string, excludePeerId?: string | null) => number;
   sendToHost: (msg: Record<string, unknown>) => boolean;
   getPeers: () => NetRoomPeer[];
   getRttMs: (peerId?: string | null) => number | null;
@@ -612,6 +620,11 @@ export class NetSession {
   _snapshotSeq: number;
   _lastAppliedNetSeq: number;
   _cmdSeq: number;
+  _hostSnapshotHistory: Map<number, NetSnapshot>;
+  _peerAckedNetSeq: Map<string, number>;
+  _peerNeedsKeyframe: Set<string>;
+  _guestFullSnapshots: Map<number, NetSnapshot>;
+  _snapshotBuffer: BufferedNetSnapshot[];
   _introExpectedPeers: Set<string>;
   _introReadyPeers: Set<string>;
   _introStartAnnounced: boolean;
@@ -686,6 +699,11 @@ export class NetSession {
     this._snapshotSeq = 0;
     this._lastAppliedNetSeq = 0;
     this._cmdSeq = 0;
+    this._hostSnapshotHistory = new Map();
+    this._peerAckedNetSeq = new Map();
+    this._peerNeedsKeyframe = new Set();
+    this._guestFullSnapshots = new Map();
+    this._snapshotBuffer = [];
     this._introExpectedPeers = new Set();
     this._introReadyPeers = new Set();
     this._introStartAnnounced = false;
@@ -735,6 +753,32 @@ export class NetSession {
 
   getLobbyState(): LobbyState | null {
     return this.lobbyState ? cloneJson(this.lobbyState) : null;
+  }
+
+  getSnapshotBuffer(): readonly BufferedNetSnapshot[] {
+    return this._snapshotBuffer;
+  }
+
+  _resetSnapshotSyncState(): void {
+    this._hostSnapshotHistory.clear();
+    this._peerAckedNetSeq.clear();
+    this._peerNeedsKeyframe.clear();
+    this._guestFullSnapshots.clear();
+    this._snapshotBuffer.length = 0;
+  }
+
+  _pushSnapshotToBuffer(snap: NetSnapshot, arrivalMs = Date.now()): void {
+    const entry: BufferedNetSnapshot = {
+      snap,
+      arrivalMs,
+      simTime: Number.isFinite(snap.time) ? snap.time : 0,
+      serverTime: typeof snap.serverTime === 'number' && Number.isFinite(snap.serverTime) ? snap.serverTime : arrivalMs,
+      netSeq: typeof snap.netSeq === 'number' && Number.isFinite(snap.netSeq) ? snap.netSeq : 0,
+    };
+    this._snapshotBuffer.push(entry);
+    if (this._snapshotBuffer.length > 12) {
+      this._snapshotBuffer.shift();
+    }
   }
 
   getRttMs(peerId: string | null = null): number | null {
@@ -946,6 +990,7 @@ export class NetSession {
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
     this._lastAppliedNetSeq = 0;
+    this._resetSnapshotSyncState();
     this.room.setMaxPeers?.(MAX_GUEST_PEERS);
     this.stats = {
       snapshotsSent: 0,
@@ -1491,6 +1536,7 @@ export class NetSession {
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
+    this._resetSnapshotSyncState();
     this._beginHostIntroSync(activeSlots);
 
     const wirePayload = {
@@ -1725,7 +1771,7 @@ export class NetSession {
 
   /**
    * Host packs and broadcasts a compact delta/state snapshot (~12 Hz / every 80 ms)
-   * using `sim.packNetSnapshot(this._lastEventSeq)`.
+   * using `sim.packNetSnapshot(this._lastEventSeq, baseline)`.
    */
   broadcastSnapshot(
     sim: SimulationLike | null | undefined,
@@ -1746,7 +1792,36 @@ export class NetSession {
       return false;
     }
 
-    const snap = sim.packNetSnapshot(this._lastEventSeq);
+    // Resolve shared acknowledged baseline across all connected guests; fall back to full
+    // keyframe on first snapshot, reconnect, or missed/mismatched baseline.
+    let baseline: NetSnapshot | null = null;
+    if (connectedPeers.length > 0 && this._snapshotSeq > 0) {
+      let minAcked = Infinity;
+      let allReady = true;
+      for (let i = 0; i < connectedPeers.length; i++) {
+        const pid = connectedPeers[i].peerId;
+        if (!pid || this._peerNeedsKeyframe.has(pid)) {
+          allReady = false;
+          break;
+        }
+        const acked = this._peerAckedNetSeq.get(pid) || 0;
+        if (acked <= 0) {
+          allReady = false;
+          break;
+        }
+        if (acked < minAcked) minAcked = acked;
+      }
+      if (allReady && Number.isFinite(minAcked)) {
+        const candidate = this._hostSnapshotHistory.get(minAcked) || null;
+        const expectedMapgen = sim.map?.mapgenVersion ?? this.mapgenVersion;
+        if (candidate && candidate.mapgenVersion === expectedMapgen) {
+          baseline = candidate;
+        }
+      }
+    }
+
+    const packFn = sim.packNetSnapshot as (lastEventSeq?: number, baseline?: NetSnapshot | null) => NetSnapshot | null;
+    const snap = packFn.call(sim, this._lastEventSeq, baseline);
     if (!snap) return false;
 
     const nextSeq = snap.eventSeq ?? snap.lastEventSeq ?? snap.audioEventSeq;
@@ -1754,22 +1829,53 @@ export class NetSession {
       this._lastEventSeq = nextSeq;
     }
 
+    const netSeq = ++this._snapshotSeq;
     const packetSnap: NetSnapshot = {
       ...snap,
-      netSeq: ++this._snapshotSeq,
+      netSeq,
       serverTime: now,
     };
 
-    const sent = this.room.broadcast({ t: 'snap', snap: packetSnap });
+    const isDelta = Boolean((packetSnap as NetDeltaSnapshot).delta);
+    const fullHistorySnap = isDelta && baseline ? reconstructFullNetSnapshot(baseline, packetSnap) : packetSnap;
+    this._hostSnapshotHistory.set(netSeq, fullHistorySnap);
+    if (this._hostSnapshotHistory.size > 24) {
+      const oldestKey = this._hostSnapshotHistory.keys().next().value;
+      if (oldestKey !== undefined) this._hostSnapshotHistory.delete(oldestKey);
+    }
+    if (!isDelta) {
+      for (let i = 0; i < connectedPeers.length; i++) {
+        if (connectedPeers[i].peerId) {
+          this._peerNeedsKeyframe.delete(connectedPeers[i].peerId);
+        }
+      }
+    }
+
+    const wireMsg = { t: 'snap', snap: packetSnap };
+    let serializedFrame = '';
+    try {
+      serializedFrame = JSON.stringify({ __p2p: 'app', payload: wireMsg });
+    } catch {
+      serializedFrame = '';
+    }
+
+    const sent =
+      serializedFrame && typeof this.room.broadcastSerialized === 'function'
+        ? this.room.broadcastSerialized(serializedFrame)
+        : this.room.broadcast(wireMsg);
     const sentCount = Number(sent);
     if (sentCount > 0 || force) {
       this._lastSnapshotSentAt = now;
       this.stats.snapshotsSent++;
       this.stats.lastSnapshotAt = now;
-      try {
-        this.stats.lastSnapshotBytes = JSON.stringify(packetSnap).length;
-      } catch {
-        this.stats.lastSnapshotBytes = 0;
+      if (serializedFrame) {
+        this.stats.lastSnapshotBytes = serializedFrame.length;
+      } else {
+        try {
+          this.stats.lastSnapshotBytes = JSON.stringify(packetSnap).length;
+        } catch {
+          this.stats.lastSnapshotBytes = 0;
+        }
       }
     }
     return sentCount > 0;
@@ -1780,8 +1886,11 @@ export class NetSession {
   // =========================================================================
 
   _bindRoomEvents(): void {
-    this.room.onPeerJoined = (_peer: NetRoomPeer) => {
-      if (this.role === 'guest') {
+    this.room.onPeerJoined = (peer: NetRoomPeer) => {
+      if (this.role === 'host' && peer?.peerId) {
+        this._peerAckedNetSeq.delete(peer.peerId);
+        this._peerNeedsKeyframe.add(peer.peerId);
+      } else if (this.role === 'guest') {
         // Immediately introduce ourselves to Host with map generator version
         this.room.sendToHost({
           t: 'hello',
@@ -1941,11 +2050,27 @@ export class NetSession {
       case 'intro_ready':
         this._handleGuestIntroReady(peerId);
         break;
+      case 'snap_ack':
+        this._handleGuestSnapAck(peerId, msg);
+        break;
       case 'request_replay':
         this._handleReplayRequest(peerId);
         break;
       default:
         break;
+    }
+  }
+
+  _handleGuestSnapAck(peerId: string, msg: Record<string, unknown>): void {
+    if (this.role !== 'host' || !peerId) return;
+    if (msg.needKeyframe) {
+      this._peerNeedsKeyframe.add(peerId);
+      return;
+    }
+    const ackSeq = typeof msg.netSeq === 'number' && Number.isFinite(msg.netSeq) ? Math.floor(msg.netSeq) : 0;
+    if (ackSeq > 0) {
+      const prev = this._peerAckedNetSeq.get(peerId) || 0;
+      if (ackSeq > prev) this._peerAckedNetSeq.set(peerId, ackSeq);
     }
   }
 
@@ -2102,6 +2227,8 @@ export class NetSession {
   }
 
   _handleGuestDisconnected(peerId: string, _reason?: string): void {
+    this._peerAckedNetSeq.delete(peerId);
+    this._peerNeedsKeyframe.delete(peerId);
     const slotIndex = this._peerToSlot.get(peerId);
     this._peerToSlot.delete(peerId);
     if (slotIndex == null || !this.lobbyState) return;
@@ -2191,6 +2318,7 @@ export class NetSession {
         this.inMatch = true;
         this._resetReplayDelivery();
         this._lastAppliedNetSeq = 0;
+        this._resetSnapshotSyncState();
         this._resetIntroSync();
         this._beginGuestIntroSync();
 
@@ -2317,17 +2445,44 @@ export class NetSession {
           this._refuseHostVersion(snap.mapgenVersion);
           return;
         }
-        if (typeof snap.netSeq === 'number' && snap.netSeq <= this._lastAppliedNetSeq) {
+        const netSeq = typeof snap.netSeq === 'number' && Number.isFinite(snap.netSeq) ? snap.netSeq : null;
+        if (netSeq !== null && netSeq <= this._lastAppliedNetSeq) {
           return; // Ignore stale out-of-order snapshot
         }
-        if (typeof snap.netSeq === 'number') {
-          this._lastAppliedNetSeq = snap.netSeq;
+
+        let resolvedSnap: NetSnapshot = snap;
+        const deltaSnap = snap as NetDeltaSnapshot;
+        if (deltaSnap.delta) {
+          const baseSeq = typeof deltaSnap.baseNetSeq === 'number' ? deltaSnap.baseNetSeq : -1;
+          const baseSnap = baseSeq > 0 ? this._guestFullSnapshots.get(baseSeq) : undefined;
+          if (!baseSnap || baseSnap.mapgenVersion !== snap.mapgenVersion) {
+            this.room.sendToHost({
+              t: 'snap_ack',
+              netSeq: this._lastAppliedNetSeq,
+              needKeyframe: true,
+            });
+            return;
+          }
+          resolvedSnap = reconstructFullNetSnapshot(baseSnap, deltaSnap);
         }
+
+        if (netSeq !== null) {
+          this._lastAppliedNetSeq = netSeq;
+          this._guestFullSnapshots.set(netSeq, resolvedSnap);
+          if (this._guestFullSnapshots.size > 24) {
+            const oldestKey = this._guestFullSnapshots.keys().next().value;
+            if (oldestKey !== undefined) this._guestFullSnapshots.delete(oldestKey);
+          }
+          this.room.sendToHost({ t: 'snap_ack', netSeq });
+        }
+
+        const nowMs = Date.now();
         this.stats.snapshotsReceived++;
-        this.stats.lastSnapshotAt = Date.now();
+        this.stats.lastSnapshotAt = nowMs;
+        this._pushSnapshotToBuffer(resolvedSnap, nowMs);
         // The host broadcasts only once its simulation runs, so a snapshot means the start already happened
-        if (!this._introStartAnnounced) this._releaseGuestIntroHold('host_snapshot', snap.tick);
-        this.onSnapshot(snap);
+        if (!this._introStartAnnounced) this._releaseGuestIntroHold('host_snapshot', resolvedSnap.tick);
+        this.onSnapshot(resolvedSnap);
         break;
       }
 

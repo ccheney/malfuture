@@ -3267,6 +3267,39 @@ async function main(): Promise<void> {
       inputRef?.refreshPlacement?.();
       audio.playClick();
     } else if (kind === 'research') {
+      if (netSession.isGuest() && !isObserving() && !sim.isCinematicLocked?.()) {
+        const can = typeof sim.canQueueResearch === 'function' ? sim.canQueueResearch(localTeam, type) : true;
+        dispatchCommand('research', { type });
+        const rDef = (RESEARCH as Record<string, ResearchDef | undefined>)[type];
+        if (can) {
+          const rq = team.queues?.research;
+          if (Array.isArray(rq) && !rq.some((item) => item.id === type || item.type === type)) {
+            const effRes = rDef
+              ? getEffectiveItemCost(sim as unknown as HudSimLike, localTeam, 'research', rDef)
+              : { vtx: 0, alloy: 0 };
+            rq.push(
+              Object.assign(
+                {
+                  id: type,
+                  type,
+                  progress: 0,
+                  buildTime: rDef?.buildTime ?? 10,
+                },
+                {
+                  _optCreatedAt: Date.now(),
+                  _optBaseCount: 0,
+                  _optCost: effRes.vtx,
+                  _optAlloy: effRes.alloy,
+                }
+              )
+            );
+          }
+          audio.playBuildStart();
+        } else if (rDef && !team.research?.has?.(type) && sim.hasPrereqs(localTeam, rDef.prereq)) {
+          pushFundsToast('research', rDef, team.faction);
+        }
+        return;
+      }
       if (dispatchCommand('research', { type })) {
         audio.playBuildStart();
         return;
@@ -3290,10 +3323,84 @@ async function main(): Promise<void> {
       const cat = def?.category || 'droid';
       const batch = event?.shiftKey ? 5 : 1;
       if (netSession.isGuest()) {
+        const qKey = cat as 'droid' | 'vehicle';
+        const q = team.queues?.[qKey];
+        let existingNonOptCount = 0;
+        let pendingVtx = 0;
+        let pendingAlloy = 0;
+        const nowMs = Date.now();
+        for (const qName of ['building', 'droid', 'vehicle', 'research'] as const) {
+          const list = team.queues?.[qName];
+          if (!Array.isArray(list)) continue;
+          for (let qi = 0; qi < list.length; qi++) {
+            const item = list[qi] as {
+              type?: string;
+              _optCreatedAt?: number;
+              _optCost?: number;
+              _optAlloy?: number;
+            };
+            if (item._optCreatedAt !== undefined && nowMs - item._optCreatedAt < 1500) {
+              pendingVtx += item._optCost ?? 0;
+              pendingAlloy += item._optAlloy ?? 0;
+            } else if (qName === qKey && item.type === type) {
+              existingNonOptCount++;
+            }
+          }
+        }
+        const effCost = def
+          ? getEffectiveItemCost(sim as unknown as HudSimLike, localTeam, 'unit', def)
+          : { vtx: 0, alloy: 0 };
+        let remCredits = (team.credits ?? 0) - pendingVtx;
+        let remAlloy = (team.alloy ?? 0) - pendingAlloy;
+        const popCost = def?.popCost ?? 1;
+        const pop = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(localTeam) : null;
+        let remPop = pop ? pop.cap - (pop.used + pop.queued) : 999;
+        const canPrereqs = def ? sim.hasPrereqs(localTeam, def.prereq) : false;
+        let queued = 0;
         for (let i = 0; i < batch; i++) {
           dispatchCommand('trainUnit', { type, category: cat });
+          if (
+            !isObserving() &&
+            !sim.isCinematicLocked?.() &&
+            def &&
+            canPrereqs &&
+            Array.isArray(q) &&
+            remCredits >= effCost.vtx &&
+            remAlloy >= effCost.alloy &&
+            remPop >= popCost
+          ) {
+            remCredits -= effCost.vtx;
+            remAlloy -= effCost.alloy;
+            remPop -= popCost;
+            q.push(
+              Object.assign(
+                {
+                  type,
+                  progress: 0,
+                  buildTime: def.buildTime || 6,
+                },
+                {
+                  _optCreatedAt: nowMs,
+                  _optBaseCount: existingNonOptCount + queued,
+                  _optCost: effCost.vtx,
+                  _optAlloy: effCost.alloy,
+                }
+              )
+            );
+            queued++;
+          }
         }
-        audio.playBuildStart();
+        if (queued > 0) {
+          audio.playBuildStart();
+        } else if (def && canPrereqs) {
+          if (pop && remPop < popCost) {
+            hud.showToast?.('Population cap reached', 2200);
+          } else {
+            pushFundsToast('unit', def, team.faction);
+          }
+        } else {
+          audio.playBuildStart();
+        }
         return;
       }
       let queued = 0;
@@ -6177,7 +6284,7 @@ async function main(): Promise<void> {
       } else if (isSimClockHeld(introSession)) {
         accumulator = 0;
       } else if (netSession.isGuest()) {
-        sim.stepNetClient?.(rawDt);
+        sim.stepNetClient?.(rawDt, netSession.getSnapshotBuffer?.());
         dispatchAudioCues();
       } else {
         const simSpeed = netSession.isOnline() ? 1 : uiState.simSpeed || 1;

@@ -29,6 +29,94 @@ function strVal(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
 }
 
+interface PendingPlacementGhost {
+  type: string;
+  tx: number;
+  tz: number;
+  createdAtMs: number;
+}
+
+const PENDING_PLACEMENT_TTL_MS = 2000;
+
+function pushPendingPlacementGhosts(
+  ctx: RendererContext,
+  sim: RenderSimulationLike | null | undefined,
+  uiState: RenderUiStateLike | null | undefined,
+  time: number
+): void {
+  const pending = (uiState as (RenderUiStateLike & { pendingPlacements?: PendingPlacementGhost[] }) | null | undefined)
+    ?.pendingPlacements;
+  if (!Array.isArray(pending) || pending.length === 0) return;
+
+  if (!sim || !(sim as { isNetClient?: boolean }).isNetClient) {
+    pending.length = 0;
+    return;
+  }
+
+  const nowMs = Date.now();
+  const localTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+  const buildings = sim.buildings || [];
+  const ghostCol = PALETTE.fx.harvestCyan;
+  const pulse = 0.78 + 0.22 * Math.sin(time * 9.0);
+
+  for (let i = pending.length - 1; i >= 0; i--) {
+    const g = pending[i];
+    if (!g || nowMs - g.createdAtMs >= PENDING_PLACEMENT_TTL_MS) {
+      pending.splice(i, 1);
+      continue;
+    }
+    let confirmed = false;
+    for (let bi = 0; bi < buildings.length; bi++) {
+      const b = buildings[bi] as RenderEntityData | undefined;
+      if (!b || (b.hp !== undefined && b.hp <= 0)) continue;
+      if (b.tx === g.tx && b.tz === g.tz && b.type === g.type && (b.team === undefined || b.team === localTeam)) {
+        confirmed = true;
+        break;
+      }
+    }
+    if (confirmed) {
+      pending.splice(i, 1);
+      continue;
+    }
+
+    const def = BUILDINGS[g.type] || { w: 2, h: 2 };
+    const pw = def.w || 1;
+    const ph = def.h || 1;
+    const ageRatio = Math.max(0, Math.min(1, (nowMs - g.createdAtMs) / PENDING_PLACEMENT_TTL_MS));
+    const alpha = 0.56 * (1.0 - ageRatio * 0.45) * pulse;
+    for (let dz = 0; dz < ph; dz++) {
+      for (let dx = 0; dx < pw; dx++) {
+        const x0 = (g.tx + dx) * TILE_SIZE + 0.06;
+        const x1 = (g.tx + dx + 1) * TILE_SIZE - 0.06;
+        const z0 = (g.tz + dz) * TILE_SIZE + 0.06;
+        const z1 = (g.tz + dz + 1) * TILE_SIZE - 0.06;
+        const y = ctx.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.12;
+        ctx._pushFxQuadRaw(
+          x0,
+          y,
+          z0,
+          x1,
+          y,
+          z0,
+          x1,
+          y,
+          z1,
+          x0,
+          y,
+          z1,
+          ghostCol[0],
+          ghostCol[1],
+          ghostCol[2],
+          0.85,
+          alpha,
+          4.0,
+          1
+        );
+      }
+    }
+  }
+}
+
 export const placementOverlayMethods = {
   _applyTerrainPlacementUniforms(
     this: RendererContext,
@@ -303,6 +391,8 @@ export const placementOverlayMethods = {
     uiState: RenderUiStateLike | null | undefined,
     time: number
   ): void {
+    pushPendingPlacementGhosts(this, sim, uiState, time);
+
     // 2. Building Placement Footprint Ghost (uiState.placement)
     const placement = uiState?.placement;
     if (!placement || placement.tx === undefined || placement.tz === undefined) return;
