@@ -4387,7 +4387,7 @@ async function main(): Promise<void> {
       camera,
     });
     if (activeSimForAmbience) {
-      music.checkLandmarkDiscovery(activeSimForAmbience, getLocalTeam());
+      music.checkLandmarkDiscovery(activeSimForAmbience);
     }
     music.update(rawDt);
     holoComms.renderFrame(rawDt);

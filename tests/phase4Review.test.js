@@ -814,3 +814,49 @@ test('Small: the dust-devil fallback lattice stays put while the camera pans', a
     assert.equal((z / TILE - 0.5) % 11, 0, 'z sits on the map lattice');
   }
 });
+
+// ---------------------------------------------------------------------------------------------
+// Items 9 to 11: ambience beds and discovery cues
+// ---------------------------------------------------------------------------------------------
+
+test('Item 10: a loaded save plays no cue for landmarks already explored; the next new one plays', async () => {
+  const { MusicEngine } = await import('../src/engine/music.js');
+  const prevAudio = globalThis.Audio;
+  globalThis.Audio = class {
+    addEventListener() {}
+    pause() {}
+    load() {}
+    play() {
+      return Promise.resolve();
+    }
+  };
+  const music = new MusicEngine();
+  const played = [];
+  music.playDiscoveryStinger = (id) => {
+    played.push(id);
+    return true;
+  };
+  const explored = new Set(['10,10', '30,30']);
+  const sim = {
+    tick: 5000,
+    map: {
+      size: 64,
+      sceneSites: [
+        { id: 'a', kitId: 'waterfront_cargo_harbor', tx: 10, tz: 10 },
+        { id: 'b', kitId: 'crashed_ship', tx: 30, tz: 30 },
+        { id: 'c', kitId: 'refinery_flare_works', tx: 50, tz: 50 },
+      ],
+    },
+    fog: { isExplored: (tx, tz) => explored.has(`${tx},${tz}`) },
+  };
+  // Loading a save sets the match context, which clears the discovered set; the fog comes back explored.
+  music.setContext({ mode: 'ambient', mapId: 'rustbasin', mapSeed: 1 });
+  for (let f = 0; f < 5; f++) assert.equal(music.checkLandmarkDiscovery(sim), null);
+  assert.deepEqual(played, [], 'no cue for what the save had already explored');
+  explored.add('50,50');
+  const next = music.checkLandmarkDiscovery(sim);
+  assert.deepEqual(played, [next]);
+  assert.equal(played.length, 1, 'the newly explored landmark plays one cue');
+  if (prevAudio === undefined) delete globalThis.Audio;
+  else globalThis.Audio = prevAudio;
+});

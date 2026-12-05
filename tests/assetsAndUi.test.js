@@ -99,11 +99,46 @@ test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 catacl
     assert.equal(SOUNDTRACK_CATALOG.tracks[slot.battle]?.mood, 'battle');
   }
   assert.equal(DISCOVERY_STINGERS.length, 8, `Expected 8 Tier-1 discovery stingers, got ${DISCOVERY_STINGERS.length}`);
+  /** Duration of an MPEG-1/2 Layer III file from its frame headers (skips an ID3v2 tag). */
+  function mp3DurationSeconds(buf) {
+    let o = 0;
+    if (buf.length > 10 && buf.toString('latin1', 0, 3) === 'ID3') {
+      o = 10 + ((buf[6] << 21) | (buf[7] << 14) | (buf[8] << 7) | buf[9]);
+    }
+    const BITRATES_V1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+    const BITRATES_V2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+    const RATES = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
+    let samples = 0;
+    let rate = 0;
+    while (o + 4 <= buf.length) {
+      if (buf[o] !== 0xff || (buf[o + 1] & 0xe0) !== 0xe0) {
+        o++;
+        continue;
+      }
+      const version = (buf[o + 1] >> 3) & 3;
+      const brIdx = buf[o + 2] >> 4;
+      const srIdx = (buf[o + 2] >> 2) & 3;
+      if (version === 1 || brIdx === 0 || brIdx === 15 || srIdx === 3 || ((buf[o + 1] >> 1) & 3) !== 1) {
+        o++;
+        continue;
+      }
+      rate = RATES[version][srIdx];
+      const kbps = (version === 3 ? BITRATES_V1 : BITRATES_V2)[brIdx];
+      const perFrame = version === 3 ? 1152 : 576;
+      const len = Math.floor(((perFrame / 8) * kbps * 1000) / rate) + ((buf[o + 2] >> 1) & 1);
+      samples += perFrame;
+      o += len;
+    }
+    return rate ? samples / rate : 0;
+  }
   for (const stinger of DISCOVERY_STINGERS) {
     const abs = path.join(rootDir, stinger.url.replace(/^\.\//, ''));
     assert.ok(fs.existsSync(abs), `Discovery stinger MP3 must exist on disk: ${stinger.url}`);
-    const stat = fs.statSync(abs);
-    assert.ok(stat.size > 50_000, `Discovery stinger ${stinger.url} must be > 50 KB (got ${stat.size} bytes)`);
+    const seconds = mp3DurationSeconds(fs.readFileSync(abs));
+    assert.ok(
+      seconds >= 1.5 && seconds <= 2.5,
+      `Discovery stinger ${stinger.url} must be a two-second cue (got ${seconds.toFixed(2)} s)`
+    );
   }
   const prevAudio = globalThis.Audio;
   globalThis.Audio = class MockStingerAudio {
@@ -137,14 +172,17 @@ test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 catacl
       'theme-blackout-neon-protocol',
       'Theme-pack track should be prioritized first'
     );
+    const explored = new Set();
     const mockSim = {
       tick: 40,
       map: { size: 64, sceneSites: [{ id: 's1', kitId: 'waterfront_cargo_harbor', tx: 10, tz: 10 }] },
-      fog: { grids: [new Uint8Array(64 * 64).fill(1)] },
+      fog: { isExplored: (tx, tz) => explored.has(tz * 64 + tx) },
     };
-    assert.equal(testMusic.checkLandmarkDiscovery(mockSim, 0), 'cargo-harbor');
+    assert.equal(testMusic.checkLandmarkDiscovery(mockSim), null, 'Nothing explored yet');
+    explored.add(10 * 64 + 10);
+    assert.equal(testMusic.checkLandmarkDiscovery(mockSim), 'cargo-harbor');
     assert.equal(
-      testMusic.checkLandmarkDiscovery(mockSim, 0),
+      testMusic.checkLandmarkDiscovery(mockSim),
       null,
       'Discovery stinger should play at most once per match'
     );
