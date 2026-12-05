@@ -22,11 +22,16 @@ import {
 import { getTeamColor } from '../assets/palette.js';
 import { generateMap, BIOME } from '../game/mapGen.js';
 import { MAP_SIZE } from '../engine/math.js';
-import { drawWorldGraphDiagram, resolveThemeAccentColor } from './worldGraphDiagram.js';
+import {
+  drawWorldGraphDiagram,
+  extractWorldGraphDiagramData,
+  resolveThemeAccentColor,
+  type WorldGraphDiagramData,
+} from './worldGraphDiagram.js';
 import { EMBLEM_SVGS } from './hud.js';
 import { ExpansionHud, EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 import { attachFallbackTooltip } from './popoverHelpers.js';
-import { normalizeMatchIntroMode, type MatchIntroMode } from '../game/introSettings.js';
+import { normalizeMatchIntroMode, type MatchIntroMode } from './introSettings.js';
 import { normalizeRoomCode } from '../net/p2p.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from '../game/types.js';
@@ -263,6 +268,35 @@ export interface DialogsControllerOptions {
 }
 
 type GeneratedMapPreview = ReturnType<typeof generateMap>;
+
+/** What a lobby card draws: places, links and bases only, never the generated map itself. */
+interface LobbyCardGraph {
+  data: WorldGraphDiagramData;
+  accentColor: string;
+}
+
+interface LobbyCardJob {
+  mapId: string;
+  theme: string;
+  canvas: HTMLCanvasElement;
+  thumb: HTMLElement;
+  baseColors: string[];
+}
+
+/** Whole generated maps kept for the large lobby preview (typed arrays included); oldest dropped first. */
+const PREVIEW_MAP_CACHE_LIMIT = 4;
+
+const scheduleLobbyIdle = (cb: () => void): number => {
+  const w = typeof window !== 'undefined' ? (window as Window & typeof globalThis) : null;
+  if (w && typeof w.requestIdleCallback === 'function') return w.requestIdleCallback(() => cb(), { timeout: 400 });
+  return setTimeout(cb, 16) as unknown as number;
+};
+
+const cancelLobbyIdle = (handle: number): void => {
+  const w = typeof window !== 'undefined' ? (window as Window & typeof globalThis) : null;
+  if (w && typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(handle);
+  clearTimeout(handle as unknown as ReturnType<typeof setTimeout>);
+};
 type TechEntityDef = (BuildingDef | UnitDef | ResearchDef | PowerDef) & Record<string, any>;
 type TechGraphNode = {
   id: string;
@@ -617,6 +651,9 @@ export class DialogsController {
   _previewCacheKey: string | null;
   _previewMap: GeneratedMapPreview | null;
   _previewMapCache: Map<string, GeneratedMapPreview>;
+  _cardGraphCache: Map<string, LobbyCardGraph>;
+  _cardQueue: LobbyCardJob[];
+  _cardIdleHandle: number | null;
   _previewOffscreen: HTMLCanvasElement | null;
   _previewDebounceTimer: ReturnType<typeof setTimeout> | null;
   _autosaveSummary: AutosaveSummary | null;
@@ -915,6 +952,9 @@ export class DialogsController {
     this._previewCacheKey = null;
     this._previewMap = null;
     this._previewMapCache = new Map();
+    this._cardGraphCache = new Map();
+    this._cardQueue = [];
+    this._cardIdleHandle = null;
     this._previewOffscreen = null;
     this._previewDebounceTimer = null;
     this._autosaveSummary = null;
@@ -2322,21 +2362,80 @@ export class DialogsController {
           })
         : generateMap(mapId, undefined, { previewOnly: true });
 
-    if (isProc) {
-      let procCount = 0;
-      let firstProcKey: string | null = null;
-      for (const k of this._previewMapCache.keys()) {
-        if (k.startsWith('proc:')) {
-          if (firstProcKey === null) firstProcKey = k;
-          procCount++;
-        }
-      }
-      if (procCount >= 8 && firstProcKey) {
-        this._previewMapCache.delete(firstProcKey);
-      }
+    while (this._previewMapCache.size >= PREVIEW_MAP_CACHE_LIMIT) {
+      const oldest = this._previewMapCache.keys().next().value;
+      if (oldest === undefined) break;
+      this._previewMapCache.delete(oldest);
     }
     this._previewMapCache.set(cacheKey, previewMap);
     return previewMap;
+  }
+
+  /** Card graph for a preset: from the cache, from a preview map already generated, or null if not built yet. */
+  _peekCardGraph(mapId: string, theme: string): LobbyCardGraph | null {
+    const hit = this._cardGraphCache.get(mapId);
+    if (hit) return hit;
+    const previewMap = this._previewMapCache.get(`map:${mapId}`);
+    if (!previewMap) return null;
+    const graph: LobbyCardGraph = {
+      data: extractWorldGraphDiagramData(previewMap),
+      accentColor: resolveThemeAccentColor(previewMap.mapTheme || theme),
+    };
+    this._cardGraphCache.set(mapId, graph);
+    return graph;
+  }
+
+  /** Build one card graph (generates the preset's preview once, keeps only the graph). */
+  _buildCardGraph(mapId: string, theme: string): LobbyCardGraph {
+    const peeked = this._peekCardGraph(mapId, theme);
+    if (peeked) return peeked;
+    const previewMap = generateMap(mapId, undefined, { previewOnly: true });
+    const graph: LobbyCardGraph = {
+      data: extractWorldGraphDiagramData(previewMap),
+      accentColor: resolveThemeAccentColor(previewMap.mapTheme || theme),
+    };
+    this._cardGraphCache.set(mapId, graph);
+    return graph;
+  }
+
+  _drawCardGraph(job: LobbyCardJob, graph: LobbyCardGraph): void {
+    const ctx = job.canvas.getContext?.('2d');
+    if (ctx) {
+      drawWorldGraphDiagram(ctx, graph.data, {
+        width: job.canvas.width,
+        height: job.canvas.height,
+        drawBackdrop: true,
+        compact: true,
+        accentColor: graph.accentColor,
+        baseColors: job.baseColors,
+      });
+    }
+    job.thumb.classList.remove('is-pending');
+  }
+
+  _cancelCardQueue(): void {
+    this._cardQueue = [];
+    if (this._cardIdleHandle !== null) {
+      cancelLobbyIdle(this._cardIdleHandle);
+      this._cardIdleHandle = null;
+    }
+  }
+
+  /** Draw queued cards one per idle callback, so opening a tab never generates every map at once. */
+  _pumpCardQueue(): void {
+    if (this._cardIdleHandle !== null || this._cardQueue.length === 0) return;
+    this._cardIdleHandle = scheduleLobbyIdle(() => {
+      this._cardIdleHandle = null;
+      const job = this._cardQueue.shift();
+      if (job && job.canvas.isConnected !== false) {
+        try {
+          this._drawCardGraph(job, this._buildCardGraph(job.mapId, job.theme));
+        } catch {
+          job.thumb.classList.remove('is-pending');
+        }
+      }
+      this._pumpCardQueue();
+    });
   }
 
   _renderMapCards(): void {
@@ -2344,6 +2443,7 @@ export class DialogsController {
     const targetPlayers = Number(this.lobbyState.category) || 2;
     const maps = MAP_CATALOG.filter((m) => m.players === targetPlayers);
     this.lobbyMapCards.replaceChildren();
+    this._cancelCardQueue();
 
     const activeSlots = this.lobbyState.slots.slice(0, targetPlayers);
     const baseColors = activeSlots.map((s) => getTeamColor(s.colorIndex).primaryHex);
@@ -2366,17 +2466,14 @@ export class DialogsController {
       miniCanvas.setAttribute('aria-hidden', 'true');
       thumb.appendChild(miniCanvas);
 
-      const previewMap = this._getCachedPreviewMap(m.id);
-      const miniCtx = miniCanvas.getContext?.('2d');
-      if (miniCtx) {
-        drawWorldGraphDiagram(miniCtx, previewMap, {
-          width: miniCanvas.width,
-          height: miniCanvas.height,
-          drawBackdrop: true,
-          compact: true,
-          accentColor: resolveThemeAccentColor(previewMap.mapTheme || m.theme),
-          baseColors,
-        });
+      // Cached graphs draw now; the rest show a placeholder and draw one per idle callback
+      const job: LobbyCardJob = { mapId: m.id, theme: m.theme, canvas: miniCanvas, thumb, baseColors };
+      const cachedGraph = this._peekCardGraph(m.id, m.theme);
+      if (cachedGraph) {
+        this._drawCardGraph(job, cachedGraph);
+      } else {
+        thumb.classList.add('is-pending');
+        this._cardQueue.push(job);
       }
 
       const top = document.createElement('div');
@@ -2408,6 +2505,7 @@ export class DialogsController {
       });
       this.lobbyMapCards.appendChild(btn);
     }
+    this._pumpCardQueue();
   }
 
   _renderProceduralControls(): void {

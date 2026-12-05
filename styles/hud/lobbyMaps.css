@@ -309,6 +309,11 @@
   height: 100%;
 }
 
+/* Placeholder while the card's world graph is built on an idle frame */
+.lobby-map-card-thumb.is-pending {
+  background: repeating-linear-gradient(135deg, #070d16 0 6px, #0b1422 6px 12px);
+}
+
 .lobby-map-card-top {
   flex: 1;
   min-width: 0;

@@ -4219,8 +4219,9 @@ test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and 
   };
 
   try {
-    // 1. Test Lobby Map Cards (_renderMapCards) + previewOnly cache
+    // 1. Test Lobby Map Cards (_renderMapCards): placeholders first, graphs built one per idle callback
     const cardsHost = makeEl('div');
+    const proto = DialogsController.prototype;
     const mockLobbySelf = {
       lobbyMapCards: cardsHost,
       lobbyState: {
@@ -4232,22 +4233,42 @@ test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and 
         ],
       },
       _previewMapCache: new Map(),
-      _getCachedPreviewMap: DialogsController.prototype._getCachedPreviewMap,
+      _cardGraphCache: new Map(),
+      _cardQueue: [],
+      _cardIdleHandle: null,
+      _getCachedPreviewMap: proto._getCachedPreviewMap,
+      _peekCardGraph: proto._peekCardGraph,
+      _buildCardGraph: proto._buildCardGraph,
+      _drawCardGraph: proto._drawCardGraph,
+      _cancelCardQueue: proto._cancelCardQueue,
+      _pumpCardQueue: proto._pumpCardQueue,
       _renderMapPreview: () => {},
       _renderSummaryPill: () => {},
       _notifyMpHostConfig: () => {},
       onUiClick: () => {},
     };
+    const drainCards = () => {
+      const jobs = mockLobbySelf._cardQueue.slice();
+      mockLobbySelf._cancelCardQueue.call(mockLobbySelf);
+      // The idle pump is cancelled above; draw what it would have drawn, one job at a time
+      for (const job of jobs) {
+        mockLobbySelf._drawCardGraph(job, mockLobbySelf._buildCardGraph(job.mapId, job.theme));
+      }
+    };
 
     const twoPlayerMaps = MAP_CATALOG.filter((m) => m.players === 2);
-    DialogsController.prototype._renderMapCards.call(mockLobbySelf);
+    proto._renderMapCards.call(mockLobbySelf);
     assert.equal(cardsHost.children.length, twoPlayerMaps.length);
-    assert.equal(mockLobbySelf._previewMapCache.size, twoPlayerMaps.length);
+    assert.equal(mockLobbySelf._cardQueue.length, twoPlayerMaps.length, 'Opening a tab queues cards, generates none');
+    assert.equal(mockLobbySelf._cardGraphCache.size, 0);
+    drainCards();
+    assert.equal(mockLobbySelf._cardGraphCache.size, twoPlayerMaps.length);
+    assert.equal(mockLobbySelf._previewMapCache.size, 0, 'Cards keep the graph only, never whole maps');
 
     for (const mapMeta of twoPlayerMaps) {
-      const cached = mockLobbySelf._previewMapCache.get(`map:${mapMeta.id}`);
-      assert.ok(cached?.worldGraph, `Cached preview for ${mapMeta.id} must have worldGraph`);
-      assert.equal(cached.sceneSites.length, 0, `Cached preview for ${mapMeta.id} must use previewOnly: true`);
+      const cached = mockLobbySelf._cardGraphCache.get(mapMeta.id);
+      assert.ok(cached?.data?.links?.length > 0, `Card graph for ${mapMeta.id} must have road links`);
+      assert.ok(cached.data.bases.length >= 2, `Card graph for ${mapMeta.id} must have bases`);
     }
     assert.ok(
       cardCanvasDrawCounts.length >= twoPlayerMaps.length &&
@@ -4258,9 +4279,11 @@ test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and 
       'Every lobby map card canvas must render worldGraph road links, player bases, and districts'
     );
 
-    // Re-rendering cards reuses cached previewOnly entries without growing cache
-    DialogsController.prototype._renderMapCards.call(mockLobbySelf);
-    assert.equal(mockLobbySelf._previewMapCache.size, twoPlayerMaps.length);
+    // Re-rendering cards draws every card at once from the graph cache, with nothing queued
+    proto._renderMapCards.call(mockLobbySelf);
+    assert.equal(mockLobbySelf._cardQueue.length, 0);
+    assert.equal(mockLobbySelf._cardGraphCache.size, twoPlayerMaps.length);
+    mockLobbySelf._cancelCardQueue.call(mockLobbySelf);
 
     // 2. Test BootSplashController: crisp pre-match boot vs active match theme + link-by-link progression
     const splash = new BootSplashController({ minDisplayMs: 0, fadeDurationMs: 0 });
@@ -4272,7 +4295,7 @@ test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and 
       'Pre-match boot splash must draw zero worldGraph overlay when no map graph is active'
     );
 
-    const rustPreview = mockLobbySelf._previewMapCache.get('map:rustbasin');
+    const rustPreview = mockLobbySelf._getCachedPreviewMap('rustbasin');
     const rustTheme = resolveMapTheme('rustbasin', 'wasteland');
     splash.setMatchContext({
       mapId: 'rustbasin',
