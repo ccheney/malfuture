@@ -8,6 +8,10 @@
  *   - Ironbloom Syndicate `scout` remains `Cybertruck` (`CYBERTRUCK`).
  *   - `Starlink` remains intact for the 5-satellite orbital constellation, launchpad payload,
  *     and orbital HUD status copy across every faction.
+ *   - The launchpad's flight hardware is neutral text for every faction: Starship, Super Heavy /
+ *     booster, Mechazilla, stage separation, catch and restack popups, the mission-phase telemetry
+ *     labels (`STARSHIP_PHASE_LABELS`) and the BUILD STARSHIP STACK / LAUNCH STARSHIP buttons. Only the
+ *     pad's own name goes through `getDefName` / `getDefShort` (e.g. the "... LOST" abort popup).
  *   - Neutral world features (Singularity Cores, Salvage Relays, Viridian/Voltaic/Starfire Vitrix,
  *     Supply Caches, Disasters) stay consistent across all factions for clear MP callouts.
  */
@@ -211,7 +215,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       launchpad: {
         name: 'Blast-Trench Launchpad',
         short: 'LAUNCHPAD',
-        desc: 'Early-mid game orbital spaceport. Build a Rocket Booster, assemble a 5-satellite Starlink array, and launch into LEO for 2 full FoW sweep passes before atmospheric burn-up.',
+        desc: 'Reusable Starship & Mechazilla spaceport. Build the Starship stack once, load 5 Starlink satellites per launch, catch both stages, and sweep FoW across 2 passes.',
       },
       tech: {
         name: 'Metallurgy Lab',
@@ -605,7 +609,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       launchpad: {
         name: 'Mass-Driver Launchpad',
         short: 'MASS-DRV',
-        desc: 'Electromagnetic orbital spaceport. Assemble a 5-satellite Starlink array and launch into LEO for 2 full FoW sweep passes before atmospheric burn-up.',
+        desc: 'Electromagnetic Mechazilla spaceport. Build a reusable Starship stack once, load 5 Starlink satellites per launch, catch both stages, and sweep FoW across 2 passes.',
       },
       tech: {
         name: 'Refraction Synthesis Lab',
@@ -999,7 +1003,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       launchpad: {
         name: 'Spore-Thruster Cradle',
         short: 'ORBIT CRDL',
-        desc: 'Organic bio-thruster launchpad assembling a 5-satellite Starlink array and hurling it into LEO for 2 full FoW sweep passes before burn-up.',
+        desc: 'Organic bio-spire launchpad. Grow a reusable Starship stack once, load 5 Starlink satellites per launch, catch both stages in its pincers, and sweep FoW across 2 passes.',
       },
       tech: {
         name: 'Synapse Cathedral',
@@ -1393,7 +1397,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       launchpad: {
         name: 'Orbital Starlink Port',
         short: 'STAR PORT',
-        desc: 'Premium orbital spaceport. Assemble a 5-satellite Starlink array and launch into LEO for 2 full FoW sweep passes before atmospheric burn-up.',
+        desc: 'Premium Mechazilla spaceport. Build a reusable Starship stack once, load 5 Starlink satellites per launch, catch both stages, and sweep FoW across 2 passes.',
       },
       tech: {
         name: 'Executive R&D Nexus',
@@ -1787,7 +1791,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       launchpad: {
         name: 'Scrap-Gantry Launchpad',
         short: 'GANTRY PAD',
-        desc: 'Wasteland orbital gantry. Weld a Rocket Booster, load a 5-satellite Starlink array, and launch into LEO for 2 full FoW sweep passes before burn-up.',
+        desc: 'Wasteland crane-mast gantry. Weld a reusable Starship stack once, load 5 Starlink satellites per launch, grapple both stages back, and sweep FoW across 2 passes.',
       },
       tech: {
         name: 'Wasteland Skunkworks',

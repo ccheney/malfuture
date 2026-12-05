@@ -3892,6 +3892,72 @@ export class AudioEngine {
     this._playTone('triangle', 780 * pm, 1560 * pm, 0.28, 0.05 * g, 0.22, opts);
   }
 
+  playStageSep(wx?: number | null, wz?: number | null, faction = this.localFaction): void {
+    if (!this._ready('stageSep', 0.4)) return;
+    const fac = normalizeFaction(faction, this.localFaction);
+    const sp =
+      wx != null && wz != null
+        ? this._spatialParams(wx, wz, { maxDist: 145, minGain: 0.22 })
+        : { gain: 0.82, pan: 0, airFreq: 17000 };
+    const g = Math.max(0.28, sp.gain);
+    const pm = this._factionPitch(fac);
+    const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction: fac, reverb: 0.32 };
+    // Pneumatic hot-staging decouple thud + Vacuum Raptor ignition whoosh
+    this._playTone('triangle', 140 * pm, 48 * pm, 0.28, 0.2 * g, 0, { ...opts, drive: true });
+    this._playFilteredNoise('bandpass', 480, 1950, 1.4, 0.95, 0.16 * g, 0.03, opts);
+    this._playTone('sine', 660 * pm, 1320 * pm, 0.18, 0.055 * g, 0.04, opts);
+  }
+
+  playSonicBoom(wx?: number | null, wz?: number | null, faction = this.localFaction): void {
+    if (!this._ready('sonicBoom', 0.4)) return;
+    const fac = normalizeFaction(faction, this.localFaction);
+    const sp =
+      wx != null && wz != null
+        ? this._spatialParams(wx, wz, { maxDist: 155, minGain: 0.22 })
+        : { gain: 0.85, pan: 0, airFreq: 17000 };
+    const g = Math.max(0.3, sp.gain);
+    const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction: fac, reverb: 0.44 };
+    // Double sonic crack + Raptor relight retro-burn rumble
+    this._playTone('sine', 96, 26, 0.48, 0.26 * g, 0, { ...opts, drive: true });
+    this._playTone('sine', 112, 30, 0.36, 0.2 * g, 0.08, { ...opts, drive: true });
+    this._playFilteredNoise('lowpass', 320, 1180, 1.1, 0.85, 0.18 * g, 0.04, { ...opts, brown: true, drive: true });
+  }
+
+  playSatDeploy(wx?: number | null, wz?: number | null, faction = this.localFaction): void {
+    if (!this._ready('satDeploy', 0.5)) return;
+    const fac = normalizeFaction(faction, this.localFaction);
+    const sp =
+      wx != null && wz != null
+        ? this._spatialParams(wx, wz, { maxDist: 170, minGain: 0.25 })
+        : { gain: 0.8, pan: 0, airFreq: 18000 };
+    const g = Math.max(0.28, sp.gain);
+    const pm = this._factionPitch(fac);
+    const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction: fac, reverb: 0.45 };
+    // 5-note ascending orbital Starlink deployment telemetry chime
+    const notes = [523.25, 659.25, 783.99, 987.77, 1174.66];
+    for (let i = 0; i < notes.length; i++) {
+      const f = notes[i] * pm;
+      this._playTone('sine', f, f * 1.02, 0.22, 0.068 * g, i * 0.075, opts);
+    }
+  }
+
+  playMechazillaCatch(wx?: number | null, wz?: number | null, faction = this.localFaction): void {
+    if (!this._ready('mechazillaCatch', 0.4)) return;
+    const fac = normalizeFaction(faction, this.localFaction);
+    const sp =
+      wx != null && wz != null
+        ? this._spatialParams(wx, wz, { maxDist: 145, minGain: 0.24 })
+        : { gain: 0.84, pan: 0, airFreq: 17500 };
+    const g = Math.max(0.3, sp.gain);
+    const pm = this._factionPitch(fac);
+    const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction: fac, reverb: 0.36 };
+    // Heavy hydraulic chopstick clamp + metallic lock chime
+    this._playTone('triangle', 165 * pm, 55 * pm, 0.26, 0.22 * g, 0, { ...opts, drive: true });
+    this._playFilteredNoise('bandpass', 950, 2600, 2.2, 0.32, 0.14 * g, 0.02, opts);
+    this._playTone('sine', 880 * pm, 880 * pm, 0.18, 0.075 * g, 0.09, opts);
+    this._playTone('sine', 1318.5 * pm, 1318.5 * pm, 0.24, 0.065 * g, 0.17, opts);
+  }
+
   playSatBurnup(wx?: number | null, wz?: number | null, faction = this.localFaction): void {
     if (!this._ready('satBurnup', 0.9)) return;
     const fac = normalizeFaction(faction, this.localFaction);
