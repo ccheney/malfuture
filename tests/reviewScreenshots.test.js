@@ -11,8 +11,9 @@ import {
   REVIEW_NIGHT_TIME_OF_DAY,
   REVIEW_OUTSKIRTS_HEIGHT,
   computeReviewPoses,
+  computeSceneReviewPoses,
   getSpawnYardCenter,
-} from '../src/game/reviewPoses.js';
+} from '../src/dev/reviewPoses.js';
 import { applyReviewPoseToCamera, parseReviewUrlParams } from '../src/dev/reviewMode.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,18 +25,27 @@ test('PRESET_MAP_IDS covers all 21 preset maps and excludes procedural', () => {
   assert.ok(!PRESET_MAP_IDS.includes('procedural'));
 });
 
-test('computeReviewPoses produces deterministic overview, per-spawn, and outskirts poses across all 21 presets', () => {
+function expectedStructures(map) {
+  const out = [];
+  if ((map.tunnels || []).length > 0) out.push('structure_tunnel_portal');
+  if ((map.props || []).some((p) => p.type === 'pipeBridge')) out.push('structure_pipe_bridge');
+  if (map.severedOverpass) out.push('structure_severed_overpass');
+  return out;
+}
+
+test('computeReviewPoses produces deterministic overview, per-spawn, outskirts and structure poses across all 21 presets', () => {
+  const seenStructures = new Set();
   for (const mapId of PRESET_MAP_IDS) {
-    const mapA = generateMap(mapId, 1337);
-    const mapB = generateMap(mapId, 1337);
+    const mapA = generateMap(mapId);
+    const mapB = generateMap(mapId);
     const posesA = computeReviewPoses(mapA);
     const posesB = computeReviewPoses(mapB);
 
     assert.deepEqual(posesA, posesB, `${mapId}: poses must be identical across runs`);
     assert.equal(
       posesA.length,
-      1 + mapA.spawns.length + 3,
-      `${mapId}: expected 1 overview + ${mapA.spawns.length} spawns + 3 outskirts`
+      1 + mapA.spawns.length + 3 + expectedStructures(mapA).length,
+      `${mapId}: expected 1 overview + ${mapA.spawns.length} spawns + 3 outskirts + structure close-ups`
     );
 
     const overview = posesA[0];
@@ -57,7 +67,7 @@ test('computeReviewPoses produces deterministic overview, per-spawn, and outskir
       assert.equal(spPose.timeOfDay, REVIEW_NIGHT_TIME_OF_DAY);
     }
 
-    const outskirts = posesA.slice(1 + mapA.spawns.length);
+    const outskirts = posesA.slice(1 + mapA.spawns.length, 4 + mapA.spawns.length);
     assert.equal(outskirts.length, 3);
     for (let i = 0; i < outskirts.length; i++) {
       const p = outskirts[i];
@@ -68,6 +78,40 @@ test('computeReviewPoses produces deterministic overview, per-spawn, and outskir
       assert.ok(p.x >= 20 && p.x <= mapA.worldSize - 20, `${mapId} outskirts_${i} x out of bounds: ${p.x}`);
       assert.ok(p.z >= 20 && p.z <= mapA.worldSize - 20, `${mapId} outskirts_${i} z out of bounds: ${p.z}`);
     }
+
+    const structures = posesA.slice(4 + mapA.spawns.length);
+    assert.deepEqual(
+      structures.map((p) => p.id),
+      expectedStructures(mapA),
+      `${mapId}: one structure close-up per structure on the map`
+    );
+    const tileSize = mapA.worldSize / mapA.size;
+    for (const p of structures) {
+      assert.equal(p.kind, 'structure');
+      assert.equal(p.height, REVIEW_OUTSKIRTS_HEIGHT);
+      let fx;
+      let fz;
+      if (p.id === 'structure_tunnel_portal') {
+        fx = (mapA.tunnels[0].ax + 0.5) * tileSize;
+        fz = (mapA.tunnels[0].az + 0.5) * tileSize;
+      } else if (p.id === 'structure_pipe_bridge') {
+        const m = Math.min(24, mapA.worldSize * 0.12);
+        const pbs = mapA.props.filter((pr) => pr.type === 'pipeBridge');
+        const pb =
+          pbs.find((pr) => pr.x >= m && pr.x <= mapA.worldSize - m && pr.z >= m && pr.z <= mapA.worldSize - m) ??
+          pbs[0];
+        fx = pb.x;
+        fz = pb.z;
+      } else {
+        fx = (mapA.severedOverpass.tx + 0.5) * tileSize;
+        fz = (mapA.severedOverpass.tz + 0.5) * tileSize;
+      }
+      assert.ok(Math.hypot(p.x - fx, p.z - fz) < 2 * tileSize, `${mapId}: ${p.id} must frame its structure`);
+    }
+    for (const id of expectedStructures(mapA)) seenStructures.add(id);
+  }
+  for (const id of ['structure_tunnel_portal', 'structure_pipe_bridge', 'structure_severed_overpass']) {
+    assert.ok(seenStructures.has(id), `at least one preset must have a ${id} pose`);
   }
 });
 
@@ -126,4 +170,56 @@ test('Dev review URL hook and API are strictly gated behind import.meta.env.DEV 
     mainSrc.includes('if (import.meta.env.DEV && devReviewUrlOpts?.enabled)'),
     'Review auto-boot must be gated behind import.meta.env.DEV'
   );
+});
+
+test('Review screenshot output folder is git-ignored and the manifest claims no pixel hash', () => {
+  const gitignore = fs.readFileSync(path.resolve(process.cwd(), '.gitignore'), 'utf8');
+  assert.ok(gitignore.split(/\r?\n/).includes('.review-screenshots/'), '.review-screenshots/ must be git-ignored');
+  const tool = fs.readFileSync(path.resolve(process.cwd(), 'tools/capture-review-screenshots.mjs'), 'utf8');
+  assert.match(tool, /path\.resolve\(ROOT, '\.review-screenshots'\)/, 'default output stays in the ignored folder');
+  assert.doesNotMatch(tool, /sha256|createHash/, 'animated frames differ by bytes, so the manifest stores no hash');
+});
+
+test('computeSceneReviewPoses frames a hero kit, an objective kit and a spur joining its road on every preset (#22)', () => {
+  for (const mapId of PRESET_MAP_IDS) {
+    const map = generateMap(mapId);
+    const poses = computeSceneReviewPoses(map);
+    assert.deepEqual(poses, computeSceneReviewPoses(generateMap(mapId)), `${mapId}: scene poses must repeat`);
+    assert.deepEqual(
+      poses.map((p) => p.id),
+      ['scene_hero', 'scene_objective', 'scene_spur'],
+      `${mapId}: expected the three scene close-ups`
+    );
+    const tileSize = map.worldSize / map.size;
+    const near = (p, tx, tz, reach) => Math.hypot(p.x - (tx + 0.5) * tileSize, p.z - (tz + 0.5) * tileSize) < reach;
+    const byId = Object.fromEntries(poses.map((p) => [p.id, p]));
+    for (const p of poses) {
+      assert.equal(p.kind, 'scene');
+      assert.equal(p.height, REVIEW_OUTSKIRTS_HEIGHT);
+      assert.equal(p.timeOfDay, REVIEW_NIGHT_TIME_OF_DAY);
+    }
+    assert.ok(
+      map.sceneSites.some((s) => !s.rule && s.tier === 'hero' && near(byId.scene_hero, s.tx, s.tz, 2 * tileSize)),
+      `${mapId}: scene_hero must frame a hero scenic site`
+    );
+    assert.ok(
+      map.sceneSites.some(
+        (s) => s.rule && s.propIds.length > 0 && near(byId.scene_objective, s.tx, s.tz, 2 * tileSize)
+      ),
+      `${mapId}: scene_objective must frame an objective kit with props`
+    );
+    const links = new Map(map.worldGraph.links.map((l) => [l.id, l]));
+    assert.ok(
+      map.sceneSites.some((s) => {
+        const l = s.rule || s.spurLinkId === null ? null : links.get(s.spurLinkId);
+        if (!l) return false;
+        const reach = Math.hypot(l.path[0][0] - s.tx, l.path[0][1] - s.tz) * 0.5 * tileSize + 2 * tileSize;
+        return near(byId.scene_spur, l.path[0][0], l.path[0][1], reach) && near(byId.scene_spur, s.tx, s.tz, reach);
+      }),
+      `${mapId}: scene_spur must frame a spur between its road end and its site`
+    );
+  }
+  // computeReviewPoses itself is unchanged: review mode appends the scene poses after it.
+  const map = generateMap(PRESET_MAP_IDS[0]);
+  assert.ok(computeReviewPoses(map).every((p) => p.kind !== 'scene'));
 });

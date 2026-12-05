@@ -9,7 +9,7 @@ import {
   resolveSceneSiteFrame,
 } from '../src/engine/render/lighting.js';
 import { DEAD_COLOR_STYLE, MAX_POINT_LIGHTS } from '../src/engine/render/programsAndBuffers.js';
-import { emitKitEmitters } from '../src/game/map/sceneComposer.js';
+import { buildSceneProps, sceneSiteGroundAndSound } from '../src/game/map/sceneComposer.js';
 import {
   bakeGroundHeightField,
   bakeGroundLightMap,
@@ -225,54 +225,71 @@ test('Scene site frame matches the composer: placed kits face the yaw, rule kits
 // ---------------------------------------------------------------------------------------------
 
 function makeEmitterMap() {
-  return { ambientEmitters: [], tileToWorld: (tx, tz) => ({ x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE }) };
+  return {
+    size: 192,
+    props: [],
+    ambientEmitters: [],
+    catenaryLinks: [],
+    vignettes: [],
+    tileToWorld: (tx, tz) => ({ x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE }),
+    getHeightAtWorld: () => 0,
+  };
 }
 
 const LIT_KIT = {
   id: 'lit_kit',
+  tier: 'major',
   sound: 'gas_flare',
   lights: [
     { dx: 0, dz: 0, color: '#ffaa44', radius: 10, intensity: 0.9, dynamic: true },
     { dx: 1, dz: 1, color: '#ff3322', radius: 8, intensity: 0.7, dynamic: true },
   ],
-  emitters: [
-    { dx: 0, dz: 0, kind: 'flare', color: '#ff6622' },
-    { dx: 2, dz: 0, kind: 'steam', intensity: 0.4 },
-  ],
+  emitters: [],
+  ground: { padRadius: 2, padBiome: 'concrete', markings: 'depot' },
 };
+
+function plannedSite(kit, emitters, state = 'intact') {
+  return { site: { kitId: kit.id, state, propIds: [] }, kit, parts: [], emitters, unmetAtPlan: false };
+}
 
 test('Item 4: kit lights never enter ambientEmitters; emitters keep their base fields plus sound', () => {
   const map = makeEmitterMap();
-  emitKitEmitters(map, LIT_KIT, {
-    tileOf: (dx, dz) => [50 + dx, 60 + dz],
-    cap: 160,
-    defaultIntensity: 0.85,
-    substituteHazardHue: true,
+  buildSceneProps(map, {
+    sites: [
+      plannedSite(LIT_KIT, [
+        { tx: 50, tz: 60, dx: 0, dz: 0, kind: 'flare', intensity: 0.85, color: '#ff6622' },
+        { tx: 52, tz: 60, dx: 0, dz: 0, kind: 'steam', intensity: 0.4, sound: 'harbor_cranes' },
+      ]),
+    ],
   });
   assert.deepEqual(map.ambientEmitters, [
     { x: 101, z: 121, kind: 'flare', intensity: 0.85, color: '#ff6622', sound: 'gas_flare' },
-    { x: 105, z: 121, kind: 'steam', intensity: 0.4, sound: 'gas_flare' },
+    { x: 105, z: 121, kind: 'steam', intensity: 0.4, sound: 'harbor_cranes' },
   ]);
   assert.ok(map.ambientEmitters.every((e) => e.kind !== 'warm' && e.kind !== 'beacon' && !('hero' in e)));
+
+  const quiet = makeEmitterMap();
+  const soundless = { ...LIT_KIT, sound: undefined };
+  buildSceneProps(quiet, {
+    sites: [plannedSite(soundless, [{ tx: 1, tz: 1, dx: 0, dz: 0, kind: 'vent', intensity: 0.8 }])],
+  });
+  assert.equal('sound' in quiet.ambientEmitters[0], false, 'a kit with no sound adds none');
 });
 
-test('Item 4: rule kits keep base emitter rules (anchor tile, default 0.8, raw colour, cap 240)', () => {
-  const map = makeEmitterMap();
-  for (let i = 0; i < 200; i++) map.ambientEmitters.push({ x: 0, z: 0, kind: 'steam', intensity: 0.5 });
-  const hazardHueKit = { ...LIT_KIT, sound: undefined, emitters: [{ dx: 3, dz: -2, kind: 'vent', color: '#ff4fd8' }] };
-  emitKitEmitters(map, hazardHueKit, {
-    tileOf: () => [70, 80],
-    cap: 240,
-    defaultIntensity: 0.8,
-    substituteHazardHue: false,
-  });
-  assert.equal(map.ambientEmitters.length, 201, 'A rule kit still adds emitters between 160 and 240 entries');
-  assert.deepEqual(map.ambientEmitters[200], { x: 141, z: 161, kind: 'vent', intensity: 0.8, color: '#ff4fd8' });
-
-  const full = makeEmitterMap();
-  for (let i = 0; i < 160; i++) full.ambientEmitters.push({ x: 0, z: 0, kind: 'steam', intensity: 0.5 });
-  emitKitEmitters(full, LIT_KIT, { tileOf: () => [1, 1], cap: 160, defaultIntensity: 0.85, substituteHazardHue: true });
-  assert.equal(full.ambientEmitters.length, 160, 'Placed kits stop at 160 as before');
+test('Item 15 (#89, #90): a site record carries its pad radius, wet-apron flag and sound from the kit', () => {
+  assert.deepEqual(sceneSiteGroundAndSound(LIT_KIT), { padRadius: 2, wetApron: true, sound: 'gas_flare' });
+  assert.deepEqual(
+    sceneSiteGroundAndSound({ ...LIT_KIT, sound: undefined, ground: { padRadius: 2, padBiome: 'dirt' } }),
+    { padRadius: 2, wetApron: false }
+  );
+  assert.deepEqual(
+    sceneSiteGroundAndSound({ ...LIT_KIT, ground: { padRadius: 3, padBiome: 'concrete', wetReflect: false } }),
+    { padRadius: 3, wetApron: false, sound: 'gas_flare' }
+  );
+  assert.deepEqual(
+    sceneSiteGroundAndSound({ ...LIT_KIT, soundId: undefined, sound: undefined, ground: { padRadius: 0 } }),
+    {}
+  );
 });
 
 // ---------------------------------------------------------------------------------------------

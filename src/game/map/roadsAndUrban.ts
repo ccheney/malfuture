@@ -18,7 +18,7 @@ import {
   type ExpansionHints,
   type GameMapLike,
 } from './constants.js';
-import { stampCutAndFillRoadPolyline } from './crossings.js';
+import { spanStructureKind, stampCutAndFillRoadPolyline } from './crossings.js';
 import { ROAD_LINK_CLASSES } from './worldGraph.js';
 
 export type HeightOrSampler = number | ((tProj: number, idx: number) => number) | null;
@@ -310,17 +310,18 @@ export function cleanAsphaltArtifacts(
       const b = biomes[idx];
       if (b === BIOME.ASPHALT) continue;
       if (b !== BIOME.DIRT && b !== BIOME.CONCRETE && b !== BIOME.MARSH) continue;
-      const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
-      const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
-      const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
-      const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
-      if ((wetN && wetS) || (wetE && wetW)) continue;
       let card = 0;
       if (biomes[idx - 1] === BIOME.ASPHALT) card++;
       if (biomes[idx + 1] === BIOME.ASPHALT) card++;
       if (biomes[idx - gridSize] === BIOME.ASPHALT) card++;
       if (biomes[idx + gridSize] === BIOME.ASPHALT) card++;
-      if (card >= 3) fillIdx.push(idx);
+      if (card < 3) continue;
+      const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
+      const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
+      const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
+      const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
+      if ((wetN && wetS) || (wetE && wetW)) continue;
+      fillIdx.push(idx);
     }
   }
   for (let i = 0; i < fillIdx.length; i++) biomes[fillIdx[i]] = BIOME.ASPHALT;
@@ -700,6 +701,7 @@ export function buildMapBridges(
   extraHints: ExpansionHints = {}
 ): MapBridge[] {
   const scale = MAP_SIZE / LEGACY_GEN_SIZE;
+  // [ax, az, bx, bz, halfWidth, kind]: kind comes from the worldGraph crossing, else the span rule.
   const specs: Array<[number, number, number, number, number | undefined, 'bridge' | 'causeway']> = [];
   const hintPool: Array<[number, number, number, number, number?]> = [
     ...(Array.isArray(extraHints.explicitBridges) ? extraHints.explicitBridges : []),
@@ -721,8 +723,8 @@ export function buildMapBridges(
     az: number,
     bx: number,
     bz: number,
-    hw?: number,
-    kind: 'bridge' | 'causeway' = 'bridge'
+    hw: number | undefined,
+    kind: 'bridge' | 'causeway'
   ): void => {
     const dup = specs.some(
       ([ex0, ez0, ex1, ez1]) =>
@@ -742,7 +744,7 @@ export function buildMapBridges(
         const [ax, az] = cr.a;
         const [bx, bz] = cr.b;
         const hw = matchHintWidth(ax, az, bx, bz);
-        addSpec(ax, az, bx, bz, hw, cr.kind === 'causeway' ? 'causeway' : 'bridge');
+        addSpec(ax, az, bx, bz, hw, cr.kind);
       }
     }
   }
@@ -750,7 +752,7 @@ export function buildMapBridges(
   // Fallback for hints added after routing (e.g. connectivity repair or direct caller)
   for (let i = 0; i < hintPool.length; i++) {
     const [ax, az, bx, bz, hw] = hintPool[i];
-    addSpec(ax, az, bx, bz, hw, 'bridge');
+    addSpec(ax, az, bx, bz, hw, spanStructureKind(Math.hypot(bx - ax, bz - az)));
   }
 
   const bridges: MapBridge[] = [];

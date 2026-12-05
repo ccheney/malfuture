@@ -35,6 +35,9 @@ import type {
   MapTheme,
   ProductionQueueItem,
   RelicTeamBonuses,
+  RocketFlameKind,
+  RocketStagePose,
+  StarshipMissionPhase,
   StrategyAdjacencyBonuses,
   StrategyDirectiveBonuses,
   StrategyDoctrineBonuses,
@@ -57,6 +60,7 @@ import { repairDronesMethods } from './sim/repairDrones.js';
 import { combatDamageMethods } from './sim/combatDamage.js';
 import { commandsMethods } from './sim/commands.js';
 import { serializationMethods } from './sim/serialization.js';
+export { SAVE_VERSION, validateSavedSnapshot, validateSavedMatchPayload } from './sim/serialization.js';
 import { netCommandsMethods } from './sim/netCommands.js';
 import { netSnapshotApplyMethods } from './sim/netSnapshotApply.js';
 
@@ -145,6 +149,7 @@ export interface SimUnitState extends UnitState {
   _deadHandled?: boolean;
   _pendingGarrisonId?: number | string;
   wasVisibleToLocal?: boolean;
+  lastSeenLocalTime?: number;
   _blockedSec?: number;
   _blockedRepathAt?: number;
   _blockedGridVer?: number;
@@ -192,6 +197,7 @@ export interface SimBuildingState extends BuildingState {
   _deployHpRatio?: number;
   _deadHandled?: boolean;
   wasVisibleToLocal?: boolean;
+  lastSeenLocalTime?: number;
   _infSources?: InfluenceSource[];
   _infTick?: number;
   _infVer?: number;
@@ -530,6 +536,11 @@ export interface SimScrapField {
   isWreckagePile: boolean;
 }
 
+// The stage-pose and mission-phase contracts live in types.ts; these names are kept for sim callers.
+export type SimRocketFlameKind = RocketFlameKind;
+export type SimRocketStagePose = RocketStagePose;
+export type SimStarshipMissionPhase = StarshipMissionPhase;
+
 export interface SimLaunchingRocket {
   id: number;
   buildingId: number;
@@ -538,8 +549,22 @@ export interface SimLaunchingRocket {
   baseY: number;
   y: number;
   z: number;
+  padX: number;
+  padY: number;
+  padZ: number;
+  dirX: number;
+  dirZ: number;
   age: number;
   duration: number;
+  phase: SimStarshipMissionPhase;
+  satsDeployed: boolean;
+  padDestroyed: boolean;
+  stageSepFired: boolean;
+  boosterCatchFired: boolean;
+  shipFlipFired: boolean;
+  shipCatchFired: boolean;
+  booster: SimRocketStagePose;
+  ship: SimRocketStagePose;
 }
 
 export interface SimBurnupSat {
@@ -615,7 +640,20 @@ export interface SimBusAudioEvent {
   x?: number;
   z?: number;
   label?: string;
+  /** false: an announce event whose spoken line is skipped (ping, toast and sound still play). */
+  voiced?: boolean;
+  /** Voice the line anyway when this team is the viewer's team or an ally. */
+  voiceForTeam?: number;
   [key: string]: unknown;
+}
+
+export interface AlertPingOptions {
+  /** false keeps the ping and the announce event but asks the consumer not to speak the cue. */
+  voiced?: boolean;
+  /** Skip the spatial/temporal ping dedup (used for relic transit pings throttled per core). */
+  bypassDedup?: boolean;
+  /** Voice an unvoiced cue anyway for this team and its allies (decided by the consumer). */
+  voiceForTeam?: number;
 }
 
 export interface SimNetEvent {
@@ -676,6 +714,8 @@ export interface SimWeather {
   gustPhase: number;
   lightningFlash: number;
   lightningCooldown: number;
+  /** The MapTheme's weather bias (#79): weighs the next-weather draw toward this type. */
+  bias?: string | null;
   [key: string]: unknown;
 }
 

@@ -100,9 +100,9 @@ export const CROSSING_HARDWARE_PROP_STATS: Record<string, Wave7CityPropStat> = {
 };
 
 export const CROSSING_HARDWARE_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
-  viaductDeck: { r: 1.0, g: 0.78, b: 0.36, rad: 12.0, y: 2.35, intensity: 0.85 },
-  roofedTunnelPortal: { r: 1.0, g: 0.74, b: 0.28, rad: 11.5, y: 2.2, intensity: 0.82 },
-  causewayCulvert: { r: 1.0, g: 0.78, b: 0.36, rad: 11.0, y: 2.3, intensity: 0.78 },
+  viaductDeck: { r: 1.0, g: 0.86, b: 0.36, rad: 12.0, y: 2.35, intensity: 0.85 },
+  roofedTunnelPortal: { r: 1.0, g: 0.84, b: 0.28, rad: 11.5, y: 2.2, intensity: 0.82 },
+  causewayCulvert: { r: 1.0, g: 0.86, b: 0.36, rad: 11.0, y: 2.3, intensity: 0.78 },
 };
 
 export function buildCrossingHardwareProps({

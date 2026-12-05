@@ -6,10 +6,11 @@
 import type { BuildingState, FactionDef, SimulationLike, TeamState, UnitState } from '../../game/types.js';
 import type { GroundLayersState } from './groundLayers.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
-import { PALETTE } from '../../assets/palette.js';
+import { DISTRICT_STYLE_NEONS, PALETTE } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_LIGHT_EMITTERS, WAVE6_NON_SHADOW_PROPS } from '../../assets/cityPropsWave6.js';
 import {
+  WAVE7_CRASHED_HULK_PARTS,
   WAVE7_LIGHT_EMITTERS,
   WAVE7_NON_BUILDING_PROP_TYPES,
   WAVE7_NON_SHADOW_PROPS,
@@ -53,6 +54,7 @@ import {
   SIGNAGE_FS,
 } from '../shaders.js';
 import { ICON_STUDIO_VS, ICON_STUDIO_FS } from './iconBaker.js';
+import { DEAD_COLOR_STYLE } from '../../game/map/constants.js';
 
 export type GLContextLike = WebGL2RenderingContext;
 
@@ -509,6 +511,10 @@ export interface RenderEntityData {
   scale?: number;
   rocketStage?: string;
   rocketProgress?: number;
+  flightCount?: number;
+  catchCarriageY?: number;
+  catchArmClose?: number;
+  missionPhase?: string;
   vetRank?: number;
   isLeviathan?: boolean;
   [key: string]: unknown;
@@ -524,6 +530,8 @@ export interface RenderableItem {
   wy: number;
   wz: number;
   yaw: number;
+  pitch?: number;
+  roll?: number;
   sx: number;
   sy: number;
   sz: number;
@@ -875,9 +883,43 @@ export interface RenderSimulationLike {
       x: number;
       y: number;
       z: number;
+      padX?: number;
+      padY?: number;
+      padZ?: number;
+      dirX?: number;
+      dirZ?: number;
       vy?: number;
       age?: number;
       duration?: number;
+      phase?: string;
+      satsDeployed?: boolean;
+      padDestroyed?: boolean;
+      booster?: {
+        x: number;
+        y: number;
+        z: number;
+        yaw: number;
+        pitch: number;
+        roll: number;
+        throttle: number;
+        flameKind: string;
+        caught: boolean;
+        crashed: boolean;
+        visible: boolean;
+      };
+      ship?: {
+        x: number;
+        y: number;
+        z: number;
+        yaw: number;
+        pitch: number;
+        roll: number;
+        throttle: number;
+        flameKind: string;
+        caught: boolean;
+        crashed: boolean;
+        visible: boolean;
+      };
     }>;
     burnupSats?: Array<{
       id?: number;
@@ -913,9 +955,43 @@ export interface RenderSimulationLike {
       x: number;
       y: number;
       z: number;
+      padX?: number;
+      padY?: number;
+      padZ?: number;
+      dirX?: number;
+      dirZ?: number;
       vy?: number;
       age?: number;
       duration?: number;
+      phase?: string;
+      satsDeployed?: boolean;
+      padDestroyed?: boolean;
+      booster?: {
+        x: number;
+        y: number;
+        z: number;
+        yaw: number;
+        pitch: number;
+        roll: number;
+        throttle: number;
+        flameKind: string;
+        caught: boolean;
+        crashed: boolean;
+        visible: boolean;
+      };
+      ship?: {
+        x: number;
+        y: number;
+        z: number;
+        yaw: number;
+        pitch: number;
+        roll: number;
+        throttle: number;
+        flameKind: string;
+        caught: boolean;
+        crashed: boolean;
+        visible: boolean;
+      };
     }>;
     burnupSats?: Array<{
       id?: number;
@@ -941,6 +1017,8 @@ export interface RenderSimulationLike {
     snowDepth?: number;
     wetness?: number;
     lightningFlash?: number;
+    /** Blackout Megaplex neon rain: tints rain streaks cyan. */
+    neonRain?: boolean;
   } | null;
   lowPower?: Record<string, boolean>;
   relics?: SimulationLike['relics'];
@@ -1541,6 +1619,8 @@ export const NON_BUILDING_PROP_TYPES = new Set<string>([
   'cyberCrateCluster',
   'pipeBridge',
   ...WAVE7_NON_BUILDING_PROP_TYPES,
+  // The crashed ship's hulk parts are wreckage, not buildings (#66): no 1.2x scale, no building glow.
+  ...WAVE7_CRASHED_HULK_PARTS,
 ]);
 
 export const isCityBuildingProp = (type: string | null | undefined): boolean =>
@@ -1695,8 +1775,9 @@ export function createRendererPrograms(gl: GLContextLike): RendererProgramMap {
   return programs;
 }
 
-// District neon palettes matching resolveBuildingPalette() in propInstanced.vert
-export const DEAD_COLOR_STYLE = 10;
+// District neon palettes matching resolveBuildingPalette() in propInstanced.vert. The dead style is
+// defined once, with the map's colour styles (#77).
+export { DEAD_COLOR_STYLE };
 
 export function isDeadPropColorStyle(colorStyle: number | null | undefined): boolean {
   return (
@@ -1714,18 +1795,7 @@ export interface PropCityGlow {
   weight: number;
 }
 
-const STYLE_NEONS: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
-  [1.0, 0.18, 0.62, 0.18, 0.94, 1.0], // 0: Neo-Tokyo Magenta
-  [1.0, 0.66, 0.18, 1.0, 0.92, 0.62], // 1: Brutalist Terracotta
-  [0.2, 0.96, 0.56, 0.1, 0.8, 0.78], // 2: Bio-Corp Ceramic
-  [1.0, 0.22, 0.28, 1.0, 0.52, 0.14], // 3: Syndicate Crimson
-  [0.22, 0.6, 1.0, 0.82, 0.96, 1.0], // 4: Arcology Cobalt
-  [0.76, 1.0, 0.22, 1.0, 0.68, 0.14], // 5: Acid Ochre Yard
-  [0.68, 0.32, 1.0, 1.0, 0.36, 0.56], // 6: Ultraviolet Market
-  [1.0, 0.82, 0.28, 0.28, 0.9, 0.88], // 7: Chalk Solar-Tech
-  [1.0, 0.42, 0.12, 0.34, 0.95, 0.68], // 8: Verdigris Foundry
-  [0.95, 0.18, 0.24, 0.34, 0.72, 1.0], // 9: Stealth Blacknet
-];
+const STYLE_NEONS = DISTRICT_STYLE_NEONS;
 
 export interface CityGlowSpec {
   r: number;

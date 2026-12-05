@@ -6,7 +6,7 @@
 
 import { clamp } from '../engine/math.js';
 import type { RTSCamera } from '../engine/camera.js';
-import { REVIEW_NIGHT_TIME_OF_DAY, normalizeTimeOfDay, type ReviewPose } from '../game/reviewPoses.js';
+import { REVIEW_NIGHT_TIME_OF_DAY, normalizeTimeOfDay, type ReviewPose } from './reviewPoses.js';
 
 export interface ReviewUrlOptions {
   enabled: boolean;

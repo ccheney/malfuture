@@ -9,6 +9,8 @@
  *   denials gracefully with zero thrown errors.
  */
 
+import { FACTION_LORE, PLAYABLE_FACTIONS, type LoreEntry } from './factionLore.js';
+
 const NUMBER_WORDS: Record<string, number> = {
   one: 1,
   two: 2,
@@ -181,6 +183,91 @@ export const SPEECH_BIASING_PHRASES = Object.freeze([
   { phrase: 'pause game', boost: 4.5 },
   { phrase: 'resume game', boost: 4.5 },
 ]);
+
+function normalizeAliasPhrase(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replaceAll(/[-_/]+/g, ' ')
+    .replaceAll(/[^a-z0-9\s]/g, ' ')
+    .replaceAll(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Faction lore aliases (#125). Each faction's full names, the last two words of
+ * names with three or more words, and the card shorts map to the base id.
+ * A lore alias only matches when the transcript carries a verb of its own
+ * category (build / train / fire), so ordinary speech without a verb parses
+ * exactly as the generic tables do. A phrase that two ids of one category
+ * share, or that a generic alias of any category contains (`catalyst`,
+ * `orbital`), is left out, so the generic phrases keep their meaning.
+ */
+const GENERIC_ALIAS_PHRASES: readonly string[] = [...BUILDING_ALIASES, ...UNIT_ALIASES, ...POWER_ALIASES].map(
+  (row) => row[0]
+);
+
+function isInsideGenericAlias(phrase: string): boolean {
+  const re = new RegExp(`\\b${phrase.replaceAll(/\s+/g, '\\s+')}\\b`);
+  return GENERIC_ALIAS_PHRASES.some((generic) => re.test(generic));
+}
+
+function buildLoreAliasList(category: 'buildings' | 'units' | 'powers'): readonly AliasRow[] {
+  const targets = new Map<string, { id: string; label: string } | 'shared'>();
+  const add = (phrase: string, id: string, label: string) => {
+    const clean = normalizeAliasPhrase(phrase);
+    if (clean.length < 3 || isInsideGenericAlias(clean)) return;
+    const cur = targets.get(clean);
+    if (!cur) targets.set(clean, { id, label });
+    else if (cur !== 'shared' && cur.id !== id) targets.set(clean, 'shared');
+  };
+  for (const fid of PLAYABLE_FACTIONS) {
+    const table: Readonly<Record<string, LoreEntry>> = FACTION_LORE[fid][category];
+    for (const [id, entry] of Object.entries(table)) {
+      const words = normalizeAliasPhrase(entry.name).split(' ');
+      add(entry.name, id, entry.name);
+      if (words.length >= 3) add(words.slice(-2).join(' '), id, entry.name);
+      add(entry.short, id, entry.name);
+    }
+  }
+  const rows: AliasRow[] = [];
+  for (const [phrase, target] of targets) {
+    if (target !== 'shared') rows.push([phrase, target.id, target.label]);
+  }
+  // Longest phrase first, so "flak box turret wall" wins over "turret wall".
+  rows.sort((a, b) => b[0].length - a[0].length || (a[0] < b[0] ? -1 : 1));
+  return Object.freeze(rows);
+}
+
+const LORE_BUILDING_ALIASES = buildLoreAliasList('buildings');
+const LORE_UNIT_ALIASES = buildLoreAliasList('units');
+const LORE_POWER_ALIASES = buildLoreAliasList('powers');
+
+const POWER_VERB_RE = /\b(fire|launch|use|activate|cast|trigger|unleash|call\s+in)\b/;
+const BUILD_VERB_RE = /\b(build|construct|place|erect)\b/;
+const TRAIN_VERB_RE = /\b(train|produce|queue|recruit|make|spawn|deploy)\b/;
+
+function phraseRegExp(phrase: string): RegExp {
+  return new RegExp(`\\b${phrase.replaceAll(/\s+/g, '\\s+')}\\b`);
+}
+
+/**
+ * First lore alias in the transcript whose category verb is spoken outside the
+ * alias itself, so a name such as "Nomad Land-Train" does not supply its own
+ * "train" ("attack the land train" stays no command).
+ */
+function findLoreMatch(
+  text: string,
+  loreTable: readonly AliasRow[],
+  verbRe: RegExp
+): { id: string; label: string; matchedPhrase: string } | null {
+  for (const [phrase, id, label] of loreTable) {
+    const re = phraseRegExp(phrase);
+    if (re.test(text) && verbRe.test(text.replace(re, ' '))) {
+      return { id, label, matchedPhrase: phrase };
+    }
+  }
+  return null;
+}
 
 export type VoiceCommandCategory = 'selection' | 'camera' | 'build' | 'train' | 'tactical' | 'power' | 'system';
 
@@ -482,7 +569,7 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
   // 4. Commander Powers (check before build so "fire superweapon" / "orbital strike" routes to power)
   const isExplicitBuildVerb = /\b(build|construct|place|make|erect|deploy)\b/.test(norm);
   if (!isExplicitBuildVerb) {
-    const powerMatch = findAliasMatch(norm, POWER_ALIASES);
+    const powerMatch = findLoreMatch(norm, LORE_POWER_ALIASES, POWER_VERB_RE) || findAliasMatch(norm, POWER_ALIASES);
     if (powerMatch) {
       return {
         action: 'power',
@@ -506,11 +593,13 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
   }
 
   // 5. Build structures
-  const buildVerb = /\b(build|construct|place|erect)\b/.test(norm);
-  const trainVerb = /\b(train|produce|queue|recruit|make|spawn|deploy)\b/.test(norm);
+  const buildVerb = BUILD_VERB_RE.test(norm);
+  const trainVerb = TRAIN_VERB_RE.test(norm);
 
   if (buildVerb || !trainVerb) {
-    const bMatch = findAliasMatch(norm, BUILDING_ALIASES);
+    const bMatch =
+      (buildVerb ? findLoreMatch(norm, LORE_BUILDING_ALIASES, BUILD_VERB_RE) : null) ||
+      findAliasMatch(norm, BUILDING_ALIASES);
     if (bMatch && (buildVerb || !findAliasMatch(norm, UNIT_ALIASES))) {
       return {
         action: 'build',
@@ -525,9 +614,12 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
 
   // 6. Train units
   if (trainVerb || !buildVerb) {
-    const uMatch = findAliasMatch(norm, UNIT_ALIASES);
+    const uMatch =
+      (trainVerb ? findLoreMatch(norm, LORE_UNIT_ALIASES, TRAIN_VERB_RE) : null) || findAliasMatch(norm, UNIT_ALIASES);
     if (uMatch) {
-      const parsedCount = parseSmallNumber(norm);
+      // Count from the words around the name, so "K-9 Striker" or "Six-Cell Hive-Truck" is not read as a count.
+      const countText = norm.replace(phraseRegExp(uMatch.matchedPhrase), ' ');
+      const parsedCount = parseSmallNumber(countText);
       const count = parsedCount !== null ? Math.min(5, Math.max(1, parsedCount)) : 1;
       return {
         action: 'train',

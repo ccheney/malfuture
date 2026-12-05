@@ -2,7 +2,7 @@
  * Shared constants, map presets metadata, urban prop catalogs, and pure noise/grid helpers.
  */
 
-import { MAP_SIZE, clamp, lerp } from '../../engine/math.js';
+import { MAP_SIZE, SeededRNG, clamp, lerp } from '../../engine/math.js';
 import {
   MAPGEN_VERSION,
   type Crossing,
@@ -27,6 +27,7 @@ import {
   WAVE2_MAP_SEEDS,
   WAVE2_HAZARD_CONFIG,
 } from '../wave2MapConfig.js';
+import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
 
 export {
   MAPGEN_VERSION,
@@ -60,6 +61,76 @@ export const HAZARD_FAMILY_HUES = {
 } as const;
 
 export const HAZARD_RESERVED_HUE_SET: ReadonlySet<string> = new Set<string>(Object.values(HAZARD_FAMILY_HUES));
+
+export type HazardHueFamily = keyof typeof HAZARD_FAMILY_HUES;
+
+/**
+ * A hazard family's hue band (#80): hues within this many degrees of the family hue, at HSL saturation
+ * above `HAZARD_HUE_BAND_MIN_SATURATION`, read as that hazard. Non-hazard scenery keeps out of the band
+ * of every family a map has. 6 degrees: at 10, eight of the ten district neon styles fall in a band
+ * and a map with heat, cryo and EMP hazards would have two styles left for four regions.
+ */
+export const HAZARD_HUE_BAND_HALF_WIDTH = 6;
+export const HAZARD_HUE_BAND_MIN_SATURATION = 0.5;
+
+/** Hue in degrees [0, 360) and HSL saturation of a linear RGB colour in 0..1. */
+export function rgbHueSaturation(r: number, g: number, b: number): [number, number] {
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const d = mx - mn;
+  if (d <= 0) return [0, 0];
+  const l = (mx + mn) * 0.5;
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h *= 60;
+  if (h < 0) h += 360;
+  return [h, s];
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+const HAZARD_FAMILY_HUE_DEG: ReadonlyArray<[HazardHueFamily, number]> = (
+  Object.keys(HAZARD_FAMILY_HUES) as HazardHueFamily[]
+).map((f) => [f, rgbHueSaturation(...hexRgb(HAZARD_FAMILY_HUES[f]))[0]]);
+
+/** The hazard family whose hue band holds this colour, or null (`#rrggbb` or linear RGB 0..1). */
+export function hazardHueBandOf(color: string | readonly [number, number, number]): HazardHueFamily | null {
+  const [r, g, b] = typeof color === 'string' ? hexRgb(color) : color;
+  const [h, s] = rgbHueSaturation(r, g, b);
+  if (s <= HAZARD_HUE_BAND_MIN_SATURATION) return null;
+  for (const [family, fh] of HAZARD_FAMILY_HUE_DEG) {
+    const d = Math.abs(h - fh);
+    if (Math.min(d, 360 - d) <= HAZARD_HUE_BAND_HALF_WIDTH) return family;
+  }
+  return null;
+}
+
+/**
+ * Props that are a hazard's own cause or rule building (#80): their lights may carry the family's hue.
+ * Every other prop light, scene emitter and district style keeps out of the bands.
+ */
+export const HAZARD_SOURCE_PROP_TYPES: ReadonlySet<string> = new Set([
+  'geothermalWellhead',
+  'pipelineJunctionValve',
+  'plasmaSubstation',
+  'overgrownConservatoryArch',
+  'outfallWeir',
+  'pumpHouse',
+]);
+
+/**
+ * Passable street accents that stand on a district kerb tile where a blocking pick would close a link
+ * core (#47, #19). The audit reports their share of district props (`districtKerbAccentShare`).
+ */
+export const KERB_PASSABLE_ACCENTS: readonly string[] = [
+  'steamVentGrate',
+  'hologramProjectorPad',
+  'neonLanternArch',
+  'crosswalkSignalArch',
+];
 
 /**
  * Live (non-dead) signage prop types carrying skyline, wide, tall, marquee,
@@ -166,6 +237,12 @@ export const EXPANSION_MAP_BY_ID: Record<string, (typeof EXPANSION_MAPS)[number]
   EXPANSION_MAPS.map((m) => [m.id, m])
 );
 
+/**
+ * Registry of preset map ids. `generateMap` only checks `MAP_SEEDS[mapId]` to recognise a preset;
+ * the seed values below are NOT used for generation since #32 (every preset is generated from
+ * `resolveMapSeed`, which returns `DEFAULT_PRESET_MAP_SEED`). They stay unused until the curated
+ * per-map seeds land in Phase 3 (#79).
+ */
 export const MAP_SEEDS: Record<string, number> = {
   // 2P (curated deterministic seeds)
   rustbasin: 104729,
@@ -186,7 +263,7 @@ export const MAP_SEEDS: Record<string, number> = {
   // Expansion maps
   orbital_graveyard: 1384511,
   maglev_ringline: 5309,
-  shattered_causeway: 6421,
+  shattered_causeway: 2746,
   resonator_spire: 2027,
   blackout_megaplex: 7541,
   // Wave 2 signature maps
@@ -468,10 +545,38 @@ export interface ProceduralConfigSummary {
 }
 
 export interface MapGenerationMetrics {
-  generationMs: number;
+  /** Coarse cells expanded routing inter-settlement roads (unchanged meaning since Phase 0). */
   routerNodeExpansions: number;
   placementAttempts: number;
   propsPlaced: number;
+  /** Coarse cells expanded routing portal roads and bridgehead connectors (Phase 1). */
+  networkNodeExpansions?: number;
+  /** Cells expanded routing power and pipeline links: coarse router cells plus fine cells of pipeline reroutes (Phase 1). */
+  utilityNodeExpansions?: number;
+  /** Fine cells expanded routing tracks to resource places (Phase 1). */
+  trackNodeExpansions?: number;
+  /** Fine cells expanded routing scene spurs to the road network (Phase 2a). */
+  sceneNodeExpansions?: number;
+}
+
+/** One planned utility prop: the prop stage places it at exactly this tile. */
+export interface UtilityPlanSite {
+  type: 'utilityPowerPylon' | 'pipelineSegmentRun' | 'pipelineJunctionValve' | 'pipeBridge';
+  tx: number;
+  tz: number;
+  yaw: number;
+  /**
+   * Planned for a scene tap (#22): held off the link lane cores. Network sites (no flag) keep the
+   * tiles the network chose before scenes, which may stand on a road kerb as they do on master.
+   */
+  tap?: boolean;
+}
+
+/** Utility dressing planned in the graph stage (#45). */
+export interface UtilityPlan {
+  sites: UtilityPlanSite[];
+  /** Per power link, the indices into `sites` of its pylons in path order; catenary spans join neighbours. */
+  powerRuns: number[][];
 }
 
 export interface MapDataFields {
@@ -511,6 +616,11 @@ export interface MapDataFields {
   cacheSpawns?: MapFeatureAnchor[];
   vaultSpawns?: MapFeatureAnchor[];
   techLandmarks?: MapTechLandmarkAnchor[];
+  /**
+   * Spacing floor (tiles) the contested set (relays, fortified ruins, unique landmarks) was picked at
+   * (#64): 12, stepped down one tile at a time on maps that cannot hold 12, never below 8.
+   */
+  contestedAnchorFloor?: number;
   maglevRoute?: WorldTilePoint[];
   waystations?: MapWaystationAnchor[];
   bridges?: MapBridge[];
@@ -532,6 +642,15 @@ export interface MapDataFields {
   fields?: MapFields;
   zones?: MapLandUseZones;
   sceneSites?: SceneSite[];
+  /**
+   * Tiles the scene stage paved as asphalt (spurs and asphalt pads). Spurs are dead ends, so the
+   * audit leaves these out when it looks for a settlement road loop. Rebuilt with the map, never saved.
+   */
+  scenePavedTiles?: number[];
+  /** Utility dressing sites chosen in the graph stage (`planUtilityDressing`), placed by the prop stage. */
+  utilityPlan?: UtilityPlan;
+  /** The severed-overpass site chosen in the road stage (`cutSeveredOverpass`), if any. */
+  severedOverpass?: { tx: number; tz: number; yaw: number; linkId: number };
   worldGraph: WorldGraph;
   generationMetrics?: MapGenerationMetrics;
   _baseCornerR?: Float32Array;
@@ -774,16 +893,64 @@ export const BIO_CIVIC_ACCENTS = [
 ];
 
 /**
- * Derive a deterministic positive safe-integer prop ID from `(stage, anchorTile, slot)`
- * so adding or removing props in other generation stages leaves existing IDs unchanged.
+ * Every generation stage that stamps prop ids (`MapProp.stage`), plus `sim_prop`, the simulation's
+ * fallback for props placed without a generator id. Each name must map to a distinct
+ * `propStageKey24`, or two stages would share one id space (checked in tests/mapGen.test.js).
  */
-export function deriveStablePropId(stage: string, anchorTile: number, slot = 0): number {
+export const PROP_ID_STAGES: readonly string[] = Object.freeze([
+  'scatter',
+  'district_core',
+  'district_curb',
+  'district_lot',
+  'district_infill',
+  'maglev_rail',
+  'frontier_hardware',
+  'vignettes',
+  'network_bridges',
+  'network_utility',
+  'network_dressing',
+  'district_skirt',
+  'highway_dressing',
+  'expansion_frame',
+  'frontier_outpost',
+  'acid_islet',
+  'sky_drone',
+  'rock_crag',
+  'tree_cluster',
+  'spore_fern',
+  'bush_moss',
+  // One stage per scene kit (`scene_<kit id>`), so a kit's props keep their ids when another kit changes.
+  ...DEFAULT_SCENE_KITS.map((kit) => `scene_${kit.id}`),
+  'sim_prop',
+]);
+
+/** 24-bit, non-zero key of a stage name (FNV-1a folded), the high part of every prop id. */
+export function propStageKey24(stage: string): number {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < stage.length; i++) {
     h ^= stage.charCodeAt(i);
     h = Math.imul(h, 16777619) >>> 0;
   }
-  const stage24 = ((h ^ (h >>> 16)) % 0xffffff) + 1;
+  // `>>> 0` keeps the fold unsigned; a signed fold gave negative ids for about half the stages.
+  return (((h ^ (h >>> 16)) >>> 0) % 0xffffff) + 1;
+}
+
+/**
+ * A prop stage's own random stream, derived from the map seed and the stage name (#21), so a stage
+ * that places more or fewer props never shifts the draws of another stage.
+ */
+export function createStageRng(mapSeed: number, stage: string): SeededRNG {
+  return new SeededRNG(
+    (Math.imul(mapSeed >>> 0, 0x9e3779b1) ^ Math.imul(propStageKey24(stage), 0x85ebca6b)) >>> 0 || 1
+  );
+}
+
+/**
+ * Derive a deterministic positive safe-integer prop ID from `(stage, anchorTile, slot)`
+ * so adding or removing props in other generation stages leaves existing IDs unchanged.
+ */
+export function deriveStablePropId(stage: string, anchorTile: number, slot = 0): number {
+  const stage24 = propStageKey24(stage);
   const tile16 = Math.max(0, Math.floor(anchorTile)) & 0xffff;
   const slot12 = Math.max(0, Math.floor(slot)) & 0xfff;
   return stage24 * 0x10000000 + tile16 * 0x1000 + slot12 + 1;
@@ -792,16 +959,44 @@ export function deriveStablePropId(stage: string, anchorTile: number, slot = 0):
 export const DEFAULT_PRESET_MAP_SEED = 1337;
 
 /**
- * Resolve the deterministic seed for a preset or procedural map.
- * Phase 3 resolves every preset map to its curated deterministic seed in `MAP_SEEDS`
- * unless an explicit override is provided.
+ * Resolve the deterministic seed for a preset or procedural map. This is the one place that
+ * decides which seed a map is generated from.
+ *
+ * - `explicitSeed` is a top-level seed: a replay header, a save, the dev review mode, a host's
+ *   resolved lobby seed or a test that passes `seed` to `Simulation`. It is the only override a
+ *   preset accepts.
+ * - `proceduralSeed` is the procedural generator's seed (`procedural.seed` in a match or lobby
+ *   config). It is read only when `mapId === 'procedural'`, and then before `explicitSeed`: each
+ *   caller passes its own procedural precedence chain here, so this function never reorders the
+ *   seed a procedural map gets. A preset never reads it, so a seed the player typed or rerolled
+ *   for a procedural map cannot leak into a preset.
+ * - With neither, a preset plays its curated seed in `MAP_SEEDS` (Phase 3, #79) and a procedural
+ *   map falls back to `DEFAULT_PRESET_MAP_SEED`, so tests and gameplay generate the same maps.
  */
-export function resolveMapSeed(mapId: MapId, explicitSeed?: number | string): number {
+export function resolveMapSeed(mapId: MapId, explicitSeed?: unknown, proceduralSeed?: unknown): number {
   const fallback = mapId === 'procedural' ? DEFAULT_PRESET_MAP_SEED : (MAP_SEEDS[mapId] ?? DEFAULT_PRESET_MAP_SEED);
-  if (explicitSeed !== undefined && explicitSeed !== null && explicitSeed !== '') {
+  const hasValue = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
+  if (mapId === 'procedural' && hasValue(proceduralSeed)) {
+    return normalizeSeed(proceduralSeed, fallback);
+  }
+  if (hasValue(explicitSeed)) {
     return normalizeSeed(explicitSeed, fallback);
   }
   return fallback >>> 0;
+}
+
+/**
+ * The seed a skirmish start plays (`startSkirmish` in main.ts): an explicit top-level `seed`
+ * (replay, save, review tool, a host's resolved multiplayer seed) wins; otherwise a procedural map
+ * reads its procedural seed and a preset its curated seed. `procedural` is the config the start
+ * built when `opts.procedural` is absent.
+ */
+export function resolveSkirmishSeed(
+  mapId: MapId,
+  opts: { seed?: unknown; procedural?: { seed?: unknown } | null },
+  procedural?: { seed?: unknown } | null
+): number {
+  return resolveMapSeed(mapId, opts.seed, opts.procedural?.seed ?? opts.seed ?? procedural?.seed);
 }
 
 export function normalizeSeed(raw: unknown, fallback = DEFAULT_PRESET_MAP_SEED): number {
@@ -900,6 +1095,44 @@ export function hasAdjacentBiome(biomes: Uint8Array, tx: number, tz: number, tar
   return false;
 }
 
+/**
+ * `hasAdjacentBiome` answered in O(1) from one summed-area table per queried biome, built on first
+ * use. Same results as `hasAdjacentBiome` while the tiles of the queried biomes do not change, so a
+ * caller that later repaints tiles must only query biomes the repaint neither writes nor overwrites.
+ */
+export function createBiomeAdjacency(
+  biomes: Uint8Array
+): (tx: number, tz: number, targetBiome: number, radius?: number) => boolean {
+  const W = MAP_SIZE + 1;
+  const tables = new Map<number, Int32Array>();
+  const tableFor = (biome: number): Int32Array => {
+    let t = tables.get(biome);
+    if (!t) {
+      t = new Int32Array(W * W);
+      for (let z = 0; z < MAP_SIZE; z++) {
+        let row = 0;
+        for (let x = 0; x < MAP_SIZE; x++) {
+          if (biomes[z * MAP_SIZE + x] === biome) row++;
+          t[(z + 1) * W + x + 1] = t[z * W + x + 1] + row;
+        }
+      }
+      tables.set(biome, t);
+    }
+    return t;
+  };
+  return (tx, tz, targetBiome, radius = 1) => {
+    const t = tableFor(targetBiome);
+    const x0 = Math.max(0, tx - radius);
+    const x1 = Math.min(MAP_SIZE - 1, tx + radius);
+    const z0 = Math.max(0, tz - radius);
+    const z1 = Math.min(MAP_SIZE - 1, tz + radius);
+    if (x0 > x1 || z0 > z1) return false;
+    let n = t[(z1 + 1) * W + x1 + 1] - t[z0 * W + x1 + 1] - t[(z1 + 1) * W + x0] + t[z0 * W + x0];
+    if (tx >= 0 && tx < MAP_SIZE && tz >= 0 && tz < MAP_SIZE && biomes[tz * MAP_SIZE + tx] === targetBiome) n--;
+    return n > 0;
+  };
+}
+
 export function minDistToSpawns(tx: number, tz: number, spawns: readonly TilePoint[]): number {
   let m = Infinity;
   for (let i = 0; i < spawns.length; i++) {
@@ -918,9 +1151,11 @@ export function getSpawnZoneBounds(spawn: TilePoint): { minX: number; maxX: numb
 }
 
 export function isInsideSpawnBuildZone(tx: number, tz: number, spawns: readonly TilePoint[]): boolean {
+  // Same bounds as getSpawnZoneBounds, without allocating a bounds object per call (hot path).
   for (let i = 0; i < spawns.length; i++) {
-    const b = getSpawnZoneBounds(spawns[i]);
-    if (tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ) return true;
+    const s = spawns[i];
+    if (tx < clamp(s.tx - 10, 2, MAP_SIZE - 3) || tx > clamp(s.tx + 10, 2, MAP_SIZE - 3)) continue;
+    if (tz >= clamp(s.tz - 10, 2, MAP_SIZE - 3) && tz <= clamp(s.tz + 10, 2, MAP_SIZE - 3)) return true;
   }
   return false;
 }

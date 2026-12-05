@@ -41,6 +41,7 @@ import {
   type DynamicBufferState,
   type GpuMesh,
 } from './gl.js';
+import { CATENARY_LINK_CAP } from '../game/map/propPlacement.js';
 import { SHADOW_DEPTH_VS, SHADOW_DEPTH_FS, MESH_CEL_VS, MESH_CEL_FS, FX_OVERLAY_VS, FX_OVERLAY_FS } from './shaders.js';
 
 export type RgbColor = readonly [number, number, number] | number[] | Float32Array;
@@ -234,6 +235,13 @@ interface ExpansionParticle {
 }
 
 const MAX_EXP_PARTICLES = 2400;
+/**
+ * Catenary vertex budget: 4 ribbon vertices per segment, 4 segments per span once a map holds more
+ * than 220 spans (6 below that, which still fits), for every span the map may hold.
+ */
+const CATENARY_VERT_BUDGET = CATENARY_LINK_CAP * 4 * 4;
+/** Track marker posts: two ribbons (8 vertices) each, for up to 256 posts. */
+const TRACK_MARKER_VERT_BUDGET = 256 * 8;
 
 function encodeExpansionObjectId(index: number): number {
   const slot = 1 + ((index + 170) % 254);
@@ -2689,9 +2697,12 @@ export class ExpansionRenderer {
         | undefined
     )?.catenaryLinks;
     if (Array.isArray(catenaryLinks)) {
+      // Catenary has its own vertex budget, sized from the map-side cap, so every span the map
+      // holds is drawn; the shared fx buffers grow on demand (`_ensureFxCapacity`, `fxBatch.update`).
       const segs = catenaryLinks.length > 220 ? 4 : 6;
+      const catenaryVertEnd = this._fxVertCount + CATENARY_VERT_BUDGET;
       for (let i = 0; i < catenaryLinks.length; i++) {
-        if (this._fxVertCount + segs * 4 >= 16200) break;
+        if (this._fxVertCount + segs * 4 > catenaryVertEnd) break;
         const lk = catenaryLinks[i];
         if (
           !lk ||
@@ -2747,8 +2758,9 @@ export class ExpansionRenderer {
         | undefined
     )?.trackMarkers;
     if (Array.isArray(trackMarkers)) {
+      const markerVertEnd = this._fxVertCount + TRACK_MARKER_VERT_BUDGET;
       for (let i = 0; i < trackMarkers.length; i++) {
-        if (this._fxVertCount + 12 >= 16200) break;
+        if (this._fxVertCount + 8 > markerVertEnd) break;
         const mk = trackMarkers[i];
         if (!mk || !inBounds(mk.x, mk.z, 2.0)) continue;
         if (!this._isExplored(sim, mk.x, mk.z)) continue;

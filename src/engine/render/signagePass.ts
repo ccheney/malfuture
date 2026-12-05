@@ -240,10 +240,11 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   roofedTunnelPortal: [{ x: 0, y: 2.22, z: 1.17, w: 2.04, h: 0.28, yaw: 0, slotType: 'tunnel' }],
   causewayCulvert: [{ x: 1.9, y: 0.92, z: 0, w: 0.86, h: 0.24, yaw: Math.PI * 0.5, slotType: 'highway' }],
 
-  // Hazard perimeter & substation/transformer mounts (sq_hazard slot 10, bldg_power slot 22)
+  // Hazard perimeter & substation/transformer mounts (sq_hazard slot 10, bldg_power slot 22).
+  // `hazard` mounts only show near a geo vent or cryo leak (see resolvePropSignageMounts).
+  // No utilityPowerPylon row: at the 2.65 crossarm the front lattice legs stand in front of the plate.
   substationRelayTower: [{ x: -0.36, y: 1.02, z: 0.805, w: 0.96, h: 0.24, yaw: 0, slotType: 'power' }],
   plasmaSubstation: [{ x: -0.62, y: 0.72, z: 0.505, w: 0.82, h: 0.21, yaw: 0, slotType: 'power' }],
-  utilityPowerPylon: [{ x: 0, y: 2.65, z: 0.12, w: 1.04, h: 0.26, yaw: 0, slotType: 'power' }],
   jerseyBarrierRun: [{ x: -0.72, y: 0.44, z: 0.215, w: 0.38, h: 0.38, yaw: 0, slotType: 'hazard' }],
   checkpointBarricade: [{ x: -0.78, y: 0.42, z: 0.315, w: 0.4, h: 0.4, yaw: 0, slotType: 'hazard' }],
   concreteRetainingWall: [{ x: 0, y: 1.08, z: 0.055, w: 0.52, h: 0.52, yaw: 0, slotType: 'hazard' }],
@@ -378,15 +379,83 @@ function getInfluenceTint(sim: RenderSimulationLike | null | undefined, wx: numb
 
 const SIGNAGE_CHUNK_GRID = 8;
 
+/**
+ * A `hazard` mount (sq_hazard, slot 10) is shown only on a prop within this many tiles of a hazard
+ * anchor (geothermal vent or cryo leak), so the sign means a hazard is actually there. Barriers,
+ * retaining walls and pipelines elsewhere (highway dressing, checkpoints, outskirts) carry no sign.
+ */
+export const HAZARD_SIGN_RADIUS_TILES = 5;
+
+interface SignageIndexEntry {
+  prop: PropInstanceLike;
+  idx: number;
+  mounts: SignageMount[];
+}
+
 interface SignageSpatialIndex {
   len: number;
   worldSize: number;
   chunkSize: number;
-  chunks: Array<Array<{ prop: PropInstanceLike; idx: number }>>;
-  flat: Array<{ prop: PropInstanceLike; idx: number }>;
+  chunks: Array<Array<SignageIndexEntry>>;
+  flat: Array<SignageIndexEntry>;
+  hazardSrcA: unknown;
+  hazardSrcB: unknown;
   tintVer: number;
   tintSim: RenderSimulationLike | null | undefined;
   tintCache: Map<PropInstanceLike, RgbTuple | null>;
+}
+
+type HazardAnchorLike = { x?: number; z?: number; tx?: number; tz?: number } | null | undefined;
+
+/**
+ * Hazard anchor sources for the hazard sign gate: the live hazard system's vents and leaks (the
+ * positions the player sees, after cryo snapping), else the map's generated anchors.
+ */
+function getHazardAnchorSources(sim: RenderSimulationLike | null | undefined): [unknown, unknown] {
+  const hz = sim?.hazards as { geoVents?: unknown; cryoLeaks?: unknown } | null | undefined;
+  const map = sim?.map as { geoVents?: unknown; cryoLeaks?: unknown } | null | undefined;
+  const vents = Array.isArray(hz?.geoVents) ? hz.geoVents : Array.isArray(map?.geoVents) ? map.geoVents : null;
+  const leaks = Array.isArray(hz?.cryoLeaks) ? hz.cryoLeaks : Array.isArray(map?.cryoLeaks) ? map.cryoLeaks : null;
+  return [vents, leaks];
+}
+
+function collectHazardAnchorsWorld(sources: [unknown, unknown]): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const src of sources) {
+    if (!Array.isArray(src)) continue;
+    for (let i = 0; i < src.length; i++) {
+      const a = src[i] as HazardAnchorLike;
+      if (!a) continue;
+      const ax = typeof a.x === 'number' ? a.x : typeof a.tx === 'number' ? (a.tx + 0.5) * TILE_SIZE : NaN;
+      const az = typeof a.z === 'number' ? a.z : typeof a.tz === 'number' ? (a.tz + 0.5) * TILE_SIZE : NaN;
+      if (Number.isFinite(ax) && Number.isFinite(az)) out.push([ax, az]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Mounts a prop actually shows: all of its type's mounts, minus `hazard` mounts unless the prop is
+ * within `HAZARD_SIGN_RADIUS_TILES` of a hazard anchor. Computed once per map in the spatial index.
+ */
+export function resolvePropSignageMounts(
+  type: string,
+  wx: number,
+  wz: number,
+  hazardAnchors: ReadonlyArray<readonly [number, number]>
+): SignageMount[] {
+  const mounts = PROP_SIGNAGE_MOUNTS[type];
+  if (!mounts || mounts.length === 0) return [];
+  if (!mounts.some((m) => m.slotType === 'hazard')) return mounts;
+  const r = HAZARD_SIGN_RADIUS_TILES * TILE_SIZE;
+  const r2 = r * r;
+  let nearHazard = false;
+  for (let i = 0; i < hazardAnchors.length && !nearHazard; i++) {
+    const dx = wx - hazardAnchors[i][0];
+    const dz = wz - hazardAnchors[i][1];
+    if (dx * dx + dz * dz <= r2) nearHazard = true;
+  }
+  return nearHazard ? mounts : mounts.filter((m) => m.slotType !== 'hazard');
 }
 
 const _signageSpatialCache = new WeakMap<PropInstanceLike[], SignageSpatialIndex>();
@@ -397,23 +466,32 @@ function getSignageSpatialIndex(
 ): SignageSpatialIndex {
   const mapTiles = (sim?.map as { size?: number } | undefined)?.size ?? 128;
   const worldSize = mapTiles * TILE_SIZE;
+  const hazardSources = getHazardAnchorSources(sim);
   let index = _signageSpatialCache.get(staticProps);
-  if (!index || index.len !== staticProps.length || index.worldSize !== worldSize) {
+  if (
+    !index ||
+    index.len !== staticProps.length ||
+    index.worldSize !== worldSize ||
+    index.hazardSrcA !== hazardSources[0] ||
+    index.hazardSrcB !== hazardSources[1]
+  ) {
     const chunkSize = Math.max(1, worldSize / SIGNAGE_CHUNK_GRID);
-    const chunks: Array<Array<{ prop: PropInstanceLike; idx: number }>> = Array.from(
+    const chunks: Array<Array<SignageIndexEntry>> = Array.from(
       { length: SIGNAGE_CHUNK_GRID * SIGNAGE_CHUNK_GRID },
       () => []
     );
-    const flat: Array<{ prop: PropInstanceLike; idx: number }> = [];
+    const flat: Array<SignageIndexEntry> = [];
+    const hazardAnchors = collectHazardAnchorsWorld(hazardSources);
     for (let i = 0; i < staticProps.length; i++) {
       const p = staticProps[i];
       if (!p) continue;
-      const mounts = PROP_SIGNAGE_MOUNTS[p.type];
-      if (!mounts || mounts.length === 0) continue;
-      const entry = { prop: p, idx: i };
-      flat.push(entry);
+      if (!PROP_SIGNAGE_MOUNTS[p.type]) continue;
       const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
       const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+      const mounts = resolvePropSignageMounts(p.type, wx, wz, hazardAnchors);
+      if (mounts.length === 0) continue;
+      const entry = { prop: p, idx: i, mounts };
+      flat.push(entry);
       const cx = clamp(Math.floor(wx / chunkSize), 0, SIGNAGE_CHUNK_GRID - 1);
       const cz = clamp(Math.floor(wz / chunkSize), 0, SIGNAGE_CHUNK_GRID - 1);
       chunks[cz * SIGNAGE_CHUNK_GRID + cx].push(entry);
@@ -424,6 +502,8 @@ function getSignageSpatialIndex(
       chunkSize,
       chunks,
       flat,
+      hazardSrcA: hazardSources[0],
+      hazardSrcB: hazardSources[1],
       tintVer: -1,
       tintSim: null,
       tintCache: new Map(),
@@ -483,13 +563,14 @@ export function collectVisibleSignageQuads({
     p: PropInstanceLike,
     i: number,
     isExpansionEntity: boolean,
-    infCache: Map<PropInstanceLike, RgbTuple | null> | null
+    infCache: Map<PropInstanceLike, RgbTuple | null> | null,
+    indexedMounts: SignageMount[] | null = null
   ): void => {
     if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) return;
     if (p.hp !== undefined && p.hp <= 0) return;
 
     const type = isExpansionEntity ? 'rail_waystation' : p.type;
-    const mounts = PROP_SIGNAGE_MOUNTS[type];
+    const mounts = indexedMounts ?? PROP_SIGNAGE_MOUNTS[type];
     if (!mounts || mounts.length === 0) return;
 
     const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
@@ -585,7 +666,8 @@ export function collectVisibleSignageQuads({
         hh,
         uv,
         tint: mt.dead ? PALETTE.metal.gunmetal : tint,
-        glitchAmt: mt.dead ? 1.0 : glitchAmt,
+        // A dead mount neither glitches nor glows (#77): emissive 0 means no glow in signage.frag.
+        glitchAmt: mt.dead ? 0.0 : glitchAmt,
         emissive: mt.dead ? 0.0 : isExpansionEntity ? 1.35 : 1.25,
         seed: (seedBase + m) * 0.13,
       });
@@ -604,7 +686,7 @@ export function collectVisibleSignageQuads({
           const bucket = staticIndex.chunks[cz * SIGNAGE_CHUNK_GRID + cx];
           for (let i = 0; i < bucket.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
             const entry = bucket[i];
-            emitProp(entry.prop, entry.idx, false, staticIndex.tintCache);
+            emitProp(entry.prop, entry.idx, false, staticIndex.tintCache, entry.mounts);
           }
         }
       }
@@ -612,7 +694,7 @@ export function collectVisibleSignageQuads({
       const flat = staticIndex.flat;
       for (let i = 0; i < flat.length && quads.length < MAX_SIGNAGE_QUADS; i++) {
         const entry = flat[i];
-        emitProp(entry.prop, entry.idx, false, staticIndex.tintCache);
+        emitProp(entry.prop, entry.idx, false, staticIndex.tintCache, entry.mounts);
       }
     }
   }
