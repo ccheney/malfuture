@@ -1087,3 +1087,74 @@ test('Prompt API copy with nothing explored yet: fallback lines name only the ma
   const head = buildDeterministicSectorHeadline({ mapName: 'Rustbasin Fringe', districtNames: [], landmarkNames: [] });
   assert.equal(/undefined|null/i.test(head.headline), false);
 });
+
+// ============================================================================
+// #95 Road words and arrows: the decal frame in terrainCel.frag is a rotation, never a reflection
+// ============================================================================
+function glslScalarFn(source, name) {
+  const m = source.match(new RegExp(`float\\s+${name}\\s*\\(([^)]*)\\)\\s*\\{([\\s\\S]*?)\\n\\}`));
+  assert.ok(m, `GLSL function ${name} not found`);
+  const params = m[1].split(',').map((p) => p.trim().split(/\s+/).pop());
+  return new Function(...params, `const { sin, cos } = Math;\n${m[2].replace(/\bfloat\s+/g, 'let ')}`);
+}
+
+test('road paint: the decal frame the shader uses reads a word left to right for a viewer facing its yaw (#95)', async () => {
+  const { TERRAIN_CEL_FS } = await import('../src/engine/shaders.js');
+  const { bakeGroundDecalMap, createGroundLayersState, packDecalTexel } = await import(
+    '../src/engine/render/groundLayers.js'
+  );
+  const localX = glslScalarFn(TERRAIN_CEL_FS, 'decalLocalX');
+  const localY = glslScalarFn(TERRAIN_CEL_FS, 'decalLocalY');
+  // The yaw the shader decodes from a packed texel (same bit layout as terrainCel.frag).
+  const decodeYaw = (r, a) => (((r >> 7) << 3) | (a & 7)) * ((Math.PI * 2) / 16);
+
+  for (let code = 0; code < 16; code++) {
+    const [r, , , a] = packDecalTexel(13, 0, (code / 16) * Math.PI * 2, 0, 0, 0, 0, false);
+    const yaw = decodeYaw(r, a);
+    assert.ok(Math.abs(yaw - (code / 16) * Math.PI * 2) < 1e-9, `yaw code ${code} round-trips`);
+    // Jacobian of world (x east, z south) -> atlas (u right, v down). Both frames have the same
+    // handedness, so a non-mirrored mapping has determinant +1.
+    const ux = localX(1, 0, yaw);
+    const uz = localX(0, 1, yaw);
+    const vx = localY(1, 0, yaw);
+    const vz = localY(0, 1, yaw);
+    assert.ok(Math.abs(ux * vz - uz * vx - 1) < 1e-9, `yaw code ${code}: the frame is a rotation, not a reflection`);
+    // Forward maps to the top of the tile (v decreasing) and the viewer's right to u increasing.
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    assert.ok(localY(fx, fz, yaw) < -0.999, `yaw code ${code}: forward is the top of the word`);
+    assert.ok(localX(-fz, fx, yaw) > 0.999, `yaw code ${code}: the viewer's right is the end of the word`);
+  }
+
+  // A highway running east: the SLOW stencil and the arrows are stamped with a yaw whose forward is east.
+  const map = {
+    size: 64,
+    worldGraph: {
+      places: [],
+      links: [
+        {
+          cls: 'highway',
+          state: 'intact',
+          path: [
+            [5, 10],
+            [45, 10],
+          ],
+          crossings: [],
+        },
+      ],
+    },
+  };
+  const st = createGroundLayersState();
+  bakeGroundDecalMap(st, map);
+  const seen = new Set();
+  for (let i = 0; i < st.decalPixels.length; i += 4) {
+    const id = st.decalPixels[i] & 0x0f;
+    if (id !== 13 && id !== 10) continue;
+    seen.add(id);
+    const yaw = decodeYaw(st.decalPixels[i], st.decalPixels[i + 3]);
+    // East is +X; for a viewer heading east, the word's top is east and its first letter is north.
+    assert.ok(localY(1, 0, yaw) < -0.999, `decal ${id}: the top of the paint faces the way the road runs`);
+    assert.ok(localX(0, -1, yaw) < -0.999, `decal ${id}: the first letter is on the driver's left (north)`);
+  }
+  assert.deepEqual([...seen].sort(), [10, 13], 'the road carries a SLOW stencil and straight arrows');
+});
