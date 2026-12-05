@@ -34,8 +34,10 @@ export interface MatchIntroOverlay {
 
 /** HUD containers hidden (and made `inert`) while the intro owns the screen. */
 export const MATCH_INTRO_HUD_IDS: readonly string[] = Object.freeze([
+  'tactical-strip',
+  'hud-status-chips',
   'top-left-hud',
-  'hud-system-bar',
+  'hud-intel-column',
   'bottom-left-stack',
   'command-sidebar',
   'holo-comms-panel',

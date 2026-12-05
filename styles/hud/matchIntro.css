@@ -4,16 +4,20 @@
 
 /* The HUD fade-in belongs to the natural hand-over only; a skip shows the HUD on the same frame and
  * no other HUD transition (e.g. the holo-comms panel's own) is replaced outside that window. */
+body.is-intro-handover #tactical-strip,
+body.is-intro-handover #hud-status-chips,
 body.is-intro-handover #top-left-hud,
-body.is-intro-handover #hud-system-bar,
+body.is-intro-handover #hud-intel-column,
 body.is-intro-handover #bottom-left-stack,
 body.is-intro-handover #command-sidebar,
 body.is-intro-handover #holo-comms-panel {
   transition: opacity 0.72s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
+body.is-match-intro #tactical-strip,
+body.is-match-intro #hud-status-chips,
 body.is-match-intro #top-left-hud,
-body.is-match-intro #hud-system-bar,
+body.is-match-intro #hud-intel-column,
 body.is-match-intro #bottom-left-stack,
 body.is-match-intro #command-sidebar,
 body.is-match-intro #holo-comms-panel {
@@ -103,12 +107,7 @@ body.is-match-intro #holo-comms-panel {
   bottom: clamp(44px, 9.2vh, 84px);
   z-index: 3;
   padding: 52px clamp(28px, 5vw, 72px) 28px;
-  background: linear-gradient(
-    to top,
-    rgba(4, 6, 10, 0.9) 0%,
-    rgba(4, 6, 10, 0.64) 56%,
-    rgba(4, 6, 10, 0) 100%
-  );
+  background: linear-gradient(to top, rgba(4, 6, 10, 0.9) 0%, rgba(4, 6, 10, 0.64) 56%, rgba(4, 6, 10, 0) 100%);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -174,8 +173,10 @@ body.is-match-intro #holo-comms-panel {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  body.is-intro-handover #tactical-strip,
+  body.is-intro-handover #hud-status-chips,
   body.is-intro-handover #top-left-hud,
-  body.is-intro-handover #hud-system-bar,
+  body.is-intro-handover #hud-intel-column,
   body.is-intro-handover #bottom-left-stack,
   body.is-intro-handover #command-sidebar,
   body.is-intro-handover #holo-comms-panel {
