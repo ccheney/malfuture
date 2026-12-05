@@ -309,9 +309,12 @@ test('Upstash pipeline item errors fail the call: a failed SET refuses the publi
   });
 
   // The rate-limit counter uses INCR then EXPIRE ... NX in one pipeline.
+  // EXISTS answers 0, so an upload that got past the limit would find a free id and be stored:
+  // only the rate-limit refusal can answer STORE_UNAVAILABLE here.
   const rlFails = stubUpstashFetch((cmd) => {
     if (cmd[0] === 'INCR') return { error: 'WRONGTYPE Operation against a key holding the wrong kind of value' };
-    return { result: 1 };
+    if (cmd[0] === 'EXISTS') return { result: 0 };
+    return { result: cmd[0] === 'SET' ? 'OK' : 1 };
   });
   await withFetch(rlFails.fetchFn, async () => {
     const store = createUpstashStore('https://redis.example.test', 'stub-token');
@@ -322,6 +325,7 @@ test('Upstash pipeline item errors fail the call: a failed SET refuses the publi
       body: { blob: makeGz(makeSampleReplayV2()).toString('base64') },
     });
     assert.equal(res.statusCode, 503, 'Rate-limit store failure must refuse the upload, not fail open');
+    assert.equal(res.json().code, 'STORE_UNAVAILABLE');
     assert.ok(!rlFails.calls.some((c) => Array.isArray(c.body[0]) && c.body[0][0] === 'SET'), 'Nothing stored');
     const pipeline = rlFails.calls.filter((c) => c.url.endsWith('/pipeline')).at(-1);
     assert.deepEqual(pipeline.body[1], ['EXPIRE', 'rp:rl:203.0.113.10', 3600, 'NX']);
@@ -453,6 +457,25 @@ test('Replay API: 503 when unconfigured, malformed JSON is 400, non-ASCII admin 
   assert.equal(malformed.statusCode, 400);
   assert.equal(malformed.json().code, 'INVALID_JSON');
   assert.equal(malformed.getHeader('cache-control'), 'no-store');
+
+  // The platform parses JSON lazily: reading req.body throws on a malformed body.
+  const lazyReq = Readable.from([]);
+  Object.assign(lazyReq, {
+    method: 'POST',
+    url: '/api/replays',
+    headers: { 'content-type': 'application/json' },
+    socket: { remoteAddress: '203.0.113.10' },
+  });
+  Object.defineProperty(lazyReq, 'body', {
+    get() {
+      throw new SyntaxError('Unexpected end of JSON input');
+    },
+  });
+  const lazyRes = makeMockRes();
+  await replays(lazyReq, lazyRes);
+  assert.equal(lazyRes.statusCode, 400, "a body that fails to parse is the client's error");
+  assert.equal(lazyRes.json().code, 'INVALID_JSON');
+  assert.equal(lazyRes.getHeader('cache-control'), 'no-store');
 
   // Same JavaScript string length as the real token, but multi-byte in UTF-8.
   const gz = makeGz(makeSampleReplayV2()).toString('base64');

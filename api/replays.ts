@@ -123,20 +123,28 @@ async function readPostPayload(req: ReplaysRequest): Promise<{
   const permHeader = getHeaderString(req, 'x-replay-permanent');
   const slugHeader = getHeaderString(req, 'x-replay-slug');
 
-  if (req.body !== undefined && req.body !== null) {
-    if (Buffer.isBuffer(req.body)) {
-      if (req.body.length > MAX_COMPRESSED_BYTES) {
+  // On the platform's parsed-body path, reading `req.body` parses it, and malformed JSON throws
+  // there rather than in this handler.
+  let body: unknown;
+  try {
+    body = req.body;
+  } catch {
+    throw new ReplayHttpError('Malformed JSON body', 400, 'INVALID_JSON');
+  }
+  if (body !== undefined && body !== null) {
+    if (Buffer.isBuffer(body)) {
+      if (body.length > MAX_COMPRESSED_BYTES) {
         throw new ReplayHttpError('Replay exceeds 512 KB compressed limit', 413, 'PAYLOAD_TOO_LARGE');
       }
       return {
-        gzipBuf: req.body,
+        gzipBuf: body,
         title: titleHeader || undefined,
         permanent: permHeader === '1' || permHeader === 'true',
         slug: slugHeader || undefined,
       };
     }
-    if (req.body instanceof Uint8Array) {
-      const buf = Buffer.from(req.body.buffer, req.body.byteOffset, req.body.byteLength);
+    if (body instanceof Uint8Array) {
+      const buf = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
       if (buf.length > MAX_COMPRESSED_BYTES) {
         throw new ReplayHttpError('Replay exceeds 512 KB compressed limit', 413, 'PAYLOAD_TOO_LARGE');
       }
@@ -147,8 +155,8 @@ async function readPostPayload(req: ReplaysRequest): Promise<{
         slug: slugHeader || undefined,
       };
     }
-    if (typeof req.body === 'object' && !Array.isArray(req.body)) {
-      const obj = req.body as Record<string, unknown>;
+    if (typeof body === 'object' && !Array.isArray(body)) {
+      const obj = body as Record<string, unknown>;
       if (typeof obj.blob !== 'string' || !obj.blob) {
         throw new ReplayHttpError('Missing base64 blob field', 400, 'MISSING_BLOB');
       }
@@ -163,10 +171,10 @@ async function readPostPayload(req: ReplaysRequest): Promise<{
         slug: typeof obj.slug === 'string' ? obj.slug : slugHeader || undefined,
       };
     }
-    if (typeof req.body === 'string') {
+    if (typeof body === 'string') {
       let parsed: Record<string, unknown>;
       try {
-        parsed = JSON.parse(req.body) as Record<string, unknown>;
+        parsed = JSON.parse(body) as Record<string, unknown>;
       } catch {
         throw new ReplayHttpError('Malformed JSON body', 400, 'INVALID_JSON');
       }
