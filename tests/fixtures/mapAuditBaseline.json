@@ -513,7 +513,7 @@
       "networkPipeBridges": 12,
       "networkUtilitySitesOnLane": 12,
       "objectiveSitesWithoutProps": 0,
-      "spawnToSpawnPropPathDeltaRatio": 0.04384,
+      "spawnToSpawnPropPathDeltaRatio": 0.03288,
       "objectCounts": {
         "relays": 6,
         "uniqueLandmarks": 4,
@@ -561,7 +561,7 @@
       "networkPipeBridges": 16,
       "networkUtilitySitesOnLane": 23,
       "objectiveSitesWithoutProps": 0,
-      "spawnToSpawnPropPathDeltaRatio": 0.05145,
+      "spawnToSpawnPropPathDeltaRatio": 0.0418,
       "objectCounts": {
         "relays": 6,
         "uniqueLandmarks": 4,
