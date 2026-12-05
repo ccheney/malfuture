@@ -424,7 +424,9 @@ export function updatePerfGovernorPill(
 
   const enabled = state?.enabled !== false;
   const rawLevel = enabled ? Number(state?.level) || 0 : 0;
-  const level = Math.max(0, Math.min(2, Math.round(rawLevel)));
+  // The governor reports levels 0 to 4; the body carries the real level, the pill shows two tones.
+  const reliefLevel = Math.max(0, Math.min(4, Math.round(rawLevel)));
+  const level = Math.min(2, reliefLevel);
   const pressure = String(state?.pressureState || 'nominal');
   const source = String(state?.source || 'frame-time');
 
@@ -432,7 +434,7 @@ export function updatePerfGovernorPill(
   el.dataset.pressure = pressure;
   el.dataset.source = source;
   if (typeof document !== 'undefined' && document.body) {
-    document.body.dataset.perfLevel = String(level);
+    document.body.dataset.perfLevel = String(reliefLevel);
   }
 
   if (!enabled || level === 0) {

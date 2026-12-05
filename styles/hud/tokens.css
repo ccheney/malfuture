@@ -240,15 +240,18 @@ body {
   pointer-events: none;
 }
 
-body[data-perf-level='1'] .pl,
-body[data-perf-level='2'] .pl,
-body[data-perf-level='3'] .pl,
-body[data-perf-level='4'] .pl,
-body[data-perf-level='1'] .comic-panel,
-body[data-perf-level='2'] .comic-panel,
-body[data-perf-level='3'] .comic-panel,
-body[data-perf-level='4'] .comic-panel {
+/* PerfGovernor relief (levels 1 to 4) drops every HUD backdrop blur (#145). */
+body[data-perf-level]:not([data-perf-level='0'])
+  :is(
+    .pl,
+    .comic-panel,
+    .hudv2-directives-row,
+    .hudv2-doctrine-strip,
+    #cataclysm-banner,
+    #ascendance-banner
+  ) {
   backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .lb {
@@ -721,14 +724,22 @@ body[data-perf-level='4'] .comic-panel {
   .flow,
   .pulse,
   #app *,
-  .comic-dialog * {
+  #app *::before,
+  #app *::after,
+  .comic-dialog *,
+  .comic-dialog *::before,
+  .comic-dialog *::after {
     animation: none !important;
   }
   .comic-btn,
   .bt,
   .sw,
   .sw::after,
-  .in {
+  .in,
+  .mi,
+  .prod-card,
+  .gr-arc,
+  .hudv2-directive-btn {
     transition-duration: 0.01ms !important;
   }
 }

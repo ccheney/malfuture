@@ -374,3 +374,54 @@ test('command menu: six items that each open their surface, focus ring, Esc open
   // A surface opened from the menu returns focus to MENU when it closes.
   assert.match(dialogs, /document\.addEventListener\(\s*'close'/);
 });
+
+test('PerfGovernor relief: the body carries levels 0 to 4 and every HUD blur drops (#145)', async () => {
+  const { updatePerfGovernorPill } = await import('../src/ui/hud.js');
+  const prevDoc = globalThis.document;
+  const pill = {
+    hidden: true,
+    dataset: {},
+    setAttribute() {},
+    removeAttribute() {},
+    replaceChildren() {},
+    append() {},
+    querySelector: (sel) => (sel === '.perf-pill-dot' ? { className: '' } : { textContent: '' }),
+  };
+  globalThis.document = { body: { dataset: {} }, getElementById: () => null, createElement: () => ({ className: '' }) };
+  try {
+    updatePerfGovernorPill({ enabled: true, level: 4, pressureState: 'critical' }, pill);
+    assert.equal(globalThis.document.body.dataset.perfLevel, '4');
+    assert.equal(pill.dataset.level, '2', 'the pill keeps two tones');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+  const tokens = read('styles', 'hud', 'tokens.css');
+  const relief = tokens.slice(tokens.indexOf("body[data-perf-level]:not([data-perf-level='0'])"));
+  for (const sel of [
+    '.pl',
+    '.comic-panel',
+    '.hudv2-directives-row',
+    '.hudv2-doctrine-strip',
+    '#cataclysm-banner',
+    '#ascendance-banner',
+  ]) {
+    assert.ok(relief.slice(0, 400).includes(sel), `${sel} loses its blur under relief`);
+  }
+  // Reduced motion stops the boot splash too.
+  const loading = read('styles', 'loading.css');
+  const rm = loading.slice(loading.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+  for (const sel of [
+    '.boot-bg-img',
+    '.boot-pulse-dot',
+    '.boot-progress-fill::after',
+    '.boot-eq-bars span',
+    '.boot-start-wrap',
+    '.boot-start-btn::after',
+  ]) {
+    assert.ok(rm.includes(sel), `${sel} stops under reduced motion`);
+  }
+  assert.ok(
+    !/^\s*\.(cataclysm|ascendance)-banner,/m.test(read('styles', 'expansion.css')),
+    'banner selectors use the ids'
+  );
+});
