@@ -31,6 +31,7 @@ import {
   type SimulationLike,
 } from '../game/types.js';
 import { resolveMapSeed } from '../game/map/constants.js';
+import { MATCH_INTRO_DURATION_SEC } from '../engine/introTimeline.js';
 
 export {
   P2PRoom,
@@ -49,7 +50,12 @@ export type { NetCommand, NetCommandName, NetSnapshot, SimulationLike };
 export const SNAPSHOT_INTERVAL_MS = 80; // ~12.5 Hz
 export const MAX_PLAYERS = 6;
 export const MAX_CHAT_HISTORY = 100;
-export const INTRO_SYNC_TIMEOUT_MS = 12_000;
+/** The intro length is the agreed-start timeout (#108): a peer that never reports ready does not block the start. */
+export const INTRO_SYNC_TIMEOUT_MS = MATCH_INTRO_DURATION_SEC * 1000;
+/** A guest whose `intro_start` never arrives leaves the hold this long after the host's own timeout would fire. */
+export const INTRO_GUEST_RELEASE_GRACE_MS = 2_000;
+/** Most commands held for the agreed start; older ones are dropped beyond this. */
+export const INTRO_HELD_COMMAND_CAP = 256;
 
 export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'move',
@@ -333,7 +339,11 @@ export interface NetMatchStartPayload {
 
 export interface NetIntroStartPayload {
   startTick: number;
-  reason: 'all_ready' | 'timeout';
+  /**
+   * `all_ready` / `timeout`: announced by the host. `host_snapshot`: a guest saw the host's simulation running
+   * before the announcement arrived. `guest_timeout`: a guest released itself because no announcement came.
+   */
+  reason: 'all_ready' | 'timeout' | 'host_snapshot' | 'guest_timeout';
   readyPeers: string[];
   timedOut: boolean;
 }
@@ -538,6 +548,7 @@ export class NetSession {
   _introLocalReady: boolean;
   _introPendingStartTick: number;
   _introTimer: ReturnType<typeof setTimeout> | null;
+  _introHeldCommands: Array<{ team: number; cmd: string; payload: Record<string, unknown>; peerId: string }>;
   stats: NetSessionStats;
 
   constructor(opts: NetSessionOptions = {}) {
@@ -591,6 +602,7 @@ export class NetSession {
     this._introLocalReady = false;
     this._introPendingStartTick = 0;
     this._introTimer = null;
+    this._introHeldCommands = [];
     this.stats = {
       snapshotsSent: 0,
       snapshotsReceived: 0,
@@ -1331,6 +1343,52 @@ export class NetSession {
     this._introStartTick = null;
     this._introLocalReady = false;
     this._introPendingStartTick = 0;
+    this._introHeldCommands = [];
+  }
+
+  /** Host side: true from `launchMatch` until the agreed start is announced. Commands are held meanwhile. */
+  _isIntroHoldActive(): boolean {
+    return this.role === 'host' && this.inMatch && !this._introStartAnnounced && this._introExpectedPeers.size > 0;
+  }
+
+  _holdIntroCommand(team: number, cmd: string, payload: Record<string, unknown>, peerId: string): void {
+    this._introHeldCommands.push({ team, cmd, payload, peerId });
+    if (this._introHeldCommands.length > INTRO_HELD_COMMAND_CAP) {
+      this._introHeldCommands.splice(0, this._introHeldCommands.length - INTRO_HELD_COMMAND_CAP);
+    }
+  }
+
+  _flushIntroHeldCommands(): void {
+    const held = this._introHeldCommands;
+    this._introHeldCommands = [];
+    for (let i = 0; i < held.length; i++) {
+      const c = held[i];
+      this.onCommand(c.team, c.cmd, c.payload, c.peerId);
+    }
+  }
+
+  /** Guest side: leave the hold on a timer if the host's `intro_start` never arrives. */
+  _beginGuestIntroSync(): void {
+    this._clearIntroTimer();
+    this._introTimer = setTimeout(() => {
+      this._introTimer = null;
+      this._releaseGuestIntroHold('guest_timeout');
+    }, this.introTimeoutMs + INTRO_GUEST_RELEASE_GRACE_MS);
+    const maybeTimer = this._introTimer as { unref?: () => void } | null;
+    maybeTimer?.unref?.();
+  }
+
+  _releaseGuestIntroHold(reason: 'host_snapshot' | 'guest_timeout', startTick = 0): void {
+    if (this.role !== 'guest' || !this.inMatch || this._introStartAnnounced) return;
+    this._clearIntroTimer();
+    this._introStartAnnounced = true;
+    this._introStartTick = Math.max(0, Math.floor(Number(startTick) || 0));
+    this.onIntroStart({
+      startTick: this._introStartTick,
+      reason,
+      readyPeers: [],
+      timedOut: reason === 'guest_timeout',
+    });
   }
 
   _hostIntroPeerKey(): string {
@@ -1375,11 +1433,13 @@ export class NetSession {
       return true;
     }
     if (this._introLocalReady) return true;
-    this._introLocalReady = true;
-    return this.room.sendToHost({
+    const sent = this.room.sendToHost({
       t: 'intro_ready',
       peerId: this.localPeerId,
     });
+    // Only a delivered message marks the guest ready, so a failed send can be retried
+    if (sent) this._introLocalReady = true;
+    return sent;
   }
 
   isIntroStarted(): boolean {
@@ -1420,6 +1480,8 @@ export class NetSession {
       readyPeers,
       timedOut,
     });
+    // Orders given during the hold (host and guests) reach the simulation only now, on the agreed tick
+    this._flushIntroHeldCommands();
   }
 
   // =========================================================================
@@ -1451,6 +1513,10 @@ export class NetSession {
 
     // Host or Offline local execution
     this.stats.commandsSent++;
+    if (this._isIntroHoldActive()) {
+      this._holdIntroCommand(this.localTeam, cmd, payload || {}, this.localPeerId);
+      return true;
+    }
     this.onCommand(this.localTeam, cmd, payload || {}, this.localPeerId);
     return true;
   }
@@ -1694,6 +1760,10 @@ export class NetSession {
 
     this.stats.commandsReceived++;
     const payload = msg.payload && typeof msg.payload === 'object' ? (msg.payload as Record<string, unknown>) : {};
+    if (this._isIntroHoldActive()) {
+      this._holdIntroCommand(slotIndex, cmd, payload, peerId);
+      return;
+    }
     this.onCommand(slotIndex, cmd as NetCommandName, payload, peerId);
   }
 
@@ -1801,6 +1871,7 @@ export class NetSession {
         this.inMatch = true;
         this._lastAppliedNetSeq = 0;
         this._resetIntroSync();
+        this._beginGuestIntroSync();
 
         const payload: NetMatchStartPayload = {
           mapgenVersion: this.mapgenVersion,
@@ -1822,6 +1893,7 @@ export class NetSession {
         const reason: 'all_ready' | 'timeout' = msg.reason === 'timeout' ? 'timeout' : 'all_ready';
         const timedOut = Boolean(msg.timedOut ?? reason === 'timeout');
         const readyPeers = Array.isArray(msg.readyPeers) ? msg.readyPeers.map(String) : [];
+        this._clearIntroTimer();
         this._introStartAnnounced = true;
         this._introStartTick = startTick;
         this.onIntroStart({
@@ -1850,6 +1922,8 @@ export class NetSession {
         }
         this.stats.snapshotsReceived++;
         this.stats.lastSnapshotAt = Date.now();
+        // The host broadcasts only once its simulation runs, so a snapshot means the start already happened
+        if (!this._introStartAnnounced) this._releaseGuestIntroHold('host_snapshot', snap.tick);
         this.onSnapshot(snap);
         break;
       }
