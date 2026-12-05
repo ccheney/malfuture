@@ -389,14 +389,11 @@ export interface MapEdgePortal {
 export interface AmbientEmitterAnchor {
   x: number;
   z: number;
-  y?: number;
-  yOffset?: number;
-  kind: 'flare' | 'steam' | 'mist' | 'vent' | 'hologram' | 'warm' | 'beacon';
+  kind: 'flare' | 'steam' | 'mist' | 'vent' | 'hologram';
   intensity?: number;
-  radius?: number;
   color?: string;
+  /** Ambience bed this emitter plays (#90); read by the ambience module only. */
   sound?: string;
-  hero?: boolean;
 }
 
 export interface CatenaryLink {
