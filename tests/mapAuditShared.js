@@ -348,12 +348,12 @@ export const SWEEP_CONTESTED_DIFF_CEILING = 0.16;
 export const SWEEP_CONTESTED_DIFF_OVER_MAX = 6;
 // Two presets cannot hold the contested set 8 tiles apart: in the band, bridge decks, crystal fields,
 // asphalt and relay keep-outs leave too few sites (the relaxed site rule keeps 195 of 682 band tiles
-// on bridgehead and 53 of 439 on shattered_causeway), and on shattered_causeway two relay pairs are
-// 4.2 and 5.0 tiles apart before a landmark or ruin is picked. They are held to the gap they reach,
-// and their recorded floor is that gap rounded down.
+// on bridgehead and 53 of 439 on shattered_causeway at 1337). They are held to the gap they reach,
+// and their recorded floor is that gap rounded down. shattered_causeway plays seed 2746, the largest
+// gap (5.66) of 120 seeds scanned; none reaches 8.
 export const CONTESTED_GAP_EXCEPTIONS = {
   bridgehead: { minGap: 5.5, floor: 5 },
-  shattered_causeway: { minGap: 4.0, floor: 4 },
+  shattered_causeway: { minGap: 5.5, floor: 5 },
 };
 
 /**

@@ -204,7 +204,7 @@ export const MAP_SEEDS: Record<string, number> = {
   // Expansion maps
   orbital_graveyard: 1384511,
   maglev_ringline: 5309,
-  shattered_causeway: 6421,
+  shattered_causeway: 2746,
   resonator_spire: 2027,
   blackout_megaplex: 7541,
   // Wave 2 signature maps
