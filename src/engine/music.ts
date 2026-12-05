@@ -1277,6 +1277,8 @@ export class MusicEngine {
   private _discoveredStingers: Set<string>;
   private _stingerEl: HTMLAudioElement | null;
   private _introStingerEl: HTMLAudioElement | null;
+  private _introStingerSpecId: string | null;
+  private _introStingerFadeTimer: ReturnType<typeof setInterval> | null;
   private _shuffleBag: string[];
   private _allTracksBag: string[];
   private _allTracksIndex: number;
@@ -1329,6 +1331,8 @@ export class MusicEngine {
     this._discoveredStingers = new Set();
     this._stingerEl = null;
     this._introStingerEl = null;
+    this._introStingerSpecId = null;
+    this._introStingerFadeTimer = null;
 
     this._shuffleBag = [];
     this._allTracksBag = [];
@@ -2338,38 +2342,170 @@ export class MusicEngine {
   }
 
   /**
-   * Play the 8-second map-matched intro stinger during the staged match opening (#106),
-   * softening the ambient pad beneath the cue so music opens into the ambient track at hand-over.
+   * Track the music opens into at intro hand-over: the ambient track the map's stinger was made for, so the
+   * stinger and the track share tempo and key (#106). Falls back to the normal ambient pool when unavailable.
+   */
+  resolveIntroHandOverTrack(mapId?: string, themeMusic?: string): string | null {
+    const spec = resolveIntroStinger(mapId ?? this.mapId, themeMusic ?? this.themeMusic);
+    const track = TRACK_MAP[spec.ambientTrack];
+    return track && track.available !== false ? track.id : null;
+  }
+
+  /** Beatless pad that plays under the intro until the hand-over (the map's own beatless slot). */
+  resolveIntroPadTrack(mapId?: string): string | null {
+    const id = mapId ?? this.mapId;
+    const slotId = SOUNDTRACK_CATALOG.maps[id]?.beatless;
+    const slotTrack = slotId ? TRACK_MAP[slotId] : undefined;
+    if (slotTrack && slotTrack.available !== false) return slotTrack.id;
+    const fallback = Object.values(TRACK_MAP).find(
+      (t) => t && t.available !== false && t.mood === 'ambient' && t.beatless
+    );
+    return fallback ? fallback.id : null;
+  }
+
+  private _applyMatchContextFields(ctx: MusicContextOptions): void {
+    if (ctx.mapId) this.mapId = ctx.mapId;
+    if (ctx.mapSeed !== undefined) this.mapSeed = String(ctx.mapSeed ?? '');
+    if (ctx.factionId) this.factionId = ctx.factionId;
+    if (ctx.themeMusic !== undefined) this.themeMusic = ctx.themeMusic || '';
+    this._discoveredStingers.clear();
+    this.combatHeat = 0;
+    this.sustainedCombatSec = 0;
+    this.calmSec = 0;
+  }
+
+  /**
+   * Intro opening (#104 "music stripped back to a pad"): set the match context and play the map's beatless
+   * slot instead of a menu track.
+   */
+  startIntroPad(ctx: MusicContextOptions = {}): void {
+    const modeChanged = this.mode !== 'ambient';
+    this.mode = 'ambient';
+    this._applyMatchContextFields(ctx);
+    if (modeChanged) this._applyDeckVolumes();
+    this._resetAllTracksBag();
+    this._resetShuffleBag('ambient');
+    const padId = this.resolveIntroPadTrack(this.mapId);
+    if (padId) this._switchToTrack(padId, Boolean(ctx.immediate), true);
+  }
+
+  /**
+   * Intro hand-over (#106 "the music opens into the ambient track"): open the ambient track the stinger was
+   * matched to, then continue with the normal ambient rotation.
+   */
+  openIntroAmbient(ctx: MusicContextOptions = {}): void {
+    const modeChanged = this.mode !== 'ambient';
+    this.mode = 'ambient';
+    this._applyMatchContextFields(ctx);
+    if (modeChanged) this._applyDeckVolumes();
+    const bag = this._resetShuffleBag('ambient');
+    const handOverId = this.resolveIntroHandOverTrack(this.mapId, this.themeMusic);
+    if (handOverId) {
+      const idx = bag.indexOf(handOverId);
+      if (idx > 0) {
+        bag.splice(idx, 1);
+        bag.unshift(handOverId);
+      } else if (idx < 0) {
+        bag.unshift(handOverId);
+      }
+      this._poolIndex = 0;
+    }
+    const targetId = bag[0];
+    if (targetId && targetId !== this._currentTrackId) {
+      this._switchToTrack(targetId, Boolean(ctx.immediate), true);
+    }
+  }
+
+  private _ensureIntroStingerEl(spec: MapIntroStingerSpec): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    const audio = this._introStingerEl ?? new Audio();
+    this._introStingerEl = audio;
+    if (this._introStingerSpecId !== spec.id) {
+      // Only reassign the source for a different map, so a preloaded file is not fetched again
+      this._introStingerSpecId = spec.id;
+      audio.preload = 'auto';
+      audio.src = spec.url;
+      audio.load?.();
+    }
+    return audio;
+  }
+
+  /** Fetch the map's stinger during warm-up so the hit is not late on first play. */
+  preloadIntroStinger(mapId?: string, themeMusic?: string): boolean {
+    const spec = resolveIntroStinger(mapId ?? this.mapId, themeMusic ?? this.themeMusic);
+    try {
+      return Boolean(this._ensureIntroStingerEl(spec));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Play the map-matched intro stinger with the title card (#106), ducking the pad under it.
+   * If playback cannot start, the duck is released at once.
    */
   playIntroStinger(mapId?: string, themeMusic?: string): boolean {
     const spec = resolveIntroStinger(mapId ?? this.mapId, themeMusic ?? this.themeMusic);
     if (!this.unlocked || this.isEffectivelyMuted()) return false;
-    this.setVoiceDucking(true, { factor: 0.28, holdMs: 4200, attackSec: 0.08, releaseSec: 0.7 });
+    this._clearIntroStingerFade();
     try {
-      if (typeof Audio !== 'undefined') {
-        const audio = this._introStingerEl ?? new Audio();
-        this._introStingerEl = audio;
-        audio.src = spec.url;
-        audio.volume = Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.92));
-        audio.currentTime = 0;
-        const p = audio.play?.();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-        return true;
+      const audio = this._ensureIntroStingerEl(spec);
+      if (!audio) return false;
+      this.setVoiceDucking(true, { factor: 0.28, holdMs: 4200, attackSec: 0.08, releaseSec: 0.7 });
+      audio.volume = Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.92));
+      audio.currentTime = 0;
+      const p = audio.play?.();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => this.setVoiceDucking(false, { releaseSec: 0.3 }));
       }
+      return true;
     } catch {
-      // Headless / restricted Audio environment
+      this.setVoiceDucking(false, { releaseSec: 0.3 });
     }
     return false;
   }
 
-  stopIntroStinger(): void {
-    try {
-      if (this._introStingerEl) {
-        this._introStingerEl.pause?.();
-        this._introStingerEl.currentTime = 0;
+  private _clearIntroStingerFade(): void {
+    if (this._introStingerFadeTimer !== null) {
+      clearInterval(this._introStingerFadeTimer);
+      this._introStingerFadeTimer = null;
+    }
+  }
+
+  /**
+   * Stop the intro stinger. `fadeSec > 0` fades it out (used on skip); 0 cuts it (new match, loaded save).
+   */
+  stopIntroStinger({ fadeSec = 0 }: { fadeSec?: number } = {}): void {
+    this._clearIntroStingerFade();
+    const audio = this._introStingerEl;
+    const finish = () => {
+      try {
+        if (audio) {
+          audio.pause?.();
+          audio.currentTime = 0;
+        }
+      } catch {
+        // Ignore headless Audio cleanup errors
       }
-    } catch {
-      // Ignore headless Audio cleanup errors
+    };
+    if (audio && fadeSec > 0 && !audio.paused && typeof setInterval === 'function') {
+      const startVol = audio.volume;
+      const steps = Math.max(1, Math.round((fadeSec * 1000) / 25));
+      let step = 0;
+      this._introStingerFadeTimer = setInterval(() => {
+        step++;
+        try {
+          audio.volume = Math.max(0, startVol * (1 - step / steps));
+        } catch {
+          // Ignore
+        }
+        if (step >= steps) {
+          this._clearIntroStingerFade();
+          finish();
+        }
+      }, 25);
+    } else {
+      finish();
     }
     this.setVoiceDucking(false, { releaseSec: 0.45 });
   }
