@@ -19,6 +19,8 @@ export interface CoverSpot {
 
 /** How far from home (world units) a field may be to serve as the staging position. */
 export const COVER_STAGING_REACH = 150;
+/** A field this close to home (world units) is part of the base: the garrison reserve may hold it too. */
+export const COVER_RESERVE_REACH = 45;
 /** Most infantry the commander holds in a staging field at once. */
 export const COVER_FIELD_CAPACITY = 6;
 /** An attack staging field must be within this distance of the target (world units). */
@@ -35,7 +37,10 @@ function isUsable(f: CoverSpot | null | undefined): f is CoverSpot {
 }
 
 function tieBreak(a: CoverSpot, b: CoverSpot): number {
-  return String(a.id ?? '').localeCompare(String(b.id ?? '')) || a.x - b.x || a.z - b.z;
+  const ia = String(a.id ?? '');
+  const ib = String(b.id ?? '');
+  if (ia !== ib) return ia < ib ? -1 : 1;
+  return a.x - b.x || a.z - b.z;
 }
 
 /**

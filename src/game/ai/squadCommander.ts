@@ -21,6 +21,7 @@ import { BIOME } from '../mapGen.js';
 import type { WeaponDef } from '../types.js';
 import {
   COVER_FIELD_CAPACITY,
+  COVER_RESERVE_REACH,
   COVER_SEATED_FRACTION,
   pickAttackCoverField,
   pickStagingCoverField,
@@ -2390,16 +2391,34 @@ export class AISquadCommander {
     const isInfantry = (u: AIUnitState): boolean =>
       (u.category === 'droid' || UNITS[u.type]?.category === 'droid') && !u.flying && !u.isAir;
 
-    // Units already holding the field that went idle somewhere else walk back in
+    // Leave a forming wave alone: once enough idle units for a wave are ready, the wave handler
+    // takes them (cover holders included), so nothing is recruited or walked back.
+    let readyBeyondReserve = -Math.max(0, this.garrisonReserve);
+    for (let i = 0; i < myUnits.length; i++) {
+      const u = myUnits[i];
+      if (u.state === 'IDLE' && isCombatUnit(u) && u.hasRelicId == null && !this._isUnitReserved(u.id)) {
+        readyBeyondReserve++;
+      }
+    }
+    if (readyBeyondReserve >= Math.max(6, this._getMinDiffWaveSize())) return;
+
+    // Units already holding the field that went idle somewhere else walk back in, unless another
+    // role has taken them since
     const moveIds: number[] = [];
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
-      if (!this.coverUnitIds.has(u.id) || u.state !== 'IDLE') continue;
-      if (dist2D(u.x, u.z, field.x, field.z) > seated) moveIds.push(u.id);
+      if (!this.coverUnitIds.has(u.id)) continue;
+      if (u.hasRelicId != null || this._isUnitReserved(u.id)) {
+        this.coverUnitIds.delete(u.id);
+        continue;
+      }
+      if (u.state === 'IDLE' && dist2D(u.x, u.z, field.x, field.z) > seated) moveIds.push(u.id);
     }
 
     // Recruit idle infantry, keeping the garrison reserve (the idle combat units nearest home) back
+    // unless the field is close enough to home to defend it from there
     const room = COVER_FIELD_CAPACITY - this.coverUnitIds.size;
+    const reserveKept = dist2D(field.x, field.z, home.x, home.z) <= COVER_RESERVE_REACH ? 0 : this.garrisonReserve;
     if (room > 0) {
       const idleCombat = myUnits.filter(
         (u) =>
@@ -2413,7 +2432,7 @@ export class AISquadCommander {
       );
       idleCombat.sort((a, b) => dist2D(a.x, a.z, home.x, home.z) - dist2D(b.x, b.z, home.x, home.z) || a.id - b.id);
       const recruits = idleCombat
-        .slice(Math.max(0, this.garrisonReserve))
+        .slice(Math.max(0, reserveKept))
         .filter(isInfantry)
         .sort((a, b) => dist2D(a.x, a.z, field.x, field.z) - dist2D(b.x, b.z, field.x, field.z) || a.id - b.id)
         .slice(0, room);
