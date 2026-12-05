@@ -18,6 +18,7 @@ import { AIInfluenceMap } from '../src/game/ai/influenceMap.js';
 import { AISquadCommander } from '../src/game/ai/squadCommander.js';
 import {
   COVER_FIELD_CAPACITY,
+  COVER_RESERVE_REACH,
   COVER_STAGING_REACH,
   pickAttackCoverField,
   pickStagingCoverField,
@@ -256,10 +257,13 @@ test('cover ring: reveal writes only empty texels on the ring band; stains and t
   const decRad = DECAL_RADIUS_TABLE[2];
   const texel = (wx, wz) => (Math.floor(wz * scale) * size + Math.floor(wx * scale)) * 4;
 
-  // Hand-made baked content: a scorch stain on the ring band, an oil overlay at the disc centre
+  // Hand-made baked content: a scorch stain and a hazard ring on the ring band, an oil overlay at the disc centre
   const onBand = texel(cf.x + decRad * 0.88, cf.z);
   const [sr, sg, sb, sa] = packDecalTexel(DECAL_ID.SCORCH_MARK, 0, 0, 1, 0, 0, 2, false);
   px.set([sr, sg, sb, sa], onBand);
+  const hazardOnBand = texel(cf.x - decRad * 0.88, cf.z);
+  const [hr, hg, hb, ha] = packDecalTexel(DECAL_ID.HAZARD_CHEVRON_RING, 3, 0, 1, 0, 0, 0, false);
+  px.set([hr, hg, hb, ha], hazardOnBand);
   const atCentre = texel(cf.x, cf.z);
   const [or, og, ob, oa] = packDecalTexel(DECAL_ID.NONE, 0, 0, 1, 0, 0, 1, false);
   px.set([or, og, ob, oa], atCentre);
@@ -290,13 +294,17 @@ test('cover ring: reveal writes only empty texels on the ring band; stains and t
     const wz = (Math.floor(t / size) + 0.5) / scale;
     const d = Math.hypot(wx - cf.x, wz - cf.z);
     assert.ok(d >= inner - 1e-6 && d <= decRad + 1e-6, `changed texel at ${d.toFixed(2)}u is off the ring band`);
-    assert.equal(before[i] & 0x0f, DECAL_ID.NONE, 'a baked decal was replaced');
-    assert.equal((before[i + 3] >> 5) & 3, 0, 'a stain texel was replaced');
+    const prevId = before[i] & 0x0f;
+    assert.ok(prevId === DECAL_ID.NONE || (prevId >= 4 && prevId <= 6), `a baked decal ${prevId} was replaced`);
+    assert.equal((px[i + 3] >> 5) & 3, (before[i + 3] >> 5) & 3, 'stain overlay bits are kept');
+    assert.equal(px[i + 3] & 0x80, before[i + 3] & 0x80, 'wet-apron bit is kept');
     assert.equal(px[i] & 0x0f, DECAL_ID.NONE);
     assert.equal((px[i] >> 4) & 7, DECAL_HUE_ID.CYAN);
   }
   assert.ok(changed > 0, 'the ring must draw');
-  assert.deepEqual([...px.slice(onBand, onBand + 4)], [sr, sg, sb, sa], 'stain on the band untouched');
+  assert.equal(px[onBand] & 0x0f, DECAL_ID.NONE, 'on the band a stain decal gives way to the ring');
+  assert.equal((px[onBand + 3] >> 5) & 3, 2, 'and keeps its scorch overlay');
+  assert.deepEqual([...px.slice(hazardOnBand, hazardOnBand + 4)], [hr, hg, hb, ha], 'hazard ring untouched');
   assert.deepEqual([...px.slice(atCentre, atCentre + 4)], [or, og, ob, oa], 'disc centre untouched');
 
   sim.mutators.sceneRules = false;
@@ -306,6 +314,42 @@ test('cover ring: reveal writes only empty texels on the ring band; stains and t
   // Shader: the cover ring has its own ink edge and glow branch
   assert.ok(TERRAIN_CEL_FS.includes('hasCoverOutline'));
   assert.ok(/coverInkW/.test(TERRAIN_CEL_FS) && /coverPaintW/.test(TERRAIN_CEL_FS));
+});
+
+test('cover ring: every generated field draws a ring, even on a stained ruin, and road paint survives (explicit seed)', () => {
+  const sim = new Simulation({ mapId: 'quadrant_megaplex', enableAI: false, seed: 1337 });
+  const fields = sim.map.coverFields || [];
+  const gl = createGroundLayersState();
+  bakeGroundDecalMap(gl, sim.map);
+  const px = gl.decalPixels;
+  const roadTexels = () => {
+    let n = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const id = px[i] & 0x0f;
+      if (id >= 10 && id <= 15) n++;
+    }
+    return n;
+  };
+  const roads = roadTexels();
+  const before = px.slice();
+  sim._updateFog();
+  sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
+  syncGroundDecalFogAndRules(gl, sim, false);
+  assert.equal(gl.coverDecals.length, fields.length);
+  for (const e of gl.coverDecals) {
+    let ring = 0;
+    for (let z = e.z0; z <= e.z1; z++) {
+      for (let x = e.x0; x <= e.x1; x++) {
+        const o = (z * gl.size + x) * 4;
+        if (px[o] !== before[o] && (px[o] >> 4) % 8 === DECAL_HUE_ID.CYAN) ring++;
+      }
+    }
+    assert.ok(ring > 0, `field at ${e.tx},${e.tz} must draw a ring`);
+  }
+  assert.equal(roadTexels(), roads, 'reveal keeps road paint');
+  sim.mutators.sceneRules = false;
+  syncGroundDecalFogAndRules(gl, sim, false);
+  assert.deepEqual(px, before, 'hide restores every byte');
 });
 
 test('cover ring and inspector: only a generated field counts, gated by fog and the mutator', () => {
@@ -344,6 +388,23 @@ test('cover ring and inspector: only a generated field counts, gated by fog and 
   const off = describeMapObject(sim, { kind: 'vignette', id: site.id }, 0);
   assert.equal(
     off.badges.some((b) => /COVER/i.test(b)),
+    false
+  );
+
+  // Unit inspector: infantry in the field show the buff and 22%, a tank shows nothing
+  sim.mutators.sceneRules = true;
+  const droid = sim.spawnUnit(0, 'droid', cf.x, cf.z);
+  const tank = sim.spawnUnit(0, 'tank', cf.x + 0.5, cf.z);
+  const droidInfo = getEntityInspectorData(sim, droid);
+  assert.ok(droidInfo.buffs.some((b) => /Cover Field/.test(b.label)));
+  assert.ok(droidInfo.stats.some((st) => st.id === 'armor' && st.value === '22%'));
+  assert.equal(
+    getEntityInspectorData(sim, tank).buffs.some((b) => /Cover Field/.test(b.label)),
+    false
+  );
+  sim.mutators.sceneRules = false;
+  assert.equal(
+    getEntityInspectorData(sim, droid).buffs.some((b) => /Cover Field/.test(b.label)),
     false
   );
 
@@ -425,7 +486,7 @@ test('cover AI: idle infantry beyond the reserve stand in a known field past the
     moves.push({ ids: [...ids], wx, wz, opts });
     return true;
   };
-  for (let i = 0; i < 8; i++) sim.spawnUnit(1, 'droid', home.x - 6 + (i % 4) * 2, home.z + 4 + Math.floor(i / 4) * 2);
+  for (let i = 0; i < 6; i++) sim.spawnUnit(1, 'droid', home.x - 6 + (i % 3) * 2, home.z + 4 + Math.floor(i / 3) * 2);
   const myUnits = () => sim.units.filter((u) => u && u.team === 1 && u.hp > 0);
 
   // Unexplored: unknown to perception, zero on the cover layer, no move toward it
@@ -468,10 +529,62 @@ test('cover AI: idle infantry beyond the reserve stand in a known field past the
   cmd._handleCoverPositioning(myUnits(), fogAfter, snap1, home);
   assert.ok(moves.some((m) => m.ids.includes(strayId)));
 
+  // A unit another role has taken (here: defending) leaves the cover set and is not walked back
+  moves.length = 0;
+  stray.state = 'IDLE';
+  cmd.activeDefendingIds.add(strayId);
+  cmd._handleCoverPositioning(myUnits(), fogAfter, snap1, home);
+  assert.equal(cmd.coverUnitIds.has(strayId), false);
+  assert.ok(!moves.some((m) => m.ids.includes(strayId)));
+  cmd.activeDefendingIds.delete(strayId);
+
+  // A forming wave is left alone: with enough idle units for a wave, nothing is recruited or moved
+  for (let i = 0; i < 12; i++) sim.spawnUnit(1, 'droid', home.x + 4 + (i % 4) * 2, home.z - 4 - Math.floor(i / 4) * 2);
+  const assignedBefore = cmd.coverUnitIds.size;
+  moves.length = 0;
+  cmd._handleCoverPositioning(myUnits(), fogAfter, snap1, home);
+  assert.equal(moves.length, 0);
+  assert.equal(cmd.coverUnitIds.size, assignedBefore);
+
   // Mutator off: assignments cleared
   sim.mutators.sceneRules = false;
   cmd._handleCoverPositioning(myUnits(), fogAfter, snap1, home);
   assert.equal(cmd.coverUnitIds.size, 0);
+});
+
+test('cover AI: a field next to home may be held by the garrison reserve itself', () => {
+  const { sim, home, enemyHome } = aiScene();
+  const at = pointToward(home, enemyHome, COVER_RESERVE_REACH - 5);
+  const cf = handField('cover_home', at.x, at.z);
+  sim.map.coverFields = [cf];
+  const cmd = new AISquadCommander(sim, 1, AI_DIFFICULTIES.hard);
+  const perc = new AIPerception(sim, 1, AI_DIFFICULTIES.hard);
+  const moves = [];
+  sim.issueMove = (ids, wx, wz) => {
+    moves.push({ ids: [...ids], wx, wz });
+    return true;
+  };
+  const reserve = cmd.garrisonReserve;
+  for (let i = 0; i < reserve; i++) sim.spawnUnit(1, 'droid', home.x - 4 + i * 2, home.z + 4);
+  const scout = sim.spawnUnit(1, 'scout', cf.x, cf.z);
+  sim.setUnitStance([scout.id], 'hold');
+  sim._updateFog();
+  const fog = sim.updateTeamFog(1);
+  const snap = perc.perceive(true);
+  assert.equal(snap.knownCoverFields.length, 1);
+  cmd._handleCoverPositioning(
+    sim.units.filter((u) => u && u.team === 1 && u.hp > 0),
+    fog,
+    snap,
+    home
+  );
+  const idleDroids = sim.units.filter((u) => u && u.team === 1 && u.hp > 0 && u.type === 'droid').length;
+  assert.ok(idleDroids >= reserve);
+  assert.equal(
+    cmd.coverUnitIds.size,
+    Math.min(COVER_FIELD_CAPACITY, idleDroids),
+    'the reserve stands in a field this close to home'
+  );
 });
 
 test('cover AI: staging and attack field choice (pure)', () => {
