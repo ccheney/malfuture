@@ -4254,3 +4254,27 @@ test('Observer HUD parts that set their own display still hide with the hidden a
     /id="observer-hud-root"[^>]*class="[^"]*observer-hud-root/
   );
 });
+
+test('The invite link opens the room from the app root, even after a shared replay rewrote the address (#123)', async () => {
+  const { buildRoomInviteUrl } = await import('../src/ui/dialogs.js');
+  const root = 'https://malfuture.com/';
+  assert.equal(buildRoomInviteUrl('ABCD', root, 'https://malfuture.com/r/xyz123'), 'https://malfuture.com/?room=ABCD');
+  assert.equal(
+    buildRoomInviteUrl('ABCD', root, 'https://malfuture.com/?replay=xyz123#t=5'),
+    'https://malfuture.com/?room=ABCD',
+    'no replay query or hash carries over'
+  );
+  assert.equal(
+    buildRoomInviteUrl('WXYZ', 'https://example.test/game/', 'https://example.test/r/abc'),
+    'https://example.test/game/?room=WXYZ',
+    'an app served under a sub-path keeps it'
+  );
+  assert.equal(
+    buildRoomInviteUrl('ABCD', null, 'https://malfuture.com/r/xyz123'),
+    'https://malfuture.com/?room=ABCD',
+    'with no captured root, the site root'
+  );
+  const src = fs.readFileSync(path.resolve('src/ui/dialogs.ts'), 'utf8');
+  assert.match(src, /buildRoomInviteUrl\(this\.mpState\.roomCode, getAssetRoot\(\), window\.location\.href\)/);
+  assert.doesNotMatch(src, /location\.pathname\}\?room=/);
+});

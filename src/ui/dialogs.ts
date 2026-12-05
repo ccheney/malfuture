@@ -27,6 +27,7 @@ import { EMBLEM_SVGS } from './hud.js';
 import { ExpansionHud, EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 import { attachFallbackTooltip } from './popoverHelpers.js';
 import { normalizeRoomCode } from '../net/p2p.js';
+import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from '../game/types.js';
 
@@ -498,6 +499,19 @@ function resolveFaction(rawFaction: unknown): string {
   if (key && FACTIONS[key as FactionId]) return key;
   const pool = FACTION_ORDER?.length ? FACTION_ORDER : ['ironbloom', 'glassbone', 'chitin'];
   return pool[Math.floor(Math.random() * pool.length)];
+}
+
+/**
+ * The invite link for a room. It is built from the app root captured at boot, not from the current
+ * address: after a share link the address bar reads `/r/<id>`, which opens the replay, not the room.
+ */
+export function buildRoomInviteUrl(roomCode: string, bootRoot: string | null, currentHref: string): string {
+  const root = bootRoot || new URL('/', currentHref).href;
+  const url = new URL(root);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('room', roomCode);
+  return url.href;
 }
 
 export class DialogsController {
@@ -1852,7 +1866,7 @@ export class DialogsController {
     });
     this.btnMpCopyLink?.addEventListener('click', () => {
       if (!this.mpState.roomCode) return;
-      const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(this.mpState.roomCode)}`;
+      const url = buildRoomInviteUrl(this.mpState.roomCode, getAssetRoot(), window.location.href);
       this.onUiClick();
       copyText(url, this.btnMpCopyLink, 'COPY INVITE LINK');
     });
