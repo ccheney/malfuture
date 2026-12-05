@@ -23,7 +23,12 @@ import { restoreWaypoints } from './commands.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 import { getSimNetInterpState, type NetBuildingInterpFields, type NetDeltaSnapshot } from './netCommands.js';
 
-interface OptimisticQueueEntry {
+/**
+ * A guest's own queue entry shown before the host confirms it (#172). Presentation only: it lives in
+ * the guest's copy of the queue, never in saves, snapshots or replays, and is not counted as
+ * population or as a queue entry by tools that report the authoritative queue.
+ */
+export interface OptimisticQueueEntry {
   id?: string;
   type: string;
   progress: number;
@@ -32,36 +37,107 @@ interface OptimisticQueueEntry {
   _optBaseCount?: number;
   _optCost?: number;
   _optAlloy?: number;
+  /** Names the entry so a host refusal can remove it. */
+  _optId?: number;
 }
 
+/** A pending entry lasts this long without a host confirmation or answer (older hosts never answer). */
+export const OPTIMISTIC_QUEUE_TTL_MS = 1500;
+
+let nextOptimisticId = 0;
+
+/** True for a guest's pending (not yet confirmed) queue entry. */
+export function isOptimisticQueueEntry(entry: unknown): boolean {
+  return Boolean(entry) && (entry as OptimisticQueueEntry)._optCreatedAt !== undefined;
+}
+
+const queueKey = (entry: { id?: string; type?: string }): string => entry.type || entry.id || '';
+
+/**
+ * Guest: add a pending entry to `queue`. It stays until the host's queue holds more entries of its
+ * type than the queue held when it was added (pending ones included, so quick repeat clicks each wait
+ * for their own confirmation), until the host refuses it, or until it times out.
+ */
+export function pushOptimisticQueueEntry(
+  queue: OptimisticQueueEntry[],
+  entry: { id?: string; type: string; progress: number; buildTime: number },
+  { nowMs, cost = 0, alloy = 0 }: { nowMs: number; cost?: number; alloy?: number }
+): OptimisticQueueEntry {
+  const key = queueKey(entry);
+  let base = 0;
+  for (let i = 0; i < queue.length; i++) if (queueKey(queue[i]) === key) base++;
+  const pending: OptimisticQueueEntry = {
+    ...entry,
+    _optCreatedAt: nowMs,
+    _optBaseCount: base,
+    _optCost: cost,
+    _optAlloy: alloy,
+    _optId: ++nextOptimisticId,
+  };
+  queue.push(pending);
+  return pending;
+}
+
+/**
+ * Guest: remove the pending entry `optId` (the host refused it). Later pending entries of the same
+ * type move down one place so they are confirmed by the right host entry. False when it is gone.
+ */
+export function dropOptimisticQueueEntry(
+  queues: Record<string, OptimisticQueueEntry[] | undefined> | null | undefined,
+  optId: number
+): boolean {
+  if (!queues) return false;
+  for (const name of Object.keys(queues)) {
+    const q = queues[name];
+    if (!Array.isArray(q)) continue;
+    const idx = q.findIndex((e) => e && e._optId === optId);
+    if (idx < 0) continue;
+    const [removed] = q.splice(idx, 1);
+    const key = queueKey(removed);
+    const removedBase = removed._optBaseCount ?? 0;
+    for (let i = idx; i < q.length; i++) {
+      const e = q[i];
+      if (isOptimisticQueueEntry(e) && queueKey(e) === key && (e._optBaseCount ?? 0) > removedBase) {
+        e._optBaseCount = (e._optBaseCount ?? 0) - 1;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Rebuild a guest queue from the host's, keeping pending entries the host has not confirmed yet.
+ * `nowMs` is the caller's clock (the net layer); without it pending entries do not time out here.
+ */
 function mergeIncomingQueue(
   prevQueue: OptimisticQueueEntry[] | undefined,
   incomingRaw: Array<{ id?: string; type: string; progress: number; buildTime: number }>,
-  completedResearch?: Set<string>
+  completedResearch: Set<string> | undefined,
+  nowMs: number | undefined
 ): Array<{ id?: string; type: string; progress: number; buildTime: number }> {
   const incoming = incomingRaw.map((q) => ({ ...q }));
   if (!Array.isArray(prevQueue) || prevQueue.length === 0) return incoming;
   let hasOptimistic = false;
   for (let i = 0; i < prevQueue.length; i++) {
-    if (prevQueue[i]?._optCreatedAt !== undefined) {
+    if (isOptimisticQueueEntry(prevQueue[i])) {
       hasOptimistic = true;
       break;
     }
   }
   if (!hasOptimistic) return incoming;
-  const nowMs = Date.now();
+  const timed = typeof nowMs === 'number' && Number.isFinite(nowMs);
   const incomingCounts = new Map<string, number>();
   for (let i = 0; i < incoming.length; i++) {
-    const key = incoming[i].type || incoming[i].id || '';
+    const key = queueKey(incoming[i]);
     incomingCounts.set(key, (incomingCounts.get(key) || 0) + 1);
   }
   for (let i = 0; i < prevQueue.length; i++) {
     const opt = prevQueue[i];
     if (opt._optCreatedAt === undefined) continue;
-    if (nowMs - opt._optCreatedAt >= 1500) continue;
+    if (timed && (nowMs as number) - opt._optCreatedAt >= OPTIMISTIC_QUEUE_TTL_MS) continue;
     if (completedResearch && completedResearch.has(opt.id || opt.type)) continue;
-    const key = opt.type || opt.id || '';
-    if ((incomingCounts.get(key) || 0) <= (opt._optBaseCount ?? 0)) {
+    if ((incomingCounts.get(queueKey(opt)) || 0) <= (opt._optBaseCount ?? 0)) {
       incoming.push({ ...opt });
     }
   }
@@ -69,7 +145,11 @@ function mergeIncomingQueue(
 }
 
 export const netSnapshotApplyMethods = {
-  applyNetSnapshot(this: Simulation, snap: NetSnapshot): boolean {
+  /**
+   * Guest: apply a full host snapshot. `nowMs` is the caller's wall clock (main / net layer), used only
+   * to time out the guest's pending queue entries; the sim itself never reads the clock.
+   */
+  applyNetSnapshot(this: Simulation, snap: NetSnapshot, nowMs?: number): boolean {
     if (!snap || typeof snap !== 'object') return false;
     // NetSession refuses a mismatched host at hello, lobby state and match start, and disconnects
     // on the first mismatched snapshot. This is a quiet backstop: refuse like any other invalid input.
@@ -159,19 +239,29 @@ export const netSnapshotApplyMethods = {
           ts.queues = {
             building:
               st.queues.building !== undefined
-                ? mergeIncomingQueue(ts.queues?.building as OptimisticQueueEntry[], st.queues.building)
+                ? mergeIncomingQueue(
+                    ts.queues?.building as OptimisticQueueEntry[],
+                    st.queues.building,
+                    undefined,
+                    nowMs
+                  )
                 : ts.queues.building,
             droid:
               st.queues.droid !== undefined
-                ? mergeIncomingQueue(ts.queues?.droid as OptimisticQueueEntry[], st.queues.droid)
+                ? mergeIncomingQueue(ts.queues?.droid as OptimisticQueueEntry[], st.queues.droid, undefined, nowMs)
                 : ts.queues.droid,
             vehicle:
               st.queues.vehicle !== undefined
-                ? mergeIncomingQueue(ts.queues?.vehicle as OptimisticQueueEntry[], st.queues.vehicle)
+                ? mergeIncomingQueue(ts.queues?.vehicle as OptimisticQueueEntry[], st.queues.vehicle, undefined, nowMs)
                 : ts.queues.vehicle,
             research:
               st.queues.research !== undefined
-                ? mergeIncomingQueue(ts.queues?.research as OptimisticQueueEntry[], st.queues.research, ts.research)
+                ? mergeIncomingQueue(
+                    ts.queues?.research as OptimisticQueueEntry[],
+                    st.queues.research,
+                    ts.research,
+                    nowMs
+                  )
                 : ts.queues.research,
           };
         }

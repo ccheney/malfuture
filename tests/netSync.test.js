@@ -1,7 +1,7 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { MAP_SIZE, TILE_SIZE, SeededRNG } from '../src/engine/math.js';
-import { SIM_DT, BUILDINGS, BASE_ALLOY_STORAGE, MAP_CATALOG } from '../src/game/config.js';
+import { SIM_DT, BUILDINGS, BASE_ALLOY_STORAGE, MAP_CATALOG, UNITS } from '../src/game/config.js';
 import { MAPGEN_VERSION, deriveStablePropId, generateMap, resolveMapSeed } from '../src/game/mapGen.js';
 import { MAP_SEEDS, resolveSkirmishSeed } from '../src/game/map/constants.js';
 import { DialogsController } from '../src/ui/dialogs.js';
@@ -22,11 +22,17 @@ import {
 } from '../src/net/netSync.js';
 import { CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
-import { placementOverlayMethods } from '../src/engine/render/placementOverlay.js';
+import { placementOverlayMethods, clearPendingPlacementGhost } from '../src/engine/render/placementOverlay.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation, validateSavedMatchPayload, validateSavedSnapshot } from '../src/game/simulation.js';
 import { ReplayManager, resolveMatchWinner } from '../src/game/replayManager.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
+import {
+  pushOptimisticQueueEntry,
+  dropOptimisticQueueEntry,
+  isOptimisticQueueEntry,
+} from '../src/game/sim/netSnapshotApply.js';
+import { commandFailureText } from '../src/net/webmcp.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -3204,4 +3210,161 @@ test('Guest playout keeps a steady clock under arrival jitter', () => {
     assert.ok(r.sd < 0.002, `jitter ${jitterMs}: frame step must be steady (sd ${r.sd.toFixed(4)})`);
     assert.ok(r.lagSec < 0.45, `jitter ${jitterMs}: playout lag stays bounded (${r.lagSec.toFixed(3)} s)`);
   }
+});
+
+/** A two-team guest sim with a snapshot of the host applied, plus the guest's team index. */
+function makeQueueGuest() {
+  const slots = [
+    { slotIndex: 0, isHuman: true, faction: 'ironbloom', difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
+    { slotIndex: 1, isHuman: true, faction: 'chitin', difficulty: 'normal', allianceTeam: 2, colorIndex: 2 },
+  ];
+  const hostSim = new Simulation(generateMap('rustbasin'), { slots, localTeam: 0, enableAI: false });
+  const guestSim = new Simulation(generateMap('rustbasin'), {
+    slots,
+    localTeam: 1,
+    isNetClient: true,
+    enableAI: false,
+  });
+  assert.equal(guestSim.applyNetSnapshot(hostSim.packNetSnapshot(0), 0), true);
+  return { hostSim, guestSim, team: 1 };
+}
+
+test('Guest pending queue entries: quick clicks wait for their own confirmation, and a refused one goes at once', () => {
+  const { hostSim, guestSim, team } = makeQueueGuest();
+  const q = guestSim.teams[team].queues.droid;
+  q.length = 0;
+  const entry = { type: 'scout', progress: 0, buildTime: 6 };
+  const first = pushOptimisticQueueEntry(q, entry, { nowMs: 1000, cost: 100, alloy: 0 });
+  const second = pushOptimisticQueueEntry(q, entry, { nowMs: 1010, cost: 100, alloy: 0 });
+  assert.notEqual(first._optId, second._optId);
+  assert.equal(first._optBaseCount, 0);
+  assert.equal(second._optBaseCount, 1, 'the second click waits for a second host entry');
+
+  // The host confirms the first order only: the second stays pending.
+  hostSim.teams[team].queues.droid = [{ type: 'scout', progress: 0.1, buildTime: 6 }];
+  guestSim.applyNetSnapshot(hostSim.packNetSnapshot(0), 1100);
+  const after = guestSim.teams[team].queues.droid;
+  assert.equal(after.length, 2, 'one confirmed entry and one still pending');
+  assert.equal(after.filter(isOptimisticQueueEntry).length, 1);
+  assert.equal(after.find(isOptimisticQueueEntry)._optId, second._optId);
+
+  // A refusal names the entry by id; it goes before any snapshot or timeout.
+  const third = pushOptimisticQueueEntry(guestSim.teams[team].queues.droid, entry, {
+    nowMs: 1200,
+    cost: 100,
+    alloy: 0,
+  });
+  assert.equal(third._optBaseCount, 2);
+  assert.equal(dropOptimisticQueueEntry(guestSim.teams[team].queues, second._optId), true);
+  const left = guestSim.teams[team].queues.droid.filter(isOptimisticQueueEntry);
+  assert.deepEqual(
+    left.map((e) => [e._optId, e._optBaseCount]),
+    [[third._optId, 1]],
+    'later entries of the type move down one place'
+  );
+  assert.equal(
+    dropOptimisticQueueEntry(guestSim.teams[team].queues, second._optId),
+    false,
+    'dropping twice is a no-op'
+  );
+});
+
+test('Guest pending queue entries expire on the time the caller passes, and never count as population', () => {
+  const { hostSim, guestSim, team } = makeQueueGuest();
+  const q = guestSim.teams[team].queues.droid;
+  q.length = 0;
+  const popBefore = guestSim.getPopUsage(team);
+  pushOptimisticQueueEntry(q, { type: 'scout', progress: 0, buildTime: 6 }, { nowMs: 5000, cost: 100, alloy: 0 });
+  assert.deepEqual(guestSim.getPopUsage(team), popBefore, 'a pending entry is not authoritative population');
+
+  const realNow = Date.now;
+  Date.now = () => {
+    throw new Error('applyNetSnapshot must not read the wall clock');
+  };
+  try {
+    guestSim.applyNetSnapshot(hostSim.packNetSnapshot(0), 5000 + 1400);
+    assert.equal(guestSim.teams[team].queues.droid.filter(isOptimisticQueueEntry).length, 1, 'kept inside 1.5 s');
+    guestSim.applyNetSnapshot(hostSim.packNetSnapshot(0), 5000 + 1600);
+    assert.equal(guestSim.teams[team].queues.droid.filter(isOptimisticQueueEntry).length, 0, 'gone after 1.5 s');
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('A refused guest placement or order comes back as rejected with a reason, and its ghost clears at once', async () => {
+  const { hostSim } = makeQueueGuest();
+  const rig = makeClonedNetRig(hostSim);
+  rig.host._peerToSlot.set('g1', 1);
+  rig.host.onCommand = (t, cmd, payload) =>
+    hostSim.executeNetCommand(t, cmd, payload) || {
+      ok: false,
+      reason: hostSim.getNetCommandFailureReason(t, cmd, payload),
+    };
+  const guest = rig.guestNets.get('g1');
+  guest.localTeam = 1;
+  const yard = hostSim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  // On top of the yard: refused for placement.
+  const uiState = { pendingPlacements: [{ type: 'power', tx: yard.tx, tz: yard.tz, createdAtMs: 1000 }] };
+  const ackP = guest.sendCommandAwaitAck('placeBuilding', { type: 'power', tx: yard.tx, tz: yard.tz });
+  rig.flush();
+  const ack = await ackP;
+  assert.equal(ack.status, 'rejected');
+  assert.ok(ack.reason && ack.reason !== 'REJECTED', `a specific reason (${ack.reason})`);
+  assert.equal(clearPendingPlacementGhost(uiState, 'power', yard.tx, yard.tz), true);
+  assert.equal(uiState.pendingPlacements.length, 0);
+  assert.equal(clearPendingPlacementGhost(uiState, 'power', yard.tx, yard.tz), false);
+  assert.ok(commandFailureText(ack.reason).length > 0);
+  assert.equal(commandFailureText('NOT_A_CODE'), commandFailureText('REJECTED'));
+
+  hostSim.teams[1].credits = 0;
+  hostSim.teams[1].alloy = 0;
+  const unitType = Object.keys(UNITS)[0];
+  const expected = hostSim.getNetCommandFailureReason(1, 'trainUnit', { type: unitType })?.code;
+  assert.ok(expected, 'the order is refused on the host');
+  const trainP = guest.sendCommandAwaitAck('trainUnit', { type: unitType });
+  rig.flush();
+  const trainAck = await trainP;
+  assert.equal(trainAck.status, 'rejected');
+  assert.equal(trainAck.reason, expected);
+});
+
+test('A guest wall upgrade ghost clears when the host snapshot shows the upgraded wall', () => {
+  const { hostSim, guestSim, team } = makeQueueGuest();
+  const yard = hostSim.buildings.find((b) => b.team === team && b.type === 'yard');
+  let wall = null;
+  for (let r = 3; r < 10 && !wall; r++) {
+    for (let dx = -r; dx <= r && !wall; dx++) {
+      if (hostSim.canPlaceBuilding(team, 'wall', yard.tx + dx, yard.tz + r)) {
+        wall = hostSim.placeBuilding(team, 'wall', yard.tx + dx, yard.tz + r, { free: true, instant: true });
+      }
+    }
+  }
+  assert.ok(wall, 'a wall to upgrade');
+  hostSim.teams[team].credits = 99999;
+  hostSim.teams[team].alloy = 99999;
+  guestSim.applyNetSnapshot(hostSim.packNetSnapshot(0), 0);
+  if (hostSim.getNetCommandFailureReason(team, 'placeBuilding', { type: 'wallturret', tx: wall.tx, tz: wall.tz })) {
+    // Unlock the upgrade the way the tech tree would.
+    for (const req of BUILDINGS.wallturret.prereq || []) hostSim.teams[team].research.add(req);
+  }
+  const uiState = {
+    placement: null,
+    pendingPlacements: [{ type: 'wallturret', tx: wall.tx, tz: wall.tz, createdAtMs: Date.now() }],
+  };
+  const fakeCtx = {
+    sampleTerrainHeight: () => 0,
+    _pushFxQuadRaw() {},
+    _pushFxQuad() {},
+    _pushGroundLine() {},
+  };
+  placementOverlayMethods._pushPlacementOverlay.call(fakeCtx, guestSim, uiState, 1.0);
+  assert.equal(uiState.pendingPlacements.length, 1, 'the ghost waits for the host');
+  assert.equal(
+    hostSim.executeNetCommand(team, 'placeBuilding', { type: 'wallturret', tx: wall.tx, tz: wall.tz }),
+    true
+  );
+  hostSim.step(SIM_DT);
+  guestSim.applyNetSnapshot(hostSim.packNetSnapshot(0), 0);
+  placementOverlayMethods._pushPlacementOverlay.call(fakeCtx, guestSim, uiState, 1.1);
+  assert.equal(uiState.pendingPlacements.length, 0, 'the upgraded wall confirms the ghost');
 });

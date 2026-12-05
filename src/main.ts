@@ -64,6 +64,13 @@ import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
 import { getSceneKitLore } from './game/mapObjects.js';
 import { resolveSkirmishSeed } from './game/map/constants.js';
 import { Simulation, validateSavedMatchPayload, type SimBuildingState, type SimUnitState } from './game/simulation.js';
+import {
+  dropOptimisticQueueEntry,
+  isOptimisticQueueEntry,
+  OPTIMISTIC_QUEUE_TTL_MS,
+  pushOptimisticQueueEntry,
+} from './game/sim/netSnapshotApply.js';
+import { clearPendingPlacementGhost } from './engine/render/placementOverlay.js';
 import { VersionMismatchError, versionRefusalMessage } from './game/versionRefusal.js';
 import {
   DEFAULT_KEYBINDS,
@@ -139,6 +146,7 @@ import {
   type LobbyState,
   type MatchConfigInput,
   type MySlotPatch,
+  type NetCommandAck,
   type NetIntroStartPayload,
   type NetMatchStartPayload,
   type NetSnapshot,
@@ -150,6 +158,7 @@ import {
   WebMcpBridge,
   ackToDispatchResult,
   buildLobbyStatus,
+  commandFailureText,
   resolveSessionStatus,
   resolveWebMcpPhase,
   shouldRefreshNetStatus,
@@ -687,6 +696,30 @@ async function main(): Promise<void> {
    * - When P2P Guest: sends command over WebRTC to Host and returns `true` (caller skips local sim mutation).
    * - When Offline or Host: returns `false` so local execution runs authoritatively without duplication.
    */
+  let lastRefusalToast = { text: '', atMs: 0 };
+  /** Guest: say why the host refused an order shown early; one toast per reason in a burst (shift-click sends five). */
+  const toastGuestRefusal = (ack: NetCommandAck) => {
+    const text = `Order refused: ${commandFailureText(ack.reason)}`;
+    const nowMs = Date.now();
+    if (text === lastRefusalToast.text && nowMs - lastRefusalToast.atMs < 1500) return;
+    lastRefusalToast = { text, atMs: nowMs };
+    hudRef?.showToast?.(text, 2400);
+  };
+  /**
+   * Guest: after the host answers an order the HUD showed early (placement ghost, pending queue entry),
+   * drop that early copy at once if the order was refused or never sent. `sent` (an older host that
+   * never answers) leaves it to its timeout.
+   */
+  const settleGuestOptimisticAck = (ack: NetCommandAck, dropEarlyCopy: () => boolean) => {
+    if (ack.status !== 'rejected' && ack.status !== 'unsent') return;
+    if (dropEarlyCopy() && ack.status === 'rejected') toastGuestRefusal(ack);
+  };
+  /** Guest: send an order shown early and get the host's answer; null when nothing was sent. */
+  const sendGuestOptimisticCommand = (cmd: string, payload: Record<string, unknown>): Promise<NetCommandAck> | null => {
+    if (sim?.isCinematicLocked?.() || isObserving() || !netSession.isGuest()) return null;
+    return netSession.sendCommandAwaitAck(cmd, payload);
+  };
+
   const dispatchCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
     if (sim?.isCinematicLocked?.()) {
       return true;
@@ -695,6 +728,17 @@ async function main(): Promise<void> {
       return true;
     }
     if (netSession.isGuest()) {
+      if (cmd === 'placeBuilding') {
+        // The input layer draws a ghost for this placement right after dispatch; a refusal removes it.
+        void netSession
+          .sendCommandAwaitAck(cmd, payload)
+          .then((ack) =>
+            settleGuestOptimisticAck(ack, () =>
+              clearPendingPlacementGhost(uiState, payload.type, payload.tx, payload.tz)
+            )
+          );
+        return true;
+      }
       netSession.sendCommand(cmd, payload);
       return true;
     }
@@ -3469,7 +3513,7 @@ async function main(): Promise<void> {
       };
       if (netSession.isGuest() && !isObserving() && !sim.isCinematicLocked?.()) {
         const can = typeof sim.canQueueResearch === 'function' ? sim.canQueueResearch(localTeam, type) : true;
-        dispatchCommand('research', { type });
+        const ackP = sendGuestOptimisticCommand('research', { type });
         const rDef = (RESEARCH as Record<string, ResearchDef | undefined>)[type];
         if (can) {
           const rq = team.queues?.research;
@@ -3477,21 +3521,13 @@ async function main(): Promise<void> {
             const effRes = rDef
               ? getEffectiveItemCost(sim as unknown as HudSimLike, localTeam, 'research', rDef)
               : { vtx: 0, alloy: 0 };
-            rq.push(
-              Object.assign(
-                {
-                  id: type,
-                  type,
-                  progress: 0,
-                  buildTime: rDef?.buildTime ?? 10,
-                },
-                {
-                  _optCreatedAt: Date.now(),
-                  _optBaseCount: 0,
-                  _optCost: effRes.vtx,
-                  _optAlloy: effRes.alloy,
-                }
-              )
+            const pending = pushOptimisticQueueEntry(
+              rq,
+              { id: type, type, progress: 0, buildTime: rDef?.buildTime ?? 10 },
+              { nowMs: Date.now(), cost: effRes.vtx, alloy: effRes.alloy }
+            );
+            void ackP?.then((ack) =>
+              settleGuestOptimisticAck(ack, () => dropOptimisticQueueEntry(team.queues, pending._optId ?? 0))
             );
           }
           audio.playBuildStart();
@@ -3528,9 +3564,10 @@ async function main(): Promise<void> {
       if (netSession.isGuest()) {
         const qKey = cat as 'droid' | 'vehicle';
         const q = team.queues?.[qKey];
-        let existingNonOptCount = 0;
         let pendingVtx = 0;
         let pendingAlloy = 0;
+        // Pending entries are not population in getPopUsage (they are not the host's), so count them here.
+        let pendingPop = 0;
         const nowMs = Date.now();
         for (const qName of ['building', 'droid', 'vehicle', 'research'] as const) {
           const list = team.queues?.[qName];
@@ -3542,11 +3579,10 @@ async function main(): Promise<void> {
               _optCost?: number;
               _optAlloy?: number;
             };
-            if (item._optCreatedAt !== undefined && nowMs - item._optCreatedAt < 1500) {
+            if (isOptimisticQueueEntry(item) && nowMs - (item._optCreatedAt ?? 0) < OPTIMISTIC_QUEUE_TTL_MS) {
               pendingVtx += item._optCost ?? 0;
               pendingAlloy += item._optAlloy ?? 0;
-            } else if (qName === qKey && item.type === type) {
-              existingNonOptCount++;
+              if (qName === 'droid' || qName === 'vehicle') pendingPop += UNITS[item.type || '']?.popCost ?? 1;
             }
           }
         }
@@ -3557,11 +3593,11 @@ async function main(): Promise<void> {
         let remAlloy = (team.alloy ?? 0) - pendingAlloy;
         const popCost = def?.popCost ?? 1;
         const pop = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(localTeam) : null;
-        let remPop = pop ? pop.cap - (pop.used + pop.queued) : 999;
+        let remPop = pop ? pop.cap - (pop.used + pop.queued + pendingPop) : 999;
         const canPrereqs = def ? sim.hasPrereqs(localTeam, def.prereq) : false;
         let queued = 0;
         for (let i = 0; i < batch; i++) {
-          dispatchCommand('trainUnit', { type, category: cat });
+          const ackP = sendGuestOptimisticCommand('trainUnit', { type, category: cat });
           if (
             !isObserving() &&
             !sim.isCinematicLocked?.() &&
@@ -3575,20 +3611,13 @@ async function main(): Promise<void> {
             remCredits -= effCost.vtx;
             remAlloy -= effCost.alloy;
             remPop -= popCost;
-            q.push(
-              Object.assign(
-                {
-                  type,
-                  progress: 0,
-                  buildTime: def.buildTime || 6,
-                },
-                {
-                  _optCreatedAt: nowMs,
-                  _optBaseCount: existingNonOptCount + queued,
-                  _optCost: effCost.vtx,
-                  _optAlloy: effCost.alloy,
-                }
-              )
+            const pending = pushOptimisticQueueEntry(
+              q,
+              { type, progress: 0, buildTime: def.buildTime || 6 },
+              { nowMs, cost: effCost.vtx, alloy: effCost.alloy }
+            );
+            void ackP?.then((ack) =>
+              settleGuestOptimisticAck(ack, () => dropOptimisticQueueEntry(team.queues, pending._optId ?? 0))
             );
             queued++;
           }
@@ -4394,7 +4423,8 @@ async function main(): Promise<void> {
   };
   netSession.onSnapshot = (snap: NetSnapshot) => {
     if (sim && netSession.isGuest()) {
-      sim.applyNetSnapshot?.(snap);
+      // The wall clock only times out this guest's pending queue entries; the sim never reads it.
+      sim.applyNetSnapshot?.(snap, Date.now());
       consumeSelectionSwaps();
     }
   };
