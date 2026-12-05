@@ -72,9 +72,17 @@ vec3 applyExploredTwilight(vec3 color, float visibleMask) {
   return mix(twilight, color, visibleMask);
 }
 
-vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos) {
+vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos, float worldY) {
   float dist = length(viewPos);
-  float mist = smoothstep(52.0, 126.0, dist) * 0.42;
+  float camAlt = max(uCameraPos.y, 18.0);
+  // Scale distance threshold to camera zoom altitude so zoomed-out views don't wash out the center
+  float baseViewDist = camAlt / 0.743;
+  float farFactor = smoothstep(baseViewDist * 1.05, baseViewDist * 2.15, dist);
+  // Fade haze at full zoom-out, high elevation, and night so lit roads/signage/neon stay crisp
+  float zoomFade = 1.0 - smoothstep(54.0, 102.0, camAlt) * 0.62;
+  float nightFade = mix(1.0, 0.52, uWeatherNight);
+  float heightFade = 1.0 - smoothstep(1.5, 16.0, max(worldY, 0.0)) * 0.45;
+  float mist = farFactor * 0.34 * zoomFade * nightFade * heightFade;
   vec3 hazeCol = uHazeColor;
   if (uDisasterReentry > 0.001) {
     hazeCol = mix(hazeCol, vec3(0.95, 0.34, 0.14), clamp(uDisasterReentry * 0.65, 0.0, 0.85));
@@ -83,6 +91,10 @@ vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos) {
     hazeCol = mix(hazeCol, vec3(0.32, 0.18, 0.56), clamp(uIonStorm * 0.65, 0.0, 0.85));
   }
   return mix(color, hazeCol, mist);
+}
+
+vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos) {
+  return applyAtmosphericHaze(color, viewPos, 0.0);
 }
 
 vec3 sampleFogCloud(vec3 worldPos, out vec3 cloudEmissive) {
@@ -229,9 +241,9 @@ vec3 computeComicLighting(
     color += ionCol * (ionRim * clamp(uIonStorm, 0.0, 1.5) * 0.42);
   }
 
-  // Apply Fog of War twilight + subtle far sunlit-mint atmospheric haze (cloud blend happens per-shader)
+  // Apply Fog of War twilight + height-faded theme atmospheric haze (cloud blend happens per-shader)
   color = applyExploredTwilight(color, preFogMasks.y);
-  color = applyAtmosphericHaze(color, viewPos);
+  color = applyAtmosphericHaze(color, viewPos, worldPos.y);
 
   return color;
 }

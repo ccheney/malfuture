@@ -14,7 +14,7 @@
  * `PALETTE` colors and the 14-float MeshBuilder pipeline.
  */
 
-import type { MeshBuilder as MeshBuilderType } from '../../engine/meshBuilder.js';
+import { SPIN_PART, type MeshBuilder as MeshBuilderType } from '../../engine/meshBuilder.js';
 import type { Wave7CityPropStat, Wave7SignageMount } from '../cityPropsWave7.js';
 import type { CityLightEmitter } from '../cityPropsWave5.js';
 import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from '../models.js';
@@ -161,7 +161,8 @@ export function buildLogisticsWasteProps({
   magnetCrane.addPrism(0, 0.14, 0, 8, 0.72, 0.84, 0.28, cargoOchre);
   magnetCrane.addPrism(0, 0.56, 0, 8, 0.56, 0.72, 0.58, M.gunmetal);
   magnetCrane.addCylinder(0, 0.92, 0, 0.5, 0.54, 0.16, 8, M.steel);
-  // Rotating machinery cab + amber work windows
+  // Rotating machinery cab + amber work windows + slewing jib assembly
+  const craneSlewStart = magnetCrane.vertexCount;
   magnetCrane.addBox(-0.14, 1.32, -0.18, 0.92, 0.68, 1.06, M.gunmetal);
   magnetCrane.addBox(-0.14, 1.12, -0.18, 0.96, 0.16, 1.1, cargoOchre);
   magnetCrane.addBox(0.35, 1.38, 0.14, 0.06, 0.3, 0.34, M.amberGlow);
@@ -177,6 +178,7 @@ export function buildLogisticsWasteProps({
   magnetCrane.addCylinder(0, 0.88, 1.72, 0.36, 0.36, 0.08, 8, M.steel);
   magnetCrane.addBox(0.28, 0.92, 1.88, 0.08, 0.08, 0.08, weldSpark);
   magnetCrane.addBox(-0.24, 0.96, 1.56, 0.07, 0.07, 0.07, M.amberGlow);
+  magnetCrane.markSpinRange(craneSlewStart, SPIN_PART.CRANE_Y, 0, 0);
 
   // Helper for jagged scrap metal piles in 3 sizes
   const buildScrapPile = (scale: number, girderCount: number, withSparks: boolean): MeshBuilderType => {

@@ -392,6 +392,8 @@ export interface AmbientEmitterAnchor {
   kind: 'flare' | 'steam' | 'mist' | 'vent' | 'hologram';
   intensity?: number;
   color?: string;
+  /** Ambience bed this emitter plays (#90); read by the ambience module only. */
+  sound?: string;
 }
 
 export interface CatenaryLink {

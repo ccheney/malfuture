@@ -15,6 +15,7 @@ import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { WakeLockManager } from './engine/wakeLock.js';
 import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
+import { AmbienceAudioEngine } from './engine/ambienceAudio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import { createModelLibrary } from './assets/models.js';
@@ -367,6 +368,7 @@ async function main(): Promise<void> {
 
   const music = new MusicEngine();
   const audio = new AudioEngine({ music });
+  const ambience = new AmbienceAudioEngine();
   audio.attachMusicEngine(music);
   // Start on a shuffled beatless/calm chill track during boot
   const chillTracks = music.getCatalog().filter((t) => t.beatless);
@@ -379,6 +381,7 @@ async function main(): Promise<void> {
   let bootSplashRef: BootSplashController | null = null;
   function unlockAudio(): void {
     audio.unlock();
+    ambience.unlock(audio.ctx, audio.getAmbienceOutput());
     music.unlock();
     bootSplashRef?.syncAudio?.(music.getState());
     if (music.unlocked && !music._pendingStart) {
@@ -926,6 +929,9 @@ async function main(): Promise<void> {
     audio.setMasterVolume(settings.masterVol);
     audio.setVolume(settings.sfxVol);
     audio.setMuted(uiState.muted);
+    ambience.setMasterVolume(settings.masterVol);
+    ambience.setVolume(settings.sfxVol);
+    ambience.setMuted(uiState.muted);
     music.setMasterVolume(settings.masterVol);
     music.setVolume(settings.musicVol);
     music.setMuted(uiState.musicMuted);
@@ -981,6 +987,7 @@ async function main(): Promise<void> {
   const setPaused = (paused: boolean) => {
     uiState.paused = Boolean(paused);
     if (sim) sim.paused = uiState.paused;
+    ambience.setPauseMuted(uiState.paused);
     music.setPauseMuted(uiState.paused);
     syncWakeLockWanted();
   };
@@ -1780,6 +1787,7 @@ async function main(): Promise<void> {
     hud.setFactionTheme(resolvedPlayerFaction);
     audio.setLocalFaction?.(resolvedPlayerFaction);
     audio.resetMixAfterDefeat?.();
+    ambience.reset();
     holoComms.resetDefeatOverlay?.();
     holoComms.clearYardDamage?.();
     try {
@@ -1972,6 +1980,7 @@ async function main(): Promise<void> {
       mapId,
       factionId: resolvedPlayerFaction,
       mapSeed: map?.seed ?? mapSeed,
+      themeMusic: map?.mapTheme?.music,
       immediate: Boolean(opts.immediateAudio),
     });
   };
@@ -2064,6 +2073,7 @@ async function main(): Promise<void> {
     hud.setFactionTheme(resolvedPlayerFaction);
     audio.setLocalFaction?.(resolvedPlayerFaction);
     audio.resetMixAfterDefeat?.();
+    ambience.reset();
     holoComms.resetDefeatOverlay?.();
     holoComms.clearYardDamage?.();
     try {
@@ -2126,6 +2136,7 @@ async function main(): Promise<void> {
       mapId,
       factionId: resolvedPlayerFaction,
       mapSeed: map?.seed ?? mapSeed,
+      themeMusic: map?.mapTheme?.music,
     });
     return true;
   };
@@ -2451,6 +2462,7 @@ async function main(): Promise<void> {
   });
   btnReplayExit?.addEventListener('click', () => {
     stopReplayPlayback();
+    ambience.reset();
     setPaused(true);
     dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
     audio.playClick();
@@ -5224,6 +5236,20 @@ async function main(): Promise<void> {
     camera.update(rawDt);
     audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
     audio.update(rawDt);
+    const activeSimForAmbience = dialogs.hasActiveMatch && sim && !sim.gameOver ? sim : null;
+    const ambienceFog = activeSimForAmbience?.fog;
+    ambience.update(rawDt, {
+      sim: activeSimForAmbience,
+      map: activeSimForAmbience?.map ?? null,
+      camera,
+      isExplored:
+        renderer?.ignoreFog || typeof ambienceFog?.isWorldExplored !== 'function'
+          ? null
+          : (wx: number, wz: number) => ambienceFog.isWorldExplored(wx, wz),
+    });
+    if (activeSimForAmbience) {
+      music.checkLandmarkDiscovery(activeSimForAmbience);
+    }
     music.update(rawDt);
     holoComms.renderFrame(rawDt);
 

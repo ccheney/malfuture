@@ -246,7 +246,7 @@ export function buildWave6CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
     highwayLightPylon.addBeveledBox(sx * 0.82, 3.26, 0, 0.44, 0.12, 0.24, 0.03, M.cityHull);
     highwayLightPylon.addBox(sx * 0.82, 3.18, 0, 0.32, 0.05, 0.16, M.amberGlow);
   }
-  highwayLightPylon.addBox(0, 3.44, 0, 0.16, 0.14, 0.16, M.cityNeonA);
+  highwayLightPylon.addBox(0, 3.44, 0, 0.16, 0.14, 0.16, { ...M.cityNeonA, blinkMode: 2 });
 
   // ============================================================================
   // 2. BRIDGE & TUNNEL (6)
@@ -258,7 +258,7 @@ export function buildWave6CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
   for (const sx of [-0.95, 0.95]) {
     bridgeSuspensionPylon.addBeveledBox(sx, yBP + 2.2, 0, 0.48, 4.4, 0.62, 0.06, M.cityHull);
     bridgeSuspensionPylon.addBox(sx, yBP + 4.48, 0, 0.56, 0.22, 0.72, M.cityTrim);
-    bridgeSuspensionPylon.addBox(sx, yBP + 4.72, 0, 0.18, 0.26, 0.18, M.redNeon);
+    bridgeSuspensionPylon.addBox(sx, yBP + 4.72, 0, 0.18, 0.26, 0.18, { ...M.redNeon, blinkMode: 1 });
     bridgeSuspensionPylon.addBox(sx, yBP + 2.4, 0.33, 0.12, 3.6, 0.05, M.cityNeonA);
   }
   bridgeSuspensionPylon.addBox(0, yBP + 2.25, 0, 1.56, 0.34, 0.42, M.steel);
@@ -320,8 +320,8 @@ export function buildWave6CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
   sectorEdgeBlastPortal.addBeveledBox(0, yBP2 + 2.68, 0, 3.55, 0.68, 1.45, 0.08, M.cityTrim);
   sectorEdgeBlastPortal.addBox(0, yBP2 + 1.25, 0, 1.85, 2.25, 0.42, M.steel);
   sectorEdgeBlastPortal.addBox(0, yBP2 + 2.7, 0.75, 2.2, 0.2, 0.06, M.cityNeonA);
-  sectorEdgeBlastPortal.addCylinder(-1.35, yBP2 + 3.2, 0, 0.08, 0.12, 0.65, 6, M.amberGlow);
-  sectorEdgeBlastPortal.addCylinder(1.35, yBP2 + 3.2, 0, 0.08, 0.12, 0.65, 6, M.amberGlow);
+  sectorEdgeBlastPortal.addCylinder(-1.35, yBP2 + 3.2, 0, 0.08, 0.12, 0.65, 6, { ...M.amberGlow, blinkMode: 1 });
+  sectorEdgeBlastPortal.addCylinder(1.35, yBP2 + 3.2, 0, 0.08, 0.12, 0.65, 6, { ...M.amberGlow, blinkMode: 1 });
 
   // ============================================================================
   // 3. INDUSTRIAL & UTILITY (6)
@@ -356,10 +356,13 @@ export function buildWave6CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
   ]) {
     utilityPowerPylon.addBox(0, armY, 0, armW, 0.12, 0.18, M.steel);
     for (const side of [-1, 1]) {
-      utilityPowerPylon.addCylinder(side * (armW * 0.46), armY - 0.18, 0, 0.08, 0.08, 0.28, 6, M.cyanGlow);
+      utilityPowerPylon.addCylinder(side * (armW * 0.46), armY - 0.18, 0, 0.08, 0.08, 0.28, 6, {
+        ...M.cyanGlow,
+        blinkMode: 2,
+      });
     }
   }
-  utilityPowerPylon.addCylinder(0, 3.88, 0, 0.04, 0.08, 0.55, 6, M.amberGlow);
+  utilityPowerPylon.addCylinder(0, 3.88, 0, 0.04, 0.08, 0.55, 6, { ...M.amberGlow, blinkMode: 2 });
 
   // 16. pipelineSegmentRun: Twin heavy industrial fluid pipelines on steel saddle cradles
   const pipelineSegmentRun = new MeshBuilder();
@@ -369,6 +372,7 @@ export function buildWave6CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
   }
   for (const pz of [-0.36, 0.36]) {
     pipelineSegmentRun.addCylinder(0, 0.68, pz, 0.22, 0.22, 2.75, 8, { axis: 'x', ...M.gunmetal });
+    pipelineSegmentRun.addBox(0, 0.91, pz, 2.6, 0.04, 0.07, { ...M.cyanGlow, blinkMode: 5 });
     for (const fx of [-0.75, 0.75]) {
       pipelineSegmentRun.addCylinder(fx, 0.68, pz, 0.28, 0.28, 0.1, 8, { axis: 'x', ...M.copper });
     }
@@ -400,8 +404,8 @@ export function buildWave6CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
     6,
     M.steel
   );
-  pipelineJunctionValve.addCylinder(-0.36, yJV + 1.56, 0, 0.24, 0.24, 0.08, 8, M.redNeon);
-  pipelineJunctionValve.addBox(0.55, yJV + 1.04, 0, 0.18, 0.18, 0.18, M.amberGlow);
+  pipelineJunctionValve.addCylinder(-0.36, yJV + 1.56, 0, 0.24, 0.24, 0.08, 8, { ...M.redNeon, blinkMode: 4 });
+  pipelineJunctionValve.addBox(0.55, yJV + 1.04, 0, 0.18, 0.18, 0.18, { ...M.amberGlow, blinkMode: 4 });
 
   // 18. industrialFlareStack: Tapered refinery flare stack with collar platforms & roaring flame crown
   const industrialFlareStack = new MeshBuilder();
@@ -556,7 +560,7 @@ export function buildWave6CityProps({ MeshBuilder, M, makePart, makeModel }: Mod
   harborBeaconLighthouse.addPrism(0, 3.36, 0, 8, 0.74, 0.74, 0.16, M.cityTrim);
   harborBeaconLighthouse.addCylinder(0, 3.74, 0, 0.46, 0.48, 0.62, 8, M.cyanGlow);
   harborBeaconLighthouse.addCone(0, 4.28, 0, 0.64, 0.48, 8, M.cityTrim);
-  harborBeaconLighthouse.addCylinder(0, 4.7, 0, 0.04, 0.08, 0.44, 6, M.amberGlow);
+  harborBeaconLighthouse.addCylinder(0, 4.7, 0, 0.04, 0.08, 0.44, 6, { ...M.amberGlow, blinkMode: 1 });
 
   // 29. mooredCargoBarge: Flat-bottomed armored harbor barge hull with shipping containers & crane
   const mooredCargoBarge = new MeshBuilder();

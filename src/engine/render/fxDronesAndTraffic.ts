@@ -6,14 +6,263 @@
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
-import type {
-  CameraLike,
-  CullBounds,
-  RenderEntityData,
-  RenderSimulationLike,
-  RendererContext,
-  RgbTuple,
+import {
+  isDeadPropColorStyle,
+  type CameraLike,
+  type CullBounds,
+  type PerfReliefOptions,
+  type PropInstanceLike,
+  type RenderEntityData,
+  type RenderSimulationLike,
+  type RendererContext,
+  type RgbTuple,
 } from './programsAndBuffers.js';
+
+export interface DustDevilAnchor {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  seed: number;
+}
+
+export interface LampMothCluster {
+  x: number;
+  y: number;
+  z: number;
+  seed: number;
+}
+
+export interface SkyDroneOrbit {
+  cx: number;
+  cy: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  speed: number;
+  seed: number;
+}
+
+const HIGH_MAST_LAMP_HEIGHT: Readonly<Record<string, number>> = Object.freeze({
+  streetLamp: 2.35,
+  highwayLightPylon: 3.15,
+  gantryCrane: 3.38,
+  nightMarketBazaar: 1.9,
+  substationYard: 2.15,
+  stringLightPole: 2.2,
+});
+
+/**
+ * Small ambient life (dust devils, lamp moths, orbiting skyDrones) runs only when
+ * PerfGovernor relief level is < 2.
+ */
+export function isAmbientLifeEnabled(perfRelief?: PerfReliefOptions | null): boolean {
+  return (perfRelief?.level ?? 0) < 2;
+}
+
+/**
+ * Deterministic open-flats dust-devil anchors inside camera bounds when weather is dry.
+ */
+export function collectOpenFlatDustDevils(
+  sim: RenderSimulationLike | null | undefined,
+  bounds: CullBounds | null | undefined,
+  wetness: number,
+  snow: number,
+  isWorldVisible?: ((wx: number, wz: number) => boolean) | null,
+  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null
+): DustDevilAnchor[] {
+  if (wetness > 0.35 || snow > 0.45) return [];
+  const mapObj = sim?.map as
+    | {
+        size?: number;
+        biomes?: Uint8Array;
+        walkGrid?: Uint8Array;
+        zones?: { zoneGrid?: Uint8Array; zonePalette?: string[] };
+        sceneSites?: Array<{ zone?: string; x?: number; z?: number }>;
+      }
+    | null
+    | undefined;
+  if (!mapObj) return [];
+  const out: DustDevilAnchor[] = [];
+  const minX = bounds ? bounds.minX : -1e9;
+  const maxX = bounds ? bounds.maxX : 1e9;
+  const minZ = bounds ? bounds.minZ : -1e9;
+  const maxZ = bounds ? bounds.maxZ : 1e9;
+
+  const sites = mapObj.sceneSites;
+  if (Array.isArray(sites)) {
+    for (let i = 0; i < sites.length && out.length < 4; i++) {
+      const s = sites[i];
+      if (!s || s.zone !== 'open_flats' || typeof s.x !== 'number' || typeof s.z !== 'number') continue;
+      const wx = s.x + (((i * 37) % 9) - 4) * 1.4;
+      const wz = s.z + (((i * 53) % 9) - 4) * 1.4;
+      if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
+      if (isWorldVisible && !isWorldVisible(wx, wz)) continue;
+      const wy = sampleTerrainHeight ? sampleTerrainHeight(wx, wz) : 0;
+      out.push({ x: wx, y: wy, z: wz, radius: 1.35 + (i % 3) * 0.3, seed: i * 2.13 + wx * 0.09 });
+    }
+  }
+
+  // Fallback scan on open dirt tiles if no open_flats sceneSites are in bounds
+  if (out.length === 0 && mapObj.biomes && mapObj.size) {
+    const sz = mapObj.size;
+    // The lattice is anchored to the map (multiples of 13 x 11 tiles), not to the view,
+    // so an anchor stays put while the camera pans.
+    const latticeStart = (tMin: number, step: number): number => Math.ceil(Math.max(4, tMin) / step) * step;
+    const tMinX = latticeStart(Math.floor(minX / TILE_SIZE), 13);
+    const tMaxX = Math.min(sz - 5, Math.ceil(maxX / TILE_SIZE));
+    const tMinZ = latticeStart(Math.floor(minZ / TILE_SIZE), 11);
+    const tMaxZ = Math.min(sz - 5, Math.ceil(maxZ / TILE_SIZE));
+    for (let tz = tMinZ; tz <= tMaxZ && out.length < 3; tz += 11) {
+      for (let tx = tMinX; tx <= tMaxX && out.length < 3; tx += 13) {
+        const idx = tz * sz + tx;
+        if (mapObj.biomes[idx] !== 0) continue; // BIOME.DIRT === 0
+        if (mapObj.walkGrid && mapObj.walkGrid[idx] !== 0) continue;
+        const wx = (tx + 0.5) * TILE_SIZE;
+        const wz = (tz + 0.5) * TILE_SIZE;
+        if (isWorldVisible && !isWorldVisible(wx, wz)) continue;
+        const wy = sampleTerrainHeight ? sampleTerrainHeight(wx, wz) : 0;
+        out.push({ x: wx, y: wy, z: wz, radius: 1.45, seed: tx * 0.71 + tz * 1.13 });
+      }
+    }
+  }
+  return out;
+}
+
+interface AmbientPropSource {
+  prop: PropInstanceLike;
+  index: number;
+}
+
+interface AmbientPropSources {
+  len: number;
+  lamps: AmbientPropSource[];
+  skyDrones: AmbientPropSource[];
+}
+
+const _ambientPropSourceCache = new WeakMap<object, AmbientPropSources>();
+
+/** Per-map lists of high-mast lamps and skyDrone props, rebuilt only when the props array changes. */
+function getAmbientPropSources(staticProps: readonly PropInstanceLike[]): AmbientPropSources {
+  const cached = _ambientPropSourceCache.get(staticProps);
+  if (cached && cached.len === staticProps.length) return cached;
+  const lamps: AmbientPropSource[] = [];
+  const skyDrones: AmbientPropSource[] = [];
+  for (let i = 0; i < staticProps.length; i++) {
+    const p = staticProps[i];
+    if (!p) continue;
+    if (HIGH_MAST_LAMP_HEIGHT[p.type] !== undefined) lamps.push({ prop: p, index: i });
+    else if (p.type === 'skyDrone') skyDrones.push({ prop: p, index: i });
+  }
+  const built = { len: staticProps.length, lamps, skyDrones };
+  _ambientPropSourceCache.set(staticProps, built);
+  return built;
+}
+
+/**
+ * Collect fluttering moth clusters under high-mast lamps (dead/destroyed lamps excluded).
+ */
+export function collectHighMastLampMoths(
+  staticProps: readonly PropInstanceLike[] | null | undefined,
+  bounds: CullBounds | null | undefined,
+  isWorldVisible?: ((wx: number, wz: number) => boolean) | null,
+  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null
+): LampMothCluster[] {
+  if (!Array.isArray(staticProps) || staticProps.length === 0) return [];
+  const minX = bounds ? bounds.minX : -1e9;
+  const maxX = bounds ? bounds.maxX : 1e9;
+  const minZ = bounds ? bounds.minZ : -1e9;
+  const maxZ = bounds ? bounds.maxZ : 1e9;
+  const out: LampMothCluster[] = [];
+  const lamps = getAmbientPropSources(staticProps).lamps;
+  for (let k = 0; k < lamps.length && out.length < 14; k++) {
+    const { prop: p, index: i } = lamps[k];
+    if (p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+    const hOff = HIGH_MAST_LAMP_HEIGHT[p.type] ?? 0;
+    const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+    const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+    if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
+    if (isWorldVisible && !isWorldVisible(wx, wz)) continue;
+    const wy =
+      (typeof p.y === 'number' && Number.isFinite(p.y) ? p.y : sampleTerrainHeight ? sampleTerrainHeight(wx, wz) : 0) +
+      hOff * (p.scale ?? 1.0);
+    out.push({ x: wx, y: wy, z: wz, seed: p.seed ?? i * 1.73 });
+  }
+  return out;
+}
+
+/**
+ * Collect animated skyDrone orbit anchors around landfill and industrial scenes (and live skyDrone props).
+ */
+export function collectIndustrialSkyDrones(
+  sim: RenderSimulationLike | null | undefined,
+  staticProps: readonly PropInstanceLike[] | null | undefined,
+  bounds: CullBounds | null | undefined,
+  isWorldVisible?: ((wx: number, wz: number) => boolean) | null,
+  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null
+): SkyDroneOrbit[] {
+  const minX = bounds ? bounds.minX - 10 : -1e9;
+  const maxX = bounds ? bounds.maxX + 10 : 1e9;
+  const minZ = bounds ? bounds.minZ - 10 : -1e9;
+  const maxZ = bounds ? bounds.maxZ + 10 : 1e9;
+  const out: SkyDroneOrbit[] = [];
+  const minDistSq = 10.0 * 10.0;
+
+  const pushOrbit = (orbit: SkyDroneOrbit): void => {
+    if (out.length >= 10) return;
+    if (orbit.cx < minX || orbit.cx > maxX || orbit.cz < minZ || orbit.cz > maxZ) return;
+    if (isWorldVisible && !isWorldVisible(orbit.cx, orbit.cz)) return;
+    for (let i = 0; i < out.length; i++) {
+      const dx = orbit.cx - out[i].cx;
+      const dz = orbit.cz - out[i].cz;
+      if (dx * dx + dz * dz < minDistSq) return;
+    }
+    out.push(orbit);
+  };
+
+  const sites = (
+    sim?.map as { sceneSites?: Array<{ kitId?: string; state?: string; x?: number; z?: number }> } | null | undefined
+  )?.sceneSites;
+  if (Array.isArray(sites)) {
+    for (let i = 0; i < sites.length && out.length < 10; i++) {
+      const s = sites[i];
+      if (!s || s.state === 'abandoned' || typeof s.x !== 'number' || typeof s.z !== 'number') continue;
+      if (!/landfill|scrap|refinery|container|quarry|substation|industrial/i.test(String(s.kitId || ''))) continue;
+      const gy = sampleTerrainHeight ? sampleTerrainHeight(s.x, s.z) : 0;
+      pushOrbit({
+        cx: s.x,
+        cy: gy + 5.2 + (i % 3) * 0.65,
+        cz: s.z,
+        rx: 4.2 + (i % 3) * 1.1,
+        rz: 3.4 + ((i + 1) % 3) * 1.0,
+        speed: 0.48 + (i % 4) * 0.08,
+        seed: i * 1.91 + s.x * 0.05,
+      });
+    }
+  }
+
+  if (Array.isArray(staticProps) && staticProps.length > 0) {
+    const drones = getAmbientPropSources(staticProps).skyDrones;
+    for (let k = 0; k < drones.length && out.length < 10; k++) {
+      const { prop: p, index: i } = drones[k];
+      if (p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+      const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+      const gy =
+        typeof p.y === 'number' && Number.isFinite(p.y) ? p.y : sampleTerrainHeight ? sampleTerrainHeight(wx, wz) : 0;
+      pushOrbit({
+        cx: wx,
+        cy: gy + 5.6,
+        cz: wz,
+        rx: 3.2,
+        rz: 2.6,
+        speed: 0.55,
+        seed: p.seed ?? i * 2.37,
+      });
+    }
+  }
+  return out;
+}
 
 function numVal(v: unknown, fallback = 0): number {
   return typeof v === 'number' ? v : fallback;
@@ -737,6 +986,83 @@ export const fxDronesAndTrafficMethods = {
           0
         );
       }
+    }
+  },
+
+  _pushAmbientLifeFx(
+    this: RendererContext,
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    time: number,
+    fxBounds: CullBounds
+  ): void {
+    if (!isAmbientLifeEnabled(this.perfRelief)) return;
+    const isWorldVis = (wx: number, wz: number): boolean => this._isWorldVisible(sim, wx, wz);
+    const sampleH = (wx: number, wz: number): number => this.sampleTerrainHeight(wx, wz);
+
+    // 1. Dust devils spinning gently across dry open flats
+    const dustDevils = collectOpenFlatDustDevils(
+      sim,
+      fxBounds,
+      this._envUniforms?.wetness ?? 0,
+      this._envUniforms?.snow ?? 0,
+      isWorldVis,
+      sampleH
+    );
+    const dustCol: RgbTuple = [0.76, 0.66, 0.52];
+    for (let i = 0; i < dustDevils.length; i++) {
+      const dd = dustDevils[i];
+      const wobbleX = Math.sin(time * 0.42 + dd.seed) * 1.4;
+      const wobbleZ = Math.cos(time * 0.37 + dd.seed * 1.3) * 1.4;
+      const cx = dd.x + wobbleX;
+      const cz = dd.z + wobbleZ;
+      for (let k = 0; k < 5; k++) {
+        const lift = (time * 0.55 + k * 0.2 + dd.seed * 0.1) % 1.0;
+        const ang = time * 4.8 + k * 1.256 + lift * 5.2 + dd.seed;
+        const rad = dd.radius * (0.28 + lift * 0.85);
+        const px = cx + Math.cos(ang) * rad;
+        const pz = cz + Math.sin(ang) * rad;
+        const py = dd.y + 0.15 + lift * 2.8;
+        const sz = 0.24 + lift * 0.32;
+        const alpha = Math.sin(lift * Math.PI) * 0.36;
+        this._pushBillboardQuad(px, py, pz, sz, sz, camera, dustCol, 0.0, alpha, 2.0);
+      }
+    }
+
+    // 2. Moths fluttering under lit high-mast lamps (stronger dusk/night)
+    const nightAmt = this._envUniforms?.night ?? 0;
+    const mothClusters = collectHighMastLampMoths(this.staticProps, fxBounds, isWorldVis, sampleH);
+    const mothCol: RgbTuple = [1.0, 0.92, 0.68];
+    const mothAlpha = 0.45 + nightAmt * 0.42;
+    for (let i = 0; i < mothClusters.length; i++) {
+      const mc = mothClusters[i];
+      for (let m = 0; m < 4; m++) {
+        const ph = mc.seed + m * 1.71;
+        const t = time * (3.6 + (m % 3) * 0.85) + ph;
+        const mx = mc.x + Math.sin(t) * 0.46 + Math.cos(t * 2.1) * 0.14;
+        const my = mc.y - 0.12 + Math.sin(t * 1.7 + 0.6) * 0.24;
+        const mz = mc.z + Math.cos(t * 0.92) * 0.46 + Math.sin(t * 1.9) * 0.14;
+        this._pushBillboardQuad(mx, my, mz, 0.065, 0.065, camera, mothCol, 1.4, mothAlpha, 1.0);
+      }
+    }
+
+    // 3. Animated skyDrone orbits circling landfill & industrial scenes
+    const skyDrones = collectIndustrialSkyDrones(sim, this.staticProps, fxBounds, isWorldVis, sampleH);
+    const cyanGlow: RgbTuple = [0.24, 0.94, 1.0];
+    const amberGlow: RgbTuple = [1.0, 0.68, 0.22];
+    for (let i = 0; i < skyDrones.length; i++) {
+      const sd = skyDrones[i];
+      const ang = time * sd.speed + sd.seed;
+      const dx = sd.cx + Math.cos(ang) * sd.rx;
+      const dz = sd.cz + Math.sin(ang) * sd.rz;
+      const dy = sd.cy + Math.sin(time * 1.6 + sd.seed) * 0.35;
+      const tx = sd.cx + Math.cos(ang - 0.14) * sd.rx;
+      const tz = sd.cz + Math.sin(ang - 0.14) * sd.rz;
+      const ty = sd.cy + Math.sin((time - 0.14 / sd.speed) * 1.6 + sd.seed) * 0.35;
+      this._pushGroundLine(tx, ty, tz, dx, dy, dz, 0.032, cyanGlow, 1.85, 0.72, 0);
+      this._pushBillboardQuad(dx, dy, dz, 0.18, 0.18, camera, PALETTE.ink, 0.0, 0.94, 5.0);
+      const navCol = (Math.floor(time * 1.5 + i) & 1) === 0 ? cyanGlow : amberGlow;
+      this._pushBillboardQuad(dx, dy + 0.04, dz, 0.11, 0.11, camera, navCol, 2.0, 0.92, 1.0);
     }
   },
 };

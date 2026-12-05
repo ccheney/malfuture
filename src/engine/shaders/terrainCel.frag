@@ -15,6 +15,9 @@ uniform sampler2D uBiomeTex;
 uniform sampler2D uInfluenceTex;
 uniform sampler2D uSnowTrackTex;
 uniform sampler2D uRoadTex;
+uniform sampler2D uBakedLightTex;
+uniform sampler2D uDecalMapTex;
+uniform sampler2D uDecalAtlasTex;
 uniform float uShowPlacementGrid;
 uniform vec2 uPlacementCenter;
 uniform float uShowInfluence;
@@ -26,20 +29,29 @@ layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
+// Night weight of the baked light map. At 1.0 the worst night review shots ran 1.79x master's mean
+// luminance; at 0.5 every shot stays under the 1.6x bound while roads and districts still read as light.
+const float BAKED_NIGHT_GAIN = 0.5;
+
 void main() {
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+  vec2 mapUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
+  vec3 bakedLight = texture(uBakedLightTex, mapUv).rgb;
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   if (fogMasks.x <= 0.0001 && uShowPlacementGrid < 0.5) {
     vec3 cloudEmissive = vec3(0.0);
     vec3 fogCloudCol = sampleFogCloud(vWorldPos, cloudEmissive);
+    // Links and districts glow faintly through unexplored fog, by night only
+    vec3 fogBaked = bakedLight * mix(0.03, BAKED_NIGHT_GAIN, uWeatherNight);
+    fogCloudCol += fogBaked * 0.10;
+    cloudEmissive += fogBaked * 0.10;
     outColor = vec4(clamp(fogCloudCol, 0.0, 1.0), 1.0);
     outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
     outEmissive = vec4(cloudEmissive, 0.0);
     return;
   }
 
-  vec2 mapUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
   vec4 noiseA = texture(uNoiseTex, vWorldPos.xz * 0.042);
   vec4 noiseB = texture(uNoiseTex, vWorldPos.xz * 0.145);
   vec4 noiseC = texture(uNoiseTex, vWorldPos.xz * 0.52);
@@ -233,6 +245,82 @@ void main() {
   landAlbedo = mix(landAlbedo, vec3(0.18, 0.27, 0.20), shoreWetMask * 0.52);
   landAlbedo = clamp(landAlbedo * (1.0 + (brushHigh - brushLow) * 0.045), 0.0, 1.0);
 
+  // Map-space baked ground decals: parking bays, helipad H, hazard rings, stains, track ballast & wet apron hooks
+  vec2 decalTexCoord = clamp(mapUv, 0.001, 0.999) * 384.0;
+  vec2 decalCell = clamp(floor(decalTexCoord), vec2(0.0), vec2(383.0));
+  vec2 decalTexCenter = (decalCell + 0.5) * (uMapWorldSize / 384.0);
+  vec4 decalRaw = texelFetch(uDecalMapTex, ivec2(decalCell), 0);
+  int dRByte = int(round(decalRaw.r * 255.0));
+  int dAByte = int(round(decalRaw.a * 255.0));
+  int decalId = dRByte & 15;
+  int decalHueId = (dRByte >> 4) & 7;
+  int decalYawCode = ((dRByte >> 7) << 3) | (dAByte & 7);
+  int decalRadCode = (dAByte >> 3) & 3;
+  int decalStainOverlay = (dAByte >> 5) & 3;
+  float decalWetPad = float((dAByte >> 7) & 1);
+  vec3 decalGlow = vec3(0.0);
+
+  if ((decalId > 0 || decalStainOverlay > 0) && waterMask < 0.72) {
+    float decDx = (decalRaw.g - 0.5) * 32.0;
+    float decDz = (decalRaw.b - 0.5) * 32.0;
+    vec2 decCenter = decalTexCenter - vec2(decDx, decDz);
+    float decRad = decalRadCode == 0 ? 3.5 : (decalRadCode == 1 ? 5.2 : (decalRadCode == 2 ? 7.4 : 10.5));
+    float decYaw = float(decalYawCode) * (6.2831853 / 16.0);
+    float fy = sin(decYaw);
+    float fz = cos(decYaw);
+    vec2 relW = vWorldPos.xz - decCenter;
+    vec2 localPos = vec2(dot(relW, vec2(-fz, fy)), dot(relW, vec2(fy, fz)));
+    vec2 localUv = localPos / (decRad * 2.0) + 0.5;
+    float inBounds = step(0.0, localUv.x) * step(localUv.x, 1.0) * step(0.0, localUv.y) * step(localUv.y, 1.0);
+    float dryMask = (1.0 - waterMask) * mix(0.45, 1.0, craterDarken);
+
+    if (decalStainOverlay > 0) {
+      int stainTile = decalStainOverlay == 1 ? 5 : (decalStainOverlay == 2 ? 4 : 6);
+      vec2 stainOrigin = vec2(mod(float(stainTile), 4.0), floor(float(stainTile) / 4.0)) * 0.25;
+      vec2 stainLocal = (decalId >= 4 && decalId <= 6) ? localUv : fract(vWorldPos.xz * 0.075 + organicWarp * 1.2);
+      vec2 stainUv = stainOrigin + clamp(stainLocal, 0.025, 0.975) * 0.25;
+      vec4 stainSample = texture(uDecalAtlasTex, stainUv);
+      float radFade = 1.0 - smoothstep(0.22, 0.98, length(localPos) / max(decRad, 0.5));
+      float stainAmt = stainSample.r * radFade * (1.0 - waterMask);
+      if (decalStainOverlay == 1) {
+        vec3 oilCol = mix(vec3(0.07, 0.075, 0.09), vec3(0.14, 0.12, 0.20), stainSample.b * 0.65);
+        landAlbedo = mix(landAlbedo, oilCol, stainAmt * 0.68);
+      } else if (decalStainOverlay == 2) {
+        landAlbedo = mix(landAlbedo, vec3(0.11, 0.095, 0.09), stainAmt * 0.72);
+      } else {
+        vec3 acidCol = mix(vec3(0.24, 0.42, 0.14), vec3(0.40, 0.78, 0.20), stainSample.b * 0.55);
+        landAlbedo = mix(landAlbedo, acidCol, stainAmt * 0.68);
+        decalGlow += vec3(0.32, 0.78, 0.16) * (stainAmt * 0.16);
+      }
+    }
+
+    if (decalId > 0 && inBounds > 0.5 && !(decalId >= 4 && decalId <= 6 && decalStainOverlay > 0)) {
+      vec2 sampleLocal = localUv;
+      if (decalId == 7) {
+        sampleLocal = vec2(fract(localPos.y * 0.28), clamp(localPos.x / (decRad * 1.5) + 0.5, 0.05, 0.95));
+      }
+      vec2 tileOrigin = vec2(mod(float(decalId), 4.0), floor(float(decalId) / 4.0)) * 0.25;
+      vec4 atlasSample = texture(uDecalAtlasTex, tileOrigin + clamp(sampleLocal, 0.025, 0.975) * 0.25);
+
+      vec3 decalTint = vec3(0.84, 0.82, 0.72);
+      if (decalHueId == 1) decalTint = vec3(0.40, 1.00, 0.20);
+      else if (decalHueId == 2) decalTint = vec3(0.667, 0.957, 1.00);
+      else if (decalHueId == 3) decalTint = vec3(1.00, 0.60, 0.078);
+      else if (decalHueId == 4) decalTint = vec3(0.702, 0.302, 1.00);
+      else if (decalHueId == 5) decalTint = vec3(0.95, 0.72, 0.24);
+      else if (decalHueId == 6) decalTint = vec3(0.27, 0.92, 1.00);
+      else if (decalHueId == 7) decalTint = vec3(0.42, 0.31, 0.23);
+
+      float paintW = atlasSample.r * dryMask * 0.86;
+      float inkW = atlasSample.g * dryMask * 0.52;
+      landAlbedo = mix(landAlbedo, decalTint, paintW);
+      landAlbedo = mix(landAlbedo, uInkColor * 1.25, inkW);
+      if (decalId == 3) {
+        decalGlow += decalTint * (atlasSample.r * dryMask * (0.14 + uWeatherNight * 0.24));
+      }
+    }
+  }
+
   // Dynamic snow accumulation + carved vehicle/infantry tracks
   float snowFinal = 0.0;
   if (uWeatherSnow > 0.005) {
@@ -251,7 +339,7 @@ void main() {
 
   // Organic world-space puddles on urban pavement/asphalt & permanent nocturnal gutter dampness
   float pField = noiseA.b * 0.56 + noiseB.r * 0.44;
-  float flatUrban = urbanSurfaceMask
+  float flatUrban = max(urbanSurfaceMask, decalWetPad)
     * smoothstep(0.92, 0.98, vWorldNormal.y)
     * (1.0 - snowFinal) * (1.0 - waterMask) * (1.0 - smoothstep(0.18, 0.85, cDepth));
   float rainPuddle = uWeatherWetness > 0.005
@@ -381,16 +469,28 @@ void main() {
 
   vec3 cloudEmissive = vec3(0.0);
   vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+  // Baked light map, one budget across its three paths: it tints the lit ground through the albedo
+  // (so tile lines, lot outlines and road paint stay readable), adds a small share to the emissive
+  // buffer for bloom, and feeds the traced bounce in rtGi.frag. Close to nothing by day.
+  float bakedNight = mix(0.03, BAKED_NIGHT_GAIN, uWeatherNight);
+  if (fogMasks.x < 0.999) {
+    vec3 fogBaked = bakedLight * bakedNight;
+    fogCloudCol += fogBaked * 0.10;
+    cloudEmissive += fogBaked * 0.10;
+  }
 
-  vec3 landGlow = (rootGlow + slagGlow) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  float glowFade = fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  vec3 bakedPool = bakedLight * bakedNight * (1.0 - waterMask * 0.65);
+  vec3 bakedGlow = bakedPool * 0.07 * glowFade;
+  vec3 landGlow = (rootGlow + slagGlow + decalGlow) * glowFade;
   float veinBlend = clamp(max(max(virMask, volMask), starMask) * 0.48, 0.0, 0.58) * fogMasks.x;
   litLand = mix(litLand, landGlow * 1.1, veinBlend);
-  litLand += landGlow * 0.42;
+  litLand += landGlow * 0.42 + bakedPool * (landAlbedo * 0.6 + 0.02) * mix(0.45, 1.0, fogMasks.y);
   litLand = mix(fogCloudCol, litLand, fogMasks.x);
 
   // Animated organic luminous acid-green river water seamlessly blended along curved shorelines
   vec3 finalTerrain = litLand;
-  vec3 finalEmissive = landGlow + cloudEmissive * (1.0 - fogMasks.x);
+  vec3 finalEmissive = landGlow + bakedGlow + cloudEmissive * (1.0 - fogMasks.x);
   if (waterMask > 0.001) {
     float surgeSpeed = 1.0 + acidSurge * 0.85;
     vec2 wUv1 = vWorldPos.xz * 0.065 + vec2(uTime * 0.045 * surgeSpeed, uTime * 0.020 * surgeSpeed);
@@ -411,7 +511,7 @@ void main() {
     waterCol = mix(waterCol, oliveInk, rippleLine * 0.50 * (1.0 - shoreFoam * 0.7));
     waterCol *= mix(0.84, 1.05, landShadow);
     waterCol = applyExploredTwilight(waterCol, fogMasks.y);
-    waterCol = applyAtmosphericHaze(waterCol, vViewPos);
+    waterCol = applyAtmosphericHaze(waterCol, vViewPos, vWorldPos.y);
     waterCol = mix(fogCloudCol, waterCol, fogMasks.x);
 
     float waterPulse = (0.84 + 0.16 * sin(uTime * 2.2 + noiseA.r * 6.283)) * (1.0 + acidSurge * 0.25);
@@ -419,7 +519,7 @@ void main() {
     riverGlow *= waterPulse * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
 
     finalTerrain = mix(litLand, waterCol, waterMask);
-    finalEmissive = mix(landGlow, riverGlow, waterMask) + cloudEmissive * (1.0 - fogMasks.x);
+    finalEmissive = mix(landGlow + bakedGlow, riverGlow, waterMask) + cloudEmissive * (1.0 - fogMasks.x);
   }
 
   // Unified GPU base influence frontier (single crisp union contour at inf == 0.5, zero internal overlaps)
@@ -468,7 +568,8 @@ void main() {
   float bankReflect = shoreWetMask * (1.0 - waterMask) * (0.20 + uWeatherNight * 0.18 + uWeatherWetness * 0.26);
   float puddleReflect = puddleMask * (0.58 + uWeatherNight * 0.20 + uWeatherWetness * 0.22);
   float curbReflect = curbLip * (0.12 + uWeatherNight * 0.14 + uWeatherWetness * 0.20);
-  float wetSurfaceReflect = max(max(puddleReflect, gutterReflect), max(bankReflect, curbReflect)) * (1.0 - snowFinal) * ssrEnabled;
+  float apronReflect = decalWetPad * (0.18 + uWeatherNight * 0.20 + uWeatherWetness * 0.42);
+  float wetSurfaceReflect = max(max(puddleReflect, gutterReflect), max(max(bankReflect, curbReflect), apronReflect)) * (1.0 - snowFinal) * ssrEnabled;
   float terrainReflectMask = clamp(max(wetSurfaceReflect, waterMask * 0.32), 0.0, 0.90) * fogMasks.x;
   outColor = vec4(clamp(finalTerrain, 0.0, 1.0), 1.0);
   // objectId = 0.0 strictly for terrain so flat ground has zero Sobel zebra noise

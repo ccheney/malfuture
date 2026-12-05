@@ -7,6 +7,7 @@ import { TILE_SIZE, clamp, lerp, Mat4, Vec3 } from '../math.js';
 import { COMMON_LIGHTING_UBO_BINDING, COMMON_LIGHTING_UBO_FLOATS } from '../gl.js';
 import { PALETTE, getTeamColor, hexToRgb } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
+import { getSceneKitById } from '../../game/map/sceneKits/index.js';
 import {
   SHADOW_RES,
   MAX_POINT_LIGHTS,
@@ -63,6 +64,135 @@ interface AmbientEmitterLike {
   kind?: string;
 }
 
+/**
+ * Scenery light tiers inside the scenery budget: a scene kit's hero lights (its `dynamic`
+ * lights, at most two per kit) win a slot first; every other scenery light (props, ambient
+ * emitters, tunnels, portals) competes by distance alone, as before #84.
+ */
+export const SCENERY_LIGHT_PRIORITY = {
+  SCENERY: 0,
+  HERO: 1,
+} as const;
+
+/** Sort scenery light candidates by descending priority tier, then ascending squared distance. */
+export function compareSceneryLightPriority(
+  a: { priority?: number; d2: number },
+  b: { priority?: number; d2: number }
+): number {
+  const pa = a.priority ?? 0;
+  const pb = b.priority ?? 0;
+  if (pa !== pb) return pb - pa;
+  return a.d2 - b.d2;
+}
+
+export interface SceneSiteFrameLike {
+  yaw?: number;
+  rule?: unknown;
+}
+
+export interface SceneSiteFrame {
+  fx: number;
+  fz: number;
+  rx: number;
+  rz: number;
+}
+
+/**
+ * The local frame `composeSceneKits` places a kit's parts in, recovered from the stored site.
+ * Placed kits face `(sin yaw, cos yaw)` with right `(-fz, fx)`. Rule kits snap to one of two
+ * axes and use the mirrored right vector `(fz, -fx)`.
+ */
+export function resolveSceneSiteFrame(site: SceneSiteFrameLike): SceneSiteFrame {
+  const yaw = Number.isFinite(site.yaw) ? (site.yaw as number) : 0;
+  if (site.rule) {
+    const alongX = yaw > 1.0 && yaw < 2.2;
+    const fx = alongX ? 1 : 0;
+    const fz = alongX ? 0 : 1;
+    return { fx, fz, rx: fz, rz: -fx };
+  }
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  return { fx, fz, rx: -fz, rz: fx };
+}
+
+export interface SceneKitHeroLight {
+  x: number;
+  z: number;
+  yOffset: number;
+  r: number;
+  g: number;
+  b: number;
+  radius: number;
+  intensity: number;
+  /** Id of the site prop the light belongs to; the light goes out with it. */
+  propId?: number;
+}
+
+interface HeroLightSiteLike extends SceneSiteFrameLike {
+  kitId?: string;
+  state?: string;
+  tx?: number;
+  tz?: number;
+  x?: number;
+  z?: number;
+  propIds?: ReadonlyArray<number>;
+}
+
+/**
+ * Derive each scene kit's hero lights (its `dynamic` lights, at most two per kit) from the map's
+ * scene sites and the kit definitions. Abandoned sites have none. These lights are not stored in
+ * `map.ambientEmitters`, which holds emitters only.
+ */
+export function collectSceneKitHeroLights(
+  sites: ReadonlyArray<HeroLightSiteLike | null | undefined> | null | undefined,
+  getKit: (kitId: string) => SceneKitLightSource | null | undefined
+): SceneKitHeroLight[] {
+  const out: SceneKitHeroLight[] = [];
+  if (!Array.isArray(sites)) return out;
+  for (let i = 0; i < sites.length; i++) {
+    const site = sites[i];
+    if (!site || !site.kitId || site.state === 'abandoned') continue;
+    const kit = getKit(site.kitId);
+    if (!kit || !Array.isArray(kit.lights)) continue;
+    const siteX = site.x ?? ((site.tx ?? 0) + 0.5) * TILE_SIZE;
+    const siteZ = site.z ?? ((site.tz ?? 0) + 0.5) * TILE_SIZE;
+    const { fx, fz, rx, rz } = resolveSceneSiteFrame(site);
+    const stateScale = site.state === 'ruined' ? 0.35 : 1.0;
+    const propId = Array.isArray(site.propIds) && site.propIds.length > 0 ? site.propIds[0] : undefined;
+    let added = 0;
+    for (let li = 0; li < kit.lights.length && added < 2; li++) {
+      const l = kit.lights[li];
+      if (!l || !l.dynamic) continue;
+      const color = typeof l.color === 'string' ? hexToRgb(l.color) : null;
+      out.push({
+        x: siteX + (rx * l.dx + fx * l.dz) * TILE_SIZE,
+        z: siteZ + (rz * l.dx + fz * l.dz) * TILE_SIZE,
+        yOffset: Number.isFinite(l.y) ? (l.y as number) : 1.8,
+        r: color && Number.isFinite(color[0]) ? color[0] : 1.0,
+        g: color && Number.isFinite(color[1]) ? color[1] : 0.68,
+        b: color && Number.isFinite(color[2]) ? color[2] : 0.24,
+        radius: Number.isFinite(l.radius) ? l.radius : 10.5,
+        intensity: (Number.isFinite(l.intensity) ? l.intensity : 0.78) * stateScale,
+        ...(propId !== undefined ? { propId } : {}),
+      });
+      added++;
+    }
+  }
+  return out;
+}
+
+export interface SceneKitLightSource {
+  lights: ReadonlyArray<{
+    dx: number;
+    dz: number;
+    y?: number;
+    color?: string;
+    radius: number;
+    intensity: number;
+    dynamic?: boolean;
+  }>;
+}
+
 const PROP_LIGHT_EMITTERS: Record<string, CityLightSpec> = {
   ...WAVE5_LIGHT_EMITTERS,
   ...WAVE6_LIGHT_EMITTERS,
@@ -77,6 +207,19 @@ const PROP_LIGHT_EMITTERS: Record<string, CityLightSpec> = {
   ramenArcade: { r: 1.0, g: 0.62, b: 0.25, rad: 11.0, y: 1.8, intensity: 0.8 },
   transitArcade: { r: 0.35, g: 0.88, b: 1.0, rad: 11.5, y: 2.0, intensity: 0.76 },
 };
+
+/**
+ * Indices of the props whose type carries a point light. Built once per prop list and rebuilt
+ * when the list or `propsVersion` changes, so the per-frame pick is by distance over a fixed set.
+ */
+export function buildLitPropIndex(props: ReadonlyArray<PropInstanceLike | null | undefined>): Int32Array {
+  const idx: number[] = [];
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (p && PROP_LIGHT_EMITTERS[p.type]) idx.push(i);
+  }
+  return Int32Array.from(idx);
+}
 
 /**
  * Resolve the point-light emitter spec for a static map prop, suppressing destroyed props
@@ -102,6 +245,7 @@ interface CityLightCandidate extends CityLightSpec {
   x: number;
   z: number;
   d2: number;
+  priority: number;
 }
 
 interface CrystalLightCandidate {
@@ -111,6 +255,20 @@ interface CrystalLightCandidate {
   scale: number;
   type: number;
   score: number;
+}
+
+interface LitPropIndexCache {
+  props: ReadonlyArray<PropInstanceLike>;
+  length: number;
+  propsVersion: number;
+  indices: Int32Array;
+}
+
+interface HeroLightCache {
+  sites: ReadonlyArray<HeroLightSiteLike> | undefined;
+  props: ReadonlyArray<PropInstanceLike>;
+  lights: SceneKitHeroLight[];
+  propById: Map<number, PropInstanceLike>;
 }
 
 interface PointLightPools {
@@ -341,7 +499,11 @@ export const lightingMethods = {
     const cz = camera.targetZ ?? 0;
     const nightBoost = 1.0 + (this._envUniforms?.night || 0) * 0.72 + (this._envUniforms?.wetness || 0) * 0.25;
 
-    const lHolder = this as { _pointLightPools?: PointLightPools };
+    const lHolder = this as {
+      _pointLightPools?: PointLightPools;
+      _litPropIndex?: LitPropIndexCache;
+      _heroLightCache?: HeroLightCache;
+    };
     let pools = lHolder._pointLightPools;
     if (!pools) {
       pools = {
@@ -522,7 +684,7 @@ export const lightingMethods = {
       pushLight(ol.x, ol.y, ol.z, ol.rad, ol.r, ol.g, ol.b, ol.int * nightBoost);
     }
 
-    // Priority 4: Glowing city architecture, Wave 6 props, ambientEmitters, tunnels & edge portals
+    // Priority 4: Scene-kit hero lights first, then ambientEmitters, tunnels, edge portals and lit static props by distance
     const cityPropLights = pools.cityList;
     const cityPool = pools.cityPool;
     cityPropLights.length = 0;
@@ -535,12 +697,13 @@ export const lightingMethods = {
       b: number,
       rad: number,
       intensity: number,
-      d2: number
+      d2: number,
+      priority: number
     ): void => {
       const idx = cityPropLights.length;
       let slot = cityPool[idx];
       if (!slot) {
-        slot = { x, y, z, r, g, b, rad, intensity, d2 };
+        slot = { x, y, z, r, g, b, rad, intensity, d2, priority };
         cityPool[idx] = slot;
       } else {
         slot.x = x;
@@ -552,28 +715,16 @@ export const lightingMethods = {
         slot.rad = rad;
         slot.intensity = intensity;
         slot.d2 = d2;
+        slot.priority = priority;
       }
       cityPropLights[idx] = slot;
     };
-    const sProps = this.staticProps || [];
-    const pStride = Math.max(1, Math.floor(sProps.length / 420));
-    for (let i = 0; i < sProps.length && cityPropLights.length < 48; i += pStride) {
-      const p = sProps[i];
-      const spec = resolveStaticPropPointLight(p);
-      if (!spec) continue;
-      const px = p.x ?? 0;
-      const pz = p.z ?? 0;
-      const d2 = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
-      if (d2 > 46 * 46) continue;
-      if (!this._isWorldVisible(sim, px, pz)) continue;
-      pushCityLight(px, (p.y ?? 0) + spec.y, pz, spec.r, spec.g, spec.b, spec.rad, spec.intensity, d2);
-    }
 
     const activeMap = sim?.map || this.map;
     const ambientEmitters = (activeMap as { ambientEmitters?: AmbientEmitterLike[] } | null | undefined)
       ?.ambientEmitters;
     if (Array.isArray(ambientEmitters)) {
-      for (let i = 0; i < ambientEmitters.length && cityPropLights.length < 64; i++) {
+      for (let i = 0; i < ambientEmitters.length; i++) {
         const ae = ambientEmitters[i];
         if (!ae) continue;
         const ax = ae.x ?? (ae.tx !== undefined ? (ae.tx + 0.5) * TILE_SIZE : undefined);
@@ -598,13 +749,24 @@ export const lightingMethods = {
             ? parsedColor[2]
             : (ae.b ?? (warm ? 0.22 : 1.0));
         const ay = ae.y ?? this.sampleTerrainHeight(ax, az) + 1.8;
-        pushCityLight(ax, ay, az, r, g, b, ae.rad ?? ae.radius ?? 10.5, ae.intensity ?? 0.78, d2);
+        pushCityLight(
+          ax,
+          ay,
+          az,
+          r,
+          g,
+          b,
+          ae.rad ?? ae.radius ?? 10.5,
+          ae.intensity ?? 0.78,
+          d2,
+          SCENERY_LIGHT_PRIORITY.SCENERY
+        );
       }
     }
 
     const tunnels = activeMap?.tunnels;
     if (Array.isArray(tunnels)) {
-      for (let i = 0; i < tunnels.length && cityPropLights.length < 72; i++) {
+      for (let i = 0; i < tunnels.length; i++) {
         const tun = tunnels[i];
         if (!tun) continue;
         if (typeof tun.ax === 'number' && typeof tun.az === 'number') {
@@ -612,15 +774,37 @@ export const lightingMethods = {
           const ez = (tun.az + 0.5) * TILE_SIZE;
           const d2 = (ex - cx) * (ex - cx) + (ez - cz) * (ez - cz);
           if (d2 <= 48 * 48 && this._isWorldVisible(sim, ex, ez)) {
-            pushCityLight(ex, this.sampleTerrainHeight(ex, ez) + 2.4, ez, 1.0, 0.6, 0.2, 10.5, 0.76, d2);
+            pushCityLight(
+              ex,
+              this.sampleTerrainHeight(ex, ez) + 2.4,
+              ez,
+              1.0,
+              0.6,
+              0.2,
+              10.5,
+              0.76,
+              d2,
+              SCENERY_LIGHT_PRIORITY.SCENERY
+            );
           }
         }
-        if (typeof tun.bx === 'number' && typeof tun.bz === 'number' && cityPropLights.length < 72) {
+        if (typeof tun.bx === 'number' && typeof tun.bz === 'number') {
           const ex = (tun.bx + 0.5) * TILE_SIZE;
           const ez = (tun.bz + 0.5) * TILE_SIZE;
           const d2 = (ex - cx) * (ex - cx) + (ez - cz) * (ez - cz);
           if (d2 <= 48 * 48 && this._isWorldVisible(sim, ex, ez)) {
-            pushCityLight(ex, this.sampleTerrainHeight(ex, ez) + 2.4, ez, 1.0, 0.6, 0.2, 10.5, 0.76, d2);
+            pushCityLight(
+              ex,
+              this.sampleTerrainHeight(ex, ez) + 2.4,
+              ez,
+              1.0,
+              0.6,
+              0.2,
+              10.5,
+              0.76,
+              d2,
+              SCENERY_LIGHT_PRIORITY.SCENERY
+            );
           }
         }
       }
@@ -628,7 +812,7 @@ export const lightingMethods = {
 
     const edgePortals = activeMap?.edgePortals;
     if (Array.isArray(edgePortals)) {
-      for (let i = 0; i < edgePortals.length && cityPropLights.length < 80; i++) {
+      for (let i = 0; i < edgePortals.length; i++) {
         const ep = edgePortals[i];
         if (!ep) continue;
         const ex = typeof ep.x === 'number' ? ep.x : typeof ep.tx === 'number' ? (ep.tx + 0.5) * TILE_SIZE : undefined;
@@ -638,8 +822,87 @@ export const lightingMethods = {
         if (d2 > 48 * 48) continue;
         if (!this._isWorldVisible(sim, ex, ez)) continue;
         const ey = this.sampleTerrainHeight(ex, ez) + 2.5;
-        pushCityLight(ex, ey, ez, 0.36, 0.88, 1.0, 11.5, 0.82, d2);
+        pushCityLight(ex, ey, ez, 0.36, 0.88, 1.0, 11.5, 0.82, d2, SCENERY_LIGHT_PRIORITY.SCENERY);
       }
+    }
+
+    // Scene-kit hero lights, derived from the scene sites and kit definitions once per map.
+    // A hero light goes out with its site's nucleus prop; dynamic lights only show on visible tiles.
+    const sProps = this.staticProps || [];
+    const sites = (activeMap as { sceneSites?: ReadonlyArray<HeroLightSiteLike> } | null | undefined)?.sceneSites;
+    let heroCache = lHolder._heroLightCache;
+    if (!heroCache || heroCache.sites !== sites || heroCache.props !== sProps) {
+      const propById = new Map<number, PropInstanceLike>();
+      for (let i = 0; i < sProps.length; i++) {
+        const p = sProps[i] as (PropInstanceLike & { id?: number }) | undefined;
+        if (p && typeof p.id === 'number') propById.set(p.id, p);
+      }
+      heroCache = {
+        sites,
+        props: sProps,
+        lights: collectSceneKitHeroLights(sites, getSceneKitById),
+        propById,
+      };
+      lHolder._heroLightCache = heroCache;
+    }
+    for (let i = 0; i < heroCache.lights.length; i++) {
+      const hl = heroCache.lights[i];
+      const d2 = (hl.x - cx) * (hl.x - cx) + (hl.z - cz) * (hl.z - cz);
+      if (d2 > 48 * 48) continue;
+      if (hl.propId !== undefined) {
+        const owner = heroCache.propById.get(hl.propId);
+        if (owner && (owner.state === 'destroyed' || isDeadPropColorStyle(owner.colorStyle))) continue;
+      }
+      if (!this._isWorldVisible(sim, hl.x, hl.z)) continue;
+      pushCityLight(
+        hl.x,
+        this.sampleTerrainHeight(hl.x, hl.z) + hl.yOffset,
+        hl.z,
+        hl.r,
+        hl.g,
+        hl.b,
+        hl.radius,
+        hl.intensity,
+        d2,
+        SCENERY_LIGHT_PRIORITY.HERO
+      );
+    }
+
+    // Static prop lights: every lit prop in range, from an index built once per prop list, so a
+    // still camera picks the same lamps on every frame.
+    const propsVersion = sim?.propsVersion ?? -1;
+    let litIndex = lHolder._litPropIndex;
+    if (
+      !litIndex ||
+      litIndex.props !== sProps ||
+      litIndex.length !== sProps.length ||
+      litIndex.propsVersion !== propsVersion
+    ) {
+      litIndex = { props: sProps, length: sProps.length, propsVersion, indices: buildLitPropIndex(sProps) };
+      lHolder._litPropIndex = litIndex;
+    }
+    const litIndices = litIndex.indices;
+    for (let k = 0; k < litIndices.length; k++) {
+      const p = sProps[litIndices[k]];
+      const spec = resolveStaticPropPointLight(p);
+      if (!spec) continue;
+      const px = p.x ?? 0;
+      const pz = p.z ?? 0;
+      const d2 = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
+      if (d2 > 46 * 46) continue;
+      if (!this._isWorldVisible(sim, px, pz)) continue;
+      pushCityLight(
+        px,
+        (p.y ?? 0) + spec.y,
+        pz,
+        spec.r,
+        spec.g,
+        spec.b,
+        spec.rad,
+        spec.intensity,
+        d2,
+        SCENERY_LIGHT_PRIORITY.SCENERY
+      );
     }
 
     const rawMaxEnvLights = this.perfRelief?.maxEnvLights;
@@ -648,7 +911,7 @@ export const lightingMethods = {
         ? Math.max(0, Math.floor(rawMaxEnvLights))
         : 14;
 
-    cityPropLights.sort((a, b) => a.d2 - b.d2);
+    cityPropLights.sort(compareSceneryLightPriority);
     const minEnvLightDist2 = 8.0 * 8.0;
     const acceptedEnvPool = pools.envPool;
     let acceptedEnvCount = 0;
@@ -1071,6 +1334,9 @@ export const lightingMethods = {
     if (iProg && (this._propBatches.length > 0 || hasShadowAmbients)) {
       gl.useProgram(iProg);
       gl.uniformMatrix4fv(iProg._uniforms.uLightViewProj, false, this._lightViewProj);
+      if (iProg._uniforms.uTime) {
+        gl.uniform1f(iProg._uniforms.uTime, time);
+      }
 
       for (let i = 0; i < this._propBatches.length; i++) {
         const batch = this._propBatches[i];

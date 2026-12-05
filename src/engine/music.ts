@@ -62,7 +62,15 @@ export interface MusicContextOptions {
   mapId?: string;
   mapSeed?: string | number;
   factionId?: string;
+  themeMusic?: string;
   immediate?: boolean;
+}
+
+export interface DiscoveryStingerSpec {
+  id: string;
+  title: string;
+  url: string;
+  kitIds: readonly string[];
 }
 
 export interface PlayTrackOptions {
@@ -696,6 +704,80 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       tag: 'Zero-G Haze',
       available: true,
     },
+    // Phase 4 (#92): Suno v6 Theme-Pack Soundtrack Additions (8 cohesive tracks sharing the Phase 4 style block)
+    'theme-frontier-dust-pulse': {
+      id: 'theme-frontier-dust-pulse',
+      title: 'Frontier Dust Pulse',
+      url: './assets/music/theme-frontier-dust-pulse.mp3',
+      bpm: 96,
+      mood: 'ambient',
+      tag: 'Frontier Wasteland Theme',
+      available: true,
+    },
+    'theme-frontier-canyon-convoy': {
+      id: 'theme-frontier-canyon-convoy',
+      title: 'Frontier Canyon Convoy',
+      url: './assets/music/theme-frontier-canyon-convoy.mp3',
+      bpm: 122,
+      mood: 'battle',
+      tag: 'Frontier Convoy Battle',
+      available: true,
+    },
+    'theme-blackout-neon-protocol': {
+      id: 'theme-blackout-neon-protocol',
+      title: 'Blackout Neon Protocol',
+      url: './assets/music/theme-blackout-neon-protocol.mp3',
+      bpm: 104,
+      mood: 'ambient',
+      tag: 'Neon Megacity Theme',
+      available: true,
+    },
+    'theme-blackout-darksynth': {
+      id: 'theme-blackout-darksynth',
+      title: 'Blackout Darksynth',
+      url: './assets/music/theme-blackout-darksynth.mp3',
+      bpm: 128,
+      mood: 'battle',
+      tag: 'Neon Rain Battle',
+      available: true,
+    },
+    'theme-sunken-harbor-tide': {
+      id: 'theme-sunken-harbor-tide',
+      title: 'Sunken Harbor Tide',
+      url: './assets/music/theme-sunken-harbor-tide.mp3',
+      bpm: 92,
+      mood: 'ambient',
+      tag: 'Sunken Harbor Theme',
+      available: true,
+    },
+    'theme-sunken-toxic-drift': {
+      id: 'theme-sunken-toxic-drift',
+      title: 'Sunken Toxic Drift',
+      url: './assets/music/theme-sunken-toxic-drift.mp3',
+      bpm: 88,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Acid Tide Calm',
+      available: true,
+    },
+    'theme-voltaic-spire-resonance': {
+      id: 'theme-voltaic-spire-resonance',
+      title: 'Voltaic Spire Resonance',
+      url: './assets/music/theme-voltaic-spire-resonance.mp3',
+      bpm: 102,
+      mood: 'ambient',
+      tag: 'Voltaic & Crystal Theme',
+      available: true,
+    },
+    'theme-foundry-smelter-drive': {
+      id: 'theme-foundry-smelter-drive',
+      title: 'Foundry Smelter Drive',
+      url: './assets/music/theme-foundry-smelter-drive.mp3',
+      bpm: 132,
+      mood: 'battle',
+      tag: 'Industrial Smelter Battle',
+      available: true,
+    },
   },
   maps: {
     // 2P maps
@@ -845,6 +927,112 @@ const AMBIENT_TRACK_COUNT = Object.values(TRACK_MAP).filter(
 ).length;
 
 const RECENT_STORAGE_KEY = 'malfuture_music_recent_v1';
+
+const FRONTIER_PACK: MusicMapSlot = {
+  ambient: 'theme-frontier-dust-pulse',
+  beatless: 'theme-sunken-toxic-drift',
+  battle: 'theme-frontier-canyon-convoy',
+};
+const BLACKOUT_PACK: MusicMapSlot = {
+  ambient: 'theme-blackout-neon-protocol',
+  beatless: 'theme-sunken-toxic-drift',
+  battle: 'theme-blackout-darksynth',
+};
+const HARBOR_PACK: MusicMapSlot = {
+  ambient: 'theme-sunken-harbor-tide',
+  beatless: 'theme-sunken-toxic-drift',
+  battle: 'theme-frontier-canyon-convoy',
+};
+const VOLTAIC_PACK: MusicMapSlot = {
+  ambient: 'theme-voltaic-spire-resonance',
+  beatless: 'theme-sunken-toxic-drift',
+  battle: 'theme-foundry-smelter-drive',
+};
+
+/** Maps every `MapTheme.music` cue from `src/game/map/mapThemes.ts` to cohesive Phase 4 theme packs (#92). */
+export const THEME_MUSIC_PACKS: Readonly<Record<string, MusicMapSlot>> = {
+  frontier_rust: FRONTIER_PACK,
+  bridgehead_march: FRONTIER_PACK,
+  mesa_horizon: FRONTIER_PACK,
+  nomad_convoy: FRONTIER_PACK,
+  graveyard_dirge: FRONTIER_PACK,
+  neon_pulse: BLACKOUT_PACK,
+  blackout_protocol: BLACKOUT_PACK,
+  undercity_neon: BLACKOUT_PACK,
+  ringline_velocity: BLACKOUT_PACK,
+  six_sector_groove: BLACKOUT_PACK,
+  toxic_drift: HARBOR_PACK,
+  causeway_beat: HARBOR_PACK,
+  shattered_sea: HARBOR_PACK,
+  sunken_port: HARBOR_PACK,
+  grand_theater: HARBOR_PACK,
+  reactor_surge: VOLTAIC_PACK,
+  smelter_drive: VOLTAIC_PACK,
+  nexus_vector: VOLTAIC_PACK,
+  basin_tension: VOLTAIC_PACK,
+  citadel_ascent: VOLTAIC_PACK,
+  monolith_hymn: VOLTAIC_PACK,
+};
+
+/** Eight 2-second Suno discovery cues played once when exploring Tier-1 landmarks (#92). */
+export const DISCOVERY_STINGERS: readonly DiscoveryStingerSpec[] = [
+  {
+    id: 'toll-checkpoint',
+    title: 'Highway Toll Discovery',
+    url: './assets/music/stingers/discover-toll-checkpoint.mp3',
+    kitIds: ['highway_toll_checkpoint', 'sector_edge_blast_portal', 'border_wall_checkpoint'],
+  },
+  {
+    id: 'cargo-harbor',
+    title: 'Cargo Harbor Discovery',
+    url: './assets/music/stingers/discover-cargo-harbor.mp3',
+    kitIds: ['waterfront_cargo_harbor', 'logistics_helipad_depot', 'container_freight_yard'],
+  },
+  {
+    id: 'orbital-wreck',
+    title: 'Convoy Wreck Discovery',
+    url: './assets/music/stingers/discover-orbital-wreck.mp3',
+    kitIds: ['convoy_wreckage', 'orbital_refuel_stop', 'crashed_ship'],
+  },
+  {
+    id: 'geothermal-flare',
+    title: 'Geothermal Flare Discovery',
+    url: './assets/music/stingers/discover-geothermal-flare.mp3',
+    kitIds: ['geothermal_flare_station', 'refinery_flare_works', 'landfill_flare'],
+  },
+  {
+    id: 'monorail-overpass',
+    title: 'Monorail Overpass Discovery',
+    url: './assets/music/stingers/discover-monorail-overpass.mp3',
+    kitIds: ['monorail_transfer_overpass'],
+  },
+  {
+    id: 'bio-glade',
+    title: 'Bio Conservatory Discovery',
+    url: './assets/music/stingers/discover-bio-glade.mp3',
+    kitIds: ['bio_conservatory_glade', 'greenhouse_farm'],
+  },
+  {
+    id: 'tunnel-portal',
+    title: 'Tunnel & Sluice Discovery',
+    url: './assets/music/stingers/discover-tunnel-portal.mp3',
+    kitIds: ['tunnel_portal_deck', 'acid_sluice_control'],
+  },
+  {
+    id: 'grid-substation',
+    title: 'Grid Substation Discovery',
+    url: './assets/music/stingers/discover-grid-substation.mp3',
+    kitIds: ['grid_power_substation', 'substation_switchyard', 'tank_farm_depot'],
+  },
+];
+
+export function resolveDiscoveryStinger(kitId: string): DiscoveryStingerSpec | null {
+  if (!kitId) return null;
+  for (let i = 0; i < DISCOVERY_STINGERS.length; i++) {
+    if (DISCOVERY_STINGERS[i].kitIds.includes(kitId)) return DISCOVERY_STINGERS[i];
+  }
+  return null;
+}
 const MAX_RECENT_PER_MOOD = 6;
 let _memoryRecentTracks: string[] = [];
 
@@ -861,9 +1049,14 @@ export class MusicEngine {
   mapId: string;
   mapSeed: string;
   factionId: string;
+  themeMusic: string;
   combatHeat: number;
   sustainedCombatSec: number;
   calmSec: number;
+  private _discoveredStingers: Set<string>;
+  /** False until the first discovery check of a match has recorded what the fog already shows. */
+  private _discoverySeeded: boolean;
+  private _stingerEl: HTMLAudioElement | null;
   private _shuffleBag: string[];
   private _allTracksBag: string[];
   private _allTracksIndex: number;
@@ -908,10 +1101,14 @@ export class MusicEngine {
     this.mapId = 'rustbasin';
     this.mapSeed = '';
     this.factionId = 'ironbloom';
+    this.themeMusic = '';
 
     this.combatHeat = 0;
     this.sustainedCombatSec = 0;
     this.calmSec = 0;
+    this._discoveredStingers = new Set();
+    this._discoverySeeded = false;
+    this._stingerEl = null;
 
     this._shuffleBag = [];
     this._allTracksBag = [];
@@ -1184,6 +1381,22 @@ export class MusicEngine {
         }
       }
     }
+    // The map's own slots lead (#35); its theme pack's tracks follow in the same pool, and lead on a
+    // procedural map, which has no slots of its own (#92).
+    const themeSlot = mode !== 'menu' && this.themeMusic ? THEME_MUSIC_PACKS[this.themeMusic] : undefined;
+    if (themeSlot) {
+      const themeCandidates =
+        mode === 'battle'
+          ? [themeSlot.battle]
+          : mode === 'beatless'
+            ? [themeSlot.beatless]
+            : [themeSlot.ambient, themeSlot.beatless];
+      for (const id of themeCandidates) {
+        if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
+          preferredIds.push(id);
+        }
+      }
+    }
 
     const preferredSet = new Set(preferredIds);
     const restIds = eligibleIds.filter((id) => !preferredSet.has(id));
@@ -1344,7 +1557,7 @@ export class MusicEngine {
     }
   }
 
-  setContext({ mode, mapId, mapSeed, factionId, immediate = false }: MusicContextOptions = {}): void {
+  setContext({ mode, mapId, mapSeed, factionId, themeMusic, immediate = false }: MusicContextOptions = {}): void {
     const prevMode = this.mode;
     let changed = false;
     let modeChanged = false;
@@ -1369,6 +1582,14 @@ export class MusicEngine {
     if (factionId && factionId !== this.factionId) {
       this.factionId = factionId;
       changed = true;
+    }
+    if (themeMusic !== undefined && themeMusic !== this.themeMusic) {
+      this.themeMusic = themeMusic || '';
+      changed = true;
+    }
+    if (isMatchStart) {
+      this._discoveredStingers.clear();
+      this._discoverySeeded = false;
     }
 
     if (mode === 'menu' || mode === 'ambient') {
@@ -1824,5 +2045,73 @@ export class MusicEngine {
       inputDuckFactor,
     };
     return this._cachedState;
+  }
+
+  /**
+   * Read-only landmark discovery check (#92). A discovery cue plays once per kind: the first time a
+   * tier-1 landmark of that kind is explored. The first check of a match records every landmark the
+   * fog already shows (the starting view, or the explored fog of a loaded save) without playing
+   * anything. Reads the local fog through `isExplored`; never mutates `sim`.
+   */
+  checkLandmarkDiscovery(
+    sim: {
+      tick?: number;
+      map?: {
+        size?: number;
+        sceneSites?: ReadonlyArray<{ id?: string; kitId?: string; tx?: number; tz?: number }>;
+      } | null;
+      fog?: {
+        isExplored?: (tx: number, tz: number) => boolean;
+      } | null;
+    } | null
+  ): string | null {
+    if (!sim?.map?.sceneSites || !sim.fog || typeof sim.fog.isExplored !== 'function') return null;
+    if ((sim.tick ?? 0) < 4) return null;
+    const fog = sim.fog as { isExplored: (tx: number, tz: number) => boolean };
+    const size = sim.map.size || 192;
+    const seeding = !this._discoverySeeded;
+    this._discoverySeeded = true;
+
+    for (let i = 0; i < sim.map.sceneSites.length; i++) {
+      const site = sim.map.sceneSites[i];
+      if (!site || !site.kitId) continue;
+      const spec = resolveDiscoveryStinger(site.kitId);
+      if (!spec || this._discoveredStingers.has(spec.id)) continue;
+      const tx = Math.max(0, Math.min(size - 1, Math.round(site.tx ?? 0)));
+      const tz = Math.max(0, Math.min(size - 1, Math.round(site.tz ?? 0)));
+      if (!fog.isExplored(tx, tz)) continue;
+      this._discoveredStingers.add(spec.id);
+      if (seeding) continue;
+      this.playDiscoveryStinger(spec.id);
+      return spec.id;
+    }
+    return null;
+  }
+
+  playDiscoveryStinger(stingerOrKitId: string): boolean {
+    const spec = DISCOVERY_STINGERS.find((s) => s.id === stingerOrKitId) ?? resolveDiscoveryStinger(stingerOrKitId);
+    if (!spec) return false;
+    this._discoveredStingers.add(spec.id);
+    if (!this.unlocked || this.isEffectivelyMuted()) return false;
+    this.setVoiceDucking(true, { factor: 0.45, holdMs: 1800, attackSec: 0.08, releaseSec: 0.5 });
+    try {
+      if (typeof Audio !== 'undefined') {
+        const audio = this._stingerEl ?? new Audio();
+        this._stingerEl = audio;
+        audio.src = spec.url;
+        audio.volume = Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.9));
+        audio.currentTime = 0;
+        const p = audio.play?.();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+        return true;
+      }
+    } catch {
+      // Headless / restricted Audio environment
+    }
+    return false;
+  }
+
+  getDiscoveredStingers(): string[] {
+    return DISCOVERY_STINGERS.map((s) => s.id).filter((id) => this._discoveredStingers.has(id));
   }
 }

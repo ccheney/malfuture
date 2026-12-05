@@ -70,6 +70,8 @@ export interface GroundSpec {
   stain?: 'none' | 'oil' | 'scorch' | 'acid' | 'crystal';
   /** Optional baked light spill hex color. */
   lightSpill?: string;
+  /** Whether scene pad/apron carries wet reflection sheen in rain (defaults true for concrete/asphalt pads). */
+  wetReflect?: boolean;
 }
 
 export interface LightSpec {
@@ -89,6 +91,7 @@ export interface EmitterSpec {
   kind: 'flare' | 'steam' | 'mist' | 'vent' | 'hologram';
   intensity?: number;
   color?: string;
+  sound?: string;
 }
 
 export interface SignSlot {

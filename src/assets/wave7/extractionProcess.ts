@@ -98,12 +98,28 @@ export function buildExtractionProcessProps({
     specHatch: 0.45,
     emissive: 1.25,
     factionMask: 0.0,
+    blinkMode: 5,
   };
   const acidMint: MaterialDef = {
     color: PALETTE.terrain.seepMint,
     specHatch: 0.5,
     emissive: 1.4,
     factionMask: 0.0,
+    blinkMode: 5,
+  };
+  const valveIndicatorAmber: MaterialDef = {
+    color: PALETTE.fx.gold,
+    specHatch: 0.5,
+    emissive: 1.4,
+    factionMask: 0.0,
+    blinkMode: 4,
+  };
+  const pipelinePulseCyan: MaterialDef = {
+    color: PALETTE.vitrix.voltaicMid,
+    specHatch: 0.6,
+    emissive: 1.35,
+    factionMask: 0.0,
+    blinkMode: 5,
   };
 
   // 1. refineryColumnCluster: Fractionating towers, catwalk rings, overhead pipe & roaring flare stack
@@ -168,7 +184,7 @@ export function buildExtractionProcessProps({
     5,
     M.steel
   );
-  sphericalTank.addBox(1.28, 2.22, 0, 0.14, 0.2, 0.2, solarAmber);
+  sphericalTank.addBox(1.28, 2.22, 0, 0.14, 0.2, 0.2, valveIndicatorAmber);
 
   // 3. pumpHouse: Corrugated industrial pump station with arched twin pipe manifolds & cyan/amber lamps
   const pumpHouse = new MeshBuilder();
@@ -209,7 +225,7 @@ export function buildExtractionProcessProps({
     );
   }
   // Glowing cyan corner floodlights + amber status bar
-  pumpHouse.addBox(0, 1.18, 0.84, 0.96, 0.14, 0.05, solarAmber);
+  pumpHouse.addBox(0, 1.18, 0.84, 0.96, 0.14, 0.05, valveIndicatorAmber);
   pumpHouse.addBox(-0.96, 1.08, 0.84, 0.16, 0.24, 0.08, M.cyanGlow);
   pumpHouse.addBox(0.96, 1.08, 0.84, 0.16, 0.24, 0.08, M.cyanGlow);
 
@@ -220,9 +236,10 @@ export function buildExtractionProcessProps({
     pipelineStraight.addBox(sx, 0.38, 0, 0.16, 0.42, 0.72, M.steel);
   }
   pipelineStraight.addCylinder(0, 0.72, 0, 0.22, 0.22, 3.0, 8, { axis: 'x', ...M.gunmetal });
+  pipelineStraight.addBox(0, 0.95, 0, 2.86, 0.04, 0.08, pipelinePulseCyan);
   for (const fx of [-0.95, 0.95]) {
     pipelineStraight.addCylinder(fx, 0.72, 0, 0.27, 0.27, 0.12, 8, { axis: 'x', ...M.rust });
-    pipelineStraight.addBox(fx, 0.46, 0.38, 0.12, 0.08, 0.06, solarAmber);
+    pipelineStraight.addBox(fx, 0.46, 0.38, 0.12, 0.08, 0.06, valveIndicatorAmber);
   }
 
   // 5. pipelineElbow: 90-degree elbow (-X to +Z) + ground anchor pedestal & flange collars
@@ -247,7 +264,9 @@ export function buildExtractionProcessProps({
   );
   pipelineElbow.addCylinder(-0.95, 0.72, 0, 0.27, 0.27, 0.12, 8, { axis: 'x', ...M.rust });
   pipelineElbow.addCylinder(0, 0.72, 0.95, 0.27, 0.27, 0.12, 8, { axis: 'z', ...M.rust });
-  pipelineElbow.addBox(0, 0.88, 0, 0.18, 0.12, 0.18, solarAmber);
+  pipelineElbow.addBox(-0.75, 0.95, 0, 1.35, 0.04, 0.07, pipelinePulseCyan);
+  pipelineElbow.addBox(0, 0.95, 0.75, 0.07, 0.04, 1.35, pipelinePulseCyan);
+  pipelineElbow.addBox(0, 0.88, 0, 0.18, 0.12, 0.18, valveIndicatorAmber);
 
   // 6. pipelineExpansionLoop: Horizontal thermal U-loop connecting [-1.5, 0.72, 0] to [+1.5, 0.72, 0]
   const pipelineExpansionLoop = new MeshBuilder();
@@ -280,7 +299,8 @@ export function buildExtractionProcessProps({
   ]) {
     pipelineExpansionLoop.addCylinder(fx, 0.72, fz, 0.25, 0.25, 0.12, 8, { axis: 'x', ...M.rust });
   }
-  pipelineExpansionLoop.addBox(0, 0.48, 0.88, 0.28, 0.08, 0.06, solarAmber);
+  pipelineExpansionLoop.addBox(0, 0.93, 0.72, 0.96, 0.04, 0.07, pipelinePulseCyan);
+  pipelineExpansionLoop.addBox(0, 0.48, 0.88, 0.28, 0.08, 0.06, valveIndicatorAmber);
 
   // 7. quarryCrusher: Stepped ore-processing housing topped with flared steel hopper & rim beacons
   const quarryCrusher = new MeshBuilder();

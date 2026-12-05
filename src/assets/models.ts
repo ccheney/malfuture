@@ -5,7 +5,7 @@
  */
 
 import { TILE_SIZE, SeededRNG } from '../engine/math.js';
-import { MeshBuilder } from '../engine/meshBuilder.js';
+import { MeshBuilder, SPIN_PART } from '../engine/meshBuilder.js';
 import { PALETTE, hexToRgb } from './palette.js';
 import type { RGB } from './palette.js';
 import { buildFactionBuildings } from './factionBuildings.js';
@@ -25,6 +25,7 @@ export type MaterialDef = {
   specHatch: number;
   emissive: number;
   factionMask: number;
+  blinkMode?: number;
 };
 
 export interface MaterialMap extends Record<string, MaterialDef> {
@@ -873,8 +874,10 @@ function buildProps(): ModelMap<CpuMesh> {
   holoBillboard.addBox(-0.42, 1.35, 0, 0.16, 2.25, 0.18, M.steel);
   holoBillboard.addBox(0.42, 1.35, 0, 0.16, 2.25, 0.18, M.steel);
   holoBillboard.addBeveledBox(0, 2.15, 0.08, 1.78, 1.12, 0.22, 0.05, M.cityTrim);
-  holoBillboard.addBox(0, 2.15, 0.2, 1.48, 0.86, 0.04, M.cityNeonB);
-  holoBillboard.addBox(-0.24, 2.24, 0.23, 0.68, 0.14, 0.03, M.cityNeonA);
+  const neonSignA: MaterialDef = { ...M.cityNeonA, blinkMode: 3 };
+  const neonSignB: MaterialDef = { ...M.cityNeonB, blinkMode: 3 };
+  holoBillboard.addBox(0, 2.15, 0.2, 1.48, 0.86, 0.04, neonSignB);
+  holoBillboard.addBox(-0.24, 2.24, 0.23, 0.68, 0.14, 0.03, neonSignA);
   holoBillboard.addBox(0.18, 1.94, 0.23, 0.82, 0.12, 0.03, M.recess);
   holoBillboard.addCylinder(0.58, 2.95, 0, 0.025, 0.038, 0.55, 6, M.steel);
 
@@ -1197,17 +1200,17 @@ function buildProps(): ModelMap<CpuMesh> {
   vertSignTower.addBeveledBox(0, 5.45, -0.1, 1.08, 0.85, 1.08, 0.06, M.cityTrim);
   // 3 huge vertical projecting neon blade billboards on steel brackets
   vertSignTower.addBox(0.95, 3.2, 0.12, 0.52, 2.95, 0.18, M.cityTrim);
-  vertSignTower.addBox(1.02, 3.2, 0.23, 0.44, 2.65, 0.06, M.cityNeonA);
-  vertSignTower.addBox(1.02, 3.2, -0.01, 0.44, 2.65, 0.06, M.cityNeonA);
+  vertSignTower.addBox(1.02, 3.2, 0.23, 0.44, 2.65, 0.06, neonSignA);
+  vertSignTower.addBox(1.02, 3.2, -0.01, 0.44, 2.65, 0.06, neonSignA);
   vertSignTower.addBox(-0.92, 2.45, 0.18, 0.44, 2.15, 0.16, M.cityTrim);
-  vertSignTower.addBox(-0.98, 2.45, 0.28, 0.36, 1.88, 0.06, M.cityNeonB);
+  vertSignTower.addBox(-0.98, 2.45, 0.28, 0.36, 1.88, 0.06, neonSignB);
   vertSignTower.addBox(0.12, 3.85, 0.94, 0.18, 2.25, 0.46, M.cityTrim);
-  vertSignTower.addBox(0.23, 3.85, 1.0, 0.06, 1.98, 0.38, M.cityNeonB);
+  vertSignTower.addBox(0.23, 3.85, 1.0, 0.06, 1.98, 0.38, neonSignB);
   // Rooftop water tank + HVAC cube
   vertSignTower.addCylinder(-0.24, 6.24, 0.18, 0.24, 0.24, 0.62, 8, M.steel);
   vertSignTower.addBeveledBox(0.28, 6.06, -0.22, 0.38, 0.36, 0.38, 0.03, M.gunmetal);
-  addRoofBillboard(vertSignTower, 0, 5.88, 0.12, 1.02, 0.52, 0.22, M.cityTrim, M.cityNeonA, M.cityNeonB);
-  vertSignTower.addBox(0, 0.88, 0.8, 1.16, 0.1, 0.2, M.cityNeonA);
+  addRoofBillboard(vertSignTower, 0, 5.88, 0.12, 1.02, 0.52, 0.22, M.cityTrim, neonSignA, neonSignB);
+  vertSignTower.addBox(0, 0.88, 0.8, 1.16, 0.1, 0.2, neonSignA);
 
   // 26. refinerySiloBlock: Heavy cracking plant with twin giant cylindrical storage silos, catwalk, pipes & flare stack
   const refinerySiloBlock = new MeshBuilder();
@@ -1291,10 +1294,16 @@ function buildProps(): ModelMap<CpuMesh> {
   commsRelayTower.addCylinder(0, 3.65, 0, 0.1, 0.12, 4.65, 8, M.cityNeonA);
   commsRelayTower.addCylinder(0, 6.55, 0, 0.035, 0.06, 1.45, 6, M.steel);
   commsRelayTower.addBox(0, 7.32, 0, 0.22, 0.22, 0.22, M.cityNeonB);
-  // 3 angled parabolic radar dishes on platform edges
+  // 3 angled parabolic radar dishes on platform edges (shader-rotated around local mounts)
+  let dishStart = commsRelayTower.vertexCount;
   commsRelayTower.addPrism(0.68, 3.68, 0.35, 8, 0.48, 0.12, 0.26, { ...M.cityHullMatte, rot: [0.55, -0.65, 0] });
+  commsRelayTower.markSpinRange(dishStart, SPIN_PART.RADAR_Y, 0.68, 0.35);
+  dishStart = commsRelayTower.vertexCount;
   commsRelayTower.addPrism(-0.68, 3.72, -0.25, 8, 0.44, 0.12, 0.24, { ...M.cityHullMatte, rot: [-0.55, 0.75, 0] });
+  commsRelayTower.markSpinRange(dishStart, SPIN_PART.RADAR_Y, -0.68, -0.25);
+  dishStart = commsRelayTower.vertexCount;
   commsRelayTower.addPrism(0.15, 5.45, 0.56, 8, 0.4, 0.1, 0.22, { ...M.cityHullMatte, rot: [0.62, 0, 0] });
+  commsRelayTower.markSpinRange(dishStart, SPIN_PART.RADAR_Y, 0.15, 0.56);
   commsRelayTower.addBox(0, 0.88, 0.94, 1.24, 0.18, 0.06, M.cityNeonA);
   addNeonSignBlade(commsRelayTower, 1.02, 1.28, 0, 0.2, 0.92, 0.1, M.cityTrim, M.cityNeonB);
 
@@ -1514,13 +1523,13 @@ function buildProps(): ModelMap<CpuMesh> {
   neonBillboardStack.addBox(0.62, 2.65, 0, 0.18, 3.65, 0.18, M.steel);
   // 3 stacked offset glowing holographic display billboards
   neonBillboardStack.addBeveledBox(-0.08, 1.92, 0.34, 2.05, 0.86, 0.2, 0.04, M.cityTrim);
-  neonBillboardStack.addBox(-0.08, 1.92, 0.46, 1.76, 0.64, 0.06, M.cityNeonA);
+  neonBillboardStack.addBox(-0.08, 1.92, 0.46, 1.76, 0.64, 0.06, neonSignA);
   neonBillboardStack.addBeveledBox(0.14, 2.98, 0.24, 1.88, 0.82, 0.2, 0.04, M.cityTrim);
-  neonBillboardStack.addBox(0.14, 2.98, 0.36, 1.62, 0.6, 0.06, M.cityNeonB);
+  neonBillboardStack.addBox(0.14, 2.98, 0.36, 1.62, 0.6, 0.06, neonSignB);
   neonBillboardStack.addBeveledBox(-0.04, 3.98, -0.22, 1.72, 0.78, 0.2, 0.04, M.cityTrim);
-  neonBillboardStack.addBox(-0.04, 3.98, -0.1, 1.46, 0.56, 0.06, M.cityNeonA);
+  neonBillboardStack.addBox(-0.04, 3.98, -0.1, 1.46, 0.56, 0.06, neonSignA);
   neonBillboardStack.addCylinder(0.62, 4.78, 0, 0.03, 0.05, 0.72, 6, M.steel);
-  neonBillboardStack.addBox(0.62, 5.18, 0, 0.14, 0.14, 0.14, M.cityNeonB);
+  neonBillboardStack.addBox(0.62, 5.18, 0, 0.14, 0.14, 0.14, { ...M.redNeon, blinkMode: 1 });
 
   // 39. monorailGantry: Elevated cyberpunk maglev transit pylon & illuminated track deck with station sign pods
   const monorailGantry = new MeshBuilder();

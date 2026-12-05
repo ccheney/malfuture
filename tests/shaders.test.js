@@ -13,6 +13,27 @@ import {
 } from '../src/engine/render/programsAndBuffers.js';
 import { lightingMethods, resolveStaticPropPointLight } from '../src/engine/render/lighting.js';
 import { collectVisibleSignageQuads } from '../src/engine/render/signagePass.js';
+import {
+  DECAL_ATLAS_SIZE,
+  DECAL_HUE_ID,
+  DECAL_ID,
+  DECAL_STAIN_OVERLAY,
+  GROUND_LAYER_COMBINED_BUDGET_BYTES,
+  GROUND_LAYER_SIZE,
+  HEIGHT_FIELD_MAX_Y,
+  HEIGHT_FIELD_MIN_Y,
+  applyThemeHazeColor,
+  bakeGroundDecalMap,
+  bakeGroundHeightField,
+  bakeGroundLightMap,
+  createGroundLayersState,
+  encodeHeightFieldByte,
+  getGroundLayerGpuMemoryBytes,
+  resolveBaseThemeHazeRgb,
+  syncGroundHeightFieldBuildings,
+  syncGroundLightFogAndDestruction,
+} from '../src/engine/render/groundLayers.js';
+import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../src/game/map/mapThemes.js';
 
 test('Every exported shader string starts with #version 300 es and has no unresolved @include', () => {
   const entries = Object.entries(shaderExports);
@@ -58,11 +79,14 @@ void main() {
   );
 });
 
-test('terrainCel.frag stays within 11 image samplers and UBO shaders declare CommonLighting std140 block', () => {
+test('terrainCel.frag stays within 16 texture units and UBO shaders declare CommonLighting std140 block', () => {
   const { TERRAIN_CEL_FS } = shaderExports;
   const samplerMatches = TERRAIN_CEL_FS.match(/uniform\s+sampler2D\s+/g) || [];
-  assert.ok(samplerMatches.length <= 11, `Expected <= 11 sampler2D uniforms, found ${samplerMatches.length}`);
+  assert.ok(samplerMatches.length <= 16, `Expected <= 16 sampler2D uniforms, found ${samplerMatches.length}`);
   assert.ok(TERRAIN_CEL_FS.includes('uDisableWetCurbSsr'), 'terrainCel.frag must declare uDisableWetCurbSsr');
+  assert.ok(TERRAIN_CEL_FS.includes('uBakedLightTex'), 'terrainCel.frag must declare uBakedLightTex');
+  assert.ok(TERRAIN_CEL_FS.includes('uDecalMapTex'), 'terrainCel.frag must declare uDecalMapTex');
+  assert.ok(TERRAIN_CEL_FS.includes('uDecalAtlasTex'), 'terrainCel.frag must declare uDecalAtlasTex');
 
   for (const [key, src] of [
     ['TERRAIN_CEL_VS', shaderExports.TERRAIN_CEL_VS],
@@ -204,4 +228,396 @@ test('Dead colour style (#77): suppresses point lights, city glow splats, and ho
     ignoreFog: true,
   });
   assert.equal(deadQuads.length, 0, 'Dead-style holoBillboard must emit zero signage quads');
+});
+
+test('Baked light map (#82): 384x384 RGBA8 fog-aware baking and visible-only destruction updates', () => {
+  const state = createGroundLayersState();
+  assert.equal(state.size, GROUND_LAYER_SIZE);
+  assert.equal(GROUND_LAYER_SIZE, 384);
+  assert.equal(state.lightPixels.byteLength, 384 * 384 * 4);
+  assert.ok(state.lightPixels.byteLength * 2 < GROUND_LAYER_COMBINED_BUDGET_BYTES);
+
+  const mapSize = 192;
+  const map = {
+    size: mapSize,
+    worldGraph: {
+      links: [
+        {
+          cls: 'highway',
+          state: 'intact',
+          path: [
+            [10, 10],
+            [14, 10],
+          ],
+        },
+      ],
+    },
+    urbanDistricts: [{ kind: 'commercial', cx: 30, cz: 30, radius: 6 }],
+    ambientEmitters: [{ x: 101, z: 101, kind: 'flare', intensity: 1.0, color: '#ff6622' }],
+    sceneSites: [{ id: 's1', kitId: 'refinery_flare_works', state: 'intact', tx: 70, tz: 70, x: 141, z: 141, yaw: 0 }],
+    geoVents: [{ id: 'gv1', tx: 90, tz: 90, x: 181, z: 181 }],
+    props: [{ type: 'streetLamp', x: 241, y: 0, z: 241, tx: 120, tz: 120, colorStyle: 0, state: 'intact' }],
+  };
+
+  bakeGroundLightMap(state, map);
+
+  const sampleRgb = (wx, wz) => {
+    const px = Math.floor((wx / (mapSize * 2)) * state.size);
+    const pz = Math.floor((wz / (mapSize * 2)) * state.size);
+    const o = (pz * state.size + px) * 4;
+    return [state.lightPixels[o], state.lightPixels[o + 1], state.lightPixels[o + 2]];
+  };
+
+  // Links and districts are baked immediately so they shine through unexplored fog
+  const [lr, lg, lb] = sampleRgb(24, 21);
+  assert.ok(lr + lg + lb > 10, 'Road link should be lit in base layer through fog');
+  const [dr, dg, db] = sampleRgb(61, 61);
+  assert.ok(dr + dg + db > 10, 'District should be lit in base layer through fog');
+
+  // Unexplored scene, emitter, hazard, and prop lights remain 0 under fog
+  const fogGrid = new Uint8Array(mapSize * mapSize);
+  const sim = { fog: { grid: fogGrid }, map };
+  syncGroundLightFogAndDestruction(state, sim, false, map.props);
+
+  assert.deepEqual(sampleRgb(101, 101), [0, 0, 0], 'Unexplored ambientEmitter must stay hidden');
+  assert.deepEqual(sampleRgb(141, 141), [0, 0, 0], 'Unexplored sceneSite light must stay hidden');
+  assert.deepEqual(sampleRgb(181, 181), [0, 0, 0], 'Unexplored hazard light must stay hidden');
+  assert.deepEqual(sampleRgb(241, 241), [0, 0, 0], 'Unexplored prop lamp must stay hidden');
+
+  // Explore the scene site: its kit light joins the light map
+  const siteSum = () => {
+    let sum = 0;
+    for (let wz = 125; wz <= 157; wz += 2) for (let wx = 125; wx <= 157; wx += 2) sum += sampleRgb(wx, wz)[0];
+    return sum;
+  };
+  assert.equal(siteSum(), 0, 'Nothing around the unexplored site is lit');
+  for (let tz = 62; tz <= 78; tz++) for (let tx = 62; tx <= 78; tx++) fogGrid[tz * mapSize + tx] = 1;
+  sim.fog.version = 2;
+  syncGroundLightFogAndDestruction(state, sim, false, map.props);
+  assert.ok(siteSum() > 200, 'The refinery_flare_works kit light joins once its tiles are explored');
+
+  // Explore the prop lamp & hazard tiles (fog = 1)
+  fogGrid[90 * mapSize + 90] = 1;
+  fogGrid[120 * mapSize + 120] = 1;
+  sim.fog.version = 3;
+  const revealRes = syncGroundLightFogAndDestruction(state, sim, false, map.props);
+  assert.equal(revealRes.updated, true);
+  assert.equal(revealRes.revealedCount, 2);
+  const [hr, hg] = sampleRgb(181, 181);
+  assert.ok(hr > 20 && hg > 10, 'Explored geoVent hazard light should join baked light map');
+  const [pr, pg] = sampleRgb(241, 241);
+  assert.ok(pr > 20 && pg > 10, 'Explored streetLamp should join baked light map');
+
+  // Destroy the lamp while its tile is only explored (fog = 1, NOT visible): texels must NOT change yet
+  const litLamp = sampleRgb(241, 241);
+  map.props[0].state = 'destroyed';
+  const hiddenDestroyRes = syncGroundLightFogAndDestruction(state, sim, false, map.props);
+  assert.equal(hiddenDestroyRes.extinguishedCount, 0);
+  assert.deepEqual(sampleRgb(241, 241), litLamp, 'A lamp destroyed in fog stays lit until seen');
+
+  // Once the tile becomes visible (fog = 2), the destroyed lamp's texels extinguish cleanly
+  fogGrid[120 * mapSize + 120] = 2;
+  sim.fog.version = 4;
+  const visibleDestroyRes = syncGroundLightFogAndDestruction(state, sim, false, map.props);
+  assert.equal(visibleDestroyRes.updated, true);
+  assert.equal(visibleDestroyRes.extinguishedCount, 1);
+  assert.deepEqual(sampleRgb(241, 241), [0, 0, 0], 'Destroyed lamp texels must extinguish once visible');
+});
+
+test('Ground decal layer (#83): < 2 MB combined memory, markings, hazard hues, stains, wet pads, track tint & walkGrid purity', () => {
+  const state = createGroundLayersState();
+  assert.equal(state.decalPixels.byteLength, 384 * 384 * 4);
+  assert.equal(state.decalAtlasPixels.byteLength, DECAL_ATLAS_SIZE * DECAL_ATLAS_SIZE * 4);
+  const combinedBytes = getGroundLayerGpuMemoryBytes(state);
+  assert.ok(
+    combinedBytes < GROUND_LAYER_COMBINED_BUDGET_BYTES,
+    `Expected combined ground layer GPU memory < 2 MB, got ${combinedBytes} bytes`
+  );
+  assert.equal(DECAL_ID.ROAD_PAINT_RESERVED_START, 10);
+  assert.equal(DECAL_ID.ROAD_PAINT_RESERVED_END, 15);
+
+  const mapSize = 192;
+  const walkGrid = new Uint8Array(mapSize * mapSize).fill(1);
+  const buildGrid = new Uint8Array(mapSize * mapSize).fill(1);
+  const walkSnap = walkGrid.slice();
+  const buildSnap = buildGrid.slice();
+
+  const map = {
+    size: mapSize,
+    walkGrid,
+    buildGrid,
+    worldGraph: {
+      links: [
+        {
+          cls: 'track',
+          state: 'intact',
+          path: [
+            [15, 15],
+            [22, 15],
+          ],
+        },
+      ],
+    },
+    sceneSites: [
+      {
+        id: 'heli',
+        kitId: 'logistics_helipad_depot',
+        state: 'intact',
+        tx: 40,
+        tz: 40,
+        x: 81,
+        z: 81,
+        yaw: 0,
+        padRadius: 2,
+        wetApron: true, // set by the composer; the decal layer follows it
+      },
+      { id: 'motor', kitId: 'roadside_motor_pool', state: 'intact', tx: 60, tz: 40, x: 121, z: 81, yaw: 0.4 },
+      { id: 'crash', kitId: 'crashed_ship', state: 'ruined', tx: 80, tz: 40, x: 161, z: 81, yaw: 0 },
+    ],
+    geoVents: [{ id: 'gv', tx: 100, tz: 60, x: 201, z: 121 }],
+    cryoLeaks: [{ id: 'cl', tx: 120, tz: 60, x: 241, z: 121 }],
+    streetTransformers: [{ id: 'st', tx: 140, tz: 60, x: 281, z: 121 }],
+    seepNodes: [{ tx: 160, tz: 60, x: 321, z: 121 }],
+  };
+
+  bakeGroundDecalMap(state, map);
+
+  // Must never mutate walkGrid or buildGrid
+  assert.deepEqual(walkGrid, walkSnap, 'bakeGroundDecalMap must not alter walkGrid');
+  assert.deepEqual(buildGrid, buildSnap, 'bakeGroundDecalMap must not alter buildGrid');
+
+  const sampleDecal = (wx, wz) => {
+    const px = Math.floor((wx / (mapSize * 2)) * state.size);
+    const pz = Math.floor((wz / (mapSize * 2)) * state.size);
+    const o = (pz * state.size + px) * 4;
+    const r = state.decalPixels[o];
+    const a = state.decalPixels[o + 3];
+    return {
+      decalId: r & 0x0f,
+      hueId: (r >> 4) & 0x07,
+      stainOverlay: (a >> 5) & 0x03,
+      wetPad: (a & 0x80) !== 0,
+    };
+  };
+
+  // Track link ballast tint
+  const trackD = sampleDecal(36, 31);
+  assert.equal(trackD.decalId, DECAL_ID.TRACK_BALLAST);
+  assert.equal(trackD.hueId, DECAL_HUE_ID.TRACK);
+
+  // Helipad H + oil stain + wet apron hook
+  const heliD = sampleDecal(81, 81);
+  assert.equal(heliD.decalId, DECAL_ID.HELIPAD_H);
+  assert.equal(heliD.stainOverlay, DECAL_STAIN_OVERLAY.OIL);
+  assert.equal(heliD.wetPad, true);
+
+  // Parking bay markings
+  const motorD = sampleDecal(121, 81);
+  assert.equal(motorD.decalId, DECAL_ID.PARKING_BAY);
+
+  // Crashed ship scorch stain
+  const crashD = sampleDecal(161, 81);
+  assert.equal(crashD.stainOverlay, DECAL_STAIN_OVERLAY.SCORCH);
+
+  // Hazard #80 chevron rings in hazard family hues
+  assert.equal(sampleDecal(201, 121).decalId, DECAL_ID.HAZARD_CHEVRON_RING);
+  assert.equal(sampleDecal(201, 121).hueId, DECAL_HUE_ID.HEAT);
+  assert.equal(sampleDecal(241, 121).decalId, DECAL_ID.HAZARD_CHEVRON_RING);
+  assert.equal(sampleDecal(241, 121).hueId, DECAL_HUE_ID.CRYO);
+  assert.equal(sampleDecal(281, 121).decalId, DECAL_ID.HAZARD_CHEVRON_RING);
+  assert.equal(sampleDecal(281, 121).hueId, DECAL_HUE_ID.EMP);
+
+  // Acid outfall stain fading outward
+  const acidCenter = sampleDecal(321, 121);
+  const acidOuter = sampleDecal(328, 121);
+  assert.equal(acidCenter.decalId, DECAL_ID.ACID_STAIN);
+  assert.equal(acidCenter.hueId, DECAL_HUE_ID.ACID);
+  assert.equal(acidOuter.stainOverlay, DECAL_STAIN_OVERLAY.ACID);
+});
+
+test('Theme haze and sky look (#88): distinct haze RGB per theme at identical time of day + height/zoom fade', async () => {
+  const wasteMap = { mapTheme: ARCHETYPE_THEMES.wasteland };
+  const cityMap = { mapTheme: ARCHETYPE_THEMES.megacity };
+  const marshMap = { mapTheme: ARCHETYPE_THEMES.acid_marsh };
+  assert.ok(PRESET_MAP_THEMES.blackout_megaplex, 'blackout_megaplex has a preset theme');
+  const blackoutMap = { mapTheme: PRESET_MAP_THEMES.blackout_megaplex };
+
+  const simDay = { dayNight: { enabled: true, timeOfDay: 0.28 } };
+  const simNight = { dayNight: { enabled: true, timeOfDay: 0.85 } };
+
+  const outWasteDay = new Float32Array(3);
+  const outCityDay = new Float32Array(3);
+  const outMarshDay = new Float32Array(3);
+  applyThemeHazeColor(wasteMap, simDay, { night: 0, snow: 0 }, outWasteDay);
+  applyThemeHazeColor(cityMap, simDay, { night: 0, snow: 0 }, outCityDay);
+  applyThemeHazeColor(marshMap, simDay, { night: 0, snow: 0 }, outMarshDay);
+
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  assert.ok(dist(outWasteDay, outCityDay) > 0.15, 'Wasteland vs Megacity day haze must differ measurably');
+  assert.ok(dist(outCityDay, outMarshDay) > 0.08, 'Megacity vs Acid Marsh day haze must differ measurably');
+  assert.ok(outWasteDay[0] > outWasteDay[2], 'Wasteland dust haze must be warm (R > B)');
+  assert.ok(outCityDay[2] > outCityDay[0], 'Megacity haze must be cool slate (B > R)');
+
+  const outWasteNight = new Float32Array(3);
+  const outCityNight = new Float32Array(3);
+  const outBlackoutNight = new Float32Array(3);
+  applyThemeHazeColor(wasteMap, simNight, { night: 1, snow: 0 }, outWasteNight);
+  applyThemeHazeColor(cityMap, simNight, { night: 1, snow: 0 }, outCityNight);
+  applyThemeHazeColor(blackoutMap, simNight, { night: 1, snow: 0 }, outBlackoutNight);
+  assert.ok(dist(outWasteNight, outCityNight) > 0.03, 'Different themes must stay distinct at identical night time');
+  assert.ok(outBlackoutNight[2] < 0.2, 'Night haze must remain dark enough not to wash out night scenes');
+
+  // Fallback by biome when mapTheme is absent
+  const marshBiomes = new Uint8Array(64).fill(3);
+  const urbanBiomes = new Uint8Array(64).fill(1);
+  const marshFallback = resolveBaseThemeHazeRgb({ biomes: marshBiomes });
+  const urbanFallback = resolveBaseThemeHazeRgb({ biomes: urbanBiomes });
+  assert.ok(dist(marshFallback, urbanFallback) > 0.08, 'Biome fallback haze must distinguish marsh vs urban');
+
+  // The composite pass feeds the theme haze and the camera height to the uniforms composite.frag declares
+  const hazeColor = new Float32Array(outCityNight);
+  const composite = await runPassAgainstShader('_drawCompositePass', shaderExports.COMPOSITE_FS, { hazeColor }, [
+    { eye: [0, 63.5, 0] },
+  ]);
+  assert.deepEqual([...composite.uniforms.get('uHazeColor')[0]], [...hazeColor]);
+  assert.deepEqual(composite.uniforms.get('uCameraHeight'), [63.5]);
+  assert.deepEqual(composite.unboundSamplers, [], 'every composite.frag sampler gets a texture unit');
+});
+
+/**
+ * Run a post-process pass with a recording WebGL stand-in whose program exposes exactly the uniforms
+ * the shader source declares. Returns the values set per uniform and the texture bound per sampler.
+ */
+async function runPassAgainstShader(method, fragSource, extras, args) {
+  const { postProcessMethods } = await import('../src/engine/render/postProcess.js');
+  const names = [...fragSource.matchAll(/uniform\s+\w+\s+(\w+)\s*;/g)].map((m) => m[1]);
+  const samplers = [...fragSource.matchAll(/uniform\s+sampler2D\s+(\w+)\s*;/g)].map((m) => m[1]);
+  const uniformsObj = Object.fromEntries(names.map((n) => [n, n]));
+  const prog = { _uniforms: uniformsObj };
+  const uniforms = new Map();
+  const unitTexture = new Map();
+  let activeUnit = 0;
+  const gl = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (typeof prop !== 'string') return undefined;
+        if (/^TEXTURE(\d+)$/.test(prop)) return Number(prop.slice(7));
+        if (/^[A-Z0-9_]+$/.test(prop)) return prop;
+        return (...a) => {
+          if (prop === 'activeTexture') activeUnit = a[0];
+          if (prop === 'bindTexture') unitTexture.set(activeUnit, a[1]);
+          if (prop.startsWith('uniform') && typeof a[0] === 'string') {
+            uniforms.set(a[0], prop.startsWith('uniformMatrix') ? a.slice(2) : a.slice(1));
+          }
+        };
+      },
+    }
+  );
+  const ctx = {
+    gl,
+    programs: { composite: prog, rtGi: prog, rtBlur: { _uniforms: {} } },
+    gbuffer: { rt0: 'rt0', rt1: 'rt1', rt2: 'rt2' },
+    bloom: { texB: 'bloomB' },
+    rtgi: { texA: 'rtA', texB: 'rtB', fboA: 'fboA', fboB: 'fboB', width: 320, height: 180 },
+    quad: { vao: 'quad' },
+    width: 640,
+    height: 360,
+    inkColor: new Float32Array([0, 0, 0]),
+    hazeColor: new Float32Array([0, 0, 0]),
+    graphics: { bloom: true, outlines: true, rayTracing: true },
+    perfRelief: {},
+    _envUniforms: { night: 1, wetness: 0, snow: 0, lightning: 0 },
+    _stats: { drawCalls: 0, triangles: 0 },
+    _cursorLight: null,
+    sampleTerrainHeight: () => 0,
+    mapWorldSize: 384,
+    ...extras,
+  };
+  postProcessMethods[method].call(ctx, ...args);
+  const samplerUnits = samplers.map((n) => uniforms.get(n)?.[0]);
+  return {
+    uniforms,
+    samplerTexture: Object.fromEntries(samplers.map((n, i) => [n, unitTexture.get(samplerUnits[i])])),
+    samplerUnits,
+    unboundSamplers: samplers.filter((n) => !uniforms.has(n)),
+  };
+}
+
+test('Height-field RTGI (#113): 384x384 RG8 height encoding, dynamic building sync, < 2 MB budget & shader invariants', async () => {
+  const state = createGroundLayersState();
+  assert.equal(state.heightFieldPixels.byteLength, 384 * 384 * 2);
+  const totalBytes = getGroundLayerGpuMemoryBytes(state);
+  assert.ok(
+    totalBytes < GROUND_LAYER_COMBINED_BUDGET_BYTES,
+    `Expected combined ground + height-field GPU memory < 2 MB, got ${totalBytes} bytes`
+  );
+
+  const mapSize = 192;
+  const heights = new Float32Array(mapSize * mapSize).fill(0);
+  // Elevate a plateau at tile (40, 40)
+  heights[40 * mapSize + 40] = 4.0;
+  const map = {
+    size: mapSize,
+    heights,
+    props: [{ type: 'megaTower', x: 101, y: 0, z: 101, scale: 1.0, state: 'intact' }],
+  };
+  const modelLibrary = {
+    props: { megaTower: { bounds: { minX: -2, minY: 0, minZ: -2, maxX: 2, maxY: 12, maxZ: 2 } } },
+    buildings: { power: { bounds: { minX: -2, minY: 0, minZ: -2, maxX: 2, maxY: 5, maxZ: 2 } } },
+  };
+
+  bakeGroundHeightField(state, map, modelLibrary);
+
+  const sampleHF = (wx, wz) => {
+    const px = Math.floor((wx / (mapSize * 2)) * state.size);
+    const pz = Math.floor((wz / (mapSize * 2)) * state.size);
+    const o = (pz * state.size + px) * 2;
+    const decode = (b) => HEIGHT_FIELD_MIN_Y + (b / 255) * (HEIGHT_FIELD_MAX_Y - HEIGHT_FIELD_MIN_Y);
+    return { terrainY: decode(state.heightFieldPixels[o]), topY: decode(state.heightFieldPixels[o + 1]) };
+  };
+
+  const plateau = sampleHF(81, 81);
+  assert.ok(Math.abs(plateau.terrainY - 4.0) < 0.25, `Expected terrain height ~4.0, got ${plateau.terrainY}`);
+  const tower = sampleHF(101, 101);
+  assert.ok(tower.topY > 10.0, `Expected static megaTower top height > 10.0, got ${tower.topY}`);
+
+  // Dynamic building stamps into G channel and clears cleanly when destroyed
+  const sim = {
+    terrainVersion: 1,
+    buildings: [{ id: 1, type: 'power', tx: 60, tz: 60, w: 2, h: 2, hp: 100, buildProgress: 1.0 }],
+  };
+  const updatedAdd = syncGroundHeightFieldBuildings(state, sim, map, modelLibrary);
+  assert.equal(updatedAdd, true);
+  assert.ok(sampleHF(122, 122).topY > 4.0, 'Live building must raise height-field top channel');
+
+  // Idle frame does zero work
+  assert.equal(syncGroundHeightFieldBuildings(state, sim, map, modelLibrary), false);
+
+  // Destroyed building clears top channel back to ground
+  sim.buildings[0].hp = 0;
+  const updatedDel = syncGroundHeightFieldBuildings(state, sim, map, modelLibrary);
+  assert.equal(updatedDel, true);
+  assert.ok(sampleHF(122, 122).topY < 0.5, 'Destroyed building must clear height-field top channel');
+  assert.equal(
+    encodeHeightFieldByte(0),
+    Math.round(((0 - HEIGHT_FIELD_MIN_Y) / (HEIGHT_FIELD_MAX_Y - HEIGHT_FIELD_MIN_Y)) * 255)
+  );
+
+  // The traced pass binds the height field and the baked light map to the samplers rtGi.frag declares,
+  // each on its own unit, within the 16-unit budget, and turns the trace on.
+  const bakedLightTex = { name: 'bakedLight' };
+  const heightFieldTex = { name: 'heightField' };
+  const rt = await runPassAgainstShader(
+    '_drawRayTracePass',
+    shaderExports.RT_GI_FS,
+    { bakedLightTex, heightFieldTex },
+    [1, { invViewProj: new Float32Array(16), eye: [0, 60, 0] }]
+  );
+  assert.deepEqual(rt.unboundSamplers, [], 'every rtGi.frag sampler gets a texture unit');
+  assert.equal(new Set(rt.samplerUnits).size, rt.samplerUnits.length, 'samplers use distinct units');
+  assert.ok(rt.samplerUnits.every((unit) => unit >= 0 && unit < 16));
+  assert.equal(rt.samplerTexture.uHeightFieldTex, heightFieldTex);
+  assert.equal(rt.samplerTexture.uBakedLightTex, bakedLightTex);
+  assert.deepEqual(rt.uniforms.get('uHasHeightField'), [1]);
 });
