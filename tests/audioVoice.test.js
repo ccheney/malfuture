@@ -10,6 +10,7 @@ import { playExpansionSynthFallback } from '../src/engine/expansionAudio.js';
 import { Simulation } from '../src/game/simulation.js';
 import { SIM_DT } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
+import { FACTION_LORE, PLAYABLE_FACTIONS } from '../src/game/factionLore.js';
 
 function createMockAudioParam(initial = 0) {
   return {
@@ -458,6 +459,11 @@ test('VoiceCommander parseVoiceCommand parses all RTS categories and wraps Speec
   assert.deepEqual(parseVoiceCommand('recon sweep')?.params, { powerType: 'recon_sweep' });
   assert.deepEqual(parseVoiceCommand('emp pulse')?.params, { powerType: 'emp_shockwave' });
   assert.deepEqual(parseVoiceCommand('orbital strike')?.params, { powerType: 'catalyst_strike' });
+  // Faction-themed voice aliases (Ironbloom, Chitin, Glassbone, Aurelia, Rustborn)
+  assert.deepEqual(parseVoiceCommand('train cybertruck')?.params, { unitType: 'scout', count: 1 });
+  assert.deepEqual(parseVoiceCommand('train karkinos')?.params, { unitType: 'tank', count: 1 });
+  assert.deepEqual(parseVoiceCommand('build brood nexus')?.params, { buildingType: 'yard' });
+  assert.deepEqual(parseVoiceCommand('fire slag hammer')?.params, { powerType: 'catalyst_strike' });
   assert.equal(parseVoiceCommand('pause game')?.action, 'pause');
   assert.equal(parseVoiceCommand('resume game')?.action, 'resume');
   assert.equal(parseVoiceCommand('next track')?.action, 'nextTrack');
@@ -568,6 +574,107 @@ test('VoiceCommander parseVoiceCommand parses all RTS categories and wraps Speec
   }
 });
 
+const VOICE_MASTER_PARSE = JSON.parse(
+  fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'voiceMasterParse.json'), 'utf8')
+);
+
+function voiceResult(phrase) {
+  const r = parseVoiceCommand(phrase);
+  return r ? { action: r.action, params: r.params } : null;
+}
+
+test('Voice Commander: generic aliases (bare and after build / train / fire) and lore names in plain speech parse as recorded on master (#125)', () => {
+  const phrases = Object.keys(VOICE_MASTER_PARSE);
+  assert.ok(phrases.length > 2000, 'the recorded list covers the generic alias tables and every lore name / short');
+  const drift = [];
+  for (const phrase of phrases) {
+    const got = voiceResult(phrase);
+    if (JSON.stringify(got) !== JSON.stringify(VOICE_MASTER_PARSE[phrase])) {
+      drift.push(`${phrase}: ${JSON.stringify(got)} (master ${JSON.stringify(VOICE_MASTER_PARSE[phrase])})`);
+    }
+  }
+  assert.deepEqual(drift, []);
+});
+
+test('Voice Commander: ordinary speech with lore words does not trigger a command (#125)', () => {
+  // Results recorded on master; the faction lore aliases must not change them.
+  const cases = [
+    ['harvest the vitrix', null],
+    ['defend the vitrix', null],
+    ['vitrix refinery', { action: 'build', params: { buildingType: 'refinery' } }],
+    ['orbital cannon', { action: 'build', params: { buildingType: 'superweapon' } }],
+    ['scout the orbital wreck', { action: 'train', params: { unitType: 'scout', count: 1 } }],
+    ['go to optical', null],
+    ['select executive', null],
+    ['executive charter-rig', null],
+    ['attack hostile', null],
+    ['select chitin units', null],
+    ['select all armored units', null],
+    ['go to the convoy', null],
+    ['move to vector', null],
+    ['attack the obsidian tower', null],
+    // "Nomad Land-Train" must not supply its own train verb.
+    ['attack the land train', null],
+    ['select the land train', null],
+    ['obelisk', { action: 'build', params: { buildingType: 'obelisk' } }],
+    ['build obelisk', { action: 'build', params: { buildingType: 'obelisk' } }],
+  ];
+  for (const [phrase, expected] of cases) {
+    assert.deepEqual(voiceResult(phrase), expected, phrase);
+  }
+  // With a train verb the full lore name is a train order (Aurelia's MCV), as the sweep below requires.
+  assert.deepEqual(voiceResult('train executive charter-rig'), {
+    action: 'train',
+    params: { unitType: 'mcv', count: 1 },
+  });
+  assert.deepEqual(voiceResult('train k-9 striker'), { action: 'train', params: { unitType: 'droid', count: 1 } });
+  assert.deepEqual(voiceResult('train three six-cell hive-truck'), {
+    action: 'train',
+    params: { unitType: 'swarmer', count: 3 },
+  });
+  assert.deepEqual(voiceResult('build sovereign spire'), { action: 'build', params: { buildingType: 'wonder' } });
+  assert.deepEqual(voiceResult('build spire'), { action: 'build', params: { buildingType: 'wonder' } });
+});
+
+// Card shorts that a generic alias also uses, with what they resolve to: the generic alias keeps its
+// master meaning (`obelisk` is the obelisk building; `catalyst` and `orbital` sit inside the generic
+// power phrases, so "build catalyst" stays no command, as on master).
+const VOICE_SHARED_SHORTS = {
+  buildings: {
+    'glassbone:wonder:OBELISK': 'obelisk',
+    'chitin:superweapon:CATALYST': null,
+    'aurelia:superweapon:ORBITAL': null,
+  },
+  units: {},
+  powers: {},
+};
+
+test('Voice Commander: build / train / fire with every faction lore name and card short resolves to that id (#125)', () => {
+  const verbs = { buildings: 'build', units: 'train', powers: 'fire' };
+  const keyOf = { buildings: 'buildingType', units: 'unitType', powers: 'powerType' };
+  const misses = [];
+  for (const fid of PLAYABLE_FACTIONS) {
+    for (const cat of ['buildings', 'units', 'powers']) {
+      for (const [id, entry] of Object.entries(FACTION_LORE[fid][cat])) {
+        for (const [kind, text] of [
+          ['name', entry.name],
+          ['short', entry.short],
+        ]) {
+          const sharedKey = `${fid}:${id}:${text}`;
+          const expected =
+            kind === 'short' && sharedKey in VOICE_SHARED_SHORTS[cat] ? VOICE_SHARED_SHORTS[cat][sharedKey] : id;
+          const r = parseVoiceCommand(`${verbs[cat]} ${text}`);
+          const got = r?.params?.[keyOf[cat]] ?? null;
+          if (got !== expected || (cat === 'units' && r?.params?.count !== 1)) {
+            misses.push(`${fid} ${cat} ${id} ${kind} "${text}" -> ${JSON.stringify(r?.params ?? null)}`);
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(misses, []);
+});
+
 test('All 30 new ElevenLabs v4 MP3s + 10 victory/defeat signoff MP3s exist on disk and are > 10 KB each', () => {
   const newCues = [
     'voice_online',
@@ -669,6 +776,14 @@ test('HoloCommsController handles 5 faction transmissions, Yard damage glitch st
     const holo = new HoloCommsController({ rootEl, overlayEl, audio: mockAudio, defaultFaction: 'ironbloom' });
     assert.equal(Object.keys(FACTION_HOLO_PROFILES).length, 5);
     assert.equal(getTransmissionMetaForCue('yard_critical').severity, 'critical');
+    assert.equal(getTransmissionMetaForCue('yard_under_attack', 'chitin').title, 'BROOD NEXUS WOUNDED');
+    assert.equal(getTransmissionMetaForCue('low_power', 'rustborn').title, 'DYNAMOS CHOKING');
+    assert.equal(getTransmissionMetaForCue('relic_picked_up', 'chitin').subtitle, 'Escort carrier to Brood Nexus.');
+    assert.equal(
+      getTransmissionMetaForCue('relic_picked_up', 'aurelia').subtitle,
+      'Escort carrier to Directorate Citadel.'
+    );
+    assert.equal(getTransmissionMetaForCue('relic_picked_up').subtitle, 'Escort carrier to Construction Yard.');
 
     for (const fac of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
       holo.showTransmission({ faction: fac, cue: 'voice_online', durationMs: 1200 });
@@ -680,16 +795,21 @@ test('HoloCommsController handles 5 faction transmissions, Yard damage glitch st
     // Yard damage glitch state escalation
     holo.notifyYardDamage(0.8);
     assert.equal(holo.getState().glitchLevel, 1);
+    // The yard-damage transmission names the faction's yard (last faction shown: rustborn) (#125).
+    assert.equal(holo.subtitle, 'Convoy Rig-Citadel under attack.');
     assert.equal(rootEl.classList.contains('is-glitch-light'), true);
     assert.equal(rootEl.dataset.signal, 'interference');
 
     holo.notifyYardDamage(0.45);
     assert.equal(holo.getState().glitchLevel, 2);
+    assert.equal(holo.title, 'RIG-HUB TAKING HEAVY FIRE');
     assert.equal(rootEl.classList.contains('is-glitch-heavy'), true);
     assert.equal(rootEl.dataset.signal, 'degraded');
 
     holo.notifyYardDamage(0.2);
     assert.equal(holo.getState().glitchLevel, 3);
+    assert.equal(holo.title, 'RIG-HUB FALLING APART');
+    assert.equal(holo.subtitle, 'ALL CREWS BACK TO CAMP // DEFEND HQ!');
     assert.equal(rootEl.classList.contains('is-critical'), true);
     assert.equal(rootEl.dataset.signal, 'critical');
 

@@ -15,7 +15,7 @@
  */
 
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
-import { FACTIONS } from './config.js';
+import { BUILDINGS, FACTIONS, getDefName, getDefShort, getDirectiveText } from './config.js';
 import type {
   BlueprintBuff,
   BuildingState,
@@ -1179,9 +1179,11 @@ export class StrategySystem {
 
     this.sim?.recalculateEconomy?.();
     this._emitAudio('directive_activated', { team, edictId: def.id });
+    const fac = this.sim?.teams?.[team]?.faction || 'ironbloom';
+    const dirLore = getDirectiveText(def.id, fac);
     this.sim?.pushAlert?.(
       'directive',
-      `DIRECTIVE: ${def.name.toUpperCase()}`,
+      `EDICT: ${(dirLore.name || def.name).toUpperCase()}`,
       WORLD_SIZE * 0.5,
       WORLD_SIZE * 0.5,
       team
@@ -1768,11 +1770,14 @@ export class StrategySystem {
     this.wonderStages[b.id] = nextStage;
     b.wonderStage = nextStage;
 
-    this._emitPopup(`WONDER STAGE ${nextStage}/3`, b.x, b.z, team, '#ffe866');
+    const fac = this.sim?.teams?.[team]?.faction || 'ironbloom';
+    const wonderShort = getDefShort(BUILDINGS.wonder, fac).toUpperCase();
+    const wonderName = getDefName(BUILDINGS.wonder, fac).toUpperCase();
+    this._emitPopup(`${wonderShort} STAGE ${nextStage}/3`, b.x, b.z, team, '#ffe866');
     this._emitAudio('wonder_stage', { team, buildingId: b.id, stage: nextStage, x: b.x, z: b.z });
 
     if (nextStage >= 3) {
-      this._activateWonderVictory(team, b);
+      this._activateWonderVictory(team, b, wonderName, wonderShort);
     }
 
     return {
@@ -1783,7 +1788,12 @@ export class StrategySystem {
     };
   }
 
-  _activateWonderVictory(team: number, building: StrategyBuildingLike): void {
+  _activateWonderVictory(
+    team: number,
+    building: StrategyBuildingLike,
+    wonderName = 'WONDER',
+    wonderShort = 'WONDER'
+  ): void {
     const alliance = this.sim?._getAlliance?.(team) ?? this.sim?.teams?.[team]?.allianceTeam ?? team;
     if (!this.wonderVictory.active || this.wonderVictory.buildingId !== building.id) {
       this.wonderVictory.active = true;
@@ -1791,8 +1801,14 @@ export class StrategySystem {
       this.wonderVictory.alliance = alliance;
       this.wonderVictory.buildingId = building.id;
       this.wonderVictory.timeLeft = this.wonderVictory.duration;
-      this.sim?.pushAlert?.('wonder', 'WONDER ASCENDANCE COUNTDOWN INITIATED!', building.x, building.z, team);
-      this.sim?.pushAlertPing?.('wonder', building.x, building.z, 'STAGE-3 WONDER ASCENDANCE', 'wonder_ascendance');
+      this.sim?.pushAlert?.('wonder', `${wonderName} ASCENDANCE COUNTDOWN INITIATED!`, building.x, building.z, team);
+      this.sim?.pushAlertPing?.(
+        'wonder',
+        building.x,
+        building.z,
+        `STAGE-3 ${wonderShort} ASCENDANCE`,
+        'wonder_ascendance'
+      );
     }
   }
 

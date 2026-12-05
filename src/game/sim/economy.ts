@@ -17,7 +17,9 @@ import {
   BUILDINGS,
   UNITS,
   RESEARCH,
+  POWERS,
   YARD_TIERS,
+  getDefName,
 } from '../config.js';
 import type { FactionDef } from '../types.js';
 import type {
@@ -409,7 +411,8 @@ export const economyMethods = {
     }
     const lt = this.localTeam ?? 0;
     if (added < wanted && team === lt) {
-      this.pushAlert('storage', 'Silos needed! Credit storage full.', worldX || 0, worldZ || 0, team);
+      const siloName = getDefName(BUILDINGS.silo, this._getTeamFactionId(team)) || 'Silos';
+      this.pushAlert('storage', `${siloName}s needed! Credit storage full.`, worldX || 0, worldZ || 0, team);
     }
     if (this._simInitialized && team === lt && ts.credits >= ts.storageCap) {
       if (this.time - (this._announceCooldowns.silos_full ?? -999) >= 30.0) {
@@ -447,7 +450,8 @@ export const economyMethods = {
       this.time - (ts._alloyAlertCooldown ?? -999) >= 20
     ) {
       ts._alloyAlertCooldown = this.time;
-      this.pushAlert('alloy_storage', 'Alloy Vaults needed! Alloy storage full.', 0, 0, team);
+      const alloySiloName = getDefName(BUILDINGS.alloysilo, this._getTeamFactionId(team)) || 'Alloy Vaults';
+      this.pushAlert('alloy_storage', `${alloySiloName} needed! Alloy storage full.`, 0, 0, team);
     }
     return added;
   },
@@ -789,7 +793,8 @@ export const economyMethods = {
     const swReady = Boolean(sw && !ts.lowPower && (ts.powerCooldowns?.catalyst_strike || 0) <= 0);
     if (swReady && !this._prevLocalSuperweaponReady && sw) {
       this._prevLocalSuperweaponReady = true;
-      this.pushAlertPing('superweapon', sw.x, sw.z, 'CATALYST STRIKE READY', 'superweapon_ready');
+      const catName = getDefName(POWERS.catalyst_strike, this._getTeamFactionId(lt)).toUpperCase();
+      this.pushAlertPing('superweapon', sw.x, sw.z, `${catName} READY`, 'superweapon_ready');
     } else if (!swReady) {
       this._prevLocalSuperweaponReady = false;
     }
