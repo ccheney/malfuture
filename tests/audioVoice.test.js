@@ -580,9 +580,9 @@ function voiceResult(phrase) {
   return r ? { action: r.action, params: r.params } : null;
 }
 
-test('Voice Commander: every generic alias, bare and after build / train / fire, parses as recorded on master (#125)', () => {
+test('Voice Commander: generic aliases (bare and after build / train / fire) and lore names in plain speech parse as recorded on master (#125)', () => {
   const phrases = Object.keys(VOICE_MASTER_PARSE);
-  assert.ok(phrases.length > 400, 'the recorded list covers the generic alias tables');
+  assert.ok(phrases.length > 2000, 'the recorded list covers the generic alias tables and every lore name / short');
   const drift = [];
   for (const phrase of phrases) {
     const got = voiceResult(phrase);
@@ -610,6 +610,9 @@ test('Voice Commander: ordinary speech with lore words does not trigger a comman
     ['go to the convoy', null],
     ['move to vector', null],
     ['attack the obsidian tower', null],
+    // "Nomad Land-Train" must not supply its own train verb.
+    ['attack the land train', null],
+    ['select the land train', null],
     ['obelisk', { action: 'build', params: { buildingType: 'obelisk' } }],
     ['build obelisk', { action: 'build', params: { buildingType: 'obelisk' } }],
   ];

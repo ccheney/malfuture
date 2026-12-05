@@ -2348,5 +2348,3372 @@
     "params": {
       "powerType": "recon_sweep"
     }
-  }
+  },
+  "union foundry-yard": null,
+  "attack the union foundry-yard": null,
+  "select the union foundry-yard": null,
+  "go to the union foundry-yard": {
+    "action": "cameraHome",
+    "params": {}
+  },
+  "foundry hq": null,
+  "attack the foundry hq": null,
+  "select the foundry hq": null,
+  "go to the foundry hq": {
+    "action": "cameraHome",
+    "params": {}
+  },
+  "blast-stack turbine": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "attack the blast-stack turbine": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "select the blast-stack turbine": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "go to the blast-stack turbine": {
+    "action": "build",
+    "params": {
+      "buildingType": "power"
+    }
+  },
+  "blast stck": null,
+  "attack the blast stck": null,
+  "select the blast stck": null,
+  "go to the blast stck": null,
+  "smelter refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "attack the smelter refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "select the smelter refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "go to the smelter refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "attack the refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "select the refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "go to the refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "pressurized vat-silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "attack the pressurized vat-silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "select the pressurized vat-silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "go to the pressurized vat-silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "vat silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "attack the vat silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "select the vat silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "go to the vat silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "blast-furnace smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "attack the blast-furnace smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "select the blast-furnace smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "go to the blast-furnace smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "attack the smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "select the smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "go to the smelter": {
+    "action": "build",
+    "params": {
+      "buildingType": "extractor"
+    }
+  },
+  "ingot gantry-bunker": null,
+  "attack the ingot gantry-bunker": null,
+  "select the ingot gantry-bunker": null,
+  "go to the ingot gantry-bunker": null,
+  "ingot bay": null,
+  "attack the ingot bay": null,
+  "select the ingot bay": null,
+  "go to the ingot bay": null,
+  "ugv assembly bunker": null,
+  "attack the ugv assembly bunker": null,
+  "select the ugv assembly bunker": null,
+  "go to the ugv assembly bunker": null,
+  "ugv bunker": null,
+  "attack the ugv bunker": null,
+  "select the ugv bunker": null,
+  "go to the ugv bunker": null,
+  "heavy war-foundry": null,
+  "attack the heavy war-foundry": null,
+  "select the heavy war-foundry": null,
+  "go to the heavy war-foundry": null,
+  "war foundr": null,
+  "attack the war foundr": null,
+  "select the war foundr": null,
+  "go to the war foundr": null,
+  "armored vtol deck": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "attack the armored vtol deck": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "select the armored vtol deck": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "go to the armored vtol deck": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "vtol deck": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "attack the vtol deck": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "select the vtol deck": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "go to the vtol deck": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "blast wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the blast wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the blast wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the blast wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "blast gatehouse": null,
+  "attack the blast gatehouse": null,
+  "select the blast gatehouse": null,
+  "go to the blast gatehouse": null,
+  "blast gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "attack the blast gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "select the blast gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "go to the blast gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "bastion gun-wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the bastion gun-wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the bastion gun-wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the bastion gun-wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "gun wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the gun wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the gun wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the gun wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "twin-flak pillbox": null,
+  "attack the twin-flak pillbox": null,
+  "select the twin-flak pillbox": null,
+  "go to the twin-flak pillbox": null,
+  "pillbox": null,
+  "attack the pillbox": null,
+  "select the pillbox": null,
+  "go to the pillbox": null,
+  "quad-flak sam cage": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "attack the quad-flak sam cage": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "select the quad-flak sam cage": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "go to the quad-flak sam cage": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "sam cage": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "attack the sam cage": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "select the sam cage": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "go to the sam cage": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "hex-cell launch citadel": null,
+  "attack the hex-cell launch citadel": null,
+  "select the hex-cell launch citadel": null,
+  "go to the hex-cell launch citadel": null,
+  "hex hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "attack the hex hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "select the hex hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "go to the hex hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "copper arc-pylon": null,
+  "attack the copper arc-pylon": null,
+  "select the copper arc-pylon": null,
+  "go to the copper arc-pylon": null,
+  "arc pylon": null,
+  "attack the arc pylon": null,
+  "select the arc pylon": null,
+  "go to the arc pylon": null,
+  "furnace lance-tower": null,
+  "attack the furnace lance-tower": null,
+  "select the furnace lance-tower": null,
+  "go to the furnace lance-tower": null,
+  "lance twr": null,
+  "attack the lance twr": null,
+  "select the lance twr": null,
+  "go to the lance twr": null,
+  "union crane-depot": null,
+  "attack the union crane-depot": null,
+  "select the union crane-depot": null,
+  "go to the union crane-depot": null,
+  "crane dpk": null,
+  "attack the crane dpk": null,
+  "select the crane dpk": null,
+  "go to the crane dpk": null,
+  "steel radar-array": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "attack the steel radar-array": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "select the steel radar-array": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "go to the steel radar-array": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "radar ary": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "attack the radar ary": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "select the radar ary": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "go to the radar ary": {
+    "action": "build",
+    "params": {
+      "buildingType": "radar"
+    }
+  },
+  "blast-trench launchpad": null,
+  "attack the blast-trench launchpad": null,
+  "select the blast-trench launchpad": null,
+  "go to the blast-trench launchpad": null,
+  "launchpad": null,
+  "attack the launchpad": null,
+  "select the launchpad": null,
+  "go to the launchpad": null,
+  "metallurgy lab": null,
+  "attack the metallurgy lab": null,
+  "select the metallurgy lab": null,
+  "go to the metallurgy lab": null,
+  "metal lab": null,
+  "attack the metal lab": null,
+  "select the metal lab": null,
+  "go to the metal lab": null,
+  "orbital slag-silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "attack the orbital slag-silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "select the orbital slag-silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "go to the orbital slag-silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "slag silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "attack the slag silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "select the slag silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "go to the slag silo": {
+    "action": "build",
+    "params": {
+      "buildingType": "silo"
+    }
+  },
+  "deep-bore foundry tap": null,
+  "attack the deep-bore foundry tap": null,
+  "select the deep-bore foundry tap": null,
+  "go to the deep-bore foundry tap": null,
+  "bore tap": null,
+  "attack the bore tap": null,
+  "select the bore tap": null,
+  "go to the bore tap": null,
+  "sub-floor blast-trap": null,
+  "attack the sub-floor blast-trap": null,
+  "select the sub-floor blast-trap": null,
+  "go to the sub-floor blast-trap": null,
+  "blast-trap": null,
+  "attack the blast-trap": null,
+  "select the blast-trap": null,
+  "go to the blast-trap": null,
+  "high-tension stanchion": null,
+  "attack the high-tension stanchion": null,
+  "select the high-tension stanchion": null,
+  "go to the high-tension stanchion": null,
+  "stanchion": null,
+  "attack the stanchion": null,
+  "select the stanchion": null,
+  "go to the stanchion": null,
+  "blast-field projector": null,
+  "attack the blast-field projector": null,
+  "select the blast-field projector": null,
+  "go to the blast-field projector": null,
+  "blast dome": null,
+  "attack the blast dome": null,
+  "select the blast dome": null,
+  "go to the blast dome": null,
+  "monolith of labor": null,
+  "attack the monolith of labor": null,
+  "select the monolith of labor": null,
+  "go to the monolith of labor": null,
+  "monolith": null,
+  "attack the monolith": null,
+  "select the monolith": null,
+  "go to the monolith": null,
+  "k-9 striker": null,
+  "attack the k-9 striker": null,
+  "select the k-9 striker": null,
+  "go to the k-9 striker": null,
+  "k-9 strikr": null,
+  "attack the k-9 strikr": null,
+  "select the k-9 strikr": null,
+  "go to the k-9 strikr": null,
+  "tread-mule salvo": null,
+  "attack the tread-mule salvo": null,
+  "select the tread-mule salvo": null,
+  "go to the tread-mule salvo": null,
+  "tread-mule": null,
+  "attack the tread-mule": null,
+  "select the tread-mule": null,
+  "go to the tread-mule": null,
+  "arc-welder spider": null,
+  "attack the arc-welder spider": null,
+  "select the arc-welder spider": null,
+  "go to the arc-welder spider": null,
+  "welder rig": null,
+  "attack the welder rig": null,
+  "select the welder rig": null,
+  "go to the welder rig": null,
+  "slag-burner ugv": null,
+  "attack the slag-burner ugv": null,
+  "select the slag-burner ugv": null,
+  "go to the slag-burner ugv": null,
+  "slag-brnr": null,
+  "attack the slag-brnr": null,
+  "select the slag-brnr": null,
+  "go to the slag-brnr": null,
+  "furnace hauler": null,
+  "attack the furnace hauler": null,
+  "select the furnace hauler": null,
+  "go to the furnace hauler": null,
+  "furnace": null,
+  "attack the furnace": null,
+  "select the furnace": null,
+  "go to the furnace": null,
+  "magnet-crawler": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "attack the magnet-crawler": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "select the magnet-crawler": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "go to the magnet-crawler": {
+    "action": "train",
+    "params": {
+      "unitType": "salvager",
+      "count": 1
+    }
+  },
+  "mag-crwlr": null,
+  "attack the mag-crwlr": null,
+  "select the mag-crwlr": null,
+  "go to the mag-crwlr": null,
+  "gantry flag-rig": null,
+  "attack the gantry flag-rig": null,
+  "select the gantry flag-rig": null,
+  "go to the gantry flag-rig": null,
+  "gantry rig": null,
+  "attack the gantry rig": null,
+  "select the gantry rig": null,
+  "go to the gantry rig": null,
+  "cybertruck": null,
+  "attack the cybertruck": null,
+  "select the cybertruck": null,
+  "go to the cybertruck": null,
+  "blast-furnace tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "attack the blast-furnace tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "select the blast-furnace tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "go to the blast-furnace tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "blast tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "attack the blast tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "select the blast tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "go to the blast tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "anvil hk-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "attack the anvil hk-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "select the anvil hk-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "go to the anvil hk-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "anvil hk": null,
+  "attack the anvil hk": null,
+  "select the anvil hk": null,
+  "go to the anvil hk": null,
+  "rail-howitzer": null,
+  "attack the rail-howitzer": null,
+  "select the rail-howitzer": null,
+  "go to the rail-howitzer": null,
+  "howitzer": null,
+  "attack the howitzer": null,
+  "select the howitzer": null,
+  "go to the howitzer": null,
+  "rivet-hind vtol": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "attack the rivet-hind vtol": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "select the rivet-hind vtol": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "go to the rivet-hind vtol": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "rivet-hind": null,
+  "attack the rivet-hind": null,
+  "select the rivet-hind": null,
+  "go to the rivet-hind": null,
+  "six-cell hive-truck": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "attack the six-cell hive-truck": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "select the six-cell hive-truck": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "go to the six-cell hive-truck": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "hive-truck": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "attack the hive-truck": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "select the hive-truck": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "go to the hive-truck": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "tesla-goliath mech": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "attack the tesla-goliath mech": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "select the tesla-goliath mech": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "go to the tesla-goliath mech": {
+    "action": "train",
+    "params": {
+      "unitType": "empwalker",
+      "count": 1
+    }
+  },
+  "goliath": null,
+  "attack the goliath": null,
+  "select the goliath": null,
+  "go to the goliath": null,
+  "crucible land-ship": null,
+  "attack the crucible land-ship": null,
+  "select the crucible land-ship": null,
+  "go to the crucible land-ship": null,
+  "land-ship": null,
+  "attack the land-ship": null,
+  "select the land-ship": null,
+  "go to the land-ship": null,
+  "union crane-hauler": null,
+  "attack the union crane-hauler": null,
+  "select the union crane-hauler": null,
+  "go to the union crane-hauler": null,
+  "crane-rig": null,
+  "attack the crane-rig": null,
+  "select the crane-rig": null,
+  "go to the crane-rig": null,
+  "blower air-skiff": null,
+  "attack the blower air-skiff": null,
+  "select the blower air-skiff": null,
+  "go to the blower air-skiff": null,
+  "air-skiff": null,
+  "attack the air-skiff": null,
+  "select the air-skiff": null,
+  "go to the air-skiff": null,
+  "ironclad juggernaut": null,
+  "attack the ironclad juggernaut": null,
+  "select the ironclad juggernaut": null,
+  "go to the ironclad juggernaut": null,
+  "ironclad": null,
+  "attack the ironclad": null,
+  "select the ironclad": null,
+  "go to the ironclad": null,
+  "thermal grid-sweep": null,
+  "attack the thermal grid-sweep": null,
+  "select the thermal grid-sweep": null,
+  "go to the thermal grid-sweep": null,
+  "grid-sweep": null,
+  "attack the grid-sweep": null,
+  "select the grid-sweep": null,
+  "go to the grid-sweep": null,
+  "arc-furnace surge": null,
+  "attack the arc-furnace surge": null,
+  "select the arc-furnace surge": null,
+  "go to the arc-furnace surge": null,
+  "arc surge": null,
+  "attack the arc surge": null,
+  "select the arc surge": null,
+  "go to the arc surge": null,
+  "orbital slag-hammer": null,
+  "attack the orbital slag-hammer": null,
+  "select the orbital slag-hammer": null,
+  "go to the orbital slag-hammer": null,
+  "slag hammr": null,
+  "attack the slag hammr": null,
+  "select the slag hammr": null,
+  "go to the slag hammr": null,
+  "stealth arcology": null,
+  "attack the stealth arcology": null,
+  "select the stealth arcology": null,
+  "go to the stealth arcology": null,
+  "arcology": null,
+  "attack the arcology": null,
+  "select the arcology": null,
+  "go to the arcology": null,
+  "torus prism-cell": null,
+  "attack the torus prism-cell": null,
+  "select the torus prism-cell": null,
+  "go to the torus prism-cell": null,
+  "torus cell": null,
+  "attack the torus cell": null,
+  "select the torus cell": null,
+  "go to the torus cell": null,
+  "prism siphon-terminal": null,
+  "attack the prism siphon-terminal": null,
+  "select the prism siphon-terminal": null,
+  "go to the prism siphon-terminal": null,
+  "terminal": null,
+  "attack the terminal": null,
+  "select the terminal": null,
+  "go to the terminal": null,
+  "faceted prism-vault": null,
+  "attack the faceted prism-vault": null,
+  "select the faceted prism-vault": null,
+  "go to the faceted prism-vault": null,
+  "prism vlt": null,
+  "attack the prism vlt": null,
+  "select the prism vlt": null,
+  "go to the prism vlt": null,
+  "molecular reclaimer": null,
+  "attack the molecular reclaimer": null,
+  "select the molecular reclaimer": null,
+  "go to the molecular reclaimer": null,
+  "reclaimer": null,
+  "attack the reclaimer": null,
+  "select the reclaimer": null,
+  "go to the reclaimer": null,
+  "cryo-alloy pods": null,
+  "attack the cryo-alloy pods": null,
+  "select the cryo-alloy pods": null,
+  "go to the cryo-alloy pods": null,
+  "alloy pods": null,
+  "attack the alloy pods": null,
+  "select the alloy pods": null,
+  "go to the alloy pods": null,
+  "delta-frame pavilion": null,
+  "attack the delta-frame pavilion": null,
+  "select the delta-frame pavilion": null,
+  "go to the delta-frame pavilion": null,
+  "pavilion": null,
+  "attack the pavilion": null,
+  "select the pavilion": null,
+  "go to the pavilion": null,
+  "gull-wing hangar": null,
+  "attack the gull-wing hangar": null,
+  "select the gull-wing hangar": null,
+  "go to the gull-wing hangar": null,
+  "hangar": null,
+  "attack the hangar": null,
+  "select the hangar": null,
+  "go to the hangar": null,
+  "diamond stealth-pad": null,
+  "attack the diamond stealth-pad": null,
+  "select the diamond stealth-pad": null,
+  "go to the diamond stealth-pad": null,
+  "stealth pd": null,
+  "attack the stealth pd": null,
+  "select the stealth pd": null,
+  "go to the stealth pd": null,
+  "prism barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the prism barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the prism barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the prism barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "prism wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the prism wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the prism wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the prism wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "aegis portal": null,
+  "attack the aegis portal": null,
+  "select the aegis portal": null,
+  "go to the aegis portal": null,
+  "aegis gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "attack the aegis gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "select the aegis gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "go to the aegis gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "pulse wall-node": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the pulse wall-node": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the pulse wall-node": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the pulse wall-node": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "pulse wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the pulse wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the pulse wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the pulse wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "delta rail-sentry": null,
+  "attack the delta rail-sentry": null,
+  "select the delta rail-sentry": null,
+  "go to the delta rail-sentry": null,
+  "rail sntry": null,
+  "attack the rail sntry": null,
+  "select the rail sntry": null,
+  "go to the rail sntry": null,
+  "prism vector-sam": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "attack the prism vector-sam": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "select the prism vector-sam": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "go to the prism vector-sam": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "vector sam": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "attack the vector sam": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "select the vector sam": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "go to the vector sam": {
+    "action": "build",
+    "params": {
+      "buildingType": "sam"
+    }
+  },
+  "vls honeycomb deck": null,
+  "attack the vls honeycomb deck": null,
+  "select the vls honeycomb deck": null,
+  "go to the vls honeycomb deck": null,
+  "vls deck": null,
+  "attack the vls deck": null,
+  "select the vls deck": null,
+  "go to the vls deck": null,
+  "obsidian halo-pylon": null,
+  "attack the obsidian halo-pylon": null,
+  "select the obsidian halo-pylon": null,
+  "go to the obsidian halo-pylon": null,
+  "halo pylon": null,
+  "attack the halo pylon": null,
+  "select the halo pylon": null,
+  "go to the halo pylon": null,
+  "split-prism spire": null,
+  "attack the split-prism spire": null,
+  "select the split-prism spire": null,
+  "go to the split-prism spire": null,
+  "prism spr": null,
+  "attack the prism spr": null,
+  "select the prism spr": null,
+  "go to the prism spr": null,
+  "magnetic nano-cradle": null,
+  "attack the magnetic nano-cradle": null,
+  "select the magnetic nano-cradle": null,
+  "go to the magnetic nano-cradle": null,
+  "nano crdl": null,
+  "attack the nano crdl": null,
+  "select the nano crdl": null,
+  "go to the nano crdl": null,
+  "telemetry needle-spire": null,
+  "attack the telemetry needle-spire": null,
+  "select the telemetry needle-spire": null,
+  "go to the telemetry needle-spire": null,
+  "needle": null,
+  "attack the needle": null,
+  "select the needle": null,
+  "go to the needle": null,
+  "mass-driver launchpad": null,
+  "attack the mass-driver launchpad": null,
+  "select the mass-driver launchpad": null,
+  "go to the mass-driver launchpad": null,
+  "mass-drv": null,
+  "attack the mass-drv": null,
+  "select the mass-drv": null,
+  "go to the mass-drv": null,
+  "refraction synthesis lab": null,
+  "attack the refraction synthesis lab": null,
+  "select the refraction synthesis lab": null,
+  "go to the refraction synthesis lab": null,
+  "synth lab": null,
+  "attack the synth lab": null,
+  "select the synth lab": null,
+  "go to the synth lab": null,
+  "orbital prism-array": null,
+  "attack the orbital prism-array": null,
+  "select the orbital prism-array": null,
+  "go to the orbital prism-array": null,
+  "prism ary": null,
+  "attack the prism ary": null,
+  "select the prism ary": null,
+  "go to the prism ary": null,
+  "thermal optic-tap": null,
+  "attack the thermal optic-tap": null,
+  "select the thermal optic-tap": null,
+  "go to the thermal optic-tap": null,
+  "optic tap": null,
+  "attack the optic tap": null,
+  "select the optic tap": null,
+  "go to the optic tap": null,
+  "cloaked shard-cache": null,
+  "attack the cloaked shard-cache": null,
+  "select the cloaked shard-cache": null,
+  "go to the cloaked shard-cache": null,
+  "shard trap": null,
+  "attack the shard trap": null,
+  "select the shard trap": null,
+  "go to the shard trap": null,
+  "refraction relay-node": null,
+  "attack the refraction relay-node": null,
+  "select the refraction relay-node": null,
+  "go to the refraction relay-node": null,
+  "relay node": null,
+  "attack the relay node": null,
+  "select the relay node": null,
+  "go to the relay node": null,
+  "prism lattice-dome": null,
+  "attack the prism lattice-dome": null,
+  "select the prism lattice-dome": null,
+  "go to the prism lattice-dome": null,
+  "lattice": null,
+  "attack the lattice": null,
+  "select the lattice": null,
+  "go to the lattice": null,
+  "refraction obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "attack the refraction obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "select the refraction obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "go to the refraction obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "attack the obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "select the obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "go to the obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "shard skimmer": null,
+  "attack the shard skimmer": null,
+  "select the shard skimmer": null,
+  "go to the shard skimmer": null,
+  "shard": null,
+  "attack the shard": null,
+  "select the shard": null,
+  "go to the shard": null,
+  "vector tripod": null,
+  "attack the vector tripod": null,
+  "select the vector tripod": null,
+  "go to the vector tripod": null,
+  "vector pod": null,
+  "attack the vector pod": null,
+  "select the vector pod": null,
+  "go to the vector pod": null,
+  "prism gyro-node": null,
+  "attack the prism gyro-node": null,
+  "select the prism gyro-node": null,
+  "go to the prism gyro-node": null,
+  "gyro-node": null,
+  "attack the gyro-node": null,
+  "select the gyro-node": null,
+  "go to the gyro-node": null,
+  "cauterizer hex": null,
+  "attack the cauterizer hex": null,
+  "select the cauterizer hex": null,
+  "go to the cauterizer hex": null,
+  "cauterizer": null,
+  "attack the cauterizer": null,
+  "select the cauterizer": null,
+  "go to the cauterizer": null,
+  "prism siphon-barge": null,
+  "attack the prism siphon-barge": null,
+  "select the prism siphon-barge": null,
+  "go to the prism siphon-barge": null,
+  "siphon": null,
+  "attack the siphon": null,
+  "select the siphon": null,
+  "go to the siphon": null,
+  "lattice reclaimer": null,
+  "attack the lattice reclaimer": null,
+  "select the lattice reclaimer": null,
+  "go to the lattice reclaimer": null,
+  "arcology carrier": null,
+  "attack the arcology carrier": null,
+  "select the arcology carrier": null,
+  "go to the arcology carrier": null,
+  "refractor delta-bike": null,
+  "attack the refractor delta-bike": null,
+  "select the refractor delta-bike": null,
+  "go to the refractor delta-bike": null,
+  "delta-bike": null,
+  "attack the delta-bike": null,
+  "select the delta-bike": null,
+  "go to the delta-bike": null,
+  "helio-lance striker": null,
+  "attack the helio-lance striker": null,
+  "select the helio-lance striker": null,
+  "go to the helio-lance striker": null,
+  "helio-lanc": null,
+  "attack the helio-lanc": null,
+  "select the helio-lanc": null,
+  "go to the helio-lanc": null,
+  "obsidian wraith": null,
+  "attack the obsidian wraith": null,
+  "select the obsidian wraith": null,
+  "go to the obsidian wraith": null,
+  "wraith": null,
+  "attack the wraith": null,
+  "select the wraith": null,
+  "go to the wraith": null,
+  "parabola rail-arc": null,
+  "attack the parabola rail-arc": null,
+  "select the parabola rail-arc": null,
+  "go to the parabola rail-arc": null,
+  "parabola": null,
+  "attack the parabola": null,
+  "select the parabola": null,
+  "go to the parabola": null,
+  "mirage wing-vtol": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "attack the mirage wing-vtol": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "select the mirage wing-vtol": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "go to the mirage wing-vtol": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "mirage": null,
+  "attack the mirage": null,
+  "select the mirage": null,
+  "go to the mirage": null,
+  "prism flat-deck": null,
+  "attack the prism flat-deck": null,
+  "select the prism flat-deck": null,
+  "go to the prism flat-deck": null,
+  "flat-deck": null,
+  "attack the flat-deck": null,
+  "select the flat-deck": null,
+  "go to the flat-deck": null,
+  "halo null-stalker": null,
+  "attack the halo null-stalker": null,
+  "select the halo null-stalker": null,
+  "go to the halo null-stalker": null,
+  "null-halo": null,
+  "attack the null-halo": null,
+  "select the null-halo": null,
+  "go to the null-halo": null,
+  "spectre rail-prong": null,
+  "attack the spectre rail-prong": null,
+  "select the spectre rail-prong": null,
+  "go to the spectre rail-prong": null,
+  "spectre": null,
+  "attack the spectre": null,
+  "select the spectre": null,
+  "go to the spectre": null,
+  "tractor siphon-rig": null,
+  "attack the tractor siphon-rig": null,
+  "select the tractor siphon-rig": null,
+  "go to the tractor siphon-rig": null,
+  "tractor": null,
+  "attack the tractor": null,
+  "select the tractor": null,
+  "go to the tractor": null,
+  "refraction dart": null,
+  "attack the refraction dart": null,
+  "select the refraction dart": null,
+  "go to the refraction dart": null,
+  "refract dt": null,
+  "attack the refract dt": null,
+  "select the refract dt": null,
+  "go to the refract dt": null,
+  "monolith apex-arc": null,
+  "attack the monolith apex-arc": null,
+  "select the monolith apex-arc": null,
+  "go to the monolith apex-arc": null,
+  "apex-arc": null,
+  "attack the apex-arc": null,
+  "select the apex-arc": null,
+  "go to the apex-arc": null,
+  "optical refraction scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "attack the optical refraction scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "select the optical refraction scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "go to the optical refraction scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "optic scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "attack the optic scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "select the optic scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "go to the optic scan": {
+    "action": "power",
+    "params": {
+      "powerType": "recon_sweep"
+    }
+  },
+  "phase-null pulse": null,
+  "attack the phase-null pulse": null,
+  "select the phase-null pulse": null,
+  "go to the phase-null pulse": null,
+  "phase null": null,
+  "attack the phase null": null,
+  "select the phase null": null,
+  "go to the phase null": null,
+  "solar refraction beam": null,
+  "attack the solar refraction beam": null,
+  "select the solar refraction beam": null,
+  "go to the solar refraction beam": null,
+  "refract bm": null,
+  "attack the refract bm": null,
+  "select the refract bm": null,
+  "go to the refract bm": null,
+  "brood nexus": null,
+  "attack the brood nexus": null,
+  "select the brood nexus": null,
+  "go to the brood nexus": null,
+  "brood hub": null,
+  "attack the brood hub": null,
+  "select the brood hub": null,
+  "go to the brood hub": null,
+  "vitrix bio-sac": null,
+  "attack the vitrix bio-sac": null,
+  "select the vitrix bio-sac": null,
+  "go to the vitrix bio-sac": null,
+  "bio-sac": null,
+  "attack the bio-sac": null,
+  "select the bio-sac": null,
+  "go to the bio-sac": null,
+  "vitrix assimilator": null,
+  "attack the vitrix assimilator": null,
+  "select the vitrix assimilator": null,
+  "go to the vitrix assimilator": null,
+  "assimilatr": null,
+  "attack the assimilatr": null,
+  "select the assimilatr": null,
+  "go to the assimilatr": null,
+  "nutrient cyst-cluster": null,
+  "attack the nutrient cyst-cluster": null,
+  "select the nutrient cyst-cluster": null,
+  "go to the nutrient cyst-cluster": null,
+  "cyst pod": null,
+  "attack the cyst pod": null,
+  "select the cyst pod": null,
+  "go to the cyst pod": null,
+  "slag-siphon maw": null,
+  "attack the slag-siphon maw": null,
+  "select the slag-siphon maw": null,
+  "go to the slag-siphon maw": null,
+  "siphon maw": null,
+  "attack the siphon maw": null,
+  "select the siphon maw": null,
+  "go to the siphon maw": null,
+  "calcification cistern": null,
+  "attack the calcification cistern": null,
+  "select the calcification cistern": null,
+  "go to the calcification cistern": null,
+  "cistern": null,
+  "attack the cistern": null,
+  "select the cistern": null,
+  "go to the cistern": null,
+  "larval incubator": null,
+  "attack the larval incubator": null,
+  "select the larval incubator": null,
+  "go to the larval incubator": null,
+  "incubator": null,
+  "attack the incubator": null,
+  "select the incubator": null,
+  "go to the incubator": null,
+  "ribcage bio-forge": null,
+  "attack the ribcage bio-forge": null,
+  "select the ribcage bio-forge": null,
+  "go to the ribcage bio-forge": null,
+  "bio-forge": null,
+  "attack the bio-forge": null,
+  "select the bio-forge": null,
+  "go to the bio-forge": null,
+  "chitin perch-roost": null,
+  "attack the chitin perch-roost": null,
+  "select the chitin perch-roost": null,
+  "go to the chitin perch-roost": null,
+  "roost": null,
+  "attack the roost": null,
+  "select the roost": null,
+  "go to the roost": null,
+  "carapace rampart": null,
+  "attack the carapace rampart": null,
+  "select the carapace rampart": null,
+  "go to the carapace rampart": null,
+  "rampart": null,
+  "attack the rampart": null,
+  "select the rampart": null,
+  "go to the rampart": null,
+  "carapace maw-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "attack the carapace maw-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "select the carapace maw-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "go to the carapace maw-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "maw gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "attack the maw gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "select the maw gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "go to the maw gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "spine wall-nest": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the spine wall-nest": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the spine wall-nest": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the spine wall-nest": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "spine wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the spine wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the spine wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the spine wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "beetle plasma-nest": null,
+  "attack the beetle plasma-nest": null,
+  "select the beetle plasma-nest": null,
+  "go to the beetle plasma-nest": null,
+  "plasma nst": null,
+  "attack the plasma nst": null,
+  "select the plasma nst": null,
+  "go to the plasma nst": null,
+  "spore-flak nest": null,
+  "attack the spore-flak nest": null,
+  "select the spore-flak nest": null,
+  "go to the spore-flak nest": null,
+  "spore nest": null,
+  "attack the spore nest": null,
+  "select the spore nest": null,
+  "go to the spore nest": null,
+  "brood-mound hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "attack the brood-mound hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "select the brood-mound hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "go to the brood-mound hive": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "brood mnd": null,
+  "attack the brood mnd": null,
+  "select the brood mnd": null,
+  "go to the brood mnd": null,
+  "bio-conduit spire": null,
+  "attack the bio-conduit spire": null,
+  "select the bio-conduit spire": null,
+  "go to the bio-conduit spire": null,
+  "conduit": null,
+  "attack the conduit": null,
+  "select the conduit": null,
+  "go to the conduit": null,
+  "four-fang crystal spire": null,
+  "attack the four-fang crystal spire": null,
+  "select the four-fang crystal spire": null,
+  "go to the four-fang crystal spire": null,
+  "fang spire": null,
+  "attack the fang spire": null,
+  "select the fang spire": null,
+  "go to the fang spire": null,
+  "symbiont mend-cradle": null,
+  "attack the symbiont mend-cradle": null,
+  "select the symbiont mend-cradle": null,
+  "go to the symbiont mend-cradle": null,
+  "mend crdl": null,
+  "attack the mend crdl": null,
+  "select the mend crdl": null,
+  "go to the mend crdl": null,
+  "neural cortex-spire": null,
+  "attack the neural cortex-spire": null,
+  "select the neural cortex-spire": null,
+  "go to the neural cortex-spire": null,
+  "cortex": null,
+  "attack the cortex": null,
+  "select the cortex": null,
+  "go to the cortex": null,
+  "spore-thruster cradle": null,
+  "attack the spore-thruster cradle": null,
+  "select the spore-thruster cradle": null,
+  "go to the spore-thruster cradle": null,
+  "orbit crdl": null,
+  "attack the orbit crdl": null,
+  "select the orbit crdl": null,
+  "go to the orbit crdl": null,
+  "synapse cathedral": null,
+  "attack the synapse cathedral": null,
+  "select the synapse cathedral": null,
+  "go to the synapse cathedral": null,
+  "synapse": null,
+  "attack the synapse": null,
+  "select the synapse": null,
+  "go to the synapse": null,
+  "catalyst hive-cathedral": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "attack the catalyst hive-cathedral": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "select the catalyst hive-cathedral": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "go to the catalyst hive-cathedral": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "attack the catalyst": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "select the catalyst": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "go to the catalyst": {
+    "action": "power",
+    "params": {
+      "powerType": "catalyst_strike"
+    }
+  },
+  "geothermal root-tap": null,
+  "attack the geothermal root-tap": null,
+  "select the geothermal root-tap": null,
+  "go to the geothermal root-tap": null,
+  "root-tap": null,
+  "attack the root-tap": null,
+  "select the root-tap": null,
+  "go to the root-tap": null,
+  "burrowed ambush-cyst": null,
+  "attack the burrowed ambush-cyst": null,
+  "select the burrowed ambush-cyst": null,
+  "go to the burrowed ambush-cyst": null,
+  "ambush cst": null,
+  "attack the ambush cst": null,
+  "select the ambush cst": null,
+  "go to the ambush cst": null,
+  "mycelial node-spire": null,
+  "attack the mycelial node-spire": null,
+  "select the mycelial node-spire": null,
+  "go to the mycelial node-spire": null,
+  "node-spire": null,
+  "attack the node-spire": null,
+  "select the node-spire": null,
+  "go to the node-spire": null,
+  "spore-canopy membrane": null,
+  "attack the spore-canopy membrane": null,
+  "select the spore-canopy membrane": null,
+  "go to the spore-canopy membrane": null,
+  "canopy": null,
+  "attack the canopy": null,
+  "select the canopy": null,
+  "go to the canopy": null,
+  "apex brood-spire": null,
+  "attack the apex brood-spire": null,
+  "select the apex brood-spire": null,
+  "go to the apex brood-spire": null,
+  "apex spire": null,
+  "attack the apex spire": null,
+  "select the apex spire": null,
+  "go to the apex spire": null,
+  "mantis stalker": null,
+  "attack the mantis stalker": null,
+  "select the mantis stalker": null,
+  "go to the mantis stalker": null,
+  "mantis": null,
+  "attack the mantis": null,
+  "select the mantis": null,
+  "go to the mantis": null,
+  "stinger scorpid": null,
+  "attack the stinger scorpid": null,
+  "select the stinger scorpid": null,
+  "go to the stinger scorpid": null,
+  "scorpid": null,
+  "attack the scorpid": null,
+  "select the scorpid": null,
+  "go to the scorpid": null,
+  "weaver mite": null,
+  "attack the weaver mite": null,
+  "select the weaver mite": null,
+  "go to the weaver mite": null,
+  "weaver": null,
+  "attack the weaver": null,
+  "select the weaver": null,
+  "go to the weaver": null,
+  "bile ravager": null,
+  "attack the bile ravager": null,
+  "select the bile ravager": null,
+  "go to the bile ravager": null,
+  "ravager": null,
+  "attack the ravager": null,
+  "select the ravager": null,
+  "go to the ravager": null,
+  "myriapod grazer": null,
+  "attack the myriapod grazer": null,
+  "select the myriapod grazer": null,
+  "go to the myriapod grazer": null,
+  "grazer": null,
+  "attack the grazer": null,
+  "select the grazer": null,
+  "go to the grazer": null,
+  "carrion scarab": null,
+  "attack the carrion scarab": null,
+  "select the carrion scarab": null,
+  "go to the carrion scarab": null,
+  "scarab": null,
+  "attack the scarab": null,
+  "select the scarab": null,
+  "go to the scarab": null,
+  "brood matriarch": null,
+  "attack the brood matriarch": null,
+  "select the brood matriarch": null,
+  "go to the brood matriarch": null,
+  "matriarch": null,
+  "attack the matriarch": null,
+  "select the matriarch": null,
+  "go to the matriarch": null,
+  "locust skimmer": null,
+  "attack the locust skimmer": null,
+  "select the locust skimmer": null,
+  "go to the locust skimmer": null,
+  "locust": null,
+  "attack the locust": null,
+  "select the locust": null,
+  "go to the locust": null,
+  "acid-belcher": null,
+  "attack the acid-belcher": null,
+  "select the acid-belcher": null,
+  "go to the acid-belcher": null,
+  "belcher": null,
+  "attack the belcher": null,
+  "select the belcher": null,
+  "go to the belcher": null,
+  "karkinos crusher": null,
+  "attack the karkinos crusher": null,
+  "select the karkinos crusher": null,
+  "go to the karkinos crusher": null,
+  "karkinos": null,
+  "attack the karkinos": null,
+  "select the karkinos": null,
+  "go to the karkinos": null,
+  "spore-mortar arachnid": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "attack the spore-mortar arachnid": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "select the spore-mortar arachnid": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "go to the spore-mortar arachnid": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "arachnid": null,
+  "attack the arachnid": null,
+  "select the arachnid": null,
+  "go to the arachnid": null,
+  "venom-wasp": null,
+  "attack the venom-wasp": null,
+  "select the venom-wasp": null,
+  "go to the venom-wasp": null,
+  "brood-mother carrier": null,
+  "attack the brood-mother carrier": null,
+  "select the brood-mother carrier": null,
+  "go to the brood-mother carrier": null,
+  "brood-mthr": null,
+  "attack the brood-mthr": null,
+  "select the brood-mthr": null,
+  "go to the brood-mthr": null,
+  "synapse arc-strider": null,
+  "attack the synapse arc-strider": null,
+  "select the synapse arc-strider": null,
+  "go to the synapse arc-strider": null,
+  "maw-titan": null,
+  "attack the maw-titan": null,
+  "select the maw-titan": null,
+  "go to the maw-titan": null,
+  "graft-beetle": null,
+  "attack the graft-beetle": null,
+  "select the graft-beetle": null,
+  "go to the graft-beetle": null,
+  "graft-btl": null,
+  "attack the graft-btl": null,
+  "select the graft-btl": null,
+  "go to the graft-btl": null,
+  "acid-strider": null,
+  "attack the acid-strider": null,
+  "select the acid-strider": null,
+  "go to the acid-strider": null,
+  "strider": null,
+  "attack the strider": null,
+  "select the strider": null,
+  "go to the strider": null,
+  "sovereign hive-titan": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "attack the sovereign hive-titan": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "select the sovereign hive-titan": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "go to the sovereign hive-titan": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "hive-titan": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "attack the hive-titan": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "select the hive-titan": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "go to the hive-titan": {
+    "action": "build",
+    "params": {
+      "buildingType": "hive"
+    }
+  },
+  "pheromone echolocation": null,
+  "attack the pheromone echolocation": null,
+  "select the pheromone echolocation": null,
+  "go to the pheromone echolocation": null,
+  "brood ping": null,
+  "attack the brood ping": null,
+  "select the brood ping": null,
+  "go to the brood ping": null,
+  "bio-static shockwave": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "attack the bio-static shockwave": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "select the bio-static shockwave": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "go to the bio-static shockwave": {
+    "action": "power",
+    "params": {
+      "powerType": "emp_shockwave"
+    }
+  },
+  "bio-static": null,
+  "attack the bio-static": null,
+  "select the bio-static": null,
+  "go to the bio-static": null,
+  "vitrix spore-cataclysm": null,
+  "attack the vitrix spore-cataclysm": null,
+  "select the vitrix spore-cataclysm": null,
+  "go to the vitrix spore-cataclysm": null,
+  "cataclysm": null,
+  "attack the cataclysm": null,
+  "select the cataclysm": null,
+  "go to the cataclysm": null,
+  "directorate citadel": null,
+  "attack the directorate citadel": null,
+  "select the directorate citadel": null,
+  "go to the directorate citadel": null,
+  "citadel": null,
+  "attack the citadel": null,
+  "select the citadel": null,
+  "go to the citadel": null,
+  "helios micro-reactor": null,
+  "attack the helios micro-reactor": null,
+  "select the helios micro-reactor": null,
+  "go to the helios micro-reactor": null,
+  "reactor": null,
+  "attack the reactor": null,
+  "select the reactor": null,
+  "go to the reactor": null,
+  "orbital assay refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "attack the orbital assay refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "select the orbital assay refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "go to the orbital assay refinery": {
+    "action": "build",
+    "params": {
+      "buildingType": "refinery"
+    }
+  },
+  "assay": null,
+  "attack the assay": null,
+  "select the assay": null,
+  "go to the assay": null,
+  "cryo-crystal vault": null,
+  "attack the cryo-crystal vault": null,
+  "select the cryo-crystal vault": null,
+  "go to the cryo-crystal vault": null,
+  "cryo vault": null,
+  "attack the cryo vault": null,
+  "select the cryo vault": null,
+  "go to the cryo vault": null,
+  "matter reclaimer": null,
+  "attack the matter reclaimer": null,
+  "select the matter reclaimer": null,
+  "go to the matter reclaimer": null,
+  "m-reclaim": null,
+  "attack the m-reclaim": null,
+  "select the m-reclaim": null,
+  "go to the m-reclaim": null,
+  "bullion depository": null,
+  "attack the bullion depository": null,
+  "select the bullion depository": null,
+  "go to the bullion depository": null,
+  "bullion": null,
+  "attack the bullion": null,
+  "select the bullion": null,
+  "go to the bullion": null,
+  "security chassis bay": null,
+  "attack the security chassis bay": null,
+  "select the security chassis bay": null,
+  "go to the security chassis bay": null,
+  "sec bay": null,
+  "attack the sec bay": null,
+  "select the sec bay": null,
+  "go to the sec bay": null,
+  "hovercraft works": null,
+  "attack the hovercraft works": null,
+  "select the hovercraft works": null,
+  "go to the hovercraft works": null,
+  "hoverwks": null,
+  "attack the hoverwks": null,
+  "select the hoverwks": null,
+  "go to the hoverwks": null,
+  "stratolifter deck": null,
+  "attack the stratolifter deck": null,
+  "select the stratolifter deck": null,
+  "go to the stratolifter deck": null,
+  "stratodeck": null,
+  "attack the stratodeck": null,
+  "select the stratodeck": null,
+  "go to the stratodeck": null,
+  "aegis perimeter barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the aegis perimeter barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the aegis perimeter barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the aegis perimeter barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the barrier": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "vector gatehouse": null,
+  "attack the vector gatehouse": null,
+  "select the vector gatehouse": null,
+  "go to the vector gatehouse": null,
+  "v-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "attack the v-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "select the v-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "go to the v-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "rail-bastion node": null,
+  "attack the rail-bastion node": null,
+  "select the rail-bastion node": null,
+  "go to the rail-bastion node": null,
+  "r-node": null,
+  "attack the r-node": null,
+  "select the r-node": null,
+  "go to the r-node": null,
+  "sentry rail-pod": null,
+  "attack the sentry rail-pod": null,
+  "select the sentry rail-pod": null,
+  "go to the sentry rail-pod": null,
+  "sentry": null,
+  "attack the sentry": null,
+  "select the sentry": null,
+  "go to the sentry": null,
+  "skyguard lance battery": null,
+  "attack the skyguard lance battery": null,
+  "select the skyguard lance battery": null,
+  "go to the skyguard lance battery": null,
+  "skyguard": null,
+  "attack the skyguard": null,
+  "select the skyguard": null,
+  "go to the skyguard": null,
+  "swarm intercept nest": null,
+  "attack the swarm intercept nest": null,
+  "select the swarm intercept nest": null,
+  "go to the swarm intercept nest": null,
+  "intercept": null,
+  "attack the intercept": null,
+  "select the intercept": null,
+  "go to the intercept": null,
+  "ion suppression obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "attack the ion suppression obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "select the ion suppression obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "go to the ion suppression obelisk": {
+    "action": "build",
+    "params": {
+      "buildingType": "obelisk"
+    }
+  },
+  "ion spire": null,
+  "attack the ion spire": null,
+  "select the ion spire": null,
+  "go to the ion spire": null,
+  "solaris beam tower": null,
+  "attack the solaris beam tower": null,
+  "select the solaris beam tower": null,
+  "go to the solaris beam tower": null,
+  "solaris": null,
+  "attack the solaris": null,
+  "select the solaris": null,
+  "go to the solaris": null,
+  "nanite dockyard": null,
+  "attack the nanite dockyard": null,
+  "select the nanite dockyard": null,
+  "go to the nanite dockyard": null,
+  "nanodock": null,
+  "attack the nanodock": null,
+  "select the nanodock": null,
+  "go to the nanodock": null,
+  "orbital telemetry spire": null,
+  "attack the orbital telemetry spire": null,
+  "select the orbital telemetry spire": null,
+  "go to the orbital telemetry spire": null,
+  "telemetry": null,
+  "attack the telemetry": null,
+  "select the telemetry": null,
+  "go to the telemetry": null,
+  "orbital starlink port": null,
+  "attack the orbital starlink port": null,
+  "select the orbital starlink port": null,
+  "go to the orbital starlink port": null,
+  "star port": null,
+  "attack the star port": null,
+  "select the star port": null,
+  "go to the star port": null,
+  "executive r&d nexus": null,
+  "attack the executive r&d nexus": null,
+  "select the executive r&d nexus": null,
+  "go to the executive r&d nexus": null,
+  "r&d nexus": null,
+  "attack the r&d nexus": null,
+  "select the r&d nexus": null,
+  "go to the r&d nexus": null,
+  "orbital lance uplink": null,
+  "attack the orbital lance uplink": null,
+  "select the orbital lance uplink": null,
+  "go to the orbital lance uplink": null,
+  "orbital": null,
+  "attack the orbital": null,
+  "select the orbital": null,
+  "go to the orbital": null,
+  "thermal siphon rig": null,
+  "attack the thermal siphon rig": null,
+  "select the thermal siphon rig": null,
+  "go to the thermal siphon rig": null,
+  "sub-floor rail ambush": null,
+  "attack the sub-floor rail ambush": null,
+  "select the sub-floor rail ambush": null,
+  "go to the sub-floor rail ambush": null,
+  "ambush": null,
+  "attack the ambush": null,
+  "select the ambush": null,
+  "go to the ambush": null,
+  "luminal grid beacon": null,
+  "attack the luminal grid beacon": null,
+  "select the luminal grid beacon": null,
+  "go to the luminal grid beacon": null,
+  "beacon": null,
+  "attack the beacon": null,
+  "select the beacon": null,
+  "go to the beacon": null,
+  "celestial aegis projector": null,
+  "attack the celestial aegis projector": null,
+  "select the celestial aegis projector": null,
+  "go to the celestial aegis projector": null,
+  "aegis": null,
+  "attack the aegis": null,
+  "select the aegis": null,
+  "go to the aegis": null,
+  "sovereign spire": null,
+  "attack the sovereign spire": null,
+  "select the sovereign spire": null,
+  "go to the sovereign spire": null,
+  "spire": null,
+  "attack the spire": null,
+  "select the spire": null,
+  "go to the spire": null,
+  "vanguard enforcer": null,
+  "attack the vanguard enforcer": null,
+  "select the vanguard enforcer": null,
+  "go to the vanguard enforcer": null,
+  "vanguard": null,
+  "attack the vanguard": null,
+  "select the vanguard": null,
+  "go to the vanguard": null,
+  "lance fusilier": null,
+  "attack the lance fusilier": null,
+  "select the lance fusilier": null,
+  "go to the lance fusilier": null,
+  "lance": null,
+  "attack the lance": null,
+  "select the lance": null,
+  "go to the lance": null,
+  "hostile auditor": null,
+  "attack the hostile auditor": null,
+  "select the hostile auditor": null,
+  "go to the hostile auditor": null,
+  "auditor": null,
+  "attack the auditor": null,
+  "select the auditor": null,
+  "go to the auditor": null,
+  "compliance sterilizer": null,
+  "attack the compliance sterilizer": null,
+  "select the compliance sterilizer": null,
+  "go to the compliance sterilizer": null,
+  "sterilizer": null,
+  "attack the sterilizer": null,
+  "select the sterilizer": null,
+  "go to the sterilizer": null,
+  "auric assay-rig": null,
+  "attack the auric assay-rig": null,
+  "select the auric assay-rig": null,
+  "go to the auric assay-rig": null,
+  "auric rig": null,
+  "attack the auric rig": null,
+  "select the auric rig": null,
+  "go to the auric rig": null,
+  "asset liquidator": null,
+  "attack the asset liquidator": null,
+  "select the asset liquidator": null,
+  "go to the asset liquidator": null,
+  "liquidator": null,
+  "attack the liquidator": null,
+  "select the liquidator": null,
+  "go to the liquidator": null,
+  "executive charter-rig": null,
+  "attack the executive charter-rig": null,
+  "select the executive charter-rig": null,
+  "go to the executive charter-rig": null,
+  "charter": null,
+  "attack the charter": null,
+  "select the charter": null,
+  "go to the charter": null,
+  "outrider coupe": null,
+  "attack the outrider coupe": null,
+  "select the outrider coupe": null,
+  "go to the outrider coupe": null,
+  "outrider": null,
+  "attack the outrider": null,
+  "select the outrider": null,
+  "go to the outrider": null,
+  "solaris sweeper": null,
+  "attack the solaris sweeper": null,
+  "select the solaris sweeper": null,
+  "go to the solaris sweeper": null,
+  "sweeper": null,
+  "attack the sweeper": null,
+  "select the sweeper": null,
+  "go to the sweeper": null,
+  "centurion hover-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "attack the centurion hover-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "select the centurion hover-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "go to the centurion hover-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "centurion": null,
+  "attack the centurion": null,
+  "select the centurion": null,
+  "go to the centurion": null,
+  "archon siege-walker": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "attack the archon siege-walker": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "select the archon siege-walker": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "go to the archon siege-walker": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "archon": null,
+  "attack the archon": null,
+  "select the archon": null,
+  "go to the archon": null,
+  "seraph gunship": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "attack the seraph gunship": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "select the seraph gunship": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "go to the seraph gunship": {
+    "action": "train",
+    "params": {
+      "unitType": "gunship",
+      "count": 1
+    }
+  },
+  "seraph": null,
+  "attack the seraph": null,
+  "select the seraph": null,
+  "go to the seraph": null,
+  "regent drone-barge": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "attack the regent drone-barge": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "select the regent drone-barge": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "go to the regent drone-barge": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "regent": null,
+  "attack the regent": null,
+  "select the regent": null,
+  "go to the regent": null,
+  "nullifier arbitrator": null,
+  "attack the nullifier arbitrator": null,
+  "select the nullifier arbitrator": null,
+  "go to the nullifier arbitrator": null,
+  "nullifier": null,
+  "attack the nullifier": null,
+  "select the nullifier": null,
+  "go to the nullifier": null,
+  "hyperion mag-rail": null,
+  "attack the hyperion mag-rail": null,
+  "select the hyperion mag-rail": null,
+  "go to the hyperion mag-rail": null,
+  "hyperion": null,
+  "attack the hyperion": null,
+  "select the hyperion": null,
+  "go to the hyperion": null,
+  "claims recovery-rig": null,
+  "attack the claims recovery-rig": null,
+  "select the claims recovery-rig": null,
+  "go to the claims recovery-rig": null,
+  "recovery": null,
+  "attack the recovery": null,
+  "select the recovery": null,
+  "go to the recovery": null,
+  "valkyrie skimmer": null,
+  "attack the valkyrie skimmer": null,
+  "select the valkyrie skimmer": null,
+  "go to the valkyrie skimmer": null,
+  "valkyrie": null,
+  "attack the valkyrie": null,
+  "select the valkyrie": null,
+  "go to the valkyrie": null,
+  "sovereign dreadnought": null,
+  "attack the sovereign dreadnought": null,
+  "select the sovereign dreadnought": null,
+  "go to the sovereign dreadnought": null,
+  "sovereign": null,
+  "attack the sovereign": null,
+  "select the sovereign": null,
+  "go to the sovereign": null,
+  "leo compliance sweep": null,
+  "attack the leo compliance sweep": null,
+  "select the leo compliance sweep": null,
+  "go to the leo compliance sweep": null,
+  "leo sweep": null,
+  "attack the leo sweep": null,
+  "select the leo sweep": null,
+  "go to the leo sweep": null,
+  "executive ion lockout": null,
+  "attack the executive ion lockout": null,
+  "select the executive ion lockout": null,
+  "go to the executive ion lockout": null,
+  "ion lock": null,
+  "attack the ion lock": null,
+  "select the ion lock": null,
+  "go to the ion lock": null,
+  "orbital lance liquidation": null,
+  "attack the orbital lance liquidation": null,
+  "select the orbital lance liquidation": null,
+  "go to the orbital lance liquidation": null,
+  "lance strk": null,
+  "attack the lance strk": null,
+  "select the lance strk": null,
+  "go to the lance strk": null,
+  "convoy rig-citadel": null,
+  "attack the convoy rig-citadel": null,
+  "select the convoy rig-citadel": null,
+  "go to the convoy rig-citadel": null,
+  "rig-hub": null,
+  "attack the rig-hub": null,
+  "select the rig-hub": null,
+  "go to the rig-hub": null,
+  "diesel dynamo stack": null,
+  "attack the diesel dynamo stack": null,
+  "select the diesel dynamo stack": null,
+  "go to the diesel dynamo stack": null,
+  "dynamo": null,
+  "attack the dynamo": null,
+  "select the dynamo": null,
+  "go to the dynamo": null,
+  "slag & ore crusher": null,
+  "attack the slag & ore crusher": null,
+  "select the slag & ore crusher": null,
+  "go to the slag & ore crusher": null,
+  "crusher": null,
+  "attack the crusher": null,
+  "select the crusher": null,
+  "go to the crusher": null,
+  "bolted hopper tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "attack the bolted hopper tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "select the bolted hopper tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "go to the bolted hopper tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "hopper": null,
+  "attack the hopper": null,
+  "select the hopper": null,
+  "go to the hopper": null,
+  "scrapyard smelt-kiln": null,
+  "attack the scrapyard smelt-kiln": null,
+  "select the scrapyard smelt-kiln": null,
+  "go to the scrapyard smelt-kiln": null,
+  "smelt-kiln": null,
+  "attack the smelt-kiln": null,
+  "select the smelt-kiln": null,
+  "go to the smelt-kiln": null,
+  "scrap ingot cage": null,
+  "attack the scrap ingot cage": null,
+  "select the scrap ingot cage": null,
+  "go to the scrap ingot cage": null,
+  "ingot cage": null,
+  "attack the ingot cage": null,
+  "select the ingot cage": null,
+  "go to the ingot cage": null,
+  "junk-forge barracks": {
+    "action": "build",
+    "params": {
+      "buildingType": "droidbay"
+    }
+  },
+  "attack the junk-forge barracks": {
+    "action": "build",
+    "params": {
+      "buildingType": "droidbay"
+    }
+  },
+  "select the junk-forge barracks": {
+    "action": "build",
+    "params": {
+      "buildingType": "droidbay"
+    }
+  },
+  "go to the junk-forge barracks": {
+    "action": "build",
+    "params": {
+      "buildingType": "droidbay"
+    }
+  },
+  "junk-bay": null,
+  "attack the junk-bay": null,
+  "select the junk-bay": null,
+  "go to the junk-bay": null,
+  "diesel war-garage": null,
+  "attack the diesel war-garage": null,
+  "select the diesel war-garage": null,
+  "go to the diesel war-garage": null,
+  "garage": null,
+  "attack the garage": null,
+  "select the garage": null,
+  "go to the garage": null,
+  "rotor-scrap pad": null,
+  "attack the rotor-scrap pad": null,
+  "select the rotor-scrap pad": null,
+  "go to the rotor-scrap pad": null,
+  "rotorpad": null,
+  "attack the rotorpad": null,
+  "select the rotorpad": null,
+  "go to the rotorpad": null,
+  "scrap-plate bulwark": null,
+  "attack the scrap-plate bulwark": null,
+  "select the scrap-plate bulwark": null,
+  "go to the scrap-plate bulwark": null,
+  "bulwark": null,
+  "attack the bulwark": null,
+  "select the bulwark": null,
+  "go to the bulwark": null,
+  "piston blast-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "attack the piston blast-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "select the piston blast-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "go to the piston blast-gate": {
+    "action": "build",
+    "params": {
+      "buildingType": "wallgate"
+    }
+  },
+  "piston gt": null,
+  "attack the piston gt": null,
+  "select the piston gt": null,
+  "go to the piston gt": null,
+  "flak-box turret wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "attack the flak-box turret wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "select the flak-box turret wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "go to the flak-box turret wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "turret"
+    }
+  },
+  "flak-wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "attack the flak-wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "select the flak-wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "go to the flak-wall": {
+    "action": "build",
+    "params": {
+      "buildingType": "wall"
+    }
+  },
+  "rotary junk-bunker": null,
+  "attack the rotary junk-bunker": null,
+  "select the rotary junk-bunker": null,
+  "go to the rotary junk-bunker": null,
+  "junk-gun": null,
+  "attack the junk-gun": null,
+  "select the junk-gun": null,
+  "go to the junk-gun": null,
+  "salvo rocket rack": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "attack the salvo rocket rack": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "select the salvo rocket rack": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "go to the salvo rocket rack": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "rocket rk": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "attack the rocket rk": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "select the rocket rk": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "go to the rocket rk": {
+    "action": "train",
+    "params": {
+      "unitType": "rocket",
+      "count": 1
+    }
+  },
+  "rivet-drone cage": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "attack the rivet-drone cage": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "select the rivet-drone cage": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "go to the rivet-drone cage": {
+    "action": "train",
+    "params": {
+      "unitType": "swarmer",
+      "count": 1
+    }
+  },
+  "rivet-cage": null,
+  "attack the rivet-cage": null,
+  "select the rivet-cage": null,
+  "go to the rivet-cage": null,
+  "arc-coil tesla rig": null,
+  "attack the arc-coil tesla rig": null,
+  "select the arc-coil tesla rig": null,
+  "go to the arc-coil tesla rig": null,
+  "arc-coil": null,
+  "attack the arc-coil": null,
+  "select the arc-coil": null,
+  "go to the arc-coil": null,
+  "meltdown lance rig": null,
+  "attack the meltdown lance rig": null,
+  "select the meltdown lance rig": null,
+  "go to the meltdown lance rig": null,
+  "meltdown": null,
+  "attack the meltdown": null,
+  "select the meltdown": null,
+  "go to the meltdown": null,
+  "grease-pit crane yard": null,
+  "attack the grease-pit crane yard": null,
+  "select the grease-pit crane yard": null,
+  "go to the grease-pit crane yard": {
+    "action": "cameraHome",
+    "params": {}
+  },
+  "crane yd": null,
+  "attack the crane yd": null,
+  "select the crane yd": null,
+  "go to the crane yd": null,
+  "rig-mast dish tower": null,
+  "attack the rig-mast dish tower": null,
+  "select the rig-mast dish tower": null,
+  "go to the rig-mast dish tower": null,
+  "rig-mast": null,
+  "attack the rig-mast": null,
+  "select the rig-mast": null,
+  "go to the rig-mast": null,
+  "scrap-gantry launchpad": null,
+  "attack the scrap-gantry launchpad": null,
+  "select the scrap-gantry launchpad": null,
+  "go to the scrap-gantry launchpad": null,
+  "gantry pad": null,
+  "attack the gantry pad": null,
+  "select the gantry pad": null,
+  "go to the gantry pad": null,
+  "wasteland skunkworks": null,
+  "attack the wasteland skunkworks": null,
+  "select the wasteland skunkworks": null,
+  "go to the wasteland skunkworks": null,
+  "skunkwks": null,
+  "attack the skunkwks": null,
+  "select the skunkwks": null,
+  "go to the skunkwks": null,
+  "hellfire mortar silo": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "attack the hellfire mortar silo": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "select the hellfire mortar silo": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "go to the hellfire mortar silo": {
+    "action": "train",
+    "params": {
+      "unitType": "siege",
+      "count": 1
+    }
+  },
+  "hellfire": null,
+  "attack the hellfire": null,
+  "select the hellfire": null,
+  "go to the hellfire": null,
+  "borehole steam rig": null,
+  "attack the borehole steam rig": null,
+  "select the borehole steam rig": null,
+  "go to the borehole steam rig": null,
+  "borehole": null,
+  "attack the borehole": null,
+  "select the borehole": null,
+  "go to the borehole": null,
+  "buried junk trap-pod": null,
+  "attack the buried junk trap-pod": null,
+  "select the buried junk trap-pod": null,
+  "go to the buried junk trap-pod": null,
+  "trap-pod": null,
+  "attack the trap-pod": null,
+  "select the trap-pod": null,
+  "go to the trap-pod": null,
+  "jumper-cable tower": null,
+  "attack the jumper-cable tower": null,
+  "select the jumper-cable tower": null,
+  "go to the jumper-cable tower": null,
+  "jumper": null,
+  "attack the jumper": null,
+  "select the jumper": null,
+  "go to the jumper": null,
+  "scrap-field projector": null,
+  "attack the scrap-field projector": null,
+  "select the scrap-field projector": null,
+  "go to the scrap-field projector": null,
+  "scrap-shd": null,
+  "attack the scrap-shd": null,
+  "select the scrap-shd": null,
+  "go to the scrap-shd": null,
+  "iron-crown colossus": null,
+  "attack the iron-crown colossus": null,
+  "select the iron-crown colossus": null,
+  "go to the iron-crown colossus": null,
+  "colossus": null,
+  "attack the colossus": null,
+  "select the colossus": null,
+  "go to the colossus": null,
+  "scrapjack gunner": null,
+  "attack the scrapjack gunner": null,
+  "select the scrapjack gunner": null,
+  "go to the scrapjack gunner": null,
+  "scrapjack": null,
+  "attack the scrapjack": null,
+  "select the scrapjack": null,
+  "go to the scrapjack": null,
+  "pipe-bomb trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "attack the pipe-bomb trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "select the pipe-bomb trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "go to the pipe-bomb trooper": {
+    "action": "train",
+    "params": {
+      "unitType": "droid",
+      "count": 1
+    }
+  },
+  "pipe-bomb": null,
+  "attack the pipe-bomb": null,
+  "select the pipe-bomb": null,
+  "go to the pipe-bomb": null,
+  "wrench-rat": null,
+  "attack the wrench-rat": null,
+  "select the wrench-rat": null,
+  "go to the wrench-rat": null,
+  "tar-spitter": null,
+  "attack the tar-spitter": null,
+  "select the tar-spitter": null,
+  "go to the tar-spitter": null,
+  "tar-spittr": null,
+  "attack the tar-spittr": null,
+  "select the tar-spittr": null,
+  "go to the tar-spittr": null,
+  "guzzler dozer": null,
+  "attack the guzzler dozer": null,
+  "select the guzzler dozer": null,
+  "go to the guzzler dozer": null,
+  "guzzler": null,
+  "attack the guzzler": null,
+  "select the guzzler": null,
+  "go to the guzzler": null,
+  "junk-picker rig": null,
+  "attack the junk-picker rig": null,
+  "select the junk-picker rig": null,
+  "go to the junk-picker rig": null,
+  "junk-pickr": null,
+  "attack the junk-pickr": null,
+  "select the junk-pickr": null,
+  "go to the junk-pickr": null,
+  "nomad land-train": null,
+  "attack the nomad land-train": null,
+  "select the nomad land-train": null,
+  "go to the nomad land-train": null,
+  "land-train": null,
+  "attack the land-train": null,
+  "select the land-train": null,
+  "go to the land-train": null,
+  "dune-ripper technical": null,
+  "attack the dune-ripper technical": null,
+  "select the dune-ripper technical": null,
+  "go to the dune-ripper technical": null,
+  "dune-rippr": null,
+  "attack the dune-rippr": null,
+  "select the dune-rippr": null,
+  "go to the dune-rippr": null,
+  "afterburner halftrack": null,
+  "attack the afterburner halftrack": null,
+  "select the afterburner halftrack": null,
+  "go to the afterburner halftrack": null,
+  "afterbrnr": null,
+  "attack the afterbrnr": null,
+  "select the afterbrnr": null,
+  "go to the afterbrnr": null,
+  "brawler diesel-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "attack the brawler diesel-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "select the brawler diesel-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "go to the brawler diesel-tank": {
+    "action": "train",
+    "params": {
+      "unitType": "tank",
+      "count": 1
+    }
+  },
+  "brawler": null,
+  "attack the brawler": null,
+  "select the brawler": null,
+  "go to the brawler": null,
+  "thunderhead howitzer": null,
+  "attack the thunderhead howitzer": null,
+  "select the thunderhead howitzer": null,
+  "go to the thunderhead howitzer": null,
+  "thunderhd": null,
+  "attack the thunderhd": null,
+  "select the thunderhd": null,
+  "go to the thunderhd": null,
+  "junk-wasp gyro": null,
+  "attack the junk-wasp gyro": null,
+  "select the junk-wasp gyro": null,
+  "go to the junk-wasp gyro": null,
+  "junk-gyro": null,
+  "attack the junk-gyro": null,
+  "select the junk-gyro": null,
+  "go to the junk-gyro": null,
+  "buzzsaw cage-truck": null,
+  "attack the buzzsaw cage-truck": null,
+  "select the buzzsaw cage-truck": null,
+  "go to the buzzsaw cage-truck": null,
+  "buzzsaw": null,
+  "attack the buzzsaw": null,
+  "select the buzzsaw": null,
+  "go to the buzzsaw": null,
+  "spark-stomper rig": null,
+  "attack the spark-stomper rig": null,
+  "select the spark-stomper rig": null,
+  "go to the spark-stomper rig": null,
+  "stomper": null,
+  "attack the stomper": null,
+  "select the stomper": null,
+  "go to the stomper": null,
+  "rail-buster halftrack": null,
+  "attack the rail-buster halftrack": null,
+  "select the rail-buster halftrack": null,
+  "go to the rail-buster halftrack": null,
+  "rail-bustr": null,
+  "attack the rail-bustr": null,
+  "select the rail-bustr": null,
+  "go to the rail-bustr": null,
+  "heavy salvage tow-rig": null,
+  "attack the heavy salvage tow-rig": null,
+  "select the heavy salvage tow-rig": null,
+  "go to the heavy salvage tow-rig": null,
+  "tow-rig": null,
+  "attack the tow-rig": null,
+  "select the tow-rig": null,
+  "go to the tow-rig": null,
+  "dust-skiff hover": null,
+  "attack the dust-skiff hover": null,
+  "select the dust-skiff hover": null,
+  "go to the dust-skiff hover": null,
+  "dust-skiff": null,
+  "attack the dust-skiff": null,
+  "select the dust-skiff": null,
+  "go to the dust-skiff": null,
+  "rust-crown war-rig": null,
+  "attack the rust-crown war-rig": null,
+  "select the rust-crown war-rig": null,
+  "go to the rust-crown war-rig": null,
+  "war-rig": null,
+  "attack the war-rig": null,
+  "select the war-rig": null,
+  "go to the war-rig": null,
+  "scrap-dish ping": null,
+  "attack the scrap-dish ping": null,
+  "select the scrap-dish ping": null,
+  "go to the scrap-dish ping": null,
+  "dish ping": null,
+  "attack the dish ping": null,
+  "select the dish ping": null,
+  "go to the dish ping": null,
+  "overvolt breaker blast": null,
+  "attack the overvolt breaker blast": null,
+  "select the overvolt breaker blast": null,
+  "go to the overvolt breaker blast": null,
+  "overvolt": null,
+  "attack the overvolt": null,
+  "select the overvolt": null,
+  "go to the overvolt": null,
+  "hellfire sky-hammer": null,
+  "attack the hellfire sky-hammer": null,
+  "select the hellfire sky-hammer": null,
+  "go to the hellfire sky-hammer": null,
+  "sky-hammer": null,
+  "attack the sky-hammer": null,
+  "select the sky-hammer": null,
+  "go to the sky-hammer": null
 }

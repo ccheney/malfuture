@@ -243,6 +243,31 @@ const LORE_UNIT_ALIASES = buildLoreAliasList('units');
 const LORE_POWER_ALIASES = buildLoreAliasList('powers');
 
 const POWER_VERB_RE = /\b(fire|launch|use|activate|cast|trigger|unleash|call\s+in)\b/;
+const BUILD_VERB_RE = /\b(build|construct|place|erect)\b/;
+const TRAIN_VERB_RE = /\b(train|produce|queue|recruit|make|spawn|deploy)\b/;
+
+function phraseRegExp(phrase: string): RegExp {
+  return new RegExp(`\\b${phrase.replaceAll(/\s+/g, '\\s+')}\\b`);
+}
+
+/**
+ * First lore alias in the transcript whose category verb is spoken outside the
+ * alias itself, so a name such as "Nomad Land-Train" does not supply its own
+ * "train" ("attack the land train" stays no command).
+ */
+function findLoreMatch(
+  text: string,
+  loreTable: readonly AliasRow[],
+  verbRe: RegExp
+): { id: string; label: string; matchedPhrase: string } | null {
+  for (const [phrase, id, label] of loreTable) {
+    const re = phraseRegExp(phrase);
+    if (re.test(text) && verbRe.test(text.replace(re, ' '))) {
+      return { id, label, matchedPhrase: phrase };
+    }
+  }
+  return null;
+}
 
 export type VoiceCommandCategory = 'selection' | 'camera' | 'build' | 'train' | 'tactical' | 'power' | 'system';
 
@@ -544,9 +569,7 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
   // 4. Commander Powers (check before build so "fire superweapon" / "orbital strike" routes to power)
   const isExplicitBuildVerb = /\b(build|construct|place|make|erect|deploy)\b/.test(norm);
   if (!isExplicitBuildVerb) {
-    const powerMatch =
-      (POWER_VERB_RE.test(norm) ? findAliasMatch(norm, LORE_POWER_ALIASES) : null) ||
-      findAliasMatch(norm, POWER_ALIASES);
+    const powerMatch = findLoreMatch(norm, LORE_POWER_ALIASES, POWER_VERB_RE) || findAliasMatch(norm, POWER_ALIASES);
     if (powerMatch) {
       return {
         action: 'power',
@@ -570,12 +593,13 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
   }
 
   // 5. Build structures
-  const buildVerb = /\b(build|construct|place|erect)\b/.test(norm);
-  const trainVerb = /\b(train|produce|queue|recruit|make|spawn|deploy)\b/.test(norm);
+  const buildVerb = BUILD_VERB_RE.test(norm);
+  const trainVerb = TRAIN_VERB_RE.test(norm);
 
   if (buildVerb || !trainVerb) {
     const bMatch =
-      (buildVerb ? findAliasMatch(norm, LORE_BUILDING_ALIASES) : null) || findAliasMatch(norm, BUILDING_ALIASES);
+      (buildVerb ? findLoreMatch(norm, LORE_BUILDING_ALIASES, BUILD_VERB_RE) : null) ||
+      findAliasMatch(norm, BUILDING_ALIASES);
     if (bMatch && (buildVerb || !findAliasMatch(norm, UNIT_ALIASES))) {
       return {
         action: 'build',
@@ -590,10 +614,11 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
 
   // 6. Train units
   if (trainVerb || !buildVerb) {
-    const uMatch = (trainVerb ? findAliasMatch(norm, LORE_UNIT_ALIASES) : null) || findAliasMatch(norm, UNIT_ALIASES);
+    const uMatch =
+      (trainVerb ? findLoreMatch(norm, LORE_UNIT_ALIASES, TRAIN_VERB_RE) : null) || findAliasMatch(norm, UNIT_ALIASES);
     if (uMatch) {
       // Count from the words around the name, so "K-9 Striker" or "Six-Cell Hive-Truck" is not read as a count.
-      const countText = norm.replace(new RegExp(`\\b${uMatch.matchedPhrase.replaceAll(/\s+/g, '\\s+')}\\b`), ' ');
+      const countText = norm.replace(phraseRegExp(uMatch.matchedPhrase), ' ');
       const parsedCount = parseSmallNumber(countText);
       const count = parsedCount !== null ? Math.min(5, Math.max(1, parsedCount)) : 1;
       return {
