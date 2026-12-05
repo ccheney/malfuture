@@ -347,24 +347,38 @@ Shared style block across all 21 one-shot stingers (matching `#92`): `Eight-seco
     - `12..15` (`marq_*`): Identical text; HTML `@keyframes sg-ticker-scroll` translates text ±10–12% causing edge clipping at cycle extrema vs Canvas2D `scrollOffset`.
     - `16..19` (`wide_highway..wide_portal`), `20..22` (`bldg_*` w/ SVG sparkline/ring/powerbar gauges), `23..28` (`hq_team_0..5`), `29..30` (`wide_fuel`, `wide_toll`): Identical words and matching gauge geometry; `31` (`wide_news`) truncates with CSS `text-overflow: ellipsis` on HTML vs horizontal `maxWidth` scaling on Canvas2D.
 
-### Living Maps Phase 6 — Intro Acceptance & PerfGovernor-0 Telemetry (#111)
-- **Acceptance Suite (`tests/matchIntro.test.js`, `5 / 5` PASS)**:
-  - **Final Intro Pose === Default Pose**: Fixed `48°` pitch (`CAMERA_PATH_FIXED_PITCH_DEG`), exact `(x, z, height)` termination on `defaultPose`, preserving `savedCameraHeight` when `resetCameraAtStart === false` and resetting to `CAMERA_DEFAULTS.defaultHeight` when `true`.
-  - **Zero Fog Exploration**: Full 10s intro (`601` 60 Hz samples on `blackout_megaplex` and `rustbasin`) leaves `sim.fog.grid` and `sim.fog.version` unchanged (`0` tiles explored) while keeping every waypoint strictly on the player's side and excluding enemy bases, `rule` kits, and hazards.
-  - **Instant Skip `< 100 ms`**: `MatchIntroSession.skip()` and `MatchIntroOverlay.skipImmediate()` unlock camera, HUD, and DOM synchronously in `< 1 ms` (`< 100 ms`), with `pointerdown`/`mousedown`/`click`/`wheel`/`keydown` listeners and replay/reconnect/saved-game/reduced-motion guards verified.
-  - **SP Clock Hold & MP Start Tick Sync**: Single-player `advanceHeldSimulation` holds `sim.tick === 0` during the 10s intro (`0` AI head start); multiplayer `intro_ready` + `intro_start` produces identical `startTick` (`0`) across host + 2 guests on both early skip-all (`reason: 'all_ready'`) and timeout fallback (`reason: 'timeout'`).
-  - **100% Start-Viewport Readability**: Verified across all `21` preset maps in `MAP_CATALOG` / `PRESET_MAP_THEMES` (`66+` total spawns): every spawn has a connected `worldGraph` road link exiting the 16:9 start viewport, a lit non-abandoned scenic site outside the Yard pad, and live skyline/street signage returned by `collectVisibleSignageQuads`.
-- **Headless Chrome PerfGovernor-0 Telemetry (`HeadlessChrome/158.0.0.0`, `1280×720`, `quality: 'high'`, `matchIntroMode: 'always'`, `perfGovernorEnabled: true`)**:
-  - **`blackout_megaplex` (seed `7541`)**:
-    - Duration: `9,789.1 ms`, `587` intro frames across `['curtain', 'highway', 'landmark', 'settle', 'unlock', 'complete']`, PerfGovernor locked at **level `0`** (`min: 0`, `max: 0`, `end: 0`).
-    - `renderMs`: **`100%` (`587 / 587`) `< 16.7 ms`** — median **`1.800 ms`**, p95 **`2.500 ms`**, max **`3.500 ms`**.
-    - `rAF` frame delta: **`95.91%` `<= 16.75 ms`** (60 Hz vsync at Chrome `0.1 ms` timer quantization; `84.67%` `< 16.70 ms`, `99.83%` `<= 17.50 ms`), median **`16.700 ms`**, p95 **`16.700 ms`**, max **`216.600 ms`** (single frame `idx: 0` during synchronous `startSkirmish` curtain warmup, `1.20 ms` `renderMs`), **`58.80 FPS`** avg (`60.00 FPS` steady).
-    - Intro invariants: **`0` tiles explored** (`fogStart: 1672`, `fogMaxDelta: 0`), `maxTickDuringIntro: 0`, **`0` console/page errors**, final camera `(48, 334, h=48)`.
-    - Live browser instant skip (`KeyboardEvent('keydown', { key: 'Space' })`): **`14.700 ms`** (`< 100 ms`), unlocking `is-match-intro` & hiding `#match-intro-overlay` immediately.
-  - **`rustbasin` (seed `104729`)**:
-    - Duration: `9,749.0 ms`, `585` intro frames, PerfGovernor locked at **level `0`** (`max: 0`), **`0` console/page errors**.
-    - `renderMs`: **`100%` (`585 / 585`) `< 16.7 ms`** — median **`1.900 ms`**, p95 **`2.600 ms`**, max **`3.700 ms`**.
-    - `rAF` frame delta: **`95.90%` `<= 16.75 ms`** (`71.79%` `< 16.70 ms`, `99.83%` `<= 20.00 ms`), median **`16.700 ms`**, p95 **`16.700 ms`**, max **`283.200 ms`** (frame `idx: 0` curtain warmup, `1.60 ms` `renderMs`), **`58.41 FPS`** avg (`60.03 FPS` steady).
+### Living maps Phase 6 (#27) — First ten seconds: acceptance record (#111)
+
+Measured on the merged base after Phase 5. The start-view rows use the seed a default lobby deploy plays (the curated seed, which the lobby card also draws) and the fog each spawn's player has at tick 0, when the intro hands over.
+
+| Row | Result | Test or record |
+| :-- | :-- | :-- |
+| Final intro pose is the default pose (fixed 48° pitch) | 77 of 77 spawns, at 16:9 and 21:9 | `tests/matchIntroFraming.test.js`, `tests/matchIntro.test.js` |
+| No rival start in any frame of the 10 s path | 77 of 77 spawns, at 16:9 and 21:9 | `tests/matchIntroFraming.test.js` |
+| Tiles explored by the intro | 0 | `tests/matchIntro.test.js` |
+| Skip to camera and HUD control under 100 ms | Met. A real key press and a real click were also checked in the browser: each ends the intro on the same frame, with no pause, selection, dialog or HUD button reached | `tests/phase6Review.test.js`, `tests/matchIntro.test.js` |
+| Same first tick on every peer | Met on the net mesh, for an early start and for the timeout | `tests/matchIntroNet.test.js`, `tests/phase6Review.test.js` |
+| Start view: a road leaves the 16:9 frame | 77 of 77 | `tests/matchIntroStartView.test.js` |
+| Start view: a lit scene's skyline sign beyond the base stand-off in the 16:9 frame | 67 of 77, the Phase 3 (#81) rule and audit | `tests/matchIntroStartView.test.js` |
+| Start view: that sign explored at hand-over | **45 of 77, accepted by owner decision** | `tests/matchIntroStartView.test.js` |
+| Frame time | See below | `tools/measure-intro-frames.mjs` |
+
+**Start view under tick-0 fog.** The sign is often just outside the opening reveal. The reveal is a 20-tile circle round the player's start and the Phase 3 rule stands the sign 18 tiles out or more, so only a sign in that 2-tile ring starts explored. At 22 spawns the sign is in the frame but on an unexplored tile and is not drawn at hand-over: `bridgehead:0`, `slag_delta:1`, `quadrant_megaplex:0`, `quadrant_megaplex:3`, `fourway_overpass:0`, `fourway_overpass:1`, `fourway_overpass:2`, `vitrix_basin:1`, `vitrix_basin:2`, `vitrix_basin:3`, `six_sector_ring:2`, `spire_citadel_hex:1`, `spire_citadel_hex:2`, `spire_citadel_hex:5`, `orbital_graveyard:2`, `maglev_ringline:0`, `shattered_causeway:1`, `resonator_spire:3`, `resonator_spire:5`, `blackout_megaplex:0`, `neon_undercity:3`, `nomad_badlands:5`. The test names them and fails if the list changes. The owner accepted the row as it stands: the opening reveal and the sign placement are unchanged.
+
+**Frame time.** `node tools/measure-intro-frames.mjs`, headless Chrome 158, ANGLE Metal on an Apple M2 Max, 1280×720, quality high, PerfGovernor off and read back as level 0 on every frame, intro mode always, a fresh browser per map, the full intro with no skip. The machine was running other test gates at the time (load average 10 to 25). GPU time is a `TIME_ELAPSED` query around each frame callback (no disjoint results were dropped); CPU time is the time spent in the frame callbacks; the gap is the time since the previous delivered frame.
+
+| Map | Seed | Frames | GPU under 16.7 ms | GPU median / p95 / max | CPU under 16.7 ms | CPU median / p95 / max | Gap median / max |
+| :-- | --: | --: | --: | :-- | --: | :-- | :-- |
+| `rustbasin` | 104729 | 557 | 100% | 4.19 / 6.88 / 10.24 ms | 100% | 1.5 / 2.6 / 13.6 ms | 16.7 / 333.2 ms |
+| `blackout_megaplex` | 7541 | 565 | 100% | 4.65 / 7.39 / 12.46 ms | 100% | 1.6 / 2.7 / 16.4 ms | 16.7 / 466.6 ms |
+| `maglev_ringline` | 5309 | 553 | 100% | 3.48 / 7.17 / 11.11 ms | 99.82% | 1.6 / 2.9 / 17.4 ms | 16.7 / 550.0 ms |
+| `bridgehead` | 224737 | 553 | 100% | 5.30 / 7.31 / 11.44 ms | 100% | 1.6 / 2.6 / 13.2 ms | 16.7 / 449.9 ms |
+| `nomad_badlands` | 14951 | 554 | 100% | 4.15 / 7.67 / 11.97 ms | 100% | 1.8 / 2.9 / 16.1 ms | 16.7 / 616.7 ms |
+
+- **Verdict.** GPU time is under 16.7 ms in every frame of all five intros. CPU time is under 16.7 ms in every frame but one: frame 0 on `maglev_ringline` (17.4 ms). That frame and the largest CPU frame on every map are frame 0, under the black curtain.
+- **The long gap.** On every map the largest gap (333 to 617 ms) is before frame 1, also under the curtain: the first frame of a new match. After it, the delivered gap has a median of 16.7 ms. The gap does not decide the row, because headless Chrome paces frames itself.
+
+**Browser checks** on `rustbasin`, `bridgehead`, `maglev_ringline` and `blackout_megaplex`: the tick stays 0 until hand-over, the opening is graded dark and releases to the map's time of day, the title lands at about 4 s, and the HUD (including the diplomacy drawer on four-player maps) is hidden until hand-over. The road wave reads as a faint line. With the Phase 5 skyline place-name strips gone, the frames carry no floating place names; the intro uses only the title card for the map name.
 
 ---
 
