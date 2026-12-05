@@ -186,7 +186,18 @@ export function getCurrentOrderTarget(u: Record<string, any>, sim?: Record<strin
         typeof sim?.findEntityById === 'function'
           ? sim.findEntityById(id)
           : (findById(sim?.units, id) ?? findById(sim?.buildings, id));
-      return toOrderPathPoint(target);
+      const point = toOrderPathPoint(target);
+      // The sim keeps chasing a target that slips into fog; the line must not follow it there.
+      if (
+        point &&
+        target?.kind !== 'building' &&
+        target?.team !== u.team &&
+        typeof sim?.fog?.isWorldVisible === 'function' &&
+        !sim.fog.isWorldVisible(point.x, point.z)
+      ) {
+        return null;
+      }
+      return point;
     }
     case 'ATTACK_PROP':
       return toOrderPathPoint(findById(sim?.props, u.attackPropId));

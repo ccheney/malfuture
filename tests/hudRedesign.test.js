@@ -891,6 +891,19 @@ test('queued orders: each dashed leg starts where the previous one ends', () => 
   // The sim's own lookup is used when it has one.
   const lookup = { findEntityById: (id) => (id === 'neutral:7' ? { x: 1, z: 2 } : null) };
   assert.deepEqual(getCurrentOrderTarget({ state: 'ATTACKING', attackTargetId: 'neutral:7' }, lookup), { x: 1, z: 2 });
+  // The sim keeps chasing an enemy unit into fog, so that leg is dropped while the enemy cannot be seen. A building
+  // stays where it was seen, and a friendly target is never hidden.
+  const fogged = { isWorldVisible: (x) => x < 0 };
+  const enemyTank = { id: 60, team: 1, x: 64, z: 310 };
+  const enemyYard = { id: 61, team: 1, kind: 'building', x: 80, z: 300 };
+  const ownTank = { id: 62, team: 0, x: 70, z: 305 };
+  const foggedSim = { units: [enemyTank, ownTank], buildings: [enemyYard], fog: fogged };
+  const shooter = { team: 0, state: 'ATTACKING' };
+  assert.equal(getCurrentOrderTarget({ ...shooter, attackTargetId: 60 }, foggedSim), null);
+  assert.deepEqual(getCurrentOrderTarget({ ...shooter, attackTargetId: 61 }, foggedSim), { x: 80, z: 300 });
+  assert.deepEqual(getCurrentOrderTarget({ ...shooter, attackTargetId: 62 }, foggedSim), { x: 70, z: 305 });
+  const clearSim = { ...foggedSim, fog: { isWorldVisible: () => true } };
+  assert.deepEqual(getCurrentOrderTarget({ ...shooter, attackTargetId: 60 }, clearSim), { x: 64, z: 310 });
   // A harvester sent to a crystal, with a move queued behind it: crystal first. Its move goal is stale.
   const harvester = {
     x: 30,
