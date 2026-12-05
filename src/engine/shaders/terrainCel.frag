@@ -29,6 +29,10 @@ layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
+// Night weight of the baked light map. At 1.0 the worst night review shots ran 1.79x master's mean
+// luminance; at 0.5 every shot stays under the 1.6x bound while roads and districts still read as light.
+const float BAKED_NIGHT_GAIN = 0.5;
+
 void main() {
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
@@ -39,7 +43,7 @@ void main() {
     vec3 cloudEmissive = vec3(0.0);
     vec3 fogCloudCol = sampleFogCloud(vWorldPos, cloudEmissive);
     // Links and districts glow faintly through unexplored fog, by night only
-    vec3 fogBaked = bakedLight * mix(0.03, 1.0, uWeatherNight);
+    vec3 fogBaked = bakedLight * mix(0.03, BAKED_NIGHT_GAIN, uWeatherNight);
     fogCloudCol += fogBaked * 0.10;
     cloudEmissive += fogBaked * 0.10;
     outColor = vec4(clamp(fogCloudCol, 0.0, 1.0), 1.0);
@@ -468,7 +472,7 @@ void main() {
   // Baked light map, one budget across its three paths: it tints the lit ground through the albedo
   // (so tile lines, lot outlines and road paint stay readable), adds a small share to the emissive
   // buffer for bloom, and feeds the traced bounce in rtGi.frag. Close to nothing by day.
-  float bakedNight = mix(0.03, 1.0, uWeatherNight);
+  float bakedNight = mix(0.03, BAKED_NIGHT_GAIN, uWeatherNight);
   if (fogMasks.x < 0.999) {
     vec3 fogBaked = bakedLight * bakedNight;
     fogCloudCol += fogBaked * 0.10;
