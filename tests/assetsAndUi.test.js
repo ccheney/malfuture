@@ -2508,6 +2508,7 @@ test('Objective visible tells: inspector cards (+90 geo & 6s hold) and minimap s
     _pushBeamRibbon() {},
     _pushVerticalColumn() {},
     _pushFxQuad() {},
+    _pushFxQuadRaw() {},
     _particles: [],
     _fxVertCount: 0,
   };
@@ -2563,6 +2564,7 @@ function createRuleTellTestHarness() {
     _pushBeamRibbon() {},
     _pushVerticalColumn() {},
     _pushFxQuad() {},
+    _pushFxQuadRaw() {},
     _particles: [],
     _fxVertCount: 0,
   };
