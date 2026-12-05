@@ -585,6 +585,8 @@ export class NetSession {
   _replayRequestedPeers: Set<string>;
   /** Host: peers already sent the replay this match; they are not answered again. */
   _replayServedPeers: Set<string>;
+  /** Host: the faction slot 0 had when the host became a spectator; restored on toggle off. */
+  _hostFactionBeforeSpectating: FactionSelectionId | null;
   stats: NetSessionStats;
 
   constructor(opts: NetSessionOptions = {}) {
@@ -639,6 +641,7 @@ export class NetSession {
     this._replayRxTransferId = '';
     this._replayRequestedPeers = new Set();
     this._replayServedPeers = new Set();
+    this._hostFactionBeforeSpectating = null;
     this.stats = {
       snapshotsSent: 0,
       snapshotsReceived: 0,
@@ -981,6 +984,8 @@ export class NetSession {
     if (next) {
       this._peerToSlot.delete(this.localPeerId);
       if (slots[0] && slots[0].peerId === this.localPeerId) {
+        // Remember the host's own faction so taking the slot back does not inherit a guest's pick.
+        this._hostFactionBeforeSpectating = slots[0].faction;
         slots[0].type = 'open';
         slots[0].peerId = null;
         slots[0].name = 'Open Slot';
@@ -1015,6 +1020,7 @@ export class NetSession {
         slots[0].peerId = this.localPeerId;
         slots[0].name = this.callsign;
         slots[0].ready = true;
+        slots[0].faction = this._hostFactionBeforeSpectating || DEFAULT_SLOT_FACTIONS[0];
       }
       this._peerToSlot.set(this.localPeerId, 0);
       this.lobbyState.isSpectatorHost = false;

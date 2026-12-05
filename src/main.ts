@@ -5100,11 +5100,15 @@ async function main(): Promise<void> {
       const st = finishedSim.stats?.[localTeam] || finishedSim.stats?.[0] || {};
       const playerTeamObj = localTeam >= 0 ? finishedSim.teams?.[localTeam] : null;
       const localFaction = playerTeamObj?.faction || finishedSim.teams?.[0]?.faction || 'ironbloom';
+      // sim.winner can hold a team id or an alliance id; read the winning teams instead when known.
+      const resolvedWinner = resolveMatchWinner(finishedSim as unknown as Parameters<typeof resolveMatchWinner>[0]);
       const isVictory =
         !isObserverEndgame &&
-        (finishedSim.winner === localTeam ||
-          Boolean(finishedSim.isAllyTeam?.(localTeam, finishedSim.winner)) ||
-          Boolean(playerTeamObj && !playerTeamObj.defeated && finishedSim.winner === playerTeamObj.allianceTeam));
+        (resolvedWinner.winningTeams.length > 0
+          ? resolvedWinner.winningTeams.includes(localTeam)
+          : finishedSim.winner === localTeam ||
+            Boolean(finishedSim.isAllyTeam?.(localTeam, finishedSim.winner)) ||
+            Boolean(playerTeamObj && !playerTeamObj.defeated && finishedSim.winner === playerTeamObj.allianceTeam));
       const victoryReasonMap: Record<string, string> = {
         sacred_resonator: 'ALL 3 SACRED RESONATORS HELD TO ASCENDANCE',
         relic_ascendance: 'SINGULARITY CORE VAULT ASCENDANCE COMPLETE',

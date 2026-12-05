@@ -27,6 +27,7 @@ import { CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation, validateSavedMatchPayload, validateSavedSnapshot } from '../src/game/simulation.js';
+import { ReplayManager, resolveMatchWinner } from '../src/game/replayManager.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -1954,3 +1955,178 @@ test('Issue #123: a guest cannot send the host-only aiTakeover command', () => {
   net._handleGuestCommand('peer-guest', { cmd: 'stop', payload: { unitIds: [1] } });
   assert.deepEqual(received, [{ team: 1, cmd: 'stop' }]);
 });
+
+/** A spectator host and `n` guests wired through in-memory rooms. */
+async function makeSpectatorRoom(n, { playerCount = n } = {}) {
+  const peers = new Map();
+  const guestNets = new Map();
+  const kicked = [];
+  let hostNet = null;
+  const hostRoom = {
+    localPeerId: 'host-spec',
+    roomCode: 'MALF-SPEC',
+    peers,
+    async hostRoom() {
+      return { roomCode: 'MALF-SPEC', peerId: 'host-spec' };
+    },
+    setMaxPeers() {},
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 5,
+    close() {},
+    send(peerId, msg) {
+      if (msg.t === 'kicked') kicked.push(peerId);
+      guestNets.get(peerId)?.room.onMessage('host-spec', msg);
+    },
+    broadcast(msg) {
+      for (const id of peers.keys()) guestNets.get(id)?.room.onMessage('host-spec', msg);
+      return peers.size;
+    },
+    sendToHost: () => false,
+  };
+  hostNet = new NetSession({ room: hostRoom, callsign: 'Caster' });
+  await hostNet.host('Caster', { playerCount });
+  assert.equal(hostNet.updateMySlot({ faction: 'chitin' }), true);
+  assert.equal(hostNet.setSpectatorHost(true), true);
+  const guests = [];
+  for (let i = 0; i < n; i++) {
+    const peerId = `spec-g${i}`;
+    const room = {
+      localPeerId: peerId,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'host-spec', callsign: 'Caster' }],
+      getStatus: () => ({ state: 'connected' }),
+      getRttMs: () => 5,
+      close() {},
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        hostNet.room.onMessage(peerId, msg);
+        return true;
+      },
+    };
+    const g = new NetSession({ room, callsign: `Player${i}` });
+    g.role = 'guest';
+    g.roomCode = 'MALF-SPEC';
+    guestNets.set(peerId, g);
+    peers.set(peerId, { peerId, callsign: `Player${i}` });
+    g.room.onPeerJoined({ peerId: 'host-spec' });
+    guests.push(g);
+  }
+  return { hostNet, guests, kicked };
+}
+
+test('Issue #123: toggling spectator host off in a full room kicks the slot 0 guest and restores the host faction', async () => {
+  const { hostNet, guests, kicked } = await makeSpectatorRoom(6, { playerCount: 6 });
+  const slots = hostNet.lobbyState.slots;
+  assert.ok(
+    slots.every((sl) => sl.type === 'human' && sl.peerId !== 'host-spec'),
+    'six guests fill every slot'
+  );
+  assert.equal(guests[0].updateMySlot({ faction: 'glassbone' }), true);
+  assert.equal(slots[0].faction, 'glassbone');
+
+  assert.equal(hostNet.setSpectatorHost(false), true);
+  assert.deepEqual(kicked, ['spec-g0'], 'no open or AI slot: the slot 0 guest is told to leave');
+  assert.equal(hostNet.isSpectatorHost, false);
+  assert.equal(hostNet.localTeam, 0);
+  assert.equal(slots[0].peerId, 'host-spec');
+  assert.equal(slots[0].faction, 'chitin', 'the host gets its own faction back, not the guest pick');
+  assert.equal(hostNet._peerToSlot.has('spec-g0'), false);
+  for (let i = 1; i < 6; i++) {
+    assert.equal(slots[i].peerId, `spec-g${i}`, `guest ${i} keeps slot ${i}`);
+    assert.equal(hostNet._peerToSlot.get(`spec-g${i}`), i);
+  }
+});
+
+for (const n of [2, 3]) {
+  test(`Issue #123: a spectator-hosted match with ${n} guests ends with the right result for each guest and records every team`, async () => {
+    const { hostNet, guests } = await makeSpectatorRoom(n);
+    // 2 guests: 1v1. 3 guests: guests 1 and 2 share alliance 2 against guest 0.
+    const alliances = n === 2 ? [1, 2] : [3, 2, 2];
+    if (n > 2) assert.equal(hostNet.updateLobbyConfig({ mapId: 'quadrant_megaplex' }), true);
+    guests.forEach((g, i) => assert.equal(g.updateMySlot({ ready: true, allianceTeam: alliances[i] }), true));
+
+    let hostStart = null;
+    const guestStarts = [];
+    hostNet.onMatchStart = (p) => (hostStart = p);
+    guests.forEach((g, i) => (g.onMatchStart = (p) => (guestStarts[i] = p)));
+    hostNet.launchMatch();
+    assert.equal(hostStart.localTeam, -1);
+    assert.equal(hostStart.isSpectatorHost, true);
+
+    const cfg = hostStart.matchConfig;
+    const mkSim = (localTeam, isNetClient) =>
+      new Simulation(generateMap(cfg.mapId, hostStart.mapSeed, cfg.procedural?.enabled ? cfg.procedural : undefined), {
+        ...cfg,
+        slots: cfg.slots,
+        localTeam,
+        isNetClient,
+        enableAI: !isNetClient,
+      });
+    const hostSim = mkSim(-1, false);
+    const guestSims = guests.map((g, i) => mkSim(guestStarts[i].localTeam, true));
+    assert.deepEqual(
+      guestStarts.map((p) => p.localTeam),
+      guests.map((_, i) => i)
+    );
+
+    // The host records what main.ts records: every guest command at the host's tick.
+    const rm = new ReplayManager();
+    rm.startRecording({
+      mapId: cfg.mapId,
+      seed: hostStart.mapSeed,
+      teams: hostSim.teams.map((t) => ({ id: t.id, allianceTeam: t.allianceTeam, isHuman: t.isHuman })),
+      localTeam: -1,
+    });
+    hostNet.onCommand = (team, cmd, payload) => {
+      rm.recordCommand(hostSim.tick, team, cmd, payload);
+      hostSim.executeNetCommand(team, cmd, payload);
+    };
+    guests.forEach((g, i) => {
+      g.onSnapshot = (snap) => guestSims[i].applyNetSnapshot(snap);
+    });
+
+    guests.forEach((g, i) => {
+      const unit = hostSim.units.find((u) => u.team === i);
+      assert.ok(unit, `team ${i} has a unit`);
+      assert.equal(g.sendCommand('move', { unitIds: [unit.id], wx: unit.x + 2, wz: unit.z }), true);
+    });
+    assert.equal(
+      hostNet.sendCommand('move', { unitIds: [1], wx: 1, wz: 1 }),
+      false,
+      'the spectator host issues no orders'
+    );
+
+    // End the match: every entity of alliance `losing` is destroyed on the host.
+    const losingTeams = hostSim.teams.filter((t) => t.allianceTeam === alliances[0]).map((t) => t.id);
+    for (let tick = 0; tick < 400 && !hostSim.gameOver; tick++) {
+      for (const u of hostSim.units) if (losingTeams.includes(u.team)) u.hp = 0;
+      for (const b of hostSim.buildings) if (losingTeams.includes(b.team)) b.hp = 0;
+      hostSim.step(SIM_DT);
+      rm.advanceTick(hostSim.tick);
+      if (tick % 4 === 0) hostNet.broadcastSnapshot(hostSim, { force: true });
+    }
+    assert.equal(hostSim.gameOver, true, 'the match ends');
+    hostNet.broadcastSnapshot(hostSim, { force: true });
+
+    const resolved = resolveMatchWinner(hostSim);
+    const winningTeams = hostSim.teams.filter((t) => t.allianceTeam !== alliances[0]).map((t) => t.id);
+    assert.deepEqual(resolved.winningTeams, winningTeams);
+    guestSims.forEach((gs, i) => {
+      assert.equal(gs.gameOver, true, `guest ${i} sees the match end`);
+      const result = resolveMatchWinner(gs);
+      assert.deepEqual(result.winningTeams, winningTeams, `guest ${i} sees the same winners`);
+      assert.equal(result.winningTeams.includes(i), !losingTeams.includes(i), `guest ${i} sees the right result`);
+    });
+
+    const replay = rm.stopRecording(hostSim.tick, { ...resolved });
+    const teamsWithCommands = [...new Set(replay.commands.map((c) => c.team))].sort();
+    assert.deepEqual(
+      teamsWithCommands,
+      guests.map((_, i) => i),
+      'the host replay holds every team commands'
+    );
+    assert.deepEqual(replay.summary.winningTeams, winningTeams);
+  });
+}
