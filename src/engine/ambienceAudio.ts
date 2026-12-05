@@ -13,6 +13,7 @@
  *   timers outside the simulation, with graceful fallback when MP3s are absent.
  */
 
+import { resolveAssetUrl } from './assetUrl.js';
 import { WORLD_SIZE, clamp } from './math.js';
 import { computeSpatialParams, type SpatialListener, type SpatialParams } from './audio.js';
 
@@ -999,7 +1000,7 @@ export class AmbienceAudioEngine {
     if (typeof fetch !== 'function' || typeof this.ctx.decodeAudioData !== 'function') return;
     this._loadingUrls.add(url);
     const task = (): Promise<void> =>
-      fetch(url)
+      fetch(resolveAssetUrl(url))
         .then((res) => {
           if (!res || !res.ok) throw new Error(`HTTP ${res?.status ?? 0}`);
           return res.arrayBuffer();

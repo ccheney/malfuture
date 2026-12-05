@@ -2098,7 +2098,7 @@ export class MusicEngine {
       if (typeof Audio !== 'undefined') {
         const audio = this._stingerEl ?? new Audio();
         this._stingerEl = audio;
-        audio.src = spec.url;
+        audio.src = resolveAssetUrl(spec.url);
         audio.volume = Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.9));
         audio.currentTime = 0;
         const p = audio.play?.();

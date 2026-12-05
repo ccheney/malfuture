@@ -940,8 +940,10 @@ test('Share links: audio and music URLs resolve against the boot root after the 
       'https://malfuture.com/assets/sfx/voices/glassbone/victory_signoff.mp3',
     ]);
     for (const f of fetched) assert.ok(!f.includes('/r/'));
-    const src = ['audio.ts', 'music.ts'].map((f) => fs.readFileSync(path.resolve('src/engine', f), 'utf8')).join('\n');
-    assert.doesNotMatch(src, /fetch\(url\)|\.src = track\.url/, 'every audio load goes through resolveAssetUrl');
+    const src = ['audio.ts', 'music.ts', 'ambienceAudio.ts']
+      .map((f) => fs.readFileSync(path.resolve('src/engine', f), 'utf8'))
+      .join('\n');
+    assert.doesNotMatch(src, /fetch\(url\)|\.src = (track|spec)\.url/, 'every audio load goes through resolveAssetUrl');
   } finally {
     globalThis.fetch = prevFetch;
     setAssetRoot(null);
