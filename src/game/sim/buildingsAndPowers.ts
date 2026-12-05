@@ -544,6 +544,23 @@ export function getStarlinkPositions(sat: Partial<SimOrbitalSat> | null | undefi
 }
 
 export const buildingsAndPowersMethods = {
+  /** Seconds a power waits after a cast, with its research and relic reductions (castPower sets this). */
+  getPowerFullCooldown(this: Simulation, team: number, powerId: string): number {
+    const ts = this.teams[team];
+    const def = POWERS[powerId];
+    if (!def) return 0;
+    if (powerId === 'recon_sweep') {
+      return ts?.research?.has('upg_sensors') ? (def.reducedCooldown ?? def.cooldown) : def.cooldown;
+    }
+    if (powerId === 'emp_shockwave') {
+      return ts?.research?.has('upg_swarm_ai') ? (def.reducedCooldown ?? def.cooldown) : def.cooldown;
+    }
+    if (powerId === 'catalyst_strike') {
+      return def.cooldown * (this.relics?.getTeamBonuses?.(team)?.catalystCooldownMult ?? 1.0);
+    }
+    return def.cooldown;
+  },
+
   toggleBuildingPower(this: Simulation, team: number, buildingId: number): boolean {
     const b = this.buildings.find((item) => item.id === buildingId && item.team === team && item.hp > 0);
     if (!b) return false;
@@ -567,7 +584,7 @@ export const buildingsAndPowersMethods = {
       );
       if (!hasRadar) return false;
 
-      const cd = ts.research.has('upg_sensors') ? (def.reducedCooldown ?? def.cooldown) : def.cooldown;
+      const cd = this.getPowerFullCooldown(team, 'recon_sweep');
       const radiusTiles = def.radiusTiles ?? 13;
       const duration = def.duration ?? 12;
       ts.powerCooldowns.recon_sweep = cd;
@@ -604,7 +621,7 @@ export const buildingsAndPowersMethods = {
       );
       if (!hasEmpTower) return false;
 
-      const cd = ts.research.has('upg_swarm_ai') ? (def.reducedCooldown ?? def.cooldown) : def.cooldown;
+      const cd = this.getPowerFullCooldown(team, 'emp_shockwave');
       ts.powerCooldowns.emp_shockwave = cd;
       const radius = def.radius || 10.5;
       const baseDmg = def.damage || 85;
@@ -691,8 +708,7 @@ export const buildingsAndPowersMethods = {
       );
       if (!launcher) return false;
 
-      const catMult = this.relics?.getTeamBonuses?.(team)?.catalystCooldownMult ?? 1.0;
-      ts.powerCooldowns.catalyst_strike = def.cooldown * catMult;
+      ts.powerCooldowns.catalyst_strike = this.getPowerFullCooldown(team, 'catalyst_strike');
       const radius = def.radius ?? 7.5;
       const baseDmg = def.damage ?? 420;
       const gy = this.map.getHeightAtWorld(gx, gz);
