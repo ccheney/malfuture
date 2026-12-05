@@ -19,11 +19,28 @@ import { AmbienceAudioEngine } from './engine/ambienceAudio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import {
+  applyCameraPathPose,
+  buildMatchIntroPath,
+  findNearestDecorationLandmark,
+  sampleCameraPath,
+  type CameraPath,
+  type CameraPose,
+} from './engine/cameraPath.js';
+import {
+  INTRO_STINGER_SKIP_FADE_SEC,
+  INTRO_WAVE_PRE_FRONT,
+  MATCH_INTRO_DURATION_SEC,
+  introDayGradeAt,
+  introWaveAt,
+  packIntroWavePath,
+} from './engine/introTimeline.js';
+import {
   CINEMATIC_RETURN_GLIDE_DURATION_SEC,
   OPENING_GLIDE_DURATION_SEC,
   canCancelCameraGlide,
   createCameraGlide,
   isCameraGlideLocked,
+  resolveOpeningGlideStart,
   stepCameraGlide,
   type CameraGlideState,
 } from './engine/cameraGlide.js';
@@ -96,6 +113,7 @@ import {
 } from './ui/dialogs.js';
 import { BootSplashController } from './ui/bootSplash.js';
 import { HoloCommsController } from './ui/holoComms.js';
+import { createMatchIntroOverlay, installMatchIntroSkipGuard } from './ui/matchIntro.js';
 import { installSafariHintGuard, installAnchoredContainerQueries } from './ui/popoverHelpers.js';
 import {
   NetSession,
@@ -106,6 +124,7 @@ import {
   type LobbyState,
   type MatchConfigInput,
   type MySlotPatch,
+  type NetIntroStartPayload,
   type NetMatchStartPayload,
   type NetSnapshot,
   replayFitsGuestTransfer,
@@ -137,6 +156,24 @@ import {
   type ReviewLoadMapOptions,
 } from './dev/reviewMode.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from './game/types.js';
+import {
+  DEFAULT_MATCH_INTRO_MODE,
+  DEFAULT_RESET_CAMERA_AT_START,
+  MatchIntroSession,
+  advanceHeldSimulation,
+  isSimClockHeld,
+  loadIntroSettings,
+  nextTrackedZoomHeight,
+  markMapVisited,
+  normalizeMatchIntroMode,
+  prefersReducedMotion,
+  resolveMatchCameraPose,
+  saveIntroSettings,
+  shouldPlayMatchIntro,
+  shouldPlayOpeningGlide,
+  type IntroCameraPose,
+  type MatchIntroMode,
+} from './ui/introSettings.js';
 
 interface MainSettings extends DialogsSettingsState {
   masterVol: number;
@@ -165,6 +202,8 @@ interface MainSettings extends DialogsSettingsState {
   localAiEnabled: boolean;
   dayNightEnabled: boolean;
   weatherEnabled: boolean;
+  matchIntroMode: MatchIntroMode;
+  resetCameraAtStart: boolean;
 }
 
 interface ProceduralOpts {
@@ -185,6 +224,33 @@ interface MatchSlotOpt {
   [key: string]: unknown;
 }
 
+interface MatchIntroSnapshot {
+  active: boolean;
+  elapsed: number;
+  duration: number;
+  stage: 'idle' | 'curtain' | 'highway' | 'landmark' | 'settle' | 'unlock' | 'complete' | 'skipped' | 'reduced';
+  mapId: string;
+  mapName: string;
+  reducedMotion: boolean;
+}
+
+interface MatchIntroHooks {
+  onStart?: (info: MatchIntroSnapshot) => void;
+  onTitleHit?: (info: MatchIntroSnapshot) => void;
+  onComplete?: (info: MatchIntroSnapshot) => void;
+  onSkip?: (info: MatchIntroSnapshot) => void;
+}
+
+interface MatchIntroOverlayAdapter {
+  setCurtainOpacity: (opacity: number) => void;
+  showLetterbox: () => void;
+  showTitleCard: (opts: { mapName: string; themeLine: string; accentColor: string }) => void;
+  showReducedMotionTitle: (opts: { mapName: string; themeLine: string; accentColor: string }) => void;
+  retractLetterboxAndShowHud: () => void;
+  skipImmediate: () => void;
+  reset: () => void;
+}
+
 interface MatchOpts {
   mapId?: string;
   map?: string;
@@ -201,6 +267,13 @@ interface MatchOpts {
   isNetClient?: boolean;
   isMultiplayer?: boolean;
   isReplay?: boolean;
+  matchIntroMode?: 'always' | 'first_visit' | 'never';
+  resetCameraAtStart?: boolean;
+  savedZoom?: number;
+  onIntroStart?: (info: MatchIntroSnapshot) => void;
+  onIntroTitleHit?: (info: MatchIntroSnapshot) => void;
+  onIntroComplete?: (info: MatchIntroSnapshot) => void;
+  onIntroSkip?: (info: MatchIntroSnapshot) => void;
   dayNightEnabled?: boolean;
   weatherEnabled?: boolean;
   timeOfDay?: number;
@@ -295,6 +368,9 @@ interface PostfleshDebugApi {
   sendP2PChat: (text: string, scope?: ChatScope) => unknown;
   selectBuilding: (buildingId: number) => boolean;
   startSkirmish: (opts?: MatchOpts) => void;
+  getIntroState: () => MatchIntroSnapshot;
+  skipIntro: () => boolean;
+  registerIntroHooks: (hooks: MatchIntroHooks | null) => void;
   review?: ReviewDebugApi;
 }
 
@@ -557,6 +633,11 @@ async function main(): Promise<void> {
       netSession.sendCommand(cmd, payload);
       return true;
     }
+    if (netSession.isHost() && netSession.isIntroHoldActive()) {
+      // The host's own orders wait for the agreed start in the same queue as its guests' (#108)
+      netSession.sendCommand(cmd, payload);
+      return true;
+    }
     if (replayManager.isRecording() && sim && !sim.gameOver) {
       replayManager.recordCommand(sim.tick, getLocalTeam(), cmd, payload);
     }
@@ -688,12 +769,21 @@ async function main(): Promise<void> {
     localAiEnabled: true,
     dayNightEnabled: true,
     weatherEnabled: true,
+    matchIntroMode: DEFAULT_MATCH_INTRO_MODE,
+    resetCameraAtStart: DEFAULT_RESET_CAMERA_AT_START,
   };
 
   const loadSettings = (): MainSettings => {
+    const introSettings = loadIntroSettings();
     try {
       const raw = window.localStorage?.getItem(SETTINGS_KEY);
-      if (!raw) return { ...DEFAULT_SETTINGS };
+      if (!raw) {
+        return {
+          ...DEFAULT_SETTINGS,
+          matchIntroMode: introSettings.matchIntroMode,
+          resetCameraAtStart: introSettings.resetCameraAtStart,
+        };
+      }
       const parsed = JSON.parse(raw) as Partial<MainSettings>;
       const migratedRts = Boolean(parsed.rtsDefaultsV2);
       return {
@@ -730,19 +820,45 @@ async function main(): Promise<void> {
         localAiEnabled: parsed.localAiEnabled !== undefined ? Boolean(parsed.localAiEnabled) : true,
         dayNightEnabled: parsed.dayNightEnabled !== undefined ? Boolean(parsed.dayNightEnabled) : true,
         weatherEnabled: parsed.weatherEnabled !== undefined ? Boolean(parsed.weatherEnabled) : true,
+        matchIntroMode:
+          parsed.matchIntroMode !== undefined
+            ? normalizeMatchIntroMode(parsed.matchIntroMode)
+            : introSettings.matchIntroMode,
+        resetCameraAtStart:
+          parsed.resetCameraAtStart !== undefined
+            ? Boolean(parsed.resetCameraAtStart)
+            : introSettings.resetCameraAtStart,
       };
     } catch {
-      return { ...DEFAULT_SETTINGS };
+      return {
+        ...DEFAULT_SETTINGS,
+        matchIntroMode: introSettings.matchIntroMode,
+        resetCameraAtStart: introSettings.resetCameraAtStart,
+      };
     }
   };
 
   let settings: MainSettings = loadSettings();
+  let savedCameraHeight: number = (() => {
+    const h = loadIntroSettings().savedCameraHeight;
+    return typeof h === 'number' && Number.isFinite(h) ? clamp(h, camera.minHeight, camera.maxHeight) : camera.height;
+  })();
+  let lastPersistedCameraHeight = savedCameraHeight;
+  let cameraHeightSaveAccum = 0;
+  // Goal height the zoom tracker last saw; null re-baselines on the next frame (intro end, tour end, match start)
+  let zoomTrackerBaseline: number | null = null;
+
   const saveSettings = () => {
     try {
       window.localStorage?.setItem(SETTINGS_KEY, JSON.stringify(settings));
     } catch {
       // Ignore storage quota / private mode failures
     }
+    saveIntroSettings({
+      matchIntroMode: settings.matchIntroMode,
+      resetCameraAtStart: settings.resetCameraAtStart,
+      savedCameraHeight,
+    });
   };
 
   const perfGovernor = new PerfGovernor({ enabled: settings.perfGovernorEnabled });
@@ -808,6 +924,207 @@ async function main(): Promise<void> {
   let harvCycleIdx = 0;
 
   let cameraGlide: CameraGlideState | null = null;
+  const introSession = new MatchIntroSession();
+  let introTargetPose: IntroCameraPose | null = null;
+  let introArmed = false;
+  let cameraTourPath: { path: CameraPath; elapsed: number } | null = null;
+  interface ActiveMatchIntroState {
+    elapsed: number;
+    duration: number;
+    path: CameraPath;
+    defaultPose: CameraPose;
+    mapId: string;
+    mapName: string;
+    themeLine: string;
+    accentColor: string;
+    factionId: string;
+    mapSeed: number;
+    themeMusic?: string;
+    waveOriginX: number;
+    waveOriginZ: number;
+    wavePathLength: number;
+    stingerTriggered: boolean;
+    titleTriggered: boolean;
+    ambientOpened: boolean;
+    letterboxRetracted: boolean;
+    reducedMotion: boolean;
+    canSkip: boolean;
+    onStart?: (info: MatchIntroSnapshot) => void;
+    onTitleHit?: (info: MatchIntroSnapshot) => void;
+    onComplete?: (info: MatchIntroSnapshot) => void;
+    onSkip?: (info: MatchIntroSnapshot) => void;
+  }
+  let activeIntro: ActiveMatchIntroState | null = null;
+  let deferredIntroToast: (() => void) | null = null;
+  /** How long the deploy loading screen draws the generated road network before the intro starts. */
+  const LOADING_SCREEN_REVEAL_MS = 900;
+  /** True while the deploy loading screen covers a match that has just started: its intro waits (#109). */
+  let loadingScreenHoldsIntro = false;
+  const flushDeferredIntroToast = () => {
+    const show = deferredIntroToast;
+    deferredIntroToast = null;
+    show?.();
+  };
+  let externalIntroHooks: MatchIntroHooks | null = null;
+  const introOverlay: MatchIntroOverlayAdapter = createMatchIntroOverlay(document.getElementById('app'));
+
+  const SIGN_TONE_ACCENTS: Record<string, string> = {
+    corporate: '#2cf6ff',
+    industrial: '#ff8a2b',
+    frontier: '#f5b841',
+    bio: '#7dff5c',
+    military: '#ff5263',
+    blackout: '#b78cff',
+  };
+
+  const resolveThemeAccentColor = (
+    theme: { signTone?: string; sky?: { haze?: string } } | null | undefined
+  ): string => {
+    const tone = theme?.signTone || '';
+    if (tone && SIGN_TONE_ACCENTS[tone]) return SIGN_TONE_ACCENTS[tone];
+    const haze = theme?.sky?.haze;
+    if (typeof haze === 'string' && /^#[0-9a-fA-F]{6}$/.test(haze)) return haze;
+    return '#2cf6ff';
+  };
+
+  const getIntroStage = (intro: ActiveMatchIntroState | null): MatchIntroSnapshot['stage'] => {
+    if (!intro) return 'idle';
+    if (intro.reducedMotion) return 'reduced';
+    if (intro.elapsed < 1.0) return 'curtain';
+    if (intro.elapsed < 4.0) return 'highway';
+    if (intro.elapsed < 7.5) return 'landmark';
+    if (intro.elapsed < 9.0) return 'settle';
+    return 'unlock';
+  };
+
+  const getMatchIntroSnapshot = (): MatchIntroSnapshot => {
+    if (!activeIntro) {
+      return {
+        active: false,
+        elapsed: 0,
+        duration: 0,
+        stage: 'idle',
+        mapId: currentMatchOpts.mapId || 'rustbasin',
+        mapName: '',
+        reducedMotion: false,
+      };
+    }
+    return {
+      active: true,
+      elapsed: activeIntro.elapsed,
+      duration: activeIntro.duration,
+      stage: getIntroStage(activeIntro),
+      mapId: activeIntro.mapId,
+      mapName: activeIntro.mapName,
+      reducedMotion: activeIntro.reducedMotion,
+    };
+  };
+
+  const isMatchIntroInputLocked = (): boolean =>
+    Boolean(activeIntro && !activeIntro.reducedMotion && activeIntro.elapsed < 9.0);
+
+  const applyIntroTargetPose = (pose: IntroCameraPose | null) => {
+    if (!pose) return;
+    camera.targetX = pose.x;
+    camera.goalTargetX = pose.x;
+    camera.targetZ = pose.z;
+    camera.goalTargetZ = pose.z;
+    camera.height = clamp(pose.height, camera.minHeight, camera.maxHeight);
+    camera.goalHeight = camera.height;
+    camera.yaw = pose.yaw;
+    camera.goalYaw = pose.yaw;
+    camera.updateMatrices();
+  };
+
+  const finishMatchIntro = (skipped: boolean): boolean => {
+    const intro = activeIntro;
+    const sessionPlaying = introSession.introPlaying;
+    if (!intro && !sessionPlaying) return false;
+    activeIntro = null;
+    cameraGlide = null;
+    introArmed = false;
+    const sessionRes = sessionPlaying ? (skipped ? introSession.skip() : introSession.finish()) : null;
+    if (intro) {
+      applyCameraPathPose(camera, intro.defaultPose);
+    } else if (introTargetPose) {
+      applyIntroTargetPose(introTargetPose);
+    }
+    // The frame that ends the intro is never recorded as a player zoom
+    zoomTrackerBaseline = null;
+    renderer?.clearIntroPowerWave?.();
+    // Same frame as the skip: back to the map's own time of day
+    renderer?.setIntroDayGrade?.(0);
+    if (skipped) {
+      // A skip cuts the stinger with a short fade; a natural ending lets its tail ring out under the ambient track
+      music.stopIntroStinger({ fadeSec: INTRO_STINGER_SKIP_FADE_SEC });
+    }
+    flushDeferredIntroToast();
+    if (skipped) {
+      introOverlay.skipImmediate();
+    } else {
+      introOverlay.setCurtainOpacity(0);
+      introOverlay.retractLetterboxAndShowHud();
+    }
+    document.body?.classList?.remove('is-match-intro');
+    document.body?.classList?.remove('intro-active');
+    if (intro && !intro.ambientOpened) {
+      intro.ambientOpened = true;
+      music.openIntroAmbient({
+        mapId: intro.mapId,
+        factionId: intro.factionId,
+        mapSeed: intro.mapSeed,
+        themeMusic: intro.themeMusic,
+      });
+    }
+    if (intro) {
+      const snap: MatchIntroSnapshot = {
+        active: false,
+        elapsed: skipped ? intro.elapsed : intro.duration,
+        duration: intro.duration,
+        stage: skipped ? 'skipped' : 'complete',
+        mapId: intro.mapId,
+        mapName: intro.mapName,
+        reducedMotion: intro.reducedMotion,
+      };
+      if (skipped) {
+        intro.onSkip?.(snap);
+        externalIntroHooks?.onSkip?.(snap);
+      }
+      intro.onComplete?.(snap);
+      externalIntroHooks?.onComplete?.(snap);
+    }
+    const extIntro = (window as unknown as { __POSTFLESH_INTRO__?: { skip?: () => void; finish?: () => void } })
+      .__POSTFLESH_INTRO__;
+    if (skipped) {
+      extIntro?.skip?.();
+    } else {
+      extIntro?.finish?.();
+    }
+    if (sessionRes?.shouldNotifyReady && netSession.isOnline()) {
+      netSession.notifyIntroReady({ startTick: sim?.tick ?? 0 });
+    }
+    return true;
+  };
+
+  const completeMatchIntro = (isSkip: boolean): boolean => finishMatchIntro(isSkip);
+
+  /** Drop any intro state without hand-over hooks (new match, loaded save). */
+  const resetMatchIntro = () => {
+    activeIntro = null;
+    cameraGlide = null;
+    cameraTourPath = null;
+    introArmed = false;
+    deferredIntroToast = null;
+    zoomTrackerBaseline = null;
+    introOverlay.reset();
+    renderer?.clearIntroPowerWave?.();
+    renderer?.setIntroDayGrade?.(0);
+    music.stopIntroStinger({ fadeSec: 0 });
+    document.body?.classList?.remove('is-match-intro');
+    document.body?.classList?.remove('intro-active');
+  };
+
+  const skipMatchIntro = (): boolean => finishMatchIntro(true);
   let cinematicReturnCam: { x: number; z: number; height: number } | null = null;
   let wasCinematicActive = false;
   const cataclysmOverlayEl = document.getElementById('cataclysm-cinematic-overlay') as HTMLElement | null;
@@ -931,6 +1248,12 @@ async function main(): Promise<void> {
         patch.dayNightEnabled !== undefined ? Boolean(patch.dayNightEnabled) : Boolean(settings.dayNightEnabled),
       weatherEnabled:
         patch.weatherEnabled !== undefined ? Boolean(patch.weatherEnabled) : Boolean(settings.weatherEnabled),
+      matchIntroMode:
+        patch.matchIntroMode !== undefined ? normalizeMatchIntroMode(patch.matchIntroMode) : settings.matchIntroMode,
+      resetCameraAtStart:
+        patch.resetCameraAtStart !== undefined
+          ? Boolean(patch.resetCameraAtStart)
+          : Boolean(settings.resetCameraAtStart),
     };
     uiState.muted = Boolean(settings.sfxMuted);
     uiState.musicMuted = Boolean(settings.musicMuted);
@@ -1110,6 +1433,17 @@ async function main(): Promise<void> {
 
   /** Ends the running glide. The locked opening glide ends only when `force` is set (a load, a review pose). */
   const cancelCameraGlide = (force = false) => {
+    if (cameraTourPath) {
+      // A cancelled tour still ends on the pose it started from (its last keyframe), not mid-path
+      const tourKeys = cameraTourPath.path.keyframes;
+      const returnKey = tourKeys[tourKeys.length - 1];
+      cameraTourPath = null;
+      if (returnKey) applyCameraPathPose(camera, returnKey);
+    }
+    if (activeIntro) {
+      skipMatchIntro();
+      return;
+    }
     if (!cameraGlide || !canCancelCameraGlide(cameraGlide, force)) return;
     cameraGlide = null;
     camera.goalTargetX = camera.targetX;
@@ -2046,6 +2380,20 @@ async function main(): Promise<void> {
 
     const mapGeo = (sim.map || {}) as unknown as {
       name?: string;
+      mapTheme?: { brief?: string; signTone?: string; sky?: { haze?: string }; music?: string };
+      spawns?: Array<{ tx: number; tz: number }>;
+      worldGraph?: import('./game/types.js').WorldGraph;
+      sceneSites?: Array<{
+        id?: string;
+        name?: string;
+        x?: number;
+        z?: number;
+        tx?: number;
+        tz?: number;
+        tier?: string;
+        rule?: unknown;
+        hazardKind?: string;
+      }>;
       urbanDistricts?: Array<{
         x?: number;
         z?: number;
@@ -2065,40 +2413,209 @@ async function main(): Promise<void> {
       collapsibleChokes?: Array<unknown>;
     };
 
-    if (!opts.startPaused && !opts.isReplay) {
-      const focalDistrict = Array.isArray(mapGeo.urbanDistricts) ? mapGeo.urbanDistricts[0] : null;
-      const focalBridge = Array.isArray(mapGeo.bridges) ? mapGeo.bridges[0] : null;
-      const focal = focalDistrict || focalBridge;
-      const fx =
-        focal && typeof (focal.x ?? focal.wx) === 'number'
-          ? Number(focal.x ?? focal.wx)
-          : focal && typeof focal.tx === 'number'
-            ? (focal.tx + (Number((focal as { w?: number }).w ?? 0) * 0.5 || 0.5)) * TILE_SIZE
-            : WORLD_SIZE * 0.5;
-      const fz =
-        focal && typeof (focal.z ?? focal.wz) === 'number'
-          ? Number(focal.z ?? focal.wz)
-          : focal && typeof focal.tz === 'number'
-            ? (focal.tz + (Number((focal as { h?: number }).h ?? 0) * 0.5 || 0.5)) * TILE_SIZE
-            : WORLD_SIZE * 0.5;
-      // Start over central corridor blended cleanly toward map center, swooping onto player's Yard over ~3.2s
-      const fromX = clamp(fx * 0.72 + WORLD_SIZE * 0.5 * 0.28, 12, WORLD_SIZE - 12);
-      const fromZ = clamp(fz * 0.72 + WORLD_SIZE * 0.5 * 0.28, 12, WORLD_SIZE - 12);
-      const fromHeight = Math.min(camera.maxHeight, CAMERA_DEFAULTS.defaultHeight + 16);
-      camera.jumpTo(fromX, fromZ, true);
-      camera.height = fromHeight;
-      camera.goalHeight = fromHeight;
+    const rawResetCamera =
+      opts.resetCameraAtStart !== undefined ? Boolean(opts.resetCameraAtStart) : Boolean(settings.resetCameraAtStart);
+    const effectiveSavedHeight =
+      typeof opts.savedZoom === 'number' && Number.isFinite(opts.savedZoom)
+        ? clamp(opts.savedZoom, camera.minHeight, camera.maxHeight)
+        : savedCameraHeight;
+    const baseDefaultPose: IntroCameraPose = {
+      x: startX,
+      z: startZ,
+      height: CAMERA_DEFAULTS.defaultHeight,
+      yaw: camera.defaultYaw,
+    };
+    const targetPose = resolveMatchCameraPose(
+      baseDefaultPose,
+      effectiveSavedHeight,
+      rawResetCamera,
+      camera.minHeight,
+      camera.maxHeight
+    );
+    introTargetPose = targetPose;
+    const defaultPose: CameraPose = {
+      x: targetPose.x,
+      z: targetPose.z,
+      height: targetPose.height,
+      pitchDeg: CAMERA_DEFAULTS.pitchDeg,
+    };
+
+    resetMatchIntro();
+
+    const introSettingsState = loadIntroSettings();
+    const activeIntroMode = opts.matchIntroMode ?? settings.matchIntroMode;
+    const introDecision = shouldPlayMatchIntro({
+      mapId,
+      settings: {
+        matchIntroMode: activeIntroMode,
+        visitedMapIds: introSettingsState.visitedMapIds,
+      },
+      isReplay: Boolean(opts.isReplay),
+      // A spectating host or teamless viewer has no base: the player intro would fly to someone else's (#123)
+      isObserver: !(resolvedLocalTeam >= 0),
+      startPaused: Boolean(opts.startPaused),
+      reducedMotion: prefersReducedMotion(),
+    });
+    // Loaded saves go through restoreSavedPayload (no intro); a P2P transport reconnect never restarts the match.
+    const shouldPlayIntro = introDecision.play;
+    const isReducedMotionIntro = introDecision.reason === 'reduced_motion';
+    // No intro: the locked opening glide still carries the camera from the map onto the base.
+    const playOpeningGlide = shouldPlayOpeningGlide(introDecision, {
+      reducedMotion: prefersReducedMotion(),
+      startPaused: Boolean(opts.startPaused),
+    });
+
+    const mapDisplayName = mapGeo.name || MAPS[mapId]?.name || (mapId === 'procedural' ? 'Procedural Sector' : mapId);
+    const themeLine = mapGeo.mapTheme?.brief || MAPS[mapId]?.subtitle || 'ORBITAL SECTOR DEPLOYMENT';
+    const accentColor = resolveThemeAccentColor(mapGeo.mapTheme);
+
+    if (shouldPlayIntro) {
+      markMapVisited(mapId);
+      introSession.start({
+        playIntro: true,
+        isMultiplayer: Boolean(opts.isMultiplayer),
+        isReplay: Boolean(opts.isReplay),
+      });
+      const enemySpawns: Array<{ x: number; z: number }> = [];
+      const allSpawns = Array.isArray(mapGeo.spawns) ? mapGeo.spawns : [];
+      for (let i = 0; i < allSpawns.length; i++) {
+        if (i === resolvedLocalTeam) continue;
+        const sp = allSpawns[i];
+        if (!sp) continue;
+        enemySpawns.push({ x: (sp.tx + 0.5) * TILE_SIZE, z: (sp.tz + 0.5) * TILE_SIZE });
+      }
+      const landmark = findNearestDecorationLandmark(mapGeo, startX, startZ, enemySpawns);
+      const introPath = buildMatchIntroPath(mapGeo.worldGraph, { x: startX, z: startZ }, defaultPose, {
+        landmark,
+        enemySpawns,
+        durationSec: MATCH_INTRO_DURATION_SEC,
+        aspect: camera.aspect,
+        yawRad: camera.yaw,
+      });
+
+      const startPose = sampleCameraPath(introPath, 0);
+      const waveOrigin = introPath.waypoints[0] || [startPose.x, startPose.z];
+      const packedWavePath = packIntroWavePath(introPath.wavePath);
+      renderer?.setIntroWavePath?.(packedWavePath.data);
+      // A day start is graded dark from the first frame (render only; the sim's time of day is untouched)
+      renderer?.setIntroDayGrade?.(introDayGradeAt(0, true));
+      music.preloadIntroStinger(mapId);
+      applyCameraPathPose(camera, startPose);
+      introOverlay.setCurtainOpacity(1.0);
+      introOverlay.showLetterbox();
+      document.body?.classList?.add('is-match-intro');
+      document.body?.classList?.add('intro-active');
+      renderer?.setIntroPowerWave?.(waveOrigin[0], waveOrigin[1], INTRO_WAVE_PRE_FRONT, 1.0);
+      renderer?.warmUpMatch?.(
+        sim as unknown as RenderSimulationLike,
+        camera as unknown as RenderCameraLike,
+        renderUiStateObj as unknown as RenderUiStateLike
+      );
+
+      activeIntro = {
+        elapsed: 0,
+        duration: introPath.durationSec,
+        path: introPath,
+        defaultPose,
+        mapId,
+        mapName: mapDisplayName,
+        themeLine,
+        accentColor,
+        factionId: resolvedPlayerFaction,
+        mapSeed: map?.seed ?? mapSeed,
+        themeMusic: map?.mapTheme?.music,
+        waveOriginX: waveOrigin[0],
+        waveOriginZ: waveOrigin[1],
+        wavePathLength:
+          packedWavePath.count > 0
+            ? packedWavePath.length
+            : Math.max(96, Math.hypot(defaultPose.x - waveOrigin[0], defaultPose.z - waveOrigin[1]) + 72),
+        stingerTriggered: false,
+        titleTriggered: false,
+        ambientOpened: false,
+        letterboxRetracted: false,
+        reducedMotion: false,
+        canSkip: false,
+        onStart: opts.onIntroStart,
+        onTitleHit: opts.onIntroTitleHit,
+        onComplete: opts.onIntroComplete,
+        onSkip: opts.onIntroSkip,
+      };
+      queueMicrotask(() => {
+        if (activeIntro) activeIntro.canSkip = true;
+        if (introSession.introPlaying) introArmed = true;
+      });
+      const startSnap = getMatchIntroSnapshot();
+      opts.onIntroStart?.(startSnap);
+      externalIntroHooks?.onStart?.(startSnap);
+    } else if (isReducedMotionIntro) {
+      markMapVisited(mapId);
+      introSession.start({
+        playIntro: false,
+        isMultiplayer: Boolean(opts.isMultiplayer),
+        isReplay: Boolean(opts.isReplay),
+      });
+      applyIntroTargetPose(targetPose);
+      applyCameraPathPose(camera, defaultPose);
+      renderer?.clearIntroPowerWave?.();
+      renderer?.warmUpMatch?.(
+        sim as unknown as RenderSimulationLike,
+        camera as unknown as RenderCameraLike,
+        renderUiStateObj as unknown as RenderUiStateLike
+      );
+      introOverlay.showReducedMotionTitle({
+        mapName: mapDisplayName,
+        themeLine,
+        accentColor,
+      });
+      const reducedSnap: MatchIntroSnapshot = {
+        active: false,
+        elapsed: 0,
+        duration: 0,
+        stage: 'reduced',
+        mapId,
+        mapName: mapDisplayName,
+        reducedMotion: true,
+      };
+      opts.onIntroStart?.(reducedSnap);
+      externalIntroHooks?.onStart?.(reducedSnap);
+      opts.onIntroTitleHit?.(reducedSnap);
+      externalIntroHooks?.onTitleHit?.(reducedSnap);
+      opts.onIntroComplete?.(reducedSnap);
+      externalIntroHooks?.onComplete?.(reducedSnap);
+    } else if (playOpeningGlide) {
+      introSession.start({
+        playIntro: false,
+        isMultiplayer: Boolean(opts.isMultiplayer),
+        isReplay: Boolean(opts.isReplay),
+      });
+      const glideFrom = resolveOpeningGlideStart(
+        mapGeo,
+        WORLD_SIZE,
+        TILE_SIZE,
+        CAMERA_DEFAULTS.defaultHeight,
+        camera.maxHeight
+      );
+      camera.jumpTo(glideFrom.x, glideFrom.z, true);
+      camera.height = glideFrom.height;
+      camera.goalHeight = glideFrom.height;
       camera.updateMatrices();
-      // Locked: the player's input waits until the camera reaches the base.
+      // Locked: the player's input waits until the camera reaches the base. "Reset camera at match
+      // start" still decides the height it lands at.
       cameraGlide = createCameraGlide(
-        { x: fromX, z: fromZ, height: fromHeight },
-        { x: startX, z: startZ, height: CAMERA_DEFAULTS.defaultHeight },
+        glideFrom,
+        { x: targetPose.x, z: targetPose.z, height: targetPose.height },
         OPENING_GLIDE_DURATION_SEC,
         true
       );
     } else {
-      cameraGlide = null;
-      camera.jumpTo(startX, startZ, true);
+      introSession.start({
+        playIntro: false,
+        isMultiplayer: Boolean(opts.isMultiplayer),
+        isReplay: Boolean(opts.isReplay),
+      });
+      applyIntroTargetPose(targetPose);
+      applyCameraPathPose(camera, defaultPose);
     }
 
     setPaused(Boolean(opts.startPaused));
@@ -2142,7 +2659,7 @@ async function main(): Promise<void> {
         if ((mapGeo.streetTransformers?.length ?? 0) > 0) hazardTags.push('VOLTAIC XFORMERS');
         if ((mapGeo.collapsibleChokes?.length ?? 0) > 0) hazardTags.push('COLLAPSIBLE CHOKES');
         const callsigns = resolvePlayerCallsigns();
-        hudRef?.hudV2?.showSectorIntroToast?.({
+        const sectorToastInfo = {
           sectorName: mapGeo.name || MAPS[mapId]?.name || mapId,
           districtCount,
           bridgeCount,
@@ -2150,20 +2667,30 @@ async function main(): Promise<void> {
           edgePortalCount,
           hazardSummary: hazardTags.length > 0 ? hazardTags.join(' · ') : 'NOMINAL GRID',
           callsign: callsigns[resolvedLocalTeam] || null,
-        });
+        };
+        const showSectorToast = () => hudRef?.hudV2?.showSectorIntroToast?.(sectorToastInfo);
+        // Held until hand-over while the intro owns the screen (the toast stack is not under the letterbox)
+        if (activeIntro) deferredIntroToast = showSectorToast;
+        else showSectorToast();
         lastTickerRefreshSec = 0;
       }
     }
     syncWebMcp();
     syncWakeLockWanted();
-    music.setContext({
-      mode: opts.startPaused ? 'menu' : 'ambient',
+    const introPadsMusic = Boolean(activeIntro && !activeIntro.ambientOpened);
+    const matchMusicContext = {
       mapId,
       factionId: resolvedPlayerFaction,
       mapSeed: map?.seed ?? mapSeed,
       themeMusic: map?.mapTheme?.music,
       immediate: Boolean(opts.immediateAudio),
-    });
+    };
+    if (introPadsMusic) {
+      // Stripped-back pad from the map's own beatless slot until the music opens at 7.5 s
+      music.startIntroPad(matchMusicContext);
+    } else {
+      music.setContext({ ...matchMusicContext, mode: opts.startPaused ? 'menu' : 'ambient' });
+    }
   };
 
   pushMatchHistoryGuard = () => {
@@ -2285,6 +2812,9 @@ async function main(): Promise<void> {
     lastReadyBuilding = sim.teams?.[0]?.readyBuilding || null;
     harvCycleIdx = 0;
 
+    resetMatchIntro();
+    introSession.reset();
+    introTargetPose = null;
     if (saved.camera) {
       const cx = Number.isFinite(saved.camera.x) ? saved.camera.x : camera.targetX;
       const cz = Number.isFinite(saved.camera.z) ? saved.camera.z : camera.targetZ;
@@ -2301,6 +2831,8 @@ async function main(): Promise<void> {
       camera.height = clamp(ch, camera.minHeight, camera.maxHeight);
       camera.goalHeight = camera.height;
       camera.updateMatrices();
+    } else {
+      cancelCameraGlide();
     }
 
     dialogs._wasPausedBeforeModal = false;
@@ -2784,6 +3316,36 @@ async function main(): Promise<void> {
     }
   };
 
+  const revealDeployedMapOnLoadingScreen = () => {
+    const mapData = sim?.map as
+      | {
+          id?: string;
+          name?: string;
+          size?: number;
+          mapTheme?: import('./game/types.js').MapTheme | null;
+          worldGraph?: import('./game/types.js').WorldGraph;
+        }
+      | undefined;
+    if (mapData?.worldGraph) {
+      bootSplash.setMatchContext({
+        mapId: mapData.id,
+        mapName: mapData.name || MAPS[mapData.id || '']?.name || mapData.id,
+        mapTheme: mapData.mapTheme ?? null,
+        worldGraph: mapData.worldGraph,
+        mapSize: mapData.size,
+        revealedLinks: 0,
+      });
+      bootSplash.setRoadProgress(1);
+    }
+    bootSplash.setStage(72, 'ROUTING SECTOR ROADS');
+    setTimeout(() => {
+      // The intro opens on its black curtain, so it can start under the screen's fade-out
+      loadingScreenHoldsIntro = false;
+      bootSplash.setStage(100, 'SECTOR ONLINE');
+      void bootSplash.complete({ waitForStart: false });
+    }, LOADING_SCREEN_REVEAL_MS);
+  };
+
   const handleDeployMatch = (rawOpts: unknown = {}) => {
     const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
     unlockAudio();
@@ -2796,7 +3358,36 @@ async function main(): Promise<void> {
       updateHudNetStatus();
     }
     clearAutosave();
-    startSkirmish({ ...opts, startPaused: false });
+    if (!bootSplash) {
+      startSkirmish({ ...opts, startPaused: false });
+      return;
+    }
+    // Loading screen (#109): the map name and theme go up before the synchronous generation, then the
+    // generated road network is drawn link by link over the warmed-up match while its intro waits.
+    const mapId = String(opts.mapId || opts.map || 'rustbasin');
+    loadingScreenHoldsIntro = true;
+    bootSplash.showForMatch(
+      {
+        mapId,
+        mapName: mapId === 'procedural' ? 'Procedural Sector' : MAPS[mapId]?.name || mapId,
+        mapTheme: opts.procedural?.theme ?? null,
+      },
+      12,
+      'GENERATING SECTOR TOPOLOGY'
+    );
+    // Two frames, so the screen is painted before generation blocks the main thread
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        try {
+          startSkirmish({ ...opts, startPaused: false });
+        } catch (err) {
+          loadingScreenHoldsIntro = false;
+          bootSplash.skipImmediate();
+          throw err;
+        }
+        revealDeployedMapOnLoadingScreen();
+      })
+    );
   };
 
   consumeSelectionSwaps = () => {
@@ -3491,6 +4082,29 @@ async function main(): Promise<void> {
     });
     setPaused(false);
     updateHudNetStatus();
+    if (!introSession.introPlaying && netSession.isOnline()) {
+      netSession.notifyIntroReady({ startTick: sim?.tick ?? 0 });
+    }
+  };
+  netSession.onIntroStart = ({ startTick }: NetIntroStartPayload) => {
+    // Every peer's clock is held at the same tick, so the start needs no clock write from the wire
+    accumulator = 0;
+    const wasPlaying = introSession.introPlaying || Boolean(activeIntro);
+    introSession.applyNetIntroStart(startTick);
+    if (wasPlaying) {
+      if (activeIntro) {
+        finishMatchIntro(false);
+      } else {
+        introArmed = false;
+        cameraGlide = null;
+        document.body?.classList?.remove('intro-active');
+        document.body?.classList?.remove('is-match-intro');
+        if (introTargetPose) {
+          applyIntroTargetPose(introTargetPose);
+        }
+        (window as unknown as { __POSTFLESH_INTRO__?: { finish?: () => void } }).__POSTFLESH_INTRO__?.finish?.();
+      }
+    }
   };
   // Host: send the finished match's replay to guests that asked for it. netSession answers each
   // guest once per match and only after `markMatchOver()`; guests drop any other transfer.
@@ -4376,9 +4990,25 @@ async function main(): Promise<void> {
     true
   );
 
+  // While the intro owns the screen the skipping input is stopped in the capture phase, so it never also
+  // pauses the match, presses a hidden HUD button or zooms the camera (#107).
+  installMatchIntroSkipGuard(window, {
+    isSwallowing: () => !dialogs.isAnyModalOpen() && isMatchIntroInputLocked(),
+    canSkip: () => !loadingScreenHoldsIntro && Boolean(activeIntro?.canSkip || introArmed),
+    onSkip: () => {
+      skipMatchIntro();
+    },
+  });
+
   const interruptGlideOnUserInput = (ev?: Event) => {
+    if (dialogs.isAnyModalOpen()) return;
+    if (activeIntro || introSession.introPlaying) {
+      if (!(activeIntro?.canSkip || introArmed)) return;
+      skipMatchIntro();
+      return;
+    }
     if (sim?.isCinematicLocked?.()) return;
-    if (cameraGlide) {
+    if (cameraGlide || cameraTourPath) {
       cancelCameraGlide();
     }
     if (observerAutoDirector && ev) {
@@ -4455,8 +5085,22 @@ async function main(): Promise<void> {
         : { ok: false, remote: false, error: `Command "${cmd}" failed simulation validation` };
     },
     setCameraFocus: (x, z) => {
-      if (sim?.isCinematicLocked?.()) return;
+      if (sim?.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
+      cameraTourPath = null;
       camera.jumpTo(x, z);
+    },
+    getCameraPose: () => ({
+      x: camera.targetX,
+      z: camera.targetZ,
+      height: camera.height,
+      pitchDeg: CAMERA_DEFAULTS.pitchDeg,
+    }),
+    playCameraPath: (path) => {
+      // The locked opening glide is not cut short by a tour either
+      if (sim?.isCinematicLocked?.() || activeIntro || isCameraGlideLocked(cameraGlide)) return false;
+      cameraGlide = null;
+      cameraTourPath = { path, elapsed: 0 };
+      return true;
     },
     setPaused: (p) => {
       setPaused(p);
@@ -4481,7 +5125,7 @@ async function main(): Promise<void> {
     onPackOrDeploy: handlePackOrDeploy,
     onUiNotify: (msg: string) => hud.showToast?.(msg, 2600),
     isModalOpen: () => dialogs.isAnyModalOpen(),
-    isInputLocked: () => Boolean(sim?.isCinematicLocked?.()),
+    isInputLocked: () => Boolean(sim?.isCinematicLocked?.() || isMatchIntroInputLocked() || introSession.cameraLocked),
     onToggleChat: () => {
       if (netSession.isOnline()) hud.toggleChatInput();
     },
@@ -5181,6 +5825,11 @@ async function main(): Promise<void> {
       syncCanvasSize(true);
       ensureFrameLoop();
     },
+    getIntroState: () => getMatchIntroSnapshot(),
+    skipIntro: () => skipMatchIntro(),
+    registerIntroHooks: (hooks: MatchIntroHooks | null) => {
+      externalIntroHooks = hooks;
+    },
     ...(import.meta.env.DEV
       ? {
           review: {
@@ -5380,6 +6029,72 @@ async function main(): Promise<void> {
       camera.targetX = camera.targetX + (camera.goalTargetX - camera.targetX) * followBlend;
       camera.targetZ = camera.targetZ + (camera.goalTargetZ - camera.targetZ) * followBlend;
       camera.height = camera.height + (camera.goalHeight - camera.height) * followBlend;
+    } else if (activeIntro && !loadingScreenHoldsIntro && !uiState.paused && !dialogs.isAnyModalOpen()) {
+      activeIntro.elapsed += rawDt;
+      const tSec = activeIntro.elapsed;
+      const pose = sampleCameraPath(activeIntro.path, tSec);
+      applyCameraPathPose(camera, pose);
+
+      // 0..1s: fade from black curtain
+      const curtainOpacity = tSec < 1.0 ? 1.0 - clamp(tSec / 1.0, 0, 1) : 0;
+      introOverlay.setCurtainOpacity(curtainOpacity);
+
+      // 1..4s: render-only power-up wave travelling far -> near along the road the camera follows
+      const wave = introWaveAt(tSec, activeIntro.wavePathLength);
+      if (wave.weight > 0) {
+        renderer?.setIntroPowerWave?.(activeIntro.waveOriginX, activeIntro.waveOriginZ, wave.front, wave.weight);
+      } else {
+        renderer?.clearIntroPowerWave?.();
+      }
+      // Day-start grade: dark while the wave runs, released to the map's own time of day by hand-over
+      renderer?.setIntroDayGrade?.(introDayGradeAt(tSec, true));
+
+      // 4.0s: decoration landmark pass + title card + intro stinger hit
+      if (tSec >= 4.0 && !activeIntro.stingerTriggered) {
+        activeIntro.stingerTriggered = true;
+        music.playIntroStinger(activeIntro.mapId);
+      }
+      if (tSec >= 4.0 && !activeIntro.titleTriggered) {
+        activeIntro.titleTriggered = true;
+        introOverlay.showTitleCard({
+          mapName: activeIntro.mapName,
+          themeLine: activeIntro.themeLine,
+          accentColor: activeIntro.accentColor,
+        });
+        const snap = getMatchIntroSnapshot();
+        activeIntro.onTitleHit?.(snap);
+        externalIntroHooks?.onTitleHit?.(snap);
+      }
+
+      // 7.5s: settle on default Yard pose + open ambient music
+      if (tSec >= 7.5 && !activeIntro.ambientOpened) {
+        activeIntro.ambientOpened = true;
+        music.openIntroAmbient({
+          mapId: activeIntro.mapId,
+          factionId: activeIntro.factionId,
+          mapSeed: activeIntro.mapSeed,
+          themeMusic: activeIntro.themeMusic,
+        });
+      }
+
+      // 9.0s: retract letterbox bars & fade HUD in
+      if (tSec >= 9.0 && !activeIntro.letterboxRetracted) {
+        activeIntro.letterboxRetracted = true;
+        introOverlay.retractLetterboxAndShowHud();
+        document.body?.classList?.remove('is-match-intro');
+        flushDeferredIntroToast();
+      }
+
+      if (tSec >= activeIntro.duration) {
+        finishMatchIntro(false);
+      }
+    } else if (cameraTourPath && !uiState.paused && !dialogs.isAnyModalOpen()) {
+      cameraTourPath.elapsed += rawDt;
+      const tourPose = sampleCameraPath(cameraTourPath.path, cameraTourPath.elapsed);
+      applyCameraPathPose(camera, tourPose);
+      if (tourPose.done || cameraTourPath.elapsed >= cameraTourPath.path.durationSec) {
+        cameraTourPath = null;
+      }
     } else if (observerAutoDirector && sim && !uiState.paused && !dialogs.isAnyModalOpen() && !cameraGlide) {
       const target = computeAutoDirectorTarget(
         sim as unknown as Parameters<typeof computeAutoDirectorTarget>[0],
@@ -5398,10 +6113,41 @@ async function main(): Promise<void> {
       // a pan made while paused cannot move the view off the glide's path.
       const glideRunning = !uiState.paused && !dialogs.isAnyModalOpen();
       if ((glideRunning || cameraGlide.locked) && stepCameraGlide(cameraGlide, camera, glideRunning ? rawDt : 0)) {
-        cameraGlide = null;
+        if (introSession.introPlaying) {
+          completeMatchIntro(false);
+        } else {
+          cameraGlide = null;
+        }
       }
     }
     camera.update(rawDt);
+    const zoomTrackerIdle =
+      introSession.introPlaying ||
+      Boolean(activeIntro) ||
+      Boolean(cameraTourPath) ||
+      Boolean(cameraGlide) ||
+      Boolean(activeCin);
+    if (zoomTrackerIdle || !dialogs.hasActiveMatch) {
+      // Scripted camera moves (intro, tour, glide, cinematic) are never a player zoom
+      zoomTrackerBaseline = null;
+    } else if (!uiState.paused) {
+      const clampedGoalH = clamp(camera.goalHeight, camera.minHeight, camera.maxHeight);
+      const trackedChange = nextTrackedZoomHeight(zoomTrackerBaseline, clampedGoalH);
+      zoomTrackerBaseline = clampedGoalH;
+      if (trackedChange !== null) {
+        savedCameraHeight = trackedChange;
+      }
+      if (Math.abs(savedCameraHeight - lastPersistedCameraHeight) > 0.25) {
+        cameraHeightSaveAccum += rawDt;
+        if (cameraHeightSaveAccum >= 0.4) {
+          cameraHeightSaveAccum = 0;
+          lastPersistedCameraHeight = savedCameraHeight;
+          saveIntroSettings({ savedCameraHeight });
+        }
+      } else {
+        cameraHeightSaveAccum = 0;
+      }
+    }
     audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
     audio.update(rawDt);
     const activeSimForAmbience = dialogs.hasActiveMatch && sim && !sim.gameOver ? sim : null;
@@ -5436,25 +6182,36 @@ async function main(): Promise<void> {
           dispatchAudioCues();
         }
         syncReplayBarUi();
+      } else if (isSimClockHeld(introSession)) {
+        accumulator = 0;
       } else if (netSession.isGuest()) {
         sim.stepNetClient?.(rawDt);
         dispatchAudioCues();
       } else {
-        accumulator += rawDt * (netSession.isOnline() ? 1 : uiState.simSpeed || 1);
-        while (accumulator >= SIM_DT) {
-          sim.step(SIM_DT);
-          replayManager.advanceTick(sim.tick);
+        const simSpeed = netSession.isOnline() ? 1 : uiState.simSpeed || 1;
+        const steppedSim = sim;
+        const stepped = advanceHeldSimulation(introSession, steppedSim, accumulator, rawDt, SIM_DT, simSpeed, () => {
+          replayManager.advanceTick(steppedSim.tick);
           if (replayManager.isRecording()) {
-            if (sim.tick > 0 && sim.tick % KEYFRAME_INTERVAL_TICKS === 0 && sim.tick !== lastRecordedCheckpointTick) {
-              lastRecordedCheckpointTick = sim.tick;
-              replayManager.recordCheckpoint(sim.tick, computeSimCheckpointHash(sim as unknown as ReplaySimLike));
+            if (
+              steppedSim.tick > 0 &&
+              steppedSim.tick % KEYFRAME_INTERVAL_TICKS === 0 &&
+              steppedSim.tick !== lastRecordedCheckpointTick
+            ) {
+              lastRecordedCheckpointTick = steppedSim.tick;
+              replayManager.recordCheckpoint(
+                steppedSim.tick,
+                computeSimCheckpointHash(steppedSim as unknown as ReplaySimLike)
+              );
             }
-            for (const ev of replayEvents.collect(sim as unknown as Parameters<typeof replayEvents.collect>[0])) {
+            for (const ev of replayEvents.collect(
+              steppedSim as unknown as Parameters<typeof replayEvents.collect>[0]
+            )) {
               replayManager.recordEvent(ev);
             }
           }
-          accumulator -= SIM_DT;
-        }
+        });
+        accumulator = stepped.accumulator;
         const simWithShake = sim as unknown as { cameraShake?: number };
         if ((simWithShake.cameraShake ?? 0) > 0) {
           camera.addShake(simWithShake.cameraShake!);

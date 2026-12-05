@@ -260,3 +260,39 @@ vec3 computeComicLighting(
   float unusedShadow;
   return computeComicLighting(albedo, worldPos, worldNormal, viewPos, specHatch, fogMasks, unusedShadow);
 }
+
+// Road the intro wave travels along, far end first: xy = point, z = distance along the road, w = 1 if used
+uniform vec4 uIntroWavePath[8];
+
+// Distance along the intro road of the road point nearest to p (segment projection)
+float introWaveRoadDistance(vec2 p) {
+  float bestD = 1.0e9;
+  float bestArc = 0.0;
+  for (int i = 0; i < 7; i++) {
+    vec4 a = uIntroWavePath[i];
+    vec4 b = uIntroWavePath[i + 1];
+    if (a.w < 0.5 || b.w < 0.5) break;
+    vec2 ab = b.xy - a.xy;
+    float h = clamp(dot(p - a.xy, ab) / max(dot(ab, ab), 1.0e-4), 0.0, 1.0);
+    float d = length(p - (a.xy + ab * h));
+    if (d < bestD) {
+      bestD = d;
+      bestArc = mix(a.z, b.z, h);
+    }
+  }
+  return bestArc;
+}
+
+// Render-only far->near match intro emissive power-up wave (wave = originX, originZ, frontDist, activeMix).
+// With a road packed in uIntroWavePath the front is a distance along that road; otherwise a radius from xy.
+float computeIntroPowerWaveScale(vec3 worldPos, vec4 wave) {
+  float activeMix = clamp(wave.w, 0.0, 1.0);
+  if (activeMix <= 0.001) return 1.0;
+  float distFromOrigin = (uIntroWavePath[0].w > 0.5 && uIntroWavePath[1].w > 0.5)
+    ? introWaveRoadDistance(worldPos.xz)
+    : length(worldPos.xz - wave.xy);
+  float front = wave.z;
+  float litMask = smoothstep(front + 18.0, front - 18.0, distFromOrigin);
+  float surge = exp(-pow((distFromOrigin - front) / 14.0, 2.0)) * 0.55;
+  return mix(1.0, mix(0.18, 1.0 + surge, litMask), activeMix);
+}

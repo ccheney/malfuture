@@ -1,9 +1,24 @@
 /**
  * Animated Boot Splash Controller for MALFUTURE: NEON MONOLITH.
- * Drives the #boot-fx-canvas (neon embers, mist streaks, hexagonal monolith radar reticle),
- * staged WebGL2/simulation boot progress, rotating tactical tips, audio unlock/mute pill,
- * and 480ms crossfade dismissal with a 1.3s minimum presentation floor.
+ * Drives the #boot-fx-canvas (neon embers, mist streaks, hexagonal monolith radar reticle,
+ * and progressive link-by-link `worldGraph` road network during match loading),
+ * staged WebGL2/simulation boot progress, active map name + MapTheme line, rotating tactical tips,
+ * audio unlock/mute pill, and 480ms crossfade dismissal with a 1.3s minimum presentation floor.
  */
+
+import { clamp } from '../engine/math.js';
+import { resolveMapTheme } from '../game/map/mapThemes.js';
+import type { MapTheme } from '../game/types.js';
+import {
+  drawWorldGraphDiagram,
+  extractWorldGraphDiagramData,
+  resolveThemeAccentColor,
+  type WorldGraphDiagramData,
+  type WorldGraphDrawStats,
+  type WorldGraphSource,
+} from './worldGraphDiagram.js';
+
+export { drawWorldGraphDiagram, extractWorldGraphDiagramData, resolveThemeAccentColor };
 
 // These tips show on the boot splash, before a faction is chosen, so they keep the generic
 // unit and building names on purpose (#125); in-match text uses the faction lore names.
@@ -33,12 +48,24 @@ export interface BootMusicLike {
   getState?: () => BootMusicStateLike | null;
 }
 
+export interface BootMatchContext {
+  mapId?: string;
+  mapName?: string;
+  mapTheme?: MapTheme | string | null;
+  themeLabel?: string;
+  worldGraph?: WorldGraphSource;
+  mapSize?: number;
+  linkProgress?: number;
+  revealedLinks?: number;
+}
+
 export interface BootSplashOptions {
   music?: BootMusicLike | null;
   onUnlockAudio?: (() => void) | null;
   onToggleMute?: (() => void) | null;
   minDisplayMs?: number;
   fadeDurationMs?: number;
+  matchContext?: BootMatchContext | null;
 }
 
 interface EmberParticle {
@@ -81,6 +108,15 @@ export class BootSplashController {
   startWrap: HTMLElement | null;
   startBtn: HTMLButtonElement | null;
   hintEl: HTMLElement | null;
+  matchMetaEl: HTMLElement | null;
+  mapNameEl: HTMLElement | null;
+  mapThemeEl: HTMLElement | null;
+  private _worldGraphData: WorldGraphDiagramData | null;
+  private _roadRevealCurrent: number;
+  private _roadRevealTarget: number | null;
+  private _matchAccentColor: string;
+  private _activeMapTheme: MapTheme | null;
+  private _eventsBound: boolean;
   private _startedAt: number;
   private _targetPct: number;
   private _displayPct: number;
@@ -115,6 +151,7 @@ export class BootSplashController {
     onToggleMute = null,
     minDisplayMs = 1320,
     fadeDurationMs = 480,
+    matchContext = null,
   }: BootSplashOptions = {}) {
     this.music = music;
     this.onUnlockAudio = typeof onUnlockAudio === 'function' ? onUnlockAudio : null;
@@ -138,6 +175,16 @@ export class BootSplashController {
     this.startBtn =
       typeof document !== 'undefined' ? (document.getElementById('boot-start-btn') as HTMLButtonElement | null) : null;
     this.hintEl = (this.root?.querySelector?.('.boot-hint') as HTMLElement | null) || null;
+    this.matchMetaEl = typeof document !== 'undefined' ? document.getElementById('boot-match-meta') : null;
+    this.mapNameEl = typeof document !== 'undefined' ? document.getElementById('boot-map-name') : null;
+    this.mapThemeEl = typeof document !== 'undefined' ? document.getElementById('boot-map-theme') : null;
+
+    this._worldGraphData = null;
+    this._roadRevealCurrent = 0;
+    this._roadRevealTarget = null;
+    this._matchAccentColor = '#2cf6ff';
+    this._activeMapTheme = null;
+    this._eventsBound = false;
 
     this._startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this._targetPct = 4;
@@ -201,14 +248,68 @@ export class BootSplashController {
     this._onResize = () => this._resizeCanvas();
 
     if (this.root) {
+      this._ensureMatchMetaDom();
       this._initParticles();
       this._resizeCanvas();
       this._bindEvents();
       this._applyTip(this._tipIndex);
       this.setStage(6, 'INITIALIZING TACTICAL CONSOLE');
       this.syncAudio();
+      if (matchContext) {
+        this.setMatchContext(matchContext);
+      }
       this._startLoop();
+    } else if (matchContext) {
+      this.setMatchContext(matchContext);
     }
+  }
+
+  _ensureMatchMetaDom(): void {
+    if (!this.root || typeof document === 'undefined') return;
+    if (this.matchMetaEl && this.mapNameEl && this.mapThemeEl) return;
+
+    const existing = this.root.querySelector?.('#boot-match-meta') as HTMLElement | null;
+    if (existing) {
+      this.matchMetaEl = existing;
+      this.mapNameEl = existing.querySelector?.('#boot-map-name') as HTMLElement | null;
+      this.mapThemeEl = existing.querySelector?.('#boot-map-theme') as HTMLElement | null;
+      return;
+    }
+
+    const meta = document.createElement('div');
+    meta.id = 'boot-match-meta';
+    meta.className = 'boot-match-meta';
+    meta.hidden = true;
+
+    const kicker = document.createElement('span');
+    kicker.className = 'boot-match-kicker';
+    kicker.textContent = 'SECTOR DEPLOYMENT';
+
+    const nameEl = document.createElement('div');
+    nameEl.id = 'boot-map-name';
+    nameEl.className = 'boot-map-name';
+
+    const themeEl = document.createElement('p');
+    themeEl.id = 'boot-map-theme';
+    themeEl.className = 'boot-map-theme';
+
+    meta.appendChild(kicker);
+    meta.appendChild(nameEl);
+    meta.appendChild(themeEl);
+
+    const center = this.root.querySelector?.('.boot-center') as HTMLElement | null;
+    const progressPanel = center?.querySelector?.('.boot-progress-panel') as HTMLElement | null;
+    if (center && progressPanel && typeof center.insertBefore === 'function') {
+      center.insertBefore(meta, progressPanel);
+    } else if (center) {
+      center.appendChild(meta);
+    } else {
+      this.root.appendChild(meta);
+    }
+
+    this.matchMetaEl = meta;
+    this.mapNameEl = nameEl;
+    this.mapThemeEl = themeEl;
   }
 
   _triggerStart(): void {
@@ -220,6 +321,8 @@ export class BootSplashController {
   }
 
   _bindEvents(): void {
+    if (this._eventsBound) return;
+    this._eventsBound = true;
     this.root?.addEventListener('pointerdown', this._onRootPointerDown);
     this.audioBtn?.addEventListener('click', this._onAudioBtnClick);
     this.startBtn?.addEventListener('click', this._onStartBtnClick);
@@ -461,6 +564,38 @@ export class BootSplashController {
 
     ctx.restore();
 
+    // 2b. Active Match worldGraph Road Network (drawn progressively link-by-link; omitted on initial boot)
+    if (this._worldGraphData) {
+      const total = this._worldGraphData.links.length;
+      if (this._roadRevealTarget !== null) {
+        if (this._roadRevealCurrent < this._roadRevealTarget) {
+          const stepRate = Math.max(8, total * 1.5);
+          this._roadRevealCurrent = Math.min(this._roadRevealTarget, this._roadRevealCurrent + stepRate * dt);
+        } else if (this._roadRevealCurrent > this._roadRevealTarget) {
+          this._roadRevealCurrent = this._roadRevealTarget;
+        }
+      } else if (this._roadRevealCurrent < total) {
+        const autoRate = Math.max(5, total * 0.65);
+        this._roadRevealCurrent = Math.min(total, this._roadRevealCurrent + autoRate * dt);
+      }
+
+      const diagSize = Math.min(w, h) * 0.44;
+      const dx = (w - diagSize) * 0.5;
+      const dy = cy - diagSize * 0.5;
+      drawWorldGraphDiagram(ctx, this._worldGraphData, {
+        x: dx,
+        y: dy,
+        width: diagSize,
+        height: diagSize,
+        revealedLinks: this._roadRevealCurrent,
+        drawBackdrop: false,
+        compact: false,
+        accentColor: this._matchAccentColor,
+        alpha: 0.82,
+        pulseTimeSec: timeSec,
+      });
+    }
+
     // 3. Drifting Neon Embers
     for (let i = 0; i < this._embers.length; i++) {
       const p = this._embers[i];
@@ -496,6 +631,182 @@ export class BootSplashController {
     if (this.progressPctEl) {
       this.progressPctEl.textContent = `${Math.round(clamped)}%`;
     }
+  }
+
+  setMatchContext(context: BootMatchContext | null): void {
+    if (!context || (!context.mapName && !context.mapId && !context.mapTheme && !context.worldGraph)) {
+      this.clearMatchContext();
+      return;
+    }
+
+    this._ensureMatchMetaDom();
+    const resolvedTheme =
+      context.mapTheme && typeof context.mapTheme === 'object'
+        ? context.mapTheme
+        : resolveMapTheme(context.mapId || '', typeof context.mapTheme === 'string' ? context.mapTheme : undefined);
+
+    this._activeMapTheme = resolvedTheme;
+    this._matchAccentColor = resolveThemeAccentColor(resolvedTheme);
+
+    const displayName = String(context.mapName || context.mapId || 'SECTOR DEPLOYMENT').trim();
+    const rawThemeLabel =
+      context.themeLabel ||
+      String(resolvedTheme.id || '')
+        .replace(/_/g, ' ')
+        .trim();
+    const themeTitle = rawThemeLabel ? rawThemeLabel.toUpperCase() : '';
+    const themeBrief = String(resolvedTheme.brief || '').trim();
+    const themeLine = themeTitle && themeBrief ? `${themeTitle} — ${themeBrief}` : themeBrief || themeTitle;
+
+    if (this.mapNameEl) {
+      this.mapNameEl.textContent = displayName.toUpperCase();
+    }
+    if (this.mapThemeEl) {
+      this.mapThemeEl.textContent = themeLine;
+    }
+    if (this.matchMetaEl) {
+      this.matchMetaEl.hidden = false;
+    }
+    if (this.root) {
+      this.root.classList.add('has-match-context');
+      this.root.style?.setProperty?.('--boot-theme-accent', this._matchAccentColor);
+    }
+
+    if (context.worldGraph) {
+      this.setWorldGraph(context.worldGraph, {
+        mapSize: context.mapSize,
+        linkProgress: context.linkProgress,
+        revealedLinks: context.revealedLinks,
+        accentColor: this._matchAccentColor,
+      });
+    }
+  }
+
+  setWorldGraph(
+    source: WorldGraphSource,
+    opts: { mapSize?: number; linkProgress?: number; revealedLinks?: number; accentColor?: string } = {}
+  ): void {
+    const data = extractWorldGraphDiagramData(source, opts.mapSize);
+    this._worldGraphData = data;
+    if (opts.accentColor) {
+      this._matchAccentColor = opts.accentColor;
+    }
+    const total = data.links.length;
+    if (typeof opts.revealedLinks === 'number' && Number.isFinite(opts.revealedLinks)) {
+      const clamped = clamp(opts.revealedLinks, 0, total);
+      this._roadRevealTarget = clamped;
+      this._roadRevealCurrent = clamped;
+    } else if (typeof opts.linkProgress === 'number' && Number.isFinite(opts.linkProgress)) {
+      const clamped = clamp(opts.linkProgress, 0, 1) * total;
+      this._roadRevealTarget = clamped;
+      this._roadRevealCurrent = clamped;
+    } else {
+      this._roadRevealTarget = null;
+      this._roadRevealCurrent = 0;
+    }
+  }
+
+  setRoadProgress(progressOrCount: number, isCount = false): void {
+    if (!this._worldGraphData) return;
+    const total = this._worldGraphData.links.length;
+    const target = isCount ? clamp(progressOrCount, 0, total) : clamp(progressOrCount, 0, 1) * total;
+    this._roadRevealTarget = target;
+  }
+
+  advanceRoadLink(count = 1): void {
+    if (!this._worldGraphData) return;
+    const total = this._worldGraphData.links.length;
+    const base = this._roadRevealTarget !== null ? this._roadRevealTarget : this._roadRevealCurrent;
+    this._roadRevealTarget = clamp(base + count, 0, total);
+  }
+
+  getWorldGraphState(): {
+    active: boolean;
+    totalLinks: number;
+    targetRevealedLinks: number;
+    currentRevealedLinks: number;
+    bases: number;
+    districts: number;
+    mapTheme: MapTheme | null;
+  } {
+    const total = this._worldGraphData?.links.length ?? 0;
+    return {
+      active: Boolean(this._worldGraphData),
+      totalLinks: total,
+      targetRevealedLinks: this._roadRevealTarget !== null ? this._roadRevealTarget : this._roadRevealCurrent,
+      currentRevealedLinks: this._roadRevealCurrent,
+      bases: this._worldGraphData?.bases.length ?? 0,
+      districts: this._worldGraphData?.districts.length ?? 0,
+      mapTheme: this._activeMapTheme,
+    };
+  }
+
+  drawWorldGraphOverlay(
+    ctx: CanvasRenderingContext2D | null | undefined,
+    width = this._width,
+    height = this._height,
+    revealedOverride?: number
+  ): WorldGraphDrawStats | null {
+    if (!this._worldGraphData || !ctx) return null;
+    const diagSize = Math.min(width, height) * 0.44;
+    const dx = (width - diagSize) * 0.5;
+    const dy = height * 0.43 - diagSize * 0.5;
+    const revealed =
+      typeof revealedOverride === 'number'
+        ? revealedOverride
+        : this._roadRevealTarget !== null
+          ? this._roadRevealTarget
+          : this._roadRevealCurrent;
+
+    return drawWorldGraphDiagram(ctx, this._worldGraphData, {
+      x: dx,
+      y: dy,
+      width: diagSize,
+      height: diagSize,
+      revealedLinks: revealed,
+      drawBackdrop: false,
+      compact: false,
+      accentColor: this._matchAccentColor,
+      alpha: 0.82,
+    });
+  }
+
+  clearMatchContext(): void {
+    this._worldGraphData = null;
+    this._roadRevealCurrent = 0;
+    this._roadRevealTarget = null;
+    this._matchAccentColor = '#2cf6ff';
+    this._activeMapTheme = null;
+    if (this.mapNameEl) this.mapNameEl.textContent = '';
+    if (this.mapThemeEl) this.mapThemeEl.textContent = '';
+    if (this.matchMetaEl) this.matchMetaEl.hidden = true;
+    if (this.root) {
+      this.root.classList.remove('has-match-context');
+      this.root.style?.removeProperty?.('--boot-theme-accent');
+    }
+  }
+
+  showForMatch(context: BootMatchContext, stagePct = 12, stageLabel = 'GENERATING SECTOR TOPOLOGY'): void {
+    this._dismissed = false;
+    this._dismissing = false;
+    this._readyToStart = false;
+    this._startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this._targetPct = stagePct;
+    this._displayPct = stagePct;
+    if (this.startWrap) this.startWrap.hidden = true;
+    if (this.root) {
+      this.root.hidden = false;
+      this.root.setAttribute('aria-hidden', 'false');
+      this.root.classList.remove('is-dismissing');
+      this._bindEvents();
+      this._resizeCanvas();
+    }
+    if (typeof document !== 'undefined') {
+      document.body?.classList?.add('is-booting');
+    }
+    this.setMatchContext(context);
+    this.setStage(stagePct, stageLabel);
+    this._startLoop();
   }
 
   setStage(progressPct: number, stageLabel?: string): void {
@@ -598,6 +909,7 @@ export class BootSplashController {
     this._dismissed = true;
     this._dismissing = false;
     this._readyToStart = false;
+    this._eventsBound = false;
     const resolve = this._startResolver;
     this._startResolver = null;
     resolve?.();

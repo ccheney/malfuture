@@ -1316,6 +1316,19 @@ export class SignagePass {
     return this.wayfindingAtlas;
   }
 
+  /** Bake the wayfinding atlas for a map ahead of the first draw, behind the intro's curtain (#104). */
+  warmUpWayfindingAtlas(
+    map: WayfindingMapInput | RenderMapLike | null | undefined,
+    canvas: HTMLCanvasElement | null | undefined = null,
+    perfLevel = 0
+  ): WayfindingAtlas | null {
+    const wfAtlas = this._resolveWayfindingAtlas(null, canvas);
+    if (wfAtlas && map) {
+      wfAtlas.ensureBaked(map as unknown as WayfindingMapInput, perfLevel);
+    }
+    return wfAtlas;
+  }
+
   /**
    * Build and submit 1 batched draw call into the active MRT G-Buffer.
    */

@@ -54,7 +54,7 @@
 
 | Category | Path Pattern | Verified Count | Breakdown & Provenance / Licensing Notes |
 |---|---|---:|---|
-| **Music OST** | `assets/music/*.mp3`<br>`assets/music/stingers/*.mp3` | **75 + 8** | `49` ambient (incl. `24` beatless) + `23` battle + `3` cataclysm (`75` OST tracks, incl. `8` Phase 4 `#92` Suno `v6` theme-pack tracks) + `8` two-second Suno discovery stingers; pinned by `tests/assetsAndUi.test.js`. Commercial release of Suno compositions requires an active paid plan with downloads inside the monthly allotment. |
+| **Music OST** | `assets/music/*.mp3`<br>`assets/music/stingers/*.mp3` | **75 + 8 + 21** | `49` ambient (incl. `24` beatless) + `23` battle + `3` cataclysm (`75` OST tracks, incl. `8` Phase 4 `#92` Suno `v6` theme-pack tracks) + `8` two-second Suno discovery stingers + `21` Phase 6 `#106` eight-second map-matched intro stingers; pinned by `tests/assetsAndUi.test.js`. Commercial release of Suno compositions requires an active paid plan with downloads inside the monthly allotment. |
 | **Sound Effects (SFX)** | `assets/sfx/*.mp3` | **140** | Core ElevenLabs `eleven_text_to_sound_v3` cues + variations + Wave 1 (`11`) & Wave 2 SFX (`125` baseline) + Phase 4 (`#91`) `10` looping ambience beds (`amb_*.mp3`) & `5` environmental one-shots (`amb_oneshot_*.mp3`) generated with `eleven_text_to_sound_v2`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
 | **Faction Voice Lines** | `assets/sfx/voices/<faction>/*.mp3` | **190** | `32` tactical cues + `6` `_v2` takes × `5` factions (`ironbloom`, `glassbone`, `chitin`, `aurelia`, `rustborn`); pinned by `tests/assetsAndUi.test.js`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
 | **Signage Posters** | `assets/posters/poster_*.png` | **8** | Phase 5 (`#98`) `256×256` PNG poster tiles generated via Nano Banana (`gemini-3.1-flash-image`) and wired into `HtmlSignageAtlas` (HTML-in-Canvas + Canvas2D fallback); pinned by `tests/assetsAndUi.test.js`. |
@@ -173,6 +173,36 @@ Shared technical target: `256×256` PNG sprites in `assets/posters/` converted v
 | `salvage_depot` | `assets/posters/poster_salvage_depot.png` | `wide_fuel` (slot 29) | `image-generator` / `gemini-3.1-flash-image` · `2026-12-04` | Frontier scrapyard salvage & refueling depot sign art: silhouette gantry crane hook over stacked steel drums and synth-diesel tanks in rust-orange and cyan. |
 | `maglev_ringline` | `assets/posters/poster_maglev_ringline.png` | `wide_highway` (slot 16) | `image-generator` / `gemini-3.1-flash-image` · `2026-12-04` | Brutalist metro transit authority poster: stylized maglev ring-line loop diagram, directional arrows, and sleek streamlined monorail nose in electric cyan & gold. |
 | `blackout_sector` | `assets/posters/poster_blackout_sector.png` | `wide_portal` (slot 19) | `image-generator` / `gemini-3.1-flash-image` · `2026-12-04` | Dark industrial perimeter sector alert poster: fractured blast-gate aperture lit by cold violet arc discharges and crimson perimeter beacons against storm sky. |
+
+## Phase 6 Map Intro Stingers Provenance (`#106`, Suno Platinum `sounds-create`, 2026-12-04)
+
+Shared style block across all 21 one-shot stingers (matching `#92`): `Eight-second cinematic intro stinger, dark cyberpunk industrial sci-fi score, analog sub bass pulse, atmospheric dystopian synth pad, crisp metallic percussion, clean mix`. Each generated with `loop: false` at the exact `bpm` of the map's ambient track in `SOUNDTRACK_CATALOG`.
+
+**Key check.** The key column is the strongest key reading measured from each file: the pitch-class profile of the whole one-shot against the major and minor key profiles, with the peaks checked on a 10-cent grid. Each ambient track was measured the same way over its first 20 s: `neon-underpass`, `vitrix-nocturne`, `dust-orbit` and `ghost-frequency` C minor; `sublevel-haze` C (mode unclear); `rustbasin-drift` F minor; `voltaic-bloom` F major; `amber-relay` D major; `chrome-horizon` Eb major, its first 8 s centred on F; `slag-rain` the same three-flat scale with no single tonic (Eb major, C minor and G minor read within 0.07 of each other). A stinger counts as matching when its pitch-class profile correlates with its track's at 0.5 or more. The first set was generated from key labels that did not describe the tracks, and 16 of the 21 files failed that (-0.47 to 0.40); the five on C passed (0.50 to 0.73). The 16 were generated again against the measured keys, two takes each. Twelve maps got a matching take (0.55 to 0.95) and were replaced. For `fourway_overpass`, `grand_causeway`, `slag_delta` and `sunken_harbor` no new take reached 0.25 (their first files scored -0.31, 0.28, 0.34 and 0.21): seven of the eight takes came back in D major, a semitone under Eb. One D take per map was shifted up a semitone with its tempo kept (resampled, then time-stretched back) and encoded again. All four now read Eb major: `grand_causeway` matches at 0.61, and `fourway_overpass` (0.47), `sunken_harbor` (0.44) and `slag_delta` (0.39) are on a tonic their track reads in but under the 0.5 line. Mode is not part of the claim: most of these one-shots read major, or carry no clear third, over minor tracks.
+
+| Map ID / Clip ID | File | Tempo / Key / Duration | Model / Date | Prompt Suffix |
+|---|---|---|---|---|
+| `rustbasin` (`6eac3976-1618-4e9e-8e13-f0af8503fbbf`) | `assets/music/stingers/intro-rustbasin.mp3` | 96 BPM · F · 8.41s | `sounds-create` · `2026-12-04` | frontier wasteland slide guitar shimmer, rising swell into deep gantry impact hit at midpoint |
+| `bridgehead` (`e5a468e2-d814-4b48-9c39-6a5b333ad479`) | `assets/music/stingers/intro-bridgehead.mp3` | 76 BPM · C · 6.00s | `sounds-create` · `2026-12-04` | neon underpass darksynth tension swell into crisp sub-bass title impact hit |
+| `caldera` (`16170987-04a5-4ef3-bfe2-fa2c807f6bfb`) | `assets/music/stingers/intro-caldera.mp3` | 106 BPM · F · 5.09s | `sounds-create` · `2026-12-04` | voltaic reactor harmonic chime swell into charged plasma impact hit |
+| `triad_foundry` (`7ccfeb49-9955-4419-8044-56025f0be18d`) | `assets/music/stingers/intro-triad_foundry.mp3` | 90 BPM · C · 4.81s | `sounds-create` · `2026-12-04` | heavy smelter foundry steam swell into metallic anvil chord hit |
+| `hex_crossing` (`fe25b569-de4f-49ed-8203-e17fa6b040d9`) | `assets/music/stingers/intro-hex_crossing.mp3` | 94 BPM · D · 5.21s | `sounds-create` · `2026-12-04` | cyber highway nexus arpeggio swell into crisp glass-steel title hit |
+| `slag_delta` (`5e33f1b9-26dd-42cd-9fd8-5ca48b08295c`) | `assets/music/stingers/intro-slag_delta.mp3` | 86 BPM · Eb · 4.40s | `sounds-create` · `2026-12-04` · shifted +1 semitone | toxic acid delta sonar ping swell into hollow industrial title hit |
+| `quadrant_megaplex` (`c43482f5-99a4-4657-9802-98a6e588afda`) | `assets/music/stingers/intro-quadrant_megaplex.mp3` | 76 BPM · C · 7.92s | `sounds-create` · `2026-12-04` | rain-slick megacity neon arpeggio swell into crisp glass-sub title impact hit |
+| `fourway_overpass` (`dec69326-b4ff-43c9-b15f-3467edccc1b2`) | `assets/music/stingers/intro-fourway_overpass.mp3` | 88 BPM · Eb · 5.96s | `sounds-create` · `2026-12-04` · shifted +1 semitone | chrome highway overpass turbine swell into tight kinetic synth title impact hit |
+| `vitrix_basin` (`8b6d6d80-b9e2-417e-84a2-ee83b9502530`) | `assets/music/stingers/intro-vitrix_basin.mp3` | 80 BPM · Cm · 6.81s | `sounds-create` · `2026-12-04` | glowing crystal basin resonance swell into deep obsidian bass title impact hit |
+| `six_sector_ring` (`cf24a9fb-e9cc-453f-a587-450eb5bba931`) | `assets/music/stingers/intro-six_sector_ring.mp3` | 74 BPM · C · 5.01s | `sounds-create` · `2026-12-04` | high-altitude orbital ring shimmer swell into wide sub-bass horizon hit |
+| `spire_citadel_hex` (`f8c461a8-7201-45dc-a32f-36e15404bf0b`) | `assets/music/stingers/intro-spire_citadel_hex.mp3` | 78 BPM · Cm · 7.57s | `sounds-create` · `2026-12-04` | dark monolith citadel harmonic swell into resonant crystalline cathedral hit |
+| `grand_causeway` (`009fcf0d-6949-467d-8434-9a8d469fd984`) | `assets/music/stingers/intro-grand_causeway.mp3` | 86 BPM · Eb · 5.53s | `sounds-create` · `2026-12-04` · shifted +1 semitone | grand oceanic viaduct brass swell into sweeping titanium chord impact hit |
+| `orbital_graveyard` (`f8f2d417-16e3-41d9-871d-0912827407df`) | `assets/music/stingers/intro-orbital_graveyard.mp3` | 74 BPM · C · 6.01s | `sounds-create` · `2026-12-04` | orbital hulk wreckage somber synth swell into hollow deep-space metal impact hit |
+| `maglev_ringline` (`7bb12e36-049c-49b2-a9f7-c2b55346d3dd`) | `assets/music/stingers/intro-maglev_ringline.mp3` | 76 BPM · C · 5.20s | `sounds-create` · `2026-12-04` | high-speed maglev transit turbine whoosh swell into sleek neon chord hit |
+| `shattered_causeway` (`a6096e67-92a3-4b3f-8e29-0cfaa6b5e1bd`) | `assets/music/stingers/intro-shattered_causeway.mp3` | 88 BPM · Eb · 5.93s | `sounds-create` · `2026-12-04` | fractured coastal bridge wind and wave synth swell into heavy structural chord hit |
+| `resonator_spire` (`0ea2b3b0-d2dc-429e-b7e5-997c395a0ca0`) | `assets/music/stingers/intro-resonator_spire.mp3` | 78 BPM · Cm · 5.13s | `sounds-create` · `2026-12-04` | monolith harmonic spire crystal overtone swell into massive resonant bell hit |
+| `blackout_megaplex` (`e9004c6e-1d1d-4529-adf0-33bb07b4cb3d`) | `assets/music/stingers/intro-blackout_megaplex.mp3` | 80 BPM · C · 6.40s | `sounds-create` · `2026-12-04` | blackout power-grid breaker charge swell into heavy darksynth bass drop hit |
+| `sunken_harbor` (`7a6ee3ce-a3ce-4fbb-8c87-33964af10db8`) | `assets/music/stingers/intro-sunken_harbor.mp3` | 86 BPM · Eb · 5.16s | `sounds-create` · `2026-12-04` · shifted +1 semitone | deep sonar beacon echo swell into flooded harbor brass impact hit |
+| `terrace_mesa` (`f76e156f-f280-4839-8eb4-88e711c6aff4`) | `assets/music/stingers/intro-terrace_mesa.mp3` | 74 BPM · C · 6.01s | `sounds-create` · `2026-12-04` | red canyon mesa wind drone swell into dusty slide guitar and drum hit |
+| `neon_undercity` (`df243874-7d90-4d92-9b54-35637657027e`) | `assets/music/stingers/intro-neon_undercity.mp3` | 76 BPM · C · 6.80s | `sounds-create` · `2026-12-04` | subterranean neon transit tunnel pulse swell into damp alley synth impact hit |
+| `nomad_badlands` (`3b347d69-5ace-4200-8882-4dbcf0021a6e`) | `assets/music/stingers/intro-nomad_badlands.mp3` | 96 BPM · F · 5.93s | `sounds-create` · `2026-12-04` | desert convoy turbine dust swell into punchy nomad percussion and bass hit |
 
 ---
 
@@ -314,6 +344,45 @@ Shared technical target: `256×256` PNG sprites in `assets/posters/` converted v
     - `08..11` (`sq_*`): Identical text; `10` (`sq_hazard`: `-184°C BREACH` / `CRYOGENIC SLIP ZONE`) wraps to 2–3 lines on HTML (partially overlapping bottom EQ bars on `08`–`10`) whereas Canvas2D `fillText(..., maxWidth)` keeps single-line layout.
     - `12..15` (`marq_*`): Identical text; HTML `@keyframes sg-ticker-scroll` translates text ±10–12% causing edge clipping at cycle extrema vs Canvas2D `scrollOffset`.
     - `16..19` (`wide_highway..wide_portal`), `20..22` (`bldg_*` w/ SVG sparkline/ring/powerbar gauges), `23..28` (`hq_team_0..5`), `29..30` (`wide_fuel`, `wide_toll`): Identical words and matching gauge geometry; `31` (`wide_news`) truncates with CSS `text-overflow: ellipsis` on HTML vs horizontal `maxWidth` scaling on Canvas2D.
+
+### Living maps Phase 6 (#27) — First ten seconds: acceptance record (#111)
+
+Measured on the merged base after Phase 5. The start-view rows use the seed a default lobby deploy plays (the curated seed, which the lobby card also draws) and the fog each spawn's player has at tick 0, when the intro hands over.
+
+| Row | Result | Test or record |
+| :-- | :-- | :-- |
+| Final intro pose is the default pose (fixed 48° pitch) | 77 of 77 spawns, at 16:9 and 21:9 | `tests/matchIntroFraming.test.js`, `tests/matchIntro.test.js` |
+| No rival start in any frame of the 10 s path | 77 of 77 spawns, at 16:9 and 21:9 | `tests/matchIntroFraming.test.js` |
+| Tiles explored by the intro | 0 | `tests/matchIntro.test.js` |
+| Skip to camera and HUD control under 100 ms | Met. A real key press and a real click were also checked in the browser: each ends the intro on the same frame, with no pause, selection, dialog or HUD button reached | `tests/phase6Review.test.js`, `tests/matchIntro.test.js` |
+| Same first tick on every peer | Met on the net mesh, for an early start and for the timeout | `tests/matchIntroNet.test.js`, `tests/phase6Review.test.js` |
+| Start view: a road leaves the 16:9 frame | 77 of 77 | `tests/matchIntroStartView.test.js` |
+| Start view: a lit scene's skyline sign beyond the base stand-off in the 16:9 frame | 67 of 77, the Phase 3 (#81) rule and audit | `tests/matchIntroStartView.test.js` |
+| Start view: that sign explored at hand-over | **45 of 77, accepted by owner decision** | `tests/matchIntroStartView.test.js` |
+| Frame time | See below | `tools/measure-intro-frames.mjs` |
+| No intro (mode `never`, or `first_visit` on a seen map): the camera still travels onto the base | Met. The locked 3.2 s opening glide from #151 runs instead of placing the camera; input does not end it early; reduced motion, loaded saves and rejoins place the camera with no move | `tests/phase6Review.test.js`, `tests/hudRedesign.test.js` |
+
+**Start view under tick-0 fog.** The sign is often just outside the opening reveal. The reveal is a 20-tile circle round the player's start and the Phase 3 rule stands the sign 18 tiles out or more, so only a sign in that 2-tile ring starts explored. At 22 spawns the sign is in the frame but on an unexplored tile and is not drawn at hand-over: `bridgehead:0`, `slag_delta:1`, `quadrant_megaplex:0`, `quadrant_megaplex:3`, `fourway_overpass:0`, `fourway_overpass:1`, `fourway_overpass:2`, `vitrix_basin:1`, `vitrix_basin:2`, `vitrix_basin:3`, `six_sector_ring:2`, `spire_citadel_hex:1`, `spire_citadel_hex:2`, `spire_citadel_hex:5`, `orbital_graveyard:2`, `maglev_ringline:0`, `shattered_causeway:1`, `resonator_spire:3`, `resonator_spire:5`, `blackout_megaplex:0`, `neon_undercity:3`, `nomad_badlands:5`. The test names them and fails if the list changes. The owner accepted the row as it stands: the opening reveal and the sign placement are unchanged.
+
+**Frame time.** `node tools/measure-intro-frames.mjs`, headless Chrome 158, ANGLE Metal on an Apple M2 Max, 1280×720, quality high, PerfGovernor off and read back as level 0 on every frame, intro mode always, a fresh browser per map, the full intro with no skip. The machine was running other test gates at the time (load average 10 to 25). GPU time is a `TIME_ELAPSED` query around each frame callback (no disjoint results were dropped); CPU time is the time spent in the frame callbacks; the gap is the time since the previous delivered frame.
+
+| Map | Seed | Frames | GPU under 16.7 ms | GPU median / p95 / max | CPU under 16.7 ms | CPU median / p95 / max | Gap median / max |
+| :-- | --: | --: | --: | :-- | --: | :-- | :-- |
+| `rustbasin` | 104729 | 557 | 100% | 4.19 / 6.88 / 10.24 ms | 100% | 1.5 / 2.6 / 13.6 ms | 16.7 / 333.2 ms |
+| `blackout_megaplex` | 7541 | 565 | 100% | 4.65 / 7.39 / 12.46 ms | 100% | 1.6 / 2.7 / 16.4 ms | 16.7 / 466.6 ms |
+| `maglev_ringline` | 5309 | 553 | 100% | 3.48 / 7.17 / 11.11 ms | 99.82% | 1.6 / 2.9 / 17.4 ms | 16.7 / 550.0 ms |
+| `bridgehead` | 224737 | 553 | 100% | 5.30 / 7.31 / 11.44 ms | 100% | 1.6 / 2.6 / 13.2 ms | 16.7 / 449.9 ms |
+| `nomad_badlands` | 14951 | 554 | 100% | 4.15 / 7.67 / 11.97 ms | 100% | 1.8 / 2.9 / 16.1 ms | 16.7 / 616.7 ms |
+
+- **Verdict.** GPU time is under 16.7 ms in every frame of all five intros. CPU time is under 16.7 ms in every frame but one: frame 0 on `maglev_ringline` (17.4 ms). That frame and the largest CPU frame on every map are frame 0, under the black curtain.
+- **The long gap.** On every map the largest gap (333 to 617 ms) is before frame 1, also under the curtain: the first frame of a new match. After it, the delivered gap has a median of 16.7 ms. The gap does not decide the row, because headless Chrome paces frames itself.
+
+**Browser checks** on `rustbasin`, `bridgehead`, `maglev_ringline` and `blackout_megaplex`: the tick stays 0 until hand-over, the opening is graded dark and releases to the map's time of day, the title lands at about 4 s, and the HUD (including the diplomacy drawer on four-player maps) is hidden until hand-over. The road wave reads as a faint line. With the Phase 5 skyline place-name strips gone, the frames carry no floating place names; the intro uses only the title card for the map name.
+
+**When the intro does not play.** The opening is the locked glide from #151. It starts from master's start pose: the map centre pulled 72% of the way toward the first urban district, at the default height plus 16. It ends on the pose that "Reset camera at match start" picks. Clicks, drags, the wheel, camera and jump keys, the minimap, and a WebMCP tour or camera focus all wait until the camera reaches the base. A pause holds the glide in place. Checked in the browser on `rustbasin` and `maglev_ringline`, with the intro set to `always` and to `never`:
+- With `always`, the intro ends on the base. A skip also lands on the base.
+- With `never`, and with `first_visit` on a seen map, the camera glides from the map centre onto the base.
+- With `never`, real clicks, a drag, wheel turns, camera keys and a right click during the glide left the path and the landing unchanged.
 
 ---
 

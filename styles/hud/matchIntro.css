@@ -1,0 +1,202 @@
+/* ============================================================================
+ * Match Intro Title Card, Letterbox Bars & Warmup Curtain (#105)
+ * ============================================================================ */
+
+/* The HUD fade-in belongs to the natural hand-over only; a skip shows the HUD on the same frame and
+ * no other HUD transition (e.g. the holo-comms panel's own) is replaced outside that window. */
+body.is-intro-handover #tactical-strip,
+body.is-intro-handover #hud-status-chips,
+body.is-intro-handover #top-left-hud,
+body.is-intro-handover #hud-intel-column,
+body.is-intro-handover #bottom-left-stack,
+body.is-intro-handover #command-sidebar,
+body.is-intro-handover #holo-comms-panel,
+body.is-intro-handover #hudv2-diplomacy-drawer {
+  transition: opacity 0.72s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+body.is-match-intro #tactical-strip,
+body.is-match-intro #hud-status-chips,
+body.is-match-intro #top-left-hud,
+body.is-match-intro #hud-intel-column,
+body.is-match-intro #bottom-left-stack,
+body.is-match-intro #command-sidebar,
+body.is-match-intro #holo-comms-panel,
+body.is-match-intro #hudv2-diplomacy-drawer {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.match-intro-overlay {
+  --intro-accent: var(--voltaic, #2cf6ff);
+  position: fixed;
+  inset: 0;
+  z-index: 84;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Screen-reader-only live region that announces the map title when the card lands */
+.match-intro-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.match-intro-overlay[hidden] {
+  display: none;
+}
+
+.match-intro-curtain {
+  position: absolute;
+  inset: 0;
+  background: #04060a;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.match-intro-curtain[hidden] {
+  display: none;
+}
+
+.match-intro-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: clamp(44px, 9.2vh, 84px);
+  background: #04060a;
+  z-index: 2;
+  transform: translateY(-100%);
+  transition: transform 0.72s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.match-intro-bar--top {
+  top: 0;
+  border-bottom: 1px solid rgba(186, 234, 255, 0.08);
+  transform: translateY(-100%);
+}
+
+.match-intro-bar--bottom {
+  top: auto;
+  bottom: 0;
+  border-top: 1px solid rgba(186, 234, 255, 0.08);
+  transform: translateY(100%);
+}
+
+.match-intro-overlay.is-letterbox .match-intro-bar--top,
+.match-intro-overlay.is-letterbox .match-intro-bar--bottom {
+  transform: translateY(0);
+}
+
+.match-intro-overlay.is-retracting .match-intro-bar--top {
+  transform: translateY(-100%);
+}
+
+.match-intro-overlay.is-retracting .match-intro-bar--bottom {
+  transform: translateY(100%);
+}
+
+.match-intro-title-card {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: clamp(44px, 9.2vh, 84px);
+  z-index: 3;
+  padding: 52px clamp(28px, 5vw, 72px) 28px;
+  background: linear-gradient(to top, rgba(4, 6, 10, 0.9) 0%, rgba(4, 6, 10, 0.64) 56%, rgba(4, 6, 10, 0) 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 0.28s cubic-bezier(0.22, 0.61, 0.36, 1),
+    transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.match-intro-title-card[hidden] {
+  display: none;
+}
+
+.match-intro-overlay.is-reduced-motion .match-intro-title-card {
+  bottom: 0;
+}
+
+.match-intro-title-card.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.match-intro-title-card.is-fading-out {
+  opacity: 0;
+  transform: translateY(-2px);
+  transition:
+    opacity 1s ease,
+    transform 1s ease;
+}
+
+.match-intro-title {
+  margin: 0;
+  font-family: var(--font-display, 'DIN Alternate', 'Bahnschrift', sans-serif);
+  font-stretch: condensed;
+  font-size: clamp(26px, 3.6vw, 48px);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f3f7fc;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85);
+}
+
+.match-intro-rule {
+  width: clamp(96px, 16vw, 220px);
+  height: 2px;
+  background-color: var(--intro-accent);
+  box-shadow: 0 0 12px var(--intro-accent);
+}
+
+.match-intro-theme {
+  margin: 0;
+  max-width: 58ch;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: clamp(12px, 1.1vw, 14px);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  color: rgba(220, 228, 238, 0.88);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.is-intro-handover #tactical-strip,
+  body.is-intro-handover #hud-status-chips,
+  body.is-intro-handover #top-left-hud,
+  body.is-intro-handover #hud-intel-column,
+  body.is-intro-handover #bottom-left-stack,
+  body.is-intro-handover #command-sidebar,
+  body.is-intro-handover #holo-comms-panel,
+  body.is-intro-handover #hudv2-diplomacy-drawer {
+    transition: none;
+  }
+
+  .match-intro-bar {
+    transition: none;
+  }
+
+  .match-intro-title-card {
+    transform: none;
+    transition: opacity 0.35s ease;
+  }
+
+  .match-intro-title-card.is-fading-out {
+    transform: none;
+    transition: opacity 0.65s ease;
+  }
+}

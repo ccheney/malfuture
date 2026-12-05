@@ -80,6 +80,8 @@ import { fxPassMethods } from './render/fxPass.js';
 import { postProcessMethods } from './render/postProcess.js';
 import { iconBakerMethods } from './render/iconBaker.js';
 import { SignagePass } from './render/signagePass.js';
+import { warmUpMatchRenderer } from './render/introWarmUp.js';
+import { INTRO_WAVE_PATH_MAX_POINTS } from './introTimeline.js';
 import {
   DECAL_ATLAS_SIZE,
   GROUND_LAYER_SIZE,
@@ -228,6 +230,9 @@ export class ComicRenderer {
   _uboSyncedHdr: boolean;
   _uboSyncedHdrP3: boolean;
   _uboSyncedDisableSsr: boolean;
+  _introPowerWave: Float32Array;
+  _introWavePath: Float32Array;
+  _introDayGrade: number;
   _entityPartBatches: Map<ModelPartLike, import('./render/programsAndBuffers.js').EntityPartBatch>;
   programs: RendererProgramMap;
   _shadersReady: boolean;
@@ -448,6 +453,9 @@ export class ComicRenderer {
     this._uboSyncedHdr = false;
     this._uboSyncedHdrP3 = false;
     this._uboSyncedDisableSsr = false;
+    this._introPowerWave = new Float32Array(4);
+    this._introWavePath = new Float32Array(INTRO_WAVE_PATH_MAX_POINTS * 4);
+    this._introDayGrade = 0;
     this._entityPartBatches = new Map();
     this._initCommonLightingUbo?.();
 
@@ -848,6 +856,44 @@ export class ComicRenderer {
 
   updateSignageState(state: Partial<SignageState> = {}): void {
     this.signageAtlas?.updateState(state);
+  }
+
+  setIntroPowerWave(originX: number, originZ: number, waveRadius: number, weight = 1.0): void {
+    this._introPowerWave[0] = Number.isFinite(originX) ? originX : 0;
+    this._introPowerWave[1] = Number.isFinite(originZ) ? originZ : 0;
+    this._introPowerWave[2] = Number.isFinite(waveRadius) ? waveRadius : 0;
+    this._introPowerWave[3] = clamp(Number.isFinite(weight) ? weight : 0, 0, 1);
+  }
+
+  clearIntroPowerWave(): void {
+    this._introPowerWave[0] = 0;
+    this._introPowerWave[1] = 0;
+    this._introPowerWave[2] = 0;
+    this._introPowerWave[3] = 0;
+    this._introWavePath.fill(0);
+  }
+
+  /** Road the intro wave travels along (packed by `packIntroWavePath`); zeros fall back to a radius. */
+  setIntroWavePath(data: Float32Array | null | undefined): void {
+    this._introWavePath.fill(0);
+    if (data) this._introWavePath.set(data.subarray(0, this._introWavePath.length));
+  }
+
+  /** Render-only day-start grade for the intro (0 = the map's own time of day, 1 = fully graded dark). */
+  setIntroDayGrade(grade: number): void {
+    this._introDayGrade = clamp(Number.isFinite(grade) ? grade : 0, 0, 1);
+  }
+
+  /**
+   * Warm up shader programs, signage + wayfinding atlases, and ground layers
+   * behind the intro black curtain so frame 0 has no compile or upload hitch.
+   */
+  warmUpMatch(
+    sim: RenderSimulationLike | null | undefined,
+    camera: RenderCameraLike,
+    uiState: RenderUiStateLike | null = null
+  ): void {
+    warmUpMatchRenderer(this, sim, camera, uiState);
   }
 
   setPerfRelief(relief: PerfReliefOptions = {}): void {

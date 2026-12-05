@@ -13,5 +13,6 @@
 @import './hud/lobbyRosterSettings.css';
 @import './hud/techTree.css';
 @import './hud/holoComms.css';
+@import './hud/matchIntro.css';
 @import './hud/observer.css';
 @import './hud/responsive.css';

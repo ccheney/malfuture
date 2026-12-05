@@ -96,3 +96,63 @@ export function stepCameraGlide(glide: CameraGlideState, camera: GlideCamera, dt
   }
   return rawT >= 1;
 }
+
+/** The map fields the opening glide's start point reads. */
+export interface OpeningGlideMapLike {
+  urbanDistricts?: Array<{
+    x?: number;
+    z?: number;
+    wx?: number;
+    wz?: number;
+    tx?: number;
+    tz?: number;
+    w?: number;
+    h?: number;
+  }>;
+  bridges?: Array<{
+    x?: number;
+    z?: number;
+    wx?: number;
+    wz?: number;
+    tx?: number;
+    tz?: number;
+    w?: number;
+    h?: number;
+  }>;
+}
+
+/**
+ * Where the opening glide starts: 72% of the way from the map centre to the first urban district (or
+ * the first bridge, or the centre itself), kept 12 units inside the map edge, at the default height
+ * plus 16, capped at the camera's highest.
+ */
+export function resolveOpeningGlideStart(
+  map: OpeningGlideMapLike | null | undefined,
+  worldSize: number,
+  tileSize: number,
+  defaultHeight: number,
+  maxHeight: number
+): { x: number; z: number; height: number } {
+  const focalDistrict = Array.isArray(map?.urbanDistricts) ? map!.urbanDistricts![0] : null;
+  const focalBridge = Array.isArray(map?.bridges) ? map!.bridges![0] : null;
+  const focal = focalDistrict || focalBridge;
+  const centre = worldSize * 0.5;
+  const fx =
+    focal && typeof (focal.x ?? focal.wx) === 'number'
+      ? Number(focal.x ?? focal.wx)
+      : focal && typeof focal.tx === 'number'
+        ? (focal.tx + (Number(focal.w ?? 0) * 0.5 || 0.5)) * tileSize
+        : centre;
+  const fz =
+    focal && typeof (focal.z ?? focal.wz) === 'number'
+      ? Number(focal.z ?? focal.wz)
+      : focal && typeof focal.tz === 'number'
+        ? (focal.tz + (Number(focal.h ?? 0) * 0.5 || 0.5)) * tileSize
+        : centre;
+  const clampEdge = (v: number): number => Math.min(worldSize - 12, Math.max(12, v));
+  return {
+    x: clampEdge(fx * 0.72 + centre * 0.28),
+    z: clampEdge(fz * 0.72 + centre * 0.28),
+    height: Math.min(maxHeight, defaultHeight + 16),
+  };
+}

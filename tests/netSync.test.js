@@ -1761,6 +1761,9 @@ test('Spectator Host opens Slot 0, hosts 6 human guests, routes Slot 0 cmds/ally
 
   // Spectator Host launches live match with localTeam === -1; Host sendCommand blocked; Slot 0 guest cmds accepted
   hostNet.launchMatch();
+  // Every peer reports its intro done, as main.ts does at match start when no intro plays (#108)
+  hostNet.notifyIntroReady();
+  guests.forEach((g) => g.notifyIntroReady());
   assert.equal(hostMatchStart.localTeam, -1);
   assert.equal(hostMatchStart.isSpectatorHost, true);
   assert.equal(guestStarts.get('guest-1').localTeam, 0);
@@ -2237,6 +2240,9 @@ for (const n of [2, 3]) {
     hostNet.onMatchStart = (p) => (hostStart = p);
     guests.forEach((g, i) => (g.onMatchStart = (p) => (guestStarts[i] = p)));
     hostNet.launchMatch();
+    // Every peer reports its intro done, as main.ts does at match start when no intro plays (#108)
+    hostNet.notifyIntroReady();
+    guests.forEach((g) => g.notifyIntroReady());
     assert.equal(hostStart.localTeam, -1);
     assert.equal(hostStart.isSpectatorHost, true);
 

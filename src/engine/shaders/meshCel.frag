@@ -23,6 +23,7 @@ uniform float uEntitySnow;
 uniform float uVetRank;
 uniform vec3 uVetTrimColor;
 uniform float uStealthFade;
+uniform vec4 uIntroPowerWave;
 
 // @include ./commonLighting.glsl
 
@@ -139,8 +140,9 @@ void main() {
   }
 
   // Respect Fog of War on emissives, hit flashes, and construction scanlines
+  float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
   float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
-  vec3 outGlow = emissiveColor * fogVis;
+  vec3 outGlow = emissiveColor * introWave * fogVis;
   if (uVetRank >= 0.5 && fMask > 1.05) {
     vec3 vetGlowCol = uVetRank >= 1.5 ? vec3(0.86, 0.95, 1.0) : vec3(1.0, 0.82, 0.28);
     outGlow += vetGlowCol * (0.28 * fogVis);

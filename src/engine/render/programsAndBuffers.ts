@@ -1235,6 +1235,9 @@ export interface RendererContext {
   _uboSyncedHdr?: boolean;
   _uboSyncedHdrP3?: boolean;
   _uboSyncedDisableSsr?: boolean;
+  _introPowerWave?: Float32Array;
+  _introWavePath?: Float32Array;
+  _introDayGrade?: number;
   _entityPartBatches?: Map<ModelPartLike, EntityPartBatch>;
   _particles: PooledParticle[];
   _particleCursor: number;
