@@ -868,13 +868,25 @@ test('Intro decision: a viewer with no team (spectating host, replay) never gets
 test('Overlay: every top-level HUD container of the redesigned HUD is hidden and inert during the intro (#105)', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'styles/hud/matchIntro.css'), 'utf8');
+  const hudV2Src = fs.readFileSync(path.join(ROOT, 'src/ui/hudV2.ts'), 'utf8');
   for (const id of MATCH_INTRO_HUD_IDS) {
-    assert.ok(html.includes(`id="${id}"`), `#${id} exists in index.html`);
+    assert.ok(
+      html.includes(`id="${id}"`) || hudV2Src.includes(`.id = '${id}'`),
+      `#${id} exists in index.html or is built by the HUD`
+    );
     assert.ok(css.includes(`body.is-match-intro #${id}`), `#${id} is hidden by matchIntro.css`);
     assert.ok(css.includes(`body.is-intro-handover #${id}`), `#${id} fades in at hand-over`);
   }
   // The player HUD parts that stand on their own in #app (the ribbon, the status chips, the intel column)
-  for (const id of ['tactical-strip', 'hud-status-chips', 'hud-intel-column', 'bottom-left-stack', 'command-sidebar']) {
+  // and the diplomacy drawer the HUD adds on maps with three or more players
+  for (const id of [
+    'tactical-strip',
+    'hud-status-chips',
+    'hud-intel-column',
+    'bottom-left-stack',
+    'command-sidebar',
+    'hudv2-diplomacy-drawer',
+  ]) {
     assert.ok(MATCH_INTRO_HUD_IDS.includes(id), `#${id} is covered by the intro`);
   }
 });
