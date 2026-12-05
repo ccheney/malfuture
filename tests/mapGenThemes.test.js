@@ -30,6 +30,7 @@ import {
   SKYLINE_SIGN_PROP_TYPES,
 } from '../src/game/map/constants.js';
 import { blockingFootprintSize, blockingFootprintTiles, isWalkBlockingProp } from '../src/game/map/propPlacement.js';
+import { HAZARD_BOARD_FALLBACK_PROP } from '../src/game/map/hazardBoards.js';
 import { DEFAULT_SCENE_KITS, getSceneKitById, HAZARD_GROUNDING_KITS } from '../src/game/map/sceneKits/index.js';
 import { SCENIC_KITS_PER_MAP_MAX, SHARED_SMALL_KIT_IDS } from '../src/game/map/sceneKits/selection.js';
 import {
@@ -320,7 +321,10 @@ test('Phase 3 (#78): prop types per registry, per theme floor, per kit and per n
       const stage = String(p.stage || '');
       if (stage.startsWith('scene_')) {
         const kit = getSceneKitById(stage.slice('scene_'.length));
-        if (kit && !kitPartTypes(kit).has(p.type)) bad.add(`${p.type} in ${stage}`);
+        // #100's fallback hazard board belongs to the nearest site, so its stage may hold one.
+        if (kit && !kitPartTypes(kit).has(p.type) && p.type !== HAZARD_BOARD_FALLBACK_PROP) {
+          bad.add(`${p.type} in ${stage}`);
+        }
       } else if (NATURAL_STAGES[stage]) {
         const pool = naturalSet[NATURAL_STAGES[stage]];
         const allowed = pool.length > 0 ? pool : [NATURAL_STAGE_DEFAULTS[stage]];
