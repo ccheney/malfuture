@@ -20,17 +20,15 @@ import type {
 } from '../simulation.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
 import { restoreWaypoints } from './commands.js';
+import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 
 export const netSnapshotApplyMethods = {
   applyNetSnapshot(this: Simulation, snap: NetSnapshot): boolean {
     if (!snap || typeof snap !== 'object') return false;
+    // NetSession refuses a mismatched host at hello, lobby state and match start, and disconnects
+    // on the first mismatched snapshot. This is a quiet backstop: refuse like any other invalid input.
     const expectedMapgen = this.map?.mapgenVersion ?? MAPGEN_VERSION;
-    if (snap.mapgenVersion !== expectedMapgen) {
-      const gotLabel = snap.mapgenVersion === undefined ? 'unversioned' : String(snap.mapgenVersion);
-      throw new Error(
-        `Cannot apply network snapshot: map generator version mismatch (${gotLabel}, expected ${expectedMapgen}).`
-      );
-    }
+    if (snap.mapgenVersion !== expectedMapgen) return false;
 
     if (Number.isFinite(snap.time)) this.time = snap.time;
     if (Number.isFinite(snap.tick)) this.tick = snap.tick;
@@ -245,6 +243,10 @@ export const netSnapshotApplyMethods = {
         const upgradeProgress = (row[25] as number) || 0;
         const rocketStage = (row[26] as string | undefined) || undefined;
         const rocketProgress = (row[27] as number | undefined) || 0;
+        const flightCount = (row[28] as number | undefined) || 0;
+        const catchCarriageY = row[29] as number | undefined;
+        const catchArmClose = row[30] as number | undefined;
+        const missionPhase = (row[31] as string | undefined) || '';
 
         seenBldIds.add(id);
         const existing = existingBld.get(id);
@@ -252,7 +254,10 @@ export const netSnapshotApplyMethods = {
           if (hp < existing.hp) {
             existing.hitFlash = 1.0;
             if (existing.team === lt && this._simInitialized) {
-              this.pushAlertPing('attack', existing.x, existing.z, 'BASE UNDER ATTACK', 'under_attack');
+              // Same yard rule as the host path in combatDamage.ts: ping and toast, no second voice line
+              this.pushAlertPing('attack', existing.x, existing.z, 'BASE UNDER ATTACK', 'under_attack', undefined, {
+                voiced: existing.type !== 'yard',
+              });
             }
           }
           if (existing.team !== team) {
@@ -291,6 +296,16 @@ export const netSnapshotApplyMethods = {
           existing.upgradeProgress = upgradeProgress;
           if (rocketStage) existing.rocketStage = rocketStage;
           existing.rocketProgress = rocketProgress;
+          if (row.length > 28 && existing.type === 'launchpad') {
+            existing.flightCount = flightCount;
+            if (typeof catchCarriageY === 'number' && Number.isFinite(catchCarriageY)) {
+              existing.catchCarriageY = catchCarriageY;
+            }
+            if (typeof catchArmClose === 'number' && Number.isFinite(catchArmClose)) {
+              existing.catchArmClose = catchArmClose;
+            }
+            existing.missionPhase = missionPhase as SimBuildingState['missionPhase'];
+          }
           if (droneReserve !== undefined) existing.droneReserve = droneReserve;
           if (droneMax !== undefined) existing.droneMax = droneMax;
           if (wasConstructing && buildProgress >= 1.0 && team === this.localTeam) {
@@ -357,6 +372,10 @@ export const netSnapshotApplyMethods = {
             upgradeProgress,
             rocketStage: rocketStage || (type === 'launchpad' ? 'empty' : undefined),
             rocketProgress,
+            flightCount: type === 'launchpad' ? flightCount : undefined,
+            catchCarriageY: type === 'launchpad' ? (catchCarriageY ?? 2.2) : undefined,
+            catchArmClose: type === 'launchpad' ? (catchArmClose ?? 0.25) : undefined,
+            missionPhase: type === 'launchpad' ? (missionPhase as SimBuildingState['missionPhase']) : undefined,
             allianceTeam: this._getAlliance(team),
             droneMax: droneMax ?? (def.droneMax || 0),
             droneReserve: droneReserve ?? (def.droneMax || 0),
@@ -695,17 +714,12 @@ export const netSnapshotApplyMethods = {
           dstSat.satCount = srcSat.satCount;
         }
         if (Array.isArray(srcSat.launchingRockets)) {
-          dstSat.launchingRockets = (srcSat.launchingRockets as Array<Record<string, unknown>>).map((r) => ({
-            id: Number(r.id || 0),
-            buildingId: Number(r.buildingId || 0),
-            team: Number(r.team || 0),
-            x: Number(r.x || 0),
-            baseY: Number(r.baseY || 0),
-            y: Number(r.y || 0),
-            z: Number(r.z || 0),
-            age: Number(r.age || 0),
-            duration: Number(r.duration || 3.6),
-          }));
+          dstSat.launchingRockets = (srcSat.launchingRockets as Array<Record<string, unknown>>).map((r) =>
+            restoreLaunchingRocket(
+              r,
+              this.buildings.find((b) => b && b.id === Number(r.buildingId || 0) && b.type === 'launchpad')
+            )
+          );
         }
         if (Array.isArray(srcSat.burnupSats)) {
           dstSat.burnupSats = (srcSat.burnupSats as Array<Record<string, unknown>>).map((b) => ({

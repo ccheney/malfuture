@@ -92,10 +92,11 @@ export const PROP_SPECS: Record<string, PropSpec> = {
 };
 
 /** Expansion prop meshes placed directly into map.props (kept separate from PROP_SPECS so PROP_SPECS keys match lib.props). */
-const EXPANSION_PROP_SPECS: Record<string, PropSpec> = {
-  crashed_hulk_bow: { hp: 460, radius: 2.2, footprint: 1, explosive: false },
-  crashed_hulk_mid: { hp: 460, radius: 2.2, footprint: 1, explosive: false },
-  crashed_hulk_stern: { hp: 460, radius: 2.2, footprint: 1, explosive: false },
+export const EXPANSION_PROP_SPECS: Record<string, PropSpec> = {
+  // Each hulk part is about 5 by 4.5 world units at the kit's 1.25 scale: a 3x3 tile footprint (#66).
+  crashed_hulk_bow: { hp: 460, radius: 2.2, footprint: 3, explosive: false },
+  crashed_hulk_mid: { hp: 460, radius: 2.2, footprint: 3, explosive: false },
+  crashed_hulk_stern: { hp: 460, radius: 2.2, footprint: 3, explosive: false },
 };
 
 export interface AttackerRef {
@@ -278,10 +279,12 @@ export const propsAndCratersMethods = {
       const blockedTiles: number[] = [];
       if (!isPassable) {
         if (spec.footprint >= 2) {
-          const tx0 = Math.floor(p.x / TILE_SIZE - 0.5);
-          const tz0 = Math.floor(p.z / TILE_SIZE - 0.5);
-          for (let dz = 0; dz < 2; dz++) {
-            for (let dx = 0; dx < 2; dx++) {
+          // An n x n footprint centred on the prop (n = 2 keeps the tile pair it always covered).
+          const n = Math.round(spec.footprint);
+          const tx0 = Math.floor(p.x / TILE_SIZE - n / 2 + 0.5);
+          const tz0 = Math.floor(p.z / TILE_SIZE - n / 2 + 0.5);
+          for (let dz = 0; dz < n; dz++) {
+            for (let dx = 0; dx < n; dx++) {
               const cx = tx0 + dx;
               const cz = tz0 + dz;
               if (isBlockedTileAllowed(cx, cz)) {
@@ -308,8 +311,12 @@ export const propsAndCratersMethods = {
         fallbackSlotCounts.set(slotKey, slot + 1);
         propId = deriveStablePropId(stage, tileIndex, slot);
       }
-      while (this._propById.has(propId)) {
-        propId++;
+      if (this._propById.has(propId)) {
+        // Ids are unique by construction (stage, anchor tile, slot). Renumbering here would hide a
+        // generator bug and point saved destroyedPropIds at the wrong prop, so fail loudly instead.
+        throw new Error(
+          `Duplicate prop id ${propId} (${p.type}, stage ${String(p.stage ?? 'sim_prop')}): map generator bug`
+        );
       }
       p.id = propId;
       p.propId = propId;

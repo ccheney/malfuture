@@ -34,8 +34,12 @@ function makeObjectiveRuleKit(cfg: {
   emitterColor?: string;
   sound?: string;
   footprint?: [number, number];
+  landmarkProp?: string;
 }): SceneKit {
   return {
+    ...(cfg.landmarkProp
+      ? { landmark: { propType: cfg.landmarkProp, dx: 0, dz: 0, surface: 'land' as const, blocksPath: true } }
+      : {}),
     id: cfg.id,
     name: cfg.name,
     zones: ALL_ZONES,
@@ -90,9 +94,9 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
       { propType: 'crosswalkSignalArch', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
       { propType: 'crosswalkSignalArch', dx: 0, dz: -3, surface: 'land', blocksPath: false, optional: true },
     ],
-    lightColor: '#3ef7ff',
+    lightColor: '#3efffd',
     emitterKind: 'hologram',
-    emitterColor: '#3ef7ff',
+    emitterColor: '#3efffd',
     sound: 'amb_radar_sweep',
   }),
   makeObjectiveRuleKit({
@@ -122,9 +126,9 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
       { propType: 'hologramProjectorPad', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
       { propType: 'crosswalkSignalArch', dx: 0, dz: -3, surface: 'land', blocksPath: false, optional: true },
     ],
-    lightColor: '#ffb84d',
+    lightColor: '#ffca4d',
     emitterKind: 'hologram',
-    emitterColor: '#ffb84d',
+    emitterColor: '#ffca4d',
     sound: 'amb_helipad_beacon',
   }),
   makeObjectiveRuleKit({
@@ -149,14 +153,15 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     rule: { host: 'techLandmark', type: 'substation' },
     tier: 'major',
     nucleusProp: 'droneChargingPad',
+    landmarkProp: 'substationYard',
     satellites: [
       { propType: 'cableSpool', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
       { propType: 'chevronPostRow', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
       { propType: 'droneChargingPad', dx: 0, dz: -3, surface: 'land', blocksPath: false, optional: true },
     ],
-    lightColor: '#44e0ff',
+    lightColor: '#44cdff',
     emitterKind: 'hologram',
-    emitterColor: '#44e0ff',
+    emitterColor: '#44cdff',
     sound: 'amb_substation_hum',
   }),
   makeObjectiveRuleKit({
@@ -170,9 +175,9 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
       { propType: 'droneChargingPad', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
       { propType: 'cableSpool', dx: 0, dz: -3, surface: 'land', blocksPath: false, optional: true },
     ],
-    lightColor: '#3ef7ff',
+    lightColor: '#3efffd',
     emitterKind: 'hologram',
-    emitterColor: '#3ef7ff',
+    emitterColor: '#3efffd',
     sound: 'amb_radar_sweep',
   }),
 
@@ -202,9 +207,9 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
       { propType: 'neonLanternArch', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
       { propType: 'hologramProjectorPad', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
     ],
-    lightColor: '#48e6ff',
+    lightColor: '#48ceff',
     emitterKind: 'hologram',
-    emitterColor: '#48e6ff',
+    emitterColor: '#48ceff',
     sound: 'amb_precinct_hum',
   }),
   makeObjectiveRuleKit({
@@ -242,9 +247,9 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
       },
       { propType: 'hologramProjectorPad', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
     ],
-    lightColor: '#ffaa33',
+    lightColor: '#ffc233',
     emitterKind: 'flare',
-    emitterColor: '#ffaa33',
+    emitterColor: '#ffc233',
   }),
   makeObjectiveRuleKit({
     id: 'rule_holo_arch',
@@ -256,9 +261,9 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
       { propType: 'hologramProjectorPad', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
       { propType: 'crosswalkSignalArch', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
     ],
-    lightColor: '#3ce8ff',
+    lightColor: '#3cfffc',
     emitterKind: 'hologram',
-    emitterColor: '#3ce8ff',
+    emitterColor: '#3cfffc',
   }),
 
   // Salvage Relay, Cache, Vault, Relic
@@ -272,9 +277,9 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
       { propType: 'supplyHelipad', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
       { propType: 'hologramProjectorPad', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
     ],
-    lightColor: '#ffb844',
+    lightColor: '#ffc844',
     emitterKind: 'flare',
-    emitterColor: '#ffb844',
+    emitterColor: '#ffc844',
     sound: 'amb_scrapyard_crane',
   }),
   makeObjectiveRuleKit({
@@ -348,9 +353,9 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
       { propType: 'neonLanternArch', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
       { propType: 'hologramProjectorPad', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
     ],
-    lightColor: '#48e6ff',
+    lightColor: '#48ceff',
     emitterKind: 'hologram',
-    emitterColor: '#48e6ff',
+    emitterColor: '#48ceff',
     sound: 'amb_monorail_hum',
   }),
   makeObjectiveRuleKit({
@@ -373,6 +378,7 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     rule: { host: 'hazardSource', hazard: 'cryo_leak' },
     tier: 'minor',
     nucleusProp: 'droneChargingPad',
+    landmarkProp: 'pumpHouse',
     satellites: [
       { propType: 'steamVentGrate', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
       { propType: 'chevronPostRow', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },

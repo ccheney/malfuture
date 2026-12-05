@@ -7,6 +7,7 @@ import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
 import { VERTEX_STRIDE_BYTES, bindVertexLayout } from '../gl.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
+import { LAUNCHPAD_STACK, parkedStackPose } from '../../game/launchpadStack.js';
 import {
   getUnitSecondaryMotion,
   getUnitVeterancyStyle,
@@ -487,6 +488,14 @@ export const entityPassMethods = {
         const open = clamp(numVal(entity.gateOpen, 0), 0, 1);
         sy = Math.max(0.06, 1.0 - open * 0.94);
         ty = -open * 0.56;
+      } else if (role === 'catchCarriage') {
+        ty = constructing ? 0 : clamp(numVal(entity.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY);
+      } else if (role === 'chopstickL') {
+        const close = constructing ? 0 : clamp(numVal(entity.catchArmClose, 0.25), 0, 1);
+        ry = -0.42 * (1 - close);
+      } else if (role === 'chopstickR') {
+        const close = constructing ? 0 : clamp(numVal(entity.catchArmClose, 0.25), 0, 1);
+        ry = 0.42 * (1 - close);
       }
     } else {
       const walkPhase = numVal(entity.walkPhase, 0);
@@ -576,11 +585,21 @@ export const entityPassMethods = {
         const pPivot = parentPart.pivot || [0, 0, 0];
         const buildProg = optNum(entity.buildProgress);
         const constructing = isBuilding && buildProg !== undefined && buildProg < 1.0;
-        const pYaw = constructing ? 0 : numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
+        const isCarriage = parentPart.role === 'catchCarriage';
+        const pTy = isCarriage
+          ? constructing
+            ? 0
+            : clamp(numVal(entity.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY)
+          : 0;
+        const pYaw = isCarriage
+          ? 0
+          : constructing
+            ? 0
+            : numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
         const tmpA = this._tmpMatA;
         const tmpB = this._tmpMatB;
         const tmpC = this._tmpMatC;
-        Mat4.fromTRS(tmpA, pPivot[0], pPivot[1], pPivot[2], 0, pYaw, 0, 1, 1, 1);
+        Mat4.fromTRS(tmpA, pPivot[0], pPivot[1] + pTy, pPivot[2], 0, pYaw, 0, 1, 1, 1);
         Mat4.fromTRS(tmpB, px + tx, py + ty, pz + tz, rx, ry, rz, sx, sy, sz);
         Mat4.multiply(tmpC, tmpA, tmpB);
         Mat4.multiply(out, parentMat, tmpC);
@@ -634,7 +653,18 @@ export const entityPassMethods = {
     }
     let cursor = holder._partMatCursor || 0;
 
-    Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
+    Mat4.fromTRS(
+      this._modelMat,
+      item.wx,
+      item.wy,
+      item.wz,
+      item.pitch || 0,
+      item.yaw,
+      item.roll || 0,
+      item.sx,
+      item.sy,
+      item.sz
+    );
     let sm: UnitSecondaryMotion | null = null;
     let stateLower: string | null = null;
     if (!item.isBuilding) {
@@ -705,7 +735,9 @@ export const entityPassMethods = {
       factionColors: FactionColorSet,
       emissiveBoost: number,
       buildProgress: number,
-      hitFlash: number
+      hitFlash: number,
+      pitch = 0,
+      roll = 0
     ): void => {
       let slot = itemPool[itemCount];
       if (!slot) {
@@ -719,6 +751,8 @@ export const entityPassMethods = {
           wy,
           wz,
           yaw,
+          pitch,
+          roll,
           sx,
           sy,
           sz,
@@ -741,6 +775,8 @@ export const entityPassMethods = {
         slot.wy = wy;
         slot.wz = wz;
         slot.yaw = yaw;
+        slot.pitch = pitch;
+        slot.roll = roll;
         slot.sx = sx;
         slot.sy = sy;
         slot.sz = sz;
@@ -828,50 +864,85 @@ export const entityPassMethods = {
         numVal(b.hitFlash, 0)
       );
 
-      // Parked / under-assembly Starlink carrier rocket atop completed Launchpad
-      const rocketModel = this.modelLibrary?.ambient?.orbital_rocket;
+      // Parked / under-assembly two-stage Super Heavy + Starship stack atop completed Launchpad
+      const boosterModel = this.modelLibrary?.ambient?.orbital_booster;
+      const starshipModel = this.modelLibrary?.ambient?.orbital_starship;
       const rocketStage = strVal(b.rocketStage, 'empty');
       if (
         bType === 'launchpad' &&
         buildProg >= 0.99 &&
-        rocketModel &&
-        Array.isArray(rocketModel.parts) &&
+        boosterModel &&
+        Array.isArray(boosterModel.parts) &&
         (rocketStage === 'building_rocket' ||
           rocketStage === 'rocket_ready' ||
           rocketStage === 'building_sat' ||
           rocketStage === 'ready_to_launch')
       ) {
-        const rocketScaleY =
-          rocketStage === 'building_rocket' ? clamp(0.25 + numVal(b.rocketProgress, 0) * 0.75, 0.25, 1.0) : 1.0;
-        pushItem(
-          b,
-          rocketModel as { parts: ModelPartLike[] },
-          false,
-          inCamera,
-          inShadow,
-          wx,
-          wy + 0.56 * bSy,
-          wz,
-          0,
-          1.0,
-          rocketScaleY,
-          1.0,
-          encodeObjectId(objCounter++),
-          this._getEntityTeamColors(sim, b),
+        const prog = clamp(numVal(b.rocketProgress, 0), 0, 1);
+        const isBuildingRocket = rocketStage === 'building_rocket';
+        const boosterProg = isBuildingRocket ? clamp(prog / 0.55, 0, 1) : 1.0;
+        const boosterScaleY = isBuildingRocket ? clamp(0.25 + boosterProg * 0.75, 0.25, 1.0) : 1.0;
+        const teamCols = this._getEntityTeamColors(sim, b);
+        const padGlow =
           rocketStage === 'ready_to_launch'
             ? 1.55 + 0.25 * Math.sin(time * 5.0)
             : rocketStage === 'building_sat'
               ? 1.25
-              : 0.95,
-          rocketStage === 'building_rocket' ? numVal(b.rocketProgress, 0) : 1.0,
+              : 0.95;
+        // Same frame as the sim's flight poses (world units above the pad, pad yaw, one stage scale),
+        // so the stack does not jump at liftoff or at the end of the restack.
+        const parked = parkedStackPose(wx, wy, wz);
+
+        pushItem(
+          b,
+          boosterModel as { parts: ModelPartLike[] },
+          false,
+          inCamera,
+          inShadow,
+          parked.booster.x,
+          parked.booster.y,
+          parked.booster.z,
+          parked.booster.yaw,
+          parked.booster.scale,
+          parked.booster.scale * boosterScaleY,
+          parked.booster.scale,
+          encodeObjectId(objCounter++),
+          teamCols,
+          padGlow,
+          boosterProg,
           0
         );
+
+        if (starshipModel && Array.isArray(starshipModel.parts) && (!isBuildingRocket || prog > 0.55)) {
+          const shipProg = isBuildingRocket ? clamp((prog - 0.55) / 0.45, 0, 1) : 1.0;
+          const shipScaleY = isBuildingRocket ? clamp(0.25 + shipProg * 0.75, 0.25, 1.0) : 1.0;
+          pushItem(
+            b,
+            starshipModel as { parts: ModelPartLike[] },
+            false,
+            inCamera,
+            inShadow,
+            parked.ship.x,
+            parked.ship.y,
+            parked.ship.z,
+            parked.ship.yaw,
+            parked.ship.scale,
+            parked.ship.scale * shipScaleY,
+            parked.ship.scale,
+            encodeObjectId(objCounter++),
+            teamCols,
+            padGlow,
+            shipProg,
+            0
+          );
+        }
       }
     }
 
-    // Ascending Orbital Rockets launched from Launchpads
-    const rocketModel = this.modelLibrary?.ambient?.orbital_rocket;
-    if (rocketModel && Array.isArray(rocketModel.parts)) {
+    // In-flight two-stage Starship missions (Super Heavy Booster + Starship Upper Stage)
+    const boosterModel = this.modelLibrary?.ambient?.orbital_booster;
+    const starshipModel = this.modelLibrary?.ambient?.orbital_starship;
+    if (boosterModel && Array.isArray(boosterModel.parts)) {
       const orbitalSats = sim?.orbitalSats || (sim?.orbitalSat ? [sim.orbitalSat] : []);
       for (let sIdx = 0; sIdx < orbitalSats.length; sIdx++) {
         const sat = orbitalSats[sIdx];
@@ -880,28 +951,69 @@ export const entityPassMethods = {
           const r = rockets[rIdx];
           if (!r) continue;
           const rTeam = numVal(r.team ?? sat?.team, 0);
-          const rtx = Math.floor(r.x / TILE_SIZE);
-          const rtz = Math.floor(r.z / TILE_SIZE);
-          if (!this._isFriendlyTeam(sim, rTeam) && !this._isBuildingExplored(sim, rtx - 1, rtz - 1, 2, 2)) continue;
-          pushItem(
-            { id: r.id ?? 900000 + rIdx, team: rTeam, yaw: 0 },
-            rocketModel as { parts: ModelPartLike[] },
-            false,
-            true,
-            r.y < 24,
-            r.x,
-            r.y,
-            r.z,
-            numVal(r.age, 0) * 0.45,
-            1.08,
-            1.08,
-            1.08,
-            encodeObjectId(objCounter++),
-            this._getEntityTeamColors(sim, { team: rTeam }),
-            1.9,
-            1.0,
-            0
-          );
+          const teamCols = this._getEntityTeamColors(sim, { team: rTeam });
+          const bStage = r.booster;
+          const sStage = r.ship;
+          if (bStage && bStage.visible !== false && !bStage.crashed) {
+            const btx = Math.floor(bStage.x / TILE_SIZE);
+            const btz = Math.floor(bStage.z / TILE_SIZE);
+            if (this._isFriendlyTeam(sim, rTeam) || this._isBuildingExplored(sim, btx - 1, btz - 1, 2, 2)) {
+              pushItem(
+                { id: (r.id ?? 900000 + rIdx) * 2, team: rTeam, yaw: bStage.yaw },
+                boosterModel as { parts: ModelPartLike[] },
+                false,
+                true,
+                bStage.y < 24,
+                bStage.x,
+                bStage.y,
+                bStage.z,
+                bStage.yaw,
+                LAUNCHPAD_STACK.stageScale,
+                LAUNCHPAD_STACK.stageScale,
+                LAUNCHPAD_STACK.stageScale,
+                encodeObjectId(objCounter++),
+                teamCols,
+                bStage.throttle > 0.1 ? 1.85 : 1.1,
+                1.0,
+                0,
+                bStage.pitch,
+                bStage.roll
+              );
+            }
+          }
+          if (
+            sStage &&
+            sStage.visible !== false &&
+            !sStage.crashed &&
+            starshipModel &&
+            Array.isArray(starshipModel.parts)
+          ) {
+            const stx = Math.floor(sStage.x / TILE_SIZE);
+            const stz = Math.floor(sStage.z / TILE_SIZE);
+            if (this._isFriendlyTeam(sim, rTeam) || this._isBuildingExplored(sim, stx - 1, stz - 1, 2, 2)) {
+              pushItem(
+                { id: (r.id ?? 900000 + rIdx) * 2 + 1, team: rTeam, yaw: sStage.yaw },
+                starshipModel as { parts: ModelPartLike[] },
+                false,
+                true,
+                sStage.y < 24,
+                sStage.x,
+                sStage.y,
+                sStage.z,
+                sStage.yaw,
+                LAUNCHPAD_STACK.stageScale,
+                LAUNCHPAD_STACK.stageScale,
+                LAUNCHPAD_STACK.stageScale,
+                encodeObjectId(objCounter++),
+                teamCols,
+                sStage.flameKind === 'reentry_plasma' ? 2.15 : sStage.throttle > 0.1 ? 1.85 : 1.15,
+                1.0,
+                0,
+                sStage.pitch,
+                sStage.roll
+              );
+            }
+          }
         }
       }
     }
@@ -1609,9 +1721,6 @@ export const entityPassMethods = {
 
     this.expansionRenderer?.renderGBuffer?.(sim, { sim, camera, time, uiState, stats: this._stats });
     this.wave2Renderer?.drawGBuffer?.({ viewProj: camera.viewProj, view: camera.view, camera, time }, sim, time);
-
-    // Pre-bloom MRT emissive billboard sprites & hero smoke-column ribbons (before bloom & RTGI)
-    this._drawEmissiveSpritesAndSmokePass?.(sim, camera, time);
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

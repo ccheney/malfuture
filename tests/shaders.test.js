@@ -266,7 +266,7 @@ test('Baked light map (#82): 384x384 RGBA8 fog-aware baking and visible-only des
     },
     urbanDistricts: [{ kind: 'commercial', cx: 30, cz: 30, radius: 6 }],
     ambientEmitters: [{ x: 101, z: 101, kind: 'flare', intensity: 1.0, color: '#ff6622' }],
-    sceneSites: [{ id: 's1', kitId: 'refinery_flare_stack', state: 'intact', tx: 70, tz: 70, x: 141, z: 141, yaw: 0 }],
+    sceneSites: [{ id: 's1', kitId: 'refinery_flare_works', state: 'intact', tx: 70, tz: 70, x: 141, z: 141, yaw: 0 }],
     geoVents: [{ id: 'gv1', tx: 90, tz: 90, x: 181, z: 181 }],
     props: [{ type: 'streetLamp', x: 241, y: 0, z: 241, tx: 120, tz: 120, colorStyle: 0, state: 'intact' }],
   };
@@ -296,9 +296,22 @@ test('Baked light map (#82): 384x384 RGBA8 fog-aware baking and visible-only des
   assert.deepEqual(sampleRgb(181, 181), [0, 0, 0], 'Unexplored hazard light must stay hidden');
   assert.deepEqual(sampleRgb(241, 241), [0, 0, 0], 'Unexplored prop lamp must stay hidden');
 
+  // Explore the scene site: its kit light joins the light map
+  const siteSum = () => {
+    let sum = 0;
+    for (let wz = 125; wz <= 157; wz += 2) for (let wx = 125; wx <= 157; wx += 2) sum += sampleRgb(wx, wz)[0];
+    return sum;
+  };
+  assert.equal(siteSum(), 0, 'Nothing around the unexplored site is lit');
+  for (let tz = 62; tz <= 78; tz++) for (let tx = 62; tx <= 78; tx++) fogGrid[tz * mapSize + tx] = 1;
+  sim.fog.version = 2;
+  syncGroundLightFogAndDestruction(state, sim, false, map.props);
+  assert.ok(siteSum() > 200, 'The refinery_flare_works kit light joins once its tiles are explored');
+
   // Explore the prop lamp & hazard tiles (fog = 1)
   fogGrid[90 * mapSize + 90] = 1;
   fogGrid[120 * mapSize + 120] = 1;
+  sim.fog.version = 3;
   const revealRes = syncGroundLightFogAndDestruction(state, sim, false, map.props);
   assert.equal(revealRes.updated, true);
   assert.equal(revealRes.revealedCount, 2);
@@ -308,13 +321,15 @@ test('Baked light map (#82): 384x384 RGBA8 fog-aware baking and visible-only des
   assert.ok(pr > 20 && pg > 10, 'Explored streetLamp should join baked light map');
 
   // Destroy the lamp while its tile is only explored (fog = 1, NOT visible): texels must NOT change yet
+  const litLamp = sampleRgb(241, 241);
   map.props[0].state = 'destroyed';
   const hiddenDestroyRes = syncGroundLightFogAndDestruction(state, sim, false, map.props);
   assert.equal(hiddenDestroyRes.extinguishedCount, 0);
-  assert.deepEqual(sampleRgb(241, 241), [pr, pg, sampleRgb(241, 241)[2]]);
+  assert.deepEqual(sampleRgb(241, 241), litLamp, 'A lamp destroyed in fog stays lit until seen');
 
   // Once the tile becomes visible (fog = 2), the destroyed lamp's texels extinguish cleanly
   fogGrid[120 * mapSize + 120] = 2;
+  sim.fog.version = 4;
   const visibleDestroyRes = syncGroundLightFogAndDestruction(state, sim, false, map.props);
   assert.equal(visibleDestroyRes.updated, true);
   assert.equal(visibleDestroyRes.extinguishedCount, 1);
@@ -356,7 +371,18 @@ test('Ground decal layer (#83): < 2 MB combined memory, markings, hazard hues, s
       ],
     },
     sceneSites: [
-      { id: 'heli', kitId: 'logistics_helipad_depot', state: 'intact', tx: 40, tz: 40, x: 81, z: 81, yaw: 0 },
+      {
+        id: 'heli',
+        kitId: 'logistics_helipad_depot',
+        state: 'intact',
+        tx: 40,
+        tz: 40,
+        x: 81,
+        z: 81,
+        yaw: 0,
+        padRadius: 2,
+        wetApron: true, // set by the composer; the decal layer follows it
+      },
       { id: 'motor', kitId: 'roadside_motor_pool', state: 'intact', tx: 60, tz: 40, x: 121, z: 81, yaw: 0.4 },
       { id: 'crash', kitId: 'crashed_ship', state: 'ruined', tx: 80, tz: 40, x: 161, z: 81, yaw: 0 },
     ],
@@ -421,11 +447,12 @@ test('Ground decal layer (#83): < 2 MB combined memory, markings, hazard hues, s
   assert.equal(acidOuter.stainOverlay, DECAL_STAIN_OVERLAY.ACID);
 });
 
-test('Theme haze and sky look (#88): distinct haze RGB per theme at identical time of day + height/zoom fade', () => {
+test('Theme haze and sky look (#88): distinct haze RGB per theme at identical time of day + height/zoom fade', async () => {
   const wasteMap = { mapTheme: ARCHETYPE_THEMES.wasteland };
   const cityMap = { mapTheme: ARCHETYPE_THEMES.megacity };
   const marshMap = { mapTheme: ARCHETYPE_THEMES.acid_marsh };
-  const blackoutMap = { mapTheme: PRESET_MAP_THEMES.blackout ?? { sky: { haze: '#0e172e' } } };
+  assert.ok(PRESET_MAP_THEMES.blackout_megaplex, 'blackout_megaplex has a preset theme');
+  const blackoutMap = { mapTheme: PRESET_MAP_THEMES.blackout_megaplex };
 
   const simDay = { dayNight: { enabled: true, timeOfDay: 0.28 } };
   const simNight = { dayNight: { enabled: true, timeOfDay: 0.85 } };
@@ -459,14 +486,77 @@ test('Theme haze and sky look (#88): distinct haze RGB per theme at identical ti
   const urbanFallback = resolveBaseThemeHazeRgb({ biomes: urbanBiomes });
   assert.ok(dist(marshFallback, urbanFallback) > 0.08, 'Biome fallback haze must distinguish marsh vs urban');
 
-  // Shaders wire height/zoom/night fade and composite uHazeColor
-  assert.ok(shaderExports.TERRAIN_CEL_FS.includes('zoomFade'), 'terrainCel.frag must fade haze by camera zoom height');
-  assert.ok(shaderExports.TERRAIN_CEL_FS.includes('heightFade'), 'terrainCel.frag must fade haze by world height');
-  assert.ok(shaderExports.COMPOSITE_FS.includes('uHazeColor'), 'composite.frag must declare uHazeColor');
-  assert.ok(shaderExports.COMPOSITE_FS.includes('uCameraHeight'), 'composite.frag must declare uCameraHeight');
+  // The composite pass feeds the theme haze and the camera height to the uniforms composite.frag declares
+  const hazeColor = new Float32Array(outCityNight);
+  const composite = await runPassAgainstShader('_drawCompositePass', shaderExports.COMPOSITE_FS, { hazeColor }, [
+    { eye: [0, 63.5, 0] },
+  ]);
+  assert.deepEqual([...composite.uniforms.get('uHazeColor')[0]], [...hazeColor]);
+  assert.deepEqual(composite.uniforms.get('uCameraHeight'), [63.5]);
+  assert.deepEqual(composite.unboundSamplers, [], 'every composite.frag sampler gets a texture unit');
 });
 
-test('Height-field RTGI (#113): 384x384 RG8 height encoding, dynamic building sync, < 2 MB budget & shader invariants', () => {
+/**
+ * Run a post-process pass with a recording WebGL stand-in whose program exposes exactly the uniforms
+ * the shader source declares. Returns the values set per uniform and the texture bound per sampler.
+ */
+async function runPassAgainstShader(method, fragSource, extras, args) {
+  const { postProcessMethods } = await import('../src/engine/render/postProcess.js');
+  const names = [...fragSource.matchAll(/uniform\s+\w+\s+(\w+)\s*;/g)].map((m) => m[1]);
+  const samplers = [...fragSource.matchAll(/uniform\s+sampler2D\s+(\w+)\s*;/g)].map((m) => m[1]);
+  const uniformsObj = Object.fromEntries(names.map((n) => [n, n]));
+  const prog = { _uniforms: uniformsObj };
+  const uniforms = new Map();
+  const unitTexture = new Map();
+  let activeUnit = 0;
+  const gl = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (typeof prop !== 'string') return undefined;
+        if (/^TEXTURE(\d+)$/.test(prop)) return Number(prop.slice(7));
+        if (/^[A-Z0-9_]+$/.test(prop)) return prop;
+        return (...a) => {
+          if (prop === 'activeTexture') activeUnit = a[0];
+          if (prop === 'bindTexture') unitTexture.set(activeUnit, a[1]);
+          if (prop.startsWith('uniform') && typeof a[0] === 'string') {
+            uniforms.set(a[0], prop.startsWith('uniformMatrix') ? a.slice(2) : a.slice(1));
+          }
+        };
+      },
+    }
+  );
+  const ctx = {
+    gl,
+    programs: { composite: prog, rtGi: prog, rtBlur: { _uniforms: {} } },
+    gbuffer: { rt0: 'rt0', rt1: 'rt1', rt2: 'rt2' },
+    bloom: { texB: 'bloomB' },
+    rtgi: { texA: 'rtA', texB: 'rtB', fboA: 'fboA', fboB: 'fboB', width: 320, height: 180 },
+    quad: { vao: 'quad' },
+    width: 640,
+    height: 360,
+    inkColor: new Float32Array([0, 0, 0]),
+    hazeColor: new Float32Array([0, 0, 0]),
+    graphics: { bloom: true, outlines: true, rayTracing: true },
+    perfRelief: {},
+    _envUniforms: { night: 1, wetness: 0, snow: 0, lightning: 0 },
+    _stats: { drawCalls: 0, triangles: 0 },
+    _cursorLight: null,
+    sampleTerrainHeight: () => 0,
+    mapWorldSize: 384,
+    ...extras,
+  };
+  postProcessMethods[method].call(ctx, ...args);
+  const samplerUnits = samplers.map((n) => uniforms.get(n)?.[0]);
+  return {
+    uniforms,
+    samplerTexture: Object.fromEntries(samplers.map((n, i) => [n, unitTexture.get(samplerUnits[i])])),
+    samplerUnits,
+    unboundSamplers: samplers.filter((n) => !uniforms.has(n)),
+  };
+}
+
+test('Height-field RTGI (#113): 384x384 RG8 height encoding, dynamic building sync, < 2 MB budget & shader invariants', async () => {
   const state = createGroundLayersState();
   assert.equal(state.heightFieldPixels.byteLength, 384 * 384 * 2);
   const totalBytes = getGroundLayerGpuMemoryBytes(state);
@@ -526,12 +616,20 @@ test('Height-field RTGI (#113): 384x384 RG8 height encoding, dynamic building sy
     Math.round(((0 - HEIGHT_FIELD_MIN_Y) / (HEIGHT_FIELD_MAX_Y - HEIGHT_FIELD_MIN_Y)) * 255)
   );
 
-  // Verify rtGi.frag texture budget (<= 16), height-field ray march, off-screen baked light & rtBlur denoiser
-  const { RT_GI_FS, RT_BLUR_FS } = shaderExports;
-  const rtSamplers = RT_GI_FS.match(/uniform\s+sampler2D\s+/g) || [];
-  assert.ok(rtSamplers.length <= 16, `Expected <= 16 samplers in rtGi.frag, found ${rtSamplers.length}`);
-  assert.ok(RT_GI_FS.includes('uHeightFieldTex'), 'rtGi.frag must sample uHeightFieldTex');
-  assert.ok(RT_GI_FS.includes('uBakedLightTex'), 'rtGi.frag must sample uBakedLightTex for off-screen lights');
-  assert.ok(RT_GI_FS.includes('maxSlope'), 'rtGi.frag must track horizon occlusion slope across buildings');
-  assert.ok(RT_BLUR_FS.includes('uNormalDepthIdTex'), 'rtBlur.frag bilateral denoiser must stay intact');
+  // The traced pass binds the height field and the baked light map to the samplers rtGi.frag declares,
+  // each on its own unit, within the 16-unit budget, and turns the trace on.
+  const bakedLightTex = { name: 'bakedLight' };
+  const heightFieldTex = { name: 'heightField' };
+  const rt = await runPassAgainstShader(
+    '_drawRayTracePass',
+    shaderExports.RT_GI_FS,
+    { bakedLightTex, heightFieldTex },
+    [1, { invViewProj: new Float32Array(16), eye: [0, 60, 0] }]
+  );
+  assert.deepEqual(rt.unboundSamplers, [], 'every rtGi.frag sampler gets a texture unit');
+  assert.equal(new Set(rt.samplerUnits).size, rt.samplerUnits.length, 'samplers use distinct units');
+  assert.ok(rt.samplerUnits.every((unit) => unit >= 0 && unit < 16));
+  assert.equal(rt.samplerTexture.uHeightFieldTex, heightFieldTex);
+  assert.equal(rt.samplerTexture.uBakedLightTex, bakedLightTex);
+  assert.deepEqual(rt.uniforms.get('uHasHeightField'), [1]);
 });

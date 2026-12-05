@@ -19,7 +19,8 @@ import type { Wave7CityPropStat } from '../cityPropsWave7.js';
 import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from '../models.js';
 import { PALETTE } from '../palette.js';
 
-export const SETTLEMENT_PASSABLE_PROP_TYPES: readonly string[] = ['shrineGate'];
+// Small pieces (a pole, a brazier) are walked past, not around (#75): they block no tile.
+export const SETTLEMENT_PASSABLE_PROP_TYPES: readonly string[] = ['shrineGate', 'stringLightPole', 'frontierBrazier'];
 
 export const SETTLEMENT_NON_SHADOW_PROP_TYPES: readonly string[] = ['stringLightPole', 'frontierBrazier'];
 
@@ -66,6 +67,7 @@ export const SETTLEMENT_PROP_STATS: Record<string, Wave7CityPropStat> = {
     radius: 0.75,
     footprint: 1,
     explosive: false,
+    passable: true,
     kind: 'civic',
     nonBuilding: true,
   },
@@ -90,6 +92,7 @@ export const SETTLEMENT_PROP_STATS: Record<string, Wave7CityPropStat> = {
     radius: 0.65,
     footprint: 1,
     explosive: false,
+    passable: true,
     kind: 'civic',
     nonBuilding: true,
   },
@@ -111,7 +114,7 @@ export const SETTLEMENT_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
   stringLightPole: { r: 0.96, g: 0.77, b: 0.22, rad: 10.5, y: 2.3, intensity: 0.78 },
   frontierGreenhouseTunnel: { r: 0.66, g: 1.0, b: 0.35, rad: 10.5, y: 1.3, intensity: 0.82 },
   frontierBrazier: { r: 1.0, g: 0.45, b: 0.17, rad: 8.5, y: 1.0, intensity: 0.85 },
-  shrineGate: { r: 0.17, g: 0.96, b: 1.0, rad: 10.5, y: 2.3, intensity: 0.8 },
+  shrineGate: { r: 0.17, g: 0.72, b: 1.0, rad: 10.5, y: 2.3, intensity: 0.8 },
 };
 
 export function buildSettlementProps({ MeshBuilder, M, makePart, makeModel }: ModelFactoryHelpers): ModelMap<CpuMesh> {

@@ -5,19 +5,42 @@
 
 import { WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
 import { WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
-import type { MapDataFields, MapGenerationMetrics } from './constants.js';
-import { buildWalkableOutskirtsMask } from './landUse.js';
-import { buildLinkLaneClearanceMask } from './networkDressing.js';
-import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
 import {
+  KERB_PASSABLE_ACCENTS,
+  SKYLINE_SIGN_PROP_TYPES,
+  isTileInStartViewport,
+  type MapDataFields,
+  type MapGenerationMetrics,
+} from './constants.js';
+import { buildTerrainStepMask, octileCostField, RAW_COST_INF } from './fields.js';
+import { buildWalkableOutskirtsMask } from './landUse.js';
+import { NON_BLOCKING_AMBIENT_PROPS, blockingFootprintTiles, buildLinkLaneClearanceMask } from './propPlacement.js';
+import { HAZARD_SITE_REACH, SCENE_BASE_KEEPOUT_RADIUS } from './sceneComposer.js';
+import { getSceneKitById } from './sceneKits/index.js';
+import { smallestPairGap } from './contestedAnchors.js';
+import { tunnelCrossSectionTiles } from './crossings.js';
+import {
+  BASE_ROAD_REACH,
+  CROSSING_END_REACH,
+  DISTRICT_ROAD_MARGIN,
+  PIPE_APPROACH_OFFSET,
+  PIPE_APPROACH_REACH,
+  PIPE_BRIDGE_SITE_REACH,
+  PYLON_PATH_REACH,
   ROAD_LINK_CLASSES,
   countPavedConnectedBases,
   distanceToPath,
+  districtRadiusLookup,
+  linkEndWithinPlaceReach,
+  linkPathKey,
+  polylineCumulative,
+  projectOntoPolyline,
   findHighwayJunctions,
   findPipelineCrossings,
   getPlaceById,
   hasAlternateRoadRoute,
   isBridgePropOnValidGraphSite,
+  crossingBelongsToBridge,
   type Link,
   type Place,
   type WorldGraph,
@@ -62,34 +85,18 @@ const NATURE_AND_AMBIENT_PROPS = new Set([
   'ashMothSwarm',
 ]);
 
-const NON_BLOCKING_AMBIENT_PROPS = new Set([
-  'treeCluster',
-  'bushMoss',
-  'sporeFern',
-  'rockCrag',
-  'acidIslet',
-  'skyDrone',
-  'reedBed',
-  'dryGrassTuft',
-  'thornScrub',
-  'marshFungus',
-  'scavengerDroneFlock',
-  'dustDevilVortex',
-  'ashMothSwarm',
-]);
-
-const OCTO_WEIGHTED: ReadonlyArray<readonly [number, number, number]> = [
-  [1, 0, 5],
-  [-1, 0, 5],
-  [0, 1, 5],
-  [0, -1, 5],
-  [1, 1, 7],
-  [-1, 1, 7],
-  [1, -1, 7],
-  [-1, -1, 7],
-];
-
-const WALK_INF = 0x3fffffff;
+/** Unreached walk cost (`RAW_COST_INF` of `octileCostField`). */
+const WALK_INF = RAW_COST_INF;
+// The reach constants live in worldGraph.ts so the router, the utility planner and this audit share one definition.
+export {
+  BASE_ROAD_REACH,
+  DISTRICT_ROAD_MARGIN,
+  CROSSING_END_REACH,
+  PIPE_BRIDGE_SITE_REACH,
+  PIPE_APPROACH_OFFSET,
+  PIPE_APPROACH_REACH,
+  PYLON_PATH_REACH,
+} from './worldGraph.js';
 
 const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
@@ -159,6 +166,13 @@ export interface AnchorFairnessReport {
   maxFortifiedRuinContestedDiffRatio: number;
   maxRelayContestedDiffRatio: number;
   maxContestedSetDiffRatio: number;
+  /**
+   * Smallest distance in tiles between two members of the contested set (relays, fortified ruins,
+   * unique landmarks), Infinity with fewer than two (#64). Must be at least `contestedAnchorFloor`.
+   */
+  contestedSetMinPairGap: number;
+  /** Spacing floor the generator recorded for the contested set (12 down to 8; 0 when not recorded). */
+  contestedAnchorFloor: number;
   minAnchorSpawnDistance: number;
   anchorsWithin18TilesCount: number;
   maxTechLandmarkContestedDiffRatio: number;
@@ -170,70 +184,308 @@ export interface AnchorFairnessReport {
   anchors: AnchorFairnessEntry[];
 }
 
+/**
+ * Invariant report for one generated map. Distances are in tiles unless a field says otherwise.
+ * "Asphalt" means `BIOME.ASPHALT`; an asphalt component is a set of asphalt tiles joined by
+ * 8-neighbour adjacency (diagonals count). "Place" means a base (spawn) or an urban district.
+ */
 export interface MapAuditReport {
+  /** `mapData.id`. */
   mapId: string;
+  /** `mapData.seed`, the seed the map was generated from. */
   seed: number;
+  /** True for `generateProceduralMap` output. */
   isProcedural: boolean;
+  /** Grid edge length in tiles. */
   size: number;
+  /** Number of bases (`mapData.spawns`). */
   spawnCount: number;
+  /** Number of urban districts (`mapData.urbanDistricts`). */
   districtCount: number;
+  /**
+   * Bases reachable on foot from base 0: 4-neighbour flood fill over tiles with `walkGrid === 1`
+   * that are not cliff, water or seep, stepping only where the height change is <= 1.45 or either
+   * tile is a ramp. Base 0 itself counts.
+   */
   walkableConnectedSpawns: number;
+  /** Districts with at least one tile reached by that flood fill within 6 tiles (square) of the centre. */
   walkableConnectedDistricts: number;
+  /**
+   * Bases reachable from base 0 through `worldGraph` links of a paved class (highway or arterial),
+   * walking the link graph from place to place. Base 0 itself counts.
+   */
   worldGraphPavedConnectedSpawns: number;
+  /** `worldGraphPavedConnectedSpawns === spawnCount`. */
   allSpawnsConnectedByPavedLinks: boolean;
+  /** Bases in the main road network. See `computeRoadJoins` for the exact rule. */
   roadJoinedBases: number;
+  /** Districts in the main road network. See `computeRoadJoins` for the exact rule. */
   roadJoinedDistricts: number;
+  /**
+   * True when every base and every district is in the main road network: an asphalt component
+   * reaches each place (bases: within `BASE_ROAD_REACH` tiles, square; districts: within
+   * `radius + DISTRICT_ROAD_MARGIN`), and the places link up through components, through places
+   * where roads meet, and through bridges and tunnels.
+   */
   allBasesAndDistrictsJoinedByRoad: boolean;
+  /** Number of real bridges (`mapData.bridges`). */
   realBridgesCount: number;
+  /**
+   * Bridge ends whose side reaches no place: with bridge deck tiles removed, no asphalt component
+   * within `CROSSING_END_REACH` tiles of that end reaches a base or district (same reach as above).
+   * Counted per end, so a bridge contributes 0, 1 or 2. This is the Phase 0 rule, kept unchanged
+   * and reported; Phase 1 enforces `bridgeSidesReachingNoPlaceViaCrossings`.
+   */
   bridgeSidesReachingNoPlace: number;
+  /**
+   * Bridge ends whose side reaches no place when the side may continue across other bridges: the
+   * end's components (within `CROSSING_END_REACH`) reach a base, a district, an edge portal or a
+   * `worldGraph` portal or scene place (within 8 tiles), directly or through the far end of any
+   * other bridge. The bridge being tested is never used. This accepts multi-span causeways whose
+   * middle islands hold no place (`shattered_causeway`). Counted per end; enforced at 0 (#40, #46).
+   */
+  bridgeSidesReachingNoPlaceViaCrossings: number;
+  /** Bridges whose `length` or end-to-end span is under 8 tiles. */
   bridgesShorterThan8Tiles: number;
+  /** Number of tunnels (`mapData.tunnels`). */
   tunnelsCount: number;
+  /**
+   * Bridge-shaped props (`highwayCloverleaf`, `ruinedOverpass`, `pipeBridge`) that stand on no valid
+   * `worldGraph` site (see `isBridgePropOnValidGraphSite`). Phase 0 placed none at all; Phase 1
+   * places them only on graph sites (#44), so a prop counts as standalone when it is off its site.
+   * Enforced at 0 (#28, #44).
+   */
   standaloneBridgePropsCount: number;
+  /** Same count as `standaloneBridgePropsCount`, under the name the #44 acceptance table uses. */
   bridgePropsNotOnLink: number;
+  /** All bridge-shaped props on the map, split by prop type. */
   bridgePropsByType: {
     highwayCloverleaf: number;
     ruinedOverpass: number;
     pipeBridge: number;
   };
+  /** Bridge-shaped props with a water or seep tile within 4 tiles (square). */
   bridgePropsNearWaterCount: number;
+  /** `worldGraph` links in the `severed` state. At most one per map (#44). */
   severedLinksCount: number;
+  /** Severed links whose two places are not joined by another route of paved links. Enforced at 0. */
   severedLinksWithoutAlternateRoute: number;
+  /**
+   * Bridges, causeways, viaducts, chokes and tunnels whose tiles, blocked on the walk grid, leave two
+   * spawns unconnected (#64). Enforced at 0 on the presets; reported on the procedural sweep.
+   */
   cutCrossingsDisconnectingSpawnsCount: number;
+  /** The ids counted in `cutCrossingsDisconnectingSpawnsCount`. */
+  cutCrossingsDisconnectingSpawns: string[];
+  /** Bridges, causeways, viaducts and tunnels that no link crossing names (#59). Enforced at 0. */
+  crossingsNamedByNoLink: number;
+  /**
+   * How many of each map object master already places (#64): Phase 2b moves relays, unique landmarks
+   * and the objects spaced around them, but places as many of each. Held equal to the baseline.
+   */
+  objectCounts: Record<string, number>;
+  /** `worldGraph` links of class `power`. */
   powerLinksCount: number;
+  /** `worldGraph` links of class `pipeline`. */
   pipelineLinksCount: number;
+  /** Power or pipeline links whose `from` or `to` names no place in the graph. Enforced at 0 (#45). */
   utilityLinksMissingPlaceCount: number;
+  /** `utilityPowerPylon` props more than 5.5 tiles from every power link path. Enforced at 0 (#45). */
   powerPylonsNotOnLink: number;
+  /**
+   * Links whose first path point is not within reach of `from`, or whose last path point is not
+   * within reach of `to`. Reach: a base `BASE_ROAD_REACH` (square), a district
+   * `radius + DISTRICT_ROAD_MARGIN`, any other place `CROSSING_END_REACH` (see `isWithinPlaceReach`).
+   * Enforced at 0 (#38, #41).
+   */
+  linkEndsOutsidePlaceReach: number;
+  /** Links whose path (in either direction) equals another link's path; every member counts. Enforced at 0. */
+  linksSharingPath: number;
+  /** Links with `from === to`. Enforced at 0. */
+  selfLinks: number;
+  /**
+   * Pipeline crossings (`findPipelineCrossings`: a pipeline over a road or water) with no `pipeBridge`
+   * within `PIPE_BRIDGE_SITE_REACH` tiles. Enforced at 0 (#44, #45).
+   */
+  pipelineCrossingsWithoutBridge: number;
+  /**
+   * `pipeBridge` props without a pipe piece (`pipelineSegmentRun` or `pipelineJunctionValve`) on both
+   * approaches: along the nearest pipeline link, a pipe piece within `PIPE_APPROACH_OFFSET` tiles of
+   * the path and within `PIPE_APPROACH_REACH` tiles of path length before the bridge, and another
+   * after it. Enforced at 0 (#45).
+   */
+  pipeBridgesWithoutPipeOnBothApproaches: number;
+  /** Power links with fewer than two `utilityPowerPylon` props within 4 tiles of the path. Enforced at 0 (#45). */
+  powerLinksWithFewerThanTwoPylons: number;
+  /** `initialCrystals` tiles whose biome is asphalt. Enforced at 0. */
+  crystalTilesOnAsphalt: number;
+  /** Bridges and viaducts (`mapData.bridges`, `mapData.viaducts`) that no `worldGraph` crossing names. Enforced at 0 (#41). */
+  bridgesNamedByNoCrossing: number;
+  /**
+   * `worldGraph` crossings whose `bridgeId` names no bridge or viaduct, or a span the crossing does not
+   * belong to (`crossingBelongsToBridge`: both ends within `BRIDGE_END_MATCH` tiles of the span's ends,
+   * or both ends on its deck). Enforced at 0 (#41).
+   */
+  crossingsNamingForeignBridge: number;
+  /** Bridge, causeway and viaduct crossings with no `bridgeId`. Enforced at 0 (#41). */
+  bridgeCrossingsNamingNoBridge: number;
+  /** All props on the map. */
   totalPropsCount: number;
+  /**
+   * Built props in the outskirts: not nature or ambient (trees, moss, ferns, rocks, islets, sky
+   * drones, pine groves) and not within `radius + 2` of any district centre.
+   */
   outskirtsStructuresTotal: number;
+  /** Outskirts structures that belong to a scene: their id is in some scene site's `propIds`. */
   outskirtsStructuresInScene: number;
+  /** Outskirts structures placed by a link stage (`LINK_DRESSED_STAGES`) and in no scene. */
   outskirtsStructuresOnLink: number;
+  /** `outskirtsStructuresTotal - outskirtsStructuresInScene`. */
   outskirtsStructuresOutsideScene: number;
   outskirtsTilesTotal: number;
   outskirtsTilesEmpty: number;
   emptyOutskirtsRatio: number;
+  /**
+   * Frontier outpost props (solar concentrator, radar dish array, water tank gantry, crate cluster)
+   * outside districts that stand alone. A prop is clustered when another outpost prop is within 6
+   * tiles and a pad prop (helipad, hologram pad, steam grate) is within 6 tiles or a concrete tile is
+   * within 4 (square); or when it is within 6.5 tiles of a vignette with another built prop within 6.
+   * Enforced at 0 (#29).
+   */
   standaloneFrontierOutpostPropsCount: number;
+  /** All frontier outpost props, inside or outside districts. */
   frontierOutpostPropsTotal: number;
+  /** Frontier outpost props not within `radius + 2` of a district centre. */
   frontierOutpostPropsOutsideDistricts: number;
+  /** Number of vignette scenes (`mapData.vignettes`). */
   scenesCount: number;
+  /** Scene sites of scenic kits (no `rule`). The #55 table wants 40 to 60. */
   scenicScenesCount: number;
+  /** Scene sites of objective kits (with a `rule`). */
   ruleScenesCount: number;
-  kitsAvailableCount: number;
+  /** Distinct scenic kits used on this map, the small start-view kit left out. The #55 table wants 10 to 14. */
+  scenicKitsCount: number;
+  /** Scenic kits with `maxCount` 1 that placed more than one site (#55 review). Must be 0. */
+  capOneKitsOverCap: number;
+  /** Distinct objective kits used on this map. */
+  objectiveKitsCount: number;
+  /** Objective sites (with a `rule`) that framed no props at all. Held at the preset baseline. */
+  objectiveSitesWithoutProps: number;
+  /**
+   * Power links with no scene place at either end: the network's own links. A network link a tap
+   * split counts once per half. Held at or above the preset baseline, so scenes cannot take one.
+   */
+  nonTapPowerLinks: number;
+  /** Pipeline links with no scene place at either end. Held at or above the preset baseline. */
+  nonTapPipelineLinks: number;
+  /**
+   * Network pipe bridges: `utilityPlan` pipe bridge sites without the `tap` flag. Held at or above the
+   * preset baseline; tap bridges (at the crossings scene spurs make) are not counted, so none can hide
+   * a lost network bridge.
+   */
+  networkPipeBridges: number;
+  /**
+   * Network utility sites (`utilityPlan`, no `tap` flag) of a blocking type on a link lane core. They
+   * keep the tiles the network chose before scenes; held at or below the preset baseline.
+   */
+  networkUtilitySitesOnLane: number;
+  /** Scene sites by state (#48), scenic and objective kits together. */
+  scenesByState: Record<string, number>;
+  /** Scene site `propIds` that match no prop on the map. Enforced at 0. */
+  sceneSitePropIdsMissing: number;
+  /** Scene site `placeId`, `spurLinkId`, `hostLinkId` or `utilityLinkIds` that name nothing in the graph. Enforced at 0. */
+  sceneSiteRefsDangling: number;
+  /** Power links that feed a scene site (`utilityLinkIds`) with fewer than two pylons. Enforced at 0. */
+  scenePowerLinksWithFewerThanTwoPylons: number;
+  /** Links whose path has fewer than two points or no length. Enforced at 0. */
+  zeroLengthLinks: number;
+  /**
+   * Arterial spur links (track spurs are dirt) where under 90% of the path tiles outside the site pad
+   * (2.5 tiles of the site) are
+   * asphalt or pad concrete, sampling one tile step at a time along each path segment.
+   */
+  spurLinksWithUnpavedPath: number;
+  /**
+   * Props of scenic sites (objective kits are exempt) whose tile is within `SCENE_BASE_KEEPOUT_RADIUS`
+   * tiles of a spawn tile, the distance the composer checks for the site and every part.
+   */
+  scenicPartsInsideKeepout: number;
+  /**
+   * Spawns whose default 16:9 start frame shows a lit scenic site's skyline sign at or beyond the
+   * base stand-off (`SCENE_BASE_KEEPOUT_RADIUS`) (#81): the kit has lights, the site is not
+   * abandoned, overgrown or ruined, and one of its sign props projects inside the frame.
+   */
+  startViewSpawnsFilled: number;
+  /**
+   * Share of district props (stage `district_*`) that are passable kerb accents
+   * (`KERB_PASSABLE_ACCENTS`) rather than buildings and street furniture (#19). A rise means kept-clear
+   * lanes are turning district buildings into accents.
+   */
+  districtKerbAccentShare: number;
+  /**
+   * Geothermal vents, cryo leaks, street transformers, stealth parks, chokes and acid seeps with no
+   * scene site within `HAZARD_SITE_REACH` tiles (#80): no cause scene grounds them.
+   */
+  hazardsWithoutSite: number;
+  /** Power and pipeline links between a hazard grounding site's place and a base place (#80). */
+  hazardFeedersFromBase: number;
+  /**
+   * Objective sites whose kit names a blocking landmark (`substationYard`, `pumpHouse`) but which
+   * stand without it, because no tile outside the capture ring fits (#67, #68).
+   */
+  ruleLandmarksMissing: number;
+  /** Number of distinct vignette kinds. */
   sceneKindsCount: number;
+  /** Sorted distinct vignette kinds. */
   sceneKinds: string[];
+  /** Scene sites with road or track access. */
   roadServedScenesCount: number;
+  /**
+   * Road-served sites with neither a valid spur nor a valid host link. A spur is valid when it is an
+   * `arterial` link (`track` for track access) with at least two points and some length, one end at the site's
+   * `'scene'` place, and both path ends within reach of the places it names. A host link is valid
+   * when it exists and passes within 6 tiles of the site. Enforced at 0.
+   */
   roadServedScenesMissingSpurCount: number;
   spawnToSpawnPathDeltaRatio: number;
+  /**
+   * #75 path row: the largest walk-cost rise over every spawn pair with every walk-blocking prop on
+   * its footprint tiles (the simulation's blockers), against the bare walk grid. Infinity when a pair
+   * that walks on bare ground no longer connects.
+   */
+  spawnToSpawnPropPathDeltaRatio: number;
   linkLaneBlockingViolationsCount: number;
   anchorFairness: AnchorFairnessReport;
+  /**
+   * Road ends that are not at a place. The map is reduced to 6x6-tile cells, a cell is road if it
+   * holds any asphalt, and a road cell with at most one road neighbour (8-neighbour) is an end. An
+   * end counts unless its cell centre is within 16 tiles of a base, `radius + 5` of a district, 7 of
+   * a salvage node, or 8 of an edge portal, tunnel end or centre, or bridge end or centre.
+   */
   roadEndsNotAtPlace: number;
+  /** Asphalt components beyond the first (any size, including small pads): component count minus one. */
   orphanAsphaltFragments: number;
+  /**
+   * Clusters (8-neighbour) of asphalt tiles that have water or seep within 2 tiles on two opposite
+   * sides (N and S, or E and W) and lie more than 2.5 tiles from any bridge tile or bridge axis.
+   */
   asphaltOnWaterNoStructure: number;
+  /** Number of edge portals (`mapData.edgePortals`). */
   edgePortalsCount: number;
+  /** `edgePortalsCount >= 2`. */
   hasAtLeastTwoEdgePortals: boolean;
+  /** `spawnCount + districtCount`. */
   settlementCount: number;
+  /**
+   * True when the asphalt network has a cycle: on 8x8-tile cells (a cell is road if it holds any
+   * asphalt, 4-neighbour links), some link has an alternative path of 5 or more cells. Asphalt the
+   * scene stage paved (`scenePavedTiles`: spurs and pads, all dead ends) is left out.
+   */
   hasSettlementLoop: boolean;
+  /** `settlementCount >= 3 && !hasSettlementLoop`. */
   threePlusSettlementsNoLoop: boolean;
   signTruth: SignTruthReport;
+  /** Deterministic work counters copied from `mapData.generationMetrics` (no wall-clock time). */
   generationMetrics: MapGenerationMetrics;
 }
 
@@ -297,6 +549,49 @@ function hasBiomeInRadius(
     }
   }
   return false;
+}
+
+/** Whether every spawn reaches spawn 0 on `walk` (4-neighbour, the steps `computeWalkableConnectivity` takes). */
+function spawnsWalkConnected(
+  walk: Uint8Array,
+  biomes: Uint8Array,
+  heights: Float32Array,
+  size: number,
+  spawns: ReadonlyArray<{ tx: number; tz: number }>
+): boolean {
+  const N = size * size;
+  const visited = new Uint8Array(N);
+  const queue = new Int32Array(N);
+  const isPassable = (idx: number): boolean => {
+    if (walk[idx] !== 1) return false;
+    const b = biomes[idx];
+    return b !== AUDIT_BIOME.CLIFF && b !== AUDIT_BIOME.WATER && b !== AUDIT_BIOME.SEEP;
+  };
+  const canStep = (aIdx: number, bIdx: number): boolean =>
+    biomes[aIdx] === AUDIT_BIOME.RAMP ||
+    biomes[bIdx] === AUDIT_BIOME.RAMP ||
+    Math.abs(heights[aIdx] - heights[bIdx]) <= 1.45;
+  const s0 = spawns[0];
+  const startIdx = clampInt(s0.tz, 0, size - 1) * size + clampInt(s0.tx, 0, size - 1);
+  let head = 0;
+  let tail = 0;
+  visited[startIdx] = 1;
+  queue[tail++] = startIdx;
+  while (head < tail) {
+    const cur = queue[head++];
+    const cx = cur % size;
+    const cz = (cur - cx) / size;
+    for (let d = 0; d < 4; d++) {
+      const nx = cx + CARDINAL_4[d][0];
+      const nz = cz + CARDINAL_4[d][1];
+      if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
+      const nIdx = nz * size + nx;
+      if (visited[nIdx] || !isPassable(nIdx) || !canStep(cur, nIdx)) continue;
+      visited[nIdx] = 1;
+      queue[tail++] = nIdx;
+    }
+  }
+  return spawns.every((s) => visited[clampInt(s.tz, 0, size - 1) * size + clampInt(s.tx, 0, size - 1)] === 1);
 }
 
 function computeWalkableConnectivity(mapData: MapDataFields): {
@@ -435,6 +730,121 @@ function componentNearPoint(compId: Int32Array, size: number, cx: number, cz: nu
     }
   }
   return [...seen];
+}
+
+function componentNearSquare(compId: Int32Array, size: number, cx: number, cz: number, half: number): number[] {
+  const seen = new Set<number>();
+  const x0 = Math.max(0, Math.floor(cx - half));
+  const x1 = Math.min(size - 1, Math.ceil(cx + half));
+  const z0 = Math.max(0, Math.floor(cz - half));
+  const z1 = Math.min(size - 1, Math.ceil(cz + half));
+  for (let z = z0; z <= z1; z++) {
+    for (let x = x0; x <= x1; x++) {
+      const cid = compId[z * size + x];
+      if (cid >= 0) seen.add(cid);
+    }
+  }
+  return [...seen];
+}
+
+/** Asphalt components that reach a base (see `BASE_ROAD_REACH`). */
+function componentsReachingBase(compId: Int32Array, size: number, tx: number, tz: number): number[] {
+  return componentNearSquare(compId, size, tx, tz, BASE_ROAD_REACH);
+}
+
+/** Asphalt components that reach a district (see `DISTRICT_ROAD_MARGIN`). */
+function componentsReachingDistrict(
+  compId: Int32Array,
+  size: number,
+  d: { cx: number; cz: number; radius: number }
+): number[] {
+  return componentNearPoint(compId, size, d.cx, d.cz, d.radius + DISTRICT_ROAD_MARGIN);
+}
+
+/**
+ * Road network graph used by the "joined by road" rows.
+ *
+ * Nodes are the 8-connected asphalt components, every base and every district. Edges join:
+ * - a component and a base it reaches (`BASE_ROAD_REACH`);
+ * - a component and a district it reaches (`DISTRICT_ROAD_MARGIN`);
+ * - the components at the two ends of each bridge or tunnel (`CROSSING_END_REACH`), since a deck or
+ *   bore need not be painted asphalt.
+ *
+ * Bases and districts are places where roads meet, so a road that ends at a base and another that
+ * leaves it are joined through that base. The main network is the group holding the most places
+ * (ties go to the group holding the lowest-index base). Returns, per base and per district, whether
+ * it is in the main network.
+ *
+ * On the current generator, removing the district junctions or the crossing links changes no row on
+ * the 21 presets or the procedural sweep, because roads are still painted across water. Both stay so
+ * the rows remain correct once crossings are the only link over water or between road pieces.
+ */
+export function computeRoadJoins(mapData: MapDataFields): { basesJoined: boolean[]; districtsJoined: boolean[] } {
+  const size = mapData.size;
+  const spawns = mapData.spawns || [];
+  const districts = mapData.urbanDistricts || [];
+  const bridges = mapData.bridges || [];
+  const tunnels = mapData.tunnels || [];
+  const { compId, compSizes } = labelAsphaltComponents(mapData.biomes, size, null);
+  const C = compSizes.length;
+  const baseNode = (i: number): number => C + i;
+  const districtNode = (i: number): number => C + spawns.length + i;
+  const parent = new Int32Array(C + spawns.length + districts.length);
+  for (let i = 0; i < parent.length; i++) parent[i] = i;
+  const find = (a: number): number => {
+    while (parent[a] !== a) {
+      parent[a] = parent[parent[a]];
+      a = parent[a];
+    }
+    return a;
+  };
+  const union = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+  };
+
+  for (let i = 0; i < spawns.length; i++) {
+    for (const cid of componentsReachingBase(compId, size, spawns[i].tx, spawns[i].tz)) union(cid, baseNode(i));
+  }
+  for (let i = 0; i < districts.length; i++) {
+    for (const cid of componentsReachingDistrict(compId, size, districts[i])) union(cid, districtNode(i));
+  }
+  const linkEnds = (ax: number, az: number, bx: number, bz: number): void => {
+    const aComps = componentNearPoint(compId, size, ax, az, CROSSING_END_REACH);
+    const bComps = componentNearPoint(compId, size, bx, bz, CROSSING_END_REACH);
+    for (const a of aComps) for (const b of bComps) union(a, b);
+  };
+  for (let i = 0; i < bridges.length; i++) {
+    const br = bridges[i];
+    linkEnds(br.ax ?? br.tx, br.az ?? br.tz, br.bx ?? br.tx, br.bz ?? br.tz);
+  }
+  for (let i = 0; i < tunnels.length; i++) {
+    linkEnds(tunnels[i].ax, tunnels[i].az, tunnels[i].bx, tunnels[i].bz);
+  }
+
+  const placeNodes: number[] = [];
+  for (let i = 0; i < spawns.length; i++) placeNodes.push(baseNode(i));
+  for (let i = 0; i < districts.length; i++) placeNodes.push(districtNode(i));
+  const placesPerGroup = new Map<number, number>();
+  for (const n of placeNodes) {
+    const r = find(n);
+    placesPerGroup.set(r, (placesPerGroup.get(r) || 0) + 1);
+  }
+  let mainGroup = -1;
+  let mainCount = 0;
+  for (const n of placeNodes) {
+    const r = find(n);
+    const count = placesPerGroup.get(r) || 0;
+    if (count > mainCount) {
+      mainCount = count;
+      mainGroup = r;
+    }
+  }
+  return {
+    basesJoined: spawns.map((_, i) => find(baseNode(i)) === mainGroup),
+    districtsJoined: districts.map((_, i) => find(districtNode(i)) === mainGroup),
+  };
 }
 
 function detectSettlementLoop(biomes: Uint8Array, size: number): boolean {
@@ -691,11 +1101,6 @@ function isWalkableAuditTile(biomes: Uint8Array, walkGrid: Uint8Array, idx: numb
   return b !== AUDIT_BIOME.CLIFF && b !== AUDIT_BIOME.WATER && b !== AUDIT_BIOME.SEEP;
 }
 
-function canStepAuditTile(biomes: Uint8Array, heights: Float32Array, aIdx: number, bIdx: number): boolean {
-  if (biomes[aIdx] === AUDIT_BIOME.RAMP || biomes[bIdx] === AUDIT_BIOME.RAMP) return true;
-  return Math.abs(heights[aIdx] - heights[bIdx]) <= 1.45;
-}
-
 function findNearestWalkableAuditTile(
   tx: number,
   tz: number,
@@ -728,73 +1133,54 @@ function findNearestWalkableAuditTile(
   return best;
 }
 
+/**
+ * The terrain step mask with every move into a blocked tile removed, and every diagonal that cuts past
+ * one: the same moves `Pathfinder` allows around blocking props.
+ */
+function withBlockedTiles(stepMask: Uint8Array, size: number, blocked: Uint8Array): Uint8Array {
+  const out = new Uint8Array(stepMask);
+  const N = size * size;
+  for (let b = 0; b < N; b++) {
+    if (!blocked[b]) continue;
+    const bx = b % size;
+    const bz = (b - bx) / size;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        const nx = bx + dx;
+        const nz = bz + dz;
+        if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
+        // From n = b - (dx, dz)... the move from n toward b is (-dx, -dz).
+        const n = nz * size + nx;
+        const mx = -dx;
+        const mz = -dz;
+        let bits = out[n];
+        // Axis move straight into b.
+        if (mz === 0) bits &= ~(mx > 0 ? 1 : 2);
+        else if (mx === 0) bits &= ~(mz > 0 ? 4 : 8);
+        else bits &= ~(mx > 0 ? (mz > 0 ? 16 : 64) : mz > 0 ? 32 : 128);
+        // Diagonals that cut past b: b is an axis neighbour of n.
+        if (mz === 0) bits &= mx > 0 ? ~(16 | 64) : ~(32 | 128);
+        else if (mx === 0) bits &= mz > 0 ? ~(16 | 32) : ~(64 | 128);
+        out[n] = bits;
+      }
+    }
+  }
+  return out;
+}
+
+/** Octile walk costs (5 / 7 per step) from the walkable tile nearest a spawn, over `stepMask`. */
 function computeSpawnWalkCosts(
   mapData: MapDataFields,
   startTx: number,
   startTz: number,
+  stepMask: Uint8Array,
   blockedProps: Uint8Array | null
 ): { startIdx: number; costs: Int32Array } {
   const size = mapData.size;
-  const N = size * size;
-  const { biomes, heights, walkGrid } = mapData;
-  const costs = new Int32Array(N);
-  costs.fill(WALK_INF);
-
-  const startIdx = findNearestWalkableAuditTile(startTx, startTz, size, biomes, walkGrid, blockedProps);
-  if (startIdx < 0) return { startIdx: -1, costs };
-
-  costs[startIdx] = 0;
-  const buckets: number[][] = [[], [], [], [], [], [], [], []];
-  buckets[0].push(startIdx);
-  let active = 1;
-  let curCost = 0;
-  let head = 0;
-
-  while (active > 0) {
-    let slot = curCost & 7;
-    while (head >= buckets[slot].length) {
-      buckets[slot].length = 0;
-      head = 0;
-      curCost++;
-      slot = curCost & 7;
-    }
-    const cur = buckets[slot][head++];
-    active--;
-    if (costs[cur] !== curCost) continue;
-
-    const cx = cur % size;
-    const cz = (cur - cx) / size;
-    for (let d = 0; d < OCTO_WEIGHTED.length; d++) {
-      const [ox, oz, w] = OCTO_WEIGHTED[d];
-      const nx = cx + ox;
-      const nz = cz + oz;
-      if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
-      const nIdx = nz * size + nx;
-      if (!isWalkableAuditTile(biomes, walkGrid, nIdx) || (blockedProps && blockedProps[nIdx])) continue;
-      if (!canStepAuditTile(biomes, heights, cur, nIdx)) continue;
-      if (d >= 4) {
-        const axIdx = cz * size + nx;
-        const azIdx = nz * size + cx;
-        if (
-          !isWalkableAuditTile(biomes, walkGrid, axIdx) ||
-          (blockedProps && blockedProps[axIdx]) ||
-          !canStepAuditTile(biomes, heights, cur, axIdx) ||
-          !isWalkableAuditTile(biomes, walkGrid, azIdx) ||
-          (blockedProps && blockedProps[azIdx]) ||
-          !canStepAuditTile(biomes, heights, cur, azIdx)
-        ) {
-          continue;
-        }
-      }
-      const nextCost = curCost + w;
-      if (nextCost < costs[nIdx]) {
-        costs[nIdx] = nextCost;
-        buckets[nextCost & 7].push(nIdx);
-        active++;
-      }
-    }
-  }
-
+  const costs = new Int32Array(size * size);
+  const startIdx = findNearestWalkableAuditTile(startTx, startTz, size, mapData.biomes, mapData.walkGrid, blockedProps);
+  octileCostField(size, stepMask, startIdx, costs, null);
   return { startIdx, costs };
 }
 
@@ -1044,7 +1430,10 @@ function buildAnchorFairnessReport(
   const watchPostCount = watchPosts.length;
   const fortifiedRuinCount = fortifiedRuins.length;
   const cryoPumpCount = cryoPumps.length;
-  const newRuleAnchorsCount = substationCount + watchPostCount + fortifiedRuinCount + cryoPumpCount;
+  // The anchors Phase 2b adds: substations, watch posts and fortified ruins. Cryo pumps are not
+  // counted: each one belongs to a cryo leak hazard that maps had before (#56-#58), and the pump is
+  // where that leak is sealed, not a new place to fight over.
+  const newRuleAnchorsCount = substationCount + watchPostCount + fortifiedRuinCount;
   const newRuleAnchorsCap = 2 * spawnCount + 4;
 
   const substationMirroredSpreadRatio = computeMirroredSpread(substations);
@@ -1066,6 +1455,9 @@ function buildAnchorFairnessReport(
     maxFortifiedRuinContestedDiffRatio,
     maxRelayContestedDiffRatio
   );
+  const contestedSetMinPairGap =
+    Math.round(smallestPairGap([...uniqueLandmarks, ...fortifiedRuins, ...relays]) * 100) / 100;
+  const contestedAnchorFloor = mapData.contestedAnchorFloor ?? 0;
 
   const spawns = mapData.spawns || [];
   let minAnchorSpawnDistance = anchors.length > 0 ? Infinity : 0;
@@ -1098,6 +1490,8 @@ function buildAnchorFairnessReport(
     maxFortifiedRuinContestedDiffRatio,
     maxRelayContestedDiffRatio,
     maxContestedSetDiffRatio,
+    contestedSetMinPairGap,
+    contestedAnchorFloor,
     minAnchorSpawnDistance,
     anchorsWithin18TilesCount,
     maxTechLandmarkContestedDiffRatio,
@@ -1643,45 +2037,9 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
 
   // 2. Road network & orphan asphalt fragments
   const fullRoad = labelAsphaltComponents(biomes, size, null);
-  let primaryRoadCid = -1;
-  if (fullRoad.compSizes.length > 0) {
-    // Prefer largest component touching spawn 0, otherwise overall largest
-    let bestSize = -1;
-    if (spawns.length > 0) {
-      const s0Comps = componentNearPoint(fullRoad.compId, size, spawns[0].tx, spawns[0].tz, 13);
-      for (const cid of s0Comps) {
-        if (fullRoad.compSizes[cid] > bestSize) {
-          bestSize = fullRoad.compSizes[cid];
-          primaryRoadCid = cid;
-        }
-      }
-    }
-    if (primaryRoadCid < 0) {
-      for (let cid = 0; cid < fullRoad.compSizes.length; cid++) {
-        if (fullRoad.compSizes[cid] > bestSize) {
-          bestSize = fullRoad.compSizes[cid];
-          primaryRoadCid = cid;
-        }
-      }
-    }
-  }
-
-  let roadJoinedBases = 0;
-  for (let i = 0; i < spawns.length; i++) {
-    const cids = componentNearPoint(fullRoad.compId, size, spawns[i].tx, spawns[i].tz, 13);
-    if (primaryRoadCid >= 0 && cids.includes(primaryRoadCid)) {
-      roadJoinedBases++;
-    }
-  }
-
-  let roadJoinedDistricts = 0;
-  for (let i = 0; i < districts.length; i++) {
-    const d = districts[i];
-    const cids = componentNearPoint(fullRoad.compId, size, d.cx, d.cz, d.radius + 2);
-    if (primaryRoadCid >= 0 && cids.includes(primaryRoadCid)) {
-      roadJoinedDistricts++;
-    }
-  }
+  const { basesJoined, districtsJoined } = computeRoadJoins(mapData);
+  const roadJoinedBases = basesJoined.filter(Boolean).length;
+  const roadJoinedDistricts = districtsJoined.filter(Boolean).length;
 
   const orphanAsphaltFragments = Math.max(0, fullRoad.compSizes.length - 1);
 
@@ -1708,25 +2066,28 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   }
 
   let bridgeSidesReachingNoPlace = 0;
+  let bridgeSidesReachingNoPlaceViaCrossings = 0;
   if (bridges.length > 0) {
     const nonBridgeRoad = labelAsphaltComponents(biomes, size, bridgeMask);
     const numComps = nonBridgeRoad.compSizes.length;
+    // Phase 0 rule: components that reach a base or district directly.
     const compReachesPlace = new Uint8Array(numComps);
     for (let i = 0; i < spawns.length; i++) {
-      for (const cid of componentNearPoint(nonBridgeRoad.compId, size, spawns[i].tx, spawns[i].tz, 13)) {
+      for (const cid of componentsReachingBase(nonBridgeRoad.compId, size, spawns[i].tx, spawns[i].tz)) {
         compReachesPlace[cid] = 1;
       }
     }
     for (let i = 0; i < districts.length; i++) {
-      const d = districts[i];
-      for (const cid of componentNearPoint(nonBridgeRoad.compId, size, d.cx, d.cz, d.radius + 2)) {
+      for (const cid of componentsReachingDistrict(nonBridgeRoad.compId, size, districts[i])) {
         compReachesPlace[cid] = 1;
       }
     }
+    // Phase 1 rule: the same places, plus edge portals and worldGraph portal and scene places.
+    const compReachesAnyPlace = compReachesPlace.slice();
     for (let i = 0; i < edgePortals.length; i++) {
       const ep = edgePortals[i];
       for (const cid of componentNearPoint(nonBridgeRoad.compId, size, ep.tx, ep.tz, 8)) {
-        compReachesPlace[cid] = 1;
+        compReachesAnyPlace[cid] = 1;
       }
     }
     const wgPlaces = mapData.worldGraph?.places || [];
@@ -1734,11 +2095,11 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       const pl = wgPlaces[i];
       if (pl.kind !== 'portal' && pl.kind !== 'scene') continue;
       for (const cid of componentNearPoint(nonBridgeRoad.compId, size, pl.tx, pl.tz, 8)) {
-        compReachesPlace[cid] = 1;
+        compReachesAnyPlace[cid] = 1;
       }
     }
 
-    // Build road-component adjacency across bridges so multi-span stepping-stone causeways propagate place reachability
+    // Road-component adjacency across bridges, so a multi-span causeway passes reachability on.
     const brEnds: Array<{ aComps: number[]; bComps: number[] }> = new Array(bridges.length);
     const compAdj: Array<Array<{ toComp: number; bridgeIdx: number }>> = Array.from({ length: numComps }, () => []);
     for (let i = 0; i < bridges.length; i++) {
@@ -1747,9 +2108,15 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       const az = br.az ?? br.tz;
       const bx = br.bx ?? br.tx;
       const bz = br.bz ?? br.tz;
-      const aComps = componentNearPoint(nonBridgeRoad.compId, size, ax, az, 4);
-      const bComps = componentNearPoint(nonBridgeRoad.compId, size, bx, bz, 4);
+      const aComps = componentNearPoint(nonBridgeRoad.compId, size, ax, az, CROSSING_END_REACH);
+      const bComps = componentNearPoint(nonBridgeRoad.compId, size, bx, bz, CROSSING_END_REACH);
       brEnds[i] = { aComps, bComps };
+      if (!aComps.some((cid) => compReachesPlace[cid] === 1)) {
+        bridgeSidesReachingNoPlace++;
+      }
+      if (!bComps.some((cid) => compReachesPlace[cid] === 1)) {
+        bridgeSidesReachingNoPlace++;
+      }
       for (let ai = 0; ai < aComps.length; ai++) {
         for (let bi = 0; bi < bComps.length; bi++) {
           const ca = aComps[ai];
@@ -1768,7 +2135,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       const q: number[] = [];
       for (let i = 0; i < startComps.length; i++) {
         const c = startComps[i];
-        if (compReachesPlace[c] === 1) return true;
+        if (compReachesAnyPlace[c] === 1) return true;
         if (!seen[c]) {
           seen[c] = 1;
           q.push(c);
@@ -1781,7 +2148,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
         for (let k = 0; k < edges.length; k++) {
           const e = edges[k];
           if (e.bridgeIdx === blockedBridgeIdx || seen[e.toComp]) continue;
-          if (compReachesPlace[e.toComp] === 1) return true;
+          if (compReachesAnyPlace[e.toComp] === 1) return true;
           seen[e.toComp] = 1;
           q.push(e.toComp);
         }
@@ -1792,10 +2159,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     for (let i = 0; i < bridges.length; i++) {
       const { aComps, bComps } = brEnds[i];
       if (!canReachPlaceWithoutBridge(aComps, i)) {
-        bridgeSidesReachingNoPlace++;
+        bridgeSidesReachingNoPlaceViaCrossings++;
       }
       if (!canReachPlaceWithoutBridge(bComps, i)) {
-        bridgeSidesReachingNoPlace++;
+        bridgeSidesReachingNoPlaceViaCrossings++;
       }
     }
   }
@@ -1863,41 +2230,11 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     indexedProps[i] = { id: p.id, stage: p.stage, type: p.type, tx, tz, x: p.x, z: p.z, inDistrict };
   }
 
-  const vignetteR2 = 10 * tileSize * (10 * tileSize);
-  const isInsideAnyScene = (ip: IndexedProp): boolean => {
-    if (ip.id !== undefined && scenePropIds.has(ip.id)) return true;
-    for (let i = 0; i < sceneSites.length; i++) {
-      const s = sceneSites[i];
-      if ((ip.x - s.x) * (ip.x - s.x) + (ip.z - s.z) * (ip.z - s.z) <= vignetteR2) return true;
-    }
-    for (let i = 0; i < vignettes.length; i++) {
-      const v = vignettes[i];
-      if ((ip.x - v.cx) * (ip.x - v.cx) + (ip.z - v.cz) * (ip.z - v.cz) <= vignetteR2) return true;
-    }
-    for (let i = 0; i < bridges.length; i++) {
-      const br = bridges[i];
-      if ((ip.tx - br.tx) * (ip.tx - br.tx) + (ip.tz - br.tz) * (ip.tz - br.tz) <= 64) return true;
-      if (br.ax !== undefined && br.az !== undefined && (ip.tx - br.ax) ** 2 + (ip.tz - br.az) ** 2 <= 49) return true;
-      if (br.bx !== undefined && br.bz !== undefined && (ip.tx - br.bx) ** 2 + (ip.tz - br.bz) ** 2 <= 49) return true;
-    }
-    for (let i = 0; i < tunnels.length; i++) {
-      const tun = tunnels[i];
-      if (
-        (ip.tx - tun.cx) ** 2 + (ip.tz - tun.cz) ** 2 <= 64 ||
-        (ip.tx - tun.ax) ** 2 + (ip.tz - tun.az) ** 2 <= 49 ||
-        (ip.tx - tun.bx) ** 2 + (ip.tz - tun.bz) ** 2 <= 49
-      ) {
-        return true;
-      }
-    }
-    for (let i = 0; i < edgePortals.length; i++) {
-      const ep = edgePortals[i];
-      if ((ip.tx - ep.tx) ** 2 + (ip.tz - ep.tz) ** 2 <= 64) return true;
-    }
-    return false;
-  };
+  // Membership only: a prop belongs to a scene when a site lists it.
+  const isInsideAnyScene = (ip: IndexedProp): boolean => ip.id !== undefined && scenePropIds.has(ip.id);
 
-  const cachedJunctions = mapData.worldGraph ? findHighwayJunctions(mapData.worldGraph) : [];
+  // Every junction (no placement spacing), so a cloverleaf placed at any junction is on a valid site.
+  const cachedJunctions = mapData.worldGraph ? findHighwayJunctions(mapData.worldGraph, { minSpacing: 0 }) : [];
   const cachedPipeCrossings = mapData.worldGraph ? findPipelineCrossings(mapData.worldGraph, biomes, size) : [];
   const cachedSiteData = { junctions: cachedJunctions, pipeCrossings: cachedPipeCrossings };
   const powerLinks = (mapData.worldGraph?.links || []).filter((l) => l.cls === 'power');
@@ -1915,9 +2252,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     const ip = indexedProps[i];
     if (isBlockingAuditPropType(ip.type)) {
       const idx = ip.tz * size + ip.tx;
-      allBlockedProps[idx] = 1;
-      if (ip.stage?.startsWith('scene_')) {
-        sceneBlockedProps[idx] = 1;
+      // A wide blocker blocks its whole footprint, as in the simulation (#66, #75).
+      for (const fIdx of blockingFootprintTiles(ip.type, ip.tx, ip.tz, size)) {
+        allBlockedProps[fIdx] = 1;
+        if (ip.stage?.startsWith('scene_')) sceneBlockedProps[fIdx] = 1;
       }
       if (linkLaneMask[idx]) {
         linkLaneBlockingViolationsCount++;
@@ -2028,39 +2366,213 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   }
   const sceneKinds = [...sceneKindsSet].sort();
 
-  const scenicScenesCount = sceneSites.filter((s) => (!s.rule && !s.hazardKind) || s.access !== 'none').length;
-  const ruleScenesCount = sceneSites.filter(
-    (s) => (Boolean(s.rule) || Boolean(s.hazardKind)) && s.access === 'none'
-  ).length;
-  let roadServedScenesCount = 0;
-  let roadServedScenesMissingSpurCount = 0;
+  // Hazard grounding sites (#80) are neither scenic kits nor objective rules.
+  const scenicSites = sceneSites.filter((s) => !s.rule && !s.hazardKind);
+  const scenicScenesCount = scenicSites.length;
+  const ruleScenesCount = sceneSites.length - scenicScenesCount;
+  const scenicKitsCount = new Set(scenicSites.map((s) => s.kitId)).size;
+  const objectiveKitsCount = new Set(sceneSites.filter((s) => s.rule).map((s) => s.kitId)).size;
+  const sitesByKitId = new Map<string, number>();
+  for (const s of scenicSites) sitesByKitId.set(s.kitId, (sitesByKitId.get(s.kitId) ?? 0) + 1);
+  let capOneKitsOverCap = 0;
+  for (const [kitId, n] of sitesByKitId) if (getSceneKitById(kitId)?.maxCount === 1 && n > 1) capOneKitsOverCap++;
+  const scenesByState: Record<string, number> = {};
+  for (const site of sceneSites) scenesByState[site.state] = (scenesByState[site.state] || 0) + 1;
+  const objectiveSitesWithoutProps = sceneSites.filter((s) => s.rule && s.propIds.length === 0).length;
+  const scenePlaceIds = new Set((mapData.worldGraph?.places || []).filter((p) => p.kind === 'scene').map((p) => p.id));
+  let nonTapPowerLinks = 0;
+  let nonTapPipelineLinks = 0;
+  for (const l of mapData.worldGraph?.links || []) {
+    if (scenePlaceIds.has(l.from) || scenePlaceIds.has(l.to)) continue;
+    if (l.cls === 'power') nonTapPowerLinks++;
+    else if (l.cls === 'pipeline') nonTapPipelineLinks++;
+  }
+  let networkPipeBridges = 0;
+  for (const st of mapData.utilityPlan?.sites || []) if (st.type === 'pipeBridge' && !st.tap) networkPipeBridges++;
+  let networkUtilitySitesOnLane = 0;
+  for (const st of mapData.utilityPlan?.sites || []) {
+    if (st.tap || !isBlockingAuditPropType(st.type)) continue;
+    if (st.tx >= 0 && st.tx < size && st.tz >= 0 && st.tz < size && linkLaneMask[st.tz * size + st.tx]) {
+      networkUtilitySitesOnLane++;
+    }
+  }
+
   const linksById = new Map((mapData.worldGraph?.links || []).map((l) => [l.id, l]));
   const placesById = new Map((mapData.worldGraph?.places || []).map((p) => [p.id, p]));
+  const propIdSet = new Set<number>();
+  for (const p of props) if (p.id !== undefined) propIdSet.add(p.id);
+  let sceneSitePropIdsMissing = 0;
+  let sceneSiteRefsDangling = 0;
+  for (const site of sceneSites) {
+    for (const id of site.propIds) if (!propIdSet.has(id)) sceneSitePropIdsMissing++;
+    if (site.placeId !== null && !placesById.has(site.placeId)) sceneSiteRefsDangling++;
+    if (site.spurLinkId !== null && !linksById.has(site.spurLinkId)) sceneSiteRefsDangling++;
+    if (site.hostLinkId !== null && !linksById.has(site.hostLinkId)) sceneSiteRefsDangling++;
+    for (const id of site.utilityLinkIds) if (!linksById.has(id)) sceneSiteRefsDangling++;
+  }
+
+  const sceneRadii = districtRadiusLookup(districts);
+  const pathHasLength = (path: ReadonlyArray<readonly [number, number]>): boolean => {
+    for (let k = 1; k < path.length; k++) {
+      if (path[k][0] !== path[0][0] || path[k][1] !== path[0][1]) return true;
+    }
+    return false;
+  };
+  let roadServedScenesCount = 0;
+  let roadServedScenesMissingSpurCount = 0;
+  let spurLinksWithUnpavedPath = 0;
   for (let i = 0; i < sceneSites.length; i++) {
     const site = sceneSites[i];
     if (site.access === 'none') continue;
     roadServedScenesCount++;
-    const pl = site.placeId !== null && site.placeId !== undefined ? placesById.get(site.placeId) : undefined;
-    const lnk = site.spurLinkId !== null && site.spurLinkId !== undefined ? linksById.get(site.spurLinkId) : undefined;
-    const validPlace = Boolean(pl && pl.kind === 'scene');
-    const validLink = Boolean(
-      lnk &&
-      lnk.cls === site.access &&
-      lnk.path.length >= 1 &&
-      placesById.has(lnk.from) &&
-      placesById.has(lnk.to) &&
-      (lnk.from === site.placeId || lnk.to === site.placeId)
-    );
-    if (!validPlace || !validLink) {
-      roadServedScenesMissingSpurCount++;
+    const pl = site.placeId !== null ? placesById.get(site.placeId) : undefined;
+    const lnk = site.spurLinkId !== null ? linksById.get(site.spurLinkId) : undefined;
+    let validSpur = false;
+    // Spurs are arterial, or track for track access: a side road to a highway kit is not a highway.
+    const spurCls = site.access === 'track' ? 'track' : 'arterial';
+    if (lnk && pl && pl.kind === 'scene' && lnk.cls === spurCls && lnk.path.length >= 2 && pathHasLength(lnk.path)) {
+      const pFrom = placesById.get(lnk.from);
+      const pTo = placesById.get(lnk.to);
+      validSpur = Boolean(
+        pFrom &&
+        pTo &&
+        (lnk.from === site.placeId || lnk.to === site.placeId) &&
+        linkEndWithinPlaceReach(pFrom, lnk.path[0], sceneRadii) &&
+        linkEndWithinPlaceReach(pTo, lnk.path[lnk.path.length - 1], sceneRadii)
+      );
+      // Paved share of the path outside the site pad, one sample per tile step along each segment.
+      let outside = 0;
+      let paved = 0;
+      const seen = new Set<number>();
+      for (let k = 0; k + 1 < lnk.path.length; k++) {
+        const [ax, az] = lnk.path[k];
+        const [bx, bz] = lnk.path[k + 1];
+        const steps = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(bz - az))));
+        for (let t = 0; t <= steps; t++) {
+          const tx = Math.round(ax + ((bx - ax) * t) / steps);
+          const tz = Math.round(az + ((bz - az) * t) / steps);
+          if (tx < 0 || tz < 0 || tx >= size || tz >= size) continue;
+          const idx = tz * size + tx;
+          if (seen.has(idx)) continue;
+          seen.add(idx);
+          if ((tx - site.tx) ** 2 + (tz - site.tz) ** 2 <= 2.5 * 2.5) continue;
+          outside++;
+          if (biomes[idx] === AUDIT_BIOME.ASPHALT || biomes[idx] === AUDIT_BIOME.CONCRETE) paved++;
+        }
+      }
+      // Track spurs are dirt by design; only paved spurs are held to the paving rule.
+      if (spurCls !== 'track' && outside > 0 && paved < outside * 0.9) spurLinksWithUnpavedPath++;
+    }
+    const host = site.hostLinkId !== null ? linksById.get(site.hostLinkId) : undefined;
+    const validHost = Boolean(host && host.path.length >= 2 && distanceToPath(site.tx, site.tz, host.path) <= 6);
+    if (!validSpur && !validHost) roadServedScenesMissingSpurCount++;
+  }
+
+  let scenicPartsInsideKeepout = 0;
+  {
+    const scenicPropIds = new Set<number>();
+    for (const site of scenicSites) for (const id of site.propIds) scenicPropIds.add(id);
+    const keep2 = SCENE_BASE_KEEPOUT_RADIUS * SCENE_BASE_KEEPOUT_RADIUS;
+    for (const ip of indexedProps) {
+      if (ip.id === undefined || !scenicPropIds.has(ip.id)) continue;
+      for (const sp of spawns) {
+        if ((ip.tx - sp.tx) ** 2 + (ip.tz - sp.tz) ** 2 < keep2) {
+          scenicPartsInsideKeepout++;
+          break;
+        }
+      }
+    }
+  }
+
+  let startViewSpawnsFilled = 0;
+  {
+    const keep2 = SCENE_BASE_KEEPOUT_RADIUS * SCENE_BASE_KEEPOUT_RADIUS;
+    const signTiles: Array<{ tx: number; tz: number }> = [];
+    const signPropIds = new Set<number>();
+    for (const site of scenicSites) {
+      if (site.state === 'abandoned' || site.state === 'overgrown' || site.state === 'ruined') continue;
+      if ((getSceneKitById(site.kitId)?.lights.length ?? 0) === 0) continue;
+      for (const id of site.propIds) signPropIds.add(id);
+    }
+    for (const ip of indexedProps) {
+      if (ip.id !== undefined && signPropIds.has(ip.id) && SKYLINE_SIGN_PROP_TYPES.has(ip.type)) {
+        signTiles.push({ tx: ip.tx, tz: ip.tz });
+      }
+    }
+    for (const sp of spawns) {
+      const filled = signTiles.some(
+        (t) => (t.tx - sp.tx) ** 2 + (t.tz - sp.tz) ** 2 >= keep2 && isTileInStartViewport(sp.tx, sp.tz, t.tx, t.tz)
+      );
+      if (filled) startViewSpawnsFilled++;
+    }
+  }
+
+  let districtProps = 0;
+  let districtKerbAccents = 0;
+  {
+    const accents = new Set(KERB_PASSABLE_ACCENTS);
+    for (const p of props) {
+      if (!p.stage?.startsWith('district_')) continue;
+      districtProps++;
+      if (accents.has(p.type)) districtKerbAccents++;
+    }
+  }
+  const districtKerbAccentShare =
+    districtProps > 0 ? Math.round((districtKerbAccents / districtProps) * 10000) / 10000 : 0;
+
+  let ruleLandmarksMissing = 0;
+  {
+    const typeById = new Map<number, string>();
+    for (const ip of indexedProps) if (ip.id !== undefined) typeById.set(ip.id, ip.type);
+    for (const site of sceneSites) {
+      const landmark = site.rule ? getSceneKitById(site.kitId)?.landmark : undefined;
+      if (!landmark) continue;
+      if (!site.propIds.some((id) => typeById.get(id) === landmark.propType)) ruleLandmarksMissing++;
+    }
+  }
+
+  let hazardsWithoutSite = 0;
+  let hazardFeedersFromBase = 0;
+  {
+    const reach2 = HAZARD_SITE_REACH * HAZARD_SITE_REACH;
+    const hazardLists = [
+      mapData.geoVents,
+      mapData.cryoLeaks,
+      mapData.streetTransformers,
+      mapData.stealthParks,
+      mapData.collapsibleChokes,
+      mapData.seepNodes,
+    ];
+    for (const list of hazardLists) {
+      for (const h of (list || []) as ReadonlyArray<{ tx: number; tz: number; pumpTx?: number; pumpTz?: number }>) {
+        const tx = Number(h.pumpTx ?? h.tx);
+        const tz = Number(h.pumpTz ?? h.tz);
+        if (!Number.isFinite(tx) || !Number.isFinite(tz)) continue;
+        if (!sceneSites.some((s) => (s.tx - tx) ** 2 + (s.tz - tz) ** 2 <= reach2)) hazardsWithoutSite++;
+      }
+    }
+    const hazardPlaces = new Set<number>();
+    for (const s of sceneSites)
+      if (s.hazardKind && s.placeId !== null && s.placeId !== undefined) hazardPlaces.add(s.placeId);
+    const basePlaces = new Set((mapData.worldGraph?.places || []).filter((p) => p.kind === 'base').map((p) => p.id));
+    for (const l of mapData.worldGraph?.links || []) {
+      if (l.cls !== 'power' && l.cls !== 'pipeline') continue;
+      if ((hazardPlaces.has(l.from) && basePlaces.has(l.to)) || (hazardPlaces.has(l.to) && basePlaces.has(l.from))) {
+        hazardFeedersFromBase++;
+      }
     }
   }
 
   // Spawn-to-spawn path delta after scenes & anchor fairness walkable path distances
   let spawnToSpawnPathDeltaRatio = 0;
-  const baseSpawnFields = spawns.map((s) => computeSpawnWalkCosts(mapData, s.tx, s.tz, null));
-  const sceneSpawnFields = spawns.map((s) => computeSpawnWalkCosts(mapData, s.tx, s.tz, sceneBlockedProps));
-  const allPropSpawnFields = spawns.map((s) => computeSpawnWalkCosts(mapData, s.tx, s.tz, allBlockedProps));
+  const terrainSteps = buildTerrainStepMask(size, biomes, mapData.heights, mapData.walkGrid);
+  const sceneSteps = withBlockedTiles(terrainSteps, size, sceneBlockedProps);
+  const allPropSteps = withBlockedTiles(terrainSteps, size, allBlockedProps);
+  const baseSpawnFields = spawns.map((s) => computeSpawnWalkCosts(mapData, s.tx, s.tz, terrainSteps, null));
+  const sceneSpawnFields = spawns.map((s) => computeSpawnWalkCosts(mapData, s.tx, s.tz, sceneSteps, sceneBlockedProps));
+  const allPropSpawnFields = spawns.map((s) =>
+    computeSpawnWalkCosts(mapData, s.tx, s.tz, allPropSteps, allBlockedProps)
+  );
   if (spawns.length >= 2) {
     for (let i = 0; i < spawns.length - 1; i++) {
       for (let j = i + 1; j < spawns.length; j++) {
@@ -2084,18 +2596,44 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       spawnToSpawnPathDeltaRatio = Math.round(spawnToSpawnPathDeltaRatio * 100000) / 100000;
     }
   }
+  let spawnToSpawnPropPathDeltaRatio = 0;
+  for (let i = 0; i < spawns.length - 1 && Number.isFinite(spawnToSpawnPropPathDeltaRatio); i++) {
+    for (let j = i + 1; j < spawns.length; j++) {
+      const dstIdx = baseSpawnFields[j].startIdx;
+      if (dstIdx < 0) continue;
+      const baseCost = baseSpawnFields[i].costs[dstIdx];
+      if (baseCost >= WALK_INF || baseCost <= 0) continue;
+      const propIdx = allPropSpawnFields[j].startIdx >= 0 ? allPropSpawnFields[j].startIdx : dstIdx;
+      const propCost = allPropSpawnFields[i].costs[propIdx];
+      if (propCost >= WALK_INF) {
+        spawnToSpawnPropPathDeltaRatio = Infinity;
+        break;
+      }
+      const delta = Math.max(0, propCost / baseCost - 1);
+      if (delta > spawnToSpawnPropPathDeltaRatio) spawnToSpawnPropPathDeltaRatio = delta;
+    }
+  }
+  if (Number.isFinite(spawnToSpawnPropPathDeltaRatio)) {
+    spawnToSpawnPropPathDeltaRatio = Math.round(spawnToSpawnPropPathDeltaRatio * 100000) / 100000;
+  }
   const anchorFairness = buildAnchorFairnessReport(mapData, allPropSpawnFields);
 
   const roadEndsNotAtPlace = countRoadEndsNotAtPlace(mapData);
   const asphaltOnWaterNoStructure = countAsphaltOnWaterNoStructure(mapData);
   const settlementCount = spawns.length + districts.length;
-  const hasSettlementLoop = detectSettlementLoop(biomes, size);
+  // Scene spurs and pads are dead ends: leave their paving out so a spur filling a gap in the
+  // coarse grid cannot hide the settlement loop it hangs off.
+  let loopBiomes = biomes;
+  if (mapData.scenePavedTiles && mapData.scenePavedTiles.length > 0) {
+    loopBiomes = biomes.slice();
+    for (const idx of mapData.scenePavedTiles) loopBiomes[idx] = AUDIT_BIOME.DIRT;
+  }
+  const hasSettlementLoop = detectSettlementLoop(loopBiomes, size);
 
   const gm = mapData.generationMetrics;
   const generationMetrics: MapGenerationMetrics = gm
     ? { ...gm }
     : {
-        generationMs: 0,
         routerNodeExpansions: 0,
         placementAttempts: 0,
         propsPlaced: props.length,
@@ -2124,28 +2662,171 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     }
   }
 
+  let linkEndsOutsidePlaceReach = 0;
+  let linksSharingPath = 0;
+  let selfLinks = 0;
+  let pipelineCrossingsWithoutBridge = 0;
+  let pipeBridgesWithoutPipeOnBothApproaches = 0;
+  let powerLinksWithFewerThanTwoPylons = 0;
+  let scenePowerLinksWithFewerThanTwoPylons = 0;
+  let zeroLengthLinks = 0;
+  const sceneUtilityLinkIds = new Set<number>();
+  for (const site of sceneSites) for (const id of site.utilityLinkIds) sceneUtilityLinkIds.add(id);
+  if (mapData.worldGraph) {
+    const wg = mapData.worldGraph;
+    const radii = districtRadiusLookup(districts);
+    const pathCounts = new Map<string, number>();
+    for (let i = 0; i < wg.links.length; i++) {
+      const link = wg.links[i];
+      if (link.from === link.to) selfLinks++;
+      if (link.path.length < 2 || !pathHasLength(link.path)) zeroLengthLinks++;
+      const pFrom = getPlaceById(wg, link.from);
+      const pTo = getPlaceById(wg, link.to);
+      if (
+        !pFrom ||
+        !pTo ||
+        link.path.length === 0 ||
+        !linkEndWithinPlaceReach(pFrom, link.path[0], radii) ||
+        !linkEndWithinPlaceReach(pTo, link.path[link.path.length - 1], radii)
+      ) {
+        linkEndsOutsidePlaceReach++;
+      }
+      const key = linkPathKey(link.path);
+      pathCounts.set(key, (pathCounts.get(key) || 0) + 1);
+    }
+    for (const n of pathCounts.values()) if (n > 1) linksSharingPath += n;
+
+    const pipeBridgeTiles = indexedProps.filter((ip) => ip.type === 'pipeBridge');
+    const pipePieces = indexedProps.filter(
+      (ip) => ip.type === 'pipelineSegmentRun' || ip.type === 'pipelineJunctionValve'
+    );
+    const bridgeReach2 = PIPE_BRIDGE_SITE_REACH * PIPE_BRIDGE_SITE_REACH;
+    for (let i = 0; i < cachedPipeCrossings.length; i++) {
+      const c = cachedPipeCrossings[i];
+      if (!pipeBridgeTiles.some((b) => (b.tx - c.tx) ** 2 + (b.tz - c.tz) ** 2 <= bridgeReach2)) {
+        pipelineCrossingsWithoutBridge++;
+      }
+    }
+    const pipeLinks = wg.links.filter((l) => l.cls === 'pipeline' && l.path.length >= 2);
+    for (let i = 0; i < pipeBridgeTiles.length; i++) {
+      const b = pipeBridgeTiles[i];
+      let best: (typeof pipeLinks)[number] | null = null;
+      let bestD = PIPE_BRIDGE_SITE_REACH;
+      for (let li = 0; li < pipeLinks.length; li++) {
+        const d = distanceToPath(b.tx, b.tz, pipeLinks[li].path);
+        if (d <= bestD) {
+          bestD = d;
+          best = pipeLinks[li];
+        }
+      }
+      if (!best) {
+        pipeBridgesWithoutPipeOnBothApproaches++;
+        continue;
+      }
+      const cum = polylineCumulative(best.path);
+      const sb = projectOntoPolyline(best.path, cum, b.tx, b.tz).s;
+      let before = false;
+      let after = false;
+      for (let k = 0; k < pipePieces.length && !(before && after); k++) {
+        const pp = pipePieces[k];
+        const proj = projectOntoPolyline(best.path, cum, pp.tx, pp.tz);
+        if (proj.d > PIPE_APPROACH_OFFSET) continue;
+        const ds = proj.s - sb;
+        if (ds < 0 && ds >= -PIPE_APPROACH_REACH) before = true;
+        if (ds > 0 && ds <= PIPE_APPROACH_REACH) after = true;
+      }
+      if (!before || !after) pipeBridgesWithoutPipeOnBothApproaches++;
+    }
+    const pylonTiles = indexedProps.filter((ip) => ip.type === 'utilityPowerPylon');
+    for (let li = 0; li < powerLinks.length; li++) {
+      let n = 0;
+      for (let k = 0; k < pylonTiles.length && n < 2; k++) {
+        if (distanceToPath(pylonTiles[k].tx, pylonTiles[k].tz, powerLinks[li].path) <= PYLON_PATH_REACH) n++;
+      }
+      if (n < 2) {
+        powerLinksWithFewerThanTwoPylons++;
+        if (sceneUtilityLinkIds.has(powerLinks[li].id)) scenePowerLinksWithFewerThanTwoPylons++;
+      }
+    }
+  }
+  let crystalTilesOnAsphalt = 0;
+  const crystals = mapData.initialCrystals || [];
+  for (let i = 0; i < crystals.length; i++) {
+    const c = crystals[i];
+    if (biomes[c.tz * size + c.tx] === AUDIT_BIOME.ASPHALT) crystalTilesOnAsphalt++;
+  }
+
+  let bridgesNamedByNoCrossing = 0;
+  let crossingsNamingForeignBridge = 0;
+  let bridgeCrossingsNamingNoBridge = 0;
+  {
+    const spans = [...(mapData.bridges || []), ...(mapData.viaducts || [])];
+    const spanById = new Map(spans.map((sp) => [sp.id, sp]));
+    const namedIds = new Set<string>();
+    const links = mapData.worldGraph?.links || [];
+    for (let li = 0; li < links.length; li++) {
+      const crossings = links[li].crossings;
+      for (let ci = 0; ci < crossings.length; ci++) {
+        const cr = crossings[ci];
+        if (cr.kind === 'tunnel') continue;
+        if (cr.bridgeId === undefined) {
+          if (cr.kind === 'bridge' || cr.kind === 'causeway' || cr.kind === 'viaduct') bridgeCrossingsNamingNoBridge++;
+          continue;
+        }
+        namedIds.add(cr.bridgeId);
+        const sp = spanById.get(cr.bridgeId);
+        if (!sp || !crossingBelongsToBridge(cr, sp)) crossingsNamingForeignBridge++;
+      }
+    }
+    for (let i = 0; i < spans.length; i++) if (!namedIds.has(spans[i].id)) bridgesNamedByNoCrossing++;
+  }
+
+  // Destroyable crossings (bridges, causeways, viaducts) and tunnels that no link crossing names: a
+  // destroyed or collapsed one would sever nothing (#59).
+  let crossingsNamedByNoLink = 0;
+  {
+    const named = new Set<string>();
+    for (const link of mapData.worldGraph?.links || []) {
+      for (const cr of link.crossings) if (cr.bridgeId !== undefined) named.add(cr.bridgeId);
+    }
+    for (const sp of [...(mapData.bridges || []), ...(mapData.viaducts || []), ...(mapData.tunnels || [])]) {
+      if (!named.has(sp.id)) crossingsNamedByNoLink++;
+    }
+  }
+
   const { connectedBases: worldGraphPavedConnectedSpawns, totalBases } = countPavedConnectedBases(mapData.worldGraph);
   const allSpawnsConnectedByPavedLinks =
     totalBases === spawns.length && worldGraphPavedConnectedSpawns === spawns.length;
 
-  let cutCrossingsDisconnectingSpawnsCount = 0;
-  if (allSpawnsConnectedByPavedLinks && mapData.worldGraph && Array.isArray(mapData.worldGraph.links)) {
-    const chokes = mapData.collapsibleChokes || [];
-    for (let i = 0; i < mapData.worldGraph.links.length; i++) {
-      const link = mapData.worldGraph.links[i];
-      if (!link || link.state !== 'intact') continue;
-      if (link.cls !== 'highway' && link.cls !== 'arterial') continue;
-      const hasCutCrossing =
-        link.crossings.some(
-          (cr) => cr.kind === 'bridge' || cr.kind === 'causeway' || cr.kind === 'viaduct' || cr.kind === 'tunnel'
-        ) || chokes.some((ch) => distanceToPath(ch.tx, ch.tz, link.path) <= 4.5);
-      if (!hasCutCrossing) continue;
-      link.state = 'severed';
-      const { connectedBases } = countPavedConnectedBases(mapData.worldGraph);
-      link.state = 'intact';
-      if (connectedBases < totalBases) cutCrossingsDisconnectingSpawnsCount++;
+  // Cut crossings (#64), on the walk grid units path on: block one crossing's or choke's own tiles (a
+  // tunnel's whole cross-section) and check that every spawn still reaches every other.
+  const cutCrossingsDisconnectingSpawns: string[] = [];
+  if (spawns.length >= 2 && spawnsWalkConnected(mapData.walkGrid, biomes, mapData.heights, size, spawns)) {
+    const blockable: Array<{ id: string; tiles: ReadonlyArray<{ tx: number; tz: number }> }> = [
+      ...(mapData.bridges || []).map((b) => ({ id: b.id, tiles: b.tiles || [] })),
+      ...(mapData.viaducts || []).map((v) => ({ id: v.id, tiles: v.tiles || [] })),
+      ...(mapData.collapsibleChokes || []).map((c) => ({ id: c.id, tiles: c.tiles || [] })),
+      ...(mapData.tunnels || []).map((t) => ({
+        id: t.id,
+        tiles: tunnelCrossSectionTiles(t, mapData.walkGrid, size),
+      })),
+    ];
+    const walk = new Uint8Array(mapData.walkGrid);
+    for (const item of blockable) {
+      const saved: number[] = [];
+      for (const t of item.tiles) {
+        const idx = t.tz * size + t.tx;
+        saved.push(walk[idx]);
+        walk[idx] = 0;
+      }
+      if (!spawnsWalkConnected(walk, biomes, mapData.heights, size, spawns))
+        cutCrossingsDisconnectingSpawns.push(item.id);
+      item.tiles.forEach((t, i) => {
+        walk[t.tz * size + t.tx] = saved[i];
+      });
     }
   }
+  const cutCrossingsDisconnectingSpawnsCount = cutCrossingsDisconnectingSpawns.length;
 
   const signTruth = auditSignTruth(mapData);
 
@@ -2165,6 +2846,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     allBasesAndDistrictsJoinedByRoad: roadJoinedBases === spawns.length && roadJoinedDistricts === districts.length,
     realBridgesCount: bridges.length,
     bridgeSidesReachingNoPlace,
+    bridgeSidesReachingNoPlaceViaCrossings,
     bridgesShorterThan8Tiles,
     tunnelsCount: tunnels.length,
     standaloneBridgePropsCount,
@@ -2174,10 +2856,41 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     severedLinksCount,
     severedLinksWithoutAlternateRoute,
     cutCrossingsDisconnectingSpawnsCount,
+    cutCrossingsDisconnectingSpawns,
+    crossingsNamedByNoLink,
+    objectCounts: {
+      relays: (mapData.salvageNodes || []).length,
+      uniqueLandmarks: (mapData.techLandmarks || []).filter((l) => l.type !== 'substation' && l.type !== 'watch_post')
+        .length,
+      strongpoints: (mapData.garrisons || []).filter(
+        (g) => (g.type || 'garrison_strongpoint') === 'garrison_strongpoint'
+      ).length,
+      bunkers: (mapData.garrisons || []).filter((g) => g.type === 'precinct_bunker').length,
+      cryoLeaks: (mapData.cryoLeaks || []).length,
+      chokes: (mapData.collapsibleChokes || []).length,
+      bridges: (mapData.bridges || []).length,
+      tunnels: (mapData.tunnels || []).length,
+      stealthParks: (mapData.stealthParks || []).length,
+      geoVents: (mapData.geoVents || []).length,
+      streetTransformers: (mapData.streetTransformers || []).length,
+      relics: (mapData.relicSpawns || []).length,
+      caches: (mapData.cacheSpawns || []).length,
+      vaults: (mapData.vaultSpawns || []).length,
+    },
     powerLinksCount,
     pipelineLinksCount,
     utilityLinksMissingPlaceCount,
     powerPylonsNotOnLink,
+    linkEndsOutsidePlaceReach,
+    linksSharingPath,
+    selfLinks,
+    pipelineCrossingsWithoutBridge,
+    pipeBridgesWithoutPipeOnBothApproaches,
+    powerLinksWithFewerThanTwoPylons,
+    crystalTilesOnAsphalt,
+    bridgesNamedByNoCrossing,
+    crossingsNamingForeignBridge,
+    bridgeCrossingsNamingNoBridge,
     totalPropsCount: props.length,
     outskirtsStructuresTotal,
     outskirtsStructuresInScene,
@@ -2192,12 +2905,32 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     scenesCount: Math.max(sceneSites.length, vignettes.length),
     scenicScenesCount,
     ruleScenesCount,
-    kitsAvailableCount: DEFAULT_SCENE_KITS.length,
+    scenicKitsCount,
+    capOneKitsOverCap,
+    objectiveKitsCount,
+    objectiveSitesWithoutProps,
+    nonTapPowerLinks,
+    nonTapPipelineLinks,
+    networkPipeBridges,
+    networkUtilitySitesOnLane,
+    scenesByState,
+    sceneSitePropIdsMissing,
+    sceneSiteRefsDangling,
+    scenePowerLinksWithFewerThanTwoPylons,
+    zeroLengthLinks,
+    spurLinksWithUnpavedPath,
+    scenicPartsInsideKeepout,
+    startViewSpawnsFilled,
+    districtKerbAccentShare,
+    hazardsWithoutSite,
+    hazardFeedersFromBase,
+    ruleLandmarksMissing,
     sceneKindsCount: sceneKinds.length,
     sceneKinds,
     roadServedScenesCount,
     roadServedScenesMissingSpurCount,
     spawnToSpawnPathDeltaRatio,
+    spawnToSpawnPropPathDeltaRatio,
     linkLaneBlockingViolationsCount,
     anchorFairness,
     roadEndsNotAtPlace,

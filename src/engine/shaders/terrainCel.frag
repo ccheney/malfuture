@@ -30,6 +30,10 @@ layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
+// Night weight of the baked light map. At 1.0 the worst night review shots ran 1.79x master's mean
+// luminance; at 0.5 every shot stays under the 1.6x bound while roads and districts still read as light.
+const float BAKED_NIGHT_GAIN = 0.5;
+
 void main() {
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
@@ -39,9 +43,11 @@ void main() {
   if (fogMasks.x <= 0.0001 && uShowPlacementGrid < 0.5) {
     vec3 cloudEmissive = vec3(0.0);
     vec3 fogCloudCol = sampleFogCloud(vWorldPos, cloudEmissive);
+    // Links and districts glow faintly through unexplored fog, by night only (and stay dark ahead of the intro wave)
     float introWaveFog = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
-    fogCloudCol += bakedLight * (0.14 + uWeatherNight * 0.16) * introWaveFog;
-    cloudEmissive += bakedLight * (0.22 + uWeatherNight * 0.24) * introWaveFog;
+    vec3 fogBaked = bakedLight * mix(0.03, BAKED_NIGHT_GAIN, uWeatherNight) * introWaveFog;
+    fogCloudCol += fogBaked * 0.10;
+    cloudEmissive += fogBaked * 0.10;
     outColor = vec4(clamp(fogCloudCol, 0.0, 1.0), 1.0);
     outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
     outEmissive = vec4(cloudEmissive, 0.0);
@@ -466,22 +472,28 @@ void main() {
   float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
   vec3 cloudEmissive = vec3(0.0);
   vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
+  // Baked light map, one budget across its three paths: it tints the lit ground through the albedo
+  // (so tile lines, lot outlines and road paint stay readable), adds a small share to the emissive
+  // buffer for bloom, and feeds the traced bounce in rtGi.frag. Close to nothing by day.
+  float bakedNight = mix(0.03, BAKED_NIGHT_GAIN, uWeatherNight);
   if (fogMasks.x < 0.999) {
-    fogCloudCol += bakedLight * (0.14 + uWeatherNight * 0.16) * introWave;
-    cloudEmissive += bakedLight * (0.22 + uWeatherNight * 0.24) * introWave;
+    vec3 fogBaked = bakedLight * bakedNight * introWave;
+    fogCloudCol += fogBaked * 0.10;
+    cloudEmissive += fogBaked * 0.10;
   }
 
-  float bakedScale = mix(0.42, 1.05, uWeatherNight) * (1.0 - waterMask * 0.65) * introWave;
-  vec3 bakedPool = bakedLight * bakedScale;
-  vec3 landGlow = (rootGlow * introWave + slagGlow + decalGlow * introWave + bakedPool * 0.68) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  float glowFade = fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  vec3 bakedPool = bakedLight * bakedNight * (1.0 - waterMask * 0.65) * introWave;
+  vec3 bakedGlow = bakedPool * 0.07 * glowFade;
+  vec3 landGlow = (rootGlow * introWave + slagGlow + decalGlow * introWave) * glowFade;
   float veinBlend = clamp(max(max(virMask, volMask), starMask) * 0.48, 0.0, 0.58) * fogMasks.x;
   litLand = mix(litLand, landGlow * 1.1, veinBlend);
-  litLand += bakedPool * 0.48 * mix(0.45, 1.0, fogMasks.y) + landGlow * 0.36;
+  litLand += landGlow * 0.42 + bakedPool * (landAlbedo * 0.6 + 0.02) * mix(0.45, 1.0, fogMasks.y);
   litLand = mix(fogCloudCol, litLand, fogMasks.x);
 
   // Animated organic luminous acid-green river water seamlessly blended along curved shorelines
   vec3 finalTerrain = litLand;
-  vec3 finalEmissive = landGlow + cloudEmissive * (1.0 - fogMasks.x);
+  vec3 finalEmissive = landGlow + bakedGlow + cloudEmissive * (1.0 - fogMasks.x);
   if (waterMask > 0.001) {
     float surgeSpeed = 1.0 + acidSurge * 0.85;
     vec2 wUv1 = vWorldPos.xz * 0.065 + vec2(uTime * 0.045 * surgeSpeed, uTime * 0.020 * surgeSpeed);
@@ -510,7 +522,7 @@ void main() {
     riverGlow *= waterPulse * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
 
     finalTerrain = mix(litLand, waterCol, waterMask);
-    finalEmissive = mix(landGlow, riverGlow, waterMask) + cloudEmissive * (1.0 - fogMasks.x);
+    finalEmissive = mix(landGlow + bakedGlow, riverGlow, waterMask) + cloudEmissive * (1.0 - fogMasks.x);
   }
 
   // Unified GPU base influence frontier (single crisp union contour at inf == 0.5, zero internal overlaps)

@@ -35,6 +35,9 @@ import type {
   MapTheme,
   ProductionQueueItem,
   RelicTeamBonuses,
+  RocketFlameKind,
+  RocketStagePose,
+  StarshipMissionPhase,
   StrategyAdjacencyBonuses,
   StrategyDirectiveBonuses,
   StrategyDoctrineBonuses,
@@ -57,6 +60,7 @@ import { repairDronesMethods } from './sim/repairDrones.js';
 import { combatDamageMethods } from './sim/combatDamage.js';
 import { commandsMethods } from './sim/commands.js';
 import { serializationMethods } from './sim/serialization.js';
+export { SAVE_VERSION, validateSavedSnapshot, validateSavedMatchPayload } from './sim/serialization.js';
 import { netCommandsMethods } from './sim/netCommands.js';
 import { netSnapshotApplyMethods } from './sim/netSnapshotApply.js';
 
@@ -145,6 +149,7 @@ export interface SimUnitState extends UnitState {
   _deadHandled?: boolean;
   _pendingGarrisonId?: number | string;
   wasVisibleToLocal?: boolean;
+  lastSeenLocalTime?: number;
   _blockedSec?: number;
   _blockedRepathAt?: number;
   _blockedGridVer?: number;
@@ -192,6 +197,7 @@ export interface SimBuildingState extends BuildingState {
   _deployHpRatio?: number;
   _deadHandled?: boolean;
   wasVisibleToLocal?: boolean;
+  lastSeenLocalTime?: number;
   _infSources?: InfluenceSource[];
   _infTick?: number;
   _infVer?: number;
@@ -530,6 +536,11 @@ export interface SimScrapField {
   isWreckagePile: boolean;
 }
 
+// The stage-pose and mission-phase contracts live in types.ts; these names are kept for sim callers.
+export type SimRocketFlameKind = RocketFlameKind;
+export type SimRocketStagePose = RocketStagePose;
+export type SimStarshipMissionPhase = StarshipMissionPhase;
+
 export interface SimLaunchingRocket {
   id: number;
   buildingId: number;
@@ -538,8 +549,22 @@ export interface SimLaunchingRocket {
   baseY: number;
   y: number;
   z: number;
+  padX: number;
+  padY: number;
+  padZ: number;
+  dirX: number;
+  dirZ: number;
   age: number;
   duration: number;
+  phase: SimStarshipMissionPhase;
+  satsDeployed: boolean;
+  padDestroyed: boolean;
+  stageSepFired: boolean;
+  boosterCatchFired: boolean;
+  shipFlipFired: boolean;
+  shipCatchFired: boolean;
+  booster: SimRocketStagePose;
+  ship: SimRocketStagePose;
 }
 
 export interface SimBurnupSat {
@@ -615,7 +640,20 @@ export interface SimBusAudioEvent {
   x?: number;
   z?: number;
   label?: string;
+  /** false: an announce event whose spoken line is skipped (ping, toast and sound still play). */
+  voiced?: boolean;
+  /** Voice the line anyway when this team is the viewer's team or an ally. */
+  voiceForTeam?: number;
   [key: string]: unknown;
+}
+
+export interface AlertPingOptions {
+  /** false keeps the ping and the announce event but asks the consumer not to speak the cue. */
+  voiced?: boolean;
+  /** Skip the spatial/temporal ping dedup (used for relic transit pings throttled per core). */
+  bypassDedup?: boolean;
+  /** Voice an unvoiced cue anyway for this team and its allies (decided by the consumer). */
+  voiceForTeam?: number;
 }
 
 export interface SimNetEvent {
@@ -676,6 +714,8 @@ export interface SimWeather {
   gustPhase: number;
   lightningFlash: number;
   lightningCooldown: number;
+  /** The MapTheme's weather bias (#79): weighs the next-weather draw toward this type. */
+  bias?: string | null;
   [key: string]: unknown;
 }
 
@@ -1147,6 +1187,7 @@ export interface SimAIController {
 }
 
 export interface SimulationSlot {
+  name?: string;
   isHuman?: boolean;
   isAI?: boolean;
   type?: 'human' | 'ai' | string;
@@ -1442,6 +1483,7 @@ export class Simulation {
 
     const resolvedSlots: Array<{
       slotIndex: number;
+      name?: string;
       isHuman: boolean;
       faction: string;
       difficulty: string;
@@ -1464,6 +1506,7 @@ export class Simulation {
                   : i === 0;
         resolvedSlots.push({
           slotIndex: i,
+          name: s.name,
           isHuman: slotIsHuman,
           faction: resolveFaction(s.faction, i),
           difficulty: s.difficulty || s.aiDifficulty || difficulty,
@@ -1492,6 +1535,7 @@ export class Simulation {
 
     this.teams = resolvedSlots.map((slot, idx) =>
       createTeamState(idx, slot.faction, {
+        name: slot.name,
         allianceTeam: slot.allianceTeam,
         colorIndex: slot.colorIndex,
         difficulty: slot.difficulty,
@@ -1504,7 +1548,11 @@ export class Simulation {
       this.teams[i].isAI = !this.teams[i].isHuman;
     }
 
-    this.localTeam = clamp(Math.floor(Number(localTeam) || 0), 0, Math.max(0, this.teams.length - 1));
+    const rawLocalTeam = Math.floor(Number(localTeam));
+    this.localTeam =
+      Number.isFinite(rawLocalTeam) && rawLocalTeam < 0
+        ? -1
+        : clamp(Number.isFinite(rawLocalTeam) ? rawLocalTeam : 0, 0, Math.max(0, this.teams.length - 1));
     this.playerTeam = this.localTeam;
     this._netEvents = [];
     this._netEventSeq = 0;
@@ -1700,13 +1748,13 @@ export class Simulation {
     this.recalculateEconomy();
     this._rebuildInfluenceField();
     this.teamFogs = this.teams.map((_, ti) =>
-      ti === (this.localTeam ?? 0)
+      this.localTeam >= 0 && ti === this.localTeam
         ? this.fog
-        : (new FogOfWar(this.map.size, { trackTexture: false }) as unknown as SimFog)
+        : (new FogOfWar(this.map.size, { trackTexture: this.localTeam < 0 && ti === 0 }) as unknown as SimFog)
     );
     this._revealOpeningVista();
     this._updateWallConnections();
-    this._prevLocalLowPower = Boolean(this.teams[this.localTeam ?? 0]?.lowPower);
+    this._prevLocalLowPower = this.localTeam >= 0 ? Boolean(this.teams[this.localTeam]?.lowPower) : false;
     this._simInitialized = true;
 
     this.aiControllers = [];
@@ -1728,7 +1776,7 @@ export class Simulation {
     if (!ts || ts.defeated) return false;
     ts.isHuman = false;
     ts.isAI = true;
-    ts.difficulty = AI_DIFFICULTIES[difficulty as keyof typeof AI_DIFFICULTIES] ? difficulty : 'normal';
+    ts.difficulty = Object.hasOwn(AI_DIFFICULTIES, difficulty) ? difficulty : 'normal';
     const existing = this.aiControllers.find((c) => c && c.team === teamIndex);
     if (existing) return true;
     const ctrl = new AIController(this, teamIndex, { difficulty: ts.difficulty }) as unknown as SimAIController;
@@ -2246,6 +2294,11 @@ export class Simulation {
     if (!anyAlive || !firstAlive) {
       this.gameOver = true;
       this.winner = -1;
+    } else if (lt < 0) {
+      if (uniqueAlliances === 1) {
+        this.gameOver = true;
+        this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
+      }
     } else if (uniqueAlliances === 1) {
       this.gameOver = true;
       if (this.isAllyTeam(lt, firstAlive.id)) {

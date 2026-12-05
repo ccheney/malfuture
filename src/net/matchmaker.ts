@@ -99,6 +99,16 @@ function makeMatchmakerError(message: string, status?: number, code?: string): M
   return err;
 }
 
+/**
+ * Human players in a listed room. A spectator host with no guests lists 0; only a missing or
+ * non-numeric value falls back to 1 (the host itself).
+ */
+export function normalizePlayerCount(players: unknown): number {
+  const n = Number(players);
+  if (players === undefined || players === null || players === '' || !Number.isFinite(n)) return 1;
+  return Math.max(0, Math.min(6, Math.floor(n)));
+}
+
 export class MatchmakerClient {
   endpoint: string;
   heartbeatIntervalMs: number;
@@ -518,7 +528,7 @@ export class MatchmakerClient {
 
     const payload: MatchmakerRoomPayload = {
       hostName: hostName || 'Commander',
-      players: Math.max(1, Number(players) || 1),
+      players: normalizePlayerCount(players),
       maxPlayers: Math.max(2, Math.min(6, Number(maxPlayers) || 2)),
       mapId: mapId || 'rustbasin',
       mapName: mapName || 'Rustbasin Gulch',
@@ -556,7 +566,7 @@ export class MatchmakerClient {
   } = {}): Promise<MatchmakerApiResponse | null> {
     if (!this.activeCode || (!this.hostSecret && !this._hostPqcIdentity)) return Promise.resolve(null);
 
-    const p = Math.max(1, Number(players) || 1);
+    const p = normalizePlayerCount(players);
     const m = Math.max(2, Math.min(6, Number(maxPlayers) || 2));
     this._lastPayload = {
       hostName: hostName || this._lastPayload?.hostName || 'Commander',

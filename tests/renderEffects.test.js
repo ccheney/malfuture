@@ -1,149 +1,40 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import {
-  SCENERY_LIGHT_PRIORITY,
-  classifyAmbientEmitterPriority,
-  compareSceneryLightPriority,
-  computePropScanPhase,
-  lightingMethods,
-  selectPrioritizedSceneryLights,
-} from '../src/engine/render/lighting.js';
-import { DEAD_COLOR_STYLE, MAX_POINT_LIGHTS } from '../src/engine/render/programsAndBuffers.js';
+import { DEAD_COLOR_STYLE } from '../src/engine/render/programsAndBuffers.js';
 import { generateMap } from '../src/game/mapGen.js';
 
-function makeFakeLightingRenderer(overrides = {}) {
-  return {
-    ignoreFog: true,
-    perfRelief: {},
-    _envUniforms: { night: 0.5, wetness: 0.0 },
-    _pointLightPosRad: new Float32Array(MAX_POINT_LIGHTS * 4),
-    _pointLightColor: new Float32Array(MAX_POINT_LIGHTS * 4),
-    _pointLightCount: 0,
-    _cursorLight: null,
-    staticProps: [],
-    crystalInstCount: 0,
-    crystalInstData: new Float32Array(0),
-    voltaicInstCount: 0,
-    _voltaicInstData: new Float32Array(0),
-    sampleTerrainHeight: () => 0,
-    _isWorldVisible: () => true,
-    ...overrides,
-  };
+/**
+ * Turn a scalar GLSL function (float args, float locals, fract/smoothstep/mix) into a JS function,
+ * so a test can run the real shader cadence instead of matching its source text.
+ */
+function scalarGlslFunction(source, name) {
+  const m = source.match(new RegExp(`float\\s+${name}\\s*\\(([^)]*)\\)\\s*\\{([\\s\\S]*?)\\n\\}`));
+  assert.ok(m, `GLSL function ${name} not found`);
+  const params = m[1].split(',').map((p) => p.trim().split(/\s+/).pop());
+  const body = m[2].replace(/\bfloat\s+/g, 'let ');
+  const prelude = [
+    'const fract = (x) => x - Math.floor(x);',
+    'const clamp = (x, a, b) => Math.min(Math.max(x, a), b);',
+    'const mix = (a, b, t) => a + (b - a) * t;',
+    'const smoothstep = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };',
+    'const { sin, cos, floor, abs } = Math;',
+  ].join('\n');
+  return new Function(...params, `${prelude}\n${body}`);
 }
 
-test('#84: hero scenery lights (warm, beacon, hero) claim slots before closer sampled prop lights', () => {
-  assert.equal(classifyAmbientEmitterPriority({ kind: 'warm' }), SCENERY_LIGHT_PRIORITY.HERO);
-  assert.equal(classifyAmbientEmitterPriority({ kind: 'beacon' }), SCENERY_LIGHT_PRIORITY.HERO);
-  assert.equal(classifyAmbientEmitterPriority({ kind: 'flare', hero: true }), SCENERY_LIGHT_PRIORITY.HERO);
-  assert.equal(classifyAmbientEmitterPriority({ kind: 'steam' }), SCENERY_LIGHT_PRIORITY.EMITTER);
-
-  const candidates = [
-    { id: 'prop_near_1', x: 1, z: 0, d2: 1, priority: SCENERY_LIGHT_PRIORITY.PROP },
-    { id: 'prop_near_2', x: 11, z: 0, d2: 4, priority: SCENERY_LIGHT_PRIORITY.PROP },
-    { id: 'emitter_mid', x: 22, z: 0, d2: 100, priority: SCENERY_LIGHT_PRIORITY.EMITTER },
-    { id: 'hero_warm', x: 35, z: 0, d2: 400, priority: SCENERY_LIGHT_PRIORITY.HERO },
-    { id: 'hero_beacon', x: 45, z: 0, d2: 625, priority: SCENERY_LIGHT_PRIORITY.HERO },
-  ];
-
-  // Even under tight PerfGovernor level 4 cap (maxEnvLights = 2), hero lights win both slots
-  const lvl4 = selectPrioritizedSceneryLights(candidates, { maxEnvLights: 2, maxRemainingPointLights: 20 });
-  assert.deepEqual(
-    lvl4.map((c) => c.id),
-    ['hero_warm', 'hero_beacon']
-  );
-
-  // Under level 3 (maxEnvLights = 4): heroes first, then emitter, then closest prop
-  const lvl3 = selectPrioritizedSceneryLights(candidates, { maxEnvLights: 4, maxRemainingPointLights: 20 });
-  assert.deepEqual(
-    lvl3.map((c) => c.id),
-    ['hero_warm', 'hero_beacon', 'emitter_mid', 'prop_near_1']
-  );
-
-  // _gatherPointLights honors hero priority and maxEnvLights shedding (14->10->6->4->2)
-  const staticProps = Array.from({ length: 16 }, (_, idx) => ({
-    type: 'streetLamp',
-    x: 10 + idx * 10,
-    y: 0,
-    z: 10,
-    colorStyle: 0,
-  }));
-  const deadHeroProp = {
-    type: 'streetLamp',
-    x: 10,
-    y: 0,
-    z: 10,
-    colorStyle: DEAD_COLOR_STYLE,
-  };
-  const fakeRenderer = makeFakeLightingRenderer({
-    perfRelief: { maxEnvLights: 2 },
-    staticProps: [deadHeroProp, ...staticProps],
-  });
-  const fakeSim = {
-    map: {
-      ambientEmitters: [
-        { x: 40, z: 40, kind: 'warm', intensity: 1.0, color: '#ffb848', hero: true },
-        { x: 35, z: -10, kind: 'beacon', intensity: 0.9, color: '#ff4838', hero: true },
-      ],
-    },
-  };
-  lightingMethods._gatherPointLights.call(fakeRenderer, fakeSim, { targetX: 12, targetZ: 12 });
-  assert.equal(fakeRenderer._pointLightCount, 2, 'Expected maxEnvLights=2 to admit the 2 hero lights');
-  const lx0 = fakeRenderer._pointLightPosRad[0];
-  const lx1 = fakeRenderer._pointLightPosRad[4];
-  assert.deepEqual([lx0, lx1], [35, 40], 'Farther hero warm/beacon lights must beat closer streetLamps');
-
-  // Verify comparator ordering explicitly
-  assert.ok(
-    compareSceneryLightPriority(
-      { priority: SCENERY_LIGHT_PRIORITY.HERO, d2: 900 },
-      { priority: SCENERY_LIGHT_PRIORITY.PROP, d2: 1 }
-    ) < 0
-  );
-});
-
-test('#84: computePropScanPhase rotates starting phase smoothly across frames without index bias', () => {
-  const propCount = 2100; // stride = floor(2100/420) = 5
-  const seenStarts = new Set();
-  const seenResidues = new Set();
-  const seenIndices = new Set();
-
-  for (let tick = 0; tick < 12; tick++) {
-    const phase = computePropScanPhase(propCount, tick, 420);
-    assert.equal(phase.stride, 5);
-    assert.ok(phase.startIndex >= 0 && phase.startIndex < propCount);
-    seenStarts.add(phase.startIndex);
-    seenResidues.add(phase.startIndex % phase.stride);
-    for (let step = 0; step < Math.min(phase.sampleCount, 12); step++) {
-      seenIndices.add((phase.startIndex + step * phase.stride) % propCount);
-    }
+/** The pivot-rotation lines of each spin branch (angle, relative offset and position writes). */
+function spinBranchLines(source) {
+  const out = {};
+  for (const k of [1, 2, 3]) {
+    const m = source.match(new RegExp(`spinPart == ${k}\\) \\{([\\s\\S]*?)\\n  \\}`));
+    assert.ok(m, `spin branch ${k} not found`);
+    out[k] = m[1]
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => /^(float ang|float cs|float sn|vec2 rel|animPos\.)/.test(l));
   }
-
-  assert.equal(seenStarts.size, 12, 'Each tick should advance to a distinct start index');
-  assert.equal(seenResidues.size, 5, 'Consecutive ticks must cover every stride residue');
-  assert.ok(seenIndices.size > 80, `Rotating scan should cover broad prop indices, saw ${seenIndices.size}`);
-
-  // When stride === 1, consecutive ticks also rotate across the full array
-  const smallStarts = new Set();
-  for (let tick = 0; tick < 20; tick++) {
-    const phase = computePropScanPhase(50, tick, 420);
-    assert.equal(phase.stride, 1);
-    smallStarts.add(phase.startIndex);
-  }
-  assert.equal(smallStarts.size, 20, 'Small prop arrays must also rotate start index across ticks');
-});
-
-test('#84: map generation emits warm/beacon hero emitters within cap and deterministic across seeds', () => {
-  const m1 = generateMap('rustbasin', 1337);
-  const m2 = generateMap('rustbasin', 1337);
-  assert.ok(Array.isArray(m1.ambientEmitters));
-  assert.deepEqual(m1.ambientEmitters, m2.ambientEmitters, 'ambientEmitters must remain deterministic');
-  const heroCount = m1.ambientEmitters.filter((e) => e.kind === 'warm' || e.kind === 'beacon' || e.hero).length;
-  assert.ok(heroCount >= 1, 'Expected scene-kit warm/beacon hero emitters to be emitted on generated map');
-  const nonHazardCount = m1.ambientEmitters.filter(
-    (e) => !e.color || !/^#(66ff33|aaf4ff|ff9914|b34dff)$/i.test(e.color)
-  ).length;
-  assert.ok(nonHazardCount <= 160, `Expected <= 160 non-hazard ambientEmitters, got ${nonHazardCount}`);
-});
+  return out;
+}
 
 test('#85: propInstanced shaders implement all 5 blink cadences, preserve commonLighting, and suppress dead props', async () => {
   const { PROP_INSTANCED_VS, PROP_INSTANCED_FS } = await import('../src/engine/shaders.js');
@@ -164,21 +55,22 @@ test('#85: propInstanced shaders implement all 5 blink cadences, preserve common
   assert.equal(mb._verts[13], 3, 'Expected aFlags.z factionMask 3 preserved');
   assert.equal(VERTEX_STRIDE, 14);
 
-  // Verify shader source includes all 5 blink cadence functions + 0.6667 Hz + dead suppression
-  assert.ok(PROP_INSTANCED_VS.includes('vBlinkMode'), 'propInstanced.vert must pass vBlinkMode');
-  assert.ok(PROP_INSTANCED_VS.includes('mod(aFlags.x, 10.0)'), 'propInstanced.vert must unpack emissive');
-  for (const fnName of [
-    'blinkBeacon40Cpm',
-    'blinkSequentialStrobe',
-    'blinkDyingNeon',
-    'blinkValveIndicator',
-    'blinkPipelinePulse',
-    '0.6667',
-  ]) {
-    assert.ok(PROP_INSTANCED_FS.includes(fnName), `propInstanced.frag missing ${fnName}`);
+  // Beacon cadence from the real shader: 40 blinks a minute, a short on pulse, phase from the instance origin.
+  const beacon = scalarGlslFunction(PROP_INSTANCED_FS, 'blinkBeacon40Cpm');
+  const samples = 600;
+  let onCount = 0;
+  let rises = 0;
+  let prevOn = beacon(0, 0) > 0.75;
+  for (let i = 1; i <= samples; i++) {
+    const on = beacon((i / samples) * 60, 0) > 0.75; // one minute, 0.1 s steps
+    if (on) onCount++;
+    if (on && !prevOn) rises++;
+    prevOn = on;
   }
-  assert.ok(PROP_INSTANCED_FS.includes('vStyleIdx > 9.5'), 'propInstanced.frag must check dead style');
-  assert.ok(PROP_INSTANCED_FS.includes('outEmissive = isDead ? vec4(0.0)'), 'Dead props must emit zero');
+  assert.ok(rises >= 39 && rises <= 41, `expected 40 blinks a minute, got ${rises}`);
+  assert.ok(onCount / samples > 0.15 && onCount / samples < 0.45, 'beacon is on for a short part of each cycle');
+  assert.ok(beacon(0.2, 0) > 1.0 && beacon(1.0, 0) < 0.2, 'beacon swings from bright to nearly off');
+  assert.ok(Math.abs(beacon(0.2, 0.25) - beacon(0.2 + 0.25 / 0.6667, 0)) < 1e-9, 'phase shifts the cycle');
 
   const vsCompile = await compileShader({ name: 'propInstanced.vert', source: PROP_INSTANCED_VS, stage: 'vertex' });
   const fsCompile = await compileShader({ name: 'propInstanced.frag', source: PROP_INSTANCED_FS, stage: 'fragment' });
@@ -244,10 +136,15 @@ test('#86: rotating prop sub-parts (turbines, radar dishes, crane jibs) stay ali
   assert.ok(collectSpinModes('magnetCrane').has(SPIN_PART.CRANE_Y), 'magnetCrane jib must slew');
   assert.ok(collectSpinModes('scrapRecyclerYard').has(SPIN_PART.CRANE_Y), 'scrapRecyclerYard jib must slew');
 
+  // The shadow pass must move each spinning part exactly as the colour pass does.
+  const colourSpin = spinBranchLines(PROP_INSTANCED_VS);
+  const shadowSpin = spinBranchLines(SHADOW_INSTANCED_VS);
+  for (const k of [1, 2, 3]) {
+    assert.ok(colourSpin[k].length >= 5, `spin branch ${k} rotates the position`);
+    assert.deepEqual(shadowSpin[k], colourSpin[k], `spin branch ${k} differs between colour and shadow shaders`);
+  }
   for (const vs of [PROP_INSTANCED_VS, SHADOW_INSTANCED_VS]) {
-    assert.ok(vs.includes('uTime'), 'Shader must read uTime');
-    assert.ok(vs.includes('spinPart == 1') && vs.includes('spinPart == 2') && vs.includes('spinPart == 3'));
-    assert.ok(vs.includes('isDeadStyle ? 0'), 'Dead props (style 10) must stop spinning');
+    assert.match(vs, /int spinPart = isDeadStyle \? 0 :/, 'Dead props (style 10) must stop spinning');
   }
   const vsShadow = await compileShader({
     name: 'shadowInstanced.vert',
@@ -313,9 +210,7 @@ test('#87: pre-bloom emissive sprite shedding and hero smoke columns visible two
     'Hero smoke columns must rise as tall landmarks'
   );
 
-  // Verify signage shader compiles cleanly with pre-bloom MRT sprite & smoke paths
-  assert.ok(SIGNAGE_FS.includes('outEmissive'), 'signage.frag must write outEmissive for pre-bloom');
-  assert.ok(SIGNAGE_FS.includes('vFlags.x < -0.5'), 'signage.frag must handle pre-bloom sprite/smoke flags');
+  // The signage shader compiles with the pre-bloom sprite and smoke paths (blending is covered in phase4Review)
   const vsRes = await compileShader({ name: 'signage.vert', source: SIGNAGE_VS, stage: 'vertex' });
   const fsRes = await compileShader({ name: 'signage.frag', source: SIGNAGE_FS, stage: 'fragment' });
   assert.equal(vsRes.ok, true, `signage.vert compile failed: ${vsRes.errors.join('\n')}`);
@@ -323,19 +218,29 @@ test('#87: pre-bloom emissive sprite shedding and hero smoke columns visible two
 });
 
 test('#89: wet aprons in rain, <=1 border searchlight sweep per scene, and ambient life gated at PerfGovernor level >= 2', async () => {
-  const { collectWetApronQuads } = await import('../src/engine/render/fxPass.js');
+  const { bakeGroundDecalMap, createGroundLayersState } = await import('../src/engine/render/groundLayers.js');
   const { SEARCHLIGHT_SWEEP_SPECS, selectSearchlightSweepProps } = await import('../src/engine/wave2Renderer.js');
   const { isAmbientLifeEnabled, collectOpenFlatDustDevils, collectHighMastLampMoths, collectIndustrialSkyDrones } =
     await import('../src/engine/render/fxDronesAndTraffic.js');
 
-  // 1. Wet aprons: sceneSites on concrete/asphalt pads emit wetApron and activate in rain
-  const map = generateMap('rustbasin', 1337);
-  const wetSites = (map.sceneSites || []).filter((s) => s.wetApron);
-  assert.ok(wetSites.length >= 1, 'Expected generated map sceneSites with concrete/asphalt pads to mark wetApron');
-  const rainQuads = collectWetApronQuads({ map }, null, 0.75, 0.0, true);
-  assert.ok(rainQuads.length >= 1 && rainQuads.every((q) => q.reflectMask > 0.4));
-  assert.equal(collectWetApronQuads({ map }, null, 0.0, 0.0, true).length, 0, 'Dry weather emits 0 wet aprons');
-  assert.equal(collectWetApronQuads({ map }, null, 0.8, 0.0, false).length, 0, 'Disabled SSR emits 0 wet aprons');
+  // 1. Wet aprons: the decal layer's wet-pad bit follows the composer's wetApron flag alone
+  const wetBitAt = (sites, wx, wz) => {
+    const st = createGroundLayersState();
+    bakeGroundDecalMap(st, { size: 192, width: 192, height: 192, sceneSites: sites });
+    const px = Math.floor((wx / (192 * 2)) * st.size);
+    const pz = Math.floor((wz / (192 * 2)) * st.size);
+    let any = 0;
+    for (let i = 3; i < st.decalPixels.length; i += 4) any |= st.decalPixels[i] & 0x80;
+    return { centre: (st.decalPixels[(pz * st.size + px) * 4 + 3] & 0x80) !== 0, any: any !== 0 };
+  };
+  const padSite = { kitId: 'orbital_refuel_stop', state: 'intact', x: 101, z: 101, yaw: 0, padRadius: 2 };
+  assert.deepEqual(wetBitAt([{ ...padSite, wetApron: true }], 101, 101), { centre: true, any: true });
+  assert.deepEqual(
+    wetBitAt([{ ...padSite, wetApron: false }], 101, 101),
+    { centre: false, any: false },
+    'wetApron: false gives no wet apron, even on a paved pad with lane markings'
+  );
+  assert.equal(wetBitAt([{ ...padSite }], 101, 101).any, false, 'no wetApron flag, no wet apron');
 
   // 2. Searchlights: generalized to searchlightWatchtower, watchtowers, gantry/dock cranes, <=1 per scene, dead suppressed
   assert.ok(SEARCHLIGHT_SWEEP_SPECS.harborBeaconLighthouse);

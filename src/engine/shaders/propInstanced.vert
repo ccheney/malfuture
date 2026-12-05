@@ -21,6 +21,7 @@ out vec3 vViewNormal;
 out vec3 vColor;
 out vec3 vFlags;
 out float vBlinkMode;
+flat out float vBeaconPhase;
 out float vSeed;
 out float vStyleIdx;
 out float vObjectId;
@@ -174,6 +175,8 @@ void main() {
   vColor = resolvedColor;
   vFlags = vec3(rawEmissive, rawSpecHatch, aFlags.z);
   vBlinkMode = blinkMode;
+  // Beacon blink phase from the instance origin; fxPass beaconBlinkPhase() gives sprite halos the same value.
+  vBeaconPhase = fract(iPosScale.x * 0.173 + iPosScale.z * 0.127);
   vSeed = seed;
   vStyleIdx = styleIdx;
   vObjectId = iRotPhaseType.w;

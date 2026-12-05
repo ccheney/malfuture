@@ -18,7 +18,7 @@ import { generateMap, BIOME, findRoadLinksAtTile } from '../src/game/mapGen.js';
 import { DEAD_COLOR_STYLE, SKYLINE_SIGN_PROP_TYPES, isTileInStartViewport } from '../src/game/map/constants.js';
 import { PRESET_MAP_THEMES } from '../src/game/map/mapThemes.js';
 import { getSceneKitById } from '../src/game/map/sceneKits/index.js';
-import { PRESET_MAP_IDS } from '../src/game/reviewPoses.js';
+import { PRESET_MAP_IDS } from '../src/dev/reviewPoses.js';
 import {
   advanceHeldSimulation,
   clearIntroSettingsMemoryFallback,

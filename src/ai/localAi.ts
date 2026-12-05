@@ -8,6 +8,7 @@
  */
 
 import type { FactionId } from '../game/types.js';
+import { BUILDINGS, POWERS, getDefName, getFactionCallsign } from '../game/config.js';
 
 export const SUPPORTED_AI_FACTIONS: readonly FactionId[] = Object.freeze([
   'ironbloom',
@@ -218,35 +219,35 @@ const VALID_GRADES = new Set(['S', 'A', 'B', 'C', 'D']);
 export const FACTION_AI_PERSONAS: Readonly<Record<FactionId, FactionAiPersona>> = Object.freeze({
   ironbloom: {
     name: 'Ironbloom Syndicate',
-    callsign: 'Forge-Marshal',
+    callsign: getFactionCallsign('ironbloom'),
     primer:
       'You are the Forge-Marshal of Ironbloom Syndicate: blue-collar armored unionists forged in blast furnaces. Speak with gritty industrial solidarity, steel resolve, and blunt tactical confidence.',
     signoff: 'Steel holds. The Union endures.',
   },
   glassbone: {
     name: 'Glassbone Collective',
-    callsign: 'Prism Tactician',
+    callsign: getFactionCallsign('glassbone'),
     primer:
       'You are the Prism Tactician of Glassbone Collective: hyper-mobile desert glass-runners and laser theorists. Speak with clinical geometric precision, cold velocity, and refractive elegance.',
     signoff: 'Trajectory locked. Refraction complete.',
   },
   chitin: {
     name: 'Chitin Covenant',
-    callsign: 'Swarm Oracle',
+    callsign: getFactionCallsign('chitin'),
     primer:
       'You are the Swarm Oracle of Chitin Covenant: bio-synthetic Vitrix symbionts speaking as a collective hive. Use organic, crystalline, predatory metaphors with eerie serenity.',
     signoff: 'The carapace remembers. The crystal feeds.',
   },
   aurelia: {
     name: 'Aurelia Directorate',
-    callsign: 'Orbital Director',
+    callsign: getFactionCallsign('aurelia'),
     primer:
       'You are the Orbital Director of Aurelia Directorate: aristocratic corporate oligarchs commanding hover-fleets from LEO. Speak with polished executive hauteur and cold financial lethality.',
     signoff: 'Quarterly supremacy confirmed. Disconnecting.',
   },
   rustborn: {
     name: 'Rustborn Nomads',
-    callsign: 'Scrapjack',
+    callsign: getFactionCallsign('rustborn'),
     primer:
       'You are Scrapjack of the Rustborn Nomads: defiant wasteland scavengers and convoy raiders. Speak with wry, irreverent street grit and fierce independence.',
     signoff: 'Keep the rigs rolling and the scrap hot.',
@@ -268,7 +269,7 @@ const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly str
       'Core telemetry locked! Escort that carrier back to the foundry.',
     ],
     superweapon: [
-      'Catalyst beam inbound! Clear the blast zone and brace.',
+      'Orbital Slag-Hammer inbound! Clear the blast zone and brace.',
       'Orbital slag incoming—watch the ground turn to glass.',
     ],
     disaster: [
@@ -276,14 +277,17 @@ const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly str
       'Weather hazard {eventName} active. Union steel does not buckle.',
     ],
     yard_breach: [
-      'Construction Yard taking heavy fire! Rally all squads to HQ!',
-      'Structural integrity dropping on the Yard—drop everything and defend!',
+      'Union Foundry-Yard taking heavy fire! Rally all squads to HQ!',
+      'Structural integrity dropping on the Foundry-Yard—drop everything and defend!',
     ],
     match_start: [
       'Furnaces lit, shifts clocked in. Let us carve out this sector.',
-      'Harvesters rolling. Keep the power grid green and the tanks heavy.',
+      'Furnace Haulers rolling. Keep the power grid green and the Anvil HK-Tanks heavy.',
     ],
-    generic: ['Hold the perimeter and keep the refineries spinning.', 'Ironbloom line holding steady—push on my mark.'],
+    generic: [
+      'Hold the perimeter and keep the Smelter Refineries spinning.',
+      'Ironbloom line holding steady—push on my mark.',
+    ],
   },
   glassbone: {
     postBounty: [
@@ -299,16 +303,16 @@ const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly str
       'Core trajectory plotted. Do not let hostiles intercept the carrier.',
     ],
     superweapon: [
-      'Orbital prism discharge authorized. Target sector vaporizing.',
-      'Catalyst beam aligned—zero margin for target survival.',
+      'Solar Refraction Beam authorized. Target sector vaporizing.',
+      'Prism array aligned—zero margin for target survival.',
     ],
     disaster: [
       'Atmospheric anomaly {eventName} detected. Recalibrating sensor optics.',
       'Hazard alert: {eventName}. Maintain mobile dispersion.',
     ],
     yard_breach: [
-      'Primary Citadel envelope compromised! Reroute interceptors immediately!',
-      'HQ hull fracturing—converge all prism units on home coordinates.',
+      'Stealth Arcology envelope compromised! Reroute interceptors immediately!',
+      'Arcology hull fracturing—converge all prism units on home coordinates.',
     ],
     match_start: [
       'Optics calibrated. Outpace their economy before they settle.',
@@ -364,8 +368,8 @@ const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly str
       'Core telemetry routed to LEO. Guard our proprietary asset.',
     ],
     superweapon: [
-      'Orbital Lance authorized. Consider that district written off.',
-      'Catalyst strike deployed—clean, surgical, profitable.',
+      'Orbital Lance Liquidation authorized. Consider that district written off.',
+      'Directorate Lance deployed—clean, surgical, profitable.',
     ],
     disaster: [
       'Force majeure event: {eventName}. Protect high-value infrastructure.',
@@ -395,20 +399,20 @@ const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly str
       'We bagged a Singularity Core—wire that thing straight into the rig!',
     ],
     superweapon: [
-      'Dropping a sky-hammer! Better not be standing under it!',
-      'Catalyst beam away—that is gonna leave a wicked scrap pile!',
+      'Hellfire Sky-Hammer away! Better not be standing under it!',
+      'Dropping sky-fire—that is gonna leave a wicked scrap pile!',
     ],
     disaster: [
       'Heads up, {eventName} rolling in! Tie down the spare parts!',
       'Sector is going sideways with {eventName}. Ride the chaos!',
     ],
     yard_breach: [
-      'They are chewing on our main Yard! Turn every gun back home!',
-      'HQ is smoking! Get the rigs back here right now!',
+      'They are chewing on our Convoy Rig-Citadel! Turn every gun back home!',
+      'Rig-Hub is smoking! Get the rigs back here right now!',
     ],
     match_start: [
       'Engines coughing, scrap waiting. Let us strip this city bare.',
-      'Roll out the salvagers—every wreck is free armor.',
+      'Roll out the Junk-Picker Rigs—every wreck is free armor.',
     ],
     generic: ['If it moves, shoot it. If it smokes, salvage it.', 'Keep the convoys moving and the turrets loaded.'],
   },
@@ -710,12 +714,15 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
     );
   }
 
+  const factionKey = (matchSummary.faction || 'ironbloom') as FactionId;
+  const reconPowerName = getDefName(POWERS.recon_sweep, factionKey);
+  const repairName = getDefName(BUILDINGS.repairbay, factionKey);
   const improvements = [];
   if (incomePerMin < 850) {
     improvements.push('Expand earlier to secondary Vitrix fields and Salvage Relays to sustain dual-factory output.');
   }
   if (unitsLost > Math.max(4, enemiesDestroyed)) {
-    improvements.push('Use attack-move formations and repair bays/drones to preserve veteran squads.');
+    improvements.push(`Use attack-move formations and ${repairName} drones to preserve veteran squads.`);
   }
   if (buildingsBuilt < 5) {
     improvements.push('Scale power and tech buildings faster to unlock Tier 2/3 armor and commander powers.');
@@ -724,7 +731,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
     improvements.push(
       improvements.length === 0
         ? 'Keep scouts cycling around contested Singularity Cores and caches for map control.'
-        : 'Coordinate Orbital Sat-Scan cooldowns before committing main armor columns.'
+        : `Coordinate ${reconPowerName} cooldowns before committing main armor columns.`
     );
   }
 

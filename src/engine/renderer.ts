@@ -1492,6 +1492,7 @@ export class ComicRenderer {
     }
     this._drawGBufferPass(drawList, sim, camera, time, uiState);
     this._drawSignagePass(sim, camera, time, camBounds);
+    this._drawEmissiveSpritesAndSmokePass?.(sim, camera, time);
     if (this.graphics.bloom) {
       this._drawBloomPass();
     }

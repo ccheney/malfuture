@@ -340,6 +340,8 @@ export interface WebMcpBridgeOptions {
   paused?: boolean;
   isOnline?: () => boolean;
   isReplay?: () => boolean;
+  /** True while the local user observes (replay playback or spectator host): every command is refused. */
+  isObserving?: () => boolean;
   onAction?: (info: { cmd: string; payload: Record<string, unknown>; summary: string; remote: boolean }) => void;
   enabled?: boolean;
   allowDevTools?: boolean;
@@ -938,6 +940,7 @@ export class WebMcpBridge {
   private _isPaused: () => boolean;
   private _isOnline: () => boolean;
   private _isReplay: () => boolean;
+  private _isObserving: () => boolean;
   private _onAction: (info: {
     cmd: string;
     payload: Record<string, unknown>;
@@ -967,6 +970,7 @@ export class WebMcpBridge {
     this._isPaused = typeof opts.isPaused === 'function' ? opts.isPaused : () => Boolean(opts.paused);
     this._isOnline = typeof opts.isOnline === 'function' ? opts.isOnline : () => false;
     this._isReplay = typeof opts.isReplay === 'function' ? opts.isReplay : () => false;
+    this._isObserving = typeof opts.isObserving === 'function' ? opts.isObserving : () => false;
     this._onAction = typeof opts.onAction === 'function' ? opts.onAction : () => {};
     this._enabled = opts.enabled !== false;
     this._allowDevTools = opts.allowDevTools !== false;
@@ -1131,6 +1135,9 @@ export class WebMcpBridge {
     }
     if (this._isReplay()) {
       return { ok: false, error: 'Cannot execute command during replay playback' };
+    }
+    if (this._isObserving()) {
+      return { ok: false, error: 'Observer mode: commands are disabled' };
     }
     if (this._isPaused()) {
       return { ok: false, error: 'Cannot execute command while match is paused' };

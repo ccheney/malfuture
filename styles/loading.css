@@ -705,7 +705,22 @@ body.in-lobby #app > *:not(#game-canvas) {
 }
 
 @media (max-width: 960px), (pointer: coarse) and (max-height: 540px) {
-  #boot-splash {
+  html:not(.spectate-bypass) #boot-splash {
     display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-backdrop,
+  .boot-card,
+  .boot-bg-img,
+  .boot-pulse-dot,
+  .boot-progress-fill::after,
+  .boot-eq-bars span,
+  .boot-start-wrap,
+  .boot-start-btn,
+  .boot-start-btn::after {
+    animation: none !important;
+    transition: none !important;
   }
 }

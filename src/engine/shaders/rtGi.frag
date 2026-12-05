@@ -125,9 +125,12 @@ void main() {
       dir = ROT_GOLDEN * dir;
     }
 
+    // The traced term is the visibility-weighted mean of the baked light map around the pixel.
+    // It is the light map's third path (after the terrain's direct tint and emissive share), so it
+    // stays a fraction of the light under the pixel, not a multiple of it.
     vec3 localSS = giAccum / max(weightSum, 3.5);
-    vec3 tracedMap = hfAccum / max(hfWeight * 0.42, 2.2);
-    giAccum = localSS * 0.72 + tracedMap * 1.35;
+    vec3 tracedMap = hfAccum / max(hfWeight, 1.0);
+    giAccum = localSS * 0.72 + tracedMap * 0.25 * mix(0.05, 1.0, uWeatherNight);
     weightSum = 1.0;
   } else {
     vec2 dir = vec2(cos(baseAngle), sin(baseAngle));

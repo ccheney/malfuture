@@ -293,6 +293,7 @@ export interface AISimulationLike {
         cls?: string;
         state?: string;
         path?: Array<[number, number]>;
+        crossings?: Array<{ bridgeId?: string }>;
       }>;
     };
   } | null;
@@ -1744,10 +1745,12 @@ export class AIPerception {
           z: br.z,
           kioskX: kx,
           kioskZ: kz,
-          state: isVis || !prev ? (br.state ?? 'intact') : prev.state,
-          hp: isVis || !prev ? (br.hp ?? 800) : prev.hp,
+          // Unseen with no earlier record (first explored between two updates): the generation-time
+          // values, intact at full HP with no holo team, until the next sighting corrects them (#62).
+          state: isVis ? (br.state ?? 'intact') : prev ? prev.state : 'intact',
+          hp: isVis ? (br.hp ?? 800) : prev ? prev.hp : (br.maxHp ?? 800),
           maxHp: br.maxHp ?? br.hp ?? 800,
-          holoTeam: isVis || !prev ? (br.holoTeam ?? -1) : prev.holoTeam,
+          holoTeam: isVis ? (br.holoTeam ?? -1) : prev ? prev.holoTeam : -1,
           lastSeen: now,
         });
       }
@@ -1775,10 +1778,11 @@ export class AIPerception {
         type: ch.type || 'collapsible_gantry',
         x: ch.x,
         z: ch.z,
-        state: isVis || !prev ? (ch.state ?? 'intact') : prev.state,
-        hp: isVis || !prev ? (ch.hp ?? 240) : prev.hp,
+        // As for bridges: generation-time values when unseen with no earlier record (#62).
+        state: isVis ? (ch.state ?? 'intact') : prev ? prev.state : 'intact',
+        hp: isVis ? (ch.hp ?? 240) : prev ? prev.hp : (ch.maxHp ?? 240),
         maxHp: ch.maxHp ?? ch.hp ?? 240,
-        debrisHp: isVis || !prev ? (ch.debrisHp ?? 350) : prev.debrisHp,
+        debrisHp: isVis ? (ch.debrisHp ?? 350) : prev ? prev.debrisHp : (ch.debrisMaxHp ?? 350),
         lastSeen: now,
       });
     }

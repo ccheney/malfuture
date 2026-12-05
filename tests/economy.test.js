@@ -35,7 +35,6 @@ import { DOCTRINES } from '../src/game/strategySystem.js';
 import { getInspectableMapObjects, describeMapObject } from '../src/game/mapObjects.js';
 import { getEntityInspectorData } from '../src/game/entityStats.js';
 import { Simulation, HARV_STATE, SALVAGER_STATE } from '../src/game/simulation.js';
-import { getStarlinkPositions } from '../src/game/sim/buildingsAndPowers.js';
 import { assertAllFinite, placeNearSpawn } from './helpers.js';
 
 // 2. Crystal Spread & 2.2x Moisture Boost
@@ -174,12 +173,21 @@ test('Harvester autonomously seeks, harvests, returns, unloads, and deposits cre
   sim.issueReturnCargo([harv.id], ref2.id);
   assert.equal(harv.targetRefineryId, ref2.id, 'issueReturnCargo must honor explicit refineryId');
 
+  sim.teams[0].faction = 'rustborn';
   sim.teams[0].credits = sim.teams[0].storageCap - 25;
   const added = sim.depositCredits(0, 100, ref2.x, ref2.z);
   assert.equal(added, 25);
+  // The storage alert names the team's own silo (#125).
   assert.ok(
-    sim.alerts.some((a) => a.type === 'storage' && a.message.includes('Silos needed!')),
-    'Partial storage overflow must trigger Silos needed! alert'
+    sim.alerts.some((a) => a.type === 'storage' && a.message === 'Bolted Hopper Tanks needed! Credit storage full.'),
+    'Partial storage overflow must name the Rustborn silo'
+  );
+  sim.alerts.length = 0;
+  sim.teams[0].faction = 'chitin';
+  sim.depositCredits(0, 100, ref2.x, ref2.z);
+  assert.ok(
+    sim.alerts.some((a) => a.type === 'storage' && a.message === 'Nutrient Cyst-Clusters needed! Credit storage full.'),
+    'Partial storage overflow must name the Chitin silo'
   );
 });
 
@@ -1827,75 +1835,8 @@ test('Boot screen START COMMAND button, reserved building exit aprons & Harveste
   );
 });
 
-test('Orbital Launchpad 3-stage launch, 2-pass 5-sat Starlink sweep & burn-up + Maglev 3-car train docking', () => {
-  const sim = new Simulation(generateMap('metro_spine'), { enableAI: false, seed: 4242 });
-  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
-  assert.ok(yard);
-  sim.teams[0].credits = 8000;
-  sim.teams[0].alloy = 4000;
-
-  // Place power + prereqs (Refinery + Radar) then Launchpad near player base
-  sim.placeBuilding(0, 'power', yard.tx - 6, yard.tz, { free: true, instant: true });
-  sim.placeBuilding(0, 'power', yard.tx - 6, yard.tz + 4, { free: true, instant: true });
-  sim.placeBuilding(0, 'refinery', yard.tx + 6, yard.tz, { free: true, instant: true });
-  sim.placeBuilding(0, 'radar', yard.tx + 6, yard.tz + 4, { free: true, instant: true });
-  const pad = sim.placeBuilding(0, 'launchpad', yard.tx, yard.tz - 6, { free: true, instant: true });
-  assert.ok(pad, 'Launchpad must be placeable once Refinery & Radar are built');
-  assert.equal(pad.rocketStage, 'empty');
-
-  // Stage 1: Build rocket
-  assert.equal(sim.launchpadAction(0, pad.id, 'build_rocket'), true);
-  assert.equal(pad.rocketStage, 'building_rocket');
-  for (let i = 0; i < 220; i++) sim.step(SIM_DT); // 11s > 10s
-  assert.equal(pad.rocketStage, 'rocket_ready');
-
-  // Stage 2: Assemble 5 Starlink satellites
-  assert.equal(sim.launchpadAction(0, pad.id, 'build_sat'), true);
-  assert.equal(pad.rocketStage, 'building_sat');
-  for (let i = 0; i < 180; i++) sim.step(SIM_DT); // 9s > 8s
-  assert.equal(pad.rocketStage, 'ready_to_launch');
-
-  // Stage 3: Launch into orbit -> rocket ascends -> 5-sat constellation sweeps 2 passes -> burns up
-  assert.equal(sim.launchpadAction(0, pad.id, 'launch'), true);
-  assert.equal(pad.rocketStage, 'launching', 'Launchpad must enter launching during rocket liftoff');
-  assert.equal(sim.orbitalSat.launchingRockets.length, 1, 'Rocket must ascend in launchingRockets');
-
-  // Advance through 3.6s ascent
-  for (let i = 0; i < 85; i++) sim.step(SIM_DT);
-  assert.equal(pad.rocketStage, 'empty', 'Launchpad must reset to empty after ascent');
-  assert.equal(sim.orbitalSat.launchingRockets.length, 0);
-  assert.equal(sim.orbitalSat.active, true, 'Starlink constellation must begin pass 1');
-  assert.equal(sim.orbitalSat.passesRemaining, 2);
-  assert.equal(sim.orbitalSat.satCount, 5);
-
-  const satPos0 = getStarlinkPositions({ ...sim.orbitalSat, progress: 0.1 });
-  const satPos1 = getStarlinkPositions({ ...sim.orbitalSat, progress: 0.85 });
-  assert.equal(satPos0.length, 5);
-  assert.ok(
-    Math.hypot(satPos1[0].x - satPos0[0].x, satPos1[0].z - satPos0[0].z) > 10,
-    'getStarlinkPositions must advance satellite coordinates along swath as progress increases'
-  );
-
-  // Advance across pass 1 (42s), gap (3.5s), and pass 2 (42s) -> atmospheric burn-up
-  for (let i = 0; i < 1800; i++) {
-    sim.step(SIM_DT);
-    if (sim.orbitalSat.burnupSats.length > 0 && sim.orbitalSat.passesRemaining === 0 && !sim.orbitalSat.active) break;
-  }
-  assert.ok(
-    sim.orbitalSat.burnupSats.length >= 1,
-    'Starlink constellation must enter atmospheric burnupSats after completing final pass'
-  );
-  assert.ok(
-    sim.orbitalSat.burnupSats.every((bs) => bs.y <= 50),
-    'Burn-up satellites must spawn within visible sky altitude (y <= 50)'
-  );
-  assert.equal(sim.orbitalSat.active, false);
-  assert.equal(sim.orbitalSat.passesRemaining, 0);
-
-  // After burnupDuration (4.5s), burnupSats clear completely
-  for (let i = 0; i < 120; i++) sim.step(SIM_DT);
-  assert.equal(sim.orbitalSat.burnupSats.length, 0, 'Burn-up satellites must finish disintegrating');
-
+// The Orbital Launchpad / Starlink flight tests live in tests/orbitalLaunchpad.test.js.
+test('Maglev 3-car train docks at route stations on maglev_ringline', () => {
   // Verify Maglev 3-car train & station docking on maglev_ringline
   const magSim = new Simulation(generateMap('maglev_ringline'), { enableAI: false, seed: 4242 });
   const maglev = magSim.worldMechanics?.maglev;

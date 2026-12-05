@@ -8,7 +8,14 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp, projectToScreen, type Mat4Like } from '../engine/math.js';
-import { SALVAGE_RELAY_RATE, SALVAGE_RELAY_VTX_RATE, SALVAGE_INFLUENCE_RADIUS } from './config.js';
+import {
+  BUILDINGS,
+  SALVAGE_RELAY_RATE,
+  SALVAGE_RELAY_VTX_RATE,
+  SALVAGE_INFLUENCE_RADIUS,
+  UNITS,
+  getDefName,
+} from './config.js';
 import { isNewSceneRuleItem } from './expansionConfig.js';
 import {
   getRememberedBridge,
@@ -217,6 +224,12 @@ export const SCENE_KIT_LORE: Readonly<Record<string, SceneKitLoreEntry>> = {
     lore: 'Cantilevered route plates call out mileage to districts, portals, and orbital terminals.',
     howToUse: 'Read the overhead route gantry to orient fast pushes down connected trunk highways.',
     ringBadge: 'WAYFINDING ARCH · ROUTE SIGN',
+  },
+  skyline_sign_kiosk: {
+    subtitle: 'ROADSIDE NEON KIOSK',
+    lore: 'A lone lantern arch and hologram pad keep one roadside corner lit when the district grid browns out.',
+    howToUse: 'Use the lit kiosk as a rally mark at the edge of your opening view; it blocks no path.',
+    ringBadge: 'NEON KIOSK · ROADSIDE LIGHT',
   },
 
   // Tier 3 Wave 7 Places (14)
@@ -957,6 +970,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
       z: vz,
       hitRadiusPx: 26,
       worldRadius: 5.5,
+      // Below every objective (lowest is 2), so a click at an objective never opens a scene card (#51).
       priority: 1,
     });
   }
@@ -1050,6 +1064,9 @@ export function describeMapObject(
 ): MapObjectDescription | null {
   if (!sim || !ref || !ref.kind) return null;
   const { kind, id } = ref;
+  // Unit and building names in the how-to text are the viewer's own faction names (#125).
+  const viewerFaction = (sim.teams?.[localTeam] as { faction?: string } | undefined)?.faction || 'ironbloom';
+  const kitName = (def: { id?: string; name?: string } | undefined): string => getDefName(def, viewerFaction);
 
   if (kind === 'salvage_relay') {
     const n = (sim.salvageNodes || []).find((item) => item && item.id === id);
@@ -1589,8 +1606,7 @@ export function describeMapObject(
       barText: 'TOW TO REFINERY',
       barClass: 'cargo-fill',
       badges: ['TOW-RIG TARGET', 'BLUEPRINT +10% DMG'],
-      howToUse:
-        'Select a Salvage Tow-Rig and right-click this derelict to haul it back to your Refinery, and harvest nearby Starfire crystals.',
+      howToUse: `Select a ${kitName(UNITS.towrig)} and right-click this derelict to haul it back to your ${kitName(BUILDINGS.refinery)}, and harvest nearby Starfire crystals.`,
       benefit: 'Delivering the hulk awards a huge Alloy jackpot and a 60s +10% Blueprint weapon damage boost.',
       x: h.x,
       y: groundY(sim, h.x, h.z, h.y),
@@ -1626,10 +1642,8 @@ export function describeMapObject(
         'FINITE ALLOY',
         '4.0 ALY/s',
       ],
-      howToUse:
-        'Build an Alloy Smelter (spawns 1 free Salvage Crawler) or train Salvage Crawlers at the War Foundry and right-click this scrap field.',
-      benefit:
-        'Salvage Crawlers haul up to 32 Alloy per trip back to your nearest Alloy Smelter (or Construction Yard fallback).',
+      howToUse: `Build a ${kitName(BUILDINGS.extractor)} (spawns 1 free ${kitName(UNITS.salvager)}) or train more at the ${kitName(BUILDINGS.factory)} and right-click this scrap field.`,
+      benefit: `Each ${kitName(UNITS.salvager)} hauls up to 32 Alloy per trip back to your nearest ${kitName(BUILDINGS.extractor)} (or ${kitName(BUILDINGS.yard)} fallback).`,
       x: sf.x,
       y: groundY(sim, sf.x, sf.z, sf.y),
       z: sf.z,

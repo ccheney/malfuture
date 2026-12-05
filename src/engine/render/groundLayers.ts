@@ -22,7 +22,7 @@ import {
   type RenderMapLike,
   type RenderSimulationLike,
 } from './programsAndBuffers.js';
-import { resolveStaticPropPointLight } from './lighting.js';
+import { resolveSceneSiteFrame, resolveStaticPropPointLight } from './lighting.js';
 
 export const GROUND_LAYER_SIZE = 384;
 export const DECAL_ATLAS_SIZE = 256;
@@ -116,10 +116,28 @@ export interface GroundLayersState {
   lastFogRef: unknown;
   lastPropsVersion: number;
   lastIgnoreFog: boolean;
+  lastHazardSig: number;
   lastBuildingSig: number;
+  /** Enemy building footprints as last seen by the local player, keyed by building id. */
+  rememberedBuildings: Map<string | number, StampedFootprint>;
   lastHeightTerrainVer: number;
   needsFullLightUpload: boolean;
   needsHeightUpload: boolean;
+  /** Simulation tick seen by the last sync; a lower tick means a replay seek rewound the match. */
+  lastSimTick: number;
+}
+
+export interface StampedFootprint {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  topByte: number;
+  /** Footprint in tiles, for the visibility test. */
+  tx0: number;
+  tz0: number;
+  tx1: number;
+  tz1: number;
 }
 
 export interface GroundLightSyncResult {
@@ -152,7 +170,9 @@ interface SceneSiteLike {
   x?: number;
   z?: number;
   yaw?: number;
+  rule?: unknown;
   hazardKind?: string;
+  wetApron?: boolean;
 }
 
 interface ExtendedRenderMap extends RenderMapLike {
@@ -266,21 +286,44 @@ function applyLightSplat(
   return { x0, z0, x1, z1 };
 }
 
+/**
+ * Tone-map accumulated light on luminance, not per channel, so overlapping pools keep their hue
+ * instead of saturating to white. The mapped luminance approaches `BAKE_LUMA_CEILING`; a colour
+ * whose brightest channel would pass 1.0 is scaled down as a whole.
+ */
+export const BAKE_LUMA_CEILING = 0.62;
+
+export function tonemapBakedLightTexel(r: number, g: number, b: number, out: [number, number, number]): void {
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (!(y > 1e-6)) {
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 0;
+    return;
+  }
+  const mappedY = BAKE_LUMA_CEILING * (1 - Math.exp((-y * TONE_EXPOSURE) / BAKE_LUMA_CEILING));
+  let k = mappedY / y;
+  const peak = Math.max(r, g, b) * k;
+  if (peak > 1) k /= peak;
+  out[0] = r * k;
+  out[1] = g * k;
+  out[2] = b * k;
+}
+
 function tonemapLightRect(state: GroundLayersState, x0: number, z0: number, x1: number, z1: number): void {
   const { size, lightAccum, lightPixels } = state;
-  const invScale = TONE_EXPOSURE / ACCUM_SCALE;
+  const inv = 1 / ACCUM_SCALE;
+  const rgb: [number, number, number] = [0, 0, 0];
   for (let pz = z0; pz <= z1; pz++) {
     const rowOff = pz * size;
     for (let px = x0; px <= x1; px++) {
       const idx = rowOff + px;
       const s = idx * 3;
       const d = idx * 4;
-      const r = 1 - Math.exp(-lightAccum[s] * invScale);
-      const g = 1 - Math.exp(-lightAccum[s + 1] * invScale);
-      const b = 1 - Math.exp(-lightAccum[s + 2] * invScale);
-      lightPixels[d] = clamp(Math.round(r * 255), 0, 255);
-      lightPixels[d + 1] = clamp(Math.round(g * 255), 0, 255);
-      lightPixels[d + 2] = clamp(Math.round(b * 255), 0, 255);
+      tonemapBakedLightTexel(lightAccum[s] * inv, lightAccum[s + 1] * inv, lightAccum[s + 2] * inv, rgb);
+      lightPixels[d] = clamp(Math.round(rgb[0] * 255), 0, 255);
+      lightPixels[d + 1] = clamp(Math.round(rgb[1] * 255), 0, 255);
+      lightPixels[d + 2] = clamp(Math.round(rgb[2] * 255), 0, 255);
       lightPixels[d + 3] = 255;
     }
   }
@@ -714,11 +757,36 @@ export function createGroundLayersState(size = GROUND_LAYER_SIZE, atlasSize = DE
     lastFogRef: null,
     lastPropsVersion: -1,
     lastIgnoreFog: false,
+    lastHazardSig: 0,
     lastBuildingSig: -1,
+    rememberedBuildings: new Map(),
     lastHeightTerrainVer: -1,
     needsFullLightUpload: true,
     needsHeightUpload: true,
+    lastSimTick: -1,
   };
+}
+
+/**
+ * The light map and the remembered enemy buildings only move forward: a light, once out, stays
+ * out. When the simulation tick goes backwards (a replay seek restored an earlier keyframe),
+ * re-bake the light map from the map and forget remembered buildings, so the next sync rebuilds
+ * both from the restored state. Returns true when it reset.
+ */
+export function rewindGroundLayersIfTickWentBack(
+  state: GroundLayersState,
+  sim: RenderSimulationLike | null | undefined,
+  map: RenderMapLike | null | undefined
+): boolean {
+  const tick = typeof sim?.tick === 'number' && Number.isFinite(sim.tick) ? sim.tick : -1;
+  const wentBack = tick >= 0 && state.lastSimTick >= 0 && tick < state.lastSimTick;
+  state.lastSimTick = tick;
+  if (!wentBack) return false;
+  bakeGroundLightMap(state, map);
+  state.rememberedBuildings.clear();
+  state.lastBuildingSig = -1;
+  state.needsHeightUpload = true;
+  return true;
 }
 
 /**
@@ -739,6 +807,7 @@ export function bakeGroundLightMap(state: GroundLayersState, map: RenderMapLike 
   state.lastFogVersion = -1;
   state.lastFogRef = null;
   state.lastPropsVersion = -1;
+  state.lastHazardSig = 0;
   state.needsFullLightUpload = true;
 
   if (!map) {
@@ -856,11 +925,8 @@ export function bakeGroundLightMap(state: GroundLayersState, map: RenderMapLike 
       const stateScale = site.state === 'ruined' ? 0.35 : 1.0;
       const siteX = site.x ?? ((site.tx ?? 0) + 0.5) * TILE_SIZE;
       const siteZ = site.z ?? ((site.tz ?? 0) + 0.5) * TILE_SIZE;
-      const yaw = site.yaw ?? 0;
-      const fx = Math.sin(yaw);
-      const fz = Math.cos(yaw);
-      const rx = -fz;
-      const rz = fx;
+      // Same local frame the composer placed the kit in (rule kits snap and mirror).
+      const { fx, fz, rx, rz } = resolveSceneSiteFrame(site);
 
       for (let li = 0; li < kit.lights.length; li++) {
         const l = kit.lights[li];
@@ -994,13 +1060,16 @@ export function bakeGroundLightMap(state: GroundLayersState, map: RenderMapLike 
   const props = Array.isArray(map.props) ? map.props : [];
   for (let i = 0; i < props.length; i++) {
     const p = props[i] as PropInstanceLike | undefined;
-    if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+    // Generated-dead props never light. A prop destroyed in play is still baked: the fog sync puts
+    // it out only while its tile is visible, so a load does not reveal damage done in fog.
+    if (!p || isDeadPropColorStyle(p.colorStyle)) continue;
     const wx = p.x ?? (p.tx !== undefined ? (p.tx + 0.5) * TILE_SIZE : undefined);
     const wz = p.z ?? (p.tz !== undefined ? (p.tz + 0.5) * TILE_SIZE : undefined);
     if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
 
-    const ptSpec = resolveStaticPropPointLight(p);
-    const cityGlow = resolvePropCityGlow(p);
+    const asBuilt: PropInstanceLike = p.state === 'destroyed' ? { ...p, state: undefined } : p;
+    const ptSpec = resolveStaticPropPointLight(asBuilt);
+    const cityGlow = resolvePropCityGlow(asBuilt);
     const isSign = SKYLINE_SIGN_PROP_TYPES.has(p.type);
 
     if (!ptSpec && !cityGlow && !isSign) continue;
@@ -1203,6 +1272,30 @@ function isLightSourceDestroyed(
   return false;
 }
 
+/** Cheap signature of the hazard states that put lights out (sealed leaks, destroyed transformers). */
+export function computeHazardLightSignature(sim: RenderSimulationLike | null | undefined): number {
+  const hz = sim?.hazards as
+    | {
+        cryoLeaks?: Array<{ sealed?: boolean } | null>;
+        streetTransformers?: Array<{ destroyed?: boolean } | null>;
+      }
+    | undefined;
+  let sig = 0;
+  const leaks = hz?.cryoLeaks;
+  if (Array.isArray(leaks)) {
+    for (let i = 0; i < leaks.length; i++) {
+      if (leaks[i]?.sealed) sig = (sig * 31 + i + 1) | 0;
+    }
+  }
+  const xf = hz?.streetTransformers;
+  if (Array.isArray(xf)) {
+    for (let i = 0; i < xf.length; i++) {
+      if (xf[i]?.destroyed) sig = (sig * 37 + i + 7919) | 0;
+    }
+  }
+  return sig;
+}
+
 /**
  * Incrementally reveal explored scene/hazard/prop lights and extinguish destroyed
  * lights ONLY while their tile is currently visible in `fogGrid`.
@@ -1226,6 +1319,30 @@ export function syncGroundLightFogAndDestruction(
     }
     return { updated: false, revealedCount: 0, extinguishedCount: 0, dirtyRect: null };
   }
+
+  // The fog-gated loop only runs when its inputs change: the fog, the props, the hazard
+  // states or the fog override. Otherwise the per-frame cost is the texture read alone.
+  const fogRef = sim?.fog ?? sim?.fogOfWar ?? sim?.playerFog ?? null;
+  const fogMeta = fogRef && !Array.isArray(fogRef) && !ArrayBuffer.isView(fogRef) ? (fogRef as RenderFogLike) : null;
+  const fogVersion = fogMeta?.version ?? -1;
+  const propsVersion = sim?.propsVersion ?? -1;
+  const hazardSig = computeHazardLightSignature(sim);
+  if (
+    !state.needsFullLightUpload &&
+    fogRef === state.lastFogRef &&
+    fogVersion === state.lastFogVersion &&
+    fogVersion !== -1 &&
+    propsVersion === state.lastPropsVersion &&
+    hazardSig === state.lastHazardSig &&
+    ignoreFog === state.lastIgnoreFog
+  ) {
+    return { updated: false, revealedCount: 0, extinguishedCount: 0, dirtyRect: null };
+  }
+  state.lastFogRef = fogRef;
+  state.lastFogVersion = fogVersion;
+  state.lastPropsVersion = propsVersion;
+  state.lastHazardSig = hazardSig;
+  state.lastIgnoreFog = ignoreFog;
 
   const mapTiles = state.mapTiles;
   const propsList = staticProps || sim?.map?.props;
@@ -1538,12 +1655,9 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
       const yaw = site.yaw ?? 0;
 
       const padRadius = kit?.ground?.padRadius ?? 0;
-      const padBiome = kit?.ground?.padBiome ?? 'none';
-      const hasWetApron =
-        (padRadius > 0 && padBiome !== 'none') ||
-        kit?.ground?.markings === 'helipad' ||
-        kit?.ground?.markings === 'depot' ||
-        kit?.ground?.markings === 'lanes';
+      // The composer decides which pads are wet (`wetApron`, off when a kit sets wetReflect: false).
+      // This decal bit is the only wet-apron mechanism; the terrain shader turns it into the reflect mask.
+      const hasWetApron = site.wetApron === true;
 
       if (hasWetApron) {
         const apronHalf = Math.max(1.5, (padRadius > 0 ? padRadius + 0.5 : 2.0) * TILE_SIZE);
@@ -1934,6 +2048,7 @@ export function bakeGroundHeightField(
   state.mapTiles = mapTiles;
   state.worldSize = worldSize;
   state.lastBuildingSig = -1;
+  state.rememberedBuildings.clear();
   state.needsHeightUpload = true;
 
   const pixels = state.heightFieldPixels;
@@ -1991,90 +2106,148 @@ export function bakeGroundHeightField(
   }
 }
 
+export interface HeightFieldBuildingSyncOptions {
+  /** Observers, replays and review mode see every building. */
+  ignoreFog?: boolean;
+  /** Whether a team is the local player's or allied to it. Defaults to the local team only. */
+  isFriendlyTeam?: (team: number) => boolean;
+}
+
+function isFootprintVisible(
+  sim: RenderSimulationLike | null | undefined,
+  fp: StampedFootprint,
+  mapTiles: number
+): boolean {
+  for (let tz = fp.tz0; tz <= fp.tz1; tz++) {
+    for (let tx = fp.tx0; tx <= fp.tx1; tx++) {
+      if (sampleTileFogState(sim, false, tx, tz, mapTiles) === 2) return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Sync dynamic buildings into the G channel of `heightFieldPixels` only when
- * the live building set or terrain changes (zero per-frame work when idle).
+ * Stamp buildings into the G (occluder) channel of `heightFieldPixels`, as the local player knows
+ * them: own and allied buildings live, enemy buildings only as last seen. An enemy footprint is
+ * taken or refreshed while any of its tiles is visible, kept while it is not, and dropped when its
+ * building is gone and the footprint is visible. Uploads only when the stamped set changes.
  */
 export function syncGroundHeightFieldBuildings(
   state: GroundLayersState,
   sim: RenderSimulationLike | null | undefined,
   map: RenderMapLike | null | undefined,
-  modelLibrary?: ModelLibraryLike | null
+  modelLibrary?: ModelLibraryLike | null,
+  options: HeightFieldBuildingSyncOptions = {}
 ): boolean {
+  const ignoreFog = Boolean(options.ignoreFog);
+  const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+  const isFriendly = options.isFriendlyTeam ?? ((team: number) => team === localTeam);
+  const texSize = state.size;
+  const mapTiles = state.mapTiles;
+  const scale = texSize / Math.max(1, state.worldSize);
+  const memory = state.rememberedBuildings;
+
+  const live: StampedFootprint[] = [];
+  const aliveEnemyKeys = new Set<string | number>();
   const bldgs = sim?.buildings;
-  let sig = bldgs ? bldgs.length * 131 : 0;
   if (bldgs) {
     for (let i = 0; i < bldgs.length; i++) {
       const b = bldgs[i];
       if (!b || (b.hp ?? 1) <= 0) continue;
-      sig = (sig * 33 + (b.id ?? i) + (b.tx ?? 0) * 7 + (b.tz ?? 0) * 19 + Math.round((b.buildProgress ?? 1) * 8)) | 0;
+      const def = b.type ? BUILDINGS[b.type] : undefined;
+      const wTiles = b.w ?? def?.w ?? 2;
+      const hTiles = b.h ?? def?.h ?? 2;
+      const bw = wTiles * TILE_SIZE;
+      const bh = hTiles * TILE_SIZE;
+      const minX = b.tx !== undefined ? b.tx * TILE_SIZE : (b.x ?? 0) - bw * 0.5;
+      const minZ = b.tz !== undefined ? b.tz * TILE_SIZE : (b.z ?? 0) - bh * 0.5;
+      const maxX = minX + bw;
+      const maxZ = minZ + bh;
+      const cx = (minX + maxX) * 0.5;
+      const cz = (minZ + maxZ) * 0.5;
+
+      const facKey = typeof b.faction === 'string' ? b.faction : '';
+      const typeKey = typeof b.type === 'string' ? b.type : '';
+      const bModel =
+        (facKey && typeKey ? modelLibrary?.buildingsByFaction?.[facKey]?.[typeKey] : null) ||
+        (typeKey ? modelLibrary?.buildings?.[typeKey] : null);
+      const baseHeight = bModel?.bounds?.maxY
+        ? bModel.bounds.maxY
+        : b.type === 'wall' || b.type === 'gate'
+          ? 2.4
+          : b.type === 'yard' || b.type === 'wonder' || b.type === 'superweapon'
+            ? 6.5
+            : 4.2;
+      const progress = clamp(b.buildProgress ?? 1.0, 0.25, 1.0);
+      const th = b.y ?? sampleMapTerrainHeight(map, cx, cz, mapTiles);
+      const tx0 = clamp(Math.floor(minX / TILE_SIZE), 0, mapTiles - 1);
+      const tz0 = clamp(Math.floor(minZ / TILE_SIZE), 0, mapTiles - 1);
+      const fp: StampedFootprint = {
+        x0: clamp(Math.floor(minX * scale), 0, texSize - 1),
+        x1: clamp(Math.ceil(maxX * scale) - 1, 0, texSize - 1),
+        z0: clamp(Math.floor(minZ * scale), 0, texSize - 1),
+        z1: clamp(Math.ceil(maxZ * scale) - 1, 0, texSize - 1),
+        topByte: encodeHeightFieldByte(th + baseHeight * progress),
+        tx0,
+        tz0,
+        tx1: clamp(tx0 + Math.max(1, Math.round(wTiles)) - 1, 0, mapTiles - 1),
+        tz1: clamp(tz0 + Math.max(1, Math.round(hTiles)) - 1, 0, mapTiles - 1),
+      };
+
+      const team = typeof b.team === 'number' ? b.team : 0;
+      if (ignoreFog || isFriendly(team)) {
+        live.push(fp);
+        continue;
+      }
+      const key = b.id ?? `idx${i}`;
+      aliveEnemyKeys.add(key);
+      if (isFootprintVisible(sim, fp, mapTiles)) memory.set(key, fp);
     }
   }
+  if (ignoreFog) {
+    memory.clear();
+  } else {
+    for (const [key, fp] of memory) {
+      if (!aliveEnemyKeys.has(key) && isFootprintVisible(sim, fp, mapTiles)) memory.delete(key);
+    }
+  }
+
+  let sig = 17;
+  const hashFootprint = (fp: StampedFootprint): void => {
+    sig = (sig * 31 + fp.x0) | 0;
+    sig = (sig * 31 + fp.z0) | 0;
+    sig = (sig * 31 + fp.x1) | 0;
+    sig = (sig * 31 + fp.z1) | 0;
+    sig = (sig * 31 + fp.topByte) | 0;
+  };
+  for (let i = 0; i < live.length; i++) hashFootprint(live[i]);
+  for (const fp of memory.values()) hashFootprint(fp);
+  sig = (sig * 31 + live.length + memory.size * 977) | 0;
+
   const terrainVer = sim?.terrainVersion ?? 0;
   if (!state.needsHeightUpload && sig === state.lastBuildingSig && terrainVer === state.lastHeightTerrainVer) {
     return false;
   }
-
   state.lastBuildingSig = sig;
   state.lastHeightTerrainVer = terrainVer;
   state.needsHeightUpload = false;
 
-  const texSize = state.size;
   const texelCount = texSize * texSize;
   const pixels = state.heightFieldPixels;
   const baseTop = state.baseHeightTop;
   for (let i = 0; i < texelCount; i++) {
     pixels[i * 2 + 1] = baseTop[i];
   }
-
-  if (!bldgs || bldgs.length === 0) return true;
-
-  const mapTiles = state.mapTiles;
-  const worldSize = state.worldSize;
-  const scale = texSize / Math.max(1, worldSize);
-
-  for (let i = 0; i < bldgs.length; i++) {
-    const b = bldgs[i];
-    if (!b || (b.hp ?? 1) <= 0) continue;
-    const def = b.type ? BUILDINGS[b.type] : undefined;
-    const bw = (b.w ?? def?.w ?? 2) * TILE_SIZE;
-    const bh = (b.h ?? def?.h ?? 2) * TILE_SIZE;
-    const minX = b.tx !== undefined ? b.tx * TILE_SIZE : (b.x ?? 0) - bw * 0.5;
-    const minZ = b.tz !== undefined ? b.tz * TILE_SIZE : (b.z ?? 0) - bh * 0.5;
-    const maxX = minX + bw;
-    const maxZ = minZ + bh;
-    const cx = (minX + maxX) * 0.5;
-    const cz = (minZ + maxZ) * 0.5;
-
-    const facKey = typeof b.faction === 'string' ? b.faction : '';
-    const typeKey = typeof b.type === 'string' ? b.type : '';
-    const bModel =
-      (facKey && typeKey ? modelLibrary?.buildingsByFaction?.[facKey]?.[typeKey] : null) ||
-      (typeKey ? modelLibrary?.buildings?.[typeKey] : null);
-    const baseHeight = bModel?.bounds?.maxY
-      ? bModel.bounds.maxY
-      : b.type === 'wall' || b.type === 'gate'
-        ? 2.4
-        : b.type === 'yard' || b.type === 'wonder' || b.type === 'superweapon'
-          ? 6.5
-          : 4.2;
-    const progress = clamp(b.buildProgress ?? 1.0, 0.25, 1.0);
-    const th = b.y ?? sampleMapTerrainHeight(map, cx, cz, mapTiles);
-    const topByte = encodeHeightFieldByte(th + baseHeight * progress);
-
-    const x0 = clamp(Math.floor(minX * scale), 0, texSize - 1);
-    const x1 = clamp(Math.ceil(maxX * scale) - 1, 0, texSize - 1);
-    const z0 = clamp(Math.floor(minZ * scale), 0, texSize - 1);
-    const z1 = clamp(Math.ceil(maxZ * scale) - 1, 0, texSize - 1);
-
-    for (let pz = z0; pz <= z1; pz++) {
+  const stamp = (fp: StampedFootprint): void => {
+    for (let pz = fp.z0; pz <= fp.z1; pz++) {
       const row = pz * texSize;
-      for (let px = x0; px <= x1; px++) {
+      for (let px = fp.x0; px <= fp.x1; px++) {
         const o = (row + px) * 2 + 1;
-        if (topByte > pixels[o]) pixels[o] = topByte;
+        if (fp.topByte > pixels[o]) pixels[o] = fp.topByte;
       }
     }
-  }
-
+  };
+  for (let i = 0; i < live.length; i++) stamp(live[i]);
+  for (const fp of memory.values()) stamp(fp);
   return true;
 }
