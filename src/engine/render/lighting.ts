@@ -9,6 +9,8 @@ import { PALETTE, getTeamColor, hexToRgb } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import { getSceneKitById } from '../../game/map/sceneKits/index.js';
 import { INTRO_WAVE_PATH_MAX_POINTS, gradeIntroNight } from '../introTimeline.js';
+import { getUnitStealthFade } from '../wave2Renderer.js';
+import { SearchlightController, type SearchlightPropLike, type SearchlightUnitLike } from './searchlights.js';
 import {
   SHADOW_RES,
   MAX_POINT_LIGHTS,
@@ -392,6 +394,44 @@ export const lightingMethods = {
     return true;
   },
 
+  /**
+   * Steps the searchlight controller once per frame, before the point lights are gathered, so the
+   * light pools can add light this frame. Tracking only picks units the local team can see:
+   * friendly units, or visible enemies that are not concealed. Render-only.
+   */
+  _stepSearchlights(
+    this: RendererContext,
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    dt: number,
+    alpha = 1
+  ): void {
+    const holder = this as { _searchlights?: SearchlightController };
+    let ctl = holder._searchlights;
+    if (!ctl) {
+      ctl = new SearchlightController();
+      holder._searchlights = ctl;
+    }
+    ctl.step({
+      props: this.staticProps as unknown as readonly SearchlightPropLike[],
+      units: (sim?.units || null) as unknown as readonly SearchlightUnitLike[] | null,
+      dt,
+      alpha,
+      level: this.perfRelief?.level ?? 0,
+      night: this._envUniforms?.night ?? 0,
+      camX: camera.targetX ?? 0,
+      camZ: camera.targetZ ?? 0,
+      bounds: this._ambientCullBounds ?? null,
+      isExplored: (wx, wz) =>
+        this.ignoreFog || this._isBuildingExplored(sim, Math.floor(wx / TILE_SIZE), Math.floor(wz / TILE_SIZE), 1, 1),
+      isVisible: (wx, wz) => this._isWorldVisible(sim, wx, wz),
+      canTrack: (u, wx, wz) =>
+        this._isFriendlyTeam(sim, Number(u.team ?? 0)) ||
+        (this._isWorldVisible(sim, wx, wz) && getUnitStealthFade(u, sim) <= 0),
+      sampleHeight: (wx, wz) => this.sampleTerrainHeight(wx, wz),
+    });
+  },
+
   _gatherPointLights(this: RendererContext, sim: RenderSimulationLike | null | undefined, camera: CameraLike): void {
     const posRad = this._pointLightPosRad;
     const colInt = this._pointLightColor;
@@ -685,6 +725,16 @@ export const lightingMethods = {
     for (let i = 0; i < objLights.length && count < 15; i++) {
       const ol = objLights[i];
       pushLight(ol.x, ol.y, ol.z, ol.rad, ol.r, ol.g, ol.b, ol.int * nightBoost);
+    }
+
+    // Priority 3b: searchlight ground pools. The controller already capped them by perf tier
+    // (none at relief level 3+) and kept only pools on visible ground.
+    const slPools = (this as { _searchlights?: SearchlightController })._searchlights?.poolLights;
+    if (slPools) {
+      for (let i = 0; i < slPools.length && count < MAX_POINT_LIGHTS - 4; i++) {
+        const sp = slPools[i];
+        pushLight(sp.x, sp.y, sp.z, sp.radius, sp.r, sp.g, sp.b, sp.intensity);
+      }
     }
 
     // Priority 4: Scene-kit hero lights first, then ambientEmitters, tunnels, edge portals and lit static props by distance

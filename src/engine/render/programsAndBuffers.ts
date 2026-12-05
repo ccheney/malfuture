@@ -1083,6 +1083,8 @@ export interface RenderUiStateLike {
   placement?: RenderPlacementState | null;
   ripples?: Array<{ x: number; z: number; startTime?: number; duration?: number; radius?: number; color?: RgbTuple }>;
   orderMarkers?: Array<{ wx: number; wy?: number; wz: number; bornAt?: number; kind?: string }>;
+  hoveredMapObject?: { kind?: string; id?: unknown } | null;
+  selectedMapObject?: { kind?: string; id?: unknown } | null;
 }
 
 export interface ExpansionRendererLike {

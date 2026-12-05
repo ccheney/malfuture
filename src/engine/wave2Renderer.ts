@@ -23,6 +23,7 @@ import { PALETTE, getTeamColor, hexToRgb } from '../assets/palette.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { BIOME as MAP_BIOME } from '../game/mapGen.js';
 import { isDeadPropColorStyle } from './render/programsAndBuffers.js';
+import { SearchlightController, type SearchlightBeam } from './render/searchlights.js';
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
@@ -124,6 +125,9 @@ export interface Wave2RendererHost {
   _computeNormalMat3?: (m: Float32Array) => Float32Array;
   _computeAmbientCullBounds?: (camera: any) => { minX: number; maxX: number; minZ: number; maxZ: number };
   _bindCommonLightingUniforms?: (program: any, camera: any, time: number) => void;
+  perfRelief?: { level?: number } | null;
+  /** Searchlight state stepped by the host renderer before it gathers point lights. */
+  _searchlights?: unknown;
 }
 
 export interface Wave2Helpers extends Wave2RendererHost {
@@ -239,109 +243,15 @@ export interface Wave2Catenary {
   seed: number;
 }
 
-export interface SearchlightSweepSpec {
-  lanternYOffset: number;
-  beamLen: number;
-  beamWidth: number;
-  color: readonly [number, number, number];
-  speed: number;
-  oscillate: boolean;
-  priority: number;
-}
+export {
+  SEARCHLIGHT_SWEEP_SPECS,
+  selectSearchlightSweepProps,
+  type SearchlightSweepSpec,
+  type SearchlightPropCandidate,
+} from './render/searchlights.js';
 
-export const SEARCHLIGHT_SWEEP_SPECS: Readonly<Record<string, SearchlightSweepSpec>> = Object.freeze({
-  harborBeaconLighthouse: {
-    lanternYOffset: 5.2,
-    beamLen: 22.0,
-    beamWidth: 2.3,
-    color: [0.54, 0.94, 1.0],
-    speed: 0.82,
-    oscillate: false,
-    priority: 3,
-  },
-  searchlightWatchtower: {
-    lanternYOffset: 3.16,
-    beamLen: 16.5,
-    beamWidth: 1.75,
-    color: [1.0, 0.84, 0.48],
-    speed: 0.65,
-    oscillate: true,
-    priority: 2,
-  },
-  watchtower: {
-    lanternYOffset: 3.16,
-    beamLen: 15.5,
-    beamWidth: 1.65,
-    color: [1.0, 0.84, 0.48],
-    speed: 0.62,
-    oscillate: true,
-    priority: 2,
-  },
-  gantryCrane: {
-    lanternYOffset: 3.38,
-    beamLen: 13.5,
-    beamWidth: 1.45,
-    color: [0.96, 0.96, 0.84],
-    speed: 0.5,
-    oscillate: true,
-    priority: 1,
-  },
-  automatedDockCrane: {
-    lanternYOffset: 3.0,
-    beamLen: 13.5,
-    beamWidth: 1.45,
-    color: [0.96, 0.96, 0.84],
-    speed: 0.5,
-    oscillate: true,
-    priority: 1,
-  },
-});
-
-export interface SearchlightPropCandidate {
-  prop: Record<string, any>;
-  spec: SearchlightSweepSpec;
-  x: number;
-  z: number;
-}
-
-/**
- * Select active searchlight sweep props (`<= 1` sweep per border/scene cluster of radius 16u),
- * strictly suppressing destroyed props and dead-style (DEAD_COLOR_STYLE = 10) abandoned props.
- */
-export function selectSearchlightSweepProps(
-  staticProps: readonly Record<string, any>[] | null | undefined,
-  sceneSpacing = 16.0
-): SearchlightPropCandidate[] {
-  if (!Array.isArray(staticProps) || staticProps.length === 0) return [];
-  const raw: SearchlightPropCandidate[] = [];
-  for (let i = 0; i < staticProps.length; i++) {
-    const p = staticProps[i];
-    if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
-    const pType = String(p.type || '');
-    const spec =
-      SEARCHLIGHT_SWEEP_SPECS[pType] || (/watchtower/i.test(pType) ? SEARCHLIGHT_SWEEP_SPECS.watchtower : undefined);
-    if (!spec) continue;
-    const x = p.x ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
-    const z = p.z ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
-    raw.push({ prop: p, spec, x, z });
-  }
-  raw.sort((a, b) => b.spec.priority - a.spec.priority);
-  const minDistSq = sceneSpacing * sceneSpacing;
-  const chosen: SearchlightPropCandidate[] = [];
-  for (let i = 0; i < raw.length; i++) {
-    const cand = raw[i];
-    let withinScene = false;
-    for (let j = 0; j < chosen.length; j++) {
-      const dx = cand.x - chosen[j].x;
-      const dz = cand.z - chosen[j].z;
-      if (dx * dx + dz * dz < minDistSq) {
-        withinScene = true;
-        break;
-      }
-    }
-    if (!withinScene) chosen.push(cand);
-  }
-  return chosen;
+function fract(v: number): number {
+  return v - Math.floor(v);
 }
 
 const BIOME_ID = {
@@ -753,7 +663,8 @@ export class Wave2Renderer {
   _seenUnitIds: Set<string | number>;
   _fxPropsRef: unknown;
   _fxPropsLen: number;
-  _lighthouseProps: any[];
+  _searchlights: SearchlightController | null;
+  _searchlightLastTime: number | null;
   _mistProps: any[];
   _lastCamera: Wave2CameraLike | null;
   _lastUiState: unknown;
@@ -826,7 +737,8 @@ export class Wave2Renderer {
     this._seenUnitIds = new Set();
     this._fxPropsRef = null;
     this._fxPropsLen = -1;
-    this._lighthouseProps = [];
+    this._searchlights = null;
+    this._searchlightLastTime = null;
     this._mistProps = [];
 
     // Cached camera context across passes
@@ -2540,6 +2452,143 @@ export class Wave2Renderer {
     );
   }
 
+  /**
+   * The frame's searchlight state: the host renderer's controller when it stepped one this frame,
+   * else a private controller stepped here from the pass time.
+   */
+  _resolveSearchlights(
+    sim: any,
+    staticProps: readonly Record<string, any>[],
+    camera: Wave2CameraLike | null,
+    time: number
+  ): SearchlightController {
+    const hosted = this.renderer?._searchlights;
+    if (hosted instanceof SearchlightController) return hosted;
+    if (!this._searchlights) this._searchlights = new SearchlightController();
+    const dt = this._searchlightLastTime !== null ? clamp(time - this._searchlightLastTime, 0, 0.05) : 0;
+    this._searchlightLastTime = time;
+    this._searchlights.step({
+      props: staticProps,
+      units: sim?.units,
+      dt,
+      level: this.renderer?.perfRelief?.level ?? 0,
+      night: this.renderer?._envUniforms?.night ?? 0,
+      camX: camera?.targetX ?? 0,
+      camZ: camera?.targetZ ?? 0,
+      isExplored: (wx, wz) => this._isExplored(sim, wx, wz),
+      isVisible: (wx, wz) => this._isVisible(sim, wx, wz),
+      canTrack: (u, wx, wz) =>
+        this._isFriendlyTeam(sim, Number(u.team ?? 0)) ||
+        (this._isVisible(sim, wx, wz) && getUnitStealthFade(u, sim) <= 0),
+      sampleHeight: (wx, wz) => this._sampleHeight(sim, wx, wz),
+    });
+    return this._searchlights;
+  }
+
+  /**
+   * One searchlight: a widening volumetric cone (mode 14), a soft elliptical ground pool (mode 15)
+   * stretched away from the lamp, the lamp flare, and stateless drifting dust motes in the beam.
+   */
+  _pushSearchlightBeam(beam: SearchlightBeam, camera: Wave2CameraLike | null, nightAmt: number, clock: number): void {
+    const { lampX, lampY, lampZ, endX, endY, endZ, color, intensity, seed } = beam;
+    const dx = endX - lampX;
+    const dy = endY - lampY;
+    const dz = endZ - lampZ;
+    // Camera-facing side vector across the beam (same construction as _pushBeamRibbon)
+    let sx = 1;
+    let sy = 0;
+    let sz = 0;
+    const v = camera?.view;
+    if (v) {
+      const fx = -v[2];
+      const fy = -v[6];
+      const fz = -v[10];
+      sx = dy * fz - dz * fy;
+      sy = dz * fx - dx * fz;
+      sz = dx * fy - dy * fx;
+      const len = Math.hypot(sx, sy, sz) || 1;
+      sx /= len;
+      sy /= len;
+      sz /= len;
+    }
+    const nearW = 0.16;
+    const farW = beam.halfWidth * 1.15;
+    const beamAlpha = Math.min(0.85, (0.26 + 0.36 * nightAmt) * intensity);
+    this._pushFxQuadRaw(
+      lampX - sx * nearW,
+      lampY - sy * nearW,
+      lampZ - sz * nearW,
+      lampX + sx * nearW,
+      lampY + sy * nearW,
+      lampZ + sz * nearW,
+      endX + sx * farW,
+      endY + sy * farW,
+      endZ + sz * farW,
+      endX - sx * farW,
+      endY - sy * farW,
+      endZ - sz * farW,
+      color,
+      0.9 + 0.5 * nightAmt,
+      beamAlpha,
+      14.0,
+      0,
+      seed,
+      intensity
+    );
+
+    // Ground pool: stretched along the beam by the grazing angle, hot core on the lamp side
+    const groundLen = Math.hypot(dx, dz) || 1;
+    const ux = dx / groundLen;
+    const uz = dz / groundLen;
+    const height = Math.max(1.0, lampY - endY);
+    const across = beam.poolRadius;
+    const along = across * Math.min(2.0, 1.0 + 0.35 * (groundLen / height));
+    const py = endY + 0.06;
+    const ax = ux * along;
+    const az = uz * along;
+    const bx = -uz * across;
+    const bz = ux * across;
+    this._pushFxQuadRaw(
+      endX - ax - bx,
+      py,
+      endZ - az - bz,
+      endX + ax - bx,
+      py,
+      endZ + az - bz,
+      endX + ax + bx,
+      py,
+      endZ + az + bz,
+      endX - ax + bx,
+      py,
+      endZ - az + bz,
+      color,
+      0.55 + 0.45 * nightAmt,
+      Math.min(0.85, (0.24 + 0.34 * nightAmt) * intensity),
+      15.0,
+      0,
+      seed,
+      intensity
+    );
+
+    this._pushBillboard(lampX, lampY, lampZ, 0.5 * intensity, 0.5 * intensity, camera, color, 2.0, 0.8, 1.0, 0);
+
+    // Dust motes drifting down the beam: positions are a pure function of seed and clock, so no
+    // particle state is kept and a paused game freezes them.
+    for (let m = 0; m < beam.motes; m++) {
+      const h1 = fract(Math.sin(seed * 12.9898 + m * 78.233) * 43758.5453);
+      const h2 = fract(Math.sin(seed * 39.3468 + m * 11.135) * 24634.6345);
+      const h3 = fract(Math.sin(seed * 73.1564 + m * 52.235) * 12345.6789);
+      const t = Math.pow(fract(h1 + clock * (0.035 + 0.05 * h2)), 1.25);
+      const wobble = Math.sin(clock * (0.6 + h3) + h2 * 6.2831853) * farW * 0.55 * t;
+      const mx = lampX + dx * t + sx * wobble;
+      const my = lampY + dy * t + Math.sin(clock * 0.9 + h3 * 6.2831853) * 0.25 * t;
+      const mz = lampZ + dz * t + sz * wobble;
+      const fade = Math.sin(Math.PI * t) * (0.35 + 0.65 * nightAmt);
+      const size = 0.05 + 0.05 * h3;
+      this._pushBillboard(mx, my, mz, size, size, camera, color, 1.6, 0.7 * fade, 1.0, 0);
+    }
+  }
+
   _pushBillboard(
     cx: number,
     cy: number,
@@ -2718,7 +2767,8 @@ export class Wave2Renderer {
       const py = (pk.y ?? this._sampleHeight(sim, px, pz)) + 0.1;
       const rad = pk.radius ?? 7.0;
       const breath = 0.97 + 0.03 * Math.sin(time * 1.4 + i);
-      this._pushGroundQuad(px, py, pz, rad * breath, [0.22, 0.88, 0.62], 0.42, 0.58, 11.0, 0);
+      // Muted canopy perimeter: the park's extent matters for stealth, but it should read as foliage, not neon
+      this._pushGroundQuad(px, py, pz, rad * breath, [0.3, 0.6, 0.47], 0.18, 0.34, 11.0, 0);
       for (let m = 0; m < 4; m++) {
         const ang = time * 0.55 + (m * Math.PI) / 2 + i * 1.1;
         const rOrbit = rad * (0.42 + 0.3 * ((m % 2) * 0.7));
@@ -3334,7 +3384,7 @@ export class Wave2Renderer {
       }
     }
 
-    // 10c. Rotating Volumetric Searchlight Sweep Beams on harborBeaconLighthouse & Shimmering Mist Halos on Waterfall/Sluice Sites
+    // 10c. Searchlight beams, dust and ground pools (render/searchlights.ts) & Shimmering Mist Halos on Waterfall/Sluice Sites
     const staticProps = Array.isArray(this.renderer?.staticProps)
       ? this.renderer.staticProps
       : Array.isArray(mapObj?.props)
@@ -3366,7 +3416,6 @@ export class Wave2Renderer {
     if (this._fxPropsRef !== staticProps || this._fxPropsLen !== staticProps.length) {
       this._fxPropsRef = staticProps;
       this._fxPropsLen = staticProps.length;
-      this._lighthouseProps = selectSearchlightSweepProps(staticProps);
       const mists: any[] = [];
       for (let i = 0; i < staticProps.length; i++) {
         const p = staticProps[i];
@@ -3384,57 +3433,14 @@ export class Wave2Renderer {
       this._mistProps = mists;
     }
 
-    for (let i = 0; i < this._lighthouseProps.length; i++) {
-      const entry = this._lighthouseProps[i] as SearchlightPropCandidate;
-      const p = entry?.prop;
-      const spec = entry?.spec;
-      if (!p || !spec || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
-      const px = entry.x;
-      const pz = entry.z;
-      if (!inBounds(px, pz, 28.0) || !this._isExplored(sim, px, pz)) continue;
-      const sc = p.scale ?? 1.0;
-      const py = p.y ?? this._sampleHeight(sim, px, pz);
-      const lanternY = py + spec.lanternYOffset * sc;
-      const baseYaw = p.yaw ?? 0;
-      const seed = p.seed ?? i * 1.73;
-      const ang = spec.oscillate ? baseYaw + Math.sin(time * spec.speed + seed) * 0.95 : time * spec.speed + seed;
-      const beamLen = spec.beamLen * sc;
-      const endX = px + Math.cos(ang) * beamLen;
-      const endZ = pz + Math.sin(ang) * beamLen;
-      const endY = this._sampleHeight(sim, endX, endZ) + 0.25;
-      const col = spec.color;
-      this._pushBeamRibbon(
-        px,
-        lanternY,
-        pz,
-        endX,
-        endY,
-        endZ,
-        spec.beamWidth * sc,
-        camera,
-        col,
-        1.55,
-        0.18 + nightAmt * 0.22,
-        9.0,
-        0
-      );
-      this._pushBeamRibbon(
-        px,
-        lanternY,
-        pz,
-        endX,
-        endY,
-        endZ,
-        spec.beamWidth * 0.31 * sc,
-        camera,
-        [0.95, 0.99, 1.0],
-        2.1,
-        0.22 + nightAmt * 0.22,
-        9.0,
-        0
-      );
-      this._pushGroundQuad(endX, endY + 0.08, endZ, 3.0 * sc, col, 1.45, 0.2 + nightAmt * 0.22, 1.0, 0);
-      this._pushBillboard(px, lanternY, pz, 0.58 * sc, 0.58 * sc, camera, [0.95, 0.99, 1.0], 2.2, 0.85, 1.0, 0);
+    // Searchlights: the host renderer steps the controller once per frame before gathering point
+    // lights (so pools light the ground); standalone, this pass steps its own copy.
+    const slCtl = this._resolveSearchlights(sim, staticProps, camera, time);
+    const slClock = slCtl.clock;
+    for (let i = 0; i < slCtl.beams.length; i++) {
+      const beam = slCtl.beams[i];
+      if (!inBounds(beam.lampX, beam.lampZ, 28.0)) continue;
+      this._pushSearchlightBeam(beam, camera, nightAmt, slClock);
     }
 
     for (let i = 0; i < this._mistProps.length; i++) {
