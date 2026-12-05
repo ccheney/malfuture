@@ -5,10 +5,12 @@
 
 import { clamp, lerp } from '../math.js';
 import { isAmbientLifeEnabled, collectOpenFlatDustDevils, collectHighMastLampMoths } from './fxDronesAndTraffic.js';
+import { triggerRenderImpactFrame } from './postProcess.js';
 import {
   MAX_PARTICLES,
   isDeadPropColorStyle,
   type CameraLike,
+  type CullBounds,
   type PooledParticle,
   type RenderSimulationLike,
   type RendererContext,
@@ -40,6 +42,91 @@ const _q2: [number, number, number] = [0, 0, 0];
 const _q3: [number, number, number] = [0, 0, 0];
 const _freeParticleSlots: PooledParticle[] = [];
 const _ambientAccumByCtx = new WeakMap<object, number>();
+
+interface ParticlePoolCallbacks {
+  sim: RenderSimulationLike | null | undefined;
+  isWorldVis: (wx: number, wz: number) => boolean;
+  sampleH: (wx: number, wz: number) => number;
+}
+
+const _particleCallbacksByCtx = new WeakMap<RendererContext, ParticlePoolCallbacks>();
+
+function getParticleCallbacks(
+  ctx: RendererContext,
+  sim: RenderSimulationLike | null | undefined
+): ParticlePoolCallbacks {
+  let cb = _particleCallbacksByCtx.get(ctx);
+  if (!cb) {
+    const entry: ParticlePoolCallbacks = {
+      sim,
+      isWorldVis: (wx: number, wz: number): boolean => ctx._isWorldVisible(entry.sim, wx, wz),
+      sampleH: (wx: number, wz: number): number => ctx.sampleTerrainHeight(wx, wz),
+    };
+    cb = entry;
+    _particleCallbacksByCtx.set(ctx, cb);
+  }
+  cb.sim = sim;
+  return cb;
+}
+
+function hash01(n: number): number {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+function emitRuinSmokeWisps(
+  ctx: RendererContext,
+  sim: RenderSimulationLike | null | undefined,
+  bounds: CullBounds | null | undefined,
+  simTime: number,
+  list: SmokeEmitterItem[] | undefined,
+  yOff: number,
+  szBase: number,
+  maxPerPass: number,
+  emitted: number
+): number {
+  if (!Array.isArray(list) || list.length === 0) return emitted;
+  for (let i = 0; i < list.length && emitted < maxPerPass; i++) {
+    const item = list[i];
+    if (!item || simTime >= (item.smokeUntil ?? 0)) continue;
+    const wx = item.x ?? 0;
+    const wz = item.z ?? 0;
+    if (bounds && (wx < bounds.minX || wx > bounds.maxX || wz < bounds.minZ || wz > bounds.maxZ)) continue;
+    if (!ctx._isWorldVisible(sim, wx, wz)) continue;
+    if (ctx._randP() > 0.38) continue;
+    const wy = (item.y !== undefined ? item.y : ctx.sampleTerrainHeight(wx, wz)) + yOff;
+    const maxLife = ctx._randRange(1.5, 2.3);
+    ctx._emitPooledParticle(
+      'smoke',
+      wx + ctx._randRange(-0.35, 0.35),
+      wy,
+      wz + ctx._randRange(-0.35, 0.35),
+      ctx._randRange(-0.35, 0.35),
+      ctx._randRange(0.95, 1.75),
+      ctx._randRange(-0.35, 0.35),
+      szBase * ctx._randRange(0.8, 1.2),
+      szBase * ctx._randRange(2.4, 3.6),
+      maxLife,
+      -0.25,
+      0.75,
+      0.0,
+      0,
+      0,
+      0.2,
+      0.22,
+      0.26,
+      0.0,
+      0.56,
+      2.0
+    );
+    emitted++;
+  }
+  return emitted;
+}
+
+interface HitstopPooledParticle extends PooledParticle {
+  hitstopFrames?: number;
+}
 
 function recycleParticleSlot(p: PooledParticle | undefined): void {
   if (p && _freeParticleSlots.length < MAX_PARTICLES) {
@@ -94,6 +181,7 @@ function assignParticle(
   target.emissive = emissive;
   target.alpha = alpha;
   target.fxMode = fxMode;
+  (target as HitstopPooledParticle).hitstopFrames = 0;
   return target;
 }
 
@@ -245,8 +333,11 @@ export const particlePoolMethods = {
 
       if ((fx.shake ?? 0) > 0 && camera && typeof camera.addShake === 'function') {
         const dist = Math.hypot((fx.x ?? 0) - (camera.targetX ?? 0), (fx.z ?? 0) - (camera.targetZ ?? 0));
-        const atten = clamp(1.25 - dist / 75.0, 0.25, 1.0);
-        camera.addShake((fx.shake ?? 0) * atten);
+        const u = clamp(1.25 - dist / 75.0, 0.0, 1.0);
+        const atten = u * u * (3.0 - 2.0 * u);
+        if (atten > 0) {
+          camera.addShake((fx.shake ?? 0) * atten);
+        }
       }
 
       const fxKind = fx.kind || fx.type;
@@ -254,7 +345,25 @@ export const particlePoolMethods = {
         fx.blastProfile ||
         (fxKind === 'building_collapse' ? 'building_collapse' : fxKind === 'catalyst_beam' ? 'crystal_vitrix' : null);
       if (profile) {
+        const startCount = this._particles.length;
         this._spawnBlastParticles(fx, profile);
+        const isHeavyImpact =
+          fxKind === 'building_collapse' || fxKind === 'catalyst_beam' || profile === 'orbital_impact';
+        const reducedMotion = Boolean((camera as { reducedMotion?: boolean } | null | undefined)?.reducedMotion);
+        if (isHeavyImpact && !reducedMotion) {
+          const punchFrames = profile === 'orbital_impact' || fxKind === 'catalyst_beam' ? 3 : 2;
+          const endCount = this._particles.length;
+          for (let pi = startCount; pi < endCount; pi++) {
+            const hp = this._particles[pi] as HitstopPooledParticle | undefined;
+            if (hp) hp.hitstopFrames = punchFrames;
+          }
+          triggerRenderImpactFrame(
+            this,
+            profile === 'orbital_impact' ? 1.05 : fxKind === 'catalyst_beam' ? 0.9 : 0.65,
+            2,
+            false
+          );
+        }
       }
     }
 
@@ -266,52 +375,8 @@ export const particlePoolMethods = {
       this._ruinSmokeAccum = 0;
       const simTime = sim?.time ?? 0;
       const bounds = this._ambientCullBounds;
-      let emitted = 0;
-      const emitWispFrom = (
-        list: SmokeEmitterItem[] | undefined,
-        yOff: number,
-        szBase: number,
-        maxPerPass: number
-      ): void => {
-        if (!Array.isArray(list) || list.length === 0) return;
-        for (let i = 0; i < list.length && emitted < maxPerPass; i++) {
-          const item = list[i];
-          if (!item || simTime >= (item.smokeUntil ?? 0)) continue;
-          const wx = item.x ?? 0;
-          const wz = item.z ?? 0;
-          if (bounds && (wx < bounds.minX || wx > bounds.maxX || wz < bounds.minZ || wz > bounds.maxZ)) continue;
-          if (!this._isWorldVisible(sim, wx, wz)) continue;
-          if (this._randP() > 0.38) continue;
-          const wy = (item.y !== undefined ? item.y : this.sampleTerrainHeight(wx, wz)) + yOff;
-          const maxLife = this._randRange(1.5, 2.3);
-          this._emitPooledParticle(
-            'smoke',
-            wx + this._randRange(-0.35, 0.35),
-            wy,
-            wz + this._randRange(-0.35, 0.35),
-            this._randRange(-0.35, 0.35),
-            this._randRange(0.95, 1.75),
-            this._randRange(-0.35, 0.35),
-            szBase * this._randRange(0.8, 1.2),
-            szBase * this._randRange(2.4, 3.6),
-            maxLife,
-            -0.25,
-            0.75,
-            0.0,
-            0,
-            0,
-            0.2,
-            0.22,
-            0.26,
-            0.0,
-            0.56,
-            2.0
-          );
-          emitted++;
-        }
-      };
-      emitWispFrom(sim?.rubblePiles, 0.42, 0.34, 4);
-      emitWispFrom(sim?.wreckage, 0.26, 0.24, 6);
+      let emitted = emitRuinSmokeWisps(this, sim, bounds, simTime, sim?.rubblePiles, 0.42, 0.34, 4, 0);
+      emitRuinSmokeWisps(this, sim, bounds, simTime, sim?.wreckage, 0.26, 0.24, 6, emitted);
     }
 
     // Ambient Wave 6 prop & geothermal steam wisps, flare ember sparks, and cyan holo motes (zero-GC pooled)
@@ -637,15 +702,14 @@ export const particlePoolMethods = {
 
         // Open-flats dust-devil puffs & high-mast lamp moth motes (disabled at PerfGovernor level >= 2)
         if (ambientEmitted < 10) {
-          const isWorldVis = (wx: number, wz: number): boolean => this._isWorldVisible(sim, wx, wz);
-          const sampleH = (wx: number, wz: number): number => this.sampleTerrainHeight(wx, wz);
+          const cb = getParticleCallbacks(this, sim);
           const dustDevils = collectOpenFlatDustDevils(
             sim,
             bounds,
             this._envUniforms?.wetness ?? 0,
             this._envUniforms?.snow ?? 0,
-            isWorldVis,
-            sampleH
+            cb.isWorldVis,
+            cb.sampleH
           );
           for (let i = 0; i < dustDevils.length && ambientEmitted < 10; i++) {
             const dd = dustDevils[i];
@@ -677,7 +741,7 @@ export const particlePoolMethods = {
             );
             ambientEmitted++;
           }
-          const moths = collectHighMastLampMoths(sProps, bounds, isWorldVis, sampleH);
+          const moths = collectHighMastLampMoths(sProps, bounds, cb.isWorldVis, cb.sampleH);
           for (let i = 0; i < moths.length && ambientEmitted < 10; i++) {
             const mc = moths[i];
             if (this._randP() > 0.35) continue;
@@ -716,7 +780,11 @@ export const particlePoolMethods = {
 
     const list = this._particles;
     for (let i = list.length - 1; i >= 0; i--) {
-      const p = list[i];
+      const p = list[i] as HitstopPooledParticle;
+      if ((p.hitstopFrames ?? 0) > 0) {
+        p.hitstopFrames!--;
+        continue;
+      }
       p.life -= dt;
       if (p.life <= 0) {
         recycleParticleSlot(p);
@@ -955,11 +1023,6 @@ export const particlePoolMethods = {
     const isSnow = type === 'snow' || type === 'blizzard';
     const isWind = type === 'windstorm';
 
-    const hash01 = (n: number): number => {
-      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
-      return s - Math.floor(s);
-    };
-
     const wx = w.windX || 0.25;
     const wz = w.windZ || 0.15;
 
@@ -1008,12 +1071,22 @@ export const particlePoolMethods = {
         if (type === 'downpour' && i < 48 && phase > 0.92) {
           const gy = this.sampleTerrainHeight(px, pz) + 0.06;
           const r = 0.22 + ((phase - 0.92) / 0.08) * 0.35;
-          this._pushFxQuad(
-            [px - r, gy, pz - r],
-            [px + r, gy, pz - r],
-            [px + r, gy, pz + r],
-            [px - r, gy, pz + r],
-            col,
+          this._pushFxQuadRaw(
+            px - r,
+            gy,
+            pz - r,
+            px + r,
+            gy,
+            pz - r,
+            px + r,
+            gy,
+            pz + r,
+            px - r,
+            gy,
+            pz + r,
+            col[0],
+            col[1],
+            col[2],
             0.4,
             0.38 * precip,
             3.0,

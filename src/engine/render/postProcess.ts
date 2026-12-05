@@ -6,6 +6,68 @@
 import { clamp } from '../math.js';
 import type { CameraLike, RendererContext } from './programsAndBuffers.js';
 
+interface ImpactFrameState {
+  framesLeft: number;
+  totalFrames: number;
+  strength: number;
+  reducedMotion: boolean;
+}
+
+const _impactFrameByCtx = new WeakMap<object, ImpactFrameState>();
+
+function getImpactFrameState(ctx: object): ImpactFrameState {
+  let state = _impactFrameByCtx.get(ctx);
+  if (!state) {
+    state = { framesLeft: 0, totalFrames: 0, strength: 0, reducedMotion: false };
+    _impactFrameByCtx.set(ctx, state);
+  }
+  return state;
+}
+
+/**
+ * Sync reduced-motion state for the render-only impact frame punch.
+ * When enabled, any pending impact punch is cleared immediately.
+ */
+export function setImpactFrameReducedMotion(ctx: object | null | undefined, enabled: boolean): void {
+  if (!ctx) return;
+  const state = getImpactFrameState(ctx);
+  state.reducedMotion = Boolean(enabled);
+  if (state.reducedMotion) {
+    state.framesLeft = 0;
+    state.totalFrames = 0;
+    state.strength = 0;
+  }
+}
+
+/**
+ * Trigger a render-only 1-2 frame emissive/contrast punch on heavy impacts
+ * (building collapses, catalyst_strike, orbital_impact). Never pauses simulation.
+ */
+export function triggerRenderImpactFrame(
+  ctx: object | null | undefined,
+  strength = 0.85,
+  frames = 2,
+  reducedMotion?: boolean
+): void {
+  if (!ctx) return;
+  const state = getImpactFrameState(ctx);
+  if (reducedMotion !== undefined) {
+    state.reducedMotion = Boolean(reducedMotion);
+  }
+  if (state.reducedMotion) {
+    state.framesLeft = 0;
+    state.totalFrames = 0;
+    state.strength = 0;
+    return;
+  }
+  const safeFrames = Math.max(1, Math.min(3, Math.round(frames)));
+  const safeStrength = clamp(Number(strength) || 0, 0, 1.5);
+  if (safeStrength <= 0) return;
+  state.framesLeft = Math.max(state.framesLeft, safeFrames);
+  state.totalFrames = Math.max(state.totalFrames, safeFrames);
+  state.strength = Math.max(state.strength, safeStrength);
+}
+
 export const postProcessMethods = {
   _drawBloomPass(this: RendererContext): void {
     const gl = this.gl;
@@ -221,9 +283,34 @@ export const postProcessMethods = {
       const camH = camera?.eye?.[1] ?? camera?.height ?? 48.0;
       gl.uniform1f(u.uCameraHeight, Number.isFinite(camH) ? camH : 48.0);
     }
-    gl.uniform1f(u.uBloomStrength, this.graphics.bloom ? 0.92 : 0.0);
-    if (u.uOutlineStrength) gl.uniform1f(u.uOutlineStrength, this.graphics.outlines ? 1.0 : 0.0);
-    if (u.uWeatherLightning) gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning);
+    const camReduced = Boolean((camera as { reducedMotion?: boolean } | null | undefined)?.reducedMotion);
+    const impactState = _impactFrameByCtx.get(this);
+    let impactPunch = 0;
+    if (impactState) {
+      if (camReduced || impactState.reducedMotion) {
+        impactState.framesLeft = 0;
+        impactState.totalFrames = 0;
+        impactState.strength = 0;
+      } else if (impactState.framesLeft > 0) {
+        const frameFrac = impactState.framesLeft / Math.max(1, impactState.totalFrames);
+        impactPunch = impactState.strength * frameFrac;
+        impactState.framesLeft--;
+        if (impactState.framesLeft <= 0) {
+          impactState.totalFrames = 0;
+          impactState.strength = 0;
+        }
+      }
+    }
+
+    const baseBloom = this.graphics.bloom ? 0.92 : 0.0;
+    gl.uniform1f(u.uBloomStrength, baseBloom + impactPunch * 0.85);
+    if (u.uOutlineStrength) {
+      const baseOutline = this.graphics.outlines ? 1.0 : 0.0;
+      gl.uniform1f(u.uOutlineStrength, baseOutline > 0 ? baseOutline + impactPunch * 0.2 : 0.0);
+    }
+    if (u.uWeatherLightning) {
+      gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning + impactPunch * 1.45);
+    }
     const rtActive = Boolean(this.graphics.rayTracing && !this.perfRelief?.disableRtGi);
     if (u.uRayTraceStrength) gl.uniform1f(u.uRayTraceStrength, rtActive ? 1.0 : 0.0);
     if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);

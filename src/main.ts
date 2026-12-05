@@ -5,6 +5,7 @@
  */
 import { createGL, uploadMesh, type CpuMeshInput } from './engine/gl.js';
 import { ComicRenderer, type RenderCameraLike } from './engine/renderer.js';
+import { triggerRenderImpactFrame } from './engine/render/postProcess.js';
 import type {
   ModelLibraryLike,
   RenderSimulationLike,
@@ -5408,6 +5409,12 @@ async function main(): Promise<void> {
           case 'building_collapse':
             audio.playBuildingCollapse?.(wx, wz, fac);
             music.notifyCombat(3.6, true);
+            if (
+              !camera.reducedMotion &&
+              (wx === undefined || wz === undefined || Math.hypot(wx - camera.targetX, wz - camera.targetZ) <= 85)
+            ) {
+              triggerRenderImpactFrame(renderer, 0.65, 2, false);
+            }
             break;
           case 'crater_impact':
             audio.playCraterImpact?.(wx, wz, typeof ev.size === 'number' ? ev.size : Number(ev.size) || 1.0, fac);
@@ -5417,6 +5424,13 @@ async function main(): Promise<void> {
             audio.playPower?.(ev.cue || ev.powerId || '', wx, wz, fac);
             music.notifyCombat(3.5, true);
             triggerAiBanter(fac, 'superweapon', { powerId: ev.powerId || ev.cue });
+            if (
+              (ev.powerId === 'catalyst_strike' || ev.cue === 'catalyst_strike') &&
+              !camera.reducedMotion &&
+              (wx === undefined || wz === undefined || Math.hypot(wx - camera.targetX, wz - camera.targetZ) <= 95)
+            ) {
+              triggerRenderImpactFrame(renderer, 0.9, 2, false);
+            }
             break;
           case 'radar_ping':
             audio.playRadarPing?.(ev.pingKind || 'enemy', fac);
@@ -5481,6 +5495,9 @@ async function main(): Promise<void> {
               ev.kind === 'relic_alert'
             ) {
               music.notifyCombat(3.5, true);
+            }
+            if (ev.kind === 'orbital_impact' && !camera.reducedMotion) {
+              triggerRenderImpactFrame(renderer, 1.05, 2, false);
             }
             break;
           case 'sleeper_spring':
@@ -5579,6 +5596,12 @@ async function main(): Promise<void> {
           case 'catalyst_strike':
             audio.playCrystalDetonate(evX, evZ);
             music.notifyCombat(4.5, true);
+            if (
+              !camera.reducedMotion &&
+              (evX === undefined || evZ === undefined || Math.hypot(evX - camera.targetX, evZ - camera.targetZ) <= 95)
+            ) {
+              triggerRenderImpactFrame(renderer, 0.9, 2, false);
+            }
             break;
           case 'shot':
           case 'muzzle': {
@@ -6210,10 +6233,21 @@ async function main(): Promise<void> {
           }
         });
         accumulator = stepped.accumulator;
-        const simWithShake = sim as unknown as { cameraShake?: number };
+        const simWithShake = sim as unknown as {
+          cameraShake?: number;
+          cameraShakeX?: number;
+          cameraShakeZ?: number;
+        };
         if ((simWithShake.cameraShake ?? 0) > 0) {
-          camera.addShake(simWithShake.cameraShake!);
+          const activeDis = sim.disasters?.activeDisaster;
+          const shockList = sim.disasters?.shockwaves;
+          const lastShock = Array.isArray(shockList) && shockList.length > 0 ? shockList[shockList.length - 1] : null;
+          const shakeX = simWithShake.cameraShakeX ?? activeDis?.wx ?? lastShock?.x;
+          const shakeZ = simWithShake.cameraShakeZ ?? activeDis?.wz ?? lastShock?.z;
+          camera.addShake(simWithShake.cameraShake!, shakeX, shakeZ);
           simWithShake.cameraShake = 0;
+          simWithShake.cameraShakeX = undefined;
+          simWithShake.cameraShakeZ = undefined;
         }
         consumeSelectionSwaps();
         if (netSession.isHost()) {

@@ -32,6 +32,7 @@ export interface GlideCamera {
   yaw: number;
   goalYaw: number;
   defaultYaw: number;
+  reducedMotion?: boolean;
 }
 
 /** Seconds the opening glide takes to reach the player's base. */
@@ -75,10 +76,22 @@ function easeInOutCubic(t: number): number {
 
 /**
  * Advance the glide by `dt` seconds and write the camera. A locked glide also holds the default
- * heading, so Q/E cannot turn the view mid-glide. Returns true once the glide has finished.
+ * heading, so Q/E cannot turn the view mid-glide. When reduced motion is active, advancing glides
+ * snap cleanly to their destination. Returns true once the glide has finished.
  */
-export function stepCameraGlide(glide: CameraGlideState, camera: GlideCamera, dt: number): boolean {
-  glide.elapsed += Math.max(0, Number.isFinite(dt) ? dt : 0);
+export function stepCameraGlide(
+  glide: CameraGlideState,
+  camera: GlideCamera,
+  dt: number,
+  reducedMotion?: boolean
+): boolean {
+  const safeDt = Math.max(0, Number.isFinite(dt) ? dt : 0);
+  const reduced = reducedMotion ?? Boolean(camera.reducedMotion);
+  if (reduced && safeDt > 0) {
+    glide.elapsed = glide.duration;
+  } else {
+    glide.elapsed += safeDt;
+  }
   const rawT = Math.min(1, Math.max(0, glide.elapsed / glide.duration));
   const easeT = easeInOutCubic(rawT);
   const curX = glide.fromX + (glide.toX - glide.fromX) * easeT;

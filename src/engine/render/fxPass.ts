@@ -479,6 +479,70 @@ export function collectEmissiveSpriteCandidates(
  * Columns read from `sim.buildings` follow live vision (`isWorldVisible`). A site's column goes
  * out with its nucleus prop (`propIds[0]`).
  */
+function pushSmokeColumn(
+  out: HeroSmokeColumnInstance[],
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+  minDistSq: number,
+  col: HeroSmokeColumnInstance,
+  fogTest: ((wx: number, wz: number) => boolean) | null | undefined
+): void {
+  if (out.length >= MAX_SMOKE_COLUMNS) return;
+  if (col.x < minX || col.x > maxX || col.z < minZ || col.z > maxZ) return;
+  if (fogTest && !fogTest(col.x, col.z)) return;
+  for (let i = 0; i < out.length; i++) {
+    const dx = col.x - out[i].x;
+    const dz = col.z - out[i].z;
+    if (dx * dx + dz * dz < minDistSq) return;
+  }
+  out.push(col);
+}
+
+function isSmokeNucleusLit(
+  src: SmokeSource,
+  isWorldVisible: ((wx: number, wz: number) => boolean) | null | undefined
+): boolean {
+  if (!src.nucleus) return true;
+  if (!isWorldVisible || isWorldVisible(src.x, src.z)) src.seenLit = isPropLit(src.nucleus);
+  return src.seenLit;
+}
+
+function pushSmokeSource(
+  out: HeroSmokeColumnInstance[],
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+  minDistSq: number,
+  src: SmokeSource,
+  sampleTerrainHeight: ((wx: number, wz: number) => number) | null | undefined,
+  isWorldExplored: ((wx: number, wz: number) => boolean) | null | undefined
+): void {
+  const gy = src.baseY ?? (sampleTerrainHeight ? sampleTerrainHeight(src.x, src.z) : 0);
+  pushSmokeColumn(
+    out,
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    minDistSq,
+    {
+      x: src.x,
+      y: gy + src.offY,
+      z: src.z,
+      width: src.width,
+      height: src.height,
+      kind: src.kind,
+      color: src.color,
+      emberIntensity: src.emberIntensity,
+      seed: src.seed,
+    },
+    isWorldExplored
+  );
+}
+
 export function collectHeroSmokeColumns(
   sim: RenderSimulationLike | null | undefined,
   staticProps: readonly PropInstanceLike[] | null | undefined,
@@ -498,62 +562,21 @@ export function collectHeroSmokeColumns(
   const maxZ = camBounds ? camBounds.maxZ + marginZ : Infinity;
   const minDistSq = 8.0 * 8.0;
 
-  const pushColumn = (
-    col: HeroSmokeColumnInstance,
-    fogTest: ((wx: number, wz: number) => boolean) | null | undefined
-  ): void => {
-    if (out.length >= MAX_SMOKE_COLUMNS) return;
-    if (col.x < minX || col.x > maxX || col.z < minZ || col.z > maxZ) return;
-    if (fogTest && !fogTest(col.x, col.z)) return;
-    for (let i = 0; i < out.length; i++) {
-      const dx = col.x - out[i].x;
-      const dz = col.z - out[i].z;
-      if (dx * dx + dz * dz < minDistSq) return;
-    }
-    out.push(col);
-  };
-
-  const pushSource = (src: SmokeSource): void => {
-    const gy = src.baseY ?? (sampleTerrainHeight ? sampleTerrainHeight(src.x, src.z) : 0);
-    pushColumn(
-      {
-        x: src.x,
-        y: gy + src.offY,
-        z: src.z,
-        width: src.width,
-        height: src.height,
-        kind: src.kind,
-        color: src.color,
-        emberIntensity: src.emberIntensity,
-        seed: src.seed,
-      },
-      isWorldExplored
-    );
-  };
-
-  // A column follows its nucleus prop, but only learns of a change while the tile is in sight,
-  // the same rule as the light map. In fog it keeps the state last seen.
-  const nucleusLit = (src: SmokeSource): boolean => {
-    if (!src.nucleus) return true;
-    if (!isWorldVisible || isWorldVisible(src.x, src.z)) src.seenLit = isPropLit(src.nucleus);
-    return src.seenLit;
-  };
-
   const sites = (sim?.map as { sceneSites?: SmokeSiteLike[] } | null | undefined)?.sceneSites;
   const sources = getStaticFxSources(staticProps, sites, _smokeSourceCache);
 
   // 1. Static props (refinery flare stacks & crashed ship center hulls)
   for (let i = 0; i < sources.propSmoke.length && out.length < MAX_SMOKE_COLUMNS; i++) {
     const src = sources.propSmoke[i];
-    if (!nucleusLit(src)) continue;
-    pushSource(src);
+    if (!isSmokeNucleusLit(src, isWorldVisible)) continue;
+    pushSmokeSource(out, minX, maxX, minZ, maxZ, minDistSq, src, sampleTerrainHeight, isWorldExplored);
   }
 
   // 2. Scene sites (refinery_flare_works / crashed_ship), gated on their nucleus prop
   for (let i = 0; i < sources.siteSmoke.length && out.length < MAX_SMOKE_COLUMNS; i++) {
     const src = sources.siteSmoke[i];
-    if (!nucleusLit(src)) continue;
-    pushSource(src);
+    if (!isSmokeNucleusLit(src, isWorldVisible)) continue;
+    pushSmokeSource(out, minX, maxX, minZ, maxZ, minDistSq, src, sampleTerrainHeight, isWorldExplored);
   }
 
   // 3. Player refinery buildings (live vision)
@@ -565,7 +588,13 @@ export function collectHeroSmokeColumns(
       const bx = b.x ?? 0;
       const bz = b.z ?? 0;
       const by = b.y ?? (sampleTerrainHeight ? sampleTerrainHeight(bx, bz) : 0);
-      pushColumn(
+      pushSmokeColumn(
+        out,
+        minX,
+        maxX,
+        minZ,
+        maxZ,
+        minDistSq,
         {
           x: bx,
           y: by + 3.8,
@@ -591,7 +620,114 @@ interface PreBloomBatchState {
   indices: Uint32Array;
 }
 
+interface PreBloomCallbackCache {
+  sim: RenderSimulationLike | null | undefined;
+  isWorldVis: (wx: number, wz: number) => boolean;
+  isWorldExplored: (wx: number, wz: number) => boolean;
+  sampleH: (wx: number, wz: number) => number;
+  spriteOpts: EmissiveSpriteCollectOptions;
+}
+
 const _preBloomBatchByCtx = new WeakMap<object, PreBloomBatchState>();
+const _preBloomCallbacksByCtx = new WeakMap<RendererContext, PreBloomCallbackCache>();
+
+function getPreBloomCallbacks(
+  ctx: RendererContext,
+  sim: RenderSimulationLike | null | undefined
+): PreBloomCallbackCache {
+  let cache = _preBloomCallbacksByCtx.get(ctx);
+  if (!cache) {
+    const entry: PreBloomCallbackCache = {
+      sim,
+      isWorldVis: (wx: number, wz: number): boolean => ctx._isWorldVisible(entry.sim, wx, wz),
+      isWorldExplored: (wx: number, wz: number): boolean =>
+        ctx._isBuildingExplored(entry.sim, Math.floor(wx / TILE_SIZE), Math.floor(wz / TILE_SIZE), 1, 1),
+      sampleH: (wx: number, wz: number): number => ctx.sampleTerrainHeight(wx, wz),
+      spriteOpts: {
+        reliefLevel: 0,
+        camBounds: null,
+        isWorldExplored: null,
+        isWorldVisible: null,
+        sampleTerrainHeight: null,
+      },
+    };
+    entry.spriteOpts.isWorldExplored = entry.isWorldExplored;
+    entry.spriteOpts.isWorldVisible = entry.isWorldVis;
+    entry.spriteOpts.sampleTerrainHeight = entry.sampleH;
+    cache = entry;
+    _preBloomCallbacksByCtx.set(ctx, cache);
+  }
+  cache.sim = sim;
+  return cache;
+}
+
+function writePreBloomVertex(
+  verts: Float32Array,
+  offset: number,
+  px: number,
+  py: number,
+  pz: number,
+  u: number,
+  v: number,
+  r: number,
+  g: number,
+  b: number,
+  flagX: number,
+  flagY: number,
+  flagZ: number
+): void {
+  verts[offset] = px;
+  verts[offset + 1] = py;
+  verts[offset + 2] = pz;
+  verts[offset + 3] = 0;
+  verts[offset + 4] = 1;
+  verts[offset + 5] = 0;
+  verts[offset + 6] = u;
+  verts[offset + 7] = v;
+  verts[offset + 8] = r;
+  verts[offset + 9] = g;
+  verts[offset + 10] = b;
+  verts[offset + 11] = flagX;
+  verts[offset + 12] = flagY;
+  verts[offset + 13] = flagZ;
+}
+
+function writePreBloomQuad(
+  verts: Float32Array,
+  indices: Uint32Array,
+  vBase: number,
+  vFloat: number,
+  iIdx: number,
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+  x2: number,
+  y2: number,
+  z2: number,
+  x3: number,
+  y3: number,
+  z3: number,
+  r: number,
+  g: number,
+  b: number,
+  flagX: number,
+  flagY: number,
+  flagZ: number
+): void {
+  writePreBloomVertex(verts, vFloat, x0, y0, z0, 0, 0, r, g, b, flagX, flagY, flagZ);
+  writePreBloomVertex(verts, vFloat + 14, x1, y1, z1, 1, 0, r, g, b, flagX, flagY, flagZ);
+  writePreBloomVertex(verts, vFloat + 28, x2, y2, z2, 1, 1, r, g, b, flagX, flagY, flagZ);
+  writePreBloomVertex(verts, vFloat + 42, x3, y3, z3, 0, 1, r, g, b, flagX, flagY, flagZ);
+  indices[iIdx] = vBase;
+  indices[iIdx + 1] = vBase + 1;
+  indices[iIdx + 2] = vBase + 2;
+  indices[iIdx + 3] = vBase;
+  indices[iIdx + 4] = vBase + 2;
+  indices[iIdx + 5] = vBase + 3;
+}
 
 /** The renderer's sprite and smoke batch, built on first use for the current context. */
 export function getPreBloomBatch(ctx: object, gl: WebGL2RenderingContext): PreBloomBatchState {
@@ -792,6 +928,59 @@ export const fxPassMethods = {
       } else if (pKind === 'mortar' || pKind === 'shell') {
         const col = pKind === 'mortar' ? PALETTE.fx.explosionOrange : PALETTE.fx.explosionCore;
         this._pushBillboardQuad(px, py, pz, 0.32, 0.32, camera, col, 1.4, 1.0, 1.0);
+        // Ground impact telegraph ring with easing curve for arcing artillery
+        const projArc = p as typeof p & { duration?: number; progress?: number; splash?: number };
+        if (p.tx !== undefined && p.tz !== undefined && (pKind === 'mortar' || (projArc.duration ?? 0.4) >= 0.28)) {
+          const prog = clamp(projArc.progress ?? 0, 0, 1);
+          const easeOut = 1 - Math.pow(1 - prog, 2.2);
+          const gy = this.sampleTerrainHeight(p.tx, p.tz) + 0.09;
+          const splashR = Math.max(pKind === 'mortar' ? 2.4 : 1.35, projArc.splash ?? (pKind === 'mortar' ? 3.0 : 1.5));
+          const outerR = splashR * lerp(1.12, 0.96, easeOut);
+          const innerR = splashR * lerp(0.15, 0.98, easeOut);
+          const ringAlpha = (pKind === 'mortar' ? 0.68 : 0.48) * (0.35 + 0.65 * easeOut);
+          this._pushFxQuadRaw(
+            p.tx - outerR,
+            gy,
+            p.tz - outerR,
+            p.tx + outerR,
+            gy,
+            p.tz - outerR,
+            p.tx + outerR,
+            gy,
+            p.tz + outerR,
+            p.tx - outerR,
+            gy,
+            p.tz + outerR,
+            col[0],
+            col[1],
+            col[2],
+            1.45,
+            ringAlpha,
+            3.0,
+            1
+          );
+          this._pushFxQuadRaw(
+            p.tx - innerR,
+            gy + 0.02,
+            p.tz - innerR,
+            p.tx + innerR,
+            gy + 0.02,
+            p.tz - innerR,
+            p.tx + innerR,
+            gy + 0.02,
+            p.tz + innerR,
+            p.tx - innerR,
+            gy + 0.02,
+            p.tz + innerR,
+            PALETTE.fx.attackRed[0],
+            PALETTE.fx.attackRed[1],
+            PALETTE.fx.attackRed[2],
+            1.75,
+            ringAlpha * 0.85,
+            3.0,
+            1
+          );
+        }
       } else {
         // Tracer streak
         const vx = p.vx ?? (p.tx !== undefined ? p.tx - p.x : 0);
@@ -828,12 +1017,23 @@ export const fxPassMethods = {
           const ry = lerp(ay, by, rt);
           const rz = lerp(az, bz, rt);
           const rr = 0.55 * (1.2 - fade * 0.4);
-          this._pushFxQuad(
-            [rx - rr, ry, rz - rr],
-            [rx + rr, ry, rz - rr],
-            [rx + rr, ry, rz + rr],
-            [rx - rr, ry, rz + rr],
-            PALETTE.vitrix.voltaicCore,
+          const vc = PALETTE.vitrix.voltaicCore;
+          this._pushFxQuadRaw(
+            rx - rr,
+            ry,
+            rz - rr,
+            rx + rr,
+            ry,
+            rz - rr,
+            rx + rr,
+            ry,
+            rz + rr,
+            rx - rr,
+            ry,
+            rz + rr,
+            vc[0],
+            vc[1],
+            vc[2],
             1.8,
             fade * 0.85,
             3.0,
@@ -1015,10 +1215,14 @@ export const fxPassMethods = {
             2.4,
             0.98 * beamFade
           );
-          // Ground impact flash + expanding comic starburst ring
-          const ringR = radius * (0.25 + 1.05 * t);
+          // Ground impact flash + crisp AoE boundary telegraph + eased comic starburst ring
+          const easeOut = 1 - Math.pow(1 - t, 2.4);
+          const ringR = radius * (0.2 + 0.92 * easeOut);
           const innerR = ringR * 0.62;
+          const boundR = radius * (1.0 + 0.04 * (1.0 - t));
           const gy = baseY + 0.14;
+          const vc = PALETTE.vitrix.voltaicCore;
+          const virC = PALETTE.vitrix.viridianCore;
           this._pushBillboardQuad(
             fxX,
             baseY + 0.9,
@@ -1026,28 +1230,70 @@ export const fxPassMethods = {
             3.2 * beamFade,
             3.2 * beamFade,
             camera,
-            PALETTE.vitrix.voltaicCore,
+            vc,
             2.2,
             beamFade,
             1.0
           );
-          this._pushFxQuad(
-            [fxX - ringR, gy, fxZ - ringR],
-            [fxX + ringR, gy, fxZ - ringR],
-            [fxX + ringR, gy, fxZ + ringR],
-            [fxX - ringR, gy, fxZ + ringR],
-            PALETTE.vitrix.voltaicCore,
+          // Outer exact-radius boundary telegraph ring
+          this._pushFxQuadRaw(
+            fxX - boundR,
+            gy + 0.01,
+            fxZ - boundR,
+            fxX + boundR,
+            gy + 0.01,
+            fxZ - boundR,
+            fxX + boundR,
+            gy + 0.01,
+            fxZ + boundR,
+            fxX - boundR,
+            gy + 0.01,
+            fxZ + boundR,
+            vc[0],
+            vc[1],
+            vc[2],
+            2.1,
+            clamp(fade * 1.15, 0, 1) * 0.88,
+            3.0,
+            1
+          );
+          this._pushFxQuadRaw(
+            fxX - ringR,
+            gy,
+            fxZ - ringR,
+            fxX + ringR,
+            gy,
+            fxZ - ringR,
+            fxX + ringR,
+            gy,
+            fxZ + ringR,
+            fxX - ringR,
+            gy,
+            fxZ + ringR,
+            vc[0],
+            vc[1],
+            vc[2],
             1.8,
             fade,
             3.0,
             1
           );
-          this._pushFxQuad(
-            [fxX - innerR, gy + 0.02, fxZ - innerR],
-            [fxX + innerR, gy + 0.02, fxZ - innerR],
-            [fxX + innerR, gy + 0.02, fxZ + innerR],
-            [fxX - innerR, gy + 0.02, fxZ + innerR],
-            PALETTE.vitrix.viridianCore,
+          this._pushFxQuadRaw(
+            fxX - innerR,
+            gy + 0.02,
+            fxZ - innerR,
+            fxX + innerR,
+            gy + 0.02,
+            fxZ - innerR,
+            fxX + innerR,
+            gy + 0.02,
+            fxZ + innerR,
+            fxX - innerR,
+            gy + 0.02,
+            fxZ + innerR,
+            virC[0],
+            virC[1],
+            virC[2],
             1.5,
             fade * 0.85,
             3.0,
@@ -1065,49 +1311,111 @@ export const fxPassMethods = {
               gy + 0.03,
               fxZ + Math.sin(ang) * r1,
               0.18 * fade,
-              PALETTE.vitrix.voltaicCore,
+              vc,
               1.8,
               fade * 0.9,
               1
             );
           }
         } else if (fxKind === 'emp_dome') {
-          const r = (fx.radius || 10.0) * (0.18 + 0.92 * t);
+          const maxR = fx.radius || 10.0;
+          const easeOut = 1 - Math.pow(1 - t, 2.5);
+          const r = maxR * (0.14 + 0.9 * easeOut);
           const rInner = r * 0.62;
           const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.18;
-          this._pushFxQuad(
-            [fxX - r, y, fxZ - r],
-            [fxX + r, y, fxZ - r],
-            [fxX + r, y, fxZ + r],
-            [fxX - r, y, fxZ + r],
-            PALETTE.vitrix.voltaicCore,
+          const vc = PALETTE.vitrix.voltaicCore;
+          const vm = PALETTE.vitrix.voltaicMid;
+          // Crisp outer EMP AoE telegraph boundary ring
+          this._pushFxQuadRaw(
+            fxX - maxR,
+            y - 0.02,
+            fxZ - maxR,
+            fxX + maxR,
+            y - 0.02,
+            fxZ - maxR,
+            fxX + maxR,
+            y - 0.02,
+            fxZ + maxR,
+            fxX - maxR,
+            y - 0.02,
+            fxZ + maxR,
+            vm[0],
+            vm[1],
+            vm[2],
+            1.9,
+            fade * 0.72,
+            3.0,
+            1
+          );
+          this._pushFxQuadRaw(
+            fxX - r,
+            y,
+            fxZ - r,
+            fxX + r,
+            y,
+            fxZ - r,
+            fxX + r,
+            y,
+            fxZ + r,
+            fxX - r,
+            y,
+            fxZ + r,
+            vc[0],
+            vc[1],
+            vc[2],
             2.0,
             fade * 0.95,
             3.0,
             1
           );
-          this._pushFxQuad(
-            [fxX - rInner, y + 0.16, fxZ - rInner],
-            [fxX + rInner, y + 0.16, fxZ - rInner],
-            [fxX + rInner, y + 0.16, fxZ + rInner],
-            [fxX - rInner, y + 0.16, fxZ + rInner],
-            PALETTE.vitrix.voltaicMid,
+          this._pushFxQuadRaw(
+            fxX - rInner,
+            y + 0.16,
+            fxZ - rInner,
+            fxX + rInner,
+            y + 0.16,
+            fxZ - rInner,
+            fxX + rInner,
+            y + 0.16,
+            fxZ + rInner,
+            fxX - rInner,
+            y + 0.16,
+            fxZ + rInner,
+            vm[0],
+            vm[1],
+            vm[2],
             1.7,
             fade * 0.72,
             3.0,
             1
           );
-          this._pushBillboardQuad(
-            fxX,
-            y + 0.65,
-            fxZ,
-            1.4 * fade,
-            1.4 * fade,
-            camera,
-            PALETTE.vitrix.voltaicCore,
-            2.0,
-            fade,
-            1.0
+          this._pushBillboardQuad(fxX, y + 0.65, fxZ, 1.4 * fade, 1.4 * fade, camera, vc, 2.0, fade, 1.0);
+        } else if (fxKind === 'emp_ring') {
+          const maxR = fx.radius || 8.0;
+          const easeOut = 1 - Math.pow(1 - t, 2.4);
+          const r = maxR * (0.2 + 0.85 * easeOut);
+          const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.16;
+          const vc = PALETTE.vitrix.voltaicCore;
+          this._pushFxQuadRaw(
+            fxX - r,
+            y,
+            fxZ - r,
+            fxX + r,
+            y,
+            fxZ - r,
+            fxX + r,
+            y,
+            fxZ + r,
+            fxX - r,
+            y,
+            fxZ + r,
+            vc[0],
+            vc[1],
+            vc[2],
+            1.9,
+            fade * 0.9,
+            3.0,
+            1
           );
         } else if (fxKind === 'emp_zap') {
           const r = (fx.radius || 1.0) * (0.6 + 0.6 * t);
@@ -1168,23 +1476,46 @@ export const fxPassMethods = {
           const r = (fx.radius || 2.8) * (0.45 + 0.8 * t);
           const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.14;
           const liftY = y + t * 2.4;
-          this._pushFxQuad(
-            [fxX - r, y, fxZ - r],
-            [fxX + r, y, fxZ - r],
-            [fxX + r, y, fxZ + r],
-            [fxX - r, y, fxZ + r],
-            PALETTE.vitrix.voltaicMid,
+          const vm = PALETTE.vitrix.voltaicMid;
+          const vc = PALETTE.vitrix.voltaicCore;
+          this._pushFxQuadRaw(
+            fxX - r,
+            y,
+            fxZ - r,
+            fxX + r,
+            y,
+            fxZ - r,
+            fxX + r,
+            y,
+            fxZ + r,
+            fxX - r,
+            y,
+            fxZ + r,
+            vm[0],
+            vm[1],
+            vm[2],
             1.7,
             fade,
             3.0,
             1
           );
-          this._pushFxQuad(
-            [fxX - r * 0.8, liftY, fxZ - r * 0.8],
-            [fxX + r * 0.8, liftY, fxZ - r * 0.8],
-            [fxX + r * 0.8, liftY, fxZ + r * 0.8],
-            [fxX - r * 0.8, liftY, fxZ + r * 0.8],
-            PALETTE.vitrix.voltaicCore,
+          const lr = r * 0.8;
+          this._pushFxQuadRaw(
+            fxX - lr,
+            liftY,
+            fxZ - lr,
+            fxX + lr,
+            liftY,
+            fxZ - lr,
+            fxX + lr,
+            liftY,
+            fxZ + lr,
+            fxX - lr,
+            liftY,
+            fxZ + lr,
+            vc[0],
+            vc[1],
+            vc[2],
             2.0,
             fade * 0.9,
             3.0,
@@ -1202,12 +1533,22 @@ export const fxPassMethods = {
                   : fxKind === 'build_slam'
                     ? PALETTE.factions.ironbloom.secondary
                     : PALETTE.fx.selectGreen);
-          this._pushFxQuad(
-            [fxX - r, y, fxZ - r],
-            [fxX + r, y, fxZ - r],
-            [fxX + r, y, fxZ + r],
-            [fxX - r, y, fxZ + r],
-            col,
+          this._pushFxQuadRaw(
+            fxX - r,
+            y,
+            fxZ - r,
+            fxX + r,
+            y,
+            fxZ - r,
+            fxX + r,
+            y,
+            fxZ + r,
+            fxX - r,
+            y,
+            fxZ + r,
+            col[0],
+            col[1],
+            col[2],
             1.1,
             fade,
             3.0,
@@ -1218,24 +1559,43 @@ export const fxPassMethods = {
           const maxR = (fx.radius || 4.8) * (0.35 + 1.05 * Math.sqrt(t));
           const innerR = maxR * 0.65;
           const dustCol: RgbTuple = [0.74, 0.7, 0.62];
-          const darkDust: RgbTuple = [0.46, 0.44, 0.42];
-          this._pushFxQuad(
-            [fxX - maxR, baseY, fxZ - maxR],
-            [fxX + maxR, baseY, fxZ - maxR],
-            [fxX + maxR, baseY, fxZ + maxR],
-            [fxX - maxR, baseY, fxZ + maxR],
-            dustCol,
+          this._pushFxQuadRaw(
+            fxX - maxR,
+            baseY,
+            fxZ - maxR,
+            fxX + maxR,
+            baseY,
+            fxZ - maxR,
+            fxX + maxR,
+            baseY,
+            fxZ + maxR,
+            fxX - maxR,
+            baseY,
+            fxZ + maxR,
+            0.74,
+            0.7,
+            0.62,
             0.35,
             fade * 0.88,
             3.0,
             0
           );
-          this._pushFxQuad(
-            [fxX - innerR, baseY + 0.04, fxZ - innerR],
-            [fxX + innerR, baseY + 0.04, fxZ - innerR],
-            [fxX + innerR, baseY + 0.04, fxZ + innerR],
-            [fxX - innerR, baseY + 0.04, fxZ + innerR],
-            darkDust,
+          this._pushFxQuadRaw(
+            fxX - innerR,
+            baseY + 0.04,
+            fxZ - innerR,
+            fxX + innerR,
+            baseY + 0.04,
+            fxZ - innerR,
+            fxX + innerR,
+            baseY + 0.04,
+            fxZ + innerR,
+            fxX - innerR,
+            baseY + 0.04,
+            fxZ + innerR,
+            0.46,
+            0.44,
+            0.42,
             0.15,
             fade * 0.65,
             3.0,
@@ -1282,12 +1642,24 @@ export const fxPassMethods = {
           const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.6;
           this._pushBillboardQuad(fxX, y, fxZ, r, r, camera, outerCol, 1.5, fade * 0.9, 1.0);
           this._pushBillboardQuad(fxX, y + 0.15, fxZ, r * 0.55, r * 0.55, camera, coreCol, 2.0, fade, 1.0);
-          this._pushFxQuad(
-            [fxX - r * 1.15, y - 0.45, fxZ - r * 1.15],
-            [fxX + r * 1.15, y - 0.45, fxZ - r * 1.15],
-            [fxX + r * 1.15, y - 0.45, fxZ + r * 1.15],
-            [fxX - r * 1.15, y - 0.45, fxZ + r * 1.15],
-            outerCol,
+          const er = r * 1.15;
+          const ey = y - 0.45;
+          this._pushFxQuadRaw(
+            fxX - er,
+            ey,
+            fxZ - er,
+            fxX + er,
+            ey,
+            fxZ - er,
+            fxX + er,
+            ey,
+            fxZ + er,
+            fxX - er,
+            ey,
+            fxZ + er,
+            outerCol[0],
+            outerCol[1],
+            outerCol[2],
             1.2,
             fade * 0.85,
             3.0,
@@ -1374,19 +1746,19 @@ export const fxPassMethods = {
     if (!gl || !prog || !this.gbuffer) return;
 
     const camBounds = this._ambientCullBounds || this._computeAmbientCullBounds(camera);
-    const isWorldVis = (wx: number, wz: number): boolean => this._isWorldVisible(sim, wx, wz);
-    const isWorldExplored = (wx: number, wz: number): boolean =>
-      this._isBuildingExplored(sim, Math.floor(wx / TILE_SIZE), Math.floor(wz / TILE_SIZE), 1, 1);
-    const sampleH = (wx: number, wz: number): number => this.sampleTerrainHeight(wx, wz);
+    const cb = getPreBloomCallbacks(this, sim);
+    cb.spriteOpts.reliefLevel = this.perfRelief?.level ?? 0;
+    cb.spriteOpts.camBounds = camBounds;
 
-    const smokeCols = collectHeroSmokeColumns(sim, this.staticProps, camBounds, isWorldExplored, sampleH, isWorldVis);
-    const sprites = collectEmissiveSpriteCandidates(this.staticProps, {
-      reliefLevel: this.perfRelief?.level ?? 0,
+    const smokeCols = collectHeroSmokeColumns(
+      sim,
+      this.staticProps,
       camBounds,
-      isWorldExplored,
-      isWorldVisible: isWorldVis,
-      sampleTerrainHeight: sampleH,
-    });
+      cb.isWorldExplored,
+      cb.sampleH,
+      cb.isWorldVis
+    );
+    const sprites = collectEmissiveSpriteCandidates(this.staticProps, cb.spriteOpts);
 
     if (smokeCols.length === 0 && sprites.length === 0) return;
 
@@ -1397,67 +1769,6 @@ export const fxPassMethods = {
     let vBase = 0;
     let vFloat = 0;
     let iIdx = 0;
-
-    let qr = 0;
-    let qg = 0;
-    let qb = 0;
-    let qfx = 0;
-    let qfy = 0;
-    let qfz = 0;
-    const pushV = (px: number, py: number, pz: number, u: number, v: number): void => {
-      verts[vFloat++] = px;
-      verts[vFloat++] = py;
-      verts[vFloat++] = pz;
-      verts[vFloat++] = 0;
-      verts[vFloat++] = 1;
-      verts[vFloat++] = 0;
-      verts[vFloat++] = u;
-      verts[vFloat++] = v;
-      verts[vFloat++] = qr;
-      verts[vFloat++] = qg;
-      verts[vFloat++] = qb;
-      verts[vFloat++] = qfx;
-      verts[vFloat++] = qfy;
-      verts[vFloat++] = qfz;
-    };
-    const pushQuad = (
-      x0: number,
-      y0: number,
-      z0: number,
-      x1: number,
-      y1: number,
-      z1: number,
-      x2: number,
-      y2: number,
-      z2: number,
-      x3: number,
-      y3: number,
-      z3: number,
-      r: number,
-      g: number,
-      b: number,
-      flagX: number,
-      flagY: number,
-      flagZ: number
-    ): void => {
-      qr = r;
-      qg = g;
-      qb = b;
-      qfx = flagX;
-      qfy = flagY;
-      qfz = flagZ;
-      pushV(x0, y0, z0, 0, 0);
-      pushV(x1, y1, z1, 1, 0);
-      pushV(x2, y2, z2, 1, 1);
-      pushV(x3, y3, z3, 0, 1);
-      indices[iIdx++] = vBase;
-      indices[iIdx++] = vBase + 1;
-      indices[iIdx++] = vBase + 2;
-      indices[iIdx++] = vBase;
-      indices[iIdx++] = vBase + 2;
-      indices[iIdx++] = vBase + 3;
-      vBase += 4;
-    };
 
     const view = camera.view;
     const camRx = view[0] ?? 1;
@@ -1476,7 +1787,12 @@ export const fxPassMethods = {
       const hw = sc.width * 0.5;
       const dx = hRx * hw;
       const dz = hRz * hw;
-      pushQuad(
+      writePreBloomQuad(
+        verts,
+        indices,
+        vBase,
+        vFloat,
+        iIdx,
         sc.x - dx,
         sc.y,
         sc.z - dz,
@@ -1496,6 +1812,9 @@ export const fxPassMethods = {
         sc.emberIntensity,
         sc.seed
       );
+      vBase += 4;
+      vFloat += 56;
+      iIdx += 6;
     }
     const smokeIndexCount = iIdx;
 
@@ -1509,7 +1828,12 @@ export const fxPassMethods = {
       const ux = camUx * hw;
       const uy = camUy * hw;
       const uz = camUz * hw;
-      pushQuad(
+      writePreBloomQuad(
+        verts,
+        indices,
+        vBase,
+        vFloat,
+        iIdx,
         sp.x - rx - ux,
         sp.y - ry - uy,
         sp.z - rz - uz,
@@ -1529,6 +1853,9 @@ export const fxPassMethods = {
         sp.emissive,
         sp.seed
       );
+      vBase += 4;
+      vFloat += 56;
+      iIdx += 6;
     }
     const spriteIndexCount = iIdx - smokeIndexCount;
 
