@@ -1044,7 +1044,10 @@ export function resolveDiscoveryStinger(kitId: string): DiscoveryStingerSpec | n
 }
 
 /**
- * Twenty-one 8-second Suno Platinum match-intro stingers matched to each preset map's ambient BPM & key (#106).
+ * Twenty-one Suno Platinum match-intro stingers, five to eight seconds each, at each preset map's ambient BPM (#106).
+ * `key` is the key measured from the audio file, not the one asked for: the tonic is reliable, the mode is the
+ * stronger reading on a short one-shot. Eighteen share their ambient track's tonic; `fourway_overpass`,
+ * `grand_causeway` and `sunken_harbor` do not yet (STATUS.md, Phase 6 stinger provenance).
  */
 export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> = {
   rustbasin: {
@@ -1053,7 +1056,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Rustbasin Intro Stinger',
     url: './assets/music/stingers/intro-rustbasin.mp3',
     bpm: 96,
-    key: 'Dm',
+    key: 'F',
     ambientTrack: 'rustbasin-drift',
   },
   bridgehead: {
@@ -1062,7 +1065,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Bridgehead Intro Stinger',
     url: './assets/music/stingers/intro-bridgehead.mp3',
     bpm: 76,
-    key: 'Cm',
+    key: 'C',
     ambientTrack: 'neon-underpass',
   },
   caldera: {
@@ -1071,7 +1074,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Caldera Intro Stinger',
     url: './assets/music/stingers/intro-caldera.mp3',
     bpm: 106,
-    key: 'Gm',
+    key: 'F',
     ambientTrack: 'voltaic-bloom',
   },
   triad_foundry: {
@@ -1080,7 +1083,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Triad Foundry Intro Stinger',
     url: './assets/music/stingers/intro-triad_foundry.mp3',
     bpm: 90,
-    key: 'C#m',
+    key: 'C',
     ambientTrack: 'sublevel-haze',
   },
   hex_crossing: {
@@ -1089,7 +1092,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Hex Crossing Intro Stinger',
     url: './assets/music/stingers/intro-hex_crossing.mp3',
     bpm: 94,
-    key: 'Em',
+    key: 'D',
     ambientTrack: 'amber-relay',
   },
   slag_delta: {
@@ -1098,7 +1101,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Slag Delta Intro Stinger',
     url: './assets/music/stingers/intro-slag_delta.mp3',
     bpm: 86,
-    key: 'Fm',
+    key: 'G',
     ambientTrack: 'slag-rain',
   },
   quadrant_megaplex: {
@@ -1107,7 +1110,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Quadrant Megaplex Intro Stinger',
     url: './assets/music/stingers/intro-quadrant_megaplex.mp3',
     bpm: 76,
-    key: 'Cm',
+    key: 'C',
     ambientTrack: 'neon-underpass',
   },
   fourway_overpass: {
@@ -1116,7 +1119,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Fourway Overpass Intro Stinger',
     url: './assets/music/stingers/intro-fourway_overpass.mp3',
     bpm: 88,
-    key: 'Em',
+    key: 'E',
     ambientTrack: 'chrome-horizon',
   },
   vitrix_basin: {
@@ -1125,7 +1128,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Vitrix Basin Intro Stinger',
     url: './assets/music/stingers/intro-vitrix_basin.mp3',
     bpm: 80,
-    key: 'Gm',
+    key: 'Cm',
     ambientTrack: 'vitrix-nocturne',
   },
   six_sector_ring: {
@@ -1134,7 +1137,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Six Sector Ring Intro Stinger',
     url: './assets/music/stingers/intro-six_sector_ring.mp3',
     bpm: 74,
-    key: 'Am',
+    key: 'C',
     ambientTrack: 'dust-orbit',
   },
   spire_citadel_hex: {
@@ -1143,7 +1146,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Spire Citadel Hex Intro Stinger',
     url: './assets/music/stingers/intro-spire_citadel_hex.mp3',
     bpm: 78,
-    key: 'F#m',
+    key: 'Cm',
     ambientTrack: 'ghost-frequency',
   },
   grand_causeway: {
@@ -1152,7 +1155,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Grand Causeway Intro Stinger',
     url: './assets/music/stingers/intro-grand_causeway.mp3',
     bpm: 86,
-    key: 'Fm',
+    key: 'F',
     ambientTrack: 'slag-rain',
   },
   orbital_graveyard: {
@@ -1161,7 +1164,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Orbital Graveyard Intro Stinger',
     url: './assets/music/stingers/intro-orbital_graveyard.mp3',
     bpm: 74,
-    key: 'Dm',
+    key: 'C',
     ambientTrack: 'dust-orbit',
   },
   maglev_ringline: {
@@ -1170,7 +1173,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Maglev Ringline Intro Stinger',
     url: './assets/music/stingers/intro-maglev_ringline.mp3',
     bpm: 76,
-    key: 'Cm',
+    key: 'C',
     ambientTrack: 'neon-underpass',
   },
   shattered_causeway: {
@@ -1179,7 +1182,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Shattered Causeway Intro Stinger',
     url: './assets/music/stingers/intro-shattered_causeway.mp3',
     bpm: 88,
-    key: 'Em',
+    key: 'Eb',
     ambientTrack: 'chrome-horizon',
   },
   resonator_spire: {
@@ -1188,7 +1191,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Resonator Spire Intro Stinger',
     url: './assets/music/stingers/intro-resonator_spire.mp3',
     bpm: 78,
-    key: 'F#m',
+    key: 'Cm',
     ambientTrack: 'ghost-frequency',
   },
   blackout_megaplex: {
@@ -1197,7 +1200,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Blackout Megaplex Intro Stinger',
     url: './assets/music/stingers/intro-blackout_megaplex.mp3',
     bpm: 80,
-    key: 'Cm',
+    key: 'C',
     ambientTrack: 'vitrix-nocturne',
   },
   sunken_harbor: {
@@ -1206,7 +1209,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Sunken Harbor Intro Stinger',
     url: './assets/music/stingers/intro-sunken_harbor.mp3',
     bpm: 86,
-    key: 'Fm',
+    key: 'F',
     ambientTrack: 'slag-rain',
   },
   terrace_mesa: {
@@ -1215,7 +1218,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Terrace Mesa Intro Stinger',
     url: './assets/music/stingers/intro-terrace_mesa.mp3',
     bpm: 74,
-    key: 'Am',
+    key: 'C',
     ambientTrack: 'dust-orbit',
   },
   neon_undercity: {
@@ -1224,7 +1227,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Neon Undercity Intro Stinger',
     url: './assets/music/stingers/intro-neon_undercity.mp3',
     bpm: 76,
-    key: 'Cm',
+    key: 'C',
     ambientTrack: 'neon-underpass',
   },
   nomad_badlands: {
@@ -1233,7 +1236,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Nomad Badlands Intro Stinger',
     url: './assets/music/stingers/intro-nomad_badlands.mp3',
     bpm: 96,
-    key: 'Dm',
+    key: 'F',
     ambientTrack: 'rustbasin-drift',
   },
 };

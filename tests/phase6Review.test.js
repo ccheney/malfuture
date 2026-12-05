@@ -546,18 +546,30 @@ test('Stingers: every map opens at hand-over into the track its stinger was made
   });
 });
 
-test('Stingers: tracks declared in two keys are the known owner question, and no others appear (#106)', () => {
-  const keysByTrack = new Map();
+test('Stingers: each measured key sits on its track tonic, except the three maps still to be replaced (#106)', () => {
+  // Tonics measured from the first 20 s of each ambient track (STATUS.md, Phase 6 stinger provenance).
+  // slag-rain reads G minor and Eb major about equally, so either tonic counts.
+  const TRACK_TONICS = {
+    'neon-underpass': ['C'],
+    'sublevel-haze': ['C'],
+    'vitrix-nocturne': ['C'],
+    'dust-orbit': ['C'],
+    'ghost-frequency': ['C'],
+    'rustbasin-drift': ['F'],
+    'voltaic-bloom': ['F'],
+    'amber-relay': ['D'],
+    'chrome-horizon': ['Eb'],
+    'slag-rain': ['G', 'Eb'],
+  };
+  const offTonic = [];
   for (const spec of Object.values(MAP_INTRO_STINGERS)) {
-    if (!keysByTrack.has(spec.ambientTrack)) keysByTrack.set(spec.ambientTrack, new Set());
-    keysByTrack.get(spec.ambientTrack).add(spec.key);
+    assert.match(spec.key, /^[A-G](#|b)?m?$/, `${spec.mapId} key label`);
+    const tonics = TRACK_TONICS[spec.ambientTrack];
+    assert.ok(tonics, `${spec.ambientTrack} has a measured tonic`);
+    if (!tonics.includes(spec.key.replace(/m$/, ''))) offTonic.push(`${spec.mapId}:${spec.key}`);
   }
-  const conflicts = [...keysByTrack.entries()]
-    .filter(([, keys]) => keys.size > 1)
-    .map(([id, keys]) => `${id}:${[...keys].sort().join('/')}`)
-    .sort();
-  // Tracks carry no measured key, so these two cannot be settled in code without new audio
-  assert.deepEqual(conflicts, ['dust-orbit:Am/Dm', 'vitrix-nocturne:Cm/Gm']);
+  // Both new takes of these three came back off key; they keep their first file until replaced.
+  assert.deepEqual(offTonic.sort(), ['fourway_overpass:E', 'grand_causeway:F', 'sunken_harbor:F']);
 });
 
 test('Stingers: preloaded once, a failed play releases the duck, a skip fades, a natural end rings out (#106)', async () => {
