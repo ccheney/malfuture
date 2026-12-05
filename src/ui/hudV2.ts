@@ -14,6 +14,7 @@ import type { InspectorAction, InspectorBadge, InspectorExtras } from './expansi
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { DIRECTIVES } from '../game/strategySystem.js';
+import { BUILDINGS, getDefName, getDefShort, getDirectiveText } from '../game/config.js';
 import {
   attachFallbackTooltip,
   installAnchoredContainerQueries,
@@ -86,13 +87,10 @@ const LENS_META: ReadonlyArray<{ id: Hud2Lens; short: string; label: string }> =
 
 interface DirectiveMeta {
   id: string;
-  short: string;
-  label: string;
   requiredResearch: string;
   duration: number;
   cooldown: number;
   accent: 'amber' | 'cyan' | 'crimson';
-  desc: string;
   stats: ReadonlyArray<readonly [string, string, 'pos' | 'neg' | 'neutral']>;
   usageNote: string;
 }
@@ -100,13 +98,10 @@ interface DirectiveMeta {
 const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
   {
     id: 'martial_overdrive',
-    short: 'OVERDRIVE',
-    label: 'Martial Overdrive',
     requiredResearch: DIRECTIVES.martial_overdrive.requiredResearch,
     duration: DIRECTIVES.martial_overdrive.duration,
     cooldown: DIRECTIVES.martial_overdrive.cooldown,
     accent: 'amber',
-    desc: 'Overclocks combat servos and assembly lines across all friendly forces, straining grid efficiency.',
     stats: [
       ['UNIT SPEED', '+20%', 'pos'],
       ['FIRE RATE', '+20%', 'pos'],
@@ -117,13 +112,10 @@ const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
   },
   {
     id: 'silent_grid',
-    short: 'SILENT GRID',
-    label: 'Silent Grid',
     requiredResearch: DIRECTIVES.silent_grid.requiredResearch,
     duration: DIRECTIVES.silent_grid.duration,
     cooldown: DIRECTIVES.silent_grid.cooldown,
     accent: 'cyan',
-    desc: 'Engages ECM radar masking across your grid and cuts VTX costs on queued research upgrades.',
     stats: [
       ['ENEMY DETECT', '-40%', 'pos'],
       ['RESEARCH VTX', '-25%', 'pos'],
@@ -134,13 +126,10 @@ const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
   },
   {
     id: 'scorched_earth',
-    short: 'SCORCHED',
-    label: 'Scorched Earth',
     requiredResearch: DIRECTIVES.scorched_earth.requiredResearch,
     duration: DIRECTIVES.scorched_earth.duration,
     cooldown: DIRECTIVES.scorched_earth.cooldown,
     accent: 'crimson',
-    desc: 'Loads siege thermite charges and arms friendly vehicles to detonate violently when destroyed.',
     stats: [
       ['VS STRUCTURES', '+25%', 'pos'],
       ['UNIT WRECKS', 'VOLATILE', 'pos'],
@@ -830,6 +819,7 @@ export class HudV2 {
   private _doctrineTooltipCleanups: Array<() => void>;
   private _badgeTooltipCleanup: (() => void) | null;
   private _lastDirState: { activeId: string | null; activeTimer: number; cooldownTimer: number };
+  private _activeFaction: string = 'ironbloom';
   private _lastChosenDoctrineMeta: { id: string; label: string; tip: string } | null;
   squadTabsEl: HTMLElement | null;
   squadButtons: Array<{ num: number; btn: HTMLButtonElement; countEl: HTMLElement | null }>;
@@ -1164,12 +1154,15 @@ export class HudV2 {
     const card = this.infoCardEl;
     const meta = DIRECTIVES_META.find((d) => d.id === edictId);
     if (!card || !meta) return;
+    const fac = this._activeFaction || 'ironbloom';
+    const dirLore = getDirectiveText(meta.id, fac);
 
     const { activeId, activeTimer, cooldownTimer } = this._lastDirState;
     const isRunning = activeId === meta.id && activeTimer > 0.05;
     const otherActive = Boolean(activeId && activeTimer > 0.05 && activeId !== meta.id);
     const onCooldown = !isRunning && !otherActive && cooldownTimer > 0.05;
     const otherMeta = otherActive ? DIRECTIVES_META.find((d) => d.id === activeId) : null;
+    const otherDirLore = otherMeta ? getDirectiveText(otherMeta.id, fac) : null;
 
     let badgeText = 'READY';
     let badgeTone = 'is-ready';
@@ -1197,11 +1190,11 @@ export class HudV2 {
       badgeText = `WAIT · ${_formatClockSec(cooldownTimer)}`;
       badgeTone = 'is-busy';
       footerClass = 'info-card-req locked';
-      footerText = `${otherMeta?.label || 'Another Edict'} is currently running (${_formatClockSec(activeTimer)} left). Ready in ${_formatClockSec(cooldownTimer)}.`;
+      footerText = `${otherDirLore?.name || 'Another Edict'} is currently running (${_formatClockSec(activeTimer)} left). Ready in ${_formatClockSec(cooldownTimer)}.`;
       progressHtml = `
         <div class="hudv2-tip-progress is-cooldown">
           <div class="hudv2-tip-progress-head">
-            <span>GRID BUSY · ${otherMeta?.short || 'EDICT'}</span>
+            <span>GRID BUSY · ${otherDirLore?.short || 'EDICT'}</span>
             <span>CD ${_formatClockSec(cooldownTimer)}</span>
           </div>
           <div class="hudv2-tip-progress-track"><div class="hudv2-tip-progress-fill" style="width:${pct}%"></div></div>
@@ -1225,12 +1218,12 @@ export class HudV2 {
       `;
     }
 
-    const dirTipKey = `${meta.id}:${badgeText}:${footerText}:${progressHtml}`;
+    const dirTipKey = `${meta.id}:${fac}:${badgeText}:${footerText}:${progressHtml}`;
     if (this._domCache.lastDirTipKey === dirTipKey) return;
     this._domCache.lastDirTipKey = dirTipKey;
     card.innerHTML = `
       <div class="info-card-head">
-        <h3 class="info-card-title">${meta.label}</h3>
+        <h3 class="info-card-title">${dirLore.name}</h3>
         <span class="info-card-tier hudv2-tip-badge ${badgeTone}">${badgeText}</span>
       </div>
       <div class="info-card-costs">
@@ -1239,7 +1232,7 @@ export class HudV2 {
         <span class="info-cost-chip alloy">${meta.cooldown}s COOLDOWN</span>
       </div>
       ${progressHtml}
-      <p class="info-card-desc">${meta.desc}</p>
+      <p class="info-card-desc">${dirLore.desc}</p>
       <div class="info-card-stats">
         ${meta.stats
           .map(
@@ -1296,7 +1289,7 @@ export class HudV2 {
                 (d) =>
                   `<button type="button" class="comic-btn hudv2-directive-btn is-ready" data-directive="${d.id}" data-accent="${d.accent}" hidden>
                     <span class="hudv2-directive-dot" aria-hidden="true"></span>
-                    <span class="hudv2-directive-name">${d.short}</span>
+                    <span class="hudv2-directive-name">${getDirectiveText(d.id, this._activeFaction || 'ironbloom').short}</span>
                     <span class="hudv2-directive-timer">READY</span>
                     <span class="hudv2-directive-bar" aria-hidden="true"><span class="hudv2-directive-fill"></span></span>
                   </button>`
@@ -1320,11 +1313,12 @@ export class HudV2 {
           this.infoCardEl,
           () => {
             const info = this._lastChosenDoctrineMeta;
+            const techName = getDefName(BUILDINGS.tech, this._activeFaction);
             this._renderDoctrineTooltip(
               info ? `Doctrine: ${info.label}` : 'Active Doctrine',
               'LOCKED IN',
-              info?.tip || 'Permanent faction specialization selected from Resonance Lab.',
-              'Mutually exclusive Tech Lab doctrine active for the remainder of the match.'
+              info?.tip || `Permanent faction specialization selected from ${techName}.`,
+              `Mutually exclusive ${techName} doctrine active for the remainder of the match.`
             );
           },
           { placement: 'left', gap: 10 }
@@ -1774,12 +1768,25 @@ export class HudV2 {
       }
     }
 
+    this._activeFaction = team.faction || team.factionId || this._activeFaction || 'ironbloom';
+    const fac = this._activeFaction;
+    const techShort = getDefShort(BUILDINGS.tech, fac).toUpperCase();
+    const docKickerEl = this.doctrineStripEl?.querySelector?.<HTMLElement>('.hudv2-doctrine-kicker');
+    if (docKickerEl) {
+      this._setText('docKickerTxt', docKickerEl, `${techShort} DOCTRINE`);
+    }
+
     for (const meta of DIRECTIVES_META) {
       const refs = this.directiveButtons.get(meta.id);
       if (!refs) continue;
       const unlocked = unlockedSet.has(meta.id);
       this._setHidden(`dirBtnHide_${meta.id}`, refs.btn, !unlocked);
       if (!unlocked) continue;
+      const dirLore = getDirectiveText(meta.id, fac);
+      const nameSpan = refs.btn?.querySelector?.<HTMLElement>('.hudv2-directive-name');
+      if (nameSpan) {
+        this._setText(`dirBtnName_${meta.id}`, nameSpan, dirLore.short);
+      }
 
       const isThisActive = hasActiveEdict && activeId === meta.id;
       const isBusy = hasActiveEdict && activeId !== meta.id;
@@ -1859,20 +1866,21 @@ export class HudV2 {
       showDoctrineStrip = true;
       this._setHidden('docBadgeHide', this.doctrineBadgeEl, true);
       this._setHidden('docStripHide', this.doctrineStripEl, false);
-      const key = available.map((d) => d.id).join('|');
+      const key = `${faction}:${available.map((d) => d.id).join('|')}`;
       if (this._domCache.docChoicesKey !== key && this.doctrineChoicesEl) {
         const choicesEl = this.doctrineChoicesEl;
         this._domCache.docChoicesKey = key;
         for (const cleanup of this._doctrineTooltipCleanups) cleanup();
         this._doctrineTooltipCleanups = [];
         choicesEl.replaceChildren();
+        const techName = getDefName(BUILDINGS.tech, faction);
         available.forEach((doc: DoctrineChoiceMeta, idx: number) => {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = `comic-btn hudv2-doctrine-btn ${idx % 2 === 0 ? 'branch-a' : 'branch-b'}`;
           btn.dataset.doctrine = doc.id;
           btn.textContent = doc.short || doc.name || doc.id.toUpperCase();
-          const docTip = doc.tip || doc.desc || 'Permanent Resonance Lab specialization.';
+          const docTip = doc.tip || doc.desc || `Permanent ${techName} specialization.`;
           btn.addEventListener('click', () => {
             this.cb.onUiClick?.();
             this.cb.onChooseDoctrine?.(doc.id);
@@ -1886,7 +1894,7 @@ export class HudV2 {
                   doc.name || doc.short || doc.id.toUpperCase(),
                   idx % 2 === 0 ? 'BRANCH A' : 'BRANCH B',
                   docTip,
-                  'Click to lock in this Resonance Lab doctrine (mutually exclusive for this match).'
+                  `Click to lock in this ${techName} doctrine (mutually exclusive for this match).`
                 );
               },
               { placement: 'left', gap: 10 }
@@ -2112,6 +2120,12 @@ export class HudV2 {
     const strat = sim.strategy || sim.strategySystem || null;
     const sleeperSys = sim.sleepers || sim.sleeperSystem || null;
 
+    const playerFaction = sim.teams?.[playerTeam]?.faction || this._activeFaction || 'ironbloom';
+    const sleeperName = getDefName(BUILDINGS.sleeper, playerFaction);
+    const sleeperShort = getDefShort(BUILDINGS.sleeper, playerFaction).toUpperCase();
+    const wonderName = getDefName(BUILDINGS.wonder, playerFaction);
+    const wonderShort = getDefShort(BUILDINGS.wonder, playerFaction).toUpperCase();
+
     // 1. SLEEPER: SPRING (owned sleeper building or ambush pod)
     const selectedSleepers = selectedBuildings.filter(
       (b) => b.team === playerTeam && (b.type === 'sleeper' || b.isSleeper)
@@ -2126,24 +2140,24 @@ export class HudV2 {
       const battery = sState.battery != null ? ` ${Math.round(sState.battery)}%` : '';
       badges.push({
         id: 'sleeper-status',
-        label: `SLEEPER: ${stateName}${battery}`,
+        label: `${sleeperShort}: ${stateName}${battery}`,
         className: 'badge badge-sleeper',
         tone: 'orchid',
-        title: 'Sleeper Ambush Pod stealth & battery state',
+        title: `${sleeperName} stealth & battery state`,
       });
       if (stateName !== 'SPRUNG') {
         actions.push({
           id: 'sleeper-spring',
-          label: 'SLEEPER: SPRING',
+          label: `${sleeperShort}: SPRING`,
           keyHint: null,
           className: 'comic-btn cmd-btn hudv2-action hudv2-sleeper-spring',
           tone: 'orchid',
-          title: 'Manually detonate Sleeper Ambush Pod to release micro-drones & EMP pulse',
+          title: `Manually detonate ${sleeperName} to release micro-drones & EMP pulse`,
           disabled: false,
           payload: { sleeperId: primary.id, sleeperIds },
           onClick: () => this.cb.onSpringSleeper?.(primary.id, sleeperIds),
         });
-        hint = 'SLEEPER POD: ARMED STEALTH AMBUSH — SPRING MANUALLY OR ON ENEMY PROXIMITY';
+        hint = `${sleeperShort}: ARMED STEALTH AMBUSH — SPRING MANUALLY OR ON ENEMY PROXIMITY`;
       }
     }
 
@@ -2185,28 +2199,28 @@ export class HudV2 {
       const stage = clamp(Number(selectedWonder.wonderStage ?? selectedWonder.stage ?? 1), 1, 3);
       badges.push({
         id: 'wonder-stage',
-        label: `WONDER STAGE ${stage}/3`,
+        label: `${wonderShort} STAGE ${stage}/3`,
         className: 'badge badge-wonder',
         tone: 'cyan',
         title:
           stage >= 3
-            ? 'Final Monument Stage Online — Wonder Ascendance Active'
-            : 'Advance Wonder toward Stage 3 Ascendance Victory',
+            ? `${wonderName} Final Stage Online — Wonder Ascendance Active`
+            : `Advance ${wonderName} toward Stage 3 Ascendance Victory`,
       });
       if (stage < 3) {
         const wonderId = selectedWonder.id;
         actions.push({
           id: 'advance-wonder',
-          label: 'ADVANCE WONDER',
+          label: `ADVANCE ${wonderShort}`,
           keyHint: null,
           className: 'comic-btn cmd-btn hudv2-action hudv2-wonder',
           tone: 'cyan',
-          title: `Upgrade Wonder from Stage ${stage} to Stage ${stage + 1}`,
+          title: `Upgrade ${wonderName} from Stage ${stage} to Stage ${stage + 1}`,
           disabled: Boolean(selectedWonder.advancing),
           payload: { buildingId: wonderId, stage },
           onClick: () => this.cb.onAdvanceWonder?.(wonderId),
         });
-        hint = `WONDER STAGE ${stage}/3: ADVANCE TO STAGE 3 TO TRIGGER VICTORY COUNTDOWN`;
+        hint = `${wonderShort} STAGE ${stage}/3: ADVANCE TO STAGE 3 TO TRIGGER VICTORY COUNTDOWN`;
       }
     }
 
@@ -2272,7 +2286,7 @@ export class HudV2 {
           label: `SHIELD ${curShield}/${Math.round(maxShield)}`,
           className: 'badge badge-garrison',
           tone: 'cyan',
-          title: 'Aegis Shield Pool',
+          title: `${getDefName(BUILDINGS.aegis_dome, sim.teams?.[b.team ?? playerTeam]?.faction || playerFaction)} Shield Pool`,
         });
       }
     }

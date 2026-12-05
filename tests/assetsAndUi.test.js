@@ -14,7 +14,19 @@ import {
   getDefName,
   getDefShort,
   getDefDesc,
+  PLAYABLE_FACTIONS,
+  getFactionCallsign,
+  getYardTierName,
+  getVetRankName,
+  getDirectiveText,
+  getUiTabLabel,
+  getUiCategoryLabel,
+  getTechTreeEraHeaders,
 } from '../src/game/config.js';
+import { DIRECTIVES, DOCTRINES } from '../src/game/strategySystem.js';
+import { FACTION_LORE } from '../src/game/factionLore.js';
+import { FACTION_HOLO_PROFILES } from '../src/ui/holoComms.js';
+import { FACTION_AI_PERSONAS } from '../src/ai/localAi.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { SOUNDTRACK_CATALOG, MusicEngine } from '../src/engine/music.js';
 import { VOICE_CUES } from '../src/engine/audio.js';
@@ -547,8 +559,11 @@ test('Ironbloom Syndicate Cybertruck naming helpers and 3D origami mesh validati
   assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
   assert.equal(getDefShort(UNITS.scout, 'ironbloom'), 'CYBERTRUCK');
   assert.ok(getDefDesc(UNITS.scout, 'ironbloom').toLowerCase().includes('stainless-steel wedge'));
-  assert.equal(getDefName(UNITS.scout, 'glassbone'), 'Recon Buggy');
-  assert.equal(getDefName(UNITS.scout, 'chitin'), 'Recon Buggy');
+  assert.equal(getDefName(UNITS.scout, 'cyberpunk-invalid-fallback'), 'Recon Buggy');
+  assert.equal(getDefName(UNITS.scout, 'glassbone'), 'Refractor Delta-Bike');
+  assert.equal(getDefName(UNITS.scout, 'chitin'), 'Locust Skimmer');
+  assert.equal(getDefName(UNITS.scout, 'aurelia'), 'Outrider Coupe');
+  assert.equal(getDefName(UNITS.scout, 'rustborn'), 'Dune-Ripper Technical');
 
   const lib = buildCpuModels();
   const ibScout = getUnitModel(lib, 'scout', 'ironbloom');
@@ -1034,8 +1049,8 @@ test('Entity Stats Inspector: descriptions, live boosted stats & modifier badges
     'Optics Tank range must show buff state'
   );
   assert.ok(
-    boostedInfo.buffs.some((m) => m.label.includes('Voltaic') || m.label.includes('Sat-Link')),
-    'Tank buffs list active research'
+    boostedInfo.buffs.some((m) => m.label.includes('Depleted-Slag Shells') || m.label.includes('STARLINK FC')),
+    'Tank buffs list active faction-themed research'
   );
 
   // Upgraded T3 wall armor DR buff + multi-selection summary
@@ -3064,4 +3079,269 @@ test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and
   const css = fs.readFileSync(cssPath, 'utf8');
   assert.match(css, /\.owned-anchors-strip/, 'expansion.css must style .owned-anchors-strip');
   assert.match(css, /\.owned-anchor-chip/, 'expansion.css must style .owned-anchor-chip');
+});
+
+test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preservation, callsign parity & doctrine sync', () => {
+  const bIds = Object.keys(BUILDINGS);
+  const uIds = Object.keys(UNITS);
+  const rIds = Object.keys(RESEARCH);
+  const pIds = Object.keys(POWERS);
+  const dIds = Object.keys(DIRECTIVES);
+
+  assert.equal(PLAYABLE_FACTIONS.length, 5);
+  assert.equal(bIds.length, 27);
+  assert.equal(uIds.length, 18);
+  assert.equal(rIds.length, 14);
+  assert.equal(pIds.length, 3);
+  assert.equal(dIds.length, 3);
+
+  for (const fac of PLAYABLE_FACTIONS) {
+    // Every id needs its own lore entry: getDefName falls back to the base name, so check FACTION_LORE itself.
+    const lore = FACTION_LORE[fac];
+    for (const [table, ids] of [
+      ['buildings', bIds],
+      ['units', uIds],
+      ['research', rIds],
+      ['powers', pIds],
+      ['directives', dIds],
+    ]) {
+      for (const id of ids) {
+        const entry = Object.hasOwn(lore[table], id) ? lore[table][id] : null;
+        assert.ok(entry, `${fac} ${table}.${id} has no lore entry`);
+        assert.ok(typeof entry.name === 'string' && entry.name.length > 0, `${fac} ${table}.${id} name`);
+        assert.ok(typeof entry.short === 'string' && entry.short.length > 0, `${fac} ${table}.${id} short`);
+        assert.ok(typeof entry.desc === 'string' && entry.desc.length > 10, `${fac} ${table}.${id} desc`);
+      }
+      assert.deepEqual(Object.keys(lore[table]).sort(), [...ids].sort(), `${fac} ${table} has no extra ids`);
+    }
+    // The edict research and the edict carry one name each (issue table D).
+    for (const [researchId, directiveId] of [
+      ['upg_edict_overdrive', 'martial_overdrive'],
+      ['upg_edict_silent_grid', 'silent_grid'],
+      ['upg_edict_scorched', 'scorched_earth'],
+    ]) {
+      assert.equal(lore.research[researchId].name, lore.directives[directiveId].name, `${fac} ${researchId} name`);
+      assert.equal(lore.research[researchId].short, lore.directives[directiveId].short, `${fac} ${researchId} short`);
+      assert.equal(getDirectiveText(directiveId, fac), lore.directives[directiveId]);
+    }
+    // 4 yard tiers, 3 vet ranks, 4 sidebar tabs, callsigns, era headers
+    const tierNames = [1, 2, 3, 4].map((t) => getYardTierName(t, fac));
+    assert.equal(new Set(tierNames).size, 4, `Yard tiers for ${fac} must be unique`);
+    const vetNames = [0, 1, 2].map((r) => getVetRankName(r, fac));
+    assert.equal(new Set(vetNames).size, 3, `Vet ranks for ${fac} must be unique`);
+    const tabNames = ['structures', 'droids', 'vehicles', 'research'].map((t) => getUiTabLabel(t, fac));
+    assert.equal(new Set(tabNames).size, 4, `Sidebar tabs for ${fac} must be unique`);
+    assert.ok(getUiCategoryLabel('droids', 'combat', fac).length > 0);
+    assert.equal(getTechTreeEraHeaders(fac).length, 7);
+
+    // Unified callsigns between HoloComms and LocalAi
+    const expectedCallsign = getFactionCallsign(fac);
+    assert.equal(FACTION_HOLO_PROFILES[fac].callsign, expectedCallsign);
+    assert.equal(FACTION_AI_PERSONAS[fac].callsign, expectedCallsign);
+
+    // Starlink constraint preserved across all 5 factions
+    assert.ok(getDefDesc(BUILDINGS.launchpad, fac).includes('Starlink'), `${fac} launchpad must preserve Starlink`);
+    assert.ok(
+      getDefName(RESEARCH.upg_sat_optics, fac).includes('Starlink') &&
+        getDefDesc(RESEARCH.upg_sat_optics, fac).includes('Starlink'),
+      `${fac} upg_sat_optics must preserve Starlink`
+    );
+  }
+
+  // Distinct faction identity checks (no cross-faction collapse)
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(UNITS.droid, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(UNITS.tank, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(BUILDINGS.yard, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getUiTabLabel('structures', f))).size, 5);
+
+  // Cybertruck constraint preserved for Ironbloom
+  assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
+  assert.equal(getDefShort(UNITS.scout, 'ironbloom'), 'CYBERTRUCK');
+
+  // DOCTRINES (strategySystem) and DIRECTIVES are the only tables: the wave-2 copies are gone.
+  assert.equal(Object.keys(DOCTRINES).length, 10);
+});
+
+test('Tech tree unlock chips come from the definitions: every chip lists its node as a prerequisite (#125)', async () => {
+  const { TECH_TREE_LAYOUT, getTechTreeUnlocks } = await import('../src/ui/dialogs.js');
+  const nodeIds = new Set(TECH_TREE_LAYOUT.map((n) => n.id));
+  const unlocks = getTechTreeUnlocks(nodeIds);
+  const seen = new Set();
+  for (const [nodeId, chips] of unlocks) {
+    assert.ok(nodeIds.has(nodeId), `${nodeId} is a tree node`);
+    for (const chip of chips) {
+      const def = chip.kind === 'unit' ? UNITS[chip.id] : BUILDINGS[chip.id];
+      assert.ok(def, `${chip.id} has a definition`);
+      assert.ok(def.prereq.includes(nodeId), `${chip.id} lists ${nodeId} as a prerequisite`);
+      assert.equal(chip.needsMore, def.prereq.length > 1, `${chip.id} needsMore`);
+      assert.ok(!nodeIds.has(chip.id), `${chip.id} is not also a node`);
+      assert.ok(!seen.has(chip.id), `${chip.id} appears once`);
+      seen.add(chip.id);
+    }
+  }
+  const ids = (node) => (unlocks.get(node) || []).map((c) => c.id).sort();
+  // The yard unlocks none of geotap / relay_pylon / sleeper; they sit under refinery, power and radar.
+  assert.deepEqual(ids('yard'), ['wallgate']);
+  assert.deepEqual(ids('refinery'), ['geotap']);
+  assert.deepEqual(ids('power'), ['relay_pylon']);
+  assert.ok(ids('radar').includes('sleeper'));
+  assert.deepEqual(ids('droidbay'), ['droid', 'rocket']);
+  assert.deepEqual(ids('helipad'), ['gunship']);
+  // Every unit is reachable from some node.
+  for (const id of Object.keys(UNITS)) assert.ok(seen.has(id), `${id} has a chip`);
+});
+
+test('Issue #125: FACTION_LORE matches the approved name tables A to E cell by cell', () => {
+  const approved = JSON.parse(
+    fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'factionLoreIssue125.json'), 'utf8')
+  );
+  const diffs = [];
+  const cmp = (where, got, want) => {
+    if (got !== want) diffs.push(`${where}: ${JSON.stringify(got)} (approved ${JSON.stringify(want)})`);
+  };
+  let cells = 0;
+  for (const fac of PLAYABLE_FACTIONS) {
+    const want = approved[fac];
+    const lore = FACTION_LORE[fac];
+    for (const table of ['units', 'buildings', 'powers', 'research', 'directives']) {
+      for (const [id, entry] of Object.entries(want[table])) {
+        cmp(`${fac} ${table}.${id}.name`, lore[table][id]?.name, entry.name);
+        cmp(`${fac} ${table}.${id}.short`, lore[table][id]?.short, entry.short);
+        cells += 2;
+      }
+    }
+    for (const [tier, name] of Object.entries(want.yardTiers)) {
+      cmp(`${fac} yardTiers.${tier}`, lore.yardTiers[tier], name);
+      cells += 1;
+    }
+    want.veterancy.forEach((name, i) => cmp(`${fac} veterancy.${i}`, lore.veterancy[i], name));
+    ['structures', 'droids', 'vehicles', 'research'].forEach((tab, i) =>
+      cmp(`${fac} uiTabs.${tab}`, lore.uiTabs[tab], want.uiTabs[i])
+    );
+    cmp(`${fac} callsign`, lore.callsign, want.callsign);
+    cells += 3 + 4 + 1;
+  }
+  assert.equal(cells, 5 * (2 * (18 + 27 + 3 + 14 + 3) + 4 + 8));
+  assert.deepEqual(diffs, []);
+});
+
+test('Issue #125: doctrines and edicts have one table each; the HUD reads edict names from FACTION_LORE', async () => {
+  const config = await import('../src/game/config.js');
+  const wave2 = await import('../src/game/wave2Factions.js');
+  for (const name of ['WAVE2_DOCTRINES', 'WAVE2_DOCTRINE_ORDER', 'WAVE2_DIRECTIVES', 'WAVE2_DIRECTIVE_ORDER']) {
+    assert.ok(!(name in config), `config.ts no longer exports ${name}`);
+    assert.ok(!(name in wave2), `wave2Factions.ts no longer exports ${name}`);
+  }
+  const hudV2Src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'ui', 'hudV2.ts'), 'utf8');
+  const metaBlock = hudV2Src.slice(
+    hudV2Src.indexOf('const DIRECTIVES_META'),
+    hudV2Src.indexOf('const DOCTRINE_BRANCHES')
+  );
+  for (const generic of ['Martial Overdrive', 'Silent Grid', 'Scorched Earth', "short: '", "label: '"]) {
+    assert.ok(!metaBlock.includes(generic), `DIRECTIVES_META carries no edict name (${generic})`);
+  }
+});
+
+test('Issue #125: the population-cap alert and popup name the team yard', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].faction = 'chitin';
+  sim._simInitialized = true;
+  sim.canQueueProduction = () => false;
+  sim.hasPrereqs = () => true;
+  sim.getPopUsage = () => ({ used: 32, queued: 0, cap: 32 });
+  sim.alerts.length = 0;
+  assert.equal(sim.queueProduction(0, 'unit', 'droid'), false);
+  assert.ok(
+    sim.alerts.some((a) => a.type === 'popcap' && a.message === 'Population Cap reached — Upgrade Brood Nexus!'),
+    'pop-cap alert names the Chitin yard'
+  );
+  assert.ok(sim.popups.some((p) => p.text === 'POP CAP — UPGRADE BROOD HUB!'));
+});
+
+test('Issue #125: no generic yard, silo, harvester or superweapon text is left in the in-match HUD sources', () => {
+  const read = (...p) => fs.readFileSync(path.join(import.meta.dirname, '..', ...p), 'utf8');
+  const main = read('src', 'main.ts');
+  for (const generic of ['HARVESTER UNDER ATTACK', 'SILOS NEEDED', 'SUPERWEAPON READY']) {
+    assert.ok(!main.includes(generic), `main.ts toasts do not hardcode ${generic}`);
+  }
+  assert.match(main, /THEMED_ANNOUNCE_TOASTS/);
+  const holo = read('src', 'ui', 'holoComms.ts');
+  for (const generic of [
+    'YARD INTEGRITY CRITICAL',
+    'DEFEND CONSTRUCTION YARD',
+    'Escort carrier to Construction Yard',
+  ]) {
+    assert.ok(!holo.includes(generic), `holoComms.ts does not hardcode ${generic}`);
+  }
+  assert.ok(!read('src', 'game', 'input.ts').includes('Construction Yard cannot be sold'));
+  assert.ok(!read('src', 'ui', 'hud.ts').includes('via Construction Yard Tiers'));
+  assert.ok(!read('index.html').includes('EMP / Sat-Scan / Catalyst</dd>'));
+});
+
+test('Issue #125: veterancy, leviathan aura and Aegis shield chips use the owner faction names', async () => {
+  const { HudV2 } = await import('../src/ui/hudV2.js');
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const tank = sim.spawnUnit(0, 'tank', yard.x + 8, yard.z + 8);
+
+  // Veterancy chip: the faction's rank name, never "undefined".
+  tank.vetRank = 2;
+  for (const [fac, rank] of [
+    ['ironbloom', 'Forge-Elite'],
+    ['chitin', 'Alpha-Brood'],
+    ['aurelia', 'Executive'],
+  ]) {
+    sim.teams[0].faction = fac;
+    const labels = getEntityInspectorData(sim, tank).buffs.map((m) => m.label);
+    assert.ok(
+      labels.some((l) => l.startsWith(`${rank} (+`)),
+      `${fac} vet chip: ${labels.join(' | ')}`
+    );
+    assert.ok(!labels.some((l) => l.includes('undefined')), `${fac} has no undefined chip`);
+  }
+  tank.vetRank = 1;
+  sim.teams[0].faction = 'rustborn';
+  assert.ok(getEntityInspectorData(sim, tank).buffs.some((m) => m.label.startsWith('Road-Dog (+')));
+
+  // Leviathan aura chip: the short name in title case.
+  sim.strategy.getLeviathanAura = () => ({ damageMult: 1.15, armorMult: 1.15 });
+  for (const [fac, aura] of [
+    ['ironbloom', 'Ironclad Aura'],
+    ['glassbone', 'Apex-Arc Aura'],
+    ['chitin', 'Hive-Titan Aura'],
+    ['aurelia', 'Sovereign Aura'],
+    ['rustborn', 'War-Rig Aura'],
+  ]) {
+    sim.teams[0].faction = fac;
+    const labels = getEntityInspectorData(sim, tank).buffs.map((m) => m.label);
+    assert.ok(labels.includes(`${aura} (+15% DMG & Armor)`), `${fac} aura chip: ${labels.join(' | ')}`);
+  }
+
+  // Aegis shield badge: named from the building owner's faction, not the viewer's.
+  sim.teams[0].faction = 'ironbloom';
+  sim.teams[1].faction = 'chitin';
+  const enemyYard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  enemyYard.maxShieldHp = 400;
+  enemyYard.shieldHp = 250;
+  const hud2 = new HudV2({});
+  const extras = hud2.getStrategyInspectorExtras(sim, { selectedIds: [enemyYard.id] });
+  const shield = extras.badges.find((b) => b.id === 'aegis-shield');
+  assert.ok(shield, 'shield badge shown');
+  assert.equal(shield.title, 'Spore-Canopy Membrane Shield Pool');
+});
+
+test('Issue #125: the scrap-field how-to text names the viewer faction kit', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const scrapObj = getInspectableMapObjects(sim, 0, { includeHidden: true }).find((o) => o.kind === 'scrap_field');
+  assert.ok(scrapObj, 'map has a scrap field');
+  sim.teams[0].faction = 'glassbone';
+  const desc = describeMapObject(sim, scrapObj, 0);
+  assert.equal(
+    desc.howToUse,
+    'Build a Molecular Reclaimer (spawns 1 free Lattice Reclaimer) or train more at the Gull-Wing Hangar and right-click this scrap field.'
+  );
+  assert.equal(
+    desc.benefit,
+    'Each Lattice Reclaimer hauls up to 32 Alloy per trip back to your nearest Molecular Reclaimer (or Stealth Arcology fallback).'
+  );
 });

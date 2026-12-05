@@ -8,6 +8,7 @@
  */
 
 import type { FactionId } from '../game/types.js';
+import { getFactionCallsign, getHoloCueMeta, lookupFactionDefEntry } from '../game/factionLore.js';
 
 export type TransmissionSeverity = 'normal' | 'alert' | 'critical';
 
@@ -59,7 +60,7 @@ export interface HoloCommsOptions {
 export const FACTION_HOLO_PROFILES: Readonly<Record<FactionId, HoloFactionProfile>> = Object.freeze({
   ironbloom: {
     id: 'ironbloom',
-    callsign: 'FORGE-MARSHAL',
+    callsign: getFactionCallsign('ironbloom'),
     factionLabel: 'IRONBLOOM SYNDICATE',
     primary: '#ff8a38',
     secondary: '#ff3d2e',
@@ -68,7 +69,7 @@ export const FACTION_HOLO_PROFILES: Readonly<Record<FactionId, HoloFactionProfil
   },
   glassbone: {
     id: 'glassbone',
-    callsign: 'PRISM TACTICAL AI',
+    callsign: getFactionCallsign('glassbone'),
     factionLabel: 'GLASSBONE COLLECTIVE',
     primary: '#35d8ff',
     secondary: '#f5c438',
@@ -77,7 +78,7 @@ export const FACTION_HOLO_PROFILES: Readonly<Record<FactionId, HoloFactionProfil
   },
   chitin: {
     id: 'chitin',
-    callsign: 'SWARM ORACLE',
+    callsign: getFactionCallsign('chitin'),
     factionLabel: 'CHITIN COVENANT',
     primary: '#c842ff',
     secondary: '#9eff38',
@@ -86,7 +87,7 @@ export const FACTION_HOLO_PROFILES: Readonly<Record<FactionId, HoloFactionProfil
   },
   aurelia: {
     id: 'aurelia',
-    callsign: 'ORBITAL DIRECTOR',
+    callsign: getFactionCallsign('aurelia'),
     factionLabel: 'AURELIA DIRECTORATE',
     primary: '#7ef9ff',
     secondary: '#f6d465',
@@ -95,7 +96,7 @@ export const FACTION_HOLO_PROFILES: Readonly<Record<FactionId, HoloFactionProfil
   },
   rustborn: {
     id: 'rustborn',
-    callsign: 'SCRAPYARD OPERATOR',
+    callsign: getFactionCallsign('rustborn'),
     factionLabel: 'RUSTBORN NOMADS',
     primary: '#f59b2e',
     secondary: '#ff5938',
@@ -130,14 +131,14 @@ export const CUE_TRANSMISSION_META: Readonly<Record<string, TransmissionMeta>> =
     durationMs: 3200,
   },
   yard_critical: {
-    title: 'YARD INTEGRITY CRITICAL',
+    title: 'HQ INTEGRITY CRITICAL',
     subtitle: 'SIGNAL DEGRADING // DEFEND HQ!',
     severity: 'critical',
     durationMs: 3800,
   },
   yard_lost: {
     title: 'COMMAND UPLINK LOST',
-    subtitle: 'Construction Yard destroyed.',
+    subtitle: '{yard} destroyed.',
     severity: 'critical',
     durationMs: 2600,
   },
@@ -239,7 +240,7 @@ export const CUE_TRANSMISSION_META: Readonly<Record<string, TransmissionMeta>> =
   },
   relic_picked_up: {
     title: 'RELIC SECURED',
-    subtitle: 'Escort carrier to Construction Yard.',
+    subtitle: 'Escort carrier to {yard}.',
     severity: 'normal',
     durationMs: 2400,
   },
@@ -309,13 +310,33 @@ function normalizeFaction(faction: unknown, fallback: FactionId = 'ironbloom'): 
   return fallback in FACTION_HOLO_PROFILES ? fallback : 'ironbloom';
 }
 
-export function getTransmissionMetaForCue(cue: unknown): TransmissionMeta {
+export function getTransmissionMetaForCue(cue: unknown, factionId: string | null = null): TransmissionMeta {
   if (!cue || typeof cue !== 'string') {
     return { title: 'COMMAND TRANSMISSION', subtitle: '', severity: 'normal', durationMs: 2400 };
   }
   const key = cue.toLowerCase();
-  if (CUE_TRANSMISSION_META[key]) {
-    return CUE_TRANSMISSION_META[key];
+  const rawBase = CUE_TRANSMISSION_META[key];
+  // `{yard}` in a base subtitle names the faction's yard ("Escort carrier to Brood Nexus.").
+  const yardName = lookupFactionDefEntry('yard', factionId)?.name || 'Construction Yard';
+  const base = rawBase ? { ...rawBase, subtitle: rawBase.subtitle.replaceAll('{yard}', yardName) } : undefined;
+  if (factionId) {
+    const themed = getHoloCueMeta(key, factionId, base || null);
+    if (base) {
+      return {
+        ...base,
+        title: themed.title,
+        subtitle: themed.subtitle,
+      };
+    }
+    return {
+      title: themed.title,
+      subtitle: themed.subtitle,
+      severity: 'normal',
+      durationMs: 2300,
+    };
+  }
+  if (base) {
+    return base;
   }
   return {
     title: key.replaceAll('_', ' ').toUpperCase(),
@@ -503,8 +524,8 @@ export class HoloCommsController {
   } = {}): void {
     if (this._defeatActive && severity !== 'critical') return;
 
-    const cueMeta = cue ? getTransmissionMetaForCue(cue) : null;
     this.faction = normalizeFaction(faction || this.faction, this.faction);
+    const cueMeta = cue ? getTransmissionMetaForCue(cue, this.faction) : null;
     this.title = title ?? cueMeta?.title ?? 'COMMAND UPLINK';
     this.subtitle = subtitle ?? cueMeta?.subtitle ?? '';
     this.severity = severity || cueMeta?.severity || 'normal';
@@ -602,16 +623,23 @@ export class HoloCommsController {
     this._syncSignalBadge();
 
     if (nextLevel > 0 && opts.forceOpen !== false && !this._defeatActive) {
+      const fac = opts.faction || this.faction;
+      const yard = lookupFactionDefEntry('yard', fac);
+      const critical = getTransmissionMetaForCue('yard_critical', fac);
       const title =
-        nextLevel >= 3 ? 'YARD INTEGRITY CRITICAL' : nextLevel === 2 ? 'YARD TAKING HEAVY FIRE' : 'PERIMETER IMPACT';
+        nextLevel >= 3
+          ? critical.title
+          : nextLevel === 2
+            ? `${yard?.short || 'HQ'} TAKING HEAVY FIRE`
+            : 'PERIMETER IMPACT';
       const subtitle =
         nextLevel >= 3
-          ? 'SIGNAL DEGRADING // DEFEND CONSTRUCTION YARD'
+          ? critical.subtitle
           : nextLevel === 2
             ? 'Structural armor below 50%!'
-            : 'Construction Yard under attack.';
+            : `${yard?.name || 'Construction Yard'} under attack.`;
       this.showTransmission({
-        faction: opts.faction || this.faction,
+        faction: fac,
         title,
         subtitle,
         durationMs: opts.durationMs ?? (nextLevel >= 3 ? 3600 : 2800),

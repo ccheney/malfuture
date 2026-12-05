@@ -23,6 +23,10 @@ import {
   getDefName,
   getDefShort,
   getDefDesc,
+  getYardTierName,
+  getVetRankName,
+  getUiTabLabel,
+  getUiCategoryLabel,
 } from '../game/config.js';
 import { PALETTE, getTeamColor } from '../assets/palette.js';
 import { TILE_SIZE, clamp, projectToScreen, type ScreenProjection } from '../engine/math.js';
@@ -447,6 +451,7 @@ export class HUDController {
 
   _lastInspectorKey: string;
   _lastSquadKey: string;
+  _activeFaction: string = 'ironbloom';
   _factionIcons: Record<string, string> | null;
   _selectedUnfinishedIds: number[];
   _catHeaders: Map<string, HTMLElement>;
@@ -482,6 +487,7 @@ export class HUDController {
   _cmdPowerLedSpan: HTMLSpanElement | null = null;
   _cmdPowerTextSpan: HTMLSpanElement | null = null;
   _lastPackYardState: boolean | null = null;
+  _cmdDeployText: string | null = null;
   _lastPowerToggleOff: boolean | null = null;
   _cachedDialogs: HTMLDialogElement[] | null = null;
   _projScratch: ScreenProjection = { x: 0, y: 0, ndcZ: 0, visible: false };
@@ -1480,9 +1486,47 @@ export class HUDController {
   }
 
   setFactionTheme(factionId: string): void {
-    const pal = PALETTE.factions[factionId as FactionId] || PALETTE.factions.ironbloom;
+    const resolved = factionId || 'ironbloom';
+    this._activeFaction = resolved;
+    const pal = PALETTE.factions[resolved as FactionId] || PALETTE.factions.ironbloom;
     document.documentElement.style.setProperty('--faction-primary', pal.primaryHex);
     document.documentElement.style.setProperty('--faction-secondary', pal.secondaryHex);
+
+    for (const btn of document.querySelectorAll<HTMLElement>('.build-tab')) {
+      const tabId = btn.dataset.tab || '';
+      const lbl = btn.querySelector<HTMLElement>('.tab-label');
+      if (lbl && tabId) {
+        lbl.textContent = getUiTabLabel(tabId, resolved);
+      }
+    }
+
+    const yardName = getDefName(BUILDINGS.yard, resolved) || 'Construction Yard';
+    const harvName = getDefName(UNITS.harvester, resolved) || 'Harvester';
+    if (this.btnHome) this.btnHome.title = `Jump to ${yardName} (H)`;
+    if (this.btnHarv) this.btnHarv.title = `Cycle ${harvName}s (I)`;
+    const mcvName = getDefName(UNITS.mcv, resolved) || 'MCV';
+    const refineryName = getDefName(BUILDINGS.refinery, resolved) || 'Refinery';
+    if (this.cmdPackYard) this.cmdPackYard.title = `Pack ${yardName} into ${mcvName} (U)`;
+    if (this.cmdDeployMcv) this.cmdDeployMcv.title = `Deploy ${mcvName} into ${yardName} on clear 4×4 ground (U)`;
+    if (this.cmdReturn) this.cmdReturn.title = `Return cargo to ${refineryName}`;
+
+    const syncPowerButtonMeta = (btn: HTMLButtonElement | null, powerId: string, hotkey: string): void => {
+      if (!btn) return;
+      const def = (POWERS as Record<string, PowerDef>)[powerId];
+      if (!def) return;
+      const nameEl = btn.querySelector<HTMLElement>('.power-name');
+      if (nameEl) nameEl.textContent = getDefShort(def, resolved).toUpperCase();
+      btn.title = `${getDefName(def, resolved)} (${hotkey}) — ${getDefDesc(def, resolved)}`;
+    };
+    syncPowerButtonMeta(this.btnPowerEmp, 'emp_shockwave', 'X');
+    syncPowerButtonMeta(this.btnPowerRecon, 'recon_sweep', 'V');
+    syncPowerButtonMeta(this.btnPowerCatalyst, 'catalyst_strike', 'C');
+
+    this._lastBuildInfoKey = '';
+    this._builtTab = null;
+    if (this.productionGrid) {
+      this._rebuildTabGrid(this.activeTab);
+    }
   }
 
   setFactionIcons(iconMap: Record<string, string> | null | undefined): void {
@@ -1557,6 +1601,11 @@ export class HUDController {
       sections.push({ cat: { id: 'other', label: 'OTHER', accent: 'cyan' }, list: uncategorized });
     }
 
+    const activeFactionId =
+      this._lastSim?.teams?.[this._lastSim?.localTeam ?? this._lastSim?.playerTeam ?? 0]?.faction ||
+      this._activeFaction ||
+      'ironbloom';
+
     for (const { cat, list } of sections) {
       const catKey = `${tab}:${cat.id}`;
       const isCollapsed = this._collapsedCats.has(catKey);
@@ -1573,7 +1622,7 @@ export class HUDController {
       chevSpan.textContent = '▾';
       const titleSpan = document.createElement('span');
       titleSpan.className = 'prod-cat-label';
-      titleSpan.textContent = cat.label;
+      titleSpan.textContent = cat.id === 'other' ? cat.label : getUiCategoryLabel(tab, cat.id, activeFactionId);
       const countSpan = document.createElement('span');
       countSpan.className = 'prod-cat-count';
       countSpan.textContent = `${list.length}`;
@@ -1636,7 +1685,7 @@ export class HUDController {
 
           popCapTag = document.createElement('span');
           popCapTag.className = 'prod-pop-cap-tag';
-          popCapTag.textContent = 'POP CAP — UPGRADE HQ';
+          popCapTag.textContent = `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, activeFactionId).toUpperCase()}`;
           popCapTag.hidden = true;
         }
 
@@ -1650,8 +1699,6 @@ export class HUDController {
 
         const nameEl = document.createElement('div');
         nameEl.className = 'prod-name';
-        const activeFactionId =
-          this._lastSim?.teams?.[this._lastSim?.localTeam ?? this._lastSim?.playerTeam ?? 0]?.faction || 'ironbloom';
         nameEl.textContent = getDefShort(def, activeFactionId);
 
         const meta = document.createElement('div');
@@ -1793,21 +1840,40 @@ export class HUDController {
     const card = this.buildInfoCard;
     if (!card || !def) return;
     if (kind === 'dock') {
-      const dockKey = `dock:${def.id}:${def.name}:${def.tierText || hotkey || ''}`;
+      const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+      const factionId = sim?.teams?.[playerTeam]?.faction || this._activeFaction || 'ironbloom';
+      let title = def.name;
+      let desc = def.desc || '';
+      if (def.id === 'dock_home') {
+        const yardName = getDefName(BUILDINGS.yard, factionId);
+        const mcvShort = getDefShort(UNITS.mcv, factionId);
+        title = `Jump to ${yardName}`;
+        desc = `Centers the tactical camera on your primary ${yardName} (or ${mcvShort}).`;
+      } else if (def.id === 'dock_harv') {
+        const harvName = getDefName(UNITS.harvester, factionId);
+        title = `Cycle ${harvName}s`;
+        desc = `Selects and jumps sequentially through your active ${harvName} collectors.`;
+      } else if (def.id === 'dock_army') {
+        const droidsTab = getUiTabLabel('droids', factionId).toLowerCase();
+        const vehTab = getUiTabLabel('vehicles', factionId).toLowerCase();
+        desc = `Selects all combat-capable ${droidsTab}, ${vehTab}, and air units under your command.`;
+      }
+      const dockKey = `dock:${def.id}:${factionId}:${title}:${def.tierText || hotkey || ''}`;
       if (this._lastBuildInfoKey === dockKey) return;
       this._lastBuildInfoKey = dockKey;
       card.innerHTML = `
         <div class="info-card-head">
-          <h3 class="info-card-title">${def.name}</h3>
+          <h3 class="info-card-title">${title}</h3>
           <span class="info-card-tier">${def.tierText || (hotkey ? `KEY [${hotkey}]` : 'TACTICAL')}</span>
         </div>
-        <p class="info-card-desc">${def.desc || ''}</p>
+        <p class="info-card-desc">${desc}</p>
       `;
       return;
     }
     if (kind === 'power') {
       const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
       const team = sim?.teams?.[playerTeam] || {};
+      const factionId = team.faction || this._activeFaction || 'ironbloom';
       const ownedTypes = new Set<string>();
       const onlineTypes = new Set<string>();
       for (const b of sim?.buildings || []) {
@@ -1822,7 +1888,7 @@ export class HUDController {
       const cd =
         typeof sim?.getPowerCooldown === 'function' ? Math.max(0, sim.getPowerCooldown(playerTeam, def.id)) : 0;
       const cdBucket = cd > 0.05 ? Math.ceil(cd) : 0;
-      const pwrKey = `power:${def.id}:${hotkey}:${prereqsMet ? 1 : 0}:${onlineMet ? 1 : 0}:${team.lowPower ? 1 : 0}:${cdBucket}:${ownedTypes.size}`;
+      const pwrKey = `power:${def.id}:${factionId}:${hotkey}:${prereqsMet ? 1 : 0}:${onlineMet ? 1 : 0}:${team.lowPower ? 1 : 0}:${cdBucket}:${ownedTypes.size}`;
       if (this._lastBuildInfoKey === pwrKey) return;
       this._lastBuildInfoKey = pwrKey;
       const stats: Array<[string, string]> = [];
@@ -1833,7 +1899,7 @@ export class HUDController {
       if (def.empDuration) stats.push(['EMP STUN', `${def.empDuration}s`]);
       const prereqNames = prereqs.map((p: string) => {
         const pDef = (BUILDINGS as Record<string, HudEntityDef>)[p];
-        const pName = pDef ? getDefName(pDef, team.faction || 'ironbloom') : p.toUpperCase();
+        const pName = pDef ? getDefName(pDef, factionId) : p.toUpperCase();
         return ownedTypes.has(p) ? `${pName} ✓` : pName;
       });
       const statusText = !prereqsMet
@@ -1847,10 +1913,10 @@ export class HUDController {
               : 'READY';
       card.innerHTML = `
         <div class="info-card-head">
-          <h3 class="info-card-title">${def.name}</h3>
+          <h3 class="info-card-title">${getDefName(def, factionId)}</h3>
           <span class="info-card-tier">${hotkey ? `KEY [${hotkey}] · ` : ''}${statusText}</span>
         </div>
-        <p class="info-card-desc">${def.desc || ''}</p>
+        <p class="info-card-desc">${getDefDesc(def, factionId)}</p>
         ${stats.length ? `<div class="info-card-stats">${stats.map(([k, v]) => `<div class="info-stat"><span>${k}</span><span>${v}</span></div>`).join('')}</div>` : ''}
         <div class="info-card-req ${prereqsMet ? '' : 'locked'}">REQ: ${prereqNames.length ? prereqNames.join(' + ') : 'NONE'}</div>
       `;
@@ -1892,14 +1958,17 @@ export class HUDController {
       stats.push(['RAD SHLD', `${Math.round(def.radResist * 100)}%`]);
     }
 
+    const factionId = factionDef?.id || team.faction || this._activeFaction || 'ironbloom';
     const bonuses: string[] = [];
     if (kind === 'building') {
-      if (def.spawnsHarvester) bonuses.push('Includes 1 free Bulk Harvester on completion.');
+      if (def.spawnsHarvester) {
+        bonuses.push(`Includes 1 free ${getDefName(UNITS.harvester, factionId)} on completion.`);
+      }
       if (def.id === 'extractor') {
         bonuses.push(
           SALVAGE_SMELTER_RATE > 0
             ? `+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`
-            : 'Spawns 1 free Salvage Crawler & serves as Alloy Scrap drop-off.'
+            : `Spawns 1 free ${getDefName(UNITS.salvager, factionId)} & serves as Alloy Scrap drop-off.`
         );
       }
       if (def.id === 'repairbay')
@@ -1908,15 +1977,19 @@ export class HUDController {
         );
       if (def.id === 'hive')
         bonuses.push('Maintains 80-drone reserve; launches returning 18-drone sorties (range 16.5).');
-      if (def.id === 'emptower') bonuses.push('Intercepts enemy drone swarms & unlocks [X] EMP Shockwave.');
-      if (def.id === 'radar') bonuses.push('Reveals tactical Minimap & unlocks [V] Orbital Sat-Scan.');
-      if (def.id === 'superweapon') bonuses.push('Unlocks [C] Catalyst Strike (requires online grid power).');
+      if (def.id === 'emptower')
+        bonuses.push(`Intercepts enemy drone swarms & unlocks [X] ${getDefName(POWERS.emp_shockwave, factionId)}.`);
+      if (def.id === 'radar')
+        bonuses.push(`Reveals tactical Minimap & unlocks [V] ${getDefName(POWERS.recon_sweep, factionId)}.`);
+      if (def.id === 'superweapon')
+        bonuses.push(`Unlocks [C] ${getDefName(POWERS.catalyst_strike, factionId)} (requires online grid power).`);
     } else if (kind === 'unit') {
       const w = def.weapon;
       if ((w?.bonusVsAir ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsAir - 1) * 100)}% vs Air & Swarms`);
       if ((w?.bonusVsVehicle ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsVehicle - 1) * 100)}% vs Armor`);
       if ((w?.bonusVsBuilding ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsBuilding - 1) * 100)}% vs Structures`);
-      if ((w?.bonusVsDroid ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsDroid - 1) * 100)}% vs Droids`);
+      if ((w?.bonusVsDroid ?? 0) > 1)
+        bonuses.push(`+${Math.round((w.bonusVsDroid - 1) * 100)}% vs ${getUiTabLabel('droids', factionId)}`);
       if (w?.interceptsSwarms) bonuses.push('Active Drone-Swarm & Missile Interception');
       if (def.maglev) bonuses.push('Maglev Hover Chassis + Hypersonic Railgun');
       if (def.isEngineer) bonuses.push('Captures Salvage Relays & enemy structures instantly');
@@ -1929,7 +2002,6 @@ export class HUDController {
       }
     }
 
-    const factionId = factionDef?.id || team.faction || 'ironbloom';
     const isResearchDone = (id: string): boolean => {
       if (sim && typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
       const r = team.research;
@@ -1973,7 +2045,7 @@ export class HUDController {
     const popChip =
       kind === 'unit' ? `<span class="info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} POP</span>` : '';
     if (popBlocked) {
-      bonuses.unshift('POP CAP — UPGRADE HQ');
+      bonuses.unshift(`POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, factionId).toUpperCase()}`);
     }
 
     card.innerHTML = `
@@ -2053,9 +2125,28 @@ export class HUDController {
       }
     };
 
-    syncPowerBtn(this.btnPowerEmp, this.powerEmpStatus, 'emp_shockwave', 'emp_shockwave', 'PYLON REQ');
-    syncPowerBtn(this.btnPowerRecon, this.powerReconStatus, 'recon_sweep', 'recon', 'SAT-LINK REQ');
-    syncPowerBtn(this.btnPowerCatalyst, this.powerCatalystStatus, 'catalyst_strike', 'catalyst', 'CANNON REQ');
+    const factionId = team.faction || this._activeFaction || 'ironbloom';
+    syncPowerBtn(
+      this.btnPowerEmp,
+      this.powerEmpStatus,
+      'emp_shockwave',
+      'emp_shockwave',
+      `${getDefShort(BUILDINGS.emptower, factionId).toUpperCase()} REQ`
+    );
+    syncPowerBtn(
+      this.btnPowerRecon,
+      this.powerReconStatus,
+      'recon_sweep',
+      'recon',
+      `${getDefShort(BUILDINGS.radar, factionId).toUpperCase()} REQ`
+    );
+    syncPowerBtn(
+      this.btnPowerCatalyst,
+      this.powerCatalystStatus,
+      'catalyst_strike',
+      'catalyst',
+      `${getDefShort(BUILDINGS.superweapon, factionId).toUpperCase()} REQ`
+    );
   }
 
   _updateTacticalStrip(
@@ -2416,10 +2507,11 @@ export class HUDController {
           this.popValEl.classList.toggle('is-full', isFull);
         }
       }
+      const popYardName = getDefName(BUILDINGS.yard, team.faction || this._activeFaction || 'ironbloom');
       const popTip =
         queued > 0
-          ? `Population: ${used}/${cap} (+${queued} queued) · Max ${maxCap} via Construction Yard Tiers`
-          : `Population: ${used}/${cap} · Max ${maxCap} via Construction Yard Tiers`;
+          ? `Population: ${used}/${cap} (+${queued} queued) · Max ${maxCap} via ${popYardName} tiers`
+          : `Population: ${used}/${cap} · Max ${maxCap} via ${popYardName} tiers`;
       if (this.popRowEl) {
         if (this._domCache.popRowCls !== `${isWarn}|${isFull}`) {
           this._domCache.popRowCls = `${isWarn}|${isFull}`;
@@ -2653,7 +2745,14 @@ export class HUDController {
       btn.classList.toggle('ready-place', isReady);
       costEl.classList.toggle('unaffordable', unaff);
       if (kind === 'unit') {
-        btn.title = prereqsMet && !isDone && isPopCapped ? 'POP CAP — UPGRADE HQ' : '';
+        const localFaction =
+          this._lastSim?.teams?.[this._lastSim?.localTeam ?? this._lastSim?.playerTeam ?? 0]?.faction ||
+          this._activeFaction ||
+          'ironbloom';
+        btn.title =
+          prereqsMet && !isDone && isPopCapped
+            ? `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, localFaction).toUpperCase()}`
+            : '';
       }
 
       if (popBadge) {
@@ -2730,11 +2829,14 @@ export class HUDController {
       } else if (mode === 'patrol') {
         bannerText = 'PATROL WAYPOINT TARGET';
       } else if (mode === 'emp_shockwave') {
-        bannerText = 'EMP SHOCKWAVE TARGET';
+        const lf = sim?.teams?.[sim?.localTeam ?? sim?.playerTeam ?? 0]?.faction || this._activeFaction || 'ironbloom';
+        bannerText = `${getDefName(POWERS.emp_shockwave, lf).toUpperCase()} TARGET`;
       } else if (mode === 'recon') {
-        bannerText = 'ORBITAL SAT-SCAN TARGET SECTOR';
+        const lf = sim?.teams?.[sim?.localTeam ?? sim?.playerTeam ?? 0]?.faction || this._activeFaction || 'ironbloom';
+        bannerText = `${getDefName(POWERS.recon_sweep, lf).toUpperCase()} TARGET SECTOR`;
       } else if (mode === 'catalyst') {
-        bannerText = 'CATALYST STRIKE TARGET';
+        const lf = sim?.teams?.[sim?.localTeam ?? sim?.playerTeam ?? 0]?.faction || this._activeFaction || 'ironbloom';
+        bannerText = `${getDefName(POWERS.catalyst_strike, lf).toUpperCase()} TARGET`;
       } else if (mode === 'dropBunker') {
         bannerText = 'ORBITAL DROP-BUNKER TARGET';
       } else if (mode === 'skyDrop') {
@@ -2966,9 +3068,11 @@ export class HUDController {
       }
     }
 
+    const ownerFactionId = ownerTeam?.faction || this._activeFaction || 'ironbloom';
     if (this.inspectorVet) {
       this.inspectorVet.hidden = maxVetRank <= 0;
-      this.inspectorVet.textContent = maxVetRank >= 2 ? '★★ ELITE' : '★ VETERAN';
+      const rankTitle = getVetRankName(maxVetRank, ownerFactionId).toUpperCase();
+      this.inspectorVet.textContent = maxVetRank >= 2 ? `★★ ${rankTitle}` : `★ ${rankTitle}`;
       this.inspectorVet.classList.toggle('elite', maxVetRank >= 2);
     }
 
@@ -2992,7 +3096,8 @@ export class HUDController {
     const hasEngineer = !isBuilding && selectedUnits.some((u) => u.type === 'engineer' || UNITS[u.type]?.isEngineer);
     if (this.inspectorHint) {
       this.inspectorHint.classList.remove('is-map-brief');
-      this.inspectorHint.textContent = 'SAPPER: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS';
+      const engShort = getDefShort(UNITS.engineer, ownerFactionId).toUpperCase();
+      this.inspectorHint.textContent = `${engShort}: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS`;
       this.inspectorHint.hidden = !hasEngineer;
     }
 
@@ -3136,29 +3241,45 @@ export class HUDController {
       this.cmdPatrol.setAttribute('aria-pressed', String(uiState.mode === 'patrol'));
     }
     if (this.cmdStop) this.cmdStop.hidden = !hasUnits;
+    const teamFaction = ownerFactionId;
     if (this.cmdPackYard) {
       this.cmdPackYard.hidden = !selectedYard;
       if (selectedYard) {
         const isPacking = Boolean(selectedYard.packing);
-        if (this._lastPackYardState !== isPacking || !this._cmdPackTextNode) {
+        const packText = isPacking ? ' CANCEL PACK' : ` PACK TO ${getDefShort(UNITS.mcv, teamFaction).toUpperCase()}`;
+        if (
+          this._lastPackYardState !== isPacking ||
+          !this._cmdPackTextNode ||
+          this._cmdPackTextNode.textContent !== packText
+        ) {
           this._lastPackYardState = isPacking;
           if (!this._cmdPackKeySpan || !this._cmdPackTextNode) {
             this.cmdPackYard.replaceChildren();
             const k = document.createElement('span');
             k.className = 'cmd-key';
             k.textContent = 'U';
-            const t = document.createTextNode(isPacking ? ' CANCEL PACK' : ' PACK TO MCV');
+            const t = document.createTextNode(packText);
             this.cmdPackYard.append(k, t);
             this._cmdPackKeySpan = k;
             this._cmdPackTextNode = t;
           } else {
-            this._cmdPackTextNode.textContent = isPacking ? ' CANCEL PACK' : ' PACK TO MCV';
+            this._cmdPackTextNode.textContent = packText;
           }
         }
       }
     }
     if (this.cmdDeployMcv) {
       this.cmdDeployMcv.hidden = !hasMcv;
+      if (hasMcv) {
+        const deployText = ` DEPLOY ${getDefShort(BUILDINGS.yard, teamFaction).toUpperCase()}`;
+        if (this._cmdDeployText !== deployText) {
+          this._cmdDeployText = deployText;
+          const k = document.createElement('span');
+          k.className = 'cmd-key';
+          k.textContent = 'U';
+          this.cmdDeployMcv.replaceChildren(k, document.createTextNode(deployText));
+        }
+      }
     }
     if (this.stanceGroup) {
       this.stanceGroup.hidden = !hasCombatUnits;
@@ -3250,15 +3371,19 @@ export class HUDController {
         if (upgradingTier > 0) {
           const pct = Math.round(clamp(selectedYard.upgradeProgress || 0, 0, 1) * 100);
           yardCtrl = { mode: 'upgrading', yardId: selectedYard.id, upgradingTier, pct };
-          yardKey = `yard:${selectedYard.id}:upg:${upgradingTier}`;
+          yardKey = `yard:${selectedYard.id}:${teamFaction}:upg:${upgradingTier}`;
         } else if (yardTier < 4) {
           const nextTier = yardTier + 1;
-          const tierDef = YARD_TIERS?.[nextTier] || {
+          const baseTierDef = YARD_TIERS?.[nextTier] || {
             tier: nextTier,
-            name: nextTier === 2 ? 'Tactical HQ' : nextTier === 3 ? 'Megaplex Citadel' : 'Sovereign Monolith',
+            name: getYardTierName(nextTier, teamFaction),
             popCap: nextTier === 2 ? 56 : nextTier === 3 ? 84 : 120,
             cost: nextTier === 2 ? 800 : nextTier === 3 ? 1800 : 3200,
             alloyCost: nextTier === 2 ? 250 : nextTier === 3 ? 650 : 1200,
+          };
+          const tierDef = {
+            ...baseTierDef,
+            name: getYardTierName(nextTier, teamFaction),
           };
           const teamObj = sim.teams?.[playerTeam] || {};
           const effCost = tierDef.cost || 0;
@@ -3275,10 +3400,10 @@ export class HUDController {
             canAfford,
             packing: Boolean(selectedYard.packing),
           };
-          yardKey = `yard:${selectedYard.id}:idle:${yardTier}:${canAfford ? 1 : 0}:${effCost}:${effAlloy}`;
+          yardKey = `yard:${selectedYard.id}:${teamFaction}:idle:${yardTier}:${canAfford ? 1 : 0}:${effCost}:${effAlloy}`;
         } else {
           yardCtrl = { mode: 'max', yardId: selectedYard.id };
-          yardKey = `yard:${selectedYard.id}:max:4`;
+          yardKey = `yard:${selectedYard.id}:${teamFaction}:max:4`;
         }
       }
 
@@ -3381,14 +3506,14 @@ export class HUDController {
               bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
               const titleSp = document.createElement('span');
               titleSp.className = 'yard-upg-title';
-              titleSp.textContent = `UPGRADE TO TIER ${activeYardCtrl.nextTier}`;
+              titleSp.textContent = `UPGRADE: ${activeYardCtrl.tierDef.name.toUpperCase()}`;
               const costSp = document.createElement('span');
               costSp.className = 'yard-upg-cost';
               costSp.textContent = `$${activeYardCtrl.effCost} · ${activeYardCtrl.effAlloy} ALY → ${activeYardCtrl.tierDef.popCap} POP`;
               bt.append(titleSp, costSp);
               bt.disabled = !activeYardCtrl.canAfford;
               bt.title = activeYardCtrl.packing
-                ? 'Cannot upgrade while packing into MCV'
+                ? `Cannot upgrade while packing into ${getDefName(UNITS.mcv, teamFaction)}`
                 : activeYardCtrl.canAfford
                   ? `Upgrade to ${activeYardCtrl.tierDef.name} (${activeYardCtrl.tierDef.popCap} POP Cap)`
                   : `Requires $${activeYardCtrl.effCost} VTX and ${activeYardCtrl.effAlloy} Alloy`;
@@ -3415,7 +3540,7 @@ export class HUDController {
               cancelBtn.type = 'button';
               cancelBtn.className = 'comic-btn cmd-btn danger yard-cancel-btn';
               cancelBtn.textContent = 'CANCEL UPGRADE';
-              cancelBtn.title = 'Cancel Construction Yard upgrade and refund resources';
+              cancelBtn.title = `Cancel ${getDefName(BUILDINGS.yard, teamFaction)} upgrade and refund resources`;
               cancelBtn.addEventListener('click', () => this.cb.onCancelYardUpgrade?.(activeYardCtrl.yardId));
 
               wrap.append(statusBox, cancelBtn);
@@ -3425,7 +3550,7 @@ export class HUDController {
             } else if (activeYardCtrl.mode === 'max') {
               const maxBadge = document.createElement('span');
               maxBadge.className = 'badge yard-max-badge';
-              maxBadge.textContent = 'MAX TIER · SOVEREIGN MONOLITH (120 POP)';
+              maxBadge.textContent = `MAX TIER · ${getYardTierName(4, teamFaction).toUpperCase()} (120 POP)`;
               this._expActionsEl.appendChild(maxBadge);
             }
           }
