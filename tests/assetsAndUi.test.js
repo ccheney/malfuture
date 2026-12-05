@@ -1,7 +1,14 @@
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { computeBuildShortfall, updatePerfGovernorPill } from '../src/ui/hud.js';
+import {
+  MANUAL_HOTKEYS,
+  filterManualHotkeys,
+  computeDebriefStats,
+  createTwoStepSurrenderController,
+} from '../src/ui/dialogs.js';
 import { TILE_SIZE } from '../src/engine/math.js';
 import {
   SIM_DT,
@@ -1661,7 +1668,7 @@ test('HUD hover cards pass pointer events through, sunbeams gate on weather/nigh
   assert.ok(html.includes('id="virtual-cursor-overlay"') && html.includes('z-index:10000'));
   assert.match(expCss, /\.cataclysm-cinematic-overlay\s*\{[\s\S]*pointer-events:\s*none;/);
   assert.match(tokensCss, /body\.rts-fullscreen-cursor\s*,/);
-  assert.match(holoCss, /#holo-comms-panel[\s\S]*right:\s*292px;[\s\S]*bottom:\s*14px;/);
+  assert.match(holoCss, /#holo-comms-panel[\s\S]*right:\s*354px;[\s\S]*bottom:\s*108px;/);
 
   const sim = new Simulation({ mapId: 'blackout_megaplex', difficulty: 'medium', enableAI: false, seed: 2026 });
   sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
@@ -3151,6 +3158,225 @@ test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and
   const css = fs.readFileSync(cssPath, 'utf8');
   assert.match(css, /\.owned-anchors-strip/, 'expansion.css must style .owned-anchors-strip');
   assert.match(css, /\.owned-anchor-chip/, 'expansion.css must style .owned-anchor-chip');
+});
+
+// HUD Redesign Epic #129 (#130-#145)
+test('HUD Redesign (#130-#145): self-hosted fonts, tokens, 5-col lens strip, card states, vet.name, zero inline modal styles, popovers, reduced motion & PerfGovernor', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const fontsDir = path.join(rootDir, 'assets', 'fonts');
+  for (const fontFile of [
+    'barlow-400.woff2',
+    'barlow-500.woff2',
+    'barlow-600.woff2',
+    'chakra-petch-500.woff2',
+    'chakra-petch-600.woff2',
+    'chakra-petch-700.woff2',
+    'jetbrains-mono-variable.woff2',
+    'OFL-Barlow.txt',
+    'OFL-ChakraPetch.txt',
+    'OFL-JetBrainsMono.txt',
+  ]) {
+    assert.ok(fs.existsSync(path.join(fontsDir, fontFile)), `Missing self-hosted font/license: ${fontFile}`);
+  }
+
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const cssFiles = [
+    'styles/hud.css',
+    'styles/hudV2.css',
+    'styles/expansion.css',
+    'styles/loading.css',
+    ...fs
+      .readdirSync(path.join(rootDir, 'styles', 'hud'))
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => path.join('styles', 'hud', f)),
+  ];
+  for (const rel of ['index.html', ...cssFiles]) {
+    const content = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.equal(
+      /fonts\.googleapis\.com|fonts\.gstatic\.com/.test(content),
+      false,
+      `${rel} must not reference external Google Fonts CDN`
+    );
+  }
+
+  // #130 & #132 tokens & 5-col lens strip
+  const tokensCss = fs.readFileSync(path.join(rootDir, 'styles/hud/tokens.css'), 'utf8');
+  assert.match(tokensCss, /--vermilion:\s*#ff5a45/);
+  assert.match(tokensCss, /--orchid:\s*#d47bff/);
+  assert.match(tokensCss, /\[data-perf-level/);
+  const hudV2Css = fs.readFileSync(path.join(rootDir, 'styles/hudV2.css'), 'utf8');
+  assert.match(hudV2Css, /\.hudv2-lens-strip\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/);
+
+  // #133 computeBuildShortfall & no READY badge regression on build/tech cards
+  assert.deepEqual(computeBuildShortfall(600, 150, 250, 100), {
+    shortVtx: 350,
+    shortAlloy: 50,
+    isShort: true,
+    label: '-$350 -50A',
+    toastDetail: 'short $350 and 50 Alloy',
+  });
+  assert.deepEqual(computeBuildShortfall(500, 0, 500, 0), {
+    shortVtx: 0,
+    shortAlloy: 0,
+    isShort: false,
+    label: '',
+    toastDetail: '',
+  });
+  const hudTs = fs.readFileSync(path.join(rootDir, 'src/ui/hud.ts'), 'utf8');
+  const dialogsTs = fs.readFileSync(path.join(rootDir, 'src/ui/dialogs.ts'), 'utf8');
+  assert.match(hudTs, /placingPill\.textContent\s*=\s*['"]PLACING['"]/);
+  assert.equal(
+    /placingPill\.textContent\s*=\s*['"]READY['"]/.test(hudTs),
+    false,
+    'hud.ts build cards must use PLACING, never READY'
+  );
+  assert.equal(
+    /readyTag\.textContent\s*=\s*['"]READY['"]/.test(hudTs),
+    false,
+    'hud.ts build cards must use PLACING, never READY'
+  );
+  assert.equal(/statusLabel\s*=\s*['"]READY['"]/.test(dialogsTs), false, 'dialogs.ts tech nodes must never use READY');
+
+  // #134 vet.name resolves cleanly without undefined
+  const insp = getEntityInspectorData(
+    { teams: [{ faction: 'ironbloom', powerRatio: 1, credits: 500, alloy: 200 }] },
+    { id: 1, type: 'tank', team: 0, hp: 300, maxHp: 300, kills: 12, vetRank: 2 }
+  );
+  assert.ok(insp && insp.buffs.length > 0, 'Inspector data should include veterancy buff for ranked unit');
+  assert.equal(
+    insp.buffs.some((b) => b.label.includes('undefined')),
+    false,
+    `Inspector buff must not contain undefined: ${JSON.stringify(insp.buffs)}`
+  );
+  assert.ok(
+    insp.buffs.some((b) => /^[A-Za-z][A-Za-z -]*\s+\(\+\d+% HP/.test(b.label)),
+    `Veterancy buff should use named rank instead of undefined: ${JSON.stringify(insp.buffs)}`
+  );
+
+  // #140 filterManualHotkeys
+  assert.equal(filterManualHotkeys(MANUAL_HOTKEYS, '', 'ALL').length, MANUAL_HOTKEYS.length);
+  const camOnly = filterManualHotkeys(MANUAL_HOTKEYS, '', 'CAMERA');
+  assert.ok(camOnly.length >= 2 && camOnly.every((e) => e.category === 'CAMERA'));
+  const satHits = filterManualHotkeys(MANUAL_HOTKEYS, 'sat-scan', 'ALL');
+  assert.equal(satHits.length, 1);
+  assert.equal(filterManualHotkeys(MANUAL_HOTKEYS, 'nonexistent_binding_xyz', 'ALL').length, 0);
+
+  // #141 & #142 zero inline style="..." inside #replay-playback-bar, #saves-dialog, #endgame-dialog
+  const extractSection = (startMarker, endMarker) => {
+    const startIdx = html.indexOf(startMarker);
+    assert.ok(startIdx >= 0, `Missing HTML marker: ${startMarker}`);
+    const endIdx = html.indexOf(endMarker, startIdx);
+    assert.ok(endIdx > startIdx, `Missing end marker ${endMarker} after ${startMarker}`);
+    return html.slice(startIdx, endIdx);
+  };
+  const replaySection = extractSection('<div id="replay-playback-bar"', '<!-- Left-Edge 296px Intel Column');
+  const endgameSection = extractSection('<dialog id="endgame-dialog"', '</dialog>');
+  const savesSection = extractSection('<dialog id="saves-dialog"', '</dialog>');
+  assert.equal(/\sstyle=/.test(replaySection), false, '#replay-playback-bar must have zero inline style=');
+  assert.equal(/\sstyle=/.test(endgameSection), false, '#endgame-dialog must have zero inline style=');
+  assert.equal(/\sstyle=/.test(savesSection), false, '#saves-dialog must have zero inline style=');
+
+  // #142 computeDebriefStats zero denominators -> '—'
+  const zeroStats = computeDebriefStats({
+    duration: 0,
+    creditsHarvested: 0,
+    unitsTrained: 0,
+    enemiesDestroyed: 0,
+    buildingsBuilt: 0,
+    unitsLost: 0,
+  });
+  assert.equal(zeroStats.length, 6);
+  for (const tile of zeroStats) {
+    assert.equal(tile.sub, '—', `${tile.label} zero-denominator sub must be em-dash`);
+    assert.equal(/NaN|Infinity/.test(`${tile.value} ${tile.sub}`), false);
+  }
+  const activeStats = computeDebriefStats({
+    duration: 120,
+    creditsHarvested: 2400,
+    unitsTrained: 10,
+    enemiesDestroyed: 15,
+    buildingsBuilt: 6,
+    unitsLost: 5,
+  });
+  assert.equal(activeStats[3].sub, '3.0 : 1 TRADE');
+  assert.equal(activeStats[5].sub, '50% OF TRAINED');
+
+  // #143 #command-menu-dialog & 2-step 3s surrender controller
+  assert.ok(html.includes('id="command-menu-dialog"'), 'index.html must define #command-menu-dialog');
+  assert.ok(html.includes('id="btn-surrender"'), 'index.html must host #btn-surrender inside command menu');
+  vi.useFakeTimers();
+  try {
+    let confirmedCount = 0;
+    const states = [];
+    const ctrl = createTwoStepSurrenderController({
+      durationMs: 3000,
+      onConfirm: () => confirmedCount++,
+      onStateChange: (s) => states.push(s),
+    });
+    assert.equal(ctrl.trigger(), false, 'First click arms surrender instead of confirming');
+    assert.equal(ctrl.getState().armed, true);
+    vi.advanceTimersByTime(3000);
+    assert.equal(ctrl.getState().armed, false, 'Arm expires back to unarmed after 3000ms');
+    assert.equal(confirmedCount, 0);
+
+    assert.equal(ctrl.trigger(), false);
+    ctrl.cancel();
+    assert.equal(ctrl.getState().armed, false, 'Cancel disarms cleanly');
+
+    assert.equal(ctrl.trigger(), false);
+    assert.equal(ctrl.trigger(), true, 'Second click within 3s confirms surrender');
+    assert.equal(confirmedCount, 1);
+    assert.equal(ctrl.getState().confirmed, true);
+    assert.ok(states.length >= 4);
+  } finally {
+    vi.useRealTimers();
+  }
+
+  // #144 black-market popover="auto" & button trigger
+  assert.match(html, /id="btn-alloy-market"[^>]*popovertarget="hudv2-market-bar"/);
+  const hudV2Ts = fs.readFileSync(path.join(rootDir, 'src/ui/hudV2.ts'), 'utf8');
+  assert.match(hudV2Ts, /el\.setAttribute\(['"]popover['"],\s*['"]auto['"]\)/);
+
+  // #145 reduced-motion in every animated stylesheet + PerfGovernor data-perf-level
+  for (const rel of [
+    'styles/hud/tokens.css',
+    'styles/hud/topbar.css',
+    'styles/hud/inspector.css',
+    'styles/hud/commandDock.css',
+    'styles/hud/modals.css',
+    'styles/hud/techTree.css',
+    'styles/hud/holoComms.css',
+    'styles/hudV2.css',
+    'styles/expansion.css',
+    'styles/loading.css',
+  ]) {
+    const content = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.match(
+      content,
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)/,
+      `${rel} missing prefers-reduced-motion rule`
+    );
+  }
+
+  const prevDoc = globalThis.document;
+  const fakePill = {
+    hidden: true,
+    dataset: {},
+    setAttribute() {},
+    removeAttribute() {},
+    replaceChildren() {},
+    append() {},
+    querySelector: (sel) => (sel === '.perf-pill-dot' ? { className: '' } : { textContent: '' }),
+  };
+  globalThis.document = { body: { dataset: {} }, getElementById: () => null, createElement: () => ({ className: '' }) };
+  try {
+    updatePerfGovernorPill({ enabled: true, level: 2, pressureState: 'high' }, fakePill);
+    assert.equal(globalThis.document.body.dataset.perfLevel, '2');
+    updatePerfGovernorPill({ enabled: true, level: 0, pressureState: 'nominal' }, fakePill);
+    assert.equal(globalThis.document.body.dataset.perfLevel, '0');
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });
 
 test('Wave 7 scaffolding (#66): cityPropsWave7 exports, non-building 1.0x scale / no building glow, triangle budget, and match placement', () => {

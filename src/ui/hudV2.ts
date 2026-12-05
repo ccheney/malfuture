@@ -17,10 +17,16 @@ import { DIRECTIVES } from '../game/strategySystem.js';
 import { BUILDINGS, getDefName, getDefShort, getDirectiveText } from '../game/config.js';
 import {
   attachFallbackTooltip,
+  closePopover,
   installAnchoredContainerQueries,
   installSafariHintGuard,
   isPopoverOpen,
+  openPopover,
+  positionAnchoredFallback,
   refreshActiveTooltip,
+  supportsAnchorPositioning,
+  supportsNativePopover,
+  wirePopoverAria,
 } from './popoverHelpers.js';
 
 export type Hud2Lens = 'standard' | 'economy' | 'threat' | 'power' | 'transit';
@@ -270,7 +276,7 @@ function _normalizeStance(raw: unknown): 'ally' | 'truce' | 'war' {
   return 'war';
 }
 
-function _formatRatePerMin(val: unknown): string {
+export function formatRatePerMin(val: unknown): string {
   const n = Math.round(Number(val) || 0);
   return `${n >= 0 ? '+' : ''}${n}/m`;
 }
@@ -800,11 +806,18 @@ export class HudV2 {
   private _toastTimers: Set<ReturnType<typeof setTimeout>>;
   marketBarEl: HTMLElement | null;
   vtxRateEl: HTMLElement | null;
+  /** Last VTX income estimate per minute, read by the ribbon. */
+  lastVtxPerMin = 0;
   alloyRateEl: HTMLElement | null;
   marketPriceEl: HTMLElement | null;
   marketTrendEl: HTMLElement | null;
+  vtxBalEl: HTMLElement | null;
+  alloyBalEl: HTMLElement | null;
+  buySubEl: HTMLElement | null;
+  sellSubEl: HTMLElement | null;
   btnBuyAlloy: HTMLButtonElement | null;
   btnSellAlloy: HTMLButtonElement | null;
+  private _marketOpen: boolean;
   lensStripEl: HTMLElement | null;
   lensButtons: HTMLButtonElement[];
   commandBarEl: HTMLElement | null;
@@ -828,6 +841,9 @@ export class HudV2 {
   diploCountEl: HTMLElement | null;
   diploBountyPillEl: HTMLElement | null;
   diploBodyEl: HTMLElement | null;
+  diploBodyCountEl: HTMLElement | null;
+  diploBountyHeadEl: HTMLElement | null;
+  diploSelfNameEl: HTMLElement | null;
   diploListEl: HTMLElement | null;
   private _diploRowMap: Map<
     number,
@@ -867,8 +883,13 @@ export class HudV2 {
     this.alloyRateEl = null;
     this.marketPriceEl = null;
     this.marketTrendEl = null;
+    this.vtxBalEl = null;
+    this.alloyBalEl = null;
+    this.buySubEl = null;
+    this.sellSubEl = null;
     this.btnBuyAlloy = null;
     this.btnSellAlloy = null;
+    this._marketOpen = false;
 
     this.lensStripEl = null;
     this.lensButtons = [];
@@ -895,6 +916,9 @@ export class HudV2 {
     this.diploCountEl = null;
     this.diploBountyPillEl = null;
     this.diploBodyEl = null;
+    this.diploBodyCountEl = null;
+    this.diploBountyHeadEl = null;
+    this.diploSelfNameEl = null;
     this.diploListEl = null;
     this._diploRowMap = new Map();
     this._lastDiploTeamKey = '';
@@ -1003,9 +1027,8 @@ export class HudV2 {
     const opts: HudV2MountContainers = isEl ? { app: containers } : (containers as HudV2MountContainers) || {};
     const appHost = opts.app || this.root || document.getElementById('app') || document.body;
 
-    const sidebarHeader =
-      opts.economyContainer || document.querySelector<HTMLElement>('#command-sidebar .sidebar-header') || appHost;
-    this._ensureMarketBar(sidebarHeader, Boolean(opts.economyContainer));
+    const marketHost = opts.economyContainer || document.getElementById('hud-overlay') || appHost;
+    this._ensureMarketBar(marketHost, Boolean(opts.economyContainer));
 
     const minimapFrame = opts.lensContainer || document.querySelector<HTMLElement>('.minimap-frame');
     this._ensureLensStrip(minimapFrame, opts.lensContainer ? null : minimapFrame, appHost);
@@ -1016,8 +1039,8 @@ export class HudV2 {
     const bottomStack = opts.squadContainer || document.getElementById('bottom-left-stack') || appHost;
     this._ensureSquadTabs(bottomStack, opts.squadContainer ? null : document.getElementById('tactical-dock'));
 
-    const sysBarHost = typeof document !== 'undefined' ? document.getElementById('hud-system-bar') : null;
-    this._ensureDiplomacyDrawer(opts.diplomacyContainer || sysBarHost || appHost);
+    // The drawer lives in #app, outside the ribbon: the ribbon plate's clip-path would hide it (#144).
+    this._ensureDiplomacyDrawer(opts.diplomacyContainer || appHost);
     this._ensureToastStack(opts.toastContainer || appHost);
 
     this._syncLensButtons();
@@ -1025,6 +1048,8 @@ export class HudV2 {
   }
 
   _ensureMarketBar(host: HTMLElement | null, appendDirectly: boolean): void {
+    const anchorBtn =
+      typeof document !== 'undefined' ? (document.getElementById('btn-alloy-market') as HTMLElement | null) : null;
     if (!this.marketBarEl) {
       const existing = document.getElementById('hudv2-market-bar');
       if (existing) {
@@ -1032,23 +1057,38 @@ export class HudV2 {
       } else {
         const el = document.createElement('div');
         el.id = 'hudv2-market-bar';
-        el.className = 'hudv2-market-bar';
-        el.setAttribute('aria-label', 'Economy Rates and Black Market');
+        el.className = 'pl hudv2-market-bar';
+        el.setAttribute('popover', 'auto');
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-label', 'Black-Market Exchange');
         el.innerHTML = `
-          <div class="hudv2-rates-row">
-            <span id="hudv2-vtx-rate" class="hudv2-rate-pill vtx" title="Estimated Vitrix income per minute">VTX +0/m</span>
-            <span id="hudv2-alloy-rate" class="hudv2-rate-pill alloy" title="Net Salvage Alloy income per minute">ALY +0/m</span>
+          <div class="hudv2-mkt-top">
+            <span class="ch hudv2-mkt-badge">MKT</span>
+            <span id="hudv2-mkt-val" class="nm hudv2-market-price">100A : 320V</span>
+            <span id="hudv2-mkt-trend" class="nm hudv2-market-trend flat">—</span>
+            <span class="lb hudv2-mkt-per">PER 100 ALLOY</span>
           </div>
-          <div class="hudv2-ticker-row">
-            <span class="hudv2-market-price" title="Black-Market Exchange Rate (100 Alloy)">
-              <span class="hudv2-mkt-tag">MKT</span>
-              <span id="hudv2-mkt-val" class="hudv2-mkt-val">100A:320V</span>
-              <span id="hudv2-mkt-trend" class="hudv2-market-trend flat">—</span>
-            </span>
-            <span class="hudv2-market-actions">
-              <button type="button" id="hudv2-buy-alloy" class="comic-btn hudv2-mkt-btn buy" title="Buy 100 Alloy with VTX">BUY 100</button>
-              <button type="button" id="hudv2-sell-alloy" class="comic-btn hudv2-mkt-btn sell" title="Sell 100 Alloy for VTX">SELL 100</button>
-            </span>
+          <div class="hudv2-rates-row">
+            <div id="hudv2-vtx-rate-card" class="hudv2-rate-pill vtx" title="Estimated Vitrix income per minute">
+              <span class="lb hudv2-rate-tag">VTX</span>
+              <span id="hudv2-vtx-rate" class="nm hudv2-rate-delta">+0/m</span>
+              <span id="hudv2-mkt-vtx-bal" class="nm hudv2-rate-bal">0</span>
+            </div>
+            <div id="hudv2-alloy-rate-card" class="hudv2-rate-pill alloy" title="Net Salvage Alloy income per minute">
+              <span class="lb hudv2-rate-tag">ALY</span>
+              <span id="hudv2-alloy-rate" class="nm hudv2-rate-delta">+0/m</span>
+              <span id="hudv2-mkt-alloy-bal" class="nm hudv2-rate-bal">0</span>
+            </div>
+          </div>
+          <div class="hudv2-market-actions">
+            <button type="button" id="hudv2-buy-alloy" class="bt hudv2-mkt-btn buy" title="Buy 100 Alloy with VTX">
+              <span>BUY 100</span>
+              <span id="hudv2-buy-sub" class="nm hudv2-mkt-sub">-320 VTX</span>
+            </button>
+            <button type="button" id="hudv2-sell-alloy" class="bt hudv2-mkt-btn sell" title="Sell 100 Alloy for VTX">
+              <span>SELL 100</span>
+              <span id="hudv2-sell-sub" class="nm hudv2-mkt-sub">+272 VTX</span>
+            </button>
           </div>
         `;
         this.marketBarEl = el;
@@ -1058,6 +1098,10 @@ export class HudV2 {
       this.alloyRateEl = this.marketBarEl.querySelector('#hudv2-alloy-rate');
       this.marketPriceEl = this.marketBarEl.querySelector('#hudv2-mkt-val');
       this.marketTrendEl = this.marketBarEl.querySelector('#hudv2-mkt-trend');
+      this.vtxBalEl = this.marketBarEl.querySelector('#hudv2-mkt-vtx-bal');
+      this.alloyBalEl = this.marketBarEl.querySelector('#hudv2-mkt-alloy-bal');
+      this.buySubEl = this.marketBarEl.querySelector('#hudv2-buy-sub');
+      this.sellSubEl = this.marketBarEl.querySelector('#hudv2-sell-sub');
       this.btnBuyAlloy = this.marketBarEl.querySelector('#hudv2-buy-alloy');
       this.btnSellAlloy = this.marketBarEl.querySelector('#hudv2-sell-alloy');
 
@@ -1074,6 +1118,51 @@ export class HudV2 {
           this.cb.onUiClick?.();
           this.cb.onTradeMarket?.('sell_alloy', 100);
         });
+      }
+
+      const marketBar = this.marketBarEl;
+      if (anchorBtn && !anchorBtn.dataset.mktBound) {
+        anchorBtn.dataset.mktBound = '1';
+        anchorBtn.setAttribute('popovertarget', 'hudv2-market-bar');
+        wirePopoverAria(anchorBtn, marketBar, { kind: 'dialog' });
+        anchorBtn.addEventListener('click', (e: MouseEvent) => {
+          if (anchorBtn.hasAttribute('popovertarget') && supportsNativePopover(marketBar)) {
+            return;
+          }
+          e.stopPropagation();
+          this._marketOpen = !this._marketOpen;
+          if (this._marketOpen) {
+            openPopover(marketBar, anchorBtn);
+            if (!supportsAnchorPositioning()) {
+              positionAnchoredFallback(anchorBtn, marketBar, { placement: 'bottom-start', gap: 6 });
+            }
+          } else {
+            closePopover(marketBar);
+          }
+          anchorBtn.setAttribute('aria-expanded', String(this._marketOpen));
+        });
+      }
+
+      if (!marketBar.dataset.popoverBound) {
+        marketBar.dataset.popoverBound = '1';
+        marketBar.addEventListener(
+          'beforetoggle',
+          (e: Event) => {
+            const te = e as ToggleEvent;
+            if (te.newState === 'open' && !supportsAnchorPositioning() && anchorBtn) {
+              positionAnchoredFallback(anchorBtn, marketBar, { placement: 'bottom-start', gap: 6 });
+            }
+          },
+          { capture: true }
+        );
+        marketBar.addEventListener(
+          'toggle',
+          (e: Event) => {
+            const te = e as ToggleEvent;
+            this._marketOpen = te.newState ? te.newState === 'open' : isPopoverOpen(marketBar);
+          },
+          { capture: true }
+        );
       }
     }
 
@@ -1380,7 +1469,7 @@ export class HudV2 {
           [1, 2, 3, 4, 5]
             .map(
               (n) =>
-                `<button type="button" class="comic-btn hudv2-squad-tab is-empty" data-group="${n}" title="Recall Control Group ${n} (Press ${n}; Ctrl+${n} to assign)">
+                `<button type="button" class="comic-btn hudv2-squad-tab is-empty" data-group="${n}" aria-label="Control Group ${n}" aria-keyshortcuts="${n}">
                   <span class="hudv2-squad-key">[${n}]</span>
                   <span class="hudv2-squad-count">0</span>
                 </button>`
@@ -1407,12 +1496,10 @@ export class HudV2 {
       }
     }
 
-    if (host) {
+    if (host && !this.squadTabsEl.parentElement) {
       if (insertBeforeEl && insertBeforeEl.parentElement === host) {
-        if (this.squadTabsEl.nextElementSibling !== insertBeforeEl) {
-          host.insertBefore(this.squadTabsEl, insertBeforeEl);
-        }
-      } else if (this.squadTabsEl.parentElement !== host) {
+        host.insertBefore(this.squadTabsEl, insertBeforeEl);
+      } else {
         host.appendChild(this.squadTabsEl);
       }
     }
@@ -1430,16 +1517,24 @@ export class HudV2 {
         el.setAttribute('aria-label', 'Diplomacy and Public Bounties');
         el.hidden = true;
         el.innerHTML = `
-          <button type="button" id="hudv2-diplo-toggle" class="comic-btn hudv2-diplo-toggle" aria-expanded="false">
+          <button type="button" id="hudv2-diplo-toggle" class="bt hudv2-diplo-toggle" aria-expanded="false">
             <span>DIPLOMACY</span>
-            <span id="hudv2-diplo-count" class="dock-count">2P</span>
-            <span id="hudv2-diplo-bounty-pill" class="hudv2-diplo-bounty-pill" hidden>$0 BOUNTY</span>
+            <span id="hudv2-diplo-count" class="ch">2P</span>
+            <span id="hudv2-diplo-bounty-pill" class="ch hudv2-diplo-bounty-pill" hidden>$0 BOUNTY</span>
           </button>
-          <div id="hudv2-diplo-body" class="hudv2-diplo-body" hidden>
+          <div id="hudv2-diplo-body" class="pl hudv2-diplo-body" hidden>
             <div class="hudv2-diplo-head">
-              <span>COMMANDER STANDINGS</span>
-              <span>STANCE &amp; BOUNTIES</span>
+              <span class="hudv2-diplo-title">DIPLOMACY</span>
+              <span id="hudv2-diplo-body-count" class="ch">3P</span>
+              <span id="hudv2-diplo-bounty-head" class="ch hudv2-diplo-bounty-head">$0 BOUNTY</span>
             </div>
+            <span class="lb">COMMANDER STANDINGS</span>
+            <div class="hudv2-diplo-self">
+              <i class="hudv2-diplo-self-dot" aria-hidden="true"></i>
+              <span id="hudv2-diplo-self-name" class="hudv2-diplo-self-label">YOU</span>
+              <span class="nm hudv2-diplo-self-status">ACTIVE</span>
+            </div>
+            <span class="lb">STANCE &amp; BOUNTIES</span>
             <div id="hudv2-diplo-list" class="hudv2-diplo-list"></div>
           </div>
         `;
@@ -1450,6 +1545,9 @@ export class HudV2 {
       this.diploCountEl = this.diplomacyEl.querySelector('#hudv2-diplo-count');
       this.diploBountyPillEl = this.diplomacyEl.querySelector('#hudv2-diplo-bounty-pill');
       this.diploBodyEl = this.diplomacyEl.querySelector('#hudv2-diplo-body');
+      this.diploBodyCountEl = this.diplomacyEl.querySelector('#hudv2-diplo-body-count');
+      this.diploBountyHeadEl = this.diplomacyEl.querySelector('#hudv2-diplo-bounty-head');
+      this.diploSelfNameEl = this.diplomacyEl.querySelector('#hudv2-diplo-self-name');
       this.diploListEl = this.diplomacyEl.querySelector('#hudv2-diplo-list');
 
       if (this.diploToggleBtn && !this.diploToggleBtn.dataset.bound) {
@@ -1514,7 +1612,7 @@ export class HudV2 {
     }
 
     const card = document.createElement('div');
-    card.className = `hudv2-toast tone-${cleanTone}`;
+    card.className = `pl hudv2-toast tone-${cleanTone}`;
     card.dataset.toastId = String(id);
     card.setAttribute('role', 'status');
 
@@ -1529,6 +1627,12 @@ export class HudV2 {
       detailEl.textContent = cleanDetail;
       card.appendChild(detailEl);
     }
+
+    const drainEl = document.createElement('i');
+    drainEl.className = 'hudv2-toast-drain';
+    drainEl.setAttribute('aria-hidden', 'true');
+    drainEl.style.animationDuration = `${ttl}ms`;
+    card.appendChild(drainEl);
 
     let dismissed = false;
     const dismiss = () => {
@@ -1675,36 +1779,45 @@ export class HudV2 {
         : Number(team.alloyIncome ?? 0) - Number(team.alloyDrain ?? 0);
     const alloyPerMin = alloyNetPerSec * 60;
 
-    this._setText('vtxRate', this.vtxRateEl, `VTX ${_formatRatePerMin(vtxPerMin)}`);
-    this._setText('alloyRate', this.alloyRateEl, `ALY ${_formatRatePerMin(alloyPerMin)}`);
-    this._setClass(
-      'alloyRateCls',
-      this.alloyRateEl,
-      `hudv2-rate-pill alloy${alloyPerMin < -0.5 ? ' is-negative' : ''}`
-    );
+    this._setText('vtxRate', this.vtxRateEl, formatRatePerMin(vtxPerMin));
+    this._setText('alloyRate', this.alloyRateEl, formatRatePerMin(alloyPerMin));
+    // The ribbon's #ribbon-vtx-rate has one writer, HUDController, which reads this figure (#131).
+    this.lastVtxPerMin = vtxPerMin;
+    const alloyCard = this.marketBarEl.querySelector<HTMLElement>('#hudv2-alloy-rate-card');
+    this._setClass('alloyRateCls', alloyCard, `hudv2-rate-pill alloy${alloyPerMin < -0.5 ? ' is-negative' : ''}`);
+
+    const credits = Math.floor(Number(team.credits ?? 0));
+    const alloy = Math.floor(Number(team.alloy ?? 0));
+    const alloyCap = Math.max(1, Math.floor(Number(team.alloyStorageCap ?? 600)));
+    this._setText('mktVtxBal', this.vtxBalEl, credits.toLocaleString());
+    this._setText('mktAlloyBal', this.alloyBalEl, `${alloy}/${alloyCap}`);
 
     const rawPrice = Number(strat?.marketPrice ?? summary?.marketPrice ?? 320);
     const cost100 = rawPrice > 0 && rawPrice < 40 ? Math.round(rawPrice * 100) : Math.max(50, Math.round(rawPrice));
     const sell100 = Math.round(cost100 * 0.85);
 
-    this._setText('mktVal', this.marketPriceEl, `100A:${cost100}V`);
+    this._setText('mktVal', this.marketPriceEl, `100A : ${cost100}V`);
 
     if (this.marketTrendEl) {
       let trend = 'flat';
       let glyph = '—';
       if (this._lastMarketPrice != null && Math.abs(cost100 - this._lastMarketPrice) >= 2) {
         trend = cost100 > this._lastMarketPrice ? 'up' : 'down';
-        glyph = trend === 'up' ? '▲' : '▼';
+        glyph = trend === 'up' ? `▲ +${cost100 - this._lastMarketPrice}` : `▼ ${cost100 - this._lastMarketPrice}`;
       }
       this._lastMarketPrice = cost100;
       this._setText('mktTrend', this.marketTrendEl, glyph);
-      this._setClass('mktTrendCls', this.marketTrendEl, `hudv2-market-trend ${trend}`);
+      this._setClass('mktTrendCls', this.marketTrendEl, `nm hudv2-market-trend ${trend}`);
     }
 
-    const credits = Number(team.credits ?? 0);
-    const alloy = Number(team.alloy ?? 0);
-    this._setDisabled('buyDis', this.btnBuyAlloy, credits < cost100);
-    this._setDisabled('sellDis', this.btnSellAlloy, alloy < 100);
+    const buyDisabled = credits < cost100;
+    const sellDisabled = alloy < 100;
+    this._setDisabled('buyDis', this.btnBuyAlloy, buyDisabled);
+    this._setDisabled('sellDis', this.btnSellAlloy, sellDisabled);
+    this._setClass('buyBtnCls', this.btnBuyAlloy, `bt hudv2-mkt-btn buy${buyDisabled ? ' lk' : ''}`);
+    this._setClass('sellBtnCls', this.btnSellAlloy, `bt hudv2-mkt-btn sell${sellDisabled ? ' lk' : ''}`);
+    this._setText('buySubTxt', this.buySubEl, `-${cost100} VTX`);
+    this._setText('sellSubTxt', this.sellSubEl, `+${sell100} VTX`);
     this._setTitle('buyTip', this.btnBuyAlloy, `Buy 100 Alloy for ${cost100} VTX`);
     this._setTitle('sellTip', this.btnSellAlloy, `Sell 100 Alloy for ~${sell100} VTX`);
   }
@@ -1962,7 +2075,7 @@ export class HudV2 {
       this._setClass(
         `sqCls_${item.num}`,
         item.btn,
-        `comic-btn hudv2-squad-tab${cnt === 0 ? ' is-empty' : ''}${isSelected ? ' is-active' : ''}`
+        `bt nm hudv2-squad-tab${cnt === 0 ? ' lk is-empty' : ''}${isSelected ? ' on is-active' : ''}`
       );
     }
   }
@@ -1984,6 +2097,9 @@ export class HudV2 {
 
     const totalPlayers = teams.length;
     this._setText('diploCount', this.diploCountEl, `${totalPlayers}P`);
+    this._setText('diploBodyCount', this.diploBodyCountEl, `${totalPlayers}P`);
+    const selfFac = String(team.faction || 'COMMAND').toUpperCase();
+    this._setText('diploSelfName', this.diploSelfNameEl, `P${playerTeam + 1} ${selfFac} · YOU`);
 
     const bountiesMap = summary?.bounties || strat?.bounties || {};
     let totalBounty = 0;
@@ -1995,6 +2111,7 @@ export class HudV2 {
     if (totalBounty > 0) {
       this._setText('diploBountyTxt', this.diploBountyPillEl, `$${Math.round(totalBounty)} BOUNTY`);
     }
+    this._setText('diploBountyHead', this.diploBountyHeadEl, `$${Math.round(totalBounty)} BOUNTY`);
 
     const teamKey = others.map((t, idx) => `${t.id ?? idx}:${t.faction || ''}`).join('|');
     if (teamKey !== this._lastDiploTeamKey && this.diploListEl) {
@@ -2021,12 +2138,12 @@ export class HudV2 {
             <span class="hudv2-diplo-bounty-badge" hidden>$0</span>
           </div>
           <div class="hudv2-diplo-controls">
-            <div class="hudv2-stance-pills" role="group" aria-label="Stance vs P${targetId + 1}">
-              <button type="button" class="hudv2-stance-btn" data-stance="war">WAR</button>
-              <button type="button" class="hudv2-stance-btn" data-stance="truce">TRUCE</button>
-              <button type="button" class="hudv2-stance-btn" data-stance="ally">ALLY</button>
+            <div class="seg-group hudv2-stance-pills" role="group" aria-label="Stance vs P${targetId + 1}">
+              <button type="button" class="bt hudv2-stance-btn" data-stance="war">WAR</button>
+              <button type="button" class="bt hudv2-stance-btn" data-stance="truce">TRUCE</button>
+              <button type="button" class="bt hudv2-stance-btn" data-stance="ally">ALLY</button>
             </div>
-            <button type="button" class="comic-btn hudv2-bounty-btn">+BOUNTY $300</button>
+            <button type="button" class="bt hudv2-bounty-btn">+BOUNTY $300</button>
           </div>
         `;
 
@@ -2076,7 +2193,7 @@ export class HudV2 {
       for (const sb of refs.stanceBtns) {
         const s = sb.dataset.stance;
         const active = s === stance;
-        this._setClass(`diploStCls_${targetId}_${s}`, sb, `hudv2-stance-btn${active ? ' is-active' : ''}`);
+        this._setClass(`diploStCls_${targetId}_${s}`, sb, `bt hudv2-stance-btn${active ? ' is-active on' : ''}`);
         this._setDisabled(`diploStDis_${targetId}_${s}`, sb, defeated);
       }
 
@@ -2157,7 +2274,7 @@ export class HudV2 {
           payload: { sleeperId: primary.id, sleeperIds },
           onClick: () => this.cb.onSpringSleeper?.(primary.id, sleeperIds),
         });
-        hint = `${sleeperShort}: ARMED STEALTH AMBUSH — SPRING MANUALLY OR ON ENEMY PROXIMITY`;
+        hint = `Armed stealth ambush: springs when an enemy comes close or on command.`;
       }
     }
 
@@ -2220,7 +2337,7 @@ export class HudV2 {
           payload: { buildingId: wonderId, stage },
           onClick: () => this.cb.onAdvanceWonder?.(wonderId),
         });
-        hint = `${wonderShort} STAGE ${stage}/3: ADVANCE TO STAGE 3 TO TRIGGER VICTORY COUNTDOWN`;
+        hint = `Stage ${stage} of 3. Stage 3 starts the victory countdown.`;
       }
     }
 

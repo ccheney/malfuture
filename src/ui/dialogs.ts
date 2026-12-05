@@ -30,6 +30,324 @@ import { normalizeRoomCode } from '../net/p2p.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from '../game/types.js';
 
+export interface TwoStepSurrenderState {
+  armed: boolean;
+  confirmed: boolean;
+  remainingMs: number;
+}
+
+export interface TwoStepSurrenderController {
+  trigger: () => boolean;
+  cancel: () => void;
+  getState: () => TwoStepSurrenderState;
+}
+
+export function createTwoStepSurrenderController({
+  durationMs = 3000,
+  tickMs = 250,
+  onConfirm,
+  onStateChange,
+}: {
+  durationMs?: number;
+  tickMs?: number;
+  onConfirm?: () => void;
+  onStateChange?: (state: TwoStepSurrenderState) => void;
+} = {}): TwoStepSurrenderController {
+  let armed = false;
+  let confirmed = false;
+  let remainingMs = 0;
+  let expiryTimer: ReturnType<typeof setTimeout> | null = null;
+  let countdownInterval: ReturnType<typeof setInterval> | null = null;
+  let deadlineMs = 0;
+
+  const clearTimers = (): void => {
+    if (expiryTimer !== null) {
+      clearTimeout(expiryTimer);
+      expiryTimer = null;
+    }
+    if (countdownInterval !== null) {
+      clearInterval(countdownInterval);
+      countdownInterval = null;
+    }
+  };
+
+  const emit = (): void => {
+    onStateChange?.({ armed, confirmed, remainingMs });
+  };
+
+  const cancel = (): void => {
+    clearTimers();
+    const changed = armed || confirmed || remainingMs !== 0;
+    armed = false;
+    confirmed = false;
+    remainingMs = 0;
+    deadlineMs = 0;
+    if (changed) emit();
+  };
+
+  const trigger = (): boolean => {
+    if (confirmed) return false;
+    if (!armed) {
+      clearTimers();
+      armed = true;
+      remainingMs = Math.max(100, durationMs);
+      deadlineMs = Date.now() + remainingMs;
+      emit();
+      const step = Math.max(50, Math.min(tickMs, remainingMs));
+      countdownInterval = setInterval(() => {
+        if (!armed) return;
+        const left = Math.max(0, deadlineMs - Date.now());
+        remainingMs = left;
+        emit();
+      }, step);
+      expiryTimer = setTimeout(() => {
+        clearTimers();
+        armed = false;
+        remainingMs = 0;
+        deadlineMs = 0;
+        emit();
+      }, remainingMs);
+      return false;
+    }
+    clearTimers();
+    armed = false;
+    confirmed = true;
+    remainingMs = 0;
+    deadlineMs = 0;
+    emit();
+    onConfirm?.();
+    return true;
+  };
+
+  return {
+    trigger,
+    cancel,
+    getState: () => ({ armed, confirmed, remainingMs }),
+  };
+}
+
+export interface DebriefRawStats {
+  duration?: number;
+  creditsHarvested?: number;
+  unitsTrained?: number;
+  enemiesDestroyed?: number;
+  buildingsBuilt?: number;
+  unitsLost?: number;
+}
+
+export interface DebriefStatCell {
+  label: string;
+  value: string;
+  sub: string;
+  tone: 'default' | 'amber' | 'lime' | 'vermilion';
+}
+
+export function computeDebriefStats(raw: DebriefRawStats = {}): DebriefStatCell[] {
+  const duration = Number.isFinite(Number(raw.duration)) && Number(raw.duration) > 0 ? Number(raw.duration) : 0;
+  const credits =
+    Number.isFinite(Number(raw.creditsHarvested)) && Number(raw.creditsHarvested) > 0
+      ? Number(raw.creditsHarvested)
+      : 0;
+  const trained =
+    Number.isFinite(Number(raw.unitsTrained)) && Number(raw.unitsTrained) > 0 ? Number(raw.unitsTrained) : 0;
+  const destroyed =
+    Number.isFinite(Number(raw.enemiesDestroyed)) && Number(raw.enemiesDestroyed) > 0
+      ? Number(raw.enemiesDestroyed)
+      : 0;
+  const built =
+    Number.isFinite(Number(raw.buildingsBuilt)) && Number(raw.buildingsBuilt) > 0 ? Number(raw.buildingsBuilt) : 0;
+  const lost = Number.isFinite(Number(raw.unitsLost)) && Number(raw.unitsLost) > 0 ? Number(raw.unitsLost) : 0;
+
+  const ticks = Math.round(duration * 20);
+  const minutes = duration > 0 ? duration / 60 : 0;
+
+  return [
+    {
+      label: 'DURATION',
+      value: formatClock(duration),
+      sub: duration > 0 ? `${ticks.toLocaleString()} TICKS` : '—',
+      tone: 'default',
+    },
+    {
+      label: 'CREDITS HARVESTED',
+      value: `$${Math.round(credits).toLocaleString()}`,
+      sub: minutes > 0 ? `$${Math.round(credits / minutes).toLocaleString()} / MIN` : '—',
+      tone: 'amber',
+    },
+    {
+      label: 'UNITS TRAINED',
+      value: String(Math.round(trained)),
+      sub: minutes > 0 ? `${(trained / minutes).toFixed(1)} / MIN` : '—',
+      tone: 'default',
+    },
+    {
+      label: 'ENEMIES DESTROYED',
+      value: String(Math.round(destroyed)),
+      sub: lost > 0 ? `${(destroyed / lost).toFixed(1)} : 1 TRADE` : '—',
+      tone: 'lime',
+    },
+    {
+      label: 'STRUCTURES BUILT',
+      value: String(Math.round(built)),
+      sub: minutes > 0 ? `${(built / minutes).toFixed(1)} / MIN` : '—',
+      tone: 'default',
+    },
+    {
+      label: 'LOSSES SUSTAINED',
+      value: String(Math.round(lost)),
+      sub: trained > 0 ? `${Math.round((lost / trained) * 100)}% OF TRAINED` : '—',
+      tone: 'vermilion',
+    },
+  ];
+}
+
+export interface DebriefTeam {
+  id: number;
+  faction?: string;
+  allianceTeam?: number;
+  isHuman?: boolean;
+  defeated?: boolean;
+  callsign?: string | null;
+}
+
+/**
+ * One debrief chip per team (#142): the local team is `YOU`, other humans by callsign,
+ * AI teams by number. Labels are plain text; the caller writes them with textContent.
+ */
+export function getDebriefTeamRows(
+  teams: readonly DebriefTeam[],
+  localTeam: number
+): Array<{ id: number; label: string; tone: 'is-player' | 'is-human' | 'is-hostile' }> {
+  return teams.map((t) => {
+    const facInfo = t.faction ? (FACTIONS as Record<string, { name?: string; shortName?: string }>)[t.faction] : null;
+    const facLabel = (facInfo?.name || facInfo?.shortName || String(t.faction || 'COMMAND')).toUpperCase();
+    if (t.id === localTeam) return { id: t.id, label: `YOU · ${facLabel}`, tone: 'is-player' };
+    if (t.isHuman) {
+      const name = String(t.callsign || '').trim() || `COMMANDER ${t.id + 1}`;
+      return { id: t.id, label: `${name.toUpperCase()} · ${facLabel}`, tone: 'is-human' };
+    }
+    return { id: t.id, label: `AI COMMANDER ${t.id + 1} · ${facLabel}`, tone: 'is-hostile' };
+  });
+}
+
+/** The menu's surrender item shows in a live match with a team to surrender (not replay playback). */
+export function isCommandMenuSurrenderShown(hasActiveMatch: boolean, canSurrender: boolean): boolean {
+  return Boolean(hasActiveMatch && canSurrender);
+}
+
+/** Every state a tech tree node can show, in legend order (#139). */
+export const TECH_NODE_STATUSES = ['owned', 'done', 'placing', 'active-q', 'available', 'locked'] as const;
+export type TechNodeStatus = (typeof TECH_NODE_STATUSES)[number];
+
+/** A tech node's state and tag: owned structures, done research, placing, building, available, locked. */
+export function getTechNodeStatus(input: {
+  kind: string;
+  prereqsMet: boolean;
+  owned: boolean;
+  placing: boolean;
+  queued: boolean;
+  researchDone: boolean;
+}): { status: TechNodeStatus; label: string } {
+  if (input.kind === 'building') {
+    if (input.owned) return { status: 'owned', label: 'ONLINE' };
+    if (input.placing) return { status: 'placing', label: 'PLACING' };
+    if (input.queued) return { status: 'active-q', label: 'BUILDING' };
+    if (input.prereqsMet) return { status: 'available', label: 'BUILD' };
+    return { status: 'locked', label: 'LOCKED' };
+  }
+  if (input.kind === 'research') {
+    if (input.researchDone) return { status: 'done', label: 'DONE ✓' };
+    if (input.queued) return { status: 'active-q', label: 'RESEARCHING' };
+    if (input.prereqsMet) return { status: 'available', label: 'RESEARCH' };
+    return { status: 'locked', label: 'LOCKED' };
+  }
+  return input.prereqsMet ? { status: 'owned', label: 'UNLOCKED' } : { status: 'locked', label: 'LOCKED' };
+}
+
+export interface ManualHotkeyEntry {
+  category: 'SELECT' | 'ORDERS' | 'CAMERA' | 'GROUPS' | 'SYSTEM';
+  keys: readonly string[];
+  desc: string;
+}
+
+export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
+  { category: 'SELECT', keys: ['Left-Click', 'Drag'], desc: 'Select unit, building, or marquee box' },
+  { category: 'SELECT', keys: ['Double-Click'], desc: 'Select all visible units of same type' },
+  { category: 'SELECT', keys: ['Shift + Click'], desc: 'Add or remove from selection' },
+  { category: 'ORDERS', keys: ['Right-Click'], desc: 'Smart Order: Move / Attack / Capture / Harvest / Rally' },
+  { category: 'ORDERS', keys: ['Shift + Right-Click'], desc: 'Queue waypoints (Move / Attack-Move / Patrol / Gather)' },
+  { category: 'ORDERS', keys: ['Shift + Build Click'], desc: 'Queue 5× Droids or Vehicles' },
+  { category: 'CAMERA', keys: ['W A S D', 'Arrows'], desc: 'Pan tactical camera (or Middle-Mouse drag)' },
+  { category: 'CAMERA', keys: ['Wheel', 'Q E', 'R'], desc: 'Zoom height / Nudge yaw ±20° / Reset yaw' },
+  {
+    category: 'GROUPS',
+    keys: ['1–9', 'Ctrl', 'Shift', 'Alt'],
+    desc: 'Recall (2× center) / Assign / Add / Steal control group',
+  },
+  {
+    category: 'CAMERA',
+    keys: ['F1–F4', 'Ctrl+F1–F4'],
+    desc: 'Jump camera bookmark (F1 Manual, F2 Army) / Save bookmark',
+  },
+  { category: 'GROUPS', keys: ['.', ','], desc: 'Cycle idle workers / Cycle idle combat units' },
+  {
+    category: 'ORDERS',
+    keys: ['G', 'Z', 'U', 'X', 'V', 'C'],
+    desc: 'Attack-Move / Stop / Pack or Deploy MCV / EMP / Sat-Scan / Catalyst',
+  },
+  {
+    category: 'SYSTEM',
+    keys: ['I', 'T', 'H', 'Esc'],
+    desc: 'Harvester / Tech Tree / Home Yard / Cancel',
+  },
+  { category: 'SYSTEM', keys: ['V (Voice ON)', 'MIC'], desc: 'Push-to-talk local Voice Commander' },
+  {
+    category: 'SYSTEM',
+    keys: ['Space', 'P', 'B', 'M', 'N', 'O', 'F'],
+    desc: 'Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug',
+  },
+];
+
+/** MANUAL_HOTKEYS with the power, unit and building names of one faction (#125, #140). */
+export function getManualHotkeys(factionId: string): ManualHotkeyEntry[] {
+  const fac = factionId || 'ironbloom';
+  const pShort = (id: 'emp_shockwave' | 'recon_sweep' | 'catalyst_strike'): string => getDefShort(POWERS[id], fac);
+  return MANUAL_HOTKEYS.map((entry) => {
+    const keys = entry.keys.join(' ');
+    if (keys === 'G Z U X V C') {
+      return {
+        ...entry,
+        desc: `Attack-Move / Stop / Pack or Deploy ${getDefShort(UNITS.mcv, fac)} / ${pShort('emp_shockwave')} / ${pShort('recon_sweep')} / ${pShort('catalyst_strike')}`,
+      };
+    }
+    if (keys === 'I T H Esc') {
+      return {
+        ...entry,
+        desc: `${getDefName(UNITS.harvester, fac)} / Tech Tree / ${getDefShort(BUILDINGS.yard, fac)} / Cancel`,
+      };
+    }
+    return entry;
+  });
+}
+
+export function filterManualHotkeys(
+  entries: readonly ManualHotkeyEntry[],
+  query = '',
+  category = 'ALL'
+): ManualHotkeyEntry[] {
+  const cat = (category || 'ALL').trim().toUpperCase();
+  const q = (query || '').trim().toLowerCase();
+  return entries.filter((entry) => {
+    if (cat !== 'ALL' && entry.category !== cat) return false;
+    if (!q) return true;
+    const haystack = `${entry.category} ${entry.keys.join(' ')} ${entry.desc}`.toLowerCase();
+    if (haystack.includes(q)) return true;
+    // Keys are stored spaced ('W A S D'): match a query typed without spaces too.
+    const squash = (t: string): string => t.replace(/\s+/g, '');
+    return squash(entry.keys.join(' ').toLowerCase()).includes(squash(q)) || squash(haystack).includes(squash(q));
+  });
+}
+
 export interface LobbyProceduralConfig {
   enabled: boolean;
   players: number;
@@ -257,6 +575,7 @@ export interface DialogsControllerOptions {
   onToggleChatTranslation?: (enabled: boolean) => void;
   onModalClose?: () => void;
   onEndgameClose?: () => void;
+  onCommandMenuAction?: (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => void;
 }
 
 type GeneratedMapPreview = ReturnType<typeof generateMap>;
@@ -462,6 +781,51 @@ function resolveFaction(rawFaction: unknown): string {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
+/**
+ * Replay point-of-view option text: player and faction, `YOU · IRONBLOOM SYNDICATE` for the
+ * recording player and `P2 · …` for the rest (#141). The observer option is `OBSERVER · ALL MAP`.
+ */
+export function getReplayPovLabel(index: number | 'observer', faction: string | undefined, youTeam: number): string {
+  if (index === 'observer') return 'OBSERVER · ALL MAP';
+  const facName = String(FACTIONS[(faction || '') as FactionId]?.name || faction || 'COMMANDER').toUpperCase();
+  return `${index === youTeam ? 'YOU' : `P${index + 1}`} · ${facName}`;
+}
+
+/** Replay transport bar readout: elapsed and total as mm:ss and the played share in percent (#141). */
+export function getReplayProgress(
+  elapsedSec: number,
+  totalSec: number
+): { elapsed: string; total: string; pct: number } {
+  const fmt = (sec: number): string => {
+    const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  };
+  const total = Math.max(0, Number(totalSec) || 0);
+  const raw = Math.max(0, Number(elapsedSec) || 0);
+  const elapsed = total > 0 ? Math.min(raw, total) : raw;
+  const pct = total > 0 ? Math.round((elapsed / total) * 1000) / 10 : 0;
+  return { elapsed: fmt(elapsed), total: fmt(total), pct };
+}
+
+/** Settings status chip for native RTS key lock: a state, never an instruction (#138). */
+export function getNativeRtsStatusText({
+  enabled = false,
+  fullscreen = false,
+  keyboardLocked = false,
+  pointerLocked = false,
+}: {
+  enabled?: boolean;
+  fullscreen?: boolean;
+  keyboardLocked?: boolean;
+  pointerLocked?: boolean;
+}): string {
+  if (!enabled) return 'OFF';
+  if (fullscreen && pointerLocked) return 'LOCKED · KEYS + CURSOR';
+  if (fullscreen && keyboardLocked) return 'LOCKED · KEYS';
+  if (fullscreen) return 'FULLSCREEN · UNLOCKED';
+  return 'ON · WINDOWED';
+}
+
 export class DialogsController {
   onDeploy: (config: unknown) => void;
   onStartSkirmish: (config: unknown) => void;
@@ -469,7 +833,7 @@ export class DialogsController {
   onReplay: (config?: unknown) => void;
   onUiClick: () => void;
   onSurrender: () => void;
-  _surrenderResetTimer: ReturnType<typeof setTimeout> | null;
+  onCommandMenuAction: (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => void;
   onFactionPreview: (factionId: string) => void;
   onSettingsChange: (patch: DialogsSettingsState) => void;
   onTestSfx: () => void;
@@ -517,7 +881,6 @@ export class DialogsController {
   btnLobbySettings: HTMLButtonElement | null;
   btnLobbySaves: HTMLButtonElement | null;
   btnLobbyHelp: HTMLButtonElement | null;
-  btnLobbySurrender: HTMLButtonElement | null;
 
   lobbyModeToggle: HTMLElement | null;
   lobbyTheaterPanel: HTMLElement | null;
@@ -601,6 +964,14 @@ export class DialogsController {
   lobbyCreditsGroup: HTMLElement | null;
 
   helpDialog: HTMLDialogElement | null;
+  helpHotkeyFilter: HTMLInputElement | null;
+  helpHotkeyCount: HTMLElement | null;
+  helpHotkeyCats: HTMLElement | null;
+  helpHotkeyRows: HTMLElement | null;
+  helpHotkeyEmpty: HTMLElement | null;
+  _helpCategory: string;
+  _helpQuery: string;
+  _helpFaction: string;
   techDialog: HTMLDialogElement | null;
   techTreeViewport: HTMLElement | null;
   techTreeContainer: HTMLElement | null;
@@ -612,6 +983,21 @@ export class DialogsController {
   _techTooltipCleanups: Array<() => void>;
   _factionIcons: Record<string, string> | null;
   settingsDialog: HTMLDialogElement | null;
+  commandMenuDialog: HTMLDialogElement | null;
+  commandMenuKicker: HTMLElement | null;
+  commandMenuFooter: HTMLElement | null;
+  btnCmdResume: HTMLButtonElement | null;
+  btnCmdSettings: HTMLButtonElement | null;
+  btnCmdSaves: HTMLButtonElement | null;
+  btnCmdTech: HTMLButtonElement | null;
+  btnCmdManual: HTMLButtonElement | null;
+  btnCmdSkirmish: HTMLButtonElement | null;
+  btnMenuSurrender: HTMLButtonElement | null;
+  btnMenuSurrenderLabel: HTMLElement | null;
+  btnMenuSurrenderHint: HTMLElement | null;
+  _surrenderCtrl: TwoStepSurrenderController;
+  _commandMenuReturnFocus: HTMLElement | null;
+  _wasOnlineCommandMenu: boolean;
 
   setMasterVol: HTMLInputElement | null;
   valMasterVol: HTMLElement | null;
@@ -686,7 +1072,6 @@ export class DialogsController {
   btnReplayExport: HTMLButtonElement | null;
   btnReplayImport: HTMLButtonElement | null;
   replayFileInput: HTMLInputElement | null;
-  savesReplayDropHint: HTMLElement | null;
   savesReplaySpeedGroup: HTMLElement | null;
   savesReplayStatus: HTMLElement | null;
   replayArchiveList: HTMLElement | null;
@@ -753,6 +1138,7 @@ export class DialogsController {
     onToggleChatTranslation,
     onModalClose,
     onEndgameClose,
+    onCommandMenuAction,
   }: DialogsControllerOptions = {}) {
     const deployHandler = onStartSkirmish || onDeploy || (() => {});
     this.onDeploy = deployHandler;
@@ -761,7 +1147,7 @@ export class DialogsController {
     this.onReplay = onReplay || (() => {});
     this.onUiClick = onUiClick || (() => {});
     this.onSurrender = onSurrender || (() => {});
-    this._surrenderResetTimer = null;
+    this.onCommandMenuAction = onCommandMenuAction || (() => {});
     this.onFactionPreview = onFactionPreview || (() => {});
     this.onSettingsChange = onSettingsChange || (() => {});
     this.onTestSfx = onTestSfx || (() => {});
@@ -810,7 +1196,6 @@ export class DialogsController {
     this.btnLobbySettings = document.getElementById('btn-lobby-settings') as HTMLButtonElement | null;
     this.btnLobbySaves = document.getElementById('btn-lobby-saves') as HTMLButtonElement | null;
     this.btnLobbyHelp = document.getElementById('btn-lobby-help') as HTMLButtonElement | null;
-    this.btnLobbySurrender = document.getElementById('btn-lobby-surrender') as HTMLButtonElement | null;
 
     this.lobbyModeToggle = document.getElementById('lobby-mode-toggle');
     this.lobbyTheaterPanel = document.querySelector<HTMLElement>('.lobby-theater-panel');
@@ -896,6 +1281,14 @@ export class DialogsController {
 
     // Other Modals
     this.helpDialog = document.getElementById('help-dialog') as HTMLDialogElement | null;
+    this.helpHotkeyFilter = document.getElementById('help-hotkey-filter') as HTMLInputElement | null;
+    this.helpHotkeyCount = document.getElementById('help-hotkey-count');
+    this.helpHotkeyCats = document.getElementById('help-hotkey-cats');
+    this.helpHotkeyRows = document.getElementById('help-hotkey-rows');
+    this.helpHotkeyEmpty = document.getElementById('help-hotkey-empty');
+    this._helpCategory = 'ALL';
+    this._helpQuery = '';
+    this._helpFaction = 'ironbloom';
     this.techDialog = document.getElementById('tech-dialog') as HTMLDialogElement | null;
     this.techTreeViewport = document.getElementById('tech-tree-viewport');
     this.techTreeContainer = document.getElementById('tech-tree-container');
@@ -907,6 +1300,32 @@ export class DialogsController {
     this._techTooltipCleanups = [];
     this._factionIcons = null;
     this.settingsDialog = document.getElementById('settings-dialog') as HTMLDialogElement | null;
+    this.commandMenuDialog = document.getElementById('command-menu-dialog') as HTMLDialogElement | null;
+    this.commandMenuKicker = document.getElementById('command-menu-kicker');
+    this.commandMenuFooter = document.getElementById('command-menu-footer');
+    this.btnCmdResume = document.getElementById('btn-cmd-resume') as HTMLButtonElement | null;
+    this.btnCmdSettings = document.getElementById('btn-cmd-settings') as HTMLButtonElement | null;
+    this.btnCmdSaves = document.getElementById('btn-cmd-saves') as HTMLButtonElement | null;
+    this.btnCmdTech = document.getElementById('btn-cmd-tech') as HTMLButtonElement | null;
+    this.btnCmdManual = document.getElementById('btn-cmd-manual') as HTMLButtonElement | null;
+    this.btnCmdSkirmish = document.getElementById('btn-cmd-skirmish') as HTMLButtonElement | null;
+    this.btnMenuSurrender = document.getElementById('btn-surrender') as HTMLButtonElement | null;
+    this.btnMenuSurrenderLabel = document.getElementById('btn-surrender-label');
+    this.btnMenuSurrenderHint = document.getElementById('btn-surrender-hint');
+    this._commandMenuReturnFocus = null;
+    this._wasOnlineCommandMenu = false;
+    this._surrenderCtrl = createTwoStepSurrenderController({
+      durationMs: 3000,
+      onConfirm: () => {
+        if (this.commandMenuDialog?.open) {
+          this.commandMenuDialog.close('surrender');
+        }
+        this.onSurrender();
+      },
+      onStateChange: (state) => {
+        this._syncCommandSurrenderUi(state);
+      },
+    });
 
     this.setMasterVol = document.getElementById('set-master-vol') as HTMLInputElement | null;
     this.valMasterVol = document.getElementById('val-master-vol');
@@ -982,7 +1401,6 @@ export class DialogsController {
     this.btnReplayExport = document.getElementById('btn-replay-export') as HTMLButtonElement | null;
     this.btnReplayImport = document.getElementById('btn-replay-import') as HTMLButtonElement | null;
     this.replayFileInput = document.getElementById('replay-file-input') as HTMLInputElement | null;
-    this.savesReplayDropHint = document.getElementById('saves-replay-drop-hint');
     this.savesReplaySpeedGroup = document.getElementById('saves-replay-speed-group');
     this.savesReplayStatus = document.getElementById('saves-replay-status');
     this.replayArchiveList = document.getElementById('replay-archive-list');
@@ -1060,6 +1478,8 @@ export class DialogsController {
     this._bindEvents();
     this._bindLobbyEvents();
     this._bindTechGraphControls();
+    this._bindHelpControls();
+    this._bindCommandMenuControls();
     this._installClosedByFallback();
     this._renderLobbyAll();
   }
@@ -1202,6 +1622,18 @@ export class DialogsController {
     bindQualityGroup(this.setQualityGroup);
     bindQualityGroup(this.menuQualityGroup);
 
+    const simSpeedGroup = typeof document !== 'undefined' ? document.getElementById('set-sim-speed-group') : null;
+    if (simSpeedGroup) {
+      for (const btn of simSpeedGroup.querySelectorAll<HTMLButtonElement>('.seg-speed-btn')) {
+        btn.addEventListener('click', () => {
+          const targetSpd = Number(btn.dataset.simSpeed || 1);
+          this.onUiClick();
+          if (typeof this.onSettingsChange === 'function') {
+            this.onSettingsChange({ simSpeed: targetSpd });
+          }
+        });
+      }
+    }
     this.setSimSpeed?.addEventListener('click', () => {
       this.onCycleSpeed();
     });
@@ -1234,12 +1666,13 @@ export class DialogsController {
 
     const savesDialog = this.savesDialog;
     if (savesDialog) {
+      const dropZoneEl = document.getElementById('saves-drop-zone');
+      const setDropHintState = (active: boolean): void => {
+        dropZoneEl?.classList.toggle('is-drag-over', active);
+      };
       savesDialog.addEventListener('close', () => {
         savesDialog.returnValue = '';
-        if (this.savesReplayDropHint) {
-          this.savesReplayDropHint.textContent = 'Drag & drop a .malfreplay file onto this window to import & play.';
-          this.savesReplayDropHint.style.color = '#8fa3bc';
-        }
+        setDropHintState(false);
         this.onUiClick();
         if (!this.isAnyModalOpen()) {
           this.onPauseChange(this._wasPausedBeforeModal);
@@ -1250,19 +1683,13 @@ export class DialogsController {
       let dragDepth = 0;
       const resetDropVisual = (): void => {
         dragDepth = 0;
-        if (this.savesReplayDropHint) {
-          this.savesReplayDropHint.textContent = 'Drag & drop a .malfreplay file onto this window to import & play.';
-          this.savesReplayDropHint.style.color = '#8fa3bc';
-        }
+        setDropHintState(false);
       };
       savesDialog.addEventListener('dragenter', (e: DragEvent) => {
         if (!e.dataTransfer?.types?.includes('Files')) return;
         e.preventDefault();
         dragDepth++;
-        if (this.savesReplayDropHint) {
-          this.savesReplayDropHint.textContent = 'Release .malfreplay file to import & start playback!';
-          this.savesReplayDropHint.style.color = '#2cf6ff';
-        }
+        setDropHintState(true);
       });
       savesDialog.addEventListener('dragover', (e: DragEvent) => {
         if (!e.dataTransfer?.types?.includes('Files')) return;
@@ -1495,28 +1922,6 @@ export class DialogsController {
     this.btnLobbyHelp?.addEventListener('click', () => {
       this.onUiClick();
       this.openHelp({ currentlyPaused: true });
-    });
-
-    this.btnLobbySurrender?.addEventListener('click', () => {
-      if (!this.btnLobbySurrender) return;
-      this.onUiClick();
-      if (this.btnLobbySurrender.classList.contains('confirming')) {
-        if (this._surrenderResetTimer !== null) clearTimeout(this._surrenderResetTimer);
-        this.btnLobbySurrender.classList.remove('confirming');
-        this.btnLobbySurrender.textContent = 'SURRENDER';
-        if (this.skirmishDialog?.open) this.skirmishDialog.close('cancel');
-        this.onSurrender();
-      } else {
-        this.btnLobbySurrender.classList.add('confirming');
-        this.btnLobbySurrender.textContent = 'CONFIRM SURRENDER?';
-        if (this._surrenderResetTimer !== null) clearTimeout(this._surrenderResetTimer);
-        this._surrenderResetTimer = setTimeout(() => {
-          if (this.btnLobbySurrender) {
-            this.btnLobbySurrender.classList.remove('confirming');
-            this.btnLobbySurrender.textContent = 'SURRENDER';
-          }
-        }, 3500);
-      }
     });
 
     this.btnResumeAutosave?.addEventListener('click', () => {
@@ -3192,10 +3597,15 @@ export class DialogsController {
 
   _syncSlider(el: HTMLInputElement | null, outEl: HTMLElement | null, suffix = '%'): void {
     if (!el) return;
-    el.style.setProperty('--attr-min', el.min || '0');
-    el.style.setProperty('--attr-max', el.max || '100');
-    el.style.setProperty('--control-value', el.value);
-    if (outEl) outEl.textContent = `${Math.round(Number(el.value))}${suffix}`;
+    const min = Number(el.min || 0);
+    const max = Number(el.max || 100);
+    const val = Number(el.value);
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    el.style.setProperty('--attr-min', String(min));
+    el.style.setProperty('--attr-max', String(max));
+    el.style.setProperty('--control-value', String(val));
+    el.style.setProperty('--v', `${pct.toFixed(1)}%`);
+    if (outEl) outEl.textContent = `${Math.round(val)}${suffix}`;
   }
 
   _installSwitchFallback(): void {
@@ -3272,6 +3682,16 @@ export class DialogsController {
 
     if (this.setSimSpeed && settings.simSpeed != null) {
       this.setSimSpeed.textContent = `${settings.simSpeed}×`;
+    }
+    if (typeof document !== 'undefined' && settings.simSpeed != null) {
+      const simSpeedGroup = document.getElementById('set-sim-speed-group');
+      if (simSpeedGroup) {
+        for (const btn of simSpeedGroup.querySelectorAll<HTMLButtonElement>('.seg-speed-btn')) {
+          const active = Number(btn.dataset.simSpeed || 1) === Number(settings.simSpeed);
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-pressed', String(active));
+        }
+      }
     }
   }
 
@@ -3388,7 +3808,8 @@ export class DialogsController {
       (this.techDialog && this.techDialog.open) ||
       (this.settingsDialog && this.settingsDialog.open) ||
       (this.savesDialog && this.savesDialog.open) ||
-      (this.endgameDialog && this.endgameDialog.open)
+      (this.endgameDialog && this.endgameDialog.open) ||
+      (this.commandMenuDialog && this.commandMenuDialog.open)
     );
   }
 
@@ -3437,17 +3858,7 @@ export class DialogsController {
       this.btnFullscreenRts.textContent = fullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN RTS MODE';
     }
     if (!this.nativeRtsStatus) return;
-    if (!enabled) {
-      this.nativeRtsStatus.textContent = 'OFF';
-    } else if (fullscreen && (keyboardLocked || pointerLocked)) {
-      this.nativeRtsStatus.textContent = pointerLocked
-        ? 'ACTIVE — KEY + CONFINED CURSOR LOCKED'
-        : 'ACTIVE — FULLSCREEN KEY LOCK ENGAGED';
-    } else if (fullscreen) {
-      this.nativeRtsStatus.textContent = 'FULLSCREEN — CLICK MAP TO ENGAGE LOCKS';
-    } else {
-      this.nativeRtsStatus.textContent = 'ENABLED — PRESS FULLSCREEN TO LOCK ESC / TAB / CMD+W';
-    }
+    this.nativeRtsStatus.textContent = getNativeRtsStatusText({ enabled, fullscreen, keyboardLocked, pointerLocked });
   }
 
   isOpen(): boolean {
@@ -3621,15 +4032,191 @@ export class DialogsController {
     if (this.btnResumeSkirmish) {
       this.btnResumeSkirmish.hidden = !(isPauseMenu && this.hasActiveMatch);
     }
-    if (this.btnLobbySurrender) {
-      this.btnLobbySurrender.hidden = !(isPauseMenu && this.hasActiveMatch);
-      this.btnLobbySurrender.classList.remove('confirming');
-      this.btnLobbySurrender.textContent = 'SURRENDER';
-    }
     this._renderLobbyAll();
     this.skirmishDialog.showModal();
     this.onPauseChange(true);
     this._syncOpenLobbiesPolling();
+  }
+
+  _syncCommandSurrenderUi(state: TwoStepSurrenderState): void {
+    const btn = this.btnMenuSurrender;
+    if (btn) {
+      btn.classList.toggle('arm', state.armed);
+      btn.classList.toggle('confirming', state.armed);
+      btn.setAttribute('aria-pressed', String(state.armed));
+    }
+    if (this.btnMenuSurrenderLabel) {
+      this.btnMenuSurrenderLabel.textContent = state.confirmed
+        ? 'COMMAND SURRENDERED'
+        : state.armed
+          ? 'CONFIRM SURRENDER'
+          : 'SURRENDER MATCH';
+    }
+    if (this.btnMenuSurrenderHint) {
+      if (state.confirmed) {
+        this.btnMenuSurrenderHint.textContent = 'DEBRIEF INCOMING';
+      } else if (state.armed) {
+        const secs = Math.max(1, Math.ceil(state.remainingMs / 1000));
+        this.btnMenuSurrenderHint.textContent = `${secs}S`;
+      } else {
+        this.btnMenuSurrenderHint.textContent = '';
+      }
+    }
+  }
+
+  _bindCommandMenuControls(): void {
+    const dialog = this.commandMenuDialog;
+    if (!dialog) return;
+
+    dialog.addEventListener('close', () => {
+      const rv = dialog.returnValue;
+      dialog.returnValue = '';
+      this._surrenderCtrl.cancel();
+      this.onUiClick();
+      if (rv !== 'nav' && !this.isAnyModalOpen()) {
+        if (!this._wasOnlineCommandMenu) {
+          this.onPauseChange(this._wasPausedBeforeModal);
+        }
+        this.onModalClose();
+        const ret = this._commandMenuReturnFocus;
+        this._commandMenuReturnFocus = null;
+        if (rv !== 'surrender' && ret && ret.isConnected && typeof ret.focus === 'function') {
+          ret.focus();
+        }
+      } else if (rv !== 'nav') {
+        this._commandMenuReturnFocus = null;
+      }
+    });
+
+    // A surface opened from the menu hands focus back to MENU (the menu's opener) when it closes (#143).
+    document.addEventListener(
+      'close',
+      (e: Event) => {
+        if (e.target === dialog || !this._commandMenuReturnFocus) return;
+        if (this.isAnyModalOpen()) return;
+        const ret = this._commandMenuReturnFocus;
+        this._commandMenuReturnFocus = null;
+        if (ret.isConnected && typeof ret.focus === 'function') ret.focus();
+      },
+      true
+    );
+
+    this.btnCmdResume?.addEventListener('click', () => {
+      dialog.close('resume');
+    });
+
+    const navTo = (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish'): void => {
+      // The dialog's close handler plays the click.
+      dialog.close('nav');
+      this.onCommandMenuAction(action);
+    };
+
+    this.btnCmdSettings?.addEventListener('click', () => navTo('settings'));
+    this.btnCmdSaves?.addEventListener('click', () => navTo('saves'));
+    this.btnCmdTech?.addEventListener('click', () => navTo('tech'));
+    this.btnCmdManual?.addEventListener('click', () => navTo('manual'));
+    this.btnCmdSkirmish?.addEventListener('click', () => navTo('skirmish'));
+
+    this.btnMenuSurrender?.addEventListener('click', () => {
+      this.onUiClick();
+      this._surrenderCtrl.trigger();
+    });
+  }
+
+  openCommandMenu({
+    currentlyPaused = false,
+    isOnline = false,
+    matchTimeSec = 0,
+    subtitle = '',
+    canSurrender = true,
+  }: {
+    currentlyPaused?: boolean;
+    isOnline?: boolean;
+    matchTimeSec?: number;
+    subtitle?: string;
+    /** False during replay playback: there is no team to surrender. */
+    canSurrender?: boolean;
+  } = {}): void {
+    if (!this.commandMenuDialog || this.commandMenuDialog.open) return;
+    const opener = document.activeElement;
+    this._commandMenuReturnFocus =
+      opener instanceof HTMLElement && opener !== document.body ? opener : document.getElementById('btn-menu');
+    this._wasOnlineCommandMenu = Boolean(isOnline);
+    if (!isOnline) {
+      this._wasPausedBeforeModal = currentlyPaused;
+    }
+    this._surrenderCtrl.cancel();
+    this._syncCommandSurrenderUi(this._surrenderCtrl.getState());
+    if (this.commandMenuKicker) {
+      const clock = formatClock(matchTimeSec);
+      this.commandMenuKicker.textContent = isOnline ? `ONLINE MATCH LIVE · ${clock}` : `SIMULATION PAUSED · ${clock}`;
+    }
+    if (this.commandMenuFooter) {
+      this.commandMenuFooter.textContent = subtitle || 'SECTOR SKIRMISH';
+    }
+    if (this.btnMenuSurrender) {
+      this.btnMenuSurrender.hidden = !isCommandMenuSurrenderShown(this.hasActiveMatch, canSurrender);
+    }
+    this.commandMenuDialog.showModal();
+    if (!isOnline) {
+      this.onPauseChange(true);
+    }
+  }
+
+  _bindHelpControls(): void {
+    if (this.helpHotkeyFilter) {
+      this.helpHotkeyFilter.addEventListener('input', () => {
+        this._helpQuery = this.helpHotkeyFilter?.value || '';
+        this._renderHelpHotkeys();
+      });
+    }
+    if (this.helpHotkeyCats) {
+      this.helpHotkeyCats.addEventListener('click', (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-cat]');
+        if (!btn) return;
+        this._helpCategory = btn.dataset.cat || 'ALL';
+        for (const el of this.helpHotkeyCats?.querySelectorAll<HTMLButtonElement>('[data-cat]') || []) {
+          const active = el === btn;
+          el.classList.toggle('on', active);
+          el.classList.toggle('active', active);
+          el.setAttribute('aria-pressed', String(active));
+        }
+        this._renderHelpHotkeys();
+        this.onUiClick();
+      });
+    }
+    this._renderHelpHotkeys();
+  }
+
+  _renderHelpHotkeys(): void {
+    const all = getManualHotkeys(this._helpFaction);
+    const filtered = filterManualHotkeys(all, this._helpQuery, this._helpCategory);
+    if (this.helpHotkeyCount) {
+      this.helpHotkeyCount.textContent = `${filtered.length} / ${all.length} BINDINGS`;
+    }
+    if (this.helpHotkeyRows) {
+      this.helpHotkeyRows.replaceChildren();
+      for (const entry of filtered) {
+        const row = document.createElement('div');
+        row.className = 'row hk';
+        const keysWrap = document.createElement('span');
+        keysWrap.className = 'hk-keys';
+        for (const keyText of entry.keys) {
+          const kSpan = document.createElement('span');
+          kSpan.className = 'k';
+          kSpan.textContent = keyText;
+          keysWrap.appendChild(kSpan);
+        }
+        const descEl = document.createElement('span');
+        descEl.className = 'hk-desc';
+        descEl.textContent = entry.desc;
+        row.append(keysWrap, descEl);
+        this.helpHotkeyRows.appendChild(row);
+      }
+    }
+    if (this.helpHotkeyEmpty) {
+      this.helpHotkeyEmpty.hidden = filtered.length > 0;
+    }
   }
 
   openHelp({
@@ -3647,20 +4234,47 @@ export class DialogsController {
       'ironbloom';
     const fac = rawFac === 'random' ? 'ironbloom' : rawFac;
     this._syncHelpManualFactionCopy(fac);
+    this._helpCategory = 'ALL';
+    this._helpQuery = '';
+    if (this.helpHotkeyFilter) {
+      this.helpHotkeyFilter.value = '';
+    }
+    if (this.helpHotkeyCats) {
+      for (const el of this.helpHotkeyCats.querySelectorAll<HTMLButtonElement>('[data-cat]')) {
+        const active = (el.dataset.cat || 'ALL') === 'ALL';
+        el.classList.toggle('on', active);
+        el.classList.toggle('active', active);
+        el.setAttribute('aria-pressed', String(active));
+      }
+    }
+    this._renderHelpHotkeys();
     this.helpDialog.showModal();
     this.onPauseChange(true);
   }
 
   private _syncHelpManualFactionCopy(fac: string): void {
+    this._helpFaction = fac;
     if (!this.helpDialog) return;
-    const notesLists = this.helpDialog.querySelectorAll<HTMLUListElement>('.manual-notes');
-    const makeLi = (lead: string, rest: string, leadClass = ''): HTMLLIElement => {
-      const li = document.createElement('li');
-      const strong = document.createElement('strong');
-      if (leadClass) strong.className = leadClass;
-      strong.textContent = lead;
-      li.append(strong, document.createTextNode(` ${rest}`));
-      return li;
+    type NotePart = string | { k: string };
+    const fill = (el: Element, parts: readonly NotePart[]): void => {
+      el.replaceChildren(
+        ...parts.map((p) => {
+          if (typeof p === 'string') return document.createTextNode(p);
+          const k = document.createElement('span');
+          k.className = 'k';
+          k.textContent = p.k;
+          return k;
+        })
+      );
+    };
+    const setNote = (key: string, title: readonly NotePart[], body: readonly NotePart[]): void => {
+      const host = this.helpDialog?.querySelector(`[data-manual-note="${key}"]`);
+      if (!host) return;
+      const b = document.createElement('b');
+      fill(b, title);
+      const span = document.createElement('span');
+      fill(span, body);
+      host.replaceChildren(b, span);
     };
     const yard = getDefName(BUILDINGS.yard, fac);
     const yardShort = getDefShort(BUILDINGS.yard, fac);
@@ -3681,56 +4295,47 @@ export class DialogsController {
     const satOptics = getDefName(RESEARCH.upg_sat_optics, fac);
     const aiTelemetry = getDefName(RESEARCH.upg_ai_telemetry, fac);
 
-    const powerKeysEl = this.helpDialog.querySelector<HTMLElement>('#manual-keys-powers');
-    if (powerKeysEl) {
-      const pShort = (id: 'emp_shockwave' | 'recon_sweep' | 'catalyst_strike') => getDefShort(POWERS[id], fac);
-      powerKeysEl.textContent = `Attack-Move / Stop / Pack or Deploy ${mcvShort} / ${pShort('emp_shockwave')} / ${pShort('recon_sweep')} / ${pShort('catalyst_strike')}`;
+    const refineryCopy = this.helpDialog.querySelector('[data-manual-note="refinery"]');
+    if (refineryCopy) {
+      refineryCopy.textContent = `Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via ${refinery} structures.`;
     }
-    const jumpKeysEl = this.helpDialog.querySelector<HTMLElement>('#manual-keys-jump');
-    if (jumpKeysEl) {
-      jumpKeysEl.textContent = `${getDefName(UNITS.harvester, fac)} / Tech Tree / ${yardShort} / Cancel (Hold Esc to exit fullscreen)`;
-    }
-
-    if (notesLists[0]) {
-      notesLists[0].replaceChildren(
-        makeLi(
-          'Viridian Reefs ($7/unit):',
-          `Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via ${refinery} structures.`,
-          'viridian'
-        ),
-        makeLi(
-          'Voltaic Slag-Vents ($13/unit):',
-          'Conductive fumaroles with heavy radiation that chain-detonate under explosive fire.',
-          'voltaic'
-        ),
-        makeLi(
-          `Salvage Alloy & ${alloySilo}:`,
-          `Advanced units require Alloy capped by storage; build more ${alloySilo} structures to expand capacity.`
-        ),
-        makeLi(
-          `${mcvShort} Relocation & Scaling:`,
-          `Pack your ${yard} [U] or build another ${mcvShort} at a ${factory} to expand. Multiple ${factory}, ${droidbay}, or ${helipad} structures speed training linearly.`
-        ),
-        makeLi(
-          'Starlink Orbital Pass:',
-          `Launch your 5-satellite Starlink array from the ${launchpad} to sweep the sector and clear Fog of War along its ground track.`
-        )
-      );
-    }
-    if (notesLists[1]) {
-      notesLists[1].replaceChildren(
-        makeLi(
-          `${hive} / ${swarmer}:`,
-          `Launches rocket-armed micro-drone sorties; countered cleanly by ${empTower} & ${empWalker} interception.`
-        ),
-        makeLi(`${empWalker} & ${empPower} [X]:`, 'Vaporizes airborne micro-drones and EMP-stuns enemy forces.'),
-        makeLi(`${railgun}:`, 'High-velocity kinetic bolt pierces heavy armor across long sightlines.'),
-        makeLi(
-          `${satOptics} & ${aiTelemetry}:`,
-          `${tech} (${yardShort} Tier 3) research expanding weapon range, sight & targeting brackets.`
-        )
-      );
-    }
+    setNote(
+      'alloy',
+      [`Salvage Alloy & ${alloySilo}`],
+      [`Advanced units require Alloy capped by storage; build more ${alloySilo} structures to expand capacity.`]
+    );
+    setNote(
+      'mcv',
+      [`${mcvShort} Relocation & Scaling`],
+      [
+        `Pack your ${yard} `,
+        { k: 'U' },
+        ` or build another ${mcvShort} at a ${factory} to expand. Multiple ${factory}, ${droidbay}, or ${helipad} structures speed training linearly.`,
+      ]
+    );
+    setNote(
+      'orbital',
+      ['Starlink Orbital Pass'],
+      [
+        `Launch your 5-satellite Starlink array from the ${launchpad} to sweep the sector and clear Fog of War along its ground track.`,
+      ]
+    );
+    setNote(
+      'hive',
+      [`${hive} / ${swarmer}`],
+      [`Launches rocket-armed micro-drone sorties; countered cleanly by ${empTower} & ${empWalker} interception.`]
+    );
+    setNote(
+      'emp',
+      [`${empWalker} & ${empPower} `, { k: 'X' }],
+      ['Vaporizes airborne micro-drones and EMP-stuns enemy forces.']
+    );
+    setNote('railgun', [railgun], ['High-velocity kinetic bolt pierces heavy armor across long sightlines.']);
+    setNote(
+      'research',
+      [`${satOptics} & ${aiTelemetry}`],
+      [`${tech} (${yardShort} Tier 3) research expanding weapon range, sight & targeting brackets.`]
+    );
   }
 
   _bindTechGraphControls(): void {
@@ -3743,6 +4348,7 @@ export class DialogsController {
         for (const b of techFilterBar.querySelectorAll('.tech-filter-btn')) {
           const active = b === btn;
           b.classList.toggle('active', active);
+          b.classList.toggle('on', active);
           b.setAttribute('aria-pressed', String(active));
         }
         this._applyTechFilter();
@@ -3786,6 +4392,7 @@ export class DialogsController {
     const f = this._techFilter || 'all';
     for (const node of this.techTreeContainer.querySelectorAll<HTMLElement>('.tech-graph-node')) {
       const match = f === 'all' || node.dataset.kind === f;
+      node.classList.toggle('is-dimmed', !match);
       node.classList.toggle('is-filtered-out', !match);
     }
   }
@@ -3867,17 +4474,17 @@ export class DialogsController {
       return { ...r, unlocks };
     });
 
-    const colW = 204;
-    const colGap = 44;
-    const nodeW = 204;
-    const nodeH = 74;
-    const rowStep = 84;
-    const padX = 18;
-    const headerH = 44;
+    const colW = 200;
+    const colGap = 48;
+    const nodeW = 200;
+    const nodeH = 64;
+    const rowStep = 72;
+    const padX = 16;
+    const headerH = 48;
     const maxRow = 11.0;
 
     const totalW = padX * 2 + eras.length * colW + (eras.length - 1) * colGap;
-    const totalH = headerH + (maxRow + 1) * rowStep + 22;
+    const totalH = headerH + (maxRow + 1) * rowStep + 18;
 
     container.style.width = `${totalW}px`;
     container.style.height = `${totalH}px`;
@@ -3886,10 +4493,10 @@ export class DialogsController {
     for (const era of eras) {
       const x = padX + era.col * (colW + colGap);
       const lane = document.createElement('div');
-      lane.className = 'tech-era-lane';
-      lane.style.left = `${x - 6}px`;
-      lane.style.width = `${colW + 12}px`;
-      lane.style.height = `${totalH - 12}px`;
+      lane.className = era.col % 2 === 1 ? 'tech-era-lane is-odd' : 'tech-era-lane';
+      lane.style.left = `${x - 16}px`;
+      lane.style.width = `${colW + 32}px`;
+      lane.style.height = `${totalH}px`;
 
       const head = document.createElement('div');
       head.className = 'tech-era-header';
@@ -3922,36 +4529,14 @@ export class DialogsController {
       const prereq: string[] = def.prereq || [];
       const prereqsMet = prereq.every((p: string) => ownedBuildings.has(p) || isResearchDone(p));
 
-      let status = 'locked';
-      let statusLabel = 'LOCKED';
-      if (spec.kind === 'building') {
-        if (ownedBuildings.has(spec.id)) {
-          status = 'owned';
-          statusLabel = 'ONLINE';
-        } else if (queuedBuildings.has(spec.id)) {
-          status = 'active-q';
-          statusLabel = team.readyBuilding === spec.id ? 'READY' : 'BUILDING';
-        } else if (prereqsMet) {
-          status = 'available';
-          statusLabel = 'BUILD';
-        }
-      } else if (spec.kind === 'research') {
-        if (isResearchDone(spec.id)) {
-          status = 'owned';
-          statusLabel = 'DONE ✓';
-        } else if (queuedResearch.has(spec.id)) {
-          status = 'active-q';
-          statusLabel = 'RESEARCHING';
-        } else if (prereqsMet) {
-          status = 'available';
-          statusLabel = 'RESEARCH';
-        }
-      } else {
-        if (prereqsMet) {
-          status = 'owned';
-          statusLabel = 'READY';
-        }
-      }
+      const { status, label: statusLabel } = getTechNodeStatus({
+        kind: spec.kind,
+        prereqsMet,
+        owned: ownedBuildings.has(spec.id),
+        placing: team.readyBuilding === spec.id,
+        queued: spec.kind === 'research' ? queuedResearch.has(spec.id) : queuedBuildings.has(spec.id),
+        researchDone: spec.kind === 'research' && isResearchDone(spec.id),
+      });
 
       const info: TechGraphNode = {
         ...spec,
@@ -4016,12 +4601,12 @@ export class DialogsController {
 
         const path = document.createElementNS(SVG_NS, 'path');
         path.setAttribute('d', `M ${x0} ${y0} C ${x0 + dx} ${y0}, ${x1 - dx} ${y1}, ${x1} ${y1}`);
-        const parentDone = parent.status === 'owned';
-        const childDone = node.status === 'owned';
+        const parentDone = parent.status === 'owned' || parent.status === 'done';
+        const childDone = node.status === 'owned' || node.status === 'done';
         const cls =
           childDone && parentDone
             ? 'edge-owned'
-            : parentDone && (node.status === 'available' || node.status === 'active-q')
+            : parentDone && (node.status === 'available' || node.status === 'active-q' || node.status === 'placing')
               ? 'edge-available'
               : 'edge-locked';
         path.setAttribute('class', `tech-edge ${cls}`);
@@ -4069,10 +4654,13 @@ export class DialogsController {
             })
             .join('')
         : '<span class="tech-insp-req met">✓ ORBITAL DROP</span>';
-      const unitBadges =
-        unlocks && unlocks.length
-          ? `<div class="tech-insp-unlocks">UNLOCKS: ${unlocks.map((u) => `<span>${u}</span>`).join('')}</div>`
-          : '';
+      const childIds = childrenMap.get(n.id) || [];
+      const childUnlocks = childIds
+        .map((cid) => nodeMap.get(cid))
+        .filter((cn): cn is TechGraphNode => Boolean(cn))
+        .map((cn) => `<span>${getDefName(cn.def, activeFaction)}</span>`);
+      const allUnlockChips = [...(unlocks || []).map((u) => `<span>${u}</span>`), ...childUnlocks];
+      const unlocksHtml = allUnlockChips.length ? allUnlockChips.join('') : '<span>Nothing further</span>';
 
       const canAct =
         Boolean(sim) &&
@@ -4087,6 +4675,7 @@ export class DialogsController {
       const dShort = getDefShort(def, activeFaction);
       const dName = getDefName(def, activeFaction);
       const dDesc = getDefDesc(def, activeFaction);
+      const kindChip = kind === 'building' ? 'STRUCTURE' : kind === 'research' ? 'RESEARCH' : 'POWER';
       const actLabel =
         kind === 'building'
           ? team.readyBuilding === n.id
@@ -4097,18 +4686,25 @@ export class DialogsController {
             : `ARM ${dShort}`;
 
       this.techInspector.innerHTML = `
-        <div class="tech-insp-left">
-          <div class="tech-insp-head">
-            <span class="tech-insp-title">${dName}</span>
-            <span class="tech-node-badge ${status}">${statusLabel}</span>
-            <span class="tech-insp-cost">${costText}${pwrText}${timeText}</span>
+        <div class="tech-insp-meta">
+          <span class="tech-insp-title">${dName}</span>
+          <div class="tech-insp-chips">
+            <span class="ch tech-node-badge ${status}">${statusLabel}</span>
+            <span class="ch">${kindChip}</span>
           </div>
-          <p class="tech-insp-desc">${dDesc}</p>
-          ${unitBadges}
+          <span class="nm tech-insp-cost">${costText}${pwrText}${timeText}</span>
         </div>
+        <p class="tech-insp-desc">${dDesc}</p>
         <div class="tech-insp-right">
-          <div class="tech-insp-reqs">${prereqBadges}</div>
-          ${canAct ? `<button type="button" id="btn-tech-act" class="comic-btn dialog-btn primary tech-act-btn">${actLabel}</button>` : ''}
+          <div class="tech-insp-block">
+            <span class="lb">REQUIRES</span>
+            <div class="tech-insp-reqs">${prereqBadges}</div>
+          </div>
+          <div class="tech-insp-block">
+            <span class="lb">UNLOCKS</span>
+            <div class="tech-insp-unlocks">${unlocksHtml}</div>
+          </div>
+          ${canAct ? `<button type="button" id="btn-tech-act" class="bt pr dialog-btn primary tech-act-btn">${actLabel}</button>` : ''}
         </div>
       `;
       const actBtn = document.getElementById('btn-tech-act');
@@ -4260,11 +4856,9 @@ export class DialogsController {
               : 'Orbital Drop';
             pop.replaceChildren();
             const head = document.createElement('div');
-            head.className = 'tech-insp-head';
-            head.style.cssText =
-              'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;';
+            head.className = 'tech-tooltip-head';
             const titleEl = document.createElement('strong');
-            titleEl.style.color = '#fff';
+            titleEl.className = 'tech-tooltip-title';
             titleEl.textContent = nodeName;
             const stEl = document.createElement('span');
             stEl.className = `tech-node-badge ${n.status}`;
@@ -4272,11 +4866,11 @@ export class DialogsController {
             head.append(titleEl, stEl);
 
             const metaEl = document.createElement('div');
-            metaEl.style.cssText = 'font-size:10px;color:#2cf6ff;margin-bottom:4px;';
+            metaEl.className = 'tech-tooltip-meta';
             metaEl.textContent = `${costStr}${pwrStr} · Req: ${reqNames}`;
 
             const descNode = document.createElement('div');
-            descNode.style.cssText = 'font-size:11px;color:#cfe2f7;line-height:1.35;';
+            descNode.className = 'tech-tooltip-desc';
             descNode.textContent = nodeDesc;
 
             pop.append(head, metaEl, descNode);
@@ -4290,6 +4884,25 @@ export class DialogsController {
       nodeEls.set(n.id, btn);
     }
 
+    const allFilterBtn = document.querySelector<HTMLButtonElement>('#tech-filter-bar [data-filter="all"]');
+    if (allFilterBtn) {
+      allFilterBtn.textContent = `ALL (${nodeMap.size})`;
+    }
+    const footerCountsEl = document.getElementById('tech-footer-counts');
+    if (footerCountsEl) {
+      let ownedCount = 0;
+      let activeCount = 0;
+      let availCount = 0;
+      let lockedCount = 0;
+      for (const n of nodeMap.values()) {
+        if (n.status === 'owned' || n.status === 'done') ownedCount++;
+        else if (n.status === 'active-q' || n.status === 'placing') activeCount++;
+        else if (n.status === 'available') availCount++;
+        else lockedCount++;
+      }
+      footerCountsEl.textContent = `${ownedCount} ONLINE · ${activeCount} BUILDING · ${availCount} AVAILABLE · ${lockedCount} LOCKED`;
+    }
+
     this._applyTechFilter();
     const initialFocus = nodeMap.has(this._techSelectedId) ? this._techSelectedId : 'yard';
     this._techSelectedId = initialFocus;
@@ -4299,26 +4912,44 @@ export class DialogsController {
   openEndgame({
     victory,
     reason,
+    mapName,
+    teams,
+    localTeam = 0,
     stats = {},
     canExportReplay = false,
   }: {
     victory: boolean;
     reason?: string;
-    stats?: {
-      duration?: number;
-      creditsHarvested?: number;
-      unitsTrained?: number;
-      enemiesDestroyed?: number;
-      buildingsBuilt?: number;
-      unitsLost?: number;
-    };
+    mapName?: string;
+    localTeam?: number;
+    teams?: DebriefTeam[];
+    stats?: DebriefRawStats;
     canExportReplay?: boolean;
   }): void {
     if (!this.endgameDialog || this.endgameDialog.open) return;
 
+    this.endgameDialog.dataset.outcome = victory ? 'victory' : 'defeat';
+
     if (this.endgameDebrief) {
       this.endgameDebrief.hidden = true;
     }
+    const gradeColEl = document.getElementById('endgame-grade-col');
+    if (gradeColEl) {
+      gradeColEl.dataset.grade = '';
+    }
+    const gradeLetterEl = document.getElementById('endgame-grade-letter');
+    if (gradeLetterEl) {
+      gradeLetterEl.textContent = '—';
+    }
+    const gradeScaleEl = document.getElementById('endgame-grade-scale');
+    if (gradeScaleEl) {
+      for (const el of gradeScaleEl.querySelectorAll('.gs')) {
+        el.classList.remove('on');
+      }
+    }
+    const grWrap = gradeColEl?.querySelector('.gr');
+    grWrap?.setAttribute('aria-label', 'Tactical grade pending');
+
     if (this.btnEndgameExportReplay) {
       this.btnEndgameExportReplay.hidden = !canExportReplay;
     }
@@ -4328,33 +4959,49 @@ export class DialogsController {
     }
     if (this.endgameTitle) {
       this.endgameTitle.textContent = victory ? 'VICTORY' : 'DEFEAT';
-      this.endgameTitle.style.color = victory ? '#a8ff4a' : '#ff463d';
     }
     if (this.endgameSubtitle) {
       this.endgameSubtitle.textContent =
         reason || (victory ? 'HOSTILE FORCES & STRUCTURES NEUTRALIZED' : 'ALL FRIENDLY STRUCTURES DESTROYED');
     }
 
+    const heroTeamsEl = document.getElementById('endgame-hero-teams');
+    if (heroTeamsEl) {
+      heroTeamsEl.replaceChildren();
+      if (mapName || (Array.isArray(teams) && teams.length > 0)) {
+        const mapChip = document.createElement('span');
+        mapChip.className = 'ch';
+        const countLabel = Array.isArray(teams) && teams.length > 0 ? ` · ${teams.length}P SKIRMISH` : '';
+        mapChip.textContent = `${String(mapName || 'SECTOR').toUpperCase()}${countLabel}`;
+        heroTeamsEl.appendChild(mapChip);
+      }
+      for (const row of getDebriefTeamRows(Array.isArray(teams) ? teams : [], localTeam)) {
+        const chip = document.createElement('span');
+        chip.className = `ch endgame-team-chip ${row.tone}`;
+        chip.textContent = row.label;
+        heroTeamsEl.appendChild(chip);
+      }
+    }
+
     if (this.endgameStats) {
       this.endgameStats.replaceChildren();
-      const entries = [
-        ['DURATION', formatClock(stats.duration || 0)],
-        ['CREDITS HARVESTED', `$${Math.round(stats.creditsHarvested || 0).toLocaleString()}`],
-        ['UNITS TRAINED', String(stats.unitsTrained || 0)],
-        ['ENEMIES DESTROYED', String(stats.enemiesDestroyed || 0)],
-        ['STRUCTURES BUILT', String(stats.buildingsBuilt || 0)],
-        ['LOSSES SUSTAINED', String(stats.unitsLost || 0)],
-      ];
-      for (const [label, value] of entries) {
+      const entries = computeDebriefStats(stats);
+      for (const item of entries) {
         const tile = document.createElement('div');
-        tile.className = 'stat-tile';
+        tile.className = 'st stat-tile';
+        if (item.tone !== 'default') {
+          tile.dataset.tone = item.tone;
+        }
         const lEl = document.createElement('span');
-        lEl.className = 'stat-label';
-        lEl.textContent = label;
-        const vEl = document.createElement('span');
+        lEl.className = 'lb stat-label';
+        lEl.textContent = item.label;
+        const vEl = document.createElement('b');
         vEl.className = 'stat-value';
-        vEl.textContent = value;
-        tile.append(lEl, vEl);
+        vEl.textContent = item.value;
+        const sEl = document.createElement('span');
+        sEl.className = 'nm stat-sub';
+        sEl.textContent = item.sub;
+        tile.append(lEl, vEl, sEl);
         this.endgameStats.appendChild(tile);
       }
     }
@@ -4365,8 +5012,29 @@ export class DialogsController {
 
   setEndgameDebrief(debrief: EndgameDebriefData | null | undefined): void {
     if (!this.endgameDebrief || !debrief) return;
+    const rawGrade = String(debrief.tacticalGrade || 'B')
+      .trim()
+      .toUpperCase()
+      .charAt(0);
+    const grade = ['S', 'A', 'B', 'C', 'D'].includes(rawGrade) ? rawGrade : 'B';
+    const srcTag = debrief.source === 'ai' ? 'ON-DEVICE AI' : 'TACTICAL ARCHIVE';
     if (this.endgameDebriefGrade) {
-      this.endgameDebriefGrade.textContent = `GRADE ${debrief.tacticalGrade || 'B'}`;
+      this.endgameDebriefGrade.textContent = `GRADE ${grade} · ${srcTag}`;
+    }
+    const gradeColEl = document.getElementById('endgame-grade-col');
+    if (gradeColEl) {
+      gradeColEl.dataset.grade = grade;
+      gradeColEl.querySelector('.gr')?.setAttribute('aria-label', `Tactical grade ${grade}`);
+    }
+    const gradeLetterEl = document.getElementById('endgame-grade-letter');
+    if (gradeLetterEl) {
+      gradeLetterEl.textContent = grade;
+    }
+    const gradeScaleEl = document.getElementById('endgame-grade-scale');
+    if (gradeScaleEl) {
+      for (const el of gradeScaleEl.querySelectorAll<HTMLElement>('.gs')) {
+        el.classList.toggle('on', el.dataset.grade === grade);
+      }
     }
     if (this.endgameDebriefHeadline) {
       this.endgameDebriefHeadline.textContent = String(debrief.headline || '');
@@ -4376,33 +5044,34 @@ export class DialogsController {
     }
     if (this.endgameDebriefLists) {
       this.endgameDebriefLists.replaceChildren();
-      const buildCol = (heading: string, items: unknown): HTMLDivElement => {
+      const buildCol = (heading: string, isStrength: boolean, items: unknown): HTMLDivElement => {
         const wrap = document.createElement('div');
-        const h = document.createElement('div');
-        h.style.fontWeight = '800';
-        h.style.color = '#e6f2ff';
-        h.style.marginBottom = '3px';
+        const h = document.createElement('span');
+        h.className = isStrength ? 'lb endgame-list-heading-strength' : 'lb endgame-list-heading-improve';
         h.textContent = heading;
         wrap.appendChild(h);
         const ul = document.createElement('ul');
-        ul.style.margin = '0';
-        ul.style.paddingLeft = '16px';
+        ul.className = 'endgame-list-ul';
+        const svgPath = isStrength ? 'M3 8.5l3.2 3.2L13 4.8' : 'M8 13V3.5M4 7.2l4-3.7 4 3.7';
         for (const item of Array.isArray(items) ? items : []) {
           const li = document.createElement('li');
-          li.textContent = String(item);
+          li.className = `endgame-li ${isStrength ? 'is-strength' : 'is-improve'}`;
+          li.innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${svgPath}"/></svg>`;
+          const txt = document.createElement('span');
+          txt.textContent = String(item);
+          li.appendChild(txt);
           ul.appendChild(li);
         }
         wrap.appendChild(ul);
         return wrap;
       };
       this.endgameDebriefLists.append(
-        buildCol('STRENGTHS', debrief.strengths),
-        buildCol('IMPROVEMENTS', debrief.improvements)
+        buildCol('STRENGTHS', true, debrief.strengths),
+        buildCol('IMPROVEMENTS', false, debrief.improvements)
       );
     }
     if (this.endgameDebriefSignoff) {
-      const srcTag = debrief.source === 'ai' ? 'ON-DEVICE AI' : 'TACTICAL ARCHIVE';
-      this.endgameDebriefSignoff.textContent = `${debrief.commanderSignoff || ''} · [${srcTag}]`;
+      this.endgameDebriefSignoff.textContent = String(debrief.commanderSignoff || '');
     }
     this.endgameDebrief.hidden = false;
   }
@@ -4463,24 +5132,46 @@ export class DialogsController {
       this.saveSlotNameInput.disabled = !hasActiveMatch;
     }
 
+    const visibleSlots = (Array.isArray(slots) ? slots : []).filter((s) => s && s.slotId !== 'autosave');
+    const usedSlots = visibleSlots.filter((s) => s.occupied).length;
+    const usedEl = document.getElementById('saves-used-count');
+    if (usedEl) {
+      usedEl.textContent = `${usedSlots} / ${Math.max(visibleSlots.length, 5)} USED`;
+    }
+    const footerSummaryEl = document.getElementById('saves-footer-summary');
+    if (footerSummaryEl) {
+      const backendLabel = backendInfo
+        ? `${String(backendInfo.backend || 'opfs').toUpperCase()} + ${backendInfo.gzipSupported ? 'GZIP' : 'RAW'}`
+        : 'OPFS + GZIP';
+      const replayCount = Array.isArray(replays) ? replays.length : 0;
+      footerSummaryEl.textContent = `${backendLabel} · ${usedSlots} OF ${Math.max(visibleSlots.length, 5)} SLOTS USED · ${replayCount} REPLAYS ARCHIVED`;
+    }
+
     if (this.saveSlotsList) {
       this.saveSlotsList.replaceChildren();
-      const visibleSlots = (Array.isArray(slots) ? slots : []).filter((s) => s && s.slotId !== 'autosave');
-      for (const slot of visibleSlots) {
+      visibleSlots.forEach((slot, idx) => {
         const row = document.createElement('div');
-        row.className = 'setting-switch-row';
-        row.style.gap = '6px';
+        row.className = `sl ${slot.occupied ? '' : 'em'}`.trim();
+
+        const num = document.createElement('span');
+        num.className = 'nm sl-num';
+        num.textContent = `0${idx + 1}`;
+
+        const thumb = document.createElement('span');
+        thumb.className = 'sl-thumb';
+        thumb.setAttribute('aria-hidden', 'true');
+        thumb.innerHTML = slot.occupied
+          ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 2.5h9l2 2v9h-11zM5 2.5v4h6v-4M5 10.5h6"/></svg>'
+          : '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 
         const info = document.createElement('div');
-        info.style.flex = '1 1 auto';
-        info.style.minWidth = '0';
+        info.className = 'sl-meta';
         const title = document.createElement('div');
-        title.className = 'switch-label';
+        title.className = 'sl-title';
         const slotUpper = String(slot.slotId || '').toUpperCase();
         title.textContent = slot.name ? `${slotUpper} · ${slot.name}` : slotUpper;
         const sub = document.createElement('div');
-        sub.style.fontSize = '10px';
-        sub.style.color = slot.occupied ? '#9fd4ff' : '#6f829a';
+        sub.className = 'sl-sub';
         if (slot.occupied && slot.summary) {
           const m = String(slot.summary.mapName || slot.summary.mapId || 'Skirmish');
           const fac = String(slot.summary.factionName || slot.faction || '');
@@ -4496,13 +5187,12 @@ export class DialogsController {
         info.append(title, sub);
 
         const actions = document.createElement('div');
-        actions.style.display = 'inline-flex';
-        actions.style.gap = '4px';
+        actions.className = 'sl-actions';
 
         const saveBtn = document.createElement('button');
         saveBtn.type = 'button';
-        saveBtn.className = 'comic-btn strip-btn';
-        saveBtn.textContent = 'Save';
+        saveBtn.className = 'bt';
+        saveBtn.textContent = 'SAVE';
         saveBtn.disabled = !hasActiveMatch;
         saveBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -4513,8 +5203,8 @@ export class DialogsController {
 
         const loadBtn = document.createElement('button');
         loadBtn.type = 'button';
-        loadBtn.className = 'comic-btn strip-btn';
-        loadBtn.textContent = 'Load';
+        loadBtn.className = `bt ${slot.occupied ? '' : 'lk'}`.trim();
+        loadBtn.textContent = 'LOAD';
         loadBtn.disabled = !slot.occupied;
         loadBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -4523,9 +5213,11 @@ export class DialogsController {
 
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
-        delBtn.className = 'comic-btn strip-btn danger-btn';
-        delBtn.textContent = '✕';
+        delBtn.className = `bt ib sl-del-btn ${slot.occupied ? '' : 'lk'}`.trim();
+        delBtn.innerHTML =
+          '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4"/></svg>';
         delBtn.title = 'Delete Save Slot';
+        delBtn.setAttribute('aria-label', 'Delete save slot');
         delBtn.disabled = !slot.occupied;
         delBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -4533,9 +5225,16 @@ export class DialogsController {
         });
 
         actions.append(saveBtn, loadBtn, delBtn);
-        row.append(info, actions);
-        this.saveSlotsList.appendChild(row);
-      }
+        row.append(num, thumb, info);
+        if (slot.occupied) {
+          const chip = document.createElement('span');
+          chip.className = 'ch ch-ok sl-chip';
+          chip.textContent = 'SAVED';
+          row.append(chip);
+        }
+        row.append(actions);
+        this.saveSlotsList?.appendChild(row);
+      });
     }
 
     if (this.savesReplaySpeedGroup && playbackState) {
@@ -4543,17 +5242,22 @@ export class DialogsController {
       for (const btn of this.savesReplaySpeedGroup.querySelectorAll<HTMLElement>('[data-replay-speed]')) {
         const active = Number(btn.dataset.replaySpeed) === spd;
         btn.classList.toggle('active', active);
+        btn.classList.toggle('on', active);
         btn.setAttribute('aria-pressed', String(active));
       }
     }
 
     const exportReady = canExportReplay !== undefined ? Boolean(canExportReplay) : Boolean(hasActiveMatch);
 
+    const statusRowEl = this.savesReplayStatus?.closest('.saves-status-row');
+    const replayLoaded = Boolean(playbackState && (playbackState.totalTicks ?? 0) > 0);
+    statusRowEl?.classList.toggle('is-active', replayLoaded);
+
     if (this.savesReplayStatus) {
-      if (playbackState && (playbackState.totalTicks ?? 0) > 0) {
+      if (replayLoaded && playbackState) {
         const cur = formatClock(playbackState.elapsedSec || 0);
         const tot = formatClock(playbackState.totalSec || 0);
-        this.savesReplayStatus.textContent = `Loaded: ${cur} / ${tot} (${playbackState.speed || 1}×)`;
+        this.savesReplayStatus.textContent = `REPLAY LOADED · ${cur} / ${tot} (${playbackState.speed || 1}×)`;
       } else if (hasActiveMatch) {
         this.savesReplayStatus.textContent = 'Recording 20 Hz command stream — ready to export.';
       } else if (exportReady) {
@@ -4572,37 +5276,39 @@ export class DialogsController {
       const list = Array.isArray(replays) ? replays : [];
       if (list.length === 0) {
         const empty = document.createElement('div');
-        empty.style.fontSize = '10.5px';
-        empty.style.color = '#7b8fa8';
+        empty.className = 'saves-empty';
         empty.textContent = 'No saved .malfreplay archives yet.';
         this.replayArchiveList.appendChild(empty);
       } else {
         for (const rep of list) {
           const row = document.createElement('div');
-          row.className = 'setting-switch-row';
-          row.style.gap = '6px';
+          row.className = 'sl sl-replay';
+
+          const icon = document.createElement('span');
+          icon.className = 'sl-replay-icon';
+          icon.setAttribute('aria-hidden', 'true');
+          icon.innerHTML =
+            '<svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11v9h-11zM2.5 6.5h11M5.5 3.5v3M10.5 3.5v3M7 8.5l2.5 1.5L7 11.5z"/></svg>';
 
           const info = document.createElement('div');
-          info.style.flex = '1 1 auto';
-          info.style.minWidth = '0';
+          info.className = 'sl-meta';
           const lbl = document.createElement('div');
-          lbl.className = 'switch-label';
+          lbl.className = 'sl-title';
           lbl.textContent = String(rep.mapName || rep.replayId || 'Replay');
           const sub = document.createElement('div');
-          sub.style.fontSize = '10px';
-          sub.style.color = '#9fd4ff';
+          sub.className = 'sl-sub';
           const dur = formatClock((rep.totalTicks || 0) / 20);
           sub.textContent = `${dur} · ${rep.commandCount || 0} cmds`;
           info.append(lbl, sub);
 
           const actions = document.createElement('div');
-          actions.style.display = 'inline-flex';
-          actions.style.gap = '4px';
+          actions.className = 'sl-actions';
 
           const playBtn = document.createElement('button');
           playBtn.type = 'button';
-          playBtn.className = 'comic-btn strip-btn';
-          playBtn.textContent = 'Play';
+          playBtn.className = 'bt';
+          playBtn.innerHTML =
+            '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 3.5l7 4.5-7 4.5z"/></svg><span>PLAY</span>';
           playBtn.addEventListener('click', () => {
             this.onUiClick();
             this.onPlayStoredReplay(rep.replayId);
@@ -4610,15 +5316,17 @@ export class DialogsController {
 
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
-          delBtn.className = 'comic-btn strip-btn danger-btn';
-          delBtn.textContent = '✕';
+          delBtn.className = 'bt ib sl-del-btn';
+          delBtn.innerHTML =
+            '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4"/></svg>';
+          delBtn.setAttribute('aria-label', 'Delete replay archive');
           delBtn.addEventListener('click', () => {
             this.onUiClick();
             this.onDeleteStoredReplay(rep.replayId);
           });
 
           actions.append(playBtn, delBtn);
-          row.append(info, actions);
+          row.append(icon, info, actions);
           this.replayArchiveList.appendChild(row);
         }
       }
@@ -4634,6 +5342,7 @@ export class DialogsController {
       this.settingsDialog,
       this.savesDialog,
       this.endgameDialog,
+      this.commandMenuDialog,
     ]) {
       if (d && d.open) d.close('');
     }

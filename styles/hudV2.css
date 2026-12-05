@@ -6,140 +6,184 @@
  * ============================================================================ */
 
 /* =========================================================
-   1. Economy /min Rates & Live Black-Market Ticker
+   1. Black-Market Exchange Popover & /min Rates (#144)
    ========================================================= */
 .hudv2-market-bar {
-  display: flex;
+  position: fixed;
+  z-index: 33;
+  width: 390px;
+  max-width: min(390px, calc(100vw - 24px));
+  --c: 12px;
+  --ln: rgba(245, 185, 59, 0.72);
+  display: none;
   flex-direction: column;
-  gap: 4px;
-  margin-top: 5px;
-  padding: 4px 6px;
-  background: rgba(5, 8, 13, 0.86);
-  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
-  border-left: 2px solid var(--amber, #f5b93b);
-  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+  gap: 10px;
+  padding: 12px;
+  color: var(--chalk);
+}
+
+.hudv2-market-bar:popover-open,
+.hudv2-market-bar.is-open {
+  display: flex;
 }
 
 .hudv2-market-bar[hidden] {
   display: none;
 }
 
-.hudv2-rates-row {
+@supports (position-area: block-start) {
+  .hudv2-market-bar[popover] {
+    inset: auto;
+    margin: 0;
+    margin-block-start: 6px;
+    position-anchor: --anchor-alloy-market;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+}
+
+.hudv2-mkt-top {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-variant-numeric: tabular-nums;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  align-items: baseline;
+  gap: 10px;
 }
 
-.hudv2-rate-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 5px;
-  background: rgba(14, 21, 32, 0.90);
-  border: 1px solid rgba(124, 178, 218, 0.16);
-  white-space: nowrap;
-}
-
-.hudv2-rate-pill.vtx {
-  color: var(--amber, #f5b93b);
-}
-
-.hudv2-rate-pill.alloy {
-  color: var(--voltaic, #2cf6ff);
-}
-
-.hudv2-rate-pill.is-negative {
-  color: #ff7a6b;
-  border-color: rgba(255, 71, 87, 0.45);
-}
-
-.hudv2-ticker-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
+.hudv2-mkt-badge {
+  border-color: var(--amber);
+  color: var(--amber);
 }
 
 .hudv2-market-price {
   display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  align-items: baseline;
+  gap: 4px;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 8.5px;
-  font-weight: 800;
-  color: var(--chalk, #dce4ee);
-  letter-spacing: 0.03em;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--chalk);
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
-.hudv2-market-price .hudv2-mkt-tag {
-  color: var(--muted-txt, #899bb0);
-}
-
-.hudv2-market-price .hudv2-mkt-val {
-  color: #ffe082;
+.hudv2-mkt-per {
+  margin-left: auto;
 }
 
 .hudv2-market-trend {
-  font-size: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .hudv2-market-trend.up {
-  color: var(--viridian, #6df28a);
+  color: var(--lime);
 }
 
 .hudv2-market-trend.down {
-  color: #ff6b6b;
+  color: var(--vermilion);
 }
 
 .hudv2-market-trend.flat {
-  color: var(--muted-txt, #899bb0);
+  color: var(--muted-txt);
+}
+
+.hudv2-rates-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hudv2-rate-pill {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 7px 10px;
+  background: rgba(132, 190, 228, 0.08);
+  border: 1px solid rgba(132, 190, 228, 0.2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hudv2-rate-tag {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+
+.hudv2-rate-pill.vtx .hudv2-rate-tag {
+  color: var(--voltaic);
+}
+
+.hudv2-rate-pill.alloy .hudv2-rate-tag {
+  color: var(--amber);
+}
+
+.hudv2-rate-delta {
+  font-size: 10px;
+  color: var(--lime);
+}
+
+.hudv2-rate-pill.is-negative .hudv2-rate-delta {
+  color: #ff8a78;
+}
+
+.hudv2-rate-bal {
+  margin-left: auto;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--chalk);
+}
+
+.hudv2-rate-cap {
+  font-size: 10px;
+  color: var(--muted-txt);
 }
 
 .hudv2-market-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .hudv2-mkt-btn {
-  padding: 2px 5px;
-  font-size: 8px;
-  line-height: 1.25;
-  letter-spacing: 0.04em;
+  height: 42px;
+  flex-direction: column;
+  gap: 1px;
 }
 
-.hudv2-mkt-btn.buy {
-  border-color: rgba(44, 246, 255, 0.48);
-  color: #bffbff;
+.hudv2-mkt-sub {
+  font-size: 10px;
+  letter-spacing: 0;
 }
 
-.hudv2-mkt-btn.sell {
-  border-color: rgba(245, 185, 59, 0.48);
-  color: #ffe6a3;
+.hudv2-mkt-btn.buy .hudv2-mkt-sub {
+  color: #ff8a78;
+}
+
+.hudv2-mkt-btn.sell .hudv2-mkt-sub {
+  color: var(--lime);
 }
 
 .hudv2-mkt-btn:disabled {
-  opacity: 0.38;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 /* =========================================================
-   2. Minimap Tactical Lenses Strip (STD | ECO | THR | PWR)
+   2. Minimap Tactical Lenses Strip (STD | ECO | THR | PWR | TRN)
    ========================================================= */
 .hudv2-lens-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 3px;
-  width: 244px;
-  align-self: center;
+  width: 100%;
+  align-self: stretch;
   padding: 3px;
   background: rgba(6, 10, 17, 0.90);
   border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
@@ -194,6 +238,13 @@
   border-color: var(--amber, #f5b93b);
   color: #ffe399;
   box-shadow: 0 0 8px rgba(245, 185, 59, 0.22);
+}
+
+.hudv2-lens-btn.is-active[data-lens="transit"] {
+  background: rgba(212, 123, 255, 0.20);
+  border-color: var(--orchid, #d47bff);
+  color: #e6c4ff;
+  box-shadow: 0 0 8px rgba(212, 123, 255, 0.22);
 }
 
 /* =========================================================
@@ -606,19 +657,12 @@
 }
 
 /* =========================================================
-   4. Clickable Squad Tabs ([1]..[5])
+   4. Clickable Squad Tabs ([1]..[5]) Inside Tactical Dock
    ========================================================= */
 .hudv2-squad-tabs {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 6px;
-  background: linear-gradient(180deg, rgba(20, 29, 43, 0.90) 0%, rgba(10, 15, 24, 0.93) 100%);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
-  border-left: 3px solid var(--voltaic, #2cf6ff);
-  box-shadow: inset 0 1px 0 var(--line-hi, rgba(186, 234, 255, 0.10)), 0 6px 18px rgba(0, 0, 0, 0.48);
-  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
 }
 
 .hudv2-squad-tabs[hidden] {
@@ -626,63 +670,40 @@
 }
 
 .hudv2-squad-label {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--muted-txt, #899bb0);
-  margin-right: 2px;
+  margin-right: 4px;
 }
 
 .hudv2-squad-tab {
-  display: inline-flex;
-  align-items: center;
+  height: 22px;
+  padding: 0 6px;
   gap: 4px;
-  padding: 2px 6px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-variant-numeric: tabular-nums;
-  font-size: 9.5px;
-  font-weight: 800;
+  font-size: 11px;
 }
 
 .hudv2-squad-tab.is-empty {
-  opacity: 0.45;
+  border-style: dashed;
+  color: var(--muted-locked);
 }
 
 .hudv2-squad-tab.is-active {
-  border-color: var(--voltaic, #2cf6ff);
-  background: rgba(44, 246, 255, 0.20);
-  color: #ffffff;
-  box-shadow: 0 0 8px rgba(44, 246, 255, 0.24);
-}
-
-.hudv2-squad-key {
-  color: var(--amber, #f5b93b);
+  border-color: var(--amber);
+  color: var(--amber);
+  background: rgba(245, 185, 59, 0.14);
 }
 
 .hudv2-squad-count {
-  min-width: 14px;
-  padding: 0 3px;
-  text-align: center;
-  font-size: 8.5px;
-  background: var(--void, #05080d);
-  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
-  color: var(--chalk, #dce4ee);
-}
-
-.hudv2-squad-tab.is-active .hudv2-squad-count {
-  color: var(--voltaic, #2cf6ff);
-  border-color: rgba(44, 246, 255, 0.55);
+  font-size: 10.5px;
 }
 
 /* =========================================================
    5. 3P-6P Live Diplomacy & Public Bounty Drawer
    ========================================================= */
+/* Mounted in #app, below the ribbon and left of the command column (outside the ribbon's clip-path). */
 .hudv2-diplomacy-drawer {
-  position: absolute;
-  top: 96px;
-  right: 294px;
-  z-index: 12;
+  position: fixed;
+  top: 68px;
+  right: 312px;
+  z-index: 26;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -691,11 +712,9 @@
   max-width: 340px;
 }
 
-.hud-system-bar > .hudv2-diplomacy-drawer {
-  position: relative;
-  top: auto;
-  right: auto;
-  margin-top: 0;
+/* Toasts start below the closed diplomacy toggle when the drawer is shown. */
+#app:has(> .hudv2-diplomacy-drawer:not([hidden])) .hudv2-toast-stack {
+  top: 104px;
 }
 
 .hudv2-diplomacy-drawer[hidden] {
@@ -710,24 +729,20 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 9px;
-  font-size: 9px;
-  clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%, 0 7px);
+  height: 28px;
+  padding: 0 10px;
+  font-size: 10px;
 }
 
-.hudv2-diplo-toggle[aria-expanded="true"] {
-  border-color: var(--voltaic, #2cf6ff);
-  color: #ffffff;
+.hudv2-diplo-toggle[aria-expanded='true'] {
+  border-color: var(--voltaic);
+  color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.14);
 }
 
 .hudv2-diplo-bounty-pill {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 8px;
-  font-weight: 800;
-  padding: 0 4px;
-  background: rgba(245, 185, 59, 0.18);
-  border: 1px solid var(--amber, #f5b93b);
-  color: #ffe394;
+  border-color: rgba(245, 185, 59, 0.7);
+  color: var(--amber);
 }
 
 .hudv2-diplo-bounty-pill[hidden] {
@@ -735,17 +750,14 @@
 }
 
 .hudv2-diplo-body {
-  width: 326px;
+  position: relative;
+  width: 390px;
+  --c: 12px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
-  background: linear-gradient(180deg, rgba(16, 24, 36, 0.94) 0%, rgba(8, 12, 19, 0.96) 100%);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--line-mid, rgba(124, 178, 218, 0.36));
-  border-right: 3px solid var(--amber, #f5b93b);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
-  clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px);
+  gap: 8px;
+  padding: 12px;
+  color: var(--chalk);
 }
 
 .hudv2-diplo-body[hidden] {
@@ -755,31 +767,67 @@
 .hudv2-diplo-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--voltaic, #2cf6ff);
-  padding-bottom: 3px;
-  border-bottom: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  gap: 8px;
+}
+
+.hudv2-diplo-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--chalk);
+}
+
+.hudv2-diplo-bounty-head {
+  margin-left: auto;
+  border-color: rgba(245, 185, 59, 0.7);
+  color: var(--amber);
+}
+
+.hudv2-diplo-self {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  background: rgba(44, 246, 255, 0.08);
+  border: 1px solid rgba(44, 246, 255, 0.24);
+}
+
+.hudv2-diplo-self-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  background: var(--voltaic);
+}
+
+.hudv2-diplo-self-label {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--chalk);
+}
+
+.hudv2-diplo-self-status {
+  font-size: 10px;
+  color: var(--lime);
 }
 
 .hudv2-diplo-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 220px;
+  gap: 6px;
+  max-height: 240px;
   overflow-y: auto;
 }
 
 .hudv2-diplo-row {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 4px 6px;
+  gap: 6px;
+  padding: 8px;
   background: rgba(7, 11, 18, 0.85);
-  border: 1px solid rgba(124, 178, 218, 0.16);
+  border: 1px solid rgba(132, 190, 228, 0.25);
 }
 
 .hudv2-diplo-row.is-defeated {
@@ -789,26 +837,25 @@
 .hudv2-diplo-row-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hudv2-diplo-cmdr {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
+  flex: 1;
   min-width: 0;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 9.5px;
-  font-weight: 800;
-  color: var(--chalk, #dce4ee);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--chalk);
 }
 
 .hudv2-diplo-swatch {
-  width: 8px;
-  height: 8px;
-  border: 1px solid #05080d;
-  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  background: var(--swatch, var(--voltaic));
 }
 
 .hudv2-diplo-name {
@@ -818,14 +865,9 @@
 }
 
 .hudv2-diplo-bounty-badge {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-variant-numeric: tabular-nums;
-  font-size: 8.5px;
-  font-weight: 800;
-  padding: 0 5px;
-  background: rgba(245, 185, 59, 0.18);
-  border: 1px solid rgba(245, 185, 59, 0.65);
-  color: #ffe394;
+  height: 18px;
+  border-color: rgba(245, 185, 59, 0.7);
+  color: var(--amber);
 }
 
 .hudv2-diplo-bounty-badge[hidden] {
@@ -835,53 +877,43 @@
 .hudv2-diplo-controls {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px;
+  gap: 6px;
 }
 
 .hudv2-stance-pills {
-  display: inline-flex;
-  gap: 2px;
+  display: flex;
 }
 
 .hudv2-stance-btn {
-  padding: 2px 5px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  color: var(--muted-txt, #899bb0);
-  background: #0b111a;
-  border: 1px solid rgba(124, 178, 218, 0.20);
-  cursor: pointer;
+  width: 58px;
+  height: 26px;
+  padding: 0;
+  font-size: 10px;
 }
 
-.hudv2-stance-btn:hover:not(:disabled) {
-  color: #ffffff;
-  border-color: var(--voltaic, #2cf6ff);
+.hudv2-stance-btn.is-active[data-stance='war'] {
+  background: rgba(255, 90, 69, 0.24);
+  border-color: var(--vermilion);
+  color: #ffb3a8;
 }
 
-.hudv2-stance-btn.is-active[data-stance="war"] {
-  background: rgba(232, 76, 61, 0.26);
-  border-color: var(--danger, #ff4757);
-  color: #ffb8bf;
+.hudv2-stance-btn.is-active[data-stance='truce'] {
+  background: rgba(245, 185, 59, 0.2);
+  border-color: var(--amber);
+  color: var(--amber);
 }
 
-.hudv2-stance-btn.is-active[data-stance="truce"] {
-  background: rgba(245, 185, 59, 0.22);
-  border-color: var(--amber, #f5b93b);
-  color: #ffe7a3;
-}
-
-.hudv2-stance-btn.is-active[data-stance="ally"] {
-  background: rgba(109, 242, 138, 0.20);
-  border-color: var(--viridian, #6df28a);
-  color: #c2ffd0;
+.hudv2-stance-btn.is-active[data-stance='ally'] {
+  background: rgba(158, 255, 56, 0.18);
+  border-color: var(--lime);
+  color: #c9ff8f;
 }
 
 .hudv2-bounty-btn {
-  padding: 2px 6px;
-  font-size: 8px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0 8px;
+  font-size: 10px;
   border-color: rgba(245, 185, 59, 0.55);
   color: #ffe394;
 }
@@ -944,35 +976,31 @@
 }
 
 /* =========================================================
-   7. Animated Comic Toast Stack (#hudv2-toast-stack)
+   7. Animated Comic Toast Stack (#hudv2-toast-stack, 7 Tones)
    ========================================================= */
 .hudv2-toast-stack {
-  position: absolute;
-  top: 54px;
-  left: 50%;
-  transform: translateX(-50%);
+  position: fixed;
+  top: 68px;
+  right: 354px;
   z-index: 25;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   gap: 6px;
-  width: 340px;
-  max-width: calc(100vw - 640px);
+  width: 292px;
+  max-width: calc(100vw - 380px);
   pointer-events: none;
 }
 
 .hudv2-toast {
+  position: relative;
   width: 100%;
+  --c: 10px;
+  --ln: var(--voltaic);
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 7px 12px 7px 10px;
-  background: linear-gradient(160deg, rgba(18, 27, 41, 0.94) 0%, rgba(8, 12, 20, 0.96) 100%);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--line-mid, rgba(124, 178, 218, 0.36));
-  border-left: 4px solid var(--voltaic, #2cf6ff);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 11px, 100% 100%, 0 100%);
+  padding: 7px 12px 9px;
   pointer-events: auto;
   cursor: pointer;
   animation: hudv2ToastIn 210ms cubic-bezier(0.18, 0.89, 0.32, 1.15) forwards;
@@ -982,63 +1010,70 @@
   animation: hudv2ToastOut 220ms ease forwards;
 }
 
+.hudv2-toast-drain {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  background: var(--ln);
+  animation: drain 4.2s linear forwards;
+  pointer-events: none;
+}
+
 .hudv2-toast.tone-success {
-  border-left-color: var(--viridian, #6df28a);
-  border-color: rgba(109, 242, 138, 0.50);
+  --ln: #c9ff8f;
 }
 
-.hudv2-toast.tone-warning,
-.hudv2-toast.tone-amber {
-  border-left-color: var(--amber, #f5b93b);
-  border-color: rgba(245, 185, 59, 0.55);
-}
-
-.hudv2-toast.tone-danger,
 .hudv2-toast.tone-alert {
-  border-left-color: var(--danger, #ff4757);
-  border-color: rgba(255, 71, 87, 0.62);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.68), 0 0 16px rgba(255, 71, 87, 0.24);
+  --ln: #ff8a78;
 }
 
-.hudv2-toast.tone-orchid,
+.hudv2-toast.tone-danger {
+  --ln: #ffb3a8;
+}
+
+.hudv2-toast.tone-danger::before {
+  background:
+    linear-gradient(180deg, rgba(255, 90, 69, 0.2), rgba(255, 90, 69, 0.16)),
+    linear-gradient(180deg, rgba(15, 23, 35, 0.94), rgba(6, 10, 16, 0.95));
+}
+
+.hudv2-toast.tone-warning {
+  --ln: var(--amber);
+}
+
+.hudv2-toast.tone-warning::before {
+  background:
+    repeating-linear-gradient(135deg, rgba(245, 185, 59, 0.16) 0 8px, transparent 8px 16px),
+    linear-gradient(180deg, rgba(15, 23, 35, 0.94), rgba(6, 10, 16, 0.95));
+}
+
+.hudv2-toast.tone-amber {
+  --ln: var(--amber);
+}
+
 .hudv2-toast.tone-doctrine {
-  border-left-color: var(--orchid, #c842ff);
-  border-color: rgba(200, 66, 255, 0.55);
+  --ln: var(--voltaic);
+}
+
+.hudv2-toast.tone-orchid {
+  --ln: #e6c4ff;
 }
 
 .hudv2-toast-title {
-  font-family: var(--font-display, system-ui, sans-serif);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #ffffff;
-}
-
-.hudv2-toast.tone-warning .hudv2-toast-title,
-.hudv2-toast.tone-amber .hudv2-toast-title {
-  color: #ffe399;
-}
-
-.hudv2-toast.tone-danger .hudv2-toast-title,
-.hudv2-toast.tone-alert .hudv2-toast-title {
-  color: #ffc2c8;
-}
-
-.hudv2-toast.tone-success .hudv2-toast-title {
-  color: #c2ffd0;
-}
-
-.hudv2-toast.tone-orchid .hudv2-toast-title,
-.hudv2-toast.tone-doctrine .hudv2-toast-title {
-  color: #f3cfff;
+  color: var(--ln);
 }
 
 .hudv2-toast-detail {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 9.5px;
-  font-weight: 600;
-  color: var(--chalk, #dce4ee);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  color: #c9d6e6;
   line-height: 1.3;
 }
 
@@ -1073,5 +1108,16 @@
   }
   .hudv2-diplo-body {
     width: 288px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hudv2-toast,
+  .hudv2-toast-drain,
+  .hudv2-toast::before,
+  .hudv2-edict-btn.is-active,
+  .hudv2-squad-btn {
+    animation: none !important;
+    transition: none !important;
   }
 }

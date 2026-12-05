@@ -59,6 +59,18 @@ type EntityLike = UnitState | BuildingState;
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
 
+/** Unit states a harvester or salvager is in while working its field. */
+const HARVEST_STATES = new Set([
+  'HARVEST',
+  'HARVESTING',
+  'SEEK_CRYSTAL',
+  'SEEK_SCRAP',
+  'RETURN_REFINERY',
+  'RETURN_SMELTER',
+  'UNLOADING',
+  'UNLOAD_SCRAP',
+]);
+
 function formatSignedDelta(delta: number, decimals = 0, suffix = ''): string {
   const factor = decimals > 0 ? 10 ** decimals : 1;
   const rounded = Math.round(delta * factor) / factor;
@@ -321,6 +333,7 @@ export function getEntityInspectorData(
       buffs.push({
         label: `Repair Drones ${curD}/${maxD}${unitEntity.selfRepairActive ? ' · Active' : ''}`,
         kind: unitEntity.selfRepairActive ? 'buff' : 'trait',
+        ...(unitEntity.selfRepairActive ? { tone: 'repair' as const } : {}),
         title: 'Destroyable size-scaled micro-drones that slowly repair this unit out of combat.',
       });
     }
@@ -480,7 +493,7 @@ export function getEntityInspectorData(
     }
     if (lockedDown) {
       incomingMult *= 0.4;
-      buffs.push({ label: 'Compound Lockdown (-60% DMG)', kind: 'buff' });
+      buffs.push({ label: 'Compound Lockdown (-60% DMG)', kind: 'buff', tone: 'cover' });
     }
     if ((stratAdj?.bastionArmorMult ?? 1.0) > 1.0) {
       incomingMult /= stratAdj?.bastionArmorMult ?? 1.0;
@@ -488,7 +501,7 @@ export function getEntityInspectorData(
   } else if (unitEntity) {
     if (sim.isUnitBehindFriendlyWall?.(unitEntity)) {
       incomingMult *= 0.7;
-      buffs.push({ label: 'Wall Cover (-30% DMG · +15% RNG)', kind: 'buff' });
+      buffs.push({ label: 'Wall Cover (-30% DMG · +15% RNG)', kind: 'buff', tone: 'cover' });
     }
     if ((relicBonuses?.armorMult ?? 1.0) > 1.0) incomingMult /= relicBonuses?.armorMult ?? 1.0;
     if ((stratDoc?.armorMult ?? 1.0) > 1.0) incomingMult /= stratDoc?.armorMult ?? 1.0;
@@ -524,7 +537,7 @@ export function getEntityInspectorData(
           state: 'debuff',
           title: 'Manually powered down',
         });
-        buffs.push({ label: 'Powered Off', kind: 'debuff' });
+        buffs.push({ label: 'Powered Off', kind: 'debuff', tone: 'power' });
       } else if (buildingDef.power > 0) {
         const gridMult =
           research.has('upg_power_grid') && (entity.type === 'yard' || entity.type === 'power') ? 1.3 : 1.0;
@@ -702,6 +715,7 @@ export function getEntityInspectorData(
       buffs.push({
         label: 'Wall Bastion (+18% ROF · +12% Armor)',
         kind: 'buff',
+        tone: 'cover',
         title: 'Protected by adjacent fortress wall',
       });
     }
@@ -783,6 +797,7 @@ export function getEntityInspectorData(
       buffs.push({
         label: `${getVetRankName(unitEntity.vetRank || 0, factionId)} (+${rankPct}% HP & DMG${vet.regen ? ` · +${vet.regen}/s` : ''})`,
         kind: 'buff',
+        tone: 'veterancy',
       });
     }
   } else if (buildingEntity && buildingDef?.isWall) {
@@ -833,6 +848,21 @@ export function getEntityInspectorData(
       state: sightDelta > 0 ? 'buff' : sightDelta < 0 ? 'debuff' : 'normal',
       title: `Fog of War vision radius in tiles (base ${baseSight}T)`,
     });
+  }
+
+  // Activity and grid chips, toned by kind (#134)
+  if (unitEntity) {
+    const st = String(unitEntity.state || '').toUpperCase();
+    if (HARVEST_STATES.has(st)) buffs.push({ label: 'Harvesting', kind: 'trait', tone: 'harvest' });
+    else if (st === 'IDLE') buffs.push({ label: 'Idle', kind: 'trait', tone: 'idle' });
+  } else if (
+    buildingEntity &&
+    buildingDef &&
+    (buildingDef.power || 0) < 0 &&
+    ts?.lowPower &&
+    !buildingEntity.poweredOff
+  ) {
+    buffs.push({ label: 'Low Power (-50% Speed)', kind: 'debuff', tone: 'power' });
   }
 
   // Unit movement/utility traits & active team macro buffs
@@ -892,7 +922,7 @@ export function getEntityInspectorData(
     buffs.push({ label: `Doctrine: ${stratDoc.label || stratDoc.id}`, kind: 'buff' });
   }
   if ((entity.empTimer || 0) > 0.05) {
-    buffs.push({ label: 'EMP Disrupted (-65% SPD · Weapons Offline)', kind: 'debuff' });
+    buffs.push({ label: 'EMP Disrupted (-65% SPD · Weapons Offline)', kind: 'debuff', tone: 'emp' });
   }
 
   return {

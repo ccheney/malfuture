@@ -51,10 +51,19 @@ import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.j
 import { StorageManager } from './game/storageManager.js';
 import type { SavePayloadLike } from './game/storageWorker.js';
 import { ReplayManager, type ReplayData, type ReplaySimLike } from './game/replayManager.js';
-import { HUDController, type HudSimLike, type PerfGovernorState } from './ui/hud.js';
+import {
+  HUDController,
+  computeBuildShortfall,
+  formatFundsToastDetail,
+  getEffectiveItemCost,
+  type HudSimLike,
+  type PerfGovernorState,
+} from './ui/hud.js';
 import { MinimapController, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
 import {
   DialogsController,
+  getReplayPovLabel,
+  getReplayProgress,
   type AutosaveSummary,
   type DialogsSettingsState,
   type EndgameDebriefData,
@@ -80,7 +89,7 @@ import {
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 import { normalizeRoomCode } from './net/p2p.js';
 import { WebMcpBridge, type WebMcpSimLike } from './net/webmcp.js';
-import { LocalAiManager, FACTION_AI_PERSONAS } from './ai/localAi.js';
+import { LocalAiManager, FACTION_AI_PERSONAS, buildDeterministicOrbitalDebrief } from './ai/localAi.js';
 import {
   computeReviewPoses,
   computeSceneReviewPoses,
@@ -97,7 +106,7 @@ import {
   type ReviewDebugApi,
   type ReviewLoadMapOptions,
 } from './dev/reviewMode.js';
-import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike } from './game/types.js';
+import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from './game/types.js';
 
 interface MainSettings extends DialogsSettingsState {
   masterVol: number;
@@ -998,6 +1007,12 @@ async function main(): Promise<void> {
     audio.playClick();
   };
 
+  const prevMusicTrack = () => {
+    unlockAudio();
+    music.prevTrack?.();
+    audio.playClick();
+  };
+
   const nextMusicTrack = () => {
     unlockAudio();
     music.nextTrack();
@@ -1259,11 +1274,40 @@ async function main(): Promise<void> {
   };
 
   const replayBarEl = document.getElementById('replay-playback-bar');
-  const replayLabelEl = document.getElementById('replay-playback-label');
+  const replayElapsedEl = document.getElementById('replay-elapsed');
+  const replayTotalEl = document.getElementById('replay-total');
+  const replayProgressEl = document.getElementById('replay-progress');
+  const replayProgressFillEl = document.getElementById('replay-progress-fill');
   const btnReplayToggle = document.getElementById('btn-replay-toggle');
   const btnReplayExit = document.getElementById('btn-replay-exit');
   const replayPovSelect = document.getElementById('replay-pov-select') as HTMLSelectElement | null;
+  const replayPovTrigger = document.getElementById('replay-pov-trigger') as HTMLButtonElement | null;
+  const replayPovLabel = document.getElementById('replay-pov-label');
+  const replayPovListbox = document.getElementById('replay-pov-listbox') as HTMLUListElement | null;
   let replayPovMode: string = '0';
+
+  const closeReplayPovMenu = () => {
+    if (!replayPovListbox || !replayPovTrigger) return;
+    replayPovListbox.hidden = true;
+    replayPovTrigger.setAttribute('aria-expanded', 'false');
+  };
+
+  const syncReplayPovListboxUi = (selectedVal: string) => {
+    if (replayPovListbox) {
+      const items = replayPovListbox.querySelectorAll<HTMLLIElement>('[role="option"]');
+      for (const item of items) {
+        const isSel = item.dataset.value === selectedVal;
+        item.setAttribute('aria-selected', String(isSel));
+        item.classList.toggle('is-active', isSel);
+        if (isSel && replayPovLabel) {
+          replayPovLabel.textContent = item.textContent || 'OBSERVER · ALL MAP';
+        }
+      }
+    } else if (replayPovSelect && replayPovLabel) {
+      const opt = Array.from(replayPovSelect.options).find((o) => o.value === selectedVal);
+      replayPovLabel.textContent = opt?.textContent || 'OBSERVER · ALL MAP';
+    }
+  };
 
   const applyReplayPov = (pov: string) => {
     replayPovMode = pov;
@@ -1273,6 +1317,7 @@ async function main(): Promise<void> {
       if (replayPovSelect && replayPovSelect.value !== 'observer') {
         replayPovSelect.value = 'observer';
       }
+      syncReplayPovListboxUi('observer');
       return;
     }
     if (renderer) renderer.ignoreFog = false;
@@ -1300,6 +1345,7 @@ async function main(): Promise<void> {
     if (replayPovSelect && replayPovSelect.value !== String(idx)) {
       replayPovSelect.value = String(idx);
     }
+    syncReplayPovListboxUi(String(idx));
   };
 
   const syncReplayPovOptions = () => {
@@ -1307,18 +1353,36 @@ async function main(): Promise<void> {
     replayPovSelect.replaceChildren();
     const obsOpt = document.createElement('option');
     obsOpt.value = 'observer';
-    obsOpt.textContent = 'OBSERVER (ALL MAP)';
+    obsOpt.textContent = getReplayPovLabel('observer', undefined, 0);
     replayPovSelect.appendChild(obsOpt);
     const teams = sim.teams || [];
+    const youTeam = getLocalTeam();
     for (let i = 0; i < teams.length; i++) {
-      const t = teams[i];
-      const facName = FACTIONS[t?.faction || '']?.shortName || String(t?.faction || 'CMD').toUpperCase();
       const opt = document.createElement('option');
       opt.value = String(i);
-      opt.textContent = `P${i + 1} · ${facName} (FoW)`;
+      opt.textContent = getReplayPovLabel(i, teams[i]?.faction, youTeam);
       replayPovSelect.appendChild(opt);
     }
-    replayPovSelect.value = replayPovMode === 'observer' ? 'observer' : String(getLocalTeam());
+    const targetVal = replayPovMode === 'observer' ? 'observer' : String(getLocalTeam());
+    replayPovSelect.value = targetVal;
+    if (replayPovListbox) {
+      replayPovListbox.replaceChildren();
+      for (const opt of replayPovSelect.options) {
+        const li = document.createElement('li');
+        li.setAttribute('role', 'option');
+        li.className = 'replay-pov-option';
+        li.dataset.value = opt.value;
+        li.id = `replay-pov-opt-${opt.value}`;
+        li.tabIndex = -1;
+        li.textContent = opt.textContent || opt.value;
+        li.setAttribute('aria-selected', String(opt.value === targetVal));
+        if (opt.value === targetVal) {
+          li.classList.add('is-active');
+        }
+        replayPovListbox.appendChild(li);
+      }
+    }
+    syncReplayPovListboxUi(targetVal);
   };
 
   replayPovSelect?.addEventListener('change', () => {
@@ -1326,18 +1390,105 @@ async function main(): Promise<void> {
     audio.playClick();
   });
 
+  if (replayPovTrigger && replayPovListbox) {
+    const commitPovOption = (optEl: HTMLLIElement | null) => {
+      if (!optEl) return;
+      const val = optEl.dataset.value || 'observer';
+      if (replayPovSelect) {
+        replayPovSelect.value = val;
+      }
+      applyReplayPov(val);
+      closeReplayPovMenu();
+      replayPovTrigger.focus();
+      audio.playClick();
+    };
+    const openPovMenu = (focusEdge: 'selected' | 'first' | 'last' = 'selected') => {
+      replayPovListbox.hidden = false;
+      replayPovTrigger.setAttribute('aria-expanded', 'true');
+      const items = Array.from(replayPovListbox.querySelectorAll<HTMLLIElement>('[role="option"]'));
+      const target =
+        focusEdge === 'first'
+          ? items[0]
+          : focusEdge === 'last'
+            ? items[items.length - 1]
+            : items.find((el) => el.getAttribute('aria-selected') === 'true') || items[0];
+      target?.focus();
+    };
+    replayPovTrigger.addEventListener('click', () => {
+      if (replayPovListbox.hidden) openPovMenu('selected');
+      else closeReplayPovMenu();
+    });
+    replayPovTrigger.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openPovMenu('selected');
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        openPovMenu('last');
+      }
+    });
+    replayPovListbox.addEventListener('click', (e: MouseEvent) => {
+      const li = (e.target as HTMLElement | null)?.closest<HTMLLIElement>('[role="option"]');
+      commitPovOption(li || null);
+    });
+    replayPovListbox.addEventListener('keydown', (e: KeyboardEvent) => {
+      const items = Array.from(replayPovListbox.querySelectorAll<HTMLLIElement>('[role="option"]'));
+      if (items.length === 0) return;
+      const curIdx = items.indexOf(document.activeElement as HTMLLIElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        items[(curIdx + 1) % items.length]?.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(curIdx - 1 + items.length) % items.length]?.focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0]?.focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        commitPovOption((document.activeElement as HTMLLIElement | null) || items[0]);
+      } else if (e.key === 'Escape') {
+        // Close only the list: the game's Esc handler must not also clear the selection.
+        e.preventDefault();
+        e.stopPropagation();
+        closeReplayPovMenu();
+        replayPovTrigger.focus();
+      } else if (e.key === 'Tab') {
+        // Tab leaves the list closed and moves focus on as usual.
+        closeReplayPovMenu();
+      }
+    });
+    document.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (replayPovListbox.hidden) return;
+      const target = e.target as Node | null;
+      if (target && !replayPovTrigger.contains(target) && !replayPovListbox.contains(target)) {
+        closeReplayPovMenu();
+      }
+    });
+  }
+
   syncReplayBarUi = () => {
     const pb = replayManager.playback;
     const active = Boolean(pb);
     if (replayBarEl) replayBarEl.hidden = !active;
-    if (!active || !pb) return;
+    if (!active || !pb) {
+      closeReplayPovMenu();
+      return;
+    }
     const st = pb.getState();
-    const fmt = (sec: number) => {
-      const s = Math.max(0, Math.floor(sec || 0));
-      return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-    };
-    if (replayLabelEl) {
-      replayLabelEl.textContent = `REPLAY ${st.speed}× · ${fmt(st.elapsedSec)} / ${fmt(st.totalSec)}`;
+    const prog = getReplayProgress(st.elapsedSec, st.totalSec);
+    if (replayElapsedEl && replayElapsedEl.textContent !== prog.elapsed) replayElapsedEl.textContent = prog.elapsed;
+    if (replayTotalEl && replayTotalEl.textContent !== prog.total) replayTotalEl.textContent = prog.total;
+    if (replayProgressEl && replayProgressFillEl) {
+      const w = `${prog.pct}%`;
+      if (replayProgressFillEl.style.width !== w) {
+        replayProgressFillEl.style.width = w;
+        replayProgressEl.setAttribute('aria-valuenow', String(Math.round(prog.pct)));
+        replayProgressEl.setAttribute('aria-valuetext', `${prog.elapsed} of ${prog.total}`);
+      }
     }
     if (btnReplayToggle) {
       btnReplayToggle.textContent = st.ended ? 'RESTART' : st.playing && !st.paused ? 'PAUSE' : 'PLAY';
@@ -1346,6 +1497,7 @@ async function main(): Promise<void> {
       for (const b of replayBarEl.querySelectorAll<HTMLElement>('[data-replay-speed]')) {
         const activeSpd = Number(b.dataset.replaySpeed) === st.speed;
         b.classList.toggle('active', activeSpd);
+        b.classList.toggle('on', activeSpd);
         b.setAttribute('aria-pressed', String(activeSpd));
       }
     }
@@ -1978,6 +2130,24 @@ async function main(): Promise<void> {
     audio.playClick();
   });
 
+  /** Names the item and both shortfalls when a click cannot be paid for; silent when it can (#136). */
+  const pushFundsToast = (
+    kind: 'building' | 'unit' | 'research',
+    def: BuildingDef | UnitDef | ResearchDef,
+    faction: string | undefined
+  ) => {
+    if (!sim) return;
+    const localTeam = getLocalTeam();
+    const team = sim.teams[localTeam];
+    if (!team) return;
+    const eff = getEffectiveItemCost(sim as unknown as HudSimLike, localTeam, kind, def);
+    const sf = computeBuildShortfall(eff.vtx, eff.alloy, team.credits ?? 0, team.alloy ?? 0);
+    if (!sf.isShort) return;
+    const name = getDefName(def, faction) || def.name;
+    hud.hudV2?.pushToast?.('INSUFFICIENT RESOURCES', formatFundsToastDetail(name, sf), 'warning', 3200);
+    if (!sim.gameOver) audio.playAnnouncement?.('insufficient_funds', faction);
+  };
+
   const triggerProductionClick = (kind: string, type: string, event: MouseEvent | null = null) => {
     if (!sim || replayManager.playback) return;
     unlockAudio();
@@ -2011,17 +2181,15 @@ async function main(): Promise<void> {
         hud.showToast?.(`Requires ${reqList}`, 2200);
         return;
       }
-      const effCost =
-        typeof sim.getEffectiveCost === 'function' ? sim.getEffectiveCost(localTeam, bDef.cost) : bDef.cost;
+      const eff = getEffectiveItemCost(sim as unknown as HudSimLike, localTeam, 'building', bDef);
       const affordable =
         team.readyBuilding === type ||
         (typeof sim.canAffordBuilding === 'function'
           ? sim.canAffordBuilding(localTeam, type)
-          : team.credits >= effCost && (team.alloy ?? 0) >= (bDef.alloyCost || 0));
+          : team.credits >= eff.vtx && (team.alloy ?? 0) >= eff.alloy);
 
       if (!affordable) {
-        hud.showToast?.(`Insufficient funds ($${effCost}) for ${getDefName(bDef, team.faction)}`, 2200);
-        if (!sim?.gameOver) audio.playAnnouncement?.('insufficient_funds', team.faction);
+        pushFundsToast('building', bDef, team.faction);
         return;
       }
 
@@ -2045,6 +2213,11 @@ async function main(): Promise<void> {
         const can = typeof sim.canQueueResearch === 'function' ? sim.canQueueResearch(localTeam, type) : true;
         if (can && sim.queueResearch(localTeam, type) !== false) {
           audio.playBuildStart();
+        } else if (!can) {
+          const rDef = (RESEARCH as Record<string, ResearchDef | undefined>)[type];
+          if (rDef && !team.research?.has?.(type) && sim.hasPrereqs(localTeam, rDef.prereq)) {
+            pushFundsToast('research', rDef, team.faction);
+          }
         }
       } else if (sim.canQueueProduction(localTeam, 'research', type)) {
         sim.queueProduction(localTeam, 'research', type);
@@ -2076,6 +2249,8 @@ async function main(): Promise<void> {
       }
       if (queued > 0) {
         audio.playBuildStart();
+      } else if (def && sim.hasPrereqs(localTeam, def.prereq)) {
+        pushFundsToast('unit', def, team.faction);
       }
     }
   };
@@ -2335,6 +2510,38 @@ async function main(): Promise<void> {
       holoComms.resetDefeatOverlay?.();
       audio.resetMixAfterDefeat?.();
       localAi.releaseSessions?.();
+    },
+    onCommandMenuAction: async (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => {
+      const priorPaused = netSession.isOnline() ? false : dialogs._wasPausedBeforeModal;
+      if (action === 'settings') {
+        dialogs.openSettings(settings, { currentlyPaused: priorPaused });
+      } else if (action === 'saves') {
+        await refreshSavesDialog();
+        dialogs.openSavesDialog(
+          {
+            backendInfo: storage.getBackendInfo(),
+            slots: (await storage.listSlots({ includeEmpty: true }).catch(() => [])) as SaveSlotSummary[],
+            replays: await storage.listReplays().catch(() => []),
+            hasActiveMatch: Boolean(sim && !sim.gameOver && dialogsRef?.hasActiveMatch && !replayManager.playback),
+            canExportReplay: Boolean(
+              !replayManager.playback && (replayManager.isRecording() || replayManager.getCommandCount() > 0)
+            ),
+            playbackState: replayManager.playback ? replayManager.playback.getState() : { speed: currentReplaySpeed },
+          },
+          { currentlyPaused: priorPaused }
+        );
+      } else if (action === 'tech') {
+        dialogs.openTechTree(sim as unknown as Parameters<typeof dialogs.openTechTree>[0], {
+          currentlyPaused: priorPaused,
+        });
+      } else if (action === 'manual') {
+        dialogs.openHelp({
+          currentlyPaused: priorPaused,
+          factionId: sim?.teams?.[getLocalTeam()]?.faction || currentMatchOpts.playerFaction || 'ironbloom',
+        });
+      } else if (action === 'skirmish') {
+        dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: priorPaused, settings });
+      }
     },
     onOpenSaves: async () => {
       await refreshSavesDialog();
@@ -2826,7 +3033,9 @@ async function main(): Promise<void> {
     },
     onToggleMute: toggleMute,
     onToggleMusic: toggleMusicMute,
+    onPrevTrack: prevMusicTrack,
     onNextTrack: nextMusicTrack,
+    onMusicVolumeChange: (vol: number) => applySettings({ musicVol: vol }),
     musicCatalog: music.getCatalog(),
     onSelectTrack: (trackId: string) => {
       unlockAudio();
@@ -2843,7 +3052,21 @@ async function main(): Promise<void> {
         currentlyPaused: uiState.paused,
         factionId: sim?.teams?.[getLocalTeam()]?.faction || currentMatchOpts.playerFaction || 'ironbloom',
       }),
-    onOpenMenu: () => dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: uiState.paused, settings }),
+    onOpenMenu: () => {
+      const localTeam = getLocalTeam();
+      const facId = String(sim?.teams?.[localTeam]?.faction || settings?.playerFaction || '');
+      const facName = (FACTIONS[facId]?.name || FACTIONS[facId]?.shortName || facId || 'COMMAND').toUpperCase();
+      const mapId = sim?.map?.id || currentMatchOpts.mapId || 'rustbasin';
+      const mapName = (MAPS[mapId]?.name || mapId).toUpperCase();
+      const playersCount = sim?.teams?.length || 2;
+      dialogs.openCommandMenu({
+        currentlyPaused: uiState.paused,
+        isOnline: netSession.isOnline(),
+        matchTimeSec: sim?.time || 0,
+        subtitle: `${mapName} · ${playersCount}P SKIRMISH · ${facName}`,
+        canSurrender: !replayManager.playback,
+      });
+    },
     onToggleRepairMode: () => {
       uiState.placement.active = false;
       uiState.mode = uiState.mode === 'repair' ? 'normal' : 'repair';
@@ -3070,6 +3293,35 @@ async function main(): Promise<void> {
         sim.recalculateEconomy?.();
       }
       audio.playClick();
+    },
+    onCommandRepair: () => {
+      if (!sim || replayManager.playback) return;
+      const localTeam = getLocalTeam();
+      for (const b of sim.buildings) {
+        if (!b || b.hp <= 0 || b.team !== localTeam || !uiState.selectedIds.includes(b.id)) continue;
+        if ((b.buildProgress ?? 1) < 1) continue;
+        if (!dispatchCommand('repairBuilding', { buildingId: b.id })) {
+          sim.repairBuilding(localTeam, b.id);
+        }
+      }
+      audio.playClick();
+    },
+    onCommandSell: () => {
+      if (!sim || replayManager.playback) return;
+      const localTeam = getLocalTeam();
+      const sold = new Set<number>();
+      for (const b of sim.buildings) {
+        if (!b || b.hp <= 0 || b.team !== localTeam || !uiState.selectedIds.includes(b.id)) continue;
+        if ((b.buildProgress ?? 1) < 1 || b.type === 'yard') continue;
+        if (!dispatchCommand('sellBuilding', { buildingId: b.id })) {
+          if (typeof sim.sellBuilding === 'function') sim.sellBuilding(localTeam, b.id);
+        }
+        sold.add(b.id);
+      }
+      if (sold.size > 0) {
+        uiState.selectedIds = uiState.selectedIds.filter((id) => !sold.has(id));
+        audio.playUnload?.();
+      }
     },
     onPackYard: handlePackYard,
     onDeployMcv: handleDeployMcv,
@@ -3555,6 +3807,7 @@ async function main(): Promise<void> {
     },
     onToggleMute: toggleMute,
     onToggleMusic: toggleMusicMute,
+    onOpenMenu: () => document.getElementById('btn-menu')?.click(),
     onOpenHelp: () =>
       dialogs.openHelp({
         currentlyPaused: uiState.paused,
@@ -4566,6 +4819,7 @@ async function main(): Promise<void> {
       const st = finishedSim.stats?.[localTeam] || finishedSim.stats?.[0] || {};
       const playerTeamObj = finishedSim.teams?.[localTeam];
       const localFaction = playerTeamObj?.faction || 'ironbloom';
+      const endgameCallsigns = resolvePlayerCallsigns();
       const isVictory =
         finishedSim.winner === localTeam ||
         Boolean(finishedSim.isAllyTeam?.(localTeam, finishedSim.winner)) ||
@@ -4578,6 +4832,7 @@ async function main(): Promise<void> {
       const endgamePayload = {
         victory: isVictory,
         reason: finishedSim.victoryReason ? victoryReasonMap[finishedSim.victoryReason] || undefined : undefined,
+        mapName: MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
         canExportReplay: Boolean(!replayManager.playback && replayManager.getCommandCount() > 0),
         stats: {
           duration: finishedSim.time,
@@ -4587,9 +4842,11 @@ async function main(): Promise<void> {
           buildingsBuilt: st.buildingsBuilt || 0,
           unitsLost: st.unitsLost || 0,
         },
+        localTeam,
         teams: (finishedSim.teams || []).map((t) => ({
           id: t.id,
           faction: t.faction,
+          callsign: t.isHuman ? endgameCallsigns[t.id] || null : null,
           allianceTeam: t.allianceTeam,
           colorIndex: t.colorIndex,
           isHuman: Boolean(t.isHuman),
@@ -4610,27 +4867,28 @@ async function main(): Promise<void> {
           audio.playAnnouncement?.(isVictory ? 'victory_signoff' : 'defeat_signoff', localFaction);
         }
         dialogs.openEndgame(endgamePayload);
+        const debriefSummary = {
+          victory: isVictory,
+          faction: localFaction,
+          mapName: MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
+          durationSec: finishedSim.time || 0,
+          victoryReason: endgamePayload.reason || finishedSim.victoryReason || undefined,
+          teams: endgamePayload.teams,
+          creditsHarvested: st.earned || st.harvested || 0,
+          unitsTrained: st.unitsBuilt || 0,
+          enemiesDestroyed: st.kills || 0,
+          buildingsBuilt: st.buildingsBuilt || 0,
+          unitsLost: st.unitsLost || 0,
+        };
         if (settings.localAiEnabled) {
-          void localAi
-            .generateOrbitalDebrief({
-              victory: isVictory,
-              faction: localFaction,
-              mapName:
-                MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
-              durationSec: finishedSim.time || 0,
-              victoryReason: endgamePayload.reason || finishedSim.victoryReason || undefined,
-              teams: endgamePayload.teams,
-              creditsHarvested: st.earned || st.harvested || 0,
-              unitsTrained: st.unitsBuilt || 0,
-              enemiesDestroyed: st.kills || 0,
-              buildingsBuilt: st.buildingsBuilt || 0,
-              unitsLost: st.unitsLost || 0,
-            })
-            .then((debrief) => {
-              if (dialogs.endgameDialog?.open) {
-                dialogs.setEndgameDebrief({ ...debrief } as EndgameDebriefData);
-              }
-            });
+          void localAi.generateOrbitalDebrief(debriefSummary).then((debrief) => {
+            if (dialogs.endgameDialog?.open) {
+              dialogs.setEndgameDebrief({ ...debrief } as EndgameDebriefData);
+            }
+          });
+        } else {
+          // On-device AI off: the offline debrief still fills the grade ring and the text (#142).
+          dialogs.setEndgameDebrief({ ...buildDeterministicOrbitalDebrief(debriefSummary) } as EndgameDebriefData);
         }
       };
 

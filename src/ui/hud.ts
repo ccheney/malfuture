@@ -34,7 +34,7 @@ import { SOUNDTRACK_CATALOG } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary, STARSHIP_PHASE_LABELS } from '../game/entityStats.js';
 import { ExpansionHud } from './expansionHud.js';
-import { HudV2 } from './hudV2.js';
+import { HudV2, formatRatePerMin } from './hudV2.js';
 import {
   attachFallbackTooltip,
   closePopover,
@@ -136,6 +136,167 @@ export type HudSimLike = Omit<SimulationLike, 'teams' | 'units' | 'buildings' | 
 };
 export type HudEntityDef = (BuildingDef | UnitDef | ResearchDef | PowerDef) & Record<string, any>;
 
+export interface BuildShortfallResult {
+  shortVtx: number;
+  shortAlloy: number;
+  isShort: boolean;
+  label: string;
+  toastDetail: string;
+}
+
+/**
+ * Computes exact Vitrix & Alloy shortfalls for an unaffordable build card or toast.
+ */
+export function computeBuildShortfall(
+  vtxCost: number,
+  alloyCost: number,
+  vtxAvail: number,
+  alloyAvail: number
+): BuildShortfallResult {
+  const shortVtx = Math.max(0, Math.ceil((vtxCost || 0) - (vtxAvail || 0)));
+  const shortAlloy = Math.max(0, Math.ceil((alloyCost || 0) - (alloyAvail || 0)));
+  const parts: string[] = [];
+  const toastParts: string[] = [];
+  if (shortVtx > 0) {
+    parts.push(`-$${shortVtx}`);
+    toastParts.push(`$${shortVtx}`);
+  }
+  if (shortAlloy > 0) {
+    parts.push(`-${shortAlloy}A`);
+    toastParts.push(`${shortAlloy} Alloy`);
+  }
+  return {
+    shortVtx,
+    shortAlloy,
+    isShort: shortVtx > 0 || shortAlloy > 0,
+    label: parts.join(' '),
+    toastDetail: toastParts.length > 0 ? `short ${toastParts.join(' and ')}` : '',
+  };
+}
+
+/**
+ * The VTX and Alloy a click is charged, as the sim charges it (#133): buildings and units pay
+ * `sim.getEffectiveCost` on both resources; research pays the directive research multiplier on
+ * VTX and the base Alloy cost (`queueResearch`).
+ */
+export function getEffectiveItemCost(
+  sim: HudSimLike | null | undefined,
+  team: number,
+  kind: string,
+  def: { cost?: number; alloyCost?: number } | Record<string, any> | null | undefined
+): { vtx: number; alloy: number } {
+  const cost = Number(def?.cost) || 0;
+  const alloyCost = Number(def?.alloyCost) || 0;
+  if (kind === 'research') {
+    const mult = sim?.strategy?.getDirectiveBonuses?.(team)?.researchCostMult ?? 1.0;
+    return { vtx: Math.round(cost * mult), alloy: alloyCost };
+  }
+  if (typeof sim?.getEffectiveCost === 'function') {
+    return { vtx: sim.getEffectiveCost(team, cost), alloy: sim.getEffectiveCost(team, alloyCost) };
+  }
+  const facId = sim?.teams?.[team]?.faction as FactionId | undefined;
+  const mult = (facId && FACTIONS[facId]?.costMult) || 1.0;
+  return { vtx: Math.round(cost * mult), alloy: Math.round(alloyCost * mult) };
+}
+
+/** Toast detail for a click the player cannot pay for: the item and both shortfalls (#136). */
+export function formatFundsToastDetail(itemName: string, shortfall: BuildShortfallResult): string {
+  return shortfall.isShort ? `${itemName} is ${shortfall.toastDetail}.` : `Insufficient resources for ${itemName}.`;
+}
+
+/** Toast tone from the glyph a notice starts with (`⚠ BASE UNDER ATTACK — [B] JUMP` is an alert). */
+export function toastToneForMessage(message: string): string {
+  const head = String(message || '')
+    .trim()
+    .charAt(0);
+  if (head === '⚠' || head === '✕' || head === '☄') return 'alert';
+  if (head === '✓') return 'success';
+  if (head === '$') return 'warning';
+  if (head === '◆' || head === '◈') return 'amber';
+  if (head === '✦') return 'doctrine';
+  return 'info';
+}
+
+/** What the alert button shows: sim alert pings and fresh sim alerts, never toasts (#136). */
+export function getAlertButtonState(
+  latestPing: { kind?: string; label?: string } | null | undefined,
+  freshAlert: { type?: string; kind?: string; message?: string; text?: string } | null | undefined
+): { hasAlert: boolean; urgent: boolean; text: string } {
+  const pingAttack =
+    Boolean(latestPing) &&
+    (latestPing?.kind === 'attack' || latestPing?.kind === 'enemy' || latestPing?.kind === 'unit_attack');
+  const alertAttack = Boolean(freshAlert) && (freshAlert?.type === 'attack' || freshAlert?.kind === 'attack');
+  const urgent = pingAttack || alertAttack;
+  const hasAlert = Boolean(latestPing || freshAlert);
+  const text = urgent
+    ? 'UNDER ATTACK'
+    : latestPing
+      ? latestPing.label || 'TACTICAL ALERT'
+      : freshAlert
+        ? freshAlert.message || freshAlert.text || 'TACTICAL ALERT'
+        : '';
+  return { hasAlert, urgent, text };
+}
+
+export type PowerButtonState = 'locked' | 'cooldown' | 'ready' | 'active';
+
+/**
+ * The four power button states (#135). The cooldown fill is the share of the power's full
+ * cooldown left, so it starts full after a cast with reduced cooldown too.
+ */
+export function getPowerButtonState(
+  unlocked: boolean,
+  cooldownLeft: number,
+  fullCooldown: number,
+  targeting: boolean
+): { state: PowerButtonState; fillPct: number } {
+  if (!unlocked) return { state: 'locked', fillPct: 0 };
+  if (targeting) return { state: 'active', fillPct: 0 };
+  if (cooldownLeft > 0.05) {
+    return { state: 'cooldown', fillPct: clamp((cooldownLeft / Math.max(1, fullCooldown)) * 100, 0, 100) };
+  }
+  return { state: 'ready', fillPct: 0 };
+}
+
+export type BuildCardState =
+  | 'available'
+  | 'placing'
+  | 'constructing'
+  | 'training'
+  | 'short'
+  | 'locked'
+  | 'done'
+  | 'popcapped';
+
+/**
+ * The state a build card shows (#133). With the hover and focus look in CSS these are the
+ * board's nine states. One state wins, in this order: done, locked, placing, in progress,
+ * population capped, short on funds, available.
+ */
+export function getBuildCardState(input: {
+  kind: string;
+  prereqsMet: boolean;
+  isDone: boolean;
+  isPlacing: boolean;
+  inProgress: boolean;
+  isShort: boolean;
+  isPopCapped: boolean;
+}): BuildCardState {
+  if (input.isDone) return 'done';
+  if (!input.prereqsMet) return 'locked';
+  if (input.isPlacing) return 'placing';
+  if (input.inProgress) return input.kind === 'building' ? 'constructing' : 'training';
+  if (input.isPopCapped) return 'popcapped';
+  if (input.isShort) return 'short';
+  return 'available';
+}
+
+/** A hover-card requirement says met or not in words, not by colour alone (#133). */
+export function formatRequirement(name: string, met: boolean, isResearch: boolean): string {
+  if (met) return `${name} ✓ MET`;
+  return `${name} — ${isResearch ? 'NOT RESEARCHED' : 'NOT BUILT'}`;
+}
+
 export interface ProductionCardEntry {
   kind: 'building' | 'unit' | 'research';
   def: HudEntityDef;
@@ -143,7 +304,13 @@ export interface ProductionCardEntry {
   art: HTMLElement | null;
   nameEl: HTMLElement | null;
   costEl: HTMLElement;
-  progress: HTMLElement;
+  alloyEl: HTMLElement;
+  pctOverlayEl: HTMLElement;
+  pctLabelEl: HTMLElement;
+  pctBarEl: HTMLElement;
+  shortfallEl: HTMLElement;
+  shortfallTextEl: HTMLElement;
+  lockOverlayEl: HTMLElement;
   readyTag: HTMLElement;
   doneTag: HTMLElement | null;
   popBadge: HTMLElement | null;
@@ -169,13 +336,11 @@ const MAP_OBJECT_EMBLEMS: Record<string, string> = {
   crashed_hulk: `<svg viewBox="0 0 64 64"><circle cx="32" cy="40" r="19" fill="none" stroke="#ffb74a" stroke-width="2.6"/><polygon points="10,40 24,20 52,28 42,46" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><polygon points="28,36 33,26 38,34 33,42" fill="#ffb74a" stroke="#111318" stroke-width="1.8"/></svg>`,
 };
 
-const POWER_SEGMENT_COUNT = 24;
-
 const TAB_SVGS: Record<string, string> = {
-  structures: `<svg viewBox="0 0 28 22"><path d="M3 19V9l5-3v4l5-4v4l6-6 6 5v10H3z" fill="currentColor" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><rect x="7" y="13" width="4" height="6" fill="#111318"/><rect x="17" y="11" width="4" height="8" fill="#111318"/></svg>`,
-  droids: `<svg viewBox="0 0 28 22"><polygon points="6,11 11,7 19,7 23,11 19,14 9,14" fill="currentColor" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><rect x="15" y="9" width="5" height="2.4" fill="#2cf6ff" stroke="#111318" stroke-width="0.9"/><path d="M9 14 L5 20 M12 14 L10 20 M17 14 L19 20 M20 14 L24 20" stroke="#111318" stroke-width="2.1" stroke-linecap="round"/><line x1="14" y1="6" x2="24" y2="4" stroke="#111318" stroke-width="2.1" stroke-linecap="round"/></svg>`,
-  vehicles: `<svg viewBox="0 0 28 22"><path d="M3 15l2-5h6l2-3h7l3 4 2 4v3H3v-3z" fill="currentColor" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8" cy="17.5" r="2.6" fill="#111318"/><circle cx="20" cy="17.5" r="2.6" fill="#111318"/><line x1="18" y1="8" x2="26" y2="6" stroke="#111318" stroke-width="2.2" stroke-linecap="round"/></svg>`,
-  research: `<svg viewBox="0 0 28 22"><path d="M11 3h6v4l4.5 9.5A2 2 0 0 1 19.7 19H8.3a2 2 0 0 1-1.8-2.5L11 7V3z" fill="currentColor" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><line x1="9" y1="3" x2="19" y2="3" stroke="#111318" stroke-width="2.2" stroke-linecap="round"/><polygon points="9.5,14 14,11 18.5,14 17,17.5 11,17.5" fill="#2cf6ff" stroke="#111318" stroke-width="1.2"/></svg>`,
+  structures: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 14V7l4-2v3l4-3v3l4-3v9z"/></svg>`,
+  droids: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="8" height="7"/><path d="M8 2v2M6.5 7.5h.01M9.5 7.5h.01M5 11v3M11 11v3"/></svg>`,
+  vehicles: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 11l1.5-4h5l1.5-2h3l2 6z"/><circle cx="5" cy="12.5" r="1.4"/><circle cx="11.5" cy="12.5" r="1.4"/></svg>`,
+  research: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h4M6.5 2v4L3 13.5h10L9.5 6V2"/></svg>`,
 };
 
 export const EMBLEM_SVGS: Record<string, string> = {
@@ -258,13 +423,18 @@ export function updatePerfGovernorPill(
 
   const enabled = state?.enabled !== false;
   const rawLevel = enabled ? Number(state?.level) || 0 : 0;
-  const level = Math.max(0, Math.min(2, Math.round(rawLevel)));
+  // The governor reports levels 0 to 4; the body carries the real level, the pill shows two tones.
+  const reliefLevel = Math.max(0, Math.min(4, Math.round(rawLevel)));
+  const level = Math.min(2, reliefLevel);
   const pressure = String(state?.pressureState || 'nominal');
   const source = String(state?.source || 'frame-time');
 
   el.dataset.level = String(level);
   el.dataset.pressure = pressure;
   el.dataset.source = source;
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.dataset.perfLevel = String(reliefLevel);
+  }
 
   if (!enabled || level === 0) {
     el.hidden = true;
@@ -316,6 +486,19 @@ export function updatePerfGovernorPill(
   return el;
 }
 
+/** Ribbon tooltip plate content from a trigger's `data-tip*` attributes (#130). */
+export function getRibbonTip(data: { tip?: string; tipDetail?: string; tipKeys?: string }): {
+  title: string;
+  detail: string;
+  keys: string[];
+} {
+  return {
+    title: data.tip || '',
+    detail: data.tipDetail || '',
+    keys: (data.tipKeys || '').split(/\s+/).filter(Boolean),
+  };
+}
+
 export class HUDController {
   overlayCanvas: HTMLCanvasElement;
   overlayCtx: CanvasRenderingContext2D | null;
@@ -351,6 +534,14 @@ export class HUDController {
   musicJukeboxPopover: HTMLElement | null;
   musicJukeboxCount: HTMLElement | null;
   musicJukeboxModeBtn: HTMLButtonElement | null;
+  musicJukeboxEq: HTMLElement | null;
+  musicJukeboxNowTitle: HTMLElement | null;
+  musicJukeboxNowTag: HTMLElement | null;
+  btnJukeboxPrev: HTMLButtonElement | null;
+  btnJukeboxPlay: HTMLButtonElement | null;
+  btnJukeboxNext: HTMLButtonElement | null;
+  musicJukeboxVol: HTMLInputElement | null;
+  musicJukeboxVolPct: HTMLElement | null;
   musicJukeboxTabs: HTMLElement | null;
   musicJukeboxList: HTMLElement | null;
   _musicCatalog: HudMusicTrack[];
@@ -369,22 +560,34 @@ export class HUDController {
   powerCatalystStatus: HTMLElement | null;
 
   modeBanner: HTMLElement | null;
+  modeBannerIconEl: HTMLElement | null;
   modeBannerText: HTMLElement | null;
   pauseBanner: HTMLElement | null;
+  placementTagEl: HTMLElement | null;
+  alertJumpEl: HTMLElement | null;
+  alertKeyEl: HTMLElement | null;
+  _pointerX: number;
+  _pointerY: number;
 
   debugPanel: HTMLElement | null;
   debugText: HTMLElement | null;
 
   creditsEl: HTMLElement | null;
+  vtxRateEl: HTMLElement | null;
+  resVtxModEl: HTMLElement | null;
+  resAlloyModEl: HTMLElement | null;
   alloyEl: HTMLElement | null;
   alloyRateEl: HTMLElement | null;
   popRowEl: HTMLElement | null;
   popValEl: HTMLElement | null;
+  popStorageFillEl: HTMLElement | null;
+  resPowerRowEl: HTMLElement | null;
+  powerDeltaEl: HTMLElement | null;
+  powerBarFillEl: HTMLElement | null;
   storageFillEl: HTMLElement | null;
   storageTextEl: HTMLElement | null;
   alloyStorageFillEl: HTMLElement | null;
   alloyStorageTextEl: HTMLElement | null;
-  btnSurrender: HTMLButtonElement | null;
   lowPowerBanner: HTMLElement | null;
   buildInfoCard: HTMLElement | null;
   hudTooltipPopover: HTMLElement | null;
@@ -396,9 +599,7 @@ export class HUDController {
   _dockTooltipCleanups: Array<() => void>;
   _buffTooltipCleanups: Array<() => void>;
 
-  powerSegmentsEl: HTMLElement | null;
   powerReadoutEl: HTMLElement | null;
-  _powerSegNodes: HTMLElement[];
 
   productionGrid: HTMLElement | null;
   btnRepair: HTMLButtonElement | null;
@@ -407,6 +608,7 @@ export class HUDController {
 
   inspectorCard: HTMLElement | null;
   inspectorEmblem: HTMLElement | null;
+  inspectorEmblemCount: HTMLElement | null;
   inspectorName: HTMLElement | null;
   inspectorSub: HTMLElement | null;
   inspectorVet: HTMLElement | null;
@@ -430,6 +632,8 @@ export class HUDController {
   _launchpadProgFillEl: HTMLElement | null;
   _launchpadProgLabelEl: HTMLElement | null;
   inspectorDesc: HTMLElement | null;
+  /** Description from the stats block; per-entity notes are appended to it. */
+  _inspectorBaseDesc = '';
   inspectorStats: HTMLElement | null;
   inspectorBuffs: HTMLElement | null;
   inspectorHint: HTMLElement | null;
@@ -446,6 +650,8 @@ export class HUDController {
   stanceBtns: HTMLButtonElement[];
   cmdReturn: HTMLButtonElement | null;
   cmdRally: HTMLButtonElement | null;
+  cmdRepair: HTMLButtonElement | null;
+  cmdSell: HTMLButtonElement | null;
   cmdPowerToggle: HTMLButtonElement | null;
   cmdCancelConstruction: HTMLButtonElement | null = null;
 
@@ -456,10 +662,8 @@ export class HUDController {
   _selectedUnfinishedIds: number[];
   _catHeaders: Map<string, HTMLElement>;
   _collapsedCats: Set<string>;
-  _surrenderResetTimer: ReturnType<typeof setTimeout> | null;
   _domCache: Record<string, unknown>;
-  _toastMessage: string;
-  _toastUntil: number;
+  _tabRail: { tabBtn: HTMLElement; name: string; barEl: HTMLElement | null }[] | null = null;
 
   _mpStatusEl: HTMLElement | null;
   _chatRoot: HTMLElement | null;
@@ -532,6 +736,14 @@ export class HUDController {
     this.musicJukeboxPopover = document.getElementById('music-jukebox-popover');
     this.musicJukeboxCount = document.getElementById('music-jukebox-count');
     this.musicJukeboxModeBtn = document.getElementById('btn-music-mode-toggle') as HTMLButtonElement | null;
+    this.musicJukeboxEq = document.getElementById('music-jukebox-eq');
+    this.musicJukeboxNowTitle = document.getElementById('music-jukebox-now-title');
+    this.musicJukeboxNowTag = document.getElementById('music-jukebox-now-tag');
+    this.btnJukeboxPrev = document.getElementById('btn-jukebox-prev') as HTMLButtonElement | null;
+    this.btnJukeboxPlay = document.getElementById('btn-jukebox-play') as HTMLButtonElement | null;
+    this.btnJukeboxNext = document.getElementById('btn-jukebox-next') as HTMLButtonElement | null;
+    this.musicJukeboxVol = document.getElementById('music-jukebox-vol') as HTMLInputElement | null;
+    this.musicJukeboxVolPct = document.getElementById('music-jukebox-vol-pct');
     this.musicJukeboxTabs = document.getElementById('music-jukebox-tabs');
     this.musicJukeboxList = document.getElementById('music-jukebox-list');
     this._musicCatalog =
@@ -562,22 +774,44 @@ export class HUDController {
     this.powerCatalystStatus = document.getElementById('power-catalyst-status');
 
     this.modeBanner = document.getElementById('mode-banner');
+    this.modeBannerIconEl = document.getElementById('mode-banner-icon');
     this.modeBannerText = document.getElementById('mode-banner-text');
     this.pauseBanner = document.getElementById('pause-banner');
+    this.placementTagEl = document.getElementById('placement-validity-tag');
+    this.alertJumpEl = document.getElementById('alert-jump-lbl');
+    this.alertKeyEl = document.getElementById('alert-keycap');
+    this._pointerX = 480;
+    this._pointerY = 360;
+    if (typeof document !== 'undefined') {
+      document.addEventListener(
+        'pointermove',
+        (e: PointerEvent) => {
+          this._pointerX = e.clientX;
+          this._pointerY = e.clientY;
+        },
+        { passive: true }
+      );
+    }
 
     this.debugPanel = document.getElementById('debug-panel');
     this.debugText = document.getElementById('debug-text');
 
     this.creditsEl = document.getElementById('credits-value');
+    this.vtxRateEl = document.getElementById('ribbon-vtx-rate');
+    this.resVtxModEl = document.getElementById('res-vtx-mod');
+    this.resAlloyModEl = document.getElementById('btn-alloy-market');
     this.alloyEl = document.getElementById('alloy-value');
     this.alloyRateEl = document.getElementById('alloy-rate');
     this.popRowEl = document.getElementById('res-pop-row');
     this.popValEl = document.getElementById('res-pop-val');
+    this.popStorageFillEl = document.getElementById('pop-storage-fill');
+    this.resPowerRowEl = document.getElementById('res-power-row');
+    this.powerDeltaEl = document.getElementById('power-delta');
+    this.powerBarFillEl = document.getElementById('power-bar-fill');
     this.storageFillEl = document.getElementById('storage-fill');
     this.storageTextEl = document.getElementById('storage-text');
     this.alloyStorageFillEl = document.getElementById('alloy-storage-fill');
     this.alloyStorageTextEl = document.getElementById('alloy-storage-text');
-    this.btnSurrender = document.getElementById('btn-surrender') as HTMLButtonElement | null;
     this.lowPowerBanner = document.getElementById('low-power-banner');
     this.buildInfoCard = document.getElementById('build-info-card');
     this.hudTooltipPopover = this._ensureHudTooltipPopover();
@@ -589,9 +823,7 @@ export class HUDController {
     this._dockTooltipCleanups = [];
     this._buffTooltipCleanups = [];
 
-    this.powerSegmentsEl = document.getElementById('power-segments');
     this.powerReadoutEl = document.getElementById('power-readout');
-    this._powerSegNodes = [];
 
     this.productionGrid = document.getElementById('production-grid');
     this.btnRepair = document.getElementById('btn-repair') as HTMLButtonElement | null;
@@ -601,6 +833,7 @@ export class HUDController {
     // Inspector card
     this.inspectorCard = document.getElementById('inspector-card');
     this.inspectorEmblem = document.getElementById('inspector-emblem');
+    this.inspectorEmblemCount = document.getElementById('inspector-emblem-count');
     this.inspectorName = document.getElementById('inspector-name');
     this.inspectorSub = document.getElementById('inspector-sub');
     this.inspectorVet = document.getElementById('inspector-vet');
@@ -637,6 +870,8 @@ export class HUDController {
     this.stanceBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.stance-btn'));
     this.cmdReturn = document.getElementById('cmd-return') as HTMLButtonElement | null;
     this.cmdRally = document.getElementById('cmd-rally') as HTMLButtonElement | null;
+    this.cmdRepair = document.getElementById('cmd-repair') as HTMLButtonElement | null;
+    this.cmdSell = document.getElementById('cmd-sell') as HTMLButtonElement | null;
     this.cmdPowerToggle = document.getElementById('cmd-power-toggle') as HTMLButtonElement | null;
 
     this._lastInspectorKey = '';
@@ -659,10 +894,7 @@ export class HUDController {
     } catch {
       // Ignore storage failures
     }
-    this._surrenderResetTimer = null;
     this._domCache = Object.create(null);
-    this._toastMessage = '';
-    this._toastUntil = 0;
 
     this._mpStatusEl = null;
     this._chatRoot = null;
@@ -738,12 +970,12 @@ export class HUDController {
     if (typeof document === 'undefined') return null;
     let pill = document.getElementById('hud-perf-pill') as HTMLButtonElement | null;
     if (!pill) {
-      const strip = document.getElementById('tactical-strip');
+      const strip = document.getElementById('hud-status-chips') || document.getElementById('tactical-strip');
       if (!strip) return null;
       pill = document.createElement('button');
       pill.type = 'button';
       pill.id = 'hud-perf-pill';
-      pill.className = 'perf-governor-pill';
+      pill.className = 'ch perf-governor-pill';
       pill.dataset.level = '0';
       pill.hidden = true;
       pill.setAttribute('aria-hidden', 'true');
@@ -754,11 +986,7 @@ export class HUDController {
       lbl.className = 'perf-pill-label';
       lbl.textContent = 'AUTO-TUNE · L1';
       pill.append(dot, lbl);
-      if (this.alertBtn && this.alertBtn.parentElement === strip) {
-        strip.insertBefore(pill, this.alertBtn);
-      } else {
-        strip.appendChild(pill);
-      }
+      strip.appendChild(pill);
     }
     return pill;
   }
@@ -862,34 +1090,26 @@ export class HUDController {
     el.hidden = b;
   }
 
+  /**
+   * Notices go to the toast stack, never to the alert button: the alert button shows sim alerts
+   * and pings only (#136).
+   */
   showToast(message: string, durationMs = 3000): void {
-    this._toastMessage = String(message || '');
-    this._toastUntil = performance.now() + durationMs;
+    const text = String(message || '').trim();
+    if (!text) return;
+    this.hudV2?.pushToast?.(text, '', toastToneForMessage(text), durationMs);
   }
 
   _initMultiplayerChrome(): void {
     if (typeof document === 'undefined') return;
 
-    // 1. Compact P2P status pill inside #tactical-strip (hidden when offline)
-    const strip = document.getElementById('tactical-strip');
+    // 1. Compact P2P status pill inside #hud-status-chips (hidden when offline)
+    const strip = document.getElementById('hud-status-chips') || document.getElementById('tactical-strip');
     if (strip && !document.getElementById('hud-mp-status-pill')) {
       const pill = document.createElement('div');
       pill.id = 'hud-mp-status-pill';
+      pill.className = 'ch hud-mp-status-pill';
       pill.hidden = true;
-      pill.style.cssText = [
-        'display:none',
-        'align-items:center',
-        'gap:5px',
-        'padding:3px 8px',
-        'border:1px solid rgba(44,246,255,0.55)',
-        'border-radius:4px',
-        'background:rgba(12,24,34,0.88)',
-        'color:#7ef9ff',
-        'font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace',
-        'letter-spacing:0.06em',
-        'white-space:nowrap',
-        'box-shadow:0 0 8px rgba(44,246,255,0.18)',
-      ].join(';');
       strip.appendChild(pill);
       this._mpStatusEl = pill;
     }
@@ -1211,17 +1431,6 @@ export class HUDController {
       const el = document.getElementById(`tab-icon-${tab}`);
       if (el) el.innerHTML = TAB_SVGS[tab];
     }
-
-    // Power segments (bottom -> top)
-    if (this.powerSegmentsEl) {
-      this.powerSegmentsEl.replaceChildren();
-      for (let i = 0; i < POWER_SEGMENT_COUNT; i++) {
-        const seg = document.createElement('div');
-        seg.className = 'power-seg';
-        this.powerSegmentsEl.appendChild(seg);
-        this._powerSegNodes.push(seg);
-      }
-    }
   }
 
   _bindEvents(): void {
@@ -1260,6 +1469,26 @@ export class HUDController {
       const nextManual = !this._domCache.musicManualMode;
       this.cb.onSetMusicManualMode?.(nextManual);
     });
+    this.btnJukeboxPrev?.addEventListener('click', (e: MouseEvent) => {
+      e.stopPropagation();
+      this.cb.onPrevTrack?.();
+    });
+    this.btnJukeboxPlay?.addEventListener('click', (e: MouseEvent) => {
+      e.stopPropagation();
+      this.cb.onToggleMusic?.();
+    });
+    this.btnJukeboxNext?.addEventListener('click', (e: MouseEvent) => {
+      e.stopPropagation();
+      this.cb.onNextTrack?.();
+    });
+    this.musicJukeboxVol?.addEventListener('input', () => {
+      const val = Math.max(0, Math.min(100, Number(this.musicJukeboxVol?.value || 0)));
+      this.musicJukeboxVol?.style.setProperty('--v', `${val}%`);
+      if (this.musicJukeboxVolPct) {
+        this.musicJukeboxVolPct.textContent = `${Math.round(val)}%`;
+      }
+      this.cb.onMusicVolumeChange?.(val / 100);
+    });
     const musicJukeboxTabs = this.musicJukeboxTabs;
     musicJukeboxTabs?.addEventListener('click', (e: MouseEvent) => {
       const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-mood]');
@@ -1268,30 +1497,12 @@ export class HUDController {
       for (const tab of musicJukeboxTabs.querySelectorAll<HTMLElement>('[data-mood]')) {
         const active = tab.dataset.mood === this._jukeboxFilter;
         tab.classList.toggle('is-active', active);
+        tab.classList.toggle('on', active);
         tab.setAttribute('aria-selected', String(active));
       }
       this._renderJukeboxList();
     });
     this.btnHelp?.addEventListener('click', () => this.cb.onOpenHelp?.());
-    this.btnSurrender?.addEventListener('click', () => {
-      if (!this.btnSurrender) return;
-      if (this.btnSurrender.classList.contains('confirming')) {
-        if (this._surrenderResetTimer !== null) clearTimeout(this._surrenderResetTimer);
-        this.btnSurrender.classList.remove('confirming');
-        this.btnSurrender.textContent = 'GIVE UP';
-        this.cb.onSurrender?.();
-      } else {
-        this.btnSurrender.classList.add('confirming');
-        this.btnSurrender.textContent = 'CONFIRM?';
-        if (this._surrenderResetTimer !== null) clearTimeout(this._surrenderResetTimer);
-        this._surrenderResetTimer = setTimeout(() => {
-          if (this.btnSurrender) {
-            this.btnSurrender.classList.remove('confirming');
-            this.btnSurrender.textContent = 'GIVE UP';
-          }
-        }, 3500);
-      }
-    });
     this.btnMenu?.addEventListener('click', () => this.cb.onOpenMenu?.());
 
     this.btnPowerEmp?.addEventListener('click', () => this.cb.onActivatePower?.('emp_shockwave'));
@@ -1315,6 +1526,8 @@ export class HUDController {
     }
     this.cmdReturn?.addEventListener('click', () => this.cb.onCommandReturnCargo?.());
     this.cmdRally?.addEventListener('click', () => this.cb.onCommandRallyMode?.());
+    this.cmdRepair?.addEventListener('click', () => this.cb.onCommandRepair?.());
+    this.cmdSell?.addEventListener('click', () => this.cb.onCommandSell?.());
     this.cmdPowerToggle?.addEventListener('click', () => this.cb.onCommandPowerToggle?.());
   }
 
@@ -1470,19 +1683,51 @@ export class HUDController {
         { placement: 'bottom', gap: 8 }
       );
     }
+
+    // 4. Ribbon controls and resource modules: the tooltip plate replaces native `title`.
+    //    Each trigger carries `data-tip`, an optional `data-tip-detail` (live values) and
+    //    `data-tip-keys` (rendered as keycaps, never as a sentence).
+    if (this.hudTooltipPopover) {
+      for (const el of document.querySelectorAll<HTMLElement>('#tactical-strip [data-tip]')) {
+        attachFallbackTooltip(
+          el,
+          this.hudTooltipPopover,
+          (trigger, popover) => {
+            const tip = getRibbonTip(trigger.dataset);
+            this._renderSimpleTooltip(popover, tip.title, tip.detail, 'info', tip.keys);
+          },
+          { placement: 'bottom', gap: 8 }
+        );
+      }
+    }
   }
 
-  _renderSimpleTooltip(popoverEl: HTMLElement | null, title: string, body: string, tone = 'info'): void {
+  _renderSimpleTooltip(
+    popoverEl: HTMLElement | null,
+    title: string,
+    body: string,
+    tone = 'info',
+    keys: readonly string[] = []
+  ): void {
     if (!popoverEl) return;
     popoverEl.dataset.tone = tone;
     popoverEl.replaceChildren();
     const hdr = document.createElement('div');
     hdr.className = 'hud-tip-title';
     hdr.textContent = String(title || 'INFO');
-    const desc = document.createElement('div');
-    desc.className = 'hud-tip-body';
-    desc.textContent = String(body || '');
-    popoverEl.append(hdr, desc);
+    for (const key of keys) {
+      const cap = document.createElement('span');
+      cap.className = 'k hud-tip-key';
+      cap.textContent = key;
+      hdr.append(cap);
+    }
+    popoverEl.append(hdr);
+    if (body) {
+      const desc = document.createElement('div');
+      desc.className = 'hud-tip-body';
+      desc.textContent = String(body);
+      popoverEl.append(desc);
+    }
   }
 
   setFactionTheme(factionId: string): void {
@@ -1658,72 +1903,107 @@ export class HUDController {
       for (const { kind, def } of list) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = isCollapsed ? 'prod-card is-cat-collapsed' : 'prod-card';
+        btn.className = isCollapsed ? 'prod-card cd is-cat-collapsed' : 'prod-card cd';
         btn.dataset.kind = kind;
         btn.dataset.type = def.id;
         btn.dataset.catKey = catKey;
 
-        const progress = document.createElement('div');
-        progress.className = 'prod-progress';
+        const thumb = document.createElement('div');
+        thumb.className = 'prod-thumb';
+
+        const pctOverlayEl = document.createElement('span');
+        pctOverlayEl.className = 'prod-pct-overlay';
+        pctOverlayEl.hidden = true;
+        const pctLabelEl = document.createElement('span');
+        pctLabelEl.className = 'nm prod-pct-val';
+        pctLabelEl.textContent = '0%';
+        const pctBarTrack = document.createElement('span');
+        pctBarTrack.className = 'bar prod-pct-bar';
+        const pctBarEl = document.createElement('i');
+        pctBarEl.className = 'flow';
+        pctBarTrack.appendChild(pctBarEl);
+        pctOverlayEl.append(pctLabelEl, pctBarTrack);
 
         const readyTag = document.createElement('span');
         readyTag.className = 'prod-ready-tag';
-        readyTag.textContent = 'READY';
+        const placingPill = document.createElement('span');
+        placingPill.className = 'nm pulse prod-placing-pill';
+        placingPill.textContent = 'PLACING';
+        readyTag.appendChild(placingPill);
         readyTag.hidden = true;
+
+        const shortfallEl = document.createElement('span');
+        shortfallEl.className = 'prod-shortfall-bar';
+        shortfallEl.hidden = true;
+        const shortfallTextEl = document.createElement('span');
+        shortfallTextEl.className = 'nm prod-shortfall-text';
+        shortfallEl.appendChild(shortfallTextEl);
+
+        const lockOverlayEl = document.createElement('span');
+        lockOverlayEl.className = 'prod-lock-overlay';
+        lockOverlayEl.hidden = true;
+        lockOverlayEl.innerHTML = `<svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 015 0v2.5"/></svg>`;
 
         const doneTag = document.createElement('span');
         doneTag.className = 'prod-done-tag';
-        doneTag.textContent = 'DONE ✓';
+        doneTag.innerHTML = `<span class="nm prod-online-pill">ONLINE</span>`;
         doneTag.hidden = true;
 
         let popBadge = null;
         let popCapTag = null;
         if (kind === 'unit') {
           popBadge = document.createElement('span');
-          popBadge.className = 'prod-pop-badge';
-          popBadge.textContent = `${def.popCost ?? 1} POP`;
+          popBadge.className = 'prod-pop-badge nm';
+          popBadge.textContent = `${def.popCost ?? 1}P`;
 
           popCapTag = document.createElement('span');
           popCapTag.className = 'prod-pop-cap-tag';
-          popCapTag.textContent = `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, activeFactionId).toUpperCase()}`;
+          const popCapPill = document.createElement('span');
+          popCapPill.className = 'nm prod-popcap-pill';
+          popCapPill.textContent = `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, activeFactionId).toUpperCase()}`;
+          popCapTag.appendChild(popCapPill);
           popCapTag.hidden = true;
         }
 
         const queueBadge = document.createElement('span');
-        queueBadge.className = 'prod-queue-badge';
+        queueBadge.className = 'prod-queue-badge nm';
         queueBadge.hidden = true;
 
         const art = document.createElement('div');
         art.className = 'prod-art';
         art.innerHTML = getEntityIconHtml(def.id, this._factionIcons);
 
-        const nameEl = document.createElement('div');
-        nameEl.className = 'prod-name';
-        nameEl.textContent = getDefShort(def, activeFactionId);
-
-        const meta = document.createElement('div');
-        meta.className = 'prod-meta';
-
-        const costEl = document.createElement('span');
-        costEl.className = 'prod-cost';
-        costEl.textContent = `$${def.cost}`;
-
         const powerEl = document.createElement('span');
-        powerEl.className = 'prod-power';
+        powerEl.className = 'prod-power nm';
         if (kind === 'building') {
           const pw = def.power || 0;
-          powerEl.textContent = pw >= 0 ? `+${pw}⚡` : `${pw}⚡`;
+          powerEl.innerHTML = `<svg viewBox="0 0 16 16" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 1L3 9h4l-1 6 6-8H8z"/></svg>${pw >= 0 ? `+${pw}` : `${pw}`}`;
           powerEl.classList.add(pw >= 0 ? 'pos' : 'neg');
         } else {
           powerEl.textContent = `${def.buildTime}s`;
         }
 
-        meta.append(costEl, powerEl);
-        if (popBadge && popCapTag) {
-          btn.append(progress, readyTag, doneTag, popBadge, popCapTag, queueBadge, art, nameEl, meta);
-        } else {
-          btn.append(progress, readyTag, doneTag, queueBadge, art, nameEl, meta);
-        }
+        thumb.append(art, powerEl, pctOverlayEl, readyTag, doneTag, shortfallEl, lockOverlayEl, queueBadge);
+        if (popBadge) thumb.appendChild(popBadge);
+        if (popCapTag) thumb.appendChild(popCapTag);
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'prod-name cdn';
+        nameEl.textContent = getDefShort(def, activeFactionId);
+
+        const meta = document.createElement('div');
+        meta.className = 'prod-meta cdm';
+
+        const costEl = document.createElement('span');
+        costEl.className = 'prod-cost';
+        costEl.textContent = `$${def.cost}`;
+
+        const alloyEl = document.createElement('span');
+        alloyEl.className = 'prod-alloy';
+        alloyEl.textContent = (def.alloyCost || 0) > 0 ? `${def.alloyCost}A` : '';
+
+        meta.append(costEl, alloyEl);
+        btn.append(thumb, nameEl, meta);
 
         btn.addEventListener('click', (e) => {
           this.cb.onProductionClick?.(kind, def.id, e);
@@ -1741,7 +2021,7 @@ export class HUDController {
               this._activeInfoMeta = { kind, def };
               this._renderBuildInfoCard(kind, def, this._lastSim);
             },
-            { placement: 'left', gap: 10, rightReserve: 294 }
+            { placement: 'left', gap: 10, rightReserve: 354 }
           );
           this._cardTooltipCleanups.push(cleanup);
         }
@@ -1751,13 +2031,19 @@ export class HUDController {
           btn,
           art,
           nameEl,
-          progress,
+          pctOverlayEl,
+          pctLabelEl,
+          pctBarEl,
+          shortfallEl,
+          shortfallTextEl,
+          lockOverlayEl,
           readyTag,
           doneTag,
           popBadge,
           popCapTag,
           queueBadge,
           costEl,
+          alloyEl,
           def,
           kind,
         });
@@ -1900,7 +2186,7 @@ export class HUDController {
       const prereqNames = prereqs.map((p: string) => {
         const pDef = (BUILDINGS as Record<string, HudEntityDef>)[p];
         const pName = pDef ? getDefName(pDef, factionId) : p.toUpperCase();
-        return ownedTypes.has(p) ? `${pName} ✓` : pName;
+        return formatRequirement(pName, ownedTypes.has(p), false);
       });
       const statusText = !prereqsMet
         ? 'LOCKED'
@@ -2016,26 +2302,18 @@ export class HUDController {
         (UNITS as Record<string, HudEntityDef>)[p];
       const pName = pDef ? getDefName(pDef, factionId) : p.toUpperCase();
       const met = ownedTypes.has(p) || isResearchDone(p);
-      return met ? `${pName} ✓` : pName;
+      return formatRequirement(pName, met, Boolean((RESEARCH as Record<string, unknown>)[p]));
     });
     const prereqsMet = prereqList.every((p: string) => ownedTypes.has(p) || isResearchDone(p));
 
-    const tierText = kind === 'research' ? 'RESEARCH' : `TIER ${def.tier || 1}`;
-    const researchCostMult =
-      kind === 'research' ? (sim?.strategy?.getDirectiveBonuses?.(playerTeam)?.researchCostMult ?? 1.0) : 1.0;
-    const effCost =
-      kind === 'research'
-        ? Math.round(def.cost * researchCostMult)
-        : typeof sim?.getEffectiveCost === 'function'
-          ? sim.getEffectiveCost(playerTeam, def.cost)
-          : Math.round(def.cost * (factionDef?.costMult ?? 1.0));
+    const { vtx: effCost, alloy: effAlloy } = getEffectiveItemCost(sim, playerTeam, kind, def);
     const pwrChip =
       kind === 'building' && def.power
-        ? `<span class="info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power}⚡</span>`
+        ? `<span class="ch info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power} PWR</span>`
         : '';
     const alloyChip =
-      (def.alloyCost || 0) > 0
-        ? `<span class="info-cost-chip alloy ${alloy < def.alloyCost ? 'lack' : ''}">${def.alloyCost} ALLOY</span>`
+      effAlloy > 0
+        ? `<span class="ch info-cost-chip alloy ${alloy < effAlloy ? 'lack' : ''}">${effAlloy} ALLOY</span>`
         : '';
     const popUsage = kind === 'unit' && typeof sim?.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
@@ -2043,27 +2321,39 @@ export class HUDController {
       popUsage && (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? 120)
     );
     const popChip =
-      kind === 'unit' ? `<span class="info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} POP</span>` : '';
+      kind === 'unit' ? `<span class="ch info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} POP</span>` : '';
     if (popBlocked) {
       bonuses.unshift(`POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, factionId).toUpperCase()}`);
     }
 
+    const doneItem = kind === 'research' && isResearchDone(def.id);
+    const stateLabel = doneItem
+      ? 'ONLINE'
+      : !prereqsMet
+        ? 'LOCKED'
+        : team.readyBuilding === def.id
+          ? 'PLACING'
+          : kind === 'research'
+            ? 'RESEARCH'
+            : `TIER ${def.tier || 1}`;
+    card.dataset.tone = kind === 'research' ? 'orchid' : !prereqsMet ? 'muted' : 'cyan';
+
     card.innerHTML = `
       <div class="info-card-head">
         <h3 class="info-card-title">${getDefName(def, factionDef?.id || team.faction || 'ironbloom')}</h3>
-        <span class="info-card-tier">${tierText}</span>
+        <span class="ch info-card-tier ${!prereqsMet ? 'is-locked' : kind === 'research' ? 'is-orchid' : ''}">${stateLabel}</span>
       </div>
       <div class="info-card-costs">
-        <span class="info-cost-chip vtx ${credits < effCost ? 'lack' : ''}">$${effCost} VTX</span>
+        <span class="ch info-cost-chip vtx ${credits < effCost ? 'lack' : ''}">$${effCost} VTX</span>
         ${alloyChip}
         ${popChip}
         ${pwrChip}
-        <span class="info-cost-chip time">${def.buildTime}s</span>
+        <span class="ch info-cost-chip time">${def.buildTime}s</span>
       </div>
       <p class="info-card-desc">${getDefDesc(def, factionDef?.id || team.faction || 'ironbloom')}</p>
       ${stats.length ? `<div class="info-card-stats">${stats.map(([k, v]) => `<div class="info-stat"><span>${k}</span><span>${v}</span></div>`).join('')}</div>` : ''}
       ${bonuses.length ? `<div class="info-card-bonus">${bonuses.join(' · ')}</div>` : ''}
-      <div class="info-card-req ${prereqsMet ? '' : 'locked'}">REQ: ${prereqNames.length ? prereqNames.join(' + ') : 'NONE'}</div>
+      <div class="info-card-req nm ${prereqsMet ? 'met' : 'locked'}">REQ: ${prereqNames.length ? prereqNames.join(' + ') : 'NONE'}</div>
     `;
   }
 
@@ -2101,25 +2391,36 @@ export class HUDController {
       const unlocked = owned && online && !lowPowerBlocked;
       const cd = getCooldown(powerId);
       const isActive = uiState.mode === modeKey;
-      const isReady = unlocked && cd <= 0.05;
+      const fullCd =
+        typeof sim.getPowerFullCooldown === 'function'
+          ? sim.getPowerFullCooldown(playerTeam, powerId)
+          : Number(def?.cooldown || 45);
+      const { state, fillPct } = getPowerButtonState(unlocked, cd, fullCd, isActive);
 
-      btn.disabled = !unlocked || cd > 0.05;
-      btn.classList.toggle('locked', !unlocked);
-      btn.classList.toggle('cooldown', unlocked && !isReady);
-      btn.classList.toggle('ready', isReady && !isActive);
-      btn.classList.toggle('active', isActive);
-      btn.setAttribute('aria-pressed', String(isActive));
+      btn.disabled = state === 'locked' || state === 'cooldown';
+      btn.classList.toggle('locked', state === 'locked');
+      btn.classList.toggle('lk', state === 'locked');
+      btn.classList.toggle('cooldown', state === 'cooldown');
+      btn.classList.toggle('ready', state === 'ready');
+      btn.classList.toggle('active', state === 'active');
+      btn.classList.toggle('on', state === 'active');
+      btn.setAttribute('aria-pressed', String(state === 'active'));
+
+      const fillEl = btn.querySelector<HTMLElement>('.power-cd-fill');
+      if (fillEl) {
+        fillEl.style.width = `${fillPct.toFixed(1)}%`;
+      }
 
       if (!owned) {
-        statusEl.textContent = lockedLabel;
+        statusEl.textContent = `LOCKED · ${lockedLabel}`;
       } else if (lowPowerBlocked) {
-        statusEl.textContent = 'LOW PWR';
+        statusEl.textContent = 'LOCKED · LOW PWR';
       } else if (!online) {
-        statusEl.textContent = 'OFFLINE';
+        statusEl.textContent = 'LOCKED · OFFLINE';
       } else if (isActive) {
-        statusEl.textContent = 'TARGET';
+        statusEl.textContent = 'TARGETING';
       } else if (cd > 0.05) {
-        statusEl.textContent = `${Math.ceil(cd)}s`;
+        statusEl.textContent = `COOLDOWN · ${Math.ceil(cd)}s`;
       } else {
         statusEl.textContent = 'READY';
       }
@@ -2243,23 +2544,14 @@ export class HUDController {
     const activePings = sim.alertPings || [];
     const latestPing = activePings.length > 0 ? activePings[activePings.length - 1] : null;
     const isFreshLegacy = latestLegacy && (sim.time ?? 0) - (latestLegacy.time ?? 0) < 10.0;
-    const hasToast = this._toastMessage && performance.now() < this._toastUntil;
     if (this.alertTextEl && this.alertBtn) {
-      const pingLabel = latestPing ? `${latestPing.label || 'TACTICAL ALERT'} — [B]` : null;
-      const alertTxt = hasToast
-        ? this._toastMessage
-        : pingLabel
-          ? pingLabel
-          : isFreshLegacy
-            ? latestLegacy.message || latestLegacy.text || 'TACTICAL ALERT'
-            : 'ALL SYSTEMS NOMINAL';
-      this._setText('alertText', this.alertTextEl, alertTxt);
-      const urgent = Boolean(
-        (!hasToast &&
-          latestPing &&
-          (latestPing.kind === 'attack' || latestPing.kind === 'enemy' || latestPing.kind === 'unit_attack')) ||
-        (!hasToast && isFreshLegacy && (latestLegacy.type === 'attack' || latestLegacy.kind === 'attack'))
-      );
+      const { hasAlert, urgent, text: alertTxt } = getAlertButtonState(latestPing, isFreshLegacy ? latestLegacy : null);
+      this._setHidden('alertTicker', this.alertBtn, !hasAlert);
+      if (hasAlert) {
+        this._setText('alertText', this.alertTextEl, alertTxt);
+      }
+      if (this.alertJumpEl) this.alertJumpEl.hidden = !urgent && !latestPing;
+      if (this.alertKeyEl) this.alertKeyEl.hidden = !urgent && !latestPing;
       if (this._domCache.alertUrgent !== urgent) {
         this._domCache.alertUrgent = urgent;
         this.alertBtn.classList.toggle('urgent', urgent);
@@ -2345,15 +2637,52 @@ export class HUDController {
         : musicState.title || 'Soundtrack';
       if (this._domCache.musicTip !== titleTip) {
         this._domCache.musicTip = titleTip;
-        this.musicTrackTitle.title = titleTip;
+        this.musicTrackTitle.dataset.tipDetail = titleTip;
       }
 
       if (this._domCache.musicManualMode !== manualMode) {
         this._domCache.musicManualMode = manualMode;
         if (this.musicJukeboxModeBtn) {
-          this.musicJukeboxModeBtn.textContent = manualMode ? 'FREE PLAY' : 'AUTO MOOD';
+          const isAuto = !manualMode;
+          this.musicJukeboxModeBtn.classList.toggle('on', isAuto);
           this.musicJukeboxModeBtn.classList.toggle('is-manual', manualMode);
+          this.musicJukeboxModeBtn.setAttribute('aria-checked', String(isAuto));
           this.musicJukeboxModeBtn.setAttribute('aria-pressed', String(manualMode));
+        }
+      }
+      this._setText('jukeboxNowTitle', this.musicJukeboxNowTitle, musicState.title || 'OFFLINE');
+      const curTrack = this._musicCatalog.find((t) => t.id === musicState.trackId);
+      const nowMood = curTrack?.beatless ? 'CHILL' : (musicState.mode || 'AMBIENT').toUpperCase();
+      this._setText(
+        'jukeboxNowTag',
+        this.musicJukeboxNowTag,
+        `${nowMood} · ${musicState.bpm || 0}${musicState.tag ? ` · ${String(musicState.tag).toUpperCase()}` : ''}`
+      );
+      if (this.musicJukeboxEq) {
+        this.musicJukeboxEq.classList.toggle('is-paused', effectivelyMuted);
+      }
+      if (this.btnJukeboxPlay && this._domCache.jukeboxPlaying !== !effectivelyMuted) {
+        this._domCache.jukeboxPlaying = !effectivelyMuted;
+        this.btnJukeboxPlay.classList.toggle('on', !effectivelyMuted);
+        this.btnJukeboxPlay.innerHTML = effectivelyMuted
+          ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5l7 4.5-7 4.5z"/></svg>'
+          : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>';
+      }
+      if (this.musicJukeboxVol) {
+        const setVolEl = document.getElementById('set-music-vol') as HTMLInputElement | null;
+        const rawVol =
+          typeof (uiState as Record<string, unknown>).musicVol === 'number'
+            ? Math.round(((uiState as Record<string, unknown>).musicVol as number) * 100)
+            : setVolEl
+              ? Math.round(Number(setVolEl.value || 50))
+              : null;
+        if (rawVol !== null && this._domCache.jukeboxVol !== rawVol) {
+          this._domCache.jukeboxVol = rawVol;
+          this.musicJukeboxVol.value = String(rawVol);
+          this.musicJukeboxVol.style.setProperty('--v', `${rawVol}%`);
+          if (this.musicJukeboxVolPct) {
+            this.musicJukeboxVolPct.textContent = `${rawVol}%`;
+          }
         }
       }
       if (musicState.trackId !== this._lastActiveTrackId) {
@@ -2394,23 +2723,27 @@ export class HUDController {
       return t.mood === filter;
     });
     if (this.musicJukeboxCount) {
-      this.musicJukeboxCount.textContent = `SOUNDTRACK (${items.length}/${this._musicCatalog.length})`;
+      this.musicJukeboxCount.textContent = `(${items.length}/${this._musicCatalog.length})`;
     }
     this.musicJukeboxList.replaceChildren();
     for (let i = 0; i < items.length; i++) {
       const tr = items[i];
       const row = document.createElement('button');
       row.type = 'button';
-      row.className = 'music-jukebox-row';
+      row.className = 'tr music-jukebox-row';
       row.dataset.trackId = tr.id;
       row.setAttribute('role', 'option');
       const isCur = tr.id === this._lastActiveTrackId;
-      if (isCur) row.classList.add('is-active');
+      if (isCur) row.classList.add('is-active', 'on');
       row.setAttribute('aria-selected', String(isCur));
+
+      const num = document.createElement('span');
+      num.className = 'music-jukebox-row-no';
+      num.textContent = String(i + 1).padStart(2, '0');
 
       const left = document.createElement('span');
       left.className = 'music-jukebox-row-main';
-      left.textContent = `${isCur ? '▶ ' : ''}${tr.title}`;
+      left.textContent = `${tr.title}`;
 
       const meta = document.createElement('span');
       meta.className = `music-jukebox-row-mood mood-${tr.mood}`;
@@ -2418,7 +2751,7 @@ export class HUDController {
       meta.textContent = `${moodTxt} · ${tr.bpm || 0}`;
 
       row.title = `${tr.title} — ${tr.tag || 'Malfuture OST'} (${tr.bpm || 0} BPM)`;
-      row.append(left, meta);
+      row.append(num, left, meta);
       row.addEventListener('click', (e) => {
         e.stopPropagation();
         this.cb.onSelectTrack?.(tr.id);
@@ -2432,12 +2765,8 @@ export class HUDController {
     for (const row of this.musicJukeboxList.querySelectorAll<HTMLElement>('.music-jukebox-row')) {
       const isCur = row.dataset.trackId === this._lastActiveTrackId;
       row.classList.toggle('is-active', isCur);
+      row.classList.toggle('on', isCur);
       row.setAttribute('aria-selected', String(isCur));
-      const main = row.querySelector('.music-jukebox-row-main');
-      if (main) {
-        const cleanTitle = (main.textContent || '').replace(/^▶\s*/, '');
-        main.textContent = isCur ? `▶ ${cleanTitle}` : cleanTitle;
-      }
     }
   }
 
@@ -2449,20 +2778,41 @@ export class HUDController {
     const alloyRate = team.alloyIncome ?? 0;
     const alloyDrain = team.alloyDrain ?? 0;
     const alloyNet = alloyRate - alloyDrain;
+    const isVtxFull = credits >= storage;
+    const isAlloyFull = alloy >= alloyCap;
 
     if (this.creditsEl) {
-      const cStr = String(credits)
-        .padStart(5, '0')
-        .replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-      this._setText('credits', this.creditsEl, cStr);
+      this._setText('credits', this.creditsEl, credits.toLocaleString());
+    }
+    if (this.resVtxModEl) {
+      this.resVtxModEl.classList.toggle('is-full', isVtxFull);
+      const vtxTip = `Storage ${credits} / ${storage}`;
+      if (this._domCache.vtxTip !== vtxTip) {
+        this._domCache.vtxTip = vtxTip;
+        this.resVtxModEl.dataset.tipDetail = vtxTip;
+      }
+    }
+    if (this.vtxRateEl) {
+      this._setText(
+        'ribbonVtxRate',
+        this.vtxRateEl,
+        isVtxFull ? 'FULL' : formatRatePerMin(this.hudV2?.lastVtxPerMin ?? 0)
+      );
     }
     if (this.alloyEl) {
       this._setText('alloy', this.alloyEl, String(alloy).toLocaleString());
     }
+    if (this.resAlloyModEl) {
+      this.resAlloyModEl.classList.toggle('is-full', isAlloyFull);
+    }
     if (this.alloyRateEl) {
-      const sign = alloyNet >= 0 ? '+' : '';
-      this._setText('alloyRate', this.alloyRateEl, `${sign}${alloyNet.toFixed(1)}/s`);
-      this.alloyRateEl.style.color = alloyDrain > 0.05 ? (alloyNet < 0 ? '#ff6b4a' : '#f5c438') : '';
+      if (isAlloyFull) {
+        this._setText('alloyRate', this.alloyRateEl, 'FULL');
+      } else {
+        const alloyPerMin = Math.round(alloyNet * 60);
+        const sign = alloyPerMin >= 0 ? '+' : '';
+        this._setText('alloyRate', this.alloyRateEl, `${sign}${alloyPerMin}/m`);
+      }
       this.alloyRateEl.title =
         alloyDrain > 0.05
           ? `Income +${alloyRate.toFixed(1)}/s | Repair Drain -${alloyDrain.toFixed(1)}/s`
@@ -2471,17 +2821,15 @@ export class HUDController {
     if (this.storageFillEl) {
       const pct = clamp((credits / storage) * 100, 0, 100);
       this._setStyleWidth('storageW', this.storageFillEl, `${pct.toFixed(1)}%`);
-      const isFull = credits >= storage;
-      if (this._domCache.storageFull !== isFull) {
-        this._domCache.storageFull = isFull;
-        this.storageFillEl.classList.toggle('full', isFull);
+      if (this._domCache.storageFull !== isVtxFull) {
+        this._domCache.storageFull = isVtxFull;
+        this.storageFillEl.classList.toggle('full', isVtxFull);
       }
     }
     this._setText('storageText', this.storageTextEl, `${credits}/${storage}`);
     if (this.alloyStorageFillEl) {
       const aPct = clamp((alloy / alloyCap) * 100, 0, 100);
       this._setStyleWidth('alloyStorageW', this.alloyStorageFillEl, `${aPct.toFixed(1)}%`);
-      const isAlloyFull = alloy >= alloyCap;
       if (this._domCache.alloyStorageFull !== isAlloyFull) {
         this._domCache.alloyStorageFull = isAlloyFull;
         this.alloyStorageFillEl.classList.toggle('full', isAlloyFull);
@@ -2501,11 +2849,10 @@ export class HUDController {
       const isWarn = !isFull && ratio >= 0.85;
       if (this.popValEl) {
         this._setText('popVal', this.popValEl, `${used}/${cap}`);
-        if (this._domCache.popValCls !== `${isWarn}|${isFull}`) {
-          this._domCache.popValCls = `${isWarn}|${isFull}`;
-          this.popValEl.classList.toggle('is-warn', isWarn);
-          this.popValEl.classList.toggle('is-full', isFull);
-        }
+      }
+      if (this.popStorageFillEl) {
+        const popPct = clamp(ratio * 100, 0, 100);
+        this._setStyleWidth('popStorageW', this.popStorageFillEl, `${popPct.toFixed(1)}%`);
       }
       const popYardName = getDefName(BUILDINGS.yard, team.faction || this._activeFaction || 'ironbloom');
       const popTip =
@@ -2520,53 +2867,32 @@ export class HUDController {
         }
         if (this._domCache.popTip !== popTip) {
           this._domCache.popTip = popTip;
-          this.popRowEl.title = popTip;
+          this.popRowEl.dataset.tipDetail = popTip;
         }
-      } else if (this.popValEl && this._domCache.popTip !== popTip) {
-        this._domCache.popTip = popTip;
-        this.popValEl.title = popTip;
       }
     }
 
     const produced = Math.max(0, Math.round(team.powerProduced ?? 20));
     const consumed = Math.max(0, Math.round(team.powerConsumed ?? 0));
+    const netPower = produced - consumed;
     const lowPower = produced < consumed;
 
     this._setHidden('lowPower', this.lowPowerBanner, !lowPower);
     this._setText('powerReadout', this.powerReadoutEl, `${produced}/${consumed}`);
-
-    // Positive grid (produced >= consumed) maps to 62%..100% (green); low-power maps < 55% (amber/red only)
-    let litCount;
-    if (produced >= consumed) {
-      if (produced === 0 && consumed === 0) {
-        litCount = 0;
-      } else if (consumed === 0) {
-        litCount = POWER_SEGMENT_COUNT;
-      } else {
-        const baseGreen = Math.round(POWER_SEGMENT_COUNT * 0.62);
-        const surplusRatio = clamp((produced - consumed) / Math.max(40, consumed), 0, 1);
-        litCount = clamp(
-          baseGreen + Math.round((POWER_SEGMENT_COUNT - baseGreen) * surplusRatio),
-          baseGreen,
-          POWER_SEGMENT_COUNT
-        );
-      }
-    } else {
-      const maxBrownout = Math.floor(POWER_SEGMENT_COUNT * 0.55) - 1;
-      const deficitRatio = produced / Math.max(1, consumed);
-      litCount = clamp(Math.round(deficitRatio * maxBrownout), produced > 0 ? 2 : 1, maxBrownout);
+    if (this.powerDeltaEl) {
+      this._setText('powerDelta', this.powerDeltaEl, netPower >= 0 ? `+${netPower}` : `${netPower}`);
     }
-
-    if (this._domCache.powerLitCount !== litCount) {
-      this._domCache.powerLitCount = litCount;
-      for (let i = 0; i < this._powerSegNodes.length; i++) {
-        const seg = this._powerSegNodes[i];
-        const isLit = i < litCount;
-        let zone = 'red';
-        if (i >= Math.floor(POWER_SEGMENT_COUNT * 0.55)) zone = 'green';
-        else if (i >= Math.floor(POWER_SEGMENT_COUNT * 0.28)) zone = 'amber';
-        seg.className = isLit ? `power-seg lit ${zone}` : 'power-seg';
+    if (this.resPowerRowEl) {
+      this.resPowerRowEl.classList.toggle('is-deficit', lowPower);
+      const powerTip = `Supply ${produced}, draw ${consumed}`;
+      if (this._domCache.powerTip !== powerTip) {
+        this._domCache.powerTip = powerTip;
+        this.resPowerRowEl.dataset.tipDetail = powerTip;
       }
+    }
+    if (this.powerBarFillEl) {
+      const barPct = lowPower ? 100 : produced <= 0 ? 0 : clamp((consumed / produced) * 100, 0, 100);
+      this._setStyleWidth('powerBarW', this.powerBarFillEl, `${barPct.toFixed(1)}%`);
     }
   }
 
@@ -2613,6 +2939,50 @@ export class HUDController {
     const dQueue = team.droidQueue || team.queues?.droid || null;
     const vQueue = team.vehicleQueue || team.queues?.vehicle || null;
     const rQueue = team.researchQueue || team.queues?.research || null;
+
+    // Update vertical tab rail queue activity meters (#132)
+    if (typeof document !== 'undefined') {
+      const headPct = (q: any, fallbackBuildingMax = 0): number => {
+        if (fallbackBuildingMax > 0) return clamp(fallbackBuildingMax * 100, 0, 100);
+        if (Array.isArray(q) && q.length > 0) {
+          const item = q[0];
+          const tot = item.total ?? item.buildTime ?? 10;
+          const prog = item.progress ?? (item.remaining != null ? Math.max(0, tot - item.remaining) : 0);
+          return Math.max(8, clamp((prog / Math.max(0.01, tot)) * 100, 0, 100));
+        }
+        if (q && (q.active || (Array.isArray(q.items) && q.items.length > 0))) {
+          const tot = q.active?.total ?? q.total ?? 10;
+          const prog = q.active?.progress ?? q.progress ?? 0;
+          return Math.max(8, clamp((prog / Math.max(0.01, tot)) * 100, 0, 100));
+        }
+        return 0;
+      };
+      let maxBuildProg = 0;
+      for (const cur of constructingByType.values()) {
+        if (cur.maxProg > maxBuildProg) maxBuildProg = cur.maxProg;
+      }
+      const tabPcts: Record<string, number> = {
+        structures: readyBuilding ? 100 : headPct(bQueue, maxBuildProg),
+        droids: headPct(dQueue),
+        vehicles: headPct(vQueue),
+        research: headPct(rQueue),
+      };
+      // The rail's buttons are static: look them up once and write only on change.
+      this._tabRail ??= Array.from(document.querySelectorAll<HTMLElement>('.build-tab'), (tabBtn) => ({
+        tabBtn,
+        name: tabBtn.dataset.tab || '',
+        barEl: tabBtn.querySelector<HTMLElement>('.tab-progress'),
+      }));
+      for (const { tabBtn, name, barEl } of this._tabRail) {
+        const p = tabPcts[name] ?? 0;
+        const h = `${p.toFixed(1)}%`;
+        const key = `tabRail:${name}`;
+        if (this._domCache[key] === h) continue;
+        this._domCache[key] = h;
+        tabBtn.classList.toggle('has-activity', p > 0);
+        if (barEl) barEl.style.height = h;
+      }
+    }
 
     const isResearchDone = (id: string): boolean => {
       if (typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
@@ -2670,37 +3040,50 @@ export class HUDController {
     };
 
     const localFactionId = (team.faction || team.factionId || 'ironbloom') as FactionId;
-    const factionCostMult = FACTIONS[localFactionId]?.costMult ?? 1.0;
     const popUsage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     const popUsedQueued = popUsage ? (popUsage.used || 0) + (popUsage.queued || 0) : 0;
     const popCap = popUsage ? (popUsage.cap ?? 120) : 120;
 
-    const researchCostMult = sim.strategy?.getDirectiveBonuses?.(playerTeam)?.researchCostMult ?? 1.0;
     for (const entry of this._cards.values()) {
-      const { btn, nameEl, progress, readyTag, doneTag, popBadge, popCapTag, queueBadge, costEl, def, kind } = entry;
+      const {
+        btn,
+        nameEl,
+        pctOverlayEl,
+        pctLabelEl,
+        pctBarEl,
+        shortfallEl,
+        shortfallTextEl,
+        lockOverlayEl,
+        readyTag,
+        doneTag,
+        popBadge,
+        popCapTag,
+        queueBadge,
+        costEl,
+        alloyEl,
+        def,
+        kind,
+      } = entry;
       const cardShort = getDefShort(def, localFactionId);
       const prereqsMet = (def.prereq || []).every((p: string) => ownedTypes.has(p) || isResearchDone(p));
       const alloy = team.alloy ?? 0;
-      const effCost =
-        kind === 'research'
-          ? Math.round(def.cost * researchCostMult)
-          : typeof sim.getEffectiveCost === 'function'
-            ? sim.getEffectiveCost(playerTeam, def.cost)
-            : Math.round(def.cost * factionCostMult);
-      const affordable = credits >= effCost && alloy >= (def.alloyCost || 0);
+      const { vtx: effCost, alloy: effAlloyCost } = getEffectiveItemCost(sim, playerTeam, kind, def);
+      const shortfall = computeBuildShortfall(effCost, effAlloyCost, credits, alloy);
+      const affordable = !shortfall.isShort;
       const costText = `$${effCost}`;
+      const alloyText = effAlloyCost > 0 ? `${effAlloyCost}A` : '';
       const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
       const isPopCapped = Boolean(kind === 'unit' && popUsage && popUsedQueued + popCost > popCap);
 
       let pct = 0;
       let count = 0;
-      let isReady = false;
+      let isPlacingState = false;
       let isDone = false;
 
       if (kind === 'building') {
         const activeBuild = constructingByType.get(def.id);
         if (placingType === def.id || readyBuilding === def.id) {
-          isReady = true;
+          isPlacingState = true;
           pct = activeBuild ? clamp(activeBuild.maxProg * 100, 0, 100) : 100;
           count = activeBuild ? activeBuild.count : 0;
         } else if (activeBuild) {
@@ -2728,22 +3111,43 @@ export class HUDController {
         count = info.count;
       }
 
-      const pctStr = `${isDone ? 0 : pct.toFixed(1)}%`;
-      const unaff = !affordable && !isReady && !isDone && count === 0;
-      const isPlacingCard = kind === 'building' && placingType === def.id;
-      const stateKey = `${prereqsMet ? 1 : 0}|${isDone ? 1 : 0}|${isReady ? 1 : 0}|${isPlacingCard ? 1 : 0}|${isPopCapped ? 1 : 0}|${popCost}|${unaff ? 1 : 0}|${count}|${costText}|${pctStr}|${cardShort}`;
+      const pctRounded = Math.round(clamp(pct, 0, 100));
+      const cardState = getBuildCardState({
+        kind,
+        prereqsMet,
+        isDone,
+        isPlacing: isPlacingState,
+        inProgress: pct > 0 || count > 0,
+        isShort: !affordable,
+        isPopCapped,
+      });
+      const isLockedCard = cardState === 'locked';
+      const isActiveCard = cardState === 'constructing' || cardState === 'training';
+      const unaff = cardState === 'short';
+      const stateKey = `${isLockedCard ? 1 : 0}|${isDone ? 1 : 0}|${isPlacingState ? 1 : 0}|${isActiveCard ? 1 : 0}|${isPopCapped ? 1 : 0}|${popCost}|${unaff ? shortfall.label : ''}|${count}|${costText}|${alloyText}|${pctRounded}|${cardShort}`;
       if (entry._lastStateKey === stateKey) continue;
       entry._lastStateKey = stateKey;
 
       if (nameEl) nameEl.textContent = cardShort;
       costEl.textContent = costText;
-      btn.disabled = !prereqsMet || isDone || isPopCapped;
-      btn.classList.toggle('locked', !prereqsMet && !isDone);
+      alloyEl.textContent = alloyText;
+
+      if (btn.dataset.cardState !== cardState) btn.dataset.cardState = cardState;
+      btn.disabled = isLockedCard || isDone || isPopCapped;
+      btn.classList.toggle('locked', isLockedCard);
+      btn.classList.toggle('lk', isLockedCard);
       btn.classList.toggle('is-pop-capped', prereqsMet && !isDone && isPopCapped);
       btn.classList.toggle('research-done', isDone);
-      btn.classList.toggle('active-build', pct > 0 && !isReady && !isDone);
-      btn.classList.toggle('ready-place', isReady);
-      costEl.classList.toggle('unaffordable', unaff);
+      btn.classList.toggle('active-build', isActiveCard);
+      btn.classList.toggle('ab', isActiveCard);
+      btn.classList.toggle('ready-place', isPlacingState);
+      btn.classList.toggle('pc', isPlacingState);
+      btn.classList.toggle('na', unaff);
+
+      costEl.classList.toggle('unaffordable', unaff && shortfall.shortVtx > 0);
+      costEl.classList.toggle('is-short', unaff && shortfall.shortVtx > 0);
+      alloyEl.classList.toggle('is-short', unaff && shortfall.shortAlloy > 0);
+
       if (kind === 'unit') {
         const localFaction =
           this._lastSim?.teams?.[this._lastSim?.localTeam ?? this._lastSim?.playerTeam ?? 0]?.faction ||
@@ -2756,18 +3160,29 @@ export class HUDController {
       }
 
       if (popBadge) {
-        popBadge.textContent = `${popCost} POP`;
+        popBadge.textContent = `${popCost}P`;
         popBadge.classList.toggle('is-capped', isPopCapped);
       }
       if (popCapTag) {
         popCapTag.hidden = !(prereqsMet && !isDone && isPopCapped);
       }
 
-      progress.style.height = pctStr;
-      readyTag.textContent = kind === 'building' && placingType === def.id ? 'PLACE' : 'READY';
-      readyTag.hidden = !isReady;
+      pctOverlayEl.hidden = !isActiveCard;
+      if (isActiveCard) {
+        pctLabelEl.textContent = `${pctRounded}%`;
+        pctBarEl.style.width = `${pctRounded}%`;
+      }
+
+      readyTag.hidden = !isPlacingState;
+      lockOverlayEl.hidden = !isLockedCard;
+      shortfallEl.hidden = !unaff;
+      if (unaff) {
+        shortfallTextEl.textContent = shortfall.label;
+      }
+
       if (doneTag) doneTag.hidden = !isDone;
-      if (count > 0 && !isDone) {
+      // Training shows its queue (×1 and up); construction shows a count only for several sites.
+      if (count > (kind === 'building' ? 1 : 0) && !isDone) {
         queueBadge.hidden = false;
         queueBadge.textContent = `×${count}`;
       } else {
@@ -2796,9 +3211,26 @@ export class HUDController {
       this.btnSell.setAttribute('aria-pressed', sellPressed);
     }
 
+    const MODE_ICONS: Record<string, string> = {
+      placing: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 2.5h11v11h-11zM2.5 8h11M8 2.5v11"/></svg>`,
+      attackMove: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12.5 8a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0zM8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/></svg>`,
+      patrol: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6.5a5 5 0 019-1.5M13 3v2.5h-2.5M13 9.5a5 5 0 01-9 1.5M3 13v-2.5h2.5"/></svg>`,
+      rally: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 14V2.5M3.5 3h8l-2 2.75 2 2.75h-8"/></svg>`,
+      repair: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10.5 2a3.5 3.5 0 00-3.2 4.9L2 12.2 3.8 14l5.3-5.3A3.5 3.5 0 0014 5.5l-2.2 2.2-2-.5-.5-2L11.5 3"/></svg>`,
+      sell: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v12M11 4.5H6.5a2 2 0 000 4h3a2 2 0 010 4H5"/></svg>`,
+      recon: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 8l4-4M8 13.5A5.5 5.5 0 112.5 8M8 10.5A2.5 2.5 0 115.5 8"/></svg>`,
+      emp_shockwave: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 1L3 9h4l-1 6 6-8H8z"/></svg>`,
+      catalyst: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3M3.4 3.4l2.1 2.1M10.5 10.5l2.1 2.1M12.6 3.4l-2.1 2.1M5.5 10.5l-2.1 2.1"/></svg>`,
+    };
+
+    let blockedShortLabel = '';
     if (this.modeBanner && this.modeBannerText) {
-      let bannerText = null;
+      let bannerText: string | null = null;
+      let modeTone = 'cyan';
+      let modeIconKey = 'placing';
       if (placing) {
+        modeTone = uiState.placement.valid === false ? 'vermilion' : 'lime';
+        modeIconKey = 'placing';
         const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
         const localFaction = sim?.teams?.[localTeam]?.faction || 'ironbloom';
         const bDef = (BUILDINGS as Record<string, HudEntityDef>)[uiState.placement.type];
@@ -2813,47 +3245,92 @@ export class HUDController {
               uiState.placement.tz
             ) ?? ''
           );
-          const REASON_LABELS: Record<string, string> = {
-            OUT_OF_INFLUENCE: 'OUTSIDE BASE INFLUENCE ZONE',
-            BLOCKED_BY_PROP: 'DEMOLISH CITY BUILDING FIRST',
-            BLOCKED_EXIT_ZONE: 'KEEP UNIT EXIT / HARVESTER DOCK CLEAR',
-            BLOCKED_TERRAIN: 'UNBUILDABLE TERRAIN',
-            BLOCKED_ENTITY: 'BLOCKED BY UNIT OR STRUCTURE',
+          const SHORT_TAG: Record<string, string> = {
+            OUT_OF_INFLUENCE: 'BLOCKED · OUT OF RANGE',
+            BLOCKED_BY_PROP: 'BLOCKED · CLEAR PROP',
+            BLOCKED_EXIT_ZONE: 'BLOCKED · EXIT CLEARANCE',
+            BLOCKED_TERRAIN: 'BLOCKED · TERRAIN',
+            BLOCKED_ENTITY: 'BLOCKED · OBSTRUCTED',
           };
-          bannerText = REASON_LABELS[reason] ? `${bShort} — ${REASON_LABELS[reason]}` : `DEPLOY: ${bName}`;
-        } else {
-          bannerText = bDef?.continuousPlace ? `PAINT: ${bName} (CLICK & DRAG · R-CLICK EXIT)` : `DEPLOY: ${bName}`;
+          blockedShortLabel = SHORT_TAG[reason] || 'BLOCKED · INVALID';
         }
+        bannerText = bDef?.continuousPlace ? `PAINT · ${bShort}` : `PLACING · ${bShort}`;
       } else if (mode === 'attackMove') {
         bannerText = 'ATTACK-MOVE TARGET';
+        modeTone = 'vermilion';
+        modeIconKey = 'attackMove';
       } else if (mode === 'patrol') {
         bannerText = 'PATROL WAYPOINT TARGET';
+        modeTone = 'cyan';
+        modeIconKey = 'patrol';
       } else if (mode === 'emp_shockwave') {
         const lf = sim?.teams?.[sim?.localTeam ?? sim?.playerTeam ?? 0]?.faction || this._activeFaction || 'ironbloom';
         bannerText = `${getDefName(POWERS.emp_shockwave, lf).toUpperCase()} TARGET`;
+        modeTone = 'orchid';
+        modeIconKey = 'emp_shockwave';
       } else if (mode === 'recon') {
         const lf = sim?.teams?.[sim?.localTeam ?? sim?.playerTeam ?? 0]?.faction || this._activeFaction || 'ironbloom';
         bannerText = `${getDefName(POWERS.recon_sweep, lf).toUpperCase()} TARGET SECTOR`;
+        modeTone = 'cyan';
+        modeIconKey = 'recon';
       } else if (mode === 'catalyst') {
         const lf = sim?.teams?.[sim?.localTeam ?? sim?.playerTeam ?? 0]?.faction || this._activeFaction || 'ironbloom';
         bannerText = `${getDefName(POWERS.catalyst_strike, lf).toUpperCase()} TARGET`;
+        modeTone = 'vermilion';
+        modeIconKey = 'catalyst';
       } else if (mode === 'dropBunker') {
         bannerText = 'ORBITAL DROP-BUNKER TARGET';
+        modeTone = 'cyan';
+        modeIconKey = 'placing';
       } else if (mode === 'skyDrop') {
         bannerText = 'SKYDROP REINFORCEMENT TARGET';
+        modeTone = 'cyan';
+        modeIconKey = 'recon';
       } else if (mode === 'rally') {
-        bannerText = 'SET PRODUCTION RALLY POINT';
+        bannerText = 'RALLY POINT';
+        modeTone = 'cyan';
+        modeIconKey = 'rally';
       } else if (mode === 'repair') {
         bannerText = 'REPAIR STRUCTURE';
+        modeTone = 'lime';
+        modeIconKey = 'repair';
       } else if (mode === 'sell') {
-        bannerText = 'SELL STRUCTURE (50% REFUND)';
+        bannerText = 'SELL STRUCTURE';
+        modeTone = 'amber';
+        modeIconKey = 'sell';
       }
 
       if (bannerText) {
         this._setHidden('modeBanner', this.modeBanner, false);
         this._setText('modeBannerText', this.modeBannerText, bannerText);
+        if (this.modeBanner.dataset.modeTone !== modeTone) {
+          this.modeBanner.dataset.modeTone = modeTone;
+        }
+        if (this.modeBannerIconEl && this._domCache.modeIcon !== modeIconKey) {
+          this._domCache.modeIcon = modeIconKey;
+          this.modeBannerIconEl.innerHTML = MODE_ICONS[modeIconKey] || '';
+        }
       } else {
         this._setHidden('modeBanner', this.modeBanner, true);
+      }
+    }
+
+    if (this.placementTagEl) {
+      if (placing) {
+        const isValid = Boolean(uiState.placement?.valid);
+        const tagText = isValid ? 'VALID GROUND' : blockedShortLabel || 'BLOCKED · INVALID';
+        this.placementTagEl.hidden = false;
+        this.placementTagEl.dataset.valid = String(isValid);
+        this._setText('placeTagText', this.placementTagEl, tagText);
+        const px = uiState.virtualCursor?.active ? Number(uiState.virtualCursor.x || 0) : this._pointerX;
+        const py = uiState.virtualCursor?.active ? Number(uiState.virtualCursor.y || 0) : this._pointerY;
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+        const tx = clamp(Math.round(px + 18), 16, Math.max(16, vw - 190));
+        const ty = clamp(Math.round(py + 18), 68, Math.max(68, vh - 40));
+        this.placementTagEl.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+      } else {
+        this.placementTagEl.hidden = true;
       }
     }
   }
@@ -2988,10 +3465,16 @@ export class HUDController {
       if (e.lowPower || e.powered === false || e.powerDisabled || e.poweredOff) anyLowPower = true;
     }
 
+    if (this.inspectorEmblemCount) {
+      this.inspectorEmblemCount.hidden = !multi;
+      if (multi) this.inspectorEmblemCount.textContent = `×${entities.length}`;
+    }
+
     const hpRatio = clamp(totalHp / Math.max(1, totalMaxHp), 0, 1);
     if (this.inspectorHpFill) {
       this.inspectorHpFill.style.width = `${(hpRatio * 100).toFixed(1)}%`;
-      this.inspectorHpFill.className = 'bar-fill hp-fill' + (hpRatio < 0.3 ? ' crit' : hpRatio < 0.6 ? ' warn' : '');
+      this.inspectorHpFill.className =
+        'bar-fill hp-fill' + (hpRatio < 0.3 ? ' crit pulse' : hpRatio < 0.6 ? ' warn' : '');
     }
     if (this.inspectorHpText) {
       this.inspectorHpText.textContent = `${Math.ceil(totalHp)} / ${Math.ceil(totalMaxHp)}`;
@@ -3096,9 +3579,8 @@ export class HUDController {
     const hasEngineer = !isBuilding && selectedUnits.some((u) => u.type === 'engineer' || UNITS[u.type]?.isEngineer);
     if (this.inspectorHint) {
       this.inspectorHint.classList.remove('is-map-brief');
-      const engShort = getDefShort(UNITS.engineer, ownerFactionId).toUpperCase();
-      this.inspectorHint.textContent = `${engShort}: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS`;
-      this.inspectorHint.hidden = !hasEngineer;
+      this.inspectorHint.textContent = '';
+      this.inspectorHint.hidden = true;
     }
 
     // Multi-select squad chip summary (cached by summary key so DOM isn't rebuilt at 60 FPS)
@@ -3141,11 +3623,17 @@ export class HUDController {
         `${statsData.description}|` +
         statsData.stats.map((s) => `${s.id}:${s.value}:${s.delta}:${s.state}`).join(',') +
         '|' +
-        statsData.buffs.map((b) => `${b.kind}:${b.label}`).join(',');
+        statsData.buffs.map((b) => `${b.kind}:${b.tone || ''}:${b.label}`).join(',');
       if (statsKey !== this._lastStatsKey) {
         this._lastStatsKey = statsKey;
-        if (statsData.description) {
-          this.inspectorDesc.textContent = statsData.description;
+        const fullDesc = hasEngineer
+          ? statsData.description
+            ? `${statsData.description} · Captures enemy or repairs ally structures.`
+            : 'Captures enemy or repairs ally structures.'
+          : statsData.description;
+        this._inspectorBaseDesc = fullDesc || '';
+        if (fullDesc) {
+          this.inspectorDesc.textContent = fullDesc;
           this.inspectorDesc.hidden = false;
         } else {
           this.inspectorDesc.textContent = '';
@@ -3190,6 +3678,7 @@ export class HUDController {
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.className = `insp-buff-chip is-${b.kind || 'trait'}`;
+            if (b.tone) chip.dataset.tone = b.tone;
             chip.textContent = b.label;
             if (b.title) {
               chip.dataset.tooltip = b.title;
@@ -3292,6 +3781,19 @@ export class HUDController {
     }
     if (this.cmdReturn) this.cmdReturn.hidden = !hasHarv;
     if (this.cmdRally) this.cmdRally.hidden = !hasProdBuilding;
+    if (this.cmdRepair) {
+      const damaged = finishedOwnBuildings.some((b) => (b.hp ?? 0) < (b.maxHp ?? 0) || b.repairing);
+      this._setHidden('cmdRepairHidden', this.cmdRepair, !hasOwnBuilding || !damaged);
+      const repairing = finishedOwnBuildings.some((b) => Boolean(b.repairing));
+      this._setText('cmdRepairText', this.cmdRepair, repairing ? 'REPAIRING' : 'REPAIR');
+      if (this.cmdRepair.getAttribute('aria-pressed') !== String(repairing)) {
+        this.cmdRepair.setAttribute('aria-pressed', String(repairing));
+      }
+    }
+    if (this.cmdSell) {
+      const sellable = finishedOwnBuildings.some((b) => b.type !== 'yard');
+      this._setHidden('cmdSellHidden', this.cmdSell, !sellable);
+    }
     if (this.cmdPowerToggle) {
       this.cmdPowerToggle.hidden = !hasOwnBuilding;
       if (hasOwnBuilding) {
@@ -3319,9 +3821,6 @@ export class HUDController {
     if (this.cmdCancelConstruction) {
       this.cmdCancelConstruction.hidden = unfinishedOwnBuildings.length === 0;
     }
-    if (this.inspectorHint && this.inspectorHint.classList.contains('is-map-brief') === false) {
-      // keep existing unit/building expansion hint override below
-    }
     if (this.expansionHud || this.hudV2) {
       const expExtras = this.expansionHud?.getInspectorExtras?.(
         sim as unknown as SimulationLike & Record<string, any>,
@@ -3344,9 +3843,11 @@ export class HUDController {
         actions: [...(expExtras.actions || []), ...(stratExtras.actions || [])],
         hint: stratExtras.hint || expExtras.hint || null,
       };
-      if (extras.hint && this.inspectorHint) {
-        this.inspectorHint.textContent = extras.hint;
-        this.inspectorHint.hidden = false;
+      // Per-entity notes are descriptions: they extend #inspector-desc; #inspector-hint is the map brief (#134).
+      if (this.inspectorDesc) {
+        const descText = [this._inspectorBaseDesc, extras.hint].filter(Boolean).join(' ');
+        if (this.inspectorDesc.textContent !== descText) this.inspectorDesc.textContent = descText;
+        if (this.inspectorDesc.hidden !== !descText) this.inspectorDesc.hidden = !descText;
       }
 
       // Construction Yard Tier Upgrade Controls
@@ -3688,6 +4189,8 @@ export class HUDController {
         (this.cmdReturn && !this.cmdReturn.hidden) ||
         (this.cmdRally && !this.cmdRally.hidden) ||
         (this.cmdPowerToggle && !this.cmdPowerToggle.hidden) ||
+        (this.cmdRepair && !this.cmdRepair.hidden) ||
+        (this.cmdSell && !this.cmdSell.hidden) ||
         (this.cmdCancelConstruction && !this.cmdCancelConstruction.hidden)
       );
       const hasDynamicAction = Boolean(this._expActionsEl && this._expActionsEl.childElementCount > 0);
@@ -3904,12 +4407,27 @@ export class HUDController {
     const fps = metrics.fps ? metrics.fps.toFixed(1) : '60.0';
     const simMs = metrics.simMs ? metrics.simMs.toFixed(2) : '0.00';
     const renderMs = metrics.renderMs ? metrics.renderMs.toFixed(2) : '0.00';
+    const tick = sim.tick || 0;
+
+    const fpsEl = document.getElementById('dbg-fps');
+    const simEl = document.getElementById('dbg-sim');
+    const renderEl = document.getElementById('dbg-render');
+    const tickEl = document.getElementById('dbg-tick');
+    if (fpsEl) fpsEl.textContent = fps;
+    // Write only the leading number; the static " ms" unit span stays in place.
+    const setLead = (el: HTMLElement | null, v: string): void => {
+      const node = el?.firstChild;
+      if (node && node.nodeType === 3) {
+        if (node.nodeValue !== v) node.nodeValue = v;
+      } else if (el) el.textContent = v;
+    };
+    setLead(simEl, simMs);
+    setLead(renderEl, renderMs);
+    if (tickEl) tickEl.textContent = String(tick);
+
     this.debugText.textContent =
-      `FPS: ${fps}\n` +
-      `SIM: ${simMs} ms | RENDER: ${renderMs} ms\n` +
-      `UNITS: ${units} | BLDG: ${buildings} | TEAMS: ${aliveTeams}/${totalTeams}\n` +
-      `TICK: ${sim.tick || 0} | MAP: ${sim.map?.id || sim.mapId || 'rustbasin'}\n` +
-      `CAM: (${(metrics.camX || 0).toFixed(1)}, ${(metrics.camZ || 0).toFixed(1)}) H=${(metrics.camH || 0).toFixed(1)}`;
+      `UNITS ${units} · BLDG ${buildings} · TEAMS ${aliveTeams}/${totalTeams} · MAP ${sim.map?.id || sim.mapId || 'rustbasin'}\n` +
+      `CAM (${(metrics.camX || 0).toFixed(1)}, ${(metrics.camZ || 0).toFixed(1)}) H=${(metrics.camH || 0).toFixed(1)}`;
   }
 
   renderOverlay(
