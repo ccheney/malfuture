@@ -1960,7 +1960,8 @@ export class NetSession {
           try {
             bytes = base64ToBytes(buf.parts.join(''));
           } catch (err) {
-            // A corrupt transfer is dropped; the next one (for example an on-demand request) may land.
+            // A corrupt transfer is dropped and does not count as the match's replay; the host does
+            // not send it again this match.
             this._replayRxTransferId = '';
             this._emitError(err);
             return;

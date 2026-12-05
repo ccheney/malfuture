@@ -2042,8 +2042,9 @@ test('Issue #123: toggling spectator host off in a full room kicks the slot 0 gu
 for (const n of [2, 3]) {
   test(`Issue #123: a spectator-hosted match with ${n} guests ends with the right result for each guest and records every team`, async () => {
     const { hostNet, guests } = await makeSpectatorRoom(n);
-    // 2 guests: 1v1. 3 guests: guests 1 and 2 share alliance 2 against guest 0.
-    const alliances = n === 2 ? [1, 2] : [3, 2, 2];
+    // 2 guests: 1v1. 3 guests: guests 0 and 1 share alliance 3 against guest 2 in alliance 1, so the
+    // winning alliance id (1) is also the id of a losing team.
+    const alliances = n === 2 ? [1, 2] : [3, 3, 1];
     if (n > 2) assert.equal(hostNet.updateLobbyConfig({ mapId: 'quadrant_megaplex' }), true);
     guests.forEach((g, i) => assert.equal(g.updateMySlot({ ready: true, allianceTeam: alliances[i] }), true));
 
@@ -2110,6 +2111,7 @@ for (const n of [2, 3]) {
     assert.equal(hostSim.gameOver, true, 'the match ends');
     hostNet.broadcastSnapshot(hostSim, { force: true });
 
+    if (n === 3) assert.equal(hostSim.winner, 1, 'sim.winner holds alliance 1, which is also losing team 1');
     const resolved = resolveMatchWinner(hostSim);
     const winningTeams = hostSim.teams.filter((t) => t.allianceTeam !== alliances[0]).map((t) => t.id);
     assert.deepEqual(resolved.winningTeams, winningTeams);
