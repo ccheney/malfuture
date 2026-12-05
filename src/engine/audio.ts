@@ -12,6 +12,7 @@
  * - Shapes all weapons, explosions, UI, construction, tech, drone swarms,
  *   collapses, craters, and radar pings through per-faction acoustic profiles.
  */
+import { resolveAssetUrl } from './assetUrl.js';
 import { WORLD_SIZE } from './math.js';
 import {
   EXPANSION_SFX_MANIFEST,
@@ -968,7 +969,7 @@ export class AudioEngine {
       const priority = CORE_PRELOAD_KEYS.has(key) ? 0 : 1;
       for (const url of entry.urls) {
         this._enqueuePreload(priority, () =>
-          fetch(url)
+          fetch(resolveAssetUrl(url))
             .then((res) => (res.ok ? res.arrayBuffer() : null))
             .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
             .then((buf) => {
@@ -997,11 +998,11 @@ export class AudioEngine {
   private _fetchDecodeVoice(fac: string, fileCue: string): Promise<AudioBuffer | null> {
     const url = `./assets/sfx/voices/${fac}/${fileCue}.mp3`;
     const fallbackFac = fac === 'aurelia' ? 'glassbone' : fac === 'rustborn' ? 'ironbloom' : null;
-    return fetch(url)
+    return fetch(resolveAssetUrl(url))
       .then((res) => {
         if (res.ok) return res.arrayBuffer();
         if (fallbackFac) {
-          return fetch(`./assets/sfx/voices/${fallbackFac}/${fileCue}.mp3`).then((fb) =>
+          return fetch(resolveAssetUrl(`./assets/sfx/voices/${fallbackFac}/${fileCue}.mp3`)).then((fb) =>
             fb.ok ? fb.arrayBuffer() : null
           );
         }

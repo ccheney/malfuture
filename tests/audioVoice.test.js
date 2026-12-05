@@ -892,3 +892,36 @@ test('Orbital Dreadnought cataclysm synth cues render multi-stage Web Audio grap
     );
   }
 });
+
+test('Share links: audio and music URLs resolve against the boot root after the address becomes /r/<id> (#123)', async () => {
+  const { setAssetRoot, resolveAssetUrl } = await import('../src/engine/assetUrl.js');
+  // A plain relative URL, read after the rewrite, lands under /r/ and 404s.
+  assert.equal(
+    new URL('./assets/music/x.mp3', 'https://malfuture.com/r/abc123').href,
+    'https://malfuture.com/r/assets/music/x.mp3'
+  );
+  setAssetRoot('https://malfuture.com/?replay=abc123');
+  const prevFetch = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = async (url) => {
+    fetched.push(String(url));
+    return { ok: false, arrayBuffer: async () => null };
+  };
+  try {
+    assert.equal(resolveAssetUrl('./assets/sfx/a.mp3'), 'https://malfuture.com/assets/sfx/a.mp3');
+    assert.equal(resolveAssetUrl('/api/replays'), '/api/replays', 'only ./ URLs are rewritten');
+    const engine = new AudioEngine();
+    engine.ctx = { decodeAudioData: async () => null };
+    await engine._fetchDecodeVoice('aurelia', 'victory_signoff');
+    assert.deepEqual(fetched, [
+      'https://malfuture.com/assets/sfx/voices/aurelia/victory_signoff.mp3',
+      'https://malfuture.com/assets/sfx/voices/glassbone/victory_signoff.mp3',
+    ]);
+    for (const f of fetched) assert.ok(!f.includes('/r/'));
+    const src = ['audio.ts', 'music.ts'].map((f) => fs.readFileSync(path.resolve('src/engine', f), 'utf8')).join('\n');
+    assert.doesNotMatch(src, /fetch\(url\)|\.src = track\.url/, 'every audio load goes through resolveAssetUrl');
+  } finally {
+    globalThis.fetch = prevFetch;
+    setAssetRoot(null);
+  }
+});
