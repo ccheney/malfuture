@@ -2125,7 +2125,6 @@ export class HudV2 {
     const sleeperShort = getDefShort(BUILDINGS.sleeper, playerFaction).toUpperCase();
     const wonderName = getDefName(BUILDINGS.wonder, playerFaction);
     const wonderShort = getDefShort(BUILDINGS.wonder, playerFaction).toUpperCase();
-    const aegisName = getDefName(BUILDINGS.aegis_dome, playerFaction);
 
     // 1. SLEEPER: SPRING (owned sleeper building or ambush pod)
     const selectedSleepers = selectedBuildings.filter(
@@ -2287,7 +2286,7 @@ export class HudV2 {
           label: `SHIELD ${curShield}/${Math.round(maxShield)}`,
           className: 'badge badge-garrison',
           tone: 'cyan',
-          title: `${aegisName} Shield Pool`,
+          title: `${getDefName(BUILDINGS.aegis_dome, sim.teams?.[b.team ?? playerTeam]?.faction || playerFaction)} Shield Pool`,
         });
       }
     }

@@ -3222,3 +3222,55 @@ test('Issue #125: no generic yard, silo, harvester or superweapon text is left i
   assert.ok(!read('src', 'ui', 'hud.ts').includes('via Construction Yard Tiers'));
   assert.ok(!read('index.html').includes('EMP / Sat-Scan / Catalyst</dd>'));
 });
+
+test('Issue #125: veterancy, leviathan aura and Aegis shield chips use the owner faction names', async () => {
+  const { HudV2 } = await import('../src/ui/hudV2.js');
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const tank = sim.spawnUnit(0, 'tank', yard.x + 8, yard.z + 8);
+
+  // Veterancy chip: the faction's rank name, never "undefined".
+  tank.vetRank = 2;
+  for (const [fac, rank] of [
+    ['ironbloom', 'Forge-Elite'],
+    ['chitin', 'Alpha-Brood'],
+    ['aurelia', 'Executive'],
+  ]) {
+    sim.teams[0].faction = fac;
+    const labels = getEntityInspectorData(sim, tank).buffs.map((m) => m.label);
+    assert.ok(
+      labels.some((l) => l.startsWith(`${rank} (+`)),
+      `${fac} vet chip: ${labels.join(' | ')}`
+    );
+    assert.ok(!labels.some((l) => l.includes('undefined')), `${fac} has no undefined chip`);
+  }
+  tank.vetRank = 1;
+  sim.teams[0].faction = 'rustborn';
+  assert.ok(getEntityInspectorData(sim, tank).buffs.some((m) => m.label.startsWith('Road-Dog (+')));
+
+  // Leviathan aura chip: the short name in title case.
+  sim.strategy.getLeviathanAura = () => ({ damageMult: 1.15, armorMult: 1.15 });
+  for (const [fac, aura] of [
+    ['ironbloom', 'Ironclad Aura'],
+    ['glassbone', 'Apex-Arc Aura'],
+    ['chitin', 'Hive-Titan Aura'],
+    ['aurelia', 'Sovereign Aura'],
+    ['rustborn', 'War-Rig Aura'],
+  ]) {
+    sim.teams[0].faction = fac;
+    const labels = getEntityInspectorData(sim, tank).buffs.map((m) => m.label);
+    assert.ok(labels.includes(`${aura} (+15% DMG & Armor)`), `${fac} aura chip: ${labels.join(' | ')}`);
+  }
+
+  // Aegis shield badge: named from the building owner's faction, not the viewer's.
+  sim.teams[0].faction = 'ironbloom';
+  sim.teams[1].faction = 'chitin';
+  const enemyYard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  enemyYard.maxShieldHp = 400;
+  enemyYard.shieldHp = 250;
+  const hud2 = new HudV2({});
+  const extras = hud2.getStrategyInspectorExtras(sim, { selectedIds: [enemyYard.id] });
+  const shield = extras.badges.find((b) => b.id === 'aegis-shield');
+  assert.ok(shield, 'shield badge shown');
+  assert.equal(shield.title, 'Spore-Canopy Membrane Shield Pool');
+});

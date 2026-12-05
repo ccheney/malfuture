@@ -17,9 +17,15 @@ import {
   getDefName,
   getDefShort,
   getRoleTagLabel,
+  getVetRankName,
   getYardTierName,
 } from './config.js';
 import { clamp } from '../engine/math.js';
+
+/** "HIVE-TITAN" -> "Hive-Titan": card shorts read as names in chips such as the leviathan aura. */
+function titleCaseShort(short: string): string {
+  return short.toLowerCase().replaceAll(/(^|[\s-])([a-z])/g, (_m, sep: string, ch: string) => sep + ch.toUpperCase());
+}
 import type {
   BuildingDef,
   BuildingState,
@@ -476,7 +482,10 @@ export function getEntityInspectorData(
     if ((stratDoc?.armorMult ?? 1.0) > 1.0) incomingMult /= stratDoc?.armorMult ?? 1.0;
     if ((leviAura?.armorMult ?? 1.0) > 1.0) {
       incomingMult /= leviAura?.armorMult ?? 1.0;
-      buffs.push({ label: `${getDefName(UNITS.leviathan, factionId)} Aura (+15% DMG & Armor)`, kind: 'buff' });
+      buffs.push({
+        label: `${titleCaseShort(getDefShort(UNITS.leviathan, factionId))} Aura (+15% DMG & Armor)`,
+        kind: 'buff',
+      });
     }
   }
   const drPct = Math.round((1 - incomingMult) * 100);
@@ -747,7 +756,7 @@ export function getEntityInspectorData(
     if ((unitEntity.vetRank || 0) > 0 && vet) {
       const rankPct = Math.round(((vet.dmgMult || 1) - 1) * 100);
       buffs.push({
-        label: `${vet.label} (+${rankPct}% HP & DMG${vet.regen ? ` · +${vet.regen}/s` : ''})`,
+        label: `${getVetRankName(unitEntity.vetRank || 0, factionId)} (+${rankPct}% HP & DMG${vet.regen ? ` · +${vet.regen}/s` : ''})`,
         kind: 'buff',
       });
     }
