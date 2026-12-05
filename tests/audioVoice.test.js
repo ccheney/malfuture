@@ -2,14 +2,13 @@ import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AudioEngine, VOICE_CUES, VOICE_CATEGORY_COOLDOWNS } from '../src/engine/audio.js';
+import { AudioEngine, VOICE_CUES, VOICE_CATEGORY_COOLDOWNS, shouldVoiceAnnounceEvent } from '../src/engine/audio.js';
 import { MusicEngine } from '../src/engine/music.js';
 import { VoiceCommander, parseVoiceCommand, SPEECH_BIASING_PHRASES } from '../src/game/voiceCommander.js';
 import { HoloCommsController, FACTION_HOLO_PROFILES, getTransmissionMetaForCue } from '../src/ui/holoComms.js';
 import { playExpansionSynthFallback } from '../src/engine/expansionAudio.js';
 import { Simulation } from '../src/game/simulation.js';
 import { SIM_DT } from '../src/game/config.js';
-import { generateMap } from '../src/game/mapGen.js';
 import { FACTION_LORE, PLAYABLE_FACTIONS } from '../src/game/factionLore.js';
 
 function createMockAudioParam(initial = 0) {
@@ -1351,40 +1350,164 @@ test('Fatigue backoff reaches 2.0x for combat_alert, recon and relic_transit and
   }
 });
 
-test('Simulation throttles relic tug-of-war swaps, applies 15s fog hysteresis, deduplicates disasters, and locks out post-gameOver cues', () => {
-  // 1. Relic tug-of-war throttling
-  const relicSim = new Simulation(generateMap('relic_spire', 42), { enableAI: false });
-  relicSim.drainAudioEvents();
-  const relic = relicSim.worldMechanics?.relics?.find((r) => r.state === 'ground');
-  if (relic) {
-    const eUnit = relicSim.spawnUnit(1, 'scout', relic.x, relic.z);
-    const pUnit = relicSim.spawnUnit(0, 'scout', relic.x + 2, relic.z);
-    relicSim.time = 10.0;
-    relicSim._tryPickupRelic?.(eUnit, relic);
-    relicSim.update(SIM_DT);
-    const rev1 = relicSim.drainAudioEvents();
-    assert.ok(rev1.some((e) => e.kind === 'announce' && e.cue === 'enemy_relic'));
+function relicTestSim(localTeam = 0) {
+  const sim = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
+  sim.localTeam = localTeam;
+  sim.drainAudioEvents();
+  const relic = sim.relics.relics[0];
+  assert.ok(relic, 'orbital_graveyard must spawn a Singularity Core');
+  relic.cooldown = 0;
+  const carrier = (team) => {
+    const u = sim.spawnUnit(team, 'engineer', relic.x, relic.z);
+    u.x = relic.x;
+    u.z = relic.z;
+    return u;
+  };
+  const announces = () => sim.drainAudioEvents().filter((e) => e.kind === 'announce');
+  return { sim, relic, carrier, announces };
+}
 
-    // Rapid enemy drop & re-pickup within 18s must suppress repeat voice cues while still pulsing FX/SFX
-    relicSim.damageUnit?.(eUnit, eUnit.maxHp + 100);
-    relicSim.time = 12.0;
-    const revDrop = relicSim.drainAudioEvents();
-    assert.equal(
-      revDrop.some((e) => e.kind === 'announce' && e.cue === 'relic_dropped'),
-      false,
-      'Enemy relic drop within 20s must not spam relic_dropped voice cue'
-    );
+const voiceCtx = (localTeam, overrides = {}) => ({
+  gameOver: false,
+  isOwnOrAlly: (team) => team === localTeam,
+  inViewport: () => false,
+  ...overrides,
+});
+
+test('Relic tug-of-war: per-core voice throttle on swaps, own-team drops still voiced, events kept when not voiced (#127)', () => {
+  const { sim, relic, carrier, announces } = relicTestSim(0);
+
+  sim.time = 10.0;
+  const enemy = carrier(1);
+  assert.ok(sim.relics.tryPickup(enemy, relic.id));
+  const pick1 = announces().find((e) => e.cue === 'enemy_relic');
+  assert.ok(pick1, 'first enemy pickup emits enemy_relic');
+  assert.notEqual(pick1.voiced, false, 'first pickup is voiced');
+  assert.equal(shouldVoiceAnnounceEvent(pick1, voiceCtx(0)), true);
+  assert.equal(relic.lastAlertTime, 10.0);
+
+  // Enemy drop 2 s later: inside the 20 s window, so the event arrives unvoiced with its ping
+  sim.time = 12.0;
+  assert.ok(sim.relics.dropFromCarrier(enemy));
+  const drop1 = announces().find((e) => e.cue === 'relic_dropped');
+  assert.ok(drop1, 'the drop keeps its announce event (ping, toast, sound)');
+  assert.equal(drop1.pingKind, 'relic');
+  assert.equal(drop1.voiced, false);
+  assert.equal(drop1.voiceForTeam, 1);
+  assert.equal(shouldVoiceAnnounceEvent(drop1, voiceCtx(0)), false, 'an enemy drop inside 20 s is not voiced');
+  assert.equal(relic.lastAlertTime, 10.0, 'a throttled drop does not move the stamp');
+
+  // Rapid own pickup 3 s after the first: throttled (18 s), pickup SFX and popup still fire
+  sim.time = 13.0;
+  relic.cooldown = 0;
+  const own = carrier(0);
+  assert.ok(sim.relics.tryPickup(own, relic.id));
+  const swapEvents = sim.drainAudioEvents();
+  assert.ok(
+    swapEvents.some((e) => e.kind === 'relic_pickup'),
+    'pickup SFX still plays'
+  );
+  const swapAnnounce = swapEvents.find((e) => e.kind === 'announce' && e.cue === 'relic_picked_up');
+  assert.ok(!swapAnnounce || swapAnnounce.voiced === false, 'a pickup inside 18 s is never voiced');
+
+  // Own drop inside the window: delivered past the ping dedup and voiced for the own team
+  sim.time = 14.0;
+  assert.ok(sim.relics.dropFromCarrier(own));
+  const ownDrop = announces().find((e) => e.cue === 'relic_dropped');
+  assert.ok(ownDrop, 'an own-team drop is never swallowed by the 12 s relic ping dedup');
+  assert.equal(ownDrop.voiceForTeam, 0);
+  assert.equal(shouldVoiceAnnounceEvent(ownDrop, voiceCtx(0)), true, 'own-team drops are always voiced');
+  assert.equal(shouldVoiceAnnounceEvent(ownDrop, voiceCtx(1)), false, 'the same drop is not voiced for the enemy');
+
+  // 18 s after the last voiced alert, a pickup is voiced again
+  sim.time = 28.5;
+  relic.cooldown = 0;
+  const enemy2 = carrier(1);
+  assert.ok(sim.relics.tryPickup(enemy2, relic.id));
+  const pick2 = announces().find((e) => e.cue === 'enemy_relic');
+  assert.ok(pick2 && pick2.voiced !== false, 'pickup after 18 s is voiced');
+  assert.equal(relic.lastAlertTime, 28.5);
+});
+
+test('A core revealed and picked up 5 s later at the same spot still gets its pickup ping and voice (#127)', () => {
+  const { sim, announces } = relicTestSim(0);
+  sim.time = 50.0;
+  const fresh = sim.relics.spawnRelicAt(sim.relics.relics[0].x + 30, sim.relics.relics[0].z, { expose: true });
+  assert.ok(fresh);
+  assert.ok(
+    announces().some((e) => e.cue === 'relic_detected'),
+    'reveal ping fires first'
+  );
+  sim.time = 55.0;
+  const u = sim.spawnUnit(1, 'engineer', fresh.x, fresh.z);
+  u.x = fresh.x;
+  u.z = fresh.z;
+  fresh.cooldown = 0;
+  assert.ok(sim.relics.tryPickup(u, fresh.id));
+  const pick = announces().find((e) => e.cue === 'enemy_relic');
+  assert.ok(pick, 'pickup ping is not eaten by the reveal ping dedup');
+  assert.notEqual(pick.voiced, false);
+  assert.ok(
+    sim.alertPings.some((p) => p.cue === 'enemy_relic'),
+    'the radar ping is on the map'
+  );
+  assert.equal(fresh.lastAlertTime, 55.0, 'the stamp is spent only on a delivered ping');
+});
+
+test('Relic voice-throttle state is the same whichever team is watching (#127)', () => {
+  const run = (localTeam) => {
+    const { sim, relic, carrier } = relicTestSim(localTeam);
+    sim.time = 10.0;
+    const a = carrier(1);
+    sim.relics.tryPickup(a, relic.id);
+    sim.time = 12.0;
+    sim.relics.dropFromCarrier(a);
+    sim.time = 13.0;
     relic.cooldown = 0;
-    relicSim.spawnUnit(1, 'scout', relic.x, relic.z);
-    relicSim._tryPickupRelic?.(pUnit, relic);
-    const revSwap = relicSim.drainAudioEvents();
-    assert.equal(
-      revSwap.some((e) => e.kind === 'announce' && e.cue === 'relic_picked_up'),
-      false,
-      'Rapid relic pickup swap within 18s must throttle repeat pickup voice cue'
-    );
-  }
+    const b = carrier(0);
+    sim.relics.tryPickup(b, relic.id);
+    sim.time = 14.0;
+    sim.relics.dropFromCarrier(b);
+    sim.time = 33.0;
+    relic.cooldown = 0;
+    const c = carrier(1);
+    sim.relics.tryPickup(c, relic.id);
+    sim.time = 35.0;
+    sim.relics.dropFromCarrier(c);
+    return {
+      net: JSON.stringify(sim.relics.packNet().relics),
+      save: JSON.stringify(sim.relics.serialize().relics.map((r) => [r.id, r.lastAlertTime])),
+    };
+  };
+  const asTeam0 = run(0);
+  const asTeam1 = run(1);
+  assert.equal(asTeam0.net, asTeam1.net, 'packNet relic rows must not depend on localTeam');
+  assert.equal(asTeam0.save, asTeam1.save, 'saved lastAlertTime must not depend on localTeam');
+  assert.ok(asTeam0.net.length > 2);
+});
 
+test('shouldVoiceAnnounceEvent skips the voice after gameOver, for unvoiced events and for on-screen Tier 2 cues (#127)', () => {
+  const ctx = voiceCtx(0);
+  assert.equal(shouldVoiceAnnounceEvent({ cue: 'under_attack' }, ctx), true);
+  assert.equal(shouldVoiceAnnounceEvent({ cue: 'under_attack' }, { ...ctx, gameOver: true }), false, 'gameOver');
+  assert.equal(
+    shouldVoiceAnnounceEvent({ cue: 'path_blocked' }, ctx),
+    false,
+    'path_blocked plays an alert, not a voice'
+  );
+  assert.equal(shouldVoiceAnnounceEvent({ cue: null }, ctx), false);
+  assert.equal(shouldVoiceAnnounceEvent({ cue: 'under_attack', voiced: false }, ctx), false, 'yard hit');
+  assert.equal(shouldVoiceAnnounceEvent({ cue: 'relic_dropped', voiced: false, voiceForTeam: 0 }, ctx), true);
+  const onScreen = { ...ctx, inViewport: () => true };
+  assert.equal(shouldVoiceAnnounceEvent({ cue: 'enemy_detected', wx: 10, wz: 10 }, onScreen), false, 'on screen');
+  assert.equal(
+    shouldVoiceAnnounceEvent({ cue: 'under_attack', wx: 10, wz: 10 }, onScreen),
+    true,
+    'never for criticals'
+  );
+});
+
+test('Simulation applies 15s fog hysteresis and emits each disaster announcement once', () => {
   // 2. Fog-edge 15s hysteresis & disaster single-emission
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   sim.drainAudioEvents();
