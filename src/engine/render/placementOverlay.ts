@@ -1,6 +1,6 @@
 /**
  * Building placement footprint grid, blocked exit apron boxes, influence zone contours,
- * selection brackets, rally lines, dashed waypoint/patrol paths, and unit status auras.
+ * selection brackets, rally lines, and unit status auras.
  */
 
 import { TILE_SIZE, MAP_SIZE, lerp } from '../math.js';
@@ -27,15 +27,6 @@ function optNum(v: unknown): number | undefined {
 
 function strVal(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
-}
-
-interface PathPointLike {
-  x?: number;
-  z?: number;
-  wx?: number;
-  wz?: number;
-  tx?: number;
-  tz?: number;
 }
 
 export const placementOverlayMethods = {
@@ -82,80 +73,6 @@ export const placementOverlayMethods = {
     if (tProg._uniforms.uInfluenceColor) {
       const pCol = this._getEntityTeamColors(sim, { team: localTeam }).primary;
       gl.uniform3fv(tProg._uniforms.uInfluenceColor, pCol);
-    }
-  },
-
-  _pushDashedGroundPath(
-    this: RendererContext,
-    startX: number,
-    startZ: number,
-    rawPoints: Array<unknown>,
-    col: RgbTuple,
-    closeLoop = false
-  ): void {
-    if (!Array.isArray(rawPoints) || rawPoints.length === 0) return;
-    const pts: Array<[number, number]> = [];
-    for (let i = 0; i < rawPoints.length; i++) {
-      const pt = rawPoints[i];
-      if (!pt) continue;
-      if (Array.isArray(pt) && typeof pt[0] === 'number' && typeof pt[1] === 'number') {
-        pts.push([pt[0], pt[1]]);
-      } else if (typeof pt === 'object') {
-        const obj = pt as PathPointLike;
-        if (obj.x !== undefined && obj.z !== undefined) pts.push([obj.x, obj.z]);
-        else if (obj.wx !== undefined && obj.wz !== undefined) pts.push([obj.wx, obj.wz]);
-        else if (obj.tx !== undefined && obj.tz !== undefined) {
-          pts.push([(obj.tx + 0.5) * TILE_SIZE, (obj.tz + 0.5) * TILE_SIZE]);
-        }
-      }
-    }
-    if (pts.length === 0) return;
-
-    const dashLen = 0.65;
-    const gapLen = 0.45;
-    const stepLen = dashLen + gapLen;
-    let prevX = startX;
-    let prevZ = startZ;
-
-    const drawSeg = (ax: number, az: number, bx: number, bz: number): void => {
-      const dx = bx - ax;
-      const dz = bz - az;
-      const len = Math.hypot(dx, dz);
-      if (len < 0.08) return;
-      for (let d = 0; d < len; d += stepLen) {
-        const t0 = d / len;
-        const t1 = Math.min(1.0, (d + dashLen) / len);
-        const sx0 = lerp(ax, bx, t0);
-        const sz0 = lerp(az, bz, t0);
-        const sx1 = lerp(ax, bx, t1);
-        const sz1 = lerp(az, bz, t1);
-        const sy0 = this.sampleTerrainHeight(sx0, sz0) + 0.14;
-        const sy1 = this.sampleTerrainHeight(sx1, sz1) + 0.14;
-        this._pushGroundLine(sx0, sy0, sz0, sx1, sy1, sz1, 0.065, col, 1.0, 0.88, 1);
-      }
-    };
-
-    for (let i = 0; i < pts.length; i++) {
-      const [nx, nz] = pts[i];
-      drawSeg(prevX, prevZ, nx, nz);
-      const ny = this.sampleTerrainHeight(nx, nz) + 0.14;
-      const r = 0.42;
-      this._pushFxQuad(
-        [nx - r, ny, nz - r],
-        [nx + r, ny, nz - r],
-        [nx + r, ny, nz + r],
-        [nx - r, ny, nz + r],
-        col,
-        1.1,
-        0.9,
-        3.0,
-        1
-      );
-      prevX = nx;
-      prevZ = nz;
-    }
-    if (closeLoop && pts.length >= 2) {
-      drawSeg(prevX, prevZ, pts[0][0], pts[0][1]);
     }
   },
 
@@ -358,12 +275,7 @@ export const placementOverlayMethods = {
               ? PALETTE.fx.harvestCyan
               : PALETTE.fx.attackRed;
         this._pushSelectionBrackets(ux, uy, uz, rad, rad, col, 0.95);
-        if (uTeam === localTeam && Array.isArray(u.waypoints) && u.waypoints.length > 0) {
-          this._pushDashedGroundPath(ux, uz, u.waypoints, PALETTE.fx.harvestCyan, false);
-        }
-        if (uTeam === localTeam && Array.isArray(u.patrolPoints) && u.patrolPoints.length > 0) {
-          this._pushDashedGroundPath(ux, uz, u.patrolPoints, PALETTE.fx.gold, true);
-        }
+        // Queued move and patrol paths are drawn once, by the HUD overlay (getOrderPathPoints in src/ui/hud.ts).
       }
 
       // Vitrix corrosion hazard ring beneath unshielded droids taking crystal damage (skip if in fog)

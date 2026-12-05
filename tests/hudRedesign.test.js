@@ -3,7 +3,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { HUDController } from '../src/ui/hud.js';
+import { HUDController, getOrderPathPoints, getProducerTab, getProducerTabForSelection } from '../src/ui/hud.js';
 import { Camera, CAMERA_DEFAULTS } from '../src/engine/camera.js';
 import {
   CINEMATIC_RETURN_GLIDE_DURATION_SEC,
@@ -843,4 +843,127 @@ test('minimap: no decorative radar sweep turns over the map', () => {
   assert.ok(!read('styles', 'hud', 'commandDock.css').includes('.minimap-sweep'), 'and its rule');
   // The lobby still uses the shared keyframes
   assert.ok(read('styles', 'hud', 'tokens.css').includes('@keyframes sweep'));
+});
+
+test('queued orders: each dashed leg starts where the previous one ends', () => {
+  const xz = (pts) => pts.map((p) => [p.x, p.z]);
+  // One move, then a Shift-queued point: the move is the live goal, the queued point follows it.
+  const moving = { x: 52, z: 330, state: 'MOVING', moveGoal: { x: 40, z: 300 }, waypoints: [{ x: 75, z: 290 }] };
+  assert.deepEqual(xz(getOrderPathPoints(moving)), [
+    [52, 330],
+    [40, 300],
+    [75, 290],
+  ]);
+  const attackMove = {
+    ...moving,
+    state: 'ATTACK_MOVE',
+    waypoints: [
+      { x: 75, z: 290 },
+      { x: 60, z: 340 },
+    ],
+  };
+  assert.deepEqual(xz(getOrderPathPoints(attackMove)), [
+    [52, 330],
+    [40, 300],
+    [75, 290],
+    [60, 340],
+  ]);
+  // Fighting with points still queued: the old goal is spent, the unit goes on to the next queued point.
+  assert.deepEqual(xz(getOrderPathPoints({ ...moving, state: 'ATTACKING' })), [
+    [52, 330],
+    [75, 290],
+  ]);
+  assert.deepEqual(getOrderPathPoints({ ...moving, state: 'IDLE', waypoints: [] }), []);
+  // A patrol starts at the point the unit is heading to and goes round the loop back to it.
+  const patrol = {
+    x: 10,
+    z: 10,
+    state: 'ATTACK_MOVE',
+    patrolIndex: 1,
+    patrolPoints: [
+      { x: 0, z: 0 },
+      { x: 20, z: 0 },
+    ],
+  };
+  assert.deepEqual(xz(getOrderPathPoints(patrol)), [
+    [10, 10],
+    [20, 0],
+    [0, 0],
+    [20, 0],
+  ]);
+});
+
+test('queued orders: the ground pass draws no second path from the unit', () => {
+  const overlay = read('src', 'engine', 'render', 'placementOverlay.ts');
+  assert.ok(!/u\.waypoints|u\.patrolPoints/.test(overlay), 'unit paths are drawn once, by the HUD overlay');
+  const hud = read('src', 'ui', 'hud.ts');
+  const draw = hud.slice(hud.indexOf('  _drawWaypointAndPatrolPaths('));
+  assert.match(draw.slice(0, 1200), /getOrderPathPoints\(u\)/);
+});
+
+test('selecting a producer opens the build tab of what it makes', () => {
+  assert.equal(getProducerTab('yard'), 'structures');
+  assert.equal(getProducerTab('droidbay'), 'droids');
+  assert.equal(getProducerTab('factory'), 'vehicles');
+  assert.equal(getProducerTab('helipad'), 'vehicles');
+  for (const type of ['power', 'refinery', 'turret', 'tech', 'radar']) assert.equal(getProducerTab(type), null, type);
+
+  const buildings = [
+    { id: 1, type: 'yard', team: 0 },
+    { id: 2, type: 'factory', team: 0 },
+    { id: 3, type: 'factory', team: 0 },
+    { id: 4, type: 'droidbay', team: 0 },
+    { id: 5, type: 'power', team: 0 },
+    { id: 6, type: 'factory', team: 1 },
+  ];
+  const units = [{ id: 9, type: 'tank', team: 0 }];
+  const pick = (ids) => getProducerTabForSelection(ids, units, buildings, 0);
+  assert.equal(pick([2]), 'vehicles');
+  assert.equal(pick([2, 3]), 'vehicles');
+  assert.equal(pick([4]), 'droids');
+  assert.equal(pick([1]), 'structures');
+  assert.equal(pick([5]), null, 'a power plant leaves the tab alone');
+  assert.equal(pick([6]), null, "an enemy's factory leaves the tab alone");
+  assert.equal(pick([2, 4]), null, 'producers of two tabs leave the tab alone');
+  assert.equal(pick([2, 9]), null, 'a selection with units leaves the tab alone');
+  assert.equal(pick([]), null);
+
+  const opened = [];
+  const hud = bareHud({ activeTab: 'structures', readOnlyMode: false, _lastProducerTabSelKey: '' });
+  hud.setTab = (tab) => {
+    opened.push(tab);
+    hud.activeTab = tab;
+  };
+  const sim = { units, buildings };
+  hud._followSelectedProducerTab(sim, { selectedIds: [2] }, 0);
+  assert.deepEqual(opened, ['vehicles']);
+  // The player picks Structures while the factory stays selected: the next frames keep that tab.
+  hud.activeTab = 'structures';
+  hud._followSelectedProducerTab(sim, { selectedIds: [2] }, 0);
+  hud._followSelectedProducerTab(sim, { selectedIds: [2] }, 0);
+  assert.equal(hud.activeTab, 'structures');
+  hud._followSelectedProducerTab(sim, { selectedIds: [4] }, 0);
+  assert.deepEqual(opened, ['vehicles', 'droids']);
+  hud._followSelectedProducerTab(sim, { selectedIds: [2], placement: { active: true } }, 0);
+  assert.deepEqual(opened, ['vehicles', 'droids'], 'no switch while placing a structure');
+});
+
+test('top bar: the track title gets the room the bar has to spare', () => {
+  const topbar = read('styles', 'hud', 'topbar.css');
+  const btn = topbar.match(/\n\.music-picker-btn \{([^}]*)\}/);
+  assert.ok(btn, 'track button rule exists');
+  // The width follows the window, not the title, so a track change never reflows the bar.
+  assert.match(btn[1], /width:\s*clamp\(132px,\s*calc\(100vw - 1284px\),\s*300px\)/);
+  const title = topbar.match(/\n\.music-track-title \{([^}]*)\}/);
+  assert.ok(title, 'track title rule exists');
+  assert.match(title[1], /min-width:\s*0/);
+  assert.match(title[1], /text-overflow:\s*ellipsis/);
+  // Below 1500px there is no room for the mood badge: it leaves the screen but stays for screen readers.
+  const narrow = topbar.match(/@media \(max-width: 1499px\) \{\s*\.music-mode-badge \{([^}]*)\}/);
+  assert.ok(narrow, 'the badge is hidden below 1500px');
+  assert.match(narrow[1], /clip:\s*rect\(0, 0, 0, 0\)/);
+  const responsive = read('styles', 'hud', 'responsive.css');
+  assert.match(responsive, /\.music-picker-btn \{\s*width:\s*clamp\(96px,\s*calc\(100vw - 1272px\),\s*148px\);/);
+  // The HUD rewrites the badge class every update, so the markup cannot hide it.
+  assert.match(read('index.html'), /<span id="music-mode-badge" class="music-mode-badge">/);
 });

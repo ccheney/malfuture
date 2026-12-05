@@ -1551,13 +1551,6 @@ export interface RendererContext {
     col: RgbTuple,
     alpha?: number
   ) => void;
-  _pushDashedGroundPath: (
-    startX: number,
-    startZ: number,
-    rawPoints: Array<unknown>,
-    col: RgbTuple,
-    closeLoop?: boolean
-  ) => void;
   _pushSelectionAndUnitAuras: (
     sim: RenderSimulationLike | null | undefined,
     uiState: RenderUiStateLike | null | undefined,
