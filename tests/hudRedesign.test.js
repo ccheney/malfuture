@@ -425,3 +425,13 @@ test('PerfGovernor relief: the body carries levels 0 to 4 and every HUD blur dro
     'banner selectors use the ids'
   );
 });
+
+test('holo-comms has a seven-bar voice meter and holds still under reduced motion (#137)', () => {
+  const holo = read('src', 'ui', 'holoComms.ts');
+  const meter = holo.match(/<span class="holo-comms-meter"[^>]*>((?:<i><\/i>)+)<\/span>/);
+  assert.ok(meter, 'meter markup');
+  assert.equal(meter[1].match(/<i><\/i>/g).length, 7);
+  assert.match(holo, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/);
+  assert.match(holo, /if \(!this\._reducedMotion\) this\._phase \+= dt;/);
+  assert.match(read('styles', 'hud', 'holoComms.css'), /\.holo-comms-meter > i \{/);
+});

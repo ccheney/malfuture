@@ -191,6 +191,22 @@ body.has-command-bar .holo-comms-panel {
 }
 
 .holo-comms-head,
+.holo-comms-meter {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+  margin-left: auto;
+}
+
+.holo-comms-meter > i {
+  display: block;
+  width: 3px;
+  height: 35%;
+  background: var(--holo-primary, var(--voltaic));
+  box-shadow: 0 0 4px var(--holo-glow, rgba(44, 246, 255, 0.5));
+}
+
 .holo-comms-header {
   display: flex;
   align-items: center;
