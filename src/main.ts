@@ -727,7 +727,10 @@ async function main(): Promise<void> {
   let sectorShopNames: string[] = [];
   const placeKillsByName = new Map<string, number>();
   const placeLossesByName = new Map<string, number>();
-  const trackedCombatCoords = new Map<number, { team: number; x: number; z: number; seen: number; visible: boolean }>();
+  const trackedCombatCoords = new Map<
+    number,
+    { ref: { hp: number }; team: number; x: number; z: number; seen: number; visible: boolean }
+  >();
   let combatSweepStamp = 0;
   let lastTickerRefreshSec = -999;
   let tickerFetchInFlight = false;
@@ -1142,8 +1145,9 @@ async function main(): Promise<void> {
   };
 
   // Losses near each place, for the debrief. The sim keeps no death record with the killer's team, so
-  // this counts entities that vanish: the local team's own as losses, and enemies last seen in view
-  // as enemy losses (allies and enemies in fog are not counted). Records are updated in place.
+  // this counts entities that leave the sim with no hit points left (deploying, packing and selling
+  // keep theirs): the local team's own as losses, and enemies last seen in view as enemy losses
+  // (allies and enemies in fog are not counted). Records are updated in place.
   const recordPlaceCombatStats = (activeSim: Simulation, localTeam: number) => {
     const places = (
       activeSim.map as unknown as { worldGraph?: { places?: Array<{ name?: string; tx: number; tz: number }> } }
@@ -1151,33 +1155,35 @@ async function main(): Promise<void> {
     if (!Array.isArray(places) || places.length === 0) return;
     const stamp = ++combatSweepStamp;
     const fogView = activeSim.fog as unknown as { isVisible?: (tx: number, tz: number) => boolean } | null;
-    const track = (id: number, team: number, x: number, z: number) => {
+    const track = (ref: { hp: number }, id: number, team: number, x: number, z: number) => {
       const visible =
         team === localTeam ||
         typeof fogView?.isVisible !== 'function' ||
         fogView.isVisible(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE));
       const rec = trackedCombatCoords.get(id);
       if (rec) {
+        rec.ref = ref;
         rec.team = team;
         rec.x = x;
         rec.z = z;
         rec.seen = stamp;
         rec.visible = visible;
       } else {
-        trackedCombatCoords.set(id, { team, x, z, seen: stamp, visible });
+        trackedCombatCoords.set(id, { ref, team, x, z, seen: stamp, visible });
       }
     };
     for (let i = 0; i < activeSim.units.length; i++) {
       const u = activeSim.units[i];
-      if (u && !u.dead && u.hp > 0) track(u.id, u.team, u.x, u.z);
+      if (u && !u.dead && u.hp > 0) track(u, u.id, u.team, u.x, u.z);
     }
     for (let i = 0; i < activeSim.buildings.length; i++) {
       const b = activeSim.buildings[i];
-      if (b && !b.dead && b.hp > 0) track(b.id, b.team, b.x, b.z);
+      if (b && !b.dead && b.hp > 0) track(b, b.id, b.team, b.x, b.z);
     }
     for (const [id, rec] of trackedCombatCoords) {
       if (rec.seen === stamp) continue;
       trackedCombatCoords.delete(id);
+      if (rec.ref.hp > 0) continue;
       const isOwn = rec.team === localTeam;
       if (!isOwn && !(rec.visible && activeSim.isEnemyTeam(localTeam, rec.team))) continue;
       const tx = rec.x / TILE_SIZE - 0.5;
@@ -4856,13 +4862,12 @@ async function main(): Promise<void> {
         if (activeTickerLine) {
           signageState.newsHeadline = activeTickerLine;
         }
-        // Ad and shop tiles of the live atlas show the batch's slogans and shop names in turn.
-        if (sectorAdSlogans.length > 0) {
-          signageState.adSlogan = sectorAdSlogans[Math.floor(timeSec / 20) % sectorAdSlogans.length];
-        }
-        if (sectorShopNames.length > 0) {
-          signageState.shopName = sectorShopNames[Math.floor(timeSec / 30) % sectorShopNames.length];
-        }
+        // Ad and shop tiles of the live atlas show the batch's slogans and shop names in turn. An empty
+        // string clears the last match's line, which the atlas would otherwise keep.
+        signageState.adSlogan =
+          sectorAdSlogans.length > 0 ? sectorAdSlogans[Math.floor(timeSec / 20) % sectorAdSlogans.length] : '';
+        signageState.shopName =
+          sectorShopNames.length > 0 ? sectorShopNames[Math.floor(timeSec / 30) % sectorShopNames.length] : '';
         renderer.updateSignageState?.(signageState);
       }
       renderer?.render(

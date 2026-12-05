@@ -1410,7 +1410,7 @@ export class HtmlSignageAtlas {
       this._persistedAdSlogan = sanitizeSignageLine(partialState.adSlogan, 44);
     }
     if (typeof partialState.shopName === 'string') {
-      this._persistedShopName = sanitizeSignageLine(partialState.shopName, 16);
+      this._persistedShopName = sanitizeSignageLine(partialState.shopName, 26);
     }
     const nextState: SignageState = {
       ...this._state,
