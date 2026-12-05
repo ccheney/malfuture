@@ -695,7 +695,7 @@ export function getEntityInspectorData(
     if ((unitEntity.vetRank || 0) > 0 && vet) {
       const rankPct = Math.round(((vet.dmgMult || 1) - 1) * 100);
       buffs.push({
-        label: `${vet.label} (+${rankPct}% HP & DMG${vet.regen ? ` · +${vet.regen}/s` : ''})`,
+        label: `${vet.name} (+${rankPct}% HP & DMG${vet.regen ? ` · +${vet.regen}/s` : ''})`,
         kind: 'buff',
       });
     }

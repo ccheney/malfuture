@@ -455,6 +455,7 @@ export class HUDController {
 
   inspectorCard: HTMLElement | null;
   inspectorEmblem: HTMLElement | null;
+  inspectorEmblemCount: HTMLElement | null;
   inspectorName: HTMLElement | null;
   inspectorSub: HTMLElement | null;
   inspectorVet: HTMLElement | null;
@@ -654,6 +655,7 @@ export class HUDController {
     // Inspector card
     this.inspectorCard = document.getElementById('inspector-card');
     this.inspectorEmblem = document.getElementById('inspector-emblem');
+    this.inspectorEmblemCount = document.getElementById('inspector-emblem-count');
     this.inspectorName = document.getElementById('inspector-name');
     this.inspectorSub = document.getElementById('inspector-sub');
     this.inspectorVet = document.getElementById('inspector-vet');
@@ -3043,10 +3045,16 @@ export class HUDController {
       if (e.lowPower || e.powered === false || e.powerDisabled || e.poweredOff) anyLowPower = true;
     }
 
+    if (this.inspectorEmblemCount) {
+      this.inspectorEmblemCount.hidden = !multi;
+      if (multi) this.inspectorEmblemCount.textContent = `×${entities.length}`;
+    }
+
     const hpRatio = clamp(totalHp / Math.max(1, totalMaxHp), 0, 1);
     if (this.inspectorHpFill) {
       this.inspectorHpFill.style.width = `${(hpRatio * 100).toFixed(1)}%`;
-      this.inspectorHpFill.className = 'bar-fill hp-fill' + (hpRatio < 0.3 ? ' crit' : hpRatio < 0.6 ? ' warn' : '');
+      this.inspectorHpFill.className =
+        'bar-fill hp-fill' + (hpRatio < 0.25 ? ' crit pulse' : hpRatio < 0.6 ? ' warn' : '');
     }
     if (this.inspectorHpText) {
       this.inspectorHpText.textContent = `${Math.ceil(totalHp)} / ${Math.ceil(totalMaxHp)}`;
@@ -3125,7 +3133,7 @@ export class HUDController {
 
     if (this.inspectorVet) {
       this.inspectorVet.hidden = maxVetRank <= 0;
-      this.inspectorVet.textContent = maxVetRank >= 2 ? '★★ ELITE' : '★ VETERAN';
+      this.inspectorVet.textContent = maxVetRank >= 2 ? 'ELITE' : 'VETERAN';
       this.inspectorVet.classList.toggle('elite', maxVetRank >= 2);
     }
 
@@ -3149,8 +3157,8 @@ export class HUDController {
     const hasEngineer = !isBuilding && selectedUnits.some((u) => u.type === 'engineer' || UNITS[u.type]?.isEngineer);
     if (this.inspectorHint) {
       this.inspectorHint.classList.remove('is-map-brief');
-      this.inspectorHint.textContent = 'SAPPER: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS';
-      this.inspectorHint.hidden = !hasEngineer;
+      this.inspectorHint.textContent = '';
+      this.inspectorHint.hidden = true;
     }
 
     // Multi-select squad chip summary (cached by summary key so DOM isn't rebuilt at 60 FPS)
@@ -3196,8 +3204,13 @@ export class HUDController {
         statsData.buffs.map((b) => `${b.kind}:${b.label}`).join(',');
       if (statsKey !== this._lastStatsKey) {
         this._lastStatsKey = statsKey;
-        if (statsData.description) {
-          this.inspectorDesc.textContent = statsData.description;
+        const fullDesc = hasEngineer
+          ? statsData.description
+            ? `${statsData.description} · Captures enemy or repairs ally structures.`
+            : 'Captures enemy or repairs ally structures.'
+          : statsData.description;
+        if (fullDesc) {
+          this.inspectorDesc.textContent = fullDesc;
           this.inspectorDesc.hidden = false;
         } else {
           this.inspectorDesc.textContent = '';

@@ -413,79 +413,80 @@
 
     <!-- Zone 3: Bottom-Left Tactical Dock + Selected Inspector Stack -->
     <div id="bottom-left-stack" class="bottom-left-stack">
-      <section id="inspector-card" class="comic-panel inspector-card" aria-label="Selected Unit Inspector" hidden>
+      <section id="inspector-card" class="pl inspector-card" aria-label="Selected Unit Inspector" hidden>
         <div class="inspector-top">
-          <div class="inspector-emblem-box" id="inspector-emblem" aria-hidden="true"></div>
+          <div class="inspector-emblem-wrap">
+            <div class="inspector-emblem-box" id="inspector-emblem" aria-hidden="true"></div>
+            <span id="inspector-emblem-count" class="nm inspector-emblem-count" hidden>×2</span>
+          </div>
           <div class="inspector-top-main">
             <div class="inspector-header">
               <div class="inspector-title-wrap">
                 <h2 id="inspector-name">UNIT</h2>
-                <span id="inspector-sub" class="inspector-sub">READY</span>
+                <span id="inspector-sub" class="lb inspector-sub">READY</span>
               </div>
               <div class="inspector-badges">
-                <span id="inspector-vet" class="badge badge-vet" hidden>★ VETERAN</span>
-                <span id="inspector-kills" class="badge badge-kills" hidden>KILLS 0</span>
-                <span id="inspector-rad" class="badge badge-rad" hidden>RAD HAZARD</span>
-                <span id="inspector-emp" class="badge badge-emp" hidden>EMP STUNNED</span>
-                <span id="inspector-power" class="badge badge-power" hidden>LOW POWER</span>
+                <span id="inspector-vet" class="ch badge badge-vet" hidden>VETERAN</span>
+                <span id="inspector-kills" class="ch badge badge-kills" hidden>KILLS 0</span>
+                <span id="inspector-rad" class="ch badge badge-rad" hidden>RAD HAZARD</span>
+                <span id="inspector-emp" class="ch badge badge-emp" hidden>EMP STUNNED</span>
+                <span id="inspector-power" class="ch pulse badge badge-power" hidden>LOW POWER</span>
               </div>
             </div>
 
             <div class="bar-row">
-              <span class="bar-label">HP</span>
-              <div class="bar-track" aria-label="Health">
+              <span class="lb bar-label">HP</span>
+              <div class="bar bar-track bar-segmented" aria-label="Health">
                 <div id="inspector-hp-fill" class="bar-fill hp-fill"></div>
               </div>
-              <span id="inspector-hp-text" class="bar-value">0 / 0</span>
+              <span id="inspector-hp-text" class="nm bar-value">0 / 0</span>
             </div>
 
             <div id="inspector-cargo-row" class="bar-row" hidden>
-              <span class="bar-label">VITRIX</span>
-              <div class="bar-track" aria-label="Harvester Cargo">
+              <span class="lb bar-label">VITRIX</span>
+              <div class="bar bar-track" aria-label="Harvester Cargo">
                 <div id="inspector-cargo-fill" class="bar-fill cargo-fill"></div>
               </div>
-              <span id="inspector-cargo-text" class="bar-value">0 / 35</span>
+              <span id="inspector-cargo-text" class="nm bar-value">0 / 35</span>
             </div>
           </div>
         </div>
 
         <div class="inspector-details">
-          <p id="inspector-desc" class="inspector-desc" hidden></p>
+          <div id="inspector-squad-strip" class="squad-strip" hidden></div>
           <div id="inspector-stats" class="inspector-stats" hidden aria-label="Unit and Structure Stats"></div>
           <div id="inspector-buffs" class="inspector-buffs" hidden aria-label="Active Upgrades and Modifiers"></div>
-
-          <div id="inspector-hint" class="inspector-hint" hidden>SAPPER: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS</div>
-
-          <div id="inspector-squad-strip" class="squad-strip" hidden></div>
+          <p id="inspector-desc" class="inspector-desc" hidden></p>
+          <div id="inspector-hint" class="inspector-hint" hidden></div>
 
           <div id="inspector-actions" class="inspector-actions">
-            <button type="button" id="cmd-attack-move" class="comic-btn cmd-btn" title="Attack-Move (G)">
-              <span class="cmd-key">G</span> ATK-MOVE
+            <button type="button" id="cmd-attack-move" class="bt cmd-btn" title="Attack-Move (G)">
+              <span class="k cmd-key">G</span> ATK-MOVE
             </button>
-            <button type="button" id="cmd-patrol" class="comic-btn cmd-btn" title="Patrol Route" hidden>
+            <button type="button" id="cmd-patrol" class="bt cmd-btn" title="Patrol Route" hidden>
               PATROL
             </button>
-            <button type="button" id="cmd-stop" class="comic-btn cmd-btn" title="Stop (Z)">
-              <span class="cmd-key">Z</span> STOP
+            <button type="button" id="cmd-stop" class="bt cmd-btn" title="Stop (Z)">
+              <span class="k cmd-key">Z</span> STOP
             </button>
-            <button type="button" id="cmd-pack-yard" class="comic-btn cmd-btn mcv-action" title="Pack Construction Yard into Mobile Construction Vehicle (U)" hidden>
-              <span class="cmd-key">U</span> PACK TO MCV
+            <button type="button" id="cmd-pack-yard" class="bt cmd-btn mcv-action" title="Pack Construction Yard into Mobile Construction Vehicle (U)" hidden>
+              <span class="k cmd-key">U</span> PACK TO MCV
             </button>
-            <button type="button" id="cmd-deploy-mcv" class="comic-btn cmd-btn mcv-action" title="Deploy MCV into Construction Yard on Clear 4×4 Ground (U)" hidden>
-              <span class="cmd-key">U</span> DEPLOY YARD
+            <button type="button" id="cmd-deploy-mcv" class="bt cmd-btn mcv-action" title="Deploy MCV into Construction Yard on Clear 4×4 Ground (U)" hidden>
+              <span class="k cmd-key">U</span> DEPLOY YARD
             </button>
-            <div id="stance-group" class="stance-group" role="group" aria-label="Combat Stance" hidden>
-              <button type="button" id="cmd-stance-agg" class="comic-btn stance-btn" data-stance="aggressive" title="Aggressive Stance — Pursue & engage freely" aria-pressed="true">AGG</button>
-              <button type="button" id="cmd-stance-grd" class="comic-btn stance-btn" data-stance="guard" title="Guard Stance — Defend nearby zone" aria-pressed="false">GRD</button>
-              <button type="button" id="cmd-stance-hld" class="comic-btn stance-btn" data-stance="hold" title="Hold Ground — Never chase" aria-pressed="false">HLD</button>
+            <div id="stance-group" class="seg-group stance-group" role="group" aria-label="Combat Stance" hidden>
+              <button type="button" id="cmd-stance-agg" class="bt stance-btn" data-stance="aggressive" title="Aggressive Stance — Pursue &amp; engage freely" aria-pressed="true">AGG</button>
+              <button type="button" id="cmd-stance-grd" class="bt stance-btn" data-stance="guard" title="Guard Stance — Defend nearby zone" aria-pressed="false">GRD</button>
+              <button type="button" id="cmd-stance-hld" class="bt stance-btn" data-stance="hold" title="Hold Ground — Never chase" aria-pressed="false">HLD</button>
             </div>
-            <button type="button" id="cmd-return" class="comic-btn cmd-btn" title="Return Cargo to Refinery" hidden>
+            <button type="button" id="cmd-return" class="bt cmd-btn" title="Return Cargo to Refinery" hidden>
               UNLOAD
             </button>
-            <button type="button" id="cmd-rally" class="comic-btn cmd-btn" title="Set Rally Point" hidden>
-              RALLY
+            <button type="button" id="cmd-rally" class="bt cmd-btn" title="Set Rally Point" hidden>
+              RALLY POINT
             </button>
-            <button type="button" id="cmd-power-toggle" class="comic-btn cmd-btn" title="Toggle Structure Power On/Off" aria-pressed="false" hidden>
+            <button type="button" id="cmd-power-toggle" class="bt cmd-btn" title="Toggle Structure Power On/Off" aria-pressed="false" hidden>
               POWER ON
             </button>
           </div>
