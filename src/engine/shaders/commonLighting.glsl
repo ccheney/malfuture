@@ -72,6 +72,14 @@ vec3 applyExploredTwilight(vec3 color, float visibleMask) {
   return mix(twilight, color, visibleMask);
 }
 
+float ignNoise(vec2 p) {
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+float ignTriangularDither(vec2 p) {
+  return ignNoise(p) - ignNoise(p + vec2(17.0, 31.0));
+}
+
 vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos, float worldY) {
   float dist = length(viewPos);
   float camAlt = max(uCameraPos.y, 18.0);
@@ -90,7 +98,10 @@ vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos, float worldY) {
   if (uIonStorm > 0.001) {
     hazeCol = mix(hazeCol, vec3(0.32, 0.18, 0.56), clamp(uIonStorm * 0.65, 0.0, 0.85));
   }
-  return mix(color, hazeCol, mist);
+  vec3 hazed = mix(color, hazeCol, mist);
+  // Subtle triangular-PDF IGN dither in misty regions to break up 8-bit horizon mist banding
+  float mistDitherAmp = smoothstep(0.002, 0.035, mist) * (0.75 / 255.0);
+  return max(vec3(0.0), hazed + vec3(ignTriangularDither(gl_FragCoord.xy) * mistDitherAmp));
 }
 
 vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos) {
@@ -136,6 +147,8 @@ vec3 sampleFogCloud(vec3 worldPos, out vec3 cloudEmissive) {
   }
 
   cloudEmissive = neonUnder * 0.30;
+  // Subtle triangular-PDF IGN dither across slate cloud gradients to prevent 8-bit banding
+  cloudCol = max(vec3(0.0), cloudCol + vec3(ignTriangularDither(gl_FragCoord.xy) * (0.75 / 255.0)));
   return cloudCol;
 }
 

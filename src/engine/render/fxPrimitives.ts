@@ -32,30 +32,81 @@ function strVal(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
 }
 
+const STARLINK_GLINT_COL: RgbTuple = [0.85, 0.99, 1.0];
+const STARLINK_WING_COL: RgbTuple = [0.16, 0.72, 1.0];
+const STARLINK_LASER_COL: RgbTuple = [0.25, 0.96, 1.0];
+const FLAME_CORE_COL: RgbTuple = [1.0, 0.94, 0.72];
+const FLAME_OUTER_COL: RgbTuple = [1.0, 0.48, 0.12];
+const VACUUM_CORE_COL: RgbTuple = [0.76, 0.96, 1.0];
+const VACUUM_OUTER_COL: RgbTuple = [0.28, 0.66, 1.0];
+const LANDING_GOLD_COL: RgbTuple = [1.0, 0.84, 0.38];
+const REENTRY_PLASMA_COL: RgbTuple = [1.0, 0.56, 0.14];
+const REENTRY_CRIMSON_COL: RgbTuple = [1.0, 0.22, 0.08];
+
+function pushAlignedGroundQuad(
+  ctx: RendererContext,
+  cx: number,
+  y: number,
+  cz: number,
+  halfW: number,
+  halfD: number,
+  col: RgbTuple,
+  emissive: number,
+  alpha: number,
+  mode: number,
+  skipDepth = 0,
+  paramY = 1,
+  paramZ = 0
+): void {
+  ctx._pushFxQuadRaw(
+    cx - halfW,
+    y,
+    cz - halfD,
+    cx + halfW,
+    y,
+    cz - halfD,
+    cx + halfW,
+    y,
+    cz + halfD,
+    cx - halfW,
+    y,
+    cz + halfD,
+    col[0],
+    col[1],
+    col[2],
+    emissive,
+    alpha,
+    mode,
+    skipDepth,
+    paramY,
+    paramZ
+  );
+}
+
+const FACTION_FX_GLASSBONE = {
+  primary: [0.16, 0.92, 1.0] as RgbTuple,
+  core: [0.8, 0.98, 1.0] as RgbTuple,
+  trail: [0.1, 0.58, 1.0] as RgbTuple,
+};
+const FACTION_FX_CHITIN = {
+  primary: [0.78, 0.26, 1.0] as RgbTuple,
+  core: [0.64, 1.0, 0.22] as RgbTuple,
+  trail: [0.78, 0.26, 1.0] as RgbTuple,
+};
+const FACTION_FX_IRONBLOOM = {
+  primary: [1.0, 0.6, 0.14] as RgbTuple,
+  core: [1.0, 0.9, 0.44] as RgbTuple,
+  trail: [0.96, 0.44, 0.1] as RgbTuple,
+};
+
 export const fxPrimitivesMethods = {
   _getFactionFxPalette(
     this: RendererContext,
     faction = 'ironbloom'
   ): { primary: RgbTuple; core: RgbTuple; trail: RgbTuple } {
-    if (faction === 'glassbone') {
-      return {
-        primary: [0.16, 0.92, 1.0],
-        core: [0.8, 0.98, 1.0],
-        trail: [0.1, 0.58, 1.0],
-      };
-    }
-    if (faction === 'chitin') {
-      return {
-        primary: [0.78, 0.26, 1.0],
-        core: [0.64, 1.0, 0.22],
-        trail: [0.78, 0.26, 1.0],
-      };
-    }
-    return {
-      primary: [1.0, 0.6, 0.14],
-      core: [1.0, 0.9, 0.44],
-      trail: [0.96, 0.44, 0.1],
-    };
+    if (faction === 'glassbone') return FACTION_FX_GLASSBONE;
+    if (faction === 'chitin') return FACTION_FX_CHITIN;
+    return FACTION_FX_IRONBLOOM;
   },
 
   _ensureFxCapacity(this: RendererContext, extraVerts: number, extraIndices: number): void {
@@ -324,17 +375,7 @@ export const fxPrimitivesMethods = {
         glow * 0.95,
         1.0
       );
-      this._pushFxQuad(
-        [ex - pingR, by - 0.55, ez - pingR],
-        [ex + pingR, by - 0.55, ez - pingR],
-        [ex + pingR, by - 0.55, ez + pingR],
-        [ex - pingR, by - 0.55, ez + pingR],
-        PALETTE.fx.attackRed,
-        1.8,
-        glow * 0.85,
-        3.0,
-        1
-      );
+      pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, PALETTE.fx.attackRed, 1.8, glow * 0.85, 3.0, 1);
     };
 
     const units = sim?.units || [];
@@ -506,17 +547,7 @@ export const fxPrimitivesMethods = {
         1.0,
         1
       );
-      this._pushFxQuad(
-        [ex - pingR, by - 0.55, ez - pingR],
-        [ex + pingR, by - 0.55, ez - pingR],
-        [ex + pingR, by - 0.55, ez + pingR],
-        [ex - pingR, by - 0.55, ez + pingR],
-        PALETTE.fx.attackRed,
-        1.8,
-        glow * 0.78,
-        3.0,
-        1
-      );
+      pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, PALETTE.fx.attackRed, 1.8, glow * 0.78, 3.0, 1);
     };
 
     const units = sim?.units || [];
@@ -569,11 +600,30 @@ export const fxPrimitivesMethods = {
     const sy = this.sampleTerrainHeight(sat.x, sat.z) + 0.18;
 
     // 1. Oriented Mode 15 LEO Starlink Phased-Array SAR Swath on ground (U = cross-track, V = along-track)
-    const p0 = [sat.x - perpX * hw - dirX * hl, sy, sat.z - perpZ * hw - dirZ * hl];
-    const p1 = [sat.x + perpX * hw - dirX * hl, sy, sat.z + perpZ * hw - dirZ * hl];
-    const p2 = [sat.x + perpX * hw + dirX * hl, sy, sat.z + perpZ * hw + dirZ * hl];
-    const p3 = [sat.x - perpX * hw + dirX * hl, sy, sat.z - perpZ * hw + dirZ * hl];
-    this._pushFxQuad(p0, p1, p2, p3, PALETTE.vitrix.voltaicMid, 1.25, 0.74 * edgeFade, 15.0, 1, 1.0, edgeFade);
+    const vm = PALETTE.vitrix.voltaicMid;
+    this._pushFxQuadRaw(
+      sat.x - perpX * hw - dirX * hl,
+      sy,
+      sat.z - perpZ * hw - dirZ * hl,
+      sat.x + perpX * hw - dirX * hl,
+      sy,
+      sat.z + perpZ * hw - dirZ * hl,
+      sat.x + perpX * hw + dirX * hl,
+      sy,
+      sat.z + perpZ * hw + dirZ * hl,
+      sat.x - perpX * hw + dirX * hl,
+      sy,
+      sat.z - perpZ * hw + dirZ * hl,
+      vm[0],
+      vm[1],
+      vm[2],
+      1.25,
+      0.74 * edgeFade,
+      15.0,
+      1,
+      1.0,
+      edgeFade
+    );
 
     // 2. Subtle ground-track guide vector extending ahead & behind the swath
     const trackExtent = sr * 1.55;
@@ -604,12 +654,23 @@ export const fxPrimitivesMethods = {
     const slantZ = leadZ + dirZ * 10.0;
     const beamHW = hw * 0.88;
     const beamTopHW = hw * 0.24;
-    this._pushFxQuad(
-      [leadX - perpX * beamHW, leadY, leadZ - perpZ * beamHW],
-      [leadX + perpX * beamHW, leadY, leadZ + perpZ * beamHW],
-      [slantX + perpX * beamTopHW, skyY, slantZ + perpZ * beamTopHW],
-      [slantX - perpX * beamTopHW, skyY, slantZ - perpZ * beamTopHW],
-      PALETTE.vitrix.voltaicCore,
+    const vc = PALETTE.vitrix.voltaicCore;
+    this._pushFxQuadRaw(
+      leadX - perpX * beamHW,
+      leadY,
+      leadZ - perpZ * beamHW,
+      leadX + perpX * beamHW,
+      leadY,
+      leadZ + perpZ * beamHW,
+      slantX + perpX * beamTopHW,
+      skyY,
+      slantZ + perpZ * beamTopHW,
+      slantX - perpX * beamTopHW,
+      skyY,
+      slantZ - perpZ * beamTopHW,
+      vc[0],
+      vc[1],
+      vc[2],
       1.4,
       0.15 * edgeFade,
       16.0,
@@ -617,12 +678,22 @@ export const fxPrimitivesMethods = {
     );
     const secHW = hw * 0.48;
     const secTopHW = hw * 0.14;
-    this._pushFxQuad(
-      [leadX - dirX * secHW, leadY, leadZ - dirZ * secHW],
-      [leadX + dirX * secHW, leadY, leadZ + dirZ * secHW],
-      [slantX + dirX * secTopHW, skyY, slantZ + dirZ * secTopHW],
-      [slantX - dirX * secTopHW, skyY, slantZ - dirZ * secTopHW],
-      PALETTE.vitrix.voltaicMid,
+    this._pushFxQuadRaw(
+      leadX - dirX * secHW,
+      leadY,
+      leadZ - dirZ * secHW,
+      leadX + dirX * secHW,
+      leadY,
+      leadZ + dirZ * secHW,
+      slantX + dirX * secTopHW,
+      skyY,
+      slantZ + dirZ * secTopHW,
+      slantX - dirX * secTopHW,
+      skyY,
+      slantZ - dirZ * secTopHW,
+      vm[0],
+      vm[1],
+      vm[2],
       1.3,
       0.09 * edgeFade,
       16.0,
@@ -631,9 +702,9 @@ export const fxPrimitivesMethods = {
 
     // 4. High-altitude 5-node Starlink orbital train + solar wings + optical laser links
     const satAltY = sy + 26.0;
-    const glintCol: RgbTuple = [0.85, 0.99, 1.0];
-    const wingCol: RgbTuple = [0.16, 0.72, 1.0];
-    const laserCol: RgbTuple = [0.25, 0.96, 1.0];
+    const glintCol = STARLINK_GLINT_COL;
+    const wingCol = STARLINK_WING_COL;
+    const laserCol = STARLINK_LASER_COL;
     const nodes = getStarlinkPositions({
       x: sat.x,
       z: sat.z,
@@ -644,13 +715,14 @@ export const fxPrimitivesMethods = {
       endZ: sat.endZ,
       satCount: sat.satCount,
     });
-    const nodeCoords: Array<{ x: number; y: number; z: number }> = [];
+    let prevX = 0;
+    let prevY = 0;
+    let prevZ = 0;
     for (let k = 0; k < nodes.length; k++) {
       const n = nodes[k];
       const gx = n.x;
       const gz = n.z;
       const gy = satAltY + (k % 2 === 0 ? 0.9 : 0.0);
-      nodeCoords.push({ x: gx, y: gy, z: gz });
       const coreSize = k === 0 ? 0.62 : 0.46;
       this._pushBillboardQuad(gx, gy, gz, coreSize, coreSize, camera, glintCol, 2.35, 0.92 * nodeFade, 1.0, 1);
       // Faint downlink beam thread tying orbital nodes directly to the scanning SAR swath
@@ -672,23 +744,43 @@ export const fxPrimitivesMethods = {
       // Twin Starlink solar-array wing panels
       const wingSpan = 1.65;
       const wingChord = 0.34;
-      this._pushFxQuad(
-        [gx - perpX * wingSpan - dirX * wingChord, gy, gz - perpZ * wingSpan - dirZ * wingChord],
-        [gx - perpX * 0.38 - dirX * wingChord, gy, gz - perpZ * 0.38 - dirZ * wingChord],
-        [gx - perpX * 0.38 + dirX * wingChord, gy, gz - perpZ * 0.38 + dirZ * wingChord],
-        [gx - perpX * wingSpan + dirX * wingChord, gy, gz - perpZ * wingSpan + dirZ * wingChord],
-        wingCol,
+      this._pushFxQuadRaw(
+        gx - perpX * wingSpan - dirX * wingChord,
+        gy,
+        gz - perpZ * wingSpan - dirZ * wingChord,
+        gx - perpX * 0.38 - dirX * wingChord,
+        gy,
+        gz - perpZ * 0.38 - dirZ * wingChord,
+        gx - perpX * 0.38 + dirX * wingChord,
+        gy,
+        gz - perpZ * 0.38 + dirZ * wingChord,
+        gx - perpX * wingSpan + dirX * wingChord,
+        gy,
+        gz - perpZ * wingSpan + dirZ * wingChord,
+        wingCol[0],
+        wingCol[1],
+        wingCol[2],
         1.4,
         0.78 * nodeFade,
         0.0,
         1
       );
-      this._pushFxQuad(
-        [gx + perpX * 0.38 - dirX * wingChord, gy, gz + perpZ * 0.38 - dirZ * wingChord],
-        [gx + perpX * wingSpan - dirX * wingChord, gy, gz + perpZ * wingSpan - dirZ * wingChord],
-        [gx + perpX * wingSpan + dirX * wingChord, gy, gz + perpZ * wingSpan + dirZ * wingChord],
-        [gx + perpX * 0.38 + dirX * wingChord, gy, gz + perpZ * 0.38 + dirZ * wingChord],
-        wingCol,
+      this._pushFxQuadRaw(
+        gx + perpX * 0.38 - dirX * wingChord,
+        gy,
+        gz + perpZ * 0.38 - dirZ * wingChord,
+        gx + perpX * wingSpan - dirX * wingChord,
+        gy,
+        gz + perpZ * wingSpan - dirZ * wingChord,
+        gx + perpX * wingSpan + dirX * wingChord,
+        gy,
+        gz + perpZ * wingSpan + dirZ * wingChord,
+        gx + perpX * 0.38 + dirX * wingChord,
+        gy,
+        gz + perpZ * 0.38 + dirZ * wingChord,
+        wingCol[0],
+        wingCol[1],
+        wingCol[2],
         1.4,
         0.78 * nodeFade,
         0.0,
@@ -710,9 +802,11 @@ export const fxPrimitivesMethods = {
       );
       // Inter-satellite optical laser link
       if (k > 0) {
-        const prev = nodeCoords[k - 1];
-        this._pushGroundLine(prev.x, prev.y, prev.z, gx, gy, gz, 0.055, laserCol, 1.9, 0.46 * nodeFade, 1);
+        this._pushGroundLine(prevX, prevY, prevZ, gx, gy, gz, 0.055, laserCol, 1.9, 0.46 * nodeFade, 1);
       }
+      prevX = gx;
+      prevY = gy;
+      prevZ = gz;
     }
 
     // 5. Synchronized SAR target-lock contact pings for enemies inside the swath
@@ -728,13 +822,13 @@ export const fxPrimitivesMethods = {
     const sats = sim?.orbitalSats || (sim?.orbitalSat ? [sim.orbitalSat] : []);
     if (!sats.length) return;
 
-    const flameCore: RgbTuple = [1.0, 0.94, 0.72];
-    const flameOuter: RgbTuple = [1.0, 0.48, 0.12];
-    const vacuumCore: RgbTuple = [0.76, 0.96, 1.0];
-    const vacuumOuter: RgbTuple = [0.28, 0.66, 1.0];
-    const landingGold: RgbTuple = [1.0, 0.84, 0.38];
-    const reEntryPlasma: RgbTuple = [1.0, 0.56, 0.14];
-    const reEntryCrimson: RgbTuple = [1.0, 0.22, 0.08];
+    const flameCore = FLAME_CORE_COL;
+    const flameOuter = FLAME_OUTER_COL;
+    const vacuumCore = VACUUM_CORE_COL;
+    const vacuumOuter = VACUUM_OUTER_COL;
+    const landingGold = LANDING_GOLD_COL;
+    const reEntryPlasma = REENTRY_PLASMA_COL;
+    const reEntryCrimson = REENTRY_CRIMSON_COL;
 
     // Cryogenic pad venting wisps while stacked and armed for launch
     const buildings = sim?.buildings || [];
@@ -939,17 +1033,7 @@ export const fxPrimitivesMethods = {
         const padFade = (1.0 - alt / 12.0) * thr;
         const shockR = 2.4 + alt * 0.55;
         const gy = groundY + 0.24;
-        this._pushFxQuad(
-          [stage.x - shockR, gy, stage.z - shockR],
-          [stage.x + shockR, gy, stage.z - shockR],
-          [stage.x + shockR, gy, stage.z + shockR],
-          [stage.x - shockR, gy, stage.z + shockR],
-          flameOuter,
-          2.1,
-          0.46 * padFade,
-          2.0,
-          0
-        );
+        pushAlignedGroundQuad(this, stage.x, gy, stage.z, shockR, shockR, flameOuter, 2.1, 0.46 * padFade, 2.0, 0);
       }
 
       if (this._randP() < 0.72 * thr) {
@@ -1036,14 +1120,13 @@ export const fxPrimitivesMethods = {
         if (age >= 4.0 && age <= 4.75 && r.ship) {
           const ringU = clamp((age - 4.0) / 0.75, 0, 1);
           const ringR = 1.0 + ringU * 4.5;
-          const sx = r.ship.x;
-          const sy = r.ship.y;
-          const sz = r.ship.z;
-          this._pushFxQuad(
-            [sx - ringR, sy, sz - ringR],
-            [sx + ringR, sy, sz - ringR],
-            [sx + ringR, sy, sz + ringR],
-            [sx - ringR, sy, sz + ringR],
+          pushAlignedGroundQuad(
+            this,
+            r.ship.x,
+            r.ship.y,
+            r.ship.z,
+            ringR,
+            ringR,
             vacuumCore,
             3.4,
             (1.0 - ringU) * 0.9,
@@ -1075,14 +1158,13 @@ export const fxPrimitivesMethods = {
         if (age >= 16.5 && age <= 17.5 && r.ship) {
           const ringU = clamp((age - 16.5) / 1.0, 0, 1);
           const ringR = 1.2 + ringU * 5.0;
-          const sx = r.ship.x;
-          const sy = r.ship.y;
-          const sz = r.ship.z;
-          this._pushFxQuad(
-            [sx - ringR, sy, sz - ringR],
-            [sx + ringR, sy, sz - ringR],
-            [sx + ringR, sy, sz + ringR],
-            [sx - ringR, sy, sz + ringR],
+          pushAlignedGroundQuad(
+            this,
+            r.ship.x,
+            r.ship.y,
+            r.ship.z,
+            ringR,
+            ringR,
             landingGold,
             3.0,
             (1.0 - ringU) * 0.78,
@@ -1215,17 +1297,7 @@ export const fxPrimitivesMethods = {
         if (t > 0.82) {
           const popT = clamp((t - 0.82) / 0.18, 0, 1);
           const popR = 1.4 + popT * 4.2;
-          this._pushFxQuad(
-            [bx - popR, by, bz - popR],
-            [bx + popR, by, bz - popR],
-            [bx + popR, by, bz + popR],
-            [bx - popR, by, bz + popR],
-            flameCore,
-            3.2,
-            (1.0 - popT) * 0.85,
-            3.0,
-            1
-          );
+          pushAlignedGroundQuad(this, bx, by, bz, popR, popR, flameCore, 3.2, (1.0 - popT) * 0.85, 3.0, 1);
         }
 
         // Tumbling glowing debris & flaking solar-wing fragments trailing the plasma wake
@@ -1431,49 +1503,34 @@ export const fxPrimitivesMethods = {
       const topY = groundY + estHeight;
       const scanY = groundY + 0.14 + buildProg * estHeight;
 
-      const c0: [number, number, number] = [wx - hw, padY, wz - hh];
-      const c1: [number, number, number] = [wx + hw, padY, wz - hh];
-      const c2: [number, number, number] = [wx + hw, padY, wz + hh];
-      const c3: [number, number, number] = [wx - hw, padY, wz + hh];
+      const x0 = wx - hw;
+      const x1 = wx + hw;
+      const z0 = wz - hh;
+      const z1 = wz + hh;
 
       // Glowing foundation perimeter pad + crisp outer border lines
-      this._pushFxQuad(c0, c1, c2, c3, fPal.primary, 1.15, 0.22 * pulse, 4.0, 1);
-      this._pushGroundLine(c0[0], padY, c0[2], c1[0], padY, c1[2], 0.1, fPal.primary, 1.5, 0.85, 1);
-      this._pushGroundLine(c1[0], padY, c1[2], c2[0], padY, c2[2], 0.1, fPal.primary, 1.5, 0.85, 1);
-      this._pushGroundLine(c2[0], padY, c2[2], c3[0], padY, c3[2], 0.1, fPal.primary, 1.5, 0.85, 1);
-      this._pushGroundLine(c3[0], padY, c3[2], c0[0], padY, c0[2], 0.1, fPal.primary, 1.5, 0.85, 1);
+      pushAlignedGroundQuad(this, wx, padY, wz, hw, hh, fPal.primary, 1.15, 0.22 * pulse, 4.0, 1);
+      this._pushGroundLine(x0, padY, z0, x1, padY, z0, 0.1, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(x1, padY, z0, x1, padY, z1, 0.1, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(x1, padY, z1, x0, padY, z1, 0.1, fPal.primary, 1.5, 0.85, 1);
+      this._pushGroundLine(x0, padY, z1, x0, padY, z0, 0.1, fPal.primary, 1.5, 0.85, 1);
 
       // 4 vertical holographic laser-scaffolding corner beams + top gantry frame
-      const corners: Array<[number, number]> = [
-        [wx - hw, wz - hh],
-        [wx + hw, wz - hh],
-        [wx + hw, wz + hh],
-        [wx - hw, wz + hh],
-      ];
       for (let c = 0; c < 4; c++) {
-        const [cx, cz] = corners[c];
+        const cx = c === 0 || c === 3 ? x0 : x1;
+        const cz = c < 2 ? z0 : z1;
         this._pushVerticalColumn(cx, padY, cz, estHeight, 0.12, camera, fPal.primary, 1.85, 0.78);
         this._pushBillboardQuad(cx, padY + 0.08, cz, 0.34, 0.34, camera, fPal.core, 2.0, 0.9, 1.0);
         this._pushBillboardQuad(cx, scanY, cz, 0.38 * pulse, 0.38 * pulse, camera, fPal.core, 2.2, 0.95, 1.0);
       }
       // Subtle top gantry frame
-      this._pushGroundLine(wx - hw, topY, wz - hh, wx + hw, topY, wz - hh, 0.06, fPal.primary, 1.3, 0.42, 0);
-      this._pushGroundLine(wx + hw, topY, wz - hh, wx + hw, topY, wz + hh, 0.06, fPal.primary, 1.3, 0.42, 0);
-      this._pushGroundLine(wx + hw, topY, wz + hh, wx - hw, topY, wz + hh, 0.06, fPal.primary, 1.3, 0.42, 0);
-      this._pushGroundLine(wx - hw, topY, wz + hh, wx - hw, topY, wz - hh, 0.06, fPal.primary, 1.3, 0.42, 0);
+      this._pushGroundLine(x0, topY, z0, x1, topY, z0, 0.06, fPal.primary, 1.3, 0.42, 0);
+      this._pushGroundLine(x1, topY, z0, x1, topY, z1, 0.06, fPal.primary, 1.3, 0.42, 0);
+      this._pushGroundLine(x1, topY, z1, x0, topY, z1, 0.06, fPal.primary, 1.3, 0.42, 0);
+      this._pushGroundLine(x0, topY, z1, x0, topY, z0, 0.06, fPal.primary, 1.3, 0.42, 0);
 
       // Horizontal rising construction laser-weld / nano-print scan plane
-      this._pushFxQuad(
-        [wx - hw, scanY, wz - hh],
-        [wx + hw, scanY, wz - hh],
-        [wx + hw, scanY, wz + hh],
-        [wx - hw, scanY, wz + hh],
-        fPal.core,
-        1.55,
-        0.22 + 0.1 * pulse,
-        0.0,
-        0
-      );
+      pushAlignedGroundQuad(this, wx, scanY, wz, hw, hh, fPal.core, 1.55, 0.22 + 0.1 * pulse, 0.0, 0);
       this._pushGroundLine(wx - hw, scanY, wz - hh, wx + hw, scanY, wz - hh, 0.09, fPal.core, 2.1, 0.96, 0);
       this._pushGroundLine(wx + hw, scanY, wz - hh, wx + hw, scanY, wz + hh, 0.09, fPal.core, 2.1, 0.96, 0);
       this._pushGroundLine(wx + hw, scanY, wz + hh, wx - hw, scanY, wz + hh, 0.09, fPal.core, 2.1, 0.96, 0);
@@ -1602,19 +1659,7 @@ export const fxPrimitivesMethods = {
       const pulse = capProg > 0 ? 0.72 + 0.28 * Math.sin(time * 9) : 0.74;
       const prog = sn.owner >= 0 ? 1.0 : clamp(capProg, 0, 1);
       const ownedFlag = sn.owner >= 0 ? 1.0 : 0.0;
-      this._pushFxQuad(
-        [sn.x - r, y, sn.z - r],
-        [sn.x + r, y, sn.z - r],
-        [sn.x + r, y, sn.z + r],
-        [sn.x - r, y, sn.z + r],
-        col,
-        1.05,
-        pulse,
-        8.0,
-        1,
-        prog,
-        ownedFlag
-      );
+      pushAlignedGroundQuad(this, sn.x, y, sn.z, r, r, col, 1.05, pulse, 8.0, 1, prog, ownedFlag);
 
       // 4 slim vertical corner telemetry pins marking the capture perimeter
       const pinOff = 2.48;
@@ -1649,19 +1694,7 @@ export const fxPrimitivesMethods = {
       const sy = (sf.y ?? this.sampleTerrainHeight(sx, sz)) + 0.06;
       const frac = clamp((sf.amount || 0) / Math.max(1, sf.maxAmount || 3200), 0, 1);
       const r = 1.95 * (0.45 + 0.55 * frac);
-      this._pushFxQuad(
-        [sx - r, sy, sz - r],
-        [sx + r, sy, sz - r],
-        [sx + r, sy, sz + r],
-        [sx - r, sy, sz + r],
-        PALETTE.fx.explosionCore,
-        0.65,
-        0.42,
-        14.0,
-        1,
-        0.0,
-        frac
-      );
+      pushAlignedGroundQuad(this, sx, sy, sz, r, r, PALETTE.fx.explosionCore, 0.65, 0.42, 14.0, 1, 0.0, frac);
     }
 
     const yardBldgs = sim?.buildings || [];
@@ -1681,19 +1714,7 @@ export const fxPrimitivesMethods = {
       const r = 3.45 + (tier - 1) * 0.16;
       const tierCol = tier >= 4 ? PALETTE.vitrix.voltaicCore : PALETTE.fx.gold;
       const pulse = 0.42 + 0.08 * tier + 0.06 * Math.sin(time * 2.4 + i);
-      this._pushFxQuad(
-        [bx - r, by, bz - r],
-        [bx + r, by, bz - r],
-        [bx + r, by, bz + r],
-        [bx - r, by, bz + r],
-        tierCol,
-        0.85 + (tier - 1) * 0.15,
-        pulse,
-        14.0,
-        1,
-        1.0,
-        tier / 4.0
-      );
+      pushAlignedGroundQuad(this, bx, by, bz, r, r, tierCol, 0.85 + (tier - 1) * 0.15, pulse, 14.0, 1, 1.0, tier / 4.0);
     }
 
     // Active Recon Sweep Tactical Phosphor Radar Discs + Enemy Contact Pings
@@ -1732,17 +1753,7 @@ export const fxPrimitivesMethods = {
       const r = (rp.radius ?? 1.4) * (0.4 + 0.8 * t);
       const y = this.sampleTerrainHeight(rp.x, rp.z) + 0.1;
       const col = rp.color || PALETTE.fx.selectGreen;
-      this._pushFxQuad(
-        [rp.x - r, y, rp.z - r],
-        [rp.x + r, y, rp.z - r],
-        [rp.x + r, y, rp.z + r],
-        [rp.x - r, y, rp.z + r],
-        col,
-        1.1,
-        fade,
-        3.0,
-        1
-      );
+      pushAlignedGroundQuad(this, rp.x, y, rp.z, r, r, col, 1.1, fade, 3.0, 1);
     }
     const orderMarkers = uiState?.orderMarkers || [];
     for (let i = 0; i < orderMarkers.length; i++) {
@@ -1761,17 +1772,7 @@ export const fxPrimitivesMethods = {
           : om.kind === 'harvest'
             ? PALETTE.fx.harvestCyan
             : PALETTE.fx.selectGreen;
-      this._pushFxQuad(
-        [om.wx - r, y, om.wz - r],
-        [om.wx + r, y, om.wz - r],
-        [om.wx + r, y, om.wz + r],
-        [om.wx - r, y, om.wz + r],
-        col,
-        1.2,
-        fade,
-        3.0,
-        1
-      );
+      pushAlignedGroundQuad(this, om.wx, y, om.wz, r, r, col, 1.2, fade, 3.0, 1);
     }
   },
 

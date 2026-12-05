@@ -32,7 +32,7 @@ import {
   type HdrBufferConfig,
   type CompileProgramsAsyncOptions,
 } from './gl.js';
-import { createProceduralTextures, createMapDataTexture } from './proceduralTextures.js';
+import { createProceduralTextures, createMapDataTexture, refreshMapTextureMipmaps } from './proceduralTextures.js';
 import { ExpansionRenderer } from './expansionRenderer.js';
 import { Wave2Renderer } from './wave2Renderer.js';
 import { HtmlSignageAtlas, type SignageState } from './htmlSignageAtlas.js';
@@ -83,6 +83,7 @@ import { SignagePass } from './render/signagePass.js';
 import { warmUpMatchRenderer } from './render/introWarmUp.js';
 import { INTRO_WAVE_PATH_MAX_POINTS } from './introTimeline.js';
 import {
+  DECAL_ATLAS_MAX_MIP_LEVEL,
   DECAL_ATLAS_SIZE,
   GROUND_LAYER_SIZE,
   applyThemeHazeColor,
@@ -126,6 +127,10 @@ export interface HdrStatus {
   displayColorCaps: DisplayColorCaps;
   drawingBufferStorageSupported: boolean;
   colorBufferFloat: boolean;
+}
+
+export interface RendererPerfReliefOptions extends PerfReliefOptions {
+  dprScale?: number | null;
 }
 
 export interface PreviewRenderOptions {
@@ -180,7 +185,7 @@ export class ComicRenderer {
   hdrActive: boolean;
   hdrColorSpace: string;
   _unwatchColorCaps: (() => void) | null;
-  perfRelief: PerfReliefOptions;
+  perfRelief: RendererPerfReliefOptions;
   _shadowFrameIdx: number;
   _shadowDirty: boolean;
   _lastShadowTargetX: number;
@@ -376,6 +381,7 @@ export class ComicRenderer {
     this.perfRelief = {
       level: 0,
       dprCap: null,
+      dprScale: 1.0,
       maxParticles: MAX_PARTICLES,
       maxPointLights: null,
       disableRtGi: false,
@@ -476,7 +482,10 @@ export class ComicRenderer {
     this.rootTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this.fogTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this.biomeTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
-    this.roadTex = createMapDataTexture(gl, MAP_SIZE * 2, MAP_SIZE * 2, gl.LINEAR);
+    this.roadTex = createMapDataTexture(gl, MAP_SIZE * 2, MAP_SIZE * 2, gl.LINEAR_MIPMAP_LINEAR, {
+      magFilter: gl.LINEAR,
+      anisotropy: 8,
+    });
     this.influenceTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
     this.cityGlowSize = 128;
     this.cityGlowTex = createMapDataTexture(gl, this.cityGlowSize, this.cityGlowSize, gl.LINEAR);
@@ -507,8 +516,13 @@ export class ComicRenderer {
     this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE);
     this.decalMapTex = createMapDataTexture(gl, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE, gl.NEAREST);
     this._uploadMapTex(this.decalMapTex, this.groundLayers.decalPixels, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE);
-    this.decalAtlasTex = createMapDataTexture(gl, DECAL_ATLAS_SIZE, DECAL_ATLAS_SIZE, gl.LINEAR);
+    this.decalAtlasTex = createMapDataTexture(gl, DECAL_ATLAS_SIZE, DECAL_ATLAS_SIZE, gl.LINEAR_MIPMAP_LINEAR, {
+      magFilter: gl.LINEAR,
+      maxLevel: DECAL_ATLAS_MAX_MIP_LEVEL,
+      anisotropy: 8,
+    });
     this._uploadMapTex(this.decalAtlasTex, this.groundLayers.decalAtlasPixels, DECAL_ATLAS_SIZE, DECAL_ATLAS_SIZE);
+    refreshMapTextureMipmaps(gl, this.decalAtlasTex, 8);
     this.heightFieldTex =
       gl.RG8 !== undefined
         ? createTexture2D(
@@ -896,7 +910,7 @@ export class ComicRenderer {
     warmUpMatchRenderer(this, sim, camera, uiState);
   }
 
-  setPerfRelief(relief: PerfReliefOptions = {}): void {
+  setPerfRelief(relief: RendererPerfReliefOptions = {}): void {
     const level = relief.level ?? 0;
     const nextMaxP =
       relief.maxParticles != null && Number.isFinite(relief.maxParticles)
@@ -924,6 +938,7 @@ export class ComicRenderer {
     this.perfRelief = {
       level,
       dprCap: relief.dprCap != null && Number.isFinite(relief.dprCap) ? relief.dprCap : null,
+      dprScale: relief.dprScale != null && Number.isFinite(relief.dprScale) ? clamp(relief.dprScale, 0.25, 1.0) : 1.0,
       maxParticles: nextMaxP,
       maxPointLights:
         relief.maxPointLights != null && Number.isFinite(relief.maxPointLights)
@@ -943,14 +958,17 @@ export class ComicRenderer {
     this._trimParticlePool(nextMaxP);
   }
 
-  getPerfRelief(): PerfReliefOptions {
+  getPerfRelief(): RendererPerfReliefOptions {
     return { ...this.perfRelief };
   }
 
   getEffectiveDprCap(baseDpr?: number | null): number | null {
     const cap = this.perfRelief?.dprCap ?? null;
+    const rawScale = this.perfRelief?.dprScale;
+    const scale = rawScale != null && Number.isFinite(rawScale) ? clamp(rawScale, 0.25, 1.0) : 1.0;
     if (baseDpr != null && Number.isFinite(baseDpr)) {
-      return cap !== null ? Math.min(baseDpr, cap) : baseDpr;
+      const scaled = baseDpr * scale;
+      return cap !== null ? Math.min(scaled, cap) : scaled;
     }
     return cap;
   }
@@ -998,7 +1016,10 @@ export class ComicRenderer {
     this.rootTex = createMapDataTexture(gl, size, size, gl.LINEAR);
     this.fogTex = createMapDataTexture(gl, size, size, gl.LINEAR);
     this.biomeTex = createMapDataTexture(gl, size, size, gl.LINEAR);
-    this.roadTex = createMapDataTexture(gl, size * 2, size * 2, gl.LINEAR);
+    this.roadTex = createMapDataTexture(gl, size * 2, size * 2, gl.LINEAR_MIPMAP_LINEAR, {
+      magFilter: gl.LINEAR,
+      anisotropy: 8,
+    });
     this.influenceTex = createMapDataTexture(gl, size, size, gl.LINEAR);
     this.cityGlowTex = createMapDataTexture(gl, this.cityGlowSize, this.cityGlowSize, gl.LINEAR);
     this._uploadMapTex(this.cityGlowTex, this._cityGlowPixels, this.cityGlowSize, this.cityGlowSize);
@@ -1014,13 +1035,20 @@ export class ComicRenderer {
     );
     this.decalMapTex = createMapDataTexture(gl, this.groundLayers.size, this.groundLayers.size, gl.NEAREST);
     this._uploadMapTex(this.decalMapTex, this.groundLayers.decalPixels, this.groundLayers.size, this.groundLayers.size);
-    this.decalAtlasTex = createMapDataTexture(gl, this.groundLayers.atlasSize, this.groundLayers.atlasSize, gl.LINEAR);
+    this.decalAtlasTex = createMapDataTexture(
+      gl,
+      this.groundLayers.atlasSize,
+      this.groundLayers.atlasSize,
+      gl.LINEAR_MIPMAP_LINEAR,
+      { magFilter: gl.LINEAR, maxLevel: DECAL_ATLAS_MAX_MIP_LEVEL, anisotropy: 8 }
+    );
     this._uploadMapTex(
       this.decalAtlasTex,
       this.groundLayers.decalAtlasPixels,
       this.groundLayers.atlasSize,
       this.groundLayers.atlasSize
     );
+    refreshMapTextureMipmaps(gl, this.decalAtlasTex, 8);
     this.heightFieldTex =
       gl.RG8 !== undefined
         ? createTexture2D(
@@ -1125,7 +1153,8 @@ export class ComicRenderer {
     if (this.canvas.height !== nextH) this.canvas.height = nextH;
     this._configureHdrBuffer(nextW, nextH, false);
     this._initRenderTargets(nextW, nextH);
-    this._stats.resolution = [nextW, nextH];
+    this._stats.resolution[0] = nextW;
+    this._stats.resolution[1] = nextH;
   }
 
   /**
@@ -1154,7 +1183,10 @@ export class ComicRenderer {
       this.rootTex = createMapDataTexture(gl, size, size, gl.LINEAR);
       this.fogTex = createMapDataTexture(gl, size, size, gl.LINEAR);
       this.biomeTex = createMapDataTexture(gl, size, size, gl.LINEAR);
-      this.roadTex = createMapDataTexture(gl, size * 2, size * 2, gl.LINEAR);
+      this.roadTex = createMapDataTexture(gl, size * 2, size * 2, gl.LINEAR_MIPMAP_LINEAR, {
+        magFilter: gl.LINEAR,
+        anisotropy: 8,
+      });
       this.influenceTex = createMapDataTexture(gl, size, size, gl.LINEAR);
       this._rootPixels = new Uint8Array(size * size * 4);
       this._fogPixels = new Uint8Array(size * size * 4);
@@ -1207,6 +1239,7 @@ export class ComicRenderer {
       if (this._roadPixels && this.roadTex) {
         this._roadPixels.fill(0);
         this._uploadMapTex(this.roadTex, this._roadPixels, size * 2, size * 2);
+        refreshMapTextureMipmaps(gl, this.roadTex, 8);
       }
     }
 
@@ -1607,16 +1640,27 @@ Object.assign(
   iconBakerMethods
 );
 
-function subsampleAmbientList<T>(list: T[] | undefined, scale: number): T[] | undefined {
-  if (!list || list.length === 0 || scale >= 0.999) return list;
-  if (scale <= 0.01) return [];
-  const out: T[] = [];
+type AmbientHoverList = NonNullable<RenderSimulationLike['hoverTraffic']>;
+type AmbientGroundList = NonNullable<RenderSimulationLike['groundTraffic']>;
+type AmbientCivilianList = NonNullable<RenderSimulationLike['civilians']>;
+
+const _ambientHoverScratch: AmbientHoverList = [];
+const _ambientGroundScratch: AmbientGroundList = [];
+const _ambientCivScratch: AmbientCivilianList = [];
+const _ambientScaledSim: RenderSimulationLike = {
+  hoverTraffic: _ambientHoverScratch,
+  groundTraffic: _ambientGroundScratch,
+  civilians: _ambientCivScratch,
+};
+
+function subsampleAmbientListInto<T>(list: T[] | undefined, dst: T[], scale: number): void {
+  dst.length = 0;
+  if (!list || list.length === 0 || scale <= 0.01) return;
   for (let i = 0; i < list.length; i++) {
     if (Math.floor((i + 1) * scale) > Math.floor(i * scale)) {
-      out.push(list[i]!);
+      dst.push(list[i]!);
     }
   }
-  return out;
 }
 
 function getTrafficScaledSim(
@@ -1624,12 +1668,10 @@ function getTrafficScaledSim(
   scale: number
 ): RenderSimulationLike | null | undefined {
   if (!sim || scale >= 0.999) return sim;
-  return {
-    ...sim,
-    hoverTraffic: subsampleAmbientList(sim.hoverTraffic, scale),
-    groundTraffic: subsampleAmbientList(sim.groundTraffic, scale),
-    civilians: subsampleAmbientList(sim.civilians, scale),
-  };
+  subsampleAmbientListInto(sim.hoverTraffic, _ambientHoverScratch, scale);
+  subsampleAmbientListInto(sim.groundTraffic, _ambientGroundScratch, scale);
+  subsampleAmbientListInto(sim.civilians, _ambientCivScratch, scale);
+  return _ambientScaledSim;
 }
 
 function getEffectiveAmbientTrafficScale(relief: PerfReliefOptions | undefined): number {
@@ -1650,17 +1692,6 @@ ComicRenderer.prototype._updateAmbientBatches = function (
 ): void {
   const scale = getEffectiveAmbientTrafficScale(this.perfRelief);
   return origUpdateAmbientBatches.call(this, getTrafficScaledSim(sim, scale), camera);
-};
-
-const origPushTrafficLightTrailsFx = ComicRenderer.prototype._pushTrafficLightTrailsFx;
-ComicRenderer.prototype._pushTrafficLightTrailsFx = function (
-  this: ComicRenderer,
-  sim: RenderSimulationLike | null | undefined,
-  camera: CameraLike
-): void {
-  const scale = getEffectiveAmbientTrafficScale(this.perfRelief);
-  if (scale <= 0.01) return;
-  return origPushTrafficLightTrailsFx.call(this, getTrafficScaledSim(sim, scale), camera);
 };
 
 /**

@@ -1164,6 +1164,7 @@ async function main(): Promise<void> {
   let lastSyncDprCap = -1;
   let lastAppliedReliefLevel = -1;
   let lastAppliedReliefDprCap: number | null = -1;
+  let lastAppliedReliefDprScale = -1;
   let lastAppliedReliefAllowRtGi: boolean | null = null;
   let lastAppliedReliefShadowCadence = -1;
   let lastAppliedReliefMaxLights = -1;
@@ -5928,21 +5929,26 @@ async function main(): Promise<void> {
     perfGovernor.recordFrameMs(rawFrameMs);
     const relief = perfGovernor.getReliefState();
     metrics.perfGovernor = relief as PerfGovernorState;
+    let reliefChanged = false;
     if (
       relief.level !== lastAppliedReliefLevel ||
       relief.dprCap !== lastAppliedReliefDprCap ||
+      relief.dprScale !== lastAppliedReliefDprScale ||
       relief.allowRtGi !== lastAppliedReliefAllowRtGi ||
       relief.shadowCadence !== lastAppliedReliefShadowCadence ||
       relief.maxPointLights !== lastAppliedReliefMaxLights
     ) {
+      reliefChanged = true;
       lastAppliedReliefLevel = relief.level;
       lastAppliedReliefDprCap = relief.dprCap;
+      lastAppliedReliefDprScale = relief.dprScale;
       lastAppliedReliefAllowRtGi = relief.allowRtGi;
       lastAppliedReliefShadowCadence = relief.shadowCadence;
       lastAppliedReliefMaxLights = relief.maxPointLights;
       renderer?.setPerfRelief({
         level: relief.level,
         dprCap: relief.dprCap,
+        dprScale: relief.dprScale,
         maxParticles: relief.maxParticles,
         maxPointLights: relief.maxPointLights,
         ambientTrafficScale: relief.ambientTrafficScale,
@@ -5955,7 +5961,7 @@ async function main(): Promise<void> {
       });
     }
 
-    if (canvasCssDirty || relief.dprCap !== lastSyncDprCap) {
+    if (canvasCssDirty || reliefChanged || (relief.dprCap !== null && relief.dprCap !== lastSyncDprCap)) {
       syncCanvasSize();
     }
     const rawCin = sim?.disasters?.cinematic;

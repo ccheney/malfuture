@@ -4,13 +4,20 @@
  */
 
 import { SeededRNG, clamp } from './math.js';
-import { createTexture2D } from './gl.js';
+import { applyTextureAnisotropy, createTexture2D } from './gl.js';
 
 export interface ProceduralTexturePack {
   hatchTex: WebGLTexture | null;
   noiseTex: WebGLTexture | null;
   panelInkTex: WebGLTexture | null;
   dispose(): void;
+}
+
+export interface MapDataTextureOptions {
+  magFilter?: number;
+  maxLevel?: number | null;
+  anisotropy?: number | null;
+  generateMipmap?: boolean;
 }
 
 /**
@@ -140,10 +147,8 @@ export function createHatchTexture(gl: WebGL2RenderingContext, size = 256): WebG
     magFilter: gl.LINEAR,
     wrapS: gl.REPEAT,
     wrapT: gl.REPEAT,
+    anisotropy: 8,
   });
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.bindTexture(gl.TEXTURE_2D, null);
   return tex;
 }
 
@@ -265,10 +270,8 @@ export function createPanelInkTexture(gl: WebGL2RenderingContext, size = 512): W
     magFilter: gl.LINEAR,
     wrapS: gl.REPEAT,
     wrapT: gl.REPEAT,
+    anisotropy: 8,
   });
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.bindTexture(gl.TEXTURE_2D, null);
   return tex;
 }
 
@@ -318,10 +321,8 @@ export function createNoiseTexture(gl: WebGL2RenderingContext, size = 128): WebG
     magFilter: gl.LINEAR,
     wrapS: gl.REPEAT,
     wrapT: gl.REPEAT,
+    anisotropy: 8,
   });
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.bindTexture(gl.TEXTURE_2D, null);
   return tex;
 }
 
@@ -332,15 +333,37 @@ export function createMapDataTexture(
   gl: WebGL2RenderingContext,
   width: number,
   height: number,
-  filter: number = gl.LINEAR
+  filter: number = gl.LINEAR,
+  options: MapDataTextureOptions = {}
 ): WebGLTexture | null {
   const initial = new Uint8Array(width * height * 4);
+  const isMipFilter =
+    filter === gl.LINEAR_MIPMAP_LINEAR ||
+    filter === gl.LINEAR_MIPMAP_NEAREST ||
+    filter === gl.NEAREST_MIPMAP_LINEAR ||
+    filter === gl.NEAREST_MIPMAP_NEAREST;
   return createTexture2D(gl, width, height, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, initial, {
     minFilter: filter,
-    magFilter: filter,
+    magFilter: options.magFilter ?? (isMipFilter ? gl.LINEAR : filter),
     wrapS: gl.CLAMP_TO_EDGE,
     wrapT: gl.CLAMP_TO_EDGE,
+    maxLevel: options.maxLevel ?? null,
+    anisotropy: options.anisotropy ?? null,
+    generateMipmap: options.generateMipmap ?? isMipFilter,
   });
+}
+
+/**
+ * Regenerate mipmaps and refresh anisotropic filtering after sub-image upload on a mipmapped map texture.
+ */
+export function refreshMapTextureMipmaps(gl: WebGL2RenderingContext, tex: WebGLTexture | null, anisotropy = 8): void {
+  if (!tex || typeof gl.bindTexture !== 'function') return;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  if (anisotropy > 1) {
+    applyTextureAnisotropy(gl, anisotropy);
+  }
+  gl.generateMipmap?.(gl.TEXTURE_2D);
+  gl.bindTexture(gl.TEXTURE_2D, null);
 }
 
 /**

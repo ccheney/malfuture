@@ -7,6 +7,7 @@ import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { deformTerrainVertices } from '../../game/mapGen.js';
 import { VERTEX_STRIDE_FLOATS } from '../gl.js';
+import { refreshMapTextureMipmaps } from '../proceduralTextures.js';
 import {
   TILE_COLOR_MAP,
   normalizeTileKind,
@@ -22,7 +23,36 @@ import {
   syncGroundHeightFieldBuildings,
   syncGroundLightFogAndDestruction,
   type GroundDirtyRect,
+  type HeightFieldBuildingSyncOptions,
 } from './groundLayers.js';
+
+const _hfSyncOptsCache = new WeakMap<
+  RendererContext,
+  { sim: RenderSimulationLike | null | undefined; opts: HeightFieldBuildingSyncOptions }
+>();
+
+function getHeightFieldSyncOpts(
+  ctx: RendererContext,
+  sim: RenderSimulationLike | null | undefined,
+  ignoreFog: boolean
+): HeightFieldBuildingSyncOptions {
+  let entry = _hfSyncOptsCache.get(ctx);
+  if (!entry) {
+    const holder: { sim: RenderSimulationLike | null | undefined; opts: HeightFieldBuildingSyncOptions } = {
+      sim,
+      opts: {
+        ignoreFog,
+        isFriendlyTeam: (team: number): boolean => ctx._isFriendlyTeam(holder.sim, team),
+      },
+    };
+    _hfSyncOptsCache.set(ctx, holder);
+    entry = holder;
+  } else {
+    entry.sim = sim;
+    entry.opts.ignoreFog = ignoreFog;
+  }
+  return entry.opts;
+}
 
 /**
  * Upload a ground-layer pixel array to `tex`: only `rect` when it is a strict sub-rectangle and the
@@ -283,6 +313,7 @@ export const terrainPassMethods = {
     }
 
     this._uploadMapTex(this.roadTex, out, W, W);
+    refreshMapTextureMipmaps(this.gl, this.roadTex, 8);
   },
 
   _syncDynamicTerrain(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
@@ -604,10 +635,13 @@ export const terrainPassMethods = {
     // occluder channel on the next frame whether or not the light map changed.
     if (
       this.heightFieldTex &&
-      syncGroundHeightFieldBuildings(this.groundLayers, sim, sim?.map || this.map, this.modelLibrary, {
-        ignoreFog,
-        isFriendlyTeam: (team: number) => this._isFriendlyTeam(sim, team),
-      })
+      syncGroundHeightFieldBuildings(
+        this.groundLayers,
+        sim,
+        sim?.map || this.map,
+        this.modelLibrary,
+        getHeightFieldSyncOpts(this, sim, ignoreFog)
+      )
     ) {
       gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
       gl.texSubImage2D(
@@ -694,6 +728,14 @@ export const terrainPassMethods = {
       gl.activeTexture(gl.TEXTURE13);
       gl.bindTexture(gl.TEXTURE_2D, this.decalAtlasTex);
       if (tProg._uniforms.uDecalAtlasTex) gl.uniform1i(tProg._uniforms.uDecalAtlasTex, 13);
+    }
+    if (this.heightFieldTex && tProg._uniforms.uHeightFieldTex) {
+      gl.activeTexture(gl.TEXTURE14);
+      gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
+      gl.uniform1i(tProg._uniforms.uHeightFieldTex, 14);
+    }
+    if (tProg._uniforms.uHasHeightField) {
+      gl.uniform1f(tProg._uniforms.uHasHeightField, this.heightFieldTex ? 1.0 : 0.0);
     }
 
     gl.bindVertexArray(this.terrainMesh.vao);

@@ -42,6 +42,14 @@ vec3 decodeNormal(vec2 enc) {
   return vec3(xy, z);
 }
 
+float ignNoise(vec2 p) {
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+float ignTriangularDither(vec2 p) {
+  return ignNoise(p) - ignNoise(p + vec2(17.0, 31.0));
+}
+
 void main() {
   vec3 baseColor = texture(uColorTex, vUv).rgb;
   vec4 center = texture(uNormalDepthIdTex, vUv);
@@ -204,5 +212,7 @@ void main() {
   // Subtle comic vignette
   finalCol = mix(finalCol, uInkColor, vigMask);
 
+  // Subtle triangular-PDF IGN dither before 8-bit SDR quantization to eliminate bloom & horizon mist banding
+  finalCol += vec3(ignTriangularDither(gl_FragCoord.xy) * (0.85 / 255.0));
   outColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
 }
