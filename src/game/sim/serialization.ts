@@ -27,6 +27,7 @@ import type {
 import { createTeamState } from './economy.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.js';
+import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 
 interface SavedTeamState {
   id?: number;
@@ -877,12 +878,15 @@ export const serializationMethods = {
           ...saved,
           team: ti,
           lanes: base.lanes,
+          // Rebuild each mission from its pad: saves from before the two-stage rework lack the pad
+          // frame, both stage poses and the full mission duration.
           launchingRockets: Array.isArray(saved.launchingRockets)
-            ? saved.launchingRockets.map((r) => ({
-                ...r,
-                booster: r.booster ? { ...r.booster } : r.booster,
-                ship: r.ship ? { ...r.ship } : r.ship,
-              }))
+            ? saved.launchingRockets.map((r) =>
+                restoreLaunchingRocket(
+                  r as unknown as Record<string, unknown>,
+                  this.buildings.find((b) => b && b.id === r.buildingId && b.type === 'launchpad')
+                )
+              )
             : [],
           burnupSats: Array.isArray(saved.burnupSats) ? saved.burnupSats.map((bs) => ({ ...bs })) : [],
         };
