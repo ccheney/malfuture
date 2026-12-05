@@ -5005,6 +5005,7 @@ export class HUDController {
       this._drawWaypointAndPatrolPaths(ctx, sim, uiState, viewProj, w, h);
       this._drawEntityOverlays(ctx, sim, uiState, viewProj, w, h);
       this._drawOrderMarkers(ctx, uiState, viewProj, w, h, timeSec);
+      this._drawFtueObjectiveCue(ctx, sim, uiState, viewProj, w, h, timeSec);
       this._drawFloatingPopups(ctx, sim, viewProj, w, h);
     }
 
@@ -5764,6 +5765,129 @@ export class HUDController {
     ctx.strokeStyle = '#3ef7ff';
     ctx.lineWidth = selected ? 2.1 : 1.5;
     ctx.stroke();
+    ctx.restore();
+  }
+
+  _drawFtueObjectiveCue(
+    ctx: CanvasRenderingContext2D,
+    sim: HudSimLike,
+    uiState: Record<string, any>,
+    viewProj: Float32Array | number[],
+    w: number,
+    h: number,
+    timeSec: number
+  ): void {
+    const target = uiState?.ftueTarget as
+      | { kind?: string; x: number; z: number; label: string; distanceTiles?: number; attackMoveKey?: string }
+      | null
+      | undefined;
+    if (!target || !Number.isFinite(target.x) || !Number.isFinite(target.z) || w <= 0 || h <= 0) return;
+
+    const wy = (sim.map?.getHeightAtWorld?.(target.x, target.z) ?? 0) + 0.65;
+    const scr = projectToScreen(target.x, wy, target.z, viewProj, w, h, this._projScratch);
+    const reducedMotion = Boolean(uiState?.reducedMotion);
+    const color = target.kind === 'salvage_relay' ? '#f5b93b' : '#2cf6ff';
+    const keyTag = target.attackMoveKey || 'G';
+
+    const minX = Math.min(w * 0.35, 326);
+    const maxX = Math.max(minX + 40, w - 370);
+    const minY = 74;
+    const maxY = Math.max(minY + 40, h - 118);
+
+    if (scr && scr.visible && scr.x >= minX && scr.x <= maxX && scr.y >= minY && scr.y <= maxY) {
+      const r = reducedMotion ? 16 : 15 + Math.sin(timeSec * 4.2) * 3;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(7, 11, 17, 0.85)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(scr.x, scr.y - r);
+      ctx.lineTo(scr.x + r, scr.y);
+      ctx.lineTo(scr.x, scr.y + r);
+      ctx.lineTo(scr.x - r, scr.y);
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const tag = `${target.label} · [${keyTag}] ATK-MOVE`;
+      ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
+      const tw = ctx.measureText(tag).width;
+      const bw = tw + 14;
+      const bx = clamp(Math.round(scr.x - bw * 0.5), 8, w - bw - 8);
+      const by = clamp(Math.round(scr.y - r - 24), 56, h - 40);
+      ctx.fillStyle = 'rgba(8, 13, 21, 0.9)';
+      ctx.fillRect(bx, by, bw, 18);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(bx, by, bw, 18);
+      ctx.fillStyle = color;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tag, bx + 7, by + 9);
+      ctx.restore();
+      return;
+    }
+
+    // Off-screen directional chevron clamped inside unobstructed playfield frame
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    let dx = 0;
+    let dy = -1;
+    if (scr) {
+      dx = scr.x - cx;
+      dy = scr.y - cy;
+    } else {
+      const clipX = viewProj[0] * target.x + viewProj[4] * wy + viewProj[8] * target.z + viewProj[12];
+      const clipY = viewProj[1] * target.x + viewProj[5] * wy + viewProj[9] * target.z + viewProj[13];
+      const clipW = viewProj[3] * target.x + viewProj[7] * wy + viewProj[11] * target.z + viewProj[15];
+      const sign = clipW < 0 ? -1 : 1;
+      dx = clipX * sign;
+      dy = -clipY * sign;
+    }
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const halfW = (maxX - minX) * 0.5;
+    const halfH = (maxY - minY) * 0.5;
+    const scaleX = Math.abs(ux) > 1e-4 ? halfW / Math.abs(ux) : Infinity;
+    const scaleY = Math.abs(uy) > 1e-4 ? halfH / Math.abs(uy) : Infinity;
+    const tEdge = Math.min(scaleX, scaleY);
+    const ax = clamp(cx + ux * tEdge, minX, maxX);
+    const ay = clamp(cy + uy * tEdge, minY, maxY);
+    const angle = Math.atan2(uy, ux);
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(angle);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#070b11';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(-6, -7);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(-6, 7);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+    ctx.restore();
+
+    const tag = `${target.label} · ${target.distanceTiles ?? '?'}T`;
+    ctx.save();
+    ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
+    const tw = ctx.measureText(tag).width;
+    const bw = tw + 12;
+    const bx = clamp(Math.round(ax - ux * 20 - bw * 0.5), 8, w - bw - 8);
+    const by = clamp(Math.round(ay - uy * 20 - 9), 56, h - 30);
+    ctx.fillStyle = 'rgba(8, 13, 21, 0.9)';
+    ctx.fillRect(bx, by, bw, 18);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(bx, by, bw, 18);
+    ctx.fillStyle = color;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tag, bx + 6, by + 9);
     ctx.restore();
   }
 
