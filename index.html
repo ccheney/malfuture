@@ -693,6 +693,7 @@
           </div>
         </div>
         <div class="lobby-banner-right">
+          <div id="lobby-history-badge" class="lobby-history-badge" aria-live="polite" title="Local Skirmish History">RECORD 0W · 0M</div>
           <div id="lobby-mode-toggle" class="lobby-mode-toggle" role="tablist" aria-label="Lobby Mode">
             <button type="button" role="tab" id="btn-mode-solo" class="lobby-mode-btn" data-mode="solo" aria-selected="true" tabindex="0">Solo Skirmish</button>
             <button type="button" role="tab" id="btn-mode-mp" class="lobby-mode-btn" data-mode="multiplayer" aria-selected="false" tabindex="-1">Multiplayer</button>
@@ -968,6 +969,7 @@
             <span id="mp-guest-wait-label" class="mp-footer-hint" hidden>Waiting for host to launch...</span>
             <button type="button" id="btn-mp-ready" class="comic-btn dialog-btn secondary" hidden>Ready</button>
             <button type="button" id="btn-mp-launch" class="comic-btn dialog-btn primary lobby-deploy-btn" hidden>Launch Match</button>
+            <button type="button" id="btn-guided-skirmish" class="comic-btn dialog-btn secondary lobby-guided-btn" title="Quick-start a 2P guided skirmish on Rustbasin Gulch vs Easy AI with the First-Match Coach active">Guided Skirmish</button>
             <button type="submit" id="btn-resume-skirmish" value="cancel" class="comic-btn dialog-btn secondary" hidden>Resume Battle</button>
             <button type="submit" id="btn-deploy-skirmish" value="deploy" class="comic-btn dialog-btn primary lobby-deploy-btn" autofocus>Deploy Skirmish</button>
           </div>
@@ -1212,6 +1214,13 @@
             <div class="row setting-switch-row">
               <label for="set-reset-camera" class="rl switch-label">RESET CAMERA AT MATCH START</label>
               <input type="checkbox" switch id="set-reset-camera" class="pf-switch">
+            </div>
+            <div class="row setting-switch-row">
+              <span class="rl switch-label">FIRST-MATCH COACH</span>
+              <div class="setting-inline-actions">
+                <span id="set-ftue-status" class="nm setting-val">ACTIVE</span>
+                <button type="button" id="btn-replay-coach" class="bt strip-btn">REPLAY COACH</button>
+              </div>
             </div>
             <div class="row setting-switch-row setting-row-last">
               <label for="set-show-debug" class="rl switch-label">TELEMETRY HUD OVERLAY</label>
@@ -1477,6 +1486,7 @@
         </button>
         <form method="dialog" class="endgame-footer-actions">
           <button type="submit" value="setup" class="bt dialog-btn secondary">CHANGE SETUP</button>
+          <button type="submit" value="new-seed" id="btn-endgame-new-seed" class="bt dialog-btn secondary">NEW SEED REMATCH</button>
           <button type="submit" value="replay" class="bt pr dialog-btn primary" autofocus>PLAY AGAIN</button>
         </form>
       </footer>

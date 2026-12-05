@@ -109,6 +109,7 @@ import { MinimapController, minimapViewOptions, type MinimapCameraLike, type Min
 import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
   DialogsController,
+  buildNewSeedRematchOptions,
   getReplayPovLabel,
   getReplayProgress,
   normalizeReducedMotionMode,
@@ -122,6 +123,8 @@ import {
 } from './ui/dialogs.js';
 import { BootSplashController } from './ui/bootSplash.js';
 import { HoloCommsController } from './ui/holoComms.js';
+import { FtueCoachController, resetFtueState, type FtueObjectiveTarget, type FtueSimLike } from './ui/ftueCoach.js';
+import { recordMatchResult } from './ui/matchHistory.js';
 import { createMatchIntroOverlay, installMatchIntroInputGuard } from './ui/matchIntro.js';
 import { installSafariHintGuard, installAnchoredContainerQueries } from './ui/popoverHelpers.js';
 import {
@@ -293,6 +296,7 @@ interface MatchOpts {
   timeOfDay?: number;
   startPaused?: boolean;
   immediateAudio?: boolean;
+  forceFtue?: boolean;
   [key: string]: unknown;
 }
 
@@ -326,6 +330,8 @@ interface MainUiState extends InputUiStateLike {
   virtualCursor: { active: boolean; x: number; y: number; mode: string };
   /** While observing: the fog POV team the HUD shows (-1 is the all-map view). Null for a player. */
   observerPovTeam?: number | null;
+  ftueTarget?: FtueObjectiveTarget | null;
+  reducedMotion?: boolean;
 }
 
 interface SavedCameraState {
@@ -544,12 +550,21 @@ async function main(): Promise<void> {
   const storage = new StorageManager();
   const replayManager = new ReplayManager();
   const holoComms = new HoloCommsController({ audio });
+  let matchHistoryRecorded = false;
   let staleJoinTimer: ReturnType<typeof setTimeout> | null = null;
   let sim: Simulation | null = null;
   let hudRef: HUDController | null = null;
   let dialogsRef: DialogsController | null = null;
   let inputRef: InputController | null = null;
   let renderer: ComicRenderer | null = null;
+  const ftueCoach = new FtueCoachController({
+    onFocusWorld: (wx, wz) => {
+      camera.jumpTo(wx, wz, true);
+    },
+    onStatusChange: () => {
+      dialogsRef?.syncFtueUi?.();
+    },
+  });
   let mpStatusAccum = 0;
   let lastCataclysmMusic = false;
   let lastYardHpRatio = 1.0;
@@ -656,6 +671,9 @@ async function main(): Promise<void> {
     }
     if (replayManager.isRecording() && sim && !sim.gameOver) {
       replayManager.recordCommand(sim.tick, getLocalTeam(), cmd, payload);
+    }
+    if (cmd === 'move' && payload.attackMove) {
+      ftueCoach.notifyAttackMove();
     }
     return false;
   };
@@ -1132,6 +1150,7 @@ async function main(): Promise<void> {
     if (sessionRes?.shouldNotifyReady && netSession.isOnline()) {
       netSession.notifyIntroReady({ startTick: sim?.tick ?? 0 });
     }
+    ftueCoach.onIntroHandover();
     return true;
   };
 
@@ -1253,6 +1272,9 @@ async function main(): Promise<void> {
     }
     holoComms.setCaptionsEnabled(settings.captionsEnabled);
     holoComms.setReducedMotion(settings.reducedMotionMode === 'auto' ? null : effectiveReducedMotion);
+    ftueCoach.setReducedMotion(effectiveReducedMotion);
+    ftueCoach.setKeybinds(settings.keybinds);
+    uiState.reducedMotion = effectiveReducedMotion;
     (audio as { setCaptionsEnabled?: (v: boolean) => void }).setCaptionsEnabled?.(settings.captionsEnabled);
     (camera as { setReducedMotion?: (v: boolean) => void }).setReducedMotion?.(effectiveReducedMotion);
     saveKeybindMap(settings.keybinds);
@@ -2379,6 +2401,7 @@ async function main(): Promise<void> {
     input.resetInputState?.();
 
     endgameShown = false;
+    matchHistoryRecorded = false;
     defeatSequencePending = false;
     lastYardHpRatio = 1.0;
     accumulator = 0;
@@ -2750,6 +2773,17 @@ async function main(): Promise<void> {
     } else {
       music.setContext({ ...matchMusicContext, mode: opts.startPaused ? 'menu' : 'ambient' });
     }
+    ftueCoach.startMatch(sim as unknown as FtueSimLike, {
+      force: Boolean(opts.forceFtue),
+      isObserver: !(resolvedLocalTeam >= 0),
+      isReplay: Boolean(opts.isReplay),
+      isMultiplayer: Boolean(opts.isMultiplayer || isNetClient || netSession.isOnline()),
+      isLoadedSave: false,
+      startPaused: Boolean(opts.startPaused),
+      awaitHandover: Boolean(activeIntro || playOpeningGlide || loadingScreenHoldsIntro),
+      localTeam: resolvedLocalTeam,
+      factionId: resolvedPlayerFaction,
+    });
   };
 
   pushMatchHistoryGuard = () => {
@@ -2862,7 +2896,9 @@ async function main(): Promise<void> {
     input.groups.clear();
 
     endgameShown = Boolean(sim.gameOver);
+    matchHistoryRecorded = Boolean(sim.gameOver);
     defeatSequencePending = false;
+    ftueCoach.resetMatch();
     lastYardHpRatio = 1.0;
     accumulator = 0;
     autosaveAccum = 0;
@@ -3732,6 +3768,10 @@ async function main(): Promise<void> {
   dialogs = new DialogsController({
     onDeploy: handleDeployMatch,
     onStartSkirmish: handleDeployMatch,
+    onGuidedSkirmish: (rawOpts: unknown = {}) => {
+      const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
+      handleDeployMatch({ ...opts, forceFtue: true });
+    },
     onSurrender: handleSurrender,
     onLobbyOpen: ({ isPauseMenu }) => {
       spectatorBypass.handle({
@@ -3964,6 +4004,40 @@ async function main(): Promise<void> {
       }
       clearAutosave();
       startSkirmish({ ...currentMatchOpts, ...opts, startPaused: false });
+    },
+    onNewSeedRematch: (rawOpts?: unknown) => {
+      const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
+      unlockAudio();
+      clearStaleJoinTimer();
+      matchmaker.closeRoom();
+      if (netSession.isOnline()) {
+        netSession.leave();
+        updateHudNetStatus();
+      }
+      clearAutosave();
+      const rematchOpts = buildNewSeedRematchOptions({ ...currentMatchOpts, ...opts });
+      dialogs.setSkirmishOptions(rematchOpts);
+      startSkirmish({ ...rematchOpts, startPaused: false });
+    },
+    onReplayCoach: () => {
+      resetFtueState();
+      if (
+        dialogsRef?.hasActiveMatch &&
+        sim &&
+        !sim.gameOver &&
+        !replayManager.playback &&
+        !netSession.isOnline() &&
+        getLocalTeam() >= 0
+      ) {
+        ftueCoach.forceRestart(sim as unknown as FtueSimLike, {
+          localTeam: getLocalTeam(),
+          factionId: sim.teams?.[getLocalTeam()]?.faction || 'ironbloom',
+        });
+        hudRef?.showToast?.('First-Match Coach reactivated', 2400);
+      } else {
+        hudRef?.showToast?.('First-Match Coach reset for next skirmish', 2400);
+      }
+      dialogsRef?.syncFtueUi?.();
     },
     onQuickMatch: async (callsign: string, desiredPlayers: number, initialLobby: unknown) => {
       unlockAudio();
@@ -6312,6 +6386,7 @@ async function main(): Promise<void> {
           completeMatchIntro(false);
         } else {
           cameraGlide = null;
+          ftueCoach.onIntroHandover();
         }
       }
     }
@@ -6486,6 +6561,30 @@ async function main(): Promise<void> {
     if (sim && sim.gameOver && !endgameShown && !defeatSequencePending) {
       const finishedSim = sim;
       if (!netSession.isOnline()) clearAutosave();
+      const localTeam = getLocalTeam();
+      const isObserverEndgame = localTeam < 0;
+      const playerTeamObj = localTeam >= 0 ? finishedSim.teams?.[localTeam] : null;
+      const localFaction = playerTeamObj?.faction || finishedSim.teams?.[0]?.faction || 'ironbloom';
+      const resolvedWinner = resolveMatchWinner(finishedSim as unknown as Parameters<typeof resolveMatchWinner>[0]);
+      const isVictory =
+        !isObserverEndgame &&
+        (resolvedWinner.winningTeams.length > 0
+          ? resolvedWinner.winningTeams.includes(localTeam)
+          : finishedSim.winner === localTeam ||
+            Boolean(finishedSim.isAllyTeam?.(localTeam, finishedSim.winner)) ||
+            Boolean(playerTeamObj && !playerTeamObj.defeated && finishedSim.winner === playerTeamObj.allianceTeam));
+      if (!matchHistoryRecorded && !replayManager.playback && !isObserverEndgame) {
+        matchHistoryRecorded = true;
+        const aiOpponent = (finishedSim.teams || []).find((t) => t && !t.isHuman && t.id !== localTeam);
+        const aiDifficulty =
+          aiOpponent?.difficulty || (netSession.isOnline() ? null : currentMatchOpts.difficulty || 'normal');
+        recordMatchResult({
+          victory: isVictory,
+          faction: localFaction,
+          difficulty: aiDifficulty,
+        });
+        dialogs.syncMatchHistoryBadge?.();
+      }
       if (replayManager.isRecording()) {
         lastFinalizedReplay = replayManager.stopRecording(
           finishedSim.tick,
@@ -6503,21 +6602,9 @@ async function main(): Promise<void> {
       }
       lastCataclysmMusic = false;
       music.setContext({ mode: 'ambient' });
-      const localTeam = getLocalTeam();
-      const isObserverEndgame = localTeam < 0;
       const st = finishedSim.stats?.[localTeam] || finishedSim.stats?.[0] || {};
-      const playerTeamObj = localTeam >= 0 ? finishedSim.teams?.[localTeam] : null;
-      const localFaction = playerTeamObj?.faction || finishedSim.teams?.[0]?.faction || 'ironbloom';
       // sim.winner can hold a team id or an alliance id; read the winning teams instead when known.
-      const resolvedWinner = resolveMatchWinner(finishedSim as unknown as Parameters<typeof resolveMatchWinner>[0]);
       const endgameCallsigns = resolvePlayerCallsigns();
-      const isVictory =
-        !isObserverEndgame &&
-        (resolvedWinner.winningTeams.length > 0
-          ? resolvedWinner.winningTeams.includes(localTeam)
-          : finishedSim.winner === localTeam ||
-            Boolean(finishedSim.isAllyTeam?.(localTeam, finishedSim.winner)) ||
-            Boolean(playerTeamObj && !playerTeamObj.defeated && finishedSim.winner === playerTeamObj.allianceTeam));
       const victoryReasonMap: Record<string, string> = {
         sacred_resonator: 'ALL 3 SACRED RESONATORS HELD TO ASCENDANCE',
         relic_ascendance: 'SINGULARITY CORE VAULT ASCENDANCE COMPLETE',
@@ -6753,6 +6840,13 @@ async function main(): Promise<void> {
         minimapViewOptions(isObserving(), povTeam, Boolean(renderer?.ignoreFog))
       );
       uiState.observerPovTeam = isObserving() ? povTeam : null;
+      ftueCoach.update(sim as unknown as FtueSimLike, {
+        paused: uiState.paused,
+        modalOpen: dialogs.isAnyModalOpen(),
+        introHeld: isOpeningCameraHeld() || loadingScreenHoldsIntro,
+        dt: rawDt,
+      });
+      uiState.ftueTarget = ftueCoach.getActiveObjectiveTarget();
       hud.update(renderSim as unknown as HudSimLike, uiState, metrics, music.getState());
       if (observerHud?.active) {
         observerHud.update(

@@ -43,6 +43,8 @@ import { EMBLEM_SVGS } from './hud.js';
 import { ExpansionHud, EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 import { attachFallbackTooltip } from './popoverHelpers.js';
 import { normalizeMatchIntroMode, type MatchIntroMode } from './introSettings.js';
+import { isFirstTimeFtuePlayer, loadFtueState } from './ftueCoach.js';
+import { formatMatchHistoryBadge, loadMatchHistory, type MatchHistoryState } from './matchHistory.js';
 import { normalizeRoomCode } from '../net/p2p.js';
 import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
@@ -598,8 +600,11 @@ export interface MultiplayerChatEntry {
 export interface DialogsControllerOptions {
   onDeploy?: (config: unknown) => void;
   onStartSkirmish?: (config: unknown) => void;
+  onGuidedSkirmish?: (config: unknown) => void;
   onPauseChange?: (paused: boolean) => void;
   onReplay?: (config?: unknown) => void;
+  onNewSeedRematch?: (config?: unknown) => void;
+  onReplayCoach?: () => void;
   onUiClick?: () => void;
   onFactionPreview?: (factionId: string) => void;
   onSettingsChange?: (patch: DialogsSettingsState) => void;
@@ -969,11 +974,81 @@ export function getNativeRtsStatusText({
   return 'ON · WINDOWED';
 }
 
+/** Builds a curated 2P Guided Skirmish config on Easy AI with the FTUE coach forced active (#179). */
+export function buildGuidedSkirmishOptions(playerFaction = 'ironbloom') {
+  const fac =
+    playerFaction && playerFaction !== 'random' && FACTIONS[playerFaction as keyof typeof FACTIONS]
+      ? playerFaction
+      : 'ironbloom';
+  const aiFaction = fac === 'ironbloom' ? 'glassbone' : 'ironbloom';
+  return {
+    mapId: 'rustbasin',
+    map: 'rustbasin',
+    procedural: {
+      enabled: false,
+      players: 2,
+      theme: MAPS.rustbasin?.theme || 'wasteland',
+      resources: 'standard',
+      urbanDensity: 'standard',
+      waterLevel: 'rivers',
+      seed: 1337,
+    },
+    playerFaction: fac,
+    aiFaction,
+    faction: fac,
+    difficulty: 'easy',
+    startingCredits: 1500,
+    mutators: { ...EXPANSION_MUTATOR_DEFAULTS },
+    slots: [
+      { slotIndex: 0, isHuman: true, faction: fac, difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
+      { slotIndex: 1, isHuman: false, faction: aiFaction, difficulty: 'easy', allianceTeam: 2, colorIndex: 1 },
+    ],
+    forceFtue: true,
+  };
+}
+
+/** Rolls a fresh procedural map seed while preserving the current roster, faction, and AI difficulty (#179). */
+export function buildNewSeedRematchOptions(currentOpts: Record<string, any> = {}, randFn: () => number = Math.random) {
+  const prevSeed = Number(currentOpts.seed ?? currentOpts.procedural?.seed);
+  let nextSeed = 10000 + Math.floor(randFn() * 899999);
+  if (Number.isFinite(prevSeed) && nextSeed === prevSeed) {
+    nextSeed = ((nextSeed + 7919) % 899999) + 10000;
+  }
+  const mapId = String(currentOpts.mapId || currentOpts.map || 'rustbasin');
+  const rawPlayers = Number(
+    currentOpts.procedural?.players ||
+      (Array.isArray(currentOpts.slots) ? currentOpts.slots.length : 0) ||
+      MAPS[mapId]?.players ||
+      2
+  );
+  const players = [2, 3, 4, 6].includes(rawPlayers) ? rawPlayers : 2;
+  const theme = String(currentOpts.procedural?.theme || MAPS[mapId]?.theme || 'megacity');
+  return {
+    ...currentOpts,
+    mapId: 'procedural',
+    map: 'procedural',
+    seed: nextSeed,
+    procedural: {
+      resources: 'standard',
+      urbanDensity: 'standard',
+      waterLevel: 'rivers',
+      ...(currentOpts.procedural || {}),
+      enabled: true,
+      players,
+      theme,
+      seed: nextSeed,
+    },
+  };
+}
+
 export class DialogsController {
   onDeploy: (config: unknown) => void;
   onStartSkirmish: (config: unknown) => void;
+  onGuidedSkirmish: (config: unknown) => void;
   onPauseChange: (paused: boolean) => void;
   onReplay: (config?: unknown) => void;
+  onNewSeedRematch: (config?: unknown) => void;
+  onReplayCoach: () => void;
   onUiClick: () => void;
   onSurrender: () => void;
   onLobbyOpen: (info: { isPauseMenu: boolean }) => void;
@@ -1024,6 +1099,8 @@ export class DialogsController {
   skirmishForm: HTMLFormElement | null;
   btnResumeSkirmish: HTMLButtonElement | null;
   btnDeploySkirmish: HTMLButtonElement | null;
+  btnGuidedSkirmish: HTMLButtonElement | null;
+  lobbyHistoryBadge: HTMLElement | null;
   btnLobbySettings: HTMLButtonElement | null;
   btnLobbySaves: HTMLButtonElement | null;
   btnLobbyHelp: HTMLButtonElement | null;
@@ -1185,6 +1262,8 @@ export class DialogsController {
   setWeather: HTMLInputElement | null;
   setMatchIntro: HTMLSelectElement | null;
   setResetCamera: HTMLInputElement | null;
+  setFtueStatus: HTMLElement | null;
+  btnReplayCoach: HTMLButtonElement | null;
   setColorblindMode: HTMLSelectElement | null;
   setCaptions: HTMLInputElement | null;
   setReducedMotion: HTMLSelectElement | null;
@@ -1279,8 +1358,11 @@ export class DialogsController {
   constructor({
     onDeploy,
     onStartSkirmish,
+    onGuidedSkirmish,
     onPauseChange,
     onReplay,
+    onNewSeedRematch,
+    onReplayCoach,
     onUiClick,
     onFactionPreview,
     onSettingsChange,
@@ -1329,8 +1411,11 @@ export class DialogsController {
     const deployHandler = onStartSkirmish || onDeploy || (() => {});
     this.onDeploy = deployHandler;
     this.onStartSkirmish = deployHandler;
+    this.onGuidedSkirmish = onGuidedSkirmish || deployHandler;
     this.onPauseChange = onPauseChange || (() => {});
     this.onReplay = onReplay || (() => {});
+    this.onNewSeedRematch = onNewSeedRematch || this.onReplay;
+    this.onReplayCoach = onReplayCoach || (() => {});
     this.onUiClick = onUiClick || (() => {});
     this.onSurrender = onSurrender || (() => {});
     this.onLobbyOpen = onLobbyOpen || (() => {});
@@ -1382,6 +1467,8 @@ export class DialogsController {
     this.skirmishForm = document.getElementById('skirmish-form') as HTMLFormElement | null;
     this.btnResumeSkirmish = document.getElementById('btn-resume-skirmish') as HTMLButtonElement | null;
     this.btnDeploySkirmish = document.getElementById('btn-deploy-skirmish') as HTMLButtonElement | null;
+    this.btnGuidedSkirmish = document.getElementById('btn-guided-skirmish') as HTMLButtonElement | null;
+    this.lobbyHistoryBadge = document.getElementById('lobby-history-badge');
     this.btnLobbySettings = document.getElementById('btn-lobby-settings') as HTMLButtonElement | null;
     this.btnLobbySaves = document.getElementById('btn-lobby-saves') as HTMLButtonElement | null;
     this.btnLobbyHelp = document.getElementById('btn-lobby-help') as HTMLButtonElement | null;
@@ -1556,6 +1643,8 @@ export class DialogsController {
     this.setWeather = document.getElementById('set-weather') as HTMLInputElement | null;
     this.setMatchIntro = document.getElementById('set-match-intro') as HTMLSelectElement | null;
     this.setResetCamera = document.getElementById('set-reset-camera') as HTMLInputElement | null;
+    this.setFtueStatus = document.getElementById('set-ftue-status');
+    this.btnReplayCoach = document.getElementById('btn-replay-coach') as HTMLButtonElement | null;
     this.setColorblindMode = document.getElementById('set-colorblind-mode') as HTMLSelectElement | null;
     this.setCaptions = document.getElementById('set-captions') as HTMLInputElement | null;
     this.setReducedMotion = document.getElementById('set-reduced-motion') as HTMLSelectElement | null;
@@ -1742,6 +1831,12 @@ export class DialogsController {
           this.onUiClick();
           const cfg = this.getSkirmishOptions();
           this.onDeploy(cfg);
+        } else if (rv === 'guided') {
+          this.hasActiveMatch = true;
+          this.onUiClick();
+          const cfg = buildGuidedSkirmishOptions(this.lobbyState.slots[0]?.faction);
+          this.setSkirmishOptions(cfg);
+          this.onGuidedSkirmish(cfg);
         } else {
           this.onPauseChange(this._wasPausedBeforeModal);
         }
@@ -1907,6 +2002,15 @@ export class DialogsController {
     this.setSimSpeed?.addEventListener('click', () => {
       this.onCycleSpeed();
     });
+    this.btnGuidedSkirmish?.addEventListener('click', () => {
+      this.onUiClick();
+      this.skirmishDialog?.close('guided');
+    });
+    this.btnReplayCoach?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onReplayCoach();
+      this.syncFtueUi();
+    });
     this.btnTestSfx?.addEventListener('click', () => {
       this.onTestSfx();
     });
@@ -2055,6 +2159,8 @@ export class DialogsController {
         this.onUiClick();
         if (rv === 'replay') {
           this.onReplay(this.getSkirmishOptions());
+        } else if (rv === 'new-seed') {
+          this.onNewSeedRematch(this.getSkirmishOptions());
         } else if (rv === 'setup') {
           this.openSkirmish({ isPauseMenu: false });
         } else if (!this.isAnyModalOpen()) {
@@ -2991,6 +3097,7 @@ export class DialogsController {
 
     // Action footer buttons
     if (this.btnDeploySkirmish) this.btnDeploySkirmish.hidden = isMp;
+    if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp;
     if (this.mpOfflineHint) this.mpOfflineHint.hidden = !(isMp && !isOnline);
     if (this.btnMpLaunch) this.btnMpLaunch.hidden = !isHost;
     if (this.btnMpReady) {
@@ -3081,6 +3188,8 @@ export class DialogsController {
     }
     this._renderMapPreview();
     this._renderSummaryPill();
+    this.syncMatchHistoryBadge();
+    this.syncFtueUi();
   }
 
   _renderMapTabs(): void {
@@ -4208,12 +4317,35 @@ export class DialogsController {
     }
   }
 
+  syncMatchHistoryBadge(explicitState?: MatchHistoryState | null): void {
+    if (!this.lobbyHistoryBadge) return;
+    const state = explicitState ?? loadMatchHistory();
+    const selFaction = this.lobbyState.slots[0]?.faction || 'ironbloom';
+    const selDiff = this.lobbyState.slots[1]?.difficulty || 'normal';
+    const view = formatMatchHistoryBadge(state, selFaction, selDiff);
+    this.lobbyHistoryBadge.textContent = view.text;
+    this.lobbyHistoryBadge.title = view.title;
+    this.lobbyHistoryBadge.classList.toggle('has-matches', view.hasMatches);
+  }
+
+  syncFtueUi(): void {
+    const st = loadFtueState();
+    const firstTime = isFirstTimeFtuePlayer();
+    if (this.btnGuidedSkirmish) {
+      this.btnGuidedSkirmish.classList.toggle('is-first-time', firstTime);
+    }
+    if (this.setFtueStatus) {
+      this.setFtueStatus.textContent = st.completed ? 'COMPLETE' : st.dismissed ? 'DISMISSED' : 'ACTIVE';
+    }
+  }
+
   openSettings(settings: DialogsSettingsState = {}, { currentlyPaused = false } = {}): void {
     if (!this.settingsDialog || this.settingsDialog.open) return;
     if (!this.skirmishDialog?.open) {
       this._wasPausedBeforeModal = currentlyPaused;
     }
     this.applySettingsToUI(settings);
+    this.syncFtueUi();
     this.settingsDialog.showModal();
     this.onPauseChange(true);
   }
