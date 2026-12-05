@@ -132,14 +132,14 @@
 }
 
 /* =========================================================
-   2. Minimap Tactical Lenses Strip (STD | ECO | THR | PWR)
+   2. Minimap Tactical Lenses Strip (STD | ECO | THR | PWR | TRN)
    ========================================================= */
 .hudv2-lens-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 3px;
-  width: 244px;
-  align-self: center;
+  width: 100%;
+  align-self: stretch;
   padding: 3px;
   background: rgba(6, 10, 17, 0.90);
   border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
@@ -194,6 +194,13 @@
   border-color: var(--amber, #f5b93b);
   color: #ffe399;
   box-shadow: 0 0 8px rgba(245, 185, 59, 0.22);
+}
+
+.hudv2-lens-btn.is-active[data-lens="transit"] {
+  background: rgba(212, 123, 255, 0.20);
+  border-color: var(--orchid, #d47bff);
+  color: #e6c4ff;
+  box-shadow: 0 0 8px rgba(212, 123, 255, 0.22);
 }
 
 /* =========================================================

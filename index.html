@@ -530,11 +530,35 @@
 
     <!-- Right-Hand 288px Command Sidebar (#131/#132) -->
     <aside id="command-sidebar" aria-label="Command Sidebar">
-      <div class="sidebar-shell pl">
+      <!-- Vertical 42px Production Category Tab Rail (#132) -->
+      <nav class="pl build-tabs" aria-label="Production categories">
+        <button type="button" class="build-tab active" data-tab="structures" aria-pressed="true" title="Structures">
+          <span class="tab-icon" id="tab-icon-structures" aria-hidden="true"></span>
+          <span class="tab-label">STRUCTURES</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="build-tab" data-tab="droids" aria-pressed="false" title="Droids">
+          <span class="tab-icon" id="tab-icon-droids" aria-hidden="true"></span>
+          <span class="tab-label">DROIDS</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="build-tab" data-tab="vehicles" aria-pressed="false" title="Vehicles">
+          <span class="tab-icon" id="tab-icon-vehicles" aria-hidden="true"></span>
+          <span class="tab-label">VEHICLES</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="build-tab" data-tab="research" aria-pressed="false" title="Research">
+          <span class="tab-icon" id="tab-icon-research" aria-hidden="true"></span>
+          <span class="tab-label">RESEARCH</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+      </nav>
 
+      <div class="sidebar-shell pl">
         <!-- Interactive Tactical Minimap -->
         <div class="minimap-frame">
-          <canvas id="minimap-canvas" width="228" height="228" aria-label="Battlefield Minimap"></canvas>
+          <canvas id="minimap-canvas" width="264" height="264" aria-label="Battlefield Minimap"></canvas>
+          <i class="minimap-sweep" aria-hidden="true"></i>
           <div class="minimap-corner tl" aria-hidden="true"></div>
           <div class="minimap-corner tr" aria-hidden="true"></div>
           <div class="minimap-corner bl" aria-hidden="true"></div>
@@ -542,7 +566,7 @@
         </div>
 
         <!-- Tech Progression Shortcut (belongs with Build & Research Console) -->
-        <button type="button" id="btn-tech" class="comic-btn sidebar-tech-btn" title="Open Command Progression Tech Tree (T)">
+        <button type="button" id="btn-tech" class="bt sidebar-tech-btn" title="Open Command Progression Tech Tree (T)">
           <span class="sidebar-tech-left">
             <svg viewBox="0 0 18 14" width="16" height="12" aria-hidden="true">
               <circle cx="3" cy="7" r="2" fill="currentColor"/>
@@ -552,41 +576,25 @@
             </svg>
             <span>TECH TREE</span>
           </span>
-          <span class="cmd-key">T</span>
+          <span class="k cmd-key">T</span>
         </button>
-
-        <!-- 4 Build Tabs -->
-        <nav class="build-tabs" aria-label="Production Categories">
-          <button type="button" class="build-tab active" data-tab="structures" aria-pressed="true">
-            <span class="tab-icon" id="tab-icon-structures" aria-hidden="true"></span>
-            <span class="tab-label">STRUCTURES</span>
-          </button>
-          <button type="button" class="build-tab" data-tab="droids" aria-pressed="false">
-            <span class="tab-icon" id="tab-icon-droids" aria-hidden="true"></span>
-            <span class="tab-label">DROIDS</span>
-          </button>
-          <button type="button" class="build-tab" data-tab="vehicles" aria-pressed="false">
-            <span class="tab-icon" id="tab-icon-vehicles" aria-hidden="true"></span>
-            <span class="tab-label">VEHICLES</span>
-          </button>
-          <button type="button" class="build-tab" data-tab="research" aria-pressed="false">
-            <span class="tab-icon" id="tab-icon-research" aria-hidden="true"></span>
-            <span class="tab-label">RESEARCH</span>
-          </button>
-        </nav>
 
         <!-- Production Grid -->
         <div id="production-grid" class="production-grid" role="region" aria-label="Production Queue"></div>
 
         <!-- Base Utility Actions: Repair / Sell / Cancel -->
         <div class="sidebar-footer">
-          <button type="button" id="btn-repair" class="comic-btn util-btn" aria-pressed="false" title="Toggle Structure Repair Cursor">
-            <span class="util-icon" aria-hidden="true">🔧</span> REPAIR
+          <button type="button" id="btn-repair" class="bt util-btn" aria-pressed="false" title="Toggle Structure Repair Cursor">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10.5 2a3.5 3.5 0 00-3.2 4.9L2 12.2 3.8 14l5.3-5.3A3.5 3.5 0 0014 5.5l-2.2 2.2-2-.5-.5-2L11.5 3"/>
+            </svg>
+            <span>REPAIR</span>
           </button>
-          <button type="button" id="btn-sell" class="comic-btn util-btn" aria-pressed="false" title="Toggle Structure Sell Cursor">
-            <span class="util-icon" aria-hidden="true">$</span> SELL
+          <button type="button" id="btn-sell" class="bt util-btn" aria-pressed="false" title="Toggle Structure Sell Cursor">
+            <span class="nm sell-sym" aria-hidden="true">$</span>
+            <span>SELL</span>
           </button>
-          <button type="button" id="btn-cancel-build" class="comic-btn util-btn danger" title="Cancel Active Queue">
+          <button type="button" id="btn-cancel-build" class="bt dg util-btn danger" title="Cancel Active Queue">
             CANCEL
           </button>
         </div>

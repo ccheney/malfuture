@@ -168,10 +168,10 @@ const MAP_OBJECT_EMBLEMS: Record<string, string> = {
 const POWER_SEGMENT_COUNT = 24;
 
 const TAB_SVGS: Record<string, string> = {
-  structures: `<svg viewBox="0 0 28 22"><path d="M3 19V9l5-3v4l5-4v4l6-6 6 5v10H3z" fill="currentColor" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><rect x="7" y="13" width="4" height="6" fill="#111318"/><rect x="17" y="11" width="4" height="8" fill="#111318"/></svg>`,
-  droids: `<svg viewBox="0 0 28 22"><polygon points="6,11 11,7 19,7 23,11 19,14 9,14" fill="currentColor" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><rect x="15" y="9" width="5" height="2.4" fill="#2cf6ff" stroke="#111318" stroke-width="0.9"/><path d="M9 14 L5 20 M12 14 L10 20 M17 14 L19 20 M20 14 L24 20" stroke="#111318" stroke-width="2.1" stroke-linecap="round"/><line x1="14" y1="6" x2="24" y2="4" stroke="#111318" stroke-width="2.1" stroke-linecap="round"/></svg>`,
-  vehicles: `<svg viewBox="0 0 28 22"><path d="M3 15l2-5h6l2-3h7l3 4 2 4v3H3v-3z" fill="currentColor" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8" cy="17.5" r="2.6" fill="#111318"/><circle cx="20" cy="17.5" r="2.6" fill="#111318"/><line x1="18" y1="8" x2="26" y2="6" stroke="#111318" stroke-width="2.2" stroke-linecap="round"/></svg>`,
-  research: `<svg viewBox="0 0 28 22"><path d="M11 3h6v4l4.5 9.5A2 2 0 0 1 19.7 19H8.3a2 2 0 0 1-1.8-2.5L11 7V3z" fill="currentColor" stroke="#111318" stroke-width="1.8" stroke-linejoin="round"/><line x1="9" y1="3" x2="19" y2="3" stroke="#111318" stroke-width="2.2" stroke-linecap="round"/><polygon points="9.5,14 14,11 18.5,14 17,17.5 11,17.5" fill="#2cf6ff" stroke="#111318" stroke-width="1.2"/></svg>`,
+  structures: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 14V7l4-2v3l4-3v3l4-3v9z"/></svg>`,
+  droids: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="8" height="7"/><path d="M8 2v2M6.5 7.5h.01M9.5 7.5h.01M5 11v3M11 11v3"/></svg>`,
+  vehicles: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 11l1.5-4h5l1.5-2h3l2 6z"/><circle cx="5" cy="12.5" r="1.4"/><circle cx="11.5" cy="12.5" r="1.4"/></svg>`,
+  research: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h4M6.5 2v4L3 13.5h10L9.5 6V2"/></svg>`,
 };
 
 export const EMBLEM_SVGS: Record<string, string> = {
@@ -1691,7 +1691,7 @@ export class HUDController {
               this._activeInfoMeta = { kind, def };
               this._renderBuildInfoCard(kind, def, this._lastSim);
             },
-            { placement: 'left', gap: 10, rightReserve: 294 }
+            { placement: 'left', gap: 10, rightReserve: 354 }
           );
           this._cardTooltipCleanups.push(cleanup);
         }
@@ -2498,6 +2498,42 @@ export class HUDController {
     const dQueue = team.droidQueue || team.queues?.droid || null;
     const vQueue = team.vehicleQueue || team.queues?.vehicle || null;
     const rQueue = team.researchQueue || team.queues?.research || null;
+
+    // Update vertical tab rail queue activity meters (#132)
+    if (typeof document !== 'undefined') {
+      const headPct = (q: any, fallbackBuildingMax = 0): number => {
+        if (fallbackBuildingMax > 0) return clamp(fallbackBuildingMax * 100, 0, 100);
+        if (Array.isArray(q) && q.length > 0) {
+          const item = q[0];
+          const tot = item.total ?? item.buildTime ?? 10;
+          const prog = item.progress ?? (item.remaining != null ? Math.max(0, tot - item.remaining) : 0);
+          return Math.max(8, clamp((prog / Math.max(0.01, tot)) * 100, 0, 100));
+        }
+        if (q && (q.active || (Array.isArray(q.items) && q.items.length > 0))) {
+          const tot = q.active?.total ?? q.total ?? 10;
+          const prog = q.active?.progress ?? q.progress ?? 0;
+          return Math.max(8, clamp((prog / Math.max(0.01, tot)) * 100, 0, 100));
+        }
+        return 0;
+      };
+      let maxBuildProg = 0;
+      for (const cur of constructingByType.values()) {
+        if (cur.maxProg > maxBuildProg) maxBuildProg = cur.maxProg;
+      }
+      const tabPcts: Record<string, number> = {
+        structures: readyBuilding ? 100 : headPct(bQueue, maxBuildProg),
+        droids: headPct(dQueue),
+        vehicles: headPct(vQueue),
+        research: headPct(rQueue),
+      };
+      for (const tabBtn of document.querySelectorAll<HTMLElement>('.build-tab')) {
+        const tName = tabBtn.dataset.tab || '';
+        const p = tabPcts[tName] ?? 0;
+        const barEl = tabBtn.querySelector<HTMLElement>('.tab-progress');
+        tabBtn.classList.toggle('has-activity', p > 0);
+        if (barEl) barEl.style.height = `${p.toFixed(1)}%`;
+      }
+    }
 
     const isResearchDone = (id: string): boolean => {
       if (typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
