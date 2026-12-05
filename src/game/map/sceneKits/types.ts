@@ -132,6 +132,12 @@ export interface SceneKit {
   states: SceneState[];
   blocking: SceneBlocking;
   rule?: KitRule;
+  /**
+   * Objective kits only: the rule's Wave 7 building, a blocking prop that stands outside the 5 u
+   * capture ring (and off the kept-clear paths), framing the passable rule parts (#67, #68). Where it
+   * cannot fit, the site keeps its passable framing and the audit counts it (`ruleLandmarksMissing`).
+   */
+  landmark?: PartSpec;
   /** Optional map infrastructure anchor binding for tunnels, edge portals, severed links, or highway junctions. */
   anchorBind?: 'tunnel' | 'edgePortal' | 'severedLink' | 'highwayJunction';
   /**

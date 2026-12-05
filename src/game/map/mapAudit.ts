@@ -14,8 +14,8 @@ import {
 } from './constants.js';
 import { buildTerrainStepMask, octileCostField, RAW_COST_INF } from './fields.js';
 import { buildWalkableOutskirtsMask } from './landUse.js';
-import { NON_BLOCKING_AMBIENT_PROPS, buildLinkLaneClearanceMask } from './propPlacement.js';
-import { SCENE_BASE_KEEPOUT_RADIUS } from './sceneComposer.js';
+import { NON_BLOCKING_AMBIENT_PROPS, blockingFootprintTiles, buildLinkLaneClearanceMask } from './propPlacement.js';
+import { HAZARD_SITE_REACH, SCENE_BASE_KEEPOUT_RADIUS } from './sceneComposer.js';
 import { getSceneKitById } from './sceneKits/index.js';
 import { smallestPairGap } from './contestedAnchors.js';
 import { tunnelCrossSectionTiles } from './crossings.js';
@@ -416,6 +416,18 @@ export interface MapAuditReport {
    * lanes are turning district buildings into accents.
    */
   districtKerbAccentShare: number;
+  /**
+   * Geothermal vents, cryo leaks, street transformers, stealth parks, chokes and acid seeps with no
+   * scene site within `HAZARD_SITE_REACH` tiles (#80): no cause scene grounds them.
+   */
+  hazardsWithoutSite: number;
+  /** Power and pipeline links between a hazard grounding site's place and a base place (#80). */
+  hazardFeedersFromBase: number;
+  /**
+   * Objective sites whose kit names a blocking landmark (`substationYard`, `pumpHouse`) but which
+   * stand without it, because no tile outside the capture ring fits (#67, #68).
+   */
+  ruleLandmarksMissing: number;
   /** Number of distinct vignette kinds. */
   sceneKindsCount: number;
   /** Sorted distinct vignette kinds. */
@@ -1679,9 +1691,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     const ip = indexedProps[i];
     if (isBlockingAuditPropType(ip.type)) {
       const idx = ip.tz * size + ip.tx;
-      allBlockedProps[idx] = 1;
-      if (ip.stage?.startsWith('scene_')) {
-        sceneBlockedProps[idx] = 1;
+      // A wide blocker blocks its whole footprint, as in the simulation (#66, #75).
+      for (const fIdx of blockingFootprintTiles(ip.type, ip.tx, ip.tz, size)) {
+        allBlockedProps[fIdx] = 1;
+        if (ip.stage?.startsWith('scene_')) sceneBlockedProps[fIdx] = 1;
       }
       if (linkLaneMask[idx]) {
         linkLaneBlockingViolationsCount++;
@@ -1941,6 +1954,49 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   }
   const districtKerbAccentShare =
     districtProps > 0 ? Math.round((districtKerbAccents / districtProps) * 10000) / 10000 : 0;
+
+  let ruleLandmarksMissing = 0;
+  {
+    const typeById = new Map<number, string>();
+    for (const ip of indexedProps) if (ip.id !== undefined) typeById.set(ip.id, ip.type);
+    for (const site of sceneSites) {
+      const landmark = site.rule ? getSceneKitById(site.kitId)?.landmark : undefined;
+      if (!landmark) continue;
+      if (!site.propIds.some((id) => typeById.get(id) === landmark.propType)) ruleLandmarksMissing++;
+    }
+  }
+
+  let hazardsWithoutSite = 0;
+  let hazardFeedersFromBase = 0;
+  {
+    const reach2 = HAZARD_SITE_REACH * HAZARD_SITE_REACH;
+    const hazardLists = [
+      mapData.geoVents,
+      mapData.cryoLeaks,
+      mapData.streetTransformers,
+      mapData.stealthParks,
+      mapData.collapsibleChokes,
+      mapData.seepNodes,
+    ];
+    for (const list of hazardLists) {
+      for (const h of (list || []) as ReadonlyArray<{ tx: number; tz: number; pumpTx?: number; pumpTz?: number }>) {
+        const tx = Number(h.pumpTx ?? h.tx);
+        const tz = Number(h.pumpTz ?? h.tz);
+        if (!Number.isFinite(tx) || !Number.isFinite(tz)) continue;
+        if (!sceneSites.some((s) => (s.tx - tx) ** 2 + (s.tz - tz) ** 2 <= reach2)) hazardsWithoutSite++;
+      }
+    }
+    const hazardPlaces = new Set<number>();
+    for (const s of sceneSites)
+      if (s.hazardKind && s.placeId !== null && s.placeId !== undefined) hazardPlaces.add(s.placeId);
+    const basePlaces = new Set((mapData.worldGraph?.places || []).filter((p) => p.kind === 'base').map((p) => p.id));
+    for (const l of mapData.worldGraph?.links || []) {
+      if (l.cls !== 'power' && l.cls !== 'pipeline') continue;
+      if ((hazardPlaces.has(l.from) && basePlaces.has(l.to)) || (hazardPlaces.has(l.to) && basePlaces.has(l.from))) {
+        hazardFeedersFromBase++;
+      }
+    }
+  }
 
   // Spawn-to-spawn path delta after scenes & anchor fairness walkable path distances
   let spawnToSpawnPathDeltaRatio = 0;
@@ -2278,6 +2334,9 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     scenicPartsInsideKeepout,
     startViewSpawnsFilled,
     districtKerbAccentShare,
+    hazardsWithoutSite,
+    hazardFeedersFromBase,
+    ruleLandmarksMissing,
     sceneKindsCount: sceneKinds.length,
     sceneKinds,
     roadServedScenesCount,

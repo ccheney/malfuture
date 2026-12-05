@@ -174,19 +174,29 @@ test('Phase 2a Objective Kits: every objective hosts one passable framing rule o
       anchorKeys.add(key);
       assert.equal(site.blocking, 'none', `${mapId}: rule site ${site.id} must be blocking='none'`);
 
+      // #67, #68: a kit's one declared landmark (substation yard, pump house) blocks; every other
+      // part of a rule frame stays passable. Both stand outside the capture ring.
+      const landmarkType = RULE_OBJECTIVE_KITS.find((k) => k.id === site.kitId)?.landmark?.propType;
+      let landmarks = 0;
       for (const pid of site.propIds) {
         const prop = propById.get(pid);
         assert.ok(prop, `${mapId}: rule site ${site.id} prop ${pid} must exist in map.props`);
-        assert.ok(
-          PASSABLE_PROP_TYPES.has(prop.type),
-          `${mapId}: rule site ${site.id} prop ${prop.type} must be passable`
-        );
+        if (landmarkType && prop.type === landmarkType) {
+          landmarks++;
+          assert.equal(PASSABLE_PROP_TYPES.has(prop.type), false, `${mapId}: ${site.id} landmark ${prop.type} blocks`);
+        } else {
+          assert.ok(
+            PASSABLE_PROP_TYPES.has(prop.type),
+            `${mapId}: rule site ${site.id} prop ${prop.type} must be passable`
+          );
+        }
         const dist = Math.hypot(prop.x - site.x, prop.z - site.z);
         assert.ok(
           dist >= 5.0 - 1e-4,
           `${mapId}: rule site ${site.id} prop ${prop.type} violates 5u capture radius (dist=${dist.toFixed(2)})`
         );
       }
+      assert.ok(landmarks <= 1, `${mapId}: ${site.id} has at most one landmark, got ${landmarks}`);
     }
 
     // Verify all placed objectives on the map are hosted by a rule site

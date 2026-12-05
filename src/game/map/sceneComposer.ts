@@ -53,8 +53,8 @@ import { computeMapFields, FIELD_DIST_UNREACHABLE, refreshRoadDistanceField } fr
 import { resolveRegionDistrictStyle } from './mapThemes.js';
 import { assignLandUseZones, buildWalkableOutskirtsMask, getZoneAt } from './landUse.js';
 import { isNearMajorRoadStructure } from './networkPlanning.js';
-import { buildLinkCoreMask, pushCatenaryLink } from './propPlacement.js';
-import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
+import { blockingFootprintSize, blockingFootprintTiles, buildLinkCoreMask, pushCatenaryLink } from './propPlacement.js';
+import { DEFAULT_SCENE_KITS, HAZARD_GROUNDING_KITS } from './sceneKits/index.js';
 import {
   SCENIC_KITS_PER_MAP_MAX,
   SCENIC_SITES_PER_MAP_MAX,
@@ -1132,6 +1132,22 @@ function canPlacePart(
       if (nb === BIOME.RAMP || nb === BIOME.FORD) return false;
     }
   }
+  // A blocking prop wider than a tile blocks its whole footprint in the simulation: every tile of it
+  // must be as free as the centre.
+  if (blocking && blockingFootprintSize(propType) > 1) {
+    for (const fIdx of blockingFootprintTiles(propType, tx, tz, size)) {
+      if (fIdx === idx) continue;
+      const fx = fIdx % size;
+      const fz = (fIdx - fx) / size;
+      if (fx < 3 || fx >= size - 3 || fz < 3 || fz >= size - 3) return false;
+      if (check.taken.has(fIdx) || ctx.occupied[fIdx] || ctx.anchorClear[fIdx] || ctx.crystal[fIdx]) return false;
+      if (ctx.resourceKeepout[fIdx] || ctx.fields.lanes[fIdx] || check.linkCore[fIdx]) return false;
+      if (check.scenic ? ctx.keepout[fIdx] : ctx.buildZone[fIdx]) return false;
+      if (map.walkGrid[fIdx] !== 1) return false;
+      const fb = check.vb(fIdx);
+      if (fb !== BIOME.DIRT && fb !== BIOME.MARSH && fb !== BIOME.CONCRETE) return false;
+    }
+  }
   return true;
 }
 
@@ -1500,7 +1516,13 @@ function commitDraft(ctx: PlanContext, draft: SiteDraft, sites: PlannedSite[]): 
   for (const p of draft.parts) {
     const idx = p.tz * size + p.tx;
     reserve(idx);
-    if (p.blocking) ctx.blocked[idx] = 1;
+    if (p.blocking) {
+      ctx.blocked[idx] = 1;
+      for (const fIdx of blockingFootprintTiles(p.propType, p.tx, p.tz, size)) {
+        reserve(fIdx);
+        ctx.blocked[fIdx] = 1;
+      }
+    }
   }
 
   const w = map.tileToWorld(draft.tx, draft.tz);
@@ -1835,6 +1857,19 @@ function composeGeneralKit(
   return placed;
 }
 
+/** Landmark offsets for objective kits: outside the 5 u capture ring (3 to 5 tiles), nearest first. */
+const LANDMARK_RING: ReadonlyArray<readonly [number, number]> = (() => {
+  const out: Array<[number, number, number]> = [];
+  for (let dz = -5; dz <= 5; dz++) {
+    for (let dx = -5; dx <= 5; dx++) {
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= 9 && d2 <= 25) out.push([dx, dz, d2]);
+    }
+  }
+  out.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
+  return out.map(([dx, dz]) => [dx, dz] as const);
+})();
+
 /** Objective kits: one site per objective anchor, at the anchor. */
 function composeRuleKit(ctx: PlanContext, kit: SceneKit, sites: PlannedSite[]): void {
   const { map, size } = ctx;
@@ -1964,6 +1999,34 @@ function composeRuleKit(ctx: PlanContext, kit: SceneKit, sites: PlannedSite[]): 
       return true;
     };
     if (placeRulePart(kit.nucleus, true)) for (const sat of kit.satellites) placeRulePart(sat, false);
+    // The rule's blocking building stands outside the capture ring, off lanes, link cores, kept-clear
+    // paths and the anchor's own clearance, nearest first (#67, #68).
+    if (kit.landmark) {
+      const check = anchorCheck(ctx, a.tx, a.tz, ctx.linkCore);
+      for (const t of taken) check.taken.add(t);
+      for (const [ox, oz] of LANDMARK_RING) {
+        const tx = a.tx + ox;
+        const tz = a.tz + oz;
+        if (tx < 4 || tx >= size - 4 || tz < 4 || tz >= size - 4) continue;
+        const idx = tz * size + tx;
+        if (ctx.structureKeepout[idx] || ctx.buildZone[idx] || ctx.fields.anchorLanes?.[idx]) continue;
+        if (a.excludeTx !== undefined && a.excludeTz !== undefined) {
+          if ((tx - a.excludeTx) * (tx - a.excludeTx) + (tz - a.excludeTz) * (tz - a.excludeTz) < 7) continue;
+        }
+        if (!canPlacePart(ctx, check, kit.landmark.propType, true, tx, tz, 'land')) continue;
+        taken.add(idx);
+        parts.push({
+          propType: kit.landmark.propType,
+          tx,
+          tz,
+          yaw: vectorToYaw(a.tx - tx, a.tz - tz),
+          scale: partScale(kit.landmark),
+          blocking: true,
+          sign: false,
+        });
+        break;
+      }
+    }
     const emitters: PlannedEmitter[] = kit.emitters.map((em) => ({
       tx: a.tx,
       tz: a.tz,
@@ -1999,6 +2062,149 @@ function composeRuleKit(ctx: PlanContext, kit: SceneKit, sites: PlannedSite[]): 
     );
     const last = sites[sites.length - 1];
     last.site.id = `scene_${kit.id}_${a.id}`;
+  }
+}
+
+/** Hazard family -> its grounding kit (#80). */
+const HAZARD_KIT_BY_FAMILY: Readonly<Record<NonNullable<SceneSite['hazardKind']>, string>> = {
+  heat: 'hazard_geo_wellhead',
+  cryo: 'hazard_cryo_rupture',
+  emp: 'hazard_transformer_node',
+  stealth: 'hazard_stealth_edge',
+  choke: 'hazard_choke_perimeter',
+  acid: 'hazard_acid_outfall',
+};
+
+/** A hazard counts as grounded when a scene site stands within this many tiles of it (#80). */
+export const HAZARD_SITE_REACH = 8;
+
+/** Ring offsets 2 to `HAZARD_SITE_REACH` tiles out, nearest first, in a fixed order. */
+const HAZARD_RING: ReadonlyArray<readonly [number, number]> = (() => {
+  const out: Array<[number, number, number]> = [];
+  for (let dz = -HAZARD_SITE_REACH; dz <= HAZARD_SITE_REACH; dz++) {
+    for (let dx = -HAZARD_SITE_REACH; dx <= HAZARD_SITE_REACH; dx++) {
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= 4 && d2 <= HAZARD_SITE_REACH * HAZARD_SITE_REACH) out.push([dx, dz, d2]);
+    }
+  }
+  out.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
+  return out.map(([dx, dz]) => [dx, dz] as const);
+})();
+
+const FENCE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  [3, 0],
+  [-3, 0],
+  [0, 3],
+  [0, -3],
+  [2, 2],
+  [-2, 2],
+  [2, -2],
+  [-2, -2],
+];
+
+/**
+ * Hazard grounding (#80): each geothermal vent, cryo leak, street transformer, stealth park, choke and
+ * acid seep that no scene site already stands beside gets its family's grounding kit, the cause prop
+ * 2 to 8 tiles from the hazard and a warning fence beside it. A heat, cryo or EMP site is fed by a tap
+ * through the same planner as every scene tap (routed and dressed by the utility planner, dropped when
+ * it cannot be dressed), never from a base place; with no tap the site stands unfed. Hazard sites are
+ * not scenic sites: they run after the scenic fill and do not count toward the #55 targets.
+ */
+function composeHazardKits(ctx: PlanContext, sites: PlannedSite[]): void {
+  const { map, size } = ctx;
+  const graph = map.worldGraph;
+  const kitById = new Map(HAZARD_GROUNDING_KITS.map((k) => [k.id, k]));
+  const families: Array<
+    [NonNullable<SceneSite['hazardKind']>, ReadonlyArray<Record<string, any>> | undefined, string]
+  > = [
+    ['heat', map.geoVents, 'geo_vent'],
+    ['cryo', map.cryoLeaks, 'cryo_leak'],
+    ['emp', map.streetTransformers, 'transformer'],
+    ['stealth', map.stealthParks, 'stealth_park'],
+    ['choke', map.collapsibleChokes, 'choke'],
+    ['acid', map.seepNodes, 'seep'],
+  ];
+  const reach2 = HAZARD_SITE_REACH * HAZARD_SITE_REACH;
+  const grounded = (tx: number, tz: number): boolean => {
+    for (const s of ctx.existing) if ((s.tx - tx) * (s.tx - tx) + (s.tz - tz) * (s.tz - tz) <= reach2) return true;
+    for (const ps of sites) {
+      const s = ps.site;
+      if ((s.tx - tx) * (s.tx - tx) + (s.tz - tz) * (s.tz - tz) <= reach2) return true;
+    }
+    return false;
+  };
+  // A tap from a line's end place starts at that place; a base place never feeds a hazard.
+  const fromBase = (taps: readonly TapPlan[]): boolean =>
+    taps.some((t) => t.mode === 'end' && t.endPlaceId !== null && getPlaceById(graph, t.endPlaceId)?.kind === 'base');
+  for (const [family, list, prefix] of families) {
+    const kit = kitById.get(HAZARD_KIT_BY_FAMILY[family]);
+    if (!kit || !Array.isArray(list)) continue;
+    for (let i = 0; i < list.length; i++) {
+      const h = list[i];
+      const htx = Number(h?.pumpTx ?? h?.tx);
+      const htz = Number(h?.pumpTz ?? h?.tz);
+      if (!Number.isFinite(htx) || !Number.isFinite(htz)) continue;
+      if (grounded(htx, htz)) continue;
+      // District concrete counts as open ground here: a hazard inside a district is grounded on its plaza.
+      const check: PartCheck = {
+        ...anchorCheck(ctx, htx, htz, ctx.linkCore),
+        vb: (idx) => (map.biomes[idx] === BIOME.CONCRETE ? BIOME.DIRT : map.biomes[idx]),
+      };
+      for (const [ox, oz] of HAZARD_RING) {
+        const nx = htx + ox;
+        const nz = htz + oz;
+        if (nx < 4 || nx >= size - 4 || nz < 4 || nz >= size - 4) continue;
+        if (ctx.structureKeepout[nz * size + nx]) continue;
+        if (!canPlacePart(ctx, check, kit.nucleus.propType, true, nx, nz, kit.nucleus.surface ?? 'land')) continue;
+        const parts: PlannedPart[] = [];
+        const yaw = vectorToYaw(htx - nx, htz - nz);
+        parts.push({
+          propType: kit.nucleus.propType,
+          tx: nx,
+          tz: nz,
+          yaw,
+          scale: partScale(kit.nucleus),
+          blocking: true,
+          sign: false,
+        });
+        check.taken.add(nz * size + nx);
+        for (const sat of kit.satellites) {
+          for (const [fx, fz] of FENCE_OFFSETS) {
+            const sx = nx + fx;
+            const sz = nz + fz;
+            const blocking = !PASSABLE_SCENE_PROP_TYPES.has(sat.propType);
+            if (ctx.structureKeepout[sz * size + sx]) continue;
+            if (!canPlacePart(ctx, check, sat.propType, blocking, sx, sz, sat.surface ?? 'land')) continue;
+            check.taken.add(sz * size + sx);
+            parts.push({ propType: sat.propType, tx: sx, tz: sz, yaw, scale: partScale(sat), blocking, sign: false });
+            break;
+          }
+        }
+        let taps: TapPlan[] = [];
+        if (kit.needs && kit.needs.length > 0) {
+          const plan = planTapGeometry(ctx, kit, nx, nz, new Set(parts.map((p) => p.tz * size + p.tx)));
+          if (plan && !fromBase(plan)) taps = plan;
+        }
+        const emitters: PlannedEmitter[] = kit.emitters.map((em) => ({
+          tx: nx,
+          tz: nz,
+          dx: 0,
+          dz: 0,
+          kind: em.kind,
+          intensity: em.intensity ?? 0.8,
+          ...(em.color ? { color: em.color } : {}),
+        }));
+        const anchorId = h?.id ?? `${prefix}_${i}`;
+        const draft = anchorDraft(ctx, kit, nx, nz, yaw, parts, emitters, kit.name || kit.id, null);
+        draft.onRoad = false;
+        draft.anchorId = anchorId;
+        draft.taps = taps;
+        const ps = commitDraft(ctx, draft, sites);
+        ps.site.id = `scene_${kit.id}_${anchorId}`;
+        ps.site.hazardKind = family;
+        break;
+      }
+    }
   }
 }
 
@@ -2642,6 +2848,10 @@ export function planSceneSites(
     ctx.spacingScale = 1;
   }
 
+  // 7. Hazard grounding (#80), after the scenic fill: hazard sites are not scenic sites. A kit list the
+  // caller passes in is used as given, so hazard kits join only the registry's own run.
+  if (kits === DEFAULT_SCENE_KITS) composeHazardKits(ctx, sites);
+
   // Terrain changed under pads and spurs: refresh the road-distance field (zones keep their assignment).
   refreshRoadDistanceField(map, map.fields);
   map.sceneSites = [...ctx.existing, ...sites.map((s) => s.site)];
@@ -2780,7 +2990,7 @@ export function buildSceneProps(map: GameMapLike, plan: ScenePlan): void {
         colorStyle: dead
           ? DEAD_COLOR_STYLE
           : colored
-            ? resolveRegionDistrictStyle(map.mapTheme, -1, part.tx, part.tz, size)
+            ? resolveRegionDistrictStyle(map, -1, part.tx, part.tz, size)
             : -1,
       };
       map.props.push(prop);

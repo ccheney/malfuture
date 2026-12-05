@@ -34,8 +34,12 @@ function makeObjectiveRuleKit(cfg: {
   emitterColor?: string;
   sound?: string;
   footprint?: [number, number];
+  landmarkProp?: string;
 }): SceneKit {
   return {
+    ...(cfg.landmarkProp
+      ? { landmark: { propType: cfg.landmarkProp, dx: 0, dz: 0, surface: 'land' as const, blocksPath: true } }
+      : {}),
     id: cfg.id,
     name: cfg.name,
     zones: ALL_ZONES,
@@ -149,6 +153,7 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     rule: { host: 'techLandmark', type: 'substation' },
     tier: 'major',
     nucleusProp: 'droneChargingPad',
+    landmarkProp: 'substationYard',
     satellites: [
       { propType: 'cableSpool', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
       { propType: 'chevronPostRow', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
@@ -373,6 +378,7 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     rule: { host: 'hazardSource', hazard: 'cryo_leak' },
     tier: 'minor',
     nucleusProp: 'droneChargingPad',
+    landmarkProp: 'pumpHouse',
     satellites: [
       { propType: 'steamVentGrate', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
       { propType: 'chevronPostRow', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
