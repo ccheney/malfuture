@@ -1413,12 +1413,10 @@ export class HudV2 {
       }
     }
 
-    if (host) {
+    if (host && !this.squadTabsEl.parentElement) {
       if (insertBeforeEl && insertBeforeEl.parentElement === host) {
-        if (this.squadTabsEl.nextElementSibling !== insertBeforeEl) {
-          host.insertBefore(this.squadTabsEl, insertBeforeEl);
-        }
-      } else if (this.squadTabsEl.parentElement !== host) {
+        host.insertBefore(this.squadTabsEl, insertBeforeEl);
+      } else {
         host.appendChild(this.squadTabsEl);
       }
     }
@@ -1960,7 +1958,7 @@ export class HudV2 {
       this._setClass(
         `sqCls_${item.num}`,
         item.btn,
-        `comic-btn hudv2-squad-tab${cnt === 0 ? ' is-empty' : ''}${isSelected ? ' is-active' : ''}`
+        `bt nm hudv2-squad-tab${cnt === 0 ? ' lk is-empty' : ''}${isSelected ? ' on is-active' : ''}`
       );
     }
   }

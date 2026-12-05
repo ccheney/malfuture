@@ -629,117 +629,152 @@
   animation: readyPulse 0.55s infinite alternate;
 }
 
-/* Tactical Dock (Quick Select + Commander Powers) */
+/* Bottom-Center 562x84 Tactical Dock: Squads + Commander Powers (#135) */
 .tactical-dock {
+  position: fixed;
+  left: 524px;
+  bottom: 12px;
+  width: 562px;
+  height: 84px;
+  padding: 8px 10px;
   display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
+  flex-direction: column;
   gap: 6px;
-  pointer-events: none;
-}
-
-.tactical-dock > * {
+  z-index: 18;
+  animation-delay: 0.22s;
   pointer-events: auto;
 }
 
-.quick-select-bar,
-.powers-bar {
+.tactical-dock-row1 {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 6px;
+  min-width: 0;
+}
+
+.quick-select-bar {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.powers-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .dock-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  font-size: 9.5px;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  gap: 4px;
 }
 
 .dock-count {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 9.5px;
-  font-weight: 800;
-  padding: 0 4px;
-  background: var(--void);
-  border: 1px solid var(--line-dim);
+  font-size: 10px;
+  font-weight: 700;
   color: var(--amber);
 }
 
 .power-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 7px;
-  font-size: 9.5px;
+  position: relative;
+  height: 40px;
+  padding: 0 8px;
+  justify-content: flex-start;
+  gap: 6px;
+  overflow: hidden;
+  text-align: left;
 }
 
-.power-btn.ready {
-  border-color: rgba(44, 246, 255, 0.65);
-  background: linear-gradient(180deg, rgba(20, 56, 70, 0.88) 0%, rgba(11, 28, 38, 0.92) 100%);
-  color: #e8fdff;
-  box-shadow: 0 0 12px rgba(44, 246, 255, 0.16);
+.power-cd-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 0%;
+  background: rgba(132, 190, 228, 0.2);
+  pointer-events: none;
+  z-index: 0;
 }
 
-.power-btn.ready:hover:not(:disabled) {
-  border-color: var(--amber);
-  box-shadow: 0 0 14px rgba(44, 246, 255, 0.3);
+.power-btn .k,
+.power-btn .power-meta {
+  position: relative;
+  z-index: 1;
 }
 
-.power-btn.active {
-  background: rgba(44, 246, 255, 0.22);
-  border-color: var(--voltaic);
-  color: var(--voltaic);
+.power-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
 }
 
-.power-btn.cooldown {
-  opacity: 0.72;
-}
-
-.power-btn.locked {
-  opacity: 0.4;
-  filter: grayscale(0.5);
-}
-
-.power-key {
-  font-family: var(--font-mono);
-  background: var(--void);
-  border: 1px solid var(--line-dim);
-  color: var(--amber);
-  padding: 0 4px;
-  font-size: 8.5px;
+.power-name {
+  font-size: 10.5px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .power-status {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 8.5px;
-  font-weight: 800;
-  padding: 0 4px;
-  border: 1px solid var(--line-dim);
-  background: var(--void);
+  font-size: 9.5px;
+  letter-spacing: 0;
+  line-height: 1.1;
   color: var(--muted-txt);
 }
 
-.power-btn.ready .power-status {
-  background: rgba(109, 242, 138, 0.16);
-  border-color: var(--viridian);
-  color: var(--viridian);
+.power-btn.locked {
+  border-style: dashed;
+  color: var(--muted-locked);
 }
 
-.power-btn.active .power-status {
-  background: rgba(44, 246, 255, 0.18);
+.power-btn.locked .power-status {
+  color: var(--muted-locked);
+}
+
+.power-btn.ready {
   border-color: var(--voltaic);
-  color: #ffffff;
+  box-shadow:
+    0 0 14px rgba(44, 246, 255, 0.35),
+    inset 0 0 18px rgba(44, 246, 255, 0.15);
+}
+
+.power-btn.ready:hover:not(:disabled) {
+  border-color: var(--voltaic);
+  box-shadow:
+    0 0 18px rgba(44, 246, 255, 0.45),
+    inset 0 0 22px rgba(44, 246, 255, 0.22);
+}
+
+.power-btn.ready .power-status {
+  color: var(--acid-lime);
+}
+
+.power-btn.active,
+.power-btn.on {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: rgba(245, 185, 59, 0.14);
+}
+
+.power-btn.active .power-status,
+.power-btn.on .power-status {
+  color: var(--amber);
+}
+
+.power-btn.cooldown {
+  border-color: rgba(132, 190, 228, 0.34);
+  opacity: 0.92;
 }
 
 .power-btn.cooldown .power-status {
-  background: rgba(245, 185, 59, 0.14);
-  border-color: rgba(245, 185, 59, 0.45);
-  color: var(--amber);
+  color: var(--muted-txt);
 }
 
 /* =========================================================

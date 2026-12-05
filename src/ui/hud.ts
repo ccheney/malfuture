@@ -2131,21 +2131,30 @@ export class HUDController {
 
       btn.disabled = !unlocked || cd > 0.05;
       btn.classList.toggle('locked', !unlocked);
-      btn.classList.toggle('cooldown', unlocked && !isReady);
+      btn.classList.toggle('lk', !unlocked);
+      btn.classList.toggle('cooldown', unlocked && !isReady && !isActive);
       btn.classList.toggle('ready', isReady && !isActive);
       btn.classList.toggle('active', isActive);
+      btn.classList.toggle('on', isActive);
       btn.setAttribute('aria-pressed', String(isActive));
 
+      const fillEl = btn.querySelector<HTMLElement>('.power-cd-fill');
+      const maxCd = Math.max(1, Number(def?.cooldown || 45));
+      if (fillEl) {
+        const pct = unlocked && cd > 0.05 ? clamp((cd / maxCd) * 100, 0, 100) : 0;
+        fillEl.style.width = `${pct.toFixed(1)}%`;
+      }
+
       if (!owned) {
-        statusEl.textContent = lockedLabel;
+        statusEl.textContent = `LOCKED · ${lockedLabel}`;
       } else if (lowPowerBlocked) {
-        statusEl.textContent = 'LOW PWR';
+        statusEl.textContent = 'LOCKED · LOW PWR';
       } else if (!online) {
-        statusEl.textContent = 'OFFLINE';
+        statusEl.textContent = 'LOCKED · OFFLINE';
       } else if (isActive) {
-        statusEl.textContent = 'TARGET';
+        statusEl.textContent = 'TARGETING';
       } else if (cd > 0.05) {
-        statusEl.textContent = `${Math.ceil(cd)}s`;
+        statusEl.textContent = `COOLDOWN · ${Math.ceil(cd)}s`;
       } else {
         statusEl.textContent = 'READY';
       }

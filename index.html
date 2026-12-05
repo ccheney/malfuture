@@ -493,34 +493,47 @@
         </div>
       </section>
 
-      <div id="tactical-dock" class="tactical-dock">
-        <div id="quick-select-bar" class="comic-panel quick-select-bar" role="group" aria-label="Quick Selection">
-          <button type="button" id="btn-home" class="comic-btn dock-btn" title="Jump to Construction Yard (H)">HQ [H]</button>
-          <button type="button" id="btn-harv" class="comic-btn dock-btn" title="Cycle &amp; Jump to Harvester (I)">
-            <span>HARV [I]</span>
-            <span id="harv-count" class="dock-count">1</span>
-          </button>
-          <button type="button" id="btn-army" class="comic-btn dock-btn" title="Select All Combat Units (F2)">
-            <span>ARMY [F2]</span>
-            <span id="army-count" class="dock-count">0</span>
-          </button>
+      <div id="tactical-dock" class="pl tactical-dock" role="region" aria-label="Squads and Commander Powers">
+        <div id="tactical-dock-row1" class="tactical-dock-row1">
+          <div id="hudv2-squad-tabs" class="hudv2-squad-tabs" role="group" aria-label="Control Group Squad Tabs">
+            <span class="lb hudv2-squad-label">SQUADS</span>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="1" title="Recall Control Group 1 (Press 1; Ctrl+1 to assign)"><span class="k hudv2-squad-key">1</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="2" title="Recall Control Group 2 (Press 2; Ctrl+2 to assign)"><span class="k hudv2-squad-key">2</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="3" title="Recall Control Group 3 (Press 3; Ctrl+3 to assign)"><span class="k hudv2-squad-key">3</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="4" title="Recall Control Group 4 (Press 4; Ctrl+4 to assign)"><span class="k hudv2-squad-key">4</span><span class="hudv2-squad-count">0</span></button>
+            <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="5" title="Recall Control Group 5 (Press 5; Ctrl+5 to assign)"><span class="k hudv2-squad-key">5</span><span class="hudv2-squad-count">0</span></button>
+          </div>
+          <div id="quick-select-bar" class="quick-select-bar" role="group" aria-label="Quick Selection">
+            <button type="button" id="btn-home" class="bt dock-btn" title="Jump to Construction Yard (H)">HQ<span class="k">H</span></button>
+            <button type="button" id="btn-harv" class="bt dock-btn" title="Cycle &amp; Jump to Harvester (I)"><span>HARV</span><span id="harv-count" class="nm dock-count">1</span><span class="k">I</span></button>
+            <button type="button" id="btn-army" class="bt dock-btn" title="Select All Combat Units (F2)"><span>ARMY</span><span id="army-count" class="nm dock-count">0</span><span class="k">F2</span></button>
+          </div>
         </div>
 
-        <div id="powers-bar" class="comic-panel powers-bar" role="region" aria-label="Commander Powers">
-          <button type="button" id="btn-power-emp" class="comic-btn power-btn locked" title="EMP Shockwave (X) — Requires Aegis EMP Pylon; vaporizes micro-drones &amp; stuns machines">
-            <span class="power-key">X</span>
-            <span class="power-name">EMP SHOCKWAVE</span>
-            <span id="power-emp-status" class="power-status">PYLON REQ</span>
+        <div id="powers-bar" class="powers-bar" role="region" aria-label="Commander Powers">
+          <button type="button" id="btn-power-emp" class="bt lk power-btn locked" title="EMP Shockwave (X) — Requires Aegis EMP Pylon; vaporizes micro-drones &amp; stuns machines">
+            <i class="power-cd-fill" aria-hidden="true"></i>
+            <span class="k power-key">X</span>
+            <span class="power-meta">
+              <span class="power-name">EMP SHOCKWAVE</span>
+              <span id="power-emp-status" class="nm power-status">LOCKED · PYLON REQ</span>
+            </span>
           </button>
-          <button type="button" id="btn-power-recon" class="comic-btn power-btn locked" title="Orbital Sat-Scan (V) — Requires Orbital Sat-Link Uplink">
-            <span class="power-key">V</span>
-            <span class="power-name">ORBITAL SAT-SCAN</span>
-            <span id="power-recon-status" class="power-status">SAT-LINK REQ</span>
+          <button type="button" id="btn-power-recon" class="bt lk power-btn locked" title="Orbital Sat-Scan (V) — Requires Orbital Sat-Link Uplink">
+            <i class="power-cd-fill" aria-hidden="true"></i>
+            <span class="k power-key">V</span>
+            <span class="power-meta">
+              <span class="power-name">ORBITAL SAT-SCAN</span>
+              <span id="power-recon-status" class="nm power-status">LOCKED · SAT-LINK REQ</span>
+            </span>
           </button>
-          <button type="button" id="btn-power-catalyst" class="comic-btn power-btn danger locked" title="Catalyst Strike (C) — Requires Catalyst Cannon">
-            <span class="power-key">C</span>
-            <span class="power-name">CATALYST STRIKE</span>
-            <span id="power-catalyst-status" class="power-status">CANNON REQ</span>
+          <button type="button" id="btn-power-catalyst" class="bt lk power-btn locked" title="Catalyst Strike (C) — Requires Catalyst Cannon">
+            <i class="power-cd-fill" aria-hidden="true"></i>
+            <span class="k power-key">C</span>
+            <span class="power-meta">
+              <span class="power-name">CATALYST STRIKE</span>
+              <span id="power-catalyst-status" class="nm power-status">LOCKED · CANNON REQ</span>
+            </span>
           </button>
         </div>
       </div>

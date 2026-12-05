@@ -613,19 +613,12 @@
 }
 
 /* =========================================================
-   4. Clickable Squad Tabs ([1]..[5])
+   4. Clickable Squad Tabs ([1]..[5]) Inside Tactical Dock
    ========================================================= */
 .hudv2-squad-tabs {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 6px;
-  background: linear-gradient(180deg, rgba(20, 29, 43, 0.90) 0%, rgba(10, 15, 24, 0.93) 100%);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
-  border-left: 3px solid var(--voltaic, #2cf6ff);
-  box-shadow: inset 0 1px 0 var(--line-hi, rgba(186, 234, 255, 0.10)), 0 6px 18px rgba(0, 0, 0, 0.48);
-  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
 }
 
 .hudv2-squad-tabs[hidden] {
@@ -633,53 +626,29 @@
 }
 
 .hudv2-squad-label {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--muted-txt, #899bb0);
-  margin-right: 2px;
+  margin-right: 4px;
 }
 
 .hudv2-squad-tab {
-  display: inline-flex;
-  align-items: center;
+  height: 22px;
+  padding: 0 6px;
   gap: 4px;
-  padding: 2px 6px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-variant-numeric: tabular-nums;
-  font-size: 9.5px;
-  font-weight: 800;
+  font-size: 11px;
 }
 
 .hudv2-squad-tab.is-empty {
-  opacity: 0.45;
+  border-style: dashed;
+  color: var(--muted-locked);
 }
 
 .hudv2-squad-tab.is-active {
-  border-color: var(--voltaic, #2cf6ff);
-  background: rgba(44, 246, 255, 0.20);
-  color: #ffffff;
-  box-shadow: 0 0 8px rgba(44, 246, 255, 0.24);
-}
-
-.hudv2-squad-key {
-  color: var(--amber, #f5b93b);
+  border-color: var(--amber);
+  color: var(--amber);
+  background: rgba(245, 185, 59, 0.14);
 }
 
 .hudv2-squad-count {
-  min-width: 14px;
-  padding: 0 3px;
-  text-align: center;
-  font-size: 8.5px;
-  background: var(--void, #05080d);
-  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
-  color: var(--chalk, #dce4ee);
-}
-
-.hudv2-squad-tab.is-active .hudv2-squad-count {
-  color: var(--voltaic, #2cf6ff);
-  border-color: rgba(44, 246, 255, 0.55);
+  font-size: 10.5px;
 }
 
 /* =========================================================
