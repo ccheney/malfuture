@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MALFUTURE dialog — field manual</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+body{margin:0}
+sc-for,sc-if{display:contents}
+.hud{--ln:rgba(126,186,226,.5);--tx:#e3ebf5;--mu:#9db0c6;--cy:#2cf6ff;--am:#f5b93b;--vm:#ff5a45;--li:#9eff38;--fd:'Chakra Petch','DIN Alternate','Bahnschrift',sans-serif;--fu:'Barlow','Avenir Next','Segoe UI',sans-serif;--fm:'JetBrains Mono',ui-monospace,Menlo,monospace;font-family:var(--fu);font-size:12px;line-height:1.3;color:var(--tx)}
+.hud *{box-sizing:border-box}
+:where(.hud) button{font:inherit;color:inherit;cursor:pointer;margin:0}
+.hud svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.pl{position:absolute;isolation:isolate;background:var(--ln);backdrop-filter:blur(10px);clip-path:polygon(var(--c,10px) 0,100% 0,100% calc(100% - var(--c,10px)),calc(100% - var(--c,10px)) 100%,0 100%,0 var(--c,10px));animation:boot .6s cubic-bezier(.2,.8,.2,1) both}
+.pl::before{content:"";position:absolute;inset:1px;z-index:-1;clip-path:inherit;background:linear-gradient(180deg,rgba(15,23,35,.94),rgba(6,10,16,.95))}
+.lb{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--mu)}
+.nm{font-family:var(--fm);font-variant-numeric:tabular-nums}
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 8px;border:1px solid rgba(132,190,228,.34);background:rgba(20,32,48,.72);font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;transition:border-color .15s,background .15s,box-shadow .15s}
+.bt:hover{border-color:var(--cy);background:rgba(44,246,255,.14);box-shadow:0 0 14px rgba(44,246,255,.28)}
+.bt.on{border-color:var(--am);color:var(--am);background:rgba(245,185,59,.14)}
+.bt.lk{color:#93a6bc;border-style:dashed}
+.ib{width:30px;padding:0}
+.k{font-family:var(--fm);font-size:10px;line-height:14px;padding:0 4px;border:1px solid rgba(44,246,255,.5);color:var(--cy)}
+.ch{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;font-family:var(--fm);font-size:10px;letter-spacing:.04em;background:rgba(6,10,16,.82);border:1px solid rgba(132,190,228,.3);white-space:nowrap}
+.bar{height:4px;background:rgba(132,190,228,.18);overflow:hidden}
+.bar>i{display:block;height:100%}
+.flow{background-image:repeating-linear-gradient(115deg,rgba(255,255,255,.35) 0 6px,transparent 6px 14px);background-size:28px 100%;animation:stripe 1s linear infinite}
+.cd{position:relative;display:flex;flex-direction:column;padding:0;border:1px solid rgba(132,190,228,.28);background:#0a1018;text-align:left;overflow:hidden;clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%);transition:transform .15s,border-color .15s,box-shadow .15s}
+.cd:hover,.cd.hv{border-color:var(--cy);box-shadow:inset 0 0 0 1px var(--cy),inset 0 -26px 30px -18px rgba(44,246,255,.5);transform:translateY(-2px)}
+.cd.lk img{filter:grayscale(.85) brightness(.5)}
+.cd.pc{border-color:var(--li);box-shadow:inset 0 0 0 1px var(--li)}
+.cd.na{border-color:rgba(255,90,69,.55)}
+.cd.na img{filter:saturate(.3) brightness(.55)}
+.cd.ab{border-color:var(--cy)}
+.cd.lk .cdn{color:#93a6bc}
+.cdn{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.03em;padding:4px 6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdm{display:flex;justify-content:space-between;font-family:var(--fm);font-size:9.5px;padding:1px 6px 5px;color:var(--mu)}
+.vt{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:0;border:0;border-bottom:1px solid rgba(132,190,228,.26);background:rgba(14,22,34,.6);font-family:var(--fd);font-size:9.5px;font-weight:600;letter-spacing:.1em;color:var(--mu);transition:color .15s,background .15s}
+.vt:last-child{border-bottom:0}
+.vt span{writing-mode:vertical-rl;transform:rotate(180deg)}
+.vt:hover{color:#fff;background:rgba(44,246,255,.14)}
+.vt.on{color:#06121a;background:var(--cy)}
+.vt i{position:absolute;left:0;bottom:0;width:3px;background:var(--li);box-shadow:0 0 8px var(--li);transition:height .4s}
+.sw{position:relative;width:38px;height:20px;padding:0;border:1px solid rgba(132,190,228,.45);background:rgba(8,13,20,.9);transition:.2s;flex:none}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;background:#9db0c6;transition:.2s}
+.sw.on{border-color:var(--cy);background:rgba(44,246,255,.18);box-shadow:0 0 12px rgba(44,246,255,.3)}
+.sw.on::after{left:20px;background:var(--cy)}
+@keyframes drain{to{width:0} }
+.pulse{animation:pulse 1s ease-in-out infinite}
+@keyframes boot{from{opacity:0;transform:translateY(10px)} }
+@keyframes pulse{50%{opacity:.3} }
+@keyframes stripe{to{background-position:28px 0} }
+@keyframes sweep{to{transform:rotate(360deg)} }
+@keyframes ping{from{transform:scale(.2);opacity:1} to{transform:scale(1);opacity:0} }
+@keyframes wave{50%{transform:scaleY(.2)} }
+@keyframes scan{to{transform:translateY(64px)} }
+@media (prefers-reduced-motion:reduce){.hud *{animation:none!important} }
+.bt.pr{background:var(--cy);border-color:var(--cy);color:#06121a;font-weight:700;box-shadow:0 0 18px rgba(44,246,255,.4)}
+.bt.pr:hover{background:#9ffbff;border-color:#9ffbff;color:#06121a}
+.row{display:flex;align-items:center;gap:12px;min-height:34px;border-bottom:1px solid rgba(132,190,228,.13)}
+.rl{flex:1;min-width:0;font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.sh{display:flex;align-items:baseline;gap:8px;height:30px;font-family:var(--fd);font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--cy)}
+.rg{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:transparent;cursor:pointer}
+.rg::-webkit-slider-runnable-track{height:4px;background:linear-gradient(90deg,var(--cy) var(--v,50%),rgba(132,190,228,.22) var(--v,50%))}
+.rg::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:18px;margin-top:-7px;background:var(--cy);box-shadow:0 0 12px var(--cy);clip-path:polygon(0 0,100% 0,100% 70%,50% 100%,0 70%)}
+.rg::-moz-range-track{height:4px;background:linear-gradient(90deg,var(--cy) var(--v,50%),rgba(132,190,228,.22) var(--v,50%))}
+.rg::-moz-range-thumb{width:10px;height:18px;border:0;border-radius:0;background:var(--cy)}
+.dh{display:flex;align-items:center;gap:16px;height:76px;padding:0 24px;border-bottom:1px solid rgba(132,190,228,.28);background:repeating-linear-gradient(0deg,rgba(44,246,255,.045) 0 1px,transparent 1px 4px)}
+.dh h1{margin:0;font-family:var(--fd);font-size:24px;font-weight:700;letter-spacing:.1em}
+.df{display:flex;align-items:center;gap:8px;height:64px;padding:0 24px;border-top:1px solid rgba(132,190,228,.28)}
+.dim{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);object-fit:cover;filter:blur(7px) brightness(.38) saturate(.8)}
+.in{height:30px;padding:0 10px;border:1px solid rgba(132,190,228,.4);background:rgba(6,10,16,.9);color:var(--tx);font-family:var(--fm);font-size:11px;letter-spacing:.04em;outline:none;transition:border-color .15s,box-shadow .15s}
+.in::placeholder{color:#8fa3ba}
+.in:focus{border-color:var(--cy);box-shadow:0 0 14px rgba(44,246,255,.3)}
+.hk{padding:0 8px;transition:background .15s}
+.hk:hover{background:rgba(44,246,255,.09)}
+.nt{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid rgba(132,190,228,.13)}
+.nt img{width:32px;height:32px;flex:none;border:1px solid rgba(132,190,228,.3)}
+.nt b{display:block;font-family:var(--fd);font-size:12px;font-weight:600;letter-spacing:.05em}
+.nt div>span{color:#c9d6e6}
+</style>
+</helmet>
+<div class="hud" style="position: relative; width: 1440px; height: 900px; overflow: hidden; background: #05080d">
+<img class="dim" src="/_blob/54d54f6ae0c8b9afab12c88e3b8d4848" alt="">
+<section class="pl" role="dialog" aria-labelledby="help-title" style="left: 80px; top: 50px; width: 1280px; height: 800px; --c: 20px; display: flex; flex-direction: column">
+<header class="dh">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span class="nm" style="font-size: 10px; letter-spacing: .14em; color: #2cf6ff">COMMAND REFERENCE</span>
+<h1 id="help-title">FIELD MANUAL</h1>
+</div>
+<input class="in" type="search" aria-label="Filter hotkeys" placeholder="FILTER HOTKEYS" value="{{q}}" onChange="{{setQ}}" style="margin-left: auto; width: 220px">
+<span class="k">F1</span>
+<button class="bt ib" aria-label="Close field manual"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg></button>
+</header>
+
+<div style="flex: 1; display: flex; gap: 28px; padding: 16px 24px; min-height: 0">
+<div style="width: 620px; flex: none; display: flex; flex-direction: column">
+<div class="sh"><span class="nm" style="color: #9db0c6">01</span>CONTROLS &amp; HOTKEYS<span class="nm" style="margin-left: auto; font-size: 10px; font-weight: 500; letter-spacing: .04em; color: #9db0c6">{{count}}</span></div>
+<div role="group" aria-label="Hotkey category" style="display: flex; gap: 4px; height: 34px">
+<sc-for list="{{cats}}" as="c" hint-placeholder-count="6"><button class="bt {{c.cls}}" style="height: 24px" onClick="{{c.pick}}">{{c.label}}</button></sc-for>
+</div>
+<sc-for list="{{hot}}" as="h" hint-placeholder-count="15">
+<div class="row hk"><span style="width: 184px; flex: none; display: flex; flex-wrap: wrap; gap: 4px"><sc-for list="{{h.keys}}" as="k" hint-placeholder-count="2"><span class="k">{{k.t}}</span></sc-for></span><span style="flex: 1; color: #c9d6e6">{{h.desc}}</span></div>
+</sc-for>
+<sc-if value="{{none}}" hint-placeholder-val="{{ false }}"><div style="padding: 24px 8px; color: #9db0c6">No bindings match this filter.</div></sc-if>
+</div>
+
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<div class="sh"><span class="nm" style="color: #9db0c6">02</span>VITRIX, ALLOY &amp; ORBITAL SAT</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<div style="padding: 10px 12px; background: rgba(132,190,228,.08)">
+<div style="display: flex; align-items: center; gap: 8px"><i aria-hidden="true" style="width: 10px; height: 10px; background: #4dffa6; box-shadow: 0 0 10px #4dffa6"></i><b style="font-family: var(--fd); font-size: 12px; letter-spacing: .06em">VIRIDIAN REEFS</b><span class="nm" style="margin-left: auto; font-size: 13px; font-weight: 700; color: #f5b93b">$7<span style="font-size: 10px; color: #9db0c6"> / UNIT</span></span></div>
+<div style="margin-top: 6px; color: #c9d6e6">Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via Vitrix Refineries.</div>
+</div>
+<div style="padding: 10px 12px; background: rgba(132,190,228,.08)">
+<div style="display: flex; align-items: center; gap: 8px"><i aria-hidden="true" style="width: 10px; height: 10px; background: #2cf6ff; box-shadow: 0 0 10px #2cf6ff"></i><b style="font-family: var(--fd); font-size: 12px; letter-spacing: .06em">VOLTAIC SLAG-VENTS</b><span class="nm" style="margin-left: auto; font-size: 13px; font-weight: 700; color: #f5b93b">$13<span style="font-size: 10px; color: #9db0c6"> / UNIT</span></span></div>
+<div style="margin-top: 6px; color: #c9d6e6">Conductive fumaroles with heavy radiation that <b style="color: #ffb3a8">chain-detonate</b> under explosive fire.</div>
+</div>
+</div>
+<div class="nt"><img src="/_blob/ffa86de16ffbb95336690c13791c6ec2" alt=""><div><b>Salvage Alloy &amp; Vaults</b><span>Advanced units require Alloy capped by storage; build Alloy Vaults to expand capacity.</span></div></div>
+<div class="nt"><img src="/_blob/74b514ae879aab7fab9315d8b9c444e6" alt=""><div><b>MCV Relocation &amp; Multi-Factory Scaling</b><span>Pack your Yard <span class="k">U</span> or build MCVs at a War Foundry to expand. Multiple Foundries, Droid Bays, or Helipads speed up training linearly.</span></div></div>
+<div class="nt"><img src="/_blob/e100cf6a072e56a8b12fd5887ef5c01e" alt=""><div><b>Orbital Telemetry Pass</b><span>Your orbiting satellite sweeps the theater periodically, clearing Fog of War along its ground track.</span></div></div>
+
+<div class="sh" style="margin-top: 14px"><span class="nm" style="color: #9db0c6">03</span>FUTURE WARFARE COUNTERS</div>
+<div class="nt"><img src="/_blob/d837e5cd984c55d5dbee102327593cd6" alt=""><div><b>Swarm Hive Turret / Hive Carrier</b><span>Launches rocket-armed micro-drones; countered cleanly by Aegis EMP Pylons &amp; Aegis Disruptors.</span></div></div>
+<div class="nt"><img src="/_blob/ce827f84a65b6175b5a98df81fb48c64" alt=""><div><b>Aegis Disruptor &amp; EMP Shockwave <span class="k">X</span></b><span>Vaporizes airborne drones and stuns enemy robotics.</span></div></div>
+<div class="nt"><img src="/_blob/f7224962c90537b1ca2fc69b4e2846de" alt=""><div><b>Maglev Rail-Tank</b><span>High-velocity kinetic slug pierces heavy armor across long sightlines.</span></div></div>
+<div class="nt" style="border-bottom: 0"><img src="/_blob/bfde26accad165a1172c932f48a5708c" alt=""><div><b>Orbital Sat-Link HUD &amp; Palantir AI Mesh</b><span>Resonance Lab research expanding sight, target brackets &amp; drone autonomy.</span></div></div>
+</div>
+</div>
+
+<footer class="df">
+<button class="bt pr" style="margin-left: auto; height: 36px; padding: 0 18px; font-size: 12px">RETURN TO COMMAND</button>
+</footer>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { cat: 'ALL', q: '' }; }
+  renderVals() {
+    const st = this.state;
+    const H = [
+      ['SELECT', ['Left-Click', 'Drag'], 'Select unit, building, or marquee box'],
+      ['SELECT', ['Double-Click'], 'Select all visible units of same type'],
+      ['SELECT', ['Shift + Click'], 'Add or remove from selection'],
+      ['ORDERS', ['Right-Click'], 'Smart Order: Move / Attack / Capture / Harvest / Rally'],
+      ['ORDERS', ['Shift + Right-Click'], 'Queue waypoints (Move / Attack-Move / Patrol / Gather)'],
+      ['ORDERS', ['Shift + Build Click'], 'Queue 5× Droids or Vehicles'],
+      ['CAMERA', ['W A S D', 'Arrows'], 'Pan tactical camera (or Middle-Mouse drag)'],
+      ['CAMERA', ['Wheel', 'Q E', 'R'], 'Zoom height / Nudge yaw ±20° / Reset yaw'],
+      ['GROUPS', ['1–9', 'Ctrl', 'Shift', 'Alt'], 'Recall (2× center) / Assign / Add / Steal control group'],
+      ['CAMERA', ['F1–F4', 'Ctrl+F1–F4'], 'Jump camera bookmark (F1 Manual, F2 Army) / Save bookmark'],
+      ['GROUPS', ['.', ','], 'Cycle idle workers / Cycle idle combat units'],
+      ['ORDERS', ['G', 'Z', 'U', 'X', 'V', 'C'], 'Attack-Move / Stop / Pack or Deploy MCV / EMP / Sat-Scan / Catalyst'],
+      ['SYSTEM', ['I', 'T', 'H', 'Esc'], 'Harvester / Tech Tree / Home Yard / Cancel (Hold Esc to exit fullscreen)'],
+      ['SYSTEM', ['V (Voice ON)', 'MIC'], 'Push-to-talk local Voice Commander'],
+      ['SYSTEM', ['Space', 'P', 'B', 'M', 'N', 'O', 'F'], 'Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug']
+    ];
+    const q = st.q.trim().toLowerCase();
+    const hot = H.filter((h) => (st.cat === 'ALL' || h[0] === st.cat) && (!q || (h[1].join(' ') + ' ' + h[2]).toLowerCase().indexOf(q) >= 0))
+      .map((h) => ({ keys: h[1].map((t) => ({ t: t })), desc: h[2] }));
+    return {
+      q: st.q, setQ: (e) => this.setState({ q: e.target.value }),
+      cats: ['ALL', 'SELECT', 'ORDERS', 'CAMERA', 'GROUPS', 'SYSTEM'].map((l) => ({ label: l, cls: st.cat === l ? 'on' : '', pick: () => this.setState({ cat: l }) })),
+      hot: hot, none: hot.length === 0, count: hot.length + ' / ' + H.length + ' BINDINGS'
+    };
+  }
+}
+</script>
+</body>
+</html>
