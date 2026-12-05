@@ -531,6 +531,80 @@ export function buildGlideTimeWarp(
 }
 
 /**
+ * The scene site the intro passes on its way in: on the player's side of the map centre, at least 40 units from
+ * every rival start and 12 nearer the player than any of them, never a rule kit or hazard. Hero and major sites win
+ * ties; a site inside the Yard footprint is penalised (#104).
+ */
+export function findNearestDecorationLandmark(
+  mapData:
+    | {
+        size?: number;
+        sceneSites?: Array<{
+          id?: string;
+          name?: string;
+          x?: number;
+          z?: number;
+          tx?: number;
+          tz?: number;
+          tier?: string;
+          rule?: unknown;
+          hazardKind?: string;
+        }>;
+      }
+    | null
+    | undefined,
+  spawnX: number,
+  spawnZ: number,
+  enemySpawns: ReadonlyArray<{ x: number; z: number }>
+): { x: number; z: number; name?: string } | null {
+  const sites = Array.isArray(mapData?.sceneSites) ? mapData!.sceneSites! : [];
+  if (sites.length === 0) return null;
+  const worldSz = (mapData?.size || MAP_SIZE) * TILE_SIZE;
+  const midX = worldSz * 0.5;
+  const midZ = worldSz * 0.5;
+  const toSpawnX = spawnX - midX;
+  const toSpawnZ = spawnZ - midZ;
+  const spawnDist = Math.hypot(toSpawnX, toSpawnZ);
+
+  let best: { x: number; z: number; name?: string } | null = null;
+  let bestScore = Infinity;
+  for (let i = 0; i < sites.length; i++) {
+    const s = sites[i];
+    if (!s || s.rule || s.hazardKind) continue;
+    const sx =
+      typeof s.x === 'number' && Number.isFinite(s.x) ? s.x : typeof s.tx === 'number' ? (s.tx + 0.5) * TILE_SIZE : NaN;
+    const sz =
+      typeof s.z === 'number' && Number.isFinite(s.z) ? s.z : typeof s.tz === 'number' ? (s.tz + 0.5) * TILE_SIZE : NaN;
+    if (!Number.isFinite(sx) || !Number.isFinite(sz)) continue;
+
+    if (spawnDist > 12) {
+      const dot = (sx - midX) * toSpawnX + (sz - midZ) * toSpawnZ;
+      if (dot <= 0) continue;
+    }
+    const dPlayer = Math.hypot(sx - spawnX, sz - spawnZ);
+    let safeFromEnemies = true;
+    for (let ei = 0; ei < enemySpawns.length; ei++) {
+      const e = enemySpawns[ei];
+      const dEnemy = Math.hypot(sx - e.x, sz - e.z);
+      if (dEnemy < 40 || dPlayer >= dEnemy - 12) {
+        safeFromEnemies = false;
+        break;
+      }
+    }
+    if (!safeFromEnemies) continue;
+    // Prefer a visible decoration landmark outside the immediate Yard footprint
+    const distPenalty = dPlayer < 12 ? 40 + (12 - dPlayer) : dPlayer;
+    const tierBonus = s.tier === 'hero' ? -10 : s.tier === 'major' ? -5 : 0;
+    const score = distPenalty + tierBonus;
+    if (score < bestScore) {
+      bestScore = score;
+      best = { x: sx, z: sz, name: s.name };
+    }
+  }
+  return best;
+}
+
+/**
  * Build the 10-second staged match intro camera path from the `worldGraph` highway link
  * leading to the player's base. Strictly stays on the player's side of the map and ends
  * on the exact `defaultPose` (position & height) without altering a saved zoom.

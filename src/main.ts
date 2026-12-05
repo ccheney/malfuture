@@ -21,6 +21,7 @@ import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import {
   applyCameraPathPose,
   buildMatchIntroPath,
+  findNearestDecorationLandmark,
   sampleCameraPath,
   type CameraPath,
   type CameraPose,
@@ -45,7 +46,7 @@ import {
   getDefName,
   getHoloCueMeta,
 } from './game/config.js';
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
+import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
 import { getSceneKitLore } from './game/mapObjects.js';
 import { resolveSkirmishSeed } from './game/map/constants.js';
@@ -983,83 +984,6 @@ async function main(): Promise<void> {
     const haze = theme?.sky?.haze;
     if (typeof haze === 'string' && /^#[0-9a-fA-F]{6}$/.test(haze)) return haze;
     return '#2cf6ff';
-  };
-
-  const findNearestDecorationLandmark = (
-    mapData:
-      | {
-          size?: number;
-          sceneSites?: Array<{
-            id?: string;
-            name?: string;
-            x?: number;
-            z?: number;
-            tx?: number;
-            tz?: number;
-            tier?: string;
-            rule?: unknown;
-            hazardKind?: string;
-          }>;
-        }
-      | null
-      | undefined,
-    spawnX: number,
-    spawnZ: number,
-    enemySpawns: ReadonlyArray<{ x: number; z: number }>
-  ): { x: number; z: number; name?: string } | null => {
-    const sites = Array.isArray(mapData?.sceneSites) ? mapData!.sceneSites! : [];
-    if (sites.length === 0) return null;
-    const worldSz = (mapData?.size || MAP_SIZE) * TILE_SIZE;
-    const midX = worldSz * 0.5;
-    const midZ = worldSz * 0.5;
-    const toSpawnX = spawnX - midX;
-    const toSpawnZ = spawnZ - midZ;
-    const spawnDist = Math.hypot(toSpawnX, toSpawnZ);
-
-    let best: { x: number; z: number; name?: string } | null = null;
-    let bestScore = Infinity;
-    for (let i = 0; i < sites.length; i++) {
-      const s = sites[i];
-      if (!s || s.rule || s.hazardKind) continue;
-      const sx =
-        typeof s.x === 'number' && Number.isFinite(s.x)
-          ? s.x
-          : typeof s.tx === 'number'
-            ? (s.tx + 0.5) * TILE_SIZE
-            : NaN;
-      const sz =
-        typeof s.z === 'number' && Number.isFinite(s.z)
-          ? s.z
-          : typeof s.tz === 'number'
-            ? (s.tz + 0.5) * TILE_SIZE
-            : NaN;
-      if (!Number.isFinite(sx) || !Number.isFinite(sz)) continue;
-
-      if (spawnDist > 12) {
-        const dot = (sx - midX) * toSpawnX + (sz - midZ) * toSpawnZ;
-        if (dot <= 0) continue;
-      }
-      const dPlayer = Math.hypot(sx - spawnX, sz - spawnZ);
-      let safeFromEnemies = true;
-      for (let ei = 0; ei < enemySpawns.length; ei++) {
-        const e = enemySpawns[ei];
-        const dEnemy = Math.hypot(sx - e.x, sz - e.z);
-        if (dEnemy < 40 || dPlayer >= dEnemy - 12) {
-          safeFromEnemies = false;
-          break;
-        }
-      }
-      if (!safeFromEnemies) continue;
-      // Prefer a visible decoration landmark outside the immediate Yard footprint
-      const distPenalty = dPlayer < 12 ? 40 + (12 - dPlayer) : dPlayer;
-      const tierBonus = s.tier === 'hero' ? -10 : s.tier === 'major' ? -5 : 0;
-      const score = distPenalty + tierBonus;
-      if (score < bestScore) {
-        bestScore = score;
-        best = { x: sx, z: sz, name: s.name };
-      }
-    }
-    return best;
   };
 
   const getIntroStage = (intro: ActiveMatchIntroState | null): MatchIntroSnapshot['stage'] => {
