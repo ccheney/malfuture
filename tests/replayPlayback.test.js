@@ -455,3 +455,61 @@ test('A replay seek back re-bakes the light map and forgets remembered buildings
       at < body.indexOf('syncGroundLightFogAndDestruction(')
   );
 });
+
+test('A rewind keeps the prop objects the renderer holds, so a prop destroyed later comes back and one destroyed after it goes (#123)', async () => {
+  const { instancedBatchesMethods } = await import('../src/engine/render/instancedBatches.js');
+  const sim = new Simulation({
+    mapId: 'rustbasin',
+    seed: 4242,
+    enableAI: false,
+    localTeam: -1,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+    slots: [
+      { faction: 'ironbloom', isHuman: false },
+      { faction: 'glassbone', isHuman: false },
+    ],
+  });
+  for (let i = 0; i < 20; i++) sim.update(SIM_DT);
+  const heldProps = sim.map.props;
+  const targets = sim.destructibleProps.slice(0, 2);
+  assert.equal(targets.length, 2, 'the map has destructible props');
+  const [a, b] = targets;
+
+  // A stand-in for the renderer's prop batch: chunks hold the map's prop objects from load time.
+  const scaleMult = 1.25;
+  const batch = { chunks: [{ props: [a, b], data: new Float32Array(16) }], scaleMult, _dirty: false };
+  const ctx = { _propBatches: [batch], _lastPropsVersion: -1 };
+  const sync = () => instancedBatchesMethods._syncDynamicProps.call(ctx, sim);
+  const scaleOf = (i) => batch.chunks[0].data[i * 8 + 3];
+  sync();
+  const builtA = scaleOf(0);
+  const builtB = scaleOf(1);
+  assert.ok(builtA > 0 && builtB > 0, 'both props drawn at their built scale');
+
+  const kf = sim.captureKeyframe();
+
+  // Destroy, then rewind: the prop is drawn again at its built scale.
+  sim.damageProp(a, 1e6, null);
+  for (let i = 0; i < 80; i++) sim.update(SIM_DT);
+  assert.equal(a.state, 'destroyed');
+  sync();
+  assert.equal(scaleOf(0), 0, 'a destroyed prop is drawn at scale 0');
+
+  assert.equal(sim.restoreKeyframe(kf), true);
+  sync();
+  assert.equal(scaleOf(0), builtA, 'after the rewind the prop is drawn at its built scale');
+  assert.equal(sim.map.props, heldProps, 'the props array keeps its identity');
+  assert.equal(sim.map.props.includes(a), true, 'the held prop object is still in map.props');
+  assert.equal(sim.destructibleProps.includes(a), true, 'and in destructibleProps');
+  assert.equal(a.state, 'intact');
+
+  // Rewind, then destroy: the held object is the one the sim destroys.
+  const liveB = sim.destructibleProps.find((p) => p.propId === b.propId);
+  sim.damageProp(liveB, 1e6, null);
+  for (let i = 0; i < 80; i++) sim.update(SIM_DT);
+  sync();
+  assert.equal(scaleOf(1), 0, 'a prop destroyed after the rewind is drawn at scale 0');
+  assert.equal(liveB, b, 'the sim destroyed the object the batch holds');
+  assert.equal(scaleOf(0), builtA, 'the other prop stays drawn');
+});

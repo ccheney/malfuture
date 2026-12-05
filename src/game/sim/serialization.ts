@@ -474,37 +474,99 @@ function keyframeTransientFields(sim: Simulation): Array<[string, Record<string,
   return out;
 }
 
+type PlainRecord = Record<string, unknown>;
+
+/** Plain arrays and plain or class objects; typed arrays, buffers, maps, sets and dates are values. */
+function isRestorableContainer(v: unknown): v is PlainRecord | unknown[] {
+  if (v === null || typeof v !== 'object') return false;
+  if (Array.isArray(v)) return true;
+  if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) return false;
+  if (v instanceof Map || v instanceof Set || v instanceof Date || v instanceof RegExp) return false;
+  return true;
+}
+
+function sameIdentityKey(kv: unknown, lv: unknown): boolean {
+  if (!isRestorableContainer(kv) || !isRestorableContainer(lv) || Array.isArray(kv) || Array.isArray(lv)) return true;
+  for (const key of ['id', 'propId']) {
+    const a = (kv as PlainRecord)[key];
+    const b = (lv as PlainRecord)[key];
+    if ((a !== undefined || b !== undefined) && a !== b) return false;
+  }
+  return true;
+}
+
+/**
+ * Pair every keyframe container with the live one at the same place (arrays of equal length,
+ * elements with the same id, objects of the same prototype), so the restore keeps the live
+ * objects. Render holders captured at map load (prop batches, signage, lights) keep following.
+ */
+function pairInPlace(kv: unknown, lv: unknown, memo: Map<unknown, unknown>): void {
+  if (!isRestorableContainer(kv) || !isRestorableContainer(lv) || memo.has(kv)) return;
+  if (Array.isArray(kv) !== Array.isArray(lv)) return;
+  if (Array.isArray(kv)) {
+    const la = lv as unknown[];
+    if (kv.length !== la.length) return;
+    memo.set(kv, lv);
+    for (let i = 0; i < kv.length; i++) {
+      if (sameIdentityKey(kv[i], la[i])) pairInPlace(kv[i], la[i], memo);
+    }
+    return;
+  }
+  if (Object.getPrototypeOf(kv) !== Object.getPrototypeOf(lv)) return;
+  memo.set(kv, lv);
+  const ko = kv as PlainRecord;
+  const lo = lv as PlainRecord;
+  for (const key of Object.keys(ko)) {
+    if (typeof ko[key] !== 'function') pairInPlace(ko[key], lo[key], memo);
+  }
+}
+
 /**
  * Restore `kf` into the live object `live` in place: typed arrays are written into the live
- * arrays (closures over them keep working), functions stay, every other field gets a fresh copy.
+ * arrays (closures over them keep working), functions stay, containers paired by `pairInPlace`
+ * are restored field by field, and every other field gets a fresh copy.
  */
-function restoreObjectInPlace(
-  live: Record<string, unknown>,
-  kf: Record<string, unknown>,
-  memo: Map<unknown, unknown>
-): void {
-  for (const key of Object.keys(kf)) {
-    const kv = kf[key];
-    const lv = live[key];
-    if (typeof kv === 'function') continue;
-    if (
-      ArrayBuffer.isView(kv) &&
-      !(kv instanceof DataView) &&
-      ArrayBuffer.isView(lv) &&
-      lv.constructor === kv.constructor &&
-      (lv as unknown as { length: number }).length === (kv as unknown as { length: number }).length
-    ) {
-      (lv as unknown as { set: (src: ArrayBufferView) => void }).set(kv);
-      memo.set(kv, lv);
-      const whole = (x: ArrayBufferView) => x.byteOffset === 0 && x.byteLength === x.buffer.byteLength;
-      if (whole(kv) && whole(lv) && !memo.has(kv.buffer)) memo.set(kv.buffer, lv.buffer);
-      continue;
+function restoreObjectInPlace(live: PlainRecord, kf: PlainRecord, memo: Map<unknown, unknown>): void {
+  // The caller may already map kf to live; pair from the root down either way.
+  if (memo.get(kf) === live) memo.delete(kf);
+  pairInPlace(kf, live, memo);
+  const done = new Set<unknown>();
+  const restore = (lo: PlainRecord | unknown[], ko: PlainRecord | unknown[]): void => {
+    if (done.has(lo)) return;
+    done.add(lo);
+    const l = lo as PlainRecord;
+    const k = ko as PlainRecord;
+    for (const key of Object.keys(k)) {
+      const kv = k[key];
+      const lv = l[key];
+      if (typeof kv === 'function') continue;
+      if (
+        ArrayBuffer.isView(kv) &&
+        !(kv instanceof DataView) &&
+        ArrayBuffer.isView(lv) &&
+        lv.constructor === kv.constructor &&
+        (lv as unknown as { length: number }).length === (kv as unknown as { length: number }).length
+      ) {
+        (lv as unknown as { set: (src: ArrayBufferView) => void }).set(kv);
+        memo.set(kv, lv);
+        const whole = (x: ArrayBufferView) => x.byteOffset === 0 && x.byteLength === x.buffer.byteLength;
+        if (whole(kv) && whole(lv) && !memo.has(kv.buffer)) memo.set(kv.buffer, lv.buffer);
+        continue;
+      }
+      const paired = isRestorableContainer(kv) ? memo.get(kv) : undefined;
+      if (paired !== undefined && paired === lv && isRestorableContainer(lv)) {
+        restore(lv, kv as PlainRecord | unknown[]);
+        continue;
+      }
+      l[key] = cloneSimGraph(kv, memo);
     }
-    live[key] = cloneSimGraph(kv, memo);
-  }
-  for (const key of Object.keys(live)) {
-    if (!(key in kf) && typeof live[key] !== 'function') delete live[key];
-  }
+    if (!Array.isArray(lo)) {
+      for (const key of Object.keys(l)) {
+        if (!(key in k) && typeof l[key] !== 'function') delete l[key];
+      }
+    }
+  };
+  restore(live, kf);
 }
 
 /** Fields whose name ends in "version" on these objects are render cache keys; restore bumps them. */
