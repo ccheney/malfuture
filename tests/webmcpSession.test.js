@@ -14,6 +14,7 @@ import {
   SESSION_STALL_MS,
   resolveSessionStatus,
   ackToDispatchResult,
+  UNDER_ATTACK_MEMORY_MS,
 } from '../src/net/webmcp.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 
@@ -620,5 +621,54 @@ test('#167 2.1: guest WebMCP train_unit reports how many units the host applied'
   assert.equal(refused.ok, false);
   assert.equal(refused.status, 'rejected');
   assert.equal(refused.reason, 'INSUFFICIENT_CREDITS');
+  bridge.destroy();
+});
+
+// ---------------------------------------------------------------------------
+// 1.3 Alert text, guest alerts and underAttack memory
+// ---------------------------------------------------------------------------
+
+test('#167 1.3: get_match_status reads SimAlert.message', async () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  sim.pushAlert('popcap', 'Population Cap reached', yard.x, yard.z, 0);
+  const { bridge, call } = makeBridge({ getSim: () => sim, getLocalTeam: () => 0 });
+  bridge.syncMatchState({ inMatch: true, modalOpen: false });
+  const status = await call('get_match_status');
+  const alert = status.alerts.find((a) => a.type === 'popcap');
+  assert.ok(alert);
+  assert.equal(alert.text, 'Population Cap reached');
+  assert.equal(alert.source, 'alert');
+  bridge.destroy();
+});
+
+test('#167 1.3: a guest sees its alerts and stays underAttack for a few seconds after a hit', async () => {
+  const { hostNet, hostSim, guestSim } = makeNetPair();
+  let clock = 10_000;
+  const { bridge, call } = makeBridge({ getSim: () => guestSim, getLocalTeam: () => 1, now: () => clock });
+  bridge.syncMatchState({ inMatch: true, modalOpen: false });
+  hostNet.broadcastSnapshot(hostSim, { force: true });
+  const calm = await call('get_match_status');
+  assert.equal(calm.underAttack.active, false);
+  assert.deepEqual(guestSim.alerts, [], 'guests keep no sim alerts');
+
+  const hostYard = hostSim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  hostYard.hp -= 120;
+  hostNet.broadcastSnapshot(hostSim, { force: true });
+  // The hit flash fades in a fraction of a second on a guest; the HP memory keeps the hit
+  const guestYard = guestSim.buildings.find((b) => b.id === hostYard.id);
+  guestYard.hitFlash = 0;
+  guestYard.selfRepairCooldown = 0;
+  clock += 1_000;
+  const hit = await call('get_match_status');
+  assert.equal(hit.underAttack.active, true);
+  assert.equal(hit.underAttack.buildings[0].id, hostYard.id);
+  const ping = hit.alerts.find((a) => a.source === 'ping');
+  assert.ok(ping, 'the guest radar ping is listed');
+  assert.equal(ping.text, 'BASE UNDER ATTACK');
+  clock += 3_000;
+  assert.equal((await call('get_match_status')).underAttack.active, true, 'still within the window');
+  clock += UNDER_ATTACK_MEMORY_MS;
+  assert.equal((await call('get_match_status')).underAttack.active, false, 'the window has passed');
   bridge.destroy();
 });

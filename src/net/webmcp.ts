@@ -104,6 +104,9 @@ export const WEBMCP_ACTION_TOOL_NAMES = Object.freeze([
   'surrender',
 ] as const);
 
+/** `underAttack` lists own entities hit within this many ms (bridge memory, wall clock). */
+export const UNDER_ATTACK_MEMORY_MS = 5_000;
+
 /** Most places one `tour_map` call may visit (the default tour uses the same number). */
 export const TOUR_MAP_MAX_PLACES = 6;
 
@@ -158,11 +161,16 @@ export interface WebMcpSimLike extends Omit<
   alerts?: Array<{
     team?: number | null;
     type?: string;
+    /** `SimAlert` keeps its text here. */
+    message?: string;
     text?: string;
     label?: string;
     x: number;
     z: number;
+    time?: number;
   }>;
+  /** The local player's radar pings, exactly as the HUD shows them (also kept on guests). */
+  alertPings?: Array<{ id?: number; kind?: string; label?: string; x: number; z: number; age?: number }>;
   mutators?: Record<string, unknown>;
   victoryReason?: string | null;
   isNetClient?: boolean;
@@ -1205,6 +1213,9 @@ export class WebMcpBridge {
   private _getSessionInfo: () => WebMcpSessionInfo | null;
   private _now: () => number;
   private _phase: WebMcpPhase;
+  /** Bridge-only damage memory for `underAttack` (never sim state): entity key -> last hp and hit time. */
+  private _hpMemory: Map<string, { hp: number; hitAt: number }>;
+  private _hpMemorySim: unknown;
   private _enabled: boolean;
   private _allowDevTools: boolean;
   private _toolControllers: AbortController[];
@@ -1233,6 +1244,8 @@ export class WebMcpBridge {
     this._getSessionInfo = typeof opts.getSessionInfo === 'function' ? opts.getSessionInfo : () => null;
     this._now = typeof opts.now === 'function' ? opts.now : () => Date.now();
     this._phase = 'none';
+    this._hpMemory = new Map();
+    this._hpMemorySim = null;
     this._enabled = opts.enabled !== false;
     this._allowDevTools = opts.allowDevTools !== false;
 
@@ -1477,6 +1490,95 @@ export class WebMcpBridge {
     return { ok: true, remote: false, status: 'applied', cmd, payload };
   }
 
+  /**
+   * Alerts the local player can see: sim alerts for the team (or in view), then the HUD's radar pings,
+   * which are the only alerts a guest has (sim alerts are not in snapshots).
+   */
+  _collectAlerts(
+    sim: WebMcpSimLike,
+    localTeam: number
+  ): Array<{ type: string; text: string; x: number; z: number; source: 'alert' | 'ping' }> {
+    const alerts = (sim.alerts || [])
+      .filter((a) => a && (a.team == null || a.team === localTeam || isWorldPositionVisible(sim, a.x, a.z, localTeam)))
+      .slice(-8)
+      .map((a) => ({
+        type: a.type || 'alert',
+        text: a.message || a.text || a.label || '',
+        x: round1(a.x),
+        z: round1(a.z),
+        source: 'alert' as const,
+      }));
+    // Pings are pushed for sim.localTeam only; a bridge reading another team gets none.
+    const pings =
+      localTeam === (sim.localTeam ?? 0)
+        ? (sim.alertPings || [])
+            .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))
+            .slice(-8)
+            .map((p) => ({
+              type: p.kind || 'ping',
+              text: p.label || '',
+              x: round1(p.x),
+              z: round1(p.z),
+              source: 'ping' as const,
+            }))
+        : [];
+    return [...alerts, ...pings];
+  }
+
+  /**
+   * Own units and buildings hit in the last UNDER_ATTACK_MEMORY_MS. A hit is a hit flash, a self-repair
+   * cooldown, or less HP than at the previous read: tools run only when called, and a guest's hit
+   * flash fades in under 0.2 s, so HP compared with the last call catches hits between calls.
+   */
+  _computeUnderAttack(sim: WebMcpSimLike, localTeam: number) {
+    const now = this._now();
+    if (this._hpMemorySim !== sim) {
+      this._hpMemory.clear();
+      this._hpMemorySim = sim;
+    }
+    const seen = new Set<string>();
+    const recent = <T extends UnitState | BuildingState>(e: T, key: string): boolean => {
+      seen.add(key);
+      const prev = this._hpMemory.get(key);
+      const hitNow =
+        (Number(e.selfRepairCooldown) || 0) > 0 ||
+        (Number(e.hitFlash) || 0) > 0 ||
+        (prev !== undefined && e.hp < prev.hp - 0.01);
+      const hitAt = hitNow ? now : (prev?.hitAt ?? -Infinity);
+      this._hpMemory.set(key, { hp: e.hp, hitAt });
+      return now - hitAt <= UNDER_ATTACK_MEMORY_MS;
+    };
+    const damagedUnits = (sim.units || []).filter(
+      (u) => u && u.hp > 0 && u.team === localTeam && recent(u, `u${u.id}`)
+    );
+    const damagedBuildings = (sim.buildings || []).filter(
+      (b) => b && b.hp > 0 && b.team === localTeam && recent(b, `b${b.id}`)
+    );
+    for (const key of this._hpMemory.keys()) if (!seen.has(key)) this._hpMemory.delete(key);
+    return {
+      active: damagedUnits.length > 0 || damagedBuildings.length > 0,
+      windowSec: UNDER_ATTACK_MEMORY_MS / 1000,
+      unitCount: damagedUnits.length,
+      buildingCount: damagedBuildings.length,
+      units: damagedUnits.slice(0, 8).map((u) => ({
+        id: u.id,
+        type: u.type,
+        x: round1(u.x),
+        z: round1(u.z),
+        hp: Math.round(u.hp),
+        maxHp: Math.round(u.maxHp || u.hp),
+      })),
+      buildings: damagedBuildings.slice(0, 8).map((b) => ({
+        id: b.id,
+        type: b.type,
+        x: round1(b.x),
+        z: round1(b.z),
+        hp: Math.round(b.hp),
+        maxHp: Math.round(b.maxHp || b.hp),
+      })),
+    };
+  }
+
   /** Turn a dispatch answer into a tool result: `status` is applied, held, sent or (on failure) rejected. */
   _finishDispatch(
     cmd: string,
@@ -1584,53 +1686,8 @@ export class WebMcpBridge {
         const ts = sim.teams?.[localTeam];
         const mapId = sim.map?.id || 'unknown';
         const mapMeta = MAPS[mapId];
-        const ownAlerts = (sim.alerts || [])
-          .filter(
-            (a) => a && (a.team == null || a.team === localTeam || isWorldPositionVisible(sim, a.x, a.z, localTeam))
-          )
-          .slice(-8)
-          .map((a) => ({
-            type: a.type || 'alert',
-            text: a.text || a.label || '',
-            x: round1(a.x),
-            z: round1(a.z),
-          }));
-
-        const damagedUnits = (sim.units || []).filter(
-          (u) =>
-            u &&
-            u.hp > 0 &&
-            u.team === localTeam &&
-            ((Number(u.selfRepairCooldown) || 0) > 0 || (Number(u.hitFlash) || 0) > 0)
-        );
-        const damagedBuildings = (sim.buildings || []).filter(
-          (b) =>
-            b &&
-            b.hp > 0 &&
-            b.team === localTeam &&
-            ((Number(b.selfRepairCooldown) || 0) > 0 || (Number(b.hitFlash) || 0) > 0)
-        );
-        const underAttack = {
-          active: damagedUnits.length > 0 || damagedBuildings.length > 0,
-          unitCount: damagedUnits.length,
-          buildingCount: damagedBuildings.length,
-          units: damagedUnits.slice(0, 8).map((u) => ({
-            id: u.id,
-            type: u.type,
-            x: round1(u.x),
-            z: round1(u.z),
-            hp: Math.round(u.hp),
-            maxHp: Math.round(u.maxHp || u.hp),
-          })),
-          buildings: damagedBuildings.slice(0, 8).map((b) => ({
-            id: b.id,
-            type: b.type,
-            x: round1(b.x),
-            z: round1(b.z),
-            hp: Math.round(b.hp),
-            maxHp: Math.round(b.maxHp || b.hp),
-          })),
-        };
+        const ownAlerts = this._collectAlerts(sim, localTeam);
+        const underAttack = this._computeUnderAttack(sim, localTeam);
 
         const session = resolveSessionStatus(this._getSessionInfo(), {
           gameOver: Boolean(sim.gameOver),
