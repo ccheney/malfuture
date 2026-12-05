@@ -1366,21 +1366,7 @@ export class MusicEngine {
     const eligibleIds = (moodAvail.length > 0 ? moodAvail : allAvail).map((t) => t.id);
     const eligibleSet = new Set(eligibleIds);
 
-    const themeSlot = mode !== 'menu' && this.themeMusic ? THEME_MUSIC_PACKS[this.themeMusic] : undefined;
     const preferredIds: string[] = [];
-    if (themeSlot) {
-      const themeCandidates =
-        mode === 'battle'
-          ? [themeSlot.battle]
-          : mode === 'beatless'
-            ? [themeSlot.beatless]
-            : [themeSlot.ambient, themeSlot.beatless];
-      for (const id of themeCandidates) {
-        if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
-          preferredIds.push(id);
-        }
-      }
-    }
     if (mapSlot) {
       const candidates =
         mode === 'battle'
@@ -1389,6 +1375,22 @@ export class MusicEngine {
             ? [mapSlot.beatless]
             : [mapSlot.ambient, mapSlot.beatless];
       for (const id of candidates) {
+        if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
+          preferredIds.push(id);
+        }
+      }
+    }
+    // The map's own slots lead (#35); its theme pack's tracks follow in the same pool, and lead on a
+    // procedural map, which has no slots of its own (#92).
+    const themeSlot = mode !== 'menu' && this.themeMusic ? THEME_MUSIC_PACKS[this.themeMusic] : undefined;
+    if (themeSlot) {
+      const themeCandidates =
+        mode === 'battle'
+          ? [themeSlot.battle]
+          : mode === 'beatless'
+            ? [themeSlot.beatless]
+            : [themeSlot.ambient, themeSlot.beatless];
+      for (const id of themeCandidates) {
         if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
           preferredIds.push(id);
         }

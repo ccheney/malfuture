@@ -1096,3 +1096,149 @@ test('Question on #91: mist plays the pump bed, not the harbour bed', async () =
   assert.equal(resolveSoundBedKind('amb_conservatory_mist'), 'pipeline');
   assert.equal(resolveSoundBedKind('amb_harbor_wash'), 'harbor', 'harbour kits keep the harbour bed');
 });
+
+test('Music order (#35, #92): map slots lead every pool; the theme pack follows, and leads on a procedural map', async () => {
+  const { MusicEngine, SOUNDTRACK_CATALOG, THEME_MUSIC_PACKS } = await import('../src/engine/music.js');
+  const { PRESET_MAP_THEMES, PROCEDURAL_MAP_THEMES } = await import('../src/game/map/mapThemes.js');
+  const prevAudio = globalThis.Audio;
+  globalThis.Audio = class {
+    addEventListener() {}
+    pause() {}
+    load() {}
+    play() {
+      return Promise.resolve();
+    }
+  };
+  try {
+    const music = new MusicEngine();
+    const packTracks = (slot, mode) =>
+      mode === 'battle' ? [slot.battle] : mode === 'beatless' ? [slot.beatless] : [slot.ambient, slot.beatless];
+    const presets = Object.keys(SOUNDTRACK_CATALOG.maps).filter((id) => PRESET_MAP_THEMES[id]);
+    assert.equal(presets.length, 21, 'all 21 presets have music slots and a theme');
+    for (const mapId of presets) {
+      const mapSlot = SOUNDTRACK_CATALOG.maps[mapId];
+      const pack = THEME_MUSIC_PACKS[PRESET_MAP_THEMES[mapId].music];
+      assert.ok(pack, `${mapId} has a theme pack`);
+      music.mapId = mapId;
+      music.themeMusic = PRESET_MAP_THEMES[mapId].music;
+      for (const mode of ['ambient', 'beatless', 'battle']) {
+        const pool = music._resolvePool(mode);
+        const own =
+          mode === 'battle'
+            ? [mapSlot.battle]
+            : mode === 'beatless'
+              ? [mapSlot.beatless]
+              : [mapSlot.ambient, mapSlot.beatless];
+        assert.ok(own.includes(pool[0]), `${mapId} ${mode}: first track ${pool[0]} is one of the map's slots`);
+        const lastOwn = Math.max(...own.map((id) => pool.indexOf(id)));
+        for (const id of packTracks(pack, mode)) {
+          const at = pool.indexOf(id);
+          assert.ok(at > lastOwn, `${mapId} ${mode}: pack track ${id} at ${at} follows the map's slots`);
+        }
+      }
+    }
+    music.mapId = 'procedural';
+    for (const theme of Object.values(PROCEDURAL_MAP_THEMES)) {
+      music.themeMusic = theme.music;
+      const pack = THEME_MUSIC_PACKS[theme.music];
+      for (const mode of ['ambient', 'beatless', 'battle']) {
+        const pool = music._resolvePool(mode);
+        assert.equal(pool[0], packTracks(pack, mode)[0], `procedural ${theme.id} ${mode}: the pack leads`);
+      }
+    }
+  } finally {
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
+});
+
+/** A preset map with a theme pack and a procedural map with a theme pack, for the music-access tests. */
+async function musicAccessSetups() {
+  const { MusicEngine, TRACK_MAP, THEME_MUSIC_PACKS } = await import('../src/engine/music.js');
+  const { PRESET_MAP_THEMES, PROCEDURAL_MAP_THEMES } = await import('../src/game/map/mapThemes.js');
+  const setups = [
+    { mapId: 'blackout_megaplex', themeMusic: PRESET_MAP_THEMES.blackout_megaplex.music },
+    { mapId: 'procedural', themeMusic: PROCEDURAL_MAP_THEMES.wasteland.music },
+  ];
+  for (const s of setups) assert.ok(THEME_MUSIC_PACKS[s.themeMusic], `${s.mapId} has a theme pack`);
+  const available = Object.values(TRACK_MAP).filter((t) => t && t.available !== false);
+  const calmIds = available.filter((t) => t.mood === 'ambient').map((t) => t.id);
+  return { MusicEngine, TRACK_MAP, setups, available, calmIds };
+}
+
+async function withMockAudio(fn) {
+  const prevAudio = globalThis.Audio;
+  globalThis.Audio = class {
+    constructor() {
+      this.src = '';
+      this.volume = 0;
+      this.currentTime = 0;
+      this.paused = true;
+      this.dataset = {};
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    load() {}
+  };
+  try {
+    return await fn();
+  } finally {
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+  }
+}
+
+test('Music access: the jukebox lists and manually plays every calm track on a themed preset and procedural map', async () => {
+  const { MusicEngine, TRACK_MAP, setups, calmIds } = await musicAccessSetups();
+  const themeCalm = calmIds.filter((id) => id.startsWith('theme-'));
+  assert.equal(themeCalm.length, 5, 'five of the eight theme-pack tracks are calm; the other three are battle');
+  await withMockAudio(async () => {
+    for (const { mapId, themeMusic } of setups) {
+      const music = new MusicEngine();
+      music.setContext({ mode: 'ambient', mapId, themeMusic, mapSeed: 7 });
+      const listed = music.getCatalog().map((e) => e.id);
+      assert.deepEqual([...listed].sort(), [...calmIds].sort(), `${mapId}: the jukebox lists every calm track`);
+      for (const id of calmIds) {
+        assert.equal(music.playTrack(id, { manual: true }), true, `${mapId}: ${id} plays manually`);
+        const state = music.getState();
+        assert.equal(state.trackId, id, `${mapId}: ${id} is the playing track`);
+        assert.equal(state.manualMode, true, `${mapId}: ${id} plays in manual mode`);
+      }
+      for (const t of Object.values(TRACK_MAP)) {
+        if (t.mood === 'battle' || t.mood === 'cataclysm') assert.equal(music.playTrack(t.id, { manual: true }), false);
+      }
+    }
+  });
+});
+
+test('Music access: each rotation pool holds every track of its mood exactly once; the order only changes its front', async () => {
+  const { MusicEngine, setups, available } = await musicAccessSetups();
+  const expected = {
+    ambient: available.filter((t) => t.mood === 'ambient'),
+    beatless: available.filter((t) => t.mood === 'ambient' && t.beatless),
+    battle: available.filter((t) => t.mood === 'battle' || t.mood === 'cataclysm'),
+  };
+  await withMockAudio(async () => {
+    for (const { mapId, themeMusic } of setups) {
+      const music = new MusicEngine();
+      music.mapId = mapId;
+      music.themeMusic = themeMusic;
+      for (const mode of ['ambient', 'beatless', 'battle']) {
+        const pool = music._resolvePool(mode);
+        assert.equal(new Set(pool).size, pool.length, `${mapId} ${mode}: no track repeats`);
+        assert.deepEqual(
+          [...pool].sort(),
+          expected[mode].map((t) => t.id).sort(),
+          `${mapId} ${mode}: every track of the mood is in the pool`
+        );
+      }
+    }
+  });
+});

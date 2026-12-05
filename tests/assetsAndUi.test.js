@@ -169,8 +169,8 @@ test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 catacl
     });
     assert.equal(
       testMusic.getState().trackId,
-      'theme-blackout-neon-protocol',
-      'Theme-pack track should be prioritized first'
+      SOUNDTRACK_CATALOG.maps.blackout_megaplex.ambient,
+      "The map's own ambient slot plays first; its theme pack follows in the pool"
     );
     const explored = new Set();
     const mockSim = {
