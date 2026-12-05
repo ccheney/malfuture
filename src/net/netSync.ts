@@ -706,6 +706,10 @@ export class NetSession {
   _guestKeyframeRequestedAt: number;
   /** Guest: the host event seq covered by the snapshots applied so far. */
   _guestEventSeq: number;
+  /** Guest: smoothed seconds between snapshot arrivals, and its mean deviation. */
+  _arrivalGapEma: number;
+  _arrivalGapDev: number;
+  _simGapEma: number;
   _guestFullSnapshots: Map<number, NetSnapshot>;
   _snapshotBuffer: BufferedNetSnapshot[];
   _introExpectedPeers: Set<string>;
@@ -799,6 +803,9 @@ export class NetSession {
     this._guestAwaitingKeyframe = false;
     this._guestKeyframeRequestedAt = 0;
     this._guestEventSeq = 0;
+    this._arrivalGapEma = 0;
+    this._arrivalGapDev = 0;
+    this._simGapEma = 0;
     this._guestFullSnapshots = new Map();
     this._snapshotBuffer = [];
     this._introExpectedPeers = new Set();
@@ -872,17 +879,40 @@ export class NetSession {
     this._guestAwaitingKeyframe = false;
     this._guestKeyframeRequestedAt = 0;
     this._guestEventSeq = 0;
+    this._arrivalGapEma = 0;
+    this._arrivalGapDev = 0;
+    this._simGapEma = 0;
     this._snapshotBuffer.length = 0;
   }
 
   _pushSnapshotToBuffer(snap: NetSnapshot, arrivalMs = Date.now()): void {
+    // Smoothed gaps between snapshots (seconds): in arrival time, with its mean deviation, and in host
+    // sim time. The guest plays far enough behind the newest snapshot to ride out a late one: the
+    // larger mean gap plus twice the arrival spread.
+    const simTime = Number.isFinite(snap.time) ? snap.time : 0;
+    const prev = this._snapshotBuffer[this._snapshotBuffer.length - 1];
+    if (prev && arrivalMs >= prev.arrivalMs && simTime > prev.simTime) {
+      const gap = Math.min(0.5, (arrivalMs - prev.arrivalMs) / 1000);
+      const simGap = Math.min(0.5, simTime - prev.simTime);
+      if (this._simGapEma <= 0) {
+        this._arrivalGapEma = gap;
+        this._simGapEma = simGap;
+      } else {
+        this._arrivalGapDev += (Math.abs(gap - this._arrivalGapEma) - this._arrivalGapDev) * 0.1;
+        this._arrivalGapEma += (gap - this._arrivalGapEma) * 0.1;
+        this._simGapEma += (simGap - this._simGapEma) * 0.1;
+      }
+    }
     const entry: BufferedNetSnapshot = {
       snap,
       arrivalMs,
-      simTime: Number.isFinite(snap.time) ? snap.time : 0,
+      simTime,
       serverTime: typeof snap.serverTime === 'number' && Number.isFinite(snap.serverTime) ? snap.serverTime : arrivalMs,
       netSeq: typeof snap.netSeq === 'number' && Number.isFinite(snap.netSeq) ? snap.netSeq : 0,
     };
+    if (this._simGapEma > 0) {
+      entry.playoutLead = Math.max(this._arrivalGapEma, this._simGapEma) + 2 * this._arrivalGapDev;
+    }
     this._snapshotBuffer.push(entry);
     if (this._snapshotBuffer.length > 12) {
       this._snapshotBuffer.shift();

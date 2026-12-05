@@ -3132,3 +3132,76 @@ test('Snapshot sync: a salvage node gone from the host is gone from the rebuilt 
   );
   assert.deepEqual(rebuilt.salvageNodes, hostSim.packNetSnapshot(0).salvageNodes);
 });
+
+// Guest playout under arrival jitter: the host broadcasts every 80 ms from a 20 Hz sim; each
+// snapshot arrives 40 ms plus up to `jitterMs` later (in order). Returns per-frame stats.
+function runGuestPlayout(jitterMs) {
+  const hostSim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
+  const guestSim = new Simulation({ mapId: 'rustbasin', enableAI: false, isNetClient: true, localTeam: 1, seed: 101 });
+  const unit = hostSim.units.find((x) => x.team === 0);
+  let nowMs = 0;
+  const realNow = Date.now;
+  Date.now = () => nowMs;
+  try {
+    const rig = makeClonedNetRig(hostSim, {
+      onSnapshot: (_pid, s) => guestSim.applyNetSnapshot(s),
+    });
+    const guest = rig.guestNets.get('g1');
+    const rng = new SeededRNG(7);
+    const queue = [];
+    let lastArrival = 0;
+    let acc = 0;
+    let dir = 1;
+    const samples = [];
+    const frameDt = 1 / 60;
+    for (let f = 0; f < 60 * 8; f++) {
+      nowMs += frameDt * 1000;
+      acc += frameDt;
+      while (acc >= SIM_DT) {
+        acc -= SIM_DT;
+        if (hostSim.tick % 80 === 0) {
+          dir = -dir;
+          hostSim.issueMove([unit.id], unit.x + 40 * dir, unit.z, {});
+        }
+        hostSim.step(SIM_DT);
+      }
+      rig.host.broadcastSnapshot(hostSim, { now: nowMs });
+      const frames = rig.framesTo.get('g1').splice(0);
+      for (const snap of frames) {
+        const arr = Math.max(lastArrival, nowMs + 40 + rng.next() * jitterMs);
+        lastArrival = arr;
+        queue.push({ arr, snap });
+      }
+      while (queue.length && queue[0].arr <= nowMs)
+        guest.room.onMessage('host', { t: 'snap', snap: queue.shift().snap });
+      guestSim.stepNetClient(frameDt, guest.getSnapshotBuffer());
+      const gu = guestSim.units.find((x) => x.id === unit.id);
+      if (gu && f > 120) samples.push({ t: guestSim.time, x: gu.x, hostX: unit.x, hostT: hostSim.time });
+    }
+    const dts = [];
+    for (let i = 1; i < samples.length; i++) dts.push(samples[i].t - samples[i - 1].t);
+    const mean = dts.reduce((a, b) => a + b, 0) / dts.length;
+    const sd = Math.sqrt(dts.reduce((a, b) => a + (b - mean) ** 2, 0) / dts.length);
+    const lagSec = samples.reduce((a, s) => a + (s.hostT - s.t), 0) / samples.length;
+    return {
+      mean,
+      sd,
+      min: Math.min(...dts),
+      backwards: dts.filter((d) => d < 0).length,
+      zeroFrames: dts.filter((d) => d < 1e-6).length,
+      lagSec,
+    };
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+test('Guest playout keeps a steady clock under arrival jitter', () => {
+  for (const jitterMs of [0, 40, 120]) {
+    const r = runGuestPlayout(jitterMs);
+    assert.equal(r.backwards, 0, `jitter ${jitterMs}: guest time must never step back`);
+    assert.equal(r.zeroFrames, 0, `jitter ${jitterMs}: guest time must advance every frame (min ${r.min})`);
+    assert.ok(r.sd < 0.002, `jitter ${jitterMs}: frame step must be steady (sd ${r.sd.toFixed(4)})`);
+    assert.ok(r.lagSec < 0.45, `jitter ${jitterMs}: playout lag stays bounded (${r.lagSec.toFixed(3)} s)`);
+  }
+});

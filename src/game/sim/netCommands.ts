@@ -32,6 +32,11 @@ export interface BufferedNetSnapshot {
   simTime: number;
   serverTime: number;
   netSeq: number;
+  /**
+   * Seconds the guest plays behind the newest snapshot, from the smoothed gap between arrivals and
+   * its spread (set by NetSession). Without it the lead falls back to the last snapshot gap.
+   */
+  playoutLead?: number;
 }
 
 export interface NetBuildingInterpFields {
@@ -1361,14 +1366,21 @@ export const netCommandsMethods = {
       const latest = snapshotBuffer[snapshotBuffer.length - 1];
       if (latest.simTime > oldest.simTime) {
         const prevLatest = snapshotBuffer[snapshotBuffer.length - 2];
-        const snapSpan = clamp(latest.simTime - prevLatest.simTime, 0.04, 0.16);
-        const playoutLead = Math.min(snapSpan, latest.simTime - oldest.simTime);
+        const lead =
+          typeof latest.playoutLead === 'number' && Number.isFinite(latest.playoutLead)
+            ? clamp(latest.playoutLead, 0.04, 0.3)
+            : clamp(latest.simTime - prevLatest.simTime, 0.04, 0.16);
+        const playoutLead = Math.min(lead, latest.simTime - oldest.simTime);
         const idealTime = latest.simTime - playoutLead;
         const err = idealTime - this.time;
         if (Math.abs(err) > 0.5 || this.time < oldest.simTime || this.time > latest.simTime) {
           this.time = clamp(idealTime, oldest.simTime, latest.simTime);
         } else {
-          const rate = clamp(1.0 + err * 4.0, 0.75, 1.35);
+          // Gentle drift toward the ideal lag, and a soft brake in the last half-lead before the
+          // newest snapshot so a late one slows the clock instead of stopping it.
+          const headroom = latest.simTime - this.time;
+          const brake = playoutLead > 0 ? clamp(headroom / (0.5 * playoutLead), 0.2, 1.0) : 1.0;
+          const rate = clamp(1.0 + err * 2.0, 0.8, 1.25) * brake;
           this.time = clamp(this.time + stepDt * rate, oldest.simTime, latest.simTime);
         }
       } else {
