@@ -2402,7 +2402,6 @@ test('Issue #123: the mobile spectate bypass covers spectating only; every way i
   const fakeDialogs = {
     skirmishDialog: { open: false, showModal() {} },
     btnResumeSkirmish: null,
-    btnLobbySurrender: null,
     hasActiveMatch: true,
     onLobbyOpen: (info) => opened.push(info.isPauseMenu),
     applySettingsToUI() {},

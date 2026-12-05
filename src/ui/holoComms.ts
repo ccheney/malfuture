@@ -383,6 +383,9 @@ export class HoloCommsController {
   private _defeatCleanup: (() => void) | null;
   private _defeatCompleteCb: (() => void) | null;
   canvas: HTMLCanvasElement | null;
+  /** prefers-reduced-motion: the ring and meter hold still (#137). */
+  _reducedMotion: boolean;
+  _meterBars: HTMLElement[];
   ctx: CanvasRenderingContext2D | null;
   titleEl: HTMLElement | null;
   subtitleEl: HTMLElement | null;
@@ -436,6 +439,19 @@ export class HoloCommsController {
     this.factionEl = null;
     this.signalEl = null;
 
+    this._reducedMotion = false;
+    this._meterBars = [];
+    const mq =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    if (mq) {
+      this._reducedMotion = mq.matches;
+      mq.addEventListener?.('change', (e) => {
+        this._reducedMotion = e.matches;
+      });
+    }
+
     this._bindDom();
     this._applyFactionVars();
   }
@@ -463,6 +479,7 @@ export class HoloCommsController {
           <div class="holo-comms-meta">
             <div class="holo-comms-header">
               <span class="holo-comms-faction"></span>
+              <span class="holo-comms-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
               <span class="holo-comms-signal">LINK OK</span>
             </div>
             <div class="holo-comms-title"></div>
@@ -482,6 +499,25 @@ export class HoloCommsController {
     this.subtitleEl = this.rootEl.querySelector('.holo-comms-subtitle');
     this.factionEl = this.rootEl.querySelector('.holo-comms-faction');
     this.signalEl = this.rootEl.querySelector('.holo-comms-signal');
+    // Guarded: headless hosts may hand in a root with querySelector only.
+    this._meterBars =
+      typeof this.rootEl.querySelectorAll === 'function'
+        ? Array.from(this.rootEl.querySelectorAll<HTMLElement>('.holo-comms-meter > i'))
+        : [];
+  }
+
+  /** Seven voice-meter bars from the spectrum bins (#137); still under reduced motion. */
+  private _updateMeter(bins: Float32Array, level: number): void {
+    const bars = this._meterBars;
+    if (bars.length === 0) return;
+    const per = Math.max(1, Math.floor(bins.length / bars.length));
+    for (let i = 0; i < bars.length; i++) {
+      let acc = 0;
+      for (let j = 0; j < per; j++) acc += bins[i * per + j] || 0;
+      const v = this._reducedMotion ? 0.35 : clamp((acc / per) * 0.7 + level * 0.3, 0.08, 1);
+      const pct = `${Math.round(v * 100)}%`;
+      if (bars[i].style.height !== pct) bars[i].style.height = pct;
+    }
   }
 
   _applyFactionVars(): void {
@@ -918,7 +954,7 @@ export class HoloCommsController {
     out.fill(0);
     let level = 0;
 
-    if (analyser && typeof analyser.getByteFrequencyData === 'function') {
+    if (analyser && !this._reducedMotion && typeof analyser.getByteFrequencyData === 'function') {
       const len = analyser.frequencyBinCount || 128;
       if (!this._freqBuf || this._freqBuf.length !== len) {
         this._freqBuf = new Uint8Array(len);
@@ -962,7 +998,8 @@ export class HoloCommsController {
   }
 
   private _drawFrame(dt = 0.016): void {
-    this._phase += dt;
+    // Under reduced motion the phase stays put, so the ring and scanline draw one still picture.
+    if (!this._reducedMotion) this._phase += dt;
     if (this._explosionFlash > 0) {
       this._explosionFlash = Math.max(0, this._explosionFlash - dt * 2.4);
     }
@@ -978,6 +1015,7 @@ export class HoloCommsController {
     const t = this._phase;
     const prof = FACTION_HOLO_PROFILES[this.faction] || FACTION_HOLO_PROFILES.ironbloom;
     const { bins, level } = this._sampleAudioSpectrum(t);
+    this._updateMeter(bins, level);
 
     ctx.clearRect(0, 0, w, h);
 

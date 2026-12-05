@@ -740,6 +740,31 @@ body.observer-mode #hud-system-bar {
   gap: 5px;
 }
 
+.replay-publish-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.replay-publish-title,
+.replay-publish-url {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.replay-publish-url {
+  font-size: 11px;
+}
+
+.replay-publish-status {
+  font-size: 11px;
+  color: var(--muted-txt);
+}
+
+.replay-publish-open {
+  text-decoration: none;
+}
+
 .replay-publish-panel[hidden],
 .replay-publish-result[hidden] {
   display: none;

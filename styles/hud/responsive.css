@@ -1,6 +1,59 @@
 /* =========================================================
-   Responsive Adjustments
+   Responsive Adjustments (1280x720, 1440x900, 1920x1080, 2560x1440, #145)
    ========================================================= */
+@media (max-width: 1420px) {
+  /* Narrower only: the card keeps its 222 px height at every width. */
+  .inspector-card {
+    width: 420px;
+  }
+
+  .tactical-dock {
+    left: 444px;
+    width: max(360px, calc(100vw - 444px - 354px));
+  }
+
+  .top-left-hud {
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(316px, calc(100vw - 680px));
+  }
+
+  .hudv2-toast-stack {
+    width: min(292px, calc(100vw - 700px));
+  }
+
+  /* 1280x720: room for the resource modules and the whole dock row. */
+  .ribbon-resources {
+    gap: 10px;
+  }
+
+  .music-picker-btn {
+    width: 96px;
+  }
+
+  .tactical-dock .hudv2-squad-label {
+    display: none;
+  }
+
+  .tactical-dock .hudv2-squad-tab,
+  .tactical-dock .dock-btn {
+    padding: 0 4px;
+  }
+}
+
+@media (max-height: 850px) {
+  .hud-intel-column {
+    max-height: calc(100vh - 332px);
+    overflow-y: auto;
+  }
+
+  .build-tabs {
+    top: auto;
+    bottom: 12px;
+    height: min(418px, calc(100vh - 300px));
+  }
+}
+
 @media (max-width: 1180px) {
   .top-left-hud {
     max-width: calc(100vw - 660px);
