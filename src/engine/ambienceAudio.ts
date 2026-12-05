@@ -34,7 +34,6 @@ export const AMBIENCE_BED_IDS = [
   'harbor',
   'pipeline',
   'neon_crowd',
-  'crystal',
   'rain_metal',
   'geothermal',
 ] as const;
@@ -49,7 +48,6 @@ export const SOUND_BED_URLS: Readonly<Record<AmbienceBedId, string>> = {
   harbor: './assets/sfx/amb_harbor.mp3',
   pipeline: './assets/sfx/amb_pipeline.mp3',
   neon_crowd: './assets/sfx/amb_neon_crowd.mp3',
-  crystal: './assets/sfx/amb_crystal.mp3',
   rain_metal: './assets/sfx/amb_rain_metal.mp3',
   geothermal: './assets/sfx/amb_geothermal.mp3',
 };
@@ -66,8 +64,17 @@ export const AMBIENCE_ONESHOT_URLS: Readonly<Record<AmbienceOneShotId, string>> 
   far_siren: './assets/sfx/amb_oneshot_far_siren.mp3',
 };
 
+/** Level trim per ambience one-shot. The ship horn is loud and carries, so it plays well under the rest. */
+export const AMBIENCE_ONESHOT_GAIN_TRIM: Readonly<Record<AmbienceOneShotId, number>> = {
+  chime: 1,
+  ship_horn: 0.4,
+  arc_pop: 1,
+  gantry_creak: 1,
+  far_siren: 1,
+};
+
 const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
-  // Canonical 10 bed IDs
+  // Canonical bed IDs
   wind: 'wind',
   highway: 'highway',
   transformer: 'transformer',
@@ -75,7 +82,6 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   harbor: 'harbor',
   pipeline: 'pipeline',
   neon_crowd: 'neon_crowd',
-  crystal: 'crystal',
   rain_metal: 'rain_metal',
   geothermal: 'geothermal',
   // SceneKit `sound` strings from tier1/tier2/tier3/rule kits
@@ -117,7 +123,8 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   amb_harbor_wash: 'harbor',
   amb_geo_flare: 'geothermal',
   amb_tunnel_vent: 'geothermal',
-  amb_relic_hum: 'crystal',
+  // Relic sites hum like a substation.
+  amb_relic_hum: 'transformer',
 };
 
 const EMITTER_KIND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
@@ -145,8 +152,8 @@ const THEME_AMBIENCE_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   grid_hum: 'transformer',
   trench_static: 'transformer',
   foundry_press: 'pipeline',
-  crystal_chime: 'crystal',
-  spire_resonance: 'crystal',
+  crystal_chime: 'wind',
+  spire_resonance: 'wind',
   maglev_rail: 'highway',
   neon_downpour: 'rain_metal',
   undercity_rain: 'rain_metal',
@@ -160,7 +167,6 @@ const BED_TO_ONESHOT: Readonly<Record<AmbienceBedId, AmbienceOneShotId>> = {
   harbor: 'ship_horn',
   pipeline: 'gantry_creak',
   neon_crowd: 'far_siren',
-  crystal: 'chime',
   rain_metal: 'far_siren',
   geothermal: 'arc_pop',
 };
@@ -187,10 +193,13 @@ const BED_BASE_GAIN: Readonly<Record<AmbienceBedId, number>> = {
   harbor: 0.54,
   pipeline: 0.56,
   neon_crowd: 0.52,
-  crystal: 0.5,
-  rain_metal: 0.58,
+  // Rain is a whole-screen bed for as long as it rains, so it sits well under the other beds.
+  rain_metal: 0.3,
   geothermal: 0.58,
 };
+
+/** Low-pass corner of the weather rain bed: rolls off the hiss so the rain stays in the background. */
+export const WEATHER_RAIN_AIR_FREQ = 8000;
 
 /** RMS level every decoded bed is trimmed to before BED_BASE_GAIN applies the mix. */
 export const AMBIENCE_BED_TARGET_RMS_DBFS = -22;
@@ -208,7 +217,6 @@ export const AMBIENCE_BED_MEASURED_RMS_DBFS: Readonly<Record<AmbienceBedId, numb
   harbor: -24.4,
   pipeline: -22.3,
   neon_crowd: -25.7,
-  crystal: -20.4,
   rain_metal: -18.8,
   geothermal: -21.4,
 };
@@ -458,7 +466,6 @@ export function resolveSoundBedKind(soundOrKind?: string | null, fallbackBed: Am
   if (THEME_AMBIENCE_TO_BED[raw]) return THEME_AMBIENCE_TO_BED[raw];
 
   // Keyword heuristics for districts or custom kit sound labels
-  if (raw.includes('crystal') || raw.includes('relic') || raw.includes('spire')) return 'crystal';
   if (raw.includes('rain') || raw.includes('downpour') || raw.includes('storm')) return 'rain_metal';
   if (raw.includes('geo') || raw.includes('vent') || raw.includes('tunnel') || raw.includes('volcan')) {
     return 'geothermal';
@@ -758,8 +765,8 @@ export function selectAmbienceSlotAssignments(
       z: null,
       intensity: precip,
       onScreen: true,
-      spatial: { gain: 1, pan: 0, airFreq: 14500, audible: true, dist: 0 },
-      targetGain: clamp(precip * 0.55 * BED_BASE_GAIN.rain_metal, 0.1, 0.65),
+      spatial: { gain: 1, pan: 0, airFreq: WEATHER_RAIN_AIR_FREQ, audible: true, dist: 0 },
+      targetGain: clamp(precip * 0.55 * BED_BASE_GAIN.rain_metal, 0.04, 0.3),
       priority: 900000,
     });
   }
@@ -771,26 +778,40 @@ export function selectAmbienceSlotAssignments(
       ? 1.4
       : 1.0;
 
+  // A rain theme already plays the rain bed as its open-land bed. When it rains there, the weather
+  // bed takes the louder of the two levels and the fallback is dropped, so rain never plays twice.
+  const sameBedWeather = globals.find((g) => g.bedKind === fallbackBed) ?? null;
+
   // Reserve 1 slot for the open-land fallback bed appended below, plus any active weather bed.
-  const positionalBudget = Math.max(0, cap - 1 - globals.length);
+  const positionalBudget = Math.max(0, cap - (sameBedWeather ? 0 : 1) - globals.length);
   const pickedPositional = positional.slice(0, positionalBudget);
   const positionalLoad = pickedPositional.reduce((acc, c) => acc + c.targetGain, 0);
   const fallbackDuck = clamp(1.0 - positionalLoad * 0.3, 0.45, 1.0);
   const fallbackGain = clamp(0.36 * windBoost * fallbackDuck * (BED_BASE_GAIN[fallbackBed] / 0.42), 0.14, 0.65);
 
-  globals.push({
-    key: `fallback:${fallbackBed}`,
-    sourceType: 'fallback',
-    bedKind: fallbackBed,
-    oneShotKind: resolveOneShotForBed(fallbackBed),
-    x: null,
-    z: null,
-    intensity: 0.5,
-    onScreen: true,
-    spatial: { gain: 1, pan: 0, airFreq: 14500, audible: true, dist: 0 },
-    targetGain: fallbackGain,
-    priority: 1000000,
-  });
+  if (sameBedWeather) {
+    sameBedWeather.targetGain = Math.max(sameBedWeather.targetGain, fallbackGain);
+  } else {
+    globals.push({
+      key: `fallback:${fallbackBed}`,
+      sourceType: 'fallback',
+      bedKind: fallbackBed,
+      oneShotKind: resolveOneShotForBed(fallbackBed),
+      x: null,
+      z: null,
+      intensity: 0.5,
+      onScreen: true,
+      spatial: {
+        gain: 1,
+        pan: 0,
+        airFreq: fallbackBed === 'rain_metal' ? WEATHER_RAIN_AIR_FREQ : 14500,
+        audible: true,
+        dist: 0,
+      },
+      targetGain: fallbackGain,
+      priority: 1000000,
+    });
+  }
 
   return [...pickedPositional, ...globals].slice(0, cap);
 }
@@ -1111,12 +1132,6 @@ export class AmbienceAudioEngine {
         case 'neon_crowd': {
           lp = lp * 0.82 + white * 0.18;
           sample = lp * 0.42 + Math.sin(twoPi * 120 * t) * 0.08;
-          break;
-        }
-        case 'crystal': {
-          sample =
-            (Math.sin(twoPi * 264 * t) * 0.22 + Math.sin(twoPi * 396 * t) * 0.14 + Math.sin(twoPi * 528 * t) * 0.08) *
-            (0.75 + 0.25 * Math.sin(phase));
           break;
         }
         case 'rain_metal': {
@@ -1473,7 +1488,7 @@ export class AmbienceAudioEngine {
     if (!buf) return;
 
     const now = Number.isFinite(this.ctx.currentTime) ? this.ctx.currentTime : 0;
-    const gainVal = clamp(cand.spatial.gain * 0.42, 0.02, 0.65);
+    const gainVal = clamp(cand.spatial.gain * 0.42, 0.02, 0.65) * AMBIENCE_ONESHOT_GAIN_TRIM[kind];
 
     const src = this.ctx.createBufferSource();
     src.buffer = buf;

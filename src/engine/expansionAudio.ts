@@ -133,7 +133,8 @@ export const EXPANSION_SFX_MANIFEST: Record<string, ExpansionSfxManifestEntry> =
   },
   maglev_horn: {
     urls: ['./assets/sfx/maglev_horn.mp3'],
-    gain: 0.64,
+    // Every train docking sounds this horn, so it stays well under combat and alerts.
+    gain: 0.3,
     jitter: 0.04,
     maxConcurrent: 1,
   },
@@ -832,13 +833,14 @@ export function playExpansionSynthFallback(ctx: BaseAudioContext, dest: AudioNod
     }
 
     case 'maglev_horn': {
-      // Heavy industrial dual-tone maglev air-horn + electromagnetic rail hum
+      // Heavy industrial dual-tone maglev air-horn + electromagnetic rail hum. Kept low like its
+      // sample (gain 0.3): every train docking sounds it.
       _tone(ctx, dest, {
         type: 'sawtooth',
         f0: 146.83,
         f1: 142.0,
         dur: 0.72,
-        peak: 0.14 * g,
+        peak: 0.065 * g,
         attack: 0.04,
         filterType: 'lowpass',
         filterF0: 920,
@@ -850,7 +852,7 @@ export function playExpansionSynthFallback(ctx: BaseAudioContext, dest: AudioNod
         f0: 207.65,
         f1: 201.0,
         dur: 0.7,
-        peak: 0.11 * g,
+        peak: 0.05 * g,
         attack: 0.045,
         filterType: 'lowpass',
         filterF0: 1050,
@@ -864,7 +866,7 @@ export function playExpansionSynthFallback(ctx: BaseAudioContext, dest: AudioNod
         f1: 180,
         q: 1.4,
         dur: 0.78,
-        peak: 0.08 * g,
+        peak: 0.037 * g,
         attack: 0.05,
       });
       return true;

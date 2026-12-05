@@ -4,6 +4,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUDController } from '../src/ui/hud.js';
+import { Camera, CAMERA_DEFAULTS } from '../src/engine/camera.js';
+import {
+  CINEMATIC_RETURN_GLIDE_DURATION_SEC,
+  OPENING_GLIDE_DURATION_SEC,
+  canCancelCameraGlide,
+  createCameraGlide,
+  isCameraGlideLocked,
+  stepCameraGlide,
+} from '../src/engine/cameraGlide.js';
 
 const rootDir = path.resolve(import.meta.dirname, '..');
 const read = (...p) => fs.readFileSync(path.join(rootDir, ...p), 'utf8');
@@ -694,4 +703,91 @@ test('inspector: each landmark tag is its own chip and ownership shows once (#13
   }
   // The tag wrapper lays its chips out in the badge row instead of as inline text.
   assert.match(read('styles', 'hud', 'inspector.css'), /\.inspector-exp-badges \{\s*display: contents;/);
+});
+
+test('the opening camera glide always reaches the base, whatever the player does meanwhile', () => {
+  const camera = new Camera();
+  const from = { x: 220, z: 210, height: CAMERA_DEFAULTS.defaultHeight + 16 };
+  const to = { x: 60, z: 330, height: CAMERA_DEFAULTS.defaultHeight };
+  camera.jumpTo(from.x, from.z, true);
+  camera.height = from.height;
+  camera.goalHeight = from.height;
+  const glide = createCameraGlide(from, to, OPENING_GLIDE_DURATION_SEC, true);
+
+  assert.equal(isCameraGlideLocked(glide), true);
+  assert.equal(canCancelCameraGlide(glide), false, 'a click, drag, key or wheel does not cancel the opening');
+  assert.equal(canCancelCameraGlide(glide, true), true, 'loading a save still replaces it');
+
+  // Paused: the glide holds where it is, and a pan made meanwhile does not move the view.
+  stepCameraGlide(glide, camera, 0.5);
+  const heldX = camera.targetX;
+  camera.panBy(60, 60);
+  camera.update(1 / 60);
+  stepCameraGlide(glide, camera, 0);
+  camera.update(1 / 60);
+  assert.ok(Math.abs(camera.targetX - heldX) < 1e-9, 'a paused opening glide pins the camera');
+
+  let done = false;
+  let frames = 0;
+  while (!done && frames < 600) {
+    // The player's input between frames: drag pan, wheel zoom, Q/E turn and a minimap jump.
+    camera.panBy(40, -25);
+    camera.zoomBy(30);
+    camera.nudgeYaw(0.3);
+    camera.jumpTo(10, 10, true);
+    done = stepCameraGlide(glide, camera, 1 / 60);
+    camera.update(1 / 60);
+    frames++;
+  }
+  assert.ok(done, 'the glide finishes');
+  assert.ok(
+    Math.abs(frames / 60 - (OPENING_GLIDE_DURATION_SEC - 0.5)) < 0.05,
+    `runs its full length (${frames} frames)`
+  );
+  assert.ok(Math.abs(camera.targetX - to.x) < 1e-6 && Math.abs(camera.targetZ - to.z) < 1e-6, 'ends on the base');
+  assert.ok(Math.abs(camera.height - to.height) < 1e-6, 'ends at the default height');
+  assert.ok(Math.abs(camera.yaw - camera.defaultYaw) < 1e-9, 'Q/E cannot turn the view mid-glide');
+
+  // The short return glide after a disaster cinematic stays interruptible.
+  const back = createCameraGlide(to, from, CINEMATIC_RETURN_GLIDE_DURATION_SEC, false);
+  assert.equal(canCancelCameraGlide(back), true);
+  assert.equal(isCameraGlideLocked(back), false);
+
+  // The match start makes the locked glide, and every user camera jump checks the lock first.
+  const main = read('src', 'main.ts');
+  assert.match(main, /createCameraGlide\([^;]*OPENING_GLIDE_DURATION_SEC,\s*true\s*\)/);
+  assert.match(main, /createCameraGlide\([^;]*CINEMATIC_RETURN_GLIDE_DURATION_SEC,\s*false\s*\)/);
+  for (const fn of ['jumpToHomeYard', 'jumpToAlert', 'jumpToHarvester']) {
+    assert.match(
+      main,
+      new RegExp(`const ${fn} = \\(\\) => \\{\\s*if \\([^\\n]*isCameraGlideLocked\\(cameraGlide\\)\\) return;`)
+    );
+  }
+  assert.match(
+    main,
+    /onPanCamera: \(wx: number, wz: number\) => \{\s*if \([^\n]*isCameraGlideLocked\(cameraGlide\)\) return;/
+  );
+});
+
+test('settings switches keep the knob inside the track when on', () => {
+  const css = read('styles', 'hud', 'lobbyRosterSettings.css');
+  const rule = (sel) => {
+    const i = css.indexOf(`${sel} {`);
+    assert.ok(i >= 0, `${sel} rule exists`);
+    return css.slice(i, css.indexOf('}', i));
+  };
+  const px = (body, prop) => Number(new RegExp(`(?:^|\\n)\\s*${prop}:\\s*(-?[\\d.]+)px`).exec(body)?.[1]);
+  const track = rule('.pf-switch');
+  const knob = rule('.pf-switch::after');
+  const on = rule('.pf-switch:checked::after');
+  const inner = px(track, 'width') - 2 * Number(/border:\s*([\d.]+)px/.exec(track)[1]);
+  const offInset = px(knob, 'left');
+  assert.equal(
+    px(on, 'left') + px(knob, 'width'),
+    inner - offInset,
+    'on, the knob sits as far in from the right as it does from the left off'
+  );
+  // Browsers without the native switch get the fallback class; it must not move the knob again.
+  const fallback = rule('.pf-switch.pf-switch-fallback:checked::after');
+  assert.doesNotMatch(fallback, /transform|left:/);
 });

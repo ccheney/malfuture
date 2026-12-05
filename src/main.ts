@@ -18,6 +18,15 @@ import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
 import { AmbienceAudioEngine } from './engine/ambienceAudio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
+import {
+  CINEMATIC_RETURN_GLIDE_DURATION_SEC,
+  OPENING_GLIDE_DURATION_SEC,
+  canCancelCameraGlide,
+  createCameraGlide,
+  isCameraGlideLocked,
+  stepCameraGlide,
+  type CameraGlideState,
+} from './engine/cameraGlide.js';
 import { createModelLibrary } from './assets/models.js';
 import {
   SIM_DT,
@@ -798,17 +807,7 @@ async function main(): Promise<void> {
   let lastReadyBuilding: string | null = null;
   let harvCycleIdx = 0;
 
-  interface OpeningCameraGlideState {
-    elapsed: number;
-    duration: number;
-    fromX: number;
-    fromZ: number;
-    fromHeight: number;
-    toX: number;
-    toZ: number;
-    toHeight: number;
-  }
-  let cameraGlide: OpeningCameraGlideState | null = null;
+  let cameraGlide: CameraGlideState | null = null;
   let cinematicReturnCam: { x: number; z: number; height: number } | null = null;
   let wasCinematicActive = false;
   const cataclysmOverlayEl = document.getElementById('cataclysm-cinematic-overlay') as HTMLElement | null;
@@ -1109,8 +1108,9 @@ async function main(): Promise<void> {
     audio.playClick();
   };
 
-  const cancelCameraGlide = () => {
-    if (!cameraGlide) return;
+  /** Ends the running glide. The locked opening glide ends only when `force` is set (a load, a review pose). */
+  const cancelCameraGlide = (force = false) => {
+    if (!cameraGlide || !canCancelCameraGlide(cameraGlide, force)) return;
     cameraGlide = null;
     camera.goalTargetX = camera.targetX;
     camera.goalTargetZ = camera.targetZ;
@@ -1368,7 +1368,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToHomeYard = () => {
-    if (!sim || sim.isCinematicLocked?.()) return;
+    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
@@ -1417,7 +1417,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToAlert = () => {
-    if (!sim || sim.isCinematicLocked?.()) return;
+    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
     cancelCameraGlide();
     const ping = typeof sim.getLatestAlertPing === 'function' ? sim.getLatestAlertPing() : null;
     if (ping && Number.isFinite(ping.x) && Number.isFinite(ping.z)) {
@@ -1445,7 +1445,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToHarvester = () => {
-    if (!sim || sim.isCinematicLocked?.()) return;
+    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const harvs = sim.units.filter((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && u.type === 'harvester');
@@ -1540,6 +1540,7 @@ async function main(): Promise<void> {
   let observerAutoDirector = false;
 
   const setObserverCameraTarget = (wx: number, wz: number, immediate = false) => {
+    if (isCameraGlideLocked(cameraGlide)) return;
     cancelCameraGlide();
     if (immediate) {
       camera.jumpTo(wx, wz);
@@ -2088,16 +2089,13 @@ async function main(): Promise<void> {
       camera.height = fromHeight;
       camera.goalHeight = fromHeight;
       camera.updateMatrices();
-      cameraGlide = {
-        elapsed: 0,
-        duration: 3.2,
-        fromX,
-        fromZ,
-        fromHeight,
-        toX: startX,
-        toZ: startZ,
-        toHeight: CAMERA_DEFAULTS.defaultHeight,
-      };
+      // Locked: the player's input waits until the camera reaches the base.
+      cameraGlide = createCameraGlide(
+        { x: fromX, z: fromZ, height: fromHeight },
+        { x: startX, z: startZ, height: CAMERA_DEFAULTS.defaultHeight },
+        OPENING_GLIDE_DURATION_SEC,
+        true
+      );
     } else {
       cameraGlide = null;
       camera.jumpTo(startX, startZ, true);
@@ -2293,7 +2291,7 @@ async function main(): Promise<void> {
       const cyaw = Number.isFinite(saved.camera.yaw) ? saved.camera.yaw : camera.defaultYaw;
       const rawCh = saved.camera.height ?? saved.camera.zoom;
       const ch = Number.isFinite(rawCh) ? rawCh : camera.height;
-      cancelCameraGlide();
+      cancelCameraGlide(true);
       camera.targetX = cx;
       camera.goalTargetX = cx;
       camera.targetZ = cz;
@@ -3564,7 +3562,7 @@ async function main(): Promise<void> {
 
   minimap = new MinimapController(minimapCanvas, {
     onPanCamera: (wx: number, wz: number) => {
-      if (sim?.isCinematicLocked?.()) return;
+      if (sim?.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
       cancelCameraGlide();
       camera.jumpTo(wx, wz);
     },
@@ -5333,16 +5331,12 @@ async function main(): Promise<void> {
         cataclysmOverlayEl.setAttribute('aria-hidden', 'true');
       }
       if (cinematicReturnCam && sim && !sim.gameOver) {
-        cameraGlide = {
-          elapsed: 0,
-          duration: 0.9,
-          fromX: camera.targetX,
-          fromZ: camera.targetZ,
-          fromHeight: camera.height,
-          toX: cinematicReturnCam.x,
-          toZ: cinematicReturnCam.z,
-          toHeight: cinematicReturnCam.height,
-        };
+        cameraGlide = createCameraGlide(
+          { x: camera.targetX, z: camera.targetZ, height: camera.height },
+          { x: cinematicReturnCam.x, z: cinematicReturnCam.z, height: cinematicReturnCam.height },
+          CINEMATIC_RETURN_GLIDE_DURATION_SEC,
+          false
+        );
       }
       cinematicReturnCam = null;
     }
@@ -5399,20 +5393,11 @@ async function main(): Promise<void> {
         camera.goalTargetX = camera.goalTargetX + (gx - camera.goalTargetX) * blend;
         camera.goalTargetZ = camera.goalTargetZ + (gz - camera.goalTargetZ) * blend;
       }
-    } else if (cameraGlide && !uiState.paused && !dialogs.isAnyModalOpen()) {
-      cameraGlide.elapsed += rawDt;
-      const rawT = clamp(cameraGlide.elapsed / cameraGlide.duration, 0, 1);
-      const easeT = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
-      const curX = cameraGlide.fromX + (cameraGlide.toX - cameraGlide.fromX) * easeT;
-      const curZ = cameraGlide.fromZ + (cameraGlide.toZ - cameraGlide.fromZ) * easeT;
-      const curH = cameraGlide.fromHeight + (cameraGlide.toHeight - cameraGlide.fromHeight) * easeT;
-      camera.targetX = curX;
-      camera.goalTargetX = curX;
-      camera.targetZ = curZ;
-      camera.goalTargetZ = curZ;
-      camera.height = curH;
-      camera.goalHeight = curH;
-      if (rawT >= 1) {
+    } else if (cameraGlide) {
+      // The glide waits while paused or behind a menu. A locked glide still pins the camera then, so
+      // a pan made while paused cannot move the view off the glide's path.
+      const glideRunning = !uiState.paused && !dialogs.isAnyModalOpen();
+      if ((glideRunning || cameraGlide.locked) && stepCameraGlide(cameraGlide, camera, glideRunning ? rawDt : 0)) {
         cameraGlide = null;
       }
     }
