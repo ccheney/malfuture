@@ -3274,3 +3274,19 @@ test('Issue #125: veterancy, leviathan aura and Aegis shield chips use the owner
   assert.ok(shield, 'shield badge shown');
   assert.equal(shield.title, 'Spore-Canopy Membrane Shield Pool');
 });
+
+test('Issue #125: the scrap-field how-to text names the viewer faction kit', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const scrapObj = getInspectableMapObjects(sim, 0, { includeHidden: true }).find((o) => o.kind === 'scrap_field');
+  assert.ok(scrapObj, 'map has a scrap field');
+  sim.teams[0].faction = 'glassbone';
+  const desc = describeMapObject(sim, scrapObj, 0);
+  assert.equal(
+    desc.howToUse,
+    'Build a Molecular Reclaimer (spawns 1 free Lattice Reclaimer) or train more at the Gull-Wing Hangar and right-click this scrap field.'
+  );
+  assert.equal(
+    desc.benefit,
+    'Each Lattice Reclaimer hauls up to 32 Alloy per trip back to your nearest Molecular Reclaimer (or Stealth Arcology fallback).'
+  );
+});
