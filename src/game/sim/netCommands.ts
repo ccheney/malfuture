@@ -616,10 +616,10 @@ export const netCommandsMethods = {
         r2(b.upgradeProgress || 0),
         b.rocketStage || '',
         r2(b.rocketProgress || 0),
-        b.flightCount || 0,
-        r2(b.catchCarriageY ?? 2.2),
-        r2(b.catchArmClose ?? 0.25),
-        b.missionPhase || '',
+        // Launchpad-only tail: flight count, Mechazilla carriage & arms, mission phase
+        ...(b.type === 'launchpad'
+          ? [b.flightCount || 0, r2(b.catchCarriageY ?? 2.2), r2(b.catchArmClose ?? 0.25), b.missionPhase || '']
+          : []),
       ]);
     }
 

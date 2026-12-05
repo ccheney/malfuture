@@ -751,6 +751,13 @@ test('Launchpad net command & orbitalSats passes/rockets/burnup snapshot parity'
   for (let i = 0; i < 110; i++) hostSim.step(SIM_DT); // Advance to T+5.5s mid-flight after stage separation
 
   const snap = hostSim.packNetSnapshot(0);
+  for (const row of snap.buildings) {
+    assert.equal(
+      row.length,
+      row[1] === 'launchpad' ? 32 : 28,
+      `${row[1]} snapshot row carries launchpad fields only on launchpads`
+    );
+  }
   guestSim.applyNetSnapshot(snap);
   assert.equal(guestSim.orbitalSats[0].launchingRockets.length, 1, 'Guest must sync mid-flight Starship mission');
   const guestRocket = guestSim.orbitalSats[0].launchingRockets[0];
