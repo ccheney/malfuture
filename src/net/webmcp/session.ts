@@ -38,6 +38,23 @@ export type WebMcpSessionState = 'offline' | 'live' | 'stalled' | 'disconnected'
 /** A guest is stalled when the last host snapshot is older than this. */
 export const SESSION_STALL_MS = 2_000;
 
+/** How often main.ts refreshes the multiplayer HUD tag (STALLED, RTT) during an online match. */
+export const NET_STATUS_REFRESH_MS = 1_000;
+
+/**
+ * Whether the frame loop should refresh the multiplayer HUD status now. A stall is snapshots not
+ * arriving, so no network event fires for it; a timed refresh is what lets STALLED and the RTT show.
+ * `lastAt` is the frame time of the previous refresh (or a negative number before the first one).
+ */
+export function shouldRefreshNetStatus(
+  now: number,
+  lastAt: number,
+  { online, inMatch }: { online: boolean; inMatch: boolean }
+): boolean {
+  if (!online || !inMatch) return false;
+  return lastAt < 0 || now < lastAt || now - lastAt >= NET_STATUS_REFRESH_MS;
+}
+
 /** What the app reports about the multiplayer link (all fields optional; missing means offline). */
 export interface WebMcpSessionInfo {
   role?: 'offline' | 'host' | 'guest';

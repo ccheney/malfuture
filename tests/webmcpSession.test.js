@@ -22,6 +22,8 @@ import {
   CHAT_RATE_WINDOW_MS,
   buildLobbyStatus,
   resolveWebMcpPhase,
+  shouldRefreshNetStatus,
+  NET_STATUS_REFRESH_MS,
 } from '../src/net/webmcp.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 
@@ -1049,4 +1051,36 @@ test('#167: resolveWebMcpPhase picks match, ended, lobby or none', () => {
     'none',
     'after a multiplayer match'
   );
+});
+
+// ---------------------------------------------------------------------------
+// 3.1 The HUD status refresh that lets STALLED show
+// ---------------------------------------------------------------------------
+
+test('#167 3.1: the HUD status refreshes about once a second, only online in a match', () => {
+  const live = { online: true, inMatch: true };
+  assert.equal(shouldRefreshNetStatus(500, -1, live), true, 'the first frame refreshes');
+  assert.equal(
+    shouldRefreshNetStatus(500 + NET_STATUS_REFRESH_MS - 1, 500, live),
+    false,
+    'throttled within the second'
+  );
+  assert.equal(shouldRefreshNetStatus(500 + NET_STATUS_REFRESH_MS, 500, live), true);
+  assert.equal(shouldRefreshNetStatus(100, 500, live), true, 'a clock that went back does not stall the refresh');
+  assert.equal(shouldRefreshNetStatus(9_000, -1, { online: false, inMatch: true }), false, 'offline skirmish');
+  assert.equal(shouldRefreshNetStatus(9_000, -1, { online: true, inMatch: false }), false, 'lobby');
+
+  // Driven like the frame loop at 60 fps for 5 s: about five refreshes, and the stall shows by then
+  let last = -1;
+  let refreshes = 0;
+  let state = null;
+  const lastSnapshotAt = 1_000;
+  for (let now = 1_000; now <= 6_000; now += 1000 / 60) {
+    if (!shouldRefreshNetStatus(now, last, live)) continue;
+    last = now;
+    refreshes++;
+    state = resolveSessionStatus({ role: 'guest', lastSnapshotAt }, { now }).state;
+  }
+  assert.ok(refreshes >= 5 && refreshes <= 6, `refreshes: ${refreshes}`);
+  assert.equal(state, 'stalled');
 });

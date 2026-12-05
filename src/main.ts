@@ -138,6 +138,7 @@ import {
   buildLobbyStatus,
   resolveSessionStatus,
   resolveWebMcpPhase,
+  shouldRefreshNetStatus,
   type WebMcpPhase,
   type WebMcpSessionInfo,
   type WebMcpSimLike,
@@ -6005,6 +6006,8 @@ async function main(): Promise<void> {
 
   // Main Animation & Fixed-Timestep Loop
   let prevTime = performance.now();
+  // Frame time of the last multiplayer HUD status refresh (UI only, never read by the sim)
+  let lastNetStatusRefreshAt = -1;
   ensureFrameLoop = () => {
     if (loopStarted) return;
     loopStarted = true;
@@ -6055,6 +6058,17 @@ async function main(): Promise<void> {
 
     if (canvasCssDirty || relief.dprCap !== lastSyncDprCap) {
       syncCanvasSize();
+    }
+    // About once a second while online in a match: no event fires while snapshots stop arriving,
+    // so this is what shows STALLED and keeps the RTT current. The HUD writes only changed text.
+    if (
+      shouldRefreshNetStatus(now, lastNetStatusRefreshAt, {
+        online: netSession.isOnline(),
+        inMatch: netSession.inMatch,
+      })
+    ) {
+      lastNetStatusRefreshAt = now;
+      updateHudNetStatus();
     }
     const rawCin = sim?.disasters?.cinematic;
     const activeCin = !sim?.gameOver && rawCin && rawCin.active && rawCin.timeLeft > 0 ? rawCin : null;

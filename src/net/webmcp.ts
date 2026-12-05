@@ -77,10 +77,12 @@ export {
   type WebMcpLobbyStatus,
 } from './webmcp/chatLobbyTools.js';
 export {
+  NET_STATUS_REFRESH_MS,
   SESSION_STALL_MS,
   WEBMCP_ENDED_TOOL_NAMES,
   resolveSessionStatus,
   resolveWebMcpPhase,
+  shouldRefreshNetStatus,
   type WebMcpPhase,
   type WebMcpPhaseInputs,
   type WebMcpSessionInfo,
