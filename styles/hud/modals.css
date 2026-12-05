@@ -413,7 +413,11 @@ dialog::backdrop {
   border-radius: 4px;
   padding: 8px 12px;
   white-space: nowrap;
-  flex-shrink: 0;
+  /* The one footer item that gives way: it ends in an ellipsis before any button leaves the row. */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lobby-body {

@@ -232,6 +232,24 @@
   gap: 10px;
 }
 
+/* The right group may be narrower than its content so the summary pill can shrink; the buttons and
+   hints keep their size and never wrap or leave the dialog. */
+.lobby-actions-left {
+  flex-shrink: 0;
+}
+
+.lobby-actions-right {
+  flex: 0 1 auto;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.lobby-actions .dialog-btn,
+.lobby-actions .mp-footer-hint {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .lobby-actions .dialog-btn.secondary {
   height: 40px;
   padding: 0 16px;
