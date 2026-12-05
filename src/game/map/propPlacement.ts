@@ -53,12 +53,12 @@ export const NON_BLOCKING_AMBIENT_PROPS = new Set([
   'ashMothSwarm',
 ]);
 
+export const PASSABLE_OVERHEAD_PROPS = new Set<string>([...WAVE6_PASSABLE_PROP_TYPES, ...WAVE7_PASSABLE_PROP_TYPES]);
+
 /** Whether a prop of `type` blocks the tile it stands on for walking (the audit's rule). */
 export function isWalkBlockingProp(type: string): boolean {
   return !PASSABLE_OVERHEAD_PROPS.has(type) && !NON_BLOCKING_AMBIENT_PROPS.has(type);
 }
-
-export const PASSABLE_OVERHEAD_PROPS = new Set<string>([...WAVE6_PASSABLE_PROP_TYPES, ...WAVE7_PASSABLE_PROP_TYPES]);
 
 export const COLORED_WAVE6_PROP_TYPES = new Set<string>(WAVE6_COLORED_PROP_TYPES);
 export const COLORED_WAVE7_PROP_TYPES = new Set<string>(WAVE7_COLORED_PROP_TYPES);
