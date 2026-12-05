@@ -4,7 +4,7 @@
  * periodic orbital drop-pods, and neutral team -2 guarded Corporate Vaults.
  */
 
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
+import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, SeededRNG, clamp, lerpAngle } from '../engine/math.js';
 import { RESEARCH, RESEARCH_ORDER, VETERANCY } from './config.js';
 import { detonateCrystal } from './crystalSim.js';
 import type { SimulationLike, TeamState, UnitState } from './types.js';
@@ -190,30 +190,32 @@ function getGroundY(sim: CacheVaultSimLike | null | undefined, x: number, z: num
   return 0;
 }
 
-function rngNext(rng: CacheRngLike | undefined): number {
+function rngNext(rng: CacheRngLike | undefined, fallback?: SeededRNG): number {
   if (rng && typeof rng.next === 'function') return rng.next();
-  return Math.random();
+  if (fallback) return fallback.next();
+  return 0.5;
 }
 
-function rngRange(rng: CacheRngLike | undefined, min: number, max: number): number {
-  return min + (max - min) * rngNext(rng);
+function rngRange(rng: CacheRngLike | undefined, min: number, max: number, fallback?: SeededRNG): number {
+  return min + (max - min) * rngNext(rng, fallback);
 }
 
-function rngInt(rng: CacheRngLike | undefined, min: number, maxInclusive: number): number {
-  return Math.floor(rngRange(rng, min, maxInclusive + 1));
+function rngInt(rng: CacheRngLike | undefined, min: number, maxInclusive: number, fallback?: SeededRNG): number {
+  return Math.floor(rngRange(rng, min, maxInclusive + 1, fallback));
 }
 
 function findClearDistrictSpot(
   sim: CacheVaultSimLike | null | undefined,
   rng: CacheRngLike | undefined,
-  avoidDistFromSpawns = 24
+  avoidDistFromSpawns = 24,
+  fallback?: SeededRNG
 ): { x: number; z: number } {
   const spawns = (sim?.map?.spawns || [])
     .map((s) => resolvePos(sim, s))
     .filter((p): p is { x: number; z: number } => Boolean(p));
   for (let attempt = 0; attempt < 40; attempt++) {
-    const tx = Math.floor(rngNext(rng) * (MAP_SIZE - 16)) + 8;
-    const tz = Math.floor(rngNext(rng) * (MAP_SIZE - 16)) + 8;
+    const tx = Math.floor(rngNext(rng, fallback) * (MAP_SIZE - 16)) + 8;
+    const tz = Math.floor(rngNext(rng, fallback) * (MAP_SIZE - 16)) + 8;
     const wx = (tx + 0.5) * TILE_SIZE;
     const wz = (tz + 0.5) * TILE_SIZE;
     if (sim?.pathfinder && !sim.pathfinder.isTileWalkable?.(tx, tz, -1)) continue;
@@ -240,9 +242,11 @@ export class CacheVaultSystem {
   nextNeutralId: number;
   dropTimer: number;
   _hasActiveOvershield: boolean;
+  _fallbackRng: SeededRNG;
 
   constructor(sim: CacheVaultSimLike) {
     this.sim = sim;
+    this._fallbackRng = new SeededRNG(((sim as { seed?: number } | null)?.seed ?? 1337) ^ 0x9e3779b9);
     this.caches = [];
     this.vaults = [];
     this.neutralEntities = [];
@@ -256,6 +260,11 @@ export class CacheVaultSystem {
 
   _getMode(): string {
     return this.sim?.mutators?.caches ?? 'standard';
+  }
+
+  _rng(): CacheRngLike {
+    const r = this.sim?.rng;
+    return r && typeof r.next === 'function' ? r : this._fallbackRng;
   }
 
   _initInitialCachesAndVaults(): void {
@@ -274,7 +283,7 @@ export class CacheVaultSystem {
     } else {
       // Fallback 8 caches across clear neutral districts
       for (let i = 0; i < 8; i++) {
-        const spot = findClearDistrictSpot(sim, sim.rng, 22);
+        const spot = findClearDistrictSpot(sim, this._rng(), 22, this._fallbackRng);
         this.spawnCache(this._pickRandomCacheKind(), spot.x, spot.z, { isDropPod: false });
       }
     }
@@ -306,10 +315,10 @@ export class CacheVaultSystem {
 
   _pickRandomCacheKind(): string {
     const mode = this._getMode();
-    if (mode === 'chaos' && rngNext(this.sim?.rng) < 0.22) {
+    if (mode === 'chaos' && rngNext(this._rng(), this._fallbackRng) < 0.22) {
       return 'voltaic_decoy';
     }
-    const idx = rngInt(this.sim?.rng, 0, CACHE_KINDS.length - 1);
+    const idx = rngInt(this._rng(), 0, CACHE_KINDS.length - 1, this._fallbackRng);
     return CACHE_KINDS[idx];
   }
 
@@ -359,7 +368,7 @@ export class CacheVaultSystem {
       fuseTimer: 0,
       triggeredByTeam: -1,
       collected: false,
-      phase: rngRange(sim?.rng, 0, Math.PI * 2),
+      phase: rngRange(this._rng(), 0, Math.PI * 2, this._fallbackRng),
     };
     this.caches.push(cache);
     return cache;
@@ -616,13 +625,13 @@ export class CacheVaultSystem {
 
     switch (cache.kind) {
       case 'alloy_pallet': {
-        const amt = cache.amount ?? rngInt(sim?.rng, 120, 260);
+        const amt = cache.amount ?? rngInt(this._rng(), 120, 260, this._fallbackRng);
         const gained = this._grantAlloy(team, amt);
         this._emitPopup(`+${gained || amt} ALLOY!`, cache.x, cache.z, team, '#f5c438');
         break;
       }
       case 'vitrix_canister': {
-        const amt = cache.amount ?? rngInt(sim?.rng, 400, 850);
+        const amt = cache.amount ?? rngInt(this._rng(), 400, 850, this._fallbackRng);
         const gained = this._grantCredits(team, amt, cache.x, cache.z);
         this._emitPopup(`+$${gained || amt} VTX!`, cache.x, cache.z, team, '#9eff38');
         break;
@@ -709,12 +718,12 @@ export class CacheVaultSystem {
       }
       case 'droid_squad': {
         if (typeof sim?.spawnUnit === 'function') {
-          const spawnScout = rngNext(sim?.rng) < 0.3;
+          const spawnScout = rngNext(this._rng(), this._fallbackRng) < 0.3;
           if (spawnScout) {
             sim.spawnUnit(team, 'scout', cache.x + 1.2, cache.z, collector.yaw || 0);
             this._emitPopup('+1 RECON RIG!', cache.x, cache.z, team, '#a8ff4a');
           } else {
-            const count = rngInt(sim?.rng, 2, 3);
+            const count = rngInt(this._rng(), 2, 3, this._fallbackRng);
             for (let s = 0; s < count; s++) {
               const ang = (s / count) * Math.PI * 2;
               sim.spawnUnit(team, 'droid', cache.x + Math.cos(ang) * 1.4, cache.z + Math.sin(ang) * 1.4, 0);
@@ -725,7 +734,7 @@ export class CacheVaultSystem {
         break;
       }
       default: {
-        const amt = rngInt(sim?.rng, 120, 220);
+        const amt = rngInt(this._rng(), 120, 220, this._fallbackRng);
         this._grantAlloy(team, amt);
         this._emitPopup(`+${amt} ALLOY!`, cache.x, cache.z, team, '#f5c438');
         break;
@@ -793,7 +802,7 @@ export class CacheVaultSystem {
       if (ts && ts.research) {
         const unresearched = RESEARCH_ORDER.filter((id) => RESEARCH[id] && !ts.research.has(id));
         if (unresearched.length > 0) {
-          const pickIdx = rngInt(sim?.rng, 0, unresearched.length - 1);
+          const pickIdx = rngInt(this._rng(), 0, unresearched.length - 1, this._fallbackRng);
           const techId = unresearched[pickIdx];
           ts.research.add(techId);
           sim._applyResearchBonus?.(team, techId);
@@ -806,8 +815,8 @@ export class CacheVaultSystem {
     }
 
     if (!granted) {
-      const alloyAmt = rngInt(sim?.rng, 380, 520);
-      const vtxAmt = rngInt(sim?.rng, 1000, 1500);
+      const alloyAmt = rngInt(this._rng(), 380, 520, this._fallbackRng);
+      const vtxAmt = rngInt(this._rng(), 1000, 1500, this._fallbackRng);
       this._grantAlloy(team, alloyAmt);
       this._grantCredits(team, vtxAmt, vault.x, vault.z);
       this._emitPopup(`JACKPOT! +$${vtxAmt} / +${alloyAmt} ALLOY`, vault.x, vault.z, team, '#ffd94a');

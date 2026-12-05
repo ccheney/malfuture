@@ -411,6 +411,8 @@ export const weaponsAndProjectilesMethods = {
         lostSoFar: 0,
         sparkTimer: 0,
         weaveSeed: this.rng.range(0, Math.PI * 2),
+        projectile: weapon.projectile,
+        attackerType: attacker.type,
         canHitAir: !!weapon.canHitAir,
         bonusVsAir: weapon.bonusVsAir || 1.0,
         bonusVsVehicle: weapon.bonusVsVehicle || 1.0,
@@ -437,6 +439,8 @@ export const weaponsAndProjectilesMethods = {
 
     this.projectiles.push({
       type: weapon.projectile,
+      projectile: weapon.projectile,
+      attackerType: attacker.type,
       team: attacker.team,
       attackerId: attacker.id,
       fromPurge: attacker.kind === 'unit' && attacker.type === 'purge',

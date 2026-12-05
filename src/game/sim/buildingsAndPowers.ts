@@ -565,6 +565,7 @@ export const buildingsAndPowersMethods = {
     const b = this.buildings.find((item) => item.id === buildingId && item.team === team && item.hp > 0);
     if (!b) return false;
     b.poweredOff = !b.poweredOff;
+    this._influenceVersion = (this._influenceVersion || 0) + 1;
     this.recalculateEconomy();
     return b.poweredOff;
   },
@@ -611,7 +612,8 @@ export const buildingsAndPowersMethods = {
       });
       this.pushAudioEvent('recon_sweep', { x: gx, z: gz, team });
       this.sleepers?.exposeInRadius?.(gx, gz, radiusTiles * TILE_SIZE, duration, team);
-      if (team === 0) this._updateFog();
+      const lt = this.localTeam ?? 0;
+      if (lt < 0 || this.isAllyTeam(lt, team)) this._updateFog();
       return true;
     }
 
@@ -773,7 +775,7 @@ export const buildingsAndPowersMethods = {
         const d = Math.hypot(b.x - gx, b.z - gz);
         if (d <= radius + bRadius) {
           const falloff = 1.0 - 0.35 * clamp(d / (radius + bRadius), 0, 1);
-          this.damageBuilding(b, baseDmg * falloff, launcher);
+          this.damageBuilding(b, baseDmg * falloff, launcher, { projectile: 'catalyst' });
         }
       }
 
@@ -1059,7 +1061,7 @@ export const buildingsAndPowersMethods = {
           const r = sat.launchingRockets[rIdx];
           r.age += dt;
           const pad = this.buildings.find(
-            (item) => item && item.id === r.buildingId && item.type === 'launchpad' && item.hp > 0
+            (item) => item && item.id === r.buildingId && item.type === 'launchpad' && item.team === t && item.hp > 0
           );
           const padAlive = Boolean(pad);
           const { catchCarriageY, catchArmClose, events, completed, aborted } = updateStarshipMissionKinematics(
@@ -1475,9 +1477,9 @@ export const buildingsAndPowersMethods = {
           this.buildingById.delete(oldId);
           i--;
           this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
-          this.recalculateEconomy();
           this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
           this._influenceVersion = (this._influenceVersion || 0) + 1;
+          this.recalculateEconomy();
           if (teamId === (this.localTeam ?? 0)) this._rebuildInfluenceField();
 
           const mcv = this.spawnUnit(teamId, 'mcv', bx, bz, 0);
@@ -1554,9 +1556,9 @@ export const buildingsAndPowersMethods = {
             life: 0.45,
             maxLife: 0.45,
           });
-          this.recalculateEconomy();
           this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
           this._influenceVersion = (this._influenceVersion || 0) + 1;
+          this.recalculateEconomy();
           if (b.team === this.localTeam) this._rebuildInfluenceField();
           this.pushAudioEvent('build_complete', { type: b.type, team: b.team, x: b.x, z: b.z });
           const bFaction = this._getTeamFactionId(b.team);
@@ -1908,7 +1910,10 @@ export const buildingsAndPowersMethods = {
         const obeliskMult = b.type === 'obelisk' && ts.research.has('upg_power_grid') ? 1.2 : 1.0;
         const aiRateMult = ts.research.has('upg_ai_telemetry') ? 1.2 : 1.0;
         const relicDefRate = this.relics?.getTeamBonuses?.(b.team)?.defenseFireRateMult ?? 1.0;
-        const effectiveCd = b.weapon.cooldown / (obeliskMult * aiRateMult * relicDefRate);
+        const stratDir = this.strategy?.getDirectiveBonuses?.(b.team);
+        const stratAdj = this.strategy?.getAdjacencyBonus?.(b);
+        const stratRateMult = (stratDir?.rofMult ?? 1.0) * (stratAdj?.bastionFireRateMult ?? 1.0);
+        const effectiveCd = b.weapon.cooldown / (obeliskMult * aiRateMult * relicDefRate * stratRateMult);
         b.cooldown = Math.max(0, b.cooldown - dt * ts.powerFactor * empRate);
         if (b.requiresPower) {
           b.charge = clamp(1.0 - b.cooldown / effectiveCd, 0, 1);
@@ -1916,7 +1921,7 @@ export const buildingsAndPowersMethods = {
 
         if ((b.empTimer || 0) > 1.5) continue;
 
-        const effRange = this._getEffectiveRange(b.team, b.weapon);
+        const effRange = this._getEffectiveRange(b.team, b.weapon, b);
         const target = this._findBestTarget(b.x, b.z, b.team, effRange, b.weapon);
 
         // Active EMP Pylon also auto-pulses if hostile swarm/missile projectiles or active drone swarms enter range

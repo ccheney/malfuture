@@ -19,6 +19,7 @@ export interface DamageMeta {
   isRadiation?: boolean;
   isCrystalBlast?: boolean;
   projectile?: string;
+  attackerType?: string;
 }
 
 export interface AttackerLike {
@@ -27,6 +28,29 @@ export interface AttackerLike {
   type?: string;
   kills?: number;
   weapon?: { projectile?: string } | null;
+}
+
+function resolveProjectileKind(
+  weaponInfo: WeaponLike | DamageMeta | null | undefined,
+  attacker: AttackerLike | null | undefined
+): string | undefined {
+  if (weaponInfo) {
+    if ('projectile' in weaponInfo && weaponInfo.projectile) return weaponInfo.projectile;
+    if ('type' in weaponInfo && weaponInfo.type) return weaponInfo.type;
+    if ('totalDmg' in weaponInfo) return 'swarm';
+  }
+  return attacker?.weapon?.projectile;
+}
+
+function resolveAttackerType(
+  weaponInfo: WeaponLike | DamageMeta | null | undefined,
+  attacker: AttackerLike | null | undefined
+): string | undefined {
+  if (attacker?.type) return attacker.type;
+  if (weaponInfo && 'attackerType' in weaponInfo && weaponInfo.attackerType) {
+    return weaponInfo.attackerType;
+  }
+  return undefined;
 }
 
 export const combatDamageMethods = {
@@ -55,7 +79,7 @@ export const combatDamageMethods = {
       return;
     }
     if (target.kind === 'maglev') {
-      const proj = weaponInfo && 'projectile' in weaponInfo ? weaponInfo.projectile : undefined;
+      const proj = resolveProjectileKind(weaponInfo, attacker);
       this.worldMechanics?.damageTrain(baseDmg, {
         isEmp: proj === 'emp' || proj === 'emp_pulse',
       });
@@ -98,8 +122,9 @@ export const combatDamageMethods = {
     if (target.kind === 'unit') {
       this.damageUnit(target, dmg, attacker);
     } else if (target.kind === 'building') {
-      const proj = weaponInfo && 'projectile' in weaponInfo ? weaponInfo.projectile : undefined;
-      this.damageBuilding(target, dmg, attacker, { projectile: proj });
+      const proj = resolveProjectileKind(weaponInfo, attacker);
+      const attackerType = resolveAttackerType(weaponInfo, attacker);
+      this.damageBuilding(target, dmg, attacker, { projectile: proj, attackerType });
     }
   },
 
@@ -348,13 +373,15 @@ export const combatDamageMethods = {
     let finalAmount = amount;
     if (BUILDINGS[building.type]?.isWall) {
       const proj = meta?.projectile || attacker?.weapon?.projectile || '';
-      const attackerType = attacker?.type || '';
+      const attackerType = attacker?.type || meta?.attackerType || '';
       const isSiegeHit =
+        proj === 'mortar' ||
         proj === 'artillery' ||
-        proj === 'rail' ||
         proj === 'catalyst' ||
         attackerType === 'siege' ||
-        attackerType === 'railgun';
+        attackerType === 'railgun' ||
+        attackerType === 'leviathan' ||
+        (proj === 'rail' && attackerType !== 'skimmer' && attackerType !== 'sleeper');
       const isLightHit = proj === 'tracer' || proj === 'chem' || proj === 'swarm' || proj === 'laser';
       const armorMult = isSiegeHit ? 1.15 : isLightHit ? 0.45 : 0.7;
       const tier = building.wallTier || 1;
@@ -522,7 +549,7 @@ export const combatDamageMethods = {
     }
     this.relics?.onUnitDeath?.(unit);
     if (this.strategy?.getDirectiveBonuses?.(unit.team)?.volatileWrecks) {
-      this._applyCollateralAoE(unit.x, unit.z, 3.2, 65, unit, unit.id);
+      this._applyCollateralAoE(unit.x, unit.z, 3.2, 65, unit, unit.id, 0, true);
     }
   },
 

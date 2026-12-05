@@ -329,6 +329,8 @@ export interface SimActiveSwarm {
   lostSoFar?: number;
   sparkTimer?: number;
   weaveSeed: number;
+  projectile?: string;
+  attackerType?: string;
   canHitAir?: boolean;
   bonusVsAir?: number;
   bonusVsVehicle?: number;
@@ -341,6 +343,8 @@ export interface SimActiveSwarm {
 
 export interface SimProjectile {
   type: string;
+  projectile?: string;
+  attackerType?: string;
   team: number;
   attackerId: number;
   fromPurge: boolean;
@@ -939,6 +943,14 @@ export interface SimPathfinder {
   clearPropTiles: (tiles?: number[]) => void;
   _isTileWalkableFast: (tx: number, tz: number, teamAlliance: number, moveCode: number) => boolean;
   isWorldWalkableFast: (wx: number, wz: number, teamAlliance: number, moveCode: number) => boolean;
+  hasLineOfSight: (
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    teamAllianceOrOptions?: number | { teamAlliance?: number; movementClass?: string },
+    movementClassArg?: string
+  ) => boolean;
   isTileWalkable: (tx: number, tz: number, teamAlliance?: number, movementClass?: string) => boolean;
   isWorldWalkable: (
     wx: number,
@@ -2150,10 +2162,10 @@ export class Simulation {
     }
     if (buildingsRemoved) {
       this._bldSpatialVer++;
+      this._influenceVersion = (this._influenceVersion || 0) + 1;
       this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
       this._updateWallConnections();
       this.recalculateEconomy();
-      this._influenceVersion = (this._influenceVersion || 0) + 1;
     }
 
     for (let i = this.units.length - 1; i >= 0; i--) {
@@ -2235,7 +2247,7 @@ export class Simulation {
       if (!u || u.hp <= 0 || u.team < 0 || u.team >= teamCount) continue;
       totalUnits[u.team]++;
       if (u.type === 'mcv' || UNITS[u.type]?.isMcv) mcvCount[u.team]++;
-      else if (u.type !== 'harvester') combatUnits[u.team]++;
+      else if (u.type !== 'harvester' && u.type !== 'salvager' && !u.isSalvager) combatUnits[u.team]++;
     }
 
     for (let t = 0; t < teamCount; t++) {

@@ -410,9 +410,9 @@ export const netCommandsMethods = {
         if (cost) return cost;
         const tx = Number(p.tx);
         const tz = Number(p.tz);
-        if (!Number.isFinite(tx) || !Number.isFinite(tz)) return { code: 'BLOCKED_TERRAIN' };
-        if (!this.buildings.some((b) => b.team === team && b.hp > 0)) return null;
-        const placement = this.getPlacementFailureReason(team, type, tx, tz);
+        if (!Number.isInteger(tx) || !Number.isInteger(tz)) return { code: 'BLOCKED_TERRAIN' };
+        const hasTeamBuilding = this.buildings.some((b) => b.team === team && b.hp > 0);
+        const placement = this.getPlacementFailureReason(team, type, tx, tz, { ignoreInfluence: !hasTeamBuilding });
         return placement ? { code: placement } : null;
       }
       case 'tradeMarket': {
@@ -466,10 +466,19 @@ export const netCommandsMethods = {
           return false;
         }
         if (p.patrol) {
+          if (
+            (p.ax !== undefined && p.ax !== null && !(typeof p.ax === 'number' && Number.isFinite(p.ax))) ||
+            (p.az !== undefined && p.az !== null && !(typeof p.az === 'number' && Number.isFinite(p.az))) ||
+            (p.bx !== undefined && p.bx !== null && !(typeof p.bx === 'number' && Number.isFinite(p.bx))) ||
+            (p.bz !== undefined && p.bz !== null && !(typeof p.bz === 'number' && Number.isFinite(p.bz)))
+          ) {
+            return false;
+          }
           const ax = typeof p.ax === 'number' ? p.ax : wx;
           const az = typeof p.az === 'number' ? p.az : wz;
           const bx = typeof p.bx === 'number' ? p.bx : undefined;
           const bz = typeof p.bz === 'number' ? p.bz : undefined;
+          if ((bx !== undefined) !== (bz !== undefined)) return false;
           this.issuePatrol(ids, ax, az, bx, bz, { queue: Boolean(p.queue) });
         } else {
           this.issueMove(ids, wx, wz, { attackMove: Boolean(p.attackMove), queue: Boolean(p.queue) });
@@ -534,9 +543,9 @@ export const netCommandsMethods = {
           typeof type !== 'string' ||
           !type ||
           typeof tx !== 'number' ||
-          !Number.isFinite(tx) ||
+          !Number.isInteger(tx) ||
           typeof tz !== 'number' ||
-          !Number.isFinite(tz)
+          !Number.isInteger(tz)
         ) {
           return false;
         }

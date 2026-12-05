@@ -783,14 +783,17 @@ export const propsAndCratersMethods = {
     damage: number,
     attacker: AttackerRef | null = null,
     excludeId: number | string | null = null,
-    empDuration = 0
+    empDuration = 0,
+    enemiesOnly = false
   ): void {
     if (radius <= 0 || this._collateralDepth >= 4) return;
+    const attackerTeam = attacker?.team;
     this._collateralDepth++;
     try {
       for (let i = this.units.length - 1; i >= 0; i--) {
         const u = this.units[i];
         if (!u || u.hp <= 0 || u.id === excludeId) continue;
+        if (enemiesOnly && attackerTeam !== undefined && !this.isEnemyTeam(attackerTeam, u.team)) continue;
         if (u.flying && empDuration <= 0) continue;
         const effR = radius + (u.radius || 0.5);
         const d = Math.hypot(u.x - wx, u.z - wz);
@@ -807,6 +810,7 @@ export const propsAndCratersMethods = {
       for (let i = this.buildings.length - 1; i >= 0; i--) {
         const b = this.buildings[i];
         if (!b || b.hp <= 0 || b.id === excludeId) continue;
+        if (enemiesOnly && attackerTeam !== undefined && !this.isEnemyTeam(attackerTeam, b.team)) continue;
         const effR = radius + Math.max(b.w, b.h) * 0.8;
         const d = Math.hypot(b.x - wx, b.z - wz);
         if (d <= effR) {

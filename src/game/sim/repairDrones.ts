@@ -15,6 +15,12 @@ import type {
 } from '../simulation.js';
 import type { AttackerLike } from './combatDamage.js';
 
+export function isUnitInCombatForSelfRepair(u: SimUnitState): boolean {
+  return (
+    u.state === 'ATTACKING' || u.state === 'ATTACK_PROP' || u.state === 'ATTACK_MOVE' || (u.firingRevealTimer ?? 0) > 0
+  );
+}
+
 function pickMicroDronePerch(sim: Simulation, u: SimUnitState, drone: SimUnitRepairDrone): void {
   const unitRadius = Math.max(0.42, u.radius || 0.7);
   const slotFrac = (drone.slotIndex + 0.5) / Math.max(1, drone.slotCount);
@@ -717,7 +723,7 @@ export const repairDronesMethods = {
         owner.hp < owner.maxHp &&
         (owner.selfRepairCooldown ?? 0) <= 0 &&
         (owner.selfRepairDrones ?? 0) > 0 &&
-        owner.state !== 'attack' &&
+        !isUnitInCombatForSelfRepair(owner) &&
         (ts?.alloy ?? 0) > 0.005;
 
       if (!canStayOut) {

@@ -179,8 +179,7 @@ function isAsphaltTile(
   return biomes[idx] === BIOME.ASPHALT && walkGrid[idx] === 1 && buildingGrid[idx] === 0;
 }
 
-const _dirtyAmbientMaskTiles = new Int32Array(MAP_SIZE * MAP_SIZE);
-let _dirtyAmbientMaskCount = 0;
+const _dirtyAmbientMaskCache = new WeakMap<Simulation, { maskRef: Uint8Array; tiles: Int32Array; count: number }>();
 
 export const cityAmbientMethods = {
   _initAmbientCity(this: Simulation): void {
@@ -691,23 +690,27 @@ export const cityAmbientMethods = {
     const craterDepth = this.map.craterDepth;
     const unitMask = this._ambientUnitMask;
 
-    // Clear only tiles stamped last tick (plus fallback full zero if sim/mask instance changed)
-    const simMeta = this as { _ambientMaskSimRef?: Uint8Array; _ambientDirtyLen?: number };
-    if (simMeta._ambientMaskSimRef !== unitMask) {
+    // Clear only tiles stamped last tick (per Simulation instance, plus fallback full zero if mask instance changed)
+    let dirtyState = _dirtyAmbientMaskCache.get(this);
+    if (!dirtyState) {
+      dirtyState = { maskRef: unitMask, tiles: new Int32Array(MAP_SIZE * MAP_SIZE), count: 0 };
+      _dirtyAmbientMaskCache.set(this, dirtyState);
       unitMask.fill(0);
-      simMeta._ambientMaskSimRef = unitMask;
-      _dirtyAmbientMaskCount = 0;
+    } else if (dirtyState.maskRef !== unitMask) {
+      unitMask.fill(0);
+      dirtyState.maskRef = unitMask;
+      dirtyState.count = 0;
     } else {
-      for (let k = 0; k < _dirtyAmbientMaskCount; k++) {
-        unitMask[_dirtyAmbientMaskTiles[k]] = 0;
+      for (let k = 0; k < dirtyState.count; k++) {
+        unitMask[dirtyState.tiles[k]] = 0;
       }
-      _dirtyAmbientMaskCount = 0;
+      dirtyState.count = 0;
     }
     const stampMask = (idx: number): void => {
       if (unitMask[idx] === 0) {
         unitMask[idx] = 1;
-        if (_dirtyAmbientMaskCount < _dirtyAmbientMaskTiles.length) {
-          _dirtyAmbientMaskTiles[_dirtyAmbientMaskCount++] = idx;
+        if (dirtyState.count < dirtyState.tiles.length) {
+          dirtyState.tiles[dirtyState.count++] = idx;
         }
       }
     };

@@ -533,13 +533,14 @@ export const economyMethods = {
           if (soleTeam === this.localTeam || prevOwner === this.localTeam) {
             this._rebuildInfluenceField();
           }
-          if (soleTeam === 0) {
+          const lt = this.localTeam ?? 0;
+          if (lt >= 0 && soleTeam === lt) {
             this.popups.push({
               text: 'SALVAGE RELAY CAPTURED!',
               x: node.x,
               y: node.y + 3.4,
               z: node.z,
-              team: 0,
+              team: lt,
               color: '#f5c438',
               life: 1.8,
               maxLife: 1.8,
@@ -549,19 +550,19 @@ export const economyMethods = {
               `SALVAGE RELAY ONLINE (+${SALVAGE_RELAY_RATE} ALLOY/s, +${SALVAGE_RELAY_VTX_RATE} VTX/s)`,
               node.x,
               node.z,
-              0
+              lt
             );
             this.pushAudioEvent('relay_capture', { x: node.x, z: node.z, team: soleTeam });
-            if (soleTeam === (this.localTeam ?? 0) && this._simInitialized) {
+            if (this._simInitialized) {
               this.pushAlertPing('capture', node.x, node.z, 'SALVAGE RELAY CAPTURED', 'relay_captured');
             }
-          } else if (prevOwner === 0) {
+          } else if (lt >= 0 && prevOwner === lt) {
             this.popups.push({
               text: 'RELAY LOST',
               x: node.x,
               y: node.y + 3.4,
               z: node.z,
-              team: soleTeam,
+              team: lt,
               color: '#ff463d',
               life: 1.8,
               maxLife: 1.8,

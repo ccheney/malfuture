@@ -145,7 +145,7 @@ export interface HazardSimLike extends Omit<SimulationLike, 'map'> {
     radiusTiles?: number;
   }>;
   repairDrones?: Array<{ x: number; z: number; hp: number; empTimer?: number }>;
-  projectiles?: Array<{ x: number; z: number; projectile?: string; kind?: string }>;
+  projectiles?: Array<{ x: number; z: number; type?: string; projectile?: string; kind?: string }>;
   isEnemyTeam?: (teamA: number, teamB: number) => boolean;
   pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
   pushEffect?: (effect: Record<string, unknown>) => void;
@@ -1083,7 +1083,7 @@ export class HazardSystem {
     for (let i = 0; i < projectiles.length; i++) {
       const p = projectiles[i];
       if (!p) continue;
-      if (p.projectile === 'flame' || p.kind === 'flame') {
+      if (p.projectile === 'flame' || p.type === 'flame' || p.kind === 'flame') {
         this.triggerFlashBoil(p.x, p.z, 2.0);
       }
     }

@@ -849,6 +849,7 @@ export const netSnapshotApplyMethods = {
             maxCount,
             phase,
             launcherId,
+            projectile: 'swarm',
             timer: 0,
             weaveSeed: (id * 1.73) % (Math.PI * 2),
             _netX: x,

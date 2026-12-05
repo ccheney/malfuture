@@ -340,8 +340,10 @@ export class DisasterSystem {
   }
 
   _rand(): number {
-    if (this.rng && typeof this.rng.next === 'function') return this.rng.next();
-    return Math.random();
+    if (!this.rng || typeof this.rng.next !== 'function') {
+      this.rng = new SeededRNG(((this.sim?.seed ?? 1337) ^ 0x517cc1b7) >>> 0);
+    }
+    return this.rng.next();
   }
 
   _randRange(min: number, max: number): number {
