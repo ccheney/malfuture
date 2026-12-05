@@ -5811,6 +5811,7 @@ export class HUDController {
     ctx.restore();
   }
 
+  /** Coach Step 4 cue: a pulsing diamond on the target, or an edge chevron toward it. No text board. */
   _drawFtueObjectiveCue(
     ctx: CanvasRenderingContext2D,
     sim: HudSimLike,
@@ -5830,7 +5831,6 @@ export class HUDController {
     const scr = projectToScreen(target.x, wy, target.z, viewProj, w, h, this._projScratch);
     const reducedMotion = Boolean(uiState?.reducedMotion);
     const color = target.kind === 'salvage_relay' ? '#f5b93b' : '#2cf6ff';
-    const keyTag = target.attackMoveKey || 'G';
 
     const minX = Math.min(w * 0.35, 326);
     const maxX = Math.max(minX + 40, w - 370);
@@ -5854,20 +5854,6 @@ export class HUDController {
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      const tag = `${target.label} · [${keyTag}] ATK-MOVE`;
-      ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
-      const tw = ctx.measureText(tag).width;
-      const bw = tw + 14;
-      const bx = clamp(Math.round(scr.x - bw * 0.5), 8, w - bw - 8);
-      const by = clamp(Math.round(scr.y - r - 24), 56, h - 40);
-      ctx.fillStyle = 'rgba(8, 13, 21, 0.9)';
-      ctx.fillRect(bx, by, bw, 18);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(bx, by, bw, 18);
-      ctx.fillStyle = color;
-      ctx.textBaseline = 'middle';
-      ctx.fillText(tag, bx + 7, by + 9);
       ctx.restore();
       return;
     }
@@ -5914,23 +5900,6 @@ export class HUDController {
     ctx.closePath();
     ctx.stroke();
     ctx.fill();
-    ctx.restore();
-
-    const tag = `${target.label} · ${target.distanceTiles ?? '?'}T`;
-    ctx.save();
-    ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
-    const tw = ctx.measureText(tag).width;
-    const bw = tw + 12;
-    const bx = clamp(Math.round(ax - ux * 20 - bw * 0.5), 8, w - bw - 8);
-    const by = clamp(Math.round(ay - uy * 20 - 9), 56, h - 30);
-    ctx.fillStyle = 'rgba(8, 13, 21, 0.9)';
-    ctx.fillRect(bx, by, bw, 18);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(bx, by, bw, 18);
-    ctx.fillStyle = color;
-    ctx.textBaseline = 'middle';
-    ctx.fillText(tag, bx + 6, by + 9);
     ctx.restore();
   }
 

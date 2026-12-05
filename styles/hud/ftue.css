@@ -2,11 +2,15 @@
  * First-Match "Teach by Doing" FTUE Coach, Guided Skirmish & Match History (#179)
  * ============================================================================ */
 
+/* The coach shares the Holo-Comms column (right of the playfield, left of the sidebar) and always sits
+   above the Holo-Comms box, idle or not: idle, that box is invisible but still holds its slot.
+   Holo-Comms is bottom: 108px and at most 92px tall (frame plus a two-line caption), so 108 + 92 + 8
+   gap = 208px. Both panels share --hud-scale zoom, so the offsets scale together. */
 #ftue-coach-panel,
 .ftue-coach-panel {
   position: fixed;
   right: 354px;
-  bottom: 108px;
+  bottom: 208px;
   z-index: 35;
   width: 280px;
   max-width: calc(100vw - 380px);
@@ -37,13 +41,13 @@ body.observer-mode #ftue-coach-panel {
   display: none;
 }
 
-/* Stack cleanly above Holo-Comms whenever a commander transmission or log drawer is visible */
-#app:has(#holo-comms-panel.is-active, #holo-comms-panel[data-active='true']) #ftue-coach-panel {
-  bottom: 222px;
+/* The open log drawer grows Holo-Comms to at most 259px (its list caps at 132px): 108 + 259 + 8 + 1 */
+#app:has(#holo-comms-panel.is-log-open) #ftue-coach-panel {
+  bottom: 376px;
 }
 
-#app:has(#holo-comms-panel.is-log-open) #ftue-coach-panel {
-  bottom: 296px;
+.ftue-hint:empty {
+  display: none;
 }
 
 #ftue-coach-panel.is-complete {

@@ -1009,8 +1009,12 @@
   border-bottom: 0;
 }
 
-/* Compact select in a settings switch row (match intro mode) */
+/* Compact select in a settings switch row (match intro, palette, reduced motion). .lobby-select is
+   width: 100% for the lobby cards; here it would take the whole row and crush the label to 0 px, so
+   the select keeps a fixed width that fits its longest option (Deuteranopia, High Contrast). */
 .setting-select {
+  flex: 0 0 auto;
+  width: 120px;
   height: 24px;
   padding: 0 8px;
   font-size: 10.5px;

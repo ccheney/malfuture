@@ -7,7 +7,8 @@
  */
 
 import { TILE_SIZE } from '../engine/math.js';
-import { BUILDINGS, UNITS, YARD_TIERS, getDefName, getUiTabLabel, getYardTierName } from '../game/config.js';
+import { BUILDINGS, UNITS, getDefName, getYardTierName } from '../game/config.js';
+import { getRememberedSalvageNode } from '../game/fogMemory.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
 import type { FactionId } from '../game/types.js';
 
@@ -55,8 +56,10 @@ export interface FtueSimBuildingLike {
   dead?: boolean;
   buildProgress?: number;
   yardTier?: number;
-  yardUpgradeProgress?: number;
-  upgradingToTier?: number;
+  /** Sim field: 0..1 progress of the running Construction Yard upgrade. */
+  upgradeProgress?: number;
+  /** Sim field: the tier a running Construction Yard upgrade targets (0 when idle). */
+  upgradingTier?: number;
 }
 
 export interface FtueSimUnitLike {
@@ -105,6 +108,8 @@ export interface FtueSimLike {
     spawns?: ReadonlyArray<{ tx: number; tz: number } | null | undefined>;
     coverFields?: ReadonlyArray<FtueCoverFieldLike | null | undefined>;
   } | null;
+  /** The local team's fog: a FogOfWar (`grid` + `size`) or a bare square grid. Absent means no fog. */
+  fog?: unknown;
 }
 
 export interface FtueBaseline {
@@ -382,6 +387,40 @@ function getTeamOrigin(sim: FtueSimLike, localTeam: number): { x: number; z: num
   return { x: 0, z: 0 };
 }
 
+/** Resolves the sim's fog to a square grid, or null when the sim carries no fog. */
+function resolveFtueFogGrid(sim: FtueSimLike): { data: ArrayLike<number>; size: number } | null {
+  const fog = sim.fog as { grid?: ArrayLike<number>; size?: number } | ArrayLike<number> | null | undefined;
+  if (!fog || typeof fog !== 'object') return null;
+  const withGrid = fog as { grid?: ArrayLike<number>; size?: number };
+  if (withGrid.grid && typeof withGrid.grid.length === 'number' && withGrid.grid.length > 0) {
+    const size =
+      typeof withGrid.size === 'number' && withGrid.size > 0
+        ? withGrid.size
+        : Math.round(Math.sqrt(withGrid.grid.length));
+    return { data: withGrid.grid, size };
+  }
+  const flat = fog as ArrayLike<number>;
+  if (typeof flat.length === 'number' && flat.length > 0) {
+    return { data: flat, size: Math.round(Math.sqrt(flat.length)) };
+  }
+  return null;
+}
+
+/** True when the local team has explored the tile under a world point (always true without fog). */
+export function isFtueWorldExplored(sim: FtueSimLike | null | undefined, wx: number, wz: number): boolean {
+  if (!sim) return false;
+  if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
+  const grid = resolveFtueFogGrid(sim);
+  if (!grid || grid.size <= 0) return true;
+  const tx = Math.min(grid.size - 1, Math.max(0, Math.floor(wx / TILE_SIZE)));
+  const tz = Math.min(grid.size - 1, Math.max(0, Math.floor(wz / TILE_SIZE)));
+  return (grid.data[tz * grid.size + tx] ?? 0) >= 1;
+}
+
+/**
+ * Nearest Step 4 objective the local team can know about: only relays and cover fields on explored
+ * tiles count, and a relay's owner is the fog-remembered one. Null when nothing explored qualifies.
+ */
 export function findNearestFtueObjective(
   sim: FtueSimLike | null | undefined,
   localTeam = 0,
@@ -394,9 +433,12 @@ export function findNearestFtueObjective(
 
   let bestRelay: { x: number; z: number; dist: number } | null = null;
   for (const node of sim.salvageNodes || []) {
-    if (!node || node.owner === localTeam) continue;
+    if (!node) continue;
     const x = entityX(node);
     const z = entityZ(node);
+    if (!isFtueWorldExplored(sim, x, z)) continue;
+    const remembered = getRememberedSalvageNode(sim, { ...node, x, z }, localTeam);
+    if (remembered.owner === localTeam) continue;
     const dist = Math.hypot(x - origin.x, z - origin.z);
     if (!bestRelay || dist < bestRelay.dist) {
       bestRelay = { x, z, dist };
@@ -405,7 +447,7 @@ export function findNearestFtueObjective(
 
   let bestCover: { x: number; z: number; dist: number; label: string } | null = null;
   for (const cf of sim.map?.coverFields || []) {
-    if (!cf) continue;
+    if (!cf || !isFtueWorldExplored(sim, cf.x, cf.z)) continue;
     const dist = Math.hypot(cf.x - origin.x, cf.z - origin.z);
     if (!bestCover || dist < bestCover.dist) {
       bestCover = {
@@ -451,9 +493,6 @@ export function evaluateFtueMilestones(
   const attackMoveKey = formatKeyCodeLabel(kb.attackMove || DEFAULT_KEYBINDS.attackMove);
   const homeKey = formatKeyCodeLabel(kb.homeYard || DEFAULT_KEYBINDS.homeYard);
 
-  const structuresTab = getUiTabLabel('structures', factionId);
-  const droidsTab = getUiTabLabel('droids', factionId);
-  const vehiclesTab = getUiTabLabel('vehicles', factionId);
   const powerName = getDefName(BUILDINGS.power, factionId);
   const refineryName = getDefName(BUILDINGS.refinery, factionId);
   const harvesterName = getDefName(UNITS.harvester, factionId);
@@ -461,7 +500,6 @@ export function evaluateFtueMilestones(
   const factoryName = getDefName(BUILDINGS.factory, factionId);
   const droidUnitName = getDefName(UNITS.droid, factionId);
   const tier2YardName = getYardTierName(2, factionId);
-  const tier2PopCap = YARD_TIERS[2]?.popCap ?? 56;
 
   const buildings = (sim?.buildings || []).filter((b): b is FtueSimBuildingLike =>
     Boolean(b && isEntityAlive(b) && b.team === localTeam)
@@ -509,20 +547,21 @@ export function evaluateFtueMilestones(
       u.attackMove === true ||
       (Array.isArray(u.waypoints) && u.waypoints.some((w) => Boolean(w?.attackMove)))
   );
+  // Only armed combat units count: the sim lets any unit (a harvester, scout or engineer) start a
+  // relay capture, so captureTeam and a fresh owner alone would complete the step by accident.
+  const combatUnits = units.filter((u) => isFtueCombatUnit(u.type));
   const salvageNodes = sim?.salvageNodes || [];
   const relayContested = salvageNodes.some((node) => {
     if (!node) return false;
-    if (node.owner === localTeam && (!baseline || !baseline.ownedRelayIds.has(node.id ?? -1))) return true;
-    if (node.captureTeam === localTeam) return true;
     const nx = entityX(node);
     const nz = entityZ(node);
-    return units.some((u) => Math.hypot(entityX(u) - nx, entityZ(u) - nz) <= RELAY_CAPTURE_RADIUS_WORLD);
+    return combatUnits.some((u) => Math.hypot(entityX(u) - nx, entityZ(u) - nz) <= RELAY_CAPTURE_RADIUS_WORLD);
   });
   const coverFields = sim?.map?.coverFields || [];
   const coverContested = coverFields.some((cf) => {
     if (!cf) return false;
     const r = cf.radius || DEFAULT_COVER_RADIUS_WORLD;
-    return units.some((u) => isFtueCombatUnit(u.type) && Math.hypot(entityX(u) - cf.x, entityZ(u) - cf.z) <= r);
+    return combatUnits.some((u) => Math.hypot(entityX(u) - cf.x, entityZ(u) - cf.z) <= r);
   });
   const attackMoveOrContestComplete =
     Boolean(stickyDone?.has('attack_move_or_contest')) ||
@@ -536,22 +575,19 @@ export function evaluateFtueMilestones(
     Boolean(stickyDone?.has('upgrade_yard')) || buildings.some((b) => b.type === 'yard' && (b.yardTier ?? 1) >= 2);
   const yardUpgrading =
     !yardComplete &&
-    buildings.some((b) => b.type === 'yard' && ((b.yardUpgradeProgress ?? 0) > 0 || (b.upgradingToTier ?? 1) >= 2));
+    buildings.some((b) => b.type === 'yard' && ((b.upgradeProgress ?? 0) > 0 || (b.upgradingTier ?? 0) >= 2));
 
   const target = !attackMoveOrContestComplete ? findNearestFtueObjective(sim, localTeam, context.keybinds) : null;
 
-  const targetHint = target
-    ? `Order units with [${attackMoveKey}] Attack-Move toward ${target.label} (${target.distanceTiles}t).`
-    : `Select combat units and press [${attackMoveKey}] to Attack-Move across the sector.`;
-
+  // Status lines, never instructions: a verb and a name, and empty when it would only repeat the title.
+  // The key cap and the highlighted build card or yard do the showing; nothing here tells the player
+  // which panel to open or which key to press.
   const steps: FtueStepResult[] = [
     {
       id: 'build_power',
       index: 0,
       title: `Build ${powerName}`,
-      hint: powerBuilding
-        ? `${powerName} under construction — wait for grid online.`
-        : `Open ${structuresTab} on the right sidebar and place a ${powerName}.`,
+      hint: powerBuilding ? `BUILDING · ${powerName}` : '',
       keyCap: null,
       done: powerComplete,
       inProgress: Boolean(powerBuilding),
@@ -560,9 +596,7 @@ export function evaluateFtueMilestones(
       id: 'build_refinery',
       index: 1,
       title: `Expand ${refineryName}`,
-      hint: refineryConstructing
-        ? `${refineryName} building — will deploy a free ${harvesterName}.`
-        : `Build a second ${refineryName} (${structuresTab}) or train a ${harvesterName} (${vehiclesTab}).`,
+      hint: refineryConstructing ? `BUILDING · ${refineryName}` : `BUILD · ${refineryName} / ${harvesterName}`,
       keyCap: null,
       done: refineryComplete,
       inProgress: Boolean(refineryConstructing),
@@ -572,10 +606,10 @@ export function evaluateFtueMilestones(
       index: 2,
       title: 'Raise Combat Forces',
       hint: hasCompletedProducer
-        ? `Open ${droidsTab} or ${vehiclesTab} and train a ${droidUnitName} or combat vehicle.`
+        ? `TRAIN · ${droidUnitName}`
         : producerConstructing
-          ? 'Production bay under construction...'
-          : `Place a ${droidBayName} or ${factoryName} (${structuresTab}), then train combat units.`,
+          ? `BUILDING · ${droidBayName} / ${factoryName}`
+          : `BUILD · ${droidBayName} / ${factoryName}`,
       keyCap: null,
       done: producerTrainComplete,
       inProgress: Boolean(hasCompletedProducer || producerConstructing),
@@ -584,7 +618,7 @@ export function evaluateFtueMilestones(
       id: 'attack_move_or_contest',
       index: 3,
       title: target ? `Attack-Move or Contest ${target.label}` : 'Attack-Move or Contest Sector',
-      hint: targetHint,
+      hint: '',
       keyCap: attackMoveKey,
       done: attackMoveOrContestComplete,
       inProgress: false,
@@ -593,9 +627,7 @@ export function evaluateFtueMilestones(
       id: 'upgrade_yard',
       index: 4,
       title: `Upgrade to ${tier2YardName}`,
-      hint: yardUpgrading
-        ? `Upgrading hub to ${tier2YardName} (Pop Cap ${tier2PopCap})...`
-        : `Select your hub [${homeKey}] and upgrade to Tier 2 (+Pop Cap ${tier2PopCap}).`,
+      hint: yardUpgrading ? `UPGRADING · ${tier2YardName}` : '',
       keyCap: homeKey,
       done: yardComplete,
       inProgress: Boolean(yardUpgrading),
@@ -1013,7 +1045,7 @@ export class FtueCoachController {
     if (this._stepBadgeEl) this._stepBadgeEl.textContent = '5 / 5';
     if (this._titleEl) this._titleEl.textContent = 'FIRST-MATCH BRIEFING COMPLETE';
     if (this._hintEl) {
-      this._hintEl.textContent = 'Economy, production, tactical orders, and Tier 2 hub online. Finish the enemy.';
+      this._hintEl.textContent = '';
     }
     if (this._keyCapEl) this._keyCapEl.hidden = true;
     if (this._focusBtnEl) this._focusBtnEl.hidden = true;

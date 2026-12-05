@@ -1682,3 +1682,16 @@ test('lobby stage: a match start lowers the stage even when the lobby never open
   // The frame loop skips the 3D pass only while the stage covers the canvas.
   assert.match(read('src', 'main.ts'), /if \(!dialogs\?\.lobbyStage\?\.covering\) \{\s*renderer\?\.render\(/);
 });
+
+test('Settings dropdowns keep a fixed width so their row labels stay readable', () => {
+  // .lobby-select is width: 100% for the lobby cards; in a settings switch row that crushed the
+  // .rl label (flex: 1; min-width: 0) to 0 px, so the label wrapped one word per line.
+  const css = read('styles', 'hud', 'lobbyRosterSettings.css');
+  const rule = css.slice(css.indexOf('\n.setting-select {'), css.indexOf('}', css.indexOf('\n.setting-select {')));
+  assert.match(rule, /flex: 0 0 auto;/);
+  assert.match(rule, /\bwidth: \d+px;/);
+  const html = read('index.html');
+  for (const id of ['set-match-intro', 'set-colorblind-mode', 'set-reduced-motion']) {
+    assert.match(html, new RegExp(`<select id="${id}" class="lobby-select setting-select"`));
+  }
+});
