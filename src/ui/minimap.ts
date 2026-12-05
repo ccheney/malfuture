@@ -127,199 +127,12 @@ export interface MinimapSimLike extends Omit<
   [key: string]: any;
 }
 
-export interface MinimapPlaceLabel {
-  name: string;
-  /** Name as drawn: cut to the label width with an ellipsis when too long. */
-  text: string;
-  kind: string;
-  tx: number;
-  tz: number;
-  px: number;
-  py: number;
-  priority: number;
-}
-
 function isTileExploredInFog(fog: Uint8Array | number[] | null | undefined, tx: number, tz: number): boolean {
   if (!fog) return true;
   const gridSize = fog.length === MAP_SIZE * MAP_SIZE ? MAP_SIZE : Math.max(1, Math.round(Math.sqrt(fog.length || 0)));
   const cx = clamp(Math.floor(tx), 0, gridSize - 1);
   const cz = clamp(Math.floor(tz), 0, gridSize - 1);
   return (fog[cz * gridSize + cx] ?? 0) >= 1;
-}
-
-const LABEL_MAX_W = 88;
-const LABEL_CHAR_W = 4.4;
-const LABEL_MAX_CHARS = Math.floor((LABEL_MAX_W - 6) / LABEL_CHAR_W);
-
-/** Cut a label to the width its collision box allows. */
-export function fitMinimapLabelText(name: string): string {
-  return name.length <= LABEL_MAX_CHARS ? name : `${name.slice(0, LABEL_MAX_CHARS - 1).trimEnd()}\u2026`;
-}
-
-/** Rule and hazard sites have no card of their own (the inspector shows the object there), so no label. */
-function isCardlessSite(site: AnyRecord | undefined): boolean {
-  if (!site) return false;
-  const kitId = String(site.kitId || '');
-  return Boolean(site.rule || site.hazardKind || kitId.startsWith('rule_') || kitId.startsWith('hazard_'));
-}
-
-interface PlaceLabelCacheEntry {
-  fog: Uint8Array | number[] | null | undefined;
-  fogVersion: number;
-  W: number;
-  H: number;
-  labels: MinimapPlaceLabel[];
-}
-const _placeLabelCache = new WeakMap<object, PlaceLabelCacheEntry>();
-
-/**
- * Collect canonical seeded region/place labels gated strictly by Fog of War exploration (`fogGrid`).
- * Candidates are ranked first, then near-duplicates (within 3 tiles, or the same name) are dropped,
- * so a portal is not lost to a junction listed before it. With a `fogVersion` the result is cached
- * per map and fog version.
- */
-export function collectExploredPlaceLabels(
-  sim: MinimapSimLike | null | undefined,
-  fog: Uint8Array | number[] | null | undefined,
-  W = 228,
-  H = 228,
-  fogVersion?: number
-): MinimapPlaceLabel[] {
-  const mapObj = sim?.map;
-  if (!mapObj) return [];
-  if (typeof fogVersion === 'number') {
-    const cached = _placeLabelCache.get(mapObj);
-    if (cached && cached.fog === fog && cached.fogVersion === fogVersion && cached.W === W && cached.H === H) {
-      return cached.labels;
-    }
-  }
-  const mapSize = typeof mapObj.size === 'number' && mapObj.size > 0 ? mapObj.size : MAP_SIZE;
-  const worldSize = mapSize * TILE_SIZE;
-  const places = Array.isArray(mapObj.worldGraph?.places) ? mapObj.worldGraph.places : [];
-  const sites = Array.isArray(mapObj.sceneSites) ? mapObj.sceneSites : [];
-  const districts = Array.isArray(mapObj.urbanDistricts) ? mapObj.urbanDistricts : [];
-
-  const raw: MinimapPlaceLabel[] = [];
-  const pushCandidate = (nameRaw: unknown, kind: string, txRaw: number, tzRaw: number, priority: number): void => {
-    if (typeof nameRaw !== 'string') return;
-    const name = nameRaw.trim();
-    if (!name) return;
-    const tx = clamp(Math.round(txRaw), 0, mapSize - 1);
-    const tz = clamp(Math.round(tzRaw), 0, mapSize - 1);
-    if (!isTileExploredInFog(fog, tx, tz)) return;
-    const wx = (tx + 0.5) * TILE_SIZE;
-    const wz = (tz + 0.5) * TILE_SIZE;
-    raw.push({
-      name,
-      text: fitMinimapLabelText(name),
-      kind,
-      tx,
-      tz,
-      px: (wx / worldSize) * W,
-      py: (wz / worldSize) * H,
-      priority,
-    });
-  };
-
-  const scenePriority = (site: AnyRecord | undefined): number => {
-    if (!site) return 42;
-    if (site.tier === 'hero') return 68;
-    if (site.tier === 'major') return 58;
-    return 42;
-  };
-
-  const siteByPlaceId = new Map<unknown, AnyRecord>();
-  for (const s of sites as AnyRecord[]) {
-    if (s && s.placeId != null && !siteByPlaceId.has(s.placeId)) siteByPlaceId.set(s.placeId, s);
-  }
-
-  for (let i = 0; i < places.length; i++) {
-    const p = places[i] as AnyRecord | undefined;
-    if (!p || !p.name || p.tx == null || p.tz == null) continue;
-    const kind = String(p.kind || 'scene');
-    let prio = 15;
-    if (kind === 'district') prio = 100;
-    else if (kind === 'base') prio = 90;
-    else if (kind === 'portal') prio = 75;
-    else if (kind === 'scene') {
-      const matchedSite =
-        siteByPlaceId.get(p.id) ??
-        sites.find((s: AnyRecord) => s && Math.abs((s.tx ?? -99) - p.tx) <= 2 && Math.abs((s.tz ?? -99) - p.tz) <= 2);
-      if (isCardlessSite(matchedSite)) continue;
-      prio = scenePriority(matchedSite);
-    } else if (kind === 'junction') prio = 22;
-    else if (kind === 'resource') prio = 12;
-    pushCandidate(p.name, kind, Number(p.tx), Number(p.tz), prio);
-  }
-
-  for (let i = 0; i < districts.length; i++) {
-    const d = districts[i] as AnyRecord | undefined;
-    if (!d) continue;
-    const dName = d.label || d.name;
-    if (!dName || d.cx == null || d.cz == null) continue;
-    pushCandidate(dName, 'district', Number(d.cx), Number(d.cz), 100);
-  }
-
-  for (let i = 0; i < sites.length; i++) {
-    const s = sites[i] as AnyRecord | undefined;
-    if (!s || !s.name || s.state === 'abandoned' || isCardlessSite(s)) continue;
-    const stx = s.tx ?? (typeof s.x === 'number' ? Math.floor(s.x / TILE_SIZE) : null);
-    const stz = s.tz ?? (typeof s.z === 'number' ? Math.floor(s.z / TILE_SIZE) : null);
-    if (stx == null || stz == null) continue;
-    pushCandidate(s.name, 'scene', Number(stx), Number(stz), scenePriority(s));
-  }
-
-  // Rank first, then drop near-duplicates in rank order.
-  raw.sort((a, b) => b.priority - a.priority || a.tz - b.tz || a.tx - b.tx);
-  const candidates: MinimapPlaceLabel[] = [];
-  for (const c of raw) {
-    const nameLower = c.name.toLowerCase();
-    if (
-      candidates.some(
-        (k) => k.name.toLowerCase() === nameLower || (Math.abs(k.tx - c.tx) <= 3 && Math.abs(k.tz - c.tz) <= 3)
-      )
-    ) {
-      continue;
-    }
-    candidates.push(c);
-  }
-
-  // Spawn blips are kept clear: a label that would cover one moves above it, or is dropped.
-  const spawnBoxes: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
-  for (const sp of (Array.isArray(mapObj.spawns) ? mapObj.spawns : []) as AnyRecord[]) {
-    if (!sp || typeof sp.tx !== 'number' || typeof sp.tz !== 'number') continue;
-    const sx = ((sp.tx + 0.5) * TILE_SIZE * W) / worldSize;
-    const sy = ((sp.tz + 0.5) * TILE_SIZE * H) / worldSize;
-    spawnBoxes.push({ x0: sx - 5, y0: sy - 5, x1: sx + 5, y1: sy + 5 });
-  }
-
-  const accepted: MinimapPlaceLabel[] = [];
-  const placedBoxes: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
-  const maxLabels = 12;
-  const hits = (box: { x0: number; y0: number; x1: number; y1: number }, list: typeof placedBoxes): boolean =>
-    list.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0);
-
-  for (let i = 0; i < candidates.length && accepted.length < maxLabels; i++) {
-    const c = candidates[i];
-    const textW = Math.min(LABEL_MAX_W, c.text.length * LABEL_CHAR_W + 6);
-    const halfW = textW * 0.5;
-    const x = clamp(c.px, halfW + 3, Math.max(halfW + 3, W - halfW - 3));
-    let y = clamp(c.py - 5, 9, Math.max(9, H - 5));
-    let box = { x0: x - halfW - 2, y0: y - 6, x1: x + halfW + 2, y1: y + 4 };
-    if (hits(box, spawnBoxes)) {
-      y = clamp(c.py - 12, 9, Math.max(9, H - 5));
-      box = { x0: x - halfW - 2, y0: y - 6, x1: x + halfW + 2, y1: y + 4 };
-      if (hits(box, spawnBoxes)) continue;
-    }
-    if (hits(box, placedBoxes)) continue;
-    placedBoxes.push(box);
-    accepted.push({ ...c, px: x, py: y });
-  }
-
-  if (typeof fogVersion === 'number') {
-    _placeLabelCache.set(mapObj, { fog, fogVersion, W, H, labels: accepted });
-  }
-  return accepted;
 }
 
 export interface MinimapRenderOptions {
@@ -1219,11 +1032,6 @@ export class MinimapController {
       renderMinimapLensOverlay(ctx, sim, this.activeLens, W, H, timeSec, ignoreFog);
     }
 
-    // Electrically/tactically relevant explored place labels (strictly FoW-gated)
-    // Cached per fog grid and its numeric version (the observer view has no fog grid, so every name shows).
-    const labelFogVer = ignoreFog ? -1 : (fogObj?.version ?? fowObj?.version);
-    this._drawPlaceLabels(ctx, sim, fog, W, H, typeof labelFogVer === 'number' ? labelFogVer : undefined);
-
     // Camera view trapezoid
     this._drawCameraFrustum(ctx, camera, W, H);
   }
@@ -1243,55 +1051,6 @@ export class MinimapController {
     const cx = clamp(Math.floor(tx), 0, gridSize - 1);
     const cz = clamp(Math.floor(tz), 0, gridSize - 1);
     return (fog[cz * gridSize + cx] ?? 0) >= 2;
-  }
-
-  _collectExploredPlaceLabels(
-    sim: MinimapSimLike,
-    fog: Uint8Array | number[] | null,
-    W: number,
-    H: number,
-    fogVersion?: number
-  ): MinimapPlaceLabel[] {
-    return collectExploredPlaceLabels(sim, fog, W, H, fogVersion);
-  }
-
-  _drawPlaceLabels(
-    ctx: CanvasRenderingContext2D,
-    sim: MinimapSimLike,
-    fog: Uint8Array | number[] | null,
-    W: number,
-    H: number,
-    fogVersion?: number
-  ): void {
-    if (typeof ctx.fillText !== 'function') return;
-    const labels = collectExploredPlaceLabels(sim, fog, W, H, fogVersion);
-    if (labels.length === 0) return;
-
-    ctx.save();
-    ctx.font = '600 7.5px "JetBrains Mono", "Inter", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 2.4;
-
-    for (let i = 0; i < labels.length; i++) {
-      const lbl = labels[i];
-      const fill =
-        lbl.kind === 'base'
-          ? '#ffe28a'
-          : lbl.kind === 'district'
-            ? '#e8f7ff'
-            : lbl.kind === 'portal'
-              ? '#deb8ff'
-              : '#b8e2f4';
-      ctx.strokeStyle = 'rgba(6, 10, 16, 0.92)';
-      if (typeof ctx.strokeText === 'function') {
-        ctx.strokeText(lbl.text, lbl.px, lbl.py);
-      }
-      ctx.fillStyle = fill;
-      ctx.fillText(lbl.text, lbl.px, lbl.py);
-    }
-    ctx.restore();
   }
 
   _entityWorldPos(obj: AnyRecord | number[] | null | undefined): { wx: number; wz: number } | null {

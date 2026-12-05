@@ -810,65 +810,6 @@ test('road bends: the forward-right turn arrow is chosen for right bends only (#
 });
 
 // ============================================================================
-// #99 Minimap labels: rank before de-duplicating, no cardless sites, fit, spawn blips, cache
-// ============================================================================
-test('minimap labels: a portal beats an earlier junction, rule and hazard sites are not labelled, text fits (#99)', async () => {
-  const { collectExploredPlaceLabels, fitMinimapLabelText } = await import('../src/ui/minimap.js');
-  const size = 128;
-  const map = {
-    size,
-    spawns: [{ tx: 100, tz: 100 }],
-    worldGraph: {
-      places: [
-        { id: 0, kind: 'junction', name: 'Kestrel Junction', tx: 20, tz: 20 },
-        { id: 1, kind: 'portal', name: 'Drift Gate', tx: 21, tz: 21 },
-        { id: 2, kind: 'scene', name: 'Cobalt Pylon', tx: 60, tz: 60 },
-        { id: 3, kind: 'district', name: 'Saint Ozymandias Undercroft Quarter', tx: 60, tz: 20 },
-        { id: 4, kind: 'base', name: 'FOB Vector', tx: 100, tz: 100 },
-      ],
-      links: [],
-    },
-    sceneSites: [
-      {
-        id: 's_rule',
-        kitId: 'rule_overwatch_spire',
-        name: 'Cobalt Pylon',
-        tx: 60,
-        tz: 60,
-        placeId: 2,
-        rule: { host: 'techLandmark' },
-      },
-      { id: 's_haz', kitId: 'hazard_geo_wellhead', name: 'Outland Lot 09', tx: 90, tz: 30, hazardKind: 'geo_vent' },
-    ],
-    urbanDistricts: [],
-  };
-  const fog = new Uint8Array(size * size).fill(1);
-  const labels = collectExploredPlaceLabels({ map }, fog, 228, 228);
-  const names = labels.map((l) => l.name);
-  assert.ok(names.includes('Drift Gate'), 'the portal outranks the junction 1 tile away');
-  assert.equal(names.includes('Kestrel Junction'), false);
-  assert.equal(names.includes('Cobalt Pylon'), false, 'rule site has no card of its own');
-  assert.equal(names.includes('Outland Lot 09'), false, 'hazard site has no card of its own');
-
-  // Long names are cut to the 88 px box.
-  const district = labels.find((l) => l.kind === 'district');
-  assert.equal(district.text, fitMinimapLabelText('Saint Ozymandias Undercroft Quarter'));
-  assert.ok(district.text.endsWith('…') && district.text.length * 4.4 + 6 <= 88);
-
-  // The base label sits above its spawn blip, clear of the 10 px box around it.
-  const base = labels.find((l) => l.kind === 'base');
-  const spawnY = ((100 + 0.5) / size) * 228;
-  assert.ok(base.py + 4 <= spawnY - 5, `label bottom ${base.py + 4} clears blip top ${spawnY - 5}`);
-
-  // Cached per map and fog version; a new version recomputes.
-  const a = collectExploredPlaceLabels({ map }, fog, 228, 228, 7);
-  assert.equal(collectExploredPlaceLabels({ map }, fog, 228, 228, 7), a);
-  fog.fill(0);
-  assert.equal(collectExploredPlaceLabels({ map }, fog, 228, 228, 7), a, 'same version: cached');
-  assert.deepEqual(collectExploredPlaceLabels({ map }, fog, 228, 228, 8), []);
-});
-
-// ============================================================================
 // #102 Prompt API copy: model-only site lore, sampling mode on create(), named debrief fields
 // ============================================================================
 test('Prompt API: samplingMode goes to create() with a retry, model lore only for sent sites, debrief by named fields (#102)', async () => {

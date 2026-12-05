@@ -4033,10 +4033,9 @@ test('Phase 5 signage poster art (#98): all 8 PNGs are 256x256 on disk and wired
 });
 
 // ============================================================================
-// Phase 5 (#99): Explored Minimap Place Labels & Bespoke SceneKit Inspector Lore
+// Phase 5 (#99): Bespoke SceneKit Inspector Lore and place names
 // ============================================================================
-test('Phase 5 (#99): minimap draws canonical seeded place names strictly on explored tiles and inspector shows site.name + bespoke kit lore', async () => {
-  const { collectExploredPlaceLabels, fitMinimapLabelText } = await import('../src/ui/minimap.js');
+test('Phase 5 (#99): inspector shows site.name + bespoke kit lore', async () => {
   const { SCENE_KIT_LORE, getSceneKitLore } = await import('../src/game/mapObjects.js');
   const { TIER3_PLACE_KITS } = await import('../src/game/map/sceneKits/tier3Places.js');
 
@@ -4045,64 +4044,7 @@ test('Phase 5 (#99): minimap draws canonical seeded place names strictly on expl
   const sites = sim.map.sceneSites || [];
   assert.ok(places.length > 0 && sites.length > 0, 'Expected worldGraph places and sceneSites on generated map');
 
-  // 1. Unexplored fog emits zero minimap labels
-  const fogGrid = new Uint8Array(sim.map.size * sim.map.size);
-  const drawnTexts = [];
-  const textMockCtx = {
-    save() {},
-    restore() {},
-    fillText(text, x, y) {
-      drawnTexts.push({ text, x, y });
-    },
-    strokeText() {},
-    font: '',
-    textAlign: '',
-    textBaseline: '',
-    lineJoin: '',
-    lineWidth: 1,
-    strokeStyle: '',
-    fillStyle: '',
-  };
-  const miniSelf = {
-    _isTileExplored: MinimapController.prototype._isTileExplored,
-    _collectExploredPlaceLabels: MinimapController.prototype._collectExploredPlaceLabels,
-  };
-
-  assert.equal(collectExploredPlaceLabels(sim, fogGrid, 228, 228).length, 0);
-  MinimapController.prototype._drawPlaceLabels.call(miniSelf, textMockCtx, sim, fogGrid, 228, 228);
-  assert.equal(drawnTexts.length, 0, 'Unexplored tiles must draw zero place labels on minimap');
-
-  // 2. Reveal exactly one district/base place and verify only explored place names appear
-  const districtPlace = places.find((p) => p.kind === 'district');
-  const hiddenPlace =
-    places.find((p) => p.kind === 'district' && p !== districtPlace) || places.find((p) => p.kind === 'portal');
-  assert.ok(districtPlace && hiddenPlace);
-  fogGrid[districtPlace.tz * sim.map.size + districtPlace.tx] = FOG_EXPLORED;
-
-  const partialLabels = collectExploredPlaceLabels(sim, fogGrid, 228, 228);
-  assert.ok(
-    partialLabels.some((l) => l.name === districtPlace.name),
-    `Expected explored place "${districtPlace.name}" in minimap labels`
-  );
-  assert.equal(
-    partialLabels.some((l) => l.name === hiddenPlace.name),
-    false,
-    `Unexplored place "${hiddenPlace.name}" must NOT appear on minimap`
-  );
-
-  drawnTexts.length = 0;
-  MinimapController.prototype._drawPlaceLabels.call(miniSelf, textMockCtx, sim, fogGrid, 228, 228);
-  assert.ok(
-    drawnTexts.some((d) => d.text === fitMinimapLabelText(districtPlace.name)),
-    'drawPlaceLabels must render canonical explored place name (cut to the label width)'
-  );
-  assert.equal(
-    drawnTexts.some((d) => d.text === fitMinimapLabelText(hiddenPlace.name)),
-    false,
-    'drawPlaceLabels must not leak unexplored place names'
-  );
-
-  // 3. Every scenic and hazard SceneKit has bespoke authored lore (never generic). Rule kits have no
+  // 1. Every scenic and hazard SceneKit has bespoke authored lore (never generic). Rule kits have no
   // card of their own: the inspector shows the object that stands there.
   const { DEFAULT_SCENE_KITS } = await import('../src/game/map/sceneKits/index.js');
   const scenicKits = DEFAULT_SCENE_KITS.filter((k) => !k.id.startsWith('rule_'));
@@ -4118,7 +4060,7 @@ test('Phase 5 (#99): minimap draws canonical seeded place names strictly on expl
     seenLore.add(entry.lore);
   }
 
-  // 4. Inspector returns canonical site.name + bespoke kit lore + optional cosmetic localAi lore override
+  // 2. Inspector returns canonical site.name + bespoke kit lore + optional cosmetic localAi lore override
   sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
   const scenicSite = sites.find((s) => !s.rule && !s.hazardKind && SCENE_KIT_LORE[s.kitId]);
   assert.ok(scenicSite, 'Expected at least one non-rule scenic SceneSite');
@@ -4621,6 +4563,86 @@ test('Issue #123 Phase 1: MinimapController ignoreFog bypasses shroud and Observ
     assert.equal(obsHud.activeTab, 'graphs');
     obsHud.exit();
     assert.equal(root.hidden, true);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('Minimap draws no place-name text: the #99 labels were removed by owner decision', async () => {
+  const minimapModule = await import('../src/ui/minimap.js');
+  for (const name of ['collectExploredPlaceLabels', 'fitMinimapLabelText']) {
+    assert.equal(minimapModule[name], undefined, `minimap exports no ${name}`);
+  }
+  assert.equal(typeof MinimapController.prototype._drawPlaceLabels, 'undefined');
+
+  // A context that records every text draw; every other call is a no-op.
+  const texts = [];
+  const makeCtx = () =>
+    new Proxy(
+      {},
+      {
+        get(target, prop) {
+          if (prop in target) return target[prop];
+          if (prop === 'fillText' || prop === 'strokeText') return (t) => texts.push(String(t));
+          if (prop === 'createImageData')
+            return (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+          if (prop === 'getImageData')
+            return (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+          if (prop === 'createRadialGradient' || prop === 'createLinearGradient') return () => ({ addColorStop() {} });
+          if (prop === 'measureText') return (t) => ({ width: String(t).length * 4 });
+          return () => {};
+        },
+        set(target, prop, value) {
+          target[prop] = value;
+          return true;
+        },
+      }
+    );
+  const makeCanvas = () => {
+    const ctx = makeCtx();
+    return { width: 456, height: 456, getContext: () => ctx, addEventListener() {} };
+  };
+  const prevDoc = globalThis.document;
+  globalThis.document = { createElement: () => makeCanvas(), getElementById: () => null, body: null };
+  try {
+    const mini = new MinimapController(makeCanvas());
+    const names = ['Meridian Staging', 'Ochre Lock', 'Amber Rift', 'Bypass 17', 'Drift Gate'];
+    const sim = {
+      localTeam: 0,
+      tick: 20,
+      time: 1,
+      teams: [{ id: 0, faction: 'ironbloom', colorIndex: 0, allianceTeam: 1, queues: {} }],
+      buildings: [],
+      units: [],
+      map: {
+        id: 'labels_removed',
+        size: 144,
+        spawns: [{ tx: 20, tz: 20 }],
+        worldGraph: {
+          places: [
+            { id: 0, kind: 'base', name: names[0], tx: 20, tz: 20 },
+            { id: 1, kind: 'scene', name: names[1], tx: 70, tz: 30 },
+            { id: 2, kind: 'district', name: names[2], tx: 40, tz: 100 },
+            { id: 3, kind: 'junction', name: names[3], tx: 100, tz: 100 },
+            { id: 4, kind: 'portal', name: names[4], tx: 130, tz: 70 },
+          ],
+          links: [],
+        },
+        urbanDistricts: [{ id: 'd0', label: names[2], cx: 40, cz: 100, radius: 10 }],
+        sceneSites: [{ id: 's0', kitId: 'tier3_place', name: names[1], tx: 70, tz: 30, tier: 'hero' }],
+      },
+    };
+    // The whole map explored (observer view) and the local team's fog: no place name is drawn.
+    mini.render(sim, null, 1, { ignoreFog: true, povTeam: -1 });
+    sim.fog = { version: 1, grid: new Uint8Array(144 * 144).fill(1) };
+    mini.render(sim, null, 1, { ignoreFog: false });
+    for (const name of names) {
+      assert.equal(
+        texts.some((t) => t.includes(name)),
+        false,
+        `the minimap must not draw "${name}"`
+      );
+    }
   } finally {
     globalThis.document = prevDoc;
   }
