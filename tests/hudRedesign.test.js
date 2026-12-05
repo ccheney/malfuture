@@ -3,7 +3,13 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { HUDController, getOrderPathPoints, getProducerTab, getProducerTabForSelection } from '../src/ui/hud.js';
+import {
+  HUDController,
+  getCurrentOrderTarget,
+  getOrderPathPoints,
+  getProducerTab,
+  getProducerTabForSelection,
+} from '../src/ui/hud.js';
 import { Camera, CAMERA_DEFAULTS } from '../src/engine/camera.js';
 import {
   CINEMATIC_RETURN_GLIDE_DURATION_SEC,
@@ -868,11 +874,45 @@ test('queued orders: each dashed leg starts where the previous one ends', () => 
     [75, 290],
     [60, 340],
   ]);
-  // Fighting with points still queued: the old goal is spent, the unit goes on to the next queued point.
-  assert.deepEqual(xz(getOrderPathPoints({ ...moving, state: 'ATTACKING' })), [
+  // An attack with a point queued behind it: the line runs to the target where it is now, not to the move goal
+  // left over from an earlier order. A target that is gone drops that leg.
+  const tank = { id: 40, x: 64, z: 310 };
+  const sim = { units: [tank], buildings: [{ id: 50, type: 'refinery', x: 20, z: 360 }], scrapFields: [] };
+  const attacking = { ...moving, state: 'ATTACKING', attackTargetId: 40 };
+  assert.deepEqual(xz(getOrderPathPoints(attacking, sim)), [
+    [52, 330],
+    [64, 310],
+    [75, 290],
+  ]);
+  assert.deepEqual(xz(getOrderPathPoints({ ...attacking, attackTargetId: 41 }, sim)), [
     [52, 330],
     [75, 290],
   ]);
+  // The sim's own lookup is used when it has one.
+  const lookup = { findEntityById: (id) => (id === 'neutral:7' ? { x: 1, z: 2 } : null) };
+  assert.deepEqual(getCurrentOrderTarget({ state: 'ATTACKING', attackTargetId: 'neutral:7' }, lookup), { x: 1, z: 2 });
+  // A harvester sent to a crystal, with a move queued behind it: crystal first. Its move goal is stale.
+  const harvester = {
+    x: 30,
+    z: 340,
+    state: 'MOVE_TO_CRYSTAL',
+    targetCrystal: { tx: 10, tz: 20 },
+    moveGoal: { x: 999, z: 999 },
+    waypoints: [{ x: 75, z: 290 }],
+  };
+  const tile = (tx, tz) => ({ x: tx * 4 + 2, z: tz * 4 + 2 });
+  assert.deepEqual(xz(getOrderPathPoints(harvester, { ...sim, map: { tileToWorld: tile } })), [
+    [30, 340],
+    [42, 82],
+    [75, 290],
+  ]);
+  assert.deepEqual(getCurrentOrderTarget({ state: 'RETURN_REFINERY', targetRefineryId: 50 }, sim), { x: 20, z: 360 });
+  assert.equal(getCurrentOrderTarget({ state: 'RETURN_REFINERY', targetRefineryId: null }, sim), null);
+  assert.deepEqual(
+    getCurrentOrderTarget({ state: 'MOVE_TO_SCRAP', targetScrapId: 3 }, { scrapFields: [{ id: 3, x: 5, z: 6 }] }),
+    { x: 5, z: 6 }
+  );
+  assert.equal(getCurrentOrderTarget({ state: 'IDLE', moveGoal: { x: 1, z: 1 } }, sim), null);
   assert.deepEqual(getOrderPathPoints({ ...moving, state: 'IDLE', waypoints: [] }), []);
   // A patrol starts at the point the unit is heading to and goes round the loop back to it.
   const patrol = {
@@ -898,7 +938,7 @@ test('queued orders: the ground pass draws no second path from the unit', () => 
   assert.ok(!/u\.waypoints|u\.patrolPoints/.test(overlay), 'unit paths are drawn once, by the HUD overlay');
   const hud = read('src', 'ui', 'hud.ts');
   const draw = hud.slice(hud.indexOf('  _drawWaypointAndPatrolPaths('));
-  assert.match(draw.slice(0, 1200), /getOrderPathPoints\(u\)/);
+  assert.match(draw.slice(0, 1200), /getOrderPathPoints\(u, sim/);
 });
 
 test('selecting a producer opens the build tab of what it makes', () => {

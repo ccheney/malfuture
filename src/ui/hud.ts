@@ -156,21 +156,69 @@ interface OrderPathPointLike {
   wz?: number | null;
 }
 
-/** Unit states in which `moveGoal` is where the unit is heading now. In any other state it can be left over from an earlier order. */
-const LIVE_MOVE_GOAL_STATES = new Set(['MOVING', 'ATTACK_MOVE']);
-
 function toOrderPathPoint(p: OrderPathPointLike | null | undefined): OrderPathPoint | null {
   const x = p?.x ?? p?.wx;
   const z = p?.z ?? p?.wz;
   return typeof x === 'number' && typeof z === 'number' ? { x, z } : null;
 }
 
+function findById(list: unknown, id: unknown): OrderPathPointLike | null {
+  if (id == null || !Array.isArray(list)) return null;
+  return (list.find((e) => e && e.id === id) as OrderPathPointLike | undefined) ?? null;
+}
+
+/**
+ * Where a unit is heading now, in each state that lets the player queue more orders behind it (see
+ * `BUSY_QUEUE_STATES` in `src/game/sim/commands.ts`): the move goal, the attack target, the crystal, the scrap field,
+ * or the drop-off building. `moveGoal` is read only in states whose every order sets it; elsewhere it can be left
+ * over from an earlier order. Returns null when the target is unknown or gone.
+ */
+export function getCurrentOrderTarget(u: Record<string, any>, sim?: Record<string, any> | null): OrderPathPoint | null {
+  switch (String(u.state || '')) {
+    case 'MOVING':
+    case 'ATTACK_MOVE':
+    case 'ENGINEER_ACTION':
+      return toOrderPathPoint(u.moveGoal);
+    case 'ATTACKING': {
+      const id = u.attackTargetId;
+      if (id == null) return null;
+      const target =
+        typeof sim?.findEntityById === 'function'
+          ? sim.findEntityById(id)
+          : (findById(sim?.units, id) ?? findById(sim?.buildings, id));
+      return toOrderPathPoint(target);
+    }
+    case 'ATTACK_PROP':
+      return toOrderPathPoint(findById(sim?.props, u.attackPropId));
+    case 'MOVE_TO_CRYSTAL':
+    case 'HARVESTING': {
+      const c = u.targetCrystal;
+      if (!c || typeof c.tx !== 'number' || typeof c.tz !== 'number') return null;
+      return toOrderPathPoint(
+        sim?.map?.tileToWorld?.(c.tx, c.tz) ?? { x: (c.tx + 0.5) * TILE_SIZE, z: (c.tz + 0.5) * TILE_SIZE }
+      );
+    }
+    case 'RETURN_REFINERY':
+    case 'UNLOADING':
+      return toOrderPathPoint(findById(sim?.buildings, u.targetRefineryId));
+    case 'MOVE_TO_SCRAP':
+    case 'GATHER_SCRAP':
+      return toOrderPathPoint(findById(sim?.scrapFields, u.targetScrapId));
+    case 'RETURN_SMELTER':
+    case 'UNLOAD_SCRAP':
+      return toOrderPathPoint(findById(sim?.buildings, u.targetSmelterId));
+    default:
+      return null;
+  }
+}
+
 /**
  * World points of a selected unit's order path, in travel order, so each dashed leg starts where the previous one
- * ends: the unit, the point it is heading to now, then each queued point. A patrol runs from the unit to the patrol
- * point it is heading to, then round the loop back to that point. Returns no points when nothing is queued.
+ * ends: the unit, where it is heading now (`getCurrentOrderTarget`), then each queued point. A patrol runs from the
+ * unit to the patrol point it is heading to, then round the loop back to that point. Returns no points when nothing
+ * is queued.
  */
-export function getOrderPathPoints(u: Record<string, any>): OrderPathPoint[] {
+export function getOrderPathPoints(u: Record<string, any>, sim?: Record<string, any> | null): OrderPathPoint[] {
   const here = { x: u.wx ?? u.x ?? 0, z: u.wz ?? u.z ?? 0 };
   const pts: OrderPathPoint[] = [];
   const patrolPts =
@@ -198,7 +246,7 @@ export function getOrderPathPoints(u: Record<string, any>): OrderPathPoint[] {
   if (!hasQueue && !isPatrol) return pts;
 
   pts.push(here);
-  const goal = LIVE_MOVE_GOAL_STATES.has(state) ? toOrderPathPoint(u.moveGoal) : null;
+  const goal = getCurrentOrderTarget(u, sim);
   if (goal) pts.push(goal);
   const origin = isPatrol ? toOrderPathPoint(u.patrolOrigin) : null;
   if (origin) pts.push(origin);
@@ -4709,7 +4757,7 @@ export class HUDController {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam || !selectedSet.has(u.id)) continue;
 
       const uy = (u.wy ?? u.y ?? 0) + 0.35;
-      const pts = getOrderPathPoints(u);
+      const pts = getOrderPathPoints(u, sim as unknown as Record<string, any>);
       if (pts.length < 2) continue;
       const projected = [];
       for (const p of pts) {
