@@ -2975,3 +2975,27 @@ test('Issue #123: the mobile spectate bypass covers spectating only; every way i
   const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
   assert.match(html, /id="mobile-gate-notice"[^>]*hidden/);
 });
+
+test('og:video tags point at a small silent mp4 share clip', () => {
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  const meta = (prop) => {
+    const m = html.match(new RegExp(`<meta property="${prop.replace(/[:.]/g, '\\$&')}" content="([^"]*)">`));
+    return m ? m[1] : null;
+  };
+  const videoUrl = 'https://malfuture.com/assets/og-video.mp4';
+  assert.equal(meta('og:type'), 'video.other');
+  assert.equal(meta('og:video'), videoUrl);
+  assert.equal(meta('og:video:secure_url'), videoUrl);
+  assert.equal(meta('og:video:type'), 'video/mp4');
+  assert.equal(meta('og:video:width'), '1280');
+  assert.equal(meta('og:video:height'), '720');
+  // The preview frame and X's large image card stay.
+  assert.equal(meta('og:image'), 'https://malfuture.com/assets/og-image.png');
+  assert.match(html, /<meta name="twitter:card" content="summary_large_image">/);
+
+  const file = path.resolve('assets/og-video.mp4');
+  assert.ok(fs.existsSync(file), 'assets/og-video.mp4 is missing');
+  const bytes = fs.readFileSync(file);
+  assert.equal(bytes.subarray(4, 8).toString('latin1'), 'ftyp');
+  assert.ok(bytes.length < 5 * 1024 * 1024, `og-video.mp4 is ${bytes.length} bytes, over 5 MB`);
+});
