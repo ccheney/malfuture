@@ -1146,6 +1146,7 @@ export interface SimAIController {
 }
 
 export interface SimulationSlot {
+  name?: string;
   isHuman?: boolean;
   isAI?: boolean;
   type?: 'human' | 'ai' | string;
@@ -1434,6 +1435,7 @@ export class Simulation {
 
     const resolvedSlots: Array<{
       slotIndex: number;
+      name?: string;
       isHuman: boolean;
       faction: string;
       difficulty: string;
@@ -1456,6 +1458,7 @@ export class Simulation {
                   : i === 0;
         resolvedSlots.push({
           slotIndex: i,
+          name: s.name,
           isHuman: slotIsHuman,
           faction: resolveFaction(s.faction, i),
           difficulty: s.difficulty || s.aiDifficulty || difficulty,
@@ -1484,6 +1487,7 @@ export class Simulation {
 
     this.teams = resolvedSlots.map((slot, idx) =>
       createTeamState(idx, slot.faction, {
+        name: slot.name,
         allianceTeam: slot.allianceTeam,
         colorIndex: slot.colorIndex,
         difficulty: slot.difficulty,
@@ -1496,7 +1500,11 @@ export class Simulation {
       this.teams[i].isAI = !this.teams[i].isHuman;
     }
 
-    this.localTeam = clamp(Math.floor(Number(localTeam) || 0), 0, Math.max(0, this.teams.length - 1));
+    const rawLocalTeam = Math.floor(Number(localTeam));
+    this.localTeam =
+      Number.isFinite(rawLocalTeam) && rawLocalTeam < 0
+        ? -1
+        : clamp(Number.isFinite(rawLocalTeam) ? rawLocalTeam : 0, 0, Math.max(0, this.teams.length - 1));
     this.playerTeam = this.localTeam;
     this._netEvents = [];
     this._netEventSeq = 0;
@@ -1692,13 +1700,13 @@ export class Simulation {
     this.recalculateEconomy();
     this._rebuildInfluenceField();
     this.teamFogs = this.teams.map((_, ti) =>
-      ti === (this.localTeam ?? 0)
+      this.localTeam >= 0 && ti === this.localTeam
         ? this.fog
-        : (new FogOfWar(this.map.size, { trackTexture: false }) as unknown as SimFog)
+        : (new FogOfWar(this.map.size, { trackTexture: this.localTeam < 0 && ti === 0 }) as unknown as SimFog)
     );
     this._revealOpeningVista();
     this._updateWallConnections();
-    this._prevLocalLowPower = Boolean(this.teams[this.localTeam ?? 0]?.lowPower);
+    this._prevLocalLowPower = this.localTeam >= 0 ? Boolean(this.teams[this.localTeam]?.lowPower) : false;
     this._simInitialized = true;
 
     this.aiControllers = [];
@@ -2238,6 +2246,11 @@ export class Simulation {
     if (!anyAlive || !firstAlive) {
       this.gameOver = true;
       this.winner = -1;
+    } else if (lt < 0) {
+      if (uniqueAlliances === 1) {
+        this.gameOver = true;
+        this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
+      }
     } else if (uniqueAlliances === 1) {
       this.gameOver = true;
       if (this.isAllyTeam(lt, firstAlive.id)) {

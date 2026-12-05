@@ -140,57 +140,59 @@ export const environmentAndFogMethods = {
 
   _revealOpeningVista(this: Simulation): void {
     const lt = this.localTeam ?? 0;
-    this.fog.update(this, lt);
-    const spawnLocal = this.map.spawns?.[lt] || this.map.spawns?.[0];
-    if (spawnLocal) {
-      // Reveal 20-tile radius around local team's spawn
-      this.fog.revealCircle(spawnLocal.tx + 0.5, spawnLocal.tz + 0.5, 20);
+    if (lt >= 0) {
+      this.fog.update(this, lt);
+      const spawnLocal = this.map.spawns?.[lt] || this.map.spawns?.[0];
+      if (spawnLocal) {
+        // Reveal 20-tile radius around local team's spawn
+        this.fog.revealCircle(spawnLocal.tx + 0.5, spawnLocal.tz + 0.5, 20);
 
-      // Reveal nearest bio-mineral Vitrix field
-      let bestCrystal: { tx: number; tz: number } | null = null;
-      let bestDist = Infinity;
-      for (let i = 0; i < this.map.initialCrystals.length; i++) {
-        const c = this.map.initialCrystals[i];
-        const d = Math.hypot(c.tx - spawnLocal.tx, c.tz - spawnLocal.tz);
-        if (d < bestDist) {
-          bestDist = d;
-          bestCrystal = c;
+        // Reveal nearest bio-mineral Vitrix field
+        let bestCrystal: { tx: number; tz: number } | null = null;
+        let bestDist = Infinity;
+        for (let i = 0; i < this.map.initialCrystals.length; i++) {
+          const c = this.map.initialCrystals[i];
+          const d = Math.hypot(c.tx - spawnLocal.tx, c.tz - spawnLocal.tz);
+          if (d < bestDist) {
+            bestDist = d;
+            bestCrystal = c;
+          }
         }
-      }
-      if (bestCrystal) {
-        this.fog.revealCircle(bestCrystal.tx + 0.5, bestCrystal.tz + 0.5, 10);
-      }
-
-      // Reveal nearest Salvage Relay
-      let bestSalvage: { tx: number; tz: number } | null = null;
-      let bestSalvageDist = Infinity;
-      for (let i = 0; i < this.salvageNodes.length; i++) {
-        const s = this.salvageNodes[i];
-        const d = Math.hypot(s.tx - spawnLocal.tx, s.tz - spawnLocal.tz);
-        if (d < bestSalvageDist) {
-          bestSalvageDist = d;
-          bestSalvage = s;
+        if (bestCrystal) {
+          this.fog.revealCircle(bestCrystal.tx + 0.5, bestCrystal.tz + 0.5, 10);
         }
-      }
-      if (bestSalvage) {
-        this.fog.revealCircle(bestSalvage.tx + 0.5, bestSalvage.tz + 0.5, 9);
-      }
 
-      const localSat = this.orbitalSats?.[lt] || this.orbitalSat;
-      if (localSat?.active) {
-        const nodes = getStarlinkPositions(localSat);
-        for (let k = 0; k < nodes.length; k++) {
-          this.fog.revealCircle(
-            nodes[k].x / TILE_SIZE,
-            nodes[k].z / TILE_SIZE,
-            Math.round((localSat.radiusTiles || 22) * 0.85)
-          );
+        // Reveal nearest Salvage Relay
+        let bestSalvage: { tx: number; tz: number } | null = null;
+        let bestSalvageDist = Infinity;
+        for (let i = 0; i < this.salvageNodes.length; i++) {
+          const s = this.salvageNodes[i];
+          const d = Math.hypot(s.tx - spawnLocal.tx, s.tz - spawnLocal.tz);
+          if (d < bestSalvageDist) {
+            bestSalvageDist = d;
+            bestSalvage = s;
+          }
         }
-      }
+        if (bestSalvage) {
+          this.fog.revealCircle(bestSalvage.tx + 0.5, bestSalvage.tz + 0.5, 9);
+        }
 
-      this.fog.syncTexData();
-      this.fog.version++;
-      syncFogMemory(this, lt, this.fog);
+        const localSat = this.orbitalSats?.[lt] || this.orbitalSat;
+        if (localSat?.active) {
+          const nodes = getStarlinkPositions(localSat);
+          for (let k = 0; k < nodes.length; k++) {
+            this.fog.revealCircle(
+              nodes[k].x / TILE_SIZE,
+              nodes[k].z / TILE_SIZE,
+              Math.round((localSat.radiusTiles || 22) * 0.85)
+            );
+          }
+        }
+
+        this.fog.syncTexData();
+        this.fog.version++;
+        syncFogMemory(this, lt, this.fog);
+      }
     }
 
     // Initialize fair per-team Fog of War for AI & non-local teams around their own spawn
@@ -206,13 +208,13 @@ export const environmentAndFogMethods = {
   },
 
   getTeamFog(this: Simulation, teamId = 0): SimFog {
-    if (teamId === (this.localTeam ?? 0)) return this.fog;
+    if (this.localTeam >= 0 && teamId === (this.localTeam ?? 0)) return this.fog;
     return this.teamFogs?.[teamId] || this.fog;
   },
 
   updateTeamFog(this: Simulation, teamId = 0): SimFog {
     const lt = this.localTeam ?? 0;
-    if (teamId === lt) {
+    if (lt >= 0 && teamId === lt) {
       this._updateFog();
       return this.fog;
     }
@@ -285,6 +287,12 @@ export const environmentAndFogMethods = {
 
   _updateFog(this: Simulation): void {
     const lt = this.localTeam ?? 0;
+    if (lt < 0) {
+      for (let t = 0; t < this.teams.length; t++) {
+        this.updateTeamFog(t);
+      }
+      return;
+    }
     if (this._simInitialized) {
       syncFogMemory(this, lt, this.fog);
     }

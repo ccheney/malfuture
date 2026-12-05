@@ -300,11 +300,13 @@ export function renderMinimapLensOverlay(
   lens: string,
   W: number,
   H: number,
-  timeSec = 0
+  timeSec = 0,
+  ignoreFog = false
 ): void {
   if (!ctx || !sim || !lens || lens === 'standard') return;
   const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
-  const fog = _getFogArray(sim, playerTeam);
+  const effectiveIgnore = ignoreFog || playerTeam < 0;
+  const fog = effectiveIgnore ? null : _getFogArray(sim, playerTeam);
   const scaleX = W / WORLD_SIZE;
   const scaleY = H / WORLD_SIZE;
 

@@ -375,6 +375,7 @@ export class InputController {
   _idleCombatCycleIdx: number;
   _keyboardLocked: boolean;
   _pointerLocked: boolean;
+  readOnly: boolean = false;
   _abortController: AbortController | null;
   onLockChange: (() => void) | null;
   virtualCursor: VirtualCursorState;
@@ -504,6 +505,10 @@ export class InputController {
       return;
     }
     this._centerOnHomeYard(sim);
+  }
+
+  setReadOnly(readOnly: boolean): void {
+    this.readOnly = Boolean(readOnly);
   }
 
   _dispatch(cmd: string, payload?: Record<string, unknown>): boolean {
@@ -2398,6 +2403,7 @@ export class InputController {
       this.audio?.playClick?.();
       return;
     }
+    if (this.readOnly || playerTeam < 0) return;
 
     const selectedUnits = this._getSelectedFriendlyUnits(sim);
     const selectedBuildings = this._getSelectedFriendlyBuildings(sim);

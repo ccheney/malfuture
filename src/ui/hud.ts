@@ -318,6 +318,7 @@ export class HUDController {
   cb: HudCallbacks;
 
   activeTab: string;
+  readOnlyMode: boolean = false;
   _builtTab: string | null;
   _cards: Map<string, ProductionCardEntry>;
 
@@ -1718,6 +1719,18 @@ export class HUDController {
     }
   }
 
+  setReadOnly(readOnly: boolean): void {
+    const next = Boolean(readOnly);
+    if (this.readOnlyMode === next) return;
+    this.readOnlyMode = next;
+    this._lastHudSelKey = '';
+    this._lastInspectorKey = '';
+    this._lastStatsKey = '';
+    if (this.inspectorActionsEl && next) {
+      this.inspectorActionsEl.hidden = true;
+    }
+  }
+
   update(
     sim: HudSimLike | null | undefined,
     uiState: Record<string, any> = {},
@@ -2827,9 +2840,10 @@ export class HUDController {
     }
 
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
-    const isOwn = primary.team === playerTeam;
-    const isEnemy = this._isEnemyTeam(sim, playerTeam, primary.team);
+    const isOwn = !this.readOnlyMode && primary.team === playerTeam;
+    const isEnemy = !this.readOnlyMode && this._isEnemyTeam(sim, playerTeam, primary.team);
     const ownerTeam = sim.teams?.[primary.team];
+    const ownerCallsign = (ownerTeam?.name || `P${primary.team + 1}`).trim();
     const ownerFaction =
       FACTIONS[(ownerTeam?.faction || 'ai') as FactionId]?.shortName || (ownerTeam?.faction || 'AI').toUpperCase();
     const ownerColorHex = this._getTeamColorHex(sim, primary.team);
@@ -2839,26 +2853,46 @@ export class HUDController {
         this.inspectorName.textContent = `${entities.length} × ${isBuilding ? 'STRUCTURES' : 'COMBAT SQUAD'}`;
       }
       if (this.inspectorSub) {
-        this.inspectorSub.textContent = isOwn
-          ? 'GROUP SELECTION'
-          : isEnemy
-            ? `HOSTILE · P${primary.team + 1} ${ownerFaction}`
-            : `ALLY · P${primary.team + 1} ${ownerFaction}`;
+        this.inspectorSub.textContent = this.readOnlyMode
+          ? `${ownerCallsign} · ${ownerFaction}`
+          : isOwn
+            ? 'GROUP SELECTION'
+            : isEnemy
+              ? `HOSTILE · P${primary.team + 1} ${ownerFaction}`
+              : `ALLY · P${primary.team + 1} ${ownerFaction}`;
       }
     } else {
       if (this.inspectorName) {
         this.inspectorName.textContent = (getDefName(def, ownerTeam?.faction) || primary.type).toUpperCase();
       }
       if (this.inspectorSub) {
-        this.inspectorSub.textContent = isOwn
-          ? this._formatEntityState(primary, isBuilding)
-          : isEnemy
-            ? `HOSTILE · P${primary.team + 1} ${ownerFaction}`
-            : `ALLY · P${primary.team + 1} ${ownerFaction}`;
+        this.inspectorSub.textContent = this.readOnlyMode
+          ? `${ownerCallsign} · ${this._formatEntityState(primary, isBuilding)}`
+          : isOwn
+            ? this._formatEntityState(primary, isBuilding)
+            : isEnemy
+              ? `HOSTILE · P${primary.team + 1} ${ownerFaction}`
+              : `ALLY · P${primary.team + 1} ${ownerFaction}`;
       }
     }
-    if (this.inspectorSub) this.inspectorSub.style.color = isOwn ? '' : isEnemy ? ownerColorHex : '#3ef7ff';
-    if (this.inspectorCard) this.inspectorCard.style.borderColor = isOwn ? '' : isEnemy ? ownerColorHex : '#3ef7ff';
+    if (this.inspectorSub) {
+      this.inspectorSub.style.color = this.readOnlyMode
+        ? ownerColorHex
+        : isOwn
+          ? ''
+          : isEnemy
+            ? ownerColorHex
+            : '#3ef7ff';
+    }
+    if (this.inspectorCard) {
+      this.inspectorCard.style.borderColor = this.readOnlyMode
+        ? ownerColorHex
+        : isOwn
+          ? ''
+          : isEnemy
+            ? ownerColorHex
+            : '#3ef7ff';
+    }
 
     let totalHp = 0;
     let totalMaxHp = 0;
@@ -2987,8 +3021,22 @@ export class HUDController {
     const hasEngineer = !isBuilding && selectedUnits.some((u) => u.type === 'engineer' || UNITS[u.type]?.isEngineer);
     if (this.inspectorHint) {
       this.inspectorHint.classList.remove('is-map-brief');
-      this.inspectorHint.textContent = 'SAPPER: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS';
-      this.inspectorHint.hidden = !hasEngineer;
+      if (this.readOnlyMode && isBuilding && !multi) {
+        const trainsCat =
+          def?.trains || (primary.type === 'yard' ? 'building' : primary.type === 'techlab' ? 'research' : '');
+        const qItem = trainsCat ? ownerTeam?.queues?.[trainsCat]?.[0] : null;
+        if (qItem) {
+          const pct = Math.min(100, Math.round(((qItem.progress || 0) / Math.max(0.1, qItem.buildTime || 1)) * 100));
+          this.inspectorHint.textContent = `ACTIVE QUEUE: ${String(qItem.type || '').toUpperCase()} (${pct}%)`;
+          this.inspectorHint.hidden = false;
+        } else {
+          this.inspectorHint.textContent = '';
+          this.inspectorHint.hidden = true;
+        }
+      } else {
+        this.inspectorHint.textContent = 'SAPPER: CAPTURE ENEMY OR REPAIR ALLY BUILDINGS';
+        this.inspectorHint.hidden = !hasEngineer || this.readOnlyMode;
+      }
     }
 
     // Multi-select squad chip summary (cached by summary key so DOM isn't rebuilt at 60 FPS)
@@ -3518,20 +3566,24 @@ export class HUDController {
     }
 
     if (this.inspectorActionsEl) {
-      const hasStaticAction = Boolean(
-        (this.cmdAttackMove && !this.cmdAttackMove.hidden) ||
-        (this.cmdPatrol && !this.cmdPatrol.hidden) ||
-        (this.cmdStop && !this.cmdStop.hidden) ||
-        (this.cmdPackYard && !this.cmdPackYard.hidden) ||
-        (this.cmdDeployMcv && !this.cmdDeployMcv.hidden) ||
-        (this.stanceGroup && !this.stanceGroup.hidden) ||
-        (this.cmdReturn && !this.cmdReturn.hidden) ||
-        (this.cmdRally && !this.cmdRally.hidden) ||
-        (this.cmdPowerToggle && !this.cmdPowerToggle.hidden) ||
-        (this.cmdCancelConstruction && !this.cmdCancelConstruction.hidden)
-      );
-      const hasDynamicAction = Boolean(this._expActionsEl && this._expActionsEl.childElementCount > 0);
-      this.inspectorActionsEl.hidden = !(hasStaticAction || hasDynamicAction);
+      if (this.readOnlyMode) {
+        this.inspectorActionsEl.hidden = true;
+      } else {
+        const hasStaticAction = Boolean(
+          (this.cmdAttackMove && !this.cmdAttackMove.hidden) ||
+          (this.cmdPatrol && !this.cmdPatrol.hidden) ||
+          (this.cmdStop && !this.cmdStop.hidden) ||
+          (this.cmdPackYard && !this.cmdPackYard.hidden) ||
+          (this.cmdDeployMcv && !this.cmdDeployMcv.hidden) ||
+          (this.stanceGroup && !this.stanceGroup.hidden) ||
+          (this.cmdReturn && !this.cmdReturn.hidden) ||
+          (this.cmdRally && !this.cmdRally.hidden) ||
+          (this.cmdPowerToggle && !this.cmdPowerToggle.hidden) ||
+          (this.cmdCancelConstruction && !this.cmdCancelConstruction.hidden)
+        );
+        const hasDynamicAction = Boolean(this._expActionsEl && this._expActionsEl.childElementCount > 0);
+        this.inspectorActionsEl.hidden = !(hasStaticAction || hasDynamicAction);
+      }
     }
   }
 

@@ -365,6 +365,7 @@ export interface ProductionQueueItem {
 
 export interface TeamState {
   id: number;
+  name: string;
   faction: FactionId | string;
   allianceTeam: number;
   colorIndex: number;

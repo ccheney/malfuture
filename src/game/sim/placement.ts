@@ -55,6 +55,7 @@ export const placementMethods = {
   },
 
   getInfluenceSources(this: Simulation, team: number): InfluenceSource[] {
+    if (team < 0 || !Number.isFinite(team)) return [];
     if (!this._infSourcesCache) this._infSourcesCache = new Array(8);
     const infVer = this._influenceVersion || 0;
     let salvageHash = 0;

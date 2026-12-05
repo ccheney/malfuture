@@ -101,6 +101,7 @@
           <code id="mobile-url-text" class="mobile-url-text">malfuture.com</code>
         </div>
         <button type="button" id="mobile-copy-btn" class="comic-btn dialog-btn primary mobile-copy-btn">COPY DESKTOP LINK</button>
+        <button type="button" id="mobile-spectate-btn" class="comic-btn dialog-btn secondary mobile-copy-btn" hidden>WATCH IN SPECTATOR MODE</button>
       </div>
     </div>
   </section>
@@ -581,6 +582,10 @@
         </div>
       </div>
     </aside>
+
+    <!-- AoE4-Style Broadcast Observer HUD Mount (#123) -->
+    <div id="observer-hud-root" class="observer-hud-root" hidden></div>
+    <div id="replay-briefing-overlay" class="replay-briefing-overlay" hidden></div>
   </div>
 
   <!-- Skirmish & Custom Match Lobby Modal -->
@@ -618,7 +623,7 @@
           <div id="mp-offline-card" class="mp-row">
             <div class="mp-field-inline">
               <label for="mp-callsign" class="mp-inline-label">Callsign</label>
-              <input type="text" id="mp-callsign" class="lobby-seed-input mp-callsign-input" value="Commander" maxlength="18" spellcheck="false" autocomplete="off" placeholder="Commander">
+              <input type="text" id="mp-callsign" class="lobby-seed-input mp-callsign-input" value="Commander" maxlength="28" spellcheck="false" autocomplete="off" placeholder="Commander">
             </div>
             <div class="mp-qm-group">
               <select id="mp-qm-size" class="lobby-select mp-qm-size" aria-label="Quick Match Player Count" title="Preferred match size for Quick Match">
@@ -663,7 +668,7 @@
             <div class="mp-live-right">
               <div class="mp-field-inline">
                 <label for="mp-callsign-live" class="mp-inline-label">Callsign</label>
-                <input type="text" id="mp-callsign-live" class="lobby-seed-input mp-callsign-live-input" value="Commander" maxlength="18" spellcheck="false" autocomplete="off" placeholder="Commander">
+                <input type="text" id="mp-callsign-live" class="lobby-seed-input mp-callsign-live-input" value="Commander" maxlength="28" spellcheck="false" autocomplete="off" placeholder="Commander">
               </div>
               <button type="button" id="btn-mp-sdp-toggle-live" class="comic-btn mp-mini-btn" aria-expanded="false" title="Direct Offline SDP Handshake">Direct SDP ▾</button>
               <button type="button" id="btn-mp-leave" class="comic-btn mp-mini-btn danger-btn">Leave Room</button>
@@ -1208,9 +1213,11 @@
             <div class="setting-switch-row" style="margin-top:4px;">
               <span class="switch-label">PLAYBACK SPEED</span>
               <div id="saves-replay-speed-group" class="quality-group" role="group" aria-label="Replay Playback Speed">
+                <button type="button" class="comic-btn quality-btn" data-replay-speed="0.5" aria-pressed="false">0.5×</button>
                 <button type="button" class="comic-btn quality-btn active" data-replay-speed="1" aria-pressed="true">1×</button>
                 <button type="button" class="comic-btn quality-btn" data-replay-speed="2" aria-pressed="false">2×</button>
                 <button type="button" class="comic-btn quality-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+                <button type="button" class="comic-btn quality-btn" data-replay-speed="8" aria-pressed="false">8×</button>
               </div>
             </div>
             <div id="saves-replay-status" class="setting-val" style="font-size:10.5px;color:#b8cbe0;">No active replay loaded.</div>

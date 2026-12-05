@@ -37,6 +37,7 @@ import { TIER1_VIGNETTE_KITS } from '../src/game/map/sceneKits/tier1Vignettes.js
 import { TIER2_SCATTER_KITS } from '../src/game/map/sceneKits/tier2Scatter.js';
 import { ExpansionRenderer } from '../src/engine/expansionRenderer.js';
 import { MinimapController } from '../src/ui/minimap.js';
+import { ObserverHud, computeObserverSnapshot } from '../src/ui/observerHud.js';
 import { ExpansionHud, collectOwnedAnchors } from '../src/ui/expansionHud.js';
 import { Simulation } from '../src/game/simulation.js';
 import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
@@ -3009,4 +3010,223 @@ test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and
   const css = fs.readFileSync(cssPath, 'utf8');
   assert.match(css, /\.owned-anchors-strip/, 'expansion.css must style .owned-anchors-strip');
   assert.match(css, /\.owned-anchor-chip/, 'expansion.css must style .owned-anchor-chip');
+});
+
+test('Issue #123 Phase 1: MinimapController ignoreFog bypasses shroud and ObserverHud renders 2P-6P telemetry cleanly', () => {
+  const ops = [];
+  const makeMockCtx = () => ({
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    globalAlpha: 1,
+    imageSmoothingEnabled: true,
+    setTransform() {},
+    clearRect() {},
+    createImageData(w, h) {
+      return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+    },
+    putImageData() {},
+    drawImage() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    closePath() {},
+    fillRect(x, y, w, h) {
+      ops.push({ kind: 'fillRect', fill: this.fillStyle, x, y, w, h });
+    },
+    strokeRect() {},
+    fill() {
+      ops.push({ kind: 'fill', fill: this.fillStyle });
+    },
+    stroke() {},
+    save() {},
+    restore() {},
+    setLineDash() {},
+    createRadialGradient() {
+      return { addColorStop() {} };
+    },
+  });
+
+  const makeMockCanvas = () => {
+    const c = makeMockCtx();
+    return {
+      width: 456,
+      height: 456,
+      getContext() {
+        return c;
+      },
+      addEventListener() {},
+    };
+  };
+
+  const prevDoc = globalThis.document;
+  const makeDomEl = (tag) => {
+    const attrs = new Map();
+    const classes = new Set();
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (c, force) =>
+          force === undefined
+            ? classes.has(c)
+              ? classes.delete(c)
+              : classes.add(c)
+            : force
+              ? classes.add(c)
+              : classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+      style: { setProperty() {} },
+      dataset: {},
+      children: [],
+      hidden: false,
+      innerHTML: '',
+      textContent: '',
+      value: '',
+      append(...nodes) {
+        for (const n of nodes) if (n) this.children.push(n);
+      },
+      appendChild(n) {
+        this.children.push(n);
+        return n;
+      },
+      replaceChildren() {
+        this.children.length = 0;
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      addEventListener() {},
+      querySelectorAll() {
+        return [];
+      },
+      getContext: () => makeMockCtx(),
+    };
+    return el;
+  };
+  globalThis.document = {
+    body: { classList: makeDomEl('body').classList },
+    createElement: (tag) => (tag === 'canvas' ? makeMockCanvas() : makeDomEl(tag)),
+    getElementById: () => null,
+  };
+
+  try {
+    const mini = new MinimapController(makeMockCanvas());
+    const shroud = new Uint8Array(144 * 144); // all 0 = completely unexplored for team 0
+    const mockSim = {
+      localTeam: 0,
+      tick: 20,
+      time: 1.0,
+      fog: { version: 1, grid: shroud },
+      teams: [
+        {
+          id: 0,
+          name: 'Alpha',
+          faction: 'ironbloom',
+          allianceTeam: 1,
+          colorIndex: 0,
+          credits: 1200,
+          alloy: 150,
+          powerProduced: 80,
+          powerConsumed: 40,
+          queues: {},
+        },
+        {
+          id: 1,
+          name: 'Beta',
+          faction: 'glassbone',
+          allianceTeam: 2,
+          colorIndex: 1,
+          credits: 950,
+          alloy: 80,
+          powerProduced: 60,
+          powerConsumed: 30,
+          queues: {},
+        },
+        {
+          id: 2,
+          name: 'Gamma',
+          faction: 'chitin',
+          allianceTeam: 3,
+          colorIndex: 2,
+          credits: 800,
+          alloy: 40,
+          powerProduced: 50,
+          powerConsumed: 60,
+          lowPower: true,
+          queues: {},
+        },
+      ],
+      stats: [
+        { earned: 1200, alloyEarned: 150, kills: 3, unitsLost: 1 },
+        { earned: 950, alloyEarned: 80, kills: 1, unitsLost: 2 },
+        { earned: 800, alloyEarned: 40, kills: 0, unitsLost: 4 },
+      ],
+      buildings: [
+        { id: 1, type: 'yard', team: 0, tx: 10, tz: 10, w: 4, h: 4, hp: 2000, yardTier: 2 },
+        { id: 2, type: 'yard', team: 1, tx: 120, tz: 120, w: 4, h: 4, hp: 2000, yardTier: 1 },
+      ],
+      units: [
+        { id: 10, type: 'tank', team: 1, x: 480, z: 480, hp: 300 },
+        { id: 11, type: 'harvester', team: 2, x: 240, z: 240, hp: 400 },
+      ],
+      salvageNodes: [],
+      scrapFields: [],
+      alertPings: [],
+      getPopCap: () => 56,
+      getPopUsed: (t) => (t === 0 ? 12 : 8),
+    };
+
+    // Masked by fog: enemy tank (team 1) and enemy yard (team 1) in unexplored zone are skipped
+    ops.length = 0;
+    mini.render(mockSim, null, 1.0, { ignoreFog: false, povTeam: 0 });
+    const maskedDraws = ops.length;
+
+    // Observer mode ignoreFog: true reveals all buildings and units across the map
+    ops.length = 0;
+    mini.render(mockSim, null, 1.0, { ignoreFog: true, povTeam: -1 });
+    const observerDraws = ops.length;
+    assert.ok(observerDraws > maskedDraws, 'ignoreFog: true must draw unexplored enemy buildings & units');
+
+    // Pure snapshot helper covers all 3 teams cleanly
+    const snaps = computeObserverSnapshot(mockSim);
+    assert.equal(snaps.length, 3);
+    assert.equal(snaps[0].name, 'Alpha');
+    assert.equal(snaps[0].yardTier, 2);
+    assert.equal(snaps[2].lowPower, true);
+    assert.equal(snaps[2].harvesters, 1);
+
+    // ObserverHud DOM renders scoreboard cards & switches caster tabs cleanly
+    const root = makeDomEl('div');
+    const briefing = makeDomEl('div');
+    const obsHud = new ObserverHud(root, briefing);
+    obsHud.enter('replay', 'observer');
+    obsHud.update(mockSim, {
+      playing: true,
+      paused: false,
+      ended: false,
+      speed: 2,
+      currentTick: 20,
+      totalTicks: 200,
+      elapsedSec: 1,
+      totalSec: 10,
+    });
+    const scoreboard = root.children[0];
+    assert.equal(scoreboard.children.length, 3, 'Scoreboard bar must render all 3 player cards');
+    obsHud.setCasterTab('production');
+    obsHud.setCasterTab('army');
+    obsHud.setCasterTab('graphs');
+    assert.equal(obsHud.activeTab, 'graphs');
+    obsHud.exit();
+    assert.equal(root.hidden, true);
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });

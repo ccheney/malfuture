@@ -30,6 +30,7 @@ import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.
 
 interface SavedTeamState {
   id?: number;
+  name?: string;
   faction?: string;
   colorIndex?: number;
   allianceTeam?: number;
@@ -143,6 +144,14 @@ interface SavedUnitState {
   yardTier?: number;
   moveTarget?: { x: number; z: number } | null;
   waypoints?: Array<Record<string, unknown>>;
+  path?: Array<{ x: number; z: number }>;
+  harvestAccum?: number;
+  unloadTimer?: number;
+  vx?: number;
+  vz?: number;
+  stuckTimer?: number;
+  lastDistToWaypoint?: number;
+  cooldown?: number;
   patrolPoints?: Array<{ x: number; z: number }>;
   patrolIndex?: number;
 }
@@ -207,6 +216,8 @@ export function validateSavedMatchPayload(rawSaved: unknown, expectedMapgen: num
 interface SavedSnapshot {
   v?: number;
   mapgenVersion?: number;
+  rngState?: number;
+  ambientRngState?: number;
   time?: number;
   tick?: number;
   nextEntityId?: number;
@@ -257,6 +268,7 @@ export const serializationMethods = {
 
     const teams = this.teams.map((t, idx) => ({
       id: t.id,
+      name: t.name,
       faction: t.faction,
       colorIndex: t.colorIndex,
       allianceTeam: t.allianceTeam,
@@ -375,6 +387,14 @@ export const serializationMethods = {
         yardTier: u.yardTier || 1,
         moveTarget: u.moveGoal ? { x: u.moveGoal.x, z: u.moveGoal.z } : null,
         waypoints: serializeWaypoints(u.waypoints),
+        path: Array.isArray(u.path) && u.path.length > 0 ? u.path.map((pt) => ({ x: pt.x, z: pt.z })) : undefined,
+        harvestAccum: u.harvestAccum || 0,
+        unloadTimer: u.unloadTimer || 0,
+        vx: u.vx || 0,
+        vz: u.vz || 0,
+        stuckTimer: u.stuckTimer || 0,
+        lastDistToWaypoint: Number.isFinite(u.lastDistToWaypoint) ? u.lastDistToWaypoint : 0,
+        cooldown: u.cooldown || 0,
         patrolPoints:
           Array.isArray(u.patrolPoints) && u.patrolPoints.length > 0
             ? u.patrolPoints.map((p) => ({ x: p.x, z: p.z }))
@@ -415,6 +435,8 @@ export const serializationMethods = {
     return {
       v: SAVE_VERSION,
       mapgenVersion: this.map?.mapgenVersion ?? MAPGEN_VERSION,
+      rngState: this.rng?.state,
+      ambientRngState: this._ambientRng?.state,
       time: this.time,
       tick: this.tick,
       nextEntityId: this.nextEntityId,
@@ -469,6 +491,12 @@ export const serializationMethods = {
       return out;
     };
 
+    if (typeof snap.rngState === 'number' && Number.isFinite(snap.rngState) && this.rng) {
+      this.rng.state = snap.rngState >>> 0;
+    }
+    if (typeof snap.ambientRngState === 'number' && Number.isFinite(snap.ambientRngState) && this._ambientRng) {
+      this._ambientRng.state = snap.ambientRngState >>> 0;
+    }
     this.time = snap.time !== undefined && Number.isFinite(snap.time) ? snap.time : 0;
     this.tick = snap.tick !== undefined && Number.isFinite(snap.tick) ? snap.tick : 0;
     this.winner = snap.winner ?? null;
@@ -478,6 +506,7 @@ export const serializationMethods = {
     if (Array.isArray(snap.teams) && snap.teams.length > 0) {
       this.teams = snap.teams.map((st, idx) => {
         const ts = createTeamState(st.id ?? idx, st.faction || 'ironbloom', {
+          name: st.name,
           allianceTeam: st.allianceTeam,
           colorIndex: st.colorIndex,
           difficulty: st.aiDifficulty || st.difficulty || 'normal',
@@ -771,8 +800,25 @@ export const serializationMethods = {
         if (su.yardTier !== undefined) u.yardTier = su.yardTier;
         if (su.moveTarget && Number.isFinite(su.moveTarget.x) && Number.isFinite(su.moveTarget.z)) {
           u.moveGoal = { x: su.moveTarget.x, z: su.moveTarget.z };
-          u.path = this._computePathForUnit(u, u.moveGoal.x, u.moveGoal.z);
+          u.path = Array.isArray(su.path)
+            ? su.path
+                .filter((pt) => pt && Number.isFinite(pt.x) && Number.isFinite(pt.z))
+                .map((pt) => ({ x: pt.x, z: pt.z }))
+            : this._computePathForUnit(u, u.moveGoal.x, u.moveGoal.z);
+        } else if (Array.isArray(su.path)) {
+          u.path = su.path
+            .filter((pt) => pt && Number.isFinite(pt.x) && Number.isFinite(pt.z))
+            .map((pt) => ({ x: pt.x, z: pt.z }));
         }
+        if (typeof su.harvestAccum === 'number' && Number.isFinite(su.harvestAccum)) u.harvestAccum = su.harvestAccum;
+        if (typeof su.unloadTimer === 'number' && Number.isFinite(su.unloadTimer)) u.unloadTimer = su.unloadTimer;
+        if (typeof su.vx === 'number' && Number.isFinite(su.vx)) u.vx = su.vx;
+        if (typeof su.vz === 'number' && Number.isFinite(su.vz)) u.vz = su.vz;
+        if (typeof su.stuckTimer === 'number' && Number.isFinite(su.stuckTimer)) u.stuckTimer = su.stuckTimer;
+        if (typeof su.lastDistToWaypoint === 'number' && Number.isFinite(su.lastDistToWaypoint)) {
+          u.lastDistToWaypoint = su.lastDistToWaypoint;
+        }
+        if (typeof su.cooldown === 'number' && Number.isFinite(su.cooldown)) u.cooldown = su.cooldown;
         u.waypoints = restoreWaypoints(su.waypoints);
         if (Array.isArray(su.patrolPoints)) {
           u.patrolPoints = su.patrolPoints

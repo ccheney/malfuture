@@ -39,9 +39,17 @@ import {
 import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.js';
 import { StorageManager } from './game/storageManager.js';
 import type { SavePayloadLike } from './game/storageWorker.js';
-import { ReplayManager, type ReplayData, type ReplaySimLike } from './game/replayManager.js';
+import {
+  ReplayManager,
+  REPLAY_SIM_VERSION,
+  KEYFRAME_INTERVAL_TICKS,
+  computeSimCheckpointHash,
+  type ReplayData,
+  type ReplaySimLike,
+} from './game/replayManager.js';
 import { HUDController, type HudSimLike, type PerfGovernorState } from './ui/hud.js';
 import { MinimapController, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
+import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
   DialogsController,
   type AutosaveSummary,
@@ -129,6 +137,7 @@ interface ProceduralOpts {
 }
 
 interface MatchSlotOpt {
+  name?: string;
   faction?: string;
   difficulty?: string;
   [key: string]: unknown;
@@ -150,6 +159,9 @@ interface MatchOpts {
   isNetClient?: boolean;
   isMultiplayer?: boolean;
   isReplay?: boolean;
+  dayNightEnabled?: boolean;
+  weatherEnabled?: boolean;
+  timeOfDay?: number;
   startPaused?: boolean;
   immediateAudio?: boolean;
   [key: string]: unknown;
@@ -878,7 +890,7 @@ async function main(): Promise<void> {
       inputRef.setNativeRtsControls?.(settings.nativeRtsControls);
     }
     syncRtsStatusUi();
-    if (sim) {
+    if (sim && !replayManager.playback) {
       sim.speed = uiState.simSpeed;
       sim.setDayNightEnabled?.(settings.dayNightEnabled);
       sim.setWeatherEnabled?.(settings.weatherEnabled);
@@ -898,7 +910,7 @@ async function main(): Promise<void> {
   };
 
   let syncReplayBarUi: () => void = () => {};
-  let startReplayPlayback: (replayData: ReplayData) => void = () => {};
+  let startReplayPlayback: (replayData: ReplayData, opts?: { pausedForBriefing?: boolean }) => void = () => {};
 
   const togglePause = () => {
     if (replayManager.playback) {
@@ -932,9 +944,11 @@ async function main(): Promise<void> {
   applySettings();
 
   let joinParam = '';
+  let replayParam = '';
   try {
     const sp = new URLSearchParams(window.location.search);
     joinParam = normalizeRoomCode(sp.get('room') || sp.get('join') || '');
+    replayParam = (sp.get('replay') || '').trim();
   } catch {
     // Ignore malformed query strings
   }
@@ -979,6 +993,8 @@ async function main(): Promise<void> {
   let minimap!: MinimapController;
   let hud!: HUDController;
   let input!: InputController;
+  let observerHud!: ObserverHud;
+  let consumeSelectionSwaps: () => void = () => {};
   let pushMatchHistoryGuard: () => void = () => {};
   let ensureFrameLoop: () => void = () => {};
 
@@ -1028,7 +1044,7 @@ async function main(): Promise<void> {
       }
       teamIdx++;
     }
-    if (!map[localTeam]) {
+    if (localTeam >= 0 && !map[localTeam]) {
       map[localTeam] = sanitizeCallsignForSignage(fallbackRaw);
     }
     cachedCallsignsKey = key;
@@ -1252,20 +1268,38 @@ async function main(): Promise<void> {
   const btnReplayToggle = document.getElementById('btn-replay-toggle');
   const btnReplayExit = document.getElementById('btn-replay-exit');
   const replayPovSelect = document.getElementById('replay-pov-select') as HTMLSelectElement | null;
-  let replayPovMode: string = '0';
+  let replayPovMode: string = 'observer';
+  let activeSeekToken: { cancelled: boolean } | null = null;
+  let prevDefeatedTeams = new Set<number>();
+  let lastRecordedCheckpointTick = -1;
+  let lastBattleEventTick = -400;
+  let observerAutoDirector = false;
+
+  const setObserverCameraTarget = (wx: number, wz: number, immediate = false) => {
+    cancelCameraGlide();
+    if (immediate) {
+      camera.jumpTo(wx, wz);
+    } else {
+      camera.goalTargetX = clamp(wx, camera.worldMin, camera.worldMax);
+      camera.goalTargetZ = clamp(wz, camera.worldMin, camera.worldMax);
+    }
+  };
 
   const applyReplayPov = (pov: string) => {
-    replayPovMode = pov;
+    replayPovMode = pov || 'observer';
+    observerHud?.setPovMode?.(replayPovMode);
     if (!sim) return;
-    if (pov === 'observer') {
+    if (replayPovMode === 'observer') {
       if (renderer) renderer.ignoreFog = true;
+      sim.localTeam = -1;
+      sim.playerTeam = -1;
       if (replayPovSelect && replayPovSelect.value !== 'observer') {
         replayPovSelect.value = 'observer';
       }
       return;
     }
     if (renderer) renderer.ignoreFog = false;
-    const idx = clamp(Math.floor(Number(pov) || 0), 0, Math.max(0, (sim.teams?.length || 1) - 1));
+    const idx = clamp(Math.floor(Number(replayPovMode) || 0), 0, Math.max(0, (sim.teams?.length || 1) - 1));
     const targetFog = sim.teamFogs?.[idx] as
       | (SimFog & { _trackTexture?: boolean; texData?: Uint8Array | null; size?: number })
       | undefined;
@@ -1279,7 +1313,11 @@ async function main(): Promise<void> {
     }
     sim.localTeam = idx;
     sim.playerTeam = idx;
-    sim._updateFog?.();
+    if (typeof sim.updateTeamFog === 'function') {
+      sim.updateTeamFog(idx);
+    } else {
+      sim._updateFog?.();
+    }
     sim.fog?.syncTexData?.();
     if (sim.fog) sim.fog.version++;
     const teamFaction = sim.teams?.[idx]?.faction;
@@ -1304,7 +1342,7 @@ async function main(): Promise<void> {
       const facName = FACTIONS[t?.faction || '']?.shortName || String(t?.faction || 'CMD').toUpperCase();
       const opt = document.createElement('option');
       opt.value = String(i);
-      opt.textContent = `P${i + 1} · ${facName} (FoW)`;
+      opt.textContent = `${t?.name || `P${i + 1}`} · ${facName} (FoW)`;
       replayPovSelect.appendChild(opt);
     }
     replayPovSelect.value = replayPovMode === 'observer' ? 'observer' : String(getLocalTeam());
@@ -1318,7 +1356,7 @@ async function main(): Promise<void> {
   syncReplayBarUi = () => {
     const pb = replayManager.playback;
     const active = Boolean(pb);
-    if (replayBarEl) replayBarEl.hidden = !active;
+    if (replayBarEl) replayBarEl.hidden = !active || Boolean(observerHud?.active);
     if (!active || !pb) return;
     const st = pb.getState();
     const fmt = (sec: number) => {
@@ -1341,12 +1379,77 @@ async function main(): Promise<void> {
   };
 
   const stopReplayPlayback = () => {
+    if (activeSeekToken) {
+      activeSeekToken.cancelled = true;
+      activeSeekToken = null;
+    }
+    observerAutoDirector = false;
+    observerHud?.exit();
+    hud?.setReadOnly?.(false);
+    input?.setReadOnly?.(false);
     if (renderer) renderer.ignoreFog = false;
     if (!replayManager.playback) return;
     replayManager.stopPlayback();
     syncReplayBarUi();
     syncWakeLockWanted();
   };
+
+  observerHud = new ObserverHud(undefined, undefined, {
+    onTogglePause: () => togglePause(),
+    onSetSpeed: (speed: number) => {
+      currentReplaySpeed = speed;
+      replayManager.setPlaybackSpeed(speed);
+      syncReplayBarUi();
+      audio.playClick();
+    },
+    onSeekTick: (targetTick: number) => {
+      const pb = replayManager.playback;
+      if (!pb || !sim) return;
+      if (activeSeekToken) activeSeekToken.cancelled = true;
+      const token = { cancelled: false };
+      activeSeekToken = token;
+      const wasPlaying = pb.playing && !pb.paused;
+      void pb
+        .seekToTickAsync(targetTick, sim as unknown as ReplaySimLike, { chunkSize: 120, signal: token })
+        .then(() => {
+          if (token.cancelled) return;
+          activeSeekToken = null;
+          consumeSelectionSwaps();
+          if (replayPovMode !== 'observer') {
+            applyReplayPov(replayPovMode);
+          }
+          minimap?.invalidateTerrain();
+          if (wasPlaying && !pb.ended) {
+            pb.play();
+            setPaused(false);
+          } else {
+            pb.pause();
+            setPaused(true);
+          }
+          syncReplayBarUi();
+        });
+    },
+    onSelectPov: (pov: string) => {
+      applyReplayPov(pov);
+      audio.playClick();
+    },
+    onFocusTeam: (_teamId: number, wx: number, wz: number) => {
+      observerAutoDirector = false;
+      observerHud?.setAutoDirector(false);
+      setObserverCameraTarget(wx, wz, true);
+      audio.playClick();
+    },
+    onToggleDirector: (enabled: boolean) => {
+      observerAutoDirector = enabled;
+      audio.playClick();
+    },
+    onExit: () => {
+      stopReplayPlayback();
+      setPaused(true);
+      dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
+      audio.playClick();
+    },
+  });
 
   const startSkirmish = (opts: MatchOpts = {}) => {
     localAi.releaseSessions?.();
@@ -1386,7 +1489,24 @@ async function main(): Promise<void> {
     const mapSeed = resolveMapSeed(mapId, opts.seed, opts.procedural?.seed ?? opts.seed ?? procedural?.seed);
     const startingCredits = opts.startingCredits ?? currentMatchOpts.startingCredits;
     const mutators = opts.mutators ?? currentMatchOpts.mutators ?? null;
-    const slots = Array.isArray(opts.slots) && opts.slots.length >= 2 ? opts.slots.map((s) => ({ ...s })) : null;
+    const soloCallsignRaw = (dialogsRef?.mpCallsignInput?.value || cachedLocalStorageCallsign || 'Commander')
+      .trim()
+      .slice(0, 28);
+    const soloCallsign = soloCallsignRaw || 'Commander';
+    const slotsWithNames =
+      Array.isArray(opts.slots) && opts.slots.length >= 2
+        ? opts.slots.map((s, idx) => ({
+            ...s,
+            name:
+              (s.name && String(s.name).trim().slice(0, 28)) ||
+              (s.type === 'human' || s.isHuman
+                ? idx === 0
+                  ? soloCallsign
+                  : `Commander ${idx + 1}`
+                : `AI Commander ${idx + 1}`),
+          }))
+        : null;
+    const rawSlots = slotsWithNames;
 
     const matchConfig: MatchOpts = {
       mapId,
@@ -1398,7 +1518,7 @@ async function main(): Promise<void> {
       difficulty,
       startingCredits,
       mutators,
-      slots,
+      slots: rawSlots,
       seed: mapSeed,
       localTeam,
       isNetClient,
@@ -1409,16 +1529,26 @@ async function main(): Promise<void> {
       dialogs.setSkirmishOptions(currentMatchOpts);
     }
 
+    const simDayNightEnabled =
+      opts.isReplay && opts.dayNightEnabled !== undefined ? Boolean(opts.dayNightEnabled) : settings.dayNightEnabled;
+    const simWeatherEnabled =
+      opts.isReplay && opts.weatherEnabled !== undefined ? Boolean(opts.weatherEnabled) : settings.weatherEnabled;
+    const simTimeOfDay = opts.isReplay && typeof opts.timeOfDay === 'number' ? opts.timeOfDay : undefined;
+
     const map = generateMap(mapId, mapSeed, procedural || undefined);
     const { map: _ignoredMapName, ...simMatchOpts } = matchConfig;
     sim = new Simulation(map, {
       ...simMatchOpts,
-      dayNightEnabled: settings.dayNightEnabled,
-      weatherEnabled: settings.weatherEnabled,
+      dayNightEnabled: simDayNightEnabled,
+      weatherEnabled: simWeatherEnabled,
+      ...(simTimeOfDay !== undefined ? { timeOfDay: simTimeOfDay } : {}),
       enableAI: !isNetClient,
       localTeam,
       isNetClient,
     });
+    if (!slotsWithNames && sim.teams?.[0] && sim.teams[0].isHuman) {
+      sim.teams[0].name = soloCallsign;
+    }
 
     const resolvedLocalTeam = sim.localTeam ?? sim.playerTeam ?? localTeam;
     const resolvedPlayerFaction = sim.teams?.[resolvedLocalTeam]?.faction || playerFaction;
@@ -1460,23 +1590,43 @@ async function main(): Promise<void> {
     harvCycleIdx = 0;
 
     if (!opts.isReplay) {
+      prevDefeatedTeams.clear();
+      lastRecordedCheckpointTick = -1;
+      lastBattleEventTick = -400;
+      const isLiveObserver = resolvedLocalTeam < 0;
+      hud?.setReadOnly?.(isLiveObserver);
+      input?.setReadOnly?.(isLiveObserver);
+      if (isLiveObserver) {
+        if (renderer) renderer.ignoreFog = true;
+        observerHud?.enter('live', 'observer');
+      } else {
+        observerHud?.exit();
+      }
       replayManager.startRecording({
+        simVersion: REPLAY_SIM_VERSION,
         mapId,
         seed: map?.seed ?? mapSeed,
         mapgenVersion: map?.mapgenVersion ?? MAPGEN_VERSION,
+        dayNightEnabled: Boolean(sim.dayNight?.enabled),
+        weatherEnabled: Boolean(sim.weather?.enabled),
+        timeOfDay: sim.dayNight?.timeOfDay,
         procedural,
         matchConfig,
         teams: (sim.teams || []).map((t) => ({
           id: t.id,
+          name: t.name,
           faction: t.faction,
           allianceTeam: t.allianceTeam,
           colorIndex: t.colorIndex,
           isHuman: Boolean(t.isHuman),
+          difficulty: t.difficulty,
         })),
         localTeam: resolvedLocalTeam,
         mutators,
         startingCredits,
       });
+      replayManager.recordCheckpoint(0, computeSimCheckpointHash(sim as unknown as ReplaySimLike));
+      lastRecordedCheckpointTick = 0;
     }
 
     // Center camera on local player's Construction Yard (or sweep in via Opening Tactical Camera Glide)
@@ -1843,7 +1993,7 @@ async function main(): Promise<void> {
     });
   };
 
-  startReplayPlayback = (replayData: ReplayData) => {
+  startReplayPlayback = (replayData: ReplayData, opts: { pausedForBriefing?: boolean } = {}) => {
     const hdr = replayData?.header || {};
     const baseMatchCfg = (hdr.matchConfig as MatchOpts | undefined) || {};
     const mapId = hdr.mapId || baseMatchCfg.mapId || baseMatchCfg.map || 'rustbasin';
@@ -1862,10 +2012,13 @@ async function main(): Promise<void> {
       procedural: (hdr.procedural as ProceduralOpts | null | undefined) || baseMatchCfg.procedural || null,
       mutators: (hdr.mutators as Record<string, unknown> | null | undefined) ?? baseMatchCfg.mutators ?? null,
       startingCredits: hdr.startingCredits ?? baseMatchCfg.startingCredits,
+      dayNightEnabled: hdr.dayNightEnabled !== undefined ? Boolean(hdr.dayNightEnabled) : true,
+      weatherEnabled: hdr.weatherEnabled !== undefined ? Boolean(hdr.weatherEnabled) : true,
+      ...(typeof hdr.timeOfDay === 'number' ? { timeOfDay: hdr.timeOfDay } : {}),
       slots: hdrSlots,
-      localTeam: hdr.localTeam ?? baseMatchCfg.localTeam ?? 0,
+      localTeam: -1,
       isReplay: true,
-      startPaused: false,
+      startPaused: Boolean(opts.pausedForBriefing),
     };
     bootSplash?.skipImmediate();
     dialogs._wasPausedBeforeModal = false;
@@ -1873,23 +2026,32 @@ async function main(): Promise<void> {
     dialogs.hasActiveMatch = true;
     document.body?.classList?.remove('in-lobby');
     startSkirmish(matchCfg);
-    replayPovMode = String(sim?.localTeam ?? hdr.localTeam ?? 0);
+    hud?.setReadOnly?.(true);
+    input?.setReadOnly?.(true);
+    replayPovMode = 'observer';
+    observerHud?.enter('replay', 'observer');
     syncReplayPovOptions();
     applyReplayPov(replayPovMode);
+    const pausedForBriefing = Boolean(opts.pausedForBriefing);
     const pb = replayManager.loadReplay(replayData, {
       sim: sim as unknown as ReplaySimLike | null,
-      autoPlay: true,
+      autoPlay: !pausedForBriefing,
       speed: currentReplaySpeed,
+      onCheckpointMismatch: (info) => {
+        observerHud?.showDivergenceWarning(info.replaySimVersion, info.currentSimVersion);
+      },
       onEnded: () => {
         syncReplayBarUi();
         syncWakeLockWanted();
         hudRef?.showToast?.('Replay playback finished', 2600);
       },
     });
-    setPaused(false);
+    setPaused(pausedForBriefing);
     syncReplayBarUi();
     syncWakeLockWanted();
-    hudRef?.showToast?.(`Playing .malfreplay (${pb.getSpeed()}×)`, 2400);
+    if (!pausedForBriefing) {
+      hudRef?.showToast?.(`Playing .malfreplay (${pb.getSpeed()}×)`, 2400);
+    }
   };
 
   const exportCurrentReplay = async () => {
@@ -1971,6 +2133,7 @@ async function main(): Promise<void> {
     if (!sim || replayManager.playback) return;
     unlockAudio();
     const localTeam = getLocalTeam();
+    if (localTeam < 0) return;
     const team = sim.teams[localTeam];
     if (!team) return;
 
@@ -2084,7 +2247,7 @@ async function main(): Promise<void> {
     startSkirmish({ ...opts, startPaused: false });
   };
 
-  const consumeSelectionSwaps = () => {
+  consumeSelectionSwaps = () => {
     if (!sim || !Array.isArray(sim._selectionSwaps) || sim._selectionSwaps.length === 0) return;
     const localTeam = getLocalTeam();
     while (sim._selectionSwaps.length > 0) {
@@ -2615,6 +2778,9 @@ async function main(): Promise<void> {
     syncWakeLockWanted();
   };
   netSession.onChat = (msg) => {
+    if (sim && replayManager.isRecording() && msg?.text && msg.scope !== 'system') {
+      replayManager.recordChat(sim.tick, msg.senderTeam ?? -1, msg.senderName || 'Commander', msg.text);
+    }
     const lineEl = dialogs.appendMultiplayerChat?.({ ...msg } as MultiplayerChatEntry);
     const hudMsgId = hudRef?.appendChatMessage?.(msg) ?? null;
     const targetLang = (typeof navigator !== 'undefined' && navigator.language) || 'en';
@@ -3471,16 +3637,60 @@ async function main(): Promise<void> {
     true
   );
 
-  const interruptGlideOnUserInput = () => {
+  const interruptGlideOnUserInput = (ev?: Event) => {
     if (sim?.isCinematicLocked?.()) return;
     if (cameraGlide) {
       cancelCameraGlide();
+    }
+    if (observerAutoDirector && ev) {
+      const targetEl = ev.target instanceof Element ? ev.target : null;
+      if (targetEl && targetEl.closest('#observer-hud-root')) return;
+      if (ev instanceof KeyboardEvent) {
+        if (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(ev.code)) {
+          return;
+        }
+      }
+      observerAutoDirector = false;
+      observerHud?.setAutoDirector(false);
     }
   };
   window.addEventListener('pointerdown', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('mousedown', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('wheel', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('keydown', interruptGlideOnUserInput, { capture: true, passive: true });
+
+  window.addEventListener('keydown', (e) => {
+    if (!observerHud?.active || dialogs.isAnyModalOpen()) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.code === 'Digit1') {
+      observerHud.setCasterTab('economy');
+      e.preventDefault();
+    } else if (e.code === 'Digit2') {
+      observerHud.setCasterTab('production');
+      e.preventDefault();
+    } else if (e.code === 'Digit3') {
+      observerHud.setCasterTab('army');
+      e.preventDefault();
+    } else if (e.code === 'Digit4') {
+      observerHud.setCasterTab('graphs');
+      e.preventDefault();
+    } else if (e.code === 'KeyH') {
+      observerHud.toggleCasterVisible();
+      e.preventDefault();
+    } else if ((e.code === 'BracketLeft' || (e.code === 'ArrowLeft' && e.shiftKey)) && replayManager.playback) {
+      const pb = replayManager.playback;
+      const targetTick = Math.max(0, pb.currentTick - 200);
+      observerHud.cb.onSeekTick?.(targetTick);
+      e.preventDefault();
+    } else if ((e.code === 'BracketRight' || (e.code === 'ArrowRight' && e.shiftKey)) && replayManager.playback) {
+      const pb = replayManager.playback;
+      const targetTick = Math.min(pb.totalTicks, pb.currentTick + 200);
+      observerHud.cb.onSeekTick?.(targetTick);
+      e.preventDefault();
+    }
+  });
 
   webMcp = new WebMcpBridge({
     enabled: settings.webmcpEnabled,
@@ -4385,6 +4595,19 @@ async function main(): Promise<void> {
       camera.targetX = camera.targetX + (camera.goalTargetX - camera.targetX) * followBlend;
       camera.targetZ = camera.targetZ + (camera.goalTargetZ - camera.targetZ) * followBlend;
       camera.height = camera.height + (camera.goalHeight - camera.height) * followBlend;
+    } else if (observerAutoDirector && sim && !uiState.paused && !dialogs.isAnyModalOpen() && !cameraGlide) {
+      const target = computeAutoDirectorTarget(
+        sim as unknown as Parameters<typeof computeAutoDirectorTarget>[0],
+        observerHud.directorState,
+        now * 0.001
+      );
+      if (target) {
+        const blend = clamp(1 - Math.exp(-rawDt * 2.2), 0, 1);
+        const gx = clamp(target.wx, camera.worldMin, camera.worldMax);
+        const gz = clamp(target.wz, camera.worldMin, camera.worldMax);
+        camera.goalTargetX = camera.goalTargetX + (gx - camera.goalTargetX) * blend;
+        camera.goalTargetZ = camera.goalTargetZ + (gz - camera.goalTargetZ) * blend;
+      }
     } else if (cameraGlide && !uiState.paused && !dialogs.isAnyModalOpen()) {
       cameraGlide.elapsed += rawDt;
       const rawT = clamp(cameraGlide.elapsed / cameraGlide.duration, 0, 1);
@@ -4429,6 +4652,40 @@ async function main(): Promise<void> {
         while (accumulator >= SIM_DT) {
           sim.step(SIM_DT);
           replayManager.advanceTick(sim.tick);
+          if (replayManager.isRecording()) {
+            if (sim.tick > 0 && sim.tick % KEYFRAME_INTERVAL_TICKS === 0 && sim.tick !== lastRecordedCheckpointTick) {
+              lastRecordedCheckpointTick = sim.tick;
+              replayManager.recordCheckpoint(sim.tick, computeSimCheckpointHash(sim as unknown as ReplaySimLike));
+            }
+            for (let ti = 0; ti < (sim.teams?.length || 0); ti++) {
+              const tObj = sim.teams[ti];
+              if (tObj?.defeated && !prevDefeatedTeams.has(tObj.id)) {
+                prevDefeatedTeams.add(tObj.id);
+                replayManager.recordEvent({
+                  tick: sim.tick,
+                  type: 'elimination',
+                  team: tObj.id,
+                  label: `${tObj.name || `P${tObj.id + 1}`} ELIMINATED`,
+                });
+              }
+            }
+            const swPing = (sim.alertPings || []).find(
+              (p) =>
+                p &&
+                (p.kind === 'superweapon' || p.kind === 'attack') &&
+                (p.duration == null || (p.life ?? 0) >= p.duration - 0.1)
+            );
+            if (swPing && sim.tick - lastBattleEventTick >= (swPing.kind === 'superweapon' ? 40 : 400)) {
+              lastBattleEventTick = sim.tick;
+              replayManager.recordEvent({
+                tick: sim.tick,
+                type: swPing.kind === 'superweapon' ? 'superweapon' : 'battle',
+                label: swPing.kind === 'superweapon' ? 'SUPERWEAPON STRIKE' : 'MAJOR ENGAGEMENT',
+                x: swPing.x,
+                z: swPing.z,
+              });
+            }
+          }
           accumulator -= SIM_DT;
         }
         const simWithShake = sim as unknown as { cameraShake?: number };
@@ -4498,7 +4755,27 @@ async function main(): Promise<void> {
       const finishedSim = sim;
       if (!netSession.isOnline()) clearAutosave();
       if (replayManager.isRecording()) {
-        replayManager.stopRecording(finishedSim.tick);
+        replayManager.stopRecording(finishedSim.tick, {
+          winner: finishedSim.winner ?? null,
+          victoryReason: finishedSim.victoryReason ?? null,
+          durationSec: finishedSim.time || 0,
+          teams: (finishedSim.teams || []).map((t) => ({
+            id: t.id,
+            name: t.name,
+            faction: t.faction,
+            allianceTeam: t.allianceTeam,
+            colorIndex: t.colorIndex,
+            isHuman: Boolean(t.isHuman),
+            defeated: Boolean(t.defeated),
+            harvested: finishedSim.stats?.[t.id]?.harvested || 0,
+            earned: finishedSim.stats?.[t.id]?.earned || 0,
+            alloyEarned: finishedSim.stats?.[t.id]?.alloyEarned || 0,
+            unitsBuilt: finishedSim.stats?.[t.id]?.unitsBuilt || 0,
+            unitsLost: finishedSim.stats?.[t.id]?.unitsLost || 0,
+            buildingsBuilt: finishedSim.stats?.[t.id]?.buildingsBuilt || 0,
+            kills: finishedSim.stats?.[t.id]?.kills || 0,
+          })),
+        });
       }
       lastCataclysmMusic = false;
       music.setContext({ mode: 'ambient' });
@@ -4686,8 +4963,18 @@ async function main(): Promise<void> {
         timeSec,
         alpha
       );
-      minimap.render(sim as unknown as MinimapSimLike, camera as unknown as MinimapCameraLike, sim.time ?? timeSec);
+      minimap.render(sim as unknown as MinimapSimLike, camera as unknown as MinimapCameraLike, sim.time ?? timeSec, {
+        ignoreFog: Boolean(renderer?.ignoreFog),
+        povTeam: replayPovMode === 'observer' || getLocalTeam() < 0 ? -1 : getLocalTeam(),
+      });
       hud.update(sim as unknown as HudSimLike, uiState, metrics, music.getState());
+      if (observerHud?.active) {
+        observerHud.update(
+          sim as unknown as Parameters<typeof observerHud.update>[0],
+          replayManager.playback ? replayManager.playback.getState() : null,
+          replayManager.playback?.replay?.summary?.events || []
+        );
+      }
       if (uiState.showDebug && hud.debugText) {
         const at = audio.getAudioTelemetry?.();
         if (at) {
@@ -4703,7 +4990,53 @@ async function main(): Promise<void> {
   // Stage 4: Initialize background match & city glow map
   bootSplash.setStage(84, 'GENERATING SECTOR TERRAIN & CITY GLOW');
   await nextFrame();
-  if (import.meta.env.DEV && devReviewUrlOpts?.enabled) {
+  let deepLinkReplayHandled = false;
+  if (replayParam) {
+    deepLinkReplayHandled = true;
+    await bootSplash.complete({ instant: true });
+    document.body?.classList?.remove('in-lobby');
+    try {
+      const resp = await fetch(`/api/replays?id=${encodeURIComponent(replayParam)}`);
+      if (!resp.ok) {
+        throw new Error(resp.status === 404 ? 'Replay not found or expired.' : `HTTP ${resp.status}`);
+      }
+      const buf = await resp.arrayBuffer();
+      const replayData = await replayManager.importReplayData(buf);
+      try {
+        window.history.replaceState(null, '', `/r/${encodeURIComponent(replayParam)}`);
+      } catch {
+        // Ignore history restrictions in sandboxed frames
+      }
+      startReplayPlayback(replayData, { pausedForBriefing: true });
+      syncCanvasSize();
+      bootSplash.syncAudio(music.getState());
+      observerHud.showBriefingCard(replayData, {
+        onWatch: () => {
+          unlockAudio();
+          const pb = replayManager.playback;
+          if (pb) {
+            pb.play();
+            setPaused(false);
+            syncReplayBarUi();
+          }
+        },
+        onLobby: () => {
+          stopReplayPlayback();
+          setPaused(true);
+          document.body?.classList?.add('in-lobby');
+          dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
+        },
+      });
+    } catch (err) {
+      startSkirmish({ ...currentMatchOpts, startPaused: true });
+      syncCanvasSize();
+      observerHud.showBriefingError(getErrMsg(err) || 'Failed to load replay.', () => {
+        observerHud.exit();
+        document.body?.classList?.add('in-lobby');
+        dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
+      });
+    }
+  } else if (import.meta.env.DEV && devReviewUrlOpts?.enabled) {
     const poses = window.__POSTFLESH__?.review?.loadMap({
       mapId: devReviewUrlOpts.mapId,
       seed: devReviewUrlOpts.seed,
@@ -4730,11 +5063,13 @@ async function main(): Promise<void> {
   ensureFrameLoop();
   await nextFrame();
 
-  if (!externalMatchStarted) {
+  if (!externalMatchStarted && !deepLinkReplayHandled) {
     document.body?.classList?.add('in-lobby');
   }
-  await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });
-  if (!externalMatchStarted) {
+  if (!deepLinkReplayHandled) {
+    await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });
+  }
+  if (!externalMatchStarted && !deepLinkReplayHandled) {
     syncLobbyChrome();
     dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
     if (joinParam) {
@@ -4759,6 +5094,14 @@ function initApp() {
   const mobileGate = document.getElementById('mobile-gate');
   const urlEl = document.getElementById('mobile-url-text');
   const copyBtn = document.getElementById('mobile-copy-btn');
+  const mobileSpectateBtn = document.getElementById('mobile-spectate-btn');
+  let spectatorMobileBypass = false;
+  let hasReplayQuery = false;
+  try {
+    hasReplayQuery = Boolean(new URLSearchParams(window.location.search).get('replay'));
+  } catch {
+    hasReplayQuery = false;
+  }
 
   if (urlEl) {
     const path = window.location.pathname !== '/' ? window.location.pathname : '';
@@ -4806,10 +5149,11 @@ function initApp() {
   let gameBooted = false;
 
   const syncGateState = (matches: boolean) => {
+    const blocked = matches && !spectatorMobileBypass;
     if (mobileGate) {
-      mobileGate.setAttribute('aria-hidden', matches ? 'false' : 'true');
+      mobileGate.setAttribute('aria-hidden', blocked ? 'false' : 'true');
     }
-    if (!matches && !gameBooted) {
+    if (!blocked && !gameBooted) {
       gameBooted = true;
       main().catch((err) => {
         console.error('MALFUTURE boot error:', err);
@@ -4817,10 +5161,18 @@ function initApp() {
         const splash = document.getElementById('boot-splash');
         if (splash) splash.hidden = true;
       });
-    } else if (matches && gameBooted) {
+    } else if (blocked && gameBooted) {
       window.__POSTFLESH__?.pauseForViewport?.();
     }
   };
+
+  if (mobileSpectateBtn && hasReplayQuery) {
+    mobileSpectateBtn.hidden = false;
+    mobileSpectateBtn.addEventListener('click', () => {
+      spectatorMobileBypass = true;
+      syncGateState(false);
+    });
+  }
 
   syncGateState(mq.matches);
   if (typeof mq.addEventListener === 'function') {

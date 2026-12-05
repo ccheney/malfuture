@@ -24,8 +24,10 @@ import {
 import {
   ReplayManager,
   PlaybackController,
+  computeSimCheckpointHash,
   REPLAY_FORMAT,
   REPLAY_VERSION,
+  REPLAY_SIM_VERSION,
   REPLAY_TICK_RATE,
   REPLAY_SIM_DT,
   VALID_PLAYBACK_SPEEDS,
@@ -260,12 +262,12 @@ test('StorageManager prunes oldest auto-* and replay-* entries on QuotaExceededE
   await manager.destroy();
 });
 
-test('20 Hz .malfreplay recording, gzipped export/import, and 1x/2x/4x PlaybackController parity against Simulation', async () => {
+test('20 Hz .malfreplay v2 recording, gzipped export/import, and 0.5x–8x PlaybackController parity against Simulation', async () => {
   assert.equal(REPLAY_FORMAT, 'malfreplay');
-  assert.equal(REPLAY_VERSION, 1);
+  assert.equal(REPLAY_VERSION, 2);
   assert.equal(REPLAY_TICK_RATE, 20);
   assert.equal(REPLAY_SIM_DT, SIM_DT);
-  assert.deepEqual(VALID_PLAYBACK_SPEEDS, [1, 2, 4]);
+  assert.deepEqual(VALID_PLAYBACK_SPEEDS, [0.5, 1, 2, 4, 8]);
 
   const matchOpts = {
     mapId: 'rustbasin',
@@ -703,4 +705,121 @@ test('Phase 2b (#61): fog memory survives save and load, and an object never see
   const card = describeMapObject(simB, { kind: 'tech_landmark', id: lmB.id }, 0);
   assert.match(card.subtitle, /LANDMARK · /, 'inspector shows the last-seen owner, not CLAIMABLE');
   assert.notEqual(card.subtitle, 'TECH LANDMARK · CLAIMABLE');
+});
+
+test('Issue #123 Phase 1: Replay v2 drops v1, threads 28-char callsigns, verifies checkpoints & seeks deterministically', async () => {
+  const longCallsignA = 'Cmdr_LongCallsign_28Chars_01';
+  const longCallsignB = 'Rival_LongCallsign_28Chars_2';
+  assert.equal(longCallsignA.length, 28);
+  assert.equal(longCallsignB.length, 28);
+
+  const matchOpts = {
+    mapId: 'rustbasin',
+    seed: 9191,
+    difficulty: 'normal',
+    enableAI: false,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+    timeOfDay: 0.72,
+    slots: [
+      { faction: 'ironbloom', isHuman: true, name: `${longCallsignA}EXTRA`, allianceTeam: 1 },
+      { faction: 'glassbone', isHuman: false, name: `${longCallsignB}EXTRA`, allianceTeam: 2 },
+    ],
+  };
+
+  const simLive = new Simulation(matchOpts);
+  assert.equal(simLive.teams[0].name, longCallsignA, 'Simulation must clamp and keep 28-char callsign');
+  assert.equal(simLive.teams[1].name, longCallsignB);
+
+  const restoredCheck = new Simulation({ mapId: 'rustbasin', seed: 9191, enableAI: false });
+  assert.equal(restoredCheck.restoreState(simLive.serializeState()), true);
+  assert.equal(restoredCheck.teams[0].name, longCallsignA, 'serializeState/restoreState must preserve 28-char name');
+  assert.equal(restoredCheck.teams[1].name, longCallsignB);
+
+  const recorder = new ReplayManager();
+  recorder.startRecording({
+    simVersion: REPLAY_SIM_VERSION,
+    mapId: matchOpts.mapId,
+    seed: matchOpts.seed,
+    dayNightEnabled: false,
+    weatherEnabled: false,
+    timeOfDay: 0.72,
+    localTeam: -1,
+    teams: simLive.teams.map((t) => ({
+      id: t.id,
+      name: t.name,
+      faction: t.faction,
+      allianceTeam: t.allianceTeam,
+      colorIndex: t.colorIndex,
+      isHuman: Boolean(t.isHuman),
+      difficulty: t.difficulty,
+    })),
+  });
+
+  const yard = simLive.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(yard);
+  recorder.recordCheckpoint(0, computeSimCheckpointHash(simLive));
+  recorder.recordChat(12, 0, longCallsignA, 'GLHF!');
+  recorder.recordEvent({ tick: 40, type: 'battle', label: 'SKIRMISH OPENING', x: yard.x, z: yard.z });
+
+  const totalTicks = 640; // spans across keyframe boundary at tick 600
+  for (let tick = 0; tick < totalTicks; tick++) {
+    if (tick === 20) {
+      const p = { type: 'droid', category: 'droid' };
+      simLive.executeNetCommand(0, 'trainUnit', p);
+      recorder.recordCommand(tick, 0, 'trainUnit', p);
+    }
+    simLive.step(SIM_DT);
+    recorder.advanceTick(tick + 1);
+    if (simLive.tick === 600) {
+      recorder.recordCheckpoint(600, computeSimCheckpointHash(simLive));
+    }
+  }
+  const replayV2 = recorder.stopRecording(totalTicks, {
+    winner: 0,
+    victoryReason: 'total_annihilation',
+    durationSec: totalTicks / 20,
+    teams: simLive.teams.map((t) => ({ id: t.id, name: t.name, faction: t.faction })),
+  });
+  const finalHash = computeSimCheckpointHash(simLive);
+
+  assert.equal(replayV2.v, 2);
+  assert.equal(replayV2.header.teams[0].name, longCallsignA);
+  assert.equal(replayV2.header.dayNightEnabled, false);
+  assert.equal(replayV2.header.weatherEnabled, false);
+  assert.equal(replayV2.header.timeOfDay, 0.72);
+  assert.equal(replayV2.chat.length, 1);
+  assert.equal(replayV2.summary.events.length, 1);
+  assert.equal(replayV2.checkpoints.length, 2);
+
+  // Reject v1 replay payloads cleanly
+  const v1Payload = { ...JSON.parse(JSON.stringify(replayV2)), v: 1 };
+  await assert.rejects(() => recorder.importReplayData(JSON.stringify(v1Payload)));
+
+  // Deterministic seeking forward & backward across keyframe 600
+  const simSeek = new Simulation(matchOpts);
+  const pbSeek = new PlaybackController(replayV2, { sim: simSeek });
+  pbSeek.seekToTick(totalTicks, simSeek);
+  assert.equal(computeSimCheckpointHash(simSeek), finalHash, 'Forward seek to end must match live hash');
+
+  pbSeek.seekToTick(120, simSeek);
+  assert.equal(simSeek.tick, 120, 'Rewind seek to tick 120 via keyframe 0');
+
+  await pbSeek.seekToTickAsync(totalTicks, simSeek, { chunkSize: 80 });
+  assert.equal(computeSimCheckpointHash(simSeek), finalHash, 'Async seek after rewind must match live hash');
+
+  // Checkpoint mismatch detection
+  const tampered = JSON.parse(JSON.stringify(replayV2));
+  tampered.checkpoints = [{ tick: 1, hash: 'deadbeef' }];
+  let mismatchInfo = null;
+  const simMismatch = new Simulation(matchOpts);
+  const pbMismatch = new PlaybackController(tampered, {
+    sim: simMismatch,
+    onCheckpointMismatch: (info) => {
+      mismatchInfo = info;
+    },
+  });
+  pbMismatch.stepTick(simMismatch);
+  assert.ok(mismatchInfo, 'Checkpoint hash mismatch must trigger onCheckpointMismatch');
+  assert.equal(mismatchInfo.expected, 'deadbeef');
 });

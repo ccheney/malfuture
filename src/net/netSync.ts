@@ -392,7 +392,7 @@ interface StampChatInput {
 function sanitizeName(raw: unknown, fallback = 'Commander'): string {
   const s = String(raw ?? '')
     .trim()
-    .slice(0, 20);
+    .slice(0, 28);
   return s || fallback;
 }
 
