@@ -207,6 +207,11 @@ export interface PlaybackOptions {
   onCheckpointMismatch?: (info: CheckpointMismatchInfo) => void;
   /** A seek restarted from a keyframe before the first mismatch, so playback matches again. */
   onDivergenceCleared?: () => void;
+  /**
+   * The replay was recorded by another simulation version: called when the replay loads, and
+   * again whenever a divergence warning clears, so the version notice is back on screen.
+   */
+  onVersionNotice?: (replaySimVersion: string, currentSimVersion: string) => void;
   onEnded?: () => void;
   speed?: number;
   /** Override MAX_PLAYBACK_KEYFRAMES (tests). */
@@ -766,6 +771,7 @@ export class PlaybackController {
   onTickCommands: ((tick: number, commands: ReplayCommandEntry[]) => void) | null;
   onCheckpointMismatch: ((info: CheckpointMismatchInfo) => void) | null;
   onDivergenceCleared: (() => void) | null;
+  onVersionNotice: ((replaySimVersion: string, currentSimVersion: string) => void) | null;
   onEnded: (() => void) | null;
   tickRate: number;
   maxKeyframes: number;
@@ -794,6 +800,7 @@ export class PlaybackController {
     this.onCheckpointMismatch =
       typeof options.onCheckpointMismatch === 'function' ? options.onCheckpointMismatch : null;
     this.onDivergenceCleared = typeof options.onDivergenceCleared === 'function' ? options.onDivergenceCleared : null;
+    this.onVersionNotice = typeof options.onVersionNotice === 'function' ? options.onVersionNotice : null;
     this.onEnded = typeof options.onEnded === 'function' ? options.onEnded : null;
     this.maxKeyframes = Math.max(
       2,
@@ -833,10 +840,17 @@ export class PlaybackController {
     this.paused = false;
     this.ended = false;
 
+    this._notifyVersion();
     if (this.sim) {
       this.captureKeyframe(0, this.sim);
       this._checkCheckpoint(0, this.sim);
     }
+  }
+
+  /** Tell the viewer the replay comes from another simulation version, when it does. */
+  _notifyVersion(): void {
+    if (!replaySimVersionDiffers(this.replay.header)) return;
+    this.onVersionNotice?.(String(this.replay.header.simVersion), REPLAY_SIM_VERSION);
   }
 
   captureKeyframe(tick: number, sim: ReplaySimLike | null = this.sim): boolean {
@@ -895,6 +909,7 @@ export class PlaybackController {
       this.divergedAtTick = -1;
       this._mismatchNotified = false;
       this.onDivergenceCleared?.();
+      this._notifyVersion();
     }
     return true;
   }

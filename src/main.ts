@@ -47,16 +47,21 @@ import type { SavePayloadLike } from './game/storageWorker.js';
 import {
   ReplayManager,
   REPLAY_SIM_VERSION,
-  replaySimVersionDiffers,
   resolveMatchWinner,
-  collectRelicEvents,
-  type RelicWatchEntry,
-  environmentTogglesLocked,
   KEYFRAME_INTERVAL_TICKS,
   computeSimCheckpointHash,
   type ReplayData,
   type ReplaySimLike,
 } from './game/replayManager.js';
+import {
+  applyEnvironmentSettings,
+  buildReplaySummary,
+  discardPendingSimEvents as discardSimEventQueue,
+  endgameSignoffCue,
+  handOffSlotToAi,
+  ReplayEventTracker,
+  runEnvironmentOverride,
+} from './game/replaySession.js';
 import { HUDController, type HudSimLike, type PerfGovernorState } from './ui/hud.js';
 import { MinimapController, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
 import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
@@ -431,6 +436,10 @@ async function main(): Promise<void> {
   let defeatSequencePending = false;
   let currentReplaySpeed = 1;
   const getLocalTeam = (): number => sim?.localTeam ?? sim?.playerTeam ?? 0;
+  const getReplayRecorderState = () => ({
+    recording: replayManager.isRecording(),
+    playback: Boolean(replayManager.playback),
+  });
   // One observer flag for every local command path: replay playback (playing, paused or seeking)
   // and spectator hosting are read-only. Guest commands and recorded replay commands bypass it.
   const observerGate = new ObserverGate(() => ({
@@ -763,11 +772,7 @@ async function main(): Promise<void> {
   /** Drop queued sim audio and alert events without playing them (after a replay seek). */
   const discardPendingSimEvents = () => {
     if (!sim) return;
-    if (typeof sim.drainAudioEvents === 'function') sim.drainAudioEvents();
-    const evs = Array.isArray(sim.audioEvents) ? sim.audioEvents : [];
-    let maxSeq = 0;
-    for (let i = 0; i < evs.length; i++) maxSeq = Math.max(maxSeq, evs[i]?.seq ?? i + 1);
-    lastAudioSeq = maxSeq;
+    lastAudioSeq = discardSimEventQueue(sim as unknown as Parameters<typeof discardSimEventQueue>[0]);
   };
 
   let lastAlertTime = -1;
@@ -947,21 +952,8 @@ async function main(): Promise<void> {
       sim.speed = uiState.simSpeed;
       // The replay header stores the match's starting day/night and weather, and weather draws
       // from the sim RNG, so both stay as they started while a match is recorded.
-      if (
-        environmentTogglesLocked({
-          recording: replayManager.isRecording(),
-          gameOver: Boolean(sim.gameOver),
-          playback: false,
-        })
-      ) {
-        const dayNightNow = Boolean(sim.dayNight?.enabled);
-        const weatherNow = Boolean(sim.weather?.enabled);
-        if (dayNightNow !== Boolean(settings.dayNightEnabled) || weatherNow !== Boolean(settings.weatherEnabled)) {
-          hudRef?.showToast?.('Day/night and weather stay as they started while this match is recorded', 2600);
-        }
-      } else {
-        sim.setDayNightEnabled?.(settings.dayNightEnabled);
-        sim.setWeatherEnabled?.(settings.weatherEnabled);
+      if (applyEnvironmentSettings(sim, settings, getReplayRecorderState()) === 'refused') {
+        hudRef?.showToast?.('Day/night and weather stay as they started while this match is recorded', 2600);
       }
     }
     dialogsRef?.applySettingsToUI(settings);
@@ -1340,10 +1332,8 @@ async function main(): Promise<void> {
   let replayPovMode: string = 'observer';
   let activeSeekToken: { cancelled: boolean } | null = null;
   let seekResumePlaying = false;
-  let prevDefeatedTeams = new Set<number>();
-  const relicHolders = new Map<number, RelicWatchEntry>();
+  const replayEvents = new ReplayEventTracker();
   let lastRecordedCheckpointTick = -1;
-  let lastBattleEventTick = -400;
   let observerAutoDirector = false;
 
   const setObserverCameraTarget = (wx: number, wz: number, immediate = false) => {
@@ -1667,10 +1657,8 @@ async function main(): Promise<void> {
     harvCycleIdx = 0;
 
     if (!opts.isReplay) {
-      prevDefeatedTeams.clear();
-      relicHolders.clear();
+      replayEvents.reset();
       lastRecordedCheckpointTick = -1;
-      lastBattleEventTick = -400;
       const isLiveObserver = resolvedLocalTeam < 0;
       hud?.setReadOnly?.(isLiveObserver);
       input?.setReadOnly?.(isLiveObserver);
@@ -2119,7 +2107,6 @@ async function main(): Promise<void> {
     syncReplayPovOptions();
     applyReplayPov(replayPovMode);
     const pausedForBriefing = Boolean(opts.pausedForBriefing);
-    const versionDiffers = replaySimVersionDiffers(hdr);
     const pb = replayManager.loadReplay(replayData, {
       sim: sim as unknown as ReplaySimLike | null,
       autoPlay: !pausedForBriefing,
@@ -2128,11 +2115,10 @@ async function main(): Promise<void> {
         observerHud?.showDivergenceWarning(info.replaySimVersion, info.currentSimVersion, info.tick);
       },
       onDivergenceCleared: () => {
-        if (versionDiffers) {
-          observerHud?.showVersionMismatch(String(hdr.simVersion), REPLAY_SIM_VERSION);
-        } else {
-          observerHud?.hideDivergenceWarning();
-        }
+        observerHud?.hideDivergenceWarning();
+      },
+      onVersionNotice: (replayVersion, currentVersion) => {
+        observerHud?.showVersionMismatch(replayVersion, currentVersion);
       },
       onEnded: () => {
         syncReplayBarUi();
@@ -2140,9 +2126,6 @@ async function main(): Promise<void> {
         hudRef?.showToast?.('Replay playback finished', 2600);
       },
     });
-    if (versionDiffers) {
-      observerHud?.showVersionMismatch(String(hdr.simVersion), REPLAY_SIM_VERSION);
-    }
     setPaused(pausedForBriefing);
     syncReplayBarUi();
     syncWakeLockWanted();
@@ -3059,9 +3042,7 @@ async function main(): Promise<void> {
   netSession.onPeerDisconnectedInGame = (slotIdx: number, peerName: string) => {
     if (sim && netSession.isHost()) {
       // Recorded as a command so playback hands the same team to the AI on the same tick.
-      if (sim.executeNetCommand?.(slotIdx, 'aiTakeover', { difficulty: 'normal' }) && replayManager.isRecording()) {
-        replayManager.recordCommand(sim.tick, slotIdx, 'aiTakeover', { difficulty: 'normal' });
-      }
+      handOffSlotToAi(sim as unknown as Parameters<typeof handOffSlotToAi>[0], replayManager, slotIdx);
     }
     hudRef?.showToast?.(`${peerName || `Player ${slotIdx + 1}`} disconnected — AI took command`, 4500);
     updateHudNetStatus();
@@ -4657,8 +4638,11 @@ async function main(): Promise<void> {
     getSim: () => sim,
     getSettings: () => ({ ...settings }),
     applySettings,
-    setWeather: (type: string, opts: Record<string, unknown> = {}) => sim?.setWeather?.(type, opts) ?? false,
-    setTimeOfDay: (t: number) => sim?.setTimeOfDay?.(t) ?? false,
+    // Recorded matches and replays keep the environment they started with.
+    setWeather: (type: string, opts: Record<string, unknown> = {}) =>
+      runEnvironmentOverride(sim, getReplayRecorderState(), () => sim?.setWeather?.(type, opts) ?? false),
+    setTimeOfDay: (t: number) =>
+      runEnvironmentOverride(sim, getReplayRecorderState(), () => sim?.setTimeOfDay?.(t) ?? false),
     setDayNightEnabled: (v: unknown) => {
       applySettings({ dayNightEnabled: Boolean(v) });
       return Boolean(v);
@@ -4982,40 +4966,8 @@ async function main(): Promise<void> {
               lastRecordedCheckpointTick = sim.tick;
               replayManager.recordCheckpoint(sim.tick, computeSimCheckpointHash(sim as unknown as ReplaySimLike));
             }
-            for (let ti = 0; ti < (sim.teams?.length || 0); ti++) {
-              const tObj = sim.teams[ti];
-              if (tObj?.defeated && !prevDefeatedTeams.has(tObj.id)) {
-                prevDefeatedTeams.add(tObj.id);
-                replayManager.recordEvent({
-                  tick: sim.tick,
-                  type: 'elimination',
-                  team: tObj.id,
-                  label: `${tObj.name || `P${tObj.id + 1}`} ELIMINATED`,
-                });
-              }
-            }
-            const relicSim = sim as unknown as { relics?: { relics?: Parameters<typeof collectRelicEvents>[0] } };
-            for (const ev of collectRelicEvents(relicSim.relics?.relics, relicHolders, sim.tick, (team) => {
-              const t = sim?.teams?.[team];
-              return t?.name || `P${team + 1}`;
-            })) {
+            for (const ev of replayEvents.collect(sim as unknown as Parameters<typeof replayEvents.collect>[0])) {
               replayManager.recordEvent(ev);
-            }
-            const swPing = (sim.alertPings || []).find(
-              (p) =>
-                p &&
-                (p.kind === 'superweapon' || p.kind === 'attack') &&
-                (p.duration == null || (p.life ?? 0) >= p.duration - 0.1)
-            );
-            if (swPing && sim.tick - lastBattleEventTick >= (swPing.kind === 'superweapon' ? 40 : 400)) {
-              lastBattleEventTick = sim.tick;
-              replayManager.recordEvent({
-                tick: sim.tick,
-                type: swPing.kind === 'superweapon' ? 'superweapon' : 'battle',
-                label: swPing.kind === 'superweapon' ? 'SUPERWEAPON STRIKE' : 'MAJOR ENGAGEMENT',
-                x: swPing.x,
-                z: swPing.z,
-              });
             }
           }
           accumulator -= SIM_DT;
@@ -5087,27 +5039,10 @@ async function main(): Promise<void> {
       const finishedSim = sim;
       if (!netSession.isOnline()) clearAutosave();
       if (replayManager.isRecording()) {
-        lastFinalizedReplay = replayManager.stopRecording(finishedSim.tick, {
-          ...resolveMatchWinner(finishedSim as unknown as Parameters<typeof resolveMatchWinner>[0]),
-          victoryReason: finishedSim.victoryReason ?? null,
-          durationSec: finishedSim.time || 0,
-          teams: (finishedSim.teams || []).map((t) => ({
-            id: t.id,
-            name: t.name,
-            faction: t.faction,
-            allianceTeam: t.allianceTeam,
-            colorIndex: t.colorIndex,
-            isHuman: Boolean(t.isHuman),
-            defeated: Boolean(t.defeated),
-            harvested: finishedSim.stats?.[t.id]?.harvested || 0,
-            earned: finishedSim.stats?.[t.id]?.earned || 0,
-            alloyEarned: finishedSim.stats?.[t.id]?.alloyEarned || 0,
-            unitsBuilt: finishedSim.stats?.[t.id]?.unitsBuilt || 0,
-            unitsLost: finishedSim.stats?.[t.id]?.unitsLost || 0,
-            buildingsBuilt: finishedSim.stats?.[t.id]?.buildingsBuilt || 0,
-            kills: finishedSim.stats?.[t.id]?.kills || 0,
-          })),
-        });
+        lastFinalizedReplay = replayManager.stopRecording(
+          finishedSim.tick,
+          buildReplaySummary(finishedSim as unknown as Parameters<typeof buildReplaySummary>[0])
+        );
         if (netSession.isHost()) {
           // Guests ask for the replay at their own game over; answer any that asked already.
           netSession.markMatchOver();
@@ -5183,9 +5118,12 @@ async function main(): Promise<void> {
         syncWebMcp();
         syncWakeLockWanted();
         audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
-        if (!replayManager.playback) {
-          audio.playAnnouncement?.(isObserverEndgame || isVictory ? 'victory_signoff' : 'defeat_signoff', localFaction);
-        }
+        const signoff = endgameSignoffCue({
+          playback: Boolean(replayManager.playback),
+          observer: isObserverEndgame,
+          victory: isVictory,
+        });
+        if (signoff) audio.playAnnouncement?.(signoff, localFaction);
         dialogs.openEndgame(endgamePayload);
         if (settings.localAiEnabled) {
           void localAi

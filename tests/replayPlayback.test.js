@@ -5,8 +5,6 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { SIM_DT } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   ReplayManager,
   PlaybackController,
@@ -20,6 +18,7 @@ import {
   MAX_REPLAY_COMMANDS,
   MAX_PLAYBACK_KEYFRAMES,
 } from '../src/game/replayManager.js';
+import { handOffSlotToAi } from '../src/game/replaySession.js';
 
 test('Issue #123: seeks compare checkpoints, clear a divergence when they restart before it, check tick 0, thin keyframes and block update', async () => {
   const opts = () => ({
@@ -119,12 +118,17 @@ test('Issue #123: an AI takeover after a disconnect is recorded and plays back t
   });
   for (let t = 0; t < 900; t++) {
     if (t === 200) {
-      assert.equal(live.executeNetCommand(1, 'aiTakeover', { difficulty: 'normal' }), true);
-      recorder.recordCommand(live.tick, 1, 'aiTakeover', { difficulty: 'normal' });
+      // The host's disconnect handler in main.ts calls this helper.
+      assert.equal(handOffSlotToAi(live, recorder, 1), true);
     }
     live.step(SIM_DT);
   }
   assert.equal(live.teams[1].isHuman, false);
+  assert.deepEqual(
+    recorder._commands.map((c) => [c.tick, c.team, c.cmd]),
+    [[200, 1, 'aiTakeover']],
+    'the hand-off is recorded on its tick'
+  );
   const liveHash = computeSimCheckpointHash(live);
   const data = recorder.stopRecording(900);
   data.checkpoints = [{ tick: 900, hash: liveHash }];
@@ -153,13 +157,6 @@ test('Issue #123: an AI takeover after a disconnect is recorded and plays back t
   assert.equal(environmentTogglesLocked({ recording: false, gameOver: false, playback: true }), true);
   assert.equal(environmentTogglesLocked({ recording: true, gameOver: true, playback: false }), false);
   assert.equal(environmentTogglesLocked({ recording: false, gameOver: false, playback: false }), false);
-  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
-  const applyIdx = mainSrc.indexOf('environmentTogglesLocked({');
-  assert.ok(applyIdx > 0, 'applySettings asks the lock before touching the sim');
-  assert.ok(
-    mainSrc.indexOf('sim.setWeatherEnabled?.(settings.weatherEnabled)', applyIdx) > applyIdx,
-    'the weather toggle is applied only in the unlocked branch'
-  );
 });
 
 test('Issue #123: replays recorded under older simulation rules are reported as a version mismatch', () => {
@@ -168,8 +165,6 @@ test('Issue #123: replays recorded under older simulation rules are reported as 
   assert.equal(replaySimVersionDiffers({ simVersion: REPLAY_SIM_VERSION }), false);
   assert.equal(replaySimVersionDiffers({}), false);
   assert.equal(replaySimVersionDiffers(null), false);
-  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
-  assert.match(mainSrc, /if \(versionDiffers\) \{\s*observerHud\?\.showVersionMismatch\(/);
 });
 
 test('Issue #123: the replay summary records the winning alliance and its teams, and relic captures', () => {
