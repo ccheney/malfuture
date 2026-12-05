@@ -1374,7 +1374,7 @@ const voiceCtx = (localTeam, overrides = {}) => ({
   ...overrides,
 });
 
-test('Relic tug-of-war: per-core voice throttle on swaps, own-team drops still voiced, events kept when not voiced (#127)', () => {
+test('Relic tug-of-war: per-core voice throttle on swaps, own-team drops request a voice, events kept when not voiced (#127)', () => {
   const { sim, relic, carrier, announces } = relicTestSim(0);
 
   sim.time = 10.0;
@@ -1416,7 +1416,7 @@ test('Relic tug-of-war: per-core voice throttle on swaps, own-team drops still v
   const ownDrop = announces().find((e) => e.cue === 'relic_dropped');
   assert.ok(ownDrop, 'an own-team drop is never swallowed by the 12 s relic ping dedup');
   assert.equal(ownDrop.voiceForTeam, 0);
-  assert.equal(shouldVoiceAnnounceEvent(ownDrop, voiceCtx(0)), true, 'own-team drops are always voiced');
+  assert.equal(shouldVoiceAnnounceEvent(ownDrop, voiceCtx(0)), true, 'own-team drops pass the consumer voice check');
   assert.equal(shouldVoiceAnnounceEvent(ownDrop, voiceCtx(1)), false, 'the same drop is not voiced for the enemy');
 
   // 18 s after the last voiced alert, a pickup is voiced again
@@ -1429,7 +1429,7 @@ test('Relic tug-of-war: per-core voice throttle on swaps, own-team drops still v
   assert.equal(relic.lastAlertTime, 28.5);
 });
 
-test('A core revealed and picked up 5 s later at the same spot still gets its pickup ping and voice (#127)', () => {
+test('A core revealed and picked up 5 s later at the same spot still gets its pickup ping and a voiced event (#127)', () => {
   const { sim, announces } = relicTestSim(0);
   sim.time = 50.0;
   const fresh = sim.relics.spawnRelicAt(sim.relics.relics[0].x + 30, sim.relics.relics[0].z, { expose: true });
@@ -1474,6 +1474,14 @@ test('Relic voice-throttle state is the same whichever team is watching (#127)',
     sim.relics.tryPickup(c, relic.id);
     sim.time = 35.0;
     sim.relics.dropFromCarrier(c);
+    // lastAlertTime round-trips through the net row and the save
+    const viaNet = relicTestSim(localTeam).sim;
+    viaNet.relics.applyNet(sim.relics.packNet());
+    assert.equal(viaNet.relics.relics[0].lastAlertTime, relic.lastAlertTime, 'applyNet restores lastAlertTime');
+    const viaSave = relicTestSim(localTeam).sim;
+    viaSave.relics.restore(sim.relics.serialize());
+    assert.equal(viaSave.relics.relics[0].lastAlertTime, relic.lastAlertTime, 'restore keeps lastAlertTime');
+    assert.equal(relic.lastAlertTime, 33.0);
     return {
       net: JSON.stringify(sim.relics.packNet().relics),
       save: JSON.stringify(sim.relics.serialize().relics.map((r) => [r.id, r.lastAlertTime])),
