@@ -226,8 +226,8 @@
       <span class="strip-divider" aria-hidden="true"></span>
 
       <div class="time-cluster" role="group" aria-label="Simulation Time Controls">
-        <div id="match-clock" class="strip-clock nm" title="Match Time">00:00</div>
-        <button type="button" id="btn-pause" class="bt ib hud-icon-btn" title="Pause / Resume &amp; Mute Music (Space / P)" aria-label="Pause Simulation" aria-pressed="false">
+        <div id="match-clock" class="strip-clock nm" data-tip="Match Time">00:00</div>
+        <button type="button" id="btn-pause" class="bt ib hud-icon-btn" data-tip="Pause / Resume" data-tip-keys="SPACE P" aria-label="Pause Simulation" aria-pressed="false">
           <svg class="icon-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
             <path d="M5.5 3v10M10.5 3v10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
@@ -235,12 +235,12 @@
             <polygon points="4,2.5 13.5,8 4,13.5" fill="currentColor"/>
           </svg>
         </button>
-        <button type="button" id="btn-speed" class="bt nm hud-speed-btn" title="Cycle Simulation Speed" aria-pressed="false">1×</button>
+        <button type="button" id="btn-speed" class="bt nm hud-speed-btn" data-tip="Simulation Speed" aria-pressed="false">1×</button>
       </div>
       <span class="strip-divider" aria-hidden="true"></span>
 
       <div class="ribbon-resources" role="group" aria-label="Economy and Grid Resources">
-        <div id="res-vtx-mod" class="res-module res-vtx" title="Vitrix Credits &amp; Storage">
+        <div id="res-vtx-mod" class="res-module res-vtx" data-tip="Vitrix Credits &amp; Storage">
           <div class="res-head">
             <span class="lb res-lbl">VTX</span>
             <span id="ribbon-vtx-rate" class="nm res-rate">+0/m</span>
@@ -250,7 +250,7 @@
           <span id="storage-text" class="sr-only">0/2000</span>
         </div>
 
-        <button type="button" id="btn-alloy-market" class="res-module res-module-btn res-alloy" popovertarget="hudv2-market-bar" aria-haspopup="dialog" aria-expanded="false" title="Salvage Alloy &amp; Storage — Click to open Black-Market Exchange">
+        <button type="button" id="btn-alloy-market" class="res-module res-module-btn res-alloy" popovertarget="hudv2-market-bar" aria-haspopup="dialog" aria-expanded="false" data-tip="Salvage Alloy &amp; Storage" data-tip-detail="Black-Market Exchange">
           <div class="res-head">
             <span class="lb res-lbl">ALLOY</span>
             <span id="alloy-rate" class="nm res-rate">+0/m</span>
@@ -260,7 +260,7 @@
           <span id="alloy-storage-text" class="sr-only">0/1600</span>
         </button>
 
-        <div id="res-pop-row" class="res-module res-pop" title="Population Cap — Upgrade Construction Yard to expand">
+        <div id="res-pop-row" class="res-module res-pop" data-tip="Population Cap">
           <div class="res-head">
             <span class="lb res-lbl">POP</span>
             <span id="res-pop-val" class="nm res-val">0/32</span>
@@ -268,7 +268,7 @@
           <div class="bar"><i id="pop-storage-fill" class="bar-i"></i></div>
         </div>
 
-        <div id="res-power-row" class="res-module res-power" title="Grid Power Balance">
+        <div id="res-power-row" class="res-module res-power" data-tip="Grid Power Balance">
           <div class="res-head">
             <span class="lb res-lbl">POWER</span>
             <span id="power-delta" class="nm res-rate">+20</span>
@@ -281,19 +281,19 @@
 
       <div id="hud-system-bar" class="ribbon-controls">
         <div id="music-pill" class="music-pill" role="region" aria-label="Audio and Soundtrack">
-          <button type="button" id="btn-music-picker" class="bt music-picker-btn" popovertarget="music-jukebox-popover" aria-haspopup="dialog" aria-expanded="false" title="Open Soundtrack Jukebox — Choose Any of 44 Calm Tracks" aria-label="Open soundtrack jukebox">
+          <button type="button" id="btn-music-picker" class="bt music-picker-btn" popovertarget="music-jukebox-popover" aria-haspopup="dialog" aria-expanded="false" data-tip="Soundtrack Jukebox" data-tip-detail="44 calm tracks" aria-label="Open soundtrack jukebox">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M6 12V3l7-1.5v9"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="11.5" cy="10.5" r="1.6"/>
             </svg>
-            <span id="music-title" class="music-track-title" title="Active Soundtrack">RUSTBASIN DRIFT</span>
+            <span id="music-title" class="music-track-title" data-tip="Active Soundtrack">RUSTBASIN DRIFT</span>
             <span id="music-mode-badge" class="music-mode-badge sr-only">CALM</span>
           </button>
-          <button type="button" id="btn-music-next" class="bt ib hud-icon-btn" title="Next Soundtrack Track" aria-label="Next Soundtrack Track">
+          <button type="button" id="btn-music-next" class="bt ib hud-icon-btn" data-tip="Next Track" aria-label="Next Soundtrack Track">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 3l7 5-7 5zM13 3v10"/>
             </svg>
           </button>
-          <button type="button" id="btn-music" class="bt ib hud-icon-btn" title="Toggle Soundtrack Music (N)" aria-label="Mute Soundtrack Music" aria-pressed="false">
+          <button type="button" id="btn-music" class="bt ib hud-icon-btn" data-tip="Soundtrack Music" data-tip-keys="N" aria-label="Mute Soundtrack Music" aria-pressed="false">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M6 12.2V4.2l7-1.7v8"/>
               <circle cx="4.5" cy="12.4" r="1.7"/>
@@ -301,38 +301,38 @@
               <line class="mute-slash" x1="2.2" y1="2.2" x2="13.8" y2="13.8" stroke="#ff5a45" stroke-width="2"/>
             </svg>
           </button>
-          <button type="button" id="btn-mute" class="bt ib hud-icon-btn" title="Toggle SFX Audio (M)" aria-label="Mute SFX Audio" aria-pressed="false">
+          <button type="button" id="btn-mute" class="bt ib hud-icon-btn" data-tip="SFX Audio" data-tip-keys="M" aria-label="Mute SFX Audio" aria-pressed="false">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M2 6h3l4-3v10l-4-3H2z"/>
               <path class="sfx-waves" d="M11.5 5.5a3.5 3.5 0 010 5"/>
               <line class="mute-slash" x1="2.2" y1="2.2" x2="13.8" y2="13.8" stroke="#ff5a45" stroke-width="2"/>
             </svg>
           </button>
-          <button type="button" id="btn-voice-ptt" class="bt ib hud-icon-btn" hidden title="Voice Commander Push-to-Talk (Hold V or Click)" aria-label="Voice Commander Push-to-Talk" aria-pressed="false">
+          <button type="button" id="btn-voice-ptt" class="bt ib hud-icon-btn" hidden data-tip="Voice Commander Push-to-Talk" data-tip-keys="V" aria-label="Voice Commander Push-to-Talk" aria-pressed="false">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="6" y="2" width="4" height="7" rx="2"/><path d="M3.5 8a4.5 4.5 0 009 0M8 12.5V15"/>
             </svg>
           </button>
         </div>
 
-        <button type="button" id="btn-fullscreen" class="bt ib hud-icon-btn" title="Fullscreen RTS Mode (Locks Esc / Tab / Cmd+W)" aria-label="Toggle Fullscreen RTS Mode">
+        <button type="button" id="btn-fullscreen" class="bt ib hud-icon-btn" data-tip="Fullscreen RTS Mode" data-tip-detail="Locks Esc, Tab and Cmd+W" aria-label="Toggle Fullscreen RTS Mode">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/>
           </svg>
         </button>
-        <button type="button" id="btn-settings" class="bt ib hud-icon-btn" title="Audio &amp; Game Settings (O)" aria-label="System Settings">
+        <button type="button" id="btn-settings" class="bt ib hud-icon-btn" data-tip="Settings" data-tip-keys="O" aria-label="System Settings">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path stroke-width="2.4" stroke-linecap="butt" d="M8 1v2M8 13v2M1 8h2M13 8h2M11.54 4.46l1.41-1.41M4.46 11.54l-1.41 1.41M11.54 11.54l1.41 1.41M4.46 4.46L3.05 3.05"/>
             <circle cx="8" cy="8" r="4.4"/>
             <circle cx="8" cy="8" r="1.6"/>
           </svg>
         </button>
-        <button type="button" id="btn-help" class="bt ib hud-icon-btn" title="Field Manual (F1)" aria-label="Field Manual">
+        <button type="button" id="btn-help" class="bt ib hud-icon-btn" data-tip="Field Manual" data-tip-keys="F1" aria-label="Field Manual">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M5.5 6a2.5 2.5 0 115 0c0 1.6-2.5 1.8-2.5 3.6M8 12.8v.4"/>
           </svg>
         </button>
-        <button type="button" id="btn-menu" class="bt accent hud-menu-btn" title="Command Menu" aria-keyshortcuts="Escape">MENU</button>
+        <button type="button" id="btn-menu" class="bt accent hud-menu-btn" data-tip="Command Menu" data-tip-keys="ESC" aria-keyshortcuts="Escape">MENU</button>
       </div>
     </header>
 

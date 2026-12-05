@@ -459,3 +459,22 @@ test('the control kit has hover, focus, active and disabled states and five chip
     assert.match(tokens, new RegExp(`\\.ch\\.ch-${tone} \\{`), `chip tone ${tone}`);
   }
 });
+
+test('the ribbon uses the tooltip plate, keys as keycaps, and no native title (#130)', async () => {
+  const { getRibbonTip } = await import('../src/ui/hud.js');
+  const html = read('index.html');
+  const ribbon = html.slice(
+    html.indexOf('<header id="tactical-strip"'),
+    html.indexOf('</header>', html.indexOf('<header id="tactical-strip"'))
+  );
+  assert.equal((ribbon.match(/\stitle="/g) || []).length, 0, 'no native title in the ribbon');
+  assert.ok((ribbon.match(/\sdata-tip="/g) || []).length >= 15);
+  assert.doesNotMatch(ribbon, /Click to open|Hold V or Click|\(Space \/ P\)/);
+  assert.match(ribbon, /id="btn-voice-ptt"[^>]*data-tip-keys="V"/);
+  assert.deepEqual(getRibbonTip({ tip: 'Pause / Resume', tipKeys: 'SPACE P' }), {
+    title: 'Pause / Resume',
+    detail: '',
+    keys: ['SPACE', 'P'],
+  });
+  assert.match(read('src', 'ui', 'hud.ts'), /querySelectorAll<HTMLElement>\('#tactical-strip \[data-tip\]'\)/);
+});

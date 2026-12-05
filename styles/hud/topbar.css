@@ -794,8 +794,6 @@
   color: var(--muted-txt);
 }
 
-
-
 .music-jukebox-popover {
   position: fixed;
   z-index: 32;
@@ -1152,6 +1150,20 @@
   letter-spacing: 0.06em;
   color: #ffffff;
   text-transform: uppercase;
+}
+
+.hud-tip-title:has(.hud-tip-key) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-tip-key {
+  margin-left: auto;
+}
+
+.hud-tip-key + .hud-tip-key {
+  margin-left: 0;
 }
 
 .hud-tip-body {

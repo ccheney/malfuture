@@ -487,6 +487,19 @@ export function updatePerfGovernorPill(
   return el;
 }
 
+/** Ribbon tooltip plate content from a trigger's `data-tip*` attributes (#130). */
+export function getRibbonTip(data: { tip?: string; tipDetail?: string; tipKeys?: string }): {
+  title: string;
+  detail: string;
+  keys: string[];
+} {
+  return {
+    title: data.tip || '',
+    detail: data.tipDetail || '',
+    keys: (data.tipKeys || '').split(/\s+/).filter(Boolean),
+  };
+}
+
 export class HUDController {
   overlayCanvas: HTMLCanvasElement;
   overlayCtx: CanvasRenderingContext2D | null;
@@ -1670,19 +1683,51 @@ export class HUDController {
         { placement: 'bottom', gap: 8 }
       );
     }
+
+    // 4. Ribbon controls and resource modules: the tooltip plate replaces native `title`.
+    //    Each trigger carries `data-tip`, an optional `data-tip-detail` (live values) and
+    //    `data-tip-keys` (rendered as keycaps, never as a sentence).
+    if (this.hudTooltipPopover) {
+      for (const el of document.querySelectorAll<HTMLElement>('#tactical-strip [data-tip]')) {
+        attachFallbackTooltip(
+          el,
+          this.hudTooltipPopover,
+          (trigger, popover) => {
+            const tip = getRibbonTip(trigger.dataset);
+            this._renderSimpleTooltip(popover, tip.title, tip.detail, 'info', tip.keys);
+          },
+          { placement: 'bottom', gap: 8 }
+        );
+      }
+    }
   }
 
-  _renderSimpleTooltip(popoverEl: HTMLElement | null, title: string, body: string, tone = 'info'): void {
+  _renderSimpleTooltip(
+    popoverEl: HTMLElement | null,
+    title: string,
+    body: string,
+    tone = 'info',
+    keys: readonly string[] = []
+  ): void {
     if (!popoverEl) return;
     popoverEl.dataset.tone = tone;
     popoverEl.replaceChildren();
     const hdr = document.createElement('div');
     hdr.className = 'hud-tip-title';
     hdr.textContent = String(title || 'INFO');
-    const desc = document.createElement('div');
-    desc.className = 'hud-tip-body';
-    desc.textContent = String(body || '');
-    popoverEl.append(hdr, desc);
+    for (const key of keys) {
+      const cap = document.createElement('span');
+      cap.className = 'k hud-tip-key';
+      cap.textContent = key;
+      hdr.append(cap);
+    }
+    popoverEl.append(hdr);
+    if (body) {
+      const desc = document.createElement('div');
+      desc.className = 'hud-tip-body';
+      desc.textContent = String(body);
+      popoverEl.append(desc);
+    }
   }
 
   setFactionTheme(factionId: string): void {
@@ -2597,7 +2642,7 @@ export class HUDController {
         : musicState.title || 'Soundtrack';
       if (this._domCache.musicTip !== titleTip) {
         this._domCache.musicTip = titleTip;
-        this.musicTrackTitle.title = titleTip;
+        this.musicTrackTitle.dataset.tipDetail = titleTip;
       }
 
       if (this._domCache.musicManualMode !== manualMode) {
@@ -2746,7 +2791,11 @@ export class HUDController {
     }
     if (this.resVtxModEl) {
       this.resVtxModEl.classList.toggle('is-full', isVtxFull);
-      this.resVtxModEl.title = `Vitrix storage ${credits} / ${storage}`;
+      const vtxTip = `Storage ${credits} / ${storage}`;
+      if (this._domCache.vtxTip !== vtxTip) {
+        this._domCache.vtxTip = vtxTip;
+        this.resVtxModEl.dataset.tipDetail = vtxTip;
+      }
     }
     if (this.vtxRateEl) {
       this._setText(
@@ -2823,7 +2872,7 @@ export class HUDController {
         }
         if (this._domCache.popTip !== popTip) {
           this._domCache.popTip = popTip;
-          this.popRowEl.title = popTip;
+          this.popRowEl.dataset.tipDetail = popTip;
         }
       }
     }
@@ -2840,7 +2889,11 @@ export class HUDController {
     }
     if (this.resPowerRowEl) {
       this.resPowerRowEl.classList.toggle('is-deficit', lowPower);
-      this.resPowerRowEl.title = `Grid supply ${produced}, draw ${consumed}`;
+      const powerTip = `Supply ${produced}, draw ${consumed}`;
+      if (this._domCache.powerTip !== powerTip) {
+        this._domCache.powerTip = powerTip;
+        this.resPowerRowEl.dataset.tipDetail = powerTip;
+      }
     }
     if (this.powerBarFillEl) {
       const barPct = lowPower ? 100 : produced <= 0 ? 0 : clamp((consumed / produced) * 100, 0, 100);
