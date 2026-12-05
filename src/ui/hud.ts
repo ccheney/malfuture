@@ -4037,7 +4037,7 @@ export class HUDController {
           this._expBadgesEl.replaceChildren();
           for (const b of extras.badges) {
             const sp = document.createElement('span');
-            sp.className = b.className || 'badge';
+            sp.className = `ch ${b.className || 'badge'}`;
             sp.textContent = b.label;
             if (b.title) sp.title = b.title;
             this._expBadgesEl.appendChild(sp);
@@ -4335,7 +4335,7 @@ export class HUDController {
       this._expBadgesEl.replaceChildren();
       if (info.ringBadge) {
         const ringEl = document.createElement('span');
-        ringEl.className = 'badge map-ring-badge';
+        ringEl.className = 'ch badge map-ring-badge';
         ringEl.textContent = info.ringBadge;
         ringEl.style.borderColor = accent;
         ringEl.style.color = accent;
@@ -4344,7 +4344,7 @@ export class HUDController {
       for (const bLabel of info.badges || []) {
         if (!bLabel || bLabel === info.ringBadge) continue;
         const sp = document.createElement('span');
-        sp.className = 'badge';
+        sp.className = 'ch badge';
         sp.textContent = bLabel;
         this._expBadgesEl.appendChild(sp);
       }
