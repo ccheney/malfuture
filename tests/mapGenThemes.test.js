@@ -113,27 +113,25 @@ test('Phase 3 (#78): every preset draws its scenes from its MapTheme, places its
 // beyond the base stand-off. 16:9 is the only frame this contract covers. The composer reserves one per
 // spawn before the general fill; there is no nearer pass and no fallback mast.
 //
-// The pass tries the theme's own start-view kits, then the 3x3 skyline_sign_kiosk on every outskirts
-// tile of the frame. The spawns below are still unserved. Each is named with the count of frame tiles
-// beyond the stand-off where the kiosk's centre may stand (outskirts, off lanes, road cores, structure
-// and resource keep-outs) and the rule that refuses each of them: `standoff`, a footprint tile inside the
-// 18-tile base stand-off; `spacing`, too near a site already placed; `asphalt`, a footprint tile on a
-// road. (169, 21) on bridgehead and caldera has no candidate: its frame tiles are district or within
-// four tiles of the map edge. Measured at the played seeds; the list must match exactly.
+// The pass tries the theme's own start-view kits, then the passable 3x3 skyline_sign_kiosk on every
+// outskirts tile of the frame. The spawns below are still unserved. Each is named with the count of
+// frame tiles beyond the stand-off where the kiosk's centre may stand (outskirts, off structure and
+// resource keep-outs) and the rule that refuses each of them, the first that applies: `spacing`, too near
+// a site already placed; then a footprint tile that is inside the 18-tile base stand-off (`standoff`), on
+// a road (`asphalt`), in a resource or structure keep-out, or taken. (169, 21) on bridgehead and caldera
+// has no candidate: its frame tiles are district or within four tiles of the map edge. Measured at the
+// played seeds; the list must match exactly.
 const START_VIEW_UNSERVED = {
   'bridgehead (169, 21)': '0 candidates',
   'caldera (169, 21)': '0 candidates',
-  'triad_foundry (33, 132)': '6 candidates: standoff 5, asphalt 1',
+  'triad_foundry (33, 132)': '10 candidates: standoff 8, asphalt 2',
   'hex_crossing (45, 147)': '1 candidate: standoff 1',
-  'slag_delta (33, 132)': '18 candidates: standoff 11, spacing 4, asphalt 3',
-  'grand_causeway (24, 96)': '11 candidates: spacing 6, standoff 5',
-  'shattered_causeway (24, 96)': '4 candidates: standoff 3, asphalt 1',
-  'resonator_spire (32, 133)': '3 candidates: standoff 3',
-  'resonator_spire (32, 59)': '22 candidates: spacing 16, standoff 6',
-  'sunken_harbor (24, 165)': '15 candidates: spacing 13, standoff 2',
+  'slag_delta (33, 132)': '42 candidates: standoff 17, asphalt 11, resource 7, spacing 4, structure 3',
+  'grand_causeway (24, 96)': '41 candidates: spacing 18, standoff 12, asphalt 6, structure 3, taken 2',
+  'sunken_harbor (24, 165)': '20 candidates: spacing 13, standoff 7',
   'neon_undercity (24, 167)': '19 candidates: spacing 12, standoff 7',
-  'nomad_badlands (32, 133)': '2 candidates: standoff 2',
-  'nomad_badlands (32, 59)': '13 candidates: spacing 9, standoff 4',
+  'nomad_badlands (32, 133)': '11 candidates: spacing 6, standoff 4, structure 1',
+  'nomad_badlands (32, 59)': '33 candidates: spacing 14, standoff 10, asphalt 9',
 };
 test('Phase 3 (#81): every preset spawn starts with a lit skyline sign in its 16:9 frame beyond the base stand-off', () => {
   const unserved = [];
@@ -153,7 +151,7 @@ test('Phase 3 (#81): every preset spawn starts with a lit skyline sign in its 16
     assert.equal(filled, report.startViewSpawnsFilled, `${mapId}: the audit counts the same spawns`);
   }
   assert.deepEqual(unserved.sort(), Object.keys(START_VIEW_UNSERVED).sort(), 'unserved spawns are the named ones');
-  assert.equal(spawns - unserved.length, 64, 'presets serve 64 of 77 spawns');
+  assert.equal(spawns - unserved.length, 67, 'presets serve 67 of 77 spawns');
 });
 
 /** Skyline sign tiles of lit scene sites that are not abandoned, overgrown or ruined (the audit's rule). */
