@@ -109,6 +109,44 @@ export const SCENE_KIT_LORE: Readonly<Record<string, SceneKitLoreEntry>> = {
     ringBadge: 'GRID FEEDER · HIGH VOLTAGE',
   },
 
+  // Hazard grounding kits (6): the scene kit that names the cause on a hazard board
+  hazard_geo_wellhead: {
+    subtitle: 'PRESSURE-CAPPED BORE HEAD',
+    lore: 'A capped geothermal bore coughs scalding steam through cracked relief valves at irregular intervals.',
+    howToUse: 'Time crossings between eruptions; units parked on the vent apron take burst damage.',
+    ringBadge: 'GEO VENT · ERUPTION RISK',
+  },
+  hazard_cryo_rupture: {
+    subtitle: 'SPLIT COOLANT MAIN',
+    lore: 'A burst cryo conduit spills supercooled vapour across the road, frosting armour on contact.',
+    howToUse: 'Route around the frost cloud or seal the leak before sending slow columns through.',
+    ringBadge: 'CRYO LEAK · FROST CLOUD',
+  },
+  hazard_transformer_node: {
+    subtitle: 'OVERLOADED FEEDER CABINET',
+    lore: 'A street feeder node arcs between its busbars whenever the district grid surges.',
+    howToUse: 'Keep infantry clear of the cabinet when the grid flickers; arcs jump to nearby units.',
+    ringBadge: 'TRANSFORMER · ARC HAZARD',
+  },
+  hazard_stealth_edge: {
+    subtitle: 'DENSE CANOPY FRINGE',
+    lore: 'Unpruned bio-park growth closes over the paths, hiding anything that waits beneath the leaves.',
+    howToUse: 'Scout the glade edge before advancing; units inside it are hidden from distant eyes.',
+    ringBadge: 'STEALTH PARK · BLIND CANOPY',
+  },
+  hazard_choke_perimeter: {
+    subtitle: 'LOAD-LIMIT WARNING GATE',
+    lore: 'Strobe-lit warning gates mark a weakened span that can drop under heavy fire.',
+    howToUse: 'Do not stall armour under the span; a collapse cuts the road and anything beneath it.',
+    ringBadge: 'CHOKE · COLLAPSE RISK',
+  },
+  hazard_acid_outfall: {
+    subtitle: 'CORRODED DISCHARGE WEIR',
+    lore: 'Industrial runoff pours over a pitted weir, and the bank below it eats through tread rubber.',
+    howToUse: 'Cross upstream of the outfall; lingering in the runoff wears down hull integrity.',
+    ringBadge: 'ACID OUTFALL · CAUSTIC RUNOFF',
+  },
+
   // Tier 2 Scatter & Infrastructure Kits (18)
   solar_field: {
     subtitle: 'HELIO-CONCENTRATOR ARRAY',

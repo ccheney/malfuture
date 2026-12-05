@@ -3644,7 +3644,7 @@ test('Phase 5 signage poster art (#98): all 8 PNGs are 256x256 on disk and wired
 // Phase 5 (#99): Explored Minimap Place Labels & Bespoke SceneKit Inspector Lore
 // ============================================================================
 test('Phase 5 (#99): minimap draws canonical seeded place names strictly on explored tiles and inspector shows site.name + bespoke kit lore', async () => {
-  const { collectExploredPlaceLabels } = await import('../src/ui/minimap.js');
+  const { collectExploredPlaceLabels, fitMinimapLabelText } = await import('../src/ui/minimap.js');
   const { SCENE_KIT_LORE, getSceneKitLore } = await import('../src/game/mapObjects.js');
   const { TIER3_PLACE_KITS } = await import('../src/game/map/sceneKits/tier3Places.js');
 
@@ -3701,17 +3701,20 @@ test('Phase 5 (#99): minimap draws canonical seeded place names strictly on expl
   drawnTexts.length = 0;
   MinimapController.prototype._drawPlaceLabels.call(miniSelf, textMockCtx, sim, fogGrid, 228, 228);
   assert.ok(
-    drawnTexts.some((d) => d.text === districtPlace.name),
-    'drawPlaceLabels must render canonical explored place name'
+    drawnTexts.some((d) => d.text === fitMinimapLabelText(districtPlace.name)),
+    'drawPlaceLabels must render canonical explored place name (cut to the label width)'
   );
   assert.equal(
-    drawnTexts.some((d) => d.text === hiddenPlace.name),
+    drawnTexts.some((d) => d.text === fitMinimapLabelText(hiddenPlace.name)),
     false,
     'drawPlaceLabels must not leak unexplored place names'
   );
 
-  // 3. Every Tier 1, Tier 2, and Tier 3 SceneKit has bespoke authored lore (never generic)
-  const scenicKits = [...TIER1_VIGNETTE_KITS, ...TIER2_SCATTER_KITS, ...TIER3_PLACE_KITS];
+  // 3. Every scenic and hazard SceneKit has bespoke authored lore (never generic). Rule kits have no
+  // card of their own: the inspector shows the object that stands there.
+  const { DEFAULT_SCENE_KITS } = await import('../src/game/map/sceneKits/index.js');
+  const scenicKits = DEFAULT_SCENE_KITS.filter((k) => !k.id.startsWith('rule_'));
+  assert.ok(scenicKits.length >= TIER1_VIGNETTE_KITS.length + TIER2_SCATTER_KITS.length + TIER3_PLACE_KITS.length + 6);
   const seenLore = new Set();
   for (const kit of scenicKits) {
     assert.ok(SCENE_KIT_LORE[kit.id], `Missing SCENE_KIT_LORE entry for SceneKit "${kit.id}"`);
