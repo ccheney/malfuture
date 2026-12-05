@@ -12,6 +12,13 @@ import {
 } from '../src/ui/hud.js';
 import { Camera, CAMERA_DEFAULTS } from '../src/engine/camera.js';
 import {
+  advanceLobbySceneIndex,
+  LOBBY_SCENE_STORAGE_KEY,
+  LOBBY_SCENES,
+  lobbySceneSources,
+  readLobbySceneIndex,
+} from '../src/ui/lobbyStage.js';
+import {
   CINEMATIC_RETURN_GLIDE_DURATION_SEC,
   OPENING_GLIDE_DURATION_SEC,
   canCancelCameraGlide,
@@ -1362,4 +1369,149 @@ test('alert stack: the HUD merges chips, keeps the LOW POWER reminder out, and m
     main,
     /const ping = typeof sim\.getLatestAlertPing === 'function' \? sim\.getLatestAlertPing\(\) : null;/
   );
+});
+
+test('lobby stage: WebP key art ships at 1600 and 2560 for every scene', () => {
+  assert.deepEqual(LOBBY_SCENES, ['lobby-bg', 'lobby-bg_alt1', 'lobby-bg_alt2']);
+  for (const scene of LOBBY_SCENES) {
+    for (const w of [1600, 2560]) {
+      const file = path.join(rootDir, 'assets', 'lobby-bg', `${scene}-${w}.webp`);
+      assert.ok(fs.existsSync(file), `${scene}-${w}.webp exists`);
+      const head = fs.readFileSync(file).subarray(0, 12);
+      assert.equal(head.subarray(0, 4).toString('latin1'), 'RIFF');
+      assert.equal(head.subarray(8, 12).toString('latin1'), 'WEBP');
+      if (w === 2560) assert.ok(fs.statSync(file).size < 360 * 1024, `${scene}-2560.webp stays small`);
+    }
+  }
+});
+
+test('lobby stage: a plain <img> with relative ./assets/lobby-bg/ URLs, never a CSS url()', () => {
+  const html = read('index.html');
+  const stage = html.match(/<div id="lobby-stage" class="lobby-stage" hidden aria-hidden="true">([\s\S]*?)\n  <\/div>/);
+  assert.ok(stage, 'the stage sits in index.html, hidden until raised');
+  const img = stage[1].match(/<img class="lobby-stage-img"[^>]*>/);
+  assert.ok(img, 'the stage holds the key art as an <img>');
+  assert.match(img[0], /src="\.\/assets\/lobby-bg\/lobby-bg-2560\.webp"/);
+  assert.match(
+    img[0],
+    /srcset="\.\/assets\/lobby-bg\/lobby-bg-1600\.webp 1600w, \.\/assets\/lobby-bg\/lobby-bg-2560\.webp 2560w"/
+  );
+  // Lazy while hidden, so the HTML default never downloads a scene the rotation will not show.
+  assert.match(img[0], /loading="lazy"/);
+  // It is a body-level layer, outside #app (whose children the lobby hides) and before it.
+  assert.ok(html.indexOf('id="lobby-stage"') < html.indexOf('<div id="app">'));
+  const css = read('styles', 'hud', 'lobbyEntrance.css');
+  assert.doesNotMatch(css, /url\(/, 'no CSS url(): Vite would hash and ship the art twice');
+  assert.match(read('styles', 'hud.css'), /@import '\.\/hud\/lobbyEntrance\.css';/);
+  const src = lobbySceneSources(1);
+  assert.equal(src.src, './assets/lobby-bg/lobby-bg_alt1-2560.webp');
+  assert.equal(
+    src.srcset,
+    './assets/lobby-bg/lobby-bg_alt1-1600.webp 1600w, ./assets/lobby-bg/lobby-bg_alt1-2560.webp 2560w'
+  );
+  // The stage is opaque from its first frame; only the scene inside it fades up from black.
+  const rule = css.match(/\n\.lobby-stage \{([^}]*)\}/);
+  assert.ok(rule);
+  assert.match(rule[1], /background-color:\s*#04070c/);
+  assert.match(rule[1], /z-index:\s*8990/);
+  // The layer itself only animates on the way out; the fade-up is on the scene inside it.
+  assert.doesNotMatch(css, /\n\.lobby-stage\.is-raised \{/);
+});
+
+test('lobby stage: scenes rotate one per opening, starting from lobby-bg', () => {
+  const store = new Map();
+  const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
+  assert.equal(readLobbySceneIndex(storage), 0, 'a first visit shows lobby-bg');
+  const shown = [];
+  for (let i = 0; i < 5; i++) {
+    const idx = readLobbySceneIndex(storage);
+    shown.push(LOBBY_SCENES[idx]);
+    advanceLobbySceneIndex(storage, idx);
+  }
+  assert.deepEqual(shown, ['lobby-bg', 'lobby-bg_alt1', 'lobby-bg_alt2', 'lobby-bg', 'lobby-bg_alt1']);
+  store.set(LOBBY_SCENE_STORAGE_KEY, 'junk');
+  assert.equal(readLobbySceneIndex(storage), 0);
+  store.set(LOBBY_SCENE_STORAGE_KEY, '7');
+  assert.equal(readLobbySceneIndex(storage), 1);
+  const throwing = {
+    getItem: () => {
+      throw new Error('denied');
+    },
+    setItem: () => {
+      throw new Error('denied');
+    },
+  };
+  assert.equal(readLobbySceneIndex(throwing), 0);
+  assert.equal(advanceLobbySceneIndex(throwing, 2), 0);
+  // Raising is idempotent, so boot raising the stage and the dialog opening advance it once.
+  const ts = read('src', 'ui', 'lobbyStage.ts');
+  assert.match(ts, /raise\(\): void \{[\s\S]*?if \(this\.raised\) return;/);
+});
+
+test('lobby stage: reduced motion drops the drift and unfold for a short fade', () => {
+  const css = read('styles', 'hud', 'lobbyEntrance.css');
+  const at = css.indexOf('@media (prefers-reduced-motion: reduce)');
+  assert.ok(at >= 0);
+  const block = css.slice(at);
+  assert.match(block, /\.lobby-stage\.is-raised \.lobby-stage-img[^{]*\{\s*animation:\s*none/);
+  assert.match(block, /\.lobby-stage-scene \{\s*animation:\s*lobbyReducedIn 150ms/);
+  assert.match(block, /#skirmish-dialog\.is-entering \{\s*animation:\s*lobbyReducedIn 150ms/);
+  assert.match(block, /#skirmish-dialog\.is-entering \.lobby-fx \{\s*display:\s*none/);
+  assert.match(block, /#skirmish-dialog:not\(\[open\]\) \{\s*transform:\s*none/);
+  // The panel hands its fill to the effect layer only when motion is allowed.
+  assert.match(
+    css,
+    /@media \(prefers-reduced-motion: no-preference\) \{\s*#skirmish-dialog\.is-entering \{\s*background:\s*transparent/
+  );
+  // Both endings clear the entrance classes.
+  assert.match(
+    read('src', 'ui', 'lobbyStage.ts'),
+    /LOBBY_ENTRANCE_END_ANIMATIONS = \['lobbyFxOut', 'lobbyReducedIn'\]/
+  );
+});
+
+test('lobby entrance: only transform, opacity and clip-path animate', () => {
+  const css = read('styles', 'hud', 'lobbyEntrance.css');
+  for (const m of css.matchAll(/@keyframes (\w+) \{([\s\S]*?)\n\}/g)) {
+    const props = [...m[2].matchAll(/^\s*([a-z-]+):/gm)].map((p) => p[1]);
+    for (const prop of props) {
+      assert.ok(['transform', 'opacity', 'clip-path'].includes(prop), `@keyframes ${m[1]} animates ${prop}`);
+    }
+  }
+});
+
+test('lobby stage: every open path covers the canvas before the splash or debrief can reveal it', () => {
+  const main = read('src', 'main.ts');
+  // Boot: raised under the splash before complete() starts its fade.
+  const raiseAt = main.indexOf('dialogs.lobbyStage.raise();');
+  const completeAt = main.indexOf(
+    'await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });'
+  );
+  assert.ok(raiseAt > 0 && completeAt > raiseAt, 'the stage is raised before the splash fades');
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  // Every other path goes through openSkirmish, which raises before showModal.
+  const openAt = dialogs.indexOf('\n  openSkirmish({');
+  assert.ok(openAt > 0);
+  const open = [dialogs.slice(openAt, dialogs.indexOf('\n  _syncCommandSurrenderUi(', openAt))];
+  const r = open[0].indexOf('stage?.raise();');
+  const s = open[0].indexOf('this.skirmishDialog.showModal();');
+  const p = open[0].indexOf('playLobbyEntrance(this.skirmishDialog, stage);');
+  assert.ok(r > 0 && s > r && p > s, 'raise, then showModal, then the entrance');
+  // CHANGE SETUP raises on the submit, before the queued close event opens the lobby.
+  assert.match(
+    dialogs,
+    /endgameDialog\.addEventListener\('submit'[\s\S]*?submitter\?\.value === 'setup'\) this\.lobbyStage\.raise\(\)/
+  );
+  // A close lowers the stage only if nothing reopened the lobby since.
+  assert.match(
+    dialogs,
+    /if \(!skirmishDialog\.open\) \{\s*endLobbyEntrance\(skirmishDialog\);\s*this\.lobbyStage\.lower\(\);/
+  );
+  // The stage replaces the blurred battlefield backdrop.
+  assert.match(
+    read('styles', 'hud', 'lobbyEntrance.css'),
+    /#skirmish-dialog::backdrop \{\s*background:\s*transparent;\s*backdrop-filter:\s*none;/
+  );
+  // The splash scene waits in black while booting; its fade-up starts with the splash fade.
+  assert.match(read('styles', 'hud', 'lobbyEntrance.css'), /body\.is-booting \.lobby-stage-scene \{\s*opacity:\s*0;/);
 });

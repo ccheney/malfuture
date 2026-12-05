@@ -6546,13 +6546,16 @@ async function main(): Promise<void> {
           sectorShopNames.length > 0 ? sectorShopNames[Math.floor(timeSec / 30) % sectorShopNames.length] : '';
         renderer.updateSignageState?.(signageState);
       }
-      renderer?.render(
-        renderSim as unknown as RenderSimulationLike,
-        camera as unknown as RenderCameraLike,
-        renderUiStateObj as unknown as RenderUiStateLike,
-        timeSec,
-        alpha
-      );
+      // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
+      if (!dialogs?.lobbyStage?.covering) {
+        renderer?.render(
+          renderSim as unknown as RenderSimulationLike,
+          camera as unknown as RenderCameraLike,
+          renderUiStateObj as unknown as RenderUiStateLike,
+          timeSec,
+          alpha
+        );
+      }
       minimap.render(
         renderSim as unknown as MinimapSimLike,
         camera as unknown as MinimapCameraLike,
@@ -6661,6 +6664,9 @@ async function main(): Promise<void> {
 
   if (!externalMatchStarted && !deepLinkReplayHandled) {
     document.body?.classList?.add('in-lobby');
+    // Raise the lobby stage under the splash before it can fade: the splash then crossfades onto
+    // the lobby key art, never onto the battlefield behind it.
+    dialogs.lobbyStage.raise();
   }
   if (!deepLinkReplayHandled) {
     await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });
