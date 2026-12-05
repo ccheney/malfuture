@@ -6,6 +6,9 @@ import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
 import { MAP_CATALOG } from '../src/game/config.js';
 import { MAPGEN_VERSION, generateMap, generateProceduralMap, resolveMapSeed, BIOME } from '../src/game/mapGen.js';
 import { WAVE6_PASSABLE_PROP_TYPES } from '../src/assets/cityPropsWave6.js';
+import { WAVE7_PASSABLE_PROP_TYPES } from '../src/assets/cityPropsWave7.js';
+
+const PASSABLE_PROP_TYPES = new Set([...WAVE6_PASSABLE_PROP_TYPES, ...WAVE7_PASSABLE_PROP_TYPES]);
 import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { Simulation } from '../src/game/simulation.js';
@@ -16,6 +19,7 @@ import {
   GATEWAY_SIGN_MOUNT_TYPES,
 } from '../src/game/map/propPlacement.js';
 import { getZoneAt } from '../src/game/map/landUse.js';
+import { getThemeNaturalSet } from '../src/game/map/mapThemes.js';
 import { auditMap } from '../src/game/map/mapAudit.js';
 import { classifyRoadLinkWeights, ROAD_WEIGHT_HIGHWAY, ROAD_WEIGHT_SPUR } from '../src/game/sim/cityAmbient.js';
 import { networkUtilitySiteKeys } from './helpers.js';
@@ -72,7 +76,7 @@ test('Phase 2a Scene Kits: 12 Tier-1 vignette kits compose from registry with sp
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   let passableSeen = 0;
   for (const p of sim.destructibleProps) {
-    if (WAVE6_PASSABLE_PROP_TYPES.has(p.type)) {
+    if (PASSABLE_PROP_TYPES.has(p.type)) {
       passableSeen++;
       assert.equal(p.blocksPath, false, `Passable prop ${p.type} must not block unit paths`);
       assert.equal(p.blockedTiles.length, 0, `Passable prop ${p.type} must have empty blockedTiles`);
@@ -170,19 +174,29 @@ test('Phase 2a Objective Kits: every objective hosts one passable framing rule o
       anchorKeys.add(key);
       assert.equal(site.blocking, 'none', `${mapId}: rule site ${site.id} must be blocking='none'`);
 
+      // #67, #68: a kit's one declared landmark (substation yard, pump house) blocks; every other
+      // part of a rule frame stays passable. Both stand outside the capture ring.
+      const landmarkType = RULE_OBJECTIVE_KITS.find((k) => k.id === site.kitId)?.landmark?.propType;
+      let landmarks = 0;
       for (const pid of site.propIds) {
         const prop = propById.get(pid);
         assert.ok(prop, `${mapId}: rule site ${site.id} prop ${pid} must exist in map.props`);
-        assert.ok(
-          WAVE6_PASSABLE_PROP_TYPES.has(prop.type),
-          `${mapId}: rule site ${site.id} prop ${prop.type} must be passable`
-        );
+        if (landmarkType && prop.type === landmarkType) {
+          landmarks++;
+          assert.equal(PASSABLE_PROP_TYPES.has(prop.type), false, `${mapId}: ${site.id} landmark ${prop.type} blocks`);
+        } else {
+          assert.ok(
+            PASSABLE_PROP_TYPES.has(prop.type),
+            `${mapId}: rule site ${site.id} prop ${prop.type} must be passable`
+          );
+        }
         const dist = Math.hypot(prop.x - site.x, prop.z - site.z);
         assert.ok(
           dist >= 5.0 - 1e-4,
           `${mapId}: rule site ${site.id} prop ${prop.type} violates 5u capture radius (dist=${dist.toFixed(2)})`
         );
       }
+      assert.ok(landmarks <= 1, `${mapId}: ${site.id} has at most one landmark, got ${landmarks}`);
     }
 
     // Verify all placed objectives on the map are hosted by a rule site
@@ -208,13 +222,13 @@ test('Phase 2a Objective Kits: every objective hosts one passable framing rule o
 });
 
 test('Shared terrain fields, widened lanes, and land-use zones are pure, complete on outskirts, and deterministic (#47)', async () => {
-  assert.equal(MAPGEN_VERSION, 3, 'MAPGEN_VERSION must be bumped to 3 for Phase 2a');
+  assert.equal(MAPGEN_VERSION, 4, 'MAPGEN_VERSION is 4 since Phase 3 changed preset seeds and themes (#79)');
 
   for (const relPath of ['src/game/map/fields.ts', 'src/game/map/landUse.ts']) {
     const src = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
     assert.equal(/\bfrom\s+['"][^'"]*(?:engine|ui|ai)\b/.test(src), false, `${relPath} must not import engine/ui/ai`);
     assert.equal(
-      /\b(?:Math\.(?:sin|cos|tan|atan2|pow|exp|log|sqrt|random)|Date\.now|window|document)\b/.test(src),
+      /\b(?:Math\.(?:sin|cos|tan|atan2|pow|exp|log|sqrt|hypot|random)|Date\.now|window|document)\b/.test(src),
       false,
       `${relPath} must be pure and free of transcendental maths`
     );
@@ -335,8 +349,8 @@ test('Shared terrain fields, widened lanes, and land-use zones are pure, complet
   }
 
   // Determinism check across identical seeds
-  const presetA = generateMap('bridgehead', 1337);
-  const presetB = generateMap('bridgehead', 1337);
+  const presetA = generateMap('bridgehead');
+  const presetB = generateMap('bridgehead');
   assert.deepEqual(presetA.fields, presetB.fields);
   assert.deepEqual(presetA.zones, presetB.zones);
 
@@ -351,7 +365,7 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
     const src = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
     assert.equal(/\bfrom\s+['"][^'"]*(?:engine|ui|ai)\b/.test(src), false, `${relPath} must not import engine/ui/ai`);
     assert.equal(
-      /\b(?:Math\.(?:sin|cos|tan|atan2|pow|exp|log|sqrt|random)|Date\.now|window|document)\b/.test(src),
+      /\b(?:Math\.(?:sin|cos|tan|atan2|pow|exp|log|sqrt|hypot|random)|Date\.now|window|document)\b/.test(src),
       false,
       `${relPath} must remain pure and free of transcendental maths`
     );
@@ -455,8 +469,8 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
 
   // 2. Compose kits onto real maps, verify invariants, spurs, keepouts, determinism & Phase 1 audit
   for (const mapId of ['rustbasin', 'bridgehead', 'quadrant_megaplex']) {
-    const mapA = generateMap(mapId, 1337, { previewOnly: true });
-    const mapB = generateMap(mapId, 1337, { previewOnly: true });
+    const mapA = generateMap(mapId, undefined, { previewOnly: true });
+    const mapB = generateMap(mapId, undefined, { previewOnly: true });
     const basePf = new Pathfinder(mapA);
     const baseSpawnDist = basePf.findPath(mapA.spawns[0].tx, mapA.spawns[0].tz, mapA.spawns[1].tx, mapA.spawns[1].tz, {
       smooth: false,
@@ -538,7 +552,7 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
   }
 
   // 3. A need that loses its feed after planning leaves the site 'abandoned', with signs and lights omitted
-  const unmetMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  const unmetMap = generateMap('rustbasin', undefined, { previewOnly: true });
   unmetMap.sceneSites = [];
   unmetMap.props = [];
   unmetMap.ambientEmitters = [];
@@ -752,8 +766,8 @@ test('Seeded placeNames grammar fills unique canonical names for every worldGrap
 
   // 2. Identical (mapId, seed) produces identical place names across runs (presets + procedural)
   for (const mapId of ['rustbasin', 'bridgehead', 'caldera', 'maglev_ringline', 'sunken_harbor']) {
-    const mapA = generateMap(mapId, 1337);
-    const mapB = generateMap(mapId, 1337);
+    const mapA = generateMap(mapId);
+    const mapB = generateMap(mapId);
     assert.deepEqual(
       mapA.worldGraph.places.map((p) => p.name),
       mapB.worldGraph.places.map((p) => p.name),
@@ -801,7 +815,7 @@ test('Seeded placeNames grammar fills unique canonical names for every worldGrap
   }
 
   // 4. Sync with sceneSites when sceneSites exist (both road-linked and off-grid sites)
-  const sceneMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  const sceneMap = generateMap('rustbasin', undefined, { previewOnly: true });
   const sampleKits = [
     {
       id: 'place_name_road_kit',
@@ -874,10 +888,10 @@ test('Seeded placeNames grammar fills unique canonical names for every worldGrap
 
 test('District skirts, highway gateway sign mounts, link lane clearance, non-blocking track dressing, and link-weighted traffic (#52)', () => {
   const sampleMaps = [
-    generateMap('rustbasin', 1337),
-    generateMap('quadrant_megaplex', 1337),
-    generateMap('bridgehead', 1337),
-    generateMap('caldera', 1337),
+    generateMap('rustbasin'),
+    generateMap('quadrant_megaplex'),
+    generateMap('bridgehead'),
+    generateMap('caldera'),
     generateProceduralMap({ players: 4, theme: 'megacity', waterLevel: 'rivers', seed: 4242 }),
   ];
 
@@ -885,7 +899,7 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
     Boolean(PROP_SPECS[p.type]) &&
     p.type !== 'skyDrone' &&
     p.type !== 'acidIslet' &&
-    !WAVE6_PASSABLE_PROP_TYPES.has(p.type) &&
+    !PASSABLE_PROP_TYPES.has(p.type) &&
     PROP_SPECS[p.type]?.passable !== true;
 
   for (const map of sampleMaps) {
@@ -963,8 +977,8 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
 
   // 5. Link-weighted traffic: highways carry significantly more ground traffic per tile than spurs deterministically
   for (const mapId of ['rustbasin', 'quadrant_megaplex']) {
-    const simA = new Simulation({ mapId, mapSeed: 1337, enableAI: false });
-    const simB = new Simulation({ mapId, mapSeed: 1337, enableAI: false });
+    const simA = new Simulation({ mapId, enableAI: false });
+    const simB = new Simulation({ mapId, enableAI: false });
     assert.equal(simA.groundTraffic.length, 680, `${mapId}: expected 680 ground cars`);
     assert.deepEqual(
       simA.groundTraffic.slice(0, 40).map((c) => [c.tx, c.tz, c.nextTx, c.nextTz]),
@@ -998,30 +1012,35 @@ test('District skirts, highway gateway sign mounts, link lane clearance, non-blo
 });
 
 test('Natural-only outskirts scatter filtered by terrain mask and zone, off scenes, districts, links & lanes (#54)', () => {
-  const NATURAL_OUTSKIRTS_PROPS = new Set([
-    'acidIslet',
-    'rockCrag',
-    'treeCluster',
-    'cyberPineGrove',
-    'sporeFern',
-    'bushMoss',
-  ]);
   const SCATTER_STAGES = new Set(['acid_islet', 'rock_crag', 'tree_cluster', 'spore_fern', 'bush_moss']);
   const FORBIDDEN_SCATTER_STAGES = new Set(['sky_drone', 'frontier_outpost', 'scatter']);
-  const ALLOWED_ZONES_BY_PROP = {
-    acidIslet: new Set(['waterfront', 'crystal_blight', 'scrap_wastes', 'open_flats', 'border']),
-    rockCrag: new Set(['energy_belt', 'border', 'scrap_wastes', 'open_flats', 'crystal_blight', 'industrial_fringe']),
-    treeCluster: new Set(['waterfront', 'market_fringe', 'crystal_blight', 'open_flats', 'border']),
-    cyberPineGrove: new Set(['waterfront', 'market_fringe', 'crystal_blight', 'open_flats', 'border']),
-    sporeFern: new Set(['crystal_blight', 'waterfront', 'scrap_wastes', 'open_flats']),
-    bushMoss: new Set(['waterfront', 'crystal_blight', 'market_fringe', 'open_flats', 'border', 'scrap_wastes']),
+  // Zones are checked by the stage that placed the prop: since #77 a stage draws from its map's natural
+  // set (a rock stage may place a boulder field), and each stage keeps its own land-use zones.
+  const ALLOWED_ZONES_BY_STAGE = {
+    acid_islet: new Set(['waterfront', 'crystal_blight', 'scrap_wastes', 'open_flats', 'border']),
+    rock_crag: new Set(['energy_belt', 'border', 'scrap_wastes', 'open_flats', 'crystal_blight', 'industrial_fringe']),
+    tree_cluster: new Set(['waterfront', 'market_fringe', 'crystal_blight', 'open_flats', 'border']),
+    spore_fern: new Set(['crystal_blight', 'waterfront', 'scrap_wastes', 'open_flats']),
+    bush_moss: new Set(['waterfront', 'crystal_blight', 'market_fringe', 'open_flats', 'border', 'scrap_wastes']),
+  };
+  // A stage places only natural props from its map's own natural set (#77), or its stage default.
+  const stageTypes = (map) => {
+    const set = getThemeNaturalSet(map.mapTheme);
+    const pool = (list, fallback) => new Set(list.length > 0 ? list : [fallback]);
+    return {
+      acid_islet: new Set(set.isletProps),
+      rock_crag: pool(set.rockProps, 'rockCrag'),
+      tree_cluster: pool(set.treeProps, 'treeCluster'),
+      spore_fern: pool(set.fernProps, 'sporeFern'),
+      bush_moss: pool(set.bushProps, 'bushMoss'),
+    };
   };
 
   const maps = [
-    generateMap('rustbasin', 1337),
-    generateMap('bridgehead', 1337),
-    generateMap('caldera', 1337),
-    generateMap('quadrant_megaplex', 1337),
+    generateMap('rustbasin'),
+    generateMap('bridgehead'),
+    generateMap('caldera'),
+    generateMap('quadrant_megaplex'),
     generateProceduralMap({ players: 4, theme: 'megacity', waterLevel: 'rivers', seed: 4242 }),
     generateProceduralMap({ players: 4, theme: 'acid_marsh', waterLevel: 'islands', seed: 888 }),
   ];
@@ -1052,6 +1071,7 @@ test('Natural-only outskirts scatter filtered by terrain mask and zone, off scen
       }
     }
 
+    const typesByStage = stageTypes(map);
     let naturalScatterCount = 0;
     for (const p of map.props) {
       assert.equal(
@@ -1062,8 +1082,8 @@ test('Natural-only outskirts scatter filtered by terrain mask and zone, off scen
       if (!SCATTER_STAGES.has(p.stage)) continue;
       naturalScatterCount++;
       assert.ok(
-        NATURAL_OUTSKIRTS_PROPS.has(p.type),
-        `${map.id}: outskirts scatter stage ${p.stage} placed non-natural ${p.type}`
+        typesByStage[p.stage].has(p.type),
+        `${map.id}: outskirts scatter stage ${p.stage} placed ${p.type}, outside its natural set`
       );
 
       const pt = map.worldToTile(p.x, p.z);
@@ -1087,7 +1107,7 @@ test('Natural-only outskirts scatter filtered by terrain mask and zone, off scen
       const z = getZoneAt(map.zones, pt.tx, pt.tz);
       if (z !== null) {
         assert.ok(
-          ALLOWED_ZONES_BY_PROP[p.type].has(z),
+          ALLOWED_ZONES_BY_STAGE[p.stage].has(z),
           `${map.id}: ${p.type} scattered in disallowed land-use zone "${z}" at (${pt.tx},${pt.tz})`
         );
       }

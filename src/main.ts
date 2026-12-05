@@ -31,6 +31,7 @@ import {
 } from './game/config.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
+import { resolveSkirmishSeed } from './game/map/constants.js';
 import { Simulation, validateSavedMatchPayload, type SimBuildingState, type SimUnitState } from './game/simulation.js';
 import { VersionMismatchError, versionRefusalMessage } from './game/versionRefusal.js';
 import {
@@ -1562,7 +1563,7 @@ async function main(): Promise<void> {
           }
         : null;
     // A preset only honours an explicit top-level seed; procedural.seed is read for procedural maps only.
-    const mapSeed = resolveMapSeed(mapId, opts.seed, opts.procedural?.seed ?? opts.seed ?? procedural?.seed);
+    const mapSeed = resolveSkirmishSeed(mapId, opts, procedural);
     const startingCredits = opts.startingCredits ?? currentMatchOpts.startingCredits;
     const mutators = opts.mutators ?? currentMatchOpts.mutators ?? null;
     const soloCallsignRaw = (dialogsRef?.mpCallsignInput?.value || cachedLocalStorageCallsign || 'Commander')

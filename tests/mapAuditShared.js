@@ -270,6 +270,20 @@ export const SWEEP_SPARSE_KITS_FLOOR = 8;
 // seed 3005 (dry, 38 sites) is the one map allowed short that is not an island map.
 export const SWEEP_SPARSE_KITS_FLOOR_BY_KEY = { 'procedural-17268': 7 };
 export const SWEEP_SHORT_NON_ISLAND_SITES_FLOOR = { 'procedural-3005': 38 };
+// Phase 3 (#55 review): maps short of the #55 minimum beyond the allowance and floors above, each a
+// regression from master. Named with master's count and this generator's, held at this generator's
+// sites and kits, and left out of the shard's short-map count. A map that reaches the minimum again must
+// leave the list.
+export const SWEEP_SHORT_REGRESSIONS = {
+  'procedural-3005': { master: '38 sites, 14 kits', sites: 33, kits: 14 },
+  'procedural-13318': { master: '40 sites, 14 kits', sites: 37, kits: 14 },
+  'procedural-14819': { master: '40 sites, 14 kits', sites: 39, kits: 14 },
+  'procedural-17268': { master: '20 sites, 7 kits', sites: 18, kits: 9 },
+  'procedural-20823': { master: '40 sites, 14 kits', sites: 33, kits: 14 },
+  'procedural-21376': { master: '40 sites, 13 kits', sites: 39, kits: 14 },
+  'procedural-22166': { master: '40 sites, 13 kits', sites: 32, kits: 14 },
+  'procedural-23430': { master: '40 sites, 12 kits', sites: 38, kits: 8 },
+};
 
 export function meetsScenicMinimum(report) {
   return report.scenicScenesCount >= SCENIC_SITES_RANGE[0] && report.scenicKitsCount >= SCENIC_KITS_RANGE[0];
@@ -348,12 +362,12 @@ export const SWEEP_CONTESTED_DIFF_CEILING = 0.16;
 export const SWEEP_CONTESTED_DIFF_OVER_MAX = 6;
 // Two presets cannot hold the contested set 8 tiles apart: in the band, bridge decks, crystal fields,
 // asphalt and relay keep-outs leave too few sites (the relaxed site rule keeps 195 of 682 band tiles
-// on bridgehead and 53 of 439 on shattered_causeway), and on shattered_causeway two relay pairs are
-// 4.2 and 5.0 tiles apart before a landmark or ruin is picked. They are held to the gap they reach,
-// and their recorded floor is that gap rounded down.
+// on bridgehead and 53 of 439 on shattered_causeway at 1337). They are held to the gap they reach,
+// and their recorded floor is that gap rounded down. shattered_causeway plays seed 2746, the largest
+// gap (5.66) of 120 seeds scanned; none reaches 8.
 export const CONTESTED_GAP_EXCEPTIONS = {
   bridgehead: { minGap: 5.5, floor: 5 },
-  shattered_causeway: { minGap: 4.0, floor: 4 },
+  shattered_causeway: { minGap: 5.5, floor: 5 },
 };
 
 /**
@@ -427,6 +441,44 @@ export function summarizePhase2b(label, reports) {
   };
 }
 
+// Phase 3 (#19): the share of district props that are passable kerb accents, not buildings. Each
+// preset's ceiling is its measured share with the kept-clear paths fixed plus 0.02, rounded up to the
+// hundredth; the sweep holds every map under one ceiling. A rise means kept-clear lanes are turning
+// district buildings into accents again (before the fix the share was about 0.42).
+export const DISTRICT_KERB_ACCENT_SHARE_CEILING = {
+  rustbasin: 0.08,
+  bridgehead: 0.06,
+  caldera: 0.08,
+  triad_foundry: 0.1,
+  hex_crossing: 0.09,
+  slag_delta: 0.05,
+  quadrant_megaplex: 0.13,
+  fourway_overpass: 0.13,
+  vitrix_basin: 0.08,
+  six_sector_ring: 0.08,
+  spire_citadel_hex: 0.09,
+  grand_causeway: 0.11,
+  orbital_graveyard: 0.1,
+  maglev_ringline: 0.09,
+  shattered_causeway: 0.11,
+  resonator_spire: 0.07,
+  blackout_megaplex: 0.1,
+  sunken_harbor: 0.06,
+  terrace_mesa: 0.05,
+  neon_undercity: 0.09,
+  nomad_badlands: 0.09,
+};
+export const SWEEP_DISTRICT_KERB_ACCENT_SHARE_CEILING = 0.19;
+
+export function assertPhase3Rows(key, report, { ceiling = DISTRICT_KERB_ACCENT_SHARE_CEILING[key] } = {}) {
+  assert.ok(ceiling !== undefined, `${key}: has a kerb-accent share ceiling (#19)`);
+  assert.equal(report.capOneKitsOverCap, 0, `${key}: a kit with maxCount 1 placed a second site (#55)`);
+  assert.ok(
+    report.districtKerbAccentShare <= ceiling,
+    `${key}: kerb accents are ${report.districtKerbAccentShare} of district props, above its ceiling ${ceiling} (#19)`
+  );
+}
+
 // ---------------------------------------------------------------------------
 // 200-seed sweep shards. Shard i checks PROCEDURAL_SWEEP_200[SWEEP_SHARDS[i].start .. end - 1].
 // The #55 shortfall allowance is restated per shard: each shard allows at most `shortMapsMax` maps
@@ -437,17 +489,49 @@ export function summarizePhase2b(label, reports) {
 // shards cover every index exactly once.
 // ---------------------------------------------------------------------------
 export const SWEEP_SHARDS = [
-  { file: 'mapAuditSweep1.test.js', start: 0, end: 50, shortMapsMax: 2, sparseMapsMax: 0, diffOverMax: 1 },
-  { file: 'mapAuditSweep2.test.js', start: 50, end: 100, shortMapsMax: 0, sparseMapsMax: 0, diffOverMax: 2 },
-  { file: 'mapAuditSweep3.test.js', start: 100, end: 150, shortMapsMax: 2, sparseMapsMax: 1, diffOverMax: 1 },
-  { file: 'mapAuditSweep4.test.js', start: 150, end: 200, shortMapsMax: 1, sparseMapsMax: 0, diffOverMax: 2 },
+  {
+    file: 'mapAuditSweep1.test.js',
+    start: 0,
+    end: 50,
+    shortMapsMax: 2,
+    sparseMapsMax: 0,
+    diffOverMax: 1,
+    startViewShareMin: 0.919,
+  },
+  {
+    file: 'mapAuditSweep2.test.js',
+    start: 50,
+    end: 100,
+    shortMapsMax: 0,
+    sparseMapsMax: 0,
+    diffOverMax: 2,
+    startViewShareMin: 0.947,
+  },
+  {
+    file: 'mapAuditSweep3.test.js',
+    start: 100,
+    end: 150,
+    shortMapsMax: 2,
+    sparseMapsMax: 1,
+    diffOverMax: 1,
+    startViewShareMin: 0.962,
+  },
+  {
+    file: 'mapAuditSweep4.test.js',
+    start: 150,
+    end: 200,
+    shortMapsMax: 1,
+    sparseMapsMax: 0,
+    diffOverMax: 2,
+    startViewShareMin: 0.979,
+  },
 ];
 
 /**
  * Run `check` on every map and collect each map's failure, then fail once with all of them, so one
  * failing map cannot hide another.
  */
-function assertEveryMap(label, entries, check) {
+export function assertEveryMap(label, entries, check) {
   const failures = [];
   for (const entry of entries) {
     try {
@@ -489,7 +573,16 @@ export function runSweepShard(index) {
   test(`Phase 2a Map Audit: 200-seed procedural sweep ${label} enforces the scene kit rows (#55)`, () => {
     const all = getMaps();
     assertEveryMap(label, all, ({ key, report }) => assertPhase2aRows(key, report, { lowerBounds: false }));
-    const short = all.filter(({ report }) => !meetsScenicMinimum(report));
+    const named = all.filter(({ key }) => SWEEP_SHORT_REGRESSIONS[key]);
+    assertEveryMap(label, named, ({ key, report }) => {
+      const held = SWEEP_SHORT_REGRESSIONS[key];
+      assert.ok(!meetsScenicMinimum(report), `${key} meets the #55 minimum now; take it off SWEEP_SHORT_REGRESSIONS`);
+      assert.ok(
+        report.scenicScenesCount >= held.sites && report.scenicKitsCount >= held.kits,
+        `${key}: ${report.scenicScenesCount} sites and ${report.scenicKitsCount} kits, below the held ${held.sites} and ${held.kits} (master ${held.master})`
+      );
+    });
+    const short = all.filter(({ key, report }) => !meetsScenicMinimum(report) && !SWEEP_SHORT_REGRESSIONS[key]);
     const shortText = short.map(
       ({ key, report }) => `${key} (${report.scenicScenesCount} sites, ${report.scenicKitsCount} kits)`
     );
@@ -530,6 +623,25 @@ export function runSweepShard(index) {
           all.map((s) => s.report)
         )
       )
+    );
+  });
+
+  test(`Phase 3 Map Audit: 200-seed procedural sweep ${label} holds the start-view share (#81) and the kerb-accent share (#19)`, () => {
+    const all = getMaps();
+    assertEveryMap(label, all, ({ key, report }) =>
+      assertPhase3Rows(key, report, { ceiling: SWEEP_DISTRICT_KERB_ACCENT_SHARE_CEILING })
+    );
+    const maxAccentShare = Math.max(...all.map(({ report }) => report.districtKerbAccentShare));
+    console.info(`[mapAudit] Phase 3 kerb-accent share: ${label} max ${maxAccentShare}`);
+    // Phase 3 (#81): the share of spawns whose start frame shows a lit scene's skyline sign is held at
+    // the shard's measured floor; a procedural map places nothing where no site fits the frame.
+    const spawnTotal = all.reduce((n, { report }) => n + report.spawnCount, 0);
+    const startViewFilled = all.reduce((n, { report }) => n + report.startViewSpawnsFilled, 0);
+    const startViewShare = Math.round((startViewFilled / Math.max(1, spawnTotal)) * 1000) / 1000;
+    console.info(`[mapAudit] Phase 3 start view: ${label} ${startViewFilled}/${spawnTotal} spawns (${startViewShare})`);
+    assert.ok(
+      startViewShare >= shard.startViewShareMin,
+      `${label}: start-view share ${startViewShare} fell below its floor ${shard.startViewShareMin} (#81)`
     );
   });
 

@@ -7,10 +7,10 @@
 import { MAP_SIZE } from '../engine/math.js';
 
 export const WAVE2_MAP_SEEDS = {
-  sunken_harbor: 1940023,
-  terrace_mesa: 2051147,
-  neon_undercity: 2162281,
-  nomad_badlands: 2273399,
+  sunken_harbor: 11003,
+  terrace_mesa: 12497,
+  neon_undercity: 8627,
+  nomad_badlands: 14951,
 };
 
 export const WAVE2_HAZARD_CONFIG = {

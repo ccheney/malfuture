@@ -4,11 +4,19 @@
  */
 
 import { WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
-import type { MapDataFields, MapGenerationMetrics } from './constants.js';
+import { WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
+import {
+  KERB_PASSABLE_ACCENTS,
+  SKYLINE_SIGN_PROP_TYPES,
+  isTileInStartViewport,
+  type MapDataFields,
+  type MapGenerationMetrics,
+} from './constants.js';
 import { buildTerrainStepMask, octileCostField, RAW_COST_INF } from './fields.js';
 import { buildWalkableOutskirtsMask } from './landUse.js';
-import { buildLinkLaneClearanceMask } from './propPlacement.js';
-import { SCENE_BASE_KEEPOUT_RADIUS } from './sceneComposer.js';
+import { NON_BLOCKING_AMBIENT_PROPS, blockingFootprintTiles, buildLinkLaneClearanceMask } from './propPlacement.js';
+import { HAZARD_SITE_REACH, SCENE_BASE_KEEPOUT_RADIUS } from './sceneComposer.js';
+import { getSceneKitById } from './sceneKits/index.js';
 import { smallestPairGap } from './contestedAnchors.js';
 import { tunnelCrossSectionTiles } from './crossings.js';
 import {
@@ -60,15 +68,17 @@ const NATURE_AND_AMBIENT_PROPS = new Set([
   'acidIslet',
   'skyDrone',
   'cyberPineGrove',
-]);
-
-const NON_BLOCKING_AMBIENT_PROPS = new Set([
-  'treeCluster',
-  'bushMoss',
-  'sporeFern',
-  'rockCrag',
-  'acidIslet',
-  'skyDrone',
+  'deadTree',
+  'stumpCluster',
+  'boulderField',
+  'rockSpire',
+  'reedBed',
+  'dryGrassTuft',
+  'thornScrub',
+  'marshFungus',
+  'scavengerDroneFlock',
+  'dustDevilVortex',
+  'ashMothSwarm',
 ]);
 
 /** Unreached walk cost (`RAW_COST_INF` of `octileCostField`). */
@@ -349,8 +359,10 @@ export interface MapAuditReport {
   scenicScenesCount: number;
   /** Scene sites of objective kits (with a `rule`). */
   ruleScenesCount: number;
-  /** Distinct scenic kits used on this map. The #55 table wants 10 to 14. */
+  /** Distinct scenic kits used on this map, the small start-view kit left out. The #55 table wants 10 to 14. */
   scenicKitsCount: number;
+  /** Scenic kits with `maxCount` 1 that placed more than one site (#55 review). Must be 0. */
+  capOneKitsOverCap: number;
   /** Distinct objective kits used on this map. */
   objectiveKitsCount: number;
   /** Objective sites (with a `rule`) that framed no props at all. Held at the preset baseline. */
@@ -394,6 +406,30 @@ export interface MapAuditReport {
    * tiles of a spawn tile, the distance the composer checks for the site and every part.
    */
   scenicPartsInsideKeepout: number;
+  /**
+   * Spawns whose default 16:9 start frame shows a lit scenic site's skyline sign at or beyond the
+   * base stand-off (`SCENE_BASE_KEEPOUT_RADIUS`) (#81): the kit has lights, the site is not
+   * abandoned, overgrown or ruined, and one of its sign props projects inside the frame.
+   */
+  startViewSpawnsFilled: number;
+  /**
+   * Share of district props (stage `district_*`) that are passable kerb accents
+   * (`KERB_PASSABLE_ACCENTS`) rather than buildings and street furniture (#19). A rise means kept-clear
+   * lanes are turning district buildings into accents.
+   */
+  districtKerbAccentShare: number;
+  /**
+   * Geothermal vents, cryo leaks, street transformers, stealth parks, chokes and acid seeps with no
+   * scene site within `HAZARD_SITE_REACH` tiles (#80): no cause scene grounds them.
+   */
+  hazardsWithoutSite: number;
+  /** Power and pipeline links between a hazard grounding site's place and a base place (#80). */
+  hazardFeedersFromBase: number;
+  /**
+   * Objective sites whose kit names a blocking landmark (`substationYard`, `pumpHouse`) but which
+   * stand without it, because no tile outside the capture ring fits (#67, #68).
+   */
+  ruleLandmarksMissing: number;
   /** Number of distinct vignette kinds. */
   sceneKindsCount: number;
   /** Sorted distinct vignette kinds. */
@@ -408,6 +444,12 @@ export interface MapAuditReport {
    */
   roadServedScenesMissingSpurCount: number;
   spawnToSpawnPathDeltaRatio: number;
+  /**
+   * #75 path row: the largest walk-cost rise over every spawn pair with every walk-blocking prop on
+   * its footprint tiles (the simulation's blockers), against the bare walk grid. Infinity when a pair
+   * that walks on bare ground no longer connects.
+   */
+  spawnToSpawnPropPathDeltaRatio: number;
   linkLaneBlockingViolationsCount: number;
   anchorFairness: AnchorFairnessReport;
   /**
@@ -1006,7 +1048,11 @@ function countRoadEndsNotAtPlace(mapData: MapDataFields): number {
 }
 
 function isBlockingAuditPropType(type: string): boolean {
-  return !WAVE6_PASSABLE_PROP_TYPES.has(type) && !NON_BLOCKING_AMBIENT_PROPS.has(type);
+  return (
+    !WAVE6_PASSABLE_PROP_TYPES.has(type) &&
+    !WAVE7_PASSABLE_PROP_TYPES.has(type) &&
+    !NON_BLOCKING_AMBIENT_PROPS.has(type)
+  );
 }
 
 function isWalkableAuditTile(biomes: Uint8Array, walkGrid: Uint8Array, idx: number): boolean {
@@ -1653,9 +1699,10 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     const ip = indexedProps[i];
     if (isBlockingAuditPropType(ip.type)) {
       const idx = ip.tz * size + ip.tx;
-      allBlockedProps[idx] = 1;
-      if (ip.stage?.startsWith('scene_')) {
-        sceneBlockedProps[idx] = 1;
+      // A wide blocker blocks its whole footprint, as in the simulation (#66, #75).
+      for (const fIdx of blockingFootprintTiles(ip.type, ip.tx, ip.tz, size)) {
+        allBlockedProps[fIdx] = 1;
+        if (ip.stage?.startsWith('scene_')) sceneBlockedProps[fIdx] = 1;
       }
       if (linkLaneMask[idx]) {
         linkLaneBlockingViolationsCount++;
@@ -1766,11 +1813,16 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   }
   const sceneKinds = [...sceneKindsSet].sort();
 
-  const scenicSites = sceneSites.filter((s) => !s.rule);
+  // Hazard grounding sites (#80) are neither scenic kits nor objective rules.
+  const scenicSites = sceneSites.filter((s) => !s.rule && !s.hazardKind);
   const scenicScenesCount = scenicSites.length;
   const ruleScenesCount = sceneSites.length - scenicScenesCount;
   const scenicKitsCount = new Set(scenicSites.map((s) => s.kitId)).size;
   const objectiveKitsCount = new Set(sceneSites.filter((s) => s.rule).map((s) => s.kitId)).size;
+  const sitesByKitId = new Map<string, number>();
+  for (const s of scenicSites) sitesByKitId.set(s.kitId, (sitesByKitId.get(s.kitId) ?? 0) + 1);
+  let capOneKitsOverCap = 0;
+  for (const [kitId, n] of sitesByKitId) if (getSceneKitById(kitId)?.maxCount === 1 && n > 1) capOneKitsOverCap++;
   const scenesByState: Record<string, number> = {};
   for (const site of sceneSites) scenesByState[site.state] = (scenesByState[site.state] || 0) + 1;
   const objectiveSitesWithoutProps = sceneSites.filter((s) => s.rule && s.propIds.length === 0).length;
@@ -1879,6 +1931,85 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     }
   }
 
+  let startViewSpawnsFilled = 0;
+  {
+    const keep2 = SCENE_BASE_KEEPOUT_RADIUS * SCENE_BASE_KEEPOUT_RADIUS;
+    const signTiles: Array<{ tx: number; tz: number }> = [];
+    const signPropIds = new Set<number>();
+    for (const site of scenicSites) {
+      if (site.state === 'abandoned' || site.state === 'overgrown' || site.state === 'ruined') continue;
+      if ((getSceneKitById(site.kitId)?.lights.length ?? 0) === 0) continue;
+      for (const id of site.propIds) signPropIds.add(id);
+    }
+    for (const ip of indexedProps) {
+      if (ip.id !== undefined && signPropIds.has(ip.id) && SKYLINE_SIGN_PROP_TYPES.has(ip.type)) {
+        signTiles.push({ tx: ip.tx, tz: ip.tz });
+      }
+    }
+    for (const sp of spawns) {
+      const filled = signTiles.some(
+        (t) => (t.tx - sp.tx) ** 2 + (t.tz - sp.tz) ** 2 >= keep2 && isTileInStartViewport(sp.tx, sp.tz, t.tx, t.tz)
+      );
+      if (filled) startViewSpawnsFilled++;
+    }
+  }
+
+  let districtProps = 0;
+  let districtKerbAccents = 0;
+  {
+    const accents = new Set(KERB_PASSABLE_ACCENTS);
+    for (const p of props) {
+      if (!p.stage?.startsWith('district_')) continue;
+      districtProps++;
+      if (accents.has(p.type)) districtKerbAccents++;
+    }
+  }
+  const districtKerbAccentShare =
+    districtProps > 0 ? Math.round((districtKerbAccents / districtProps) * 10000) / 10000 : 0;
+
+  let ruleLandmarksMissing = 0;
+  {
+    const typeById = new Map<number, string>();
+    for (const ip of indexedProps) if (ip.id !== undefined) typeById.set(ip.id, ip.type);
+    for (const site of sceneSites) {
+      const landmark = site.rule ? getSceneKitById(site.kitId)?.landmark : undefined;
+      if (!landmark) continue;
+      if (!site.propIds.some((id) => typeById.get(id) === landmark.propType)) ruleLandmarksMissing++;
+    }
+  }
+
+  let hazardsWithoutSite = 0;
+  let hazardFeedersFromBase = 0;
+  {
+    const reach2 = HAZARD_SITE_REACH * HAZARD_SITE_REACH;
+    const hazardLists = [
+      mapData.geoVents,
+      mapData.cryoLeaks,
+      mapData.streetTransformers,
+      mapData.stealthParks,
+      mapData.collapsibleChokes,
+      mapData.seepNodes,
+    ];
+    for (const list of hazardLists) {
+      for (const h of (list || []) as ReadonlyArray<{ tx: number; tz: number; pumpTx?: number; pumpTz?: number }>) {
+        const tx = Number(h.pumpTx ?? h.tx);
+        const tz = Number(h.pumpTz ?? h.tz);
+        if (!Number.isFinite(tx) || !Number.isFinite(tz)) continue;
+        if (!sceneSites.some((s) => (s.tx - tx) ** 2 + (s.tz - tz) ** 2 <= reach2)) hazardsWithoutSite++;
+      }
+    }
+    const hazardPlaces = new Set<number>();
+    for (const s of sceneSites)
+      if (s.hazardKind && s.placeId !== null && s.placeId !== undefined) hazardPlaces.add(s.placeId);
+    const basePlaces = new Set((mapData.worldGraph?.places || []).filter((p) => p.kind === 'base').map((p) => p.id));
+    for (const l of mapData.worldGraph?.links || []) {
+      if (l.cls !== 'power' && l.cls !== 'pipeline') continue;
+      if ((hazardPlaces.has(l.from) && basePlaces.has(l.to)) || (hazardPlaces.has(l.to) && basePlaces.has(l.from))) {
+        hazardFeedersFromBase++;
+      }
+    }
+  }
+
   // Spawn-to-spawn path delta after scenes & anchor fairness walkable path distances
   let spawnToSpawnPathDeltaRatio = 0;
   const terrainSteps = buildTerrainStepMask(size, biomes, mapData.heights, mapData.walkGrid);
@@ -1911,6 +2042,26 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     if (Number.isFinite(spawnToSpawnPathDeltaRatio)) {
       spawnToSpawnPathDeltaRatio = Math.round(spawnToSpawnPathDeltaRatio * 100000) / 100000;
     }
+  }
+  let spawnToSpawnPropPathDeltaRatio = 0;
+  for (let i = 0; i < spawns.length - 1 && Number.isFinite(spawnToSpawnPropPathDeltaRatio); i++) {
+    for (let j = i + 1; j < spawns.length; j++) {
+      const dstIdx = baseSpawnFields[j].startIdx;
+      if (dstIdx < 0) continue;
+      const baseCost = baseSpawnFields[i].costs[dstIdx];
+      if (baseCost >= WALK_INF || baseCost <= 0) continue;
+      const propIdx = allPropSpawnFields[j].startIdx >= 0 ? allPropSpawnFields[j].startIdx : dstIdx;
+      const propCost = allPropSpawnFields[i].costs[propIdx];
+      if (propCost >= WALK_INF) {
+        spawnToSpawnPropPathDeltaRatio = Infinity;
+        break;
+      }
+      const delta = Math.max(0, propCost / baseCost - 1);
+      if (delta > spawnToSpawnPropPathDeltaRatio) spawnToSpawnPropPathDeltaRatio = delta;
+    }
+  }
+  if (Number.isFinite(spawnToSpawnPropPathDeltaRatio)) {
+    spawnToSpawnPropPathDeltaRatio = Math.round(spawnToSpawnPropPathDeltaRatio * 100000) / 100000;
   }
   const anchorFairness = buildAnchorFairnessReport(mapData, allPropSpawnFields);
 
@@ -2200,6 +2351,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     scenicScenesCount,
     ruleScenesCount,
     scenicKitsCount,
+    capOneKitsOverCap,
     objectiveKitsCount,
     objectiveSitesWithoutProps,
     nonTapPowerLinks,
@@ -2213,11 +2365,17 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     zeroLengthLinks,
     spurLinksWithUnpavedPath,
     scenicPartsInsideKeepout,
+    startViewSpawnsFilled,
+    districtKerbAccentShare,
+    hazardsWithoutSite,
+    hazardFeedersFromBase,
+    ruleLandmarksMissing,
     sceneKindsCount: sceneKinds.length,
     sceneKinds,
     roadServedScenesCount,
     roadServedScenesMissingSpurCount,
     spawnToSpawnPathDeltaRatio,
+    spawnToSpawnPropPathDeltaRatio,
     linkLaneBlockingViolationsCount,
     anchorFairness,
     roadEndsNotAtPlace,

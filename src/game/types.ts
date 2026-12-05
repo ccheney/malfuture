@@ -3,8 +3,8 @@
  * networking, entity stats, map objects, and HUD callbacks.
  */
 
-/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1; bump B = 3 for Phase 2a/2b). */
-export const MAPGEN_VERSION = 3;
+/** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1; bump B = 3 for Phase 2a/2b; bump C = 4 for Phase 3 themes & curated seeds). */
+export const MAPGEN_VERSION = 4;
 
 export type PlaceKind = 'base' | 'district' | 'scene' | 'resource' | 'junction' | 'portal';
 export type StarshipMissionPhase =
@@ -45,6 +45,37 @@ export type ZoneId =
   | 'market_fringe'
   | 'open_flats';
 
+export type NaturalSetId = 'arid' | 'urban_scrub' | 'marsh' | 'volcanic' | 'coastal' | 'highland';
+export type SignTone = 'corporate' | 'industrial' | 'frontier' | 'bio' | 'military' | 'blackout';
+
+export interface MapThemeSky {
+  time?: number;
+  lockNight?: boolean;
+  weatherBias?: 'clear' | 'rain' | 'downpour' | 'snow' | 'blizzard' | 'windstorm' | 'neon_rain' | null;
+  haze: string;
+  ionStormBias?: number | string | null;
+}
+
+export interface MapTheme {
+  id: string;
+  brief: string;
+  ground: [string, string, string?];
+  zoneMix: Partial<Record<ZoneId, number>>;
+  kits: string[];
+  hero: string;
+  districtStyles: number[];
+  naturalSet: NaturalSetId;
+  /**
+   * #78: the fewest distinct prop types a preset on this theme places at its played seed: 95% of the
+   * count measured when the floor was set. Procedural themes leave it out.
+   */
+  propTypeFloor?: number;
+  sky: MapThemeSky;
+  signTone: SignTone;
+  ambience: string;
+  music: string;
+}
+
 export interface MapFields {
   size: number;
   /** Quantized max neighbor height delta per tile (steps of 1/64). */
@@ -61,9 +92,11 @@ export interface MapFields {
   spawnPathDistances: Uint16Array[];
   /** Widened mask (1 = lane, 0 = off-lane) covering spawn-to-spawn and spawn-to-resource corridors. */
   lanes: Uint8Array;
+  /** Optional theme-driven zone weight multipliers propagated from MapTheme.zoneMix. */
+  zoneMix?: Partial<Record<ZoneId, number>>;
   /**
-   * Phase 2b anchor lanes (#64): the stretch of the walk path from each new rule anchor that leaves
-   * asphalt and `lanes`, widened by one tile. Blocking props are refused on it.
+   * Kept-clear walk paths (#64, #19): the whole walk path from each new rule anchor and each salvage
+   * relay to its nearest spawns, widened by one tile. Blocking props are refused on it.
    */
   anchorLanes?: Uint8Array;
 }
@@ -115,6 +148,7 @@ export interface SceneSite {
   propIds: number[];
   rule?: KitRule;
   anchorId?: string | number;
+  hazardKind?: 'acid' | 'cryo' | 'heat' | 'emp' | 'stealth' | 'choke';
 }
 
 export interface Place {

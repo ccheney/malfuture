@@ -14,14 +14,39 @@ import {
   getRememberedChoke,
   getRememberedCryoLeak,
   getRememberedGarrison,
+  getRememberedGeoVent,
   getRememberedSacredSite,
   getRememberedSalvageNode,
   getRememberedTechLandmark,
+  getRememberedTransformer,
   getRememberedVault,
   getRememberedWaystation,
 } from '../game/fogMemory.js';
 import { getStarlinkPositions } from '../game/sim/buildingsAndPowers.js';
+import { regionStylesForMap, resolveRegionDistrictStyle } from '../game/map/mapThemes.js';
 import { renderMinimapLensOverlay } from './hudV2.js';
+
+export const DISTRICT_STYLE_HEX: readonly string[] = [
+  '#ff2e9e', // 0: Neo-Tokyo Magenta
+  '#ff7a2e', // 1: Brutalist Terracotta (kept out of the heat hue band, #80)
+  '#33f58f', // 2: Bio-Corp Ceramic
+  '#ff3847', // 3: Syndicate Crimson
+  '#3899ff', // 4: Arcology Cobalt
+  '#c2ff38', // 5: Acid Ochre Yard
+  '#d452ff', // 6: Ultraviolet Market (kept out of the EMP hue band, #80)
+  '#ffd147', // 7: Chalk Solar-Tech
+  '#3ee0c2', // 8: Verdigris Foundry
+  '#8c9ab0', // 9: Stealth Blacknet
+];
+
+function parseHexRgb(hex: unknown): readonly [number, number, number] | null {
+  if (typeof hex !== 'string') return null;
+  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
+  if (clean.length !== 6) return null;
+  const n = Number.parseInt(clean, 16);
+  if (!Number.isFinite(n)) return null;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
 
 const BIOME_RGB: Record<string | number, readonly [number, number, number]> = {
   0: [64, 52, 46], // BIOME.DIRT
@@ -273,6 +298,8 @@ export class MinimapController {
     const terrain = sim.terrain || sim.map || sim;
     const biomes = terrain.biomes || terrain.biome || terrain.tiles;
     const heights = terrain.heights || terrain.height;
+    const groundPrimary = parseHexRgb(sim.map?.mapTheme?.ground?.[0]);
+    const groundSecondary = parseHexRgb(sim.map?.mapTheme?.ground?.[1]);
 
     for (let tz = 0; tz < MAP_SIZE; tz++) {
       for (let tx = 0; tx < MAP_SIZE; tx++) {
@@ -284,7 +311,19 @@ export class MinimapController {
         } else if (typeof sim.getTileBiome === 'function') {
           b = sim.getTileBiome(tx, tz);
         }
-        const rgb = BIOME_RGB[b] || BIOME_RGB.dirt;
+        const baseRgb = BIOME_RGB[b] || BIOME_RGB.dirt;
+        let rgbR = baseRgb[0];
+        let rgbG = baseRgb[1];
+        let rgbB = baseRgb[2];
+        if ((b === 0 || b === 'dirt') && groundPrimary) {
+          rgbR = rgbR * 0.62 + groundPrimary[0] * 0.38;
+          rgbG = rgbG * 0.62 + groundPrimary[1] * 0.38;
+          rgbB = rgbB * 0.62 + groundPrimary[2] * 0.38;
+        } else if ((b === 1 || b === 'concrete' || b === 5 || b === 'cliff' || b === 'rock') && groundSecondary) {
+          rgbR = rgbR * 0.72 + groundSecondary[0] * 0.28;
+          rgbG = rgbG * 0.72 + groundSecondary[1] * 0.28;
+          rgbB = rgbB * 0.72 + groundSecondary[2] * 0.28;
+        }
         const h = heights ? heights[idx] || 0 : 0;
         const hL = heights && tx > 0 ? heights[idx - 1] || h : h;
         const hR = heights && tx < MAP_SIZE - 1 ? heights[idx + 1] || h : h;
@@ -294,9 +333,9 @@ export class MinimapController {
         const dz = hD - hU;
         const shade = clamp(0.92 + h * 0.055 - dx * 0.14 - dz * 0.12, 0.58, 1.32);
         const p = idx * 4;
-        data[p] = clamp(Math.round(rgb[0] * shade), 0, 255);
-        data[p + 1] = clamp(Math.round(rgb[1] * shade), 0, 255);
-        data[p + 2] = clamp(Math.round(rgb[2] * shade), 0, 255);
+        data[p] = clamp(Math.round(rgbR * shade), 0, 255);
+        data[p + 1] = clamp(Math.round(rgbG * shade), 0, 255);
+        data[p + 2] = clamp(Math.round(rgbB * shade), 0, 255);
         data[p + 3] = 255;
       }
     }
@@ -1236,6 +1275,52 @@ export class MinimapController {
       ctx.stroke();
       ctx.restore();
     }
+
+    // Region colours (#78): each quadrant's district style as a bracket in its outer corner, so a region
+    // with no district still shows its colour. Map layout only, no live state.
+    if (sim.map?.mapTheme?.districtStyles?.length) {
+      const regionStyles = regionStylesForMap(sim.map);
+      const arm = Math.min(W, H) * 0.18;
+      ctx.save();
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.8;
+      for (let q = 0; q < regionStyles.length; q++) {
+        const x0 = q & 1 ? W - 1 : 1;
+        const y0 = q & 2 ? H - 1 : 1;
+        const sx = q & 1 ? -1 : 1;
+        const sy = q & 2 ? -1 : 1;
+        ctx.strokeStyle = DISTRICT_STYLE_HEX[((regionStyles[q] % 10) + 10) % 10] || '#3899ff';
+        ctx.beginPath();
+        ctx.moveTo(x0, y0 + sy * arm);
+        ctx.lineTo(x0, y0);
+        ctx.lineTo(x0 + sx * arm, y0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Explored-only District Style Markers (reflecting theme.districtStyles palette per region)
+    const districts = Array.isArray(sim.map?.urbanDistricts) ? sim.map.urbanDistricts : [];
+    for (let di = 0; di < districts.length; di++) {
+      const d = districts[di];
+      if (!d || !this._isTileExplored(fog, Math.round(d.cx), Math.round(d.cz))) continue;
+      const styleIdx = resolveRegionDistrictStyle(sim.map ?? {}, di, d.cx, d.cz, MAP_SIZE);
+      const styleHex = DISTRICT_STYLE_HEX[((styleIdx % 10) + 10) % 10] || '#3899ff';
+      const px = ((d.cx * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * W;
+      const py = ((d.cz * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * H;
+      const rad = clamp(((d.radius || 8) * TILE_SIZE * W) / WORLD_SIZE, 4, 18);
+      ctx.save();
+      ctx.strokeStyle = styleHex;
+      ctx.globalAlpha = 0.42;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 0.88;
+      ctx.fillStyle = styleHex;
+      ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
+      ctx.restore();
+    }
   }
 
   _drawExpansionFeatures(
@@ -1512,7 +1597,7 @@ export class MinimapController {
       const memCl = getRememberedCryoLeak(sim, cl, playerTeam, !fog, fog);
       const px = (pxWorld / WORLD_SIZE) * W;
       const py = (pzWorld / WORLD_SIZE) * H;
-      const col = memCl.sealed ? '#8bff54' : '#54d9ff';
+      const col = memCl.sealed ? '#8bff54' : '#aaf4ff';
       const r = 3.1;
       ctx.save();
       ctx.beginPath();
@@ -1527,6 +1612,62 @@ export class MinimapController {
       ctx.lineWidth = 1.25;
       ctx.stroke();
       ctx.fillStyle = col;
+      ctx.fillRect(px - 0.9, py - 0.9, 1.8, 1.8);
+      ctx.restore();
+    }
+
+    // Geothermal Vents (strictly explored-gated amber warning triangle, muted green when geo-tapped,
+    // as last seen)
+    const geoVents = sim.hazards?.geoVents || sim.map?.geoVents || [];
+    for (const gv of geoVents) {
+      if (!gv) continue;
+      const pos = this._entityWorldPos(gv);
+      if (!pos) continue;
+      const tx = Math.floor(pos.wx / TILE_SIZE);
+      const tz = Math.floor(pos.wz / TILE_SIZE);
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const px = (pos.wx / WORLD_SIZE) * W;
+      const py = (pos.wz / WORLD_SIZE) * H;
+      const { suppressed } = getRememberedGeoVent(sim, { ...gv, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
+      const col = suppressed ? '#70c890' : '#ff9914';
+      const r = 3.0;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(px, py - r);
+      ctx.lineTo(px + r * 0.9, py + r * 0.72);
+      ctx.lineTo(px - r * 0.9, py + r * 0.72);
+      ctx.closePath();
+      ctx.fillStyle = '#080c12';
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(px, py + 0.5, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Street Transformers (strictly explored-gated violet EMP mark, hidden once seen destroyed)
+    const transformers = sim.hazards?.streetTransformers || sim.map?.streetTransformers || [];
+    for (const st of transformers) {
+      if (!st) continue;
+      const pos = this._entityWorldPos(st);
+      if (!pos) continue;
+      const tx = Math.floor(pos.wx / TILE_SIZE);
+      const tz = Math.floor(pos.wz / TILE_SIZE);
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      if (getRememberedTransformer(sim, { ...st, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog).destroyed) continue;
+      const px = (pos.wx / WORLD_SIZE) * W;
+      const py = (pos.wz / WORLD_SIZE) * H;
+      ctx.save();
+      ctx.fillStyle = '#080c12';
+      ctx.fillRect(px - 2.6, py - 2.6, 5.2, 5.2);
+      ctx.strokeStyle = '#b34dff';
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(px - 2.1, py - 2.1, 4.2, 4.2);
+      ctx.fillStyle = '#b34dff';
       ctx.fillRect(px - 0.9, py - 0.9, 1.8, 1.8);
       ctx.restore();
     }

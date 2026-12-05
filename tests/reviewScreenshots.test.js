@@ -36,8 +36,8 @@ function expectedStructures(map) {
 test('computeReviewPoses produces deterministic overview, per-spawn, outskirts and structure poses across all 21 presets', () => {
   const seenStructures = new Set();
   for (const mapId of PRESET_MAP_IDS) {
-    const mapA = generateMap(mapId, 1337);
-    const mapB = generateMap(mapId, 1337);
+    const mapA = generateMap(mapId);
+    const mapB = generateMap(mapId);
     const posesA = computeReviewPoses(mapA);
     const posesB = computeReviewPoses(mapB);
 
@@ -182,9 +182,9 @@ test('Review screenshot output folder is git-ignored and the manifest claims no 
 
 test('computeSceneReviewPoses frames a hero kit, an objective kit and a spur joining its road on every preset (#22)', () => {
   for (const mapId of PRESET_MAP_IDS) {
-    const map = generateMap(mapId, 1337);
+    const map = generateMap(mapId);
     const poses = computeSceneReviewPoses(map);
-    assert.deepEqual(poses, computeSceneReviewPoses(generateMap(mapId, 1337)), `${mapId}: scene poses must repeat`);
+    assert.deepEqual(poses, computeSceneReviewPoses(generateMap(mapId)), `${mapId}: scene poses must repeat`);
     assert.deepEqual(
       poses.map((p) => p.id),
       ['scene_hero', 'scene_objective', 'scene_spur'],
@@ -220,6 +220,6 @@ test('computeSceneReviewPoses frames a hero kit, an objective kit and a spur joi
     );
   }
   // computeReviewPoses itself is unchanged: review mode appends the scene poses after it.
-  const map = generateMap(PRESET_MAP_IDS[0], 1337);
+  const map = generateMap(PRESET_MAP_IDS[0]);
   assert.ok(computeReviewPoses(map).every((p) => p.kind !== 'scene'));
 });
