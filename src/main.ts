@@ -1049,7 +1049,7 @@ async function main(): Promise<void> {
       name?: string;
       seed?: number;
       mapTheme?: { id?: string; signTone?: string };
-      urbanDistricts?: Array<{ name?: string; label?: string }>;
+      urbanDistricts?: Array<{ name?: string; label?: string; cx?: number; cz?: number }>;
       worldGraph?: { places?: Array<{ kind?: string; name?: string; tx?: number; tz?: number }> };
       sceneSites?: Array<{
         id: string;
@@ -1059,18 +1059,26 @@ async function main(): Promise<void> {
         state?: string;
         rule?: unknown;
         hazardKind?: unknown;
+        tx?: number;
+        tz?: number;
       }>;
     };
+    // Prompts and the ticker follow the minimap rule: a place is named only once the local team has
+    // explored it. Site lore is asked for any six sites, since it shows only on explored sites.
+    const fogView = activeSim?.fog as unknown as { isExplored?: (tx: number, tz: number) => boolean } | undefined;
+    const explored = (tx: number | undefined, tz: number | undefined): boolean =>
+      typeof fogView?.isExplored !== 'function' ||
+      (typeof tx === 'number' && typeof tz === 'number' && fogView.isExplored(Math.floor(tx), Math.floor(tz)));
     const districts = new Set<string>();
     for (const d of mapGeo.urbanDistricts || []) {
       const name = String(d?.name || d?.label || '').trim();
-      if (name) districts.add(name);
+      if (name && explored(d?.cx, d?.cz)) districts.add(name);
     }
     const landmarks = new Set<string>();
     const sites: Array<{ id: string; name: string; kitId: string; zone?: string; authoredLore?: string }> = [];
     for (const s of mapGeo.sceneSites || []) {
       if (!s || s.rule || s.hazardKind || !s.name) continue;
-      landmarks.add(s.name);
+      if (explored(s.tx, s.tz)) landmarks.add(s.name);
       if (sites.length < 6) {
         sites.push({
           id: s.id,
@@ -1082,7 +1090,7 @@ async function main(): Promise<void> {
       }
     }
     for (const p of mapGeo.worldGraph?.places || []) {
-      if (!p?.name) continue;
+      if (!p?.name || !explored(p.tx, p.tz)) continue;
       if (p.kind === 'district') districts.add(p.name);
       else if (p.kind === 'scene') landmarks.add(p.name);
     }
