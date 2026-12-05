@@ -737,6 +737,16 @@ async function main(): Promise<void> {
 
   // Track audio triggers across sim ticks
   let lastAudioSeq = 0;
+  /** Drop queued sim audio and alert events without playing them (after a replay seek). */
+  const discardPendingSimEvents = () => {
+    if (!sim) return;
+    if (typeof sim.drainAudioEvents === 'function') sim.drainAudioEvents();
+    const evs = Array.isArray(sim.audioEvents) ? sim.audioEvents : [];
+    let maxSeq = 0;
+    for (let i = 0; i < evs.length; i++) maxSeq = Math.max(maxSeq, evs[i]?.seq ?? i + 1);
+    lastAudioSeq = maxSeq;
+  };
+
   let lastAlertTime = -1;
   let lastReadyBuilding: string | null = null;
   let harvCycleIdx = 0;
@@ -4094,16 +4104,6 @@ async function main(): Promise<void> {
     ion_storm: '⚡ VITRIX ION STORM INBOUND',
     bridge_destroyed: '✕ TRANSIT BRIDGE COLLAPSED',
     path_blocked: '⚠ HARVESTER / SALVAGER PATH BLOCKED — CLEAR OBSTRUCTION OR BUILD A GATE — [B] JUMP',
-  };
-
-  /** Drop queued sim audio and alert events without playing them (after a replay seek). */
-  const discardPendingSimEvents = () => {
-    if (!sim) return;
-    if (typeof sim.drainAudioEvents === 'function') sim.drainAudioEvents();
-    const evs = Array.isArray(sim.audioEvents) ? sim.audioEvents : [];
-    let maxSeq = 0;
-    for (let i = 0; i < evs.length; i++) maxSeq = Math.max(maxSeq, evs[i]?.seq ?? i + 1);
-    lastAudioSeq = maxSeq;
   };
 
   const dispatchAudioCues = () => {
