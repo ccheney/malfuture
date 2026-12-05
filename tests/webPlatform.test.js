@@ -2317,13 +2317,32 @@ test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_
   assert.equal(idRouteRes.ok, false);
   assert.match(idRouteRes.error, /canonical place name/i);
 
+  // Give the hidden place a road, so only the fog gate can refuse the route. The rule-site reveal above
+  // also uncovered its corner, so fog it again first.
+  for (let tz = farTz - 4; tz < sim.fog.size; tz++) {
+    for (let tx = farTx - 4; tx < sim.fog.size; tx++) sim.fog.grid[tz * sim.fog.size + tx] = FOG_UNEXPLORED;
+  }
+  const linkFrom = sim.map.worldGraph.places[0];
+  sim.map.worldGraph.links.push({
+    id: sim.map.worldGraph.links.length,
+    from: linkFrom.id,
+    to: hiddenScenePlaceId,
+    cls: 'arterial',
+    state: 'intact',
+    path: [
+      [linkFrom.tx, linkFrom.tz],
+      [farTx, farTz],
+    ],
+    crossings: [],
+  });
   const fogRouteRes = JSON.parse(
     await registered.get('find_route').tool.execute({
-      from: sim.map.worldGraph.places[0].name,
+      from: linkFrom.name,
       to: 'Hidden Reactor Ruin',
     })
   );
   assert.equal(fogRouteRes.ok, false);
+  assert.match(fogRouteRes.error, /Unknown or unexplored place "Hidden Reactor Ruin"/);
 
   const basePlaces = sim.map.worldGraph.places.filter((p) => p.kind === 'base');
   assert.ok(basePlaces.length >= 2);
@@ -2406,9 +2425,27 @@ test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_
   prodBridge.syncMatchState({ inMatch: true, modalOpen: false });
   assert.equal(prodRegistered.has('audit_map'), false, 'audit_map must be absent when dev tools are disabled');
 
-  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  const webmcpSrc = fs.readFileSync(path.join(rootDir, 'src/net/webmcp.ts'), 'utf8');
-  assert.match(webmcpSrc, /import\.meta\.env\?\.DEV/, 'audit_map must be gated on import.meta.env?.DEV');
+  // The shipped gate: a production build (import.meta.env.DEV false) registers no audit_map, even with
+  // the runtime option left at its default.
+  const { vi } = await import('vitest');
+  vi.stubEnv('DEV', false);
+  const shippedRegistered = new Map();
+  const shippedBridge = new WebMcpBridge({
+    modelContext: {
+      registerTool(tool) {
+        shippedRegistered.set(tool.name, tool);
+      },
+    },
+    getSim: () => sim,
+  });
+  try {
+    shippedBridge.syncMatchState({ inMatch: true, modalOpen: false });
+    assert.equal(shippedRegistered.has('find_route'), true);
+    assert.equal(shippedRegistered.has('audit_map'), false, 'audit_map must be absent from a production build');
+  } finally {
+    shippedBridge.destroy();
+    vi.unstubAllEnvs();
+  }
 
   prodBridge.destroy();
   bridge.destroy();
@@ -2572,6 +2609,9 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   assert.equal(recordedCalls[0].mode, 'creative', 'ads and shop names use the creative session');
   assert.ok(batch.tickerLines[0].includes('VESPER VIADUCT'));
   assert.ok(batch.siteLore['site_tower'].includes('Slag Quarter'));
+  // The place names reach the model: they are in the prompt text, not only in the mock's reply.
+  assert.ok(recordedCalls[0].promptText.includes('Cooling Tower Nine'));
+  assert.ok(recordedCalls[0].promptText.includes('Slag Quarter'));
 
   const tickerAi = await ai.generateSectorTickerHeadline({
     mapName: 'Rustbasin Fringe',
@@ -2580,14 +2620,16 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   });
   assert.equal(tickerAi.source, 'ai');
   assert.equal(recordedCalls[1].mode, 'creative');
+  assert.ok(recordedCalls[1].promptText.includes('Cooling Tower Nine'));
 
   const banterAi = await ai.generateFactionBanter({
     faction: 'ironbloom',
     event: 'match_start',
-    placeNames: ['Slag Quarter'],
+    context: { placeNames: ['Slag Quarter'] },
   });
   assert.equal(banterAi.source, 'ai');
   assert.equal(recordedCalls[2].mode, 'creative');
+  assert.ok(recordedCalls[2].promptText.includes('Slag Quarter'), 'banter context reaches the prompt');
 
   const debriefAi = await ai.generateOrbitalDebrief({
     victory: true,
@@ -2597,6 +2639,7 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   });
   assert.equal(debriefAi.source, 'ai');
   assert.equal(recordedCalls[3].mode, 'predictable');
+  assert.ok(recordedCalls[3].promptText.includes('Vesper Viaduct: 11 enemy losses seen'));
   assert.ok(debriefAi.turningPoint.includes('Vesper Viaduct'));
 
   // 3. Zero src/ai/ imports inside src/game/
