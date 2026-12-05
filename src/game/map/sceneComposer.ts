@@ -3730,46 +3730,18 @@ export function composeSceneKits(
       }
       if (dropIdx < 0) break;
 
-      const dropGroupId = acceptedRecords[dropIdx].coverGroupId;
-      const dropIndices =
-        dropGroupId !== undefined
-          ? acceptedRecords
-              .map((rec, idx) => (rec.coverGroupId === dropGroupId ? idx : -1))
-              .filter((idx) => idx >= 0)
-              .sort((a, b) => b - a)
-          : [dropIdx];
-
-      for (const di of dropIndices) {
-        const [dropped] = acceptedRecords.splice(di, 1);
-        const propIdSet = new Set<number>(dropped.site.propIds);
-        if (propIdSet.size > 0) {
-          map.props = map.props.filter((p) => p.id === undefined || !propIdSet.has(p.id));
-        }
-        for (let t = dropped.terrain.length - 1; t >= 0; t--) {
-          const te = dropped.terrain[t];
-          map.biomes[te.idx] = te.biome;
-          map.heights[te.idx] = te.height;
-          map.walkGrid[te.idx] = te.walk;
-          map.buildGrid[te.idx] = te.build;
-        }
-        for (let oi = 0; oi < dropped.addedOccupied.length; oi++) {
-          occupied.delete(dropped.addedOccupied[oi]);
-        }
-        for (let bi = 0; bi < dropped.addedBlockedTiles.length; bi++) {
-          blockedPropsGrid[dropped.addedBlockedTiles[bi]] = 0;
-        }
-        if (dropped.onRollback) dropped.onRollback();
-        const sitePos = acceptedSites.indexOf(dropped.site);
-        if (sitePos >= 0) acceptedSites.splice(sitePos, 1);
-        if (
-          dropped.site.spurLinkId !== null &&
-          (dropped.site.access === 'highway' || dropped.site.access === 'arterial')
-        ) {
-          spursAdded = Math.max(0, spursAdded - 1);
-        }
-        utilityLinksAdded = Math.max(0, utilityLinksAdded - dropped.site.utilityLinkIds.length);
-        droppedForValidation++;
+      const [dropped] = acceptedRecords.splice(dropIdx, 1);
+      rollbackSite(dropped, map, occupied, blockedPropsGrid);
+      const sitePos = acceptedSites.indexOf(dropped.site);
+      if (sitePos >= 0) acceptedSites.splice(sitePos, 1);
+      if (
+        dropped.site.spurLinkId !== null &&
+        (dropped.site.access === 'highway' || dropped.site.access === 'arterial')
+      ) {
+        spursAdded = Math.max(0, spursAdded - 1);
       }
+      utilityLinksAdded = Math.max(0, utilityLinksAdded - dropped.site.utilityLinkIds.length);
+      droppedForValidation++;
     }
   }
 
