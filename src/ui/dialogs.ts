@@ -3819,7 +3819,7 @@ export class DialogsController {
           statusLabel = 'ONLINE';
         } else if (queuedBuildings.has(spec.id)) {
           status = 'active-q';
-          statusLabel = team.readyBuilding === spec.id ? 'READY' : 'BUILDING';
+          statusLabel = team.readyBuilding === spec.id ? 'PLACING' : 'BUILDING';
         } else if (prereqsMet) {
           status = 'available';
           statusLabel = 'BUILD';

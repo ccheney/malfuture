@@ -132,6 +132,44 @@ export type HudSimLike = Omit<SimulationLike, 'teams' | 'units' | 'buildings' | 
 };
 export type HudEntityDef = (BuildingDef | UnitDef | ResearchDef | PowerDef) & Record<string, any>;
 
+export interface BuildShortfallResult {
+  shortVtx: number;
+  shortAlloy: number;
+  isShort: boolean;
+  label: string;
+  toastDetail: string;
+}
+
+/**
+ * Computes exact Vitrix & Alloy shortfalls for an unaffordable build card or toast.
+ */
+export function computeBuildShortfall(
+  vtxCost: number,
+  alloyCost: number,
+  vtxAvail: number,
+  alloyAvail: number
+): BuildShortfallResult {
+  const shortVtx = Math.max(0, Math.ceil((vtxCost || 0) - (vtxAvail || 0)));
+  const shortAlloy = Math.max(0, Math.ceil((alloyCost || 0) - (alloyAvail || 0)));
+  const parts: string[] = [];
+  const toastParts: string[] = [];
+  if (shortVtx > 0) {
+    parts.push(`-$${shortVtx}`);
+    toastParts.push(`$${shortVtx}`);
+  }
+  if (shortAlloy > 0) {
+    parts.push(`-${shortAlloy}A`);
+    toastParts.push(`${shortAlloy} Alloy`);
+  }
+  return {
+    shortVtx,
+    shortAlloy,
+    isShort: shortVtx > 0 || shortAlloy > 0,
+    label: parts.join(' '),
+    toastDetail: toastParts.length > 0 ? `short ${toastParts.join(' and ')}` : '',
+  };
+}
+
 export interface ProductionCardEntry {
   kind: 'building' | 'unit' | 'research';
   def: HudEntityDef;
@@ -139,7 +177,14 @@ export interface ProductionCardEntry {
   art: HTMLElement | null;
   nameEl: HTMLElement | null;
   costEl: HTMLElement;
+  alloyEl: HTMLElement;
   progress: HTMLElement;
+  pctOverlayEl: HTMLElement;
+  pctLabelEl: HTMLElement;
+  pctBarEl: HTMLElement;
+  shortfallEl: HTMLElement;
+  shortfallTextEl: HTMLElement;
+  lockOverlayEl: HTMLElement;
   readyTag: HTMLElement;
   doneTag: HTMLElement | null;
   popBadge: HTMLElement | null;
@@ -1606,74 +1651,110 @@ export class HUDController {
       for (const { kind, def } of list) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = isCollapsed ? 'prod-card is-cat-collapsed' : 'prod-card';
+        btn.className = isCollapsed ? 'prod-card cd is-cat-collapsed' : 'prod-card cd';
         btn.dataset.kind = kind;
         btn.dataset.type = def.id;
         btn.dataset.catKey = catKey;
 
+        const thumb = document.createElement('div');
+        thumb.className = 'prod-thumb';
+
         const progress = document.createElement('div');
         progress.className = 'prod-progress';
+        progress.hidden = true;
+
+        const pctOverlayEl = document.createElement('span');
+        pctOverlayEl.className = 'prod-pct-overlay';
+        pctOverlayEl.hidden = true;
+        const pctLabelEl = document.createElement('span');
+        pctLabelEl.className = 'nm prod-pct-val';
+        pctLabelEl.textContent = '0%';
+        const pctBarTrack = document.createElement('span');
+        pctBarTrack.className = 'bar prod-pct-bar';
+        const pctBarEl = document.createElement('i');
+        pctBarEl.className = 'flow';
+        pctBarTrack.appendChild(pctBarEl);
+        pctOverlayEl.append(pctLabelEl, pctBarTrack);
 
         const readyTag = document.createElement('span');
         readyTag.className = 'prod-ready-tag';
-        readyTag.textContent = 'READY';
+        const placingPill = document.createElement('span');
+        placingPill.className = 'nm pulse prod-placing-pill';
+        placingPill.textContent = 'PLACING';
+        readyTag.appendChild(placingPill);
         readyTag.hidden = true;
+
+        const shortfallEl = document.createElement('span');
+        shortfallEl.className = 'prod-shortfall-bar';
+        shortfallEl.hidden = true;
+        const shortfallTextEl = document.createElement('span');
+        shortfallTextEl.className = 'nm prod-shortfall-text';
+        shortfallEl.appendChild(shortfallTextEl);
+
+        const lockOverlayEl = document.createElement('span');
+        lockOverlayEl.className = 'prod-lock-overlay';
+        lockOverlayEl.hidden = true;
+        lockOverlayEl.innerHTML = `<svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 015 0v2.5"/></svg>`;
 
         const doneTag = document.createElement('span');
         doneTag.className = 'prod-done-tag';
-        doneTag.textContent = 'DONE ✓';
+        doneTag.innerHTML = `<span class="nm prod-online-pill">ONLINE</span>`;
         doneTag.hidden = true;
 
         let popBadge = null;
         let popCapTag = null;
         if (kind === 'unit') {
           popBadge = document.createElement('span');
-          popBadge.className = 'prod-pop-badge';
-          popBadge.textContent = `${def.popCost ?? 1} POP`;
+          popBadge.className = 'prod-pop-badge nm';
+          popBadge.textContent = `${def.popCost ?? 1}P`;
 
           popCapTag = document.createElement('span');
           popCapTag.className = 'prod-pop-cap-tag';
-          popCapTag.textContent = 'POP CAP — UPGRADE HQ';
+          popCapTag.innerHTML = `<span class="nm prod-popcap-pill">POP CAP</span>`;
           popCapTag.hidden = true;
         }
 
         const queueBadge = document.createElement('span');
-        queueBadge.className = 'prod-queue-badge';
+        queueBadge.className = 'prod-queue-badge nm';
         queueBadge.hidden = true;
 
         const art = document.createElement('div');
         art.className = 'prod-art';
         art.innerHTML = getEntityIconHtml(def.id, this._factionIcons);
 
-        const nameEl = document.createElement('div');
-        nameEl.className = 'prod-name';
-        const activeFactionId =
-          this._lastSim?.teams?.[this._lastSim?.localTeam ?? this._lastSim?.playerTeam ?? 0]?.faction || 'ironbloom';
-        nameEl.textContent = getDefShort(def, activeFactionId);
-
-        const meta = document.createElement('div');
-        meta.className = 'prod-meta';
-
-        const costEl = document.createElement('span');
-        costEl.className = 'prod-cost';
-        costEl.textContent = `$${def.cost}`;
-
         const powerEl = document.createElement('span');
-        powerEl.className = 'prod-power';
+        powerEl.className = 'prod-power nm';
         if (kind === 'building') {
           const pw = def.power || 0;
-          powerEl.textContent = pw >= 0 ? `+${pw}⚡` : `${pw}⚡`;
+          powerEl.innerHTML = `<svg viewBox="0 0 16 16" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 1L3 9h4l-1 6 6-8H8z"/></svg>${pw >= 0 ? `+${pw}` : `${pw}`}`;
           powerEl.classList.add(pw >= 0 ? 'pos' : 'neg');
         } else {
           powerEl.textContent = `${def.buildTime}s`;
         }
 
-        meta.append(costEl, powerEl);
-        if (popBadge && popCapTag) {
-          btn.append(progress, readyTag, doneTag, popBadge, popCapTag, queueBadge, art, nameEl, meta);
-        } else {
-          btn.append(progress, readyTag, doneTag, queueBadge, art, nameEl, meta);
-        }
+        thumb.append(art, powerEl, pctOverlayEl, readyTag, doneTag, shortfallEl, lockOverlayEl, queueBadge, progress);
+        if (popBadge) thumb.appendChild(popBadge);
+        if (popCapTag) thumb.appendChild(popCapTag);
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'prod-name cdn';
+        const activeFactionId =
+          this._lastSim?.teams?.[this._lastSim?.localTeam ?? this._lastSim?.playerTeam ?? 0]?.faction || 'ironbloom';
+        nameEl.textContent = getDefShort(def, activeFactionId);
+
+        const meta = document.createElement('div');
+        meta.className = 'prod-meta cdm';
+
+        const costEl = document.createElement('span');
+        costEl.className = 'prod-cost';
+        costEl.textContent = `$${def.cost}`;
+
+        const alloyEl = document.createElement('span');
+        alloyEl.className = 'prod-alloy';
+        alloyEl.textContent = (def.alloyCost || 0) > 0 ? `${def.alloyCost}A` : '';
+
+        meta.append(costEl, alloyEl);
+        btn.append(thumb, nameEl, meta);
 
         btn.addEventListener('click', (e) => {
           this.cb.onProductionClick?.(kind, def.id, e);
@@ -1702,12 +1783,19 @@ export class HUDController {
           art,
           nameEl,
           progress,
+          pctOverlayEl,
+          pctLabelEl,
+          pctBarEl,
+          shortfallEl,
+          shortfallTextEl,
+          lockOverlayEl,
           readyTag,
           doneTag,
           popBadge,
           popCapTag,
           queueBadge,
           costEl,
+          alloyEl,
           def,
           kind,
         });
@@ -1945,7 +2033,6 @@ export class HUDController {
     });
     const prereqsMet = prereqList.every((p: string) => ownedTypes.has(p) || isResearchDone(p));
 
-    const tierText = kind === 'research' ? 'RESEARCH' : `TIER ${def.tier || 1}`;
     const researchCostMult =
       kind === 'research' ? (sim?.strategy?.getDirectiveBonuses?.(playerTeam)?.researchCostMult ?? 1.0) : 1.0;
     const effCost =
@@ -1956,11 +2043,11 @@ export class HUDController {
           : Math.round(def.cost * (factionDef?.costMult ?? 1.0));
     const pwrChip =
       kind === 'building' && def.power
-        ? `<span class="info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power}⚡</span>`
+        ? `<span class="ch info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power} PWR</span>`
         : '';
     const alloyChip =
       (def.alloyCost || 0) > 0
-        ? `<span class="info-cost-chip alloy ${alloy < def.alloyCost ? 'lack' : ''}">${def.alloyCost} ALLOY</span>`
+        ? `<span class="ch info-cost-chip alloy ${alloy < def.alloyCost ? 'lack' : ''}">${def.alloyCost} ALLOY</span>`
         : '';
     const popUsage = kind === 'unit' && typeof sim?.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
@@ -1968,27 +2055,39 @@ export class HUDController {
       popUsage && (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? 120)
     );
     const popChip =
-      kind === 'unit' ? `<span class="info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} POP</span>` : '';
+      kind === 'unit' ? `<span class="ch info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} POP</span>` : '';
     if (popBlocked) {
       bonuses.unshift('POP CAP — UPGRADE HQ');
     }
 
+    const doneItem = kind === 'research' && isResearchDone(def.id);
+    const stateLabel = doneItem
+      ? 'ONLINE'
+      : !prereqsMet
+        ? 'LOCKED'
+        : team.readyBuilding === def.id
+          ? 'PLACING'
+          : kind === 'research'
+            ? 'RESEARCH'
+            : `TIER ${def.tier || 1}`;
+    card.dataset.tone = kind === 'research' ? 'orchid' : !prereqsMet ? 'muted' : 'cyan';
+
     card.innerHTML = `
       <div class="info-card-head">
         <h3 class="info-card-title">${getDefName(def, factionDef?.id || team.faction || 'ironbloom')}</h3>
-        <span class="info-card-tier">${tierText}</span>
+        <span class="ch info-card-tier ${!prereqsMet ? 'is-locked' : kind === 'research' ? 'is-orchid' : ''}">${stateLabel}</span>
       </div>
       <div class="info-card-costs">
-        <span class="info-cost-chip vtx ${credits < effCost ? 'lack' : ''}">$${effCost} VTX</span>
+        <span class="ch info-cost-chip vtx ${credits < effCost ? 'lack' : ''}">$${effCost} VTX</span>
         ${alloyChip}
         ${popChip}
         ${pwrChip}
-        <span class="info-cost-chip time">${def.buildTime}s</span>
+        <span class="ch info-cost-chip time">${def.buildTime}s</span>
       </div>
       <p class="info-card-desc">${getDefDesc(def, factionDef?.id || team.faction || 'ironbloom')}</p>
       ${stats.length ? `<div class="info-card-stats">${stats.map(([k, v]) => `<div class="info-stat"><span>${k}</span><span>${v}</span></div>`).join('')}</div>` : ''}
       ${bonuses.length ? `<div class="info-card-bonus">${bonuses.join(' · ')}</div>` : ''}
-      <div class="info-card-req ${prereqsMet ? '' : 'locked'}">REQ: ${prereqNames.length ? prereqNames.join(' + ') : 'NONE'}</div>
+      <div class="info-card-req nm ${prereqsMet ? 'met' : 'locked'}">REQ: ${prereqNames.length ? prereqNames.join(' + ') : 'NONE'}</div>
     `;
   }
 
@@ -2598,7 +2697,26 @@ export class HUDController {
 
     const researchCostMult = sim.strategy?.getDirectiveBonuses?.(playerTeam)?.researchCostMult ?? 1.0;
     for (const entry of this._cards.values()) {
-      const { btn, nameEl, progress, readyTag, doneTag, popBadge, popCapTag, queueBadge, costEl, def, kind } = entry;
+      const {
+        btn,
+        nameEl,
+        progress,
+        pctOverlayEl,
+        pctLabelEl,
+        pctBarEl,
+        shortfallEl,
+        shortfallTextEl,
+        lockOverlayEl,
+        readyTag,
+        doneTag,
+        popBadge,
+        popCapTag,
+        queueBadge,
+        costEl,
+        alloyEl,
+        def,
+        kind,
+      } = entry;
       const cardShort = getDefShort(def, localFactionId);
       const prereqsMet = (def.prereq || []).every((p: string) => ownedTypes.has(p) || isResearchDone(p));
       const alloy = team.alloy ?? 0;
@@ -2608,20 +2726,23 @@ export class HUDController {
           : typeof sim.getEffectiveCost === 'function'
             ? sim.getEffectiveCost(playerTeam, def.cost)
             : Math.round(def.cost * factionCostMult);
-      const affordable = credits >= effCost && alloy >= (def.alloyCost || 0);
+      const effAlloyCost = def.alloyCost || 0;
+      const shortfall = computeBuildShortfall(effCost, effAlloyCost, credits, alloy);
+      const affordable = !shortfall.isShort;
       const costText = `$${effCost}`;
+      const alloyText = effAlloyCost > 0 ? `${effAlloyCost}A` : '';
       const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
       const isPopCapped = Boolean(kind === 'unit' && popUsage && popUsedQueued + popCost > popCap);
 
       let pct = 0;
       let count = 0;
-      let isReady = false;
+      let isPlacingState = false;
       let isDone = false;
 
       if (kind === 'building') {
         const activeBuild = constructingByType.get(def.id);
         if (placingType === def.id || readyBuilding === def.id) {
-          isReady = true;
+          isPlacingState = true;
           pct = activeBuild ? clamp(activeBuild.maxProg * 100, 0, 100) : 100;
           count = activeBuild ? activeBuild.count : 0;
         } else if (activeBuild) {
@@ -2649,28 +2770,40 @@ export class HUDController {
         count = info.count;
       }
 
+      const pctRounded = Math.round(clamp(pct, 0, 100));
       const pctStr = `${isDone ? 0 : pct.toFixed(1)}%`;
-      const unaff = !affordable && !isReady && !isDone && count === 0;
-      const isPlacingCard = kind === 'building' && placingType === def.id;
-      const stateKey = `${prereqsMet ? 1 : 0}|${isDone ? 1 : 0}|${isReady ? 1 : 0}|${isPlacingCard ? 1 : 0}|${isPopCapped ? 1 : 0}|${popCost}|${unaff ? 1 : 0}|${count}|${costText}|${pctStr}|${cardShort}`;
+      const isLockedCard = !prereqsMet && !isDone;
+      const isActiveCard = (pct > 0 || count > 0) && !isPlacingState && !isDone;
+      const unaff = !affordable && !isLockedCard && !isPlacingState && !isDone && !isActiveCard;
+      const stateKey = `${isLockedCard ? 1 : 0}|${isDone ? 1 : 0}|${isPlacingState ? 1 : 0}|${isActiveCard ? 1 : 0}|${isPopCapped ? 1 : 0}|${popCost}|${unaff ? shortfall.label : ''}|${count}|${costText}|${alloyText}|${pctRounded}|${cardShort}`;
       if (entry._lastStateKey === stateKey) continue;
       entry._lastStateKey = stateKey;
 
       if (nameEl) nameEl.textContent = cardShort;
       costEl.textContent = costText;
-      btn.disabled = !prereqsMet || isDone || isPopCapped;
-      btn.classList.toggle('locked', !prereqsMet && !isDone);
+      alloyEl.textContent = alloyText;
+
+      btn.disabled = isLockedCard || isDone || isPopCapped;
+      btn.classList.toggle('locked', isLockedCard);
+      btn.classList.toggle('lk', isLockedCard);
       btn.classList.toggle('is-pop-capped', prereqsMet && !isDone && isPopCapped);
       btn.classList.toggle('research-done', isDone);
-      btn.classList.toggle('active-build', pct > 0 && !isReady && !isDone);
-      btn.classList.toggle('ready-place', isReady);
-      costEl.classList.toggle('unaffordable', unaff);
+      btn.classList.toggle('active-build', isActiveCard);
+      btn.classList.toggle('ab', isActiveCard);
+      btn.classList.toggle('ready-place', isPlacingState);
+      btn.classList.toggle('pc', isPlacingState);
+      btn.classList.toggle('na', unaff);
+
+      costEl.classList.toggle('unaffordable', unaff && shortfall.shortVtx > 0);
+      costEl.classList.toggle('is-short', unaff && shortfall.shortVtx > 0);
+      alloyEl.classList.toggle('is-short', unaff && shortfall.shortAlloy > 0);
+
       if (kind === 'unit') {
         btn.title = prereqsMet && !isDone && isPopCapped ? 'POP CAP — UPGRADE HQ' : '';
       }
 
       if (popBadge) {
-        popBadge.textContent = `${popCost} POP`;
+        popBadge.textContent = `${popCost}P`;
         popBadge.classList.toggle('is-capped', isPopCapped);
       }
       if (popCapTag) {
@@ -2678,8 +2811,19 @@ export class HUDController {
       }
 
       progress.style.height = pctStr;
-      readyTag.textContent = kind === 'building' && placingType === def.id ? 'PLACE' : 'READY';
-      readyTag.hidden = !isReady;
+      pctOverlayEl.hidden = !isActiveCard;
+      if (isActiveCard) {
+        pctLabelEl.textContent = `${pctRounded}%`;
+        pctBarEl.style.width = `${pctRounded}%`;
+      }
+
+      readyTag.hidden = !isPlacingState;
+      lockOverlayEl.hidden = !isLockedCard;
+      shortfallEl.hidden = !unaff;
+      if (unaff) {
+        shortfallTextEl.textContent = shortfall.label;
+      }
+
       if (doneTag) doneTag.hidden = !isDone;
       if (count > 0 && !isDone) {
         queueBadge.hidden = false;
