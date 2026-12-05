@@ -482,3 +482,20 @@ export function installMatchIntroSkipGuard(
     }
   };
 }
+
+/**
+ * The guard the game installs (#152). While the intro owns input, every pointer, wheel and key event is
+ * stopped before the game or the HUD sees it, and none of them ends the intro: the opening always plays to
+ * the base. A loaded save or a net start still ends it through the intro's own finish path.
+ */
+export function installMatchIntroInputGuard(
+  target: Pick<EventTarget, 'addEventListener' | 'removeEventListener'> | null | undefined,
+  opts: Pick<MatchIntroSkipGuardOptions, 'isSwallowing' | 'now'>
+): () => void {
+  return installMatchIntroSkipGuard(target, {
+    isSwallowing: opts.isSwallowing,
+    canSkip: () => false,
+    onSkip: () => {},
+    now: opts.now,
+  });
+}

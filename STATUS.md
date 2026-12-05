@@ -354,7 +354,7 @@ Measured on the merged base after Phase 5. The start-view rows use the seed a de
 | Final intro pose is the default pose (fixed 48° pitch) | 77 of 77 spawns, at 16:9 and 21:9 | `tests/matchIntroFraming.test.js`, `tests/matchIntro.test.js` |
 | No rival start in any frame of the 10 s path | 77 of 77 spawns, at 16:9 and 21:9 | `tests/matchIntroFraming.test.js` |
 | Tiles explored by the intro | 0 | `tests/matchIntro.test.js` |
-| Skip to camera and HUD control under 100 ms | Met. A real key press and a real click were also checked in the browser: each ends the intro on the same frame, with no pause, selection, dialog or HUD button reached | `tests/phase6Review.test.js`, `tests/matchIntro.test.js` |
+| Skip to camera and HUD control under 100 ms | Met for a forced finish (a loaded save, a net start). Since #152 no input skips the intro: keys, clicks and the wheel are held until it ends on the base, and reach no pause, selection, dialog or HUD button | `tests/phase6Review.test.js`, `tests/matchIntro.test.js` |
 | Same first tick on every peer | Met on the net mesh, for an early start and for the timeout | `tests/matchIntroNet.test.js`, `tests/phase6Review.test.js` |
 | Start view: a road leaves the 16:9 frame | 77 of 77 | `tests/matchIntroStartView.test.js` |
 | Start view: a lit scene's skyline sign beyond the base stand-off in the 16:9 frame | 67 of 77, the Phase 3 (#81) rule and audit | `tests/matchIntroStartView.test.js` |
@@ -380,7 +380,7 @@ Measured on the merged base after Phase 5. The start-view rows use the seed a de
 **Browser checks** on `rustbasin`, `bridgehead`, `maglev_ringline` and `blackout_megaplex`: the tick stays 0 until hand-over, the opening is graded dark and releases to the map's time of day, the title lands at about 4 s, and the HUD (including the diplomacy drawer on four-player maps) is hidden until hand-over. The road wave reads as a faint line. With the Phase 5 skyline place-name strips gone, the frames carry no floating place names; the intro uses only the title card for the map name.
 
 **When the intro does not play.** The opening is the locked glide from #151. It starts from master's start pose: the map centre pulled 72% of the way toward the first urban district, at the default height plus 16. It ends on the pose that "Reset camera at match start" picks. Clicks, drags, the wheel, camera and jump keys, the minimap, and a WebMCP tour or camera focus all wait until the camera reaches the base. A pause holds the glide in place. Checked in the browser on `rustbasin` and `maglev_ringline`, with the intro set to `always` and to `never`:
-- With `always`, the intro ends on the base. A skip also lands on the base.
+- With `always`, the intro ends on the base. Since #152 no input ends it early.
 - With `never`, and with `first_visit` on a seen map, the camera glides from the map centre onto the base.
 - With `never`, real clicks, a drag, wheel turns, camera keys and a right click during the glide left the path and the landing unchanged.
 

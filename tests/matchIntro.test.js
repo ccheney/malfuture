@@ -406,12 +406,12 @@ test('Phase 6 Acceptance [3/5]: Time from skip input to camera & HUD control < 1
   assert.equal(bodyEl.classList.contains('is-match-intro'), false);
   overlay.dispose();
 
-  // 3. Verify main.ts wires immediate skip listeners & intro suppression guards
+  // 3. Verify main.ts holds input during the intro without letting it end the intro (#152)
   const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
   // The guard itself is driven with real events in tests/phase6Review.test.js
   assert.ok(
-    mainSrc.includes('installMatchIntroSkipGuard(window'),
-    'src/main.ts must install the capture-phase intro skip guard on window'
+    mainSrc.includes('installMatchIntroInputGuard(window'),
+    'src/main.ts must install the capture-phase intro input guard on window'
   );
   assert.equal(
     shouldPlayMatchIntro({
