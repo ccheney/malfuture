@@ -753,16 +753,27 @@
   z-index: 65;
   width: max-content;
   max-width: min(300px, calc(100vw - 24px));
-  padding: 7px 10px;
-  border: 1px solid rgba(44, 246, 255, 0.5);
-  background: linear-gradient(180deg, rgba(16, 24, 36, 0.97) 0%, rgba(8, 12, 19, 0.98) 100%);
+  padding: 7px 11px;
+  background: rgba(44, 246, 255, 0.55);
   color: var(--chalk);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
   box-shadow:
     0 12px 28px rgba(0, 0, 0, 0.78),
     0 0 14px rgba(44, 246, 255, 0.14);
   display: none;
   pointer-events: auto;
   overflow: visible;
+  isolation: isolate;
+}
+
+.hud-tooltip-popover::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  clip-path: inherit;
+  background: linear-gradient(180deg, rgba(15, 23, 35, 0.96) 0%, rgba(6, 10, 16, 0.98) 100%);
+  pointer-events: none;
 }
 
 .hud-tooltip-popover:popover-open,
@@ -773,15 +784,15 @@
 }
 
 .hud-tooltip-popover[data-tone='warn'] {
-  border-color: rgba(245, 185, 59, 0.7);
+  background: rgba(245, 185, 59, 0.75);
 }
 
 .hud-tooltip-popover[data-tone='crit'] {
-  border-color: rgba(255, 71, 87, 0.78);
+  background: rgba(255, 90, 69, 0.85);
 }
 
 .hud-tooltip-popover[data-tone='buff'] {
-  border-color: rgba(109, 242, 138, 0.65);
+  background: rgba(158, 255, 56, 0.7);
 }
 
 .hud-tip-title {
