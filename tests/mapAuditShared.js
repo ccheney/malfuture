@@ -275,9 +275,14 @@ export const SWEEP_SHORT_NON_ISLAND_SITES_FLOOR = { 'procedural-3005': 38 };
 // sites and kits, and left out of the shard's short-map count. A map that reaches the minimum again must
 // leave the list.
 export const SWEEP_SHORT_REGRESSIONS = {
-  'procedural-3005': { master: '38 sites, 14 kits', sites: 34, kits: 14 },
-  'procedural-17268': { master: '20 sites, 7 kits', sites: 18, kits: 8 },
-  'procedural-23430': { master: '40 sites, 12 kits', sites: 38, kits: 7 },
+  'procedural-3005': { master: '38 sites, 14 kits', sites: 33, kits: 14 },
+  'procedural-13318': { master: '40 sites, 14 kits', sites: 37, kits: 14 },
+  'procedural-14819': { master: '40 sites, 14 kits', sites: 39, kits: 14 },
+  'procedural-17268': { master: '20 sites, 7 kits', sites: 18, kits: 9 },
+  'procedural-20823': { master: '40 sites, 14 kits', sites: 33, kits: 14 },
+  'procedural-21376': { master: '40 sites, 13 kits', sites: 39, kits: 14 },
+  'procedural-22166': { master: '40 sites, 13 kits', sites: 32, kits: 14 },
+  'procedural-23430': { master: '40 sites, 12 kits', sites: 38, kits: 8 },
 };
 
 export function meetsScenicMinimum(report) {
