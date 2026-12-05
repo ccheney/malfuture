@@ -435,3 +435,27 @@ test('holo-comms has a seven-bar voice meter and holds still under reduced motio
   assert.match(holo, /if \(!this\._reducedMotion\) this\._phase \+= dt;/);
   assert.match(read('styles', 'hud', 'holoComms.css'), /\.holo-comms-meter > i \{/);
 });
+
+test('the control kit has hover, focus, active and disabled states and five chip tones (#130)', () => {
+  const tokens = read('styles', 'hud', 'tokens.css');
+  for (const sel of [
+    '.sw:hover:not(',
+    '.sw:focus-visible',
+    '.sw:active:not(',
+    '.sw:disabled',
+    '.rg:hover:not(:disabled)::-webkit-slider-thumb',
+    '.rg:focus-visible',
+    '.rg:active:not(:disabled)::-webkit-slider-thumb',
+    '.rg:disabled',
+    '.in:hover:not(',
+    '.in:focus-visible',
+    '.in:disabled',
+    '.dd-opt:active:not(',
+    ".dd-opt[aria-disabled='true']",
+  ]) {
+    assert.ok(tokens.includes(sel), `${sel} is styled`);
+  }
+  for (const tone of ['neutral', 'info', 'ok', 'warn', 'alert']) {
+    assert.match(tokens, new RegExp(`\\.ch\\.ch-${tone} \\{`), `chip tone ${tone}`);
+  }
+});
