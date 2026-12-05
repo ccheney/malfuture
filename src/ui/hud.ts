@@ -305,7 +305,6 @@ export interface ProductionCardEntry {
   nameEl: HTMLElement | null;
   costEl: HTMLElement;
   alloyEl: HTMLElement;
-  progress: HTMLElement;
   pctOverlayEl: HTMLElement;
   pctLabelEl: HTMLElement;
   pctBarEl: HTMLElement;
@@ -1911,10 +1910,6 @@ export class HUDController {
         const thumb = document.createElement('div');
         thumb.className = 'prod-thumb';
 
-        const progress = document.createElement('div');
-        progress.className = 'prod-progress';
-        progress.hidden = true;
-
         const pctOverlayEl = document.createElement('span');
         pctOverlayEl.className = 'prod-pct-overlay';
         pctOverlayEl.hidden = true;
@@ -1987,7 +1982,7 @@ export class HUDController {
           powerEl.textContent = `${def.buildTime}s`;
         }
 
-        thumb.append(art, powerEl, pctOverlayEl, readyTag, doneTag, shortfallEl, lockOverlayEl, queueBadge, progress);
+        thumb.append(art, powerEl, pctOverlayEl, readyTag, doneTag, shortfallEl, lockOverlayEl, queueBadge);
         if (popBadge) thumb.appendChild(popBadge);
         if (popCapTag) thumb.appendChild(popCapTag);
 
@@ -2035,7 +2030,6 @@ export class HUDController {
           btn,
           art,
           nameEl,
-          progress,
           pctOverlayEl,
           pctLabelEl,
           pctBarEl,
@@ -3045,7 +3039,6 @@ export class HUDController {
       const {
         btn,
         nameEl,
-        progress,
         pctOverlayEl,
         pctLabelEl,
         pctBarEl,
@@ -3110,7 +3103,6 @@ export class HUDController {
       }
 
       const pctRounded = Math.round(clamp(pct, 0, 100));
-      const pctStr = `${isDone ? 0 : pct.toFixed(1)}%`;
       const cardState = getBuildCardState({
         kind,
         prereqsMet,
@@ -3166,7 +3158,6 @@ export class HUDController {
         popCapTag.hidden = !(prereqsMet && !isDone && isPopCapped);
       }
 
-      progress.style.height = pctStr;
       pctOverlayEl.hidden = !isActiveCard;
       if (isActiveCard) {
         pctLabelEl.textContent = `${pctRounded}%`;

@@ -381,17 +381,6 @@
   background: radial-gradient(circle, rgba(212, 123, 255, 0.22), transparent 72%);
 }
 
-.prod-progress {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 0%;
-  background: rgba(44, 246, 255, 0.14);
-  pointer-events: none;
-  z-index: 1;
-}
-
 .prod-art {
   width: 100%;
   height: 100%;
@@ -626,8 +615,7 @@
 .prod-pct-overlay[hidden],
 .prod-shortfall-bar[hidden],
 .prod-lock-overlay[hidden],
-.prod-pop-cap-tag[hidden],
-.prod-progress[hidden] {
+.prod-pop-cap-tag[hidden] {
   display: none;
 }
 
