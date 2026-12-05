@@ -5150,3 +5150,55 @@ test('Minimap keeps the local team fog in a normal match; only an observer gets 
   assert.match(call, /minimapViewOptions\(isObserving\(\), povTeam, Boolean\(renderer\?\.ignoreFog\)\)/);
   assert.doesNotMatch(call, /povTeam:\s*isObserving\(\)\s*\?\s*povTeam\s*:\s*-1/);
 });
+
+/** Width and height of a WebP from its RIFF header (VP8, VP8L or VP8X chunk). */
+function webpSize(buf) {
+  assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(buf.toString('ascii', 8, 12), 'WEBP');
+  const chunk = buf.toString('ascii', 12, 16);
+  if (chunk === 'VP8 ') {
+    return { w: buf.readUInt16LE(26) & 0x3fff, h: buf.readUInt16LE(28) & 0x3fff };
+  }
+  if (chunk === 'VP8L') {
+    const bits = buf.readUInt32LE(21);
+    return { w: (bits & 0x3fff) + 1, h: ((bits >>> 14) & 0x3fff) + 1 };
+  }
+  if (chunk === 'VP8X') {
+    return { w: buf.readUIntLE(24, 3) + 1, h: buf.readUIntLE(27, 3) + 1 };
+  }
+  throw new Error(`unknown WebP chunk ${chunk}`);
+}
+
+test('holo-comms portraits ship as 384x384 WebP and the vite copy skips the PNG sources', async () => {
+  for (const fac of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
+    const buf = fs.readFileSync(path.resolve(`assets/portraits/${fac}.webp`));
+    assert.deepEqual(webpSize(buf), { w: 384, h: 384 }, `${fac}.webp is 384x384`);
+    assert.ok(buf.length < 40_000, `${fac}.webp stays small (${buf.length} bytes)`);
+    assert.ok(fs.existsSync(path.resolve(`assets/portraits/${fac}.png`)), `${fac}.png source stays in the repo`);
+  }
+  const { shouldCopyStaticAsset } = await import('../vite.config.js');
+  const assetsDir = path.resolve('assets');
+  const copies = (rel) => shouldCopyStaticAsset(path.join(assetsDir, ...rel.split('/')), assetsDir);
+  for (const rel of [
+    'portraits/ironbloom.png',
+    'portraits/rustborn.png',
+    'lobby-bg/lobby-bg.png',
+    'lobby-bg/lobby-bg_alt1.png',
+  ]) {
+    assert.equal(copies(rel), false, `${rel} is source art and is not copied`);
+  }
+  for (const rel of [
+    'og-image.png',
+    'loading-bg.jpg',
+    'apple-touch-icon.png',
+    'portraits/ironbloom.webp',
+    'lobby-bg/lobby-bg.webp',
+    'posters/poster_01.png',
+    'portraits',
+    'lobby-bg',
+    'fonts/OFL.txt',
+  ]) {
+    assert.equal(copies(rel), true, `${rel} is copied`);
+  }
+  assert.equal(copies('fonts/face.woff2'), false, 'hashed fonts still ship once');
+});

@@ -373,6 +373,8 @@ interface PostfleshDebugApi {
   startSkirmish: (opts?: MatchOpts) => void;
   getIntroState: () => MatchIntroSnapshot;
   skipIntro: () => boolean;
+  showHoloTransmission: (opts?: Parameters<HoloCommsController['showTransmission']>[0]) => void;
+  getHoloCommsState: () => ReturnType<HoloCommsController['getState']>;
   registerIntroHooks: (hooks: MatchIntroHooks | null) => void;
   review?: ReviewDebugApi;
 }
@@ -566,8 +568,9 @@ async function main(): Promise<void> {
     return v.view;
   };
 
-  audio.onAnnouncement(({ cue, faction }) => {
-    holoComms.showTransmission({ cue, faction });
+  audio.onAnnouncement(({ cue, faction, durationSec }) => {
+    // The line's own length is the transmit window that drives the portrait glitch.
+    holoComms.showTransmission({ cue, faction, transmitMs: Number(durationSec) * 1000 });
   });
 
   const virtualCursorEl = document.getElementById('virtual-cursor-overlay');
@@ -2313,6 +2316,7 @@ async function main(): Promise<void> {
     ambience.reset();
     holoComms.resetDefeatOverlay?.();
     holoComms.clearYardDamage?.();
+    holoComms.preloadPortrait(resolvedPlayerFaction);
     try {
       const bakedIcons = renderer?.bakeFactionIcons?.(resolvedPlayerFaction);
       if (bakedIcons) {
@@ -2798,6 +2802,7 @@ async function main(): Promise<void> {
     ambience.reset();
     holoComms.resetDefeatOverlay?.();
     holoComms.clearYardDamage?.();
+    holoComms.preloadPortrait(resolvedPlayerFaction);
     try {
       const bakedIcons = renderer?.bakeFactionIcons?.(resolvedPlayerFaction);
       if (bakedIcons) {
@@ -5834,6 +5839,9 @@ async function main(): Promise<void> {
     },
     getIntroState: () => getMatchIntroSnapshot(),
     skipIntro: () => skipMatchIntro(),
+    showHoloTransmission: (opts: Parameters<HoloCommsController['showTransmission']>[0] = {}) =>
+      holoComms.showTransmission(opts),
+    getHoloCommsState: () => holoComms.getState(),
     registerIntroHooks: (hooks: MatchIntroHooks | null) => {
       externalIntroHooks = hooks;
     },
