@@ -19,6 +19,13 @@ import { UNITS } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
 import type { WeaponDef } from '../types.js';
+import {
+  COVER_FIELD_CAPACITY,
+  COVER_SEATED_FRACTION,
+  pickAttackCoverField,
+  pickStagingCoverField,
+  type CoverSpot,
+} from './coverTactics.js';
 import type { AIInfluenceMap } from './influenceMap.js';
 import type {
   AIBuildingState,
@@ -753,7 +760,7 @@ export class AISquadCommander {
     // 13. Stealth Bio-Park ambush positioning
     this._handleStealthBioParkAmbush(myUnits, fog, perceptionSnap, home);
 
-    // 13b. Explored static Cover Field positioning for idle infantry squads (FoW- & sceneRules-gated)
+    // 13b. Idle infantry stand in an explored cover field within reach of home (FoW- & sceneRules-gated)
     this._handleCoverPositioning(myUnits, fog, perceptionSnap, home);
 
     // 14. Hover Skimmer & Gunship water/flank-corridor raids
@@ -2356,48 +2363,70 @@ export class AISquadCommander {
     const knownCover = perceptionSnap?.knownCoverFields;
     if (!Array.isArray(knownCover) || knownCover.length === 0) return;
 
-    const exploredForward: Array<{ x: number; z: number; radius: number }> = [];
+    const explored: CoverSpot[] = [];
     for (let i = 0; i < knownCover.length; i++) {
       const cf = knownCover[i];
       if (!cf || !Number.isFinite(cf.x) || !Number.isFinite(cf.z) || !(cf.radius > 0)) continue;
       if (fog && typeof fog.isWorldExplored === 'function' && !fog.isWorldExplored(cf.x, cf.z)) continue;
-      const dHome = dist2D(cf.x, cf.z, home.x, home.z);
-      if (dHome <= 115) {
-        exploredForward.push({ x: cf.x, z: cf.z, radius: cf.radius });
+      explored.push({ id: cf.id, x: cf.x, z: cf.z, radius: cf.radius });
+    }
+    if (explored.length === 0) return;
+
+    let enemyAnchor: { x: number; z: number } | null = null;
+    let enemyD = Infinity;
+    const knownBuildings = toArray(perceptionSnap?.knownEnemyBuildings);
+    for (let i = 0; i < knownBuildings.length; i++) {
+      const b = knownBuildings[i];
+      const d = dist2D(b.x, b.z, home.x, home.z);
+      if (d < enemyD) {
+        enemyD = d;
+        enemyAnchor = { x: b.x, z: b.z };
       }
     }
-    if (exploredForward.length === 0) return;
-    if (this.coverUnitIds.size >= 4) return;
+    const field = pickStagingCoverField(explored, home, enemyAnchor);
+    if (!field) return;
+    const seated = field.radius * COVER_SEATED_FRACTION;
 
-    const idleInfantry = myUnits.filter(
-      (u) =>
-        u.state === 'IDLE' &&
-        isCombatUnit(u) &&
-        (u.category === 'droid' || UNITS[u.type]?.category === 'droid') &&
-        !u.flying &&
-        !u.isAir &&
-        u.hasRelicId == null &&
-        !this.coverUnitIds.has(u.id) &&
-        !this._isUnitReserved(u.id)
-    );
-    if (idleInfantry.length === 0) return;
+    const isInfantry = (u: AIUnitState): boolean =>
+      (u.category === 'droid' || UNITS[u.type]?.category === 'droid') && !u.flying && !u.isAir;
 
-    // Preserve garrison reserve unless infantry is already near an explored cover field
-    exploredForward.sort((a, b) => dist2D(a.x, a.z, home.x, home.z) - dist2D(b.x, b.z, home.x, home.z));
-    const bestCover = exploredForward[0];
-    idleInfantry.sort(
-      (a, b) => dist2D(a.x, a.z, bestCover.x, bestCover.z) - dist2D(b.x, b.z, bestCover.x, bestCover.z)
-    );
-    const candidate = idleInfantry[0];
-    const distToCover = dist2D(candidate.x, candidate.z, bestCover.x, bestCover.z);
-    if (idleInfantry.length <= Math.max(1, this.garrisonReserve) && distToCover > 22) return;
-    if (distToCover <= bestCover.radius * 0.75) {
-      this.coverUnitIds.add(candidate.id);
-      return;
+    // Units already holding the field that went idle somewhere else walk back in
+    const moveIds: number[] = [];
+    for (let i = 0; i < myUnits.length; i++) {
+      const u = myUnits[i];
+      if (!this.coverUnitIds.has(u.id) || u.state !== 'IDLE') continue;
+      if (dist2D(u.x, u.z, field.x, field.z) > seated) moveIds.push(u.id);
     }
 
-    this.coverUnitIds.add(candidate.id);
-    this.sim.issueMove?.([candidate.id], bestCover.x, bestCover.z, { attackMove: false });
+    // Recruit idle infantry, keeping the garrison reserve (the idle combat units nearest home) back
+    const room = COVER_FIELD_CAPACITY - this.coverUnitIds.size;
+    if (room > 0) {
+      const idleCombat = myUnits.filter(
+        (u) =>
+          u.state === 'IDLE' &&
+          isCombatUnit(u) &&
+          !u.flying &&
+          !u.isAir &&
+          u.hasRelicId == null &&
+          !this.coverUnitIds.has(u.id) &&
+          !this._isUnitReserved(u.id)
+      );
+      idleCombat.sort((a, b) => dist2D(a.x, a.z, home.x, home.z) - dist2D(b.x, b.z, home.x, home.z) || a.id - b.id);
+      const recruits = idleCombat
+        .slice(Math.max(0, this.garrisonReserve))
+        .filter(isInfantry)
+        .sort((a, b) => dist2D(a.x, a.z, field.x, field.z) - dist2D(b.x, b.z, field.x, field.z) || a.id - b.id)
+        .slice(0, room);
+      for (let i = 0; i < recruits.length; i++) {
+        const u = recruits[i];
+        this.coverUnitIds.add(u.id);
+        if (dist2D(u.x, u.z, field.x, field.z) > seated) moveIds.push(u.id);
+      }
+    }
+
+    if (moveIds.length > 0) {
+      this.sim.issueMove?.(moveIds, field.x, field.z, { attackMove: false });
+    }
   }
 
   _findWaterOrFlankWaypoint(
@@ -2651,7 +2680,11 @@ export class AISquadCommander {
         }
       }
       const preferCover = this.sim?.mutators?.sceneRules !== false && infantryCount >= squad.length * 0.5;
-      const entry = influenceMap?.findBestAttackEntry?.(target.x, target.z, false, preferCover);
+      // An infantry wave stages through a known field near the target when there is one
+      const coverStage = preferCover
+        ? pickAttackCoverField(toArray(perceptionSnap?.knownCoverFields), target, { x: cx, z: cz })
+        : null;
+      const entry = coverStage ?? influenceMap?.findBestAttackEntry?.(target.x, target.z, false, preferCover);
       if (entry && dist2D(entry.x, entry.z, target.x, target.z) > 10 && dist2D(cx, cz, entry.x, entry.z) > 14) {
         const allIds = squad.map((u) => u.id);
         this.sim.issueMove?.(allIds, entry.x, entry.z, { attackMove: true });
