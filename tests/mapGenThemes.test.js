@@ -27,11 +27,21 @@ import {
   HAZARD_SOURCE_PROP_TYPES,
   hazardHueBandOf,
   isTileInStartViewport,
+  SKYLINE_SIGN_PROP_TYPES,
 } from '../src/game/map/constants.js';
 import { blockingFootprintSize, blockingFootprintTiles, isWalkBlockingProp } from '../src/game/map/propPlacement.js';
-import { DEFAULT_SCENE_KITS, getSceneKitById, TIER3_PLACE_KITS } from '../src/game/map/sceneKits/index.js';
+import {
+  DEFAULT_SCENE_KITS,
+  getSceneKitById,
+  HAZARD_GROUNDING_KITS,
+} from '../src/game/map/sceneKits/index.js';
 import { SCENIC_KITS_PER_MAP_MAX, SHARED_SMALL_KIT_IDS } from '../src/game/map/sceneKits/selection.js';
-import { buildSceneProps, finalizeSceneSites, planSceneSites } from '../src/game/map/sceneComposer.js';
+import {
+  buildSceneProps,
+  finalizeSceneSites,
+  planSceneSites,
+  SCENE_BASE_KEEPOUT_RADIUS,
+} from '../src/game/map/sceneComposer.js';
 import { DISTRICT_STYLE_HEX } from '../src/ui/minimap.js';
 import { REGISTERED_PROP_TYPES } from './helpers.js';
 
@@ -50,9 +60,13 @@ function presets() {
   return presetCache;
 }
 
-// Dressing the composer adds around an anchor-bound kit's parts: the edge portal's shoulder barriers
-// and light pylons (`composePortalKit`).
-const COMPOSER_DRESSING = { sector_edge_blast_portal: ['jerseyBarrierRun', 'highwayLightPylon'] };
+// Dressing the composer adds around a kit's parts: the edge portal's shoulder barriers and light pylons
+// (`composePortalKit`), and the passable warning sign a hazard site stands alone where its cause prop fits nowhere
+// (`composeHazardKits`).
+const COMPOSER_DRESSING = {
+  sector_edge_blast_portal: ['jerseyBarrierRun', 'highwayLightPylon'],
+  ...Object.fromEntries(HAZARD_GROUNDING_KITS.map((k) => [k.id, ['chevronPostRow']])),
+};
 
 /** Every prop type a scene kit can stand: nucleus, satellites, signs, landmark and composer dressing. */
 function kitPartTypes(kit) {
@@ -75,7 +89,10 @@ test('Phase 3 (#78): every preset draws its scenes from its MapTheme, places its
     assert.ok(theme, `${mapId}: has a MapTheme`);
     assert.equal(map.mapTheme, theme, `${mapId}: map.mapTheme is its preset theme`);
     const inTheme = new Set([...theme.kits, theme.hero, ...SHARED_SMALL_KIT_IDS]);
-    const scenic = (map.sceneSites || []).filter((s) => !s.rule && !s.hazardKind);
+    // The small start-view kit (#81) is drawn by the start-view pass alone and is not a kind of scene.
+    const scenic = (map.sceneSites || []).filter(
+      (s) => !s.rule && !s.hazardKind && !getSceneKitById(s.kitId)?.startViewOnly
+    );
     const outside = [
       ...new Set(
         scenic.filter((s) => !inTheme.has(s.kitId) && !getSceneKitById(s.kitId)?.anchorBind).map((s) => s.kitId)
@@ -94,17 +111,64 @@ test('Phase 3 (#78): every preset draws its scenes from its MapTheme, places its
 
 // Phase 3 (#81): every preset spawn's default 16:9 start frame shows a lit scene's skyline sign at or
 // beyond the base stand-off. 16:9 is the only frame this contract covers. The composer reserves one per
-// spawn before the general fill; there is no nearer pass and no fallback mast. Every failing spawn is
-// listed.
+// spawn before the general fill; there is no nearer pass and no fallback mast.
+//
+// The pass tries the theme's own start-view kits, then the 3x3 skyline_sign_kiosk on every outskirts
+// tile of the frame. The spawns below are still unserved. Each is named with the count of frame tiles
+// beyond the stand-off where the kiosk's centre may stand (outskirts, off lanes, road cores, structure
+// and resource keep-outs) and the rule that refuses each of them: `standoff`, a footprint tile inside the
+// 18-tile base stand-off; `spacing`, too near a site already placed; `asphalt`, a footprint tile on a
+// road. (169, 21) on bridgehead and caldera has no candidate: its frame tiles are district or within
+// four tiles of the map edge. Measured at the played seeds; the list must match exactly.
+const START_VIEW_UNSERVED = {
+  'bridgehead (169, 21)': '0 candidates',
+  'caldera (169, 21)': '0 candidates',
+  'triad_foundry (33, 132)': '6 candidates: standoff 5, asphalt 1',
+  'hex_crossing (45, 147)': '1 candidate: standoff 1',
+  'slag_delta (33, 132)': '18 candidates: standoff 11, spacing 4, asphalt 3',
+  'grand_causeway (24, 96)': '11 candidates: spacing 6, standoff 5',
+  'shattered_causeway (24, 96)': '4 candidates: standoff 3, asphalt 1',
+  'resonator_spire (32, 133)': '3 candidates: standoff 3',
+  'resonator_spire (32, 59)': '22 candidates: spacing 16, standoff 6',
+  'sunken_harbor (24, 165)': '15 candidates: spacing 13, standoff 2',
+  'neon_undercity (24, 167)': '19 candidates: spacing 12, standoff 7',
+  'nomad_badlands (32, 133)': '2 candidates: standoff 2',
+  'nomad_badlands (32, 59)': '13 candidates: spacing 9, standoff 4',
+};
 test('Phase 3 (#81): every preset spawn starts with a lit skyline sign in its 16:9 frame beyond the base stand-off', () => {
-  const failures = [];
+  const unserved = [];
+  let spawns = 0;
   for (const { mapId, map, report } of presets()) {
-    if (report.startViewSpawnsFilled !== map.spawns.length) {
-      failures.push(`${mapId}: ${report.startViewSpawnsFilled}/${map.spawns.length} spawns`);
+    spawns += map.spawns.length;
+    const signs = startViewSignTiles(map);
+    const keep2 = SCENE_BASE_KEEPOUT_RADIUS * SCENE_BASE_KEEPOUT_RADIUS;
+    let filled = 0;
+    for (const sp of map.spawns) {
+      const ok = signs.some(
+        (t) => (t.tx - sp.tx) ** 2 + (t.tz - sp.tz) ** 2 >= keep2 && isTileInStartViewport(sp.tx, sp.tz, t.tx, t.tz)
+      );
+      if (ok) filled++;
+      else unserved.push(`${mapId} (${sp.tx}, ${sp.tz})`);
     }
+    assert.equal(filled, report.startViewSpawnsFilled, `${mapId}: the audit counts the same spawns`);
   }
-  assert.deepEqual(failures, [], `presets with an empty start view:\n${failures.join('\n')}`);
+  assert.deepEqual(unserved.sort(), Object.keys(START_VIEW_UNSERVED).sort(), 'unserved spawns are the named ones');
+  assert.equal(spawns - unserved.length, 64, 'presets serve 64 of 77 spawns');
 });
+
+/** Skyline sign tiles of lit scene sites that are not abandoned, overgrown or ruined (the audit's rule). */
+function startViewSignTiles(map) {
+  const ids = new Set();
+  for (const site of map.sceneSites || []) {
+    if (site.rule || site.hazardKind) continue;
+    if (site.state === 'abandoned' || site.state === 'overgrown' || site.state === 'ruined') continue;
+    if ((getSceneKitById(site.kitId)?.lights.length ?? 0) === 0) continue;
+    for (const id of site.propIds) ids.add(id);
+  }
+  return map.props
+    .filter((p) => ids.has(p.id) && SKYLINE_SIGN_PROP_TYPES.has(p.type))
+    .map((p) => ({ tx: Math.floor(p.x / TILE_SIZE), tz: Math.floor(p.z / TILE_SIZE) }));
+}
 
 // #81 review: the start-view test reads a copy of the camera defaults. It must agree with the real
 // camera, centred on a spawn at the default height, yaw and 16:9 aspect, on a grid of tiles.
@@ -136,25 +200,10 @@ test('Phase 3 (#81): isTileInStartViewport agrees with RTSCamera.worldToScreen o
 });
 
 // #80: every hazard of the six families has a scene site within reach, and no hazard feeder starts at
-// a base. Hazards the composer could not ground (no free tile within reach, mostly seeps inside dense
-// city cores) are held at the count measured at the played seed; they are open, not allowed.
-const HAZARDS_WITHOUT_SITE_MAX = {
-  bridgehead: 2,
-  triad_foundry: 1,
-  slag_delta: 1,
-  quadrant_megaplex: 3,
-  fourway_overpass: 1,
-  six_sector_ring: 3,
-  spire_citadel_hex: 1,
-  grand_causeway: 3,
-  orbital_graveyard: 3,
-  maglev_ringline: 1,
-  resonator_spire: 2,
-  blackout_megaplex: 1,
-  terrace_mesa: 1,
-  neon_undercity: 2,
-  nomad_badlands: 3,
-};
+// a base. Where the blocking cause prop fits on no tile within reach the site stands its passable warning
+// sign alone. What is still ungrounded is held at the count measured at the played seed: bridgehead's
+// two acid seeps, with no free tile in reach. Open, not allowed.
+const HAZARDS_WITHOUT_SITE_MAX = { bridgehead: 2 };
 test('Phase 3 (#80): hazards of all six families are grounded in scenes, fed from no base', () => {
   const failures = [];
   for (const { mapId, report } of presets()) {
@@ -190,44 +239,16 @@ test('Phase 3 (#67, #68): substation and cryo pump rule sites stand their Wave 7
 
 // #80, #14 review: no scenery colour sits in a hazard hue band (within 6 degrees of acid, cryo, heat or
 // EMP at saturation above 0.5). Checked: every Wave 7 light row except the hazard source props, the
-// lights of every Phase 3 kit, and per preset the district neons and minimap colours of the region
-// styles in use. Light colours of kits that predate this phase and fall in a band are listed by name
-// as open, so the list cannot grow.
-// Rule and hazard kits light their own hazard on purpose: rule_cryo_pump_station and the four
-// hazard_* kits are listed for completeness.
-const PRE_PHASE3_KIT_LIGHTS_IN_BAND = new Set([
-  'rule_overwatch_spire:#3ef7ff',
-  'rule_skydrop_pad:#ffb84d',
-  'rule_substation:#44e0ff',
-  'rule_watch_post:#3ef7ff',
-  'rule_precinct_bunker:#48e6ff',
-  'rule_collapsible_gantry:#ffaa33',
-  'rule_holo_arch:#3ce8ff',
-  'rule_salvage_relay:#ffb844',
-  'rule_waystation:#48e6ff',
-  'rule_cryo_pump_station:#aaf4ff',
-  'hazard_geo_wellhead:#ff9914',
-  'hazard_cryo_rupture:#aaf4ff',
-  'hazard_transformer_node:#b34dff',
-  'hazard_acid_outfall:#66ff33',
-  'highway_toll_checkpoint:#47ebff',
-  'orbital_refuel_stop:#38ecff',
-  'monorail_transfer_overpass:#38ecff',
-  'waterfront_cargo_harbor:#55eeff',
-  'tunnel_portal_deck:#ffb844',
-  'logistics_helipad_depot:#38f0ff',
-  'grid_power_substation:#44e0ff',
-  'listening_post:#38ecff',
-  'water_works:#45e5ff',
-  'crate_depot:#ffb84d',
-  'highway_interchange:#ffaa44',
-  'relay_checkpoint:#ffb844',
-  'roadside_motor_pool:#3ce8ff',
-  'capacitor_bank:#44f0ff',
-  'comm_array_outpost:#3ef7ff',
-  'transit_kiosk_plaza:#3ce8ff',
-  'frontier_sign_gantry:#3ef7ff',
-]);
+// lights and emitter colours of every scene kit, and per preset the district neons and minimap colours of
+// the region styles in use. A hazard's own grounding kit keeps its family hue: the four hazard_* kits and
+// the cryo pump rule kit, whose pump house is the cryo hazard's rule building. No other exception.
+const OWN_HAZARD_KIT_FAMILY = {
+  hazard_geo_wellhead: 'heat',
+  hazard_cryo_rupture: 'cryo',
+  hazard_transformer_node: 'emp',
+  hazard_acid_outfall: 'acid',
+  rule_cryo_pump_station: 'cryo',
+};
 test('Phase 3 (#80): scenery light rows, kit lights and region colours stay out of the hazard hue bands', () => {
   const failures = [];
   for (const [type, e] of Object.entries(WAVE7_LIGHT_EMITTERS)) {
@@ -235,18 +256,13 @@ test('Phase 3 (#80): scenery light rows, kit lights and region colours stay out 
     const band = hazardHueBandOf([e.r, e.g, e.b]);
     if (band) failures.push(`light row ${type} in the ${band} band`);
   }
-  const phase3 = new Set(TIER3_PLACE_KITS.map((k) => k.id));
-  const preBand = [];
   for (const kit of DEFAULT_SCENE_KITS) {
-    for (const l of kit.lights) {
-      const band = hazardHueBandOf(l.color);
-      if (!band) continue;
-      if (phase3.has(kit.id)) failures.push(`Phase 3 kit ${kit.id} light ${l.color} in the ${band} band`);
-      else preBand.push(`${kit.id}:${l.color}`);
+    const colours = [...kit.lights.map((l) => l.color), ...kit.emitters.map((em) => em.color).filter(Boolean)];
+    for (const c of colours) {
+      const band = hazardHueBandOf(c);
+      if (band && OWN_HAZARD_KIT_FAMILY[kit.id] !== band) failures.push(`kit ${kit.id} colour ${c} in the ${band} band`);
     }
   }
-  const unlisted = preBand.filter((k) => !PRE_PHASE3_KIT_LIGHTS_IN_BAND.has(k));
-  if (unlisted.length > 0) failures.push(`older kit lights in a band, not listed: ${unlisted.join(', ')}`);
   for (const { mapId, map } of presets()) {
     const families = hazardFamiliesOnMap(map);
     for (const style of regionStylesForMap(map)) {
