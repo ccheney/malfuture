@@ -1242,3 +1242,38 @@ test('Music access: each rotation pool holds every track of its mood exactly onc
     }
   });
 });
+
+test('Music access: next reaches every calm track within two passes, previous within one, from several starts', async () => {
+  const { MusicEngine, TRACK_MAP, setups, calmIds } = await musicAccessSetups();
+  const n = calmIds.length;
+  const starts = calmIds.filter((_, i) => i % 5 === 0);
+  await withMockAudio(async () => {
+    for (const { mapId, themeMusic } of setups) {
+      for (const start of starts) {
+        for (const [dir, limit] of [
+          ['next', 2 * n],
+          ['prev', n - 1],
+        ]) {
+          const music = new MusicEngine();
+          music.setContext({ mode: 'ambient', mapId, themeMusic, mapSeed: 7 });
+          assert.equal(music.playTrack(start, { manual: true }), true);
+          const seen = new Set([start]);
+          let steps = 0;
+          while (seen.size < n && steps < limit) {
+            if (dir === 'next') music.nextTrack();
+            else music.prevTrack();
+            steps++;
+            const id = music.getState().trackId;
+            assert.equal(TRACK_MAP[id]?.mood, 'ambient', `${mapId} ${dir} from ${start}: ${id} is a calm track`);
+            seen.add(id);
+          }
+          assert.equal(
+            seen.size,
+            n,
+            `${mapId} ${dir} from ${start}: ${seen.size} of ${n} calm tracks in ${steps} steps`
+          );
+        }
+      }
+    }
+  });
+});
