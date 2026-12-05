@@ -844,7 +844,10 @@ function placeCoverHostSet(
     for (let si = 0; si < spawnCount; si++) {
       if (existing.some((e) => e.owner === si && Math.abs(e.d - d) <= band)) covered++;
     }
-    if (covered === spawnCount) return;
+    if (covered === spawnCount) {
+      ctx.relaxed = wasRelaxed;
+      return;
+    }
     scoredD.push({ d, covered, min, at: scoredD.length });
   }
   // Distances the sites already placed meet first (fewest new sites), then the most choice.

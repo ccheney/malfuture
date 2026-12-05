@@ -22,10 +22,14 @@ const PRESET_IDS = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m
 // Spawns whose #81 start-view sign (a lit scene's skyline sign beyond the 18-tile base stand-off) is in the frame
 // but on a tile the opening reveal leaves unexplored, so the sign is not drawn at hand-over. The opening reveal is
 // a 20-tile circle round the spawn, so only signs in the 18 to 20 tile ring start explored. Measured at the played
-// seeds; the list must match exactly.
+// seeds; the list must match exactly. The cover field hosts (#112) shift the scene draw, so the lit sites at
+// triad_foundry:1, slag_delta:2, spire_citadel_hex:0 and shattered_causeway:0 now stand 20 to 25 tiles out and
+// joined the list (45 explored at hand-over before #112, 41 since).
 const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
   'bridgehead:0',
+  'triad_foundry:1',
   'slag_delta:1',
+  'slag_delta:2',
   'quadrant_megaplex:0',
   'quadrant_megaplex:3',
   'fourway_overpass:0',
@@ -35,11 +39,13 @@ const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
   'vitrix_basin:2',
   'vitrix_basin:3',
   'six_sector_ring:2',
+  'spire_citadel_hex:0',
   'spire_citadel_hex:1',
   'spire_citadel_hex:2',
   'spire_citadel_hex:5',
   'orbital_graveyard:2',
   'maglev_ringline:0',
+  'shattered_causeway:0',
   'shattered_causeway:1',
   'resonator_spire:3',
   'resonator_spire:5',
@@ -105,7 +111,7 @@ function roadLeavesStartFrame(map, sp) {
   return false;
 }
 
-test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out of every frame, the #81 lit skyline sign at 67 of 77 spawns and explored at tick 0 at 45 (#111)', () => {
+test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out of every frame, the #81 lit skyline sign at 67 of 77 spawns and explored at tick 0 at 41 (#111, #112)', () => {
   assert.equal(PRESET_IDS.length, 21);
   const failures = [];
   const fogged = [];
@@ -158,5 +164,5 @@ test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out o
     START_VIEW_SIGN_FOGGED_AT_TICK_0,
     'spawns whose start-view sign is fogged are the named ones'
   );
-  assert.equal(seenAtTick0, 45, 'the sign is explored at hand-over at 45 of 77 spawns');
+  assert.equal(seenAtTick0, 41, 'the sign is explored at hand-over at 41 of 77 spawns');
 });
