@@ -538,14 +538,18 @@ export class RelicSystem {
     this._emitPopup('CORE DROPPED!', relic.x, relic.z, prevTeam >= 0 ? prevTeam : 0, '#ff9c38');
     this._emitAudio('relic_dropped', { x: relic.x, z: relic.z, reason, relicId: relic.id });
     {
-      // Drops always reach the consumer (no ping dedup) with the dropping team attached, so the
-      // viewer's own and allied drops are voiced there; the synced stamp ignores the viewer.
+      // The synced stamp ignores the viewer: it moves only when the per-core throttle voices the drop.
       const now = this.sim?.time ?? 0;
       const voiced = now - (relic.lastAlertTime ?? -999) >= RELIC_DROP_VOICE_COOLDOWN;
       if (voiced) relic.lastAlertTime = now;
+      // Which pings skip the 12 s relic ping dedup may depend on the viewer, because the ping
+      // records are neither saved nor synced: a voiced drop, or a drop by the viewer's own team
+      // or an ally (so the consumer can voice it), skips it; any other throttled drop does not.
+      const lt = this.sim?.localTeam ?? 0;
+      const ownOrAlly = prevTeam >= 0 && (prevTeam === lt || Boolean(this.sim?.isAllyTeam?.(lt, prevTeam)));
       this.sim?.pushAlertPing?.('relic', relic.x, relic.z, 'SINGULARITY CORE DROPPED', 'relic_dropped', undefined, {
         voiced,
-        bypassDedup: true,
+        bypassDedup: voiced || ownOrAlly,
         voiceForTeam: prevTeam >= 0 ? prevTeam : undefined,
       });
     }

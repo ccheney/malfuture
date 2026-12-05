@@ -1386,15 +1386,20 @@ test('Relic tug-of-war: per-core voice throttle on swaps, own-team drops request
   assert.equal(shouldVoiceAnnounceEvent(pick1, voiceCtx(0)), true);
   assert.equal(relic.lastAlertTime, 10.0);
 
-  // Enemy drop 2 s later: inside the 20 s window, so the event arrives unvoiced with its ping
+  // Enemy drop 2 s later: inside the 20 s window and not the viewer's team, so it goes through
+  // the 12 s relic ping dedup (the pickup ping at this spot holds it); the drop SFX still plays
   sim.time = 12.0;
   assert.ok(sim.relics.dropFromCarrier(enemy));
-  const drop1 = announces().find((e) => e.cue === 'relic_dropped');
-  assert.ok(drop1, 'the drop keeps its announce event (ping, toast, sound)');
-  assert.equal(drop1.pingKind, 'relic');
-  assert.equal(drop1.voiced, false);
-  assert.equal(drop1.voiceForTeam, 1);
-  assert.equal(shouldVoiceAnnounceEvent(drop1, voiceCtx(0)), false, 'an enemy drop inside 20 s is not voiced');
+  const dropEvents = sim.drainAudioEvents();
+  assert.ok(
+    dropEvents.some((e) => e.kind === 'relic_dropped'),
+    'drop SFX still plays'
+  );
+  assert.equal(
+    dropEvents.some((e) => e.kind === 'announce' && e.cue === 'relic_dropped'),
+    false,
+    'a throttled enemy drop adds no second relic ping'
+  );
   assert.equal(relic.lastAlertTime, 10.0, 'a throttled drop does not move the stamp');
 
   // Rapid own pickup 3 s after the first: throttled (18 s), pickup SFX and popup still fire
@@ -1427,6 +1432,38 @@ test('Relic tug-of-war: per-core voice throttle on swaps, own-team drops request
   const pick2 = announces().find((e) => e.cue === 'enemy_relic');
   assert.ok(pick2 && pick2.voiced !== false, 'pickup after 18 s is voiced');
   assert.equal(relic.lastAlertTime, 28.5);
+});
+
+function runRelicSwapScript(viewerTeam) {
+  const { sim, relic, carrier } = relicTestSim(viewerTeam);
+  const events = [];
+  for (let i = 0; i < 6; i++) {
+    const team = i % 2;
+    sim.time = 100 + i * 2;
+    relic.cooldown = 0;
+    const u = carrier(team);
+    assert.ok(sim.relics.tryPickup(u, relic.id), `swap ${i}: pickup`);
+    events.push(...sim.drainAudioEvents());
+    sim.time = 101 + i * 2;
+    assert.ok(sim.relics.dropFromCarrier(u), `swap ${i}: drop`);
+    events.push(...sim.drainAudioEvents());
+  }
+  return events.filter((e) => e.kind === 'announce' && e.pingKind === 'relic');
+}
+
+test('A bystander gets one relic ping from six quick swaps at one spot; the dropping team still gets its own drops (#127)', () => {
+  const bystander = runRelicSwapScript(2);
+  assert.equal(bystander.length, 1, 'viewer on a third team: throttled drops go through the 12 s relic ping dedup');
+  assert.equal(bystander[0].cue, 'enemy_relic', 'the one ping is the first, voiced pickup');
+
+  const team0View = runRelicSwapScript(0);
+  const ownDrops = team0View.filter((e) => e.cue === 'relic_dropped' && e.voiceForTeam === 0);
+  assert.equal(ownDrops.length, 3, 'each of the viewer team’s own drops arrives');
+  assert.equal(
+    team0View.filter((e) => e.cue === 'relic_dropped' && e.voiceForTeam === 1).length,
+    0,
+    'the enemy’s throttled drops are deduplicated'
+  );
 });
 
 test('A core revealed and picked up 5 s later at the same spot still gets its pickup ping and a voiced event (#127)', () => {
