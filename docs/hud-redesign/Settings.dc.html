@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MALFUTURE dialog — system settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+body{margin:0}
+sc-for,sc-if{display:contents}
+.hud{--ln:rgba(126,186,226,.5);--tx:#e3ebf5;--mu:#9db0c6;--cy:#2cf6ff;--am:#f5b93b;--vm:#ff5a45;--li:#9eff38;--fd:'Chakra Petch','DIN Alternate','Bahnschrift',sans-serif;--fu:'Barlow','Avenir Next','Segoe UI',sans-serif;--fm:'JetBrains Mono',ui-monospace,Menlo,monospace;font-family:var(--fu);font-size:12px;line-height:1.3;color:var(--tx)}
+.hud *{box-sizing:border-box}
+:where(.hud) button{font:inherit;color:inherit;cursor:pointer;margin:0}
+.hud svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.pl{position:absolute;isolation:isolate;background:var(--ln);backdrop-filter:blur(10px);clip-path:polygon(var(--c,10px) 0,100% 0,100% calc(100% - var(--c,10px)),calc(100% - var(--c,10px)) 100%,0 100%,0 var(--c,10px));animation:boot .6s cubic-bezier(.2,.8,.2,1) both}
+.pl::before{content:"";position:absolute;inset:1px;z-index:-1;clip-path:inherit;background:linear-gradient(180deg,rgba(15,23,35,.94),rgba(6,10,16,.95))}
+.lb{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--mu)}
+.nm{font-family:var(--fm);font-variant-numeric:tabular-nums}
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 8px;border:1px solid rgba(132,190,228,.34);background:rgba(20,32,48,.72);font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;transition:border-color .15s,background .15s,box-shadow .15s}
+.bt:hover{border-color:var(--cy);background:rgba(44,246,255,.14);box-shadow:0 0 14px rgba(44,246,255,.28)}
+.bt.on{border-color:var(--am);color:var(--am);background:rgba(245,185,59,.14)}
+.bt.lk{color:#93a6bc;border-style:dashed}
+.ib{width:30px;padding:0}
+.k{font-family:var(--fm);font-size:10px;line-height:14px;padding:0 4px;border:1px solid rgba(44,246,255,.5);color:var(--cy)}
+.ch{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;font-family:var(--fm);font-size:10px;letter-spacing:.04em;background:rgba(6,10,16,.82);border:1px solid rgba(132,190,228,.3);white-space:nowrap}
+.bar{height:4px;background:rgba(132,190,228,.18);overflow:hidden}
+.bar>i{display:block;height:100%}
+.flow{background-image:repeating-linear-gradient(115deg,rgba(255,255,255,.35) 0 6px,transparent 6px 14px);background-size:28px 100%;animation:stripe 1s linear infinite}
+.cd{position:relative;display:flex;flex-direction:column;padding:0;border:1px solid rgba(132,190,228,.28);background:#0a1018;text-align:left;overflow:hidden;clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%);transition:transform .15s,border-color .15s,box-shadow .15s}
+.cd:hover,.cd.hv{border-color:var(--cy);box-shadow:inset 0 0 0 1px var(--cy),inset 0 -26px 30px -18px rgba(44,246,255,.5);transform:translateY(-2px)}
+.cd.lk img{filter:grayscale(.85) brightness(.5)}
+.cd.pc{border-color:var(--li);box-shadow:inset 0 0 0 1px var(--li)}
+.cd.na{border-color:rgba(255,90,69,.55)}
+.cd.na img{filter:saturate(.3) brightness(.55)}
+.cd.ab{border-color:var(--cy)}
+.cd.lk .cdn{color:#93a6bc}
+.cdn{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.03em;padding:4px 6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdm{display:flex;justify-content:space-between;font-family:var(--fm);font-size:9.5px;padding:1px 6px 5px;color:var(--mu)}
+.vt{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:0;border:0;border-bottom:1px solid rgba(132,190,228,.26);background:rgba(14,22,34,.6);font-family:var(--fd);font-size:9.5px;font-weight:600;letter-spacing:.1em;color:var(--mu);transition:color .15s,background .15s}
+.vt:last-child{border-bottom:0}
+.vt span{writing-mode:vertical-rl;transform:rotate(180deg)}
+.vt:hover{color:#fff;background:rgba(44,246,255,.14)}
+.vt.on{color:#06121a;background:var(--cy)}
+.vt i{position:absolute;left:0;bottom:0;width:3px;background:var(--li);box-shadow:0 0 8px var(--li);transition:height .4s}
+.sw{position:relative;width:38px;height:20px;padding:0;border:1px solid rgba(132,190,228,.45);background:rgba(8,13,20,.9);transition:.2s;flex:none}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;background:#9db0c6;transition:.2s}
+.sw.on{border-color:var(--cy);background:rgba(44,246,255,.18);box-shadow:0 0 12px rgba(44,246,255,.3)}
+.sw.on::after{left:20px;background:var(--cy)}
+@keyframes drain{to{width:0} }
+.pulse{animation:pulse 1s ease-in-out infinite}
+@keyframes boot{from{opacity:0;transform:translateY(10px)} }
+@keyframes pulse{50%{opacity:.3} }
+@keyframes stripe{to{background-position:28px 0} }
+@keyframes sweep{to{transform:rotate(360deg)} }
+@keyframes ping{from{transform:scale(.2);opacity:1} to{transform:scale(1);opacity:0} }
+@keyframes wave{50%{transform:scaleY(.2)} }
+@keyframes scan{to{transform:translateY(64px)} }
+@media (prefers-reduced-motion:reduce){.hud *{animation:none!important} }
+.bt.pr{background:var(--cy);border-color:var(--cy);color:#06121a;font-weight:700;box-shadow:0 0 18px rgba(44,246,255,.4)}
+.bt.pr:hover{background:#9ffbff;border-color:#9ffbff;color:#06121a}
+.row{display:flex;align-items:center;gap:12px;min-height:34px;border-bottom:1px solid rgba(132,190,228,.13)}
+.rl{flex:1;min-width:0;font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.sh{display:flex;align-items:baseline;gap:8px;height:30px;font-family:var(--fd);font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--cy)}
+.rg{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:transparent;cursor:pointer}
+.rg::-webkit-slider-runnable-track{height:4px;background:linear-gradient(90deg,var(--cy) var(--v,50%),rgba(132,190,228,.22) var(--v,50%))}
+.rg::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:18px;margin-top:-7px;background:var(--cy);box-shadow:0 0 12px var(--cy);clip-path:polygon(0 0,100% 0,100% 70%,50% 100%,0 70%)}
+.rg::-moz-range-track{height:4px;background:linear-gradient(90deg,var(--cy) var(--v,50%),rgba(132,190,228,.22) var(--v,50%))}
+.rg::-moz-range-thumb{width:10px;height:18px;border:0;border-radius:0;background:var(--cy)}
+.dh{display:flex;align-items:center;gap:16px;height:76px;padding:0 24px;border-bottom:1px solid rgba(132,190,228,.28);background:repeating-linear-gradient(0deg,rgba(44,246,255,.045) 0 1px,transparent 1px 4px)}
+.dh h1{margin:0;font-family:var(--fd);font-size:24px;font-weight:700;letter-spacing:.1em}
+.df{display:flex;align-items:center;gap:8px;height:64px;padding:0 24px;border-top:1px solid rgba(132,190,228,.28)}
+.dim{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);object-fit:cover;filter:blur(7px) brightness(.38) saturate(.8)}
+</style>
+</helmet>
+<div class="hud" style="position: relative; width: 1440px; height: 900px; overflow: hidden; background: #05080d">
+<img class="dim" src="/_blob/54d54f6ae0c8b9afab12c88e3b8d4848" alt="">
+<section class="pl" role="dialog" aria-labelledby="settings-title" style="left: 180px; top: 90px; width: 1080px; height: 720px; --c: 20px; display: flex; flex-direction: column">
+<header class="dh">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span class="nm" style="font-size: 10px; letter-spacing: .14em; color: #2cf6ff">COMMAND CONSOLE PREFERENCES</span>
+<h1 id="settings-title">SYSTEM SETTINGS</h1>
+</div>
+<span class="k" style="margin-left: auto">ESC</span>
+<button class="bt ib" aria-label="Close settings"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg></button>
+</header>
+
+<div style="flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; padding: 16px 24px">
+<div style="display: flex; flex-direction: column">
+<div class="sh"><span class="nm" style="color: #9db0c6">01</span>AUDIO MIXER</div>
+<sc-for list="{{sliders}}" as="s" hint-placeholder-count="3">
+<label style="display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-bottom: 1px solid rgba(132,190,228,.13)">
+<span style="display: flex; justify-content: space-between"><span class="rl">{{s.label}}</span><span class="nm" style="font-weight: 700; color: #2cf6ff">{{s.pct}}</span></span>
+<input class="rg" type="range" min="0" max="100" value="{{s.value}}" onChange="{{s.set}}" style="--v: {{s.pct}}">
+</label>
+</sc-for>
+<sc-for list="{{audioToggles}}" as="r" hint-placeholder-count="2">
+<div class="row"><span class="rl">{{r.label}}</span><button class="sw {{r.cls}}" role="switch" aria-checked="{{r.aria}}" aria-label="{{r.label}}" onClick="{{r.toggle}}"></button></div>
+</sc-for>
+<div style="display: flex; gap: 6px; padding: 8px 0 0">
+<button class="bt" style="flex: 1">TEST SFX</button>
+<button class="bt" style="flex: 1">NEXT TRACK</button>
+</div>
+<div class="sh" style="margin-top: 18px"><span class="nm" style="color: #9db0c6">02</span>SIMULATION &amp; CAMERA</div>
+<label style="display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-bottom: 1px solid rgba(132,190,228,.13)">
+<span style="display: flex; justify-content: space-between"><span class="rl">CAMERA PAN SPEED</span><span class="nm" style="font-weight: 700; color: #2cf6ff">{{pan.pct}}</span></span>
+<input class="rg" type="range" min="50" max="200" value="{{pan.value}}" onChange="{{pan.set}}" style="--v: {{pan.fill}}">
+</label>
+<div class="row"><span class="rl">SIMULATION SPEED</span>
+<div role="group" aria-label="Simulation speed" style="display: flex">
+<sc-for list="{{speeds}}" as="o" hint-placeholder-count="3"><button class="bt nm {{o.cls}}" style="width: 40px; height: 24px; padding: 0" onClick="{{o.pick}}">{{o.label}}</button></sc-for>
+</div>
+</div>
+<sc-for list="{{simToggles}}" as="r" hint-placeholder-count="2">
+<div class="row"><span class="rl">{{r.label}}</span><button class="sw {{r.cls}}" role="switch" aria-checked="{{r.aria}}" aria-label="{{r.label}}" onClick="{{r.toggle}}"></button></div>
+</sc-for>
+</div>
+
+<div style="display: flex; flex-direction: column">
+<div class="sh"><span class="nm" style="color: #9db0c6">03</span>CONTROLS, VOICE &amp; PLATFORM AI</div>
+<div class="row"><span class="rl">NATIVE RTS CONTROLS (LOCK KEYS)</span><button class="sw {{tg.lock.cls}}" role="switch" aria-checked="{{tg.lock.aria}}" aria-label="Native RTS controls" onClick="{{tg.lock.toggle}}"></button></div>
+<div class="row"><button class="bt">FULLSCREEN RTS MODE</button><span class="nm" style="margin-left: auto; font-size: 10px; color: #2cf6ff">KEY LOCK ENABLED</span></div>
+<div class="row"><span class="rl">PREVENT SCREEN SLEEP</span><button class="sw {{tg.wake.cls}}" role="switch" aria-checked="{{tg.wake.aria}}" aria-label="Prevent screen sleep" onClick="{{tg.wake.toggle}}"></button></div>
+<div class="row"><span class="rl">LOCAL VOICE COMMANDS (HOLD V)</span><button class="sw {{tg.voice.cls}}" role="switch" aria-checked="{{tg.voice.aria}}" aria-label="Local voice commands" onClick="{{tg.voice.toggle}}"></button></div>
+<div class="row"><button class="bt lk" disabled>INSTALL VOICE PACK</button><span class="nm" style="margin-left: auto; font-size: 10px; color: #f5b93b">UNAVAILABLE</span></div>
+<div class="row"><span class="rl">WEBMCP CO-PILOT TOOLS</span><button class="sw {{tg.mcp.cls}}" role="switch" aria-checked="{{tg.mcp.aria}}" aria-label="WebMCP co-pilot tools" onClick="{{tg.mcp.toggle}}"></button></div>
+<div class="row"><span class="rl">ON-DEVICE AI BANTER &amp; DEBRIEF</span><button class="sw {{tg.ai.cls}}" role="switch" aria-checked="{{tg.ai.aria}}" aria-label="On-device AI banter and debrief" onClick="{{tg.ai.toggle}}"></button></div>
+<div class="row" style="border-bottom: 0"><button class="bt lk" disabled>DOWNLOAD ON-DEVICE AI</button><span class="nm" style="margin-left: auto; font-size: 10px; color: #f5b93b; text-align: right">Unsupported on this browser/device</span></div>
+</div>
+
+<div style="display: flex; flex-direction: column">
+<div class="sh"><span class="nm" style="color: #9db0c6">04</span>GRAPHICS</div>
+<div class="row" style="min-height: 44px"><span class="rl">GRAPHICS QUALITY</span>
+<div role="group" aria-label="Graphics quality" style="display: flex">
+<sc-for list="{{qualities}}" as="o" hint-placeholder-count="3"><button class="bt {{o.cls}}" style="width: 52px; height: 28px; padding: 0" onClick="{{o.pick}}">{{o.label}}</button></sc-for>
+</div>
+</div>
+<sc-for list="{{gfxToggles}}" as="r" hint-placeholder-count="10">
+<div class="row"><span class="rl">{{r.label}}</span><span class="nm" style="font-size: 10px; color: #2cf6ff">{{r.val}}</span><button class="sw {{r.cls}}" role="switch" aria-checked="{{r.aria}}" aria-label="{{r.label}}" onClick="{{r.toggle}}"></button></div>
+</sc-for>
+</div>
+</div>
+
+<footer class="df">
+<button class="bt" style="color: #ffb3a8" onClick="{{reset}}">RESET DEFAULTS</button>
+<span class="nm" style="margin-left: auto; font-size: 10px; color: #9db0c6">{{dirty}}</span>
+<button class="bt pr" style="height: 36px; padding: 0 18px; font-size: 12px">APPLY &amp; CLOSE</button>
+</footer>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = this.defaults();
+  }
+  defaults() {
+    return { master: 85, sfx: 80, music: 50, pan: 100, speed: '1×', quality: 'HIGH', changes: 0,
+      on: { muteSfx: false, muteMusic: false, edge: true, telemetry: true, lock: true, wake: true, voice: true, mcp: true, ai: true,
+        ink: true, shadows: true, bloom: true, gi: true, cursor: true, hdr: true, signage: true, governor: true, daynight: true, weather: true } };
+  }
+  renderVals() {
+    const st = this.state;
+    const bump = (patch) => this.setState(Object.assign({ changes: st.changes + 1 }, patch));
+    const tog = (key, label, val) => ({ label: label, val: val || '', cls: st.on[key] ? 'on' : '', aria: st.on[key] ? 'true' : 'false',
+      toggle: () => bump({ on: Object.assign({}, st.on, { [key]: !st.on[key] }) }) });
+    const slider = (key, label) => ({ label: label, value: st[key], pct: st[key] + '%', set: (e) => bump({ [key]: Number(e.target.value) }) });
+    return {
+      sliders: [slider('master', 'MASTER VOLUME'), slider('sfx', 'SFX EFFECTS'), slider('music', 'SOUNDTRACK MUSIC')],
+      audioToggles: [tog('muteSfx', 'MUTE SFX AUDIO'), tog('muteMusic', 'MUTE MUSIC')],
+      pan: { value: st.pan, pct: st.pan + '%', fill: Math.round((st.pan - 50) / 1.5) + '%', set: (e) => bump({ pan: Number(e.target.value) }) },
+      speeds: ['1×', '2×', '4×'].map((l) => ({ label: l, cls: st.speed === l ? 'on' : '', pick: () => bump({ speed: l }) })),
+      simToggles: [tog('edge', 'VIEWPORT EDGE PANNING'), tog('telemetry', 'TELEMETRY HUD OVERLAY')],
+      tg: { lock: tog('lock'), wake: tog('wake'), voice: tog('voice'), mcp: tog('mcp'), ai: tog('ai') },
+      qualities: ['LOW', 'MED', 'HIGH'].map((l) => ({ label: l, cls: st.quality === l ? 'on' : '', pick: () => bump({ quality: l }) })),
+      gfxToggles: [tog('ink', 'COMIC INK OUTLINES'), tog('shadows', 'DYNAMIC SHADOWS'), tog('bloom', 'NEON BLOOM GLOW'), tog('gi', 'RAY-TRACED NEON GI'), tog('cursor', 'CURSOR RAY-TRACED GLOW'), tog('hdr', 'TRUE HDR & P3 DISPLAY', 'Wide-Gamut P3'), tog('signage', 'LIVE CYBERPUNK SIGNAGE'), tog('governor', 'AUTO-TUNE PERF GOVERNOR'), tog('daynight', 'DAY / NIGHT CYCLE'), tog('weather', 'DYNAMIC WEATHER')],
+      dirty: st.changes ? st.changes + ' UNSAVED CHANGE' + (st.changes > 1 ? 'S' : '') : 'ALL SETTINGS SAVED',
+      reset: () => this.setState(this.defaults())
+    };
+  }
+}
+</script>
+</body>
+</html>
