@@ -2,7 +2,7 @@ import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AudioEngine, VOICE_CUES } from '../src/engine/audio.js';
+import { AudioEngine, VOICE_CUES, VOICE_CATEGORY_COOLDOWNS } from '../src/engine/audio.js';
 import { MusicEngine } from '../src/engine/music.js';
 import { VoiceCommander, parseVoiceCommand, SPEECH_BIASING_PHRASES } from '../src/game/voiceCommander.js';
 import { HoloCommsController, FACTION_HOLO_PROFILES, getTransmissionMetaForCue } from '../src/ui/holoComms.js';
@@ -1152,6 +1152,31 @@ test('Announcer Tier 4 preempts an active Tier 2 line and Tier 5 stops the activ
   }
 });
 
+test('Announcer preemption fades the envelope out before the chain is disconnected (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('low_power', 'ironbloom'), true);
+    await h.tick(0.3);
+    const env = h.audio._activeVoiceEnvelope;
+    const src = h.activeVoice();
+    assert.ok(env && src);
+    const tCut = h.audio.ctx.currentTime;
+    assert.equal(h.audio.playAnnouncement('superweapon_ready', 'ironbloom'), true);
+    const lastRamp = env.gain.ramps.at(-1);
+    assert.ok(lastRamp && lastRamp[0] === 0, 'envelope must ramp to zero');
+    assert.ok(Math.abs(lastRamp[1] - (tCut + 0.05)) < 1e-6, 'ramp must end at the fade time');
+    assert.ok(Math.abs(src.stopAt - (tCut + 0.05)) < 1e-6, 'source must stop at the end of the fade');
+    assert.equal(env.disconnected, false, 'envelope must stay connected while the fade runs');
+    await h.tick(0.02);
+    assert.equal(env.disconnected, false, 'still fading at 20 ms');
+    await h.tick(0.06);
+    assert.equal(env.disconnected, true, 'envelope is disconnected once the fade has run');
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('clearAnnouncements cancels the drain and safety timers, and nothing drains afterwards (#127)', async () => {
   const h = setupVoiceTestAudio();
   try {
@@ -1184,6 +1209,145 @@ test('clearAnnouncements cancels the drain and safety timers, and nothing drains
     assert.equal(h.audio._voicePlaying, false);
   } finally {
     h.cleanup();
+  }
+});
+
+test('clearAnnouncements({ stopActive: false }) lets the active line finish and the queue keeps working (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    await h.tick(0.1);
+    assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true);
+    const src = h.activeVoice();
+    h.audio.clearAnnouncements({ stopActive: false });
+    assert.equal(h.audio._voiceQueue.length, 0);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'under_attack', 'active line keeps playing');
+    await h.tick(lineSec());
+    assert.equal(src.ended, true);
+    assert.equal(h.audio._voicePlaying, false, 'the finished line must release the voice channel');
+    await h.tick(1.3);
+    assert.equal(h.audio.playAnnouncement('relic_secured', 'ironbloom'), true);
+    await h.tick(0);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'relic_secured');
+    assert.ok(h.activeVoice(), 'a later Tier 3 line starts a source');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Announcer category buckets, escalation override and cross-category suppression (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('unit_under_attack', 'ironbloom'), true);
+    await h.tick(0.1);
+    assert.equal(h.audio.playAnnouncement('enemy_detected', 'ironbloom'), false, 'recon suppressed after combat');
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true, 'higher combat rank overrides bucket');
+    assert.equal(h.audio.playAnnouncement('harvester_under_attack', 'ironbloom'), true, 'further escalation');
+    assert.deepEqual(
+      h.audio._voiceQueue.map((q) => q.cue),
+      ['harvester_under_attack'],
+      'an escalation replaces the lower-rank alert still queued'
+    );
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), false, 'lower rank than queued is refused');
+    await h.tick(lineSec() + 1.3);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'harvester_under_attack');
+    await h.tick(lineSec() + 0.1);
+    assert.equal(h.audio.playAnnouncement('unit_under_attack', 'ironbloom'), false, 'combat bucket holds 14 s');
+    assert.equal(
+      h.audio.playAnnouncement('construction_complete', 'ironbloom'),
+      false,
+      'macro muted after Tier 3 combat'
+    );
+
+    h.audio.clearAnnouncements({ resetCooldowns: true });
+    await h.tick(2.0);
+    assert.equal(h.audio.playAnnouncement('relic_picked_up', 'ironbloom'), true);
+    assert.equal(h.audio.playAnnouncement('relic_dropped', 'ironbloom'), false, 'relic_transit bucket shared');
+    assert.equal(h.audio.playAnnouncement('enemy_relic', 'ironbloom'), false, 'relic_transit bucket shared');
+    assert.equal(h.audio.playAnnouncement('relic_secured', 'ironbloom'), true, 'relic_milestone is its own bucket');
+    assert.equal(VOICE_CATEGORY_COOLDOWNS.relic_transit, 20);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('A queued cue that expires unplayed leaves no cooldown or suppression behind (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.setClip('relic_secured', 6.0);
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('relic_secured', 'ironbloom'), true);
+    await h.tick(0.5);
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true, 'queued behind the long line');
+    await h.tickTo(10.0 + lineSec(6.0) + 0.3);
+    assert.equal(
+      h.starts.some((s) => s.cue === 'under_attack'),
+      false,
+      'under_attack expired (3.5 s TTL) without playing'
+    );
+    assert.equal(h.audio.playAnnouncement('enemy_detected', 'ironbloom'), true, 'recon is not suppressed by it');
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true, 'its cue cooldown was never spent');
+    await h.tick(1.5);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'under_attack', 'and it plays once the breathing gap has run');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Fatigue backoff reaches 2.0x for combat_alert, recon and relic_transit and returns to 1.0x after 30 s calm (#127)', async () => {
+  const buckets = [
+    { cat: 'combat_alert', a: 'under_attack', refused: 'under_attack', b: 'under_attack', c: 'under_attack', wait: 14 },
+    {
+      cat: 'recon',
+      a: 'enemy_detected',
+      refused: 'enemy_detected',
+      b: 'enemy_detected',
+      c: 'enemy_detected',
+      wait: 28,
+    },
+    {
+      cat: 'relic_transit',
+      a: 'relic_picked_up',
+      refused: 'relic_dropped',
+      b: 'enemy_relic',
+      c: 'relic_dropped',
+      wait: 20,
+    },
+  ];
+  for (const bk of buckets) {
+    const h = setupVoiceTestAudio();
+    try {
+      const base = VOICE_CATEGORY_COOLDOWNS[bk.cat];
+      const t0 = 10.0;
+      h.audio.ctx.currentTime = t0;
+      assert.equal(h.audio.playAnnouncement(bk.a, 'ironbloom'), true, `${bk.cat}: first line`);
+      await h.tick(0);
+      assert.equal(h.audio._activeAnnouncement?.catCooldown, base, `${bk.cat}: first line at 1.0x`);
+      await h.tick(3.0);
+      assert.equal(h.audio.playAnnouncement(bk.refused, 'ironbloom'), false, `${bk.cat}: refused trigger`);
+
+      // Third trigger, inside 30 s of the refused one: 2.0x
+      const t1 = t0 + lineSec() + bk.wait + 1.0;
+      await h.tickTo(t1, 0.1);
+      assert.equal(h.audio.playAnnouncement(bk.b, 'ironbloom'), true, `${bk.cat}: line after the 1.0x cooldown`);
+      await h.tick(0);
+      assert.equal(h.audio._activeAnnouncement?.catCooldown, base * 2, `${bk.cat}: third trigger reaches 2.0x`);
+
+      // A trigger after 1.0x but before 2.0x would have expired is refused
+      await h.tickTo(t1 + lineSec() + base + 1.0, 0.1);
+      const tRefused = h.audio.ctx.currentTime;
+      assert.equal(h.audio.playAnnouncement(bk.c, 'ironbloom'), false, `${bk.cat}: held by the 2.0x cooldown`);
+
+      // 30 s with no trigger at all, past the 2.0x cooldown: back to 1.0x
+      await h.tickTo(Math.max(tRefused + 30.5, t1 + lineSec() + base * 2 + 0.5), 0.1);
+      assert.equal(h.audio.playAnnouncement(bk.c, 'ironbloom'), true, `${bk.cat}: line after calm`);
+      await h.tick(0);
+      assert.equal(h.audio._activeAnnouncement?.catCooldown, base, `${bk.cat}: back to 1.0x after 30 s calm`);
+    } finally {
+      h.cleanup();
+    }
   }
 });
 
