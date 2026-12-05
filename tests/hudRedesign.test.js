@@ -487,6 +487,7 @@ test('no title or subhint tells the player what to press (#129)', () => {
     'Ctrl+1 to assign',
     'Click to open Black-Market Exchange',
     'Hold V or Click',
+    'Click to copy Room Code',
   ]) {
     assert.ok(!html.includes(text), `"${text}" is gone`);
   }
