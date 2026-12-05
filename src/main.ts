@@ -2054,6 +2054,85 @@ async function main(): Promise<void> {
     }
   };
 
+  let lastFinalizedReplay: ReplayData | null = null;
+
+  const uint8ToBase64 = (bytes: Uint8Array): string => {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + chunk)));
+    }
+    return btoa(bin);
+  };
+
+  const publishReplayToServer = async (source: 'current' | string, customTitle: string, scope: 'endgame' | 'saves') => {
+    dialogs.setPublishReplayState(scope, { busy: true, status: 'Compressing .malfreplay...' });
+    try {
+      let data: ReplayData;
+      if (source === 'current') {
+        if (replayManager.playback) {
+          data = replayManager.playback.replay;
+        } else if (replayManager.isRecording() || replayManager.getCommandCount() > 0) {
+          data = replayManager.getReplayData();
+          if (sim) data.totalTicks = Math.max(data.totalTicks || 0, sim.tick || 0);
+        } else if (lastFinalizedReplay) {
+          data = lastFinalizedReplay;
+        } else {
+          dialogs.setPublishReplayState(scope, { busy: false, error: 'No match replay available to publish yet.' });
+          return;
+        }
+      } else {
+        const storedBytes = await storage.loadReplay(source);
+        if (!storedBytes) {
+          dialogs.setPublishReplayState(scope, { busy: false, error: 'Archived replay not found.' });
+          return;
+        }
+        data = await replayManager.importReplayData(storedBytes);
+      }
+
+      if (customTitle.trim()) {
+        data.header.title = customTitle.trim().slice(0, 80);
+      }
+      const bytes = await replayManager.exportReplayBytes(data);
+      dialogs.setPublishReplayState(scope, {
+        busy: true,
+        status: `Uploading ${(bytes.byteLength / 1024).toFixed(1)} KB...`,
+      });
+      const resp = await fetch('/api/replays', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          blob: uint8ToBase64(bytes),
+          title: data.header.title || '',
+        }),
+      });
+      const body = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        url?: string;
+        id?: string;
+        error?: string;
+      };
+      if (!resp.ok || !body.ok || !body.url) {
+        dialogs.setPublishReplayState(scope, {
+          busy: false,
+          error: body.error || `Upload failed (HTTP ${resp.status})`,
+        });
+        return;
+      }
+      dialogs.setPublishReplayState(scope, {
+        busy: false,
+        url: body.url,
+        status: `Published (${body.id})`,
+      });
+      hudRef?.showToast?.('Replay published & share link copied!', 2800);
+    } catch (err) {
+      dialogs.setPublishReplayState(scope, {
+        busy: false,
+        error: getErrMsg(err) || 'Failed to publish replay.',
+      });
+    }
+  };
+
   const exportCurrentReplay = async () => {
     if (!replayManager.isRecording() && replayManager.getCommandCount() === 0 && !replayManager.playback) {
       hudRef?.showToast?.('No match recording available yet', 2200);
@@ -2540,6 +2619,8 @@ async function main(): Promise<void> {
     onExportReplay: () => {
       void exportCurrentReplay();
     },
+    onPublishReplay: (source: 'current' | string, title: string, scope: 'endgame' | 'saves') =>
+      publishReplayToServer(source, title, scope),
     onImportReplay: async (file: File) => {
       try {
         const replayData = await replayManager.importReplayData(file);
@@ -4755,7 +4836,7 @@ async function main(): Promise<void> {
       const finishedSim = sim;
       if (!netSession.isOnline()) clearAutosave();
       if (replayManager.isRecording()) {
-        replayManager.stopRecording(finishedSim.tick, {
+        lastFinalizedReplay = replayManager.stopRecording(finishedSim.tick, {
           winner: finishedSim.winner ?? null,
           victoryReason: finishedSim.victoryReason ?? null,
           durationSec: finishedSim.time || 0,
@@ -4795,7 +4876,17 @@ async function main(): Promise<void> {
       const endgamePayload = {
         victory: isVictory,
         reason: finishedSim.victoryReason ? victoryReasonMap[finishedSim.victoryReason] || undefined : undefined,
-        canExportReplay: Boolean(!replayManager.playback && replayManager.getCommandCount() > 0),
+        canExportReplay: Boolean(
+          (!replayManager.playback && replayManager.getCommandCount() > 0) || lastFinalizedReplay
+        ),
+        defaultReplayTitle:
+          lastFinalizedReplay?.header?.title ||
+          `${(finishedSim.teams || [])
+            .map((t) => t.name)
+            .slice(0, 2)
+            .join(
+              ' vs '
+            )} — ${MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector'}`,
         stats: {
           duration: finishedSim.time,
           creditsHarvested: st.earned || st.harvested || 0,

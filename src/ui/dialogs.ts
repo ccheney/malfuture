@@ -249,6 +249,7 @@ export interface DialogsControllerOptions {
   onLoadSlot?: (slotId: string) => void;
   onDeleteSlot?: (slotId: string) => void;
   onExportReplay?: () => void;
+  onPublishReplay?: (source: 'current' | string, title: string, scope: 'endgame' | 'saves') => Promise<void> | void;
   onImportReplay?: (file: File) => void;
   onPlayStoredReplay?: (id: string) => void;
   onDeleteStoredReplay?: (id: string) => void;
@@ -415,6 +416,7 @@ export class DialogsController {
   onLoadSlot: (slotId: string) => void;
   onDeleteSlot: (slotId: string) => void;
   onExportReplay: () => void;
+  onPublishReplay: (source: 'current' | string, title: string, scope: 'endgame' | 'saves') => Promise<void> | void;
   onImportReplay: (file: File) => void;
   onPlayStoredReplay: (id: string) => void;
   onDeleteStoredReplay: (id: string) => void;
@@ -592,12 +594,31 @@ export class DialogsController {
   endgameDebriefLists: HTMLElement | null;
   endgameDebriefSignoff: HTMLElement | null;
   btnEndgameExportReplay: HTMLButtonElement | null;
+  btnEndgamePublishReplay: HTMLButtonElement | null;
+  endgamePublishPanel: HTMLElement | null;
+  endgamePublishTitle: HTMLInputElement | null;
+  btnEndgamePublishConfirm: HTMLButtonElement | null;
+  endgamePublishStatus: HTMLElement | null;
+  endgamePublishResult: HTMLElement | null;
+  endgamePublishUrl: HTMLInputElement | null;
+  btnEndgameCopyUrl: HTMLButtonElement | null;
+  endgamePublishOpen: HTMLAnchorElement | null;
 
   savesDialog: HTMLDialogElement | null;
   savesBackendKicker: HTMLElement | null;
   saveSlotNameInput: HTMLInputElement | null;
   saveSlotsList: HTMLElement | null;
   btnReplayExport: HTMLButtonElement | null;
+  btnReplayPublishCurrent: HTMLButtonElement | null;
+  savesPublishPanel: HTMLElement | null;
+  savesPublishTitle: HTMLInputElement | null;
+  btnSavesPublishConfirm: HTMLButtonElement | null;
+  savesPublishStatus: HTMLElement | null;
+  savesPublishResult: HTMLElement | null;
+  savesPublishUrl: HTMLInputElement | null;
+  btnSavesCopyUrl: HTMLButtonElement | null;
+  savesPublishOpen: HTMLAnchorElement | null;
+  _savesPublishTargetSource: string = 'current';
   btnReplayImport: HTMLButtonElement | null;
   replayFileInput: HTMLInputElement | null;
   savesReplayDropHint: HTMLElement | null;
@@ -660,6 +681,7 @@ export class DialogsController {
     onLoadSlot,
     onDeleteSlot,
     onExportReplay,
+    onPublishReplay,
     onImportReplay,
     onPlayStoredReplay,
     onDeleteStoredReplay,
@@ -707,6 +729,7 @@ export class DialogsController {
     this.onLoadSlot = onLoadSlot || (() => {});
     this.onDeleteSlot = onDeleteSlot || (() => {});
     this.onExportReplay = onExportReplay || (() => {});
+    this.onPublishReplay = onPublishReplay || (() => {});
     this.onImportReplay = onImportReplay || (() => {});
     this.onPlayStoredReplay = onPlayStoredReplay || (() => {});
     this.onDeleteStoredReplay = onDeleteStoredReplay || (() => {});
@@ -888,12 +911,30 @@ export class DialogsController {
     this.endgameDebriefLists = document.getElementById('endgame-debrief-lists');
     this.endgameDebriefSignoff = document.getElementById('endgame-debrief-signoff');
     this.btnEndgameExportReplay = document.getElementById('btn-endgame-export-replay') as HTMLButtonElement | null;
+    this.btnEndgamePublishReplay = document.getElementById('btn-endgame-publish-replay') as HTMLButtonElement | null;
+    this.endgamePublishPanel = document.getElementById('endgame-publish-panel');
+    this.endgamePublishTitle = document.getElementById('endgame-publish-title') as HTMLInputElement | null;
+    this.btnEndgamePublishConfirm = document.getElementById('btn-endgame-publish-confirm') as HTMLButtonElement | null;
+    this.endgamePublishStatus = document.getElementById('endgame-publish-status');
+    this.endgamePublishResult = document.getElementById('endgame-publish-result');
+    this.endgamePublishUrl = document.getElementById('endgame-publish-url') as HTMLInputElement | null;
+    this.btnEndgameCopyUrl = document.getElementById('btn-endgame-copy-url') as HTMLButtonElement | null;
+    this.endgamePublishOpen = document.getElementById('endgame-publish-open') as HTMLAnchorElement | null;
 
     this.savesDialog = document.getElementById('saves-dialog') as HTMLDialogElement | null;
     this.savesBackendKicker = document.getElementById('saves-backend-kicker');
     this.saveSlotNameInput = document.getElementById('save-slot-name-input') as HTMLInputElement | null;
     this.saveSlotsList = document.getElementById('save-slots-list');
     this.btnReplayExport = document.getElementById('btn-replay-export') as HTMLButtonElement | null;
+    this.btnReplayPublishCurrent = document.getElementById('btn-replay-publish-current') as HTMLButtonElement | null;
+    this.savesPublishPanel = document.getElementById('saves-publish-panel');
+    this.savesPublishTitle = document.getElementById('saves-publish-title') as HTMLInputElement | null;
+    this.btnSavesPublishConfirm = document.getElementById('btn-saves-publish-confirm') as HTMLButtonElement | null;
+    this.savesPublishStatus = document.getElementById('saves-publish-status');
+    this.savesPublishResult = document.getElementById('saves-publish-result');
+    this.savesPublishUrl = document.getElementById('saves-publish-url') as HTMLInputElement | null;
+    this.btnSavesCopyUrl = document.getElementById('btn-saves-copy-url') as HTMLButtonElement | null;
+    this.savesPublishOpen = document.getElementById('saves-publish-open') as HTMLAnchorElement | null;
     this.btnReplayImport = document.getElementById('btn-replay-import') as HTMLButtonElement | null;
     this.replayFileInput = document.getElementById('replay-file-input') as HTMLInputElement | null;
     this.savesReplayDropHint = document.getElementById('saves-replay-drop-hint');
@@ -1145,6 +1186,27 @@ export class DialogsController {
       this.onUiClick();
       this.onExportReplay();
     });
+    this.btnEndgamePublishReplay?.addEventListener('click', () => {
+      this.onUiClick();
+      if (this.endgamePublishPanel) {
+        this.endgamePublishPanel.hidden = false;
+        this.endgamePublishTitle?.focus();
+      }
+      if (this.endgamePublishResult) this.endgamePublishResult.hidden = true;
+      if (this.endgamePublishStatus) {
+        this.endgamePublishStatus.textContent = 'Edit match title and click Upload & Copy Link.';
+      }
+    });
+    this.btnEndgamePublishConfirm?.addEventListener('click', () => {
+      this.onUiClick();
+      const title = (this.endgamePublishTitle?.value || '').trim();
+      void this.onPublishReplay('current', title, 'endgame');
+    });
+    this.btnEndgameCopyUrl?.addEventListener('click', () => {
+      this.onUiClick();
+      const url = this.endgamePublishUrl?.value || '';
+      if (url) void this._copyTextToClipboard(url, this.endgamePublishStatus, 'Link copied to clipboard!');
+    });
 
     const savesDialog = this.savesDialog;
     if (savesDialog) {
@@ -1202,6 +1264,24 @@ export class DialogsController {
     this.btnReplayExport?.addEventListener('click', () => {
       this.onUiClick();
       this.onExportReplay();
+    });
+    this.btnReplayPublishCurrent?.addEventListener('click', () => {
+      this.onUiClick();
+      this._savesPublishTargetSource = 'current';
+      if (this.savesPublishPanel) this.savesPublishPanel.hidden = false;
+      if (this.savesPublishResult) this.savesPublishResult.hidden = true;
+      if (this.savesPublishStatus) this.savesPublishStatus.textContent = 'Edit title and click Upload & Copy.';
+      this.savesPublishTitle?.focus();
+    });
+    this.btnSavesPublishConfirm?.addEventListener('click', () => {
+      this.onUiClick();
+      const title = (this.savesPublishTitle?.value || '').trim();
+      void this.onPublishReplay(this._savesPublishTargetSource || 'current', title, 'saves');
+    });
+    this.btnSavesCopyUrl?.addEventListener('click', () => {
+      this.onUiClick();
+      const url = this.savesPublishUrl?.value || '';
+      if (url) void this._copyTextToClipboard(url, this.savesPublishStatus, 'Link copied to clipboard!');
     });
     this.btnReplayImport?.addEventListener('click', () => {
       this.onUiClick();
@@ -4190,6 +4270,7 @@ export class DialogsController {
     reason,
     stats = {},
     canExportReplay = false,
+    defaultReplayTitle = '',
   }: {
     victory: boolean;
     reason?: string;
@@ -4202,6 +4283,7 @@ export class DialogsController {
       unitsLost?: number;
     };
     canExportReplay?: boolean;
+    defaultReplayTitle?: string;
   }): void {
     if (!this.endgameDialog || this.endgameDialog.open) return;
 
@@ -4210,6 +4292,15 @@ export class DialogsController {
     }
     if (this.btnEndgameExportReplay) {
       this.btnEndgameExportReplay.hidden = !canExportReplay;
+    }
+    if (this.btnEndgamePublishReplay) {
+      this.btnEndgamePublishReplay.hidden = !canExportReplay;
+    }
+    if (this.endgamePublishPanel) {
+      this.endgamePublishPanel.hidden = true;
+    }
+    if (this.endgamePublishTitle && defaultReplayTitle) {
+      this.endgamePublishTitle.value = defaultReplayTitle;
     }
 
     if (this.endgameKicker) {
@@ -4455,6 +4546,9 @@ export class DialogsController {
     if (this.btnReplayExport) {
       this.btnReplayExport.disabled = !exportReady;
     }
+    if (this.btnReplayPublishCurrent) {
+      this.btnReplayPublishCurrent.disabled = !exportReady;
+    }
 
     if (this.replayArchiveList) {
       this.replayArchiveList.replaceChildren();
@@ -4497,6 +4591,22 @@ export class DialogsController {
             this.onPlayStoredReplay(rep.replayId);
           });
 
+          const pubBtn = document.createElement('button');
+          pubBtn.type = 'button';
+          pubBtn.className = 'comic-btn strip-btn';
+          pubBtn.textContent = 'Publish';
+          pubBtn.addEventListener('click', () => {
+            this.onUiClick();
+            this._savesPublishTargetSource = rep.replayId;
+            if (this.savesPublishPanel) this.savesPublishPanel.hidden = false;
+            if (this.savesPublishResult) this.savesPublishResult.hidden = true;
+            if (this.savesPublishTitle) {
+              this.savesPublishTitle.value = String(rep.mapName || rep.replayId || 'MALFUTURE Replay');
+            }
+            if (this.savesPublishStatus) this.savesPublishStatus.textContent = 'Edit title and click Upload & Copy.';
+            this.savesPublishTitle?.focus();
+          });
+
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'comic-btn strip-btn danger-btn';
@@ -4506,11 +4616,74 @@ export class DialogsController {
             this.onDeleteStoredReplay(rep.replayId);
           });
 
-          actions.append(playBtn, delBtn);
+          actions.append(playBtn, pubBtn, delBtn);
           row.append(info, actions);
           this.replayArchiveList.appendChild(row);
         }
       }
+    }
+  }
+
+  async _copyTextToClipboard(text: string, statusEl: HTMLElement | null, successMsg: string): Promise<boolean> {
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      // Fallback below handles restricted contexts
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (statusEl) {
+      statusEl.textContent = copied ? successMsg : 'Ready — copy URL from field below.';
+    }
+    return copied;
+  }
+
+  setPublishReplayState(
+    scope: 'endgame' | 'saves',
+    state: { busy?: boolean; status?: string; url?: string; error?: string; defaultTitle?: string }
+  ): void {
+    const isEndgame = scope === 'endgame';
+    const panel = isEndgame ? this.endgamePublishPanel : this.savesPublishPanel;
+    const titleEl = isEndgame ? this.endgamePublishTitle : this.savesPublishTitle;
+    const confirmBtn = isEndgame ? this.btnEndgamePublishConfirm : this.btnSavesPublishConfirm;
+    const statusEl = isEndgame ? this.endgamePublishStatus : this.savesPublishStatus;
+    const resultEl = isEndgame ? this.endgamePublishResult : this.savesPublishResult;
+    const urlEl = isEndgame ? this.endgamePublishUrl : this.savesPublishUrl;
+    const openEl = isEndgame ? this.endgamePublishOpen : this.savesPublishOpen;
+
+    if (panel) panel.hidden = false;
+    if (titleEl && state.defaultTitle && !titleEl.value.trim()) {
+      titleEl.value = state.defaultTitle;
+    }
+    if (confirmBtn) confirmBtn.disabled = Boolean(state.busy);
+    if (statusEl) {
+      statusEl.style.color = state.error ? '#ff7d87' : '#9fd4ff';
+      statusEl.textContent = state.error || state.status || '';
+    }
+    if (state.url && resultEl && urlEl && openEl) {
+      resultEl.hidden = false;
+      urlEl.value = state.url;
+      openEl.href = state.url;
+      void this._copyTextToClipboard(state.url, statusEl, 'Published & share link copied to clipboard!');
+    } else if (resultEl && !state.url) {
+      resultEl.hidden = true;
     }
   }
 

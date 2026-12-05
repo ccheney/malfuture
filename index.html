@@ -1173,7 +1173,20 @@
             <div id="endgame-debrief-signoff" style="font-family:var(--font-mono);font-size:10px;color:var(--voltaic);"></div>
           </div>
         </section>
+        <div id="endgame-publish-panel" class="help-block" hidden style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input type="text" id="endgame-publish-title" class="lobby-seed-input" maxlength="80" autocomplete="off" placeholder="Match title..." style="flex:1 1 auto;">
+            <button type="button" id="btn-endgame-publish-confirm" class="comic-btn strip-btn">Upload &amp; Copy Link</button>
+          </div>
+          <div id="endgame-publish-status" style="font-size:11px;color:#9fd4ff;"></div>
+          <div id="endgame-publish-result" hidden style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <input type="text" id="endgame-publish-url" class="lobby-seed-input" readonly style="flex:1 1 auto;font-size:11px;">
+            <button type="button" id="btn-endgame-copy-url" class="comic-btn strip-btn">Copy Link</button>
+            <a id="endgame-publish-open" href="#" target="_blank" rel="noopener noreferrer" class="comic-btn strip-btn" style="text-decoration:none;">Open Observer Link</a>
+          </div>
+        </div>
         <form method="dialog" class="dialog-actions">
+          <button type="button" id="btn-endgame-publish-replay" class="comic-btn dialog-btn secondary" hidden>Publish &amp; Copy Link</button>
           <button type="button" id="btn-endgame-export-replay" class="comic-btn dialog-btn secondary" hidden>Export .malfreplay</button>
           <button type="submit" value="setup" class="comic-btn dialog-btn secondary">CHANGE SETUP</button>
           <button type="submit" value="replay" class="comic-btn dialog-btn primary" autofocus>PLAY AGAIN</button>
@@ -1206,8 +1219,21 @@
             <h2>20 HZ BATTLEFIELD REPLAYS (.MALFREPLAY)</h2>
             <div style="display:flex;flex-wrap:wrap;gap:6px;">
               <button type="button" id="btn-replay-export" class="comic-btn strip-btn">Export Current Match</button>
+              <button type="button" id="btn-replay-publish-current" class="comic-btn strip-btn">Publish &amp; Copy Link</button>
               <button type="button" id="btn-replay-import" class="comic-btn strip-btn">Import .malfreplay</button>
               <input type="file" id="replay-file-input" accept=".malfreplay,.gz,.json,application/gzip,application/json" hidden>
+            </div>
+            <div id="saves-publish-panel" hidden style="display:flex;flex-direction:column;gap:5px;margin-top:6px;padding:7px 8px;border:1px solid rgba(44,246,255,0.28);border-radius:4px;background:rgba(10,18,30,0.75);">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input type="text" id="saves-publish-title" class="lobby-seed-input" maxlength="80" autocomplete="off" placeholder="Replay match title..." style="flex:1 1 auto;">
+                <button type="button" id="btn-saves-publish-confirm" class="comic-btn strip-btn">Upload &amp; Copy</button>
+              </div>
+              <div id="saves-publish-status" style="font-size:10.5px;color:#9fd4ff;"></div>
+              <div id="saves-publish-result" hidden style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                <input type="text" id="saves-publish-url" class="lobby-seed-input" readonly style="flex:1 1 auto;font-size:10.5px;">
+                <button type="button" id="btn-saves-copy-url" class="comic-btn strip-btn">Copy</button>
+                <a id="saves-publish-open" href="#" target="_blank" rel="noopener noreferrer" class="comic-btn strip-btn" style="text-decoration:none;">Open Observer Link</a>
+              </div>
             </div>
             <div id="saves-replay-drop-hint" style="font-size:10px;color:#8fa3bc;margin-top:4px;">Drag &amp; drop a <code>.malfreplay</code> file onto this window to import &amp; play.</div>
             <div class="setting-switch-row" style="margin-top:4px;">

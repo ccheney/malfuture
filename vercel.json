@@ -1,6 +1,12 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/r/:id",
+      "destination": "/api/replay-page?id=:id"
+    }
+  ],
   "redirects": [
     {
       "source": "/",
