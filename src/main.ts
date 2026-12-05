@@ -4728,6 +4728,7 @@ async function main(): Promise<void> {
       const st = finishedSim.stats?.[localTeam] || finishedSim.stats?.[0] || {};
       const playerTeamObj = finishedSim.teams?.[localTeam];
       const localFaction = playerTeamObj?.faction || 'ironbloom';
+      const endgameCallsigns = resolvePlayerCallsigns();
       const isVictory =
         finishedSim.winner === localTeam ||
         Boolean(finishedSim.isAllyTeam?.(localTeam, finishedSim.winner)) ||
@@ -4750,9 +4751,11 @@ async function main(): Promise<void> {
           buildingsBuilt: st.buildingsBuilt || 0,
           unitsLost: st.unitsLost || 0,
         },
+        localTeam,
         teams: (finishedSim.teams || []).map((t) => ({
           id: t.id,
           faction: t.faction,
+          callsign: t.isHuman ? endgameCallsigns[t.id] || null : null,
           allianceTeam: t.allianceTeam,
           colorIndex: t.colorIndex,
           isHuman: Boolean(t.isHuman),

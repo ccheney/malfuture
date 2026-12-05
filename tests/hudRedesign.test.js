@@ -75,3 +75,35 @@ test('Settings has no unsaved-changes counter: changes apply and save live (#138
   const apply = main.slice(main.indexOf('const applySettings'), main.indexOf('const applySettings') + 6000);
   assert.match(apply, /saveSettings\(\);/);
 });
+
+test('debrief rows: the local team is YOU, other humans by callsign, every team shown (#142)', async () => {
+  const { getDebriefTeamRows } = await import('../src/ui/dialogs.js');
+  const teams = [
+    { id: 0, faction: 'ironbloom', isHuman: true, callsign: 'Vex' },
+    { id: 1, faction: 'chitin', isHuman: true, callsign: '<img src=x onerror=alert(1)>' },
+    { id: 2, faction: 'aurelia', isHuman: false },
+    { id: 3, faction: 'glassbone', isHuman: false },
+    { id: 4, faction: 'rustborn', isHuman: true, callsign: '' },
+    { id: 5, faction: 'ironbloom', isHuman: false },
+  ];
+  const rows = getDebriefTeamRows(teams, 1);
+  assert.equal(rows.length, 6, 'teams 5 and 6 are shown');
+  assert.equal(rows.filter((r) => r.label.startsWith('YOU')).length, 1, 'one YOU');
+  assert.ok(rows[1].label.startsWith('YOU · '), 'the local team is YOU');
+  assert.ok(rows[0].label.startsWith('VEX · '), `other human by callsign: ${rows[0].label}`);
+  assert.equal(rows[0].tone, 'is-human');
+  assert.ok(rows[4].label.startsWith('COMMANDER 5 · '), 'human without a callsign');
+  assert.ok(rows[5].label.startsWith('AI COMMANDER 6 · '));
+  // Callsigns are text: the chips are written with textContent, never innerHTML.
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  const block = dialogs.slice(
+    dialogs.indexOf('getDebriefTeamRows(Array'),
+    dialogs.indexOf('getDebriefTeamRows(Array') + 400
+  );
+  assert.match(block, /chip\.textContent = row\.label/);
+  assert.ok(!block.includes('innerHTML'));
+  // main.ts passes the local team and the callsigns.
+  const main = read('src', 'main.ts');
+  assert.match(main, /localTeam,\n\s*teams: \(finishedSim\.teams/);
+  assert.match(main, /callsign: t\.isHuman \? endgameCallsigns\[t\.id\]/);
+});

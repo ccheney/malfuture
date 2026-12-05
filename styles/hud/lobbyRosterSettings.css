@@ -591,15 +591,22 @@
 
 .endgame-hero-teams {
   margin-left: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(4, auto);
+  justify-items: end;
+  align-content: start;
+  gap: 6px 8px;
 }
 
 .endgame-team-chip.is-player {
   border-color: rgba(44, 246, 255, 0.6);
   color: var(--voltaic);
+}
+
+.endgame-team-chip.is-human {
+  border-color: rgba(212, 123, 255, 0.6);
+  color: var(--orchid);
 }
 
 .endgame-team-chip.is-hostile {

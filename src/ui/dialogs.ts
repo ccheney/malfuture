@@ -201,6 +201,35 @@ export function computeDebriefStats(raw: DebriefRawStats = {}): DebriefStatCell[
   ];
 }
 
+export interface DebriefTeam {
+  id: number;
+  faction?: string;
+  allianceTeam?: number;
+  isHuman?: boolean;
+  defeated?: boolean;
+  callsign?: string | null;
+}
+
+/**
+ * One debrief chip per team (#142): the local team is `YOU`, other humans by callsign,
+ * AI teams by number. Labels are plain text; the caller writes them with textContent.
+ */
+export function getDebriefTeamRows(
+  teams: readonly DebriefTeam[],
+  localTeam: number
+): Array<{ id: number; label: string; tone: 'is-player' | 'is-human' | 'is-hostile' }> {
+  return teams.map((t) => {
+    const facInfo = t.faction ? (FACTIONS as Record<string, { name?: string; shortName?: string }>)[t.faction] : null;
+    const facLabel = (facInfo?.name || facInfo?.shortName || String(t.faction || 'COMMAND')).toUpperCase();
+    if (t.id === localTeam) return { id: t.id, label: `YOU · ${facLabel}`, tone: 'is-player' };
+    if (t.isHuman) {
+      const name = String(t.callsign || '').trim() || `COMMANDER ${t.id + 1}`;
+      return { id: t.id, label: `${name.toUpperCase()} · ${facLabel}`, tone: 'is-human' };
+    }
+    return { id: t.id, label: `AI COMMANDER ${t.id + 1} · ${facLabel}`, tone: 'is-hostile' };
+  });
+}
+
 export interface ManualHotkeyEntry {
   category: 'SELECT' | 'ORDERS' | 'CAMERA' | 'GROUPS' | 'SYSTEM';
   keys: readonly string[];
@@ -4855,19 +4884,15 @@ export class DialogsController {
     reason,
     mapName,
     teams,
+    localTeam = 0,
     stats = {},
     canExportReplay = false,
   }: {
     victory: boolean;
     reason?: string;
     mapName?: string;
-    teams?: Array<{
-      id: number;
-      faction?: string;
-      allianceTeam?: number;
-      isHuman?: boolean;
-      defeated?: boolean;
-    }>;
+    localTeam?: number;
+    teams?: DebriefTeam[];
     stats?: DebriefRawStats;
     canExportReplay?: boolean;
   }): void {
@@ -4920,14 +4945,10 @@ export class DialogsController {
         mapChip.textContent = `${String(mapName || 'SECTOR').toUpperCase()}${countLabel}`;
         heroTeamsEl.appendChild(mapChip);
       }
-      for (const t of Array.isArray(teams) ? teams.slice(0, 4) : []) {
+      for (const row of getDebriefTeamRows(Array.isArray(teams) ? teams : [], localTeam)) {
         const chip = document.createElement('span');
-        const facInfo = t.faction
-          ? (FACTIONS as Record<string, { name?: string; shortName?: string }>)[t.faction]
-          : null;
-        const facLabel = (facInfo?.name || facInfo?.shortName || String(t.faction || 'COMMAND')).toUpperCase();
-        chip.className = `ch endgame-team-chip ${t.isHuman ? 'is-player' : 'is-hostile'}`;
-        chip.textContent = t.isHuman ? `YOU · ${facLabel}` : `AI COMMANDER ${t.id + 1} · ${facLabel}`;
+        chip.className = `ch endgame-team-chip ${row.tone}`;
+        chip.textContent = row.label;
         heroTeamsEl.appendChild(chip);
       }
     }
