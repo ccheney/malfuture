@@ -1518,7 +1518,7 @@ export class HudV2 {
     }
 
     const card = document.createElement('div');
-    card.className = `hudv2-toast tone-${cleanTone}`;
+    card.className = `pl hudv2-toast tone-${cleanTone}`;
     card.dataset.toastId = String(id);
     card.setAttribute('role', 'status');
 
@@ -1533,6 +1533,12 @@ export class HudV2 {
       detailEl.textContent = cleanDetail;
       card.appendChild(detailEl);
     }
+
+    const drainEl = document.createElement('i');
+    drainEl.className = 'hudv2-toast-drain';
+    drainEl.setAttribute('aria-hidden', 'true');
+    drainEl.style.animationDuration = `${ttl}ms`;
+    card.appendChild(drainEl);
 
     let dismissed = false;
     const dismiss = () => {

@@ -40,7 +40,7 @@ import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.j
 import { StorageManager } from './game/storageManager.js';
 import type { SavePayloadLike } from './game/storageWorker.js';
 import { ReplayManager, type ReplayData, type ReplaySimLike } from './game/replayManager.js';
-import { HUDController, type HudSimLike, type PerfGovernorState } from './ui/hud.js';
+import { HUDController, computeBuildShortfall, type HudSimLike, type PerfGovernorState } from './ui/hud.js';
 import { MinimapController, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
 import {
   DialogsController,
@@ -2009,7 +2009,11 @@ async function main(): Promise<void> {
           : team.credits >= effCost && (team.alloy ?? 0) >= (bDef.alloyCost || 0));
 
       if (!affordable) {
-        hud.showToast?.(`Insufficient funds ($${effCost}) for ${getDefName(bDef, team.faction)}`, 2200);
+        const bName = getDefName(bDef, team.faction) || bDef.name;
+        const sf = computeBuildShortfall(effCost, bDef.alloyCost || 0, team.credits ?? 0, team.alloy ?? 0);
+        const detail = sf.isShort ? `${bName} is ${sf.toastDetail}.` : `Insufficient resources for ${bName}.`;
+        hud.hudV2?.pushToast?.('INSUFFICIENT RESOURCES', detail, 'warning', 3200);
+        hud.showToast?.(detail, 2600);
         audio.playAnnouncement?.('insufficient_funds', team.faction);
         return;
       }

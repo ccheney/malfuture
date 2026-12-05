@@ -365,27 +365,37 @@
       </button>
     </div>
 
-    <!-- Top-Left Auxiliary & Debug Container (#131/#136/#137) -->
+    <!-- Top-Center Mode, Pause, Low-Power & Under-Attack Stack (#136) -->
     <div id="top-left-hud" class="top-left-hud">
-      <button type="button" id="alert-ticker" class="strip-alert" title="Jump to latest alert (Click or B)">
-        <span class="alert-dot" aria-hidden="true"></span>
-        <span id="alert-text">ALL SYSTEMS NOMINAL</span>
+      <button type="button" id="alert-ticker" class="pl strip-alert" hidden title="Jump to latest alert (Click or B)">
+        <i class="alert-dot pulse" aria-hidden="true"></i>
+        <span id="alert-text" class="alert-title">UNDER ATTACK</span>
+        <span id="alert-jump-lbl" class="lb alert-jump">JUMP TO ALERT</span>
+        <span id="alert-keycap" class="k">B</span>
       </button>
 
       <!-- Low Power Banner -->
-      <div id="low-power-banner" class="low-power-banner" hidden>LOW POWER — 50% OUTPUT</div>
-
-      <!-- Placement / Cursor Mode Banner -->
-      <div id="mode-banner" class="mode-banner" hidden>
-        <span id="mode-banner-text">PLACEMENT MODE</span>
-        <span class="mode-banner-hint">Left-click to confirm · Right-click or Esc to cancel</span>
+      <div id="low-power-banner" class="pl low-power-banner" role="status" hidden>
+        <svg class="pulse" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 1L3 9h4l-1 6 6-8H8z"/>
+        </svg>
+        <span class="low-power-label">LOW POWER — 50% OUTPUT</span>
       </div>
 
       <!-- In-Match Pause Status Banner -->
-      <div id="pause-banner" class="pause-banner" hidden role="status" aria-live="polite">
-        <span class="pause-dot" aria-hidden="true"></span>
-        <span>SIMULATION PAUSED · MUSIC MUTED</span>
-        <span class="pause-hint">PRESS SPACE TO RESUME</span>
+      <div id="pause-banner" class="pl pause-banner" hidden role="status" aria-live="polite">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M5.5 3.5v9M10.5 3.5v9"/>
+        </svg>
+        <span class="pause-title">SIMULATION PAUSED · MUSIC MUTED</span>
+        <span class="k pause-keycap">SPACE</span>
+      </div>
+
+      <!-- Placement / Cursor Mode Banner -->
+      <div id="mode-banner" class="pl mode-banner" role="status" hidden>
+        <span id="mode-banner-icon" class="mode-banner-icon" aria-hidden="true"></span>
+        <span id="mode-banner-text" class="mode-banner-title">PLACEMENT MODE</span>
+        <span class="k mode-banner-keycap">ESC</span>
       </div>
 
       <!-- In-Match Replay Playback Bar (hidden unless watching .malfreplay) -->
@@ -539,6 +549,7 @@
       </div>
     </div>
 
+    <span id="placement-validity-tag" class="ch placement-validity-tag" hidden aria-live="polite">VALID GROUND</span>
     <!-- Hover / Focus Production Stats Info Card -->
     <aside id="build-info-card" class="comic-panel build-info-card" popover="hint" role="tooltip" aria-hidden="true"></aside>
 

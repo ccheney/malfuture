@@ -920,35 +920,31 @@
 }
 
 /* =========================================================
-   7. Animated Comic Toast Stack (#hudv2-toast-stack)
+   7. Animated Comic Toast Stack (#hudv2-toast-stack, 7 Tones)
    ========================================================= */
 .hudv2-toast-stack {
-  position: absolute;
-  top: 54px;
-  left: 50%;
-  transform: translateX(-50%);
+  position: fixed;
+  top: 68px;
+  right: 354px;
   z-index: 25;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   gap: 6px;
-  width: 340px;
-  max-width: calc(100vw - 640px);
+  width: 292px;
+  max-width: calc(100vw - 380px);
   pointer-events: none;
 }
 
 .hudv2-toast {
+  position: relative;
   width: 100%;
+  --c: 10px;
+  --ln: var(--voltaic);
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 7px 12px 7px 10px;
-  background: linear-gradient(160deg, rgba(18, 27, 41, 0.94) 0%, rgba(8, 12, 20, 0.96) 100%);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--line-mid, rgba(124, 178, 218, 0.36));
-  border-left: 4px solid var(--voltaic, #2cf6ff);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 11px, 100% 100%, 0 100%);
+  padding: 7px 12px 9px;
   pointer-events: auto;
   cursor: pointer;
   animation: hudv2ToastIn 210ms cubic-bezier(0.18, 0.89, 0.32, 1.15) forwards;
@@ -958,63 +954,70 @@
   animation: hudv2ToastOut 220ms ease forwards;
 }
 
+.hudv2-toast-drain {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  background: var(--ln);
+  animation: drain 4.2s linear forwards;
+  pointer-events: none;
+}
+
 .hudv2-toast.tone-success {
-  border-left-color: var(--viridian, #6df28a);
-  border-color: rgba(109, 242, 138, 0.50);
+  --ln: #c9ff8f;
 }
 
-.hudv2-toast.tone-warning,
-.hudv2-toast.tone-amber {
-  border-left-color: var(--amber, #f5b93b);
-  border-color: rgba(245, 185, 59, 0.55);
-}
-
-.hudv2-toast.tone-danger,
 .hudv2-toast.tone-alert {
-  border-left-color: var(--danger, #ff4757);
-  border-color: rgba(255, 71, 87, 0.62);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.68), 0 0 16px rgba(255, 71, 87, 0.24);
+  --ln: #ff8a78;
 }
 
-.hudv2-toast.tone-orchid,
+.hudv2-toast.tone-danger {
+  --ln: #ffb3a8;
+}
+
+.hudv2-toast.tone-danger::before {
+  background:
+    linear-gradient(180deg, rgba(255, 90, 69, 0.2), rgba(255, 90, 69, 0.16)),
+    linear-gradient(180deg, rgba(15, 23, 35, 0.94), rgba(6, 10, 16, 0.95));
+}
+
+.hudv2-toast.tone-warning {
+  --ln: var(--amber);
+}
+
+.hudv2-toast.tone-warning::before {
+  background:
+    repeating-linear-gradient(135deg, rgba(245, 185, 59, 0.16) 0 8px, transparent 8px 16px),
+    linear-gradient(180deg, rgba(15, 23, 35, 0.94), rgba(6, 10, 16, 0.95));
+}
+
+.hudv2-toast.tone-amber {
+  --ln: var(--amber);
+}
+
 .hudv2-toast.tone-doctrine {
-  border-left-color: var(--orchid, #c842ff);
-  border-color: rgba(200, 66, 255, 0.55);
+  --ln: var(--voltaic);
+}
+
+.hudv2-toast.tone-orchid {
+  --ln: #e6c4ff;
 }
 
 .hudv2-toast-title {
-  font-family: var(--font-display, system-ui, sans-serif);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #ffffff;
-}
-
-.hudv2-toast.tone-warning .hudv2-toast-title,
-.hudv2-toast.tone-amber .hudv2-toast-title {
-  color: #ffe399;
-}
-
-.hudv2-toast.tone-danger .hudv2-toast-title,
-.hudv2-toast.tone-alert .hudv2-toast-title {
-  color: #ffc2c8;
-}
-
-.hudv2-toast.tone-success .hudv2-toast-title {
-  color: #c2ffd0;
-}
-
-.hudv2-toast.tone-orchid .hudv2-toast-title,
-.hudv2-toast.tone-doctrine .hudv2-toast-title {
-  color: #f3cfff;
+  color: var(--ln);
 }
 
 .hudv2-toast-detail {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 9.5px;
-  font-weight: 600;
-  color: var(--chalk, #dce4ee);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  color: #c9d6e6;
   line-height: 1.3;
 }
 

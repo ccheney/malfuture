@@ -410,8 +410,14 @@ export class HUDController {
   powerCatalystStatus: HTMLElement | null;
 
   modeBanner: HTMLElement | null;
+  modeBannerIconEl: HTMLElement | null;
   modeBannerText: HTMLElement | null;
   pauseBanner: HTMLElement | null;
+  placementTagEl: HTMLElement | null;
+  alertJumpEl: HTMLElement | null;
+  alertKeyEl: HTMLElement | null;
+  _pointerX: number;
+  _pointerY: number;
 
   debugPanel: HTMLElement | null;
   debugText: HTMLElement | null;
@@ -609,8 +615,24 @@ export class HUDController {
     this.powerCatalystStatus = document.getElementById('power-catalyst-status');
 
     this.modeBanner = document.getElementById('mode-banner');
+    this.modeBannerIconEl = document.getElementById('mode-banner-icon');
     this.modeBannerText = document.getElementById('mode-banner-text');
     this.pauseBanner = document.getElementById('pause-banner');
+    this.placementTagEl = document.getElementById('placement-validity-tag');
+    this.alertJumpEl = document.getElementById('alert-jump-lbl');
+    this.alertKeyEl = document.getElementById('alert-keycap');
+    this._pointerX = 480;
+    this._pointerY = 360;
+    if (typeof document !== 'undefined') {
+      document.addEventListener(
+        'pointermove',
+        (e: PointerEvent) => {
+          this._pointerX = e.clientX;
+          this._pointerY = e.clientY;
+        },
+        { passive: true }
+      );
+    }
 
     this.debugPanel = document.getElementById('debug-panel');
     this.debugText = document.getElementById('debug-text');
@@ -2256,21 +2278,28 @@ export class HUDController {
     const isFreshLegacy = latestLegacy && (sim.time ?? 0) - (latestLegacy.time ?? 0) < 10.0;
     const hasToast = this._toastMessage && performance.now() < this._toastUntil;
     if (this.alertTextEl && this.alertBtn) {
-      const pingLabel = latestPing ? `${latestPing.label || 'TACTICAL ALERT'} — [B]` : null;
-      const alertTxt = hasToast
-        ? this._toastMessage
-        : pingLabel
-          ? pingLabel
-          : isFreshLegacy
-            ? latestLegacy.message || latestLegacy.text || 'TACTICAL ALERT'
-            : 'ALL SYSTEMS NOMINAL';
-      this._setText('alertText', this.alertTextEl, alertTxt);
+      const hasAlert = Boolean(hasToast || latestPing || isFreshLegacy);
       const urgent = Boolean(
         (!hasToast &&
           latestPing &&
           (latestPing.kind === 'attack' || latestPing.kind === 'enemy' || latestPing.kind === 'unit_attack')) ||
         (!hasToast && isFreshLegacy && (latestLegacy.type === 'attack' || latestLegacy.kind === 'attack'))
       );
+      const alertTxt = hasToast
+        ? this._toastMessage
+        : urgent
+          ? 'UNDER ATTACK'
+          : latestPing
+            ? latestPing.label || 'TACTICAL ALERT'
+            : isFreshLegacy
+              ? latestLegacy.message || latestLegacy.text || 'TACTICAL ALERT'
+              : '';
+      this._setHidden('alertTicker', this.alertBtn, !hasAlert);
+      if (hasAlert) {
+        this._setText('alertText', this.alertTextEl, alertTxt);
+      }
+      if (this.alertJumpEl) this.alertJumpEl.hidden = !urgent && !latestPing;
+      if (this.alertKeyEl) this.alertKeyEl.hidden = !urgent && !latestPing;
       if (this._domCache.alertUrgent !== urgent) {
         this._domCache.alertUrgent = urgent;
         this.alertBtn.classList.toggle('urgent', urgent);
@@ -2865,9 +2894,26 @@ export class HUDController {
       this.btnSell.setAttribute('aria-pressed', sellPressed);
     }
 
+    const MODE_ICONS: Record<string, string> = {
+      placing: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 2.5h11v11h-11zM2.5 8h11M8 2.5v11"/></svg>`,
+      attackMove: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12.5 8a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0zM8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/></svg>`,
+      patrol: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6.5a5 5 0 019-1.5M13 3v2.5h-2.5M13 9.5a5 5 0 01-9 1.5M3 13v-2.5h2.5"/></svg>`,
+      rally: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 14V2.5M3.5 3h8l-2 2.75 2 2.75h-8"/></svg>`,
+      repair: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10.5 2a3.5 3.5 0 00-3.2 4.9L2 12.2 3.8 14l5.3-5.3A3.5 3.5 0 0014 5.5l-2.2 2.2-2-.5-.5-2L11.5 3"/></svg>`,
+      sell: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v12M11 4.5H6.5a2 2 0 000 4h3a2 2 0 010 4H5"/></svg>`,
+      recon: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 8l4-4M8 13.5A5.5 5.5 0 112.5 8M8 10.5A2.5 2.5 0 115.5 8"/></svg>`,
+      emp_shockwave: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 1L3 9h4l-1 6 6-8H8z"/></svg>`,
+      catalyst: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3M3.4 3.4l2.1 2.1M10.5 10.5l2.1 2.1M12.6 3.4l-2.1 2.1M5.5 10.5l-2.1 2.1"/></svg>`,
+    };
+
+    let blockedShortLabel = '';
     if (this.modeBanner && this.modeBannerText) {
-      let bannerText = null;
+      let bannerText: string | null = null;
+      let modeTone = 'cyan';
+      let modeIconKey = 'placing';
       if (placing) {
+        modeTone = uiState.placement.valid === false ? 'vermilion' : 'lime';
+        modeIconKey = 'placing';
         const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
         const localFaction = sim?.teams?.[localTeam]?.faction || 'ironbloom';
         const bDef = (BUILDINGS as Record<string, HudEntityDef>)[uiState.placement.type];
@@ -2882,44 +2928,89 @@ export class HUDController {
               uiState.placement.tz
             ) ?? ''
           );
-          const REASON_LABELS: Record<string, string> = {
-            OUT_OF_INFLUENCE: 'OUTSIDE BASE INFLUENCE ZONE',
-            BLOCKED_BY_PROP: 'DEMOLISH CITY BUILDING FIRST',
-            BLOCKED_EXIT_ZONE: 'KEEP UNIT EXIT / HARVESTER DOCK CLEAR',
-            BLOCKED_TERRAIN: 'UNBUILDABLE TERRAIN',
-            BLOCKED_ENTITY: 'BLOCKED BY UNIT OR STRUCTURE',
+          const SHORT_TAG: Record<string, string> = {
+            OUT_OF_INFLUENCE: 'BLOCKED · OUT OF RANGE',
+            BLOCKED_BY_PROP: 'BLOCKED · CLEAR PROP',
+            BLOCKED_EXIT_ZONE: 'BLOCKED · EXIT CLEARANCE',
+            BLOCKED_TERRAIN: 'BLOCKED · TERRAIN',
+            BLOCKED_ENTITY: 'BLOCKED · OBSTRUCTED',
           };
-          bannerText = REASON_LABELS[reason] ? `${bShort} — ${REASON_LABELS[reason]}` : `DEPLOY: ${bName}`;
-        } else {
-          bannerText = bDef?.continuousPlace ? `PAINT: ${bName} (CLICK & DRAG · R-CLICK EXIT)` : `DEPLOY: ${bName}`;
+          blockedShortLabel = SHORT_TAG[reason] || 'BLOCKED · INVALID';
         }
+        bannerText = bDef?.continuousPlace ? `PAINT · ${bShort}` : `PLACING · ${bShort}`;
       } else if (mode === 'attackMove') {
         bannerText = 'ATTACK-MOVE TARGET';
+        modeTone = 'vermilion';
+        modeIconKey = 'attackMove';
       } else if (mode === 'patrol') {
         bannerText = 'PATROL WAYPOINT TARGET';
+        modeTone = 'cyan';
+        modeIconKey = 'patrol';
       } else if (mode === 'emp_shockwave') {
         bannerText = 'EMP SHOCKWAVE TARGET';
+        modeTone = 'orchid';
+        modeIconKey = 'emp_shockwave';
       } else if (mode === 'recon') {
-        bannerText = 'ORBITAL SAT-SCAN TARGET SECTOR';
+        bannerText = 'SAT-SCAN TARGET SECTOR';
+        modeTone = 'cyan';
+        modeIconKey = 'recon';
       } else if (mode === 'catalyst') {
         bannerText = 'CATALYST STRIKE TARGET';
+        modeTone = 'vermilion';
+        modeIconKey = 'catalyst';
       } else if (mode === 'dropBunker') {
         bannerText = 'ORBITAL DROP-BUNKER TARGET';
+        modeTone = 'cyan';
+        modeIconKey = 'placing';
       } else if (mode === 'skyDrop') {
         bannerText = 'SKYDROP REINFORCEMENT TARGET';
+        modeTone = 'cyan';
+        modeIconKey = 'recon';
       } else if (mode === 'rally') {
-        bannerText = 'SET PRODUCTION RALLY POINT';
+        bannerText = 'RALLY POINT';
+        modeTone = 'cyan';
+        modeIconKey = 'rally';
       } else if (mode === 'repair') {
         bannerText = 'REPAIR STRUCTURE';
+        modeTone = 'lime';
+        modeIconKey = 'repair';
       } else if (mode === 'sell') {
-        bannerText = 'SELL STRUCTURE (50% REFUND)';
+        bannerText = 'SELL STRUCTURE';
+        modeTone = 'amber';
+        modeIconKey = 'sell';
       }
 
       if (bannerText) {
         this._setHidden('modeBanner', this.modeBanner, false);
         this._setText('modeBannerText', this.modeBannerText, bannerText);
+        if (this.modeBanner.dataset.modeTone !== modeTone) {
+          this.modeBanner.dataset.modeTone = modeTone;
+        }
+        if (this.modeBannerIconEl && this._domCache.modeIcon !== modeIconKey) {
+          this._domCache.modeIcon = modeIconKey;
+          this.modeBannerIconEl.innerHTML = MODE_ICONS[modeIconKey] || '';
+        }
       } else {
         this._setHidden('modeBanner', this.modeBanner, true);
+      }
+    }
+
+    if (this.placementTagEl) {
+      if (placing) {
+        const isValid = Boolean(uiState.placement?.valid);
+        const tagText = isValid ? 'VALID GROUND' : blockedShortLabel || 'BLOCKED · INVALID';
+        this.placementTagEl.hidden = false;
+        this.placementTagEl.dataset.valid = String(isValid);
+        this._setText('placeTagText', this.placementTagEl, tagText);
+        const px = uiState.virtualCursor?.active ? Number(uiState.virtualCursor.x || 0) : this._pointerX;
+        const py = uiState.virtualCursor?.active ? Number(uiState.virtualCursor.y || 0) : this._pointerY;
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+        const tx = clamp(Math.round(px + 18), 16, Math.max(16, vw - 190));
+        const ty = clamp(Math.round(py + 18), 68, Math.max(68, vh - 40));
+        this.placementTagEl.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+      } else {
+        this.placementTagEl.hidden = true;
       }
     }
   }
