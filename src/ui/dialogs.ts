@@ -20,7 +20,17 @@ import {
   getDefDesc,
   getTechTreeEraHeaders,
 } from '../game/config.js';
-import { getTeamColor } from '../assets/palette.js';
+import { getTeamColor, normalizeColorblindMode, type ColorblindMode } from '../assets/palette.js';
+import {
+  DEFAULT_KEYBINDS,
+  KEYBIND_ACTION_META,
+  formatKeyCodeLabel,
+  isValidBindableKeyCode,
+  normalizeKeybindMap,
+  resolveKeybindCollision,
+  type KeybindActionId,
+  type KeybindMap,
+} from '../game/input.js';
 import { generateMap, BIOME } from '../game/mapGen.js';
 import { MAP_SIZE } from '../engine/math.js';
 import {
@@ -317,21 +327,53 @@ export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
 ];
 
 /** MANUAL_HOTKEYS with the power, unit and building names of one faction (#125, #140). */
-export function getManualHotkeys(factionId: string): ManualHotkeyEntry[] {
+export function getManualHotkeys(factionId: string, keybinds?: Partial<KeybindMap> | null): ManualHotkeyEntry[] {
   const fac = factionId || 'ironbloom';
+  const kbMap = keybinds ? normalizeKeybindMap(keybinds) : null;
+  const kb = (action: KeybindActionId): string => formatKeyCodeLabel((kbMap || DEFAULT_KEYBINDS)[action]);
   const pShort = (id: 'emp_shockwave' | 'recon_sweep' | 'catalyst_strike'): string => getDefShort(POWERS[id], fac);
   return MANUAL_HOTKEYS.map((entry) => {
     const keys = entry.keys.join(' ');
+    if (keys === 'Wheel Q E R' && kbMap) {
+      return {
+        ...entry,
+        keys: ['Wheel', `${kb('yawLeft')} ${kb('yawRight')}`, kb('yawReset')],
+      };
+    }
+    if (keys === '. ,' && kbMap) {
+      return {
+        ...entry,
+        keys: [kb('idleWorker'), kb('idleCombat')],
+      };
+    }
     if (keys === 'G Z U X V C') {
       return {
         ...entry,
+        keys: kbMap
+          ? [kb('attackMove'), kb('stop'), kb('packDeploy'), kb('powerEmp'), kb('powerRecon'), kb('powerCatalyst')]
+          : entry.keys,
         desc: `Attack-Move / Stop / Pack or Deploy ${getDefShort(UNITS.mcv, fac)} / ${pShort('emp_shockwave')} / ${pShort('recon_sweep')} / ${pShort('catalyst_strike')}`,
       };
     }
     if (keys === 'I T H Esc') {
       return {
         ...entry,
+        keys: kbMap ? [kb('harvester'), kb('techTree'), kb('homeYard'), 'Esc'] : entry.keys,
         desc: `${getDefName(UNITS.harvester, fac)} / Tech Tree / ${getDefShort(BUILDINGS.yard, fac)} / Cancel`,
+      };
+    }
+    if (keys === 'Space P B M N O F' && kbMap) {
+      return {
+        ...entry,
+        keys: [
+          kb('pauseAlt'),
+          kb('pause'),
+          kb('jumpAlert'),
+          kb('muteSfx'),
+          kb('muteMusic'),
+          kb('settings'),
+          kb('toggleDebug'),
+        ],
       };
     }
     return entry;
@@ -420,6 +462,12 @@ export interface MultiplayerLobbyState {
   [key: string]: unknown;
 }
 
+export type ReducedMotionMode = 'auto' | 'on' | 'off';
+
+export function normalizeReducedMotionMode(v: unknown): ReducedMotionMode {
+  return v === 'on' || v === 'off' || v === 'auto' ? v : 'auto';
+}
+
 export interface DialogsSettingsState {
   masterVol?: number;
   sfxVol?: number;
@@ -460,6 +508,11 @@ export interface DialogsSettingsState {
   weatherEnabled?: boolean;
   matchIntroMode?: MatchIntroMode;
   resetCameraAtStart?: boolean;
+  colorblindMode?: ColorblindMode;
+  captionsEnabled?: boolean;
+  reducedMotionMode?: ReducedMotionMode;
+  hudScale?: number;
+  keybinds?: Partial<KeybindMap>;
   [key: string]: unknown;
 }
 
@@ -1132,6 +1185,14 @@ export class DialogsController {
   setWeather: HTMLInputElement | null;
   setMatchIntro: HTMLSelectElement | null;
   setResetCamera: HTMLInputElement | null;
+  setColorblindMode: HTMLSelectElement | null;
+  setCaptions: HTMLInputElement | null;
+  setReducedMotion: HTMLSelectElement | null;
+  setHudScale: HTMLInputElement | null;
+  valHudScale: HTMLElement | null;
+  btnResetKeybinds: HTMLButtonElement | null;
+  settingsKeybindsList: HTMLElement | null;
+  settingsKeybindStatus: HTMLElement | null;
 
   menuMasterVol: HTMLInputElement | null;
   menuValMasterVol: HTMLElement | null;
@@ -1194,6 +1255,9 @@ export class DialogsController {
   hasActiveMatch: boolean;
   _wasPausedBeforeModal: boolean;
   _lastSettings: DialogsSettingsState;
+  _keybinds: KeybindMap;
+  _capturingKeybindAction: KeybindActionId | null;
+  _onKeybindCaptureKeyDown: ((e: KeyboardEvent) => void) | null;
   _previewCacheKey: string | null;
   _previewMap: GeneratedMapPreview | null;
   _previewMapCache: Map<string, GeneratedMapPreview>;
@@ -1492,6 +1556,14 @@ export class DialogsController {
     this.setWeather = document.getElementById('set-weather') as HTMLInputElement | null;
     this.setMatchIntro = document.getElementById('set-match-intro') as HTMLSelectElement | null;
     this.setResetCamera = document.getElementById('set-reset-camera') as HTMLInputElement | null;
+    this.setColorblindMode = document.getElementById('set-colorblind-mode') as HTMLSelectElement | null;
+    this.setCaptions = document.getElementById('set-captions') as HTMLInputElement | null;
+    this.setReducedMotion = document.getElementById('set-reduced-motion') as HTMLSelectElement | null;
+    this.setHudScale = document.getElementById('set-hud-scale') as HTMLInputElement | null;
+    this.valHudScale = document.getElementById('val-hud-scale');
+    this.btnResetKeybinds = document.getElementById('btn-reset-keybinds') as HTMLButtonElement | null;
+    this.settingsKeybindsList = document.getElementById('settings-keybinds-list');
+    this.settingsKeybindStatus = document.getElementById('settings-keybind-status');
 
     // Mirrored Menu Screen Controls
     this.menuMasterVol = document.getElementById('menu-master-vol') as HTMLInputElement | null;
@@ -1554,6 +1626,9 @@ export class DialogsController {
     this.hasActiveMatch = false;
     this._wasPausedBeforeModal = false;
     this._lastSettings = {};
+    this._keybinds = normalizeKeybindMap(undefined);
+    this._capturingKeybindAction = null;
+    this._onKeybindCaptureKeyDown = null;
     this._previewCacheKey = null;
     this._previewMap = null;
     this._previewMapCache = new Map();
@@ -1703,6 +1778,7 @@ export class DialogsController {
     const settingsDialog = this.settingsDialog;
     if (settingsDialog) {
       settingsDialog.addEventListener('close', () => {
+        this._cancelKeybindCapture();
         settingsDialog.returnValue = '';
         this.onUiClick();
         if (!this.isAnyModalOpen()) {
@@ -1762,6 +1838,42 @@ export class DialogsController {
       });
     }
     bindSwitch(this.setResetCamera, 'resetCameraAtStart');
+    if (this.setColorblindMode) {
+      this.setColorblindMode.addEventListener('change', () => {
+        this.onUiClick();
+        this.onSettingsChange({ colorblindMode: normalizeColorblindMode(this.setColorblindMode?.value) });
+      });
+    }
+    bindSwitch(this.setCaptions, 'captionsEnabled');
+    if (this.setReducedMotion) {
+      this.setReducedMotion.addEventListener('change', () => {
+        this.onUiClick();
+        this.onSettingsChange({ reducedMotionMode: normalizeReducedMotionMode(this.setReducedMotion?.value) });
+      });
+    }
+    if (this.setHudScale) {
+      const handleScaleInput = (): void => {
+        const raw = Number(this.setHudScale?.value || 100);
+        const clamped = Math.max(90, Math.min(115, Number.isFinite(raw) ? raw : 100));
+        if (this.valHudScale) {
+          this.valHudScale.textContent = `${Math.round(clamped)}%`;
+        }
+        this.onSettingsChange({ hudScale: Math.round(clamped) / 100 });
+      };
+      this.setHudScale.addEventListener('input', handleScaleInput);
+      this.setHudScale.addEventListener('change', handleScaleInput);
+    }
+    this.btnResetKeybinds?.addEventListener('click', () => {
+      this._cancelKeybindCapture();
+      this.onUiClick();
+      const reset = { ...DEFAULT_KEYBINDS };
+      this.setKeybinds(reset);
+      if (this.settingsKeybindStatus) {
+        this.settingsKeybindStatus.textContent = 'Default keybinds restored.';
+      }
+      this.onSettingsChange({ keybinds: reset });
+    });
+    this._renderKeybindRows();
     bindSwitch(this.menuOutlines, 'outlines');
     bindSwitch(this.menuShadows, 'shadows');
     bindSwitch(this.menuBloom, 'bloom');
@@ -4049,6 +4161,23 @@ export class DialogsController {
       this.setMatchIntro.value = normalizeMatchIntroMode(settings.matchIntroMode);
     }
     syncChk(this.setResetCamera, settings.resetCameraAtStart);
+    if (this.setColorblindMode && settings.colorblindMode != null) {
+      this.setColorblindMode.value = normalizeColorblindMode(settings.colorblindMode);
+    }
+    syncChk(this.setCaptions, settings.captionsEnabled);
+    if (this.setReducedMotion && settings.reducedMotionMode != null) {
+      this.setReducedMotion.value = normalizeReducedMotionMode(settings.reducedMotionMode);
+    }
+    if (this.setHudScale && settings.hudScale != null) {
+      const pct = Math.max(90, Math.min(115, Math.round(Number(settings.hudScale) * 100)));
+      this.setHudScale.value = String(pct);
+      if (this.valHudScale) {
+        this.valHudScale.textContent = `${pct}%`;
+      }
+    }
+    if (settings.keybinds) {
+      this.setKeybinds(settings.keybinds);
+    }
     syncChk(this.menuOutlines, settings.outlines);
     syncChk(this.menuShadows, settings.shadows);
     syncChk(this.menuBloom, settings.bloom);
@@ -4573,8 +4702,147 @@ export class DialogsController {
     this._renderHelpHotkeys();
   }
 
+  setKeybinds(keybinds?: Partial<KeybindMap> | null): void {
+    this._keybinds = normalizeKeybindMap(keybinds);
+    this._renderKeybindRows();
+    if (typeof document !== 'undefined') {
+      const cmdMap: Array<[string, KeybindActionId]> = [
+        ['btn-cmd-settings', 'settings'],
+        ['btn-cmd-tech', 'techTree'],
+      ];
+      for (const [id, action] of cmdMap) {
+        const badge = document.querySelector<HTMLElement>(`#${id} .k`);
+        if (badge) badge.textContent = formatKeyCodeLabel(this._keybinds[action]);
+      }
+      const btnSettings = document.getElementById('btn-settings');
+      if (btnSettings) btnSettings.setAttribute('data-tip-keys', formatKeyCodeLabel(this._keybinds.settings));
+      const btnMute = document.getElementById('btn-mute');
+      if (btnMute) btnMute.setAttribute('data-tip-keys', formatKeyCodeLabel(this._keybinds.muteSfx));
+      const btnMusic = document.getElementById('btn-music');
+      if (btnMusic) btnMusic.setAttribute('data-tip-keys', formatKeyCodeLabel(this._keybinds.muteMusic));
+      const btnPause = document.getElementById('btn-pause');
+      if (btnPause) {
+        btnPause.setAttribute(
+          'data-tip-keys',
+          `${formatKeyCodeLabel(this._keybinds.pauseAlt)} ${formatKeyCodeLabel(this._keybinds.pause)}`
+        );
+      }
+    }
+    this._renderHelpHotkeys();
+    if (this.helpDialog?.open) {
+      this._syncHelpManualFactionCopy(this._helpFaction);
+    }
+  }
+
+  private _cancelKeybindCapture(): void {
+    this._capturingKeybindAction = null;
+    if (this._onKeybindCaptureKeyDown && typeof window !== 'undefined') {
+      window.removeEventListener('keydown', this._onKeybindCaptureKeyDown, true);
+    }
+    this._onKeybindCaptureKeyDown = null;
+    if (this.settingsKeybindsList) {
+      for (const btn of this.settingsKeybindsList.querySelectorAll<HTMLButtonElement>('.setting-keybind-btn')) {
+        btn.classList.remove('is-capturing');
+      }
+    }
+  }
+
+  private _startKeybindCapture(actionId: KeybindActionId): void {
+    if (typeof window === 'undefined') return;
+    if (this._capturingKeybindAction === actionId) {
+      this._cancelKeybindCapture();
+      if (this.settingsKeybindStatus) {
+        this.settingsKeybindStatus.textContent = 'Key capture cancelled.';
+      }
+      return;
+    }
+    this._cancelKeybindCapture();
+    this._capturingKeybindAction = actionId;
+    this._renderKeybindRows();
+    const meta = KEYBIND_ACTION_META.find((m) => m.id === actionId);
+    const label = meta?.label || actionId;
+    if (this.settingsKeybindStatus) {
+      this.settingsKeybindStatus.textContent = `Press a key for ${label} (Esc to cancel)…`;
+    }
+    const onKeyDown = (e: KeyboardEvent): void => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        this._cancelKeybindCapture();
+        this._renderKeybindRows();
+        if (this.settingsKeybindStatus) {
+          this.settingsKeybindStatus.textContent = 'Key capture cancelled.';
+        }
+        return;
+      }
+      if (!isValidBindableKeyCode(e.code)) {
+        if (this.settingsKeybindStatus) {
+          this.settingsKeybindStatus.textContent = 'Key reserved or unsupported — press another key (Esc to cancel).';
+        }
+        return;
+      }
+      const { map: next, swappedWith } = resolveKeybindCollision(this._keybinds, actionId, e.code);
+      this._cancelKeybindCapture();
+      this.setKeybinds(next);
+      if (this.settingsKeybindStatus) {
+        const keyLabel = formatKeyCodeLabel(e.code);
+        const swappedLabel = swappedWith
+          ? KEYBIND_ACTION_META.find((m) => m.id === swappedWith)?.label || swappedWith
+          : null;
+        this.settingsKeybindStatus.textContent = swappedLabel
+          ? `Bound ${label} to ${keyLabel} (swapped ${swappedLabel}).`
+          : `Bound ${label} to ${keyLabel}.`;
+      }
+      this.onUiClick();
+      this.onSettingsChange({ keybinds: { ...next } });
+    };
+    this._onKeybindCaptureKeyDown = onKeyDown;
+    window.addEventListener('keydown', onKeyDown, true);
+  }
+
+  private _renderKeybindRows(): void {
+    const host = this.settingsKeybindsList;
+    if (!host) return;
+    host.replaceChildren();
+    for (const meta of KEYBIND_ACTION_META) {
+      const actionId = meta.id;
+      const row = document.createElement('div');
+      row.className = 'setting-keybind-row';
+
+      const info = document.createElement('span');
+      info.className = 'setting-keybind-label';
+      const cat = document.createElement('span');
+      cat.className = 'setting-keybind-cat';
+      cat.textContent = meta.category;
+      const name = document.createElement('span');
+      name.textContent = meta.label;
+      info.append(cat, name);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bt setting-keybind-btn';
+      btn.dataset.action = actionId;
+      const capturing = this._capturingKeybindAction === actionId;
+      if (capturing) {
+        btn.classList.add('is-capturing');
+        btn.textContent = 'PRESS KEY…';
+        btn.setAttribute('aria-pressed', 'true');
+      } else {
+        btn.textContent = formatKeyCodeLabel(this._keybinds[actionId]);
+        btn.setAttribute('aria-pressed', 'false');
+      }
+      btn.addEventListener('click', () => {
+        this.onUiClick();
+        this._startKeybindCapture(actionId);
+      });
+
+      row.append(info, btn);
+      host.appendChild(row);
+    }
+  }
+
   _renderHelpHotkeys(): void {
-    const all = getManualHotkeys(this._helpFaction);
+    const all = getManualHotkeys(this._helpFaction, this._keybinds);
     const filtered = filterManualHotkeys(all, this._helpQuery, this._helpCategory);
     if (this.helpHotkeyCount) {
       this.helpHotkeyCount.textContent = `${filtered.length} / ${all.length} BINDINGS`;
@@ -4694,7 +4962,7 @@ export class DialogsController {
       [`${mcvShort} Relocation & Scaling`],
       [
         `Pack your ${yard} `,
-        { k: 'U' },
+        { k: formatKeyCodeLabel(this._keybinds.packDeploy) },
         ` or build another ${mcvShort} at a ${factory} to expand. Multiple ${factory}, ${droidbay}, or ${helipad} structures speed training linearly.`,
       ]
     );
@@ -4712,7 +4980,7 @@ export class DialogsController {
     );
     setNote(
       'emp',
-      [`${empWalker} & ${empPower} `, { k: 'X' }],
+      [`${empWalker} & ${empPower} `, { k: formatKeyCodeLabel(this._keybinds.powerEmp) }],
       ['Vaporizes airborne micro-drones and EMP-stuns enemy forces.']
     );
     setNote('railgun', [railgun], ['High-velocity kinetic bolt pierces heavy armor across long sightlines.']);
@@ -4786,13 +5054,34 @@ export class DialogsController {
     this._factionIcons = iconMap && typeof iconMap === 'object' ? iconMap : null;
   }
 
-  openTechTree(sim: (SimulationLike & Record<string, any>) | null | undefined, { currentlyPaused = false } = {}): void {
+  openTechTree(
+    sim: (SimulationLike & Record<string, any>) | null | undefined,
+    { currentlyPaused = false, focusNodeId = null }: { currentlyPaused?: boolean; focusNodeId?: string | null } = {}
+  ): void {
     if (!this.techDialog || this.techDialog.open) return;
     this._wasPausedBeforeModal = currentlyPaused;
+    if (focusNodeId) {
+      this._techSelectedId = focusNodeId;
+    }
     this._renderTechTree(sim);
     this.techDialog.showModal();
     this.onPauseChange(true);
     if (this.techTreeViewport) {
+      if (focusNodeId && this.techTreeContainer) {
+        const targetNode = Array.from(this.techTreeContainer.querySelectorAll<HTMLElement>('.tech-graph-node')).find(
+          (el) => el.dataset.nodeId === focusNodeId
+        );
+        if (targetNode) {
+          const vp = this.techTreeViewport;
+          const left = parseFloat(targetNode.style.left || '0');
+          const top = parseFloat(targetNode.style.top || '0');
+          const w = parseFloat(targetNode.style.width || '180');
+          const h = parseFloat(targetNode.style.height || '90');
+          vp.scrollLeft = Math.max(0, left + w * 0.5 - (vp.clientWidth || 640) * 0.5);
+          vp.scrollTop = Math.max(0, top + h * 0.5 - (vp.clientHeight || 420) * 0.5);
+          return;
+        }
+      }
       this.techTreeViewport.scrollLeft = 0;
       this.techTreeViewport.scrollTop = 0;
     }

@@ -19,11 +19,13 @@
   min-height: 84px;
   max-width: calc(100vw - 380px);
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   padding: 10px;
   pointer-events: none;
   overflow: hidden;
+  zoom: var(--hud-scale, 1);
   --c: 10px;
   --ln: var(--holo-primary);
   box-shadow:
@@ -50,10 +52,109 @@ body.has-command-bar .holo-comms-panel {
 
 #holo-comms-panel.is-active,
 .holo-comms-panel.is-active,
-#holo-comms-panel[data-active='true'] {
+#holo-comms-panel[data-active='true'],
+#holo-comms-panel.is-log-open,
+.holo-comms-panel.is-log-open {
   opacity: 1;
   visibility: visible;
   transform: translateY(0) scale(1);
+}
+
+#holo-comms-panel.is-active .holo-comms-log-btn,
+#holo-comms-panel.is-log-open {
+  pointer-events: auto;
+}
+
+.holo-comms-log-btn {
+  padding: 1px 5px;
+  font-size: 8px;
+  line-height: 12px;
+  min-height: 14px;
+  pointer-events: auto;
+}
+
+.holo-comms-log-drawer {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid rgba(var(--holo-accent-rgb), 0.35);
+  padding-top: 6px;
+  pointer-events: auto;
+}
+
+.holo-comms-log-drawer[hidden] {
+  display: none;
+}
+
+.holo-comms-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.holo-comms-log-close {
+  padding: 0 5px;
+  font-size: 9px;
+  line-height: 14px;
+  min-height: 16px;
+}
+
+.holo-comms-log-list {
+  max-height: 132px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--steel-light) var(--void);
+}
+
+.holo-comms-log-item {
+  padding: 3px 6px;
+  background: rgba(5, 9, 15, 0.72);
+  border-left: 2px solid var(--holo-primary);
+}
+
+.holo-comms-log-item.is-alert {
+  border-left-color: var(--amber);
+}
+
+.holo-comms-log-item.is-critical {
+  border-left-color: var(--danger);
+}
+
+.holo-comms-log-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 8.5px;
+  font-weight: 700;
+}
+
+.holo-comms-log-time {
+  color: var(--muted-txt);
+}
+
+.holo-comms-log-title {
+  color: var(--holo-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.holo-comms-log-text {
+  font-size: 10px;
+  line-height: 1.28;
+  color: var(--chalk);
+}
+
+.holo-comms-log-empty {
+  font-size: 10px;
+  color: var(--muted-txt);
+  padding: 4px 2px;
 }
 
 /* Faction Hologram Tints */
@@ -604,4 +705,20 @@ body.has-command-bar .holo-comms-panel {
   .defeat-signal-loss-overlay.is-active {
     transition: opacity 2.2s linear;
   }
+}
+
+:root[data-reduced-motion='true'] .holo-comms-viewport::before,
+:root[data-reduced-motion='true'] .holo-comms-ring::before,
+:root[data-reduced-motion='true'] #holo-comms-panel.is-glitch-light,
+:root[data-reduced-motion='true'] #holo-comms-panel.is-glitch-heavy,
+:root[data-reduced-motion='true'] #holo-comms-panel.is-critical,
+:root[data-reduced-motion='true'] #holo-comms-panel.is-critical::after,
+:root[data-reduced-motion='true'] #defeat-signal-loss-overlay::before,
+:root[data-reduced-motion='true'] .signal-loss-static {
+  animation: none !important;
+}
+
+:root[data-reduced-motion='true'] #defeat-signal-loss-overlay.is-active,
+:root[data-reduced-motion='true'] .defeat-signal-loss-overlay.is-active {
+  transition: opacity 2.2s linear;
 }

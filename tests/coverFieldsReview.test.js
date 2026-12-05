@@ -35,7 +35,7 @@ import {
   syncGroundDecalFogAndRules,
 } from '../src/engine/render/groundLayers.js';
 import { TERRAIN_CEL_FS } from '../src/engine/shaders.js';
-import { describeMapObject } from '../src/game/mapObjects.js';
+import { describeMapObject, getInspectableMapObjects } from '../src/game/mapObjects.js';
 import { getEntityInspectorData } from '../src/game/entityStats.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 
@@ -649,4 +649,48 @@ test('cover AI: staging and attack field choice (pure)', () => {
   const tooFar = { id: 's', x: 250, z: 250, radius: 6.5 }; // ~71 from target
   assert.equal(pickAttackCoverField([behind, onTop, tooFar, approach], target, from), approach);
   assert.equal(pickAttackCoverField([behind, onTop, tooFar], target, from), null);
+});
+
+test('cover inspectable map objects: fog-gated and sceneRules-gated cover_field readout (#177)', () => {
+  const cf = handField('cf_inspect', 90, 90, 6.5, 0.78, 'site_remnant');
+  const sim = {
+    tick: 1,
+    mutators: { sceneRules: true },
+    map: {
+      coverFields: [cf],
+      sceneSites: [{ id: 'site_remnant', kitId: 'megastructure_remnant', name: 'Collapsed Metro Arcade' }],
+    },
+    fog: {
+      version: 1,
+      isWorldExplored: (x, z) => Math.hypot(x - cf.x, z - cf.z) < 5,
+    },
+  };
+
+  const stubs = getInspectableMapObjects(sim, 0);
+  const stub = stubs.find((s) => s.kind === 'cover_field' && s.id === 'cf_inspect');
+  assert.ok(stub, 'explored cover field is exposed as an inspectable map object');
+
+  const desc = describeMapObject(sim, { kind: 'cover_field', id: 'cf_inspect' }, 0);
+  assert.ok(desc, 'describeMapObject describes cover_field');
+  assert.match(desc.title, /COVER FIELD/);
+  assert.match(desc.subtitle, /-22% INCOMING DMG/);
+  assert.match(desc.howToUse, /infantry/i);
+
+  // Hidden in unexplored fog
+  sim.fog = { version: 2, isWorldExplored: () => false };
+  assert.equal(
+    getInspectableMapObjects(sim, 0).some((s) => s.kind === 'cover_field'),
+    false,
+    'unexplored cover field is hidden from inspection'
+  );
+
+  // Disabled when sceneRules mutator is off
+  sim.fog = { version: 3, isWorldExplored: () => true };
+  sim.mutators.sceneRules = false;
+  assert.equal(
+    getInspectableMapObjects(sim, 0).some((s) => s.kind === 'cover_field'),
+    false,
+    'cover_field hidden when sceneRules is disabled'
+  );
+  assert.equal(describeMapObject(sim, { kind: 'cover_field', id: 'cf_inspect' }, 0), null);
 });

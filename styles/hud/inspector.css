@@ -11,6 +11,7 @@
   align-items: flex-start;
   gap: 8px;
   pointer-events: none;
+  zoom: var(--hud-scale, 1);
 }
 
 .bottom-left-stack > * {
@@ -778,6 +779,11 @@
 .power-btn.locked {
   border-style: dashed;
   color: var(--muted-locked);
+  cursor: pointer;
+}
+
+.power-btn.locked:hover {
+  border-color: var(--amber);
 }
 
 .power-btn.locked .power-status {
@@ -851,4 +857,11 @@
     animation: none !important;
     transition: none !important;
   }
+}
+
+:root[data-reduced-motion='true'] .insp-hp-fill,
+:root[data-reduced-motion='true'] .power-btn,
+:root[data-reduced-motion='true'] .dock-btn {
+  animation: none !important;
+  transition: none !important;
 }

@@ -28,7 +28,8 @@ import {
   getUiTabLabel,
   getUiCategoryLabel,
 } from '../game/config.js';
-import { PALETTE, getTeamColor } from '../assets/palette.js';
+import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
+import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
 import { TILE_SIZE, clamp, projectToScreen, type ScreenProjection } from '../engine/math.js';
 import { SOUNDTRACK_CATALOG } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
@@ -56,6 +57,10 @@ import type {
   SimulationLike,
   UnitDef,
 } from '../game/types.js';
+
+export interface HudControllerCallbacks extends HudCallbacks {
+  onOpenTechTree?: (focusNodeId?: string) => void;
+}
 
 export interface PerfGovernorState {
   level?: number;
@@ -677,7 +682,7 @@ export function getRibbonTip(data: { tip?: string; tipDetail?: string; tipKeys?:
 export class HUDController {
   overlayCanvas: HTMLCanvasElement;
   overlayCtx: CanvasRenderingContext2D | null;
-  cb: HudCallbacks;
+  cb: HudControllerCallbacks;
 
   activeTab: string;
   readOnlyMode: boolean = false;
@@ -838,6 +843,11 @@ export class HUDController {
   _selectedUnfinishedIds: number[];
   _catHeaders: Map<string, HTMLElement>;
   _collapsedCats: Set<string>;
+  _expandedLockedCats: Set<string>;
+  _compactLockedCats: boolean;
+  _compactToggleBtn: HTMLButtonElement | null = null;
+  _prereqHighlightTimer: ReturnType<typeof setTimeout> | null = null;
+  _keybinds: KeybindMap;
   _domCache: Record<string, unknown>;
   _tabRail: { tabBtn: HTMLElement; name: string; barEl: HTMLElement | null }[] | null = null;
 
@@ -856,6 +866,7 @@ export class HUDController {
   _expActionsEl: HTMLElement | null = null;
   _lastExpKey: string = '';
   _lastHudSimTick: number = -1;
+  _lastCatLockSig: string = '';
   _lastHudUpdateMs: number = 0;
   _lastHudSelKey: string = '';
   _lastProducerTabSelKey: string = '';
@@ -877,7 +888,7 @@ export class HUDController {
   expansionHud: ExpansionHud;
   hudV2: HudV2;
 
-  constructor(overlayCanvas: HTMLCanvasElement, callbacks: HudCallbacks = {}) {
+  constructor(overlayCanvas: HTMLCanvasElement, callbacks: HudControllerCallbacks = {}) {
     this.overlayCanvas = overlayCanvas;
     this.overlayCtx = overlayCanvas.getContext('2d');
     this.cb = callbacks;
@@ -1057,6 +1068,9 @@ export class HUDController {
     this._selectedUnfinishedIds = [];
     this._catHeaders = new Map();
     this._collapsedCats = new Set<string>();
+    this._expandedLockedCats = new Set<string>();
+    this._compactLockedCats = false;
+    this._keybinds = { ...DEFAULT_KEYBINDS };
     try {
       const savedCats =
         typeof window !== 'undefined' ? window.localStorage?.getItem('postflesh_collapsed_cats_v1') : null;
@@ -1067,6 +1081,11 @@ export class HUDController {
             if (typeof k === 'string') this._collapsedCats.add(k);
           }
         }
+      }
+      const savedCompact =
+        typeof window !== 'undefined' ? window.localStorage?.getItem('postflesh_compact_locked_v1') : null;
+      if (savedCompact === '1' || savedCompact === 'true') {
+        this._compactLockedCats = true;
       }
     } catch {
       // Ignore storage failures
@@ -1682,9 +1701,11 @@ export class HUDController {
     this.btnHelp?.addEventListener('click', () => this.cb.onOpenHelp?.());
     this.btnMenu?.addEventListener('click', () => this.cb.onOpenMenu?.());
 
-    this.btnPowerEmp?.addEventListener('click', () => this.cb.onActivatePower?.('emp_shockwave'));
-    this.btnPowerRecon?.addEventListener('click', () => this.cb.onActivatePower?.('recon_sweep'));
-    this.btnPowerCatalyst?.addEventListener('click', () => this.cb.onActivatePower?.('catalyst_strike'));
+    this.btnPowerEmp?.addEventListener('click', () => this._handlePowerClick('emp_shockwave', this.btnPowerEmp));
+    this.btnPowerRecon?.addEventListener('click', () => this._handlePowerClick('recon_sweep', this.btnPowerRecon));
+    this.btnPowerCatalyst?.addEventListener('click', () =>
+      this._handlePowerClick('catalyst_strike', this.btnPowerCatalyst)
+    );
 
     this.btnRepair?.addEventListener('click', () => this.cb.onToggleRepairMode?.());
     this.btnSell?.addEventListener('click', () => this.cb.onToggleSellMode?.());
@@ -1837,8 +1858,9 @@ export class HUDController {
           buildInfoCard,
           () => {
             this._activeInfoTrigger = entry.btn;
-            this._activeInfoMeta = { kind: entry.kind, def: entry.def, key: entryKey };
-            this._renderBuildInfoCard(entry.kind, entry.def, this._lastSim, entryKey);
+            const liveKey = this._getHotkeyForDefId(entry.def.id) || entryKey;
+            this._activeInfoMeta = { kind: entry.kind, def: entry.def, key: liveKey };
+            this._renderBuildInfoCard(entry.kind, entry.def, this._lastSim, liveKey);
           },
           { placement: 'top', gap: 10 }
         );
@@ -1907,6 +1929,174 @@ export class HUDController {
     }
   }
 
+  setKeybinds(keybinds: Partial<KeybindMap> | null | undefined): void {
+    this._keybinds = normalizeKeybindMap(keybinds);
+    this.hudV2?.setKeybinds?.(this._keybinds);
+    const kb = this._keybinds;
+    if (typeof document !== 'undefined') {
+      const setBadge = (sel: string, code: string) => {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (el) el.textContent = formatKeyCodeLabel(code);
+      };
+      setBadge('#alert-keycap', kb.jumpAlert);
+      setBadge('.pause-keycap', kb.pauseAlt);
+      setBadge('#cmd-attack-move .cmd-key', kb.attackMove);
+      setBadge('#cmd-stop .cmd-key', kb.stop);
+      setBadge('#cmd-pack-yard .cmd-key', kb.packDeploy);
+      setBadge('#cmd-deploy-mcv .cmd-key', kb.packDeploy);
+      setBadge('#btn-home .k', kb.homeYard);
+      setBadge('#btn-harv .k', kb.harvester);
+      setBadge('#btn-power-emp .power-key', kb.powerEmp);
+      setBadge('#btn-power-recon .power-key', kb.powerRecon);
+      setBadge('#btn-power-catalyst .power-key', kb.powerCatalyst);
+      setBadge('#btn-tech .cmd-key', kb.techTree);
+
+      document
+        .getElementById('btn-pause')
+        ?.setAttribute('data-tip-keys', `${formatKeyCodeLabel(kb.pauseAlt)} ${formatKeyCodeLabel(kb.pause)}`);
+      document.getElementById('btn-music')?.setAttribute('data-tip-keys', formatKeyCodeLabel(kb.muteMusic));
+      document.getElementById('btn-mute')?.setAttribute('data-tip-keys', formatKeyCodeLabel(kb.muteSfx));
+      document.getElementById('btn-settings')?.setAttribute('data-tip-keys', formatKeyCodeLabel(kb.settings));
+    }
+    if (this._cmdPackKeySpan) {
+      this._cmdPackKeySpan.textContent = formatKeyCodeLabel(kb.packDeploy);
+    }
+    this._lastExpKey = '';
+    this._lastBuildInfoKey = '';
+    this.setFactionTheme(this._activeFaction);
+  }
+
+  private _getHotkeyForDefId(defId: string): string {
+    const kb = this._keybinds || DEFAULT_KEYBINDS;
+    switch (defId) {
+      case 'dock_home':
+        return formatKeyCodeLabel(kb.homeYard);
+      case 'dock_harv':
+        return formatKeyCodeLabel(kb.harvester);
+      case 'dock_army':
+        return 'F2';
+      case 'emp_shockwave':
+        return formatKeyCodeLabel(kb.powerEmp);
+      case 'recon_sweep':
+        return formatKeyCodeLabel(kb.powerRecon);
+      case 'catalyst_strike':
+        return formatKeyCodeLabel(kb.powerCatalyst);
+      default:
+        return '';
+    }
+  }
+
+  private _handlePowerClick(powerId: string, btn: HTMLButtonElement | null): void {
+    if (btn?.classList.contains('lk') && this._lastSim) {
+      const def = (POWERS as Record<string, PowerDef | undefined>)[powerId];
+      const playerTeam = this._lastSim.localTeam ?? this._lastSim.playerTeam ?? 0;
+      const team = this._lastSim.teams?.[playerTeam] || {};
+      const lowPowerBlocked =
+        powerId === 'catalyst_strike' &&
+        Boolean(team.lowPower) &&
+        Boolean((def?.prereq || []).every((p) => this._lastSim?.hasPrereqs?.(playerTeam, [p])));
+      this._guideMissingPrerequisite(this._lastSim, 'power', powerId, def?.prereq || [], lowPowerBlocked);
+      return;
+    }
+    this.cb.onActivatePower?.(powerId);
+  }
+
+  private _guideMissingPrerequisite(
+    sim: HudSimLike,
+    targetKind: 'building' | 'unit' | 'research' | 'power',
+    targetId: string,
+    prereqs: readonly string[],
+    lowPowerBlocked = false
+  ): void {
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const team = sim.teams?.[playerTeam] || {};
+    const factionId = team.faction || this._activeFaction || 'ironbloom';
+
+    if (lowPowerBlocked) {
+      this._highlightDockCard('building', 'power', 'LOW POWER — Build Turbine Plant');
+      return;
+    }
+
+    const ownedTypes = new Set<string>();
+    for (const b of sim.buildings || []) {
+      if (b && !b.dead && b.hp > 0 && b.team === playerTeam) {
+        ownedTypes.add(b.type);
+      }
+    }
+    const isResDone = (id: string): boolean => {
+      if (typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
+      const r = team.research || team.upgrades || team.completedResearch;
+      if (!r) return false;
+      if (r instanceof Set) return r.has(id);
+      if (Array.isArray(r)) return r.includes(id);
+      return Boolean(r[id]);
+    };
+
+    const missingId = prereqs.find((p) => !ownedTypes.has(p) && !isResDone(p)) || null;
+    if (!missingId) {
+      if (targetKind === 'power') {
+        this.cb.onOpenTechTree?.(targetId);
+      }
+      return;
+    }
+
+    const bDef = (BUILDINGS as Record<string, HudEntityDef | undefined>)[missingId];
+    const rDef = (RESEARCH as Record<string, HudEntityDef | undefined>)[missingId];
+    const reqDef = bDef || rDef;
+    const reqKind: 'building' | 'research' | null = bDef ? 'building' : rDef ? 'research' : null;
+    const reqName = reqDef ? getDefName(reqDef, factionId) : missingId.toUpperCase();
+    const reqPrereqs: string[] = reqDef?.prereq || [];
+    const reqUnlocked = reqPrereqs.every((p) => ownedTypes.has(p) || isResDone(p));
+
+    if (reqKind && reqUnlocked && (reqKind === 'research' || reqDef?.buildable !== false)) {
+      this._highlightDockCard(reqKind, missingId, `Requires ${reqName}`);
+      return;
+    }
+
+    this.cb.onOpenTechTree?.(missingId);
+  }
+
+  private _highlightDockCard(kind: 'building' | 'research', id: string, toastMsg: string): void {
+    const targetTab = kind === 'research' ? 'research' : 'structures';
+    if (this.activeTab !== targetTab) {
+      this.setTab(targetTab);
+    }
+    const entry = this._cards.get(`${kind}:${id}`);
+    if (entry?.btn) {
+      const catKey = entry.btn.dataset.catKey;
+      if (catKey && this._collapsedCats.has(catKey)) {
+        this._collapsedCats.delete(catKey);
+        this._expandedLockedCats.add(catKey);
+        const hdr = this.productionGrid?.querySelector<HTMLElement>(`.prod-cat-header[data-cat-key="${catKey}"]`);
+        hdr?.classList.remove('is-collapsed');
+        hdr?.setAttribute('aria-expanded', 'true');
+        for (const card of this.productionGrid?.querySelectorAll<HTMLElement>('.prod-card') || []) {
+          if (card.dataset.catKey === catKey) card.classList.remove('is-cat-collapsed');
+        }
+      }
+      for (const c of this._cards.values()) {
+        c.btn.classList.remove('is-prereq-highlight');
+      }
+      entry.btn.classList.add('is-prereq-highlight');
+      entry.btn.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      entry.btn.focus?.({ preventScroll: true });
+      if (this._prereqHighlightTimer) clearTimeout(this._prereqHighlightTimer);
+      this._prereqHighlightTimer = setTimeout(() => {
+        entry.btn.classList.remove('is-prereq-highlight');
+        this._prereqHighlightTimer = null;
+      }, 2400);
+    }
+    this.showToast(toastMsg, 2400);
+  }
+
+  triggerInspectorAction(actionId: string): boolean {
+    if (!this._expActionsEl || this.readOnlyMode) return false;
+    const btn = this._expActionsEl.querySelector<HTMLButtonElement>(`button[data-action-id="${actionId}"]`);
+    if (!btn || btn.disabled || btn.hidden) return false;
+    btn.click();
+    return true;
+  }
+
   setFactionTheme(factionId: string): void {
     const resolved = factionId || 'ironbloom';
     this._activeFaction = resolved;
@@ -1924,12 +2114,21 @@ export class HUDController {
 
     const yardName = getDefName(BUILDINGS.yard, resolved) || 'Construction Yard';
     const harvName = getDefName(UNITS.harvester, resolved) || 'Harvester';
-    if (this.btnHome) this.btnHome.title = `Jump to ${yardName} (H)`;
-    if (this.btnHarv) this.btnHarv.title = `Cycle ${harvName}s (I)`;
+    const kb = this._keybinds || DEFAULT_KEYBINDS;
+    if (this.btnHome) {
+      this.btnHome.removeAttribute('title');
+      this.btnHome.setAttribute('aria-label', `Jump to ${yardName} (${formatKeyCodeLabel(kb.homeYard)})`);
+    }
+    if (this.btnHarv) {
+      this.btnHarv.removeAttribute('title');
+      this.btnHarv.setAttribute('aria-label', `Cycle ${harvName}s (${formatKeyCodeLabel(kb.harvester)})`);
+    }
     const mcvName = getDefName(UNITS.mcv, resolved) || 'MCV';
     const refineryName = getDefName(BUILDINGS.refinery, resolved) || 'Refinery';
-    if (this.cmdPackYard) this.cmdPackYard.title = `Pack ${yardName} into ${mcvName} (U)`;
-    if (this.cmdDeployMcv) this.cmdDeployMcv.title = `Deploy ${mcvName} into ${yardName} on clear 4×4 ground (U)`;
+    const packKey = formatKeyCodeLabel(kb.packDeploy);
+    if (this.cmdPackYard) this.cmdPackYard.title = `Pack ${yardName} into ${mcvName} (${packKey})`;
+    if (this.cmdDeployMcv)
+      this.cmdDeployMcv.title = `Deploy ${mcvName} into ${yardName} on clear 4×4 ground (${packKey})`;
     if (this.cmdReturn) this.cmdReturn.title = `Return cargo to ${refineryName}`;
 
     const syncPowerButtonMeta = (btn: HTMLButtonElement | null, powerId: string, hotkey: string): void => {
@@ -1938,11 +2137,12 @@ export class HUDController {
       if (!def) return;
       const nameEl = btn.querySelector<HTMLElement>('.power-name');
       if (nameEl) nameEl.textContent = getDefShort(def, resolved).toUpperCase();
-      btn.title = `${getDefName(def, resolved)} (${hotkey}) — ${getDefDesc(def, resolved)}`;
+      btn.removeAttribute('title');
+      btn.setAttribute('aria-label', `${getDefName(def, resolved)} (${hotkey}) — ${getDefDesc(def, resolved)}`);
     };
-    syncPowerButtonMeta(this.btnPowerEmp, 'emp_shockwave', 'X');
-    syncPowerButtonMeta(this.btnPowerRecon, 'recon_sweep', 'V');
-    syncPowerButtonMeta(this.btnPowerCatalyst, 'catalyst_strike', 'C');
+    syncPowerButtonMeta(this.btnPowerEmp, 'emp_shockwave', formatKeyCodeLabel(kb.powerEmp));
+    syncPowerButtonMeta(this.btnPowerRecon, 'recon_sweep', formatKeyCodeLabel(kb.powerRecon));
+    syncPowerButtonMeta(this.btnPowerCatalyst, 'catalyst_strike', formatKeyCodeLabel(kb.powerCatalyst));
 
     this._lastBuildInfoKey = '';
     this._builtTab = null;
@@ -2042,12 +2242,62 @@ export class HUDController {
       this._activeFaction ||
       'ironbloom';
 
-    for (const { cat, list } of sections) {
+    // Compact / available-first toggle toolbar (#177)
+    const toolbar = document.createElement('div');
+    toolbar.className = 'prod-grid-toolbar';
+    const compactBtn = document.createElement('button');
+    compactBtn.type = 'button';
+    compactBtn.className = this._compactLockedCats ? 'bt prod-compact-btn on' : 'bt prod-compact-btn';
+    compactBtn.setAttribute('aria-pressed', String(this._compactLockedCats));
+    compactBtn.textContent = this._compactLockedCats ? 'AVAILABLE FIRST: ON' : 'COMPACT LOCKED';
+    compactBtn.addEventListener('click', () => {
+      this._compactLockedCats = !this._compactLockedCats;
+      try {
+        if (typeof window !== 'undefined') {
+          window.localStorage?.setItem('postflesh_compact_locked_v1', this._compactLockedCats ? '1' : '0');
+        }
+      } catch {
+        // Ignore storage failures
+      }
+      this._expandedLockedCats.clear();
+      this._builtTab = null;
+      this._rebuildTabGrid(this.activeTab);
+      if (this._lastSim) {
+        const pTeam = this._lastSim.localTeam ?? this._lastSim.playerTeam ?? 0;
+        const tObj = this._lastSim.teams?.[pTeam] || {};
+        this._updateProductionCards(this._lastSim, tObj, {});
+      }
+      this.cb.onUiClick?.();
+    });
+    this._compactToggleBtn = compactBtn;
+    toolbar.appendChild(compactBtn);
+    this.productionGrid.appendChild(toolbar);
+
+    const simForLockCheck = this._lastSim;
+    const lockTeamIdx = simForLockCheck ? (simForLockCheck.localTeam ?? simForLockCheck.playerTeam ?? 0) : 0;
+    const isCatAllLocked = (list: Array<{ kind: 'building' | 'unit' | 'research'; def: HudEntityDef }>): boolean => {
+      if (!simForLockCheck) return false;
+      for (const { def } of list) {
+        const prereq = def.prereq || [];
+        if (prereq.length === 0 || simForLockCheck.hasPrereqs?.(lockTeamIdx, prereq)) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const orderedSections = this._compactLockedCats
+      ? [...sections].sort((a, b) => Number(isCatAllLocked(a.list)) - Number(isCatAllLocked(b.list)))
+      : sections;
+
+    for (const { cat, list } of orderedSections) {
       const catKey = `${tab}:${cat.id}`;
-      const isCollapsed = this._collapsedCats.has(catKey);
+      const allLocked = this._compactLockedCats && isCatAllLocked(list);
+      const isCollapsed = this._collapsedCats.has(catKey) || (allLocked && !this._expandedLockedCats.has(catKey));
       const hdr = document.createElement('button');
       hdr.type = 'button';
       hdr.className = isCollapsed ? 'prod-cat-header is-collapsed' : 'prod-cat-header';
+      if (allLocked) hdr.classList.add('is-all-locked');
       hdr.dataset.cat = cat.id;
       hdr.dataset.catKey = catKey;
       hdr.dataset.accent = cat.accent || 'cyan';
@@ -2064,10 +2314,16 @@ export class HUDController {
       countSpan.textContent = `${list.length}`;
       const badge = document.createElement('span');
       badge.className = 'prod-cat-badge';
-      badge.hidden = true;
+      badge.hidden = !allLocked;
+      if (allLocked) badge.textContent = 'LOCKED';
       hdr.append(chevSpan, titleSpan, badge, countSpan);
       hdr.addEventListener('click', () => {
-        const nextCollapsed = !this._collapsedCats.has(catKey);
+        const currentlyCollapsed = hdr.classList.contains('is-collapsed');
+        const nextCollapsed = !currentlyCollapsed;
+        if (hdr.classList.contains('is-all-locked') && this._compactLockedCats) {
+          if (nextCollapsed) this._expandedLockedCats.delete(catKey);
+          else this._expandedLockedCats.add(catKey);
+        }
         if (nextCollapsed) this._collapsedCats.add(catKey);
         else this._collapsedCats.delete(catKey);
         hdr.classList.toggle('is-collapsed', nextCollapsed);
@@ -2197,6 +2453,10 @@ export class HUDController {
         btn.append(thumb, nameEl, meta);
 
         btn.addEventListener('click', (e) => {
+          if (btn.classList.contains('lk') && this._lastSim) {
+            this._guideMissingPrerequisite(this._lastSim, kind, def.id, def.prereq || []);
+            return;
+          }
           this.cb.onProductionClick?.(kind, def.id, e);
         });
         btn.addEventListener('contextmenu', (e) => {
@@ -2348,13 +2608,14 @@ export class HUDController {
         const vehTab = getUiTabLabel('vehicles', factionId).toLowerCase();
         desc = `Selects all combat-capable ${droidsTab}, ${vehTab}, and air units under your command.`;
       }
-      const dockKey = `dock:${def.id}:${factionId}:${title}:${def.tierText || hotkey || ''}`;
+      const liveKey = this._getHotkeyForDefId(def.id) || hotkey;
+      const dockKey = `dock:${def.id}:${factionId}:${title}:${liveKey || def.tierText || ''}`;
       if (this._lastBuildInfoKey === dockKey) return;
       this._lastBuildInfoKey = dockKey;
       card.innerHTML = `
         <div class="info-card-head">
           <h3 class="info-card-title">${title}</h3>
-          <span class="info-card-tier">${def.tierText || (hotkey ? `KEY [${hotkey}]` : 'TACTICAL')}</span>
+          <span class="info-card-tier">${liveKey ? `HOTKEY [${liveKey}]` : def.tierText || 'TACTICAL'}</span>
         </div>
         <p class="info-card-desc">${desc}</p>
       `;
@@ -2601,7 +2862,8 @@ export class HUDController {
           : Number(def?.cooldown || 45);
       const { state, fillPct } = getPowerButtonState(unlocked, cd, fullCd, isActive);
 
-      btn.disabled = state === 'locked' || state === 'cooldown';
+      btn.disabled = state === 'cooldown';
+      btn.setAttribute('aria-disabled', String(state === 'locked' || state === 'cooldown'));
       btn.classList.toggle('locked', state === 'locked');
       btn.classList.toggle('lk', state === 'locked');
       btn.classList.toggle('cooldown', state === 'cooldown');
@@ -3248,6 +3510,22 @@ export class HUDController {
     const popUsedQueued = popUsage ? (popUsage.used || 0) + (popUsage.queued || 0) : 0;
     const popCap = popUsage ? (popUsage.cap ?? 120) : 120;
 
+    if (this._compactLockedCats && this.productionGrid) {
+      let lockSig = `${this.activeTab}:`;
+      for (const entry of this._cards.values()) {
+        const prereqsMet = (entry.def.prereq || []).every((p: string) => ownedTypes.has(p) || isResearchDone(p));
+        lockSig += prereqsMet ? '1' : '0';
+      }
+      if (this._lastCatLockSig && this._lastCatLockSig !== lockSig) {
+        this._lastCatLockSig = lockSig;
+        this._builtTab = null;
+        this._rebuildTabGrid(this.activeTab);
+        this._updateProductionCards(sim, team, uiState);
+        return;
+      }
+      this._lastCatLockSig = lockSig;
+    }
+
     for (const entry of this._cards.values()) {
       const {
         btn,
@@ -3337,7 +3615,8 @@ export class HUDController {
       alloyEl.textContent = alloyText;
 
       if (btn.dataset.cardState !== cardState) btn.dataset.cardState = cardState;
-      btn.disabled = isLockedCard || isDone || isPopCapped;
+      btn.disabled = isDone || isPopCapped;
+      btn.setAttribute('aria-disabled', String(isLockedCard || isDone || isPopCapped));
       btn.classList.toggle('locked', isLockedCard);
       btn.classList.toggle('lk', isLockedCard);
       btn.classList.toggle('is-pop-capped', prereqsMet && !isDone && isPopCapped);
@@ -3357,10 +3636,15 @@ export class HUDController {
           this._lastSim?.teams?.[this._lastSim?.localTeam ?? this._lastSim?.playerTeam ?? 0]?.faction ||
           this._activeFaction ||
           'ironbloom';
-        btn.title =
-          prereqsMet && !isDone && isPopCapped
-            ? `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, localFaction).toUpperCase()}`
-            : '';
+        btn.removeAttribute('title');
+        if (prereqsMet && !isDone && isPopCapped) {
+          btn.setAttribute(
+            'aria-label',
+            `${cardShort} — POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, localFaction).toUpperCase()}`
+          );
+        } else {
+          btn.removeAttribute('aria-label');
+        }
       }
 
       if (popBadge) {
@@ -3522,7 +3806,7 @@ export class HUDController {
     if (this.placementTagEl) {
       if (placing) {
         const isValid = Boolean(uiState.placement?.valid);
-        const tagText = isValid ? 'VALID GROUND' : blockedShortLabel || 'BLOCKED · INVALID';
+        const tagText = isValid ? '✓ VALID GROUND' : `✕ ${blockedShortLabel || 'BLOCKED · INVALID'}`;
         this.placementTagEl.hidden = false;
         this.placementTagEl.dataset.valid = String(isValid);
         this._setText('placeTagText', this.placementTagEl, tagText);
@@ -3991,13 +4275,14 @@ export class HUDController {
           if (!this._cmdPackKeySpan || !this._cmdPackTextNode) {
             this.cmdPackYard.replaceChildren();
             const k = document.createElement('span');
-            k.className = 'cmd-key';
-            k.textContent = 'U';
+            k.className = 'k cmd-key';
+            k.textContent = formatKeyCodeLabel(this._keybinds.packDeploy);
             const t = document.createTextNode(packText);
             this.cmdPackYard.append(k, t);
             this._cmdPackKeySpan = k;
             this._cmdPackTextNode = t;
           } else {
+            this._cmdPackKeySpan.textContent = formatKeyCodeLabel(this._keybinds.packDeploy);
             this._cmdPackTextNode.textContent = packText;
           }
         }
@@ -4010,8 +4295,8 @@ export class HUDController {
         if (this._cmdDeployText !== deployText) {
           this._cmdDeployText = deployText;
           const k = document.createElement('span');
-          k.className = 'cmd-key';
-          k.textContent = 'U';
+          k.className = 'k cmd-key';
+          k.textContent = formatKeyCodeLabel(this._keybinds.packDeploy);
           this.cmdDeployMcv.replaceChildren(k, document.createTextNode(deployText));
         }
       }
@@ -4240,7 +4525,17 @@ export class HUDController {
             const bt = document.createElement('button');
             bt.type = 'button';
             bt.className = a.className || 'comic-btn cmd-btn';
-            bt.textContent = a.label;
+            bt.dataset.actionId = a.id;
+            if (a.keyHint) {
+              const keySpan = document.createElement('span');
+              keySpan.className = 'k cmd-key';
+              keySpan.textContent = a.keyHint;
+              const lblSpan = document.createElement('span');
+              lblSpan.textContent = a.label;
+              bt.append(keySpan, lblSpan);
+            } else {
+              bt.textContent = a.label;
+            }
             bt.disabled = Boolean(a.disabled);
             if (a.title) bt.title = a.title;
             bt.addEventListener('click', () => a.onClick?.());
@@ -4449,7 +4744,8 @@ export class HUDController {
   }
 
   _renderMapObjectInspector(sim: HudSimLike, uiState: Record<string, any>): void {
-    const info = describeMapObject(sim as unknown as SimulationLike, uiState.selectedMapObject) as
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const info = describeMapObject(sim as unknown as SimulationLike, uiState.selectedMapObject, playerTeam) as
       | (ReturnType<typeof describeMapObject> & Record<string, any>)
       | null;
     if (!info) {
@@ -4612,7 +4908,7 @@ export class HUDController {
     const isTwoPlayerDistinct =
       teams.length <= 2 &&
       (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
-    if (isTwoPlayerDistinct && teamId <= 1) {
+    if (getActiveColorblindMode() === 'normal' && isTwoPlayerDistinct && teamId <= 1) {
       return PALETTE.factions[faction]?.primaryHex || (teamId === 0 ? '#e25236' : '#2b9bf0');
     }
     return getTeamColor(teamObj?.colorIndex ?? teamId).primaryHex;
@@ -4705,11 +5001,14 @@ export class HUDController {
     const viewProj = camera.viewProj;
     if (viewProj && sim) {
       this._drawMapObjectOverlay(ctx, sim, uiState, viewProj, w, h, timeSec);
+      this._drawHarvesterTethers(ctx, sim, uiState, viewProj, w, h);
       this._drawWaypointAndPatrolPaths(ctx, sim, uiState, viewProj, w, h);
       this._drawEntityOverlays(ctx, sim, uiState, viewProj, w, h);
       this._drawOrderMarkers(ctx, uiState, viewProj, w, h, timeSec);
       this._drawFloatingPopups(ctx, sim, viewProj, w, h);
     }
+
+    const sem = getSemanticPalette();
 
     // Marquee selection box
     const box = uiState.marquee;
@@ -4726,7 +5025,7 @@ export class HUDController {
       ctx.lineWidth = 4;
       ctx.strokeRect(x, y, bw, bh);
 
-      ctx.strokeStyle = '#a8ff4a';
+      ctx.strokeStyle = sem.friendlyHex;
       ctx.lineWidth = 2;
       ctx.strokeRect(x, y, bw, bh);
     }
@@ -4736,7 +5035,8 @@ export class HUDController {
     if (pl?.active && Array.isArray(pl.lineTiles) && pl.lineTiles.length >= 1) {
       const segs = pl.lineCount || 0;
       const costText = pl.lineAlloy > 0 ? `$${pl.lineCost || 0} + ${pl.lineAlloy} ALLOY` : `$${pl.lineCost || 0}`;
-      const label = `WALL LINE: ${segs} SEGMENT${segs === 1 ? '' : 'S'} · ${costText}`;
+      const prefix = segs > 0 ? '✓' : '✕';
+      const label = `${prefix} WALL LINE: ${segs} SEGMENT${segs === 1 ? '' : 'S'} · ${costText}`;
       ctx.font = '700 12px "Chakra Petch", "JetBrains Mono", monospace';
       const tw = ctx.measureText(label).width;
       const pw = tw + 24;
@@ -4744,15 +5044,111 @@ export class HUDController {
       const py = Math.max(54, h - 94);
       ctx.fillStyle = 'rgba(10, 15, 24, 0.88)';
       ctx.fillRect(px, py, pw, 28);
-      ctx.strokeStyle = segs > 0 ? '#3df2b8' : '#ff5a52';
+      ctx.strokeStyle = segs > 0 ? sem.validHex : sem.invalidHex;
       ctx.lineWidth = 1.5;
       ctx.strokeRect(px, py, pw, 28);
-      ctx.fillStyle = segs > 0 ? '#b8fff0' : '#ffb8b2';
+      ctx.fillStyle = segs > 0 ? sem.validHex : sem.invalidHex;
       ctx.textBaseline = 'middle';
       ctx.fillText(label, px + 12, py + 14);
     }
 
     ctx.restore();
+  }
+
+  _drawHarvesterTethers(
+    ctx: CanvasRenderingContext2D,
+    sim: HudSimLike,
+    uiState: Record<string, any>,
+    viewProj: Float32Array | number[],
+    w: number,
+    h: number
+  ): void {
+    const selIds: number[] = uiState.selectedIds || [];
+    if (selIds.length === 0) return;
+    const selectedSet = this._overlaySelectedSet;
+    selectedSet.clear();
+    for (let i = 0; i < selIds.length; i++) selectedSet.add(selIds[i]);
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const buildings = sim.buildings || [];
+    const sem = getSemanticPalette();
+
+    for (const u of sim.units || []) {
+      if (!u || u.dead || u.hp <= 0 || u.type !== 'harvester' || u.team !== playerTeam || !selectedSet.has(u.id)) {
+        continue;
+      }
+      const ux = u.wx ?? u.x ?? 0;
+      const uz = u.wz ?? u.z ?? 0;
+      const uy = (u.wy ?? u.y ?? 0) + 0.65;
+
+      let ref: Record<string, any> | null = null;
+      if (u.targetRefineryId != null) {
+        for (const b of buildings) {
+          if (b && !b.dead && b.hp > 0 && b.type === 'refinery' && b.id === u.targetRefineryId) {
+            ref = b;
+            break;
+          }
+        }
+      }
+      if (!ref) {
+        let bestDist = Infinity;
+        for (const b of buildings) {
+          if (!b || b.dead || b.hp <= 0 || b.team !== u.team || b.type !== 'refinery') continue;
+          if (b.buildProgress !== undefined && b.buildProgress < 1.0) continue;
+          const bx = b.wx ?? b.x ?? 0;
+          const bz = b.wz ?? b.z ?? 0;
+          const d = Math.hypot(bx - ux, bz - uz);
+          if (d < bestDist) {
+            bestDist = d;
+            ref = b;
+          }
+        }
+      }
+      if (!ref) continue;
+
+      const rx = ref.wx ?? ref.x ?? 0;
+      const rz = ref.wz ?? ref.z ?? 0;
+      const ry = (ref.wy ?? ref.y ?? 0) + 0.9;
+      const uScr = projectToScreen(ux, uy, uz, viewProj, w, h, this._projScratch);
+      const rScr = projectToScreen(rx, ry, rz, viewProj, w, h, this._projScratch2);
+      if (!uScr || !rScr) continue;
+      if (!uScr.visible && !rScr.visible) continue;
+
+      const returning = u.state === 'RETURN_REFINERY' || u.state === 'UNLOADING';
+      const lineColor = returning ? sem.neutralHex : sem.allyHex;
+
+      ctx.save();
+      ctx.globalAlpha = 0.68;
+      ctx.setLineDash([4, 6]);
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(7, 11, 17, 0.72)';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(uScr.x, uScr.y);
+      ctx.lineTo(rScr.x, rScr.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = lineColor;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Small diamond anchor at assigned Refinery
+      if (rScr.visible) {
+        const d = 4.5;
+        ctx.fillStyle = lineColor;
+        ctx.strokeStyle = '#111318';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(rScr.x, rScr.y - d);
+        ctx.lineTo(rScr.x + d, rScr.y);
+        ctx.lineTo(rScr.x, rScr.y + d);
+        ctx.lineTo(rScr.x - d, rScr.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   _drawWaypointAndPatrolPaths(
@@ -4898,6 +5294,7 @@ export class HUDController {
       }
 
       if (isSelected || damaged || hasRad || showDroneBar) {
+        const sem = getSemanticPalette();
         const bw = u.type === 'harvester' || u.type === 'siege' || isSwarmer ? 36 : 26;
         const bx = Math.round(scr.x - bw / 2);
         const by = Math.round(scr.y - 12);
@@ -4905,13 +5302,40 @@ export class HUDController {
         ctx.fillStyle = '#111318';
         ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
         if (u.team === playerTeam) {
-          ctx.fillStyle = ratio > 0.55 ? '#8bff54' : ratio > 0.25 ? '#f5c438' : '#ff463d';
+          ctx.fillStyle = ratio > 0.55 ? sem.hpHighHex : ratio > 0.25 ? sem.hpMidHex : sem.hpLowHex;
         } else if (!isEnemy) {
-          ctx.fillStyle = '#3ef7ff';
+          ctx.fillStyle = sem.allyHex;
         } else {
-          ctx.fillStyle = (sim.teams?.length || 2) > 2 ? this._getTeamColorHex(sim, u.team) : '#e25236';
+          ctx.fillStyle =
+            (sim.teams?.length || 2) > 2 || getActiveColorblindMode() !== 'normal'
+              ? this._getTeamColorHex(sim, u.team)
+              : sem.enemyHex;
         }
-        ctx.fillRect(bx, by, Math.round(bw * ratio), 4);
+        const fillW = Math.round(bw * ratio);
+        ctx.fillRect(bx, by, fillW, 4);
+
+        // Shape/pattern fallbacks so red/green is never the sole carrier
+        if (ratio <= 0.25 && fillW > 2) {
+          ctx.fillStyle = 'rgba(17, 19, 24, 0.55)';
+          for (let sx = bx + 2; sx < bx + fillW; sx += 5) {
+            ctx.fillRect(sx, by, 2, 4);
+          }
+        }
+        if (isEnemy) {
+          ctx.fillStyle = sem.enemyHex;
+          ctx.strokeStyle = '#111318';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(bx - 4, by + 2);
+          ctx.lineTo(bx - 1, by - 1);
+          ctx.lineTo(bx - 1, by + 5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (u.team !== playerTeam) {
+          ctx.fillStyle = sem.allyHex;
+          ctx.fillRect(bx - 4, by + 1, 3, 2);
+        }
 
         if (showDroneBar && swMax > 0) {
           const dRatio = clamp(swRes / swMax, 0, 1);
@@ -5054,17 +5478,39 @@ export class HUDController {
           ctx.fillText(label, scr.x, by - 3);
           ctx.restore();
         } else {
+          const sem = getSemanticPalette();
           const ratio = clamp(b.hp / maxHp, 0, 1);
           ctx.fillStyle = '#111318';
           ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
           if (b.team === playerTeam) {
-            ctx.fillStyle = ratio > 0.55 ? '#8bff54' : ratio > 0.25 ? '#f5c438' : '#ff463d';
+            ctx.fillStyle = ratio > 0.55 ? sem.hpHighHex : ratio > 0.25 ? sem.hpMidHex : sem.hpLowHex;
           } else if (!isEnemy) {
-            ctx.fillStyle = '#3ef7ff';
+            ctx.fillStyle = sem.allyHex;
           } else {
-            ctx.fillStyle = (sim.teams?.length || 2) > 2 ? this._getTeamColorHex(sim, b.team) : '#e25236';
+            ctx.fillStyle =
+              (sim.teams?.length || 2) > 2 || getActiveColorblindMode() !== 'normal'
+                ? this._getTeamColorHex(sim, b.team)
+                : sem.enemyHex;
           }
-          ctx.fillRect(bx, by, Math.round(bw * ratio), 5);
+          const fillW = Math.round(bw * ratio);
+          ctx.fillRect(bx, by, fillW, 5);
+          if (ratio <= 0.25 && fillW > 3) {
+            ctx.fillStyle = 'rgba(17, 19, 24, 0.55)';
+            for (let sx = bx + 2; sx < bx + fillW; sx += 6) {
+              ctx.fillRect(sx, by, 2, 5);
+            }
+          }
+          if (isEnemy) {
+            ctx.strokeStyle = '#111318';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(bx - 5, by + 2.5);
+            ctx.lineTo(bx - 1, by - 0.5);
+            ctx.lineTo(bx - 1, by + 5.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
 
           if (showHiveDrones && hiveMax > 0) {
             const dRatio = clamp(hiveRes / hiveMax, 0, 1);
@@ -5131,6 +5577,7 @@ export class HUDController {
     }
 
     // Floating HP bars above damaged destroyable Repair Depot Drones
+    const semDr = getSemanticPalette();
     const repDrones = sim.repairDrones || [];
     for (let i = 0; i < repDrones.length; i++) {
       const dr = repDrones[i];
@@ -5144,7 +5591,7 @@ export class HUDController {
       const ratio = clamp(dr.hp / Math.max(1, dr.maxHp || 65), 0, 1);
       ctx.fillStyle = '#111318';
       ctx.fillRect(bx - 1, by - 1, bw + 2, 4);
-      ctx.fillStyle = dr.team === playerTeam ? '#8bff54' : '#e25236';
+      ctx.fillStyle = dr.team === playerTeam ? semDr.hpHighHex : semDr.enemyHex;
       ctx.fillRect(bx, by, Math.round(bw * ratio), 2);
     }
   }
@@ -5158,6 +5605,7 @@ export class HUDController {
     timeSec: number
   ): void {
     const markers = uiState.orderMarkers || [];
+    const sem = getSemanticPalette();
     for (let i = markers.length - 1; i >= 0; i--) {
       const m = markers[i];
       const age = timeSec - m.bornAt;
@@ -5169,14 +5617,15 @@ export class HUDController {
       const scr = projectToScreen(m.wx, m.wy ?? 0.2, m.wz, viewProj, w, h, this._projScratch);
       if (!scr || !scr.visible) continue;
 
-      const color =
-        m.kind === 'attack' || m.kind === 'catalyst'
-          ? '#ff463d'
-          : m.kind === 'harvest' || m.kind === 'patrol' || m.kind === 'recon'
-            ? '#2cf6ff'
-            : m.kind === 'rally'
-              ? '#f5c438'
-              : '#8bff54';
+      const isAttack = m.kind === 'attack' || m.kind === 'catalyst';
+      const isScan = m.kind === 'harvest' || m.kind === 'patrol' || m.kind === 'recon';
+      const color = isAttack
+        ? sem.enemyHex
+        : isScan
+          ? sem.allyHex
+          : m.kind === 'rally'
+            ? sem.neutralHex
+            : sem.friendlyHex;
       const r = 8 + t * 20;
 
       ctx.save();
@@ -5184,7 +5633,15 @@ export class HUDController {
       ctx.strokeStyle = '#111318';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(scr.x, scr.y, r, 0, Math.PI * 2);
+      if (isAttack) {
+        ctx.moveTo(scr.x, scr.y - r);
+        ctx.lineTo(scr.x + r, scr.y);
+        ctx.lineTo(scr.x, scr.y + r);
+        ctx.lineTo(scr.x - r, scr.y);
+        ctx.closePath();
+      } else {
+        ctx.arc(scr.x, scr.y, r, 0, Math.PI * 2);
+      }
       ctx.stroke();
 
       ctx.strokeStyle = color;
@@ -5193,7 +5650,7 @@ export class HUDController {
 
       // Comic directional chevrons on attack/move
       for (let k = 0; k < 4; k++) {
-        const ang = (k * Math.PI) / 2 + (m.kind === 'attack' ? Math.PI / 4 : 0);
+        const ang = (k * Math.PI) / 2 + (isAttack ? Math.PI / 4 : 0);
         const ix = scr.x + Math.cos(ang) * (r + 3);
         const iy = scr.y + Math.sin(ang) * (r + 3);
         const ox = scr.x + Math.cos(ang) * (r + 9);
@@ -5250,6 +5707,66 @@ export class HUDController {
     ctx.restore();
   }
 
+  _findCoverFieldForMapObject(
+    sim: HudSimLike,
+    ref: { kind: string; id: number | string } | null | undefined,
+    info: { x: number; z: number }
+  ): { id: string; x: number; z: number; radius: number; damageMult: number } | null {
+    if (!ref || sim.mutators?.sceneRules === false) return null;
+    const coverFields = Array.isArray(sim.map?.coverFields) ? sim.map.coverFields : [];
+    if (coverFields.length === 0) return null;
+    if (ref.kind === 'cover_field') {
+      return coverFields.find((cf) => cf && (cf.id === ref.id || String(cf.id) === String(ref.id))) || null;
+    }
+    if (ref.kind === 'vignette') {
+      return (
+        coverFields.find(
+          (cf) =>
+            cf &&
+            ((cf.siteId != null && String(cf.siteId) === String(ref.id)) ||
+              Math.hypot(cf.x - info.x, cf.z - info.z) <= (cf.radius || 6.5))
+        ) || null
+      );
+    }
+    return null;
+  }
+
+  _drawCoverFieldPerimeter(
+    ctx: CanvasRenderingContext2D,
+    sim: HudSimLike,
+    cf: { x: number; z: number; radius: number; damageMult: number },
+    viewProj: Float32Array | number[],
+    w: number,
+    h: number,
+    selected: boolean
+  ): void {
+    const rad = cf.radius || 6.5;
+    const steps = 24;
+    const pts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < steps; i++) {
+      const ang = (i / steps) * Math.PI * 2;
+      const wx = cf.x + Math.cos(ang) * rad;
+      const wz = cf.z + Math.sin(ang) * rad;
+      const wy = (sim.map?.getHeightAtWorld?.(wx, wz) ?? 0) + 0.25;
+      const scr = projectToScreen(wx, wy, wz, viewProj, w, h);
+      if (scr && scr.visible) pts.push({ x: scr.x, y: scr.y });
+    }
+    if (pts.length < 3) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    if (!selected) ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = 'rgba(7, 11, 17, 0.78)';
+    ctx.lineWidth = selected ? 4.2 : 3.2;
+    ctx.stroke();
+    ctx.strokeStyle = '#3ef7ff';
+    ctx.lineWidth = selected ? 2.1 : 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   _drawMapObjectOverlay(
     ctx: CanvasRenderingContext2D,
     sim: HudSimLike,
@@ -5266,6 +5783,10 @@ export class HUDController {
     if (sel) {
       const info = describeMapObject(sim as unknown as SimulationLike, sel, playerTeam);
       if (info) {
+        const cf = this._findCoverFieldForMapObject(sim, sel, info);
+        if (cf) {
+          this._drawCoverFieldPerimeter(ctx, sim, cf, viewProj, w, h, true);
+        }
         const scr = projectToScreen(info.x, info.y + 0.6, info.z, viewProj, w, h, this._projScratch);
         if (scr && scr.visible) {
           const r = 24 + Math.sin(timeSec * 5) * 2.5;
@@ -5286,6 +5807,23 @@ export class HUDController {
             ctx.lineTo(scr.x + ox + sx * b, scr.y + oy);
             ctx.stroke();
           }
+          if (cf) {
+            const drPct = Math.round((1 - (cf.damageMult ?? 0.78)) * 100);
+            const tag = `INFANTRY COVER · -${drPct}% DMG`;
+            ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
+            const tw = ctx.measureText(tag).width;
+            const bw = tw + 14;
+            const bx = clamp(Math.round(scr.x - bw * 0.5), 8, w - bw - 8);
+            const by = clamp(Math.round(scr.y - r - 24), 48, h - 40);
+            ctx.fillStyle = 'rgba(8, 13, 21, 0.92)';
+            ctx.fillRect(bx, by, bw, 18);
+            ctx.strokeStyle = '#3ef7ff';
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(bx, by, bw, 18);
+            ctx.fillStyle = '#3ef7ff';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(tag, bx + 7, by + 9);
+          }
           ctx.restore();
         }
       }
@@ -5294,9 +5832,16 @@ export class HUDController {
     if (hov && (!sel || hov.kind !== sel.kind || hov.id !== sel.id)) {
       const info = describeMapObject(sim as unknown as SimulationLike, hov, playerTeam);
       if (info) {
+        const cf = this._findCoverFieldForMapObject(sim, hov, info);
+        if (cf) {
+          this._drawCoverFieldPerimeter(ctx, sim, cf, viewProj, w, h, false);
+        }
         const scr = projectToScreen(info.x, info.y + 1.8, info.z, viewProj, w, h, this._projScratch);
         if (scr && scr.visible) {
-          const label = info.title;
+          const drPct = cf ? Math.round((1 - (cf.damageMult ?? 0.78)) * 100) : 0;
+          const label = cf
+            ? `${info.title} · INFANTRY -${drPct}% DMG (${Math.round((cf.radius || 6.5) * 10) / 10}u)`
+            : info.title;
           ctx.save();
           ctx.font = '700 10.5px "JetBrains Mono", ui-monospace, monospace';
           const tw = ctx.measureText(label).width;

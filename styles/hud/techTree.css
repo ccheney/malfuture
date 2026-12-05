@@ -599,3 +599,9 @@
     transition: none !important;
   }
 }
+
+:root[data-reduced-motion='true'] .tech-edge,
+:root[data-reduced-motion='true'] .tech-port,
+:root[data-reduced-motion='true'] .tech-graph-node {
+  transition: none !important;
+}

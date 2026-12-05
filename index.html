@@ -389,6 +389,7 @@
         <span class="perf-pill-dot" aria-hidden="true"></span>
         <span class="perf-pill-label">AUTO-TUNE · L1</span>
       </button>
+      <button type="button" id="btn-comms-log" class="ch holo-comms-chip-btn" hidden aria-pressed="false" aria-label="Toggle comms caption history">COMMS</button>
     </div>
 
     <!-- Top-Center Mode, Pause, Low-Power & Under-Attack Stack (#136) -->
@@ -565,14 +566,14 @@
             <button type="button" class="bt nm lk hudv2-squad-tab is-empty" data-group="5" aria-label="Control Group 5" aria-keyshortcuts="5"><span class="k hudv2-squad-key">5</span><span class="hudv2-squad-count">0</span></button>
           </div>
           <div id="quick-select-bar" class="quick-select-bar" role="group" aria-label="Quick Selection">
-            <button type="button" id="btn-home" class="bt dock-btn" title="Jump to Construction Yard (H)">HQ<span class="k">H</span></button>
-            <button type="button" id="btn-harv" class="bt dock-btn" title="Cycle &amp; Jump to Harvester (I)"><span>HARV</span><span id="harv-count" class="nm dock-count">1</span><span class="k">I</span></button>
-            <button type="button" id="btn-army" class="bt dock-btn" title="Select All Combat Units (F2)"><span>ARMY</span><span id="army-count" class="nm dock-count">0</span><span class="k">F2</span></button>
+            <button type="button" id="btn-home" class="bt dock-btn" aria-label="Jump to Construction Yard">HQ<span class="k">H</span></button>
+            <button type="button" id="btn-harv" class="bt dock-btn" aria-label="Cycle and Jump to Harvester"><span>HARV</span><span id="harv-count" class="nm dock-count">1</span><span class="k">I</span></button>
+            <button type="button" id="btn-army" class="bt dock-btn" aria-label="Select All Combat Units"><span>ARMY</span><span id="army-count" class="nm dock-count">0</span><span class="k">F2</span></button>
           </div>
         </div>
 
         <div id="powers-bar" class="powers-bar" role="region" aria-label="Commander Powers">
-          <button type="button" id="btn-power-emp" class="bt lk power-btn locked" title="EMP Shockwave (X) — Requires Aegis EMP Pylon; vaporizes micro-drones &amp; stuns machines">
+          <button type="button" id="btn-power-emp" class="bt lk power-btn locked" aria-label="EMP Shockwave — Requires Aegis EMP Pylon">
             <i class="power-cd-fill" aria-hidden="true"></i>
             <span class="k power-key">X</span>
             <span class="power-meta">
@@ -580,7 +581,7 @@
               <span id="power-emp-status" class="nm power-status">LOCKED · PYLON REQ</span>
             </span>
           </button>
-          <button type="button" id="btn-power-recon" class="bt lk power-btn locked" title="Orbital Sat-Scan (V) — Requires Orbital Sat-Link Uplink">
+          <button type="button" id="btn-power-recon" class="bt lk power-btn locked" aria-label="Orbital Sat-Scan — Requires Orbital Sat-Link Uplink">
             <i class="power-cd-fill" aria-hidden="true"></i>
             <span class="k power-key">V</span>
             <span class="power-meta">
@@ -588,7 +589,7 @@
               <span id="power-recon-status" class="nm power-status">LOCKED · SAT-LINK REQ</span>
             </span>
           </button>
-          <button type="button" id="btn-power-catalyst" class="bt lk power-btn locked" title="Catalyst Strike (C) — Requires Catalyst Cannon">
+          <button type="button" id="btn-power-catalyst" class="bt lk power-btn locked" aria-label="Catalyst Strike — Requires Catalyst Cannon">
             <i class="power-cd-fill" aria-hidden="true"></i>
             <span class="k power-key">C</span>
             <span class="power-meta">
@@ -1248,9 +1249,40 @@
               <label for="set-local-ai" class="rl switch-label">ON-DEVICE AI BANTER &amp; DEBRIEF</label>
               <input type="checkbox" switch id="set-local-ai" class="pf-switch" checked>
             </div>
-            <div class="row setting-switch-row setting-row-last">
+            <div class="row setting-switch-row">
               <button type="button" id="btn-download-local-ai" class="bt strip-btn">DOWNLOAD ON-DEVICE AI</button>
               <span id="local-ai-status" class="nm setting-val setting-warn-note">CHECKING…</span>
+            </div>
+
+            <div class="sh sh-gap"><span class="nm sh-num">05</span>ACCESSIBILITY</div>
+            <div class="row setting-switch-row">
+              <label for="set-colorblind-mode" class="rl switch-label">COLOR PALETTE</label>
+              <select id="set-colorblind-mode" class="lobby-select setting-select">
+                <option value="normal" selected>Standard</option>
+                <option value="deuteranopia">Deuteranopia</option>
+                <option value="protanopia">Protanopia</option>
+                <option value="tritanopia">Tritanopia</option>
+                <option value="high_contrast">High Contrast</option>
+              </select>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-captions" class="rl switch-label">SUBTITLES &amp; COMMS LOG</label>
+              <input type="checkbox" switch id="set-captions" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-reduced-motion" class="rl switch-label">REDUCED MOTION</label>
+              <select id="set-reduced-motion" class="lobby-select setting-select">
+                <option value="auto" selected>System Auto</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+            <div class="setting-row setting-row-last">
+              <label for="set-hud-scale" class="setting-label">
+                <span class="rl">HUD SCALE</span>
+                <output id="val-hud-scale" for="set-hud-scale" class="nm setting-val">100%</output>
+              </label>
+              <input type="range" id="set-hud-scale" class="rg pf-slider" min="90" max="115" step="5" value="100">
             </div>
           </section>
 
@@ -1305,6 +1337,15 @@
               <label for="set-weather" class="rl switch-label">DYNAMIC WEATHER</label>
               <input type="checkbox" switch id="set-weather" class="pf-switch" checked>
             </div>
+          </section>
+
+          <section id="settings-keybinds-section" class="settings-keybinds-section" aria-label="Key Remapping">
+            <div class="settings-keybinds-head">
+              <div class="sh"><span class="nm sh-num">06</span>KEYBINDINGS</div>
+              <span id="settings-keybind-status" class="nm setting-val">CLICK A KEY TO REBIND</span>
+              <button type="button" id="btn-reset-keybinds" class="bt strip-btn">RESET KEYS</button>
+            </div>
+            <div id="settings-keybinds-list" class="settings-keybinds-grid"></div>
           </section>
         </div>
 
