@@ -1,7 +1,7 @@
 {
-  "name": "MALFUTURE — Cyberpunk WebGL2 RTS",
+  "name": "MALFUTURE — Cyberpunk RTS",
   "short_name": "MALFUTURE",
-  "description": "Command Ironbloom, Glassbone, or the Chitin Covenant in a browser-based WebGL2 cyberpunk real-time strategy game with destructible megacities and 2-6 player P2P multiplayer.",
+  "description": "Command Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn in a browser-based cyberpunk real-time strategy game with destructible megacities and 2-6 player online multiplayer.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
