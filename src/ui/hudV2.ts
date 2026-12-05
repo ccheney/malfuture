@@ -295,11 +295,13 @@ export function renderMinimapLensOverlay(
   lens: string,
   W: number,
   H: number,
-  timeSec = 0
+  timeSec = 0,
+  ignoreFog = false
 ): void {
   if (!ctx || !sim || !lens || lens === 'standard') return;
   const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
-  const fog = _getFogArray(sim, playerTeam);
+  const effectiveIgnore = ignoreFog || playerTeam < 0;
+  const fog = effectiveIgnore ? null : _getFogArray(sim, playerTeam);
   const scaleX = W / WORLD_SIZE;
   const scaleY = H / WORLD_SIZE;
 
@@ -2133,7 +2135,7 @@ export class HudV2 {
           <div class="hudv2-diplo-row-top">
             <span class="hudv2-diplo-cmdr">
               <span class="hudv2-diplo-swatch" style="background:${swatchHex};"></span>
-              <span class="hudv2-diplo-name">P${targetId + 1} ${factionLabel} · ${roleLabel}</span>
+              <span class="hudv2-diplo-name"></span>
             </span>
             <span class="hudv2-diplo-bounty-badge" hidden>$0</span>
           </div>
@@ -2146,6 +2148,9 @@ export class HudV2 {
             <button type="button" class="bt hudv2-bounty-btn">+BOUNTY $300</button>
           </div>
         `;
+        // Team faction strings can arrive from the network or a replay file: set them as text.
+        const nameEl = row.querySelector<HTMLElement>('.hudv2-diplo-name');
+        if (nameEl) nameEl.textContent = `P${Number(targetId) + 1} ${factionLabel} · ${roleLabel}`;
 
         const stanceBtns = Array.from(row.querySelectorAll<HTMLButtonElement>('.hudv2-stance-btn'));
         for (const sb of stanceBtns) {

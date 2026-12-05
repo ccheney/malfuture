@@ -2672,3 +2672,306 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
 
   ai.destroy();
 });
+
+test('Observer gate: replay viewers and spectating hosts cannot surrender (#123)', async () => {
+  const { ObserverGate } = await import('../src/game/observerGate.js');
+  const state = { playbackActive: false, spectatorHost: false, localTeam: 0 };
+  const gate = new ObserverGate(() => state);
+  assert.equal(gate.canSurrender(false), true, 'a player with a team can surrender a running match');
+  assert.equal(gate.canSurrender(true), false, 'nothing to surrender once the match is over');
+  state.playbackActive = true;
+  assert.equal(gate.canSurrender(false), false, 'a replay viewer cannot surrender');
+  state.playbackActive = false;
+  state.spectatorHost = true;
+  assert.equal(gate.canSurrender(false), false, 'a spectating host cannot surrender');
+  state.spectatorHost = false;
+  state.localTeam = -1;
+  assert.equal(gate.canSurrender(false), false, 'a client with no team cannot surrender');
+
+  // The surrender handler asks the gate before it surrenders, toasts or sends the chat line.
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const body = mainSrc.slice(mainSrc.indexOf('const handleSurrender = () => {'));
+  const guard = body.indexOf('observerGate.canSurrender(');
+  assert.ok(guard > 0 && guard < body.indexOf('surrenderTeam'), 'the gate is asked first');
+  // The command menu's two-step surrender is offered only when the gate allows it.
+  assert.match(
+    mainSrc,
+    /canSurrender: !replayManager\.playback && observerGate\.canSurrender\(Boolean\(sim\?\.gameOver\)\)/
+  );
+});
+
+test('Observer gate: replay playback and spectator hosts refuse every local command path, with or without a fog POV (#123)', async () => {
+  const { ObserverGate, createPovSimView, PovViewCache, isVoiceActionAllowedWhileObserving } =
+    await import('../src/game/observerGate.js');
+  const { computeSimCheckpointHash } = await import('../src/game/replayManager.js');
+
+  // 1. One flag: playback (playing, paused, seeking or ended), spectator host, or no local team.
+  const state = { playbackActive: false, spectatorHost: false, localTeam: 0 };
+  const gate = new ObserverGate(() => state);
+  assert.equal(gate.isObserving(), false, 'a player with a team commands normally');
+  state.playbackActive = true;
+  assert.equal(gate.isObserving(), true, 'replay playback observes whether it is playing or paused');
+  state.playbackActive = false;
+  state.spectatorHost = true;
+  assert.equal(gate.isObserving(), true, 'a spectator host observes');
+  state.spectatorHost = false;
+  state.localTeam = -1;
+  assert.equal(gate.isObserving(), true, 'no local team observes');
+
+  // 2. The POV is a render view: the sim's localTeam, playerTeam and fog never change.
+  const sim = new Simulation({
+    mapId: 'rustbasin',
+    enableAI: false,
+    seed: 505,
+    localTeam: -1,
+    slots: [
+      { faction: 'ironbloom', isHuman: true },
+      { faction: 'glassbone', isHuman: true },
+    ],
+  });
+  const simFog = sim.fog;
+  const pov = createPovSimView(sim, 1);
+  assert.equal(pov.view.localTeam, 1);
+  assert.equal(pov.view.playerTeam, 1);
+  assert.notEqual(pov.view.fog, simFog);
+  assert.deepEqual(Array.from(pov.view.fog.grid), Array.from(sim.teamFogs[1].grid));
+  pov.view.localTeam = 0;
+  pov.view.propsDirty = true;
+  assert.equal(sim.localTeam, -1, 'POV never writes sim.localTeam');
+  assert.equal(sim.playerTeam ?? -1, -1);
+  assert.equal(sim.fog, simFog, 'POV never swaps sim.fog');
+  assert.equal(sim.propsDirty, true, 'render-side dirty flags still reach the sim');
+  const cache = new PovViewCache();
+  assert.equal(cache.get(sim, 1), cache.get(sim, 1), 'one view per sim and team');
+
+  // 3. Every input path is refused while read-only, with units of a POV team selected.
+  const calls = [];
+  for (const key of Object.getOwnPropertyNames(Object.getPrototypeOf(sim))) {
+    if (!/^(issue|queue|place|sell|repair|toggle|execute|cancel|upgrade|setRally|launch|deploy|pack)/.test(key))
+      continue;
+    if (typeof sim[key] !== 'function') continue;
+    const orig = sim[key].bind(sim);
+    sim[key] = (...args) => {
+      calls.push(key);
+      return orig(...args);
+    };
+  }
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const mockWindow = createEventTargetMock();
+  globalThis.window = mockWindow;
+  globalThis.document = createEventTargetMock({ documentElement: createEventTargetMock() });
+  const canvas = createEventTargetMock({
+    clientWidth: 1280,
+    clientHeight: 720,
+    style: { cursor: '' },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+  });
+  const yard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  const tank = sim.spawnUnit(1, 'tank', yard.x + 6, yard.z);
+  const enemy = sim.spawnUnit(0, 'tank', yard.x + 12, yard.z);
+  const uiState = {
+    selectedIds: [tank.id, yard.id],
+    selectedMapObject: null,
+    mode: 'normal',
+    placement: { active: true, type: 'power', tx: yard.tx + 8, tz: yard.tz, valid: true },
+    marquee: { active: false, x0: 0, y0: 0, x1: 0, y1: 0 },
+    orderMarkers: [],
+  };
+  const dispatched = [];
+  const controller = new InputController(canvas, {
+    camera: { targetX: 50, targetZ: 50, goalTargetX: 50, goalTargetZ: 50, yaw: 0.78, height: 32, jumpTo() {} },
+    getSim: () => pov.view,
+    uiState,
+    dispatchCommand: (cmd, payload) => {
+      dispatched.push({ cmd, payload });
+      return false;
+    },
+  });
+  try {
+    controller.setReadOnly(true);
+    const hashBefore = computeSimCheckpointHash(sim);
+    controller.screenToWorld = () => ({ wx: enemy.x, wz: enemy.z });
+    for (const code of ['KeyZ', 'KeyS', 'KeyA', 'KeyP', 'KeyX', 'KeyH', 'Delete']) {
+      mockWindow.dispatchEvent({ type: 'keydown', code, preventDefault() {} });
+      mockWindow.dispatchEvent({ type: 'keyup', code, preventDefault() {} });
+    }
+    controller._handleRightClick({ shiftKey: false });
+    controller._issueAttackMoveAtPointer({ shiftKey: false });
+    controller._issuePatrolAtPointer({ shiftKey: false });
+    controller._confirmPlacement();
+    controller._castPowerAtPointer('catalyst_strike');
+    controller._castCalldownAtPointer('reconSweep');
+    controller._issueRallyAtPointer();
+    controller._repairAtPointer();
+    controller._sellAtPointer();
+    controller._setRally(sim, [yard.id], enemy.x, enemy.z);
+    assert.equal(controller._getLocalTeam(pov.view), -1, 'read-only input owns no team');
+    assert.deepEqual(dispatched, [], 'no command leaves read-only input');
+    assert.deepEqual(calls, [], 'no sim mutation runs from read-only input');
+    assert.equal(yard.rallyPoint ?? null, null);
+    for (let i = 0; i < 20; i++) sim.step(1 / 20);
+    const ref = new Simulation({
+      mapId: 'rustbasin',
+      enableAI: false,
+      seed: 505,
+      localTeam: -1,
+      slots: [
+        { faction: 'ironbloom', isHuman: true },
+        { faction: 'glassbone', isHuman: true },
+      ],
+    });
+    ref.spawnUnit(1, 'tank', yard.x + 6, yard.z);
+    ref.spawnUnit(0, 'tank', yard.x + 12, yard.z);
+    assert.equal(computeSimCheckpointHash(ref), hashBefore);
+    for (let i = 0; i < 20; i++) ref.step(1 / 20);
+    assert.equal(computeSimCheckpointHash(sim), computeSimCheckpointHash(ref), 'observer input left the sim as it was');
+  } finally {
+    controller.destroy?.();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+  }
+
+  // 4. WebMCP refuses while observing, paused or not.
+  const registered = new Map();
+  const mcpDispatched = [];
+  let paused = false;
+  const bridge = new WebMcpBridge({
+    modelContext: {
+      registerTool(tool) {
+        registered.set(tool.name, tool);
+      },
+    },
+    getSim: () => sim,
+    getLocalTeam: () => 1,
+    isPaused: () => paused,
+    isObserving: () => true,
+    dispatchCommand: (cmd, payload) => {
+      mcpDispatched.push({ cmd, payload });
+      return true;
+    },
+  });
+  bridge.syncMatchState({ inMatch: true, modalOpen: false });
+  for (const p of [false, true]) {
+    paused = p;
+    const res = JSON.parse(await registered.get('surrender').execute({}));
+    assert.equal(res.ok, false);
+    assert.match(res.error, /observer|replay|paused/i);
+  }
+  assert.deepEqual(mcpDispatched, []);
+  bridge.destroy();
+
+  // 5. Voice: only camera, selection, pause and audio actions are allowed while observing.
+  for (const a of [
+    'train',
+    'build',
+    'stop',
+    'retreat',
+    'attackMove',
+    'power',
+    'upgradeYard',
+    'cancelBuild',
+    'packOrDeploy',
+  ]) {
+    assert.equal(isVoiceActionAllowedWhileObserving(a), false, `voice "${a}" is an order`);
+  }
+  for (const a of ['selectAllArmy', 'cameraHome', 'pause', 'toggleMute']) {
+    assert.equal(isVoiceActionAllowedWhileObserving(a), true);
+  }
+
+  // 6. main.ts: every local command entry point asks the gate first.
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const entry = (re) => {
+    const m = mainSrc.match(re);
+    assert.ok(m, `entry point ${re} exists`);
+    return mainSrc.slice(m.index, m.index + 400);
+  };
+  assert.match(entry(/const dispatchCommand = \(/), /isObserving\(\)/);
+  assert.match(entry(/const triggerProductionClick = \(/), /isObserving\(\)/);
+  assert.match(entry(/const activatePower = \(/), /isObserving\(\)/);
+  assert.match(entry(/const runPlayerCommand = \(/), /isObserving\(\)/);
+  assert.match(entry(/const handleVoiceCommand = \(/), /isObserving\(\)/);
+  assert.match(entry(/onIssueMove: \(/), /isObserving\(\)/);
+  assert.match(entry(/webMcp = new WebMcpBridge\(/), /isObserving\(\)/);
+  assert.doesNotMatch(mainSrc, /sim\.localTeam = idx|sim\.playerTeam = idx|sim\.fog = targetFog/);
+});
+
+test('Issue #123: the mobile spectate bypass covers spectating only; every way into the full game restores the gate', async () => {
+  const { SpectatorBypass, spectatorBypassEnds } = await import('../src/game/observerGate.js');
+  const playing = { playbackActive: true, playbackEnded: false };
+  const cases = [
+    // [path, event, ends the bypass]
+    ['pause menu (MENU) over a replay still playing', { kind: 'lobby-open', isPauseMenu: true, ...playing }, false],
+    [
+      'MENU once the replay has ended',
+      { kind: 'lobby-open', isPauseMenu: true, playbackActive: true, playbackEnded: true },
+      true,
+    ],
+    [
+      'lobby opened with no replay playing (Exit, briefing lobby, load error)',
+      { kind: 'lobby-open', isPauseMenu: false, playbackActive: false, playbackEnded: false },
+      true,
+    ],
+    [
+      'MENU with no replay playing',
+      { kind: 'lobby-open', isPauseMenu: true, playbackActive: false, playbackEnded: false },
+      true,
+    ],
+    [
+      'endgame CHANGE SETUP after a replay',
+      { kind: 'lobby-open', isPauseMenu: false, playbackActive: true, playbackEnded: true },
+      true,
+    ],
+    ['setup lobby over a live replay', { kind: 'lobby-open', isPauseMenu: false, ...playing }, true],
+    ['Resume Autosave or Load Slot (restoreSavedPayload)', { kind: 'restore-save' }, true],
+    ['a skirmish or online match', { kind: 'start-match', isReplay: false }, true],
+    ['the replay itself starting', { kind: 'start-match', isReplay: true }, false],
+  ];
+  for (const [label, event, ends] of cases) {
+    assert.equal(spectatorBypassEnds(event), ends, label);
+    const bypass = new SpectatorBypass();
+    const seen = [];
+    bypass.onChange = (b) => seen.push(b.active);
+    bypass.start();
+    assert.equal(bypass.handle(event), ends, label);
+    assert.equal(bypass.active, !ends, label);
+    assert.deepEqual(seen, ends ? [true, false] : [true], `${label}: the gate is redrawn when the bypass ends`);
+  }
+
+  // A share link that fails to load ends the bypass with its reason, and a later end keeps it.
+  const failed = new SpectatorBypass();
+  failed.start();
+  assert.equal(failed.end('Replay could not load: Replay not found or expired.'), true);
+  assert.equal(failed.notice, 'Replay could not load: Replay not found or expired.');
+  assert.equal(failed.handle({ kind: 'start-match', isReplay: false }), false, 'already ended');
+  assert.equal(failed.notice, 'Replay could not load: Replay not found or expired.', 'the reason stays on the gate');
+  failed.start();
+  assert.equal(failed.notice, '', 'a new bypass clears the old reason');
+
+  // Every lobby open, from any button, reports itself before the dialog shows.
+  const { DialogsController } = await import('../src/ui/dialogs.js');
+  const opened = [];
+  const fakeDialogs = {
+    skirmishDialog: { open: false, showModal() {} },
+    btnResumeSkirmish: null,
+    hasActiveMatch: true,
+    onLobbyOpen: (info) => opened.push(info.isPauseMenu),
+    applySettingsToUI() {},
+    _renderLobbyAll() {},
+    onPauseChange() {},
+    _syncOpenLobbiesPolling() {},
+  };
+  DialogsController.prototype.openSkirmish.call(fakeDialogs, { isPauseMenu: true });
+  DialogsController.prototype.openSkirmish.call(fakeDialogs, { isPauseMenu: false });
+  assert.deepEqual(opened, [true, false]);
+
+  // main.ts routes the lobby, restores and match starts through the helper, and the gate shows the notice.
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  assert.match(mainSrc, /onLobbyOpen: \(\{ isPauseMenu \}\) => \{\s*spectatorBypass\.handle\(\{\s*kind: 'lobby-open'/);
+  assert.match(mainSrc, /spectatorBypass\.handle\(\{ kind: 'restore-save' \}\)/);
+  assert.match(mainSrc, /spectatorBypass\.handle\(\{ kind: 'start-match', isReplay: Boolean\(opts\.isReplay\) \}\)/);
+  assert.match(mainSrc, /spectatorBypass\.end\(`Replay could not load: \$\{reason\}`\)/);
+  assert.match(mainSrc, /mobileGateNotice\.textContent = bypass\.notice/);
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.match(html, /id="mobile-gate-notice"[^>]*hidden/);
+});

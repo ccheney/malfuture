@@ -14,11 +14,16 @@ import {
   encodeManualToken,
   decodeManualToken,
   SUPPORTED_COMMAND_LIST,
+  MAX_REPLAY_TRANSFER_CHUNKS,
+  REPLAY_CHUNK_B64_SIZE,
+  replayTransferChunkCount,
+  replayFitsGuestTransfer,
 } from '../src/net/netSync.js';
 import { CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation, validateSavedMatchPayload, validateSavedSnapshot } from '../src/game/simulation.js';
+import { ReplayManager, resolveMatchWinner } from '../src/game/replayManager.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -1638,6 +1643,679 @@ test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets 
   assert.equal(guestDefaultOn.applyNetSnapshot(hostOff.packNetSnapshot(0)), true);
   assert.equal(guestDefaultOn.mutators.sceneRules, false, 'applyNetSnapshot must sync sceneRules mutator from host');
 });
+
+test('Spectator Host opens Slot 0, hosts 6 human guests, routes Slot 0 cmds/ally-chat, and reclaims on toggle off', async () => {
+  let maxPeersSeen = 5;
+  const peers = new Map();
+  const guestNets = new Map();
+  let hostNet = null;
+
+  const hostRoom = {
+    localPeerId: 'host-obs',
+    roomCode: 'MALF-OBS1',
+    peers,
+    async hostRoom() {
+      return { roomCode: 'MALF-OBS1', peerId: 'host-obs' };
+    },
+    setMaxPeers(n) {
+      maxPeersSeen = n;
+    },
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 8,
+    close() {},
+    send(peerId, msg) {
+      guestNets.get(peerId)?.room.onMessage('host-obs', msg);
+    },
+    broadcast(msg) {
+      for (const peerId of peers.keys()) {
+        guestNets.get(peerId)?.room.onMessage('host-obs', msg);
+      }
+      return peers.size;
+    },
+    sendToHost: () => false,
+  };
+
+  const makeGuest = (peerId, callsign) => {
+    const guestRoom = {
+      localPeerId: peerId,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'host-obs', callsign: hostNet.callsign }],
+      getStatus: () => ({ state: 'connected' }),
+      getRttMs: () => 8,
+      close() {},
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        hostNet.room.onMessage(peerId, msg);
+        return true;
+      },
+    };
+    const g = new NetSession({ room: guestRoom, callsign });
+    g.role = 'guest';
+    g.roomCode = 'MALF-OBS1';
+    guestNets.set(peerId, g);
+    return g;
+  };
+
+  const recordedCommands = [];
+  const hostChats = [];
+  let hostMatchStart = null;
+  hostNet = new NetSession({
+    room: hostRoom,
+    callsign: 'CasterPrime',
+    onChat: (m) => hostChats.push(m),
+    onMatchStart: (p) => {
+      hostMatchStart = p;
+    },
+    onCommand: (team, cmd, payload, peerId) => recordedCommands.push({ team, cmd, payload, peerId }),
+  });
+
+  await hostNet.host('CasterPrime', { playerCount: 2 });
+  assert.equal(hostNet.localTeam, 0);
+  assert.equal(maxPeersSeen, 5);
+
+  assert.equal(hostNet.setSpectatorHost(true), true);
+  assert.equal(hostNet.isSpectatorHost, true);
+  assert.equal(hostNet.localTeam, -1);
+  assert.equal(maxPeersSeen, 6);
+  assert.equal(hostNet.lobbyState.slots[0].type, 'open');
+
+  // Connect 6 human guests into Slots 0..5
+  const guestStarts = new Map();
+  const guestChats = new Map();
+  const guests = [];
+  for (let i = 0; i < 6; i++) {
+    const peerId = `guest-${i + 1}`;
+    const g = makeGuest(peerId, `ProPlayer${i + 1}`);
+    guestChats.set(peerId, []);
+    g.onChat = (m) => guestChats.get(peerId).push(m);
+    g.onMatchStart = (p) => guestStarts.set(peerId, p);
+    peers.set(peerId, { peerId, callsign: `ProPlayer${i + 1}` });
+    g.room.onPeerJoined({ peerId: 'host-obs' });
+    guests.push(g);
+  }
+
+  assert.equal(hostNet.lobbyState.slots.length, 6);
+  assert.ok(hostNet.lobbyState.slots.every((s) => s.type === 'human'));
+  assert.equal(guests[0].localTeam, 0);
+  assert.equal(guests[5].localTeam, 5);
+
+  // Guest in Slot 0 can update their own slot and share alliance 1 with Guest 2 (while Guest 3 is alliance 2)
+  assert.equal(guests[0].updateMySlot({ ready: true, faction: 'glassbone', allianceTeam: 1 }), true);
+  assert.equal(guests[1].updateMySlot({ ready: true, allianceTeam: 1 }), true);
+  assert.equal(guests[2].updateMySlot({ allianceTeam: 2 }), true);
+  assert.equal(hostNet.lobbyState.slots[0].faction, 'glassbone');
+  assert.equal(hostNet.lobbyState.slots[0].ready, true);
+
+  // Spectator Host global chat stamps senderTeam = -1; Slot 0 ally chat routes to Host + ally, excluding enemies
+  hostNet.sendChat('Welcome to the Grand Finals!');
+  assert.equal(hostChats.at(-1).senderTeam, -1);
+  assert.equal(guestChats.get('guest-1').at(-1).senderTeam, -1);
+
+  const allyPrevG3 = guestChats.get('guest-3').length;
+  guests[0].sendChat('Double rush north', 'ally');
+  assert.equal(hostChats.at(-1).text, 'Double rush north', 'Spectator Host observes ally chat');
+  assert.equal(guestChats.get('guest-2').at(-1).text, 'Double rush north');
+  assert.equal(guestChats.get('guest-3').length, allyPrevG3, 'Enemy team must not receive Slot 0 ally chat');
+
+  // Spectator Host launches live match with localTeam === -1; Host sendCommand blocked; Slot 0 guest cmds accepted
+  hostNet.launchMatch();
+  assert.equal(hostMatchStart.localTeam, -1);
+  assert.equal(hostMatchStart.isSpectatorHost, true);
+  assert.equal(guestStarts.get('guest-1').localTeam, 0);
+  assert.equal(guestStarts.get('guest-6').localTeam, 5);
+
+  assert.equal(hostNet.sendCommand('move', { unitIds: [1], x: 10, z: 10 }), false);
+  assert.equal(recordedCommands.length, 0);
+
+  assert.equal(guests[0].sendCommand('move', { unitIds: [42], x: 30, z: 40 }), true);
+  assert.equal(recordedCommands.length, 1);
+  assert.equal(recordedCommands[0].team, 0);
+  assert.equal(recordedCommands[0].peerId, 'guest-1');
+
+  // Toggle Spectator Host off on a room with open Slot 1 -> relocates Slot 0 guest cleanly and restores maxPeers=5
+  const relocateRoom = { ...hostRoom, peers: new Map() };
+  const h2Chats = [];
+  const h2 = new NetSession({ room: relocateRoom, callsign: 'HostBack', onChat: (m) => h2Chats.push(m) });
+  await h2.host('HostBack', { playerCount: 3 });
+  assert.equal(h2.setSpectatorHost(true), true);
+  const soloGuestRoom = {
+    localPeerId: 'g-slot0',
+    peers: new Map(),
+    getPeers: () => [],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 5,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost: (msg) => {
+      h2.room.onMessage('g-slot0', msg);
+      return true;
+    },
+  };
+  let kickedReason = null;
+  const soloGuest = new NetSession({ room: soloGuestRoom, callsign: 'Mover' });
+  soloGuest.role = 'guest';
+  soloGuest.onError = (e) => {
+    kickedReason = e.message;
+  };
+  relocateRoom.send = (pid, m) => {
+    if (pid === 'g-slot0') soloGuest.room.onMessage('host-obs', m);
+  };
+  relocateRoom.broadcast = (m) => soloGuest.room.onMessage('host-obs', m);
+  relocateRoom.peers.set('g-slot0', { peerId: 'g-slot0', callsign: 'Mover' });
+  soloGuest.room.onPeerJoined({ peerId: 'host-obs' });
+  assert.equal(soloGuest.localTeam, 0);
+
+  assert.equal(h2.setSpectatorHost(false), true);
+  assert.equal(kickedReason, null);
+  assert.equal(h2.localTeam, 0);
+  assert.equal(soloGuest.localTeam, 1, 'Guest in Slot 0 relocates to open Slot 1 when Host disables Spectator Host');
+  assert.equal(maxPeersSeen, 5);
+});
+
+function makeReplayPair({ guestPeers = ['g-replay'] } = {}) {
+  const hostSentPackets = [];
+  const guestSentPackets = [];
+  const guests = new Map();
+  const replayRequests = [];
+  const hostRoom = {
+    localPeerId: 'h-replay',
+    peers: new Map(guestPeers.map((id) => [id, { peerId: id, callsign: id }])),
+    getPeers: () => guestPeers.map((id) => ({ peerId: id, callsign: id })),
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send(peerId, msg) {
+      hostSentPackets.push({ peerId, msg });
+      guests.get(peerId)?.net.room.onMessage('h-replay', msg);
+    },
+    broadcast(msg) {
+      hostSentPackets.push({ peerId: '*', msg });
+      for (const g of guests.values()) g.net.room.onMessage('h-replay', msg);
+      return guests.size;
+    },
+    sendToHost: () => false,
+  };
+  const hostNet = new NetSession({
+    room: hostRoom,
+    callsign: 'Host',
+    onReplayRequest: (id) => replayRequests.push(id),
+  });
+  hostNet.role = 'host';
+  hostNet.inMatch = true;
+  hostNet._peerToSlot.set('h-replay', 0);
+  for (const [i, id] of guestPeers.entries()) {
+    const received = [];
+    const room = {
+      localPeerId: id,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'h-replay', callsign: 'Host' }],
+      getStatus: () => ({ state: 'connected' }),
+      getRttMs: () => 10,
+      close() {},
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        guestSentPackets.push({ from: id, msg });
+        hostNet.room.onMessage(id, msg);
+        return true;
+      },
+    };
+    const net = new NetSession({
+      room,
+      callsign: id,
+      onReplayReceived: (bytes, meta) => received.push({ bytes, meta }),
+    });
+    net.role = 'guest';
+    net.inMatch = true;
+    hostNet._peerToSlot.set(id, i + 1);
+    guests.set(id, { net, received });
+  }
+  return { hostNet, guests, hostSentPackets, guestSentPackets, replayRequests };
+}
+
+function makeReplayBytes(n = 22_500) {
+  const bytes = new Uint8Array(n);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 73 + (i >> 5)) & 0xff;
+  return bytes;
+}
+
+test('NetSession transfers multi-chunk >16KB .malfreplay binary from Host to Guests losslessly & supports request_replay', () => {
+  const { hostNet, guests, hostSentPackets, guestSentPackets, replayRequests } = makeReplayPair();
+  const guest = guests.get('g-replay');
+  const replayBytes = makeReplayBytes();
+  hostNet.onReplayRequest = (peerId) => {
+    replayRequests.push(peerId);
+    hostNet.sendReplayToGuests(replayBytes, { title: 'OnDemandTitle', mapId: 'rustbasin' }, peerId);
+  };
+  hostNet.markMatchOver();
+  guest.net.markMatchOver();
+
+  // Guest requests at its game over -> Host answers that peer with >=3 chunks -> exact byte parity
+  assert.equal(guest.net.requestReplayFromHost(), true);
+  assert.equal(guestSentPackets[0].msg.t, 'request_replay');
+  assert.deepEqual(replayRequests, ['g-replay']);
+  assert.ok(hostSentPackets.length >= 3, `Expected >=3 chunks for 22.5KB payload, got ${hostSentPackets.length}`);
+  assert.equal(guest.received.length, 1);
+  assert.equal(guest.received[0].meta.title, 'OnDemandTitle');
+  assert.equal(Buffer.from(guest.received[0].bytes).equals(Buffer.from(replayBytes)), true);
+
+  // Once a replay arrived the guest stops asking.
+  assert.equal(guest.net.requestReplayFromHost(), false);
+});
+
+test('Issue #123: guests accept one replay per match, only after game over', () => {
+  const { hostNet, guests } = makeReplayPair();
+  const guest = guests.get('g-replay');
+  const bytes = makeReplayBytes(30_000);
+
+  // Unsolicited transfer while the match runs (neither side over): dropped.
+  hostNet.markMatchOver();
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Early' }, 'g-replay'), true);
+  assert.equal(guest.received.length, 0, 'mid-match transfer is dropped');
+  assert.equal(guest.net._replayRxBuffers.size, 0, 'mid-match chunks are not buffered');
+
+  // A fresh match on the host side clears the served set; a guest that is over takes one transfer.
+  hostNet._resetReplayDelivery();
+  hostNet.markMatchOver();
+  guest.net.markMatchOver();
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Final' }, 'g-replay'), true);
+  assert.equal(guest.received.length, 1);
+  assert.equal(guest.received[0].meta.title, 'Final');
+
+  // The host sends each peer once per match; a duplicate forced through is dropped by the guest.
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Again' }, 'g-replay'), false);
+  hostNet._replayServedPeers.clear();
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Duplicate' }), true);
+  assert.equal(guest.received.length, 1, 'duplicate transfer is dropped');
+
+  // A second transfer id interleaved with the first is ignored; only the first one completes.
+  const g2 = makeReplayPair().guests.get('g-replay');
+  g2.net.markMatchOver();
+  const mk = (transferId, index, total, data, meta) => ({ t: 'replay_chunk', transferId, index, total, data, meta });
+  const b64 = Buffer.from(bytes.subarray(0, 18_000)).toString('base64');
+  const parts = [b64.slice(0, 12_000), b64.slice(12_000)];
+  g2.net.room.onMessage('h-replay', mk('7', 0, 2, parts[0], { title: 'first' }));
+  g2.net.room.onMessage('h-replay', mk('8', 0, 2, parts[0], { title: 'second' }));
+  g2.net.room.onMessage('h-replay', mk('8', 1, 2, parts[1]));
+  assert.equal(g2.received.length, 0);
+  g2.net.room.onMessage('h-replay', mk('7', 1, 2, parts[1]));
+  assert.equal(g2.received.length, 1);
+  assert.equal(g2.received[0].meta.title, 'first');
+});
+
+test('Issue #123: malformed and oversized replay chunks are dropped', () => {
+  const g = makeReplayPair().guests.get('g-replay');
+  g.net.markMatchOver();
+  const send = (msg) => g.net.room.onMessage('h-replay', { t: 'replay_chunk', ...msg });
+  send({ transferId: '1', index: 0, total: 1, data: 'A'.repeat(12_004) }); // chunk larger than the chunk size
+  send({ transferId: '1', index: 0, total: 1, data: '' }); // empty chunk
+  send({ transferId: '1', index: 0, total: 257, data: 'AAAA' }); // more chunks than a guest accepts
+  send({ transferId: '1', index: 3, total: 2, data: 'AAAA' }); // index out of range
+  send({ transferId: '1', index: -1, total: 2, data: 'AAAA' });
+  send({ transferId: '', index: 0, total: 1, data: 'AAAA' });
+  send({ transferId: '1', index: 'x', total: 1, data: 'AAAA' });
+  send({ transferId: '1', index: 0, total: 1, data: 42 });
+  assert.equal(g.received.length, 0);
+  assert.equal(g.net._replayRxBuffers.size, 0);
+  // A well-formed chunk still lands afterwards.
+  send({ transferId: '1', index: 0, total: 1, data: Buffer.from([1, 2, 3]).toString('base64') });
+  assert.equal(g.received.length, 1);
+  assert.deepEqual([...g.received[0].bytes], [1, 2, 3]);
+});
+
+test('Issue #123: a replay request the host cannot answer gets a refusal the guest sees, and the guest may ask again', () => {
+  const { hostNet, guests, replayRequests } = makeReplayPair({ guestPeers: ['g-a', 'g-b', 'g-c'] });
+  const refusals = [];
+  for (const [id, g] of guests) {
+    g.net.onReplayUnavailable = (reason) => refusals.push(`${id}:${reason}`);
+    g.net.markMatchOver();
+  }
+  hostNet.markMatchOver();
+
+  // No replay to send (not recorded, export refused, or it changed while exporting).
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true);
+  assert.deepEqual(replayRequests, ['g-a']);
+  hostNet.answerReplayRequests(['g-a'], null);
+  assert.deepEqual(refusals, ['g-a:unavailable']);
+  assert.deepEqual(hostNet.pendingReplayRequests(), [], 'a refused request is forgotten');
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true, 'the guest may ask again');
+  assert.deepEqual(replayRequests, ['g-a', 'g-a'], 'and the host hears it again');
+
+  // Too large for a guest: refused, nothing sent.
+  const tooLarge = new Uint8Array(Math.floor((MAX_REPLAY_TRANSFER_CHUNKS * REPLAY_CHUNK_B64_SIZE * 3) / 4) + 1);
+  assert.equal(guests.get('g-b').net.requestReplayFromHost(), true);
+  hostNet.answerReplayRequests(['g-b'], tooLarge);
+  assert.deepEqual(refusals, ['g-a:unavailable', 'g-b:too_large']);
+  assert.equal(guests.get('g-b').received.length, 0);
+
+  // Sent once; a later request from the same guest is told so instead of left waiting.
+  assert.equal(guests.get('g-c').net.requestReplayFromHost(), true);
+  hostNet.answerReplayRequests(['g-c'], makeReplayBytes(200), { title: 'T' });
+  assert.equal(guests.get('g-c').received.length, 1);
+  guests.get('g-c').net._replayAccepted = false;
+  assert.equal(guests.get('g-c').net.requestReplayFromHost(), true);
+  assert.deepEqual(refusals, ['g-a:unavailable', 'g-b:too_large', 'g-c:already_sent']);
+
+  // An unknown reason from the wire reads as unavailable; a refusal before game over is dropped.
+  const g = guests.get('g-a');
+  g.net.room.onMessage('h-replay', { t: 'replay_unavailable', reason: '__proto__' });
+  assert.equal(refusals.at(-1), 'g-a:unavailable');
+  g.net._resetReplayDelivery();
+  const before = refusals.length;
+  g.net.room.onMessage('h-replay', { t: 'replay_unavailable', reason: 'too_large' });
+  assert.equal(refusals.length, before);
+});
+
+test('Issue #123: a guest counts the replay as received only once it is imported', async () => {
+  const { hostNet, guests } = makeReplayPair({ guestPeers: ['g-a', 'g-b'] });
+  const bytes = makeReplayBytes(30_000);
+  hostNet.markMatchOver();
+
+  // A synchronous refusal from the importer: not accepted, the guest may ask again.
+  const a = guests.get('g-a');
+  a.net.markMatchOver();
+  a.net.onReplayReceived = () => false;
+  assert.equal(hostNet.sendReplayToGuests(bytes, {}, 'g-a'), true);
+  assert.equal(a.net._replayAccepted, false);
+  assert.equal(a.net.requestReplayFromHost(), true);
+
+  // An asynchronous import: while it runs, requests and further transfers wait.
+  const b = guests.get('g-b');
+  b.net.markMatchOver();
+  let finish;
+  const imported = [];
+  b.net.onReplayReceived = (data) => {
+    imported.push(data.byteLength);
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  };
+  assert.equal(hostNet.sendReplayToGuests(bytes, {}, 'g-b'), true);
+  assert.equal(b.net._replayImporting, true);
+  assert.equal(b.net.requestReplayFromHost(), false, 'no request while the import runs');
+  hostNet._replayServedPeers.delete('g-b');
+  hostNet.sendReplayToGuests(bytes, {}, 'g-b');
+  assert.deepEqual(imported, [30_000], 'a second transfer during the import is dropped');
+
+  // The import fails: the guest may ask again and takes the next transfer.
+  finish(false);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(b.net._replayAccepted, false);
+  assert.equal(b.net._replayImporting, false);
+  assert.equal(b.net.requestReplayFromHost(), true);
+
+  // The next import succeeds: now the replay is the match's, and the guest stops asking.
+  b.net.onReplayReceived = async () => true;
+  hostNet._replayServedPeers.delete('g-b');
+  assert.equal(hostNet.sendReplayToGuests(bytes, {}, 'g-b'), true);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(b.net._replayAccepted, true);
+  assert.equal(b.net.requestReplayFromHost(), false);
+
+  // The same transfer sent again after the replay was accepted is not delivered a second time.
+  let again = 0;
+  b.net.onReplayReceived = () => {
+    again++;
+    return true;
+  };
+  const sameId = b.net._replayRxTransferId;
+  assert.ok(sameId, 'the accepted transfer id is kept');
+  b.net.room.onMessage('h-replay', {
+    t: 'replay_chunk',
+    transferId: sameId,
+    index: 0,
+    total: 1,
+    data: Buffer.from([7, 7, 7]).toString('base64'),
+  });
+  assert.equal(again, 0);
+
+  // A rejected import counts as a failure too.
+  const { hostNet: h2, guests: g2 } = makeReplayPair();
+  const c = g2.get('g-replay');
+  h2.markMatchOver();
+  c.net.markMatchOver();
+  const errors = [];
+  c.net.onError = (e) => errors.push(e);
+  c.net.onReplayReceived = () => Promise.reject(new Error('corrupt replay'));
+  h2.sendReplayToGuests(bytes, {}, 'g-replay');
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(c.net._replayAccepted, false);
+  assert.equal(c.net.requestReplayFromHost(), true);
+});
+
+test('Issue #123: the host answers each slotted guest one replay request per match and refuses oversized replays', () => {
+  const { hostNet, guests, replayRequests } = makeReplayPair({ guestPeers: ['g-a', 'g-b'] });
+  // A guest that is not over yet does not ask.
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), false);
+  guests.get('g-a').net.markMatchOver();
+  guests.get('g-b').net.markMatchOver();
+
+  // Requests that arrive before the host's match is over are kept, not answered.
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true);
+  assert.deepEqual(replayRequests, []);
+  assert.deepEqual(hostNet.pendingReplayRequests(), ['g-a']);
+
+  hostNet.markMatchOver();
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true, 'guest may ask again');
+  assert.equal(guests.get('g-b').net.requestReplayFromHost(), true);
+  assert.equal(guests.get('g-b').net.requestReplayFromHost(), true);
+  assert.deepEqual(replayRequests, ['g-b'], 'repeated requests reach the app once per peer');
+  assert.deepEqual(hostNet.pendingReplayRequests().sort(), ['g-a', 'g-b']);
+
+  // A peer without a slot is never answered.
+  hostNet.room.onMessage('stranger', { t: 'request_replay' });
+  assert.deepEqual(replayRequests, ['g-b']);
+  assert.ok(!hostNet.pendingReplayRequests().includes('stranger'));
+
+  // Serving marks the peer; it drops out of the pending list and is not sent again.
+  assert.equal(hostNet.sendReplayToGuests(makeReplayBytes(100), {}, 'g-a'), true);
+  assert.deepEqual(hostNet.pendingReplayRequests(), ['g-b']);
+  assert.equal(guests.get('g-a').received.length, 1);
+
+  // Over the guest's chunk ceiling: nothing is sent and the caller is told.
+  const limitBytes = Math.floor((MAX_REPLAY_TRANSFER_CHUNKS * REPLAY_CHUNK_B64_SIZE * 3) / 4);
+  assert.equal(replayTransferChunkCount(limitBytes), MAX_REPLAY_TRANSFER_CHUNKS);
+  assert.equal(replayFitsGuestTransfer(limitBytes), true);
+  assert.equal(replayFitsGuestTransfer(limitBytes + 1), false);
+  assert.equal(hostNet.sendReplayToGuests(new Uint8Array(limitBytes + 1), {}, 'g-b'), false);
+  assert.equal(guests.get('g-b').received.length, 0);
+  assert.deepEqual(hostNet.pendingReplayRequests(), ['g-b']);
+});
+
+test('Issue #123: a guest cannot send the host-only aiTakeover command', () => {
+  const net = new NetSession();
+  const received = [];
+  net.onCommand = (team, cmd) => received.push({ team, cmd });
+  net.inMatch = true;
+  net._peerToSlot.set('peer-guest', 1);
+  net._handleGuestCommand('peer-guest', { cmd: 'aiTakeover', payload: { difficulty: 'brutal' } });
+  assert.deepEqual(received, []);
+  net._handleGuestCommand('peer-guest', { cmd: 'stop', payload: { unitIds: [1] } });
+  assert.deepEqual(received, [{ team: 1, cmd: 'stop' }]);
+});
+
+/** A spectator host and `n` guests wired through in-memory rooms. */
+async function makeSpectatorRoom(n, { playerCount = n } = {}) {
+  const peers = new Map();
+  const guestNets = new Map();
+  const kicked = [];
+  let hostNet = null;
+  const hostRoom = {
+    localPeerId: 'host-spec',
+    roomCode: 'MALF-SPEC',
+    peers,
+    async hostRoom() {
+      return { roomCode: 'MALF-SPEC', peerId: 'host-spec' };
+    },
+    setMaxPeers() {},
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 5,
+    close() {},
+    send(peerId, msg) {
+      if (msg.t === 'kicked') kicked.push(peerId);
+      guestNets.get(peerId)?.room.onMessage('host-spec', msg);
+    },
+    broadcast(msg) {
+      for (const id of peers.keys()) guestNets.get(id)?.room.onMessage('host-spec', msg);
+      return peers.size;
+    },
+    sendToHost: () => false,
+  };
+  hostNet = new NetSession({ room: hostRoom, callsign: 'Caster' });
+  await hostNet.host('Caster', { playerCount });
+  assert.equal(hostNet.updateMySlot({ faction: 'chitin' }), true);
+  assert.equal(hostNet.setSpectatorHost(true), true);
+  const guests = [];
+  for (let i = 0; i < n; i++) {
+    const peerId = `spec-g${i}`;
+    const room = {
+      localPeerId: peerId,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'host-spec', callsign: 'Caster' }],
+      getStatus: () => ({ state: 'connected' }),
+      getRttMs: () => 5,
+      close() {},
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        hostNet.room.onMessage(peerId, msg);
+        return true;
+      },
+    };
+    const g = new NetSession({ room, callsign: `Player${i}` });
+    g.role = 'guest';
+    g.roomCode = 'MALF-SPEC';
+    guestNets.set(peerId, g);
+    peers.set(peerId, { peerId, callsign: `Player${i}` });
+    g.room.onPeerJoined({ peerId: 'host-spec' });
+    guests.push(g);
+  }
+  return { hostNet, guests, kicked };
+}
+
+test('Issue #123: toggling spectator host off in a full room kicks the slot 0 guest and restores the host faction', async () => {
+  const { hostNet, guests, kicked } = await makeSpectatorRoom(6, { playerCount: 6 });
+  const slots = hostNet.lobbyState.slots;
+  assert.ok(
+    slots.every((sl) => sl.type === 'human' && sl.peerId !== 'host-spec'),
+    'six guests fill every slot'
+  );
+  assert.equal(guests[0].updateMySlot({ faction: 'glassbone' }), true);
+  assert.equal(slots[0].faction, 'glassbone');
+
+  assert.equal(hostNet.setSpectatorHost(false), true);
+  assert.deepEqual(kicked, ['spec-g0'], 'no open or AI slot: the slot 0 guest is told to leave');
+  assert.equal(hostNet.isSpectatorHost, false);
+  assert.equal(hostNet.localTeam, 0);
+  assert.equal(slots[0].peerId, 'host-spec');
+  assert.equal(slots[0].faction, 'chitin', 'the host gets its own faction back, not the guest pick');
+  assert.equal(hostNet._peerToSlot.has('spec-g0'), false);
+  for (let i = 1; i < 6; i++) {
+    assert.equal(slots[i].peerId, `spec-g${i}`, `guest ${i} keeps slot ${i}`);
+    assert.equal(hostNet._peerToSlot.get(`spec-g${i}`), i);
+  }
+});
+
+for (const n of [2, 3]) {
+  test(`Issue #123: a spectator-hosted match with ${n} guests ends with the right result for each guest and records every team`, async () => {
+    const { hostNet, guests } = await makeSpectatorRoom(n);
+    // 2 guests: 1v1. 3 guests: guests 0 and 1 share alliance 3 against guest 2 in alliance 1, so the
+    // winning alliance id (1) is also the id of a losing team.
+    const alliances = n === 2 ? [1, 2] : [3, 3, 1];
+    if (n > 2) assert.equal(hostNet.updateLobbyConfig({ mapId: 'quadrant_megaplex' }), true);
+    guests.forEach((g, i) => assert.equal(g.updateMySlot({ ready: true, allianceTeam: alliances[i] }), true));
+
+    let hostStart = null;
+    const guestStarts = [];
+    hostNet.onMatchStart = (p) => (hostStart = p);
+    guests.forEach((g, i) => (g.onMatchStart = (p) => (guestStarts[i] = p)));
+    hostNet.launchMatch();
+    assert.equal(hostStart.localTeam, -1);
+    assert.equal(hostStart.isSpectatorHost, true);
+
+    const cfg = hostStart.matchConfig;
+    const mkSim = (localTeam, isNetClient) =>
+      new Simulation(generateMap(cfg.mapId, hostStart.mapSeed, cfg.procedural?.enabled ? cfg.procedural : undefined), {
+        ...cfg,
+        slots: cfg.slots,
+        localTeam,
+        isNetClient,
+        enableAI: !isNetClient,
+      });
+    const hostSim = mkSim(-1, false);
+    const guestSims = guests.map((g, i) => mkSim(guestStarts[i].localTeam, true));
+    assert.deepEqual(
+      guestStarts.map((p) => p.localTeam),
+      guests.map((_, i) => i)
+    );
+
+    // The host records what main.ts records: every guest command at the host's tick.
+    const rm = new ReplayManager();
+    rm.startRecording({
+      mapId: cfg.mapId,
+      seed: hostStart.mapSeed,
+      teams: hostSim.teams.map((t) => ({ id: t.id, allianceTeam: t.allianceTeam, isHuman: t.isHuman })),
+      localTeam: -1,
+    });
+    hostNet.onCommand = (team, cmd, payload) => {
+      rm.recordCommand(hostSim.tick, team, cmd, payload);
+      hostSim.executeNetCommand(team, cmd, payload);
+    };
+    guests.forEach((g, i) => {
+      g.onSnapshot = (snap) => guestSims[i].applyNetSnapshot(snap);
+    });
+
+    guests.forEach((g, i) => {
+      const unit = hostSim.units.find((u) => u.team === i);
+      assert.ok(unit, `team ${i} has a unit`);
+      assert.equal(g.sendCommand('move', { unitIds: [unit.id], wx: unit.x + 2, wz: unit.z }), true);
+    });
+    assert.equal(
+      hostNet.sendCommand('move', { unitIds: [1], wx: 1, wz: 1 }),
+      false,
+      'the spectator host issues no orders'
+    );
+
+    // End the match: every entity of alliance `losing` is destroyed on the host.
+    const losingTeams = hostSim.teams.filter((t) => t.allianceTeam === alliances[0]).map((t) => t.id);
+    for (let tick = 0; tick < 400 && !hostSim.gameOver; tick++) {
+      for (const u of hostSim.units) if (losingTeams.includes(u.team)) u.hp = 0;
+      for (const b of hostSim.buildings) if (losingTeams.includes(b.team)) b.hp = 0;
+      hostSim.step(SIM_DT);
+      rm.advanceTick(hostSim.tick);
+      if (tick % 4 === 0) hostNet.broadcastSnapshot(hostSim, { force: true });
+    }
+    assert.equal(hostSim.gameOver, true, 'the match ends');
+    hostNet.broadcastSnapshot(hostSim, { force: true });
+
+    if (n === 3) assert.equal(hostSim.winner, 1, 'sim.winner holds alliance 1, which is also losing team 1');
+    const resolved = resolveMatchWinner(hostSim);
+    const winningTeams = hostSim.teams.filter((t) => t.allianceTeam !== alliances[0]).map((t) => t.id);
+    assert.deepEqual(resolved.winningTeams, winningTeams);
+    guestSims.forEach((gs, i) => {
+      assert.equal(gs.gameOver, true, `guest ${i} sees the match end`);
+      const result = resolveMatchWinner(gs);
+      assert.deepEqual(result.winningTeams, winningTeams, `guest ${i} sees the same winners`);
+      assert.equal(result.winningTeams.includes(i), !losingTeams.includes(i), `guest ${i} sees the right result`);
+    });
+
+    const replay = rm.stopRecording(hostSim.tick, { ...resolved });
+    const teamsWithCommands = [...new Set(replay.commands.map((c) => c.team))].sort();
+    assert.deepEqual(
+      teamsWithCommands,
+      guests.map((_, i) => i),
+      'the host replay holds every team commands'
+    );
+    assert.deepEqual(replay.summary.winningTeams, winningTeams);
+  });
+}
 
 test('A guest hears its yard hit once: the snapshot path keeps the ping but does not voice under_attack for the yard (#127)', () => {
   const slots = [

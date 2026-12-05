@@ -1,27 +1,125 @@
 /**
- * Deterministic 20 Hz Match Recorder, Gzipped `.malfreplay` Exporter/Importer,
- * and 1x / 2x / 4x PlaybackController for MALFUTURE.
+ * Deterministic 20 Hz Match Recorder, Gzipped `.malfreplay` v2 Exporter/Importer,
+ * Deterministic Checkpoint Verifier, Keyframe-Backed Seeking, and 0.5x–8x PlaybackController.
  * Pure ES module with zero runtime npm dependencies.
  */
 
-import { SIM_DT } from './config.js';
+import { FACTIONS, MAPS, SIM_DT } from './config.js';
 import { gzipString, gunzipToString, isGzipBytes } from './storageWorker.js';
 import { MAPGEN_VERSION, type SimulationLike } from './types.js';
 import { versionMismatchError } from './versionRefusal.js';
+import type { SimKeyframe } from './sim/serialization.js';
 
 export const REPLAY_FORMAT = 'malfreplay';
-export const REPLAY_VERSION = 1;
+export const REPLAY_VERSION = 2;
+/**
+ * Version of the simulation rules a replay was recorded under. Bump it whenever a change makes the
+ * same commands play out differently (for example the launchpad command rework), so an older
+ * recording is reported as a version mismatch instead of a bare desync.
+ */
+export const REPLAY_SIM_VERSION = '2.1.0';
+
+/** True when a replay was recorded under different simulation rules than this build runs. */
+export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
+  const v = header?.simVersion;
+  return typeof v === 'string' && v !== '' && v !== REPLAY_SIM_VERSION;
+}
 export const REPLAY_TICK_RATE = 20;
 export const REPLAY_SIM_DT = SIM_DT;
-export const VALID_PLAYBACK_SPEEDS = Object.freeze([1, 2, 4] as const);
+export const KEYFRAME_INTERVAL_TICKS = 600; // 30s at 20 Hz
+/**
+ * Most keyframes a playback keeps in memory. Keyframes share every buffer and object that did not
+ * change since the previous one; measured on four-team quadrant_megaplex at 12 minutes, the first
+ * keyframe holds about 8 MB of heap and each later one about 3.5 MB, so 12 keyframes hold about
+ * 45 MB. Past this budget older keyframes are thinned (the one closest to its predecessor goes
+ * first); tick 0 and the newest keyframe always stay. A seek then fast-forwards a little further.
+ */
+export const MAX_PLAYBACK_KEYFRAMES = 12;
+export const VALID_PLAYBACK_SPEEDS = Object.freeze([0.5, 1, 2, 4, 8] as const);
+
+export type ReplayEventType = 'elimination' | 'superweapon' | 'relic' | 'battle' | 'ascendance';
+
+/**
+ * Day/night and weather toggles change a recorded match (weather draws from the sim RNG and
+ * affects units), while the replay header stores only their starting values. They are locked
+ * while a live match is being recorded and during playback.
+ */
+export function environmentTogglesLocked(state: { recording: boolean; gameOver: boolean; playback: boolean }): boolean {
+  return Boolean(state.playback || (state.recording && !state.gameOver));
+}
+
+export interface ReplayTeamMeta {
+  id: number;
+  name: string;
+  faction: string;
+  allianceTeam: number;
+  colorIndex: number;
+  isHuman: boolean;
+  difficulty: string;
+  [key: string]: unknown;
+}
+
+export interface ReplayTeamFinalStats {
+  id: number;
+  name: string;
+  faction: string;
+  allianceTeam: number;
+  colorIndex: number;
+  isHuman: boolean;
+  defeated?: boolean;
+  harvested?: number;
+  earned?: number;
+  alloyEarned?: number;
+  unitsBuilt?: number;
+  unitsLost?: number;
+  buildingsBuilt?: number;
+  kills?: number;
+}
+
+export interface ReplayTimelineEvent {
+  tick: number;
+  type: ReplayEventType | string;
+  team?: number;
+  label: string;
+  x?: number;
+  z?: number;
+}
+
+export interface ReplayChatEntry {
+  tick: number;
+  team: number;
+  senderName: string;
+  text: string;
+}
+
+export interface ReplayCheckpoint {
+  tick: number;
+  hash: string;
+}
+
+export interface ReplaySummary {
+  /** Winning alliance id; null for a draw or an unfinished match. */
+  winner: number | null;
+  /** Ids of every team in the winning alliance (empty for a draw or an unfinished match). */
+  winningTeams: number[];
+  victoryReason: string | null;
+  durationSec: number;
+  teams: ReplayTeamFinalStats[];
+  events: ReplayTimelineEvent[];
+}
 
 export interface ReplayHeader {
+  title?: string;
+  simVersion: string;
   mapId: string;
   seed: number;
   mapgenVersion: number;
+  dayNightEnabled: boolean;
+  weatherEnabled: boolean;
+  timeOfDay?: number;
   procedural: Record<string, unknown> | null;
   matchConfig: Record<string, unknown>;
-  teams: Array<Record<string, unknown>>;
+  teams: ReplayTeamMeta[];
   localTeam: number;
   mutators: Record<string, unknown> | null;
   startingCredits: number | undefined;
@@ -30,10 +128,15 @@ export interface ReplayHeader {
 }
 
 export interface ReplayHeaderInput {
+  title?: string;
+  simVersion?: string;
   mapId?: string;
   map?: string;
   seed?: number;
   mapgenVersion?: number;
+  dayNightEnabled?: boolean;
+  weatherEnabled?: boolean;
+  timeOfDay?: number;
   procedural?: Record<string, unknown> | null;
   matchConfig?: Record<string, unknown>;
   teams?: Array<Record<string, unknown>>;
@@ -69,17 +172,50 @@ export interface ReplayData {
   header: ReplayHeader;
   totalTicks: number;
   commands: ReplayCommandEntry[];
+  summary?: ReplaySummary;
+  chat?: ReplayChatEntry[];
+  checkpoints?: ReplayCheckpoint[];
 }
 
 export interface ReplaySimLike extends SimulationLike {
   step?: (dt: number) => void;
+  serializeState?: () => Record<string, unknown>;
+  restoreState?: (snap: Record<string, unknown>) => boolean;
+  /** Whole-sim in-memory keyframe, including AI controller state and every team's fog. */
+  captureKeyframe?: () => SimKeyframe;
+  restoreKeyframe?: (kf: SimKeyframe) => boolean;
+}
+
+/** A playback keyframe: a whole-sim keyframe when the sim supports it, else a serialized snapshot. */
+export type PlaybackKeyframe = SimKeyframe | Record<string, unknown>;
+
+function isSimKeyframe(kf: PlaybackKeyframe): kf is SimKeyframe {
+  return (kf as SimKeyframe).kind === 'sim-keyframe';
+}
+
+export interface CheckpointMismatchInfo {
+  tick: number;
+  expected: string;
+  actual: string;
+  replaySimVersion: string;
+  currentSimVersion: string;
 }
 
 export interface PlaybackOptions {
   sim?: ReplaySimLike | null;
   onTickCommands?: (tick: number, commands: ReplayCommandEntry[]) => void;
+  onCheckpointMismatch?: (info: CheckpointMismatchInfo) => void;
+  /** A seek restarted from a keyframe before the first mismatch, so playback matches again. */
+  onDivergenceCleared?: () => void;
+  /**
+   * The replay was recorded by another simulation version: called when the replay loads, and
+   * again whenever a divergence warning clears, so the version notice is back on screen.
+   */
+  onVersionNotice?: (replaySimVersion: string, currentSimVersion: string) => void;
   onEnded?: () => void;
   speed?: number;
+  /** Override MAX_PLAYBACK_KEYFRAMES (tests). */
+  maxKeyframes?: number;
   autoPlay?: boolean;
 }
 
@@ -99,7 +235,14 @@ export interface PlaybackState {
   progress: number;
   elapsedSec: number;
   totalSec: number;
+  diverged: boolean;
   header: ReplayHeader;
+}
+
+export interface SeekAsyncOptions {
+  chunkSize?: number;
+  onProgress?: (currentTick: number, targetTick: number) => void;
+  signal?: { cancelled: boolean };
 }
 
 function cloneValue<T>(value: T): T {
@@ -114,21 +257,75 @@ function cloneValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+function sanitizeReplayText(raw: unknown, maxLen: number, fallback = ''): string {
+  const s = String(raw ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+  return s || fallback;
+}
+
+export function buildDefaultReplayTitle(teams: Array<{ name?: unknown }>, mapId: string): string {
+  const mapDef = MAPS[mapId];
+  const mapName = mapId === 'procedural' ? 'Procedural' : mapDef?.name || mapId || 'Skirmish';
+  const names = (teams || []).map((t, i) => sanitizeReplayText(t?.name, 28, `Commander ${i + 1}`)).filter(Boolean);
+  if (names.length === 0) return `MALFUTURE — ${mapName}`;
+  if (names.length === 2) return `${names[0]} vs ${names[1]} — ${mapName}`;
+  if (names.length === 1) return `${names[0]} — ${mapName}`;
+  return `${names[0]}, ${names[1]} +${names.length - 2} — ${mapName}`;
+}
+
+/** Replay files are untrusted: only known faction ids survive normalization. */
+function normalizeFactionId(raw: unknown, fallback = 'ironbloom'): string {
+  return typeof raw === 'string' && Object.hasOwn(FACTIONS, raw) ? raw : fallback;
+}
+
+function normalizeTeamMeta(raw: Record<string, unknown> | undefined, idx: number): ReplayTeamMeta {
+  const t = raw && typeof raw === 'object' ? raw : {};
+  const id = Number.isInteger(t.id) ? (t.id as number) : idx;
+  const isHuman = t.isHuman !== undefined ? Boolean(t.isHuman) : id === 0;
+  const fallbackName = isHuman ? (id === 0 ? 'Commander' : `Commander ${id + 1}`) : `AI Commander ${id + 1}`;
+  return {
+    ...t,
+    id,
+    name: sanitizeReplayText(t.name, 28, fallbackName),
+    faction: normalizeFactionId(t.faction),
+    allianceTeam: Number.isInteger(t.allianceTeam) ? (t.allianceTeam as number) : id + 1,
+    colorIndex: Number.isInteger(t.colorIndex) ? (t.colorIndex as number) : id,
+    isHuman,
+    difficulty: String(t.difficulty || t.aiDifficulty || 'normal'),
+  };
+}
+
 function normalizeHeader(raw: ReplayHeaderInput = {}): ReplayHeader {
   const src = raw && typeof raw === 'object' ? raw : {};
+  const mapId = String(src.mapId || src.map || 'rustbasin');
+  const rawTeams = Array.isArray(src.teams) ? src.teams : [];
+  const teams = rawTeams.map((t, idx) => normalizeTeamMeta(t, idx));
+  const rawTitle = typeof src.title === 'string' ? sanitizeReplayText(src.title, 80, '') : '';
+  const title = rawTitle || buildDefaultReplayTitle(teams, mapId);
+  const timeOfDay =
+    typeof src.timeOfDay === 'number' && Number.isFinite(src.timeOfDay) ? ((src.timeOfDay % 1) + 1) % 1 : undefined;
+
   return {
-    mapId: String(src.mapId || src.map || 'rustbasin'),
+    title,
+    simVersion: sanitizeReplayText(src.simVersion, 32, REPLAY_SIM_VERSION),
+    mapId,
     seed: typeof src.seed === 'number' && Number.isFinite(src.seed) ? src.seed >>> 0 : 1337,
     mapgenVersion:
       typeof src.mapgenVersion === 'number' && Number.isFinite(src.mapgenVersion) ? src.mapgenVersion : MAPGEN_VERSION,
+    dayNightEnabled: src.dayNightEnabled !== undefined ? Boolean(src.dayNightEnabled) : true,
+    weatherEnabled: src.weatherEnabled !== undefined ? Boolean(src.weatherEnabled) : true,
+    ...(timeOfDay !== undefined ? { timeOfDay } : {}),
     procedural: src.procedural ? cloneValue(src.procedural) : null,
     matchConfig: src.matchConfig ? cloneValue(src.matchConfig) : {},
-    teams: Array.isArray(src.teams) ? cloneValue(src.teams) : [],
+    teams,
     localTeam: Number.isInteger(src.localTeam) ? (src.localTeam as number) : 0,
     mutators: src.mutators ? cloneValue(src.mutators) : null,
     startingCredits:
       typeof src.startingCredits === 'number' && Number.isFinite(src.startingCredits) ? src.startingCredits : undefined,
-    version: String(src.version || '1.0.0'),
+    version: String(src.version || '2.0.0'),
   };
 }
 
@@ -166,6 +363,367 @@ function normalizeCommandEntry(
   };
 }
 
+function normalizeEvents(raw: unknown): ReplayTimelineEvent[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ReplayTimelineEvent[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const e = raw[i];
+    if (!e || typeof e !== 'object') continue;
+    const obj = e as Record<string, unknown>;
+    const tick = Math.max(0, Math.floor(Number(obj.tick) || 0));
+    const type = sanitizeReplayText(obj.type, 24, 'battle');
+    const label = sanitizeReplayText(obj.label, 80, type.toUpperCase());
+    const item: ReplayTimelineEvent = { tick, type, label };
+    if (Number.isInteger(obj.team)) item.team = obj.team as number;
+    if (typeof obj.x === 'number' && Number.isFinite(obj.x)) item.x = Math.round(obj.x * 10) / 10;
+    if (typeof obj.z === 'number' && Number.isFinite(obj.z)) item.z = Math.round(obj.z * 10) / 10;
+    out.push(item);
+  }
+  return out.sort((a, b) => a.tick - b.tick);
+}
+
+function normalizeChat(raw: unknown): ReplayChatEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ReplayChatEntry[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (!c || typeof c !== 'object') continue;
+    const obj = c as Record<string, unknown>;
+    const text = sanitizeReplayText(obj.text, 240, '');
+    if (!text) continue;
+    out.push({
+      tick: Math.max(0, Math.floor(Number(obj.tick) || 0)),
+      team: Number.isInteger(obj.team) ? (obj.team as number) : -1,
+      senderName: sanitizeReplayText(obj.senderName, 28, 'Commander'),
+      text,
+    });
+  }
+  return out.sort((a, b) => a.tick - b.tick);
+}
+
+function normalizeCheckpoints(raw: unknown): ReplayCheckpoint[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ReplayCheckpoint[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const cp = raw[i];
+    if (!cp || typeof cp !== 'object') continue;
+    const obj = cp as Record<string, unknown>;
+    const hash = typeof obj.hash === 'string' ? obj.hash.trim() : '';
+    if (!hash) continue;
+    out.push({
+      tick: Math.max(0, Math.floor(Number(obj.tick) || 0)),
+      hash,
+    });
+  }
+  return out.sort((a, b) => a.tick - b.tick);
+}
+
+function normalizeSummary(raw: unknown, header: ReplayHeader, totalTicks: number, tickRate: number): ReplaySummary {
+  const s = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const winner = Number.isInteger(s.winner) && (s.winner as number) >= 0 ? (s.winner as number) : null;
+  const victoryReason = typeof s.victoryReason === 'string' && s.victoryReason.trim() ? s.victoryReason.trim() : null;
+  const durationSec =
+    typeof s.durationSec === 'number' && Number.isFinite(s.durationSec) && s.durationSec >= 0
+      ? Math.round(s.durationSec * 10) / 10
+      : Math.round((totalTicks / Math.max(1, tickRate)) * 10) / 10;
+  const rawTeams = Array.isArray(s.teams) ? s.teams : header.teams;
+  const teams: ReplayTeamFinalStats[] = rawTeams.map((rt, idx) => {
+    const obj = (rt && typeof rt === 'object' ? rt : {}) as Record<string, unknown>;
+    const hdrTeam = header.teams[idx];
+    const id = Number.isInteger(obj.id) ? (obj.id as number) : (hdrTeam?.id ?? idx);
+    return {
+      id,
+      name: sanitizeReplayText(obj.name ?? hdrTeam?.name, 28, hdrTeam?.name || `Commander ${id + 1}`),
+      faction: normalizeFactionId(obj.faction, hdrTeam?.faction || 'ironbloom'),
+      allianceTeam: Number.isInteger(obj.allianceTeam)
+        ? (obj.allianceTeam as number)
+        : (hdrTeam?.allianceTeam ?? id + 1),
+      colorIndex: Number.isInteger(obj.colorIndex) ? (obj.colorIndex as number) : (hdrTeam?.colorIndex ?? id),
+      isHuman: obj.isHuman !== undefined ? Boolean(obj.isHuman) : (hdrTeam?.isHuman ?? id === 0),
+      defeated: obj.defeated !== undefined ? Boolean(obj.defeated) : false,
+      ...(typeof obj.harvested === 'number' ? { harvested: Math.round(obj.harvested) } : {}),
+      ...(typeof obj.earned === 'number' ? { earned: Math.round(obj.earned) } : {}),
+      ...(typeof obj.alloyEarned === 'number' ? { alloyEarned: Math.round(obj.alloyEarned) } : {}),
+      ...(typeof obj.unitsBuilt === 'number' ? { unitsBuilt: Math.round(obj.unitsBuilt) } : {}),
+      ...(typeof obj.unitsLost === 'number' ? { unitsLost: Math.round(obj.unitsLost) } : {}),
+      ...(typeof obj.buildingsBuilt === 'number' ? { buildingsBuilt: Math.round(obj.buildingsBuilt) } : {}),
+      ...(typeof obj.kills === 'number' ? { kills: Math.round(obj.kills) } : {}),
+    };
+  });
+  const teamIds = new Set(teams.map((t) => t.id));
+  let winningTeams = Array.isArray(s.winningTeams)
+    ? [
+        ...new Set(
+          (s.winningTeams as unknown[]).filter((id): id is number => Number.isInteger(id) && teamIds.has(id as number))
+        ),
+      ]
+    : [];
+  // Older recordings carry only `winner`: take it as an alliance id.
+  if (winningTeams.length === 0 && winner !== null) {
+    winningTeams = teams.filter((t) => t.allianceTeam === winner).map((t) => t.id);
+  }
+  return {
+    winner: winner !== null && winningTeams.length > 0 ? winner : null,
+    winningTeams: winner !== null ? winningTeams.sort((a, b) => a - b) : [],
+    victoryReason,
+    durationSec,
+    teams,
+    events: normalizeEvents(s.events),
+  };
+}
+
+interface WinnerSimLike {
+  gameOver?: boolean;
+  winner?: number | null;
+  victoryReason?: string | null;
+  localTeam?: number | null;
+  teams?: ArrayLike<{ id: number; allianceTeam?: number; defeated?: boolean } | null | undefined> | null;
+  isAllyTeam?: (a: number, b: number) => boolean;
+  relics?: { ascendance?: { alliance?: number } | null } | null;
+  strategy?: { wonderVictory?: { alliance?: number } | null } | null;
+  worldMechanics?: { sacredVictory?: { alliance?: number } | null } | null;
+}
+
+/**
+ * Resolve a finished match to one thing: the winning alliance id and the teams in it.
+ *
+ * `sim.winner` alone is ambiguous: it holds a team id in a two-team match or when the local team
+ * won, and an alliance id otherwise. Objective victories (relic, wonder, sacred resonator) name
+ * their alliance on the system that ended the match; an elimination is won by the one alliance
+ * left standing; when a lone human is beaten with several alliances alive, by the alliance
+ * `sim.winner` names; and when the local team is still standing with only allies left (a pact can
+ * ally teams of different alliances), by the local team and its allies, since `sim.winner` then
+ * holds the local team id. Read once at game over on the main thread, never inside a step.
+ */
+export function resolveMatchWinner(sim: WinnerSimLike | null | undefined): {
+  winner: number | null;
+  winningTeams: number[];
+} {
+  const none = { winner: null, winningTeams: [] as number[] };
+  if (!sim || !sim.gameOver) return none;
+  const raw = sim.winner;
+  if (!Number.isInteger(raw) || (raw as number) < 0) return none;
+  const teams: { id: number; alliance: number; defeated: boolean }[] = [];
+  const src = sim.teams || [];
+  for (let i = 0; i < src.length; i++) {
+    const t = src[i];
+    if (!t) continue;
+    teams.push({
+      id: t.id,
+      alliance: Number.isInteger(t.allianceTeam) ? (t.allianceTeam as number) : t.id + 1,
+      defeated: Boolean(t.defeated),
+    });
+  }
+  if (!teams.length) return none;
+  const allianceOfTeam = (id: number): number | null => teams.find((t) => t.id === id)?.alliance ?? null;
+  const objectiveAlliance = (a: unknown): number | null =>
+    Number.isInteger(a) && (a as number) >= 0 ? (a as number) : null;
+
+  let alliance: number | null = null;
+  const reason = sim.victoryReason || '';
+  if (reason === 'relic_ascendance') alliance = objectiveAlliance(sim.relics?.ascendance?.alliance);
+  else if (reason === 'wonder_ascendance') alliance = objectiveAlliance(sim.strategy?.wonderVictory?.alliance);
+  else if (reason === 'sacred_resonator') alliance = objectiveAlliance(sim.worldMechanics?.sacredVictory?.alliance);
+  if (alliance === null) {
+    const aliveAlliances = new Set(teams.filter((t) => !t.defeated).map((t) => t.alliance));
+    if (aliveAlliances.size === 1) {
+      alliance = [...aliveAlliances][0];
+    } else if (teams.length === 2) {
+      alliance = allianceOfTeam(raw as number);
+    } else {
+      const local = Number.isInteger(sim.localTeam) ? (sim.localTeam as number) : -1;
+      const localStanding = teams.find((t) => t.id === local && !t.defeated);
+      if (localStanding && raw === local) {
+        // Every enemy is beaten and the teams left are allied in play, though their alliance ids
+        // differ: sim.winner holds the local team id, never an alliance id.
+        const allied = (t: { id: number; alliance: number; defeated: boolean }): boolean =>
+          t.alliance === localStanding.alliance ||
+          (!t.defeated && typeof sim.isAllyTeam === 'function' && Boolean(sim.isAllyTeam(local, t.id)));
+        return {
+          winner: localStanding.alliance,
+          winningTeams: teams
+            .filter(allied)
+            .map((t) => t.id)
+            .sort((a, b) => a - b),
+        };
+      }
+      // Otherwise only a beaten lone human ends the match here, and sim.winner then holds the
+      // winning alliance id.
+      alliance = teams.some((t) => t.alliance === raw) ? (raw as number) : allianceOfTeam(raw as number);
+    }
+  }
+  if (alliance === null) return none;
+  const winningTeams = teams
+    .filter((t) => t.alliance === alliance)
+    .map((t) => t.id)
+    .sort((a, b) => a - b);
+  return winningTeams.length ? { winner: alliance, winningTeams } : none;
+}
+
+export interface RelicWatchEntry {
+  carrierTeam: number;
+  socketTeam: number;
+}
+
+/**
+ * Timeline events for relic captures since the last call: a team picking up a core, and a team
+ * socketing one. `seen` keeps each relic's last holder and is updated in place. Main thread only.
+ */
+export function collectRelicEvents(
+  relics:
+    | ArrayLike<
+        | {
+            id: number;
+            x?: number;
+            z?: number;
+            carrierTeam?: number;
+            socketTeam?: number;
+            socketBuildingId?: number | null;
+          }
+        | null
+        | undefined
+      >
+    | null
+    | undefined,
+  seen: Map<number, RelicWatchEntry>,
+  tick: number,
+  teamName: (team: number) => string
+): ReplayTimelineEvent[] {
+  const out: ReplayTimelineEvent[] = [];
+  if (!relics) return out;
+  for (let i = 0; i < relics.length; i++) {
+    const r = relics[i];
+    if (!r || !Number.isInteger(r.id)) continue;
+    const carrierTeam = Number.isInteger(r.carrierTeam) ? (r.carrierTeam as number) : -1;
+    const socketTeam = r.socketBuildingId != null && Number.isInteger(r.socketTeam) ? (r.socketTeam as number) : -1;
+    const prev = seen.get(r.id) || { carrierTeam: -1, socketTeam: -1 };
+    const pos = {
+      ...(typeof r.x === 'number' && Number.isFinite(r.x) ? { x: r.x } : {}),
+      ...(typeof r.z === 'number' && Number.isFinite(r.z) ? { z: r.z } : {}),
+    };
+    if (socketTeam >= 0 && socketTeam !== prev.socketTeam) {
+      out.push({
+        tick,
+        type: 'relic',
+        team: socketTeam,
+        label: `${teamName(socketTeam)} SOCKETED A SINGULARITY CORE`,
+        ...pos,
+      });
+    } else if (carrierTeam >= 0 && carrierTeam !== prev.carrierTeam) {
+      out.push({
+        tick,
+        type: 'relic',
+        team: carrierTeam,
+        label: `${teamName(carrierTeam)} CAPTURED A SINGULARITY CORE`,
+        ...pos,
+      });
+    }
+    seen.set(r.id, { carrierTeam, socketTeam });
+  }
+  return out;
+}
+
+/**
+ * Deterministic 32-bit FNV-1a checksum over core simulation state for replay divergence detection.
+ */
+export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined): string {
+  let h = 0x811c9dc5;
+  const feedInt = (n: number) => {
+    const v = Math.round(Number.isFinite(n) ? n : 0) | 0;
+    h ^= v & 0xff;
+    h = Math.imul(h, 0x01000193);
+    h ^= (v >>> 8) & 0xff;
+    h = Math.imul(h, 0x01000193);
+    h ^= (v >>> 16) & 0xff;
+    h = Math.imul(h, 0x01000193);
+    h ^= (v >>> 24) & 0xff;
+    h = Math.imul(h, 0x01000193);
+  };
+
+  if (!sim) return '00000000';
+  feedInt(sim.tick ?? 0);
+
+  const teams = Array.isArray(sim.teams) ? sim.teams : [];
+  feedInt(teams.length);
+  for (let i = 0; i < teams.length; i++) {
+    const t = teams[i];
+    if (!t) continue;
+    feedInt(t.id ?? i);
+    feedInt(t.credits ?? 0);
+    feedInt(t.alloy ?? 0);
+    feedInt(t.defeated ? 1 : 0);
+  }
+
+  const units = Array.isArray(sim.units)
+    ? sim.units
+        .filter((u) => u && (u.hp ?? 0) > 0)
+        .slice()
+        .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+    : [];
+  feedInt(units.length);
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    feedInt(u.id ?? 0);
+    feedInt(u.team ?? 0);
+    feedInt(Math.round(u.hp ?? 0));
+    feedInt(Math.round((u.x ?? 0) * 10));
+    feedInt(Math.round((u.z ?? 0) * 10));
+  }
+
+  const buildings = Array.isArray(sim.buildings)
+    ? sim.buildings
+        .filter((b) => b && (b.hp ?? 0) > 0)
+        .slice()
+        .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+    : [];
+  feedInt(buildings.length);
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    feedInt(b.id ?? 0);
+    feedInt(b.team ?? 0);
+    feedInt(Math.round(b.hp ?? 0));
+    feedInt(b.tx ?? 0);
+    feedInt(b.tz ?? 0);
+  }
+
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/** Most commands a replay may hold; the hosted store applies the same cap. */
+export const MAX_REPLAY_COMMANDS = 200_000;
+export const MIN_REPLAY_TEAMS = 2;
+export const MAX_REPLAY_TEAMS = 6;
+
+function validateReplayBounds(obj: Record<string, unknown>): void {
+  const hdr = obj.header as Record<string, unknown>;
+  for (const key of ['title', 'mapId', 'map', 'simVersion', 'version'] as const) {
+    if (hdr[key] !== undefined && hdr[key] !== null && typeof hdr[key] !== 'string') {
+      throw new Error(`Invalid .malfreplay payload: header.${key} must be a string`);
+    }
+  }
+  // An empty or missing team list means the header did not record teams (the match config does).
+  if (hdr.teams !== undefined && !(Array.isArray(hdr.teams) && hdr.teams.length === 0)) {
+    if (!Array.isArray(hdr.teams) || hdr.teams.length < MIN_REPLAY_TEAMS || hdr.teams.length > MAX_REPLAY_TEAMS) {
+      throw new Error(`Invalid .malfreplay payload: a replay holds ${MIN_REPLAY_TEAMS} to ${MAX_REPLAY_TEAMS} teams`);
+    }
+    for (let i = 0; i < hdr.teams.length; i++) {
+      const t = hdr.teams[i] as unknown;
+      if (!t || typeof t !== 'object' || Array.isArray(t)) {
+        throw new Error(`Invalid .malfreplay payload: team ${i} must be an object`);
+      }
+      const team = t as Record<string, unknown>;
+      for (const key of ['name', 'faction'] as const) {
+        if (team[key] !== undefined && team[key] !== null && typeof team[key] !== 'string') {
+          throw new Error(`Invalid .malfreplay payload: team ${i} ${key} must be a string`);
+        }
+      }
+    }
+  }
+  if (Array.isArray(obj.commands) && obj.commands.length > MAX_REPLAY_COMMANDS) {
+    throw new Error(`Invalid .malfreplay payload: more than ${MAX_REPLAY_COMMANDS} commands`);
+  }
+}
+
 export function validateAndNormalizeReplay(raw: unknown): ReplayData {
   if (!raw || typeof raw !== 'object') {
     throw new Error('Invalid .malfreplay payload: expected object');
@@ -175,9 +733,9 @@ export function validateAndNormalizeReplay(raw: unknown): ReplayData {
     throw new Error(`Unsupported replay format "${String(obj.format)}"`);
   }
   if (obj.v !== REPLAY_VERSION) {
-    throw new Error(`Unsupported replay version "${String(obj.v)}"`);
+    throw versionMismatchError('replay', obj.v, REPLAY_VERSION, 'replay format version');
   }
-  if (!obj.header || typeof obj.header !== 'object') {
+  if (!obj.header || typeof obj.header !== 'object' || Array.isArray(obj.header)) {
     throw new Error('Invalid .malfreplay payload: missing header');
   }
   const rawMapgenVersion =
@@ -188,6 +746,8 @@ export function validateAndNormalizeReplay(raw: unknown): ReplayData {
   if (!Array.isArray(obj.commands)) {
     throw new Error('Invalid .malfreplay payload: commands must be an array');
   }
+  // Version refusals come first so an old recording gets the plain version message.
+  validateReplayBounds(obj);
 
   const commands = (obj.commands as ReplayCommandInput[])
     .map((entry, idx) => {
@@ -199,21 +759,29 @@ export function validateAndNormalizeReplay(raw: unknown): ReplayData {
     })
     .sort((a, b) => a.tick - b.tick || a.seq - b.seq);
 
+  const tickRate =
+    typeof obj.tickRate === 'number' && Number.isFinite(obj.tickRate) && obj.tickRate > 0
+      ? obj.tickRate
+      : REPLAY_TICK_RATE;
   const maxCmdTick = commands.length > 0 ? commands[commands.length - 1].tick + 1 : 0;
   const totalTicks = Math.max(maxCmdTick, Math.max(0, Math.floor(Number(obj.totalTicks) || 0)));
+  const header = normalizeHeader(obj.header as ReplayHeaderInput);
+  const summary = normalizeSummary(obj.summary, header, totalTicks, tickRate);
+  const chat = normalizeChat(obj.chat);
+  const checkpoints = normalizeCheckpoints(obj.checkpoints);
 
   return {
     format: REPLAY_FORMAT,
     v: REPLAY_VERSION,
     mapgenVersion: MAPGEN_VERSION,
-    tickRate:
-      typeof obj.tickRate === 'number' && Number.isFinite(obj.tickRate) && obj.tickRate > 0
-        ? obj.tickRate
-        : REPLAY_TICK_RATE,
+    tickRate,
     createdAt: typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt) ? obj.createdAt : Date.now(),
-    header: normalizeHeader(obj.header as ReplayHeaderInput),
+    header,
     totalTicks,
     commands,
+    summary,
+    chat,
+    checkpoints,
   };
 }
 
@@ -221,12 +789,24 @@ export class PlaybackController {
   replay: ReplayData;
   sim: ReplaySimLike | null;
   onTickCommands: ((tick: number, commands: ReplayCommandEntry[]) => void) | null;
+  onCheckpointMismatch: ((info: CheckpointMismatchInfo) => void) | null;
+  onDivergenceCleared: (() => void) | null;
+  onVersionNotice: ((replaySimVersion: string, currentSimVersion: string) => void) | null;
   onEnded: (() => void) | null;
   tickRate: number;
+  maxKeyframes: number;
   stepDt: number;
   totalTicks: number;
   speed: number;
   _commandsByTick: Map<number, ReplayCommandEntry[]>;
+  _checkpointsByTick: Map<number, string>;
+  _keyframes: Map<number, PlaybackKeyframe>;
+  _mismatchNotified: boolean;
+  diverged: boolean;
+  /** Tick of the first checkpoint mismatch, or -1. */
+  divergedAtTick: number;
+  /** True while a seek runs; `update` steps nothing until it ends. */
+  seeking: boolean;
   currentTick: number;
   accumulator: number;
   playing: boolean;
@@ -237,7 +817,15 @@ export class PlaybackController {
     this.replay = validateAndNormalizeReplay(replayData);
     this.sim = options.sim || null;
     this.onTickCommands = typeof options.onTickCommands === 'function' ? options.onTickCommands : null;
+    this.onCheckpointMismatch =
+      typeof options.onCheckpointMismatch === 'function' ? options.onCheckpointMismatch : null;
+    this.onDivergenceCleared = typeof options.onDivergenceCleared === 'function' ? options.onDivergenceCleared : null;
+    this.onVersionNotice = typeof options.onVersionNotice === 'function' ? options.onVersionNotice : null;
     this.onEnded = typeof options.onEnded === 'function' ? options.onEnded : null;
+    this.maxKeyframes = Math.max(
+      2,
+      Math.floor(Number(options.maxKeyframes ?? MAX_PLAYBACK_KEYFRAMES) || MAX_PLAYBACK_KEYFRAMES)
+    );
 
     this.tickRate = this.replay.tickRate || REPLAY_TICK_RATE;
     this.stepDt = 1 / this.tickRate;
@@ -256,11 +844,114 @@ export class PlaybackController {
       bucket.push(cmd);
     }
 
+    this._checkpointsByTick = new Map();
+    for (const cp of this.replay.checkpoints || []) {
+      this._checkpointsByTick.set(cp.tick, cp.hash);
+    }
+
+    this._keyframes = new Map();
+    this._mismatchNotified = false;
+    this.diverged = false;
+    this.divergedAtTick = -1;
+    this.seeking = false;
     this.currentTick = 0;
     this.accumulator = 0;
     this.playing = Boolean(options.autoPlay);
     this.paused = false;
     this.ended = false;
+
+    this._notifyVersion();
+    if (this.sim) {
+      this.captureKeyframe(0, this.sim);
+      this._checkCheckpoint(0, this.sim);
+    }
+  }
+
+  /** Tell the viewer the replay comes from another simulation version, when it does. */
+  _notifyVersion(): void {
+    if (!replaySimVersionDiffers(this.replay.header)) return;
+    this.onVersionNotice?.(String(this.replay.header.simVersion), REPLAY_SIM_VERSION);
+  }
+
+  captureKeyframe(tick: number, sim: ReplaySimLike | null = this.sim): boolean {
+    if (!sim) return false;
+    if (this._keyframes.has(tick)) return true;
+    try {
+      if (typeof sim.captureKeyframe === 'function') {
+        this._keyframes.set(tick, sim.captureKeyframe());
+      } else if (typeof sim.serializeState === 'function') {
+        // Fallback for sim-likes without whole-sim keyframes: the save snapshot. It does not carry
+        // AI controller state, so a seek from it can differ when AI teams play.
+        this._keyframes.set(tick, cloneValue(sim.serializeState()));
+      } else {
+        return false;
+      }
+      this._thinKeyframes();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Keep at most `maxKeyframes`: drop the keyframe closest to its predecessor (never 0 or the newest). */
+  _thinKeyframes(): void {
+    while (this._keyframes.size > this.maxKeyframes) {
+      const ticks = [...this._keyframes.keys()].sort((a, b) => a - b);
+      let dropIdx = -1;
+      let bestGap = Infinity;
+      for (let i = 1; i < ticks.length - 1; i++) {
+        if (ticks[i] === 0) continue;
+        const gap = ticks[i + 1] - ticks[i - 1];
+        if (gap < bestGap) {
+          bestGap = gap;
+          dropIdx = i;
+        }
+      }
+      if (dropIdx < 0) return;
+      this._keyframes.delete(ticks[dropIdx]);
+    }
+  }
+
+  _restoreKeyframe(tick: number, sim: ReplaySimLike): boolean {
+    const kf = this._keyframes.get(tick);
+    if (!kf) return false;
+    let ok = false;
+    if (isSimKeyframe(kf)) {
+      ok = typeof sim.restoreKeyframe === 'function' ? sim.restoreKeyframe(kf) !== false : false;
+    } else if (typeof sim.restoreState === 'function') {
+      ok = sim.restoreState(cloneValue(kf)) !== false;
+    }
+    if (!ok) return false;
+    this.currentTick = tick;
+    // Restarting before the first mismatch: the re-simulated ticks are checked again.
+    if (this.diverged && tick < this.divergedAtTick) {
+      this.diverged = false;
+      this.divergedAtTick = -1;
+      this._mismatchNotified = false;
+      this.onDivergenceCleared?.();
+      this._notifyVersion();
+    }
+    return true;
+  }
+
+  _checkCheckpoint(tick: number, sim: ReplaySimLike | null): void {
+    if (!sim || this.diverged) return;
+    const expected = this._checkpointsByTick.get(tick);
+    if (!expected) return;
+    const actual = computeSimCheckpointHash(sim);
+    if (actual === expected) return;
+    this.diverged = true;
+    this.divergedAtTick = tick;
+    if (!this._mismatchNotified) {
+      this._mismatchNotified = true;
+      this.onCheckpointMismatch?.({
+        tick,
+        expected,
+        actual,
+        replaySimVersion: this.replay.header.simVersion || 'unknown',
+        currentSimVersion: REPLAY_SIM_VERSION,
+      });
+    }
   }
 
   setSpeed(speed: number): number {
@@ -306,7 +997,17 @@ export class PlaybackController {
     this.ended = false;
     this.playing = false;
     this.paused = false;
-    if (sim) this.sim = sim;
+    this.diverged = false;
+    this.divergedAtTick = -1;
+    this._mismatchNotified = false;
+    if (sim) {
+      this.sim = sim;
+      if (!this._restoreKeyframe(0, sim)) {
+        this.captureKeyframe(0, sim);
+      }
+      this.currentTick = 0;
+      this._checkCheckpoint(0, sim);
+    }
   }
 
   getCommandsForTick(tick: number): ReplayCommandEntry[] {
@@ -321,11 +1022,12 @@ export class PlaybackController {
     }));
   }
 
-  stepTick(sim: ReplaySimLike | null = this.sim): PlaybackStepResult {
-    if (this.ended) {
-      return { tick: this.currentTick, commands: [], ended: true };
-    }
+  _executeTick(sim: ReplaySimLike | null, checkCheckpoints: boolean): PlaybackStepResult {
     const tick = this.currentTick;
+    if (tick === 0 && !this._keyframes.has(0)) {
+      this.captureKeyframe(0, sim);
+    }
+
     const cmds = this.getCommandsForTick(tick);
 
     if (sim && typeof sim.executeNetCommand === 'function') {
@@ -343,7 +1045,17 @@ export class PlaybackController {
       sim.step(this.stepDt);
     }
 
-    this.currentTick = tick + 1;
+    const nextTick = tick + 1;
+    this.currentTick = nextTick;
+
+    if (nextTick > 0 && nextTick % KEYFRAME_INTERVAL_TICKS === 0 && !this._keyframes.has(nextTick)) {
+      this.captureKeyframe(nextTick, sim);
+    }
+
+    if (checkCheckpoints) {
+      this._checkCheckpoint(nextTick, sim);
+    }
+
     if (this.totalTicks > 0 && this.currentTick >= this.totalTicks) {
       this.ended = true;
       this.playing = false;
@@ -357,6 +1069,13 @@ export class PlaybackController {
     };
   }
 
+  stepTick(sim: ReplaySimLike | null = this.sim): PlaybackStepResult {
+    if (this.ended) {
+      return { tick: this.currentTick, commands: [], ended: true };
+    }
+    return this._executeTick(sim, true);
+  }
+
   stepTicks(count: number, sim: ReplaySimLike | null = this.sim): PlaybackStepResult[] {
     const n = Math.max(0, Math.floor(Number(count) || 0));
     const out: PlaybackStepResult[] = [];
@@ -366,8 +1085,86 @@ export class PlaybackController {
     return out;
   }
 
+  _prepareSeek(targetTick: number, sim: ReplaySimLike | null): number {
+    const clampedTarget = Math.max(0, Math.min(this.totalTicks, Math.floor(Number(targetTick) || 0)));
+    if (sim) this.sim = sim;
+    const activeSim = sim || this.sim;
+
+    // Nearest keyframe at or before the target. Going back always restores one; going forward
+    // restores one only when it is ahead of where playback already is.
+    let bestKfTick = -1;
+    for (const kfTick of this._keyframes.keys()) {
+      if (kfTick <= clampedTarget && kfTick > bestKfTick) bestKfTick = kfTick;
+    }
+    if (activeSim && bestKfTick >= 0) {
+      if (clampedTarget < this.currentTick || bestKfTick > this.currentTick) {
+        this._restoreKeyframe(bestKfTick, activeSim);
+      }
+    }
+
+    this.accumulator = 0;
+    this.ended = false;
+    return clampedTarget;
+  }
+
+  /**
+   * Synchronous seek using cached keyframes + deterministic fast-forward.
+   */
+  seekToTick(targetTick: number, sim: ReplaySimLike | null = this.sim): number {
+    this.seeking = true;
+    try {
+      const clampedTarget = this._prepareSeek(targetTick, sim);
+      const activeSim = sim || this.sim;
+      while (this.currentTick < clampedTarget) {
+        this._executeTick(activeSim, true);
+      }
+    } finally {
+      this.seeking = false;
+    }
+    this.ended = this.totalTicks > 0 && this.currentTick >= this.totalTicks;
+    if (this.ended) {
+      this.playing = false;
+    }
+    return this.currentTick;
+  }
+
+  /**
+   * Chunked non-blocking seek for responsive UI timeline scrubbing.
+   */
+  async seekToTickAsync(
+    targetTick: number,
+    sim: ReplaySimLike | null = this.sim,
+    opts: SeekAsyncOptions = {}
+  ): Promise<number> {
+    const chunkSize = Math.max(10, Math.floor(opts.chunkSize ?? 120));
+    this.seeking = true;
+    try {
+      const clampedTarget = this._prepareSeek(targetTick, sim);
+      const activeSim = sim || this.sim;
+
+      while (this.currentTick < clampedTarget) {
+        if (opts.signal?.cancelled) return this.currentTick;
+        const limit = Math.min(clampedTarget, this.currentTick + chunkSize);
+        while (this.currentTick < limit) {
+          this._executeTick(activeSim, true);
+        }
+        opts.onProgress?.(this.currentTick, clampedTarget);
+        if (this.currentTick < clampedTarget) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
+      }
+    } finally {
+      this.seeking = false;
+    }
+    this.ended = this.totalTicks > 0 && this.currentTick >= this.totalTicks;
+    if (this.ended) {
+      this.playing = false;
+    }
+    return this.currentTick;
+  }
+
   update(frameDt: number, sim: ReplaySimLike | null = this.sim): PlaybackStepResult[] {
-    if (!this.playing || this.paused || this.ended) return [];
+    if (!this.playing || this.paused || this.ended || this.seeking) return [];
     if (!Number.isFinite(frameDt) || frameDt <= 0) return [];
 
     this.accumulator += Math.min(frameDt, 0.25) * this.speed;
@@ -393,6 +1190,7 @@ export class PlaybackController {
       progress,
       elapsedSec: this.currentTick * this.stepDt,
       totalSec: total * this.stepDt,
+      diverged: this.diverged,
       header: this.replay.header,
     };
   }
@@ -402,6 +1200,10 @@ export class ReplayManager {
   _recording: boolean;
   _header: ReplayHeader;
   _commands: ReplayCommandEntry[];
+  _events: ReplayTimelineEvent[];
+  _chat: ReplayChatEntry[];
+  _checkpoints: ReplayCheckpoint[];
+  _summary: ReplaySummary | null;
   _cmdSeq: number;
   _createdAt: number;
   _totalTicks: number;
@@ -411,6 +1213,10 @@ export class ReplayManager {
     this._recording = false;
     this._header = normalizeHeader({});
     this._commands = [];
+    this._events = [];
+    this._chat = [];
+    this._checkpoints = [];
+    this._summary = null;
     this._cmdSeq = 0;
     this._createdAt = 0;
     this._totalTicks = 0;
@@ -421,6 +1227,10 @@ export class ReplayManager {
     this._recording = true;
     this._header = normalizeHeader(header);
     this._commands = [];
+    this._events = [];
+    this._chat = [];
+    this._checkpoints = [];
+    this._summary = null;
     this._cmdSeq = 0;
     this._createdAt = Date.now();
     this._totalTicks = 0;
@@ -432,6 +1242,11 @@ export class ReplayManager {
 
   getCommandCount(): number {
     return this._commands.length;
+  }
+
+  setTitle(title: string): void {
+    const clean = sanitizeReplayText(title, 80, '');
+    if (clean) this._header.title = clean;
   }
 
   advanceTick(tick: number): void {
@@ -460,9 +1275,40 @@ export class ReplayManager {
     return entry;
   }
 
-  stopRecording(finalTick: number | null = null): ReplayData {
+  recordEvent(event: ReplayTimelineEvent): void {
+    if (!this._recording) return;
+    const clean = normalizeEvents([event])[0];
+    if (clean) this._events.push(clean);
+  }
+
+  recordChat(tick: number, team: number, senderName: string, text: string): void {
+    if (!this._recording) return;
+    const clean = normalizeChat([{ tick, team, senderName, text }])[0];
+    if (clean) this._chat.push(clean);
+  }
+
+  recordCheckpoint(tick: number, hash: string): void {
+    if (!this._recording || !hash) return;
+    const cleanTick = Math.max(0, Math.floor(Number(tick) || 0));
+    if (this._checkpoints.length > 0 && this._checkpoints[this._checkpoints.length - 1].tick === cleanTick) return;
+    this._checkpoints.push({ tick: cleanTick, hash: String(hash) });
+  }
+
+  setSummary(summary: Partial<ReplaySummary>): void {
+    const total = Math.max(this._totalTicks, 0);
+    const merged = {
+      ...summary,
+      events: Array.isArray(summary.events) && summary.events.length > 0 ? summary.events : this._events,
+    };
+    this._summary = normalizeSummary(merged, this._header, total, REPLAY_TICK_RATE);
+  }
+
+  stopRecording(finalTick: number | null = null, summary: Partial<ReplaySummary> | null = null): ReplayData {
     if (finalTick !== null && finalTick !== undefined && Number.isFinite(Number(finalTick))) {
       this._totalTicks = Math.max(this._totalTicks, Math.max(0, Math.floor(Number(finalTick))));
+    }
+    if (summary) {
+      this.setSummary(summary);
     }
     this._recording = false;
     return this.getReplayData();
@@ -471,14 +1317,25 @@ export class ReplayManager {
   getReplayData(): ReplayData {
     const sortedCommands = this._commands.slice().sort((a, b) => a.tick - b.tick || a.seq - b.seq);
     const minTotal = sortedCommands.length > 0 ? sortedCommands[sortedCommands.length - 1].tick + 1 : 0;
+    const totalTicks = Math.max(this._totalTicks, minTotal);
+    const header = normalizeHeader(this._header);
+    const summary = this._summary
+      ? normalizeSummary(
+          { ...this._summary, events: this._events.length > 0 ? this._events : this._summary.events },
+          header,
+          totalTicks,
+          REPLAY_TICK_RATE
+        )
+      : normalizeSummary({ events: this._events }, header, totalTicks, REPLAY_TICK_RATE);
+
     return {
       format: REPLAY_FORMAT,
       v: REPLAY_VERSION,
       mapgenVersion: this._header.mapgenVersion,
       tickRate: REPLAY_TICK_RATE,
       createdAt: this._createdAt || Date.now(),
-      header: normalizeHeader(this._header),
-      totalTicks: Math.max(this._totalTicks, minTotal),
+      header,
+      totalTicks,
       commands: sortedCommands.map((c) => ({
         tick: c.tick,
         seq: c.seq,
@@ -486,6 +1343,9 @@ export class ReplayManager {
         cmd: c.cmd,
         payload: cloneValue(c.payload),
       })),
+      summary,
+      chat: this._chat.slice().sort((a, b) => a.tick - b.tick),
+      checkpoints: this._checkpoints.slice().sort((a, b) => a.tick - b.tick),
     };
   }
 

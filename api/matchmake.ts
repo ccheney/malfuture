@@ -27,6 +27,7 @@ const ROOM_CODE_RE = new RegExp(`^MALF-[${ROOM_ALPHABET}]{4}$`);
 const HOST_SECRET_RE = /^[0-9a-f]{32}$/;
 const DEFAULT_TTL_SEC = 45;
 const MAX_BODY_BYTES = 65536;
+const MAX_HOST_NAME_LEN = 28; // matches the 28-character callsign limit
 const INDEX_KEY = 'mm:index';
 const ROOM_KEY_PREFIX = 'mm:room:';
 const NONCE_KEY_PREFIX = 'mm:nonce:';
@@ -550,7 +551,7 @@ async function executeAction(
     const record: RoomRecord = {
       code,
       hostSecret,
-      hostName: sanitizeText(body.callsign, 20, 'Commander'),
+      hostName: sanitizeText(body.callsign, MAX_HOST_NAME_LEN, 'Commander'),
       players: 1,
       maxPlayers,
       mapId: sanitizeText(body.mapId, 32, 'rustbasin'),
@@ -591,7 +592,7 @@ async function executeAction(
 
     const pqcKeys = extractRoomPqcKeys(body, existing);
     const maxPlayers = clampInt(body.maxPlayers, 2, 6, 2);
-    const players = clampInt(body.players, 1, 6, 1);
+    const players = body.players !== undefined ? clampInt(body.players, 0, 6, 0) : 1;
     if (players >= maxPlayers) {
       await store.deleteRoom(code);
       return { statusCode: 200, payload: { ok: true, listed: false, reason: 'full' } };
@@ -601,7 +602,7 @@ async function executeAction(
     const record: RoomRecord = {
       code,
       hostSecret,
-      hostName: sanitizeText(body.hostName || body.callsign, 20, existing?.hostName || 'Commander'),
+      hostName: sanitizeText(body.hostName || body.callsign, MAX_HOST_NAME_LEN, existing?.hostName || 'Commander'),
       players,
       maxPlayers,
       mapId: sanitizeText(body.mapId, 32, existing?.mapId || 'rustbasin'),
@@ -644,7 +645,7 @@ async function executeAction(
     }
 
     const maxPlayers = clampInt(body.maxPlayers, 2, 6, existing?.maxPlayers || 2);
-    const players = clampInt(body.players, 1, 6, existing?.players || 1);
+    const players = clampInt(body.players, 0, 6, existing?.players ?? 1);
     if (players >= maxPlayers) {
       await store.deleteRoom(code);
       return { statusCode: 200, payload: { ok: true, listed: false, reason: 'full' } };
@@ -654,7 +655,7 @@ async function executeAction(
     const record: RoomRecord = {
       code,
       hostSecret: existing ? existing.hostSecret : HOST_SECRET_RE.test(secret) ? secret : generateHostSecret(),
-      hostName: sanitizeText(body.hostName || body.callsign, 20, existing?.hostName || 'Commander'),
+      hostName: sanitizeText(body.hostName || body.callsign, MAX_HOST_NAME_LEN, existing?.hostName || 'Commander'),
       players,
       maxPlayers,
       mapId: sanitizeText(body.mapId, 32, existing?.mapId || 'rustbasin'),
