@@ -1301,3 +1301,59 @@ test('sprite and smoke batch: a restored context builds a new one, dispose frees
   }
   assert.deepEqual(calls, [false, true]);
 });
+
+// ============================================================================
+// #100 Every hazard has a board, and every board the list names is the board the pass draws
+// ============================================================================
+test('hazard boards: every hazard on a played preset has one, and each listed board is drawn on its prop (#100)', async () => {
+  const { generateMap, resolveMapSeed } = await import('../src/game/mapGen.js');
+  const { collectMapHazards, HAZARD_BOARD_RADIUS } = await import('../src/game/map/wayfindingSigns.js');
+  const { buildWayfindingPlan, resolveWayfindingSlotForProp } = await import('../src/engine/wayfindingAtlas.js');
+  const { collectVisibleSignageQuads, resolvePropSignageMounts, PROP_SIGNAGE_MOUNTS } =
+    await import('../src/engine/render/signagePass.js');
+  for (const mapId of ['bridgehead', 'maglev_ringline']) {
+    const map = generateMap(mapId, resolveMapSeed(mapId));
+    const signs = buildWayfindingSignList(map);
+    const report = auditSignTruth(map, signs);
+    assert.equal(report.hazardsMissingWarningSignCount, 0, `${mapId}: ${report.violations.join('; ')}`);
+    assert.equal(report.passed, true, `${mapId}: ${report.violations.join('; ')}`);
+
+    // One board names one hazard, and every hazard is named by at least one board.
+    const hazards = collectMapHazards(map);
+    const boards = signs.filter((s) => s.kind === 'hazard');
+    for (const h of hazards)
+      assert.ok(
+        boards.some((b) => b.hazardId === h.id),
+        `${mapId}: ${h.id} has a board`
+      );
+
+    // Each listed board stands on a prop whose hazard mount the pass keeps, and the pass draws it there.
+    const anchors = hazards.map((h) => [(h.tx + 0.5) * TILE_SIZE, (h.tz + 0.5) * TILE_SIZE]);
+    const plan = buildWayfindingPlan(map);
+    const propByKey = new Map(map.props.map((p) => [wayfindingPropKey(p), p]));
+    const boardProps = boards.map((b) => propByKey.get(b.propKey)).filter((p) => PROP_SIGNAGE_MOUNTS[p?.type]);
+    assert.ok(boardProps.length >= hazards.length, `${mapId}: a mounted board per hazard`);
+    for (const p of boardProps) {
+      const kept = resolvePropSignageMounts(p.type, p.x, p.z, anchors);
+      assert.ok(
+        kept.some((m) => m.slotType === 'hazard'),
+        `${mapId}: ${p.type} board within ${HAZARD_BOARD_RADIUS} tiles keeps its mount`
+      );
+      const quads = collectVisibleSignageQuads({
+        staticProps: [p],
+        sim: { map, fog: null },
+        wayfindingPlan: plan,
+        camTargetX: p.x,
+        camTargetZ: p.z,
+        maxDist: 1e6,
+        ignoreFog: true,
+      });
+      assert.ok(
+        quads.some((q) => Math.hypot(q.cx - p.x, q.cz - p.z) < 3),
+        `${mapId}: the ${p.type} board at (${p.x}, ${p.z}) is drawn`
+      );
+      const slot = resolveWayfindingSlotForProp(p, plan, 'hazard', 0);
+      if (slot >= 0) assert.equal(plan.signBySlot.get(slot)?.kind, 'hazard', 'its plate is a hazard plate');
+    }
+  }
+});

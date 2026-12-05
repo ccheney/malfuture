@@ -86,6 +86,7 @@ export interface WayfindingSignMapInput {
   streetTransformers?: ReadonlyArray<WayfindingHazardAnchorLike>;
   stealthParks?: ReadonlyArray<WayfindingHazardAnchorLike>;
   collapsibleChokes?: ReadonlyArray<WayfindingHazardAnchorLike>;
+  seepNodes?: ReadonlyArray<WayfindingHazardAnchorLike>;
 }
 
 /** Destination sign props and the yaw offsets of their sign faces (from the signage mount table). */
@@ -103,14 +104,21 @@ export const CROSSING_SIGN_PROPS: ReadonlySet<string> = new Set([
   'viaductDeck',
   'causewayCulvert',
 ]);
-export const HAZARD_BOARD_PROPS: ReadonlySet<string> = new Set([
+/**
+ * Props whose sign mount carries a hazard board (#100): the barrier and pipe fences and the passable
+ * chevron warning row. Map generation stands a warning row beside any hazard with none of these within
+ * `HAZARD_BOARD_RADIUS`, so every hazard has a board.
+ */
+export const HAZARD_WARNING_BOARD_PROPS: ReadonlySet<string> = new Set([
   'jerseyBarrierRun',
   'checkpointBarricade',
   'concreteRetainingWall',
   'pipelineJunctionValve',
   'pipelineSegmentRun',
-  'cantileverSignMast',
+  'chevronPostRow',
 ]);
+/** Props that carry a hazard board in the sign list: the same props, so every listed board is drawn. */
+export const HAZARD_BOARD_PROPS: ReadonlySet<string> = HAZARD_WARNING_BOARD_PROPS;
 export const CLOSED_ROAD_SIGN_PROPS: ReadonlySet<string> = new Set([
   'cantileverSignMast',
   'checkpointBarricade',
@@ -404,10 +412,13 @@ export function collectMapHazards(mapData: WayfindingSignMapInput): HazardAnchor
   push(mapData.streetTransformers, 'emp', 'transformer');
   push(mapData.stealthParks, 'stealth', 'stealth_park');
   push(mapData.collapsibleChokes, 'choke', 'choke');
+  push(mapData.seepNodes, 'acid', 'seep');
   const sites = mapData.sceneSites || [];
   for (let i = 0; i < sites.length; i++) {
     const s = sites[i];
     if (!s || !s.hazardKind) continue;
+    // A grounding site carries its hazard's id as `anchorId`; it is the same hazard, not a second one.
+    if (s.anchorId !== undefined && hazards.some((h) => h.id === String(s.anchorId))) continue;
     if (hazards.some((h) => h.kind === s.hazardKind && Math.hypot(h.tx - s.tx, h.tz - s.tz) <= 5.0)) continue;
     hazards.push({ id: String(s.anchorId ?? s.id), kind: s.hazardKind, tx: s.tx, tz: s.tz });
   }
@@ -793,18 +804,47 @@ export function buildWayfindingSignList(map: WayfindingSignMapInput | null | und
     });
   }
 
-  // 4. Hazard boards: each fence or mast near a hazard names that hazard's type and cause.
+  // 4. Hazard boards: each fence, pipe or warning row near a hazard names that hazard's type and cause.
+  // First hazards and board props within HAZARD_BOARD_RADIUS are matched one to one (a maximum
+  // matching, nearest props tried first), so no hazard goes without a board while one could carry it;
+  // then the other board props near a hazard name the nearest.
   const hazards = collectMapHazards(map);
   const causeById = new Map<string, string>();
-  for (const e of entries) {
-    if (!HAZARD_BOARD_PROPS.has(e.prop.type) || taken.has(e.key)) continue;
-    let best: HazardAnchorSpec | null = null;
-    let bestD = HAZARD_BOARD_RADIUS;
-    for (const hz of hazards) {
-      const d = Math.hypot(hz.tx - e.tx, hz.tz - e.tz);
-      if (d <= bestD) {
-        bestD = d;
-        best = hz;
+  const boardEntries = entries.filter((e) => HAZARD_BOARD_PROPS.has(e.prop.type) && !taken.has(e.key));
+  const candidates: number[][] = hazards.map((hz) =>
+    boardEntries
+      .map((e, i) => [i, Math.hypot(hz.tx - e.tx, hz.tz - e.tz)] as const)
+      .filter(([, d]) => d <= HAZARD_BOARD_RADIUS)
+      .sort((a, b) => a[1] - b[1] || a[0] - b[0])
+      .map(([i]) => i)
+  );
+  const hazardOfBoard = new Array<number>(boardEntries.length).fill(-1);
+  const tryAssign = (h: number, seen: Uint8Array): boolean => {
+    for (const bi of candidates[h]) {
+      if (seen[bi]) continue;
+      seen[bi] = 1;
+      if (hazardOfBoard[bi] < 0 || tryAssign(hazardOfBoard[bi], seen)) {
+        hazardOfBoard[bi] = h;
+        return true;
+      }
+    }
+    return false;
+  };
+  for (let h = 0; h < hazards.length; h++) tryAssign(h, new Uint8Array(boardEntries.length));
+  const hazardForEntry = new Map<string, HazardAnchorSpec>();
+  for (let bi = 0; bi < boardEntries.length; bi++) {
+    if (hazardOfBoard[bi] >= 0) hazardForEntry.set(boardEntries[bi].key, hazards[hazardOfBoard[bi]]);
+  }
+  for (const e of boardEntries) {
+    let best: HazardAnchorSpec | null = hazardForEntry.get(e.key) ?? null;
+    if (!best) {
+      let bestD = HAZARD_BOARD_RADIUS;
+      for (const hz of hazards) {
+        const d = Math.hypot(hz.tx - e.tx, hz.tz - e.tz);
+        if (d <= bestD) {
+          bestD = d;
+          best = hz;
+        }
       }
     }
     if (!best) continue;

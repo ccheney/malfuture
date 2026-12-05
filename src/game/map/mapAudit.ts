@@ -44,6 +44,7 @@ import {
   type Place,
 } from './worldGraph.js';
 import {
+  buildWayfindingSignList,
   CLOSED_ROAD_END_RADIUS,
   collectMapHazards,
   createRoadGraphQueryCtx,
@@ -1494,149 +1495,9 @@ function buildAnchorFairnessReport(
   };
 }
 
-const HAZARD_PERIMETER_SIGN_PROPS = new Set<string>([
-  'jerseyBarrierRun',
-  'checkpointBarricade',
-  'concreteRetainingWall',
-  'pipelineJunctionValve',
-  'cantileverSignMast',
-  'crosswalkSignalArch',
-  'chevronPostRow',
-]);
-
-const CAUSEWAY_HOST_SIGN_PROPS = new Set<string>([
-  'neonLanternArch',
-  'highwayGantrySpan',
-  'causewayCulvert',
-  'roofedTunnelPortal',
-]);
-
-const DESTINATION_SIGN_PROPS = new Set<string>(['highwayGantrySpan', 'cantileverSignMast', 'highwayTollBooth']);
-
 /**
- * Derive canonical worldGraph wayfinding sign data purely from `MapDataFields`
- * (`worldGraph`, `props`, `sceneSites`, and hazard anchors) with zero engine/UI/AI imports.
- */
-export function deriveWayfindingSigns(mapData: MapDataFields): WayfindingSignSpec[] {
-  const signs: WayfindingSignSpec[] = [];
-  const graph = mapData.worldGraph;
-  const tileSize = mapData.tileSize || 2;
-  const props = mapData.props || [];
-
-  if (graph && Array.isArray(graph.places) && Array.isArray(graph.links)) {
-    const queryCtx = createRoadGraphQueryCtx(graph);
-    const namedDestinations = graph.places.filter(
-      (p) =>
-        p &&
-        typeof p.name === 'string' &&
-        p.name.trim().length > 0 &&
-        (p.kind === 'district' || p.kind === 'base' || p.kind === 'portal' || p.kind === 'scene')
-    );
-
-    let destIdx = 0;
-    for (let i = 0; i < props.length; i++) {
-      const pr = props[i];
-      if (!pr || !DESTINATION_SIGN_PROPS.has(pr.type)) continue;
-      const stx = Math.round(pr.x / tileSize);
-      const stz = Math.round(pr.z / tileSize);
-
-      const nearSevered = graph.links.find(
-        (l) => l.state === 'severed' && l.path.length >= 2 && distanceToPath(stx, stz, l.path) <= 6.5
-      );
-      if (nearSevered) {
-        signs.push({
-          id: `sign_closed_${nearSevered.id}_${destIdx++}`,
-          kind: 'closed_road',
-          tx: stx,
-          tz: stz,
-          propType: pr.type,
-          closedLinkId: nearSevered.id,
-        });
-        continue;
-      }
-
-      const roadHit = findNearestIntactRoadLink(queryCtx.intactRoadLinks, stx, stz, 7.5);
-      if (!roadHit) continue;
-
-      const anchor = resolveSignRoadAnchor(queryCtx, stx, stz);
-      const reachable: Array<{ place: Place; dist: number }> = [];
-      for (let pi = 0; pi < namedDestinations.length; pi++) {
-        const destPlace = namedDestinations[pi];
-        const dist = getAnchoredSignToPlaceDistance(anchor, destPlace.id);
-        if (!Number.isFinite(dist) || dist < 4.0) continue;
-        reachable.push({ place: destPlace, dist });
-      }
-      reachable.sort((a, b) => a.dist - b.dist || a.place.id - b.place.id);
-      if (reachable.length > 0) {
-        const picked = reachable.slice(0, 2).map((r) => ({
-          placeName: r.place.name,
-          placeId: r.place.id,
-          distanceTiles: Math.round(r.dist),
-        }));
-        signs.push({
-          id: `sign_dest_${pr.id ?? destIdx}`,
-          kind: 'destination',
-          tx: stx,
-          tz: stz,
-          propType: pr.type,
-          destinations: picked,
-        });
-        destIdx++;
-      }
-    }
-
-    for (let i = 0; i < graph.links.length; i++) {
-      const l = graph.links[i];
-      if (l.state !== 'severed' || l.path.length < 2) continue;
-      if (signs.some((s) => s.kind === 'closed_road' && s.closedLinkId === l.id)) continue;
-      const mid = l.path[Math.floor(l.path.length / 2)];
-      signs.push({
-        id: `sign_closed_${l.id}`,
-        kind: 'closed_road',
-        tx: mid[0],
-        tz: mid[1],
-        closedLinkId: l.id,
-      });
-    }
-  }
-
-  const hazards = collectMapHazards(mapData);
-  const maxHazardSignDistSq = 8 * tileSize * (8 * tileSize);
-  for (let hi = 0; hi < hazards.length; hi++) {
-    const hz = hazards[hi];
-    const hwx = (hz.tx + 0.5) * tileSize;
-    const hwz = (hz.tz + 0.5) * tileSize;
-    const warningProp =
-      props.find((pr) => {
-        if (!pr || !HAZARD_PERIMETER_SIGN_PROPS.has(pr.type)) return false;
-        const dx = pr.x - hwx;
-        const dz = pr.z - hwz;
-        return dx * dx + dz * dz <= maxHazardSignDistSq;
-      }) ||
-      props.find((pr) => {
-        if (!pr || !CAUSEWAY_HOST_SIGN_PROPS.has(pr.type)) return false;
-        const dx = pr.x - hwx;
-        const dz = pr.z - hwz;
-        return dx * dx + dz * dz <= maxHazardSignDistSq;
-      });
-    if (warningProp) {
-      signs.push({
-        id: `sign_hazard_${hz.kind}_${hz.id}`,
-        kind: 'hazard',
-        tx: Math.round(warningProp.x / tileSize),
-        tz: Math.round(warningProp.z / tileSize),
-        propType: warningProp.type,
-        hazardKind: hz.kind,
-        hazardId: hz.id,
-      });
-    }
-  }
-
-  return signs;
-}
-
-/**
- * Audit canonical worldGraph wayfinding sign truth:
+ * Audit wayfinding sign truth on the list the atlas paints (`buildWayfindingSignList`, one entry per
+ * prop face), unless a list is passed in:
  * - 0 destination signs naming an unreachable or missing place
  * - All destination sign distances match worldGraph path length within 1 tile
  * - 100% of hazards have a perimeter warning sign
@@ -1646,7 +1507,7 @@ export function auditSignTruth(
   customSigns?: ReadonlyArray<WayfindingSignSpec>
 ): SignTruthReport {
   const graph = mapData.worldGraph;
-  const signs: ReadonlyArray<WayfindingSignSpec> = customSigns ?? deriveWayfindingSigns(mapData);
+  const signs: ReadonlyArray<WayfindingSignSpec> = customSigns ?? buildWayfindingSignList(mapData);
 
   const placeById = new Map<number, Place>();
   const placeByName = new Map<string, Place>();

@@ -19,6 +19,7 @@ import {
   type SignageState,
 } from '../htmlSignageAtlas.js';
 import { sampleTileFogState } from './groundLayers.js';
+import { HAZARD_BOARD_RADIUS, collectMapHazards, type WayfindingSignMapInput } from '../../game/map/wayfindingSigns.js';
 import {
   WayfindingAtlas,
   getWayfindingSlotUv,
@@ -396,6 +397,8 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   concreteRetainingWall: [{ x: 0, y: 1.08, z: 0.055, w: 0.52, h: 0.52, yaw: 0, slotType: 'hazard' }],
   pipelineJunctionValve: [{ x: -0.36, y: 0.82, z: 0.545, w: 0.48, h: 0.48, yaw: 0, slotType: 'hazard' }],
   pipelineSegmentRun: [{ x: 0, y: 0.68, z: 0.635, w: 0.44, h: 0.44, yaw: 0, slotType: 'hazard' }],
+  // Hazard board on the middle chevron post of the passable warning row (#100).
+  chevronPostRow: [{ x: 0, y: 0.46, z: 0.14, w: 0.34, h: 0.34, yaw: 0, slotType: 'hazard' }],
   ...WAVE7_SIGNAGE_MOUNTS,
 
   // Wave 7 Ruins & Megastructure dead/unlit sign mounts (#70)
@@ -526,11 +529,12 @@ function getInfluenceTint(sim: RenderSimulationLike | null | undefined, wx: numb
 const SIGNAGE_CHUNK_GRID = 8;
 
 /**
- * A `hazard` mount (sq_hazard, slot 10) is shown only on a prop within this many tiles of a hazard
- * anchor (geothermal vent or cryo leak), so the sign means a hazard is actually there. Barriers,
+ * A `hazard` mount (sq_hazard, slot 10) is shown only on a prop within this many tiles of a map hazard
+ * (any of the six kinds the sign list knows), so the sign means a hazard is actually there. It is the
+ * sign list's own board radius, so a board the list names is the board the pass draws, and barriers,
  * retaining walls and pipelines elsewhere (highway dressing, checkpoints, outskirts) carry no sign.
  */
-export const HAZARD_SIGN_RADIUS_TILES = 5;
+export const HAZARD_SIGN_RADIUS_TILES = HAZARD_BOARD_RADIUS;
 
 interface SignageIndexEntry {
   prop: PropInstanceLike;
@@ -551,38 +555,24 @@ interface SignageSpatialIndex {
   tintCache: Map<PropInstanceLike, RgbTuple | null>;
 }
 
-type HazardAnchorLike = { x?: number; z?: number; tx?: number; tz?: number } | null | undefined;
-
 /**
- * Hazard anchor sources for the hazard sign gate: the live hazard system's vents and leaks (the
- * positions the player sees, after cryo snapping), else the map's generated anchors.
+ * Hazard anchor sources for the hazard sign gate: the map itself, whose hazards (`collectMapHazards`)
+ * are the ones the wayfinding sign list puts boards beside.
  */
 function getHazardAnchorSources(sim: RenderSimulationLike | null | undefined): [unknown, unknown] {
-  const hz = sim?.hazards as { geoVents?: unknown; cryoLeaks?: unknown } | null | undefined;
-  const map = sim?.map as { geoVents?: unknown; cryoLeaks?: unknown } | null | undefined;
-  const vents = Array.isArray(hz?.geoVents) ? hz.geoVents : Array.isArray(map?.geoVents) ? map.geoVents : null;
-  const leaks = Array.isArray(hz?.cryoLeaks) ? hz.cryoLeaks : Array.isArray(map?.cryoLeaks) ? map.cryoLeaks : null;
-  return [vents, leaks];
+  return [sim?.map ?? null, null];
 }
 
 function collectHazardAnchorsWorld(sources: [unknown, unknown]): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  for (const src of sources) {
-    if (!Array.isArray(src)) continue;
-    for (let i = 0; i < src.length; i++) {
-      const a = src[i] as HazardAnchorLike;
-      if (!a) continue;
-      const ax = typeof a.x === 'number' ? a.x : typeof a.tx === 'number' ? (a.tx + 0.5) * TILE_SIZE : NaN;
-      const az = typeof a.z === 'number' ? a.z : typeof a.tz === 'number' ? (a.tz + 0.5) * TILE_SIZE : NaN;
-      if (Number.isFinite(ax) && Number.isFinite(az)) out.push([ax, az]);
-    }
-  }
-  return out;
+  const map = sources[0] as WayfindingSignMapInput | null;
+  if (!map) return [];
+  return collectMapHazards(map).map((h) => [(h.tx + 0.5) * TILE_SIZE, (h.tz + 0.5) * TILE_SIZE]);
 }
 
 /**
  * Mounts a prop actually shows: all of its type's mounts, minus `hazard` mounts unless the prop is
  * within `HAZARD_SIGN_RADIUS_TILES` of a hazard anchor. Computed once per map in the spatial index.
+ * Distances are measured from the prop's tile, as the sign list measures them.
  */
 export function resolvePropSignageMounts(
   type: string,

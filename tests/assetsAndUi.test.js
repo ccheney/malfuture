@@ -2081,6 +2081,7 @@ test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (s
     'concreteRetainingWall',
     'pipelineJunctionValve',
     'pipelineSegmentRun',
+    'chevronPostRow',
   ];
   for (const propType of HAZARD_TYPES) {
     assert.ok(
@@ -2102,8 +2103,10 @@ test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (s
   const hazardRadius = HAZARD_SIGN_RADIUS_TILES * TILE_SIZE;
 
   const sim = new Simulation({ mapId: 'blackout_megaplex', enableAI: false });
-  const anchors = [...sim.hazards.geoVents, ...sim.hazards.cryoLeaks].map((a) => [a.x, a.z]);
-  assert.ok(anchors.length > 0, 'Match must have geo vents or cryo leaks');
+  // The gate uses the map hazards the wayfinding sign list puts boards beside, all six kinds (#100).
+  const { collectMapHazards } = await import('../src/game/map/wayfindingSigns.js');
+  const anchors = collectMapHazards(sim.map).map((h) => [(h.tx + 0.5) * TILE_SIZE, (h.tz + 0.5) * TILE_SIZE]);
+  assert.ok(anchors.length > 0, 'Match must have hazards');
   const distToHazard = (x, z) => Math.min(...anchors.map(([ax, az]) => Math.hypot(x - ax, z - az)));
 
   // Synthetic props: a barrier beside a hazard, one far from any hazard, and fog-gated copies.
@@ -2142,7 +2145,7 @@ test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (s
   assert.equal(powerQuads.length, 1, 'Only the explored substation emits bldg_power');
   assert.equal(quads.length, 2, 'A barrier far from any hazard and unexplored props emit nothing');
 
-  // Real match props: the hazard mount follows distance to a vent or leak, not prop type.
+  // Real match props: the hazard mount follows distance to a hazard, not prop type.
   const candidates = sim.map.props.filter((p) => HAZARD_TYPES.includes(p.type));
   const near = candidates.filter((p) => distToHazard(p.x, p.z) <= hazardRadius);
   const far = candidates.filter((p) => distToHazard(p.x, p.z) > hazardRadius);

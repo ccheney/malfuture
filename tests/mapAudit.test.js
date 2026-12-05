@@ -2,8 +2,9 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { generateMap, MAPGEN_VERSION } from '../src/game/mapGen.js';
-import { auditMap } from '../src/game/map/mapAudit.js';
+import { generateMap, MAPGEN_VERSION, resolveMapSeed } from '../src/game/mapGen.js';
+import { auditMap, auditSignTruth } from '../src/game/map/mapAudit.js';
+import { buildWayfindingSignList } from '../src/game/map/wayfindingSigns.js';
 import { Simulation } from '../src/game/simulation.js';
 import { getInspectableMapObjects, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
@@ -19,6 +20,7 @@ import {
   assertPhase2aRows,
   assertPhase2bRows,
   assertPhase3Rows,
+  assertPhase5Rows,
   assertEveryMap,
   mapDataOnly,
   summarizePhase2a,
@@ -257,6 +259,78 @@ test('Phase 2b Map Audit: all 21 presets enforce the scene rule rows (#56-#64)',
 test('Phase 3 Map Audit: all 21 presets hold their kerb-accent share of district props (#19)', () => {
   const { presets: reports } = collectReports();
   assertEveryMap('presets', reports, (report) => assertPhase3Rows(report.mapId, report));
+});
+
+// ---------------------------------------------------------------------------
+// Phase 5 (#100): the sign list the atlas paints, built from every resolved prop face, tells the truth
+// on all 21 presets; the sweep shards run the same rows on the 200 procedural seeds.
+// ---------------------------------------------------------------------------
+test('Phase 5 Map Audit: all 21 presets hold the sign-truth rows (#100)', () => {
+  const { presets: reports } = collectReports();
+  assertEveryMap('presets', reports, (report) => assertPhase5Rows(report.mapId, report));
+});
+
+// A sign is painted from the graph as it stood. Severing a link the sign's route uses must make the
+// painted list fail the audit, and the list built again from the severed graph must pass.
+function withLinkState(map, linkId, state) {
+  return {
+    ...map,
+    worldGraph: {
+      ...map.worldGraph,
+      links: map.worldGraph.links.map((l) => (l.id === linkId ? { ...l, state } : l)),
+    },
+  };
+}
+
+test('Phase 5 Map Audit: severing a link a destination sign relies on fails the painted list, and the rebuilt list passes (#100)', () => {
+  const map = generateMap('rustbasin', resolveMapSeed('rustbasin'));
+  const painted = buildWayfindingSignList(map);
+  const base = auditSignTruth(map, painted);
+  assert.equal(base.passed, true, 'the painted list passes on the map it was built from');
+  const unboarded = auditSignTruth(
+    map,
+    painted.filter((s) => s.kind !== 'hazard')
+  );
+  assert.ok(base.hazardsTotal > 0);
+  assert.equal(unboarded.hazardsMissingWarningSignCount, base.hazardsTotal, 'a list with no hazard boards fails');
+  const destSigns = painted.filter((s) => s.kind === 'destination' && (s.destinations?.length ?? 0) > 0);
+  assert.ok(destSigns.length > 0);
+  const roadLinks = map.worldGraph.links.filter((l) => l.state !== 'severed' && l.path?.length > 1);
+  let found = null;
+  for (const sign of destSigns) {
+    for (const link of roadLinks) {
+      const cut = withLinkState(map, link.id, 'severed');
+      const report = auditSignTruth(cut, [sign]);
+      if (report.unreachableOrMissingDestinationCount + report.distanceMismatchCount > 0) {
+        found = { sign, link, cut, report };
+        break;
+      }
+    }
+    if (found) break;
+  }
+  assert.ok(found, 'some road link carries a destination sign route');
+  assert.equal(
+    auditSignTruth(map, [found.sign]).distanceMismatchCount,
+    0,
+    'the same sign holds on the map it was built from'
+  );
+  assert.equal(auditSignTruth(found.cut, painted).passed, false, 'the whole painted list fails on the severed map');
+  const rebuilt = buildWayfindingSignList(found.cut);
+  const again = auditSignTruth(found.cut, rebuilt);
+  assert.equal(again.passed, true, `the rebuilt list passes: ${again.violations.slice(0, 3).join('; ')}`);
+});
+
+test('Phase 5 Map Audit: a ROAD CLOSED board beside a link that is open again fails the audit (#100)', () => {
+  const map = generateMap('shattered_causeway', resolveMapSeed('shattered_causeway'));
+  const painted = buildWayfindingSignList(map);
+  const closed = painted.filter((s) => s.kind === 'closed_road');
+  assert.ok(closed.length > 0, 'shattered_causeway paints a ROAD CLOSED board');
+  const base = auditSignTruth(map, painted);
+  assert.equal(base.closedRoadViolationCount, 0);
+  const reopened = withLinkState(map, closed[0].closedLinkId, 'intact');
+  const report = auditSignTruth(reopened, closed);
+  assert.equal(report.passed, false);
+  assert.ok(report.closedRoadViolationCount >= 1);
 });
 
 // ---------------------------------------------------------------------------

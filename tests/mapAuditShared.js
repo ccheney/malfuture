@@ -479,6 +479,25 @@ export function assertPhase3Rows(key, report, { ceiling = DISTRICT_KERB_ACCENT_S
   );
 }
 
+// Phase 5 (#100): the sign list the atlas paints (one entry per prop face) tells the truth. Every
+// destination names a place the intact roads reach, at the road distance within a tile; every
+// ROAD CLOSED board stands at a severed link; every hazard has a board that names it; and each map
+// has destination signs.
+export function assertPhase5Rows(key, report) {
+  const st = report.signTruth;
+  assert.ok(st.destinationSignsCount > 0, `${key}: no destination signs (#100)`);
+  assert.equal(st.unreachableOrMissingDestinationCount, 0, `${key}: ${st.violations.slice(0, 3).join('; ')}`);
+  assert.equal(st.distanceMismatchCount, 0, `${key}: ${st.violations.slice(0, 3).join('; ')}`);
+  assert.ok(st.maxDistanceErrorTiles <= 1, `${key}: a sign distance is ${st.maxDistanceErrorTiles} tiles off`);
+  assert.equal(st.closedRoadViolationCount, 0, `${key}: ${st.violations.slice(0, 3).join('; ')}`);
+  assert.equal(
+    st.hazardsMissingWarningSignCount,
+    0,
+    `${key}: ${st.hazardsMissingWarningSignCount} of ${st.hazardsTotal} hazards have no board (#100)`
+  );
+  assert.equal(st.passed, true, `${key}: sign truth failed`);
+}
+
 // ---------------------------------------------------------------------------
 // 200-seed sweep shards. Shard i checks PROCEDURAL_SWEEP_200[SWEEP_SHARDS[i].start .. end - 1].
 // The #55 shortfall allowance is restated per shard: each shard allows at most `shortMapsMax` maps
@@ -552,7 +571,7 @@ function collectShard(shard) {
   }));
 }
 
-/** Register the Phase 1, Phase 2a and Phase 2b sweep tests for shard `index` of SWEEP_SHARDS. */
+/** Register the Phase 1, 2a, 2b, 3 and 5 sweep tests for shard `index` of SWEEP_SHARDS. */
 export function runSweepShard(index) {
   const shard = SWEEP_SHARDS[index];
   const label = `procedural-200[${shard.start}-${shard.end - 1}]`;
@@ -642,6 +661,16 @@ export function runSweepShard(index) {
     assert.ok(
       startViewShare >= shard.startViewShareMin,
       `${label}: start-view share ${startViewShare} fell below its floor ${shard.startViewShareMin} (#81)`
+    );
+  });
+
+  test(`Phase 5 Map Audit: 200-seed procedural sweep ${label} holds the sign-truth rows (#100)`, () => {
+    const all = getMaps();
+    assertEveryMap(label, all, ({ key, report }) => assertPhase5Rows(key, report));
+    const hazards = all.reduce((n, { report }) => n + report.signTruth.hazardsTotal, 0);
+    const destinations = all.reduce((n, { report }) => n + report.signTruth.destinationSignsCount, 0);
+    console.info(
+      `[mapAudit] Phase 5 sign truth: ${label} ${destinations} destination signs, ${hazards} hazards boarded`
     );
   });
 
