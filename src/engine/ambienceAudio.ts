@@ -52,7 +52,11 @@ export const SOUND_BED_URLS: Readonly<Record<AmbienceBedId, string>> = {
   geothermal: './assets/sfx/amb_geothermal.mp3',
 };
 
-export const AMBIENCE_ONESHOT_IDS = ['chime', 'ship_horn', 'arc_pop', 'gantry_creak', 'far_siren'] as const;
+/**
+ * The siren sweep (`far_siren`) and the creak (`gantry_creak`) are gone: both wobbled, and each nearby source
+ * replayed one every 9 to 23 s. Beds that used them play no one-shot.
+ */
+export const AMBIENCE_ONESHOT_IDS = ['chime', 'ship_horn', 'arc_pop'] as const;
 
 export type AmbienceOneShotId = (typeof AMBIENCE_ONESHOT_IDS)[number];
 
@@ -60,8 +64,6 @@ export const AMBIENCE_ONESHOT_URLS: Readonly<Record<AmbienceOneShotId, string>> 
   chime: './assets/sfx/amb_oneshot_chime.mp3',
   ship_horn: './assets/sfx/amb_oneshot_ship_horn.mp3',
   arc_pop: './assets/sfx/amb_oneshot_arc_pop.mp3',
-  gantry_creak: './assets/sfx/amb_oneshot_gantry_creak.mp3',
-  far_siren: './assets/sfx/amb_oneshot_far_siren.mp3',
 };
 
 /** Level trim per ambience one-shot. The ship horn is loud and carries, so it plays well under the rest. */
@@ -69,8 +71,6 @@ export const AMBIENCE_ONESHOT_GAIN_TRIM: Readonly<Record<AmbienceOneShotId, numb
   chime: 1,
   ship_horn: 0.4,
   arc_pop: 1,
-  gantry_creak: 1,
-  far_siren: 1,
 };
 
 const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
@@ -159,15 +159,16 @@ const THEME_AMBIENCE_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   undercity_rain: 'rain_metal',
 };
 
-const BED_TO_ONESHOT: Readonly<Record<AmbienceBedId, AmbienceOneShotId>> = {
-  wind: 'gantry_creak',
-  highway: 'far_siren',
+/** One-shot per bed; null for a bed that plays none. */
+const BED_TO_ONESHOT: Readonly<Record<AmbienceBedId, AmbienceOneShotId | null>> = {
+  wind: null,
+  highway: null,
   transformer: 'arc_pop',
-  flare: 'gantry_creak',
+  flare: null,
   harbor: 'ship_horn',
-  pipeline: 'gantry_creak',
-  neon_crowd: 'far_siren',
-  rain_metal: 'far_siren',
+  pipeline: null,
+  neon_crowd: null,
+  rain_metal: null,
   geothermal: 'arc_pop',
 };
 
@@ -177,12 +178,6 @@ const RAW_SOUND_TO_ONESHOT: Readonly<Record<string, AmbienceOneShotId>> = {
   amb_harbor_wash: 'ship_horn',
   amb_substation_hum: 'arc_pop',
   amb_gantry_weld: 'arc_pop',
-  amb_scrapyard_crane: 'gantry_creak',
-  amb_ruin_creak: 'gantry_creak',
-  amb_sign_creak: 'gantry_creak',
-  amb_highway_checkpoint: 'far_siren',
-  amb_toll_gate: 'far_siren',
-  amb_precinct_hum: 'far_siren',
 };
 
 const BED_BASE_GAIN: Readonly<Record<AmbienceBedId, number>> = {
@@ -352,7 +347,7 @@ export interface AmbienceCandidate {
   key: string;
   sourceType: 'emitter' | 'site' | 'district' | 'weather' | 'fallback';
   bedKind: AmbienceBedId;
-  oneShotKind: AmbienceOneShotId;
+  oneShotKind: AmbienceOneShotId | null;
   x: number | null;
   z: number | null;
   intensity: number;
@@ -532,12 +527,13 @@ export function resolveThemeAmbienceBed(themeAmbience?: string | null): Ambience
   return THEME_AMBIENCE_TO_BED[key] || resolveSoundBedKind(key, 'wind');
 }
 
-export function resolveOneShotForBed(bed: AmbienceBedId, rawSound?: string | null): AmbienceOneShotId {
+/** The one-shot a source plays now and then, or null when it plays none. */
+export function resolveOneShotForBed(bed: AmbienceBedId, rawSound?: string | null): AmbienceOneShotId | null {
   if (rawSound) {
     const key = rawSound.trim().toLowerCase();
     if (RAW_SOUND_TO_ONESHOT[key]) return RAW_SOUND_TO_ONESHOT[key];
   }
-  return BED_TO_ONESHOT[bed] || 'gantry_creak';
+  return BED_TO_ONESHOT[bed] ?? null;
 }
 
 /**
@@ -760,7 +756,7 @@ export function selectAmbienceSlotAssignments(
       key: 'weather:rain_metal',
       sourceType: 'weather',
       bedKind: 'rain_metal',
-      oneShotKind: 'far_siren',
+      oneShotKind: null,
       x: null,
       z: null,
       intensity: precip,
@@ -1170,7 +1166,7 @@ export class AmbienceAudioEngine {
     if (!this.ctx || typeof this.ctx.createBuffer !== 'function') return null;
 
     const rate = Math.max(8000, this.ctx.sampleRate || 48000);
-    const dur = kind === 'ship_horn' ? 0.9 : kind === 'far_siren' ? 0.8 : 0.45;
+    const dur = kind === 'ship_horn' ? 0.9 : 0.45;
     const len = Math.max(128, Math.floor(rate * dur));
     const buf = this.ctx.createBuffer(1, len, rate);
     const data = buf.getChannelData(0);
@@ -1187,14 +1183,8 @@ export class AmbienceAudioEngine {
         s = Math.sin(Math.PI * 2 * 660 * t) * 0.35 + Math.sin(Math.PI * 2 * 990 * t) * 0.2;
       } else if (kind === 'ship_horn') {
         s = Math.sin(Math.PI * 2 * 110 * t) * 0.35 + Math.sin(Math.PI * 2 * 165 * t) * 0.2;
-      } else if (kind === 'arc_pop') {
-        s = (rand * 2 - 1) * Math.exp(-t * 28) * 0.65;
-      } else if (kind === 'gantry_creak') {
-        const freq = 180 + Math.sin(t * 14) * 45;
-        s = Math.sin(Math.PI * 2 * freq * t) * 0.25 + (rand * 2 - 1) * 0.08;
       } else {
-        const freq = 420 + Math.sin(t * 4.5) * 90;
-        s = Math.sin(Math.PI * 2 * freq * t) * 0.24;
+        s = (rand * 2 - 1) * Math.exp(-t * 28) * 0.65;
       }
       data[i] = clamp(s * env, -0.95, 0.95);
     }
@@ -1449,7 +1439,7 @@ export class AmbienceAudioEngine {
     for (let i = 0; i < candidates.length; i++) {
       const cand = candidates[i];
       if (cand.sourceType !== 'emitter' && cand.sourceType !== 'site') continue;
-      if (cand.x === null || cand.z === null || !cand.spatial.audible) continue;
+      if (cand.x === null || cand.z === null || !cand.spatial.audible || !cand.oneShotKind) continue;
 
       let timer = this._emitterTimers.get(cand.key);
       if (!timer) {

@@ -55,7 +55,7 @@
 | Category | Path Pattern | Verified Count | Breakdown & Provenance / Licensing Notes |
 |---|---|---:|---|
 | **Music OST** | `assets/music/*.mp3`<br>`assets/music/stingers/*.mp3` | **75 + 8 + 21** | `49` ambient (incl. `24` beatless) + `23` battle + `3` cataclysm (`75` OST tracks, incl. `8` Phase 4 `#92` Suno `v6` theme-pack tracks) + `8` two-second Suno discovery stingers + `21` Phase 6 `#106` eight-second map-matched intro stingers; pinned by `tests/assetsAndUi.test.js`. Commercial release of Suno compositions requires an active paid plan with downloads inside the monthly allotment. |
-| **Sound Effects (SFX)** | `assets/sfx/*.mp3` | **140** | Core ElevenLabs `eleven_text_to_sound_v3` cues + variations + Wave 1 (`11`) & Wave 2 SFX (`125` baseline) + Phase 4 (`#91`) `10` looping ambience beds (`amb_*.mp3`) & `5` environmental one-shots (`amb_oneshot_*.mp3`) generated with `eleven_text_to_sound_v2`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
+| **Sound Effects (SFX)** | `assets/sfx/*.mp3` | **137** | Core ElevenLabs `eleven_text_to_sound_v3` cues + variations + Wave 1 (`11`) & Wave 2 SFX (`125` baseline) + Phase 4 (`#91`) `9` looping ambience beds (`amb_*.mp3`) & `3` environmental one-shots (`amb_oneshot_*.mp3`) generated with `eleven_text_to_sound_v2`; the `gantry_creak` and `far_siren` one-shots were removed after playtesting. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
 | **Faction Voice Lines** | `assets/sfx/voices/<faction>/*.mp3` | **190** | `32` tactical cues + `6` `_v2` takes × `5` factions (`ironbloom`, `glassbone`, `chitin`, `aurelia`, `rustborn`); pinned by `tests/assetsAndUi.test.js`. Commercial release requires an active ElevenLabs paid plan carrying a commercial licence. |
 | **Signage Posters** | `assets/posters/poster_*.png` | **8** | Phase 5 (`#98`) `256×256` PNG poster tiles generated via Nano Banana (`gemini-3.1-flash-image`) and wired into `HtmlSignageAtlas` (HTML-in-Canvas + Canvas2D fallback); pinned by `tests/assetsAndUi.test.js`. |
 
@@ -109,8 +109,8 @@ Settings: `prompt_influence: 0.6`, `loop: true` at `22s` for beds, `loop: false`
 | `chime` | `assets/sfx/amb_oneshot_chime.mp3` | 3.0s One-Shot | Two-tone cyberpunk industrial district loudspeaker PA chime, clean crisp chime |
 | `ship_horn` | `assets/sfx/amb_oneshot_ship_horn.mp3` | 3.5s One-Shot | Single deep distant cargo freighter foghorn blast across dark harbor water |
 | `arc_pop` | `assets/sfx/amb_oneshot_arc_pop.mp3` | 2.5s One-Shot | Sharp high-voltage electrical arc snap and brief transformer spark pop |
-| `gantry_creak` | `assets/sfx/amb_oneshot_gantry_creak.mp3` | 3.0s One-Shot | Heavy steel port gantry crane structural girder groaning and metal creak |
-| `far_siren` | `assets/sfx/amb_oneshot_far_siren.mp3` | 3.5s One-Shot | Very distant solitary cyberpunk city patrol siren wail fading in mist |
+
+Two more one-shots, `gantry_creak` (a 688 Hz groan with a 5 Hz tremolo) and `far_siren` (a 480 to 1300 Hz siren sweep pulsing at 10 Hz), were removed after playtesting. Both wobbled, and each nearby source replayed one every 9 to 23 s. The `wind`, `highway`, `flare`, `pipeline`, `neon_crowd` and `rain_metal` beds now play no one-shot.
 
 Levels and loop seams were measured on the decoded files (48 kHz stereo), not listened to:
 
@@ -128,7 +128,7 @@ Levels and loop seams were measured on the decoded files (48 kHz stereo), not li
 
 The engine folds the first 1.0 s of each bed into its last 1.0 s with an equal-power crossfade and loops from 1.0 s to the end. With a 0.25 s crossfade the seam's level step was above the file's 95th percentile on `transformer`, `harbor` (5.1 dB) and `pipeline`.
 
-Decoded memory: a bed decodes to 8.45 MB (22 s, stereo, 32-bit float, 48 kHz), a one-shot to 0.95 to 1.34 MB. Each of the 21 presets names 8 of the 9 beds (9 on `blackout_megaplex` and `neon_undercity`, which add `rain_metal`) and can play all five one-shots, so a match holds about 68 MB of beds and 6 MB of one-shots once they have loaded. Loading per map therefore saves little today.
+Decoded memory: a bed decodes to 8.45 MB (22 s, stereo, 32-bit float, 48 kHz), a one-shot to 0.95 to 1.34 MB. Each of the 21 presets names 8 of the 9 beds (9 on `blackout_megaplex` and `neon_undercity`, which add `rain_metal`) and can play all three one-shots, so a match holds about 68 MB of beds and 3.4 MB of one-shots once they have loaded. Loading per map therefore saves little today.
 
 ---
 

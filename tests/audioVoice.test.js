@@ -14,9 +14,11 @@ import {
   SOUND_BED_URLS,
   AMBIENCE_ONESHOT_URLS,
   AMBIENCE_ONESHOT_GAIN_TRIM,
+  AMBIENCE_ONESHOT_IDS,
   WEATHER_RAIN_AIR_FREQ,
   resolveSoundBedKind,
   resolveThemeAmbienceBed,
+  resolveOneShotForBed,
   AMBIENCE_LOOP_CROSSFADE_SEC,
   selectAmbienceSlotAssignments,
 } from '../src/engine/ambienceAudio.js';
@@ -1052,9 +1054,9 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
     assert.equal(openLandBeds.length, 1);
     assert.equal(openLandBeds[0].bedKind, 'wind', 'the crystal themes play the wind bed');
 
-    // Verify all 9 beds & 5 one-shots URLs are exposed
+    // Verify all 9 beds & 3 one-shots URLs are exposed
     assert.equal(Object.keys(SOUND_BED_URLS).length, 9);
-    assert.equal(Object.keys(AMBIENCE_ONESHOT_URLS).length, 5);
+    assert.equal(Object.keys(AMBIENCE_ONESHOT_URLS).length, 3);
 
     ambience.destroy();
   } finally {
@@ -1270,12 +1272,12 @@ test('AmbienceAudioEngine one-shot scheduler is seed-deterministic, handles 404 
   }
 });
 
-test('ElevenLabs ambience beds & one-shots (#91): all 9 looping beds run 20 to 30 s and the 5 one-shots are short cues', () => {
+test('ElevenLabs ambience beds & one-shots (#91): all 9 looping beds run 20 to 30 s and the 3 one-shots are short cues', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const bedEntries = Object.entries(SOUND_BED_URLS);
   const oneShotEntries = Object.entries(AMBIENCE_ONESHOT_URLS);
   assert.equal(bedEntries.length, 9, `Expected 9 ambience bed URLs, got ${bedEntries.length}`);
-  assert.equal(oneShotEntries.length, 5, `Expected 5 ambience one-shot URLs, got ${oneShotEntries.length}`);
+  assert.equal(oneShotEntries.length, 3, `Expected 3 ambience one-shot URLs, got ${oneShotEntries.length}`);
 
   // Lengths read from the MPEG frames: #91 asks for 20 to 30 s beds; one-shots are short cues.
   for (const [id, url] of bedEntries) {
@@ -1291,6 +1293,53 @@ test('ElevenLabs ambience beds & one-shots (#91): all 9 looping beds run 20 to 3
     assert.ok(fs.existsSync(abs), `Missing ElevenLabs ambience one-shot MP3 for ${id}: ${url}`);
     const seconds = mp3DurationSeconds(fs.readFileSync(abs));
     assert.ok(seconds >= 1.5 && seconds <= 5, `One-shot ${url} runs ${seconds.toFixed(2)} s, expected 1.5 to 5 s`);
+  }
+});
+
+test('the wobbling siren and creak one-shots are gone, and the beds that used them play none', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  assert.deepEqual([...AMBIENCE_ONESHOT_IDS], ['chime', 'ship_horn', 'arc_pop']);
+  for (const file of ['amb_oneshot_far_siren.mp3', 'amb_oneshot_gantry_creak.mp3']) {
+    assert.ok(!fs.existsSync(path.join(rootDir, 'assets', 'sfx', file)), `${file} is deleted`);
+  }
+  for (const bed of ['wind', 'highway', 'flare', 'pipeline', 'neon_crowd', 'rain_metal']) {
+    assert.equal(resolveOneShotForBed(bed), null, `${bed} plays no one-shot`);
+  }
+  for (const sound of ['amb_scrapyard_crane', 'amb_sign_creak', 'amb_highway_checkpoint', 'amb_precinct_hum']) {
+    assert.equal(resolveOneShotForBed('highway', sound), null, `${sound} plays no one-shot`);
+  }
+  assert.equal(resolveOneShotForBed('harbor'), 'ship_horn');
+  assert.equal(resolveOneShotForBed('wind', 'amb_transit_chime'), 'chime');
+
+  // A street full of hologram and flare emitters, in the rain, plays no one-shot at all.
+  const MockCtx = createMockAudioContextClass();
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.window = { AudioContext: MockCtx };
+  globalThis.fetch = () => Promise.resolve({ ok: false, status: 404 });
+  try {
+    const ambience = new AmbienceAudioEngine({ maxSlots: 5 });
+    ambience.unlock();
+    const sim = { tick: 100, time: 5, weather: { enabled: true, type: 'rain', precipIntensity: 0.7 }, audioEvents: [] };
+    const map = {
+      seed: 7777,
+      mapTheme: { ambience: 'urban_hum' },
+      ambientEmitters: [
+        { x: 92, z: 96, kind: 'hologram', intensity: 1.0 },
+        { x: 100, z: 92, kind: 'flare', intensity: 1.0 },
+        { x: 104, z: 100, kind: 'steam', intensity: 1.0, sound: 'amb_highway_checkpoint' },
+      ],
+      sceneSites: [],
+      urbanDistricts: [],
+    };
+    const camera = { targetX: 96, targetZ: 96, height: 42, yaw: 0 };
+    for (let i = 0; i < 300; i++) ambience.update(0.2, { sim, map, camera });
+    assert.deepEqual(ambience.getOneShotHistory(), [], 'no one-shot in 60 s');
+    ambience.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
   }
 });
 
