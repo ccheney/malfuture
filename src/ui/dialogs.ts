@@ -3794,9 +3794,10 @@ export class DialogsController {
     }
     if (this.lobbyPreviewDesc) {
       const themeObj = (PROCEDURAL_OPTIONS?.themes || []).find((t) => t.id === theme);
-      this.lobbyPreviewDesc.textContent = isProc
-        ? themeObj?.desc || mapMeta.desc
-        : mapMeta.desc || mapMeta.subtitle || '';
+      const desc = isProc ? themeObj?.desc || mapMeta.desc : mapMeta.desc || mapMeta.subtitle || '';
+      this.lobbyPreviewDesc.textContent = desc;
+      // The card clamps the description to a fixed height; the tooltip keeps the whole text.
+      this.lobbyPreviewDesc.title = desc || '';
     }
 
     if (this.lobbyPreviewSpecs) {

@@ -1029,3 +1029,37 @@ test('top bar: the track title gets the room the bar has to spare', () => {
   // The HUD rewrites the badge class every update, so the markup cannot hide it.
   assert.match(read('index.html'), /<span id="music-mode-badge" class="music-mode-badge">/);
 });
+
+test('skirmish setup: the map card keeps one height for every map', () => {
+  const css = read('styles', 'hud', 'lobbyMaps.css');
+  const rule = (selector) => {
+    const m = css.match(new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`));
+    assert.ok(m, `${selector} rule exists`);
+    return m[1];
+  };
+  // The description is a fixed five lines, clamped, so a long one cannot push the map list down.
+  const desc = rule('.lobby-preview-desc');
+  assert.match(desc, /--lobby-desc-lines:\s*5/);
+  assert.match(desc, /height:\s*calc\(1\.4em \* var\(--lobby-desc-lines\)\)/);
+  assert.match(desc, /-webkit-line-clamp:\s*var\(--lobby-desc-lines\)/);
+  assert.match(desc, /overflow:\s*hidden/);
+  // A short window keeps room for the list with four lines.
+  assert.match(css, /@media \(max-height: 760px\) \{\s*\.lobby-preview-desc \{\s*--lobby-desc-lines:\s*4;/);
+  // Pills sit three to a row in a two-row block, two to a row in a three-row block when the card is narrow.
+  const legend = rule('.lobby-spawn-legend');
+  assert.match(legend, /display:\s*grid/);
+  assert.match(legend, /grid-template-columns:\s*repeat\(3,/);
+  assert.match(legend, /height:\s*calc\(var\(--lobby-legend-row\) \* 2 \+ 5px\)/);
+  assert.match(rule('.lobby-preview-intel'), /container-type:\s*inline-size/);
+  assert.match(
+    css,
+    /@container \(max-width: 259px\) \{\s*\.lobby-spawn-legend \{\s*grid-template-columns:\s*repeat\(2,[^}]*height:\s*calc\(var\(--lobby-legend-row\) \* 3 \+ 10px\)/
+  );
+  // A long name ellipsizes instead of wrapping the tag chip onto a second line.
+  assert.match(rule('#lobby-preview-name'), /min-width:\s*0/);
+  const chip = rule('.lobby-preview-head .lobby-tag-chip');
+  assert.match(chip, /flex-shrink:\s*0/);
+  assert.match(chip, /white-space:\s*nowrap/);
+  // The clamped text stays readable in the tooltip.
+  assert.match(read('src', 'ui', 'dialogs.ts'), /this\.lobbyPreviewDesc\.title = desc/);
+});
