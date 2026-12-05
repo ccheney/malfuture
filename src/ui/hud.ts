@@ -2214,21 +2214,14 @@ export class HUDController {
     });
     const prereqsMet = prereqList.every((p: string) => ownedTypes.has(p) || isResearchDone(p));
 
-    const researchCostMult =
-      kind === 'research' ? (sim?.strategy?.getDirectiveBonuses?.(playerTeam)?.researchCostMult ?? 1.0) : 1.0;
-    const effCost =
-      kind === 'research'
-        ? Math.round(def.cost * researchCostMult)
-        : typeof sim?.getEffectiveCost === 'function'
-          ? sim.getEffectiveCost(playerTeam, def.cost)
-          : Math.round(def.cost * (factionDef?.costMult ?? 1.0));
+    const { vtx: effCost, alloy: effAlloy } = getEffectiveItemCost(sim, playerTeam, kind, def);
     const pwrChip =
       kind === 'building' && def.power
         ? `<span class="ch info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power} PWR</span>`
         : '';
     const alloyChip =
-      (def.alloyCost || 0) > 0
-        ? `<span class="ch info-cost-chip alloy ${alloy < def.alloyCost ? 'lack' : ''}">${def.alloyCost} ALLOY</span>`
+      effAlloy > 0
+        ? `<span class="ch info-cost-chip alloy ${alloy < effAlloy ? 'lack' : ''}">${effAlloy} ALLOY</span>`
         : '';
     const popUsage = kind === 'unit' && typeof sim?.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
@@ -2937,12 +2930,10 @@ export class HUDController {
     };
 
     const localFactionId = (team.faction || team.factionId || 'ironbloom') as FactionId;
-    const factionCostMult = FACTIONS[localFactionId]?.costMult ?? 1.0;
     const popUsage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     const popUsedQueued = popUsage ? (popUsage.used || 0) + (popUsage.queued || 0) : 0;
     const popCap = popUsage ? (popUsage.cap ?? 120) : 120;
 
-    const researchCostMult = sim.strategy?.getDirectiveBonuses?.(playerTeam)?.researchCostMult ?? 1.0;
     for (const entry of this._cards.values()) {
       const {
         btn,
@@ -2967,13 +2958,7 @@ export class HUDController {
       const cardShort = getDefShort(def, localFactionId);
       const prereqsMet = (def.prereq || []).every((p: string) => ownedTypes.has(p) || isResearchDone(p));
       const alloy = team.alloy ?? 0;
-      const effCost =
-        kind === 'research'
-          ? Math.round(def.cost * researchCostMult)
-          : typeof sim.getEffectiveCost === 'function'
-            ? sim.getEffectiveCost(playerTeam, def.cost)
-            : Math.round(def.cost * factionCostMult);
-      const effAlloyCost = def.alloyCost || 0;
+      const { vtx: effCost, alloy: effAlloyCost } = getEffectiveItemCost(sim, playerTeam, kind, def);
       const shortfall = computeBuildShortfall(effCost, effAlloyCost, credits, alloy);
       const affordable = !shortfall.isShort;
       const costText = `$${effCost}`;

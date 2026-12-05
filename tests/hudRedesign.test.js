@@ -107,3 +107,59 @@ test('debrief rows: the local team is YOU, other humans by callsign, every team 
   assert.match(main, /localTeam,\n\s*teams: \(finishedSim\.teams/);
   assert.match(main, /callsign: t\.isHuman \? endgameCallsigns\[t\.id\]/);
 });
+
+test('toasts go to the toast stack and the alert button shows sim alerts only (#136)', async () => {
+  const { getAlertButtonState, toastToneForMessage } = await import('../src/ui/hud.js');
+  const pushed = [];
+  const hud = bareHud({ hudV2: { pushToast: (...args) => pushed.push(args) } });
+  hud.showToast('⚠ BASE UNDER ATTACK — [B] JUMP', 4200);
+  hud.showToast('Requires Vitrix Refinery', 2200);
+  assert.deepEqual(
+    pushed.map((p) => [p[0], p[2]]),
+    [
+      ['⚠ BASE UNDER ATTACK — [B] JUMP', 'alert'],
+      ['Requires Vitrix Refinery', 'info'],
+    ]
+  );
+  assert.equal(toastToneForMessage('$ INSUFFICIENT FUNDS'), 'warning');
+  assert.equal(toastToneForMessage('✓ UNIT READY'), 'success');
+
+  // No alert: the button is hidden whatever toasts are live.
+  assert.deepEqual(getAlertButtonState(null, null), { hasAlert: false, urgent: false, text: '' });
+  // A real attack is urgent and reads UNDER ATTACK beside the B keycap.
+  assert.deepEqual(getAlertButtonState({ kind: 'attack', label: 'BASE UNDER ATTACK' }, null), {
+    hasAlert: true,
+    urgent: true,
+    text: 'UNDER ATTACK',
+  });
+  assert.equal(
+    getAlertButtonState(null, { type: 'popcap', message: 'Population Cap reached' }).text,
+    'Population Cap reached'
+  );
+  assert.ok(!read('src', 'ui', 'hud.ts').includes('_toastMessage'), 'the alert button has no toast text source');
+});
+
+test('funds toasts name the item and both shortfalls, from the cost the sim charges (#133, #136)', async () => {
+  const { computeBuildShortfall, formatFundsToastDetail, getEffectiveItemCost } = await import('../src/ui/hud.js');
+  // A team with a cost multiplier: the sim charges getEffectiveCost on VTX and Alloy.
+  const sim = {
+    teams: [{ faction: 'chitin' }],
+    getEffectiveCost: (_team, c) => Math.round(c * 0.85),
+    strategy: { getDirectiveBonuses: () => ({ researchCostMult: 0.8 }) },
+  };
+  assert.deepEqual(getEffectiveItemCost(sim, 0, 'building', { cost: 1000, alloyCost: 100 }), { vtx: 850, alloy: 85 });
+  assert.deepEqual(getEffectiveItemCost(sim, 0, 'unit', { cost: 600, alloyCost: 40 }), { vtx: 510, alloy: 34 });
+  // Research: the directive multiplier on VTX, the base Alloy (queueResearch).
+  assert.deepEqual(getEffectiveItemCost(sim, 0, 'research', { cost: 1000, alloyCost: 50 }), { vtx: 800, alloy: 50 });
+  // 90 Alloy pays an 85-Alloy building: no shortfall shown although the base cost is 100.
+  const eff = getEffectiveItemCost(sim, 0, 'building', { cost: 1000, alloyCost: 100 });
+  assert.equal(computeBuildShortfall(eff.vtx, eff.alloy, 900, 90).isShort, false);
+  const sf = computeBuildShortfall(eff.vtx, eff.alloy, 500, 20);
+  assert.equal(formatFundsToastDetail('Brood Forge', sf), 'Brood Forge is short $350 and 65 Alloy.');
+
+  const main = read('src', 'main.ts');
+  assert.equal((main.match(/pushFundsToast\('(building|unit|research)'/g) || []).length, 3, 'one per kind');
+  assert.ok(!main.includes('hud.showToast?.(detail'), 'the structure shortfall is shown once');
+  const hud = read('src', 'ui', 'hud.ts');
+  assert.ok(!/computeBuildShortfall\([^)]*def\.alloyCost/.test(hud), 'cards do not use the base Alloy cost');
+});

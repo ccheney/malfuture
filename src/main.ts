@@ -50,7 +50,14 @@ import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.j
 import { StorageManager } from './game/storageManager.js';
 import type { SavePayloadLike } from './game/storageWorker.js';
 import { ReplayManager, type ReplayData, type ReplaySimLike } from './game/replayManager.js';
-import { HUDController, computeBuildShortfall, type HudSimLike, type PerfGovernorState } from './ui/hud.js';
+import {
+  HUDController,
+  computeBuildShortfall,
+  formatFundsToastDetail,
+  getEffectiveItemCost,
+  type HudSimLike,
+  type PerfGovernorState,
+} from './ui/hud.js';
 import { MinimapController, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
 import {
   DialogsController,
@@ -96,7 +103,7 @@ import {
   type ReviewDebugApi,
   type ReviewLoadMapOptions,
 } from './dev/reviewMode.js';
-import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike } from './game/types.js';
+import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from './game/types.js';
 
 interface MainSettings extends DialogsSettingsState {
   masterVol: number;
@@ -2109,6 +2116,24 @@ async function main(): Promise<void> {
     audio.playClick();
   });
 
+  /** Names the item and both shortfalls when a click cannot be paid for; silent when it can (#136). */
+  const pushFundsToast = (
+    kind: 'building' | 'unit' | 'research',
+    def: BuildingDef | UnitDef | ResearchDef,
+    faction: string | undefined
+  ) => {
+    if (!sim) return;
+    const localTeam = getLocalTeam();
+    const team = sim.teams[localTeam];
+    if (!team) return;
+    const eff = getEffectiveItemCost(sim as unknown as HudSimLike, localTeam, kind, def);
+    const sf = computeBuildShortfall(eff.vtx, eff.alloy, team.credits ?? 0, team.alloy ?? 0);
+    if (!sf.isShort) return;
+    const name = getDefName(def, faction) || def.name;
+    hud.hudV2?.pushToast?.('INSUFFICIENT RESOURCES', formatFundsToastDetail(name, sf), 'warning', 3200);
+    audio.playAnnouncement?.('insufficient_funds', faction);
+  };
+
   const triggerProductionClick = (kind: string, type: string, event: MouseEvent | null = null) => {
     if (!sim || replayManager.playback) return;
     unlockAudio();
@@ -2142,21 +2167,15 @@ async function main(): Promise<void> {
         hud.showToast?.(`Requires ${reqList}`, 2200);
         return;
       }
-      const effCost =
-        typeof sim.getEffectiveCost === 'function' ? sim.getEffectiveCost(localTeam, bDef.cost) : bDef.cost;
+      const eff = getEffectiveItemCost(sim as unknown as HudSimLike, localTeam, 'building', bDef);
       const affordable =
         team.readyBuilding === type ||
         (typeof sim.canAffordBuilding === 'function'
           ? sim.canAffordBuilding(localTeam, type)
-          : team.credits >= effCost && (team.alloy ?? 0) >= (bDef.alloyCost || 0));
+          : team.credits >= eff.vtx && (team.alloy ?? 0) >= eff.alloy);
 
       if (!affordable) {
-        const bName = getDefName(bDef, team.faction) || bDef.name;
-        const sf = computeBuildShortfall(effCost, bDef.alloyCost || 0, team.credits ?? 0, team.alloy ?? 0);
-        const detail = sf.isShort ? `${bName} is ${sf.toastDetail}.` : `Insufficient resources for ${bName}.`;
-        hud.hudV2?.pushToast?.('INSUFFICIENT RESOURCES', detail, 'warning', 3200);
-        hud.showToast?.(detail, 2600);
-        audio.playAnnouncement?.('insufficient_funds', team.faction);
+        pushFundsToast('building', bDef, team.faction);
         return;
       }
 
@@ -2180,6 +2199,11 @@ async function main(): Promise<void> {
         const can = typeof sim.canQueueResearch === 'function' ? sim.canQueueResearch(localTeam, type) : true;
         if (can && sim.queueResearch(localTeam, type) !== false) {
           audio.playBuildStart();
+        } else if (!can) {
+          const rDef = (RESEARCH as Record<string, ResearchDef | undefined>)[type];
+          if (rDef && !team.research?.has?.(type) && sim.hasPrereqs(localTeam, rDef.prereq)) {
+            pushFundsToast('research', rDef, team.faction);
+          }
         }
       } else if (sim.canQueueProduction(localTeam, 'research', type)) {
         sim.queueProduction(localTeam, 'research', type);
@@ -2211,6 +2235,8 @@ async function main(): Promise<void> {
       }
       if (queued > 0) {
         audio.playBuildStart();
+      } else if (def && sim.hasPrereqs(localTeam, def.prereq)) {
+        pushFundsToast('unit', def, team.faction);
       }
     }
   };
