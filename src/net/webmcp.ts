@@ -70,6 +70,9 @@ export const WEBMCP_ACTION_TOOL_NAMES = Object.freeze([
   'surrender',
 ] as const);
 
+/** Most places one `tour_map` call may visit (the default tour uses the same number). */
+export const TOUR_MAP_MAX_PLACES = 6;
+
 export const WEBMCP_TOOL_NAMES = Object.freeze([
   ...WEBMCP_READONLY_TOOL_NAMES,
   ...WEBMCP_DEV_TOOL_NAMES,
@@ -2893,16 +2896,14 @@ export class WebMcpBridge {
     const tourMap = this._wrapTool(
       {
         name: 'tour_map',
-        description:
-          'Fly the camera along a smooth path between explored canonical place names (never IDs) and return cleanly to the previous camera pose without revealing fog or mutating simulation state.',
+        description: `Fly the camera along a smooth path between up to ${TOUR_MAP_MAX_PLACES} explored canonical place names (never IDs) and return to the previous camera pose, without revealing fog or changing simulation state. Returns at once; the path then plays for the returned durationSec (about 1 to 3 s per place). Any pointer, key or wheel input cancels it and the camera goes straight back to the previous pose.`,
         inputSchema: {
           type: 'object',
           properties: {
             places: {
               type: 'array',
               items: { type: 'string' },
-              description:
-                'Ordered canonical place names to visit (only explored places, never numeric IDs). Defaults to currently explored places.',
+              description: `Ordered canonical place names to visit (only explored places, never numeric IDs), at most ${TOUR_MAP_MAX_PLACES}. Defaults to up to ${TOUR_MAP_MAX_PLACES} currently explored places.`,
             },
             hopDurationSec: {
               type: 'number',
@@ -2925,6 +2926,9 @@ export class WebMcpBridge {
           if (input.places.length === 0) {
             return { ok: false, error: 'Provide at least one explored canonical place name.' };
           }
+          if (input.places.length > TOUR_MAP_MAX_PLACES) {
+            return { ok: false, error: `Provide at most ${TOUR_MAP_MAX_PLACES} place names per tour.` };
+          }
           for (const rawName of input.places) {
             const trimmed = rawName.trim();
             if (!trimmed) {
@@ -2943,7 +2947,7 @@ export class WebMcpBridge {
             targetPlaces.push(matched);
           }
         } else {
-          for (let i = 0; i < graph.places.length && targetPlaces.length < 6; i++) {
+          for (let i = 0; i < graph.places.length && targetPlaces.length < TOUR_MAP_MAX_PLACES; i++) {
             const p = graph.places[i];
             if (p && isTileExplored(sim, p.tx, p.tz, localTeam)) {
               targetPlaces.push(p);
