@@ -12,7 +12,18 @@ import type { SimKeyframe } from './sim/serialization.js';
 
 export const REPLAY_FORMAT = 'malfreplay';
 export const REPLAY_VERSION = 2;
-export const REPLAY_SIM_VERSION = '2.0.0';
+/**
+ * Version of the simulation rules a replay was recorded under. Bump it whenever a change makes the
+ * same commands play out differently (for example the launchpad command rework), so an older
+ * recording is reported as a version mismatch instead of a bare desync.
+ */
+export const REPLAY_SIM_VERSION = '2.1.0';
+
+/** True when a replay was recorded under different simulation rules than this build runs. */
+export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
+  const v = header?.simVersion;
+  return typeof v === 'string' && v !== '' && v !== REPLAY_SIM_VERSION;
+}
 export const REPLAY_TICK_RATE = 20;
 export const REPLAY_SIM_DT = SIM_DT;
 export const KEYFRAME_INTERVAL_TICKS = 600; // 30s at 20 Hz

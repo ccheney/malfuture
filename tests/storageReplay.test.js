@@ -32,6 +32,7 @@ import {
   REPLAY_SIM_DT,
   VALID_PLAYBACK_SPEEDS,
   environmentTogglesLocked,
+  replaySimVersionDiffers,
 } from '../src/game/replayManager.js';
 
 function createMockLocalStorage({ quotaAtByteLimit = Infinity } = {}) {
@@ -1029,4 +1030,14 @@ test('Issue #123: an AI takeover after a disconnect is recorded and plays back t
     mainSrc.indexOf('sim.setWeatherEnabled?.(settings.weatherEnabled)', applyIdx) > applyIdx,
     'the weather toggle is applied only in the unlocked branch'
   );
+});
+
+test('Issue #123: replays recorded under older simulation rules are reported as a version mismatch', () => {
+  assert.equal(REPLAY_SIM_VERSION, '2.1.0', 'bumped for the launchpad command rework');
+  assert.equal(replaySimVersionDiffers({ simVersion: '2.0.0' }), true);
+  assert.equal(replaySimVersionDiffers({ simVersion: REPLAY_SIM_VERSION }), false);
+  assert.equal(replaySimVersionDiffers({}), false);
+  assert.equal(replaySimVersionDiffers(null), false);
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  assert.match(mainSrc, /if \(versionDiffers\) \{\s*observerHud\?\.showVersionMismatch\(/);
 });

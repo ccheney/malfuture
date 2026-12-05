@@ -46,6 +46,7 @@ import type { SavePayloadLike } from './game/storageWorker.js';
 import {
   ReplayManager,
   REPLAY_SIM_VERSION,
+  replaySimVersionDiffers,
   environmentTogglesLocked,
   KEYFRAME_INTERVAL_TICKS,
   computeSimCheckpointHash,
@@ -2102,6 +2103,7 @@ async function main(): Promise<void> {
     syncReplayPovOptions();
     applyReplayPov(replayPovMode);
     const pausedForBriefing = Boolean(opts.pausedForBriefing);
+    const versionDiffers = replaySimVersionDiffers(hdr);
     const pb = replayManager.loadReplay(replayData, {
       sim: sim as unknown as ReplaySimLike | null,
       autoPlay: !pausedForBriefing,
@@ -2110,7 +2112,11 @@ async function main(): Promise<void> {
         observerHud?.showDivergenceWarning(info.replaySimVersion, info.currentSimVersion, info.tick);
       },
       onDivergenceCleared: () => {
-        observerHud?.hideDivergenceWarning();
+        if (versionDiffers) {
+          observerHud?.showVersionMismatch(String(hdr.simVersion), REPLAY_SIM_VERSION);
+        } else {
+          observerHud?.hideDivergenceWarning();
+        }
       },
       onEnded: () => {
         syncReplayBarUi();
@@ -2118,6 +2124,9 @@ async function main(): Promise<void> {
         hudRef?.showToast?.('Replay playback finished', 2600);
       },
     });
+    if (versionDiffers) {
+      observerHud?.showVersionMismatch(String(hdr.simVersion), REPLAY_SIM_VERSION);
+    }
     setPaused(pausedForBriefing);
     syncReplayBarUi();
     syncWakeLockWanted();

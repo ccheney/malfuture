@@ -739,6 +739,13 @@ export class ObserverHud {
     this._divergenceEl.hidden = false;
   }
 
+  /** Shown from the start of playback when the replay was recorded under other simulation rules. */
+  showVersionMismatch(replaySimVersion: string, currentSimVersion: string): void {
+    if (!this._divergenceEl) return;
+    this._divergenceEl.textContent = `VERSION MISMATCH — recorded on engine v${replaySimVersion}, this build runs v${currentSimVersion}. Playback may differ from the recorded match.`;
+    this._divergenceEl.hidden = false;
+  }
+
   hideDivergenceWarning(): void {
     if (this._divergenceEl) this._divergenceEl.hidden = true;
   }
