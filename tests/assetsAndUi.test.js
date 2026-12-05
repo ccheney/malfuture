@@ -73,7 +73,7 @@ import { RULE_OBJECTIVE_KITS } from '../src/game/map/sceneKits/ruleObjectives.js
 import { TIER1_VIGNETTE_KITS } from '../src/game/map/sceneKits/tier1Vignettes.js';
 import { TIER2_SCATTER_KITS } from '../src/game/map/sceneKits/tier2Scatter.js';
 import { ExpansionRenderer } from '../src/engine/expansionRenderer.js';
-import { MinimapController } from '../src/ui/minimap.js';
+import { MinimapController, minimapViewOptions, resolveMinimapFogView } from '../src/ui/minimap.js';
 import { ExpansionHud, collectOwnedAnchors } from '../src/ui/expansionHud.js';
 import { Simulation } from '../src/game/simulation.js';
 import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
@@ -4931,4 +4931,33 @@ test('The phone gate stands aside while the spectate bypass is active (#123)', (
   // A modal opened on the way out of the bypass is closed, so the hidden dialog cannot leave the gate inert.
   const onChange = main.slice(main.indexOf('spectatorBypass.onChange = '));
   assert.match(onChange.slice(0, 1200), /if \(d\.matches\(':modal'\)\) d\.close\(\);/);
+});
+
+test('Minimap keeps the local team fog in a normal match; only an observer gets the all-map view', () => {
+  const player = { localTeam: 1 };
+  // A player: the POV team the observer code keeps at -1 must not reach the minimap.
+  assert.deepEqual(resolveMinimapFogView(player, minimapViewOptions(false, -1, false)), {
+    ignoreFog: false,
+    playerTeam: 1,
+  });
+  assert.deepEqual(resolveMinimapFogView(player, minimapViewOptions(false, 2, false)), {
+    ignoreFog: false,
+    playerTeam: 1,
+  });
+  // An observer: -1 is the whole map; a chosen team is that team's fog.
+  assert.deepEqual(resolveMinimapFogView(player, minimapViewOptions(true, -1, false)), {
+    ignoreFog: true,
+    playerTeam: -1,
+  });
+  assert.deepEqual(resolveMinimapFogView(player, minimapViewOptions(true, 2, false)), {
+    ignoreFog: false,
+    playerTeam: 2,
+  });
+  // A live spectator has no team of its own.
+  assert.equal(resolveMinimapFogView({ localTeam: -1 }, minimapViewOptions(false, -1, false)).ignoreFog, true);
+  // The frame loop builds the options with the helper, from the observer state.
+  const main = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const call = main.slice(main.indexOf('minimap.render('), main.indexOf('minimap.render(') + 400);
+  assert.match(call, /minimapViewOptions\(isObserving\(\), povTeam, Boolean\(renderer\?\.ignoreFog\)\)/);
+  assert.doesNotMatch(call, /povTeam:\s*isObserving\(\)\s*\?\s*povTeam\s*:\s*-1/);
 });
