@@ -1222,3 +1222,82 @@ test('wayfinding atlas: the renderer hands the governor level to the sign pass, 
   }
   assert.deepEqual(bakes, [0, 2, 0], 'an interval of 400 ms with no level given bakes full size');
 });
+
+// ============================================================================
+// #87 carry-over: the sprite and smoke batch is rebuilt after a lost context and freed on dispose
+// ============================================================================
+function makeCountingGl() {
+  const counts = { createVertexArray: 0, createBuffer: 0, deleteBuffer: 0, deleteVertexArray: 0 };
+  let nextId = 1;
+  const gl = new Proxy(
+    { counts, isContextLost: () => false },
+    {
+      get(target, prop) {
+        if (prop in target) return target[prop];
+        if (typeof prop === 'string' && /^[A-Z0-9_]+$/.test(prop)) return 0x1000;
+        return (...args) => {
+          if (prop in counts) counts[prop]++;
+          if (/^create/.test(prop)) return { id: nextId++ };
+          if (prop === 'getExtension' || prop === 'getParameter') return null;
+          if (prop === 'getShaderParameter' || prop === 'getProgramParameter') return true;
+          return args.length ? undefined : undefined;
+        };
+      },
+    }
+  );
+  return gl;
+}
+
+test('sprite and smoke batch: a restored context builds a new one, dispose frees it (#87)', async () => {
+  const { ComicRenderer } = await import('../src/engine/renderer.js');
+  const { fxPassMethods, getPreBloomBatch, hasPreBloomBatch } = await import('../src/engine/render/fxPass.js');
+
+  const gl = makeCountingGl();
+  const ctx = { gl, _disposePreBloomBatch: fxPassMethods._disposePreBloomBatch };
+  const first = getPreBloomBatch(ctx, gl);
+  assert.equal(getPreBloomBatch(ctx, gl), first, 'one batch per renderer while the context lives');
+
+  // Lost and restored: the old buffers belong to the dead context, so they are dropped, not deleted.
+  const deletesBefore = gl.counts.deleteBuffer;
+  ctx._disposePreBloomBatch(false);
+  assert.equal(hasPreBloomBatch(ctx), false);
+  assert.equal(gl.counts.deleteBuffer, deletesBefore);
+  const second = getPreBloomBatch(ctx, gl);
+  assert.notEqual(second, first, 'the next draw builds a batch on the new context');
+
+  // dispose deletes its vertex and index buffers.
+  ctx._disposePreBloomBatch(true);
+  assert.equal(hasPreBloomBatch(ctx), false);
+  assert.equal(gl.counts.deleteBuffer - deletesBefore, 2);
+
+  // The renderer calls it from both paths.
+  const calls = [];
+  const fake = new Proxy(
+    { gl, width: 4, height: 4, mapSize: 16, cityGlowSize: 4, snowTrackSize: 4, staticProps: [] },
+    {
+      get(target, prop) {
+        if (prop === '_disposePreBloomBatch') return (free) => calls.push(free);
+        if (prop in target) return target[prop];
+        if (prop === 'groundLayers') return null;
+        // Private methods are no-ops; private fields read as empty.
+        if (typeof prop === 'string' && /^_(dispose|init|configure|upload)/.test(prop)) return () => {};
+        return undefined;
+      },
+      set(target, prop, value) {
+        target[prop] = value;
+        return true;
+      },
+    }
+  );
+  try {
+    ComicRenderer.prototype._handleContextRestored.call(fake);
+  } catch {
+    // The fake context cannot rebuild everything; the batch is dropped before anything is rebuilt.
+  }
+  try {
+    ComicRenderer.prototype.dispose.call(fake);
+  } catch {
+    // Same: only the order up to the batch matters here.
+  }
+  assert.deepEqual(calls, [false, true]);
+});

@@ -593,7 +593,39 @@ interface PreBloomBatchState {
 
 const _preBloomBatchByCtx = new WeakMap<object, PreBloomBatchState>();
 
+/** The renderer's sprite and smoke batch, built on first use for the current context. */
+export function getPreBloomBatch(ctx: object, gl: WebGL2RenderingContext): PreBloomBatchState {
+  let state = _preBloomBatchByCtx.get(ctx);
+  if (!state) {
+    const maxQuads = MAX_SMOKE_COLUMNS + MAX_PREBLOOM_SPRITES;
+    state = {
+      batch: createDynamicBuffer(gl, maxQuads * 4, maxQuads * 6) as DynamicBufferLike,
+      verts: new Float32Array(maxQuads * 4 * VERTEX_STRIDE_FLOATS),
+      indices: new Uint32Array(maxQuads * 6),
+    };
+    _preBloomBatchByCtx.set(ctx, state);
+  }
+  return state;
+}
+
+/** True when the renderer holds a sprite and smoke batch (for tests and diagnostics). */
+export function hasPreBloomBatch(ctx: object): boolean {
+  return _preBloomBatchByCtx.has(ctx);
+}
+
 export const fxPassMethods = {
+  /**
+   * Drop the sprite and smoke batch (#87). After a lost context its buffers belong to the old context,
+   * so they are only forgotten (`freeGpu` false) and the next draw builds new ones; on `dispose` they
+   * are deleted.
+   */
+  _disposePreBloomBatch(this: RendererContext, freeGpu: boolean): void {
+    const state = _preBloomBatchByCtx.get(this);
+    if (!state) return;
+    if (freeGpu) state.batch.dispose();
+    _preBloomBatchByCtx.delete(this);
+  },
+
   _pushProjectilesFx(
     this: RendererContext,
     sim: RenderSimulationLike | null | undefined,
@@ -1358,16 +1390,7 @@ export const fxPassMethods = {
 
     if (smokeCols.length === 0 && sprites.length === 0) return;
 
-    let state = _preBloomBatchByCtx.get(this);
-    const maxQuads = MAX_SMOKE_COLUMNS + MAX_PREBLOOM_SPRITES;
-    if (!state) {
-      state = {
-        batch: createDynamicBuffer(gl, maxQuads * 4, maxQuads * 6) as DynamicBufferLike,
-        verts: new Float32Array(maxQuads * 4 * VERTEX_STRIDE_FLOATS),
-        indices: new Uint32Array(maxQuads * 6),
-      };
-      _preBloomBatchByCtx.set(this, state);
-    }
+    const state = getPreBloomBatch(this, gl);
 
     const verts = state.verts;
     const indices = state.indices;

@@ -929,6 +929,7 @@ export class ComicRenderer {
     this._disposePropBatches();
     this._disposeAmbientBatches();
     this._disposeDebrisBatches();
+    this._disposePreBloomBatch(false);
     this._disposeRenderTargets();
     this._iconFbo = null;
     this._iconColorTex = null;
@@ -1498,6 +1499,7 @@ export class ComicRenderer {
       this._commonLightingUbo = null;
     }
     this._disposePropBatches();
+    this._disposePreBloomBatch(true);
     this._disposeAmbientBatches();
     this._disposeDebrisBatches();
     this._disposeRenderTargets();
