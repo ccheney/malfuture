@@ -3,7 +3,7 @@
  * black-market Alloy exchange the HUD already offers.
  *
  * Zero-cheat: the snapshot is built only from `buildVisibleSnapshot` (the same fog filters as the
- * separate tools), the bridge's alert and damage readers, and the local team's own economy and stats.
+ * separate tools), the bridge's alert and damage lookups, and the local team's own economy and stats.
  * Only type imports come from `../webmcp.js`, so there is no runtime import cycle.
  */
 
@@ -58,7 +58,7 @@ function capList<T>(list: T[], cap: number): { items: T[]; total: number; trunca
   return { items: list.slice(0, cap), total: list.length, truncated: list.length > cap };
 }
 
-/** Pure: the snapshot body from a visible snapshot plus the bridge readers (exported for tests). */
+/** Pure: the snapshot body from a visible snapshot plus the bridge lookups (exported for tests). */
 export function buildTacticalSnapshot(ctx: TacticalToolContext, sim: WebMcpSimLike, localTeam: number) {
   const snap = ctx.buildSnapshot(sim, localTeam);
   if (!snap) throw new Error('No active match simulation');

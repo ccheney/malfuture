@@ -761,7 +761,7 @@ function isEntityVisibleTo(sim: WebMcpSimLike, entity: UnitState | BuildingState
   return !entity.cloaked && !entity.stealthed && isWorldPositionVisible(sim, entity.x, entity.z, localTeam);
 }
 
-/** One answer for unknown, destroyed and fogged ids, so a client cannot probe which ids exist. */
+/** One answer for unknown, destroyed and fogged ids, so a client cannot tell which ids exist. */
 function notVisibleError(what: string, id: unknown): string {
   return `${what} ${String(id)} is not visible: unknown, destroyed, or hidden in Fog of War`;
 }
@@ -3185,7 +3185,7 @@ export class WebMcpBridge {
             const target =
               (sim.units || []).find((u) => u && u.id === input.targetId && u.hp > 0) ||
               (sim.buildings || []).find((b) => b && b.id === input.targetId && b.hp > 0);
-            // Unknown and fogged ids get the same answer, so ids cannot be probed through the fog.
+            // Unknown and fogged ids get the same answer, so ids reveal nothing through the fog.
             if (!target || (isEnemy(sim, localTeam, target.team) && !isEntityVisibleTo(sim, target, localTeam))) {
               return { ok: false, error: notVisibleError('Target entity', input.targetId) };
             }
