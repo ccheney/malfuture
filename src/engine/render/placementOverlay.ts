@@ -47,6 +47,23 @@ interface PendingPlacementGhost {
 
 const PENDING_PLACEMENT_TTL_MS = 2000;
 
+/**
+ * Guest: drop the pending placement ghost for `type` at (tx, tz) at once, when the host refused the
+ * placement (the 2 s timeout stays as the fallback for hosts that never answer). True if one was removed.
+ */
+export function clearPendingPlacementGhost(uiState: unknown, type: unknown, tx: unknown, tz: unknown): boolean {
+  const pending = (uiState as { pendingPlacements?: PendingPlacementGhost[] } | null | undefined)?.pendingPlacements;
+  if (!Array.isArray(pending)) return false;
+  for (let i = pending.length - 1; i >= 0; i--) {
+    const g = pending[i];
+    if (g && g.type === type && g.tx === tx && g.tz === tz) {
+      pending.splice(i, 1);
+      return true;
+    }
+  }
+  return false;
+}
+
 function pushPendingPlacementGhosts(
   ctx: RendererContext,
   sim: RenderSimulationLike | null | undefined,

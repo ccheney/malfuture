@@ -549,6 +549,9 @@ export class P2PRoom {
   private _pendingManualOffers: Map<string, PendingOfferRecord>;
   private _chunkBuffers: Map<string, ChunkBufferEntry>;
   private _chunkSeq: number;
+  /** The last frame split into chunks and its chunk frames, reused when it goes to the next peer. */
+  private _chunkCacheSource: string | null;
+  private _chunkCacheFrames: string[];
   private _pingSeq: number;
   private _bc: BroadcastChannelLike | null;
   private _bcReady: boolean;
@@ -609,6 +612,8 @@ export class P2PRoom {
     this._pendingManualOffers = new Map(); // manualId -> { pc, dc, createdAt }
     this._chunkBuffers = new Map(); // `${peerId}:${chunkId}` -> { parts, received, total, createdAt }
     this._chunkSeq = 0;
+    this._chunkCacheSource = null;
+    this._chunkCacheFrames = [];
     this._pingSeq = 0;
 
     // Signaling handles & timers
@@ -777,6 +782,18 @@ export class P2PRoom {
       }
     }
     return sent;
+  }
+
+  /**
+   * Send a pre-serialized `{ __p2p: 'app', payload: ... }` frame string to one peer.
+   */
+  sendSerialized(peerId: string, serializedFrame: string): boolean {
+    if (typeof serializedFrame !== 'string') return false;
+    const peer = this._peers.get(peerId);
+    if (!peer || !peer.open || !peer.dc || peer.dc.readyState !== 'open') {
+      return false;
+    }
+    return this._sendFrame(peer, serializedFrame);
   }
 
   /**
@@ -1915,27 +1932,38 @@ export class P2PRoom {
       }
     }
 
-    // Transparent chunking for large snapshots (> 16 KB)
-    const id = ++this._chunkSeq;
-    const total = Math.ceil(serialized.length / CHUNK_THRESHOLD_CHARS);
+    // Transparent chunking for large snapshots (> 16 KB). A frame sent to several peers in a row is
+    // split and serialized once; chunk ids are per sender and reassembled per peer.
     try {
-      for (let idx = 0; idx < total; idx++) {
-        const slice = serialized.slice(idx * CHUNK_THRESHOLD_CHARS, (idx + 1) * CHUNK_THRESHOLD_CHARS);
-        peer.dc.send(
-          JSON.stringify({
-            __p2p: 'chunk',
-            id,
-            idx,
-            total,
-            data: slice,
-          })
-        );
+      const frames = this._chunkFrames(serialized);
+      for (let idx = 0; idx < frames.length; idx++) {
+        peer.dc.send(frames[idx]);
       }
       return true;
     } catch (err) {
       this._emitError(err);
       return false;
     }
+  }
+
+  _chunkFrames(serialized: string): string[] {
+    if (this._chunkCacheSource === serialized) return this._chunkCacheFrames;
+    const id = ++this._chunkSeq;
+    const total = Math.ceil(serialized.length / CHUNK_THRESHOLD_CHARS);
+    const frames: string[] = new Array(total);
+    for (let idx = 0; idx < total; idx++) {
+      const slice = serialized.slice(idx * CHUNK_THRESHOLD_CHARS, (idx + 1) * CHUNK_THRESHOLD_CHARS);
+      frames[idx] = JSON.stringify({
+        __p2p: 'chunk',
+        id,
+        idx,
+        total,
+        data: slice,
+      });
+    }
+    this._chunkCacheSource = serialized;
+    this._chunkCacheFrames = frames;
+    return frames;
   }
 
   _handleChannelMessage(peer: PeerRecord, raw: unknown): void {

@@ -870,7 +870,7 @@ export interface SimulationLike {
   getPlacementFailureReason?: (team: number, type: string, tx: number, tz: number) => PlacementFailureReason | null;
   executeNetCommand?: (team: number, cmd: NetCommandName | string, payload?: Record<string, unknown>) => boolean;
   packNetSnapshot?: (lastEventSeq?: number) => NetSnapshot | null;
-  applyNetSnapshot?: (snap: NetSnapshot) => boolean;
+  applyNetSnapshot?: (snap: NetSnapshot, nowMs?: number) => boolean;
   serializeState?: () => Record<string, unknown>;
   restoreState?: (snap: Record<string, unknown>) => boolean;
   relics?: {

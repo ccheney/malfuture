@@ -279,6 +279,8 @@ export const economyMethods = {
       for (const cat of ['droid', 'vehicle'] as const) {
         const q = ts.queues[cat] || [];
         for (let i = 0; i < q.length; i++) {
+          // A guest's pending (unconfirmed) entry is presentation only, not population.
+          if ((q[i] as { _optCreatedAt?: number })._optCreatedAt !== undefined) continue;
           queued += UNITS[q[i].type]?.popCost ?? 1;
         }
       }

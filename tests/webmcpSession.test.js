@@ -26,6 +26,7 @@ import {
   NET_STATUS_REFRESH_MS,
 } from '../src/net/webmcp.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
+import { pushOptimisticQueueEntry } from '../src/game/sim/netSnapshotApply.js';
 
 const SLOTS = [
   { slotIndex: 0, isHuman: true, faction: 'ironbloom', difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
@@ -1083,4 +1084,22 @@ test('#167 3.1: the HUD status refreshes about once a second, only online in a m
   }
   assert.ok(refreshes >= 5 && refreshes <= 6, `refreshes: ${refreshes}`);
   assert.equal(state, 'stalled');
+});
+
+test('A guest pending queue entry is not reported as queued by the tactical snapshot or economy status', async () => {
+  const { guestSim } = makeNetPair();
+  const { bridge, call } = makeBridge({ getSim: () => guestSim, getLocalTeam: () => 1 });
+  bridge.syncMatchState({ inMatch: true, modalOpen: false });
+  const before = await call('get_tactical_snapshot');
+  const econBefore = await call('get_economy_status');
+  const ts = guestSim.teams[1];
+  pushOptimisticQueueEntry(ts.queues.droid, { type: 'scout', progress: 0, buildTime: 6 }, { nowMs: 1, cost: 50 });
+  pushOptimisticQueueEntry(ts.queues.research, { id: 'upg_x', type: 'upg_x', progress: 0, buildTime: 9 }, { nowMs: 1 });
+  const after = await call('get_tactical_snapshot');
+  const econAfter = await call('get_economy_status');
+  assert.deepEqual(after.economy.queueLengths, before.economy.queueLengths, 'pending entries are not queue entries');
+  assert.equal(after.economy.popQueued, before.economy.popQueued, 'pending entries are not population');
+  assert.deepEqual(econAfter.queues, econBefore.queues);
+  assert.equal(econAfter.popQueued, econBefore.popQueued);
+  bridge.destroy();
 });

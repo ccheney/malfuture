@@ -14,6 +14,7 @@ import type {
   WebMcpCommandStatus,
   WebMcpSessionStatus,
 } from '../webmcp.js';
+import { isOptimisticQueueEntry } from '../../game/sim/netSnapshotApply.js';
 
 /** Caps that keep one snapshot small; `truncated` says when a list was cut. */
 export const TACTICAL_SNAPSHOT_CAPS = Object.freeze({
@@ -82,7 +83,8 @@ export function buildTacticalSnapshot(ctx: TacticalToolContext, sim: WebMcpSimLi
   const allStats = (sim as { stats?: unknown }).stats;
   const stats = ((Array.isArray(allStats) ? allStats[localTeam] : null) || {}) as Record<string, unknown>;
   const n = (v: unknown) => Math.round(Number(v) || 0);
-  const queueLen = (q: unknown) => (Array.isArray(q) ? q.length : 0);
+  // A guest's pending (unconfirmed) entries are not in the host's queue.
+  const queueLen = (q: unknown) => (Array.isArray(q) ? q.filter((e) => !isOptimisticQueueEntry(e)).length : 0);
 
   return {
     ok: true,

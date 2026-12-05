@@ -23,7 +23,12 @@ import { restoreWaypoints } from './commands.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 import { getSimNetInterpState, type NetBuildingInterpFields, type NetDeltaSnapshot } from './netCommands.js';
 
-interface OptimisticQueueEntry {
+/**
+ * A guest's own queue entry shown before the host confirms it (#172). Presentation only: it lives in
+ * the guest's copy of the queue, never in saves, snapshots or replays, and is not counted as
+ * population or as a queue entry by tools that report the authoritative queue.
+ */
+export interface OptimisticQueueEntry {
   id?: string;
   type: string;
   progress: number;
@@ -32,36 +37,107 @@ interface OptimisticQueueEntry {
   _optBaseCount?: number;
   _optCost?: number;
   _optAlloy?: number;
+  /** Names the entry so a host refusal can remove it. */
+  _optId?: number;
 }
 
+/** A pending entry lasts this long without a host confirmation or answer (older hosts never answer). */
+export const OPTIMISTIC_QUEUE_TTL_MS = 1500;
+
+let nextOptimisticId = 0;
+
+/** True for a guest's pending (not yet confirmed) queue entry. */
+export function isOptimisticQueueEntry(entry: unknown): boolean {
+  return Boolean(entry) && (entry as OptimisticQueueEntry)._optCreatedAt !== undefined;
+}
+
+const queueKey = (entry: { id?: string; type?: string }): string => entry.type || entry.id || '';
+
+/**
+ * Guest: add a pending entry to `queue`. It stays until the host's queue holds more entries of its
+ * type than the queue held when it was added (pending ones included, so quick repeat clicks each wait
+ * for their own confirmation), until the host refuses it, or until it times out.
+ */
+export function pushOptimisticQueueEntry(
+  queue: OptimisticQueueEntry[],
+  entry: { id?: string; type: string; progress: number; buildTime: number },
+  { nowMs, cost = 0, alloy = 0 }: { nowMs: number; cost?: number; alloy?: number }
+): OptimisticQueueEntry {
+  const key = queueKey(entry);
+  let base = 0;
+  for (let i = 0; i < queue.length; i++) if (queueKey(queue[i]) === key) base++;
+  const pending: OptimisticQueueEntry = {
+    ...entry,
+    _optCreatedAt: nowMs,
+    _optBaseCount: base,
+    _optCost: cost,
+    _optAlloy: alloy,
+    _optId: ++nextOptimisticId,
+  };
+  queue.push(pending);
+  return pending;
+}
+
+/**
+ * Guest: remove the pending entry `optId` (the host refused it). Later pending entries of the same
+ * type move down one place so they are confirmed by the right host entry. False when it is gone.
+ */
+export function dropOptimisticQueueEntry(
+  queues: Record<string, OptimisticQueueEntry[] | undefined> | null | undefined,
+  optId: number
+): boolean {
+  if (!queues) return false;
+  for (const name of Object.keys(queues)) {
+    const q = queues[name];
+    if (!Array.isArray(q)) continue;
+    const idx = q.findIndex((e) => e && e._optId === optId);
+    if (idx < 0) continue;
+    const [removed] = q.splice(idx, 1);
+    const key = queueKey(removed);
+    const removedBase = removed._optBaseCount ?? 0;
+    for (let i = idx; i < q.length; i++) {
+      const e = q[i];
+      if (isOptimisticQueueEntry(e) && queueKey(e) === key && (e._optBaseCount ?? 0) > removedBase) {
+        e._optBaseCount = (e._optBaseCount ?? 0) - 1;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Rebuild a guest queue from the host's, keeping pending entries the host has not confirmed yet.
+ * `nowMs` is the caller's clock (the net layer); without it pending entries do not time out here.
+ */
 function mergeIncomingQueue(
   prevQueue: OptimisticQueueEntry[] | undefined,
   incomingRaw: Array<{ id?: string; type: string; progress: number; buildTime: number }>,
-  completedResearch?: Set<string>
+  completedResearch: Set<string> | undefined,
+  nowMs: number | undefined
 ): Array<{ id?: string; type: string; progress: number; buildTime: number }> {
   const incoming = incomingRaw.map((q) => ({ ...q }));
   if (!Array.isArray(prevQueue) || prevQueue.length === 0) return incoming;
   let hasOptimistic = false;
   for (let i = 0; i < prevQueue.length; i++) {
-    if (prevQueue[i]?._optCreatedAt !== undefined) {
+    if (isOptimisticQueueEntry(prevQueue[i])) {
       hasOptimistic = true;
       break;
     }
   }
   if (!hasOptimistic) return incoming;
-  const nowMs = Date.now();
+  const timed = typeof nowMs === 'number' && Number.isFinite(nowMs);
   const incomingCounts = new Map<string, number>();
   for (let i = 0; i < incoming.length; i++) {
-    const key = incoming[i].type || incoming[i].id || '';
+    const key = queueKey(incoming[i]);
     incomingCounts.set(key, (incomingCounts.get(key) || 0) + 1);
   }
   for (let i = 0; i < prevQueue.length; i++) {
     const opt = prevQueue[i];
     if (opt._optCreatedAt === undefined) continue;
-    if (nowMs - opt._optCreatedAt >= 1500) continue;
+    if (timed && (nowMs as number) - opt._optCreatedAt >= OPTIMISTIC_QUEUE_TTL_MS) continue;
     if (completedResearch && completedResearch.has(opt.id || opt.type)) continue;
-    const key = opt.type || opt.id || '';
-    if ((incomingCounts.get(key) || 0) <= (opt._optBaseCount ?? 0)) {
+    if ((incomingCounts.get(queueKey(opt)) || 0) <= (opt._optBaseCount ?? 0)) {
       incoming.push({ ...opt });
     }
   }
@@ -69,15 +145,20 @@ function mergeIncomingQueue(
 }
 
 export const netSnapshotApplyMethods = {
-  applyNetSnapshot(this: Simulation, snap: NetSnapshot): boolean {
+  /**
+   * Guest: apply a full host snapshot. `nowMs` is the caller's wall clock (main / net layer), used only
+   * to time out the guest's pending queue entries; the sim itself never reads the clock.
+   */
+  applyNetSnapshot(this: Simulation, snap: NetSnapshot, nowMs?: number): boolean {
     if (!snap || typeof snap !== 'object') return false;
     // NetSession refuses a mismatched host at hello, lobby state and match start, and disconnects
     // on the first mismatched snapshot. This is a quiet backstop: refuse like any other invalid input.
     const expectedMapgen = this.map?.mapgenVersion ?? MAPGEN_VERSION;
     if (snap.mapgenVersion !== expectedMapgen) return false;
 
-    const deltaSnap = snap as NetDeltaSnapshot;
-    const isDelta = Boolean(deltaSnap.delta);
+    // NetSession rebuilds every delta into a full snapshot (`reconstructFullNetSnapshot`) before it
+    // reaches the sim; a raw delta here would be read as a full snapshot and drop every entity it omits.
+    if ((snap as NetDeltaSnapshot).delta) return false;
 
     if (Number.isFinite(snap.time)) {
       const interp = getSimNetInterpState(this);
@@ -108,9 +189,9 @@ export const netSnapshotApplyMethods = {
         if (st.alloy !== undefined) ts.alloy = st.alloy;
         if (st.alloyIncome !== undefined) ts.alloyIncome = st.alloyIncome;
         if (st.alloyDrain !== undefined) ts.alloyDrain = st.alloyDrain;
-        else if (!isDelta) ts.alloyDrain = 0;
+        else ts.alloyDrain = 0;
         if (st.vtxRelayIncome !== undefined) ts.vtxRelayIncome = st.vtxRelayIncome;
-        else if (!isDelta) ts.vtxRelayIncome = 0;
+        else ts.vtxRelayIncome = 0;
         if (st.storageCap !== undefined) ts.storageCap = st.storageCap;
         if (st.alloyStorageCap !== undefined) ts.alloyStorageCap = st.alloyStorageCap;
         else if (!ts.alloyStorageCap) ts.alloyStorageCap = BASE_ALLOY_STORAGE;
@@ -158,19 +239,29 @@ export const netSnapshotApplyMethods = {
           ts.queues = {
             building:
               st.queues.building !== undefined
-                ? mergeIncomingQueue(ts.queues?.building as OptimisticQueueEntry[], st.queues.building)
+                ? mergeIncomingQueue(
+                    ts.queues?.building as OptimisticQueueEntry[],
+                    st.queues.building,
+                    undefined,
+                    nowMs
+                  )
                 : ts.queues.building,
             droid:
               st.queues.droid !== undefined
-                ? mergeIncomingQueue(ts.queues?.droid as OptimisticQueueEntry[], st.queues.droid)
+                ? mergeIncomingQueue(ts.queues?.droid as OptimisticQueueEntry[], st.queues.droid, undefined, nowMs)
                 : ts.queues.droid,
             vehicle:
               st.queues.vehicle !== undefined
-                ? mergeIncomingQueue(ts.queues?.vehicle as OptimisticQueueEntry[], st.queues.vehicle)
+                ? mergeIncomingQueue(ts.queues?.vehicle as OptimisticQueueEntry[], st.queues.vehicle, undefined, nowMs)
                 : ts.queues.vehicle,
             research:
               st.queues.research !== undefined
-                ? mergeIncomingQueue(ts.queues?.research as OptimisticQueueEntry[], st.queues.research, ts.research)
+                ? mergeIncomingQueue(
+                    ts.queues?.research as OptimisticQueueEntry[],
+                    st.queues.research,
+                    ts.research,
+                    nowMs
+                  )
                 : ts.queues.research,
           };
         }
@@ -202,85 +293,6 @@ export const netSnapshotApplyMethods = {
       for (let i = 0; i < snap.units.length; i++) {
         const row = snap.units[i];
         const id = row[0] as number;
-        if (isDelta && Array.isArray(row[1])) {
-          const u = existingById.get(id);
-          if (!u) continue;
-          const patch = row[1] as unknown[];
-          for (let p = 0; p + 1 < patch.length; p += 2) {
-            const col = patch[p] as number;
-            const val = patch[p + 1];
-            switch (col) {
-              case 2:
-                u.team = val as number;
-                break;
-              case 3:
-                u._netX = val as number;
-                break;
-              case 4:
-                u._netY = val as number;
-                break;
-              case 5:
-                u._netZ = val as number;
-                break;
-              case 6:
-                u._netYaw = val as number;
-                break;
-              case 7: {
-                const nextHp = val as number;
-                if (nextHp < u.hp) {
-                  u.hitFlash = 1.0;
-                  if (u.team === lt && this._simInitialized) {
-                    this.pushAlertPing('unit_attack', u.x, u.z, 'UNIT UNDER ATTACK', 'unit_under_attack');
-                  }
-                }
-                u.hp = nextHp;
-                break;
-              }
-              case 8:
-                u.maxHp = val as number;
-                break;
-              case 9:
-                u.state = val as string;
-                break;
-              case 10:
-                u.cargo = (val as number) || 0;
-                break;
-              case 11:
-                u.kills = (val as number) || 0;
-                break;
-              case 12:
-                u._netTurretYaw = val as number;
-                break;
-              case 13:
-                u.vetRank = (val as number) || 0;
-                break;
-              case 14:
-                u.empTimer = (val as number) || 0;
-                break;
-              case 15:
-                if (val !== undefined) u.droneReserve = val as number;
-                break;
-              case 16:
-                if (val !== undefined) u.droneMax = val as number;
-                break;
-              case 17:
-                u.selfRepairActive = Boolean(val);
-                break;
-              case 18:
-                u.waypoints = restoreWaypoints(val);
-                break;
-              case 19:
-                if (val !== undefined) u.selfRepairDrones = val as number;
-                break;
-              case 20:
-                if (val !== undefined) u.selfRepairDronesMax = val as number;
-                break;
-              default:
-                break;
-            }
-          }
-          continue;
-        }
 
         const type = row[1] as string;
         const team = row[2] as number;
@@ -365,20 +377,9 @@ export const netSnapshotApplyMethods = {
         }
       }
 
-      if (isDelta) {
-        if (Array.isArray(deltaSnap.removedUnits) && deltaSnap.removedUnits.length > 0) {
-          const removedSet = new Set(deltaSnap.removedUnits);
-          for (let i = this.units.length - 1; i >= 0; i--) {
-            if (removedSet.has(this.units[i].id)) {
-              this.units.splice(i, 1);
-            }
-          }
-        }
-      } else {
-        for (let i = this.units.length - 1; i >= 0; i--) {
-          if (!seenUnitIds.has(this.units[i].id)) {
-            this.units.splice(i, 1);
-          }
+      for (let i = this.units.length - 1; i >= 0; i--) {
+        if (!seenUnitIds.has(this.units[i].id)) {
+          this.units.splice(i, 1);
         }
       }
     }
@@ -396,168 +397,6 @@ export const netSnapshotApplyMethods = {
       for (let i = 0; i < snap.buildings.length; i++) {
         const row = snap.buildings[i];
         const id = row[0] as number;
-        if (isDelta && Array.isArray(row[1])) {
-          const existing = existingBld.get(id) as (SimBuildingState & NetBuildingInterpFields) | undefined;
-          if (!existing) continue;
-          const patch = row[1] as unknown[];
-          const wasConstructing = (existing.buildProgress ?? 1.0) < 1.0;
-          let nextBuildProg = existing.buildProgress ?? 1.0;
-          for (let p = 0; p + 1 < patch.length; p += 2) {
-            const col = patch[p] as number;
-            const val = patch[p + 1];
-            switch (col) {
-              case 2: {
-                const nextTeam = val as number;
-                if (existing.team !== nextTeam) {
-                  if (existing.team === this.localTeam || nextTeam === this.localTeam) {
-                    localInfluenceChanged = true;
-                  }
-                  existing.team = nextTeam;
-                  buildingsChanged = true;
-                }
-                break;
-              }
-              case 5: {
-                const nextHp = val as number;
-                if (nextHp < existing.hp) {
-                  existing.hitFlash = 1.0;
-                  if (existing.team === lt && this._simInitialized) {
-                    this.pushAlertPing(
-                      'attack',
-                      existing.x,
-                      existing.z,
-                      'BASE UNDER ATTACK',
-                      'under_attack',
-                      undefined,
-                      {
-                        voiced: existing.type !== 'yard',
-                      }
-                    );
-                  }
-                }
-                existing.hp = nextHp;
-                break;
-              }
-              case 6:
-                existing.maxHp = val as number;
-                break;
-              case 7:
-                nextBuildProg = (val as number | undefined) ?? 1.0;
-                existing.constructing = nextBuildProg < 1.0;
-                existing.buildAnim = nextBuildProg;
-                existing.buildProgress = nextBuildProg;
-                break;
-              case 8:
-                existing._netTurretYaw = (val as number | undefined) ?? 0;
-                break;
-              case 11:
-                existing.poweredOff = Boolean(val);
-                break;
-              case 12:
-                existing.repairing = Boolean(val);
-                break;
-              case 13:
-                if (val !== undefined) existing.droneReserve = val as number;
-                break;
-              case 14:
-                if (val !== undefined) existing.droneMax = val as number;
-                break;
-              case 15:
-                existing.wallTier = (val as number) || 1;
-                break;
-              case 16:
-                existing.wallMask = (val as number) || 0;
-                break;
-              case 17:
-                existing._netGateOpen = (val as number) || 0;
-                break;
-              case 18:
-                existing.selfRepairActive = Boolean(val);
-                break;
-              case 19:
-                existing.packing = Boolean(val);
-                existing.packDuration = 3.0;
-                break;
-              case 20:
-                existing.packProgress = (val as number) || 0;
-                existing.packDuration = 3.0;
-                break;
-              case 21: {
-                const rx = val as number | null | undefined;
-                if (typeof rx === 'number' && Number.isFinite(rx)) {
-                  existing.rallyPoint = { x: rx, z: existing.rallyPoint?.z ?? existing.z };
-                } else {
-                  existing.rallyPoint = null;
-                }
-                break;
-              }
-              case 22: {
-                const rz = val as number | null | undefined;
-                if (typeof rz === 'number' && Number.isFinite(rz)) {
-                  existing.rallyPoint = { x: existing.rallyPoint?.x ?? existing.x, z: rz };
-                } else {
-                  existing.rallyPoint = null;
-                }
-                break;
-              }
-              case 23:
-                existing.yardTier = (val as number) || 1;
-                break;
-              case 24:
-                existing.upgradingTier = (val as number) || 0;
-                break;
-              case 25:
-                existing.upgradeProgress = (val as number) || 0;
-                break;
-              case 26:
-                if (val) existing.rocketStage = val as string;
-                break;
-              case 27:
-                existing.rocketProgress = (val as number | undefined) || 0;
-                break;
-              case 28:
-                if (existing.type === 'launchpad') existing.flightCount = (val as number | undefined) || 0;
-                break;
-              case 29:
-                if (existing.type === 'launchpad' && typeof val === 'number' && Number.isFinite(val)) {
-                  existing._netCatchCarriageY = val;
-                }
-                break;
-              case 30:
-                if (existing.type === 'launchpad' && typeof val === 'number' && Number.isFinite(val)) {
-                  existing._netCatchArmClose = val;
-                }
-                break;
-              case 31:
-                if (existing.type === 'launchpad') {
-                  existing.missionPhase = ((val as string | undefined) || '') as SimBuildingState['missionPhase'];
-                }
-                break;
-              default:
-                break;
-            }
-          }
-          if (wasConstructing && nextBuildProg >= 1.0 && existing.team === this.localTeam) {
-            localInfluenceChanged = true;
-            if (this._simInitialized) {
-              this._emitAudioEvent({
-                kind: 'build_complete',
-                faction: this._getTeamFactionId(existing.team),
-                wx: existing.x,
-                wz: existing.z,
-              });
-              this._emitAudioEvent({
-                kind: 'announce',
-                cue: 'construction_complete',
-                faction: this._getTeamFactionId(existing.team),
-                wx: existing.x,
-                wz: existing.z,
-                label: 'CONSTRUCTION COMPLETE',
-              });
-            }
-          }
-          continue;
-        }
 
         const type = row[1] as string;
         const team = row[2] as number;
@@ -748,24 +587,11 @@ export const netSnapshotApplyMethods = {
         }
       }
 
-      if (isDelta) {
-        if (Array.isArray(deltaSnap.removedBuildings) && deltaSnap.removedBuildings.length > 0) {
-          const removedSet = new Set(deltaSnap.removedBuildings);
-          for (let i = this.buildings.length - 1; i >= 0; i--) {
-            if (removedSet.has(this.buildings[i].id)) {
-              if (this.buildings[i].team === this.localTeam) localInfluenceChanged = true;
-              this.buildings.splice(i, 1);
-              buildingsChanged = true;
-            }
-          }
-        }
-      } else {
-        for (let i = this.buildings.length - 1; i >= 0; i--) {
-          if (!seenBldIds.has(this.buildings[i].id)) {
-            if (this.buildings[i].team === this.localTeam) localInfluenceChanged = true;
-            this.buildings.splice(i, 1);
-            buildingsChanged = true;
-          }
+      for (let i = this.buildings.length - 1; i >= 0; i--) {
+        if (!seenBldIds.has(this.buildings[i].id)) {
+          if (this.buildings[i].team === this.localTeam) localInfluenceChanged = true;
+          this.buildings.splice(i, 1);
+          buildingsChanged = true;
         }
       }
     }
@@ -785,27 +611,6 @@ export const netSnapshotApplyMethods = {
       for (let i = 0; i < snap.activeSwarms.length; i++) {
         const row = snap.activeSwarms[i];
         const id = row[0] as number;
-        if (isDelta && Array.isArray(row[1])) {
-          const existing = existingSwarms.get(id);
-          if (!existing) continue;
-          const patch = row[1] as unknown[];
-          for (let p = 0; p + 1 < patch.length; p += 2) {
-            const col = patch[p] as number;
-            const val = patch[p + 1];
-            if (col === 1) existing.team = val as number;
-            else if (col === 2) existing.faction = (val as string) || 'ironbloom';
-            else if (col === 3) existing._netX = val as number;
-            else if (col === 4) existing._netY = val as number;
-            else if (col === 5) existing._netZ = val as number;
-            else if (col === 6) existing.targetX = val as number;
-            else if (col === 7) existing.targetZ = val as number;
-            else if (col === 8) existing.count = val as number;
-            else if (col === 9) existing.maxCount = val as number;
-            else if (col === 10) existing.phase = (val as string) || 'outbound';
-            else if (col === 11) existing.launcherId = (val as number | null | undefined) ?? null;
-          }
-          continue;
-        }
         const team = row[1] as number;
         const faction = (row[2] as string) || 'ironbloom';
         const x = row[3] as number;
@@ -831,7 +636,7 @@ export const netSnapshotApplyMethods = {
           existing._netX = x;
           existing._netY = y;
           existing._netZ = z;
-          if (!isDelta) nextSwarms.push(existing);
+          nextSwarms.push(existing);
         } else {
           const created: SimActiveSwarm = {
             id,
@@ -856,18 +661,10 @@ export const netSnapshotApplyMethods = {
             _netZ: z,
           };
           existingSwarms.set(id, created);
-          if (isDelta) this.activeSwarms.push(created);
-          else nextSwarms.push(created);
+          nextSwarms.push(created);
         }
       }
-      if (isDelta) {
-        if (Array.isArray(deltaSnap.removedSwarms) && deltaSnap.removedSwarms.length > 0) {
-          const rem = new Set(deltaSnap.removedSwarms);
-          this.activeSwarms = this.activeSwarms.filter((s) => !rem.has(s.id));
-        }
-      } else {
-        this.activeSwarms = nextSwarms;
-      }
+      this.activeSwarms = nextSwarms;
     }
 
     // 3c. Reconcile active repair drones by ID
@@ -880,29 +677,6 @@ export const netSnapshotApplyMethods = {
       for (let i = 0; i < snap.repairDrones.length; i++) {
         const row = snap.repairDrones[i];
         const id = row[0] as number;
-        if (isDelta && Array.isArray(row[1])) {
-          const existing = existingDrones.get(id);
-          if (!existing) continue;
-          const patch = row[1] as unknown[];
-          for (let p = 0; p + 1 < patch.length; p += 2) {
-            const col = patch[p] as number;
-            const val = patch[p + 1];
-            if (col === 1) existing.team = val as number;
-            else if (col === 2) existing.depotId = val as number;
-            else if (col === 3) existing._netX = val as number;
-            else if (col === 4) existing._netY = val as number;
-            else if (col === 5) existing._netZ = val as number;
-            else if (col === 6) existing._netYaw = (val as number | undefined) ?? 0;
-            else if (col === 7) existing.hp = val as number;
-            else if (col === 8) existing.maxHp = val as number;
-            else if (col === 9) existing.phase = (val as string) || 'outbound';
-            else if (col === 10) existing.beamActive = Boolean(val);
-            else if (col === 11) existing.beamX = (val as number | undefined) ?? existing.x;
-            else if (col === 12) existing.beamY = (val as number | undefined) ?? existing.y;
-            else if (col === 13) existing.beamZ = (val as number | undefined) ?? existing.z;
-          }
-          continue;
-        }
         const team = row[1] as number;
         const depotId = row[2] as number;
         const x = row[3] as number;
@@ -931,7 +705,7 @@ export const netSnapshotApplyMethods = {
           existing._netY = y;
           existing._netZ = z;
           existing._netYaw = yaw;
-          if (!isDelta) nextDrones.push(existing);
+          nextDrones.push(existing);
         } else {
           const created: SimRepairDrone = {
             id,
@@ -961,18 +735,10 @@ export const netSnapshotApplyMethods = {
             _netYaw: yaw,
           };
           existingDrones.set(id, created);
-          if (isDelta) this.repairDrones.push(created);
-          else nextDrones.push(created);
+          nextDrones.push(created);
         }
       }
-      if (isDelta) {
-        if (Array.isArray(deltaSnap.removedRepairDrones) && deltaSnap.removedRepairDrones.length > 0) {
-          const rem = new Set(deltaSnap.removedRepairDrones);
-          this.repairDrones = this.repairDrones.filter((d) => !rem.has(d.id));
-        }
-      } else {
-        this.repairDrones = nextDrones;
-      }
+      this.repairDrones = nextDrones;
     }
 
     // 3d. Reconcile active unit self-repair micro-drones by ID
@@ -985,32 +751,6 @@ export const netSnapshotApplyMethods = {
       for (let i = 0; i < snap.unitRepairDrones.length; i++) {
         const row = snap.unitRepairDrones[i];
         const id = row[0] as number;
-        if (isDelta && Array.isArray(row[1])) {
-          const existing = existingMicro.get(id);
-          if (!existing) continue;
-          const patch = row[1] as unknown[];
-          for (let p = 0; p + 1 < patch.length; p += 2) {
-            const col = patch[p] as number;
-            const val = patch[p + 1];
-            if (col === 1) existing.team = val as number;
-            else if (col === 2) existing.ownerUnitId = val as number;
-            else if (col === 3) existing.slotIndex = (val as number | undefined) ?? 0;
-            else if (col === 4) existing.slotCount = (val as number | undefined) ?? 1;
-            else if (col === 5) existing._netX = val as number;
-            else if (col === 6) existing._netY = val as number;
-            else if (col === 7) existing._netZ = val as number;
-            else if (col === 8) existing._netYaw = (val as number | undefined) ?? 0;
-            else if (col === 9) existing.hp = val as number;
-            else if (col === 10) existing.maxHp = val as number;
-            else if (col === 11) existing.phase = ((val as string) || 'darting') as SimUnitRepairDrone['phase'];
-            else if (col === 12) existing.beamActive = Boolean(val);
-            else if (col === 13) existing.beamX = (val as number | undefined) ?? existing.x;
-            else if (col === 14) existing.beamY = (val as number | undefined) ?? existing.y;
-            else if (col === 15) existing.beamZ = (val as number | undefined) ?? existing.z;
-            else if (col === 16) existing.orbitSeed = (val as number | undefined) ?? 0;
-          }
-          continue;
-        }
         const team = row[1] as number;
         const ownerUnitId = row[2] as number;
         const slotIndex = (row[3] as number | undefined) ?? 0;
@@ -1045,7 +785,7 @@ export const netSnapshotApplyMethods = {
           existing._netY = y;
           existing._netZ = z;
           existing._netYaw = yaw;
-          if (!isDelta) nextMicro.push(existing);
+          nextMicro.push(existing);
         } else {
           const created: SimUnitRepairDrone = {
             id,
@@ -1086,47 +826,21 @@ export const netSnapshotApplyMethods = {
             _netYaw: yaw,
           };
           existingMicro.set(id, created);
-          if (isDelta) this.unitRepairDrones.push(created);
-          else nextMicro.push(created);
+          nextMicro.push(created);
         }
       }
-      if (isDelta) {
-        if (Array.isArray(deltaSnap.removedUnitRepairDrones) && deltaSnap.removedUnitRepairDrones.length > 0) {
-          const rem = new Set(deltaSnap.removedUnitRepairDrones);
-          this.unitRepairDrones = this.unitRepairDrones.filter((d) => !rem.has(d.id));
-        }
-      } else {
-        this.unitRepairDrones = nextMicro;
-      }
+      this.unitRepairDrones = nextMicro;
     }
 
     // 4. Sync Salvage Relays, Orbital Satellite & Recon Zones
     if (Array.isArray(snap.salvageNodes)) {
+      // Salvage nodes are fixed map objects that both sides build from the seed, so the guest only syncs
+      // ownership here. A node missing from the snapshot is not removed: the index fallback below matches
+      // nodes by position when ids differ, so a removal pass could drop the wrong node.
       for (let i = 0; i < snap.salvageNodes.length; i++) {
         const row = snap.salvageNodes[i];
-        const sn = this.salvageNodes.find((n) => n.id === row[0]) || (!isDelta ? this.salvageNodes[i] : undefined);
+        const sn = this.salvageNodes.find((n) => n.id === row[0]) || this.salvageNodes[i];
         if (!sn) continue;
-        if (isDelta && Array.isArray(row[1])) {
-          const patch = row[1] as unknown[];
-          for (let p = 0; p + 1 < patch.length; p += 2) {
-            const col = patch[p] as number;
-            const val = patch[p + 1];
-            if (col === 1) {
-              const nextOwner = val as number;
-              if (sn.owner !== nextOwner) {
-                if (sn.owner === this.localTeam || nextOwner === this.localTeam) {
-                  localInfluenceChanged = true;
-                }
-                sn.owner = nextOwner;
-              }
-            } else if (col === 2) {
-              sn.captureTeam = val as number;
-            } else if (col === 3) {
-              sn.captureProgress = val as number;
-            }
-          }
-          continue;
-        }
         const nextOwner = row[1] as number;
         if (sn.owner !== nextOwner) {
           if (sn.owner === this.localTeam || nextOwner === this.localTeam) {
@@ -1139,78 +853,27 @@ export const netSnapshotApplyMethods = {
       }
     }
     if (Array.isArray(snap.scrapFields)) {
-      if (isDelta) {
-        const existingScrap = new Map<number, SimScrapField>();
-        let maxScrapId = this._nextScrapFieldId || 1;
-        for (let i = 0; i < this.scrapFields.length; i++) {
-          existingScrap.set(this.scrapFields[i].id, this.scrapFields[i]);
-        }
-        for (let i = 0; i < snap.scrapFields.length; i++) {
-          const row = snap.scrapFields[i];
-          const id = row[0] as number;
-          if (Array.isArray(row[1])) {
-            const sf = existingScrap.get(id);
-            if (!sf) continue;
-            const patch = row[1] as unknown[];
-            for (let p = 0; p + 1 < patch.length; p += 2) {
-              const col = patch[p] as number;
-              const val = patch[p + 1];
-              if (col === 6) sf.amount = val as number;
-              else if (col === 7) sf.maxAmount = val as number;
-              else if (col === 8) sf.isStarter = Boolean(val);
-              else if (col === 9) sf.isWreckagePile = Boolean(val);
-            }
-          } else {
-            const existingSf = existingScrap.get(id);
-            const sf: SimScrapField = {
-              id,
-              tx: row[1] as number,
-              tz: row[2] as number,
-              x: row[3] as number,
-              y: row[4] as number,
-              z: row[5] as number,
-              amount: row[6] as number,
-              maxAmount: row[7] as number,
-              isStarter: Boolean(row[8]),
-              isWreckagePile: Boolean(row[9]),
-            };
-            if (existingSf) {
-              Object.assign(existingSf, sf);
-            } else {
-              this.scrapFields.push(sf);
-              existingScrap.set(id, sf);
-            }
-            if ((sf.id || 0) >= maxScrapId) maxScrapId = sf.id + 1;
-          }
-        }
-        if (Array.isArray(deltaSnap.removedScrapFields) && deltaSnap.removedScrapFields.length > 0) {
-          const rem = new Set(deltaSnap.removedScrapFields);
-          this.scrapFields = this.scrapFields.filter((sf) => !rem.has(sf.id));
-        }
-        this._nextScrapFieldId = maxScrapId;
-      } else {
-        const nextScrap: SimScrapField[] = [];
-        let maxScrapId = this._nextScrapFieldId || 1;
-        for (let i = 0; i < snap.scrapFields.length; i++) {
-          const row = snap.scrapFields[i];
-          const sf: SimScrapField = {
-            id: row[0] as number,
-            tx: row[1] as number,
-            tz: row[2] as number,
-            x: row[3] as number,
-            y: row[4] as number,
-            z: row[5] as number,
-            amount: row[6] as number,
-            maxAmount: row[7] as number,
-            isStarter: Boolean(row[8]),
-            isWreckagePile: Boolean(row[9]),
-          };
-          nextScrap.push(sf);
-          if ((sf.id || 0) >= maxScrapId) maxScrapId = sf.id + 1;
-        }
-        this.scrapFields = nextScrap;
-        this._nextScrapFieldId = maxScrapId;
+      const nextScrap: SimScrapField[] = [];
+      let maxScrapId = this._nextScrapFieldId || 1;
+      for (let i = 0; i < snap.scrapFields.length; i++) {
+        const row = snap.scrapFields[i];
+        const sf: SimScrapField = {
+          id: row[0] as number,
+          tx: row[1] as number,
+          tz: row[2] as number,
+          x: row[3] as number,
+          y: row[4] as number,
+          z: row[5] as number,
+          amount: row[6] as number,
+          maxAmount: row[7] as number,
+          isStarter: Boolean(row[8]),
+          isWreckagePile: Boolean(row[9]),
+        };
+        nextScrap.push(sf);
+        if ((sf.id || 0) >= maxScrapId) maxScrapId = sf.id + 1;
       }
+      this.scrapFields = nextScrap;
+      this._nextScrapFieldId = maxScrapId;
     }
 
     if (localInfluenceChanged) {

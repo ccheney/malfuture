@@ -45,6 +45,7 @@ import {
 } from '../game/config.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../game/crystalSim.js';
 import { SUPPORTED_COMMANDS } from './netSync.js';
+import { isOptimisticQueueEntry } from '../game/sim/netSnapshotApply.js';
 import { buildTacticalTools, readMarketPrice } from './webmcp/tacticalTools.js';
 import {
   ChatLog,
@@ -513,6 +514,16 @@ const FAILURE_TEXT: Record<string, string> = {
   BLOCKED_ENTITY: 'blocked by a unit or structure',
   REJECTED: 'rejected by the simulation',
 };
+
+/** A queue without the guest's pending (unconfirmed) entries: what the host holds. */
+function authoritative<T>(queue: readonly T[] | null | undefined): T[] {
+  return Array.isArray(queue) ? queue.filter((e) => !isOptimisticQueueEntry(e)) : [];
+}
+
+/** Plain text for a command failure code (the host's `cmd_ack` reason or a local pre-check). */
+export function commandFailureText(code: string | null | undefined): string {
+  return (code && FAILURE_TEXT[code]) || FAILURE_TEXT.REJECTED;
+}
 
 /** The delivery fields of a successful command result: remote, status and (guests) commandId. */
 function commandOutcome(res: RunCommandResult): {
@@ -1872,22 +1883,22 @@ export class WebMcpBridge {
           marketPrice: readMarketPrice(sim),
           readyBuilding: ts.readyBuilding ?? null,
           queues: {
-            building: (ts.queues?.building || []).map((q) => ({
+            building: authoritative(ts.queues?.building).map((q) => ({
               type: q.type,
               progress: round1(q.progress),
               buildTime: q.buildTime,
             })),
-            droid: (ts.queues?.droid || []).map((q) => ({
+            droid: authoritative(ts.queues?.droid).map((q) => ({
               type: q.type,
               progress: round1(q.progress),
               buildTime: q.buildTime,
             })),
-            vehicle: (ts.queues?.vehicle || []).map((q) => ({
+            vehicle: authoritative(ts.queues?.vehicle).map((q) => ({
               type: q.type,
               progress: round1(q.progress),
               buildTime: q.buildTime,
             })),
-            research: (ts.queues?.research || []).map((q) => ({
+            research: authoritative(ts.queues?.research).map((q) => ({
               id: q.id || q.type,
               progress: round1(q.progress),
               buildTime: q.buildTime,
