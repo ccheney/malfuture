@@ -134,7 +134,7 @@ export function coerceReplayMeta(raw: unknown): ReplayMeta | null {
       40,
       mapId
     ),
-    simVersion: sanitizeMetaText(typeof m.simVersion === 'string' ? m.simVersion : '', 32, '2.0.0'),
+    simVersion: sanitizeMetaText(typeof m.simVersion === 'string' ? m.simVersion : '', 32, '2.1.0'),
     durationSec: Math.max(0, finiteOr(m.durationSec, 0)),
     totalTicks: Math.max(0, finiteOr(m.totalTicks, 0)),
     winner: Number.isInteger(m.winner) ? (m.winner as number) : null,
@@ -440,7 +440,12 @@ export function extractReplayMeta(
 
   const mapId = sanitizeMetaText(hdr.mapId, 40, 'rustbasin');
   const mapName = lookupOwn(MAP_NAME_LOOKUP, mapId) || sanitizeMetaText(mapId.replace(/_/g, ' '), 40, mapId);
-  const winner = Number.isInteger(summary.winner) ? (summary.winner as number) : null;
+  // `summary.winner` is the winning alliance id and `summary.winningTeams` lists its teams.
+  const winner =
+    Number.isInteger(summary.winner) && (summary.winner as number) >= 0 ? (summary.winner as number) : null;
+  const winningTeams = Array.isArray(summary.winningTeams)
+    ? new Set((summary.winningTeams as unknown[]).filter((v): v is number => Number.isInteger(v)))
+    : null;
   const rawTeams = Array.isArray(hdr.teams) ? hdr.teams : [];
   const teams: ReplayMetaTeam[] = rawTeams.slice(0, 6).map((rt, idx) => {
     const t = (rt && typeof rt === 'object' ? rt : {}) as Record<string, unknown>;
@@ -454,7 +459,9 @@ export function extractReplayMeta(
       allianceTeam,
       colorIndex: Number.isInteger(t.colorIndex) ? (t.colorIndex as number) : tid,
       isHuman,
-      ...(winner !== null && (winner === tid || winner === allianceTeam) ? { isWinner: true } : {}),
+      ...(winner !== null && (winningTeams ? winningTeams.has(tid) : winner === allianceTeam)
+        ? { isWinner: true }
+        : {}),
     };
   });
 
@@ -475,7 +482,7 @@ export function extractReplayMeta(
     title,
     mapId,
     mapName,
-    simVersion: sanitizeMetaText(hdr.simVersion, 32, '2.0.0'),
+    simVersion: sanitizeMetaText(hdr.simVersion, 32, '2.1.0'),
     durationSec,
     totalTicks,
     winner,

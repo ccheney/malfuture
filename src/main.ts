@@ -47,6 +47,9 @@ import {
   ReplayManager,
   REPLAY_SIM_VERSION,
   replaySimVersionDiffers,
+  resolveMatchWinner,
+  collectRelicEvents,
+  type RelicWatchEntry,
   environmentTogglesLocked,
   KEYFRAME_INTERVAL_TICKS,
   computeSimCheckpointHash,
@@ -1337,6 +1340,7 @@ async function main(): Promise<void> {
   let activeSeekToken: { cancelled: boolean } | null = null;
   let seekResumePlaying = false;
   let prevDefeatedTeams = new Set<number>();
+  const relicHolders = new Map<number, RelicWatchEntry>();
   let lastRecordedCheckpointTick = -1;
   let lastBattleEventTick = -400;
   let observerAutoDirector = false;
@@ -1660,6 +1664,7 @@ async function main(): Promise<void> {
 
     if (!opts.isReplay) {
       prevDefeatedTeams.clear();
+      relicHolders.clear();
       lastRecordedCheckpointTick = -1;
       lastBattleEventTick = -400;
       const isLiveObserver = resolvedLocalTeam < 0;
@@ -4964,6 +4969,13 @@ async function main(): Promise<void> {
                 });
               }
             }
+            const relicSim = sim as unknown as { relics?: { relics?: Parameters<typeof collectRelicEvents>[0] } };
+            for (const ev of collectRelicEvents(relicSim.relics?.relics, relicHolders, sim.tick, (team) => {
+              const t = sim?.teams?.[team];
+              return t?.name || `P${team + 1}`;
+            })) {
+              replayManager.recordEvent(ev);
+            }
             const swPing = (sim.alertPings || []).find(
               (p) =>
                 p &&
@@ -5051,7 +5063,7 @@ async function main(): Promise<void> {
       if (!netSession.isOnline()) clearAutosave();
       if (replayManager.isRecording()) {
         lastFinalizedReplay = replayManager.stopRecording(finishedSim.tick, {
-          winner: finishedSim.winner ?? null,
+          ...resolveMatchWinner(finishedSim as unknown as Parameters<typeof resolveMatchWinner>[0]),
           victoryReason: finishedSim.victoryReason ?? null,
           durationSec: finishedSim.time || 0,
           teams: (finishedSim.teams || []).map((t) => ({

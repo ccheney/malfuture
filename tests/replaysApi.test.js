@@ -76,7 +76,7 @@ function makeSampleReplayV2(overrides = {}) {
       ],
     },
     commands: [{ tick: 10, seq: 0, team: 0, cmd: 'placeBuilding', payload: { type: 'power', tx: 10, tz: 10 } }],
-    summary: { winner: 0, durationSec: 120 },
+    summary: { winner: 1, winningTeams: [0], durationSec: 120 },
     ...overrides,
   };
 }
@@ -103,6 +103,8 @@ test('Replay API uploads binary & JSON v2 payloads, extracts metadata, serves im
   assert.equal(created.expiresAt, nowMs + DEFAULT_REPLAY_TTL_SEC * 1000);
   assert.equal(created.meta.title, 'Grand Final <Bo3>');
   assert.equal(created.meta.teams[0].isWinner, true);
+  assert.equal(created.meta.teams[1].isWinner, undefined, 'only teams in the winning alliance are marked');
+  assert.equal(created.meta.winner, 1, 'meta.winner is the winning alliance id');
 
   // 2. Binary gzipped upload
   const postBin = await invoke(replays, {

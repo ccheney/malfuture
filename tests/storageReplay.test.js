@@ -33,6 +33,10 @@ import {
   VALID_PLAYBACK_SPEEDS,
   environmentTogglesLocked,
   replaySimVersionDiffers,
+  resolveMatchWinner,
+  collectRelicEvents,
+  validateAndNormalizeReplay,
+  MAX_REPLAY_COMMANDS,
 } from '../src/game/replayManager.js';
 
 function createMockLocalStorage({ quotaAtByteLimit = Infinity } = {}) {
@@ -1040,4 +1044,120 @@ test('Issue #123: replays recorded under older simulation rules are reported as 
   assert.equal(replaySimVersionDiffers(null), false);
   const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
   assert.match(mainSrc, /if \(versionDiffers\) \{\s*observerHud\?\.showVersionMismatch\(/);
+});
+
+test('Issue #123: the replay summary records the winning alliance and its teams, and relic captures', () => {
+  const t = (id, allianceTeam, defeated = false) => ({ id, allianceTeam, defeated });
+  // Two teams: sim.winner holds a team id.
+  assert.deepEqual(resolveMatchWinner({ gameOver: true, winner: 1, teams: [t(0, 1, true), t(1, 2)] }), {
+    winner: 2,
+    winningTeams: [1],
+  });
+  // 2v2 elimination: the one alliance left standing, whatever sim.winner holds (here the local team).
+  const teams4 = [t(0, 1), t(1, 1, true), t(2, 2, true), t(3, 2, true)];
+  assert.deepEqual(resolveMatchWinner({ gameOver: true, winner: 0, teams: teams4 }), {
+    winner: 1,
+    winningTeams: [0, 1],
+  });
+  // FFA, lone human beaten with two alliances alive: sim.winner is an alliance id.
+  const ffa = [t(0, 1, true), t(1, 2), t(2, 3)];
+  assert.deepEqual(resolveMatchWinner({ gameOver: true, winner: 3, teams: ffa }), { winner: 3, winningTeams: [2] });
+  // Objective victories take the alliance from the system that ended the match, not the local team.
+  const alive = [t(0, 1), t(1, 2), t(2, 3)];
+  assert.deepEqual(
+    resolveMatchWinner({
+      gameOver: true,
+      winner: 0,
+      victoryReason: 'relic_ascendance',
+      teams: alive,
+      relics: { ascendance: { alliance: 3 } },
+    }),
+    { winner: 3, winningTeams: [2] }
+  );
+  assert.deepEqual(
+    resolveMatchWinner({
+      gameOver: true,
+      winner: 0,
+      victoryReason: 'wonder_ascendance',
+      teams: alive,
+      strategy: { wonderVictory: { alliance: 2 } },
+    }),
+    { winner: 2, winningTeams: [1] }
+  );
+  assert.deepEqual(
+    resolveMatchWinner({
+      gameOver: true,
+      winner: 0,
+      victoryReason: 'sacred_resonator',
+      teams: alive,
+      worldMechanics: { sacredVictory: { alliance: 1 } },
+    }),
+    { winner: 1, winningTeams: [0] }
+  );
+  // Draw and unfinished matches record no winner.
+  assert.deepEqual(resolveMatchWinner({ gameOver: true, winner: -1, teams: alive }), {
+    winner: null,
+    winningTeams: [],
+  });
+  assert.deepEqual(resolveMatchWinner({ gameOver: false, winner: 0, teams: alive }), {
+    winner: null,
+    winningTeams: [],
+  });
+
+  // The recorder keeps both fields through stopRecording and an export round trip.
+  const rm = new ReplayManager();
+  rm.startRecording({
+    mapId: 'rustbasin',
+    teams: [
+      { id: 0, allianceTeam: 1 },
+      { id: 1, allianceTeam: 1 },
+      { id: 2, allianceTeam: 2 },
+    ],
+  });
+  const seen = new Map();
+  const names = (team) => `T${team}`;
+  const relics = [{ id: 5, x: 10, z: 20, carrierTeam: -1, socketTeam: -1, socketBuildingId: null }];
+  assert.deepEqual(collectRelicEvents(relics, seen, 10, names), []);
+  relics[0].carrierTeam = 2;
+  const picked = collectRelicEvents(relics, seen, 20, names);
+  assert.equal(picked.length, 1);
+  assert.equal(picked[0].type, 'relic');
+  assert.equal(picked[0].team, 2);
+  assert.match(picked[0].label, /T2 CAPTURED A RELIC/);
+  assert.deepEqual(collectRelicEvents(relics, seen, 21, names), [], 'no repeat while the holder is unchanged');
+  Object.assign(relics[0], { carrierTeam: -1, socketTeam: 2, socketBuildingId: 99 });
+  const secured = collectRelicEvents(relics, seen, 30, names);
+  assert.match(secured[0].label, /T2 SECURED A RELIC/);
+  for (const ev of [...picked, ...secured]) rm.recordEvent(ev);
+  const data = rm.stopRecording(40, { winner: 1, winningTeams: [1, 0, 7], victoryReason: 'elimination' });
+  assert.equal(data.summary.winner, 1);
+  assert.deepEqual(data.summary.winningTeams, [0, 1], 'unknown team ids are dropped');
+  assert.deepEqual(
+    data.summary.events.filter((e) => e.type === 'relic').map((e) => e.tick),
+    [20, 30]
+  );
+  const back = validateAndNormalizeReplay(JSON.parse(JSON.stringify(data)));
+  assert.deepEqual(back.summary.winningTeams, [0, 1]);
+});
+
+test('Issue #123: loading a replay checks team count, command count and string fields', () => {
+  const rm = new ReplayManager();
+  rm.startRecording({ mapId: 'rustbasin', teams: [{ id: 0 }, { id: 1 }] });
+  const base = JSON.parse(JSON.stringify(rm.stopRecording(10)));
+  assert.doesNotThrow(() => validateAndNormalizeReplay(base));
+  const withHeader = (patch) => ({ ...base, header: { ...base.header, ...patch } });
+  assert.throws(() => validateAndNormalizeReplay(withHeader({ teams: [{ id: 0 }] })), /2 to 6 teams/);
+  assert.throws(
+    () => validateAndNormalizeReplay(withHeader({ teams: Array.from({ length: 7 }, (_, id) => ({ id })) })),
+    /2 to 6 teams/
+  );
+  assert.throws(() => validateAndNormalizeReplay(withHeader({ teams: [{ id: 0 }, 'x'] })), /team 1 must be an object/);
+  assert.throws(
+    () => validateAndNormalizeReplay(withHeader({ teams: [{ id: 0, name: 7 }, { id: 1 }] })),
+    /name must be a string/
+  );
+  assert.throws(() => validateAndNormalizeReplay(withHeader({ mapId: 42 })), /header\.mapId must be a string/);
+  assert.throws(() => validateAndNormalizeReplay(withHeader({ title: { a: 1 } })), /header\.title must be a string/);
+  const tooMany = { ...base, commands: new Array(MAX_REPLAY_COMMANDS + 1) }; // sparse: checked before it is read
+  assert.throws(() => validateAndNormalizeReplay(tooMany), /more than 200000 commands/);
 });

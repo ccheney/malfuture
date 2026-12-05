@@ -96,7 +96,10 @@ export interface ReplayCheckpoint {
 }
 
 export interface ReplaySummary {
+  /** Winning alliance id; null for a draw or an unfinished match. */
   winner: number | null;
+  /** Ids of every team in the winning alliance (empty for a draw or an unfinished match). */
+  winningTeams: number[];
   victoryReason: string | null;
   durationSec: number;
   teams: ReplayTeamFinalStats[];
@@ -410,7 +413,7 @@ function normalizeCheckpoints(raw: unknown): ReplayCheckpoint[] {
 
 function normalizeSummary(raw: unknown, header: ReplayHeader, totalTicks: number, tickRate: number): ReplaySummary {
   const s = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const winner = Number.isInteger(s.winner) ? (s.winner as number) : null;
+  const winner = Number.isInteger(s.winner) && (s.winner as number) >= 0 ? (s.winner as number) : null;
   const victoryReason = typeof s.victoryReason === 'string' && s.victoryReason.trim() ? s.victoryReason.trim() : null;
   const durationSec =
     typeof s.durationSec === 'number' && Number.isFinite(s.durationSec) && s.durationSec >= 0
@@ -440,13 +443,145 @@ function normalizeSummary(raw: unknown, header: ReplayHeader, totalTicks: number
       ...(typeof obj.kills === 'number' ? { kills: Math.round(obj.kills) } : {}),
     };
   });
+  const teamIds = new Set(teams.map((t) => t.id));
+  let winningTeams = Array.isArray(s.winningTeams)
+    ? [
+        ...new Set(
+          (s.winningTeams as unknown[]).filter((id): id is number => Number.isInteger(id) && teamIds.has(id as number))
+        ),
+      ]
+    : [];
+  // Older recordings carry only `winner`: take it as an alliance id.
+  if (winningTeams.length === 0 && winner !== null) {
+    winningTeams = teams.filter((t) => t.allianceTeam === winner).map((t) => t.id);
+  }
   return {
-    winner,
+    winner: winner !== null && winningTeams.length > 0 ? winner : null,
+    winningTeams: winner !== null ? winningTeams.sort((a, b) => a - b) : [],
     victoryReason,
     durationSec,
     teams,
     events: normalizeEvents(s.events),
   };
+}
+
+interface WinnerSimLike {
+  gameOver?: boolean;
+  winner?: number | null;
+  victoryReason?: string | null;
+  teams?: ArrayLike<{ id: number; allianceTeam?: number; defeated?: boolean } | null | undefined> | null;
+  relics?: { ascendance?: { alliance?: number } | null } | null;
+  strategy?: { wonderVictory?: { alliance?: number } | null } | null;
+  worldMechanics?: { sacredVictory?: { alliance?: number } | null } | null;
+}
+
+/**
+ * Resolve a finished match to one thing: the winning alliance id and the teams in it.
+ *
+ * `sim.winner` alone is ambiguous: it holds a team id in a two-team match or when the local team
+ * won, and an alliance id otherwise. Objective victories (relic, wonder, sacred resonator) name
+ * their alliance on the system that ended the match; an elimination is won by the one alliance
+ * left standing, or, when a lone human is beaten with several alliances alive, by the alliance of
+ * the team `sim.winner` names. Read once at game over on the main thread, never inside a step.
+ */
+export function resolveMatchWinner(sim: WinnerSimLike | null | undefined): {
+  winner: number | null;
+  winningTeams: number[];
+} {
+  const none = { winner: null, winningTeams: [] as number[] };
+  if (!sim || !sim.gameOver) return none;
+  const raw = sim.winner;
+  if (!Number.isInteger(raw) || (raw as number) < 0) return none;
+  const teams: { id: number; alliance: number; defeated: boolean }[] = [];
+  const src = sim.teams || [];
+  for (let i = 0; i < src.length; i++) {
+    const t = src[i];
+    if (!t) continue;
+    teams.push({
+      id: t.id,
+      alliance: Number.isInteger(t.allianceTeam) ? (t.allianceTeam as number) : t.id + 1,
+      defeated: Boolean(t.defeated),
+    });
+  }
+  if (!teams.length) return none;
+  const allianceOfTeam = (id: number): number | null => teams.find((t) => t.id === id)?.alliance ?? null;
+  const objectiveAlliance = (a: unknown): number | null =>
+    Number.isInteger(a) && (a as number) >= 0 ? (a as number) : null;
+
+  let alliance: number | null = null;
+  const reason = sim.victoryReason || '';
+  if (reason === 'relic_ascendance') alliance = objectiveAlliance(sim.relics?.ascendance?.alliance);
+  else if (reason === 'wonder_ascendance') alliance = objectiveAlliance(sim.strategy?.wonderVictory?.alliance);
+  else if (reason === 'sacred_resonator') alliance = objectiveAlliance(sim.worldMechanics?.sacredVictory?.alliance);
+  if (alliance === null) {
+    const aliveAlliances = new Set(teams.filter((t) => !t.defeated).map((t) => t.alliance));
+    if (aliveAlliances.size === 1) {
+      alliance = [...aliveAlliances][0];
+    } else if (teams.length === 2) {
+      alliance = allianceOfTeam(raw as number);
+    } else {
+      // Several alliances alive with more than two teams: only a beaten lone human ends the match
+      // here, and sim.winner then holds the winning alliance id.
+      alliance = teams.some((t) => t.alliance === raw) ? (raw as number) : allianceOfTeam(raw as number);
+    }
+  }
+  if (alliance === null) return none;
+  const winningTeams = teams
+    .filter((t) => t.alliance === alliance)
+    .map((t) => t.id)
+    .sort((a, b) => a - b);
+  return winningTeams.length ? { winner: alliance, winningTeams } : none;
+}
+
+export interface RelicWatchEntry {
+  carrierTeam: number;
+  socketTeam: number;
+}
+
+/**
+ * Timeline events for relic captures since the last call: a team picking up a core, and a team
+ * socketing one. `seen` keeps each relic's last holder and is updated in place. Main thread only.
+ */
+export function collectRelicEvents(
+  relics:
+    | ArrayLike<
+        | {
+            id: number;
+            x?: number;
+            z?: number;
+            carrierTeam?: number;
+            socketTeam?: number;
+            socketBuildingId?: number | null;
+          }
+        | null
+        | undefined
+      >
+    | null
+    | undefined,
+  seen: Map<number, RelicWatchEntry>,
+  tick: number,
+  teamName: (team: number) => string
+): ReplayTimelineEvent[] {
+  const out: ReplayTimelineEvent[] = [];
+  if (!relics) return out;
+  for (let i = 0; i < relics.length; i++) {
+    const r = relics[i];
+    if (!r || !Number.isInteger(r.id)) continue;
+    const carrierTeam = Number.isInteger(r.carrierTeam) ? (r.carrierTeam as number) : -1;
+    const socketTeam = r.socketBuildingId != null && Number.isInteger(r.socketTeam) ? (r.socketTeam as number) : -1;
+    const prev = seen.get(r.id) || { carrierTeam: -1, socketTeam: -1 };
+    const pos = {
+      ...(typeof r.x === 'number' && Number.isFinite(r.x) ? { x: r.x } : {}),
+      ...(typeof r.z === 'number' && Number.isFinite(r.z) ? { z: r.z } : {}),
+    };
+    if (socketTeam >= 0 && socketTeam !== prev.socketTeam) {
+      out.push({ tick, type: 'relic', team: socketTeam, label: `${teamName(socketTeam)} SECURED A RELIC`, ...pos });
+    } else if (carrierTeam >= 0 && carrierTeam !== prev.carrierTeam) {
+      out.push({ tick, type: 'relic', team: carrierTeam, label: `${teamName(carrierTeam)} CAPTURED A RELIC`, ...pos });
+    }
+    seen.set(r.id, { carrierTeam, socketTeam });
+  }
+  return out;
 }
 
 /**
@@ -515,6 +650,40 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+/** Most commands a replay may hold; the hosted store applies the same cap. */
+export const MAX_REPLAY_COMMANDS = 200_000;
+export const MIN_REPLAY_TEAMS = 2;
+export const MAX_REPLAY_TEAMS = 6;
+
+function validateReplayBounds(obj: Record<string, unknown>): void {
+  const hdr = obj.header as Record<string, unknown>;
+  for (const key of ['title', 'mapId', 'map', 'simVersion', 'version'] as const) {
+    if (hdr[key] !== undefined && hdr[key] !== null && typeof hdr[key] !== 'string') {
+      throw new Error(`Invalid .malfreplay payload: header.${key} must be a string`);
+    }
+  }
+  if (hdr.teams !== undefined) {
+    if (!Array.isArray(hdr.teams) || hdr.teams.length < MIN_REPLAY_TEAMS || hdr.teams.length > MAX_REPLAY_TEAMS) {
+      throw new Error(`Invalid .malfreplay payload: a replay holds ${MIN_REPLAY_TEAMS} to ${MAX_REPLAY_TEAMS} teams`);
+    }
+    for (let i = 0; i < hdr.teams.length; i++) {
+      const t = hdr.teams[i] as unknown;
+      if (!t || typeof t !== 'object' || Array.isArray(t)) {
+        throw new Error(`Invalid .malfreplay payload: team ${i} must be an object`);
+      }
+      const team = t as Record<string, unknown>;
+      for (const key of ['name', 'faction'] as const) {
+        if (team[key] !== undefined && team[key] !== null && typeof team[key] !== 'string') {
+          throw new Error(`Invalid .malfreplay payload: team ${i} ${key} must be a string`);
+        }
+      }
+    }
+  }
+  if (Array.isArray(obj.commands) && obj.commands.length > MAX_REPLAY_COMMANDS) {
+    throw new Error(`Invalid .malfreplay payload: more than ${MAX_REPLAY_COMMANDS} commands`);
+  }
+}
+
 export function validateAndNormalizeReplay(raw: unknown): ReplayData {
   if (!raw || typeof raw !== 'object') {
     throw new Error('Invalid .malfreplay payload: expected object');
@@ -526,9 +695,10 @@ export function validateAndNormalizeReplay(raw: unknown): ReplayData {
   if (obj.v !== REPLAY_VERSION) {
     throw versionMismatchError('replay', obj.v, REPLAY_VERSION, 'replay format version');
   }
-  if (!obj.header || typeof obj.header !== 'object') {
+  if (!obj.header || typeof obj.header !== 'object' || Array.isArray(obj.header)) {
     throw new Error('Invalid .malfreplay payload: missing header');
   }
+  validateReplayBounds(obj);
   const rawMapgenVersion =
     obj.mapgenVersion !== undefined ? obj.mapgenVersion : (obj.header as Record<string, unknown>).mapgenVersion;
   if (rawMapgenVersion !== MAPGEN_VERSION) {
