@@ -527,3 +527,111 @@ test('End-to-end MatchmakerClient (WebCrypto) <-> api/matchmake.ts (Node crypto)
     globalThis.fetch = origFetch;
   }
 });
+
+test('Matchmaker allows players: 0 for Spectator Host open lobbies on register and heartbeat', async () => {
+  const store = createMemoryStore();
+  const handler = createMatchmakerHandler({ store });
+
+  const regRes = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'register',
+      roomCode: 'MALF-SP23',
+      hostName: 'Shoutcaster',
+      players: 0,
+      maxPlayers: 6,
+      mapId: 'rustbasin',
+      mapName: 'Rustbasin Gulch',
+    },
+  });
+  assert.equal(regRes.status, 200);
+  assert.equal(regRes.data.ok, true);
+  assert.equal(regRes.data.listed, true);
+  assert.equal(regRes.data.room.players, 0);
+  assert.equal(regRes.data.room.maxPlayers, 6);
+
+  const listRes = await invokeHandler(handler, { method: 'GET' });
+  assert.equal(listRes.status, 200);
+  assert.equal(listRes.data.rooms.length, 1);
+  assert.equal(listRes.data.rooms[0].players, 0);
+
+  const hbZero = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'heartbeat',
+      roomCode: 'MALF-SP23',
+      hostSecret: regRes.data.hostSecret,
+      players: 0,
+      maxPlayers: 6,
+    },
+  });
+  assert.equal(hbZero.status, 200);
+  assert.equal(hbZero.data.listed, true);
+  assert.equal(hbZero.data.room.players, 0);
+
+  const hbFull = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'heartbeat',
+      roomCode: 'MALF-SP23',
+      hostSecret: regRes.data.hostSecret,
+      players: 6,
+      maxPlayers: 6,
+    },
+  });
+  assert.equal(hbFull.status, 200);
+  assert.equal(hbFull.data.listed, false);
+  assert.equal(hbFull.data.reason, 'full');
+});
+
+test('MatchmakerClient publishes and syncs a spectator host with 0 players, listed as 0/N, and keeps a 28-character host name', async () => {
+  const store = createMemoryStore();
+  const handler = createMatchmakerHandler({ store });
+  const sentBodies = [];
+  const origFetch = globalThis.fetch;
+  const handlerFetch = makeHandlerFetch(handler);
+  globalThis.fetch = (url, init = {}) => {
+    if (typeof init.body === 'string' && init.body) sentBodies.push(JSON.parse(init.body));
+    return handlerFetch(url, init);
+  };
+  const hostName = 'Shoutcaster-Of-The-Neon-Mono'; // 28 characters
+  assert.equal(hostName.length, 28);
+  try {
+    const client = new MatchmakerClient({
+      endpoint: 'https://malfuture.test/api/matchmake',
+      heartbeatIntervalMs: 60_000,
+      pqcMode: 'off',
+    });
+    const reg = await client.publishRoom({
+      roomCode: 'MALF-SP45',
+      hostName,
+      players: 0,
+      maxPlayers: 4,
+      mapId: 'rustbasin',
+      mapName: 'Rustbasin Gulch',
+    });
+    assert.equal(reg.ok, true);
+    assert.equal(reg.listed, true);
+    const registerBody = sentBodies.find((b) => b.action === 'register');
+    assert.equal(registerBody.players, 0, 'Client sends 0, not Math.max(1, players)');
+    assert.equal(reg.room.players, 0);
+    assert.equal(reg.room.hostName, hostName);
+
+    const listed = await client.listRooms();
+    assert.equal(listed.rooms.length, 1);
+    assert.equal(listed.rooms[0].players, 0);
+    assert.equal(listed.rooms[0].maxPlayers, 4);
+    assert.equal(listed.rooms[0].hostName, hostName);
+
+    // A guest joins, then leaves: syncRoom must send 0 again.
+    await client.syncRoom({ players: 1, maxPlayers: 4 });
+    assert.equal((await client.listRooms()).rooms[0].players, 1);
+    await client.syncRoom({ players: 0, maxPlayers: 4 });
+    const hb = sentBodies.filter((b) => b.action === 'heartbeat').at(-1);
+    assert.equal(hb.players, 0);
+    assert.equal((await client.listRooms()).rooms[0].players, 0);
+    await client.closeRoom();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

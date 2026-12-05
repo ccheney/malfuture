@@ -33,6 +33,7 @@ import type {
 } from '../simulation.js';
 
 export interface CreateTeamMeta {
+  name?: string;
   allianceTeam?: number;
   colorIndex?: number;
   difficulty?: string;
@@ -53,13 +54,17 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
       : BASE_STORAGE;
   const rawDiff = meta.difficulty || 'normal';
   const difficulty = AI_DIFFICULTIES[rawDiff as keyof typeof AI_DIFFICULTIES] ? rawDiff : 'normal';
+  const isHuman = meta.isHuman !== undefined ? Boolean(meta.isHuman) : id === 0;
+  const cleanName = typeof meta.name === 'string' ? meta.name.trim().slice(0, 28) : '';
+  const fallbackName = isHuman ? (id === 0 ? 'Commander' : `Commander ${id + 1}`) : `AI Commander ${id + 1}`;
   return {
     id,
+    name: cleanName || fallbackName,
     faction,
     allianceTeam: meta.allianceTeam !== undefined ? meta.allianceTeam : id + 1,
     colorIndex: meta.colorIndex !== undefined ? meta.colorIndex : id,
     difficulty,
-    isHuman: meta.isHuman !== undefined ? Boolean(meta.isHuman) : id === 0,
+    isHuman,
     defeated: false,
     credits: startCredits,
     alloy: STARTING_ALLOY,
@@ -227,8 +232,8 @@ export const economyMethods = {
 
     // Low Power announcement when localTeam flips false -> true (or persists every 32s)
     const lt = this.localTeam ?? 0;
-    const isLow = Boolean(this.teams[lt]?.lowPower);
-    if (this._simInitialized && isLow) {
+    const isLow = lt >= 0 ? Boolean(this.teams[lt]?.lowPower) : false;
+    if (lt >= 0 && this._simInitialized && isLow) {
       if (!this._prevLocalLowPower || this.time - (this._announceCooldowns.low_power ?? -999) >= 32.0) {
         this._announceCooldowns.low_power = this.time;
         const yard = this.buildings.find((b) => b.team === lt && b.hp > 0);

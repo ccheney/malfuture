@@ -127,6 +127,11 @@ export interface MinimapSimLike extends Omit<
   [key: string]: any;
 }
 
+export interface MinimapRenderOptions {
+  ignoreFog?: boolean;
+  povTeam?: number;
+}
+
 export class MinimapController {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D | null;
@@ -354,12 +359,19 @@ export class MinimapController {
     return null;
   }
 
-  render(sim: MinimapSimLike | null | undefined, camera: MinimapCameraLike | null | undefined, timeSec = 0): void {
+  render(
+    sim: MinimapSimLike | null | undefined,
+    camera: MinimapCameraLike | null | undefined,
+    timeSec = 0,
+    options?: MinimapRenderOptions
+  ): void {
     if (!sim || !this.ctx) return;
     const ctx = this.ctx;
     const W = this.size;
     const H = this.size;
-    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const rawTeam = options?.povTeam !== undefined ? options.povTeam : (sim.localTeam ?? sim.playerTeam ?? 0);
+    const ignoreFog = Boolean(options?.ignoreFog) || rawTeam < 0;
+    const playerTeam = rawTeam >= 0 ? rawTeam : -1;
 
     ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
 
@@ -369,11 +381,14 @@ export class MinimapController {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this._terrainCanvas, 0, 0, W, H);
 
-    const fog = this._getFogArray(sim, playerTeam);
-    const fogObj = sim.fog && !(sim.fog instanceof Uint8Array) && !Array.isArray(sim.fog) ? sim.fog : null;
+    const fog = ignoreFog ? null : this._getFogArray(sim, playerTeam);
+    const fogObj =
+      !ignoreFog && sim.fog && !(sim.fog instanceof Uint8Array) && !Array.isArray(sim.fog) ? sim.fog : null;
     const fowObj =
-      sim.fogOfWar && !(sim.fogOfWar instanceof Uint8Array) && !Array.isArray(sim.fogOfWar) ? sim.fogOfWar : null;
-    const fogVer = fogObj?.version ?? fowObj?.version;
+      !ignoreFog && sim.fogOfWar && !(sim.fogOfWar instanceof Uint8Array) && !Array.isArray(sim.fogOfWar)
+        ? sim.fogOfWar
+        : null;
+    const fogVer = ignoreFog ? 'all' : `${playerTeam}:${fogObj?.version ?? fowObj?.version ?? 'none'}`;
 
     // Terrain infrastructure (Maglev Rail & Bridges) drawn BEFORE Fog so unexplored zones stay calm & dark
     this._drawExpansionInfrastructure(ctx, sim, fog, W, H, timeSec);
@@ -386,7 +401,7 @@ export class MinimapController {
       const crystalVer = crystals?.version;
       const canSkipCrystals =
         crystalVer !== undefined &&
-        (fog ? fogVer !== undefined : true) &&
+        (fog ? fogObj?.version !== undefined || fowObj?.version !== undefined : true) &&
         this._lastCrystalSim === sim &&
         this._lastCrystalVer === crystalVer &&
         this._lastCrystalFogVer === fogVer;
@@ -501,8 +516,8 @@ export class MinimapController {
       ctx.drawImage(this._bezelCanvas, 0, 0, W, H);
     }
 
-    // Unified Base Influence Frontier contour (subtle unless actively placing a structure)
-    const infField = sim.influenceField;
+    // Unified Base Influence Frontier contour (subtle unless actively placing a structure; hidden in ALL MAP observer view)
+    const infField = !ignoreFog && playerTeam >= 0 ? sim.influenceField : null;
     if (infField && infField.length >= MAP_SIZE * MAP_SIZE) {
       const infVer = sim._influenceVersion ?? (sim.buildings?.length || 0);
       const needsInfRebuild = this._lastInfSim !== sim || this._lastInfVer !== infVer || Boolean(sim.influenceDirty);
@@ -728,7 +743,7 @@ export class MinimapController {
     for (let i = 0; i < reconZones.length; i++) {
       const z = reconZones[i];
       if (!z || (z.life != null && z.life <= 0)) continue;
-      if (z.team != null && !this._isFriendlyTeam(sim, z.team)) continue;
+      if (z.team != null && !ignoreFog && !this._isFriendlyTeam(sim, z.team)) continue;
       const rx = ((z.x ?? z.wx ?? 0) / WORLD_SIZE) * W;
       const ry = ((z.z ?? z.wz ?? 0) / WORLD_SIZE) * H;
       const worldR = z.radius ?? (z.radiusTiles ?? 13) * TILE_SIZE;
@@ -991,7 +1006,7 @@ export class MinimapController {
     }
 
     if (this.activeLens && this.activeLens !== 'standard') {
-      renderMinimapLensOverlay(ctx, sim, this.activeLens, W, H, timeSec);
+      renderMinimapLensOverlay(ctx, sim, this.activeLens, W, H, timeSec, ignoreFog);
     }
 
     // Camera view trapezoid
@@ -1884,6 +1899,7 @@ export class MinimapController {
 
   _isFriendlyTeam(sim: MinimapSimLike, teamId: number): boolean {
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    if (playerTeam < 0) return false;
     if (teamId === playerTeam) return true;
     if (typeof sim.isEnemyTeam === 'function') return !sim.isEnemyTeam(playerTeam, teamId);
     const pAll = sim.teams?.[playerTeam]?.allianceTeam;

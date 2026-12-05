@@ -1,0 +1,826 @@
+/* ============================================================================
+ * AoE4-Style Broadcast Observer / Caster Mode HUD & Match Briefing Card
+ * ============================================================================ */
+
+/* Player-only HUD parts. Viewers keep the minimap, the system buttons and the inspector. */
+body.observer-mode #hud-status-chips,
+body.observer-mode #hud-intel-column,
+body.observer-mode #tactical-dock,
+body.observer-mode #powers-bar,
+body.observer-mode #command-sidebar > .build-tabs,
+body.observer-mode #btn-tech,
+body.observer-mode #production-grid,
+body.observer-mode #command-sidebar .sidebar-footer,
+body.observer-mode #tactical-strip > :not(#hud-system-bar),
+body.observer-mode #btn-surrender,
+body.observer-mode #replay-playback-bar,
+body.observer-mode #inspector-actions {
+  display: none !important;
+}
+
+/* The ribbon shrinks to its system buttons in the top-right corner. */
+body.observer-mode #tactical-strip {
+  left: auto;
+  padding: 0 10px;
+}
+
+/* The sidebar shrinks to the minimap in the bottom-left corner, left of the replay bar (x = 264). */
+body.observer-mode #command-sidebar {
+  top: auto;
+  right: auto;
+  left: 12px;
+  bottom: 12px;
+  width: 240px;
+  height: 240px;
+}
+
+body.observer-mode #command-sidebar .sidebar-shell {
+  padding: 10px;
+}
+
+/* Pause and alert banners sit above the replay bar on the right, clear of the scoreboard. */
+body.observer-mode #top-left-hud {
+  top: auto;
+  left: auto;
+  right: 12px;
+  bottom: 88px;
+  transform: none;
+}
+
+/* Faction comms stay clear of the caster dock column. */
+body.observer-mode #holo-comms-panel {
+  right: 368px;
+}
+
+body.observer-mode #inspector-card {
+  bottom: 88px;
+  left: 264px;
+  transform: none;
+  max-width: 340px;
+}
+
+.observer-hud-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 38;
+  font-family: var(--font-ui);
+  color: var(--chalk);
+}
+
+.observer-hud-root[hidden] {
+  display: none !important;
+}
+
+/* Many observer parts set their own display (flex, grid); [hidden] must still win inside the HUD. */
+.observer-hud-root [hidden] {
+  display: none !important;
+}
+
+.observer-hud-root button,
+.observer-hud-root input,
+.observer-hud-root select {
+  pointer-events: auto;
+}
+
+/* ----------------------------------------------------------------------------
+ * Top Multi-Player Scoreboard Bar (2P–6P)
+ * ---------------------------------------------------------------------------- */
+
+.obs-scoreboard-bar {
+  position: fixed;
+  top: 10px;
+  left: 12px;
+  /* Clear of the system buttons (about 450px wide) in the top-right corner. */
+  max-width: calc(100vw - 486px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: stretch;
+  pointer-events: none;
+}
+
+.obs-team-card {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 176px;
+  max-width: 230px;
+  padding: 6px 8px;
+  background: rgba(9, 14, 22, 0.9);
+  border: 1px solid rgba(124, 178, 218, 0.28);
+  border-top: 3px solid var(--team-col, #2cf6ff);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition:
+    border-color 0.14s ease,
+    transform 0.12s ease,
+    background 0.14s ease;
+}
+
+.obs-team-card:hover {
+  border-color: var(--team-col, #2cf6ff);
+  background: rgba(14, 22, 34, 0.95);
+  transform: translateY(-1px);
+}
+
+.obs-team-card.is-pov {
+  box-shadow:
+    0 0 0 1px var(--team-col, #2cf6ff),
+    0 8px 22px rgba(0, 0, 0, 0.55);
+}
+
+.obs-team-card.is-defeated {
+  opacity: 0.56;
+  filter: grayscale(0.55);
+}
+
+.obs-team-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.obs-team-ident {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.obs-team-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--team-col, #2cf6ff);
+  box-shadow: 0 0 8px var(--team-col, #2cf6ff);
+  flex-shrink: 0;
+}
+
+.obs-team-name {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
+  color: #f3f7fc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.obs-team-tags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.obs-badge {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #bfd4ea;
+  text-transform: uppercase;
+}
+
+.obs-badge.is-dead {
+  background: rgba(255, 71, 87, 0.22);
+  color: #ff808b;
+}
+
+.obs-pov-eye {
+  background: rgba(20, 31, 48, 0.85);
+  border: 1px solid rgba(124, 178, 218, 0.35);
+  color: #b4cbe0;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  cursor: pointer;
+}
+
+.obs-pov-eye:hover,
+.obs-pov-eye[aria-pressed='true'] {
+  color: #061018;
+  background: var(--team-col, #2cf6ff);
+  border-color: var(--team-col, #2cf6ff);
+}
+
+.obs-team-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.obs-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.obs-metric-lbl {
+  color: var(--muted-txt);
+  font-size: 8.5px;
+}
+
+.obs-metric-val {
+  color: #e4eef9;
+  font-weight: 700;
+}
+
+.obs-metric-rate {
+  color: #6df28a;
+  font-size: 8.5px;
+}
+
+.obs-metric-val.is-low-power {
+  color: #ff6b78;
+}
+
+/* ----------------------------------------------------------------------------
+ * Switchable Caster Panels (1: Economy, 2: Production & Tech, 3: Army, 4: Graphs)
+ * ---------------------------------------------------------------------------- */
+
+.obs-caster-dock {
+  position: fixed;
+  top: 68px;
+  right: 12px;
+  width: 344px;
+  /* Leaves room for the banners above the replay bar. */
+  max-height: calc(100vh - 212px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(9, 14, 22, 0.92);
+  border: 1px solid rgba(44, 246, 255, 0.3);
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.obs-caster-dock.is-collapsed .obs-caster-body {
+  display: none;
+}
+
+.obs-caster-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 6px;
+  background: rgba(15, 24, 37, 0.96);
+  border-bottom: 1px solid rgba(124, 178, 218, 0.2);
+}
+
+.obs-caster-tab {
+  flex: 1 1 auto;
+  background: rgba(20, 30, 46, 0.85);
+  border: 1px solid rgba(124, 178, 218, 0.22);
+  color: #9bb4cd;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 4px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.obs-caster-tab:hover {
+  color: #eef6ff;
+  border-color: rgba(44, 246, 255, 0.45);
+}
+
+.obs-caster-tab[aria-selected='true'] {
+  background: rgba(44, 246, 255, 0.16);
+  border-color: var(--voltaic);
+  color: var(--voltaic);
+}
+
+.obs-caster-toggle {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: rgba(20, 30, 46, 0.9);
+  border: 1px solid rgba(124, 178, 218, 0.25);
+  border-radius: 4px;
+  color: #a4bdd6;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.obs-caster-body {
+  padding: 8px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.obs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.obs-table th {
+  text-align: left;
+  color: var(--muted-txt);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 3px 4px;
+  border-bottom: 1px solid rgba(124, 178, 218, 0.18);
+}
+
+.obs-table td {
+  padding: 4px;
+  border-bottom: 1px solid rgba(124, 178, 218, 0.08);
+  color: #e4eef9;
+  vertical-align: middle;
+}
+
+.obs-table-team {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 110px;
+}
+
+.obs-table-team span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.obs-prod-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 7px;
+  border-radius: 4px;
+  background: rgba(16, 25, 38, 0.78);
+  border-left: 3px solid var(--team-col, #2cf6ff);
+}
+
+.obs-prod-team-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.obs-prod-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.obs-prod-chip {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: rgba(44, 246, 255, 0.12);
+  border: 1px solid rgba(44, 246, 255, 0.28);
+  color: #daf6ff;
+}
+
+.obs-graph-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.obs-graph-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.obs-graph-btn {
+  flex: 1;
+  padding: 3px 6px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  background: rgba(20, 30, 46, 0.8);
+  border: 1px solid rgba(124, 178, 218, 0.25);
+  color: #9cb4cd;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.obs-graph-btn.is-active {
+  background: rgba(44, 246, 255, 0.18);
+  border-color: var(--voltaic);
+  color: var(--voltaic);
+}
+
+.obs-graph-canvas {
+  width: 100%;
+  height: 150px;
+  display: block;
+  background: rgba(6, 10, 16, 0.92);
+  border: 1px solid rgba(124, 178, 218, 0.22);
+  border-radius: 4px;
+}
+
+/* ----------------------------------------------------------------------------
+ * Bottom Timeline Scrubber & Playback Bar
+ * ---------------------------------------------------------------------------- */
+
+.obs-bottom-bar {
+  position: fixed;
+  left: 264px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: rgba(9, 14, 22, 0.93);
+  border: 1px solid rgba(44, 246, 255, 0.42);
+  border-radius: 7px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+}
+
+.obs-timeline-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.obs-timeline-track-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  height: 20px;
+  display: flex;
+  align-items: center;
+}
+
+.obs-timeline-slider {
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--voltaic);
+  height: 6px;
+}
+
+.obs-timeline-markers {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
+.obs-event-marker {
+  position: absolute;
+  top: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: #ffd166;
+  box-shadow: 0 0 6px currentColor;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.obs-event-marker.is-elimination {
+  background: #ff4757;
+  color: #ff4757;
+}
+
+.obs-event-marker.is-superweapon {
+  background: #c842ff;
+  color: #c842ff;
+}
+
+.obs-event-marker.is-relic,
+.obs-event-marker.is-ascendance {
+  background: #2cf6ff;
+  color: #2cf6ff;
+}
+
+.obs-timeline-tooltip {
+  position: absolute;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(7, 11, 18, 0.96);
+  border: 1px solid rgba(44, 246, 255, 0.55);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: #ecf7ff;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.obs-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.obs-controls-left,
+.obs-controls-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.obs-clock {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--voltaic);
+  min-width: 98px;
+}
+
+.obs-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #ff6b78;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(255, 71, 87, 0.16);
+  border: 1px solid rgba(255, 71, 87, 0.45);
+}
+
+.obs-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff4757;
+  box-shadow: 0 0 8px #ff4757;
+}
+
+.obs-speed-group {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.obs-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: rgba(20, 31, 46, 0.92);
+  border: 1px solid rgba(124, 178, 218, 0.34);
+  color: #d6e4f2;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.obs-btn:hover {
+  border-color: var(--voltaic);
+  color: #ffffff;
+}
+
+.obs-btn.is-active,
+.obs-btn[aria-pressed='true'] {
+  background: rgba(44, 246, 255, 0.2);
+  border-color: var(--voltaic);
+  color: var(--voltaic);
+}
+
+.obs-btn.is-danger {
+  border-color: rgba(255, 71, 87, 0.5);
+  color: #ff8e98;
+}
+
+.obs-btn.is-danger:hover {
+  background: rgba(255, 71, 87, 0.2);
+  border-color: #ff4757;
+  color: #ffffff;
+}
+
+.obs-pov-select {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: rgba(16, 26, 40, 0.95);
+  border: 1px solid rgba(124, 178, 218, 0.38);
+  color: #e4f1fc;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.obs-divergence-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(245, 185, 59, 0.16);
+  border: 1px solid rgba(245, 185, 59, 0.52);
+  color: #ffd77a;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+/* ----------------------------------------------------------------------------
+ * Match Briefing Card (?replay=<id> Spectator Deep-Link Entry)
+ * ---------------------------------------------------------------------------- */
+
+.replay-briefing-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 7, 13, 0.72);
+  backdrop-filter: blur(5px);
+}
+
+.replay-briefing-overlay[hidden] {
+  display: none !important;
+}
+
+.replay-briefing-card {
+  width: min(560px, 94vw);
+  padding: 20px 22px;
+  background: linear-gradient(180deg, rgba(16, 24, 38, 0.96), rgba(9, 14, 22, 0.97));
+  border: 1px solid rgba(44, 246, 255, 0.55);
+  border-radius: 8px;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.replay-briefing-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--voltaic);
+}
+
+.replay-briefing-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.replay-briefing-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #9cb4cd;
+}
+
+.replay-briefing-teams {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.replay-briefing-team {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: rgba(14, 22, 35, 0.85);
+  border-left: 3px solid var(--team-col, #2cf6ff);
+  font-size: 12px;
+}
+
+.replay-briefing-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+@media (max-width: 960px) {
+  .obs-scoreboard-bar {
+    top: 80px;
+    max-width: calc(100vw - 24px);
+  }
+  body.observer-mode #btn-music-picker {
+    display: none;
+  }
+  .obs-caster-dock {
+    display: none;
+  }
+  .obs-bottom-bar {
+    left: 12px;
+    right: 12px;
+  }
+  body.observer-mode #command-sidebar {
+    display: none;
+  }
+  /* The replay bar wraps to up to four rows here and shows play or pause itself. */
+  body.observer-mode #top-left-hud {
+    display: none;
+  }
+  body.observer-mode #holo-comms-panel {
+    display: none;
+  }
+  body.observer-mode #inspector-card {
+    left: 12px;
+    bottom: 184px;
+  }
+}
+
+/* A phone held sideways has no room for the inspector between the scoreboard and the replay bar. */
+@media (max-height: 540px) {
+  body.observer-mode #inspector-card {
+    display: none;
+  }
+}
+
+/* ── Replay publish panels (endgame + saves dialogs). Toggled with the hidden attribute, so the
+   layout lives here and [hidden] always wins. ── */
+.replay-publish-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+.replay-publish-panel.is-compact {
+  gap: 5px;
+  margin-top: 6px;
+  padding: 7px 8px;
+  border: 1px solid rgba(44, 246, 255, 0.28);
+  border-radius: 4px;
+  background: rgba(10, 18, 30, 0.75);
+}
+
+.replay-publish-result {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.replay-publish-result.is-compact {
+  gap: 5px;
+}
+
+.replay-publish-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.replay-publish-title,
+.replay-publish-url {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.replay-publish-url {
+  font-size: 11px;
+}
+
+.replay-publish-status {
+  font-size: 11px;
+  color: var(--muted-txt);
+}
+
+.replay-publish-open {
+  text-decoration: none;
+}
+
+.replay-publish-panel[hidden],
+.replay-publish-result[hidden] {
+  display: none;
+}

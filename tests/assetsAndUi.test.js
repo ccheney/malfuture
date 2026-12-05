@@ -56,6 +56,7 @@ import {
   buildWave7CityPropGeometry,
 } from '../src/assets/cityPropsWave7.js';
 import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
+import { ObserverHud, computeObserverSnapshot } from '../src/ui/observerHud.js';
 import {
   NON_BUILDING_PROP_TYPES,
   NON_SHADOW_PROP_TYPES,
@@ -4214,4 +4215,530 @@ test('Issue #125: the scrap-field how-to text names the viewer faction kit', () 
     desc.benefit,
     'Each Lattice Reclaimer hauls up to 32 Alloy per trip back to your nearest Molecular Reclaimer (or Stealth Arcology fallback).'
   );
+});
+
+test('Issue #123 Phase 1: MinimapController ignoreFog bypasses shroud and ObserverHud renders 2P-6P telemetry cleanly', () => {
+  const ops = [];
+  const makeMockCtx = () => ({
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    globalAlpha: 1,
+    imageSmoothingEnabled: true,
+    setTransform() {},
+    clearRect() {},
+    createImageData(w, h) {
+      return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+    },
+    putImageData() {},
+    drawImage() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    closePath() {},
+    fillRect(x, y, w, h) {
+      ops.push({ kind: 'fillRect', fill: this.fillStyle, x, y, w, h });
+    },
+    strokeRect() {},
+    fill() {
+      ops.push({ kind: 'fill', fill: this.fillStyle });
+    },
+    stroke() {},
+    save() {},
+    restore() {},
+    setLineDash() {},
+    createRadialGradient() {
+      return { addColorStop() {} };
+    },
+  });
+
+  const makeMockCanvas = () => {
+    const c = makeMockCtx();
+    return {
+      width: 456,
+      height: 456,
+      getContext() {
+        return c;
+      },
+      addEventListener() {},
+    };
+  };
+
+  const prevDoc = globalThis.document;
+  const makeDomEl = (tag) => {
+    const attrs = new Map();
+    const classes = new Set();
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (c, force) =>
+          force === undefined
+            ? classes.has(c)
+              ? classes.delete(c)
+              : classes.add(c)
+            : force
+              ? classes.add(c)
+              : classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+      style: { setProperty() {} },
+      dataset: {},
+      children: [],
+      hidden: false,
+      innerHTML: '',
+      textContent: '',
+      value: '',
+      append(...nodes) {
+        for (const n of nodes) if (n) this.children.push(n);
+      },
+      appendChild(n) {
+        this.children.push(n);
+        return n;
+      },
+      replaceChildren() {
+        this.children.length = 0;
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      addEventListener() {},
+      querySelectorAll() {
+        return [];
+      },
+      getContext: () => makeMockCtx(),
+    };
+    return el;
+  };
+  globalThis.document = {
+    body: { classList: makeDomEl('body').classList },
+    createElement: (tag) => (tag === 'canvas' ? makeMockCanvas() : makeDomEl(tag)),
+    getElementById: () => null,
+  };
+
+  try {
+    const mini = new MinimapController(makeMockCanvas());
+    const shroud = new Uint8Array(144 * 144); // all 0 = completely unexplored for team 0
+    const mockSim = {
+      localTeam: 0,
+      tick: 20,
+      time: 1.0,
+      fog: { version: 1, grid: shroud },
+      teams: [
+        {
+          id: 0,
+          name: 'Alpha',
+          faction: 'ironbloom',
+          allianceTeam: 1,
+          colorIndex: 0,
+          credits: 1200,
+          alloy: 150,
+          powerProduced: 80,
+          powerConsumed: 40,
+          queues: {},
+        },
+        {
+          id: 1,
+          name: 'Beta',
+          faction: 'glassbone',
+          allianceTeam: 2,
+          colorIndex: 1,
+          credits: 950,
+          alloy: 80,
+          powerProduced: 60,
+          powerConsumed: 30,
+          queues: {},
+        },
+        {
+          id: 2,
+          name: 'Gamma',
+          faction: 'chitin',
+          allianceTeam: 3,
+          colorIndex: 2,
+          credits: 800,
+          alloy: 40,
+          powerProduced: 50,
+          powerConsumed: 60,
+          lowPower: true,
+          queues: {},
+        },
+      ],
+      stats: [
+        { earned: 1200, alloyEarned: 150, kills: 3, unitsLost: 1 },
+        { earned: 950, alloyEarned: 80, kills: 1, unitsLost: 2 },
+        { earned: 800, alloyEarned: 40, kills: 0, unitsLost: 4 },
+      ],
+      buildings: [
+        { id: 1, type: 'yard', team: 0, tx: 10, tz: 10, w: 4, h: 4, hp: 2000, yardTier: 2 },
+        { id: 2, type: 'yard', team: 1, tx: 120, tz: 120, w: 4, h: 4, hp: 2000, yardTier: 1 },
+      ],
+      units: [
+        { id: 10, type: 'tank', team: 1, x: 480, z: 480, hp: 300 },
+        { id: 11, type: 'harvester', team: 2, x: 240, z: 240, hp: 400 },
+      ],
+      salvageNodes: [],
+      scrapFields: [],
+      alertPings: [],
+      getPopCap: () => 56,
+      getPopUsed: (t) => (t === 0 ? 12 : 8),
+    };
+
+    // Masked by fog: enemy tank (team 1) and enemy yard (team 1) in unexplored zone are skipped
+    ops.length = 0;
+    mini.render(mockSim, null, 1.0, { ignoreFog: false, povTeam: 0 });
+    const maskedDraws = ops.length;
+
+    // Observer mode ignoreFog: true reveals all buildings and units across the map
+    ops.length = 0;
+    mini.render(mockSim, null, 1.0, { ignoreFog: true, povTeam: -1 });
+    const observerDraws = ops.length;
+    assert.ok(observerDraws > maskedDraws, 'ignoreFog: true must draw unexplored enemy buildings & units');
+
+    // Pure snapshot helper covers all 3 teams cleanly
+    const snaps = computeObserverSnapshot(mockSim);
+    assert.equal(snaps.length, 3);
+    assert.equal(snaps[0].name, 'Alpha');
+    assert.equal(snaps[0].yardTier, 2);
+    assert.equal(snaps[2].lowPower, true);
+    assert.equal(snaps[2].harvesters, 1);
+
+    // ObserverHud DOM renders scoreboard cards & switches caster tabs cleanly
+    const root = makeDomEl('div');
+    const briefing = makeDomEl('div');
+    const obsHud = new ObserverHud(root, briefing);
+    obsHud.enter('replay', 'observer');
+    obsHud.update(mockSim, {
+      playing: true,
+      paused: false,
+      ended: false,
+      speed: 2,
+      currentTick: 20,
+      totalTicks: 200,
+      elapsedSec: 1,
+      totalSec: 10,
+    });
+    const scoreboard = root.children[0];
+    assert.equal(scoreboard.children.length, 3, 'Scoreboard bar must render all 3 player cards');
+    obsHud.setCasterTab('production');
+    obsHud.setCasterTab('army');
+    obsHud.setCasterTab('graphs');
+    assert.equal(obsHud.activeTab, 'graphs');
+    obsHud.exit();
+    assert.equal(root.hidden, true);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('Lobby roster renders peer callsigns as text, never as markup (#123)', async () => {
+  const { DialogsController, fillLobbySlotIdentity } = await import('../src/ui/dialogs.js');
+  const created = [];
+  const makeEl = (tag) => {
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      title: '',
+      value: '',
+      selected: false,
+      dataset: {},
+      children: [],
+      style: { setProperty() {}, background: '' },
+      textContent: '',
+      _html: '',
+      get innerHTML() {
+        return this._html;
+      },
+      set innerHTML(v) {
+        this._html = String(v);
+      },
+      append(...nodes) {
+        for (const n of nodes) this.children.push(typeof n === 'string' ? { textContent: n } : n);
+      },
+      appendChild(n) {
+        this.children.push(n);
+        return n;
+      },
+      replaceChildren(...nodes) {
+        this.children.length = 0;
+        this.append(...nodes);
+      },
+      setAttribute() {},
+      addEventListener() {},
+    };
+    created.push(el);
+    return el;
+  };
+  const prevDoc = globalThis.document;
+  globalThis.document = { createElement: makeEl };
+  try {
+    const callsign = '<b>x</b><i>y</i>';
+    const cell = makeEl('div');
+    fillLobbySlotIdentity(cell, 0, { primaryHex: '#fff', glowHex: '#fff', name: 'Cyan' }, callsign, 'CONNECTED');
+    assert.equal(cell.innerHTML, '');
+    const titleEl = created.find((e) => e.className === 'lobby-slot-title');
+    assert.equal(titleEl.textContent, callsign);
+
+    created.length = 0;
+    const roster = makeEl('div');
+    const fake = {
+      lobbyRosterList: roster,
+      lobbyRosterCount: null,
+      lobbyTeamPresets: null,
+      mpState: {
+        role: 'guest',
+        localTeam: 1,
+        isSpectatorHost: false,
+        slots: [
+          { type: 'human', name: callsign, faction: 'ironbloom', allianceTeam: 1, colorIndex: 0, ready: true },
+          { type: 'human', name: 'Guest', faction: 'glassbone', allianceTeam: 2, colorIndex: 1, ready: false },
+        ],
+      },
+      _getAllianceModeLabel: () => '1v1',
+      _renderTeamPresets() {},
+      onMultiplayerMySlotChange() {},
+      onMultiplayerHostSlotChange() {},
+      onFactionPreview() {},
+      onUiClick() {},
+    };
+    DialogsController.prototype._renderMultiplayerRoster.call(fake);
+    const titles = created.filter((e) => e.className === 'lobby-slot-title').map((e) => e.textContent);
+    assert.deepEqual(titles, [callsign, 'Guest (YOU)']);
+    for (const el of created) {
+      assert.ok(!el.innerHTML.includes('<b>'), `no element may parse the callsign as markup (${el.className})`);
+    }
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('Replay publish panels hide with the hidden attribute: no inline display, and the stylesheet lets [hidden] win (#123)', () => {
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  const css = fs.readFileSync(path.resolve('styles/hud/observer.css'), 'utf8');
+  for (const id of ['endgame-publish-panel', 'endgame-publish-result', 'saves-publish-panel', 'saves-publish-result']) {
+    const tag = html.match(new RegExp(`<div[^>]*id="${id}"[^>]*>`));
+    assert.ok(tag, `${id} exists`);
+    assert.match(tag[0], /\shidden[\s>]/, `${id} starts hidden`);
+    assert.doesNotMatch(tag[0], /style=/, `${id} carries no inline layout that would override hidden`);
+  }
+  assert.match(css, /\.replay-publish-panel\[hidden\],\s*\.replay-publish-result\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(fs.readFileSync(path.resolve('styles/hud.css'), 'utf8'), /@import '\.\/hud\/observer\.css';/);
+});
+
+test('Observer HUD parts that set their own display still hide with the hidden attribute (#123)', () => {
+  const css = fs.readFileSync(path.resolve('styles/hud/observer.css'), 'utf8');
+  const src = fs.readFileSync(path.resolve('src/ui/observerHud.ts'), 'utf8');
+  // One rule makes [hidden] win for every element under the HUD root.
+  assert.match(css, /\.observer-hud-root \[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  // The two parts the review named set display: flex and are toggled with hidden.
+  for (const cls of ['obs-live-pill', 'obs-divergence-banner']) {
+    const rule = css.match(new RegExp(`\\.${cls}\\s*\\{([^}]*)\\}`));
+    assert.ok(rule, `${cls} has a rule`);
+    assert.match(rule[1], /display:\s*(inline-)?flex/, `${cls} sets its own display`);
+    assert.ok(src.includes(`className = '${cls}'`), `${cls} is built by the observer HUD`);
+  }
+  assert.match(src, /this\._livePillEl\.hidden = /);
+  assert.match(src, /this\._divergenceEl\.hidden = /);
+  assert.match(src, /getElementById\('observer-hud-root'\)/, 'the HUD builds under #observer-hud-root');
+  assert.match(
+    fs.readFileSync(path.resolve('index.html'), 'utf8'),
+    /id="observer-hud-root"[^>]*class="[^"]*observer-hud-root/
+  );
+});
+
+test('The invite link opens the room from the app root, even after a shared replay rewrote the address (#123)', async () => {
+  const { buildRoomInviteUrl } = await import('../src/ui/dialogs.js');
+  const root = 'https://malfuture.com/';
+  assert.equal(buildRoomInviteUrl('ABCD', root, 'https://malfuture.com/r/xyz123'), 'https://malfuture.com/?room=ABCD');
+  assert.equal(
+    buildRoomInviteUrl('ABCD', root, 'https://malfuture.com/?replay=xyz123#t=5'),
+    'https://malfuture.com/?room=ABCD',
+    'no replay query or hash carries over'
+  );
+  assert.equal(
+    buildRoomInviteUrl('WXYZ', 'https://example.test/game/', 'https://example.test/r/abc'),
+    'https://example.test/game/?room=WXYZ',
+    'an app served under a sub-path keeps it'
+  );
+  assert.equal(
+    buildRoomInviteUrl('ABCD', null, 'https://malfuture.com/r/xyz123'),
+    'https://malfuture.com/?room=ABCD',
+    'with no captured root, the site root'
+  );
+  const src = fs.readFileSync(path.resolve('src/ui/dialogs.ts'), 'utf8');
+  assert.match(src, /buildRoomInviteUrl\(this\.mpState\.roomCode, getAssetRoot\(\), window\.location\.href\)/);
+  assert.doesNotMatch(src, /location\.pathname\}\?room=/);
+});
+
+test('Observer mode hides the player HUD by real ids and keeps the minimap and system buttons (#123)', () => {
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  const stylesDir = path.resolve('styles');
+  const cssFiles = fs
+    .readdirSync(stylesDir, { recursive: true })
+    .filter((f) => String(f).endsWith('.css'))
+    .map((f) => path.join(stylesDir, String(f)));
+  const hudSrc = ['src/ui', 'src/main.ts']
+    .flatMap((p) => {
+      const abs = path.resolve(p);
+      if (!fs.statSync(abs).isDirectory()) return [abs];
+      return fs
+        .readdirSync(abs, { recursive: true })
+        .filter((f) => String(f).endsWith('.ts'))
+        .map((f) => path.join(abs, String(f)));
+    })
+    .map((f) => fs.readFileSync(f, 'utf8'))
+    .join('\n');
+
+  // Every id a body.observer-mode rule names exists in the page or is created by HUD code.
+  const observerSelectors = [];
+  for (const file of cssFiles) {
+    const css = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of css.matchAll(/([^{}]+)\{/g)) {
+      for (const sel of m[1].split(',')) {
+        if (sel.includes('body.observer-mode')) observerSelectors.push(sel.trim());
+      }
+    }
+  }
+  assert.ok(observerSelectors.length > 10, 'observer rules are found');
+  const ids = new Set(observerSelectors.flatMap((sel) => [...sel.matchAll(/#([A-Za-z][\w-]*)/g)].map((m) => m[1])));
+  for (const id of ids) {
+    const inPage = html.includes(`id="${id}"`);
+    const inCode = new RegExp(`\\.id = ['"]${id}['"]|id="${id}"`).test(hudSrc);
+    assert.ok(inPage || inCode, `#${id} named by an observer rule exists`);
+  }
+
+  // Every top-level HUD container is classified, so a new one cannot slip into the viewer's screen.
+  const app = html.slice(html.indexOf('<div id="app">'), html.indexOf('<dialog id="skirmish-dialog"'));
+  const topIds = [...app.matchAll(/^ {4}<[a-z]+\b[^>]*\bid="([^"]+)"/gm)].map((m) => m[1]);
+  const hiddenWhole = ['hud-status-chips', 'hud-intel-column'];
+  const trimmed = ['tactical-strip', 'command-sidebar', 'bottom-left-stack', 'top-left-hud'];
+  const sharedWithViewers = [
+    'game-canvas',
+    'ui-overlay',
+    'virtual-cursor-overlay',
+    'holo-comms-panel',
+    'cataclysm-cinematic-overlay',
+    'defeat-signal-loss-overlay',
+    'music-jukebox-popover',
+    'placement-validity-tag',
+    'build-info-card',
+    'observer-hud-root',
+    'replay-briefing-overlay',
+  ];
+  assert.deepEqual(
+    [...topIds].sort(),
+    [...hiddenWhole, ...trimmed, ...sharedWithViewers].sort(),
+    'each top-level HUD container is hidden, trimmed or shared with viewers'
+  );
+
+  // The player-only parts sit in one display: none rule.
+  const observerCss = fs.readFileSync(path.resolve('styles/hud/observer.css'), 'utf8');
+  const hideRule = observerCss.match(
+    /((?:body\.observer-mode [^,{]+,\s*)+body\.observer-mode [^,{]+)\{\s*display:\s*none !important;/
+  );
+  assert.ok(hideRule, 'one rule hides the player-only parts');
+  const hidden = hideRule[1].split(',').map((s) => s.trim().replace(/^body\.observer-mode /, ''));
+  for (const sel of [
+    ...hiddenWhole.map((id) => `#${id}`),
+    '#tactical-dock',
+    '#powers-bar',
+    '#command-sidebar > .build-tabs',
+    '#btn-tech',
+    '#production-grid',
+    '#command-sidebar .sidebar-footer',
+    '#tactical-strip > :not(#hud-system-bar)',
+    '#replay-playback-bar',
+    '#btn-surrender',
+    '#inspector-actions',
+  ]) {
+    assert.ok(hidden.includes(sel), `observer mode hides ${sel}`);
+  }
+  // The squad tabs and the powers live in the hidden dock; the build rail parts live in the sidebar.
+  const dock = html.slice(html.indexOf('id="tactical-dock"'), html.indexOf('id="placement-validity-tag"'));
+  for (const id of ['hudv2-squad-tabs', 'quick-select-bar', 'powers-bar']) {
+    assert.ok(dock.includes(`id="${id}"`), `#${id} sits in the tactical dock`);
+  }
+  const sidebar = html.slice(html.indexOf('<aside id="command-sidebar"'), html.indexOf('id="observer-hud-root"'));
+  const shell = sidebar.slice(sidebar.indexOf('class="sidebar-shell'));
+  const shellChildren = [...shell.matchAll(/^ {8}<[a-z]+\b([^>]*)>/gm)].map((m) => m[1]);
+  assert.equal(shellChildren.length, 4, 'the sidebar shell holds the minimap, tech button, cards and footer');
+  for (const attrs of shellChildren) {
+    const kept = /class="minimap-frame"/.test(attrs);
+    const covered = /id="btn-tech"|id="production-grid"|class="sidebar-footer"/.test(attrs);
+    assert.ok(kept !== covered, `sidebar part ${attrs.trim()} is either the minimap or hidden`);
+  }
+  // The minimap and the system buttons stay: their containers are trimmed, never hidden whole.
+  assert.ok(sidebar.includes('id="minimap-canvas"'));
+  assert.ok(
+    html
+      .slice(html.indexOf('id="tactical-strip"'), html.indexOf('id="music-jukebox-popover"'))
+      .includes('id="hud-system-bar"')
+  );
+  for (const keep of ['#command-sidebar', '#tactical-strip', '#hud-system-bar', '#minimap-canvas', '.minimap-frame']) {
+    assert.ok(!hidden.includes(keep), `${keep} stays on screen for viewers`);
+  }
+  // The minimap sits bottom-left, clear of the replay bar that starts at x = 264.
+  const sidebarRule = observerCss.match(/body\.observer-mode #command-sidebar \{([^}]*)\}/);
+  assert.ok(sidebarRule);
+  const left = Number(sidebarRule[1].match(/left:\s*(\d+)px/)[1]);
+  const width = Number(sidebarRule[1].match(/width:\s*(\d+)px/)[1]);
+  assert.ok(left + width <= 252, 'the minimap ends left of the replay bar');
+  assert.match(observerCss, /\.obs-bottom-bar \{[^}]*left: 264px;/);
+  // On narrow screens the minimap gives way to the replay bar.
+  assert.match(
+    observerCss,
+    /@media \(max-width: 960px\) \{[\s\S]*body\.observer-mode #command-sidebar \{\s*display: none;/
+  );
+});
+
+test('The phone gate stands aside while the spectate bypass is active (#123)', () => {
+  const gateQuery = '@media (max-width: 960px), (pointer: coarse) and (max-height: 540px)';
+  const blockOf = (css) => {
+    const start = css.indexOf(gateQuery);
+    assert.ok(start >= 0, 'the gate media block exists');
+    let depth = 0;
+    let i = css.indexOf('{', start);
+    const open = i;
+    for (; i < css.length; i++) {
+      if (css[i] === '{') depth++;
+      else if (css[i] === '}' && --depth === 0) break;
+    }
+    return css.slice(open + 1, i);
+  };
+  const rulesOf = (block) =>
+    [...block.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+      selectors: m[1].split(',').map((s) => s.trim()),
+      body: m[2],
+    }));
+  const gateTargets = /(^|\s)(html|body|#app|dialog\.comic-dialog|\.mobile-gate|#boot-splash)\b/;
+  for (const file of ['styles/hud/responsive.css', 'styles/loading.css']) {
+    const rules = rulesOf(blockOf(fs.readFileSync(path.resolve(file), 'utf8')));
+    let checked = 0;
+    for (const rule of rules) {
+      for (const sel of rule.selectors) {
+        if (!gateTargets.test(sel)) continue;
+        checked++;
+        assert.match(sel, /^html:not\(\.spectate-bypass\)/, `${file}: "${sel}" holds only without the bypass`);
+      }
+    }
+    assert.ok(checked > 0, `${file} has gate rules`);
+  }
+  const responsive = blockOf(fs.readFileSync(path.resolve('styles/hud/responsive.css'), 'utf8'));
+  assert.match(responsive, /html:not\(\.spectate-bypass\) #app,[\s\S]*?display: none !important;/);
+
+  const main = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const sync = main.slice(main.indexOf('const syncGateState = '));
+  assert.match(
+    sync.slice(0, 400),
+    /document\.documentElement\.classList\.toggle\('spectate-bypass', spectatorBypass\.active\)/,
+    'the gate sync sets the bypass class from the bypass state'
+  );
+  // A modal opened on the way out of the bypass is closed, so the hidden dialog cannot leave the gate inert.
+  const onChange = main.slice(main.indexOf('spectatorBypass.onChange = '));
+  assert.match(onChange.slice(0, 1200), /if \(d\.matches\(':modal'\)\) d\.close\(\);/);
 });

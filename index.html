@@ -101,6 +101,8 @@
           <code id="mobile-url-text" class="mobile-url-text">malfuture.com</code>
         </div>
         <button type="button" id="mobile-copy-btn" class="comic-btn dialog-btn primary mobile-copy-btn">COPY DESKTOP LINK</button>
+        <button type="button" id="mobile-spectate-btn" class="comic-btn dialog-btn secondary mobile-copy-btn" hidden>WATCH IN SPECTATOR MODE</button>
+        <p id="mobile-gate-notice" class="mobile-gate-notice" role="status" hidden></p>
       </div>
     </div>
   </section>
@@ -678,6 +680,10 @@
         </div>
       </div>
     </aside>
+
+    <!-- AoE4-Style Broadcast Observer HUD Mount (#123) -->
+    <div id="observer-hud-root" class="observer-hud-root" hidden></div>
+    <div id="replay-briefing-overlay" class="replay-briefing-overlay" hidden></div>
   </div>
 
   <!-- Skirmish & Custom Match Lobby Modal -->
@@ -715,7 +721,7 @@
           <div id="mp-offline-card" class="mp-row">
             <div class="mp-field-inline">
               <label for="mp-callsign" class="mp-inline-label">Callsign</label>
-              <input type="text" id="mp-callsign" class="lobby-seed-input mp-callsign-input" value="Commander" maxlength="18" spellcheck="false" autocomplete="off" placeholder="Commander">
+              <input type="text" id="mp-callsign" class="lobby-seed-input mp-callsign-input" value="Commander" maxlength="28" spellcheck="false" autocomplete="off" placeholder="Commander">
             </div>
             <div class="mp-qm-group">
               <select id="mp-qm-size" class="lobby-select mp-qm-size" aria-label="Quick Match Player Count" title="Preferred match size for Quick Match">
@@ -756,11 +762,12 @@
               <span id="mp-status-pill" class="mp-status-pill" aria-live="polite">Hosting · 1/2 · 0ms</span>
               <span id="mp-snap-badge" class="mp-status-pill" hidden title="WebRTC SNAP &amp; DataChannel Open Latency">SNAP: OFF</span>
               <button type="button" id="btn-mp-public-toggle" class="comic-btn mp-mini-btn mp-public-toggle" hidden title="Toggle listing in Open Lobbies">PRIVATE</button>
+              <button type="button" id="btn-mp-spectator-host" class="comic-btn mp-mini-btn" hidden aria-pressed="false" title="Host without occupying a player slot">HOST AS OBSERVER: OFF</button>
             </div>
             <div class="mp-live-right">
               <div class="mp-field-inline">
                 <label for="mp-callsign-live" class="mp-inline-label">Callsign</label>
-                <input type="text" id="mp-callsign-live" class="lobby-seed-input mp-callsign-live-input" value="Commander" maxlength="18" spellcheck="false" autocomplete="off" placeholder="Commander">
+                <input type="text" id="mp-callsign-live" class="lobby-seed-input mp-callsign-live-input" value="Commander" maxlength="28" spellcheck="false" autocomplete="off" placeholder="Commander">
               </div>
               <button type="button" id="btn-mp-sdp-toggle-live" class="comic-btn mp-mini-btn" aria-expanded="false" title="Direct Offline SDP Handshake">Direct SDP ▾</button>
               <button type="button" id="btn-mp-leave" class="comic-btn mp-mini-btn danger-btn">Leave Room</button>
@@ -1399,11 +1406,26 @@
             <div id="endgame-debrief-signoff" class="nm endgame-debrief-signoff"></div>
           </section>
         </div>
+        <div id="endgame-publish-panel" class="replay-publish-panel" hidden>
+          <div class="replay-publish-row">
+            <input type="text" id="endgame-publish-title" class="in replay-publish-title" maxlength="80" autocomplete="off" placeholder="Match title...">
+            <button type="button" id="btn-endgame-publish-confirm" class="bt">UPLOAD &amp; COPY LINK</button>
+          </div>
+          <div id="endgame-publish-status" class="nm replay-publish-status" role="status"></div>
+          <div id="endgame-publish-result" class="replay-publish-result" hidden>
+            <input type="text" id="endgame-publish-url" class="in replay-publish-url" readonly>
+            <button type="button" id="btn-endgame-copy-url" class="bt">COPY LINK</button>
+            <a id="endgame-publish-open" href="#" target="_blank" rel="noopener noreferrer" class="bt replay-publish-open">OPEN OBSERVER LINK</a>
+          </div>
+        </div>
       </div>
       <footer class="df endgame-footer">
         <button type="button" id="btn-endgame-export-replay" class="bt dialog-btn secondary" hidden>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.8 7.5L8 10.5l3.2-3M2.5 10v3.5h11V10"/></svg>
           <span>EXPORT .MALFREPLAY</span>
+        </button>
+        <button type="button" id="btn-endgame-publish-replay" class="bt dialog-btn secondary" hidden>
+          <span>PUBLISH &amp; COPY LINK</span>
         </button>
         <form method="dialog" class="endgame-footer-actions">
           <button type="submit" value="setup" class="bt dialog-btn secondary">CHANGE SETUP</button>
@@ -1457,17 +1479,32 @@
                 <span class="lb dz-title">.MALFREPLAY DROP ZONE</span>
                 <div class="dz-actions">
                   <button type="button" id="btn-replay-export" class="bt">EXPORT CURRENT MATCH</button>
+                  <button type="button" id="btn-replay-publish-current" class="bt">PUBLISH &amp; COPY LINK</button>
                   <button type="button" id="btn-replay-import" class="bt">IMPORT .MALFREPLAY</button>
                   <input type="file" id="replay-file-input" accept=".malfreplay,.gz,.json,application/gzip,application/json" hidden>
                 </div>
               </div>
             </div>
+            <div id="saves-publish-panel" class="replay-publish-panel is-compact" hidden>
+              <div class="replay-publish-row">
+                <input type="text" id="saves-publish-title" class="in replay-publish-title" maxlength="80" autocomplete="off" placeholder="Replay match title...">
+                <button type="button" id="btn-saves-publish-confirm" class="bt">UPLOAD &amp; COPY</button>
+              </div>
+              <div id="saves-publish-status" class="nm replay-publish-status" role="status"></div>
+              <div id="saves-publish-result" class="replay-publish-result is-compact" hidden>
+                <input type="text" id="saves-publish-url" class="in replay-publish-url" readonly>
+                <button type="button" id="btn-saves-copy-url" class="bt">COPY</button>
+                <a id="saves-publish-open" href="#" target="_blank" rel="noopener noreferrer" class="bt replay-publish-open">OPEN OBSERVER LINK</a>
+              </div>
+            </div>
             <div class="row saves-speed-row">
               <span class="rl">PLAYBACK SPEED</span>
               <div id="saves-replay-speed-group" class="seg-group saves-speed-group" role="group" aria-label="Replay Playback Speed">
+                <button type="button" class="bt nm quality-btn" data-replay-speed="0.5" aria-pressed="false">0.5×</button>
                 <button type="button" class="bt nm quality-btn active on" data-replay-speed="1" aria-pressed="true">1×</button>
                 <button type="button" class="bt nm quality-btn" data-replay-speed="2" aria-pressed="false">2×</button>
                 <button type="button" class="bt nm quality-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+                <button type="button" class="bt nm quality-btn" data-replay-speed="8" aria-pressed="false">8×</button>
               </div>
             </div>
             <div class="row saves-status-row" role="status">

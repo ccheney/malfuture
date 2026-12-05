@@ -117,6 +117,8 @@ export interface GroundLayersState {
   lastHeightTerrainVer: number;
   needsFullLightUpload: boolean;
   needsHeightUpload: boolean;
+  /** Simulation tick seen by the last sync; a lower tick means a replay seek rewound the match. */
+  lastSimTick: number;
 }
 
 export interface StampedFootprint {
@@ -625,7 +627,30 @@ export function createGroundLayersState(size = GROUND_LAYER_SIZE, atlasSize = DE
     lastHeightTerrainVer: -1,
     needsFullLightUpload: true,
     needsHeightUpload: true,
+    lastSimTick: -1,
   };
+}
+
+/**
+ * The light map and the remembered enemy buildings only move forward: a light, once out, stays
+ * out. When the simulation tick goes backwards (a replay seek restored an earlier keyframe),
+ * re-bake the light map from the map and forget remembered buildings, so the next sync rebuilds
+ * both from the restored state. Returns true when it reset.
+ */
+export function rewindGroundLayersIfTickWentBack(
+  state: GroundLayersState,
+  sim: RenderSimulationLike | null | undefined,
+  map: RenderMapLike | null | undefined
+): boolean {
+  const tick = typeof sim?.tick === 'number' && Number.isFinite(sim.tick) ? sim.tick : -1;
+  const wentBack = tick >= 0 && state.lastSimTick >= 0 && tick < state.lastSimTick;
+  state.lastSimTick = tick;
+  if (!wentBack) return false;
+  bakeGroundLightMap(state, map);
+  state.rememberedBuildings.clear();
+  state.lastBuildingSig = -1;
+  state.needsHeightUpload = true;
+  return true;
 }
 
 /**

@@ -3,6 +3,7 @@
  * Handles menu faction previews, ambient base-building rotation, combat escalation
  * with hysteresis, smooth dual-<audio> crossfades, and graceful missing-track fallback.
  */
+import { resolveAssetUrl } from './assetUrl.js';
 import { EXPANSION_MUSIC_TRACKS } from './expansionAudio.js';
 import { WAVE2_MUSIC_TRACKS } from './wave2Audio.js';
 
@@ -1489,7 +1490,7 @@ export class MusicEngine {
       deck._ready = false;
       deck._expectedTrackId = track.id;
       if (deck.dataset) deck.dataset.trackId = track.id;
-      deck.src = track.url;
+      deck.src = resolveAssetUrl(track.url);
       try {
         deck.currentTime = 0;
       } catch {}
@@ -1925,7 +1926,7 @@ export class MusicEngine {
     try {
       toDeck.pause();
     } catch {}
-    toDeck.src = track.url;
+    toDeck.src = resolveAssetUrl(track.url);
     try {
       toDeck.currentTime = 0;
     } catch {}
@@ -2097,7 +2098,7 @@ export class MusicEngine {
       if (typeof Audio !== 'undefined') {
         const audio = this._stingerEl ?? new Audio();
         this._stingerEl = audio;
-        audio.src = spec.url;
+        audio.src = resolveAssetUrl(spec.url);
         audio.volume = Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.9));
         audio.currentTime = 0;
         const p = audio.play?.();

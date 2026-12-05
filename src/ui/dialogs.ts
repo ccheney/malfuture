@@ -27,6 +27,7 @@ import { EMBLEM_SVGS } from './hud.js';
 import { ExpansionHud, EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 import { attachFallbackTooltip } from './popoverHelpers.js';
 import { normalizeRoomCode } from '../net/p2p.js';
+import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from '../game/types.js';
 
@@ -395,6 +396,8 @@ export interface MultiplayerLobbyState {
   rttMs: number;
   peerCount: number;
   maxSlots?: number;
+  isSpectatorHost?: boolean;
+  hostName?: string;
   publicMode: boolean;
   publicListed: boolean;
   snapNegotiated: boolean;
@@ -546,11 +549,14 @@ export interface DialogsControllerOptions {
   onResumeAutosave?: () => void;
   onDiscardAutosave?: () => void;
   onSurrender?: () => void;
+  /** The lobby dialog opened, as the pause menu or as the match setup. */
+  onLobbyOpen?: (info: { isPauseMenu: boolean }) => void;
   onHostMultiplayer?: (callsign: string, lobbyCfg: unknown) => void;
   onJoinMultiplayer?: (code: string, callsign: string) => void;
   onQuickMatch?: (callsign: string, desiredPlayers: number, lobbyCfg: unknown) => void | Promise<void>;
   onRefreshOpenLobbies?: () => void;
   onTogglePublicLobby?: () => void;
+  onToggleSpectatorHost?: () => void;
   onLeaveMultiplayer?: () => void;
   onMultiplayerLobbyConfigChange?: (config: unknown) => void;
   onMultiplayerHostSlotChange?: (slotIndex: number, patch: Partial<LobbySlotConfig>) => void;
@@ -568,6 +574,7 @@ export interface DialogsControllerOptions {
   onLoadSlot?: (slotId: string) => void;
   onDeleteSlot?: (slotId: string) => void;
   onExportReplay?: () => void;
+  onPublishReplay?: (source: 'current' | string, title: string, scope: 'endgame' | 'saves') => Promise<void> | void;
   onImportReplay?: (file: File) => void;
   onPlayStoredReplay?: (id: string) => void;
   onDeleteStoredReplay?: (id: string) => void;
@@ -759,6 +766,38 @@ const URBAN_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.urbanDensity || [])
 
 const WATER_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.waterLevel || []).map((w) => [w.id, w.label]));
 
+/**
+ * Fills a lobby roster identity cell (swatch, slot number, title, sub-label) using text nodes only.
+ * The title can carry a peer-supplied callsign, so it must never be parsed as markup.
+ */
+export function fillLobbySlotIdentity(
+  idCell: HTMLElement,
+  index: number,
+  tc: { primaryHex: string; glowHex: string; name: string },
+  titleText: string,
+  subText: string
+): void {
+  const doc = idCell.ownerDocument || document;
+  const swatch = doc.createElement('span');
+  swatch.className = 'lobby-slot-swatch';
+  swatch.style.setProperty('--slot-color', tc.primaryHex);
+  swatch.style.setProperty('--slot-glow', tc.glowHex);
+  swatch.title = tc.name;
+  const num = doc.createElement('span');
+  num.textContent = String(index + 1);
+  swatch.appendChild(num);
+  const labels = doc.createElement('div');
+  labels.className = 'lobby-slot-labels';
+  const title = doc.createElement('span');
+  title.className = 'lobby-slot-title';
+  title.textContent = String(titleText ?? '');
+  const sub = doc.createElement('span');
+  sub.className = 'lobby-slot-sub';
+  sub.textContent = String(subText ?? '');
+  labels.append(title, sub);
+  idCell.replaceChildren(swatch, labels);
+}
+
 function parseSeedValue(raw: unknown): number {
   const s = String(raw ?? '').trim();
   if (!s) return 1337;
@@ -779,6 +818,19 @@ function resolveFaction(rawFaction: unknown): string {
   if (key && FACTIONS[key as FactionId]) return key;
   const pool = FACTION_ORDER?.length ? FACTION_ORDER : ['ironbloom', 'glassbone', 'chitin'];
   return pool[Math.floor(Math.random() * pool.length)];
+}
+
+/**
+ * The invite link for a room. It is built from the app root captured at boot, not from the current
+ * address: after a share link the address bar reads `/r/<id>`, which opens the replay, not the room.
+ */
+export function buildRoomInviteUrl(roomCode: string, bootRoot: string | null, currentHref: string): string {
+  const root = bootRoot || new URL('/', currentHref).href;
+  const url = new URL(root);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('room', roomCode);
+  return url.href;
 }
 
 /**
@@ -833,6 +885,7 @@ export class DialogsController {
   onReplay: (config?: unknown) => void;
   onUiClick: () => void;
   onSurrender: () => void;
+  onLobbyOpen: (info: { isPauseMenu: boolean }) => void;
   onCommandMenuAction: (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => void;
   onFactionPreview: (factionId: string) => void;
   onSettingsChange: (patch: DialogsSettingsState) => void;
@@ -848,6 +901,7 @@ export class DialogsController {
   onQuickMatch: (callsign: string, desiredPlayers: number, lobbyCfg: unknown) => void | Promise<void>;
   onRefreshOpenLobbies: () => void;
   onTogglePublicLobby: () => void;
+  onToggleSpectatorHost: () => void;
   onLeaveMultiplayer: () => void;
   onMultiplayerLobbyConfigChange: (config: unknown) => void;
   onMultiplayerHostSlotChange: (slotIndex: number, patch: Partial<LobbySlotConfig>) => void;
@@ -865,6 +919,7 @@ export class DialogsController {
   onLoadSlot: (slotId: string) => void;
   onDeleteSlot: (slotId: string) => void;
   onExportReplay: () => void;
+  onPublishReplay: (source: 'current' | string, title: string, scope: 'endgame' | 'saves') => Promise<void> | void;
   onImportReplay: (file: File) => void;
   onPlayStoredReplay: (id: string) => void;
   onDeleteStoredReplay: (id: string) => void;
@@ -906,6 +961,7 @@ export class DialogsController {
   mpOpenLobbiesList: HTMLElement | null;
   btnMpRefreshLobbies: HTMLButtonElement | null;
   btnMpPublicToggle: HTMLButtonElement | null;
+  btnMpSpectatorHost: HTMLButtonElement | null;
   btnMpSdpToggle: HTMLButtonElement | null;
   btnMpSdpToggleLive: HTMLButtonElement | null;
   mpSdpDrawer: HTMLElement | null;
@@ -1064,12 +1120,31 @@ export class DialogsController {
   endgameDebriefLists: HTMLElement | null;
   endgameDebriefSignoff: HTMLElement | null;
   btnEndgameExportReplay: HTMLButtonElement | null;
+  btnEndgamePublishReplay: HTMLButtonElement | null;
+  endgamePublishPanel: HTMLElement | null;
+  endgamePublishTitle: HTMLInputElement | null;
+  btnEndgamePublishConfirm: HTMLButtonElement | null;
+  endgamePublishStatus: HTMLElement | null;
+  endgamePublishResult: HTMLElement | null;
+  endgamePublishUrl: HTMLInputElement | null;
+  btnEndgameCopyUrl: HTMLButtonElement | null;
+  endgamePublishOpen: HTMLAnchorElement | null;
 
   savesDialog: HTMLDialogElement | null;
   savesBackendKicker: HTMLElement | null;
   saveSlotNameInput: HTMLInputElement | null;
   saveSlotsList: HTMLElement | null;
   btnReplayExport: HTMLButtonElement | null;
+  btnReplayPublishCurrent: HTMLButtonElement | null;
+  savesPublishPanel: HTMLElement | null;
+  savesPublishTitle: HTMLInputElement | null;
+  btnSavesPublishConfirm: HTMLButtonElement | null;
+  savesPublishStatus: HTMLElement | null;
+  savesPublishResult: HTMLElement | null;
+  savesPublishUrl: HTMLInputElement | null;
+  btnSavesCopyUrl: HTMLButtonElement | null;
+  savesPublishOpen: HTMLAnchorElement | null;
+  _savesPublishTargetSource: string = 'current';
   btnReplayImport: HTMLButtonElement | null;
   replayFileInput: HTMLInputElement | null;
   savesReplaySpeedGroup: HTMLElement | null;
@@ -1109,11 +1184,13 @@ export class DialogsController {
     onResumeAutosave,
     onDiscardAutosave,
     onSurrender,
+    onLobbyOpen,
     onHostMultiplayer,
     onJoinMultiplayer,
     onQuickMatch,
     onRefreshOpenLobbies,
     onTogglePublicLobby,
+    onToggleSpectatorHost,
     onLeaveMultiplayer,
     onMultiplayerLobbyConfigChange,
     onMultiplayerHostSlotChange,
@@ -1131,6 +1208,7 @@ export class DialogsController {
     onLoadSlot,
     onDeleteSlot,
     onExportReplay,
+    onPublishReplay,
     onImportReplay,
     onPlayStoredReplay,
     onDeleteStoredReplay,
@@ -1147,6 +1225,7 @@ export class DialogsController {
     this.onReplay = onReplay || (() => {});
     this.onUiClick = onUiClick || (() => {});
     this.onSurrender = onSurrender || (() => {});
+    this.onLobbyOpen = onLobbyOpen || (() => {});
     this.onCommandMenuAction = onCommandMenuAction || (() => {});
     this.onFactionPreview = onFactionPreview || (() => {});
     this.onSettingsChange = onSettingsChange || (() => {});
@@ -1162,6 +1241,7 @@ export class DialogsController {
     this.onQuickMatch = onQuickMatch || (() => {});
     this.onRefreshOpenLobbies = onRefreshOpenLobbies || (() => {});
     this.onTogglePublicLobby = onTogglePublicLobby || (() => {});
+    this.onToggleSpectatorHost = onToggleSpectatorHost || (() => {});
     this.onLeaveMultiplayer = onLeaveMultiplayer || (() => {});
     this.onMultiplayerLobbyConfigChange = onMultiplayerLobbyConfigChange || (() => {});
     this.onMultiplayerHostSlotChange = onMultiplayerHostSlotChange || (() => {});
@@ -1179,6 +1259,7 @@ export class DialogsController {
     this.onLoadSlot = onLoadSlot || (() => {});
     this.onDeleteSlot = onDeleteSlot || (() => {});
     this.onExportReplay = onExportReplay || (() => {});
+    this.onPublishReplay = onPublishReplay || (() => {});
     this.onImportReplay = onImportReplay || (() => {});
     this.onPlayStoredReplay = onPlayStoredReplay || (() => {});
     this.onDeleteStoredReplay = onDeleteStoredReplay || (() => {});
@@ -1222,6 +1303,7 @@ export class DialogsController {
     this.mpOpenLobbiesList = document.getElementById('mp-open-lobbies-list');
     this.btnMpRefreshLobbies = document.getElementById('btn-mp-refresh-lobbies') as HTMLButtonElement | null;
     this.btnMpPublicToggle = document.getElementById('btn-mp-public-toggle') as HTMLButtonElement | null;
+    this.btnMpSpectatorHost = document.getElementById('btn-mp-spectator-host') as HTMLButtonElement | null;
     this.btnMpSdpToggle = document.getElementById('btn-mp-sdp-toggle') as HTMLButtonElement | null;
     this.btnMpSdpToggleLive = document.getElementById('btn-mp-sdp-toggle-live') as HTMLButtonElement | null;
     this.mpSdpDrawer = document.getElementById('mp-sdp-drawer');
@@ -1393,12 +1475,30 @@ export class DialogsController {
     this.endgameDebriefLists = document.getElementById('endgame-debrief-lists');
     this.endgameDebriefSignoff = document.getElementById('endgame-debrief-signoff');
     this.btnEndgameExportReplay = document.getElementById('btn-endgame-export-replay') as HTMLButtonElement | null;
+    this.btnEndgamePublishReplay = document.getElementById('btn-endgame-publish-replay') as HTMLButtonElement | null;
+    this.endgamePublishPanel = document.getElementById('endgame-publish-panel');
+    this.endgamePublishTitle = document.getElementById('endgame-publish-title') as HTMLInputElement | null;
+    this.btnEndgamePublishConfirm = document.getElementById('btn-endgame-publish-confirm') as HTMLButtonElement | null;
+    this.endgamePublishStatus = document.getElementById('endgame-publish-status');
+    this.endgamePublishResult = document.getElementById('endgame-publish-result');
+    this.endgamePublishUrl = document.getElementById('endgame-publish-url') as HTMLInputElement | null;
+    this.btnEndgameCopyUrl = document.getElementById('btn-endgame-copy-url') as HTMLButtonElement | null;
+    this.endgamePublishOpen = document.getElementById('endgame-publish-open') as HTMLAnchorElement | null;
 
     this.savesDialog = document.getElementById('saves-dialog') as HTMLDialogElement | null;
     this.savesBackendKicker = document.getElementById('saves-backend-kicker');
     this.saveSlotNameInput = document.getElementById('save-slot-name-input') as HTMLInputElement | null;
     this.saveSlotsList = document.getElementById('save-slots-list');
     this.btnReplayExport = document.getElementById('btn-replay-export') as HTMLButtonElement | null;
+    this.btnReplayPublishCurrent = document.getElementById('btn-replay-publish-current') as HTMLButtonElement | null;
+    this.savesPublishPanel = document.getElementById('saves-publish-panel');
+    this.savesPublishTitle = document.getElementById('saves-publish-title') as HTMLInputElement | null;
+    this.btnSavesPublishConfirm = document.getElementById('btn-saves-publish-confirm') as HTMLButtonElement | null;
+    this.savesPublishStatus = document.getElementById('saves-publish-status');
+    this.savesPublishResult = document.getElementById('saves-publish-result');
+    this.savesPublishUrl = document.getElementById('saves-publish-url') as HTMLInputElement | null;
+    this.btnSavesCopyUrl = document.getElementById('btn-saves-copy-url') as HTMLButtonElement | null;
+    this.savesPublishOpen = document.getElementById('saves-publish-open') as HTMLAnchorElement | null;
     this.btnReplayImport = document.getElementById('btn-replay-import') as HTMLButtonElement | null;
     this.replayFileInput = document.getElementById('replay-file-input') as HTMLInputElement | null;
     this.savesReplaySpeedGroup = document.getElementById('saves-replay-speed-group');
@@ -1424,6 +1524,8 @@ export class DialogsController {
       status: 'offline',
       rttMs: 0,
       peerCount: 0,
+      isSpectatorHost: false,
+      hostName: 'Commander',
       publicMode: false,
       publicListed: false,
       snapNegotiated: false,
@@ -1663,6 +1765,27 @@ export class DialogsController {
       this.onUiClick();
       this.onExportReplay();
     });
+    this.btnEndgamePublishReplay?.addEventListener('click', () => {
+      this.onUiClick();
+      if (this.endgamePublishPanel) {
+        this.endgamePublishPanel.hidden = false;
+        this.endgamePublishTitle?.focus();
+      }
+      if (this.endgamePublishResult) this.endgamePublishResult.hidden = true;
+      if (this.endgamePublishStatus) {
+        this.endgamePublishStatus.textContent = 'Edit match title and click Upload & Copy Link.';
+      }
+    });
+    this.btnEndgamePublishConfirm?.addEventListener('click', () => {
+      this.onUiClick();
+      const title = (this.endgamePublishTitle?.value || '').trim();
+      void this.onPublishReplay('current', title, 'endgame');
+    });
+    this.btnEndgameCopyUrl?.addEventListener('click', () => {
+      this.onUiClick();
+      const url = this.endgamePublishUrl?.value || '';
+      if (url) void this._copyTextToClipboard(url, this.endgamePublishStatus, 'Link copied to clipboard!');
+    });
 
     const savesDialog = this.savesDialog;
     if (savesDialog) {
@@ -1715,6 +1838,24 @@ export class DialogsController {
     this.btnReplayExport?.addEventListener('click', () => {
       this.onUiClick();
       this.onExportReplay();
+    });
+    this.btnReplayPublishCurrent?.addEventListener('click', () => {
+      this.onUiClick();
+      this._savesPublishTargetSource = 'current';
+      if (this.savesPublishPanel) this.savesPublishPanel.hidden = false;
+      if (this.savesPublishResult) this.savesPublishResult.hidden = true;
+      if (this.savesPublishStatus) this.savesPublishStatus.textContent = 'Edit title and click Upload & Copy.';
+      this.savesPublishTitle?.focus();
+    });
+    this.btnSavesPublishConfirm?.addEventListener('click', () => {
+      this.onUiClick();
+      const title = (this.savesPublishTitle?.value || '').trim();
+      void this.onPublishReplay(this._savesPublishTargetSource || 'current', title, 'saves');
+    });
+    this.btnSavesCopyUrl?.addEventListener('click', () => {
+      this.onUiClick();
+      const url = this.savesPublishUrl?.value || '';
+      if (url) void this._copyTextToClipboard(url, this.savesPublishStatus, 'Link copied to clipboard!');
     });
     this.btnReplayImport?.addEventListener('click', () => {
       this.onUiClick();
@@ -1980,8 +2121,11 @@ export class DialogsController {
         this.mpCallsignLiveInput.value = clean;
       }
       if (sendLive && (this.mpState.role === 'host' || this.mpState.role === 'guest')) {
-        const mySlot = this.mpState.slots[this.mpState.localTeam];
-        if (!mySlot || mySlot.name !== clean) {
+        const mySlot = this.mpState.localTeam >= 0 ? this.mpState.slots[this.mpState.localTeam] : null;
+        const currentName = mySlot ? mySlot.name : this.mpState.hostName || '';
+        if (!mySlot && this.mpState.role === 'host' && this.mpState.isSpectatorHost) {
+          if (currentName !== clean) this.onMultiplayerMySlotChange({ name: clean });
+        } else if (!mySlot || mySlot.name !== clean) {
           this.onMultiplayerMySlotChange({ name: clean });
         }
       }
@@ -2071,6 +2215,11 @@ export class DialogsController {
       this.onTogglePublicLobby();
     });
 
+    this.btnMpSpectatorHost?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onToggleSpectatorHost();
+    });
+
     this.btnMpHost?.addEventListener('click', () => {
       this.onUiClick();
       this.onHostMultiplayer(getCallsign(), this._buildMpLobbyConfig());
@@ -2122,7 +2271,7 @@ export class DialogsController {
     });
     this.btnMpCopyLink?.addEventListener('click', () => {
       if (!this.mpState.roomCode) return;
-      const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(this.mpState.roomCode)}`;
+      const url = buildRoomInviteUrl(this.mpState.roomCode, getAssetRoot(), window.location.href);
       this.onUiClick();
       copyText(url, this.btnMpCopyLink, 'COPY INVITE LINK');
     });
@@ -2476,6 +2625,12 @@ export class DialogsController {
     if (state.status !== undefined) this.mpState.status = String(state.status);
     if (state.rttMs !== undefined) this.mpState.rttMs = Math.round(Number(state.rttMs) || 0);
     if (state.peerCount !== undefined) this.mpState.peerCount = Number(state.peerCount) || 0;
+    if (state.isSpectatorHost !== undefined || lobby.isSpectatorHost !== undefined) {
+      this.mpState.isSpectatorHost = Boolean(state.isSpectatorHost ?? lobby.isSpectatorHost);
+    }
+    if (state.hostName !== undefined || lobby.hostName !== undefined) {
+      this.mpState.hostName = String(state.hostName ?? lobby.hostName ?? 'Commander');
+    }
     if (state.publicMode !== undefined) this.mpState.publicMode = Boolean(state.publicMode);
     if (state.publicListed !== undefined) this.mpState.publicListed = Boolean(state.publicListed);
     if (state.snapNegotiated !== undefined) this.mpState.snapNegotiated = Boolean(state.snapNegotiated);
@@ -2590,6 +2745,15 @@ export class DialogsController {
         this.btnMpPublicToggle.textContent = isPub ? (isListed ? 'PUBLIC · LISTED' : 'PUBLIC · FULL') : 'PRIVATE';
       }
     }
+    if (this.btnMpSpectatorHost) {
+      this.btnMpSpectatorHost.hidden = !isHost;
+      if (isHost) {
+        const isSpecHost = Boolean(this.mpState.isSpectatorHost);
+        this.btnMpSpectatorHost.classList.toggle('is-public', isSpecHost);
+        this.btnMpSpectatorHost.setAttribute('aria-pressed', String(isSpecHost));
+        this.btnMpSpectatorHost.textContent = isSpecHost ? 'HOST AS OBSERVER: ON' : 'HOST AS OBSERVER: OFF';
+      }
+    }
 
     if (isOnline) {
       const code = this.mpState.roomCode || 'MALF-XXXX';
@@ -2597,8 +2761,12 @@ export class DialogsController {
       const slots = this.mpState.slots.length
         ? this.mpState.slots
         : this.lobbyState.slots.slice(0, this._getActivePlayerCount());
-      const humanCount =
-        slots.filter((s) => s.type === 'human').length || Math.max(1, (this.mpState.peerCount || 0) + 1);
+      const isSpecHost = Boolean(this.mpState.isSpectatorHost);
+      const humanCount = slots.some((s) => s.type === 'human')
+        ? slots.filter((s) => s.type === 'human').length
+        : isSpecHost
+          ? this.mpState.peerCount || 0
+          : Math.max(1, (this.mpState.peerCount || 0) + 1);
       const maxSlots = slots.length || this._getActivePlayerCount();
       const peerCount = this.mpState.peerCount || 0;
       const phase = this.mpState.connectionPhase || '';
@@ -2636,9 +2804,9 @@ export class DialogsController {
         this.mpSnapBadge.hidden = false;
       }
       if (this.mpCallsignLiveInput && document.activeElement !== this.mpCallsignLiveInput) {
-        const mySlot = this.mpState.slots[this.mpState.localTeam];
+        const mySlot = this.mpState.localTeam >= 0 ? this.mpState.slots[this.mpState.localTeam] : null;
         const fallback = (this.mpCallsignInput?.value || 'Commander').trim() || 'Commander';
-        const nextVal = mySlot?.name || fallback;
+        const nextVal = mySlot?.name || (this.mpState.isSpectatorHost ? this.mpState.hostName || fallback : fallback);
         if (this.mpCallsignLiveInput.value !== nextVal) {
           this.mpCallsignLiveInput.value = nextVal;
         }
@@ -2897,15 +3065,13 @@ export class DialogsController {
       // Column 1: Slot identity + Team color swatch
       const idCell = document.createElement('div');
       idCell.className = 'lobby-slot-identity';
-      idCell.innerHTML = `
-        <span class="lobby-slot-swatch" style="--slot-color:${tc.primaryHex};--slot-glow:${tc.glowHex}" title="${tc.name}">
-          <span>${i + 1}</span>
-        </span>
-        <div class="lobby-slot-labels">
-          <span class="lobby-slot-title">${slot.isHuman ? 'You (Commander)' : `AI Commander ${i + 1}`}</span>
-          <span class="lobby-slot-sub">${slot.isHuman ? 'Local Player' : tc.name}</span>
-        </div>
-      `;
+      fillLobbySlotIdentity(
+        idCell,
+        i,
+        tc,
+        slot.isHuman ? 'You (Commander)' : `AI Commander ${i + 1}`,
+        slot.isHuman ? 'Local Player' : tc.name
+      );
 
       // Column 2: Faction selector
       const factionSel = document.createElement('select');
@@ -3028,6 +3194,7 @@ export class DialogsController {
       const slotType = slot.type || 'ai';
       const tc = getTeamColor(slot.colorIndex ?? i);
       const isMe = i === localTeam;
+      const isHostSlot = i === 0 && !this.mpState.isSpectatorHost;
       const isHumanPeer = slotType === 'human';
       const isAI = slotType === 'ai';
       const row = document.createElement('div');
@@ -3045,7 +3212,7 @@ export class DialogsController {
             ? 'CLOSED'
             : `AI COMMANDER ${i + 1}`;
       const subText = isHumanPeer
-        ? i === 0
+        ? isHostSlot
           ? 'ROOM HOST'
           : slot.ready
             ? '✓ READY'
@@ -3055,15 +3222,8 @@ export class DialogsController {
           : slotType === 'closed'
             ? 'DISABLED'
             : tc.name.toUpperCase();
-      idCell.innerHTML = `
-        <span class="lobby-slot-swatch" style="--slot-color:${tc.primaryHex};--slot-glow:${tc.glowHex}" title="${tc.name}">
-          <span>${i + 1}</span>
-        </span>
-        <div class="lobby-slot-labels">
-          <span class="lobby-slot-title">${titleText}</span>
-          <span class="lobby-slot-sub">${subText}</span>
-        </div>
-      `;
+      // Peer callsigns are untrusted: the identity cell is built from text nodes, never markup.
+      fillLobbySlotIdentity(idCell, i, tc, titleText, subText);
 
       // Column 2: Faction selector (editable for own slot, or Host editing AI slots)
       let factionCell: HTMLSelectElement | HTMLDivElement;
@@ -3142,20 +3302,24 @@ export class DialogsController {
         });
       } else {
         midCell = document.createElement('div');
-        const cls =
-          i === 0 ? ' is-host' : isHumanPeer && slot.ready ? ' is-ready' : slotType === 'open' ? ' is-open' : '';
+        const cls = isHostSlot
+          ? ' is-host'
+          : isHumanPeer && slot.ready
+            ? ' is-ready'
+            : slotType === 'open'
+              ? ' is-open'
+              : '';
         midCell.className = `mp-slot-badge${cls}`;
         const diffKey = (slot.aiDifficulty || 'normal') as keyof typeof AI_DIFFICULTIES;
-        midCell.textContent =
-          i === 0
-            ? 'HOST'
-            : isHumanPeer
-              ? slot.ready
-                ? '✓ READY'
-                : 'NOT READY'
-              : isAI
-                ? `AI · ${(AI_DIFFICULTIES[diffKey]?.label || 'Normal').toUpperCase()}`
-                : slotType.toUpperCase();
+        midCell.textContent = isHostSlot
+          ? 'HOST'
+          : isHumanPeer
+            ? slot.ready
+              ? '✓ READY'
+              : 'NOT READY'
+            : isAI
+              ? `AI · ${(AI_DIFFICULTIES[diffKey]?.label || 'Normal').toUpperCase()}`
+              : slotType.toUpperCase();
       }
 
       // Column 4: Alliance Team selector (editable for own slot or Host)
@@ -3448,18 +3612,36 @@ export class DialogsController {
         ['Urban', URBAN_LABELS[urbanDensity] || 'Standard'],
         ['Layout', isProc ? WATER_LABELS[waterLevel] || waterLevel : titleCase(layout)],
       ];
-      this.lobbyPreviewSpecs.innerHTML = specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+      // Map settings can arrive from a peer host: build the spec list from text nodes.
+      this.lobbyPreviewSpecs.replaceChildren(
+        ...specs.map(([k, v]) => {
+          const row = document.createElement('div');
+          const dt = document.createElement('dt');
+          dt.textContent = String(k ?? '');
+          const dd = document.createElement('dd');
+          dd.textContent = String(v ?? '');
+          row.append(dt, dd);
+          return row;
+        })
+      );
     }
 
     const activeSlots = this.lobbyState.slots.slice(0, playerCount);
     if (this.lobbySpawnLegend) {
-      this.lobbySpawnLegend.innerHTML = activeSlots
-        .map((s, idx) => {
+      this.lobbySpawnLegend.replaceChildren(
+        ...activeSlots.map((s, idx) => {
           const tc = getTeamColor(s.colorIndex);
           const fShort = s.faction === 'random' ? 'RND' : FACTIONS[s.faction]?.shortName?.slice(0, 3) || 'CMD';
-          return `<span class="spawn-leg-pill" title="Slot ${idx + 1} · Team ${s.allianceTeam}"><i style="background:${tc.primaryHex}"></i>${idx + 1}:${fShort}·T${s.allianceTeam}</span>`;
+          const alliance = Number.isInteger(s.allianceTeam) ? s.allianceTeam : idx + 1;
+          const pill = document.createElement('span');
+          pill.className = 'spawn-leg-pill';
+          pill.title = `Slot ${idx + 1} · Team ${alliance}`;
+          const dot = document.createElement('i');
+          dot.style.background = tc.primaryHex;
+          pill.append(dot, `${idx + 1}:${fShort}·T${alliance}`);
+          return pill;
         })
-        .join('');
+      );
     }
 
     // Draw fast previewOnly map onto #lobby-map-preview
@@ -4027,6 +4209,7 @@ export class DialogsController {
     settings = null,
   }: { isPauseMenu?: boolean; currentlyPaused?: boolean; settings?: DialogsSettingsState | null } = {}): void {
     if (!this.skirmishDialog || this.skirmishDialog.open) return;
+    this.onLobbyOpen({ isPauseMenu });
     this._wasPausedBeforeModal = currentlyPaused;
     if (settings) this.applySettingsToUI(settings);
     if (this.btnResumeSkirmish) {
@@ -4911,24 +5094,29 @@ export class DialogsController {
 
   openEndgame({
     victory,
+    observerMode = false,
     reason,
     mapName,
     teams,
     localTeam = 0,
     stats = {},
     canExportReplay = false,
+    defaultReplayTitle = '',
   }: {
     victory: boolean;
+    observerMode?: boolean;
     reason?: string;
     mapName?: string;
     localTeam?: number;
     teams?: DebriefTeam[];
     stats?: DebriefRawStats;
     canExportReplay?: boolean;
+    defaultReplayTitle?: string;
   }): void {
     if (!this.endgameDialog || this.endgameDialog.open) return;
 
-    this.endgameDialog.dataset.outcome = victory ? 'victory' : 'defeat';
+    // An observer's match neither won nor lost: it takes the neutral (non-defeat) styling.
+    this.endgameDialog.dataset.outcome = observerMode ? 'observer' : victory ? 'victory' : 'defeat';
 
     if (this.endgameDebrief) {
       this.endgameDebrief.hidden = true;
@@ -4953,16 +5141,30 @@ export class DialogsController {
     if (this.btnEndgameExportReplay) {
       this.btnEndgameExportReplay.hidden = !canExportReplay;
     }
+    if (this.btnEndgamePublishReplay) {
+      this.btnEndgamePublishReplay.hidden = !canExportReplay;
+    }
+    if (this.endgamePublishPanel) {
+      this.endgamePublishPanel.hidden = true;
+    }
+    if (this.endgamePublishTitle && defaultReplayTitle) {
+      this.endgamePublishTitle.value = defaultReplayTitle;
+    }
 
     if (this.endgameKicker) {
-      this.endgameKicker.textContent = victory ? 'SECTOR SECURED' : 'COMMAND LOST';
+      this.endgameKicker.textContent = observerMode ? 'MATCH CONCLUDED' : victory ? 'SECTOR SECURED' : 'COMMAND LOST';
     }
     if (this.endgameTitle) {
-      this.endgameTitle.textContent = victory ? 'VICTORY' : 'DEFEAT';
+      this.endgameTitle.textContent = observerMode ? 'MATCH COMPLETE' : victory ? 'VICTORY' : 'DEFEAT';
     }
     if (this.endgameSubtitle) {
       this.endgameSubtitle.textContent =
-        reason || (victory ? 'HOSTILE FORCES & STRUCTURES NEUTRALIZED' : 'ALL FRIENDLY STRUCTURES DESTROYED');
+        reason ||
+        (observerMode
+          ? 'OBSERVER FEED ENDED — TELEMETRY READY FOR REPLAY'
+          : victory
+            ? 'HOSTILE FORCES & STRUCTURES NEUTRALIZED'
+            : 'ALL FRIENDLY STRUCTURES DESTROYED');
     }
 
     const heroTeamsEl = document.getElementById('endgame-hero-teams');
@@ -5008,6 +5210,14 @@ export class DialogsController {
 
     this.endgameDialog.showModal();
     this.onPauseChange(true);
+  }
+
+  enableEndgameReplay(defaultReplayTitle = ''): void {
+    if (this.btnEndgameExportReplay) this.btnEndgameExportReplay.hidden = false;
+    if (this.btnEndgamePublishReplay) this.btnEndgamePublishReplay.hidden = false;
+    if (this.endgamePublishTitle && defaultReplayTitle && !this.endgamePublishTitle.value.trim()) {
+      this.endgamePublishTitle.value = defaultReplayTitle;
+    }
   }
 
   setEndgameDebrief(debrief: EndgameDebriefData | null | undefined): void {
@@ -5270,6 +5480,9 @@ export class DialogsController {
     if (this.btnReplayExport) {
       this.btnReplayExport.disabled = !exportReady;
     }
+    if (this.btnReplayPublishCurrent) {
+      this.btnReplayPublishCurrent.disabled = !exportReady;
+    }
 
     if (this.replayArchiveList) {
       this.replayArchiveList.replaceChildren();
@@ -5314,6 +5527,22 @@ export class DialogsController {
             this.onPlayStoredReplay(rep.replayId);
           });
 
+          const pubBtn = document.createElement('button');
+          pubBtn.type = 'button';
+          pubBtn.className = 'bt';
+          pubBtn.textContent = 'PUBLISH';
+          pubBtn.addEventListener('click', () => {
+            this.onUiClick();
+            this._savesPublishTargetSource = rep.replayId;
+            if (this.savesPublishPanel) this.savesPublishPanel.hidden = false;
+            if (this.savesPublishResult) this.savesPublishResult.hidden = true;
+            if (this.savesPublishTitle) {
+              this.savesPublishTitle.value = String(rep.mapName || rep.replayId || 'MALFUTURE Replay');
+            }
+            if (this.savesPublishStatus) this.savesPublishStatus.textContent = 'Edit title and click Upload & Copy.';
+            this.savesPublishTitle?.focus();
+          });
+
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'bt ib sl-del-btn';
@@ -5325,11 +5554,74 @@ export class DialogsController {
             this.onDeleteStoredReplay(rep.replayId);
           });
 
-          actions.append(playBtn, delBtn);
+          actions.append(playBtn, pubBtn, delBtn);
           row.append(icon, info, actions);
           this.replayArchiveList.appendChild(row);
         }
       }
+    }
+  }
+
+  async _copyTextToClipboard(text: string, statusEl: HTMLElement | null, successMsg: string): Promise<boolean> {
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      // Fallback below handles restricted contexts
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (statusEl) {
+      statusEl.textContent = copied ? successMsg : 'Ready — copy URL from field below.';
+    }
+    return copied;
+  }
+
+  setPublishReplayState(
+    scope: 'endgame' | 'saves',
+    state: { busy?: boolean; status?: string; url?: string; error?: string; defaultTitle?: string }
+  ): void {
+    const isEndgame = scope === 'endgame';
+    const panel = isEndgame ? this.endgamePublishPanel : this.savesPublishPanel;
+    const titleEl = isEndgame ? this.endgamePublishTitle : this.savesPublishTitle;
+    const confirmBtn = isEndgame ? this.btnEndgamePublishConfirm : this.btnSavesPublishConfirm;
+    const statusEl = isEndgame ? this.endgamePublishStatus : this.savesPublishStatus;
+    const resultEl = isEndgame ? this.endgamePublishResult : this.savesPublishResult;
+    const urlEl = isEndgame ? this.endgamePublishUrl : this.savesPublishUrl;
+    const openEl = isEndgame ? this.endgamePublishOpen : this.savesPublishOpen;
+
+    if (panel) panel.hidden = false;
+    if (titleEl && state.defaultTitle && !titleEl.value.trim()) {
+      titleEl.value = state.defaultTitle;
+    }
+    if (confirmBtn) confirmBtn.disabled = Boolean(state.busy);
+    if (statusEl) {
+      statusEl.style.color = state.error ? '#ff7d87' : '#9fd4ff';
+      statusEl.textContent = state.error || state.status || '';
+    }
+    if (state.url && resultEl && urlEl && openEl) {
+      resultEl.hidden = false;
+      urlEl.value = state.url;
+      openEl.href = state.url;
+      void this._copyTextToClipboard(state.url, statusEl, 'Published & share link copied to clipboard!');
+    } else if (resultEl && !state.url) {
+      resultEl.hidden = true;
     }
   }
 
