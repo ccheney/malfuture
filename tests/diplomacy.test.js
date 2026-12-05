@@ -132,12 +132,41 @@ test('stance and bounty commands are rejected when the sender or the target is a
   assert.equal(sim.strategy.bounties[0].total, 300);
   assert.equal(sim.teams[1].credits, 4700);
 
-  // A team handed to the AI mid-match (a dropped guest) leaves diplomacy: its stances freeze.
+  // A team handed to the AI mid-match (a dropped guest) leaves diplomacy: its stances go back to the
+  // lobby's, so the truce cannot outlive it and leave two teams that can never fight or win.
   assert.equal(sim.enableAIForTeam(1, 'normal'), true);
   assert.equal(canUseDiplomacy(sim, 0, 1), false);
+  assert.equal(sim.strategy.getDiplomacy(0, 1), 'war');
+  assert.equal(sim.isEnemyTeam(0, 1), true);
+  assert.deepEqual(relationMatrix(sim), before);
   for (let i = 0; i < 40 * 20; i++) sim.strategy.update(SIM_DT);
   assert.equal(sim.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ally' }), false);
-  assert.equal(sim.strategy.getDiplomacy(0, 1), 'ceasefire');
+  assert.equal(sim.strategy.getDiplomacy(0, 1), 'war');
+});
+
+test('a save holding AI truces from an older build comes back with every AI pair at its lobby stance', () => {
+  const slots = [
+    slot(0, true, 1, 'ironbloom'),
+    slot(1, false, 1, 'glassbone'),
+    slot(2, true, 2, 'chitin'),
+    slot(3, false, 3, 'aurelia'),
+  ];
+  const sim = new Simulation(generateMap('six_sector_ring'), { slots, enableAI: false });
+  assert.equal(sim.executeNetCommand(0, 'setDiplomacy', { targetTeam: 2, stance: 'truce' }), true);
+  const saved = sim.serializeState();
+  // What a save from the reported match looks like: AI 3 called truces with the human and with AI 1.
+  saved.strategy.diplomacy['0:3'] = { stance: 'ceasefire', cooldown: 12 };
+  saved.strategy.diplomacy['1:3'] = { stance: 'ceasefire', cooldown: 0 };
+  saved.strategy.diplomacy['0:1'] = { stance: 'war', cooldown: 0 };
+
+  const restored = new Simulation(generateMap('six_sector_ring'), { slots, enableAI: false });
+  assert.equal(restored.restoreState(saved), true);
+  assert.equal(restored.strategy.getDiplomacy(0, 3), 'war');
+  assert.equal(restored.strategy.getDiplomacy(1, 3), 'war');
+  assert.equal(restored.strategy.getDiplomacy(0, 1), 'ally');
+  assert.equal(restored.isEnemyTeam(0, 3), true);
+  assert.equal(restored.isAllyTeam(0, 1), true);
+  assert.equal(restored.strategy.getDiplomacy(0, 2), 'ceasefire', 'the truce between the two humans stays');
 });
 
 test('two humans in a 1v1 cannot use diplomacy, and the rule turned off rejects every stance change', () => {
@@ -182,19 +211,71 @@ test('stance changes between humans never move a relationship that involves an A
     slot(5, false, 3, 'ironbloom'),
   ];
   const sim = new Simulation(generateMap('six_sector_ring'), { slots, enableAI: false });
-  const aiPairs = (m) => Object.fromEntries(Object.entries(m.pairs).filter(([k]) => k.split(':').some((t) => t % 2)));
-  const before = aiPairs(relationMatrix(sim));
+  // Every pair with at least one AI team in it, plus every team's alliance id.
+  const aiPairs = (m, sim) => ({
+    alliances: m.alliances,
+    pairs: Object.fromEntries(
+      Object.entries(m.pairs).filter(([k]) => k.split(':').some((t) => !sim.teams[Number(t)].isHuman))
+    ),
+  });
+  const before = aiPairs(relationMatrix(sim), sim);
+  assert.deepEqual(before.alliances, [1, 1, 2, 2, 3, 3]);
 
   assert.equal(sim.executeNetCommand(0, 'setDiplomacy', { targetTeam: 2, stance: 'ally' }), true);
   assert.equal(sim.executeNetCommand(4, 'setDiplomacy', { targetTeam: 0, stance: 'truce' }), true);
   assert.equal(sim.isAllyTeam(0, 2), true);
   assert.equal(sim.strategy.getDiplomacy(0, 4), 'ceasefire');
-  assert.deepEqual(aiPairs(relationMatrix(sim)), before, 'AI pairs after ally and truce');
+  assert.deepEqual(aiPairs(relationMatrix(sim), sim), before, 'AI pairs after ally and truce');
 
   for (let i = 0; i < 31 * 20; i++) sim.strategy.update(SIM_DT);
   assert.equal(sim.executeNetCommand(2, 'setDiplomacy', { targetTeam: 0, stance: 'war' }), true);
   assert.equal(sim.isEnemyTeam(0, 2), true);
-  assert.deepEqual(aiPairs(relationMatrix(sim)), before, 'AI pairs after the alliance breaks');
+  assert.deepEqual(aiPairs(relationMatrix(sim), sim), before, 'AI pairs after the alliance breaks');
+
+  // Two humans on one lobby team with an AI teammate: a truce, then an alliance again, between the
+  // humans leaves the AI teammate allied with both and every alliance id where the lobby put it.
+  const teamSlots = [
+    slot(0, true, 1, 'ironbloom'),
+    slot(1, true, 1, 'glassbone'),
+    slot(2, false, 1, 'chitin'),
+    slot(3, false, 2, 'aurelia'),
+  ];
+  const same = new Simulation(generateMap('six_sector_ring'), { slots: teamSlots, enableAI: false });
+  const sameBefore = aiPairs(relationMatrix(same), same);
+  assert.equal(same.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'truce' }), true);
+  assert.equal(same.isAllyTeam(0, 1), false);
+  assert.deepEqual(aiPairs(relationMatrix(same), same), sameBefore);
+  for (let i = 0; i < 31 * 20; i++) same.strategy.update(SIM_DT);
+  assert.equal(same.executeNetCommand(1, 'setDiplomacy', { targetTeam: 0, stance: 'ally' }), true);
+  assert.equal(same.isAllyTeam(0, 1), true);
+  assert.deepEqual(aiPairs(relationMatrix(same), same), sameBefore);
+});
+
+test('the match ends when the last teams standing are humans allied through diplomacy', () => {
+  const slots = [
+    slot(0, true, 1, 'ironbloom'),
+    slot(1, true, 2, 'glassbone'),
+    slot(2, false, 3, 'chitin'),
+    slot(3, false, 4, 'aurelia'),
+  ];
+  for (const localTeam of [0, -1]) {
+    const sim = new Simulation(generateMap('six_sector_ring'), { slots, enableAI: false, localTeam });
+    assert.equal(sim.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ally' }), true);
+    sim.teams[2].surrendered = true;
+    sim._checkVictory();
+    assert.equal(sim.gameOver, false, `an AI enemy is still alive (localTeam ${localTeam})`);
+    sim.teams[3].surrendered = true;
+    sim._checkVictory();
+    assert.equal(sim.gameOver, true, `allied humans win together (localTeam ${localTeam})`);
+
+    // A truce is not an alliance: the match goes on.
+    const truce = new Simulation(generateMap('six_sector_ring'), { slots, enableAI: false, localTeam });
+    assert.equal(truce.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'truce' }), true);
+    truce.teams[2].surrendered = true;
+    truce.teams[3].surrendered = true;
+    truce._checkVictory();
+    assert.equal(truce.gameOver, false, `a truce does not end the match (localTeam ${localTeam})`);
+  }
 });
 
 /** A HudV2 whose diplomacy drawer runs without a DOM: records visibility, count and the rows built. */

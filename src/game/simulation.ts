@@ -1180,7 +1180,8 @@ export interface SimStrategySystem {
   chooseDoctrine?: (team: number, doctrineId: unknown) => boolean;
   tradeMarket?: (team: number, action: unknown, amount: number) => boolean;
   triggerLockdown?: (team: number, buildingId: unknown) => boolean;
-  setDiplomacy?: (team: number, targetTeam: unknown, stance: unknown, payload?: Record<string, unknown>) => boolean;
+  setDiplomacy?: (team: number, targetTeam: unknown, stance: unknown) => boolean;
+  resetAiStances?: () => boolean;
   postBounty?: (team: number, targetTeam: unknown, amount: unknown) => boolean;
   advanceWonder?: (team: number, wonderId: unknown) => boolean;
   towTarget: (rig: SimUnitState, targetId: unknown) => boolean;
@@ -1286,7 +1287,7 @@ export class Simulation {
   _victoryMcv: Int32Array;
   _victoryCombatUnits: Int32Array;
   _victoryCapable: Uint8Array;
-  _victoryAllianceMask: Uint32Array;
+  _victoryAliveTeams: Uint32Array;
   _influenceVersion: number;
   beams: SimBeam[];
   effects: SimEffect[];
@@ -1591,7 +1592,7 @@ export class Simulation {
     this._victoryMcv = new Int32Array(vLen);
     this._victoryCombatUnits = new Int32Array(vLen);
     this._victoryCapable = new Uint8Array(vLen);
-    this._victoryAllianceMask = new Uint32Array(vLen);
+    this._victoryAliveTeams = new Uint32Array(vLen);
     this._influenceVersion = 1;
     this.beams = [];
     this.effects = [];
@@ -1788,6 +1789,8 @@ export class Simulation {
     ts.isHuman = false;
     ts.isAI = true;
     ts.difficulty = Object.hasOwn(AI_DIFFICULTIES, difficulty) ? difficulty : 'normal';
+    // The team leaves diplomacy: its stances go back to what the lobby set.
+    this.strategy?.resetAiStances?.();
     const existing = this.aiControllers.find((c) => c && c.team === teamIndex);
     if (existing) return true;
     const ctrl = new AIController(this, teamIndex, { difficulty: ts.difficulty }) as unknown as SimAIController;
@@ -2202,7 +2205,7 @@ export class Simulation {
       this._victoryMcv = new Int32Array(teamCount);
       this._victoryCombatUnits = new Int32Array(teamCount);
       this._victoryCapable = new Uint8Array(teamCount);
-      this._victoryAllianceMask = new Uint32Array(teamCount);
+      this._victoryAliveTeams = new Uint32Array(teamCount);
     }
     const essentialCount = this._victoryEssential;
     const coreProdCount = this._victoryCoreProd;
@@ -2277,8 +2280,11 @@ export class Simulation {
     let firstAlive: SimTeamState | null = null;
     let anyAliveEnemy = false;
     let firstAliveEnemy: SimTeamState | null = null;
-    let uniqueAlliances = 0;
-    const seenAlliances = this._victoryAllianceMask;
+    // The match ends for an observer when every surviving team is allied with every other. Read the
+    // live stance (diplomacy between humans can ally or split teams), not the lobby alliance id.
+    let aliveCount = 0;
+    let allAliveAllied = true;
+    const aliveTeams = this._victoryAliveTeams;
 
     for (let t = 0; t < teamCount; t++) {
       const ts = this.teams[t];
@@ -2287,15 +2293,10 @@ export class Simulation {
       if (ts.defeated) continue;
       anyAlive = true;
       if (!firstAlive) firstAlive = ts;
-      const ally = ts.allianceTeam ?? t + 1;
-      let seen = false;
-      for (let a = 0; a < uniqueAlliances; a++) {
-        if (seenAlliances[a] === ally) {
-          seen = true;
-          break;
-        }
+      for (let a = 0; allAliveAllied && a < aliveCount; a++) {
+        if (!this.isAllyTeam(aliveTeams[a], t)) allAliveAllied = false;
       }
-      if (!seen) seenAlliances[uniqueAlliances++] = ally;
+      aliveTeams[aliveCount++] = t;
       if (t !== lt && !this.isAllyTeam(lt, t)) {
         anyAliveEnemy = true;
         if (!firstAliveEnemy) firstAliveEnemy = ts;
@@ -2306,11 +2307,11 @@ export class Simulation {
       this.gameOver = true;
       this.winner = -1;
     } else if (lt < 0) {
-      if (uniqueAlliances === 1) {
+      if (allAliveAllied) {
         this.gameOver = true;
         this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
       }
-    } else if (uniqueAlliances === 1) {
+    } else if (allAliveAllied) {
       this.gameOver = true;
       if (this.isAllyTeam(lt, firstAlive.id)) {
         this.winner = lt;

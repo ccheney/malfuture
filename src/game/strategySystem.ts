@@ -1927,21 +1927,8 @@ export class StrategySystem {
     entry.cooldown = opts.force ? 0 : DIPLOMACY_COOLDOWN;
     this.diplomacy[key] = entry;
 
-    // Keep Simulation allianceTeam consistent for 'ally' vs non-ally
-    if (teams) {
-      if (normStance === 'ally') {
-        const sharedAlliance = teams[team].allianceTeam ?? team + 1;
-        teams[targetTeam].allianceTeam = sharedAlliance;
-      } else if (teams[team].allianceTeam === teams[targetTeam].allianceTeam) {
-        // Assign an unused allianceTeam ID to split alliance cleanly
-        let maxAlliance = 0;
-        for (let i = 0; i < teams.length; i++) {
-          maxAlliance = Math.max(maxAlliance, teams[i].allianceTeam || 0);
-        }
-        teams[targetTeam].allianceTeam = maxAlliance + 1;
-      }
-    }
-
+    // `allianceTeam` stays the lobby record: the stance map alone drives isAllyTeam / isEnemyTeam,
+    // so a human-to-human change never moves either team's relationship with an AI teammate.
     this.sim?._rebuildDiplomacyMatrices?.();
 
     const faction = this.sim?.teams?.[team]?.faction;
@@ -1954,6 +1941,34 @@ export class StrategySystem {
       ...(targetFaction ? { targetFaction } : {}),
     });
     return { ok: true, team, targetTeam, stance: normStance, cooldown: entry.cooldown };
+  }
+
+  /**
+   * Puts every pair that involves a non-human team back to its lobby stance (same `allianceTeam`:
+   * ally, otherwise war). Runs when a human team is handed to the AI and when a save is restored, so
+   * a truce or alliance made with a human, or one an AI made in an older build, cannot outlive it.
+   */
+  resetAiStances(): boolean {
+    const teams = this.sim?.teams;
+    if (!teams) return false;
+    let changed = false;
+    for (let a = 0; a < teams.length; a++) {
+      for (let b = a + 1; b < teams.length; b++) {
+        const ta = teams[a];
+        const tb = teams[b];
+        if (!ta || !tb || (ta.isHuman && tb.isHuman)) continue;
+        const allied =
+          ta.allianceTeam !== undefined && tb.allianceTeam !== undefined && ta.allianceTeam === tb.allianceTeam;
+        const lobby: DiplomacyStance = allied ? 'ally' : 'war';
+        const key = pairKey(a, b);
+        const entry = this.diplomacy[key];
+        if (entry && entry.stance === lobby && entry.cooldown === 0) continue;
+        this.diplomacy[key] = { stance: lobby, cooldown: 0 };
+        changed = true;
+      }
+    }
+    if (changed) this.sim?._rebuildDiplomacyMatrices?.();
+    return changed;
   }
 
   postBounty(
@@ -2244,6 +2259,8 @@ export class StrategySystem {
     this._levSyncTick = -999;
     this._domeSyncTick = -999;
     this.sim?._rebuildDiplomacyMatrices?.();
+    // Saves from builds where the AI made truces come back with every AI pair at its lobby stance.
+    this.resetAiStances();
     return true;
   }
 
