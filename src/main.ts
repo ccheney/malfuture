@@ -915,8 +915,8 @@ async function main(): Promise<void> {
     void wakeLock.setWanted(wanted, reason);
   };
 
-  // Tool set by phase (#167): the match set, a read-only set on the end screen until the player
-  // leaves it, the lobby set while in a multiplayer room, or nothing.
+  // Tool set by phase (#167): the match set, the status and chat tools on the end screen until the
+  // player leaves it, the lobby set in a multiplayer room before launch, or nothing.
   const currentWebMcpPhase = (): WebMcpPhase =>
     resolveWebMcpPhase({
       matchOpen: Boolean(sim && dialogsRef?.hasActiveMatch),
