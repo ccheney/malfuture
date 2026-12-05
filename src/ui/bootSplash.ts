@@ -828,7 +828,10 @@ export class BootSplashController {
     const state = musicState || this.music?.getState?.() || null;
     if (!state) return;
     if (this.audioTitleEl && state.title) {
-      this.audioTitleEl.textContent = String(state.title).toUpperCase();
+      const title = String(state.title).toUpperCase();
+      this.audioTitleEl.textContent = title;
+      // The chip has a fixed width and ellipsizes a long title; the tooltip keeps the full name.
+      this.audioTitleEl.title = title;
     }
     if (this.audioBtn) {
       const muted = Boolean(state.muted);

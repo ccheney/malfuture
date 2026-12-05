@@ -1302,6 +1302,76 @@ test('Boot splash HTML/CSS/JS, Fog city glow shader/renderer config & Core Vault
   );
 });
 
+test('boot music chip keeps one width whatever the state word, icon or track title', async () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const css = fs.readFileSync(path.join(rootDir, 'styles/loading.css'), 'utf8');
+  const rule = (sel) => {
+    const re = new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`);
+    const m = css.match(re);
+    assert.ok(m, `loading.css has a ${sel} rule`);
+    return m[1];
+  };
+  const btn = rule('.boot-audio-btn');
+  assert.match(btn, /\bwidth:\s*\d+px;/, 'the chip has a fixed px width');
+  assert.match(btn, /box-sizing:\s*border-box;/, 'padding and borders sit inside that width');
+  const width = Number(btn.match(/\bwidth:\s*(\d+)px;/)[1]);
+  // Longest state label, CHILL OST · CLICK TO PLAY (25 mono chars at 8.5px, 0.12em spacing), plus
+  // padding, borders, the 17px icon and the 11px gap.
+  assert.ok(width >= 25 * 8.5 * 0.72 + 28 + 4 + 17 + 11, `width ${width}px fits the longest state label`);
+  assert.match(rule('.boot-eq-bars'), /flex:\s*none;/, 'the icon box never grows or shrinks');
+  assert.match(rule('.boot-eq-bars'), /\bwidth:\s*17px;/, 'the icon box is fixed');
+  const meta = rule('.boot-audio-meta');
+  assert.match(meta, /min-width:\s*0;/, 'the text column may shrink below its content');
+  for (const sel of ['.boot-audio-kicker', '.boot-audio-title']) {
+    const r = rule(sel);
+    assert.match(r, /white-space:\s*nowrap;/, `${sel} stays on one line`);
+    assert.match(r, /text-overflow:\s*ellipsis;/, `${sel} ellipsizes`);
+  }
+  // No state rule may change the chip's box or the text metrics.
+  const stateRules = [...css.matchAll(/\.boot-audio-btn\.is-(?:muted|locked)[^{]*\{([^}]*)\}/g)].map((m) => m[1]);
+  assert.ok(stateRules.length >= 3, 'muted and locked state rules exist');
+  for (const body of stateRules) {
+    assert.ok(
+      !/(^|[\s;])(width|min-width|max-width|padding|gap|border-width|font-size|letter-spacing)\s*:/.test(body),
+      `a state rule changes the chip size: ${body.trim()}`
+    );
+  }
+
+  // Every state word, and the full title in a tooltip.
+  const { BootSplashController } = await import('../src/ui/bootSplash.js');
+  const mk = () => ({
+    textContent: '',
+    title: '',
+    attrs: {},
+    classes: new Set(),
+    classList: {
+      toggle(c, on) {
+        this._s[on ? 'add' : 'delete'](c);
+      },
+      _s: new Set(),
+    },
+    setAttribute(k, v) {
+      this.attrs[k] = v;
+    },
+  });
+  const ctl = Object.create(BootSplashController.prototype);
+  ctl.audioBtn = mk();
+  ctl.audioKickerEl = mk();
+  ctl.audioTitleEl = mk();
+  const states = [
+    [{ title: 'Glassbone Resonance', unlocked: false, muted: false }, 'CHILL OST · CLICK TO PLAY'],
+    [{ title: 'Sublevel Haze', unlocked: true, muted: false }, 'CHILL OST · PLAYING'],
+    [{ title: 'Sublevel Haze', unlocked: true, muted: true }, 'CHILL OST · MUTED'],
+    [{ title: 'Sublevel Haze', unlocked: false, muted: true }, 'CHILL OST · MUTED'],
+  ];
+  for (const [state, kicker] of states) {
+    ctl.syncAudio(state);
+    assert.equal(ctl.audioKickerEl.textContent, kicker);
+    assert.ok(kicker.length <= 25, `${kicker} is no longer than the label the width is sized for`);
+    assert.equal(ctl.audioTitleEl.title, state.title.toUpperCase(), 'the full title is in the tooltip');
+  }
+});
+
 test('Phase 5 Neon Atlas: HTML-in-Canvas 2048x2048 slots, callsign sanitization, building signage mounts & AI sector ticker', async () => {
   const {
     extractSignageStateFromSim,

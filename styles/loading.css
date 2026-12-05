@@ -509,10 +509,15 @@ body.in-lobby #app > *:not(#game-canvas) {
   outline-offset: 2px;
 }
 
+/* One fixed width for every state (click to play, playing, muted) and every track title, so
+   toggling mute never resizes the chip. Sized for the longest state, CHILL OST · CLICK TO PLAY. */
 .boot-audio-btn {
   display: inline-flex;
   align-items: center;
   gap: 11px;
+  box-sizing: border-box;
+  width: 232px;
+  flex: none;
   padding: 8px 14px;
   background: linear-gradient(180deg, rgba(16, 25, 39, 0.92) 0%, rgba(8, 13, 21, 0.94) 100%);
   border: 1px solid rgba(44, 246, 255, 0.36);
@@ -541,6 +546,7 @@ body.in-lobby #app > *:not(#game-canvas) {
 
 .boot-eq-bars {
   display: inline-flex;
+  flex: none;
   align-items: flex-end;
   gap: 2.5px;
   height: 15px;
@@ -590,6 +596,8 @@ body.in-lobby #app > *:not(#game-canvas) {
 
 .boot-audio-meta {
   display: flex;
+  flex: 1 1 0;
+  min-width: 0;
   flex-direction: column;
   align-items: flex-start;
   line-height: 1.15;
@@ -601,6 +609,10 @@ body.in-lobby #app > *:not(#game-canvas) {
   font-weight: 800;
   letter-spacing: 0.12em;
   color: #7ef9ff;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .boot-audio-btn.is-muted .boot-audio-kicker {
@@ -614,7 +626,7 @@ body.in-lobby #app > *:not(#game-canvas) {
   letter-spacing: 0.07em;
   color: #ffffff;
   text-transform: uppercase;
-  max-width: 210px;
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
