@@ -33,7 +33,7 @@ layout(location = 2) out vec4 outEmissive;
 
 void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
-  vec3 viewN = normalize(vViewNormal);
+  vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
   if (fogMasks.x <= 0.0001) {
     vec3 cloudEmissive = vec3(0.0);
@@ -100,9 +100,9 @@ void main() {
   vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks, unusedShadow);
 
   if (uWeatherWetness > 0.01 && vFlags.x < 0.2) {
-    vec3 wv = normalize(uCameraPos - vWorldPos);
-    vec3 wh = normalize(uSunDir + wv);
-    float wetRim = smoothstep(0.74, 0.88, max(dot(normalize(vWorldNormal), wh), 0.0)) * fogMasks.x;
+    vec3 wv = safeNormalize(uCameraPos - vWorldPos);
+    vec3 wh = safeNormalize(uSunDir + wv);
+    float wetRim = smoothstep(0.74, 0.88, max(dot(safeNormalize(vWorldNormal), wh), 0.0)) * fogMasks.x;
     litColor += vec3(0.74, 0.88, 1.0) * (wetRim * uWeatherWetness * 0.24);
   }
   if (uWeatherLightning > 0.01) {
@@ -151,8 +151,8 @@ void main() {
 
   // Wave 2: Stealth Bio-Park / Sleeper concealed unit silhouette fade
   if (uStealthFade > 0.01) {
-    vec3 stealthV = normalize(uCameraPos - vWorldPos);
-    float stealthRim = pow(clamp(1.0 - abs(dot(normalize(vWorldNormal), stealthV)), 0.0, 1.0), 1.8);
+    vec3 stealthV = safeNormalize(uCameraPos - vWorldPos);
+    float stealthRim = pow(max(clamp(1.0 - abs(dot(safeNormalize(vWorldNormal), stealthV)), 0.0, 1.0), 1e-5), 1.8);
     float stealthScan = 0.5 + 0.5 * sin(vWorldPos.y * 14.0 - uTime * 5.0);
     vec3 cloakTint = mix(vec3(0.08, 0.24, 0.22), vec3(0.24, 0.92, 0.68), stealthRim * 0.78 + stealthScan * 0.22);
     litColor = mix(litColor, cloakTint, clamp(uStealthFade * 0.78, 0.0, 0.85));

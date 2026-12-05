@@ -114,6 +114,7 @@ export interface SignageCollectOptions {
   camTargetX?: number;
   camTargetZ?: number;
   maxDist?: number;
+  time?: number;
   ignoreFog?: boolean;
   isBuildingExplored?:
     | ((sim: RenderSimulationLike | null | undefined, tx: number, tz: number, w: number, h: number) => boolean)
@@ -412,17 +413,18 @@ function resolveTeamInfluenceTint(sim: RenderSimulationLike | null | undefined, 
   const teamObj = teams[teamId] as { faction?: string; colorIndex?: number } | undefined;
   const defaultFaction = teamId === 1 ? 'glassbone' : teamId === 2 ? 'chitin' : 'ironbloom';
   const faction = (typeof teamObj?.faction === 'string' && teamObj.faction) || defaultFaction;
+  const cbMode = getActiveColorblindMode();
 
   const isTwoPlayerDistinct =
     teams.length <= 2 &&
     (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
 
-  if (getActiveColorblindMode() === 'normal' && isTwoPlayerDistinct && teamId <= 1) {
+  if (cbMode === 'normal' && isTwoPlayerDistinct && teamId <= 1) {
     const fc = getFactionColors(faction);
     return fc.glow || fc.primary || fc.secondary;
   }
 
-  const tc = getTeamColor((typeof teamObj?.colorIndex === 'number' ? teamObj.colorIndex : undefined) ?? teamId);
+  const tc = getTeamColor((typeof teamObj?.colorIndex === 'number' ? teamObj.colorIndex : undefined) ?? teamId, cbMode);
   return tc.glow || tc.primary || tc.secondary;
 }
 
@@ -525,6 +527,7 @@ interface SignageSpatialIndex {
   hazardSrcA: unknown;
   hazardSrcB: unknown;
   tintVer: number;
+  tintCbMode?: string;
   tintSim: RenderSimulationLike | null | undefined;
   tintCache: Map<PropInstanceLike, RgbTuple | null>;
 }
@@ -927,6 +930,7 @@ export function collectVisibleSignageQuads({
   camTargetX = 0,
   camTargetZ = 0,
   maxDist = MAX_SIGNAGE_DIST,
+  time = 0,
   ignoreFog = false,
   isBuildingExplored = null,
   sampleTerrainHeight = null,
@@ -952,12 +956,18 @@ export function collectVisibleSignageQuads({
     return true;
   };
 
+  const cbMode = getActiveColorblindMode();
   const infVer = (sim as { _influenceVersion?: number } | null | undefined)?._influenceVersion;
   const canCacheInf = typeof infVer === 'number';
   const staticIndex = staticProps.length > 0 ? getSignageSpatialIndex(staticProps, sim) : null;
-  if (staticIndex && canCacheInf && (staticIndex.tintVer !== infVer || staticIndex.tintSim !== sim)) {
-    staticIndex.tintVer = infVer;
+  if (
+    staticIndex &&
+    ((canCacheInf && (staticIndex.tintVer !== infVer || staticIndex.tintSim !== sim)) ||
+      staticIndex.tintCbMode !== cbMode)
+  ) {
+    staticIndex.tintVer = canCacheInf ? infVer : staticIndex.tintVer;
     staticIndex.tintSim = sim;
+    staticIndex.tintCbMode = cbMode;
     staticIndex.tintCache.clear();
   }
 
@@ -1237,6 +1247,16 @@ export function collectVisibleSignageQuads({
       const hpRatio = maxHp > 0 && b.hp !== undefined ? clamp(b.hp / maxHp, 0, 1) : 1.0;
       const glitchAmt = hpRatio < 0.6 ? clamp((0.6 - hpRatio) / 0.6, 0.18, 1.0) : 0.0;
       const teamId = typeof b.team === 'number' ? b.team : 0;
+      const teamState = (sim?.teams as Array<{ lowPower?: boolean }> | undefined)?.[teamId];
+      const poweredOff = Boolean((b as { poweredOff?: boolean }).poweredOff);
+      const lowPower = Boolean((b as { lowPower?: boolean }).lowPower || teamState?.lowPower);
+      const baseEmissive = bType === 'yard' ? 1.45 : 1.32;
+      const bEmissive = poweredOff
+        ? 0.08
+        : lowPower
+          ? baseEmissive * (0.45 + 0.1 * Math.sin(time * 13.7 + i * 2.3) * Math.sin(time * 5.3 + i))
+          : baseEmissive;
+      const bGlitch = poweredOff ? Math.max(glitchAmt, 0.35) : lowPower ? Math.max(glitchAmt, 0.18) : glitchAmt;
       const tint = resolveTeamInfluenceTint(sim, teamId);
       const seedBase = Math.round((b.seed ?? (typeof b.id === 'number' ? b.id : i) * 11 + wx * 0.25 + wz * 0.45) * 10);
 
@@ -1269,8 +1289,8 @@ export function collectVisibleSignageQuads({
           hh: mt.h * 0.5,
           uv,
           tint,
-          glitchAmt,
-          emissive: bType === 'yard' ? 1.45 : 1.32,
+          glitchAmt: bGlitch,
+          emissive: bEmissive,
           seed: (seedBase + m) * 0.17,
           atlas: 'live',
           tier: 'street',
@@ -1391,6 +1411,7 @@ export class SignagePass {
       camBounds,
       camTargetX: camera?.targetX ?? 0,
       camTargetZ: camera?.targetZ ?? 0,
+      time,
       ignoreFog,
       isBuildingExplored,
       sampleTerrainHeight,
@@ -1555,13 +1576,15 @@ export class SignagePass {
     }
   }
 
-  dispose(): void {
+  dispose(freeGpu = true): void {
     if (this.wayfindingAtlas) {
-      this.wayfindingAtlas.dispose();
+      this.wayfindingAtlas.dispose(freeGpu);
       this.wayfindingAtlas = null;
     }
     if (this.batch) {
-      this.batch.dispose();
+      if (freeGpu && !this.gl?.isContextLost?.()) {
+        this.batch.dispose();
+      }
       this.batch = null;
     }
   }

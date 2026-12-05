@@ -45,17 +45,17 @@ void main() {
   vec3 adj2 = cross(c0, c1);
   float det = dot(c0, adj0);
   vec3 worldN = abs(det) > 1e-12
-    ? normalize((mat3(adj0, adj1, adj2) * aNormal) * (det >= 0.0 ? 1.0 : -1.0))
-    : normalize(aNormal);
+    ? safeNormalize((mat3(adj0, adj1, adj2) * aNormal) * (det >= 0.0 ? 1.0 : -1.0))
+    : safeNormalize(aNormal);
 
   vec4 viewPos = uView * worldPos;
 
   vWorldPos_Snow = vec4(worldPos.xyz, iSnowStealth.x);
   vLocalPos_Stealth = vec4(aPos, iSnowStealth.y);
-  vLocalNormal = normalize(aNormal);
+  vLocalNormal = safeNormalize(aNormal);
   vWorldNormal = worldN;
   vViewPos = viewPos.xyz;
-  vViewNormal = normalize(mat3(uView) * worldN);
+  vViewNormal = safeNormalize(mat3(uView) * worldN);
   vColor = aColor;
   vFlags = aFlags;
   vFacPrimary_ObjId = iFacPrimary_ObjId;

@@ -301,6 +301,153 @@ const SEC_MOTION_SCRATCH: UnitSecondaryMotion = {
   antennaBob: 0,
 };
 
+const BODY_MOTION_SCRATCH = { rx: 0, rz: 0, ty: 0 };
+
+function computeUnitBodyMotion(
+  entity: RenderEntityData,
+  time: number,
+  sm: UnitSecondaryMotion,
+  moving: boolean,
+  walkPhase: number,
+  out: { rx: number; rz: number; ty: number }
+): { rx: number; rz: number; ty: number } {
+  let rx = 0;
+  let rz = 0;
+  let ty = 0;
+  if (entity.type === 'harvester' && moving) {
+    rx = Math.sin(time * 9.0) * 0.03;
+  } else if (entity.type === 'scout') {
+    rz = optNum(entity.roll) ?? clamp(numVal(entity.angularVel, 0) * 0.15, -0.18, 0.18);
+  } else if (moving && (entity.type === 'droid' || entity.type === 'purge')) {
+    ty = Math.abs(Math.sin(walkPhase)) * 0.06;
+  }
+  rx += sm.chassisPitch;
+  rz += sm.chassisRoll;
+  ty += sm.chassisBob;
+  const windRoll = numVal(entity.windRoll, 0);
+  if (windRoll) rz += windRoll;
+  out.rx = rx;
+  out.rz = rz;
+  out.ty = ty;
+  return out;
+}
+
+interface MeshCelUniformCache {
+  lastFactionColors: FactionColorSet | null;
+  lastHitFlash: number;
+  lastEmissive: number;
+  lastBuildProg: number;
+  lastVetRank: number;
+  lastTrimColor: unknown;
+  lastStealth: number;
+  lastSnow: number;
+  lastTint: readonly [number, number, number] | null;
+}
+
+function bindMeshCelItemUniforms(
+  ctx: RendererContext,
+  gl: WebGL2RenderingContext,
+  u: Record<string, WebGLUniformLocation | null | undefined>,
+  item: RenderableItem,
+  sim: RenderSimulationLike | null | undefined,
+  cache: MeshCelUniformCache
+): void {
+  if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
+  if (item.factionColors !== cache.lastFactionColors) {
+    cache.lastFactionColors = item.factionColors;
+    if (u.uFactionPrimary) gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
+    if (u.uFactionSecondary) gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
+    if (u.uFactionAccent) gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
+  }
+  if (item.hitFlash !== cache.lastHitFlash) {
+    cache.lastHitFlash = item.hitFlash;
+    if (u.uHitFlash) gl.uniform1f(u.uHitFlash, item.hitFlash);
+  }
+  if (item.emissiveBoost !== cache.lastEmissive) {
+    cache.lastEmissive = item.emissiveBoost;
+    if (u.uEmissiveBoost) gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
+  }
+  if (item.buildProgress !== cache.lastBuildProg) {
+    cache.lastBuildProg = item.buildProgress;
+    if (u.uBuildProgress) gl.uniform1f(u.uBuildProgress, item.buildProgress);
+  }
+  if (!item.isBuilding) {
+    const vetStyle = getUnitVeterancyStyle(item.entity);
+    if (u.uVetRank && vetStyle.vetRank !== cache.lastVetRank) {
+      cache.lastVetRank = vetStyle.vetRank;
+      gl.uniform1f(u.uVetRank, vetStyle.vetRank);
+    }
+    const trimCol = vetStyle.trimColor;
+    if (u.uVetTrimColor && trimCol !== cache.lastTrimColor) {
+      cache.lastTrimColor = trimCol;
+      if (trimCol) gl.uniform3fv(u.uVetTrimColor, trimCol);
+      else gl.uniform3f(u.uVetTrimColor, 1.0, 0.84, 0.25);
+    }
+    if (u.uStealthFade) {
+      const sf = getUnitStealthFade(item.entity, sim as Parameters<typeof getUnitStealthFade>[1]);
+      if (sf !== cache.lastStealth) {
+        cache.lastStealth = sf;
+        gl.uniform1f(u.uStealthFade, sf);
+      }
+    }
+  } else {
+    if (u.uVetRank && cache.lastVetRank !== 0.0) {
+      cache.lastVetRank = 0.0;
+      gl.uniform1f(u.uVetRank, 0.0);
+    }
+    if (u.uVetTrimColor && cache.lastTrimColor !== null) {
+      cache.lastTrimColor = null;
+      gl.uniform3f(u.uVetTrimColor, 1.0, 0.84, 0.25);
+    }
+    if (u.uStealthFade) {
+      const sleeperStealth = item.entity?.type === 'sleeper' && item.entity?.stealthed ? 0.72 : 0.0;
+      if (sleeperStealth !== cache.lastStealth) {
+        cache.lastStealth = sleeperStealth;
+        gl.uniform1f(u.uStealthFade, sleeperStealth);
+      }
+    }
+  }
+  if (u.uEntitySnow) {
+    const entitySnow = optNum(item.entity?.snowCover);
+    let snowAmt = item.isBuilding
+      ? item.buildProgress >= 0.99
+        ? (entitySnow ?? ctx._envUniforms.snow * 0.92)
+        : 0.0
+      : (entitySnow ?? (item.entity?.flying ? 0.0 : ctx._envUniforms.snow * 0.5));
+    if (!item.isBuilding && (item.entity?.inCryoLeak || numVal(item.entity?.cryoChillTimer, 0) > 0)) {
+      snowAmt = Math.max(snowAmt, 0.78);
+    }
+    const clampedSnow = clamp(snowAmt, 0, 1);
+    if (clampedSnow !== cache.lastSnow) {
+      cache.lastSnow = clampedSnow;
+      gl.uniform1f(u.uEntitySnow, clampedSnow);
+    }
+  }
+}
+
+function bindMeshCelPartTint(
+  gl: WebGL2RenderingContext,
+  u: Record<string, WebGLUniformLocation | null | undefined>,
+  item: RenderableItem,
+  part: ModelPartLike,
+  cache: MeshCelUniformCache
+): void {
+  let targetTint: readonly [number, number, number] | null = null;
+  if (!item.isBuilding && part.role === 'cargo' && item.entity?.type !== 'salvager') {
+    const isVoltaic = item.entity.cargoType === 'voltaic' || item.entity.cargoVariant === 2;
+    targetTint = isVoltaic ? PALETTE.vitrix.voltaicMid : PALETTE.vitrix.viridianCore;
+  } else if (!item.isBuilding) {
+    targetTint = getUnitVeterancyStyle(item.entity).tint;
+  }
+  if (targetTint !== cache.lastTint) {
+    cache.lastTint = targetTint;
+    if (u.uTint) {
+      if (targetTint) gl.uniform3fv(u.uTint, targetTint);
+      else gl.uniform3f(u.uTint, 1, 1, 1);
+    }
+  }
+}
+
 const _unitHitTiltCache = new WeakMap<object, { prev: number; ang: number }>();
 
 /**
@@ -534,30 +681,22 @@ export const entityPassMethods = {
       }
     } else {
       const walkPhase = numVal(entity.walkPhase, 0);
-      const spd = Math.hypot(numVal(entity.vx, 0), numVal(entity.vz, 0));
-      const moving = Boolean(entity.moving) || spd > 0.2 || numVal(entity.speedNow, 0) > 0.2;
-      const stateStr = cachedStateLower ?? String(entity.state || '').toLowerCase();
       const motionState =
         entity.id != null
           ? ((
               this.wave2Renderer as { _unitMotion?: Map<string | number, UnitMotionState> } | null | undefined
             )?._unitMotion?.get(entity.id) ?? null)
           : null;
+      const spd = motionState ? motionState.speed : Math.hypot(numVal(entity.vx, 0), numVal(entity.vz, 0));
+      const moving = motionState ? spd > 0.15 : Boolean(entity.moving) || spd > 0.2 || numVal(entity.speedNow, 0) > 0.2;
+      const stateStr = cachedStateLower ?? String(entity.state || '').toLowerCase();
       const sm = cachedSm ?? getUnitSecondaryMotion(entity, time, motionState, SEC_MOTION_SCRATCH);
 
-      if (role === 'chassis' || role === 'body') {
-        if (entity.type === 'harvester' && moving) {
-          rx = Math.sin(time * 9.0) * 0.03;
-        } else if (entity.type === 'scout') {
-          rz = optNum(entity.roll) ?? clamp(numVal(entity.angularVel, 0) * 0.15, -0.18, 0.18);
-        } else if (moving && (entity.type === 'droid' || entity.type === 'purge')) {
-          ty = Math.abs(Math.sin(walkPhase)) * 0.06;
-        }
-        rx += sm.chassisPitch;
-        rz += sm.chassisRoll;
-        ty += sm.chassisBob;
-        const windRoll = numVal(entity.windRoll, 0);
-        if (windRoll) rz += windRoll;
+      if (!cachedSm && (role === 'chassis' || role === 'body')) {
+        const bm = computeUnitBodyMotion(entity, time, sm, moving, walkPhase, BODY_MOTION_SCRATCH);
+        rx += bm.rx;
+        rz += bm.rz;
+        ty += bm.ty;
       } else if (role === 'jaw' || role === 'scoop') {
         if (stateStr === 'harvesting') {
           rx = -0.05 + Math.sin(time * Math.PI * 2 * 4.5) * 0.2;
@@ -627,21 +766,46 @@ export const entityPassMethods = {
         const pPivot = parentPart.pivot || [0, 0, 0];
         const buildProg = optNum(entity.buildProgress);
         const constructing = isBuilding && buildProg !== undefined && buildProg < 1.0;
-        const isCarriage = parentPart.role === 'catchCarriage';
-        const pTy = isCarriage
-          ? constructing
-            ? 0
-            : clamp(numVal(entity.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY)
-          : 0;
-        const pYaw = isCarriage
-          ? 0
-          : constructing
-            ? 0
-            : numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
+        const pRole = parentPart.role || 'body';
+        let pRx = 0;
+        let pRy = 0;
+        let pRz = 0;
+        let pTy = 0;
+        if (isBuilding) {
+          if (pRole === 'catchCarriage') {
+            pTy = constructing ? 0 : clamp(numVal(entity.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY);
+          } else if (pRole === 'turret' || pRole === 'head') {
+            pRy = constructing ? 0 : numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
+          }
+        } else {
+          const pWalkPhase = numVal(entity.walkPhase, 0);
+          const pMotionState =
+            entity.id != null
+              ? ((
+                  this.wave2Renderer as { _unitMotion?: Map<string | number, UnitMotionState> } | null | undefined
+                )?._unitMotion?.get(entity.id) ?? null)
+              : null;
+          const pSpd = pMotionState ? pMotionState.speed : Math.hypot(numVal(entity.vx, 0), numVal(entity.vz, 0));
+          const pMoving = pMotionState
+            ? pSpd > 0.15
+            : Boolean(entity.moving) || pSpd > 0.2 || numVal(entity.speedNow, 0) > 0.2;
+          if (pRole === 'torso') {
+            pTy = pMoving ? Math.abs(Math.sin(pWalkPhase)) * 0.12 : 0;
+            pRy = numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
+          } else if (pRole === 'turret') {
+            pRy = numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
+          } else if (!cachedSm && (pRole === 'chassis' || pRole === 'body')) {
+            const pSm = cachedSm ?? getUnitSecondaryMotion(entity, time, pMotionState, SEC_MOTION_SCRATCH);
+            const pBm = computeUnitBodyMotion(entity, time, pSm, pMoving, pWalkPhase, BODY_MOTION_SCRATCH);
+            pRx = pBm.rx;
+            pRz = pBm.rz;
+            pTy = pBm.ty;
+          }
+        }
         const tmpA = this._tmpMatA;
         const tmpB = this._tmpMatB;
         const tmpC = this._tmpMatC;
-        Mat4.fromTRS(tmpA, pPivot[0], pPivot[1] + pTy, pPivot[2], 0, pYaw, 0, 1, 1, 1);
+        Mat4.fromTRS(tmpA, pPivot[0], pPivot[1] + pTy, pPivot[2], pRx, pRy, pRz, 1, 1, 1);
         Mat4.fromTRS(tmpB, px + tx, py + ty, pz + tz, rx, ry, rz, sx, sy, sz);
         Mat4.multiply(tmpC, tmpA, tmpB);
         Mat4.multiply(out, parentMat, tmpC);
@@ -695,20 +859,11 @@ export const entityPassMethods = {
     }
     let cursor = holder._partMatCursor || 0;
 
-    Mat4.fromTRS(
-      this._modelMat,
-      item.wx,
-      item.wy,
-      item.wz,
-      item.pitch || 0,
-      item.yaw,
-      item.roll || 0,
-      item.sx,
-      item.sy,
-      item.sz
-    );
     let sm: UnitSecondaryMotion | null = null;
     let stateLower: string | null = null;
+    let bodyRx = item.pitch || 0;
+    let bodyRz = item.roll || 0;
+    let bodyTy = item.wy;
     if (!item.isBuilding) {
       const motionState =
         item.entity?.id != null
@@ -718,7 +873,18 @@ export const entityPassMethods = {
           : null;
       sm = getUnitSecondaryMotion(item.entity, time, motionState, SEC_MOTION_SCRATCH);
       stateLower = String(item.entity?.state || '').toLowerCase();
+      const walkPhase = numVal(item.entity?.walkPhase, 0);
+      const spd = motionState ? motionState.speed : Math.hypot(numVal(item.entity?.vx, 0), numVal(item.entity?.vz, 0));
+      const moving = motionState
+        ? spd > 0.15
+        : Boolean(item.entity?.moving) || spd > 0.2 || numVal(item.entity?.speedNow, 0) > 0.2;
+      const bm = computeUnitBodyMotion(item.entity, time, sm, moving, walkPhase, BODY_MOTION_SCRATCH);
+      bodyRx += bm.rx;
+      bodyRz += bm.rz;
+      bodyTy += bm.ty;
     }
+
+    Mat4.fromTRS(this._modelMat, item.wx, bodyTy, item.wz, bodyRx, item.yaw, bodyRz, item.sx, item.sy, item.sz);
 
     for (let p = 0; p < parts.length; p++) {
       const part = parts[p];
@@ -1186,7 +1352,8 @@ export const entityPassMethods = {
       }
       const uYaw = numVal(u.yaw, 0);
       const yaw = lerpAngle(numVal(u.prevYaw, uYaw), uYaw, alpha);
-      const uScale = getUnitVisualScale(uType);
+      const vetStyle = getUnitVeterancyStyle(u);
+      const uScale = getUnitVisualScale(uType) * vetStyle.scaleMult;
       const hitFlash = numVal(u.hitFlash, 0);
       let hitPitch = 0;
       let hitRoll = 0;
@@ -1223,7 +1390,7 @@ export const entityPassMethods = {
         encodeObjectId(objCounter++),
         this._getEntityTeamColors(sim, u),
         1.0,
-        1.0,
+        vetStyle.emissiveBoost,
         hitFlash,
         hitPitch,
         hitRoll
@@ -1314,11 +1481,11 @@ export const entityPassMethods = {
     return drawList;
   },
 
-  _disposeEntityPartBatches(this: RendererContext): void {
+  _disposeEntityPartBatches(this: RendererContext, freeGpu = true): void {
     const map = this._entityPartBatches;
     if (!map) return;
     const gl = this.gl;
-    if (gl && !gl.isContextLost?.()) {
+    if (freeGpu && gl && !gl.isContextLost?.()) {
       for (const batch of map.values()) {
         if (batch.gbufVao) gl.deleteVertexArray(batch.gbufVao);
         if (batch.gbufVbo) gl.deleteBuffer(batch.gbufVbo);
@@ -1462,10 +1629,12 @@ export const entityPassMethods = {
         let trimR = 1.0;
         let trimG = 0.84;
         let trimB = 0.25;
+        let vetTint: readonly [number, number, number] | null = null;
         let stealthFade = 0.0;
         if (!item.isBuilding) {
           const vetStyle = getUnitVeterancyStyle(item.entity);
           vetRank = vetStyle.vetRank;
+          vetTint = vetStyle.tint;
           if (vetStyle.trimColor) {
             trimR = vetStyle.trimColor[0] ?? 1.0;
             trimG = vetStyle.trimColor[1] ?? 0.84;
@@ -1504,9 +1673,9 @@ export const entityPassMethods = {
             _fallbackGbufParts.push({ item, part, worldMat: m });
             continue;
           }
-          let tintR = 1.0;
-          let tintG = 1.0;
-          let tintB = 1.0;
+          let tintR = vetTint ? vetTint[0] : 1.0;
+          let tintG = vetTint ? vetTint[1] : 1.0;
+          let tintB = vetTint ? vetTint[2] : 1.0;
           if (!item.isBuilding && part.role === 'cargo' && item.entity?.type !== 'salvager') {
             const isVoltaic = item.entity.cargoType === 'voltaic' || item.entity.cargoVariant === 2;
             const cCol = isVoltaic ? PALETTE.vitrix.voltaicMid : PALETTE.vitrix.viridianCore;
@@ -1598,15 +1767,17 @@ export const entityPassMethods = {
     this._bindCommonLightingUniforms(mProg, camera, time);
 
     gl.uniform3f(u.uTint, 1, 1, 1);
-    let tintIsCargoOverride = false;
-    let lastFactionColors: FactionColorSet | null = null;
-    let lastHitFlash = NaN;
-    let lastEmissive = NaN;
-    let lastBuildProg = NaN;
-    let lastVetRank = NaN;
-    let lastTrimColor: unknown = null;
-    let lastStealth = NaN;
-    let lastSnow = NaN;
+    const uniformCache: MeshCelUniformCache = {
+      lastFactionColors: null,
+      lastHitFlash: NaN,
+      lastEmissive: NaN,
+      lastBuildProg: NaN,
+      lastVetRank: NaN,
+      lastTrimColor: null,
+      lastStealth: NaN,
+      lastSnow: NaN,
+      lastTint: null,
+    };
 
     if (canInstance && _fallbackGbufParts.length > 0) {
       for (let f = 0; f < _fallbackGbufParts.length; f++) {
@@ -1614,36 +1785,10 @@ export const entityPassMethods = {
         const item = entry.item;
         const part = entry.part;
         const worldMat = entry.worldMat;
-        gl.uniform1f(u.uObjectId, item.objectId);
-        if (item.factionColors !== lastFactionColors) {
-          lastFactionColors = item.factionColors;
-          gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
-          gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
-          gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
-        }
-        if (item.hitFlash !== lastHitFlash) {
-          lastHitFlash = item.hitFlash;
-          gl.uniform1f(u.uHitFlash, item.hitFlash);
-        }
-        if (item.emissiveBoost !== lastEmissive) {
-          lastEmissive = item.emissiveBoost;
-          gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
-        }
-        if (item.buildProgress !== lastBuildProg) {
-          lastBuildProg = item.buildProgress;
-          gl.uniform1f(u.uBuildProgress, item.buildProgress);
-        }
+        bindMeshCelItemUniforms(this, gl, u, item, sim, uniformCache);
         gl.uniformMatrix4fv(u.uModel, false, worldMat);
         gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(worldMat));
-        if (!item.isBuilding && part.role === 'cargo' && item.entity?.type !== 'salvager') {
-          const isVoltaic = item.entity.cargoType === 'voltaic' || item.entity.cargoVariant === 2;
-          const cCol = isVoltaic ? PALETTE.vitrix.voltaicMid : PALETTE.vitrix.viridianCore;
-          gl.uniform3fv(u.uTint, cCol);
-          tintIsCargoOverride = true;
-        } else if (tintIsCargoOverride) {
-          gl.uniform3f(u.uTint, 1, 1, 1);
-          tintIsCargoOverride = false;
-        }
+        bindMeshCelPartTint(gl, u, item, part, uniformCache);
         gl.bindVertexArray(part.vao);
         gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
         this._stats.drawCalls++;
@@ -1657,77 +1802,7 @@ export const entityPassMethods = {
       const item = drawList[i];
       if (!item.inCamera) continue;
 
-      gl.uniform1f(u.uObjectId, item.objectId);
-      if (item.factionColors !== lastFactionColors) {
-        lastFactionColors = item.factionColors;
-        gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
-        gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
-        gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
-      }
-      if (item.hitFlash !== lastHitFlash) {
-        lastHitFlash = item.hitFlash;
-        gl.uniform1f(u.uHitFlash, item.hitFlash);
-      }
-      if (item.emissiveBoost !== lastEmissive) {
-        lastEmissive = item.emissiveBoost;
-        gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
-      }
-      if (item.buildProgress !== lastBuildProg) {
-        lastBuildProg = item.buildProgress;
-        gl.uniform1f(u.uBuildProgress, item.buildProgress);
-      }
-      if (!item.isBuilding) {
-        const vetStyle = getUnitVeterancyStyle(item.entity);
-        if (u.uVetRank && vetStyle.vetRank !== lastVetRank) {
-          lastVetRank = vetStyle.vetRank;
-          gl.uniform1f(u.uVetRank, vetStyle.vetRank);
-        }
-        const trimCol = vetStyle.trimColor;
-        if (u.uVetTrimColor && trimCol !== lastTrimColor) {
-          lastTrimColor = trimCol;
-          if (trimCol) gl.uniform3fv(u.uVetTrimColor, trimCol);
-          else gl.uniform3f(u.uVetTrimColor, 1.0, 0.84, 0.25);
-        }
-        if (u.uStealthFade) {
-          const sf = getUnitStealthFade(item.entity, sim as Parameters<typeof getUnitStealthFade>[1]);
-          if (sf !== lastStealth) {
-            lastStealth = sf;
-            gl.uniform1f(u.uStealthFade, sf);
-          }
-        }
-      } else {
-        if (u.uVetRank && lastVetRank !== 0.0) {
-          lastVetRank = 0.0;
-          gl.uniform1f(u.uVetRank, 0.0);
-        }
-        if (u.uVetTrimColor && lastTrimColor !== null) {
-          lastTrimColor = null;
-          gl.uniform3f(u.uVetTrimColor, 1.0, 0.84, 0.25);
-        }
-        if (u.uStealthFade) {
-          const sleeperStealth = item.entity?.type === 'sleeper' && item.entity?.stealthed ? 0.72 : 0.0;
-          if (sleeperStealth !== lastStealth) {
-            lastStealth = sleeperStealth;
-            gl.uniform1f(u.uStealthFade, sleeperStealth);
-          }
-        }
-      }
-      if (u.uEntitySnow) {
-        const entitySnow = optNum(item.entity?.snowCover);
-        let snowAmt = item.isBuilding
-          ? item.buildProgress >= 0.99
-            ? (entitySnow ?? this._envUniforms.snow * 0.92)
-            : 0.0
-          : (entitySnow ?? (item.entity?.flying ? 0.0 : this._envUniforms.snow * 0.5));
-        if (!item.isBuilding && (item.entity?.inCryoLeak || numVal(item.entity?.cryoChillTimer, 0) > 0)) {
-          snowAmt = Math.max(snowAmt, 0.78);
-        }
-        const clampedSnow = clamp(snowAmt, 0, 1);
-        if (clampedSnow !== lastSnow) {
-          lastSnow = clampedSnow;
-          gl.uniform1f(u.uEntitySnow, clampedSnow);
-        }
-      }
+      bindMeshCelItemUniforms(this, gl, u, item, sim, uniformCache);
 
       this._ensurePartMats?.(item, time, sim);
       const parts = item.model.parts;
@@ -1739,17 +1814,7 @@ export const entityPassMethods = {
 
         gl.uniformMatrix4fv(u.uModel, false, worldMat);
         gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(worldMat));
-
-        // Cargo color override on Bulk Harvester rear cargo mesh (Salvager keeps metallic scrap vertex colors)
-        if (!item.isBuilding && part.role === 'cargo' && item.entity?.type !== 'salvager') {
-          const isVoltaic = item.entity.cargoType === 'voltaic' || item.entity.cargoVariant === 2;
-          const cCol = isVoltaic ? PALETTE.vitrix.voltaicMid : PALETTE.vitrix.viridianCore;
-          gl.uniform3fv(u.uTint, cCol);
-          tintIsCargoOverride = true;
-        } else if (tintIsCargoOverride) {
-          gl.uniform3f(u.uTint, 1, 1, 1);
-          tintIsCargoOverride = false;
-        }
+        bindMeshCelPartTint(gl, u, item, part, uniformCache);
 
         gl.bindVertexArray(part.vao);
         gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);

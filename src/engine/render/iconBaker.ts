@@ -31,10 +31,15 @@ out vec3 vWorldNormal;
 out vec3 vColor;
 out vec3 vFlags;
 
+vec3 safeNormalize(vec3 v) {
+  float len2 = dot(v, v);
+  return len2 > 1e-8 ? v * inversesqrt(len2) : vec3(0.0, 1.0, 0.0);
+}
+
 void main() {
   vec4 wp = uModel * vec4(aPos, 1.0);
   vWorldPos = wp.xyz;
-  vWorldNormal = normalize(uNormalMat * aNormal);
+  vWorldNormal = safeNormalize(uNormalMat * aNormal);
   vColor = aColor;
   vFlags = aFlags;
   gl_Position = uViewProj * wp;
@@ -55,6 +60,11 @@ uniform vec3 uFactionAccent;
 
 out vec4 outColor;
 
+vec3 safeNormalize(vec3 v) {
+  float len2 = dot(v, v);
+  return len2 > 1e-8 ? v * inversesqrt(len2) : vec3(0.0, 1.0, 0.0);
+}
+
 void main() {
   float fMask = vFlags.z;
   vec3 baseColor = vColor;
@@ -68,14 +78,14 @@ void main() {
     }
   }
 
-  vec3 N = normalize(vWorldNormal);
-  vec3 V = normalize(uCamPos - vWorldPos);
-  vec3 L = normalize(vec3(0.58, 0.76, 0.42));
-  vec3 L2 = normalize(vec3(-0.62, 0.25, -0.55));
+  vec3 N = safeNormalize(vWorldNormal);
+  vec3 V = safeNormalize(uCamPos - vWorldPos);
+  vec3 L = safeNormalize(vec3(0.58, 0.76, 0.42));
+  vec3 L2 = safeNormalize(vec3(-0.62, 0.25, -0.55));
   float ndl = dot(N, L);
   float band = ndl > 0.42 ? 1.12 : (ndl > 0.02 ? 0.86 : 0.56);
   float fill = max(dot(N, L2), 0.0) * 0.22;
-  float fresnel = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.4);
+  float fresnel = pow(max(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 1e-5), 2.4);
   vec3 rimCol = mix(uFactionSecondary, vec3(0.72, 0.92, 1.0), 0.35);
 
   vec3 col = baseColor * (band + fill) + rimCol * fresnel * 0.28;
@@ -146,32 +156,28 @@ export const iconBakerMethods = {
     const ctx2d = this._iconCanvas.getContext('2d');
     if (!ctx2d || !this._iconPixels) return {};
 
-    // Save GL state
+    const tmpImg = ctx2d.createImageData(ICON_SIZE, ICON_SIZE);
+    const tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width = ICON_SIZE;
+    tmpCanvas.height = ICON_SIZE;
+    const tmpCtx = tmpCanvas.getContext('2d');
+    if (!tmpCtx) return {};
+
+    // Save full GL state before mutating any bindings or flags
+    const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
     const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
     const prevViewport = gl.getParameter(gl.VIEWPORT) as Int32Array | number[] | null;
     const prevClear = gl.getParameter(gl.COLOR_CLEAR_VALUE) as Float32Array | number[] | null;
     const prevBlend = gl.isEnabled(gl.BLEND);
     const prevDepth = gl.isEnabled(gl.DEPTH_TEST);
+    const prevDepthMask = gl.getParameter(gl.DEPTH_WRITEMASK) as boolean | null;
     const prevCull = gl.isEnabled(gl.CULL_FACE);
+    const prevCullMode = gl.getParameter(gl.CULL_FACE_MODE) as number | null;
 
     const facColors = getFactionColors(fac);
     const facPalHex = (PALETTE.factions as Record<string, { primaryHex?: string }>)[fac] || PALETTE.factions.ironbloom;
     const prog = this._iconProgram;
     const u = prog._uniforms;
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._iconFbo);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
-    gl.viewport(0, 0, ICON_SIZE, ICON_SIZE);
-    gl.disable(gl.BLEND);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(true);
-    gl.enable(gl.CULL_FACE);
-    gl.cullFace(gl.BACK);
-    gl.clearColor(0, 0, 0, 0);
-    gl.useProgram(prog);
-    gl.uniform3fv(u.uFactionPrimary, facColors.primary);
-    gl.uniform3fv(u.uFactionSecondary, facColors.secondary);
-    gl.uniform3fv(u.uFactionAccent, facColors.accent);
 
     const view = Mat4.create();
     const proj = Mat4.create();
@@ -184,13 +190,6 @@ export const iconBakerMethods = {
     const fovRad = (30 * Math.PI) / 180;
     const tanHalfFov = Math.tan(fovRad * 0.5);
     Mat4.perspective(proj, fovRad, 1.0, 0.2, 120.0);
-
-    const tmpImg = ctx2d.createImageData(ICON_SIZE, ICON_SIZE);
-    const tmpCanvas = document.createElement('canvas');
-    tmpCanvas.width = ICON_SIZE;
-    tmpCanvas.height = ICON_SIZE;
-    const tmpCtx = tmpCanvas.getContext('2d');
-    if (!tmpCtx) return {};
 
     const iconCanvas = this._iconCanvas;
     const iconPixels = this._iconPixels;
@@ -306,26 +305,45 @@ export const iconBakerMethods = {
     };
 
     const result: Record<string, string> = {};
-    for (const id of Object.keys(BUILDINGS)) {
-      const url = renderSingleIcon(id, true);
-      if (url) result[id] = url;
-    }
-    for (const id of Object.keys(UNITS)) {
-      const url = renderSingleIcon(id, false);
-      if (url) result[id] = url;
-    }
+    try {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._iconFbo);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+      gl.viewport(0, 0, ICON_SIZE, ICON_SIZE);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+      gl.clearColor(0, 0, 0, 0);
+      gl.useProgram(prog);
+      gl.uniform3fv(u.uFactionPrimary, facColors.primary);
+      gl.uniform3fv(u.uFactionSecondary, facColors.secondary);
+      gl.uniform3fv(u.uFactionAccent, facColors.accent);
 
-    // Restore GL state
-    gl.bindVertexArray(null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
-    if (prevViewport) gl.viewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
-    if (prevClear) gl.clearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
-    if (prevBlend) gl.enable(gl.BLEND);
-    else gl.disable(gl.BLEND);
-    if (prevDepth) gl.enable(gl.DEPTH_TEST);
-    else gl.disable(gl.DEPTH_TEST);
-    if (prevCull) gl.enable(gl.CULL_FACE);
-    else gl.disable(gl.CULL_FACE);
+      for (const id of Object.keys(BUILDINGS)) {
+        const url = renderSingleIcon(id, true);
+        if (url) result[id] = url;
+      }
+      for (const id of Object.keys(UNITS)) {
+        const url = renderSingleIcon(id, false);
+        if (url) result[id] = url;
+      }
+    } finally {
+      // Restore full GL state even if rendering fails partway through
+      gl.bindVertexArray(null);
+      gl.useProgram(prevProgram ?? null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
+      if (prevViewport) gl.viewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+      if (prevClear) gl.clearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
+      if (typeof prevDepthMask === 'boolean') gl.depthMask(prevDepthMask);
+      if (typeof prevCullMode === 'number') gl.cullFace(prevCullMode);
+      if (prevBlend) gl.enable(gl.BLEND);
+      else gl.disable(gl.BLEND);
+      if (prevDepth) gl.enable(gl.DEPTH_TEST);
+      else gl.disable(gl.DEPTH_TEST);
+      if (prevCull) gl.enable(gl.CULL_FACE);
+      else gl.disable(gl.CULL_FACE);
+    }
 
     this._iconCache[fac] = result;
     return result;

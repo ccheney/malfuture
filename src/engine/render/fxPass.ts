@@ -5,7 +5,7 @@
 
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
-import { PALETTE, hexToRgb } from '../../assets/palette.js';
+import { PALETTE, getPalette, hexToRgb } from '../../assets/palette.js';
 import {
   isCityBuildingProp,
   isDeadPropColorStyle,
@@ -780,8 +780,10 @@ export const fxPassMethods = {
       const px = lerp(p.prevX ?? p.x, p.x, alpha);
       const py = lerp(p.prevY ?? p.y ?? 0.8, p.y ?? 0.8, alpha);
       const pz = lerp(p.prevZ ?? p.z, p.z, alpha);
-      if (px < fxMinX || px > fxMaxX || pz < fxMinZ || pz > fxMaxZ) continue;
-      if (!this._isWorldVisible(sim, px, pz)) continue;
+      const isArcingArtillery = pKind === 'mortar' || pKind === 'shell';
+      const shellVisible =
+        px >= fxMinX && px <= fxMaxX && pz >= fxMinZ && pz <= fxMaxZ && this._isWorldVisible(sim, px, pz);
+      if (!isArcingArtillery && !shellVisible) continue;
 
       if (pKind === 'chem') {
         this._pushBillboardQuad(px, py, pz, 0.34, 0.34, camera, PALETTE.vitrix.viridianCore, 1.2, 0.95, 1.0);
@@ -927,10 +929,22 @@ export const fxPassMethods = {
         );
       } else if (pKind === 'mortar' || pKind === 'shell') {
         const col = pKind === 'mortar' ? PALETTE.fx.explosionOrange : PALETTE.fx.explosionCore;
-        this._pushBillboardQuad(px, py, pz, 0.32, 0.32, camera, col, 1.4, 1.0, 1.0);
-        // Ground impact telegraph ring with easing curve for arcing artillery
         const projArc = p as typeof p & { duration?: number; progress?: number; splash?: number };
-        if (p.tx !== undefined && p.tz !== undefined && (pKind === 'mortar' || (projArc.duration ?? 0.4) >= 0.28)) {
+        const hasTelegraph =
+          p.tx !== undefined && p.tz !== undefined && (pKind === 'mortar' || (projArc.duration ?? 0.4) >= 0.28);
+        const targetVisible =
+          hasTelegraph &&
+          p.tx! >= fxMinX &&
+          p.tx! <= fxMaxX &&
+          p.tz! >= fxMinZ &&
+          p.tz! <= fxMaxZ &&
+          this._isWorldVisible(sim, p.tx!, p.tz!);
+        if (!shellVisible && !targetVisible) continue;
+        if (shellVisible) {
+          this._pushBillboardQuad(px, py, pz, 0.32, 0.32, camera, col, 1.4, 1.0, 1.0);
+        }
+        // Ground impact telegraph ring with easing curve for arcing artillery
+        if (targetVisible && p.tx !== undefined && p.tz !== undefined) {
           const prog = clamp(projArc.progress ?? 0, 0, 1);
           const easeOut = 1 - Math.pow(1 - prog, 2.2);
           const gy = this.sampleTerrainHeight(p.tx, p.tz) + 0.09;
@@ -938,6 +952,7 @@ export const fxPassMethods = {
           const outerR = splashR * lerp(1.12, 0.96, easeOut);
           const innerR = splashR * lerp(0.15, 0.98, easeOut);
           const ringAlpha = (pKind === 'mortar' ? 0.68 : 0.48) * (0.35 + 0.65 * easeOut);
+          const attackCol = getPalette().fx.attackRed;
           this._pushFxQuadRaw(
             p.tx - outerR,
             gy,
@@ -972,9 +987,9 @@ export const fxPassMethods = {
             p.tx - innerR,
             gy + 0.02,
             p.tz + innerR,
-            PALETTE.fx.attackRed[0],
-            PALETTE.fx.attackRed[1],
-            PALETTE.fx.attackRed[2],
+            attackCol[0],
+            attackCol[1],
+            attackCol[2],
             1.75,
             ringAlpha * 0.85,
             3.0,
@@ -1426,9 +1441,10 @@ export const fxPassMethods = {
           this._pushRadarDisc(fxX, y, fxZ, r, PALETTE.vitrix.voltaicMid, 1.5, fade * 0.85, 2.2, i * 1.1);
         } else if (fxKind === 'repair_spark') {
           const baseY = fx.y ?? this.sampleTerrainHeight(fxX, fxZ) + 0.9;
+          const fxPal = getPalette().fx;
           if (fx.tx !== undefined && fx.tz !== undefined) {
             const ty = fx.ty ?? this.sampleTerrainHeight(fx.tx, fx.tz) + 0.8;
-            this._pushGroundLine(fxX, baseY, fxZ, fx.tx, ty, fx.tz, 0.07 * fade, PALETTE.fx.gold, 1.6, fade * 0.9, 0);
+            this._pushGroundLine(fxX, baseY, fxZ, fx.tx, ty, fx.tz, 0.07 * fade, fxPal.gold, 1.6, fade * 0.9, 0);
             this._pushBillboardQuad(
               fx.tx,
               ty,
@@ -1436,7 +1452,7 @@ export const fxPassMethods = {
               0.45 * fade,
               0.45 * fade,
               camera,
-              PALETTE.fx.selectGreen,
+              fxPal.selectGreen,
               1.8,
               fade,
               1.0
@@ -1448,7 +1464,7 @@ export const fxPassMethods = {
               0.28 * fade,
               0.28 * fade,
               camera,
-              PALETTE.fx.gold,
+              fxPal.gold,
               2.0,
               fade,
               1.0
@@ -1457,7 +1473,7 @@ export const fxPassMethods = {
             for (let sp = 0; sp < 3; sp++) {
               const ang = time * 8.0 + sp * 2.1 + i;
               const rad = 0.35 + t * 0.75;
-              const col = sp % 2 === 0 ? PALETTE.fx.gold : PALETTE.fx.selectGreen;
+              const col = sp % 2 === 0 ? fxPal.gold : fxPal.selectGreen;
               this._pushBillboardQuad(
                 fxX + Math.cos(ang) * rad,
                 baseY + t * 0.6,
@@ -1529,10 +1545,10 @@ export const fxPassMethods = {
               ? hexToRgb(fx.color)
               : fx.color ||
                 (fx.attack
-                  ? PALETTE.fx.attackRed
+                  ? getPalette().fx.attackRed
                   : fxKind === 'build_slam'
                     ? PALETTE.factions.ironbloom.secondary
-                    : PALETTE.fx.selectGreen);
+                    : getPalette().fx.selectGreen);
           this._pushFxQuadRaw(
             fxX - r,
             y,

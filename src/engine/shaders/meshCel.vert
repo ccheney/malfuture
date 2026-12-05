@@ -23,15 +23,15 @@ out vec3 vFlags;
 
 void main() {
   vec4 worldPos = uModel * vec4(aPos, 1.0);
-  vec3 worldN = normalize(uNormalMat * aNormal);
+  vec3 worldN = safeNormalize(uNormalMat * aNormal);
   vec4 viewPos = uView * worldPos;
 
   vLocalPos = aPos;
-  vLocalNormal = normalize(aNormal);
+  vLocalNormal = safeNormalize(aNormal);
   vWorldPos = worldPos.xyz;
   vWorldNormal = worldN;
   vViewPos = viewPos.xyz;
-  vViewNormal = normalize(mat3(uView) * worldN);
+  vViewNormal = safeNormalize(mat3(uView) * worldN);
   vUv = aUv;
   vColor = aColor;
   vFlags = aFlags;

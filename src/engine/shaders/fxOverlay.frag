@@ -24,7 +24,11 @@ const mat3 SRGB_TO_P3 = mat3(
 );
 
 vec3 srgbToLinear(vec3 c) {
-  return pow(max(c, vec3(0.0)), vec3(2.2));
+  vec3 x = clamp(c, vec3(0.0), vec3(1.0));
+  vec3 lo = x / 12.92;
+  vec3 hi = pow(max((x + 0.055) / 1.055, vec3(1e-5)), vec3(2.4));
+  vec3 base = mix(lo, hi, step(vec3(0.04045), x));
+  return base + max(c - vec3(1.0), vec3(0.0)) * 2.275;
 }
 
 // ---- Site marking helpers (modes 18+): thin anti-aliased paint strokes in marking space [-1, 1] ----
@@ -625,7 +629,7 @@ void main() {
   } else if (mode >= 15.5 && mode < 16.5) {
     // Mode 16: Orbital Downlink Atmospheric Beam Curtain (from space to ground scan bar)
     float horizEnv = smoothstep(0.0, 0.18, vUv.x) * (1.0 - smoothstep(0.82, 1.0, vUv.x));
-    float vertEnv = smoothstep(0.0, 0.07, vUv.y) * pow(max(0.0, 1.0 - vUv.y), 1.45);
+    float vertEnv = smoothstep(0.0, 0.07, vUv.y) * pow(max(1e-5, 1.0 - vUv.y), 1.45);
     float f1Base = 0.5 + 0.5 * sin(vUv.x * 22.0 + uTime * 1.3);
     float f1Sq = f1Base * f1Base;
     float fil1 = f1Sq * f1Sq;

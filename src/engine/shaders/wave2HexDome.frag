@@ -26,7 +26,11 @@ const mat3 SRGB_TO_P3 = mat3(
 );
 
 vec3 srgbToLinear(vec3 c) {
-  return pow(max(c, vec3(0.0)), vec3(2.2));
+  vec3 x = clamp(c, vec3(0.0), vec3(1.0));
+  vec3 lo = x / 12.92;
+  vec3 hi = pow(max((x + 0.055) / 1.055, vec3(1e-5)), vec3(2.4));
+  vec3 base = mix(lo, hi, step(vec3(0.04045), x));
+  return base + max(c - vec3(1.0), vec3(0.0)) * 2.275;
 }
 
 float hexEdgeDist(vec2 p) {
@@ -36,6 +40,11 @@ float hexEdgeDist(vec2 p) {
   return max(abs(f.x), abs(f.x) * 0.5 + abs(f.y) * 0.8660254);
 }
 
+vec3 safeNormalize(vec3 v) {
+  float len2 = dot(v, v);
+  return len2 > 1e-8 ? v * inversesqrt(len2) : vec3(0.0, 1.0, 0.0);
+}
+
 void main() {
   vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
   float sceneDepth = texture(uDepthTex, screenUv).z;
@@ -43,12 +52,12 @@ void main() {
     discard;
   }
 
-  vec3 N = normalize(vWorldNormal);
-  vec3 V = normalize(uCameraPos - vWorldPos);
-  float fresnel = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.1);
+  vec3 N = safeNormalize(vWorldNormal);
+  vec3 V = safeNormalize(uCameraPos - vWorldPos);
+  float fresnel = pow(max(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 1e-5), 2.1);
 
   // Spherical UV for seamless geodesic-like hex lattice across dome
-  vec3 dir = normalize(vLocalPos + vec3(0.0001));
+  vec3 dir = safeNormalize(vLocalPos + vec3(0.0001));
   float az = atan(dir.z, dir.x) * 2.546479;
   float el = asin(clamp(dir.y, -1.0, 1.0)) * 3.819718;
   float h = hexEdgeDist(vec2(az, el));

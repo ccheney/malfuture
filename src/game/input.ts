@@ -71,6 +71,9 @@ export interface OrderMarker {
 export interface InputCameraLike {
   viewProj?: Mat4Like | null;
   invViewProj?: Mat4Like | null;
+  steadyInvViewProj?: Mat4Like | null;
+  fovRad?: number;
+  pitch?: number;
   height?: number;
   goalHeight?: number;
   minHeight?: number;
@@ -2100,17 +2103,28 @@ export class InputController {
 
   _panByScreenDelta(dx: number, dy: number): void {
     const camHeight = this.camera.height || this.camera.distance || CAMERA_DEFAULTS.defaultHeight;
-    const speedScale = camHeight * 0.0022;
+    const fovRad =
+      typeof this.camera.fovRad === 'number' && Number.isFinite(this.camera.fovRad)
+        ? this.camera.fovRad
+        : (CAMERA_DEFAULTS.fovDeg * Math.PI) / 180;
+    const pitch =
+      typeof this.camera.pitch === 'number' && Number.isFinite(this.camera.pitch)
+        ? this.camera.pitch
+        : (CAMERA_DEFAULTS.pitchDeg * Math.PI) / 180;
+    const sinPitch = Math.max(0.25, Math.sin(pitch));
+    const viewportH = Math.max(1, this.canvas.clientHeight || 720);
+    const scaleX = (2 * camHeight * Math.tan(fovRad * 0.5)) / (viewportH * sinPitch);
+    const scaleZ = scaleX / sinPitch;
     if (typeof this.camera.panBy === 'function') {
-      this.camera.panBy(-dx * speedScale, -dy * speedScale, false);
+      this.camera.panBy(-dx * scaleX, -dy * scaleZ, false);
     } else if (typeof this.camera.panScreen === 'function') {
-      this.camera.panScreen(-dx * speedScale, -dy * speedScale);
+      this.camera.panScreen(-dx * scaleX, -dy * scaleZ);
     } else if (typeof this.camera.pan === 'function') {
       const yaw = this.camera.yaw ?? Math.PI * 0.25;
       const cos = Math.cos(yaw);
       const sin = Math.sin(yaw);
-      const sx = -dx * speedScale;
-      const sz = -dy * speedScale;
+      const sx = -dx * scaleX;
+      const sz = -dy * scaleZ;
       this.camera.pan(sx * cos - sz * sin, sx * sin + sz * cos);
     }
   }
@@ -2126,10 +2140,11 @@ export class InputController {
     }
     const getHeight = sim?.map?.getHeightAtWorld;
 
-    if (cam.invViewProj) {
+    const invViewProj = cam.steadyInvViewProj || cam.invViewProj;
+    if (invViewProj) {
       const ndcX = (sx / w) * 2 - 1;
       const ndcY = 1 - (sy / h) * 2;
-      const ray = unprojectRay(ndcX, ndcY, cam.invViewProj);
+      const ray = unprojectRay(ndcX, ndcY, invViewProj);
 
       // 5-step ray-height refinement (y = 1.0 initial + 4 terrain height samples)
       const initialY = typeof getHeight === 'function' ? 1.0 : 0;

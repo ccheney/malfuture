@@ -23,10 +23,10 @@ void main() {
   if (fogMasks.x < 0.008) discard;
   float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
 
-  vec3 N = normalize(vWorldNormal);
+  vec3 N = safeNormalize(vWorldNormal);
   vec3 L = uSunDir;
-  vec3 V = normalize(-vViewPos);
-  vec3 viewN = normalize(vViewNormal);
+  vec3 V = safeNormalize(-vViewPos);
+  vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
 
   // Host rock slabs (vFlags.x < 0.1): varied earthy geological strata, flush with ground (no pedestal coaster outline)
@@ -81,7 +81,7 @@ void main() {
   vec3 shardCol = mix(midCol * 0.56, midCol, stepMid);
   shardCol = mix(shardCol, coreCol, stepHigh * 0.72);
 
-  float rim = pow(clamp(1.0 - abs(dot(viewN, V)), 0.0, 1.0), 2.4);
+  float rim = pow(max(clamp(1.0 - abs(dot(viewN, V)), 0.0, 1.0), 1e-5), 2.4);
   shardCol = mix(shardCol, coreCol, rim * (0.28 + isStarfire * 0.22));
 
   float starShimmer = 0.5 + 0.5 * sin(uTime * 5.2 + vPhase * 6.283 + dot(N, vec3(3.1, 4.7, 2.3)));

@@ -169,6 +169,46 @@ const MAX_POINT_LIGHTS = 24;
 
 export interface ComicRenderer extends ComicRendererMixins {}
 
+interface MutableGpuHandleHolder {
+  vao?: WebGLVertexArrayObject | null;
+  vbo?: WebGLBuffer | null;
+  ebo?: WebGLBuffer | null;
+  [key: string]: unknown;
+}
+
+/**
+ * Recursively visit every mesh/part object holding GPU handles (`vao`/`vbo`/`ebo`)
+ * inside a nested `ModelLibraryLike` tree, deduplicating shared references.
+ */
+export function walkModelLibraryGpuMeshes(root: unknown, visitor: (mesh: MutableGpuHandleHolder) => void): void {
+  if (!root || typeof root !== 'object') return;
+  const visited = new Set<object>();
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (!cur || typeof cur !== 'object' || ArrayBuffer.isView(cur)) continue;
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+
+    if (Array.isArray(cur)) {
+      for (let i = 0; i < cur.length; i++) {
+        stack.push(cur[i]);
+      }
+      continue;
+    }
+
+    const rec = cur as MutableGpuHandleHolder;
+    if ('vao' in rec || 'vbo' in rec || 'ebo' in rec) {
+      visitor(rec);
+    }
+    for (const val of Object.values(rec)) {
+      if (val && typeof val === 'object' && !ArrayBuffer.isView(val)) {
+        stack.push(val);
+      }
+    }
+  }
+}
+
 export class ComicRenderer {
   canvas: HTMLCanvasElement;
   gl: WebGL2RenderingContext;
@@ -760,7 +800,7 @@ export class ComicRenderer {
     const prevSpace = this.hdrColorSpace;
     const res = configureHdrDrawingBuffer(this.gl, width, height, {
       hdrEnabled: this.hdrEnabled,
-      wideGamutSdr: true,
+      wideGamutSdr: false,
       caps: this.displayColorCaps,
     });
     this.hdrActive = res.hdrActive;
@@ -976,6 +1016,7 @@ export class ComicRenderer {
   _handleContextRestored(): void {
     const gl = this.gl;
     if (!gl || gl.isContextLost?.()) return;
+    this._contextLost = false;
 
     // Issue #9 & #15: Refresh WebGL2 capabilities (EXT_color_buffer_float, OES_texture_float_linear, KHR_parallel_shader_compile)
     refreshGLCaps(gl);
@@ -985,16 +1026,16 @@ export class ComicRenderer {
     }
     this._configureHdrBuffer(this.width, this.height, false);
 
-    // Clear stale GPU resources before recreating objects for the new context
-    this._disposeEntityPartBatches?.();
+    // Clear stale GPU resources before recreating objects for the new context (freeGpu = false avoids deleting dead handles)
+    this._disposeEntityPartBatches?.(false);
     this._commonLightingUbo = null;
     this._uboSyncedSeq = -1;
     this._initCommonLightingUbo?.();
-    this._disposePropBatches();
-    this._disposeAmbientBatches();
-    this._disposeDebrisBatches();
+    this._disposePropBatches(false);
+    this._disposeAmbientBatches(false);
+    this._disposeDebrisBatches(false);
     this._disposePreBloomBatch(false);
-    this._disposeRenderTargets();
+    this._disposeRenderTargets(false);
     this._iconFbo = null;
     this._iconColorTex = null;
     this._iconDepthRb = null;
@@ -1005,8 +1046,8 @@ export class ComicRenderer {
     this._voltaicMesh = null;
     this._ownsTerrainMesh = false;
     this.terrainMesh = null;
-    this.expansionRenderer?.dispose?.();
-    this.wave2Renderer?.dispose?.();
+    (this.expansionRenderer as { dispose?: (freeGpu?: boolean) => void } | null)?.dispose?.(false);
+    (this.wave2Renderer as { dispose?: (freeGpu?: boolean) => void } | null)?.dispose?.(false);
     this.programs = {};
     this._shadersReady = false;
 
@@ -1106,31 +1147,32 @@ export class ComicRenderer {
     this._initRenderTargets(this.width, this.height);
 
     if (this.signageAtlas) {
-      this.signageAtlas.dispose();
+      (this.signageAtlas as { dispose: (freeGpu?: boolean) => void }).dispose(false);
       this.signageAtlas = new HtmlSignageAtlas(gl, this.canvas);
       this.signageAtlas.setEnabled(this.liveSignageEnabled);
     }
     if (this.signagePass) {
-      this.signagePass.dispose();
+      (this.signagePass as { dispose: (freeGpu?: boolean) => void }).dispose(false);
       this.signagePass = new SignagePass(gl);
     }
     if (this.modelLibrary) {
-      const lib = this.modelLibrary as unknown as Record<
-        string,
-        { vao?: WebGLVertexArrayObject | null; parts?: Array<{ vao?: WebGLVertexArrayObject | null }> }
-      >;
-      for (const entry of Object.values(lib)) {
-        if (!entry || typeof entry !== 'object') continue;
-        if ('vao' in entry) entry.vao = null;
-        if (Array.isArray(entry.parts)) {
-          for (const part of entry.parts) {
-            if (part && typeof part === 'object') part.vao = null;
-          }
-        }
-      }
+      walkModelLibraryGpuMeshes(this.modelLibrary, (meshObj) => {
+        meshObj.vao = null;
+        meshObj.vbo = null;
+        meshObj.ebo = null;
+      });
       this.setModelLibrary(this.modelLibrary);
     }
     if (this.map) {
+      const tm = this.map.terrainMesh as
+        | { vao?: WebGLVertexArrayObject | null; vbo?: WebGLBuffer | null; ebo?: WebGLBuffer | null }
+        | null
+        | undefined;
+      if (tm && typeof tm === 'object') {
+        tm.vao = null;
+        tm.vbo = null;
+        tm.ebo = null;
+      }
       this.initMap(this.map);
     }
 
@@ -1614,6 +1656,29 @@ export class ComicRenderer {
     }
     this.expansionRenderer?.dispose?.();
     this.wave2Renderer?.dispose?.();
+    if (this.modelLibrary) {
+      const canFree = Boolean(gl && !gl.isContextLost?.());
+      const freed = new Set<unknown>();
+      walkModelLibraryGpuMeshes(this.modelLibrary, (meshObj) => {
+        if (canFree) {
+          if (meshObj.vao && !freed.has(meshObj.vao)) {
+            freed.add(meshObj.vao);
+            gl.deleteVertexArray(meshObj.vao);
+          }
+          if (meshObj.vbo && !freed.has(meshObj.vbo)) {
+            freed.add(meshObj.vbo);
+            gl.deleteBuffer(meshObj.vbo);
+          }
+          if (meshObj.ebo && !freed.has(meshObj.ebo)) {
+            freed.add(meshObj.ebo);
+            gl.deleteBuffer(meshObj.ebo);
+          }
+        }
+        meshObj.vao = null;
+        meshObj.vbo = null;
+        meshObj.ebo = null;
+      });
+    }
     this.procTex.dispose();
     this.quad.dispose();
     this.fxBatch.dispose();

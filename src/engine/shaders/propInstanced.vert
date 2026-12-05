@@ -132,9 +132,9 @@ void main() {
   vec3 rotPos = vec3(scaledPos.x * c + scaledPos.z * s, scaledPos.y, -scaledPos.x * s + scaledPos.z * c);
   vec3 worldPos = rotPos + iPosScale.xyz;
 
-  vec3 adjN = normalize(vec3(animNormal.x, animNormal.y / hScale, animNormal.z));
+  vec3 adjN = safeNormalize(vec3(animNormal.x, animNormal.y / hScale, animNormal.z));
   vec3 rotN = vec3(adjN.x * c + adjN.z * s, adjN.y, -adjN.x * s + adjN.z * c);
-  vec3 worldN = normalize(rotN);
+  vec3 worldN = safeNormalize(rotN);
   vec4 viewPos = uView * vec4(worldPos, 1.0);
 
   vLocalPos = scaledPos;
@@ -142,7 +142,7 @@ void main() {
   vWorldPos = worldPos;
   vWorldNormal = worldN;
   vViewPos = viewPos.xyz;
-  vViewNormal = normalize(mat3(uView) * worldN);
+  vViewNormal = safeNormalize(mat3(uView) * worldN);
   float seedRand = fract(sin(seed * 12.9898) * 43758.5453);
   vec3 resolvedColor = aColor;
   vec3 pNeonA = vec3(0.18, 0.94, 1.00);
@@ -159,7 +159,7 @@ void main() {
     }
   }
   if (isDeadStyle) {
-    float luma = dot(resolvedColor, vec3(0.299, 0.587, 0.114));
+    float luma = dot(resolvedColor, vec3(0.2126, 0.7152, 0.0722));
     if (aFlags.x > 0.1) {
       // Powered-down emissive sign/trim faces look dark and unlit
       resolvedColor = mix(vec3(0.08, 0.09, 0.10), vec3(luma) * 0.24, 0.35);

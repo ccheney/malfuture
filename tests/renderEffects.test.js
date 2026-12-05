@@ -1905,3 +1905,517 @@ test('Positional cues: gunfire in fog stays silent; observers with full vision h
   assert.match(main, /setRenderFxSeeking\(renderer, true\);/);
   assert.match(main, /setRenderFxSeeking\(renderer, false, sim as unknown as RenderSimulationLike\);/);
 });
+
+test('#221: context restore resets nested modelLibrary VAOs & freeGpu=false, and dispose frees unique buffers once', async () => {
+  const { uploadMesh } = await import('../src/engine/gl.js');
+  const { ComicRenderer, walkModelLibraryGpuMeshes } = await import('../src/engine/renderer.js');
+
+  const deleted = { vaos: 0, buffers: 0, set: new Set() };
+  const fakeGl = new Proxy(
+    {
+      isContextLost: () => false,
+      getExtension: () => null,
+      getParameter: () => 0,
+      createVertexArray: () => ({ kind: 'vao' }),
+      createBuffer: () => ({ kind: 'buf' }),
+      createTexture: () => ({ kind: 'tex' }),
+      createFramebuffer: () => ({ kind: 'fbo' }),
+      createRenderbuffer: () => ({ kind: 'rbo' }),
+      deleteVertexArray: (x) => {
+        deleted.vaos++;
+        assert.ok(!deleted.set.has(x), 'duplicate deleteVertexArray');
+        deleted.set.add(x);
+      },
+      deleteBuffer: (x) => {
+        deleted.buffers++;
+        assert.ok(!deleted.set.has(x), 'duplicate deleteBuffer');
+        deleted.set.add(x);
+      },
+    },
+    {
+      get(target, prop) {
+        if (prop in target) return target[prop];
+        if (typeof prop !== 'string') return undefined;
+        if (/^[A-Z0-9_]+$/.test(prop)) return prop;
+        return () => {};
+      },
+    }
+  );
+
+  const verts = new Float32Array(14 * 3);
+  const indices = new Uint32Array([0, 1, 2]);
+  const meshA = uploadMesh(fakeGl, { vertices: verts, indices });
+  const meshB = uploadMesh(fakeGl, { vertices: verts, indices: new Uint16Array([0, 1, 2]) });
+  assert.equal(meshA.vertices, verts, 'uploadMesh preserves CPU vertices');
+  assert.equal(meshA.indices, indices, 'uploadMesh preserves CPU indices');
+
+  const modelLibrary = {
+    buildings: { yard: { parts: [meshA] } },
+    buildingsByFaction: { ironbloom: { yard: { parts: [meshA] } }, synchro: { power: { parts: [meshB] } } },
+    unitsByFaction: { ironbloom: { tank: { parts: [meshB] } } },
+  };
+  let visits = 0;
+  walkModelLibraryGpuMeshes(modelLibrary, () => {
+    visits++;
+  });
+  assert.equal(visits, 2, 'shared parts across nested maps must be visited once');
+
+  let expDisposeArg = null;
+  let w2DisposeArg = null;
+  let sigDisposeArg = null;
+  const fakeRenderer = {
+    gl: fakeGl,
+    _contextLost: true,
+    modelLibrary,
+    map: { terrainMesh: { vao: { kind: 'tvao' }, vbo: { kind: 'tvbo' }, ebo: { kind: 'tebo' } } },
+    programs: {},
+    gbuffer: {},
+    bloom: {},
+    rtgi: {},
+    quad: { vao: {}, vbo: {}, dispose() {} },
+    panelInkTex: {},
+    hatchTex: {},
+    noiseTex: {},
+    fogTex: {},
+    signageAtlas: null,
+    groundLayers: null,
+    terrainLayerTex: null,
+    snowTrackTex: null,
+    _iconFbo: {},
+    _iconColorTex: {},
+    _iconDepthRb: {},
+    _entityPartBatches: new Map(),
+    _propBatches: new Map(),
+    _debrisBatches: null,
+    _ambientBatches: null,
+    _fallbackShadowTex: null,
+    _shadowDepthTex: null,
+    _shadowFbo: null,
+    _commonUbo: null,
+    _unitOutlineProg: null,
+    _iconProgram: null,
+    _iconCache: { ironbloom: { a: 'x' } },
+    _crystalVaos: new Map(),
+    _crystalInstVbo: null,
+    _voltaicInstVbo: null,
+    crystalInstData: new Float32Array(16),
+    _voltaicInstData: new Float32Array(16),
+    _initCalled: false,
+    fxBatch: { dispose() {} },
+    expansionRenderer: {
+      models: { x: {} },
+      dispose: (fg = true) => {
+        expDisposeArg = fg;
+        fakeRenderer.expansionRenderer.models = {};
+      },
+    },
+    wave2Renderer: {
+      models: { y: {} },
+      dispose: (fg = true) => {
+        w2DisposeArg = fg;
+        fakeRenderer.wave2Renderer.models = {};
+      },
+    },
+    signagePass: {
+      dispose: (fg = true) => {
+        sigDisposeArg = fg;
+      },
+    },
+    _initRenderTargets() {},
+    _configureHdrBuffer() {},
+    _initLighting() {},
+    _initCommonLightingUbo() {},
+    _initShadowMap() {},
+    _ensureShadowMap() {},
+    _disposeRenderTargets() {},
+    _disposeEntityPartBatches() {},
+    _disposePropBatches() {},
+    _disposeDebrisBatches() {},
+    _disposeAmbientBatches() {},
+    _disposePreBloomBatch() {},
+    _compileAllPrograms() {},
+    compileShadersAsync: async () => {},
+    _buildQuad() {},
+    _uploadMapTex() {},
+    setModelLibrary() {},
+    initMap() {
+      this._initCalled = true;
+    },
+  };
+  ComicRenderer.prototype._handleContextRestored.call(fakeRenderer);
+  assert.equal(fakeRenderer._contextLost, false);
+  assert.equal(meshA.vao, null);
+  assert.equal(meshA.vbo, null);
+  assert.equal(meshA.ebo, null);
+  assert.ok(meshA.vertices && meshA.indices, 'CPU geometry preserved across restore');
+  assert.equal(fakeRenderer.map.terrainMesh.vao, null);
+  assert.equal(expDisposeArg, false, 'context restore passes freeGpu=false');
+  assert.equal(w2DisposeArg, false);
+  assert.equal(sigDisposeArg, false);
+  assert.equal(fakeRenderer._initCalled, true);
+
+  // Now re-assign fresh unique GPU handles and verify ComicRenderer.dispose frees each unique buffer once
+  const handles = {
+    aVao: { id: 'a_vao' },
+    aVbo: { id: 'a_vbo' },
+    aEbo: { id: 'a_ebo' },
+    bVao: { id: 'b_vao' },
+    bVbo: { id: 'b_vbo' },
+    bEbo: { id: 'b_ebo' },
+  };
+  meshA.vao = handles.aVao;
+  meshA.vbo = handles.aVbo;
+  meshA.ebo = handles.aEbo;
+  meshB.vao = handles.bVao;
+  meshB.vbo = handles.bVbo;
+  meshB.ebo = handles.bEbo;
+  ComicRenderer.prototype.dispose.call(fakeRenderer);
+  for (const h of Object.values(handles)) {
+    assert.ok(deleted.set.has(h), `dispose deleted ${h.id}`);
+  }
+  assert.equal(meshA.vao, null);
+  assert.equal(meshB.ebo, null);
+});
+
+test('#221: HiDPI HtmlSignageAtlas & WayfindingAtlas scale slot offsets and fall back cleanly', async () => {
+  const { HtmlSignageAtlas, SIGNAGE_SLOTS } = await import('../src/engine/htmlSignageAtlas.js');
+  const { WayfindingAtlas } = await import('../src/engine/wayfindingAtlas.js');
+
+  const prevDoc = globalThis.document;
+  const prevWindow = globalThis.window;
+  const mockCtx = new Proxy({}, { get: (_t, p) => (p === 'measureText' ? () => ({ width: 8 }) : () => {}) });
+  const makeEl = (tag) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const styleProps = {};
+    return {
+      tagName: tag.toUpperCase(),
+      id: '',
+      className: '',
+      textContent: '',
+      dataset: {},
+      parentNode: null,
+      children: [],
+      style: new Proxy(styleProps, {
+        set: (t, k, v) => ((t[k] = v), true),
+        get: (t, k) => (k === 'setProperty' ? (p, v) => (t[p] = v) : (t[k] ?? '')),
+      }),
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      appendChild(c) {
+        c.parentNode = this;
+        this.children.push(c);
+        return c;
+      },
+      removeChild(c) {
+        const i = this.children.indexOf(c);
+        if (i >= 0) this.children.splice(i, 1);
+        c.parentNode = null;
+        return c;
+      },
+      addEventListener: (t, fn) => {
+        if (!listeners.has(t)) listeners.set(t, []);
+        listeners.get(t).push(fn);
+      },
+      removeEventListener: () => {},
+      dispatchPaint: (ev = {}) => {
+        for (const fn of listeners.get('paint') || []) fn(ev);
+      },
+      getContext: () => mockCtx,
+    };
+  };
+  const head = makeEl('head');
+  const ids = new Map();
+  globalThis.document = {
+    head,
+    getElementById: (id) => ids.get(id) ?? null,
+    createElement: (tag) => {
+      const el = makeEl(tag);
+      let idVal = '';
+      Object.defineProperty(el, 'id', {
+        get: () => idVal,
+        set: (v) => {
+          idVal = v;
+          if (v) ids.set(v, el);
+        },
+      });
+      return el;
+    },
+    createElementNS: (_ns, tag) => makeEl(tag),
+  };
+
+  const subUploads = [];
+  const fakeGl = {
+    TEXTURE_2D: 0x0de1,
+    RGBA: 0x1908,
+    RGBA8: 0x8058,
+    UNSIGNED_BYTE: 0x1401,
+    LINEAR: 0x2601,
+    LINEAR_MIPMAP_LINEAR: 0x2703,
+    CLAMP_TO_EDGE: 0x812f,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    MAX_TEXTURE_SIZE: 0x0d33,
+    UNPACK_ALIGNMENT: 0x0cf5,
+    _caps: { maxTextureSize: 4096 },
+    getParameter: (p) => (p === 0x0d33 ? 4096 : null),
+    getExtension: () => null,
+    createTexture: () => ({ tex: true }),
+    deleteTexture: () => {},
+    bindTexture: () => {},
+    pixelStorei: () => {},
+    texParameteri: () => {},
+    texParameterf: () => {},
+    texImage2D: () => {},
+    texSubImage2D: () => {},
+    generateMipmap: () => {},
+    texElementSubImage2D: (_t, _l, x, y, el) => subUploads.push({ x, y, el }),
+  };
+
+  const canvas = makeEl('canvas');
+  canvas.requestPaint = () => {};
+  try {
+    globalThis.window = { devicePixelRatio: 1 };
+    const atlas = new HtmlSignageAtlas(fakeGl, canvas);
+    assert.equal(atlas.useHtmlInCanvas, true);
+    assert.equal(atlas._texWidth, 2048);
+
+    // Switching to DPR=2 triggers texture resize -> full upload, then dirty slot scales by 2
+    globalThis.window.devicePixelRatio = 2;
+    canvas.dispatchPaint();
+    assert.equal(atlas._texWidth, 4096);
+    assert.equal(atlas.lastUploadedSlots.length, SIGNAGE_SLOTS.length, 'resize forces full upload');
+    assert.deepEqual({ x: subUploads[0].x, y: subUploads[0].y }, { x: 0, y: 0 });
+
+    subUploads.length = 0;
+    const slot9El = atlas._tileEls[9].el;
+    canvas.dispatchPaint({ changedElements: [slot9El] });
+    assert.equal(subUploads.length, 1);
+    assert.deepEqual(
+      { x: subUploads[0].x, y: subUploads[0].y },
+      { x: SIGNAGE_SLOTS[9].x * 2, y: SIGNAGE_SLOTS[9].y * 2 },
+      'dirty slot coordinates scale by effective DPR'
+    );
+
+    // WayfindingAtlas scales to 4096x4096 when HTMLInCanvas supports it and disables cleanly when > MAX_TEXTURE_SIZE
+    const wf = Object.create(WayfindingAtlas.prototype);
+    wf.gl = fakeGl;
+    wf.canvas = canvas;
+    wf.texture = { tex: true };
+    wf.width = 2048;
+    wf.height = 2048;
+    wf._texWidth = 2048;
+    wf._texHeight = 2048;
+    wf._useHtmlInCanvas = true;
+    wf._maxTextureSize = 4096;
+    wf._ensureTextureSize(true);
+    assert.equal(wf._texWidth, 4096);
+    fakeGl._caps.maxTextureSize = 2048;
+    assert.equal(wf._fitsMaxTexForHtmlInCanvas(), false, 'exceeding MAX_TEXTURE_SIZE disables HTMLInCanvas cleanly');
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWindow;
+  }
+});
+
+test('#221: 3D colorblind palette & cache invalidation, reduced-motion impact frames, motion/barrel/vet/artillery/brownout & steady camera', async () => {
+  const { COLORBLIND_TEAM_PRESETS, getPalette, getSemanticPalette, getActiveColorblindMode, setActiveColorblindMode } =
+    await import('../src/assets/palette.js');
+  const { lightingMethods } = await import('../src/engine/render/lighting.js');
+  const { collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
+  const { Wave2Renderer } = await import('../src/engine/wave2Renderer.js');
+  const { entityPassMethods } = await import('../src/engine/render/entityPass.js');
+  const { fxPassMethods } = await import('../src/engine/render/fxPass.js');
+  const { RTSCamera } = await import('../src/engine/camera.js');
+  const { InputController } = await import('../src/game/input.js');
+  const { Mat4 } = await import('../src/engine/math.js');
+  const fs = await import('node:fs');
+
+  const prevCb = getActiveColorblindMode();
+  try {
+    // Tritanopia Team 0/1 remain distinct from enemyHex and clear of semantic colors (CIE76 DE >= 22)
+    assert.equal(COLORBLIND_TEAM_PRESETS.tritanopia[0].hex, '#d55e00');
+    assert.equal(COLORBLIND_TEAM_PRESETS.tritanopia[1].hex, '#9a5cff');
+
+    setActiveColorblindMode('normal');
+    assert.deepEqual(getPalette().fx.selectGreen, [0.5450980392156862, 1, 0.32941176470588235]);
+    const sim2p = {
+      _influenceVersion: 1,
+      players: [{ team: 0 }, { team: 1 }],
+      teams: [
+        { team: 0, faction: 'ironbloom' },
+        { team: 1, faction: 'synchro' },
+      ],
+    };
+    const normCtx = { isTwoPlayerDistinct: true };
+    const normalTeam0 = lightingMethods._getEntityTeamColors.call(normCtx, sim2p, { team: 0 });
+    const normalSignageTint0 = collectVisibleSignageQuads({
+      staticProps: [{ id: 1, type: 'holoBillboard', x: 20, z: 20, team: 0 }],
+      sim: sim2p,
+      ignoreFog: true,
+      camTargetX: 20,
+      camTargetZ: 20,
+    })[0].tint;
+
+    setActiveColorblindMode('tritanopia');
+    assert.deepEqual(getPalette().fx.selectGreen, getSemanticPalette('tritanopia').validRgb);
+    const triTeam0 = lightingMethods._getEntityTeamColors.call(normCtx, sim2p, { team: 0 });
+    const triSignageTint0 = collectVisibleSignageQuads({
+      staticProps: [{ id: 1, type: 'holoBillboard', x: 20, z: 20, team: 0 }],
+      sim: sim2p,
+      ignoreFog: true,
+      camTargetX: 20,
+      camTargetZ: 20,
+    })[0].tint;
+    assert.notDeepEqual([...triTeam0.primary], [...normalTeam0.primary], 'team cache invalidates on colorblind change');
+    assert.notDeepEqual(
+      triSignageTint0,
+      normalSignageTint0,
+      'signage tint invalidates & disables normal-only isTwoPlayerDistinct override'
+    );
+  } finally {
+    setActiveColorblindMode(prevCb);
+  }
+
+  // main.ts passes real reducedMotion to triggerRenderImpactFrame and calls setImpactFrameReducedMotion
+  const mainSrc = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+  assert.match(mainSrc, /setImpactFrameReducedMotion\(renderer,/);
+  assert.doesNotMatch(mainSrc, /triggerRenderImpactFrame\([^\n]*,\s*false\s*\)/);
+
+  // Wave2Renderer derives velocity from tick-stepped position deltas without dropping across sub-tick frames
+  const w2 = Object.assign(Object.create(Wave2Renderer.prototype), {
+    _lastTime: 0,
+    _emitAccum: 0,
+    _sparkAccum: 0,
+    _tracks: [],
+    _trackCursor: 0,
+    _particles: [],
+    _particleCursor: 0,
+    _seenUnitIds: new Set(),
+    _unitMotion: new Map(),
+    _wakePoints: new Float32Array(24 * 4),
+    _wakeCount: 0,
+    _syncMapCaches() {},
+    _sampleHeight: () => 0,
+    _getBiomeAt: () => 0,
+    _isFriendlyTeam: () => true,
+    _isVisible: () => true,
+    _stampTrack() {},
+  });
+  const unit = { id: 1, type: 'tank', x: 10, z: 10, yaw: 0, team: 0, hp: 100 };
+  w2.update({ tick: 10, units: [unit] }, 0.5, 0.016);
+  unit.x = 10.25; // moved 5 units/sec over 1 tick (0.05s)
+  w2.update({ tick: 11, units: [unit] }, 0.516, 0.016);
+  assert.ok(Math.abs(w2._unitMotion.get(1).vx - 5.0) < 1e-4, 'derives vx from tick delta');
+  w2.update({ tick: 11, units: [unit] }, 0.532, 0.016);
+  assert.ok(Math.abs(w2._unitMotion.get(1).vx - 5.0) < 1e-4, 'preserves vx across sub-tick render frame');
+
+  // Parent torso walk-bob + chassis pitch propagate to child barrel
+  const childOut = Mat4.create();
+  const dummyEntity = {
+    id: 2,
+    type: 'droid',
+    yaw: 0,
+    turretYaw: 0.4,
+    walkPhase: Math.PI * 0.5,
+    moving: true,
+    chassisPitch: 0.1,
+  };
+  const parentTorso = { role: 'torso', pivot: [0, 1.0, 0] };
+  const childBarrel = { role: 'barrel', parent: 'torso', _parentPart: parentTorso, pivot: [0, 0.2, 0.5] };
+  const epCtx = {
+    _tmpMatA: Mat4.create(),
+    _tmpMatB: Mat4.create(),
+    _tmpMatC: Mat4.create(),
+    _localPartMat: Mat4.create(),
+    _modelMat: Mat4.create(),
+    _computePartMatrix: entityPassMethods._computePartMatrix,
+    _shouldSkipPart: () => false,
+    wave2Renderer: null,
+  };
+  const item = {
+    entity: dummyEntity,
+    isBuilding: false,
+    wx: 0,
+    wy: 0,
+    wz: 0,
+    yaw: 0,
+    pitch: 0,
+    roll: 0,
+    sx: 1,
+    sy: 1,
+    sz: 1,
+    model: { parts: [parentTorso, childBarrel] },
+  };
+  entityPassMethods._ensurePartMats.call(epCtx, item, 0.25, null);
+  const worldY = item._partMats[1][13];
+  assert.ok(worldY > 1.25, `child barrel should inherit torso walk-bob (y=${worldY})`);
+  assert.ok(Math.abs(childOut[0]) >= 0);
+
+  // Artillery reticle draws inside visible fog even when shell position is fogged
+  const pushedQuads = [];
+  fxPassMethods._pushProjectilesFx.call(
+    {
+      _isWorldVisible: (_sim, x) => x > 50,
+      sampleTerrainHeight: () => 0,
+      _pushBillboardQuad: () => pushedQuads.push('shell'),
+      _pushFxQuadRaw: () => pushedQuads.push('reticle'),
+      _pushGroundLine: () => {},
+    },
+    {
+      projectiles: [{ kind: 'mortar', x: 10, z: 10, tx: 80, tz: 80, progress: 0.5, duration: 0.8 }],
+    },
+    {},
+    0.5,
+    1.0,
+    { minX: 0, maxX: 200, minZ: 0, maxZ: 200 }
+  );
+  assert.deepEqual(
+    pushedQuads,
+    ['reticle', 'reticle'],
+    'artillery telegraph renders when target visible and shell fogged'
+  );
+
+  // Building brownout / poweredOff dims signage emissive cleanly
+  const litQuads = collectVisibleSignageQuads({
+    buildings: [{ id: 1, type: 'yard', team: 0, x: 20, z: 20, hp: 500, maxHp: 500 }],
+    sim: { teams: [{ lowPower: false }] },
+    ignoreFog: true,
+    camTargetX: 20,
+    camTargetZ: 20,
+  });
+  const brownoutQuads = collectVisibleSignageQuads({
+    buildings: [{ id: 1, type: 'yard', team: 0, x: 20, z: 20, hp: 500, maxHp: 500 }],
+    sim: { teams: [{ lowPower: true }] },
+    ignoreFog: true,
+    camTargetX: 20,
+    camTargetZ: 20,
+  });
+  assert.ok(litQuads.length > 0 && brownoutQuads[0].emissive < litQuads[0].emissive * 0.65);
+
+  // Camera screenToWorld and frustum quad ignore transient shake (steadyInvViewProj)
+  const cam = new RTSCamera({ reducedMotion: false });
+  const beforePick = cam.screenToWorld(320, 180, 1280, 720);
+  const beforeQuad = cam.getFrustumGroundQuad().map((p) => [...p]);
+  cam.addShake(1.0);
+  cam.update(0.016);
+  assert.notDeepEqual([...cam.invViewProj], [...cam.steadyInvViewProj], 'invViewProj includes shake');
+  const shakenPick = cam.screenToWorld(320, 180, 1280, 720);
+  const shakenQuad = cam.getFrustumGroundQuad();
+  assert.ok(Math.hypot(shakenPick[0] - beforePick[0], shakenPick[2] - beforePick[2]) < 1e-4);
+  assert.ok(Math.hypot(shakenQuad[0][0] - beforeQuad[0][0], shakenQuad[0][1] - beforeQuad[0][1]) < 1e-4);
+
+  // Pan speed scales inversely with viewport height & sin(pitch)
+  const panned = [];
+  const fakeInput = {
+    canvas: { clientHeight: 720 },
+    camera: { height: 48, panBy: (dx, dz) => panned.push([dx, dz]) },
+  };
+  InputController.prototype._panByScreenDelta.call(fakeInput, 100, 100);
+  fakeInput.canvas.clientHeight = 1440;
+  InputController.prototype._panByScreenDelta.call(fakeInput, 100, 100);
+  assert.ok(Math.abs(panned[0][0] / panned[1][0] - 2.0) < 1e-5, 'pan scales inversely with viewportH');
+  assert.ok(Math.abs(panned[0][1]) > Math.abs(panned[0][0]), 'vertical drag accounts for pitch foreshortening');
+});

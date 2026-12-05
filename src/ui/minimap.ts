@@ -141,6 +141,7 @@ export interface MinimapCallbacks {
 
 export interface MinimapCameraLike {
   invViewProj?: Float32Array;
+  steadyInvViewProj?: Float32Array;
   getFrustumGroundQuad?: () => number[][];
   getGroundFrustumCorners?: () => number[][];
 }
@@ -2204,7 +2205,8 @@ export class MinimapController {
       corners = camera.getFrustumGroundQuad();
     } else if (typeof camera.getGroundFrustumCorners === 'function') {
       corners = camera.getGroundFrustumCorners();
-    } else if (camera.invViewProj) {
+    } else if (camera.steadyInvViewProj || camera.invViewProj) {
+      const m = camera.steadyInvViewProj || camera.invViewProj!;
       const ndcCorners = [
         [-1, 1],
         [1, 1],
@@ -2213,7 +2215,7 @@ export class MinimapController {
       ];
       corners = [];
       for (const [nx, ny] of ndcCorners) {
-        const ray = unprojectRay(nx, ny, camera.invViewProj);
+        const ray = unprojectRay(nx, ny, m);
         const hit = rayIntersectsPlane(ray, 0);
         if (hit) {
           corners.push([clamp(hit[0], -20, WORLD_SIZE + 20), clamp(hit[2], -20, WORLD_SIZE + 20)]);

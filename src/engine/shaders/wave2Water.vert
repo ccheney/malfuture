@@ -25,14 +25,14 @@ void main() {
 
   float dx = cos(aPos.x * 0.72 + uTime * 2.15) * 0.72 * cos(aPos.z * 0.64 - uTime * 1.75) * waveAmp;
   float dz = -sin(aPos.x * 0.72 + uTime * 2.15) * sin(aPos.z * 0.64 - uTime * 1.75) * 0.64 * waveAmp;
-  vec3 worldN = normalize(vec3(-dx, 1.0, -dz));
+  vec3 worldN = safeNormalize(vec3(-dx, 1.0, -dz));
 
   vec4 worldPos = vec4(pos, 1.0);
   vec4 viewPos = uView * worldPos;
   vWorldPos = worldPos.xyz;
   vWorldNormal = worldN;
   vViewPos = viewPos.xyz;
-  vViewNormal = normalize(mat3(uView) * worldN);
+  vViewNormal = safeNormalize(mat3(uView) * worldN);
   vUv = aUv;
   vColor = aColor;
   vFlags = aFlags;

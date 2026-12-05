@@ -14,7 +14,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp, lerp, Mat4 } from './math.js';
-import { PALETTE, getTeamColor } from '../assets/palette.js';
+import { PALETTE, getPalette, getTeamColor } from '../assets/palette.js';
 import { buildExpansionModels } from '../assets/expansionModels.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { buildFilletedMaglevPath, computeMaglevBridgeClearanceY, sampleClosedPath } from '../game/worldMechanics.js';
@@ -76,6 +76,7 @@ export interface ExpansionRendererHost {
   hdrActive?: boolean;
   hdrColorSpace?: string;
   hdrPeak?: number;
+  inkColor?: RgbColor | null;
   gbuffer?: { rt1?: WebGLTexture | null } | null;
   _lightViewProj?: Float32Array;
   _envUniforms?: { snow?: number } | null;
@@ -849,7 +850,7 @@ export class ExpansionRenderer {
       if (u.uSunColor) gl.uniform3fv(u.uSunColor, PALETTE.sunLight);
       if (u.uSkyAmbient) gl.uniform3fv(u.uSkyAmbient, PALETTE.skyAmbient);
       if (u.uShadowTint) gl.uniform3fv(u.uShadowTint, PALETTE.shadowTint);
-      if (u.uInkColor) gl.uniform3fv(u.uInkColor, PALETTE.ink);
+      if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
       if (u.uFogExploredTint) gl.uniform3fv(u.uFogExploredTint, PALETTE.fogExploredTint);
       if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, PALETTE.haze);
       if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, MAP_SIZE * TILE_SIZE);
@@ -1525,6 +1526,9 @@ export class ExpansionRenderer {
       if (u.uEntitySnow)
         gl.uniform1f(u.uEntitySnow, this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0);
       if (u.uTint) gl.uniform3fv(u.uTint, item.tint);
+      if (u.uVetRank) gl.uniform1f(u.uVetRank, 0.0);
+      if (u.uVetTrimColor) gl.uniform3f(u.uVetTrimColor, 0.0, 0.0, 0.0);
+      if (u.uStealthFade) gl.uniform1f(u.uStealthFade, 0.0);
 
       const parts = item.model.parts;
       for (let p = 0; p < parts.length; p++) {
@@ -2291,12 +2295,13 @@ export class ExpansionRenderer {
         );
         this._pushBeamRibbon(wx, dropY + 1.2, wz, wx, dropY + 14.0, wz, 0.45, camera, [1.0, 0.52, 0.14], 2.0, 0.78, 0);
       } else if (this._isExplored(sim, wx, wz)) {
+        const fxPal = getPalette().fx;
         const col = c.decoyArmed
           ? Math.sin(time * 18) > 0
-            ? PALETTE.fx.attackRed
+            ? fxPal.attackRed
             : PALETTE.vitrix.voltaicCore
           : c.type === 'alloy_pallet'
-            ? PALETTE.fx.gold
+            ? fxPal.gold
             : c.type === 'vitrix_canister' || c.type === 'nano_kit'
               ? PALETTE.vitrix.viridianCore
               : PALETTE.vitrix.voltaicCore;
@@ -2328,7 +2333,8 @@ export class ExpansionRenderer {
       if (memVault.cracked || memVault.opened) continue;
       const wy = this._sampleHeight(sim, wx, wz) + 0.14;
       const locked = !memVault.unlocked;
-      const col = locked ? PALETTE.fx.attackRed : PALETTE.fx.selectGreen;
+      const fxPal = getPalette().fx;
+      const col = locked ? fxPal.attackRed : fxPal.selectGreen;
       // Ground stencil: the vault security marking (section 5c); locked vaults keep four dim laser posts.
       if (locked) {
         for (let k = 0; k < 4; k++) {
@@ -2520,8 +2526,9 @@ export class ExpansionRenderer {
       const derailed = Boolean(train.derailed || train.state === 'derailed');
       const docked = train.state === 'docked';
       if (!derailed) {
+        const fxPal = getPalette().fx;
         // Magnetic hover plasma underglow along lead locomotive + 2 articulated coaches (soft feathered ribbons)
-        const pulseCol = docked ? PALETTE.fx.selectGreen : PALETTE.vitrix.voltaicMid;
+        const pulseCol = docked ? fxPal.selectGreen : PALETTE.vitrix.voltaicMid;
         this._pushGroundLine(
           tx - fx * 1.4,
           ty + 0.04,
@@ -2587,7 +2594,16 @@ export class ExpansionRenderer {
           0
         );
         if (docked) {
-          this._pushRing(tx, ty + 0.12, tz, 2.2 + 0.5 * Math.sin(time * 6.0), PALETTE.fx.selectGreen, 1.5, 0.55, 1);
+          this._pushRing(
+            tx,
+            ty + 0.12,
+            tz,
+            2.2 + 0.5 * Math.sin(time * 6.0),
+            getPalette().fx.selectGreen,
+            1.5,
+            0.55,
+            1
+          );
         }
       }
     }
@@ -2699,12 +2715,13 @@ export class ExpansionRenderer {
       const kz = br.kioskZ ?? (br.kioskTz !== undefined ? (br.kioskTz + 0.5) * TILE_SIZE : null);
       if (kx !== null && kz !== null && inBounds(kx, kz) && this._isExplored(sim, kx, kz)) {
         const ky = this._sampleHeight(sim, kx, kz) + 2.15;
+        const fxPal = getPalette().fx;
         const kCol =
           memBr.state === 'destroyed'
-            ? PALETTE.fx.gold
+            ? fxPal.gold
             : memBr.state === 'holo'
               ? PALETTE.vitrix.voltaicCore
-              : PALETTE.fx.selectGreen;
+              : fxPal.selectGreen;
         const pulse = memBr.state === 'destroyed' ? 0.65 + 0.35 * Math.sin(time * 8.0 + i) : 0.7;
         this._pushBillboard(kx, ky, kz, 0.45 * pulse, 0.45 * pulse, camera, kCol, 2.0, 0.9, 1.0, 0);
       }
@@ -2819,7 +2836,7 @@ export class ExpansionRenderer {
           mk.z,
           0.055,
           camera,
-          PALETTE.fx.gold,
+          getPalette().fx.gold,
           1.35,
           0.95,
           0
@@ -3705,7 +3722,7 @@ export class ExpansionRenderer {
     if (u.uViewProj && camera?.viewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
     if (u.uView && camera?.view) gl.uniformMatrix4fv(u.uView, false, camera.view);
     if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
-    if (u.uInkColor) gl.uniform3fv(u.uInkColor, PALETTE.ink);
+    if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
     if (u.uTime) gl.uniform1f(u.uTime, time);
     const hdrActive = Boolean(this.renderer?.hdrActive);
     const hdrP3 = Boolean(hdrActive && this.renderer?.hdrColorSpace === 'display-p3-linear');
@@ -3753,25 +3770,29 @@ export class ExpansionRenderer {
     this.renderFx(sim, ctx);
   }
 
-  dispose(): void {
+  dispose(freeGpu = true): void {
     const gl = this.gl;
-    if (!gl) return;
+    const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
     if (this._maglevTrackCache) {
-      destroyMesh(gl, this._maglevTrackCache.gpuMesh);
+      if (canFree) destroyMesh(gl!, this._maglevTrackCache.gpuMesh);
       this._maglevTrackCache = null;
     }
-    for (let i = 0; i < this._ownedMeshes.length; i++) {
-      destroyMesh(gl, this._ownedMeshes[i]);
+    if (canFree) {
+      for (let i = 0; i < this._ownedMeshes.length; i++) {
+        destroyMesh(gl!, this._ownedMeshes[i]);
+      }
+      for (let i = 0; i < this._ownedPrograms.length; i++) {
+        releaseProgram(gl!, this._ownedPrograms[i]);
+      }
+      if (this.fxBatch) {
+        this.fxBatch.dispose();
+      }
     }
     this._ownedMeshes = [];
-    for (let i = 0; i < this._ownedPrograms.length; i++) {
-      releaseProgram(gl, this._ownedPrograms[i]);
-    }
     this._ownedPrograms = [];
-    if (this.fxBatch) {
-      this.fxBatch.dispose();
-      this.fxBatch = null;
-    }
+    this.programs = {};
+    this.models = {};
+    this.fxBatch = null;
     this.initialized = false;
   }
 }

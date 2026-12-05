@@ -4,7 +4,7 @@
  */
 
 import { TILE_SIZE, clamp, lerp } from '../math.js';
-import { PALETTE } from '../../assets/palette.js';
+import { PALETTE, getPalette } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
 import {
   isDeadPropColorStyle,
@@ -661,36 +661,14 @@ export const fxDronesAndTrafficMethods = {
       const rightX = fwdZ;
       const rightZ = -fwdX;
 
+      const fxPal = getPalette().fx;
       if (dr.phase !== 'repairing') {
-        this._pushGroundLine(
-          dx - fwdX * 0.65,
-          dy,
-          dz - fwdZ * 0.65,
-          dx,
-          dy,
-          dz,
-          0.05,
-          PALETTE.fx.selectGreen,
-          1.5,
-          0.72,
-          0
-        );
+        this._pushGroundLine(dx - fwdX * 0.65, dy, dz - fwdZ * 0.65, dx, dy, dz, 0.05, fxPal.selectGreen, 1.5, 0.72, 0);
       }
 
       // Ink chassis + glowing repair core + twin rotor pods
       this._pushBillboardQuad(dx, dy, dz, 0.38, 0.38, camera, PALETTE.ink, 0.0, 0.96, 5.0);
-      this._pushBillboardQuad(
-        dx,
-        dy + 0.04,
-        dz,
-        0.24,
-        0.24,
-        camera,
-        fPal.core || PALETTE.fx.selectGreen,
-        1.9,
-        0.95,
-        1.0
-      );
+      this._pushBillboardQuad(dx, dy + 0.04, dz, 0.24, 0.24, camera, fPal.core || fxPal.selectGreen, 1.9, 0.95, 1.0);
       const podOff = 0.24;
       const rotSpin = Math.sin(time * 26.0 + i * 1.7) * 0.06;
       this._pushBillboardQuad(
@@ -724,7 +702,7 @@ export const fxDronesAndTrafficMethods = {
         0.1,
         0.1,
         camera,
-        PALETTE.fx.selectGreen,
+        fxPal.selectGreen,
         1.7,
         0.92,
         1.0
@@ -736,7 +714,7 @@ export const fxDronesAndTrafficMethods = {
         0.1,
         0.1,
         camera,
-        PALETTE.fx.gold,
+        fxPal.gold,
         1.7,
         0.92,
         1.0
@@ -747,10 +725,10 @@ export const fxDronesAndTrafficMethods = {
         const bx = dr.beamX;
         const by = dr.beamY ?? this.sampleTerrainHeight(bx, dr.beamZ) + 0.8;
         const bz = dr.beamZ;
-        this._pushGroundLine(dx, dy - 0.04, dz, bx, by, bz, 0.085, PALETTE.fx.selectGreen, 1.9, 0.9, 0);
-        this._pushGroundLine(dx, dy - 0.04, dz, bx, by, bz, 0.036, PALETTE.fx.gold, 2.3, 0.98, 0);
+        this._pushGroundLine(dx, dy - 0.04, dz, bx, by, bz, 0.085, fxPal.selectGreen, 1.9, 0.9, 0);
+        this._pushGroundLine(dx, dy - 0.04, dz, bx, by, bz, 0.036, fxPal.gold, 2.3, 0.98, 0);
         const pulse = 0.3 + 0.12 * Math.sin(time * 22.0 + i * 2.1);
-        this._pushBillboardQuad(bx, by, bz, pulse, pulse, camera, PALETTE.fx.selectGreen, 2.1, 0.92, 1.0);
+        this._pushBillboardQuad(bx, by, bz, pulse, pulse, camera, fxPal.selectGreen, 2.1, 0.92, 1.0);
       }
     }
 

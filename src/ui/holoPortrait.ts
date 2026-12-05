@@ -676,7 +676,7 @@ export class HoloPortraitDeck {
           const r = d[p] / 255;
           const gg = d[p + 1] / 255;
           const b = d[p + 2] / 255;
-          const lum = 0.299 * r + 0.587 * gg + 0.114 * b;
+          const lum = 0.2126 * r + 0.7152 * gg + 0.0722 * b;
           // Partial desaturation, then a pull toward the faction duotone.
           const dr = r + (lum - r) * flavor.desat;
           const dg = gg + (lum - gg) * flavor.desat;

@@ -34,13 +34,13 @@ void main() {
   vec3 worldPos = rotPos + iPosScale.xyz;
 
   vec3 rotN = vec3(aNormal.x * c - aNormal.z * s, aNormal.y, aNormal.x * s + aNormal.z * c);
-  vec3 worldN = normalize(rotN);
+  vec3 worldN = safeNormalize(rotN);
   vec4 viewPos = uView * vec4(worldPos, 1.0);
 
   vWorldPos = worldPos;
   vWorldNormal = worldN;
   vViewPos = viewPos.xyz;
-  vViewNormal = normalize(mat3(uView) * worldN);
+  vViewNormal = safeNormalize(mat3(uView) * worldN);
   vColor = aColor;
   vFlags = aFlags;
   vPhase = iRotPhaseType.y;

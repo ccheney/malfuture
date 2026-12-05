@@ -16,7 +16,7 @@ float sampleShadowPCF(vec3 worldPos, vec3 worldNormal, float ndotl) {
 
   if (uvDepth.x <= 0.002 || uvDepth.x >= 0.998 ||
       uvDepth.y <= 0.002 || uvDepth.y >= 0.998 ||
-      uvDepth.z >= 0.999) {
+      uvDepth.z <= 0.001 || uvDepth.z >= 0.999) {
     return 1.0;
   }
 
@@ -67,7 +67,7 @@ vec2 sampleFogMasks(vec3 worldPos) {
 }
 
 vec3 applyExploredTwilight(vec3 color, float visibleMask) {
-  float lum = dot(color, vec3(0.299, 0.587, 0.114));
+  float lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
   vec3 twilight = mix(vec3(lum) * uFogExploredTint * 2.4, uFogExploredTint * 1.15 + color * 0.24, 0.45);
   return mix(twilight, color, visibleMask);
 }
@@ -77,7 +77,7 @@ float ignNoise(vec2 p) {
 }
 
 float ignTriangularDither(vec2 p) {
-  return ignNoise(p) - ignNoise(p + vec2(17.0, 31.0));
+  return ignNoise(p + vec2(13.0, 7.0)) - ignNoise(p.yx + vec2(41.0, 29.0));
 }
 
 vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos, float worldY) {
@@ -153,7 +153,7 @@ vec3 sampleFogCloud(vec3 worldPos, out vec3 cloudEmissive) {
 }
 
 float sampleTriplanarPanelInk(vec3 localPos, vec3 localNormal, out float brushVar) {
-  vec3 nAbs = abs(normalize(localNormal));
+  vec3 nAbs = abs(safeNormalize(localNormal));
   vec3 n2 = nAbs * nAbs;
   vec3 wTri = n2 * n2;
   wTri /= max(wTri.x + wTri.y + wTri.z, 0.0001);
@@ -176,9 +176,9 @@ vec3 computeComicLighting(
   vec2 preFogMasks,
   out float outShadow
 ) {
-  vec3 N = normalize(worldNormal);
+  vec3 N = safeNormalize(worldNormal);
   vec3 L = uSunDir;
-  vec3 V = normalize(uCameraPos - worldPos);
+  vec3 V = safeNormalize(uCameraPos - worldPos);
 
   float ndotl = dot(N, L);
   float shadow = sampleShadowPCF(worldPos, N, max(ndotl, 0.0));
@@ -212,7 +212,7 @@ vec3 computeComicLighting(
 
   // Stepped metallic/comic specular highlight
   if (specHatch > 0.15) {
-    vec3 H = normalize(L + V);
+    vec3 H = safeNormalize(L + V);
     float specStep = smoothstep(0.84, 0.88, max(dot(N, H), 0.0)) * shadow * specHatch;
     color += uSunColor * specStep * 0.38;
   }
@@ -242,13 +242,13 @@ vec3 computeComicLighting(
 
   // Optional expansion atmospheric disaster rim-light & sky tint (off by default at 0.0)
   if (uDisasterReentry > 0.001) {
-    float reentryRim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.2);
+    float reentryRim = pow(max(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 1e-5), 2.2);
     vec3 reentryCol = vec3(1.0, 0.38, 0.14);
     color = mix(color, color * vec3(1.12, 0.86, 0.72), clamp(uDisasterReentry * 0.38, 0.0, 0.55));
     color += reentryCol * (reentryRim * clamp(uDisasterReentry, 0.0, 1.5) * 0.48);
   }
   if (uIonStorm > 0.001) {
-    float ionRim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.4);
+    float ionRim = pow(max(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 1e-5), 2.4);
     vec3 ionCol = vec3(0.56, 0.34, 1.0);
     color = mix(color, color * vec3(0.84, 0.86, 1.14), clamp(uIonStorm * 0.36, 0.0, 0.55));
     color += ionCol * (ionRim * clamp(uIonStorm, 0.0, 1.5) * 0.42);

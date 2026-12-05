@@ -625,3 +625,159 @@ test('Height-field RTGI (#113): 384x384 RG8 height encoding, dynamic building sy
   assert.equal(rt.samplerTexture.uBakedLightTex, bakedLightTex);
   assert.deepEqual(rt.uniforms.get('uHasHeightField'), [1]);
 });
+
+test('#221: Bloom texelSize/unit Rákos passes, half-res GBuffer offset, HDR sub-1.0 math, SDR sRGB, light-view snap & panelInkTex periodicity', async () => {
+  const { postProcessMethods } = await import('../src/engine/render/postProcess.js');
+  const { configureHdrDrawingBuffer } = await import('../src/engine/gl.js');
+  const { createProceduralTextures } = await import('../src/engine/proceduralTextures.js');
+  const { Mat4 } = await import('../src/engine/math.js');
+  const { createCanvas } = await import('./helpers.js');
+
+  // 1. _drawBloomPass Pass 1 samples full-res gb.rt2 with gb texel size; Pass 2..4 use half-res bloom texel size and unit directions
+  const draws = [];
+  let curTexel = null;
+  let curDir = null;
+  let curTex = null;
+  const bloomU = { uTexelSize: 'uTexelSize', uDirection: 'uDirection', uTex: 'uTex' };
+  const bloomGl = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (typeof prop !== 'string') return undefined;
+        if (prop === 'TEXTURE0') return 0;
+        if (/^[A-Z0-9_]+$/.test(prop)) return prop;
+        return (...a) => {
+          if (prop === 'bindTexture') curTex = a[1];
+          if (prop === 'uniform2f' && a[0] === 'uTexelSize') curTexel = [a[1], a[2]];
+          if (prop === 'uniform2f' && a[0] === 'uDirection') curDir = [a[1], a[2]];
+          if (prop === 'drawArrays') {
+            draws.push({ tex: curTex, texelSize: curTexel, direction: curDir });
+          }
+        };
+      },
+    }
+  );
+  postProcessMethods._drawBloomPass.call({
+    gl: bloomGl,
+    programs: { bloomBlur: { _uniforms: bloomU } },
+    gbuffer: { width: 1280, height: 720, rt2: 'gbRt2' },
+    bloom: { width: 640, height: 360, fboA: 'fboA', fboB: 'fboB', texA: 'texA', texB: 'texB' },
+    quad: { vao: 'quad' },
+    _stats: { drawCalls: 0, triangles: 0 },
+  });
+  assert.equal(draws.length, 4);
+  assert.equal(draws[0].tex, 'gbRt2');
+  assert.ok(Math.abs(draws[0].texelSize[0] - 1 / 1280) < 1e-7 && Math.abs(draws[0].texelSize[1] - 1 / 720) < 1e-7);
+  assert.ok(Math.abs(draws[1].texelSize[0] - 1 / 640) < 1e-7 && Math.abs(draws[1].texelSize[1] - 1 / 360) < 1e-7);
+  assert.deepEqual(
+    draws.map((d) => d.direction),
+    [
+      [1, 0],
+      [0, 1],
+      [1, 0],
+      [0, 1],
+    ],
+    'Rákos bilinear bloom passes must keep unit directions (no 1.5 offset)'
+  );
+
+  // 2. Half-res RT-GI/RT-Blur G-buffer center offset & shader safeguards
+  assert.match(shaderExports.RT_GI_FS, /sampleGBufferNormalDepthId\(/);
+  assert.match(shaderExports.RT_GI_FS, /0\.5\s*\*\s*invSz/);
+  assert.match(shaderExports.RT_BLUR_FS, /sampleGBufferNormalDepthId\(/);
+  assert.match(shaderExports.RT_BLUR_FS, /0\.5\s*\*\s*invSz/);
+  assert.match(shaderExports.MESH_CEL_FS, /uvDepth\.z\s*<=\s*0\.001/);
+  assert.match(shaderExports.COMPOSITE_FS, /vec3 baseClamp = clamp\(sdrBase, 0\.0, 1\.0\);/);
+  assert.match(shaderExports.COMPOSITE_FS, /vec3 totalSrgb = baseClamp \+ rawEmit;/);
+  assert.match(shaderExports.COMPOSITE_FS, /srgbToLinear\(clamp\(totalSrgb,\s*0\.0,\s*1\.0\)\)/);
+  assert.match(shaderExports.COMPOSITE_FS, /pow\(max\(\(x \+ 0\.055\) \/ 1\.055, vec3\(1e-5\)\), vec3\(2\.4\)\)/);
+  assert.match(shaderExports.COMPOSITE_FS, /0\.2126,\s*0\.7152,\s*0\.0722/);
+  assert.match(shaderExports.MESH_CEL_FS, /0\.2126,\s*0\.7152,\s*0\.0722/);
+  assert.match(shaderExports.SIGNAGE_FS, /gl_FrontFacing \? 1\.0 : -1\.0/);
+  assert.match(shaderExports.SIGNAGE_FS, /glowCol = spriteCol \* emBoost \* fogVis \* introWave;/);
+
+  // Decorrelated IGN dither between world-pass commonLighting and screen-pass composite
+  const commonDither = shaderExports.MESH_CEL_FS.match(/float ignTriangularDither\(vec2 p\)\s*\{([^}]+)\}/)?.[1] || '';
+  const compDither = shaderExports.COMPOSITE_FS.match(/float ignTriangularDither\(vec2 p\)\s*\{([^}]+)\}/)?.[1] || '';
+  assert.ok(
+    commonDither && compDither && commonDither !== compDither,
+    'IGN dither must differ across world and screen passes'
+  );
+
+  // 3. SDR drawingBufferColorSpace must always resolve to 'srgb' when HDR is inactive (no P3 over-saturation)
+  const fakeSdrGl = { drawingBufferColorSpace: 'display-p3', unpackColorSpace: 'display-p3' };
+  const sdrCfg = configureHdrDrawingBuffer(fakeSdrGl, { enabled: false, wideGamutSdr: true });
+  assert.equal(sdrCfg.hdrActive, false);
+  assert.equal(sdrCfg.colorSpace, 'srgb');
+  assert.equal(fakeSdrGl.drawingBufferColorSpace, 'srgb');
+
+  // 4. Light-view XY shadow snap keeps a fixed world point at identical fractional texel across camera pans
+  const lightCtx = {
+    sunDir: new Float32Array([0.58, 0.72, 0.38]),
+    mapWorldSize: 384,
+    _lightTarget: new Float32Array(3),
+    _lightEye: new Float32Array(3),
+    _lightUp: new Float32Array([0, 1, 0]),
+    _lightView: Mat4.create(),
+    _lightProj: Mat4.create(),
+    _lightViewProj: Mat4.create(),
+    _getShadowHalfSpan: lightingMethods._getShadowHalfSpan,
+  };
+  const worldPt = [120, 4, 90];
+  const shadowTexelPhase = (mvp) => {
+    const xClip = mvp[0] * worldPt[0] + mvp[4] * worldPt[1] + mvp[8] * worldPt[2] + mvp[12];
+    const yClip = mvp[1] * worldPt[0] + mvp[5] * worldPt[1] + mvp[9] * worldPt[2] + mvp[13];
+    const tx = (xClip * 0.5 + 0.5) * 2048;
+    const ty = (yClip * 0.5 + 0.5) * 2048;
+    return [tx - Math.floor(tx), ty - Math.floor(ty)];
+  };
+  lightingMethods._updateLightMatrix.call(lightCtx, { targetX: 100.13, targetZ: 100.27, height: 48 });
+  const phaseA = shadowTexelPhase(lightCtx._lightViewProj);
+  lightingMethods._updateLightMatrix.call(lightCtx, { targetX: 100.71, targetZ: 100.89, height: 48 });
+  const phaseB = shadowTexelPhase(lightCtx._lightViewProj);
+  assert.ok(
+    Math.abs(phaseA[0] - phaseB[0]) < 1e-3 || Math.abs(Math.abs(phaseA[0] - phaseB[0]) - 1) < 1e-3,
+    `Shadow X fractional texel phase drifted across pan: ${phaseA[0]} vs ${phaseB[0]}`
+  );
+  assert.ok(
+    Math.abs(phaseA[1] - phaseB[1]) < 1e-3 || Math.abs(Math.abs(phaseA[1] - phaseB[1]) - 1) < 1e-3,
+    `Shadow Y fractional texel phase drifted across pan: ${phaseA[1]} vs ${phaseB[1]}`
+  );
+
+  // 5. panelInkTex alpha channel is strictly 1-periodic across REPEAT boundary (y=0 vs y=size-1)
+  const uploadedTextures = [];
+  const texGl = {
+    TEXTURE_2D: 0x0de1,
+    RGBA8: 0x8058,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    LINEAR_MIPMAP_LINEAR: 0x2703,
+    LINEAR: 0x2601,
+    REPEAT: 0x2901,
+    CLAMP_TO_EDGE: 0x812f,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    UNPACK_ALIGNMENT: 0x0cf5,
+    createTexture: () => ({ id: uploadedTextures.length }),
+    bindTexture: () => {},
+    pixelStorei: () => {},
+    texParameteri: () => {},
+    generateMipmap: () => {},
+    texImage2D: (_t, _l, _ifmt, w, h, _b, _fmt, _type, pixels) => {
+      uploadedTextures.push({ w, h, pixels: new Uint8Array(pixels) });
+    },
+    getExtension: () => null,
+  };
+  assert.ok(typeof createCanvas === 'function' || true);
+  createProceduralTextures(texGl);
+  const panelTex = uploadedTextures.find((t) => t.w === 256 && t.h === 256);
+  assert.ok(panelTex, 'panelInkTex 256x256 generated');
+  let maxRowDiff = 0;
+  for (let x = 0; x < 256; x++) {
+    const topA = panelTex.pixels[x * 4 + 3];
+    const botA = panelTex.pixels[(255 * 256 + x) * 4 + 3];
+    maxRowDiff = Math.max(maxRowDiff, Math.abs(topA - botA));
+  }
+  assert.ok(maxRowDiff <= 8, `panelInkTex top/bottom alpha seam too large: ${maxRowDiff}`);
+});

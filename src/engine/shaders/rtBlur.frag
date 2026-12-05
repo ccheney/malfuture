@@ -10,8 +10,15 @@ uniform vec2 uDirection;
 
 out vec4 outColor;
 
+vec4 sampleGBufferNormalDepthId(vec2 uv) {
+  vec2 sz = vec2(textureSize(uNormalDepthIdTex, 0));
+  vec2 invSz = 1.0 / max(sz, vec2(1.0));
+  vec2 halfTexel = 0.5 * invSz;
+  return texture(uNormalDepthIdTex, clamp(uv - halfTexel, halfTexel, 1.0 - halfTexel));
+}
+
 void main() {
-  vec4 c0 = texture(uNormalDepthIdTex, vUv);
+  vec4 c0 = sampleGBufferNormalDepthId(vUv);
   float d0 = c0.z;
   float id0 = c0.w;
   float weights[3];
@@ -27,7 +34,7 @@ void main() {
     float fi = float(i);
     for (int s = -1; s <= 1; s += 2) {
       vec2 suv = clamp(vUv + stepUv * (fi * float(s)), 0.002, 0.998);
-      vec4 cs = texture(uNormalDepthIdTex, suv);
+      vec4 cs = sampleGBufferNormalDepthId(suv);
       float sameSurface = 1.0 - step(0.002, abs(cs.w - id0)) * 0.65;
       float depthProx = exp(-abs(cs.z - d0) * 38.0);
       float w = weights[i] * sameSurface * depthProx;

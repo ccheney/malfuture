@@ -253,8 +253,8 @@ export function createPanelInkTexture(gl: WebGL2RenderingContext, size = 512): W
       const contour = 0.5 + 0.5 * Math.sin(wn * Math.PI * 4.0);
       const waterB = clamp(wn * 0.62 + contour * 0.38, 0, 1);
 
-      // ---- A: Warm Moebius Brush Variation ----
-      const brush = brushN1(u * 0.5 + v * 0.5, v) * 0.45 + brushN2(u, v * 0.65) * 0.35 + brushN3(u, v) * 0.2;
+      // ---- A: Warm Moebius Brush Variation (integer U/V periods so REPEAT wrap is seamless) ----
+      const brush = brushN1(u + v, v) * 0.45 + brushN2(u, v * 2) * 0.35 + brushN3(u, v) * 0.2;
       const brushA = clamp(0.45 + brush * 0.55, 0, 1);
 
       const idx = (y * size + x) * 4;

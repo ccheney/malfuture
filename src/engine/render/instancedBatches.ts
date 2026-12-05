@@ -360,13 +360,15 @@ export const instancedBatchesMethods = {
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
   },
 
-  _disposePropBatches(this: RendererContext): void {
+  _disposePropBatches(this: RendererContext, freeGpu = true): void {
     const gl = this.gl;
-    for (let i = 0; i < this._propBatches.length; i++) {
-      const batch = this._propBatches[i];
-      if (batch.vbo) gl.deleteBuffer(batch.vbo);
-      for (let p = 0; p < batch.parts.length; p++) {
-        if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
+    if (freeGpu && gl && !gl.isContextLost?.()) {
+      for (let i = 0; i < this._propBatches.length; i++) {
+        const batch = this._propBatches[i];
+        if (batch.vbo) gl.deleteBuffer(batch.vbo);
+        for (let p = 0; p < batch.parts.length; p++) {
+          if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
+        }
       }
     }
     this._propBatches = [];
@@ -608,14 +610,17 @@ export const instancedBatchesMethods = {
     if (boundAny) gl.bindBuffer(gl.ARRAY_BUFFER, null);
   },
 
-  _disposeDebrisBatches(this: RendererContext): void {
+  _disposeDebrisBatches(this: RendererContext, freeGpu = true): void {
     const gl = this.gl;
+    const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
     for (const key of ['rubbleMound', 'unitWreck'] as const) {
       const batch = this._debrisBatches[key];
       if (!batch) continue;
-      if (batch.vbo) gl.deleteBuffer(batch.vbo);
-      for (let p = 0; p < batch.parts.length; p++) {
-        if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
+      if (canFree) {
+        if (batch.vbo) gl.deleteBuffer(batch.vbo);
+        for (let p = 0; p < batch.parts.length; p++) {
+          if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
+        }
       }
       this._debrisBatches[key] = null;
     }
@@ -782,14 +787,17 @@ export const instancedBatchesMethods = {
     if (boundAny) gl.bindBuffer(gl.ARRAY_BUFFER, null);
   },
 
-  _disposeAmbientBatches(this: RendererContext): void {
+  _disposeAmbientBatches(this: RendererContext, freeGpu = true): void {
     const gl = this.gl;
+    const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
     for (const key of ['hoverCar', 'groundCar', 'civilian'] as const) {
       const batch = this._ambientBatches[key];
       if (!batch) continue;
-      if (batch.vbo) gl.deleteBuffer(batch.vbo);
-      for (let p = 0; p < batch.parts.length; p++) {
-        if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
+      if (canFree) {
+        if (batch.vbo) gl.deleteBuffer(batch.vbo);
+        for (let p = 0; p < batch.parts.length; p++) {
+          if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
+        }
       }
       this._ambientBatches[key] = null;
     }

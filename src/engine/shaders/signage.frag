@@ -112,8 +112,9 @@ void main() {
       float halo = exp(-r * r * 5.2) * (1.0 - smoothstep(0.75, 1.0, r));
       float shape = clamp(core * 0.95 + halo * 0.75, 0.0, 1.0);
       float emBoost = max(0.35, vFlags.y) * pulse * (1.0 + uWeatherNight * 0.95);
+      float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
       vec3 spriteCol = mix(vColor, vec3(1.0, 0.97, 0.90), core * 0.55);
-      vec3 glowCol = spriteCol * emBoost * fogVis;
+      vec3 glowCol = spriteCol * emBoost * fogVis * introWave;
       if (uHdrEnabled < 0.5) {
         float mg = max(1.0, max(glowCol.r, max(glowCol.g, glowCol.b)));
         glowCol /= mg;
@@ -121,7 +122,8 @@ void main() {
         glowCol = clamp(glowCol, vec3(0.0), vec3(2.8));
       }
       float outAlpha = clamp(shape * min(1.0, pulse * 0.95) * fogVis, 0.0, 1.0);
-      outColor = vec4(spriteCol * min(1.35, emBoost * 0.55) * outAlpha, outAlpha);
+      float introLit = mix(1.0, clamp(introWave, 0.22, 1.35), clamp(uIntroPowerWave.w, 0.0, 1.0));
+      outColor = vec4(spriteCol * min(1.35, emBoost * 0.55) * introLit * outAlpha, outAlpha);
       outNormalDepthId = vec4(0.5, 0.5, 1.0, 0.0);
       outEmissive = vec4(glowCol * shape, 0.0);
       return;
@@ -131,7 +133,7 @@ void main() {
     float h = clamp(vUv.y, 0.0, 1.0);
     float drift = sin(h * 5.2 - uTime * 1.35 + seed) * (0.06 + 0.16 * h);
     float puff = 0.055 * sin(h * 11.5 - uTime * 2.4 + seed * 2.1);
-    float halfW = mix(0.14, 0.44, pow(h, 0.65)) + puff;
+    float halfW = mix(0.14, 0.44, pow(max(h, 1e-5), 0.65)) + puff;
     float dCol = abs((vUv.x - 0.5) - drift) / max(0.08, halfW);
     if (dCol > 1.0) discard;
 
@@ -259,6 +261,9 @@ void main() {
   float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
   float fogVis = fogMasks.x * mix(0.26, 1.0, fogMasks.y);
   float nightBoost = 1.0 + uWeatherNight * 0.85;
+  if (isDeadSign < 0.5 && emBoost < 0.9) {
+    signCol *= mix(0.24, 1.0, clamp(emBoost / 0.9, 0.0, 1.0));
+  }
   float glowStrength = emBoost * nightBoost * flicker * scanline * deadGlowScale * introWave;
 
   vec3 litColor = signCol * scanline * flicker * mix(0.55, 1.0, fogMasks.y) * mix(1.0, clamp(introWave, 0.22, 1.35), clamp(uIntroPowerWave.w, 0.0, 1.0));
@@ -279,7 +284,7 @@ void main() {
     outGlow = clamp(outGlow, vec3(0.0), vec3(2.4));
   }
 
-  vec3 viewN = normalize(vViewNormal);
+  vec3 viewN = safeNormalize(vViewNormal) * (gl_FrontFacing ? 1.0 : -1.0);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
   float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
 
