@@ -344,7 +344,18 @@ test('Ground decal layer (#83): < 2 MB combined memory, markings, hazard hues, s
       ],
     },
     sceneSites: [
-      { id: 'heli', kitId: 'logistics_helipad_depot', state: 'intact', tx: 40, tz: 40, x: 81, z: 81, yaw: 0 },
+      {
+        id: 'heli',
+        kitId: 'logistics_helipad_depot',
+        state: 'intact',
+        tx: 40,
+        tz: 40,
+        x: 81,
+        z: 81,
+        yaw: 0,
+        padRadius: 2,
+        wetApron: true, // set by the composer; the decal layer follows it
+      },
       { id: 'motor', kitId: 'roadside_motor_pool', state: 'intact', tx: 60, tz: 40, x: 121, z: 81, yaw: 0.4 },
       { id: 'crash', kitId: 'crashed_ship', state: 'ruined', tx: 80, tz: 40, x: 161, z: 81, yaw: 0 },
     ],

@@ -126,6 +126,36 @@ export function collectOpenFlatDustDevils(
   return out;
 }
 
+interface AmbientPropSource {
+  prop: PropInstanceLike;
+  index: number;
+}
+
+interface AmbientPropSources {
+  len: number;
+  lamps: AmbientPropSource[];
+  skyDrones: AmbientPropSource[];
+}
+
+const _ambientPropSourceCache = new WeakMap<object, AmbientPropSources>();
+
+/** Per-map lists of high-mast lamps and skyDrone props, rebuilt only when the props array changes. */
+function getAmbientPropSources(staticProps: readonly PropInstanceLike[]): AmbientPropSources {
+  const cached = _ambientPropSourceCache.get(staticProps);
+  if (cached && cached.len === staticProps.length) return cached;
+  const lamps: AmbientPropSource[] = [];
+  const skyDrones: AmbientPropSource[] = [];
+  for (let i = 0; i < staticProps.length; i++) {
+    const p = staticProps[i];
+    if (!p) continue;
+    if (HIGH_MAST_LAMP_HEIGHT[p.type] !== undefined) lamps.push({ prop: p, index: i });
+    else if (p.type === 'skyDrone') skyDrones.push({ prop: p, index: i });
+  }
+  const built = { len: staticProps.length, lamps, skyDrones };
+  _ambientPropSourceCache.set(staticProps, built);
+  return built;
+}
+
 /**
  * Collect fluttering moth clusters under high-mast lamps (dead/destroyed lamps excluded).
  */
@@ -141,12 +171,11 @@ export function collectHighMastLampMoths(
   const minZ = bounds ? bounds.minZ : -1e9;
   const maxZ = bounds ? bounds.maxZ : 1e9;
   const out: LampMothCluster[] = [];
-  const stride = Math.max(1, Math.floor(staticProps.length / 450));
-  for (let i = 0; i < staticProps.length && out.length < 14; i += stride) {
-    const p = staticProps[i];
-    if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
-    const hOff = HIGH_MAST_LAMP_HEIGHT[p.type];
-    if (hOff === undefined) continue;
+  const lamps = getAmbientPropSources(staticProps).lamps;
+  for (let k = 0; k < lamps.length && out.length < 14; k++) {
+    const { prop: p, index: i } = lamps[k];
+    if (p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+    const hOff = HIGH_MAST_LAMP_HEIGHT[p.type] ?? 0;
     const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
     const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
     if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
@@ -209,10 +238,11 @@ export function collectIndustrialSkyDrones(
     }
   }
 
-  if (Array.isArray(staticProps)) {
-    for (let i = 0; i < staticProps.length && out.length < 10; i++) {
-      const p = staticProps[i];
-      if (!p || p.type !== 'skyDrone' || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+  if (Array.isArray(staticProps) && staticProps.length > 0) {
+    const drones = getAmbientPropSources(staticProps).skyDrones;
+    for (let k = 0; k < drones.length && out.length < 10; k++) {
+      const { prop: p, index: i } = drones[k];
+      if (p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
       const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
       const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
       const gy =

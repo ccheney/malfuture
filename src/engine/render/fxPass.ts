@@ -192,91 +192,195 @@ export interface HeroSmokeColumnInstance {
 export interface EmissiveSpriteCollectOptions {
   reliefLevel?: number;
   camBounds?: CullBounds | null;
-  isWorldVisible?: ((wx: number, wz: number) => boolean) | null;
+  /** Static scenery shows in explored fog, the same rule the prop instances follow. */
+  isWorldExplored?: ((wx: number, wz: number) => boolean) | null;
   sampleTerrainHeight?: ((wx: number, wz: number) => number) | null;
   maxSprites?: number;
 }
 
 const MAX_PREBLOOM_SPRITES = 256;
 const MAX_SMOKE_COLUMNS = 32;
-const MAX_WET_APRONS = 64;
 
-export interface WetApronQuad {
+/**
+ * Blink phase in [0, 1) for an obstruction beacon at world (wx, wz). The prop instance shader
+ * (`propInstanced.vert`) derives the same phase from its instance origin, so a beacon's
+ * pre-bloom halo and its lamp blink in step.
+ */
+export function beaconBlinkPhase(wx: number, wz: number): number {
+  const v = wx * 0.173 + wz * 0.127;
+  return v - Math.floor(v);
+}
+
+function propWorldX(p: PropInstanceLike): number {
+  return p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+}
+
+function propWorldZ(p: PropInstanceLike): number {
+  return p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+}
+
+function isPropLit(p: PropInstanceLike | null | undefined): boolean {
+  return !!p && p.state !== 'destroyed' && !isDeadPropColorStyle(p.colorStyle);
+}
+
+interface SpriteSource {
+  prop: PropInstanceLike;
+  spec: EmissiveSpriteSpec;
+  index: number;
+}
+
+interface SmokeSiteLike {
+  kitId?: string;
+  state?: string;
+  x?: number;
+  z?: number;
+  propIds?: ReadonlyArray<number>;
+}
+
+interface SmokeSource {
+  /** The prop whose liveness gates the column (the prop itself, or a site's nucleus prop). */
+  nucleus: PropInstanceLike | null;
   x: number;
-  y: number;
   z: number;
-  halfSpan: number;
-  reflectMask: number;
+  /** Fixed base height when known (prop y); otherwise sampled from the terrain. */
+  baseY: number | null;
+  offY: number;
+  width: number;
+  height: number;
+  kind: 'refinery' | 'crash';
+  color: readonly [number, number, number];
+  emberIntensity: number;
   seed: number;
+  /** Last nucleus state seen while the tile was visible; fog keeps the remembered column. */
+  seenLit: boolean;
+}
+
+interface StaticFxSources {
+  props: readonly PropInstanceLike[] | null;
+  propsLen: number;
+  sites: readonly SmokeSiteLike[] | null;
+  sitesLen: number;
+  sprites: SpriteSource[];
+  propSmoke: SmokeSource[];
+  siteSmoke: SmokeSource[];
+}
+
+// Sprites depend on the props only; smoke also reads the site list. Separate caches keep the two
+// callers from evicting each other every frame.
+const _spriteSourceCache = new WeakMap<object, StaticFxSources>();
+const _smokeSourceCache = new WeakMap<object, StaticFxSources>();
+
+function buildStaticFxSources(
+  props: readonly PropInstanceLike[] | null,
+  sites: readonly SmokeSiteLike[] | null
+): StaticFxSources {
+  const sprites: SpriteSource[] = [];
+  const propSmoke: SmokeSource[] = [];
+  const siteSmoke: SmokeSource[] = [];
+  const propById = new Map<number, PropInstanceLike>();
+
+  if (props) {
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      if (!p) continue;
+      const pid = (p as PropInstanceLike & { id?: number }).id;
+      if (typeof pid === 'number') propById.set(pid, p);
+      const spec = EMISSIVE_SPRITE_SPECS[p.type];
+      if (spec) sprites.push({ prop: p, spec, index: i });
+
+      const isFlareProp = p.type === 'refineryColumnCluster' || p.type === 'industrialFlareStack';
+      const isCrashProp = p.type === 'crashed_hulk_mid';
+      if (!isFlareProp && !isCrashProp) continue;
+      const wx = propWorldX(p);
+      const wz = propWorldZ(p);
+      const sc = p.scale ?? 1.0;
+      const yaw = p.yaw ?? 0;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      const dx = p.type === 'refineryColumnCluster' ? 0.95 * sc : 0;
+      const dz = p.type === 'refineryColumnCluster' ? 0.52 * sc : 0;
+      propSmoke.push({
+        nucleus: p,
+        x: wx + dx * cosY + dz * sinY,
+        z: wz - dx * sinY + dz * cosY,
+        baseY: typeof p.y === 'number' && Number.isFinite(p.y) ? p.y : null,
+        offY: isCrashProp ? 1.1 * sc : 4.5 * sc,
+        width: isCrashProp ? 3.2 : 2.35,
+        height: isCrashProp ? 15.5 : 18.0,
+        kind: isCrashProp ? 'crash' : 'refinery',
+        color: isCrashProp ? [0.16, 0.15, 0.17] : [0.22, 0.21, 0.24],
+        emberIntensity: isCrashProp ? 0.72 : 1.15,
+        seed: p.seed ?? i * 1.13 + wx * 0.11,
+        seenLit: true,
+      });
+    }
+  }
+
+  if (sites) {
+    for (let i = 0; i < sites.length; i++) {
+      const s = sites[i];
+      if (!s || typeof s.x !== 'number' || typeof s.z !== 'number') continue;
+      if (s.state === 'abandoned') continue;
+      const kitId = String(s.kitId || '').toLowerCase();
+      const isCrash = kitId.includes('crashed_ship') || kitId.includes('crash');
+      const isRefinery = kitId.includes('refinery') || kitId.includes('flare_stack');
+      if (!isCrash && !isRefinery) continue;
+      const nucleusId = Array.isArray(s.propIds) && s.propIds.length > 0 ? s.propIds[0] : undefined;
+      siteSmoke.push({
+        nucleus: nucleusId !== undefined ? (propById.get(nucleusId) ?? null) : null,
+        x: s.x,
+        z: s.z,
+        baseY: null,
+        offY: isCrash ? 1.2 : 4.4,
+        width: isCrash ? 3.2 : 2.4,
+        height: isCrash ? 15.5 : 18.0,
+        kind: isCrash ? 'crash' : 'refinery',
+        color: isCrash ? [0.16, 0.15, 0.17] : [0.22, 0.21, 0.24],
+        emberIntensity: isCrash ? 0.75 : 1.1,
+        seed: i * 2.17 + s.x * 0.07,
+        seenLit: true,
+      });
+    }
+  }
+
+  return {
+    props,
+    propsLen: props ? props.length : 0,
+    sites,
+    sitesLen: sites ? sites.length : 0,
+    sprites,
+    propSmoke,
+    siteSmoke,
+  };
 }
 
 /**
- * Pure helper collecting wet reflect mask quads for scene pads and service aprons during rain
- * so truck-stop and forecourt signs smear in rtGi / wet reflection pass.
+ * Per-map candidate lists for emissive sprites and smoke columns. Built once per props array
+ * (and rebuilt when it or the site list changes), so the per-frame work is culling, fog and
+ * liveness over the short candidate lists instead of a scan of every prop.
  */
-export function collectWetApronQuads(
-  sim: RenderSimulationLike | null | undefined,
-  camBounds: CullBounds | null | undefined,
-  wetness: number,
-  snow: number,
-  ssrEnabled: boolean,
-  isWorldVisible?: ((wx: number, wz: number) => boolean) | null,
-  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null
-): WetApronQuad[] {
-  if (!ssrEnabled || wetness <= 0.05 || snow >= 0.75) return [];
-  const sites = (
-    sim?.map as
-      | {
-          sceneSites?: Array<{
-            kitId?: string;
-            state?: string;
-            x?: number;
-            z?: number;
-            padRadius?: number;
-            wetApron?: boolean;
-          }>;
-        }
-      | null
-      | undefined
-  )?.sceneSites;
-  if (!Array.isArray(sites) || sites.length === 0) return [];
-
-  const out: WetApronQuad[] = [];
-  const reflectMask = clamp(0.36 + wetness * 0.46, 0.2, 0.86);
-  for (let i = 0; i < sites.length && out.length < MAX_WET_APRONS; i++) {
-    const s = sites[i];
-    if (!s || typeof s.x !== 'number' || typeof s.z !== 'number') continue;
-    const isApron =
-      s.wetApron === true ||
-      (typeof s.padRadius === 'number' && s.padRadius > 0) ||
-      /truck_stop|forecourt|depot|container|substation|refinery|helipad|tank_farm|checkpoint/i.test(
-        String(s.kitId || '')
-      );
-    if (!isApron) continue;
-    const padRad = typeof s.padRadius === 'number' && s.padRadius > 0 ? s.padRadius : 1;
-    const halfSpan = (padRad + 0.65) * TILE_SIZE;
-    if (camBounds) {
-      if (
-        s.x + halfSpan < camBounds.minX ||
-        s.x - halfSpan > camBounds.maxX ||
-        s.z + halfSpan < camBounds.minZ ||
-        s.z - halfSpan > camBounds.maxZ
-      ) {
-        continue;
-      }
-    }
-    if (isWorldVisible && !isWorldVisible(s.x, s.z)) continue;
-    const wy = (sampleTerrainHeight ? sampleTerrainHeight(s.x, s.z) : 0) + 0.04;
-    out.push({
-      x: s.x,
-      y: wy,
-      z: s.z,
-      halfSpan,
-      reflectMask,
-      seed: i * 1.73 + s.x * 0.13 + s.z * 0.17,
-    });
+function getStaticFxSources(
+  staticProps: readonly PropInstanceLike[] | null | undefined,
+  sites: readonly SmokeSiteLike[] | null | undefined,
+  cache: WeakMap<object, StaticFxSources>
+): StaticFxSources {
+  const props = Array.isArray(staticProps) ? staticProps : null;
+  const siteList = Array.isArray(sites) ? sites : null;
+  const key: object | null = props ?? siteList;
+  if (!key) return buildStaticFxSources(null, null);
+  const cached = cache.get(key);
+  if (
+    cached &&
+    cached.props === props &&
+    cached.propsLen === (props ? props.length : 0) &&
+    cached.sites === siteList &&
+    cached.sitesLen === (siteList ? siteList.length : 0)
+  ) {
+    return cached;
   }
-  return out;
+  const built = buildStaticFxSources(props, siteList);
+  cache.set(key, built);
+  return built;
 }
 
 const SPRITE_SUBTYPE_FLAG: Record<EmissiveSpriteKind, number> = {
@@ -301,17 +405,16 @@ export function collectEmissiveSpriteCandidates(
   const shedHalfNonHero = reliefLevel >= 2 && !heroOnly;
   const maxSprites = Math.max(1, Math.floor(options.maxSprites ?? MAX_PREBLOOM_SPRITES));
   const bounds = options.camBounds ?? null;
-  const isVisible = options.isWorldVisible ?? null;
+  const isExplored = options.isWorldExplored ?? null;
   const sampleH = options.sampleTerrainHeight ?? null;
 
+  const sources = getStaticFxSources(staticProps, null, _spriteSourceCache).sprites;
   const out: EmissiveSpriteInstance[] = [];
   let nonHeroSeen = 0;
 
-  for (let i = 0; i < staticProps.length && out.length < maxSprites; i++) {
-    const p = staticProps[i];
-    if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
-    const spec = EMISSIVE_SPRITE_SPECS[p.type];
-    if (!spec) continue;
+  for (let k = 0; k < sources.length && out.length < maxSprites; k++) {
+    const { prop: p, spec, index: i } = sources[k];
+    if (!isPropLit(p)) continue;
     if (heroOnly && !spec.hero) continue;
     if (!spec.hero) {
       const keep = !shedHalfNonHero || (nonHeroSeen & 1) === 0;
@@ -319,14 +422,14 @@ export function collectEmissiveSpriteCandidates(
       if (!keep) continue;
     }
 
-    const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
-    const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+    const wx = propWorldX(p);
+    const wz = propWorldZ(p);
     if (bounds) {
       if (wx + 4 < bounds.minX || wx - 4 > bounds.maxX || wz + 4 < bounds.minZ || wz - 4 > bounds.maxZ) {
         continue;
       }
     }
-    if (isVisible && !isVisible(wx, wz)) continue;
+    if (isExplored && !isExplored(wx, wz)) continue;
 
     const wy = typeof p.y === 'number' && Number.isFinite(p.y) ? p.y : sampleH ? sampleH(wx, wz) : 0;
     const baseScale = p.scale ?? 1.0;
@@ -348,7 +451,8 @@ export function collectEmissiveSpriteCandidates(
       emissive: spec.emissive,
       kind: spec.kind,
       color: spec.color,
-      seed: p.seed ?? i * 1.37 + wx * 0.19 + wz * 0.23,
+      // Beacons share their blink phase with the prop instance; the other kinds only flicker.
+      seed: spec.kind === 'beacon' ? beaconBlinkPhase(wx, wz) : (p.seed ?? i * 1.37 + wx * 0.19 + wz * 0.23),
       hero: spec.hero,
     });
   }
@@ -358,13 +462,18 @@ export function collectEmissiveSpriteCandidates(
 /**
  * Pure helper collecting cheap landmark smoke-column ribbons for refineries and crash sites.
  * Visible from two screens away and active at ALL PerfGovernor levels (0..4).
+ *
+ * Fog: props and scene sites are static scenery and show once explored (`isWorldExplored`).
+ * Columns read from `sim.buildings` follow live vision (`isWorldVisible`). A site's column goes
+ * out with its nucleus prop (`propIds[0]`).
  */
 export function collectHeroSmokeColumns(
   sim: RenderSimulationLike | null | undefined,
   staticProps: readonly PropInstanceLike[] | null | undefined,
   camBounds: CullBounds | null | undefined,
-  isWorldVisible?: ((wx: number, wz: number) => boolean) | null,
-  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null
+  isWorldExplored?: ((wx: number, wz: number) => boolean) | null,
+  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null,
+  isWorldVisible?: ((wx: number, wz: number) => boolean) | null
 ): HeroSmokeColumnInstance[] {
   const out: HeroSmokeColumnInstance[] = [];
   const spanX = camBounds ? Math.max(48, camBounds.maxX - camBounds.minX) : 96;
@@ -377,10 +486,13 @@ export function collectHeroSmokeColumns(
   const maxZ = camBounds ? camBounds.maxZ + marginZ : Infinity;
   const minDistSq = 8.0 * 8.0;
 
-  const pushColumn = (col: HeroSmokeColumnInstance): void => {
+  const pushColumn = (
+    col: HeroSmokeColumnInstance,
+    fogTest: ((wx: number, wz: number) => boolean) | null | undefined
+  ): void => {
     if (out.length >= MAX_SMOKE_COLUMNS) return;
     if (col.x < minX || col.x > maxX || col.z < minZ || col.z > maxZ) return;
-    if (isWorldVisible && !isWorldVisible(col.x, col.z)) return;
+    if (fogTest && !fogTest(col.x, col.z)) return;
     for (let i = 0; i < out.length; i++) {
       const dx = col.x - out[i].x;
       const dz = col.z - out[i].z;
@@ -389,68 +501,50 @@ export function collectHeroSmokeColumns(
     out.push(col);
   };
 
+  const pushSource = (src: SmokeSource): void => {
+    const gy = src.baseY ?? (sampleTerrainHeight ? sampleTerrainHeight(src.x, src.z) : 0);
+    pushColumn(
+      {
+        x: src.x,
+        y: gy + src.offY,
+        z: src.z,
+        width: src.width,
+        height: src.height,
+        kind: src.kind,
+        color: src.color,
+        emberIntensity: src.emberIntensity,
+        seed: src.seed,
+      },
+      isWorldExplored
+    );
+  };
+
+  // A column follows its nucleus prop, but only learns of a change while the tile is in sight,
+  // the same rule as the light map. In fog it keeps the state last seen.
+  const nucleusLit = (src: SmokeSource): boolean => {
+    if (!src.nucleus) return true;
+    if (!isWorldVisible || isWorldVisible(src.x, src.z)) src.seenLit = isPropLit(src.nucleus);
+    return src.seenLit;
+  };
+
+  const sites = (sim?.map as { sceneSites?: SmokeSiteLike[] } | null | undefined)?.sceneSites;
+  const sources = getStaticFxSources(staticProps, sites, _smokeSourceCache);
+
   // 1. Static props (refinery flare stacks & crashed ship center hulls)
-  if (Array.isArray(staticProps)) {
-    for (let i = 0; i < staticProps.length && out.length < MAX_SMOKE_COLUMNS; i++) {
-      const p = staticProps[i];
-      if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
-      const isFlareProp = p.type === 'refineryColumnCluster' || p.type === 'industrialFlareStack';
-      const isCrashProp = p.type === 'crashed_hulk_mid';
-      if (!isFlareProp && !isCrashProp) continue;
-      const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
-      const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
-      const wy =
-        typeof p.y === 'number' && Number.isFinite(p.y) ? p.y : sampleTerrainHeight ? sampleTerrainHeight(wx, wz) : 0;
-      const sc = p.scale ?? 1.0;
-      const yaw = p.yaw ?? 0;
-      const cosY = Math.cos(yaw);
-      const sinY = Math.sin(yaw);
-      const dx = p.type === 'refineryColumnCluster' ? 0.95 * sc : 0;
-      const dz = p.type === 'refineryColumnCluster' ? 0.52 * sc : 0;
-      const baseOffY = isCrashProp ? 1.1 * sc : 4.5 * sc;
-      pushColumn({
-        x: wx + dx * cosY + dz * sinY,
-        y: wy + baseOffY,
-        z: wz - dx * sinY + dz * cosY,
-        width: isCrashProp ? 3.2 : 2.35,
-        height: isCrashProp ? 15.5 : 18.0,
-        kind: isCrashProp ? 'crash' : 'refinery',
-        color: isCrashProp ? [0.16, 0.15, 0.17] : [0.22, 0.21, 0.24],
-        emberIntensity: isCrashProp ? 0.72 : 1.15,
-        seed: p.seed ?? i * 1.13 + wx * 0.11,
-      });
-    }
+  for (let i = 0; i < sources.propSmoke.length && out.length < MAX_SMOKE_COLUMNS; i++) {
+    const src = sources.propSmoke[i];
+    if (!nucleusLit(src)) continue;
+    pushSource(src);
   }
 
-  // 2. Scene sites (refinery / refinery_flare_stack / crashed_ship)
-  const sites = (
-    sim?.map as { sceneSites?: Array<{ kitId?: string; state?: string; x?: number; z?: number }> } | null | undefined
-  )?.sceneSites;
-  if (Array.isArray(sites)) {
-    for (let i = 0; i < sites.length && out.length < MAX_SMOKE_COLUMNS; i++) {
-      const s = sites[i];
-      if (!s || typeof s.x !== 'number' || typeof s.z !== 'number') continue;
-      if (s.state === 'abandoned') continue;
-      const kitId = String(s.kitId || '').toLowerCase();
-      const isCrash = kitId.includes('crashed_ship') || kitId.includes('crash');
-      const isRefinery = kitId.includes('refinery') || kitId.includes('flare_stack');
-      if (!isCrash && !isRefinery) continue;
-      const gy = sampleTerrainHeight ? sampleTerrainHeight(s.x, s.z) : 0;
-      pushColumn({
-        x: s.x,
-        y: gy + (isCrash ? 1.2 : 4.4),
-        z: s.z,
-        width: isCrash ? 3.2 : 2.4,
-        height: isCrash ? 15.5 : 18.0,
-        kind: isCrash ? 'crash' : 'refinery',
-        color: isCrash ? [0.16, 0.15, 0.17] : [0.22, 0.21, 0.24],
-        emberIntensity: isCrash ? 0.75 : 1.1,
-        seed: i * 2.17 + s.x * 0.07,
-      });
-    }
+  // 2. Scene sites (refinery_flare_works / crashed_ship), gated on their nucleus prop
+  for (let i = 0; i < sources.siteSmoke.length && out.length < MAX_SMOKE_COLUMNS; i++) {
+    const src = sources.siteSmoke[i];
+    if (!nucleusLit(src)) continue;
+    pushSource(src);
   }
 
-  // 3. Player refinery buildings
+  // 3. Player refinery buildings (live vision)
   const buildings = sim?.buildings;
   if (Array.isArray(buildings)) {
     for (let i = 0; i < buildings.length && out.length < MAX_SMOKE_COLUMNS; i++) {
@@ -459,17 +553,20 @@ export function collectHeroSmokeColumns(
       const bx = b.x ?? 0;
       const bz = b.z ?? 0;
       const by = b.y ?? (sampleTerrainHeight ? sampleTerrainHeight(bx, bz) : 0);
-      pushColumn({
-        x: bx,
-        y: by + 3.8,
-        z: bz,
-        width: 2.1,
-        height: 15.0,
-        kind: 'refinery',
-        color: [0.24, 0.23, 0.26],
-        emberIntensity: 0.95,
-        seed: (b.id ?? i) * 1.41,
-      });
+      pushColumn(
+        {
+          x: bx,
+          y: by + 3.8,
+          z: bz,
+          width: 2.1,
+          height: 15.0,
+          kind: 'refinery',
+          color: [0.24, 0.23, 0.26],
+          emberIntensity: 0.95,
+          seed: (b.id ?? i) * 1.41,
+        },
+        isWorldVisible
+      );
     }
   }
 
@@ -1217,6 +1314,11 @@ export const fxPassMethods = {
     this._pushTacticalMarkersFx(sim, camera, uiState, time);
   },
 
+  /**
+   * Pre-bloom MRT pass for emissive sprites and hero smoke ribbons. Runs after the G-buffer and
+   * signage passes (so it does not depend on live signage being on) and before bloom and RTGI.
+   * It binds the G-buffer itself.
+   */
   _drawEmissiveSpritesAndSmokePass(
     this: RendererContext,
     sim: RenderSimulationLike | null | undefined,
@@ -1229,29 +1331,22 @@ export const fxPassMethods = {
 
     const camBounds = this._ambientCullBounds || this._computeAmbientCullBounds(camera);
     const isWorldVis = (wx: number, wz: number): boolean => this._isWorldVisible(sim, wx, wz);
+    const isWorldExplored = (wx: number, wz: number): boolean =>
+      this._isBuildingExplored(sim, Math.floor(wx / TILE_SIZE), Math.floor(wz / TILE_SIZE), 1, 1);
     const sampleH = (wx: number, wz: number): number => this.sampleTerrainHeight(wx, wz);
 
-    const smokeCols = collectHeroSmokeColumns(sim, this.staticProps, camBounds, isWorldVis, sampleH);
+    const smokeCols = collectHeroSmokeColumns(sim, this.staticProps, camBounds, isWorldExplored, sampleH, isWorldVis);
     const sprites = collectEmissiveSpriteCandidates(this.staticProps, {
       reliefLevel: this.perfRelief?.level ?? 0,
       camBounds,
-      isWorldVisible: isWorldVis,
+      isWorldExplored,
       sampleTerrainHeight: sampleH,
     });
-    const wetAprons = collectWetApronQuads(
-      sim,
-      camBounds,
-      this._envUniforms?.wetness ?? 0,
-      this._envUniforms?.snow ?? 0,
-      this.perfRelief?.enableWetCurbSsr !== false,
-      isWorldVis,
-      sampleH
-    );
 
-    if (smokeCols.length === 0 && sprites.length === 0 && wetAprons.length === 0) return;
+    if (smokeCols.length === 0 && sprites.length === 0) return;
 
     let state = _preBloomBatchByCtx.get(this);
-    const maxQuads = MAX_SMOKE_COLUMNS + MAX_PREBLOOM_SPRITES + MAX_WET_APRONS;
+    const maxQuads = MAX_SMOKE_COLUMNS + MAX_PREBLOOM_SPRITES;
     if (!state) {
       state = {
         batch: createDynamicBuffer(gl, maxQuads * 4, maxQuads * 6) as DynamicBufferLike,
@@ -1267,6 +1362,28 @@ export const fxPassMethods = {
     let vFloat = 0;
     let iIdx = 0;
 
+    let qr = 0;
+    let qg = 0;
+    let qb = 0;
+    let qfx = 0;
+    let qfy = 0;
+    let qfz = 0;
+    const pushV = (px: number, py: number, pz: number, u: number, v: number): void => {
+      verts[vFloat++] = px;
+      verts[vFloat++] = py;
+      verts[vFloat++] = pz;
+      verts[vFloat++] = 0;
+      verts[vFloat++] = 1;
+      verts[vFloat++] = 0;
+      verts[vFloat++] = u;
+      verts[vFloat++] = v;
+      verts[vFloat++] = qr;
+      verts[vFloat++] = qg;
+      verts[vFloat++] = qb;
+      verts[vFloat++] = qfx;
+      verts[vFloat++] = qfy;
+      verts[vFloat++] = qfz;
+    };
     const pushQuad = (
       x0: number,
       y0: number,
@@ -1287,22 +1404,12 @@ export const fxPassMethods = {
       flagY: number,
       flagZ: number
     ): void => {
-      const pushV = (px: number, py: number, pz: number, u: number, v: number): void => {
-        verts[vFloat++] = px;
-        verts[vFloat++] = py;
-        verts[vFloat++] = pz;
-        verts[vFloat++] = 0;
-        verts[vFloat++] = 1;
-        verts[vFloat++] = 0;
-        verts[vFloat++] = u;
-        verts[vFloat++] = v;
-        verts[vFloat++] = r;
-        verts[vFloat++] = g;
-        verts[vFloat++] = b;
-        verts[vFloat++] = flagX;
-        verts[vFloat++] = flagY;
-        verts[vFloat++] = flagZ;
-      };
+      qr = r;
+      qg = g;
+      qb = b;
+      qfx = flagX;
+      qfy = flagY;
+      qfz = flagZ;
       pushV(x0, y0, z0, 0, 0);
       pushV(x1, y1, z1, 1, 0);
       pushV(x2, y2, z2, 1, 1);
@@ -1389,34 +1496,10 @@ export const fxPassMethods = {
     }
     const spriteIndexCount = iIdx - smokeIndexCount;
 
-    // 3. Wet apron surface reflect mask quads (written to gbuffer.rt2.a during rain for rtGi sign smearing)
-    for (let i = 0; i < wetAprons.length; i++) {
-      const wa = wetAprons[i];
-      pushQuad(
-        wa.x - wa.halfSpan,
-        wa.y,
-        wa.z - wa.halfSpan,
-        wa.x + wa.halfSpan,
-        wa.y,
-        wa.z - wa.halfSpan,
-        wa.x + wa.halfSpan,
-        wa.y,
-        wa.z + wa.halfSpan,
-        wa.x - wa.halfSpan,
-        wa.y,
-        wa.z + wa.halfSpan,
-        0,
-        0,
-        0,
-        -3.0,
-        wa.reflectMask,
-        wa.seed
-      );
-    }
-    const apronIndexCount = iIdx - smokeIndexCount - spriteIndexCount;
-
     state.batch.update(verts, vBase, indices, iIdx);
 
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
+    gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);
     gl.useProgram(prog);
     this._bindCommonLightingUniforms(prog, camera, time);
     const u = prog._uniforms;
@@ -1430,36 +1513,22 @@ export const fxPassMethods = {
     gl.enable(gl.BLEND);
     gl.bindVertexArray(state.batch.vao);
 
+    // The shader writes premultiplied colour on both attachments. Each attachment blends with its
+    // own output alpha, and the alpha channel is kept (ZERO, ONE) because emissive alpha holds the
+    // reflect mask. Smoke is "over": its emissive alpha is its coverage, so it hides glow behind it.
     if (smokeIndexCount > 0) {
-      if (gl.blendFuncSeparate) {
-        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-      } else {
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      }
+      gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       gl.drawElements(gl.TRIANGLES, smokeIndexCount, gl.UNSIGNED_INT, 0);
       this._stats.drawCalls++;
       this._stats.triangles += smokeIndexCount / 3;
     }
 
+    // Sprites are additive light on both attachments.
     if (spriteIndexCount > 0) {
-      if (gl.blendFuncSeparate) {
-        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
-      } else {
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-      }
+      gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
       gl.drawElements(gl.TRIANGLES, spriteIndexCount, gl.UNSIGNED_INT, smokeIndexCount * 4);
       this._stats.drawCalls++;
       this._stats.triangles += spriteIndexCount / 3;
-    }
-
-    if (apronIndexCount > 0) {
-      gl.drawBuffers?.([gl.NONE, gl.NONE, gl.COLOR_ATTACHMENT2]);
-      gl.colorMask?.(false, false, false, true);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.drawElements(gl.TRIANGLES, apronIndexCount, gl.UNSIGNED_INT, (smokeIndexCount + spriteIndexCount) * 4);
-      gl.colorMask?.(true, true, true, true);
-      this._stats.drawCalls++;
-      this._stats.triangles += apronIndexCount / 3;
     }
 
     gl.bindVertexArray(null);
@@ -1468,5 +1537,6 @@ export const fxPassMethods = {
     gl.depthFunc(gl.LESS);
     gl.enable(gl.CULL_FACE);
     gl.drawBuffers?.([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
 };

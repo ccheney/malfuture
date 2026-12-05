@@ -556,3 +556,242 @@ test('Item 2: the bake tone curve maps luminance and caps the brightest channel'
   tonemapBakedLightTexel(0, 0, 0, out);
   assert.deepEqual(out, [0, 0, 0]);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Items 5 and 12: pre-bloom sprites and smoke columns
+// ---------------------------------------------------------------------------------------------
+
+/** A WebGL2 stand-in that records every call; constants resolve to their own names. */
+function makeRecordingGl() {
+  const calls = [];
+  const gl = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (typeof prop !== 'string') return undefined;
+        if (/^[A-Z0-9_]+$/.test(prop)) return prop;
+        return (...args) => {
+          calls.push([prop, ...args]);
+          return prop.startsWith('create') ? { name: prop } : undefined;
+        };
+      },
+    }
+  );
+  return { gl, calls };
+}
+
+/** Fog with an explicit per-tile state (0 unexplored, 1 explored, 2 visible). */
+function makeTileFog(fill) {
+  const grid = new Uint8Array(MAP_TILES * MAP_TILES).fill(fill);
+  const at = (wx, wz) => grid[Math.floor(wz / TILE) * MAP_TILES + Math.floor(wx / TILE)];
+  return {
+    grid,
+    version: 1,
+    isWorldVisible: (wx, wz) => at(wx, wz) === 2,
+    isWorldExplored: (wx, wz) => at(wx, wz) >= 1,
+    isFootprintExplored: (tx, tz, w, h) => {
+      for (let z = tz; z < tz + h; z++) for (let x = tx; x < tx + w; x++) if (grid[z * MAP_TILES + x] >= 1) return true;
+      return false;
+    },
+  };
+}
+
+function setTileFog(fog, wx, wz, radiusTiles, v) {
+  const cx = Math.floor(wx / TILE);
+  const cz = Math.floor(wz / TILE);
+  for (let z = cz - radiusTiles; z <= cz + radiusTiles; z++) {
+    for (let x = cx - radiusTiles; x <= cx + radiusTiles; x++) fog.grid[z * MAP_TILES + x] = v;
+  }
+  fog.version++;
+}
+
+function makePreBloomContext(gl, staticProps) {
+  return {
+    gl,
+    programs: { signage: { _uniforms: { uHdrEnabled: 'uHdrEnabled' } } },
+    gbuffer: { fbo: { name: 'gbufferFbo' }, width: 640, height: 360 },
+    staticProps,
+    ignoreFog: true,
+    hdrActive: false,
+    perfRelief: { level: 0 },
+    _stats: { drawCalls: 0, triangles: 0 },
+    _ambientCullBounds: { minX: 0, maxX: 120, minZ: 0, maxZ: 120 },
+    _computeAmbientCullBounds() {
+      return this._ambientCullBounds;
+    },
+    _bindCommonLightingUniforms() {},
+    sampleTerrainHeight: () => 0,
+    _isWorldVisible: lightingMethods._isWorldVisible,
+    _isBuildingExplored: lightingMethods._isBuildingExplored,
+  };
+}
+
+test('Item 5: sprites add to colour and emissive; smoke covers the glow behind it', async () => {
+  const { fxPassMethods } = await import('../src/engine/render/fxPass.js');
+  const { gl, calls } = makeRecordingGl();
+  const props = [
+    { type: 'refineryColumnCluster', x: 40, y: 0, z: 40, colorStyle: 0 }, // smoke column and flare sprite
+    { type: 'relayMast', x: 60, y: 0, z: 40, colorStyle: 0 }, // beacon sprite
+  ];
+  const ctx = makePreBloomContext(gl, props);
+  const camera = { view: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) };
+  fxPassMethods._drawEmissiveSpritesAndSmokePass.call(ctx, { map: { sceneSites: [] }, buildings: [] }, camera, 1);
+
+  const names = calls.map((c) => c[0]);
+  const firstDraw = names.indexOf('drawElements');
+  assert.ok(firstDraw > 0, 'the pass draws');
+  const bind = calls.findIndex((c) => c[0] === 'bindFramebuffer' && c[2] === ctx.gbuffer.fbo);
+  assert.ok(
+    bind >= 0 && bind < firstDraw,
+    'the pass binds the G-buffer itself, so it does not rely on an earlier pass'
+  );
+  assert.deepEqual(
+    calls.find((c) => c[0] === 'viewport'),
+    ['viewport', 0, 0, 640, 360]
+  );
+
+  // Blend state in force at each draw.
+  const draws = [];
+  let blend = null;
+  for (const c of calls) {
+    if (c[0] === 'blendFuncSeparate') blend = c.slice(1);
+    if (c[0] === 'blendFunc') blend = [c[1], c[2], c[1], c[2]];
+    if (c[0] === 'drawElements') draws.push(blend);
+  }
+  assert.deepEqual(draws, [
+    ['ONE', 'ONE_MINUS_SRC_ALPHA', 'ZERO', 'ONE'], // smoke: premultiplied "over"
+    ['ONE', 'ONE', 'ZERO', 'ONE'], // sprites: additive
+  ]);
+
+  // Apply those factors to what signage.frag writes on the emissive attachment.
+  const factor = (f, src) => (f === 'ONE' ? 1 : f === 'ZERO' ? 0 : f === 'ONE_MINUS_SRC_ALPHA' ? 1 - src[3] : NaN);
+  const blendOnto = (dst, src, [sRgb, dRgb, sA, dA]) => [
+    src[0] * factor(sRgb, src) + dst[0] * factor(dRgb, src),
+    src[3] * factor(sA, src) + dst[3] * factor(dA, src),
+  ];
+  const reflectMask = 0.4;
+  // A sprite writes emissive (glow, 0): the glow must land, and the reflect mask in alpha must survive.
+  assert.deepEqual(blendOnto([0.1, 0, 0, reflectMask], [0.9, 0, 0, 0], draws[1]), [1.0, reflectMask]);
+  // Smoke writes (ember * a, a): 70% coverage leaves 30% of the glow behind it.
+  const [r, a] = blendOnto([1.0, 0, 0, reflectMask], [0.7 * 0.05, 0, 0, 0.7], draws[0]);
+  assert.ok(Math.abs(r - (0.035 + 0.3)) < 1e-9 && a === reflectMask);
+
+  const fbUnbind = calls.findLastIndex((c) => c[0] === 'bindFramebuffer');
+  assert.equal(calls[fbUnbind][2], null, 'the pass leaves no framebuffer bound');
+});
+
+test('Item 12: the pre-bloom pass runs after signage, outside the G-buffer pass', async () => {
+  const { entityPassMethods } = await import('../src/engine/render/entityPass.js');
+  const { ComicRenderer } = await import('../src/engine/renderer.js');
+  // The G-buffer pass no longer draws it (it would run before signage, which then overdraws it).
+  assert.ok(!String(entityPassMethods._drawGBufferPass).includes('_drawEmissiveSpritesAndSmokePass'));
+  const src = String(ComicRenderer.prototype.render);
+  const iSign = src.indexOf('this._drawSignagePass(');
+  const iPre = src.indexOf('this._drawEmissiveSpritesAndSmokePass');
+  const iBloom = src.indexOf('this._drawBloomPass(');
+  assert.ok(iSign > 0 && iPre > iSign && iBloom > iPre, 'signage, then pre-bloom sprites, then bloom');
+});
+
+test('Item 12: sprites and prop smoke follow explored fog; building smoke follows live vision', async () => {
+  const { collectEmissiveSpriteCandidates, collectHeroSmokeColumns } = await import('../src/engine/render/fxPass.js');
+  const fog = makeTileFog(0);
+  const ctx = { ignoreFog: false };
+  const sim = { fog, localTeam: 0, map: { sceneSites: [] }, buildings: [] };
+  const isExplored = (wx, wz) =>
+    lightingMethods._isBuildingExplored.call(ctx, sim, Math.floor(wx / TILE), Math.floor(wz / TILE), 1, 1);
+  const isVisible = (wx, wz) => lightingMethods._isWorldVisible.call(ctx, sim, wx, wz);
+  const props = [{ type: 'refineryColumnCluster', x: 40, y: 0, z: 40, colorStyle: 0 }];
+  sim.buildings = [{ id: 7, team: 1, type: 'refinery', x: 80, z: 40, hp: 400 }];
+
+  const sprites = () => collectEmissiveSpriteCandidates(props, { isWorldExplored: isExplored }).length;
+  const smokeKinds = () =>
+    collectHeroSmokeColumns(sim, props, null, isExplored, null, isVisible)
+      .map((c) => c.x)
+      .sort((x, y) => x - y);
+
+  assert.equal(sprites(), 0, 'nothing on unexplored ground');
+  assert.deepEqual(smokeKinds(), []);
+
+  setTileFog(fog, 40, 40, 4, 1); // the stack is explored, not in sight
+  setTileFog(fog, 80, 40, 4, 1); // so is the refinery building
+  assert.equal(sprites(), 1, 'the flare shows in explored fog, as its prop does');
+  const cols = smokeKinds();
+  assert.equal(cols.length, 1, 'prop smoke shows in explored fog; building smoke does not');
+  assert.ok(cols[0] < 60);
+
+  setTileFog(fog, 80, 40, 4, 2);
+  assert.equal(smokeKinds().length, 2, 'building smoke shows while the building is in sight');
+});
+
+test('Item 12: a site column goes out with its nucleus prop, learned only while in sight', async () => {
+  const { collectHeroSmokeColumns } = await import('../src/engine/render/fxPass.js');
+  const fog = makeTileFog(1);
+  const ctx = { ignoreFog: false };
+  const nucleus = { id: 501, type: 'scrapPileMedium', x: 100, y: 0, z: 100, colorStyle: 0 };
+  const props = [nucleus];
+  const sim = {
+    fog,
+    map: { sceneSites: [{ kitId: 'crashed_ship', state: 'intact', x: 100, z: 100, propIds: [501] }] },
+    buildings: [],
+  };
+  const isVisible = (wx, wz) => lightingMethods._isWorldVisible.call(ctx, sim, wx, wz);
+  const columns = () => collectHeroSmokeColumns(sim, props, null, null, null, isVisible).length;
+
+  assert.equal(columns(), 1);
+  nucleus.state = 'destroyed'; // destroyed in fog
+  assert.equal(columns(), 1, 'fog keeps the column the player last saw');
+  setTileFog(fog, 100, 100, 3, 2);
+  assert.equal(columns(), 0, 'seen destroyed, the column goes out');
+  setTileFog(fog, 100, 100, 3, 1);
+  assert.equal(columns(), 0, 'and stays out in fog');
+});
+
+test('Item 12: a beacon halo and its lamp share one blink phase', async () => {
+  const { beaconBlinkPhase, collectEmissiveSpriteCandidates } = await import('../src/engine/render/fxPass.js');
+  const { PROP_INSTANCED_VS } = await import('../src/engine/shaders.js');
+  const m = PROP_INSTANCED_VS.match(/vBeaconPhase = fract\(iPosScale\.x \* ([\d.]+) \+ iPosScale\.z \* ([\d.]+)\);/);
+  assert.ok(m, 'the prop vertex shader derives the beacon phase from the instance origin');
+  const shaderPhase = (x, z) => {
+    const v = x * Number(m[1]) + z * Number(m[2]);
+    return v - Math.floor(v);
+  };
+  const props = [
+    { type: 'relayMast', x: 37.5, y: 0, z: 211.25, yaw: 1.1, seed: 77, colorStyle: 0 },
+    { type: 'relayMast', x: 300, y: 0, z: 12, yaw: 0, colorStyle: 0 },
+  ];
+  const sprites = collectEmissiveSpriteCandidates(props, {});
+  assert.equal(sprites.length, 2);
+  for (let i = 0; i < props.length; i++) {
+    assert.equal(sprites[i].kind, 'beacon');
+    assert.ok(Math.abs(sprites[i].seed - shaderPhase(props[i].x, props[i].z)) < 1e-9);
+    assert.equal(sprites[i].seed, beaconBlinkPhase(props[i].x, props[i].z));
+  }
+});
+
+test('Item 12: per-frame sprite and smoke collection reuses the per-map candidate list', async () => {
+  const { collectEmissiveSpriteCandidates, collectHeroSmokeColumns } = await import('../src/engine/render/fxPass.js');
+  let typeReads = 0;
+  const props = [];
+  for (let i = 0; i < 2000; i++) {
+    const type = i % 400 === 0 ? 'refineryColumnCluster' : 'streetLamp';
+    const p = { x: (i % 50) * 4, y: 0, z: Math.floor(i / 50) * 4, colorStyle: 0 };
+    Object.defineProperty(p, 'type', {
+      get() {
+        typeReads++;
+        return type;
+      },
+    });
+    props.push(p);
+  }
+  const sim = { map: { sceneSites: [] }, buildings: [] };
+  const first = collectEmissiveSpriteCandidates(props, {}).length;
+  collectHeroSmokeColumns(sim, props, null);
+  const coldReads = typeReads;
+  typeReads = 0;
+  for (let f = 0; f < 10; f++) {
+    assert.equal(collectEmissiveSpriteCandidates(props, {}).length, first);
+    collectHeroSmokeColumns(sim, props, null);
+  }
+  assert.ok(coldReads >= 2000, 'the first frame builds the list');
+  assert.ok(typeReads <= 10 * 2 * 5 * 2, `later frames touch candidates only (read type ${typeReads} times)`);
+});

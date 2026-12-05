@@ -163,6 +163,7 @@ interface SceneSiteLike {
   yaw?: number;
   rule?: unknown;
   hazardKind?: string;
+  wetApron?: boolean;
 }
 
 interface ExtendedRenderMap extends RenderMapLike {
@@ -1493,12 +1494,9 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
       const yaw = site.yaw ?? 0;
 
       const padRadius = kit?.ground?.padRadius ?? 0;
-      const padBiome = kit?.ground?.padBiome ?? 'none';
-      const hasWetApron =
-        (padRadius > 0 && padBiome !== 'none') ||
-        kit?.ground?.markings === 'helipad' ||
-        kit?.ground?.markings === 'depot' ||
-        kit?.ground?.markings === 'lanes';
+      // The composer decides which pads are wet (`wetApron`, off when a kit sets wetReflect: false).
+      // This decal bit is the only wet-apron mechanism; the terrain shader turns it into the reflect mask.
+      const hasWetApron = site.wetApron === true;
 
       if (hasWetApron) {
         const apronHalf = Math.max(1.5, (padRadius > 0 ? padRadius + 0.5 : 2.0) * TILE_SIZE);
