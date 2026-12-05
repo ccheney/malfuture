@@ -1686,7 +1686,7 @@ export class ExpansionHud {
           payload: { unitIds: carrierIds },
           onClick: () => this.cb.onDropCore?.(carrierIds),
         });
-        hint = 'RELIC CARRIER: RETURN CORE TO YARD OR RESONANCE LAB TO SOCKET';
+        hint = `Carries a Singularity Core, which sockets at a ${yardName} or ${techName}.`;
       }
     }
 

@@ -404,6 +404,42 @@
   color: var(--voltaic);
 }
 
+/* One tone per modifier kind (#134); chips without a tone keep the buff, debuff or trait tone. */
+.insp-buff-chip[data-tone='veterancy'] {
+  border-color: rgba(245, 185, 59, 0.75);
+  color: var(--amber);
+}
+
+.insp-buff-chip[data-tone='cover'] {
+  border-color: rgba(132, 190, 228, 0.7);
+  color: #b9d9ef;
+}
+
+.insp-buff-chip[data-tone='repair'] {
+  border-color: rgba(158, 255, 56, 0.7);
+  color: var(--acid-lime);
+}
+
+.insp-buff-chip[data-tone='power'] {
+  border-color: rgba(255, 140, 64, 0.75);
+  color: #ffc08f;
+}
+
+.insp-buff-chip[data-tone='emp'] {
+  border-color: rgba(212, 123, 255, 0.75);
+  color: var(--orchid);
+}
+
+.insp-buff-chip[data-tone='harvest'] {
+  border-color: rgba(44, 246, 255, 0.6);
+  color: var(--voltaic);
+}
+
+.insp-buff-chip[data-tone='idle'] {
+  border-color: rgba(132, 190, 228, 0.35);
+  color: var(--muted-txt);
+}
+
 .inspector-hint {
   font-family: var(--font-ui);
   font-size: 10.5px;

@@ -2274,7 +2274,7 @@ export class HudV2 {
           payload: { sleeperId: primary.id, sleeperIds },
           onClick: () => this.cb.onSpringSleeper?.(primary.id, sleeperIds),
         });
-        hint = `${sleeperShort}: ARMED STEALTH AMBUSH — SPRING MANUALLY OR ON ENEMY PROXIMITY`;
+        hint = `Armed stealth ambush: springs when an enemy comes close or on command.`;
       }
     }
 
@@ -2337,7 +2337,7 @@ export class HudV2 {
           payload: { buildingId: wonderId, stage },
           onClick: () => this.cb.onAdvanceWonder?.(wonderId),
         });
-        hint = `${wonderShort} STAGE ${stage}/3: ADVANCE TO STAGE 3 TO TRIGGER VICTORY COUNTDOWN`;
+        hint = `Stage ${stage} of 3. Stage 3 starts the victory countdown.`;
       }
     }
 

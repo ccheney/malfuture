@@ -3280,6 +3280,35 @@ async function main(): Promise<void> {
       }
       audio.playClick();
     },
+    onCommandRepair: () => {
+      if (!sim || replayManager.playback) return;
+      const localTeam = getLocalTeam();
+      for (const b of sim.buildings) {
+        if (!b || b.hp <= 0 || b.team !== localTeam || !uiState.selectedIds.includes(b.id)) continue;
+        if ((b.buildProgress ?? 1) < 1) continue;
+        if (!dispatchCommand('repairBuilding', { buildingId: b.id })) {
+          sim.repairBuilding(localTeam, b.id);
+        }
+      }
+      audio.playClick();
+    },
+    onCommandSell: () => {
+      if (!sim || replayManager.playback) return;
+      const localTeam = getLocalTeam();
+      const sold = new Set<number>();
+      for (const b of sim.buildings) {
+        if (!b || b.hp <= 0 || b.team !== localTeam || !uiState.selectedIds.includes(b.id)) continue;
+        if ((b.buildProgress ?? 1) < 1 || b.type === 'yard') continue;
+        if (!dispatchCommand('sellBuilding', { buildingId: b.id })) {
+          if (typeof sim.sellBuilding === 'function') sim.sellBuilding(localTeam, b.id);
+        }
+        sold.add(b.id);
+      }
+      if (sold.size > 0) {
+        uiState.selectedIds = uiState.selectedIds.filter((id) => !sold.has(id));
+        audio.playUnload?.();
+      }
+    },
     onPackYard: handlePackYard,
     onDeployMcv: handleDeployMcv,
     onSurrender: handleSurrender,

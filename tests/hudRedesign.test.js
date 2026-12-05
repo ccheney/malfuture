@@ -252,3 +252,39 @@ test('build cards: one state per card from the classifier, each with its CSS loo
   assert.equal(formatRequirement('Vitrix Refinery', false, false), 'Vitrix Refinery — NOT BUILT');
   assert.equal(formatRequirement('Sat Optics', false, true), 'Sat Optics — NOT RESEARCHED');
 });
+
+test("inspector: today's critical threshold, notes as descriptions, toned chips, REPAIR and SELL (#134)", async () => {
+  const hud = read('src', 'ui', 'hud.ts');
+  assert.match(hud, /hpRatio < 0\.3 \? ' crit pulse'/, 'critical stays below 30%');
+  assert.ok(!/hpRatio < 0\.25/.test(hud));
+  // Per-entity notes extend #inspector-desc and carry no instruction.
+  assert.ok(!/inspectorHint\.textContent = extras\.hint/.test(hud));
+  for (const src of [read('src', 'ui', 'hudV2.ts'), read('src', 'ui', 'expansionHud.ts')]) {
+    for (const line of src.split('\n').filter((l) => /^\s*hint = /.test(l))) {
+      assert.ok(!/SPRING MANUALLY|ADVANCE TO STAGE|RETURN CORE TO/.test(line), line.trim());
+    }
+  }
+  // One tone per modifier kind.
+  const { Simulation } = await import('../src/game/simulation.js');
+  const { getEntityInspectorData } = await import('../src/game/entityStats.js');
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const tank = sim.spawnUnit(0, 'tank', yard.x + 8, yard.z + 8);
+  tank.vetRank = 1;
+  tank.state = 'IDLE';
+  tank.empTimer = 2;
+  const tones = getEntityInspectorData(sim, tank)
+    .buffs.map((b) => b.tone)
+    .filter(Boolean);
+  for (const t of ['veterancy', 'idle', 'emp']) assert.ok(tones.includes(t), `${t} chip: ${tones}`);
+  const css = read('styles', 'hud', 'inspector.css');
+  for (const t of ['veterancy', 'cover', 'repair', 'power', 'emp', 'harvest', 'idle']) {
+    assert.ok(css.includes(`.insp-buff-chip[data-tone='${t}']`), `${t} tone styled`);
+  }
+  // Structure actions.
+  const html = read('index.html');
+  assert.ok(html.includes('id="cmd-repair"') && html.includes('id="cmd-sell"'));
+  const main = read('src', 'main.ts');
+  assert.match(main, /onCommandRepair: \(\) =>/);
+  assert.match(main, /onCommandSell: \(\) =>/);
+});

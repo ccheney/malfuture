@@ -618,6 +618,8 @@ export class HUDController {
   _launchpadProgFillEl: HTMLElement | null;
   _launchpadProgLabelEl: HTMLElement | null;
   inspectorDesc: HTMLElement | null;
+  /** Description from the stats block; per-entity notes are appended to it. */
+  _inspectorBaseDesc = '';
   inspectorStats: HTMLElement | null;
   inspectorBuffs: HTMLElement | null;
   inspectorHint: HTMLElement | null;
@@ -634,6 +636,8 @@ export class HUDController {
   stanceBtns: HTMLButtonElement[];
   cmdReturn: HTMLButtonElement | null;
   cmdRally: HTMLButtonElement | null;
+  cmdRepair: HTMLButtonElement | null;
+  cmdSell: HTMLButtonElement | null;
   cmdPowerToggle: HTMLButtonElement | null;
   cmdCancelConstruction: HTMLButtonElement | null = null;
 
@@ -851,6 +855,8 @@ export class HUDController {
     this.stanceBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.stance-btn'));
     this.cmdReturn = document.getElementById('cmd-return') as HTMLButtonElement | null;
     this.cmdRally = document.getElementById('cmd-rally') as HTMLButtonElement | null;
+    this.cmdRepair = document.getElementById('cmd-repair') as HTMLButtonElement | null;
+    this.cmdSell = document.getElementById('cmd-sell') as HTMLButtonElement | null;
     this.cmdPowerToggle = document.getElementById('cmd-power-toggle') as HTMLButtonElement | null;
 
     this._lastInspectorKey = '';
@@ -1505,6 +1511,8 @@ export class HUDController {
     }
     this.cmdReturn?.addEventListener('click', () => this.cb.onCommandReturnCargo?.());
     this.cmdRally?.addEventListener('click', () => this.cb.onCommandRallyMode?.());
+    this.cmdRepair?.addEventListener('click', () => this.cb.onCommandRepair?.());
+    this.cmdSell?.addEventListener('click', () => this.cb.onCommandSell?.());
     this.cmdPowerToggle?.addEventListener('click', () => this.cb.onCommandPowerToggle?.());
   }
 
@@ -3411,7 +3419,7 @@ export class HUDController {
     if (this.inspectorHpFill) {
       this.inspectorHpFill.style.width = `${(hpRatio * 100).toFixed(1)}%`;
       this.inspectorHpFill.className =
-        'bar-fill hp-fill' + (hpRatio < 0.25 ? ' crit pulse' : hpRatio < 0.6 ? ' warn' : '');
+        'bar-fill hp-fill' + (hpRatio < 0.3 ? ' crit pulse' : hpRatio < 0.6 ? ' warn' : '');
     }
     if (this.inspectorHpText) {
       this.inspectorHpText.textContent = `${Math.ceil(totalHp)} / ${Math.ceil(totalMaxHp)}`;
@@ -3560,7 +3568,7 @@ export class HUDController {
         `${statsData.description}|` +
         statsData.stats.map((s) => `${s.id}:${s.value}:${s.delta}:${s.state}`).join(',') +
         '|' +
-        statsData.buffs.map((b) => `${b.kind}:${b.label}`).join(',');
+        statsData.buffs.map((b) => `${b.kind}:${b.tone || ''}:${b.label}`).join(',');
       if (statsKey !== this._lastStatsKey) {
         this._lastStatsKey = statsKey;
         const fullDesc = hasEngineer
@@ -3568,6 +3576,7 @@ export class HUDController {
             ? `${statsData.description} · Captures enemy or repairs ally structures.`
             : 'Captures enemy or repairs ally structures.'
           : statsData.description;
+        this._inspectorBaseDesc = fullDesc || '';
         if (fullDesc) {
           this.inspectorDesc.textContent = fullDesc;
           this.inspectorDesc.hidden = false;
@@ -3614,6 +3623,7 @@ export class HUDController {
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.className = `insp-buff-chip is-${b.kind || 'trait'}`;
+            if (b.tone) chip.dataset.tone = b.tone;
             chip.textContent = b.label;
             if (b.title) {
               chip.dataset.tooltip = b.title;
@@ -3716,6 +3726,19 @@ export class HUDController {
     }
     if (this.cmdReturn) this.cmdReturn.hidden = !hasHarv;
     if (this.cmdRally) this.cmdRally.hidden = !hasProdBuilding;
+    if (this.cmdRepair) {
+      const damaged = finishedOwnBuildings.some((b) => (b.hp ?? 0) < (b.maxHp ?? 0) || b.repairing);
+      this._setHidden('cmdRepairHidden', this.cmdRepair, !hasOwnBuilding || !damaged);
+      const repairing = finishedOwnBuildings.some((b) => Boolean(b.repairing));
+      this._setText('cmdRepairText', this.cmdRepair, repairing ? 'REPAIRING' : 'REPAIR');
+      if (this.cmdRepair.getAttribute('aria-pressed') !== String(repairing)) {
+        this.cmdRepair.setAttribute('aria-pressed', String(repairing));
+      }
+    }
+    if (this.cmdSell) {
+      const sellable = finishedOwnBuildings.some((b) => b.type !== 'yard');
+      this._setHidden('cmdSellHidden', this.cmdSell, !sellable);
+    }
     if (this.cmdPowerToggle) {
       this.cmdPowerToggle.hidden = !hasOwnBuilding;
       if (hasOwnBuilding) {
@@ -3743,9 +3766,6 @@ export class HUDController {
     if (this.cmdCancelConstruction) {
       this.cmdCancelConstruction.hidden = unfinishedOwnBuildings.length === 0;
     }
-    if (this.inspectorHint && this.inspectorHint.classList.contains('is-map-brief') === false) {
-      // keep existing unit/building expansion hint override below
-    }
     if (this.expansionHud || this.hudV2) {
       const expExtras = this.expansionHud?.getInspectorExtras?.(
         sim as unknown as SimulationLike & Record<string, any>,
@@ -3768,9 +3788,11 @@ export class HUDController {
         actions: [...(expExtras.actions || []), ...(stratExtras.actions || [])],
         hint: stratExtras.hint || expExtras.hint || null,
       };
-      if (extras.hint && this.inspectorHint) {
-        this.inspectorHint.textContent = extras.hint;
-        this.inspectorHint.hidden = false;
+      // Per-entity notes are descriptions: they extend #inspector-desc; #inspector-hint is the map brief (#134).
+      if (this.inspectorDesc) {
+        const descText = [this._inspectorBaseDesc, extras.hint].filter(Boolean).join(' ');
+        if (this.inspectorDesc.textContent !== descText) this.inspectorDesc.textContent = descText;
+        if (this.inspectorDesc.hidden !== !descText) this.inspectorDesc.hidden = !descText;
       }
 
       // Construction Yard Tier Upgrade Controls

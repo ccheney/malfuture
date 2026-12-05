@@ -847,10 +847,14 @@ export interface SimulationLike {
   buildingById?: Map<number, BuildingState>;
 }
 
+export type EntityStatBadgeTone = 'veterancy' | 'cover' | 'repair' | 'power' | 'emp' | 'harvest' | 'idle';
+
 export interface EntityStatBadge {
   label: string;
   kind: 'trait' | 'buff' | 'debuff';
   title?: string;
+  /** Chip tone by modifier kind (#134); chips without one use the kind's tone. */
+  tone?: EntityStatBadgeTone;
 }
 
 export interface EntityStatRow {
@@ -982,6 +986,10 @@ export interface HudCallbacks {
   onCommandReturnCargo?: () => void;
   onCommandRallyMode?: () => void;
   onCommandPowerToggle?: () => void;
+  /** Toggle repair on the selected own structures (#134). */
+  onCommandRepair?: () => void;
+  /** Sell the selected own structures (#134). */
+  onCommandSell?: () => void;
   onPackYard?: () => void;
   onDeployMcv?: () => void;
   onSurrender?: () => void;
