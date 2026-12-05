@@ -1880,7 +1880,8 @@ function composeGeneralKit(
   let have = 0;
   for (const s of ctx.existing) if (s.kitId === kit.id) have++;
   for (const ps of sites) if (ps.kit.id === kit.id) have++;
-  const maxCount = kit.maxCount === undefined ? Infinity : kit.maxCount <= 1 ? kit.maxCount : kit.maxCount * ctx.capFactor;
+  const maxCount =
+    kit.maxCount === undefined ? Infinity : kit.maxCount <= 1 ? kit.maxCount : kit.maxCount * ctx.capFactor;
   const limit = Math.min(quota, maxCount - have);
   for (let slot = 0; slot < limit; slot++) {
     let minSector = Infinity;

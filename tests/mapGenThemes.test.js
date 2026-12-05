@@ -30,11 +30,7 @@ import {
   SKYLINE_SIGN_PROP_TYPES,
 } from '../src/game/map/constants.js';
 import { blockingFootprintSize, blockingFootprintTiles, isWalkBlockingProp } from '../src/game/map/propPlacement.js';
-import {
-  DEFAULT_SCENE_KITS,
-  getSceneKitById,
-  HAZARD_GROUNDING_KITS,
-} from '../src/game/map/sceneKits/index.js';
+import { DEFAULT_SCENE_KITS, getSceneKitById, HAZARD_GROUNDING_KITS } from '../src/game/map/sceneKits/index.js';
 import { SCENIC_KITS_PER_MAP_MAX, SHARED_SMALL_KIT_IDS } from '../src/game/map/sceneKits/selection.js';
 import {
   buildSceneProps,
@@ -258,7 +254,8 @@ test('Phase 3 (#80): scenery light rows, kit lights and region colours stay out 
     const colours = [...kit.lights.map((l) => l.color), ...kit.emitters.map((em) => em.color).filter(Boolean)];
     for (const c of colours) {
       const band = hazardHueBandOf(c);
-      if (band && OWN_HAZARD_KIT_FAMILY[kit.id] !== band) failures.push(`kit ${kit.id} colour ${c} in the ${band} band`);
+      if (band && OWN_HAZARD_KIT_FAMILY[kit.id] !== band)
+        failures.push(`kit ${kit.id} colour ${c} in the ${band} band`);
     }
   }
   for (const { mapId, map } of presets()) {
