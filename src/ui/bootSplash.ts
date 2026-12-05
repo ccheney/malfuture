@@ -30,7 +30,7 @@ export const BOOT_TACTICAL_TIPS: readonly string[] = Object.freeze([
   'Use Stealth Bio-Parks to conceal ambush squads and flank enemy Salvage Crawlers.',
   'Right-click with Salvage Crawlers on world scrap fields or battlefield wreckage to haul Alloy.',
   'Press [Space] to pause & mute, [T] for the Tech Tree, and [H] to snap to your Yard.',
-  'Host or join 2–6 player Peer-to-Peer WebRTC skirmishes with zero central game server.',
+  'Host or join 2–6 player online skirmishes from the lobby.',
 ]);
 
 const EMBER_COLORS = ['#2cf6ff', '#f5b93b', '#c842ff', '#9eff38', '#7ef9ff'];
@@ -828,7 +828,10 @@ export class BootSplashController {
     const state = musicState || this.music?.getState?.() || null;
     if (!state) return;
     if (this.audioTitleEl && state.title) {
-      this.audioTitleEl.textContent = String(state.title).toUpperCase();
+      const title = String(state.title).toUpperCase();
+      this.audioTitleEl.textContent = title;
+      // The chip has a fixed width and ellipsizes a long title; the tooltip keeps the full name.
+      this.audioTitleEl.title = title;
     }
     if (this.audioBtn) {
       const muted = Boolean(state.muted);

@@ -640,7 +640,7 @@ async function dispatchWorkerMessage(msg: WorkerMessageInput) {
     case 'ping': {
       const hasOpfs = Boolean(typeof navigator !== 'undefined' && navigator.storage?.getDirectory);
       if (!hasOpfs) {
-        return { ok: false, errorCode: 'UnsupportedError', error: 'OPFS unavailable in worker' };
+        return { ok: false, errorCode: 'UnsupportedError', error: 'Save storage unavailable' };
       }
       await getSubDir(SAVES_DIR);
       const estimate = (await navigator.storage?.estimate?.().catch(() => null)) || null;

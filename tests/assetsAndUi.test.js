@@ -1302,6 +1302,110 @@ test('Boot splash HTML/CSS/JS, Fog city glow shader/renderer config & Core Vault
   );
 });
 
+test('boot music chip keeps one width whatever the state word, icon or track title', async () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const css = fs.readFileSync(path.join(rootDir, 'styles/loading.css'), 'utf8');
+  const rule = (sel) => {
+    const re = new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`);
+    const m = css.match(re);
+    assert.ok(m, `loading.css has a ${sel} rule`);
+    return m[1];
+  };
+  const btn = rule('.boot-audio-btn');
+  assert.match(btn, /\bwidth:\s*\d+px;/, 'the chip has a fixed px width');
+  assert.match(btn, /box-sizing:\s*border-box;/, 'padding and borders sit inside that width');
+  const width = Number(btn.match(/\bwidth:\s*(\d+)px;/)[1]);
+  // Longest state label, CHILL OST · CLICK TO PLAY (25 mono chars at 8.5px, 0.12em spacing), plus
+  // padding, borders, the 17px icon and the 11px gap.
+  assert.ok(width >= 25 * 8.5 * 0.72 + 28 + 4 + 17 + 11, `width ${width}px fits the longest state label`);
+  assert.match(rule('.boot-eq-bars'), /flex:\s*none;/, 'the icon box never grows or shrinks');
+  assert.match(rule('.boot-eq-bars'), /\bwidth:\s*17px;/, 'the icon box is fixed');
+  const meta = rule('.boot-audio-meta');
+  assert.match(meta, /min-width:\s*0;/, 'the text column may shrink below its content');
+  for (const sel of ['.boot-audio-kicker', '.boot-audio-title']) {
+    const r = rule(sel);
+    assert.match(r, /white-space:\s*nowrap;/, `${sel} stays on one line`);
+    assert.match(r, /text-overflow:\s*ellipsis;/, `${sel} ellipsizes`);
+  }
+  // No state rule may change the chip's box or the text metrics.
+  const stateRules = [...css.matchAll(/\.boot-audio-btn\.is-(?:muted|locked)[^{]*\{([^}]*)\}/g)].map((m) => m[1]);
+  assert.ok(stateRules.length >= 3, 'muted and locked state rules exist');
+  for (const body of stateRules) {
+    assert.ok(
+      !/(^|[\s;])(width|min-width|max-width|padding|gap|border-width|font-size|letter-spacing)\s*:/.test(body),
+      `a state rule changes the chip size: ${body.trim()}`
+    );
+  }
+
+  // Every state word, and the full title in a tooltip.
+  const { BootSplashController } = await import('../src/ui/bootSplash.js');
+  const mk = () => ({
+    textContent: '',
+    title: '',
+    attrs: {},
+    classes: new Set(),
+    classList: {
+      toggle(c, on) {
+        this._s[on ? 'add' : 'delete'](c);
+      },
+      _s: new Set(),
+    },
+    setAttribute(k, v) {
+      this.attrs[k] = v;
+    },
+  });
+  const ctl = Object.create(BootSplashController.prototype);
+  ctl.audioBtn = mk();
+  ctl.audioKickerEl = mk();
+  ctl.audioTitleEl = mk();
+  const states = [
+    [{ title: 'Glassbone Resonance', unlocked: false, muted: false }, 'CHILL OST · CLICK TO PLAY'],
+    [{ title: 'Sublevel Haze', unlocked: true, muted: false }, 'CHILL OST · PLAYING'],
+    [{ title: 'Sublevel Haze', unlocked: true, muted: true }, 'CHILL OST · MUTED'],
+    [{ title: 'Sublevel Haze', unlocked: false, muted: true }, 'CHILL OST · MUTED'],
+  ];
+  for (const [state, kicker] of states) {
+    ctl.syncAudio(state);
+    assert.equal(ctl.audioKickerEl.textContent, kicker);
+    assert.ok(kicker.length <= 25, `${kicker} is no longer than the label the width is sized for`);
+    assert.equal(ctl.audioTitleEl.title, state.title.toUpperCase(), 'the full title is in the tooltip');
+  }
+});
+
+test('player-facing text names no build tech, but keeps the post-quantum callout', async () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  // Visible page text: the title plus the body, without comments, scripts and JSON-LD.
+  const title = html.match(/<title>([^<]*)<\/title>/)[1];
+  const body = html
+    .slice(html.indexOf('<body'))
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<script[\s\S]*?<\/script>/g, '');
+  // Case-insensitive names, plus SNAP/SDP/P2P as upper-case acronyms (a unit may still snap).
+  const techWords =
+    /WebGL|GLSL|shader|lockstep|20 ?Hz|WebRTC|SCTP|OPFS|IndexedDB|WebMCP|Vercel|TypeScript|Gemini|Prompt API|HTML-in-Canvas|Origin Trial/i;
+  const tech = { test: (t) => techWords.test(t) || /\b(?:SNAP|SDP|P2P)\b/.test(t) };
+  assert.ok(!tech.test(title), `<title> names build tech: ${title}`);
+  const visible = body.replace(/<[^>]*\b(?:id|class|for|data-[\w-]+)="[^"]*"/g, '<x');
+  const hit =
+    visible.match(new RegExp(`.{0,40}(?:${techWords.source}).{0,40}`, 'i')) ||
+    visible.match(/.{0,40}\b(?:SNAP|SDP|P2P)\b.{0,40}/);
+  assert.ok(!hit, `index.html body names build tech: ${hit?.[0]}`);
+  assert.ok(
+    html.includes(
+      '<span id="boot-pqc-info" title="Post-Quantum Cryptography: Hybrid X25519-ML-KEM-768 &amp; ML-DSA-65">POST-QUANTUM ML-KEM-768 / ML-DSA-65</span>'
+    ),
+    'the boot screen keeps its post-quantum callout'
+  );
+
+  const { BOOT_TACTICAL_TIPS } = await import('../src/ui/bootSplash.js');
+  for (const tip of BOOT_TACTICAL_TIPS) assert.ok(!tech.test(tip), `boot tip names build tech: ${tip}`);
+  const main = fs.readFileSync(path.join(rootDir, 'src/main.ts'), 'utf8');
+  for (const m of main.matchAll(/bootSplash\.setStage\(\d+, '([^']*)'\)/g)) {
+    assert.ok(!tech.test(m[1]), `boot stage names build tech: ${m[1]}`);
+  }
+});
+
 test('Phase 5 Neon Atlas: HTML-in-Canvas 2048x2048 slots, callsign sanitization, building signage mounts & AI sector ticker', async () => {
   const {
     extractSignageStateFromSim,
@@ -3233,6 +3337,69 @@ test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and
   const css = fs.readFileSync(cssPath, 'utf8');
   assert.match(css, /\.owned-anchors-strip/, 'expansion.css must style .owned-anchors-strip');
   assert.match(css, /\.owned-anchor-chip/, 'expansion.css must style .owned-anchor-chip');
+});
+
+test('ANCHORS panel lists only the own team, follows the observer POV, and shows no raw ids', async () => {
+  const { resolveAnchorsTeam } = await import('../src/ui/expansionHud.js');
+  const sim = {
+    localTeam: 0,
+    mutators: { sceneRules: true },
+    teams: [
+      { id: 0, allianceTeam: 0, faction: 'ironbloom' },
+      { id: 1, allianceTeam: 0, faction: 'vitrix' },
+      { id: 2, allianceTeam: 2, faction: 'chitin' },
+    ],
+    salvageNodes: [
+      { id: 1, x: 40, z: 40, owner: 0 },
+      { id: 2, x: 60, z: 60, owner: 0 },
+      { id: 3, x: 80, z: 80, owner: 1 },
+      { id: 4, x: 90, z: 90, owner: 2 },
+    ],
+    worldMechanics: {
+      techLandmarks: [
+        { id: 1, type: 'substation', x: 60, z: 60, owner: 1 },
+        { id: 2, type: 'overwatch_spire', x: 70, z: 70, owner: 0 },
+      ],
+      garrisons: [{ id: 1, type: 'strongpoint', x: 120, z: 120, hp: 900, occupants: [1, 2], owner: 1 }],
+      maglev: { waystations: [{ id: 'ws_3', x: 140, z: 140, owner: 0 }] },
+      sacredSites: [
+        { id: 'sacred_0', x: 160, z: 160, owner: 0 },
+        { id: 'sacred_1', x: 170, z: 170, owner: 1 },
+      ],
+    },
+  };
+
+  // Own team only: an ally on the same alliance is left out, and so is the enemy.
+  const own = collectOwnedAnchors(sim, 0);
+  assert.deepEqual(own.map((a) => a.label).sort(), ['OVERWATCH', 'RELAY', 'RELAY', 'RESONATOR', 'WAYSTATION']);
+  const ally = collectOwnedAnchors(sim, 1);
+  assert.deepEqual(ally.map((a) => a.label).sort(), ['RELAY', 'RESONATOR', 'STRONGPOINT', 'SUBSTATION']);
+  assert.equal(collectOwnedAnchors(sim, -1).length, 0, 'a team of -1 (no team) holds no anchors');
+
+  for (const a of [...own, ...ally]) {
+    assert.ok(!a.label.includes('#'), `${a.label} carries no # suffix`);
+    assert.ok(!/sacred_|ws_\d/.test(a.label), `${a.label} shows no raw id`);
+  }
+
+  // A player reads its own team; an observer reads the POV team, and the all-map view reads none.
+  assert.equal(resolveAnchorsTeam(sim, {}), 0);
+  assert.equal(resolveAnchorsTeam(sim, { observerPovTeam: null }), 0);
+  assert.equal(resolveAnchorsTeam(sim, { observerPovTeam: 2 }), 2);
+  assert.equal(resolveAnchorsTeam(sim, { observerPovTeam: -1 }), -1);
+  assert.equal(resolveAnchorsTeam({ localTeam: -1 }, {}), -1);
+});
+
+test('map object titles carry no #id suffix', () => {
+  const src = fs.readFileSync(
+    path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'src', 'game', 'mapObjects.ts'),
+    'utf8'
+  );
+  assert.ok(!src.includes('#${'), 'mapObjects.ts builds no `#${id}` title');
+  const hudSrc = fs.readFileSync(
+    path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'src', 'ui', 'expansionHud.ts'),
+    'utf8'
+  );
+  assert.ok(!hudSrc.includes('#${'), 'expansionHud.ts builds no `#${id}` label');
 });
 
 // HUD Redesign Epic #129 (#130-#145)

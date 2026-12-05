@@ -2128,7 +2128,7 @@ export class HudV2 {
         row.dataset.team = String(targetId);
 
         const factionLabel = String(other.faction || 'COMMAND').toUpperCase();
-        const roleLabel = other.isHuman ? 'P2P' : 'AI';
+        const roleLabel = other.isHuman ? 'HUMAN' : 'AI';
         const swatchHex = _teamColorHex(sim, targetId);
 
         row.innerHTML = `

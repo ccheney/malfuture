@@ -215,7 +215,7 @@ function formatTooltip(
     source === 'pressure-observer'
       ? `CPU pressure: ${pressureState}`
       : source === 'long-animation-frame'
-        ? `main-thread stalls detected${fpsNote}`
+        ? `frame stalls detected${fpsNote}`
         : `frame pacing${fpsNote}`;
 
   if (level === 0) {
@@ -223,14 +223,14 @@ function formatTooltip(
   }
   if (level === 1) {
     return (
-      `High system load detected (${signalNote}) — temporarily scaled DPR (${Math.round(spec.dprScale * 100)}%), ` +
-      `particles (${Math.round(spec.particleScale * 100)}%), and extra shadow/traffic passes to keep FPS smooth. ` +
+      `High system load detected (${signalNote}) — temporarily scaled render resolution (${Math.round(spec.dprScale * 100)}%), ` +
+      `particles (${Math.round(spec.particleScale * 100)}%), and extra shadows and traffic to keep FPS smooth. ` +
       'Restores automatically when load drops.'
     );
   }
   return (
-    `Critical system load detected (${signalNote}) — temporarily scaled back DPR (${Math.round(spec.dprScale * 100)}%), ` +
-    `particles (${Math.round(spec.particleScale * 100)}%), point lights (max ${spec.maxPointLights}), ` +
+    `Critical system load detected (${signalNote}) — temporarily scaled back render resolution (${Math.round(spec.dprScale * 100)}%), ` +
+    `particles (${Math.round(spec.particleScale * 100)}%), dynamic lights, ` +
     'ambient traffic, and Neon RT GI to keep FPS smooth. Restores automatically when load drops.'
   );
 }

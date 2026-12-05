@@ -320,7 +320,7 @@ export async function deriveInfoHash(roomCode: string): Promise<InfoHashResult> 
   }
   const input = new TextEncoder().encode(`${SIGNAL_NAMESPACE}${norm}`);
   if (!globalThis.crypto?.subtle?.digest) {
-    throw new Error('Web Crypto API (crypto.subtle.digest) is unavailable');
+    throw new Error('Secure connections are unavailable in this browser (open the game over HTTPS)');
   }
   const digestBuf = await globalThis.crypto.subtle.digest('SHA-1', input);
   const bytes = new Uint8Array(digestBuf);
@@ -424,7 +424,7 @@ export function decodeManualToken(
     kind = 'answer';
     prefix = 'MF-ANSWER-';
   } else {
-    throw new Error('Invalid manual SDP token: expected MF-OFFER- or MF-ANSWER- prefix');
+    throw new Error('Invalid invite token: expected an MF-OFFER- or MF-ANSWER- token');
   }
 
   if (expectedPrefix && prefix !== expectedPrefix) {
@@ -433,18 +433,18 @@ export function decodeManualToken(
 
   const encodedBody = cleaned.slice(prefix.length);
   if (!encodedBody) {
-    throw new Error('Manual SDP token body is empty');
+    throw new Error('Invite token is empty');
   }
 
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(base64UrlToUtf8(encodedBody)) as Record<string, unknown>;
   } catch (err) {
-    throw new Error(`Corrupt manual SDP token payload: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Corrupt invite token: ${err instanceof Error ? err.message : String(err)}`);
   }
 
   if (!parsed || parsed.v !== 1 || typeof parsed.sdp !== 'string' || !parsed.peerId || !parsed.id) {
-    throw new Error('Incomplete manual SDP token payload');
+    throw new Error('Incomplete invite token');
   }
 
   return {

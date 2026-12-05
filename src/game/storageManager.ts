@@ -135,14 +135,14 @@ function openStorageDb(idbFactory: IDBFactory): Promise<IDBDatabase> {
       }
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
+    req.onerror = () => reject(req.error || new Error('Failed to open save storage'));
   });
 }
 
 function idbReqPromise<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('IndexedDB request failed'));
+    req.onerror = () => reject(req.error || new Error('Save storage request failed'));
   });
 }
 
