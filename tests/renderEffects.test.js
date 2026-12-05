@@ -752,6 +752,28 @@ test('#95: Street (<=1024, within 70u) and Ground (decals 10..15, zero quads) si
     );
   }
 
+  // The parking bay paints stall lines, not a filled block: under a scene-kit light the filled
+  // version lit up as a hard-edged slab cut off at the decal's texel edges.
+  {
+    const id = DECAL_ID.PARKING_BAY;
+    const col = id % 4;
+    const row = Math.floor(id / 4);
+    let inBox = 0;
+    let painted = 0;
+    for (let ly = 0; ly < tilePx; ly++) {
+      for (let lx = 0; lx < tilePx; lx++) {
+        const u = (lx + 0.5) / tilePx;
+        const v = (ly + 0.5) / tilePx;
+        if (u <= 0.16 || u >= 0.84 || v <= 0.26 || v >= 0.74) continue;
+        inBox++;
+        const o = ((row * tilePx + ly) * DECAL_ATLAS_SIZE + (col * tilePx + lx)) * 4;
+        if (atlas[o] > 128) painted++;
+      }
+    }
+    assert.ok(painted > 0, 'parking bay keeps its stall lines');
+    assert.ok(painted / inBox < 0.3, `parking bay interior is mostly bare ground (${painted}/${inBox} painted)`);
+  }
+
   const map = generateMap('rustbasin', 1337);
   const walkSnap = map.walkGrid.slice();
   const buildSnap = map.buildGrid.slice();

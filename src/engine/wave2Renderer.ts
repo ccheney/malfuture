@@ -2512,8 +2512,8 @@ export class Wave2Renderer {
       sz /= len;
     }
     const nearW = 0.16;
-    const farW = beam.halfWidth;
-    const beamAlpha = (0.14 + 0.24 * nightAmt) * intensity;
+    const farW = beam.halfWidth * 1.15;
+    const beamAlpha = Math.min(0.85, (0.26 + 0.36 * nightAmt) * intensity);
     this._pushFxQuadRaw(
       lampX - sx * nearW,
       lampY - sy * nearW,
@@ -2562,8 +2562,8 @@ export class Wave2Renderer {
       py,
       endZ - az + bz,
       color,
-      0.35 + 0.25 * nightAmt,
-      (0.16 + 0.22 * nightAmt) * intensity,
+      0.55 + 0.45 * nightAmt,
+      Math.min(0.85, (0.24 + 0.34 * nightAmt) * intensity),
       15.0,
       0,
       seed,

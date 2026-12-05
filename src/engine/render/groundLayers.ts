@@ -499,10 +499,12 @@ export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Ar
         let line = 0;
         if (inBox) {
           const stall = Math.abs(((((u - 0.14) / 0.72) * 3.0) % 1.0) - 0.5) * 2.0;
-          const stallLine = 1.0 - smoothstep(0.84, 0.94, stall);
+          // `stall` is 1 on the divider between two stalls and 0 mid-stall: paint the dividers only,
+          // so the bay reads as lines on the ground instead of a filled block.
+          const stallLine = smoothstep(0.84, 0.94, stall);
           const topBar = 1.0 - smoothstep(0.02, 0.05, Math.abs(v - 0.2));
           const botBar = 1.0 - smoothstep(0.02, 0.05, Math.abs(v - 0.8));
-          const midTick = Math.abs(v - 0.5) < 0.04 ? (1.0 - smoothstep(0.84, 0.94, stall)) * 0.5 : 0;
+          const midTick = Math.abs(v - 0.5) < 0.04 ? (1.0 - smoothstep(0.1, 0.3, stall)) * 0.5 : 0;
           line = Math.max(stallLine * (v > 0.18 && v < 0.82 ? 1 : 0), Math.max(topBar, botBar), midTick);
         }
         const wear = 0.78 + 0.22 * vnoise(u * 14, v * 14);

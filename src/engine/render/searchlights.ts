@@ -531,7 +531,7 @@ export class SearchlightController {
         motes: Math.round(budget.motesPerBeam * v.dust),
         seed: v.seed,
         tracking: Boolean(target),
-        poolRadius: halfWidth * 1.3 + 0.6,
+        poolRadius: halfWidth * 1.6 + 0.8,
       });
     }
 

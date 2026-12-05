@@ -92,12 +92,12 @@ float siteMarkingPaint(int kind, vec2 p, float variant) {
   vec2 q = abs(p);
   float r = length(p);
   float ang = atan(p.y, p.x);
-  float w = 0.024;
+  float w = 0.034;
   float s = 0.0;
   if (kind == 0) {
     // Relay: loading-bay corner brackets, dashed inner bay, centre stud
     s = mkBrackets(p, 0.8, 0.26, w);
-    s = max(s, mkLine(mkBox(p, 0.5), w * 0.8) * mkDash(mkSide(p), 5.0, 0.55) * 0.8);
+    s = max(s, mkLine(mkBox(p, 0.62), w * 0.8) * mkDash(mkSide(p), 6.0, 0.55) * 0.8);
     s = max(s, mkLine(abs(q.x + q.y - 0.1) * 0.7071, w));
   } else if (kind == 1) {
     // Substation: fence outline, striped warning strip on the front edge, lightning bolt

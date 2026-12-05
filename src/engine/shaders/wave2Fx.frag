@@ -159,13 +159,14 @@ void main() {
     float crossD = abs(vUv.x - 0.5) * 2.0;
     float along = vUv.y;
     float seed = vRadarParam.x;
-    float body = exp(-crossD * crossD * 3.2);
-    float core = exp(-crossD * crossD * 22.0) * (1.0 - along * 0.7);
-    float nearBoost = mix(1.0, 0.26, pow(along, 0.8));
-    float ends = smoothstep(0.0, 0.035, along) * (1.0 - smoothstep(0.8, 1.0, along));
+    float body = exp(-crossD * crossD * 2.4);
+    float core = exp(-crossD * crossD * 18.0) * (1.0 - along * 0.6);
+    float nearBoost = mix(1.0, 0.55, pow(along, 0.9));
+    // Runs right down into the ground pool instead of fading out short of it
+    float ends = smoothstep(0.0, 0.035, along) * (1.0 - smoothstep(0.93, 1.0, along));
     float haze = 0.8 + 0.2 * sin(along * 26.0 - uTime * 1.3 + seed) * sin(crossD * 7.0 + along * 9.0 + uTime * 0.7 + seed * 1.7);
     col = mix(col, vec3(1.0, 0.99, 0.96) * (1.0 + emissive * 0.4), core * 0.55);
-    alpha *= clamp((body * 0.72 + core * 0.6) * nearBoost * ends * haze, 0.0, 1.0);
+    alpha *= clamp((body * 0.8 + core * 0.6) * nearBoost * ends * haze, 0.0, 1.0);
   } else if (mode >= 14.5 && mode < 15.5) {
     // Mode 15: searchlight ground pool, an ellipse stretched away from the lamp (+X).
     // Smooth radial falloff, a hot core on the lamp side, slight lens unevenness and flicker.
@@ -173,14 +174,14 @@ void main() {
     float d = length(p);
     if (d > 1.0) discard;
     float seed = vRadarParam.x;
-    float falloff = pow(clamp(1.0 - d, 0.0, 1.0), 1.7);
+    float falloff = pow(clamp(1.0 - d, 0.0, 1.0), 1.3);
     vec2 hp = (p - vec2(-0.22, 0.0)) * vec2(1.0, 1.25);
     float hot = exp(-dot(hp, hp) * 7.0);
     float ang = atan(p.y, p.x);
     float lens = 0.9 + 0.1 * sin(ang * 3.0 + seed);
     float flick = 0.93 + 0.07 * sin(uTime * 7.3 + seed * 3.1) * sin(uTime * 2.1 + seed);
     col = mix(col, vec3(1.0, 0.99, 0.95), hot * 0.45) * (1.0 + hot * 0.3);
-    alpha *= clamp((falloff * 0.55 + hot * 0.5) * lens * flick, 0.0, 1.0);
+    alpha *= clamp((falloff * 0.8 + hot * 0.45) * lens * flick, 0.0, 1.0);
   } else if (mode >= 12.5 && mode < 13.5) {
     // Mode 13: wispy flash-boil cryo steam & waterfall mist veil
     vec2 p = vUv * 2.0 - 1.0;

@@ -321,8 +321,8 @@ export function emitSiteMarking(
     bx,
     bz,
     paint,
-    0.08 + 0.5 * emphasis,
-    0.36 + 0.4 * emphasis,
+    0.3 + 0.45 * emphasis,
+    0.8 + 0.2 * emphasis,
     mode,
     variant,
     SITE_MARKING_LAYER.PAINT * 2 + emphasis

@@ -5256,7 +5256,9 @@ test('Site markings: every claimable type has its own stencil mode, quiet paint 
   // Neutral, at rest: one quiet paint quad, depth-tested.
   let r = record();
   assert.equal(emitSiteMarking(r.sink, 10, 0, 10, 0, 'garrison', { owner: -1 }, teamColor), 1);
-  assert.ok(r.quads[0].alpha <= 0.4 && r.quads[0].emissive <= 0.1, 'resting paint must be quiet');
+  // Readable at default zoom (the first pass at alpha 0.36 vanished on concrete), but no glow at rest.
+  assert.ok(r.quads[0].alpha >= 0.6 && r.quads[0].alpha <= 0.85, 'resting paint must read without shouting');
+  assert.ok(r.quads[0].emissive <= 0.35, 'resting paint must not glow');
   assert.equal(r.quads[0].skip, 0, 'markings must be depth-tested so buildings and units cover them');
   assert.equal(r.quads[0].mode, siteMarkingMode('garrison'));
 
@@ -5273,7 +5275,7 @@ test('Site markings: every claimable type has its own stencil mode, quiet paint 
   assert.deepEqual(r.quads[1].col, [1.0, 0.3, 0.2]);
   assert.equal(Math.floor(r.quads[1].pz / 2), 2);
   assert.ok(Math.abs(r.quads[1].py - 0.4) < 1e-9);
-  assert.ok(r.quads[0].alpha > 0.6, 'capture in progress emphasises the paint');
+  assert.ok(r.quads[0].alpha > 0.9 && r.quads[0].emissive > 0.6, 'capture in progress emphasises the paint');
 
   // Contested: owned by 0, being taken by 1 -> inlay (owner) + bar (capturer).
   r = record();
