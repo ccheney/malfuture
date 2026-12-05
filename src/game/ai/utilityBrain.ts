@@ -55,6 +55,8 @@ export interface AIBrainState {
   shouldDefend: boolean;
   shouldExpand: boolean;
   shouldTech: boolean;
+  allInPush?: boolean;
+  contestKind?: 'sacred' | 'wonder' | 'relic' | null;
   targetWaveSize: number;
   readyCombatCount: number;
   harvRaidTarget: KnownEnemyUnit | null;
@@ -286,6 +288,8 @@ export class AIUtilityBrain {
       shouldDefend: false,
       shouldExpand: true,
       shouldTech: false,
+      allInPush: false,
+      contestKind: null,
       targetWaveSize: Math.max(6, this.diffConfig.minWaveSize ?? 8),
       readyCombatCount: 0,
       harvRaidTarget: null,
@@ -299,6 +303,16 @@ export class AIUtilityBrain {
     const otA = sim?.teams?.[otherTeam]?.allianceTeam;
     if (myA !== undefined && otA !== undefined) return myA !== otA;
     return otherTeam !== this.teamId;
+  }
+
+  _isAllyTeam(sim: AISimulationLike | null | undefined, otherTeam: number | null | undefined): boolean {
+    if (otherTeam === undefined || otherTeam === null || otherTeam < 0) return false;
+    if (otherTeam === this.teamId) return true;
+    if (typeof sim?.isAllyTeam === 'function') return sim.isAllyTeam(this.teamId, otherTeam);
+    const myA = sim?.teams?.[this.teamId]?.allianceTeam;
+    const otA = sim?.teams?.[otherTeam]?.allianceTeam;
+    if (myA !== undefined && otA !== undefined) return myA === otA;
+    return otherTeam === this.teamId;
   }
 
   _getOwnBuildings(
@@ -472,17 +486,46 @@ export class AIUtilityBrain {
     }
     const techUp = clamp(techRaw * w.techUp, 0, 1.35);
 
-    // 4. Capture Objectives (Salvage Relays, Relics, Caches, Tech Landmarks, Ruins, Crossings/Leaks)
+    // 4. Capture Objectives (Salvage Relays, Sacred Sites, Waystations, Relics, Caches, Tech Landmarks, Ruins, Crossings/Leaks)
     const sceneRulesOn = sim?.mutators?.sceneRules !== false;
     const bridgesOn = sim?.mutators?.bridges !== false;
-    const neutralRelays = (sim?.salvageNodes || []).filter((n) => n && n.owner !== this.teamId).length;
-    const exposedRelics = Array.isArray(snap.exposedRelics)
-      ? snap.exposedRelics.length
-      : (sim?.relics?.relics || []).filter((r) => r && r.exposed && r.carrierId === null && r.socketBuildingId === null)
-          .length;
+    const sacredV = sim?.worldMechanics?.sacredVictory;
+    const enemyKothCountdown = Boolean(
+      sim?.mutators?.sacredVictory !== false &&
+      sacredV?.active &&
+      sacredV.team !== undefined &&
+      this._isEnemyTeam(sim, sacredV.team)
+    );
+    const wonderV = sim?.strategy?.wonderVictory;
+    const enemyWonderCountdown = Boolean(wonderV?.active && this._isEnemyTeam(sim, wonderV.team));
+    const relicV = sim?.relics?.ascendance;
+    const enemyRelicCountdown = Boolean(
+      sim?.mutators?.relicVictory !== false &&
+      relicV?.active &&
+      relicV.team !== undefined &&
+      this._isEnemyTeam(sim, relicV.team)
+    );
+    const allInPush = enemyKothCountdown || enemyWonderCountdown || enemyRelicCountdown;
+    const contestKind: 'sacred' | 'wonder' | 'relic' | null = enemyWonderCountdown
+      ? 'wonder'
+      : enemyKothCountdown
+        ? 'sacred'
+        : enemyRelicCountdown
+          ? 'relic'
+          : null;
+
+    const neutralRelays = (snap.knownRelays || []).filter((n) => n && !this._isAllyTeam(sim, n.owner)).length;
+    const unownedSacredSites = (snap.knownSacredSites || []).filter((s) => s && !this._isAllyTeam(sim, s.owner)).length;
+    const unownedWaystations = (snap.knownWaystations || []).filter(
+      (ws) => ws && !this._isAllyTeam(sim, ws.owner)
+    ).length;
+    const exposedRelics = (snap.exposedRelics || []).filter(
+      (r) => r && r.carrierId == null && r.socketBuildingId == null
+    ).length;
     const knownCaches = Array.isArray(snap.knownCaches) ? snap.knownCaches.length : 0;
+    const knownCargoDrops = Array.isArray(snap.knownCargoDrops) ? snap.knownCargoDrops.length : 0;
     const knownUnownedLandmarks = (Array.isArray(snap.knownLandmarks) ? snap.knownLandmarks : []).filter(
-      (l) => l && l.owner !== this.teamId && (sceneRulesOn || !isNewSceneRuleItem('techLandmark', l))
+      (l) => l && !this._isAllyTeam(sim, l.owner) && (sceneRulesOn || !isNewSceneRuleItem('techLandmark', l))
     );
     const powerProduced = teamState.powerProduced ?? 0;
     const powerConsumed = teamState.powerConsumed ?? 0;
@@ -527,18 +570,25 @@ export class AIUtilityBrain {
 
     const objPressure =
       Math.min(0.42, neutralRelays * 0.14) +
+      Math.min(0.55, unownedSacredSites * 0.22) +
+      Math.min(0.32, unownedWaystations * 0.12) +
       Math.min(0.45, exposedRelics * 0.25) +
-      Math.min(0.24, knownCaches * 0.1) +
+      Math.min(0.24, (knownCaches + knownCargoDrops) * 0.1) +
       Math.min(0.48, landmarkPressure) +
       Math.min(0.16, openRuins * 0.08) +
       Math.min(0.14, unsealedLeaks * 0.07) +
-      Math.min(0.16, contestedCrossings * 0.08);
+      Math.min(0.16, contestedCrossings * 0.08) +
+      (enemyKothCountdown || enemyRelicCountdown ? 0.55 : 0);
     const hasEngineer = myUnits.some((u) => (u.isEngineer || u.type === 'engineer') && u.hp > 0);
     const objReadiness =
-      readyCombatCount >= 4 ? 1.0 : (powerShortage && powerLandmarkCount > 0) || hasEngineer ? 0.8 : 0.45;
-    const captureObjectives = clamp((0.12 + objPressure) * objReadiness * w.captureObjectives, 0, 1.35);
+      readyCombatCount >= 4 || enemyKothCountdown
+        ? 1.0
+        : (powerShortage && powerLandmarkCount > 0) || hasEngineer
+          ? 0.8
+          : 0.45;
+    const captureObjectives = clamp((0.12 + objPressure) * objReadiness * w.captureObjectives, 0, 1.45);
 
-    // 5. Launch Attack (STRICT anti-trickle: requires full wave readiness & grace elapsed)
+    // 5. Launch Attack (STRICT anti-trickle: requires full wave readiness & grace elapsed, unless enemy victory countdown triggers allInPush)
     const baseMinWave = Math.max(6, this.diffConfig.minWaveSize ?? 8);
     const targetWaveSize = Math.max(baseMinWave, Math.round(baseMinWave + (this.personality.waveSizeDelta || 0)));
     const attackGraceSec =
@@ -549,7 +599,9 @@ export class AIUtilityBrain {
     const powerRatio = myPower / enemyPower;
 
     let launchRaw = 0.04;
-    if (readyCombatCount >= targetWaveSize && time >= attackGraceSec) {
+    if (allInPush) {
+      launchRaw = readyCombatCount >= 4 ? 1.28 : 0.78;
+    } else if (readyCombatCount >= targetWaveSize && time >= attackGraceSec) {
       const sizeBonus = clamp((readyCombatCount - targetWaveSize) / Math.max(4, targetWaveSize), 0, 0.4);
       const ratioScore = clamp((powerRatio - 0.55) * 0.65, 0.12, 0.72);
       launchRaw = 0.36 + ratioScore + sizeBonus - (underAttack ? 0.25 : 0);
@@ -558,7 +610,7 @@ export class AIUtilityBrain {
     } else {
       launchRaw = 0.12 * clamp(readyCombatCount / targetWaveSize, 0, 1);
     }
-    const launchAttack = clamp(launchRaw * w.launchAttack, 0, 1.4);
+    const launchAttack = clamp(launchRaw * (allInPush ? Math.max(1.0, w.launchAttack) : w.launchAttack), 0, 1.5);
 
     // 6. Harass Harvesters (ONLY when difficulty allows AND a scouted enemy harvester exists)
     const harvRaidChance = this.diffConfig.harvRaidChance ?? 0;
@@ -620,8 +672,9 @@ export class AIUtilityBrain {
     const shouldDefend = underAttack || defendHome >= 0.7;
     const shouldExpand = expandEconomy >= 0.52;
     const shouldTech = allowTech && techUp >= 0.52;
-    const shouldAttackWave =
-      readyCombatCount >= targetWaveSize && time >= attackGraceSec && !shouldDefend && launchAttack >= 0.45;
+    const shouldAttackWave = allInPush
+      ? readyCombatCount >= Math.min(4, targetWaveSize)
+      : readyCombatCount >= targetWaveSize && time >= attackGraceSec && !shouldDefend && launchAttack >= 0.45;
 
     this.lastGoal = {
       topGoal,
@@ -631,6 +684,8 @@ export class AIUtilityBrain {
       shouldDefend,
       shouldExpand,
       shouldTech,
+      allInPush,
+      contestKind,
       targetWaveSize,
       readyCombatCount,
       harvRaidTarget,
