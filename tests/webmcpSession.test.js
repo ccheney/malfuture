@@ -13,6 +13,7 @@ import {
   WEBMCP_ENDED_TOOL_NAMES,
   SESSION_STALL_MS,
   resolveSessionStatus,
+  ackToDispatchResult,
 } from '../src/net/webmcp.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 
@@ -93,7 +94,11 @@ export function makeNetPair({ mapId = 'rustbasin' } = {}) {
   guestSim.applyNetSnapshot(hostSim.packNetSnapshot(0));
 
   // What main.ts does: the host executes (and answers for) every command; the guest applies snapshots.
-  hostNet.onCommand = (team, cmd, payload) => hostSim.executeNetCommand(team, cmd, payload);
+  hostNet.onCommand = (team, cmd, payload) =>
+    hostSim.executeNetCommand(team, cmd, payload) || {
+      ok: false,
+      reason: hostSim.getNetCommandFailureReason(team, cmd, payload),
+    };
   guestNet.onSnapshot = (snap) => guestSim.applyNetSnapshot(snap);
 
   return {
@@ -500,5 +505,120 @@ test('#167 2.2: train_unit and place_building return the reason and send nothing
   const research = await call('research_tech', { id: 'upg_voltaic_ammo' });
   assert.equal(research.reason, 'MISSING_PREREQ');
   assert.deepEqual(dispatched, [], 'refused orders never leave the bridge');
+  bridge.destroy();
+});
+
+// ---------------------------------------------------------------------------
+// 2.1 Host acknowledgements for guest commands
+// ---------------------------------------------------------------------------
+
+function giveDroidBay(sim, team) {
+  const yard = sim.buildings.find((b) => b.team === team && b.type === 'yard');
+  const bay = sim.placeBuilding(team, 'droidbay', yard.tx + 6, yard.tz + 6, {
+    free: true,
+    instant: true,
+    ignoreInfluence: true,
+  });
+  assert.ok(bay);
+  return bay;
+}
+
+test('#167 2.1: the host answers a guest command with applied, rejected (with a reason) or held', async () => {
+  const { hostNet, guestNet, hostSim, guestPackets, hostPackets } = makeNetPair();
+  giveDroidBay(hostSim, 1);
+  const cost = hostSim.getEffectiveCost(1, 180);
+
+  hostSim.teams[1].credits = cost;
+  const applied = await guestNet.sendCommandAwaitAck('trainUnit', { type: 'droid', category: 'droid' });
+  assert.equal(applied.status, 'applied');
+  assert.ok(applied.seq > 0);
+  assert.equal(hostSim.teams[1].queues.droid.length, 1);
+
+  const rejected = await guestNet.sendCommandAwaitAck('trainUnit', { type: 'droid', category: 'droid' });
+  assert.deepEqual(rejected, {
+    seq: applied.seq + 1,
+    status: 'rejected',
+    reason: 'INSUFFICIENT_CREDITS',
+    have: 0,
+    need: cost,
+  });
+  assert.equal(guestPackets.at(-1).ack, true, 'the guest asks for an answer');
+
+  // During the intro hold the host queues the order and says so
+  hostNet._introExpectedPeers.add('guest');
+  hostNet._introStartAnnounced = false;
+  assert.equal(hostNet.isIntroHoldActive(), true);
+  const held = await guestNet.sendCommandAwaitAck('stop', { unitIds: [1] });
+  assert.equal(held.status, 'held');
+  assert.equal(hostNet._introHeldCommands.length, 1);
+  hostNet._resetIntroSync();
+
+  // A guest that does not ask (older client, or plain sendCommand) gets no cmd_ack
+  const acksBefore = hostPackets.filter((p) => p.msg.t === 'cmd_ack').length;
+  assert.equal(guestNet.sendCommand('stop', { unitIds: [1] }), true);
+  assert.equal(hostPackets.filter((p) => p.msg.t === 'cmd_ack').length, acksBefore);
+  assert.equal(guestNet._pendingAcks.size, 0);
+});
+
+test('#167 2.1: an older host that never answers yields sent after the timeout; leaving settles waiters', async () => {
+  const { hostNet, guestNet } = makeNetPair();
+  // An older host: handles the command, never sends cmd_ack
+  const send = hostNet.room.send.bind(hostNet.room);
+  hostNet.room.send = (peerId, msg) => (msg.t === 'cmd_ack' ? undefined : send(peerId, msg));
+  const res = await guestNet.sendCommandAwaitAck('stop', { unitIds: [1] }, { timeoutMs: 20 });
+  assert.equal(res.status, 'sent');
+  assert.equal(guestNet._pendingAcks.size, 0);
+
+  const waiting = guestNet.sendCommandAwaitAck('stop', { unitIds: [1] }, { timeoutMs: 60_000 });
+  assert.equal(guestNet._pendingAcks.size, 1);
+  guestNet.room.onPeerLeft('host', 'gone');
+  assert.equal((await waiting).status, 'sent', 'host loss settles the waiter at once');
+  assert.equal((await guestNet.sendCommandAwaitAck('stop', { unitIds: [1] })).status, 'unsent');
+  // An ack for an unknown seq is ignored
+  assert.doesNotThrow(() => guestNet.room.onMessage('host', { t: 'cmd_ack', seq: 999, status: 'applied' }));
+});
+
+test('#167 2.1: guest WebMCP train_unit reports how many units the host applied', async () => {
+  const { hostNet, guestNet, hostSim, guestSim } = makeNetPair();
+  giveDroidBay(hostSim, 1);
+  hostNet.broadcastSnapshot(hostSim, { force: true });
+  assert.ok(
+    guestSim.buildings.some((b) => b.team === 1 && b.type === 'droidbay'),
+    'the guest sees its bay'
+  );
+  // The guest's snapshot says it is rich; the host only lets it afford two droids
+  guestSim.teams[1].credits = 5_000;
+  hostSim.teams[1].credits = hostSim.getEffectiveCost(1, 180) * 2;
+  const { bridge, call } = makeBridge({
+    getSim: () => guestSim,
+    getLocalTeam: () => 1,
+    isOnline: () => true,
+    dispatchCommand: (cmd, payload) => guestNet.sendCommandAwaitAck(cmd, payload).then(ackToDispatchResult),
+  });
+  bridge.syncMatchState({ inMatch: true, modalOpen: false });
+  const res = await call('train_unit', { type: 'droid', count: 3 });
+  assert.equal(res.ok, true);
+  assert.equal(res.requested, 3);
+  assert.equal(res.applied, 2);
+  assert.equal(res.rejected, 1);
+  assert.equal(res.queued, 2);
+  assert.equal(res.status, 'partial');
+  assert.equal(res.stoppedReason, 'INSUFFICIENT_CREDITS');
+  assert.equal(res.commandIds.length, 3);
+  assert.equal(hostSim.teams[1].queues.droid.length, 2);
+
+  const one = await call('issue_unit_order', {
+    unitIds: [guestSim.units.find((u) => u.team === 1).id],
+    order: 'stop',
+  });
+  assert.equal(one.ok, true);
+  assert.equal(one.status, 'applied');
+  assert.ok(one.commandId > 0);
+
+  hostSim.teams[1].credits = 0;
+  const refused = await call('train_unit', { type: 'droid' });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.status, 'rejected');
+  assert.equal(refused.reason, 'INSUFFICIENT_CREDITS');
   bridge.destroy();
 });

@@ -134,6 +134,7 @@ import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 import { normalizeRoomCode } from './net/p2p.js';
 import {
   WebMcpBridge,
+  ackToDispatchResult,
   resolveSessionStatus,
   type WebMcpPhase,
   type WebMcpSessionInfo,
@@ -4087,8 +4088,12 @@ async function main(): Promise<void> {
       if (replayManager.isRecording()) {
         replayManager.recordCommand(sim.tick, teamIndex, cmd, payload);
       }
-      sim.executeNetCommand?.(teamIndex, cmd, payload);
+      // The result answers guests that asked for an acknowledgement (#167); the reason is a read of
+      // the sender's own team only.
+      if (sim.executeNetCommand?.(teamIndex, cmd, payload)) return true;
+      return { ok: false, reason: sim.getNetCommandFailureReason?.(teamIndex, cmd, payload) ?? null };
     }
+    return undefined;
   };
   netSession.onSnapshot = (snap: NetSnapshot) => {
     if (sim && netSession.isGuest()) {
@@ -5126,7 +5131,13 @@ async function main(): Promise<void> {
         return { ok: false, error: 'Observer mode: commands are disabled' };
       }
       if (netSession.isGuest()) {
-        return Boolean(netSession.sendCommand(cmd, payload));
+        // Resolves with the host's answer: applied, rejected (with a reason), held, or sent (no answer).
+        return netSession.sendCommandAwaitAck(cmd, payload).then(ackToDispatchResult);
+      }
+      if (netSession.isHost() && netSession.isIntroHoldActive()) {
+        // Like the HUD: the host's orders wait for the agreed intro start with its guests' (#108)
+        netSession.sendCommand(cmd, payload);
+        return { ok: true, remote: false, status: 'held' };
       }
       if (!sim || typeof sim.executeNetCommand !== 'function') {
         return { ok: false, error: 'No active match simulation' };
@@ -5136,9 +5147,18 @@ async function main(): Promise<void> {
       if (ok && replayManager.isRecording() && !sim.gameOver) {
         replayManager.recordCommand(sim.tick, localTeam, cmd, payload);
       }
+      const failure = ok ? null : sim.getNetCommandFailureReason?.(localTeam, cmd, payload);
       return ok
-        ? { ok: true, remote: false }
-        : { ok: false, remote: false, error: `Command "${cmd}" failed simulation validation` };
+        ? { ok: true, remote: false, status: 'applied' }
+        : {
+            ok: false,
+            remote: false,
+            status: 'rejected',
+            ...(failure
+              ? { reason: failure.code, have: failure.have, need: failure.need, missing: failure.missing }
+              : {}),
+            error: `Command "${cmd}" failed simulation validation`,
+          };
     },
     setCameraFocus: (x, z) => {
       if (sim?.isCinematicLocked?.() || isOpeningCameraHeld()) return;

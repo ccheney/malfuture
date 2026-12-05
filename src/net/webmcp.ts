@@ -356,10 +356,42 @@ export interface ModelContextBridgeLike {
   clearContext?: () => void;
 }
 
+export type WebMcpCommandStatus = 'applied' | 'rejected' | 'held' | 'sent' | 'unsent';
+
 export interface WebMcpDispatchResult {
   ok: boolean;
   remote?: boolean;
   error?: string;
+  /** applied (ran), held (queued for the intro start), sent (no answer), rejected, unsent. */
+  status?: WebMcpCommandStatus;
+  /** Guest command sequence number the host answered (the `cmd_ack` seq). */
+  commandId?: number;
+  /** Refusal code (`INSUFFICIENT_CREDITS`, ...) and the team's own have/need. */
+  reason?: string;
+  have?: number;
+  need?: number;
+  missing?: string[];
+}
+
+/** A NetSession `cmd_ack` as a dispatch result for the bridge. */
+export function ackToDispatchResult(ack: {
+  seq: number;
+  status: WebMcpCommandStatus;
+  reason?: string;
+  have?: number;
+  need?: number;
+  missing?: string[];
+}): WebMcpDispatchResult {
+  return {
+    ok: ack.status !== 'rejected' && ack.status !== 'unsent',
+    remote: true,
+    status: ack.status,
+    ...(ack.seq ? { commandId: ack.seq } : {}),
+    ...(ack.reason ? { reason: ack.reason } : {}),
+    ...(ack.have !== undefined ? { have: ack.have } : {}),
+    ...(ack.need !== undefined ? { need: ack.need } : {}),
+    ...(ack.missing?.length ? { missing: [...ack.missing] } : {}),
+  };
 }
 
 export interface WebMcpBridgeOptions {
@@ -367,7 +399,10 @@ export interface WebMcpBridgeOptions {
   getSim?: () => WebMcpSimLike | null;
   sim?: WebMcpSimLike | null;
   getLocalTeam?: () => number;
-  dispatchCommand?: (cmd: string, payload: Record<string, unknown>) => boolean | WebMcpDispatchResult;
+  dispatchCommand?: (
+    cmd: string,
+    payload: Record<string, unknown>
+  ) => boolean | WebMcpDispatchResult | Promise<WebMcpDispatchResult>;
   setCameraFocus?: (x: number, z: number, opts?: { entityId?: number }) => boolean | void;
   getCameraPose?: () => CameraPose | null;
   playCameraPath?: (path: CameraPath) => boolean | void;
@@ -392,6 +427,8 @@ interface RunCommandResult {
   ok: boolean;
   error?: string;
   remote?: boolean;
+  status?: WebMcpCommandStatus;
+  commandId?: number;
   cmd?: string;
   payload?: Record<string, unknown>;
   /** Code from the local pre-check or the host's reply (`INSUFFICIENT_CREDITS`, `POP_CAP`, ...). */
@@ -422,6 +459,19 @@ const FAILURE_TEXT: Record<string, string> = {
   BLOCKED_ENTITY: 'blocked by a unit or structure',
   REJECTED: 'rejected by the simulation',
 };
+
+/** The delivery fields of a successful command result: remote, status and (guests) commandId. */
+function commandOutcome(res: RunCommandResult): {
+  remote: boolean;
+  status: WebMcpCommandStatus;
+  commandId?: number;
+} {
+  return {
+    remote: Boolean(res.remote),
+    status: res.status || (res.remote ? 'sent' : 'applied'),
+    ...(res.commandId !== undefined ? { commandId: res.commandId } : {}),
+  };
+}
 
 /** `{ ok: false }` result for a failure code, with the team's own have/need and missing prerequisites. */
 export function failureResult(cmd: string, failure: CommandFailure | { code: string }): RunCommandResult {
@@ -1131,7 +1181,12 @@ export class WebMcpBridge {
   private _modelContext: ModelContextBridgeLike | null;
   private _getSim: () => WebMcpSimLike | null;
   private _getLocalTeam: () => number;
-  private _dispatchCommand: ((cmd: string, payload: Record<string, unknown>) => boolean | WebMcpDispatchResult) | null;
+  private _dispatchCommand:
+    | ((
+        cmd: string,
+        payload: Record<string, unknown>
+      ) => boolean | WebMcpDispatchResult | Promise<WebMcpDispatchResult>)
+    | null;
   private _setCameraFocus: ((x: number, z: number, opts?: { entityId?: number }) => boolean | void) | null;
   private _getCameraPose: (() => CameraPose | null) | null;
   private _playCameraPath: ((path: CameraPath) => boolean | void) | null;
@@ -1351,7 +1406,20 @@ export class WebMcpBridge {
     this.unregisterAll();
   }
 
-  _runCommand(cmd: string, payload: Record<string, unknown>, actionSummary: string): RunCommandResult {
+  /** Send one command and wait for its outcome (the host's ack on a guest). */
+  async _runCommand(cmd: string, payload: Record<string, unknown>, actionSummary: string): Promise<RunCommandResult> {
+    return await this._beginCommand(cmd, payload, actionSummary);
+  }
+
+  /**
+   * Checks, pre-checks and dispatches a command synchronously; only waiting for the outcome is async.
+   * A refusal found before sending comes back as a plain object, so batches can stop at once.
+   */
+  _beginCommand(
+    cmd: string,
+    payload: Record<string, unknown>,
+    actionSummary: string
+  ): RunCommandResult | Promise<RunCommandResult> {
     if (!SUPPORTED_COMMANDS.has(cmd)) {
       return { ok: false, error: `Unsupported command "${cmd}"` };
     }
@@ -1380,33 +1448,19 @@ export class WebMcpBridge {
 
     if (typeof this._dispatchCommand === 'function') {
       const dispatchResult = this._dispatchCommand(cmd, payload);
-      if (dispatchResult && typeof dispatchResult === 'object') {
-        if (!dispatchResult.ok) {
-          return {
-            ok: false,
-            remote: Boolean(dispatchResult.remote),
-            error: dispatchResult.error || `Command "${cmd}" was rejected`,
-          };
-        }
-        const remote = Boolean(dispatchResult.remote ?? true);
-        try {
-          this._onAction({ cmd, payload, summary: actionSummary, remote });
-        } catch {}
-        return { ok: true, remote, cmd, payload };
+      if (dispatchResult && typeof (dispatchResult as Promise<unknown>).then === 'function') {
+        return (dispatchResult as Promise<WebMcpDispatchResult>).then(
+          (res) => this._finishDispatch(cmd, payload, actionSummary, res, Boolean(sim.isNetClient)),
+          (err: unknown) => ({ ok: false, error: err instanceof Error ? err.message : String(err) })
+        );
       }
-      if (dispatchResult === true) {
-        try {
-          this._onAction({ cmd, payload, summary: actionSummary, remote: true });
-        } catch {}
-        return { ok: true, remote: true, cmd, payload };
-      }
-      if (sim.isNetClient) {
-        return {
-          ok: false,
-          remote: true,
-          error: `Remote command "${cmd}" was rejected or failed to send`,
-        };
-      }
+      return this._finishDispatch(
+        cmd,
+        payload,
+        actionSummary,
+        dispatchResult as boolean | WebMcpDispatchResult,
+        Boolean(sim.isNetClient)
+      );
     }
 
     if (typeof sim.executeNetCommand !== 'function') {
@@ -1414,16 +1468,66 @@ export class WebMcpBridge {
     }
     const executed = Boolean(sim.executeNetCommand(localTeam, cmd, payload));
     if (!executed) {
-      return {
-        ok: false,
-        error: `Command "${cmd}" failed simulation validation (check funds, prerequisites, or target)`,
-      };
+      return failureResult(cmd, sim.getNetCommandFailureReason?.(localTeam, cmd, payload) || { code: 'REJECTED' });
     }
 
     try {
       this._onAction({ cmd, payload, summary: actionSummary, remote: false });
     } catch {}
-    return { ok: true, remote: false, cmd, payload };
+    return { ok: true, remote: false, status: 'applied', cmd, payload };
+  }
+
+  /** Turn a dispatch answer into a tool result: `status` is applied, held, sent or (on failure) rejected. */
+  _finishDispatch(
+    cmd: string,
+    payload: Record<string, unknown>,
+    actionSummary: string,
+    dispatchResult: boolean | WebMcpDispatchResult | null | undefined,
+    isNetClient: boolean
+  ): RunCommandResult {
+    const ids = (r: WebMcpDispatchResult) => (r.commandId !== undefined ? { commandId: r.commandId } : {});
+    if (dispatchResult && typeof dispatchResult === 'object') {
+      const remote = Boolean(dispatchResult.remote ?? true);
+      if (!dispatchResult.ok || dispatchResult.status === 'rejected' || dispatchResult.status === 'unsent') {
+        const base: RunCommandResult = dispatchResult.reason
+          ? failureResult(cmd, {
+              code: dispatchResult.reason as CommandFailure['code'],
+              have: dispatchResult.have,
+              need: dispatchResult.need,
+              missing: dispatchResult.missing,
+            })
+          : { ok: false, error: dispatchResult.error || `Command "${cmd}" was rejected` };
+        return {
+          ...base,
+          ok: false,
+          remote,
+          status: dispatchResult.status === 'unsent' ? 'unsent' : 'rejected',
+          ...ids(dispatchResult),
+          ...(dispatchResult.error && !dispatchResult.reason ? { error: dispatchResult.error } : {}),
+        };
+      }
+      // Without a status, a local (host/offline) dispatch ran the command; a remote one only sent it.
+      const status = dispatchResult.status || (remote ? 'sent' : 'applied');
+      try {
+        this._onAction({ cmd, payload, summary: actionSummary, remote });
+      } catch {}
+      return { ok: true, remote, status, ...ids(dispatchResult), cmd, payload };
+    }
+    if (dispatchResult === true) {
+      try {
+        this._onAction({ cmd, payload, summary: actionSummary, remote: true });
+      } catch {}
+      return { ok: true, remote: true, status: 'sent', cmd, payload };
+    }
+    if (isNetClient) {
+      return {
+        ok: false,
+        remote: true,
+        status: 'unsent',
+        error: `Remote command "${cmd}" was rejected or failed to send`,
+      };
+    }
+    return { ok: false, error: `Command "${cmd}" was not dispatched` };
   }
 
   _wrapTool<TInput extends Record<string, unknown> = Record<string, unknown>>(
@@ -2705,28 +2809,71 @@ export class WebMcpBridge {
         },
         annotations: { readOnlyHint: false },
       },
-      (input: { type: string; count?: number }) => {
+      async (input: { type: string; count?: number }) => {
         const def = UNITS[input.type];
         if (!def) {
           return { ok: false, error: `Unknown unit type "${input.type}"` };
         }
+        // One command per unit. Pre-checks and sends run back to back; the answers are awaited together,
+        // so a host that never answers costs one ack timeout, not one per unit.
         const count = input.count ?? 1;
-        let queued = 0;
-        let remote = false;
-        let lastFail: RunCommandResult | null = null;
+        const pending: Array<RunCommandResult | Promise<RunCommandResult>> = [];
+        let stopped: RunCommandResult | null = null;
         for (let i = 0; i < count; i++) {
-          const res = this._runCommand('trainUnit', { type: def.id, category: def.category }, `Train ${def.name}`);
-          if (!res.ok) {
-            lastFail = res;
+          const res = this._beginCommand('trainUnit', { type: def.id, category: def.category }, `Train ${def.name}`);
+          if (!(res instanceof Promise) && !res.ok) {
+            stopped = res;
             break;
           }
-          queued++;
-          remote = Boolean(res.remote);
+          pending.push(res);
         }
+        const results = await Promise.all(pending);
+        const tally = { applied: 0, held: 0, sent: 0, rejected: 0 };
+        let firstRejected: RunCommandResult | null = null;
+        let remote = false;
+        const commandIds: number[] = [];
+        for (const r of results) {
+          if (r.ok) {
+            const status = commandOutcome(r).status;
+            if (status === 'applied' || status === 'held' || status === 'sent') tally[status]++;
+            remote = remote || Boolean(r.remote);
+          } else {
+            tally.rejected++;
+            firstRejected = firstRejected || r;
+          }
+          if (r.commandId !== undefined) commandIds.push(r.commandId);
+        }
+        const queued = tally.applied + tally.held + tally.sent;
         if (queued === 0) {
-          return lastFail || { ok: false, error: `Unable to train "${def.id}"` };
+          return firstRejected || stopped || { ok: false, error: `Unable to train "${def.id}"` };
         }
-        return { ok: true, remote, type: def.id, queued };
+        return {
+          ok: true,
+          remote,
+          // applied: in the queue; held: queued for the intro start; sent: no answer from the host yet
+          // partial: some were refused (see stoppedReason); mixed: accepted ones differ in status
+          status:
+            tally.rejected > 0 || stopped
+              ? 'partial'
+              : tally.applied === queued
+                ? 'applied'
+                : tally.held === queued
+                  ? 'held'
+                  : tally.sent === queued
+                    ? 'sent'
+                    : 'mixed',
+          type: def.id,
+          requested: count,
+          queued,
+          ...tally,
+          ...(commandIds.length ? { commandIds } : {}),
+          ...(stopped || firstRejected
+            ? {
+                stoppedReason: (stopped || firstRejected)?.reason ?? null,
+                stoppedError: (stopped || firstRejected)?.error,
+              }
+            : {}),
+        };
       }
     );
 
@@ -2751,7 +2898,7 @@ export class WebMcpBridge {
         },
         annotations: { readOnlyHint: false },
       },
-      (input: { type: string; tx?: number; tz?: number; autoPlaceNearBase?: boolean }) => {
+      async (input: { type: string; tx?: number; tz?: number; autoPlaceNearBase?: boolean }) => {
         const def = BUILDINGS[input.type];
         if (!def || !def.buildable) {
           return { ok: false, error: `Unknown or unbuildable structure type "${input.type}"` };
@@ -2777,9 +2924,13 @@ export class WebMcpBridge {
           }
         }
 
-        const res = this._runCommand('placeBuilding', { type: def.id, tx, tz }, `Place ${def.name} (${tx},${tz})`);
+        const res = await this._runCommand(
+          'placeBuilding',
+          { type: def.id, tx, tz },
+          `Place ${def.name} (${tx},${tz})`
+        );
         if (!res.ok) return res;
-        return { ok: true, remote: res.remote, type: def.id, tx, tz };
+        return { ok: true, ...commandOutcome(res), type: def.id, tx, tz };
       }
     );
 
@@ -2829,7 +2980,7 @@ export class WebMcpBridge {
         },
         annotations: { readOnlyHint: false },
       },
-      (input: {
+      async (input: {
         unitIds: number[];
         order: string;
         x?: number;
@@ -3006,9 +3157,9 @@ export class WebMcpBridge {
             return { ok: false, error: `Unsupported order "${input.order}"` };
         }
 
-        const res = this._runCommand(cmd, payload, `${input.order} (${ownIds.length} units)`);
+        const res = await this._runCommand(cmd, payload, `${input.order} (${ownIds.length} units)`);
         if (!res.ok) return res;
-        return { ok: true, remote: res.remote, order: input.order, unitCount: ownIds.length };
+        return { ok: true, ...commandOutcome(res), order: input.order, unitCount: ownIds.length };
       }
     );
 
@@ -3027,14 +3178,14 @@ export class WebMcpBridge {
         },
         annotations: { readOnlyHint: false },
       },
-      (input: { id: string }) => {
+      async (input: { id: string }) => {
         const def = RESEARCH[input.id];
         if (!def) {
           return { ok: false, error: `Unknown research id "${input.id}"` };
         }
-        const res = this._runCommand('research', { researchId: def.id, id: def.id }, `Research ${def.name}`);
+        const res = await this._runCommand('research', { researchId: def.id, id: def.id }, `Research ${def.name}`);
         if (!res.ok) return res;
-        return { ok: true, remote: res.remote, id: def.id };
+        return { ok: true, ...commandOutcome(res), id: def.id };
       }
     );
 
@@ -3053,14 +3204,14 @@ export class WebMcpBridge {
         },
         annotations: { readOnlyHint: false, consequentialHint: true },
       },
-      (input: { buildingId: number }) => {
-        const res = this._runCommand(
+      async (input: { buildingId: number }) => {
+        const res = await this._runCommand(
           'sellBuilding',
           { buildingId: input.buildingId },
           `Sell building #${input.buildingId}`
         );
         if (!res.ok) return res;
-        return { ok: true, remote: res.remote, buildingId: input.buildingId };
+        return { ok: true, ...commandOutcome(res), buildingId: input.buildingId };
       }
     );
 
@@ -3085,11 +3236,11 @@ export class WebMcpBridge {
         },
         annotations: { readOnlyHint: false, consequentialHint: true },
       },
-      (input: { powerId?: string; x?: number; z?: number; surrender?: boolean }) => {
+      async (input: { powerId?: string; x?: number; z?: number; surrender?: boolean }) => {
         if (input.surrender === true || input.powerId === 'surrender') {
-          const res = this._runCommand('surrender', {}, 'Surrender match');
+          const res = await this._runCommand('surrender', {}, 'Surrender match');
           if (!res.ok) return res;
-          return { ok: true, remote: res.remote, action: 'surrender' };
+          return { ok: true, ...commandOutcome(res), action: 'surrender' };
         }
 
         const powerId = input.powerId || 'catalyst_strike';
@@ -3100,13 +3251,13 @@ export class WebMcpBridge {
         if (!Number.isFinite(input.x) || !Number.isFinite(input.z)) {
           return { ok: false, error: `Power "${powerId}" requires finite x and z target coordinates` };
         }
-        const res = this._runCommand(
+        const res = await this._runCommand(
           'usePower',
           { powerId, x: input.x, z: input.z },
           `Trigger ${def.name} (${round1(input.x)}, ${round1(input.z)})`
         );
         if (!res.ok) return res;
-        return { ok: true, remote: res.remote, powerId, x: input.x, z: input.z };
+        return { ok: true, ...commandOutcome(res), powerId, x: input.x, z: input.z };
       }
     );
 
@@ -3361,10 +3512,10 @@ export class WebMcpBridge {
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: false, consequentialHint: true },
       },
-      () => {
-        const res = this._runCommand('surrender', {}, 'Surrender match');
+      async () => {
+        const res = await this._runCommand('surrender', {}, 'Surrender match');
         if (!res.ok) return res;
-        return { ok: true, remote: res.remote, action: 'surrender' };
+        return { ok: true, ...commandOutcome(res), action: 'surrender' };
       }
     );
 
