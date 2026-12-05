@@ -3325,6 +3325,13 @@ async function main(): Promise<void> {
       inputRef?.refreshPlacement?.();
       audio.playClick();
     } else if (kind === 'research') {
+      const activeSim = sim;
+      const notifyResearchShortfall = () => {
+        const rDef = (RESEARCH as Record<string, ResearchDef | undefined>)[type];
+        if (rDef && !team.research?.has?.(type) && activeSim.hasPrereqs(localTeam, rDef.prereq)) {
+          pushFundsToast('research', rDef, team.faction);
+        }
+      };
       if (netSession.isGuest() && !isObserving() && !sim.isCinematicLocked?.()) {
         const can = typeof sim.canQueueResearch === 'function' ? sim.canQueueResearch(localTeam, type) : true;
         dispatchCommand('research', { type });
@@ -3353,8 +3360,8 @@ async function main(): Promise<void> {
             );
           }
           audio.playBuildStart();
-        } else if (rDef && !team.research?.has?.(type) && sim.hasPrereqs(localTeam, rDef.prereq)) {
-          pushFundsToast('research', rDef, team.faction);
+        } else {
+          notifyResearchShortfall();
         }
         return;
       }
@@ -3367,10 +3374,7 @@ async function main(): Promise<void> {
         if (can && sim.queueResearch(localTeam, type) !== false) {
           audio.playBuildStart();
         } else if (!can) {
-          const rDef = (RESEARCH as Record<string, ResearchDef | undefined>)[type];
-          if (rDef && !team.research?.has?.(type) && sim.hasPrereqs(localTeam, rDef.prereq)) {
-            pushFundsToast('research', rDef, team.faction);
-          }
+          notifyResearchShortfall();
         }
       } else if (sim.canQueueProduction(localTeam, 'research', type)) {
         sim.queueProduction(localTeam, 'research', type);
@@ -3380,6 +3384,12 @@ async function main(): Promise<void> {
       const def = UNITS[type];
       const cat = def?.category || 'droid';
       const batch = event?.shiftKey ? 5 : 1;
+      const activeSim = sim;
+      const notifyUnitShortfall = () => {
+        if (def && activeSim.hasPrereqs(localTeam, def.prereq)) {
+          pushFundsToast('unit', def, team.faction);
+        }
+      };
       if (netSession.isGuest()) {
         const qKey = cat as 'droid' | 'vehicle';
         const q = team.queues?.[qKey];
@@ -3454,7 +3464,7 @@ async function main(): Promise<void> {
           if (pop && remPop < popCost) {
             hud.showToast?.('Population cap reached', 2200);
           } else {
-            pushFundsToast('unit', def, team.faction);
+            notifyUnitShortfall();
           }
         } else {
           audio.playBuildStart();
@@ -3476,8 +3486,8 @@ async function main(): Promise<void> {
       }
       if (queued > 0) {
         audio.playBuildStart();
-      } else if (def && sim.hasPrereqs(localTeam, def.prereq)) {
-        pushFundsToast('unit', def, team.faction);
+      } else {
+        notifyUnitShortfall();
       }
     }
   };
