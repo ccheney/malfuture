@@ -135,6 +135,7 @@ export function buildRuinsMegastructureProps({
     specHatch: 0.7,
     emissive: 1.35,
     factionMask: 0.0,
+    blinkMode: 2,
   };
   const flickerCyan: MaterialDef = {
     color: PALETTE.vitrix.voltaicDeep,

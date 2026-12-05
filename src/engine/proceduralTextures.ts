@@ -332,7 +332,7 @@ export function createMapDataTexture(
   gl: WebGL2RenderingContext,
   width: number,
   height: number,
-  filter = gl.LINEAR
+  filter: number = gl.LINEAR
 ): WebGLTexture | null {
   const initial = new Uint8Array(width * height * 4);
   return createTexture2D(gl, width, height, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, initial, {

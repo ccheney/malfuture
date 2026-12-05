@@ -119,6 +119,7 @@ export function buildBorderSecurityProps({ MeshBuilder, makePart, makeModel }: M
     specHatch: 0.5,
     emissive: 1.5,
     factionMask: 0.0,
+    blinkMode: 1,
   };
 
   // 1. borderWallSegment: Sloped concrete Jersey barrier wall with steel buttresses & razor-wire rack

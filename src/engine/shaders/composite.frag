@@ -10,6 +10,8 @@ uniform sampler2D uEmissiveTex;
 uniform sampler2D uRayTraceTex;
 uniform vec2 uResolution;
 uniform vec3 uInkColor;
+uniform vec3 uHazeColor;
+uniform float uCameraHeight;
 uniform float uBloomStrength;
 uniform float uOutlineStrength;
 uniform float uWeatherLightning;
@@ -106,6 +108,17 @@ void main() {
   }
 
   vec3 inked = mix(baseColor, uInkColor, edge);
+
+  // Subtle theme sky/horizon haze on inked base BEFORE emissive/bloom/RTGI so night neon stays crisp
+  float zoomFade = 1.0 - smoothstep(54.0, 102.0, max(uCameraHeight, 18.0)) * 0.68;
+  float nightFade = mix(1.0, 0.42, uWeatherNight);
+  // Sky is what nothing drew: the G-buffer clear (normal xy 0.5, depth 1). Depth saturates at
+  // 160 units, so at full zoom-out distant ground also reads depth 1; its normal tells it apart.
+  float undrawn = 1.0 - step(0.004, max(abs(center.x - 0.5), abs(center.y - 0.5)));
+  float skyMask = smoothstep(0.975, 0.995, centerDepth) * undrawn;
+  float aerialMist = smoothstep(0.56, 0.96, centerDepth) * 0.12 * zoomFade * nightFade;
+  vec3 themeSkyCol = uHazeColor * mix(0.88, 0.50, uWeatherNight);
+  inked = mix(inked, themeSkyCol, max(aerialMist, skyMask * 0.65));
 
   // Selective bloom + Screen-Space Ray-Traced Neon GI & Reflections over inked cel scene
   vec3 bloom = uBloomStrength > 0.001 ? texture(uBloomTex, vUv).rgb * uBloomStrength : vec3(0.0);

@@ -1,0 +1,1961 @@
+/**
+ * Map-space baked ground layers:
+ *   - 384x384 RGBA8 fog-aware baked light map (#82)
+ *
+ * Designed to stay well under the 2 MB combined GPU memory budget across
+ * light map + decals while staying active at every PerfGovernor level.
+ */
+
+import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
+import { PALETTE, hexToRgb } from '../../assets/palette.js';
+import { BUILDINGS } from '../../game/config.js';
+import { HAZARD_FAMILY_HUES, SKYLINE_SIGN_PROP_TYPES } from '../../game/map/constants.js';
+import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../../game/map/mapThemes.js';
+import { getSceneKitById } from '../../game/map/sceneKits/index.js';
+import {
+  isDeadPropColorStyle,
+  resolvePropCityGlow,
+  type EnvUniforms,
+  type ModelLibraryLike,
+  type PropInstanceLike,
+  type RenderFogLike,
+  type RenderMapLike,
+  type RenderSimulationLike,
+} from './programsAndBuffers.js';
+import { resolveSceneSiteFrame, resolveStaticPropPointLight } from './lighting.js';
+
+export const GROUND_LAYER_SIZE = 384;
+export const DECAL_ATLAS_SIZE = 256;
+export const GROUND_LAYER_COMBINED_BUDGET_BYTES = 2 * 1024 * 1024;
+export const HEIGHT_FIELD_MIN_Y = -2.0;
+export const HEIGHT_FIELD_MAX_Y = 22.0;
+
+export const DECAL_ID = {
+  NONE: 0,
+  PARKING_BAY: 1,
+  HELIPAD_H: 2,
+  HAZARD_CHEVRON_RING: 3,
+  SCORCH_MARK: 4,
+  OIL_STAIN: 5,
+  ACID_STAIN: 6,
+  TRACK_BALLAST: 7,
+  QUARANTINE_STRIPES: 8,
+  DEPOT_BAYS: 9,
+  ROAD_PAINT_RESERVED_START: 10,
+  ROAD_PAINT_RESERVED_END: 15,
+} as const;
+
+export const DECAL_HUE_ID = {
+  DEFAULT: 0,
+  ACID: 1,
+  CRYO: 2,
+  HEAT: 3,
+  EMP: 4,
+  AMBER: 5,
+  CYAN: 6,
+  TRACK: 7,
+} as const;
+
+export const DECAL_STAIN_OVERLAY = {
+  NONE: 0,
+  OIL: 1,
+  SCORCH: 2,
+  ACID: 3,
+} as const;
+
+export const DECAL_RADIUS_TABLE = [3.5, 5.2, 7.4, 10.5] as const;
+
+const ACCUM_SCALE = 2048;
+const TONE_EXPOSURE = 1.45;
+
+export interface GroundDirtyRect {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+export interface BakedLightEntry {
+  wx: number;
+  wz: number;
+  tx: number;
+  tz: number;
+  radius: number;
+  r: number;
+  g: number;
+  b: number;
+  intensity: number;
+  revealed: boolean;
+  destroyed: boolean;
+  sourceType: 'emitter' | 'scene' | 'hazard' | 'prop' | 'tunnel' | 'portal';
+  propIndex?: number;
+  hazardKind?: 'heat' | 'cryo' | 'emp' | 'acid';
+  hazardId?: string | number;
+  hazardIndex?: number;
+}
+
+export interface GroundLayersState {
+  size: number;
+  atlasSize: number;
+  mapTiles: number;
+  worldSize: number;
+  lightAccum: Uint16Array;
+  lightPixels: Uint8Array;
+  decalPixels: Uint8Array;
+  decalAtlasPixels: Uint8Array;
+  heightFieldPixels: Uint8Array;
+  baseHeightTop: Uint8Array;
+  lights: BakedLightEntry[];
+  lastFogVersion: number;
+  lastFogRef: unknown;
+  lastPropsVersion: number;
+  lastIgnoreFog: boolean;
+  lastHazardSig: number;
+  lastBuildingSig: number;
+  /** Enemy building footprints as last seen by the local player, keyed by building id. */
+  rememberedBuildings: Map<string | number, StampedFootprint>;
+  lastHeightTerrainVer: number;
+  needsFullLightUpload: boolean;
+  needsHeightUpload: boolean;
+}
+
+export interface StampedFootprint {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  topByte: number;
+  /** Footprint in tiles, for the visibility test. */
+  tx0: number;
+  tz0: number;
+  tx1: number;
+  tz1: number;
+}
+
+export interface GroundLightSyncResult {
+  updated: boolean;
+  revealedCount: number;
+  extinguishedCount: number;
+  dirtyRect: GroundDirtyRect | null;
+}
+
+interface LinkLike {
+  cls?: string;
+  path?: ReadonlyArray<readonly [number, number]>;
+  state?: string;
+}
+
+interface DistrictLike {
+  kind?: string;
+  cx?: number;
+  cz?: number;
+  radius?: number;
+}
+
+interface SceneSiteLike {
+  id?: string;
+  kitId?: string;
+  state?: string;
+  tx?: number;
+  tz?: number;
+  x?: number;
+  z?: number;
+  yaw?: number;
+  rule?: unknown;
+  hazardKind?: string;
+  wetApron?: boolean;
+}
+
+interface ExtendedRenderMap extends RenderMapLike {
+  worldGraph?: {
+    links?: LinkLike[];
+  };
+  urbanDistricts?: DistrictLike[];
+  sceneSites?: SceneSiteLike[];
+  cryoLeaks?: Array<Record<string, unknown>>;
+  streetTransformers?: Array<Record<string, unknown>>;
+}
+
+function parseColorRgb(color: unknown, fallback: readonly [number, number, number]): [number, number, number] {
+  if (typeof color === 'string') {
+    const parsed = hexToRgb(color);
+    if (parsed && Number.isFinite(parsed[0]) && Number.isFinite(parsed[1]) && Number.isFinite(parsed[2])) {
+      return [parsed[0], parsed[1], parsed[2]];
+    }
+  } else if (Array.isArray(color) && color.length >= 3) {
+    const r = Number(color[0]);
+    const g = Number(color[1]);
+    const b = Number(color[2]);
+    if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+      return [r, g, b];
+    }
+  }
+  return [fallback[0], fallback[1], fallback[2]];
+}
+
+function mergeDirtyRect(rect: GroundDirtyRect | null, x0: number, z0: number, x1: number, z1: number): GroundDirtyRect {
+  if (!rect) return { x0, z0, x1, z1 };
+  return {
+    x0: Math.min(rect.x0, x0),
+    z0: Math.min(rect.z0, z0),
+    x1: Math.max(rect.x1, x1),
+    z1: Math.max(rect.z1, z1),
+  };
+}
+
+function applyLightSplat(
+  accum: Uint16Array,
+  texSize: number,
+  worldSize: number,
+  wx: number,
+  wz: number,
+  radius: number,
+  r: number,
+  g: number,
+  b: number,
+  intensity: number,
+  sign: 1 | -1
+): GroundDirtyRect | null {
+  if (
+    !Number.isFinite(wx) ||
+    !Number.isFinite(wz) ||
+    !Number.isFinite(radius) ||
+    !Number.isFinite(intensity) ||
+    radius <= 0.05 ||
+    intensity <= 0.001
+  ) {
+    return null;
+  }
+
+  const scale = texSize / Math.max(1, worldSize);
+  const cx = wx * scale;
+  const cz = wz * scale;
+  const radTex = radius * scale;
+
+  const x0 = clamp(Math.floor(cx - radTex), 0, texSize - 1);
+  const x1 = clamp(Math.ceil(cx + radTex), 0, texSize - 1);
+  const z0 = clamp(Math.floor(cz - radTex), 0, texSize - 1);
+  const z1 = clamp(Math.ceil(cz + radTex), 0, texSize - 1);
+  if (x1 < x0 || z1 < z0) return null;
+
+  const invRadSq = 1 / Math.max(0.0001, radTex * radTex);
+  const rScale = Math.max(0, r) * intensity * ACCUM_SCALE;
+  const gScale = Math.max(0, g) * intensity * ACCUM_SCALE;
+  const bScale = Math.max(0, b) * intensity * ACCUM_SCALE;
+
+  for (let pz = z0; pz <= z1; pz++) {
+    const dz = pz + 0.5 - cz;
+    const dz2 = dz * dz;
+    const rowOff = pz * texSize;
+    for (let px = x0; px <= x1; px++) {
+      const dx = px + 0.5 - cx;
+      const u = (dx * dx + dz2) * invRadSq;
+      if (u >= 1) continue;
+      const falloff = (1 - u) * (1 - u);
+      const dr = Math.round(rScale * falloff);
+      const dg = Math.round(gScale * falloff);
+      const db = Math.round(bScale * falloff);
+      if (dr === 0 && dg === 0 && db === 0) continue;
+
+      const o = (rowOff + px) * 3;
+      if (sign > 0) {
+        accum[o] = Math.min(65535, accum[o] + dr);
+        accum[o + 1] = Math.min(65535, accum[o + 1] + dg);
+        accum[o + 2] = Math.min(65535, accum[o + 2] + db);
+      } else {
+        accum[o] = Math.max(0, accum[o] - dr);
+        accum[o + 1] = Math.max(0, accum[o + 1] - dg);
+        accum[o + 2] = Math.max(0, accum[o + 2] - db);
+      }
+    }
+  }
+
+  return { x0, z0, x1, z1 };
+}
+
+/**
+ * Tone-map accumulated light on luminance, not per channel, so overlapping pools keep their hue
+ * instead of saturating to white. The mapped luminance approaches `BAKE_LUMA_CEILING`; a colour
+ * whose brightest channel would pass 1.0 is scaled down as a whole.
+ */
+export const BAKE_LUMA_CEILING = 0.62;
+
+export function tonemapBakedLightTexel(r: number, g: number, b: number, out: [number, number, number]): void {
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (!(y > 1e-6)) {
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 0;
+    return;
+  }
+  const mappedY = BAKE_LUMA_CEILING * (1 - Math.exp((-y * TONE_EXPOSURE) / BAKE_LUMA_CEILING));
+  let k = mappedY / y;
+  const peak = Math.max(r, g, b) * k;
+  if (peak > 1) k /= peak;
+  out[0] = r * k;
+  out[1] = g * k;
+  out[2] = b * k;
+}
+
+function tonemapLightRect(state: GroundLayersState, x0: number, z0: number, x1: number, z1: number): void {
+  const { size, lightAccum, lightPixels } = state;
+  const inv = 1 / ACCUM_SCALE;
+  const rgb: [number, number, number] = [0, 0, 0];
+  for (let pz = z0; pz <= z1; pz++) {
+    const rowOff = pz * size;
+    for (let px = x0; px <= x1; px++) {
+      const idx = rowOff + px;
+      const s = idx * 3;
+      const d = idx * 4;
+      tonemapBakedLightTexel(lightAccum[s] * inv, lightAccum[s + 1] * inv, lightAccum[s + 2] * inv, rgb);
+      lightPixels[d] = clamp(Math.round(rgb[0] * 255), 0, 255);
+      lightPixels[d + 1] = clamp(Math.round(rgb[1] * 255), 0, 255);
+      lightPixels[d + 2] = clamp(Math.round(rgb[2] * 255), 0, 255);
+      lightPixels[d + 3] = 255;
+    }
+  }
+}
+
+function resolveLinkLightStyle(
+  cls: string | undefined,
+  severed: boolean
+): {
+  r: number;
+  g: number;
+  b: number;
+  radius: number;
+  intensity: number;
+  stepWorld: number;
+} {
+  const mult = severed ? 0.25 : 1.0;
+  switch (cls) {
+    case 'highway':
+      return { r: 1.0, g: 0.72, b: 0.32, radius: 5.2, intensity: 0.24 * mult, stepWorld: 3.5 };
+    case 'arterial':
+      return { r: 1.0, g: 0.8, b: 0.46, radius: 4.2, intensity: 0.19 * mult, stepWorld: 3.5 };
+    case 'maglev':
+      return { r: 0.24, g: 0.9, b: 1.0, radius: 4.8, intensity: 0.26 * mult, stepWorld: 3.5 };
+    case 'power':
+      return { r: 0.44, g: 0.68, b: 1.0, radius: 3.8, intensity: 0.18 * mult, stepWorld: 4.0 };
+    case 'pipeline':
+      return { r: 1.0, g: 0.56, b: 0.22, radius: 3.6, intensity: 0.16 * mult, stepWorld: 4.0 };
+    case 'track':
+    default:
+      return { r: 0.48, g: 0.8, b: 0.96, radius: 3.2, intensity: 0.14 * mult, stepWorld: 4.0 };
+  }
+}
+
+function resolveDistrictLightColor(kind: string | undefined, idx: number): [number, number, number] {
+  const k = (kind || '').toLowerCase();
+  if (k.includes('bio')) return [0.24, 0.9, 0.78];
+  if (k.includes('ind') || k.includes('heavy') || k.includes('foundry')) return [1.0, 0.6, 0.24];
+  if (k.includes('market') || k.includes('neon') || k.includes('comm')) return [0.96, 0.4, 0.76];
+  if (k.includes('port') || k.includes('water')) return [0.28, 0.84, 1.0];
+  return idx % 2 === 0 ? [0.34, 0.86, 1.0] : [1.0, 0.68, 0.34];
+}
+
+function resolveEmitterColor(ae: Record<string, unknown>): [number, number, number] {
+  const kind = String(ae.kind || '').toLowerCase();
+  const fallback: [number, number, number] =
+    kind === 'flare'
+      ? [1.0, 0.46, 0.16]
+      : kind === 'warm' || kind === 'beacon'
+        ? [1.0, 0.68, 0.24]
+        : kind === 'vent'
+          ? [1.0, 0.58, 0.22]
+          : kind === 'hologram'
+            ? [0.28, 0.92, 1.0]
+            : [0.38, 0.82, 0.96];
+  return parseColorRgb(ae.color, fallback);
+}
+
+/**
+ * Generate a compact 256x256 RGBA8 procedural decal atlas (4x4 grid of 64x64 tiles):
+ *   R: primary marking / stain mask
+ *   G: crisp ink edge / secondary detail mask
+ *   B: sheen / wear modulation
+ *   A: overall decal opacity
+ * Tiles 10..15 are reserved cleanly for #95 road paint.
+ */
+export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Array {
+  const data = new Uint8Array(atlasSize * atlasSize * 4);
+  const tilePx = Math.floor(atlasSize / 4);
+
+  const smoothstep = (edge0: number, edge1: number, x: number): number => {
+    const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  const hash2 = (x: number, y: number): number => {
+    const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+    return s - Math.floor(s);
+  };
+
+  const vnoise = (x: number, y: number): number => {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = hash2(ix, iy);
+    const b = hash2(ix + 1, iy);
+    const c = hash2(ix, iy + 1);
+    const d = hash2(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
+
+  const setTilePixel = (
+    tileId: number,
+    lx: number,
+    ly: number,
+    paint: number,
+    ink: number,
+    sheen: number,
+    alpha: number
+  ): void => {
+    const col = tileId % 4;
+    const row = Math.floor(tileId / 4);
+    const gx = col * tilePx + lx;
+    const gy = row * tilePx + ly;
+    const o = (gy * atlasSize + gx) * 4;
+    data[o] = clamp(Math.round(paint * 255), 0, 255);
+    data[o + 1] = clamp(Math.round(ink * 255), 0, 255);
+    data[o + 2] = clamp(Math.round(sheen * 255), 0, 255);
+    data[o + 3] = clamp(Math.round(alpha * 255), 0, 255);
+  };
+
+  for (let ly = 0; ly < tilePx; ly++) {
+    for (let lx = 0; lx < tilePx; lx++) {
+      const u = (lx + 0.5) / tilePx;
+      const v = (ly + 0.5) / tilePx;
+      const cx = u - 0.5;
+      const cy = v - 0.5;
+      const r = Math.hypot(cx, cy) * 2.0; // 0 at center, 1 at edge
+      const ang = Math.atan2(cy, cx);
+
+      // 1. PARKING_BAY: parallel stalls & wheel stops
+      {
+        const inBox = u > 0.14 && u < 0.86 && v > 0.16 && v < 0.84;
+        let line = 0;
+        if (inBox) {
+          const stall = Math.abs(((((u - 0.14) / 0.72) * 3.0) % 1.0) - 0.5) * 2.0;
+          const stallLine = 1.0 - smoothstep(0.84, 0.94, stall);
+          const topBar = 1.0 - smoothstep(0.02, 0.05, Math.abs(v - 0.2));
+          const botBar = 1.0 - smoothstep(0.02, 0.05, Math.abs(v - 0.8));
+          const midTick = Math.abs(v - 0.5) < 0.04 ? (1.0 - smoothstep(0.84, 0.94, stall)) * 0.5 : 0;
+          line = Math.max(stallLine * (v > 0.18 && v < 0.82 ? 1 : 0), Math.max(topBar, botBar), midTick);
+        }
+        const wear = 0.78 + 0.22 * vnoise(u * 14, v * 14);
+        setTilePixel(DECAL_ID.PARKING_BAY, lx, ly, line * wear, line * 0.35, 0.2, line * 0.88);
+      }
+
+      // 2. HELIPAD_H: dashed outer circle, corner brackets, crisp 'H'
+      {
+        const ringBand = 1.0 - smoothstep(0.035, 0.075, Math.abs(r - 0.78));
+        const dashMask = Math.sin(ang * 12.0) > -0.2 ? 1.0 : 0.25;
+        const outerRing = ringBand * dashMask;
+        const innerRing = (1.0 - smoothstep(0.018, 0.045, Math.abs(r - 0.62))) * 0.75;
+        const hLeft = Math.abs(cx + 0.13) < 0.045 && Math.abs(cy) < 0.2 ? 1.0 : 0.0;
+        const hRight = Math.abs(cx - 0.13) < 0.045 && Math.abs(cy) < 0.2 ? 1.0 : 0.0;
+        const hBar = Math.abs(cy) < 0.045 && Math.abs(cx) < 0.14 ? 1.0 : 0.0;
+        const hGlyph = Math.max(hLeft, Math.max(hRight, hBar));
+        const paint = Math.max(outerRing, Math.max(innerRing, hGlyph));
+        const inkRing = 1.0 - smoothstep(0.02, 0.05, Math.abs(r - 0.85));
+        setTilePixel(DECAL_ID.HELIPAD_H, lx, ly, paint, inkRing * 0.55, 0.35, Math.max(paint * 0.94, inkRing * 0.45));
+      }
+
+      // 3. HAZARD_CHEVRON_RING: crisp radial warning chevron perimeter ring
+      {
+        const inRing = smoothstep(0.56, 0.61, r) * (1.0 - smoothstep(0.84, 0.89, r));
+        const stripe = Math.abs((((((ang / (Math.PI * 2)) * 16.0 + r * 3.0) % 1.0) + 1.0) % 1.0) - 0.5) * 2.0;
+        const chevron = smoothstep(0.42, 0.54, stripe) * inRing;
+        const border =
+          1.0 - smoothstep(0.02, 0.045, Math.abs(r - 0.57)) + (1.0 - smoothstep(0.02, 0.045, Math.abs(r - 0.87)));
+        const inkMask = clamp(border * 0.8 + (inRing - chevron) * 0.55, 0, 1);
+        const alpha = clamp(Math.max(chevron, border * 0.85), 0, 1);
+        setTilePixel(DECAL_ID.HAZARD_CHEVRON_RING, lx, ly, chevron, inkMask, 0.65, alpha);
+      }
+
+      // 4. SCORCH_MARK: charred soot radial splatter + rays
+      {
+        const n1 = vnoise(u * 9 + 3.1, v * 9 + 1.7);
+        const spoke = 0.5 + 0.5 * Math.cos(ang * 7.0 + n1 * 3.5);
+        const radial = (1.0 - smoothstep(0.18, 0.94, r + (n1 - 0.5) * 0.24)) * (0.65 + 0.35 * spoke);
+        setTilePixel(DECAL_ID.SCORCH_MARK, lx, ly, radial, radial * 0.6, 0.1, clamp(radial * 0.86, 0, 0.88));
+      }
+
+      // 5. OIL_STAIN: organic dark slick with iridescent sheen
+      {
+        const n1 = vnoise(u * 7 + 11.2, v * 7 + 5.4);
+        const n2 = vnoise(u * 15 + 2.3, v * 15 + 8.9);
+        const blob = 1.0 - smoothstep(0.28, 0.86, r + (n1 - 0.5) * 0.38 + (n2 - 0.5) * 0.16);
+        const iridescence = smoothstep(0.35, 0.8, n2) * blob;
+        setTilePixel(DECAL_ID.OIL_STAIN, lx, ly, blob, blob * 0.4, iridescence, clamp(blob * 0.78, 0, 0.8));
+      }
+
+      // 6. ACID_STAIN: chemical etching fading smoothly outward from outfall
+      {
+        const n1 = vnoise(u * 10 + 4.4, v * 10 + 9.1);
+        const n2 = vnoise(u * 20 + 1.1, v * 20 + 6.7);
+        const radialFade = 1.0 - smoothstep(0.08, 0.96, r + (n1 - 0.5) * 0.28);
+        const pool = radialFade * (0.62 + 0.38 * smoothstep(0.3, 0.75, n2));
+        setTilePixel(
+          DECAL_ID.ACID_STAIN,
+          lx,
+          ly,
+          pool,
+          radialFade * 0.25,
+          smoothstep(0.5, 0.85, n2),
+          clamp(pool * 0.82, 0, 0.85)
+        );
+      }
+
+      // 7. TRACK_BALLAST: weathered gravel & rail ties
+      {
+        const n1 = vnoise(u * 22, v * 22);
+        const tiePhase = Math.abs(((u * 6.0) % 1.0) - 0.5) * 2.0;
+        const tie = (1.0 - smoothstep(0.32, 0.45, tiePhase)) * (Math.abs(cy) < 0.34 ? 1 : 0);
+        const rail = (1.0 - smoothstep(0.025, 0.055, Math.abs(Math.abs(cy) - 0.2))) * 0.85;
+        const bed = (1.0 - smoothstep(0.28, 0.48, Math.abs(cy))) * (0.45 + 0.35 * n1);
+        setTilePixel(
+          DECAL_ID.TRACK_BALLAST,
+          lx,
+          ly,
+          Math.max(bed * 0.55, tie * 0.75),
+          Math.max(rail, tie * 0.45),
+          rail * 0.7,
+          clamp(Math.max(bed, Math.max(tie, rail)), 0, 0.88)
+        );
+      }
+
+      // 8. QUARANTINE_STRIPES: diagonal apron stripes + frame
+      {
+        const inFrame = Math.abs(cx) < 0.42 && Math.abs(cy) < 0.42;
+        const edgeDist = Math.max(Math.abs(cx), Math.abs(cy));
+        const border = (1.0 - smoothstep(0.02, 0.05, Math.abs(edgeDist - 0.4))) * (edgeDist < 0.44 ? 1 : 0);
+        const diag = Math.abs((((u + v) * 5.0) % 1.0) - 0.5) * 2.0;
+        const stripe = inFrame ? smoothstep(0.45, 0.55, diag) * 0.85 : 0.0;
+        const paint = Math.max(stripe, border);
+        setTilePixel(DECAL_ID.QUARANTINE_STRIPES, lx, ly, paint, border * 0.6, 0.3, paint * 0.86);
+      }
+
+      // 9. DEPOT_BAYS: cargo bay corner brackets & lane ticks
+      {
+        const ax = Math.abs(cx);
+        const ay = Math.abs(cy);
+        const onOuter = Math.max(ax, ay) > 0.32 && Math.max(ax, ay) < 0.41;
+        const corner = onOuter && (ax > 0.22 || ay > 0.22) && !(ax > 0.22 && ay > 0.22 && ax < 0.34 && ay < 0.34);
+        const bracket = corner && ax > 0.24 && ay > 0.24 ? 1.0 : 0.0;
+        const centerCross =
+          (Math.abs(cx) < 0.025 && Math.abs(cy) < 0.14) || (Math.abs(cy) < 0.025 && Math.abs(cx) < 0.14) ? 0.7 : 0.0;
+        const paint = Math.max(bracket, centerCross);
+        setTilePixel(DECAL_ID.DEPOT_BAYS, lx, ly, paint, paint * 0.35, 0.25, paint * 0.85);
+      }
+    }
+  }
+
+  return data;
+}
+
+export function packDecalTexel(
+  decalId: number,
+  hueId: number,
+  yawRad: number,
+  radiusCode: number,
+  dxFromCenter: number,
+  dzFromCenter: number,
+  stainOverlay: number,
+  wetPad: boolean
+): [number, number, number, number] {
+  const yawCode = (((Math.round((yawRad / (Math.PI * 2)) * 16) % 16) + 16) % 16) & 0x0f;
+  const rByte = (decalId & 0x0f) | ((hueId & 0x07) << 4) | ((yawCode >> 3) << 7);
+  const gByte = clamp(Math.round(((dxFromCenter / 16.0) * 0.5 + 0.5) * 255), 0, 255);
+  const bByte = clamp(Math.round(((dzFromCenter / 16.0) * 0.5 + 0.5) * 255), 0, 255);
+  const aByte = (yawCode & 0x07) | ((radiusCode & 0x03) << 3) | ((stainOverlay & 0x03) << 5) | (wetPad ? 0x80 : 0);
+  return [rByte, gByte, bByte, aByte];
+}
+
+export function getGroundLayerGpuMemoryBytes(state: GroundLayersState): number {
+  return (
+    state.lightPixels.byteLength +
+    state.decalPixels.byteLength +
+    state.decalAtlasPixels.byteLength +
+    state.heightFieldPixels.byteLength
+  );
+}
+
+/**
+ * Allocate CPU backing state for the 384x384 map-space ground layers and 256x256 decal atlas.
+ */
+export function createGroundLayersState(size = GROUND_LAYER_SIZE, atlasSize = DECAL_ATLAS_SIZE): GroundLayersState {
+  const texelCount = size * size;
+  const lightPixels = new Uint8Array(texelCount * 4);
+  for (let i = 0; i < texelCount; i++) {
+    lightPixels[i * 4 + 3] = 255;
+  }
+  const decalPixels = new Uint8Array(texelCount * 4);
+  const decalAtlasPixels = buildProceduralDecalAtlas(atlasSize);
+  const heightFieldPixels = new Uint8Array(texelCount * 2);
+  const zeroByte = encodeHeightFieldByte(0);
+  for (let i = 0; i < texelCount; i++) {
+    heightFieldPixels[i * 2] = zeroByte;
+    heightFieldPixels[i * 2 + 1] = zeroByte;
+  }
+  const baseHeightTop = new Uint8Array(texelCount).fill(zeroByte);
+  return {
+    size,
+    atlasSize,
+    mapTiles: MAP_SIZE,
+    worldSize: MAP_SIZE * TILE_SIZE,
+    lightAccum: new Uint16Array(texelCount * 3),
+    lightPixels,
+    decalPixels,
+    decalAtlasPixels,
+    heightFieldPixels,
+    baseHeightTop,
+    lights: [],
+    lastFogVersion: -1,
+    lastFogRef: null,
+    lastPropsVersion: -1,
+    lastIgnoreFog: false,
+    lastHazardSig: 0,
+    lastBuildingSig: -1,
+    rememberedBuildings: new Map(),
+    lastHeightTerrainVer: -1,
+    needsFullLightUpload: true,
+    needsHeightUpload: true,
+  };
+}
+
+/**
+ * Bake the map-space 384x384 light map once on map load:
+ *  - Links and districts are baked directly into the always-visible base layer.
+ *  - Scene-kit lights, hazards, ambient emitters, props, lamps, signs, tunnels,
+ *    and portals are queued as fog-gated lights revealed when their tile is explored.
+ */
+export function bakeGroundLightMap(state: GroundLayersState, map: RenderMapLike | null | undefined): void {
+  const texSize = state.size;
+  const mapTiles = map?.width || map?.size || MAP_SIZE;
+  const worldSize = Math.max(1, mapTiles * TILE_SIZE);
+
+  state.mapTiles = mapTiles;
+  state.worldSize = worldSize;
+  state.lightAccum.fill(0);
+  state.lights.length = 0;
+  state.lastFogVersion = -1;
+  state.lastFogRef = null;
+  state.lastPropsVersion = -1;
+  state.lastHazardSig = 0;
+  state.needsFullLightUpload = true;
+
+  if (!map) {
+    tonemapLightRect(state, 0, 0, texSize - 1, texSize - 1);
+    return;
+  }
+
+  const extMap = map as ExtendedRenderMap;
+  const toTile = (wx: number, wz: number): [number, number] => [
+    clamp(Math.floor(wx / TILE_SIZE), 0, mapTiles - 1),
+    clamp(Math.floor(wz / TILE_SIZE), 0, mapTiles - 1),
+  ];
+
+  // 1. Always-visible layer: links (roads, rail, maglev, power, pipeline) & districts
+  const links = extMap.worldGraph?.links;
+  if (Array.isArray(links)) {
+    for (let i = 0; i < links.length; i++) {
+      const link = links[i];
+      if (!link || !Array.isArray(link.path) || link.path.length === 0) continue;
+      const style = resolveLinkLightStyle(link.cls, link.state === 'severed');
+      for (let p = 0; p < link.path.length; p++) {
+        const pt = link.path[p];
+        if (!pt) continue;
+        const ax = (pt[0] + 0.5) * TILE_SIZE;
+        const az = (pt[1] + 0.5) * TILE_SIZE;
+        if (p === link.path.length - 1) {
+          applyLightSplat(
+            state.lightAccum,
+            texSize,
+            worldSize,
+            ax,
+            az,
+            style.radius,
+            style.r,
+            style.g,
+            style.b,
+            style.intensity,
+            1
+          );
+          continue;
+        }
+        const next = link.path[p + 1];
+        if (!next) continue;
+        const bx = (next[0] + 0.5) * TILE_SIZE;
+        const bz = (next[1] + 0.5) * TILE_SIZE;
+        const dist = Math.hypot(bx - ax, bz - az);
+        const steps = Math.max(1, Math.ceil(dist / style.stepWorld));
+        for (let s = 0; s < steps; s++) {
+          const t = s / steps;
+          const wx = ax + (bx - ax) * t;
+          const wz = az + (bz - az) * t;
+          applyLightSplat(
+            state.lightAccum,
+            texSize,
+            worldSize,
+            wx,
+            wz,
+            style.radius,
+            style.r,
+            style.g,
+            style.b,
+            style.intensity,
+            1
+          );
+        }
+      }
+    }
+  }
+
+  // Fallback road glow along asphalt biomes when no explicit worldGraph links exist
+  if ((!links || links.length === 0) && map.biomes && map.biomes.length >= mapTiles * mapTiles) {
+    const biomes = map.biomes;
+    for (let tz = 0; tz < mapTiles; tz += 2) {
+      for (let tx = 0; tx < mapTiles; tx += 2) {
+        if (biomes[tz * mapTiles + tx] === 2) {
+          applyLightSplat(
+            state.lightAccum,
+            texSize,
+            worldSize,
+            (tx + 0.5) * TILE_SIZE,
+            (tz + 0.5) * TILE_SIZE,
+            4.5,
+            1.0,
+            0.72,
+            0.32,
+            0.16,
+            1
+          );
+        }
+      }
+    }
+  }
+
+  const districts = extMap.urbanDistricts;
+  if (Array.isArray(districts)) {
+    for (let i = 0; i < districts.length; i++) {
+      const d = districts[i];
+      if (!d || !Number.isFinite(d.cx) || !Number.isFinite(d.cz)) continue;
+      const wx = (d.cx! + 0.5) * TILE_SIZE;
+      const wz = (d.cz! + 0.5) * TILE_SIZE;
+      const radWorld = clamp((d.radius ?? 10) * TILE_SIZE * 0.95, 10, 44);
+      const [r, g, b] = resolveDistrictLightColor(d.kind, i);
+      applyLightSplat(state.lightAccum, texSize, worldSize, wx, wz, radWorld, r, g, b, 0.24, 1);
+    }
+  }
+
+  // 2. Fog-gated scene-kit lights
+  const sceneSites = extMap.sceneSites;
+  if (Array.isArray(sceneSites)) {
+    for (let i = 0; i < sceneSites.length; i++) {
+      const site = sceneSites[i];
+      if (!site || !site.kitId || site.state === 'abandoned') continue;
+      const kit = getSceneKitById(site.kitId);
+      if (!kit) continue;
+      const stateScale = site.state === 'ruined' ? 0.35 : 1.0;
+      const siteX = site.x ?? ((site.tx ?? 0) + 0.5) * TILE_SIZE;
+      const siteZ = site.z ?? ((site.tz ?? 0) + 0.5) * TILE_SIZE;
+      // Same local frame the composer placed the kit in (rule kits snap and mirror).
+      const { fx, fz, rx, rz } = resolveSceneSiteFrame(site);
+
+      for (let li = 0; li < kit.lights.length; li++) {
+        const l = kit.lights[li];
+        const wx = siteX + (rx * l.dx + fx * l.dz) * TILE_SIZE;
+        const wz = siteZ + (rz * l.dx + fz * l.dz) * TILE_SIZE;
+        const [tx, tz] = toTile(wx, wz);
+        const [r, g, b] = parseColorRgb(l.color, [1.0, 0.78, 0.38]);
+        state.lights.push({
+          wx,
+          wz,
+          tx,
+          tz,
+          radius: clamp((l.radius ?? 10) * 0.82, 4, 24),
+          r,
+          g,
+          b,
+          intensity: clamp((l.intensity ?? 0.85) * 0.65 * stateScale, 0.05, 1.5),
+          revealed: false,
+          destroyed: false,
+          sourceType: 'scene',
+        });
+      }
+
+      if (kit.ground?.lightSpill) {
+        const [r, g, b] = parseColorRgb(kit.ground.lightSpill, [0.45, 0.85, 1.0]);
+        const [tx, tz] = toTile(siteX, siteZ);
+        state.lights.push({
+          wx: siteX,
+          wz: siteZ,
+          tx,
+          tz,
+          radius: clamp(Math.max(5, (kit.ground.padRadius || 2) * TILE_SIZE * 2.2), 5, 18),
+          r,
+          g,
+          b,
+          intensity: 0.38 * stateScale,
+          revealed: false,
+          destroyed: false,
+          sourceType: 'scene',
+        });
+      }
+    }
+  }
+
+  // 3. Fog-gated ambient emitters
+  const ambientEmitters = map.ambientEmitters;
+  if (Array.isArray(ambientEmitters)) {
+    for (let i = 0; i < ambientEmitters.length; i++) {
+      const ae = ambientEmitters[i] as Record<string, unknown> | null | undefined;
+      if (!ae) continue;
+      const wx = typeof ae.x === 'number' ? ae.x : typeof ae.tx === 'number' ? (ae.tx + 0.5) * TILE_SIZE : undefined;
+      const wz = typeof ae.z === 'number' ? ae.z : typeof ae.tz === 'number' ? (ae.tz + 0.5) * TILE_SIZE : undefined;
+      if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+      const [tx, tz] = toTile(wx, wz);
+      const [r, g, b] = resolveEmitterColor(ae);
+      const rawRad = typeof ae.radius === 'number' ? ae.radius : typeof ae.rad === 'number' ? ae.rad : 9.0;
+      const rawInt = typeof ae.intensity === 'number' ? ae.intensity : 0.8;
+      state.lights.push({
+        wx,
+        wz,
+        tx,
+        tz,
+        radius: clamp(rawRad * 0.78, 3.5, 18),
+        r,
+        g,
+        b,
+        intensity: clamp(rawInt * 0.55, 0.05, 1.2),
+        revealed: false,
+        destroyed: false,
+        sourceType: 'emitter',
+      });
+    }
+  }
+
+  // 4. Fog-gated hazard lights (geoVents, cryoLeaks, streetTransformers, seeps)
+  const addHazardLight = (
+    item: Record<string, unknown> | null | undefined,
+    idx: number,
+    hazardKind: 'heat' | 'cryo' | 'emp' | 'acid',
+    hueHex: string,
+    radius: number,
+    intensity: number
+  ): void => {
+    if (!item) return;
+    if (hazardKind === 'cryo' && item.sealed) return;
+    if (hazardKind === 'emp' && item.destroyed) return;
+    const wx =
+      typeof item.x === 'number' ? item.x : typeof item.tx === 'number' ? (item.tx + 0.5) * TILE_SIZE : undefined;
+    const wz =
+      typeof item.z === 'number' ? item.z : typeof item.tz === 'number' ? (item.tz + 0.5) * TILE_SIZE : undefined;
+    if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) return;
+    const [tx, tz] = toTile(wx, wz);
+    const [r, g, b] = parseColorRgb(hueHex, [1, 0.5, 0.2]);
+    state.lights.push({
+      wx,
+      wz,
+      tx,
+      tz,
+      radius,
+      r,
+      g,
+      b,
+      intensity,
+      revealed: false,
+      destroyed: false,
+      sourceType: 'hazard',
+      hazardKind,
+      hazardId: typeof item.id === 'string' || typeof item.id === 'number' ? item.id : undefined,
+      hazardIndex: idx,
+    });
+  };
+
+  const geoVents = map.geoVents || [];
+  for (let i = 0; i < geoVents.length; i++) {
+    addHazardLight(geoVents[i], i, 'heat', HAZARD_FAMILY_HUES.heat, 8.0, 0.62);
+  }
+  const cryoLeaks = extMap.cryoLeaks || [];
+  for (let i = 0; i < cryoLeaks.length; i++) {
+    addHazardLight(cryoLeaks[i], i, 'cryo', HAZARD_FAMILY_HUES.cryo, 7.5, 0.58);
+  }
+  const streetTransformers = extMap.streetTransformers || [];
+  for (let i = 0; i < streetTransformers.length; i++) {
+    addHazardLight(streetTransformers[i], i, 'emp', HAZARD_FAMILY_HUES.emp, 8.0, 0.62);
+  }
+  const seeps = map.seepNodes || map.seeps || [];
+  for (let i = 0; i < seeps.length; i++) {
+    addHazardLight(seeps[i], i, 'acid', HAZARD_FAMILY_HUES.acid, 7.0, 0.45);
+  }
+
+  // 5. Fog-gated static props (lamps, signs, glowing props, city buildings)
+  const props = Array.isArray(map.props) ? map.props : [];
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i] as PropInstanceLike | undefined;
+    // Generated-dead props never light. A prop destroyed in play is still baked: the fog sync puts
+    // it out only while its tile is visible, so a load does not reveal damage done in fog.
+    if (!p || isDeadPropColorStyle(p.colorStyle)) continue;
+    const wx = p.x ?? (p.tx !== undefined ? (p.tx + 0.5) * TILE_SIZE : undefined);
+    const wz = p.z ?? (p.tz !== undefined ? (p.tz + 0.5) * TILE_SIZE : undefined);
+    if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+
+    const asBuilt: PropInstanceLike = p.state === 'destroyed' ? { ...p, state: undefined } : p;
+    const ptSpec = resolveStaticPropPointLight(asBuilt);
+    const cityGlow = resolvePropCityGlow(asBuilt);
+    const isSign = SKYLINE_SIGN_PROP_TYPES.has(p.type);
+
+    if (!ptSpec && !cityGlow && !isSign) continue;
+
+    let r = 0.35;
+    let g = 0.88;
+    let b = 1.0;
+    let radius = 7.0;
+    let intensity = 0.42;
+
+    if (ptSpec) {
+      r = ptSpec.r;
+      g = ptSpec.g;
+      b = ptSpec.b;
+      radius = clamp(ptSpec.rad * 0.72, 4.0, 14.0);
+      intensity = clamp(ptSpec.intensity * 0.56, 0.12, 0.95);
+    } else if (cityGlow) {
+      r = cityGlow.r;
+      g = cityGlow.g;
+      b = cityGlow.b;
+      radius = clamp(6.0 * (p.scale ?? 1.0), 4.5, 13.0);
+      intensity = clamp(cityGlow.weight * 0.4, 0.12, 0.85);
+    } else if (isSign) {
+      r = 0.32;
+      g = 0.9;
+      b = 1.0;
+      radius = 6.5;
+      intensity = 0.36;
+    }
+
+    const [tx, tz] = toTile(wx, wz);
+    state.lights.push({
+      wx,
+      wz,
+      tx,
+      tz,
+      radius,
+      r,
+      g,
+      b,
+      intensity,
+      revealed: false,
+      destroyed: false,
+      sourceType: 'prop',
+      propIndex: i,
+    });
+  }
+
+  // 6. Tunnels & edge portals
+  const tunnels = map.tunnels || [];
+  for (let i = 0; i < tunnels.length; i++) {
+    const tun = tunnels[i] as Record<string, unknown> | null | undefined;
+    if (!tun) continue;
+    for (const [kx, kz] of [
+      ['ax', 'az'],
+      ['bx', 'bz'],
+    ] as const) {
+      const txVal = tun[kx];
+      const tzVal = tun[kz];
+      if (typeof txVal === 'number' && typeof tzVal === 'number') {
+        const wx = (txVal + 0.5) * TILE_SIZE;
+        const wz = (tzVal + 0.5) * TILE_SIZE;
+        const [tx, tz] = toTile(wx, wz);
+        state.lights.push({
+          wx,
+          wz,
+          tx,
+          tz,
+          radius: 8.5,
+          r: 1.0,
+          g: 0.6,
+          b: 0.2,
+          intensity: 0.56,
+          revealed: false,
+          destroyed: false,
+          sourceType: 'tunnel',
+        });
+      }
+    }
+  }
+
+  const edgePortals = map.edgePortals || [];
+  for (let i = 0; i < edgePortals.length; i++) {
+    const ep = edgePortals[i] as Record<string, unknown> | null | undefined;
+    if (!ep) continue;
+    const wx = typeof ep.x === 'number' ? ep.x : typeof ep.tx === 'number' ? (ep.tx + 0.5) * TILE_SIZE : undefined;
+    const wz = typeof ep.z === 'number' ? ep.z : typeof ep.tz === 'number' ? (ep.tz + 0.5) * TILE_SIZE : undefined;
+    if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+    const [tx, tz] = toTile(wx, wz);
+    state.lights.push({
+      wx,
+      wz,
+      tx,
+      tz,
+      radius: 9.5,
+      r: 0.36,
+      g: 0.88,
+      b: 1.0,
+      intensity: 0.62,
+      revealed: false,
+      destroyed: false,
+      sourceType: 'portal',
+    });
+  }
+
+  tonemapLightRect(state, 0, 0, texSize - 1, texSize - 1);
+}
+
+/**
+ * Sample tile Fog of War state:
+ *   0 = unexplored (shroud)
+ *   1 = explored (memory)
+ *   2 = visible (live vision)
+ */
+export function sampleTileFogState(
+  sim: RenderSimulationLike | null | undefined,
+  ignoreFog: boolean,
+  tx: number,
+  tz: number,
+  mapSize: number
+): 0 | 1 | 2 {
+  if (ignoreFog || !sim) return 2;
+  const fogObj = sim.fog || null;
+  if (!fogObj && !sim.fogOfWar && !sim.playerFog) return 2;
+
+  const fogMeta = fogObj && !Array.isArray(fogObj) && !ArrayBuffer.isView(fogObj) ? (fogObj as RenderFogLike) : null;
+  const fogArr =
+    fogMeta?.grid ||
+    (fogObj && 'length' in fogObj ? (fogObj as ArrayLike<number>) : null) ||
+    sim.fogOfWar ||
+    sim.playerFog;
+
+  const idx = tz * mapSize + tx;
+  if (fogArr && idx >= 0 && idx < fogArr.length) {
+    const v = fogArr[idx] ?? 0;
+    return v >= 2 ? 2 : v >= 1 ? 1 : 0;
+  }
+
+  if (fogMeta?.texData && idx * 4 < fogMeta.texData.length) {
+    const v = fogMeta.texData[idx * 4] ?? 0;
+    return v >= 200 ? 2 : v >= 32 ? 1 : 0;
+  }
+
+  if (fogMeta) {
+    const wx = (tx + 0.5) * TILE_SIZE;
+    const wz = (tz + 0.5) * TILE_SIZE;
+    if (typeof fogMeta.isWorldVisible === 'function' && fogMeta.isWorldVisible(wx, wz)) {
+      return 2;
+    }
+    if (typeof fogMeta.isExplored === 'function' && fogMeta.isExplored(tx, tz)) {
+      return 1;
+    }
+    if (typeof fogMeta.isWorldExplored === 'function' && fogMeta.isWorldExplored(wx, wz)) {
+      return 1;
+    }
+    return 0;
+  }
+
+  return 2;
+}
+
+function isLightSourceDestroyed(
+  light: BakedLightEntry,
+  sim: RenderSimulationLike | null | undefined,
+  staticProps: ReadonlyArray<PropInstanceLike> | undefined
+): boolean {
+  if (light.propIndex !== undefined && staticProps) {
+    const p = staticProps[light.propIndex];
+    if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) {
+      return true;
+    }
+  }
+  if (light.hazardKind === 'cryo') {
+    const cryoLeaks = (sim?.hazards as { cryoLeaks?: Array<{ id?: unknown; sealed?: boolean }> } | undefined)
+      ?.cryoLeaks;
+    if (Array.isArray(cryoLeaks)) {
+      const match =
+        light.hazardId !== undefined
+          ? cryoLeaks.find((c) => c?.id === light.hazardId)
+          : light.hazardIndex !== undefined
+            ? cryoLeaks[light.hazardIndex]
+            : undefined;
+      if (match?.sealed) return true;
+    }
+  }
+  if (light.hazardKind === 'emp') {
+    const transformers = (
+      sim?.hazards as { streetTransformers?: Array<{ id?: unknown; destroyed?: boolean }> } | undefined
+    )?.streetTransformers;
+    if (Array.isArray(transformers)) {
+      const match =
+        light.hazardId !== undefined
+          ? transformers.find((t) => t?.id === light.hazardId)
+          : light.hazardIndex !== undefined
+            ? transformers[light.hazardIndex]
+            : undefined;
+      if (match?.destroyed) return true;
+    }
+  }
+  return false;
+}
+
+/** Cheap signature of the hazard states that put lights out (sealed leaks, destroyed transformers). */
+export function computeHazardLightSignature(sim: RenderSimulationLike | null | undefined): number {
+  const hz = sim?.hazards as
+    | {
+        cryoLeaks?: Array<{ sealed?: boolean } | null>;
+        streetTransformers?: Array<{ destroyed?: boolean } | null>;
+      }
+    | undefined;
+  let sig = 0;
+  const leaks = hz?.cryoLeaks;
+  if (Array.isArray(leaks)) {
+    for (let i = 0; i < leaks.length; i++) {
+      if (leaks[i]?.sealed) sig = (sig * 31 + i + 1) | 0;
+    }
+  }
+  const xf = hz?.streetTransformers;
+  if (Array.isArray(xf)) {
+    for (let i = 0; i < xf.length; i++) {
+      if (xf[i]?.destroyed) sig = (sig * 37 + i + 7919) | 0;
+    }
+  }
+  return sig;
+}
+
+/**
+ * Incrementally reveal explored scene/hazard/prop lights and extinguish destroyed
+ * lights ONLY while their tile is currently visible in `fogGrid`.
+ */
+export function syncGroundLightFogAndDestruction(
+  state: GroundLayersState,
+  sim: RenderSimulationLike | null | undefined,
+  ignoreFog: boolean,
+  staticProps?: ReadonlyArray<PropInstanceLike>
+): GroundLightSyncResult {
+  const lights = state.lights;
+  if (lights.length === 0) {
+    if (state.needsFullLightUpload) {
+      state.needsFullLightUpload = false;
+      return {
+        updated: true,
+        revealedCount: 0,
+        extinguishedCount: 0,
+        dirtyRect: { x0: 0, z0: 0, x1: state.size - 1, z1: state.size - 1 },
+      };
+    }
+    return { updated: false, revealedCount: 0, extinguishedCount: 0, dirtyRect: null };
+  }
+
+  // The fog-gated loop only runs when its inputs change: the fog, the props, the hazard
+  // states or the fog override. Otherwise the per-frame cost is the texture read alone.
+  const fogRef = sim?.fog ?? sim?.fogOfWar ?? sim?.playerFog ?? null;
+  const fogMeta = fogRef && !Array.isArray(fogRef) && !ArrayBuffer.isView(fogRef) ? (fogRef as RenderFogLike) : null;
+  const fogVersion = fogMeta?.version ?? -1;
+  const propsVersion = sim?.propsVersion ?? -1;
+  const hazardSig = computeHazardLightSignature(sim);
+  if (
+    !state.needsFullLightUpload &&
+    fogRef === state.lastFogRef &&
+    fogVersion === state.lastFogVersion &&
+    fogVersion !== -1 &&
+    propsVersion === state.lastPropsVersion &&
+    hazardSig === state.lastHazardSig &&
+    ignoreFog === state.lastIgnoreFog
+  ) {
+    return { updated: false, revealedCount: 0, extinguishedCount: 0, dirtyRect: null };
+  }
+  state.lastFogRef = fogRef;
+  state.lastFogVersion = fogVersion;
+  state.lastPropsVersion = propsVersion;
+  state.lastHazardSig = hazardSig;
+  state.lastIgnoreFog = ignoreFog;
+
+  const mapTiles = state.mapTiles;
+  const propsList = staticProps || sim?.map?.props;
+  let dirtyRect: GroundDirtyRect | null = state.needsFullLightUpload
+    ? { x0: 0, z0: 0, x1: state.size - 1, z1: state.size - 1 }
+    : null;
+  let revealedCount = 0;
+  let extinguishedCount = 0;
+
+  for (let i = 0; i < lights.length; i++) {
+    const light = lights[i];
+    if (light.destroyed) continue;
+
+    const fogState = sampleTileFogState(sim, ignoreFog, light.tx, light.tz, mapTiles);
+
+    // Reveal when tile becomes explored (1) or visible (2)
+    if (!light.revealed && fogState >= 1) {
+      // If it was already destroyed while currently visible, skip baking it in at all
+      if (fogState >= 2 && isLightSourceDestroyed(light, sim, propsList)) {
+        light.revealed = true;
+        light.destroyed = true;
+        continue;
+      }
+      light.revealed = true;
+      const r = applyLightSplat(
+        state.lightAccum,
+        state.size,
+        state.worldSize,
+        light.wx,
+        light.wz,
+        light.radius,
+        light.r,
+        light.g,
+        light.b,
+        light.intensity,
+        1
+      );
+      if (r) {
+        dirtyRect = mergeDirtyRect(dirtyRect, r.x0, r.z0, r.x1, r.z1);
+        revealedCount++;
+      }
+      continue;
+    }
+
+    // Update texels for destroyed lights ONLY while visible (fogState >= 2)
+    if (light.revealed && fogState >= 2 && isLightSourceDestroyed(light, sim, propsList)) {
+      light.destroyed = true;
+      const r = applyLightSplat(
+        state.lightAccum,
+        state.size,
+        state.worldSize,
+        light.wx,
+        light.wz,
+        light.radius,
+        light.r,
+        light.g,
+        light.b,
+        light.intensity,
+        -1
+      );
+      if (r) {
+        dirtyRect = mergeDirtyRect(dirtyRect, r.x0, r.z0, r.x1, r.z1);
+        extinguishedCount++;
+      }
+    }
+  }
+
+  const hadFullUpload = state.needsFullLightUpload;
+  state.needsFullLightUpload = false;
+
+  if (!dirtyRect && !hadFullUpload) {
+    return { updated: false, revealedCount: 0, extinguishedCount: 0, dirtyRect: null };
+  }
+
+  if (dirtyRect) {
+    tonemapLightRect(state, dirtyRect.x0, dirtyRect.z0, dirtyRect.x1, dirtyRect.z1);
+  }
+
+  return {
+    updated: true,
+    revealedCount,
+    extinguishedCount,
+    dirtyRect,
+  };
+}
+
+function chooseDecalRadiusCode(radiusWorld: number): number {
+  if (radiusWorld <= 4.35) return 0; // 3.5u
+  if (radiusWorld <= 6.3) return 1; // 5.2u
+  if (radiusWorld <= 8.95) return 2; // 7.4u
+  return 3; // 10.5u
+}
+
+function hazardKindToHueId(kind: string | undefined): number {
+  switch (kind) {
+    case 'acid':
+      return DECAL_HUE_ID.ACID;
+    case 'cryo':
+      return DECAL_HUE_ID.CRYO;
+    case 'heat':
+      return DECAL_HUE_ID.HEAT;
+    case 'emp':
+      return DECAL_HUE_ID.EMP;
+    default:
+      return DECAL_HUE_ID.AMBER;
+  }
+}
+
+function stampGroundDecal(
+  decalPixels: Uint8Array,
+  texSize: number,
+  worldSize: number,
+  wx: number,
+  wz: number,
+  radiusCode: number,
+  decalId: number,
+  hueId: number,
+  yawRad: number,
+  stainOverlay: number,
+  wetPad: boolean,
+  onlyIfEmpty = false
+): void {
+  if (!Number.isFinite(wx) || !Number.isFinite(wz)) return;
+  const radiusWorld = DECAL_RADIUS_TABLE[clamp(radiusCode, 0, 3)];
+  const scale = texSize / Math.max(1, worldSize);
+  const invScale = worldSize / texSize;
+
+  const x0 = clamp(Math.floor((wx - radiusWorld) * scale), 0, texSize - 1);
+  const x1 = clamp(Math.ceil((wx + radiusWorld) * scale), 0, texSize - 1);
+  const z0 = clamp(Math.floor((wz - radiusWorld) * scale), 0, texSize - 1);
+  const z1 = clamp(Math.ceil((wz + radiusWorld) * scale), 0, texSize - 1);
+  const rSq = radiusWorld * radiusWorld;
+
+  for (let pz = z0; pz <= z1; pz++) {
+    const texWorldZ = (pz + 0.5) * invScale;
+    const dz = texWorldZ - wz;
+    const rowOff = pz * texSize;
+    for (let px = x0; px <= x1; px++) {
+      const texWorldX = (px + 0.5) * invScale;
+      const dx = texWorldX - wx;
+      if (dx * dx + dz * dz > rSq) continue;
+
+      const o = (rowOff + px) * 4;
+      const prevR = decalPixels[o];
+      const prevA = decalPixels[o + 3];
+      const prevDecalId = prevR & 0x0f;
+      const prevWet = (prevA & 0x80) !== 0;
+      const prevStain = (prevA >> 5) & 0x03;
+
+      if (onlyIfEmpty && prevDecalId !== 0) {
+        if (wetPad && !prevWet) {
+          decalPixels[o + 3] = prevA | 0x80;
+        }
+        continue;
+      }
+
+      const finalWet = wetPad || prevWet;
+      const finalStain = stainOverlay > 0 ? stainOverlay : prevStain;
+      const finalId = decalId > 0 ? decalId : prevDecalId;
+      if (finalId === 0 && !finalWet && finalStain === 0) continue;
+
+      const [rByte, gByte, bByte, aByte] = packDecalTexel(
+        finalId,
+        decalId > 0 ? hueId : (prevR >> 4) & 0x07,
+        decalId > 0 ? yawRad : 0,
+        decalId > 0 ? radiusCode : (prevA >> 3) & 0x03,
+        dx,
+        dz,
+        finalStain,
+        finalWet
+      );
+      decalPixels[o] = rByte;
+      decalPixels[o + 1] = gByte;
+      decalPixels[o + 2] = bByte;
+      decalPixels[o + 3] = aByte;
+    }
+  }
+}
+
+function stampWetPadBox(
+  decalPixels: Uint8Array,
+  texSize: number,
+  worldSize: number,
+  wx: number,
+  wz: number,
+  halfExtentWorld: number
+): void {
+  const scale = texSize / Math.max(1, worldSize);
+  const x0 = clamp(Math.floor((wx - halfExtentWorld) * scale), 0, texSize - 1);
+  const x1 = clamp(Math.ceil((wx + halfExtentWorld) * scale), 0, texSize - 1);
+  const z0 = clamp(Math.floor((wz - halfExtentWorld) * scale), 0, texSize - 1);
+  const z1 = clamp(Math.ceil((wz + halfExtentWorld) * scale), 0, texSize - 1);
+  for (let pz = z0; pz <= z1; pz++) {
+    const rowOff = pz * texSize;
+    for (let px = x0; px <= x1; px++) {
+      const o = (rowOff + px) * 4;
+      decalPixels[o + 3] = decalPixels[o + 3] | 0x80;
+    }
+  }
+}
+
+/**
+ * Bake the 384x384 map-space ground decal layer once per map load (read-only on
+ * walkGrid and buildGrid): parking bays, helipads, hazard warning chevron rings
+ * in hazard family hues, scorch/oil/acid outfall stains, scene pad wet-reflect
+ * hooks, and visible track link tinting.
+ */
+export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike | null | undefined): void {
+  const texSize = state.size;
+  const mapTiles = map?.width || map?.size || MAP_SIZE;
+  const worldSize = Math.max(1, mapTiles * TILE_SIZE);
+
+  state.mapTiles = mapTiles;
+  state.worldSize = worldSize;
+  state.decalPixels.fill(0);
+
+  if (!map) return;
+
+  const extMap = map as ExtendedRenderMap;
+  const pixels = state.decalPixels;
+
+  // 1. Track link ballast/rail tinting (underneath pads & hazard markings)
+  const links = extMap.worldGraph?.links;
+  if (Array.isArray(links)) {
+    for (let i = 0; i < links.length; i++) {
+      const link = links[i];
+      if (!link || link.cls !== 'track' || !Array.isArray(link.path) || link.path.length === 0) continue;
+      for (let p = 0; p < link.path.length; p++) {
+        const pt = link.path[p];
+        if (!pt) continue;
+        const ax = (pt[0] + 0.5) * TILE_SIZE;
+        const az = (pt[1] + 0.5) * TILE_SIZE;
+        const next = link.path[p + 1];
+        if (!next) {
+          stampGroundDecal(
+            pixels,
+            texSize,
+            worldSize,
+            ax,
+            az,
+            0,
+            DECAL_ID.TRACK_BALLAST,
+            DECAL_HUE_ID.TRACK,
+            0,
+            DECAL_STAIN_OVERLAY.NONE,
+            false,
+            true
+          );
+          continue;
+        }
+        const bx = (next[0] + 0.5) * TILE_SIZE;
+        const bz = (next[1] + 0.5) * TILE_SIZE;
+        const yaw = Math.atan2(bx - ax, bz - az);
+        const dist = Math.hypot(bx - ax, bz - az);
+        const steps = Math.max(1, Math.ceil(dist / 3.0));
+        for (let s = 0; s < steps; s++) {
+          const t = s / steps;
+          stampGroundDecal(
+            pixels,
+            texSize,
+            worldSize,
+            ax + (bx - ax) * t,
+            az + (bz - az) * t,
+            0,
+            DECAL_ID.TRACK_BALLAST,
+            DECAL_HUE_ID.TRACK,
+            yaw,
+            DECAL_STAIN_OVERLAY.NONE,
+            false,
+            true
+          );
+        }
+      }
+    }
+  }
+
+  // 2. Acid outfall staining fading outward from seepNodes / seeps
+  const seeps = map.seepNodes || map.seeps || [];
+  for (let i = 0; i < seeps.length; i++) {
+    const s = seeps[i];
+    if (!s) continue;
+    const wx = typeof s.x === 'number' ? s.x : typeof s.tx === 'number' ? (s.tx + 0.5) * TILE_SIZE : undefined;
+    const wz = typeof s.z === 'number' ? s.z : typeof s.tz === 'number' ? (s.tz + 0.5) * TILE_SIZE : undefined;
+    if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+    stampGroundDecal(
+      pixels,
+      texSize,
+      worldSize,
+      wx,
+      wz,
+      3,
+      DECAL_ID.ACID_STAIN,
+      DECAL_HUE_ID.ACID,
+      0,
+      DECAL_STAIN_OVERLAY.ACID,
+      false,
+      false
+    );
+  }
+
+  // 3. Scene sites: concrete/asphalt pad wet-reflect hooks, markings & stains
+  const sceneSites = extMap.sceneSites;
+  if (Array.isArray(sceneSites)) {
+    for (let i = 0; i < sceneSites.length; i++) {
+      const site = sceneSites[i];
+      if (!site || !site.kitId) continue;
+      const kit = getSceneKitById(site.kitId);
+      const wx = site.x ?? ((site.tx ?? 0) + 0.5) * TILE_SIZE;
+      const wz = site.z ?? ((site.tz ?? 0) + 0.5) * TILE_SIZE;
+      const yaw = site.yaw ?? 0;
+
+      const padRadius = kit?.ground?.padRadius ?? 0;
+      // The composer decides which pads are wet (`wetApron`, off when a kit sets wetReflect: false).
+      // This decal bit is the only wet-apron mechanism; the terrain shader turns it into the reflect mask.
+      const hasWetApron = site.wetApron === true;
+
+      if (hasWetApron) {
+        const apronHalf = Math.max(1.5, (padRadius > 0 ? padRadius + 0.5 : 2.0) * TILE_SIZE);
+        stampWetPadBox(pixels, texSize, worldSize, wx, wz, apronHalf);
+      }
+
+      let stainOverlay: number = DECAL_STAIN_OVERLAY.NONE;
+      const stainKind = kit?.ground?.stain;
+      if (stainKind === 'oil') stainOverlay = DECAL_STAIN_OVERLAY.OIL;
+      else if (stainKind === 'scorch') stainOverlay = DECAL_STAIN_OVERLAY.SCORCH;
+      else if (stainKind === 'acid') stainOverlay = DECAL_STAIN_OVERLAY.ACID;
+      else if (site.state === 'ruined' || site.kitId === 'crashed_ship' || site.kitId === 'convoy_wreckage') {
+        stainOverlay = DECAL_STAIN_OVERLAY.SCORCH;
+      }
+
+      let decalId: number = DECAL_ID.NONE;
+      let hueId: number = DECAL_HUE_ID.DEFAULT;
+      let radiusCode = padRadius >= 2 ? 2 : 1;
+
+      const markings = kit?.ground?.markings ?? 'none';
+      if (markings === 'lanes') {
+        decalId = DECAL_ID.PARKING_BAY;
+        hueId = DECAL_HUE_ID.DEFAULT;
+      } else if (markings === 'helipad') {
+        decalId = DECAL_ID.HELIPAD_H;
+        hueId = DECAL_HUE_ID.AMBER;
+      } else if (markings === 'depot') {
+        decalId = DECAL_ID.DEPOT_BAYS;
+        hueId = DECAL_HUE_ID.AMBER;
+      } else if (markings === 'quarantine') {
+        decalId = DECAL_ID.QUARANTINE_STRIPES;
+        hueId = site.hazardKind ? hazardKindToHueId(site.hazardKind) : DECAL_HUE_ID.HEAT;
+      } else if (markings === 'hazard') {
+        decalId = DECAL_ID.HAZARD_CHEVRON_RING;
+        hueId = site.hazardKind ? hazardKindToHueId(site.hazardKind) : DECAL_HUE_ID.AMBER;
+      } else if (site.hazardKind && site.hazardKind !== 'stealth' && site.hazardKind !== 'choke') {
+        decalId = DECAL_ID.HAZARD_CHEVRON_RING;
+        hueId = hazardKindToHueId(site.hazardKind);
+      }
+
+      if (decalId === DECAL_ID.NONE && stainOverlay !== DECAL_STAIN_OVERLAY.NONE) {
+        decalId =
+          stainOverlay === DECAL_STAIN_OVERLAY.OIL
+            ? DECAL_ID.OIL_STAIN
+            : stainOverlay === DECAL_STAIN_OVERLAY.SCORCH
+              ? DECAL_ID.SCORCH_MARK
+              : DECAL_ID.ACID_STAIN;
+        hueId = stainOverlay === DECAL_STAIN_OVERLAY.ACID ? DECAL_HUE_ID.ACID : DECAL_HUE_ID.DEFAULT;
+        radiusCode = 2;
+      }
+
+      if (decalId !== DECAL_ID.NONE || stainOverlay !== DECAL_STAIN_OVERLAY.NONE) {
+        stampGroundDecal(
+          pixels,
+          texSize,
+          worldSize,
+          wx,
+          wz,
+          radiusCode,
+          decalId,
+          hueId,
+          yaw,
+          stainOverlay,
+          hasWetApron,
+          false
+        );
+      }
+    }
+  }
+
+  // 4. Explicit map hazard anchors (always ensure warning chevron rings in exact hazard family hues)
+  const stampHazardRing = (
+    items: Array<Record<string, unknown>> | undefined,
+    hueId: number,
+    stain: number,
+    wetPad: boolean,
+    radiusWorld: number
+  ): void => {
+    if (!Array.isArray(items)) return;
+    const radCode = chooseDecalRadiusCode(radiusWorld);
+    for (let i = 0; i < items.length; i++) {
+      const h = items[i];
+      if (!h) continue;
+      const wx = typeof h.x === 'number' ? h.x : typeof h.tx === 'number' ? (h.tx + 0.5) * TILE_SIZE : undefined;
+      const wz = typeof h.z === 'number' ? h.z : typeof h.tz === 'number' ? (h.tz + 0.5) * TILE_SIZE : undefined;
+      if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+      stampGroundDecal(
+        pixels,
+        texSize,
+        worldSize,
+        wx,
+        wz,
+        radCode,
+        DECAL_ID.HAZARD_CHEVRON_RING,
+        hueId,
+        0,
+        stain,
+        wetPad,
+        false
+      );
+    }
+  };
+
+  stampHazardRing(map.geoVents, DECAL_HUE_ID.HEAT, DECAL_STAIN_OVERLAY.SCORCH, false, 6.2);
+  stampHazardRing(extMap.cryoLeaks, DECAL_HUE_ID.CRYO, DECAL_STAIN_OVERLAY.NONE, true, 5.8);
+  stampHazardRing(extMap.streetTransformers, DECAL_HUE_ID.EMP, DECAL_STAIN_OVERLAY.NONE, true, 5.4);
+}
+
+/**
+ * Resolve the base theme sky haze RGB in [0..1] from `map.mapTheme.sky.haze`,
+ * falling back cleanly by preset id, archetype theme, or dominant map biome.
+ */
+export function resolveBaseThemeHazeRgb(map: RenderMapLike | null | undefined): [number, number, number] {
+  const m = map as
+    | (RenderMapLike & {
+        id?: string;
+        theme?: string;
+        mapTheme?: { sky?: { haze?: string } };
+      })
+    | null
+    | undefined;
+
+  const explicitHex = m?.mapTheme?.sky?.haze;
+  if (typeof explicitHex === 'string' && explicitHex.trim().length > 0) {
+    return parseColorRgb(explicitHex, PALETTE.haze);
+  }
+
+  if (m?.id && PRESET_MAP_THEMES[m.id]?.sky?.haze) {
+    return parseColorRgb(PRESET_MAP_THEMES[m.id]!.sky.haze, PALETTE.haze);
+  }
+
+  const themeKey = typeof m?.theme === 'string' ? m.theme.toLowerCase() : '';
+  if (themeKey) {
+    if (ARCHETYPE_THEMES[themeKey]?.sky?.haze) {
+      return parseColorRgb(ARCHETYPE_THEMES[themeKey]!.sky.haze, PALETTE.haze);
+    }
+    if (themeKey.includes('marsh') || themeKey.includes('toxic') || themeKey.includes('acid')) {
+      return parseColorRgb(ARCHETYPE_THEMES.acid_marsh.sky.haze, PALETTE.haze);
+    }
+    if (themeKey.includes('city') || themeKey.includes('cyber') || themeKey.includes('metro')) {
+      return parseColorRgb(ARCHETYPE_THEMES.megacity.sky.haze, PALETTE.haze);
+    }
+    if (themeKey.includes('volcan') || themeKey.includes('caldera') || themeKey.includes('cinder')) {
+      return parseColorRgb(ARCHETYPE_THEMES.voltaic_caldera.sky.haze, PALETTE.haze);
+    }
+    if (themeKey.includes('waste') || themeKey.includes('desert') || themeKey.includes('rust')) {
+      return parseColorRgb(ARCHETYPE_THEMES.wasteland.sky.haze, PALETTE.haze);
+    }
+  }
+
+  // Biome-based fallback when neither mapTheme nor theme string is provided
+  const biomes = m?.biomes;
+  if (biomes && biomes.length > 0) {
+    let wetCount = 0;
+    let urbanCount = 0;
+    const stride = Math.max(1, Math.floor(biomes.length / 512));
+    let samples = 0;
+    for (let i = 0; i < biomes.length; i += stride) {
+      const b = biomes[i];
+      if (b === 3 || b === 4) wetCount++;
+      else if (b === 1 || b === 2) urbanCount++;
+      samples++;
+    }
+    if (samples > 0) {
+      if (wetCount / samples >= 0.16) {
+        return parseColorRgb(ARCHETYPE_THEMES.acid_marsh.sky.haze, PALETTE.haze);
+      }
+      if (urbanCount / samples >= 0.24) {
+        return parseColorRgb(ARCHETYPE_THEMES.megacity.sky.haze, PALETTE.haze);
+      }
+    }
+  }
+
+  return [PALETTE.haze[0], PALETTE.haze[1], PALETTE.haze[2]];
+}
+
+/**
+ * Compute final time-of-day and weather-modulated theme haze RGB into `out` (#88).
+ * Preserves per-theme hue separation across both day and night while keeping night haze dark.
+ */
+export function applyThemeHazeColor(
+  map: RenderMapLike | null | undefined,
+  sim: RenderSimulationLike | null | undefined,
+  envUniforms: Partial<Pick<EnvUniforms, 'night' | 'snow'>> | null | undefined,
+  out: Float32Array | number[] | null | undefined
+): void {
+  if (!out) return;
+  const [tr, tg, tb] = resolveBaseThemeHazeRgb(map);
+  const dn = sim?.dayNight;
+  const t = dn && dn.enabled !== false ? (dn.timeOfDay ?? 0.28) : 0.28;
+  const elev = Math.cos((t - 0.35) * Math.PI * 2);
+  const nightSmooth = clamp(envUniforms?.night ?? 0, 0, 1);
+  const twilight = clamp(1 - Math.abs(elev) / 0.42, 0, 1) * (1 - nightSmooth * 0.45);
+  const snowBoost = clamp(envUniforms?.snow ?? 0, 0, 1) * 0.18 * (1 - nightSmooth * 0.7);
+
+  // Night deepens toward a theme-tinted nocturnal shade rather than collapsing all themes to one constant
+  const nightR = tr * 0.26 + 0.014;
+  const nightG = tg * 0.28 + 0.018;
+  const nightB = tb * 0.34 + 0.028;
+
+  out[0] = clamp(tr + (nightR - tr) * nightSmooth + twilight * 0.12 + snowBoost, 0, 1);
+  out[1] = clamp(tg + (nightG - tg) * nightSmooth + twilight * 0.04 + snowBoost, 0, 1);
+  out[2] = clamp(tb + (nightB - tb) * nightSmooth + twilight * 0.01 + snowBoost * 1.15, 0, 1);
+}
+
+const LOW_GROUND_CLUTTER_PROPS = new Set<string>([
+  'bushMoss',
+  'dryGrassTuft',
+  'sporeFern',
+  'reedBed',
+  'acidIslet',
+  'marshFungus',
+  'thornScrub',
+  'barrelCluster',
+  'tyreStack',
+  'coneRow',
+  'palletStack',
+  'tarpedCargo',
+  'cableSpool',
+  'droneChargingPad',
+  'hologramProjectorPad',
+]);
+
+export function encodeHeightFieldByte(worldY: number): number {
+  const norm = (worldY - HEIGHT_FIELD_MIN_Y) / (HEIGHT_FIELD_MAX_Y - HEIGHT_FIELD_MIN_Y);
+  return clamp(Math.round(norm * 255), 0, 255);
+}
+
+function sampleMapTerrainHeight(
+  map: RenderMapLike | null | undefined,
+  wx: number,
+  wz: number,
+  mapTiles: number
+): number {
+  if (!map) return 0;
+  if (typeof map.getHeightAt === 'function') return map.getHeightAt(wx, wz);
+  if (typeof map.getHeightAtWorld === 'function') return map.getHeightAtWorld(wx, wz);
+  const heights = map.heights;
+  if (!heights) return 0;
+  const tx = clamp(Math.floor(wx / TILE_SIZE), 0, mapTiles - 1);
+  const tz = clamp(Math.floor(wz / TILE_SIZE), 0, mapTiles - 1);
+  return heights[tz * mapTiles + tx] || 0;
+}
+
+/**
+ * Bake the 384x384 RG8 map-space height field (#113):
+ *   R = terrain surface height, G = max(terrain, terrain + static prop obstacle height).
+ */
+export function bakeGroundHeightField(
+  state: GroundLayersState,
+  map: RenderMapLike | null | undefined,
+  modelLibrary?: ModelLibraryLike | null
+): void {
+  const texSize = state.size;
+  const mapTiles = map?.width || map?.size || MAP_SIZE;
+  const worldSize = Math.max(1, mapTiles * TILE_SIZE);
+  state.mapTiles = mapTiles;
+  state.worldSize = worldSize;
+  state.lastBuildingSig = -1;
+  state.rememberedBuildings.clear();
+  state.needsHeightUpload = true;
+
+  const pixels = state.heightFieldPixels;
+  const baseTop = state.baseHeightTop;
+  const invScale = worldSize / texSize;
+
+  for (let pz = 0; pz < texSize; pz++) {
+    const wz = (pz + 0.5) * invScale;
+    const row = pz * texSize;
+    for (let px = 0; px < texSize; px++) {
+      const wx = (px + 0.5) * invScale;
+      const th = sampleMapTerrainHeight(map, wx, wz, mapTiles);
+      const b = encodeHeightFieldByte(th);
+      const idx = row + px;
+      pixels[idx * 2] = b;
+      pixels[idx * 2 + 1] = b;
+      baseTop[idx] = b;
+    }
+  }
+
+  const props = Array.isArray(map?.props) ? map.props : [];
+  const scale = texSize / worldSize;
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (!p || p.state === 'destroyed' || LOW_GROUND_CLUTTER_PROPS.has(p.type)) continue;
+    const wx = p.x ?? (p.tx !== undefined ? (p.tx + 0.5) * TILE_SIZE : undefined);
+    const wz = p.z ?? (p.tz !== undefined ? (p.tz + 0.5) * TILE_SIZE : undefined);
+    if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+
+    const pScale = p.scale ?? 1.0;
+    const bounds = modelLibrary?.props?.[p.type]?.bounds;
+    const propH = bounds ? Math.max(0, bounds.maxY * pScale) : 3.4 * pScale;
+    if (propH < 1.2) continue;
+
+    const halfSpan = bounds
+      ? clamp(Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) * 0.45 * pScale, 0.8, 7.0)
+      : clamp(1.3 * pScale, 0.8, 5.0);
+    const th = sampleMapTerrainHeight(map, wx, wz, mapTiles);
+    const topByte = encodeHeightFieldByte(th + propH);
+
+    const x0 = clamp(Math.floor((wx - halfSpan) * scale), 0, texSize - 1);
+    const x1 = clamp(Math.ceil((wx + halfSpan) * scale), 0, texSize - 1);
+    const z0 = clamp(Math.floor((wz - halfSpan) * scale), 0, texSize - 1);
+    const z1 = clamp(Math.ceil((wz + halfSpan) * scale), 0, texSize - 1);
+    for (let pz = z0; pz <= z1; pz++) {
+      const row = pz * texSize;
+      for (let px = x0; px <= x1; px++) {
+        const idx = row + px;
+        if (topByte > baseTop[idx]) {
+          baseTop[idx] = topByte;
+          pixels[idx * 2 + 1] = topByte;
+        }
+      }
+    }
+  }
+}
+
+export interface HeightFieldBuildingSyncOptions {
+  /** Observers, replays and review mode see every building. */
+  ignoreFog?: boolean;
+  /** Whether a team is the local player's or allied to it. Defaults to the local team only. */
+  isFriendlyTeam?: (team: number) => boolean;
+}
+
+function isFootprintVisible(
+  sim: RenderSimulationLike | null | undefined,
+  fp: StampedFootprint,
+  mapTiles: number
+): boolean {
+  for (let tz = fp.tz0; tz <= fp.tz1; tz++) {
+    for (let tx = fp.tx0; tx <= fp.tx1; tx++) {
+      if (sampleTileFogState(sim, false, tx, tz, mapTiles) === 2) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Stamp buildings into the G (occluder) channel of `heightFieldPixels`, as the local player knows
+ * them: own and allied buildings live, enemy buildings only as last seen. An enemy footprint is
+ * taken or refreshed while any of its tiles is visible, kept while it is not, and dropped when its
+ * building is gone and the footprint is visible. Uploads only when the stamped set changes.
+ */
+export function syncGroundHeightFieldBuildings(
+  state: GroundLayersState,
+  sim: RenderSimulationLike | null | undefined,
+  map: RenderMapLike | null | undefined,
+  modelLibrary?: ModelLibraryLike | null,
+  options: HeightFieldBuildingSyncOptions = {}
+): boolean {
+  const ignoreFog = Boolean(options.ignoreFog);
+  const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+  const isFriendly = options.isFriendlyTeam ?? ((team: number) => team === localTeam);
+  const texSize = state.size;
+  const mapTiles = state.mapTiles;
+  const scale = texSize / Math.max(1, state.worldSize);
+  const memory = state.rememberedBuildings;
+
+  const live: StampedFootprint[] = [];
+  const aliveEnemyKeys = new Set<string | number>();
+  const bldgs = sim?.buildings;
+  if (bldgs) {
+    for (let i = 0; i < bldgs.length; i++) {
+      const b = bldgs[i];
+      if (!b || (b.hp ?? 1) <= 0) continue;
+      const def = b.type ? BUILDINGS[b.type] : undefined;
+      const wTiles = b.w ?? def?.w ?? 2;
+      const hTiles = b.h ?? def?.h ?? 2;
+      const bw = wTiles * TILE_SIZE;
+      const bh = hTiles * TILE_SIZE;
+      const minX = b.tx !== undefined ? b.tx * TILE_SIZE : (b.x ?? 0) - bw * 0.5;
+      const minZ = b.tz !== undefined ? b.tz * TILE_SIZE : (b.z ?? 0) - bh * 0.5;
+      const maxX = minX + bw;
+      const maxZ = minZ + bh;
+      const cx = (minX + maxX) * 0.5;
+      const cz = (minZ + maxZ) * 0.5;
+
+      const facKey = typeof b.faction === 'string' ? b.faction : '';
+      const typeKey = typeof b.type === 'string' ? b.type : '';
+      const bModel =
+        (facKey && typeKey ? modelLibrary?.buildingsByFaction?.[facKey]?.[typeKey] : null) ||
+        (typeKey ? modelLibrary?.buildings?.[typeKey] : null);
+      const baseHeight = bModel?.bounds?.maxY
+        ? bModel.bounds.maxY
+        : b.type === 'wall' || b.type === 'gate'
+          ? 2.4
+          : b.type === 'yard' || b.type === 'wonder' || b.type === 'superweapon'
+            ? 6.5
+            : 4.2;
+      const progress = clamp(b.buildProgress ?? 1.0, 0.25, 1.0);
+      const th = b.y ?? sampleMapTerrainHeight(map, cx, cz, mapTiles);
+      const tx0 = clamp(Math.floor(minX / TILE_SIZE), 0, mapTiles - 1);
+      const tz0 = clamp(Math.floor(minZ / TILE_SIZE), 0, mapTiles - 1);
+      const fp: StampedFootprint = {
+        x0: clamp(Math.floor(minX * scale), 0, texSize - 1),
+        x1: clamp(Math.ceil(maxX * scale) - 1, 0, texSize - 1),
+        z0: clamp(Math.floor(minZ * scale), 0, texSize - 1),
+        z1: clamp(Math.ceil(maxZ * scale) - 1, 0, texSize - 1),
+        topByte: encodeHeightFieldByte(th + baseHeight * progress),
+        tx0,
+        tz0,
+        tx1: clamp(tx0 + Math.max(1, Math.round(wTiles)) - 1, 0, mapTiles - 1),
+        tz1: clamp(tz0 + Math.max(1, Math.round(hTiles)) - 1, 0, mapTiles - 1),
+      };
+
+      const team = typeof b.team === 'number' ? b.team : 0;
+      if (ignoreFog || isFriendly(team)) {
+        live.push(fp);
+        continue;
+      }
+      const key = b.id ?? `idx${i}`;
+      aliveEnemyKeys.add(key);
+      if (isFootprintVisible(sim, fp, mapTiles)) memory.set(key, fp);
+    }
+  }
+  if (ignoreFog) {
+    memory.clear();
+  } else {
+    for (const [key, fp] of memory) {
+      if (!aliveEnemyKeys.has(key) && isFootprintVisible(sim, fp, mapTiles)) memory.delete(key);
+    }
+  }
+
+  let sig = 17;
+  const hashFootprint = (fp: StampedFootprint): void => {
+    sig = (sig * 31 + fp.x0) | 0;
+    sig = (sig * 31 + fp.z0) | 0;
+    sig = (sig * 31 + fp.x1) | 0;
+    sig = (sig * 31 + fp.z1) | 0;
+    sig = (sig * 31 + fp.topByte) | 0;
+  };
+  for (let i = 0; i < live.length; i++) hashFootprint(live[i]);
+  for (const fp of memory.values()) hashFootprint(fp);
+  sig = (sig * 31 + live.length + memory.size * 977) | 0;
+
+  const terrainVer = sim?.terrainVersion ?? 0;
+  if (!state.needsHeightUpload && sig === state.lastBuildingSig && terrainVer === state.lastHeightTerrainVer) {
+    return false;
+  }
+  state.lastBuildingSig = sig;
+  state.lastHeightTerrainVer = terrainVer;
+  state.needsHeightUpload = false;
+
+  const texelCount = texSize * texSize;
+  const pixels = state.heightFieldPixels;
+  const baseTop = state.baseHeightTop;
+  for (let i = 0; i < texelCount; i++) {
+    pixels[i * 2 + 1] = baseTop[i];
+  }
+  const stamp = (fp: StampedFootprint): void => {
+    for (let pz = fp.z0; pz <= fp.z1; pz++) {
+      const row = pz * texSize;
+      for (let px = fp.x0; px <= fp.x1; px++) {
+        const o = (row + px) * 2 + 1;
+        if (fp.topByte > pixels[o]) pixels[o] = fp.topByte;
+      }
+    }
+  };
+  for (let i = 0; i < live.length; i++) stamp(live[i]);
+  for (const fp of memory.values()) stamp(fp);
+  return true;
+}

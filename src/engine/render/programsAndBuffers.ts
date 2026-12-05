@@ -4,6 +4,7 @@
  */
 
 import type { BuildingState, FactionDef, SimulationLike, TeamState, UnitState } from '../../game/types.js';
+import type { GroundLayersState } from './groundLayers.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
 import { DISTRICT_STYLE_NEONS, PALETTE } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
@@ -1156,6 +1157,11 @@ export interface RendererContext {
   _cityGlowPixels: Uint8Array;
   snowTrackTex: WebGLTexture | null;
   snowTrackSize: number;
+  bakedLightTex: WebGLTexture | null;
+  decalMapTex: WebGLTexture | null;
+  decalAtlasTex: WebGLTexture | null;
+  heightFieldTex: WebGLTexture | null;
+  groundLayers: GroundLayersState | null;
   _rootPixels: Uint8Array;
   _fogPixels: Uint8Array;
   _biomePixels: Uint8Array;
@@ -1254,6 +1260,7 @@ export interface RendererContext {
   _disposeRenderTargets: () => void;
   _uploadMapTex: (tex: WebGLTexture | null, pixels: Uint8Array, w: number, h: number) => void;
   _updateSnowTrackTexture: (sim: RenderSimulationLike | null | undefined) => void;
+  _updateGroundLayers?: (sim: RenderSimulationLike | null | undefined) => void;
   _setupCrystalInstancing: () => void;
   _rebuildPropBatches: () => void;
   _disposePropBatches: () => void;
@@ -1298,6 +1305,17 @@ export interface RendererContext {
     uiState: RenderUiStateLike | null | undefined
   ) => void;
   _drawInstancedGBuffer: (camera: CameraLike, time: number) => void;
+  _drawEmissiveSpritesAndSmokePass?: (
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    time: number
+  ) => void;
+  _pushAmbientLifeFx?: (
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    time: number,
+    fxBounds: CullBounds
+  ) => void;
   _drawEntitiesGBuffer: (
     drawList: RenderableItem[],
     sim: RenderSimulationLike | null | undefined,

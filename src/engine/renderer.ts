@@ -80,6 +80,16 @@ import { fxPassMethods } from './render/fxPass.js';
 import { postProcessMethods } from './render/postProcess.js';
 import { iconBakerMethods } from './render/iconBaker.js';
 import { SignagePass } from './render/signagePass.js';
+import {
+  DECAL_ATLAS_SIZE,
+  GROUND_LAYER_SIZE,
+  applyThemeHazeColor,
+  bakeGroundDecalMap,
+  bakeGroundHeightField,
+  bakeGroundLightMap,
+  createGroundLayersState,
+  type GroundLayersState,
+} from './render/groundLayers.js';
 
 export interface ComicRendererOptions extends CompileProgramsAsyncOptions {
   hdrEnabled?: boolean;
@@ -235,6 +245,11 @@ export class ComicRenderer {
   snowTrackSize: number;
   snowTrackTex: WebGLTexture | null;
   _lastSnowTrackVersion: number;
+  bakedLightTex: WebGLTexture | null;
+  decalMapTex: WebGLTexture | null;
+  decalAtlasTex: WebGLTexture | null;
+  heightFieldTex: WebGLTexture | null;
+  groundLayers: GroundLayersState | null;
   _envUniforms: EnvUniforms;
   expansionRenderer: ExpansionRenderer | null;
   wave2Renderer: Wave2Renderer | null;
@@ -479,6 +494,26 @@ export class ComicRenderer {
       }
     );
     this._lastSnowTrackVersion = -1;
+    this.groundLayers = createGroundLayersState(GROUND_LAYER_SIZE, DECAL_ATLAS_SIZE);
+    this.bakedLightTex = createMapDataTexture(gl, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE, gl.LINEAR);
+    this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE);
+    this.decalMapTex = createMapDataTexture(gl, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE, gl.NEAREST);
+    this._uploadMapTex(this.decalMapTex, this.groundLayers.decalPixels, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE);
+    this.decalAtlasTex = createMapDataTexture(gl, DECAL_ATLAS_SIZE, DECAL_ATLAS_SIZE, gl.LINEAR);
+    this._uploadMapTex(this.decalAtlasTex, this.groundLayers.decalAtlasPixels, DECAL_ATLAS_SIZE, DECAL_ATLAS_SIZE);
+    this.heightFieldTex =
+      gl.RG8 !== undefined
+        ? createTexture2D(
+            gl,
+            GROUND_LAYER_SIZE,
+            GROUND_LAYER_SIZE,
+            gl.RG8,
+            gl.RG,
+            gl.UNSIGNED_BYTE,
+            this.groundLayers.heightFieldPixels,
+            { minFilter: gl.LINEAR, magFilter: gl.LINEAR, wrapS: gl.CLAMP_TO_EDGE, wrapT: gl.CLAMP_TO_EDGE }
+          )
+        : null;
     this._envUniforms = {
       snow: 0,
       wetness: 0,
@@ -920,6 +955,38 @@ export class ComicRenderer {
     this.influenceTex = createMapDataTexture(gl, size, size, gl.LINEAR);
     this.cityGlowTex = createMapDataTexture(gl, this.cityGlowSize, this.cityGlowSize, gl.LINEAR);
     this._uploadMapTex(this.cityGlowTex, this._cityGlowPixels, this.cityGlowSize, this.cityGlowSize);
+    if (!this.groundLayers) {
+      this.groundLayers = createGroundLayersState(GROUND_LAYER_SIZE, DECAL_ATLAS_SIZE);
+    }
+    this.bakedLightTex = createMapDataTexture(gl, this.groundLayers.size, this.groundLayers.size, gl.LINEAR);
+    this._uploadMapTex(
+      this.bakedLightTex,
+      this.groundLayers.lightPixels,
+      this.groundLayers.size,
+      this.groundLayers.size
+    );
+    this.decalMapTex = createMapDataTexture(gl, this.groundLayers.size, this.groundLayers.size, gl.NEAREST);
+    this._uploadMapTex(this.decalMapTex, this.groundLayers.decalPixels, this.groundLayers.size, this.groundLayers.size);
+    this.decalAtlasTex = createMapDataTexture(gl, this.groundLayers.atlasSize, this.groundLayers.atlasSize, gl.LINEAR);
+    this._uploadMapTex(
+      this.decalAtlasTex,
+      this.groundLayers.decalAtlasPixels,
+      this.groundLayers.atlasSize,
+      this.groundLayers.atlasSize
+    );
+    this.heightFieldTex =
+      gl.RG8 !== undefined
+        ? createTexture2D(
+            gl,
+            this.groundLayers.size,
+            this.groundLayers.size,
+            gl.RG8,
+            gl.RG,
+            gl.UNSIGNED_BYTE,
+            this.groundLayers.heightFieldPixels,
+            { minFilter: gl.LINEAR, magFilter: gl.LINEAR, wrapS: gl.CLAMP_TO_EDGE, wrapT: gl.CLAMP_TO_EDGE }
+          )
+        : null;
     this._uploadMapTex(this.fogTex, this._fogPixels, size, size);
     this.snowTrackTex = createTexture2D(
       gl,
@@ -1159,6 +1226,40 @@ export class ComicRenderer {
     this.staticProps = Array.isArray(map?.props) ? map.props : [];
     this._rebuildPropBatches();
     this._buildAndUploadCityGlowTex(map);
+    if (this.groundLayers && this.bakedLightTex) {
+      bakeGroundLightMap(this.groundLayers, map);
+      this._uploadMapTex(
+        this.bakedLightTex,
+        this.groundLayers.lightPixels,
+        this.groundLayers.size,
+        this.groundLayers.size
+      );
+    }
+    if (this.groundLayers && this.decalMapTex) {
+      bakeGroundDecalMap(this.groundLayers, map);
+      this._uploadMapTex(
+        this.decalMapTex,
+        this.groundLayers.decalPixels,
+        this.groundLayers.size,
+        this.groundLayers.size
+      );
+    }
+    if (this.groundLayers && this.heightFieldTex) {
+      bakeGroundHeightField(this.groundLayers, map, this.modelLibrary);
+      gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        0,
+        this.groundLayers.size,
+        this.groundLayers.size,
+        gl.RG,
+        gl.UNSIGNED_BYTE,
+        this.groundLayers.heightFieldPixels
+      );
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
   }
 
   uploadMap(map: RenderMapLike | null): void {
@@ -1273,6 +1374,7 @@ export class ComicRenderer {
 
     camera.setAspect(this.width, this.height);
     this._updateEnvironmentLighting(sim);
+    applyThemeHazeColor(sim?.map || this.map, sim, this._envUniforms, this.hazeColor);
     this._updateCursorLight(uiState, dt);
 
     const camBounds = this._computeAmbientCullBounds(camera);
@@ -1299,6 +1401,7 @@ export class ComicRenderer {
     }
 
     this._updateMapDataTextures(sim);
+    this._updateGroundLayers?.(sim);
     this._gatherCrystalInstances(sim, time);
     this._gatherPointLights(sim, camera);
     const maxPointLights = this.perfRelief?.maxPointLights ?? null;
@@ -1343,13 +1446,14 @@ export class ComicRenderer {
     }
     this._drawGBufferPass(drawList, sim, camera, time, uiState);
     this._drawSignagePass(sim, camera, time, camBounds);
+    this._drawEmissiveSpritesAndSmokePass?.(sim, camera, time);
     if (this.graphics.bloom) {
       this._drawBloomPass();
     }
     if (this.graphics.rayTracing && !this.perfRelief?.disableRtGi && this.rtgi) {
       this._drawRayTracePass(time, camera);
     }
-    this._drawCompositePass();
+    this._drawCompositePass(camera);
     this._drawUnitZoomOutlines(drawList, sim, camera, time);
 
     this._buildFxBatch(sim, camera, uiState, time, alpha);
@@ -1411,6 +1515,10 @@ export class ComicRenderer {
     if (this.influenceTex) gl.deleteTexture(this.influenceTex);
     if (this.cityGlowTex) gl.deleteTexture(this.cityGlowTex);
     if (this.snowTrackTex) gl.deleteTexture(this.snowTrackTex);
+    if (this.bakedLightTex) gl.deleteTexture(this.bakedLightTex);
+    if (this.decalMapTex) gl.deleteTexture(this.decalMapTex);
+    if (this.decalAtlasTex) gl.deleteTexture(this.decalAtlasTex);
+    if (this.heightFieldTex) gl.deleteTexture(this.heightFieldTex);
     if (this._crystalInstVbo) gl.deleteBuffer(this._crystalInstVbo);
     if (this._voltaicInstVbo) gl.deleteBuffer(this._voltaicInstVbo);
     for (const vao of this._crystalVaos.values()) {

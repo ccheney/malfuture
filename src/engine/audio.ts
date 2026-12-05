@@ -166,7 +166,16 @@ interface QueuedAnnouncement {
   expiresAt: number;
 }
 
-interface SpatialParams {
+const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
+
+export interface SpatialListener {
+  x: number;
+  z: number;
+  height: number;
+  yaw: number;
+}
+
+export interface SpatialParams {
   gain: number;
   pan: number;
   airFreq: number;
@@ -174,12 +183,60 @@ interface SpatialParams {
   dist: number;
 }
 
-interface SpatialArgsOpts {
+export interface SpatialArgsOpts {
   maxDist?: number;
   minGain?: number;
   panScale?: number;
   heightInfluence?: number;
   nonCritical?: boolean;
+}
+
+export function computeSpatialParams(
+  listener: SpatialListener,
+  wx: number | null | undefined,
+  wz: number | null | undefined,
+  {
+    maxDist = 78,
+    minGain = 0.0,
+    panScale = 0.76,
+    heightInfluence = 1.0,
+    nonCritical = false,
+    shedLevel = 0,
+  }: SpatialArgsOpts & { shedLevel?: number } = {}
+): SpatialParams {
+  if (typeof wx !== 'number' || typeof wz !== 'number' || !Number.isFinite(wx) || !Number.isFinite(wz)) {
+    return { gain: 1, pan: 0, airFreq: 14500, audible: true, dist: 0 };
+  }
+  const dx = wx - listener.x;
+  const dz = wz - listener.z;
+  const horizDist = Math.hypot(dx, dz);
+
+  const effectiveMaxDist =
+    nonCritical && shedLevel >= 2 ? maxDist * 0.62 : nonCritical && shedLevel === 1 ? maxDist * 0.8 : maxDist;
+
+  if (horizDist > effectiveMaxDist && (minGain <= 0 || (nonCritical && shedLevel >= 1))) {
+    return { gain: 0, pan: 0, airFreq: 1600, audible: false, dist: horizDist };
+  }
+
+  const zoomNorm = clamp((listener.height - 22) / 50, 0, 1);
+  const zoomGain = 1.18 - 0.65 * zoomNorm * heightInfluence;
+  const altOffset = Math.max(0, listener.height - 22) * 0.45;
+  const dist3D = Math.hypot(horizDist, altOffset);
+
+  const horizNorm = clamp(horizDist / Math.max(1, effectiveMaxDist), 0, 1);
+  const att = Math.pow(1 - horizNorm, 1.85);
+  const gain = clamp((minGain + (1 - minGain) * att) * zoomGain, 0, 1.25);
+
+  const normDist3D = clamp(dist3D / (effectiveMaxDist + 14), 0, 1);
+  const airFreq = clamp(Math.round(14500 - 12900 * Math.pow(normDist3D, 0.85)), 1600, 14500);
+
+  // Project onto camera right vector scaled to visible screen width at current height
+  const yaw = listener.yaw || 0;
+  const rightDot = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+  const panWidth = Math.max(18, listener.height * 0.62);
+  const pan = clamp(rightDot / panWidth, -panScale, panScale);
+
+  return { gain, pan, airFreq, audible: gain > 0.02, dist: horizDist };
 }
 
 interface PlaySampleOpts {
@@ -233,8 +290,6 @@ interface ExtendedPlaybackStats {
   maximumLatency?: number;
   renderCapacity?: number;
 }
-
-const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
 
 const variantUrls = (key: string): string[] => [
   `./assets/sfx/${key}.mp3`,
@@ -1770,45 +1825,26 @@ export class AudioEngine {
   private _spatialParams(
     wx: number | null | undefined,
     wz: number | null | undefined,
-    { maxDist = 78, minGain = 0.0, panScale = 0.76, heightInfluence = 1.0, nonCritical = false }: SpatialArgsOpts = {}
+    opts: SpatialArgsOpts = {}
   ): SpatialParams {
-    if (typeof wx !== 'number' || typeof wz !== 'number' || !Number.isFinite(wx) || !Number.isFinite(wz)) {
-      return { gain: 1, pan: 0, airFreq: 14500, audible: true, dist: 0 };
-    }
-    const dx = wx - this.listener.x;
-    const dz = wz - this.listener.z;
-    const horizDist = Math.hypot(dx, dz);
+    return computeSpatialParams(this.listener, wx, wz, {
+      ...opts,
+      shedLevel: this._shedLevel,
+    });
+  }
 
-    const effectiveMaxDist =
-      nonCritical && this._shedLevel >= 2
-        ? maxDist * 0.62
-        : nonCritical && this._shedLevel === 1
-          ? maxDist * 0.8
-          : maxDist;
-
-    if (horizDist > effectiveMaxDist && (minGain <= 0 || (nonCritical && this._shedLevel >= 1))) {
-      return { gain: 0, pan: 0, airFreq: 1600, audible: false, dist: horizDist };
-    }
-
-    const zoomNorm = clamp((this.listener.height - 22) / 50, 0, 1);
-    const zoomGain = 1.18 - 0.65 * zoomNorm * heightInfluence;
-    const altOffset = Math.max(0, this.listener.height - 22) * 0.45;
-    const dist3D = Math.hypot(horizDist, altOffset);
-
-    const horizNorm = clamp(horizDist / Math.max(1, effectiveMaxDist), 0, 1);
-    const att = Math.pow(1 - horizNorm, 1.85);
-    const gain = clamp((minGain + (1 - minGain) * att) * zoomGain, 0, 1.25);
-
-    const normDist3D = clamp(dist3D / (effectiveMaxDist + 14), 0, 1);
-    const airFreq = clamp(Math.round(14500 - 12900 * Math.pow(normDist3D, 0.85)), 1600, 14500);
-
-    // Project onto camera right vector scaled to visible screen width at current height
-    const yaw = this.listener.yaw || 0;
-    const rightDot = dx * Math.cos(yaw) + dz * Math.sin(yaw);
-    const panWidth = Math.max(18, this.listener.height * 0.62);
-    const pan = clamp(rightDot / panWidth, -panScale, panScale);
-
-    return { gain, pan, airFreq, audible: gain > 0.02, dist: horizDist };
+  /**
+   * Output options for the looping ambience bus: it joins the mastering chain at the compressor
+   * (so it shares the compressor, limiter and master volume) and loads through this engine's queue.
+   */
+  getAmbienceOutput(): {
+    destination: AudioNode | null;
+    enqueueLoad: (priority: number, task: () => Promise<void>) => void;
+  } {
+    return {
+      destination: this.compressor ?? this.master ?? null,
+      enqueueLoad: (priority, task) => this._enqueuePreload(priority, task),
+    };
   }
 
   setMuted(muted: boolean): void {

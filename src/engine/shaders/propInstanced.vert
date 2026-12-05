@@ -20,6 +20,8 @@ out vec3 vViewPos;
 out vec3 vViewNormal;
 out vec3 vColor;
 out vec3 vFlags;
+out float vBlinkMode;
+flat out float vBeaconPhase;
 out float vSeed;
 out float vStyleIdx;
 out float vObjectId;
@@ -77,15 +79,60 @@ void resolveBuildingPalette(int idx, out vec3 hull, out vec3 trim, out vec3 neon
 
 void main() {
   float yaw = iRotPhaseType.x;
+  float seed = iRotPhaseType.y;
+  float styleIdx = iRotPhaseType.z;
+  bool isDeadStyle = styleIdx > 9.5;
+  float rawEmissive = mod(aFlags.x, 10.0);
+  float blinkMode = floor(aFlags.x / 10.0 + 0.05);
+  float rawSpecHatch = mod(aFlags.y, 10.0);
+  int spinPart = isDeadStyle ? 0 : int(floor(aFlags.y / 10.0 + 0.05));
+
+  vec3 animPos = aPos;
+  vec3 animNormal = aNormal;
+  if (spinPart == 1) {
+    // Wind turbine blades spinning around local Z at hub pivot (aUv.x, aUv.y)
+    float ang = uTime * 1.45 + seed * 1.73;
+    float cs = cos(ang);
+    float sn = sin(ang);
+    vec2 rel = animPos.xy - aUv;
+    animPos.x = aUv.x + rel.x * cs - rel.y * sn;
+    animPos.y = aUv.y + rel.x * sn + rel.y * cs;
+    vec2 rn = animNormal.xy;
+    animNormal.x = rn.x * cs - rn.y * sn;
+    animNormal.y = rn.x * sn + rn.y * cs;
+  } else if (spinPart == 2) {
+    // Radar dishes spinning continuously around local Y at mount pivot (aUv.x, aUv.y)
+    float ang = uTime * 0.95 + seed * 2.31;
+    float cs = cos(ang);
+    float sn = sin(ang);
+    vec2 rel = animPos.xz - aUv;
+    animPos.x = aUv.x + rel.x * cs + rel.y * sn;
+    animPos.z = aUv.y - rel.x * sn + rel.y * cs;
+    vec2 rn = animNormal.xz;
+    animNormal.x = rn.x * cs + rn.y * sn;
+    animNormal.z = -rn.x * sn + rn.y * cs;
+  } else if (spinPart == 3) {
+    // Crane jibs slewing smoothly around local Y at tower pivot (aUv.x, aUv.y)
+    float ang = sin(uTime * 0.38 + seed * 1.91) * 0.52;
+    float cs = cos(ang);
+    float sn = sin(ang);
+    vec2 rel = animPos.xz - aUv;
+    animPos.x = aUv.x + rel.x * cs + rel.y * sn;
+    animPos.z = aUv.y - rel.x * sn + rel.y * cs;
+    vec2 rn = animNormal.xz;
+    animNormal.x = rn.x * cs + rn.y * sn;
+    animNormal.z = -rn.x * sn + rn.y * cs;
+  }
+
   float c = cos(yaw);
   float s = sin(yaw);
   float hScale = uPropHeightScale > 0.01 ? uPropHeightScale : 1.0;
 
-  vec3 scaledPos = vec3(aPos.x, aPos.y * hScale, aPos.z) * iPosScale.w;
+  vec3 scaledPos = vec3(animPos.x, animPos.y * hScale, animPos.z) * iPosScale.w;
   vec3 rotPos = vec3(scaledPos.x * c + scaledPos.z * s, scaledPos.y, -scaledPos.x * s + scaledPos.z * c);
   vec3 worldPos = rotPos + iPosScale.xyz;
 
-  vec3 adjN = normalize(vec3(aNormal.x, aNormal.y / hScale, aNormal.z));
+  vec3 adjN = normalize(vec3(animNormal.x, animNormal.y / hScale, animNormal.z));
   vec3 rotN = vec3(adjN.x * c + adjN.z * s, adjN.y, -adjN.x * s + adjN.z * c);
   vec3 worldN = normalize(rotN);
   vec4 viewPos = uView * vec4(worldPos, 1.0);
@@ -96,9 +143,6 @@ void main() {
   vWorldNormal = worldN;
   vViewPos = viewPos.xyz;
   vViewNormal = normalize(mat3(uView) * worldN);
-  float seed = iRotPhaseType.y;
-  float styleIdx = iRotPhaseType.z;
-  bool isDeadStyle = styleIdx > 9.5;
   float seedRand = fract(sin(seed * 12.9898) * 43758.5453);
   vec3 resolvedColor = aColor;
   vec3 pNeonA = vec3(0.18, 0.94, 1.00);
@@ -129,7 +173,10 @@ void main() {
   }
 
   vColor = resolvedColor;
-  vFlags = aFlags;
+  vFlags = vec3(rawEmissive, rawSpecHatch, aFlags.z);
+  vBlinkMode = blinkMode;
+  // Beacon blink phase from the instance origin; fxPass beaconBlinkPhase() gives sprite halos the same value.
+  vBeaconPhase = fract(iPosScale.x * 0.173 + iPosScale.z * 0.127);
   vSeed = seed;
   vStyleIdx = styleIdx;
   vObjectId = iRotPhaseType.w;

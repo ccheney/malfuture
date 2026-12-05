@@ -188,6 +188,30 @@ interface PlannedEmitter {
   kind: AmbientEmitterAnchor['kind'];
   intensity: number;
   color?: string;
+  /** Ambience bed the emitter names; the kit's own `sound` is used when unset (#90). */
+  sound?: string;
+}
+
+/**
+ * The ground and sound fields a site record carries for the renderer and the ambience module: the pad
+ * radius and whether the pad is a wet apron (#89), and the kit's ambience bed (#90).
+ */
+export function sceneSiteGroundAndSound(kit: SceneKit): Pick<SceneSite, 'padRadius' | 'wetApron' | 'sound'> {
+  const g = kit.ground;
+  const out: Pick<SceneSite, 'padRadius' | 'wetApron' | 'sound'> = {};
+  if (g && g.padRadius > 0 && g.padBiome && g.padBiome !== 'none') {
+    out.padRadius = g.padRadius;
+    out.wetApron =
+      g.wetReflect !== false &&
+      (g.padBiome === 'concrete' ||
+        g.padBiome === 'asphalt' ||
+        g.markings === 'depot' ||
+        g.markings === 'lanes' ||
+        g.markings === 'helipad');
+  }
+  const sound = kit.sound ?? kit.soundId;
+  if (sound) out.sound = sound;
+  return out;
 }
 
 /** A committed site and everything the build step needs to realise it. */
@@ -1255,6 +1279,7 @@ function planKitParts(
     kind: em.kind,
     intensity: em.intensity ?? 0.85,
     ...(em.color ? { color: em.color } : {}),
+    ...(em.sound ? { sound: em.sound } : {}),
   }));
   return { parts, emitters };
 }
@@ -1567,6 +1592,7 @@ function commitDraft(ctx: PlanContext, draft: SiteDraft, sites: PlannedSite[]): 
     propIds: [],
     ...(kit.rule ? { rule: kit.rule } : {}),
     ...(draft.anchorId !== undefined ? { anchorId: draft.anchorId } : {}),
+    ...sceneSiteGroundAndSound(kit),
   };
   const planned: PlannedSite = { site, kit, parts: draft.parts, emitters: draft.emitters, unmetAtPlan: false };
   if (draft.taps.length > 0) planned.unmetAtPlan = !commitTaps(ctx, site, draft.taps);
@@ -2109,6 +2135,7 @@ function composeRuleKit(ctx: PlanContext, kit: SceneKit, sites: PlannedSite[]): 
       kind: em.kind,
       intensity: em.intensity ?? 0.8,
       ...(em.color ? { color: em.color } : {}),
+      ...(em.sound ? { sound: em.sound } : {}),
     }));
     commitDraft(
       ctx,
@@ -2276,6 +2303,7 @@ function composeHazardKits(ctx: PlanContext, sites: PlannedSite[]): void {
           kind: em.kind,
           intensity: em.intensity ?? 0.8,
           ...(em.color ? { color: em.color } : {}),
+          ...(em.sound ? { sound: em.sound } : {}),
         }));
         const anchorId = h?.id ?? `${prefix}_${i}`;
         const draft = anchorDraft(ctx, kit, nx, nz, yaw, parts, emitters, kit.name || kit.id, null);
@@ -3143,6 +3171,9 @@ export function buildSceneProps(map: GameMapLike, plan: ScenePlan): void {
       const entry: AmbientEmitterAnchor = em.color
         ? { x: w.x + em.dx, z: w.z + em.dz, kind: em.kind, intensity: em.intensity, color: em.color }
         : { x: w.x + em.dx, z: w.z + em.dz, kind: em.kind, intensity: em.intensity };
+      // Emitters only: a kit's lights are read from the kit by the renderer, never stored here (#84).
+      const sound = em.sound ?? ps.kit.sound ?? ps.kit.soundId;
+      if (sound) entry.sound = sound;
       map.ambientEmitters.push(entry);
       spent++;
     }
