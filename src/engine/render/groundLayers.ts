@@ -7,6 +7,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
+import { CAMERA_DEFAULTS } from '../camera.js';
 import { PALETTE, hexToRgb } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
 import { HAZARD_FAMILY_HUES, SKYLINE_SIGN_PROP_TYPES } from '../../game/map/constants.js';
@@ -694,6 +695,32 @@ export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Ar
   stampRoadWord(DECAL_ID.ROAD_TEXT_EXIT, 'EXIT', false);
 
   return data;
+}
+
+/**
+ * Ground yaw of the screen's top under the default camera. The camera at yaw `c` sits behind its target
+ * at (-sin c, cos c) and looks along (sin c, -cos c), which is ground yaw PI - c (+X east, +Z south).
+ */
+export const DEFAULT_SCREEN_UP_YAW = Math.PI - CAMERA_DEFAULTS.yawDeg * (Math.PI / 180);
+
+/** Turns tried, in order, to make a road word upright: as stamped, half turn, then quarter turns. */
+const ROAD_WORD_TURNS = [0, Math.PI, Math.PI / 2, -Math.PI / 2] as const;
+
+/**
+ * Yaw for a painted road word (#95) so it reads upright and left to right from the default camera.
+ * The decal frame is a rotation, so a word's top faces its yaw. A word stamped with its road's yaw is
+ * upside down where the road runs toward the camera and on its side where the road runs across the
+ * screen, so the word takes the first turn (none, half, quarter) that leaves its top less than 90
+ * degrees from the screen's top. The yaw is quantized as `packDecalTexel` packs it. Arrows keep their
+ * road's yaw: they point the way traffic goes.
+ */
+export function readableRoadWordYaw(yaw: number, screenUpYaw = DEFAULT_SCREEN_UP_YAW): number {
+  const step = (Math.PI * 2) / 16;
+  for (const turn of ROAD_WORD_TURNS) {
+    const packed = Math.round((yaw + turn) / step) * step;
+    if (Math.cos(packed - screenUpYaw) > 1e-6) return packed;
+  }
+  return yaw;
 }
 
 export function packDecalTexel(
@@ -1550,6 +1577,30 @@ function stampWetPadBox(
  * in hazard family hues, scorch/oil/acid outfall stains, scene pad wet-reflect
  * hooks, and visible track link tinting.
  */
+/**
+ * Side of the bend at B for a road running A -> B -> C, in world X/Z (+X east, +Z south, so the right
+ * of a heading (dx, dz) is (-dz, dx)). 'straight' when the turn is gentler than acos(0.85) or a leg
+ * is too short to tell.
+ */
+export function classifyRoadBend(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number
+): 'left' | 'right' | 'straight' {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const nx = cx - bx;
+  const nz = cz - bz;
+  const dLen = Math.hypot(dx, dz);
+  const nLen = Math.hypot(nx, nz);
+  if (dLen <= 0 || nLen <= 2) return 'straight';
+  if ((dx * nx + dz * nz) / (dLen * nLen) >= 0.85) return 'straight';
+  return dx * nz - dz * nx > 0 ? 'right' : 'left';
+}
+
 export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike | null | undefined): void {
   const texSize = state.size;
   const mapTiles = map?.width || map?.size || MAP_SIZE;
@@ -1766,8 +1817,24 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
   stampHazardRing(extMap.streetTransformers, DECAL_HUE_ID.EMP, DECAL_STAIN_OVERLAY.NONE, true, 5.4);
 
   // 5. Ground-tier road paint decals (#95, reserved IDs 10..15, zero quads, crisp non-blooming paint)
+  // Words (STOP, SLOW, XING, EXIT) turn to read upright from the camera; arrows keep the traffic direction.
   const stampRoadPaint = (wx: number, wz: number, decalId: number, hueId: number, yaw: number): void => {
-    stampGroundDecal(pixels, texSize, worldSize, wx, wz, 0, decalId, hueId, yaw, DECAL_STAIN_OVERLAY.NONE, false, true);
+    const isWord = decalId >= DECAL_ID.ROAD_TEXT_STOP && decalId <= DECAL_ID.ROAD_TEXT_EXIT;
+    const paintYaw = isWord ? readableRoadWordYaw(yaw) : yaw;
+    stampGroundDecal(
+      pixels,
+      texSize,
+      worldSize,
+      wx,
+      wz,
+      0,
+      decalId,
+      hueId,
+      paintYaw,
+      DECAL_STAIN_OVERLAY.NONE,
+      false,
+      true
+    );
   };
 
   if (Array.isArray(extMap.edgePortals)) {
@@ -1777,10 +1844,12 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
       const wx = typeof ep.x === 'number' ? ep.x : typeof ep.tx === 'number' ? (ep.tx + 0.5) * TILE_SIZE : undefined;
       const wz = typeof ep.z === 'number' ? ep.z : typeof ep.tz === 'number' ? (ep.tz + 0.5) * TILE_SIZE : undefined;
       if (wx === undefined || wz === undefined) continue;
+      // A portal's yaw points into the map. EXIT is painted on the road inside the portal, facing out
+      // of the map; stampRoadPaint then turns it to read upright from the camera.
       const yaw = ep.yaw ?? 0;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
-      stampRoadPaint(wx - fx * 6, wz - fz * 6, DECAL_ID.ROAD_TEXT_EXIT, DECAL_HUE_ID.AMBER, yaw);
+      stampRoadPaint(wx + fx * 6, wz + fz * 6, DECAL_ID.ROAD_TEXT_EXIT, DECAL_HUE_ID.AMBER, yaw + Math.PI);
     }
   }
 
@@ -1852,17 +1921,12 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
         if (segLen < 4) continue;
         const yaw = Math.atan2(bx - ax, bz - az);
 
-        // Check turn angle to next segment
+        // The turn arrow is a forward-right arrow, so it marks right bends only; a left bend keeps the
+        // straight arrow (decal ids are 4 bits and all 16 are used, so there is no mirrored tile).
         let isTurn = false;
         if (p + 2 < link.path.length && link.path[p + 2]) {
           const ptC = link.path[p + 2];
-          const nx = (ptC[0] + 0.5) * TILE_SIZE - bx;
-          const nz = (ptC[1] + 0.5) * TILE_SIZE - bz;
-          const nLen = Math.hypot(nx, nz);
-          if (nLen > 2) {
-            const dot = ((bx - ax) / segLen) * (nx / nLen) + ((bz - az) / segLen) * (nz / nLen);
-            if (dot < 0.85) isTurn = true;
-          }
+          isTurn = classifyRoadBend(ax, az, bx, bz, (ptC[0] + 0.5) * TILE_SIZE, (ptC[1] + 0.5) * TILE_SIZE) === 'right';
         }
 
         if (p === 0 && link.cls === 'highway') {

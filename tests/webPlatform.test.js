@@ -54,12 +54,12 @@ import { InputController, NATIVE_RTS_LOCK_KEYS } from '../src/game/input.js';
 import { PerfGovernor, PERF_RELIEF_LEVELS } from '../src/engine/perfGovernor.js';
 import { WakeLockManager } from '../src/engine/wakeLock.js';
 import {
-  attachFallbackTooltip,
-  installAnchoredContainerQueries,
-  installSafariHintGuard,
-  positionAnchoredFallback,
   supportsHintPopover,
+  installSafariHintGuard,
+  installAnchoredContainerQueries,
   wirePopoverAria,
+  positionAnchoredFallback,
+  attachFallbackTooltip,
 } from '../src/ui/popoverHelpers.js';
 
 function createEventTargetMock(extra = {}) {
@@ -236,16 +236,16 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   assert.equal(bridge.isSupported(), true);
   assert.equal(bridge.syncMatchState({ inMatch: true, modalOpen: false }), true);
   assert.equal(bridge.isRegistered(), true);
-  assert.equal(registered.size, 21);
+  assert.equal(registered.size, 20);
   assert.deepEqual(bridge.getRegisteredToolNames(), [...WEBMCP_TOOL_NAMES]);
 
-  // Verify 10 readOnlyHint tools + 1 dev readOnlyHint tool and 10 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
+  // Verify 10 readOnlyHint tools + 1 dev readOnlyHint tool and 9 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
   for (const name of [...WEBMCP_READONLY_TOOL_NAMES, ...WEBMCP_DEV_TOOL_NAMES]) {
     assert.equal(registered.get(name).tool.annotations?.readOnlyHint, true, `${name} must have readOnlyHint: true`);
   }
   assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 10);
   assert.equal(WEBMCP_DEV_TOOL_NAMES.length, 1);
-  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 10);
+  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 9);
 
   const geoRes = JSON.parse(await registered.get('get_sector_geography').tool.execute({}));
   assert.equal(geoRes.ok, true);
@@ -426,10 +426,10 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   bridge.syncMatchState({ inMatch: true, modalOpen: true });
   assert.equal(bridge.isRegistered(), false);
   assert.equal(registered.size, 0);
-  assert.equal(abortedSignals.length, 21);
+  assert.equal(abortedSignals.length, 20);
 
   bridge.syncMatchState({ inMatch: true, modalOpen: false });
-  assert.equal(registered.size, 21);
+  assert.equal(registered.size, 20);
   bridge.setEnabled(false);
   assert.equal(registered.size, 0);
   bridge.destroy();
@@ -2289,9 +2289,12 @@ test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_
     true,
     'Explored hazards must appear'
   );
-  assert.ok(geoFogged.places.every((p) => typeof p.explored === 'boolean'));
-  assert.ok(geoFogged.links.every((l) => typeof l.explored === 'boolean'));
-  assert.ok(geoFogged.crossings.every((c) => typeof c.explored === 'boolean'));
+  // Only explored places are listed, so every listed place, link end and crossing is on explored ground.
+  const exploredAt = (tx, tz) => sim.fog.grid[Math.floor(tz) * sim.fog.size + Math.floor(tx)] !== FOG_UNEXPLORED;
+  assert.ok(geoFogged.places.every((p) => exploredAt(p.tx, p.tz)));
+  const listedNames = new Set(geoFogged.places.map((p) => p.name));
+  assert.ok(geoFogged.links.every((l) => listedNames.has(l.fromName) && listedNames.has(l.toName)));
+  assert.ok(geoFogged.crossings.every((c) => exploredAt(c.tx, c.tz)));
 
   const objFogged = JSON.parse(await registered.get('get_map_objectives').tool.execute({}));
   assert.equal(
@@ -2314,16 +2317,46 @@ test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_
   assert.equal(idRouteRes.ok, false);
   assert.match(idRouteRes.error, /canonical place name/i);
 
+  // Give the hidden place a road, so only the fog gate can refuse the route. The rule-site reveal above
+  // also uncovered its corner, so fog it again first.
+  for (let tz = farTz - 4; tz < sim.fog.size; tz++) {
+    for (let tx = farTx - 4; tx < sim.fog.size; tx++) sim.fog.grid[tz * sim.fog.size + tx] = FOG_UNEXPLORED;
+  }
+  const linkFrom = sim.map.worldGraph.places[0];
+  sim.map.worldGraph.links.push({
+    id: sim.map.worldGraph.links.length,
+    from: linkFrom.id,
+    to: hiddenScenePlaceId,
+    cls: 'arterial',
+    state: 'intact',
+    path: [
+      [linkFrom.tx, linkFrom.tz],
+      [farTx, farTz],
+    ],
+    crossings: [],
+  });
   const fogRouteRes = JSON.parse(
     await registered.get('find_route').tool.execute({
-      from: sim.map.worldGraph.places[0].name,
+      from: linkFrom.name,
       to: 'Hidden Reactor Ruin',
     })
   );
   assert.equal(fogRouteRes.ok, false);
+  assert.match(fogRouteRes.error, /Unknown or unexplored place "Hidden Reactor Ruin"/);
 
   const basePlaces = sim.map.worldGraph.places.filter((p) => p.kind === 'base');
   assert.ok(basePlaces.length >= 2);
+  // Unexplored places follow the minimap rule: a route to a fogged base fails like an unknown name.
+  const fogBaseRes = JSON.parse(
+    await registered.get('find_route').tool.execute({ from: basePlaces[0].name, to: basePlaces[1].name })
+  );
+  const unknownRes = JSON.parse(
+    await registered.get('find_route').tool.execute({ from: basePlaces[0].name, to: 'No Such Place' })
+  );
+  assert.equal(fogBaseRes.ok, false);
+  assert.equal(fogBaseRes.error.replace(basePlaces[1].name, 'X'), unknownRes.error.replace('No Such Place', 'X'));
+  // Once every graph place has been explored, the base-to-base route resolves.
+  for (const p of sim.map.worldGraph.places) revealDisk(p.tx, p.tz, 0);
   const routeRes = JSON.parse(
     await registered.get('find_route').tool.execute({
       from: basePlaces[0].name,
@@ -2392,9 +2425,27 @@ test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_
   prodBridge.syncMatchState({ inMatch: true, modalOpen: false });
   assert.equal(prodRegistered.has('audit_map'), false, 'audit_map must be absent when dev tools are disabled');
 
-  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  const webmcpSrc = fs.readFileSync(path.join(rootDir, 'src/net/webmcp.ts'), 'utf8');
-  assert.match(webmcpSrc, /import\.meta\.env\?\.DEV/, 'audit_map must be gated on import.meta.env?.DEV');
+  // The shipped gate: a production build (import.meta.env.DEV false) registers no audit_map, even with
+  // the runtime option left at its default.
+  const { vi } = await import('vitest');
+  vi.stubEnv('DEV', false);
+  const shippedRegistered = new Map();
+  const shippedBridge = new WebMcpBridge({
+    modelContext: {
+      registerTool(tool) {
+        shippedRegistered.set(tool.name, tool);
+      },
+    },
+    getSim: () => sim,
+  });
+  try {
+    shippedBridge.syncMatchState({ inMatch: true, modalOpen: false });
+    assert.equal(shippedRegistered.has('find_route'), true);
+    assert.equal(shippedRegistered.has('audit_map'), false, 'audit_map must be absent from a production build');
+  } finally {
+    shippedBridge.destroy();
+    vi.unstubAllEnvs();
+  }
 
   prodBridge.destroy();
   bridge.destroy();
@@ -2484,7 +2535,8 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   assert.ok(debriefOffline.turningPoint.includes('Vesper Viaduct') && debriefOffline.turningPoint.includes('11'));
   assert.ok(debriefOffline.strengths.some((s) => s.includes('Vesper Viaduct')));
 
-  // 2. Online mock LanguageModel verifies EVERY prompt carries responseConstraint + samplingMode (never temperature/topK)
+  // 2. Online mock LanguageModel: every prompt carries responseConstraint; samplingMode is a create() option
+  // (one session per mode), never a prompt() one, and raw temperature/topK are never passed.
   const recordedCalls = [];
   const mockLanguageModel = {
     async availability() {
@@ -2493,16 +2545,14 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
     async create(createOpts) {
       assert.equal('temperature' in (createOpts || {}), false, 'create() must not pass raw temperature');
       assert.equal('topK' in (createOpts || {}), false, 'create() must not pass raw topK');
+      const mode = createOpts?.samplingMode ?? null;
       return {
         async clone() {
           return {
             async prompt(promptText, opts) {
-              recordedCalls.push({ promptText, opts });
+              recordedCalls.push({ promptText, opts, mode });
               assert.ok(opts?.responseConstraint, 'Every prompt call must pass responseConstraint');
-              assert.ok(
-                opts?.samplingMode === 'creative' || opts?.samplingMode === 'predictable',
-                'Every prompt call must specify samplingMode'
-              );
+              assert.equal('samplingMode' in (opts || {}), false, 'samplingMode belongs to create()');
               assert.equal('temperature' in (opts || {}), false, 'prompt() must not pass raw temperature');
               assert.equal('topK' in (opts || {}), false, 'prompt() must not pass raw topK');
 
@@ -2556,9 +2606,12 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   const batch = await ai.generateMatchSignageCopyBatch({ ...sampleInput, signTone: 'corporate' });
   assert.equal(batch.source, 'ai');
   assert.equal(recordedCalls.length, 1, 'Signage batch must execute in ONE prompt call');
-  assert.equal(recordedCalls[0].opts.samplingMode, 'predictable');
+  assert.equal(recordedCalls[0].mode, 'creative', 'ads and shop names use the creative session');
   assert.ok(batch.tickerLines[0].includes('VESPER VIADUCT'));
   assert.ok(batch.siteLore['site_tower'].includes('Slag Quarter'));
+  // The place names reach the model: they are in the prompt text, not only in the mock's reply.
+  assert.ok(recordedCalls[0].promptText.includes('Cooling Tower Nine'));
+  assert.ok(recordedCalls[0].promptText.includes('Slag Quarter'));
 
   const tickerAi = await ai.generateSectorTickerHeadline({
     mapName: 'Rustbasin Fringe',
@@ -2566,15 +2619,17 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
     landmarkNames: ['Cooling Tower Nine'],
   });
   assert.equal(tickerAi.source, 'ai');
-  assert.equal(recordedCalls[1].opts.samplingMode, 'creative');
+  assert.equal(recordedCalls[1].mode, 'creative');
+  assert.ok(recordedCalls[1].promptText.includes('Cooling Tower Nine'));
 
   const banterAi = await ai.generateFactionBanter({
     faction: 'ironbloom',
     event: 'match_start',
-    placeNames: ['Slag Quarter'],
+    context: { placeNames: ['Slag Quarter'] },
   });
   assert.equal(banterAi.source, 'ai');
-  assert.equal(recordedCalls[2].opts.samplingMode, 'creative');
+  assert.equal(recordedCalls[2].mode, 'creative');
+  assert.ok(recordedCalls[2].promptText.includes('Slag Quarter'), 'banter context reaches the prompt');
 
   const debriefAi = await ai.generateOrbitalDebrief({
     victory: true,
@@ -2583,7 +2638,8 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
     placeKillCounts: [{ placeName: 'Vesper Viaduct', kills: 11, losses: 2 }],
   });
   assert.equal(debriefAi.source, 'ai');
-  assert.equal(recordedCalls[3].opts.samplingMode, 'predictable');
+  assert.equal(recordedCalls[3].mode, 'predictable');
+  assert.ok(recordedCalls[3].promptText.includes('Vesper Viaduct: 11 enemy losses seen'));
   assert.ok(debriefAi.turningPoint.includes('Vesper Viaduct'));
 
   // 3. Zero src/ai/ imports inside src/game/
@@ -2617,9 +2673,6 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   ai.destroy();
 });
 
-// ============================================================================
-// #103, #105, #110 CameraPath, MatchIntro Overlay & WebMCP tour_map
-// ============================================================================
 test('Observer gate: replay viewers and spectating hosts cannot surrender (#123)', async () => {
   const { ObserverGate } = await import('../src/game/observerGate.js');
   const state = { playbackActive: false, spectatorHost: false, localTeam: 0 };

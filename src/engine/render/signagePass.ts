@@ -19,9 +19,11 @@ import {
   type SignageState,
 } from '../htmlSignageAtlas.js';
 import { sampleTileFogState } from './groundLayers.js';
+import { HAZARD_BOARD_RADIUS, collectMapHazards, type WayfindingSignMapInput } from '../../game/map/wayfindingSigns.js';
 import {
   WayfindingAtlas,
   getWayfindingSlotUv,
+  isWayfindingMountCompatible,
   resolveWayfindingSlotForProp,
   type WayfindingMapInput,
   type WayfindingPlan,
@@ -43,36 +45,10 @@ import {
 } from './programsAndBuffers.js';
 
 export const MAX_STREET_QUADS = 1024;
-export const MAX_SKYLINE_QUADS = 32;
-const MAX_SIGNAGE_QUADS = MAX_STREET_QUADS + MAX_SKYLINE_QUADS;
+const MAX_SIGNAGE_QUADS = MAX_STREET_QUADS;
 const MAX_SIGNAGE_VERTS = MAX_SIGNAGE_QUADS * 4;
 const MAX_SIGNAGE_INDICES = MAX_SIGNAGE_QUADS * 6;
 const MAX_SIGNAGE_DIST = 70.0;
-
-const SKYLINE_PROP_PRIORITY: Record<string, number> = {
-  vertSignTower: 1,
-  cyberSpire: 2,
-  megaTower: 3,
-  megaplexBlock: 4,
-  skylineCitadel: 5,
-  arcologyBlock: 6,
-  urbanCanopyBlock: 7,
-  habBlock: 8,
-  dataMonolith: 9,
-  holoMall: 10,
-  neonCapsuleHotel: 11,
-  transitArcade: 12,
-  harborBeaconLighthouse: 13,
-  rail_waystation: 14,
-  monorailStation: 15,
-  civicArenaDome: 16,
-  neonBillboardStack: 17,
-  sectorEdgeBlastPortal: 18,
-  highwayGantrySpan: 19,
-  neonSign: 20,
-  holoBillboard: 21,
-  cantileverSignMast: 22,
-};
 
 export interface SignageMount {
   x: number;
@@ -101,7 +77,7 @@ export interface SignageQuad {
   emissive: number;
   seed: number;
   atlas?: 'live' | 'wayfinding';
-  tier?: 'skyline' | 'street';
+  tier?: 'street';
   slotIndex?: number;
   dead?: boolean;
   animMode?: number;
@@ -186,6 +162,7 @@ export interface SignageAtlasLike {
   canvas?: HTMLCanvasElement | null;
   updateIntervalMs?: number;
   updateState?: (partialState: Partial<SignageState>) => void;
+  setReactiveSignals?: (signals: Pick<SignageState, 'zonePowerLost' | 'disasterWarningSec'>) => void;
   setVisibleSlots?: (slots: ReadonlySet<number> | null) => void;
   setPerfLevel?: (level: number) => void;
 }
@@ -195,6 +172,7 @@ export interface DistrictReactiveMemory {
   cx: number;
   cz: number;
   radius: number;
+  /** Owner among the buildings the local team sees now (or owns); signs in view copy it. */
   lastSeenOwner: number;
   lastSeenTint: RgbTuple | null;
 }
@@ -204,16 +182,29 @@ export interface SubstationReactiveMemory {
   tx: number;
   tz: number;
   radius: number;
+  /** First team seen holding it (live); -1 while it has stayed neutral. */
   initialOwner: number;
+  /** Live owner, tint and power state; only signs and tiles in view copy them. */
+  owner: number;
+  powerLost: boolean;
+  tint: RgbTuple | null;
+  /** As last seen on the landmark's own tile; empty until it is first seen. */
   lastSeenOwner: number;
   lastSeenPowerLost: boolean;
   lastSeenTint: RgbTuple | null;
+}
+
+/** What one sign face showed the last time its own tile was in view. */
+export interface SignReactiveMemory {
+  tint: RgbTuple | null;
+  powerLost: boolean;
 }
 
 export interface ReactiveSignState {
   mapRef: unknown;
   districts: Map<string, DistrictReactiveMemory>;
   substations: Map<string, SubstationReactiveMemory>;
+  signs: Map<string, SignReactiveMemory>;
   lastSeenDisasterSec: number | null;
   anyVisiblePowerLost: boolean;
 }
@@ -223,6 +214,7 @@ export function createReactiveSignState(): ReactiveSignState {
     mapRef: null,
     districts: new Map(),
     substations: new Map(),
+    signs: new Map(),
     lastSeenDisasterSec: null,
     anyVisiblePowerLost: false,
   };
@@ -379,6 +371,8 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   concreteRetainingWall: [{ x: 0, y: 1.08, z: 0.055, w: 0.52, h: 0.52, yaw: 0, slotType: 'hazard' }],
   pipelineJunctionValve: [{ x: -0.36, y: 0.82, z: 0.545, w: 0.48, h: 0.48, yaw: 0, slotType: 'hazard' }],
   pipelineSegmentRun: [{ x: 0, y: 0.68, z: 0.635, w: 0.44, h: 0.44, yaw: 0, slotType: 'hazard' }],
+  // Hazard board on the middle chevron post of the passable warning row (#100).
+  chevronPostRow: [{ x: 0, y: 0.46, z: 0.14, w: 0.34, h: 0.34, yaw: 0, slotType: 'hazard' }],
   ...WAVE7_SIGNAGE_MOUNTS,
 
   // Wave 7 Ruins & Megastructure dead/unlit sign mounts (#70)
@@ -509,11 +503,12 @@ function getInfluenceTint(sim: RenderSimulationLike | null | undefined, wx: numb
 const SIGNAGE_CHUNK_GRID = 8;
 
 /**
- * A `hazard` mount (sq_hazard, slot 10) is shown only on a prop within this many tiles of a hazard
- * anchor (geothermal vent or cryo leak), so the sign means a hazard is actually there. Barriers,
+ * A `hazard` mount (sq_hazard, slot 10) is shown only on a prop within this many tiles of a map hazard
+ * (any of the six kinds the sign list knows), so the sign means a hazard is actually there. It is the
+ * sign list's own board radius, so a board the list names is the board the pass draws, and barriers,
  * retaining walls and pipelines elsewhere (highway dressing, checkpoints, outskirts) carry no sign.
  */
-export const HAZARD_SIGN_RADIUS_TILES = 5;
+export const HAZARD_SIGN_RADIUS_TILES = HAZARD_BOARD_RADIUS;
 
 interface SignageIndexEntry {
   prop: PropInstanceLike;
@@ -534,38 +529,24 @@ interface SignageSpatialIndex {
   tintCache: Map<PropInstanceLike, RgbTuple | null>;
 }
 
-type HazardAnchorLike = { x?: number; z?: number; tx?: number; tz?: number } | null | undefined;
-
 /**
- * Hazard anchor sources for the hazard sign gate: the live hazard system's vents and leaks (the
- * positions the player sees, after cryo snapping), else the map's generated anchors.
+ * Hazard anchor sources for the hazard sign gate: the map itself, whose hazards (`collectMapHazards`)
+ * are the ones the wayfinding sign list puts boards beside.
  */
 function getHazardAnchorSources(sim: RenderSimulationLike | null | undefined): [unknown, unknown] {
-  const hz = sim?.hazards as { geoVents?: unknown; cryoLeaks?: unknown } | null | undefined;
-  const map = sim?.map as { geoVents?: unknown; cryoLeaks?: unknown } | null | undefined;
-  const vents = Array.isArray(hz?.geoVents) ? hz.geoVents : Array.isArray(map?.geoVents) ? map.geoVents : null;
-  const leaks = Array.isArray(hz?.cryoLeaks) ? hz.cryoLeaks : Array.isArray(map?.cryoLeaks) ? map.cryoLeaks : null;
-  return [vents, leaks];
+  return [sim?.map ?? null, null];
 }
 
 function collectHazardAnchorsWorld(sources: [unknown, unknown]): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  for (const src of sources) {
-    if (!Array.isArray(src)) continue;
-    for (let i = 0; i < src.length; i++) {
-      const a = src[i] as HazardAnchorLike;
-      if (!a) continue;
-      const ax = typeof a.x === 'number' ? a.x : typeof a.tx === 'number' ? (a.tx + 0.5) * TILE_SIZE : NaN;
-      const az = typeof a.z === 'number' ? a.z : typeof a.tz === 'number' ? (a.tz + 0.5) * TILE_SIZE : NaN;
-      if (Number.isFinite(ax) && Number.isFinite(az)) out.push([ax, az]);
-    }
-  }
-  return out;
+  const map = sources[0] as WayfindingSignMapInput | null;
+  if (!map) return [];
+  return collectMapHazards(map).map((h) => [(h.tx + 0.5) * TILE_SIZE, (h.tz + 0.5) * TILE_SIZE]);
 }
 
 /**
  * Mounts a prop actually shows: all of its type's mounts, minus `hazard` mounts unless the prop is
  * within `HAZARD_SIGN_RADIUS_TILES` of a hazard anchor. Computed once per map in the spatial index.
+ * Distances are measured from the prop's tile, as the sign list measures them.
  */
 export function resolvePropSignageMounts(
   type: string,
@@ -695,10 +676,11 @@ function isPropInAbandonedZone(
 }
 
 /**
- * FoW-gated reactive sign state updater (#96).
- * Strictly read-only on `sim` and `sim.map`; only updates a district, substation,
- * or disaster warning entry while its tile is currently visible (`fogState === 2`),
- * otherwise retaining last-seen state across fog-of-war.
+ * Reactive sign state updater (#96). Strictly read-only on `sim` and `sim.map`.
+ * District owners count only buildings the local team sees now (or owns). Each sign copies
+ * district and substation values only while its own tile is in view (`collectVisibleSignageQuads`).
+ * The zone POWER LOST flag and the disaster countdown change only while the landmark or impact
+ * tile is in view; a landmark entry starts empty, so the first value shown is a seen one.
  */
 export function updateReactiveSigns(
   state: ReactiveSignState,
@@ -733,6 +715,7 @@ export function updateReactiveSigns(
     state.mapRef = map;
     state.districts.clear();
     state.substations.clear();
+    state.signs.clear();
     state.lastSeenDisasterSec = null;
     state.anyVisiblePowerLost = false;
   }
@@ -742,7 +725,8 @@ export function updateReactiveSigns(
   const teams = Array.isArray(sim.teams) ? sim.teams : [];
   const buildings = Array.isArray(sim.buildings) ? (sim.buildings as BuildingSignageLike[]) : [];
 
-  // 1. Districts: owner determined by live buildings inside district perimeter (FoW-gated)
+  // 1. Districts: owner is the nearest completed building inside the perimeter that the local
+  // team sees now or owns. Signs copy it only while their own tile is in view.
   const districts = map?.urbanDistricts || [];
   for (let i = 0; i < districts.length; i++) {
     const d = districts[i];
@@ -760,9 +744,7 @@ export function updateReactiveSigns(
       state.districts.set(did, mem);
     }
 
-    const tx = clamp(Math.round(d.cx), 0, mapSize - 1);
-    const tz = clamp(Math.round(d.cz), 0, mapSize - 1);
-    if (sampleTileFogState(sim, ignoreFog, tx, tz, mapSize) >= 2) {
+    {
       const dWx = (d.cx + 0.5) * TILE_SIZE;
       const dWz = (d.cz + 0.5) * TILE_SIZE;
       const radW = (d.radius ?? 14) * TILE_SIZE + 8;
@@ -775,6 +757,11 @@ export function updateReactiveSigns(
         if (typeof b.team !== 'number' || b.team < 0) continue;
         const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
         const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
+        if (b.team !== localTeam) {
+          const btx = clamp(Math.floor(bx / TILE_SIZE), 0, mapSize - 1);
+          const btz = clamp(Math.floor(bz / TILE_SIZE), 0, mapSize - 1);
+          if (sampleTileFogState(sim, ignoreFog, btx, btz, mapSize) < 2) continue;
+        }
         const d2 = (bx - dWx) * (bx - dWx) + (bz - dWz) * (bz - dWz);
         if (d2 <= radSq && d2 < bestDistSq) {
           bestDistSq = d2;
@@ -806,29 +793,16 @@ export function updateReactiveSigns(
     }
     const tx = typeof lm.tx === 'number' ? Math.round(lm.tx) : Math.floor(Number(lm.x ?? 0) / TILE_SIZE);
     const tz = typeof lm.tz === 'number' ? Math.round(lm.tz) : Math.floor(Number(lm.z ?? 0) / TILE_SIZE);
-    let mem = state.substations.get(lmId);
     const owner = typeof lm.owner === 'number' ? lm.owner : -1;
-    if (!mem) {
-      mem = {
-        id: lmId,
-        tx,
-        tz,
-        radius: 26,
-        initialOwner: owner,
-        lastSeenOwner: owner,
-        lastSeenPowerLost: Boolean(lm.powerLost),
-        lastSeenTint: owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null,
-      };
-      state.substations.set(lmId, mem);
-    }
-
+    const mem = getSubstationMemory(state, lmId, tx, tz, 26, owner);
+    // Changed hands away from its first holder to someone other than the local team. The local
+    // team's own brownout is its LOW PWR state on the atlas, not POWER LOST.
+    const capturedAway = hasChangedHandsAway(mem, owner, localTeam);
+    const ownerLowPower =
+      owner >= 0 && owner !== localTeam && Boolean((teams[owner] as { lowPower?: boolean } | undefined)?.lowPower);
+    setSubstationLive(mem, sim, owner, Boolean(lm.powerLost) || ownerLowPower || capturedAway);
     if (sampleTileFogState(sim, ignoreFog, clamp(tx, 0, mapSize - 1), clamp(tz, 0, mapSize - 1), mapSize) >= 2) {
-      const prevOwner = mem.lastSeenOwner;
-      const ownerChanged = prevOwner !== -1 && owner !== prevOwner;
-      const ownerLowPower = owner >= 0 && Boolean((teams[owner] as { lowPower?: boolean } | undefined)?.lowPower);
-      mem.lastSeenOwner = owner;
-      mem.lastSeenTint = owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null;
-      mem.lastSeenPowerLost = Boolean(lm.powerLost) || ownerLowPower || (ownerChanged && owner !== localTeam);
+      copySubstationSeen(mem);
     }
   }
 
@@ -844,29 +818,15 @@ export function updateReactiveSigns(
     const tx = typeof tr.tx === 'number' ? Math.round(tr.tx) : Math.floor(Number(tr.x ?? 0) / TILE_SIZE);
     const tz = typeof tr.tz === 'number' ? Math.round(tr.tz) : Math.floor(Number(tr.z ?? 0) / TILE_SIZE);
     const owner = typeof tr.owner === 'number' ? tr.owner : -1;
-    let mem = state.substations.get(trId);
-    if (!mem) {
-      mem = {
-        id: trId,
-        tx,
-        tz,
-        radius: 18,
-        initialOwner: owner,
-        lastSeenOwner: owner,
-        lastSeenPowerLost: Boolean(tr.destroyed || tr.powerLost),
-        lastSeenTint: owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null,
-      };
-      state.substations.set(trId, mem);
-    }
+    const mem = getSubstationMemory(state, trId, tx, tz, 18, owner);
+    const capturedAway = hasChangedHandsAway(mem, owner, localTeam);
+    setSubstationLive(mem, sim, owner, Boolean(tr.destroyed || tr.powerLost) || capturedAway);
     if (sampleTileFogState(sim, ignoreFog, clamp(tx, 0, mapSize - 1), clamp(tz, 0, mapSize - 1), mapSize) >= 2) {
-      const ownerChanged = mem.lastSeenOwner !== -1 && owner !== mem.lastSeenOwner;
-      mem.lastSeenOwner = owner;
-      mem.lastSeenTint = owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null;
-      mem.lastSeenPowerLost = Boolean(tr.destroyed || tr.powerLost || (ownerChanged && owner !== localTeam));
+      copySubstationSeen(mem);
     }
   }
 
-  let anyPowerLost = Boolean((teams[localTeam] as { lowPower?: boolean } | undefined)?.lowPower);
+  let anyPowerLost = false;
   for (const sub of state.substations.values()) {
     if (sub.lastSeenPowerLost) {
       anyPowerLost = true;
@@ -898,6 +858,60 @@ export function updateReactiveSigns(
   return state;
 }
 
+function getSubstationMemory(
+  state: ReactiveSignState,
+  id: string,
+  tx: number,
+  tz: number,
+  radius: number,
+  owner: number
+): SubstationReactiveMemory {
+  let mem = state.substations.get(id);
+  if (!mem) {
+    mem = {
+      id,
+      tx,
+      tz,
+      radius,
+      initialOwner: owner,
+      owner,
+      powerLost: false,
+      tint: null,
+      lastSeenOwner: -1,
+      lastSeenPowerLost: false,
+      lastSeenTint: null,
+    };
+    state.substations.set(id, mem);
+  }
+  return mem;
+}
+
+/**
+ * Landmarks start neutral (owner -1), so the first team to hold one becomes its holder; it has
+ * changed hands once a different team, other than the local one, holds it.
+ */
+function hasChangedHandsAway(mem: SubstationReactiveMemory, owner: number, localTeam: number): boolean {
+  if (mem.initialOwner === -1 && owner !== -1) mem.initialOwner = owner;
+  return mem.initialOwner !== -1 && owner !== -1 && owner !== mem.initialOwner && owner !== localTeam;
+}
+
+function setSubstationLive(
+  mem: SubstationReactiveMemory,
+  sim: RenderSimulationLike,
+  owner: number,
+  powerLost: boolean
+): void {
+  mem.owner = owner;
+  mem.powerLost = powerLost;
+  mem.tint = owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null;
+}
+
+function copySubstationSeen(mem: SubstationReactiveMemory): void {
+  mem.lastSeenOwner = mem.owner;
+  mem.lastSeenPowerLost = mem.powerLost;
+  mem.lastSeenTint = mem.tint;
+}
+
 /**
  * Collect world-space signage quad descriptors for visible, explored, non-destroyed props & waystations.
  * Pure helper usable by both `SignagePass` and unit tests.
@@ -917,7 +931,6 @@ export function collectVisibleSignageQuads({
   isBuildingExplored = null,
   sampleTerrainHeight = null,
 }: SignageCollectOptions): SignageQuad[] {
-  const skylineQuads: SignageQuad[] = [];
   const streetQuads: SignageQuad[] = [];
   const maxD2 = maxDist * maxDist;
   const abandonedAreas = collectAbandonedAreas(sim);
@@ -980,7 +993,6 @@ export function collectVisibleSignageQuads({
     mt: SignageMount,
     m: number,
     isExpansionEntity: boolean,
-    tier: 'skyline' | 'street',
     isDeadSign: boolean,
     infCache: Map<PropInstanceLike, RgbTuple | null> | null
   ): SignageQuad => {
@@ -1007,34 +1019,49 @@ export function collectVisibleSignageQuads({
     let tint = resolveTint(p, wx, wz, infCache);
     const seedBase = Math.round((p.seed ?? i * 7 + wx * 0.3 + wz * 0.5) * 10);
 
-    const wfSlot = !isExpansionEntity ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType) : -1;
+    const wfResolved = !isExpansionEntity
+      ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType, mt.yaw || 0)
+      : -1;
+    // A plate shows only on a mount whose shape is close to the plate's, so it is never stretched.
+    const wfSlot = wfResolved >= 0 && isWayfindingMountCompatible(wfResolved, mt.w, mt.h) ? wfResolved : -1;
     let isWayfinding = wfSlot >= 0;
     let slotIndex = isWayfinding ? wfSlot : selectSlotIndex(mt.slotType, seedBase + m);
 
-    // Apply FoW-gated reactive district tint & substation ownership / "POWER LOST" state (#96)
+    // Reactive district tint & substation "POWER LOST" (#96). A sign copies them only while its own
+    // tile is in view; otherwise it keeps what it showed then (nothing, until first seen).
     if (!isDeadSign && reactiveState) {
       const tx = wx / TILE_SIZE;
       const tz = wz / TILE_SIZE;
-      for (const distMem of reactiveState.districts.values()) {
-        if (distMem.lastSeenTint && Math.hypot(tx - distMem.cx, tz - distMem.cz) <= distMem.radius + 6) {
-          tint = distMem.lastSeenTint;
-          break;
+      const signKey = `${type}@${Math.round(wx * 100)},${Math.round(wz * 100)}#${m}`;
+      const mapTiles = sim?.map?.size ?? sim?.map?.width ?? 192;
+      const signTx = clamp(Math.floor(tx), 0, mapTiles - 1);
+      const signTz = clamp(Math.floor(tz), 0, mapTiles - 1);
+      let mem = reactiveState.signs.get(signKey);
+      if (sampleTileFogState(sim, ignoreFog, signTx, signTz, mapTiles) >= 2) {
+        let seenTint: RgbTuple | null = null;
+        let seenPowerLost = false;
+        for (const distMem of reactiveState.districts.values()) {
+          if (distMem.lastSeenTint && Math.hypot(tx - distMem.cx, tz - distMem.cz) <= distMem.radius + 6) {
+            seenTint = distMem.lastSeenTint;
+            break;
+          }
         }
+        for (const subMem of reactiveState.substations.values()) {
+          if (Math.hypot(tx - subMem.tx, tz - subMem.tz) <= subMem.radius) {
+            if (subMem.tint) seenTint = subMem.tint;
+            seenPowerLost = subMem.powerLost;
+            break;
+          }
+        }
+        mem = { tint: seenTint, powerLost: seenPowerLost };
+        reactiveState.signs.set(signKey, mem);
       }
-      for (const subMem of reactiveState.substations.values()) {
-        if (Math.hypot(tx - subMem.tx, tz - subMem.tz) <= subMem.radius) {
-          if (subMem.lastSeenTint) {
-            tint = subMem.lastSeenTint;
-          }
-          if (
-            subMem.lastSeenPowerLost &&
-            (mt.slotType === 'power' || mt.slotType === 'wide' || mt.slotType === 'highway')
-          ) {
-            isWayfinding = false;
-            slotIndex = 9; // sq_telemetry ("POWER LOST") in live atlas
-            glitchAmt = Math.max(glitchAmt, 0.35);
-          }
-          break;
+      if (mem) {
+        if (mem.tint) tint = mem.tint;
+        if (mem.powerLost && (mt.slotType === 'power' || mt.slotType === 'wide' || mt.slotType === 'highway')) {
+          isWayfinding = false;
+          slotIndex = 9; // sq_telemetry ("POWER LOST") in live atlas
+          glitchAmt = Math.max(glitchAmt, 0.35);
         }
       }
     }
@@ -1066,9 +1093,8 @@ export function collectVisibleSignageQuads({
     const nx = nLx * cosP + nLz * sinP;
     const nz = -nLx * sinP + nLz * cosP;
 
-    const skylineScale = tier === 'skyline' ? 1.24 : 1.0;
-    const hw = mt.w * 0.5 * sc * skylineScale;
-    const hh = mt.h * 0.5 * heightScale * sc * skylineScale;
+    const hw = mt.w * 0.5 * sc;
+    const hh = mt.h * 0.5 * heightScale * sc;
 
     const animMode = resolveSignageAnimMode(mt.slotType, slotIndex, isWayfinding, isDeadSign);
 
@@ -1085,170 +1111,16 @@ export function collectVisibleSignageQuads({
       uv,
       tint: isDeadSign ? PALETTE.metal.gunmetal : tint,
       // A dead mount neither glitches nor glows (#77): emissive 0 means no glow in signage.frag.
-      glitchAmt: mt.dead || isDeadSign ? 0.0 : glitchAmt,
-      emissive: mt.dead ? 0 : isDeadSign ? 0.18 : tier === 'skyline' ? 1.42 : isExpansionEntity ? 1.35 : 1.25,
+      glitchAmt: mt.dead ? 0.0 : isDeadSign ? 0.0 : glitchAmt,
+      emissive: mt.dead ? 0 : isDeadSign ? 0.18 : isExpansionEntity ? 1.35 : 1.25,
       seed: (seedBase + m) * 0.13,
       atlas: isWayfinding ? 'wayfinding' : 'live',
-      tier,
+      tier: 'street',
       slotIndex,
       dead: isDeadSign,
       animMode,
     };
   };
-
-  // Skyline tier (<= 32 quads, 1 tall/rooftop sign per place, EXEMPT from 70 u maxDist cut-off)
-  const claimedSkylineKeys = new Set<string>();
-  const pickSkylineMountIdx = (mounts: SignageMount[]): number => {
-    let bestIdx = 0;
-    let bestScore = -Infinity;
-    for (let m = 0; m < mounts.length; m++) {
-      const mt = mounts[m];
-      if (mt.dead) continue;
-      const isTall = mt.slotType === 'tall' || mt.h > mt.w ? 2.5 : 0;
-      const score = isTall + mt.y * 0.65 + mt.h * 0.9 + mt.w * 0.25;
-      if (score > bestScore) {
-        bestScore = score;
-        bestIdx = m;
-      }
-    }
-    return bestIdx;
-  };
-
-  if (staticIndex) {
-    const places = (
-      sim?.map as { worldGraph?: { places?: Array<{ id: number; kind: string; tx: number; tz: number }> } } | undefined
-    )?.worldGraph?.places;
-    const claimedProps = new Set<PropInstanceLike>();
-
-    if (Array.isArray(places) && places.length > 0) {
-      const kindRank = (k: string): number =>
-        k === 'base' ? 0 : k === 'district' ? 1 : k === 'portal' ? 2 : k === 'scene' ? 3 : 4;
-      const orderedPlaces = [...places]
-        .filter((pl) => pl.kind !== 'resource')
-        .sort((a, b) => kindRank(a.kind) - kindRank(b.kind) || a.id - b.id);
-
-      const cs = staticIndex.chunkSize;
-      const searchWorldRad = 44; // 22 tiles around place center
-      for (let pi = 0; pi < orderedPlaces.length && skylineQuads.length < MAX_SKYLINE_QUADS; pi++) {
-        const pl = orderedPlaces[pi];
-        const px = (pl.tx + 0.5) * TILE_SIZE;
-        const pz = (pl.tz + 0.5) * TILE_SIZE;
-        if (camBounds) {
-          if (
-            px + searchWorldRad < camBounds.minX ||
-            px - searchWorldRad > camBounds.maxX ||
-            pz + searchWorldRad < camBounds.minZ ||
-            pz - searchWorldRad > camBounds.maxZ
-          ) {
-            continue;
-          }
-        }
-        const cx0 = clamp(Math.floor((px - searchWorldRad) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
-        const cx1 = clamp(Math.floor((px + searchWorldRad) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
-        const cz0 = clamp(Math.floor((pz - searchWorldRad) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
-        const cz1 = clamp(Math.floor((pz + searchWorldRad) / cs), 0, SIGNAGE_CHUNK_GRID - 1);
-
-        let bestEntry: SignageIndexEntry | null = null;
-        let bestScore = Infinity;
-        for (let cz = cz0; cz <= cz1; cz++) {
-          for (let cx = cx0; cx <= cx1; cx++) {
-            const bucket = staticIndex.chunks[cz * SIGNAGE_CHUNK_GRID + cx];
-            for (let bi = 0; bi < bucket.length; bi++) {
-              const entry = bucket[bi];
-              const p = entry.prop;
-              if (claimedProps.has(p) || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
-              if (p.hp !== undefined && p.hp <= 0) continue;
-              const prio = SKYLINE_PROP_PRIORITY[p.type];
-              if (prio === undefined) continue;
-              const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
-              const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
-              const dist = Math.hypot(wx - px, wz - pz);
-              if (dist > searchWorldRad) continue;
-              if (camBounds) {
-                if (
-                  wx + 18 < camBounds.minX ||
-                  wx - 18 > camBounds.maxX ||
-                  wz + 18 < camBounds.minZ ||
-                  wz - 18 > camBounds.maxZ
-                ) {
-                  continue;
-                }
-              }
-              if (!isExplored(wx, wz)) continue;
-              const score = prio * 3.5 + dist;
-              if (score < bestScore) {
-                bestScore = score;
-                bestEntry = entry;
-              }
-            }
-          }
-        }
-        if (bestEntry) {
-          const mounts = bestEntry.mounts;
-          if (mounts && mounts.length > 0) {
-            const mIdx = pickSkylineMountIdx(mounts);
-            claimedProps.add(bestEntry.prop);
-            claimedSkylineKeys.add(`${bestEntry.idx}:${mIdx}`);
-            skylineQuads.push(
-              buildPropMountQuad(
-                bestEntry.prop,
-                bestEntry.idx,
-                mounts[mIdx],
-                mIdx,
-                false,
-                'skyline',
-                Boolean(mounts[mIdx].dead),
-                staticIndex.tintCache
-              )
-            );
-          }
-        }
-      }
-    } else {
-      // Fallback cluster-based skyline selection when worldGraph is omitted (e.g. unit tests)
-      const seenClusters = new Set<string>();
-      for (let i = 0; i < staticIndex.flat.length && skylineQuads.length < MAX_SKYLINE_QUADS; i++) {
-        const entry = staticIndex.flat[i];
-        const p = entry.prop;
-        if (p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
-        if (p.hp !== undefined && p.hp <= 0) continue;
-        const prio = SKYLINE_PROP_PRIORITY[p.type];
-        if (prio === undefined || prio > 21) continue;
-        const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
-        const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
-        if (camBounds) {
-          if (
-            wx + 18 < camBounds.minX ||
-            wx - 18 > camBounds.maxX ||
-            wz + 18 < camBounds.minZ ||
-            wz - 18 > camBounds.maxZ
-          ) {
-            continue;
-          }
-        }
-        if (!isExplored(wx, wz)) continue;
-        const clusterKey = `${Math.floor(wx / 28)}:${Math.floor(wz / 28)}`;
-        if (seenClusters.has(clusterKey)) continue;
-        const mounts = entry.mounts;
-        if (!mounts || mounts.length === 0) continue;
-        seenClusters.add(clusterKey);
-        const mIdx = pickSkylineMountIdx(mounts);
-        claimedSkylineKeys.add(`${entry.idx}:${mIdx}`);
-        skylineQuads.push(
-          buildPropMountQuad(
-            p,
-            entry.idx,
-            mounts[mIdx],
-            mIdx,
-            false,
-            'skyline',
-            Boolean(mounts[mIdx].dead),
-            staticIndex.tintCache
-          )
-        );
-      }
-    }
-  }
 
   // Street tier (<= 1,024 quads within maxDist = 70 u)
   const emitProp = (
@@ -1282,9 +1154,8 @@ export function collectVisibleSignageQuads({
     if (!isExplored(wx, wz)) return;
 
     for (let m = 0; m < mounts.length && streetQuads.length < MAX_STREET_QUADS; m++) {
-      if (!isExpansionEntity && claimedSkylineKeys.has(`${i}:${m}`)) continue;
       const isDeadSign = abandonedProp || Boolean(mounts[m].dead);
-      streetQuads.push(buildPropMountQuad(p, i, mounts[m], m, isExpansionEntity, 'street', isDeadSign, infCache));
+      streetQuads.push(buildPropMountQuad(p, i, mounts[m], m, isExpansionEntity, isDeadSign, infCache));
     }
   };
 
@@ -1409,7 +1280,7 @@ export function collectVisibleSignageQuads({
     }
   }
 
-  return [...skylineQuads, ...streetQuads];
+  return streetQuads;
 }
 
 /**
@@ -1445,9 +1316,7 @@ export class SignagePass {
     return this.wayfindingAtlas;
   }
 
-  /**
-   * Pre-bake and upload the once-per-match wayfinding atlas behind the intro curtain.
-   */
+  /** Bake the wayfinding atlas for a map ahead of the first draw, behind the intro's curtain (#104). */
   warmUpWayfindingAtlas(
     map: WayfindingMapInput | RenderMapLike | null | undefined,
     canvas: HTMLCanvasElement | null | undefined = null,
@@ -1491,14 +1360,15 @@ export class SignagePass {
       return;
     }
 
-    const resolvedPerfLevel = perfLevel ?? ((atlas.updateIntervalMs ?? 0) >= 300 ? 2 : 0);
+    const resolvedPerfLevel = perfLevel ?? 0;
     const wfAtlas = this._resolveWayfindingAtlas(wayfindingAtlas, atlas.canvas);
     if (wfAtlas && sim?.map) {
       wfAtlas.ensureBaked(sim.map as unknown as WayfindingMapInput, resolvedPerfLevel);
     }
     if (sim) {
+      // One writer: the atlas applies these gated values inside its own update(), at its next tick.
       updateReactiveSigns(this.reactiveState, sim, ignoreFog);
-      atlas.updateState?.({
+      atlas.setReactiveSignals?.({
         disasterWarningSec: this.reactiveState.lastSeenDisasterSec,
         zonePowerLost: this.reactiveState.anyVisiblePowerLost,
       });

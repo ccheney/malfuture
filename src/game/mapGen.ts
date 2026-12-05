@@ -94,6 +94,7 @@ import {
 import { attachExpansionFeatures } from './map/expansionFeatures.js';
 import { finalizeRoadStage } from './map/roadStage.js';
 import { populateRichProps } from './map/urbanProps.js';
+import { placeHazardWarningBoards } from './map/hazardBoards.js';
 import { assignSeededPlaceNames } from './map/placeNames.js';
 import { runLegacyMapRecipe } from './map/legacyMaps.js';
 import { generateProceduralMap } from './map/procedural.js';
@@ -551,6 +552,8 @@ export function generateMap(
   const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
   // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
   assignSeededPlaceNames(map, seed);
+  // Stage 12: a warning row beside each hazard still without a board (#100); no random numbers.
+  if (!previewOnly) placeHazardWarningBoards(map, used);
 
   map.generationMetrics = {
     routerNodeExpansions: highwayPlan.routerNodeExpansions,

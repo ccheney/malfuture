@@ -519,16 +519,18 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     WAYFINDING_WIDE_COUNT,
     WayfindingAtlas,
     buildWayfindingPlan,
+    formatWayfindingPlateText,
+    resolveWayfindingSlotForProp,
   } = await import('../src/engine/wayfindingAtlas.js');
   const { collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
 
   assert.equal(WAYFINDING_ATLAS_WIDTH, 2048);
   assert.equal(WAYFINDING_ATLAS_HEIGHT, 2048);
   assert.equal(WAYFINDING_WIDE_COUNT, 48);
-  assert.equal(WAYFINDING_SQUARE_COUNT, 16);
-  assert.equal(WAYFINDING_SLOTS.length, 64);
+  assert.equal(WAYFINDING_SQUARE_COUNT, 10);
+  assert.equal(WAYFINDING_SLOTS.length, 58);
 
-  // Verify exact non-overlapping 2048x2048 partition
+  // Verify non-overlapping slots inside 2048x2048
   let areaSum = 0;
   for (let i = 0; i < WAYFINDING_SLOTS.length; i++) {
     const a = WAYFINDING_SLOTS[i];
@@ -540,28 +542,24 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
       assert.equal(overlap, false, `Wayfinding slots ${i} and ${j} must not overlap`);
     }
   }
-  assert.equal(areaSum, 2048 * 2048);
+  assert.equal(areaSum, 48 * 512 * 128 + 10 * 256 * 256);
 
   const mapBlackout = generateMap('blackout_megaplex', 7541);
   const mapRustbasin = generateMap('rustbasin', 1337);
   const planB = buildWayfindingPlan(mapBlackout);
   const planR = buildWayfindingPlan(mapRustbasin);
 
-  assert.ok(planB.plates.some((p) => p.plateKind === 'destination' && /\d+M/.test(p.title)));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'gateway'));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'portal'));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'closed' && p.title === 'ROAD CLOSED'));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'hazard' && p.sub.startsWith('CAUSE:')));
-  assert.ok(planR.plates.some((p) => p.plateKind === 'crossing'));
-
-  // Verify every portal & gateway plate title comes from canonical worldGraph place names
-  const placeNames = new Set(mapBlackout.worldGraph.places.map((p) => p.name.toUpperCase()));
-  const portalPlate = planB.plates.find((p) => p.plateKind === 'portal');
-  assert.ok(portalPlate);
-  assert.ok(
-    Array.from(placeNames).some((name) => portalPlate.title.includes(name.slice(0, 12))),
-    `Expected portal plate "${portalPlate.title}" to reference canonical worldGraph portal place`
-  );
+  // Each plate paints the words of the sign list entry that claimed it (counts per preset are
+  // measured separately, since they change with generation).
+  for (const plan of [planB, planR]) {
+    assert.ok(plan.wideUsed <= WAYFINDING_WIDE_COUNT && plan.squareUsed <= WAYFINDING_SQUARE_COUNT);
+    for (const plate of plan.plates) {
+      const sign = plan.signBySlot.get(plate.slotIndex);
+      assert.ok(sign, `plate ${plate.slotIndex} must come from a sign list entry`);
+      const text = formatWayfindingPlateText(sign);
+      assert.deepEqual([plate.kicker, plate.title, plate.sub], [text.kicker, text.title, text.sub]);
+    }
+  }
 
   // Verify Canvas2D bake once per match + 0 per-frame repaints + PerfGovernor >= 2 half-res
   const prevDoc = globalThis.document;
@@ -631,7 +629,9 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     assert.equal(subImageUploads, 1);
     assert.ok(mipmapCount >= 1);
     for (const p of planB.plates) {
-      assert.ok(drawnTexts.includes(p.title), `Canvas2D fallback must paint "${p.title}"`);
+      for (const line of p.titleLines) {
+        assert.ok(drawnTexts.includes(line), `Canvas2D fallback must paint "${line}"`);
+      }
     }
 
     // Subsequent frames must perform 0 repaints
@@ -653,26 +653,34 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     globalThis.OffscreenCanvas = prevOffscreen;
   }
 
-  // Verify SignagePass routes wayfinding props to atlas === 'wayfinding' and non-wayfinding to 'live'
-  const portalAnchor = planB.portalSlotByAnchor[0];
-  const gantryAnchor = planB.destinationSlotByPoint[0];
-  const hazardAnchor = planB.hazardSlotBySite[0];
+  // SignagePass shows a prop's own plate on its mount, and the live atlas everywhere else.
+  const destSign = planB.signs.find(
+    (sg) =>
+      sg.kind === 'destination' &&
+      sg.propType === 'highwayGantrySpan' &&
+      sg.face === 0 &&
+      planB.slotBySignKey.has(`${sg.propKey}#0`)
+  );
+  assert.ok(destSign);
+  const gantry = mapBlackout.props.find(
+    (pr) =>
+      pr.type === 'highwayGantrySpan' &&
+      `${pr.type}@${Math.round(pr.x * 100)},${Math.round(pr.z * 100)}` === destSign.propKey
+  );
+  assert.ok(gantry);
+  const expectedSlot = resolveWayfindingSlotForProp(gantry, planB, 'highway', 0);
   const quads = collectVisibleSignageQuads({
-    staticProps: [
-      { type: 'sectorEdgeBlastPortal', x: portalAnchor.tx * 2, y: 0, z: portalAnchor.tz * 2, yaw: 0, colorStyle: 0 },
-      { type: 'highwayGantrySpan', x: gantryAnchor.tx * 2, y: 0, z: gantryAnchor.tz * 2, yaw: 0, colorStyle: 0 },
-      { type: 'jerseyBarrierRun', x: hazardAnchor.tx * 2, y: 0, z: hazardAnchor.tz * 2, yaw: 0, colorStyle: 0 },
-      { type: 'holoBillboard', x: 10, y: 0, z: 10, yaw: 0, colorStyle: 0 },
-    ],
+    staticProps: [gantry, { type: 'holoBillboard', x: 10, y: 0, z: 10, yaw: 0, colorStyle: 0 }],
     wayfindingPlan: planB,
-    camTargetX: portalAnchor.tx * 2,
-    camTargetZ: portalAnchor.tz * 2,
+    camTargetX: gantry.x,
+    camTargetZ: gantry.z,
     maxDist: 500,
     ignoreFog: true,
   });
+  assert.ok(expectedSlot >= 0);
   assert.ok(
-    quads.some((q) => q.atlas === 'wayfinding'),
-    'Expected wayfinding quads for portal/gantry/hazard mounts'
+    quads.some((q) => q.atlas === 'wayfinding' && q.slotIndex === expectedSlot),
+    'the gantry face shows its own destination plate'
   );
   assert.ok(
     quads.some((q) => q.atlas === 'live'),
@@ -680,53 +688,32 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
   );
 });
 
-test('#95: Skyline (<=32, exempt from 70u), Street (<=1024), and Ground (decals 10..15, zero quads) sign tiers', async () => {
-  const { MAX_SKYLINE_QUADS, MAX_STREET_QUADS, collectVisibleSignageQuads } =
-    await import('../src/engine/render/signagePass.js');
+test('#95: Street (<=1024, within 70u) and Ground (decals 10..15, zero quads) sign tiers', async () => {
+  const { MAX_STREET_QUADS, collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
   const { DECAL_ATLAS_SIZE, DECAL_ID, bakeGroundDecalMap, buildProceduralDecalAtlas, createGroundLayersState } =
     await import('../src/engine/render/groundLayers.js');
-  const { TERRAIN_CEL_FS } = await import('../src/engine/shaders.js');
+  const { buildWayfindingPlan } = await import('../src/engine/wayfindingAtlas.js');
 
-  assert.equal(MAX_SKYLINE_QUADS, 32);
   assert.equal(MAX_STREET_QUADS, 1024);
 
-  // 1. Skyline tier is exempt from 70 u maxDist cut-off and capped at 32 quads (1 per place)
-  const places = Array.from({ length: 40 }, (_, i) => ({
-    id: i,
-    kind: i < 10 ? 'district' : 'scene',
-    tx: 10 + (i % 8) * 20,
-    tz: 10 + Math.floor(i / 8) * 20,
-    name: `Place ${i}`,
-  }));
-  const skylineProps = places.map((pl) => ({
-    type: 'vertSignTower',
-    x: (pl.tx + 0.5) * 2,
-    y: 0,
-    z: (pl.tz + 0.5) * 2,
-    yaw: 0,
-    colorStyle: 0,
-  }));
-  const distantQuads = collectVisibleSignageQuads({
-    staticProps: skylineProps,
-    sim: { map: { size: 192, worldGraph: { places, links: [] } } },
+  // 1. Street tier: every sign obeys the 70 u cut-off around the camera target.
+  const streetMap = generateMap('rustbasin', 1337);
+  const streetQuads = collectVisibleSignageQuads({
+    staticProps: streetMap.props,
+    sim: { map: streetMap },
+    wayfindingPlan: buildWayfindingPlan(streetMap),
     camTargetX: 0,
     camTargetZ: 0,
     maxDist: 70,
     ignoreFog: true,
   });
-  const skylineOnly = distantQuads.filter((q) => q.tier === 'skyline');
-  const streetOnly = distantQuads.filter((q) => q.tier === 'street');
-  assert.equal(skylineOnly.length, 32, 'Skyline tier must emit up to 32 quads (1 per place)');
+  assert.ok(streetQuads.length > 0, 'street signs near the camera target still show');
   assert.ok(
-    skylineOnly.some((q) => Math.hypot(q.cx, q.cz) > 120),
-    'Skyline quads beyond 70 u must remain visible at full zoom-out'
-  );
-  assert.ok(
-    streetOnly.every((q) => Math.hypot(q.cx, q.cz) <= 78),
+    streetQuads.every((q) => q.tier === 'street' && Math.hypot(q.cx, q.cz) <= 78),
     'Street quads must obey the 70 u distance cut-off'
   );
 
-  // 2. Street tier stays strictly within 1,024 quads while Skyline keeps its +32 budget
+  // 2. Street tier stays strictly within 1,024 quads
   const denseStreetProps = Array.from({ length: 300 }, (_, i) => ({
     type: 'vertSignTower',
     x: 100 + (i % 20) * 1.5,
@@ -782,10 +769,57 @@ test('#95: Skyline (<=32, exempt from 70u), Street (<=1024), and Ground (decals 
     stampedRoadIds.size >= 3,
     `Expected road paint decal IDs 10..15 stamped on map, got ${[...stampedRoadIds]}`
   );
-  assert.ok(
-    TERRAIN_CEL_FS.includes('if (decalId == 3)'),
-    'Only hazard rings (3) add bloom glow; road text 10..15 stay sharp'
-  );
+});
+
+test('#95: no place-name strip stands over bases, districts, portals or scenes (removed by owner decision)', async () => {
+  const wayfinding = await import('../src/engine/wayfindingAtlas.js');
+  const signage = await import('../src/engine/render/signagePass.js');
+  const { WAYFINDING_SLOTS, buildWayfindingPlan } = wayfinding;
+  const { collectVisibleSignageQuads } = signage;
+
+  // The atlas has no strip slots and the modules export nothing for them.
+  assert.ok(WAYFINDING_SLOTS.every((slot) => slot.kind === 'wide' || slot.kind === 'square'));
+  for (const name of ['WAYFINDING_SKYLINE_COUNT', 'WAYFINDING_SKYLINE_FIRST_SLOT', 'SKYLINE_PLACE_RANK']) {
+    assert.equal(wayfinding[name], undefined, `wayfindingAtlas exports no ${name}`);
+  }
+  assert.equal(signage.MAX_SKYLINE_QUADS, undefined, 'signagePass exports no MAX_SKYLINE_QUADS');
+
+  for (const [mapId, seed] of [
+    ['blackout_megaplex', 7541],
+    ['rustbasin', 1337],
+  ]) {
+    const map = generateMap(mapId, seed);
+    const plan = buildWayfindingPlan(map);
+    assert.equal('skylineSlotByPlaceId' in plan, false, `${mapId}: the plan maps no place to a strip`);
+    // Every plate is a sign list entry's plate; none is a bare place name.
+    for (const plate of plan.plates) {
+      assert.ok(plan.signBySlot.has(plate.slotIndex), `${mapId}: plate ${plate.slotIndex} comes from a sign`);
+    }
+    // Over each base and district, with the whole map explored, only street signs within the 70 u
+    // cut-off show, and every wayfinding quad is a sign's own plate.
+    const places = map.worldGraph.places.filter((pl) => pl.kind === 'base' || pl.kind === 'district');
+    assert.ok(places.length > 0);
+    for (const pl of places) {
+      const tx = (pl.tx + 0.5) * 2;
+      const tz = (pl.tz + 0.5) * 2;
+      const quads = collectVisibleSignageQuads({
+        staticProps: map.props,
+        sim: { map },
+        wayfindingPlan: plan,
+        camTargetX: tx,
+        camTargetZ: tz,
+        maxDist: 70,
+        ignoreFog: true,
+      });
+      for (const q of quads) {
+        assert.equal(q.tier, 'street', `${mapId}: every quad is a street sign`);
+        assert.ok(Math.hypot(q.cx - tx, q.cz - tz) <= 78, `${mapId}: no quad stands beyond the street cut-off`);
+        if (q.atlas === 'wayfinding') {
+          assert.ok(plan.signBySlot.has(q.slotIndex), `${mapId}: wayfinding quad ${q.slotIndex} is a sign's plate`);
+        }
+      }
+    }
+  }
 });
 
 test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated read-only reactive signs', async () => {
@@ -818,7 +852,8 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     'Dead sign must reuse existing atlas slots with zero new atlas cells'
   );
 
-  // 2. FoW-gated reactive signs: strictly read-only on sim
+  // 2. FoW-gated reactive signs: strictly read-only on sim. Each sign copies reactive values only
+  // while its own tile is visible; the zone flag and countdown only while the landmark or impact is.
   const mapSize = 64;
   const fogGrid = new Uint8Array(mapSize * mapSize).fill(1); // explored (not visible) initially
   const sim = {
@@ -828,8 +863,9 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     teams: [
       { id: 0, faction: 'ironbloom', lowPower: false },
       { id: 1, faction: 'glassbone', lowPower: false },
+      { id: 2, faction: 'chitin', lowPower: false },
     ],
-    buildings: [{ id: 1, type: 'yard', team: 0, tx: 20, tz: 20, w: 2, h: 2, hp: 1000, buildProgress: 1 }],
+    buildings: [{ id: 1, type: 'yard', team: 1, tx: 20, tz: 20, w: 2, h: 2, hp: 1000, buildProgress: 1 }],
     worldMechanics: {
       techLandmarks: [{ id: 'substation_north', type: 'geo_reactor', tx: 40, tz: 40, owner: 0, powerLost: false }],
     },
@@ -844,43 +880,72 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     },
   };
   const reactive = createReactiveSignState();
-  // While district (20,20) and substation (40,40) are in explored fog (1), owner tint & disaster countdown do NOT update
+  // A district sign on tile (16,20): inside the district, outside the substation's 26-tile reach.
+  const districtSign = { type: 'substationRelayTower', x: 33, y: 0, z: 41, yaw: 0, colorStyle: 0 };
+  const signTint = () =>
+    collectVisibleSignageQuads({
+      staticProps: [districtSign],
+      sim,
+      reactiveState: reactive,
+      camTargetX: 33,
+      camTargetZ: 41,
+      ignoreFog: true,
+    })[0].tint;
+  // The collect pass reads fog per sign tile, so pass the real fog (ignoreFog only skips culling here).
+  const signTintFogged = () =>
+    collectVisibleSignageQuads({
+      staticProps: [districtSign],
+      sim,
+      reactiveState: reactive,
+      camTargetX: 33,
+      camTargetZ: 41,
+      ignoreFog: false,
+      isBuildingExplored: () => true,
+    })[0].tint;
+
+  // Enemy yard and impact tile in fog: no owner, no countdown, and the sign copies nothing.
   updateReactiveSigns(reactive, sim, false);
-  assert.equal(reactive.districts.get('d_center').lastSeenTint, null, 'Fogged district must not leak live owner tint');
+  assert.equal(reactive.districts.get('d_center').lastSeenTint, null, 'Fogged enemy building must not set an owner');
   assert.equal(reactive.lastSeenDisasterSec, null, 'Fogged disaster warning must not update until visible');
+  const baseTint = signTintFogged();
+  assert.equal(reactive.signs.size, 0, 'a sign memory starts empty');
 
-  // Reveal district (20,20) -> visible (2): owner tint (team 0) & disaster countdown update
-  fogGrid[20 * mapSize + 20] = 2;
-  updateReactiveSigns(reactive, sim, false);
-  const team0Tint = reactive.districts.get('d_center').lastSeenTint;
-  assert.ok(Array.isArray(team0Tint) && team0Tint.length === 3, 'Visible district must resolve owner tint');
-  assert.ok(Math.abs((reactive.lastSeenDisasterSec ?? 0) - 9.2) < 0.01);
-
-  // District changes owner to team 1 while tile is back in fog (1): sign keeps last-seen team 0 tint
-  fogGrid[20 * mapSize + 20] = 1;
-  sim.buildings[0].team = 1;
-  updateReactiveSigns(reactive, sim, false);
-  assert.deepEqual(
-    reactive.districts.get('d_center').lastSeenTint,
-    team0Tint,
-    'Sign in fog must continue showing last-seen owner tint'
-  );
-
-  // Tile becomes visible again (2) -> updates to team 1 tint
+  // Yard visible, sign tile still in fog: the district knows, the sign does not change.
+  fogGrid[21 * mapSize + 21] = 2;
   fogGrid[20 * mapSize + 20] = 2;
   updateReactiveSigns(reactive, sim, false);
   const team1Tint = reactive.districts.get('d_center').lastSeenTint;
-  assert.notDeepEqual(team1Tint, team0Tint, 'Visible district must update tint to new owner');
+  assert.ok(Array.isArray(team1Tint) && team1Tint.length === 3, 'Visible enemy building sets the owner');
+  assert.ok(Math.abs((reactive.lastSeenDisasterSec ?? 0) - 9.2) < 0.01);
+  assert.deepEqual(signTintFogged(), baseTint, 'a sign in fog keeps what it showed');
+
+  // Sign tile visible: it copies the owner tint.
+  fogGrid[20 * mapSize + 16] = 2;
+  assert.deepEqual(signTintFogged(), team1Tint);
+
+  // Owner changes to team 2 while the sign tile is back in fog: the sign keeps team 1.
+  fogGrid[20 * mapSize + 16] = 1;
+  sim.buildings[0].team = 2;
+  updateReactiveSigns(reactive, sim, false);
+  const team2Tint = reactive.districts.get('d_center').lastSeenTint;
+  assert.notDeepEqual(team2Tint, team1Tint);
+  assert.deepEqual(signTintFogged(), team1Tint, 'Sign in fog must continue showing last-seen owner tint');
+  fogGrid[20 * mapSize + 16] = 2;
+  assert.deepEqual(signTintFogged(), team2Tint, 'Visible sign must update tint to new owner');
+  assert.deepEqual(signTint(), team2Tint);
 
   // Substation (40,40) changes hands to enemy while fogged -> hidden; when visible -> triggers POWER LOST
   sim.worldMechanics.techLandmarks[0].owner = 1;
   updateReactiveSigns(reactive, sim, false);
   assert.equal(reactive.substations.get('substation_north').lastSeenPowerLost, false);
+  assert.equal(reactive.anyVisiblePowerLost, false);
 
   fogGrid[40 * mapSize + 40] = 2;
   updateReactiveSigns(reactive, sim, false);
   assert.equal(reactive.substations.get('substation_north').lastSeenPowerLost, true);
   assert.equal(reactive.anyVisiblePowerLost, true);
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(reactive.anyVisiblePowerLost, true, 'stays lost on the next frame, not a one-frame blip');
 
   // Zone sign near substation routes to POWER LOST telemetry tile (slot 9) with substation owner tint
   const zoneQuads = collectVisibleSignageQuads({
@@ -900,6 +965,8 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
 
   // Verify HtmlSignageAtlas descriptors render disaster countdown & POWER LOST
   const st = extractSignageStateFromSim(sim, null, 40);
+  assert.equal(st.zonePowerLost, false, 'the sim extract never sets the gated flags');
+  assert.equal(st.disasterWarningSec, null);
   st.zonePowerLost = reactive.anyVisiblePowerLost;
   st.disasterWarningSec = reactive.lastSeenDisasterSec;
   const descriptors = HtmlSignageAtlas.prototype._buildTileDescriptors.call(

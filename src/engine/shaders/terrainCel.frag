@@ -34,6 +34,23 @@ layout(location = 2) out vec4 outEmissive;
 // luminance; at 0.5 every shot stays under the 1.6x bound while roads and districts still read as light.
 const float BAKED_NIGHT_GAIN = 0.5;
 
+// Decal frame (#95). With +X east and +Z south, a decal facing yaw has forward (sin yaw, cos yaw) and
+// right (-cos yaw, sin yaw). Atlas u runs along the right and atlas v from the far (forward) edge to the
+// near edge, so a word reads left to right, top to bottom, for a viewer facing the decal's yaw, and an
+// arrow drawn pointing up the tile points forward. The frame is a rotation, never a reflection.
+// Only hazard rings (decal 3) glow; painted road words and arrows (10..15) stay matte.
+float decalGlowWeight(int decalId, float paint, float night) {
+  return decalId == 3 ? paint * (0.14 + night * 0.24) : 0.0;
+}
+
+float decalLocalX(float relX, float relZ, float yaw) {
+  return -relX * cos(yaw) + relZ * sin(yaw);
+}
+
+float decalLocalY(float relX, float relZ, float yaw) {
+  return -(relX * sin(yaw) + relZ * cos(yaw));
+}
+
 void main() {
   vec3 viewN = normalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
@@ -268,10 +285,8 @@ void main() {
     vec2 decCenter = decalTexCenter - vec2(decDx, decDz);
     float decRad = decalRadCode == 0 ? 3.5 : (decalRadCode == 1 ? 5.2 : (decalRadCode == 2 ? 7.4 : 10.5));
     float decYaw = float(decalYawCode) * (6.2831853 / 16.0);
-    float fy = sin(decYaw);
-    float fz = cos(decYaw);
     vec2 relW = vWorldPos.xz - decCenter;
-    vec2 localPos = vec2(dot(relW, vec2(-fz, fy)), dot(relW, vec2(fy, fz)));
+    vec2 localPos = vec2(decalLocalX(relW.x, relW.y, decYaw), decalLocalY(relW.x, relW.y, decYaw));
     vec2 localUv = localPos / (decRad * 2.0) + 0.5;
     float inBounds = step(0.0, localUv.x) * step(localUv.x, 1.0) * step(0.0, localUv.y) * step(localUv.y, 1.0);
     float dryMask = (1.0 - waterMask) * mix(0.45, 1.0, craterDarken);
@@ -317,9 +332,7 @@ void main() {
       float inkW = atlasSample.g * dryMask * 0.52;
       landAlbedo = mix(landAlbedo, decalTint, paintW);
       landAlbedo = mix(landAlbedo, uInkColor * 1.25, inkW);
-      if (decalId == 3) {
-        decalGlow += decalTint * (atlasSample.r * dryMask * (0.14 + uWeatherNight * 0.24));
-      }
+      decalGlow += decalTint * decalGlowWeight(decalId, atlasSample.r * dryMask, uWeatherNight);
     }
   }
 

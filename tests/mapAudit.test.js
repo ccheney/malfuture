@@ -2,8 +2,9 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { generateMap, MAPGEN_VERSION } from '../src/game/mapGen.js';
-import { auditMap, auditSignTruth, deriveWayfindingSigns } from '../src/game/map/mapAudit.js';
+import { generateMap, MAPGEN_VERSION, resolveMapSeed } from '../src/game/mapGen.js';
+import { auditMap, auditSignTruth } from '../src/game/map/mapAudit.js';
+import { buildWayfindingSignList } from '../src/game/map/wayfindingSigns.js';
 import { Simulation } from '../src/game/simulation.js';
 import { getInspectableMapObjects, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
@@ -19,6 +20,7 @@ import {
   assertPhase2aRows,
   assertPhase2bRows,
   assertPhase3Rows,
+  assertPhase5Rows,
   assertEveryMap,
   mapDataOnly,
   summarizePhase2a,
@@ -184,79 +186,6 @@ test('Phase 0 Map Audit: 24-seed procedural sweep enforces #28/#29 targets, dete
   console.info('[mapAudit] Procedural Sweep Summary:', JSON.stringify(summary));
 });
 
-test('Phase 5 (#100): sign-truth audit passes on valid worldGraph signs and FAILS on unreachable places, distance mismatches, or unguarded hazards', () => {
-  const map = generateMap('rustbasin', 101);
-  const derived = deriveWayfindingSigns(map);
-  const baseAudit = auditSignTruth(map, derived);
-  assert.equal(baseAudit.passed, true);
-  assert.ok(baseAudit.destinationSignsCount > 0, 'Expected derived destination signs');
-  assert.equal(baseAudit.unreachableOrMissingDestinationCount, 0);
-  assert.equal(baseAudit.distanceMismatchCount, 0);
-  assert.ok(baseAudit.maxDistanceErrorTiles <= 1);
-  assert.equal(baseAudit.hazardsMissingWarningSignCount, 0);
-  assert.equal(baseAudit.hazardWarningCoverageRatio, 1);
-
-  const sampleDestSign = derived.find((s) => s.kind === 'destination' && (s.destinations?.length ?? 0) > 0);
-  assert.ok(sampleDestSign);
-
-  // 1. Negative test: destination sign names a missing / non-existent place -> MUST FAIL
-  const missingPlaceSigns = derived.map((s) =>
-    s.id === sampleDestSign.id ? { ...s, destinations: [{ placeName: 'Phantom Citadel 99', distanceTiles: 18 }] } : s
-  );
-  const missingReport = auditSignTruth(map, missingPlaceSigns);
-  assert.equal(missingReport.passed, false, 'Audit must fail when a destination sign names a missing place');
-  assert.ok(missingReport.unreachableOrMissingDestinationCount >= 1);
-
-  // 2. Negative test: destination sign names an isolated/unreachable worldGraph Place -> MUST FAIL
-  const isolatedPlaceId = map.worldGraph.places.length;
-  const isolatedMap = {
-    ...map,
-    worldGraph: {
-      places: [
-        ...map.worldGraph.places,
-        { id: isolatedPlaceId, kind: 'scene', tx: 12, tz: 12, name: 'Severed Island Outpost' },
-      ],
-      links: [...map.worldGraph.links],
-    },
-  };
-  const unreachableSigns = derived.map((s) =>
-    s.id === sampleDestSign.id
-      ? { ...s, destinations: [{ placeName: 'Severed Island Outpost', placeId: isolatedPlaceId, distanceTiles: 24 }] }
-      : s
-  );
-  const unreachableReport = auditSignTruth(isolatedMap, unreachableSigns);
-  assert.equal(unreachableReport.passed, false, 'Audit must fail when a destination sign names an unreachable place');
-  assert.ok(unreachableReport.unreachableOrMissingDestinationCount >= 1);
-
-  // 3. Negative test: destination sign distance off by > 1 tile -> MUST FAIL
-  const wrongDistSigns = derived.map((s) =>
-    s.id === sampleDestSign.id
-      ? {
-          ...s,
-          destinations: [
-            {
-              ...s.destinations[0],
-              distanceTiles: s.destinations[0].distanceTiles + 5,
-            },
-          ],
-        }
-      : s
-  );
-  const wrongDistReport = auditSignTruth(map, wrongDistSigns);
-  assert.equal(wrongDistReport.passed, false, 'Audit must fail when sign distance differs by > 1 tile');
-  assert.ok(wrongDistReport.distanceMismatchCount >= 1);
-  assert.ok(wrongDistReport.maxDistanceErrorTiles > 1);
-
-  // 4. Negative test: hazard missing perimeter warning sign -> MUST FAIL
-  if (baseAudit.hazardsTotal > 0) {
-    const noHazardSigns = derived.filter((s) => s.kind !== 'hazard');
-    const missingHazardReport = auditSignTruth(map, noHazardSigns);
-    assert.equal(missingHazardReport.passed, false, 'Audit must fail when a hazard lacks a perimeter warning sign');
-    assert.equal(missingHazardReport.hazardsMissingWarningSignCount, baseAudit.hazardsTotal);
-    assert.equal(missingHazardReport.hazardWarningCoverageRatio, 0);
-  }
-});
-
 // ---------------------------------------------------------------------------
 // Phase 1 (#46): world-graph and infrastructure rows on all 21 presets. The 200-seed sweep runs in
 // tests/mapAuditSweep<N>.test.js, one shard per file (see SWEEP_SHARDS in tests/mapAuditShared.js).
@@ -330,6 +259,78 @@ test('Phase 2b Map Audit: all 21 presets enforce the scene rule rows (#56-#64)',
 test('Phase 3 Map Audit: all 21 presets hold their kerb-accent share of district props (#19)', () => {
   const { presets: reports } = collectReports();
   assertEveryMap('presets', reports, (report) => assertPhase3Rows(report.mapId, report));
+});
+
+// ---------------------------------------------------------------------------
+// Phase 5 (#100): the sign list the atlas paints, built from every resolved prop face, tells the truth
+// on all 21 presets; the sweep shards run the same rows on the 200 procedural seeds.
+// ---------------------------------------------------------------------------
+test('Phase 5 Map Audit: all 21 presets hold the sign-truth rows (#100)', () => {
+  const { presets: reports } = collectReports();
+  assertEveryMap('presets', reports, (report) => assertPhase5Rows(report.mapId, report));
+});
+
+// A sign is painted from the graph as it stood. Severing a link the sign's route uses must make the
+// painted list fail the audit, and the list built again from the severed graph must pass.
+function withLinkState(map, linkId, state) {
+  return {
+    ...map,
+    worldGraph: {
+      ...map.worldGraph,
+      links: map.worldGraph.links.map((l) => (l.id === linkId ? { ...l, state } : l)),
+    },
+  };
+}
+
+test('Phase 5 Map Audit: severing a link a destination sign relies on fails the painted list, and the rebuilt list passes (#100)', () => {
+  const map = generateMap('rustbasin', resolveMapSeed('rustbasin'));
+  const painted = buildWayfindingSignList(map);
+  const base = auditSignTruth(map, painted);
+  assert.equal(base.passed, true, 'the painted list passes on the map it was built from');
+  const unboarded = auditSignTruth(
+    map,
+    painted.filter((s) => s.kind !== 'hazard')
+  );
+  assert.ok(base.hazardsTotal > 0);
+  assert.equal(unboarded.hazardsMissingWarningSignCount, base.hazardsTotal, 'a list with no hazard boards fails');
+  const destSigns = painted.filter((s) => s.kind === 'destination' && (s.destinations?.length ?? 0) > 0);
+  assert.ok(destSigns.length > 0);
+  const roadLinks = map.worldGraph.links.filter((l) => l.state !== 'severed' && l.path?.length > 1);
+  let found = null;
+  for (const sign of destSigns) {
+    for (const link of roadLinks) {
+      const cut = withLinkState(map, link.id, 'severed');
+      const report = auditSignTruth(cut, [sign]);
+      if (report.unreachableOrMissingDestinationCount + report.distanceMismatchCount > 0) {
+        found = { sign, link, cut, report };
+        break;
+      }
+    }
+    if (found) break;
+  }
+  assert.ok(found, 'some road link carries a destination sign route');
+  assert.equal(
+    auditSignTruth(map, [found.sign]).distanceMismatchCount,
+    0,
+    'the same sign holds on the map it was built from'
+  );
+  assert.equal(auditSignTruth(found.cut, painted).passed, false, 'the whole painted list fails on the severed map');
+  const rebuilt = buildWayfindingSignList(found.cut);
+  const again = auditSignTruth(found.cut, rebuilt);
+  assert.equal(again.passed, true, `the rebuilt list passes: ${again.violations.slice(0, 3).join('; ')}`);
+});
+
+test('Phase 5 Map Audit: a ROAD CLOSED board beside a link that is open again fails the audit (#100)', () => {
+  const map = generateMap('shattered_causeway', resolveMapSeed('shattered_causeway'));
+  const painted = buildWayfindingSignList(map);
+  const closed = painted.filter((s) => s.kind === 'closed_road');
+  assert.ok(closed.length > 0, 'shattered_causeway paints a ROAD CLOSED board');
+  const base = auditSignTruth(map, painted);
+  assert.equal(base.closedRoadViolationCount, 0);
+  const reopened = withLinkState(map, closed[0].closedLinkId, 'intact');
+  const report = auditSignTruth(reopened, closed);
+  assert.equal(report.passed, false);
+  assert.ok(report.closedRoadViolationCount >= 1);
 });
 
 // ---------------------------------------------------------------------------
