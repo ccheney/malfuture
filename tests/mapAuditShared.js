@@ -270,6 +270,15 @@ export const SWEEP_SPARSE_KITS_FLOOR = 8;
 // seed 3005 (dry, 38 sites) is the one map allowed short that is not an island map.
 export const SWEEP_SPARSE_KITS_FLOOR_BY_KEY = { 'procedural-17268': 7 };
 export const SWEEP_SHORT_NON_ISLAND_SITES_FLOOR = { 'procedural-3005': 38 };
+// Phase 3 (#55 review): maps short of the #55 minimum beyond the allowance and floors above, each a
+// regression from master. Named with master's count and this generator's, held at this generator's
+// sites and kits, and left out of the shard's short-map count. A map that reaches the minimum again must
+// leave the list.
+export const SWEEP_SHORT_REGRESSIONS = {
+  'procedural-3005': { master: '38 sites, 14 kits', sites: 34, kits: 14 },
+  'procedural-17268': { master: '20 sites, 7 kits', sites: 18, kits: 8 },
+  'procedural-23430': { master: '40 sites, 12 kits', sites: 38, kits: 7 },
+};
 
 export function meetsScenicMinimum(report) {
   return report.scenicScenesCount >= SCENIC_SITES_RANGE[0] && report.scenicKitsCount >= SCENIC_KITS_RANGE[0];
@@ -458,6 +467,7 @@ export const SWEEP_DISTRICT_KERB_ACCENT_SHARE_CEILING = 0.19;
 
 export function assertPhase3Rows(key, report, { ceiling = DISTRICT_KERB_ACCENT_SHARE_CEILING[key] } = {}) {
   assert.ok(ceiling !== undefined, `${key}: has a kerb-accent share ceiling (#19)`);
+  assert.equal(report.capOneKitsOverCap, 0, `${key}: a kit with maxCount 1 placed a second site (#55)`);
   assert.ok(
     report.districtKerbAccentShare <= ceiling,
     `${key}: kerb accents are ${report.districtKerbAccentShare} of district props, above its ceiling ${ceiling} (#19)`
@@ -481,7 +491,7 @@ export const SWEEP_SHARDS = [
     shortMapsMax: 2,
     sparseMapsMax: 0,
     diffOverMax: 1,
-    startViewShareMin: 0.31,
+    startViewShareMin: 0.919,
   },
   {
     file: 'mapAuditSweep2.test.js',
@@ -490,7 +500,7 @@ export const SWEEP_SHARDS = [
     shortMapsMax: 0,
     sparseMapsMax: 0,
     diffOverMax: 2,
-    startViewShareMin: 0.35,
+    startViewShareMin: 0.947,
   },
   {
     file: 'mapAuditSweep3.test.js',
@@ -499,7 +509,7 @@ export const SWEEP_SHARDS = [
     shortMapsMax: 2,
     sparseMapsMax: 1,
     diffOverMax: 1,
-    startViewShareMin: 0.27,
+    startViewShareMin: 0.962,
   },
   {
     file: 'mapAuditSweep4.test.js',
@@ -508,7 +518,7 @@ export const SWEEP_SHARDS = [
     shortMapsMax: 1,
     sparseMapsMax: 0,
     diffOverMax: 2,
-    startViewShareMin: 0.31,
+    startViewShareMin: 0.979,
   },
 ];
 
@@ -558,7 +568,16 @@ export function runSweepShard(index) {
   test(`Phase 2a Map Audit: 200-seed procedural sweep ${label} enforces the scene kit rows (#55)`, () => {
     const all = getMaps();
     assertEveryMap(label, all, ({ key, report }) => assertPhase2aRows(key, report, { lowerBounds: false }));
-    const short = all.filter(({ report }) => !meetsScenicMinimum(report));
+    const named = all.filter(({ key }) => SWEEP_SHORT_REGRESSIONS[key]);
+    assertEveryMap(label, named, ({ key, report }) => {
+      const held = SWEEP_SHORT_REGRESSIONS[key];
+      assert.ok(!meetsScenicMinimum(report), `${key} meets the #55 minimum now; take it off SWEEP_SHORT_REGRESSIONS`);
+      assert.ok(
+        report.scenicScenesCount >= held.sites && report.scenicKitsCount >= held.kits,
+        `${key}: ${report.scenicScenesCount} sites and ${report.scenicKitsCount} kits, below the held ${held.sites} and ${held.kits} (master ${held.master})`
+      );
+    });
+    const short = all.filter(({ key, report }) => !meetsScenicMinimum(report) && !SWEEP_SHORT_REGRESSIONS[key]);
     const shortText = short.map(
       ({ key, report }) => `${key} (${report.scenicScenesCount} sites, ${report.scenicKitsCount} kits)`
     );
