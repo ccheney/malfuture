@@ -330,3 +330,17 @@ test('tech tree: done research is its own state and the legend lists every state
     }
   }
 });
+
+test('with on-device AI off the debrief uses the offline grade and text (#142)', async () => {
+  const { buildDeterministicOrbitalDebrief } = await import('../src/ai/localAi.js');
+  const d = buildDeterministicOrbitalDebrief({
+    victory: true,
+    faction: 'chitin',
+    durationSec: 600,
+    enemiesDestroyed: 20,
+  });
+  assert.match(d.tacticalGrade, /^[SABCD]/);
+  assert.equal(d.source, 'fallback');
+  const main = read('src', 'main.ts');
+  assert.match(main, /dialogs\.setEndgameDebrief\(\{ \.\.\.buildDeterministicOrbitalDebrief\(debriefSummary\) \}/);
+});

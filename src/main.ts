@@ -86,7 +86,7 @@ import {
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 import { normalizeRoomCode } from './net/p2p.js';
 import { WebMcpBridge, type WebMcpSimLike } from './net/webmcp.js';
-import { LocalAiManager, FACTION_AI_PERSONAS } from './ai/localAi.js';
+import { LocalAiManager, FACTION_AI_PERSONAS, buildDeterministicOrbitalDebrief } from './ai/localAi.js';
 import {
   computeReviewPoses,
   computeSceneReviewPoses,
@@ -4831,27 +4831,28 @@ async function main(): Promise<void> {
           audio.playAnnouncement?.(isVictory ? 'victory_signoff' : 'defeat_signoff', localFaction);
         }
         dialogs.openEndgame(endgamePayload);
+        const debriefSummary = {
+          victory: isVictory,
+          faction: localFaction,
+          mapName: MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
+          durationSec: finishedSim.time || 0,
+          victoryReason: endgamePayload.reason || finishedSim.victoryReason || undefined,
+          teams: endgamePayload.teams,
+          creditsHarvested: st.earned || st.harvested || 0,
+          unitsTrained: st.unitsBuilt || 0,
+          enemiesDestroyed: st.kills || 0,
+          buildingsBuilt: st.buildingsBuilt || 0,
+          unitsLost: st.unitsLost || 0,
+        };
         if (settings.localAiEnabled) {
-          void localAi
-            .generateOrbitalDebrief({
-              victory: isVictory,
-              faction: localFaction,
-              mapName:
-                MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
-              durationSec: finishedSim.time || 0,
-              victoryReason: endgamePayload.reason || finishedSim.victoryReason || undefined,
-              teams: endgamePayload.teams,
-              creditsHarvested: st.earned || st.harvested || 0,
-              unitsTrained: st.unitsBuilt || 0,
-              enemiesDestroyed: st.kills || 0,
-              buildingsBuilt: st.buildingsBuilt || 0,
-              unitsLost: st.unitsLost || 0,
-            })
-            .then((debrief) => {
-              if (dialogs.endgameDialog?.open) {
-                dialogs.setEndgameDebrief({ ...debrief } as EndgameDebriefData);
-              }
-            });
+          void localAi.generateOrbitalDebrief(debriefSummary).then((debrief) => {
+            if (dialogs.endgameDialog?.open) {
+              dialogs.setEndgameDebrief({ ...debrief } as EndgameDebriefData);
+            }
+          });
+        } else {
+          // On-device AI off: the offline debrief still fills the grade ring and the text (#142).
+          dialogs.setEndgameDebrief({ ...buildDeterministicOrbitalDebrief(debriefSummary) } as EndgameDebriefData);
         }
       };
 
