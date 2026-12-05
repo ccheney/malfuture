@@ -49,6 +49,7 @@ import { normalizeRoomCode } from '../net/p2p.js';
 import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
+import { parseSeedValue } from './skirmishSetupStore.js';
 import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from '../game/types.js';
 
 export interface TwoStepSurrenderState {
@@ -893,21 +894,6 @@ export function fillLobbySlotIdentity(
   sub.textContent = String(subText ?? '');
   labels.append(title, sub);
   idCell.replaceChildren(swatch, labels);
-}
-
-function parseSeedValue(raw: unknown): number {
-  const s = String(raw ?? '').trim();
-  if (!s) return 1337;
-  if (/^\d+$/.test(s)) {
-    const n = parseInt(s, 10);
-    return Number.isFinite(n) && n > 0 ? n % 2147483647 : 1337;
-  }
-  let h = 2166136261 >>> 0;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  return (h % 999999) + 1;
 }
 
 function resolveFaction(rawFaction: unknown): string {
