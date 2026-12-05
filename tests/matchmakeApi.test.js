@@ -527,3 +527,59 @@ test('End-to-end MatchmakerClient (WebCrypto) <-> api/matchmake.ts (Node crypto)
     globalThis.fetch = origFetch;
   }
 });
+
+test('Matchmaker allows players: 0 for Spectator Host open lobbies on register and heartbeat', async () => {
+  const store = createMemoryStore();
+  const handler = createMatchmakerHandler({ store });
+
+  const regRes = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'register',
+      roomCode: 'MALF-SP23',
+      hostName: 'Shoutcaster',
+      players: 0,
+      maxPlayers: 6,
+      mapId: 'rustbasin',
+      mapName: 'Rustbasin Gulch',
+    },
+  });
+  assert.equal(regRes.status, 200);
+  assert.equal(regRes.data.ok, true);
+  assert.equal(regRes.data.listed, true);
+  assert.equal(regRes.data.room.players, 0);
+  assert.equal(regRes.data.room.maxPlayers, 6);
+
+  const listRes = await invokeHandler(handler, { method: 'GET' });
+  assert.equal(listRes.status, 200);
+  assert.equal(listRes.data.rooms.length, 1);
+  assert.equal(listRes.data.rooms[0].players, 0);
+
+  const hbZero = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'heartbeat',
+      roomCode: 'MALF-SP23',
+      hostSecret: regRes.data.hostSecret,
+      players: 0,
+      maxPlayers: 6,
+    },
+  });
+  assert.equal(hbZero.status, 200);
+  assert.equal(hbZero.data.listed, true);
+  assert.equal(hbZero.data.room.players, 0);
+
+  const hbFull = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'heartbeat',
+      roomCode: 'MALF-SP23',
+      hostSecret: regRes.data.hostSecret,
+      players: 6,
+      maxPlayers: 6,
+    },
+  });
+  assert.equal(hbFull.status, 200);
+  assert.equal(hbFull.data.listed, false);
+  assert.equal(hbFull.data.reason, 'full');
+});

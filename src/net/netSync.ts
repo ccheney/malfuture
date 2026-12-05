@@ -12,6 +12,7 @@
 
 import {
   P2PRoom,
+  MAX_GUEST_PEERS,
   generateRoomCode,
   normalizeRoomCode,
   isValidRoomCode,
@@ -50,6 +51,33 @@ export type { NetCommand, NetCommandName, NetSnapshot, SimulationLike };
 export const SNAPSHOT_INTERVAL_MS = 80; // ~12.5 Hz
 export const MAX_PLAYERS = 6;
 export const MAX_CHAT_HISTORY = 100;
+export const REPLAY_CHUNK_B64_SIZE = 12_000;
+const MAX_REPLAY_TRANSFER_CHUNKS = 256;
+
+interface ReplayRxBuffer {
+  total: number;
+  parts: (string | undefined)[];
+  received: number;
+  meta: Record<string, unknown>;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  const sliceSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += sliceSize) {
+    bin += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + sliceSize)));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
 
 export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'move',
@@ -169,6 +197,8 @@ export interface LobbyState {
   procedural: LobbyProceduralConfig;
   mutators: LobbyMutators;
   startingCredits: number;
+  isSpectatorHost?: boolean;
+  hostName?: string;
   slots: LobbySlot[];
 }
 
@@ -193,6 +223,7 @@ export interface LobbyInitInput {
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
   startingCredits?: number;
   playerCount?: number;
+  isSpectatorHost?: boolean;
   slots?: LobbySlotInput[];
 }
 
@@ -202,6 +233,7 @@ export interface LobbyConfigPatch {
   startingCredits?: number;
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
   playerCount?: number;
+  isSpectatorHost?: boolean;
 }
 
 export interface HostSlotPatch {
@@ -262,6 +294,7 @@ export interface NetSessionStatus {
   roomCode: string;
   localPeerId: string;
   localTeam: number;
+  isSpectatorHost?: boolean;
   inMatch: boolean;
   snapNegotiated: boolean;
   dataChannelOpenMs: number | null;
@@ -328,6 +361,7 @@ export interface NetMatchStartPayload {
   mapSeed: number;
   slotPeerMap: Record<number, SlotPeerMapEntry>;
   localTeam: number;
+  isSpectatorHost?: boolean;
   role: 'host' | 'guest';
 }
 
@@ -335,6 +369,7 @@ export interface NetRoomLike {
   localPeerId?: string;
   roomCode?: string;
   peers?: Map<string, NetRoomPeer>;
+  setMaxPeers?: (n: number) => void;
   hostRoom?: (callsign: string, roomOpts?: Record<string, unknown>) => Promise<{ roomCode: string; peerId: string }>;
   joinRoom?: (
     roomCode: string,
@@ -373,6 +408,8 @@ export interface NetSessionOptions {
   onHostDisconnected?: (reason: string) => void;
   onStatusChange?: (status: NetSessionStatus) => void;
   onError?: (err: Error) => void;
+  onReplayRequest?: (peerId: string) => void;
+  onReplayReceived?: (bytes: Uint8Array, meta: Record<string, unknown>) => void;
 }
 
 export interface BroadcastSnapshotOptions {
@@ -501,11 +538,14 @@ export class NetSession {
   onHostDisconnected: (reason: string) => void;
   onStatusChange: (status: NetSessionStatus) => void;
   onError: (err: Error) => void;
+  onReplayRequest: (peerId: string) => void;
+  onReplayReceived: (bytes: Uint8Array, meta: Record<string, unknown>) => void;
 
   room: NetRoomLike;
   role: NetRole;
   localPeerId: string;
   localTeam: number;
+  isSpectatorHost: boolean;
   callsign: string;
   roomCode: string;
   inMatch: boolean;
@@ -520,6 +560,8 @@ export class NetSession {
   _snapshotSeq: number;
   _lastAppliedNetSeq: number;
   _cmdSeq: number;
+  _replayTxSeq: number;
+  _replayRxBuffers: Map<string, ReplayRxBuffer>;
   stats: NetSessionStats;
 
   constructor(opts: NetSessionOptions = {}) {
@@ -539,6 +581,8 @@ export class NetSession {
     this.onHostDisconnected = opts.onHostDisconnected || (() => {});
     this.onStatusChange = opts.onStatusChange || (() => {});
     this.onError = opts.onError || (() => {});
+    this.onReplayRequest = opts.onReplayRequest || (() => {});
+    this.onReplayReceived = opts.onReplayReceived || (() => {});
 
     // Transport layer (allow injected mock room for tests)
     this.room = opts.room || (new P2PRoom(opts.roomOpts || {}) as unknown as NetRoomLike);
@@ -547,7 +591,8 @@ export class NetSession {
     // Session identity & state
     this.role = 'offline'; // 'offline' | 'host' | 'guest'
     this.localPeerId = this.room.localPeerId || '';
-    this.localTeam = 0; // 0 for host/offline, 1..5 for assigned guest, -1 while unassigned guest
+    this.localTeam = 0; // 0 for host/offline, 0..5 for assigned guest, -1 for spectator host or unassigned guest
+    this.isSpectatorHost = false;
     this.callsign = sanitizeName(opts.callsign, 'Commander');
     this.roomCode = '';
     this.inMatch = false;
@@ -564,6 +609,8 @@ export class NetSession {
     this._snapshotSeq = 0;
     this._lastAppliedNetSeq = 0;
     this._cmdSeq = 0;
+    this._replayTxSeq = 0;
+    this._replayRxBuffers = new Map();
     this.stats = {
       snapshotsSent: 0,
       snapshotsReceived: 0,
@@ -654,6 +701,7 @@ export class NetSession {
       roomCode: this.roomCode,
       localPeerId: this.localPeerId,
       localTeam: this.localTeam,
+      isSpectatorHost: this.isSpectatorHost,
       inMatch: this.inMatch,
       snapNegotiated,
       dataChannelOpenMs,
@@ -678,14 +726,18 @@ export class NetSession {
 
     this.callsign = sanitizeName(callsign, 'Commander');
     this.role = 'host';
-    this.localTeam = 0;
+    this.isSpectatorHost = Boolean(initialLobby.isSpectatorHost);
+    this.localTeam = this.isSpectatorHost ? -1 : 0;
     this.inMatch = false;
 
     const info = await this.room.hostRoom!(this.callsign, roomOpts);
     this.roomCode = info.roomCode;
     this.localPeerId = info.peerId;
+    this.room.setMaxPeers?.(this.isSpectatorHost ? MAX_PLAYERS : MAX_GUEST_PEERS);
     this._peerToSlot.clear();
-    this._peerToSlot.set(this.localPeerId, 0);
+    if (!this.isSpectatorHost) {
+      this._peerToSlot.set(this.localPeerId, 0);
+    }
 
     this.lobbyState = this._buildInitialLobbyState(initialLobby);
     this._emitStatus();
@@ -790,15 +842,18 @@ export class NetSession {
     }
     this.role = 'offline';
     this.localTeam = 0;
+    this.isSpectatorHost = false;
     this.roomCode = '';
     this.inMatch = false;
     this.lobbyState = null;
     this.chatHistory = [];
     this._peerToSlot.clear();
+    this._replayRxBuffers.clear();
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
     this._lastAppliedNetSeq = 0;
+    this.room.setMaxPeers?.(MAX_GUEST_PEERS);
     this.stats = {
       snapshotsSent: 0,
       snapshotsReceived: 0,
@@ -833,9 +888,10 @@ export class NetSession {
     );
 
     const slots: LobbySlot[] = [];
+    const spectatorHost = Boolean(initial.isSpectatorHost ?? this.isSpectatorHost);
     for (let i = 0; i < desiredCount; i++) {
       const src: LobbySlotInput = Array.isArray(initial.slots) ? initial.slots[i] || {} : {};
-      if (i === 0) {
+      if (i === 0 && !spectatorHost) {
         slots.push(
           makeDefaultSlot(0, {
             ...src,
@@ -851,7 +907,7 @@ export class NetSession {
             ? src.type === 'human'
               ? 'open'
               : src.type
-            : i === 1
+            : i <= 1
               ? 'open'
               : src.isHuman
                 ? 'open'
@@ -873,8 +929,74 @@ export class NetSession {
       procedural,
       mutators: makeDefaultMutators(initial.mutators),
       startingCredits: Number(initial.startingCredits) || 3000,
+      isSpectatorHost: spectatorHost,
+      hostName: this.callsign,
       slots,
     };
+  }
+
+  private _minGuestSlotIndex(): number {
+    return this.isSpectatorHost ? 0 : 1;
+  }
+
+  /**
+   * Toggle Spectator Host ("Host as Observer") mode before launch.
+   * When enabled, Slot 0 opens for a guest/AI and up to 6 guests can join;
+   * Host starts in live Observer Mode (`localTeam = -1`).
+   */
+  setSpectatorHost(enabled: boolean): boolean {
+    if (this.role !== 'host' || !this.lobbyState || this.inMatch) return false;
+    const next = Boolean(enabled);
+    if (next === this.isSpectatorHost) return true;
+
+    const slots = this.lobbyState.slots;
+    if (next) {
+      this._peerToSlot.delete(this.localPeerId);
+      if (slots[0] && slots[0].peerId === this.localPeerId) {
+        slots[0].type = 'open';
+        slots[0].peerId = null;
+        slots[0].name = 'Open Slot';
+        slots[0].ready = true;
+      }
+      this.isSpectatorHost = true;
+      this.localTeam = -1;
+      this.lobbyState.isSpectatorHost = true;
+      this.lobbyState.hostName = this.callsign;
+      this.room.setMaxPeers?.(MAX_PLAYERS);
+    } else {
+      const occupant = slots[0];
+      if (occupant && occupant.type === 'human' && occupant.peerId && occupant.peerId !== this.localPeerId) {
+        const relocated =
+          slots.find((s, i) => i > 0 && s.type === 'open') || slots.find((s, i) => i > 0 && s.type === 'ai');
+        if (relocated) {
+          relocated.type = 'human';
+          relocated.peerId = occupant.peerId;
+          relocated.name = occupant.name;
+          relocated.faction = occupant.faction;
+          relocated.ready = occupant.ready;
+          this._peerToSlot.set(occupant.peerId, relocated.slotIndex);
+        } else {
+          this._peerToSlot.delete(occupant.peerId);
+          this.room.send(occupant.peerId, { t: 'kicked', reason: 'Host reclaimed Slot 1' });
+        }
+      }
+      this.isSpectatorHost = false;
+      this.localTeam = 0;
+      if (slots[0]) {
+        slots[0].type = 'human';
+        slots[0].peerId = this.localPeerId;
+        slots[0].name = this.callsign;
+        slots[0].ready = true;
+      }
+      this._peerToSlot.set(this.localPeerId, 0);
+      this.lobbyState.isSpectatorHost = false;
+      this.lobbyState.hostName = this.callsign;
+      this.room.setMaxPeers?.(MAX_GUEST_PEERS);
+    }
+
+    this._broadcastLobbyState();
+    this._emitStatus();
+    return true;
   }
 
   /**
@@ -928,8 +1050,10 @@ export class NetSession {
       const trimmed = slots.splice(targetCount);
       for (const oldSlot of trimmed) {
         if (oldSlot.type === 'human' && oldSlot.peerId) {
+          const minIdx = this._minGuestSlotIndex();
           const dest =
-            slots.find((s, i) => i > 0 && s.type === 'open') || slots.find((s, i) => i > 0 && s.type === 'ai');
+            slots.find((s, i) => i >= minIdx && s.type === 'open') ||
+            slots.find((s, i) => i >= minIdx && s.type === 'ai');
           if (dest) {
             dest.type = 'human';
             dest.peerId = oldSlot.peerId;
@@ -960,7 +1084,8 @@ export class NetSession {
     const slot = this.lobbyState.slots[slotIndex];
     if (!slot) return false;
 
-    if (slotIndex > 0 && patch.type && VALID_SLOT_TYPES.has(patch.type) && patch.type !== 'human') {
+    const minIdx = this._minGuestSlotIndex();
+    if (slotIndex >= minIdx && patch.type && VALID_SLOT_TYPES.has(patch.type) && patch.type !== 'human') {
       // If Host replaces a connected human slot with open/ai/closed, unseat them cleanly
       if (slot.type === 'human' && slot.peerId) {
         const kickedPeerId = slot.peerId;
@@ -986,10 +1111,13 @@ export class NetSession {
     if (patch.ready !== undefined && slot.type === 'human') {
       slot.ready = Boolean(patch.ready);
     }
-    if (patch.name !== undefined && (slotIndex === 0 || slot.type !== 'human')) {
+    if (patch.name !== undefined && ((slotIndex === 0 && !this.isSpectatorHost) || slot.type !== 'human')) {
       const cleanName = sanitizeName(patch.name, slot.name);
       slot.name = cleanName;
-      if (slotIndex === 0) this.callsign = cleanName;
+      if (slotIndex === 0 && !this.isSpectatorHost) {
+        this.callsign = cleanName;
+        this.lobbyState.hostName = cleanName;
+      }
     }
 
     this._broadcastLobbyState();
@@ -1004,6 +1132,13 @@ export class NetSession {
       this.callsign = sanitizeName(name, this.callsign || 'Commander');
     }
     if (this.role === 'host') {
+      if (this.isSpectatorHost) {
+        if (this.lobbyState) {
+          this.lobbyState.hostName = this.callsign;
+          this._broadcastLobbyState();
+        }
+        return true;
+      }
       return this.updateHostSlot(0, {
         faction,
         allianceTeam,
@@ -1046,14 +1181,14 @@ export class NetSession {
     }
 
     if (this.role === 'host') {
-      const hostSlot = this.lobbyState?.slots?.[0];
+      const hostSlot = !this.isSpectatorHost ? this.lobbyState?.slots?.[0] : null;
       const msg = this._stampChat({
         senderPeerId: this.localPeerId,
         senderName: this.callsign,
-        senderTeam: 0,
-        allianceTeam: hostSlot?.allianceTeam ?? 1,
+        senderTeam: this.isSpectatorHost ? -1 : 0,
+        allianceTeam: this.isSpectatorHost ? 0 : (hostSlot?.allianceTeam ?? 1),
         text: cleanText,
-        scope: cleanScope,
+        scope: this.isSpectatorHost ? 'all' : cleanScope,
       });
       this._routeStampedChat(msg);
       return true;
@@ -1118,13 +1253,13 @@ export class NetSession {
 
   _routeStampedChat(msg: NetChatMessage): void {
     if (msg.scope === 'ally') {
-      const hostAlliance = this.lobbyState?.slots?.[0]?.allianceTeam ?? 1;
-      if (hostAlliance === msg.allianceTeam) {
+      const hostAlliance = this.isSpectatorHost ? msg.allianceTeam : (this.lobbyState?.slots?.[0]?.allianceTeam ?? 1);
+      if (this.isSpectatorHost || hostAlliance === msg.allianceTeam) {
         this._recordChat(msg);
         this.onChat(msg);
       }
       for (const slot of this.lobbyState?.slots || []) {
-        if (slot.slotIndex === 0) continue;
+        if (slot.peerId === this.localPeerId) continue;
         if (slot.type === 'human' && slot.peerId && slot.allianceTeam === msg.allianceTeam) {
           this.room.send(slot.peerId, { t: 'chat', msg });
         }
@@ -1255,6 +1390,7 @@ export class NetSession {
     }));
 
     this.inMatch = true;
+    this.localTeam = this.isSpectatorHost ? -1 : 0;
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
@@ -1266,6 +1402,7 @@ export class NetSession {
       matchConfig: resolvedMatchConfig,
       mapSeed,
       slotPeerMap,
+      isSpectatorHost: this.isSpectatorHost,
     };
     this.room.broadcast(wirePayload);
 
@@ -1275,7 +1412,8 @@ export class NetSession {
       matchConfig: cloneJson(resolvedMatchConfig),
       mapSeed,
       slotPeerMap: cloneJson(slotPeerMap),
-      localTeam: 0,
+      localTeam: this.localTeam,
+      isSpectatorHost: this.isSpectatorHost,
       role: 'host',
     };
     this._emitStatus();
@@ -1291,8 +1429,10 @@ export class NetSession {
    * Send an RTS player command.
    * - Guest: transmits `{ t: 'cmd', cmd, payload }` to Host.
    * - Host / Offline: dispatches directly to `onCommand(0, cmd, payload, localPeerId)`.
+   * - Spectator Host (`localTeam < 0`): returns `false` (observers cannot issue commands).
    */
   sendCommand(cmd: NetCommandName | string, payload: Record<string, unknown> = {}): boolean {
+    if (this.isSpectatorHost || this.localTeam < 0) return false;
     if (!SUPPORTED_COMMANDS.has(cmd)) {
       this._emitError(new Error(`Unsupported multiplayer command: "${cmd}"`));
       return false;
@@ -1412,6 +1552,51 @@ export class NetSession {
     };
   }
 
+  /**
+   * Host sends a compressed `.malfreplay` binary over WebRTC in <=12 KB base64 chunks
+   * to all connected guests (or one requesting guest via `targetPeerId`).
+   */
+  sendReplayToGuests(
+    bytes: Uint8Array,
+    meta: Record<string, unknown> = {},
+    targetPeerId: string | null = null
+  ): boolean {
+    if (this.role !== 'host' || !(bytes instanceof Uint8Array) || bytes.byteLength === 0) return false;
+    const peers = targetPeerId ? [{ peerId: targetPeerId }] : this.room.getPeers();
+    if (!peers.length) return false;
+
+    const b64 = bytesToBase64(bytes);
+    const chunkSize = REPLAY_CHUNK_B64_SIZE;
+    const total = Math.max(1, Math.ceil(b64.length / chunkSize));
+    const transferId = `${++this._replayTxSeq}`;
+
+    for (let index = 0; index < total; index++) {
+      const slice = b64.slice(index * chunkSize, (index + 1) * chunkSize);
+      const packet: Record<string, unknown> = {
+        t: 'replay_chunk',
+        transferId,
+        index,
+        total,
+        data: slice,
+      };
+      if (index === 0) packet.meta = meta;
+      if (targetPeerId) {
+        this.room.send(targetPeerId, packet);
+      } else {
+        this.room.broadcast(packet);
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Guest requests the completed `.malfreplay` binary from the Host.
+   */
+  requestReplayFromHost(): boolean {
+    if (this.role !== 'guest') return false;
+    return this.room.sendToHost({ t: 'request_replay' });
+  }
+
   _handleHostIncoming(peerId: string, msg: Record<string, unknown>): void {
     switch (msg.t) {
       case 'hello':
@@ -1425,6 +1610,9 @@ export class NetSession {
         break;
       case 'cmd':
         this._handleGuestCommand(peerId, msg);
+        break;
+      case 'request_replay':
+        this.onReplayRequest(peerId);
         break;
       default:
         break;
@@ -1468,9 +1656,10 @@ export class NetSession {
     }
 
     // Assign first 'open' slot, else replace first 'ai' slot, else expand if slots.length < 6
-    let targetSlot = this.lobbyState.slots.find((s, i) => i > 0 && s.type === 'open');
+    const minIdx = this._minGuestSlotIndex();
+    let targetSlot = this.lobbyState.slots.find((s, i) => i >= minIdx && s.type === 'open');
     if (!targetSlot) {
-      targetSlot = this.lobbyState.slots.find((s, i) => i > 0 && s.type === 'ai');
+      targetSlot = this.lobbyState.slots.find((s, i) => i >= minIdx && s.type === 'ai');
     }
     if (!targetSlot && this.lobbyState.slots.length < MAX_PLAYERS) {
       const newIdx = this.lobbyState.slots.length;
@@ -1500,7 +1689,7 @@ export class NetSession {
   _handleGuestSlotUpdate(peerId: string, msg: Record<string, unknown>): void {
     if (!this.lobbyState || this.inMatch) return;
     const slotIndex = this._peerToSlot.get(peerId);
-    if (slotIndex == null || slotIndex <= 0) return;
+    if (slotIndex == null || slotIndex < this._minGuestSlotIndex()) return;
     const slot = this.lobbyState.slots[slotIndex];
     if (!slot || slot.peerId !== peerId) return;
 
@@ -1547,7 +1736,7 @@ export class NetSession {
     if (typeof cmd !== 'string' || !SUPPORTED_COMMANDS.has(cmd)) return;
 
     const slotIndex = this._peerToSlot.get(peerId);
-    if (slotIndex == null || slotIndex < 1) return;
+    if (slotIndex == null || slotIndex < this._minGuestSlotIndex()) return;
 
     this.stats.commandsReceived++;
     const payload = msg.payload && typeof msg.payload === 'object' ? (msg.payload as Record<string, unknown>) : {};
@@ -1648,10 +1837,56 @@ export class NetSession {
           mapSeed: Number(msg.mapSeed),
           slotPeerMap: slotPeerMap as unknown as Record<number, SlotPeerMapEntry>,
           localTeam: this.localTeam,
+          isSpectatorHost: Boolean(msg.isSpectatorHost),
           role: 'guest',
         };
         this._emitStatus();
         this.onMatchStart(payload);
+        break;
+      }
+
+      case 'replay_chunk': {
+        const transferId = typeof msg.transferId === 'string' ? msg.transferId : String(msg.transferId ?? '');
+        const index = Math.floor(Number(msg.index));
+        const total = Math.floor(Number(msg.total));
+        const data = typeof msg.data === 'string' ? msg.data : '';
+        if (
+          !transferId ||
+          !Number.isFinite(index) ||
+          !Number.isFinite(total) ||
+          total < 1 ||
+          total > MAX_REPLAY_TRANSFER_CHUNKS ||
+          index < 0 ||
+          index >= total
+        ) {
+          return;
+        }
+        let buf = this._replayRxBuffers.get(transferId);
+        if (!buf) {
+          if (this._replayRxBuffers.size >= 4) {
+            const oldestKey = this._replayRxBuffers.keys().next().value;
+            if (oldestKey !== undefined) this._replayRxBuffers.delete(oldestKey);
+          }
+          buf = { total, parts: new Array<string | undefined>(total), received: 0, meta: {} };
+          this._replayRxBuffers.set(transferId, buf);
+        }
+        if (buf.total !== total) return;
+        if (msg.meta && typeof msg.meta === 'object') {
+          buf.meta = msg.meta as Record<string, unknown>;
+        }
+        if (buf.parts[index] === undefined) {
+          buf.parts[index] = data;
+          buf.received++;
+        }
+        if (buf.received === buf.total) {
+          this._replayRxBuffers.delete(transferId);
+          try {
+            const bytes = base64ToBytes(buf.parts.join(''));
+            this.onReplayReceived(bytes, buf.meta);
+          } catch (err) {
+            this._emitError(err);
+          }
+        }
         break;
       }
 

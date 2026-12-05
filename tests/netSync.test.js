@@ -1553,3 +1553,257 @@ test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets 
   assert.equal(guestDefaultOn.applyNetSnapshot(hostOff.packNetSnapshot(0)), true);
   assert.equal(guestDefaultOn.mutators.sceneRules, false, 'applyNetSnapshot must sync sceneRules mutator from host');
 });
+
+test('Spectator Host opens Slot 0, hosts 6 human guests, routes Slot 0 cmds/ally-chat, and reclaims on toggle off', async () => {
+  let maxPeersSeen = 5;
+  const peers = new Map();
+  const guestNets = new Map();
+  let hostNet = null;
+
+  const hostRoom = {
+    localPeerId: 'host-obs',
+    roomCode: 'MALF-OBS1',
+    peers,
+    async hostRoom() {
+      return { roomCode: 'MALF-OBS1', peerId: 'host-obs' };
+    },
+    setMaxPeers(n) {
+      maxPeersSeen = n;
+    },
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 8,
+    close() {},
+    send(peerId, msg) {
+      guestNets.get(peerId)?.room.onMessage('host-obs', msg);
+    },
+    broadcast(msg) {
+      for (const peerId of peers.keys()) {
+        guestNets.get(peerId)?.room.onMessage('host-obs', msg);
+      }
+      return peers.size;
+    },
+    sendToHost: () => false,
+  };
+
+  const makeGuest = (peerId, callsign) => {
+    const guestRoom = {
+      localPeerId: peerId,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'host-obs', callsign: hostNet.callsign }],
+      getStatus: () => ({ state: 'connected' }),
+      getRttMs: () => 8,
+      close() {},
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        hostNet.room.onMessage(peerId, msg);
+        return true;
+      },
+    };
+    const g = new NetSession({ room: guestRoom, callsign });
+    g.role = 'guest';
+    g.roomCode = 'MALF-OBS1';
+    guestNets.set(peerId, g);
+    return g;
+  };
+
+  const recordedCommands = [];
+  const hostChats = [];
+  let hostMatchStart = null;
+  hostNet = new NetSession({
+    room: hostRoom,
+    callsign: 'CasterPrime',
+    onChat: (m) => hostChats.push(m),
+    onMatchStart: (p) => {
+      hostMatchStart = p;
+    },
+    onCommand: (team, cmd, payload, peerId) => recordedCommands.push({ team, cmd, payload, peerId }),
+  });
+
+  await hostNet.host('CasterPrime', { playerCount: 2 });
+  assert.equal(hostNet.localTeam, 0);
+  assert.equal(maxPeersSeen, 5);
+
+  assert.equal(hostNet.setSpectatorHost(true), true);
+  assert.equal(hostNet.isSpectatorHost, true);
+  assert.equal(hostNet.localTeam, -1);
+  assert.equal(maxPeersSeen, 6);
+  assert.equal(hostNet.lobbyState.slots[0].type, 'open');
+
+  // Connect 6 human guests into Slots 0..5
+  const guestStarts = new Map();
+  const guestChats = new Map();
+  const guests = [];
+  for (let i = 0; i < 6; i++) {
+    const peerId = `guest-${i + 1}`;
+    const g = makeGuest(peerId, `ProPlayer${i + 1}`);
+    guestChats.set(peerId, []);
+    g.onChat = (m) => guestChats.get(peerId).push(m);
+    g.onMatchStart = (p) => guestStarts.set(peerId, p);
+    peers.set(peerId, { peerId, callsign: `ProPlayer${i + 1}` });
+    g.room.onPeerJoined({ peerId: 'host-obs' });
+    guests.push(g);
+  }
+
+  assert.equal(hostNet.lobbyState.slots.length, 6);
+  assert.ok(hostNet.lobbyState.slots.every((s) => s.type === 'human'));
+  assert.equal(guests[0].localTeam, 0);
+  assert.equal(guests[5].localTeam, 5);
+
+  // Guest in Slot 0 can update their own slot and share alliance 1 with Guest 2 (while Guest 3 is alliance 2)
+  assert.equal(guests[0].updateMySlot({ ready: true, faction: 'glassbone', allianceTeam: 1 }), true);
+  assert.equal(guests[1].updateMySlot({ ready: true, allianceTeam: 1 }), true);
+  assert.equal(guests[2].updateMySlot({ allianceTeam: 2 }), true);
+  assert.equal(hostNet.lobbyState.slots[0].faction, 'glassbone');
+  assert.equal(hostNet.lobbyState.slots[0].ready, true);
+
+  // Spectator Host global chat stamps senderTeam = -1; Slot 0 ally chat routes to Host + ally, excluding enemies
+  hostNet.sendChat('Welcome to the Grand Finals!');
+  assert.equal(hostChats.at(-1).senderTeam, -1);
+  assert.equal(guestChats.get('guest-1').at(-1).senderTeam, -1);
+
+  const allyPrevG3 = guestChats.get('guest-3').length;
+  guests[0].sendChat('Double rush north', 'ally');
+  assert.equal(hostChats.at(-1).text, 'Double rush north', 'Spectator Host observes ally chat');
+  assert.equal(guestChats.get('guest-2').at(-1).text, 'Double rush north');
+  assert.equal(guestChats.get('guest-3').length, allyPrevG3, 'Enemy team must not receive Slot 0 ally chat');
+
+  // Spectator Host launches live match with localTeam === -1; Host sendCommand blocked; Slot 0 guest cmds accepted
+  hostNet.launchMatch();
+  assert.equal(hostMatchStart.localTeam, -1);
+  assert.equal(hostMatchStart.isSpectatorHost, true);
+  assert.equal(guestStarts.get('guest-1').localTeam, 0);
+  assert.equal(guestStarts.get('guest-6').localTeam, 5);
+
+  assert.equal(hostNet.sendCommand('move', { unitIds: [1], x: 10, z: 10 }), false);
+  assert.equal(recordedCommands.length, 0);
+
+  assert.equal(guests[0].sendCommand('move', { unitIds: [42], x: 30, z: 40 }), true);
+  assert.equal(recordedCommands.length, 1);
+  assert.equal(recordedCommands[0].team, 0);
+  assert.equal(recordedCommands[0].peerId, 'guest-1');
+
+  // Toggle Spectator Host off on a room with open Slot 1 -> relocates Slot 0 guest cleanly and restores maxPeers=5
+  const relocateRoom = { ...hostRoom, peers: new Map() };
+  const h2Chats = [];
+  const h2 = new NetSession({ room: relocateRoom, callsign: 'HostBack', onChat: (m) => h2Chats.push(m) });
+  await h2.host('HostBack', { playerCount: 3 });
+  assert.equal(h2.setSpectatorHost(true), true);
+  const soloGuestRoom = {
+    localPeerId: 'g-slot0',
+    peers: new Map(),
+    getPeers: () => [],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 5,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost: (msg) => {
+      h2.room.onMessage('g-slot0', msg);
+      return true;
+    },
+  };
+  let kickedReason = null;
+  const soloGuest = new NetSession({ room: soloGuestRoom, callsign: 'Mover' });
+  soloGuest.role = 'guest';
+  soloGuest.onError = (e) => {
+    kickedReason = e.message;
+  };
+  relocateRoom.send = (pid, m) => {
+    if (pid === 'g-slot0') soloGuest.room.onMessage('host-obs', m);
+  };
+  relocateRoom.broadcast = (m) => soloGuest.room.onMessage('host-obs', m);
+  relocateRoom.peers.set('g-slot0', { peerId: 'g-slot0', callsign: 'Mover' });
+  soloGuest.room.onPeerJoined({ peerId: 'host-obs' });
+  assert.equal(soloGuest.localTeam, 0);
+
+  assert.equal(h2.setSpectatorHost(false), true);
+  assert.equal(kickedReason, null);
+  assert.equal(h2.localTeam, 0);
+  assert.equal(soloGuest.localTeam, 1, 'Guest in Slot 0 relocates to open Slot 1 when Host disables Spectator Host');
+  assert.equal(maxPeersSeen, 5);
+});
+
+test('NetSession transfers multi-chunk >16KB .malfreplay binary from Host to Guests losslessly & supports request_replay', () => {
+  const hostSentPackets = [];
+  const guestSentPackets = [];
+  let guestNet = null;
+  let hostNet = null;
+
+  const hostRoom = {
+    localPeerId: 'h-replay',
+    peers: new Map([['g-replay', { peerId: 'g-replay', callsign: 'Guest1' }]]),
+    getPeers: () => [{ peerId: 'g-replay', callsign: 'Guest1' }],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send(peerId, msg) {
+      hostSentPackets.push({ peerId, msg });
+      if (peerId === 'g-replay') guestNet.room.onMessage('h-replay', msg);
+    },
+    broadcast(msg) {
+      hostSentPackets.push({ peerId: '*', msg });
+      guestNet.room.onMessage('h-replay', msg);
+      return 1;
+    },
+    sendToHost: () => false,
+  };
+
+  const guestRoom = {
+    localPeerId: 'g-replay',
+    peers: new Map(),
+    getPeers: () => [{ peerId: 'h-replay', callsign: 'Host' }],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost(msg) {
+      guestSentPackets.push(msg);
+      hostNet.room.onMessage('g-replay', msg);
+      return true;
+    },
+  };
+
+  const replayBytes = new Uint8Array(22_500);
+  for (let i = 0; i < replayBytes.length; i++) {
+    replayBytes[i] = (i * 73 + (i >> 5)) & 0xff;
+  }
+
+  let replayReqPeer = null;
+  let receivedList = [];
+  hostNet = new NetSession({
+    room: hostRoom,
+    callsign: 'Host',
+    onReplayRequest: (peerId) => {
+      replayReqPeer = peerId;
+      hostNet.sendReplayToGuests(replayBytes, { title: 'OnDemandTitle' }, peerId);
+    },
+  });
+  hostNet.role = 'host';
+
+  guestNet = new NetSession({
+    room: guestRoom,
+    callsign: 'Guest1',
+    onReplayReceived: (bytes, meta) => {
+      receivedList.push({ bytes, meta });
+    },
+  });
+  guestNet.role = 'guest';
+
+  // Broadcast >16KB binary -> multiple base64 chunks -> exact byte parity
+  assert.equal(hostNet.sendReplayToGuests(replayBytes, { title: 'Finals Match', mapId: 'rustbasin' }), true);
+  assert.ok(hostSentPackets.length >= 3, `Expected >=3 chunks for 22.5KB payload, got ${hostSentPackets.length}`);
+  assert.equal(receivedList.length, 1);
+  assert.equal(receivedList[0].meta.title, 'Finals Match');
+  assert.equal(Buffer.from(receivedList[0].bytes).equals(Buffer.from(replayBytes)), true);
+
+  // Guest requests replay on demand -> Host answers targetPeerId cleanly
+  assert.equal(guestNet.requestReplayFromHost(), true);
+  assert.equal(guestSentPackets[0].t, 'request_replay');
+  assert.equal(replayReqPeer, 'g-replay');
+  assert.equal(receivedList.length, 2);
+  assert.equal(receivedList[1].meta.title, 'OnDemandTitle');
+  assert.equal(Buffer.from(receivedList[1].bytes).equals(Buffer.from(replayBytes)), true);
+});

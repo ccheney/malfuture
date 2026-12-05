@@ -477,7 +477,7 @@ async function main(): Promise<void> {
     if (sim?.isCinematicLocked?.()) {
       return true;
     }
-    if (replayManager.playback?.playing) {
+    if (replayManager.playback?.playing || netSession.isSpectatorHost || getLocalTeam() < 0) {
       return true;
     }
     if (netSession.isGuest()) {
@@ -507,6 +507,8 @@ async function main(): Promise<void> {
       online: netSession.isOnline(),
       isHost: netSession.isHost(),
       isGuest: netSession.isGuest(),
+      isSpectatorHost: netSession.isSpectatorHost,
+      hostName: lobby?.hostName || netSession.callsign,
       publicMode: mmState.isPublicMode,
       publicListed: mmState.isListed,
       lobbyState: lobby,
@@ -525,12 +527,17 @@ async function main(): Promise<void> {
 
   const computeMatchmakerLobbyMeta = (lobbyState: LobbyState | null | undefined) => {
     const slots = Array.isArray(lobbyState?.slots) ? lobbyState.slots : [];
-    const humanCount = slots.filter((s) => s && s.type === 'human').length || 1;
+    const isSpectator = Boolean(lobbyState?.isSpectatorHost ?? netSession.isSpectatorHost);
+    const humanCount = slots.some((s) => s && s.type === 'human')
+      ? slots.filter((s) => s && s.type === 'human').length
+      : isSpectator
+        ? 0
+        : 1;
     const openCount = slots.filter((s) => s && s.type === 'open').length;
-    const maxHumanSlots = Math.max(humanCount, Math.min(6, humanCount + openCount));
+    const maxHumanSlots = Math.max(2, Math.max(humanCount, Math.min(6, humanCount + openCount)));
     const mapId = lobbyState?.mapId || 'rustbasin';
     const mapName = mapId === 'procedural' ? 'Procedural' : MAPS[mapId]?.name || mapId;
-    const hostName = slots[0]?.name || netSession.callsign || 'Commander';
+    const hostName = lobbyState?.hostName || (!isSpectator ? slots[0]?.name : '') || netSession.callsign || 'Commander';
     return {
       hostName,
       players: humanCount,
@@ -1451,10 +1458,15 @@ async function main(): Promise<void> {
     },
   });
 
+  let lastFinalizedReplay: ReplayData | null = null;
+  let lastFinalizedReplayBytes: Uint8Array | null = null;
+
   const startSkirmish = (opts: MatchOpts = {}) => {
     localAi.releaseSessions?.();
     if (!opts.isReplay) {
       stopReplayPlayback();
+      lastFinalizedReplay = null;
+      lastFinalizedReplayBytes = null;
     }
     if (renderer) renderer.ignoreFog = false;
     const mapId = opts.mapId || opts.map || currentMatchOpts.mapId || currentMatchOpts.map || 'rustbasin';
@@ -1597,36 +1609,42 @@ async function main(): Promise<void> {
       hud?.setReadOnly?.(isLiveObserver);
       input?.setReadOnly?.(isLiveObserver);
       if (isLiveObserver) {
+        replayPovMode = 'observer';
         if (renderer) renderer.ignoreFog = true;
         observerHud?.enter('live', 'observer');
       } else {
         observerHud?.exit();
       }
-      replayManager.startRecording({
-        simVersion: REPLAY_SIM_VERSION,
-        mapId,
-        seed: map?.seed ?? mapSeed,
-        mapgenVersion: map?.mapgenVersion ?? MAPGEN_VERSION,
-        dayNightEnabled: Boolean(sim.dayNight?.enabled),
-        weatherEnabled: Boolean(sim.weather?.enabled),
-        timeOfDay: sim.dayNight?.timeOfDay,
-        procedural,
-        matchConfig,
-        teams: (sim.teams || []).map((t) => ({
-          id: t.id,
-          name: t.name,
-          faction: t.faction,
-          allianceTeam: t.allianceTeam,
-          colorIndex: t.colorIndex,
-          isHuman: Boolean(t.isHuman),
-          difficulty: t.difficulty,
-        })),
-        localTeam: resolvedLocalTeam,
-        mutators,
-        startingCredits,
-      });
-      replayManager.recordCheckpoint(0, computeSimCheckpointHash(sim as unknown as ReplaySimLike));
-      lastRecordedCheckpointTick = 0;
+      if (!isNetClient) {
+        replayManager.startRecording({
+          simVersion: REPLAY_SIM_VERSION,
+          mapId,
+          seed: map?.seed ?? mapSeed,
+          mapgenVersion: map?.mapgenVersion ?? MAPGEN_VERSION,
+          dayNightEnabled: Boolean(sim.dayNight?.enabled),
+          weatherEnabled: Boolean(sim.weather?.enabled),
+          timeOfDay: sim.dayNight?.timeOfDay,
+          procedural,
+          matchConfig,
+          teams: (sim.teams || []).map((t) => ({
+            id: t.id,
+            name: t.name,
+            faction: t.faction,
+            allianceTeam: t.allianceTeam,
+            colorIndex: t.colorIndex,
+            isHuman: Boolean(t.isHuman),
+            difficulty: t.difficulty,
+          })),
+          localTeam: resolvedLocalTeam,
+          mutators,
+          startingCredits,
+        });
+        replayManager.recordCheckpoint(0, computeSimCheckpointHash(sim as unknown as ReplaySimLike));
+        lastRecordedCheckpointTick = 0;
+      } else if (replayManager.isRecording() || replayManager.getCommandCount() > 0) {
+        replayManager.startRecording({});
+        replayManager.stopRecording(0);
+      }
     }
 
     // Center camera on local player's Construction Yard (or sweep in via Opening Tactical Camera Glide)
@@ -2054,8 +2072,6 @@ async function main(): Promise<void> {
     }
   };
 
-  let lastFinalizedReplay: ReplayData | null = null;
-
   const uint8ToBase64 = (bytes: Uint8Array): string => {
     let bin = '';
     const chunk = 0x8000;
@@ -2134,16 +2150,28 @@ async function main(): Promise<void> {
   };
 
   const exportCurrentReplay = async () => {
-    if (!replayManager.isRecording() && replayManager.getCommandCount() === 0 && !replayManager.playback) {
+    const canExport = Boolean(
+      replayManager.playback ||
+      lastFinalizedReplay ||
+      (!netSession.isGuest() && (replayManager.isRecording() || replayManager.getCommandCount() > 0))
+    );
+    if (!canExport) {
       hudRef?.showToast?.('No match recording available yet', 2200);
       return;
     }
     try {
-      const data = replayManager.playback ? replayManager.playback.replay : replayManager.getReplayData();
-      if (sim && !replayManager.playback) {
+      const data = replayManager.playback
+        ? replayManager.playback.replay
+        : lastFinalizedReplay && (!replayManager.isRecording() || netSession.isGuest())
+          ? lastFinalizedReplay
+          : replayManager.getReplayData();
+      if (sim && !replayManager.playback && replayManager.isRecording()) {
         data.totalTicks = Math.max(data.totalTicks || 0, sim.tick || 0);
       }
-      const bytes = await replayManager.exportReplayBytes(data);
+      const bytes =
+        lastFinalizedReplayBytes && data === lastFinalizedReplay
+          ? lastFinalizedReplayBytes
+          : await replayManager.exportReplayBytes(data);
       const blobBytes = new Uint8Array(bytes.byteLength);
       blobBytes.set(bytes);
       const blob = new Blob([blobBytes], { type: 'application/gzip' });
@@ -2717,6 +2745,23 @@ async function main(): Promise<void> {
         hudRef?.showToast?.(getErrMsg(err) || 'Failed to publish room', 3500);
       }
     },
+    onToggleSpectatorHost: () => {
+      if (!netSession.isHost()) return;
+      const next = !netSession.isSpectatorHost;
+      if (netSession.setSpectatorHost(next)) {
+        if (matchmaker.getState().isPublicMode) {
+          matchmaker.syncRoom(computeMatchmakerLobbyMeta(netSession.getLobbyState()));
+        }
+        dialogsRef?.syncMultiplayerState?.(buildUiNetState());
+        updateHudNetStatus();
+        hudRef?.showToast?.(
+          next
+            ? 'Observer Host enabled — Slot 1 opened for a guest or AI (max 6 guests)'
+            : 'Observer Host disabled — Host reclaimed Slot 1',
+          2800
+        );
+      }
+    },
     onHostMultiplayer: async (callsign: string, initialLobby: unknown) => {
       unlockAudio();
       clearStaleJoinTimer();
@@ -2935,7 +2980,7 @@ async function main(): Promise<void> {
   netSession.onError = (err: Error | string) => {
     hudRef?.showToast?.(getErrMsg(err) || 'P2P transport error', 4000);
   };
-  netSession.onMatchStart = ({ matchConfig, mapSeed, localTeam, role }: NetMatchStartPayload) => {
+  netSession.onMatchStart = ({ matchConfig, mapSeed, localTeam, isSpectatorHost, role }: NetMatchStartPayload) => {
     unlockAudio();
     bootSplash?.skipImmediate();
     dialogs._wasPausedBeforeModal = false;
@@ -2944,16 +2989,63 @@ async function main(): Promise<void> {
     document.body?.classList?.remove('in-lobby');
     const cfg = (matchConfig || {}) as unknown as MatchOpts;
     const cfgMapId = cfg.mapId || cfg.map || 'rustbasin';
+    const resolvedNetTeam =
+      role === 'host' && (isSpectatorHost || netSession.isSpectatorHost)
+        ? -1
+        : Number.isInteger(localTeam)
+          ? localTeam
+          : netSession.getLocalTeam();
     startSkirmish({
       ...cfg,
       seed: resolveMapSeed(cfgMapId, mapSeed ?? cfg?.seed, mapSeed ?? cfg?.procedural?.seed ?? cfg?.seed),
-      localTeam: Number.isInteger(localTeam) ? localTeam : netSession.getLocalTeam(),
+      localTeam: resolvedNetTeam,
       isNetClient: role === 'guest',
       isMultiplayer: true,
       startPaused: false,
     });
     setPaused(false);
     updateHudNetStatus();
+  };
+  netSession.onReplayRequest = (peerId: string) => {
+    if (!netSession.isHost()) return;
+    if (lastFinalizedReplayBytes) {
+      netSession.sendReplayToGuests(
+        lastFinalizedReplayBytes,
+        { title: lastFinalizedReplay?.header?.title || '', mapId: lastFinalizedReplay?.header?.mapId || '' },
+        peerId
+      );
+    } else if (lastFinalizedReplay) {
+      void replayManager
+        .exportReplayBytes(lastFinalizedReplay)
+        .then((bytes) => {
+          lastFinalizedReplayBytes = bytes;
+          netSession.sendReplayToGuests(
+            bytes,
+            { title: lastFinalizedReplay?.header?.title || '', mapId: lastFinalizedReplay?.header?.mapId || '' },
+            peerId
+          );
+        })
+        .catch(() => {});
+    }
+  };
+  netSession.onReplayReceived = async (bytes: Uint8Array, meta: Record<string, unknown>) => {
+    try {
+      const replayData = await replayManager.importReplayData(bytes);
+      lastFinalizedReplay = replayData;
+      lastFinalizedReplayBytes = bytes;
+      const mapId = replayData.header?.mapId || (typeof meta?.mapId === 'string' ? meta.mapId : '') || 'skirmish';
+      const replayId = `net-${mapId}-${Date.now()}`;
+      await storage.saveReplay(replayId, bytes, {
+        mapName: MAPS[mapId]?.name || mapId,
+        totalTicks: replayData.totalTicks || 0,
+        commandCount: replayData.commands?.length || 0,
+      });
+      dialogs.enableEndgameReplay(replayData.header?.title || (typeof meta?.title === 'string' ? meta.title : ''));
+      void refreshSavesDialog();
+      hudRef?.showToast?.(`Match replay received from host (${(bytes.byteLength / 1024).toFixed(1)} KB)`, 2800);
+    } catch (err) {
+      console.warn('Failed to import replay received from host:', err);
+    }
   };
 
   minimap = new MinimapController(minimapCanvas, {
@@ -4857,17 +4949,34 @@ async function main(): Promise<void> {
             kills: finishedSim.stats?.[t.id]?.kills || 0,
           })),
         });
+        if (netSession.isHost() && lastFinalizedReplay) {
+          const replaySnapshot = lastFinalizedReplay;
+          void replayManager
+            .exportReplayBytes(replaySnapshot)
+            .then((bytes) => {
+              lastFinalizedReplayBytes = bytes;
+              netSession.sendReplayToGuests(bytes, {
+                title: replaySnapshot.header?.title || '',
+                mapId: replaySnapshot.header?.mapId || '',
+              });
+            })
+            .catch(() => {});
+        }
+      } else if (netSession.isGuest() && !lastFinalizedReplay) {
+        netSession.requestReplayFromHost();
       }
       lastCataclysmMusic = false;
       music.setContext({ mode: 'ambient' });
       const localTeam = getLocalTeam();
+      const isObserverEndgame = localTeam < 0;
       const st = finishedSim.stats?.[localTeam] || finishedSim.stats?.[0] || {};
-      const playerTeamObj = finishedSim.teams?.[localTeam];
-      const localFaction = playerTeamObj?.faction || 'ironbloom';
+      const playerTeamObj = localTeam >= 0 ? finishedSim.teams?.[localTeam] : null;
+      const localFaction = playerTeamObj?.faction || finishedSim.teams?.[0]?.faction || 'ironbloom';
       const isVictory =
-        finishedSim.winner === localTeam ||
-        Boolean(finishedSim.isAllyTeam?.(localTeam, finishedSim.winner)) ||
-        Boolean(playerTeamObj && !playerTeamObj.defeated && finishedSim.winner === playerTeamObj.allianceTeam);
+        !isObserverEndgame &&
+        (finishedSim.winner === localTeam ||
+          Boolean(finishedSim.isAllyTeam?.(localTeam, finishedSim.winner)) ||
+          Boolean(playerTeamObj && !playerTeamObj.defeated && finishedSim.winner === playerTeamObj.allianceTeam));
       const victoryReasonMap: Record<string, string> = {
         sacred_resonator: 'ALL 3 SACRED RESONATORS HELD TO ASCENDANCE',
         relic_ascendance: 'SINGULARITY CORE VAULT ASCENDANCE COMPLETE',
@@ -4875,9 +4984,12 @@ async function main(): Promise<void> {
       };
       const endgamePayload = {
         victory: isVictory,
+        observerMode: isObserverEndgame,
         reason: finishedSim.victoryReason ? victoryReasonMap[finishedSim.victoryReason] || undefined : undefined,
         canExportReplay: Boolean(
-          (!replayManager.playback && replayManager.getCommandCount() > 0) || lastFinalizedReplay
+          netSession.isGuest()
+            ? lastFinalizedReplay
+            : (!replayManager.playback && replayManager.getCommandCount() > 0) || lastFinalizedReplay
         ),
         defaultReplayTitle:
           lastFinalizedReplay?.header?.title ||
@@ -4914,7 +5026,7 @@ async function main(): Promise<void> {
         syncWebMcp();
         syncWakeLockWanted();
         if (!replayManager.playback) {
-          audio.playAnnouncement?.(isVictory ? 'victory_signoff' : 'defeat_signoff', localFaction);
+          audio.playAnnouncement?.(isObserverEndgame || isVictory ? 'victory_signoff' : 'defeat_signoff', localFaction);
         }
         dialogs.openEndgame(endgamePayload);
         if (settings.localAiEnabled) {
@@ -4941,7 +5053,7 @@ async function main(): Promise<void> {
         }
       };
 
-      if (!isVictory && !replayManager.playback) {
+      if (!isVictory && !isObserverEndgame && !replayManager.playback) {
         defeatSequencePending = true;
         audio.playAnnouncement?.('yard_lost', localFaction);
         holoComms.playSignalLossDefeat({

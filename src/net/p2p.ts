@@ -559,7 +559,7 @@ export class P2PRoom {
   constructor(opts: P2PRoomOptions = {}) {
     this.trackers = Array.isArray(opts.trackers) ? [...opts.trackers] : [...DEFAULT_TRACKERS];
     this.iceServers = Array.isArray(opts.iceServers) ? [...opts.iceServers] : [...DEFAULT_ICE_SERVERS];
-    this.maxPeers = Math.max(1, Math.min(5, Number(opts.maxPeers) || MAX_GUEST_PEERS));
+    this.maxPeers = Math.max(1, Math.min(6, Number(opts.maxPeers) || MAX_GUEST_PEERS));
     this.pingIntervalMs = Number(opts.pingIntervalMs) || PING_INTERVAL_MS;
     this.peerTimeoutMs = Number(opts.peerTimeoutMs) || PEER_TIMEOUT_MS;
     this.reconnectTimeoutMs = Math.max(50, Number(opts.reconnectTimeoutMs) || DEFAULT_RECONNECT_TIMEOUT_MS);
@@ -621,6 +621,11 @@ export class P2PRoom {
 
   setInMatch(inMatch: boolean): void {
     this.inMatch = Boolean(inMatch);
+  }
+
+  setMaxPeers(n: number): void {
+    const parsed = Math.floor(Number(n));
+    this.maxPeers = Math.max(1, Math.min(6, Number.isFinite(parsed) && parsed > 0 ? parsed : MAX_GUEST_PEERS));
   }
 
   /**

@@ -76,6 +76,8 @@ export interface MultiplayerLobbyState {
   rttMs: number;
   peerCount: number;
   maxSlots?: number;
+  isSpectatorHost?: boolean;
+  hostName?: string;
   publicMode: boolean;
   publicListed: boolean;
   snapNegotiated: boolean;
@@ -232,6 +234,7 @@ export interface DialogsControllerOptions {
   onQuickMatch?: (callsign: string, desiredPlayers: number, lobbyCfg: unknown) => void | Promise<void>;
   onRefreshOpenLobbies?: () => void;
   onTogglePublicLobby?: () => void;
+  onToggleSpectatorHost?: () => void;
   onLeaveMultiplayer?: () => void;
   onMultiplayerLobbyConfigChange?: (config: unknown) => void;
   onMultiplayerHostSlotChange?: (slotIndex: number, patch: Partial<LobbySlotConfig>) => void;
@@ -399,6 +402,7 @@ export class DialogsController {
   onQuickMatch: (callsign: string, desiredPlayers: number, lobbyCfg: unknown) => void | Promise<void>;
   onRefreshOpenLobbies: () => void;
   onTogglePublicLobby: () => void;
+  onToggleSpectatorHost: () => void;
   onLeaveMultiplayer: () => void;
   onMultiplayerLobbyConfigChange: (config: unknown) => void;
   onMultiplayerHostSlotChange: (slotIndex: number, patch: Partial<LobbySlotConfig>) => void;
@@ -459,6 +463,7 @@ export class DialogsController {
   mpOpenLobbiesList: HTMLElement | null;
   btnMpRefreshLobbies: HTMLButtonElement | null;
   btnMpPublicToggle: HTMLButtonElement | null;
+  btnMpSpectatorHost: HTMLButtonElement | null;
   btnMpSdpToggle: HTMLButtonElement | null;
   btnMpSdpToggleLive: HTMLButtonElement | null;
   mpSdpDrawer: HTMLElement | null;
@@ -664,6 +669,7 @@ export class DialogsController {
     onQuickMatch,
     onRefreshOpenLobbies,
     onTogglePublicLobby,
+    onToggleSpectatorHost,
     onLeaveMultiplayer,
     onMultiplayerLobbyConfigChange,
     onMultiplayerHostSlotChange,
@@ -712,6 +718,7 @@ export class DialogsController {
     this.onQuickMatch = onQuickMatch || (() => {});
     this.onRefreshOpenLobbies = onRefreshOpenLobbies || (() => {});
     this.onTogglePublicLobby = onTogglePublicLobby || (() => {});
+    this.onToggleSpectatorHost = onToggleSpectatorHost || (() => {});
     this.onLeaveMultiplayer = onLeaveMultiplayer || (() => {});
     this.onMultiplayerLobbyConfigChange = onMultiplayerLobbyConfigChange || (() => {});
     this.onMultiplayerHostSlotChange = onMultiplayerHostSlotChange || (() => {});
@@ -774,6 +781,7 @@ export class DialogsController {
     this.mpOpenLobbiesList = document.getElementById('mp-open-lobbies-list');
     this.btnMpRefreshLobbies = document.getElementById('btn-mp-refresh-lobbies') as HTMLButtonElement | null;
     this.btnMpPublicToggle = document.getElementById('btn-mp-public-toggle') as HTMLButtonElement | null;
+    this.btnMpSpectatorHost = document.getElementById('btn-mp-spectator-host') as HTMLButtonElement | null;
     this.btnMpSdpToggle = document.getElementById('btn-mp-sdp-toggle') as HTMLButtonElement | null;
     this.btnMpSdpToggleLive = document.getElementById('btn-mp-sdp-toggle-live') as HTMLButtonElement | null;
     this.mpSdpDrawer = document.getElementById('mp-sdp-drawer');
@@ -961,6 +969,8 @@ export class DialogsController {
       status: 'offline',
       rttMs: 0,
       peerCount: 0,
+      isSpectatorHost: false,
+      hostName: 'Commander',
       publicMode: false,
       publicListed: false,
       snapNegotiated: false,
@@ -1569,8 +1579,11 @@ export class DialogsController {
         this.mpCallsignLiveInput.value = clean;
       }
       if (sendLive && (this.mpState.role === 'host' || this.mpState.role === 'guest')) {
-        const mySlot = this.mpState.slots[this.mpState.localTeam];
-        if (!mySlot || mySlot.name !== clean) {
+        const mySlot = this.mpState.localTeam >= 0 ? this.mpState.slots[this.mpState.localTeam] : null;
+        const currentName = mySlot ? mySlot.name : this.mpState.hostName || '';
+        if (!mySlot && this.mpState.role === 'host' && this.mpState.isSpectatorHost) {
+          if (currentName !== clean) this.onMultiplayerMySlotChange({ name: clean });
+        } else if (!mySlot || mySlot.name !== clean) {
           this.onMultiplayerMySlotChange({ name: clean });
         }
       }
@@ -1658,6 +1671,11 @@ export class DialogsController {
     this.btnMpPublicToggle?.addEventListener('click', () => {
       this.onUiClick();
       this.onTogglePublicLobby();
+    });
+
+    this.btnMpSpectatorHost?.addEventListener('click', () => {
+      this.onUiClick();
+      this.onToggleSpectatorHost();
     });
 
     this.btnMpHost?.addEventListener('click', () => {
@@ -2065,6 +2083,12 @@ export class DialogsController {
     if (state.status !== undefined) this.mpState.status = String(state.status);
     if (state.rttMs !== undefined) this.mpState.rttMs = Math.round(Number(state.rttMs) || 0);
     if (state.peerCount !== undefined) this.mpState.peerCount = Number(state.peerCount) || 0;
+    if (state.isSpectatorHost !== undefined || lobby.isSpectatorHost !== undefined) {
+      this.mpState.isSpectatorHost = Boolean(state.isSpectatorHost ?? lobby.isSpectatorHost);
+    }
+    if (state.hostName !== undefined || lobby.hostName !== undefined) {
+      this.mpState.hostName = String(state.hostName ?? lobby.hostName ?? 'Commander');
+    }
     if (state.publicMode !== undefined) this.mpState.publicMode = Boolean(state.publicMode);
     if (state.publicListed !== undefined) this.mpState.publicListed = Boolean(state.publicListed);
     if (state.snapNegotiated !== undefined) this.mpState.snapNegotiated = Boolean(state.snapNegotiated);
@@ -2179,6 +2203,15 @@ export class DialogsController {
         this.btnMpPublicToggle.textContent = isPub ? (isListed ? 'PUBLIC · LISTED' : 'PUBLIC · FULL') : 'PRIVATE';
       }
     }
+    if (this.btnMpSpectatorHost) {
+      this.btnMpSpectatorHost.hidden = !isHost;
+      if (isHost) {
+        const isSpecHost = Boolean(this.mpState.isSpectatorHost);
+        this.btnMpSpectatorHost.classList.toggle('is-public', isSpecHost);
+        this.btnMpSpectatorHost.setAttribute('aria-pressed', String(isSpecHost));
+        this.btnMpSpectatorHost.textContent = isSpecHost ? 'HOST AS OBSERVER: ON' : 'HOST AS OBSERVER: OFF';
+      }
+    }
 
     if (isOnline) {
       const code = this.mpState.roomCode || 'MALF-XXXX';
@@ -2186,8 +2219,12 @@ export class DialogsController {
       const slots = this.mpState.slots.length
         ? this.mpState.slots
         : this.lobbyState.slots.slice(0, this._getActivePlayerCount());
-      const humanCount =
-        slots.filter((s) => s.type === 'human').length || Math.max(1, (this.mpState.peerCount || 0) + 1);
+      const isSpecHost = Boolean(this.mpState.isSpectatorHost);
+      const humanCount = slots.some((s) => s.type === 'human')
+        ? slots.filter((s) => s.type === 'human').length
+        : isSpecHost
+          ? this.mpState.peerCount || 0
+          : Math.max(1, (this.mpState.peerCount || 0) + 1);
       const maxSlots = slots.length || this._getActivePlayerCount();
       const peerCount = this.mpState.peerCount || 0;
       const phase = this.mpState.connectionPhase || '';
@@ -2225,9 +2262,9 @@ export class DialogsController {
         this.mpSnapBadge.hidden = false;
       }
       if (this.mpCallsignLiveInput && document.activeElement !== this.mpCallsignLiveInput) {
-        const mySlot = this.mpState.slots[this.mpState.localTeam];
+        const mySlot = this.mpState.localTeam >= 0 ? this.mpState.slots[this.mpState.localTeam] : null;
         const fallback = (this.mpCallsignInput?.value || 'Commander').trim() || 'Commander';
-        const nextVal = mySlot?.name || fallback;
+        const nextVal = mySlot?.name || (this.mpState.isSpectatorHost ? this.mpState.hostName || fallback : fallback);
         if (this.mpCallsignLiveInput.value !== nextVal) {
           this.mpCallsignLiveInput.value = nextVal;
         }
@@ -2617,6 +2654,7 @@ export class DialogsController {
       const slotType = slot.type || 'ai';
       const tc = getTeamColor(slot.colorIndex ?? i);
       const isMe = i === localTeam;
+      const isHostSlot = i === 0 && !this.mpState.isSpectatorHost;
       const isHumanPeer = slotType === 'human';
       const isAI = slotType === 'ai';
       const row = document.createElement('div');
@@ -2634,7 +2672,7 @@ export class DialogsController {
             ? 'CLOSED'
             : `AI COMMANDER ${i + 1}`;
       const subText = isHumanPeer
-        ? i === 0
+        ? isHostSlot
           ? 'ROOM HOST'
           : slot.ready
             ? '✓ READY'
@@ -2731,20 +2769,24 @@ export class DialogsController {
         });
       } else {
         midCell = document.createElement('div');
-        const cls =
-          i === 0 ? ' is-host' : isHumanPeer && slot.ready ? ' is-ready' : slotType === 'open' ? ' is-open' : '';
+        const cls = isHostSlot
+          ? ' is-host'
+          : isHumanPeer && slot.ready
+            ? ' is-ready'
+            : slotType === 'open'
+              ? ' is-open'
+              : '';
         midCell.className = `mp-slot-badge${cls}`;
         const diffKey = (slot.aiDifficulty || 'normal') as keyof typeof AI_DIFFICULTIES;
-        midCell.textContent =
-          i === 0
-            ? 'HOST'
-            : isHumanPeer
-              ? slot.ready
-                ? '✓ READY'
-                : 'NOT READY'
-              : isAI
-                ? `AI · ${(AI_DIFFICULTIES[diffKey]?.label || 'Normal').toUpperCase()}`
-                : slotType.toUpperCase();
+        midCell.textContent = isHostSlot
+          ? 'HOST'
+          : isHumanPeer
+            ? slot.ready
+              ? '✓ READY'
+              : 'NOT READY'
+            : isAI
+              ? `AI · ${(AI_DIFFICULTIES[diffKey]?.label || 'Normal').toUpperCase()}`
+              : slotType.toUpperCase();
       }
 
       // Column 4: Alliance Team selector (editable for own slot or Host)
@@ -4267,12 +4309,14 @@ export class DialogsController {
 
   openEndgame({
     victory,
+    observerMode = false,
     reason,
     stats = {},
     canExportReplay = false,
     defaultReplayTitle = '',
   }: {
     victory: boolean;
+    observerMode?: boolean;
     reason?: string;
     stats?: {
       duration?: number;
@@ -4304,15 +4348,20 @@ export class DialogsController {
     }
 
     if (this.endgameKicker) {
-      this.endgameKicker.textContent = victory ? 'SECTOR SECURED' : 'COMMAND LOST';
+      this.endgameKicker.textContent = observerMode ? 'MATCH CONCLUDED' : victory ? 'SECTOR SECURED' : 'COMMAND LOST';
     }
     if (this.endgameTitle) {
-      this.endgameTitle.textContent = victory ? 'VICTORY' : 'DEFEAT';
-      this.endgameTitle.style.color = victory ? '#a8ff4a' : '#ff463d';
+      this.endgameTitle.textContent = observerMode ? 'MATCH COMPLETE' : victory ? 'VICTORY' : 'DEFEAT';
+      this.endgameTitle.style.color = observerMode ? '#2cf6ff' : victory ? '#a8ff4a' : '#ff463d';
     }
     if (this.endgameSubtitle) {
       this.endgameSubtitle.textContent =
-        reason || (victory ? 'HOSTILE FORCES & STRUCTURES NEUTRALIZED' : 'ALL FRIENDLY STRUCTURES DESTROYED');
+        reason ||
+        (observerMode
+          ? 'OBSERVER FEED ENDED — TELEMETRY READY FOR REPLAY'
+          : victory
+            ? 'HOSTILE FORCES & STRUCTURES NEUTRALIZED'
+            : 'ALL FRIENDLY STRUCTURES DESTROYED');
     }
 
     if (this.endgameStats) {
@@ -4341,6 +4390,14 @@ export class DialogsController {
 
     this.endgameDialog.showModal();
     this.onPauseChange(true);
+  }
+
+  enableEndgameReplay(defaultReplayTitle = ''): void {
+    if (this.btnEndgameExportReplay) this.btnEndgameExportReplay.hidden = false;
+    if (this.btnEndgamePublishReplay) this.btnEndgamePublishReplay.hidden = false;
+    if (this.endgamePublishTitle && defaultReplayTitle && !this.endgamePublishTitle.value.trim()) {
+      this.endgamePublishTitle.value = defaultReplayTitle;
+    }
   }
 
   setEndgameDebrief(debrief: EndgameDebriefData | null | undefined): void {

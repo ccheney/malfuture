@@ -591,7 +591,7 @@ async function executeAction(
 
     const pqcKeys = extractRoomPqcKeys(body, existing);
     const maxPlayers = clampInt(body.maxPlayers, 2, 6, 2);
-    const players = clampInt(body.players, 1, 6, 1);
+    const players = body.players !== undefined ? clampInt(body.players, 0, 6, 0) : 1;
     if (players >= maxPlayers) {
       await store.deleteRoom(code);
       return { statusCode: 200, payload: { ok: true, listed: false, reason: 'full' } };
@@ -644,7 +644,7 @@ async function executeAction(
     }
 
     const maxPlayers = clampInt(body.maxPlayers, 2, 6, existing?.maxPlayers || 2);
-    const players = clampInt(body.players, 1, 6, existing?.players || 1);
+    const players = clampInt(body.players, 0, 6, existing?.players ?? 1);
     if (players >= maxPlayers) {
       await store.deleteRoom(code);
       return { statusCode: 200, payload: { ok: true, listed: false, reason: 'full' } };
