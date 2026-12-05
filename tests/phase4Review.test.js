@@ -1088,3 +1088,11 @@ test('Item 10: a loaded save plays no cue for landmarks already explored; the ne
   if (prevAudio === undefined) delete globalThis.Audio;
   else globalThis.Audio = prevAudio;
 });
+
+test('Question on #91: mist plays the pump bed, not the harbour bed', async () => {
+  const { resolveSoundBedKind } = await import('../src/engine/ambienceAudio.js');
+  assert.equal(resolveSoundBedKind('mist'), 'pipeline');
+  assert.equal(resolveSoundBedKind('amb_greenhouse_mist'), 'pipeline');
+  assert.equal(resolveSoundBedKind('amb_conservatory_mist'), 'pipeline');
+  assert.equal(resolveSoundBedKind('amb_harbor_wash'), 'harbor', 'harbour kits keep the harbour bed');
+});

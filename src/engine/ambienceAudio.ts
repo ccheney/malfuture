@@ -109,8 +109,9 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   amb_shanty_market: 'neon_crowd',
   amb_neon_buzz: 'neon_crowd',
   amb_transit_chime: 'neon_crowd',
-  amb_greenhouse_mist: 'harbor',
-  amb_conservatory_mist: 'harbor',
+  // Greenhouse misters run on irrigation pumps; the harbour bed would put crane motors indoors.
+  amb_greenhouse_mist: 'pipeline',
+  amb_conservatory_mist: 'pipeline',
   amb_conservatory_hum: 'harbor',
   amb_harbor_wash: 'harbor',
   amb_geo_flare: 'geothermal',
@@ -121,7 +122,7 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
 const EMITTER_KIND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   flare: 'flare',
   steam: 'pipeline',
-  mist: 'harbor',
+  mist: 'pipeline',
   vent: 'geothermal',
   hologram: 'neon_crowd',
 };
