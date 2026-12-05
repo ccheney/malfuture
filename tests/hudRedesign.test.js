@@ -1,0 +1,793 @@
+// HUD redesign (#129, #130-#145): behaviour of the restyled HUD surfaces.
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { HUDController } from '../src/ui/hud.js';
+import { Camera, CAMERA_DEFAULTS } from '../src/engine/camera.js';
+import {
+  CINEMATIC_RETURN_GLIDE_DURATION_SEC,
+  OPENING_GLIDE_DURATION_SEC,
+  canCancelCameraGlide,
+  createCameraGlide,
+  isCameraGlideLocked,
+  stepCameraGlide,
+} from '../src/engine/cameraGlide.js';
+
+const rootDir = path.resolve(import.meta.dirname, '..');
+const read = (...p) => fs.readFileSync(path.join(rootDir, ...p), 'utf8');
+
+/** A text node stand-in: `_setText` only writes `textContent`. */
+const fakeEl = () => ({
+  textContent: '',
+  title: '',
+  hidden: false,
+  dataset: {},
+  classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
+  style: { setProperty() {} },
+  setAttribute() {},
+});
+
+/** A HUDController with no DOM: only the fields the method under test reads. */
+function bareHud(fields = {}) {
+  const hud = Object.create(HUDController.prototype);
+  hud._domCache = {};
+  hud._activeFaction = 'ironbloom';
+  return Object.assign(hud, fields);
+}
+
+test('the diplomacy drawer mounts outside the ribbon and is not clipped by it (#144)', () => {
+  const hudV2 = read('src', 'ui', 'hudV2.ts');
+  const mountLine = hudV2.split('\n').find((l) => l.includes('this._ensureDiplomacyDrawer('));
+  assert.ok(mountLine, 'mount calls _ensureDiplomacyDrawer');
+  assert.ok(!mountLine.includes('sysBarHost'), `drawer is not mounted into the ribbon: ${mountLine.trim()}`);
+  assert.ok(!hudV2.includes("getElementById('hud-system-bar')"), 'hudV2 does not look up the ribbon controls');
+  const css = read('styles', 'hudV2.css');
+  const rule = css.match(/\n\.hudv2-diplomacy-drawer \{([^}]*)\}/);
+  assert.ok(rule, 'drawer rule exists');
+  assert.match(rule[1], /position:\s*fixed/);
+  assert.ok(!css.includes('.hud-system-bar > .hudv2-diplomacy-drawer'), 'no rule for the old ribbon host');
+});
+
+test('the ribbon VTX rate returns to the income after storage stops being full (#131)', () => {
+  const vtxRateEl = fakeEl();
+  const hud = bareHud({ vtxRateEl, hudV2: { lastVtxPerMin: 440 } });
+  const sim = { localTeam: 0, teams: [], buildings: [], units: [] };
+  hud._updateEconomyAndPower(sim, { credits: 1500, storageCap: 1500, alloy: 0, alloyStorageCap: 600 });
+  assert.equal(vtxRateEl.textContent, 'FULL');
+  hud._updateEconomyAndPower(sim, { credits: 900, storageCap: 1500, alloy: 0, alloyStorageCap: 600 });
+  assert.equal(vtxRateEl.textContent, '+440/m');
+  // Only HUDController writes the ribbon figure.
+  assert.ok(!read('src', 'ui', 'hudV2.ts').includes("'ribbon-vtx-rate'"));
+});
+
+test('Settings offers only the simulation speeds applySettings keeps (#138)', () => {
+  const main = read('src', 'main.ts');
+  // applySettings keeps 2 and turns every other value into 1.
+  assert.match(main, /simSpeed: \(patch\.simSpeed \?\? settings\.simSpeed\) === 2 \? 2 : 1/);
+  const supported = new Set([1, 2]);
+  const offered = [...read('index.html').matchAll(/data-sim-speed="(\d+)"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(offered, [1, 2]);
+  for (const v of offered) assert.ok(supported.has(v), `${v}× is applied as ${v}×`);
+  // Each speed button starts with aria-pressed.
+  for (const m of read('index.html').matchAll(/<button[^>]*data-sim-speed="\d+"[^>]*>/g)) {
+    assert.match(m[0], /aria-pressed="(true|false)"/);
+  }
+});
+
+test('Settings has no unsaved-changes counter: changes apply and save live (#138)', () => {
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  assert.ok(!dialogs.includes('bumpSettingsDirty'), 'no counter that only counts up');
+  assert.ok(!dialogs.includes('UNSAVED CHANGE'));
+  // applySettings saves every change.
+  const main = read('src', 'main.ts');
+  const apply = main.slice(main.indexOf('const applySettings'), main.indexOf('const applySettings') + 6000);
+  assert.match(apply, /saveSettings\(\);/);
+});
+
+test('debrief rows: the local team is YOU, other humans by callsign, every team shown (#142)', async () => {
+  const { getDebriefTeamRows } = await import('../src/ui/dialogs.js');
+  const teams = [
+    { id: 0, faction: 'ironbloom', isHuman: true, callsign: 'Vex' },
+    { id: 1, faction: 'chitin', isHuman: true, callsign: '<img src=x onerror=alert(1)>' },
+    { id: 2, faction: 'aurelia', isHuman: false },
+    { id: 3, faction: 'glassbone', isHuman: false },
+    { id: 4, faction: 'rustborn', isHuman: true, callsign: '' },
+    { id: 5, faction: 'ironbloom', isHuman: false },
+  ];
+  const rows = getDebriefTeamRows(teams, 1);
+  assert.equal(rows.length, 6, 'teams 5 and 6 are shown');
+  assert.equal(rows.filter((r) => r.label.startsWith('YOU')).length, 1, 'one YOU');
+  assert.ok(rows[1].label.startsWith('YOU · '), 'the local team is YOU');
+  assert.ok(rows[0].label.startsWith('VEX · '), `other human by callsign: ${rows[0].label}`);
+  assert.equal(rows[0].tone, 'is-human');
+  assert.ok(rows[4].label.startsWith('COMMANDER 5 · '), 'human without a callsign');
+  assert.ok(rows[5].label.startsWith('AI COMMANDER 6 · '));
+  // Callsigns are text: the chips are written with textContent, never innerHTML.
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  const block = dialogs.slice(
+    dialogs.indexOf('getDebriefTeamRows(Array'),
+    dialogs.indexOf('getDebriefTeamRows(Array') + 400
+  );
+  assert.match(block, /chip\.textContent = row\.label/);
+  assert.ok(!block.includes('innerHTML'));
+  // main.ts passes the local team and the callsigns.
+  const main = read('src', 'main.ts');
+  assert.match(main, /localTeam,\n\s*teams: \(finishedSim\.teams/);
+  assert.match(main, /callsign: t\.isHuman \? endgameCallsigns\[t\.id\]/);
+});
+
+test('toasts go to the toast stack and the alert button shows sim alerts only (#136)', async () => {
+  const { getAlertButtonState, toastToneForMessage } = await import('../src/ui/hud.js');
+  const pushed = [];
+  const hud = bareHud({ hudV2: { pushToast: (...args) => pushed.push(args) } });
+  hud.showToast('⚠ BASE UNDER ATTACK — [B] JUMP', 4200);
+  hud.showToast('Requires Vitrix Refinery', 2200);
+  assert.deepEqual(
+    pushed.map((p) => [p[0], p[2]]),
+    [
+      ['⚠ BASE UNDER ATTACK — [B] JUMP', 'alert'],
+      ['Requires Vitrix Refinery', 'info'],
+    ]
+  );
+  assert.equal(toastToneForMessage('$ INSUFFICIENT FUNDS'), 'warning');
+  assert.equal(toastToneForMessage('✓ UNIT READY'), 'success');
+
+  // No alert: the button is hidden whatever toasts are live.
+  assert.deepEqual(getAlertButtonState(null, null), { hasAlert: false, urgent: false, text: '' });
+  // A real attack is urgent and reads UNDER ATTACK beside the B keycap.
+  assert.deepEqual(getAlertButtonState({ kind: 'attack', label: 'BASE UNDER ATTACK' }, null), {
+    hasAlert: true,
+    urgent: true,
+    text: 'UNDER ATTACK',
+  });
+  assert.equal(
+    getAlertButtonState(null, { type: 'popcap', message: 'Population Cap reached' }).text,
+    'Population Cap reached'
+  );
+  assert.ok(!read('src', 'ui', 'hud.ts').includes('_toastMessage'), 'the alert button has no toast text source');
+});
+
+test('funds toasts name the item and both shortfalls, from the cost the sim charges (#133, #136)', async () => {
+  const { computeBuildShortfall, formatFundsToastDetail, getEffectiveItemCost } = await import('../src/ui/hud.js');
+  // A team with a cost multiplier: the sim charges getEffectiveCost on VTX and Alloy.
+  const sim = {
+    teams: [{ faction: 'chitin' }],
+    getEffectiveCost: (_team, c) => Math.round(c * 0.85),
+    strategy: { getDirectiveBonuses: () => ({ researchCostMult: 0.8 }) },
+  };
+  assert.deepEqual(getEffectiveItemCost(sim, 0, 'building', { cost: 1000, alloyCost: 100 }), { vtx: 850, alloy: 85 });
+  assert.deepEqual(getEffectiveItemCost(sim, 0, 'unit', { cost: 600, alloyCost: 40 }), { vtx: 510, alloy: 34 });
+  // Research: the directive multiplier on VTX, the base Alloy (queueResearch).
+  assert.deepEqual(getEffectiveItemCost(sim, 0, 'research', { cost: 1000, alloyCost: 50 }), { vtx: 800, alloy: 50 });
+  // 90 Alloy pays an 85-Alloy building: no shortfall shown although the base cost is 100.
+  const eff = getEffectiveItemCost(sim, 0, 'building', { cost: 1000, alloyCost: 100 });
+  assert.equal(computeBuildShortfall(eff.vtx, eff.alloy, 900, 90).isShort, false);
+  const sf = computeBuildShortfall(eff.vtx, eff.alloy, 500, 20);
+  assert.equal(formatFundsToastDetail('Brood Forge', sf), 'Brood Forge is short $350 and 65 Alloy.');
+
+  const main = read('src', 'main.ts');
+  assert.equal((main.match(/pushFundsToast\('(building|unit|research)'/g) || []).length, 3, 'one per kind');
+  assert.ok(!main.includes('hud.showToast?.(detail'), 'the structure shortfall is shown once');
+  const hud = read('src', 'ui', 'hud.ts');
+  assert.ok(!/computeBuildShortfall\([^)]*def\.alloyCost/.test(hud), 'cards do not use the base Alloy cost');
+});
+
+test('power buttons have four distinct states and the cooldown fill starts full (#135)', async () => {
+  const { getPowerButtonState } = await import('../src/ui/hud.js');
+  assert.equal(getPowerButtonState(false, 0, 60, false).state, 'locked');
+  assert.equal(getPowerButtonState(true, 0, 60, false).state, 'ready');
+  assert.equal(getPowerButtonState(true, 0, 60, true).state, 'active');
+  const cd = getPowerButtonState(true, 45, 45, false);
+  assert.equal(cd.state, 'cooldown');
+  assert.equal(cd.fillPct, 100, 'a 45 s reduced cooldown starts at 100%, not 75% of a 60 s base');
+
+  // The sim reports the cooldown castPower sets.
+  const { Simulation } = await import('../src/game/simulation.js');
+  const { POWERS } = await import('../src/game/config.js');
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  assert.equal(sim.getPowerFullCooldown(0, 'emp_shockwave'), POWERS.emp_shockwave.cooldown);
+  sim.teams[0].research.add('upg_swarm_ai');
+  assert.equal(
+    sim.getPowerFullCooldown(0, 'emp_shockwave'),
+    POWERS.emp_shockwave.reducedCooldown ?? POWERS.emp_shockwave.cooldown
+  );
+
+  // Cooldown is styled apart from locked: solid border, not the dashed locked look.
+  const css = read('styles', 'hud', 'inspector.css');
+  const rule = css.match(/\.power-btn\.cooldown,\s*\.power-btn\.cooldown:disabled \{([^}]*)\}/);
+  assert.ok(rule, 'cooldown overrides the disabled look');
+  assert.match(rule[1], /border-style:\s*solid/);
+  assert.match(rule[1], /opacity:\s*1/);
+});
+
+test('surrender: one two-step control in the menu, hidden during replay playback (#143)', async () => {
+  const { isCommandMenuSurrenderShown } = await import('../src/ui/dialogs.js');
+  assert.equal(isCommandMenuSurrenderShown(true, true), true);
+  assert.equal(isCommandMenuSurrenderShown(true, false), false, 'replay playback has no team to surrender');
+  assert.equal(isCommandMenuSurrenderShown(false, true), false);
+  const html = read('index.html');
+  assert.equal((html.match(/id="btn-[a-z-]*surrender"/g) || []).length, 1, 'only #btn-surrender remains');
+  assert.ok(!html.includes('btn-lobby-surrender'));
+  assert.ok(!read('src', 'ui', 'dialogs.ts').includes('btnLobbySurrender'));
+  assert.match(read('src', 'main.ts'), /canSurrender: !replayManager\.playback/);
+});
+
+test('build cards: one state per card from the classifier, each with its CSS look (#133)', async () => {
+  const { getBuildCardState, formatRequirement } = await import('../src/ui/hud.js');
+  const base = {
+    kind: 'unit',
+    prereqsMet: true,
+    isDone: false,
+    isPlacing: false,
+    inProgress: false,
+    isShort: false,
+    isPopCapped: false,
+  };
+  const cases = [
+    [{}, 'available'],
+    [{ kind: 'building', isPlacing: true }, 'placing'],
+    [{ kind: 'building', inProgress: true }, 'constructing'],
+    [{ inProgress: true }, 'training'],
+    [{ kind: 'research', inProgress: true }, 'training'],
+    [{ isShort: true }, 'short'],
+    [{ prereqsMet: false, isShort: true }, 'locked'],
+    [{ kind: 'research', isDone: true, prereqsMet: false }, 'done'],
+    [{ isPopCapped: true, isShort: true }, 'popcapped'],
+  ];
+  for (const [over, want] of cases) {
+    assert.equal(getBuildCardState({ ...base, ...over }), want, JSON.stringify(over));
+  }
+  // Eight states from the classifier plus hover/focus in CSS make the board's nine.
+  const css = read('styles', 'hud', 'commandDock.css');
+  for (const sel of [
+    '.prod-card:hover:not(:disabled)',
+    '.prod-card:focus-visible:not(:disabled)',
+    '.prod-card.lk',
+    '.prod-card.pc',
+    '.prod-card.ab',
+    '.prod-card.na',
+    '.prod-card.is-pop-capped',
+    '.prod-card.research-done',
+  ]) {
+    assert.ok(css.includes(sel), `${sel} has a rule`);
+  }
+  const hud = read('src', 'ui', 'hud.ts');
+  assert.match(hud, /btn\.dataset\.cardState = cardState/);
+  // A single construction site has no ×1 badge; training queues show ×1 and up.
+  assert.match(hud, /count > \(kind === 'building' \? 1 : 0\)/);
+  // Requirement lines say met or not in words.
+  assert.equal(formatRequirement('Vitrix Refinery', true, false), 'Vitrix Refinery ✓ MET');
+  assert.equal(formatRequirement('Vitrix Refinery', false, false), 'Vitrix Refinery — NOT BUILT');
+  assert.equal(formatRequirement('Sat Optics', false, true), 'Sat Optics — NOT RESEARCHED');
+});
+
+test("inspector: today's critical threshold, notes as descriptions, toned chips, REPAIR and SELL (#134)", async () => {
+  const hud = read('src', 'ui', 'hud.ts');
+  assert.match(hud, /hpRatio < 0\.3 \? ' crit pulse'/, 'critical stays below 30%');
+  assert.ok(!/hpRatio < 0\.25/.test(hud));
+  // Per-entity notes extend #inspector-desc and carry no instruction.
+  assert.ok(!/inspectorHint\.textContent = extras\.hint/.test(hud));
+  for (const src of [read('src', 'ui', 'hudV2.ts'), read('src', 'ui', 'expansionHud.ts')]) {
+    for (const line of src.split('\n').filter((l) => /^\s*hint = /.test(l))) {
+      assert.ok(!/SPRING MANUALLY|ADVANCE TO STAGE|RETURN CORE TO/.test(line), line.trim());
+    }
+  }
+  // One tone per modifier kind.
+  const { Simulation } = await import('../src/game/simulation.js');
+  const { getEntityInspectorData } = await import('../src/game/entityStats.js');
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const tank = sim.spawnUnit(0, 'tank', yard.x + 8, yard.z + 8);
+  tank.vetRank = 1;
+  tank.state = 'IDLE';
+  tank.empTimer = 2;
+  const tones = getEntityInspectorData(sim, tank)
+    .buffs.map((b) => b.tone)
+    .filter(Boolean);
+  for (const t of ['veterancy', 'idle', 'emp']) assert.ok(tones.includes(t), `${t} chip: ${tones}`);
+  const css = read('styles', 'hud', 'inspector.css');
+  for (const t of ['veterancy', 'cover', 'repair', 'power', 'emp', 'harvest', 'idle']) {
+    assert.ok(css.includes(`.insp-buff-chip[data-tone='${t}']`), `${t} tone styled`);
+  }
+  // Structure actions.
+  const html = read('index.html');
+  assert.ok(html.includes('id="cmd-repair"') && html.includes('id="cmd-sell"'));
+  const main = read('src', 'main.ts');
+  assert.match(main, /onCommandRepair: \(\) =>/);
+  assert.match(main, /onCommandSell: \(\) =>/);
+});
+
+test('hotkey filter matches keys typed without spaces (#140)', async () => {
+  const { MANUAL_HOTKEYS, filterManualHotkeys, getManualHotkeys } = await import('../src/ui/dialogs.js');
+  const hits = filterManualHotkeys(MANUAL_HOTKEYS, 'wasd', 'ALL');
+  assert.equal(hits.length, 1);
+  assert.deepEqual(hits[0].keys, ['W A S D', 'Arrows']);
+  assert.equal(filterManualHotkeys(MANUAL_HOTKEYS, 'qe', 'CAMERA').length, 1);
+  // The Field Manual rows carry the faction's names (#125).
+  const chitin = getManualHotkeys('chitin');
+  assert.equal(chitin.length, MANUAL_HOTKEYS.length);
+  assert.ok(!chitin.some((e) => /Hold Esc/.test(e.desc)), 'no instruction text');
+});
+
+test('tech tree: done research is its own state and the legend lists every state the graph shows (#139)', async () => {
+  const { TECH_NODE_STATUSES, getTechNodeStatus } = await import('../src/ui/dialogs.js');
+  const base = { prereqsMet: true, owned: false, placing: false, queued: false, researchDone: false };
+  const produced = new Set([
+    getTechNodeStatus({ ...base, kind: 'building', owned: true }).status,
+    getTechNodeStatus({ ...base, kind: 'building', placing: true }).status,
+    getTechNodeStatus({ ...base, kind: 'building', queued: true }).status,
+    getTechNodeStatus({ ...base, kind: 'building' }).status,
+    getTechNodeStatus({ ...base, kind: 'building', prereqsMet: false }).status,
+    getTechNodeStatus({ ...base, kind: 'research', researchDone: true }).status,
+    getTechNodeStatus({ ...base, kind: 'research', queued: true }).status,
+    getTechNodeStatus({ ...base, kind: 'power' }).status,
+  ]);
+  assert.deepEqual([...produced].sort(), [...TECH_NODE_STATUSES].sort());
+  assert.equal(getTechNodeStatus({ ...base, kind: 'research', researchDone: true }).status, 'done');
+  const html = read('index.html');
+  const legend = html.slice(
+    html.indexOf('class="tech-legend"'),
+    html.indexOf('</div>', html.indexOf('class="tech-legend"'))
+  );
+  const pills = [...legend.matchAll(/class="ch tech-pill ([a-z-]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(pills, [...TECH_NODE_STATUSES]);
+  const css = read('styles', 'hud', 'techTree.css');
+  for (const st of TECH_NODE_STATUSES) {
+    for (const sel of [`.tech-pill.${st}`, `.tech-graph-node.${st}`, `.tech-node-badge.${st}`]) {
+      assert.ok(css.includes(`${sel} {`), `${sel} styled`);
+    }
+  }
+});
+
+test('with on-device AI off the debrief uses the offline grade and text (#142)', async () => {
+  const { buildDeterministicOrbitalDebrief } = await import('../src/ai/localAi.js');
+  const d = buildDeterministicOrbitalDebrief({
+    victory: true,
+    faction: 'chitin',
+    durationSec: 600,
+    enemiesDestroyed: 20,
+  });
+  assert.match(d.tacticalGrade, /^[SABCD]/);
+  assert.equal(d.source, 'fallback');
+  const main = read('src', 'main.ts');
+  assert.match(main, /dialogs\.setEndgameDebrief\(\{ \.\.\.buildDeterministicOrbitalDebrief\(debriefSummary\) \}/);
+});
+
+test('command menu: six items that each open their surface, focus ring, Esc opens it (#143)', () => {
+  const html = read('index.html');
+  const menu = html.slice(
+    html.indexOf('id="command-menu-dialog"'),
+    html.indexOf('</dialog>', html.indexOf('id="command-menu-dialog"'))
+  );
+  const items = [...menu.matchAll(/id="(btn-cmd-[a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(items, [
+    'btn-cmd-resume',
+    'btn-cmd-settings',
+    'btn-cmd-saves',
+    'btn-cmd-tech',
+    'btn-cmd-manual',
+    'btn-cmd-skirmish',
+  ]);
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  for (const action of ['settings', 'saves', 'tech', 'manual', 'skirmish']) {
+    assert.ok(dialogs.includes(`navTo('${action}')`), `${action} item navigates`);
+    assert.ok(read('src', 'main.ts').includes(`action === '${action}'`), `main.ts opens ${action}`);
+  }
+  assert.match(dialogs, /this\.btnCmdResume\?\.addEventListener\('click', \(\) => \{\s*dialog\.close\('resume'\)/);
+  assert.match(read('styles', 'hud', 'modals.css'), /\.mi:focus-visible \{[^}]*inset 0 0 0 2px/);
+  assert.match(read('styles', 'hud', 'commandDock.css'), /\.build-tab:focus-visible \{[^}]*inset 0 0 0 2px/);
+  // Esc with nothing selected or pending opens the menu.
+  const input = read('src', 'game', 'input.ts');
+  assert.match(input, /\} else \{\s*this\.onOpenMenu\(\);\s*\}/);
+  // A surface opened from the menu returns focus to MENU when it closes.
+  assert.match(dialogs, /document\.addEventListener\(\s*'close'/);
+});
+
+test('PerfGovernor relief: the body carries levels 0 to 4 and every HUD blur drops (#145)', async () => {
+  const { updatePerfGovernorPill } = await import('../src/ui/hud.js');
+  const prevDoc = globalThis.document;
+  const pill = {
+    hidden: true,
+    dataset: {},
+    setAttribute() {},
+    removeAttribute() {},
+    replaceChildren() {},
+    append() {},
+    querySelector: (sel) => (sel === '.perf-pill-dot' ? { className: '' } : { textContent: '' }),
+  };
+  globalThis.document = { body: { dataset: {} }, getElementById: () => null, createElement: () => ({ className: '' }) };
+  try {
+    updatePerfGovernorPill({ enabled: true, level: 4, pressureState: 'critical' }, pill);
+    assert.equal(globalThis.document.body.dataset.perfLevel, '4');
+    assert.equal(pill.dataset.level, '2', 'the pill keeps two tones');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+  const tokens = read('styles', 'hud', 'tokens.css');
+  const relief = tokens.slice(tokens.indexOf("body[data-perf-level]:not([data-perf-level='0'])"));
+  for (const sel of [
+    '.pl',
+    '.comic-panel',
+    '.hudv2-directives-row',
+    '.hudv2-doctrine-strip',
+    '#cataclysm-banner',
+    '#ascendance-banner',
+  ]) {
+    assert.ok(relief.slice(0, 400).includes(sel), `${sel} loses its blur under relief`);
+  }
+  // Reduced motion stops the boot splash too.
+  const loading = read('styles', 'loading.css');
+  const rm = loading.slice(loading.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+  for (const sel of [
+    '.boot-bg-img',
+    '.boot-pulse-dot',
+    '.boot-progress-fill::after',
+    '.boot-eq-bars span',
+    '.boot-start-wrap',
+    '.boot-start-btn::after',
+  ]) {
+    assert.ok(rm.includes(sel), `${sel} stops under reduced motion`);
+  }
+  assert.ok(
+    !/^\s*\.(cataclysm|ascendance)-banner,/m.test(read('styles', 'expansion.css')),
+    'banner selectors use the ids'
+  );
+});
+
+test('holo-comms has a seven-bar voice meter and holds still under reduced motion (#137)', () => {
+  const holo = read('src', 'ui', 'holoComms.ts');
+  const meter = holo.match(/<span class="holo-comms-meter"[^>]*>((?:<i><\/i>)+)<\/span>/);
+  assert.ok(meter, 'meter markup');
+  assert.equal(meter[1].match(/<i><\/i>/g).length, 7);
+  assert.match(holo, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/);
+  assert.match(holo, /if \(!this\._reducedMotion\) this\._phase \+= dt;/);
+  assert.match(read('styles', 'hud', 'holoComms.css'), /\.holo-comms-meter > i \{/);
+});
+
+test('the control kit has hover, focus, active and disabled states and five chip tones (#130)', () => {
+  const tokens = read('styles', 'hud', 'tokens.css');
+  for (const sel of [
+    '.sw:hover:not(',
+    '.sw:focus-visible',
+    '.sw:active:not(',
+    '.sw:disabled',
+    '.rg:hover:not(:disabled)::-webkit-slider-thumb',
+    '.rg:focus-visible',
+    '.rg:active:not(:disabled)::-webkit-slider-thumb',
+    '.rg:disabled',
+    '.in:hover:not(',
+    '.in:focus-visible',
+    '.in:disabled',
+    '.dd-opt:active:not(',
+    ".dd-opt[aria-disabled='true']",
+  ]) {
+    assert.ok(tokens.includes(sel), `${sel} is styled`);
+  }
+  for (const tone of ['neutral', 'info', 'ok', 'warn', 'alert']) {
+    assert.match(tokens, new RegExp(`\\.ch\\.ch-${tone} \\{`), `chip tone ${tone}`);
+  }
+});
+
+test('the ribbon uses the tooltip plate, keys as keycaps, and no native title (#130)', async () => {
+  const { getRibbonTip } = await import('../src/ui/hud.js');
+  const html = read('index.html');
+  const ribbon = html.slice(
+    html.indexOf('<header id="tactical-strip"'),
+    html.indexOf('</header>', html.indexOf('<header id="tactical-strip"'))
+  );
+  assert.equal((ribbon.match(/\stitle="/g) || []).length, 0, 'no native title in the ribbon');
+  assert.ok((ribbon.match(/\sdata-tip="/g) || []).length >= 15);
+  assert.doesNotMatch(ribbon, /Click to open|Hold V or Click|\(Space \/ P\)/);
+  assert.match(ribbon, /id="btn-voice-ptt"[^>]*data-tip-keys="V"/);
+  assert.deepEqual(getRibbonTip({ tip: 'Pause / Resume', tipKeys: 'SPACE P' }), {
+    title: 'Pause / Resume',
+    detail: '',
+    keys: ['SPACE', 'P'],
+  });
+  assert.match(read('src', 'ui', 'hud.ts'), /querySelectorAll<HTMLElement>\('#tactical-strip \[data-tip\]'\)/);
+});
+
+test('no title or subhint tells the player what to press (#129)', () => {
+  const html = read('index.html');
+  for (const text of [
+    'Hold Esc to exit fullscreen when key lock is active',
+    'Click or B',
+    'Ctrl+1 to assign',
+    'Click to open Black-Market Exchange',
+    'Hold V or Click',
+    'Click to copy Room Code',
+  ]) {
+    assert.ok(!html.includes(text), `"${text}" is gone`);
+  }
+  assert.doesNotMatch(read('src', 'ui', 'hudV2.ts'), /to assign\)/);
+  assert.match(html, /id="alert-ticker"[^>]*aria-keyshortcuts="B"/);
+});
+
+test('layout: settings status is a short state, the inspector holds 222 px at every width, and 1280 fits the dock (#138, #145)', async () => {
+  const { getNativeRtsStatusText } = await import('../src/ui/dialogs.js');
+  const states = [
+    {},
+    { enabled: true },
+    { enabled: true, fullscreen: true },
+    { enabled: true, fullscreen: true, keyboardLocked: true },
+    { enabled: true, fullscreen: true, pointerLocked: true },
+  ].map(getNativeRtsStatusText);
+  assert.deepEqual(states, [
+    'OFF',
+    'ON · WINDOWED',
+    'FULLSCREEN · UNLOCKED',
+    'LOCKED · KEYS',
+    'LOCKED · KEYS + CURSOR',
+  ]);
+  for (const s of states) assert.ok(s.length <= 24 && !/PRESS|CLICK/.test(s), s);
+
+  const inspector = read('styles', 'hud', 'inspector.css');
+  const card = inspector.slice(
+    inspector.indexOf('.inspector-card {'),
+    inspector.indexOf('}', inspector.indexOf('.inspector-card {'))
+  );
+  assert.match(card, /\n\s*height: 222px;/);
+  assert.doesNotMatch(card, /min-height/);
+  const responsive = read('styles', 'hud', 'responsive.css');
+  const narrow = responsive.slice(
+    responsive.indexOf('@media (max-width: 1420px)'),
+    responsive.indexOf('@media (max-height: 850px)')
+  );
+  // The card keeps 222 px at every width; only its width narrows at 1420 and below.
+  assert.doesNotMatch(narrow, /\.inspector-card \{[^}]*height/);
+  assert.match(narrow, /\.inspector-card \{\s*width: 420px;\s*\}/);
+  assert.doesNotMatch(narrow, /\.inspector-emblem-wrap/);
+  assert.match(inspector, /\.inspector-emblem-wrap \{[^}]*width: 56px;\s*height: 56px;/);
+  assert.match(narrow, /\.tactical-dock \.hudv2-squad-label \{\s*display: none;/);
+  assert.match(read('styles', 'hud', 'topbar.css'), /flex: 0 1 140px;\s*\/\*[^*]*\*\/\s*min-width: max-content;/);
+});
+
+test('optional fixes: valid alloy button markup, quiet status chips, no dead progress layer, fonts ship once (#130, #131, #133)', () => {
+  const html = read('index.html');
+  const alloy = html.slice(
+    html.indexOf('<button type="button" id="btn-alloy-market"'),
+    html.indexOf('</button>', html.indexOf('id="btn-alloy-market"'))
+  );
+  assert.doesNotMatch(alloy, /<div/);
+  assert.doesNotMatch(html, /id="hud-status-chips"[^>]*role="status"/);
+  assert.ok(!read('src', 'ui', 'hud.ts').includes("'prod-progress'"));
+  assert.match(
+    read('vite.config.js'),
+    /filter: \(src\) => !\(src\.startsWith\(fontsDir\) && src\.endsWith\('\.woff2'\)\)/
+  );
+});
+
+test('per-frame HUD work: the tab rail is looked up once and the debug panel writes text only (#132)', () => {
+  const hud = read('src', 'ui', 'hud.ts');
+  assert.match(hud, /this\._tabRail \?\?= Array\.from\(document\.querySelectorAll<HTMLElement>\('\.build-tab'\)/);
+  assert.doesNotMatch(hud, /simEl\.innerHTML|renderEl\.innerHTML/);
+  assert.doesNotMatch(read('src', 'ui', 'hudV2.ts'), /getElementById\('ribbon-vtx-rate'\)/);
+});
+
+test('saves and replay bar: no drop sentence or placeholder, SAVED chip, progress with elapsed and total, POV by player and faction (#141)', async () => {
+  const { getReplayPovLabel, getReplayProgress } = await import('../src/ui/dialogs.js');
+  const html = read('index.html');
+  assert.ok(!html.includes('saves-replay-drop-hint'));
+  assert.ok(!html.includes('onto this window'));
+  assert.doesNotMatch(html, /id="save-slot-name-input"[^>]*placeholder=/);
+  assert.match(html, /<label class="lb saves-label" for="save-slot-name-input">/);
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  assert.ok(!dialogs.includes('onto this window'));
+  assert.match(dialogs, /chip\.className = 'ch ch-ok sl-chip';\s*chip\.textContent = 'SAVED';/);
+
+  const bar = html.slice(
+    html.indexOf('<div id="replay-playback-bar"'),
+    html.indexOf('</div>\n\n      <!-- Debug Stats')
+  );
+  assert.equal((bar.match(/\sstyle="/g) || []).length, 0, 'no inline styles in the replay bar');
+  for (const id of [
+    'replay-elapsed',
+    'replay-progress',
+    'replay-progress-fill',
+    'replay-total',
+    'replay-pov-select',
+    'btn-replay-exit',
+  ]) {
+    assert.ok(bar.includes(`id="${id}"`), id);
+  }
+  assert.deepEqual(getReplayProgress(75, 300), { elapsed: '01:15', total: '05:00', pct: 25 });
+  assert.deepEqual(getReplayProgress(400, 300), { elapsed: '05:00', total: '05:00', pct: 100 });
+  assert.deepEqual(getReplayProgress(10, 0), { elapsed: '00:10', total: '00:00', pct: 0 });
+
+  assert.equal(getReplayPovLabel(0, 'ironbloom', 0), 'YOU · IRONBLOOM SYNDICATE');
+  assert.match(getReplayPovLabel(1, 'glassbone', 0), /^P2 · [A-Z ]+$/);
+  assert.equal(getReplayPovLabel('observer', undefined, 0), 'OBSERVER · ALL MAP');
+  const main = read('src', 'main.ts');
+  assert.ok(!main.includes('(FoW)'));
+  const povKeys = main.slice(main.indexOf("replayPovListbox.addEventListener('keydown'"));
+  assert.match(povKeys.slice(0, 1600), /e\.key === 'Escape'\) \{[^}]*e\.stopPropagation\(\);/);
+  assert.match(povKeys.slice(0, 1800), /e\.key === 'Tab'\) \{[^}]*closeReplayPovMenu\(\);/);
+  assert.match(main, /opt\.textContent = getReplayPovLabel\(i, teams\[i\]\?\.faction, youTeam\);/);
+});
+
+test('inspector: the command row is pinned outside the scrolling details, so commands are always in view (#134)', () => {
+  const html = read('index.html');
+  const card = html.slice(
+    html.indexOf('<section id="inspector-card"'),
+    html.indexOf('</section>', html.indexOf('<section id="inspector-card"'))
+  );
+  const detailsStart = card.indexOf('<div class="inspector-details">');
+  const actionsStart = card.indexOf('<div id="inspector-actions"');
+  assert.ok(detailsStart > 0 && actionsStart > detailsStart);
+  // Walk the details element to its closing tag: the command row must come after it.
+  let depth = 0;
+  let detailsEnd = -1;
+  const tag = /<(\/?)div\b[^>]*>/g;
+  tag.lastIndex = detailsStart;
+  for (let m; (m = tag.exec(card));) {
+    depth += m[1] ? -1 : 1;
+    if (depth === 0) {
+      detailsEnd = m.index;
+      break;
+    }
+  }
+  assert.ok(detailsEnd > 0 && actionsStart > detailsEnd, 'the command row is outside .inspector-details');
+  for (const id of ['cmd-stance-agg', 'cmd-pack-yard', 'cmd-sell', 'cmd-power-toggle', 'cmd-repair']) {
+    assert.ok(card.indexOf(`id="${id}"`) > actionsStart, `${id} sits in the pinned row`);
+  }
+  const css = read('styles', 'hud', 'inspector.css');
+  const rule = (sel) => {
+    const at = css.indexOf(`\n${sel} {`);
+    assert.ok(at >= 0, `${sel} rule`);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  assert.match(rule('.inspector-card'), /height: 222px;[\s\S]*overflow: hidden;/);
+  assert.match(rule('.inspector-details'), /overflow-y: auto;/);
+  assert.match(rule('.inspector-details'), /min-height: 0;/);
+  assert.match(rule('.inspector-card > .inspector-actions'), /flex: none;/);
+  assert.match(rule('.inspector-actions'), /flex-wrap: wrap;/);
+  // Dynamic commands (yard upgrade, launchpad, lockdown, abilities) are appended to the pinned row.
+  const hud = read('src', 'ui', 'hud.ts');
+  assert.match(hud, /this\.inspectorActionsEl = document\.getElementById\('inspector-actions'\)/);
+  assert.match(hud, /aw\.id = 'inspector-exp-actions';[\s\S]{0,80}cmdBar\.appendChild\(aw\);/);
+});
+
+test('JetBrains Mono ships once, as one variable @font-face with a weight range (#130)', () => {
+  const tokens = read('styles', 'hud', 'tokens.css');
+  const faces = tokens.match(/@font-face \{[^}]*font-family: 'JetBrains Mono';[^}]*\}/g) || [];
+  assert.equal(faces.length, 1);
+  assert.match(faces[0], /font-weight: 400 800;/);
+  assert.match(faces[0], /jetbrains-mono-variable\.woff2/);
+  assert.ok(!fs.existsSync(path.join(rootDir, 'assets', 'fonts', 'jetbrains-mono-700.woff2')));
+});
+
+test('inspector: each landmark tag is its own chip and ownership shows once (#134)', async () => {
+  const { Simulation } = await import('../src/game/simulation.js');
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 4242 });
+  const post = sim.worldMechanics.techLandmarks.find((l) => l.type === 'watch_post');
+  post.owner = 0;
+  post.captureTeam = -1;
+  post.captureProgress = 0;
+
+  const makeEl = (tag) => {
+    const el = {
+      tagName: tag,
+      className: '',
+      textContent: '',
+      hidden: false,
+      style: {},
+      children: [],
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      appendChild(c) {
+        el.children.push(c);
+        return c;
+      },
+      replaceChildren(...c) {
+        el.children = [...c];
+      },
+    };
+    return el;
+  };
+  const prevDoc = globalThis.document;
+  globalThis.document = { createElement: makeEl };
+  try {
+    const badges = makeEl('span');
+    const hud = bareHud({ _expBadgesEl: badges, _lastMapObjKey: '' });
+    hud._renderMapObjectInspector(sim, { selectedMapObject: { kind: 'tech_landmark', id: post.id } });
+
+    const labels = badges.children.map((c) => c.textContent);
+    assert.deepEqual(labels, ['ONLINE · YOUR CONTROL', 'TECH FACILITY', '10-TILE RADAR', 'SCOUT POST']);
+    for (const chip of badges.children) {
+      assert.equal(chip.tagName, 'span');
+      assert.ok(chip.className.split(' ').includes('ch'), `${chip.textContent} is a chip: ${chip.className}`);
+    }
+    assert.equal(labels.filter((l) => l.includes('YOUR CONTROL')).length, 1, 'ownership shows once');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+  // The tag wrapper lays its chips out in the badge row instead of as inline text.
+  assert.match(read('styles', 'hud', 'inspector.css'), /\.inspector-exp-badges \{\s*display: contents;/);
+});
+
+test('the opening camera glide always reaches the base, whatever the player does meanwhile', () => {
+  const camera = new Camera();
+  const from = { x: 220, z: 210, height: CAMERA_DEFAULTS.defaultHeight + 16 };
+  const to = { x: 60, z: 330, height: CAMERA_DEFAULTS.defaultHeight };
+  camera.jumpTo(from.x, from.z, true);
+  camera.height = from.height;
+  camera.goalHeight = from.height;
+  const glide = createCameraGlide(from, to, OPENING_GLIDE_DURATION_SEC, true);
+
+  assert.equal(isCameraGlideLocked(glide), true);
+  assert.equal(canCancelCameraGlide(glide), false, 'a click, drag, key or wheel does not cancel the opening');
+  assert.equal(canCancelCameraGlide(glide, true), true, 'loading a save still replaces it');
+
+  // Paused: the glide holds where it is, and a pan made meanwhile does not move the view.
+  stepCameraGlide(glide, camera, 0.5);
+  const heldX = camera.targetX;
+  camera.panBy(60, 60);
+  camera.update(1 / 60);
+  stepCameraGlide(glide, camera, 0);
+  camera.update(1 / 60);
+  assert.ok(Math.abs(camera.targetX - heldX) < 1e-9, 'a paused opening glide pins the camera');
+
+  let done = false;
+  let frames = 0;
+  while (!done && frames < 600) {
+    // The player's input between frames: drag pan, wheel zoom, Q/E turn and a minimap jump.
+    camera.panBy(40, -25);
+    camera.zoomBy(30);
+    camera.nudgeYaw(0.3);
+    camera.jumpTo(10, 10, true);
+    done = stepCameraGlide(glide, camera, 1 / 60);
+    camera.update(1 / 60);
+    frames++;
+  }
+  assert.ok(done, 'the glide finishes');
+  assert.ok(
+    Math.abs(frames / 60 - (OPENING_GLIDE_DURATION_SEC - 0.5)) < 0.05,
+    `runs its full length (${frames} frames)`
+  );
+  assert.ok(Math.abs(camera.targetX - to.x) < 1e-6 && Math.abs(camera.targetZ - to.z) < 1e-6, 'ends on the base');
+  assert.ok(Math.abs(camera.height - to.height) < 1e-6, 'ends at the default height');
+  assert.ok(Math.abs(camera.yaw - camera.defaultYaw) < 1e-9, 'Q/E cannot turn the view mid-glide');
+
+  // The short return glide after a disaster cinematic stays interruptible.
+  const back = createCameraGlide(to, from, CINEMATIC_RETURN_GLIDE_DURATION_SEC, false);
+  assert.equal(canCancelCameraGlide(back), true);
+  assert.equal(isCameraGlideLocked(back), false);
+
+  // The match start makes the locked glide, and every user camera jump checks the lock first.
+  const main = read('src', 'main.ts');
+  assert.match(main, /createCameraGlide\([^;]*OPENING_GLIDE_DURATION_SEC,\s*true\s*\)/);
+  assert.match(main, /createCameraGlide\([^;]*CINEMATIC_RETURN_GLIDE_DURATION_SEC,\s*false\s*\)/);
+  for (const fn of ['jumpToHomeYard', 'jumpToAlert', 'jumpToHarvester']) {
+    assert.match(
+      main,
+      new RegExp(`const ${fn} = \\(\\) => \\{\\s*if \\([^\\n]*isCameraGlideLocked\\(cameraGlide\\)\\) return;`)
+    );
+  }
+  assert.match(
+    main,
+    /onPanCamera: \(wx: number, wz: number\) => \{\s*if \([^\n]*isCameraGlideLocked\(cameraGlide\)\) return;/
+  );
+});
+
+test('settings switches keep the knob inside the track when on', () => {
+  const css = read('styles', 'hud', 'lobbyRosterSettings.css');
+  const rule = (sel) => {
+    const i = css.indexOf(`${sel} {`);
+    assert.ok(i >= 0, `${sel} rule exists`);
+    return css.slice(i, css.indexOf('}', i));
+  };
+  const px = (body, prop) => Number(new RegExp(`(?:^|\\n)\\s*${prop}:\\s*(-?[\\d.]+)px`).exec(body)?.[1]);
+  const track = rule('.pf-switch');
+  const knob = rule('.pf-switch::after');
+  const on = rule('.pf-switch:checked::after');
+  const inner = px(track, 'width') - 2 * Number(/border:\s*([\d.]+)px/.exec(track)[1]);
+  const offInset = px(knob, 'left');
+  assert.equal(
+    px(on, 'left') + px(knob, 'width'),
+    inner - offInset,
+    'on, the knob sits as far in from the right as it does from the left off'
+  );
+  // Browsers without the native switch get the fallback class; it must not move the knob again.
+  const fallback = rule('.pf-switch.pf-switch-fallback:checked::after');
+  assert.doesNotMatch(fallback, /transform|left:/);
+});

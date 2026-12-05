@@ -2,16 +2,15 @@
    Zone 3: Bottom-Left Selected Inspector & Tactical Dock
    ========================================================= */
 .bottom-left-stack {
-  position: absolute;
+  position: fixed;
   left: 12px;
   bottom: 12px;
-  z-index: 10;
+  z-index: 18;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 7px;
+  gap: 8px;
   pointer-events: none;
-  max-width: calc(100vw - 540px);
 }
 
 .bottom-left-stack > * {
@@ -22,12 +21,14 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: 472px;
-  max-width: calc(100vw - 240px);
-  padding: 11px 12px;
-  border-left: 3px solid var(--amber);
-  border-radius: 2px;
-  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  width: 500px;
+  /* Fixed 222 px height at every width. The header and the command row
+     stay in view; only .inspector-details (stats, chips, description) scrolls between them. */
+  height: 222px;
+  overflow: hidden;
+  max-width: calc(100vw - 380px);
+  padding: 12px;
+  animation-delay: 0.16s;
 }
 
 .inspector-card[hidden] {
@@ -36,31 +37,50 @@
 
 .inspector-top {
   display: flex;
-  align-items: center;
-  gap: 11px;
+  align-items: stretch;
+  gap: 12px;
   min-width: 0;
 }
 
-.inspector-emblem-box {
-  width: 62px;
-  height: 62px;
-  flex: 0 0 62px;
-  background:
-    radial-gradient(circle at 32% 28%, rgba(232, 76, 61, 0.28) 0%, rgba(12, 18, 28, 0.96) 72%), var(--steel-deep);
-  border: 1px solid rgba(124, 178, 218, 0.34);
-  border-radius: 4px;
-  box-shadow: inset 0 0 12px rgba(44, 246, 255, 0.08);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 5px;
+.inspector-emblem-wrap {
+  position: relative;
+  /* 56 px leaves the pinned command row room for two rows with the details still readable. */
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border: 1px solid var(--vermilion);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 90, 69, 0.2), rgba(10, 16, 24, 0.96) 72%);
   overflow: hidden;
 }
 
+.inspector-emblem-box {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+}
+
 .inspector-emblem-box svg {
-  width: 50px;
-  height: 50px;
+  width: 56px;
+  height: 56px;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.75));
+}
+
+.inspector-emblem-count {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--vermilion);
+  color: #1a0603;
+}
+
+.inspector-emblem-count[hidden] {
+  display: none;
 }
 
 .inspector-top-main {
@@ -71,11 +91,24 @@
   gap: 4px;
 }
 
+.inspector-top {
+  flex: none;
+}
+
 .inspector-details {
   display: flex;
   flex-direction: column;
   gap: 7px;
   min-width: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Pinned command row: wraps when it needs more than one row, and the details above shrink. */
+.inspector-card > .inspector-actions {
+  flex: none;
 }
 
 .inspector-header {
@@ -92,12 +125,12 @@
 
 #inspector-name {
   margin: 0;
-  font-family: var(--font-ui);
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  line-height: 1.15;
-  color: #f6f9fc;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.1;
+  color: var(--chalk);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -106,13 +139,9 @@
 .inspector-sub {
   display: block;
   margin-top: 2px;
-  font-family: var(--font-ui);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  line-height: 1.2;
+  font-size: 10px;
+  letter-spacing: 0.14em;
   color: var(--voltaic);
-  text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -126,16 +155,9 @@
   flex-shrink: 0;
 }
 
-.badge {
-  font-family: var(--font-ui);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 2px 6px;
-  border-radius: 3px;
-  border: 1px solid var(--line-dim);
-  text-transform: uppercase;
-  line-height: 1.2;
+/* Map-object and expansion tags join the badge row as separate chips. */
+.inspector-exp-badges {
+  display: contents;
 }
 
 .badge[hidden] {
@@ -143,38 +165,32 @@
 }
 
 .badge-vet {
-  background: rgba(245, 185, 59, 0.16);
-  border-color: rgba(245, 185, 59, 0.6);
+  border-color: var(--amber);
   color: var(--amber);
 }
 
 .badge-vet.elite {
-  background: rgba(245, 185, 59, 0.26);
+  background: rgba(245, 185, 59, 0.22);
   box-shadow: 0 0 8px rgba(245, 185, 59, 0.3);
 }
 
 .badge-kills {
-  background: rgba(15, 23, 35, 0.85);
   color: var(--chalk);
 }
 
 .badge-rad {
-  background: rgba(109, 242, 138, 0.16);
-  border-color: rgba(109, 242, 138, 0.55);
-  color: var(--viridian);
-  animation: radPulse 0.8s infinite alternate;
+  border-color: rgba(158, 255, 56, 0.7);
+  color: #c9ff8f;
 }
 
 .badge-power {
-  background: rgba(255, 71, 87, 0.2);
-  border-color: rgba(255, 71, 87, 0.65);
-  color: #ffd0d5;
+  border-color: var(--vermilion);
+  color: #ffb3a8;
 }
 
 .badge-emp {
-  background: rgba(44, 246, 255, 0.14);
-  color: #84f8ff;
-  border-color: rgba(44, 246, 255, 0.55);
+  color: #e6c4ff;
+  border-color: rgba(212, 123, 255, 0.7);
 }
 
 @keyframes radPulse {
@@ -213,11 +229,13 @@
 }
 
 .bar-track {
-  height: 7px;
-  background: rgba(6, 10, 16, 0.92);
-  border: 1px solid rgba(124, 178, 218, 0.22);
-  border-radius: 3px;
+  height: 8px;
+  background: rgba(132, 190, 228, 0.18);
   overflow: hidden;
+}
+
+.bar-segmented {
+  background-image: repeating-linear-gradient(90deg, transparent 0 10px, #05080d 10px 12px);
 }
 
 .bar-fill {
@@ -227,36 +245,35 @@
 }
 
 .hp-fill {
-  background: linear-gradient(90deg, #27b965 0%, #6df28a 100%);
+  background: var(--acid-lime);
+  mask-image: repeating-linear-gradient(90deg, #000 0 10px, transparent 10px 12px);
 }
 
 .hp-fill.warn {
-  background: linear-gradient(90deg, #cf8f1f 0%, #f5b93b 100%);
+  background: var(--amber);
 }
 
 .hp-fill.crit {
-  background: linear-gradient(90deg, #b52b38 0%, #ff4757 100%);
+  background: var(--vermilion);
 }
 
 .cargo-fill {
-  background: linear-gradient(90deg, #1b965b 0%, #6df28a 100%);
+  background: var(--acid-lime);
 }
 
 .cargo-fill.voltaic {
-  background: linear-gradient(90deg, #1291ad 0%, #2cf6ff 100%);
+  background: var(--voltaic);
 }
 
 .drone-fill {
-  background: linear-gradient(90deg, #1eb8e6 0%, #54f7ff 100%);
+  background: var(--voltaic);
 }
 
 .bar-value {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-align: right;
-  color: #e6eef7;
+  color: var(--chalk);
   min-width: 72px;
   white-space: nowrap;
 }
@@ -264,9 +281,9 @@
 .inspector-desc {
   margin: 0;
   font-family: var(--font-ui);
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: #bccde0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #c9d6e6;
 }
 
 .inspector-desc[hidden],
@@ -277,8 +294,8 @@
 
 .inspector-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(102px, 1fr));
-  gap: 5px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .insp-stat {
@@ -288,27 +305,25 @@
   justify-content: center;
   gap: 2px;
   padding: 5px 8px;
-  background: rgba(6, 11, 18, 0.72);
-  border: 1px solid rgba(124, 178, 218, 0.14);
-  border-radius: 4px;
+  background: rgba(132, 190, 228, 0.08);
   min-width: 0;
 }
 
 .insp-stat.is-buff {
-  border-left: 2px solid var(--viridian);
+  border-left: 2px solid var(--acid-lime);
 }
 
 .insp-stat.is-debuff {
-  border-left: 2px solid var(--danger);
+  border-left: 2px solid var(--vermilion);
 }
 
 .insp-stat-lbl {
-  font-family: var(--font-ui);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #7e95af;
+  color: var(--muted-txt);
   line-height: 1.1;
   white-space: nowrap;
 }
@@ -325,9 +340,9 @@
 .insp-stat-val {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 700;
-  color: #f1f6fc;
+  color: var(--chalk);
   line-height: 1.15;
   white-space: nowrap;
 }
@@ -335,61 +350,51 @@
 .insp-stat-delta {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
 }
 
 .insp-stat-delta.is-buff {
-  color: #6df28a;
+  color: var(--acid-lime);
 }
 
 .insp-stat-delta.is-debuff {
-  color: #ff6b78;
+  color: #ff8a78;
 }
 
 .inspector-buffs {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px;
 }
 
 .insp-buff-chip {
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
   margin: 0;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  font-family: var(--font-ui);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  padding: 2px 9px;
-  border-radius: 999px;
-  line-height: 1.3;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  background: rgba(6, 10, 16, 0.82);
+  border: 1px solid rgba(132, 190, 228, 0.3);
+  color: var(--chalk);
+  white-space: nowrap;
   cursor: default;
   user-select: none;
 }
 
 .insp-buff-chip::before {
-  content: "";
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: currentColor;
-  opacity: 0.85;
+  display: none;
 }
 
 .insp-buff-chip[interestfor] {
   cursor: help;
-  transition:
-    filter 100ms ease,
-    border-color 100ms ease;
 }
 
 .insp-buff-chip[interestfor]:hover,
@@ -404,21 +409,57 @@
 }
 
 .insp-buff-chip.is-buff {
-  background: rgba(109, 242, 138, 0.09);
-  border: 1px solid rgba(109, 242, 138, 0.3);
-  color: #9bf7b0;
+  background: rgba(6, 10, 16, 0.82);
+  border-color: rgba(158, 255, 56, 0.55);
+  color: #c9ff8f;
 }
 
 .insp-buff-chip.is-debuff {
-  background: rgba(255, 71, 87, 0.11);
-  border: 1px solid rgba(255, 71, 87, 0.36);
-  color: #ffa1aa;
+  background: rgba(6, 10, 16, 0.82);
+  border-color: rgba(255, 90, 69, 0.75);
+  color: #ffb3a8;
 }
 
 .insp-buff-chip.is-trait {
-  background: rgba(44, 246, 255, 0.07);
-  border: 1px solid rgba(44, 246, 255, 0.24);
-  color: #a9e9f7;
+  background: rgba(6, 10, 16, 0.82);
+  border-color: rgba(44, 246, 255, 0.5);
+  color: var(--voltaic);
+}
+
+/* One tone per modifier kind (#134); chips without a tone keep the buff, debuff or trait tone. */
+.insp-buff-chip[data-tone='veterancy'] {
+  border-color: rgba(245, 185, 59, 0.75);
+  color: var(--amber);
+}
+
+.insp-buff-chip[data-tone='cover'] {
+  border-color: rgba(132, 190, 228, 0.7);
+  color: #b9d9ef;
+}
+
+.insp-buff-chip[data-tone='repair'] {
+  border-color: rgba(158, 255, 56, 0.7);
+  color: var(--acid-lime);
+}
+
+.insp-buff-chip[data-tone='power'] {
+  border-color: rgba(255, 140, 64, 0.75);
+  color: #ffc08f;
+}
+
+.insp-buff-chip[data-tone='emp'] {
+  border-color: rgba(212, 123, 255, 0.75);
+  color: var(--orchid);
+}
+
+.insp-buff-chip[data-tone='harvest'] {
+  border-color: rgba(44, 246, 255, 0.6);
+  color: var(--voltaic);
+}
+
+.insp-buff-chip[data-tone='idle'] {
+  border-color: rgba(132, 190, 228, 0.35);
+  color: var(--muted-txt);
 }
 
 .inspector-hint {
@@ -634,129 +675,157 @@
   color: #ffe0db;
 }
 
-.surrender-btn {
-  border-color: rgba(255, 71, 87, 0.55);
-  color: #ffb8bf;
-}
-
-.surrender-btn.confirming {
-  background: rgba(255, 71, 87, 0.34);
-  border-color: #ff4757;
-  color: #ffffff;
-  animation: readyPulse 0.55s infinite alternate;
-}
-
-/* Tactical Dock (Quick Select + Commander Powers) */
+/* Bottom-Center 562x84 Tactical Dock: Squads + Commander Powers (#135) */
 .tactical-dock {
+  position: fixed;
+  left: 524px;
+  bottom: 12px;
+  width: 562px;
+  height: 84px;
+  padding: 8px 10px;
   display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
+  flex-direction: column;
   gap: 6px;
-  pointer-events: none;
-}
-
-.tactical-dock > * {
+  z-index: 18;
+  animation-delay: 0.22s;
   pointer-events: auto;
 }
 
-.quick-select-bar,
-.powers-bar {
+.tactical-dock-row1 {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 6px;
+  min-width: 0;
+}
+
+.quick-select-bar {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.powers-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .dock-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  font-size: 9.5px;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  gap: 4px;
 }
 
 .dock-count {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 9.5px;
-  font-weight: 800;
-  padding: 0 4px;
-  background: var(--void);
-  border: 1px solid var(--line-dim);
+  font-size: 10px;
+  font-weight: 700;
   color: var(--amber);
 }
 
 .power-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 7px;
-  font-size: 9.5px;
+  position: relative;
+  height: 40px;
+  padding: 0 8px;
+  justify-content: flex-start;
+  gap: 6px;
+  overflow: hidden;
+  text-align: left;
 }
 
-.power-btn.ready {
-  border-color: rgba(44, 246, 255, 0.65);
-  background: linear-gradient(180deg, rgba(20, 56, 70, 0.88) 0%, rgba(11, 28, 38, 0.92) 100%);
-  color: #e8fdff;
-  box-shadow: 0 0 12px rgba(44, 246, 255, 0.16);
+.power-cd-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 0%;
+  background: rgba(132, 190, 228, 0.2);
+  pointer-events: none;
+  z-index: 0;
 }
 
-.power-btn.ready:hover:not(:disabled) {
-  border-color: var(--amber);
-  box-shadow: 0 0 14px rgba(44, 246, 255, 0.3);
+.power-btn .k,
+.power-btn .power-meta {
+  position: relative;
+  z-index: 1;
 }
 
-.power-btn.active {
-  background: rgba(44, 246, 255, 0.22);
-  border-color: var(--voltaic);
-  color: var(--voltaic);
+.power-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
 }
 
-.power-btn.cooldown {
-  opacity: 0.72;
-}
-
-.power-btn.locked {
-  opacity: 0.4;
-  filter: grayscale(0.5);
-}
-
-.power-key {
-  font-family: var(--font-mono);
-  background: var(--void);
-  border: 1px solid var(--line-dim);
-  color: var(--amber);
-  padding: 0 4px;
-  font-size: 8.5px;
+.power-name {
+  font-size: 10.5px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .power-status {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 8.5px;
-  font-weight: 800;
-  padding: 0 4px;
-  border: 1px solid var(--line-dim);
-  background: var(--void);
+  font-size: 9.5px;
+  letter-spacing: 0;
+  line-height: 1.1;
   color: var(--muted-txt);
 }
 
-.power-btn.ready .power-status {
-  background: rgba(109, 242, 138, 0.16);
-  border-color: var(--viridian);
-  color: var(--viridian);
+.power-btn.locked {
+  border-style: dashed;
+  color: var(--muted-locked);
 }
 
-.power-btn.active .power-status {
-  background: rgba(44, 246, 255, 0.18);
+.power-btn.locked .power-status {
+  color: var(--muted-locked);
+}
+
+.power-btn.ready {
   border-color: var(--voltaic);
-  color: #ffffff;
+  box-shadow:
+    0 0 14px rgba(44, 246, 255, 0.35),
+    inset 0 0 18px rgba(44, 246, 255, 0.15);
+}
+
+.power-btn.ready:hover:not(:disabled) {
+  border-color: var(--voltaic);
+  box-shadow:
+    0 0 18px rgba(44, 246, 255, 0.45),
+    inset 0 0 22px rgba(44, 246, 255, 0.22);
+}
+
+.power-btn.ready .power-status {
+  color: var(--acid-lime);
+}
+
+.power-btn.active,
+.power-btn.on {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: rgba(245, 185, 59, 0.14);
+}
+
+.power-btn.active .power-status,
+.power-btn.on .power-status {
+  color: var(--amber);
+}
+
+/* Cooldown is disabled but not locked: solid border, full-strength text, the fill shows the wait (#135). */
+.power-btn.cooldown,
+.power-btn.cooldown:disabled {
+  border-style: solid;
+  border-color: rgba(132, 190, 228, 0.5);
+  color: var(--chalk);
+  opacity: 1;
+  cursor: progress;
 }
 
 .power-btn.cooldown .power-status {
-  background: rgba(245, 185, 59, 0.14);
-  border-color: rgba(245, 185, 59, 0.45);
-  color: var(--amber);
+  color: var(--muted-txt);
 }
 
 /* =========================================================
@@ -772,5 +841,14 @@
   .power-btn:is(:interest-source, .interest-source),
   .prod-card:is(:interest-source, .interest-source) {
     anchor-name: --hud-active-anchor;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .insp-hp-fill,
+  .power-btn,
+  .dock-btn {
+    animation: none !important;
+    transition: none !important;
   }
 }

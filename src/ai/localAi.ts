@@ -8,6 +8,7 @@
  */
 
 import type { FactionId } from '../game/types.js';
+import { BUILDINGS, POWERS, getDefName, getFactionCallsign } from '../game/config.js';
 
 export const SUPPORTED_AI_FACTIONS: readonly FactionId[] = Object.freeze([
   'ironbloom',
@@ -56,7 +57,9 @@ export interface BanterContext {
 
 export interface PlaceKillCount {
   placeName: string;
+  /** Enemy units and buildings lost in view near this place (the sim records no killer, so not kills). */
   kills: number;
+  /** The local team's own units and buildings lost near this place. */
   losses?: number;
 }
 
@@ -218,35 +221,35 @@ const VALID_GRADES = new Set(['S', 'A', 'B', 'C', 'D']);
 export const FACTION_AI_PERSONAS: Readonly<Record<FactionId, FactionAiPersona>> = Object.freeze({
   ironbloom: {
     name: 'Ironbloom Syndicate',
-    callsign: 'Forge-Marshal',
+    callsign: getFactionCallsign('ironbloom'),
     primer:
       'You are the Forge-Marshal of Ironbloom Syndicate: blue-collar armored unionists forged in blast furnaces. Speak with gritty industrial solidarity, steel resolve, and blunt tactical confidence.',
     signoff: 'Steel holds. The Union endures.',
   },
   glassbone: {
     name: 'Glassbone Collective',
-    callsign: 'Prism Tactician',
+    callsign: getFactionCallsign('glassbone'),
     primer:
       'You are the Prism Tactician of Glassbone Collective: hyper-mobile desert glass-runners and laser theorists. Speak with clinical geometric precision, cold velocity, and refractive elegance.',
     signoff: 'Trajectory locked. Refraction complete.',
   },
   chitin: {
     name: 'Chitin Covenant',
-    callsign: 'Swarm Oracle',
+    callsign: getFactionCallsign('chitin'),
     primer:
       'You are the Swarm Oracle of Chitin Covenant: bio-synthetic Vitrix symbionts speaking as a collective hive. Use organic, crystalline, predatory metaphors with eerie serenity.',
     signoff: 'The carapace remembers. The crystal feeds.',
   },
   aurelia: {
     name: 'Aurelia Directorate',
-    callsign: 'Orbital Director',
+    callsign: getFactionCallsign('aurelia'),
     primer:
       'You are the Orbital Director of Aurelia Directorate: aristocratic corporate oligarchs commanding hover-fleets from LEO. Speak with polished executive hauteur and cold financial lethality.',
     signoff: 'Quarterly supremacy confirmed. Disconnecting.',
   },
   rustborn: {
     name: 'Rustborn Nomads',
-    callsign: 'Scrapjack',
+    callsign: getFactionCallsign('rustborn'),
     primer:
       'You are Scrapjack of the Rustborn Nomads: defiant wasteland scavengers and convoy raiders. Speak with wry, irreverent street grit and fierce independence.',
     signoff: 'Keep the rigs rolling and the scrap hot.',
@@ -268,7 +271,7 @@ const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly str
       'Core telemetry locked! Escort that carrier back to the foundry.',
     ],
     superweapon: [
-      'Catalyst beam inbound! Clear the blast zone and brace.',
+      'Orbital Slag-Hammer inbound! Clear the blast zone and brace.',
       'Orbital slag incoming—watch the ground turn to glass.',
     ],
     disaster: [
@@ -276,14 +279,17 @@ const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly str
       'Weather hazard {eventName} active. Union steel does not buckle.',
     ],
     yard_breach: [
-      'Construction Yard taking heavy fire! Rally all squads to HQ!',
-      'Structural integrity dropping on the Yard—drop everything and defend!',
+      'Union Foundry-Yard taking heavy fire! Rally all squads to HQ!',
+      'Structural integrity dropping on the Foundry-Yard—drop everything and defend!',
     ],
     match_start: [
       'Furnaces lit, shifts clocked in. Let us carve out this sector.',
-      'Harvesters rolling. Keep the power grid green and the tanks heavy.',
+      'Furnace Haulers rolling. Keep the power grid green and the Anvil HK-Tanks heavy.',
     ],
-    generic: ['Hold the perimeter and keep the refineries spinning.', 'Ironbloom line holding steady—push on my mark.'],
+    generic: [
+      'Hold the perimeter and keep the Smelter Refineries spinning.',
+      'Ironbloom line holding steady—push on my mark.',
+    ],
   },
   glassbone: {
     postBounty: [
@@ -299,16 +305,16 @@ const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly str
       'Core trajectory plotted. Do not let hostiles intercept the carrier.',
     ],
     superweapon: [
-      'Orbital prism discharge authorized. Target sector vaporizing.',
-      'Catalyst beam aligned—zero margin for target survival.',
+      'Solar Refraction Beam authorized. Target sector vaporizing.',
+      'Prism array aligned—zero margin for target survival.',
     ],
     disaster: [
       'Atmospheric anomaly {eventName} detected. Recalibrating sensor optics.',
       'Hazard alert: {eventName}. Maintain mobile dispersion.',
     ],
     yard_breach: [
-      'Primary Citadel envelope compromised! Reroute interceptors immediately!',
-      'HQ hull fracturing—converge all prism units on home coordinates.',
+      'Stealth Arcology envelope compromised! Reroute interceptors immediately!',
+      'Arcology hull fracturing—converge all prism units on home coordinates.',
     ],
     match_start: [
       'Optics calibrated. Outpace their economy before they settle.',
@@ -364,8 +370,8 @@ const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly str
       'Core telemetry routed to LEO. Guard our proprietary asset.',
     ],
     superweapon: [
-      'Orbital Lance authorized. Consider that district written off.',
-      'Catalyst strike deployed—clean, surgical, profitable.',
+      'Orbital Lance Liquidation authorized. Consider that district written off.',
+      'Directorate Lance deployed—clean, surgical, profitable.',
     ],
     disaster: [
       'Force majeure event: {eventName}. Protect high-value infrastructure.',
@@ -395,20 +401,20 @@ const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly str
       'We bagged a Singularity Core—wire that thing straight into the rig!',
     ],
     superweapon: [
-      'Dropping a sky-hammer! Better not be standing under it!',
-      'Catalyst beam away—that is gonna leave a wicked scrap pile!',
+      'Hellfire Sky-Hammer away! Better not be standing under it!',
+      'Dropping sky-fire—that is gonna leave a wicked scrap pile!',
     ],
     disaster: [
       'Heads up, {eventName} rolling in! Tie down the spare parts!',
       'Sector is going sideways with {eventName}. Ride the chaos!',
     ],
     yard_breach: [
-      'They are chewing on our main Yard! Turn every gun back home!',
-      'HQ is smoking! Get the rigs back here right now!',
+      'They are chewing on our Convoy Rig-Citadel! Turn every gun back home!',
+      'Rig-Hub is smoking! Get the rigs back here right now!',
     ],
     match_start: [
       'Engines coughing, scrap waiting. Let us strip this city bare.',
-      'Roll out the salvagers—every wreck is free armor.',
+      'Roll out the Junk-Picker Rigs—every wreck is free armor.',
     ],
     generic: ['If it moves, shoot it. If it smokes, salvage it.', 'Keep the convoys moving and the turrets loaded.'],
   },
@@ -658,7 +664,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
     mapLabel;
   const hotspotClause = topHotspot
     ? topHotspot.kills > 0
-      ? ` centered on ${topHotspot.placeName} (${topHotspot.kills} hostile kills)`
+      ? ` centered on ${topHotspot.placeName} (${topHotspot.kills} enemy losses seen)`
       : ` near ${topHotspot.placeName}`
     : fallbackPlace
       ? ` across ${fallbackPlace}`
@@ -691,7 +697,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
 
   const strengths = [];
   if (topHotspot && topHotspot.kills >= 2) {
-    strengths.push(`Held ${topHotspot.placeName} under pressure (${topHotspot.kills} enemy kills logged).`);
+    strengths.push(`Held ${topHotspot.placeName} under pressure (${topHotspot.kills} enemy losses seen there).`);
   }
   if (kdRatio >= 1.4 || enemiesDestroyed >= 10) {
     strengths.push(`Strong engagement trade ratio (${enemiesDestroyed} kills vs ${unitsLost} losses).`);
@@ -710,12 +716,15 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
     );
   }
 
+  const factionKey = (matchSummary.faction || 'ironbloom') as FactionId;
+  const reconPowerName = getDefName(POWERS.recon_sweep, factionKey);
+  const repairName = getDefName(BUILDINGS.repairbay, factionKey);
   const improvements = [];
   if (incomePerMin < 850) {
     improvements.push('Expand earlier to secondary Vitrix fields and Salvage Relays to sustain dual-factory output.');
   }
   if (unitsLost > Math.max(4, enemiesDestroyed)) {
-    improvements.push('Use attack-move formations and repair bays/drones to preserve veteran squads.');
+    improvements.push(`Use attack-move formations and ${repairName} drones to preserve veteran squads.`);
   }
   if (buildingsBuilt < 5) {
     improvements.push('Scale power and tech buildings faster to unlock Tier 2/3 armor and commander powers.');
@@ -724,7 +733,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
     improvements.push(
       improvements.length === 0
         ? 'Keep scouts cycling around contested Singularity Cores and caches for map control.'
-        : 'Coordinate Orbital Sat-Scan cooldowns before committing main armor columns.'
+        : `Coordinate ${reconPowerName} cooldowns before committing main armor columns.`
     );
   }
 
@@ -820,7 +829,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       tickers: readonly ((a: string, b: string, sector: string) => string)[];
       ads: readonly ((a: string, b: string) => string)[];
       shops: readonly ((tokenA: string, tokenB: string) => string)[];
-      loreTag: (siteName: string, place: string) => string;
     }
   >
 > = Object.freeze({
@@ -836,7 +844,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `HELIO SYNTH: LUXURY QUARTERS IN ${a}`,
     ],
     shops: [(a) => `${a} NOODLE SYNTH`, (_, b) => `${b} BIOMED LOUNGE`, (a) => `${a} DATA BROKER`],
-    loreTag: (site, place) => `Corporate telemetry keeps ${site} illuminated as commerce funnels past ${place}.`,
   },
   industrial: {
     tickers: [
@@ -850,7 +857,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `NO-STOP SHIFTS // ${a} REFINERY`,
     ],
     shops: [(a) => `${a} ARC WELDING`, (_, b) => `${b} STEAM WORKS`, (a) => `${a} ALLOY FOUNDRY`],
-    loreTag: (site, place) => `Exhaust fans and slag chutes at ${site} feed the heavy rigs working ${place}.`,
   },
   frontier: {
     tickers: [
@@ -864,7 +870,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `RUSTBORN FUEL — PURE OCTANE NEAR ${a}`,
     ],
     shops: [(a) => `${a} SALVAGE CO`, (_, b) => `${b} TURBINE YARD`, (a) => `${a} WATER STILLS`],
-    loreTag: (site, place) => `Wasteland crews use ${site} as a waypoint and parts cache on runs out of ${place}.`,
   },
   bio: {
     tickers: [
@@ -878,7 +883,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `CLEAN GENOMICS // ${a} QUARANTINE`,
     ],
     shops: [(a) => `${a} MYCO LABS`, (_, b) => `${b} SPORE APOTHECARY`, (a) => `${a} CRYO CLINIC`],
-    loreTag: (site, place) => `Bioluminescent Vitrix tendrils trace ${site}, leaking spore readings toward ${place}.`,
   },
   military: {
     tickers: [
@@ -892,7 +896,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `ENLIST TODAY — DEFEND ${a} SECTOR`,
     ],
     shops: [(a) => `${a} MUNITIONS`, (_, b) => `${b} ARMORY BAY`, (a) => `${a} COMBAT RATIONS`],
-    loreTag: (site, place) => `Reinforced sightlines make ${site} a natural fire-support anchor overlooking ${place}.`,
   },
   blackout: {
     tickers: [
@@ -906,7 +909,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `STATIC-FREE RADIOS // ${a} BUNKER`,
     ],
     shops: [(a) => `${a} BATTERY DEPOT`, (_, b) => `${b} DARKNET RELAY`, (a) => `${a} FLARE CO`],
-    loreTag: (site, place) => `Backup beacons flicker across ${site} while grid power cuts out around ${place}.`,
   },
 });
 
@@ -970,23 +972,17 @@ export function buildDeterministicMatchSignageCopy(
     .map((fn) => sanitizePlainText(fn(tokA, tokB), AI_COPY_SLOT_LIMITS.shopName).toUpperCase())
     .filter(Boolean);
 
+  // Fallback lore is the authored line per kit, unchanged: the input carries no site positions, so
+  // a district named here could be the wrong one.
   const siteLore: Record<string, string> = {};
   const sites = Array.isArray(input.sites) ? input.sites : [];
   for (let i = 0; i < sites.length; i++) {
     const s = sites[i];
     if (!s || !s.name) continue;
-    const siteName = sanitizePlainText(s.name, 40);
-    const nearestPlace = districts[i % Math.max(1, districts.length)] || placeA;
-    const base = sanitizePlainText(s.authoredLore || '', 95);
-    const tail = sanitizePlainText(bank.loreTag(siteName, nearestPlace), AI_COPY_SLOT_LIMITS.siteLore);
-    const combined =
-      base && base.toLowerCase().includes(nearestPlace.toLowerCase())
-        ? base
-        : base
-          ? sanitizePlainText(`${base} (${nearestPlace})`, AI_COPY_SLOT_LIMITS.siteLore)
-          : tail;
-    if (s.id) siteLore[s.id] = combined;
-    siteLore[s.name] = combined;
+    const authored = sanitizePlainText(s.authoredLore || '', AI_COPY_SLOT_LIMITS.siteLore);
+    if (!authored) continue;
+    if (s.id) siteLore[s.id] = authored;
+    siteLore[s.name] = authored;
   }
 
   return {
@@ -1079,6 +1075,9 @@ export class LocalAiManager {
   private _translatorApi: LocalTranslatorApi | null;
   private _baseSession: LocalLanguageModelSession | null;
   private _baseSessionPromise: Promise<LocalLanguageModelSession | null> | null;
+  /** One base session per sampling mode (#102); the mode is a create() option, not a prompt() one. */
+  private _modeSessions = new Map<SamplingMode, LocalLanguageModelSession>();
+  private _modeSessionPromises = new Map<SamplingMode, Promise<LocalLanguageModelSession | null>>();
   private _detector: LocalLanguageDetectorInstance | null;
   private _translators: Map<string, LocalTranslatorInstance>;
   private _cooldowns: Map<string, number>;
@@ -1397,6 +1396,58 @@ export class LocalAiManager {
     return this._baseSessionPromise;
   }
 
+  /**
+   * Base session for a sampling mode. Chrome takes `samplingMode` in `LanguageModel.create()` under the
+   * sampling-parameters origin trial; without the token create() rejects it, and the plain base session
+   * is used for that mode instead.
+   */
+  async _ensureModeSession(mode: SamplingMode): Promise<LocalLanguageModelSession | null> {
+    if (this._destroyed || !this._enabled) return null;
+    const ready = this._modeSessions.get(mode);
+    if (ready) return ready;
+    const pending = this._modeSessionPromises.get(mode);
+    if (pending) return pending;
+    const promise = (async () => {
+      const base = await this._ensureReadyBaseSession();
+      if (!base) return null;
+      const lm = this._getLanguageModelApi();
+      let session: LocalLanguageModelSession = base;
+      if (lm && typeof lm.create === 'function') {
+        try {
+          session = await lm.create({
+            ...MODEL_IO_OPTIONS,
+            samplingMode: mode,
+            initialPrompts: [
+              {
+                role: 'system',
+                content:
+                  'You are a terse cyberpunk RTS tactical communications officer for Malfuture. Respond in plain text only, never HTML or markdown.',
+              },
+            ],
+          });
+        } catch {
+          session = base;
+        }
+      }
+      if (this._destroyed || !this._enabled) {
+        if (session !== base) {
+          try {
+            session.destroy?.();
+          } catch {}
+        }
+        return null;
+      }
+      this._modeSessions.set(mode, session);
+      return session;
+    })();
+    this._modeSessionPromises.set(mode, promise);
+    try {
+      return await promise;
+    } finally {
+      this._modeSessionPromises.delete(mode);
+    }
+  }
+
   _trackAbortSignal(timeoutMs: number): { signal: AbortSignal; cleanup: () => void } {
     const controller = new AbortController();
     this._activeControllers.add(controller);
@@ -1477,7 +1528,7 @@ export class LocalAiManager {
     let cloned: LocalLanguageModelSession | null = null;
     const { signal, cleanup } = this._trackAbortSignal(this._promptTimeoutMs);
     try {
-      baseSession = await this._ensureReadyBaseSession();
+      baseSession = await this._ensureModeSession('creative');
       if (!baseSession) {
         return {
           text: fallbackText,
@@ -1493,7 +1544,6 @@ export class LocalAiManager {
       const prompt = `${persona.primer}\nEvent: ${eventKey}. Context: ${ctxSummary}.\nReturn JSON {"text": "..."} with a 1-2 sentence in-character tactical radio transmission (max ${AI_COPY_SLOT_LIMITS.banterText} chars, plain text, no HTML).`;
       const raw = await cloned.prompt(prompt, {
         responseConstraint: BANTER_JSON_SCHEMA,
-        samplingMode: 'creative' satisfies SamplingMode,
         signal,
       });
       let extracted = '';
@@ -1551,7 +1601,7 @@ export class LocalAiManager {
       return fallback;
     }
 
-    const baseSession = await this._ensureReadyBaseSession();
+    const baseSession = await this._ensureModeSession('predictable');
     if (!baseSession) {
       return fallback;
     }
@@ -1569,29 +1619,31 @@ export class LocalAiManager {
       );
       const reasonLabel = sanitizePlainText(matchSummary.victoryReason || matchSummary.reason || '', 80);
       const opponentSummary = sanitizePlainText(summarizeOpponents(matchSummary), 160);
-      const compactSummary = sanitizePlainText(
-        JSON.stringify({
-          ...matchSummary,
-          durationSec: Math.round(durationSec),
-          ...(reasonLabel ? { victoryReason: reasonLabel } : {}),
-          ...(opponentSummary ? { opponents: opponentSummary } : {}),
-        }),
-        900
-      );
+      // Named fields, not a truncated dump: every count reaches the model, and only the places that
+      // have counts (top six) are named.
+      const num = (v: unknown): number => Math.max(0, Math.round(Number(v ?? 0)) || 0);
+      const mapLabel = sanitizePlainText(matchSummary.mapName || '', 40);
+      const placeLines = (Array.isArray(matchSummary.placeKillCounts) ? matchSummary.placeKillCounts : [])
+        .filter((e) => e && typeof e.placeName === 'string' && e.placeName.trim())
+        .slice(0, 6)
+        .map(
+          (e) => `${sanitizePlainText(e.placeName, 40)}: ${num(e.kills)} enemy losses seen, ${num(e.losses)} own losses`
+        );
       const prompt = [
         `${persona.primer}`,
-        `Analyze this completed RTS match telemetry and produce a concise Orbital Tactical Debrief JSON:`,
-        compactSummary,
+        `Analyze this completed RTS match and produce a concise Orbital Tactical Debrief JSON.`,
+        `Outcome: ${matchSummary.victory ? 'victory' : 'defeat'}${mapLabel ? ` on ${mapLabel}` : ''} after ${Math.round(durationSec / 60)} min.`,
+        `Stats: ${num(stats.enemiesDestroyed)} enemies destroyed, ${num(stats.unitsLost)} units lost, ${num(stats.unitsTrained)} units trained, ${num(stats.buildingsBuilt)} buildings built, ${num(stats.creditsHarvested)} credits harvested.`,
+        placeLines.length > 0 ? `Fighting by place: ${placeLines.join('; ')}.` : '',
         reasonLabel ? `Victory condition / reason: ${reasonLabel}.` : '',
         opponentSummary ? `Opponents faced: ${opponentSummary}.` : '',
-        `Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, 1-2 sentence turningPoint referencing match outcome/opponents and contested map place names or placeKillCounts when provided, 2-3 strengths, 2 improvements, and a short commanderSignoff.`,
+        `Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, 1-2 sentence turningPoint referencing the outcome, opponents and the places above when given (name no other place), 2-3 strengths, 2 improvements, and a short commanderSignoff.`,
       ]
         .filter(Boolean)
         .join('\n');
 
       const raw = await cloned.prompt(prompt, {
         responseConstraint: DEBRIEF_JSON_SCHEMA,
-        samplingMode: 'predictable' satisfies SamplingMode,
         signal,
       });
 
@@ -1656,7 +1708,7 @@ export class LocalAiManager {
       return fallback;
     }
 
-    const baseSession = await this._ensureReadyBaseSession();
+    const baseSession = await this._ensureModeSession('creative');
     if (!baseSession) {
       return fallback;
     }
@@ -1699,7 +1751,6 @@ export class LocalAiManager {
       ].join('\n');
       const raw = await cloned.prompt(prompt, {
         responseConstraint: TICKER_JSON_SCHEMA,
-        samplingMode: 'creative' satisfies SamplingMode,
         signal,
       });
       let extracted = '';
@@ -1748,7 +1799,7 @@ export class LocalAiManager {
       return fallback;
     }
 
-    const baseSession = await this._ensureReadyBaseSession();
+    const baseSession = await this._ensureModeSession('creative');
     if (!baseSession) {
       return fallback;
     }
@@ -1783,7 +1834,6 @@ export class LocalAiManager {
 
       const raw = await cloned.prompt(prompt, {
         responseConstraint: SIGNAGE_BATCH_JSON_SCHEMA,
-        samplingMode: 'predictable' satisfies SamplingMode,
         signal,
       });
       const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as {
@@ -1813,7 +1863,8 @@ export class LocalAiManager {
               .slice(0, 4)
           : [];
 
-        const siteLore: Record<string, string> = { ...fallback.siteLore };
+        // Model lore only, and only for sites that were sent: the model must not name new places.
+        const siteLore: Record<string, string> = {};
         const inputSites = Array.isArray(input.sites) ? input.sites : [];
         if (Array.isArray(parsed.siteLore)) {
           for (const entry of parsed.siteLore) {
@@ -1824,12 +1875,9 @@ export class LocalAiManager {
             const matched = inputSites.find(
               (s) => s.name.trim().toLowerCase() === sName.toLowerCase() || s.id === sName
             );
-            if (matched) {
-              if (matched.id) siteLore[matched.id] = lore;
-              siteLore[matched.name] = lore;
-            } else {
-              siteLore[sName] = lore;
-            }
+            if (!matched) continue;
+            if (matched.id) siteLore[matched.id] = lore;
+            siteLore[matched.name] = lore;
           }
         }
 
@@ -1958,6 +2006,14 @@ export class LocalAiManager {
   }
 
   _destroyBaseSession(): void {
+    for (const session of this._modeSessions.values()) {
+      if (session === this._baseSession) continue;
+      try {
+        session.destroy?.();
+      } catch {}
+    }
+    this._modeSessions.clear();
+    this._modeSessionPromises.clear();
     if (this._baseSession) {
       try {
         this._baseSession.destroy?.();

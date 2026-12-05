@@ -2,16 +2,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE } from '../src/engine/math.js';
-import { CAMERA_DEFAULTS, RTSCamera } from '../src/engine/camera.js';
-import {
-  CAMERA_PATH_FIXED_PITCH_DEG,
-  applyCameraPathPose,
-  buildMatchIntroPath,
-  buildPlaceTourPath,
-  sampleCameraPath,
-} from '../src/engine/cameraPath.js';
-import { createMatchIntroOverlay } from '../src/ui/matchIntro.js';
+import { TILE_SIZE } from '../src/engine/math.js';
 import { Simulation } from '../src/game/simulation.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import {
@@ -63,27 +54,13 @@ import { InputController, NATIVE_RTS_LOCK_KEYS } from '../src/game/input.js';
 import { PerfGovernor, PERF_RELIEF_LEVELS } from '../src/engine/perfGovernor.js';
 import { WakeLockManager } from '../src/engine/wakeLock.js';
 import {
-  attachFallbackTooltip,
-  installAnchoredContainerQueries,
-  installSafariHintGuard,
-  positionAnchoredFallback,
   supportsHintPopover,
+  installSafariHintGuard,
+  installAnchoredContainerQueries,
   wirePopoverAria,
+  positionAnchoredFallback,
+  attachFallbackTooltip,
 } from '../src/ui/popoverHelpers.js';
-import {
-  clearIntroSettingsMemoryFallback,
-  DEFAULT_MATCH_INTRO_MODE,
-  DEFAULT_RESET_CAMERA_AT_START,
-  hasVisitedMap,
-  INTRO_SETTINGS_STORAGE_KEY,
-  loadIntroSettings,
-  markMapVisited,
-  MatchIntroSession,
-  prefersReducedMotion,
-  resolveMatchCameraPose,
-  saveIntroSettings,
-  shouldPlayMatchIntro,
-} from '../src/game/introSettings.js';
 
 function createEventTargetMock(extra = {}) {
   const listeners = new Map();
@@ -2312,9 +2289,12 @@ test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_
     true,
     'Explored hazards must appear'
   );
-  assert.ok(geoFogged.places.every((p) => typeof p.explored === 'boolean'));
-  assert.ok(geoFogged.links.every((l) => typeof l.explored === 'boolean'));
-  assert.ok(geoFogged.crossings.every((c) => typeof c.explored === 'boolean'));
+  // Only explored places are listed, so every listed place, link end and crossing is on explored ground.
+  const exploredAt = (tx, tz) => sim.fog.grid[Math.floor(tz) * sim.fog.size + Math.floor(tx)] !== FOG_UNEXPLORED;
+  assert.ok(geoFogged.places.every((p) => exploredAt(p.tx, p.tz)));
+  const listedNames = new Set(geoFogged.places.map((p) => p.name));
+  assert.ok(geoFogged.links.every((l) => listedNames.has(l.fromName) && listedNames.has(l.toName)));
+  assert.ok(geoFogged.crossings.every((c) => exploredAt(c.tx, c.tz)));
 
   const objFogged = JSON.parse(await registered.get('get_map_objectives').tool.execute({}));
   assert.equal(
@@ -2337,16 +2317,46 @@ test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_
   assert.equal(idRouteRes.ok, false);
   assert.match(idRouteRes.error, /canonical place name/i);
 
+  // Give the hidden place a road, so only the fog gate can refuse the route. The rule-site reveal above
+  // also uncovered its corner, so fog it again first.
+  for (let tz = farTz - 4; tz < sim.fog.size; tz++) {
+    for (let tx = farTx - 4; tx < sim.fog.size; tx++) sim.fog.grid[tz * sim.fog.size + tx] = FOG_UNEXPLORED;
+  }
+  const linkFrom = sim.map.worldGraph.places[0];
+  sim.map.worldGraph.links.push({
+    id: sim.map.worldGraph.links.length,
+    from: linkFrom.id,
+    to: hiddenScenePlaceId,
+    cls: 'arterial',
+    state: 'intact',
+    path: [
+      [linkFrom.tx, linkFrom.tz],
+      [farTx, farTz],
+    ],
+    crossings: [],
+  });
   const fogRouteRes = JSON.parse(
     await registered.get('find_route').tool.execute({
-      from: sim.map.worldGraph.places[0].name,
+      from: linkFrom.name,
       to: 'Hidden Reactor Ruin',
     })
   );
   assert.equal(fogRouteRes.ok, false);
+  assert.match(fogRouteRes.error, /Unknown or unexplored place "Hidden Reactor Ruin"/);
 
   const basePlaces = sim.map.worldGraph.places.filter((p) => p.kind === 'base');
   assert.ok(basePlaces.length >= 2);
+  // Unexplored places follow the minimap rule: a route to a fogged base fails like an unknown name.
+  const fogBaseRes = JSON.parse(
+    await registered.get('find_route').tool.execute({ from: basePlaces[0].name, to: basePlaces[1].name })
+  );
+  const unknownRes = JSON.parse(
+    await registered.get('find_route').tool.execute({ from: basePlaces[0].name, to: 'No Such Place' })
+  );
+  assert.equal(fogBaseRes.ok, false);
+  assert.equal(fogBaseRes.error.replace(basePlaces[1].name, 'X'), unknownRes.error.replace('No Such Place', 'X'));
+  // Once every graph place has been explored, the base-to-base route resolves.
+  for (const p of sim.map.worldGraph.places) revealDisk(p.tx, p.tz, 0);
   const routeRes = JSON.parse(
     await registered.get('find_route').tool.execute({
       from: basePlaces[0].name,
@@ -2415,9 +2425,27 @@ test('WebMcpBridge exposes FoW-clean worldGraph geography, find_route, describe_
   prodBridge.syncMatchState({ inMatch: true, modalOpen: false });
   assert.equal(prodRegistered.has('audit_map'), false, 'audit_map must be absent when dev tools are disabled');
 
-  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  const webmcpSrc = fs.readFileSync(path.join(rootDir, 'src/net/webmcp.ts'), 'utf8');
-  assert.match(webmcpSrc, /import\.meta\.env\?\.DEV/, 'audit_map must be gated on import.meta.env?.DEV');
+  // The shipped gate: a production build (import.meta.env.DEV false) registers no audit_map, even with
+  // the runtime option left at its default.
+  const { vi } = await import('vitest');
+  vi.stubEnv('DEV', false);
+  const shippedRegistered = new Map();
+  const shippedBridge = new WebMcpBridge({
+    modelContext: {
+      registerTool(tool) {
+        shippedRegistered.set(tool.name, tool);
+      },
+    },
+    getSim: () => sim,
+  });
+  try {
+    shippedBridge.syncMatchState({ inMatch: true, modalOpen: false });
+    assert.equal(shippedRegistered.has('find_route'), true);
+    assert.equal(shippedRegistered.has('audit_map'), false, 'audit_map must be absent from a production build');
+  } finally {
+    shippedBridge.destroy();
+    vi.unstubAllEnvs();
+  }
 
   prodBridge.destroy();
   bridge.destroy();
@@ -2507,7 +2535,8 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   assert.ok(debriefOffline.turningPoint.includes('Vesper Viaduct') && debriefOffline.turningPoint.includes('11'));
   assert.ok(debriefOffline.strengths.some((s) => s.includes('Vesper Viaduct')));
 
-  // 2. Online mock LanguageModel verifies EVERY prompt carries responseConstraint + samplingMode (never temperature/topK)
+  // 2. Online mock LanguageModel: every prompt carries responseConstraint; samplingMode is a create() option
+  // (one session per mode), never a prompt() one, and raw temperature/topK are never passed.
   const recordedCalls = [];
   const mockLanguageModel = {
     async availability() {
@@ -2516,16 +2545,14 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
     async create(createOpts) {
       assert.equal('temperature' in (createOpts || {}), false, 'create() must not pass raw temperature');
       assert.equal('topK' in (createOpts || {}), false, 'create() must not pass raw topK');
+      const mode = createOpts?.samplingMode ?? null;
       return {
         async clone() {
           return {
             async prompt(promptText, opts) {
-              recordedCalls.push({ promptText, opts });
+              recordedCalls.push({ promptText, opts, mode });
               assert.ok(opts?.responseConstraint, 'Every prompt call must pass responseConstraint');
-              assert.ok(
-                opts?.samplingMode === 'creative' || opts?.samplingMode === 'predictable',
-                'Every prompt call must specify samplingMode'
-              );
+              assert.equal('samplingMode' in (opts || {}), false, 'samplingMode belongs to create()');
               assert.equal('temperature' in (opts || {}), false, 'prompt() must not pass raw temperature');
               assert.equal('topK' in (opts || {}), false, 'prompt() must not pass raw topK');
 
@@ -2579,9 +2606,12 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   const batch = await ai.generateMatchSignageCopyBatch({ ...sampleInput, signTone: 'corporate' });
   assert.equal(batch.source, 'ai');
   assert.equal(recordedCalls.length, 1, 'Signage batch must execute in ONE prompt call');
-  assert.equal(recordedCalls[0].opts.samplingMode, 'predictable');
+  assert.equal(recordedCalls[0].mode, 'creative', 'ads and shop names use the creative session');
   assert.ok(batch.tickerLines[0].includes('VESPER VIADUCT'));
   assert.ok(batch.siteLore['site_tower'].includes('Slag Quarter'));
+  // The place names reach the model: they are in the prompt text, not only in the mock's reply.
+  assert.ok(recordedCalls[0].promptText.includes('Cooling Tower Nine'));
+  assert.ok(recordedCalls[0].promptText.includes('Slag Quarter'));
 
   const tickerAi = await ai.generateSectorTickerHeadline({
     mapName: 'Rustbasin Fringe',
@@ -2589,15 +2619,17 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
     landmarkNames: ['Cooling Tower Nine'],
   });
   assert.equal(tickerAi.source, 'ai');
-  assert.equal(recordedCalls[1].opts.samplingMode, 'creative');
+  assert.equal(recordedCalls[1].mode, 'creative');
+  assert.ok(recordedCalls[1].promptText.includes('Cooling Tower Nine'));
 
   const banterAi = await ai.generateFactionBanter({
     faction: 'ironbloom',
     event: 'match_start',
-    placeNames: ['Slag Quarter'],
+    context: { placeNames: ['Slag Quarter'] },
   });
   assert.equal(banterAi.source, 'ai');
-  assert.equal(recordedCalls[2].opts.samplingMode, 'creative');
+  assert.equal(recordedCalls[2].mode, 'creative');
+  assert.ok(recordedCalls[2].promptText.includes('Slag Quarter'), 'banter context reaches the prompt');
 
   const debriefAi = await ai.generateOrbitalDebrief({
     victory: true,
@@ -2606,7 +2638,8 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
     placeKillCounts: [{ placeName: 'Vesper Viaduct', kills: 11, losses: 2 }],
   });
   assert.equal(debriefAi.source, 'ai');
-  assert.equal(recordedCalls[3].opts.samplingMode, 'predictable');
+  assert.equal(recordedCalls[3].mode, 'predictable');
+  assert.ok(recordedCalls[3].promptText.includes('Vesper Viaduct: 11 enemy losses seen'));
   assert.ok(debriefAi.turningPoint.includes('Vesper Viaduct'));
 
   // 3. Zero src/ai/ imports inside src/game/
@@ -2640,357 +2673,305 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   ai.destroy();
 });
 
-// ============================================================================
-// #103, #105, #110 CameraPath, MatchIntro Overlay & WebMCP tour_map
-// ============================================================================
-test('cameraPath (#103): fixed 48° pitch, player-side bounds, exact defaultPose & preserved saved zoom', () => {
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 1337 });
-  const graph = sim.map?.worldGraph;
-  assert.ok(graph && Array.isArray(graph.places) && graph.places.length > 0);
-  const graphBefore = JSON.stringify(graph);
+test('Observer gate: replay viewers and spectating hosts cannot surrender (#123)', async () => {
+  const { ObserverGate } = await import('../src/game/observerGate.js');
+  const state = { playbackActive: false, spectatorHost: false, localTeam: 0 };
+  const gate = new ObserverGate(() => state);
+  assert.equal(gate.canSurrender(false), true, 'a player with a team can surrender a running match');
+  assert.equal(gate.canSurrender(true), false, 'nothing to surrender once the match is over');
+  state.playbackActive = true;
+  assert.equal(gate.canSurrender(false), false, 'a replay viewer cannot surrender');
+  state.playbackActive = false;
+  state.spectatorHost = true;
+  assert.equal(gate.canSurrender(false), false, 'a spectating host cannot surrender');
+  state.spectatorHost = false;
+  state.localTeam = -1;
+  assert.equal(gate.canSurrender(false), false, 'a client with no team cannot surrender');
 
-  const p0Spawn = sim.map.spawns[0];
-  const p1Spawn = sim.map.spawns[1];
-  const spawnWorld = { x: (p0Spawn.tx + 0.5) * TILE_SIZE, z: (p0Spawn.tz + 0.5) * TILE_SIZE };
-  const enemyWorld = { x: (p1Spawn.tx + 0.5) * TILE_SIZE, z: (p1Spawn.tz + 0.5) * TILE_SIZE };
+  // The surrender handler asks the gate before it surrenders, toasts or sends the chat line.
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const body = mainSrc.slice(mainSrc.indexOf('const handleSurrender = () => {'));
+  const guard = body.indexOf('observerGate.canSurrender(');
+  assert.ok(guard > 0 && guard < body.indexOf('surrenderTeam'), 'the gate is asked first');
+  // The command menu's two-step surrender is offered only when the gate allows it.
+  assert.match(
+    mainSrc,
+    /canSurrender: !replayManager\.playback && observerGate\.canSurrender\(Boolean\(sim\?\.gameOver\)\)/
+  );
+});
 
-  const savedZoomHeight = 72;
-  const defaultPose = { x: spawnWorld.x, z: spawnWorld.z, height: savedZoomHeight };
-  const introPath = buildMatchIntroPath(graph, spawnWorld, defaultPose, {
-    enemySpawns: [enemyWorld],
+test('Observer gate: replay playback and spectator hosts refuse every local command path, with or without a fog POV (#123)', async () => {
+  const { ObserverGate, createPovSimView, PovViewCache, isVoiceActionAllowedWhileObserving } =
+    await import('../src/game/observerGate.js');
+  const { computeSimCheckpointHash } = await import('../src/game/replayManager.js');
+
+  // 1. One flag: playback (playing, paused, seeking or ended), spectator host, or no local team.
+  const state = { playbackActive: false, spectatorHost: false, localTeam: 0 };
+  const gate = new ObserverGate(() => state);
+  assert.equal(gate.isObserving(), false, 'a player with a team commands normally');
+  state.playbackActive = true;
+  assert.equal(gate.isObserving(), true, 'replay playback observes whether it is playing or paused');
+  state.playbackActive = false;
+  state.spectatorHost = true;
+  assert.equal(gate.isObserving(), true, 'a spectator host observes');
+  state.spectatorHost = false;
+  state.localTeam = -1;
+  assert.equal(gate.isObserving(), true, 'no local team observes');
+
+  // 2. The POV is a render view: the sim's localTeam, playerTeam and fog never change.
+  const sim = new Simulation({
+    mapId: 'rustbasin',
+    enableAI: false,
+    seed: 505,
+    localTeam: -1,
+    slots: [
+      { faction: 'ironbloom', isHuman: true },
+      { faction: 'glassbone', isHuman: true },
+    ],
   });
+  const simFog = sim.fog;
+  const pov = createPovSimView(sim, 1);
+  assert.equal(pov.view.localTeam, 1);
+  assert.equal(pov.view.playerTeam, 1);
+  assert.notEqual(pov.view.fog, simFog);
+  assert.deepEqual(Array.from(pov.view.fog.grid), Array.from(sim.teamFogs[1].grid));
+  pov.view.localTeam = 0;
+  pov.view.propsDirty = true;
+  assert.equal(sim.localTeam, -1, 'POV never writes sim.localTeam');
+  assert.equal(sim.playerTeam ?? -1, -1);
+  assert.equal(sim.fog, simFog, 'POV never swaps sim.fog');
+  assert.equal(sim.propsDirty, true, 'render-side dirty flags still reach the sim');
+  const cache = new PovViewCache();
+  assert.equal(cache.get(sim, 1), cache.get(sim, 1), 'one view per sim and team');
 
-  assert.equal(CAMERA_PATH_FIXED_PITCH_DEG, 48);
-  assert.equal(introPath.fixedPitchDeg, 48);
-  assert.equal(introPath.durationSec, 10);
-  assert.ok(introPath.keyframes.length >= 6);
-
-  // Every sampled keyframe stays strictly closer to player spawn than enemy spawn (never crosses to enemy side)
-  for (let t = 0; t <= introPath.durationSec; t += 0.25) {
-    const sample = sampleCameraPath(introPath, t);
-    assert.equal(sample.pitchDeg, 48);
-    assert.ok(sample.x >= 0 && sample.x <= WORLD_SIZE);
-    assert.ok(sample.z >= 0 && sample.z <= WORLD_SIZE);
-    const dPlayer = Math.hypot(sample.x - spawnWorld.x, sample.z - spawnWorld.z);
-    const dEnemy = Math.hypot(sample.x - enemyWorld.x, sample.z - enemyWorld.z);
-    assert.ok(
-      dPlayer <= dEnemy,
-      `Intro sample at t=${t} must stay on player side (dPlayer=${dPlayer.toFixed(1)}, dEnemy=${dEnemy.toFixed(1)})`
-    );
+  // 3. Every input path is refused while read-only, with units of a POV team selected.
+  const calls = [];
+  for (const key of Object.getOwnPropertyNames(Object.getPrototypeOf(sim))) {
+    if (!/^(issue|queue|place|sell|repair|toggle|execute|cancel|upgrade|setRally|launch|deploy|pack)/.test(key))
+      continue;
+    if (typeof sim[key] !== 'function') continue;
+    const orig = sim[key].bind(sim);
+    sim[key] = (...args) => {
+      calls.push(key);
+      return orig(...args);
+    };
+  }
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const mockWindow = createEventTargetMock();
+  globalThis.window = mockWindow;
+  globalThis.document = createEventTargetMock({ documentElement: createEventTargetMock() });
+  const canvas = createEventTargetMock({
+    clientWidth: 1280,
+    clientHeight: 720,
+    style: { cursor: '' },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+  });
+  const yard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  const tank = sim.spawnUnit(1, 'tank', yard.x + 6, yard.z);
+  const enemy = sim.spawnUnit(0, 'tank', yard.x + 12, yard.z);
+  const uiState = {
+    selectedIds: [tank.id, yard.id],
+    selectedMapObject: null,
+    mode: 'normal',
+    placement: { active: true, type: 'power', tx: yard.tx + 8, tz: yard.tz, valid: true },
+    marquee: { active: false, x0: 0, y0: 0, x1: 0, y1: 0 },
+    orderMarkers: [],
+  };
+  const dispatched = [];
+  const controller = new InputController(canvas, {
+    camera: { targetX: 50, targetZ: 50, goalTargetX: 50, goalTargetZ: 50, yaw: 0.78, height: 32, jumpTo() {} },
+    getSim: () => pov.view,
+    uiState,
+    dispatchCommand: (cmd, payload) => {
+      dispatched.push({ cmd, payload });
+      return false;
+    },
+  });
+  try {
+    controller.setReadOnly(true);
+    const hashBefore = computeSimCheckpointHash(sim);
+    controller.screenToWorld = () => ({ wx: enemy.x, wz: enemy.z });
+    for (const code of ['KeyZ', 'KeyS', 'KeyA', 'KeyP', 'KeyX', 'KeyH', 'Delete']) {
+      mockWindow.dispatchEvent({ type: 'keydown', code, preventDefault() {} });
+      mockWindow.dispatchEvent({ type: 'keyup', code, preventDefault() {} });
+    }
+    controller._handleRightClick({ shiftKey: false });
+    controller._issueAttackMoveAtPointer({ shiftKey: false });
+    controller._issuePatrolAtPointer({ shiftKey: false });
+    controller._confirmPlacement();
+    controller._castPowerAtPointer('catalyst_strike');
+    controller._castCalldownAtPointer('reconSweep');
+    controller._issueRallyAtPointer();
+    controller._repairAtPointer();
+    controller._sellAtPointer();
+    controller._setRally(sim, [yard.id], enemy.x, enemy.z);
+    assert.equal(controller._getLocalTeam(pov.view), -1, 'read-only input owns no team');
+    assert.deepEqual(dispatched, [], 'no command leaves read-only input');
+    assert.deepEqual(calls, [], 'no sim mutation runs from read-only input');
+    assert.equal(yard.rallyPoint ?? null, null);
+    for (let i = 0; i < 20; i++) sim.step(1 / 20);
+    const ref = new Simulation({
+      mapId: 'rustbasin',
+      enableAI: false,
+      seed: 505,
+      localTeam: -1,
+      slots: [
+        { faction: 'ironbloom', isHuman: true },
+        { faction: 'glassbone', isHuman: true },
+      ],
+    });
+    ref.spawnUnit(1, 'tank', yard.x + 6, yard.z);
+    ref.spawnUnit(0, 'tank', yard.x + 12, yard.z);
+    assert.equal(computeSimCheckpointHash(ref), hashBefore);
+    for (let i = 0; i < 20; i++) ref.step(1 / 20);
+    assert.equal(computeSimCheckpointHash(sim), computeSimCheckpointHash(ref), 'observer input left the sim as it was');
+  } finally {
+    controller.destroy?.();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
   }
 
-  // Final sample lands on exact defaultPose and preserves saved zoom
-  const endSample = sampleCameraPath(introPath, introPath.durationSec);
-  assert.equal(endSample.x, defaultPose.x);
-  assert.equal(endSample.z, defaultPose.z);
-  assert.equal(endSample.height, savedZoomHeight);
-  assert.equal(endSample.done, true);
-
-  // Apply to RTSCamera enforces 48° pitch and exact target/height
-  const cam = new RTSCamera({ height: savedZoomHeight });
-  applyCameraPathPose(cam, endSample);
-  assert.equal(cam.targetX, defaultPose.x);
-  assert.equal(cam.targetZ, defaultPose.z);
-  assert.equal(cam.height, savedZoomHeight);
-  assert.ok(Math.abs(cam.pitch - (CAMERA_DEFAULTS.pitchDeg * Math.PI) / 180) < 1e-6);
-
-  // Pure render-only reading of worldGraph (zero mutation)
-  assert.equal(JSON.stringify(graph), graphBefore);
-
-  // buildPlaceTourPath visits explored places and returns cleanly to returnPose
-  const explored = graph.places.slice(0, 3);
-  const returnPose = { x: 94, z: 212, height: 61 };
-  const tourPath = buildPlaceTourPath(graph, explored, returnPose);
-  assert.equal(tourPath.fixedPitchDeg, 48);
-  const tourStart = sampleCameraPath(tourPath, 0);
-  const tourEnd = sampleCameraPath(tourPath, tourPath.durationSec);
-  assert.equal(tourStart.x, returnPose.x);
-  assert.equal(tourStart.z, returnPose.z);
-  assert.equal(tourStart.height, returnPose.height);
-  assert.equal(tourEnd.x, returnPose.x);
-  assert.equal(tourEnd.z, returnPose.z);
-  assert.equal(tourEnd.height, returnPose.height);
-});
-
-test('matchIntro (#105): direct DOM title card & letterbox use .textContent, theme accent, and honor reduced-motion/skip', () => {
-  const makeMockEl = (tag) => {
-    const el = createDomElementMock(tag);
-    el.children = [];
-    el.parentNode = null;
-    el.appendChild = (child) => {
-      child.parentNode = el;
-      el.children.push(child);
-      return child;
-    };
-    el.removeChild = (child) => {
-      const idx = el.children.indexOf(child);
-      if (idx >= 0) el.children.splice(idx, 1);
-      child.parentNode = null;
-      return child;
-    };
-    return el;
-  };
-  const bodyEl = makeMockEl('body');
-  const appEl = makeMockEl('div');
-  appEl.id = 'app';
-  const mockDoc = {
-    body: bodyEl,
-    createElement: (tag) => makeMockEl(tag),
-    getElementById: (id) => (id === 'app' ? appEl : null),
-  };
-  appEl.ownerDocument = mockDoc;
-
-  const overlay = createMatchIntroOverlay(appEl);
-  bodyEl.classList.add('is-match-intro');
-  overlay.setCurtainOpacity(1);
-  assert.equal(overlay.curtain.style.opacity, '1.000');
-  assert.equal(overlay.curtain.hidden, false);
-
-  overlay.showLetterbox();
-  assert.equal(overlay.root.classList.contains('is-letterbox'), true);
-
-  // XSS-safe .textContent rendering + theme accent color
-  const xssTitle = '<img src=x onerror=alert(1)> Rustbasin';
-  overlay.showTitleCard({
-    mapName: xssTitle,
-    themeLine: 'Acid canyon highways & shattered overpasses.',
-    accentColor: '#ff8a2b',
-  });
-  assert.equal(overlay.titleEl.textContent, xssTitle);
-  assert.equal(overlay.themeEl.textContent, 'Acid canyon highways & shattered overpasses.');
-  assert.equal(overlay.ruleEl.style.backgroundColor, '#ff8a2b');
-  assert.equal(overlay.titleCard.hidden, false);
-  assert.equal(overlay.titleCard.classList.contains('is-visible'), true);
-
-  // Retract letterbox fades HUD back in
-  overlay.retractLetterboxAndShowHud();
-  assert.equal(overlay.root.classList.contains('is-letterbox'), false);
-  assert.equal(overlay.root.classList.contains('is-retracting'), true);
-  assert.equal(bodyEl.classList.contains('is-match-intro'), false);
-
-  // Reduced motion shows title without letterbox bars
-  overlay.showReducedMotionTitle({
-    mapName: 'Neon Monolith',
-    themeLine: 'Corporate glass towers in neon rain.',
-    accentColor: '#2cf6ff',
-  });
-  assert.equal(overlay.root.classList.contains('is-reduced-motion'), true);
-  assert.equal(overlay.root.classList.contains('is-letterbox'), false);
-  assert.equal(overlay.titleEl.textContent, 'Neon Monolith');
-
-  // Skip immediate resets synchronously
-  overlay.skipImmediate();
-  assert.equal(overlay.root.hidden, true);
-  assert.equal(overlay.titleCard.hidden, true);
-  assert.equal(overlay.curtain.hidden, true);
-  overlay.dispose();
-});
-
-test('WebMcpBridge tour_map (#110): visits explored place names only, rejects IDs & fogged places, returns to pose, mutates zero sim/fog', async () => {
-  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 1337 });
-  const graph = sim.map?.worldGraph;
-  assert.ok(graph && graph.places.length >= 2);
-
-  // No-op when document.modelContext is absent
-  const noopBridge = new WebMcpBridge({ getSim: () => sim });
-  assert.equal(noopBridge.isSupported(), false);
-  assert.equal(noopBridge.registerAll(), false);
-
-  // Reveal two canonical places and keep another place strictly fogged
-  sim.fog.grid.fill(FOG_UNEXPLORED);
-  const basePlace = graph.places.find((p) => p.kind === 'base');
-  const distPlace = graph.places.find((p) => p.kind === 'district' && p.name !== basePlace?.name);
-  const foggedPlace = graph.places.find(
-    (p) => p.id !== basePlace?.id && p.id !== distPlace?.id && Math.hypot(p.tx - basePlace.tx, p.tz - basePlace.tz) > 12
-  );
-  assert.ok(basePlace && distPlace && foggedPlace);
-
-  const markTileExplored = (tx, tz) => {
-    const gx = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(tx)));
-    const gz = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(tz)));
-    sim.fog.grid[gz * sim.fog.size + gx] = FOG_VISIBLE;
-  };
-  markTileExplored(basePlace.tx, basePlace.tz);
-  markTileExplored(distPlace.tx, distPlace.tz);
-
-  const fogBefore = Uint8Array.from(sim.fog.grid);
-  const tickBefore = sim.tick;
-  const unitsBefore = sim.units.length;
-  const buildingsBefore = sim.buildings.length;
-
+  // 4. WebMCP refuses while observing, paused or not.
   const registered = new Map();
-  const playedPaths = [];
-  const savedCameraPose = { x: 88, z: 244, height: 63, pitchDeg: 48 };
+  const mcpDispatched = [];
+  let paused = false;
   const bridge = new WebMcpBridge({
     modelContext: {
-      registerTool(tool, { signal }) {
-        registered.set(tool.name, { tool, signal });
+      registerTool(tool) {
+        registered.set(tool.name, tool);
       },
     },
     getSim: () => sim,
-    getLocalTeam: () => 0,
-    getCameraPose: () => ({ ...savedCameraPose }),
-    playCameraPath: (path) => {
-      playedPaths.push(path);
+    getLocalTeam: () => 1,
+    isPaused: () => paused,
+    isObserving: () => true,
+    dispatchCommand: (cmd, payload) => {
+      mcpDispatched.push({ cmd, payload });
       return true;
     },
   });
   bridge.syncMatchState({ inMatch: true, modalOpen: false });
-  const tourTool = registered.get('tour_map')?.tool;
-  assert.ok(tourTool, 'tour_map must be registered');
-
-  // Rejects numeric IDs
-  const idReject = JSON.parse(await tourTool.execute({ places: ['0', '1'] }));
-  assert.equal(idReject.ok, false);
-  assert.match(idReject.error, /name/i);
-
-  // Rejects unexplored places
-  const fogReject = JSON.parse(await tourTool.execute({ places: [basePlace.name, foggedPlace.name] }));
-  assert.equal(fogReject.ok, false);
-  assert.match(fogReject.error, /unexplored|unknown/i);
-  assert.equal(playedPaths.length, 0);
-
-  // Tours explored places by canonical name and returns cleanly to previous camera pose
-  const okTour = JSON.parse(await tourTool.execute({ places: [basePlace.name, distPlace.name] }));
-  assert.equal(okTour.ok, true);
-  assert.deepEqual(okTour.visitedPlaces, [basePlace.name, distPlace.name]);
-  assert.equal(okTour.fixedPitchDeg, 48);
-  assert.equal(playedPaths.length, 1);
-
-  const tourPath = playedPaths[0];
-  const endPose = sampleCameraPath(tourPath, tourPath.durationSec);
-  assert.equal(endPose.x, savedCameraPose.x);
-  assert.equal(endPose.z, savedCameraPose.z);
-  assert.equal(endPose.height, savedCameraPose.height);
-
-  // Zero tiles explored and zero simulation mutation
-  assert.deepEqual(sim.fog.grid, fogBefore);
-  assert.equal(sim.tick, tickBefore);
-  assert.equal(sim.units.length, unitsBefore);
-  assert.equal(sim.buildings.length, buildingsBefore);
+  for (const p of [false, true]) {
+    paused = p;
+    const res = JSON.parse(await registered.get('surrender').execute({}));
+    assert.equal(res.ok, false);
+    assert.match(res.error, /observer|replay|paused/i);
+  }
+  assert.deepEqual(mcpDispatched, []);
   bridge.destroy();
+
+  // 5. Voice: only camera, selection, pause and audio actions are allowed while observing.
+  for (const a of [
+    'train',
+    'build',
+    'stop',
+    'retreat',
+    'attackMove',
+    'power',
+    'upgradeYard',
+    'cancelBuild',
+    'packOrDeploy',
+  ]) {
+    assert.equal(isVoiceActionAllowedWhileObserving(a), false, `voice "${a}" is an order`);
+  }
+  for (const a of ['selectAllArmy', 'cameraHome', 'pause', 'toggleMute']) {
+    assert.equal(isVoiceActionAllowedWhileObserving(a), true);
+  }
+
+  // 6. main.ts: every local command entry point asks the gate first.
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const entry = (re) => {
+    const m = mainSrc.match(re);
+    assert.ok(m, `entry point ${re} exists`);
+    return mainSrc.slice(m.index, m.index + 400);
+  };
+  assert.match(entry(/const dispatchCommand = \(/), /isObserving\(\)/);
+  assert.match(entry(/const triggerProductionClick = \(/), /isObserving\(\)/);
+  assert.match(entry(/const activatePower = \(/), /isObserving\(\)/);
+  assert.match(entry(/const runPlayerCommand = \(/), /isObserving\(\)/);
+  assert.match(entry(/const handleVoiceCommand = \(/), /isObserving\(\)/);
+  assert.match(entry(/onIssueMove: \(/), /isObserving\(\)/);
+  assert.match(entry(/webMcp = new WebMcpBridge\(/), /isObserving\(\)/);
+  assert.doesNotMatch(mainSrc, /sim\.localTeam = idx|sim\.playerTeam = idx|sim\.fog = targetFog/);
 });
 
-test('Match intro settings persist safely (SSR/Node fallback), honor reduced motion & guards, preserve zoom, and skip in <100ms (#107)', () => {
-  // 1. SSR/Node fallback without global localStorage
-  clearIntroSettingsMemoryFallback();
-  const initialFallback = loadIntroSettings();
-  assert.equal(initialFallback.matchIntroMode, DEFAULT_MATCH_INTRO_MODE);
-  assert.equal(initialFallback.matchIntroMode, 'first_visit');
-  assert.equal(initialFallback.resetCameraAtStart, DEFAULT_RESET_CAMERA_AT_START);
-  assert.deepEqual(initialFallback.visitedMapIds, []);
+test('Issue #123: the mobile spectate bypass covers spectating only; every way into the full game restores the gate', async () => {
+  const { SpectatorBypass, spectatorBypassEnds } = await import('../src/game/observerGate.js');
+  const playing = { playbackActive: true, playbackEnded: false };
+  const cases = [
+    // [path, event, ends the bypass]
+    ['pause menu (MENU) over a replay still playing', { kind: 'lobby-open', isPauseMenu: true, ...playing }, false],
+    [
+      'MENU once the replay has ended',
+      { kind: 'lobby-open', isPauseMenu: true, playbackActive: true, playbackEnded: true },
+      true,
+    ],
+    [
+      'lobby opened with no replay playing (Exit, briefing lobby, load error)',
+      { kind: 'lobby-open', isPauseMenu: false, playbackActive: false, playbackEnded: false },
+      true,
+    ],
+    [
+      'MENU with no replay playing',
+      { kind: 'lobby-open', isPauseMenu: true, playbackActive: false, playbackEnded: false },
+      true,
+    ],
+    [
+      'endgame CHANGE SETUP after a replay',
+      { kind: 'lobby-open', isPauseMenu: false, playbackActive: true, playbackEnded: true },
+      true,
+    ],
+    ['setup lobby over a live replay', { kind: 'lobby-open', isPauseMenu: false, ...playing }, true],
+    ['Resume Autosave or Load Slot (restoreSavedPayload)', { kind: 'restore-save' }, true],
+    ['a skirmish or online match', { kind: 'start-match', isReplay: false }, true],
+    ['the replay itself starting', { kind: 'start-match', isReplay: true }, false],
+  ];
+  for (const [label, event, ends] of cases) {
+    assert.equal(spectatorBypassEnds(event), ends, label);
+    const bypass = new SpectatorBypass();
+    const seen = [];
+    bypass.onChange = (b) => seen.push(b.active);
+    bypass.start();
+    assert.equal(bypass.handle(event), ends, label);
+    assert.equal(bypass.active, !ends, label);
+    assert.deepEqual(seen, ends ? [true, false] : [true], `${label}: the gate is redrawn when the bypass ends`);
+  }
 
-  saveIntroSettings({ matchIntroMode: 'always', resetCameraAtStart: true, savedCameraHeight: 68 });
-  const reloadedFallback = loadIntroSettings();
-  assert.equal(reloadedFallback.matchIntroMode, 'always');
-  assert.equal(reloadedFallback.resetCameraAtStart, true);
-  assert.equal(reloadedFallback.savedCameraHeight, 68);
-  clearIntroSettingsMemoryFallback();
+  // A share link that fails to load ends the bypass with its reason, and a later end keeps it.
+  const failed = new SpectatorBypass();
+  failed.start();
+  assert.equal(failed.end('Replay could not load: Replay not found or expired.'), true);
+  assert.equal(failed.notice, 'Replay could not load: Replay not found or expired.');
+  assert.equal(failed.handle({ kind: 'start-match', isReplay: false }), false, 'already ended');
+  assert.equal(failed.notice, 'Replay could not load: Replay not found or expired.', 'the reason stays on the gate');
+  failed.start();
+  assert.equal(failed.notice, '', 'a new bypass clears the old reason');
 
-  // 2. Explicit localStorage mock + malformed JSON & quota error resilience
-  const backing = new Map();
-  const mockStorage = {
-    getItem: (k) => (backing.has(k) ? backing.get(k) : null),
-    setItem: (k, v) => backing.set(k, String(v)),
-    removeItem: (k) => backing.delete(k),
+  // Every lobby open, from any button, reports itself before the dialog shows.
+  const { DialogsController } = await import('../src/ui/dialogs.js');
+  const opened = [];
+  const fakeDialogs = {
+    skirmishDialog: { open: false, showModal() {} },
+    btnResumeSkirmish: null,
+    hasActiveMatch: true,
+    onLobbyOpen: (info) => opened.push(info.isPauseMenu),
+    applySettingsToUI() {},
+    _renderLobbyAll() {},
+    onPauseChange() {},
+    _syncOpenLobbiesPolling() {},
   };
-  backing.set(INTRO_SETTINGS_STORAGE_KEY, '{not-valid-json');
-  assert.equal(loadIntroSettings(mockStorage).matchIntroMode, 'first_visit');
+  DialogsController.prototype.openSkirmish.call(fakeDialogs, { isPauseMenu: true });
+  DialogsController.prototype.openSkirmish.call(fakeDialogs, { isPauseMenu: false });
+  assert.deepEqual(opened, [true, false]);
 
-  saveIntroSettings({ matchIntroMode: 'first_visit', resetCameraAtStart: false }, mockStorage);
-  assert.equal(
-    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: loadIntroSettings(mockStorage), reducedMotion: false }).play,
-    true
-  );
-
-  const afterVisit = markMapVisited('rustbasin', mockStorage);
-  assert.equal(hasVisitedMap('rustbasin', afterVisit), true);
-  assert.equal(
-    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: afterVisit, reducedMotion: false }).reason,
-    'already_visited'
-  );
-  assert.equal(shouldPlayMatchIntro({ mapId: 'bridgehead', settings: afterVisit, reducedMotion: false }).play, true);
-
-  // 'always' plays even on visited maps; 'never' suppresses even on unvisited maps
-  assert.equal(
-    shouldPlayMatchIntro({
-      mapId: 'rustbasin',
-      settings: { matchIntroMode: 'always', visitedMapIds: ['rustbasin'] },
-      reducedMotion: false,
-    }).play,
-    true
-  );
-  assert.equal(
-    shouldPlayMatchIntro({
-      mapId: 'bridgehead',
-      settings: { matchIntroMode: 'never', visitedMapIds: [] },
-      reducedMotion: false,
-    }).reason,
-    'setting_never'
-  );
-
-  // 3. Replays, reconnects, loaded saves, startPaused, and prefers-reduced-motion NEVER play intro
-  const alwaysSettings = { matchIntroMode: 'always', visitedMapIds: [] };
-  assert.equal(
-    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: alwaysSettings, isReplay: true, reducedMotion: false }).reason,
-    'replay'
-  );
-  assert.equal(
-    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: alwaysSettings, isReconnect: true, reducedMotion: false })
-      .reason,
-    'reconnect'
-  );
-  assert.equal(
-    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: alwaysSettings, isLoadedSave: true, reducedMotion: false })
-      .reason,
-    'loaded_save'
-  );
-  assert.equal(
-    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: alwaysSettings, startPaused: true, reducedMotion: false })
-      .reason,
-    'start_paused'
-  );
-  assert.equal(
-    shouldPlayMatchIntro({ mapId: 'rustbasin', settings: alwaysSettings, reducedMotion: true }).reason,
-    'reduced_motion'
-  );
-  assert.equal(prefersReducedMotion(null), false);
-  assert.equal(
-    prefersReducedMotion({ matchMedia: (q) => ({ matches: q.includes('prefers-reduced-motion: reduce') }) }),
-    true
-  );
-
-  // 4. Reset camera off preserves saved zoom; Reset camera on returns to default pose
-  const defaultPose = { x: 40, z: 240, height: 48, yaw: Math.PI * 0.25 };
-  const preserved = resolveMatchCameraPose(defaultPose, 76, false);
-  assert.equal(preserved.x, 40);
-  assert.equal(preserved.z, 240);
-  assert.equal(preserved.height, 76);
-
-  const resetPose = resolveMatchCameraPose(defaultPose, 76, true);
-  assert.equal(resetPose.height, 48);
-  assert.equal(resetPose.yaw, defaultPose.yaw);
-
-  // 5. Instant skip from frame 0 unlocks camera & HUD synchronously in < 100ms
-  const session = new MatchIntroSession();
-  const t0 = performance.now();
-  session.start({ playIntro: true, isMultiplayer: false, nowMs: t0 });
-  assert.equal(session.introPlaying, true);
-  assert.equal(session.cameraLocked, true);
-  assert.equal(session.hudLocked, true);
-  const skipRes = session.skip(performance.now());
-  assert.equal(skipRes.skipped, true);
-  assert.ok(skipRes.elapsedMs < 100, `Skip must complete in < 100ms (got ${skipRes.elapsedMs.toFixed(2)}ms)`);
-  assert.equal(session.cameraLocked, false);
-  assert.equal(session.hudLocked, false);
-  assert.equal(session.simClockHeld, false);
-
-  // 6. Settings modal HTML & DialogsController wiring check
-  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
-  assert.ok(indexHtml.includes('id="set-match-intro"'), 'Settings modal must expose #set-match-intro');
-  assert.ok(indexHtml.includes('id="set-reset-camera"'), 'Settings modal must expose #set-reset-camera');
-  assert.ok(indexHtml.includes('value="first_visit"'), '#set-match-intro must include first_visit');
-  assert.ok(indexHtml.includes('value="always"'), '#set-match-intro must include always');
-  assert.ok(indexHtml.includes('value="never"'), '#set-match-intro must include never');
+  // main.ts routes the lobby, restores and match starts through the helper, and the gate shows the notice.
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  assert.match(mainSrc, /onLobbyOpen: \(\{ isPauseMenu \}\) => \{\s*spectatorBypass\.handle\(\{\s*kind: 'lobby-open'/);
+  assert.match(mainSrc, /spectatorBypass\.handle\(\{ kind: 'restore-save' \}\)/);
+  assert.match(mainSrc, /spectatorBypass\.handle\(\{ kind: 'start-match', isReplay: Boolean\(opts\.isReplay\) \}\)/);
+  assert.match(mainSrc, /spectatorBypass\.end\(`Replay could not load: \$\{reason\}`\)/);
+  assert.match(mainSrc, /mobileGateNotice\.textContent = bypass\.notice/);
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.match(html, /id="mobile-gate-notice"[^>]*hidden/);
 });

@@ -77,6 +77,60 @@ export function selectFairCoverFields(
 }
 
 /**
+ * Groups cover fields one per player, for `selectFairCoverFields`. Each group takes, for spawn 0, a
+ * free field at walk d, and for every other spawn the free field whose walk from that spawn is
+ * closest to d; of all such groups the one whose spawns' nearest-field walks are most even is taken
+ * first, then the next from the fields left. Fields left over become groups of one, in index order.
+ * Pure and deterministic.
+ */
+export function groupCoverFieldsBySpawn(
+  walkDist: ReadonlyArray<ReadonlyArray<number>>,
+  spawnCount: number
+): number[][] {
+  const groups: number[][] = [];
+  const used = new Set<number>();
+  const walk = (f: number, s: number): number => {
+    const d = walkDist[f]?.[s];
+    return d !== undefined && Number.isFinite(d) ? d : Infinity;
+  };
+  while (spawnCount >= 2 && walkDist.length - used.size >= spawnCount) {
+    let bestGroup: number[] | null = null;
+    let bestSpread = Infinity;
+    for (let f0 = 0; f0 < walkDist.length; f0++) {
+      if (used.has(f0)) continue;
+      const d = walk(f0, 0);
+      if (!Number.isFinite(d)) continue;
+      const group = [f0];
+      for (let s = 1; s < spawnCount; s++) {
+        let pick = -1;
+        let gap = Infinity;
+        for (let f = 0; f < walkDist.length; f++) {
+          if (used.has(f) || group.includes(f)) continue;
+          const g = Math.abs(walk(f, s) - d);
+          if (g < gap) {
+            gap = g;
+            pick = f;
+          }
+        }
+        if (pick < 0) break;
+        group.push(pick);
+      }
+      if (group.length < spawnCount) continue;
+      const spread = coverFieldWalkSpread(nearestCoverFieldWalkPerSpawn(walkDist, group, spawnCount));
+      if (spread < bestSpread) {
+        bestSpread = spread;
+        bestGroup = group;
+      }
+    }
+    if (!bestGroup) break;
+    for (const f of bestGroup) used.add(f);
+    groups.push(bestGroup);
+  }
+  for (let f = 0; f < walkDist.length; f++) if (!used.has(f)) groups.push([f]);
+  return groups;
+}
+
+/**
  * Walk distance in tiles from a spawn distance field to tile (tx, tz). A field centre can sit on a
  * blocked ruin tile, so the nearest reachable tile within 2 and then 4 tiles is used.
  */

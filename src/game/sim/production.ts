@@ -3,7 +3,15 @@
  */
 
 import { WORLD_SIZE, clamp } from '../../engine/math.js';
-import { BUILDINGS, UNITS, RESEARCH, VETERANCY, getUnitSelfRepairDroneCount } from '../config.js';
+import {
+  BUILDINGS,
+  UNITS,
+  RESEARCH,
+  VETERANCY,
+  getDefName,
+  getDefShort,
+  getUnitSelfRepairDroneCount,
+} from '../config.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 
@@ -79,8 +87,9 @@ export const productionMethods = {
             if (this._simInitialized && this.time - (this._popCapWarnAt ?? -999) >= 3.0) {
               this._popCapWarnAt = this.time;
               const yard = this.buildings.find((b) => b.team === team && b.type === 'yard' && b.hp > 0);
+              const yardFac = this._getTeamFactionId(team);
               this.popups.push({
-                text: 'POP CAP — UPGRADE HQ!',
+                text: `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, yardFac)}!`,
                 x: yard?.x ?? 24,
                 y: (yard?.y ?? 0) + 3.4,
                 z: yard?.z ?? 24,
@@ -91,7 +100,7 @@ export const productionMethods = {
               });
               this.pushAlert(
                 'popcap',
-                'Population Cap reached — Upgrade Construction Yard!',
+                `Population Cap reached — Upgrade ${getDefName(BUILDINGS.yard, yardFac)}!`,
                 yard?.x ?? 24,
                 yard?.z ?? 24,
                 team
@@ -395,7 +404,8 @@ export const productionMethods = {
           this.pushAudioEvent('build_complete', { type: item.type, team: t });
           if (t === 0) {
             const yard = this.buildings.find((b) => b.team === 0 && b.type === 'yard');
-            this.pushAlert('ready', `${BUILDINGS[item.type].name} ready to place`, yard?.x || 24, yard?.z || 134, 0);
+            const bName = getDefName(BUILDINGS[item.type], this._getTeamFactionId(t)) || BUILDINGS[item.type].name;
+            this.pushAlert('ready', `${bName} ready to place`, yard?.x || 24, yard?.z || 134, 0);
           }
         }
       }
@@ -415,7 +425,8 @@ export const productionMethods = {
             if (t === (this.localTeam ?? 0)) {
               const yard = this.buildings.find((b) => b.team === t && b.hp > 0);
               const rDef = RESEARCH[resId];
-              this.pushAlert('research', `${rDef?.name || resId} complete!`, yard?.x || 24, yard?.z || 134, t);
+              const rName = (rDef && getDefName(rDef, this._getTeamFactionId(t))) || rDef?.name || resId;
+              this.pushAlert('research', `${rName} complete!`, yard?.x || 24, yard?.z || 134, t);
               this._emitAudioEvent({
                 kind: 'announce',
                 cue: 'research_complete',

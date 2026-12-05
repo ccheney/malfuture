@@ -3,7 +3,7 @@
  */
 
 import { MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
-import { REPAIR_CONFIG, BUILDINGS, UNITS } from '../config.js';
+import { REPAIR_CONFIG, BUILDINGS, UNITS, getDefName } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
 import type {
   SimBuildingState,
@@ -324,7 +324,8 @@ export const combatDamageMethods = {
       this.pushAlert('attack', 'UNDER ATTACK!', unit.x, unit.z, lt);
       if (this._simInitialized) {
         if (unit.type === 'harvester') {
-          this.pushAlertPing('unit_attack', unit.x, unit.z, 'HARVESTER UNDER ATTACK', 'harvester_under_attack');
+          const harvName = getDefName(UNITS.harvester, this._getTeamFactionId(unit.team)).toUpperCase();
+          this.pushAlertPing('unit_attack', unit.x, unit.z, `${harvName} UNDER ATTACK`, 'harvester_under_attack');
         } else {
           this.pushAlertPing('unit_attack', unit.x, unit.z, 'UNIT UNDER ATTACK', 'unit_under_attack');
         }
@@ -379,7 +380,10 @@ export const combatDamageMethods = {
     if (building.team === lt) {
       this.pushAlert('attack', 'BASE UNDER ATTACK!', building.x, building.z, lt);
       if (this._simInitialized) {
-        this.pushAlertPing('attack', building.x, building.z, 'BASE UNDER ATTACK', 'under_attack');
+        // A yard hit keeps its ping, toast and sound; yard_under_attack / yard_critical own the yard's voice
+        this.pushAlertPing('attack', building.x, building.z, 'BASE UNDER ATTACK', 'under_attack', undefined, {
+          voiced: building.type !== 'yard',
+        });
       }
     }
     if (building.hp <= 0) {

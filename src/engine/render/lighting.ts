@@ -7,6 +7,8 @@ import { TILE_SIZE, clamp, lerp, Mat4, Vec3 } from '../math.js';
 import { COMMON_LIGHTING_UBO_BINDING, COMMON_LIGHTING_UBO_FLOATS } from '../gl.js';
 import { PALETTE, getTeamColor, hexToRgb } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
+import { getSceneKitById } from '../../game/map/sceneKits/index.js';
+import { INTRO_WAVE_PATH_MAX_POINTS, gradeIntroNight } from '../introTimeline.js';
 import {
   SHADOW_RES,
   MAX_POINT_LIGHTS,
@@ -25,6 +27,8 @@ import {
   type RenderableItem,
   type RendererContext,
 } from './programsAndBuffers.js';
+
+const INTRO_WAVE_PATH_EMPTY = new Float32Array(INTRO_WAVE_PATH_MAX_POINTS * 4);
 
 interface PointLightCandidate {
   x: number;
@@ -50,7 +54,6 @@ export interface CityLightSpec {
 interface AmbientEmitterLike {
   x?: number;
   y?: number;
-  yOffset?: number;
   z?: number;
   tx?: number;
   tz?: number;
@@ -62,73 +65,19 @@ interface AmbientEmitterLike {
   radius?: number;
   intensity?: number;
   kind?: string;
-  hero?: boolean;
 }
 
+/**
+ * Scenery light tiers inside the scenery budget: a scene kit's hero lights (its `dynamic`
+ * lights, at most two per kit) win a slot first; every other scenery light (props, ambient
+ * emitters, tunnels, portals) competes by distance alone, as before #84.
+ */
 export const SCENERY_LIGHT_PRIORITY = {
-  PROP: 0,
-  EMITTER: 1,
-  HERO: 2,
+  SCENERY: 0,
+  HERO: 1,
 } as const;
 
-export interface PropScanPhase {
-  stride: number;
-  startIndex: number;
-  sampleCount: number;
-}
-
-function gcd(a: number, b: number): number {
-  let x = Math.abs(a);
-  let y = Math.abs(b);
-  while (y !== 0) {
-    const t = x % y;
-    x = y;
-    y = t;
-  }
-  return x || 1;
-}
-
-/**
- * Compute a smoothly rotating start index and stride for sampling large static prop arrays
- * so consecutive frames visit every modulo residue and array slice without index bias.
- */
-export function computePropScanPhase(propCount: number, phaseTick: number, maxSamples = 420): PropScanPhase {
-  const count = Math.max(0, Math.floor(Number.isFinite(propCount) ? propCount : 0));
-  if (count === 0) return { stride: 1, startIndex: 0, sampleCount: 0 };
-  const budget = Math.max(1, Math.floor(Number.isFinite(maxSamples) ? maxSamples : 420));
-  const stride = Math.max(1, Math.floor(count / budget));
-  const sampleCount = Math.ceil(count / stride);
-  const tick = Math.max(0, Math.floor(Number.isFinite(phaseTick) ? phaseTick : 0));
-  const residue = tick % stride;
-  const coarseStep = stride > 1 ? Math.floor(tick / stride) : tick;
-  const buckets = Math.max(1, sampleCount);
-  let jump = Math.max(1, Math.round(buckets * 0.381966011));
-  if (buckets > 1) {
-    jump = jump % buckets || 1;
-    while (gcd(jump, buckets) !== 1) {
-      jump = (jump + 1) % buckets || 1;
-    }
-  }
-  const coarseBucket = (coarseStep * jump) % buckets;
-  const startIndex = (coarseBucket * stride + residue) % count;
-  return { stride, startIndex, sampleCount };
-}
-
-/**
- * Classify scenery light priority: scene-kit hero lights (`warm`, `beacon`, or `hero: true`)
- * claim priority over general ambient emitters, which claim priority over sampled static props.
- */
-export function classifyAmbientEmitterPriority(ae: AmbientEmitterLike | null | undefined): number {
-  if (!ae) return SCENERY_LIGHT_PRIORITY.PROP;
-  if (ae.hero === true || ae.kind === 'warm' || ae.kind === 'beacon') {
-    return SCENERY_LIGHT_PRIORITY.HERO;
-  }
-  return SCENERY_LIGHT_PRIORITY.EMITTER;
-}
-
-/**
- * Sort scenery light candidates by descending priority tier, then ascending squared distance.
- */
+/** Sort scenery light candidates by descending priority tier, then ascending squared distance. */
 export function compareSceneryLightPriority(
   a: { priority?: number; d2: number },
   b: { priority?: number; d2: number }
@@ -139,42 +88,112 @@ export function compareSceneryLightPriority(
   return a.d2 - b.d2;
 }
 
-export interface SceneryLightSelectionOptions {
-  maxEnvLights: number;
-  maxRemainingPointLights: number;
-  minDistSq?: number;
+export interface SceneSiteFrameLike {
+  yaw?: number;
+  rule?: unknown;
+}
+
+export interface SceneSiteFrame {
+  fx: number;
+  fz: number;
+  rx: number;
+  rz: number;
 }
 
 /**
- * Pure helper to select prioritized scenery lights under the scenery and point-light caps
- * with minimum spatial separation.
+ * The local frame `composeSceneKits` places a kit's parts in, recovered from the stored site.
+ * Placed kits face `(sin yaw, cos yaw)` with right `(-fz, fx)`. Rule kits snap to one of two
+ * axes and use the mirrored right vector `(fz, -fx)`.
  */
-export function selectPrioritizedSceneryLights<T extends { x: number; z: number; d2: number; priority?: number }>(
-  candidates: readonly T[],
-  options: SceneryLightSelectionOptions
-): T[] {
-  const cap = Math.min(
-    Math.max(0, Math.floor(options.maxEnvLights)),
-    Math.max(0, Math.floor(options.maxRemainingPointLights))
-  );
-  if (cap === 0 || candidates.length === 0) return [];
-  const minDistSq = options.minDistSq ?? 8.0 * 8.0;
-  const sorted = candidates.slice().sort(compareSceneryLightPriority);
-  const chosen: T[] = [];
-  for (let i = 0; i < sorted.length && chosen.length < cap; i++) {
-    const c = sorted[i];
-    let tooClose = false;
-    for (let j = 0; j < chosen.length; j++) {
-      const dx = c.x - chosen[j].x;
-      const dz = c.z - chosen[j].z;
-      if (dx * dx + dz * dz < minDistSq) {
-        tooClose = true;
-        break;
-      }
-    }
-    if (!tooClose) chosen.push(c);
+export function resolveSceneSiteFrame(site: SceneSiteFrameLike): SceneSiteFrame {
+  const yaw = Number.isFinite(site.yaw) ? (site.yaw as number) : 0;
+  if (site.rule) {
+    const alongX = yaw > 1.0 && yaw < 2.2;
+    const fx = alongX ? 1 : 0;
+    const fz = alongX ? 0 : 1;
+    return { fx, fz, rx: fz, rz: -fx };
   }
-  return chosen;
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  return { fx, fz, rx: -fz, rz: fx };
+}
+
+export interface SceneKitHeroLight {
+  x: number;
+  z: number;
+  yOffset: number;
+  r: number;
+  g: number;
+  b: number;
+  radius: number;
+  intensity: number;
+  /** Id of the site prop the light belongs to; the light goes out with it. */
+  propId?: number;
+}
+
+interface HeroLightSiteLike extends SceneSiteFrameLike {
+  kitId?: string;
+  state?: string;
+  tx?: number;
+  tz?: number;
+  x?: number;
+  z?: number;
+  propIds?: ReadonlyArray<number>;
+}
+
+/**
+ * Derive each scene kit's hero lights (its `dynamic` lights, at most two per kit) from the map's
+ * scene sites and the kit definitions. Abandoned sites have none. These lights are not stored in
+ * `map.ambientEmitters`, which holds emitters only.
+ */
+export function collectSceneKitHeroLights(
+  sites: ReadonlyArray<HeroLightSiteLike | null | undefined> | null | undefined,
+  getKit: (kitId: string) => SceneKitLightSource | null | undefined
+): SceneKitHeroLight[] {
+  const out: SceneKitHeroLight[] = [];
+  if (!Array.isArray(sites)) return out;
+  for (let i = 0; i < sites.length; i++) {
+    const site = sites[i];
+    if (!site || !site.kitId || site.state === 'abandoned') continue;
+    const kit = getKit(site.kitId);
+    if (!kit || !Array.isArray(kit.lights)) continue;
+    const siteX = site.x ?? ((site.tx ?? 0) + 0.5) * TILE_SIZE;
+    const siteZ = site.z ?? ((site.tz ?? 0) + 0.5) * TILE_SIZE;
+    const { fx, fz, rx, rz } = resolveSceneSiteFrame(site);
+    const stateScale = site.state === 'ruined' ? 0.35 : 1.0;
+    const propId = Array.isArray(site.propIds) && site.propIds.length > 0 ? site.propIds[0] : undefined;
+    let added = 0;
+    for (let li = 0; li < kit.lights.length && added < 2; li++) {
+      const l = kit.lights[li];
+      if (!l || !l.dynamic) continue;
+      const color = typeof l.color === 'string' ? hexToRgb(l.color) : null;
+      out.push({
+        x: siteX + (rx * l.dx + fx * l.dz) * TILE_SIZE,
+        z: siteZ + (rz * l.dx + fz * l.dz) * TILE_SIZE,
+        yOffset: Number.isFinite(l.y) ? (l.y as number) : 1.8,
+        r: color && Number.isFinite(color[0]) ? color[0] : 1.0,
+        g: color && Number.isFinite(color[1]) ? color[1] : 0.68,
+        b: color && Number.isFinite(color[2]) ? color[2] : 0.24,
+        radius: Number.isFinite(l.radius) ? l.radius : 10.5,
+        intensity: (Number.isFinite(l.intensity) ? l.intensity : 0.78) * stateScale,
+        ...(propId !== undefined ? { propId } : {}),
+      });
+      added++;
+    }
+  }
+  return out;
+}
+
+export interface SceneKitLightSource {
+  lights: ReadonlyArray<{
+    dx: number;
+    dz: number;
+    y?: number;
+    color?: string;
+    radius: number;
+    intensity: number;
+    dynamic?: boolean;
+  }>;
 }
 
 const PROP_LIGHT_EMITTERS: Record<string, CityLightSpec> = {
@@ -191,6 +210,19 @@ const PROP_LIGHT_EMITTERS: Record<string, CityLightSpec> = {
   ramenArcade: { r: 1.0, g: 0.62, b: 0.25, rad: 11.0, y: 1.8, intensity: 0.8 },
   transitArcade: { r: 0.35, g: 0.88, b: 1.0, rad: 11.5, y: 2.0, intensity: 0.76 },
 };
+
+/**
+ * Indices of the props whose type carries a point light. Built once per prop list and rebuilt
+ * when the list or `propsVersion` changes, so the per-frame pick is by distance over a fixed set.
+ */
+export function buildLitPropIndex(props: ReadonlyArray<PropInstanceLike | null | undefined>): Int32Array {
+  const idx: number[] = [];
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (p && PROP_LIGHT_EMITTERS[p.type]) idx.push(i);
+  }
+  return Int32Array.from(idx);
+}
 
 /**
  * Resolve the point-light emitter spec for a static map prop, suppressing destroyed props
@@ -226,6 +258,20 @@ interface CrystalLightCandidate {
   scale: number;
   type: number;
   score: number;
+}
+
+interface LitPropIndexCache {
+  props: ReadonlyArray<PropInstanceLike>;
+  length: number;
+  propsVersion: number;
+  indices: Int32Array;
+}
+
+interface HeroLightCache {
+  sites: ReadonlyArray<HeroLightSiteLike> | undefined;
+  props: ReadonlyArray<PropInstanceLike>;
+  lights: SceneKitHeroLight[];
+  propById: Map<number, PropInstanceLike>;
 }
 
 interface PointLightPools {
@@ -456,9 +502,11 @@ export const lightingMethods = {
     const cz = camera.targetZ ?? 0;
     const nightBoost = 1.0 + (this._envUniforms?.night || 0) * 0.72 + (this._envUniforms?.wetness || 0) * 0.25;
 
-    const lHolder = this as { _pointLightPools?: PointLightPools; _propScanTick?: number };
-    const scanTick = ((lHolder._propScanTick ?? -1) + 1) | 0;
-    lHolder._propScanTick = scanTick;
+    const lHolder = this as {
+      _pointLightPools?: PointLightPools;
+      _litPropIndex?: LitPropIndexCache;
+      _heroLightCache?: HeroLightCache;
+    };
     let pools = lHolder._pointLightPools;
     if (!pools) {
       pools = {
@@ -639,7 +687,7 @@ export const lightingMethods = {
       pushLight(ol.x, ol.y, ol.z, ol.rad, ol.r, ol.g, ol.b, ol.int * nightBoost);
     }
 
-    // Priority 4: Scene-kit hero lights, ambientEmitters, tunnels, edge portals, and rotating-phase static props
+    // Priority 4: Scene-kit hero lights first, then ambientEmitters, tunnels, edge portals and lit static props by distance
     const cityPropLights = pools.cityList;
     const cityPool = pools.cityPool;
     cityPropLights.length = 0;
@@ -688,25 +736,34 @@ export const lightingMethods = {
         const d2 = (ax - cx) * (ax - cx) + (az - cz) * (az - cz);
         if (d2 > 48 * 48) continue;
         if (!this._isWorldVisible(sim, ax, az)) continue;
-        const isBeacon = ae.kind === 'beacon';
-        const warm = ae.kind === 'warm' || ae.kind === 'flare';
+        const warm = ae.kind === 'warm' || ae.kind === 'flare' || ae.kind === 'beacon';
         const parsedColor =
           typeof ae.color === 'string' ? hexToRgb(ae.color) : Array.isArray(ae.color) ? ae.color : null;
         const r =
           typeof parsedColor?.[0] === 'number' && Number.isFinite(parsedColor[0])
             ? parsedColor[0]
-            : (ae.r ?? (isBeacon ? 1.0 : warm ? 1.0 : 0.28));
+            : (ae.r ?? (warm ? 1.0 : 0.28));
         const g =
           typeof parsedColor?.[1] === 'number' && Number.isFinite(parsedColor[1])
             ? parsedColor[1]
-            : (ae.g ?? (isBeacon ? 0.28 : warm ? 0.62 : 0.92));
+            : (ae.g ?? (warm ? 0.62 : 0.92));
         const b =
           typeof parsedColor?.[2] === 'number' && Number.isFinite(parsedColor[2])
             ? parsedColor[2]
-            : (ae.b ?? (isBeacon ? 0.22 : warm ? 0.22 : 1.0));
-        const ay = ae.y ?? this.sampleTerrainHeight(ax, az) + (ae.yOffset ?? 1.8);
-        const priority = classifyAmbientEmitterPriority(ae);
-        pushCityLight(ax, ay, az, r, g, b, ae.rad ?? ae.radius ?? 10.5, ae.intensity ?? 0.78, d2, priority);
+            : (ae.b ?? (warm ? 0.22 : 1.0));
+        const ay = ae.y ?? this.sampleTerrainHeight(ax, az) + 1.8;
+        pushCityLight(
+          ax,
+          ay,
+          az,
+          r,
+          g,
+          b,
+          ae.rad ?? ae.radius ?? 10.5,
+          ae.intensity ?? 0.78,
+          d2,
+          SCENERY_LIGHT_PRIORITY.SCENERY
+        );
       }
     }
 
@@ -730,7 +787,7 @@ export const lightingMethods = {
               10.5,
               0.76,
               d2,
-              SCENERY_LIGHT_PRIORITY.EMITTER
+              SCENERY_LIGHT_PRIORITY.SCENERY
             );
           }
         }
@@ -749,7 +806,7 @@ export const lightingMethods = {
               10.5,
               0.76,
               d2,
-              SCENERY_LIGHT_PRIORITY.EMITTER
+              SCENERY_LIGHT_PRIORITY.SCENERY
             );
           }
         }
@@ -768,15 +825,68 @@ export const lightingMethods = {
         if (d2 > 48 * 48) continue;
         if (!this._isWorldVisible(sim, ex, ez)) continue;
         const ey = this.sampleTerrainHeight(ex, ez) + 2.5;
-        pushCityLight(ex, ey, ez, 0.36, 0.88, 1.0, 11.5, 0.82, d2, SCENERY_LIGHT_PRIORITY.EMITTER);
+        pushCityLight(ex, ey, ez, 0.36, 0.88, 1.0, 11.5, 0.82, d2, SCENERY_LIGHT_PRIORITY.SCENERY);
       }
     }
 
+    // Scene-kit hero lights, derived from the scene sites and kit definitions once per map.
+    // A hero light goes out with its site's nucleus prop; dynamic lights only show on visible tiles.
     const sProps = this.staticProps || [];
-    const scan = computePropScanPhase(sProps.length, scanTick, 420);
-    for (let step = 0, sampledProps = 0; step < scan.sampleCount && sampledProps < 48; step++) {
-      const idx = (scan.startIndex + step * scan.stride) % sProps.length;
-      const p = sProps[idx];
+    const sites = (activeMap as { sceneSites?: ReadonlyArray<HeroLightSiteLike> } | null | undefined)?.sceneSites;
+    let heroCache = lHolder._heroLightCache;
+    if (!heroCache || heroCache.sites !== sites || heroCache.props !== sProps) {
+      const propById = new Map<number, PropInstanceLike>();
+      for (let i = 0; i < sProps.length; i++) {
+        const p = sProps[i] as (PropInstanceLike & { id?: number }) | undefined;
+        if (p && typeof p.id === 'number') propById.set(p.id, p);
+      }
+      heroCache = {
+        sites,
+        props: sProps,
+        lights: collectSceneKitHeroLights(sites, getSceneKitById),
+        propById,
+      };
+      lHolder._heroLightCache = heroCache;
+    }
+    for (let i = 0; i < heroCache.lights.length; i++) {
+      const hl = heroCache.lights[i];
+      const d2 = (hl.x - cx) * (hl.x - cx) + (hl.z - cz) * (hl.z - cz);
+      if (d2 > 48 * 48) continue;
+      if (hl.propId !== undefined) {
+        const owner = heroCache.propById.get(hl.propId);
+        if (owner && (owner.state === 'destroyed' || isDeadPropColorStyle(owner.colorStyle))) continue;
+      }
+      if (!this._isWorldVisible(sim, hl.x, hl.z)) continue;
+      pushCityLight(
+        hl.x,
+        this.sampleTerrainHeight(hl.x, hl.z) + hl.yOffset,
+        hl.z,
+        hl.r,
+        hl.g,
+        hl.b,
+        hl.radius,
+        hl.intensity,
+        d2,
+        SCENERY_LIGHT_PRIORITY.HERO
+      );
+    }
+
+    // Static prop lights: every lit prop in range, from an index built once per prop list, so a
+    // still camera picks the same lamps on every frame.
+    const propsVersion = sim?.propsVersion ?? -1;
+    let litIndex = lHolder._litPropIndex;
+    if (
+      !litIndex ||
+      litIndex.props !== sProps ||
+      litIndex.length !== sProps.length ||
+      litIndex.propsVersion !== propsVersion
+    ) {
+      litIndex = { props: sProps, length: sProps.length, propsVersion, indices: buildLitPropIndex(sProps) };
+      lHolder._litPropIndex = litIndex;
+    }
+    const litIndices = litIndex.indices;
+    for (let k = 0; k < litIndices.length; k++) {
+      const p = sProps[litIndices[k]];
       const spec = resolveStaticPropPointLight(p);
       if (!spec) continue;
       const px = p.x ?? 0;
@@ -794,9 +904,8 @@ export const lightingMethods = {
         spec.rad,
         spec.intensity,
         d2,
-        SCENERY_LIGHT_PRIORITY.PROP
+        SCENERY_LIGHT_PRIORITY.SCENERY
       );
-      sampledProps++;
     }
 
     const rawMaxEnvLights = this.perfRelief?.maxEnvLights;
@@ -918,7 +1027,7 @@ export const lightingMethods = {
     const elev = Math.cos((t - 0.35) * Math.PI * 2);
     // Night blend: 0 during bright day (t ~ 0.28), smooth ramp to 1 at dusk/midnight/predawn (e.g. t=0.04 -> 1.0)
     const night = clamp((-elev + 0.16) / 0.52, 0, 1);
-    const nightSmooth = night * night * (3 - 2 * night);
+    const nightSmooth = gradeIntroNight(night * night * (3 - 2 * night), this._introDayGrade);
     // Dawn/Dusk twilight warmth around solar horizon crossing (elev ~ 0)
     const twilight = clamp(1 - Math.abs(elev) / 0.42, 0, 1) * (1 - nightSmooth * 0.45);
 
@@ -1174,6 +1283,10 @@ export const lightingMethods = {
       } else {
         gl.uniform4f(u.uIntroPowerWave, 0, 0, 0, 0);
       }
+    }
+    const introPathLoc = u['uIntroWavePath[0]'] || u.uIntroWavePath;
+    if (introPathLoc) {
+      gl.uniform4fv(introPathLoc, this._introWavePath ?? INTRO_WAVE_PATH_EMPTY);
     }
   },
 

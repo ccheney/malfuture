@@ -432,6 +432,7 @@ export class ExpansionHud {
     const hudHost =
       opts.topHud ||
       opts.hudContainer ||
+      document.getElementById('hud-intel-column') ||
       document.getElementById('top-left-hud') ||
       opts.app ||
       this.root ||
@@ -477,6 +478,7 @@ export class ExpansionHud {
       } else {
         const el = document.createElement('section');
         el.id = 'relic-vault-strip';
+        el.className = 'pl';
         el.setAttribute('aria-label', 'Singularity Core Vault');
         el.hidden = true;
         el.innerHTML = `
@@ -813,7 +815,9 @@ export class ExpansionHud {
     } else {
       const empty = document.createElement('div');
       empty.className = 'rv-pop-socket-empty';
-      empty.textContent = 'Deliver Singularity Cores to Yard or Resonance Lab';
+      const yardName = getDefName(BUILDINGS.yard, data.localFaction || 'ironbloom');
+      const techName = getDefName(BUILDINGS.tech, data.localFaction || 'ironbloom');
+      empty.textContent = `Deliver Singularity Cores to ${yardName} or ${techName}`;
       socketsWrap.appendChild(empty);
     }
 
@@ -937,7 +941,7 @@ export class ExpansionHud {
       } else {
         const el = document.createElement('div');
         el.id = 'owned-anchors-strip';
-        el.className = 'owned-anchors-strip';
+        el.className = 'pl owned-anchors-strip';
         el.hidden = true;
         el.innerHTML = `
           <div class="owned-anchors-head">
@@ -1658,12 +1662,15 @@ export class ExpansionHud {
       return Boolean(relicSys?.getUnitRelic?.(u.id));
     });
     if (carriers.length > 0) {
+      const playerFaction = sim.teams?.[playerTeam]?.faction || 'ironbloom';
+      const yardName = getDefName(BUILDINGS.yard, playerFaction);
+      const techName = getDefName(BUILDINGS.tech, playerFaction);
       badges.push({
         id: 'relic-carrier',
         label: carriers.length > 1 ? `◆ ${carriers.length}× RELIC CARRIER` : '◆ SINGULARITY CORE',
         className: 'badge badge-relic',
         tone: 'amber',
-        title: 'Carrying Singularity Core (-35% speed, globally exposed; return to Yard or Resonance Lab)',
+        title: `Carrying Singularity Core (-35% speed, globally exposed; return to ${yardName} or ${techName})`,
       });
       const ownCarriers = carriers.filter((u) => u.team === playerTeam);
       if (ownCarriers.length > 0) {
@@ -1679,7 +1686,7 @@ export class ExpansionHud {
           payload: { unitIds: carrierIds },
           onClick: () => this.cb.onDropCore?.(carrierIds),
         });
-        hint = 'RELIC CARRIER: RETURN CORE TO YARD OR RESONANCE LAB TO SOCKET';
+        hint = `Carries a Singularity Core, which sockets at a ${yardName} or ${techName}.`;
       }
     }
 

@@ -1,8 +1,10 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { MAP_SIZE, TILE_SIZE, SeededRNG } from '../src/engine/math.js';
-import { SIM_DT, BUILDINGS, BASE_ALLOY_STORAGE } from '../src/game/config.js';
-import { MAPGEN_VERSION, deriveStablePropId, generateMap } from '../src/game/mapGen.js';
+import { SIM_DT, BUILDINGS, BASE_ALLOY_STORAGE, MAP_CATALOG } from '../src/game/config.js';
+import { MAPGEN_VERSION, deriveStablePropId, generateMap, resolveMapSeed } from '../src/game/mapGen.js';
+import { MAP_SEEDS, resolveSkirmishSeed } from '../src/game/map/constants.js';
+import { DialogsController } from '../src/ui/dialogs.js';
 import { populateRichProps } from '../src/game/map/urbanProps.js';
 import {
   NetSession,
@@ -12,13 +14,18 @@ import {
   encodeManualToken,
   decodeManualToken,
   SUPPORTED_COMMAND_LIST,
+  MAX_REPLAY_TRANSFER_CHUNKS,
+  REPLAY_CHUNK_B64_SIZE,
+  replayTransferChunkCount,
+  replayFitsGuestTransfer,
 } from '../src/net/netSync.js';
 import { CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
 import { FogOfWar, FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
-import { MatchIntroSession, advanceHeldSimulation } from '../src/game/introSettings.js';
-import { ReplayManager } from '../src/game/replayManager.js';
-import { Simulation } from '../src/game/simulation.js';
+import { Simulation, validateSavedMatchPayload, validateSavedSnapshot } from '../src/game/simulation.js';
+import { ReplayManager, resolveMatchWinner } from '../src/game/replayManager.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 // 9. Fog of War Transitions
 test('Fog of War transitions between 0=unexplored, 1=explored, 2=visible', () => {
@@ -605,7 +612,7 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
 // 86. 1v1 Diplomacy Guard, Ceasefire Non-Victory & HudV2 2P/3P Drawer Visibility
 test('1v1 blocks Diplomacy stance switches, 3P ceasefire never triggers false victory, and HudV2 hides Diplomacy in 2P', () => {
   // 2P match rejects setDiplomacy('ceasefire'/'ally') and never ends prematurely
-  const sim2 = new Simulation({ mapId: 'rustbasin', difficulty: 'easy', enableAI: true, seed: 1337 });
+  const sim2 = new Simulation({ mapId: 'rustbasin', difficulty: 'easy', enableAI: true });
   assert.equal(sim2.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ceasefire' }), false);
   assert.equal(sim2.executeNetCommand(0, 'setDiplomacy', { targetTeam: 1, stance: 'ally' }), false);
   assert.equal(sim2.gameOver, false, '2P match must remain active after rejected diplomacy commands');
@@ -738,17 +745,41 @@ test('Launchpad net command & orbitalSats passes/rockets/burnup snapshot parity'
   assert.ok(pad);
 
   assert.equal(hostSim.executeNetCommand(0, 'launchpadAction', { buildingId: pad.id, action: 'build_rocket' }), true);
-  for (let i = 0; i < 220; i++) hostSim.step(SIM_DT);
+  for (let i = 0; i < 370; i++) hostSim.step(SIM_DT);
   assert.equal(hostSim.executeNetCommand(0, 'launchpadAction', { buildingId: pad.id, action: 'build_sat' }), true);
-  for (let i = 0; i < 180; i++) hostSim.step(SIM_DT);
+  for (let i = 0; i < 170; i++) hostSim.step(SIM_DT);
   assert.equal(hostSim.executeNetCommand(0, 'launchpadAction', { buildingId: pad.id, action: 'launch' }), true);
-  hostSim.step(SIM_DT);
+  for (let i = 0; i < 110; i++) hostSim.step(SIM_DT); // Advance to T+5.5s mid-flight after stage separation
 
   const snap = hostSim.packNetSnapshot(0);
+  for (const row of snap.buildings) {
+    assert.equal(
+      row.length,
+      row[1] === 'launchpad' ? 32 : 28,
+      `${row[1]} snapshot row carries launchpad fields only on launchpads`
+    );
+  }
   guestSim.applyNetSnapshot(snap);
-  assert.equal(guestSim.orbitalSats[0].launchingRockets.length, 1, 'Guest must sync ascending Launchpad rocket');
+  assert.equal(guestSim.orbitalSats[0].launchingRockets.length, 1, 'Guest must sync mid-flight Starship mission');
+  const guestRocket = guestSim.orbitalSats[0].launchingRockets[0];
+  assert.equal(guestRocket.phase, 'booster_return');
+  assert.ok(guestRocket.booster && guestRocket.ship, 'Guest must receive dual booster & ship pose telemetry');
+  assert.equal(guestRocket.ship.flameKind, 'vacuum_cyan');
   const guestPad = guestSim.buildings.find((b) => b.id === pad.id);
   assert.equal(guestPad.rocketStage, 'launching');
+  assert.equal(guestPad.missionPhase, 'booster_return');
+  assert.ok(typeof guestPad.catchCarriageY === 'number' && guestPad.catchCarriageY > 2.0);
+
+  // Verify save/restore round-trips flightCount after recovery completes
+  for (let i = 0; i < 380; i++) hostSim.step(SIM_DT); // Complete 23.5s cycle
+  assert.equal(pad.rocketStage, 'rocket_ready');
+  assert.equal(pad.flightCount, 1);
+  const saved = hostSim.serializeState();
+  const restoreSim = new Simulation(generateMap('rustbasin'), { enableAI: false });
+  restoreSim.restoreState(saved);
+  const restoredPad = restoreSim.buildings.find((b) => b.id === pad.id);
+  assert.equal(restoredPad.rocketStage, 'rocket_ready');
+  assert.equal(restoredPad.flightCount, 1);
 });
 
 test('Mismatched or unversioned saves, net snapshots, and lobby handshakes are refused with plain messages', () => {
@@ -761,24 +792,23 @@ test('Mismatched or unversioned saves, net snapshots, and lobby handshakes are r
   delete unversionedSave.mapgenVersion;
   assert.throws(
     () => simB.restoreState(unversionedSave),
-    /map generator version mismatch.*unversioned/i,
+    /This save was made on an older version of the game and can no longer be loaded\.$/,
     'Unversioned save must be refused with a plain message'
   );
 
   const wrongVersionSave = { ...saved, mapgenVersion: MAPGEN_VERSION + 1 };
   assert.throws(
     () => simB.restoreState(wrongVersionSave),
-    /map generator version mismatch/i,
+    /This save was made on a newer version of the game and can no longer be loaded\.$/,
     'Mismatched save version must be refused with a plain message'
   );
 
+  // A mismatched net snapshot is refused like any other invalid input: false, no throw.
   const netSnap = simA.packNetSnapshot(0);
   assert.equal(netSnap.mapgenVersion, MAPGEN_VERSION);
-  assert.throws(
-    () => simB.applyNetSnapshot({ ...netSnap, mapgenVersion: MAPGEN_VERSION - 1 }),
-    /map generator version mismatch/i,
-    'Mismatched network snapshot must be refused with a plain message'
-  );
+  const tickBefore = simB.tick;
+  assert.equal(simB.applyNetSnapshot({ ...netSnap, tick: 999, mapgenVersion: MAPGEN_VERSION - 1 }), false);
+  assert.equal(simB.tick, tickBefore, 'A refused snapshot must not touch simulation state');
 
   // Lobby peer handshake version mismatch (Host refuses outdated Guest; Guest sees plain error)
   const hostErrors = [];
@@ -844,23 +874,99 @@ test('Mismatched or unversioned saves, net snapshots, and lobby handshakes are r
   assert.equal(hostNet.lobbyState.slots[1].type, 'open', 'Mismatched peer must not be assigned a lobby slot');
   assert.equal(hostNet._peerToSlot.has('guest-old'), false);
   assert.ok(
-    hostErrors.some((m) => /map generator version/i.test(m)),
+    hostErrors.some((m) => /A player tried to join with a different version of the game/.test(m)),
     'Host must report plain mapgen version mismatch error'
   );
   assert.ok(
-    guestErrors.some((m) => /map generator version/i.test(m)),
+    guestErrors.some((m) => m === 'The host is running a different version of the game. Reload to update.'),
     'Guest must receive plain mapgen version mismatch error'
   );
   assert.ok(
-    guestDisconnects.some((m) => /map generator version/i.test(m)),
+    guestDisconnects.some((m) => /different version of the game\. Reload to update\./.test(m)),
     'Guest must be disconnected cleanly with plain message on version mismatch'
+  );
+  assert.equal(guestErrors.length, 1, 'Guest reports a version mismatch once');
+  assert.equal(guestNet.role, 'offline', 'Guest leaves the room after a version mismatch');
+});
+
+test('A mismatched host snapshot is reported once and the guest disconnects instead of erroring per snapshot', () => {
+  const errors = [];
+  const disconnects = [];
+  let closed = 0;
+  const room = {
+    localPeerId: 'guest-1',
+    peers: new Map(),
+    getPeers: () => [{ peerId: 'host-1', callsign: 'Host' }],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {
+      closed++;
+    },
+    send() {},
+    broadcast() {},
+    sendToHost() {
+      return true;
+    },
+  };
+  const snapshots = [];
+  const guest = new NetSession({
+    room,
+    callsign: 'Guest',
+    onError: (err) => errors.push(err.message),
+    onHostDisconnected: (reason) => disconnects.push(reason),
+    onSnapshot: (snap) => snapshots.push(snap),
+  });
+  guest.role = 'guest';
+  guest.roomCode = 'MALF-SNAP';
+  guest.inMatch = true;
+  for (let i = 1; i <= 20; i++) {
+    room.onMessage('host-1', { t: 'snap', snap: { netSeq: i, mapgenVersion: MAPGEN_VERSION + 1 } });
+  }
+  assert.equal(errors.length, 1, 'One report per mismatch, not one per snapshot');
+  assert.equal(disconnects.length, 1);
+  assert.equal(errors[0], 'The host is running a different version of the game. Reload to update.');
+  assert.equal(closed, 1, 'Guest closes the room once');
+  assert.equal(guest.role, 'offline');
+  assert.equal(snapshots.length, 0, 'No mismatched snapshot reaches the simulation');
+});
+
+test('A save whose inner snapshot version disagrees is refused before the running match is replaced', () => {
+  const running = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  running.update?.(SIM_DT);
+  const before = JSON.stringify(running.serializeState());
+
+  const savedSim = new Simulation({ mapId: 'rustbasin', enableAI: false }).serializeState();
+  const payload = { v: 1, mapgenVersion: MAPGEN_VERSION, sim: savedSim, matchConfig: { mapId: 'rustbasin' } };
+  assert.doesNotThrow(() => validateSavedMatchPayload(payload));
+
+  const innerMismatch = { ...payload, sim: { ...savedSim, mapgenVersion: MAPGEN_VERSION + 1 } };
+  assert.throws(
+    () => validateSavedMatchPayload(innerMismatch),
+    /This save was made on a newer version of the game and can no longer be loaded\.$/
+  );
+  const badInnerV = { ...payload, sim: { ...savedSim, v: 99 } };
+  assert.throws(() => validateSavedMatchPayload(badInnerV), /can no longer be loaded/);
+  assert.throws(() => validateSavedSnapshot(badInnerV.sim), /can no longer be loaded/);
+  assert.throws(() => validateSavedMatchPayload({ ...payload, mapgenVersion: MAPGEN_VERSION - 1 }), /older version/);
+
+  // The running match is untouched by the refusal.
+  assert.equal(JSON.stringify(running.serializeState()), before);
+
+  // main.ts validates the payload before it builds the new Simulation.
+  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  const restoreFn = mainSrc.slice(mainSrc.indexOf('const restoreSavedPayload'));
+  const validateAt = restoreFn.indexOf('validateSavedMatchPayload(saved');
+  const swapAt = restoreFn.indexOf('sim = new Simulation(');
+  assert.ok(
+    validateAt > 0 && swapAt > 0 && validateAt < swapAt,
+    'restoreSavedPayload must validate before swapping sim'
   );
 });
 
 test('Stable prop IDs stay unchanged when a dummy generation stage is added before/between stages', () => {
   // 1. Verify populateRichProps with an inserted dummy stage preserves IDs of every other stage
-  const baseMap = generateMap('rustbasin', 1337, { previewOnly: true });
-  const withDummyMap = generateMap('rustbasin', 1337, { previewOnly: true });
+  const baseMap = generateMap('rustbasin', undefined, { previewOnly: true });
+  const withDummyMap = generateMap('rustbasin', undefined, { previewOnly: true });
 
   const baseUsed = new Set();
   const dummyUsed = new Set();
@@ -891,11 +997,11 @@ test('Stable prop IDs stay unchanged when a dummy generation stage is added befo
   }
 
   // 2. Verify Simulation._initDestructibleProps preserves propIds & save/restore when dummy stage props are prepended
-  const simBase = new Simulation(generateMap('rustbasin', 1337), { enableAI: false });
+  const simBase = new Simulation(generateMap('rustbasin'), { enableAI: false });
   const targetBaseProp = simBase.destructibleProps.find((p) => p.state === 'intact' && p.blockedTiles?.length > 0);
   assert.ok(targetBaseProp);
 
-  const prependedMap = generateMap('rustbasin', 1337);
+  const prependedMap = generateMap('rustbasin');
   const dummyFront = [
     {
       id: deriveStablePropId('dummy_front', 4 * MAP_SIZE + 4, 0),
@@ -960,6 +1066,17 @@ test('Blackout Megaplex wires forceNight, neonRain, and ionStormBias determinist
   // ionStormBias ('frequent') shortens disaster cadence (0.8x) and biases auto disaster selection toward ion_storm
   const normalSim = new Simulation({ mapId: 'rustbasin', seed: 4242, enableAI: false });
   assert.equal(normalSim.disasters.ionStormBias, null);
+  // The bias comes from the map's terrain features only, never from the map id.
+  const flaggedMap = generateMap('rustbasin', 4242, { previewOnly: true });
+  flaggedMap.ionStormBias = 'frequent';
+  assert.equal(new Simulation(flaggedMap, { mapId: 'rustbasin', enableAI: false }).disasters.ionStormBias, 'frequent');
+  const unflaggedBlackout = generateMap('blackout_megaplex', 4242, { previewOnly: true });
+  unflaggedBlackout.ionStormBias = null;
+  unflaggedBlackout.terrainFeatures = { ...unflaggedBlackout.terrainFeatures, ionStormBias: undefined };
+  assert.equal(
+    new Simulation(unflaggedBlackout, { mapId: 'blackout_megaplex', enableAI: false }).disasters.ionStormBias,
+    null
+  );
   assert.ok(
     Math.abs(sim.disasters.nextDisasterTimer - normalSim.disasters.nextDisasterTimer * 0.8) < 1e-6,
     'ionStormBias="frequent" must apply 0.8x cadence multiplier deterministically'
@@ -1011,6 +1128,145 @@ test('Blackout Megaplex wires forceNight, neonRain, and ionStormBias determinist
   assert.equal(netGuest.weather.neonRain, true);
   assert.equal(netGuest.weather.type, sim.weather.type);
   assert.equal(netGuest.disasters.ionStormBias, 'frequent');
+});
+
+test('A preset never reads procedural.seed: skirmish, generateMap and launchMatch all generate at the curated preset seed (#32, #79)', () => {
+  const procOnly = { enabled: false, players: 2, theme: 'megacity', seed: 999 };
+  const PRESET_SEED = MAP_SEEDS.rustbasin;
+
+  // Seed rule in one place: for a preset only an explicit top-level seed overrides the default.
+  assert.equal(resolveMapSeed('rustbasin', undefined, 999), PRESET_SEED);
+  assert.equal(resolveMapSeed('rustbasin', 4242, 999), 4242, 'Explicit top-level seed still overrides a preset');
+  assert.equal(resolveMapSeed('procedural', undefined, 999), 999, 'Procedural maps keep their procedural seed');
+  assert.equal(resolveMapSeed('procedural', 4242, 999), 999, 'Procedural seed precedence is unchanged');
+
+  // Skirmish path: Simulation built with procedural.seed = 999 and no top-level seed.
+  const sim = new Simulation({ mapId: 'rustbasin', procedural: procOnly, enableAI: false });
+  assert.equal(sim.seed, PRESET_SEED);
+  assert.equal(sim.map.seed, PRESET_SEED);
+  assert.equal(generateMap('rustbasin', { seed: 999, previewOnly: true }).seed, PRESET_SEED);
+
+  // main.ts resolves seeds itself before building the Simulation, so check it never hands a
+  // procedural seed to resolveMapSeed as the explicit (second) argument for a map that may be a preset.
+  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  const seedCalls = [...mainSrc.matchAll(/resolveMapSeed\(([^;]*?)\)(?=[,;\n])/g)].map((m) => m[1]);
+  assert.ok(seedCalls.length >= 4, 'main.ts seed calls found');
+  for (const args of seedCalls) {
+    if (/^\s*'procedural'/.test(args)) continue;
+    const explicitArg = args.split(',')[1] ?? '';
+    assert.doesNotMatch(explicitArg, /procedural/, `main.ts passes a procedural seed as the explicit seed: ${args}`);
+  }
+
+  // Multiplayer path: the lobby config always carries procedural.seed, even with a preset selected.
+  const room = {
+    localPeerId: 'host-1',
+    peers: new Map(),
+    getPeers: () => [],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost() {
+      return false;
+    },
+  };
+  const host = new NetSession({ room, callsign: 'Host' });
+  host.role = 'host';
+  host.localTeam = 0;
+  host.roomCode = 'MALF-SEED';
+  host._peerToSlot.set('host-1', 0);
+  host.lobbyState = host._buildInitialLobbyState({ playerCount: 2 });
+  host.lobbyState.mapId = 'rustbasin';
+  host.lobbyState.procedural = { ...host.lobbyState.procedural, enabled: false, seed: 999 };
+
+  const presetStart = host.launchMatch({ mapId: 'rustbasin', procedural: procOnly });
+  assert.equal(presetStart.mapSeed, PRESET_SEED, 'launchMatch must ignore procedural.seed for a preset');
+
+  const explicitStart = host.launchMatch({ mapId: 'rustbasin', seed: 4242, procedural: procOnly });
+  assert.equal(explicitStart.mapSeed, 4242, 'launchMatch still honours an explicit top-level seed');
+
+  const procStart = host.launchMatch({ mapId: 'procedural', procedural: { ...procOnly, enabled: true } });
+  assert.equal(procStart.mapSeed, 999, 'launchMatch keeps the procedural seed for procedural maps');
+
+  // procedural.enabled with no mapId: the lobby map decides. The map is chosen by mapId, so a preset
+  // lobby map is played as that preset at the preset seed, and a procedural lobby map keeps 999.
+  host.lobbyState.mapId = 'procedural';
+  const lobbyProcStart = host.launchMatch({ procedural: { ...procOnly, enabled: true } });
+  assert.equal(lobbyProcStart.matchConfig.mapId, 'procedural');
+  assert.equal(lobbyProcStart.mapSeed, 999, 'A procedural lobby map keeps its procedural seed');
+
+  host.lobbyState.mapId = 'rustbasin';
+  const lobbyPresetStart = host.launchMatch({ procedural: { ...procOnly, enabled: true } });
+  assert.equal(lobbyPresetStart.matchConfig.mapId, 'rustbasin');
+  assert.equal(lobbyPresetStart.mapSeed, PRESET_SEED, 'A preset lobby map plays at the preset seed');
+});
+
+test('A preset started from the lobby, single player or multiplayer, plays its curated seed (#79)', () => {
+  // The options the lobby sends: DialogsController.getSkirmishOptions on a default lobby state, whose
+  // procedural card keeps its default seed 1337 while a preset is selected.
+  const lobbyOptionsFor = (mapId, players) =>
+    DialogsController.prototype.getSkirmishOptions.call({
+      lobbyState: {
+        mapId,
+        procedural: {
+          enabled: false,
+          players,
+          theme: 'megacity',
+          resources: 'standard',
+          urbanDensity: 'standard',
+          waterLevel: 'rivers',
+          seed: 1337,
+          seedText: '1337',
+        },
+        startingCredits: 1500,
+        mutators: {},
+        slots: Array.from({ length: 6 }, (_, i) => ({
+          faction: 'ironbloom',
+          difficulty: 'normal',
+          allianceTeam: i + 1,
+        })),
+      },
+      _getActivePlayerCount: () => players,
+    });
+  const room = {
+    localPeerId: 'host-1',
+    peers: new Map(),
+    getPeers: () => [],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost() {
+      return false;
+    },
+  };
+  const host = new NetSession({ room, callsign: 'Host' });
+  host.role = 'host';
+  host.localTeam = 0;
+  host.roomCode = 'MALF-SEED';
+  host._peerToSlot.set('host-1', 0);
+  host.lobbyState = host._buildInitialLobbyState({ playerCount: 2 });
+  const wrong = [];
+  for (const entry of MAP_CATALOG) {
+    if (entry.id === 'procedural') continue;
+    const opts = lobbyOptionsFor(entry.id, entry.players || 2);
+    const single = resolveSkirmishSeed(opts.mapId, opts, opts.procedural);
+    if (single !== MAP_SEEDS[entry.id]) wrong.push(`${entry.id}: single player ${single}`);
+    host.lobbyState.mapId = entry.id;
+    const multi = host.launchMatch(opts).mapSeed;
+    if (multi !== MAP_SEEDS[entry.id]) wrong.push(`${entry.id}: multiplayer ${multi}`);
+  }
+  assert.deepEqual(wrong, [], 'every preset started from the lobby must play MAP_SEEDS[id]');
+
+  // A procedural map still plays the seed on the procedural card.
+  const procOpts = lobbyOptionsFor('procedural', 2);
+  procOpts.procedural.enabled = true;
+  procOpts.seed = procOpts.procedural.seed = 4242;
+  assert.equal(resolveSkirmishSeed(procOpts.mapId, procOpts, procOpts.procedural), 4242);
+  // A rematch reuses the resolved match config, whose top-level seed is the seed just played.
+  assert.equal(resolveSkirmishSeed('rustbasin', { seed: MAP_SEEDS.rustbasin }), MAP_SEEDS.rustbasin);
 });
 
 // Phase 2b (#58-#60): sceneRules mutator, lobby handshake, inertness/ring-hiding & sealed/crossing round-trip
@@ -1196,10 +1452,9 @@ test('Phase 2b (#60): sceneRules mutator defaults on, syncs via lobby handshake,
 
 test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets for substation, watch_post, fortified_ruin, sealed leaks, crossing kinds, tunnels, worldGraph & sceneRules', () => {
   // 1. Full rule-anchor parity on orbital_graveyard (substation, watch_post, fortified_ruin, sealed leak, causeway, tunnel, plus viaduct)
-  const host = new Simulation({ mapId: 'orbital_graveyard', seed: 1337, enableAI: false, localTeam: 0 });
+  const host = new Simulation({ mapId: 'orbital_graveyard', enableAI: false, localTeam: 0 });
   const guest = new Simulation({
     mapId: 'orbital_graveyard',
-    seed: 1337,
     enableAI: false,
     localTeam: 1,
     isNetClient: true,
@@ -1209,7 +1464,9 @@ test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets 
   const wps = host.worldMechanics.techLandmarks.filter((l) => l.type === 'watch_post');
   const ruins = host.worldMechanics.garrisons.filter((g) => g.type === 'fortified_ruin');
   const tunnels = host.worldMechanics.collapsibleChokes.filter((c) => c.kind === 'tunnel');
-  const causeways = host.worldMechanics.bridges.filter((b) => b.kind === 'causeway');
+  // Since the Phase 1 span rule, the short spans here are built as bridges; causeway kind parity is
+  // checked on shattered_causeway below. Any span works for the sync round trip.
+  const causeways = host.worldMechanics.bridges.filter((b) => b.kind === 'causeway' || b.kind === 'bridge');
   assert.ok(subs.length >= 2 && wps.length >= 2 && ruins.length >= 1 && tunnels.length >= 1 && causeways.length >= 1);
 
   // Add a viaduct on both host and guest matching a clean road link (with no other crossings) in worldGraph
@@ -1338,7 +1595,7 @@ test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets 
   const gCauseway = guest.worldMechanics.bridges.find((b) => b.id === causeway.id);
   const gViaduct = guest.worldMechanics.bridges.find((b) => b.id === 'viaduct_sync');
   const gTunnel = guest.worldMechanics.collapsibleChokes.find((c) => c.id === tunnel.id);
-  assert.equal(gCauseway?.kind, 'causeway');
+  assert.equal(gCauseway?.kind, causeway.kind);
   assert.equal(gCauseway?.state, 'destroyed');
   assert.equal(gViaduct?.kind, 'viaduct');
   assert.equal(gViaduct?.state, 'destroyed');
@@ -1348,8 +1605,8 @@ test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets 
   assert.equal(guest.map.walkGrid[gTunnel.tiles[0].idx], 0);
 
   // Verify bridge/causeway kind on shattered_causeway (has both 'bridge' and 'causeway')
-  const hostCause = new Simulation({ mapId: 'shattered_causeway', seed: 1337, enableAI: false });
-  const guestCause = new Simulation({ mapId: 'shattered_causeway', seed: 1337, enableAI: false, isNetClient: true });
+  const hostCause = new Simulation({ mapId: 'shattered_causeway', enableAI: false });
+  const guestCause = new Simulation({ mapId: 'shattered_causeway', enableAI: false, isNetClient: true });
   const realBridge = hostCause.worldMechanics.bridges.find((b) => b.kind === 'bridge');
   const realCauseway = hostCause.worldMechanics.bridges.find((b) => b.kind === 'causeway');
   assert.ok(realBridge && realCauseway);
@@ -1374,13 +1631,11 @@ test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets 
   // sceneRules: false mutator syncs through packNetSnapshot -> applyNetSnapshot even if guest started with default true
   const hostOff = new Simulation({
     mapId: 'orbital_graveyard',
-    seed: 1337,
     enableAI: false,
     mutators: { sceneRules: false },
   });
   const guestDefaultOn = new Simulation({
     mapId: 'orbital_graveyard',
-    seed: 1337,
     enableAI: false,
     localTeam: 1,
     isNetClient: true,
@@ -1389,219 +1644,732 @@ test('Phase 2b (#63): packNetSnapshot/applyNetSnapshot parity and entry budgets 
   assert.equal(guestDefaultOn.mutators.sceneRules, false, 'applyNetSnapshot must sync sceneRules mutator from host');
 });
 
-test('Single-player holds simulation tick 0 during intro for zero AI head start (#108)', () => {
-  const sim = new Simulation({ mapId: 'rustbasin', seed: 2026, difficulty: 'normal', enableAI: true });
-  const initialAiCredits = sim.teams[1].credits;
-  const initialAiBuildings = sim.buildings.filter((b) => b.team === 1).length;
-  const initialAiUnits = sim.units.filter((u) => u.team === 1).map((u) => ({ id: u.id, x: u.x, z: u.z }));
+test('Spectator Host opens Slot 0, hosts 6 human guests, routes Slot 0 cmds/ally-chat, and reclaims on toggle off', async () => {
+  let maxPeersSeen = 5;
+  const peers = new Map();
+  const guestNets = new Map();
+  let hostNet = null;
 
-  const introSession = new MatchIntroSession();
-  introSession.start({ playIntro: true, isMultiplayer: false, nowMs: 100 });
-  assert.equal(introSession.simClockHeld, true);
+  const hostRoom = {
+    localPeerId: 'host-obs',
+    roomCode: 'MALF-OBS1',
+    peers,
+    async hostRoom() {
+      return { roomCode: 'MALF-OBS1', peerId: 'host-obs' };
+    },
+    setMaxPeers(n) {
+      maxPeersSeen = n;
+    },
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 8,
+    close() {},
+    send(peerId, msg) {
+      guestNets.get(peerId)?.room.onMessage('host-obs', msg);
+    },
+    broadcast(msg) {
+      for (const peerId of peers.keys()) {
+        guestNets.get(peerId)?.room.onMessage('host-obs', msg);
+      }
+      return peers.size;
+    },
+    sendToHost: () => false,
+  };
 
-  let acc = 0;
-  for (let i = 0; i < 200; i++) {
-    const res = advanceHeldSimulation(introSession, sim, acc, SIM_DT, SIM_DT, 1);
-    acc = res.accumulator;
-    assert.equal(res.steppedTicks, 0);
+  const makeGuest = (peerId, callsign) => {
+    const guestRoom = {
+      localPeerId: peerId,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'host-obs', callsign: hostNet.callsign }],
+      getStatus: () => ({ state: 'connected' }),
+      getRttMs: () => 8,
+      close() {},
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        hostNet.room.onMessage(peerId, msg);
+        return true;
+      },
+    };
+    const g = new NetSession({ room: guestRoom, callsign });
+    g.role = 'guest';
+    g.roomCode = 'MALF-OBS1';
+    guestNets.set(peerId, g);
+    return g;
+  };
+
+  const recordedCommands = [];
+  const hostChats = [];
+  let hostMatchStart = null;
+  hostNet = new NetSession({
+    room: hostRoom,
+    callsign: 'CasterPrime',
+    onChat: (m) => hostChats.push(m),
+    onMatchStart: (p) => {
+      hostMatchStart = p;
+    },
+    onCommand: (team, cmd, payload, peerId) => recordedCommands.push({ team, cmd, payload, peerId }),
+  });
+
+  await hostNet.host('CasterPrime', { playerCount: 2 });
+  assert.equal(hostNet.localTeam, 0);
+  assert.equal(maxPeersSeen, 5);
+
+  assert.equal(hostNet.setSpectatorHost(true), true);
+  assert.equal(hostNet.isSpectatorHost, true);
+  assert.equal(hostNet.localTeam, -1);
+  assert.equal(maxPeersSeen, 6);
+  assert.equal(hostNet.lobbyState.slots[0].type, 'open');
+
+  // Connect 6 human guests into Slots 0..5
+  const guestStarts = new Map();
+  const guestChats = new Map();
+  const guests = [];
+  for (let i = 0; i < 6; i++) {
+    const peerId = `guest-${i + 1}`;
+    const g = makeGuest(peerId, `ProPlayer${i + 1}`);
+    guestChats.set(peerId, []);
+    g.onChat = (m) => guestChats.get(peerId).push(m);
+    g.onMatchStart = (p) => guestStarts.set(peerId, p);
+    peers.set(peerId, { peerId, callsign: `ProPlayer${i + 1}` });
+    g.room.onPeerJoined({ peerId: 'host-obs' });
+    guests.push(g);
   }
-  assert.equal(sim.tick, 0, 'sim.tick must remain strictly 0 while SP intro runs');
-  assert.equal(sim.time, 0);
-  assert.equal(sim.teams[1].credits, initialAiCredits, 'AI credits must not advance during intro');
-  assert.equal(sim.buildings.filter((b) => b.team === 1).length, initialAiBuildings);
-  assert.deepEqual(
-    sim.units.filter((u) => u.team === 1).map((u) => ({ id: u.id, x: u.x, z: u.z })),
-    initialAiUnits,
-    'AI units must get zero head start during intro'
-  );
 
-  // Instant skip hands over at tick 0 and resumes normal stepping
-  const skip = introSession.skip(120);
-  assert.equal(skip.skipped, true);
-  assert.equal(introSession.simClockHeld, false);
-  assert.equal(introSession.cameraLocked, false);
-  assert.equal(introSession.hudLocked, false);
+  assert.equal(hostNet.lobbyState.slots.length, 6);
+  assert.ok(hostNet.lobbyState.slots.every((s) => s.type === 'human'));
+  assert.equal(guests[0].localTeam, 0);
+  assert.equal(guests[5].localTeam, 5);
 
-  const afterSkip = advanceHeldSimulation(introSession, sim, acc, SIM_DT, SIM_DT, 1);
-  assert.equal(afterSkip.steppedTicks, 1);
-  assert.equal(sim.tick, 1);
+  // Guest in Slot 0 can update their own slot and share alliance 1 with Guest 2 (while Guest 3 is alliance 2)
+  assert.equal(guests[0].updateMySlot({ ready: true, faction: 'glassbone', allianceTeam: 1 }), true);
+  assert.equal(guests[1].updateMySlot({ ready: true, allianceTeam: 1 }), true);
+  assert.equal(guests[2].updateMySlot({ allianceTeam: 2 }), true);
+  assert.equal(hostNet.lobbyState.slots[0].faction, 'glassbone');
+  assert.equal(hostNet.lobbyState.slots[0].ready, true);
+
+  // Spectator Host global chat stamps senderTeam = -1; Slot 0 ally chat routes to Host + ally, excluding enemies
+  hostNet.sendChat('Welcome to the Grand Finals!');
+  assert.equal(hostChats.at(-1).senderTeam, -1);
+  assert.equal(guestChats.get('guest-1').at(-1).senderTeam, -1);
+
+  const allyPrevG3 = guestChats.get('guest-3').length;
+  guests[0].sendChat('Double rush north', 'ally');
+  assert.equal(hostChats.at(-1).text, 'Double rush north', 'Spectator Host observes ally chat');
+  assert.equal(guestChats.get('guest-2').at(-1).text, 'Double rush north');
+  assert.equal(guestChats.get('guest-3').length, allyPrevG3, 'Enemy team must not receive Slot 0 ally chat');
+
+  // Spectator Host launches live match with localTeam === -1; Host sendCommand blocked; Slot 0 guest cmds accepted
+  hostNet.launchMatch();
+  // Every peer reports its intro done, as main.ts does at match start when no intro plays (#108)
+  hostNet.notifyIntroReady();
+  guests.forEach((g) => g.notifyIntroReady());
+  assert.equal(hostMatchStart.localTeam, -1);
+  assert.equal(hostMatchStart.isSpectatorHost, true);
+  assert.equal(guestStarts.get('guest-1').localTeam, 0);
+  assert.equal(guestStarts.get('guest-6').localTeam, 5);
+
+  assert.equal(hostNet.sendCommand('move', { unitIds: [1], x: 10, z: 10 }), false);
+  assert.equal(recordedCommands.length, 0);
+
+  assert.equal(guests[0].sendCommand('move', { unitIds: [42], x: 30, z: 40 }), true);
+  assert.equal(recordedCommands.length, 1);
+  assert.equal(recordedCommands[0].team, 0);
+  assert.equal(recordedCommands[0].peerId, 'guest-1');
+
+  // Toggle Spectator Host off on a room with open Slot 1 -> relocates Slot 0 guest cleanly and restores maxPeers=5
+  const relocateRoom = { ...hostRoom, peers: new Map() };
+  const h2Chats = [];
+  const h2 = new NetSession({ room: relocateRoom, callsign: 'HostBack', onChat: (m) => h2Chats.push(m) });
+  await h2.host('HostBack', { playerCount: 3 });
+  assert.equal(h2.setSpectatorHost(true), true);
+  const soloGuestRoom = {
+    localPeerId: 'g-slot0',
+    peers: new Map(),
+    getPeers: () => [],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 5,
+    close() {},
+    send() {},
+    broadcast() {},
+    sendToHost: (msg) => {
+      h2.room.onMessage('g-slot0', msg);
+      return true;
+    },
+  };
+  let kickedReason = null;
+  const soloGuest = new NetSession({ room: soloGuestRoom, callsign: 'Mover' });
+  soloGuest.role = 'guest';
+  soloGuest.onError = (e) => {
+    kickedReason = e.message;
+  };
+  relocateRoom.send = (pid, m) => {
+    if (pid === 'g-slot0') soloGuest.room.onMessage('host-obs', m);
+  };
+  relocateRoom.broadcast = (m) => soloGuest.room.onMessage('host-obs', m);
+  relocateRoom.peers.set('g-slot0', { peerId: 'g-slot0', callsign: 'Mover' });
+  soloGuest.room.onPeerJoined({ peerId: 'host-obs' });
+  assert.equal(soloGuest.localTeam, 0);
+
+  assert.equal(h2.setSpectatorHost(false), true);
+  assert.equal(kickedReason, null);
+  assert.equal(h2.localTeam, 0);
+  assert.equal(soloGuest.localTeam, 1, 'Guest in Slot 0 relocates to open Slot 1 when Host disables Spectator Host');
+  assert.equal(maxPeersSeen, 5);
 });
 
-test('Multiplayer intro_ready/intro_start syncs agreed startTick, handles timeout fallback, and leaves replay/snapshot format unchanged (#108)', async () => {
-  // 1. Verify intro_ready / intro_start are transport-only, NOT simulation commands or snapshot/replay entries
-  assert.equal(SUPPORTED_COMMAND_LIST.includes('intro_ready'), false);
-  assert.equal(SUPPORTED_COMMAND_LIST.includes('intro_start'), false);
-
-  const wireMessages = [];
-  const createMeshNetwork = ({ introTimeoutMs = 5000 } = {}) => {
-    const peers = new Map();
-    const guests = new Map();
-    let hostNet = null;
-
-    const hostRoom = {
-      localPeerId: 'host-1',
-      peers,
-      getPeers: () => [...peers.values()],
+function makeReplayPair({ guestPeers = ['g-replay'] } = {}) {
+  const hostSentPackets = [];
+  const guestSentPackets = [];
+  const guests = new Map();
+  const replayRequests = [];
+  const hostRoom = {
+    localPeerId: 'h-replay',
+    peers: new Map(guestPeers.map((id) => [id, { peerId: id, callsign: id }])),
+    getPeers: () => guestPeers.map((id) => ({ peerId: id, callsign: id })),
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 10,
+    close() {},
+    send(peerId, msg) {
+      hostSentPackets.push({ peerId, msg });
+      guests.get(peerId)?.net.room.onMessage('h-replay', msg);
+    },
+    broadcast(msg) {
+      hostSentPackets.push({ peerId: '*', msg });
+      for (const g of guests.values()) g.net.room.onMessage('h-replay', msg);
+      return guests.size;
+    },
+    sendToHost: () => false,
+  };
+  const hostNet = new NetSession({
+    room: hostRoom,
+    callsign: 'Host',
+    onReplayRequest: (id) => replayRequests.push(id),
+  });
+  hostNet.role = 'host';
+  hostNet.inMatch = true;
+  hostNet._peerToSlot.set('h-replay', 0);
+  for (const [i, id] of guestPeers.entries()) {
+    const received = [];
+    const room = {
+      localPeerId: id,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'h-replay', callsign: 'Host' }],
       getStatus: () => ({ state: 'connected' }),
       getRttMs: () => 10,
       close() {},
-      send(peerId, msg) {
-        wireMessages.push({ from: 'host-1', to: peerId, msg });
-        const g = guests.get(peerId);
-        if (g) g.room.onMessage('host-1', msg);
-      },
-      broadcast(msg) {
-        wireMessages.push({ from: 'host-1', to: '*', msg });
-        for (const g of guests.values()) {
-          g.room.onMessage('host-1', msg);
-        }
-        return guests.size;
-      },
-      sendToHost() {
-        return false;
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        guestSentPackets.push({ from: id, msg });
+        hostNet.room.onMessage(id, msg);
+        return true;
       },
     };
+    const net = new NetSession({
+      room,
+      callsign: id,
+      onReplayReceived: (bytes, meta) => received.push({ bytes, meta }),
+    });
+    net.role = 'guest';
+    net.inMatch = true;
+    hostNet._peerToSlot.set(id, i + 1);
+    guests.set(id, { net, received });
+  }
+  return { hostNet, guests, hostSentPackets, guestSentPackets, replayRequests };
+}
 
-    hostNet = new NetSession({ room: hostRoom, callsign: 'Host', introTimeoutMs });
-    hostNet.role = 'host';
-    hostNet.localTeam = 0;
-    hostNet.roomCode = 'MALF-SYNC';
-    hostNet._peerToSlot.set('host-1', 0);
-    hostNet.lobbyState = hostNet._buildInitialLobbyState({ playerCount: 3 });
+function makeReplayBytes(n = 22_500) {
+  const bytes = new Uint8Array(n);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 73 + (i >> 5)) & 0xff;
+  return bytes;
+}
 
-    const addGuest = (peerId, callsign) => {
-      let gNet = null;
-      const gRoom = {
-        localPeerId: peerId,
-        peers: new Map(),
-        getPeers: () => [{ peerId: 'host-1', callsign: 'Host' }],
-        getStatus: () => ({ state: 'connected' }),
-        getRttMs: () => 10,
-        close() {},
-        send() {},
-        broadcast() {},
-        sendToHost(msg) {
-          wireMessages.push({ from: peerId, to: 'host-1', msg });
-          hostNet.room.onMessage(peerId, msg);
-          return true;
-        },
-      };
-      gNet = new NetSession({ room: gRoom, callsign, introTimeoutMs });
-      gNet.role = 'guest';
-      gNet.roomCode = 'MALF-SYNC';
-      guests.set(peerId, gNet);
-      peers.set(peerId, { peerId, callsign });
-      gRoom.onPeerJoined({ peerId: 'host-1' });
-      return gNet;
+test('NetSession transfers multi-chunk >16KB .malfreplay binary from Host to Guests losslessly & supports request_replay', () => {
+  const { hostNet, guests, hostSentPackets, guestSentPackets, replayRequests } = makeReplayPair();
+  const guest = guests.get('g-replay');
+  const replayBytes = makeReplayBytes();
+  hostNet.onReplayRequest = (peerId) => {
+    replayRequests.push(peerId);
+    hostNet.sendReplayToGuests(replayBytes, { title: 'OnDemandTitle', mapId: 'rustbasin' }, peerId);
+  };
+  hostNet.markMatchOver();
+  guest.net.markMatchOver();
+
+  // Guest requests at its game over -> Host answers that peer with >=3 chunks -> exact byte parity
+  assert.equal(guest.net.requestReplayFromHost(), true);
+  assert.equal(guestSentPackets[0].msg.t, 'request_replay');
+  assert.deepEqual(replayRequests, ['g-replay']);
+  assert.ok(hostSentPackets.length >= 3, `Expected >=3 chunks for 22.5KB payload, got ${hostSentPackets.length}`);
+  assert.equal(guest.received.length, 1);
+  assert.equal(guest.received[0].meta.title, 'OnDemandTitle');
+  assert.equal(Buffer.from(guest.received[0].bytes).equals(Buffer.from(replayBytes)), true);
+
+  // Once a replay arrived the guest stops asking.
+  assert.equal(guest.net.requestReplayFromHost(), false);
+});
+
+test('Issue #123: guests accept one replay per match, only after game over', () => {
+  const { hostNet, guests } = makeReplayPair();
+  const guest = guests.get('g-replay');
+  const bytes = makeReplayBytes(30_000);
+
+  // Unsolicited transfer while the match runs (neither side over): dropped.
+  hostNet.markMatchOver();
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Early' }, 'g-replay'), true);
+  assert.equal(guest.received.length, 0, 'mid-match transfer is dropped');
+  assert.equal(guest.net._replayRxBuffers.size, 0, 'mid-match chunks are not buffered');
+
+  // A fresh match on the host side clears the served set; a guest that is over takes one transfer.
+  hostNet._resetReplayDelivery();
+  hostNet.markMatchOver();
+  guest.net.markMatchOver();
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Final' }, 'g-replay'), true);
+  assert.equal(guest.received.length, 1);
+  assert.equal(guest.received[0].meta.title, 'Final');
+
+  // The host sends each peer once per match; a duplicate forced through is dropped by the guest.
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Again' }, 'g-replay'), false);
+  hostNet._replayServedPeers.clear();
+  assert.equal(hostNet.sendReplayToGuests(bytes, { title: 'Duplicate' }), true);
+  assert.equal(guest.received.length, 1, 'duplicate transfer is dropped');
+
+  // A second transfer id interleaved with the first is ignored; only the first one completes.
+  const g2 = makeReplayPair().guests.get('g-replay');
+  g2.net.markMatchOver();
+  const mk = (transferId, index, total, data, meta) => ({ t: 'replay_chunk', transferId, index, total, data, meta });
+  const b64 = Buffer.from(bytes.subarray(0, 18_000)).toString('base64');
+  const parts = [b64.slice(0, 12_000), b64.slice(12_000)];
+  g2.net.room.onMessage('h-replay', mk('7', 0, 2, parts[0], { title: 'first' }));
+  g2.net.room.onMessage('h-replay', mk('8', 0, 2, parts[0], { title: 'second' }));
+  g2.net.room.onMessage('h-replay', mk('8', 1, 2, parts[1]));
+  assert.equal(g2.received.length, 0);
+  g2.net.room.onMessage('h-replay', mk('7', 1, 2, parts[1]));
+  assert.equal(g2.received.length, 1);
+  assert.equal(g2.received[0].meta.title, 'first');
+});
+
+test('Issue #123: malformed and oversized replay chunks are dropped', () => {
+  const g = makeReplayPair().guests.get('g-replay');
+  g.net.markMatchOver();
+  const send = (msg) => g.net.room.onMessage('h-replay', { t: 'replay_chunk', ...msg });
+  send({ transferId: '1', index: 0, total: 1, data: 'A'.repeat(12_004) }); // chunk larger than the chunk size
+  send({ transferId: '1', index: 0, total: 1, data: '' }); // empty chunk
+  send({ transferId: '1', index: 0, total: 257, data: 'AAAA' }); // more chunks than a guest accepts
+  send({ transferId: '1', index: 3, total: 2, data: 'AAAA' }); // index out of range
+  send({ transferId: '1', index: -1, total: 2, data: 'AAAA' });
+  send({ transferId: '', index: 0, total: 1, data: 'AAAA' });
+  send({ transferId: '1', index: 'x', total: 1, data: 'AAAA' });
+  send({ transferId: '1', index: 0, total: 1, data: 42 });
+  assert.equal(g.received.length, 0);
+  assert.equal(g.net._replayRxBuffers.size, 0);
+  // A well-formed chunk still lands afterwards.
+  send({ transferId: '1', index: 0, total: 1, data: Buffer.from([1, 2, 3]).toString('base64') });
+  assert.equal(g.received.length, 1);
+  assert.deepEqual([...g.received[0].bytes], [1, 2, 3]);
+});
+
+test('Issue #123: a replay request the host cannot answer gets a refusal the guest sees, and the guest may ask again', () => {
+  const { hostNet, guests, replayRequests } = makeReplayPair({ guestPeers: ['g-a', 'g-b', 'g-c'] });
+  const refusals = [];
+  for (const [id, g] of guests) {
+    g.net.onReplayUnavailable = (reason) => refusals.push(`${id}:${reason}`);
+    g.net.markMatchOver();
+  }
+  hostNet.markMatchOver();
+
+  // No replay to send (not recorded, export refused, or it changed while exporting).
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true);
+  assert.deepEqual(replayRequests, ['g-a']);
+  hostNet.answerReplayRequests(['g-a'], null);
+  assert.deepEqual(refusals, ['g-a:unavailable']);
+  assert.deepEqual(hostNet.pendingReplayRequests(), [], 'a refused request is forgotten');
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true, 'the guest may ask again');
+  assert.deepEqual(replayRequests, ['g-a', 'g-a'], 'and the host hears it again');
+
+  // Too large for a guest: refused, nothing sent.
+  const tooLarge = new Uint8Array(Math.floor((MAX_REPLAY_TRANSFER_CHUNKS * REPLAY_CHUNK_B64_SIZE * 3) / 4) + 1);
+  assert.equal(guests.get('g-b').net.requestReplayFromHost(), true);
+  hostNet.answerReplayRequests(['g-b'], tooLarge);
+  assert.deepEqual(refusals, ['g-a:unavailable', 'g-b:too_large']);
+  assert.equal(guests.get('g-b').received.length, 0);
+
+  // Sent once; a later request from the same guest is told so instead of left waiting.
+  assert.equal(guests.get('g-c').net.requestReplayFromHost(), true);
+  hostNet.answerReplayRequests(['g-c'], makeReplayBytes(200), { title: 'T' });
+  assert.equal(guests.get('g-c').received.length, 1);
+  guests.get('g-c').net._replayAccepted = false;
+  assert.equal(guests.get('g-c').net.requestReplayFromHost(), true);
+  assert.deepEqual(refusals, ['g-a:unavailable', 'g-b:too_large', 'g-c:already_sent']);
+
+  // An unknown reason from the wire reads as unavailable; a refusal before game over is dropped.
+  const g = guests.get('g-a');
+  g.net.room.onMessage('h-replay', { t: 'replay_unavailable', reason: '__proto__' });
+  assert.equal(refusals.at(-1), 'g-a:unavailable');
+  g.net._resetReplayDelivery();
+  const before = refusals.length;
+  g.net.room.onMessage('h-replay', { t: 'replay_unavailable', reason: 'too_large' });
+  assert.equal(refusals.length, before);
+});
+
+test('Issue #123: a guest counts the replay as received only once it is imported', async () => {
+  const { hostNet, guests } = makeReplayPair({ guestPeers: ['g-a', 'g-b'] });
+  const bytes = makeReplayBytes(30_000);
+  hostNet.markMatchOver();
+
+  // A synchronous refusal from the importer: not accepted, the guest may ask again.
+  const a = guests.get('g-a');
+  a.net.markMatchOver();
+  a.net.onReplayReceived = () => false;
+  assert.equal(hostNet.sendReplayToGuests(bytes, {}, 'g-a'), true);
+  assert.equal(a.net._replayAccepted, false);
+  assert.equal(a.net.requestReplayFromHost(), true);
+
+  // An asynchronous import: while it runs, requests and further transfers wait.
+  const b = guests.get('g-b');
+  b.net.markMatchOver();
+  let finish;
+  const imported = [];
+  b.net.onReplayReceived = (data) => {
+    imported.push(data.byteLength);
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  };
+  assert.equal(hostNet.sendReplayToGuests(bytes, {}, 'g-b'), true);
+  assert.equal(b.net._replayImporting, true);
+  assert.equal(b.net.requestReplayFromHost(), false, 'no request while the import runs');
+  hostNet._replayServedPeers.delete('g-b');
+  hostNet.sendReplayToGuests(bytes, {}, 'g-b');
+  assert.deepEqual(imported, [30_000], 'a second transfer during the import is dropped');
+
+  // The import fails: the guest may ask again and takes the next transfer.
+  finish(false);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(b.net._replayAccepted, false);
+  assert.equal(b.net._replayImporting, false);
+  assert.equal(b.net.requestReplayFromHost(), true);
+
+  // The next import succeeds: now the replay is the match's, and the guest stops asking.
+  b.net.onReplayReceived = async () => true;
+  hostNet._replayServedPeers.delete('g-b');
+  assert.equal(hostNet.sendReplayToGuests(bytes, {}, 'g-b'), true);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(b.net._replayAccepted, true);
+  assert.equal(b.net.requestReplayFromHost(), false);
+
+  // The same transfer sent again after the replay was accepted is not delivered a second time.
+  let again = 0;
+  b.net.onReplayReceived = () => {
+    again++;
+    return true;
+  };
+  const sameId = b.net._replayRxTransferId;
+  assert.ok(sameId, 'the accepted transfer id is kept');
+  b.net.room.onMessage('h-replay', {
+    t: 'replay_chunk',
+    transferId: sameId,
+    index: 0,
+    total: 1,
+    data: Buffer.from([7, 7, 7]).toString('base64'),
+  });
+  assert.equal(again, 0);
+
+  // A rejected import counts as a failure too.
+  const { hostNet: h2, guests: g2 } = makeReplayPair();
+  const c = g2.get('g-replay');
+  h2.markMatchOver();
+  c.net.markMatchOver();
+  const errors = [];
+  c.net.onError = (e) => errors.push(e);
+  c.net.onReplayReceived = () => Promise.reject(new Error('corrupt replay'));
+  h2.sendReplayToGuests(bytes, {}, 'g-replay');
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(c.net._replayAccepted, false);
+  assert.equal(c.net.requestReplayFromHost(), true);
+});
+
+test('Issue #123: the host answers each slotted guest one replay request per match and refuses oversized replays', () => {
+  const { hostNet, guests, replayRequests } = makeReplayPair({ guestPeers: ['g-a', 'g-b'] });
+  // A guest that is not over yet does not ask.
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), false);
+  guests.get('g-a').net.markMatchOver();
+  guests.get('g-b').net.markMatchOver();
+
+  // Requests that arrive before the host's match is over are kept, not answered.
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true);
+  assert.deepEqual(replayRequests, []);
+  assert.deepEqual(hostNet.pendingReplayRequests(), ['g-a']);
+
+  hostNet.markMatchOver();
+  assert.equal(guests.get('g-a').net.requestReplayFromHost(), true, 'guest may ask again');
+  assert.equal(guests.get('g-b').net.requestReplayFromHost(), true);
+  assert.equal(guests.get('g-b').net.requestReplayFromHost(), true);
+  assert.deepEqual(replayRequests, ['g-b'], 'repeated requests reach the app once per peer');
+  assert.deepEqual(hostNet.pendingReplayRequests().sort(), ['g-a', 'g-b']);
+
+  // A peer without a slot is never answered.
+  hostNet.room.onMessage('stranger', { t: 'request_replay' });
+  assert.deepEqual(replayRequests, ['g-b']);
+  assert.ok(!hostNet.pendingReplayRequests().includes('stranger'));
+
+  // Serving marks the peer; it drops out of the pending list and is not sent again.
+  assert.equal(hostNet.sendReplayToGuests(makeReplayBytes(100), {}, 'g-a'), true);
+  assert.deepEqual(hostNet.pendingReplayRequests(), ['g-b']);
+  assert.equal(guests.get('g-a').received.length, 1);
+
+  // Over the guest's chunk ceiling: nothing is sent and the caller is told.
+  const limitBytes = Math.floor((MAX_REPLAY_TRANSFER_CHUNKS * REPLAY_CHUNK_B64_SIZE * 3) / 4);
+  assert.equal(replayTransferChunkCount(limitBytes), MAX_REPLAY_TRANSFER_CHUNKS);
+  assert.equal(replayFitsGuestTransfer(limitBytes), true);
+  assert.equal(replayFitsGuestTransfer(limitBytes + 1), false);
+  assert.equal(hostNet.sendReplayToGuests(new Uint8Array(limitBytes + 1), {}, 'g-b'), false);
+  assert.equal(guests.get('g-b').received.length, 0);
+  assert.deepEqual(hostNet.pendingReplayRequests(), ['g-b']);
+});
+
+test('Issue #123: a guest cannot send the host-only aiTakeover command', () => {
+  const net = new NetSession();
+  const received = [];
+  net.onCommand = (team, cmd) => received.push({ team, cmd });
+  net.inMatch = true;
+  net._peerToSlot.set('peer-guest', 1);
+  net._handleGuestCommand('peer-guest', { cmd: 'aiTakeover', payload: { difficulty: 'brutal' } });
+  assert.deepEqual(received, []);
+  net._handleGuestCommand('peer-guest', { cmd: 'stop', payload: { unitIds: [1] } });
+  assert.deepEqual(received, [{ team: 1, cmd: 'stop' }]);
+});
+
+/** A spectator host and `n` guests wired through in-memory rooms. */
+async function makeSpectatorRoom(n, { playerCount = n } = {}) {
+  const peers = new Map();
+  const guestNets = new Map();
+  const kicked = [];
+  let hostNet = null;
+  const hostRoom = {
+    localPeerId: 'host-spec',
+    roomCode: 'MALF-SPEC',
+    peers,
+    async hostRoom() {
+      return { roomCode: 'MALF-SPEC', peerId: 'host-spec' };
+    },
+    setMaxPeers() {},
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 5,
+    close() {},
+    send(peerId, msg) {
+      if (msg.t === 'kicked') kicked.push(peerId);
+      guestNets.get(peerId)?.room.onMessage('host-spec', msg);
+    },
+    broadcast(msg) {
+      for (const id of peers.keys()) guestNets.get(id)?.room.onMessage('host-spec', msg);
+      return peers.size;
+    },
+    sendToHost: () => false,
+  };
+  hostNet = new NetSession({ room: hostRoom, callsign: 'Caster' });
+  await hostNet.host('Caster', { playerCount });
+  assert.equal(hostNet.updateMySlot({ faction: 'chitin' }), true);
+  assert.equal(hostNet.setSpectatorHost(true), true);
+  const guests = [];
+  for (let i = 0; i < n; i++) {
+    const peerId = `spec-g${i}`;
+    const room = {
+      localPeerId: peerId,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'host-spec', callsign: 'Caster' }],
+      getStatus: () => ({ state: 'connected' }),
+      getRttMs: () => 5,
+      close() {},
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        hostNet.room.onMessage(peerId, msg);
+        return true;
+      },
     };
+    const g = new NetSession({ room, callsign: `Player${i}` });
+    g.role = 'guest';
+    g.roomCode = 'MALF-SPEC';
+    guestNets.set(peerId, g);
+    peers.set(peerId, { peerId, callsign: `Player${i}` });
+    g.room.onPeerJoined({ peerId: 'host-spec' });
+    guests.push(g);
+  }
+  return { hostNet, guests, kicked };
+}
 
-    return { hostNet, addGuest, hostRoom, peers };
-  };
-
-  // 2. Early skip-all agreed start tick across Host + 2 Guests
-  const { hostNet, addGuest } = createMeshNetwork({ introTimeoutMs: 5000 });
-  const guest1 = addGuest('guest-2', 'Wing1');
-  const guest2 = addGuest('guest-3', 'Wing2');
-
-  const introSessions = {
-    host: new MatchIntroSession(),
-    g1: new MatchIntroSession(),
-    g2: new MatchIntroSession(),
-  };
-  const startEvents = { host: [], g1: [], g2: [] };
-  const netCommandsReceived = [];
-  hostNet.onCommand = (team, cmd) => netCommandsReceived.push({ team, cmd });
-
-  hostNet.onMatchStart = () => introSessions.host.start({ playIntro: true, isMultiplayer: true });
-  guest1.onMatchStart = () => introSessions.g1.start({ playIntro: true, isMultiplayer: true });
-  guest2.onMatchStart = () => introSessions.g2.start({ playIntro: true, isMultiplayer: true });
-
-  hostNet.onIntroStart = (p) => {
-    startEvents.host.push(p);
-    introSessions.host.applyNetIntroStart(p.startTick);
-  };
-  guest1.onIntroStart = (p) => {
-    startEvents.g1.push(p);
-    introSessions.g1.applyNetIntroStart(p.startTick);
-  };
-  guest2.onIntroStart = (p) => {
-    startEvents.g2.push(p);
-    introSessions.g2.applyNetIntroStart(p.startTick);
-  };
-
-  hostNet.launchMatch();
-
-  // Guest 1 skips early: unlocks camera & HUD immediately, sends intro_ready, but sim stays held
-  const g1Skip = introSessions.g1.skip();
-  assert.equal(g1Skip.shouldNotifyReady, true);
-  assert.equal(introSessions.g1.cameraLocked, false);
-  assert.equal(introSessions.g1.hudLocked, false);
-  assert.equal(introSessions.g1.simClockHeld, true, 'Simulation remains held until all peers ready or timeout');
-  assert.equal(guest1.notifyIntroReady(), true);
-  assert.equal(startEvents.host.length, 0);
-
-  // Host skips next: still waiting for Guest 2
-  const hostSkip = introSessions.host.skip();
-  assert.equal(hostSkip.shouldNotifyReady, true);
-  assert.equal(hostNet.notifyIntroReady({ startTick: 0 }), true);
-  assert.equal(startEvents.host.length, 0);
-
-  // Guest 2 skips last -> Host announces one agreed startTick to all peers immediately
-  const g2Skip = introSessions.g2.skip();
-  assert.equal(g2Skip.shouldNotifyReady, true);
-  assert.equal(guest2.notifyIntroReady(), true);
-
-  assert.equal(startEvents.host.length, 1);
-  assert.equal(startEvents.g1.length, 1);
-  assert.equal(startEvents.g2.length, 1);
-  assert.equal(startEvents.host[0].startTick, 0);
-  assert.equal(startEvents.g1[0].startTick, 0);
-  assert.equal(startEvents.g2[0].startTick, 0);
-  assert.equal(startEvents.host[0].reason, 'all_ready');
-  assert.equal(startEvents.host[0].timedOut, false);
-  assert.equal(introSessions.host.simClockHeld, false);
-  assert.equal(introSessions.g1.simClockHeld, false);
-  assert.equal(introSessions.g2.simClockHeld, false);
-  assert.equal(netCommandsReceived.length, 0, 'intro_ready/intro_start must NEVER dispatch NetCommands');
-  assert.equal(hostNet.sendCommand('intro_ready', {}), false, 'sendCommand must reject intro_ready');
-
-  hostNet.leave();
-
-  // 3. Unresponsive peer timeout fallback
-  const timeoutNet = createMeshNetwork({ introTimeoutMs: 35 });
-  const slowGuest = timeoutNet.addGuest('guest-slow', 'SlowPeer');
-  const timeoutEvents = { host: [], guest: [] };
-  timeoutNet.hostNet.onIntroStart = (p) => timeoutEvents.host.push(p);
-  slowGuest.onIntroStart = (p) => timeoutEvents.guest.push(p);
-
-  timeoutNet.hostNet.launchMatch();
-  timeoutNet.hostNet.notifyIntroReady({ startTick: 0 });
-  assert.equal(timeoutEvents.host.length, 0, 'Host waits briefly for slowGuest before timeout');
-
-  await new Promise((r) => setTimeout(r, 85));
-  assert.equal(timeoutEvents.host.length, 1, 'Timeout must unblock match start even if peer is unresponsive');
-  assert.equal(timeoutEvents.host[0].reason, 'timeout');
-  assert.equal(timeoutEvents.host[0].timedOut, true);
-  assert.equal(timeoutEvents.host[0].startTick, 0);
-  assert.equal(timeoutEvents.guest.length, 1);
-  assert.equal(timeoutEvents.guest[0].startTick, 0);
-  timeoutNet.hostNet.leave();
-
-  // 4. Snapshot and replay format remain completely unchanged
-  const sim = new Simulation({ mapId: 'rustbasin', seed: 1337, enableAI: false });
-  const snap = sim.packNetSnapshot(0);
-  assert.equal('intro_ready' in snap, false);
-  assert.equal('intro_start' in snap, false);
-  assert.equal('introReady' in snap, false);
-  assert.equal('introStart' in snap, false);
-
-  const rec = new ReplayManager();
-  rec.startRecording({ mapId: 'rustbasin', seed: 1337, localTeam: 0 });
-  rec.advanceTick(1);
-  const replay = rec.stopRecording(1);
-  assert.equal(replay.commands.length, 0, 'No intro sync events leak into replay command log');
-  assert.equal(
-    wireMessages.some((m) => m.msg?.t === 'cmd' && (m.msg?.cmd === 'intro_ready' || m.msg?.cmd === 'intro_start')),
-    false
+test('Issue #123: toggling spectator host off in a full room kicks the slot 0 guest and restores the host faction', async () => {
+  const { hostNet, guests, kicked } = await makeSpectatorRoom(6, { playerCount: 6 });
+  const slots = hostNet.lobbyState.slots;
+  assert.ok(
+    slots.every((sl) => sl.type === 'human' && sl.peerId !== 'host-spec'),
+    'six guests fill every slot'
   );
+  assert.equal(guests[0].updateMySlot({ faction: 'glassbone' }), true);
+  assert.equal(slots[0].faction, 'glassbone');
+
+  assert.equal(hostNet.setSpectatorHost(false), true);
+  assert.deepEqual(kicked, ['spec-g0'], 'no open or AI slot: the slot 0 guest is told to leave');
+  assert.equal(hostNet.isSpectatorHost, false);
+  assert.equal(hostNet.localTeam, 0);
+  assert.equal(slots[0].peerId, 'host-spec');
+  assert.equal(slots[0].faction, 'chitin', 'the host gets its own faction back, not the guest pick');
+  assert.equal(hostNet._peerToSlot.has('spec-g0'), false);
+  for (let i = 1; i < 6; i++) {
+    assert.equal(slots[i].peerId, `spec-g${i}`, `guest ${i} keeps slot ${i}`);
+    assert.equal(hostNet._peerToSlot.get(`spec-g${i}`), i);
+  }
+});
+
+for (const n of [2, 3]) {
+  test(`Issue #123: a spectator-hosted match with ${n} guests ends with the right result for each guest and records every team`, async () => {
+    const { hostNet, guests } = await makeSpectatorRoom(n);
+    // 2 guests: 1v1. 3 guests: guests 0 and 1 share alliance 3 against guest 2 in alliance 1, so the
+    // winning alliance id (1) is also the id of a losing team.
+    const alliances = n === 2 ? [1, 2] : [3, 3, 1];
+    if (n > 2) assert.equal(hostNet.updateLobbyConfig({ mapId: 'quadrant_megaplex' }), true);
+    guests.forEach((g, i) => assert.equal(g.updateMySlot({ ready: true, allianceTeam: alliances[i] }), true));
+
+    let hostStart = null;
+    const guestStarts = [];
+    hostNet.onMatchStart = (p) => (hostStart = p);
+    guests.forEach((g, i) => (g.onMatchStart = (p) => (guestStarts[i] = p)));
+    hostNet.launchMatch();
+    // Every peer reports its intro done, as main.ts does at match start when no intro plays (#108)
+    hostNet.notifyIntroReady();
+    guests.forEach((g) => g.notifyIntroReady());
+    assert.equal(hostStart.localTeam, -1);
+    assert.equal(hostStart.isSpectatorHost, true);
+
+    const cfg = hostStart.matchConfig;
+    const mkSim = (localTeam, isNetClient) =>
+      new Simulation(generateMap(cfg.mapId, hostStart.mapSeed, cfg.procedural?.enabled ? cfg.procedural : undefined), {
+        ...cfg,
+        slots: cfg.slots,
+        localTeam,
+        isNetClient,
+        enableAI: !isNetClient,
+      });
+    const hostSim = mkSim(-1, false);
+    const guestSims = guests.map((g, i) => mkSim(guestStarts[i].localTeam, true));
+    assert.deepEqual(
+      guestStarts.map((p) => p.localTeam),
+      guests.map((_, i) => i)
+    );
+
+    // The host records what main.ts records: every guest command at the host's tick.
+    const rm = new ReplayManager();
+    rm.startRecording({
+      mapId: cfg.mapId,
+      seed: hostStart.mapSeed,
+      teams: hostSim.teams.map((t) => ({ id: t.id, allianceTeam: t.allianceTeam, isHuman: t.isHuman })),
+      localTeam: -1,
+    });
+    hostNet.onCommand = (team, cmd, payload) => {
+      rm.recordCommand(hostSim.tick, team, cmd, payload);
+      hostSim.executeNetCommand(team, cmd, payload);
+    };
+    guests.forEach((g, i) => {
+      g.onSnapshot = (snap) => guestSims[i].applyNetSnapshot(snap);
+    });
+
+    guests.forEach((g, i) => {
+      const unit = hostSim.units.find((u) => u.team === i);
+      assert.ok(unit, `team ${i} has a unit`);
+      assert.equal(g.sendCommand('move', { unitIds: [unit.id], wx: unit.x + 2, wz: unit.z }), true);
+    });
+    assert.equal(
+      hostNet.sendCommand('move', { unitIds: [1], wx: 1, wz: 1 }),
+      false,
+      'the spectator host issues no orders'
+    );
+
+    // End the match: every entity of alliance `losing` is destroyed on the host.
+    const losingTeams = hostSim.teams.filter((t) => t.allianceTeam === alliances[0]).map((t) => t.id);
+    for (let tick = 0; tick < 400 && !hostSim.gameOver; tick++) {
+      for (const u of hostSim.units) if (losingTeams.includes(u.team)) u.hp = 0;
+      for (const b of hostSim.buildings) if (losingTeams.includes(b.team)) b.hp = 0;
+      hostSim.step(SIM_DT);
+      rm.advanceTick(hostSim.tick);
+      if (tick % 4 === 0) hostNet.broadcastSnapshot(hostSim, { force: true });
+    }
+    assert.equal(hostSim.gameOver, true, 'the match ends');
+    hostNet.broadcastSnapshot(hostSim, { force: true });
+
+    if (n === 3) assert.equal(hostSim.winner, 1, 'sim.winner holds alliance 1, which is also losing team 1');
+    const resolved = resolveMatchWinner(hostSim);
+    const winningTeams = hostSim.teams.filter((t) => t.allianceTeam !== alliances[0]).map((t) => t.id);
+    assert.deepEqual(resolved.winningTeams, winningTeams);
+    guestSims.forEach((gs, i) => {
+      assert.equal(gs.gameOver, true, `guest ${i} sees the match end`);
+      const result = resolveMatchWinner(gs);
+      assert.deepEqual(result.winningTeams, winningTeams, `guest ${i} sees the same winners`);
+      assert.equal(result.winningTeams.includes(i), !losingTeams.includes(i), `guest ${i} sees the right result`);
+    });
+
+    const replay = rm.stopRecording(hostSim.tick, { ...resolved });
+    const teamsWithCommands = [...new Set(replay.commands.map((c) => c.team))].sort();
+    assert.deepEqual(
+      teamsWithCommands,
+      guests.map((_, i) => i),
+      'the host replay holds every team commands'
+    );
+    assert.deepEqual(replay.summary.winningTeams, winningTeams);
+  });
+}
+
+test('A guest hears its yard hit once: the snapshot path keeps the ping but does not voice under_attack for the yard (#127)', () => {
+  const slots = [
+    { slotIndex: 0, isHuman: true, faction: 'ironbloom', difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
+    { slotIndex: 1, isHuman: true, faction: 'chitin', difficulty: 'normal', allianceTeam: 2, colorIndex: 2 },
+  ];
+  const makePair = () => {
+    const host = new Simulation(generateMap('rustbasin'), { slots, localTeam: 0, isNetClient: false, enableAI: false });
+    const guest = new Simulation(generateMap('rustbasin'), { slots, localTeam: 1, isNetClient: true, enableAI: false });
+    guest.applyNetSnapshot(host.packNetSnapshot(0));
+    guest.drainAudioEvents();
+    return { host, guest };
+  };
+
+  // Guest's own yard takes damage on the host
+  {
+    const { host, guest } = makePair();
+    const hYard = host.buildings.find((b) => b.team === 1 && b.type === 'yard');
+    hYard.hp -= 50;
+    guest.applyNetSnapshot(host.packNetSnapshot(0));
+    const ev = guest.drainAudioEvents().find((e) => e.kind === 'announce' && e.cue === 'under_attack');
+    assert.ok(ev, 'yard hit keeps the announce event (ping sound, toast, combat music)');
+    assert.equal(ev.pingKind, 'attack');
+    assert.equal(ev.voiced, false, 'yard_under_attack owns the yard voice on the guest too');
+    assert.ok(
+      guest.alertPings.some((p) => p.kind === 'attack'),
+      'radar ping is kept'
+    );
+  }
+
+  // Any other guest building is still voiced
+  {
+    const { host, guest } = makePair();
+    const hYard = host.buildings.find((b) => b.team === 1 && b.type === 'yard');
+    const other = host.buildings.find((b) => b.team === 1 && b.type !== 'yard');
+    const target =
+      other ||
+      host.placeBuilding(1, 'power', Math.floor(hYard.x / TILE_SIZE) + 5, Math.floor(hYard.z / TILE_SIZE) - 6, {
+        free: true,
+        instant: true,
+      });
+    assert.ok(target, 'need a non-yard guest building');
+    guest.applyNetSnapshot(host.packNetSnapshot(0));
+    guest.drainAudioEvents();
+    target.hp -= 50;
+    guest.applyNetSnapshot(host.packNetSnapshot(0));
+    const ev = guest.drainAudioEvents().find((e) => e.kind === 'announce' && e.cue === 'under_attack');
+    assert.ok(ev, 'non-yard hit emits under_attack');
+    assert.notEqual(ev.voiced, false, 'non-yard hit is voiced');
+  }
 });

@@ -11,21 +11,16 @@ import {
   buildMatchIntroPath,
   sampleCameraPath,
 } from '../src/engine/cameraPath.js';
-import { collectVisibleSignageQuads, PROP_SIGNAGE_MOUNTS } from '../src/engine/render/signagePass.js';
-import { MAP_CATALOG, SIM_DT } from '../src/game/config.js';
+import { SIM_DT } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
-import { generateMap, BIOME, findRoadLinksAtTile } from '../src/game/mapGen.js';
-import { DEAD_COLOR_STYLE, SKYLINE_SIGN_PROP_TYPES, isTileInStartViewport } from '../src/game/map/constants.js';
-import { PRESET_MAP_THEMES } from '../src/game/map/mapThemes.js';
-import { getSceneKitById } from '../src/game/map/sceneKits/index.js';
-import { PRESET_MAP_IDS } from '../src/game/reviewPoses.js';
+import { generateMap } from '../src/game/mapGen.js';
 import {
   advanceHeldSimulation,
   clearIntroSettingsMemoryFallback,
   MatchIntroSession,
   resolveMatchCameraPose,
   shouldPlayMatchIntro,
-} from '../src/game/introSettings.js';
+} from '../src/ui/introSettings.js';
 import { createMatchIntroOverlay } from '../src/ui/matchIntro.js';
 import { NetSession, SUPPORTED_COMMAND_LIST } from '../src/net/netSync.js';
 
@@ -142,127 +137,6 @@ function selectPlayerDecorationLandmark(mapData, spawnX, spawnZ, enemySpawns) {
     }
   }
   return best;
-}
-
-function checkStartViewportReadability(map, spawnIdx) {
-  const sp = map.spawns[spawnIdx];
-  const size = map.size;
-  const spawnX = (sp.tx + 0.5) * TILE_SIZE;
-  const spawnZ = (sp.tz + 0.5) * TILE_SIZE;
-
-  // 1. Road link attached to player base + road exits default 16:9 start viewport
-  const places = map.worldGraph?.places || [];
-  const basePlace = places.find((p) => p.kind === 'base' && Math.hypot(p.tx - sp.tx, p.tz - sp.tz) <= 14);
-  const roadLinks = (map.worldGraph?.links || []).filter(
-    (l) =>
-      basePlace &&
-      (l.from === basePlace.id || l.to === basePlace.id) &&
-      (l.cls === 'highway' || l.cls === 'arterial' || l.cls === 'track')
-  );
-  const asphaltLinksAtBase = findRoadLinksAtTile(map.worldGraph, sp.tx, sp.tz, 14);
-
-  const visited = new Set();
-  const queue = [];
-  for (let dz = -12; dz <= 12; dz++) {
-    for (let dx = -12; dx <= 12; dx++) {
-      if (dx * dx + dz * dz > 144) continue;
-      const rtx = sp.tx + dx;
-      const rtz = sp.tz + dz;
-      if (rtx < 0 || rtx >= size || rtz < 0 || rtz >= size) continue;
-      const idx = rtz * size + rtx;
-      if (map.biomes[idx] === BIOME.ASPHALT) {
-        visited.add(idx);
-        queue.push(idx);
-      }
-    }
-  }
-  let roadExitsViewport = false;
-  for (let qi = 0; qi < queue.length && !roadExitsViewport; qi++) {
-    const idx = queue[qi];
-    const tx = idx % size;
-    const tz = (idx - tx) / size;
-    if (!isTileInStartViewport(sp.tx, sp.tz, tx, tz, 16 / 9)) continue;
-    if (tx <= 2 || tx >= size - 3 || tz <= 2 || tz >= size - 3) {
-      roadExitsViewport = true;
-      break;
-    }
-    for (let dz = -1; dz <= 1 && !roadExitsViewport; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dz === 0) continue;
-        const ntx = tx + dx;
-        const ntz = tz + dz;
-        if (ntx < 0 || ntx >= size || ntz < 0 || ntz >= size) continue;
-        const nIdx = ntz * size + ntx;
-        if (map.biomes[nIdx] !== BIOME.ASPHALT) continue;
-        if (!isTileInStartViewport(sp.tx, sp.tz, ntx, ntz, 16 / 9)) {
-          roadExitsViewport = true;
-          break;
-        }
-        if (!visited.has(nIdx)) {
-          visited.add(nIdx);
-          queue.push(nIdx);
-        }
-      }
-    }
-  }
-
-  // 2. Lit scene / emitter inside start viewport outside 21x21 Yard build-pad
-  const outsideYardPad = (tx, tz) => Math.abs(tx - sp.tx) > 10 || Math.abs(tz - sp.tz) > 10;
-  const litScene = (map.sceneSites || []).find((s) => {
-    if (s.rule || s.hazardKind || s.state === 'abandoned') return false;
-    const kit = getSceneKitById(s.kitId);
-    if (!kit || !Array.isArray(kit.lights) || kit.lights.length === 0) return false;
-    if (!outsideYardPad(s.tx, s.tz)) return false;
-    return isTileInStartViewport(sp.tx, sp.tz, s.tx, s.tz, 16 / 9);
-  });
-
-  // 3. Skyline/street sign in the start viewport via collectVisibleSignageQuads + prop mounts
-  const cam = new RTSCamera({ height: CAMERA_DEFAULTS.defaultHeight });
-  cam.jumpTo(spawnX, spawnZ, true);
-  const camBounds = {
-    minX: spawnX - 64,
-    maxX: spawnX + 64,
-    minZ: spawnZ - 64,
-    maxZ: spawnZ + 64,
-  };
-  const quads = collectVisibleSignageQuads({
-    staticProps: map.props || [],
-    waystations: map.waystations || [],
-    buildings: [],
-    sim: { map, fog: null },
-    camBounds,
-    camTargetX: spawnX,
-    camTargetZ: spawnZ,
-    ignoreFog: true,
-  });
-  const liveViewportQuads = quads.filter((q) => {
-    if (q.dead) return false;
-    const qtx = Math.floor(q.cx / TILE_SIZE);
-    const qtz = Math.floor(q.cz / TILE_SIZE);
-    return (
-      isTileInStartViewport(sp.tx, sp.tz, qtx, qtz, 16 / 9) || Boolean(cam.worldToScreen(q.cx, q.cy, q.cz, 1600, 900))
-    );
-  });
-  const hasSkylineMountProp = (map.props || []).some((p) => {
-    if (!SKYLINE_SIGN_PROP_TYPES.has(p.type)) return false;
-    if (p.colorStyle === DEAD_COLOR_STYLE) return false;
-    if (!p.stage || !p.stage.startsWith('scene_')) return false;
-    const mounts = PROP_SIGNAGE_MOUNTS[p.type];
-    if (!mounts || mounts.every((m) => m.dead)) return false;
-    const pt = map.worldToTile(p.x, p.z);
-    if (!outsideYardPad(pt.tx, pt.tz)) return false;
-    return isTileInStartViewport(sp.tx, sp.tz, pt.tx, pt.tz, 16 / 9);
-  });
-
-  return {
-    hasBasePlace: Boolean(basePlace),
-    roadLinksCount: roadLinks.length,
-    asphaltLinksCount: asphaltLinksAtBase.length,
-    roadExitsViewport,
-    litScene: litScene || null,
-    liveViewportQuadCount: liveViewportQuads.length,
-    hasSkylineMountProp,
-  };
 }
 
 function createMultiplayerHarness({ introTimeoutMs = 5000 } = {}) {
@@ -534,12 +408,11 @@ test('Phase 6 Acceptance [3/5]: Time from skip input to camera & HUD control < 1
 
   // 3. Verify main.ts wires immediate skip listeners & intro suppression guards
   const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
-  for (const evName of ['pointerdown', 'mousedown', 'click', 'wheel', 'keydown']) {
-    assert.ok(
-      mainSrc.includes(`window.addEventListener('${evName}', interruptGlideOnUserInput`),
-      `src/main.ts must bind ${evName} for instant intro skip`
-    );
-  }
+  // The guard itself is driven with real events in tests/phase6Review.test.js
+  assert.ok(
+    mainSrc.includes('installMatchIntroSkipGuard(window'),
+    'src/main.ts must install the capture-phase intro skip guard on window'
+  );
   assert.equal(
     shouldPlayMatchIntro({
       mapId: 'rustbasin',
@@ -710,39 +583,4 @@ test('Phase 6 Acceptance [4/5]: First simulation tick across SP hold and MP peer
   assert.equal(timeoutSessions.host.simClockHeld, false);
   assert.equal(timeoutSessions.guest.simClockHeld, false);
   timeoutMesh.hostNet.leave();
-});
-
-test('Phase 6 Acceptance [5/5]: 100% of spawns across all 21 preset maps have road link, lit scene, and skyline/street sign in start viewport (#111)', () => {
-  const presetCatalog = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-  assert.equal(presetCatalog.length, 21, `Expected 21 preset maps in MAP_CATALOG, got ${presetCatalog.length}`);
-  assert.equal(PRESET_MAP_IDS.length, 21);
-  assert.equal(Object.keys(PRESET_MAP_THEMES).length, 21);
-
-  let totalSpawnsChecked = 0;
-  for (const entry of presetCatalog) {
-    assert.ok(PRESET_MAP_THEMES[entry.id], `${entry.id}: missing entry in PRESET_MAP_THEMES`);
-    const map = generateMap(entry.id);
-    assert.ok(map.spawns.length >= 2, `${entry.id}: expected >= 2 spawns`);
-
-    for (let si = 0; si < map.spawns.length; si++) {
-      totalSpawnsChecked++;
-      const report = checkStartViewportReadability(map, si);
-      assert.ok(report.hasBasePlace, `${entry.id} spawn ${si}: missing worldGraph base place`);
-      assert.ok(
-        report.roadLinksCount >= 1 || report.asphaltLinksCount >= 1,
-        `${entry.id} spawn ${si}: missing road link connected to base`
-      );
-      assert.ok(report.roadExitsViewport, `${entry.id} spawn ${si}: road must exit 16:9 start viewport`);
-      assert.ok(report.litScene, `${entry.id} spawn ${si}: missing lit scenic site in start viewport`);
-      assert.ok(
-        report.liveViewportQuadCount >= 1,
-        `${entry.id} spawn ${si}: collectVisibleSignageQuads returned 0 live signs in start viewport`
-      );
-      assert.ok(
-        report.hasSkylineMountProp,
-        `${entry.id} spawn ${si}: missing live skyline sign prop in start viewport`
-      );
-    }
-  }
-  assert.ok(totalSpawnsChecked >= 66, `Expected >= 66 preset spawns checked, got ${totalSpawnsChecked}`);
 });

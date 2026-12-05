@@ -3,6 +3,7 @@
  * Handles menu faction previews, ambient base-building rotation, combat escalation
  * with hysteresis, smooth dual-<audio> crossfades, and graceful missing-track fallback.
  */
+import { resolveAssetUrl } from './assetUrl.js';
 import { EXPANSION_MUSIC_TRACKS } from './expansionAudio.js';
 import { WAVE2_MUSIC_TRACKS } from './wave2Audio.js';
 
@@ -1044,7 +1045,12 @@ export function resolveDiscoveryStinger(kitId: string): DiscoveryStingerSpec | n
 }
 
 /**
- * Twenty-one 8-second Suno Platinum match-intro stingers matched to each preset map's ambient BPM & key (#106).
+ * Twenty-one Suno Platinum match-intro stingers (4.4 to 8.4 s) at each preset map's ambient BPM (#106).
+ * `key` is the strongest key reading measured from the file, not the key asked for. On a short one-shot the
+ * mode is approximate, and so is the tonic where the fifth is as loud as the root. Every tonic is one its
+ * ambient track reads in. `fourway_overpass`, `grand_causeway`, `slag_delta` and `sunken_harbor` are takes
+ * shifted up one semitone to get there, and three of them stay a loose match (STATUS.md, Phase 6 stinger
+ * provenance).
  */
 export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> = {
   rustbasin: {
@@ -1053,7 +1059,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Rustbasin Intro Stinger',
     url: './assets/music/stingers/intro-rustbasin.mp3',
     bpm: 96,
-    key: 'Dm',
+    key: 'F',
     ambientTrack: 'rustbasin-drift',
   },
   bridgehead: {
@@ -1062,7 +1068,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Bridgehead Intro Stinger',
     url: './assets/music/stingers/intro-bridgehead.mp3',
     bpm: 76,
-    key: 'Cm',
+    key: 'C',
     ambientTrack: 'neon-underpass',
   },
   caldera: {
@@ -1071,7 +1077,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Caldera Intro Stinger',
     url: './assets/music/stingers/intro-caldera.mp3',
     bpm: 106,
-    key: 'Gm',
+    key: 'F',
     ambientTrack: 'voltaic-bloom',
   },
   triad_foundry: {
@@ -1080,7 +1086,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Triad Foundry Intro Stinger',
     url: './assets/music/stingers/intro-triad_foundry.mp3',
     bpm: 90,
-    key: 'C#m',
+    key: 'C',
     ambientTrack: 'sublevel-haze',
   },
   hex_crossing: {
@@ -1089,7 +1095,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Hex Crossing Intro Stinger',
     url: './assets/music/stingers/intro-hex_crossing.mp3',
     bpm: 94,
-    key: 'Em',
+    key: 'D',
     ambientTrack: 'amber-relay',
   },
   slag_delta: {
@@ -1098,7 +1104,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Slag Delta Intro Stinger',
     url: './assets/music/stingers/intro-slag_delta.mp3',
     bpm: 86,
-    key: 'Fm',
+    key: 'Eb',
     ambientTrack: 'slag-rain',
   },
   quadrant_megaplex: {
@@ -1107,7 +1113,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Quadrant Megaplex Intro Stinger',
     url: './assets/music/stingers/intro-quadrant_megaplex.mp3',
     bpm: 76,
-    key: 'Cm',
+    key: 'C',
     ambientTrack: 'neon-underpass',
   },
   fourway_overpass: {
@@ -1116,7 +1122,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Fourway Overpass Intro Stinger',
     url: './assets/music/stingers/intro-fourway_overpass.mp3',
     bpm: 88,
-    key: 'Em',
+    key: 'Eb',
     ambientTrack: 'chrome-horizon',
   },
   vitrix_basin: {
@@ -1125,7 +1131,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Vitrix Basin Intro Stinger',
     url: './assets/music/stingers/intro-vitrix_basin.mp3',
     bpm: 80,
-    key: 'Gm',
+    key: 'Cm',
     ambientTrack: 'vitrix-nocturne',
   },
   six_sector_ring: {
@@ -1134,7 +1140,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Six Sector Ring Intro Stinger',
     url: './assets/music/stingers/intro-six_sector_ring.mp3',
     bpm: 74,
-    key: 'Am',
+    key: 'C',
     ambientTrack: 'dust-orbit',
   },
   spire_citadel_hex: {
@@ -1143,7 +1149,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Spire Citadel Hex Intro Stinger',
     url: './assets/music/stingers/intro-spire_citadel_hex.mp3',
     bpm: 78,
-    key: 'F#m',
+    key: 'Cm',
     ambientTrack: 'ghost-frequency',
   },
   grand_causeway: {
@@ -1152,7 +1158,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Grand Causeway Intro Stinger',
     url: './assets/music/stingers/intro-grand_causeway.mp3',
     bpm: 86,
-    key: 'Fm',
+    key: 'Eb',
     ambientTrack: 'slag-rain',
   },
   orbital_graveyard: {
@@ -1161,7 +1167,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Orbital Graveyard Intro Stinger',
     url: './assets/music/stingers/intro-orbital_graveyard.mp3',
     bpm: 74,
-    key: 'Dm',
+    key: 'C',
     ambientTrack: 'dust-orbit',
   },
   maglev_ringline: {
@@ -1170,7 +1176,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Maglev Ringline Intro Stinger',
     url: './assets/music/stingers/intro-maglev_ringline.mp3',
     bpm: 76,
-    key: 'Cm',
+    key: 'C',
     ambientTrack: 'neon-underpass',
   },
   shattered_causeway: {
@@ -1179,7 +1185,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Shattered Causeway Intro Stinger',
     url: './assets/music/stingers/intro-shattered_causeway.mp3',
     bpm: 88,
-    key: 'Em',
+    key: 'Eb',
     ambientTrack: 'chrome-horizon',
   },
   resonator_spire: {
@@ -1188,7 +1194,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Resonator Spire Intro Stinger',
     url: './assets/music/stingers/intro-resonator_spire.mp3',
     bpm: 78,
-    key: 'F#m',
+    key: 'Cm',
     ambientTrack: 'ghost-frequency',
   },
   blackout_megaplex: {
@@ -1197,7 +1203,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Blackout Megaplex Intro Stinger',
     url: './assets/music/stingers/intro-blackout_megaplex.mp3',
     bpm: 80,
-    key: 'Cm',
+    key: 'C',
     ambientTrack: 'vitrix-nocturne',
   },
   sunken_harbor: {
@@ -1206,7 +1212,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Sunken Harbor Intro Stinger',
     url: './assets/music/stingers/intro-sunken_harbor.mp3',
     bpm: 86,
-    key: 'Fm',
+    key: 'Eb',
     ambientTrack: 'slag-rain',
   },
   terrace_mesa: {
@@ -1215,7 +1221,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Terrace Mesa Intro Stinger',
     url: './assets/music/stingers/intro-terrace_mesa.mp3',
     bpm: 74,
-    key: 'Am',
+    key: 'C',
     ambientTrack: 'dust-orbit',
   },
   neon_undercity: {
@@ -1224,7 +1230,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Neon Undercity Intro Stinger',
     url: './assets/music/stingers/intro-neon_undercity.mp3',
     bpm: 76,
-    key: 'Cm',
+    key: 'C',
     ambientTrack: 'neon-underpass',
   },
   nomad_badlands: {
@@ -1233,7 +1239,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     title: 'Nomad Badlands Intro Stinger',
     url: './assets/music/stingers/intro-nomad_badlands.mp3',
     bpm: 96,
-    key: 'Dm',
+    key: 'F',
     ambientTrack: 'rustbasin-drift',
   },
 };
@@ -1275,8 +1281,12 @@ export class MusicEngine {
   sustainedCombatSec: number;
   calmSec: number;
   private _discoveredStingers: Set<string>;
+  /** False until the first discovery check of a match has recorded what the fog already shows. */
+  private _discoverySeeded: boolean;
   private _stingerEl: HTMLAudioElement | null;
   private _introStingerEl: HTMLAudioElement | null;
+  private _introStingerSpecId: string | null;
+  private _introStingerFadeTimer: ReturnType<typeof setInterval> | null;
   private _shuffleBag: string[];
   private _allTracksBag: string[];
   private _allTracksIndex: number;
@@ -1327,8 +1337,11 @@ export class MusicEngine {
     this.sustainedCombatSec = 0;
     this.calmSec = 0;
     this._discoveredStingers = new Set();
+    this._discoverySeeded = false;
     this._stingerEl = null;
     this._introStingerEl = null;
+    this._introStingerSpecId = null;
+    this._introStingerFadeTimer = null;
 
     this._shuffleBag = [];
     this._allTracksBag = [];
@@ -1587,21 +1600,7 @@ export class MusicEngine {
     const eligibleIds = (moodAvail.length > 0 ? moodAvail : allAvail).map((t) => t.id);
     const eligibleSet = new Set(eligibleIds);
 
-    const themeSlot = mode !== 'menu' && this.themeMusic ? THEME_MUSIC_PACKS[this.themeMusic] : undefined;
     const preferredIds: string[] = [];
-    if (themeSlot) {
-      const themeCandidates =
-        mode === 'battle'
-          ? [themeSlot.battle]
-          : mode === 'beatless'
-            ? [themeSlot.beatless]
-            : [themeSlot.ambient, themeSlot.beatless];
-      for (const id of themeCandidates) {
-        if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
-          preferredIds.push(id);
-        }
-      }
-    }
     if (mapSlot) {
       const candidates =
         mode === 'battle'
@@ -1610,6 +1609,22 @@ export class MusicEngine {
             ? [mapSlot.beatless]
             : [mapSlot.ambient, mapSlot.beatless];
       for (const id of candidates) {
+        if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
+          preferredIds.push(id);
+        }
+      }
+    }
+    // The map's own slots lead (#35); its theme pack's tracks follow in the same pool, and lead on a
+    // procedural map, which has no slots of its own (#92).
+    const themeSlot = mode !== 'menu' && this.themeMusic ? THEME_MUSIC_PACKS[this.themeMusic] : undefined;
+    if (themeSlot) {
+      const themeCandidates =
+        mode === 'battle'
+          ? [themeSlot.battle]
+          : mode === 'beatless'
+            ? [themeSlot.beatless]
+            : [themeSlot.ambient, themeSlot.beatless];
+      for (const id of themeCandidates) {
         if (id && eligibleSet.has(id) && !preferredIds.includes(id)) {
           preferredIds.push(id);
         }
@@ -1708,7 +1723,7 @@ export class MusicEngine {
       deck._ready = false;
       deck._expectedTrackId = track.id;
       if (deck.dataset) deck.dataset.trackId = track.id;
-      deck.src = track.url;
+      deck.src = resolveAssetUrl(track.url);
       try {
         deck.currentTime = 0;
       } catch {}
@@ -1807,6 +1822,7 @@ export class MusicEngine {
     }
     if (isMatchStart) {
       this._discoveredStingers.clear();
+      this._discoverySeeded = false;
     }
 
     if (mode === 'menu' || mode === 'ambient') {
@@ -2143,7 +2159,7 @@ export class MusicEngine {
     try {
       toDeck.pause();
     } catch {}
-    toDeck.src = track.url;
+    toDeck.src = resolveAssetUrl(track.url);
     try {
       toDeck.currentTime = 0;
     } catch {}
@@ -2265,8 +2281,10 @@ export class MusicEngine {
   }
 
   /**
-   * Read-only landmark discovery check (#92): plays a one-shot discovery stinger the first time
-   * a Tier-1 / landmark scene site's tile is explored in `fogGrid`. Never mutates `sim`.
+   * Read-only landmark discovery check (#92). A discovery cue plays once per kind: the first time a
+   * tier-1 landmark of that kind is explored. The first check of a match records every landmark the
+   * fog already shows (the starting view, or the explored fog of a loaded save) without playing
+   * anything. Reads the local fog through `isExplored`; never mutates `sim`.
    */
   checkLandmarkDiscovery(
     sim: {
@@ -2276,36 +2294,31 @@ export class MusicEngine {
         sceneSites?: ReadonlyArray<{ id?: string; kitId?: string; tx?: number; tz?: number }>;
       } | null;
       fog?: {
-        grid?: ArrayLike<number>;
-        grids?: ReadonlyArray<ArrayLike<number>>;
         isExplored?: (tx: number, tz: number) => boolean;
       } | null;
-    } | null,
-    localTeam = 0
+    } | null
   ): string | null {
-    if (!sim?.map?.sceneSites || !sim.fog) return null;
+    if (!sim?.map?.sceneSites || !sim.fog || typeof sim.fog.isExplored !== 'function') return null;
     if ((sim.tick ?? 0) < 4) return null;
-    const fogGrid = sim.fog.grids?.[localTeam] ?? sim.fog.grid;
-    const isExploredFn = typeof sim.fog.isExplored === 'function' ? sim.fog.isExplored.bind(sim.fog) : null;
+    const fog = sim.fog as { isExplored: (tx: number, tz: number) => boolean };
     const size = sim.map.size || 192;
-    if (!fogGrid && !isExploredFn) return null;
+    // A discovery cue waits while the intro stinger still rings, so the two never play over each other
+    if (this._discoverySeeded && this.isIntroStingerAudible()) return null;
+    const seeding = !this._discoverySeeded;
+    this._discoverySeeded = true;
 
     for (let i = 0; i < sim.map.sceneSites.length; i++) {
       const site = sim.map.sceneSites[i];
       if (!site || !site.kitId) continue;
       const spec = resolveDiscoveryStinger(site.kitId);
-      if (!spec) continue;
-      const stingerKey = `${spec.id}:${site.id || `${site.tx}_${site.tz}`}`;
-      if (this._discoveredStingers.has(spec.id) || this._discoveredStingers.has(stingerKey)) continue;
+      if (!spec || this._discoveredStingers.has(spec.id)) continue;
       const tx = Math.max(0, Math.min(size - 1, Math.round(site.tx ?? 0)));
       const tz = Math.max(0, Math.min(size - 1, Math.round(site.tz ?? 0)));
-      const explored = isExploredFn ? isExploredFn(tx, tz) : ((fogGrid?.[tz * size + tx] ?? 0) & 1) !== 0;
-      if (explored) {
-        this._discoveredStingers.add(spec.id);
-        this._discoveredStingers.add(stingerKey);
-        this.playDiscoveryStinger(spec.id);
-        return spec.id;
-      }
+      if (!fog.isExplored(tx, tz)) continue;
+      this._discoveredStingers.add(spec.id);
+      if (seeding) continue;
+      this.playDiscoveryStinger(spec.id);
+      return spec.id;
     }
     return null;
   }
@@ -2320,7 +2333,7 @@ export class MusicEngine {
       if (typeof Audio !== 'undefined') {
         const audio = this._stingerEl ?? new Audio();
         this._stingerEl = audio;
-        audio.src = spec.url;
+        audio.src = resolveAssetUrl(spec.url);
         audio.volume = Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.9));
         audio.currentTime = 0;
         const p = audio.play?.();
@@ -2338,38 +2351,176 @@ export class MusicEngine {
   }
 
   /**
-   * Play the 8-second map-matched intro stinger during the staged match opening (#106),
-   * softening the ambient pad beneath the cue so music opens into the ambient track at hand-over.
+   * Track the music opens into at intro hand-over: the ambient track the map's stinger was made for, so the
+   * stinger and the track share tempo and key (#106). Falls back to the normal ambient pool when unavailable.
+   */
+  resolveIntroHandOverTrack(mapId?: string, themeMusic?: string): string | null {
+    const spec = resolveIntroStinger(mapId ?? this.mapId, themeMusic ?? this.themeMusic);
+    const track = TRACK_MAP[spec.ambientTrack];
+    return track && track.available !== false ? track.id : null;
+  }
+
+  /** Beatless pad that plays under the intro until the hand-over (the map's own beatless slot). */
+  resolveIntroPadTrack(mapId?: string): string | null {
+    const id = mapId ?? this.mapId;
+    const slotId = SOUNDTRACK_CATALOG.maps[id]?.beatless;
+    const slotTrack = slotId ? TRACK_MAP[slotId] : undefined;
+    if (slotTrack && slotTrack.available !== false) return slotTrack.id;
+    const fallback = Object.values(TRACK_MAP).find(
+      (t) => t && t.available !== false && t.mood === 'ambient' && t.beatless
+    );
+    return fallback ? fallback.id : null;
+  }
+
+  private _applyMatchContextFields(ctx: MusicContextOptions): void {
+    if (ctx.mapId) this.mapId = ctx.mapId;
+    if (ctx.mapSeed !== undefined) this.mapSeed = String(ctx.mapSeed ?? '');
+    if (ctx.factionId) this.factionId = ctx.factionId;
+    if (ctx.themeMusic !== undefined) this.themeMusic = ctx.themeMusic || '';
+    this._discoveredStingers.clear();
+    this.combatHeat = 0;
+    this.sustainedCombatSec = 0;
+    this.calmSec = 0;
+  }
+
+  /**
+   * Intro opening (#104 "music stripped back to a pad"): set the match context and play the map's beatless
+   * slot instead of a menu track.
+   */
+  startIntroPad(ctx: MusicContextOptions = {}): void {
+    const modeChanged = this.mode !== 'ambient';
+    this.mode = 'ambient';
+    this._applyMatchContextFields(ctx);
+    if (modeChanged) this._applyDeckVolumes();
+    this._resetAllTracksBag();
+    this._resetShuffleBag('ambient');
+    const padId = this.resolveIntroPadTrack(this.mapId);
+    if (padId) this._switchToTrack(padId, Boolean(ctx.immediate), true);
+  }
+
+  /**
+   * Intro hand-over (#106 "the music opens into the ambient track"): open the ambient track the stinger was
+   * matched to, then continue with the normal ambient rotation.
+   */
+  openIntroAmbient(ctx: MusicContextOptions = {}): void {
+    const modeChanged = this.mode !== 'ambient';
+    this.mode = 'ambient';
+    this._applyMatchContextFields(ctx);
+    if (modeChanged) this._applyDeckVolumes();
+    const bag = this._resetShuffleBag('ambient');
+    const handOverId = this.resolveIntroHandOverTrack(this.mapId, this.themeMusic);
+    if (handOverId) {
+      const idx = bag.indexOf(handOverId);
+      if (idx > 0) {
+        bag.splice(idx, 1);
+        bag.unshift(handOverId);
+      } else if (idx < 0) {
+        bag.unshift(handOverId);
+      }
+      this._poolIndex = 0;
+    }
+    const targetId = bag[0];
+    if (targetId && targetId !== this._currentTrackId) {
+      this._switchToTrack(targetId, Boolean(ctx.immediate), true);
+    }
+  }
+
+  private _ensureIntroStingerEl(spec: MapIntroStingerSpec): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    const audio = this._introStingerEl ?? new Audio();
+    this._introStingerEl = audio;
+    if (this._introStingerSpecId !== spec.id) {
+      // Only reassign the source for a different map, so a preloaded file is not fetched again
+      this._introStingerSpecId = spec.id;
+      audio.preload = 'auto';
+      audio.src = resolveAssetUrl(spec.url);
+      audio.load?.();
+    }
+    return audio;
+  }
+
+  /** True while the intro stinger is playing (including its skip fade). */
+  isIntroStingerAudible(): boolean {
+    const el = this._introStingerEl;
+    return Boolean(el && !el.paused && !el.ended && el.volume > 0);
+  }
+
+  /** Fetch the map's stinger during warm-up so the hit is not late on first play. */
+  preloadIntroStinger(mapId?: string, themeMusic?: string): boolean {
+    const spec = resolveIntroStinger(mapId ?? this.mapId, themeMusic ?? this.themeMusic);
+    try {
+      return Boolean(this._ensureIntroStingerEl(spec));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Play the map-matched intro stinger with the title card (#106), ducking the pad under it.
+   * If playback cannot start, the duck is released at once.
    */
   playIntroStinger(mapId?: string, themeMusic?: string): boolean {
     const spec = resolveIntroStinger(mapId ?? this.mapId, themeMusic ?? this.themeMusic);
     if (!this.unlocked || this.isEffectivelyMuted()) return false;
-    this.setVoiceDucking(true, { factor: 0.28, holdMs: 4200, attackSec: 0.08, releaseSec: 0.7 });
+    this._clearIntroStingerFade();
     try {
-      if (typeof Audio !== 'undefined') {
-        const audio = this._introStingerEl ?? new Audio();
-        this._introStingerEl = audio;
-        audio.src = spec.url;
-        audio.volume = Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.92));
-        audio.currentTime = 0;
-        const p = audio.play?.();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-        return true;
+      const audio = this._ensureIntroStingerEl(spec);
+      if (!audio) return false;
+      this.setVoiceDucking(true, { factor: 0.28, holdMs: 4200, attackSec: 0.08, releaseSec: 0.7 });
+      audio.volume = Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.92));
+      audio.currentTime = 0;
+      const p = audio.play?.();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => this.setVoiceDucking(false, { releaseSec: 0.3 }));
       }
+      return true;
     } catch {
-      // Headless / restricted Audio environment
+      this.setVoiceDucking(false, { releaseSec: 0.3 });
     }
     return false;
   }
 
-  stopIntroStinger(): void {
-    try {
-      if (this._introStingerEl) {
-        this._introStingerEl.pause?.();
-        this._introStingerEl.currentTime = 0;
+  private _clearIntroStingerFade(): void {
+    if (this._introStingerFadeTimer !== null) {
+      clearInterval(this._introStingerFadeTimer);
+      this._introStingerFadeTimer = null;
+    }
+  }
+
+  /**
+   * Stop the intro stinger. `fadeSec > 0` fades it out (used on skip); 0 cuts it (new match, loaded save).
+   */
+  stopIntroStinger({ fadeSec = 0 }: { fadeSec?: number } = {}): void {
+    this._clearIntroStingerFade();
+    const audio = this._introStingerEl;
+    const finish = () => {
+      try {
+        if (audio) {
+          audio.pause?.();
+          audio.currentTime = 0;
+        }
+      } catch {
+        // Ignore headless Audio cleanup errors
       }
-    } catch {
-      // Ignore headless Audio cleanup errors
+    };
+    if (audio && fadeSec > 0 && !audio.paused && typeof setInterval === 'function') {
+      const startVol = audio.volume;
+      const steps = Math.max(1, Math.round((fadeSec * 1000) / 25));
+      let step = 0;
+      this._introStingerFadeTimer = setInterval(() => {
+        step++;
+        try {
+          audio.volume = Math.max(0, startVol * (1 - step / steps));
+        } catch {
+          // Ignore
+        }
+        if (step >= steps) {
+          this._clearIntroStingerFade();
+          finish();
+        }
+      }, 25);
+    } else {
+      finish();
     }
     this.setVoiceDucking(false, { releaseSec: 0.45 });
   }

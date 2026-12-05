@@ -3,11 +3,9 @@
  * Strictly independent of src/engine/render, src/ui, and src/ai, with zero non-deterministic calls.
  */
 
+import { DISTRICT_STYLE_NEONS } from '../../assets/palette.js';
 import type { MapTheme, NaturalSetId, ZoneId } from '../types.js';
-import type { SceneKit } from './sceneKits/types.js';
-import { TIER1_VIGNETTE_KITS } from './sceneKits/tier1Vignettes.js';
-
-const TIER1_KIT_IDS = new Set<string>(TIER1_VIGNETTE_KITS.map((k) => k.id));
+import { hazardHueBandOf, type HazardHueFamily } from './constants.js';
 
 export type { MapTheme };
 
@@ -274,6 +272,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [1, 5, 7],
     naturalSet: 'arid',
+    propTypeFloor: 131,
     sky: { time: 0.28, lockNight: false, weatherBias: 'windstorm', haze: '#c79772' },
     signTone: 'frontier',
     ambience: 'wind_dust',
@@ -309,6 +308,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [3, 1, 5],
     naturalSet: 'volcanic',
+    propTypeFloor: 122,
     sky: { time: 0.25, lockNight: false, weatherBias: 'clear', haze: '#8e7464' },
     signTone: 'military',
     ambience: 'frontier_wind',
@@ -342,9 +342,11 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'tank_farm_depot',
       'wind_turbine_ridge',
       'megastructure_remnant', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
     ],
     districtStyles: [3, 5, 9],
     naturalSet: 'volcanic',
+    propTypeFloor: 121,
     sky: { time: 0.27, lockNight: false, weatherBias: 'windstorm', haze: '#7c6b78' },
     signTone: 'industrial',
     ambience: 'voltaic_arc',
@@ -379,6 +381,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [1, 3, 8],
     naturalSet: 'urban_scrub',
+    propTypeFloor: 128,
     sky: { time: 0.23, lockNight: false, weatherBias: 'clear', haze: '#7d7378' },
     signTone: 'industrial',
     ambience: 'foundry_press',
@@ -413,6 +416,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [4, 6, 0],
     naturalSet: 'highland',
+    propTypeFloor: 121,
     sky: { time: 0.29, lockNight: false, weatherBias: 'clear', haze: '#6a82a6' },
     signTone: 'corporate',
     ambience: 'grid_hum',
@@ -443,10 +447,11 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'greenhouse_farm',
       'landfill_flare_pit',
       'wind_turbine_ridge',
-      'quarry_crusher_pit', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
     ],
     districtStyles: [8, 5, 2],
     naturalSet: 'marsh',
+    propTypeFloor: 134,
     sky: { time: 0.32, lockNight: false, weatherBias: 'rain', haze: '#5f8a70' },
     signTone: 'industrial',
     ambience: 'marsh_mire',
@@ -480,6 +485,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [0, 4, 6],
     naturalSet: 'urban_scrub',
+    propTypeFloor: 121,
     sky: { time: 0.22, lockNight: false, weatherBias: 'rain', haze: '#687ca0' },
     signTone: 'corporate',
     ambience: 'urban_hum',
@@ -510,10 +516,11 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'tank_farm_depot',
       'container_freight_yard',
       'greenhouse_farm',
-      'quarry_crusher_pit', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
     ],
     districtStyles: [2, 8, 4],
     naturalSet: 'marsh',
+    propTypeFloor: 127,
     sky: { time: 0.3, lockNight: false, weatherBias: 'rain', haze: '#628d82' },
     signTone: 'industrial',
     ambience: 'canal_flow',
@@ -544,10 +551,11 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'refinery_flare_works',
       'substation_switchyard',
       'landfill_flare_pit',
-      'shanty_settlement', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
     ],
     districtStyles: [5, 3, 9],
     naturalSet: 'volcanic',
+    propTypeFloor: 126,
     sky: { time: 0.26, lockNight: false, weatherBias: 'clear', haze: '#7e707a' },
     signTone: 'military',
     ambience: 'crystal_chime',
@@ -581,6 +589,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [0, 6, 4, 7],
     naturalSet: 'urban_scrub',
+    propTypeFloor: 133,
     sky: { time: 0.21, lockNight: false, weatherBias: 'clear', haze: '#747da0' },
     signTone: 'corporate',
     ambience: 'metro_ring',
@@ -612,9 +621,11 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'wind_turbine_ridge',
       'border_wall_checkpoint',
       'quarry_crusher_pit', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
     ],
     districtStyles: [4, 7, 3],
     naturalSet: 'highland',
+    propTypeFloor: 125,
     sky: { time: 0.3, lockNight: false, weatherBias: 'windstorm', haze: '#78829a' },
     signTone: 'military',
     ambience: 'high_wind',
@@ -645,10 +656,11 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'container_freight_yard',
       'border_wall_checkpoint',
       'tank_farm_depot',
-      'shanty_settlement', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
     ],
     districtStyles: [8, 4, 1],
     naturalSet: 'coastal',
+    propTypeFloor: 125,
     sky: { time: 0.27, lockNight: false, weatherBias: 'rain', haze: '#6c8794' },
     signTone: 'military',
     ambience: 'harbor_surf',
@@ -682,6 +694,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [3, 9, 4],
     naturalSet: 'volcanic',
+    propTypeFloor: 129,
     sky: { time: 0.2, lockNight: false, weatherBias: 'windstorm', haze: '#68596e' },
     signTone: 'military',
     ambience: 'trench_static',
@@ -715,6 +728,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [4, 0, 7],
     naturalSet: 'urban_scrub',
+    propTypeFloor: 125,
     sky: { time: 0.25, lockNight: false, weatherBias: 'clear', haze: '#7282a6' },
     signTone: 'corporate',
     ambience: 'maglev_rail',
@@ -749,6 +763,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [2, 8, 5],
     naturalSet: 'coastal',
+    propTypeFloor: 124,
     sky: { time: 0.31, lockNight: false, weatherBias: 'rain', haze: '#5a8874' },
     signTone: 'bio',
     ambience: 'acid_tide',
@@ -782,6 +797,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [7, 4, 6],
     naturalSet: 'highland',
+    propTypeFloor: 128,
     sky: { time: 0.33, lockNight: false, weatherBias: 'clear', haze: '#8a8298' },
     signTone: 'corporate',
     ambience: 'spire_resonance',
@@ -815,6 +831,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [0, 6, 9],
     naturalSet: 'urban_scrub',
+    propTypeFloor: 124,
     sky: { time: 0.85, lockNight: true, weatherBias: 'neon_rain', haze: '#0e172e', ionStormBias: 'frequent' },
     signTone: 'blackout',
     ambience: 'neon_downpour',
@@ -848,6 +865,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ],
     districtStyles: [4, 8, 2],
     naturalSet: 'coastal',
+    propTypeFloor: 129,
     sky: { time: 0.26, lockNight: false, weatherBias: 'rain', haze: '#5f8296' },
     signTone: 'industrial',
     ambience: 'harbor_fog',
@@ -878,10 +896,11 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'billboard_forest',
       'comm_array_outpost',
       'refinery_flare_works',
-      'shanty_settlement', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
     ],
     districtStyles: [1, 7, 5],
     naturalSet: 'highland',
+    propTypeFloor: 118,
     sky: { time: 0.34, lockNight: false, weatherBias: 'clear', haze: '#cc9c74' },
     signTone: 'frontier',
     ambience: 'canyon_gust',
@@ -909,12 +928,13 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'billboard_forest',
       'water_works',
       'comm_array_outpost',
-      'shanty_settlement',
+      'sign_boneyard_lot', // cover field host (#112), in place of shanty_settlement
       'container_freight_yard',
       'substation_switchyard',
     ],
     districtStyles: [2, 6, 0],
     naturalSet: 'urban_scrub',
+    propTypeFloor: 126,
     sky: { time: 0.18, lockNight: false, weatherBias: 'rain', haze: '#4d7684' },
     signTone: 'bio',
     ambience: 'undercity_rain',
@@ -930,7 +950,8 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       energy_belt: 1.15,
       border: 1.1,
     },
-    hero: 'tank_farm_depot',
+    // The tank farm finds no site at the played seed even placed first (#78); the crashed ship does.
+    hero: 'crashed_ship',
     kits: [
       'tank_farm_depot',
       'sector_edge_blast_portal',
@@ -945,10 +966,11 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'scrapyard_breaker',
       'landfill_flare_pit',
       'crashed_ship',
-      'shanty_settlement', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
     ],
     districtStyles: [1, 7, 9],
     naturalSet: 'arid',
+    propTypeFloor: 126,
     sky: { time: 0.3, lockNight: false, weatherBias: 'windstorm', haze: '#c9a176' },
     signTone: 'frontier',
     ambience: 'dune_wind',
@@ -973,81 +995,92 @@ export function resolveMapTheme(mapId: string, archetypeTheme = 'wasteland'): Ma
   return ARCHETYPE_THEMES.wasteland;
 }
 
-export const STRUCTURAL_ANCHOR_KIT_IDS: ReadonlySet<string> = new Set([
-  'highway_toll_checkpoint',
-  'sector_edge_blast_portal',
-  'tunnel_portal_deck',
-  'severed_overpass',
-  'highway_interchange',
-  'monorail_transfer_overpass',
-]);
+/** The map fields region colours read: its theme, hazards and districts. */
+export interface RegionStyleSource {
+  mapTheme?: MapTheme | null;
+  geoVents?: ReadonlyArray<unknown> | null;
+  cryoLeaks?: ReadonlyArray<unknown> | null;
+  streetTransformers?: ReadonlyArray<unknown> | null;
+  seepNodes?: ReadonlyArray<unknown> | null;
+  urbanDistricts?: ReadonlyArray<{ cx: number; cz: number }> | null;
+}
+
+/** Hazard hue families present on a map (#80): heat vents, cryo leaks, EMP transformers, acid seeps. */
+export function hazardFamiliesOnMap(map: RegionStyleSource): Set<HazardHueFamily> {
+  const out = new Set<HazardHueFamily>();
+  if ((map.geoVents?.length ?? 0) > 0) out.add('heat');
+  if ((map.cryoLeaks?.length ?? 0) > 0) out.add('cryo');
+  if ((map.streetTransformers?.length ?? 0) > 0) out.add('emp');
+  if ((map.seepNodes?.length ?? 0) > 0) out.add('acid');
+  return out;
+}
+
+/** Whether neither neon of district style `style` sits in the hue band of one of `families` (#80). */
+export function isStyleClearOfHazards(style: number, families: ReadonlySet<HazardHueFamily>): boolean {
+  const n = DISTRICT_STYLE_NEONS[style];
+  if (!n) return false;
+  const a = hazardHueBandOf([n[0], n[1], n[2]]);
+  const b = hazardHueBandOf([n[3], n[4], n[5]]);
+  return !(a && families.has(a)) && !(b && families.has(b));
+}
+
+/** Number of regions a map's colours split into: its four quadrants. */
+export const MAP_REGION_COUNT = 4;
 
 /**
- * Filter a SceneKit registry down to rule-objective host kits, geometry-bound infrastructure anchors,
- * and the active MapTheme's 10-14 scenic kits, prioritizing the theme's `hero` kit.
+ * One district style per region (quadrant), all different (#78): the theme's styles that keep out of
+ * the hazard bands of `families` (#80), in pack order, then the other clear styles 0-9 in order until
+ * there is one per region. The palettes themselves are not repainted.
  */
-export function selectThemeSceneKits(allKits: readonly SceneKit[], theme?: MapTheme | null): SceneKit[] {
-  if (!theme || !Array.isArray(theme.kits) || theme.kits.length === 0) {
-    return [...allKits];
+export function resolveRegionStyles(
+  theme: MapTheme | null | undefined,
+  families: ReadonlySet<HazardHueFamily>
+): number[] {
+  const pool: number[] = [];
+  for (const st of theme?.districtStyles ?? []) {
+    if (!pool.includes(st) && isStyleClearOfHazards(st, families)) pool.push(st);
   }
-  const allowedScenic = new Set<string>(theme.kits);
-  if (theme.hero) allowedScenic.add(theme.hero);
-
-  const ruleKits: SceneKit[] = [];
-  const heroKits: SceneKit[] = [];
-  const otherScenic: SceneKit[] = [];
-
-  for (let i = 0; i < allKits.length; i++) {
-    const kit = allKits[i];
-    if (kit.rule) {
-      ruleKits.push(kit);
-      continue;
-    }
-    const isStructuralAnchor =
-      Boolean(kit.anchorBind) &&
-      (kit.anchorBind === 'tunnel' || kit.anchorBind === 'severedLink' || kit.anchorBind === 'highwayJunction');
-    if (!isStructuralAnchor && !allowedScenic.has(kit.id)) continue;
-    // Keep hero & Tier-1 vignette caps strictly intact; expand Tier-2/3 caps so 10-14 kits reliably yield 40-60 scenes
-    const isTier1 = TIER1_KIT_IDS.has(kit.id);
-    const adjusted =
-      isTier1 || kit.id === theme.hero || kit.anchorBind || kit.tier === 'hero'
-        ? kit
-        : kit.tier === 'major' || kit.tier === 'minor'
-          ? {
-              ...kit,
-              maxCount: Math.max(kit.maxCount ?? 2, kit.tier === 'minor' ? 8 : 7),
-              site: { ...kit.site, spacing: Math.min(kit.site.spacing, 18) },
-            }
-          : kit;
-    if (kit.id === theme.hero) {
-      heroKits.push(adjusted);
-    } else {
-      otherScenic.push(adjusted);
-    }
+  for (let st = 0; st < DISTRICT_STYLE_NEONS.length && pool.length < MAP_REGION_COUNT; st++) {
+    if (!pool.includes(st) && isStyleClearOfHazards(st, families)) pool.push(st);
   }
+  if (pool.length === 0) pool.push(...(theme?.districtStyles?.length ? theme.districtStyles : [4]));
+  return Array.from({ length: MAP_REGION_COUNT }, (_, q) => pool[q % pool.length]);
+}
 
-  return [...ruleKits, ...heroKits, ...otherScenic];
+const REGION_STYLE_CACHE = new WeakMap<object, number[]>();
+
+/** The region styles of a map, computed once per map object. */
+export function regionStylesForMap(map: RegionStyleSource): number[] {
+  let styles = REGION_STYLE_CACHE.get(map);
+  if (!styles) {
+    styles = resolveRegionStyles(map.mapTheme, hazardFamiliesOnMap(map));
+    REGION_STYLE_CACHE.set(map, styles);
+  }
+  return styles;
+}
+
+/** Region (quadrant 0-3) of a tile: +1 east of the centre line, +2 south of it. */
+export function mapRegionAt(tx: number, tz: number, size = 192): number {
+  const half = size * 0.5;
+  return (tx >= half ? 1 : 0) + (tz >= half ? 2 : 0);
 }
 
 /**
- * Resolve a deterministic district/region colorStyle from `theme.districtStyles`, ensuring distinct
- * districts or opposite map quadrants select different palette indices.
+ * The colorStyle of a district prop or coloured scene part: its region's style (#78). A district
+ * (`regionIdx` >= 0) takes the region of its centre, so one district has one colour; anything else
+ * takes the region of its own tile. A map with no theme styles keeps the legacy spread.
  */
 export function resolveRegionDistrictStyle(
-  theme: MapTheme | undefined,
+  map: RegionStyleSource,
   regionIdx: number,
   tx: number,
   tz: number,
   size = 192
 ): number {
-  const styles = theme?.districtStyles;
-  if (Array.isArray(styles) && styles.length > 0) {
-    if (regionIdx >= 0) {
-      return styles[regionIdx % styles.length];
-    }
-    const half = size * 0.5;
-    const quadrant = (tx >= half ? 1 : 0) + (tz >= half ? 2 : 0);
-    return styles[quadrant % styles.length];
+  if (Array.isArray(map.mapTheme?.districtStyles) && map.mapTheme.districtStyles.length > 0) {
+    const d = regionIdx >= 0 ? map.urbanDistricts?.[regionIdx] : undefined;
+    const q = d ? mapRegionAt(Math.round(d.cx), Math.round(d.cz), size) : mapRegionAt(tx, tz, size);
+    return regionStylesForMap(map)[q];
   }
   return regionIdx >= 0
     ? (regionIdx * 3 + Math.floor(tx / 32)) % 10
@@ -1062,15 +1095,6 @@ export function getThemeNaturalSet(theme?: MapTheme | null): NaturalSetSpec {
     return NATURAL_SETS[theme.naturalSet];
   }
   return NATURAL_SETS.urban_scrub;
-}
-
-/**
- * Collect the complete set of prop types permitted on a map by its MapTheme (excluding legacy/urban district sets).
- */
-export function getThemeAllowedKitIds(theme: MapTheme): ReadonlySet<string> {
-  const s = new Set<string>([...theme.kits, 'tunnel_portal_deck', 'severed_overpass', 'highway_interchange']);
-  if (theme.hero) s.add(theme.hero);
-  return s;
 }
 
 export function getThemeZoneWeight(theme: MapTheme | undefined, zone: ZoneId): number {

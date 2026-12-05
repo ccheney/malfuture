@@ -13,6 +13,7 @@
  *   timers outside the simulation, with graceful fallback when MP3s are absent.
  */
 
+import { resolveAssetUrl } from './assetUrl.js';
 import { WORLD_SIZE, clamp } from './math.js';
 import { computeSpatialParams, type SpatialListener, type SpatialParams } from './audio.js';
 
@@ -20,6 +21,10 @@ export const MIN_AMBIENCE_SLOTS = 4;
 export const MAX_AMBIENCE_SLOTS = 6;
 export const DEFAULT_AMBIENCE_SLOTS = 5;
 export const MAX_CONCURRENT_AMBIENCE_ONESHOTS = 2;
+/** Seconds between re-rankings of emitters and sites. */
+export const AMBIENCE_SELECT_INTERVAL_SEC = 0.1;
+/** A camera move larger than this (world units, or height units) re-ranks at once. */
+const AMBIENCE_RESELECT_JUMP = 12;
 
 export const AMBIENCE_BED_IDS = [
   'wind',
@@ -29,7 +34,6 @@ export const AMBIENCE_BED_IDS = [
   'harbor',
   'pipeline',
   'neon_crowd',
-  'crystal',
   'rain_metal',
   'geothermal',
 ] as const;
@@ -44,7 +48,6 @@ export const SOUND_BED_URLS: Readonly<Record<AmbienceBedId, string>> = {
   harbor: './assets/sfx/amb_harbor.mp3',
   pipeline: './assets/sfx/amb_pipeline.mp3',
   neon_crowd: './assets/sfx/amb_neon_crowd.mp3',
-  crystal: './assets/sfx/amb_crystal.mp3',
   rain_metal: './assets/sfx/amb_rain_metal.mp3',
   geothermal: './assets/sfx/amb_geothermal.mp3',
 };
@@ -61,8 +64,17 @@ export const AMBIENCE_ONESHOT_URLS: Readonly<Record<AmbienceOneShotId, string>> 
   far_siren: './assets/sfx/amb_oneshot_far_siren.mp3',
 };
 
+/** Level trim per ambience one-shot. The ship horn is loud and carries, so it plays well under the rest. */
+export const AMBIENCE_ONESHOT_GAIN_TRIM: Readonly<Record<AmbienceOneShotId, number>> = {
+  chime: 1,
+  ship_horn: 0.4,
+  arc_pop: 1,
+  gantry_creak: 1,
+  far_siren: 1,
+};
+
 const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
-  // Canonical 10 bed IDs
+  // Canonical bed IDs
   wind: 'wind',
   highway: 'highway',
   transformer: 'transformer',
@@ -70,7 +82,6 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   harbor: 'harbor',
   pipeline: 'pipeline',
   neon_crowd: 'neon_crowd',
-  crystal: 'crystal',
   rain_metal: 'rain_metal',
   geothermal: 'geothermal',
   // SceneKit `sound` strings from tier1/tier2/tier3/rule kits
@@ -105,19 +116,21 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   amb_shanty_market: 'neon_crowd',
   amb_neon_buzz: 'neon_crowd',
   amb_transit_chime: 'neon_crowd',
-  amb_greenhouse_mist: 'harbor',
-  amb_conservatory_mist: 'harbor',
+  // Greenhouse misters run on irrigation pumps; the harbour bed would put crane motors indoors.
+  amb_greenhouse_mist: 'pipeline',
+  amb_conservatory_mist: 'pipeline',
   amb_conservatory_hum: 'harbor',
   amb_harbor_wash: 'harbor',
   amb_geo_flare: 'geothermal',
   amb_tunnel_vent: 'geothermal',
-  amb_relic_hum: 'crystal',
+  // Relic sites hum like a substation.
+  amb_relic_hum: 'transformer',
 };
 
 const EMITTER_KIND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   flare: 'flare',
   steam: 'pipeline',
-  mist: 'harbor',
+  mist: 'pipeline',
   vent: 'geothermal',
   hologram: 'neon_crowd',
 };
@@ -139,8 +152,8 @@ const THEME_AMBIENCE_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   grid_hum: 'transformer',
   trench_static: 'transformer',
   foundry_press: 'pipeline',
-  crystal_chime: 'crystal',
-  spire_resonance: 'crystal',
+  crystal_chime: 'wind',
+  spire_resonance: 'wind',
   maglev_rail: 'highway',
   neon_downpour: 'rain_metal',
   undercity_rain: 'rain_metal',
@@ -154,7 +167,6 @@ const BED_TO_ONESHOT: Readonly<Record<AmbienceBedId, AmbienceOneShotId>> = {
   harbor: 'ship_horn',
   pipeline: 'gantry_creak',
   neon_crowd: 'far_siren',
-  crystal: 'chime',
   rain_metal: 'far_siren',
   geothermal: 'arc_pop',
 };
@@ -181,10 +193,93 @@ const BED_BASE_GAIN: Readonly<Record<AmbienceBedId, number>> = {
   harbor: 0.54,
   pipeline: 0.56,
   neon_crowd: 0.52,
-  crystal: 0.5,
-  rain_metal: 0.58,
+  // Rain is a whole-screen bed for as long as it rains, so it sits well under the other beds.
+  rain_metal: 0.3,
   geothermal: 0.58,
 };
+
+/** Low-pass corner of the weather rain bed: rolls off the hiss so the rain stays in the background. */
+export const WEATHER_RAIN_AIR_FREQ = 8000;
+
+/** RMS level every decoded bed is trimmed to before BED_BASE_GAIN applies the mix. */
+export const AMBIENCE_BED_TARGET_RMS_DBFS = -22;
+
+/**
+ * Measured RMS of each shipped bed file (ffmpeg volumedetect, mean_volume, 22 s stereo). The decode
+ * path scales a bed by (target - measured) dB so the files sit at one level and the mix lives in
+ * BED_BASE_GAIN alone. Peaks stay below 0 dBFS after the trim (transformer -12.6, highway -7.6).
+ */
+export const AMBIENCE_BED_MEASURED_RMS_DBFS: Readonly<Record<AmbienceBedId, number>> = {
+  wind: -23.5,
+  highway: -35.8,
+  transformer: -38.7,
+  flare: -9.9,
+  harbor: -24.4,
+  pipeline: -22.3,
+  neon_crowd: -25.7,
+  rain_metal: -18.8,
+  geothermal: -21.4,
+};
+
+/** Linear gain that brings a decoded bed file to AMBIENCE_BED_TARGET_RMS_DBFS. */
+export function bedLevelTrim(bed: AmbienceBedId): number {
+  const measured = AMBIENCE_BED_MEASURED_RMS_DBFS[bed];
+  return Math.pow(10, (AMBIENCE_BED_TARGET_RMS_DBFS - measured) / 20);
+}
+
+/**
+ * Length of the equal-power crossfade folded into the end of a decoded bed. Measured on the ten bed
+ * files: at 1.0 s the level step across the loop point (50 ms windows) is below the 95th percentile of
+ * each file's own window-to-window changes; at 0.25 s three beds (transformer, harbor, pipeline) were above it.
+ */
+export const AMBIENCE_LOOP_CROSSFADE_SEC = 1.0;
+
+/**
+ * Prepare decoded bed channels for seamless looping, in place: scale by `trim`, then fold the
+ * first `fade` samples into the last `fade` samples with an equal-power crossfade. The loop then
+ * runs from sample `fade` to the end; the last sample flows into sample `fade` as the file itself
+ * would have. Returns the loop start in samples (0 when the buffer is too short to crossfade).
+ */
+export function prepareLoopedBedChannels(
+  channels: readonly Float32Array[],
+  sampleRate: number,
+  trim = 1,
+  fadeSec = AMBIENCE_LOOP_CROSSFADE_SEC
+): number {
+  if (channels.length === 0) return 0;
+  const len = channels[0].length;
+  const fade = Math.min(Math.floor(Math.max(0, sampleRate) * fadeSec), Math.floor(len / 4));
+  for (let c = 0; c < channels.length; c++) {
+    const data = channels[c];
+    if (trim !== 1) {
+      for (let i = 0; i < data.length; i++) data[i] *= trim;
+    }
+    if (fade < 2) continue;
+    const tail = len - fade;
+    for (let i = 0; i < fade; i++) {
+      const k = ((i + 0.5) / fade) * (Math.PI / 2);
+      data[tail + i] = data[tail + i] * Math.cos(k) + data[i] * Math.sin(k);
+    }
+  }
+  return fade < 2 ? 0 : fade;
+}
+
+/** Beds a map can play: its theme bed, plus every bed named by an emitter, site or district. */
+export function collectMapAmbienceBeds(map: AmbienceMapLike | null | undefined): AmbienceBedId[] {
+  const beds = new Set<AmbienceBedId>();
+  beds.add(resolveThemeAmbienceBed(map?.mapTheme?.ambience));
+  for (const em of map?.ambientEmitters ?? []) {
+    if (!em) continue;
+    beds.add(resolveSoundBedKind(typeof em.sound === 'string' && em.sound ? em.sound : em.kind, 'flare'));
+  }
+  for (const site of map?.sceneSites ?? []) {
+    if (site && typeof site.sound === 'string' && site.sound) beds.add(resolveSoundBedKind(site.sound, 'wind'));
+  }
+  for (const d of map?.urbanDistricts ?? []) {
+    if (d) beds.add(resolveSoundBedKind(d.kind || 'neon_crowd', 'neon_crowd'));
+  }
+  return [...beds];
+}
 
 export interface AmbienceEmitterLike {
   readonly x: number;
@@ -245,6 +340,12 @@ export interface AmbienceUpdateInput {
   readonly sim?: AmbienceSimLike | null;
   readonly map?: AmbienceMapLike | null;
   readonly camera?: AmbienceCameraLike | null;
+  /**
+   * Local fog: true once the world point is explored. Emitter and scene-site beds play only once
+   * explored, the rule scene lights follow. Districts and the theme and weather beds are not gated.
+   * Leave it out (or null) when fog is off.
+   */
+  readonly isExplored?: ((wx: number, wz: number) => boolean) | null;
 }
 
 export interface AmbienceCandidate {
@@ -281,6 +382,17 @@ export interface AmbienceOneShotEvent {
   emitterKey: string;
   gain: number;
   pan: number;
+}
+
+/** Where the ambience bus goes and how it loads files, when it shares the main audio engine. */
+export interface AmbienceOutputOptions {
+  /**
+   * Mastering input of the main engine (its compressor). The bus then goes through the shared
+   * compressor, limiter and master gain, so master volume is not applied here a second time.
+   */
+  destination?: AudioNode | null;
+  /** The main engine's load queue (priority: lower runs first). */
+  enqueueLoad?: ((priority: number, task: () => Promise<void>) => void) | null;
 }
 
 export interface AmbienceEngineOptions {
@@ -354,7 +466,6 @@ export function resolveSoundBedKind(soundOrKind?: string | null, fallbackBed: Am
   if (THEME_AMBIENCE_TO_BED[raw]) return THEME_AMBIENCE_TO_BED[raw];
 
   // Keyword heuristics for districts or custom kit sound labels
-  if (raw.includes('crystal') || raw.includes('relic') || raw.includes('spire')) return 'crystal';
   if (raw.includes('rain') || raw.includes('downpour') || raw.includes('storm')) return 'rain_metal';
   if (raw.includes('geo') || raw.includes('vent') || raw.includes('tunnel') || raw.includes('volcan')) {
     return 'geothermal';
@@ -505,6 +616,7 @@ export function selectAmbienceSlotAssignments(
   if (!map && !sim) return [];
 
   const listener = extractCameraListener(camera);
+  const isExplored = input.isExplored ?? null;
   const positional: AmbienceCandidate[] = [];
   const nearDuplicate = (x: number, z: number, bedKind: AmbienceBedId, minRadius: number): boolean => {
     for (let i = 0; i < positional.length; i++) {
@@ -521,6 +633,7 @@ export function selectAmbienceSlotAssignments(
   for (let i = 0; i < emitters.length; i++) {
     const em = emitters[i];
     if (!em || !Number.isFinite(em.x) || !Number.isFinite(em.z)) continue;
+    if (isExplored && !isExplored(em.x, em.z)) continue;
     const rawSound = typeof em.sound === 'string' && em.sound ? em.sound : em.kind;
     const bedKind = resolveSoundBedKind(rawSound, 'flare');
     if (nearDuplicate(em.x, em.z, bedKind, 6)) continue;
@@ -559,6 +672,7 @@ export function selectAmbienceSlotAssignments(
     const site = sites[i];
     if (!site || !Number.isFinite(site.x) || !Number.isFinite(site.z)) continue;
     if (site.state === 'abandoned') continue;
+    if (isExplored && !isExplored(site.x, site.z)) continue;
     const rawSound = typeof site.sound === 'string' && site.sound ? site.sound : null;
     if (!rawSound) continue;
 
@@ -651,8 +765,8 @@ export function selectAmbienceSlotAssignments(
       z: null,
       intensity: precip,
       onScreen: true,
-      spatial: { gain: 1, pan: 0, airFreq: 14500, audible: true, dist: 0 },
-      targetGain: clamp(precip * 0.55 * BED_BASE_GAIN.rain_metal, 0.1, 0.65),
+      spatial: { gain: 1, pan: 0, airFreq: WEATHER_RAIN_AIR_FREQ, audible: true, dist: 0 },
+      targetGain: clamp(precip * 0.55 * BED_BASE_GAIN.rain_metal, 0.04, 0.3),
       priority: 900000,
     });
   }
@@ -664,26 +778,40 @@ export function selectAmbienceSlotAssignments(
       ? 1.4
       : 1.0;
 
+  // A rain theme already plays the rain bed as its open-land bed. When it rains there, the weather
+  // bed takes the louder of the two levels and the fallback is dropped, so rain never plays twice.
+  const sameBedWeather = globals.find((g) => g.bedKind === fallbackBed) ?? null;
+
   // Reserve 1 slot for the open-land fallback bed appended below, plus any active weather bed.
-  const positionalBudget = Math.max(0, cap - 1 - globals.length);
+  const positionalBudget = Math.max(0, cap - (sameBedWeather ? 0 : 1) - globals.length);
   const pickedPositional = positional.slice(0, positionalBudget);
   const positionalLoad = pickedPositional.reduce((acc, c) => acc + c.targetGain, 0);
   const fallbackDuck = clamp(1.0 - positionalLoad * 0.3, 0.45, 1.0);
   const fallbackGain = clamp(0.36 * windBoost * fallbackDuck * (BED_BASE_GAIN[fallbackBed] / 0.42), 0.14, 0.65);
 
-  globals.push({
-    key: `fallback:${fallbackBed}`,
-    sourceType: 'fallback',
-    bedKind: fallbackBed,
-    oneShotKind: resolveOneShotForBed(fallbackBed),
-    x: null,
-    z: null,
-    intensity: 0.5,
-    onScreen: true,
-    spatial: { gain: 1, pan: 0, airFreq: 14500, audible: true, dist: 0 },
-    targetGain: fallbackGain,
-    priority: 1000000,
-  });
+  if (sameBedWeather) {
+    sameBedWeather.targetGain = Math.max(sameBedWeather.targetGain, fallbackGain);
+  } else {
+    globals.push({
+      key: `fallback:${fallbackBed}`,
+      sourceType: 'fallback',
+      bedKind: fallbackBed,
+      oneShotKind: resolveOneShotForBed(fallbackBed),
+      x: null,
+      z: null,
+      intensity: 0.5,
+      onScreen: true,
+      spatial: {
+        gain: 1,
+        pan: 0,
+        airFreq: fallbackBed === 'rain_metal' ? WEATHER_RAIN_AIR_FREQ : 14500,
+        audible: true,
+        dist: 0,
+      },
+      targetGain: fallbackGain,
+      priority: 1000000,
+    });
+  }
 
   return [...pickedPositional, ...globals].slice(0, cap);
 }
@@ -726,6 +854,16 @@ export class AmbienceAudioEngine {
   private _oneShotExpiries: Array<{ token: object; expiresAt: number }>;
   private _oneShotHistory: AmbienceOneShotEvent[];
   private _onOneShot: ((ev: AmbienceOneShotEvent) => void) | null;
+  private _bedLoopStartSec: Map<AmbienceBedId, number>;
+  private _sharedMaster: boolean;
+  private _enqueueLoad: ((priority: number, task: () => Promise<void>) => void) | null;
+  private _preparedMap: AmbienceMapLike | null;
+  private _selectAccumSec: number;
+  private _lastTargets: AmbienceCandidate[];
+  private _lastSceneKey: unknown;
+  private _lastSelectX: number;
+  private _lastSelectZ: number;
+  private _lastSelectH: number;
 
   constructor(options: AmbienceEngineOptions = {}) {
     this.maxSlots = clamp(
@@ -757,9 +895,19 @@ export class AmbienceAudioEngine {
     this._oneShotExpiries = [];
     this._oneShotHistory = [];
     this._onOneShot = typeof options.onOneShot === 'function' ? options.onOneShot : null;
+    this._bedLoopStartSec = new Map();
+    this._sharedMaster = false;
+    this._enqueueLoad = null;
+    this._preparedMap = null;
+    this._selectAccumSec = 0;
+    this._lastTargets = [];
+    this._lastSceneKey = null;
+    this._lastSelectX = Number.NaN;
+    this._lastSelectZ = Number.NaN;
+    this._lastSelectH = Number.NaN;
   }
 
-  unlock(externalCtx: AudioContext | null = null): boolean {
+  unlock(externalCtx: AudioContext | null = null, output: AmbienceOutputOptions = {}): boolean {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
         this.ctx.resume?.().catch(() => {});
@@ -785,22 +933,31 @@ export class AmbienceAudioEngine {
     }
 
     this.ctx = ctx;
+    const destination = externalCtx && output.destination ? output.destination : null;
+    this._sharedMaster = destination !== null;
+    this._enqueueLoad = typeof output.enqueueLoad === 'function' ? output.enqueueLoad : null;
     this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
+    this.masterGain.gain.value = this._computeMasterGain();
 
     this.ambienceGain = ctx.createGain();
     this.ambienceGain.gain.value = this._computeBusGain();
 
     this.ambienceGain.connect(this.masterGain);
-    this.masterGain.connect(ctx.destination);
+    this.masterGain.connect(destination ?? ctx.destination);
 
+    // Files load per map, on first use (see update), not all at once here.
     this._initSlots();
-    this._preloadSamples();
 
     if (ctx.state === 'suspended') {
       ctx.resume?.().catch(() => {});
     }
     return true;
+  }
+
+  /** Master volume, unless the shared engine's master gain already applies it downstream. */
+  private _computeMasterGain(): number {
+    if (this.muted) return 0;
+    return this._sharedMaster ? 1 : this.masterVolume;
   }
 
   private _computeBusGain(): number {
@@ -858,87 +1015,60 @@ export class AmbienceAudioEngine {
     }
   }
 
-  private _preloadSamples(): void {
-    if (typeof fetch !== 'function' || !this.ctx || typeof this.ctx.decodeAudioData !== 'function') return;
-    for (const bed of AMBIENCE_BED_IDS) {
-      this._loadBedSample(bed);
-    }
-    for (const oneShot of AMBIENCE_ONESHOT_IDS) {
-      this._loadOneShotSample(oneShot);
-    }
+  /** Fetch and decode one file, through the shared load queue when there is one. */
+  private _loadSample(url: string, priority: number, onDecoded: (decoded: AudioBuffer) => void): void {
+    if (!url || !this.ctx || this._loadingUrls.has(url) || this._failedUrls.has(url)) return;
+    if (typeof fetch !== 'function' || typeof this.ctx.decodeAudioData !== 'function') return;
+    this._loadingUrls.add(url);
+    const task = (): Promise<void> =>
+      fetch(resolveAssetUrl(url))
+        .then((res) => {
+          if (!res || !res.ok) throw new Error(`HTTP ${res?.status ?? 0}`);
+          return res.arrayBuffer();
+        })
+        .then((buf) => {
+          if (!this.ctx || typeof this.ctx.decodeAudioData !== 'function') return null;
+          return this.ctx.decodeAudioData(buf);
+        })
+        .then((decoded) => {
+          if (decoded) onDecoded(decoded);
+        })
+        .catch(() => {
+          this._failedUrls.add(url);
+        })
+        .finally(() => {
+          this._loadingUrls.delete(url);
+        });
+    if (this._enqueueLoad) this._enqueueLoad(priority, task);
+    else void task();
   }
 
   private _loadBedSample(bed: AmbienceBedId): void {
-    const url = SOUND_BED_URLS[bed];
-    if (
-      !url ||
-      !this.ctx ||
-      this._loadingUrls.has(url) ||
-      this._failedUrls.has(url) ||
-      this._loadedSampleBeds.has(bed)
-    ) {
-      return;
-    }
-    if (typeof fetch !== 'function') return;
-    this._loadingUrls.add(url);
-    fetch(url)
-      .then((res) => {
-        if (!res || !res.ok) throw new Error(`HTTP ${res?.status ?? 0}`);
-        return res.arrayBuffer();
-      })
-      .then((buf) => {
-        if (!this.ctx || typeof this.ctx.decodeAudioData !== 'function') return null;
-        return this.ctx.decodeAudioData(buf);
-      })
-      .then((decoded) => {
-        if (decoded) {
-          this._bedBuffers.set(bed, decoded);
-          this._bedBufferRevisions.set(bed, (this._bedBufferRevisions.get(bed) ?? 0) + 1);
-          this._loadedSampleBeds.add(bed);
-        }
-      })
-      .catch(() => {
-        this._failedUrls.add(url);
-      })
-      .finally(() => {
-        this._loadingUrls.delete(url);
-      });
+    if (this._loadedSampleBeds.has(bed)) return;
+    this._loadSample(SOUND_BED_URLS[bed], 3, (decoded) => {
+      const channels: Float32Array[] = [];
+      for (let c = 0; c < decoded.numberOfChannels; c++) channels.push(decoded.getChannelData(c));
+      const loopStart = prepareLoopedBedChannels(channels, decoded.sampleRate, bedLevelTrim(bed));
+      this._bedLoopStartSec.set(bed, loopStart / Math.max(1, decoded.sampleRate));
+      this._bedBuffers.set(bed, decoded);
+      this._bedBufferRevisions.set(bed, (this._bedBufferRevisions.get(bed) ?? 0) + 1);
+      this._loadedSampleBeds.add(bed);
+    });
   }
 
   private _loadOneShotSample(kind: AmbienceOneShotId): void {
-    const url = AMBIENCE_ONESHOT_URLS[kind];
-    if (
-      !url ||
-      !this.ctx ||
-      this._loadingUrls.has(url) ||
-      this._failedUrls.has(url) ||
-      this._loadedSampleOneShots.has(kind)
-    ) {
-      return;
-    }
-    if (typeof fetch !== 'function') return;
-    this._loadingUrls.add(url);
-    fetch(url)
-      .then((res) => {
-        if (!res || !res.ok) throw new Error(`HTTP ${res?.status ?? 0}`);
-        return res.arrayBuffer();
-      })
-      .then((buf) => {
-        if (!this.ctx || typeof this.ctx.decodeAudioData !== 'function') return null;
-        return this.ctx.decodeAudioData(buf);
-      })
-      .then((decoded) => {
-        if (decoded) {
-          this._oneShotBuffers.set(kind, decoded);
-          this._loadedSampleOneShots.add(kind);
-        }
-      })
-      .catch(() => {
-        this._failedUrls.add(url);
-      })
-      .finally(() => {
-        this._loadingUrls.delete(url);
-      });
+    if (this._loadedSampleOneShots.has(kind)) return;
+    this._loadSample(AMBIENCE_ONESHOT_URLS[kind], 4, (decoded) => {
+      this._oneShotBuffers.set(kind, decoded);
+      this._loadedSampleOneShots.add(kind);
+    });
+  }
+
+  /** Queue the beds this map can play, once per map. */
+  private _prepareMap(map: AmbienceMapLike | null): void {
+    if (!map || map === this._preparedMap) return;
+    this._preparedMap = map;
+    for (const bed of collectMapAmbienceBeds(map)) this._loadBedSample(bed);
   }
 
   private _getOrCreateBedBuffer(bed: AmbienceBedId): AudioBuffer | null {
@@ -1002,12 +1132,6 @@ export class AmbienceAudioEngine {
         case 'neon_crowd': {
           lp = lp * 0.82 + white * 0.18;
           sample = lp * 0.42 + Math.sin(twoPi * 120 * t) * 0.08;
-          break;
-        }
-        case 'crystal': {
-          sample =
-            (Math.sin(twoPi * 264 * t) * 0.22 + Math.sin(twoPi * 396 * t) * 0.14 + Math.sin(twoPi * 528 * t) * 0.08) *
-            (0.75 + 0.25 * Math.sin(phase));
           break;
         }
         case 'rain_metal': {
@@ -1119,7 +1243,7 @@ export class AmbienceAudioEngine {
     if (!this.ctx) return;
     const now = Number.isFinite(this.ctx.currentTime) ? this.ctx.currentTime : 0;
     if (this.masterGain) {
-      setParamSmooth(this.masterGain.gain, this.muted ? 0 : this.masterVolume, now, 0.04);
+      setParamSmooth(this.masterGain.gain, this._computeMasterGain(), now, 0.04);
     }
     if (this.ambienceGain) {
       setParamSmooth(this.ambienceGain.gain, this._computeBusGain(), now, 0.06);
@@ -1155,6 +1279,12 @@ export class AmbienceAudioEngine {
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = true;
+    const loopStart = this._loadedSampleBeds.has(bed) ? (this._bedLoopStartSec.get(bed) ?? 0) : 0;
+    if (loopStart > 0) {
+      // The decoded file's end carries a crossfade into this point (prepareLoopedBedChannels).
+      src.loopStart = loopStart;
+      src.loopEnd = buffer.duration;
+    }
     src.connect(slot.gainNode);
 
     // Ensure gain starts from 0 (or current residual low level) before ramping up
@@ -1178,7 +1308,34 @@ export class AmbienceAudioEngine {
     this._syncMasterGains();
 
     const hasActiveScene = Boolean(input.map || input.sim);
-    const targets = hasActiveScene ? selectAmbienceSlotAssignments(input, this.maxSlots) : [];
+    const sceneMap = input.map ?? input.sim?.map ?? null;
+    this._prepareMap(sceneMap);
+    // Re-rank emitters about ten times a second, or at once after a camera jump; gains, pans and
+    // filters still glide every frame.
+    const sceneKey = hasActiveScene ? (sceneMap ?? input.sim) : null;
+    const cam = input.camera;
+    const camX = cam?.targetX ?? 0;
+    const camZ = cam?.targetZ ?? 0;
+    const camH = cam?.height ?? 0;
+    const cameraJumped =
+      !(Math.abs(camX - this._lastSelectX) <= AMBIENCE_RESELECT_JUMP) ||
+      !(Math.abs(camZ - this._lastSelectZ) <= AMBIENCE_RESELECT_JUMP) ||
+      !(Math.abs(camH - this._lastSelectH) <= AMBIENCE_RESELECT_JUMP);
+    this._selectAccumSec += safeDt;
+    if (sceneKey !== this._lastSceneKey || cameraJumped || this._selectAccumSec >= AMBIENCE_SELECT_INTERVAL_SEC) {
+      // Keep the remainder so the cadence holds at 10 Hz whatever the frame rate.
+      this._selectAccumSec =
+        this._selectAccumSec >= AMBIENCE_SELECT_INTERVAL_SEC && this._selectAccumSec < 2 * AMBIENCE_SELECT_INTERVAL_SEC
+          ? this._selectAccumSec - AMBIENCE_SELECT_INTERVAL_SEC
+          : 0;
+      this._lastSceneKey = sceneKey;
+      this._lastSelectX = camX;
+      this._lastSelectZ = camZ;
+      this._lastSelectH = camH;
+      this._lastTargets = hasActiveScene ? selectAmbienceSlotAssignments(input, this.maxSlots) : [];
+      for (let i = 0; i < this._lastTargets.length; i++) this._loadBedSample(this._lastTargets[i].bedKind);
+    }
+    const targets = this._lastTargets;
 
     // 1. Match active candidates to existing slots by candidateKey first, then same bedKind
     const matchedSlots = new Set<number>();
@@ -1305,6 +1462,7 @@ export class AmbienceAudioEngine {
           oneShotKind: cand.oneShotKind,
         };
         this._emitterTimers.set(cand.key, timer);
+        this._loadOneShotSample(cand.oneShotKind);
       }
 
       if (this._elapsedSec >= timer.nextFireAt) {
@@ -1330,7 +1488,7 @@ export class AmbienceAudioEngine {
     if (!buf) return;
 
     const now = Number.isFinite(this.ctx.currentTime) ? this.ctx.currentTime : 0;
-    const gainVal = clamp(cand.spatial.gain * 0.42, 0.02, 0.65);
+    const gainVal = clamp(cand.spatial.gain * 0.42, 0.02, 0.65) * AMBIENCE_ONESHOT_GAIN_TRIM[kind];
 
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -1401,6 +1559,10 @@ export class AmbienceAudioEngine {
    */
   reset(): void {
     this._emitterTimers.clear();
+    this._lastTargets = [];
+    this._lastSceneKey = null;
+    this._selectAccumSec = 0;
+    this._lastSelectX = Number.NaN;
     this._oneShotExpiries = [];
     this._oneShotHistory = [];
     this._elapsedSec = 0;

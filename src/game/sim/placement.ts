@@ -55,6 +55,7 @@ export const placementMethods = {
   },
 
   getInfluenceSources(this: Simulation, team: number): InfluenceSource[] {
+    if (team < 0 || !Number.isFinite(team)) return [];
     if (!this._infSourcesCache) this._infSourcesCache = new Array(8);
     const infVer = this._influenceVersion || 0;
     let salvageHash = 0;
@@ -750,6 +751,10 @@ export const placementMethods = {
       rocketProgress: 0,
       rocketTimer: 0,
       rocketDuration: 0,
+      flightCount: type === 'launchpad' ? 0 : undefined,
+      catchCarriageY: type === 'launchpad' ? 2.2 : undefined,
+      catchArmClose: type === 'launchpad' ? 0.25 : undefined,
+      missionPhase: type === 'launchpad' ? '' : undefined,
       _baseMaxHp: type === 'yard' ? maxHp : undefined,
       _paidCredits: paidCredits,
       _paidAlloy: paidAlloy,

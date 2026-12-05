@@ -17,6 +17,7 @@ import {
   type RendererContext,
 } from './programsAndBuffers.js';
 import {
+  rewindGroundLayersIfTickWentBack,
   syncGroundDecalFogAndRules,
   syncGroundHeightFieldBuildings,
   syncGroundLightFogAndDestruction,
@@ -594,26 +595,19 @@ export const terrainPassMethods = {
   },
 
   _updateGroundLayers(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
-    if (!this.groundLayers || !this.bakedLightTex) return;
+    if (!this.groundLayers) return;
     const gl = this.gl;
     const size = this.groundLayers.size;
     const ignoreFog = Boolean(this.ignoreFog);
-
-    const res = syncGroundLightFogAndDestruction(this.groundLayers, sim, ignoreFog, this.staticProps);
-    if (res.updated) {
-      uploadGroundLayerRect(this, this.bakedLightTex, this.groundLayers.lightPixels, size, res.dirtyRect);
-    }
-
-    if (this.decalMapTex) {
-      const decalRes = syncGroundDecalFogAndRules(this.groundLayers, sim, ignoreFog);
-      if (decalRes.updated) {
-        uploadGroundLayerRect(this, this.decalMapTex, this.groundLayers.decalPixels, size, decalRes.dirtyRect);
-      }
-    }
-
+    rewindGroundLayersIfTickWentBack(this.groundLayers, sim, sim?.map || this.map);
+    // Buildings run on their own signature, so a building placed or destroyed reaches the
+    // occluder channel on the next frame whether or not the light map changed.
     if (
       this.heightFieldTex &&
-      syncGroundHeightFieldBuildings(this.groundLayers, sim, sim?.map || this.map, this.modelLibrary)
+      syncGroundHeightFieldBuildings(this.groundLayers, sim, sim?.map || this.map, this.modelLibrary, {
+        ignoreFog,
+        isFriendlyTeam: (team: number) => this._isFriendlyTeam(sim, team),
+      })
     ) {
       gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
       gl.texSubImage2D(
@@ -628,6 +622,19 @@ export const terrainPassMethods = {
         this.groundLayers.heightFieldPixels
       );
       gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+
+    if (this.decalMapTex) {
+      const decalRes = syncGroundDecalFogAndRules(this.groundLayers, sim, ignoreFog);
+      if (decalRes.updated) {
+        uploadGroundLayerRect(this, this.decalMapTex, this.groundLayers.decalPixels, size, decalRes.dirtyRect);
+      }
+    }
+
+    if (!this.bakedLightTex) return;
+    const res = syncGroundLightFogAndDestruction(this.groundLayers, sim, ignoreFog, this.staticProps);
+    if (res.updated) {
+      uploadGroundLayerRect(this, this.bakedLightTex, this.groundLayers.lightPixels, size, res.dirtyRect);
     }
   },
 

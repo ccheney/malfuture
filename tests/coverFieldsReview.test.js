@@ -7,12 +7,13 @@ import { Simulation, WALL_COVER_DAMAGE_MULT, coverFieldMultiplierAfterWall } fro
 import {
   COVER_FIELD_FAIRNESS_TOLERANCE,
   coverFieldWalkSpread,
-  measureCoverFieldWalkDistances,
+  groupCoverFieldsBySpawn,
   nearestCoverFieldWalkPerSpawn,
   sampleSpawnWalkDistance,
   selectFairCoverFields,
 } from '../src/game/map/coverFields.js';
 import { FIELD_DIST_UNREACHABLE } from '../src/game/map/fields.js';
+import { measureSpawnWalkToPoints } from '../src/game/map/mapAudit.js';
 import { AIPerception } from '../src/game/ai/perception.js';
 import { AIInfluenceMap } from '../src/game/ai/influenceMap.js';
 import { AISquadCommander } from '../src/game/ai/squadCommander.js';
@@ -98,6 +99,24 @@ test('cover fairness: an unreachable spawn makes the set unfair; one spawn is al
   assert.deepEqual(selectFairCoverFields([[50]], [[0]], 1), [0]);
 });
 
+test('cover fairness: fields are grouped one per spawn by matching walk, leftovers stand alone', () => {
+  // Two spawns: fields 0 and 2 are 50 from their own spawn, field 1 is 20 from spawn 0, field 3 is 90 from spawn 1
+  const walkDist = [
+    [50, 150],
+    [20, 170],
+    [150, 51],
+    [160, 90],
+  ];
+  const groups = groupCoverFieldsBySpawn(walkDist, 2);
+  assert.deepEqual(groups[0], [0, 2]);
+  assert.deepEqual(groups.slice(1).flat().sort(), [1, 3]);
+  // The matched pair is kept; field 1 would bring spawn 0 to 20 and is dropped
+  assert.deepEqual(selectFairCoverFields(walkDist, groups, 2), [0, 2]);
+  // A field two spawns reach equally can serve both; ties never depend on input order beyond the index
+  assert.deepEqual(groupCoverFieldsBySpawn([[40, 41]], 2), [[0]]);
+  assert.deepEqual(groupCoverFieldsBySpawn([[40, 41]], 2), groupCoverFieldsBySpawn([[40, 41]], 2));
+});
+
 test('cover fairness: walk distance samples the nearest reachable tile around a blocked centre', () => {
   const size = 16;
   const field = new Uint16Array(size * size).fill(FIELD_DIST_UNREACHABLE);
@@ -114,7 +133,8 @@ test('cover fairness is wired into placement: every generated field set passes t
   for (const mapId of ['hex_crossing', 'vitrix_basin', 'rustbasin']) {
     const map = generateMap(mapId, 1337);
     const fields = map.coverFields || [];
-    const walkDist = measureCoverFieldWalkDistances(map, fields);
+    // The generator keeps fields fair on the audit's own walk measure
+    const walkDist = measureSpawnWalkToPoints(map, fields);
     const spread = coverFieldWalkSpread(
       nearestCoverFieldWalkPerSpawn(
         walkDist,
@@ -135,6 +155,28 @@ test('cover fairness is wired into placement: every generated field set passes t
       );
     }
   }
+});
+
+test('cover fields survive a replay rewind: same array, same plain fields, cover still applies', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 1337 });
+  const live = sim.map.coverFields;
+  assert.ok(Array.isArray(live) && live.length > 0, 'rustbasin has cover fields');
+  const before = JSON.stringify(live);
+  // Plain data only: numbers and strings, nothing the keyframe would have to rebuild
+  for (const f of live) {
+    for (const v of Object.values(f)) assert.ok(typeof v === 'number' || typeof v === 'string');
+  }
+  const kf = sim.captureKeyframe();
+  sim.step(1 / 20);
+  assert.equal(sim.restoreKeyframe(kf), true);
+  assert.equal(sim.map.coverFields, live, 'the live array keeps its identity');
+  assert.equal(JSON.stringify(sim.map.coverFields), before, 'same length, ids and values');
+  const f = live[0];
+  const inf = sim.spawnUnit(0, 'droid', f.x, f.z);
+  assert.equal(sim.isUnitInCover(inf), true);
+  const h0 = inf.hp;
+  sim.damageUnit(inf, 100, null);
+  assert.ok(Math.abs(h0 - inf.hp - 100 * f.damageMult) < 0.01, 'cover still cuts damage after the rewind');
 });
 
 // ---------------------------------------------------------------------------------------------

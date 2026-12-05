@@ -554,7 +554,6 @@ export const particlePoolMethods = {
             if (this._randP() > clamp(0.32 * inten, 0.12, 0.65)) continue;
             const gy = this.sampleTerrainHeight(ae.x, ae.z);
             const kLower = String(ae.kind || 'steam').toLowerCase();
-            if (kLower === 'warm' || kLower === 'beacon') continue;
             if (kLower.includes('flare')) {
               const hot = this._randP() > 0.35;
               this._emitPooledParticle(
@@ -969,7 +968,7 @@ export const particlePoolMethods = {
       const fallSpd = type === 'downpour' ? 28.0 : 21.0;
       const skyH = 22.0;
       const streakH = type === 'downpour' ? 1.55 : 1.05;
-      const col: RgbTuple = (w as { neonRain?: boolean }).neonRain
+      const col: RgbTuple = w.neonRain
         ? type === 'downpour'
           ? [0.44, 0.92, 1.0]
           : [0.38, 0.86, 0.98]

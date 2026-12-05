@@ -91,6 +91,9 @@ export interface SignageState {
   cryoBreachCount?: number;
   disasterWarningSec?: number | null;
   zonePowerLost?: boolean;
+  /** Match ad slogan and shop name from the Prompt API batch or its authored fallback (#102). */
+  adSlogan?: string;
+  shopName?: string;
 }
 
 export interface SignagePosterMeta {
@@ -611,22 +614,6 @@ export function extractSignageStateFromSim(
     if (cryoLeaks[i] && !cryoLeaks[i].suppressed && !cryoLeaks[i].sealed) cryoBreachCount++;
   }
 
-  // Disaster warning window countdown (#96)
-  let disasterWarningSec: number | null = null;
-  const activeDis = dVis?.activeDisaster;
-  const warnRet = dVis?.warningReticle;
-  if (warnRet && typeof warnRet.timeLeft === 'number' && Number.isFinite(warnRet.timeLeft) && warnRet.timeLeft > 0) {
-    disasterWarningSec = warnRet.timeLeft;
-  } else if (
-    activeDis &&
-    activeDis.phase === 'warning' &&
-    typeof activeDis.timeLeft === 'number' &&
-    Number.isFinite(activeDis.timeLeft) &&
-    activeDis.timeLeft > 0
-  ) {
-    disasterWarningSec = activeDis.timeLeft;
-  }
-
   return {
     time: Number.isFinite(timeSec) ? timeSec : (sim?.time ?? 0),
     disasterReentry,
@@ -661,8 +648,10 @@ export function extractSignageStateFromSim(
     bridgesHolo,
     nextGeoEruptionSec,
     cryoBreachCount,
-    disasterWarningSec,
-    zonePowerLost: Boolean(localSummary?.lowPower ?? localTeamObj?.lowPower),
+    // Fog-gated by the signage pass and applied in HtmlSignageAtlas.update() (#96). The local team's
+    // own brownout is the LOW PWR state, read from its power summary above.
+    disasterWarningSec: null,
+    zonePowerLost: false,
   };
 }
 
@@ -907,6 +896,9 @@ export class HtmlSignageAtlas {
   private _perfLevel: number;
   private _visibleSlots: Set<number> | null;
   private _lastHeroBucket: number;
+  private _reactiveSignals: Pick<SignageState, 'zonePowerLost' | 'disasterWarningSec'>;
+  private _persistedAdSlogan: string;
+  private _persistedShopName: string;
   private _state: SignageState;
   private _persistedCallsigns: Record<number, string>;
   private _persistedHeadline: string;
@@ -953,6 +945,9 @@ export class HtmlSignageAtlas {
     this._perfLevel = 0;
     this._visibleSlots = null;
     this._lastHeroBucket = -1;
+    this._reactiveSignals = { zonePowerLost: false, disasterWarningSec: null };
+    this._persistedAdSlogan = '';
+    this._persistedShopName = '';
     this.lastUploadedSlots = [];
     this.lastAnimatedSlotCount = 0;
 
@@ -1350,7 +1345,9 @@ export class HtmlSignageAtlas {
       prev.cryoBreachCount !== next.cryoBreachCount ||
       Math.ceil(prev.nextGeoEruptionSec ?? -1) !== Math.ceil(next.nextGeoEruptionSec ?? -1) ||
       Math.ceil(prev.disasterWarningSec ?? -1) !== Math.ceil(next.disasterWarningSec ?? -1) ||
-      Boolean(prev.zonePowerLost) !== Boolean(next.zonePowerLost)
+      Boolean(prev.zonePowerLost) !== Boolean(next.zonePowerLost) ||
+      (prev.adSlogan ?? '') !== (next.adSlogan ?? '') ||
+      (prev.shopName ?? '') !== (next.shopName ?? '')
     ) {
       return true;
     }
@@ -1388,6 +1385,17 @@ export class HtmlSignageAtlas {
     this.enabled = next;
   }
 
+  /**
+   * Fog-gated zone power and disaster countdown from the signage pass (#96). Stored here and applied
+   * by update(), which stays the only writer of the painted state.
+   */
+  setReactiveSignals(signals: Pick<SignageState, 'zonePowerLost' | 'disasterWarningSec'>): void {
+    this._reactiveSignals = {
+      zonePowerLost: Boolean(signals.zonePowerLost),
+      disasterWarningSec: signals.disasterWarningSec ?? null,
+    };
+  }
+
   updateState(partialState: Partial<SignageState> = {}): void {
     if (partialState.playerCallsigns) {
       this._persistedCallsigns = {
@@ -1397,6 +1405,12 @@ export class HtmlSignageAtlas {
     }
     if (typeof partialState.newsHeadline === 'string') {
       this._persistedHeadline = sanitizeSignageLine(partialState.newsHeadline, 84);
+    }
+    if (typeof partialState.adSlogan === 'string') {
+      this._persistedAdSlogan = sanitizeSignageLine(partialState.adSlogan, 44);
+    }
+    if (typeof partialState.shopName === 'string') {
+      this._persistedShopName = sanitizeSignageLine(partialState.shopName, 26);
     }
     const nextState: SignageState = {
       ...this._state,
@@ -1408,6 +1422,11 @@ export class HtmlSignageAtlas {
       newsHeadline: partialState.newsHeadline !== undefined ? this._persistedHeadline : this._state.newsHeadline,
       economyHistory: partialState.economyHistory || this._economyHistory,
     };
+    // The gated flags have one source, setReactiveSignals(); a full state pushed here cannot reset them.
+    nextState.zonePowerLost = this._reactiveSignals.zonePowerLost;
+    nextState.disasterWarningSec = this._reactiveSignals.disasterWarningSec;
+    nextState.adSlogan = this._persistedAdSlogan;
+    nextState.shopName = this._persistedShopName;
     if (this._stateChanged(nextState) || this._lastUploadMs < 0) {
       this._dirty = true;
     }
@@ -1460,6 +1479,10 @@ export class HtmlSignageAtlas {
       if (this._persistedHeadline && !nextState.newsHeadline) {
         nextState.newsHeadline = this._persistedHeadline;
       }
+      nextState.zonePowerLost = this._reactiveSignals.zonePowerLost;
+      nextState.disasterWarningSec = this._reactiveSignals.disasterWarningSec;
+      nextState.adSlogan = this._persistedAdSlogan;
+      nextState.shopName = this._persistedShopName;
       this._recordEconomySample(nextState, timeSec);
       nextState.economyHistory = this._economyHistory;
       if (this._stateChanged(nextState)) {
@@ -1653,7 +1676,7 @@ export class HtmlSignageAtlas {
       {
         kicker: 'SYNTH BROADCAST // 88.4',
         title: acid ? 'ACID RAIN ADVISORY' : 'NEO-SECTOR LIVE',
-        sub: acid ? 'CORROSIVE TIDE RISING' : 'VITRIX GRID NOMINAL // 24H',
+        sub: acid ? 'CORROSIVE TIDE RISING' : st.adSlogan || 'VITRIX GRID NOMINAL // 24H',
         border: acid ? '#62ff5e' : '#ff47a3',
         accent: '#3ce8ff',
         alert: acid && !ion,
@@ -1683,7 +1706,7 @@ export class HtmlSignageAtlas {
       {
         kicker: '夜食 // 24H',
         title: '合成麺処',
-        sub: 'CYBER RAMEN',
+        sub: st.shopName || 'CYBER RAMEN',
         border: '#ff9438',
         accent: '#ffe066',
         alert: false,

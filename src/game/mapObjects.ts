@@ -8,7 +8,14 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp, projectToScreen, type Mat4Like } from '../engine/math.js';
-import { SALVAGE_RELAY_RATE, SALVAGE_RELAY_VTX_RATE, SALVAGE_INFLUENCE_RADIUS } from './config.js';
+import {
+  BUILDINGS,
+  SALVAGE_RELAY_RATE,
+  SALVAGE_RELAY_VTX_RATE,
+  SALVAGE_INFLUENCE_RADIUS,
+  UNITS,
+  getDefName,
+} from './config.js';
 import { isNewSceneRuleItem } from './expansionConfig.js';
 import {
   getRememberedBridge,
@@ -29,8 +36,10 @@ import type {
   MapObjectStub,
   SceneSite,
   SimulationLike,
+  WorldGraph,
 } from './types.js';
 import { getSceneKitById } from './map/sceneKits/index.js';
+import { bridgeDisplayName } from './map/wayfindingSigns.js';
 
 export type { MapObjectDescription, MapObjectKind, MapObjectStub };
 
@@ -116,7 +125,45 @@ export const SCENE_KIT_LORE: Readonly<Record<string, SceneKitLoreEntry>> = {
     ringBadge: 'GRID FEEDER · HIGH VOLTAGE',
   },
 
-  // Tier 2 Scatter & Infrastructure Kits (18)
+  // Hazard grounding kits (6): the scene kit that names the cause on a hazard board
+  hazard_geo_wellhead: {
+    subtitle: 'PRESSURE-CAPPED BORE HEAD',
+    lore: 'A capped geothermal bore coughs scalding steam through cracked relief valves at irregular intervals.',
+    howToUse: 'Time crossings between eruptions; units parked on the vent apron take burst damage.',
+    ringBadge: 'GEO VENT · ERUPTION RISK',
+  },
+  hazard_cryo_rupture: {
+    subtitle: 'SPLIT COOLANT MAIN',
+    lore: 'A burst cryo conduit spills supercooled vapour across the road, frosting armour on contact.',
+    howToUse: 'Route around the frost cloud or seal the leak before sending slow columns through.',
+    ringBadge: 'CRYO LEAK · FROST CLOUD',
+  },
+  hazard_transformer_node: {
+    subtitle: 'OVERLOADED FEEDER CABINET',
+    lore: 'A street feeder node arcs between its busbars whenever the district grid surges.',
+    howToUse: 'Keep infantry clear of the cabinet when the grid flickers; arcs jump to nearby units.',
+    ringBadge: 'TRANSFORMER · ARC HAZARD',
+  },
+  hazard_stealth_edge: {
+    subtitle: 'DENSE CANOPY FRINGE',
+    lore: 'Unpruned bio-park growth closes over the paths, hiding anything that waits beneath the leaves.',
+    howToUse: 'Scout the glade edge before advancing; units inside it are hidden from distant eyes.',
+    ringBadge: 'STEALTH PARK · BLIND CANOPY',
+  },
+  hazard_choke_perimeter: {
+    subtitle: 'LOAD-LIMIT WARNING GATE',
+    lore: 'Strobe-lit warning gates mark a weakened span that can drop under heavy fire.',
+    howToUse: 'Do not stall armour under the span; a collapse cuts the road and anything beneath it.',
+    ringBadge: 'CHOKE · COLLAPSE RISK',
+  },
+  hazard_acid_outfall: {
+    subtitle: 'CORRODED DISCHARGE WEIR',
+    lore: 'Industrial runoff pours over a pitted weir, and the bank below it eats through tread rubber.',
+    howToUse: 'Cross upstream of the outfall; lingering in the runoff wears down hull integrity.',
+    ringBadge: 'ACID OUTFALL · CAUSTIC RUNOFF',
+  },
+
+  // Tier 2 Scatter & Infrastructure Kits (19, with the #81 start-view kiosk)
   solar_field: {
     subtitle: 'HELIO-CONCENTRATOR ARRAY',
     lore: 'Mirrored collector dishes track the hazy sky, feeding trickle charge into roadside batteries.',
@@ -224,6 +271,12 @@ export const SCENE_KIT_LORE: Readonly<Record<string, SceneKitLoreEntry>> = {
     lore: 'Cantilevered route plates call out mileage to districts, portals, and orbital terminals.',
     howToUse: 'Read the overhead route gantry to orient fast pushes down connected trunk highways.',
     ringBadge: 'WAYFINDING ARCH · ROUTE SIGN',
+  },
+  skyline_sign_kiosk: {
+    subtitle: 'ROADSIDE NEON KIOSK',
+    lore: 'A lantern arch and a flickering holo pad sell the same district skyline to anyone who drives past.',
+    howToUse: 'The kiosk is open ground; units walk straight through the arch and the pad.',
+    ringBadge: 'NEON KIOSK · LANTERN ARCH',
   },
 
   // Tier 3 Wave 7 Places (14)
@@ -388,37 +441,37 @@ const LANDMARK_META: Record<string, LandmarkMetaEntry> = {
   overwatch_spire: {
     title: 'OVERWATCH SENSOR SPIRE',
     badges: ['24-TILE RADAR', 'EXPOSES STEALTH'],
-    howToUse: 'Move ground combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Permanently reveals a 24-tile radar zone and exposes nearby Stealth Parks & Sleeper pods.',
   },
   nano_gantry: {
     title: 'NANO-REPAIR GANTRY',
     badges: ['+2.5 HP/s REPAIR', '12-TILE AURA'],
-    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Automatically repairs nearby friendly vehicles & droids (+2.5 HP/s) within 12 tiles.',
   },
   skydrop_pad: {
     title: 'ORBITAL SKYDROP PAD',
     badges: ['90s DROP-POD', 'REINFORCEMENTS'],
-    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Unlocks orbital reinforcement Skydrop pods (90s cooldown).',
   },
   geo_reactor: {
     title: 'GEOTHERMAL REACTOR',
     badges: ['+90 POWER', '+1.5 ALLOY/s'],
-    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Grants +90 global Power grid capacity and +1.5 Alloy/s passive income.',
   },
   substation: {
     title: 'GRID SUBSTATION',
     badges: ['+60 POWER', 'FAST CAPTURE'],
-    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Grants +60 global Power grid capacity while controlled.',
   },
   watch_post: {
     title: 'FRONTIER WATCH POST',
     badges: ['10-TILE RADAR', 'SCOUT POST'],
-    howToUse: 'Move ground units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
+    howToUse: 'Move combat units inside the holographic triad for 6s or capture instantly with a Sapper Droid.',
     benefit: 'Reveals a permanent 10-tile radar radius around the watch post.',
   },
 };
@@ -964,6 +1017,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
       z: vz,
       hitRadiusPx: 26,
       worldRadius: 5.5,
+      // Below every objective (lowest is 2), so a click at an objective never opens a scene card (#51).
       priority: 1,
     });
   }
@@ -1057,6 +1111,9 @@ export function describeMapObject(
 ): MapObjectDescription | null {
   if (!sim || !ref || !ref.kind) return null;
   const { kind, id } = ref;
+  // Unit and building names in the how-to text are the viewer's own faction names (#125).
+  const viewerFaction = (sim.teams?.[localTeam] as { faction?: string } | undefined)?.faction || 'ironbloom';
+  const kitName = (def: { id?: string; name?: string } | undefined): string => getDefName(def, viewerFaction);
 
   if (kind === 'salvage_relay') {
     const n = (sim.salvageNodes || []).find((item) => item && item.id === id);
@@ -1116,7 +1173,7 @@ export function describeMapObject(
       barClass: 'cargo-fill voltaic',
       badges: ['HOLD ALL 3 TO WIN', '4.5s CAPTURE'],
       howToUse:
-        'Station friendly ground units inside the 8-point star rune for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.',
+        'Station friendly combat units inside the 8-point star rune for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.',
       benefit:
         'Controlling all 3 Sacred Resonators starts a 6-minute Sacred Ascendance Victory countdown for your alliance.',
       x: s.x,
@@ -1132,7 +1189,7 @@ export function describeMapObject(
     const meta = LANDMARK_META[lm.type] || {
       title: 'PRE-FRACTURE TECH LANDMARK',
       badges: ['TECH FACILITY'],
-      howToUse: 'Move ground units or a Sapper Droid into the holographic triad to claim.',
+      howToUse: 'Move combat units or a Sapper Droid into the holographic triad to claim.',
       benefit: 'Grants strategic map bonuses while controlled.',
     };
     const mem = getRememberedTechLandmark(sim, lm, localTeam, false);
@@ -1152,7 +1209,7 @@ export function describeMapObject(
       barRatio: prog,
       barText: owner >= 0 ? 'ACTIVE' : `${Math.round(prog * 100)}%`,
       barClass: 'cargo-fill',
-      badges: ['TECH FACILITY', ...meta.badges, ownerLabel],
+      badges: ['TECH FACILITY', ...meta.badges],
       howToUse: meta.howToUse,
       benefit: meta.benefit,
       x: lm.x,
@@ -1346,7 +1403,11 @@ export function describeMapObject(
       return {
         kind,
         id,
-        title: String(mbr.name || `HIGHWAY BRIDGE #${id}`).toUpperCase(),
+        title: String(
+          bridgeDisplayName(sim.map?.worldGraph as WorldGraph | undefined, mbr.id ?? id) ||
+            mbr.name ||
+            `HIGHWAY BRIDGE #${id}`
+        ).toUpperCase(),
         subtitle: 'ELEVATED TRANSIT CROSSING · INTACT',
         ringBadge: 'CYAN TRANSIT SPAN',
         accentColor: '#2cf6ff',
@@ -1374,11 +1435,18 @@ export function describeMapObject(
         : 0;
     const crossingLabel =
       br.kind === 'viaduct' ? 'ELEVATED VIADUCT' : br.kind === 'causeway' ? 'CAUSEWAY SPAN' : 'HIGHWAY BRIDGE';
+    // The crossing's display name is the one its plate and the map tools show (#99).
+    const crossingName = bridgeDisplayName(sim.map?.worldGraph as WorldGraph | undefined, br.id);
+    const stateText = holo
+      ? 'HOLO-BRIDGE ACTIVE'
+      : intact
+        ? 'DESTRUCTIBLE CROSSING · INTACT'
+        : 'COLLAPSED SPAN · IMPASSABLE';
     return {
       kind,
       id: br.id,
-      title: `${crossingLabel} #${br.id}`,
-      subtitle: holo ? 'HOLO-BRIDGE ACTIVE' : intact ? 'DESTRUCTIBLE CROSSING · INTACT' : 'COLLAPSED SPAN · IMPASSABLE',
+      title: crossingName ? crossingName.toUpperCase() : `${crossingLabel} #${br.id}`,
+      subtitle: crossingName ? `${crossingLabel} · ${stateText}` : stateText,
       ringBadge: intact ? 'CROSSING · DESTRUCTIBLE' : holo ? 'CYAN HOLO-SPAN' : 'DESTROYED · HACKABLE',
       accentColor: holo ? '#2cf6ff' : intact ? '#f5c438' : '#ff4757',
       emblemKey: 'bridge',
@@ -1596,8 +1664,7 @@ export function describeMapObject(
       barText: 'TOW TO REFINERY',
       barClass: 'cargo-fill',
       badges: ['TOW-RIG TARGET', 'BLUEPRINT +10% DMG'],
-      howToUse:
-        'Select a Salvage Tow-Rig and right-click this derelict to haul it back to your Refinery, and harvest nearby Starfire crystals.',
+      howToUse: `Select a ${kitName(UNITS.towrig)} and right-click this derelict to haul it back to your ${kitName(BUILDINGS.refinery)}, and harvest nearby Starfire crystals.`,
       benefit: 'Delivering the hulk awards a huge Alloy jackpot and a 60s +10% Blueprint weapon damage boost.',
       x: h.x,
       y: groundY(sim, h.x, h.z, h.y),
@@ -1633,10 +1700,8 @@ export function describeMapObject(
         'FINITE ALLOY',
         '4.0 ALY/s',
       ],
-      howToUse:
-        'Build an Alloy Smelter (spawns 1 free Salvage Crawler) or train Salvage Crawlers at the War Foundry and right-click this scrap field.',
-      benefit:
-        'Salvage Crawlers haul up to 32 Alloy per trip back to your nearest Alloy Smelter (or Construction Yard fallback).',
+      howToUse: `Build a ${kitName(BUILDINGS.extractor)} (spawns 1 free ${kitName(UNITS.salvager)}) or train more at the ${kitName(BUILDINGS.factory)} and right-click this scrap field.`,
+      benefit: `Each ${kitName(UNITS.salvager)} hauls up to 32 Alloy per trip back to your nearest ${kitName(BUILDINGS.extractor)} (or ${kitName(BUILDINGS.yard)} fallback).`,
       x: sf.x,
       y: groundY(sim, sf.x, sf.z, sf.y),
       z: sf.z,
@@ -1775,8 +1840,8 @@ export function describeMapObject(
       barRatio: prog,
       barText: owner >= 0 ? 'DOCK ACTIVE' : `${Math.round(prog * 100)}%`,
       barClass: 'cargo-fill',
-      badges: ['MAGLEV TRANSFER', ownerLabel],
-      howToUse: 'Park ground units inside the 5u platform ring to claim freight train cargo drops.',
+      badges: ['MAGLEV TRANSFER'],
+      howToUse: 'Park combat units inside the 5u platform ring to claim freight train cargo drops.',
       benefit: 'Periodically receives automated Alloy & Vitrix freight drops from the armored Maglev train.',
       x: ws.x,
       y: groundY(sim, ws.x, ws.z, ws.y),

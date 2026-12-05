@@ -1,6 +1,59 @@
 /* =========================================================
-   Responsive Adjustments
+   Responsive Adjustments (1280x720, 1440x900, 1920x1080, 2560x1440, #145)
    ========================================================= */
+@media (max-width: 1420px) {
+  /* Narrower only: the card keeps its 222 px height at every width. */
+  .inspector-card {
+    width: 420px;
+  }
+
+  .tactical-dock {
+    left: 444px;
+    width: max(360px, calc(100vw - 444px - 354px));
+  }
+
+  .top-left-hud {
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(316px, calc(100vw - 680px));
+  }
+
+  .hudv2-toast-stack {
+    width: min(292px, calc(100vw - 700px));
+  }
+
+  /* 1280x720: room for the resource modules and the whole dock row. */
+  .ribbon-resources {
+    gap: 10px;
+  }
+
+  .music-picker-btn {
+    width: 96px;
+  }
+
+  .tactical-dock .hudv2-squad-label {
+    display: none;
+  }
+
+  .tactical-dock .hudv2-squad-tab,
+  .tactical-dock .dock-btn {
+    padding: 0 4px;
+  }
+}
+
+@media (max-height: 850px) {
+  .hud-intel-column {
+    max-height: calc(100vh - 332px);
+    overflow-y: auto;
+  }
+
+  .build-tabs {
+    top: auto;
+    bottom: 12px;
+    height: min(418px, calc(100vh - 300px));
+  }
+}
+
 @media (max-width: 1180px) {
   .top-left-hud {
     max-width: calc(100vw - 660px);
@@ -150,22 +203,38 @@
   letter-spacing: 0.08em;
 }
 
+.mobile-gate-notice {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line-dim);
+  background: var(--steel-deep);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--amber);
+  overflow-wrap: anywhere;
+}
+
+.mobile-gate-notice[hidden] {
+  display: none;
+}
+
+/* The gate holds unless a share link's spectate bypass is active (html.spectate-bypass). */
 @media (max-width: 960px), (pointer: coarse) and (max-height: 540px) {
-  html,
-  body {
+  html:not(.spectate-bypass),
+  html:not(.spectate-bypass) body {
     height: auto;
     min-block-size: 100dvh;
     overflow-y: auto;
     overflow-wrap: break-word;
   }
 
-  #app,
-  dialog.comic-dialog,
-  dialog.comic-dialog[open] {
+  html:not(.spectate-bypass) #app,
+  html:not(.spectate-bypass) dialog.comic-dialog,
+  html:not(.spectate-bypass) dialog.comic-dialog[open] {
     display: none !important;
   }
 
-  .mobile-gate {
+  html:not(.spectate-bypass) .mobile-gate {
     display: flex;
     align-items: center;
     justify-content: center;

@@ -1,0 +1,234 @@
+/**
+ * Observer read-only gate and fog-of-war point-of-view (POV) view for replays and spectator hosts.
+ *
+ * While a replay plays back (paused or not) or the local client is a spectator host, the local
+ * user observes: no local input may reach the simulation. Every local command entry point
+ * (keyboard, mouse, minimap, production, research, powers, voice and WebMCP) asks this gate first.
+ * Commands that arrive from guests on a spectator host, and the recorded commands a replay feeds
+ * to `executeNetCommand`, do not pass through it and still run.
+ *
+ * The POV ("show this team's fog") is a render choice only. It never writes `localTeam`,
+ * `playerTeam` or `fog` on the simulation; the renderer, minimap and HUD get a read-through view
+ * that reports the POV team instead, and its fog texture is a copy of that team's fog grid.
+ * Nothing here runs during a simulation step.
+ */
+
+import { FogOfWar } from './fogOfWar.js';
+import { syncFogMemory } from './fogMemory.js';
+
+export interface ObserverGateState {
+  /** A replay is loaded, whether it is playing, paused, seeking or ended. */
+  playbackActive: boolean;
+  /** The local client hosts the match as a spectator and holds no slot. */
+  spectatorHost: boolean;
+  /** The simulation's local team; negative when the client controls no team. */
+  localTeam: number;
+}
+
+export function isObservingState(state: ObserverGateState): boolean {
+  if (state.playbackActive || state.spectatorHost) return true;
+  return !(Number.isInteger(state.localTeam) && state.localTeam >= 0);
+}
+
+export class ObserverGate {
+  readState: () => ObserverGateState;
+
+  constructor(readState: () => ObserverGateState) {
+    this.readState = readState;
+  }
+
+  /** True when local input must not reach the simulation. */
+  isObserving(): boolean {
+    return isObservingState(this.readState());
+  }
+
+  /** True when the local user may issue orders to its own team. */
+  canCommand(): boolean {
+    return !this.isObserving();
+  }
+
+  /**
+   * True when the local user may surrender: a player with a team in a match that has not ended.
+   * Replay viewers and spectating hosts hold no team to give up.
+   */
+  canSurrender(gameOver: boolean): boolean {
+    return !gameOver && this.canCommand();
+  }
+}
+
+/**
+ * What can end the phone "spectate" bypass. A share link lets a phone past the mobile gate to
+ * watch that replay only; anything that leads from it into the full game ends the bypass.
+ */
+export type SpectatorBypassEvent =
+  /** The lobby dialog opened, as the pause menu or as the match setup. */
+  | { kind: 'lobby-open'; isPauseMenu: boolean; playbackActive: boolean; playbackEnded: boolean }
+  /** A saved match (autosave or slot) is being restored. */
+  | { kind: 'restore-save' }
+  /** A match starts: a replay keeps the bypass, any other match ends it. */
+  | { kind: 'start-match'; isReplay: boolean };
+
+/**
+ * True when `event` ends the bypass. The pause menu over a replay that is still playing keeps it,
+ * so the viewer can go back to watching; a lobby with no replay running, the setup lobby (the
+ * endgame's CHANGE SETUP included), a restored save and any match other than a replay end it.
+ */
+export function spectatorBypassEnds(event: SpectatorBypassEvent): boolean {
+  switch (event.kind) {
+    case 'restore-save':
+      return true;
+    case 'start-match':
+      return !event.isReplay;
+    case 'lobby-open':
+      return !event.isPauseMenu || !event.playbackActive || event.playbackEnded;
+    default:
+      return true;
+  }
+}
+
+/**
+ * The phone spectate bypass. `onChange` redraws the mobile gate; `notice` is shown on the gate
+ * when the bypass ends with a reason (a share link that failed to load).
+ */
+export class SpectatorBypass {
+  active = false;
+  notice = '';
+  onChange: (bypass: SpectatorBypass) => void = () => {};
+
+  start(): void {
+    this.active = true;
+    this.notice = '';
+    this.onChange(this);
+  }
+
+  /** End the bypass. Returns false when it was not active; the notice is then left as it is. */
+  end(reason = ''): boolean {
+    if (!this.active) return false;
+    this.active = false;
+    if (reason) this.notice = reason;
+    this.onChange(this);
+    return true;
+  }
+
+  /** End the bypass when `event` calls for it. */
+  handle(event: SpectatorBypassEvent): boolean {
+    return spectatorBypassEnds(event) ? this.end() : false;
+  }
+}
+
+/**
+ * Voice actions that only move the camera, change selection, pause or touch audio. Every other
+ * voice action issues an order and is refused while observing.
+ */
+export const VOICE_OBSERVER_SAFE_ACTIONS: ReadonlySet<string> = new Set([
+  'selectAllArmy',
+  'findIdleHarvester',
+  'findIdleCombat',
+  'selectGroup',
+  'cameraHome',
+  'cameraAlert',
+  'cameraBookmark',
+  'pause',
+  'resume',
+  'toggleMute',
+  'toggleMusic',
+  'nextTrack',
+]);
+
+export function isVoiceActionAllowedWhileObserving(action: unknown): boolean {
+  return typeof action === 'string' && VOICE_OBSERVER_SAFE_ACTIONS.has(action);
+}
+
+interface PovFogLike {
+  size?: number;
+  grid?: ArrayLike<number> | null;
+  version?: number;
+}
+
+export interface PovSimSource {
+  teams?: ArrayLike<unknown> | null;
+  teamFogs?: ArrayLike<PovFogLike | null | undefined> | null;
+  map?: { size?: number } | null;
+}
+
+export interface PovSimView<T extends object> {
+  /** Read-through view of the simulation that reports `team` as the local team. */
+  view: T;
+  team: number;
+  /** Copy the POV team's fog into the view's texture when it changed. Call once per frame. */
+  refresh(): void;
+}
+
+/**
+ * Build a view of `sim` whose `localTeam`/`playerTeam` read as `team` and whose `fog` is a
+ * render copy of `sim.teamFogs[team]`. Writes to any other property go to the simulation, so
+ * render-side dirty flags keep working. Fog memory for the POV is kept under the view object,
+ * apart from the simulation's own memory.
+ */
+export function createPovSimView<T extends object>(sim: T, team: number): PovSimView<T> {
+  const src = sim as unknown as PovSimSource;
+  const sourceFog = (): PovFogLike | null => src.teamFogs?.[team] || null;
+  const size = sourceFog()?.size || src.map?.size || undefined;
+  const renderFog = new FogOfWar(size, { trackTexture: true });
+  let syncedVersion = Number.NaN;
+  let syncedSource: PovFogLike | null = null;
+
+  const view = new Proxy(sim, {
+    get(target, prop, receiver) {
+      if (prop === 'localTeam' || prop === 'playerTeam') return team;
+      if (prop === 'fog') return renderFog;
+      return Reflect.get(target, prop, receiver);
+    },
+    set(target, prop, value) {
+      if (prop === 'localTeam' || prop === 'playerTeam' || prop === 'fog') return true;
+      return Reflect.set(target, prop, value);
+    },
+  });
+
+  const refresh = () => {
+    const fog = sourceFog();
+    if (!fog?.grid) return;
+    const version = Number(fog.version ?? 0);
+    if (fog === syncedSource && version === syncedVersion) return;
+    syncedSource = fog;
+    syncedVersion = version;
+    if (fog.grid.length === renderFog.grid.length) {
+      renderFog.grid.set(fog.grid);
+    } else {
+      const n = Math.min(fog.grid.length, renderFog.grid.length);
+      for (let i = 0; i < n; i++) renderFog.grid[i] = fog.grid[i];
+    }
+    renderFog.syncTexData();
+    renderFog.version++;
+    syncFogMemory(view, team, renderFog);
+  };
+  refresh();
+  return { view, team, refresh };
+}
+
+/**
+ * Caches one POV view per simulation and team, so switching POV back and forth keeps the
+ * view's fog memory and the renderer's per-sim caches.
+ */
+export class PovViewCache<T extends object> {
+  _sim: T | null = null;
+  _views = new Map<number, PovSimView<T>>();
+
+  get(sim: T, team: number): PovSimView<T> {
+    if (sim !== this._sim) {
+      this._sim = sim;
+      this._views.clear();
+    }
+    let v = this._views.get(team);
+    if (!v) {
+      v = createPovSimView(sim, team);
+      this._views.set(team, v);
+    }
+    return v;
+  }
+
+  clear(): void {
+    this._sim = null;
+    this._views.clear();
+  }
+}

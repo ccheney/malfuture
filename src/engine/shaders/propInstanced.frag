@@ -10,6 +10,7 @@ in vec3 vViewNormal;
 in vec3 vColor;
 in vec3 vFlags;
 in float vBlinkMode;
+flat in float vBeaconPhase;
 in float vSeed;
 in float vStyleIdx;
 in float vObjectId;
@@ -25,9 +26,10 @@ layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
-// 1. Obstruction beacons blinking at 40 cycles/minute (40 / 60 = 0.6667 Hz)
-float blinkBeacon40Cpm(float t, float seed) {
-  float phase = fract(t * 0.6667 + fract(seed * 0.371));
+// 1. Obstruction beacons blinking at 40 cycles/minute (40 / 60 = 0.6667 Hz).
+// beaconPhase comes from the instance origin and matches the pre-bloom halo sprite.
+float blinkBeacon40Cpm(float t, float beaconPhase) {
+  float phase = fract(t * 0.6667 + beaconPhase);
   float rise = smoothstep(0.0, 0.08, phase);
   float fall = 1.0 - smoothstep(0.24, 0.42, phase);
   return mix(0.08, 1.48, rise * fall);
@@ -76,7 +78,7 @@ float blinkPipelinePulse(float t, vec3 worldPos, vec3 localPos, float seed) {
 }
 
 float evaluatePropBlink(int mode, float t, vec3 worldPos, vec3 localPos, float seed) {
-  if (mode == 1) return blinkBeacon40Cpm(t, seed);
+  if (mode == 1) return blinkBeacon40Cpm(t, vBeaconPhase);
   if (mode == 2) return blinkSequentialStrobe(t, worldPos, seed);
   if (mode == 3) return blinkDyingNeon(t, localPos, seed);
   if (mode == 4) return blinkValveIndicator(t, localPos, seed);
@@ -219,7 +221,10 @@ void main() {
       cadence = steadyHum * ballastDip;
     }
     float emissiveAmt = vFlags.x * cadence * (1.0 + uWeatherNight * 1.15);
-    vec3 satEmissive = baseColor * clamp(emissiveAmt, 0.18, 1.75);
+    // Blinking faces need the wide range to read as off; unflagged faces keep the original 0.85-1.65 look.
+    vec3 satEmissive = blinkMode > 0
+      ? baseColor * clamp(emissiveAmt, 0.18, 1.75)
+      : baseColor * clamp(emissiveAmt, 0.85, 1.65);
     litColor = mix(litColor, satEmissive, clamp(emissiveAmt * 0.52, 0.0, 0.86));
     emissiveColor += baseColor * min(emissiveAmt, 1.85);
   }

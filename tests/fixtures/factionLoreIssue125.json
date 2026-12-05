@@ -1,0 +1,1407 @@
+{
+  "ironbloom": {
+    "units": {
+      "droid": {
+        "name": "K-9 Striker",
+        "short": "K-9 STRIKR"
+      },
+      "rocket": {
+        "name": "Tread-Mule Salvo",
+        "short": "TREAD-MULE"
+      },
+      "engineer": {
+        "name": "Arc-Welder Spider",
+        "short": "WELDER RIG"
+      },
+      "purge": {
+        "name": "Slag-Burner UGV",
+        "short": "SLAG-BRNR"
+      },
+      "harvester": {
+        "name": "Furnace Hauler",
+        "short": "FURNACE"
+      },
+      "salvager": {
+        "name": "Magnet-Crawler",
+        "short": "MAG-CRWLR"
+      },
+      "mcv": {
+        "name": "Gantry Flag-Rig",
+        "short": "GANTRY RIG"
+      },
+      "scout": {
+        "name": "Cybertruck",
+        "short": "CYBERTRUCK"
+      },
+      "flamer": {
+        "name": "Blast-Furnace Tank",
+        "short": "BLAST TANK"
+      },
+      "tank": {
+        "name": "Anvil HK-Tank",
+        "short": "ANVIL HK"
+      },
+      "siege": {
+        "name": "Rail-Howitzer",
+        "short": "HOWITZER"
+      },
+      "gunship": {
+        "name": "Rivet-Hind VTOL",
+        "short": "RIVET-HIND"
+      },
+      "swarmer": {
+        "name": "Six-Cell Hive-Truck",
+        "short": "HIVE-TRUCK"
+      },
+      "empwalker": {
+        "name": "Tesla-Goliath Mech",
+        "short": "GOLIATH"
+      },
+      "railgun": {
+        "name": "Crucible Land-Ship",
+        "short": "LAND-SHIP"
+      },
+      "towrig": {
+        "name": "Union Crane-Hauler",
+        "short": "CRANE-RIG"
+      },
+      "skimmer": {
+        "name": "Blower Air-Skiff",
+        "short": "AIR-SKIFF"
+      },
+      "leviathan": {
+        "name": "Ironclad Juggernaut",
+        "short": "IRONCLAD"
+      }
+    },
+    "buildings": {
+      "yard": {
+        "name": "Union Foundry-Yard",
+        "short": "FOUNDRY HQ"
+      },
+      "power": {
+        "name": "Blast-Stack Turbine",
+        "short": "BLAST STCK"
+      },
+      "refinery": {
+        "name": "Smelter Refinery",
+        "short": "REFINERY"
+      },
+      "silo": {
+        "name": "Pressurized Vat-Silo",
+        "short": "VAT SILO"
+      },
+      "extractor": {
+        "name": "Blast-Furnace Smelter",
+        "short": "SMELTER"
+      },
+      "alloysilo": {
+        "name": "Ingot Gantry-Bunker",
+        "short": "INGOT BAY"
+      },
+      "droidbay": {
+        "name": "UGV Assembly Bunker",
+        "short": "UGV BUNKER"
+      },
+      "factory": {
+        "name": "Heavy War-Foundry",
+        "short": "WAR FOUNDR"
+      },
+      "helipad": {
+        "name": "Armored VTOL Deck",
+        "short": "VTOL DECK"
+      },
+      "wall": {
+        "name": "Blast Wall",
+        "short": "BLAST WALL"
+      },
+      "wallgate": {
+        "name": "Blast Gatehouse",
+        "short": "BLAST GATE"
+      },
+      "wallturret": {
+        "name": "Bastion Gun-Wall",
+        "short": "GUN WALL"
+      },
+      "turret": {
+        "name": "Twin-Flak Pillbox",
+        "short": "PILLBOX"
+      },
+      "sam": {
+        "name": "Quad-Flak SAM Cage",
+        "short": "SAM CAGE"
+      },
+      "hive": {
+        "name": "Hex-Cell Launch Citadel",
+        "short": "HEX HIVE"
+      },
+      "emptower": {
+        "name": "Copper Arc-Pylon",
+        "short": "ARC PYLON"
+      },
+      "obelisk": {
+        "name": "Furnace Lance-Tower",
+        "short": "LANCE TWR"
+      },
+      "repairbay": {
+        "name": "Union Crane-Depot",
+        "short": "CRANE DPK"
+      },
+      "radar": {
+        "name": "Steel Radar-Array",
+        "short": "RADAR ARY"
+      },
+      "launchpad": {
+        "name": "Blast-Trench Launchpad",
+        "short": "LAUNCHPAD"
+      },
+      "tech": {
+        "name": "Metallurgy Lab",
+        "short": "METAL LAB"
+      },
+      "superweapon": {
+        "name": "Orbital Slag-Silo",
+        "short": "SLAG SILO"
+      },
+      "geotap": {
+        "name": "Deep-Bore Foundry Tap",
+        "short": "BORE TAP"
+      },
+      "sleeper": {
+        "name": "Sub-Floor Blast-Trap",
+        "short": "BLAST-TRAP"
+      },
+      "relay_pylon": {
+        "name": "High-Tension Stanchion",
+        "short": "STANCHION"
+      },
+      "aegis_dome": {
+        "name": "Blast-Field Projector",
+        "short": "BLAST DOME"
+      },
+      "wonder": {
+        "name": "Monolith of Labor",
+        "short": "MONOLITH"
+      }
+    },
+    "powers": {
+      "recon_sweep": {
+        "name": "Thermal Grid-Sweep",
+        "short": "GRID-SWEEP"
+      },
+      "emp_shockwave": {
+        "name": "Arc-Furnace Surge",
+        "short": "ARC SURGE"
+      },
+      "catalyst_strike": {
+        "name": "Orbital Slag-Hammer",
+        "short": "SLAG HAMMR"
+      }
+    },
+    "research": {
+      "upg_rad_shield": {
+        "name": "Lead-Lined Jackets",
+        "short": "LEAD-LINE"
+      },
+      "upg_harv_boost": {
+        "name": "Overclocked Ripper Jaws",
+        "short": "RIPPER JAW"
+      },
+      "upg_armor_hp": {
+        "name": "Rolled Blast-Plate",
+        "short": "BLAST PLT"
+      },
+      "upg_voltaic_ammo": {
+        "name": "Depleted-Slag Shells",
+        "short": "SLAG SHELL"
+      },
+      "upg_sensors": {
+        "name": "Union Watch-Optics",
+        "short": "WATCH OPT"
+      },
+      "upg_power_grid": {
+        "name": "Superheated Boiler Grid",
+        "short": "BOILER GRD"
+      },
+      "upg_sat_optics": {
+        "name": "Starlink Fire-Control",
+        "short": "STARLINK FC"
+      },
+      "upg_ai_telemetry": {
+        "name": "Foundry Ballistic Core",
+        "short": "BALLISTIC"
+      },
+      "upg_swarm_ai": {
+        "name": "Autonomous Launch-Racks",
+        "short": "AUTO-RACKS"
+      },
+      "upg_wall_t2": {
+        "name": "Reinforced Blast Walls",
+        "short": "BLAST T2"
+      },
+      "upg_wall_t3": {
+        "name": "Citadel Forged-Walls",
+        "short": "FORGED T3"
+      },
+      "upg_edict_overdrive": {
+        "name": "Double-Shift Overdrive",
+        "short": "DBL SHIFT"
+      },
+      "upg_edict_silent_grid": {
+        "name": "Blackout Shift",
+        "short": "BLACKOUT"
+      },
+      "upg_edict_scorched": {
+        "name": "Meltdown Strike",
+        "short": "MELTDOWN"
+      }
+    },
+    "directives": {
+      "martial_overdrive": {
+        "name": "Double-Shift Overdrive",
+        "short": "DBL SHIFT"
+      },
+      "silent_grid": {
+        "name": "Blackout Shift",
+        "short": "BLACKOUT"
+      },
+      "scorched_earth": {
+        "name": "Meltdown Strike",
+        "short": "MELTDOWN"
+      }
+    },
+    "yardTiers": {
+      "1": "Forge Outpost",
+      "2": "Union Hall",
+      "3": "Blast Citadel",
+      "4": "Iron Monolith"
+    },
+    "veterancy": ["Recruit", "Hardened", "Forge-Elite"],
+    "uiTabs": ["FOUNDRY", "UGVs", "ARMOR", "TECH"],
+    "callsign": "FORGE-MARSHAL"
+  },
+  "glassbone": {
+    "units": {
+      "droid": {
+        "name": "Shard Skimmer",
+        "short": "SHARD"
+      },
+      "rocket": {
+        "name": "Vector Tripod",
+        "short": "VECTOR POD"
+      },
+      "engineer": {
+        "name": "Prism Gyro-Node",
+        "short": "GYRO-NODE"
+      },
+      "purge": {
+        "name": "Cauterizer Hex",
+        "short": "CAUTERIZER"
+      },
+      "harvester": {
+        "name": "Prism Siphon-Barge",
+        "short": "SIPHON"
+      },
+      "salvager": {
+        "name": "Lattice Reclaimer",
+        "short": "RECLAIMER"
+      },
+      "mcv": {
+        "name": "Arcology Carrier",
+        "short": "ARCOLOGY"
+      },
+      "scout": {
+        "name": "Refractor Delta-Bike",
+        "short": "DELTA-BIKE"
+      },
+      "flamer": {
+        "name": "Helio-Lance Striker",
+        "short": "HELIO-LANC"
+      },
+      "tank": {
+        "name": "Obsidian Wraith",
+        "short": "WRAITH"
+      },
+      "siege": {
+        "name": "Parabola Rail-Arc",
+        "short": "PARABOLA"
+      },
+      "gunship": {
+        "name": "Mirage Wing-VTOL",
+        "short": "MIRAGE"
+      },
+      "swarmer": {
+        "name": "Prism Flat-Deck",
+        "short": "FLAT-DECK"
+      },
+      "empwalker": {
+        "name": "Halo Null-Stalker",
+        "short": "NULL-HALO"
+      },
+      "railgun": {
+        "name": "Spectre Rail-Prong",
+        "short": "SPECTRE"
+      },
+      "towrig": {
+        "name": "Tractor Siphon-Rig",
+        "short": "TRACTOR"
+      },
+      "skimmer": {
+        "name": "Refraction Dart",
+        "short": "REFRACT DT"
+      },
+      "leviathan": {
+        "name": "Monolith Apex-Arc",
+        "short": "APEX-ARC"
+      }
+    },
+    "buildings": {
+      "yard": {
+        "name": "Stealth Arcology",
+        "short": "ARCOLOGY"
+      },
+      "power": {
+        "name": "Torus Prism-Cell",
+        "short": "TORUS CELL"
+      },
+      "refinery": {
+        "name": "Prism Siphon-Terminal",
+        "short": "TERMINAL"
+      },
+      "silo": {
+        "name": "Faceted Prism-Vault",
+        "short": "PRISM VLT"
+      },
+      "extractor": {
+        "name": "Molecular Reclaimer",
+        "short": "RECLAIMER"
+      },
+      "alloysilo": {
+        "name": "Cryo-Alloy Pods",
+        "short": "ALLOY PODS"
+      },
+      "droidbay": {
+        "name": "Delta-Frame Pavilion",
+        "short": "PAVILION"
+      },
+      "factory": {
+        "name": "Gull-Wing Hangar",
+        "short": "HANGAR"
+      },
+      "helipad": {
+        "name": "Diamond Stealth-Pad",
+        "short": "STEALTH PD"
+      },
+      "wall": {
+        "name": "Prism Barrier",
+        "short": "PRISM WALL"
+      },
+      "wallgate": {
+        "name": "Aegis Portal",
+        "short": "AEGIS GATE"
+      },
+      "wallturret": {
+        "name": "Pulse Wall-Node",
+        "short": "PULSE WALL"
+      },
+      "turret": {
+        "name": "Delta Rail-Sentry",
+        "short": "RAIL SNTRY"
+      },
+      "sam": {
+        "name": "Prism Vector-SAM",
+        "short": "VECTOR SAM"
+      },
+      "hive": {
+        "name": "VLS Honeycomb Deck",
+        "short": "VLS DECK"
+      },
+      "emptower": {
+        "name": "Obsidian Halo-Pylon",
+        "short": "HALO PYLON"
+      },
+      "obelisk": {
+        "name": "Split-Prism Spire",
+        "short": "PRISM SPR"
+      },
+      "repairbay": {
+        "name": "Magnetic Nano-Cradle",
+        "short": "NANO CRDL"
+      },
+      "radar": {
+        "name": "Telemetry Needle-Spire",
+        "short": "NEEDLE"
+      },
+      "launchpad": {
+        "name": "Mass-Driver Launchpad",
+        "short": "MASS-DRV"
+      },
+      "tech": {
+        "name": "Refraction Synthesis Lab",
+        "short": "SYNTH LAB"
+      },
+      "superweapon": {
+        "name": "Orbital Prism-Array",
+        "short": "PRISM ARY"
+      },
+      "geotap": {
+        "name": "Thermal Optic-Tap",
+        "short": "OPTIC TAP"
+      },
+      "sleeper": {
+        "name": "Cloaked Shard-Cache",
+        "short": "SHARD TRAP"
+      },
+      "relay_pylon": {
+        "name": "Refraction Relay-Node",
+        "short": "RELAY NODE"
+      },
+      "aegis_dome": {
+        "name": "Prism Lattice-Dome",
+        "short": "LATTICE"
+      },
+      "wonder": {
+        "name": "Refraction Obelisk",
+        "short": "OBELISK"
+      }
+    },
+    "powers": {
+      "recon_sweep": {
+        "name": "Optical Refraction Scan",
+        "short": "OPTIC SCAN"
+      },
+      "emp_shockwave": {
+        "name": "Phase-Null Pulse",
+        "short": "PHASE NULL"
+      },
+      "catalyst_strike": {
+        "name": "Solar Refraction Beam",
+        "short": "REFRACT BM"
+      }
+    },
+    "research": {
+      "upg_rad_shield": {
+        "name": "Obsidian Dielectric Coat",
+        "short": "DIELECTRIC"
+      },
+      "upg_harv_boost": {
+        "name": "High-Flux Siphon Coils",
+        "short": "FLUX COILS"
+      },
+      "upg_armor_hp": {
+        "name": "Carbon-Ceramic Weave",
+        "short": "CERAMIC"
+      },
+      "upg_voltaic_ammo": {
+        "name": "Voltaic Prism-Lenses",
+        "short": "PRISM LENS"
+      },
+      "upg_sensors": {
+        "name": "Deep-Refraction Optics",
+        "short": "DEEP OPTIC"
+      },
+      "upg_power_grid": {
+        "name": "Harmonic Capacitor Mesh",
+        "short": "HARMONIC"
+      },
+      "upg_sat_optics": {
+        "name": "Starlink Prism-HUD",
+        "short": "STARLINK HD"
+      },
+      "upg_ai_telemetry": {
+        "name": "Vector-Lock Telemetry",
+        "short": "VECTOR-LCK"
+      },
+      "upg_swarm_ai": {
+        "name": "Swarm Refraction-Net",
+        "short": "SWARM NET"
+      },
+      "upg_wall_t2": {
+        "name": "Tempered Prism Barriers",
+        "short": "PRISM T2"
+      },
+      "upg_wall_t3": {
+        "name": "Monolith Aegis-Barriers",
+        "short": "MONOLITH 3"
+      },
+      "upg_edict_overdrive": {
+        "name": "Velocity Protocol",
+        "short": "VELOCITY"
+      },
+      "upg_edict_silent_grid": {
+        "name": "Refractive Cloak",
+        "short": "CLOAK GRID"
+      },
+      "upg_edict_scorched": {
+        "name": "Thermal Shatter",
+        "short": "SHATTER"
+      }
+    },
+    "directives": {
+      "martial_overdrive": {
+        "name": "Velocity Protocol",
+        "short": "VELOCITY"
+      },
+      "silent_grid": {
+        "name": "Refractive Cloak",
+        "short": "CLOAK GRID"
+      },
+      "scorched_earth": {
+        "name": "Thermal Shatter",
+        "short": "SHATTER"
+      }
+    },
+    "yardTiers": {
+      "1": "Prism Outpost",
+      "2": "Sector Arcology",
+      "3": "Refraction Spire",
+      "4": "Obsidian Monolith"
+    },
+    "veterancy": ["Calibrated", "Vector", "Apex-Prism"],
+    "uiTabs": ["GRID", "FRAMES", "HOVER", "OPTICS"],
+    "callsign": "PRISM TACTICIAN"
+  },
+  "chitin": {
+    "units": {
+      "droid": {
+        "name": "Mantis Stalker",
+        "short": "MANTIS"
+      },
+      "rocket": {
+        "name": "Stinger Scorpid",
+        "short": "SCORPID"
+      },
+      "engineer": {
+        "name": "Weaver Mite",
+        "short": "WEAVER"
+      },
+      "purge": {
+        "name": "Bile Ravager",
+        "short": "RAVAGER"
+      },
+      "harvester": {
+        "name": "Myriapod Grazer",
+        "short": "GRAZER"
+      },
+      "salvager": {
+        "name": "Carrion Scarab",
+        "short": "SCARAB"
+      },
+      "mcv": {
+        "name": "Brood Matriarch",
+        "short": "MATRIARCH"
+      },
+      "scout": {
+        "name": "Locust Skimmer",
+        "short": "LOCUST"
+      },
+      "flamer": {
+        "name": "Acid-Belcher",
+        "short": "BELCHER"
+      },
+      "tank": {
+        "name": "Karkinos Crusher",
+        "short": "KARKINOS"
+      },
+      "siege": {
+        "name": "Spore-Mortar Arachnid",
+        "short": "ARACHNID"
+      },
+      "gunship": {
+        "name": "Venom-Wasp",
+        "short": "VENOM-WASP"
+      },
+      "swarmer": {
+        "name": "Brood-Mother Carrier",
+        "short": "BROOD-MTHR"
+      },
+      "empwalker": {
+        "name": "Synapse Arc-Strider",
+        "short": "SYNAPSE"
+      },
+      "railgun": {
+        "name": "Maw-Titan",
+        "short": "MAW-TITAN"
+      },
+      "towrig": {
+        "name": "Graft-Beetle",
+        "short": "GRAFT-BTL"
+      },
+      "skimmer": {
+        "name": "Acid-Strider",
+        "short": "STRIDER"
+      },
+      "leviathan": {
+        "name": "Sovereign Hive-Titan",
+        "short": "HIVE-TITAN"
+      }
+    },
+    "buildings": {
+      "yard": {
+        "name": "Brood Nexus",
+        "short": "BROOD HUB"
+      },
+      "power": {
+        "name": "Vitrix Bio-Sac",
+        "short": "BIO-SAC"
+      },
+      "refinery": {
+        "name": "Vitrix Assimilator",
+        "short": "ASSIMILATR"
+      },
+      "silo": {
+        "name": "Nutrient Cyst-Cluster",
+        "short": "CYST POD"
+      },
+      "extractor": {
+        "name": "Slag-Siphon Maw",
+        "short": "SIPHON MAW"
+      },
+      "alloysilo": {
+        "name": "Calcification Cistern",
+        "short": "CISTERN"
+      },
+      "droidbay": {
+        "name": "Larval Incubator",
+        "short": "INCUBATOR"
+      },
+      "factory": {
+        "name": "Ribcage Bio-Forge",
+        "short": "BIO-FORGE"
+      },
+      "helipad": {
+        "name": "Chitin Perch-Roost",
+        "short": "ROOST"
+      },
+      "wall": {
+        "name": "Carapace Rampart",
+        "short": "RAMPART"
+      },
+      "wallgate": {
+        "name": "Carapace Maw-Gate",
+        "short": "MAW GATE"
+      },
+      "wallturret": {
+        "name": "Spine Wall-Nest",
+        "short": "SPINE WALL"
+      },
+      "turret": {
+        "name": "Beetle Plasma-Nest",
+        "short": "PLASMA NST"
+      },
+      "sam": {
+        "name": "Spore-Flak Nest",
+        "short": "SPORE NEST"
+      },
+      "hive": {
+        "name": "Brood-Mound Hive",
+        "short": "BROOD MND"
+      },
+      "emptower": {
+        "name": "Bio-Conduit Spire",
+        "short": "CONDUIT"
+      },
+      "obelisk": {
+        "name": "Four-Fang Crystal Spire",
+        "short": "FANG SPIRE"
+      },
+      "repairbay": {
+        "name": "Symbiont Mend-Cradle",
+        "short": "MEND CRDL"
+      },
+      "radar": {
+        "name": "Neural Cortex-Spire",
+        "short": "CORTEX"
+      },
+      "launchpad": {
+        "name": "Spore-Thruster Cradle",
+        "short": "ORBIT CRDL"
+      },
+      "tech": {
+        "name": "Synapse Cathedral",
+        "short": "SYNAPSE"
+      },
+      "superweapon": {
+        "name": "Catalyst Hive-Cathedral",
+        "short": "CATALYST"
+      },
+      "geotap": {
+        "name": "Geothermal Root-Tap",
+        "short": "ROOT-TAP"
+      },
+      "sleeper": {
+        "name": "Burrowed Ambush-Cyst",
+        "short": "AMBUSH CST"
+      },
+      "relay_pylon": {
+        "name": "Mycelial Node-Spire",
+        "short": "NODE-SPIRE"
+      },
+      "aegis_dome": {
+        "name": "Spore-Canopy Membrane",
+        "short": "CANOPY"
+      },
+      "wonder": {
+        "name": "Apex Brood-Spire",
+        "short": "APEX SPIRE"
+      }
+    },
+    "powers": {
+      "recon_sweep": {
+        "name": "Pheromone Echolocation",
+        "short": "BROOD PING"
+      },
+      "emp_shockwave": {
+        "name": "Bio-Static Shockwave",
+        "short": "BIO-STATIC"
+      },
+      "catalyst_strike": {
+        "name": "Vitrix Spore-Cataclysm",
+        "short": "CATACLYSM"
+      }
+    },
+    "research": {
+      "upg_rad_shield": {
+        "name": "Hardened Cuticle",
+        "short": "CUTICLE"
+      },
+      "upg_harv_boost": {
+        "name": "Ravenous Mandibles",
+        "short": "MANDIBLES"
+      },
+      "upg_armor_hp": {
+        "name": "Calcified Chitin-Weave",
+        "short": "CALCIFIED"
+      },
+      "upg_voltaic_ammo": {
+        "name": "Venom-Charged Barbs",
+        "short": "VENOM BARB"
+      },
+      "upg_sensors": {
+        "name": "Compound-Eye Synapses",
+        "short": "CMPND EYE"
+      },
+      "upg_power_grid": {
+        "name": "Pulsing Bio-Capacitors",
+        "short": "BIO-CAP"
+      },
+      "upg_sat_optics": {
+        "name": "Starlink Hive-Sight",
+        "short": "STARLINK HS"
+      },
+      "upg_ai_telemetry": {
+        "name": "Hive-Mind Predation",
+        "short": "PREDATION"
+      },
+      "upg_swarm_ai": {
+        "name": "Frenzied Brood-Instinct",
+        "short": "FRENZY"
+      },
+      "upg_wall_t2": {
+        "name": "Spined Carapace Ramparts",
+        "short": "CARAPACE 2"
+      },
+      "upg_wall_t3": {
+        "name": "Living Titan-Ramparts",
+        "short": "TITAN T3"
+      },
+      "upg_edict_overdrive": {
+        "name": "Swarm Frenzy",
+        "short": "FRENZY"
+      },
+      "upg_edict_silent_grid": {
+        "name": "Spore-Mist Veil",
+        "short": "SPORE VEIL"
+      },
+      "upg_edict_scorched": {
+        "name": "Volatile Spore-Burst",
+        "short": "SPORE BRST"
+      }
+    },
+    "directives": {
+      "martial_overdrive": {
+        "name": "Swarm Frenzy",
+        "short": "FRENZY"
+      },
+      "silent_grid": {
+        "name": "Spore-Mist Veil",
+        "short": "SPORE VEIL"
+      },
+      "scorched_earth": {
+        "name": "Volatile Spore-Burst",
+        "short": "SPORE BRST"
+      }
+    },
+    "yardTiers": {
+      "1": "Spore Pod",
+      "2": "Brood Warren",
+      "3": "Hive Heart",
+      "4": "Apex Over-Hive"
+    },
+    "veterancy": ["Spawn", "Molted", "Alpha-Brood"],
+    "uiTabs": ["HIVE", "BROOD", "BEASTS", "EVOLVE"],
+    "callsign": "SWARM ORACLE"
+  },
+  "aurelia": {
+    "units": {
+      "droid": {
+        "name": "Vanguard Enforcer",
+        "short": "VANGUARD"
+      },
+      "rocket": {
+        "name": "Lance Fusilier",
+        "short": "LANCE"
+      },
+      "engineer": {
+        "name": "Hostile Auditor",
+        "short": "AUDITOR"
+      },
+      "purge": {
+        "name": "Compliance Sterilizer",
+        "short": "STERILIZER"
+      },
+      "harvester": {
+        "name": "Auric Assay-Rig",
+        "short": "AURIC RIG"
+      },
+      "salvager": {
+        "name": "Asset Liquidator",
+        "short": "LIQUIDATOR"
+      },
+      "mcv": {
+        "name": "Executive Charter-Rig",
+        "short": "CHARTER"
+      },
+      "scout": {
+        "name": "Outrider Coupe",
+        "short": "OUTRIDER"
+      },
+      "flamer": {
+        "name": "Solaris Sweeper",
+        "short": "SWEEPER"
+      },
+      "tank": {
+        "name": "Centurion Hover-Tank",
+        "short": "CENTURION"
+      },
+      "siege": {
+        "name": "Archon Siege-Walker",
+        "short": "ARCHON"
+      },
+      "gunship": {
+        "name": "Seraph Gunship",
+        "short": "SERAPH"
+      },
+      "swarmer": {
+        "name": "Regent Drone-Barge",
+        "short": "REGENT"
+      },
+      "empwalker": {
+        "name": "Nullifier Arbitrator",
+        "short": "NULLIFIER"
+      },
+      "railgun": {
+        "name": "Hyperion Mag-Rail",
+        "short": "HYPERION"
+      },
+      "towrig": {
+        "name": "Claims Recovery-Rig",
+        "short": "RECOVERY"
+      },
+      "skimmer": {
+        "name": "Valkyrie Skimmer",
+        "short": "VALKYRIE"
+      },
+      "leviathan": {
+        "name": "Sovereign Dreadnought",
+        "short": "SOVEREIGN"
+      }
+    },
+    "buildings": {
+      "yard": {
+        "name": "Directorate Citadel",
+        "short": "CITADEL"
+      },
+      "power": {
+        "name": "Helios Micro-Reactor",
+        "short": "REACTOR"
+      },
+      "refinery": {
+        "name": "Orbital Assay Refinery",
+        "short": "ASSAY"
+      },
+      "silo": {
+        "name": "Cryo-Crystal Vault",
+        "short": "CRYO VAULT"
+      },
+      "extractor": {
+        "name": "Matter Reclaimer",
+        "short": "M-RECLAIM"
+      },
+      "alloysilo": {
+        "name": "Bullion Depository",
+        "short": "BULLION"
+      },
+      "droidbay": {
+        "name": "Security Chassis Bay",
+        "short": "SEC BAY"
+      },
+      "factory": {
+        "name": "Hovercraft Works",
+        "short": "HOVERWKS"
+      },
+      "helipad": {
+        "name": "Stratolifter Deck",
+        "short": "STRATODECK"
+      },
+      "wall": {
+        "name": "Aegis Perimeter Barrier",
+        "short": "BARRIER"
+      },
+      "wallgate": {
+        "name": "Vector Gatehouse",
+        "short": "V-GATE"
+      },
+      "wallturret": {
+        "name": "Rail-Bastion Node",
+        "short": "R-NODE"
+      },
+      "turret": {
+        "name": "Sentry Rail-Pod",
+        "short": "SENTRY"
+      },
+      "sam": {
+        "name": "Skyguard Lance Battery",
+        "short": "SKYGUARD"
+      },
+      "hive": {
+        "name": "Swarm Intercept Nest",
+        "short": "INTERCEPT"
+      },
+      "emptower": {
+        "name": "Ion Suppression Obelisk",
+        "short": "ION SPIRE"
+      },
+      "obelisk": {
+        "name": "Solaris Beam Tower",
+        "short": "SOLARIS"
+      },
+      "repairbay": {
+        "name": "Nanite Dockyard",
+        "short": "NANODOCK"
+      },
+      "radar": {
+        "name": "Orbital Telemetry Spire",
+        "short": "TELEMETRY"
+      },
+      "launchpad": {
+        "name": "Orbital Starlink Port",
+        "short": "STAR PORT"
+      },
+      "tech": {
+        "name": "Executive R&D Nexus",
+        "short": "R&D NEXUS"
+      },
+      "superweapon": {
+        "name": "Orbital Lance Uplink",
+        "short": "ORBITAL"
+      },
+      "geotap": {
+        "name": "Thermal Siphon Rig",
+        "short": "SIPHON"
+      },
+      "sleeper": {
+        "name": "Sub-Floor Rail Ambush",
+        "short": "AMBUSH"
+      },
+      "relay_pylon": {
+        "name": "Luminal Grid Beacon",
+        "short": "BEACON"
+      },
+      "aegis_dome": {
+        "name": "Celestial Aegis Projector",
+        "short": "AEGIS"
+      },
+      "wonder": {
+        "name": "Sovereign Spire",
+        "short": "SPIRE"
+      }
+    },
+    "powers": {
+      "recon_sweep": {
+        "name": "LEO Compliance Sweep",
+        "short": "LEO SWEEP"
+      },
+      "emp_shockwave": {
+        "name": "Executive Ion Lockout",
+        "short": "ION LOCK"
+      },
+      "catalyst_strike": {
+        "name": "Orbital Lance Liquidation",
+        "short": "LANCE STRK"
+      }
+    },
+    "research": {
+      "upg_rad_shield": {
+        "name": "Executive Haz-Seals",
+        "short": "HAZ-SEALS"
+      },
+      "upg_harv_boost": {
+        "name": "High-Yield Assay Drives",
+        "short": "ASSAY DRV"
+      },
+      "upg_armor_hp": {
+        "name": "Gilded Composite Hulls",
+        "short": "COMPOSITE"
+      },
+      "upg_voltaic_ammo": {
+        "name": "Tungsten-Vitrix Rounds",
+        "short": "VTX ROUNDS"
+      },
+      "upg_sensors": {
+        "name": "Executive Threat-Optics",
+        "short": "THREAT OPT"
+      },
+      "upg_power_grid": {
+        "name": "Helios Surplus Grid",
+        "short": "HELIOS GRD"
+      },
+      "upg_sat_optics": {
+        "name": "Starlink Executive-Link",
+        "short": "STARLINK EX"
+      },
+      "upg_ai_telemetry": {
+        "name": "Predictive Audit Mesh",
+        "short": "AUDIT MESH"
+      },
+      "upg_swarm_ai": {
+        "name": "Interceptor Fleet AI",
+        "short": "FLEET AI"
+      },
+      "upg_wall_t2": {
+        "name": "Aegis Alloy Barriers",
+        "short": "AEGIS T2"
+      },
+      "upg_wall_t3": {
+        "name": "Sovereign Aegis-Walls",
+        "short": "SOVEREIGN3"
+      },
+      "upg_edict_overdrive": {
+        "name": "Quarterly Crunch Mandate",
+        "short": "CRUNCH"
+      },
+      "upg_edict_silent_grid": {
+        "name": "Off-Books NDA Protocol",
+        "short": "NDA CLOAK"
+      },
+      "upg_edict_scorched": {
+        "name": "Hostile Liquidation",
+        "short": "LIQUIDATE"
+      }
+    },
+    "directives": {
+      "martial_overdrive": {
+        "name": "Quarterly Crunch Mandate",
+        "short": "CRUNCH"
+      },
+      "silent_grid": {
+        "name": "Off-Books NDA Protocol",
+        "short": "NDA CLOAK"
+      },
+      "scorched_earth": {
+        "name": "Hostile Liquidation",
+        "short": "LIQUIDATE"
+      }
+    },
+    "yardTiers": {
+      "1": "Branch Office",
+      "2": "Regional HQ",
+      "3": "Corporate Tower",
+      "4": "Sovereign Monolith"
+    },
+    "veterancy": ["Associate", "Senior", "Executive"],
+    "uiTabs": ["ASSETS", "SECURITY", "FLEET", "R&D"],
+    "callsign": "ORBITAL DIRECTOR"
+  },
+  "rustborn": {
+    "units": {
+      "droid": {
+        "name": "Scrapjack Gunner",
+        "short": "SCRAPJACK"
+      },
+      "rocket": {
+        "name": "Pipe-Bomb Trooper",
+        "short": "PIPE-BOMB"
+      },
+      "engineer": {
+        "name": "Wrench-Rat",
+        "short": "WRENCH-RAT"
+      },
+      "purge": {
+        "name": "Tar-Spitter",
+        "short": "TAR-SPITTR"
+      },
+      "harvester": {
+        "name": "Guzzler Dozer",
+        "short": "GUZZLER"
+      },
+      "salvager": {
+        "name": "Junk-Picker Rig",
+        "short": "JUNK-PICKR"
+      },
+      "mcv": {
+        "name": "Nomad Land-Train",
+        "short": "LAND-TRAIN"
+      },
+      "scout": {
+        "name": "Dune-Ripper Technical",
+        "short": "DUNE-RIPPR"
+      },
+      "flamer": {
+        "name": "Afterburner Halftrack",
+        "short": "AFTERBRNR"
+      },
+      "tank": {
+        "name": "Brawler Diesel-Tank",
+        "short": "BRAWLER"
+      },
+      "siege": {
+        "name": "Thunderhead Howitzer",
+        "short": "THUNDERHD"
+      },
+      "gunship": {
+        "name": "Junk-Wasp Gyro",
+        "short": "JUNK-GYRO"
+      },
+      "swarmer": {
+        "name": "Buzzsaw Cage-Truck",
+        "short": "BUZZSAW"
+      },
+      "empwalker": {
+        "name": "Spark-Stomper Rig",
+        "short": "STOMPER"
+      },
+      "railgun": {
+        "name": "Rail-Buster Halftrack",
+        "short": "RAIL-BUSTR"
+      },
+      "towrig": {
+        "name": "Heavy Salvage Tow-Rig",
+        "short": "TOW-RIG"
+      },
+      "skimmer": {
+        "name": "Dust-Skiff Hover",
+        "short": "DUST-SKIFF"
+      },
+      "leviathan": {
+        "name": "Rust-Crown War-Rig",
+        "short": "WAR-RIG"
+      }
+    },
+    "buildings": {
+      "yard": {
+        "name": "Convoy Rig-Citadel",
+        "short": "RIG-HUB"
+      },
+      "power": {
+        "name": "Diesel Dynamo Stack",
+        "short": "DYNAMO"
+      },
+      "refinery": {
+        "name": "Slag & Ore Crusher",
+        "short": "CRUSHER"
+      },
+      "silo": {
+        "name": "Bolted Hopper Tank",
+        "short": "HOPPER"
+      },
+      "extractor": {
+        "name": "Scrapyard Smelt-Kiln",
+        "short": "SMELT-KILN"
+      },
+      "alloysilo": {
+        "name": "Scrap Ingot Cage",
+        "short": "INGOT CAGE"
+      },
+      "droidbay": {
+        "name": "Junk-Forge Barracks",
+        "short": "JUNK-BAY"
+      },
+      "factory": {
+        "name": "Diesel War-Garage",
+        "short": "GARAGE"
+      },
+      "helipad": {
+        "name": "Rotor-Scrap Pad",
+        "short": "ROTORPAD"
+      },
+      "wall": {
+        "name": "Scrap-Plate Bulwark",
+        "short": "BULWARK"
+      },
+      "wallgate": {
+        "name": "Piston Blast-Gate",
+        "short": "PISTON GT"
+      },
+      "wallturret": {
+        "name": "Flak-Box Turret Wall",
+        "short": "FLAK-WALL"
+      },
+      "turret": {
+        "name": "Rotary Junk-Bunker",
+        "short": "JUNK-GUN"
+      },
+      "sam": {
+        "name": "Salvo Rocket Rack",
+        "short": "ROCKET RK"
+      },
+      "hive": {
+        "name": "Rivet-Drone Cage",
+        "short": "RIVET-CAGE"
+      },
+      "emptower": {
+        "name": "Arc-Coil Tesla Rig",
+        "short": "ARC-COIL"
+      },
+      "obelisk": {
+        "name": "Meltdown Lance Rig",
+        "short": "MELTDOWN"
+      },
+      "repairbay": {
+        "name": "Grease-Pit Crane Yard",
+        "short": "CRANE YD"
+      },
+      "radar": {
+        "name": "Rig-Mast Dish Tower",
+        "short": "RIG-MAST"
+      },
+      "launchpad": {
+        "name": "Scrap-Gantry Launchpad",
+        "short": "GANTRY PAD"
+      },
+      "tech": {
+        "name": "Wasteland Skunkworks",
+        "short": "SKUNKWKS"
+      },
+      "superweapon": {
+        "name": "Hellfire Mortar Silo",
+        "short": "HELLFIRE"
+      },
+      "geotap": {
+        "name": "Borehole Steam Rig",
+        "short": "BOREHOLE"
+      },
+      "sleeper": {
+        "name": "Buried Junk Trap-Pod",
+        "short": "TRAP-POD"
+      },
+      "relay_pylon": {
+        "name": "Jumper-Cable Tower",
+        "short": "JUMPER"
+      },
+      "aegis_dome": {
+        "name": "Scrap-Field Projector",
+        "short": "SCRAP-SHD"
+      },
+      "wonder": {
+        "name": "Iron-Crown Colossus",
+        "short": "COLOSSUS"
+      }
+    },
+    "powers": {
+      "recon_sweep": {
+        "name": "Scrap-Dish Ping",
+        "short": "DISH PING"
+      },
+      "emp_shockwave": {
+        "name": "Overvolt Breaker Blast",
+        "short": "OVERVOLT"
+      },
+      "catalyst_strike": {
+        "name": "Hellfire Sky-Hammer",
+        "short": "SKY-HAMMER"
+      }
+    },
+    "research": {
+      "upg_rad_shield": {
+        "name": "Asbestos Weld-Plates",
+        "short": "ASBESTOS"
+      },
+      "upg_harv_boost": {
+        "name": "Supercharged Dozer Blades",
+        "short": "TURBO BLD"
+      },
+      "upg_armor_hp": {
+        "name": "Double-Welded Scrap Plate",
+        "short": "WELD-PLATE"
+      },
+      "upg_voltaic_ammo": {
+        "name": "Spiked Nitro-Charges",
+        "short": "NITRO CHRG"
+      },
+      "upg_sensors": {
+        "name": "Salvaged Periscope Rig",
+        "short": "PERISCOPE"
+      },
+      "upg_power_grid": {
+        "name": "Jumper-Wired Overboost",
+        "short": "OVERBOOST"
+      },
+      "upg_sat_optics": {
+        "name": "Pirated Starlink Tap",
+        "short": "STARLINK TP"
+      },
+      "upg_ai_telemetry": {
+        "name": "Jury-Rigged Aimbot",
+        "short": "SCRAP-AIM"
+      },
+      "upg_swarm_ai": {
+        "name": "Overclocked Rivet-Swarm",
+        "short": "RIVET AI"
+      },
+      "upg_wall_t2": {
+        "name": "Welded Ram-Bulwarks",
+        "short": "BULWARK T2"
+      },
+      "upg_wall_t3": {
+        "name": "Fortress Junk-Walls",
+        "short": "FORTRESS 3"
+      },
+      "upg_edict_overdrive": {
+        "name": "Nitro-Diesel Redline",
+        "short": "REDLINE"
+      },
+      "upg_edict_silent_grid": {
+        "name": "Radio-Dead Convoy",
+        "short": "RADIO DEAD"
+      },
+      "upg_edict_scorched": {
+        "name": "Scrap-Bomb Stampede",
+        "short": "SCRAP-BOMB"
+      }
+    },
+    "directives": {
+      "martial_overdrive": {
+        "name": "Nitro-Diesel Redline",
+        "short": "REDLINE"
+      },
+      "silent_grid": {
+        "name": "Radio-Dead Convoy",
+        "short": "RADIO DEAD"
+      },
+      "scorched_earth": {
+        "name": "Scrap-Bomb Stampede",
+        "short": "SCRAP-BOMB"
+      }
+    },
+    "yardTiers": {
+      "1": "Convoy Camp",
+      "2": "Scrap Stronghold",
+      "3": "War-Yard Fortress",
+      "4": "Rust-Crown Citadel"
+    },
+    "veterancy": ["Rookie", "Road-Dog", "Warlord"],
+    "uiTabs": ["YARD", "CREW", "RIGS", "JUNK"],
+    "callsign": "SCRAPJACK"
+  }
+}

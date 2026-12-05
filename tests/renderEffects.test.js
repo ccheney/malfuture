@@ -1,149 +1,40 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import {
-  SCENERY_LIGHT_PRIORITY,
-  classifyAmbientEmitterPriority,
-  compareSceneryLightPriority,
-  computePropScanPhase,
-  lightingMethods,
-  selectPrioritizedSceneryLights,
-} from '../src/engine/render/lighting.js';
-import { DEAD_COLOR_STYLE, MAX_POINT_LIGHTS } from '../src/engine/render/programsAndBuffers.js';
+import { DEAD_COLOR_STYLE } from '../src/engine/render/programsAndBuffers.js';
 import { generateMap } from '../src/game/mapGen.js';
 
-function makeFakeLightingRenderer(overrides = {}) {
-  return {
-    ignoreFog: true,
-    perfRelief: {},
-    _envUniforms: { night: 0.5, wetness: 0.0 },
-    _pointLightPosRad: new Float32Array(MAX_POINT_LIGHTS * 4),
-    _pointLightColor: new Float32Array(MAX_POINT_LIGHTS * 4),
-    _pointLightCount: 0,
-    _cursorLight: null,
-    staticProps: [],
-    crystalInstCount: 0,
-    crystalInstData: new Float32Array(0),
-    voltaicInstCount: 0,
-    _voltaicInstData: new Float32Array(0),
-    sampleTerrainHeight: () => 0,
-    _isWorldVisible: () => true,
-    ...overrides,
-  };
+/**
+ * Turn a scalar GLSL function (float args, float locals, fract/smoothstep/mix) into a JS function,
+ * so a test can run the real shader cadence instead of matching its source text.
+ */
+function scalarGlslFunction(source, name) {
+  const m = source.match(new RegExp(`float\\s+${name}\\s*\\(([^)]*)\\)\\s*\\{([\\s\\S]*?)\\n\\}`));
+  assert.ok(m, `GLSL function ${name} not found`);
+  const params = m[1].split(',').map((p) => p.trim().split(/\s+/).pop());
+  const body = m[2].replace(/\bfloat\s+/g, 'let ');
+  const prelude = [
+    'const fract = (x) => x - Math.floor(x);',
+    'const clamp = (x, a, b) => Math.min(Math.max(x, a), b);',
+    'const mix = (a, b, t) => a + (b - a) * t;',
+    'const smoothstep = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };',
+    'const { sin, cos, floor, abs } = Math;',
+  ].join('\n');
+  return new Function(...params, `${prelude}\n${body}`);
 }
 
-test('#84: hero scenery lights (warm, beacon, hero) claim slots before closer sampled prop lights', () => {
-  assert.equal(classifyAmbientEmitterPriority({ kind: 'warm' }), SCENERY_LIGHT_PRIORITY.HERO);
-  assert.equal(classifyAmbientEmitterPriority({ kind: 'beacon' }), SCENERY_LIGHT_PRIORITY.HERO);
-  assert.equal(classifyAmbientEmitterPriority({ kind: 'flare', hero: true }), SCENERY_LIGHT_PRIORITY.HERO);
-  assert.equal(classifyAmbientEmitterPriority({ kind: 'steam' }), SCENERY_LIGHT_PRIORITY.EMITTER);
-
-  const candidates = [
-    { id: 'prop_near_1', x: 1, z: 0, d2: 1, priority: SCENERY_LIGHT_PRIORITY.PROP },
-    { id: 'prop_near_2', x: 11, z: 0, d2: 4, priority: SCENERY_LIGHT_PRIORITY.PROP },
-    { id: 'emitter_mid', x: 22, z: 0, d2: 100, priority: SCENERY_LIGHT_PRIORITY.EMITTER },
-    { id: 'hero_warm', x: 35, z: 0, d2: 400, priority: SCENERY_LIGHT_PRIORITY.HERO },
-    { id: 'hero_beacon', x: 45, z: 0, d2: 625, priority: SCENERY_LIGHT_PRIORITY.HERO },
-  ];
-
-  // Even under tight PerfGovernor level 4 cap (maxEnvLights = 2), hero lights win both slots
-  const lvl4 = selectPrioritizedSceneryLights(candidates, { maxEnvLights: 2, maxRemainingPointLights: 20 });
-  assert.deepEqual(
-    lvl4.map((c) => c.id),
-    ['hero_warm', 'hero_beacon']
-  );
-
-  // Under level 3 (maxEnvLights = 4): heroes first, then emitter, then closest prop
-  const lvl3 = selectPrioritizedSceneryLights(candidates, { maxEnvLights: 4, maxRemainingPointLights: 20 });
-  assert.deepEqual(
-    lvl3.map((c) => c.id),
-    ['hero_warm', 'hero_beacon', 'emitter_mid', 'prop_near_1']
-  );
-
-  // _gatherPointLights honors hero priority and maxEnvLights shedding (14->10->6->4->2)
-  const staticProps = Array.from({ length: 16 }, (_, idx) => ({
-    type: 'streetLamp',
-    x: 10 + idx * 10,
-    y: 0,
-    z: 10,
-    colorStyle: 0,
-  }));
-  const deadHeroProp = {
-    type: 'streetLamp',
-    x: 10,
-    y: 0,
-    z: 10,
-    colorStyle: DEAD_COLOR_STYLE,
-  };
-  const fakeRenderer = makeFakeLightingRenderer({
-    perfRelief: { maxEnvLights: 2 },
-    staticProps: [deadHeroProp, ...staticProps],
-  });
-  const fakeSim = {
-    map: {
-      ambientEmitters: [
-        { x: 40, z: 40, kind: 'warm', intensity: 1.0, color: '#ffb848', hero: true },
-        { x: 35, z: -10, kind: 'beacon', intensity: 0.9, color: '#ff4838', hero: true },
-      ],
-    },
-  };
-  lightingMethods._gatherPointLights.call(fakeRenderer, fakeSim, { targetX: 12, targetZ: 12 });
-  assert.equal(fakeRenderer._pointLightCount, 2, 'Expected maxEnvLights=2 to admit the 2 hero lights');
-  const lx0 = fakeRenderer._pointLightPosRad[0];
-  const lx1 = fakeRenderer._pointLightPosRad[4];
-  assert.deepEqual([lx0, lx1], [35, 40], 'Farther hero warm/beacon lights must beat closer streetLamps');
-
-  // Verify comparator ordering explicitly
-  assert.ok(
-    compareSceneryLightPriority(
-      { priority: SCENERY_LIGHT_PRIORITY.HERO, d2: 900 },
-      { priority: SCENERY_LIGHT_PRIORITY.PROP, d2: 1 }
-    ) < 0
-  );
-});
-
-test('#84: computePropScanPhase rotates starting phase smoothly across frames without index bias', () => {
-  const propCount = 2100; // stride = floor(2100/420) = 5
-  const seenStarts = new Set();
-  const seenResidues = new Set();
-  const seenIndices = new Set();
-
-  for (let tick = 0; tick < 12; tick++) {
-    const phase = computePropScanPhase(propCount, tick, 420);
-    assert.equal(phase.stride, 5);
-    assert.ok(phase.startIndex >= 0 && phase.startIndex < propCount);
-    seenStarts.add(phase.startIndex);
-    seenResidues.add(phase.startIndex % phase.stride);
-    for (let step = 0; step < Math.min(phase.sampleCount, 12); step++) {
-      seenIndices.add((phase.startIndex + step * phase.stride) % propCount);
-    }
+/** The pivot-rotation lines of each spin branch (angle, relative offset and position writes). */
+function spinBranchLines(source) {
+  const out = {};
+  for (const k of [1, 2, 3]) {
+    const m = source.match(new RegExp(`spinPart == ${k}\\) \\{([\\s\\S]*?)\\n  \\}`));
+    assert.ok(m, `spin branch ${k} not found`);
+    out[k] = m[1]
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => /^(float ang|float cs|float sn|vec2 rel|animPos\.)/.test(l));
   }
-
-  assert.equal(seenStarts.size, 12, 'Each tick should advance to a distinct start index');
-  assert.equal(seenResidues.size, 5, 'Consecutive ticks must cover every stride residue');
-  assert.ok(seenIndices.size > 80, `Rotating scan should cover broad prop indices, saw ${seenIndices.size}`);
-
-  // When stride === 1, consecutive ticks also rotate across the full array
-  const smallStarts = new Set();
-  for (let tick = 0; tick < 20; tick++) {
-    const phase = computePropScanPhase(50, tick, 420);
-    assert.equal(phase.stride, 1);
-    smallStarts.add(phase.startIndex);
-  }
-  assert.equal(smallStarts.size, 20, 'Small prop arrays must also rotate start index across ticks');
-});
-
-test('#84: map generation emits warm/beacon hero emitters within cap and deterministic across seeds', () => {
-  const m1 = generateMap('rustbasin', 1337);
-  const m2 = generateMap('rustbasin', 1337);
-  assert.ok(Array.isArray(m1.ambientEmitters));
-  assert.deepEqual(m1.ambientEmitters, m2.ambientEmitters, 'ambientEmitters must remain deterministic');
-  const heroCount = m1.ambientEmitters.filter((e) => e.kind === 'warm' || e.kind === 'beacon' || e.hero).length;
-  assert.ok(heroCount >= 1, 'Expected scene-kit warm/beacon hero emitters to be emitted on generated map');
-  const nonHazardCount = m1.ambientEmitters.filter(
-    (e) => !e.color || !/^#(66ff33|aaf4ff|ff9914|b34dff)$/i.test(e.color)
-  ).length;
-  assert.ok(nonHazardCount <= 160, `Expected <= 160 non-hazard ambientEmitters, got ${nonHazardCount}`);
-});
+  return out;
+}
 
 test('#85: propInstanced shaders implement all 5 blink cadences, preserve commonLighting, and suppress dead props', async () => {
   const { PROP_INSTANCED_VS, PROP_INSTANCED_FS } = await import('../src/engine/shaders.js');
@@ -164,21 +55,22 @@ test('#85: propInstanced shaders implement all 5 blink cadences, preserve common
   assert.equal(mb._verts[13], 3, 'Expected aFlags.z factionMask 3 preserved');
   assert.equal(VERTEX_STRIDE, 14);
 
-  // Verify shader source includes all 5 blink cadence functions + 0.6667 Hz + dead suppression
-  assert.ok(PROP_INSTANCED_VS.includes('vBlinkMode'), 'propInstanced.vert must pass vBlinkMode');
-  assert.ok(PROP_INSTANCED_VS.includes('mod(aFlags.x, 10.0)'), 'propInstanced.vert must unpack emissive');
-  for (const fnName of [
-    'blinkBeacon40Cpm',
-    'blinkSequentialStrobe',
-    'blinkDyingNeon',
-    'blinkValveIndicator',
-    'blinkPipelinePulse',
-    '0.6667',
-  ]) {
-    assert.ok(PROP_INSTANCED_FS.includes(fnName), `propInstanced.frag missing ${fnName}`);
+  // Beacon cadence from the real shader: 40 blinks a minute, a short on pulse, phase from the instance origin.
+  const beacon = scalarGlslFunction(PROP_INSTANCED_FS, 'blinkBeacon40Cpm');
+  const samples = 600;
+  let onCount = 0;
+  let rises = 0;
+  let prevOn = beacon(0, 0) > 0.75;
+  for (let i = 1; i <= samples; i++) {
+    const on = beacon((i / samples) * 60, 0) > 0.75; // one minute, 0.1 s steps
+    if (on) onCount++;
+    if (on && !prevOn) rises++;
+    prevOn = on;
   }
-  assert.ok(PROP_INSTANCED_FS.includes('vStyleIdx > 9.5'), 'propInstanced.frag must check dead style');
-  assert.ok(PROP_INSTANCED_FS.includes('outEmissive = isDead ? vec4(0.0)'), 'Dead props must emit zero');
+  assert.ok(rises >= 39 && rises <= 41, `expected 40 blinks a minute, got ${rises}`);
+  assert.ok(onCount / samples > 0.15 && onCount / samples < 0.45, 'beacon is on for a short part of each cycle');
+  assert.ok(beacon(0.2, 0) > 1.0 && beacon(1.0, 0) < 0.2, 'beacon swings from bright to nearly off');
+  assert.ok(Math.abs(beacon(0.2, 0.25) - beacon(0.2 + 0.25 / 0.6667, 0)) < 1e-9, 'phase shifts the cycle');
 
   const vsCompile = await compileShader({ name: 'propInstanced.vert', source: PROP_INSTANCED_VS, stage: 'vertex' });
   const fsCompile = await compileShader({ name: 'propInstanced.frag', source: PROP_INSTANCED_FS, stage: 'fragment' });
@@ -244,10 +136,15 @@ test('#86: rotating prop sub-parts (turbines, radar dishes, crane jibs) stay ali
   assert.ok(collectSpinModes('magnetCrane').has(SPIN_PART.CRANE_Y), 'magnetCrane jib must slew');
   assert.ok(collectSpinModes('scrapRecyclerYard').has(SPIN_PART.CRANE_Y), 'scrapRecyclerYard jib must slew');
 
+  // The shadow pass must move each spinning part exactly as the colour pass does.
+  const colourSpin = spinBranchLines(PROP_INSTANCED_VS);
+  const shadowSpin = spinBranchLines(SHADOW_INSTANCED_VS);
+  for (const k of [1, 2, 3]) {
+    assert.ok(colourSpin[k].length >= 5, `spin branch ${k} rotates the position`);
+    assert.deepEqual(shadowSpin[k], colourSpin[k], `spin branch ${k} differs between colour and shadow shaders`);
+  }
   for (const vs of [PROP_INSTANCED_VS, SHADOW_INSTANCED_VS]) {
-    assert.ok(vs.includes('uTime'), 'Shader must read uTime');
-    assert.ok(vs.includes('spinPart == 1') && vs.includes('spinPart == 2') && vs.includes('spinPart == 3'));
-    assert.ok(vs.includes('isDeadStyle ? 0'), 'Dead props (style 10) must stop spinning');
+    assert.match(vs, /int spinPart = isDeadStyle \? 0 :/, 'Dead props (style 10) must stop spinning');
   }
   const vsShadow = await compileShader({
     name: 'shadowInstanced.vert',
@@ -313,9 +210,7 @@ test('#87: pre-bloom emissive sprite shedding and hero smoke columns visible two
     'Hero smoke columns must rise as tall landmarks'
   );
 
-  // Verify signage shader compiles cleanly with pre-bloom MRT sprite & smoke paths
-  assert.ok(SIGNAGE_FS.includes('outEmissive'), 'signage.frag must write outEmissive for pre-bloom');
-  assert.ok(SIGNAGE_FS.includes('vFlags.x < -0.5'), 'signage.frag must handle pre-bloom sprite/smoke flags');
+  // The signage shader compiles with the pre-bloom sprite and smoke paths (blending is covered in phase4Review)
   const vsRes = await compileShader({ name: 'signage.vert', source: SIGNAGE_VS, stage: 'vertex' });
   const fsRes = await compileShader({ name: 'signage.frag', source: SIGNAGE_FS, stage: 'fragment' });
   assert.equal(vsRes.ok, true, `signage.vert compile failed: ${vsRes.errors.join('\n')}`);
@@ -323,19 +218,29 @@ test('#87: pre-bloom emissive sprite shedding and hero smoke columns visible two
 });
 
 test('#89: wet aprons in rain, <=1 border searchlight sweep per scene, and ambient life gated at PerfGovernor level >= 2', async () => {
-  const { collectWetApronQuads } = await import('../src/engine/render/fxPass.js');
+  const { bakeGroundDecalMap, createGroundLayersState } = await import('../src/engine/render/groundLayers.js');
   const { SEARCHLIGHT_SWEEP_SPECS, selectSearchlightSweepProps } = await import('../src/engine/wave2Renderer.js');
   const { isAmbientLifeEnabled, collectOpenFlatDustDevils, collectHighMastLampMoths, collectIndustrialSkyDrones } =
     await import('../src/engine/render/fxDronesAndTraffic.js');
 
-  // 1. Wet aprons: sceneSites on concrete/asphalt pads emit wetApron and activate in rain
-  const map = generateMap('rustbasin', 1337);
-  const wetSites = (map.sceneSites || []).filter((s) => s.wetApron);
-  assert.ok(wetSites.length >= 1, 'Expected generated map sceneSites with concrete/asphalt pads to mark wetApron');
-  const rainQuads = collectWetApronQuads({ map }, null, 0.75, 0.0, true);
-  assert.ok(rainQuads.length >= 1 && rainQuads.every((q) => q.reflectMask > 0.4));
-  assert.equal(collectWetApronQuads({ map }, null, 0.0, 0.0, true).length, 0, 'Dry weather emits 0 wet aprons');
-  assert.equal(collectWetApronQuads({ map }, null, 0.8, 0.0, false).length, 0, 'Disabled SSR emits 0 wet aprons');
+  // 1. Wet aprons: the decal layer's wet-pad bit follows the composer's wetApron flag alone
+  const wetBitAt = (sites, wx, wz) => {
+    const st = createGroundLayersState();
+    bakeGroundDecalMap(st, { size: 192, width: 192, height: 192, sceneSites: sites });
+    const px = Math.floor((wx / (192 * 2)) * st.size);
+    const pz = Math.floor((wz / (192 * 2)) * st.size);
+    let any = 0;
+    for (let i = 3; i < st.decalPixels.length; i += 4) any |= st.decalPixels[i] & 0x80;
+    return { centre: (st.decalPixels[(pz * st.size + px) * 4 + 3] & 0x80) !== 0, any: any !== 0 };
+  };
+  const padSite = { kitId: 'orbital_refuel_stop', state: 'intact', x: 101, z: 101, yaw: 0, padRadius: 2 };
+  assert.deepEqual(wetBitAt([{ ...padSite, wetApron: true }], 101, 101), { centre: true, any: true });
+  assert.deepEqual(
+    wetBitAt([{ ...padSite, wetApron: false }], 101, 101),
+    { centre: false, any: false },
+    'wetApron: false gives no wet apron, even on a paved pad with lane markings'
+  );
+  assert.equal(wetBitAt([{ ...padSite }], 101, 101).any, false, 'no wetApron flag, no wet apron');
 
   // 2. Searchlights: generalized to searchlightWatchtower, watchtowers, gantry/dock cranes, <=1 per scene, dead suppressed
   assert.ok(SEARCHLIGHT_SWEEP_SPECS.harborBeaconLighthouse);
@@ -614,16 +519,18 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     WAYFINDING_WIDE_COUNT,
     WayfindingAtlas,
     buildWayfindingPlan,
+    formatWayfindingPlateText,
+    resolveWayfindingSlotForProp,
   } = await import('../src/engine/wayfindingAtlas.js');
   const { collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
 
   assert.equal(WAYFINDING_ATLAS_WIDTH, 2048);
   assert.equal(WAYFINDING_ATLAS_HEIGHT, 2048);
   assert.equal(WAYFINDING_WIDE_COUNT, 48);
-  assert.equal(WAYFINDING_SQUARE_COUNT, 16);
-  assert.equal(WAYFINDING_SLOTS.length, 64);
+  assert.equal(WAYFINDING_SQUARE_COUNT, 10);
+  assert.equal(WAYFINDING_SLOTS.length, 58);
 
-  // Verify exact non-overlapping 2048x2048 partition
+  // Verify non-overlapping slots inside 2048x2048
   let areaSum = 0;
   for (let i = 0; i < WAYFINDING_SLOTS.length; i++) {
     const a = WAYFINDING_SLOTS[i];
@@ -635,28 +542,24 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
       assert.equal(overlap, false, `Wayfinding slots ${i} and ${j} must not overlap`);
     }
   }
-  assert.equal(areaSum, 2048 * 2048);
+  assert.equal(areaSum, 48 * 512 * 128 + 10 * 256 * 256);
 
   const mapBlackout = generateMap('blackout_megaplex', 7541);
   const mapRustbasin = generateMap('rustbasin', 1337);
   const planB = buildWayfindingPlan(mapBlackout);
   const planR = buildWayfindingPlan(mapRustbasin);
 
-  assert.ok(planB.plates.some((p) => p.plateKind === 'destination' && /\d+M/.test(p.title)));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'gateway'));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'portal'));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'closed' && p.title === 'ROAD CLOSED'));
-  assert.ok(planB.plates.some((p) => p.plateKind === 'hazard' && p.sub.startsWith('CAUSE:')));
-  assert.ok(planR.plates.some((p) => p.plateKind === 'crossing'));
-
-  // Verify every portal & gateway plate title comes from canonical worldGraph place names
-  const placeNames = new Set(mapBlackout.worldGraph.places.map((p) => p.name.toUpperCase()));
-  const portalPlate = planB.plates.find((p) => p.plateKind === 'portal');
-  assert.ok(portalPlate);
-  assert.ok(
-    Array.from(placeNames).some((name) => portalPlate.title.includes(name.slice(0, 12))),
-    `Expected portal plate "${portalPlate.title}" to reference canonical worldGraph portal place`
-  );
+  // Each plate paints the words of the sign list entry that claimed it (counts per preset are
+  // measured separately, since they change with generation).
+  for (const plan of [planB, planR]) {
+    assert.ok(plan.wideUsed <= WAYFINDING_WIDE_COUNT && plan.squareUsed <= WAYFINDING_SQUARE_COUNT);
+    for (const plate of plan.plates) {
+      const sign = plan.signBySlot.get(plate.slotIndex);
+      assert.ok(sign, `plate ${plate.slotIndex} must come from a sign list entry`);
+      const text = formatWayfindingPlateText(sign);
+      assert.deepEqual([plate.kicker, plate.title, plate.sub], [text.kicker, text.title, text.sub]);
+    }
+  }
 
   // Verify Canvas2D bake once per match + 0 per-frame repaints + PerfGovernor >= 2 half-res
   const prevDoc = globalThis.document;
@@ -726,7 +629,9 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     assert.equal(subImageUploads, 1);
     assert.ok(mipmapCount >= 1);
     for (const p of planB.plates) {
-      assert.ok(drawnTexts.includes(p.title), `Canvas2D fallback must paint "${p.title}"`);
+      for (const line of p.titleLines) {
+        assert.ok(drawnTexts.includes(line), `Canvas2D fallback must paint "${line}"`);
+      }
     }
 
     // Subsequent frames must perform 0 repaints
@@ -748,26 +653,34 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     globalThis.OffscreenCanvas = prevOffscreen;
   }
 
-  // Verify SignagePass routes wayfinding props to atlas === 'wayfinding' and non-wayfinding to 'live'
-  const portalAnchor = planB.portalSlotByAnchor[0];
-  const gantryAnchor = planB.destinationSlotByPoint[0];
-  const hazardAnchor = planB.hazardSlotBySite[0];
+  // SignagePass shows a prop's own plate on its mount, and the live atlas everywhere else.
+  const destSign = planB.signs.find(
+    (sg) =>
+      sg.kind === 'destination' &&
+      sg.propType === 'highwayGantrySpan' &&
+      sg.face === 0 &&
+      planB.slotBySignKey.has(`${sg.propKey}#0`)
+  );
+  assert.ok(destSign);
+  const gantry = mapBlackout.props.find(
+    (pr) =>
+      pr.type === 'highwayGantrySpan' &&
+      `${pr.type}@${Math.round(pr.x * 100)},${Math.round(pr.z * 100)}` === destSign.propKey
+  );
+  assert.ok(gantry);
+  const expectedSlot = resolveWayfindingSlotForProp(gantry, planB, 'highway', 0);
   const quads = collectVisibleSignageQuads({
-    staticProps: [
-      { type: 'sectorEdgeBlastPortal', x: portalAnchor.tx * 2, y: 0, z: portalAnchor.tz * 2, yaw: 0, colorStyle: 0 },
-      { type: 'highwayGantrySpan', x: gantryAnchor.tx * 2, y: 0, z: gantryAnchor.tz * 2, yaw: 0, colorStyle: 0 },
-      { type: 'jerseyBarrierRun', x: hazardAnchor.tx * 2, y: 0, z: hazardAnchor.tz * 2, yaw: 0, colorStyle: 0 },
-      { type: 'holoBillboard', x: 10, y: 0, z: 10, yaw: 0, colorStyle: 0 },
-    ],
+    staticProps: [gantry, { type: 'holoBillboard', x: 10, y: 0, z: 10, yaw: 0, colorStyle: 0 }],
     wayfindingPlan: planB,
-    camTargetX: portalAnchor.tx * 2,
-    camTargetZ: portalAnchor.tz * 2,
+    camTargetX: gantry.x,
+    camTargetZ: gantry.z,
     maxDist: 500,
     ignoreFog: true,
   });
+  assert.ok(expectedSlot >= 0);
   assert.ok(
-    quads.some((q) => q.atlas === 'wayfinding'),
-    'Expected wayfinding quads for portal/gantry/hazard mounts'
+    quads.some((q) => q.atlas === 'wayfinding' && q.slotIndex === expectedSlot),
+    'the gantry face shows its own destination plate'
   );
   assert.ok(
     quads.some((q) => q.atlas === 'live'),
@@ -775,53 +688,32 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
   );
 });
 
-test('#95: Skyline (<=32, exempt from 70u), Street (<=1024), and Ground (decals 10..15, zero quads) sign tiers', async () => {
-  const { MAX_SKYLINE_QUADS, MAX_STREET_QUADS, collectVisibleSignageQuads } =
-    await import('../src/engine/render/signagePass.js');
+test('#95: Street (<=1024, within 70u) and Ground (decals 10..15, zero quads) sign tiers', async () => {
+  const { MAX_STREET_QUADS, collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
   const { DECAL_ATLAS_SIZE, DECAL_ID, bakeGroundDecalMap, buildProceduralDecalAtlas, createGroundLayersState } =
     await import('../src/engine/render/groundLayers.js');
-  const { TERRAIN_CEL_FS } = await import('../src/engine/shaders.js');
+  const { buildWayfindingPlan } = await import('../src/engine/wayfindingAtlas.js');
 
-  assert.equal(MAX_SKYLINE_QUADS, 32);
   assert.equal(MAX_STREET_QUADS, 1024);
 
-  // 1. Skyline tier is exempt from 70 u maxDist cut-off and capped at 32 quads (1 per place)
-  const places = Array.from({ length: 40 }, (_, i) => ({
-    id: i,
-    kind: i < 10 ? 'district' : 'scene',
-    tx: 10 + (i % 8) * 20,
-    tz: 10 + Math.floor(i / 8) * 20,
-    name: `Place ${i}`,
-  }));
-  const skylineProps = places.map((pl) => ({
-    type: 'vertSignTower',
-    x: (pl.tx + 0.5) * 2,
-    y: 0,
-    z: (pl.tz + 0.5) * 2,
-    yaw: 0,
-    colorStyle: 0,
-  }));
-  const distantQuads = collectVisibleSignageQuads({
-    staticProps: skylineProps,
-    sim: { map: { size: 192, worldGraph: { places, links: [] } } },
+  // 1. Street tier: every sign obeys the 70 u cut-off around the camera target.
+  const streetMap = generateMap('rustbasin', 1337);
+  const streetQuads = collectVisibleSignageQuads({
+    staticProps: streetMap.props,
+    sim: { map: streetMap },
+    wayfindingPlan: buildWayfindingPlan(streetMap),
     camTargetX: 0,
     camTargetZ: 0,
     maxDist: 70,
     ignoreFog: true,
   });
-  const skylineOnly = distantQuads.filter((q) => q.tier === 'skyline');
-  const streetOnly = distantQuads.filter((q) => q.tier === 'street');
-  assert.equal(skylineOnly.length, 32, 'Skyline tier must emit up to 32 quads (1 per place)');
+  assert.ok(streetQuads.length > 0, 'street signs near the camera target still show');
   assert.ok(
-    skylineOnly.some((q) => Math.hypot(q.cx, q.cz) > 120),
-    'Skyline quads beyond 70 u must remain visible at full zoom-out'
-  );
-  assert.ok(
-    streetOnly.every((q) => Math.hypot(q.cx, q.cz) <= 78),
+    streetQuads.every((q) => q.tier === 'street' && Math.hypot(q.cx, q.cz) <= 78),
     'Street quads must obey the 70 u distance cut-off'
   );
 
-  // 2. Street tier stays strictly within 1,024 quads while Skyline keeps its +32 budget
+  // 2. Street tier stays strictly within 1,024 quads
   const denseStreetProps = Array.from({ length: 300 }, (_, i) => ({
     type: 'vertSignTower',
     x: 100 + (i % 20) * 1.5,
@@ -877,10 +769,57 @@ test('#95: Skyline (<=32, exempt from 70u), Street (<=1024), and Ground (decals 
     stampedRoadIds.size >= 3,
     `Expected road paint decal IDs 10..15 stamped on map, got ${[...stampedRoadIds]}`
   );
-  assert.ok(
-    TERRAIN_CEL_FS.includes('if (decalId == 3)'),
-    'Only hazard rings (3) add bloom glow; road text 10..15 stay sharp'
-  );
+});
+
+test('#95: no place-name strip stands over bases, districts, portals or scenes (removed by owner decision)', async () => {
+  const wayfinding = await import('../src/engine/wayfindingAtlas.js');
+  const signage = await import('../src/engine/render/signagePass.js');
+  const { WAYFINDING_SLOTS, buildWayfindingPlan } = wayfinding;
+  const { collectVisibleSignageQuads } = signage;
+
+  // The atlas has no strip slots and the modules export nothing for them.
+  assert.ok(WAYFINDING_SLOTS.every((slot) => slot.kind === 'wide' || slot.kind === 'square'));
+  for (const name of ['WAYFINDING_SKYLINE_COUNT', 'WAYFINDING_SKYLINE_FIRST_SLOT', 'SKYLINE_PLACE_RANK']) {
+    assert.equal(wayfinding[name], undefined, `wayfindingAtlas exports no ${name}`);
+  }
+  assert.equal(signage.MAX_SKYLINE_QUADS, undefined, 'signagePass exports no MAX_SKYLINE_QUADS');
+
+  for (const [mapId, seed] of [
+    ['blackout_megaplex', 7541],
+    ['rustbasin', 1337],
+  ]) {
+    const map = generateMap(mapId, seed);
+    const plan = buildWayfindingPlan(map);
+    assert.equal('skylineSlotByPlaceId' in plan, false, `${mapId}: the plan maps no place to a strip`);
+    // Every plate is a sign list entry's plate; none is a bare place name.
+    for (const plate of plan.plates) {
+      assert.ok(plan.signBySlot.has(plate.slotIndex), `${mapId}: plate ${plate.slotIndex} comes from a sign`);
+    }
+    // Over each base and district, with the whole map explored, only street signs within the 70 u
+    // cut-off show, and every wayfinding quad is a sign's own plate.
+    const places = map.worldGraph.places.filter((pl) => pl.kind === 'base' || pl.kind === 'district');
+    assert.ok(places.length > 0);
+    for (const pl of places) {
+      const tx = (pl.tx + 0.5) * 2;
+      const tz = (pl.tz + 0.5) * 2;
+      const quads = collectVisibleSignageQuads({
+        staticProps: map.props,
+        sim: { map },
+        wayfindingPlan: plan,
+        camTargetX: tx,
+        camTargetZ: tz,
+        maxDist: 70,
+        ignoreFog: true,
+      });
+      for (const q of quads) {
+        assert.equal(q.tier, 'street', `${mapId}: every quad is a street sign`);
+        assert.ok(Math.hypot(q.cx - tx, q.cz - tz) <= 78, `${mapId}: no quad stands beyond the street cut-off`);
+        if (q.atlas === 'wayfinding') {
+          assert.ok(plan.signBySlot.has(q.slotIndex), `${mapId}: wayfinding quad ${q.slotIndex} is a sign's plate`);
+        }
+      }
+    }
+  }
 });
 
 test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated read-only reactive signs', async () => {
@@ -913,7 +852,8 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     'Dead sign must reuse existing atlas slots with zero new atlas cells'
   );
 
-  // 2. FoW-gated reactive signs: strictly read-only on sim
+  // 2. FoW-gated reactive signs: strictly read-only on sim. Each sign copies reactive values only
+  // while its own tile is visible; the zone flag and countdown only while the landmark or impact is.
   const mapSize = 64;
   const fogGrid = new Uint8Array(mapSize * mapSize).fill(1); // explored (not visible) initially
   const sim = {
@@ -923,8 +863,9 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     teams: [
       { id: 0, faction: 'ironbloom', lowPower: false },
       { id: 1, faction: 'glassbone', lowPower: false },
+      { id: 2, faction: 'chitin', lowPower: false },
     ],
-    buildings: [{ id: 1, type: 'yard', team: 0, tx: 20, tz: 20, w: 2, h: 2, hp: 1000, buildProgress: 1 }],
+    buildings: [{ id: 1, type: 'yard', team: 1, tx: 20, tz: 20, w: 2, h: 2, hp: 1000, buildProgress: 1 }],
     worldMechanics: {
       techLandmarks: [{ id: 'substation_north', type: 'geo_reactor', tx: 40, tz: 40, owner: 0, powerLost: false }],
     },
@@ -939,43 +880,72 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     },
   };
   const reactive = createReactiveSignState();
-  // While district (20,20) and substation (40,40) are in explored fog (1), owner tint & disaster countdown do NOT update
+  // A district sign on tile (16,20): inside the district, outside the substation's 26-tile reach.
+  const districtSign = { type: 'substationRelayTower', x: 33, y: 0, z: 41, yaw: 0, colorStyle: 0 };
+  const signTint = () =>
+    collectVisibleSignageQuads({
+      staticProps: [districtSign],
+      sim,
+      reactiveState: reactive,
+      camTargetX: 33,
+      camTargetZ: 41,
+      ignoreFog: true,
+    })[0].tint;
+  // The collect pass reads fog per sign tile, so pass the real fog (ignoreFog only skips culling here).
+  const signTintFogged = () =>
+    collectVisibleSignageQuads({
+      staticProps: [districtSign],
+      sim,
+      reactiveState: reactive,
+      camTargetX: 33,
+      camTargetZ: 41,
+      ignoreFog: false,
+      isBuildingExplored: () => true,
+    })[0].tint;
+
+  // Enemy yard and impact tile in fog: no owner, no countdown, and the sign copies nothing.
   updateReactiveSigns(reactive, sim, false);
-  assert.equal(reactive.districts.get('d_center').lastSeenTint, null, 'Fogged district must not leak live owner tint');
+  assert.equal(reactive.districts.get('d_center').lastSeenTint, null, 'Fogged enemy building must not set an owner');
   assert.equal(reactive.lastSeenDisasterSec, null, 'Fogged disaster warning must not update until visible');
+  const baseTint = signTintFogged();
+  assert.equal(reactive.signs.size, 0, 'a sign memory starts empty');
 
-  // Reveal district (20,20) -> visible (2): owner tint (team 0) & disaster countdown update
-  fogGrid[20 * mapSize + 20] = 2;
-  updateReactiveSigns(reactive, sim, false);
-  const team0Tint = reactive.districts.get('d_center').lastSeenTint;
-  assert.ok(Array.isArray(team0Tint) && team0Tint.length === 3, 'Visible district must resolve owner tint');
-  assert.ok(Math.abs((reactive.lastSeenDisasterSec ?? 0) - 9.2) < 0.01);
-
-  // District changes owner to team 1 while tile is back in fog (1): sign keeps last-seen team 0 tint
-  fogGrid[20 * mapSize + 20] = 1;
-  sim.buildings[0].team = 1;
-  updateReactiveSigns(reactive, sim, false);
-  assert.deepEqual(
-    reactive.districts.get('d_center').lastSeenTint,
-    team0Tint,
-    'Sign in fog must continue showing last-seen owner tint'
-  );
-
-  // Tile becomes visible again (2) -> updates to team 1 tint
+  // Yard visible, sign tile still in fog: the district knows, the sign does not change.
+  fogGrid[21 * mapSize + 21] = 2;
   fogGrid[20 * mapSize + 20] = 2;
   updateReactiveSigns(reactive, sim, false);
   const team1Tint = reactive.districts.get('d_center').lastSeenTint;
-  assert.notDeepEqual(team1Tint, team0Tint, 'Visible district must update tint to new owner');
+  assert.ok(Array.isArray(team1Tint) && team1Tint.length === 3, 'Visible enemy building sets the owner');
+  assert.ok(Math.abs((reactive.lastSeenDisasterSec ?? 0) - 9.2) < 0.01);
+  assert.deepEqual(signTintFogged(), baseTint, 'a sign in fog keeps what it showed');
+
+  // Sign tile visible: it copies the owner tint.
+  fogGrid[20 * mapSize + 16] = 2;
+  assert.deepEqual(signTintFogged(), team1Tint);
+
+  // Owner changes to team 2 while the sign tile is back in fog: the sign keeps team 1.
+  fogGrid[20 * mapSize + 16] = 1;
+  sim.buildings[0].team = 2;
+  updateReactiveSigns(reactive, sim, false);
+  const team2Tint = reactive.districts.get('d_center').lastSeenTint;
+  assert.notDeepEqual(team2Tint, team1Tint);
+  assert.deepEqual(signTintFogged(), team1Tint, 'Sign in fog must continue showing last-seen owner tint');
+  fogGrid[20 * mapSize + 16] = 2;
+  assert.deepEqual(signTintFogged(), team2Tint, 'Visible sign must update tint to new owner');
+  assert.deepEqual(signTint(), team2Tint);
 
   // Substation (40,40) changes hands to enemy while fogged -> hidden; when visible -> triggers POWER LOST
   sim.worldMechanics.techLandmarks[0].owner = 1;
   updateReactiveSigns(reactive, sim, false);
   assert.equal(reactive.substations.get('substation_north').lastSeenPowerLost, false);
+  assert.equal(reactive.anyVisiblePowerLost, false);
 
   fogGrid[40 * mapSize + 40] = 2;
   updateReactiveSigns(reactive, sim, false);
   assert.equal(reactive.substations.get('substation_north').lastSeenPowerLost, true);
   assert.equal(reactive.anyVisiblePowerLost, true);
+  updateReactiveSigns(reactive, sim, false);
+  assert.equal(reactive.anyVisiblePowerLost, true, 'stays lost on the next frame, not a one-frame blip');
 
   // Zone sign near substation routes to POWER LOST telemetry tile (slot 9) with substation owner tint
   const zoneQuads = collectVisibleSignageQuads({
@@ -995,6 +965,8 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
 
   // Verify HtmlSignageAtlas descriptors render disaster countdown & POWER LOST
   const st = extractSignageStateFromSim(sim, null, 40);
+  assert.equal(st.zonePowerLost, false, 'the sim extract never sets the gated flags');
+  assert.equal(st.disasterWarningSec, null);
   st.zonePowerLost = reactive.anyVisiblePowerLost;
   st.disasterWarningSec = reactive.lastSeenDisasterSec;
   const descriptors = HtmlSignageAtlas.prototype._buildTileDescriptors.call(

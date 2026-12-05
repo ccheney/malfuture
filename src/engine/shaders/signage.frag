@@ -33,6 +33,9 @@ vec4 getSignageTileRect(vec2 p) {
   if (p.y < 0.375 && p.x >= 0.5) {
     return vec4(floor(p.x / 0.25) * 0.25, 0.25 + floor((p.y - 0.25) / 0.0625) * 0.0625, 0.25, 0.0625);
   }
+  if (p.y >= 0.5 && p.y < 0.625 && p.x >= 0.5) {
+    return vec4(0.5, 0.5, 0.5, 0.125);
+  }
   if (p.y < 0.625) {
     return vec4(floor(p.x / 0.25) * 0.25, floor(p.y / 0.125) * 0.125, 0.25, 0.125);
   }
@@ -45,26 +48,41 @@ vec4 getSignageTileRect(vec2 p) {
   return vec4(floor(p.x / 0.25) * 0.25, floor(p.y / 0.125) * 0.125, 0.25, 0.125);
 }
 
+// Marquee (#97): scroll u inside its own tile, so the text never runs into the next slot.
+float marqueeScrollU(float u, float tileX, float tileW, float t, float seed) {
+  float padX = 0.002;
+  float spanX = max(0.01, tileW - padX * 2.0);
+  float innerX = clamp((u - (tileX + padX)) / spanX, 0.0, 1.0);
+  return tileX + padX + fract(innerX + t * 0.16 + seed * 0.31) * spanX;
+}
+
+// Scanline wipe (#97): a bright band sweeping down the tile.
+float wipeBoostAt(float y, float t, float seed) {
+  float wipePos = fract(t * 0.45 + seed * 0.73);
+  return exp(-pow((y - wipePos) * 8.5, 2.0)) * 0.48;
+}
+
+// Flipbook (#97): which of the 4 cells shows, at 2.5 frames a second.
+float flipCellAt(float t, float seed) {
+  return floor(mod(t * 2.5 + seed * 4.0, 4.0));
+}
+
+// Dead sign (#96): about 4 letters in 10 go dark, chosen by the sign's seed.
+float deadLetterMask(vec2 p, float seed) {
+  vec2 letterCell = vec2(floor(p.x * 18.0 + seed * 3.7), floor(p.y * 6.0));
+  float letterHash = fract(sin(dot(letterCell, vec2(41.3, 97.7)) + floor(seed * 19.0) * 17.1) * 43758.5453);
+  return mix(0.10, 1.0, step(0.38, letterHash));
+}
+
 void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   if (fogMasks.x < 0.008) discard;
 
-  // Mode < -0.5: Pre-bloom MRT sprites (-1.x), hero smoke ribbons (-2.x), and wet apron reflect mask (<= -2.5)
+  // Mode < -0.5: Pre-bloom MRT sprites (-1.x) and hero smoke ribbons (-2.x).
+  // Both write premultiplied colour; fxPass blends sprites (ONE, ONE) and smoke (ONE, ONE_MINUS_SRC_ALPHA).
   if (vFlags.x < -0.5) {
     float fogVis = fogMasks.x * mix(0.28, 1.0, fogMasks.y);
     float seed = vFlags.z;
-    if (vFlags.x <= -2.5) {
-      // Wet scene-pad / service-apron surface reflect mask written into gbuffer.rt2.a for rtGi sign smearing
-      vec2 p = vUv * 2.0 - 1.0;
-      float edge = 1.0 - smoothstep(0.76, 1.0, max(abs(p.x), abs(p.y)));
-      float puddleWave = 0.72 + 0.28 * sin(vWorldPos.x * 0.65 + seed) * cos(vWorldPos.z * 0.65 - seed * 0.7);
-      float wetAlpha = clamp(vFlags.y * edge * puddleWave * fogMasks.x, 0.0, 0.88);
-      if (wetAlpha < 0.02) discard;
-      outColor = vec4(0.0);
-      outNormalDepthId = vec4(0.5, 0.5, 1.0, 0.0);
-      outEmissive = vec4(0.0, 0.0, 0.0, wetAlpha);
-      return;
-    }
     if (vFlags.x > -1.5) {
       // Pre-bloom emissive billboard sprite (0=flare, 1=weld, 2=beacon, 3=brazier)
       vec2 p = vUv * 2.0 - 1.0;
@@ -82,8 +100,8 @@ void main() {
         float arcHash = fract(sin(arcTick * 78.233 + seed * 19.1) * 43758.5453);
         pulse = arcHash > 0.42 ? (0.85 + 0.55 * arcHash) : 0.14;
       } else if (subtype == 2) {
-        // Obstruction beacon halo: 40 cycles/minute (0.6667 Hz)
-        float phase = fract(uTime * 0.6667 + fract(seed * 0.371));
+        // Obstruction beacon halo: 40 cycles/minute (0.6667 Hz); seed is the shared blink phase
+        float phase = fract(uTime * 0.6667 + seed);
         pulse = smoothstep(0.0, 0.08, phase) * (1.0 - smoothstep(0.24, 0.42, phase));
         pulse = mix(0.12, 1.45, pulse);
       } else {
@@ -103,7 +121,7 @@ void main() {
         glowCol = clamp(glowCol, vec3(0.0), vec3(2.8));
       }
       float outAlpha = clamp(shape * min(1.0, pulse * 0.95) * fogVis, 0.0, 1.0);
-      outColor = vec4(spriteCol * min(1.35, emBoost * 0.55), outAlpha);
+      outColor = vec4(spriteCol * min(1.35, emBoost * 0.55) * outAlpha, outAlpha);
       outNormalDepthId = vec4(0.5, 0.5, 1.0, 0.0);
       outEmissive = vec4(glowCol * shape, 0.0);
       return;
@@ -134,9 +152,10 @@ void main() {
     float smokeAlpha = clamp(bodyMask * vertEnv * mix(0.72, 0.36, h) * fogMasks.x, 0.0, 0.86);
     if (smokeAlpha < 0.01) discard;
     vec3 baseEmber = vec3(1.0, 0.48, 0.14) * emberBase * fogVis * 0.85;
-    outColor = vec4(smokeBase, smokeAlpha);
+    outColor = vec4(smokeBase * smokeAlpha, smokeAlpha);
     outNormalDepthId = vec4(0.5, 0.5, 1.0, 0.0);
-    outEmissive = vec4(baseEmber, 0.0);
+    // Alpha is the smoke's coverage, so the "over" blend dims the glow behind it; the ember adds on top.
+    outEmissive = vec4(baseEmber * smokeAlpha, smokeAlpha);
     return;
   }
 
@@ -147,7 +166,8 @@ void main() {
   float rem20 = rem100 - isDeadSign * 20.0;
   float isWayfinding = step(9.5, rem20);
   float glitch = clamp(rem20 - isWayfinding * 10.0, 0.0, 1.0);
-  float emBoost = max(0.25, vFlags.y);
+  // An emissive of exactly 0 is a dead mount (#77): it writes nothing to the emissive target.
+  float emBoost = vFlags.y <= 0.0 ? 0.0 : max(0.25, vFlags.y);
   float seed = vFlags.z;
 
   vec2 uv = vUv;
@@ -164,16 +184,12 @@ void main() {
   if (isDeadSign < 0.5 && isWayfinding < 0.5 && animMode > 0.5) {
     if (animMode < 1.5) {
       if (tileLocal.y > 0.28 && tileLocal.y < 0.74) {
-        float padX = 0.002;
-        float spanX = max(0.01, tileRect.z - padX * 2.0);
-        float innerX = clamp((vUv.x - (tileRect.x + padX)) / spanX, 0.0, 1.0);
-        uv.x = tileRect.x + padX + fract(innerX + uTime * 0.16 + seed * 0.31) * spanX;
+        uv.x = marqueeScrollU(vUv.x, tileRect.x, tileRect.z, uTime, seed);
       }
     } else if (animMode < 2.5) {
-      float wipePos = fract(uTime * 0.45 + seed * 0.73);
-      animWipeBoost = exp(-pow((tileLocal.y - wipePos) * 8.5, 2.0)) * 0.48;
+      animWipeBoost = wipeBoostAt(tileLocal.y, uTime, seed);
     } else {
-      float flipCell = floor(mod(uTime * 2.5 + seed * 4.0, 4.0));
+      float flipCell = flipCellAt(uTime, seed);
       vec2 cellOffset = vec2(mod(flipCell, 2.0), floor(flipCell * 0.5)) * 0.5;
       if (tileLocal.x > 0.64 && tileLocal.y > 0.62) {
         vec2 sub = clamp((tileLocal - vec2(0.64, 0.62)) / vec2(0.32, 0.32), 0.0, 1.0);
@@ -224,9 +240,7 @@ void main() {
   // with a procedural missing-letter mask and seeded flicker (zero new atlas cells).
   float deadGlowScale = 1.0;
   if (isDeadSign > 0.5) {
-    vec2 letterCell = vec2(floor(vUv.x * 18.0 + seed * 3.7), floor(vUv.y * 6.0));
-    float letterHash = fract(sin(dot(letterCell, vec2(41.3, 97.7)) + floor(seed * 19.0) * 17.1) * 43758.5453);
-    float missingLetterMask = mix(0.10, 1.0, step(0.38, letterHash));
+    float missingLetterMask = deadLetterMask(vUv, seed);
     float deadTick = floor(uTime * 7.5 + seed * 23.0);
     float deadRand = fract(sin(deadTick * 91.7 + seed * 43.3) * 43758.5453);
     float deadFlicker = mix(0.26, 1.0, step(0.84, deadRand));

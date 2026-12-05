@@ -1,18 +1,33 @@
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AudioEngine, VOICE_CUES, computeSpatialParams } from '../src/engine/audio.js';
+import {
+  AudioEngine,
+  VOICE_CUES,
+  VOICE_CATEGORY_COOLDOWNS,
+  shouldVoiceAnnounceEvent,
+  computeSpatialParams,
+} from '../src/engine/audio.js';
 import {
   AmbienceAudioEngine,
   SOUND_BED_URLS,
   AMBIENCE_ONESHOT_URLS,
+  AMBIENCE_ONESHOT_GAIN_TRIM,
+  WEATHER_RAIN_AIR_FREQ,
+  resolveSoundBedKind,
+  resolveThemeAmbienceBed,
+  AMBIENCE_LOOP_CROSSFADE_SEC,
   selectAmbienceSlotAssignments,
 } from '../src/engine/ambienceAudio.js';
+import { mp3DurationSeconds } from './helpers.js';
 import { MusicEngine } from '../src/engine/music.js';
 import { VoiceCommander, parseVoiceCommand, SPEECH_BIASING_PHRASES } from '../src/game/voiceCommander.js';
 import { HoloCommsController, FACTION_HOLO_PROFILES, getTransmissionMetaForCue } from '../src/ui/holoComms.js';
-import { playExpansionSynthFallback } from '../src/engine/expansionAudio.js';
+import { EXPANSION_SFX_MANIFEST, playExpansionSynthFallback } from '../src/engine/expansionAudio.js';
+import { Simulation } from '../src/game/simulation.js';
+import { SIM_DT } from '../src/game/config.js';
+import { FACTION_LORE, PLAYABLE_FACTIONS } from '../src/game/factionLore.js';
 
 function createMockAudioParam(initial = 0) {
   return {
@@ -467,6 +482,11 @@ test('VoiceCommander parseVoiceCommand parses all RTS categories and wraps Speec
   assert.deepEqual(parseVoiceCommand('recon sweep')?.params, { powerType: 'recon_sweep' });
   assert.deepEqual(parseVoiceCommand('emp pulse')?.params, { powerType: 'emp_shockwave' });
   assert.deepEqual(parseVoiceCommand('orbital strike')?.params, { powerType: 'catalyst_strike' });
+  // Faction-themed voice aliases (Ironbloom, Chitin, Glassbone, Aurelia, Rustborn)
+  assert.deepEqual(parseVoiceCommand('train cybertruck')?.params, { unitType: 'scout', count: 1 });
+  assert.deepEqual(parseVoiceCommand('train karkinos')?.params, { unitType: 'tank', count: 1 });
+  assert.deepEqual(parseVoiceCommand('build brood nexus')?.params, { buildingType: 'yard' });
+  assert.deepEqual(parseVoiceCommand('fire slag hammer')?.params, { powerType: 'catalyst_strike' });
   assert.equal(parseVoiceCommand('pause game')?.action, 'pause');
   assert.equal(parseVoiceCommand('resume game')?.action, 'resume');
   assert.equal(parseVoiceCommand('next track')?.action, 'nextTrack');
@@ -577,6 +597,107 @@ test('VoiceCommander parseVoiceCommand parses all RTS categories and wraps Speec
   }
 });
 
+const VOICE_MASTER_PARSE = JSON.parse(
+  fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'voiceMasterParse.json'), 'utf8')
+);
+
+function voiceResult(phrase) {
+  const r = parseVoiceCommand(phrase);
+  return r ? { action: r.action, params: r.params } : null;
+}
+
+test('Voice Commander: generic aliases (bare and after build / train / fire) and lore names in plain speech parse as recorded on master (#125)', () => {
+  const phrases = Object.keys(VOICE_MASTER_PARSE);
+  assert.ok(phrases.length > 2000, 'the recorded list covers the generic alias tables and every lore name / short');
+  const drift = [];
+  for (const phrase of phrases) {
+    const got = voiceResult(phrase);
+    if (JSON.stringify(got) !== JSON.stringify(VOICE_MASTER_PARSE[phrase])) {
+      drift.push(`${phrase}: ${JSON.stringify(got)} (master ${JSON.stringify(VOICE_MASTER_PARSE[phrase])})`);
+    }
+  }
+  assert.deepEqual(drift, []);
+});
+
+test('Voice Commander: ordinary speech with lore words does not trigger a command (#125)', () => {
+  // Results recorded on master; the faction lore aliases must not change them.
+  const cases = [
+    ['harvest the vitrix', null],
+    ['defend the vitrix', null],
+    ['vitrix refinery', { action: 'build', params: { buildingType: 'refinery' } }],
+    ['orbital cannon', { action: 'build', params: { buildingType: 'superweapon' } }],
+    ['scout the orbital wreck', { action: 'train', params: { unitType: 'scout', count: 1 } }],
+    ['go to optical', null],
+    ['select executive', null],
+    ['executive charter-rig', null],
+    ['attack hostile', null],
+    ['select chitin units', null],
+    ['select all armored units', null],
+    ['go to the convoy', null],
+    ['move to vector', null],
+    ['attack the obsidian tower', null],
+    // "Nomad Land-Train" must not supply its own train verb.
+    ['attack the land train', null],
+    ['select the land train', null],
+    ['obelisk', { action: 'build', params: { buildingType: 'obelisk' } }],
+    ['build obelisk', { action: 'build', params: { buildingType: 'obelisk' } }],
+  ];
+  for (const [phrase, expected] of cases) {
+    assert.deepEqual(voiceResult(phrase), expected, phrase);
+  }
+  // With a train verb the full lore name is a train order (Aurelia's MCV), as the sweep below requires.
+  assert.deepEqual(voiceResult('train executive charter-rig'), {
+    action: 'train',
+    params: { unitType: 'mcv', count: 1 },
+  });
+  assert.deepEqual(voiceResult('train k-9 striker'), { action: 'train', params: { unitType: 'droid', count: 1 } });
+  assert.deepEqual(voiceResult('train three six-cell hive-truck'), {
+    action: 'train',
+    params: { unitType: 'swarmer', count: 3 },
+  });
+  assert.deepEqual(voiceResult('build sovereign spire'), { action: 'build', params: { buildingType: 'wonder' } });
+  assert.deepEqual(voiceResult('build spire'), { action: 'build', params: { buildingType: 'wonder' } });
+});
+
+// Card shorts that a generic alias also uses, with what they resolve to: the generic alias keeps its
+// master meaning (`obelisk` is the obelisk building; `catalyst` and `orbital` sit inside the generic
+// power phrases, so "build catalyst" stays no command, as on master).
+const VOICE_SHARED_SHORTS = {
+  buildings: {
+    'glassbone:wonder:OBELISK': 'obelisk',
+    'chitin:superweapon:CATALYST': null,
+    'aurelia:superweapon:ORBITAL': null,
+  },
+  units: {},
+  powers: {},
+};
+
+test('Voice Commander: build / train / fire with every faction lore name and card short resolves to that id (#125)', () => {
+  const verbs = { buildings: 'build', units: 'train', powers: 'fire' };
+  const keyOf = { buildings: 'buildingType', units: 'unitType', powers: 'powerType' };
+  const misses = [];
+  for (const fid of PLAYABLE_FACTIONS) {
+    for (const cat of ['buildings', 'units', 'powers']) {
+      for (const [id, entry] of Object.entries(FACTION_LORE[fid][cat])) {
+        for (const [kind, text] of [
+          ['name', entry.name],
+          ['short', entry.short],
+        ]) {
+          const sharedKey = `${fid}:${id}:${text}`;
+          const expected =
+            kind === 'short' && sharedKey in VOICE_SHARED_SHORTS[cat] ? VOICE_SHARED_SHORTS[cat][sharedKey] : id;
+          const r = parseVoiceCommand(`${verbs[cat]} ${text}`);
+          const got = r?.params?.[keyOf[cat]] ?? null;
+          if (got !== expected || (cat === 'units' && r?.params?.count !== 1)) {
+            misses.push(`${fid} ${cat} ${id} ${kind} "${text}" -> ${JSON.stringify(r?.params ?? null)}`);
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(misses, []);
+});
+
 test('All 30 new ElevenLabs v4 MP3s + 10 victory/defeat signoff MP3s exist on disk and are > 10 KB each', () => {
   const newCues = [
     'voice_online',
@@ -678,6 +799,14 @@ test('HoloCommsController handles 5 faction transmissions, Yard damage glitch st
     const holo = new HoloCommsController({ rootEl, overlayEl, audio: mockAudio, defaultFaction: 'ironbloom' });
     assert.equal(Object.keys(FACTION_HOLO_PROFILES).length, 5);
     assert.equal(getTransmissionMetaForCue('yard_critical').severity, 'critical');
+    assert.equal(getTransmissionMetaForCue('yard_under_attack', 'chitin').title, 'BROOD NEXUS WOUNDED');
+    assert.equal(getTransmissionMetaForCue('low_power', 'rustborn').title, 'DYNAMOS CHOKING');
+    assert.equal(getTransmissionMetaForCue('relic_picked_up', 'chitin').subtitle, 'Escort carrier to Brood Nexus.');
+    assert.equal(
+      getTransmissionMetaForCue('relic_picked_up', 'aurelia').subtitle,
+      'Escort carrier to Directorate Citadel.'
+    );
+    assert.equal(getTransmissionMetaForCue('relic_picked_up').subtitle, 'Escort carrier to Construction Yard.');
 
     for (const fac of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
       holo.showTransmission({ faction: fac, cue: 'voice_online', durationMs: 1200 });
@@ -689,16 +818,21 @@ test('HoloCommsController handles 5 faction transmissions, Yard damage glitch st
     // Yard damage glitch state escalation
     holo.notifyYardDamage(0.8);
     assert.equal(holo.getState().glitchLevel, 1);
+    // The yard-damage transmission names the faction's yard (last faction shown: rustborn) (#125).
+    assert.equal(holo.subtitle, 'Convoy Rig-Citadel under attack.');
     assert.equal(rootEl.classList.contains('is-glitch-light'), true);
     assert.equal(rootEl.dataset.signal, 'interference');
 
     holo.notifyYardDamage(0.45);
     assert.equal(holo.getState().glitchLevel, 2);
+    assert.equal(holo.title, 'RIG-HUB TAKING HEAVY FIRE');
     assert.equal(rootEl.classList.contains('is-glitch-heavy'), true);
     assert.equal(rootEl.dataset.signal, 'degraded');
 
     holo.notifyYardDamage(0.2);
     assert.equal(holo.getState().glitchLevel, 3);
+    assert.equal(holo.title, 'RIG-HUB FALLING APART');
+    assert.equal(holo.subtitle, 'ALL CREWS BACK TO CAMP // DEFEND HQ!');
     assert.equal(rootEl.classList.contains('is-critical'), true);
     assert.equal(rootEl.dataset.signal, 'critical');
 
@@ -785,6 +919,41 @@ test('Orbital Dreadnought cataclysm synth cues render multi-stage Web Audio grap
   }
 });
 
+test('Share links: audio and music URLs resolve against the boot root after the address becomes /r/<id> (#123)', async () => {
+  const { setAssetRoot, resolveAssetUrl } = await import('../src/engine/assetUrl.js');
+  // A plain relative URL, read after the rewrite, lands under /r/ and 404s.
+  assert.equal(
+    new URL('./assets/music/x.mp3', 'https://malfuture.com/r/abc123').href,
+    'https://malfuture.com/r/assets/music/x.mp3'
+  );
+  setAssetRoot('https://malfuture.com/?replay=abc123');
+  const prevFetch = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = async (url) => {
+    fetched.push(String(url));
+    return { ok: false, arrayBuffer: async () => null };
+  };
+  try {
+    assert.equal(resolveAssetUrl('./assets/sfx/a.mp3'), 'https://malfuture.com/assets/sfx/a.mp3');
+    assert.equal(resolveAssetUrl('/api/replays'), '/api/replays', 'only ./ URLs are rewritten');
+    const engine = new AudioEngine();
+    engine.ctx = { decodeAudioData: async () => null };
+    await engine._fetchDecodeVoice('aurelia', 'victory_signoff');
+    assert.deepEqual(fetched, [
+      'https://malfuture.com/assets/sfx/voices/aurelia/victory_signoff.mp3',
+      'https://malfuture.com/assets/sfx/voices/glassbone/victory_signoff.mp3',
+    ]);
+    for (const f of fetched) assert.ok(!f.includes('/r/'));
+    const src = ['audio.ts', 'music.ts', 'ambienceAudio.ts']
+      .map((f) => fs.readFileSync(path.resolve('src/engine', f), 'utf8'))
+      .join('\n');
+    assert.doesNotMatch(src, /fetch\(url\)|\.src = (track|spec)\.url/, 'every audio load goes through resolveAssetUrl');
+  } finally {
+    globalThis.fetch = prevFetch;
+    setAssetRoot(null);
+  }
+});
+
 test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest on-screen emitters, and stays outside AudioEngine 12-voice cap', () => {
   const MockCtx = createMockAudioContextClass();
   const prevWindow = globalThis.window;
@@ -831,7 +1000,7 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
         { x: 105, z: 96, kind: 'vent', intensity: 0.9, sound: 'amb_geo_flare' }, // ~9m -> geothermal
         { x: 112, z: 96, kind: 'hologram', intensity: 0.9, sound: 'amb_neon_buzz' }, // ~16m -> neon_crowd
         { x: 118, z: 96, kind: 'flare', intensity: 0.9, sound: 'amb_flare_roar' }, // ~22m -> flare
-        { x: 122, z: 120, kind: 'mist', intensity: 0.9, sound: 'amb_relic_hum' }, // ~35m -> crystal
+        { x: 122, z: 120, kind: 'mist', intensity: 0.9, sound: 'amb_relic_hum' }, // ~35m -> transformer
       ],
       urbanDistricts: [{ id: 'd0', kind: 'commercial', cx: 110, cz: 110, radius: 18 }],
     };
@@ -849,6 +1018,25 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
     assert.ok(activeBeds.includes('neon_crowd'), 'Third nearest on-screen emitter (neon_crowd) must claim a slot');
     assert.ok(!activeBeds.includes('harbor'), 'Off-screen emitter must not displace closer on-screen emitters');
 
+    // What reaches the audio graph: a few frames of gliding later, each active slot's gain node is
+    // driven above zero, the nearest emitter louder than a farther one, and panned to its side.
+    for (let i = 0; i < 20; i++) {
+      ambience.update(0.05, { sim: { weather: { enabled: true, type: 'clear' } }, map, camera });
+    }
+    const graphSlot = (bed) => {
+      const snap = ambience.getSlotStates().find((s) => s.active && s.bedKind === bed);
+      assert.ok(snap, `${bed} holds a slot`);
+      return ambience._slots[snap.index];
+    };
+    const near = graphSlot('pipeline');
+    const far = graphSlot('neon_crowd');
+    assert.ok(near.gainNode.gain.value > 0.01, 'the nearest bed is audible in the graph');
+    assert.ok(near.gainNode.gain.value > far.gainNode.gain.value, 'a nearer emitter plays louder');
+    assert.ok(far.panner.pan.value > near.panner.pan.value, 'an emitter to the right pans further right');
+    for (const slot of ambience._slots) {
+      if (!slot.bedKind) assert.equal(slot.gainNode.gain.value, 0, 'an idle slot stays silent');
+    }
+
     // AudioEngine's 12-voice one-shot SFX cap must remain completely untouched
     assert.equal(audio.getAudioTelemetry().activeVoices, 0);
 
@@ -862,10 +1050,10 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
     }
     const openLandBeds = ambience.getSlotStates().filter((s) => s.active && s.targetGain > 0.05);
     assert.equal(openLandBeds.length, 1);
-    assert.equal(openLandBeds[0].bedKind, 'crystal');
+    assert.equal(openLandBeds[0].bedKind, 'wind', 'the crystal themes play the wind bed');
 
-    // Verify all 10 beds & 5 one-shots URLs are exposed
-    assert.equal(Object.keys(SOUND_BED_URLS).length, 10);
+    // Verify all 9 beds & 5 one-shots URLs are exposed
+    assert.equal(Object.keys(SOUND_BED_URLS).length, 9);
     assert.equal(Object.keys(AMBIENCE_ONESHOT_URLS).length, 5);
 
     ambience.destroy();
@@ -882,11 +1070,33 @@ test('AmbienceAudioEngine spatial pan/zoom attenuation matches AudioEngine._spat
   globalThis.window = { AudioContext: MockCtx };
   try {
     const audio = new AudioEngine();
+    // Expected values come from the pre-#90 AudioEngine._spatialParams, so the shared helper
+    // cannot drift from the maths the one-shot SFX used before it was extracted.
     const cases = [
-      { listener: { x: 96, z: 96, height: 24, yaw: 0 }, wx: 114, wz: 96 },
-      { listener: { x: 96, z: 96, height: 72, yaw: 0 }, wx: 72, wz: 110 },
-      { listener: { x: 50, z: 120, height: 48, yaw: Math.PI / 4 }, wx: 85, wz: 92 },
-      { listener: { x: 100, z: 100, height: 36, yaw: -0.35 }, wx: 100, wz: 170 },
+      {
+        listener: { x: 96, z: 96, height: 24, yaw: 0 },
+        wx: 114,
+        wz: 96,
+        want: { gain: 0.710249, pan: 0.76, airFreq: 11273, audible: true, dist: 18 },
+      },
+      {
+        listener: { x: 96, z: 96, height: 72, yaw: 0 },
+        wx: 72,
+        wz: 110,
+        want: { gain: 0.234663, pan: -0.537634, airFreq: 8723, audible: true, dist: 27.784888 },
+      },
+      {
+        listener: { x: 50, z: 120, height: 48, yaw: Math.PI / 4 },
+        wx: 85,
+        wz: 92,
+        want: { gain: 0.173186, pan: 0.166322, airFreq: 7300, audible: true, dist: 44.82187 },
+      },
+      {
+        listener: { x: 100, z: 100, height: 36, yaw: -0.35 },
+        wx: 100,
+        wz: 170,
+        want: { gain: 0.014773, pan: -0.76, airFreq: 4239, audible: false, dist: 70 },
+      },
     ];
 
     for (const c of cases) {
@@ -903,7 +1113,12 @@ test('AmbienceAudioEngine spatial pan/zoom attenuation matches AudioEngine._spat
         panScale: 0.76,
         heightInfluence: 1.0,
       });
-      assert.deepEqual(shared, expected);
+      for (const field of ['gain', 'pan', 'dist']) {
+        assert.ok(Math.abs(shared[field] - c.want[field]) < 1e-6, `${field}: ${shared[field]} vs ${c.want[field]}`);
+        assert.ok(Math.abs(expected[field] - c.want[field]) < 1e-6, `AudioEngine ${field} drifted`);
+      }
+      assert.equal(shared.airFreq, c.want.airFreq);
+      assert.equal(shared.audible, c.want.audible);
 
       const assignments = selectAmbienceSlotAssignments(
         {
@@ -1055,24 +1270,794 @@ test('AmbienceAudioEngine one-shot scheduler is seed-deterministic, handles 404 
   }
 });
 
-test('ElevenLabs ambience beds & one-shots (#91): all 10 looping beds and 5 one-shots exist as non-empty MP3s', () => {
+test('ElevenLabs ambience beds & one-shots (#91): all 9 looping beds run 20 to 30 s and the 5 one-shots are short cues', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const bedEntries = Object.entries(SOUND_BED_URLS);
   const oneShotEntries = Object.entries(AMBIENCE_ONESHOT_URLS);
-  assert.equal(bedEntries.length, 10, `Expected 10 ambience bed URLs, got ${bedEntries.length}`);
+  assert.equal(bedEntries.length, 9, `Expected 9 ambience bed URLs, got ${bedEntries.length}`);
   assert.equal(oneShotEntries.length, 5, `Expected 5 ambience one-shot URLs, got ${oneShotEntries.length}`);
 
+  // Lengths read from the MPEG frames: #91 asks for 20 to 30 s beds; one-shots are short cues.
   for (const [id, url] of bedEntries) {
     const abs = path.join(rootDir, url.replace(/^\.\//, ''));
     assert.ok(fs.existsSync(abs), `Missing ElevenLabs ambience bed MP3 for ${id}: ${url}`);
-    const stat = fs.statSync(abs);
-    assert.ok(stat.size > 200_000, `Expected 22s loop bed ${url} > 200 KB, got ${stat.size} bytes`);
+    const seconds = mp3DurationSeconds(fs.readFileSync(abs));
+    assert.ok(seconds >= 20 && seconds <= 30, `Bed ${url} runs ${seconds.toFixed(2)} s, expected 20 to 30 s`);
+    assert.ok(seconds > 4 * AMBIENCE_LOOP_CROSSFADE_SEC, `Bed ${url} is long enough for the loop crossfade`);
   }
 
   for (const [id, url] of oneShotEntries) {
     const abs = path.join(rootDir, url.replace(/^\.\//, ''));
     assert.ok(fs.existsSync(abs), `Missing ElevenLabs ambience one-shot MP3 for ${id}: ${url}`);
-    const stat = fs.statSync(abs);
-    assert.ok(stat.size > 40_000, `Expected one-shot ${url} > 40 KB, got ${stat.size} bytes`);
+    const seconds = mp3DurationSeconds(fs.readFileSync(abs));
+    assert.ok(seconds >= 1.5 && seconds <= 5, `One-shot ${url} runs ${seconds.toFixed(2)} s, expected 1.5 to 5 s`);
   }
+});
+
+// Voice-queue test harness: a mock AudioContext complete enough for the robotic vocoder
+// chain to build, buffer sources that fire onended at their end or stop time on a fake
+// clock, and vitest fake timers advanced in step with ctx.currentTime.
+function setupVoiceTestAudio({ clipSec = 2.0 } = {}) {
+  vi.useFakeTimers();
+  const allSources = [];
+  const stoppedVoice = [];
+  const voiceBufs = new Set();
+  const baseClass = createMockAudioContextClass();
+  class VoiceMockCtx extends baseClass {
+    createGain() {
+      const g = super.createGain();
+      g.disconnected = false;
+      g.disconnect = function () {
+        this.disconnected = true;
+      };
+      g.gain.ramps = [];
+      const ramp = g.gain.linearRampToValueAtTime;
+      g.gain.linearRampToValueAtTime = function (val, t) {
+        this.ramps.push([val, t]);
+        return ramp.call(this, val, t);
+      };
+      return g;
+    }
+    createDelay() {
+      return createMockNode({ delayTime: createMockAudioParam(0) });
+    }
+    createStereoPanner() {
+      return createMockNode({ pan: createMockAudioParam(0) });
+    }
+    createBufferSource() {
+      const ctx = this;
+      const src = createMockNode({
+        buffer: null,
+        playbackRate: createMockAudioParam(1),
+        onended: null,
+        startAt: null,
+        stopAt: null,
+        ended: false,
+        start(when) {
+          this.startAt = typeof when === 'number' ? when : ctx.currentTime;
+        },
+        stop(when) {
+          this.stopAt = typeof when === 'number' ? when : ctx.currentTime;
+          if (voiceBufs.has(this.buffer)) stoppedVoice.push(this);
+        },
+      });
+      allSources.push(src);
+      return src;
+    }
+  }
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.window = { AudioContext: VoiceMockCtx };
+  // No voice file loads in these tests: every cue uses the injected buffers below.
+  globalThis.fetch = () => Promise.resolve({ ok: false, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) });
+  const audio = new AudioEngine();
+  audio.unlock();
+  audio._voiceBuffers.clear();
+  audio._voiceVariants.clear();
+  const setClip = (cue, sec) => {
+    const buf = audio.ctx.createBuffer(1, 48000, 48000);
+    buf.duration = sec;
+    voiceBufs.add(buf);
+    audio._voiceBuffers.set(`ironbloom/${cue}`, buf);
+    audio._voiceVariants.delete(`ironbloom/${cue}`);
+    return buf;
+  };
+  for (const cue of VOICE_CUES) setClip(cue, clipSec);
+
+  const starts = [];
+  audio.onAnnouncement((ev) => starts.push({ cue: ev.cue, at: audio.ctx.currentTime }));
+
+  const fireEnded = () => {
+    const now = audio.ctx.currentTime;
+    for (const src of allSources) {
+      if (src.ended || src.startAt === null) continue;
+      const dur = src.buffer?.duration;
+      const endAt = typeof dur === 'number' ? src.startAt + dur / (src.playbackRate.value || 1) : Infinity;
+      const at = Math.min(endAt, src.stopAt ?? Infinity);
+      if (now + 1e-9 >= at) {
+        src.ended = true;
+        src.onended?.();
+      }
+    }
+  };
+  const tick = async (sec, step = 0.02) => {
+    let left = sec;
+    if (left <= 0) {
+      await vi.advanceTimersByTimeAsync(0);
+      return;
+    }
+    while (left > 1e-9) {
+      const d = Math.min(step, left);
+      audio.ctx.currentTime += d;
+      fireEnded();
+      await vi.advanceTimersByTimeAsync(d * 1000);
+      left -= d;
+    }
+  };
+  const tickTo = (t, step) => tick(t - audio.ctx.currentTime, step);
+  const activeVoice = () => {
+    const src = audio._activeVoiceSource;
+    return src && voiceBufs.has(src.buffer) ? src : null;
+  };
+  const cleanup = () => {
+    audio.clearAnnouncements({ stopActive: true, fadeOutSec: 0, resetCooldowns: true });
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
+  };
+  return { audio, starts, stoppedVoice, setClip, tick, tickTo, activeVoice, cleanup };
+}
+
+// ironbloom: 0.075 s comms chirp, then the clip at playbackRate 0.96
+const lineSec = (clip = 2.0) => 0.075 + clip / 0.96;
+
+test('Announcer voice actually plays in the mock: vocoder chain builds, source starts and ends on the clock (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    await h.tick(0);
+    const src = h.activeVoice();
+    assert.ok(src, 'a voice buffer source must be live');
+    assert.ok(h.audio._voiceSafetyTimer !== null, 'a safety timer must be armed while the line plays');
+    assert.ok(h.audio._activeVoiceEnvelope, 'the per-line envelope must exist');
+    assert.equal(h.starts.length, 1);
+    await h.tick(lineSec() + 0.05);
+    assert.equal(src.ended, true);
+    assert.equal(h.audio._voicePlaying, false);
+    assert.equal(h.audio._activeVoiceSource, null);
+    assert.equal(h.audio._voiceSafetyTimer, null, 'finishing must clear the safety timer');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Announcer breathing gap is 1.2 s before Tier 1-3 lines and 0.25 s before Tier 4 lines (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    await h.tick(0.5);
+    assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true, 'Tier 3 queues behind the active line');
+    await h.tick(lineSec() + 1.5);
+    const first = h.starts.find((s) => s.cue === 'under_attack');
+    const second = h.starts.find((s) => s.cue === 'ion_storm');
+    assert.ok(first && second, 'both lines must play');
+    const gap3 = second.at - (first.at + lineSec());
+    assert.ok(gap3 >= 1.19 && gap3 <= 1.26, `Tier 3 gap must be 1.2 s, got ${gap3.toFixed(3)}`);
+
+    await h.tick(lineSec() + 2.0);
+    h.audio.clearAnnouncements({ resetCooldowns: true });
+    const t0 = h.audio.ctx.currentTime;
+    assert.equal(h.audio.playAnnouncement('relic_secured', 'ironbloom'), true);
+    await h.tick(0.2);
+    assert.equal(h.audio.playAnnouncement('superweapon_ready', 'ironbloom'), true);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'relic_secured', 'Tier 4 must not preempt an active Tier 3 line');
+    await h.tick(lineSec() + 0.6);
+    const secured = h.starts.find((s) => s.cue === 'relic_secured' && s.at >= t0);
+    const sw = h.starts.find((s) => s.cue === 'superweapon_ready');
+    assert.ok(secured && sw);
+    const gap4 = sw.at - (secured.at + lineSec());
+    assert.ok(gap4 >= 0.24 && gap4 <= 0.31, `Tier 4 gap must be 0.25 s, got ${gap4.toFixed(3)}`);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Announcer Tier 1 is immediate-or-drop, Tier 2 queues only into an empty queue, and expired lines are pruned (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.setClip('relic_secured', 6.0);
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('relic_secured', 'ironbloom'), true);
+    await h.tick(0.1);
+    assert.equal(h.audio.playAnnouncement('unit_ready', 'ironbloom'), false, 'Tier 1 dropped while a line plays');
+    assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true, 'Tier 3 queued into slot 1');
+    assert.equal(
+      h.audio.playAnnouncement('low_power', 'ironbloom'),
+      false,
+      'Tier 2 refused when the queue is not empty'
+    );
+    assert.equal(h.audio.playAnnouncement('voice_cmd_denied', 'ironbloom'), true, 'Tier 3 queued into slot 2');
+    assert.equal(h.audio.playAnnouncement('harvester_under_attack', 'ironbloom'), false, 'queue is capped at 2');
+
+    // Both Tier 3 lines expire (3.5 s TTL) long before the 6 s clip ends
+    await h.tickTo(10.0 + lineSec(6.0) + 2.0);
+    assert.deepEqual(
+      h.starts.map((s) => s.cue),
+      ['relic_secured'],
+      'expired Tier 3 lines must never play'
+    );
+    assert.equal(h.audio._voiceQueue.length, 0);
+
+    // Idle and past the gap: Tier 1 plays at once
+    assert.equal(h.audio.playAnnouncement('unit_ready', 'ironbloom'), true);
+    await h.tick(0);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'unit_ready');
+    assert.ok(h.activeVoice());
+    await h.tick(lineSec() + 0.1);
+    assert.equal(h.audio.playAnnouncement('research_complete', 'ironbloom'), true);
+    await h.tick(0);
+    assert.equal(h.audio._activeAnnouncement, null, 'Tier 2 waits out the 1.2 s gap');
+    assert.equal(
+      h.audio.playAnnouncement('construction_complete', 'ironbloom'),
+      false,
+      'Tier 1 dropped inside the gap'
+    );
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Announcer Tier 4 preempts an active Tier 2 line and Tier 5 stops the active source and flushes the queue (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('low_power', 'ironbloom'), true);
+    await h.tick(0.3);
+    const tier2Src = h.activeVoice();
+    assert.ok(tier2Src);
+    const stopsBefore = h.stoppedVoice.length;
+    assert.equal(h.audio.playAnnouncement('superweapon_ready', 'ironbloom'), true);
+    assert.equal(h.stoppedVoice.length, stopsBefore + 1, 'Tier 4 must stop exactly the active Tier 2 source');
+    assert.equal(h.stoppedVoice.at(-1), tier2Src);
+    await h.tick(0);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'superweapon_ready', 'Tier 4 starts without a gap');
+    assert.notEqual(h.activeVoice(), tier2Src);
+
+    // Tier 4 does not preempt Tier 4; queue a Tier 3 behind it, then Tier 5 arrives
+    await h.tick(0.3);
+    assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true);
+    const tier4Src = h.activeVoice();
+    const stops2 = h.stoppedVoice.length;
+    assert.equal(h.audio.playAnnouncement('defeat_signoff', 'ironbloom'), true);
+    assert.equal(h.stoppedVoice.length, stops2 + 1, 'Tier 5 must stop exactly the active source');
+    assert.equal(h.stoppedVoice.at(-1), tier4Src);
+    assert.equal(h.audio._voiceQueue.length, 0, 'Tier 5 flushes the queue');
+    await h.tick(0);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'defeat_signoff');
+    await h.tick(lineSec() + 3.0);
+    assert.equal(
+      h.starts.some((s) => s.cue === 'ion_storm'),
+      false,
+      'a line flushed by Tier 5 never plays'
+    );
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Announcer preemption fades the envelope out before the chain is disconnected (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('low_power', 'ironbloom'), true);
+    await h.tick(0.3);
+    const env = h.audio._activeVoiceEnvelope;
+    const src = h.activeVoice();
+    assert.ok(env && src);
+    const tCut = h.audio.ctx.currentTime;
+    assert.equal(h.audio.playAnnouncement('superweapon_ready', 'ironbloom'), true);
+    const lastRamp = env.gain.ramps.at(-1);
+    assert.ok(lastRamp && lastRamp[0] === 0, 'envelope must ramp to zero');
+    assert.ok(Math.abs(lastRamp[1] - (tCut + 0.05)) < 1e-6, 'ramp must end at the fade time');
+    assert.ok(Math.abs(src.stopAt - (tCut + 0.05)) < 1e-6, 'source must stop at the end of the fade');
+    assert.equal(env.disconnected, false, 'envelope must stay connected while the fade runs');
+    await h.tick(0.02);
+    assert.equal(env.disconnected, false, 'still fading at 20 ms');
+    await h.tick(0.06);
+    assert.equal(env.disconnected, true, 'envelope is disconnected once the fade has run');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('clearAnnouncements cancels the drain and safety timers, and nothing drains afterwards (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    await h.tick(0.1);
+    assert.ok(h.audio._voiceSafetyTimer !== null);
+    assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true);
+    // Let the first line end so the 1.2 s drain timer is pending
+    await h.tick(lineSec() + 0.1);
+    assert.equal(h.audio._voicePlaying, false);
+    assert.ok(h.audio._voiceDrainTimer !== null, 'drain timer pending during the gap');
+    h.audio.clearAnnouncements({ stopActive: true, fadeOutSec: 0.06 });
+    assert.equal(h.audio._voiceDrainTimer, null);
+    assert.equal(h.audio._voiceSafetyTimer, null);
+
+    // Same flush while a line is live (the defeat path): the safety timer goes too
+    h.audio.clearAnnouncements({ resetCooldowns: true });
+    assert.equal(h.audio.playAnnouncement('relic_secured', 'ironbloom'), true);
+    await h.tick(0.1);
+    assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true);
+    assert.ok(h.audio._voiceSafetyTimer !== null);
+    const startsBefore = h.starts.length;
+    h.audio.clearAnnouncements({ stopActive: true, fadeOutSec: 0.06 });
+    assert.equal(h.audio._voiceSafetyTimer, null);
+    assert.equal(h.audio._voiceDrainTimer, null);
+    assert.equal(h.audio._voicePlaying, false);
+    await h.tick(10.0, 0.05);
+    assert.equal(h.starts.length, startsBefore, 'no queued line may start after the flush');
+    assert.equal(h.audio._voicePlaying, false);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('clearAnnouncements({ stopActive: false }) lets the active line finish and the queue keeps working (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    await h.tick(0.1);
+    assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true);
+    const src = h.activeVoice();
+    h.audio.clearAnnouncements({ stopActive: false });
+    assert.equal(h.audio._voiceQueue.length, 0);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'under_attack', 'active line keeps playing');
+    await h.tick(lineSec());
+    assert.equal(src.ended, true);
+    assert.equal(h.audio._voicePlaying, false, 'the finished line must release the voice channel');
+    await h.tick(1.3);
+    assert.equal(h.audio.playAnnouncement('relic_secured', 'ironbloom'), true);
+    await h.tick(0);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'relic_secured');
+    assert.ok(h.activeVoice(), 'a later Tier 3 line starts a source');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Announcer category buckets, escalation override and cross-category suppression (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('unit_under_attack', 'ironbloom'), true);
+    await h.tick(0.1);
+    assert.equal(h.audio.playAnnouncement('enemy_detected', 'ironbloom'), false, 'recon suppressed after combat');
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true, 'higher combat rank overrides bucket');
+    assert.equal(h.audio.playAnnouncement('harvester_under_attack', 'ironbloom'), true, 'further escalation');
+    assert.deepEqual(
+      h.audio._voiceQueue.map((q) => q.cue),
+      ['harvester_under_attack'],
+      'an escalation replaces the lower-rank alert still queued'
+    );
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), false, 'lower rank than queued is refused');
+    await h.tick(lineSec() + 1.3);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'harvester_under_attack');
+    await h.tick(lineSec() + 0.1);
+    assert.equal(h.audio.playAnnouncement('unit_under_attack', 'ironbloom'), false, 'combat bucket holds 14 s');
+    assert.equal(
+      h.audio.playAnnouncement('construction_complete', 'ironbloom'),
+      false,
+      'macro muted after Tier 3 combat'
+    );
+
+    h.audio.clearAnnouncements({ resetCooldowns: true });
+    await h.tick(2.0);
+    assert.equal(h.audio.playAnnouncement('relic_picked_up', 'ironbloom'), true);
+    assert.equal(h.audio.playAnnouncement('relic_dropped', 'ironbloom'), false, 'relic_transit bucket shared');
+    assert.equal(h.audio.playAnnouncement('enemy_relic', 'ironbloom'), false, 'relic_transit bucket shared');
+    assert.equal(h.audio.playAnnouncement('relic_secured', 'ironbloom'), true, 'relic_milestone is its own bucket');
+    assert.equal(VOICE_CATEGORY_COOLDOWNS.relic_transit, 20);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('A queued cue that expires unplayed leaves no cooldown or suppression behind (#127)', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.setClip('relic_secured', 6.0);
+    h.audio.ctx.currentTime = 10.0;
+    assert.equal(h.audio.playAnnouncement('relic_secured', 'ironbloom'), true);
+    await h.tick(0.5);
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true, 'queued behind the long line');
+    await h.tickTo(10.0 + lineSec(6.0) + 0.3);
+    assert.equal(
+      h.starts.some((s) => s.cue === 'under_attack'),
+      false,
+      'under_attack expired (3.5 s TTL) without playing'
+    );
+    assert.equal(h.audio.playAnnouncement('enemy_detected', 'ironbloom'), true, 'recon is not suppressed by it');
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true, 'its cue cooldown was never spent');
+    await h.tick(1.5);
+    assert.equal(h.audio._activeAnnouncement?.cue, 'under_attack', 'and it plays once the breathing gap has run');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Fatigue backoff reaches 2.0x for combat_alert, recon and relic_transit and returns to 1.0x after 30 s calm (#127)', async () => {
+  const buckets = [
+    { cat: 'combat_alert', a: 'under_attack', refused: 'under_attack', b: 'under_attack', c: 'under_attack', wait: 14 },
+    {
+      cat: 'recon',
+      a: 'enemy_detected',
+      refused: 'enemy_detected',
+      b: 'enemy_detected',
+      c: 'enemy_detected',
+      wait: 28,
+    },
+    {
+      cat: 'relic_transit',
+      a: 'relic_picked_up',
+      refused: 'relic_dropped',
+      b: 'enemy_relic',
+      c: 'relic_dropped',
+      wait: 20,
+    },
+  ];
+  for (const bk of buckets) {
+    const h = setupVoiceTestAudio();
+    try {
+      const base = VOICE_CATEGORY_COOLDOWNS[bk.cat];
+      const t0 = 10.0;
+      h.audio.ctx.currentTime = t0;
+      assert.equal(h.audio.playAnnouncement(bk.a, 'ironbloom'), true, `${bk.cat}: first line`);
+      await h.tick(0);
+      assert.equal(h.audio._activeAnnouncement?.catCooldown, base, `${bk.cat}: first line at 1.0x`);
+      await h.tick(3.0);
+      assert.equal(h.audio.playAnnouncement(bk.refused, 'ironbloom'), false, `${bk.cat}: refused trigger`);
+
+      // Third trigger, inside 30 s of the refused one: 2.0x
+      const t1 = t0 + lineSec() + bk.wait + 1.0;
+      await h.tickTo(t1, 0.1);
+      assert.equal(h.audio.playAnnouncement(bk.b, 'ironbloom'), true, `${bk.cat}: line after the 1.0x cooldown`);
+      await h.tick(0);
+      assert.equal(h.audio._activeAnnouncement?.catCooldown, base * 2, `${bk.cat}: third trigger reaches 2.0x`);
+
+      // A trigger after 1.0x but before 2.0x would have expired is refused
+      await h.tickTo(t1 + lineSec() + base + 1.0, 0.1);
+      const tRefused = h.audio.ctx.currentTime;
+      assert.equal(h.audio.playAnnouncement(bk.c, 'ironbloom'), false, `${bk.cat}: held by the 2.0x cooldown`);
+
+      // 30 s with no trigger at all, past the 2.0x cooldown: back to 1.0x
+      await h.tickTo(Math.max(tRefused + 30.5, t1 + lineSec() + base * 2 + 0.5), 0.1);
+      assert.equal(h.audio.playAnnouncement(bk.c, 'ironbloom'), true, `${bk.cat}: line after calm`);
+      await h.tick(0);
+      assert.equal(h.audio._activeAnnouncement?.catCooldown, base, `${bk.cat}: back to 1.0x after 30 s calm`);
+    } finally {
+      h.cleanup();
+    }
+  }
+});
+
+function relicTestSim(localTeam = 0) {
+  const sim = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
+  sim.localTeam = localTeam;
+  sim.drainAudioEvents();
+  const relic = sim.relics.relics[0];
+  assert.ok(relic, 'orbital_graveyard must spawn a Singularity Core');
+  relic.cooldown = 0;
+  const carrier = (team) => {
+    const u = sim.spawnUnit(team, 'engineer', relic.x, relic.z);
+    u.x = relic.x;
+    u.z = relic.z;
+    return u;
+  };
+  const announces = () => sim.drainAudioEvents().filter((e) => e.kind === 'announce');
+  return { sim, relic, carrier, announces };
+}
+
+const voiceCtx = (localTeam, overrides = {}) => ({
+  gameOver: false,
+  isOwnOrAlly: (team) => team === localTeam,
+  inViewport: () => false,
+  ...overrides,
+});
+
+test('Relic tug-of-war: per-core voice throttle on swaps, own-team drops request a voice, events kept when not voiced (#127)', () => {
+  const { sim, relic, carrier, announces } = relicTestSim(0);
+
+  sim.time = 10.0;
+  const enemy = carrier(1);
+  assert.ok(sim.relics.tryPickup(enemy, relic.id));
+  const pick1 = announces().find((e) => e.cue === 'enemy_relic');
+  assert.ok(pick1, 'first enemy pickup emits enemy_relic');
+  assert.notEqual(pick1.voiced, false, 'first pickup is voiced');
+  assert.equal(shouldVoiceAnnounceEvent(pick1, voiceCtx(0)), true);
+  assert.equal(relic.lastAlertTime, 10.0);
+
+  // Enemy drop 2 s later: inside the 20 s window and not the viewer's team, so it goes through
+  // the 12 s relic ping dedup (the pickup ping at this spot holds it); the drop SFX still plays
+  sim.time = 12.0;
+  assert.ok(sim.relics.dropFromCarrier(enemy));
+  const dropEvents = sim.drainAudioEvents();
+  assert.ok(
+    dropEvents.some((e) => e.kind === 'relic_dropped'),
+    'drop SFX still plays'
+  );
+  assert.equal(
+    dropEvents.some((e) => e.kind === 'announce' && e.cue === 'relic_dropped'),
+    false,
+    'a throttled enemy drop adds no second relic ping'
+  );
+  assert.equal(relic.lastAlertTime, 10.0, 'a throttled drop does not move the stamp');
+
+  // Rapid own pickup 3 s after the first: throttled (18 s), pickup SFX and popup still fire
+  sim.time = 13.0;
+  relic.cooldown = 0;
+  const own = carrier(0);
+  assert.ok(sim.relics.tryPickup(own, relic.id));
+  const swapEvents = sim.drainAudioEvents();
+  assert.ok(
+    swapEvents.some((e) => e.kind === 'relic_pickup'),
+    'pickup SFX still plays'
+  );
+  const swapAnnounce = swapEvents.find((e) => e.kind === 'announce' && e.cue === 'relic_picked_up');
+  assert.ok(!swapAnnounce || swapAnnounce.voiced === false, 'a pickup inside 18 s is never voiced');
+
+  // Own drop inside the window: delivered past the ping dedup and voiced for the own team
+  sim.time = 14.0;
+  assert.ok(sim.relics.dropFromCarrier(own));
+  const ownDrop = announces().find((e) => e.cue === 'relic_dropped');
+  assert.ok(ownDrop, 'an own-team drop is never swallowed by the 12 s relic ping dedup');
+  assert.equal(ownDrop.voiceForTeam, 0);
+  assert.equal(shouldVoiceAnnounceEvent(ownDrop, voiceCtx(0)), true, 'own-team drops pass the consumer voice check');
+  assert.equal(shouldVoiceAnnounceEvent(ownDrop, voiceCtx(1)), false, 'the same drop is not voiced for the enemy');
+
+  // 18 s after the last voiced alert, a pickup is voiced again
+  sim.time = 28.5;
+  relic.cooldown = 0;
+  const enemy2 = carrier(1);
+  assert.ok(sim.relics.tryPickup(enemy2, relic.id));
+  const pick2 = announces().find((e) => e.cue === 'enemy_relic');
+  assert.ok(pick2 && pick2.voiced !== false, 'pickup after 18 s is voiced');
+  assert.equal(relic.lastAlertTime, 28.5);
+});
+
+function runRelicSwapScript(viewerTeam) {
+  const { sim, relic, carrier } = relicTestSim(viewerTeam);
+  const events = [];
+  for (let i = 0; i < 6; i++) {
+    const team = i % 2;
+    sim.time = 100 + i * 2;
+    relic.cooldown = 0;
+    const u = carrier(team);
+    assert.ok(sim.relics.tryPickup(u, relic.id), `swap ${i}: pickup`);
+    events.push(...sim.drainAudioEvents());
+    sim.time = 101 + i * 2;
+    assert.ok(sim.relics.dropFromCarrier(u), `swap ${i}: drop`);
+    events.push(...sim.drainAudioEvents());
+  }
+  return events.filter((e) => e.kind === 'announce' && e.pingKind === 'relic');
+}
+
+test('A bystander gets one relic ping from six quick swaps at one spot; the dropping team still gets its own drops (#127)', () => {
+  const bystander = runRelicSwapScript(2);
+  assert.equal(bystander.length, 1, 'viewer on a third team: throttled drops go through the 12 s relic ping dedup');
+  assert.equal(bystander[0].cue, 'enemy_relic', 'the one ping is the first, voiced pickup');
+
+  const team0View = runRelicSwapScript(0);
+  const ownDrops = team0View.filter((e) => e.cue === 'relic_dropped' && e.voiceForTeam === 0);
+  assert.equal(ownDrops.length, 3, 'each of the viewer team’s own drops arrives');
+  assert.equal(
+    team0View.filter((e) => e.cue === 'relic_dropped' && e.voiceForTeam === 1).length,
+    0,
+    'the enemy’s throttled drops are deduplicated'
+  );
+});
+
+test('A core revealed and picked up 5 s later at the same spot still gets its pickup ping and a voiced event (#127)', () => {
+  const { sim, announces } = relicTestSim(0);
+  sim.time = 50.0;
+  const fresh = sim.relics.spawnRelicAt(sim.relics.relics[0].x + 30, sim.relics.relics[0].z, { expose: true });
+  assert.ok(fresh);
+  assert.ok(
+    announces().some((e) => e.cue === 'relic_detected'),
+    'reveal ping fires first'
+  );
+  sim.time = 55.0;
+  const u = sim.spawnUnit(1, 'engineer', fresh.x, fresh.z);
+  u.x = fresh.x;
+  u.z = fresh.z;
+  fresh.cooldown = 0;
+  assert.ok(sim.relics.tryPickup(u, fresh.id));
+  const pick = announces().find((e) => e.cue === 'enemy_relic');
+  assert.ok(pick, 'pickup ping is not eaten by the reveal ping dedup');
+  assert.notEqual(pick.voiced, false);
+  assert.ok(
+    sim.alertPings.some((p) => p.cue === 'enemy_relic'),
+    'the radar ping is on the map'
+  );
+  assert.equal(fresh.lastAlertTime, 55.0, 'the stamp is spent only on a delivered ping');
+});
+
+test('Relic voice-throttle state is the same whichever team is watching (#127)', () => {
+  const run = (localTeam) => {
+    const { sim, relic, carrier } = relicTestSim(localTeam);
+    sim.time = 10.0;
+    const a = carrier(1);
+    sim.relics.tryPickup(a, relic.id);
+    sim.time = 12.0;
+    sim.relics.dropFromCarrier(a);
+    sim.time = 13.0;
+    relic.cooldown = 0;
+    const b = carrier(0);
+    sim.relics.tryPickup(b, relic.id);
+    sim.time = 14.0;
+    sim.relics.dropFromCarrier(b);
+    sim.time = 33.0;
+    relic.cooldown = 0;
+    const c = carrier(1);
+    sim.relics.tryPickup(c, relic.id);
+    sim.time = 35.0;
+    sim.relics.dropFromCarrier(c);
+    // lastAlertTime round-trips through the net row and the save
+    const viaNet = relicTestSim(localTeam).sim;
+    viaNet.relics.applyNet(sim.relics.packNet());
+    assert.equal(viaNet.relics.relics[0].lastAlertTime, relic.lastAlertTime, 'applyNet restores lastAlertTime');
+    const viaSave = relicTestSim(localTeam).sim;
+    viaSave.relics.restore(sim.relics.serialize());
+    assert.equal(viaSave.relics.relics[0].lastAlertTime, relic.lastAlertTime, 'restore keeps lastAlertTime');
+    assert.equal(relic.lastAlertTime, 33.0);
+    return {
+      net: JSON.stringify(sim.relics.packNet().relics),
+      save: JSON.stringify(sim.relics.serialize().relics.map((r) => [r.id, r.lastAlertTime])),
+    };
+  };
+  const asTeam0 = run(0);
+  const asTeam1 = run(1);
+  assert.equal(asTeam0.net, asTeam1.net, 'packNet relic rows must not depend on localTeam');
+  assert.equal(asTeam0.save, asTeam1.save, 'saved lastAlertTime must not depend on localTeam');
+  assert.ok(asTeam0.net.length > 2);
+});
+
+test('shouldVoiceAnnounceEvent skips the voice after gameOver, for unvoiced events and for on-screen Tier 2 cues (#127)', () => {
+  const ctx = voiceCtx(0);
+  assert.equal(shouldVoiceAnnounceEvent({ cue: 'under_attack' }, ctx), true);
+  assert.equal(shouldVoiceAnnounceEvent({ cue: 'under_attack' }, { ...ctx, gameOver: true }), false, 'gameOver');
+  assert.equal(
+    shouldVoiceAnnounceEvent({ cue: 'path_blocked' }, ctx),
+    false,
+    'path_blocked plays an alert, not a voice'
+  );
+  assert.equal(shouldVoiceAnnounceEvent({ cue: null }, ctx), false);
+  assert.equal(shouldVoiceAnnounceEvent({ cue: 'under_attack', voiced: false }, ctx), false, 'yard hit');
+  assert.equal(shouldVoiceAnnounceEvent({ cue: 'relic_dropped', voiced: false, voiceForTeam: 0 }, ctx), true);
+  const onScreen = { ...ctx, inViewport: () => true };
+  assert.equal(shouldVoiceAnnounceEvent({ cue: 'enemy_detected', wx: 10, wz: 10 }, onScreen), false, 'on screen');
+  assert.equal(
+    shouldVoiceAnnounceEvent({ cue: 'under_attack', wx: 10, wz: 10 }, onScreen),
+    true,
+    'never for criticals'
+  );
+});
+
+test('Simulation applies 15s fog hysteresis and emits each disaster announcement once', () => {
+  // 2. Fog-edge 15s hysteresis & disaster single-emission
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.drainAudioEvents();
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const enemy = sim.spawnUnit(1, 'scout', yard.x + 6, yard.z);
+  sim.step(SIM_DT);
+  const det1 = sim.drainAudioEvents().filter((e) => e.kind === 'announce' && e.cue === 'enemy_detected');
+  assert.equal(det1.length, 1, 'First entry emits enemy_detected once');
+
+  // Move enemy out of sight for < 15s and bring back -> must NOT re-fire enemy_detected
+  enemy.x = 370;
+  enemy.z = 370;
+  sim.time += 5.0;
+  sim._updateFog();
+  enemy.x = yard.x + 6;
+  enemy.z = yard.z;
+  sim.time += 1.0;
+  sim._updateFog();
+  const detQuick = sim.drainAudioEvents().filter((e) => e.kind === 'announce' && e.cue === 'enemy_detected');
+  assert.equal(detQuick.length, 0, 'Fog-edge flicker (< 15s) must not re-fire enemy_detected');
+
+  // Move out of sight for >= 15s + clear ping cooldown -> can re-detect
+  enemy.x = 370;
+  enemy.z = 370;
+  sim.time += 16.0;
+  sim._updateFog();
+  enemy.x = yard.x + 6;
+  enemy.z = yard.z;
+  sim.time += 1.0;
+  sim._updateFog();
+  const detAfter15 = sim.drainAudioEvents().filter((e) => e.kind === 'announce' && e.cue === 'enemy_detected');
+  assert.equal(detAfter15.length, 1, 'Enemy re-appearing after >= 15s out of sight re-triggers detection');
+
+  // Disaster single emission: triggerDisaster('ion_storm') emits ion_storm announce exactly once
+  sim.drainAudioEvents();
+  sim.disasters?.triggerDisaster?.('ion_storm');
+  const ionEvs = sim.drainAudioEvents().filter((e) => e.kind === 'announce' && e.cue === 'ion_storm');
+  assert.equal(ionEvs.length, 1, 'Ion storm disaster must emit ion_storm announcement exactly once');
+});
+
+test('rain plays once and quietly, the crystal tone is gone and horns sit low', () => {
+  const camera = { targetX: 100, targetZ: 100, height: 48, yaw: 0 };
+  const rainBeds = (list) => list.filter((c) => c.bedKind === 'rain_metal');
+  const raining = { weather: { enabled: true, type: 'downpour', precipIntensity: 1 } };
+
+  // A clear rain theme map plays one quiet rain bed as its open-land bed.
+  const rainTheme = { seed: 7, mapTheme: { ambience: 'neon_downpour' }, ambientEmitters: [], sceneSites: [] };
+  const dry = rainBeds(
+    selectAmbienceSlotAssignments({ map: rainTheme, camera, sim: { weather: { type: 'clear' } } }, 6)
+  );
+  assert.equal(dry.length, 1, 'the rain theme plays its bed when dry');
+  assert.ok(dry[0].targetGain <= 0.3, `the rain theme bed sits low (got ${dry[0].targetGain})`);
+  assert.equal(dry[0].spatial.airFreq, WEATHER_RAIN_AIR_FREQ, 'the rain theme bed rolls off the hiss');
+
+  // Rain over a rain theme still plays one rain bed, never the weather bed and the theme bed together.
+  const wet = rainBeds(selectAmbienceSlotAssignments({ map: rainTheme, camera, sim: raining }, 6));
+  assert.equal(wet.length, 1, 'rain over a rain theme plays one rain bed');
+  assert.equal(wet[0].sourceType, 'weather');
+  assert.ok(wet[0].targetGain <= 0.3, `downpour rain stays quiet (got ${wet[0].targetGain})`);
+
+  // Rain over another theme adds the rain bed at a background level beside the theme bed.
+  const windTheme = { seed: 7, mapTheme: { ambience: 'wind_dust' }, ambientEmitters: [], sceneSites: [] };
+  const mixed = selectAmbienceSlotAssignments({ map: windTheme, camera, sim: raining }, 6);
+  assert.equal(rainBeds(mixed).length, 1);
+  assert.ok(rainBeds(mixed)[0].targetGain <= 0.3);
+  assert.ok(
+    mixed.some((c) => c.bedKind === 'wind'),
+    'the theme bed still plays under the rain'
+  );
+
+  // The wobbling crystal bed is removed: no source resolves to it and its file is gone.
+  assert.ok(!('crystal' in SOUND_BED_URLS));
+  for (const raw of ['crystal_chime', 'spire_resonance']) {
+    assert.equal(resolveThemeAmbienceBed(raw), 'wind', `${raw} theme plays the wind bed`);
+  }
+  for (const raw of ['amb_relic_hum', 'crystal', 'crystal_field', 'relic_vault', 'spire_glow']) {
+    assert.ok(resolveSoundBedKind(raw, 'wind') in SOUND_BED_URLS, `${raw} resolves to a shipped bed`);
+  }
+  assert.equal(resolveSoundBedKind('amb_relic_hum', 'wind'), 'transformer');
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  assert.ok(!fs.existsSync(path.join(rootDir, 'assets/sfx/amb_crystal.mp3')), 'the crystal bed file is removed');
+
+  // Horns: the ambience ship horn and the maglev dock horn both play well under other sounds.
+  assert.ok(AMBIENCE_ONESHOT_GAIN_TRIM.ship_horn <= 0.4);
+  for (const [kind, trim] of Object.entries(AMBIENCE_ONESHOT_GAIN_TRIM)) {
+    assert.ok(kind in AMBIENCE_ONESHOT_URLS && trim > 0 && trim <= 1, `${kind} trim is a cut, not a boost`);
+  }
+  assert.ok(EXPANSION_SFX_MANIFEST.maglev_horn.gain <= 0.3, 'the maglev horn sample plays at 0.3 or less');
+});
+
+test('the maglev horn is silent past its range instead of a quiet far-off call', () => {
+  const audio = new AudioEngine();
+  audio.listener = { x: 0, z: 0, height: 48, yaw: 0 };
+  const played = [];
+  audio._ready = () => true;
+  audio.muted = false;
+  audio.volume = 1;
+  audio.masterVolume = 1;
+  audio._playSample = (cue, opts) => {
+    played.push({ cue, gain: opts.gain });
+    return 'played';
+  };
+  assert.equal(audio.playExpansionSfx('maglev_horn', { wx: 400, wz: 400 }), false, 'a far train docks unheard');
+  assert.equal(played.length, 0);
+  assert.equal(audio.playExpansionSfx('maglev_horn', { wx: 10, wz: 0 }), true, 'a nearby train sounds its horn');
+  assert.equal(played.length, 1);
+  // Other expansion cues keep their floor and still reach the player from afar.
+  assert.equal(audio.playExpansionSfx('crate_alarm', { wx: 400, wz: 400 }), true);
 });

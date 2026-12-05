@@ -20,6 +20,8 @@ import {
 
 export { drawWorldGraphDiagram, extractWorldGraphDiagramData, resolveThemeAccentColor };
 
+// These tips show on the boot splash, before a faction is chosen, so they keep the generic
+// unit and building names on purpose (#125); in-match text uses the faction lore names.
 export const BOOT_TACTICAL_TIPS: readonly string[] = Object.freeze([
   'Vitrix crystal veins are finite — expand early toward contested Voltaic & Starfire fields.',
   'Alloy Smelters spawn a free Salvage Crawler; escort Crawlers to mid-map scrap yards.',

@@ -14,23 +14,54 @@ import type {
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { WakeLockManager } from './engine/wakeLock.js';
-import { AudioEngine } from './engine/audio.js';
+import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
 import { AmbienceAudioEngine } from './engine/ambienceAudio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import {
   applyCameraPathPose,
   buildMatchIntroPath,
+  findNearestDecorationLandmark,
   sampleCameraPath,
   type CameraPath,
   type CameraPose,
 } from './engine/cameraPath.js';
+import {
+  INTRO_STINGER_SKIP_FADE_SEC,
+  INTRO_WAVE_PRE_FRONT,
+  MATCH_INTRO_DURATION_SEC,
+  introDayGradeAt,
+  introWaveAt,
+  packIntroWavePath,
+} from './engine/introTimeline.js';
+import {
+  CINEMATIC_RETURN_GLIDE_DURATION_SEC,
+  OPENING_GLIDE_DURATION_SEC,
+  canCancelCameraGlide,
+  createCameraGlide,
+  isCameraGlideLocked,
+  resolveOpeningGlideStart,
+  stepCameraGlide,
+  type CameraGlideState,
+} from './engine/cameraGlide.js';
 import { createModelLibrary } from './assets/models.js';
-import { SIM_DT, FACTIONS, MAPS, BUILDINGS, UNITS, RESEARCH, POWERS, getDefName } from './game/config.js';
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
+import {
+  SIM_DT,
+  FACTIONS,
+  MAPS,
+  BUILDINGS,
+  UNITS,
+  RESEARCH,
+  POWERS,
+  getDefName,
+  getHoloCueMeta,
+} from './game/config.js';
+import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
 import { getSceneKitLore } from './game/mapObjects.js';
-import { Simulation, type SimBuildingState, type SimFog, type SimUnitState } from './game/simulation.js';
+import { resolveSkirmishSeed } from './game/map/constants.js';
+import { Simulation, validateSavedMatchPayload, type SimBuildingState, type SimUnitState } from './game/simulation.js';
+import { VersionMismatchError, versionRefusalMessage } from './game/versionRefusal.js';
 import {
   InputController,
   type InputAudioLike,
@@ -41,11 +72,38 @@ import {
 import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.js';
 import { StorageManager } from './game/storageManager.js';
 import type { SavePayloadLike } from './game/storageWorker.js';
-import { ReplayManager, type ReplayData, type ReplaySimLike } from './game/replayManager.js';
-import { HUDController, type HudSimLike, type PerfGovernorState } from './ui/hud.js';
-import { MinimapController, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
+import {
+  ReplayManager,
+  REPLAY_SIM_VERSION,
+  resolveMatchWinner,
+  KEYFRAME_INTERVAL_TICKS,
+  computeSimCheckpointHash,
+  type ReplayData,
+  type ReplaySimLike,
+} from './game/replayManager.js';
+import {
+  applyEnvironmentSettings,
+  buildReplaySummary,
+  discardPendingSimEvents as discardSimEventQueue,
+  endgameSignoffCue,
+  handOffSlotToAi,
+  ReplayEventTracker,
+  runEnvironmentOverride,
+} from './game/replaySession.js';
+import {
+  HUDController,
+  computeBuildShortfall,
+  formatFundsToastDetail,
+  getEffectiveItemCost,
+  type HudSimLike,
+  type PerfGovernorState,
+} from './ui/hud.js';
+import { MinimapController, minimapViewOptions, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
+import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
   DialogsController,
+  getReplayPovLabel,
+  getReplayProgress,
   type AutosaveSummary,
   type DialogsSettingsState,
   type EndgameDebriefData,
@@ -55,7 +113,7 @@ import {
 } from './ui/dialogs.js';
 import { BootSplashController } from './ui/bootSplash.js';
 import { HoloCommsController } from './ui/holoComms.js';
-import { createMatchIntroOverlay } from './ui/matchIntro.js';
+import { createMatchIntroOverlay, installMatchIntroSkipGuard } from './ui/matchIntro.js';
 import { installSafariHintGuard, installAnchoredContainerQueries } from './ui/popoverHelpers.js';
 import {
   NetSession,
@@ -69,19 +127,27 @@ import {
   type NetIntroStartPayload,
   type NetMatchStartPayload,
   type NetSnapshot,
+  replayFitsGuestTransfer,
 } from './net/netSync.js';
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
 import { normalizeRoomCode } from './net/p2p.js';
 import { WebMcpBridge, type WebMcpSimLike } from './net/webmcp.js';
-import { LocalAiManager, FACTION_AI_PERSONAS } from './ai/localAi.js';
+import {
+  ObserverGate,
+  PovViewCache,
+  SpectatorBypass,
+  isVoiceActionAllowedWhileObserving,
+} from './game/observerGate.js';
+import { LocalAiManager, FACTION_AI_PERSONAS, buildDeterministicOrbitalDebrief } from './ai/localAi.js';
 import {
   computeReviewPoses,
+  computeSceneReviewPoses,
   normalizeTimeOfDay,
   PRESET_MAP_IDS,
   REVIEW_FIXED_TIME_SEC,
   REVIEW_NIGHT_TIME_OF_DAY,
   type ReviewPose,
-} from './game/reviewPoses.js';
+} from './dev/reviewPoses.js';
 import {
   applyReviewPoseToCamera,
   parseReviewUrlParams,
@@ -89,22 +155,25 @@ import {
   type ReviewDebugApi,
   type ReviewLoadMapOptions,
 } from './dev/reviewMode.js';
-import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike } from './game/types.js';
+import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from './game/types.js';
 import {
   DEFAULT_MATCH_INTRO_MODE,
   DEFAULT_RESET_CAMERA_AT_START,
   MatchIntroSession,
   advanceHeldSimulation,
+  isSimClockHeld,
   loadIntroSettings,
+  nextTrackedZoomHeight,
   markMapVisited,
   normalizeMatchIntroMode,
   prefersReducedMotion,
   resolveMatchCameraPose,
   saveIntroSettings,
   shouldPlayMatchIntro,
+  shouldPlayOpeningGlide,
   type IntroCameraPose,
   type MatchIntroMode,
-} from './game/introSettings.js';
+} from './ui/introSettings.js';
 
 interface MainSettings extends DialogsSettingsState {
   masterVol: number;
@@ -149,6 +218,7 @@ interface ProceduralOpts {
 }
 
 interface MatchSlotOpt {
+  name?: string;
   faction?: string;
   difficulty?: string;
   [key: string]: unknown;
@@ -197,17 +267,16 @@ interface MatchOpts {
   isNetClient?: boolean;
   isMultiplayer?: boolean;
   isReplay?: boolean;
-  isReconnect?: boolean;
-  isLoadedSave?: boolean;
-  skipIntro?: boolean;
   matchIntroMode?: 'always' | 'first_visit' | 'never';
   resetCameraAtStart?: boolean;
   savedZoom?: number;
-  holdSimulationDuringIntro?: boolean;
   onIntroStart?: (info: MatchIntroSnapshot) => void;
   onIntroTitleHit?: (info: MatchIntroSnapshot) => void;
   onIntroComplete?: (info: MatchIntroSnapshot) => void;
   onIntroSkip?: (info: MatchIntroSnapshot) => void;
+  dayNightEnabled?: boolean;
+  weatherEnabled?: boolean;
+  timeOfDay?: number;
   startPaused?: boolean;
   immediateAudio?: boolean;
   [key: string]: unknown;
@@ -332,6 +401,13 @@ const nextFrame = (): Promise<void> =>
     setTimeout(done, 48);
   });
 
+/**
+ * The phone "spectate" bypass a `?replay=` link offers. `initApp` starts it and redraws the mobile
+ * gate when it changes; the lobby, saved-match restores and new matches end it through
+ * `spectatorBypassEnds`, so a share link unlocks spectating only.
+ */
+const spectatorBypass = new SpectatorBypass();
+
 async function main(): Promise<void> {
   const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
   const overlayCanvas = document.getElementById('ui-overlay') as HTMLCanvasElement | null;
@@ -391,7 +467,7 @@ async function main(): Promise<void> {
   let bootSplashRef: BootSplashController | null = null;
   function unlockAudio(): void {
     audio.unlock();
-    ambience.unlock(audio.ctx);
+    ambience.unlock(audio.ctx, audio.getAmbienceOutput());
     music.unlock();
     bootSplashRef?.syncAudio?.(music.getState());
     if (music.unlocked && !music._pendingStart) {
@@ -464,6 +540,28 @@ async function main(): Promise<void> {
   let defeatSequencePending = false;
   let currentReplaySpeed = 1;
   const getLocalTeam = (): number => sim?.localTeam ?? sim?.playerTeam ?? 0;
+  const getReplayRecorderState = () => ({
+    recording: replayManager.isRecording(),
+    playback: Boolean(replayManager.playback),
+  });
+  // One observer flag for every local command path: replay playback (playing, paused or seeking)
+  // and spectator hosting are read-only. Guest commands and recorded replay commands bypass it.
+  const observerGate = new ObserverGate(() => ({
+    playbackActive: Boolean(replayManager.playback),
+    spectatorHost: Boolean(netSession.isSpectatorHost),
+    localTeam: getLocalTeam(),
+  }));
+  const isObserving = (): boolean => observerGate.isObserving();
+  // Fog POV while observing: a render-only view; never written into sim.localTeam.
+  let povTeam = -1;
+  const povViews = new PovViewCache<Simulation>();
+  const getRenderSim = (): Simulation | null => {
+    if (!sim) return null;
+    if (povTeam < 0 || !isObserving()) return sim;
+    const v = povViews.get(sim, povTeam);
+    v.refresh();
+    return v.view;
+  };
 
   audio.onAnnouncement(({ cue, faction }) => {
     holoComms.showTransmission({ cue, faction });
@@ -528,10 +626,15 @@ async function main(): Promise<void> {
     if (sim?.isCinematicLocked?.()) {
       return true;
     }
-    if (replayManager.playback?.playing) {
+    if (isObserving()) {
       return true;
     }
     if (netSession.isGuest()) {
+      netSession.sendCommand(cmd, payload);
+      return true;
+    }
+    if (netSession.isHost() && netSession.isIntroHoldActive()) {
+      // The host's own orders wait for the agreed start in the same queue as its guests' (#108)
       netSession.sendCommand(cmd, payload);
       return true;
     }
@@ -558,6 +661,8 @@ async function main(): Promise<void> {
       online: netSession.isOnline(),
       isHost: netSession.isHost(),
       isGuest: netSession.isGuest(),
+      isSpectatorHost: netSession.isSpectatorHost,
+      hostName: lobby?.hostName || netSession.callsign,
       publicMode: mmState.isPublicMode,
       publicListed: mmState.isListed,
       lobbyState: lobby,
@@ -576,12 +681,17 @@ async function main(): Promise<void> {
 
   const computeMatchmakerLobbyMeta = (lobbyState: LobbyState | null | undefined) => {
     const slots = Array.isArray(lobbyState?.slots) ? lobbyState.slots : [];
-    const humanCount = slots.filter((s) => s && s.type === 'human').length || 1;
+    const isSpectator = Boolean(lobbyState?.isSpectatorHost ?? netSession.isSpectatorHost);
+    const humanCount = slots.some((s) => s && s.type === 'human')
+      ? slots.filter((s) => s && s.type === 'human').length
+      : isSpectator
+        ? 0
+        : 1;
     const openCount = slots.filter((s) => s && s.type === 'open').length;
-    const maxHumanSlots = Math.max(humanCount, Math.min(6, humanCount + openCount));
+    const maxHumanSlots = Math.max(2, Math.max(humanCount, Math.min(6, humanCount + openCount)));
     const mapId = lobbyState?.mapId || 'rustbasin';
     const mapName = mapId === 'procedural' ? 'Procedural' : MAPS[mapId]?.name || mapId;
-    const hostName = slots[0]?.name || netSession.callsign || 'Commander';
+    const hostName = lobbyState?.hostName || (!isSpectator ? slots[0]?.name : '') || netSession.callsign || 'Commander';
     return {
       hostName,
       players: humanCount,
@@ -735,6 +845,8 @@ async function main(): Promise<void> {
   })();
   let lastPersistedCameraHeight = savedCameraHeight;
   let cameraHeightSaveAccum = 0;
+  // Goal height the zoom tracker last saw; null re-baselines on the next frame (intro end, tour end, match start)
+  let zoomTrackerBaseline: number | null = null;
 
   const saveSettings = () => {
     try {
@@ -801,21 +913,17 @@ async function main(): Promise<void> {
 
   // Track audio triggers across sim ticks
   let lastAudioSeq = 0;
+  /** Drop queued sim audio and alert events without playing them (after a replay seek). */
+  const discardPendingSimEvents = () => {
+    if (!sim) return;
+    lastAudioSeq = discardSimEventQueue(sim as unknown as Parameters<typeof discardSimEventQueue>[0]);
+  };
+
   let lastAlertTime = -1;
   let lastReadyBuilding: string | null = null;
   let harvCycleIdx = 0;
 
-  interface OpeningCameraGlideState {
-    elapsed: number;
-    duration: number;
-    fromX: number;
-    fromZ: number;
-    fromHeight: number;
-    toX: number;
-    toZ: number;
-    toHeight: number;
-  }
-  let cameraGlide: OpeningCameraGlideState | null = null;
+  let cameraGlide: CameraGlideState | null = null;
   const introSession = new MatchIntroSession();
   let introTargetPose: IntroCameraPose | null = null;
   let introArmed = false;
@@ -834,13 +942,12 @@ async function main(): Promise<void> {
     themeMusic?: string;
     waveOriginX: number;
     waveOriginZ: number;
-    waveMaxDist: number;
+    wavePathLength: number;
     stingerTriggered: boolean;
     titleTriggered: boolean;
     ambientOpened: boolean;
     letterboxRetracted: boolean;
     reducedMotion: boolean;
-    holdSimulation: boolean;
     canSkip: boolean;
     onStart?: (info: MatchIntroSnapshot) => void;
     onTitleHit?: (info: MatchIntroSnapshot) => void;
@@ -848,6 +955,16 @@ async function main(): Promise<void> {
     onSkip?: (info: MatchIntroSnapshot) => void;
   }
   let activeIntro: ActiveMatchIntroState | null = null;
+  let deferredIntroToast: (() => void) | null = null;
+  /** How long the deploy loading screen draws the generated road network before the intro starts. */
+  const LOADING_SCREEN_REVEAL_MS = 900;
+  /** True while the deploy loading screen covers a match that has just started: its intro waits (#109). */
+  let loadingScreenHoldsIntro = false;
+  const flushDeferredIntroToast = () => {
+    const show = deferredIntroToast;
+    deferredIntroToast = null;
+    show?.();
+  };
   let externalIntroHooks: MatchIntroHooks | null = null;
   const introOverlay: MatchIntroOverlayAdapter = createMatchIntroOverlay(document.getElementById('app'));
 
@@ -868,83 +985,6 @@ async function main(): Promise<void> {
     const haze = theme?.sky?.haze;
     if (typeof haze === 'string' && /^#[0-9a-fA-F]{6}$/.test(haze)) return haze;
     return '#2cf6ff';
-  };
-
-  const findNearestDecorationLandmark = (
-    mapData:
-      | {
-          size?: number;
-          sceneSites?: Array<{
-            id?: string;
-            name?: string;
-            x?: number;
-            z?: number;
-            tx?: number;
-            tz?: number;
-            tier?: string;
-            rule?: unknown;
-            hazardKind?: string;
-          }>;
-        }
-      | null
-      | undefined,
-    spawnX: number,
-    spawnZ: number,
-    enemySpawns: ReadonlyArray<{ x: number; z: number }>
-  ): { x: number; z: number; name?: string } | null => {
-    const sites = Array.isArray(mapData?.sceneSites) ? mapData!.sceneSites! : [];
-    if (sites.length === 0) return null;
-    const worldSz = (mapData?.size || MAP_SIZE) * TILE_SIZE;
-    const midX = worldSz * 0.5;
-    const midZ = worldSz * 0.5;
-    const toSpawnX = spawnX - midX;
-    const toSpawnZ = spawnZ - midZ;
-    const spawnDist = Math.hypot(toSpawnX, toSpawnZ);
-
-    let best: { x: number; z: number; name?: string } | null = null;
-    let bestScore = Infinity;
-    for (let i = 0; i < sites.length; i++) {
-      const s = sites[i];
-      if (!s || s.rule || s.hazardKind) continue;
-      const sx =
-        typeof s.x === 'number' && Number.isFinite(s.x)
-          ? s.x
-          : typeof s.tx === 'number'
-            ? (s.tx + 0.5) * TILE_SIZE
-            : NaN;
-      const sz =
-        typeof s.z === 'number' && Number.isFinite(s.z)
-          ? s.z
-          : typeof s.tz === 'number'
-            ? (s.tz + 0.5) * TILE_SIZE
-            : NaN;
-      if (!Number.isFinite(sx) || !Number.isFinite(sz)) continue;
-
-      if (spawnDist > 12) {
-        const dot = (sx - midX) * toSpawnX + (sz - midZ) * toSpawnZ;
-        if (dot <= 0) continue;
-      }
-      const dPlayer = Math.hypot(sx - spawnX, sz - spawnZ);
-      let safeFromEnemies = true;
-      for (let ei = 0; ei < enemySpawns.length; ei++) {
-        const e = enemySpawns[ei];
-        const dEnemy = Math.hypot(sx - e.x, sz - e.z);
-        if (dEnemy < 40 || dPlayer >= dEnemy - 12) {
-          safeFromEnemies = false;
-          break;
-        }
-      }
-      if (!safeFromEnemies) continue;
-      // Prefer a visible decoration landmark outside the immediate Yard footprint
-      const distPenalty = dPlayer < 12 ? 40 + (12 - dPlayer) : dPlayer;
-      const tierBonus = s.tier === 'hero' ? -10 : s.tier === 'major' ? -5 : 0;
-      const score = distPenalty + tierBonus;
-      if (score < bestScore) {
-        bestScore = score;
-        best = { x: sx, z: sz, name: s.name };
-      }
-    }
-    return best;
   };
 
   const getIntroStage = (intro: ActiveMatchIntroState | null): MatchIntroSnapshot['stage'] => {
@@ -1009,8 +1049,16 @@ async function main(): Promise<void> {
     } else if (introTargetPose) {
       applyIntroTargetPose(introTargetPose);
     }
+    // The frame that ends the intro is never recorded as a player zoom
+    zoomTrackerBaseline = null;
     renderer?.clearIntroPowerWave?.();
-    (music as unknown as { stopIntroStinger?: () => void })?.stopIntroStinger?.();
+    // Same frame as the skip: back to the map's own time of day
+    renderer?.setIntroDayGrade?.(0);
+    if (skipped) {
+      // A skip cuts the stinger with a short fade; a natural ending lets its tail ring out under the ambient track
+      music.stopIntroStinger({ fadeSec: INTRO_STINGER_SKIP_FADE_SEC });
+    }
+    flushDeferredIntroToast();
     if (skipped) {
       introOverlay.skipImmediate();
     } else {
@@ -1021,8 +1069,7 @@ async function main(): Promise<void> {
     document.body?.classList?.remove('intro-active');
     if (intro && !intro.ambientOpened) {
       intro.ambientOpened = true;
-      music.setContext({
-        mode: 'ambient',
+      music.openIntroAmbient({
         mapId: intro.mapId,
         factionId: intro.factionId,
         mapSeed: intro.mapSeed,
@@ -1061,6 +1108,22 @@ async function main(): Promise<void> {
 
   const completeMatchIntro = (isSkip: boolean): boolean => finishMatchIntro(isSkip);
 
+  /** Drop any intro state without hand-over hooks (new match, loaded save). */
+  const resetMatchIntro = () => {
+    activeIntro = null;
+    cameraGlide = null;
+    cameraTourPath = null;
+    introArmed = false;
+    deferredIntroToast = null;
+    zoomTrackerBaseline = null;
+    introOverlay.reset();
+    renderer?.clearIntroPowerWave?.();
+    renderer?.setIntroDayGrade?.(0);
+    music.stopIntroStinger({ fadeSec: 0 });
+    document.body?.classList?.remove('is-match-intro');
+    document.body?.classList?.remove('intro-active');
+  };
+
   const skipMatchIntro = (): boolean => finishMatchIntro(true);
   let cinematicReturnCam: { x: number; z: number; height: number } | null = null;
   let wasCinematicActive = false;
@@ -1073,8 +1136,11 @@ async function main(): Promise<void> {
   let sectorShopNames: string[] = [];
   const placeKillsByName = new Map<string, number>();
   const placeLossesByName = new Map<string, number>();
-  const trackedCombatCoords = new Map<number, { team: number; x: number; z: number }>();
-  const seenCombatIds = new Set<number>();
+  const trackedCombatCoords = new Map<
+    number,
+    { ref: { hp: number }; team: number; x: number; z: number; seen: number; visible: boolean }
+  >();
+  let combatSweepStamp = 0;
   let lastTickerRefreshSec = -999;
   let tickerFetchInFlight = false;
   let lastDestroyedBridgeCount = 0;
@@ -1236,10 +1302,13 @@ async function main(): Promise<void> {
       inputRef.setNativeRtsControls?.(settings.nativeRtsControls);
     }
     syncRtsStatusUi();
-    if (sim) {
+    if (sim && !replayManager.playback) {
       sim.speed = uiState.simSpeed;
-      sim.setDayNightEnabled?.(settings.dayNightEnabled);
-      sim.setWeatherEnabled?.(settings.weatherEnabled);
+      // The replay header stores the match's starting day/night and weather, and weather draws
+      // from the sim RNG, so both stay as they started while a match is recorded.
+      if (applyEnvironmentSettings(sim, settings, getReplayRecorderState()) === 'refused') {
+        hudRef?.showToast?.('Day/night and weather stay as they started while this match is recorded', 2600);
+      }
     }
     dialogsRef?.applySettingsToUI(settings);
     dialogsRef?.setHdrStatus?.(renderer?.getHdrStatus?.());
@@ -1257,7 +1326,7 @@ async function main(): Promise<void> {
   };
 
   let syncReplayBarUi: () => void = () => {};
-  let startReplayPlayback: (replayData: ReplayData) => void = () => {};
+  let startReplayPlayback: (replayData: ReplayData, opts?: { pausedForBriefing?: boolean }) => void = () => {};
 
   const togglePause = () => {
     if (replayManager.playback) {
@@ -1291,9 +1360,11 @@ async function main(): Promise<void> {
   applySettings();
 
   let joinParam = '';
+  let replayParam = '';
   try {
     const sp = new URLSearchParams(window.location.search);
     joinParam = normalizeRoomCode(sp.get('room') || sp.get('join') || '');
+    replayParam = (sp.get('replay') || '').trim();
   } catch {
     // Ignore malformed query strings
   }
@@ -1338,11 +1409,19 @@ async function main(): Promise<void> {
   let minimap!: MinimapController;
   let hud!: HUDController;
   let input!: InputController;
+  let observerHud!: ObserverHud;
+  let consumeSelectionSwaps: () => void = () => {};
   let pushMatchHistoryGuard: () => void = () => {};
   let ensureFrameLoop: () => void = () => {};
 
   const cycleSpeed = () => {
     applySettings({ simSpeed: uiState.simSpeed === 1 ? 2 : 1 });
+    audio.playClick();
+  };
+
+  const prevMusicTrack = () => {
+    unlockAudio();
+    music.prevTrack?.();
     audio.playClick();
   };
 
@@ -1352,13 +1431,20 @@ async function main(): Promise<void> {
     audio.playClick();
   };
 
-  const cancelCameraGlide = () => {
-    cameraTourPath = null;
+  /** Ends the running glide. The locked opening glide ends only when `force` is set (a load, a review pose). */
+  const cancelCameraGlide = (force = false) => {
+    if (cameraTourPath) {
+      // A cancelled tour still ends on the pose it started from (its last keyframe), not mid-path
+      const tourKeys = cameraTourPath.path.keyframes;
+      const returnKey = tourKeys[tourKeys.length - 1];
+      cameraTourPath = null;
+      if (returnKey) applyCameraPathPose(camera, returnKey);
+    }
     if (activeIntro) {
       skipMatchIntro();
       return;
     }
-    if (!cameraGlide) return;
+    if (!cameraGlide || !canCancelCameraGlide(cameraGlide, force)) return;
     cameraGlide = null;
     camera.goalTargetX = camera.targetX;
     camera.goalTargetZ = camera.targetZ;
@@ -1392,7 +1478,7 @@ async function main(): Promise<void> {
       }
       teamIdx++;
     }
-    if (!map[localTeam]) {
+    if (localTeam >= 0 && !map[localTeam]) {
       map[localTeam] = sanitizeCallsignForSignage(fallbackRaw);
     }
     cachedCallsignsKey = key;
@@ -1406,7 +1492,7 @@ async function main(): Promise<void> {
       name?: string;
       seed?: number;
       mapTheme?: { id?: string; signTone?: string };
-      urbanDistricts?: Array<{ name?: string; label?: string }>;
+      urbanDistricts?: Array<{ name?: string; label?: string; cx?: number; cz?: number }>;
       worldGraph?: { places?: Array<{ kind?: string; name?: string; tx?: number; tz?: number }> };
       sceneSites?: Array<{
         id: string;
@@ -1416,18 +1502,26 @@ async function main(): Promise<void> {
         state?: string;
         rule?: unknown;
         hazardKind?: unknown;
+        tx?: number;
+        tz?: number;
       }>;
     };
+    // Prompts and the ticker follow the minimap rule: a place is named only once the local team has
+    // explored it. Site lore is asked for any six sites, since it shows only on explored sites.
+    const fogView = activeSim?.fog as unknown as { isExplored?: (tx: number, tz: number) => boolean } | undefined;
+    const explored = (tx: number | undefined, tz: number | undefined): boolean =>
+      typeof fogView?.isExplored !== 'function' ||
+      (typeof tx === 'number' && typeof tz === 'number' && fogView.isExplored(Math.floor(tx), Math.floor(tz)));
     const districts = new Set<string>();
     for (const d of mapGeo.urbanDistricts || []) {
       const name = String(d?.name || d?.label || '').trim();
-      if (name) districts.add(name);
+      if (name && explored(d?.cx, d?.cz)) districts.add(name);
     }
     const landmarks = new Set<string>();
     const sites: Array<{ id: string; name: string; kitId: string; zone?: string; authoredLore?: string }> = [];
     for (const s of mapGeo.sceneSites || []) {
       if (!s || s.rule || s.hazardKind || !s.name) continue;
-      landmarks.add(s.name);
+      if (explored(s.tx, s.tz)) landmarks.add(s.name);
       if (sites.length < 6) {
         sites.push({
           id: s.id,
@@ -1439,7 +1533,7 @@ async function main(): Promise<void> {
       }
     }
     for (const p of mapGeo.worldGraph?.places || []) {
-      if (!p?.name) continue;
+      if (!p?.name || !explored(p.tx, p.tz)) continue;
       if (p.kind === 'district') districts.add(p.name);
       else if (p.kind === 'scene') landmarks.add(p.name);
     }
@@ -1481,43 +1575,57 @@ async function main(): Promise<void> {
         if (batch.tickerLines?.length > 0 && !sectorNewsHeadline) {
           sectorNewsHeadline = batch.tickerLines[0];
         }
-        if (batch.siteLore && Object.keys(batch.siteLore).length > 0 && activeSim.map) {
-          const m = activeSim.map as unknown as {
-            aiSiteLore?: Record<string, string>;
-            aiSignageCopy?: { adSlogans: string[]; shopNames: string[]; tickerLines: string[] };
-          };
+        // Only model lines replace the authored lore; the fallback would only repeat it with a district.
+        if (batch.source === 'ai' && batch.siteLore && Object.keys(batch.siteLore).length > 0 && activeSim.map) {
+          const m = activeSim.map as unknown as { aiSiteLore?: Record<string, string> };
           m.aiSiteLore = { ...(m.aiSiteLore || {}), ...batch.siteLore };
-          m.aiSignageCopy = {
-            adSlogans: sectorAdSlogans,
-            shopNames: sectorShopNames,
-            tickerLines: sectorNewsBatchLines,
-          };
         }
       })
       .catch(() => {});
   };
 
+  // Losses near each place, for the debrief. The sim keeps no death record with the killer's team, so
+  // this counts entities that leave the sim with no hit points left (deploying, packing and selling
+  // keep theirs): the local team's own as losses, and enemies last seen in view as enemy losses
+  // (allies and enemies in fog are not counted). Records are updated in place.
   const recordPlaceCombatStats = (activeSim: Simulation, localTeam: number) => {
     const places = (
       activeSim.map as unknown as { worldGraph?: { places?: Array<{ name?: string; tx: number; tz: number }> } }
     )?.worldGraph?.places;
     if (!Array.isArray(places) || places.length === 0) return;
-    seenCombatIds.clear();
+    const stamp = ++combatSweepStamp;
+    const fogView = activeSim.fog as unknown as { isVisible?: (tx: number, tz: number) => boolean } | null;
+    const track = (ref: { hp: number }, id: number, team: number, x: number, z: number) => {
+      const visible =
+        team === localTeam ||
+        typeof fogView?.isVisible !== 'function' ||
+        fogView.isVisible(Math.floor(x / TILE_SIZE), Math.floor(z / TILE_SIZE));
+      const rec = trackedCombatCoords.get(id);
+      if (rec) {
+        rec.ref = ref;
+        rec.team = team;
+        rec.x = x;
+        rec.z = z;
+        rec.seen = stamp;
+        rec.visible = visible;
+      } else {
+        trackedCombatCoords.set(id, { ref, team, x, z, seen: stamp, visible });
+      }
+    };
     for (let i = 0; i < activeSim.units.length; i++) {
       const u = activeSim.units[i];
-      if (!u || u.dead || u.hp <= 0) continue;
-      seenCombatIds.add(u.id);
-      trackedCombatCoords.set(u.id, { team: u.team, x: u.x, z: u.z });
+      if (u && !u.dead && u.hp > 0) track(u, u.id, u.team, u.x, u.z);
     }
     for (let i = 0; i < activeSim.buildings.length; i++) {
       const b = activeSim.buildings[i];
-      if (!b || b.dead || b.hp <= 0) continue;
-      seenCombatIds.add(b.id);
-      trackedCombatCoords.set(b.id, { team: b.team, x: b.x, z: b.z });
+      if (b && !b.dead && b.hp > 0) track(b, b.id, b.team, b.x, b.z);
     }
     for (const [id, rec] of trackedCombatCoords) {
-      if (seenCombatIds.has(id)) continue;
+      if (rec.seen === stamp) continue;
       trackedCombatCoords.delete(id);
+      if (rec.ref.hp > 0) continue;
+      const isOwn = rec.team === localTeam;
+      if (!isOwn && !(rec.visible && activeSim.isEnemyTeam(localTeam, rec.team))) continue;
       const tx = rec.x / TILE_SIZE - 0.5;
       const tz = rec.z / TILE_SIZE - 0.5;
       let nearestName = '';
@@ -1532,11 +1640,8 @@ async function main(): Promise<void> {
         }
       }
       if (!nearestName) continue;
-      if (rec.team === localTeam) {
-        placeLossesByName.set(nearestName, (placeLossesByName.get(nearestName) ?? 0) + 1);
-      } else if (rec.team >= 0) {
-        placeKillsByName.set(nearestName, (placeKillsByName.get(nearestName) ?? 0) + 1);
-      }
+      const byName = isOwn ? placeLossesByName : placeKillsByName;
+      byName.set(nearestName, (byName.get(nearestName) ?? 0) + 1);
     }
   };
 
@@ -1597,7 +1702,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToHomeYard = () => {
-    if (!sim || sim.isCinematicLocked?.()) return;
+    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
@@ -1646,7 +1751,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToAlert = () => {
-    if (!sim || sim.isCinematicLocked?.()) return;
+    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
     cancelCameraGlide();
     const ping = typeof sim.getLatestAlertPing === 'function' ? sim.getLatestAlertPing() : null;
     if (ping && Number.isFinite(ping.x) && Number.isFinite(ping.z)) {
@@ -1674,7 +1779,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToHarvester = () => {
-    if (!sim || sim.isCinematicLocked?.()) return;
+    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const harvs = sim.units.filter((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && u.type === 'harvester');
@@ -1704,7 +1809,7 @@ async function main(): Promise<void> {
   };
 
   const activatePower = (powerId: string) => {
-    if (!sim) return;
+    if (!sim || isObserving()) return;
     const localTeam = getLocalTeam();
     const def = (POWERS as Record<string, PowerDef | undefined>)[powerId];
     if (!def) return;
@@ -1751,40 +1856,82 @@ async function main(): Promise<void> {
   };
 
   const replayBarEl = document.getElementById('replay-playback-bar');
-  const replayLabelEl = document.getElementById('replay-playback-label');
+  const replayElapsedEl = document.getElementById('replay-elapsed');
+  const replayTotalEl = document.getElementById('replay-total');
+  const replayProgressEl = document.getElementById('replay-progress');
+  const replayProgressFillEl = document.getElementById('replay-progress-fill');
   const btnReplayToggle = document.getElementById('btn-replay-toggle');
   const btnReplayExit = document.getElementById('btn-replay-exit');
   const replayPovSelect = document.getElementById('replay-pov-select') as HTMLSelectElement | null;
-  let replayPovMode: string = '0';
+  const replayPovTrigger = document.getElementById('replay-pov-trigger') as HTMLButtonElement | null;
+  const replayPovLabel = document.getElementById('replay-pov-label');
+  const replayPovListbox = document.getElementById('replay-pov-listbox') as HTMLUListElement | null;
+  let replayPovMode: string = 'observer';
+  let activeSeekToken: { cancelled: boolean } | null = null;
+  let seekResumePlaying = false;
+  const replayEvents = new ReplayEventTracker();
+  let lastRecordedCheckpointTick = -1;
+  let observerAutoDirector = false;
+
+  const setObserverCameraTarget = (wx: number, wz: number, immediate = false) => {
+    if (isCameraGlideLocked(cameraGlide)) return;
+    cancelCameraGlide();
+    if (immediate) {
+      camera.jumpTo(wx, wz);
+    } else {
+      camera.goalTargetX = clamp(wx, camera.worldMin, camera.worldMax);
+      camera.goalTargetZ = clamp(wz, camera.worldMin, camera.worldMax);
+    }
+  };
+
+  const closeReplayPovMenu = () => {
+    if (!replayPovListbox || !replayPovTrigger) return;
+    replayPovListbox.hidden = true;
+    replayPovTrigger.setAttribute('aria-expanded', 'false');
+  };
+
+  const syncReplayPovListboxUi = (selectedVal: string) => {
+    if (replayPovListbox) {
+      const items = replayPovListbox.querySelectorAll<HTMLLIElement>('[role="option"]');
+      for (const item of items) {
+        const isSel = item.dataset.value === selectedVal;
+        item.setAttribute('aria-selected', String(isSel));
+        item.classList.toggle('is-active', isSel);
+        if (isSel && replayPovLabel) {
+          replayPovLabel.textContent = item.textContent || 'OBSERVER · ALL MAP';
+        }
+      }
+    } else if (replayPovSelect && replayPovLabel) {
+      const opt = Array.from(replayPovSelect.options).find((o) => o.value === selectedVal);
+      replayPovLabel.textContent = opt?.textContent || 'OBSERVER · ALL MAP';
+    }
+  };
 
   const applyReplayPov = (pov: string) => {
-    replayPovMode = pov;
-    if (!sim) return;
-    if (pov === 'observer') {
+    replayPovMode = pov || 'observer';
+    if (!sim || !isObserving()) {
+      // A player's own client keeps its own fog; only observers pick a POV.
+      replayPovMode = 'observer';
+      povTeam = -1;
+      observerHud?.setPovMode?.(replayPovMode);
+      return;
+    }
+    observerHud?.setPovMode?.(replayPovMode);
+    if (replayPovMode === 'observer') {
+      povTeam = -1;
       if (renderer) renderer.ignoreFog = true;
       if (replayPovSelect && replayPovSelect.value !== 'observer') {
         replayPovSelect.value = 'observer';
       }
+      syncReplayPovListboxUi('observer');
       return;
     }
+    // The POV is a render and fog choice: the renderer, minimap and HUD read a view of the sim
+    // (getRenderSim) that reports this team. sim.localTeam, sim.playerTeam and sim.fog are untouched.
+    const idx = clamp(Math.floor(Number(replayPovMode) || 0), 0, Math.max(0, (sim.teams?.length || 1) - 1));
+    povTeam = idx;
     if (renderer) renderer.ignoreFog = false;
-    const idx = clamp(Math.floor(Number(pov) || 0), 0, Math.max(0, (sim.teams?.length || 1) - 1));
-    const targetFog = sim.teamFogs?.[idx] as
-      | (SimFog & { _trackTexture?: boolean; texData?: Uint8Array | null; size?: number })
-      | undefined;
-    if (targetFog) {
-      if (!targetFog.texData) {
-        const size = targetFog.size || sim.map?.size || MAP_SIZE;
-        targetFog._trackTexture = true;
-        targetFog.texData = new Uint8Array(size * size * 4);
-      }
-      sim.fog = targetFog;
-    }
-    sim.localTeam = idx;
-    sim.playerTeam = idx;
-    sim._updateFog?.();
-    sim.fog?.syncTexData?.();
-    if (sim.fog) sim.fog.version++;
+    povViews.get(sim, idx).refresh();
     const teamFaction = sim.teams?.[idx]?.faction;
     if (teamFaction) {
       hud?.setFactionTheme(teamFaction);
@@ -1792,6 +1939,7 @@ async function main(): Promise<void> {
     if (replayPovSelect && replayPovSelect.value !== String(idx)) {
       replayPovSelect.value = String(idx);
     }
+    syncReplayPovListboxUi(String(idx));
   };
 
   const syncReplayPovOptions = () => {
@@ -1799,18 +1947,36 @@ async function main(): Promise<void> {
     replayPovSelect.replaceChildren();
     const obsOpt = document.createElement('option');
     obsOpt.value = 'observer';
-    obsOpt.textContent = 'OBSERVER (ALL MAP)';
+    obsOpt.textContent = getReplayPovLabel('observer', undefined, 0);
     replayPovSelect.appendChild(obsOpt);
     const teams = sim.teams || [];
+    const youTeam = getLocalTeam();
     for (let i = 0; i < teams.length; i++) {
-      const t = teams[i];
-      const facName = FACTIONS[t?.faction || '']?.shortName || String(t?.faction || 'CMD').toUpperCase();
       const opt = document.createElement('option');
       opt.value = String(i);
-      opt.textContent = `P${i + 1} · ${facName} (FoW)`;
+      opt.textContent = getReplayPovLabel(i, teams[i]?.faction, youTeam);
       replayPovSelect.appendChild(opt);
     }
-    replayPovSelect.value = replayPovMode === 'observer' ? 'observer' : String(getLocalTeam());
+    const targetVal = replayPovMode === 'observer' || povTeam < 0 ? 'observer' : String(povTeam);
+    replayPovSelect.value = targetVal;
+    if (replayPovListbox) {
+      replayPovListbox.replaceChildren();
+      for (const opt of replayPovSelect.options) {
+        const li = document.createElement('li');
+        li.setAttribute('role', 'option');
+        li.className = 'replay-pov-option';
+        li.dataset.value = opt.value;
+        li.id = `replay-pov-opt-${opt.value}`;
+        li.tabIndex = -1;
+        li.textContent = opt.textContent || opt.value;
+        li.setAttribute('aria-selected', String(opt.value === targetVal));
+        if (opt.value === targetVal) {
+          li.classList.add('is-active');
+        }
+        replayPovListbox.appendChild(li);
+      }
+    }
+    syncReplayPovListboxUi(targetVal);
   };
 
   replayPovSelect?.addEventListener('change', () => {
@@ -1818,18 +1984,105 @@ async function main(): Promise<void> {
     audio.playClick();
   });
 
+  if (replayPovTrigger && replayPovListbox) {
+    const commitPovOption = (optEl: HTMLLIElement | null) => {
+      if (!optEl) return;
+      const val = optEl.dataset.value || 'observer';
+      if (replayPovSelect) {
+        replayPovSelect.value = val;
+      }
+      applyReplayPov(val);
+      closeReplayPovMenu();
+      replayPovTrigger.focus();
+      audio.playClick();
+    };
+    const openPovMenu = (focusEdge: 'selected' | 'first' | 'last' = 'selected') => {
+      replayPovListbox.hidden = false;
+      replayPovTrigger.setAttribute('aria-expanded', 'true');
+      const items = Array.from(replayPovListbox.querySelectorAll<HTMLLIElement>('[role="option"]'));
+      const target =
+        focusEdge === 'first'
+          ? items[0]
+          : focusEdge === 'last'
+            ? items[items.length - 1]
+            : items.find((el) => el.getAttribute('aria-selected') === 'true') || items[0];
+      target?.focus();
+    };
+    replayPovTrigger.addEventListener('click', () => {
+      if (replayPovListbox.hidden) openPovMenu('selected');
+      else closeReplayPovMenu();
+    });
+    replayPovTrigger.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openPovMenu('selected');
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        openPovMenu('last');
+      }
+    });
+    replayPovListbox.addEventListener('click', (e: MouseEvent) => {
+      const li = (e.target as HTMLElement | null)?.closest<HTMLLIElement>('[role="option"]');
+      commitPovOption(li || null);
+    });
+    replayPovListbox.addEventListener('keydown', (e: KeyboardEvent) => {
+      const items = Array.from(replayPovListbox.querySelectorAll<HTMLLIElement>('[role="option"]'));
+      if (items.length === 0) return;
+      const curIdx = items.indexOf(document.activeElement as HTMLLIElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        items[(curIdx + 1) % items.length]?.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(curIdx - 1 + items.length) % items.length]?.focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0]?.focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        commitPovOption((document.activeElement as HTMLLIElement | null) || items[0]);
+      } else if (e.key === 'Escape') {
+        // Close only the list: the game's Esc handler must not also clear the selection.
+        e.preventDefault();
+        e.stopPropagation();
+        closeReplayPovMenu();
+        replayPovTrigger.focus();
+      } else if (e.key === 'Tab') {
+        // Tab leaves the list closed and moves focus on as usual.
+        closeReplayPovMenu();
+      }
+    });
+    document.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (replayPovListbox.hidden) return;
+      const target = e.target as Node | null;
+      if (target && !replayPovTrigger.contains(target) && !replayPovListbox.contains(target)) {
+        closeReplayPovMenu();
+      }
+    });
+  }
+
   syncReplayBarUi = () => {
     const pb = replayManager.playback;
     const active = Boolean(pb);
-    if (replayBarEl) replayBarEl.hidden = !active;
-    if (!active || !pb) return;
+    if (replayBarEl) replayBarEl.hidden = !active || Boolean(observerHud?.active);
+    if (!active || !pb) {
+      closeReplayPovMenu();
+      return;
+    }
     const st = pb.getState();
-    const fmt = (sec: number) => {
-      const s = Math.max(0, Math.floor(sec || 0));
-      return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-    };
-    if (replayLabelEl) {
-      replayLabelEl.textContent = `REPLAY ${st.speed}× · ${fmt(st.elapsedSec)} / ${fmt(st.totalSec)}`;
+    const prog = getReplayProgress(st.elapsedSec, st.totalSec);
+    if (replayElapsedEl && replayElapsedEl.textContent !== prog.elapsed) replayElapsedEl.textContent = prog.elapsed;
+    if (replayTotalEl && replayTotalEl.textContent !== prog.total) replayTotalEl.textContent = prog.total;
+    if (replayProgressEl && replayProgressFillEl) {
+      const w = `${prog.pct}%`;
+      if (replayProgressFillEl.style.width !== w) {
+        replayProgressFillEl.style.width = w;
+        replayProgressEl.setAttribute('aria-valuenow', String(Math.round(prog.pct)));
+        replayProgressEl.setAttribute('aria-valuetext', `${prog.elapsed} of ${prog.total}`);
+      }
     }
     if (btnReplayToggle) {
       btnReplayToggle.textContent = st.ended ? 'RESTART' : st.playing && !st.paused ? 'PAUSE' : 'PLAY';
@@ -1838,23 +2091,104 @@ async function main(): Promise<void> {
       for (const b of replayBarEl.querySelectorAll<HTMLElement>('[data-replay-speed]')) {
         const activeSpd = Number(b.dataset.replaySpeed) === st.speed;
         b.classList.toggle('active', activeSpd);
+        b.classList.toggle('on', activeSpd);
         b.setAttribute('aria-pressed', String(activeSpd));
       }
     }
   };
 
   const stopReplayPlayback = () => {
+    if (activeSeekToken) {
+      activeSeekToken.cancelled = true;
+      activeSeekToken = null;
+    }
+    observerAutoDirector = false;
+    observerHud?.exit();
+    hud?.setReadOnly?.(false);
+    input?.setReadOnly?.(false);
     if (renderer) renderer.ignoreFog = false;
+    povTeam = -1;
+    replayPovMode = 'observer';
+    povViews.clear();
     if (!replayManager.playback) return;
     replayManager.stopPlayback();
     syncReplayBarUi();
     syncWakeLockWanted();
   };
 
+  observerHud = new ObserverHud(undefined, undefined, {
+    onTogglePause: () => togglePause(),
+    onSetSpeed: (speed: number) => {
+      currentReplaySpeed = speed;
+      replayManager.setPlaybackSpeed(speed);
+      syncReplayBarUi();
+      audio.playClick();
+    },
+    onSeekTick: (targetTick: number) => {
+      const pb = replayManager.playback;
+      if (!pb || !sim) return;
+      if (activeSeekToken) activeSeekToken.cancelled = true;
+      const token = { cancelled: false };
+      const wasPlaying = activeSeekToken ? seekResumePlaying : pb.playing && !pb.paused;
+      seekResumePlaying = wasPlaying;
+      activeSeekToken = token;
+      // Hold playback while the seek runs so the frame loop cannot step past the target.
+      pb.pause();
+      void pb
+        .seekToTickAsync(targetTick, sim as unknown as ReplaySimLike, { chunkSize: 120, signal: token })
+        .then(() => {
+          if (token.cancelled) return;
+          activeSeekToken = null;
+          // Announcements and toasts queued while fast-forwarding belong to skipped time.
+          discardPendingSimEvents();
+          audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
+          consumeSelectionSwaps();
+          if (replayPovMode !== 'observer') {
+            applyReplayPov(replayPovMode);
+          }
+          minimap?.invalidateTerrain();
+          if (wasPlaying && !pb.ended) {
+            pb.play();
+            setPaused(false);
+          } else {
+            pb.pause();
+            setPaused(true);
+          }
+          syncReplayBarUi();
+        });
+    },
+    onSelectPov: (pov: string) => {
+      applyReplayPov(pov);
+      audio.playClick();
+    },
+    onFocusTeam: (_teamId: number, wx: number, wz: number) => {
+      observerAutoDirector = false;
+      observerHud?.setAutoDirector(false);
+      setObserverCameraTarget(wx, wz, true);
+      audio.playClick();
+    },
+    onToggleDirector: (enabled: boolean) => {
+      observerAutoDirector = enabled;
+      audio.playClick();
+    },
+    onExit: () => {
+      stopReplayPlayback();
+      setPaused(true);
+      dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
+      audio.playClick();
+    },
+  });
+
+  let lastFinalizedReplay: ReplayData | null = null;
+  let lastFinalizedReplayBytes: Uint8Array | null = null;
+
   const startSkirmish = (opts: MatchOpts = {}) => {
     localAi.releaseSessions?.();
+    spectatorBypass.handle({ kind: 'start-match', isReplay: Boolean(opts.isReplay) });
     if (!opts.isReplay) {
       stopReplayPlayback();
+      lastFinalizedReplay = null;
+      lastFinalizedReplayBytes = null;
     }
     if (renderer) renderer.ignoreFog = false;
     const mapId = opts.mapId || opts.map || currentMatchOpts.mapId || currentMatchOpts.map || 'rustbasin';
@@ -1885,14 +2219,28 @@ async function main(): Promise<void> {
             ...(currentMatchOpts.procedural || {}),
           }
         : null;
-    const explicitSeed =
-      mapId === 'procedural'
-        ? (opts.procedural?.seed ?? opts.seed ?? procedural?.seed)
-        : (opts.seed ?? opts.procedural?.seed);
-    const mapSeed = resolveMapSeed(mapId, explicitSeed);
+    // A preset only honours an explicit top-level seed; procedural.seed is read for procedural maps only.
+    const mapSeed = resolveSkirmishSeed(mapId, opts, procedural);
     const startingCredits = opts.startingCredits ?? currentMatchOpts.startingCredits;
     const mutators = opts.mutators ?? currentMatchOpts.mutators ?? null;
-    const slots = Array.isArray(opts.slots) && opts.slots.length >= 2 ? opts.slots.map((s) => ({ ...s })) : null;
+    const soloCallsignRaw = (dialogsRef?.mpCallsignInput?.value || cachedLocalStorageCallsign || 'Commander')
+      .trim()
+      .slice(0, 28);
+    const soloCallsign = soloCallsignRaw || 'Commander';
+    const slotsWithNames =
+      Array.isArray(opts.slots) && opts.slots.length >= 2
+        ? opts.slots.map((s, idx) => ({
+            ...s,
+            name:
+              (s.name && String(s.name).trim().slice(0, 28)) ||
+              (s.type === 'human' || s.isHuman
+                ? idx === 0
+                  ? soloCallsign
+                  : `Commander ${idx + 1}`
+                : `AI Commander ${idx + 1}`),
+          }))
+        : null;
+    const rawSlots = slotsWithNames;
 
     const matchConfig: MatchOpts = {
       mapId,
@@ -1904,7 +2252,7 @@ async function main(): Promise<void> {
       difficulty,
       startingCredits,
       mutators,
-      slots,
+      slots: rawSlots,
       seed: mapSeed,
       localTeam,
       isNetClient,
@@ -1915,16 +2263,26 @@ async function main(): Promise<void> {
       dialogs.setSkirmishOptions(currentMatchOpts);
     }
 
+    const simDayNightEnabled =
+      opts.isReplay && opts.dayNightEnabled !== undefined ? Boolean(opts.dayNightEnabled) : settings.dayNightEnabled;
+    const simWeatherEnabled =
+      opts.isReplay && opts.weatherEnabled !== undefined ? Boolean(opts.weatherEnabled) : settings.weatherEnabled;
+    const simTimeOfDay = opts.isReplay && typeof opts.timeOfDay === 'number' ? opts.timeOfDay : undefined;
+
     const map = generateMap(mapId, mapSeed, procedural || undefined);
     const { map: _ignoredMapName, ...simMatchOpts } = matchConfig;
     sim = new Simulation(map, {
       ...simMatchOpts,
-      dayNightEnabled: settings.dayNightEnabled,
-      weatherEnabled: settings.weatherEnabled,
+      dayNightEnabled: simDayNightEnabled,
+      weatherEnabled: simWeatherEnabled,
+      ...(simTimeOfDay !== undefined ? { timeOfDay: simTimeOfDay } : {}),
       enableAI: !isNetClient,
       localTeam,
       isNetClient,
     });
+    if (!slotsWithNames && sim.teams?.[0] && sim.teams[0].isHuman) {
+      sim.teams[0].name = soloCallsign;
+    }
 
     const resolvedLocalTeam = sim.localTeam ?? sim.playerTeam ?? localTeam;
     const resolvedPlayerFaction = sim.teams?.[resolvedLocalTeam]?.faction || playerFaction;
@@ -1967,23 +2325,50 @@ async function main(): Promise<void> {
     harvCycleIdx = 0;
 
     if (!opts.isReplay) {
-      replayManager.startRecording({
-        mapId,
-        seed: map?.seed ?? mapSeed,
-        mapgenVersion: map?.mapgenVersion ?? MAPGEN_VERSION,
-        procedural,
-        matchConfig,
-        teams: (sim.teams || []).map((t) => ({
-          id: t.id,
-          faction: t.faction,
-          allianceTeam: t.allianceTeam,
-          colorIndex: t.colorIndex,
-          isHuman: Boolean(t.isHuman),
-        })),
-        localTeam: resolvedLocalTeam,
-        mutators,
-        startingCredits,
-      });
+      replayEvents.reset();
+      lastRecordedCheckpointTick = -1;
+      const isLiveObserver = resolvedLocalTeam < 0;
+      hud?.setReadOnly?.(isLiveObserver);
+      input?.setReadOnly?.(isLiveObserver);
+      povTeam = -1;
+      povViews.clear();
+      if (isLiveObserver) {
+        replayPovMode = 'observer';
+        if (renderer) renderer.ignoreFog = true;
+        observerHud?.enter('live', 'observer');
+      } else {
+        observerHud?.exit();
+      }
+      if (!isNetClient) {
+        replayManager.startRecording({
+          simVersion: REPLAY_SIM_VERSION,
+          mapId,
+          seed: map?.seed ?? mapSeed,
+          mapgenVersion: map?.mapgenVersion ?? MAPGEN_VERSION,
+          dayNightEnabled: Boolean(sim.dayNight?.enabled),
+          weatherEnabled: Boolean(sim.weather?.enabled),
+          timeOfDay: sim.dayNight?.timeOfDay,
+          procedural,
+          matchConfig,
+          teams: (sim.teams || []).map((t) => ({
+            id: t.id,
+            name: t.name,
+            faction: t.faction,
+            allianceTeam: t.allianceTeam,
+            colorIndex: t.colorIndex,
+            isHuman: Boolean(t.isHuman),
+            difficulty: t.difficulty,
+          })),
+          localTeam: resolvedLocalTeam,
+          mutators,
+          startingCredits,
+        });
+        replayManager.recordCheckpoint(0, computeSimCheckpointHash(sim as unknown as ReplaySimLike));
+        lastRecordedCheckpointTick = 0;
+      } else if (replayManager.isRecording() || replayManager.getCommandCount() > 0) {
+        replayManager.startRecording({});
+        replayManager.stopRecording(0);
+      }
     }
 
     // Center camera on local player's Construction Yard (or sweep in via Opening Tactical Camera Glide)
@@ -2055,14 +2440,7 @@ async function main(): Promise<void> {
       pitchDeg: CAMERA_DEFAULTS.pitchDeg,
     };
 
-    activeIntro = null;
-    cameraGlide = null;
-    introArmed = false;
-    introOverlay.reset();
-    renderer?.clearIntroPowerWave?.();
-    (music as unknown as { stopIntroStinger?: () => void })?.stopIntroStinger?.();
-    document.body?.classList?.remove('is-match-intro');
-    document.body?.classList?.remove('intro-active');
+    resetMatchIntro();
 
     const introSettingsState = loadIntroSettings();
     const activeIntroMode = opts.matchIntroMode ?? settings.matchIntroMode;
@@ -2073,19 +2451,19 @@ async function main(): Promise<void> {
         visitedMapIds: introSettingsState.visitedMapIds,
       },
       isReplay: Boolean(opts.isReplay),
-      isReconnect: Boolean(opts.isReconnect),
-      isLoadedSave: Boolean(opts.isLoadedSave),
+      // A spectating host or teamless viewer has no base: the player intro would fly to someone else's (#123)
+      isObserver: !(resolvedLocalTeam >= 0),
       startPaused: Boolean(opts.startPaused),
       reducedMotion: prefersReducedMotion(),
     });
-    const shouldPlayIntro = introDecision.play && !opts.skipIntro;
-    const isReducedMotionIntro =
-      !opts.skipIntro &&
-      !opts.startPaused &&
-      !opts.isReplay &&
-      !opts.isReconnect &&
-      !opts.isLoadedSave &&
-      introDecision.reason === 'reduced_motion';
+    // Loaded saves go through restoreSavedPayload (no intro); a P2P transport reconnect never restarts the match.
+    const shouldPlayIntro = introDecision.play;
+    const isReducedMotionIntro = introDecision.reason === 'reduced_motion';
+    // No intro: the locked opening glide still carries the camera from the map onto the base.
+    const playOpeningGlide = shouldPlayOpeningGlide(introDecision, {
+      reducedMotion: prefersReducedMotion(),
+      startPaused: Boolean(opts.startPaused),
+    });
 
     const mapDisplayName = mapGeo.name || MAPS[mapId]?.name || (mapId === 'procedural' ? 'Procedural Sector' : mapId);
     const themeLine = mapGeo.mapTheme?.brief || MAPS[mapId]?.subtitle || 'ORBITAL SECTOR DEPLOYMENT';
@@ -2097,8 +2475,6 @@ async function main(): Promise<void> {
         playIntro: true,
         isMultiplayer: Boolean(opts.isMultiplayer),
         isReplay: Boolean(opts.isReplay),
-        isReconnect: Boolean(opts.isReconnect),
-        isLoadedSave: Boolean(opts.isLoadedSave),
       });
       const enemySpawns: Array<{ x: number; z: number }> = [];
       const allSpawns = Array.isArray(mapGeo.spawns) ? mapGeo.spawns : [];
@@ -2112,18 +2488,24 @@ async function main(): Promise<void> {
       const introPath = buildMatchIntroPath(mapGeo.worldGraph, { x: startX, z: startZ }, defaultPose, {
         landmark,
         enemySpawns,
-        durationSec: 10.0,
+        durationSec: MATCH_INTRO_DURATION_SEC,
+        aspect: camera.aspect,
+        yawRad: camera.yaw,
       });
 
       const startPose = sampleCameraPath(introPath, 0);
       const waveOrigin = introPath.waypoints[0] || [startPose.x, startPose.z];
-      const waveMaxDist = Math.max(96, Math.hypot(defaultPose.x - waveOrigin[0], defaultPose.z - waveOrigin[1]) + 72);
+      const packedWavePath = packIntroWavePath(introPath.wavePath);
+      renderer?.setIntroWavePath?.(packedWavePath.data);
+      // A day start is graded dark from the first frame (render only; the sim's time of day is untouched)
+      renderer?.setIntroDayGrade?.(introDayGradeAt(0, true));
+      music.preloadIntroStinger(mapId);
       applyCameraPathPose(camera, startPose);
       introOverlay.setCurtainOpacity(1.0);
       introOverlay.showLetterbox();
       document.body?.classList?.add('is-match-intro');
       document.body?.classList?.add('intro-active');
-      renderer?.setIntroPowerWave?.(waveOrigin[0], waveOrigin[1], -30, 1.0);
+      renderer?.setIntroPowerWave?.(waveOrigin[0], waveOrigin[1], INTRO_WAVE_PRE_FRONT, 1.0);
       renderer?.warmUpMatch?.(
         sim as unknown as RenderSimulationLike,
         camera as unknown as RenderCameraLike,
@@ -2144,13 +2526,15 @@ async function main(): Promise<void> {
         themeMusic: map?.mapTheme?.music,
         waveOriginX: waveOrigin[0],
         waveOriginZ: waveOrigin[1],
-        waveMaxDist,
+        wavePathLength:
+          packedWavePath.count > 0
+            ? packedWavePath.length
+            : Math.max(96, Math.hypot(defaultPose.x - waveOrigin[0], defaultPose.z - waveOrigin[1]) + 72),
         stingerTriggered: false,
         titleTriggered: false,
         ambientOpened: false,
         letterboxRetracted: false,
         reducedMotion: false,
-        holdSimulation: Boolean(opts.holdSimulationDuringIntro),
         canSkip: false,
         onStart: opts.onIntroStart,
         onTitleHit: opts.onIntroTitleHit,
@@ -2170,8 +2554,6 @@ async function main(): Promise<void> {
         playIntro: false,
         isMultiplayer: Boolean(opts.isMultiplayer),
         isReplay: Boolean(opts.isReplay),
-        isReconnect: Boolean(opts.isReconnect),
-        isLoadedSave: Boolean(opts.isLoadedSave),
       });
       applyIntroTargetPose(targetPose);
       applyCameraPathPose(camera, defaultPose);
@@ -2201,13 +2583,36 @@ async function main(): Promise<void> {
       externalIntroHooks?.onTitleHit?.(reducedSnap);
       opts.onIntroComplete?.(reducedSnap);
       externalIntroHooks?.onComplete?.(reducedSnap);
+    } else if (playOpeningGlide) {
+      introSession.start({
+        playIntro: false,
+        isMultiplayer: Boolean(opts.isMultiplayer),
+        isReplay: Boolean(opts.isReplay),
+      });
+      const glideFrom = resolveOpeningGlideStart(
+        mapGeo,
+        WORLD_SIZE,
+        TILE_SIZE,
+        CAMERA_DEFAULTS.defaultHeight,
+        camera.maxHeight
+      );
+      camera.jumpTo(glideFrom.x, glideFrom.z, true);
+      camera.height = glideFrom.height;
+      camera.goalHeight = glideFrom.height;
+      camera.updateMatrices();
+      // Locked: the player's input waits until the camera reaches the base. "Reset camera at match
+      // start" still decides the height it lands at.
+      cameraGlide = createCameraGlide(
+        glideFrom,
+        { x: targetPose.x, z: targetPose.z, height: targetPose.height },
+        OPENING_GLIDE_DURATION_SEC,
+        true
+      );
     } else {
       introSession.start({
         playIntro: false,
         isMultiplayer: Boolean(opts.isMultiplayer),
         isReplay: Boolean(opts.isReplay),
-        isReconnect: Boolean(opts.isReconnect),
-        isLoadedSave: Boolean(opts.isLoadedSave),
       });
       applyIntroTargetPose(targetPose);
       applyCameraPathPose(camera, defaultPose);
@@ -2223,7 +2628,7 @@ async function main(): Promise<void> {
     placeKillsByName.clear();
     placeLossesByName.clear();
     trackedCombatCoords.clear();
-    seenCombatIds.clear();
+    combatSweepStamp = 0;
     lastTickerRefreshSec = -999;
     lastDestroyedBridgeCount = 0;
     lastTickerDisaster = '';
@@ -2254,7 +2659,7 @@ async function main(): Promise<void> {
         if ((mapGeo.streetTransformers?.length ?? 0) > 0) hazardTags.push('VOLTAIC XFORMERS');
         if ((mapGeo.collapsibleChokes?.length ?? 0) > 0) hazardTags.push('COLLAPSIBLE CHOKES');
         const callsigns = resolvePlayerCallsigns();
-        hudRef?.hudV2?.showSectorIntroToast?.({
+        const sectorToastInfo = {
           sectorName: mapGeo.name || MAPS[mapId]?.name || mapId,
           districtCount,
           bridgeCount,
@@ -2262,21 +2667,30 @@ async function main(): Promise<void> {
           edgePortalCount,
           hazardSummary: hazardTags.length > 0 ? hazardTags.join(' · ') : 'NOMINAL GRID',
           callsign: callsigns[resolvedLocalTeam] || null,
-        });
+        };
+        const showSectorToast = () => hudRef?.hudV2?.showSectorIntroToast?.(sectorToastInfo);
+        // Held until hand-over while the intro owns the screen (the toast stack is not under the letterbox)
+        if (activeIntro) deferredIntroToast = showSectorToast;
+        else showSectorToast();
         lastTickerRefreshSec = 0;
       }
     }
     syncWebMcp();
     syncWakeLockWanted();
     const introPadsMusic = Boolean(activeIntro && !activeIntro.ambientOpened);
-    music.setContext({
-      mode: opts.startPaused || introPadsMusic ? 'menu' : 'ambient',
+    const matchMusicContext = {
       mapId,
       factionId: resolvedPlayerFaction,
       mapSeed: map?.seed ?? mapSeed,
       themeMusic: map?.mapTheme?.music,
       immediate: Boolean(opts.immediateAudio),
-    });
+    };
+    if (introPadsMusic) {
+      // Stripped-back pad from the map's own beatless slot until the music opens at 7.5 s
+      music.startIntroPad(matchMusicContext);
+    } else {
+      music.setContext({ ...matchMusicContext, mode: opts.startPaused ? 'menu' : 'ambient' });
+    }
   };
 
   pushMatchHistoryGuard = () => {
@@ -2333,17 +2747,16 @@ async function main(): Promise<void> {
     if (!saved || saved.v !== 1 || !saved.sim || !saved.matchConfig) {
       return false;
     }
-    const savedMapgen = saved.mapgenVersion ?? (saved.sim as { mapgenVersion?: unknown }).mapgenVersion;
-    if (savedMapgen !== MAPGEN_VERSION) {
-      const gotLabel = savedMapgen === undefined ? 'unversioned' : String(savedMapgen);
-      throw new Error(`Cannot load save: map generator version mismatch (${gotLabel}, expected ${MAPGEN_VERSION}).`);
-    }
+    // Validate the outer stamp, the inner snapshot and their agreement before anything in the
+    // running match is replaced. Throws a plain message; restoreState re-checks as a backstop.
+    validateSavedMatchPayload(saved, MAPGEN_VERSION);
+    spectatorBypass.handle({ kind: 'restore-save' });
     localAi.releaseSessions?.();
     stopReplayPlayback();
     const cfg = saved.matchConfig || {};
     const mapId = cfg.mapId || cfg.map || 'rustbasin';
     const procedural = cfg.procedural ? { ...cfg.procedural } : null;
-    const mapSeed = resolveMapSeed(mapId, cfg.procedural?.seed ?? cfg.seed);
+    const mapSeed = resolveMapSeed(mapId, cfg.seed, cfg.procedural?.seed ?? cfg.seed);
     const map = generateMap(mapId, mapSeed, procedural || undefined);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
@@ -2399,17 +2812,16 @@ async function main(): Promise<void> {
     lastReadyBuilding = sim.teams?.[0]?.readyBuilding || null;
     harvCycleIdx = 0;
 
+    resetMatchIntro();
     introSession.reset();
-    introArmed = false;
     introTargetPose = null;
-    document.body?.classList?.remove('intro-active');
     if (saved.camera) {
       const cx = Number.isFinite(saved.camera.x) ? saved.camera.x : camera.targetX;
       const cz = Number.isFinite(saved.camera.z) ? saved.camera.z : camera.targetZ;
       const cyaw = Number.isFinite(saved.camera.yaw) ? saved.camera.yaw : camera.defaultYaw;
       const rawCh = saved.camera.height ?? saved.camera.zoom;
       const ch = Number.isFinite(rawCh) ? rawCh : camera.height;
-      cancelCameraGlide();
+      cancelCameraGlide(true);
       camera.targetX = cx;
       camera.goalTargetX = cx;
       camera.targetZ = cz;
@@ -2442,14 +2854,35 @@ async function main(): Promise<void> {
     return true;
   };
 
+  // One-time notice for an autosave refused because it came from another game version.
+  let pendingAutosaveRefusal: string | null = null;
+  let autosaveRefusalShown = false;
+  const notifyAutosaveRefused = () => {
+    if (!pendingAutosaveRefusal || autosaveRefusalShown) return;
+    autosaveRefusalShown = true;
+    const message = pendingAutosaveRefusal;
+    pendingAutosaveRefusal = null;
+    // The HUD toast strip is hidden while the lobby is open, so the lobby shows the same message
+    // in the slot where the resume banner would have been.
+    dialogsRef?.setAutosaveNotice?.(message);
+    hudRef?.showToast?.(message, 6000);
+  };
+
   const loadAutosavePayload = async (): Promise<SavedMatchPayload | null> => {
     try {
       const parsed = (await storage.loadAutosave()) as Partial<SavedMatchPayload> | null;
       if (!parsed || parsed.v !== 1 || !parsed.sim || !parsed.matchConfig || !parsed.summary) {
         return null;
       }
-      const savedMapgen = parsed.mapgenVersion ?? (parsed.sim as { mapgenVersion?: unknown }).mapgenVersion;
-      if (savedMapgen !== MAPGEN_VERSION) {
+      try {
+        validateSavedMatchPayload(parsed, MAPGEN_VERSION);
+      } catch (err) {
+        // Incompatible autosave: drop it and tell the player once (see notifyAutosaveRefused).
+        void storage.deleteSlot('autosave').catch(() => {});
+        pendingAutosaveRefusal =
+          err instanceof VersionMismatchError
+            ? versionRefusalMessage('autosave', err.got, err.expected)
+            : getErrMsg(err) || versionRefusalMessage('autosave');
         return null;
       }
       return parsed as SavedMatchPayload;
@@ -2485,6 +2918,7 @@ async function main(): Promise<void> {
     const saved = await loadAutosavePayload();
     if (!saved) {
       clearAutosave();
+      notifyAutosaveRefused();
       return false;
     }
     try {
@@ -2492,6 +2926,7 @@ async function main(): Promise<void> {
     } catch (err) {
       console.error('Failed to resume autosave:', err);
       clearAutosave();
+      hudRef?.showToast?.(getErrMsg(err) || 'Could not resume the saved match.', 5000);
       return false;
     }
   };
@@ -2513,7 +2948,7 @@ async function main(): Promise<void> {
     });
   };
 
-  startReplayPlayback = (replayData: ReplayData) => {
+  startReplayPlayback = (replayData: ReplayData, opts: { pausedForBriefing?: boolean } = {}) => {
     const hdr = replayData?.header || {};
     const baseMatchCfg = (hdr.matchConfig as MatchOpts | undefined) || {};
     const mapId = hdr.mapId || baseMatchCfg.mapId || baseMatchCfg.map || 'rustbasin';
@@ -2532,10 +2967,13 @@ async function main(): Promise<void> {
       procedural: (hdr.procedural as ProceduralOpts | null | undefined) || baseMatchCfg.procedural || null,
       mutators: (hdr.mutators as Record<string, unknown> | null | undefined) ?? baseMatchCfg.mutators ?? null,
       startingCredits: hdr.startingCredits ?? baseMatchCfg.startingCredits,
+      dayNightEnabled: hdr.dayNightEnabled !== undefined ? Boolean(hdr.dayNightEnabled) : true,
+      weatherEnabled: hdr.weatherEnabled !== undefined ? Boolean(hdr.weatherEnabled) : true,
+      ...(typeof hdr.timeOfDay === 'number' ? { timeOfDay: hdr.timeOfDay } : {}),
       slots: hdrSlots,
-      localTeam: hdr.localTeam ?? baseMatchCfg.localTeam ?? 0,
+      localTeam: -1,
       isReplay: true,
-      startPaused: false,
+      startPaused: Boolean(opts.pausedForBriefing),
     };
     bootSplash?.skipImmediate();
     dialogs._wasPausedBeforeModal = false;
@@ -2543,36 +2981,150 @@ async function main(): Promise<void> {
     dialogs.hasActiveMatch = true;
     document.body?.classList?.remove('in-lobby');
     startSkirmish(matchCfg);
-    replayPovMode = String(sim?.localTeam ?? hdr.localTeam ?? 0);
+    hud?.setReadOnly?.(true);
+    input?.setReadOnly?.(true);
+    replayPovMode = 'observer';
+    observerHud?.enter('replay', 'observer');
     syncReplayPovOptions();
     applyReplayPov(replayPovMode);
+    const pausedForBriefing = Boolean(opts.pausedForBriefing);
     const pb = replayManager.loadReplay(replayData, {
       sim: sim as unknown as ReplaySimLike | null,
-      autoPlay: true,
+      autoPlay: !pausedForBriefing,
       speed: currentReplaySpeed,
+      onCheckpointMismatch: (info) => {
+        observerHud?.showDivergenceWarning(info.replaySimVersion, info.currentSimVersion, info.tick);
+      },
+      onDivergenceCleared: () => {
+        observerHud?.hideDivergenceWarning();
+      },
+      onVersionNotice: (replayVersion, currentVersion) => {
+        observerHud?.showVersionMismatch(replayVersion, currentVersion);
+      },
       onEnded: () => {
         syncReplayBarUi();
         syncWakeLockWanted();
         hudRef?.showToast?.('Replay playback finished', 2600);
       },
     });
-    setPaused(false);
+    setPaused(pausedForBriefing);
     syncReplayBarUi();
     syncWakeLockWanted();
-    hudRef?.showToast?.(`Playing .malfreplay (${pb.getSpeed()}×)`, 2400);
+    if (!pausedForBriefing) {
+      hudRef?.showToast?.(`Playing .malfreplay (${pb.getSpeed()}×)`, 2400);
+    }
+  };
+
+  const uint8ToBase64 = (bytes: Uint8Array): string => {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + chunk)));
+    }
+    return btoa(bin);
+  };
+
+  const publishReplayToServer = async (source: 'current' | string, customTitle: string, scope: 'endgame' | 'saves') => {
+    dialogs.setPublishReplayState(scope, { busy: true, status: 'Compressing .malfreplay...' });
+    try {
+      let data: ReplayData;
+      if (source === 'current') {
+        if (replayManager.playback) {
+          data = replayManager.playback.replay;
+        } else if (replayManager.isRecording() || replayManager.getCommandCount() > 0) {
+          data = replayManager.getReplayData();
+          if (sim) data.totalTicks = Math.max(data.totalTicks || 0, sim.tick || 0);
+        } else if (lastFinalizedReplay) {
+          data = lastFinalizedReplay;
+        } else {
+          const asked = netSession.isGuest() && netSession.requestReplayFromHost();
+          dialogs.setPublishReplayState(scope, {
+            busy: false,
+            error: asked
+              ? 'Asked the host for the match replay. Publish again once it arrives.'
+              : 'No match replay available to publish yet.',
+          });
+          return;
+        }
+      } else {
+        const storedBytes = await storage.loadReplay(source);
+        if (!storedBytes) {
+          dialogs.setPublishReplayState(scope, { busy: false, error: 'Archived replay not found.' });
+          return;
+        }
+        data = await replayManager.importReplayData(storedBytes);
+      }
+
+      if (customTitle.trim()) {
+        data.header.title = customTitle.trim().slice(0, 80);
+      }
+      const bytes = await replayManager.exportReplayBytes(data);
+      dialogs.setPublishReplayState(scope, {
+        busy: true,
+        status: `Uploading ${(bytes.byteLength / 1024).toFixed(1)} KB...`,
+      });
+      const resp = await fetch('/api/replays', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          blob: uint8ToBase64(bytes),
+          title: data.header.title || '',
+        }),
+      });
+      const body = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        url?: string;
+        id?: string;
+        error?: string;
+      };
+      if (!resp.ok || !body.ok || !body.url) {
+        dialogs.setPublishReplayState(scope, {
+          busy: false,
+          error: body.error || `Upload failed (HTTP ${resp.status})`,
+        });
+        return;
+      }
+      dialogs.setPublishReplayState(scope, {
+        busy: false,
+        url: body.url,
+        status: `Published (${body.id})`,
+      });
+      hudRef?.showToast?.('Replay published & share link copied!', 2800);
+    } catch (err) {
+      dialogs.setPublishReplayState(scope, {
+        busy: false,
+        error: getErrMsg(err) || 'Failed to publish replay.',
+      });
+    }
   };
 
   const exportCurrentReplay = async () => {
-    if (!replayManager.isRecording() && replayManager.getCommandCount() === 0 && !replayManager.playback) {
-      hudRef?.showToast?.('No match recording available yet', 2200);
+    const canExport = Boolean(
+      replayManager.playback ||
+      lastFinalizedReplay ||
+      (!netSession.isGuest() && (replayManager.isRecording() || replayManager.getCommandCount() > 0))
+    );
+    if (!canExport) {
+      if (netSession.isGuest() && netSession.requestReplayFromHost()) {
+        hudRef?.showToast?.('Asked the host for the match replay. Try again once it arrives.', 2600);
+      } else {
+        hudRef?.showToast?.('No match recording available yet', 2200);
+      }
       return;
     }
     try {
-      const data = replayManager.playback ? replayManager.playback.replay : replayManager.getReplayData();
-      if (sim && !replayManager.playback) {
+      const data = replayManager.playback
+        ? replayManager.playback.replay
+        : lastFinalizedReplay && (!replayManager.isRecording() || netSession.isGuest())
+          ? lastFinalizedReplay
+          : replayManager.getReplayData();
+      if (sim && !replayManager.playback && replayManager.isRecording()) {
         data.totalTicks = Math.max(data.totalTicks || 0, sim.tick || 0);
       }
-      const bytes = await replayManager.exportReplayBytes(data);
+      const bytes =
+        lastFinalizedReplayBytes && data === lastFinalizedReplay
+          ? lastFinalizedReplayBytes
+          : await replayManager.exportReplayBytes(data);
       const blobBytes = new Uint8Array(bytes.byteLength);
       blobBytes.set(bytes);
       const blob = new Blob([blobBytes], { type: 'application/gzip' });
@@ -2638,10 +3190,29 @@ async function main(): Promise<void> {
     audio.playClick();
   });
 
+  /** Names the item and both shortfalls when a click cannot be paid for; silent when it can (#136). */
+  const pushFundsToast = (
+    kind: 'building' | 'unit' | 'research',
+    def: BuildingDef | UnitDef | ResearchDef,
+    faction: string | undefined
+  ) => {
+    if (!sim) return;
+    const localTeam = getLocalTeam();
+    const team = sim.teams[localTeam];
+    if (!team) return;
+    const eff = getEffectiveItemCost(sim as unknown as HudSimLike, localTeam, kind, def);
+    const sf = computeBuildShortfall(eff.vtx, eff.alloy, team.credits ?? 0, team.alloy ?? 0);
+    if (!sf.isShort) return;
+    const name = getDefName(def, faction) || def.name;
+    hud.hudV2?.pushToast?.('INSUFFICIENT RESOURCES', formatFundsToastDetail(name, sf), 'warning', 3200);
+    if (!sim.gameOver) audio.playAnnouncement?.('insufficient_funds', faction);
+  };
+
   const triggerProductionClick = (kind: string, type: string, event: MouseEvent | null = null) => {
-    if (!sim || replayManager.playback) return;
+    if (!sim || isObserving()) return;
     unlockAudio();
     const localTeam = getLocalTeam();
+    if (localTeam < 0) return;
     const team = sim.teams[localTeam];
     if (!team) return;
 
@@ -2671,17 +3242,15 @@ async function main(): Promise<void> {
         hud.showToast?.(`Requires ${reqList}`, 2200);
         return;
       }
-      const effCost =
-        typeof sim.getEffectiveCost === 'function' ? sim.getEffectiveCost(localTeam, bDef.cost) : bDef.cost;
+      const eff = getEffectiveItemCost(sim as unknown as HudSimLike, localTeam, 'building', bDef);
       const affordable =
         team.readyBuilding === type ||
         (typeof sim.canAffordBuilding === 'function'
           ? sim.canAffordBuilding(localTeam, type)
-          : team.credits >= effCost && (team.alloy ?? 0) >= (bDef.alloyCost || 0));
+          : team.credits >= eff.vtx && (team.alloy ?? 0) >= eff.alloy);
 
       if (!affordable) {
-        hud.showToast?.(`Insufficient funds ($${effCost}) for ${getDefName(bDef, team.faction)}`, 2200);
-        audio.playAnnouncement?.('insufficient_funds', team.faction);
+        pushFundsToast('building', bDef, team.faction);
         return;
       }
 
@@ -2705,6 +3274,11 @@ async function main(): Promise<void> {
         const can = typeof sim.canQueueResearch === 'function' ? sim.canQueueResearch(localTeam, type) : true;
         if (can && sim.queueResearch(localTeam, type) !== false) {
           audio.playBuildStart();
+        } else if (!can) {
+          const rDef = (RESEARCH as Record<string, ResearchDef | undefined>)[type];
+          if (rDef && !team.research?.has?.(type) && sim.hasPrereqs(localTeam, rDef.prereq)) {
+            pushFundsToast('research', rDef, team.faction);
+          }
         }
       } else if (sim.canQueueProduction(localTeam, 'research', type)) {
         sim.queueProduction(localTeam, 'research', type);
@@ -2736,8 +3310,40 @@ async function main(): Promise<void> {
       }
       if (queued > 0) {
         audio.playBuildStart();
+      } else if (def && sim.hasPrereqs(localTeam, def.prereq)) {
+        pushFundsToast('unit', def, team.faction);
       }
     }
+  };
+
+  const revealDeployedMapOnLoadingScreen = () => {
+    const mapData = sim?.map as
+      | {
+          id?: string;
+          name?: string;
+          size?: number;
+          mapTheme?: import('./game/types.js').MapTheme | null;
+          worldGraph?: import('./game/types.js').WorldGraph;
+        }
+      | undefined;
+    if (mapData?.worldGraph) {
+      bootSplash.setMatchContext({
+        mapId: mapData.id,
+        mapName: mapData.name || MAPS[mapData.id || '']?.name || mapData.id,
+        mapTheme: mapData.mapTheme ?? null,
+        worldGraph: mapData.worldGraph,
+        mapSize: mapData.size,
+        revealedLinks: 0,
+      });
+      bootSplash.setRoadProgress(1);
+    }
+    bootSplash.setStage(72, 'ROUTING SECTOR ROADS');
+    setTimeout(() => {
+      // The intro opens on its black curtain, so it can start under the screen's fade-out
+      loadingScreenHoldsIntro = false;
+      bootSplash.setStage(100, 'SECTOR ONLINE');
+      void bootSplash.complete({ waitForStart: false });
+    }, LOADING_SCREEN_REVEAL_MS);
   };
 
   const handleDeployMatch = (rawOpts: unknown = {}) => {
@@ -2752,10 +3358,39 @@ async function main(): Promise<void> {
       updateHudNetStatus();
     }
     clearAutosave();
-    startSkirmish({ ...opts, startPaused: false });
+    if (!bootSplash) {
+      startSkirmish({ ...opts, startPaused: false });
+      return;
+    }
+    // Loading screen (#109): the map name and theme go up before the synchronous generation, then the
+    // generated road network is drawn link by link over the warmed-up match while its intro waits.
+    const mapId = String(opts.mapId || opts.map || 'rustbasin');
+    loadingScreenHoldsIntro = true;
+    bootSplash.showForMatch(
+      {
+        mapId,
+        mapName: mapId === 'procedural' ? 'Procedural Sector' : MAPS[mapId]?.name || mapId,
+        mapTheme: opts.procedural?.theme ?? null,
+      },
+      12,
+      'GENERATING SECTOR TOPOLOGY'
+    );
+    // Two frames, so the screen is painted before generation blocks the main thread
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        try {
+          startSkirmish({ ...opts, startPaused: false });
+        } catch (err) {
+          loadingScreenHoldsIntro = false;
+          bootSplash.skipImmediate();
+          throw err;
+        }
+        revealDeployedMapOnLoadingScreen();
+      })
+    );
   };
 
-  const consumeSelectionSwaps = () => {
+  consumeSelectionSwaps = () => {
     if (!sim || !Array.isArray(sim._selectionSwaps) || sim._selectionSwaps.length === 0) return;
     const localTeam = getLocalTeam();
     while (sim._selectionSwaps.length > 0) {
@@ -2825,7 +3460,7 @@ async function main(): Promise<void> {
   };
 
   const handleSurrender = () => {
-    if (!sim || sim.gameOver) return;
+    if (!sim || !observerGate.canSurrender(Boolean(sim.gameOver))) return;
     const localTeam = getLocalTeam();
     if (!dispatchCommand('surrender', {})) {
       sim.surrenderTeam?.(localTeam);
@@ -2922,6 +3557,14 @@ async function main(): Promise<void> {
     onDeploy: handleDeployMatch,
     onStartSkirmish: handleDeployMatch,
     onSurrender: handleSurrender,
+    onLobbyOpen: ({ isPauseMenu }) => {
+      spectatorBypass.handle({
+        kind: 'lobby-open',
+        isPauseMenu,
+        playbackActive: Boolean(replayManager.playback),
+        playbackEnded: Boolean(replayManager.playback?.ended),
+      });
+    },
     onResumeAutosave: () => {
       unlockAudio();
       void resumeAutosave();
@@ -2996,6 +3639,38 @@ async function main(): Promise<void> {
       audio.resetMixAfterDefeat?.();
       localAi.releaseSessions?.();
     },
+    onCommandMenuAction: async (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => {
+      const priorPaused = netSession.isOnline() ? false : dialogs._wasPausedBeforeModal;
+      if (action === 'settings') {
+        dialogs.openSettings(settings, { currentlyPaused: priorPaused });
+      } else if (action === 'saves') {
+        await refreshSavesDialog();
+        dialogs.openSavesDialog(
+          {
+            backendInfo: storage.getBackendInfo(),
+            slots: (await storage.listSlots({ includeEmpty: true }).catch(() => [])) as SaveSlotSummary[],
+            replays: await storage.listReplays().catch(() => []),
+            hasActiveMatch: Boolean(sim && !sim.gameOver && dialogsRef?.hasActiveMatch && !replayManager.playback),
+            canExportReplay: Boolean(
+              !replayManager.playback && (replayManager.isRecording() || replayManager.getCommandCount() > 0)
+            ),
+            playbackState: replayManager.playback ? replayManager.playback.getState() : { speed: currentReplaySpeed },
+          },
+          { currentlyPaused: priorPaused }
+        );
+      } else if (action === 'tech') {
+        dialogs.openTechTree(sim as unknown as Parameters<typeof dialogs.openTechTree>[0], {
+          currentlyPaused: priorPaused,
+        });
+      } else if (action === 'manual') {
+        dialogs.openHelp({
+          currentlyPaused: priorPaused,
+          factionId: sim?.teams?.[getLocalTeam()]?.faction || currentMatchOpts.playerFaction || 'ironbloom',
+        });
+      } else if (action === 'skirmish') {
+        dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: priorPaused, settings });
+      }
+    },
     onOpenSaves: async () => {
       await refreshSavesDialog();
       dialogs.openSavesDialog(
@@ -3048,6 +3723,8 @@ async function main(): Promise<void> {
     onExportReplay: () => {
       void exportCurrentReplay();
     },
+    onPublishReplay: (source: 'current' | string, title: string, scope: 'endgame' | 'saves') =>
+      publishReplayToServer(source, title, scope),
     onImportReplay: async (file: File) => {
       try {
         const replayData = await replayManager.importReplayData(file);
@@ -3068,7 +3745,10 @@ async function main(): Promise<void> {
         }
         startReplayPlayback(replayData);
       } catch (err) {
-        hudRef?.showToast?.(`Invalid .malfreplay file: ${getErrMsg(err)}`, 3400);
+        hudRef?.showToast?.(
+          err instanceof VersionMismatchError ? err.message : `Invalid .malfreplay file: ${getErrMsg(err)}`,
+          3400
+        );
       }
     },
     onPlayStoredReplay: async (replayId: string) => {
@@ -3081,7 +3761,10 @@ async function main(): Promise<void> {
         const replayData = await replayManager.importReplayData(bytes);
         startReplayPlayback(replayData);
       } catch (err) {
-        hudRef?.showToast?.(`Failed to load replay: ${getErrMsg(err)}`, 3200);
+        hudRef?.showToast?.(
+          err instanceof VersionMismatchError ? err.message : `Failed to load replay: ${getErrMsg(err)}`,
+          3200
+        );
       }
     },
     onDeleteStoredReplay: async (replayId: string) => {
@@ -3136,6 +3819,23 @@ async function main(): Promise<void> {
         hudRef?.showToast?.(`Room ${netSession.roomCode} listed in Open Lobbies`, 2800);
       } catch (err) {
         hudRef?.showToast?.(getErrMsg(err) || 'Failed to publish room', 3500);
+      }
+    },
+    onToggleSpectatorHost: () => {
+      if (!netSession.isHost()) return;
+      const next = !netSession.isSpectatorHost;
+      if (netSession.setSpectatorHost(next)) {
+        if (matchmaker.getState().isPublicMode) {
+          matchmaker.syncRoom(computeMatchmakerLobbyMeta(netSession.getLobbyState()));
+        }
+        dialogsRef?.syncMultiplayerState?.(buildUiNetState());
+        updateHudNetStatus();
+        hudRef?.showToast?.(
+          next
+            ? 'Observer Host enabled — Slot 1 opened for a guest or AI (max 6 guests)'
+            : 'Observer Host disabled — Host reclaimed Slot 1',
+          2800
+        );
       }
     },
     onHostMultiplayer: async (callsign: string, initialLobby: unknown) => {
@@ -3280,6 +3980,9 @@ async function main(): Promise<void> {
     syncWakeLockWanted();
   };
   netSession.onChat = (msg) => {
+    if (sim && replayManager.isRecording() && msg?.text && msg.scope !== 'system') {
+      replayManager.recordChat(sim.tick, msg.senderTeam ?? -1, msg.senderName || 'Commander', msg.text);
+    }
     const lineEl = dialogs.appendMultiplayerChat?.({ ...msg } as MultiplayerChatEntry);
     const hudMsgId = hudRef?.appendChatMessage?.(msg) ?? null;
     const targetLang = (typeof navigator !== 'undefined' && navigator.language) || 'en';
@@ -3341,7 +4044,8 @@ async function main(): Promise<void> {
   };
   netSession.onPeerDisconnectedInGame = (slotIdx: number, peerName: string) => {
     if (sim && netSession.isHost()) {
-      sim.enableAIForTeam?.(slotIdx, 'normal');
+      // Recorded as a command so playback hands the same team to the AI on the same tick.
+      handOffSlotToAi(sim as unknown as Parameters<typeof handOffSlotToAi>[0], replayManager, slotIdx);
     }
     hudRef?.showToast?.(`${peerName || `Player ${slotIdx + 1}`} disconnected — AI took command`, 4500);
     updateHudNetStatus();
@@ -3353,7 +4057,7 @@ async function main(): Promise<void> {
   netSession.onError = (err: Error | string) => {
     hudRef?.showToast?.(getErrMsg(err) || 'P2P transport error', 4000);
   };
-  netSession.onMatchStart = ({ matchConfig, mapSeed, localTeam, role }: NetMatchStartPayload) => {
+  netSession.onMatchStart = ({ matchConfig, mapSeed, localTeam, isSpectatorHost, role }: NetMatchStartPayload) => {
     unlockAudio();
     bootSplash?.skipImmediate();
     dialogs._wasPausedBeforeModal = false;
@@ -3362,10 +4066,16 @@ async function main(): Promise<void> {
     document.body?.classList?.remove('in-lobby');
     const cfg = (matchConfig || {}) as unknown as MatchOpts;
     const cfgMapId = cfg.mapId || cfg.map || 'rustbasin';
+    const resolvedNetTeam =
+      role === 'host' && (isSpectatorHost || netSession.isSpectatorHost)
+        ? -1
+        : Number.isInteger(localTeam)
+          ? localTeam
+          : netSession.getLocalTeam();
     startSkirmish({
       ...cfg,
-      seed: resolveMapSeed(cfgMapId, mapSeed ?? cfg?.procedural?.seed ?? cfg?.seed),
-      localTeam: Number.isInteger(localTeam) ? localTeam : netSession.getLocalTeam(),
+      seed: resolveMapSeed(cfgMapId, mapSeed ?? cfg?.seed, mapSeed ?? cfg?.procedural?.seed ?? cfg?.seed),
+      localTeam: resolvedNetTeam,
       isNetClient: role === 'guest',
       isMultiplayer: true,
       startPaused: false,
@@ -3377,11 +4087,8 @@ async function main(): Promise<void> {
     }
   };
   netSession.onIntroStart = ({ startTick }: NetIntroStartPayload) => {
+    // Every peer's clock is held at the same tick, so the start needs no clock write from the wire
     accumulator = 0;
-    if (sim && sim.tick < startTick) {
-      sim.tick = startTick;
-      sim.time = startTick * SIM_DT;
-    }
     const wasPlaying = introSession.introPlaying || Boolean(activeIntro);
     introSession.applyNetIntroStart(startTick);
     if (wasPlaying) {
@@ -3399,15 +4106,82 @@ async function main(): Promise<void> {
       }
     }
   };
+  // Host: send the finished match's replay to guests that asked for it. netSession answers each
+  // guest once per match and only after `markMatchOver()`; guests drop any other transfer.
+  let replayTooLargeWarned = false;
+  // Every asking guest gets the replay or a refusal it shows, so none waits for good.
+  const sendFinalReplayToPeers = async (peerIds: string[]) => {
+    if (!netSession.isHost() || !peerIds.length) return;
+    const replay = lastFinalizedReplay;
+    let bytes: Uint8Array | null = null;
+    if (replay) {
+      try {
+        bytes = lastFinalizedReplayBytes ?? (await replayManager.exportReplayBytes(replay));
+      } catch {
+        bytes = null;
+      }
+      if (replay !== lastFinalizedReplay) bytes = null;
+      else if (bytes) lastFinalizedReplayBytes = bytes;
+    }
+    if (bytes && !replayFitsGuestTransfer(bytes.byteLength) && !replayTooLargeWarned) {
+      replayTooLargeWarned = true;
+      hudRef?.showToast?.(
+        `Replay is too large to send to guests (${(bytes.byteLength / 1048576).toFixed(1)} MB). Export or publish it from here.`,
+        4200
+      );
+    }
+    const meta = { title: replay?.header?.title || '', mapId: replay?.header?.mapId || '' };
+    netSession.answerReplayRequests(peerIds, bytes, meta);
+  };
+  netSession.onReplayRequest = (peerId: string) => {
+    void sendFinalReplayToPeers([peerId]).catch(() => netSession.refuseReplayRequest(peerId, 'unavailable'));
+  };
+  netSession.onReplayUnavailable = (reason) => {
+    hudRef?.showToast?.(
+      reason === 'too_large'
+        ? 'The match replay is too large to send. Ask the host to publish it.'
+        : reason === 'already_sent'
+          ? 'The host already sent the match replay, and it could not be opened here.'
+          : 'The host has no match replay to send.',
+      4200
+    );
+  };
+  // Resolves false when the replay could not be imported, so the guest may ask again.
+  netSession.onReplayReceived = async (bytes: Uint8Array, meta: Record<string, unknown>): Promise<boolean> => {
+    let replayData: ReplayData;
+    try {
+      replayData = await replayManager.importReplayData(bytes);
+    } catch (err) {
+      console.warn('Failed to import replay received from host:', err);
+      return false;
+    }
+    lastFinalizedReplay = replayData;
+    lastFinalizedReplayBytes = bytes;
+    const mapId = replayData.header?.mapId || (typeof meta?.mapId === 'string' ? meta.mapId : '') || 'skirmish';
+    dialogs.enableEndgameReplay(replayData.header?.title || (typeof meta?.title === 'string' ? meta.title : ''));
+    hudRef?.showToast?.(`Match replay received from host (${(bytes.byteLength / 1024).toFixed(1)} KB)`, 2800);
+    try {
+      await storage.saveReplay(`net-${mapId}-${Date.now()}`, bytes, {
+        mapName: MAPS[mapId]?.name || mapId,
+        totalTicks: replayData.totalTicks || 0,
+        commandCount: replayData.commands?.length || 0,
+      });
+      void refreshSavesDialog();
+    } catch (err) {
+      // The replay is in hand for this session (export, publish, watch); only the library copy failed.
+      console.warn('Failed to store replay received from host:', err);
+    }
+    return true;
+  };
 
   minimap = new MinimapController(minimapCanvas, {
     onPanCamera: (wx: number, wz: number) => {
-      if (sim?.isCinematicLocked?.()) return;
+      if (sim?.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
       cancelCameraGlide();
       camera.jumpTo(wx, wz);
     },
     onIssueMove: (wx: number, wz: number, queue = false) => {
-      if (!sim || sim.isCinematicLocked?.()) return;
+      if (!sim || sim.isCinematicLocked?.() || isObserving()) return;
       const localTeam = getLocalTeam();
       const selectedUnits = sim.units.filter(
         (u) => u && u.hp > 0 && u.team === localTeam && uiState.selectedIds.includes(u.id)
@@ -3430,7 +4204,7 @@ async function main(): Promise<void> {
   });
 
   const runPlayerCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
-    if (!sim || replayManager.playback) return false;
+    if (!sim || isObserving()) return false;
     if (dispatchCommand(cmd, payload)) {
       return true;
     }
@@ -3460,13 +4234,13 @@ async function main(): Promise<void> {
     onOpenSettings: openSettingsModal,
     onActivatePower: activatePower,
     onCallDropBunker: () => {
-      if (!sim) return;
+      if (!sim || replayManager.playback || isObserving()) return;
       uiState.placement.active = false;
       uiState.mode = uiState.mode === 'dropBunker' ? 'normal' : 'dropBunker';
       audio.playClick();
     },
     onCallSkyDrop: () => {
-      if (!sim) return;
+      if (!sim || replayManager.playback || isObserving()) return;
       uiState.placement.active = false;
       uiState.mode = uiState.mode === 'skyDrop' ? 'normal' : 'skyDrop';
       audio.playClick();
@@ -3506,7 +4280,9 @@ async function main(): Promise<void> {
     },
     onToggleMute: toggleMute,
     onToggleMusic: toggleMusicMute,
+    onPrevTrack: prevMusicTrack,
     onNextTrack: nextMusicTrack,
+    onMusicVolumeChange: (vol: number) => applySettings({ musicVol: vol }),
     musicCatalog: music.getCatalog(),
     onSelectTrack: (trackId: string) => {
       unlockAudio();
@@ -3518,8 +4294,27 @@ async function main(): Promise<void> {
       music.setManualMode(manual);
       audio.playClick();
     },
-    onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
-    onOpenMenu: () => dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: uiState.paused, settings }),
+    onOpenHelp: () =>
+      dialogs.openHelp({
+        currentlyPaused: uiState.paused,
+        factionId: sim?.teams?.[getLocalTeam()]?.faction || currentMatchOpts.playerFaction || 'ironbloom',
+      }),
+    onOpenMenu: () => {
+      const localTeam = getLocalTeam();
+      const facId = String(sim?.teams?.[localTeam]?.faction || settings?.playerFaction || '');
+      const facName = (FACTIONS[facId]?.name || FACTIONS[facId]?.shortName || facId || 'COMMAND').toUpperCase();
+      const mapId = sim?.map?.id || currentMatchOpts.mapId || 'rustbasin';
+      const mapName = (MAPS[mapId]?.name || mapId).toUpperCase();
+      const playersCount = sim?.teams?.length || 2;
+      dialogs.openCommandMenu({
+        currentlyPaused: uiState.paused,
+        isOnline: netSession.isOnline(),
+        matchTimeSec: sim?.time || 0,
+        subtitle: `${mapName} · ${playersCount}P SKIRMISH · ${facName}`,
+        // Replay viewers and spectating hosts hold no team to give up.
+        canSurrender: !replayManager.playback && observerGate.canSurrender(Boolean(sim?.gameOver)),
+      });
+    },
     onToggleRepairMode: () => {
       uiState.placement.active = false;
       uiState.mode = uiState.mode === 'repair' ? 'normal' : 'repair';
@@ -3747,6 +4542,35 @@ async function main(): Promise<void> {
       }
       audio.playClick();
     },
+    onCommandRepair: () => {
+      if (!sim || replayManager.playback) return;
+      const localTeam = getLocalTeam();
+      for (const b of sim.buildings) {
+        if (!b || b.hp <= 0 || b.team !== localTeam || !uiState.selectedIds.includes(b.id)) continue;
+        if ((b.buildProgress ?? 1) < 1) continue;
+        if (!dispatchCommand('repairBuilding', { buildingId: b.id })) {
+          sim.repairBuilding(localTeam, b.id);
+        }
+      }
+      audio.playClick();
+    },
+    onCommandSell: () => {
+      if (!sim || replayManager.playback) return;
+      const localTeam = getLocalTeam();
+      const sold = new Set<number>();
+      for (const b of sim.buildings) {
+        if (!b || b.hp <= 0 || b.team !== localTeam || !uiState.selectedIds.includes(b.id)) continue;
+        if ((b.buildProgress ?? 1) < 1 || b.type === 'yard') continue;
+        if (!dispatchCommand('sellBuilding', { buildingId: b.id })) {
+          if (typeof sim.sellBuilding === 'function') sim.sellBuilding(localTeam, b.id);
+        }
+        sold.add(b.id);
+      }
+      if (sold.size > 0) {
+        uiState.selectedIds = uiState.selectedIds.filter((id) => !sold.has(id));
+        audio.playUnload?.();
+      }
+    },
     onPackYard: handlePackYard,
     onDeployMcv: handleDeployMcv,
     onSurrender: handleSurrender,
@@ -3932,6 +4756,10 @@ async function main(): Promise<void> {
     if (!cmd) return false;
     const localTeam = getLocalTeam();
     const localFaction = sim?.teams?.[localTeam]?.faction || 'ironbloom';
+    if (isObserving() && !isVoiceActionAllowedWhileObserving(cmd.action)) {
+      audio.playAnnouncement?.('voice_cmd_denied', localFaction);
+      return false;
+    }
     let ok = true;
     switch (cmd.action) {
       case 'selectAllArmy':
@@ -4070,9 +4898,9 @@ async function main(): Promise<void> {
         break;
     }
     if (ok) {
-      audio.playAnnouncement?.('voice_cmd_ack', localFaction);
+      if (!sim?.gameOver) audio.playAnnouncement?.('voice_cmd_ack', localFaction);
       hudRef?.showToast?.(`VOICE: ${cmd.canonicalLabel || cmd.action}`, 1800);
-    } else {
+    } else if (!sim?.gameOver) {
       audio.playAnnouncement?.('voice_cmd_denied', localFaction);
     }
     return ok;
@@ -4092,7 +4920,7 @@ async function main(): Promise<void> {
     },
     onUnrecognized: (transcript: string) => {
       const localFaction = sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom';
-      audio.playAnnouncement?.('voice_cmd_denied', localFaction);
+      if (!sim?.gameOver) audio.playAnnouncement?.('voice_cmd_denied', localFaction);
       if (transcript) {
         hudRef?.showToast?.(`Voice unrecognized: "${transcript}"`, 1800);
       }
@@ -4162,7 +4990,17 @@ async function main(): Promise<void> {
     true
   );
 
-  const interruptGlideOnUserInput = () => {
+  // While the intro owns the screen the skipping input is stopped in the capture phase, so it never also
+  // pauses the match, presses a hidden HUD button or zooms the camera (#107).
+  installMatchIntroSkipGuard(window, {
+    isSwallowing: () => !dialogs.isAnyModalOpen() && isMatchIntroInputLocked(),
+    canSkip: () => !loadingScreenHoldsIntro && Boolean(activeIntro?.canSkip || introArmed),
+    onSkip: () => {
+      skipMatchIntro();
+    },
+  });
+
+  const interruptGlideOnUserInput = (ev?: Event) => {
     if (dialogs.isAnyModalOpen()) return;
     if (activeIntro || introSession.introPlaying) {
       if (!(activeIntro?.canSkip || introArmed)) return;
@@ -4173,20 +5011,63 @@ async function main(): Promise<void> {
     if (cameraGlide || cameraTourPath) {
       cancelCameraGlide();
     }
+    if (observerAutoDirector && ev) {
+      const targetEl = ev.target instanceof Element ? ev.target : null;
+      if (targetEl && targetEl.closest('#observer-hud-root')) return;
+      if (ev instanceof KeyboardEvent) {
+        if (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(ev.code)) {
+          return;
+        }
+      }
+      observerAutoDirector = false;
+      observerHud?.setAutoDirector(false);
+    }
   };
   window.addEventListener('pointerdown', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('mousedown', interruptGlideOnUserInput, { capture: true, passive: true });
-  window.addEventListener('click', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('wheel', interruptGlideOnUserInput, { capture: true, passive: true });
   window.addEventListener('keydown', interruptGlideOnUserInput, { capture: true, passive: true });
+
+  window.addEventListener('keydown', (e) => {
+    if (!observerHud?.active || dialogs.isAnyModalOpen()) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.code === 'Digit1') {
+      observerHud.setCasterTab('economy');
+      e.preventDefault();
+    } else if (e.code === 'Digit2') {
+      observerHud.setCasterTab('production');
+      e.preventDefault();
+    } else if (e.code === 'Digit3') {
+      observerHud.setCasterTab('army');
+      e.preventDefault();
+    } else if (e.code === 'Digit4') {
+      observerHud.setCasterTab('graphs');
+      e.preventDefault();
+    } else if (e.code === 'KeyH') {
+      observerHud.toggleCasterVisible();
+      e.preventDefault();
+    } else if ((e.code === 'BracketLeft' || (e.code === 'ArrowLeft' && e.shiftKey)) && replayManager.playback) {
+      const pb = replayManager.playback;
+      const targetTick = Math.max(0, pb.currentTick - 200);
+      observerHud.cb.onSeekTick?.(targetTick);
+      e.preventDefault();
+    } else if ((e.code === 'BracketRight' || (e.code === 'ArrowRight' && e.shiftKey)) && replayManager.playback) {
+      const pb = replayManager.playback;
+      const targetTick = Math.min(pb.totalTicks, pb.currentTick + 200);
+      observerHud.cb.onSeekTick?.(targetTick);
+      e.preventDefault();
+    }
+  });
 
   webMcp = new WebMcpBridge({
     enabled: settings.webmcpEnabled,
     getSim: () => sim as unknown as WebMcpSimLike | null,
     getLocalTeam,
     dispatchCommand: (cmd, payload) => {
-      if (replayManager.playback?.playing) {
-        return { ok: false, error: 'Replay active' };
+      if (isObserving()) {
+        return { ok: false, error: 'Observer mode: commands are disabled' };
       }
       if (netSession.isGuest()) {
         return Boolean(netSession.sendCommand(cmd, payload));
@@ -4204,7 +5085,7 @@ async function main(): Promise<void> {
         : { ok: false, remote: false, error: `Command "${cmd}" failed simulation validation` };
     },
     setCameraFocus: (x, z) => {
-      if (sim?.isCinematicLocked?.()) return;
+      if (sim?.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
       cameraTourPath = null;
       camera.jumpTo(x, z);
     },
@@ -4215,7 +5096,8 @@ async function main(): Promise<void> {
       pitchDeg: CAMERA_DEFAULTS.pitchDeg,
     }),
     playCameraPath: (path) => {
-      if (sim?.isCinematicLocked?.() || activeIntro) return false;
+      // The locked opening glide is not cut short by a tour either
+      if (sim?.isCinematicLocked?.() || activeIntro || isCameraGlideLocked(cameraGlide)) return false;
       cameraGlide = null;
       cameraTourPath = { path, elapsed: 0 };
       return true;
@@ -4225,7 +5107,8 @@ async function main(): Promise<void> {
     },
     isPaused: () => uiState.paused,
     isOnline: () => netSession.isOnline(),
-    isReplay: () => Boolean(replayManager.playback?.playing),
+    isReplay: () => Boolean(replayManager.playback),
+    isObserving,
     onAction: ({ summary, cmd }) => hudRef?.showToast?.(`CO-PILOT ACTION: ${summary || cmd}`, 2200),
   });
 
@@ -4251,7 +5134,12 @@ async function main(): Promise<void> {
     },
     onToggleMute: toggleMute,
     onToggleMusic: toggleMusicMute,
-    onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
+    onOpenMenu: () => document.getElementById('btn-menu')?.click(),
+    onOpenHelp: () =>
+      dialogs.openHelp({
+        currentlyPaused: uiState.paused,
+        factionId: sim?.teams?.[getLocalTeam()]?.faction || currentMatchOpts.playerFaction || 'ironbloom',
+      }),
     onOpenTechTree: openTechTree,
     onOpenSettings: openSettingsModal,
     onJumpToAlert: jumpToAlert,
@@ -4379,12 +5267,9 @@ async function main(): Promise<void> {
     enemy_detected: '⚠ ENEMY DETECTED — [B] JUMP',
     under_attack: '⚠ BASE UNDER ATTACK — [B] JUMP',
     unit_under_attack: '⚠ UNIT UNDER ATTACK — [B] JUMP',
-    low_power: '⚡ LOW POWER',
-    silos_full: '◈ SILOS NEEDED',
     construction_complete: '✓ CONSTRUCTION COMPLETE',
     unit_ready: '✓ UNIT READY',
     research_complete: '✦ RESEARCH COMPLETE',
-    superweapon_ready: '✦ SUPERWEAPON READY — [B] JUMP',
     insufficient_funds: '$ INSUFFICIENT FUNDS',
     relic_detected: '◆ SINGULARITY CORE DETECTED',
     relic_picked_up: '◆ SINGULARITY CORE RECOVERED',
@@ -4394,13 +5279,35 @@ async function main(): Promise<void> {
     enemy_relic_socketed: '⚠ ENEMY SOCKETED SINGULARITY CORE',
     relic_stolen: '◆ SINGULARITY CORE STOLEN',
     relay_captured: '✦ SALVAGE RELAY CAPTURED',
-    harvester_under_attack: '⚠ HARVESTER UNDER ATTACK — [B] JUMP',
     cache_recovered: '◈ SUPPLY CACHE RECOVERED',
     tech_captured: '⚡ NEUTRAL TECH LANDMARK ONLINE',
     orbital_warning: '☄ ORBITAL DERELICT RE-ENTRY WARNING',
     ion_storm: '⚡ VITRIX ION STORM INBOUND',
     bridge_destroyed: '✕ TRANSIT BRIDGE COLLAPSED',
     path_blocked: '⚠ HARVESTER / SALVAGER PATH BLOCKED — CLEAR OBSTRUCTION OR BUILD A GATE — [B] JUMP',
+  };
+  // Cues whose toast names faction kit: the text is the faction's holo-comms title (#125).
+  const THEMED_ANNOUNCE_TOASTS: Record<string, readonly [string, string]> = {
+    low_power: ['⚡', ''],
+    silos_full: ['◈', ''],
+    superweapon_ready: ['✦', ' — [B] JUMP'],
+    harvester_under_attack: ['⚠', ' — [B] JUMP'],
+  };
+  const announceToastText = (cue: string | undefined, faction: string): string | undefined => {
+    if (!cue) return undefined;
+    const themed = THEMED_ANNOUNCE_TOASTS[cue];
+    if (themed) return `${themed[0]} ${getHoloCueMeta(cue, faction).title}${themed[1]}`;
+    return ANNOUNCE_TOASTS[cue];
+  };
+
+  const isWorldPosInViewport = (wx: number, wz: number): boolean => {
+    const vw = gameCanvas?.clientWidth || window.innerWidth || 0;
+    const vh = gameCanvas?.clientHeight || window.innerHeight || 0;
+    if (vw <= 0 || vh <= 0) return false;
+    const wy = sim?.map?.getHeightAtWorld?.(wx, wz) ?? 0;
+    const proj = camera.worldToScreen(wx, Number.isFinite(wy) ? wy : 0, wz, vw, vh);
+    if (!proj || !proj.visible) return false;
+    return proj.x >= vw * 0.1 && proj.x <= vw * 0.9 && proj.y >= vh * 0.1 && proj.y <= vh * 0.9;
   };
 
   const dispatchAudioCues = () => {
@@ -4424,14 +5331,24 @@ async function main(): Promise<void> {
           case 'announce': {
             if (ev.cue === 'path_blocked') {
               audio.playAlert?.(fac);
-            } else if (ev.cue) {
+            } else if (
+              ev.cue &&
+              shouldVoiceAnnounceEvent(
+                { cue: ev.cue, voiced: ev.voiced, voiceForTeam: ev.voiceForTeam, wx, wz },
+                {
+                  gameOver: Boolean(sim.gameOver),
+                  isOwnOrAlly: (team) => team === localTeam || Boolean(sim?.isAllyTeam?.(localTeam, team)),
+                  inViewport: isWorldPosInViewport,
+                }
+              )
+            ) {
               audio.playAnnouncement?.(ev.cue, fac);
             }
             if (ev.pingKind) {
               audio.playRadarPing?.(ev.pingKind, fac);
               handledAlert = true;
             }
-            const toastMsg = (ev.cue ? ANNOUNCE_TOASTS[ev.cue] : undefined) || ev.label || null;
+            const toastMsg = announceToastText(ev.cue, fac) || ev.label || null;
             if (toastMsg) {
               hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800);
             }
@@ -4524,6 +5441,18 @@ async function main(): Promise<void> {
           case 'rocket_launch':
             audio.playRocketLaunch?.(wx, wz, fac);
             music.notifyCombat(2.2, true);
+            break;
+          case 'stage_sep':
+            audio.playStageSep?.(wx, wz, fac);
+            break;
+          case 'sonic_boom':
+            audio.playSonicBoom?.(wx, wz, fac);
+            break;
+          case 'sat_deploy':
+            audio.playSatDeploy?.(wx, wz, fac);
+            break;
+          case 'mechazilla_catch':
+            audio.playMechazillaCatch?.(wx, wz, fac);
             break;
           case 'sat_burnup':
             audio.playSatBurnup?.(wx, wz, fac);
@@ -4835,8 +5764,11 @@ async function main(): Promise<void> {
     getSim: () => sim,
     getSettings: () => ({ ...settings }),
     applySettings,
-    setWeather: (type: string, opts: Record<string, unknown> = {}) => sim?.setWeather?.(type, opts) ?? false,
-    setTimeOfDay: (t: number) => sim?.setTimeOfDay?.(t) ?? false,
+    // Recorded matches and replays keep the environment they started with.
+    setWeather: (type: string, opts: Record<string, unknown> = {}) =>
+      runEnvironmentOverride(sim, getReplayRecorderState(), () => sim?.setWeather?.(type, opts) ?? false),
+    setTimeOfDay: (t: number) =>
+      runEnvironmentOverride(sim, getReplayRecorderState(), () => sim?.setTimeOfDay?.(t) ?? false),
     setDayNightEnabled: (v: unknown) => {
       applySettings({ dayNightEnabled: Boolean(v) });
       return Boolean(v);
@@ -4934,7 +5866,12 @@ async function main(): Promise<void> {
               setReviewHudHidden(opts.hideHud ?? true);
               syncCanvasSize(true);
               ensureFrameLoop();
-              devReviewPoses = sim?.map ? computeReviewPoses(sim.map, { timeOfDay: devReviewTimeOfDay }) : [];
+              devReviewPoses = sim?.map
+                ? [
+                    ...computeReviewPoses(sim.map, { timeOfDay: devReviewTimeOfDay }),
+                    ...computeSceneReviewPoses(sim.map, { timeOfDay: devReviewTimeOfDay }),
+                  ]
+                : [];
               if (devReviewPoses.length > 0) {
                 applyReviewPoseToCamera(camera, devReviewPoses[0], renderer);
               }
@@ -5043,16 +5980,12 @@ async function main(): Promise<void> {
         cataclysmOverlayEl.setAttribute('aria-hidden', 'true');
       }
       if (cinematicReturnCam && sim && !sim.gameOver) {
-        cameraGlide = {
-          elapsed: 0,
-          duration: 0.9,
-          fromX: camera.targetX,
-          fromZ: camera.targetZ,
-          fromHeight: camera.height,
-          toX: cinematicReturnCam.x,
-          toZ: cinematicReturnCam.z,
-          toHeight: cinematicReturnCam.height,
-        };
+        cameraGlide = createCameraGlide(
+          { x: camera.targetX, z: camera.targetZ, height: camera.height },
+          { x: cinematicReturnCam.x, z: cinematicReturnCam.z, height: cinematicReturnCam.height },
+          CINEMATIC_RETURN_GLIDE_DURATION_SEC,
+          false
+        );
       }
       cinematicReturnCam = null;
     }
@@ -5096,7 +6029,7 @@ async function main(): Promise<void> {
       camera.targetX = camera.targetX + (camera.goalTargetX - camera.targetX) * followBlend;
       camera.targetZ = camera.targetZ + (camera.goalTargetZ - camera.targetZ) * followBlend;
       camera.height = camera.height + (camera.goalHeight - camera.height) * followBlend;
-    } else if (activeIntro && !uiState.paused && !dialogs.isAnyModalOpen()) {
+    } else if (activeIntro && !loadingScreenHoldsIntro && !uiState.paused && !dialogs.isAnyModalOpen()) {
       activeIntro.elapsed += rawDt;
       const tSec = activeIntro.elapsed;
       const pose = sampleCameraPath(activeIntro.path, tSec);
@@ -5106,23 +6039,20 @@ async function main(): Promise<void> {
       const curtainOpacity = tSec < 1.0 ? 1.0 - clamp(tSec / 1.0, 0, 1) : 0;
       introOverlay.setCurtainOpacity(curtainOpacity);
 
-      // 0..6.5s: render-only power-up wave along the intro highway path (far -> near)
-      if (tSec < 1.0) {
-        renderer?.setIntroPowerWave?.(activeIntro.waveOriginX, activeIntro.waveOriginZ, -30, 1.0);
-      } else if (tSec <= 6.5) {
-        const waveT = clamp((tSec - 1.0) / 4.5, 0, 1);
-        const waveEase = waveT * waveT * (3 - 2 * waveT);
-        const waveDist = activeIntro.waveMaxDist * waveEase;
-        const waveWeight = tSec <= 5.5 ? 1.0 : 1.0 - clamp((tSec - 5.5) / 1.0, 0, 1);
-        renderer?.setIntroPowerWave?.(activeIntro.waveOriginX, activeIntro.waveOriginZ, waveDist, waveWeight);
+      // 1..4s: render-only power-up wave travelling far -> near along the road the camera follows
+      const wave = introWaveAt(tSec, activeIntro.wavePathLength);
+      if (wave.weight > 0) {
+        renderer?.setIntroPowerWave?.(activeIntro.waveOriginX, activeIntro.waveOriginZ, wave.front, wave.weight);
       } else {
         renderer?.clearIntroPowerWave?.();
       }
+      // Day-start grade: dark while the wave runs, released to the map's own time of day by hand-over
+      renderer?.setIntroDayGrade?.(introDayGradeAt(tSec, true));
 
       // 4.0s: decoration landmark pass + title card + intro stinger hit
       if (tSec >= 4.0 && !activeIntro.stingerTriggered) {
         activeIntro.stingerTriggered = true;
-        (music as unknown as { playIntroStinger?: (id: string) => void })?.playIntroStinger?.(activeIntro.mapId);
+        music.playIntroStinger(activeIntro.mapId);
       }
       if (tSec >= 4.0 && !activeIntro.titleTriggered) {
         activeIntro.titleTriggered = true;
@@ -5139,8 +6069,7 @@ async function main(): Promise<void> {
       // 7.5s: settle on default Yard pose + open ambient music
       if (tSec >= 7.5 && !activeIntro.ambientOpened) {
         activeIntro.ambientOpened = true;
-        music.setContext({
-          mode: 'ambient',
+        music.openIntroAmbient({
           mapId: activeIntro.mapId,
           factionId: activeIntro.factionId,
           mapSeed: activeIntro.mapSeed,
@@ -5153,6 +6082,7 @@ async function main(): Promise<void> {
         activeIntro.letterboxRetracted = true;
         introOverlay.retractLetterboxAndShowHud();
         document.body?.classList?.remove('is-match-intro');
+        flushDeferredIntroToast();
       }
 
       if (tSec >= activeIntro.duration) {
@@ -5165,20 +6095,24 @@ async function main(): Promise<void> {
       if (tourPose.done || cameraTourPath.elapsed >= cameraTourPath.path.durationSec) {
         cameraTourPath = null;
       }
-    } else if (cameraGlide && !uiState.paused && !dialogs.isAnyModalOpen()) {
-      cameraGlide.elapsed += rawDt;
-      const rawT = clamp(cameraGlide.elapsed / cameraGlide.duration, 0, 1);
-      const easeT = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
-      const curX = cameraGlide.fromX + (cameraGlide.toX - cameraGlide.fromX) * easeT;
-      const curZ = cameraGlide.fromZ + (cameraGlide.toZ - cameraGlide.fromZ) * easeT;
-      const curH = cameraGlide.fromHeight + (cameraGlide.toHeight - cameraGlide.fromHeight) * easeT;
-      camera.targetX = curX;
-      camera.goalTargetX = curX;
-      camera.targetZ = curZ;
-      camera.goalTargetZ = curZ;
-      camera.height = curH;
-      camera.goalHeight = curH;
-      if (rawT >= 1) {
+    } else if (observerAutoDirector && sim && !uiState.paused && !dialogs.isAnyModalOpen() && !cameraGlide) {
+      const target = computeAutoDirectorTarget(
+        sim as unknown as Parameters<typeof computeAutoDirectorTarget>[0],
+        observerHud.directorState,
+        now * 0.001
+      );
+      if (target) {
+        const blend = clamp(1 - Math.exp(-rawDt * 2.2), 0, 1);
+        const gx = clamp(target.wx, camera.worldMin, camera.worldMax);
+        const gz = clamp(target.wz, camera.worldMin, camera.worldMax);
+        camera.goalTargetX = camera.goalTargetX + (gx - camera.goalTargetX) * blend;
+        camera.goalTargetZ = camera.goalTargetZ + (gz - camera.goalTargetZ) * blend;
+      }
+    } else if (cameraGlide) {
+      // The glide waits while paused or behind a menu. A locked glide still pins the camera then, so
+      // a pan made while paused cannot move the view off the glide's path.
+      const glideRunning = !uiState.paused && !dialogs.isAnyModalOpen();
+      if ((glideRunning || cameraGlide.locked) && stepCameraGlide(cameraGlide, camera, glideRunning ? rawDt : 0)) {
         if (introSession.introPlaying) {
           completeMatchIntro(false);
         } else {
@@ -5187,10 +6121,21 @@ async function main(): Promise<void> {
       }
     }
     camera.update(rawDt);
-    if (!introSession.introPlaying && !cameraGlide && !activeCin && dialogs.hasActiveMatch && !uiState.paused) {
+    const zoomTrackerIdle =
+      introSession.introPlaying ||
+      Boolean(activeIntro) ||
+      Boolean(cameraTourPath) ||
+      Boolean(cameraGlide) ||
+      Boolean(activeCin);
+    if (zoomTrackerIdle || !dialogs.hasActiveMatch) {
+      // Scripted camera moves (intro, tour, glide, cinematic) are never a player zoom
+      zoomTrackerBaseline = null;
+    } else if (!uiState.paused) {
       const clampedGoalH = clamp(camera.goalHeight, camera.minHeight, camera.maxHeight);
-      if (Math.abs(clampedGoalH - savedCameraHeight) > 0.25) {
-        savedCameraHeight = clampedGoalH;
+      const trackedChange = nextTrackedZoomHeight(zoomTrackerBaseline, clampedGoalH);
+      zoomTrackerBaseline = clampedGoalH;
+      if (trackedChange !== null) {
+        savedCameraHeight = trackedChange;
       }
       if (Math.abs(savedCameraHeight - lastPersistedCameraHeight) > 0.25) {
         cameraHeightSaveAccum += rawDt;
@@ -5206,13 +6151,18 @@ async function main(): Promise<void> {
     audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
     audio.update(rawDt);
     const activeSimForAmbience = dialogs.hasActiveMatch && sim && !sim.gameOver ? sim : null;
+    const ambienceFog = activeSimForAmbience?.fog;
     ambience.update(rawDt, {
       sim: activeSimForAmbience,
       map: activeSimForAmbience?.map ?? null,
       camera,
+      isExplored:
+        renderer?.ignoreFog || typeof ambienceFog?.isWorldExplored !== 'function'
+          ? null
+          : (wx: number, wz: number) => ambienceFog.isWorldExplored(wx, wz),
     });
     if (activeSimForAmbience) {
-      music.checkLandmarkDiscovery(activeSimForAmbience, getLocalTeam());
+      music.checkLandmarkDiscovery(activeSimForAmbience);
     }
     music.update(rawDt);
     holoComms.renderFrame(rawDt);
@@ -5225,21 +6175,42 @@ async function main(): Promise<void> {
     if (sim && !uiState.paused && !sim.gameOver) {
       if (replayManager.playback) {
         const stepped = replayManager.updatePlayback(rawDt, sim as unknown as ReplaySimLike);
-        if (stepped.length > 0) {
+        if (activeSeekToken) {
+          discardPendingSimEvents();
+        } else if (stepped.length > 0) {
           consumeSelectionSwaps();
           dispatchAudioCues();
         }
         syncReplayBarUi();
-      } else if (introSession.simClockHeld || activeIntro?.holdSimulation) {
+      } else if (isSimClockHeld(introSession)) {
         accumulator = 0;
       } else if (netSession.isGuest()) {
         sim.stepNetClient?.(rawDt);
         dispatchAudioCues();
       } else {
         const simSpeed = netSession.isOnline() ? 1 : uiState.simSpeed || 1;
-        const stepped = advanceHeldSimulation(introSession, sim, accumulator, rawDt, SIM_DT, simSpeed, () =>
-          replayManager.advanceTick(sim!.tick)
-        );
+        const steppedSim = sim;
+        const stepped = advanceHeldSimulation(introSession, steppedSim, accumulator, rawDt, SIM_DT, simSpeed, () => {
+          replayManager.advanceTick(steppedSim.tick);
+          if (replayManager.isRecording()) {
+            if (
+              steppedSim.tick > 0 &&
+              steppedSim.tick % KEYFRAME_INTERVAL_TICKS === 0 &&
+              steppedSim.tick !== lastRecordedCheckpointTick
+            ) {
+              lastRecordedCheckpointTick = steppedSim.tick;
+              replayManager.recordCheckpoint(
+                steppedSim.tick,
+                computeSimCheckpointHash(steppedSim as unknown as ReplaySimLike)
+              );
+            }
+            for (const ev of replayEvents.collect(
+              steppedSim as unknown as Parameters<typeof replayEvents.collect>[0]
+            )) {
+              replayManager.recordEvent(ev);
+            }
+          }
+        });
         accumulator = stepped.accumulator;
         const simWithShake = sim as unknown as { cameraShake?: number };
         if ((simWithShake.cameraShake ?? 0) > 0) {
@@ -5276,7 +6247,7 @@ async function main(): Promise<void> {
       const yard = (sim.buildings || []).find(
         (b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard'
       );
-      if (yard) {
+      if (yard && !sim.gameOver) {
         const maxHp = Math.max(1, yard.maxHp || BUILDINGS.yard?.hp || 2000);
         const hpRatio = clamp(yard.hp / maxHp, 0, 1);
         if (hpRatio < lastYardHpRatio - 0.005) {
@@ -5308,18 +6279,37 @@ async function main(): Promise<void> {
       const finishedSim = sim;
       if (!netSession.isOnline()) clearAutosave();
       if (replayManager.isRecording()) {
-        replayManager.stopRecording(finishedSim.tick);
+        lastFinalizedReplay = replayManager.stopRecording(
+          finishedSim.tick,
+          buildReplaySummary(finishedSim as unknown as Parameters<typeof buildReplaySummary>[0])
+        );
+        if (netSession.isHost()) {
+          // Guests ask for the replay at their own game over; answer any that asked already.
+          netSession.markMatchOver();
+          replayTooLargeWarned = false;
+          void sendFinalReplayToPeers(netSession.pendingReplayRequests()).catch(() => {});
+        }
+      } else if (netSession.isGuest()) {
+        netSession.markMatchOver();
+        if (!lastFinalizedReplay) netSession.requestReplayFromHost();
       }
       lastCataclysmMusic = false;
       music.setContext({ mode: 'ambient' });
       const localTeam = getLocalTeam();
+      const isObserverEndgame = localTeam < 0;
       const st = finishedSim.stats?.[localTeam] || finishedSim.stats?.[0] || {};
-      const playerTeamObj = finishedSim.teams?.[localTeam];
-      const localFaction = playerTeamObj?.faction || 'ironbloom';
+      const playerTeamObj = localTeam >= 0 ? finishedSim.teams?.[localTeam] : null;
+      const localFaction = playerTeamObj?.faction || finishedSim.teams?.[0]?.faction || 'ironbloom';
+      // sim.winner can hold a team id or an alliance id; read the winning teams instead when known.
+      const resolvedWinner = resolveMatchWinner(finishedSim as unknown as Parameters<typeof resolveMatchWinner>[0]);
+      const endgameCallsigns = resolvePlayerCallsigns();
       const isVictory =
-        finishedSim.winner === localTeam ||
-        Boolean(finishedSim.isAllyTeam?.(localTeam, finishedSim.winner)) ||
-        Boolean(playerTeamObj && !playerTeamObj.defeated && finishedSim.winner === playerTeamObj.allianceTeam);
+        !isObserverEndgame &&
+        (resolvedWinner.winningTeams.length > 0
+          ? resolvedWinner.winningTeams.includes(localTeam)
+          : finishedSim.winner === localTeam ||
+            Boolean(finishedSim.isAllyTeam?.(localTeam, finishedSim.winner)) ||
+            Boolean(playerTeamObj && !playerTeamObj.defeated && finishedSim.winner === playerTeamObj.allianceTeam));
       const victoryReasonMap: Record<string, string> = {
         sacred_resonator: 'ALL 3 SACRED RESONATORS HELD TO ASCENDANCE',
         relic_ascendance: 'SINGULARITY CORE VAULT ASCENDANCE COMPLETE',
@@ -5327,8 +6317,22 @@ async function main(): Promise<void> {
       };
       const endgamePayload = {
         victory: isVictory,
+        observerMode: isObserverEndgame,
         reason: finishedSim.victoryReason ? victoryReasonMap[finishedSim.victoryReason] || undefined : undefined,
-        canExportReplay: Boolean(!replayManager.playback && replayManager.getCommandCount() > 0),
+        mapName: MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
+        canExportReplay: Boolean(
+          netSession.isGuest()
+            ? lastFinalizedReplay
+            : (!replayManager.playback && replayManager.getCommandCount() > 0) || lastFinalizedReplay
+        ),
+        defaultReplayTitle:
+          lastFinalizedReplay?.header?.title ||
+          `${(finishedSim.teams || [])
+            .map((t) => t.name)
+            .slice(0, 2)
+            .join(
+              ' vs '
+            )} — ${MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector'}`,
         stats: {
           duration: finishedSim.time,
           creditsHarvested: st.earned || st.harvested || 0,
@@ -5337,9 +6341,11 @@ async function main(): Promise<void> {
           buildingsBuilt: st.buildingsBuilt || 0,
           unitsLost: st.unitsLost || 0,
         },
+        localTeam,
         teams: (finishedSim.teams || []).map((t) => ({
           id: t.id,
           faction: t.faction,
+          callsign: t.isHuman ? endgameCallsigns[t.id] || null : null,
           allianceTeam: t.allianceTeam,
           colorIndex: t.colorIndex,
           isHuman: Boolean(t.isHuman),
@@ -5355,48 +6361,54 @@ async function main(): Promise<void> {
         defeatSequencePending = false;
         syncWebMcp();
         syncWakeLockWanted();
-        if (!replayManager.playback) {
-          audio.playAnnouncement?.(isVictory ? 'victory_signoff' : 'defeat_signoff', localFaction);
-        }
+        audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
+        const signoff = endgameSignoffCue({
+          playback: Boolean(replayManager.playback),
+          observer: isObserverEndgame,
+          victory: isVictory,
+        });
+        if (signoff) audio.playAnnouncement?.(signoff, localFaction);
         dialogs.openEndgame(endgamePayload);
+        const allTrackedPlaces = new Set([...placeKillsByName.keys(), ...placeLossesByName.keys()]);
+        const placeKillCounts = [...allTrackedPlaces]
+          .map((placeName) => ({
+            placeName,
+            kills: placeKillsByName.get(placeName) ?? 0,
+            losses: placeLossesByName.get(placeName) ?? 0,
+          }))
+          .sort((a, b) => b.kills * 2 + b.losses - (a.kills * 2 + a.losses))
+          .slice(0, 6);
+        const debriefSummary = {
+          victory: isVictory,
+          faction: localFaction,
+          mapName: MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
+          // Only the places with counts (top six), not every place on the map.
+          placeNames: placeKillCounts.map((p) => p.placeName),
+          placeKillCounts,
+          durationSec: finishedSim.time || 0,
+          victoryReason: endgamePayload.reason || finishedSim.victoryReason || undefined,
+          teams: endgamePayload.teams,
+          creditsHarvested: st.earned || st.harvested || 0,
+          unitsTrained: st.unitsBuilt || 0,
+          enemiesDestroyed: st.kills || 0,
+          buildingsBuilt: st.buildingsBuilt || 0,
+          unitsLost: st.unitsLost || 0,
+        };
         if (settings.localAiEnabled) {
-          const debriefPlaceCtx = collectMapPlaceContext(finishedSim);
-          const allTrackedPlaces = new Set([...placeKillsByName.keys(), ...placeLossesByName.keys()]);
-          const placeKillCounts = [...allTrackedPlaces]
-            .map((placeName) => ({
-              placeName,
-              kills: placeKillsByName.get(placeName) ?? 0,
-              losses: placeLossesByName.get(placeName) ?? 0,
-            }))
-            .sort((a, b) => b.kills * 2 + b.losses - (a.kills * 2 + a.losses))
-            .slice(0, 6);
-          void localAi
-            .generateOrbitalDebrief({
-              victory: isVictory,
-              faction: localFaction,
-              mapName: debriefPlaceCtx.mapName,
-              placeNames: debriefPlaceCtx.placeNames,
-              placeKillCounts,
-              durationSec: finishedSim.time || 0,
-              victoryReason: endgamePayload.reason || finishedSim.victoryReason || undefined,
-              teams: endgamePayload.teams,
-              creditsHarvested: st.earned || st.harvested || 0,
-              unitsTrained: st.unitsBuilt || 0,
-              enemiesDestroyed: st.kills || 0,
-              buildingsBuilt: st.buildingsBuilt || 0,
-              unitsLost: st.unitsLost || 0,
-            })
-            .then((debrief) => {
-              if (dialogs.endgameDialog?.open) {
-                dialogs.setEndgameDebrief({ ...debrief } as EndgameDebriefData);
-              }
-            });
+          void localAi.generateOrbitalDebrief(debriefSummary).then((debrief) => {
+            if (dialogs.endgameDialog?.open) {
+              dialogs.setEndgameDebrief({ ...debrief } as EndgameDebriefData);
+            }
+          });
+        } else {
+          // On-device AI off: the offline debrief still fills the grade ring and the text (#142).
+          dialogs.setEndgameDebrief({ ...buildDeterministicOrbitalDebrief(debriefSummary) } as EndgameDebriefData);
         }
       };
 
-      if (!isVictory && !replayManager.playback) {
+      if (!isVictory && !isObserverEndgame && !replayManager.playback) {
         defeatSequencePending = true;
-        audio.playAnnouncement?.('yard_lost', localFaction);
+        audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.06 });
         holoComms.playSignalLossDefeat({
           faction: localFaction,
           durationMs: 2200,
@@ -5409,6 +6421,8 @@ async function main(): Promise<void> {
 
     const renderT0 = performance.now();
     if (sim) {
+      // Observers with a fog POV render through a view of the sim; everyone else renders the sim.
+      const renderSim = getRenderSim() || sim;
       const timeSec = import.meta.env.DEV && devReviewActive ? REVIEW_FIXED_TIME_SEC : now * 0.001;
       const simTick = sim.tick ?? -1;
       const tickChanged = simTick !== lastFrameSimTick;
@@ -5495,7 +6509,12 @@ async function main(): Promise<void> {
       if (renderer && (simTick !== lastSignageExtractTick || timeSec - lastSignageExtractSec >= 0.1)) {
         lastSignageExtractTick = simTick;
         lastSignageExtractSec = timeSec;
-        const signageState = extractSignageStateFromSim(sim, renderer._envUniforms, timeSec, resolvePlayerCallsigns());
+        const signageState = extractSignageStateFromSim(
+          renderSim,
+          renderer._envUniforms,
+          timeSec,
+          resolvePlayerCallsigns()
+        );
         const activeTickerLine =
           sectorNewsHeadline ||
           (sectorNewsBatchLines.length > 0
@@ -5504,22 +6523,35 @@ async function main(): Promise<void> {
         if (activeTickerLine) {
           signageState.newsHeadline = activeTickerLine;
         }
-        if (sectorAdSlogans.length > 0 || sectorShopNames.length > 0) {
-          const ext = signageState as unknown as { aiAdSlogans?: string[]; aiShopNames?: string[] };
-          ext.aiAdSlogans = sectorAdSlogans;
-          ext.aiShopNames = sectorShopNames;
-        }
+        // Ad and shop tiles of the live atlas show the batch's slogans and shop names in turn. An empty
+        // string clears the last match's line, which the atlas would otherwise keep.
+        signageState.adSlogan =
+          sectorAdSlogans.length > 0 ? sectorAdSlogans[Math.floor(timeSec / 20) % sectorAdSlogans.length] : '';
+        signageState.shopName =
+          sectorShopNames.length > 0 ? sectorShopNames[Math.floor(timeSec / 30) % sectorShopNames.length] : '';
         renderer.updateSignageState?.(signageState);
       }
       renderer?.render(
-        sim as unknown as RenderSimulationLike,
+        renderSim as unknown as RenderSimulationLike,
         camera as unknown as RenderCameraLike,
         renderUiStateObj as unknown as RenderUiStateLike,
         timeSec,
         alpha
       );
-      minimap.render(sim as unknown as MinimapSimLike, camera as unknown as MinimapCameraLike, sim.time ?? timeSec);
-      hud.update(sim as unknown as HudSimLike, uiState, metrics, music.getState());
+      minimap.render(
+        renderSim as unknown as MinimapSimLike,
+        camera as unknown as MinimapCameraLike,
+        sim.time ?? timeSec,
+        minimapViewOptions(isObserving(), povTeam, Boolean(renderer?.ignoreFog))
+      );
+      hud.update(renderSim as unknown as HudSimLike, uiState, metrics, music.getState());
+      if (observerHud?.active) {
+        observerHud.update(
+          sim as unknown as Parameters<typeof observerHud.update>[0],
+          replayManager.playback ? replayManager.playback.getState() : null,
+          replayManager.playback?.replay?.summary?.events || []
+        );
+      }
       if (uiState.showDebug && hud.debugText) {
         const at = audio.getAudioTelemetry?.();
         if (at) {
@@ -5527,7 +6559,7 @@ async function main(): Promise<void> {
           hud.debugText.textContent += `\nAUDIO: ${at.state || 'closed'} | VOICES: ${at.activeVoices}/${at.maxGlobalVoices} | SHED: L${at.shedLevel} | UNDERRUNS: ${at.underrunCount} | LAT: ${lat}`;
         }
       }
-      hud.renderOverlay(sim as unknown as HudSimLike, camera, uiState, timeSec);
+      hud.renderOverlay(renderSim as unknown as HudSimLike, camera, uiState, timeSec);
     }
     metrics.renderMs = performance.now() - renderT0;
   }
@@ -5535,7 +6567,56 @@ async function main(): Promise<void> {
   // Stage 4: Initialize background match & city glow map
   bootSplash.setStage(84, 'GENERATING SECTOR TERRAIN & CITY GLOW');
   await nextFrame();
-  if (import.meta.env.DEV && devReviewUrlOpts?.enabled) {
+  let deepLinkReplayHandled = false;
+  if (replayParam) {
+    deepLinkReplayHandled = true;
+    await bootSplash.complete({ instant: true });
+    document.body?.classList?.remove('in-lobby');
+    try {
+      const resp = await fetch(`/api/replays?id=${encodeURIComponent(replayParam)}`);
+      if (!resp.ok) {
+        throw new Error(resp.status === 404 ? 'Replay not found or expired.' : `HTTP ${resp.status}`);
+      }
+      const buf = await resp.arrayBuffer();
+      const replayData = await replayManager.importReplayData(buf);
+      try {
+        window.history.replaceState(null, '', `/r/${encodeURIComponent(replayParam)}`);
+      } catch {
+        // Ignore history restrictions in sandboxed frames
+      }
+      startReplayPlayback(replayData, { pausedForBriefing: true });
+      syncCanvasSize();
+      bootSplash.syncAudio(music.getState());
+      observerHud.showBriefingCard(replayData, {
+        onWatch: () => {
+          unlockAudio();
+          const pb = replayManager.playback;
+          if (pb) {
+            pb.play();
+            setPaused(false);
+            syncReplayBarUi();
+          }
+        },
+        onLobby: () => {
+          stopReplayPlayback();
+          setPaused(true);
+          document.body?.classList?.add('in-lobby');
+          dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
+        },
+      });
+    } catch (err) {
+      const reason = getErrMsg(err) || 'Failed to load replay.';
+      // On a phone the gate comes back here; it shows the reason the replay did not load.
+      spectatorBypass.end(`Replay could not load: ${reason}`);
+      startSkirmish({ ...currentMatchOpts, startPaused: true });
+      syncCanvasSize();
+      observerHud.showBriefingError(reason, () => {
+        observerHud.exit();
+        document.body?.classList?.add('in-lobby');
+        dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
+      });
+    }
+  } else if (import.meta.env.DEV && devReviewUrlOpts?.enabled) {
     const poses = window.__POSTFLESH__?.review?.loadMap({
       mapId: devReviewUrlOpts.mapId,
       seed: devReviewUrlOpts.seed,
@@ -5557,15 +6638,18 @@ async function main(): Promise<void> {
   bootSplash.setStage(96, 'CALIBRATING AUDIO & COMMAND LOBBY');
   const bootAutosave = await getAutosaveSummary();
   dialogs.setAutosaveInfo?.(bootAutosave);
+  notifyAutosaveRefused();
   void localAi.getStatus().then((st) => dialogs.setLocalAiStatus?.(st));
   ensureFrameLoop();
   await nextFrame();
 
-  if (!externalMatchStarted) {
+  if (!externalMatchStarted && !deepLinkReplayHandled) {
     document.body?.classList?.add('in-lobby');
   }
-  await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });
-  if (!externalMatchStarted) {
+  if (!deepLinkReplayHandled) {
+    await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });
+  }
+  if (!externalMatchStarted && !deepLinkReplayHandled) {
     syncLobbyChrome();
     dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
     if (joinParam) {
@@ -5590,6 +6674,14 @@ function initApp() {
   const mobileGate = document.getElementById('mobile-gate');
   const urlEl = document.getElementById('mobile-url-text');
   const copyBtn = document.getElementById('mobile-copy-btn');
+  const mobileSpectateBtn = document.getElementById('mobile-spectate-btn');
+  const mobileGateNotice = document.getElementById('mobile-gate-notice');
+  let hasReplayQuery = false;
+  try {
+    hasReplayQuery = Boolean(new URLSearchParams(window.location.search).get('replay'));
+  } catch {
+    hasReplayQuery = false;
+  }
 
   if (urlEl) {
     const path = window.location.pathname !== '/' ? window.location.pathname : '';
@@ -5637,10 +6729,13 @@ function initApp() {
   let gameBooted = false;
 
   const syncGateState = (matches: boolean) => {
+    // The gate stylesheet holds on narrow screens unless this class is set.
+    document.documentElement.classList.toggle('spectate-bypass', spectatorBypass.active);
+    const blocked = matches && !spectatorBypass.active;
     if (mobileGate) {
-      mobileGate.setAttribute('aria-hidden', matches ? 'false' : 'true');
+      mobileGate.setAttribute('aria-hidden', blocked ? 'false' : 'true');
     }
-    if (!matches && !gameBooted) {
+    if (!blocked && !gameBooted) {
       gameBooted = true;
       main().catch((err) => {
         console.error('MALFUTURE boot error:', err);
@@ -5648,9 +6743,37 @@ function initApp() {
         const splash = document.getElementById('boot-splash');
         if (splash) splash.hidden = true;
       });
-    } else if (matches && gameBooted) {
+    } else if (blocked && gameBooted) {
       window.__POSTFLESH__?.pauseForViewport?.();
     }
+  };
+
+  if (mobileSpectateBtn && hasReplayQuery) {
+    mobileSpectateBtn.hidden = false;
+    mobileSpectateBtn.addEventListener('click', () => {
+      spectatorBypass.start();
+    });
+  }
+  spectatorBypass.onChange = (bypass) => {
+    if (!bypass.active) {
+      // Once ended, the share link has done its job: the spectate button is not offered again.
+      if (mobileSpectateBtn) mobileSpectateBtn.hidden = true;
+      if (mobileGateNotice) {
+        mobileGateNotice.textContent = bypass.notice;
+        mobileGateNotice.hidden = !bypass.notice;
+      }
+      if (mq.matches) {
+        // The way out may open a modal (the lobby) right after this; the gate hides it, and a
+        // hidden modal would leave the gate inert. Close it once it has opened.
+        setTimeout(() => {
+          if (spectatorBypass.active || !mq.matches) return;
+          for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) {
+            if (d.matches(':modal')) d.close();
+          }
+        }, 0);
+      }
+    }
+    syncGateState(bypass.active ? false : mq.matches);
   };
 
   syncGateState(mq.matches);

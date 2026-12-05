@@ -16,7 +16,14 @@ function copyStaticRuntimeAssets() {
       const staticAssetsSrc = resolve(rootDir, 'assets');
       const staticAssetsDst = resolve(outDir, 'assets');
       if (existsSync(staticAssetsSrc)) {
-        cpSync(staticAssetsSrc, staticAssetsDst, { recursive: true, force: false });
+        // The HUD fonts are imported by the stylesheet, so Vite already emits them hashed;
+        // copy only their licences here so the .woff2 files do not ship twice.
+        const fontsDir = resolve(staticAssetsSrc, 'fonts');
+        cpSync(staticAssetsSrc, staticAssetsDst, {
+          recursive: true,
+          force: false,
+          filter: (src) => !(src.startsWith(fontsDir) && src.endsWith('.woff2')),
+        });
       }
       for (const file of ['manifest.webmanifest', 'robots.txt', 'sitemap.xml']) {
         const src = resolve(rootDir, file);

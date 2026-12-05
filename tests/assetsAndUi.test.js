@@ -1,7 +1,14 @@
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { computeBuildShortfall, updatePerfGovernorPill } from '../src/ui/hud.js';
+import {
+  MANUAL_HOTKEYS,
+  filterManualHotkeys,
+  computeDebriefStats,
+  createTwoStepSurrenderController,
+} from '../src/ui/dialogs.js';
 import { TILE_SIZE } from '../src/engine/math.js';
 import {
   SIM_DT,
@@ -14,16 +21,21 @@ import {
   getDefName,
   getDefShort,
   getDefDesc,
+  PLAYABLE_FACTIONS,
+  getFactionCallsign,
+  getYardTierName,
+  getVetRankName,
+  getDirectiveText,
+  getUiTabLabel,
+  getUiCategoryLabel,
+  getTechTreeEraHeaders,
 } from '../src/game/config.js';
+import { DIRECTIVES, DOCTRINES } from '../src/game/strategySystem.js';
+import { FACTION_LORE } from '../src/game/factionLore.js';
+import { FACTION_HOLO_PROFILES } from '../src/ui/holoComms.js';
+import { FACTION_AI_PERSONAS } from '../src/ai/localAi.js';
 import { generateMap } from '../src/game/mapGen.js';
-import {
-  SOUNDTRACK_CATALOG,
-  MusicEngine,
-  THEME_MUSIC_PACKS,
-  DISCOVERY_STINGERS,
-  MAP_INTRO_STINGERS,
-  resolveIntroStinger,
-} from '../src/engine/music.js';
+import { SOUNDTRACK_CATALOG, MusicEngine, THEME_MUSIC_PACKS, DISCOVERY_STINGERS } from '../src/engine/music.js';
 import { VOICE_CUES } from '../src/engine/audio.js';
 import { buildCpuModels, getBuildingModel, getUnitModel } from '../src/assets/models.js';
 import { VALID_FACTIONS } from '../src/net/netSync.js';
@@ -44,6 +56,7 @@ import {
   buildWave7CityPropGeometry,
 } from '../src/assets/cityPropsWave7.js';
 import { PROP_SPECS } from '../src/game/sim/propsAndCraters.js';
+import { ObserverHud, computeObserverSnapshot } from '../src/ui/observerHud.js';
 import {
   NON_BUILDING_PROP_TYPES,
   NON_SHADOW_PROP_TYPES,
@@ -60,12 +73,14 @@ import { RULE_OBJECTIVE_KITS } from '../src/game/map/sceneKits/ruleObjectives.js
 import { TIER1_VIGNETTE_KITS } from '../src/game/map/sceneKits/tier1Vignettes.js';
 import { TIER2_SCATTER_KITS } from '../src/game/map/sceneKits/tier2Scatter.js';
 import { ExpansionRenderer } from '../src/engine/expansionRenderer.js';
-import { MinimapController } from '../src/ui/minimap.js';
+import { MinimapController, minimapViewOptions, resolveMinimapFogView } from '../src/ui/minimap.js';
 import { ExpansionHud, collectOwnedAnchors } from '../src/ui/expansionHud.js';
 import { Simulation } from '../src/game/simulation.js';
 import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
 import { SIGNAGE_POSTERS, HtmlSignageAtlas, extractSignageStateFromSim } from '../src/engine/htmlSignageAtlas.js';
-import { assertAllFinite } from './helpers.js';
+import { LAUNCHPAD_STACK } from '../src/game/launchpadStack.js';
+import { VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
+import { assertAllFinite, mp3DurationSeconds } from './helpers.js';
 
 // 30 (Test #32). 75-Track OST Catalog (67 base + 8 Phase 4 Suno Theme Packs), 8 Discovery Stingers & Audio Asset Integrity
 test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 cataclysm), all 5 factions & 21 maps + theme packs mapped, and all 75 MP3s + 8 discovery stingers exist on disk', async () => {
@@ -110,8 +125,11 @@ test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 catacl
   for (const stinger of DISCOVERY_STINGERS) {
     const abs = path.join(rootDir, stinger.url.replace(/^\.\//, ''));
     assert.ok(fs.existsSync(abs), `Discovery stinger MP3 must exist on disk: ${stinger.url}`);
-    const stat = fs.statSync(abs);
-    assert.ok(stat.size > 50_000, `Discovery stinger ${stinger.url} must be > 50 KB (got ${stat.size} bytes)`);
+    const seconds = mp3DurationSeconds(fs.readFileSync(abs));
+    assert.ok(
+      seconds >= 1.5 && seconds <= 2.5,
+      `Discovery stinger ${stinger.url} must be a two-second cue (got ${seconds.toFixed(2)} s)`
+    );
   }
   const prevAudio = globalThis.Audio;
   globalThis.Audio = class MockStingerAudio {
@@ -142,17 +160,20 @@ test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 catacl
     });
     assert.equal(
       testMusic.getState().trackId,
-      'theme-blackout-neon-protocol',
-      'Theme-pack track should be prioritized first'
+      SOUNDTRACK_CATALOG.maps.blackout_megaplex.ambient,
+      "The map's own ambient slot plays first; its theme pack follows in the pool"
     );
+    const explored = new Set();
     const mockSim = {
       tick: 40,
       map: { size: 64, sceneSites: [{ id: 's1', kitId: 'waterfront_cargo_harbor', tx: 10, tz: 10 }] },
-      fog: { grids: [new Uint8Array(64 * 64).fill(1)] },
+      fog: { isExplored: (tx, tz) => explored.has(tz * 64 + tx) },
     };
-    assert.equal(testMusic.checkLandmarkDiscovery(mockSim, 0), 'cargo-harbor');
+    assert.equal(testMusic.checkLandmarkDiscovery(mockSim), null, 'Nothing explored yet');
+    explored.add(10 * 64 + 10);
+    assert.equal(testMusic.checkLandmarkDiscovery(mockSim), 'cargo-harbor');
     assert.equal(
-      testMusic.checkLandmarkDiscovery(mockSim, 0),
+      testMusic.checkLandmarkDiscovery(mockSim),
       null,
       'Discovery stinger should play at most once per match'
     );
@@ -296,7 +317,60 @@ test('135 faction buildings (27x5), 90 non-humanoid faction units (18x5), and de
     assert.ok(vertSigs.size >= 2, `Building ${bType} must have distinct faction geometry across factions`);
   }
   assert.equal(bldCount, 135, 'All 135 faction buildings validated');
-  assert.ok(lib.ambient?.orbital_rocket?.parts?.body, 'Ambient orbital_rocket mesh must exist');
+  assert.ok(lib.ambient?.orbital_booster?.parts?.body, 'Ambient orbital_booster mesh must exist');
+  assert.ok(lib.ambient?.orbital_starship?.parts?.body, 'Ambient orbital_starship mesh must exist');
+  assert.ok(countModelVerts(lib.ambient.orbital_booster) > 0, 'orbital_booster must have positive vertex count');
+  assert.ok(countModelVerts(lib.ambient.orbital_starship) > 0, 'orbital_starship must have positive vertex count');
+  for (const f of factions) {
+    const padModel = getBuildingModel(lib, 'launchpad', f);
+    assert.ok(padModel?.parts?.body, `${f}/launchpad must have body part`);
+    assert.ok(padModel?.parts?.catchCarriage, `${f}/launchpad must have articulated catchCarriage part`);
+    assert.equal(
+      padModel?.parts?.chopstickL?.parent,
+      'catchCarriage',
+      `${f}/launchpad chopstickL must parent to catchCarriage`
+    );
+    assert.equal(
+      padModel?.parts?.chopstickR?.parent,
+      'catchCarriage',
+      `${f}/launchpad chopstickR must parent to catchCarriage`
+    );
+    // The sim places the arms through this pivot: it must be the shared one for every faction
+    assert.equal(
+      padModel.parts.catchCarriage.pivot[1],
+      LAUNCHPAD_STACK.carriagePivotY,
+      `${f}/launchpad carriage pivot must sit at LAUNCHPAD_STACK.carriagePivotY`
+    );
+    assert.equal(padModel.parts.chopstickL.pivot[1], 0, `${f}/launchpad arms must hang at the carriage pivot height`);
+  }
+  // Stage heights and catch pins the sim flies and catches by
+  const meshYRange = (model) => {
+    const v = model.parts.body.mesh.vertices;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < v.length; i += VERTEX_STRIDE) {
+      minY = Math.min(minY, v[i + 1]);
+      maxY = Math.max(maxY, v[i + 1]);
+    }
+    return [minY, maxY];
+  };
+  const [boosterMin, boosterMax] = meshYRange(lib.ambient.orbital_booster);
+  assert.ok(Math.abs(boosterMin) < 0.02 && Math.abs(boosterMax - LAUNCHPAD_STACK.boosterHeight) < 0.02);
+  const [shipMin, shipMax] = meshYRange(lib.ambient.orbital_starship);
+  assert.ok(Math.abs(shipMin) < 0.02 && Math.abs(shipMax - LAUNCHPAD_STACK.shipHeight) < 0.02);
+  // Catch pins stick out past the hull on both sides at the pin height the arms close on
+  const pinVerts = (model, pinY, side) => {
+    const v = model.parts.body.mesh.vertices;
+    let n = 0;
+    for (let i = 0; i < v.length; i += VERTEX_STRIDE) {
+      if (Math.sign(v[i]) === side && Math.abs(v[i]) >= 0.58 && Math.abs(v[i + 1] - pinY) <= 0.07) n++;
+    }
+    return n;
+  };
+  for (const side of [-1, 1]) {
+    assert.ok(pinVerts(lib.ambient.orbital_booster, LAUNCHPAD_STACK.boosterPinY, side) > 0, 'Booster catch pins');
+    assert.ok(pinVerts(lib.ambient.orbital_starship, LAUNCHPAD_STACK.shipPinY, side) > 0, 'Starship catch pins');
+  }
   assert.ok(lib.expansion?.maglev_car?.parts?.body, 'Expansion maglev_car mesh must exist');
 
   let unitCount = 0;
@@ -340,28 +414,36 @@ test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and
   );
   assert.ok(sim.getLatestAlertPing(), 'getLatestAlertPing() must return latest alert');
 
-  // Building damage -> under_attack ping + announce event
+  // Yard damage -> attack ping and announce event kept, but not voiced (yard_under_attack owns Yard speech)
   sim.damageBuilding(yard, 40);
-  const evs2 = sim.drainAudioEvents();
+  const evsYard = sim.drainAudioEvents();
   assert.ok(
     sim.alertPings.some((p) => p.kind === 'attack'),
-    'Base damage must push attack radar alert ping'
+    'Yard damage must push attack radar alert ping'
   );
-  assert.ok(
-    evs2.some((e) => e.kind === 'announce' && e.cue === 'under_attack'),
-    'Must emit under_attack voice cue'
-  );
+  const yardAnnounce = evsYard.find((e) => e.kind === 'announce' && e.cue === 'under_attack');
+  assert.ok(yardAnnounce, 'Yard damage keeps the under_attack event for its ping sound, toast and combat music');
+  assert.equal(yardAnnounce.pingKind, 'attack');
+  assert.equal(yardAnnounce.voiced, false, 'Yard damage must not voice the generic under_attack line');
 
   // Low power -> low_power announce
   const sw = sim.map.spawns[0];
   sim.placeBuilding(0, 'factory', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
+  const techBld = sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
   sim.step(SIM_DT);
   const evs3 = sim.drainAudioEvents();
   assert.ok(
     evs3.some((e) => e.kind === 'announce' && e.cue === 'low_power'),
     'Power deficit must emit low_power voice cue'
   );
+
+  // Non-yard building damage -> attack ping + under_attack announce event (far enough from previous attack ping)
+  sim.time += 16;
+  sim.damageBuilding(techBld, 40);
+  const evs2 = sim.drainAudioEvents();
+  const bldAnnounce = evs2.find((e) => e.kind === 'announce' && e.cue === 'under_attack');
+  assert.ok(bldAnnounce, 'Non-yard building damage must emit under_attack voice cue');
+  assert.notEqual(bldAnnounce.voiced, false, 'Non-yard building damage is voiced');
 
   // Silos full -> silos_full announce
   sim.teams[0].credits = sim.teams[0].storageCap;
@@ -372,20 +454,21 @@ test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and
     'Full storage must emit silos_full voice cue'
   );
 
-  // Enemy picking up relic emits enemy_relic announce cue + SFX
-  const relicSim = new Simulation(generateMap('relic_spire', 42), { enableAI: false });
+  // Enemy picking up a Singularity Core emits the enemy_relic announce cue
+  const relicSim = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   relicSim.drainAudioEvents();
-  const relic = relicSim.worldMechanics?.relics?.find((r) => r.state === 'ground');
-  if (relic) {
-    const eUnit = relicSim.spawnUnit(1, 'scout', relic.x, relic.z);
-    relicSim._tryPickupRelic?.(eUnit, relic);
-    relicSim.update(SIM_DT);
-    const rev = relicSim.drainAudioEvents();
-    assert.ok(
-      rev.some((e) => e.kind === 'announce' && (e.cue === 'enemy_relic' || e.cue === 'relic_picked_up')),
-      'Enemy picking up relic must emit enemy_relic announce cue'
-    );
-  }
+  const relic = relicSim.relics.relics[0];
+  assert.ok(relic, 'orbital_graveyard must spawn a Singularity Core');
+  relic.cooldown = 0;
+  const eUnit = relicSim.spawnUnit(1, 'engineer', relic.x, relic.z);
+  eUnit.x = relic.x;
+  eUnit.z = relic.z;
+  assert.ok(relicSim.relics.tryPickup(eUnit, relic.id), 'enemy engineer must pick up the core');
+  const rev = relicSim.drainAudioEvents();
+  assert.ok(
+    rev.some((e) => e.kind === 'announce' && e.cue === 'enemy_relic' && e.voiced !== false),
+    'Enemy picking up relic must emit a voiced enemy_relic announce cue'
+  );
 
   // Verify all 190 ElevenLabs faction voice MP3s (32 cues x 5 factions + 6 _v2 takes x 5 factions) exist on disk (> 10 KB)
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -581,8 +664,11 @@ test('Ironbloom Syndicate Cybertruck naming helpers and 3D origami mesh validati
   assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
   assert.equal(getDefShort(UNITS.scout, 'ironbloom'), 'CYBERTRUCK');
   assert.ok(getDefDesc(UNITS.scout, 'ironbloom').toLowerCase().includes('stainless-steel wedge'));
-  assert.equal(getDefName(UNITS.scout, 'glassbone'), 'Recon Buggy');
-  assert.equal(getDefName(UNITS.scout, 'chitin'), 'Recon Buggy');
+  assert.equal(getDefName(UNITS.scout, 'cyberpunk-invalid-fallback'), 'Recon Buggy');
+  assert.equal(getDefName(UNITS.scout, 'glassbone'), 'Refractor Delta-Bike');
+  assert.equal(getDefName(UNITS.scout, 'chitin'), 'Locust Skimmer');
+  assert.equal(getDefName(UNITS.scout, 'aurelia'), 'Outrider Coupe');
+  assert.equal(getDefName(UNITS.scout, 'rustborn'), 'Dune-Ripper Technical');
 
   const lib = buildCpuModels();
   const ibScout = getUnitModel(lib, 'scout', 'ironbloom');
@@ -1068,8 +1154,8 @@ test('Entity Stats Inspector: descriptions, live boosted stats & modifier badges
     'Optics Tank range must show buff state'
   );
   assert.ok(
-    boostedInfo.buffs.some((m) => m.label.includes('Voltaic') || m.label.includes('Sat-Link')),
-    'Tank buffs list active research'
+    boostedInfo.buffs.some((m) => m.label.includes('Depleted-Slag Shells') || m.label.includes('STARLINK FC')),
+    'Tank buffs list active faction-themed research'
   );
 
   // Upgraded T3 wall armor DR buff + multi-selection summary
@@ -1654,7 +1740,7 @@ test('HUD hover cards pass pointer events through, sunbeams gate on weather/nigh
   assert.ok(html.includes('id="virtual-cursor-overlay"') && html.includes('z-index:10000'));
   assert.match(expCss, /\.cataclysm-cinematic-overlay\s*\{[\s\S]*pointer-events:\s*none;/);
   assert.match(tokensCss, /body\.rts-fullscreen-cursor\s*,/);
-  assert.match(holoCss, /#holo-comms-panel[\s\S]*right:\s*292px;[\s\S]*bottom:\s*14px;/);
+  assert.match(holoCss, /#holo-comms-panel[\s\S]*right:\s*354px;[\s\S]*bottom:\s*108px;/);
 
   const sim = new Simulation({ mapId: 'blackout_megaplex', difficulty: 'medium', enableAI: false, seed: 2026 });
   sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
@@ -1982,76 +2068,100 @@ test('CommonLighting UBO uploads once per frame and entity G-buffer, shadow, and
   assert.equal(blendEnabled, false, '_drawUnitZoomOutlines must disable BLEND on exit');
 });
 
-test('SignagePass mounts sq_hazard (slot 10) and bldg_power (slot 22) on explored tiles within 1024 quad cap', async () => {
+test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (slot 22) on explored tiles within 1024 quad cap', async () => {
   const { getAtlasSlotUv, SIGNAGE_SLOTS_BY_KIND } = await import('../src/engine/htmlSignageAtlas.js');
-  const { PROP_SIGNAGE_MOUNTS, collectVisibleSignageQuads } = await import('../src/engine/render/signagePass.js');
+  const { PROP_SIGNAGE_MOUNTS, HAZARD_SIGN_RADIUS_TILES, collectVisibleSignageQuads, resolvePropSignageMounts } =
+    await import('../src/engine/render/signagePass.js');
 
   assert.deepEqual(SIGNAGE_SLOTS_BY_KIND.hazard, [10]);
   assert.deepEqual(SIGNAGE_SLOTS_BY_KIND.power, [22]);
 
-  for (const propType of [
+  const HAZARD_TYPES = [
     'jerseyBarrierRun',
     'checkpointBarricade',
     'concreteRetainingWall',
     'pipelineJunctionValve',
     'pipelineSegmentRun',
-  ]) {
+    'chevronPostRow',
+  ];
+  for (const propType of HAZARD_TYPES) {
     assert.ok(
       PROP_SIGNAGE_MOUNTS[propType]?.some((m) => m.slotType === 'hazard'),
       `${propType} must mount sq_hazard (slotType='hazard')`
     );
   }
-  for (const propType of ['substationRelayTower', 'plasmaSubstation', 'utilityPowerPylon']) {
+  for (const propType of ['substationRelayTower', 'plasmaSubstation']) {
     assert.ok(
       PROP_SIGNAGE_MOUNTS[propType]?.some((m) => m.slotType === 'power'),
       `${propType} must mount bldg_power (slotType='power')`
     );
   }
+  assert.equal(PROP_SIGNAGE_MOUNTS.utilityPowerPylon, undefined, 'pylon carries no bldg_power plate');
 
   const hazardUv = getAtlasSlotUv(10);
   const powerUv = getAtlasSlotUv(22);
   const uvMatches = (a, b) => a.every((v, idx) => Math.abs(v - b[idx]) < 1e-6);
+  const hazardRadius = HAZARD_SIGN_RADIUS_TILES * TILE_SIZE;
 
-  const sim = new Simulation({ mapId: 'blackout_megaplex', seed: 1337, enableAI: false });
-  const hazardProp = sim.map.props.find((p) => p.type === 'jerseyBarrierRun' || p.type === 'concreteRetainingWall');
-  const powerProp = sim.map.props.find((p) => p.type === 'substationRelayTower' || p.type === 'plasmaSubstation');
-  assert.ok(hazardProp, 'Match must contain at least one hazard-framing prop');
-  assert.ok(powerProp, 'Match must contain at least one substation/transformer prop');
+  const sim = new Simulation({ mapId: 'blackout_megaplex', enableAI: false });
+  // The gate uses the map hazards the wayfinding sign list puts boards beside, all six kinds (#100).
+  const { collectMapHazards } = await import('../src/game/map/wayfindingSigns.js');
+  const anchors = collectMapHazards(sim.map).map((h) => [(h.tx + 0.5) * TILE_SIZE, (h.tz + 0.5) * TILE_SIZE]);
+  assert.ok(anchors.length > 0, 'Match must have hazards');
+  const distToHazard = (x, z) => Math.min(...anchors.map(([ax, az]) => Math.hypot(x - ax, z - az)));
 
-  // Place synthetic unexplored vs explored props to verify FoW gating strictly
+  // Synthetic props: a barrier beside a hazard, one far from any hazard, and fog-gated copies.
+  const [hx, hz] = anchors[0];
+  const nearX = hx + TILE_SIZE * 2;
+  const nearZ = hz;
+  const farX = sim.map.spawns[0].tx * TILE_SIZE;
+  const farZ = sim.map.spawns[0].tz * TILE_SIZE;
   const unexpX = 20;
   const unexpZ = 20;
-  const expX = sim.map.spawns[0].tx * TILE_SIZE;
-  const expZ = sim.map.spawns[0].tz * TILE_SIZE;
+  assert.ok(distToHazard(farX, farZ) > hazardRadius, 'far barrier fixture must be away from every hazard');
+  assert.ok(distToHazard(unexpX, unexpZ) > hazardRadius);
   sim.fog.grid.fill(0);
-  sim.fog.revealCircle(expX / TILE_SIZE, expZ / TILE_SIZE, 12);
+  sim.fog.revealCircle(nearX / TILE_SIZE, nearZ / TILE_SIZE, 6);
+  sim.fog.revealCircle(farX / TILE_SIZE, farZ / TILE_SIZE, 12);
 
   const testProps = [
     { type: 'jerseyBarrierRun', x: unexpX, z: unexpZ, yaw: 0, scale: 1 },
     { type: 'substationRelayTower', x: unexpX + 4, z: unexpZ, yaw: 0, scale: 1 },
-    { type: 'jerseyBarrierRun', x: expX, z: expZ, yaw: 0, scale: 1 },
-    { type: 'substationRelayTower', x: expX + 4, z: expZ, yaw: 0, scale: 1 },
+    { type: 'jerseyBarrierRun', x: nearX, z: nearZ, yaw: 0, scale: 1 },
+    { type: 'jerseyBarrierRun', x: farX, z: farZ, yaw: 0, scale: 1 },
+    { type: 'substationRelayTower', x: farX + 4, z: farZ, yaw: 0, scale: 1 },
   ];
-
-  const fogGatedQuads = collectVisibleSignageQuads({
+  const quads = collectVisibleSignageQuads({
     staticProps: testProps,
     sim,
-    camTargetX: expX,
-    camTargetZ: expZ,
-    maxDist: 500,
+    camTargetX: farX,
+    camTargetZ: farZ,
+    maxDist: 1e6,
     ignoreFog: false,
   });
-  assert.equal(fogGatedQuads.length, 2, 'Only explored hazard and substation props may emit signage quads');
-  assert.ok(
-    fogGatedQuads.some((q) => uvMatches(q.uv, hazardUv)),
-    'Explored hazard prop must emit sq_hazard (slot 10)'
-  );
-  assert.ok(
-    fogGatedQuads.some((q) => uvMatches(q.uv, powerUv)),
-    'Explored substation prop must emit bldg_power (slot 22)'
-  );
+  const hazardQuads = quads.filter((q) => uvMatches(q.uv, hazardUv));
+  const powerQuads = quads.filter((q) => uvMatches(q.uv, powerUv));
+  assert.equal(hazardQuads.length, 1, 'Only the explored barrier beside a hazard emits sq_hazard');
+  assert.ok(Math.hypot(hazardQuads[0].cx - nearX, hazardQuads[0].cz - nearZ) < 3, 'sq_hazard sits on the near barrier');
+  assert.equal(powerQuads.length, 1, 'Only the explored substation emits bldg_power');
+  assert.equal(quads.length, 2, 'A barrier far from any hazard and unexplored props emit nothing');
 
-  // Verify real map match emits both slots when centered near a hazard/substation and stays <= 1024 quads
+  // Real match props: the hazard mount follows distance to a hazard, not prop type.
+  const candidates = sim.map.props.filter((p) => HAZARD_TYPES.includes(p.type));
+  const near = candidates.filter((p) => distToHazard(p.x, p.z) <= hazardRadius);
+  const far = candidates.filter((p) => distToHazard(p.x, p.z) > hazardRadius);
+  assert.ok(near.length > 0 && far.length > 0, 'blackout_megaplex has framing props both near and far from hazards');
+  for (const p of near) {
+    assert.ok(resolvePropSignageMounts(p.type, p.x, p.z, anchors).some((m) => m.slotType === 'hazard'));
+  }
+  for (const p of far) {
+    assert.equal(resolvePropSignageMounts(p.type, p.x, p.z, anchors).length, 0, `${p.type} far from hazards`);
+  }
+
+  // Verify a real match emits both slots when centred near a hazard / substation and stays <= 1024 quads
+  const hazardProp = near[0];
+  const powerProp = sim.map.props.find((p) => p.type === 'substationRelayTower' || p.type === 'plasmaSubstation');
+  assert.ok(powerProp, 'Match must contain at least one substation/transformer prop');
   sim.fog.grid.fill(FOG_VISIBLE);
   const nearHazardQuads = collectVisibleSignageQuads({
     staticProps: sim.map.props,
@@ -2065,7 +2175,7 @@ test('SignagePass mounts sq_hazard (slot 10) and bldg_power (slot 22) on explore
   assert.ok(nearHazardQuads.length <= 1024, `Sign quad count must stay <= 1024 (got ${nearHazardQuads.length})`);
   assert.ok(
     nearHazardQuads.some((q) => uvMatches(q.uv, hazardUv)),
-    'Match must emit sq_hazard (slot 10) quads'
+    'Match must emit sq_hazard (slot 10) quads near a hazard'
   );
 
   const nearPowerQuads = collectVisibleSignageQuads({
@@ -2986,6 +3096,52 @@ test('Issue #61: explored-but-fogged rule kits display last-seen owner instead o
   assert.equal(describeMapObject(sim, { kind: 'choke', id: 1 }, 0), null);
 });
 
+test('Issue #61: the minimap draws geothermal vents and street transformers as last seen, not live, under fog', () => {
+  const h = createRuleTellTestHarness();
+  const fogGrid = new Uint8Array(192 * 192);
+  const fogObj = { size: 192, grid: fogGrid };
+  const vent = { id: 7, x: 82, z: 82, suppressed: false, tappedBuildingId: null };
+  const transformer = { id: 3, x: 122, z: 82, hp: 100, maxHp: 100, destroyed: false };
+  const sim = {
+    localTeam: 0,
+    mutators: { sceneRules: true },
+    teams: [{ id: 0, allianceTeam: 0 }],
+    isAllyTeam: (a, b) => a === b,
+    worldMechanics: { techLandmarks: [], garrisons: [], bridges: [], collapsibleChokes: [], sacredSites: [] },
+    hazards: { cryoLeaks: [], stealthParks: [], geoVents: [vent], streetTransformers: [transformer] },
+    salvageNodes: [],
+    caches: { caches: [], vaults: [] },
+    relics: { relics: [] },
+    map: { size: 192, sceneSites: [] },
+  };
+  const draw = () => {
+    h.resetDraw();
+    MinimapController.prototype._drawExpansionFeatures.call(h.miniSelf, h.mockCtx, sim, fogGrid, 0, 228, 228, 1);
+    return h.getDrawColors();
+  };
+
+  // Seen while visible: an active vent (amber) and a standing transformer (violet).
+  fogGrid.fill(FOG_VISIBLE);
+  syncFogMemory(sim, 0, fogObj);
+  // Out of sight, the vent is tapped and the transformer destroyed.
+  fogGrid.fill(FOG_EXPLORED);
+  vent.tappedBuildingId = 55;
+  transformer.destroyed = true;
+  transformer.hp = 0;
+  syncFogMemory(sim, 0, fogObj);
+  const fogged = draw();
+  assert.ok(fogged.includes('#ff9914'), 'a fogged vent keeps its last-seen active colour');
+  assert.ok(!fogged.includes('#70c890'), 'a fogged vent does not show the tap made out of sight');
+  assert.ok(fogged.includes('#b34dff'), 'a fogged transformer stays on the minimap until it is seen destroyed');
+
+  // Seen again: both show their live state.
+  fogGrid.fill(FOG_VISIBLE);
+  syncFogMemory(sim, 0, fogObj);
+  const live = draw();
+  assert.ok(live.includes('#70c890'), 'a visible tapped vent shows the tapped colour');
+  assert.ok(!live.includes('#b34dff'), 'a visible destroyed transformer is gone');
+});
+
 test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and respects sceneRules mutator', () => {
   const sim = {
     localTeam: 0,
@@ -3077,6 +3233,225 @@ test('Issue #61: ExpansionHud owned-anchor readout lists player team anchors and
   const css = fs.readFileSync(cssPath, 'utf8');
   assert.match(css, /\.owned-anchors-strip/, 'expansion.css must style .owned-anchors-strip');
   assert.match(css, /\.owned-anchor-chip/, 'expansion.css must style .owned-anchor-chip');
+});
+
+// HUD Redesign Epic #129 (#130-#145)
+test('HUD Redesign (#130-#145): self-hosted fonts, tokens, 5-col lens strip, card states, vet.name, zero inline modal styles, popovers, reduced motion & PerfGovernor', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const fontsDir = path.join(rootDir, 'assets', 'fonts');
+  for (const fontFile of [
+    'barlow-400.woff2',
+    'barlow-500.woff2',
+    'barlow-600.woff2',
+    'chakra-petch-500.woff2',
+    'chakra-petch-600.woff2',
+    'chakra-petch-700.woff2',
+    'jetbrains-mono-variable.woff2',
+    'OFL-Barlow.txt',
+    'OFL-ChakraPetch.txt',
+    'OFL-JetBrainsMono.txt',
+  ]) {
+    assert.ok(fs.existsSync(path.join(fontsDir, fontFile)), `Missing self-hosted font/license: ${fontFile}`);
+  }
+
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const cssFiles = [
+    'styles/hud.css',
+    'styles/hudV2.css',
+    'styles/expansion.css',
+    'styles/loading.css',
+    ...fs
+      .readdirSync(path.join(rootDir, 'styles', 'hud'))
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => path.join('styles', 'hud', f)),
+  ];
+  for (const rel of ['index.html', ...cssFiles]) {
+    const content = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.equal(
+      /fonts\.googleapis\.com|fonts\.gstatic\.com/.test(content),
+      false,
+      `${rel} must not reference external Google Fonts CDN`
+    );
+  }
+
+  // #130 & #132 tokens & 5-col lens strip
+  const tokensCss = fs.readFileSync(path.join(rootDir, 'styles/hud/tokens.css'), 'utf8');
+  assert.match(tokensCss, /--vermilion:\s*#ff5a45/);
+  assert.match(tokensCss, /--orchid:\s*#d47bff/);
+  assert.match(tokensCss, /\[data-perf-level/);
+  const hudV2Css = fs.readFileSync(path.join(rootDir, 'styles/hudV2.css'), 'utf8');
+  assert.match(hudV2Css, /\.hudv2-lens-strip\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/);
+
+  // #133 computeBuildShortfall & no READY badge regression on build/tech cards
+  assert.deepEqual(computeBuildShortfall(600, 150, 250, 100), {
+    shortVtx: 350,
+    shortAlloy: 50,
+    isShort: true,
+    label: '-$350 -50A',
+    toastDetail: 'short $350 and 50 Alloy',
+  });
+  assert.deepEqual(computeBuildShortfall(500, 0, 500, 0), {
+    shortVtx: 0,
+    shortAlloy: 0,
+    isShort: false,
+    label: '',
+    toastDetail: '',
+  });
+  const hudTs = fs.readFileSync(path.join(rootDir, 'src/ui/hud.ts'), 'utf8');
+  const dialogsTs = fs.readFileSync(path.join(rootDir, 'src/ui/dialogs.ts'), 'utf8');
+  assert.match(hudTs, /placingPill\.textContent\s*=\s*['"]PLACING['"]/);
+  assert.equal(
+    /placingPill\.textContent\s*=\s*['"]READY['"]/.test(hudTs),
+    false,
+    'hud.ts build cards must use PLACING, never READY'
+  );
+  assert.equal(
+    /readyTag\.textContent\s*=\s*['"]READY['"]/.test(hudTs),
+    false,
+    'hud.ts build cards must use PLACING, never READY'
+  );
+  assert.equal(/statusLabel\s*=\s*['"]READY['"]/.test(dialogsTs), false, 'dialogs.ts tech nodes must never use READY');
+
+  // #134 vet.name resolves cleanly without undefined
+  const insp = getEntityInspectorData(
+    { teams: [{ faction: 'ironbloom', powerRatio: 1, credits: 500, alloy: 200 }] },
+    { id: 1, type: 'tank', team: 0, hp: 300, maxHp: 300, kills: 12, vetRank: 2 }
+  );
+  assert.ok(insp && insp.buffs.length > 0, 'Inspector data should include veterancy buff for ranked unit');
+  assert.equal(
+    insp.buffs.some((b) => b.label.includes('undefined')),
+    false,
+    `Inspector buff must not contain undefined: ${JSON.stringify(insp.buffs)}`
+  );
+  assert.ok(
+    insp.buffs.some((b) => /^[A-Za-z][A-Za-z -]*\s+\(\+\d+% HP/.test(b.label)),
+    `Veterancy buff should use named rank instead of undefined: ${JSON.stringify(insp.buffs)}`
+  );
+
+  // #140 filterManualHotkeys
+  assert.equal(filterManualHotkeys(MANUAL_HOTKEYS, '', 'ALL').length, MANUAL_HOTKEYS.length);
+  const camOnly = filterManualHotkeys(MANUAL_HOTKEYS, '', 'CAMERA');
+  assert.ok(camOnly.length >= 2 && camOnly.every((e) => e.category === 'CAMERA'));
+  const satHits = filterManualHotkeys(MANUAL_HOTKEYS, 'sat-scan', 'ALL');
+  assert.equal(satHits.length, 1);
+  assert.equal(filterManualHotkeys(MANUAL_HOTKEYS, 'nonexistent_binding_xyz', 'ALL').length, 0);
+
+  // #141 & #142 zero inline style="..." inside #replay-playback-bar, #saves-dialog, #endgame-dialog
+  const extractSection = (startMarker, endMarker) => {
+    const startIdx = html.indexOf(startMarker);
+    assert.ok(startIdx >= 0, `Missing HTML marker: ${startMarker}`);
+    const endIdx = html.indexOf(endMarker, startIdx);
+    assert.ok(endIdx > startIdx, `Missing end marker ${endMarker} after ${startMarker}`);
+    return html.slice(startIdx, endIdx);
+  };
+  const replaySection = extractSection('<div id="replay-playback-bar"', '<!-- Left-Edge 296px Intel Column');
+  const endgameSection = extractSection('<dialog id="endgame-dialog"', '</dialog>');
+  const savesSection = extractSection('<dialog id="saves-dialog"', '</dialog>');
+  assert.equal(/\sstyle=/.test(replaySection), false, '#replay-playback-bar must have zero inline style=');
+  assert.equal(/\sstyle=/.test(endgameSection), false, '#endgame-dialog must have zero inline style=');
+  assert.equal(/\sstyle=/.test(savesSection), false, '#saves-dialog must have zero inline style=');
+
+  // #142 computeDebriefStats zero denominators -> '—'
+  const zeroStats = computeDebriefStats({
+    duration: 0,
+    creditsHarvested: 0,
+    unitsTrained: 0,
+    enemiesDestroyed: 0,
+    buildingsBuilt: 0,
+    unitsLost: 0,
+  });
+  assert.equal(zeroStats.length, 6);
+  for (const tile of zeroStats) {
+    assert.equal(tile.sub, '—', `${tile.label} zero-denominator sub must be em-dash`);
+    assert.equal(/NaN|Infinity/.test(`${tile.value} ${tile.sub}`), false);
+  }
+  const activeStats = computeDebriefStats({
+    duration: 120,
+    creditsHarvested: 2400,
+    unitsTrained: 10,
+    enemiesDestroyed: 15,
+    buildingsBuilt: 6,
+    unitsLost: 5,
+  });
+  assert.equal(activeStats[3].sub, '3.0 : 1 TRADE');
+  assert.equal(activeStats[5].sub, '50% OF TRAINED');
+
+  // #143 #command-menu-dialog & 2-step 3s surrender controller
+  assert.ok(html.includes('id="command-menu-dialog"'), 'index.html must define #command-menu-dialog');
+  assert.ok(html.includes('id="btn-surrender"'), 'index.html must host #btn-surrender inside command menu');
+  vi.useFakeTimers();
+  try {
+    let confirmedCount = 0;
+    const states = [];
+    const ctrl = createTwoStepSurrenderController({
+      durationMs: 3000,
+      onConfirm: () => confirmedCount++,
+      onStateChange: (s) => states.push(s),
+    });
+    assert.equal(ctrl.trigger(), false, 'First click arms surrender instead of confirming');
+    assert.equal(ctrl.getState().armed, true);
+    vi.advanceTimersByTime(3000);
+    assert.equal(ctrl.getState().armed, false, 'Arm expires back to unarmed after 3000ms');
+    assert.equal(confirmedCount, 0);
+
+    assert.equal(ctrl.trigger(), false);
+    ctrl.cancel();
+    assert.equal(ctrl.getState().armed, false, 'Cancel disarms cleanly');
+
+    assert.equal(ctrl.trigger(), false);
+    assert.equal(ctrl.trigger(), true, 'Second click within 3s confirms surrender');
+    assert.equal(confirmedCount, 1);
+    assert.equal(ctrl.getState().confirmed, true);
+    assert.ok(states.length >= 4);
+  } finally {
+    vi.useRealTimers();
+  }
+
+  // #144 black-market popover="auto" & button trigger
+  assert.match(html, /id="btn-alloy-market"[^>]*popovertarget="hudv2-market-bar"/);
+  const hudV2Ts = fs.readFileSync(path.join(rootDir, 'src/ui/hudV2.ts'), 'utf8');
+  assert.match(hudV2Ts, /el\.setAttribute\(['"]popover['"],\s*['"]auto['"]\)/);
+
+  // #145 reduced-motion in every animated stylesheet + PerfGovernor data-perf-level
+  for (const rel of [
+    'styles/hud/tokens.css',
+    'styles/hud/topbar.css',
+    'styles/hud/inspector.css',
+    'styles/hud/commandDock.css',
+    'styles/hud/modals.css',
+    'styles/hud/techTree.css',
+    'styles/hud/holoComms.css',
+    'styles/hudV2.css',
+    'styles/expansion.css',
+    'styles/loading.css',
+  ]) {
+    const content = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.match(
+      content,
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)/,
+      `${rel} missing prefers-reduced-motion rule`
+    );
+  }
+
+  const prevDoc = globalThis.document;
+  const fakePill = {
+    hidden: true,
+    dataset: {},
+    setAttribute() {},
+    removeAttribute() {},
+    replaceChildren() {},
+    append() {},
+    querySelector: (sel) => (sel === '.perf-pill-dot' ? { className: '' } : { textContent: '' }),
+  };
+  globalThis.document = { body: { dataset: {} }, getElementById: () => null, createElement: () => ({ className: '' }) };
+  try {
+    updatePerfGovernorPill({ enabled: true, level: 2, pressureState: 'high' }, fakePill);
+    assert.equal(globalThis.document.body.dataset.perfLevel, '2');
+    updatePerfGovernorPill({ enabled: true, level: 0, pressureState: 'nominal' }, fakePill);
+    assert.equal(globalThis.document.body.dataset.perfLevel, '0');
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });
 
 test('Wave 7 scaffolding (#66): cityPropsWave7 exports, non-building 1.0x scale / no building glow, triangle budget, and match placement', () => {
@@ -3275,8 +3650,12 @@ test('Wave 7 ruins & megastructure (#70): 8 prop models, median tri budget, dead
     });
     assert.equal(quads.length, mounts.length, `${deadId}: dead sign mount must emit quad`);
     assert.equal(quads[0].emissive, 0, `${deadId}: dead sign quad must be unlit (emissive=0)`);
-    assert.equal(quads[0].glitchAmt, 1.0, `${deadId}: dead sign quad must carry full dead/glitch flag`);
+    assert.equal(quads[0].glitchAmt, 0, `${deadId}: a dead sign quad must not glitch (#77)`);
   }
+  // signage.frag reads an emissive of exactly 0 as no glow, so a dead mount writes nothing to the
+  // emissive target (no bloom) instead of the 0.25 floor live signs get (#77).
+  const signageFrag = fs.readFileSync('src/engine/shaders/signage.frag', 'utf8');
+  assert.match(signageFrag, /float emBoost = vFlags\.y <= 0\.0 \? 0\.0 : max\(0\.25, vFlags\.y\);/);
 
   const fortifiedRuinKit = RULE_OBJECTIVE_KITS.find((k) => k.id === 'rule_fortified_ruin');
   assert.equal(fortifiedRuinKit?.nucleus.propType, 'megastructureRib');
@@ -3335,20 +3714,26 @@ test('Wave 7 crossing hardware (#71): 6 prop models, crossing-plate mounts, caus
     assert.ok(Array.isArray(mounts) && mounts.length >= 1, `${signedId}: expected crossing-plate sign mount`);
   }
 
-  // Verify orbital_graveyard places roofedTunnelPortal & causewayCulvert while keeping crossings & spawns A* passable
-  const sim = new Simulation({ mapId: 'orbital_graveyard', enableAI: false, seed: 4242 });
-  const portals = sim.destructibleProps.filter((p) => p.type === 'roofedTunnelPortal');
-  const culverts = sim.destructibleProps.filter((p) => p.type === 'causewayCulvert');
-  assert.ok(portals.length >= 1, 'Expected roofedTunnelPortal on orbital_graveyard cliff tunnels');
-  assert.ok(culverts.length >= 1, 'Expected causewayCulvert on orbital_graveyard causeway');
-  for (const p of [...portals, ...culverts]) {
-    assert.equal(p.blocksPath, false, `${p.type} must not block unit pathing over/under crossings`);
-    assert.equal(p.blockedTiles.length, 0, `${p.type} must have empty blockedTiles`);
+  // Each half runs on a map that has the crossing at its played seed: tunnel portals on orbital_graveyard,
+  // causeway culverts on rustbasin (orbital_graveyard has no causeway). Both keep the spawns A* connected.
+  const { resolveMapSeed } = await import('../src/game/mapGen.js');
+  for (const [mapId, type] of [
+    ['orbital_graveyard', 'roofedTunnelPortal'],
+    ['rustbasin', 'causewayCulvert'],
+  ]) {
+    const sim = new Simulation({ mapId, enableAI: false, seed: resolveMapSeed(mapId) });
+    const placed = sim.destructibleProps.filter((p) => p.type === type);
+    assert.ok(placed.length >= 1, `Expected ${type} on ${mapId} at its played seed`);
+    for (const p of placed) {
+      assert.equal(p.blocksPath, false, `${mapId}: ${p.type} must not block unit pathing over/under crossings`);
+      assert.equal(p.blockedTiles.length, 0, `${mapId}: ${p.type} must have empty blockedTiles`);
+    }
+    const pf = new Pathfinder(sim.map);
+    pf.updatePropObstacles(sim.destructibleProps);
+    const [a, b] = sim.map.spawns;
+    const path = pf.findPath(a.tx, a.tz, b.tx, b.tz);
+    assert.ok(path.length >= 2, `${mapId}: crossings with Wave 7 hardware must keep the spawns A* connected`);
   }
-  const pf = new Pathfinder(sim.map);
-  pf.updatePropObstacles(sim.destructibleProps);
-  const path = pf.findPath(sim.map.spawns[0].tx, sim.map.spawns[0].tz, sim.map.spawns[1].tx, sim.map.spawns[1].tz);
-  assert.ok(path.length >= 2, 'Crossings with Wave 7 hardware must remain 100% A* connected between spawns');
 });
 
 test('Wave 7 settlement (#72): 8 prop models, median tri budget, light emitters, sign mounts & shrineGate passability', async () => {
@@ -3648,10 +4033,9 @@ test('Phase 5 signage poster art (#98): all 8 PNGs are 256x256 on disk and wired
 });
 
 // ============================================================================
-// Phase 5 (#99): Explored Minimap Place Labels & Bespoke SceneKit Inspector Lore
+// Phase 5 (#99): Bespoke SceneKit Inspector Lore and place names
 // ============================================================================
-test('Phase 5 (#99): minimap draws canonical seeded place names strictly on explored tiles and inspector shows site.name + bespoke kit lore', async () => {
-  const { collectExploredPlaceLabels } = await import('../src/ui/minimap.js');
+test('Phase 5 (#99): inspector shows site.name + bespoke kit lore', async () => {
   const { SCENE_KIT_LORE, getSceneKitLore } = await import('../src/game/mapObjects.js');
   const { TIER3_PLACE_KITS } = await import('../src/game/map/sceneKits/tier3Places.js');
 
@@ -3660,65 +4044,11 @@ test('Phase 5 (#99): minimap draws canonical seeded place names strictly on expl
   const sites = sim.map.sceneSites || [];
   assert.ok(places.length > 0 && sites.length > 0, 'Expected worldGraph places and sceneSites on generated map');
 
-  // 1. Unexplored fog emits zero minimap labels
-  const fogGrid = new Uint8Array(sim.map.size * sim.map.size);
-  const drawnTexts = [];
-  const textMockCtx = {
-    save() {},
-    restore() {},
-    fillText(text, x, y) {
-      drawnTexts.push({ text, x, y });
-    },
-    strokeText() {},
-    font: '',
-    textAlign: '',
-    textBaseline: '',
-    lineJoin: '',
-    lineWidth: 1,
-    strokeStyle: '',
-    fillStyle: '',
-  };
-  const miniSelf = {
-    _isTileExplored: MinimapController.prototype._isTileExplored,
-    _collectExploredPlaceLabels: MinimapController.prototype._collectExploredPlaceLabels,
-  };
-
-  assert.equal(collectExploredPlaceLabels(sim, fogGrid, 228, 228).length, 0);
-  MinimapController.prototype._drawPlaceLabels.call(miniSelf, textMockCtx, sim, fogGrid, 228, 228);
-  assert.equal(drawnTexts.length, 0, 'Unexplored tiles must draw zero place labels on minimap');
-
-  // 2. Reveal exactly one district/base place and verify only explored place names appear
-  const districtPlace = places.find((p) => p.kind === 'district');
-  const hiddenPlace =
-    places.find((p) => p.kind === 'district' && p !== districtPlace) || places.find((p) => p.kind === 'portal');
-  assert.ok(districtPlace && hiddenPlace);
-  fogGrid[districtPlace.tz * sim.map.size + districtPlace.tx] = FOG_EXPLORED;
-
-  const partialLabels = collectExploredPlaceLabels(sim, fogGrid, 228, 228);
-  assert.ok(
-    partialLabels.some((l) => l.name === districtPlace.name),
-    `Expected explored place "${districtPlace.name}" in minimap labels`
-  );
-  assert.equal(
-    partialLabels.some((l) => l.name === hiddenPlace.name),
-    false,
-    `Unexplored place "${hiddenPlace.name}" must NOT appear on minimap`
-  );
-
-  drawnTexts.length = 0;
-  MinimapController.prototype._drawPlaceLabels.call(miniSelf, textMockCtx, sim, fogGrid, 228, 228);
-  assert.ok(
-    drawnTexts.some((d) => d.text === districtPlace.name),
-    'drawPlaceLabels must render canonical explored place name'
-  );
-  assert.equal(
-    drawnTexts.some((d) => d.text === hiddenPlace.name),
-    false,
-    'drawPlaceLabels must not leak unexplored place names'
-  );
-
-  // 3. Every Tier 1, Tier 2, and Tier 3 SceneKit has bespoke authored lore (never generic)
-  const scenicKits = [...TIER1_VIGNETTE_KITS, ...TIER2_SCATTER_KITS, ...TIER3_PLACE_KITS];
+  // 1. Every scenic and hazard SceneKit has bespoke authored lore (never generic). Rule kits have no
+  // card of their own: the inspector shows the object that stands there.
+  const { DEFAULT_SCENE_KITS } = await import('../src/game/map/sceneKits/index.js');
+  const scenicKits = DEFAULT_SCENE_KITS.filter((k) => !k.id.startsWith('rule_'));
+  assert.ok(scenicKits.length >= TIER1_VIGNETTE_KITS.length + TIER2_SCATTER_KITS.length + TIER3_PLACE_KITS.length + 6);
   const seenLore = new Set();
   for (const kit of scenicKits) {
     assert.ok(SCENE_KIT_LORE[kit.id], `Missing SCENE_KIT_LORE entry for SceneKit "${kit.id}"`);
@@ -3730,7 +4060,7 @@ test('Phase 5 (#99): minimap draws canonical seeded place names strictly on expl
     seenLore.add(entry.lore);
   }
 
-  // 4. Inspector returns canonical site.name + bespoke kit lore + optional cosmetic localAi lore override
+  // 2. Inspector returns canonical site.name + bespoke kit lore + optional cosmetic localAi lore override
   sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
   const scenicSite = sites.find((s) => !s.rule && !s.hazardKind && SCENE_KIT_LORE[s.kitId]);
   assert.ok(scenicSite, 'Expected at least one non-rule scenic SceneSite');
@@ -3754,567 +4084,902 @@ test('Phase 5 (#99): minimap draws canonical seeded place names strictly on expl
   assert.equal(aiDesc.benefit, 'Neon freight drones idle beside the bay.');
 });
 
-test('Phase 6 (#106): all 21 map intro stingers exist on disk (>50 KB), match each map ambient track BPM, and MusicEngine handles headless playback/stop', () => {
-  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  const presetMapIds = Object.keys(SOUNDTRACK_CATALOG.maps);
-  assert.equal(presetMapIds.length, 21, 'Expected 21 preset maps in SOUNDTRACK_CATALOG.maps');
+test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preservation, callsign parity & doctrine sync', () => {
+  const bIds = Object.keys(BUILDINGS);
+  const uIds = Object.keys(UNITS);
+  const rIds = Object.keys(RESEARCH);
+  const pIds = Object.keys(POWERS);
+  const dIds = Object.keys(DIRECTIVES);
 
-  for (const mapId of presetMapIds) {
-    const spec = MAP_INTRO_STINGERS[mapId];
-    assert.ok(spec, `Missing MAP_INTRO_STINGERS entry for preset map "${mapId}"`);
-    assert.equal(spec.mapId, mapId);
-    const ambId = SOUNDTRACK_CATALOG.maps[mapId].ambient;
-    assert.equal(spec.ambientTrack, ambId, `${mapId}: intro stinger ambientTrack mismatch`);
-    const ambBpm = SOUNDTRACK_CATALOG.tracks[ambId]?.bpm;
-    assert.equal(
-      spec.bpm,
-      ambBpm,
-      `${mapId}: intro stinger BPM (${spec.bpm}) must match ambient track ${ambId} (${ambBpm})`
-    );
-    assert.ok(spec.key.length > 0, `${mapId}: intro stinger key required`);
+  assert.equal(PLAYABLE_FACTIONS.length, 5);
+  assert.equal(bIds.length, 27);
+  assert.equal(uIds.length, 18);
+  assert.equal(rIds.length, 14);
+  assert.equal(pIds.length, 3);
+  assert.equal(dIds.length, 3);
 
-    const rel = spec.url.replace(/^\.\//, '');
-    const abs = path.join(rootDir, rel);
-    assert.ok(fs.existsSync(abs), `Missing intro stinger MP3 on disk: ${rel}`);
-    const stat = fs.statSync(abs);
-    assert.ok(stat.size > 50_000, `Intro stinger ${rel} too small (${stat.size} bytes)`);
-  }
-
-  // Procedural theme fallback resolves cleanly
-  assert.equal(resolveIntroStinger('procedural', 'neon_pulse').mapId, 'blackout_megaplex');
-  assert.equal(resolveIntroStinger('procedural', 'toxic_drift').mapId, 'slag_delta');
-  assert.equal(resolveIntroStinger('procedural', 'reactor_surge').mapId, 'caldera');
-  assert.equal(resolveIntroStinger('procedural', 'frontier_rust').mapId, 'rustbasin');
-
-  // MusicEngine playback / stop safety via mock Audio
-  const prevAudio = globalThis.Audio;
-  const createdAudio = [];
-  globalThis.Audio = class MockIntroAudio {
-    constructor() {
-      this.src = '';
-      this.preload = '';
-      this.loop = false;
-      this.volume = 1;
-      this.currentTime = 0;
-      this.paused = true;
-      this.dataset = {};
-      createdAudio.push(this);
+  for (const fac of PLAYABLE_FACTIONS) {
+    // Every id needs its own lore entry: getDefName falls back to the base name, so check FACTION_LORE itself.
+    const lore = FACTION_LORE[fac];
+    for (const [table, ids] of [
+      ['buildings', bIds],
+      ['units', uIds],
+      ['research', rIds],
+      ['powers', pIds],
+      ['directives', dIds],
+    ]) {
+      for (const id of ids) {
+        const entry = Object.hasOwn(lore[table], id) ? lore[table][id] : null;
+        assert.ok(entry, `${fac} ${table}.${id} has no lore entry`);
+        assert.ok(typeof entry.name === 'string' && entry.name.length > 0, `${fac} ${table}.${id} name`);
+        assert.ok(typeof entry.short === 'string' && entry.short.length > 0, `${fac} ${table}.${id} short`);
+        assert.ok(typeof entry.desc === 'string' && entry.desc.length > 10, `${fac} ${table}.${id} desc`);
+      }
+      assert.deepEqual(Object.keys(lore[table]).sort(), [...ids].sort(), `${fac} ${table} has no extra ids`);
     }
-    addEventListener() {}
-    removeEventListener() {}
-    load() {}
-    play() {
-      this.paused = false;
-      return Promise.resolve();
+    // The edict research and the edict carry one name each (issue table D).
+    for (const [researchId, directiveId] of [
+      ['upg_edict_overdrive', 'martial_overdrive'],
+      ['upg_edict_silent_grid', 'silent_grid'],
+      ['upg_edict_scorched', 'scorched_earth'],
+    ]) {
+      assert.equal(lore.research[researchId].name, lore.directives[directiveId].name, `${fac} ${researchId} name`);
+      assert.equal(lore.research[researchId].short, lore.directives[directiveId].short, `${fac} ${researchId} short`);
+      assert.equal(getDirectiveText(directiveId, fac), lore.directives[directiveId]);
     }
-    pause() {
-      this.paused = true;
-    }
-  };
-  try {
-    const engine = new MusicEngine();
-    engine.unlock();
-    assert.equal(engine.playIntroStinger('blackout_megaplex'), true);
-    const stingerEl = createdAudio.find((a) => String(a.src).includes('intro-blackout_megaplex.mp3'));
-    assert.ok(stingerEl, 'Expected intro stinger element playing intro-blackout_megaplex.mp3');
-    assert.equal(stingerEl.paused, false);
-    engine.stopIntroStinger();
-    assert.equal(stingerEl.paused, true);
-    assert.equal(stingerEl.currentTime, 0);
-  } finally {
-    globalThis.Audio = prevAudio;
-  }
-});
+    // 4 yard tiers, 3 vet ranks, 4 sidebar tabs, callsigns, era headers
+    const tierNames = [1, 2, 3, 4].map((t) => getYardTierName(t, fac));
+    assert.equal(new Set(tierNames).size, 4, `Yard tiers for ${fac} must be unique`);
+    const vetNames = [0, 1, 2].map((r) => getVetRankName(r, fac));
+    assert.equal(new Set(vetNames).size, 3, `Vet ranks for ${fac} must be unique`);
+    const tabNames = ['structures', 'droids', 'vehicles', 'research'].map((t) => getUiTabLabel(t, fac));
+    assert.equal(new Set(tabNames).size, 4, `Sidebar tabs for ${fac} must be unique`);
+    assert.ok(getUiCategoryLabel('droids', 'combat', fac).length > 0);
+    assert.equal(getTechTreeEraHeaders(fac).length, 7);
 
-// ============================================================================
-// Phase 6 (#109): worldGraph Lobby Map Cards & Progressive Loading Screen
-// ============================================================================
-test('Phase 6 (#109): worldGraph diagram drawer renders districts, road links, and bases while excluding rule kits, caches, and hazards', async () => {
-  const { drawWorldGraphDiagram, extractWorldGraphDiagramData } = await import('../src/ui/worldGraphDiagram.js');
+    // Unified callsigns between HoloComms and LocalAi
+    const expectedCallsign = getFactionCallsign(fac);
+    assert.equal(FACTION_HOLO_PROFILES[fac].callsign, expectedCallsign);
+    assert.equal(FACTION_AI_PERSONAS[fac].callsign, expectedCallsign);
 
-  const createTrackingCtx = () => {
-    const ops = {
-      arcs: [],
-      rects: [],
-      paths: [],
-      currentPath: null,
-    };
-    return {
-      ops,
-      fillStyle: '',
-      strokeStyle: '',
-      lineWidth: 1,
-      lineCap: '',
-      lineJoin: '',
-      globalAlpha: 1,
-      save() {},
-      restore() {},
-      setLineDash() {},
-      beginPath() {
-        ops.currentPath = [];
-      },
-      moveTo(x, y) {
-        if (ops.currentPath) ops.currentPath.push([x, y]);
-      },
-      lineTo(x, y) {
-        if (ops.currentPath) ops.currentPath.push([x, y]);
-      },
-      arc(x, y, r) {
-        ops.arcs.push({ x, y, r, fillStyle: this.fillStyle, strokeStyle: this.strokeStyle });
-      },
-      fill() {},
-      stroke() {
-        if (ops.currentPath && ops.currentPath.length >= 2) {
-          ops.paths.push({ pts: ops.currentPath, strokeStyle: this.strokeStyle, lineWidth: this.lineWidth });
-        }
-      },
-      fillRect(x, y, w, h) {
-        ops.rects.push({ kind: 'fill', x, y, w, h });
-      },
-      strokeRect(x, y, w, h) {
-        ops.rects.push({ kind: 'stroke', x, y, w, h });
-      },
-    };
-  };
-
-  // 1. Real generated map with sceneSites (rule kits, caches, vaults, hazards) + utility links
-  const fullMap = generateMap('bridgehead', 4242);
-  const extracted = extractWorldGraphDiagramData(fullMap);
-  assert.ok(extracted.bases.length >= 2, 'Expected player bases in extracted worldGraph diagram');
-  assert.ok(extracted.districts.length >= 1, 'Expected districts in extracted worldGraph diagram');
-  assert.ok(extracted.links.length >= 1, 'Expected road links in extracted worldGraph diagram');
-  for (const link of extracted.links) {
+    // Starlink constraint preserved across all 5 factions
+    assert.ok(getDefDesc(BUILDINGS.launchpad, fac).includes('Starlink'), `${fac} launchpad must preserve Starlink`);
     assert.ok(
-      link.cls === 'highway' || link.cls === 'arterial' || link.cls === 'track',
-      `Unexpected non-road link class in diagram: ${link.cls}`
+      getDefName(RESEARCH.upg_sat_optics, fac).includes('Starlink') &&
+        getDefDesc(RESEARCH.upg_sat_optics, fac).includes('Starlink'),
+      `${fac} upg_sat_optics must preserve Starlink`
     );
   }
 
-  // 2. Synthetic worldGraph containing disallowed scene/vault/cache/hazard/ruleKit nodes & links
-  const syntheticMap = {
-    size: 100,
-    worldGraph: {
-      places: [
-        { id: 0, kind: 'base', tx: 10, tz: 10, name: 'Base 1' },
-        { id: 1, kind: 'base', tx: 90, tz: 90, name: 'Base 2' },
-        { id: 2, kind: 'district', tx: 50, tz: 50, name: 'Central Core' },
-        { id: 3, kind: 'scene', tx: 25, tz: 75, name: 'Vault Site 1' },
-        { id: 4, kind: 'scene', tx: 75, tz: 25, name: 'Supply Cache' },
-        { id: 5, kind: 'scene', tx: 30, tz: 30, name: 'Cryo Leak Hazard', hazardKind: 'cryo' },
-        { id: 6, kind: 'resource', tx: 80, tz: 20, name: 'Vitrix Node' },
-        { id: 7, kind: 'district', tx: 40, tz: 60, name: 'Rule Host', rule: { host: 'cache' } },
-      ],
-      links: [
-        {
-          id: 10,
-          cls: 'highway',
-          from: 0,
-          to: 2,
-          path: [
-            [10, 10],
-            [50, 50],
-          ],
-          crossings: [],
-          state: 'intact',
-        },
-        {
-          id: 11,
-          cls: 'arterial',
-          from: 2,
-          to: 1,
-          path: [
-            [50, 50],
-            [90, 90],
-          ],
-          crossings: [],
-          state: 'intact',
-        },
-        {
-          id: 12,
-          cls: 'track',
-          from: 0,
-          to: 1,
-          path: [
-            [10, 10],
-            [10, 90],
-            [90, 90],
-          ],
-          crossings: [],
-          state: 'intact',
-        },
-        // Must be excluded: non-road links & links touching scene/rule/vault/hazard places
-        {
-          id: 13,
-          cls: 'power',
-          from: 0,
-          to: 2,
-          path: [
-            [10, 10],
-            [50, 50],
-          ],
-          crossings: [],
-          state: 'intact',
-        },
-        {
-          id: 14,
-          cls: 'pipeline',
-          from: 2,
-          to: 1,
-          path: [
-            [50, 50],
-            [90, 90],
-          ],
-          crossings: [],
-          state: 'intact',
-        },
-        {
-          id: 15,
-          cls: 'highway',
-          from: 2,
-          to: 3,
-          path: [
-            [50, 50],
-            [25, 75],
-          ],
-          crossings: [],
-          state: 'intact',
-        },
-        {
-          id: 16,
-          cls: 'track',
-          from: 2,
-          to: 5,
-          path: [
-            [50, 50],
-            [30, 30],
-          ],
-          crossings: [],
-          state: 'intact',
-        },
-      ],
-    },
-    sceneSites: [{ id: 'rule_site', tx: 65, tz: 65, rule: { host: 'vault' }, hazardKind: 'emp' }],
-    vaultSpawns: [{ id: 'v0', tx: 25, tz: 75 }],
-    cacheSpawns: [{ id: 'c0', tx: 75, tz: 25 }],
-    cryoLeaks: [{ id: 'cr0', tx: 30, tz: 30 }],
-  };
+  // Distinct faction identity checks (no cross-faction collapse)
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(UNITS.droid, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(UNITS.tank, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(BUILDINGS.yard, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getUiTabLabel('structures', f))).size, 5);
 
-  const synData = extractWorldGraphDiagramData(syntheticMap);
-  assert.equal(synData.bases.length, 2, 'Only valid base places should remain');
-  assert.equal(synData.districts.length, 1, 'Only non-rule district places should remain');
-  assert.equal(synData.links.length, 3, 'Only valid road links (excluding power/pipeline/scene spurs) should remain');
+  // Cybertruck constraint preserved for Ironbloom
+  assert.equal(getDefName(UNITS.scout, 'ironbloom'), 'Cybertruck');
+  assert.equal(getDefShort(UNITS.scout, 'ironbloom'), 'CYBERTRUCK');
 
-  // Verify draw coordinates never touch forbidden coords (25,75), (75,25), (30,30), (40,60), (65,65), (80,20)
-  const ctxFull = createTrackingCtx();
-  const fullStats = drawWorldGraphDiagram(ctxFull, syntheticMap, {
-    width: 100,
-    height: 100,
-    padding: 0,
-    drawBackdrop: false,
-    revealedLinks: 3,
-  });
-  assert.equal(fullStats.totalLinks, 3);
-  assert.equal(fullStats.drawnLinks, 3);
-  assert.equal(fullStats.basesDrawn, 2);
-  assert.equal(fullStats.districtsDrawn, 1);
-
-  const forbiddenCoords = [
-    [25, 75],
-    [75, 25],
-    [30, 30],
-    [40, 60],
-    [65, 65],
-    [80, 20],
-  ];
-  for (const [fx, fy] of forbiddenCoords) {
-    assert.equal(
-      ctxFull.ops.arcs.some((a) => Math.hypot(a.x - fx, a.y - fy) < 2),
-      false,
-      `Forbidden vault/cache/hazard/rule coordinate (${fx},${fy}) must never be drawn as arc`
-    );
-    assert.equal(
-      ctxFull.ops.rects.some((r) => Math.hypot(r.x + r.w * 0.5 - fx, r.y + r.h * 0.5 - fy) < 2),
-      false,
-      `Forbidden vault/cache/hazard/rule coordinate (${fx},${fy}) must never be drawn as rect`
-    );
-    assert.equal(
-      ctxFull.ops.paths.some((p) => p.pts.some(([px, py]) => Math.hypot(px - fx, py - fy) < 2)),
-      false,
-      `Forbidden coordinate (${fx},${fy}) must never appear in drawn road links`
-    );
-  }
-
-  // 3. Verify progressive link-by-link drawing (0 -> 1 -> 1.5 -> 3)
-  const ctxZero = createTrackingCtx();
-  const zeroStats = drawWorldGraphDiagram(ctxZero, syntheticMap, {
-    width: 100,
-    height: 100,
-    padding: 0,
-    revealedLinks: 0,
-  });
-  assert.equal(zeroStats.drawnLinks, 0);
-  assert.equal(zeroStats.activeTip, null);
-  assert.equal(ctxZero.ops.paths.length, 0);
-
-  const ctxPartial = createTrackingCtx();
-  const partialStats = drawWorldGraphDiagram(ctxPartial, syntheticMap, {
-    width: 100,
-    height: 100,
-    padding: 0,
-    revealedLinks: 1.5,
-  });
-  assert.equal(partialStats.drawnLinks, 2, '1.5 revealedLinks must draw 1 full link + 1 partial link');
-  assert.ok(partialStats.activeTip, 'Partial link must emit activeTip tracer coordinate');
-  assert.ok(Math.abs(partialStats.activeTip[0] - 70) < 1e-3 && Math.abs(partialStats.activeTip[1] - 70) < 1e-3);
+  // DOCTRINES (strategySystem) and DIRECTIVES are the only tables: the wave-2 copies are gone.
+  assert.equal(Object.keys(DOCTRINES).length, 10);
 });
 
-test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and BootSplash displays MapTheme + link-by-link road progress', async () => {
-  const { DialogsController } = await import('../src/ui/dialogs.js');
-  const { BootSplashController } = await import('../src/ui/bootSplash.js');
-  const { resolveMapTheme } = await import('../src/game/map/mapThemes.js');
+test('Tech tree unlock chips come from the definitions: every chip lists its node as a prerequisite (#125)', async () => {
+  const { TECH_TREE_LAYOUT, getTechTreeUnlocks } = await import('../src/ui/dialogs.js');
+  const nodeIds = new Set(TECH_TREE_LAYOUT.map((n) => n.id));
+  const unlocks = getTechTreeUnlocks(nodeIds);
+  const seen = new Set();
+  for (const [nodeId, chips] of unlocks) {
+    assert.ok(nodeIds.has(nodeId), `${nodeId} is a tree node`);
+    for (const chip of chips) {
+      const def = chip.kind === 'unit' ? UNITS[chip.id] : BUILDINGS[chip.id];
+      assert.ok(def, `${chip.id} has a definition`);
+      assert.ok(def.prereq.includes(nodeId), `${chip.id} lists ${nodeId} as a prerequisite`);
+      assert.equal(chip.needsMore, def.prereq.length > 1, `${chip.id} needsMore`);
+      assert.ok(!nodeIds.has(chip.id), `${chip.id} is not also a node`);
+      assert.ok(!seen.has(chip.id), `${chip.id} appears once`);
+      seen.add(chip.id);
+    }
+  }
+  const ids = (node) => (unlocks.get(node) || []).map((c) => c.id).sort();
+  // The yard unlocks none of geotap / relay_pylon / sleeper; they sit under refinery, power and radar.
+  assert.deepEqual(ids('yard'), ['wallgate']);
+  assert.deepEqual(ids('refinery'), ['geotap']);
+  assert.deepEqual(ids('power'), ['relay_pylon']);
+  assert.ok(ids('radar').includes('sleeper'));
+  assert.deepEqual(ids('droidbay'), ['droid', 'rocket']);
+  assert.deepEqual(ids('helipad'), ['gunship']);
+  // Every unit is reachable from some node.
+  for (const id of Object.keys(UNITS)) assert.ok(seen.has(id), `${id} has a chip`);
+});
 
-  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  const lobbyCss = fs.readFileSync(path.join(rootDir, 'styles', 'hud', 'lobbyMaps.css'), 'utf8');
-  const loadingCss = fs.readFileSync(path.join(rootDir, 'styles', 'loading.css'), 'utf8');
-  assert.match(lobbyCss, /\.lobby-map-card-thumb/, 'lobbyMaps.css must style .lobby-map-card-thumb');
-  assert.match(lobbyCss, /\.lobby-map-card-canvas/, 'lobbyMaps.css must style .lobby-map-card-canvas');
-  assert.match(loadingCss, /\.boot-match-meta/, 'loading.css must style .boot-match-meta');
-  assert.match(loadingCss, /\.boot-map-name/, 'loading.css must style .boot-map-name');
-  assert.match(loadingCss, /\.boot-map-theme/, 'loading.css must style .boot-map-theme');
-
-  const prevDoc = globalThis.document;
-  const cardCanvasDrawCounts = [];
-  const makeMock2dCtx = () => {
-    let strokes = 0;
-    let arcs = 0;
-    let rects = 0;
-    return {
-      fillStyle: '',
-      strokeStyle: '',
-      lineWidth: 1,
-      lineCap: '',
-      lineJoin: '',
-      globalAlpha: 1,
-      save() {},
-      restore() {},
-      setLineDash() {},
-      beginPath() {},
-      moveTo() {},
-      lineTo() {},
-      arc() {
-        arcs++;
-      },
-      fill() {},
-      stroke() {
-        strokes++;
-      },
-      fillRect() {
-        rects++;
-      },
-      strokeRect() {
-        rects++;
-      },
-      getCounts: () => ({ strokes, arcs, rects }),
-    };
+test('Issue #125: FACTION_LORE matches the approved name tables A to E cell by cell', () => {
+  const approved = JSON.parse(
+    fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'factionLoreIssue125.json'), 'utf8')
+  );
+  const diffs = [];
+  const cmp = (where, got, want) => {
+    if (got !== want) diffs.push(`${where}: ${JSON.stringify(got)} (approved ${JSON.stringify(want)})`);
   };
+  let cells = 0;
+  for (const fac of PLAYABLE_FACTIONS) {
+    const want = approved[fac];
+    const lore = FACTION_LORE[fac];
+    for (const table of ['units', 'buildings', 'powers', 'research', 'directives']) {
+      for (const [id, entry] of Object.entries(want[table])) {
+        cmp(`${fac} ${table}.${id}.name`, lore[table][id]?.name, entry.name);
+        cmp(`${fac} ${table}.${id}.short`, lore[table][id]?.short, entry.short);
+        cells += 2;
+      }
+    }
+    for (const [tier, name] of Object.entries(want.yardTiers)) {
+      cmp(`${fac} yardTiers.${tier}`, lore.yardTiers[tier], name);
+      cells += 1;
+    }
+    want.veterancy.forEach((name, i) => cmp(`${fac} veterancy.${i}`, lore.veterancy[i], name));
+    ['structures', 'droids', 'vehicles', 'research'].forEach((tab, i) =>
+      cmp(`${fac} uiTabs.${tab}`, lore.uiTabs[tab], want.uiTabs[i])
+    );
+    cmp(`${fac} callsign`, lore.callsign, want.callsign);
+    cells += 3 + 4 + 1;
+  }
+  assert.equal(cells, 5 * (2 * (18 + 27 + 3 + 14 + 3) + 4 + 8));
+  assert.deepEqual(diffs, []);
+});
 
-  const makeEl = (tag) => {
-    const el = {
-      tagName: String(tag || 'div').toUpperCase(),
-      id: '',
-      className: '',
-      type: '',
-      textContent: '',
-      hidden: false,
-      width: 0,
-      height: 0,
-      dataset: {},
-      attributes: {},
-      children: [],
-      style: {
-        props: new Map(),
-        setProperty(k, v) {
-          this.props.set(k, v);
-        },
-        removeProperty(k) {
-          this.props.delete(k);
-        },
-      },
-      classList: {
-        _set: new Set(),
-        add(...names) {
-          for (const n of names) this._set.add(n);
-        },
-        remove(...names) {
-          for (const n of names) this._set.delete(n);
-        },
-        contains(n) {
-          return this._set.has(n);
-        },
-      },
-      setAttribute(k, v) {
-        this.attributes[k] = String(v);
+test('Issue #125: doctrines and edicts have one table each; the HUD reads edict names from FACTION_LORE', async () => {
+  const config = await import('../src/game/config.js');
+  const wave2 = await import('../src/game/wave2Factions.js');
+  for (const name of ['WAVE2_DOCTRINES', 'WAVE2_DOCTRINE_ORDER', 'WAVE2_DIRECTIVES', 'WAVE2_DIRECTIVE_ORDER']) {
+    assert.ok(!(name in config), `config.ts no longer exports ${name}`);
+    assert.ok(!(name in wave2), `wave2Factions.ts no longer exports ${name}`);
+  }
+  const hudV2Src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'ui', 'hudV2.ts'), 'utf8');
+  const metaBlock = hudV2Src.slice(
+    hudV2Src.indexOf('const DIRECTIVES_META'),
+    hudV2Src.indexOf('const DOCTRINE_BRANCHES')
+  );
+  for (const generic of ['Martial Overdrive', 'Silent Grid', 'Scorched Earth', "short: '", "label: '"]) {
+    assert.ok(!metaBlock.includes(generic), `DIRECTIVES_META carries no edict name (${generic})`);
+  }
+});
+
+test('Issue #125: the population-cap alert and popup name the team yard', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.teams[0].faction = 'chitin';
+  sim._simInitialized = true;
+  sim.canQueueProduction = () => false;
+  sim.hasPrereqs = () => true;
+  sim.getPopUsage = () => ({ used: 32, queued: 0, cap: 32 });
+  sim.alerts.length = 0;
+  assert.equal(sim.queueProduction(0, 'unit', 'droid'), false);
+  assert.ok(
+    sim.alerts.some((a) => a.type === 'popcap' && a.message === 'Population Cap reached — Upgrade Brood Nexus!'),
+    'pop-cap alert names the Chitin yard'
+  );
+  assert.ok(sim.popups.some((p) => p.text === 'POP CAP — UPGRADE BROOD HUB!'));
+});
+
+test('Issue #125: no generic yard, silo, harvester or superweapon text is left in the in-match HUD sources', () => {
+  const read = (...p) => fs.readFileSync(path.join(import.meta.dirname, '..', ...p), 'utf8');
+  const main = read('src', 'main.ts');
+  for (const generic of ['HARVESTER UNDER ATTACK', 'SILOS NEEDED', 'SUPERWEAPON READY']) {
+    assert.ok(!main.includes(generic), `main.ts toasts do not hardcode ${generic}`);
+  }
+  assert.match(main, /THEMED_ANNOUNCE_TOASTS/);
+  const holo = read('src', 'ui', 'holoComms.ts');
+  for (const generic of [
+    'YARD INTEGRITY CRITICAL',
+    'DEFEND CONSTRUCTION YARD',
+    'Escort carrier to Construction Yard',
+  ]) {
+    assert.ok(!holo.includes(generic), `holoComms.ts does not hardcode ${generic}`);
+  }
+  assert.ok(!read('src', 'game', 'input.ts').includes('Construction Yard cannot be sold'));
+  assert.ok(!read('src', 'ui', 'hud.ts').includes('via Construction Yard Tiers'));
+  assert.ok(!read('index.html').includes('EMP / Sat-Scan / Catalyst</dd>'));
+});
+
+test('Issue #125: veterancy, leviathan aura and Aegis shield chips use the owner faction names', async () => {
+  const { HudV2 } = await import('../src/ui/hudV2.js');
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const tank = sim.spawnUnit(0, 'tank', yard.x + 8, yard.z + 8);
+
+  // Veterancy chip: the faction's rank name, never "undefined".
+  tank.vetRank = 2;
+  for (const [fac, rank] of [
+    ['ironbloom', 'Forge-Elite'],
+    ['chitin', 'Alpha-Brood'],
+    ['aurelia', 'Executive'],
+  ]) {
+    sim.teams[0].faction = fac;
+    const labels = getEntityInspectorData(sim, tank).buffs.map((m) => m.label);
+    assert.ok(
+      labels.some((l) => l.startsWith(`${rank} (+`)),
+      `${fac} vet chip: ${labels.join(' | ')}`
+    );
+    assert.ok(!labels.some((l) => l.includes('undefined')), `${fac} has no undefined chip`);
+  }
+  tank.vetRank = 1;
+  sim.teams[0].faction = 'rustborn';
+  assert.ok(getEntityInspectorData(sim, tank).buffs.some((m) => m.label.startsWith('Road-Dog (+')));
+
+  // Leviathan aura chip: the short name in title case.
+  sim.strategy.getLeviathanAura = () => ({ damageMult: 1.15, armorMult: 1.15 });
+  for (const [fac, aura] of [
+    ['ironbloom', 'Ironclad Aura'],
+    ['glassbone', 'Apex-Arc Aura'],
+    ['chitin', 'Hive-Titan Aura'],
+    ['aurelia', 'Sovereign Aura'],
+    ['rustborn', 'War-Rig Aura'],
+  ]) {
+    sim.teams[0].faction = fac;
+    const labels = getEntityInspectorData(sim, tank).buffs.map((m) => m.label);
+    assert.ok(labels.includes(`${aura} (+15% DMG & Armor)`), `${fac} aura chip: ${labels.join(' | ')}`);
+  }
+
+  // Aegis shield badge: named from the building owner's faction, not the viewer's.
+  sim.teams[0].faction = 'ironbloom';
+  sim.teams[1].faction = 'chitin';
+  const enemyYard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  enemyYard.maxShieldHp = 400;
+  enemyYard.shieldHp = 250;
+  const hud2 = new HudV2({});
+  const extras = hud2.getStrategyInspectorExtras(sim, { selectedIds: [enemyYard.id] });
+  const shield = extras.badges.find((b) => b.id === 'aegis-shield');
+  assert.ok(shield, 'shield badge shown');
+  assert.equal(shield.title, 'Spore-Canopy Membrane Shield Pool');
+});
+
+test('Issue #125: the scrap-field how-to text names the viewer faction kit', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const scrapObj = getInspectableMapObjects(sim, 0, { includeHidden: true }).find((o) => o.kind === 'scrap_field');
+  assert.ok(scrapObj, 'map has a scrap field');
+  sim.teams[0].faction = 'glassbone';
+  const desc = describeMapObject(sim, scrapObj, 0);
+  assert.equal(
+    desc.howToUse,
+    'Build a Molecular Reclaimer (spawns 1 free Lattice Reclaimer) or train more at the Gull-Wing Hangar and right-click this scrap field.'
+  );
+  assert.equal(
+    desc.benefit,
+    'Each Lattice Reclaimer hauls up to 32 Alloy per trip back to your nearest Molecular Reclaimer (or Stealth Arcology fallback).'
+  );
+});
+
+test('Issue #123 Phase 1: MinimapController ignoreFog bypasses shroud and ObserverHud renders 2P-6P telemetry cleanly', () => {
+  const ops = [];
+  const makeMockCtx = () => ({
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    globalAlpha: 1,
+    imageSmoothingEnabled: true,
+    setTransform() {},
+    clearRect() {},
+    createImageData(w, h) {
+      return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+    },
+    putImageData() {},
+    drawImage() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    closePath() {},
+    fillRect(x, y, w, h) {
+      ops.push({ kind: 'fillRect', fill: this.fillStyle, x, y, w, h });
+    },
+    strokeRect() {},
+    fill() {
+      ops.push({ kind: 'fill', fill: this.fillStyle });
+    },
+    stroke() {},
+    save() {},
+    restore() {},
+    setLineDash() {},
+    createRadialGradient() {
+      return { addColorStop() {} };
+    },
+  });
+
+  const makeMockCanvas = () => {
+    const c = makeMockCtx();
+    return {
+      width: 456,
+      height: 456,
+      getContext() {
+        return c;
       },
       addEventListener() {},
-      removeEventListener() {},
-      appendChild(child) {
-        this.children.push(child);
-        return child;
+    };
+  };
+
+  const prevDoc = globalThis.document;
+  const makeDomEl = (tag) => {
+    const attrs = new Map();
+    const classes = new Set();
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (c, force) =>
+          force === undefined
+            ? classes.has(c)
+              ? classes.delete(c)
+              : classes.add(c)
+            : force
+              ? classes.add(c)
+              : classes.delete(c),
+        contains: (c) => classes.has(c),
       },
-      insertBefore(child, ref) {
-        const idx = this.children.indexOf(ref);
-        if (idx >= 0) this.children.splice(idx, 0, child);
-        else this.children.push(child);
-        return child;
+      style: { setProperty() {} },
+      dataset: {},
+      children: [],
+      hidden: false,
+      innerHTML: '',
+      textContent: '',
+      value: '',
+      append(...nodes) {
+        for (const n of nodes) if (n) this.children.push(n);
+      },
+      appendChild(n) {
+        this.children.push(n);
+        return n;
       },
       replaceChildren() {
         this.children.length = 0;
       },
-      querySelector(sel) {
-        const match = (node) => {
-          if (sel.startsWith('#')) return node.id === sel.slice(1);
-          if (sel.startsWith('.'))
-            return String(node.className || '')
-              .split(/\s+/)
-              .includes(sel.slice(1));
-          return false;
-        };
-        const walk = (node) => {
-          for (const c of node.children || []) {
-            if (match(c)) return c;
-            const found = walk(c);
-            if (found) return found;
-          }
-          return null;
-        };
-        return walk(el);
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
       },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      addEventListener() {},
       querySelectorAll() {
         return [];
       },
+      getContext: () => makeMockCtx(),
     };
-    if (el.tagName === 'CANVAS') {
-      const ctx = makeMock2dCtx();
-      cardCanvasDrawCounts.push(ctx);
-      el.getContext = () => ctx;
-    }
     return el;
   };
-
-  const bootRoot = makeEl('section');
-  bootRoot.id = 'boot-splash';
-  const bootCenter = makeEl('main');
-  bootCenter.className = 'boot-center';
-  const bootProgress = makeEl('div');
-  bootProgress.className = 'boot-progress-panel';
-  bootCenter.appendChild(bootProgress);
-  bootRoot.appendChild(bootCenter);
-
-  const byId = new Map([['boot-splash', bootRoot]]);
   globalThis.document = {
-    createElement: (tag) => makeEl(tag),
-    getElementById: (id) => byId.get(id) || null,
-    querySelectorAll: () => [],
-    body: makeEl('body'),
+    body: { classList: makeDomEl('body').classList },
+    createElement: (tag) => (tag === 'canvas' ? makeMockCanvas() : makeDomEl(tag)),
+    getElementById: () => null,
   };
 
   try {
-    // 1. Test Lobby Map Cards (_renderMapCards) + previewOnly cache
-    const cardsHost = makeEl('div');
-    const mockLobbySelf = {
-      lobbyMapCards: cardsHost,
-      lobbyState: {
-        category: '2',
-        mapId: 'rustbasin',
-        slots: [
-          { colorIndex: 0, faction: 'ironbloom', allianceTeam: 1, isHuman: true },
-          { colorIndex: 1, faction: 'glassbone', allianceTeam: 2, isHuman: false },
-        ],
-      },
-      _previewMapCache: new Map(),
-      _getCachedPreviewMap: DialogsController.prototype._getCachedPreviewMap,
-      _renderMapPreview: () => {},
-      _renderSummaryPill: () => {},
-      _notifyMpHostConfig: () => {},
-      onUiClick: () => {},
+    const mini = new MinimapController(makeMockCanvas());
+    const shroud = new Uint8Array(144 * 144); // all 0 = completely unexplored for team 0
+    const mockSim = {
+      localTeam: 0,
+      tick: 20,
+      time: 1.0,
+      fog: { version: 1, grid: shroud },
+      teams: [
+        {
+          id: 0,
+          name: 'Alpha',
+          faction: 'ironbloom',
+          allianceTeam: 1,
+          colorIndex: 0,
+          credits: 1200,
+          alloy: 150,
+          powerProduced: 80,
+          powerConsumed: 40,
+          queues: {},
+        },
+        {
+          id: 1,
+          name: 'Beta',
+          faction: 'glassbone',
+          allianceTeam: 2,
+          colorIndex: 1,
+          credits: 950,
+          alloy: 80,
+          powerProduced: 60,
+          powerConsumed: 30,
+          queues: {},
+        },
+        {
+          id: 2,
+          name: 'Gamma',
+          faction: 'chitin',
+          allianceTeam: 3,
+          colorIndex: 2,
+          credits: 800,
+          alloy: 40,
+          powerProduced: 50,
+          powerConsumed: 60,
+          lowPower: true,
+          queues: {},
+        },
+      ],
+      stats: [
+        { earned: 1200, alloyEarned: 150, kills: 3, unitsLost: 1 },
+        { earned: 950, alloyEarned: 80, kills: 1, unitsLost: 2 },
+        { earned: 800, alloyEarned: 40, kills: 0, unitsLost: 4 },
+      ],
+      buildings: [
+        { id: 1, type: 'yard', team: 0, tx: 10, tz: 10, w: 4, h: 4, hp: 2000, yardTier: 2 },
+        { id: 2, type: 'yard', team: 1, tx: 120, tz: 120, w: 4, h: 4, hp: 2000, yardTier: 1 },
+      ],
+      units: [
+        { id: 10, type: 'tank', team: 1, x: 480, z: 480, hp: 300 },
+        { id: 11, type: 'harvester', team: 2, x: 240, z: 240, hp: 400 },
+      ],
+      salvageNodes: [],
+      scrapFields: [],
+      alertPings: [],
+      getPopCap: () => 56,
+      getPopUsed: (t) => (t === 0 ? 12 : 8),
     };
 
-    const twoPlayerMaps = MAP_CATALOG.filter((m) => m.players === 2);
-    DialogsController.prototype._renderMapCards.call(mockLobbySelf);
-    assert.equal(cardsHost.children.length, twoPlayerMaps.length);
-    assert.equal(mockLobbySelf._previewMapCache.size, twoPlayerMaps.length);
+    // Masked by fog: enemy tank (team 1) and enemy yard (team 1) in unexplored zone are skipped
+    ops.length = 0;
+    mini.render(mockSim, null, 1.0, { ignoreFog: false, povTeam: 0 });
+    const maskedDraws = ops.length;
 
-    for (const mapMeta of twoPlayerMaps) {
-      const cached = mockLobbySelf._previewMapCache.get(`map:${mapMeta.id}`);
-      assert.ok(cached?.worldGraph, `Cached preview for ${mapMeta.id} must have worldGraph`);
-      assert.equal(cached.sceneSites.length, 0, `Cached preview for ${mapMeta.id} must use previewOnly: true`);
-    }
-    assert.ok(
-      cardCanvasDrawCounts.length >= twoPlayerMaps.length &&
-        cardCanvasDrawCounts.every((c) => {
-          const counts = c.getCounts();
-          return counts.strokes > 0 && counts.arcs >= 2 && counts.rects > 0;
-        }),
-      'Every lobby map card canvas must render worldGraph road links, player bases, and districts'
-    );
+    // Observer mode ignoreFog: true reveals all buildings and units across the map
+    ops.length = 0;
+    mini.render(mockSim, null, 1.0, { ignoreFog: true, povTeam: -1 });
+    const observerDraws = ops.length;
+    assert.ok(observerDraws > maskedDraws, 'ignoreFog: true must draw unexplored enemy buildings & units');
 
-    // Re-rendering cards reuses cached previewOnly entries without growing cache
-    DialogsController.prototype._renderMapCards.call(mockLobbySelf);
-    assert.equal(mockLobbySelf._previewMapCache.size, twoPlayerMaps.length);
+    // Pure snapshot helper covers all 3 teams cleanly
+    const snaps = computeObserverSnapshot(mockSim);
+    assert.equal(snaps.length, 3);
+    assert.equal(snaps[0].name, 'Alpha');
+    assert.equal(snaps[0].yardTier, 2);
+    assert.equal(snaps[2].lowPower, true);
+    assert.equal(snaps[2].harvesters, 1);
 
-    // 2. Test BootSplashController: crisp pre-match boot vs active match theme + link-by-link progression
-    const splash = new BootSplashController({ minDisplayMs: 0, fadeDurationMs: 0 });
-    assert.equal(splash.getWorldGraphState().active, false);
-    assert.equal(splash.matchMetaEl?.hidden, true, 'Initial pre-match boot splash must hide match meta banner');
-    assert.equal(
-      splash.drawWorldGraphOverlay(makeMock2dCtx(), 800, 600),
-      null,
-      'Pre-match boot splash must draw zero worldGraph overlay when no map graph is active'
-    );
-
-    const rustPreview = mockLobbySelf._previewMapCache.get('map:rustbasin');
-    const rustTheme = resolveMapTheme('rustbasin', 'wasteland');
-    splash.setMatchContext({
-      mapId: 'rustbasin',
-      mapName: 'Rustbasin Gulch',
-      mapTheme: rustTheme,
-      worldGraph: rustPreview,
-      linkProgress: 0,
+    // ObserverHud DOM renders scoreboard cards & switches caster tabs cleanly
+    const root = makeDomEl('div');
+    const briefing = makeDomEl('div');
+    const obsHud = new ObserverHud(root, briefing);
+    obsHud.enter('replay', 'observer');
+    obsHud.update(mockSim, {
+      playing: true,
+      paused: false,
+      ended: false,
+      speed: 2,
+      currentTick: 20,
+      totalTicks: 200,
+      elapsedSec: 1,
+      totalSec: 10,
     });
-
-    assert.equal(splash.matchMetaEl?.hidden, false);
-    assert.equal(splash.mapNameEl?.textContent, 'RUSTBASIN GULCH');
-    assert.ok(
-      splash.mapThemeEl?.textContent?.includes(rustTheme.brief),
-      'Loading screen must display active MapTheme theme line'
-    );
-
-    const state0 = splash.getWorldGraphState();
-    assert.equal(state0.active, true);
-    assert.ok(state0.totalLinks >= 2 && state0.bases >= 2);
-
-    const bootCtx0 = makeMock2dCtx();
-    const res0 = splash.drawWorldGraphOverlay(bootCtx0, 800, 600);
-    assert.equal(res0?.drawnLinks, 0, 'linkProgress=0 must draw 0 road links initially');
-
-    splash.setRoadProgress(0.5);
-    const bootCtxHalf = makeMock2dCtx();
-    const resHalf = splash.drawWorldGraphOverlay(bootCtxHalf, 800, 600);
-    assert.ok(
-      resHalf && resHalf.drawnLinks > 0 && resHalf.drawnLinks <= state0.totalLinks,
-      'linkProgress=0.5 must progressively draw intermediate road links'
-    );
-
-    splash.setRoadProgress(1);
-    const bootCtxFull = makeMock2dCtx();
-    const resFull = splash.drawWorldGraphOverlay(bootCtxFull, 800, 600);
-    assert.equal(resFull?.drawnLinks, state0.totalLinks, 'linkProgress=1 must draw all filtered road links');
-
-    splash.clearMatchContext();
-    assert.equal(splash.getWorldGraphState().active, false);
-    assert.equal(splash.matchMetaEl?.hidden, true);
-    splash.destroy();
+    const scoreboard = root.children[0];
+    assert.equal(scoreboard.children.length, 3, 'Scoreboard bar must render all 3 player cards');
+    obsHud.setCasterTab('production');
+    obsHud.setCasterTab('army');
+    obsHud.setCasterTab('graphs');
+    assert.equal(obsHud.activeTab, 'graphs');
+    obsHud.exit();
+    assert.equal(root.hidden, true);
   } finally {
     globalThis.document = prevDoc;
   }
+});
+
+test('Minimap draws no place-name text: the #99 labels were removed by owner decision', async () => {
+  const minimapModule = await import('../src/ui/minimap.js');
+  for (const name of ['collectExploredPlaceLabels', 'fitMinimapLabelText']) {
+    assert.equal(minimapModule[name], undefined, `minimap exports no ${name}`);
+  }
+  assert.equal(typeof MinimapController.prototype._drawPlaceLabels, 'undefined');
+
+  // A context that records every text draw; every other call is a no-op.
+  const texts = [];
+  const makeCtx = () =>
+    new Proxy(
+      {},
+      {
+        get(target, prop) {
+          if (prop in target) return target[prop];
+          if (prop === 'fillText' || prop === 'strokeText') return (t) => texts.push(String(t));
+          if (prop === 'createImageData')
+            return (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+          if (prop === 'getImageData')
+            return (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+          if (prop === 'createRadialGradient' || prop === 'createLinearGradient') return () => ({ addColorStop() {} });
+          if (prop === 'measureText') return (t) => ({ width: String(t).length * 4 });
+          return () => {};
+        },
+        set(target, prop, value) {
+          target[prop] = value;
+          return true;
+        },
+      }
+    );
+  const makeCanvas = () => {
+    const ctx = makeCtx();
+    return { width: 456, height: 456, getContext: () => ctx, addEventListener() {} };
+  };
+  const prevDoc = globalThis.document;
+  globalThis.document = { createElement: () => makeCanvas(), getElementById: () => null, body: null };
+  try {
+    const mini = new MinimapController(makeCanvas());
+    const names = ['Meridian Staging', 'Ochre Lock', 'Amber Rift', 'Bypass 17', 'Drift Gate'];
+    const sim = {
+      localTeam: 0,
+      tick: 20,
+      time: 1,
+      teams: [{ id: 0, faction: 'ironbloom', colorIndex: 0, allianceTeam: 1, queues: {} }],
+      buildings: [],
+      units: [],
+      map: {
+        id: 'labels_removed',
+        size: 144,
+        spawns: [{ tx: 20, tz: 20 }],
+        worldGraph: {
+          places: [
+            { id: 0, kind: 'base', name: names[0], tx: 20, tz: 20 },
+            { id: 1, kind: 'scene', name: names[1], tx: 70, tz: 30 },
+            { id: 2, kind: 'district', name: names[2], tx: 40, tz: 100 },
+            { id: 3, kind: 'junction', name: names[3], tx: 100, tz: 100 },
+            { id: 4, kind: 'portal', name: names[4], tx: 130, tz: 70 },
+          ],
+          links: [],
+        },
+        urbanDistricts: [{ id: 'd0', label: names[2], cx: 40, cz: 100, radius: 10 }],
+        sceneSites: [{ id: 's0', kitId: 'tier3_place', name: names[1], tx: 70, tz: 30, tier: 'hero' }],
+      },
+    };
+    // The whole map explored (observer view) and the local team's fog: no place name is drawn.
+    mini.render(sim, null, 1, { ignoreFog: true, povTeam: -1 });
+    sim.fog = { version: 1, grid: new Uint8Array(144 * 144).fill(1) };
+    mini.render(sim, null, 1, { ignoreFog: false });
+    for (const name of names) {
+      assert.equal(
+        texts.some((t) => t.includes(name)),
+        false,
+        `the minimap must not draw "${name}"`
+      );
+    }
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('Lobby roster renders peer callsigns as text, never as markup (#123)', async () => {
+  const { DialogsController, fillLobbySlotIdentity } = await import('../src/ui/dialogs.js');
+  const created = [];
+  const makeEl = (tag) => {
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      title: '',
+      value: '',
+      selected: false,
+      dataset: {},
+      children: [],
+      style: { setProperty() {}, background: '' },
+      textContent: '',
+      _html: '',
+      get innerHTML() {
+        return this._html;
+      },
+      set innerHTML(v) {
+        this._html = String(v);
+      },
+      append(...nodes) {
+        for (const n of nodes) this.children.push(typeof n === 'string' ? { textContent: n } : n);
+      },
+      appendChild(n) {
+        this.children.push(n);
+        return n;
+      },
+      replaceChildren(...nodes) {
+        this.children.length = 0;
+        this.append(...nodes);
+      },
+      setAttribute() {},
+      addEventListener() {},
+    };
+    created.push(el);
+    return el;
+  };
+  const prevDoc = globalThis.document;
+  globalThis.document = { createElement: makeEl };
+  try {
+    const callsign = '<b>x</b><i>y</i>';
+    const cell = makeEl('div');
+    fillLobbySlotIdentity(cell, 0, { primaryHex: '#fff', glowHex: '#fff', name: 'Cyan' }, callsign, 'CONNECTED');
+    assert.equal(cell.innerHTML, '');
+    const titleEl = created.find((e) => e.className === 'lobby-slot-title');
+    assert.equal(titleEl.textContent, callsign);
+
+    created.length = 0;
+    const roster = makeEl('div');
+    const fake = {
+      lobbyRosterList: roster,
+      lobbyRosterCount: null,
+      lobbyTeamPresets: null,
+      mpState: {
+        role: 'guest',
+        localTeam: 1,
+        isSpectatorHost: false,
+        slots: [
+          { type: 'human', name: callsign, faction: 'ironbloom', allianceTeam: 1, colorIndex: 0, ready: true },
+          { type: 'human', name: 'Guest', faction: 'glassbone', allianceTeam: 2, colorIndex: 1, ready: false },
+        ],
+      },
+      _getAllianceModeLabel: () => '1v1',
+      _renderTeamPresets() {},
+      onMultiplayerMySlotChange() {},
+      onMultiplayerHostSlotChange() {},
+      onFactionPreview() {},
+      onUiClick() {},
+    };
+    DialogsController.prototype._renderMultiplayerRoster.call(fake);
+    const titles = created.filter((e) => e.className === 'lobby-slot-title').map((e) => e.textContent);
+    assert.deepEqual(titles, [callsign, 'Guest (YOU)']);
+    for (const el of created) {
+      assert.ok(!el.innerHTML.includes('<b>'), `no element may parse the callsign as markup (${el.className})`);
+    }
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('Replay publish panels hide with the hidden attribute: no inline display, and the stylesheet lets [hidden] win (#123)', () => {
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  const css = fs.readFileSync(path.resolve('styles/hud/observer.css'), 'utf8');
+  for (const id of ['endgame-publish-panel', 'endgame-publish-result', 'saves-publish-panel', 'saves-publish-result']) {
+    const tag = html.match(new RegExp(`<div[^>]*id="${id}"[^>]*>`));
+    assert.ok(tag, `${id} exists`);
+    assert.match(tag[0], /\shidden[\s>]/, `${id} starts hidden`);
+    assert.doesNotMatch(tag[0], /style=/, `${id} carries no inline layout that would override hidden`);
+  }
+  assert.match(css, /\.replay-publish-panel\[hidden\],\s*\.replay-publish-result\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(fs.readFileSync(path.resolve('styles/hud.css'), 'utf8'), /@import '\.\/hud\/observer\.css';/);
+});
+
+test('Observer HUD parts that set their own display still hide with the hidden attribute (#123)', () => {
+  const css = fs.readFileSync(path.resolve('styles/hud/observer.css'), 'utf8');
+  const src = fs.readFileSync(path.resolve('src/ui/observerHud.ts'), 'utf8');
+  // One rule makes [hidden] win for every element under the HUD root.
+  assert.match(css, /\.observer-hud-root \[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  // The two parts the review named set display: flex and are toggled with hidden.
+  for (const cls of ['obs-live-pill', 'obs-divergence-banner']) {
+    const rule = css.match(new RegExp(`\\.${cls}\\s*\\{([^}]*)\\}`));
+    assert.ok(rule, `${cls} has a rule`);
+    assert.match(rule[1], /display:\s*(inline-)?flex/, `${cls} sets its own display`);
+    assert.ok(src.includes(`className = '${cls}'`), `${cls} is built by the observer HUD`);
+  }
+  assert.match(src, /this\._livePillEl\.hidden = /);
+  assert.match(src, /this\._divergenceEl\.hidden = /);
+  assert.match(src, /getElementById\('observer-hud-root'\)/, 'the HUD builds under #observer-hud-root');
+  assert.match(
+    fs.readFileSync(path.resolve('index.html'), 'utf8'),
+    /id="observer-hud-root"[^>]*class="[^"]*observer-hud-root/
+  );
+});
+
+test('The invite link opens the room from the app root, even after a shared replay rewrote the address (#123)', async () => {
+  const { buildRoomInviteUrl } = await import('../src/ui/dialogs.js');
+  const root = 'https://malfuture.com/';
+  assert.equal(buildRoomInviteUrl('ABCD', root, 'https://malfuture.com/r/xyz123'), 'https://malfuture.com/?room=ABCD');
+  assert.equal(
+    buildRoomInviteUrl('ABCD', root, 'https://malfuture.com/?replay=xyz123#t=5'),
+    'https://malfuture.com/?room=ABCD',
+    'no replay query or hash carries over'
+  );
+  assert.equal(
+    buildRoomInviteUrl('WXYZ', 'https://example.test/game/', 'https://example.test/r/abc'),
+    'https://example.test/game/?room=WXYZ',
+    'an app served under a sub-path keeps it'
+  );
+  assert.equal(
+    buildRoomInviteUrl('ABCD', null, 'https://malfuture.com/r/xyz123'),
+    'https://malfuture.com/?room=ABCD',
+    'with no captured root, the site root'
+  );
+  const src = fs.readFileSync(path.resolve('src/ui/dialogs.ts'), 'utf8');
+  assert.match(src, /buildRoomInviteUrl\(this\.mpState\.roomCode, getAssetRoot\(\), window\.location\.href\)/);
+  assert.doesNotMatch(src, /location\.pathname\}\?room=/);
+});
+
+test('Observer mode hides the player HUD by real ids and keeps the minimap and system buttons (#123)', () => {
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  const stylesDir = path.resolve('styles');
+  const cssFiles = fs
+    .readdirSync(stylesDir, { recursive: true })
+    .filter((f) => String(f).endsWith('.css'))
+    .map((f) => path.join(stylesDir, String(f)));
+  const hudSrc = ['src/ui', 'src/main.ts']
+    .flatMap((p) => {
+      const abs = path.resolve(p);
+      if (!fs.statSync(abs).isDirectory()) return [abs];
+      return fs
+        .readdirSync(abs, { recursive: true })
+        .filter((f) => String(f).endsWith('.ts'))
+        .map((f) => path.join(abs, String(f)));
+    })
+    .map((f) => fs.readFileSync(f, 'utf8'))
+    .join('\n');
+
+  // Every id a body.observer-mode rule names exists in the page or is created by HUD code.
+  const observerSelectors = [];
+  for (const file of cssFiles) {
+    const css = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of css.matchAll(/([^{}]+)\{/g)) {
+      for (const sel of m[1].split(',')) {
+        if (sel.includes('body.observer-mode')) observerSelectors.push(sel.trim());
+      }
+    }
+  }
+  assert.ok(observerSelectors.length > 10, 'observer rules are found');
+  const ids = new Set(observerSelectors.flatMap((sel) => [...sel.matchAll(/#([A-Za-z][\w-]*)/g)].map((m) => m[1])));
+  for (const id of ids) {
+    const inPage = html.includes(`id="${id}"`);
+    const inCode = new RegExp(`\\.id = ['"]${id}['"]|id="${id}"`).test(hudSrc);
+    assert.ok(inPage || inCode, `#${id} named by an observer rule exists`);
+  }
+
+  // Every top-level HUD container is classified, so a new one cannot slip into the viewer's screen.
+  const app = html.slice(html.indexOf('<div id="app">'), html.indexOf('<dialog id="skirmish-dialog"'));
+  const topIds = [...app.matchAll(/^ {4}<[a-z]+\b[^>]*\bid="([^"]+)"/gm)].map((m) => m[1]);
+  const hiddenWhole = ['hud-status-chips', 'hud-intel-column'];
+  const trimmed = ['tactical-strip', 'command-sidebar', 'bottom-left-stack', 'top-left-hud'];
+  const sharedWithViewers = [
+    'game-canvas',
+    'ui-overlay',
+    'virtual-cursor-overlay',
+    'holo-comms-panel',
+    'cataclysm-cinematic-overlay',
+    'defeat-signal-loss-overlay',
+    'music-jukebox-popover',
+    'placement-validity-tag',
+    'build-info-card',
+    'observer-hud-root',
+    'replay-briefing-overlay',
+  ];
+  assert.deepEqual(
+    [...topIds].sort(),
+    [...hiddenWhole, ...trimmed, ...sharedWithViewers].sort(),
+    'each top-level HUD container is hidden, trimmed or shared with viewers'
+  );
+
+  // The player-only parts sit in one display: none rule.
+  const observerCss = fs.readFileSync(path.resolve('styles/hud/observer.css'), 'utf8');
+  const hideRule = observerCss.match(
+    /((?:body\.observer-mode [^,{]+,\s*)+body\.observer-mode [^,{]+)\{\s*display:\s*none !important;/
+  );
+  assert.ok(hideRule, 'one rule hides the player-only parts');
+  const hidden = hideRule[1].split(',').map((s) => s.trim().replace(/^body\.observer-mode /, ''));
+  for (const sel of [
+    ...hiddenWhole.map((id) => `#${id}`),
+    '#tactical-dock',
+    '#powers-bar',
+    '#command-sidebar > .build-tabs',
+    '#btn-tech',
+    '#production-grid',
+    '#command-sidebar .sidebar-footer',
+    '#tactical-strip > :not(#hud-system-bar)',
+    '#replay-playback-bar',
+    '#btn-surrender',
+    '#inspector-actions',
+  ]) {
+    assert.ok(hidden.includes(sel), `observer mode hides ${sel}`);
+  }
+  // The squad tabs and the powers live in the hidden dock; the build rail parts live in the sidebar.
+  const dock = html.slice(html.indexOf('id="tactical-dock"'), html.indexOf('id="placement-validity-tag"'));
+  for (const id of ['hudv2-squad-tabs', 'quick-select-bar', 'powers-bar']) {
+    assert.ok(dock.includes(`id="${id}"`), `#${id} sits in the tactical dock`);
+  }
+  const sidebar = html.slice(html.indexOf('<aside id="command-sidebar"'), html.indexOf('id="observer-hud-root"'));
+  const shell = sidebar.slice(sidebar.indexOf('class="sidebar-shell'));
+  const shellChildren = [...shell.matchAll(/^ {8}<[a-z]+\b([^>]*)>/gm)].map((m) => m[1]);
+  assert.equal(shellChildren.length, 4, 'the sidebar shell holds the minimap, tech button, cards and footer');
+  for (const attrs of shellChildren) {
+    const kept = /class="minimap-frame"/.test(attrs);
+    const covered = /id="btn-tech"|id="production-grid"|class="sidebar-footer"/.test(attrs);
+    assert.ok(kept !== covered, `sidebar part ${attrs.trim()} is either the minimap or hidden`);
+  }
+  // The minimap and the system buttons stay: their containers are trimmed, never hidden whole.
+  assert.ok(sidebar.includes('id="minimap-canvas"'));
+  assert.ok(
+    html
+      .slice(html.indexOf('id="tactical-strip"'), html.indexOf('id="music-jukebox-popover"'))
+      .includes('id="hud-system-bar"')
+  );
+  for (const keep of ['#command-sidebar', '#tactical-strip', '#hud-system-bar', '#minimap-canvas', '.minimap-frame']) {
+    assert.ok(!hidden.includes(keep), `${keep} stays on screen for viewers`);
+  }
+  // The minimap sits bottom-left, clear of the replay bar that starts at x = 264.
+  const sidebarRule = observerCss.match(/body\.observer-mode #command-sidebar \{([^}]*)\}/);
+  assert.ok(sidebarRule);
+  const left = Number(sidebarRule[1].match(/left:\s*(\d+)px/)[1]);
+  const width = Number(sidebarRule[1].match(/width:\s*(\d+)px/)[1]);
+  assert.ok(left + width <= 252, 'the minimap ends left of the replay bar');
+  assert.match(observerCss, /\.obs-bottom-bar \{[^}]*left: 264px;/);
+  // On narrow screens the minimap gives way to the replay bar.
+  assert.match(
+    observerCss,
+    /@media \(max-width: 960px\) \{[\s\S]*body\.observer-mode #command-sidebar \{\s*display: none;/
+  );
+});
+
+test('The phone gate stands aside while the spectate bypass is active (#123)', () => {
+  const gateQuery = '@media (max-width: 960px), (pointer: coarse) and (max-height: 540px)';
+  const blockOf = (css) => {
+    const start = css.indexOf(gateQuery);
+    assert.ok(start >= 0, 'the gate media block exists');
+    let depth = 0;
+    let i = css.indexOf('{', start);
+    const open = i;
+    for (; i < css.length; i++) {
+      if (css[i] === '{') depth++;
+      else if (css[i] === '}' && --depth === 0) break;
+    }
+    return css.slice(open + 1, i);
+  };
+  const rulesOf = (block) =>
+    [...block.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+      selectors: m[1].split(',').map((s) => s.trim()),
+      body: m[2],
+    }));
+  const gateTargets = /(^|\s)(html|body|#app|dialog\.comic-dialog|\.mobile-gate|#boot-splash)\b/;
+  for (const file of ['styles/hud/responsive.css', 'styles/loading.css']) {
+    const rules = rulesOf(blockOf(fs.readFileSync(path.resolve(file), 'utf8')));
+    let checked = 0;
+    for (const rule of rules) {
+      for (const sel of rule.selectors) {
+        if (!gateTargets.test(sel)) continue;
+        checked++;
+        assert.match(sel, /^html:not\(\.spectate-bypass\)/, `${file}: "${sel}" holds only without the bypass`);
+      }
+    }
+    assert.ok(checked > 0, `${file} has gate rules`);
+  }
+  const responsive = blockOf(fs.readFileSync(path.resolve('styles/hud/responsive.css'), 'utf8'));
+  assert.match(responsive, /html:not\(\.spectate-bypass\) #app,[\s\S]*?display: none !important;/);
+
+  const main = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const sync = main.slice(main.indexOf('const syncGateState = '));
+  assert.match(
+    sync.slice(0, 400),
+    /document\.documentElement\.classList\.toggle\('spectate-bypass', spectatorBypass\.active\)/,
+    'the gate sync sets the bypass class from the bypass state'
+  );
+  // A modal opened on the way out of the bypass is closed, so the hidden dialog cannot leave the gate inert.
+  const onChange = main.slice(main.indexOf('spectatorBypass.onChange = '));
+  assert.match(onChange.slice(0, 1200), /if \(d\.matches\(':modal'\)\) d\.close\(\);/);
+});
+
+test('Minimap keeps the local team fog in a normal match; only an observer gets the all-map view', () => {
+  const player = { localTeam: 1 };
+  // A player: the POV team the observer code keeps at -1 must not reach the minimap.
+  assert.deepEqual(resolveMinimapFogView(player, minimapViewOptions(false, -1, false)), {
+    ignoreFog: false,
+    playerTeam: 1,
+  });
+  assert.deepEqual(resolveMinimapFogView(player, minimapViewOptions(false, 2, false)), {
+    ignoreFog: false,
+    playerTeam: 1,
+  });
+  // An observer: -1 is the whole map; a chosen team is that team's fog.
+  assert.deepEqual(resolveMinimapFogView(player, minimapViewOptions(true, -1, false)), {
+    ignoreFog: true,
+    playerTeam: -1,
+  });
+  assert.deepEqual(resolveMinimapFogView(player, minimapViewOptions(true, 2, false)), {
+    ignoreFog: false,
+    playerTeam: 2,
+  });
+  // A live spectator has no team of its own.
+  assert.equal(resolveMinimapFogView({ localTeam: -1 }, minimapViewOptions(false, -1, false)).ignoreFog, true);
+  // The frame loop builds the options with the helper, from the observer state.
+  const main = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const call = main.slice(main.indexOf('minimap.render('), main.indexOf('minimap.render(') + 400);
+  assert.match(call, /minimapViewOptions\(isObserving\(\), povTeam, Boolean\(renderer\?\.ignoreFog\)\)/);
+  assert.doesNotMatch(call, /povTeam:\s*isObserving\(\)\s*\?\s*povTeam\s*:\s*-1/);
 });

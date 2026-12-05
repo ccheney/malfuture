@@ -14,24 +14,26 @@ import {
   getRememberedChoke,
   getRememberedCryoLeak,
   getRememberedGarrison,
+  getRememberedGeoVent,
   getRememberedSacredSite,
   getRememberedSalvageNode,
   getRememberedTechLandmark,
+  getRememberedTransformer,
   getRememberedVault,
   getRememberedWaystation,
 } from '../game/fogMemory.js';
 import { getStarlinkPositions } from '../game/sim/buildingsAndPowers.js';
-import { resolveRegionDistrictStyle } from '../game/map/mapThemes.js';
+import { regionStylesForMap, resolveRegionDistrictStyle } from '../game/map/mapThemes.js';
 import { renderMinimapLensOverlay } from './hudV2.js';
 
-const DISTRICT_STYLE_HEX: readonly string[] = [
+export const DISTRICT_STYLE_HEX: readonly string[] = [
   '#ff2e9e', // 0: Neo-Tokyo Magenta
-  '#ffa82e', // 1: Brutalist Terracotta
+  '#ff7a2e', // 1: Brutalist Terracotta (kept out of the heat hue band, #80)
   '#33f58f', // 2: Bio-Corp Ceramic
   '#ff3847', // 3: Syndicate Crimson
   '#3899ff', // 4: Arcology Cobalt
   '#c2ff38', // 5: Acid Ochre Yard
-  '#ad52ff', // 6: Ultraviolet Market
+  '#d452ff', // 6: Ultraviolet Market (kept out of the EMP hue band, #80)
   '#ffd147', // 7: Chalk Solar-Tech
   '#3ee0c2', // 8: Verdigris Foundry
   '#8c9ab0', // 9: Stealth Blacknet
@@ -125,16 +127,6 @@ export interface MinimapSimLike extends Omit<
   [key: string]: any;
 }
 
-export interface MinimapPlaceLabel {
-  name: string;
-  kind: string;
-  tx: number;
-  tz: number;
-  px: number;
-  py: number;
-  priority: number;
-}
-
 function isTileExploredInFog(fog: Uint8Array | number[] | null | undefined, tx: number, tz: number): boolean {
   if (!fog) return true;
   const gridSize = fog.length === MAP_SIZE * MAP_SIZE ? MAP_SIZE : Math.max(1, Math.round(Math.sqrt(fog.length || 0)));
@@ -143,125 +135,26 @@ function isTileExploredInFog(fog: Uint8Array | number[] | null | undefined, tx: 
   return (fog[cz * gridSize + cx] ?? 0) >= 1;
 }
 
+export interface MinimapRenderOptions {
+  ignoreFog?: boolean;
+  povTeam?: number;
+}
+
 /**
- * Collect canonical seeded region/place labels gated strictly by Fog of War exploration (`fogGrid`).
+ * Minimap render options for the frame. Only an observer passes a POV team (-1 is the all-map view);
+ * a player's minimap always reads the local team's fog.
  */
-export function collectExploredPlaceLabels(
-  sim: MinimapSimLike | null | undefined,
-  fog: Uint8Array | number[] | null | undefined,
-  W = 228,
-  H = 228
-): MinimapPlaceLabel[] {
-  const mapObj = sim?.map;
-  if (!mapObj) return [];
-  const mapSize = typeof mapObj.size === 'number' && mapObj.size > 0 ? mapObj.size : MAP_SIZE;
-  const worldSize = mapSize * TILE_SIZE;
-  const places = Array.isArray(mapObj.worldGraph?.places) ? mapObj.worldGraph.places : [];
-  const sites = Array.isArray(mapObj.sceneSites) ? mapObj.sceneSites : [];
-  const districts = Array.isArray(mapObj.urbanDistricts) ? mapObj.urbanDistricts : [];
+export function minimapViewOptions(observing: boolean, povTeam: number, ignoreFog: boolean): MinimapRenderOptions {
+  return observing ? { ignoreFog, povTeam } : { ignoreFog };
+}
 
-  const candidates: MinimapPlaceLabel[] = [];
-  const seenCoords: Array<{ tx: number; tz: number; nameLower: string }> = [];
-
-  const pushCandidate = (nameRaw: unknown, kind: string, txRaw: number, tzRaw: number, priority: number): void => {
-    if (typeof nameRaw !== 'string') return;
-    const name = nameRaw.trim();
-    if (!name) return;
-    const tx = clamp(Math.round(txRaw), 0, mapSize - 1);
-    const tz = clamp(Math.round(tzRaw), 0, mapSize - 1);
-    if (!isTileExploredInFog(fog, tx, tz)) return;
-    const nameLower = name.toLowerCase();
-    for (let i = 0; i < seenCoords.length; i++) {
-      const s = seenCoords[i];
-      if (s.nameLower === nameLower || (Math.abs(s.tx - tx) <= 3 && Math.abs(s.tz - tz) <= 3)) {
-        return;
-      }
-    }
-    seenCoords.push({ tx, tz, nameLower });
-    const wx = (tx + 0.5) * TILE_SIZE;
-    const wz = (tz + 0.5) * TILE_SIZE;
-    candidates.push({
-      name,
-      kind,
-      tx,
-      tz,
-      px: (wx / worldSize) * W,
-      py: (wz / worldSize) * H,
-      priority,
-    });
-  };
-
-  const scenePriority = (site: AnyRecord | undefined): number => {
-    if (!site) return 42;
-    if (site.rule || site.hazardKind) return 28;
-    if (site.tier === 'hero') return 68;
-    if (site.tier === 'major') return 58;
-    return 42;
-  };
-
-  for (let i = 0; i < places.length; i++) {
-    const p = places[i] as AnyRecord | undefined;
-    if (!p || !p.name || p.tx == null || p.tz == null) continue;
-    const kind = String(p.kind || 'scene');
-    let prio = 15;
-    if (kind === 'district') prio = 100;
-    else if (kind === 'base') prio = 90;
-    else if (kind === 'portal') prio = 75;
-    else if (kind === 'scene') {
-      const matchedSite = sites.find(
-        (s: AnyRecord) =>
-          s && (s.placeId === p.id || (Math.abs((s.tx ?? -99) - p.tx) <= 2 && Math.abs((s.tz ?? -99) - p.tz) <= 2))
-      );
-      prio = scenePriority(matchedSite);
-    } else if (kind === 'junction') prio = 22;
-    else if (kind === 'resource') prio = 12;
-    pushCandidate(p.name, kind, Number(p.tx), Number(p.tz), prio);
-  }
-
-  for (let i = 0; i < districts.length; i++) {
-    const d = districts[i] as AnyRecord | undefined;
-    if (!d) continue;
-    const dName = d.label || d.name;
-    if (!dName || d.cx == null || d.cz == null) continue;
-    pushCandidate(dName, 'district', Number(d.cx), Number(d.cz), 100);
-  }
-
-  for (let i = 0; i < sites.length; i++) {
-    const s = sites[i] as AnyRecord | undefined;
-    if (!s || !s.name || s.state === 'abandoned') continue;
-    const stx = s.tx ?? (typeof s.x === 'number' ? Math.floor(s.x / TILE_SIZE) : null);
-    const stz = s.tz ?? (typeof s.z === 'number' ? Math.floor(s.z / TILE_SIZE) : null);
-    if (stx == null || stz == null) continue;
-    pushCandidate(s.name, 'scene', Number(stx), Number(stz), scenePriority(s));
-  }
-
-  candidates.sort((a, b) => b.priority - a.priority || a.tz - b.tz || a.tx - b.tx);
-
-  const accepted: MinimapPlaceLabel[] = [];
-  const placedBoxes: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
-  const maxLabels = 12;
-
-  for (let i = 0; i < candidates.length && accepted.length < maxLabels; i++) {
-    const c = candidates[i];
-    const textW = Math.min(88, c.name.length * 4.4 + 6);
-    const halfW = textW * 0.5;
-    const x = clamp(c.px, halfW + 3, Math.max(halfW + 3, W - halfW - 3));
-    const y = clamp(c.py - 5, 9, Math.max(9, H - 5));
-    const box = { x0: x - halfW - 2, y0: y - 6, x1: x + halfW + 2, y1: y + 4 };
-    let overlaps = false;
-    for (let j = 0; j < placedBoxes.length; j++) {
-      const b = placedBoxes[j];
-      if (box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (overlaps) continue;
-    placedBoxes.push(box);
-    accepted.push({ ...c, px: x, py: y });
-  }
-
-  return accepted;
+/** The team whose fog the minimap reads, and whether it skips fog (a negative team is the all-map view). */
+export function resolveMinimapFogView(
+  sim: { localTeam?: number | null; playerTeam?: number | null },
+  options?: MinimapRenderOptions
+): { ignoreFog: boolean; playerTeam: number } {
+  const rawTeam = options?.povTeam !== undefined ? options.povTeam : (sim.localTeam ?? sim.playerTeam ?? 0);
+  return { ignoreFog: Boolean(options?.ignoreFog) || rawTeam < 0, playerTeam: rawTeam >= 0 ? rawTeam : -1 };
 }
 
 export class MinimapController {
@@ -491,12 +384,17 @@ export class MinimapController {
     return null;
   }
 
-  render(sim: MinimapSimLike | null | undefined, camera: MinimapCameraLike | null | undefined, timeSec = 0): void {
+  render(
+    sim: MinimapSimLike | null | undefined,
+    camera: MinimapCameraLike | null | undefined,
+    timeSec = 0,
+    options?: MinimapRenderOptions
+  ): void {
     if (!sim || !this.ctx) return;
     const ctx = this.ctx;
     const W = this.size;
     const H = this.size;
-    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const { ignoreFog, playerTeam } = resolveMinimapFogView(sim, options);
 
     ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
 
@@ -506,11 +404,14 @@ export class MinimapController {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this._terrainCanvas, 0, 0, W, H);
 
-    const fog = this._getFogArray(sim, playerTeam);
-    const fogObj = sim.fog && !(sim.fog instanceof Uint8Array) && !Array.isArray(sim.fog) ? sim.fog : null;
+    const fog = ignoreFog ? null : this._getFogArray(sim, playerTeam);
+    const fogObj =
+      !ignoreFog && sim.fog && !(sim.fog instanceof Uint8Array) && !Array.isArray(sim.fog) ? sim.fog : null;
     const fowObj =
-      sim.fogOfWar && !(sim.fogOfWar instanceof Uint8Array) && !Array.isArray(sim.fogOfWar) ? sim.fogOfWar : null;
-    const fogVer = fogObj?.version ?? fowObj?.version;
+      !ignoreFog && sim.fogOfWar && !(sim.fogOfWar instanceof Uint8Array) && !Array.isArray(sim.fogOfWar)
+        ? sim.fogOfWar
+        : null;
+    const fogVer = ignoreFog ? 'all' : `${playerTeam}:${fogObj?.version ?? fowObj?.version ?? 'none'}`;
 
     // Terrain infrastructure (Maglev Rail & Bridges) drawn BEFORE Fog so unexplored zones stay calm & dark
     this._drawExpansionInfrastructure(ctx, sim, fog, W, H, timeSec);
@@ -523,7 +424,7 @@ export class MinimapController {
       const crystalVer = crystals?.version;
       const canSkipCrystals =
         crystalVer !== undefined &&
-        (fog ? fogVer !== undefined : true) &&
+        (fog ? fogObj?.version !== undefined || fowObj?.version !== undefined : true) &&
         this._lastCrystalSim === sim &&
         this._lastCrystalVer === crystalVer &&
         this._lastCrystalFogVer === fogVer;
@@ -638,8 +539,8 @@ export class MinimapController {
       ctx.drawImage(this._bezelCanvas, 0, 0, W, H);
     }
 
-    // Unified Base Influence Frontier contour (subtle unless actively placing a structure)
-    const infField = sim.influenceField;
+    // Unified Base Influence Frontier contour (subtle unless actively placing a structure; hidden in ALL MAP observer view)
+    const infField = !ignoreFog && playerTeam >= 0 ? sim.influenceField : null;
     if (infField && infField.length >= MAP_SIZE * MAP_SIZE) {
       const infVer = sim._influenceVersion ?? (sim.buildings?.length || 0);
       const needsInfRebuild = this._lastInfSim !== sim || this._lastInfVer !== infVer || Boolean(sim.influenceDirty);
@@ -865,7 +766,7 @@ export class MinimapController {
     for (let i = 0; i < reconZones.length; i++) {
       const z = reconZones[i];
       if (!z || (z.life != null && z.life <= 0)) continue;
-      if (z.team != null && !this._isFriendlyTeam(sim, z.team)) continue;
+      if (z.team != null && !ignoreFog && !this._isFriendlyTeam(sim, z.team)) continue;
       const rx = ((z.x ?? z.wx ?? 0) / WORLD_SIZE) * W;
       const ry = ((z.z ?? z.wz ?? 0) / WORLD_SIZE) * H;
       const worldR = z.radius ?? (z.radiusTiles ?? 13) * TILE_SIZE;
@@ -890,7 +791,11 @@ export class MinimapController {
       const dirX = dLen > 0.01 ? ((sat.endX ?? sat.x) - (sat.startX ?? sat.x)) / dLen : Math.SQRT1_2;
       const dirZ = dLen > 0.01 ? ((sat.endZ ?? sat.z) - (sat.startZ ?? sat.z)) / dLen : -Math.SQRT1_2;
       const prog = sat.progress ?? 0.5;
-      const edgeFade = clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.15, 1.0);
+      const isFinalPass = (sat.passesRemaining || 1) <= 1;
+      const nodeFade = isFinalPass
+        ? clamp(prog / 0.05, 0.25, 1.0)
+        : clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.15, 1.0);
+      const swathFade = nodeFade * (isFinalPass && prog > 0.68 ? clamp((0.75 - prog) / 0.07, 0.12, 1.0) : 1.0);
 
       ctx.save();
       ctx.strokeStyle = 'rgba(44, 246, 255, 0.22)';
@@ -902,12 +807,13 @@ export class MinimapController {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * edgeFade);
+      this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * swathFade);
 
-      // 5-node Starlink staggered train blips + optical link line
+      // 5-node Starlink staggered train blips + optical link line (full brightness until 75% deorbit)
       const nodes = getStarlinkPositions({
         x: sat.x,
         z: sat.z,
+        progress: prog,
         startX: sat.startX,
         startZ: sat.startZ,
         endX: sat.endX,
@@ -915,7 +821,7 @@ export class MinimapController {
         satCount: sat.satCount,
       });
       if (nodes.length > 0) {
-        ctx.strokeStyle = `rgba(140, 252, 255, ${(0.55 * edgeFade).toFixed(2)})`;
+        ctx.strokeStyle = `rgba(140, 252, 255, ${(0.55 * nodeFade).toFixed(2)})`;
         ctx.lineWidth = 1.0;
         ctx.beginPath();
         for (let k = 0; k < nodes.length; k++) {
@@ -925,7 +831,7 @@ export class MinimapController {
           else ctx.lineTo(nx, ny);
         }
         ctx.stroke();
-        ctx.fillStyle = `rgba(210, 255, 255, ${(0.95 * edgeFade).toFixed(2)})`;
+        ctx.fillStyle = `rgba(210, 255, 255, ${(0.95 * nodeFade).toFixed(2)})`;
         for (let k = 0; k < nodes.length; k++) {
           const nx = (nodes[k].x / WORLD_SIZE) * W;
           const ny = (nodes[k].z / WORLD_SIZE) * H;
@@ -945,18 +851,60 @@ export class MinimapController {
         for (let i = 0; i < rockets.length; i++) {
           const r = rockets[i];
           if (!r) continue;
-          const rx = (r.x / WORLD_SIZE) * W;
-          const ry = (r.z / WORLD_SIZE) * H;
-          const pulse = 3.5 + ((timeSec * 3.0) % 1) * 5.0;
-          ctx.strokeStyle = 'rgba(255, 190, 64, 0.85)';
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.arc(rx, ry, pulse, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.fillStyle = '#fff1b8';
-          ctx.beginPath();
-          ctx.arc(rx, ry, 2.3, 0, Math.PI * 2);
-          ctx.fill();
+          const px = ((r.padX ?? r.x) / WORLD_SIZE) * W;
+          const py = ((r.padZ ?? r.z) / WORLD_SIZE) * H;
+          const bStage = r.booster;
+          const sStage = r.ship;
+          if (bStage && bStage.visible !== false && !bStage.crashed) {
+            const bx = (bStage.x / WORLD_SIZE) * W;
+            const by = (bStage.z / WORLD_SIZE) * H;
+            ctx.strokeStyle = 'rgba(255, 190, 64, 0.55)';
+            ctx.lineWidth = 1.0;
+            ctx.setLineDash([2, 2]);
+            ctx.beginPath();
+            ctx.moveTo(bx, by);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#ffbe2e';
+            ctx.beginPath();
+            ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (sStage && sStage.visible !== false && !sStage.crashed) {
+            const sx = (sStage.x / WORLD_SIZE) * W;
+            const sy = (sStage.z / WORLD_SIZE) * H;
+            const pulse = 3.2 + ((timeSec * 3.0) % 1) * 4.5;
+            ctx.strokeStyle = 'rgba(62, 247, 255, 0.72)';
+            ctx.lineWidth = 1.1;
+            ctx.setLineDash([2, 2]);
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            ctx.arc(sx, sy, pulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#e8ffff';
+            ctx.beginPath();
+            ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (!bStage && !sStage) {
+            const rx = (r.x / WORLD_SIZE) * W;
+            const ry = (r.z / WORLD_SIZE) * H;
+            const pulse = 3.5 + ((timeSec * 3.0) % 1) * 5.0;
+            ctx.strokeStyle = 'rgba(255, 190, 64, 0.85)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(rx, ry, pulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#fff1b8';
+            ctx.beginPath();
+            ctx.arc(rx, ry, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
         ctx.restore();
       }
@@ -1081,11 +1029,8 @@ export class MinimapController {
     }
 
     if (this.activeLens && this.activeLens !== 'standard') {
-      renderMinimapLensOverlay(ctx, sim, this.activeLens, W, H, timeSec);
+      renderMinimapLensOverlay(ctx, sim, this.activeLens, W, H, timeSec, ignoreFog);
     }
-
-    // Electrically/tactically relevant explored place labels (strictly FoW-gated)
-    this._drawPlaceLabels(ctx, sim, fog, W, H);
 
     // Camera view trapezoid
     this._drawCameraFrustum(ctx, camera, W, H);
@@ -1106,53 +1051,6 @@ export class MinimapController {
     const cx = clamp(Math.floor(tx), 0, gridSize - 1);
     const cz = clamp(Math.floor(tz), 0, gridSize - 1);
     return (fog[cz * gridSize + cx] ?? 0) >= 2;
-  }
-
-  _collectExploredPlaceLabels(
-    sim: MinimapSimLike,
-    fog: Uint8Array | number[] | null,
-    W: number,
-    H: number
-  ): MinimapPlaceLabel[] {
-    return collectExploredPlaceLabels(sim, fog, W, H);
-  }
-
-  _drawPlaceLabels(
-    ctx: CanvasRenderingContext2D,
-    sim: MinimapSimLike,
-    fog: Uint8Array | number[] | null,
-    W: number,
-    H: number
-  ): void {
-    if (typeof ctx.fillText !== 'function') return;
-    const labels = collectExploredPlaceLabels(sim, fog, W, H);
-    if (labels.length === 0) return;
-
-    ctx.save();
-    ctx.font = '600 7.5px "JetBrains Mono", "Inter", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 2.4;
-
-    for (let i = 0; i < labels.length; i++) {
-      const lbl = labels[i];
-      const fill =
-        lbl.kind === 'base'
-          ? '#ffe28a'
-          : lbl.kind === 'district'
-            ? '#e8f7ff'
-            : lbl.kind === 'portal'
-              ? '#deb8ff'
-              : '#b8e2f4';
-      ctx.strokeStyle = 'rgba(6, 10, 16, 0.92)';
-      if (typeof ctx.strokeText === 'function') {
-        ctx.strokeText(lbl.name, lbl.px, lbl.py);
-      }
-      ctx.fillStyle = fill;
-      ctx.fillText(lbl.name, lbl.px, lbl.py);
-    }
-    ctx.restore();
   }
 
   _entityWorldPos(obj: AnyRecord | number[] | null | undefined): { wx: number; wz: number } | null {
@@ -1400,12 +1298,35 @@ export class MinimapController {
       ctx.restore();
     }
 
+    // Region colours (#78): each quadrant's district style as a bracket in its outer corner, so a region
+    // with no district still shows its colour. Map layout only, no live state.
+    if (sim.map?.mapTheme?.districtStyles?.length) {
+      const regionStyles = regionStylesForMap(sim.map);
+      const arm = Math.min(W, H) * 0.18;
+      ctx.save();
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.8;
+      for (let q = 0; q < regionStyles.length; q++) {
+        const x0 = q & 1 ? W - 1 : 1;
+        const y0 = q & 2 ? H - 1 : 1;
+        const sx = q & 1 ? -1 : 1;
+        const sy = q & 2 ? -1 : 1;
+        ctx.strokeStyle = DISTRICT_STYLE_HEX[((regionStyles[q] % 10) + 10) % 10] || '#3899ff';
+        ctx.beginPath();
+        ctx.moveTo(x0, y0 + sy * arm);
+        ctx.lineTo(x0, y0);
+        ctx.lineTo(x0 + sx * arm, y0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Explored-only District Style Markers (reflecting theme.districtStyles palette per region)
     const districts = Array.isArray(sim.map?.urbanDistricts) ? sim.map.urbanDistricts : [];
     for (let di = 0; di < districts.length; di++) {
       const d = districts[di];
       if (!d || !this._isTileExplored(fog, Math.round(d.cx), Math.round(d.cz))) continue;
-      const styleIdx = resolveRegionDistrictStyle(sim.map?.mapTheme, di, d.cx, d.cz, MAP_SIZE);
+      const styleIdx = resolveRegionDistrictStyle(sim.map ?? {}, di, d.cx, d.cz, MAP_SIZE);
       const styleHex = DISTRICT_STYLE_HEX[((styleIdx % 10) + 10) % 10] || '#3899ff';
       const px = ((d.cx * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * W;
       const py = ((d.cz * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * H;
@@ -1717,7 +1638,8 @@ export class MinimapController {
       ctx.restore();
     }
 
-    // Geothermal Vents (strictly explored-gated amber warning triangle, muted green when geo-tapped)
+    // Geothermal Vents (strictly explored-gated amber warning triangle, muted green when geo-tapped,
+    // as last seen)
     const geoVents = sim.hazards?.geoVents || sim.map?.geoVents || [];
     for (const gv of geoVents) {
       if (!gv) continue;
@@ -1728,7 +1650,7 @@ export class MinimapController {
       if (!this._isTileExplored(fog, tx, tz)) continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
-      const suppressed = Boolean(gv.suppressed || gv.tappedBuildingId != null);
+      const { suppressed } = getRememberedGeoVent(sim, { ...gv, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
       const col = suppressed ? '#70c890' : '#ff9914';
       const r = 3.0;
       ctx.save();
@@ -1749,15 +1671,16 @@ export class MinimapController {
       ctx.restore();
     }
 
-    // Street Transformers (strictly explored-gated violet EMP mark, hidden once destroyed)
+    // Street Transformers (strictly explored-gated violet EMP mark, hidden once seen destroyed)
     const transformers = sim.hazards?.streetTransformers || sim.map?.streetTransformers || [];
     for (const st of transformers) {
-      if (!st || st.destroyed || (typeof st.hp === 'number' && st.hp <= 0)) continue;
+      if (!st) continue;
       const pos = this._entityWorldPos(st);
       if (!pos) continue;
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!this._isTileExplored(fog, tx, tz)) continue;
+      if (getRememberedTransformer(sim, { ...st, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog).destroyed) continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
       ctx.save();
@@ -1998,6 +1921,7 @@ export class MinimapController {
 
   _isFriendlyTeam(sim: MinimapSimLike, teamId: number): boolean {
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    if (playerTeam < 0) return false;
     if (teamId === playerTeam) return true;
     if (typeof sim.isEnemyTeam === 'function') return !sim.isEnemyTeam(playerTeam, teamId);
     const pAll = sim.teams?.[playerTeam]?.allianceTeam;
