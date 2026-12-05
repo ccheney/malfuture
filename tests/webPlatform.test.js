@@ -2126,6 +2126,28 @@ test('attachFallbackTooltip handles synthetic virtual-cursor hovers even when na
   }
 });
 
+test('Observer gate: replay viewers and spectating hosts cannot surrender (#123)', async () => {
+  const { ObserverGate } = await import('../src/game/observerGate.js');
+  const state = { playbackActive: false, spectatorHost: false, localTeam: 0 };
+  const gate = new ObserverGate(() => state);
+  assert.equal(gate.canSurrender(false), true, 'a player with a team can surrender a running match');
+  assert.equal(gate.canSurrender(true), false, 'nothing to surrender once the match is over');
+  state.playbackActive = true;
+  assert.equal(gate.canSurrender(false), false, 'a replay viewer cannot surrender');
+  state.playbackActive = false;
+  state.spectatorHost = true;
+  assert.equal(gate.canSurrender(false), false, 'a spectating host cannot surrender');
+  state.spectatorHost = false;
+  state.localTeam = -1;
+  assert.equal(gate.canSurrender(false), false, 'a client with no team cannot surrender');
+
+  // The surrender handler asks the gate before it surrenders, toasts or sends the chat line.
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const body = mainSrc.slice(mainSrc.indexOf('const handleSurrender = () => {'));
+  const guard = body.indexOf('observerGate.canSurrender(');
+  assert.ok(guard > 0 && guard < body.indexOf('surrenderTeam'), 'the gate is asked first');
+});
+
 test('Observer gate: replay playback and spectator hosts refuse every local command path, with or without a fog POV (#123)', async () => {
   const { ObserverGate, createPovSimView, PovViewCache, isVoiceActionAllowedWhileObserving } =
     await import('../src/game/observerGate.js');

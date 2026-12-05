@@ -2514,7 +2514,7 @@ async function main(): Promise<void> {
   };
 
   const handleSurrender = () => {
-    if (!sim || sim.gameOver) return;
+    if (!sim || !observerGate.canSurrender(Boolean(sim.gameOver))) return;
     const localTeam = getLocalTeam();
     if (!dispatchCommand('surrender', {})) {
       sim.surrenderTeam?.(localTeam);

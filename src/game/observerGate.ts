@@ -46,6 +46,14 @@ export class ObserverGate {
   canCommand(): boolean {
     return !this.isObserving();
   }
+
+  /**
+   * True when the local user may surrender: a player with a team in a match that has not ended.
+   * Replay viewers and spectating hosts hold no team to give up.
+   */
+  canSurrender(gameOver: boolean): boolean {
+    return !gameOver && this.canCommand();
+  }
 }
 
 /**
