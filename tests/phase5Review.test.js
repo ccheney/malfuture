@@ -459,7 +459,9 @@ test('#94: the HTML path bakes Canvas2D first and uploads only once its own plat
 
     // Same words on both paths: the DOM title of each plate is its Canvas2D title.
     for (let i = 0; i < root.children.length; i++) {
-      const title = root.children[i].children[1];
+      const plateEl = root.children[i];
+      // A skyline strip holds the place name alone; other plates hold kicker, title and sub.
+      const title = atlas.plan.plates[i].plateKind === 'skyline' ? plateEl.children[0] : plateEl.children[1];
       assert.equal(title.textContent, atlas.plan.plates[i].titleLines.join('\n'));
       assert.equal(title.style.fontSize, `${atlas.plan.plates[i].titlePx}px`);
     }

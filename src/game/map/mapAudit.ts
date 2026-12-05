@@ -48,7 +48,6 @@ import {
   CLOSED_ROAD_END_RADIUS,
   collectMapHazards,
   createRoadGraphQueryCtx,
-  findNearestIntactRoadLink,
   getAnchoredSignToPlaceDistance,
   resolveSignRoadAnchor,
   type WayfindingSignSpec,
