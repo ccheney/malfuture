@@ -4695,3 +4695,50 @@ test('Observer mode hides the player HUD by real ids and keeps the minimap and s
     /@media \(max-width: 960px\) \{[\s\S]*body\.observer-mode #command-sidebar \{\s*display: none;/
   );
 });
+
+test('The phone gate stands aside while the spectate bypass is active (#123)', () => {
+  const gateQuery = '@media (max-width: 960px), (pointer: coarse) and (max-height: 540px)';
+  const blockOf = (css) => {
+    const start = css.indexOf(gateQuery);
+    assert.ok(start >= 0, 'the gate media block exists');
+    let depth = 0;
+    let i = css.indexOf('{', start);
+    const open = i;
+    for (; i < css.length; i++) {
+      if (css[i] === '{') depth++;
+      else if (css[i] === '}' && --depth === 0) break;
+    }
+    return css.slice(open + 1, i);
+  };
+  const rulesOf = (block) =>
+    [...block.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+      selectors: m[1].split(',').map((s) => s.trim()),
+      body: m[2],
+    }));
+  const gateTargets = /(^|\s)(html|body|#app|dialog\.comic-dialog|\.mobile-gate|#boot-splash)\b/;
+  for (const file of ['styles/hud/responsive.css', 'styles/loading.css']) {
+    const rules = rulesOf(blockOf(fs.readFileSync(path.resolve(file), 'utf8')));
+    let checked = 0;
+    for (const rule of rules) {
+      for (const sel of rule.selectors) {
+        if (!gateTargets.test(sel)) continue;
+        checked++;
+        assert.match(sel, /^html:not\(\.spectate-bypass\)/, `${file}: "${sel}" holds only without the bypass`);
+      }
+    }
+    assert.ok(checked > 0, `${file} has gate rules`);
+  }
+  const responsive = blockOf(fs.readFileSync(path.resolve('styles/hud/responsive.css'), 'utf8'));
+  assert.match(responsive, /html:not\(\.spectate-bypass\) #app,[\s\S]*?display: none !important;/);
+
+  const main = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const sync = main.slice(main.indexOf('const syncGateState = '));
+  assert.match(
+    sync.slice(0, 400),
+    /document\.documentElement\.classList\.toggle\('spectate-bypass', spectatorBypass\.active\)/,
+    'the gate sync sets the bypass class from the bypass state'
+  );
+  // A modal opened on the way out of the bypass is closed, so the hidden dialog cannot leave the gate inert.
+  const onChange = main.slice(main.indexOf('spectatorBypass.onChange = '));
+  assert.match(onChange.slice(0, 1200), /if \(d\.matches\(':modal'\)\) d\.close\(\);/);
+});

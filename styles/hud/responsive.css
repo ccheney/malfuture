@@ -218,22 +218,23 @@
   display: none;
 }
 
+/* The gate holds unless a share link's spectate bypass is active (html.spectate-bypass). */
 @media (max-width: 960px), (pointer: coarse) and (max-height: 540px) {
-  html,
-  body {
+  html:not(.spectate-bypass),
+  html:not(.spectate-bypass) body {
     height: auto;
     min-block-size: 100dvh;
     overflow-y: auto;
     overflow-wrap: break-word;
   }
 
-  #app,
-  dialog.comic-dialog,
-  dialog.comic-dialog[open] {
+  html:not(.spectate-bypass) #app,
+  html:not(.spectate-bypass) dialog.comic-dialog,
+  html:not(.spectate-bypass) dialog.comic-dialog[open] {
     display: none !important;
   }
 
-  .mobile-gate {
+  html:not(.spectate-bypass) .mobile-gate {
     display: flex;
     align-items: center;
     justify-content: center;

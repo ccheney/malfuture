@@ -5783,6 +5783,8 @@ function initApp() {
   let gameBooted = false;
 
   const syncGateState = (matches: boolean) => {
+    // The gate stylesheet holds on narrow screens unless this class is set.
+    document.documentElement.classList.toggle('spectate-bypass', spectatorBypass.active);
     const blocked = matches && !spectatorBypass.active;
     if (mobileGate) {
       mobileGate.setAttribute('aria-hidden', blocked ? 'false' : 'true');
@@ -5813,6 +5815,16 @@ function initApp() {
       if (mobileGateNotice) {
         mobileGateNotice.textContent = bypass.notice;
         mobileGateNotice.hidden = !bypass.notice;
+      }
+      if (mq.matches) {
+        // The way out may open a modal (the lobby) right after this; the gate hides it, and a
+        // hidden modal would leave the gate inert. Close it once it has opened.
+        setTimeout(() => {
+          if (spectatorBypass.active || !mq.matches) return;
+          for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) {
+            if (d.matches(':modal')) d.close();
+          }
+        }, 0);
       }
     }
     syncGateState(bypass.active ? false : mq.matches);
