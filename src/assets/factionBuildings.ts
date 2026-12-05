@@ -12,6 +12,7 @@
 
 import type { MeshBuilder as MeshBuilderType } from '../engine/meshBuilder.js';
 import type { CpuMesh, FactionBuildingHelpers, MaterialDef, ModelMap, ModelPart } from './models.js';
+import { LAUNCHPAD_STACK } from '../game/launchpadStack.js';
 
 const TILE_SIZE = 2.0;
 const PAD_H = 0.18;
@@ -1068,7 +1069,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
         'launchpad',
         {
           body: makePart(body),
-          catchCarriage: makePart(catchCarriage, [0, y0 + 1.2, -2.05]),
+          catchCarriage: makePart(catchCarriage, [0, LAUNCHPAD_STACK.carriagePivotY, -2.05]),
           chopstickL: makePart(chopstickL, [-0.58, 0, 0.25], 'catchCarriage'),
           chopstickR: makePart(chopstickR, [0.58, 0, 0.25], 'catchCarriage'),
         },
@@ -1820,7 +1821,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
         'launchpad',
         {
           body: makePart(body),
-          catchCarriage: makePart(catchCarriage, [0, y0 + 1.2, -2.05]),
+          catchCarriage: makePart(catchCarriage, [0, LAUNCHPAD_STACK.carriagePivotY, -2.05]),
           chopstickL: makePart(chopstickL, [-0.58, 0, 0.25], 'catchCarriage'),
           chopstickR: makePart(chopstickR, [0.58, 0, 0.25], 'catchCarriage'),
         },
@@ -2678,7 +2679,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
         'launchpad',
         {
           body: makePart(body),
-          catchCarriage: makePart(catchCarriage, [0, y0 + 1.2, -2.05]),
+          catchCarriage: makePart(catchCarriage, [0, LAUNCHPAD_STACK.carriagePivotY, -2.05]),
           chopstickL: makePart(chopstickL, [-0.58, 0, 0.25], 'catchCarriage'),
           chopstickR: makePart(chopstickR, [0.58, 0, 0.25], 'catchCarriage'),
         },

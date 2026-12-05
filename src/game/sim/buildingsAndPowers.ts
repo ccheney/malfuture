@@ -13,9 +13,22 @@ import type {
   SimStarshipMissionPhase,
   Simulation,
 } from '../simulation.js';
+import {
+  LAUNCHPAD_STACK,
+  CARRIAGE,
+  STACKED_SHIP_Y,
+  carriageForBooster,
+  carriageForShip,
+  launchDownrange,
+  parkedStackPose,
+} from '../launchpadStack.js';
 
-const PAD_MOUNT_Y = 0.56;
-const BOOSTER_STACK_Y = 3.1;
+const PAD_MOUNT_Y = LAUNCHPAD_STACK.mountY;
+const BOOSTER_STACK_Y = LAUNCHPAD_STACK.boosterHeight;
+const PAD_YAW = LAUNCHPAD_STACK.padYaw;
+/** Arm clamp while the stack waits armed for launch, and after a restack (rocket_ready). */
+const ARM_CLOSE_ARMED = 0.15;
+const ARM_CLOSE_READY = 0.35;
 
 function smoothstep01(a: number, b: number, x: number): number {
   const t = clamp((x - a) / Math.max(1e-5, b - a), 0, 1);
@@ -38,6 +51,114 @@ function makeDefaultStagePose(x: number, y: number, z: number, yaw: number): Sim
   };
 }
 
+/** A new mission on a pad at (padX, padY, padZ): both stages start in the parked pose. */
+export function buildLaunchingRocket(
+  id: number,
+  buildingId: number,
+  team: number,
+  padX: number,
+  padY: number,
+  padZ: number
+): SimLaunchingRocket {
+  const { dirX, dirZ } = launchDownrange(padX, padZ, WORLD_SIZE);
+  const parked = parkedStackPose(padX, padY, padZ);
+  return {
+    id,
+    buildingId,
+    team,
+    x: parked.booster.x,
+    baseY: padY,
+    y: parked.booster.y,
+    z: parked.booster.z,
+    padX,
+    padY,
+    padZ,
+    dirX,
+    dirZ,
+    age: 0,
+    duration: LAUNCHPAD_CONFIG.missionDuration,
+    phase: 'liftoff',
+    satsDeployed: false,
+    padDestroyed: false,
+    stageSepFired: false,
+    boosterCatchFired: false,
+    shipFlipFired: false,
+    shipCatchFired: false,
+    booster: makeDefaultStagePose(parked.booster.x, parked.booster.y, parked.booster.z, parked.booster.yaw),
+    ship: makeDefaultStagePose(parked.ship.x, parked.ship.y, parked.ship.z, parked.ship.yaw),
+  };
+}
+
+function finiteOr(v: unknown, fallback: number): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function restorePose(raw: unknown, fallback: SimRocketStagePose): SimRocketStagePose {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const p = raw as Record<string, unknown>;
+  return {
+    x: finiteOr(p.x, fallback.x),
+    y: finiteOr(p.y, fallback.y),
+    z: finiteOr(p.z, fallback.z),
+    yaw: finiteOr(p.yaw, fallback.yaw),
+    pitch: finiteOr(p.pitch, fallback.pitch),
+    roll: finiteOr(p.roll, fallback.roll),
+    throttle: finiteOr(p.throttle, fallback.throttle),
+    flameKind: typeof p.flameKind === 'string' ? (p.flameKind as SimRocketStagePose['flameKind']) : fallback.flameKind,
+    caught: Boolean(p.caught),
+    crashed: Boolean(p.crashed),
+    visible: p.visible === undefined ? fallback.visible : Boolean(p.visible),
+  };
+}
+
+/**
+ * Rebuild a mission read from a save or a snapshot. Saves from before the two-stage rework carry only
+ * { id, buildingId, team, x, baseY, y, z, age, duration: 3.6 }: the pad frame, direction and both stage
+ * poses are rebuilt from the pad, and the duration is raised to the full mission so the paid-for
+ * satellites still deploy at T+10 s.
+ */
+export function restoreLaunchingRocket(
+  raw: Record<string, unknown>,
+  pad: { x: number; y: number; z: number } | null | undefined
+): SimLaunchingRocket {
+  const rx = finiteOr(raw.x, 0);
+  const rz = finiteOr(raw.z, 0);
+  const padX = finiteOr(raw.padX, pad ? pad.x : rx);
+  const padY = finiteOr(raw.padY, pad ? pad.y : finiteOr(raw.baseY, 0));
+  const padZ = finiteOr(raw.padZ, pad ? pad.z : rz);
+  const base = buildLaunchingRocket(
+    finiteOr(raw.id, 0),
+    finiteOr(raw.buildingId, 0),
+    finiteOr(raw.team, 0),
+    padX,
+    padY,
+    padZ
+  );
+  const dirX = finiteOr(raw.dirX, NaN);
+  const dirZ = finiteOr(raw.dirZ, NaN);
+  if (Number.isFinite(dirX) && Number.isFinite(dirZ) && Math.hypot(dirX, dirZ) > 0.01) {
+    base.dirX = dirX;
+    base.dirZ = dirZ;
+  }
+  base.x = finiteOr(raw.x, base.x);
+  base.baseY = finiteOr(raw.baseY, base.baseY);
+  base.y = finiteOr(raw.y, base.y);
+  base.z = finiteOr(raw.z, base.z);
+  base.age = Math.max(0, finiteOr(raw.age, 0));
+  base.duration = Math.max(LAUNCHPAD_CONFIG.missionDuration, finiteOr(raw.duration, 0));
+  if (typeof raw.phase === 'string') base.phase = raw.phase as SimStarshipMissionPhase;
+  base.satsDeployed = Boolean(raw.satsDeployed);
+  base.padDestroyed = Boolean(raw.padDestroyed);
+  base.stageSepFired = Boolean(raw.stageSepFired);
+  base.boosterCatchFired = Boolean(raw.boosterCatchFired);
+  base.shipFlipFired = Boolean(raw.shipFlipFired);
+  base.shipCatchFired = Boolean(raw.shipCatchFired);
+  base.booster = restorePose(raw.booster, base.booster);
+  base.ship = restorePose(raw.ship, base.ship);
+  return base;
+}
+
 function updateStarshipMissionKinematics(
   r: SimLaunchingRocket,
   padAlive: boolean
@@ -46,7 +167,9 @@ function updateStarshipMissionKinematics(
   const dur = Math.max(1.0, r.duration || LAUNCHPAD_CONFIG.missionDuration);
   const ux = r.dirX;
   const uz = r.dirZ;
-  const yaw = Math.atan2(ux, uz);
+  // Flight yaw points the gravity turn downrange. On the pad and in the arms both stages sit at the
+  // pad's yaw so their catch pins line up with the chopsticks; a roll program turns them in between.
+  const flightYaw = Math.atan2(ux, uz);
   const bx0 = r.padX;
   const by0 = r.padY;
   const bz0 = r.padZ;
@@ -56,17 +179,27 @@ function updateStarshipMissionKinematics(
     r.padDestroyed = true;
   }
 
-  const booster = r.booster || (r.booster = makeDefaultStagePose(bx0, by0 + PAD_MOUNT_Y, bz0, yaw));
-  const ship = r.ship || (r.ship = makeDefaultStagePose(bx0, by0 + PAD_MOUNT_Y + BOOSTER_STACK_Y, bz0, yaw));
-  booster.yaw = yaw;
-  ship.yaw = yaw;
+  const parked = parkedStackPose(bx0, by0, bz0);
+  const booster =
+    r.booster || (r.booster = makeDefaultStagePose(parked.booster.x, parked.booster.y, parked.booster.z, PAD_YAW));
+  const ship = r.ship || (r.ship = makeDefaultStagePose(parked.ship.x, parked.ship.y, parked.ship.z, PAD_YAW));
   booster.roll = 0;
   ship.roll = 0;
 
+  const crashStage = (stage: SimRocketStagePose, ev: string): void => {
+    stage.crashed = true;
+    stage.visible = false;
+    stage.throttle = 0;
+    stage.flameKind = 'none';
+    events.push(ev);
+  };
+
   // Determine mission phase & Mechazilla tower targets
   let phase: SimStarshipMissionPhase = 'liftoff';
-  let catchCarriageY = 2.4;
+  let catchCarriageY: number = CARRIAGE.parked;
   let catchArmClose = 0.0;
+  const boosterLowerU = smoothstep01(13.05, 14.0, t);
+  const restackU = smoothstep01(21.2, dur, t);
 
   // --- Super Heavy (Stage 1) Trajectory ---
   if (!booster.crashed) {
@@ -80,6 +213,7 @@ function updateStarshipMissionKinematics(
       booster.x = bx0 + ux * dr;
       booster.y = by0 + alt;
       booster.z = bz0 + uz * dr;
+      booster.yaw = lerpAngle(PAD_YAW, flightYaw, smoothstep01(0.2, 1.0, t));
       booster.pitch = pitch;
       booster.throttle = 1.0;
       booster.flameKind = 'raptor_amber';
@@ -91,6 +225,7 @@ function updateStarshipMissionKinematics(
       booster.x = bx0 + ux * dr;
       booster.y = by0 + alt;
       booster.z = bz0 + uz * dr;
+      booster.yaw = flightYaw;
       booster.pitch = pitch;
       booster.throttle = 0.25 * (1.0 - u);
       booster.flameKind = u < 0.6 ? 'raptor_amber' : 'none';
@@ -103,6 +238,7 @@ function updateStarshipMissionKinematics(
       booster.x = bx0 + ux * dr;
       booster.y = by0 + alt;
       booster.z = bz0 + uz * dr;
+      booster.yaw = flightYaw;
       booster.pitch = pitch;
       booster.throttle = t < 6.4 ? 0.85 : 0.0;
       booster.flameKind = t < 6.4 ? 'raptor_amber' : 'none';
@@ -115,57 +251,49 @@ function updateStarshipMissionKinematics(
       booster.x = bx0 + ux * dr;
       booster.y = by0 + alt;
       booster.z = bz0 + uz * dr;
+      booster.yaw = flightYaw;
       booster.pitch = pitch;
       booster.throttle = 0.0;
       booster.flameKind = 'none';
     } else if (t < 12.8) {
-      // Final Raptor landing burn into Mechazilla chopsticks
+      // Final Raptor landing burn into Mechazilla chopsticks; once vertical, roll the pins onto the arms
       const u = smoothstep01(9.8, 12.8, t);
       const dr = lerp(1.1, 0.0, u);
-      const alt = lerp(10.0, 4.0, Math.pow(u, 0.85));
+      const alt = lerp(10.0, LAUNCHPAD_STACK.boosterHoverY, Math.pow(u, 0.85));
       const pitch = lerp(-0.1, 0.0, smoothstep01(9.8, 11.4, t));
       booster.x = bx0 + ux * dr;
       booster.y = by0 + alt;
       booster.z = bz0 + uz * dr;
+      booster.yaw = lerpAngle(flightYaw, PAD_YAW, smoothstep01(11.4, 12.6, t));
       booster.pitch = pitch;
       booster.throttle = 0.92 - 0.25 * u;
       booster.flameKind = 'landing_gold';
+    } else if (r.padDestroyed) {
+      // No tower to catch it, or the tower holding it is gone: the booster crashes where it is
+      crashStage(booster, 'booster_crash');
     } else if (t < 14.0) {
-      if (r.padDestroyed) {
-        booster.crashed = true;
-        booster.visible = false;
-        booster.throttle = 0;
-        booster.flameKind = 'none';
-        events.push('booster_crash');
-      } else {
-        if (!r.boosterCatchFired && t >= 12.9) {
-          r.boosterCatchFired = true;
-          booster.caught = true;
-          events.push('booster_catch');
-        }
-        const lowerU = smoothstep01(13.05, 14.0, t);
-        const alt = lerp(4.0, PAD_MOUNT_Y, lowerU);
-        booster.x = bx0;
-        booster.y = by0 + alt;
-        booster.z = bz0;
-        booster.pitch = 0;
-        booster.throttle = t < 13.05 ? 0.35 : 0.0;
-        booster.flameKind = t < 13.05 ? 'landing_gold' : 'none';
-      }
-    } else {
-      if (r.padDestroyed) {
-        booster.visible = false;
-        booster.throttle = 0;
-        booster.flameKind = 'none';
-      } else {
+      if (!r.boosterCatchFired && t >= 12.9) {
+        r.boosterCatchFired = true;
         booster.caught = true;
-        booster.x = bx0;
-        booster.y = by0 + PAD_MOUNT_Y;
-        booster.z = bz0;
-        booster.pitch = 0;
-        booster.throttle = 0.0;
-        booster.flameKind = 'none';
+        events.push('booster_catch');
       }
+      const alt = lerp(LAUNCHPAD_STACK.boosterHoverY, PAD_MOUNT_Y, boosterLowerU);
+      booster.x = bx0;
+      booster.y = by0 + alt;
+      booster.z = bz0;
+      booster.yaw = PAD_YAW;
+      booster.pitch = 0;
+      booster.throttle = t < 13.05 ? 0.35 : 0.0;
+      booster.flameKind = t < 13.05 ? 'landing_gold' : 'none';
+    } else {
+      booster.caught = true;
+      booster.x = parked.booster.x;
+      booster.y = parked.booster.y;
+      booster.z = parked.booster.z;
+      booster.yaw = PAD_YAW;
+      booster.pitch = 0;
+      booster.throttle = 0.0;
+      booster.flameKind = 'none';
     }
   }
 
@@ -173,12 +301,13 @@ function updateStarshipMissionKinematics(
   if (!ship.crashed) {
     ship.visible = true;
     if (t < 4.0) {
-      // Seamlessly stacked atop Super Heavy along booster's body axis
+      // Stacked atop Super Heavy along the booster's body axis
       const sp = Math.sin(booster.pitch);
       const cp = Math.cos(booster.pitch);
-      ship.x = booster.x + ux * sp * BOOSTER_STACK_Y;
+      ship.x = booster.x + Math.sin(booster.yaw) * sp * BOOSTER_STACK_Y;
       ship.y = booster.y + cp * BOOSTER_STACK_Y;
-      ship.z = booster.z + uz * sp * BOOSTER_STACK_Y;
+      ship.z = booster.z + Math.cos(booster.yaw) * sp * BOOSTER_STACK_Y;
+      ship.yaw = booster.yaw;
       ship.pitch = booster.pitch;
       ship.throttle = 0.0;
       ship.flameKind = 'none';
@@ -194,6 +323,7 @@ function updateStarshipMissionKinematics(
       ship.x = bx0 + ux * dr;
       ship.y = by0 + alt;
       ship.z = bz0 + uz * dr;
+      ship.yaw = flightYaw;
       ship.pitch = lerp(0.24, 0.38, u);
       ship.throttle = 1.0;
       ship.flameKind = 'vacuum_cyan';
@@ -205,6 +335,7 @@ function updateStarshipMissionKinematics(
       ship.x = bx0 + ux * dr;
       ship.y = by0 + alt;
       ship.z = bz0 + uz * dr;
+      ship.yaw = flightYaw;
       ship.pitch = lerp(0.38, 1.16, u);
       ship.throttle = t < 9.2 ? 0.95 : 0.25;
       ship.flameKind = 'vacuum_cyan';
@@ -216,6 +347,7 @@ function updateStarshipMissionKinematics(
       ship.x = bx0 + ux * dr;
       ship.y = by0 + alt;
       ship.z = bz0 + uz * dr;
+      ship.yaw = flightYaw;
       ship.pitch = lerp(1.16, 1.38, u);
       ship.throttle = 0.0;
       ship.flameKind = 'none';
@@ -231,11 +363,12 @@ function updateStarshipMissionKinematics(
       ship.x = bx0 + ux * dr;
       ship.y = by0 + alt;
       ship.z = bz0 + uz * dr;
+      ship.yaw = flightYaw;
       ship.pitch = 1.38;
       ship.throttle = t >= 12.2 ? 0.85 : 0.3;
       ship.flameKind = 'reentry_plasma';
     } else if (t < 18.2) {
-      // Flip-and-burn maneuver
+      // Flip-and-burn maneuver; once vertical, roll the pins onto the arms
       if (!r.shipFlipFired) {
         r.shipFlipFired = true;
         events.push('sonic_boom');
@@ -246,92 +379,89 @@ function updateStarshipMissionKinematics(
       ship.x = bx0 + ux * dr;
       ship.y = by0 + alt;
       ship.z = bz0 + uz * dr;
+      ship.yaw = lerpAngle(flightYaw, PAD_YAW, smoothstep01(17.6, 19.6, t));
       ship.pitch = lerp(1.38, 0.0, smoothstep01(16.5, 17.6, t));
       ship.throttle = 1.0;
       ship.flameKind = 'landing_gold';
+    } else if (r.padDestroyed && t >= 19.5) {
+      // No tower to catch it, or the tower holding it is gone: Starship crashes where it is
+      crashStage(ship, 'ship_crash');
     } else if (t < 21.2) {
       // Hover slide laterally into upper Mechazilla chopsticks + clamp at T+20.0s
-      if (r.padDestroyed && t >= 19.5) {
-        ship.crashed = true;
-        ship.visible = false;
-        ship.throttle = 0;
-        ship.flameKind = 'none';
-        events.push('ship_crash');
-      } else {
-        const approachU = smoothstep01(18.2, 19.9, t);
-        const dr = lerp(1.8, 0.0, approachU);
-        const alt = lerp(8.2, 6.4, approachU);
-        ship.x = bx0 + ux * dr;
-        ship.y = by0 + alt;
-        ship.z = bz0 + uz * dr;
-        ship.pitch = 0.0;
-        ship.throttle = t < 20.1 ? 0.55 : 0.0;
-        ship.flameKind = t < 20.1 ? 'landing_gold' : 'none';
-        if (!r.padDestroyed && !r.shipCatchFired && t >= 20.0) {
-          r.shipCatchFired = true;
-          ship.caught = true;
-          events.push('ship_catch');
-        }
+      const approachU = smoothstep01(18.2, 19.9, t);
+      const dr = lerp(1.8, 0.0, approachU);
+      const alt = lerp(8.2, LAUNCHPAD_STACK.shipHoverY, approachU);
+      ship.x = bx0 + ux * dr;
+      ship.y = by0 + alt;
+      ship.z = bz0 + uz * dr;
+      ship.yaw = lerpAngle(flightYaw, PAD_YAW, smoothstep01(17.6, 19.6, t));
+      ship.pitch = 0.0;
+      ship.throttle = t < 20.1 ? 0.55 : 0.0;
+      ship.flameKind = t < 20.1 ? 'landing_gold' : 'none';
+      if (!r.padDestroyed && !r.shipCatchFired && t >= 20.0) {
+        r.shipCatchFired = true;
+        ship.caught = true;
+        events.push('ship_catch');
       }
     } else {
-      // Restacking Starship down onto Super Heavy interstage ring (alt: 6.4 -> PAD_MOUNT_Y + BOOSTER_STACK_Y)
-      const u = smoothstep01(21.2, dur, t);
-      const alt = lerp(6.4, PAD_MOUNT_Y + BOOSTER_STACK_Y, u);
+      // Restacking Starship down onto Super Heavy interstage ring
+      const alt = lerp(LAUNCHPAD_STACK.shipHoverY, STACKED_SHIP_Y, restackU);
       ship.x = bx0;
       ship.y = by0 + alt;
       ship.z = bz0;
+      ship.yaw = PAD_YAW;
       ship.pitch = 0.0;
       ship.throttle = 0.0;
       ship.flameKind = 'none';
     }
   }
 
-  // Determine UI mission phase & Mechazilla carriage/arm articulation
+  // Determine UI mission phase & Mechazilla carriage/arm articulation. While an arm holds a stage, the
+  // carriage height comes from that stage's height so the arms stay on its catch pins.
   if (t < 4.0) {
     phase = 'liftoff';
-    catchCarriageY = lerp(2.6, 2.4, smoothstep01(0, 1.0, t));
-    catchArmClose = 0.0;
+    catchCarriageY = CARRIAGE.parked;
+    catchArmClose = ARM_CLOSE_ARMED * (1.0 - smoothstep01(0.0, 0.5, t));
   } else if (t < 4.8) {
     phase = 'stage_sep';
-    catchCarriageY = 2.4;
+    catchCarriageY = CARRIAGE.parked;
     catchArmClose = 0.0;
   } else if (t < 9.5) {
     phase = 'booster_return';
-    catchCarriageY = lerp(2.4, 5.2, smoothstep01(5.5, 9.5, t));
+    catchCarriageY = lerp(CARRIAGE.parked, CARRIAGE.boosterCatch, smoothstep01(5.5, 9.5, t));
     catchArmClose = 0.0;
   } else if (t < 11.5) {
     phase = 'sat_deploy';
-    catchCarriageY = 5.2;
+    catchCarriageY = CARRIAGE.boosterCatch;
     catchArmClose = 0.0;
-  } else if (t < 12.8) {
-    phase = 'booster_return';
-    catchCarriageY = 5.2;
-    catchArmClose = smoothstep01(12.2, 12.8, t) * 0.25;
   } else if (t < 14.0) {
     phase = 'booster_catch';
-    if (t < 13.05) {
-      catchCarriageY = 5.2;
+    if (t < 12.8) {
+      catchCarriageY = CARRIAGE.boosterCatch;
+      catchArmClose = smoothstep01(12.2, 12.8, t) * 0.25;
+    } else if (t < 13.05) {
+      catchCarriageY = CARRIAGE.boosterCatch;
       catchArmClose = lerp(0.25, 1.0, smoothstep01(12.8, 13.05, t));
     } else {
-      catchCarriageY = lerp(5.2, 1.8, smoothstep01(13.05, 14.0, t));
+      catchCarriageY = carriageForBooster(lerp(LAUNCHPAD_STACK.boosterHoverY, PAD_MOUNT_Y, boosterLowerU));
       catchArmClose = 1.0;
     }
   } else if (t < 16.5) {
     phase = 'ship_reentry';
     if (t < 14.4) {
-      catchCarriageY = 1.8;
+      catchCarriageY = CARRIAGE.boosterOnMount;
       catchArmClose = lerp(1.0, 0.0, smoothstep01(14.0, 14.4, t));
     } else {
-      catchCarriageY = lerp(1.8, 5.6, smoothstep01(14.4, 16.5, t));
+      catchCarriageY = lerp(CARRIAGE.boosterOnMount, CARRIAGE.shipCatch, smoothstep01(14.4, 16.5, t));
       catchArmClose = 0.0;
     }
   } else if (t < 18.2) {
     phase = 'ship_flip';
-    catchCarriageY = 5.6;
+    catchCarriageY = CARRIAGE.shipCatch;
     catchArmClose = 0.0;
   } else if (t < 21.2) {
     phase = 'ship_catch';
-    catchCarriageY = 5.6;
+    catchCarriageY = CARRIAGE.shipCatch;
     if (t < 19.9) {
       catchArmClose = 0.0;
     } else if (t < 20.2) {
@@ -341,8 +471,8 @@ function updateStarshipMissionKinematics(
     }
   } else {
     phase = 'restacking';
-    catchCarriageY = lerp(5.6, 2.8, smoothstep01(21.2, dur, t));
-    catchArmClose = lerp(1.0, 0.25, smoothstep01(dur - 0.7, dur, t));
+    catchCarriageY = carriageForShip(lerp(LAUNCHPAD_STACK.shipHoverY, STACKED_SHIP_Y, restackU));
+    catchArmClose = lerp(1.0, ARM_CLOSE_READY, smoothstep01(dur - 0.7, dur, t));
   }
 
   r.phase = phase;
@@ -352,7 +482,8 @@ function updateStarshipMissionKinematics(
   r.y = focusStage.y;
   r.z = focusStage.z;
 
-  const aborted = r.padDestroyed && t >= 19.5;
+  // A lost pad ends the mission once both stages have crashed (the events above fire first)
+  const aborted = r.padDestroyed && ((booster.crashed && ship.crashed) || t >= dur);
   const completed = !r.padDestroyed && t >= dur;
   return { catchCarriageY, catchArmClose, events, completed, aborted };
 }
@@ -814,6 +945,25 @@ export const buildingsAndPowersMethods = {
 
     if (action === 'launch') {
       if (stage !== 'ready_to_launch') return false;
+      // Refuse a payload the orbit cannot hold: passes in orbit plus those still riding up must leave room
+      const teamSat = this.orbitalSats?.[team];
+      const riding = (teamSat?.launchingRockets || []).filter((r) => !r.satsDeployed).length;
+      const committed = (teamSat?.passesRemaining || 0) + riding * LAUNCHPAD_CONFIG.maxPasses;
+      if (committed + LAUNCHPAD_CONFIG.maxPasses > LAUNCHPAD_CONFIG.maxOrbitPasses) {
+        if (team === (this.localTeam ?? 0)) {
+          this.popups.push({
+            text: 'ORBIT FULL — LAUNCH WHEN A PASS ENDS',
+            x: b.x,
+            y: b.y + 5.2,
+            z: b.z,
+            team,
+            color: '#ff5244',
+            life: 1.8,
+            maxLife: 1.8,
+          });
+        }
+        return false;
+      }
       const vtxCost = Math.round(LAUNCHPAD_CONFIG.launchCost * costMult);
       const alyCost = LAUNCHPAD_CONFIG.launchAlloy;
       if (ts.credits < vtxCost || ts.alloy < alyCost) return false;
@@ -824,51 +974,16 @@ export const buildingsAndPowersMethods = {
       b.rocketDuration = LAUNCHPAD_CONFIG.missionDuration;
       b.rocketProgress = 0;
       b.missionPhase = 'liftoff';
-      b.catchCarriageY = 2.4;
-      b.catchArmClose = 0.0;
-
-      // Orient downrange flight inward toward map center so the full Starship arc stays visible on-screen
-      const cxWorld = WORLD_SIZE * 0.5;
-      const czWorld = WORLD_SIZE * 0.5;
-      const toCx = cxWorld - b.x;
-      const toCz = czWorld - b.z;
-      const toLen = Math.hypot(toCx, toCz);
-      const dirX = toLen > 0.1 ? toCx / toLen : Math.SQRT1_2;
-      const dirZ = toLen > 0.1 ? toCz / toLen : Math.SQRT1_2;
-      const yaw = Math.atan2(dirX, dirZ);
+      b.catchCarriageY = CARRIAGE.parked;
+      b.catchArmClose = ARM_CLOSE_ARMED;
 
       const sat = this.orbitalSats?.[team];
       if (sat) {
         if (!Array.isArray(sat.launchingRockets)) sat.launchingRockets = [];
-        const boosterPose = makeDefaultStagePose(b.x, b.y + PAD_MOUNT_Y, b.z, yaw);
-        boosterPose.throttle = 1.0;
-        boosterPose.flameKind = 'raptor_amber';
-        const shipPose = makeDefaultStagePose(b.x, b.y + PAD_MOUNT_Y + BOOSTER_STACK_Y, b.z, yaw);
-        sat.launchingRockets.push({
-          id: this.nextEntityId++,
-          buildingId: b.id,
-          team,
-          x: b.x,
-          baseY: b.y,
-          y: b.y + PAD_MOUNT_Y,
-          z: b.z,
-          padX: b.x,
-          padY: b.y,
-          padZ: b.z,
-          dirX,
-          dirZ,
-          age: 0,
-          duration: LAUNCHPAD_CONFIG.missionDuration,
-          phase: 'liftoff',
-          satsDeployed: false,
-          padDestroyed: false,
-          stageSepFired: false,
-          boosterCatchFired: false,
-          shipFlipFired: false,
-          shipCatchFired: false,
-          booster: boosterPose,
-          ship: shipPose,
-        });
+        const mission = buildLaunchingRocket(this.nextEntityId++, b.id, team, b.x, b.y, b.z);
+        mission.booster.throttle = 1.0;
+        mission.booster.flameKind = 'raptor_amber';
+        sat.launchingRockets.push(mission);
       }
 
       this.pushEffect({
@@ -953,7 +1068,7 @@ export const buildingsAndPowersMethods = {
               this._emitAudioEvent({ kind: 'stage_sep', faction: facId, wx: r.ship.x, wz: r.ship.z });
               if (isLocal) {
                 this.popups.push({
-                  text: 'HOT-STAGE SEPARATION',
+                  text: 'STAGE SEPARATION',
                   x: r.ship.x,
                   y: r.ship.y + 2.6,
                   z: r.ship.z,
@@ -964,7 +1079,10 @@ export const buildingsAndPowersMethods = {
                 });
               }
             } else if (ev === 'sat_deploy') {
-              sat.passesRemaining = Math.min(6, (sat.passesRemaining || 0) + LAUNCHPAD_CONFIG.maxPasses);
+              sat.passesRemaining = Math.min(
+                LAUNCHPAD_CONFIG.maxOrbitPasses,
+                (sat.passesRemaining || 0) + LAUNCHPAD_CONFIG.maxPasses
+              );
               if (!sat.active) {
                 sat.passIndex = (sat.passIndex + 1) % lanes.length;
                 const lane = lanes[sat.passIndex];
@@ -1012,7 +1130,7 @@ export const buildingsAndPowersMethods = {
               this.pushEffect({
                 type: 'build_slam',
                 x: r.padX,
-                y: r.padY + 4.0,
+                y: r.padY + LAUNCHPAD_STACK.boosterHoverY + LAUNCHPAD_STACK.boosterPinY,
                 z: r.padZ,
                 radius: 3.0,
                 life: 0.5,
@@ -1047,7 +1165,7 @@ export const buildingsAndPowersMethods = {
               this.pushEffect({
                 type: 'build_slam',
                 x: r.padX,
-                y: r.padY + 6.4,
+                y: r.padY + LAUNCHPAD_STACK.shipHoverY + LAUNCHPAD_STACK.shipPinY,
                 z: r.padZ,
                 radius: 3.0,
                 life: 0.5,
@@ -1112,8 +1230,8 @@ export const buildingsAndPowersMethods = {
               pad.rocketProgress = 0;
               pad.rocketDuration = 0;
               pad.missionPhase = '';
-              pad.catchCarriageY = 2.6;
-              pad.catchArmClose = 0.25;
+              pad.catchCarriageY = CARRIAGE.parked;
+              pad.catchArmClose = ARM_CLOSE_READY;
               if (isLocal) {
                 this.popups.push({
                   text: 'STARSHIP RESTACKED — READY FOR PAYLOAD',
@@ -1531,15 +1649,18 @@ export const buildingsAndPowersMethods = {
           );
           b.rocketTimer = (b.rocketTimer || 0) + dt * powerMult;
           b.rocketProgress = clamp(b.rocketTimer / dur, 0, 1);
-          b.catchCarriageY = st === 'building_rocket' ? 1.6 + b.rocketProgress * 3.0 : 2.6;
+          b.catchCarriageY =
+            st === 'building_rocket'
+              ? lerp(CARRIAGE.boosterOnMount, CARRIAGE.parked, b.rocketProgress)
+              : CARRIAGE.parked;
           b.catchArmClose = st === 'building_rocket' ? 0.55 : 0.45;
           if (b.rocketProgress >= 1.0) {
             if (st === 'building_rocket') {
               b.rocketStage = 'rocket_ready';
               b.rocketTimer = 0;
               b.rocketProgress = 0;
-              b.catchCarriageY = 2.6;
-              b.catchArmClose = 0.35;
+              b.catchCarriageY = CARRIAGE.parked;
+              b.catchArmClose = ARM_CLOSE_READY;
               if (b.team === (this.localTeam ?? 0)) {
                 this.popups.push({
                   text: 'STARSHIP STACK READY — LOAD STARLINK ARRAY',
@@ -1556,8 +1677,8 @@ export const buildingsAndPowersMethods = {
               b.rocketStage = 'ready_to_launch';
               b.rocketTimer = 0;
               b.rocketProgress = 0;
-              b.catchCarriageY = 2.6;
-              b.catchArmClose = 0.15;
+              b.catchCarriageY = CARRIAGE.parked;
+              b.catchArmClose = ARM_CLOSE_ARMED;
               if (b.team === (this.localTeam ?? 0)) {
                 this.popups.push({
                   text: 'STARLINK PAYLOAD ARMED — READY TO LAUNCH',
@@ -1581,12 +1702,12 @@ export const buildingsAndPowersMethods = {
             b.rocketProgress = 0;
             b.rocketDuration = 0;
             b.missionPhase = '';
-            b.catchCarriageY = 2.6;
-            b.catchArmClose = 0.25;
+            b.catchCarriageY = CARRIAGE.parked;
+            b.catchArmClose = ARM_CLOSE_READY;
           }
         } else {
-          b.catchCarriageY = st === 'empty' ? 2.2 : 2.6;
-          b.catchArmClose = st === 'ready_to_launch' ? 0.15 : st === 'rocket_ready' ? 0.35 : 0.25;
+          b.catchCarriageY = st === 'empty' ? CARRIAGE.empty : CARRIAGE.parked;
+          b.catchArmClose = st === 'ready_to_launch' ? ARM_CLOSE_ARMED : st === 'rocket_ready' ? ARM_CLOSE_READY : 0.25;
         }
       }
 

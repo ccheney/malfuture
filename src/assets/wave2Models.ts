@@ -15,6 +15,7 @@
 import { TILE_SIZE, SeededRNG } from '../engine/math.js';
 import { MeshBuilder, VERTEX_STRIDE } from '../engine/meshBuilder.js';
 import { PALETTE, hexToRgb } from './palette.js';
+import { LAUNCHPAD_STACK } from '../game/launchpadStack.js';
 import type {
   CpuMesh,
   FactionModelMap,
@@ -954,7 +955,7 @@ function buildAureliaCoreBuilding(id: string): ModelDef<CpuMesh> {
       'launchpad',
       {
         body: makePart(body, [0, 0, 0], null, FM.aureliaWhite),
-        catchCarriage: makePart(catchCarriage, [0, y0 + 1.2, -2.05], null, FM.aureliaNavy),
+        catchCarriage: makePart(catchCarriage, [0, LAUNCHPAD_STACK.carriagePivotY, -2.05], null, FM.aureliaNavy),
         chopstickL: makePart(chopstickL, [-0.58, 0, 0.25], 'catchCarriage', FM.aureliaWhite),
         chopstickR: makePart(chopstickR, [0.58, 0, 0.25], 'catchCarriage', FM.aureliaWhite),
       },
@@ -1435,7 +1436,7 @@ function buildRustbornCoreBuilding(id: string): ModelDef<CpuMesh> {
       'launchpad',
       {
         body: makePart(body, [0, 0, 0], null, FM.rustPlate),
-        catchCarriage: makePart(catchCarriage, [0, y0 + 1.2, -2.05], null, FM.rustDark),
+        catchCarriage: makePart(catchCarriage, [0, LAUNCHPAD_STACK.carriagePivotY, -2.05], null, FM.rustDark),
         chopstickL: makePart(chopstickL, [-0.58, 0, 0.25], 'catchCarriage', FM.scrapIron),
         chopstickR: makePart(chopstickR, [0.58, 0, 0.25], 'catchCarriage', FM.scrapIron),
       },

@@ -1711,6 +1711,10 @@ function buildAmbientModels(): ModelMap<CpuMesh> {
   // Dark thermal-tile heat-shield belly (+Z face -> faces straight down during +80 deg belly-flop)
   orbitalStarship.addBeveledBox(0, 1.12, 0.38, 0.56, 1.48, 0.14, 0.02, M.recess);
   orbitalStarship.addBeveledBox(0, 2.08, 0.25, 0.38, 0.62, 0.12, 0.02, { ...M.recess, rot: [-0.32, 0, 0] });
+  // Twin lateral Mechazilla catch pins under the forward flaps (upper third, LAUNCHPAD_STACK.shipPinY)
+  for (const sx of [-0.47, 0.47]) {
+    orbitalStarship.addBox(sx, 2.0, 0, 0.24, 0.12, 0.14, M.steel);
+  }
   // Dorsal Starlink payload-bay dispenser slot (-Z face)
   orbitalStarship.addBox(0, 1.52, -0.39, 0.38, 0.4, 0.1, M.cyanGlow);
   // Aft & forward delta aero flaps

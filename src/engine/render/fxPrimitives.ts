@@ -8,6 +8,7 @@ import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
 import { getStarlinkPositions } from '../../game/sim/buildingsAndPowers.js';
+import { LAUNCHPAD_STACK } from '../../game/launchpadStack.js';
 import { VERTEX_STRIDE_FLOATS } from '../gl.js';
 import type {
   CameraLike,
@@ -1094,7 +1095,11 @@ export const fxPrimitivesMethods = {
         const isBoosterClamp = !r.padDestroyed && age >= 12.85 && age <= 13.45;
         const isShipClamp = !r.padDestroyed && age >= 19.95 && age <= 20.55;
         if ((isBoosterClamp || isShipClamp) && this._randP() < 0.75) {
-          const cy = (r.padY ?? this.sampleTerrainHeight(r.x, r.z)) + (isShipClamp ? 6.4 : 4.2);
+          const cy =
+            (r.padY ?? this.sampleTerrainHeight(r.x, r.z)) +
+            (isShipClamp
+              ? LAUNCHPAD_STACK.shipHoverY + LAUNCHPAD_STACK.shipPinY
+              : LAUNCHPAD_STACK.boosterHoverY + LAUNCHPAD_STACK.boosterPinY);
           const ang = this._randP() * Math.PI * 2;
           this._pushParticle({
             kind: 'spark',

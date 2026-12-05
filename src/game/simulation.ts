@@ -34,6 +34,9 @@ import type {
   LeviathanAuraBonuses,
   ProductionQueueItem,
   RelicTeamBonuses,
+  RocketFlameKind,
+  RocketStagePose,
+  StarshipMissionPhase,
   StrategyAdjacencyBonuses,
   StrategyDirectiveBonuses,
   StrategyDoctrineBonuses,
@@ -530,32 +533,10 @@ export interface SimScrapField {
   isWreckagePile: boolean;
 }
 
-export type SimRocketFlameKind = 'none' | 'raptor_amber' | 'vacuum_cyan' | 'landing_gold' | 'reentry_plasma';
-
-export interface SimRocketStagePose {
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  pitch: number;
-  roll: number;
-  throttle: number;
-  flameKind: SimRocketFlameKind;
-  caught: boolean;
-  crashed: boolean;
-  visible: boolean;
-}
-
-export type SimStarshipMissionPhase =
-  | 'liftoff'
-  | 'stage_sep'
-  | 'booster_return'
-  | 'sat_deploy'
-  | 'booster_catch'
-  | 'ship_reentry'
-  | 'ship_flip'
-  | 'ship_catch'
-  | 'restacking';
+// The stage-pose and mission-phase contracts live in types.ts; these names are kept for sim callers.
+export type SimRocketFlameKind = RocketFlameKind;
+export type SimRocketStagePose = RocketStagePose;
+export type SimStarshipMissionPhase = StarshipMissionPhase;
 
 export interface SimLaunchingRocket {
   id: number;

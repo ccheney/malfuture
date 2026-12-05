@@ -7,6 +7,7 @@ import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
 import { VERTEX_STRIDE_BYTES, bindVertexLayout } from '../gl.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
+import { LAUNCHPAD_STACK, parkedStackPose } from '../../game/launchpadStack.js';
 import {
   getUnitSecondaryMotion,
   getUnitVeterancyStyle,
@@ -488,7 +489,7 @@ export const entityPassMethods = {
         sy = Math.max(0.06, 1.0 - open * 0.94);
         ty = -open * 0.56;
       } else if (role === 'catchCarriage') {
-        ty = constructing ? 0 : clamp(numVal(entity.catchCarriageY, 2.2), 0, 6.2);
+        ty = constructing ? 0 : clamp(numVal(entity.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY);
       } else if (role === 'chopstickL') {
         const close = constructing ? 0 : clamp(numVal(entity.catchArmClose, 0.25), 0, 1);
         ry = -0.42 * (1 - close);
@@ -585,7 +586,11 @@ export const entityPassMethods = {
         const buildProg = optNum(entity.buildProgress);
         const constructing = isBuilding && buildProg !== undefined && buildProg < 1.0;
         const isCarriage = parentPart.role === 'catchCarriage';
-        const pTy = isCarriage ? (constructing ? 0 : clamp(numVal(entity.catchCarriageY, 2.2), 0, 6.2)) : 0;
+        const pTy = isCarriage
+          ? constructing
+            ? 0
+            : clamp(numVal(entity.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY)
+          : 0;
         const pYaw = isCarriage
           ? 0
           : constructing
@@ -884,6 +889,9 @@ export const entityPassMethods = {
             : rocketStage === 'building_sat'
               ? 1.25
               : 0.95;
+        // Same frame as the sim's flight poses (world units above the pad, pad yaw, one stage scale),
+        // so the stack does not jump at liftoff or at the end of the restack.
+        const parked = parkedStackPose(wx, wy, wz);
 
         pushItem(
           b,
@@ -891,13 +899,13 @@ export const entityPassMethods = {
           false,
           inCamera,
           inShadow,
-          wx,
-          wy + 0.56 * bSy,
-          wz,
-          0,
-          1.0,
-          boosterScaleY,
-          1.0,
+          parked.booster.x,
+          parked.booster.y,
+          parked.booster.z,
+          parked.booster.yaw,
+          parked.booster.scale,
+          parked.booster.scale * boosterScaleY,
+          parked.booster.scale,
           encodeObjectId(objCounter++),
           teamCols,
           padGlow,
@@ -914,13 +922,13 @@ export const entityPassMethods = {
             false,
             inCamera,
             inShadow,
-            wx,
-            wy + 3.66 * bSy,
-            wz,
-            0,
-            1.0,
-            shipScaleY,
-            1.0,
+            parked.ship.x,
+            parked.ship.y,
+            parked.ship.z,
+            parked.ship.yaw,
+            parked.ship.scale,
+            parked.ship.scale * shipScaleY,
+            parked.ship.scale,
             encodeObjectId(objCounter++),
             teamCols,
             padGlow,
@@ -960,9 +968,9 @@ export const entityPassMethods = {
                 bStage.y,
                 bStage.z,
                 bStage.yaw,
-                1.05,
-                1.05,
-                1.05,
+                LAUNCHPAD_STACK.stageScale,
+                LAUNCHPAD_STACK.stageScale,
+                LAUNCHPAD_STACK.stageScale,
                 encodeObjectId(objCounter++),
                 teamCols,
                 bStage.throttle > 0.1 ? 1.85 : 1.1,
@@ -993,9 +1001,9 @@ export const entityPassMethods = {
                 sStage.y,
                 sStage.z,
                 sStage.yaw,
-                1.05,
-                1.05,
-                1.05,
+                LAUNCHPAD_STACK.stageScale,
+                LAUNCHPAD_STACK.stageScale,
+                LAUNCHPAD_STACK.stageScale,
                 encodeObjectId(objCounter++),
                 teamCols,
                 sStage.flameKind === 'reentry_plasma' ? 2.15 : sStage.throttle > 0.1 ? 1.85 : 1.15,
