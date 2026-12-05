@@ -596,8 +596,9 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
   },
   {
     // #81: the small start-view kit. 3x3, lit, a skyline sign on its nucleus, no feed, short spacing, so
-    // it fits the far corners of a spawn's opening frame where the theme's 5x5 kits do not. Only the
-    // start-view pass draws it, after the theme's own kits.
+    // it fits the far corners of a spawn's opening frame where the theme's 5x5 kits do not. Every part is
+    // passable, so it never lengthens a walk out of a base. Only the start-view pass draws it, after the
+    // theme's own kits.
     id: 'skyline_sign_kiosk',
     name: 'Skyline Sign Kiosk',
     zones: ALL_ZONES,
@@ -612,17 +613,16 @@ export const TIER2_SCATTER_KITS: readonly SceneKit[] = [
       footprint: [3, 3],
     },
     access: 'none',
-    nucleus: { propType: 'holoBillboard', dx: 0, dz: 0, surface: 'land' },
+    nucleus: { propType: 'neonLanternArch', dx: 0, dz: 0, surface: 'land', blocksPath: false },
     satellites: [
-      { propType: 'neonSign', dx: 1, dz: 0, surface: 'land', optional: true },
-      { propType: 'streetLamp', dx: -1, dz: 0, surface: 'land', blocksPath: false, optional: true },
+      { propType: 'hologramProjectorPad', dx: 0, dz: 1, surface: 'land', blocksPath: false, optional: true },
     ],
     ground: { padRadius: 0, padBiome: 'none', markings: 'none', stain: 'none' },
     lights: [{ dx: 0, dz: 0, y: 2.4, color: '#ff4fd8', radius: 8, intensity: 0.7, dynamic: false }],
     emitters: [{ dx: 0, dz: 0, kind: 'hologram', intensity: 0.6, color: '#ff4fd8' }],
     signs: [],
     states: ['intact'],
-    blocking: 'offLane',
+    blocking: 'none',
     maxCount: 6,
     startViewOnly: true,
   },
