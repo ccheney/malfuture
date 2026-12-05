@@ -228,7 +228,7 @@ test('Shared terrain fields, widened lanes, and land-use zones are pure, complet
     const src = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
     assert.equal(/\bfrom\s+['"][^'"]*(?:engine|ui|ai)\b/.test(src), false, `${relPath} must not import engine/ui/ai`);
     assert.equal(
-      /\b(?:Math\.(?:sin|cos|tan|atan2|pow|exp|log|sqrt|random)|Date\.now|window|document)\b/.test(src),
+      /\b(?:Math\.(?:sin|cos|tan|atan2|pow|exp|log|sqrt|hypot|random)|Date\.now|window|document)\b/.test(src),
       false,
       `${relPath} must be pure and free of transcendental maths`
     );
@@ -365,7 +365,7 @@ test('SceneKit contract and deterministic sceneComposer preserve base keepout, s
     const src = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
     assert.equal(/\bfrom\s+['"][^'"]*(?:engine|ui|ai)\b/.test(src), false, `${relPath} must not import engine/ui/ai`);
     assert.equal(
-      /\b(?:Math\.(?:sin|cos|tan|atan2|pow|exp|log|sqrt|random)|Date\.now|window|document)\b/.test(src),
+      /\b(?:Math\.(?:sin|cos|tan|atan2|pow|exp|log|sqrt|hypot|random)|Date\.now|window|document)\b/.test(src),
       false,
       `${relPath} must remain pure and free of transcendental maths`
     );
