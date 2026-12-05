@@ -1433,6 +1433,30 @@ function stampWetPadBox(
  * in hazard family hues, scorch/oil/acid outfall stains, scene pad wet-reflect
  * hooks, and visible track link tinting.
  */
+/**
+ * Side of the bend at B for a road running A -> B -> C, in world X/Z (+X east, +Z south, so the right
+ * of a heading (dx, dz) is (-dz, dx)). 'straight' when the turn is gentler than acos(0.85) or a leg
+ * is too short to tell.
+ */
+export function classifyRoadBend(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number
+): 'left' | 'right' | 'straight' {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const nx = cx - bx;
+  const nz = cz - bz;
+  const dLen = Math.hypot(dx, dz);
+  const nLen = Math.hypot(nx, nz);
+  if (dLen <= 0 || nLen <= 2) return 'straight';
+  if ((dx * nx + dz * nz) / (dLen * nLen) >= 0.85) return 'straight';
+  return dx * nz - dz * nx > 0 ? 'right' : 'left';
+}
+
 export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike | null | undefined): void {
   const texSize = state.size;
   const mapTiles = map?.width || map?.size || MAP_SIZE;
@@ -1738,17 +1762,12 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
         if (segLen < 4) continue;
         const yaw = Math.atan2(bx - ax, bz - az);
 
-        // Check turn angle to next segment
+        // The turn arrow is a forward-right arrow, so it marks right bends only; a left bend keeps the
+        // straight arrow (decal ids are 4 bits and all 16 are used, so there is no mirrored tile).
         let isTurn = false;
         if (p + 2 < link.path.length && link.path[p + 2]) {
           const ptC = link.path[p + 2];
-          const nx = (ptC[0] + 0.5) * TILE_SIZE - bx;
-          const nz = (ptC[1] + 0.5) * TILE_SIZE - bz;
-          const nLen = Math.hypot(nx, nz);
-          if (nLen > 2) {
-            const dot = ((bx - ax) / segLen) * (nx / nLen) + ((bz - az) / segLen) * (nz / nLen);
-            if (dot < 0.85) isTurn = true;
-          }
+          isTurn = classifyRoadBend(ax, az, bx, bz, (ptC[0] + 0.5) * TILE_SIZE, (ptC[1] + 0.5) * TILE_SIZE) === 'right';
         }
 
         if (p === 0 && link.cls === 'highway') {

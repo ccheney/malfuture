@@ -758,3 +758,19 @@ test('reactive signs: a landmark captured in fog paints nothing new; once seen, 
     globalThis.document = prevDoc;
   }
 });
+
+// ============================================================================
+// #95 Turn arrows mark right bends only (+X east, +Z south)
+// ============================================================================
+test('road bends: the forward-right turn arrow is chosen for right bends only (#95)', async () => {
+  const { classifyRoadBend } = await import('../src/engine/render/groundLayers.js');
+  // East then south: a right turn. East then north: a left turn.
+  assert.equal(classifyRoadBend(0, 0, 10, 0, 10, 10), 'right');
+  assert.equal(classifyRoadBend(0, 0, 10, 0, 10, -10), 'left');
+  // North then east: right. North then west: left.
+  assert.equal(classifyRoadBend(0, 0, 0, -10, 10, -10), 'right');
+  assert.equal(classifyRoadBend(0, 0, 0, -10, -10, -10), 'left');
+  // Gentle bends and a too-short next leg read as straight.
+  assert.equal(classifyRoadBend(0, 0, 10, 0, 20, 3), 'straight');
+  assert.equal(classifyRoadBend(0, 0, 10, 0, 11, 1), 'straight');
+});
