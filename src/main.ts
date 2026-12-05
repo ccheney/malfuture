@@ -18,7 +18,17 @@ import { AudioEngine } from './engine/audio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import { createModelLibrary } from './assets/models.js';
-import { SIM_DT, FACTIONS, MAPS, BUILDINGS, UNITS, RESEARCH, POWERS, getDefName } from './game/config.js';
+import {
+  SIM_DT,
+  FACTIONS,
+  MAPS,
+  BUILDINGS,
+  UNITS,
+  RESEARCH,
+  POWERS,
+  getDefName,
+  getHoloCueMeta,
+} from './game/config.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
 import {
@@ -2485,7 +2495,10 @@ async function main(): Promise<void> {
           currentlyPaused: priorPaused,
         });
       } else if (action === 'manual') {
-        dialogs.openHelp({ currentlyPaused: priorPaused });
+        dialogs.openHelp({
+          currentlyPaused: priorPaused,
+          factionId: sim?.teams?.[getLocalTeam()]?.faction || currentMatchOpts.playerFaction || 'ironbloom',
+        });
       } else if (action === 'skirmish') {
         dialogs.openSkirmish({ isPauseMenu: true, currentlyPaused: priorPaused, settings });
       }
@@ -2994,7 +3007,11 @@ async function main(): Promise<void> {
       music.setManualMode(manual);
       audio.playClick();
     },
-    onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
+    onOpenHelp: () =>
+      dialogs.openHelp({
+        currentlyPaused: uiState.paused,
+        factionId: sim?.teams?.[getLocalTeam()]?.faction || currentMatchOpts.playerFaction || 'ironbloom',
+      }),
     onOpenMenu: () => {
       const localTeam = getLocalTeam();
       const facId = String(sim?.teams?.[localTeam]?.faction || settings?.playerFaction || '');
@@ -3720,7 +3737,11 @@ async function main(): Promise<void> {
     },
     onToggleMute: toggleMute,
     onToggleMusic: toggleMusicMute,
-    onOpenHelp: () => dialogs.openHelp({ currentlyPaused: uiState.paused }),
+    onOpenHelp: () =>
+      dialogs.openHelp({
+        currentlyPaused: uiState.paused,
+        factionId: sim?.teams?.[getLocalTeam()]?.faction || currentMatchOpts.playerFaction || 'ironbloom',
+      }),
     onOpenTechTree: openTechTree,
     onOpenSettings: openSettingsModal,
     onJumpToAlert: jumpToAlert,
@@ -3848,12 +3869,9 @@ async function main(): Promise<void> {
     enemy_detected: '⚠ ENEMY DETECTED — [B] JUMP',
     under_attack: '⚠ BASE UNDER ATTACK — [B] JUMP',
     unit_under_attack: '⚠ UNIT UNDER ATTACK — [B] JUMP',
-    low_power: '⚡ LOW POWER',
-    silos_full: '◈ SILOS NEEDED',
     construction_complete: '✓ CONSTRUCTION COMPLETE',
     unit_ready: '✓ UNIT READY',
     research_complete: '✦ RESEARCH COMPLETE',
-    superweapon_ready: '✦ SUPERWEAPON READY — [B] JUMP',
     insufficient_funds: '$ INSUFFICIENT FUNDS',
     relic_detected: '◆ SINGULARITY CORE DETECTED',
     relic_picked_up: '◆ SINGULARITY CORE RECOVERED',
@@ -3863,13 +3881,25 @@ async function main(): Promise<void> {
     enemy_relic_socketed: '⚠ ENEMY SOCKETED SINGULARITY CORE',
     relic_stolen: '◆ SINGULARITY CORE STOLEN',
     relay_captured: '✦ SALVAGE RELAY CAPTURED',
-    harvester_under_attack: '⚠ HARVESTER UNDER ATTACK — [B] JUMP',
     cache_recovered: '◈ SUPPLY CACHE RECOVERED',
     tech_captured: '⚡ NEUTRAL TECH LANDMARK ONLINE',
     orbital_warning: '☄ ORBITAL DERELICT RE-ENTRY WARNING',
     ion_storm: '⚡ VITRIX ION STORM INBOUND',
     bridge_destroyed: '✕ TRANSIT BRIDGE COLLAPSED',
     path_blocked: '⚠ HARVESTER / SALVAGER PATH BLOCKED — CLEAR OBSTRUCTION OR BUILD A GATE — [B] JUMP',
+  };
+  // Cues whose toast names faction kit: the text is the faction's holo-comms title (#125).
+  const THEMED_ANNOUNCE_TOASTS: Record<string, readonly [string, string]> = {
+    low_power: ['⚡', ''],
+    silos_full: ['◈', ''],
+    superweapon_ready: ['✦', ' — [B] JUMP'],
+    harvester_under_attack: ['⚠', ' — [B] JUMP'],
+  };
+  const announceToastText = (cue: string | undefined, faction: string): string | undefined => {
+    if (!cue) return undefined;
+    const themed = THEMED_ANNOUNCE_TOASTS[cue];
+    if (themed) return `${themed[0]} ${getHoloCueMeta(cue, faction).title}${themed[1]}`;
+    return ANNOUNCE_TOASTS[cue];
   };
 
   const dispatchAudioCues = () => {
@@ -3900,7 +3930,7 @@ async function main(): Promise<void> {
               audio.playRadarPing?.(ev.pingKind, fac);
               handledAlert = true;
             }
-            const toastMsg = (ev.cue ? ANNOUNCE_TOASTS[ev.cue] : undefined) || ev.label || null;
+            const toastMsg = announceToastText(ev.cue, fac) || ev.label || null;
             if (toastMsg) {
               hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800);
             }
@@ -3993,6 +4023,18 @@ async function main(): Promise<void> {
           case 'rocket_launch':
             audio.playRocketLaunch?.(wx, wz, fac);
             music.notifyCombat(2.2, true);
+            break;
+          case 'stage_sep':
+            audio.playStageSep?.(wx, wz, fac);
+            break;
+          case 'sonic_boom':
+            audio.playSonicBoom?.(wx, wz, fac);
+            break;
+          case 'sat_deploy':
+            audio.playSatDeploy?.(wx, wz, fac);
+            break;
+          case 'mechazilla_catch':
+            audio.playMechazillaCatch?.(wx, wz, fac);
             break;
           case 'sat_burnup':
             audio.playSatBurnup?.(wx, wz, fac);

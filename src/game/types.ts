@@ -7,6 +7,31 @@
 export const MAPGEN_VERSION = 3;
 
 export type PlaceKind = 'base' | 'district' | 'scene' | 'resource' | 'junction' | 'portal';
+export type StarshipMissionPhase =
+  | 'liftoff'
+  | 'stage_sep'
+  | 'booster_return'
+  | 'sat_deploy'
+  | 'booster_catch'
+  | 'ship_reentry'
+  | 'ship_flip'
+  | 'ship_catch'
+  | 'restacking';
+export type RocketFlameKind = 'none' | 'raptor_amber' | 'vacuum_cyan' | 'landing_gold' | 'reentry_plasma';
+
+export interface RocketStagePose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  throttle: number;
+  flameKind: RocketFlameKind;
+  caught: boolean;
+  crashed: boolean;
+  visible: boolean;
+}
 export type LinkClass = 'highway' | 'arterial' | 'track' | 'maglev' | 'power' | 'pipeline';
 export type CrossingKind = 'ford' | 'bridge' | 'causeway' | 'viaduct' | 'tunnel';
 
@@ -132,12 +157,6 @@ export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rust
 
 export type FactionSelectionId = FactionId | 'random';
 
-export interface FactionOverrideText {
-  name?: string;
-  short?: string;
-  desc?: string;
-}
-
 export interface FactionDef {
   id: FactionId | string;
   name: string;
@@ -164,11 +183,6 @@ export interface FactionDef {
   secondaryColor: string;
   accentColor?: string;
   glowColor?: string;
-  buildingNames?: Record<string, string>;
-  buildingShorts?: Record<string, string>;
-  unitNames?: Record<string, string>;
-  unitShorts?: Record<string, string>;
-  descriptions?: Record<string, string>;
 }
 
 export interface WeaponDef {
@@ -210,7 +224,6 @@ export interface BuildingDef {
   prereq: string[];
   buildable: boolean;
   desc: string;
-  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
   nonEssentialForVictory?: boolean;
   spawnsHarvester?: boolean;
   spawnsSalvager?: boolean;
@@ -270,7 +283,6 @@ export interface UnitDef {
   radResist: number;
   weapon: WeaponDef | null;
   desc: string;
-  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
   isEngineer?: boolean;
   cargoCapacity?: number;
   cargoCap?: number;
@@ -310,7 +322,6 @@ export interface ResearchDef {
   buildTime: number;
   prereq: string[];
   desc: string;
-  factionNames?: Partial<Record<FactionId, FactionOverrideText>>;
 }
 
 export interface PowerDef {
@@ -499,6 +510,10 @@ export interface BuildingState {
   rocketProgress?: number;
   rocketTimer?: number;
   rocketDuration?: number;
+  flightCount?: number;
+  catchCarriageY?: number;
+  catchArmClose?: number;
+  missionPhase?: StarshipMissionPhase | '';
   rallyPoint: { x: number; z: number } | null;
   [key: string]: unknown;
 }

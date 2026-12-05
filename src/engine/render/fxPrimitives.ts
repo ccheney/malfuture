@@ -8,6 +8,7 @@ import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
 import { getStarlinkPositions } from '../../game/sim/buildingsAndPowers.js';
+import { LAUNCHPAD_STACK } from '../../game/launchpadStack.js';
 import { VERTEX_STRIDE_FLOATS } from '../gl.js';
 import type {
   CameraLike,
@@ -555,8 +556,15 @@ export const fxPrimitivesMethods = {
     const perpZ = dirX;
 
     const prog = sat.progress ?? 0.5;
-    const edgeFade = clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.0, 1.0);
-    if (edgeFade < 0.01) return;
+    const isFinalPass = (sat.passesRemaining ?? 1) <= 1;
+    const nodeFade = isFinalPass
+      ? clamp(prog / 0.05, 0.0, 1.0)
+      : clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.0, 1.0);
+    if (nodeFade < 0.01) return;
+    // Fade/flicker the ground SAR scan beam from 68% -> 75% on final pass to telegraph burn-up
+    const decayFlicker =
+      isFinalPass && prog > 0.68 ? clamp((0.75 - prog) / 0.07, 0.08, 1.0) * (0.72 + 0.28 * Math.sin(time * 36.0)) : 1.0;
+    const edgeFade = nodeFade * decayFlicker;
 
     const sy = this.sampleTerrainHeight(sat.x, sat.z) + 0.18;
 
@@ -644,7 +652,7 @@ export const fxPrimitivesMethods = {
       const gy = satAltY + (k % 2 === 0 ? 0.9 : 0.0);
       nodeCoords.push({ x: gx, y: gy, z: gz });
       const coreSize = k === 0 ? 0.62 : 0.46;
-      this._pushBillboardQuad(gx, gy, gz, coreSize, coreSize, camera, glintCol, 2.35, 0.92 * edgeFade, 1.0, 1);
+      this._pushBillboardQuad(gx, gy, gz, coreSize, coreSize, camera, glintCol, 2.35, 0.92 * nodeFade, 1.0, 1);
       // Faint downlink beam thread tying orbital nodes directly to the scanning SAR swath
       if (k === 0 || k === 2) {
         this._pushGroundLine(
@@ -671,7 +679,7 @@ export const fxPrimitivesMethods = {
         [gx - perpX * wingSpan + dirX * wingChord, gy, gz - perpZ * wingSpan + dirZ * wingChord],
         wingCol,
         1.4,
-        0.78 * edgeFade,
+        0.78 * nodeFade,
         0.0,
         1
       );
@@ -682,7 +690,7 @@ export const fxPrimitivesMethods = {
         [gx + perpX * 0.38 + dirX * wingChord, gy, gz + perpZ * 0.38 + dirZ * wingChord],
         wingCol,
         1.4,
-        0.78 * edgeFade,
+        0.78 * nodeFade,
         0.0,
         1
       );
@@ -697,13 +705,13 @@ export const fxPrimitivesMethods = {
         0.08,
         PALETTE.vitrix.voltaicCore,
         1.65,
-        0.38 * edgeFade,
+        0.38 * nodeFade,
         1
       );
       // Inter-satellite optical laser link
       if (k > 0) {
         const prev = nodeCoords[k - 1];
-        this._pushGroundLine(prev.x, prev.y, prev.z, gx, gy, gz, 0.055, laserCol, 1.9, 0.46 * edgeFade, 1);
+        this._pushGroundLine(prev.x, prev.y, prev.z, gx, gy, gz, 0.055, laserCol, 1.9, 0.46 * nodeFade, 1);
       }
     }
 
@@ -722,14 +730,291 @@ export const fxPrimitivesMethods = {
 
     const flameCore: RgbTuple = [1.0, 0.94, 0.72];
     const flameOuter: RgbTuple = [1.0, 0.48, 0.12];
+    const vacuumCore: RgbTuple = [0.76, 0.96, 1.0];
+    const vacuumOuter: RgbTuple = [0.28, 0.66, 1.0];
+    const landingGold: RgbTuple = [1.0, 0.84, 0.38];
     const reEntryPlasma: RgbTuple = [1.0, 0.56, 0.14];
     const reEntryCrimson: RgbTuple = [1.0, 0.22, 0.08];
+
+    // Cryogenic pad venting wisps while stacked and armed for launch
+    const buildings = sim?.buildings || [];
+    for (let bi = 0; bi < buildings.length; bi++) {
+      const b = buildings[bi];
+      if (!b || (b.hp ?? 0) <= 0 || b.type !== 'launchpad' || (b.buildProgress ?? 1) < 0.99) continue;
+      if (b.rocketStage !== 'ready_to_launch') continue;
+      const bTeam = numVal(b.team, 0);
+      if (!this._isFriendlyTeam(sim, bTeam) && !this._isBuildingExplored(sim, b.tx ?? 0, b.tz ?? 0, 4, 4)) continue;
+      if (this._randP() < 0.32) {
+        const bx = numVal(b.x, 0);
+        const bz = numVal(b.z, 0);
+        const vyOff = 1.6 + this._randP() * 3.4;
+        const ang = this._randP() * Math.PI * 2;
+        this._pushParticle({
+          kind: 'smoke',
+          x: bx + Math.cos(ang) * 0.45,
+          y: (b.y ?? this.sampleTerrainHeight(bx, bz)) + vyOff,
+          z: bz + Math.sin(ang) * 0.45,
+          vx: Math.cos(ang) * 0.55 + 0.35,
+          vy: 0.45 + this._randP() * 0.45,
+          vz: Math.sin(ang) * 0.55,
+          size: 0.28,
+          endSize: 0.95,
+          life: 0.95,
+          maxLife: 0.95,
+          gravity: -0.2,
+          drag: 1.6,
+          bounce: 0.0,
+          rot: this._randP() * Math.PI * 2,
+          vrot: 1.2,
+          r: 0.86,
+          g: 0.94,
+          b: 1.0,
+          emissive: 0.45,
+          alpha: 0.3,
+          fxMode: 1.0,
+        });
+      }
+    }
+
+    const drawStagePlume = (
+      stage: {
+        x: number;
+        y: number;
+        z: number;
+        yaw: number;
+        pitch: number;
+        throttle: number;
+        flameKind: string;
+        crashed?: boolean;
+        visible?: boolean;
+      },
+      seedIdx: number,
+      baseLen: number
+    ): void => {
+      if (!stage || stage.crashed || stage.visible === false) return;
+      const sinP = Math.sin(stage.pitch || 0);
+      const cosP = Math.cos(stage.pitch || 0);
+      const ux = Math.sin(stage.yaw || 0);
+      const uz = Math.cos(stage.yaw || 0);
+      const ex = -ux * sinP;
+      const ey = -cosP;
+      const ez = -uz * sinP;
+      const groundY = this.sampleTerrainHeight(stage.x, stage.z);
+      const alt = Math.max(0, stage.y - groundY);
+      const flicker = 0.85 + 0.15 * Math.sin(time * 28.0 + seedIdx * 2.1);
+
+      if (stage.flameKind === 'reentry_plasma' && stage.throttle > 0.05) {
+        // Belly thermal shield plasma glow (+Z local belly faces down during +80 deg pitch)
+        const bx = stage.x + ux * cosP * 0.42;
+        const by = stage.y - sinP * 0.42;
+        const bz = stage.z + uz * cosP * 0.42;
+        const pScale = stage.throttle;
+        this._pushBillboardQuad(
+          bx,
+          by,
+          bz,
+          1.45 * flicker * pScale,
+          1.45 * flicker * pScale,
+          camera,
+          reEntryPlasma,
+          3.4,
+          0.78 * pScale,
+          1.0,
+          1
+        );
+        this._pushBillboardQuad(
+          bx,
+          by,
+          bz,
+          2.25 * flicker * pScale,
+          2.25 * flicker * pScale,
+          camera,
+          reEntryCrimson,
+          2.4,
+          0.42 * pScale,
+          1.0,
+          1
+        );
+        this._pushTaperedBeam(
+          bx,
+          by,
+          bz,
+          bx + ux * 2.4,
+          by + 2.8,
+          bz + uz * 2.4,
+          0.78 * pScale,
+          0.12,
+          camera,
+          reEntryPlasma,
+          2.9,
+          0.65 * pScale,
+          1
+        );
+        if (this._randP() < 0.65) {
+          this._pushParticle({
+            kind: 'spark',
+            x: bx + (this._randP() - 0.5) * 0.7,
+            y: by + (this._randP() - 0.5) * 0.4,
+            z: bz + (this._randP() - 0.5) * 0.7,
+            vx: ux * (2.2 + this._randP() * 2.5) + (this._randP() - 0.5) * 1.4,
+            vy: 1.8 + this._randP() * 2.2,
+            vz: uz * (2.2 + this._randP() * 2.5) + (this._randP() - 0.5) * 1.4,
+            size: 0.24,
+            endSize: 0.05,
+            life: 0.48,
+            maxLife: 0.48,
+            gravity: 1.5,
+            drag: 1.4,
+            bounce: 0,
+            rot: 0,
+            vrot: 4.0,
+            r: 1.0,
+            g: 0.52,
+            b: 0.14,
+            emissive: 3.0,
+            alpha: 0.9 * pScale,
+            fxMode: 1.0,
+          });
+        }
+        return;
+      }
+
+      const thr = stage.throttle || 0;
+      if (thr <= 0.02 || stage.flameKind === 'none') return;
+
+      const isVac = stage.flameKind === 'vacuum_cyan';
+      const isLand = stage.flameKind === 'landing_gold';
+      const outerCol = isVac ? vacuumOuter : isLand ? flameOuter : flameOuter;
+      const coreCol = isVac ? vacuumCore : isLand ? landingGold : flameCore;
+      const plumeLen = clamp(baseLen * (0.45 + 0.55 * thr) * flicker, 1.2, Math.max(1.2, alt * 0.92));
+      const tx = stage.x + ex * plumeLen;
+      const ty = Math.max(groundY + 0.15, stage.y + ey * plumeLen);
+      const tz = stage.z + ez * plumeLen;
+
+      this._pushTaperedBeam(
+        stage.x,
+        stage.y,
+        stage.z,
+        tx,
+        ty,
+        tz,
+        (isVac ? 0.52 : 0.76) * flicker,
+        (isVac ? 0.92 : 0.28) * flicker,
+        camera,
+        outerCol,
+        isVac ? 3.1 : 2.9,
+        0.88 * thr,
+        1
+      );
+      this._pushTaperedBeam(
+        stage.x,
+        stage.y,
+        stage.z,
+        stage.x + ex * (plumeLen * 0.58),
+        Math.max(groundY + 0.2, stage.y + ey * (plumeLen * 0.58)),
+        stage.z + ez * (plumeLen * 0.58),
+        (isVac ? 0.3 : 0.4) * flicker,
+        0.14 * flicker,
+        camera,
+        coreCol,
+        3.6,
+        0.95 * thr,
+        1
+      );
+      this._pushBillboardQuad(
+        stage.x + ex * 0.15,
+        Math.max(groundY + 0.3, stage.y + ey * 0.15),
+        stage.z + ez * 0.15,
+        1.15 * flicker,
+        1.15 * flicker,
+        camera,
+        coreCol,
+        3.2,
+        0.9 * thr,
+        1.0,
+        0
+      );
+
+      if (alt < 12.0 && !isVac) {
+        const padFade = (1.0 - alt / 12.0) * thr;
+        const shockR = 2.4 + alt * 0.55;
+        const gy = groundY + 0.24;
+        this._pushFxQuad(
+          [stage.x - shockR, gy, stage.z - shockR],
+          [stage.x + shockR, gy, stage.z - shockR],
+          [stage.x + shockR, gy, stage.z + shockR],
+          [stage.x - shockR, gy, stage.z + shockR],
+          flameOuter,
+          2.1,
+          0.46 * padFade,
+          2.0,
+          0
+        );
+      }
+
+      if (this._randP() < 0.72 * thr) {
+        const ang = this._randP() * Math.PI * 2;
+        const radSpd = 0.6 + this._randP() * 2.2;
+        this._pushParticle({
+          kind: 'spark',
+          x: stage.x + (this._randP() - 0.5) * 0.5,
+          y: Math.max(groundY + 0.3, stage.y + ey * 0.4),
+          z: stage.z + (this._randP() - 0.5) * 0.5,
+          vx: ex * 3.5 + Math.cos(ang) * radSpd,
+          vy: ey * 3.5,
+          vz: ez * 3.5 + Math.sin(ang) * radSpd,
+          size: 0.26,
+          endSize: 0.08,
+          life: 0.4,
+          maxLife: 0.4,
+          gravity: 3.0,
+          drag: 1.8,
+          bounce: 0.25,
+          rot: this._randP() * Math.PI * 2,
+          vrot: 5.0,
+          r: coreCol[0],
+          g: coreCol[1],
+          b: coreCol[2],
+          emissive: 2.8,
+          alpha: 0.95,
+          fxMode: 1.0,
+        });
+      }
+      if (!isVac && alt < 10.0 && this._randP() < 0.6 * thr) {
+        const ang = this._randP() * Math.PI * 2;
+        const radSpd = 2.4 + this._randP() * 3.4;
+        this._pushParticle({
+          kind: 'smoke',
+          x: stage.x + Math.cos(ang) * 0.4,
+          y: groundY + 0.6,
+          z: stage.z + Math.sin(ang) * 0.4,
+          vx: Math.cos(ang) * radSpd,
+          vy: 0.8 + this._randP() * 1.3,
+          vz: Math.sin(ang) * radSpd,
+          size: 0.95,
+          endSize: 2.35,
+          life: 0.85,
+          maxLife: 0.85,
+          gravity: -0.5,
+          drag: 2.4,
+          bounce: 0.1,
+          rot: this._randP() * Math.PI * 2,
+          vrot: 1.6,
+          r: 0.82,
+          g: 0.84,
+          b: 0.88,
+          emissive: 0.3,
+          alpha: 0.42,
+          fxMode: 1.0,
+        });
+      }
+    };
 
     for (let sIdx = 0; sIdx < sats.length; sIdx++) {
       const sat = sats[sIdx];
       if (!sat) continue;
 
-      // Ascending orbital rockets: vertical booster flame plume, nozzle fireball, pad shockwave, exhaust smoke
+      // Two-stage Starship flight FX (directional plumes, stage-sep ring, 5 ejected pods, catch sparks)
       const rockets = sat.launchingRockets || [];
       for (let i = 0; i < rockets.length; i++) {
         const r = rockets[i];
@@ -739,119 +1024,105 @@ export const fxPrimitivesMethods = {
         const rtz = Math.floor(r.z / TILE_SIZE);
         if (!this._isFriendlyTeam(sim, rTeam) && !this._isBuildingExplored(sim, rtx - 1, rtz - 1, 2, 2)) continue;
 
-        const groundY = this.sampleTerrainHeight(r.x, r.z);
-        const flicker = 0.85 + 0.15 * Math.sin(time * 28.0 + i * 2.1);
-        const plumeLen = clamp((r.y - groundY) * 0.7 + 1.4, 1.4, 5.2);
-        const plumeBaseY = Math.max(groundY + 0.15, r.y - plumeLen);
-        this._pushVerticalColumn(
-          r.x,
-          plumeBaseY,
-          r.z,
-          Math.max(0.8, r.y - plumeBaseY),
-          0.76 * flicker,
-          camera,
-          flameOuter,
-          2.8,
-          0.88
-        );
-        this._pushVerticalColumn(
-          r.x,
-          Math.max(groundY + 0.25, r.y - plumeLen * 0.55),
-          r.z,
-          Math.max(0.6, plumeLen * 0.55),
-          0.38 * flicker,
-          camera,
-          flameCore,
-          3.4,
-          0.95
-        );
-        this._pushBillboardQuad(
-          r.x,
-          Math.max(groundY + 0.35, r.y - 0.2),
-          r.z,
-          1.25 * flicker,
-          1.25 * flicker,
-          camera,
-          flameCore,
-          3.2,
-          0.9,
-          1.0,
-          0
-        );
+        if (r.booster) {
+          drawStagePlume(r.booster, i * 2, 4.8);
+        }
+        if (r.ship) {
+          drawStagePlume(r.ship, i * 2 + 1, 3.8);
+        }
 
-        const alt = Math.max(0, r.y - groundY);
-        if (alt < 12.0) {
-          const padFade = 1.0 - alt / 12.0;
-          const shockR = 2.4 + alt * 0.55;
-          const gy = groundY + 0.24;
+        const age = numVal(r.age, 0);
+        // Hot-stage separation flash ring
+        if (age >= 4.0 && age <= 4.75 && r.ship) {
+          const ringU = clamp((age - 4.0) / 0.75, 0, 1);
+          const ringR = 1.0 + ringU * 4.5;
+          const sx = r.ship.x;
+          const sy = r.ship.y;
+          const sz = r.ship.z;
           this._pushFxQuad(
-            [r.x - shockR, gy, r.z - shockR],
-            [r.x + shockR, gy, r.z - shockR],
-            [r.x + shockR, gy, r.z + shockR],
-            [r.x - shockR, gy, r.z + shockR],
-            flameOuter,
-            2.1,
-            0.46 * padFade,
-            2.0,
-            0
+            [sx - ringR, sy, sz - ringR],
+            [sx + ringR, sy, sz - ringR],
+            [sx + ringR, sy, sz + ringR],
+            [sx - ringR, sy, sz + ringR],
+            vacuumCore,
+            3.4,
+            (1.0 - ringU) * 0.9,
+            3.0,
+            1
           );
         }
 
-        // Dense exhaust sparks & thermal billowing smoke
-        if (this._randP() < 0.72) {
+        // 5 glowing Starlink payload pods visibly ejected near apogee (T+9.5..12.2s)
+        if (age >= 9.5 && age <= 12.2 && r.ship) {
+          const deployU = clamp((age - 9.5) / 2.7, 0, 1);
+          const ux = numVal(r.dirX, Math.SQRT1_2);
+          const uz = numVal(r.dirZ, Math.SQRT1_2);
+          const px = -uz;
+          const pz = ux;
+          const fade = Math.sin(Math.min(1, deployU * 4) * Math.PI * 0.5) * (1.0 - deployU * deployU);
+          for (let k = 0; k < 5; k++) {
+            const sideSign = k === 0 ? 0 : k % 2 === 1 ? 1 : -1;
+            const dAlong = (2.5 + k * 2.1) * deployU;
+            const dLat = sideSign * (1.2 + Math.floor(k / 2) * 0.85) * deployU;
+            const gx = r.ship.x + ux * dAlong + px * dLat;
+            const gy = r.ship.y + 1.2 * deployU + (k % 2) * 0.35;
+            const gz = r.ship.z + uz * dAlong + pz * dLat;
+            this._pushBillboardQuad(gx, gy, gz, 0.52, 0.52, camera, vacuumCore, 3.4, 0.95 * fade, 1.0, 1);
+          }
+        }
+
+        // Flip-and-burn Mach shock ring
+        if (age >= 16.5 && age <= 17.5 && r.ship) {
+          const ringU = clamp((age - 16.5) / 1.0, 0, 1);
+          const ringR = 1.2 + ringU * 5.0;
+          const sx = r.ship.x;
+          const sy = r.ship.y;
+          const sz = r.ship.z;
+          this._pushFxQuad(
+            [sx - ringR, sy, sz - ringR],
+            [sx + ringR, sy, sz - ringR],
+            [sx + ringR, sy, sz + ringR],
+            [sx - ringR, sy, sz + ringR],
+            landingGold,
+            3.0,
+            (1.0 - ringU) * 0.78,
+            3.0,
+            1
+          );
+        }
+
+        // Hydraulic catch sparks on Mechazilla chopstick clamp
+        const isBoosterClamp = !r.padDestroyed && age >= 12.85 && age <= 13.45;
+        const isShipClamp = !r.padDestroyed && age >= 19.95 && age <= 20.55;
+        if ((isBoosterClamp || isShipClamp) && this._randP() < 0.75) {
+          const cy =
+            (r.padY ?? this.sampleTerrainHeight(r.x, r.z)) +
+            (isShipClamp
+              ? LAUNCHPAD_STACK.shipHoverY + LAUNCHPAD_STACK.shipPinY
+              : LAUNCHPAD_STACK.boosterHoverY + LAUNCHPAD_STACK.boosterPinY);
           const ang = this._randP() * Math.PI * 2;
-          const radSpd = 0.6 + this._randP() * 2.2;
           this._pushParticle({
             kind: 'spark',
-            x: r.x + (this._randP() - 0.5) * 0.5,
-            y: Math.max(groundY + 0.3, r.y - 0.5),
-            z: r.z + (this._randP() - 0.5) * 0.5,
-            vx: Math.cos(ang) * radSpd,
-            vy: -(2.5 + this._randP() * 3.8),
-            vz: Math.sin(ang) * radSpd,
-            size: 0.28,
-            endSize: 0.08,
-            life: 0.42,
-            maxLife: 0.42,
-            gravity: 3.5,
+            x: (r.padX ?? r.x) + (this._randP() - 0.5) * 0.9,
+            y: cy + (this._randP() - 0.5) * 0.4,
+            z: (r.padZ ?? r.z) + (this._randP() - 0.5) * 0.9,
+            vx: Math.cos(ang) * (1.5 + this._randP() * 2.5),
+            vy: 0.6 + this._randP() * 1.4,
+            vz: Math.sin(ang) * (1.5 + this._randP() * 2.5),
+            size: 0.24,
+            endSize: 0.05,
+            life: 0.38,
+            maxLife: 0.38,
+            gravity: 4.5,
             drag: 1.8,
-            bounce: 0.3,
-            rot: this._randP() * Math.PI * 2,
-            vrot: 5.0,
+            bounce: 0.2,
+            rot: 0,
+            vrot: 6,
             r: 1.0,
-            g: 0.72,
-            b: 0.24,
-            emissive: 2.8,
+            g: 0.85,
+            b: 0.32,
+            emissive: 3.2,
             alpha: 0.95,
-            fxMode: 1.0,
-          });
-        }
-        if (this._randP() < 0.55) {
-          const ang = this._randP() * Math.PI * 2;
-          const isLow = alt < 8.0;
-          const radSpd = isLow ? 2.5 + this._randP() * 3.5 : 0.6 + this._randP() * 1.4;
-          this._pushParticle({
-            kind: 'smoke',
-            x: r.x + Math.cos(ang) * 0.35,
-            y: isLow ? groundY + 0.6 : Math.max(groundY + 0.5, r.y - 1.4),
-            z: r.z + Math.sin(ang) * 0.35,
-            vx: Math.cos(ang) * radSpd,
-            vy: isLow ? 0.8 + this._randP() * 1.4 : -0.8,
-            vz: Math.sin(ang) * radSpd,
-            size: isLow ? 0.95 : 0.65,
-            endSize: isLow ? 2.4 : 1.7,
-            life: 0.85,
-            maxLife: 0.85,
-            gravity: -0.6,
-            drag: 2.4,
-            bounce: 0.1,
-            rot: this._randP() * Math.PI * 2,
-            vrot: 1.6,
-            r: 0.82,
-            g: 0.84,
-            b: 0.88,
-            emissive: 0.3,
-            alpha: 0.42,
             fxMode: 1.0,
           });
         }

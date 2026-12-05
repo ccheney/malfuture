@@ -14,8 +14,18 @@ import {
   VETERANCY,
   YARD_TIERS,
   getDefDesc,
+  getDefName,
+  getDefShort,
+  getRoleTagLabel,
+  getVetRankName,
+  getYardTierName,
 } from './config.js';
 import { clamp } from '../engine/math.js';
+
+/** "HIVE-TITAN" -> "Hive-Titan": card shorts read as names in chips such as the leviathan aura. */
+function titleCaseShort(short: string): string {
+  return short.toLowerCase().replaceAll(/(^|[\s-])([a-z])/g, (_m, sep: string, ch: string) => sep + ch.toUpperCase());
+}
 import type {
   BuildingDef,
   BuildingState,
@@ -32,6 +42,18 @@ import type {
 } from './types.js';
 
 export type { EntityInspectorData, EntityStatBadge, EntityStatRow, MultiSelectionSummary };
+
+export const STARSHIP_PHASE_LABELS: Record<string, string> = {
+  liftoff: 'LIFTOFF',
+  stage_sep: 'STAGE SEP',
+  booster_return: 'BOOSTER RETURN',
+  sat_deploy: 'DEPLOYING SATS',
+  booster_catch: 'BOOSTER CATCH',
+  ship_reentry: 'SHIP RE-ENTRY',
+  ship_flip: 'FLIP & BURN',
+  ship_catch: 'STARSHIP CATCH',
+  restacking: 'RESTACKING',
+};
 
 type EntityLike = UnitState | BuildingState;
 
@@ -135,7 +157,7 @@ export function getEntityInspectorData(
         : `T${buildingDef.tier || 1}`;
     if (entity.type === 'yard') {
       const yTier = clamp(Math.round(buildingEntity.yardTier || 1), 1, 4) as 1 | 2 | 3 | 4;
-      const tierName = YARD_TIERS[yTier]?.name || 'Command Hub';
+      const tierName = getYardTierName(yTier, factionId);
       role = `${tierTxt} ${tierName}`;
     } else if (buildingDef.isWall) {
       const wTier = buildingEntity.wallTier || sim.getWallTier?.(team) || 1;
@@ -147,16 +169,18 @@ export function getEntityInspectorData(
     } else if (buildingDef.power > 0) {
       role = `${tierTxt} Power Grid`;
     } else {
-      role = `${tierTxt} ${buildingDef.uiCategory ? buildingDef.uiCategory.replace(/^./, (c) => c.toUpperCase()) : 'Structure'}`;
+      role = `${tierTxt} ${buildingDef.uiCategory ? buildingDef.uiCategory.replace(/^./, (c) => c.toUpperCase()) : getRoleTagLabel('structure', factionId)}`;
     }
   } else if (unitDef) {
     const moveTxt = unitDef.flying
-      ? 'Air'
-      : unitDef.maglev
-        ? 'Maglev'
-        : unitDef.category === 'droid'
-          ? 'Droid'
-          : 'Vehicle';
+      ? getRoleTagLabel('air', factionId)
+      : unitDef.isLeviathan
+        ? getRoleTagLabel('hero', factionId)
+        : unitDef.maglev
+          ? 'Maglev'
+          : unitDef.category === 'droid'
+            ? getRoleTagLabel('droid', factionId)
+            : getRoleTagLabel('vehicle', factionId);
     role = `T${unitDef.tier || 1} ${moveTxt}`;
   }
 
@@ -209,26 +233,54 @@ export function getEntityInspectorData(
 
   // Research chips applicable to this entity
   if (!isBuilding && entity.type !== 'harvester' && research.has('upg_armor_hp')) {
-    buffs.push({ label: 'Composite Armor +20% HP', kind: 'buff', title: RESEARCH.upg_armor_hp?.desc });
+    buffs.push({
+      label: `${getDefName(RESEARCH.upg_armor_hp, factionId)} +20% HP`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_armor_hp, factionId),
+    });
   }
   if ((def.weapon || entity.weapon) && research.has('upg_voltaic_ammo')) {
-    buffs.push({ label: 'Voltaic Ammo +25% DMG', kind: 'buff', title: RESEARCH.upg_voltaic_ammo?.desc });
+    buffs.push({
+      label: `${getDefName(RESEARCH.upg_voltaic_ammo, factionId)} +25% DMG`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_voltaic_ammo, factionId),
+    });
   }
   if ((def.weapon || entity.weapon) && research.has('upg_ai_telemetry')) {
-    buffs.push({ label: 'AI Telemetry +20% ROF', kind: 'buff', title: RESEARCH.upg_ai_telemetry?.desc });
+    buffs.push({
+      label: `${getDefName(RESEARCH.upg_ai_telemetry, factionId)} +20% ROF`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_ai_telemetry, factionId),
+    });
   }
   if (research.has('upg_sensors')) {
-    buffs.push({ label: 'Sensor Array +3 Sight', kind: 'buff', title: RESEARCH.upg_sensors?.desc });
+    buffs.push({
+      label: `${getDefName(RESEARCH.upg_sensors, factionId)} +3 Sight`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_sensors, factionId),
+    });
   }
   if (research.has('upg_sat_optics')) {
     const extra = def.weapon || entity.weapon ? ' / +20% RNG' : '';
-    buffs.push({ label: `Sat-Link +4 Sight${extra}`, kind: 'buff', title: RESEARCH.upg_sat_optics?.desc });
+    buffs.push({
+      label: `${getDefShort(RESEARCH.upg_sat_optics, factionId)} +4 Sight${extra}`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_sat_optics, factionId),
+    });
   }
   if (unitEntity && unitEntity.category === 'droid' && !faction.vitrixImmune && research.has('upg_rad_shield')) {
-    buffs.push({ label: 'Rad Shield +75%', kind: 'buff', title: RESEARCH.upg_rad_shield?.desc });
+    buffs.push({
+      label: `${getDefName(RESEARCH.upg_rad_shield, factionId)} +75%`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_rad_shield, factionId),
+    });
   }
   if (!isBuilding && entity.type === 'harvester' && research.has('upg_harv_boost')) {
-    buffs.push({ label: 'Overdrive +35% Harvest · +15 Cap', kind: 'buff', title: RESEARCH.upg_harv_boost?.desc });
+    buffs.push({
+      label: `${getDefName(RESEARCH.upg_harv_boost, factionId)} +35% · +15 Cap`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_harv_boost, factionId),
+    });
   }
   if (
     buildingDef &&
@@ -236,13 +288,25 @@ export function getEntityInspectorData(
     (entity.type === 'yard' || entity.type === 'power') &&
     research.has('upg_power_grid')
   ) {
-    buffs.push({ label: 'HV Grid +30% Power', kind: 'buff', title: RESEARCH.upg_power_grid?.desc });
+    buffs.push({
+      label: `${getDefName(RESEARCH.upg_power_grid, factionId)} +30% Power`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_power_grid, factionId),
+    });
   }
   if (isBuilding && entity.type === 'obelisk' && research.has('upg_power_grid')) {
-    buffs.push({ label: 'HV Grid +20% Obelisk ROF', kind: 'buff', title: RESEARCH.upg_power_grid?.desc });
+    buffs.push({
+      label: `${getDefShort(RESEARCH.upg_power_grid, factionId)} +20% ${getDefShort(BUILDINGS.obelisk, factionId)} ROF`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_power_grid, factionId),
+    });
   }
   if ((entity.type === 'hive' || entity.type === 'swarmer') && research.has('upg_swarm_ai')) {
-    buffs.push({ label: 'Swarm AI +4 Drones · +30% Spd', kind: 'buff', title: RESEARCH.upg_swarm_ai?.desc });
+    buffs.push({
+      label: `${getDefName(RESEARCH.upg_swarm_ai, factionId)} +4 Drones · +30% Spd`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_swarm_ai, factionId),
+    });
   }
   if (unitEntity && (unitEntity.selfRepairDronesMax ?? 0) > 0) {
     const curD = unitEntity.selfRepairDrones ?? unitEntity.selfRepairDronesMax ?? 0;
@@ -265,12 +329,16 @@ export function getEntityInspectorData(
     const wTier = buildingEntity.wallTier || 1;
     if (wTier >= 3)
       buffs.push({
-        label: 'Citadel Walls T3 (+160% HP · -32% DMG · +14/s)',
+        label: `${getDefName(RESEARCH.upg_wall_t3, factionId)} T3 (+160% HP · -32% DMG · +14/s)`,
         kind: 'buff',
-        title: RESEARCH.upg_wall_t3?.desc,
+        title: getDefDesc(RESEARCH.upg_wall_t3, factionId),
       });
     else if (wTier === 2)
-      buffs.push({ label: 'Bastion Walls T2 (+75% HP · -20% DMG)', kind: 'buff', title: RESEARCH.upg_wall_t2?.desc });
+      buffs.push({
+        label: `${getDefName(RESEARCH.upg_wall_t2, factionId)} T2 (+75% HP · -20% DMG)`,
+        kind: 'buff',
+        title: getDefDesc(RESEARCH.upg_wall_t2, factionId),
+      });
   }
 
   // Weapon / Combat stats
@@ -426,7 +494,10 @@ export function getEntityInspectorData(
     if ((stratDoc?.armorMult ?? 1.0) > 1.0) incomingMult /= stratDoc?.armorMult ?? 1.0;
     if ((leviAura?.armorMult ?? 1.0) > 1.0) {
       incomingMult /= leviAura?.armorMult ?? 1.0;
-      buffs.push({ label: 'Leviathan Aura (+15% DMG & Armor)', kind: 'buff' });
+      buffs.push({
+        label: `${titleCaseShort(getDefShort(UNITS.leviathan, factionId))} Aura (+15% DMG & Armor)`,
+        kind: 'buff',
+      });
     }
   }
   const drPct = Math.round((1 - incomingMult) * 100);
@@ -508,6 +579,8 @@ export function getEntityInspectorData(
     if (entity.type === 'yard') {
       const yardTier = clamp(Math.round(buildingEntity.yardTier || 1), 1, 4);
       const tierDef = YARD_TIERS?.[yardTier] || YARD_TIERS?.[1];
+      const tierTitle = getYardTierName(yardTier, factionId);
+      const yardName = getDefName(BUILDINGS.yard, factionId);
       const popCap = tierDef?.popCap ?? (yardTier >= 4 ? 120 : yardTier === 3 ? 84 : yardTier === 2 ? 56 : 32);
       stats.push({
         id: 'yardtier',
@@ -515,7 +588,7 @@ export function getEntityInspectorData(
         value: `T${yardTier}/4`,
         delta: '',
         state: yardTier > 1 ? 'buff' : 'normal',
-        title: tierDef?.name ? `${tierDef.name} (Tier ${yardTier} of 4)` : `Tier ${yardTier} Construction Yard`,
+        title: `${tierTitle} (Tier ${yardTier} of 4)`,
       });
       stats.push({
         id: 'popcap',
@@ -523,7 +596,7 @@ export function getEntityInspectorData(
         value: `+${popCap} POP`,
         delta: '',
         state: yardTier > 1 ? 'buff' : 'normal',
-        title: `Population capacity provided by this Construction Yard`,
+        title: `Population capacity provided by this ${yardName}`,
       });
     }
 
@@ -548,7 +621,7 @@ export function getEntityInspectorData(
           value: 'DROP-OFF',
           delta: '',
           state: 'normal',
-          title: 'Active Alloy scrap refinery for Salvage Crawlers',
+          title: `Active Alloy scrap drop-off for ${getDefName(UNITS.salvager, factionId)}s`,
         });
       }
     }
@@ -583,20 +656,33 @@ export function getEntityInspectorData(
     if (entity.type === 'launchpad') {
       const stageLabels: Record<string, string> = {
         empty: 'EMPTY PAD',
-        building_rocket: 'BUILDING BOOSTER',
-        rocket_ready: 'BOOSTER READY',
+        building_rocket: 'BUILDING STARSHIP',
+        rocket_ready: 'STARSHIP READY',
         building_sat: 'LOADING STARLINK',
         ready_to_launch: 'ARMED FOR LAUNCH',
-        launching: 'IGNITION / ASCENT',
+        launching: 'FLIGHT ACTIVE',
       };
       const st = String(buildingEntity.rocketStage || 'empty');
+      const mPhase = String(buildingEntity.missionPhase || '');
+      const phaseTxt =
+        st === 'launching' && mPhase && STARSHIP_PHASE_LABELS[mPhase]
+          ? STARSHIP_PHASE_LABELS[mPhase]
+          : stageLabels[st] || st.toUpperCase();
       stats.push({
         id: 'launchpad_stage',
         label: 'GANTRY',
-        value: stageLabels[st] || st.toUpperCase(),
+        value: phaseTxt,
         delta: '',
         state: st === 'ready_to_launch' || st === 'launching' ? 'buff' : 'normal',
       });
+      const flights = Number(buildingEntity.flightCount) || 0;
+      if (flights > 0) {
+        buffs.push({
+          label: `FLIGHT-PROVEN ×${flights}`,
+          kind: 'buff',
+          title: `Completed ${flights} reusable Starship mission${flights === 1 ? '' : 's'} with Mechazilla recovery`,
+        });
+      }
     }
     if (stratAdj?.tags?.includes('power_district')) {
       buffs.push({
@@ -695,7 +781,7 @@ export function getEntityInspectorData(
     if ((unitEntity.vetRank || 0) > 0 && vet) {
       const rankPct = Math.round(((vet.dmgMult || 1) - 1) * 100);
       buffs.push({
-        label: `${vet.name} (+${rankPct}% HP & DMG${vet.regen ? ` · +${vet.regen}/s` : ''})`,
+        label: `${getVetRankName(unitEntity.vetRank || 0, factionId)} (+${rankPct}% HP & DMG${vet.regen ? ` · +${vet.regen}/s` : ''})`,
         kind: 'buff',
       });
     }
