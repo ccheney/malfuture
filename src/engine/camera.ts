@@ -111,6 +111,12 @@ export class RTSCamera {
   proj: Float32Array;
   viewProj: Float32Array;
   invViewProj: Float32Array;
+  steadyInvViewProj: Float32Array;
+  private _steadyView: Float32Array;
+  private _steadyViewProj: Float32Array;
+  private _steadyEye: Float32Array;
+  private _steadyTarget: Float32Array;
+  private _steadyUp: Float32Array;
   private _shake: number;
   private _shakeTime: number;
   private _reducedMotion: boolean;
@@ -152,6 +158,12 @@ export class RTSCamera {
     this.proj = Mat4.create();
     this.viewProj = Mat4.create();
     this.invViewProj = Mat4.create();
+    this.steadyInvViewProj = Mat4.create();
+    this._steadyView = Mat4.create();
+    this._steadyViewProj = Mat4.create();
+    this._steadyEye = new Float32Array(3);
+    this._steadyTarget = new Float32Array([initX, 0, initZ]);
+    this._steadyUp = new Float32Array([0, 1, 0]);
 
     this._shake = 0;
     this._shakeTime = 0;
@@ -352,6 +364,21 @@ export class RTSCamera {
     Mat4.perspective(this.proj, this.fovRad, this.aspect, this.near, this.far);
     Mat4.multiply(this.viewProj, this.proj, this.view);
     Mat4.invert(this.invViewProj, this.viewProj);
+
+    if (sx === 0 && sy === 0 && sz === 0 && pitchKick === 0 && rollKick === 0) {
+      this.steadyInvViewProj.set(this.invViewProj);
+    } else {
+      const steadyHoriz = this.height / Math.tan(this.pitch);
+      this._steadyTarget[0] = this.targetX;
+      this._steadyTarget[1] = 0;
+      this._steadyTarget[2] = this.targetZ;
+      this._steadyEye[0] = this.targetX - sinY * steadyHoriz;
+      this._steadyEye[1] = this.height;
+      this._steadyEye[2] = this.targetZ + cosY * steadyHoriz;
+      Mat4.lookAt(this._steadyView, this._steadyEye, this._steadyTarget, this._steadyUp);
+      Mat4.multiply(this._steadyViewProj, this.proj, this._steadyView);
+      Mat4.invert(this.steadyInvViewProj, this._steadyViewProj);
+    }
   }
 
   /**
@@ -363,7 +390,7 @@ export class RTSCamera {
     this.setAspect(width, height);
     const ndcX = (sx / width) * 2 - 1;
     const ndcY = 1 - (sy / height) * 2;
-    const ray = unprojectRay(ndcX, ndcY, this.invViewProj);
+    const ray = unprojectRay(ndcX, ndcY, this.steadyInvViewProj);
     return rayIntersectsPlane(ray, planeY);
   }
 
@@ -388,7 +415,7 @@ export class RTSCamera {
    * in corner order [topLeft, topRight, bottomRight, bottomLeft] for minimap rendering.
    */
   getFrustumGroundQuad(planeY = 0): Array<[number, number]> {
-    const m = this.invViewProj;
+    const m = this.steadyInvViewProj;
     const ndcCoords: readonly [number, number][] = FRUSTUM_NDC_CORNERS;
     for (let i = 0; i < 4; i++) {
       const ndcX = ndcCoords[i][0];

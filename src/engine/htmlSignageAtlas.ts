@@ -986,23 +986,32 @@ export class HtmlSignageAtlas {
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
+  private _getRawDpr(): number {
+    return typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+      ? Math.max(1, window.devicePixelRatio)
+      : 1;
+  }
+
   private _getEffectiveDpr(): number {
-    const raw =
-      typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
-        ? Math.max(1, window.devicePixelRatio)
-        : 1;
+    const raw = this._getRawDpr();
     const maxTex =
       this.gl?._caps?.maxTextureSize && this.gl._caps.maxTextureSize > 0 ? this.gl._caps.maxTextureSize : 8192;
     return Math.min(raw, Math.max(1, maxTex / Math.max(1, this.width)));
   }
 
-  private _ensureTextureSize(useDpr: boolean): void {
+  private _fitsMaxTexForHtmlInCanvas(): boolean {
+    const maxTex =
+      this.gl?._caps?.maxTextureSize && this.gl._caps.maxTextureSize > 0 ? this.gl._caps.maxTextureSize : 8192;
+    return Math.round(this.width * this._getRawDpr()) <= maxTex;
+  }
+
+  private _ensureTextureSize(useDpr: boolean): boolean {
     const gl = this.gl;
-    if (!gl || !this.texture || gl.isContextLost?.()) return;
+    if (!gl || !this.texture || gl.isContextLost?.()) return false;
     const scale = useDpr ? this._getEffectiveDpr() : 1;
     const targetW = Math.max(1, Math.round(this.width * scale));
     const targetH = Math.max(1, Math.round(this.height * scale));
-    if (this._texWidth === targetW && this._texHeight === targetH) return;
+    if (this._texWidth === targetW && this._texHeight === targetH) return false;
     this._texWidth = targetW;
     this._texHeight = targetH;
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
@@ -1029,6 +1038,7 @@ export class HtmlSignageAtlas {
     gl.bindTexture(gl.TEXTURE_2D, null);
     this.slotSignatures.fill('');
     this._pendingDirtySlots.clear();
+    return true;
   }
 
   private _createSlotSvg(
@@ -1114,7 +1124,7 @@ export class HtmlSignageAtlas {
 
   private _initBackend(): void {
     const canvas = this.canvas;
-    if (canvas && isHtmlInCanvasSupported(this.gl, canvas)) {
+    if (canvas && isHtmlInCanvasSupported(this.gl, canvas) && this._fitsMaxTexForHtmlInCanvas()) {
       try {
         if (canvas.getAttribute('content') !== 'drawable') {
           canvas.setAttribute('content', 'drawable');
@@ -1207,7 +1217,7 @@ export class HtmlSignageAtlas {
           this._paintPending = false;
           if (!this.texture || !this._atlasEl || this.gl.isContextLost?.()) return;
           try {
-            this._ensureTextureSize(true);
+            const resized = this._ensureTextureSize(true);
             const drawableGl = this.gl as DrawableWebGL2Context;
             this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture);
 
@@ -1225,15 +1235,19 @@ export class HtmlSignageAtlas {
             this._pendingDirtySlots.clear();
             this.lastUploadedSlots = [];
 
+            const scaleX = this._texWidth / Math.max(1, this.width);
+            const scaleY = this._texHeight / Math.max(1, this.height);
             let subUploaded = false;
-            if (dirtyIds.length > 0 && dirtyIds.length < SIGNAGE_SLOTS.length) {
+            if (!resized && dirtyIds.length > 0 && dirtyIds.length < SIGNAGE_SLOTS.length) {
               try {
                 for (let k = 0; k < dirtyIds.length; k++) {
                   const idx = dirtyIds[k];
                   const slot = SIGNAGE_SLOTS[idx];
                   const tile = this._tileEls[idx];
                   if (slot && tile?.el) {
-                    drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, slot.x, slot.y, tile.el);
+                    const dstX = Math.round(slot.x * scaleX);
+                    const dstY = Math.round(slot.y * scaleY);
+                    drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, dstX, dstY, tile.el);
                     this.lastUploadedSlots.push(idx);
                   }
                 }
@@ -2310,9 +2324,9 @@ export class HtmlSignageAtlas {
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
-  dispose(): void {
+  dispose(freeGpu = true): void {
     this._teardownDomBackend();
-    if (this.texture && !this.gl.isContextLost?.()) {
+    if (freeGpu && this.texture && !this.gl.isContextLost?.()) {
       this.gl.deleteTexture(this.texture);
     }
     this.texture = null;

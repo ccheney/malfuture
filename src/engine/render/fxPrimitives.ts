@@ -5,7 +5,7 @@
  */
 
 import { TILE_SIZE, clamp } from '../math.js';
-import { PALETTE } from '../../assets/palette.js';
+import { PALETTE, getPalette } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
 import { getStarlinkPositions } from '../../game/sim/buildingsAndPowers.js';
 import { LAUNCHPAD_STACK } from '../../game/launchpadStack.js';
@@ -364,6 +364,7 @@ export const fxPrimitivesMethods = {
       if (glow < 0.08) return;
       const by = this.sampleTerrainHeight(ex, ez) + (isBuilding ? 1.4 : 0.85);
       const pingR = (isBuilding ? 1.05 : 0.72) * (0.75 + (1.0 - glow) * 0.55);
+      const alertRed = getPalette().fx.attackRed;
       // Bright phosphor contact blip + expanding target ring
       this._pushBillboardQuad(
         ex,
@@ -372,12 +373,12 @@ export const fxPrimitivesMethods = {
         0.42 * (0.6 + 0.5 * glow),
         0.42 * (0.6 + 0.5 * glow),
         camera,
-        PALETTE.fx.attackRed,
+        alertRed,
         2.2,
         glow * 0.95,
         1.0
       );
-      pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, PALETTE.fx.attackRed, 1.8, glow * 0.85, 3.0, 1);
+      pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, alertRed, 1.8, glow * 0.85, 3.0, 1);
     };
 
     const units = sim?.units || [];
@@ -536,6 +537,7 @@ export const fxPrimitivesMethods = {
       const glow = Math.max(0.22, Math.exp(-delta * 5.2));
       const by = this.sampleTerrainHeight(ex, ez) + (isBuilding ? 1.4 : 0.85);
       const pingR = (isBuilding ? 1.05 : 0.72) * (0.8 + (1.0 - glow) * 0.45);
+      const alertRed = getPalette().fx.attackRed;
       this._pushBillboardQuad(
         ex,
         by,
@@ -543,13 +545,13 @@ export const fxPrimitivesMethods = {
         0.4 * (0.65 + 0.45 * glow),
         0.4 * (0.65 + 0.45 * glow),
         camera,
-        PALETTE.fx.attackRed,
+        alertRed,
         2.2,
         glow * 0.92,
         1.0,
         1
       );
-      pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, PALETTE.fx.attackRed, 1.8, glow * 0.78, 3.0, 1);
+      pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, alertRed, 1.8, glow * 0.78, 3.0, 1);
     };
 
     const units = sim?.units || [];
@@ -1721,7 +1723,7 @@ export const fxPrimitivesMethods = {
       const bz = b.z ?? (btz + 1.5) * TILE_SIZE;
       const by = (b.y ?? this.sampleTerrainHeight(bx, bz)) + 0.07;
       const r = 3.45 + (tier - 1) * 0.16;
-      const tierCol = tier >= 4 ? PALETTE.vitrix.voltaicCore : PALETTE.fx.gold;
+      const tierCol = tier >= 4 ? PALETTE.vitrix.voltaicCore : getPalette().fx.gold;
       const pulse = 0.42 + 0.08 * tier + 0.06 * Math.sin(time * 2.4 + i);
       pushAlignedGroundQuad(this, bx, by, bz, r, r, tierCol, 0.85 + (tier - 1) * 0.15, pulse, 14.0, 1, 1.0, tier / 4.0);
     }
@@ -1750,6 +1752,7 @@ export const fxPrimitivesMethods = {
     }
     this._pushOrbitalLaunchAndBurnupFx(sim, camera, time);
 
+    const fxPal = getPalette().fx;
     const uiRipples = uiState?.ripples || [];
     for (let i = 0; i < uiRipples.length; i++) {
       const rp = uiRipples[i];
@@ -1761,7 +1764,7 @@ export const fxPrimitivesMethods = {
       const fade = 1 - t;
       const r = (rp.radius ?? 1.4) * (0.4 + 0.8 * t);
       const y = this.sampleTerrainHeight(rp.x, rp.z) + 0.1;
-      const col = rp.color || PALETTE.fx.selectGreen;
+      const col = rp.color || fxPal.selectGreen;
       pushAlignedGroundQuad(this, rp.x, y, rp.z, r, r, col, 1.1, fade, 3.0, 1);
     }
     const orderMarkers = uiState?.orderMarkers || [];
@@ -1776,11 +1779,7 @@ export const fxPrimitivesMethods = {
       const r = 1.3 * (0.35 + 0.85 * t);
       const y = (om.wy ?? this.sampleTerrainHeight(om.wx, om.wz)) + 0.12;
       const col =
-        om.kind === 'attack'
-          ? PALETTE.fx.attackRed
-          : om.kind === 'harvest'
-            ? PALETTE.fx.harvestCyan
-            : PALETTE.fx.selectGreen;
+        om.kind === 'attack' ? fxPal.attackRed : om.kind === 'harvest' ? fxPal.harvestCyan : fxPal.selectGreen;
       pushAlignedGroundQuad(this, om.wx, y, om.wz, r, r, col, 1.2, fade, 3.0, 1);
     }
   },

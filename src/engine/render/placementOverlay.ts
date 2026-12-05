@@ -82,7 +82,7 @@ function pushPendingPlacementGhosts(
   const nowMs = Date.now();
   const localTeam = sim.localTeam ?? sim.playerTeam ?? 0;
   const buildings = sim.buildings || [];
-  const ghostCol = PALETTE.fx.harvestCyan;
+  const ghostCol = getPalette().fx.harvestCyan;
   const pulse = 0.78 + 0.22 * Math.sin(time * 9.0);
 
   for (let i = pending.length - 1; i >= 0; i--) {
@@ -274,13 +274,13 @@ export const placementOverlayMethods = {
             lerp(by + 0.2, ry, t1),
             lerp(bz, rallyZ, t1),
             0.07,
-            PALETTE.fx.harvestCyan,
+            selFx.harvestCyan,
             0.9,
             0.85,
             1
           );
         }
-        const hc = PALETTE.fx.harvestCyan;
+        const hc = selFx.harvestCyan;
         this._pushFxQuadRaw(
           rallyX - 0.8,
           ry,

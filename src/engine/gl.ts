@@ -88,6 +88,8 @@ export interface GpuMesh {
   indexCount: number;
   vertexCount: number;
   indexType: number;
+  vertices?: Float32Array;
+  indices?: Uint32Array;
 }
 
 export interface DestroyableGpuMesh {
@@ -236,6 +238,7 @@ export function configureHdrDrawingBuffer(
   const hdrEnabled = options.hdrEnabled !== false;
   const caps = options.caps || detectDisplayColorCaps();
   const wideGamutSdr = Boolean(options.wideGamutSdr);
+  void wideGamutSdr;
   const w = Math.max(1, Math.floor(width || gl?.drawingBufferWidth || 1));
   const h = Math.max(1, Math.floor(height || gl?.drawingBufferHeight || 1));
 
@@ -285,7 +288,9 @@ export function configureHdrDrawingBuffer(
       }
     }
     if (gl && 'drawingBufferColorSpace' in gl) {
-      const targetSdrSpace = hdrEnabled && wideGamutSdr && caps.p3Gamut ? 'display-p3' : 'srgb';
+      // SDR shader passes emit sRGB-encoded values without gamut conversion; keep SDR in 'srgb'
+      // so Display-P3 monitors do not over-saturate raw sRGB output.
+      const targetSdrSpace = 'srgb';
       try {
         gl.drawingBufferColorSpace = targetSdrSpace;
         colorSpace = gl.drawingBufferColorSpace || 'srgb';
@@ -913,6 +918,8 @@ export function uploadMesh(
     indexCount: idxData.length,
     vertexCount: Math.floor(vertData.length / VERTEX_STRIDE_FLOATS),
     indexType: gl.UNSIGNED_INT,
+    vertices: vertData,
+    indices: idxData,
   };
 }
 

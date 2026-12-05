@@ -33,7 +33,10 @@ const mat3 SRGB_TO_P3 = mat3(
 );
 
 vec3 srgbToLinear(vec3 c) {
-  return pow(max(c, vec3(0.0)), vec3(2.2));
+  vec3 x = max(c, vec3(0.0));
+  vec3 lo = x / 12.92;
+  vec3 hi = pow(max((x + 0.055) / 1.055, vec3(1e-5)), vec3(2.4));
+  return mix(lo, hi, step(vec3(0.04045), x));
 }
 
 vec3 decodeNormal(vec2 enc) {
@@ -47,7 +50,7 @@ float ignNoise(vec2 p) {
 }
 
 float ignTriangularDither(vec2 p) {
-  return ignNoise(p) - ignNoise(p + vec2(17.0, 31.0));
+  return ignNoise(p) - ignNoise(p.yx + vec2(23.0, 53.0));
 }
 
 void main() {
@@ -159,15 +162,17 @@ void main() {
     vec3 baseClamp = clamp(sdrBase, 0.0, 1.0);
     vec3 sCurve = baseClamp * baseClamp * (3.0 - 2.0 * baseClamp);
     baseClamp = mix(baseClamp, sCurve, 0.14);
-    baseClamp *= mix(vec3(1.0), vec3(1.015, 1.004, 0.982), smoothstep(0.25, 0.85, dot(baseClamp, vec3(0.333))));
+    baseClamp *= mix(vec3(1.0), vec3(1.015, 1.004, 0.982), smoothstep(0.25, 0.85, dot(baseClamp, vec3(0.2126, 0.7152, 0.0722))));
     baseClamp = mix(baseClamp, uInkColor, vigMask);
 
-    // Convert SDR base to linear light [0, 1], then add emissive neon/crystals/explosions into HDR headroom
-    vec3 baseLin = srgbToLinear(clamp(baseClamp, 0.0, 1.0));
+    // Convert combined sRGB signal in [0, 1] via piecewise IEC sRGB so sub-1.0 bloom tails and RT-GI
+    // preserve exact SDR parity, and map >1.0 excess linearly into HDR headroom without core blowout.
     float peak = max(1.2, uHdrPeak);
-    vec3 rawEmit = max(vec3(0.0), emissiveAdd + rtAdd + lightningAdd);
-    vec3 emitLin = srgbToLinear(rawEmit) * (1.0 + (peak - 1.0) * 0.65) * (1.0 - vigMask * 0.7);
-    vec3 combined = baseLin + emitLin;
+    vec3 rawEmit = max(vec3(0.0), emissiveAdd + rtAdd + lightningAdd) * (1.0 - vigMask * 0.7);
+    vec3 totalSrgb = baseClamp + rawEmit;
+    vec3 sdrPart = srgbToLinear(clamp(totalSrgb, 0.0, 1.0));
+    vec3 hdrExcess = max(totalSrgb - vec3(1.0), vec3(0.0));
+    vec3 combined = sdrPart + hdrExcess * (1.0 + (peak - 1.0) * 0.65);
 
     // C1-smooth hue-preserving headroom rolloff above 1.0 up to uHdrPeak (zero hue clipping)
     float lum = dot(combined, vec3(0.2126, 0.7152, 0.0722));
@@ -207,7 +212,7 @@ void main() {
   // Subtle warm Moebius comic paper tone & crisp S-curve contrast
   vec3 sCurve = finalCol * finalCol * (3.0 - 2.0 * finalCol);
   finalCol = mix(finalCol, sCurve, 0.14);
-  finalCol *= mix(vec3(1.0), vec3(1.015, 1.004, 0.982), smoothstep(0.25, 0.85, dot(finalCol, vec3(0.333))));
+  finalCol *= mix(vec3(1.0), vec3(1.015, 1.004, 0.982), smoothstep(0.25, 0.85, dot(finalCol, vec3(0.2126, 0.7152, 0.0722))));
 
   // Subtle comic vignette
   finalCol = mix(finalCol, uInkColor, vigMask);

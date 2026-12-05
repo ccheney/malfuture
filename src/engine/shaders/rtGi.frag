@@ -23,6 +23,23 @@ uniform vec3 uCursorLightColor;
 
 out vec4 outColor;
 
+vec3 safeNormalize(vec3 v) {
+  float len2 = dot(v, v);
+  return len2 > 1e-8 ? v * inversesqrt(len2) : vec3(0.0, 1.0, 0.0);
+}
+
+vec2 safeNormalize2(vec2 v) {
+  float len2 = dot(v, v);
+  return len2 > 1e-8 ? v * inversesqrt(len2) : vec2(0.0, 1.0);
+}
+
+vec4 sampleGBufferNormalDepthId(vec2 uv) {
+  vec2 sz = vec2(textureSize(uNormalDepthIdTex, 0));
+  vec2 invSz = 1.0 / max(sz, vec2(1.0));
+  vec2 halfTexel = 0.5 * invSz;
+  return texture(uNormalDepthIdTex, clamp(uv - halfTexel, halfTexel, 1.0 - halfTexel));
+}
+
 vec3 decodeViewNormal(vec2 enc) {
   vec2 xy = enc * 2.0 - 1.0;
   float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
@@ -41,7 +58,7 @@ float ignHash(vec2 p) {
 }
 
 void main() {
-  vec4 centerG = texture(uNormalDepthIdTex, vUv);
+  vec4 centerG = sampleGBufferNormalDepthId(vUv);
   float centerD = centerG.z;
   float centerId = centerG.w;
   if (centerD > 0.985) {
@@ -64,7 +81,7 @@ void main() {
   if (uHasHeightField > 0.5 && uMapWorldSize > 1.0) {
     vec4 farClip = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
     vec4 farWorld = uInvViewProj * farClip;
-    vec3 rayDirCam = normalize(farWorld.xyz / max(farWorld.w, 1e-5) - uCameraPos);
+    vec3 rayDirCam = safeNormalize(farWorld.xyz / max(farWorld.w, 1e-5) - uCameraPos);
     vec3 worldPos = uCameraPos + rayDirCam * (centerD * 160.0);
     float originY = worldPos.y + 0.35;
 
@@ -110,7 +127,7 @@ void main() {
         vec2 sUv = vUv + dirInvRes * distPx;
         if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) continue;
 
-        vec4 sg = texture(uNormalDepthIdTex, sUv);
+        vec4 sg = sampleGBufferNormalDepthId(sUv);
         float sDepth = sg.z;
         float dDelta = sDepth - centerD;
         float depthWeight = exp(-abs(dDelta) * 26.0);
@@ -145,7 +162,7 @@ void main() {
         vec2 sUv = vUv + dirInvRes * distPx;
         if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) continue;
 
-        vec4 sg = texture(uNormalDepthIdTex, sUv);
+        vec4 sg = sampleGBufferNormalDepthId(sUv);
         float sDepth = sg.z;
         float dDelta = sDepth - centerD;
         float depthWeight = exp(-abs(dDelta) * 26.0);
@@ -173,13 +190,13 @@ void main() {
   float surfaceReflect = isTerrain > 0.5 ? texture(uEmissiveTex, vUv).a : 0.0;
   vec3 ssrAccum = vec3(0.0);
   if (isTerrain > 0.5 && surfaceReflect > 0.04 && viewN.y > 0.25) {
-    vec2 ssrDir = normalize(vec2(viewN.x * 0.42, 0.85));
+    vec2 ssrDir = safeNormalize2(vec2(viewN.x * 0.42, 0.85));
     for (int k = 1; k <= 5; k++) {
       float kt = float(k) / 5.0;
       float jitter = (ignHash(floor(gl_FragCoord.xy) + vec2(float(k) * 7.3, float(k) * 13.7)) - 0.5) * 3.5;
       vec2 rUv = vUv + ssrDir * ((6.0 + kt * 26.0 + jitter) * invRes);
       if (rUv.x < 0.002 || rUv.x > 0.998 || rUv.y < 0.002 || rUv.y > 0.998) continue;
-      vec4 rg = texture(uNormalDepthIdTex, rUv);
+      vec4 rg = sampleGBufferNormalDepthId(rUv);
       if (rg.w > 0.002 && rg.z <= centerD + 0.045) {
         vec3 rEmit = texture(uEmissiveTex, rUv).rgb;
         float rw = (1.0 - kt * 0.72) * exp(-abs(rg.z - centerD) * 18.0);
@@ -202,7 +219,7 @@ void main() {
 
     if (screenDist < maxScreenRad) {
       float distNorm = screenDist / maxScreenRad;
-      float radialFalloff = pow(clamp(1.0 - distNorm, 0.0, 1.0), 1.85);
+      float radialFalloff = pow(max(clamp(1.0 - distNorm, 0.0, 1.0), 1e-5), 1.85);
 
       // 12-step screen-space ray-marched occlusion test toward cursor light
       float visibility = 1.0;
@@ -212,7 +229,7 @@ void main() {
         vec2 sUv = mix(vUv, cursorUv, t);
         if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) continue;
 
-        vec4 sg = texture(uNormalDepthIdTex, sUv);
+        vec4 sg = sampleGBufferNormalDepthId(sUv);
         float sampleD = sg.z;
         if (sampleD > 0.985) continue;
 
@@ -226,7 +243,7 @@ void main() {
         }
       }
 
-      vec3 toCursorView = normalize(vec3(toCursor.x * aspect, toCursor.y, max(0.04, centerD - cursorDepth) * 4.0 + 0.25));
+      vec3 toCursorView = safeNormalize(vec3(toCursor.x * aspect, toCursor.y, max(0.04, centerD - cursorDepth) * 4.0 + 0.25));
       float nDotCursor = clamp(dot(viewN, toCursorView) * 0.65 + 0.35, 0.18, 1.0);
       float nightBoost = 1.0 + uWeatherNight * 0.72;
 
@@ -237,7 +254,7 @@ void main() {
       // Surface-normal wet-puddle specular shimmer under cursor beam
       vec3 cursorSpec = vec3(0.0);
       if (isTerrain > 0.5 && (surfaceReflect > 0.04 || uWeatherWetness > 0.05) && viewN.y > 0.2) {
-        vec3 halfVec = normalize(toCursorView + vec3(0.0, 0.0, 1.0));
+        vec3 halfVec = safeNormalize(toCursorView + vec3(0.0, 0.0, 1.0));
         float wetAmount = max(surfaceReflect, uWeatherWetness * 0.32);
         float sp = max(dot(viewN, halfVec), 0.0);
         float sp2 = sp * sp;

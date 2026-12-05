@@ -19,7 +19,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, Mat4 } from './math.js';
-import { PALETTE, getTeamColor, hexToRgb } from '../assets/palette.js';
+import { PALETTE, getPalette, getTeamColor, hexToRgb } from '../assets/palette.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { BIOME as MAP_BIOME } from '../game/mapGen.js';
 import { isDeadPropColorStyle } from './render/programsAndBuffers.js';
@@ -48,11 +48,13 @@ import {
   WAVE2_FX_FS,
 } from './shaders.js';
 
-export type Wave2RgbColor = readonly [number, number, number] | number[];
+export type Wave2RgbColor = readonly [number, number, number] | number[] | Float32Array;
 
 export interface UnitMotionState {
   lastX: number;
   lastZ: number;
+  lastTick: number | null;
+  accumDt: number;
   trackX: number;
   trackZ: number;
   vx: number;
@@ -115,6 +117,7 @@ export interface Wave2RendererHost {
   hdrColorSpace?: string;
   hdrPeak?: number;
   ignoreFog?: boolean;
+  inkColor?: Wave2RgbColor | null;
   _lightViewProj?: Float32Array;
   _ambientCullBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
   _envUniforms?: { snow?: number; night?: number; ionStorm?: number; disasterReentry?: number } | null;
@@ -163,7 +166,7 @@ export interface Wave2ProgramSpec {
   fs: string;
 }
 
-export interface NormalizedWave2Part extends Partial<GpuMesh> {
+export interface NormalizedWave2Part extends Omit<Partial<GpuMesh>, 'vertices'> {
   vertices: Float32Array | ArrayLike<number> | null;
   role: string;
   pivot: readonly [number, number, number] | number[];
@@ -489,10 +492,10 @@ export function getUnitSecondaryMotion(
 
   // Chassis acceleration/brake pitch + turn roll
   const yaw = Number(unit.yaw) || 0;
-  const vx = Number(unit.vx) || 0;
-  const vz = Number(unit.vz) || 0;
+  const vx = motionState ? motionState.vx : Number(unit.vx) || 0;
+  const vz = motionState ? motionState.vz : Number(unit.vz) || 0;
   const speed = motionState ? motionState.speed : Math.hypot(vx, vz);
-  const moving = Boolean(unit.moving || speed > 0.15);
+  const moving = motionState ? speed > 0.15 : Boolean(unit.moving || speed > 0.15);
   const speedNorm = clamp(speed / 6.0, 0, 1.5);
 
   let accel = motionState ? motionState.smoothedAccel : 0;
@@ -643,6 +646,7 @@ export class Wave2Renderer {
   models: Record<string, any>;
   _fallbackModels: Record<string, any>;
   _ownedMeshes: GpuMesh[];
+  _modelOwnedMeshes: GpuMesh[];
   _ownedPrograms: WebGLProgram[];
   programs: Record<string, WebGLProgram>;
   initialized: boolean;
@@ -700,6 +704,7 @@ export class Wave2Renderer {
     this.models = {};
     this._fallbackModels = buildFallbackFeatureMeshes();
     this._ownedMeshes = [];
+    this._modelOwnedMeshes = [];
     this._ownedPrograms = [];
     this.programs = {};
     this.initialized = false;
@@ -833,6 +838,13 @@ export class Wave2Renderer {
    * Register/upload Wave 2 models (features, buildingsByFaction, unitsByFaction, or flat map).
    */
   setModels(models: any): this {
+    const gl = this.gl;
+    if (this._modelOwnedMeshes.length > 0 && gl && !gl.isContextLost?.()) {
+      for (let i = 0; i < this._modelOwnedMeshes.length; i++) {
+        destroyMesh(gl, this._modelOwnedMeshes[i]);
+      }
+    }
+    this._modelOwnedMeshes = [];
     this.models = {};
     if (models && typeof models === 'object') {
       const ingestMap = (obj: any): void => {
@@ -883,7 +895,7 @@ export class Wave2Renderer {
       let gpu = rawMesh;
       if (gl && !rawMesh.vao && rawMesh.vertices && rawMesh.indices) {
         gpu = uploadMesh(gl, rawMesh);
-        this._ownedMeshes.push(gpu);
+        this._modelOwnedMeshes.push(gpu);
       }
       return {
         ...gpu,
@@ -1160,7 +1172,7 @@ export class Wave2Renderer {
     if (u.uSunColor) gl.uniform3fv(u.uSunColor, PALETTE.sunLight);
     if (u.uSkyAmbient) gl.uniform3fv(u.uSkyAmbient, PALETTE.skyAmbient);
     if (u.uShadowTint) gl.uniform3fv(u.uShadowTint, PALETTE.shadowTint);
-    if (u.uInkColor) gl.uniform3fv(u.uInkColor, PALETTE.ink);
+    if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
     if (u.uFogExploredTint) gl.uniform3fv(u.uFogExploredTint, PALETTE.fogExploredTint);
     if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, PALETTE.haze);
     if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, (sim?.map?.size || MAP_SIZE) * TILE_SIZE);
@@ -1367,7 +1379,6 @@ export class Wave2Renderer {
     this._waterTileCount = numTiles;
     if (this.gl) {
       this._waterMesh = uploadMesh(this.gl, { vertices, indices });
-      this._ownedMeshes.push(this._waterMesh);
     }
   }
 
@@ -1546,6 +1557,7 @@ export class Wave2Renderer {
 
     // 1. Update unit motion states, tracks, wakes, dust & low-HP damage smoke/sparks
     const units = sim.units || [];
+    const simTick = typeof sim.tick === 'number' && Number.isFinite(sim.tick) ? sim.tick : null;
     const seenIds = this._seenUnitIds;
     seenIds.clear();
     let wakeIdx = 0;
@@ -1569,6 +1581,8 @@ export class Wave2Renderer {
           st = {
             lastX: ux,
             lastZ: uz,
+            lastTick: simTick,
+            accumDt: 0,
             trackX: ux,
             trackZ: uz,
             vx: u.vx ?? 0,
@@ -1586,15 +1600,46 @@ export class Wave2Renderer {
         }
 
         if (stepDt > 0.0001) {
-          const nvx = typeof u.vx === 'number' && Number.isFinite(u.vx) ? u.vx : (ux - st.lastX) / stepDt;
-          const nvz = typeof u.vz === 'number' && Number.isFinite(u.vz) ? u.vz : (uz - st.lastZ) / stepDt;
+          st.accumDt += stepDt;
+          let nvx = st.vx;
+          let nvz = st.vz;
+          let sampled = false;
+          if (simTick !== null) {
+            if (st.lastTick === null || simTick < st.lastTick) {
+              // Replay seek backward or initial tick anchor: reset position baseline cleanly.
+              st.lastTick = simTick;
+              st.lastX = ux;
+              st.lastZ = uz;
+              st.accumDt = 0;
+              nvx = 0;
+              nvz = 0;
+              sampled = true;
+            } else if (simTick > st.lastTick) {
+              const tickDt = (simTick - st.lastTick) * 0.05;
+              nvx = (ux - st.lastX) / tickDt;
+              nvz = (uz - st.lastZ) / tickDt;
+              st.lastTick = simTick;
+              st.lastX = ux;
+              st.lastZ = uz;
+              st.accumDt = 0;
+              sampled = true;
+            }
+          } else if (ux !== st.lastX || uz !== st.lastZ || st.accumDt >= 0.05) {
+            const deltaDt = Math.max(st.accumDt, stepDt, 0.04);
+            nvx = (ux - st.lastX) / deltaDt;
+            nvz = (uz - st.lastZ) / deltaDt;
+            st.lastX = ux;
+            st.lastZ = uz;
+            st.accumDt = 0;
+            sampled = true;
+          }
           const nSpeed = Math.hypot(nvx, nvz);
           const fx = Math.sin(yaw);
           const fz = Math.cos(yaw);
           const dvx = nvx - st.vx;
           const dvz = nvz - st.vz;
           const effDt = Math.max(stepDt, 0.04);
-          if (Math.abs(dvx) > 1e-4 || Math.abs(dvz) > 1e-4) {
+          if (sampled && (Math.abs(dvx) > 1e-4 || Math.abs(dvz) > 1e-4)) {
             const rawAccel = (dvx * fx + dvz * fz) / effDt;
             const accelBlend = 1 - Math.exp(-10.0 * stepDt);
             st.smoothedAccel = lerp(st.smoothedAccel, clamp(rawAccel, -28, 28), accelBlend);
@@ -1619,8 +1664,6 @@ export class Wave2Renderer {
           st.vz = nvz;
           st.speed = nSpeed;
           st.yaw = yaw;
-          st.lastX = ux;
-          st.lastZ = uz;
           const m = getUnitSecondaryMotion(u, time, st, _motionUpdateScratch);
           st.pitch = m.chassisPitch;
         }
@@ -2213,6 +2256,7 @@ export class Wave2Renderer {
         gl.uniform1f(u.uEntitySnow, this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0);
       if (u.uTint) gl.uniform3f(u.uTint, 1, 1, 1);
       if (u.uVetRank) gl.uniform1f(u.uVetRank, item.vetRank);
+      if (u.uVetTrimColor) gl.uniform3f(u.uVetTrimColor, 0.0, 0.0, 0.0);
       if (u.uStealthFade) gl.uniform1f(u.uStealthFade, item.stealthFade);
 
       const parts = item.model.parts;
@@ -3115,13 +3159,14 @@ export class Wave2Renderer {
           const sx = ux - Math.sin(u.yaw ?? 0) * (rad * 0.85);
           const sz = uz - Math.cos(u.yaw ?? 0) * (rad * 0.85);
           const sy = uy + 0.75;
-          this._pushBeamRibbon(sx, sy, sz, tx, ty, tz, 0.14, camera, PALETTE.ink, 0.0, 0.8, 0.0, 0);
+          const ink = this.renderer?.inkColor || PALETTE.ink;
+          this._pushBeamRibbon(sx, sy, sz, tx, ty, tz, 0.14, camera, ink, 0.0, 0.8, 0.0, 0);
           this._pushBeamRibbon(sx, sy, sz, tx, ty, tz, 0.08, camera, PALETTE.vitrix.voltaicCore, 2.1, 0.94, 0.0, 0);
           // Helical pulsing node midway along magnetic tether
           const mx = lerp(sx, tx, 0.5 + 0.35 * Math.sin(time * 7.5));
           const my = lerp(sy, ty, 0.5 + 0.35 * Math.sin(time * 7.5));
           const mz = lerp(sz, tz, 0.5 + 0.35 * Math.sin(time * 7.5));
-          this._pushBillboard(mx, my, mz, 0.32, 0.32, camera, PALETTE.fx.gold, 2.0, 0.9, 1.0, 0);
+          this._pushBillboard(mx, my, mz, 0.32, 0.32, camera, getPalette().fx.gold, 2.0, 0.9, 1.0, 0);
           this._pushGroundQuad(tx, ty - 0.4, tz, 1.15, PALETTE.vitrix.voltaicMid, 1.7, 0.78, 3.0, 0);
         }
       }
@@ -3181,7 +3226,21 @@ export class Wave2Renderer {
         const nx = lerp(cat.ax, cat.bx, f) + sway * Math.sin(f * Math.PI);
         const ny = lerp(cat.ay, cat.by, f) - drop;
         const nz = lerp(cat.az, cat.bz, f);
-        this._pushBeamRibbon(px, py, pz, nx, ny, nz, 0.045, camera, PALETTE.ink, 0.0, 0.78, 0.0, 0);
+        this._pushBeamRibbon(
+          px,
+          py,
+          pz,
+          nx,
+          ny,
+          nz,
+          0.045,
+          camera,
+          this.renderer?.inkColor || PALETTE.ink,
+          0.0,
+          0.78,
+          0.0,
+          0
+        );
         if (s === 2 || s === 4) {
           this._pushBillboard(
             nx,
@@ -3643,7 +3702,7 @@ export class Wave2Renderer {
       if (u.uViewProj && vp) gl.uniformMatrix4fv(u.uViewProj, false, vp);
       if (u.uView) gl.uniformMatrix4fv(u.uView, false, view || this._identityMat);
       if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
-      if (u.uInkColor) gl.uniform3fv(u.uInkColor, PALETTE.ink);
+      if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
       if (u.uTime) gl.uniform1f(u.uTime, time);
       if (u.uSkipDepthTest) gl.uniform1f(u.uSkipDepthTest, hasDepth ? 0.0 : 1.0);
       const hdrActive = Boolean(this.renderer?.hdrActive);
@@ -3697,11 +3756,17 @@ export class Wave2Renderer {
     this.renderFx(sim, ctx);
   }
 
-  dispose(): void {
+  dispose(freeGpu = true): void {
     const gl = this.gl;
-    if (gl) {
+    if (freeGpu && gl && !gl.isContextLost?.()) {
+      if (this._waterMesh) {
+        destroyMesh(gl, this._waterMesh);
+      }
       for (let i = 0; i < this._ownedMeshes.length; i++) {
         destroyMesh(gl, this._ownedMeshes[i]);
+      }
+      for (let i = 0; i < this._modelOwnedMeshes.length; i++) {
+        destroyMesh(gl, this._modelOwnedMeshes[i]);
       }
       for (let i = 0; i < this._ownedPrograms.length; i++) {
         releaseProgram(gl, this._ownedPrograms[i]);
@@ -3710,7 +3775,9 @@ export class Wave2Renderer {
         this.fxBatch.dispose();
       }
     }
+    this.models = {};
     this._ownedMeshes = [];
+    this._modelOwnedMeshes = [];
     this._ownedPrograms = [];
     this.programs = {};
     this.fxBatch = null;

@@ -17,12 +17,17 @@ out vec3 vWorldPos;
 out vec3 vWorldNormal;
 out float vLinearDepth;
 
+vec3 safeNormalize(vec3 v) {
+  float len2 = dot(v, v);
+  return len2 > 1e-8 ? v * inversesqrt(len2) : vec3(0.0, 1.0, 0.0);
+}
+
 void main() {
   vec4 worldPos = uModel * vec4(aPos, 1.0);
   vec4 viewPos = uView * worldPos;
   vLocalPos = aPos;
   vWorldPos = worldPos.xyz;
-  vWorldNormal = normalize(uNormalMat * aNormal);
+  vWorldNormal = safeNormalize(uNormalMat * aNormal);
   vLinearDepth = clamp(length(viewPos.xyz) / 160.0, 0.0, 1.0);
   gl_Position = uViewProj * worldPos;
 }

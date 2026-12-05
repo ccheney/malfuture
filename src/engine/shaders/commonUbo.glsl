@@ -39,3 +39,8 @@ layout(std140) uniform CommonLighting {
 #define uHdrP3 (uFrameFlags.x)
 #define uDisableWetCurbSsr (uFrameFlags.y)
 #define uPointLightCount int(uFrameFlags.z)
+
+vec3 safeNormalize(vec3 v) {
+  float len2 = dot(v, v);
+  return len2 > 1e-8 ? v * inversesqrt(len2) : vec3(0.0, 1.0, 0.0);
+}

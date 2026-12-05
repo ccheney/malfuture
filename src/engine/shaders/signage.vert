@@ -19,12 +19,12 @@ out vec3 vFlags;
 
 void main() {
   vec4 viewPos = uView * vec4(aPos, 1.0);
-  vec3 worldN = normalize(aNormal);
+  vec3 worldN = safeNormalize(aNormal);
 
   vWorldPos = aPos;
   vWorldNormal = worldN;
   vViewPos = viewPos.xyz;
-  vViewNormal = normalize(mat3(uView) * worldN);
+  vViewNormal = safeNormalize(mat3(uView) * worldN);
   vUv = aUv;
   vColor = aColor;
   vFlags = aFlags;

@@ -73,7 +73,7 @@ float blinkValveIndicator(float t, vec3 localPos, float seed) {
 float blinkPipelinePulse(float t, vec3 worldPos, vec3 localPos, float seed) {
   float flowCoord = dot(worldPos.xz, vec2(0.45, 0.45)) + (localPos.x + localPos.z) * 0.25;
   float wave = 0.5 + 0.5 * sin(flowCoord * 3.14159 - t * 3.2 + fract(seed * 0.23) * 1.5);
-  float pulse = pow(wave, 2.2);
+  float pulse = pow(max(wave, 1e-5), 2.2);
   return mix(0.32, 1.55, pulse);
 }
 
@@ -99,7 +99,7 @@ void main() {
   // Procedural multi-floor cyberpunk facade window grids (office blocks, ribbon towers, Kowloon habs, corporate slits)
   vec3 windowGlow = vec3(0.0);
   float windowMask = 0.0;
-  vec3 absLN = abs(normalize(vLocalNormal));
+  vec3 absLN = abs(safeNormalize(vLocalNormal));
   if (
     vStyleIdx >= -0.5 &&
     vFlags.x < 0.15 &&
@@ -173,7 +173,7 @@ void main() {
 
   // Dead/abandoned style: desaturate, fracture-weather, and add base soot across hull, trim, and unstyled props
   if (isDead) {
-    float deadLuma = dot(baseColor, vec3(0.299, 0.587, 0.114));
+    float deadLuma = dot(baseColor, vec3(0.2126, 0.7152, 0.0722));
     baseColor = mix(baseColor, vec3(deadLuma), 0.55);
     vec3 grimeSample = texture(uPanelInkTex, vWorldPos.xz * 0.14 + vec2(vLocalPos.y * 0.18, vSeed * 0.13)).rgb;
     float crackMask = mix(0.78, 1.0, grimeSample.g);
@@ -249,7 +249,7 @@ void main() {
     outGlow = clamp(outGlow, vec3(0.0), vec3(2.6));
   }
 
-  vec3 viewN = normalize(vViewNormal);
+  vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
   float fogIdFade = smoothstep(0.16, 0.52, fogMasks.x);
 

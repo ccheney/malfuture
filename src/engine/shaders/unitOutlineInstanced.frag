@@ -18,7 +18,11 @@ const mat3 SRGB_TO_P3 = mat3(
 );
 
 vec3 srgbToLinear(vec3 c) {
-  return pow(max(c, vec3(0.0)), vec3(2.2));
+  vec3 x = clamp(c, vec3(0.0), vec3(1.0));
+  vec3 lo = x / 12.92;
+  vec3 hi = pow(max((x + 0.055) / 1.055, vec3(1e-5)), vec3(2.4));
+  vec3 base = mix(lo, hi, step(vec3(0.04045), x));
+  return base + max(c - vec3(1.0), vec3(0.0)) * 2.275;
 }
 
 void main() {

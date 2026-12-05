@@ -1277,17 +1277,17 @@ export interface RendererContext {
     mesh: ModelPartLike | UploadedMeshLike,
     instVbo: WebGLBuffer | null
   ) => WebGLVertexArrayObject | null;
-  _disposeRenderTargets: () => void;
+  _disposeRenderTargets: (freeGpu?: boolean) => void;
   _uploadMapTex: (tex: WebGLTexture | null, pixels: Uint8Array, w: number, h: number) => void;
   _updateSnowTrackTexture: (sim: RenderSimulationLike | null | undefined) => void;
   _updateGroundLayers?: (sim: RenderSimulationLike | null | undefined) => void;
   _setupCrystalInstancing: () => void;
   _rebuildPropBatches: () => void;
-  _disposePropBatches: () => void;
+  _disposePropBatches: (freeGpu?: boolean) => void;
   _setupAmbientBatches: () => void;
-  _disposeAmbientBatches: () => void;
+  _disposeAmbientBatches: (freeGpu?: boolean) => void;
   _setupDebrisBatches: () => void;
-  _disposeDebrisBatches: () => void;
+  _disposeDebrisBatches: (freeGpu?: boolean) => void;
   _computeAmbientCullBounds: (camera: CameraLike) => CullBounds;
   _isWorldVisible: (sim: RenderSimulationLike | null | undefined, wx: number, wz: number) => boolean;
   _isFriendlyTeam: (sim: RenderSimulationLike | null | undefined, teamId: number) => boolean;
@@ -1306,7 +1306,7 @@ export interface RendererContext {
   _initCommonLightingUbo?: () => void;
   _syncCommonLightingUbo?: (camera: CameraLike | null | undefined, time: number) => boolean;
   _bindCommonLightingUniforms: (program: ProgramLike, camera: CameraLike, time: number) => void;
-  _disposeEntityPartBatches?: () => void;
+  _disposeEntityPartBatches?: (freeGpu?: boolean) => void;
   _drawEntitiesShadowInstanced?: (
     drawList: RenderableItem[],
     sim: RenderSimulationLike | null | undefined,
@@ -1963,10 +1963,12 @@ export const programsAndBuffersMethods = {
       if (Array.isArray(item.parts)) {
         const parts = item.parts.map((part): ModelPartLike => {
           const base = part.mesh ? { ...part, ...part.mesh } : part;
-          const uploaded: ModelPartLike = base.vao
-            ? (base as ModelPartLike)
-            : ({ ...base, ...uploadMesh(this.gl, base as CpuMeshInput) } as ModelPartLike);
+          const uploaded: ModelPartLike =
+            base.vao || !base.vertices || !base.indices
+              ? (base as ModelPartLike)
+              : ({ ...base, ...uploadMesh(this.gl, base as CpuMeshInput) } as ModelPartLike);
           if (!uploaded.vertices && base.vertices) uploaded.vertices = base.vertices;
+          if (!uploaded.indices && base.indices) uploaded.indices = base.indices;
           return uploaded;
         });
         resolveParentRefs(parts);
@@ -1992,12 +1994,14 @@ export const programsAndBuffersMethods = {
         const entries = Object.entries(item.parts).sort((a, b) => (order[a[0]] ?? 99) - (order[b[0]] ?? 99));
         const parts = entries.map(([role, part]): ModelPartLike => {
           const rawMesh = (part.mesh || part) as UploadedMeshLike;
-          const uploaded: UploadedMeshLike = rawMesh.vao
-            ? rawMesh
-            : (uploadMesh(this.gl, rawMesh as CpuMeshInput) as UploadedMeshLike);
+          const uploaded: UploadedMeshLike =
+            rawMesh.vao || !rawMesh.vertices || !rawMesh.indices
+              ? rawMesh
+              : (uploadMesh(this.gl, rawMesh as CpuMeshInput) as UploadedMeshLike);
           return {
             ...uploaded,
             vertices: rawMesh.vertices || uploaded.vertices || null,
+            indices: rawMesh.indices || uploaded.indices || null,
             role,
             pivot: part.pivot || [0, 0, 0],
             parent: part.parent || null,
@@ -2128,28 +2132,35 @@ export const programsAndBuffersMethods = {
     });
   },
 
-  _disposeRenderTargets(this: RendererContext): void {
+  _disposeRenderTargets(this: RendererContext, freeGpu = true): void {
     const gl = this.gl;
+    const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
     if (this.gbuffer) {
-      gl.deleteFramebuffer(this.gbuffer.fbo);
-      gl.deleteTexture(this.gbuffer.rt0);
-      gl.deleteTexture(this.gbuffer.rt1);
-      gl.deleteTexture(this.gbuffer.rt2);
-      gl.deleteRenderbuffer(this.gbuffer.depthRbo);
+      if (canFree) {
+        gl.deleteFramebuffer(this.gbuffer.fbo);
+        gl.deleteTexture(this.gbuffer.rt0);
+        gl.deleteTexture(this.gbuffer.rt1);
+        gl.deleteTexture(this.gbuffer.rt2);
+        gl.deleteRenderbuffer(this.gbuffer.depthRbo);
+      }
       this.gbuffer = null;
     }
     if (this.bloom) {
-      gl.deleteFramebuffer(this.bloom.fboA);
-      gl.deleteFramebuffer(this.bloom.fboB);
-      gl.deleteTexture(this.bloom.texA);
-      gl.deleteTexture(this.bloom.texB);
+      if (canFree) {
+        gl.deleteFramebuffer(this.bloom.fboA);
+        gl.deleteFramebuffer(this.bloom.fboB);
+        gl.deleteTexture(this.bloom.texA);
+        gl.deleteTexture(this.bloom.texB);
+      }
       this.bloom = null;
     }
     if (this.rtgi) {
-      gl.deleteFramebuffer(this.rtgi.fboA);
-      gl.deleteFramebuffer(this.rtgi.fboB);
-      gl.deleteTexture(this.rtgi.texA);
-      gl.deleteTexture(this.rtgi.texB);
+      if (canFree) {
+        gl.deleteFramebuffer(this.rtgi.fboA);
+        gl.deleteFramebuffer(this.rtgi.fboB);
+        gl.deleteTexture(this.rtgi.texA);
+        gl.deleteTexture(this.rtgi.texB);
+      }
       this.rtgi = null;
     }
   },
@@ -2546,9 +2557,11 @@ export const programsAndBuffersMethods = {
     this._lastSnowTrackVersion = ver;
     const sz = sim.snowTrackSize || this.snowTrackSize || 256;
     const gl = this.gl;
+    const prevAlign = typeof gl.getParameter === 'function' ? Number(gl.getParameter(gl.UNPACK_ALIGNMENT) || 4) : 4;
     gl.bindTexture(gl.TEXTURE_2D, this.snowTrackTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sz, sz, gl.RED, gl.UNSIGNED_BYTE, grid);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, prevAlign);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   },
 };

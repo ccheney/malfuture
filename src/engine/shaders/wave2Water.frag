@@ -20,7 +20,7 @@ layout(location = 2) out vec4 outEmissive;
 
 void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
-  vec3 viewN = normalize(vViewNormal);
+  vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
   if (fogMasks.x <= 0.0001) {
     vec3 cloudEmissive = vec3(0.0);
@@ -94,10 +94,10 @@ void main() {
   waterCol = mix(waterCol, foamCol, totalFoam * 0.88);
 
   // Comic shadow & specular glint
-  vec3 N = normalize(vWorldNormal);
+  vec3 N = safeNormalize(vWorldNormal);
   vec3 L = uSunDir;
-  vec3 V = normalize(uCameraPos - vWorldPos);
-  vec3 H = normalize(L + V);
+  vec3 V = safeNormalize(uCameraPos - vWorldPos);
+  vec3 H = safeNormalize(L + V);
   float wShadow = sampleShadowPCF(vWorldPos, N, max(dot(N, L), 0.0));
   float specStep = smoothstep(0.86, 0.91, max(dot(N, H), 0.0)) * wShadow;
   waterCol *= mix(0.68, 1.04, wShadow);

@@ -643,6 +643,8 @@ export class WayfindingAtlas {
   canvas: DrawableCanvasLike | null;
   width: number;
   height: number;
+  private _texWidth: number;
+  private _texHeight: number;
   texture: WebGLTexture | null;
   useHtmlInCanvas: boolean;
   plan: WayfindingPlan | null;
@@ -667,6 +669,8 @@ export class WayfindingAtlas {
     this.canvas = canvas;
     this.width = WAYFINDING_ATLAS_WIDTH;
     this.height = WAYFINDING_ATLAS_HEIGHT;
+    this._texWidth = this.width;
+    this._texHeight = this.height;
     this.useHtmlInCanvas = false;
     this.plan = null;
     this.bakeCount = 0;
@@ -729,13 +733,33 @@ export class WayfindingAtlas {
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
-  private _resizeTextureIfNeeded(halfRes: boolean): void {
-    const targetW = halfRes ? WAYFINDING_ATLAS_WIDTH / 2 : WAYFINDING_ATLAS_WIDTH;
-    const targetH = halfRes ? WAYFINDING_ATLAS_HEIGHT / 2 : WAYFINDING_ATLAS_HEIGHT;
+  private _getRawDpr(): number {
+    return typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+      ? Math.max(1, window.devicePixelRatio)
+      : 1;
+  }
+
+  private _getEffectiveDpr(): number {
+    const raw = this._getRawDpr();
+    const maxTex =
+      this.gl?._caps?.maxTextureSize && this.gl._caps.maxTextureSize > 0 ? this.gl._caps.maxTextureSize : 8192;
+    return Math.min(raw, Math.max(1, maxTex / Math.max(1, this.width)));
+  }
+
+  private _fitsMaxTexForHtmlInCanvas(): boolean {
+    const maxTex =
+      this.gl?._caps?.maxTextureSize && this.gl._caps.maxTextureSize > 0 ? this.gl._caps.maxTextureSize : 8192;
+    return Math.round(this.width * this._getRawDpr()) <= maxTex;
+  }
+
+  private _ensureTextureSize(useDpr: boolean): void {
+    const scale = useDpr ? this._getEffectiveDpr() : 1;
+    const targetW = Math.max(1, Math.round(this.width * scale));
+    const targetH = Math.max(1, Math.round(this.height * scale));
     this.lastMemoryBytes = Math.round(targetW * targetH * 4 * (4 / 3));
-    if (this.width === targetW && this.height === targetH) return;
-    this.width = targetW;
-    this.height = targetH;
+    if (this._texWidth === targetW && this._texHeight === targetH) return;
+    this._texWidth = targetW;
+    this._texHeight = targetH;
     const gl = this.gl;
     if (!gl || !this.texture || gl.isContextLost?.()) return;
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
@@ -743,6 +767,14 @@ export class WayfindingAtlas {
     this._applyAnisotropy();
     this._generateMipmapsSafe();
     gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  private _resizeTextureIfNeeded(halfRes: boolean): void {
+    const targetW = halfRes ? WAYFINDING_ATLAS_WIDTH / 2 : WAYFINDING_ATLAS_WIDTH;
+    const targetH = halfRes ? WAYFINDING_ATLAS_HEIGHT / 2 : WAYFINDING_ATLAS_HEIGHT;
+    this.width = targetW;
+    this.height = targetH;
+    this._ensureTextureSize(false);
   }
 
   /**
@@ -775,7 +807,7 @@ export class WayfindingAtlas {
     // Canvas2D first on every path, so the texture holds every plate from this frame on. The
     // HTML-in-Canvas paint then replaces it once the browser has painted the plate subtree.
     this._bakeCanvas2dOnce(this.plan);
-    if (!halfRes && this.canvas && isHtmlInCanvasSupported(this.gl, this.canvas)) {
+    if (!halfRes && this.canvas && isHtmlInCanvasSupported(this.gl, this.canvas) && this._fitsMaxTexForHtmlInCanvas()) {
       this._bakeHtmlOnce(this.plan);
     } else if (this._atlasEl) {
       this._teardownHtmlBackend();
@@ -852,6 +884,7 @@ export class WayfindingAtlas {
           if (changed && !changed.some((el) => el === this._atlasEl || this._plateEls.has(el))) return;
           this._pendingHtmlUpload = false;
           try {
+            this._ensureTextureSize(true);
             const drawableGl = this.gl as DrawableWebGL2Context;
             this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture);
             drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, 0, 0, this._atlasEl);
@@ -863,6 +896,7 @@ export class WayfindingAtlas {
             this.htmlUploadCount++;
           } catch {
             this._teardownHtmlBackend();
+            this._ensureTextureSize(false);
             if (this.plan) {
               this._bakeCanvas2dOnce(this.plan);
             }
@@ -963,9 +997,9 @@ export class WayfindingAtlas {
     this.useHtmlInCanvas = false;
   }
 
-  dispose(): void {
+  dispose(freeGpu = true): void {
     this._teardownHtmlBackend();
-    if (this.texture && !this.gl.isContextLost?.()) {
+    if (freeGpu && this.texture && !this.gl.isContextLost?.()) {
       this.gl.deleteTexture(this.texture);
     }
     this.texture = null;

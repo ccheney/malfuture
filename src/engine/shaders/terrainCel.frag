@@ -58,7 +58,7 @@ void main() {
   // build their gradients from these, so the fract() wrap and the per-cell decal centres never pick a coarse mip.
   vec2 worldDx = dFdx(vWorldPos.xz);
   vec2 worldDy = dFdy(vWorldPos.xz);
-  vec3 viewN = normalize(vViewNormal);
+  vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
   vec2 mapUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
   vec3 bakedLight = texture(uBakedLightTex, mapUv).rgb;
@@ -108,7 +108,7 @@ void main() {
   // Detect urban pavement & real-time crater depth directly from crater/influence map + vertex data
   float cDepth = clamp(max(infSample.g, vFlags.z), 0.0, 1.0);
   float cHeat = infSample.b;
-  float vLum = dot(vColor, vec3(0.299, 0.587, 0.114));
+  float vLum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
   float craterDarken = min(clamp(vLum / 0.24, 0.34, 1.0), 1.0 - smoothstep(0.08, 0.72, cDepth) * 0.72);
   float isUrbanPavement = (1.0 - marshMask) * (1.0 - waterMask) * (1.0 - asphaltMask)
     * (1.0 - smoothstep(0.06, 0.16, vColor.r - vColor.b))
@@ -481,9 +481,9 @@ void main() {
   // Localized rain/nocturnal puddle specular, wet-gutter sheen & raindrop ripples
   float wetSheenDrive = max(uWeatherWetness, max(puddleMask * 0.55, gutterMask * (0.28 + uWeatherNight * 0.48)));
   if (wetSheenDrive > 0.01 && snowFinal < 0.8 && waterMask < 0.5) {
-    vec3 wn = normalize(vWorldNormal);
-    vec3 wv = normalize(uCameraPos - vWorldPos);
-    vec3 wh = normalize(uSunDir + wv);
+    vec3 wn = safeNormalize(vWorldNormal);
+    vec3 wv = safeNormalize(uCameraPos - vWorldPos);
+    vec3 wh = safeNormalize(uSunDir + wv);
     float specBase = max(dot(wn, wh), 0.0);
     if (puddleMask > 0.02) {
       float rippleHighlight = 0.0;
@@ -509,7 +509,7 @@ void main() {
 
   // Strong dark cavity ambient occlusion inside deep blasted crater bowls
   if (pitAO > 0.01) {
-    float rimCatch = smoothstep(0.15, 0.65, dot(normalize(vWorldNormal), uSunDir));
+    float rimCatch = smoothstep(0.15, 0.65, dot(safeNormalize(vWorldNormal), uSunDir));
     litLand *= mix(1.0, mix(0.44, 0.82, rimCatch), pitAO);
   }
 

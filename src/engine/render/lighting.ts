@@ -608,23 +608,33 @@ export const lightingMethods = {
       }
       bldgLights[idx] = slot;
     };
+    const simTime = typeof sim?.time === 'number' ? sim.time : (sim?.tick ?? 0) * 0.05;
     for (let i = 0; i < bldgs.length; i++) {
       const b = bldgs[i];
       if (!b || (b.hp ?? 0) <= 0 || b.poweredOff) continue;
+      const buildProg = b.buildProgress ?? 1;
+      if (buildProg < 0.25) continue;
       const bx = b.x ?? 0;
       const bz = b.z ?? 0;
       if (!this._isWorldVisible(sim, bx, bz)) continue;
       const d2 = (bx - cx) * (bx - cx) + (bz - cz) * (bz - cz);
       if (d2 > 54 * 54) continue;
       const by = b.y ?? 0;
-      if (b.type === 'yard') pushBldgLight(bx, by + 4.5, bz, 1.0, 0.78, 0.34, 15.0, 0.85, d2);
+      const teamState = sim?.teams?.[b.team ?? 0];
+      const lowPower = Boolean(b.lowPower || teamState?.lowPower);
+      const powerMult = lowPower
+        ? 0.35 + 0.1 * Math.sin(simTime * 13.7 + i * 2.3) * Math.sin(simTime * 5.3 + i)
+        : buildProg < 0.99
+          ? 0.4 + 0.6 * buildProg
+          : 1.0;
+      if (b.type === 'yard') pushBldgLight(bx, by + 4.5, bz, 1.0, 0.78, 0.34, 15.0, 0.85 * powerMult, d2);
       else if (b.type === 'power' || b.type === 'reactor' || b.type === 'geotap')
-        pushBldgLight(bx, by + 3.4, bz, 0.28, 0.96, 1.0, 12.5, 0.85, d2);
-      else if (b.type === 'refinery') pushBldgLight(bx, by + 3.2, bz, 0.36, 1.0, 0.56, 12.0, 0.72, d2);
+        pushBldgLight(bx, by + 3.4, bz, 0.28, 0.96, 1.0, 12.5, 0.85 * powerMult, d2);
+      else if (b.type === 'refinery') pushBldgLight(bx, by + 3.2, bz, 0.36, 1.0, 0.56, 12.0, 0.72 * powerMult, d2);
       else if (b.type === 'obelisk' || b.type === 'emptower' || b.type === 'aegis_dome')
-        pushBldgLight(bx, by + 4.2, bz, 0.55, 0.72, 1.0, 13.0, 0.9, d2);
+        pushBldgLight(bx, by + 4.2, bz, 0.55, 0.72, 1.0, 13.0, 0.9 * powerMult, d2);
       else if (b.type === 'wonder' || b.type === 'superweapon')
-        pushBldgLight(bx, by + 6.0, bz, 1.0, 0.54, 0.22, 18.0, 1.15, d2);
+        pushBldgLight(bx, by + 6.0, bz, 1.0, 0.54, 0.22, 18.0, 1.15 * powerMult, d2);
     }
     bldgLights.sort((a, b) => a.d2 - b.d2);
     for (let i = 0; i < bldgLights.length && count < 11; i++) {
@@ -1058,22 +1068,23 @@ export const lightingMethods = {
     const halfSpan = this._getShadowHalfSpan(camera as CameraLike);
     const texelWorld = (halfSpan * 2.0) / SHADOW_RES;
 
-    // Snap target to shadow map texel grid to prevent shimmering when panning
     const cx = camera?.targetX ?? this.mapWorldSize * 0.5;
     const cz = camera?.targetZ ?? this.mapWorldSize * 0.5;
-    const tx = Math.round(cx / texelWorld) * texelWorld;
-    const tz = Math.round(cz / texelWorld) * texelWorld;
 
-    this._lightTarget[0] = tx;
+    this._lightTarget[0] = cx;
     this._lightTarget[1] = 0;
-    this._lightTarget[2] = tz;
+    this._lightTarget[2] = cz;
 
     const dist = Math.max(96.0, halfSpan * 1.75);
-    this._lightEye[0] = tx + this.sunDir[0] * dist;
+    this._lightEye[0] = cx + this.sunDir[0] * dist;
     this._lightEye[1] = this.sunDir[1] * dist;
-    this._lightEye[2] = tz + this.sunDir[2] * dist;
+    this._lightEye[2] = cz + this.sunDir[2] * dist;
 
     Mat4.lookAt(this._lightView, this._lightEye, this._lightTarget, this._lightUp);
+    // Snap translation in light-view XY to exact shadow texel increments so panning never shimmers shadows.
+    this._lightView[12] = Math.round(this._lightView[12] / texelWorld) * texelWorld;
+    this._lightView[13] = Math.round(this._lightView[13] / texelWorld) * texelWorld;
+
     Mat4.ortho(this._lightProj, -halfSpan, halfSpan, -halfSpan, halfSpan, 5.0, Math.max(180.0, dist * 2.4));
     Mat4.multiply(this._lightViewProj, this._lightProj, this._lightView);
   },

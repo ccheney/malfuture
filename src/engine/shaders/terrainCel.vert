@@ -21,9 +21,9 @@ void main() {
   vec4 worldPos = vec4(aPos, 1.0);
   vec4 viewPos = uView * worldPos;
   vWorldPos = worldPos.xyz;
-  vWorldNormal = normalize(aNormal);
+  vWorldNormal = safeNormalize(aNormal);
   vViewPos = viewPos.xyz;
-  vViewNormal = normalize(mat3(uView) * aNormal);
+  vViewNormal = safeNormalize(mat3(uView) * aNormal);
   vUv = aUv;
   vColor = aColor;
   vFlags = aFlags;
