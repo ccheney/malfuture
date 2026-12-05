@@ -37,6 +37,11 @@ body.observer-mode #hud-system-bar {
   display: none !important;
 }
 
+/* Many observer parts set their own display (flex, grid); [hidden] must still win inside the HUD. */
+.observer-hud-root [hidden] {
+  display: none !important;
+}
+
 .observer-hud-root button,
 .observer-hud-root input,
 .observer-hud-root select {

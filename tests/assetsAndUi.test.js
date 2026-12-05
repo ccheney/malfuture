@@ -4233,3 +4233,24 @@ test('Replay publish panels hide with the hidden attribute: no inline display, a
   assert.match(css, /\.replay-publish-panel\[hidden\],\s*\.replay-publish-result\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(fs.readFileSync(path.resolve('styles/hud.css'), 'utf8'), /@import '\.\/hud\/observer\.css';/);
 });
+
+test('Observer HUD parts that set their own display still hide with the hidden attribute (#123)', () => {
+  const css = fs.readFileSync(path.resolve('styles/hud/observer.css'), 'utf8');
+  const src = fs.readFileSync(path.resolve('src/ui/observerHud.ts'), 'utf8');
+  // One rule makes [hidden] win for every element under the HUD root.
+  assert.match(css, /\.observer-hud-root \[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  // The two parts the review named set display: flex and are toggled with hidden.
+  for (const cls of ['obs-live-pill', 'obs-divergence-banner']) {
+    const rule = css.match(new RegExp(`\\.${cls}\\s*\\{([^}]*)\\}`));
+    assert.ok(rule, `${cls} has a rule`);
+    assert.match(rule[1], /display:\s*(inline-)?flex/, `${cls} sets its own display`);
+    assert.ok(src.includes(`className = '${cls}'`), `${cls} is built by the observer HUD`);
+  }
+  assert.match(src, /this\._livePillEl\.hidden = /);
+  assert.match(src, /this\._divergenceEl\.hidden = /);
+  assert.match(src, /getElementById\('observer-hud-root'\)/, 'the HUD builds under #observer-hud-root');
+  assert.match(
+    fs.readFileSync(path.resolve('index.html'), 'utf8'),
+    /id="observer-hud-root"[^>]*class="[^"]*observer-hud-root/
+  );
+});
