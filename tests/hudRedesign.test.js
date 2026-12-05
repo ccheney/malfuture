@@ -493,3 +493,38 @@ test('no title or subhint tells the player what to press (#129)', () => {
   assert.doesNotMatch(read('src', 'ui', 'hudV2.ts'), /to assign\)/);
   assert.match(html, /id="alert-ticker"[^>]*aria-keyshortcuts="B"/);
 });
+
+test('layout: settings status is a short state, the inspector height holds, and 1280 fits the dock (#138, #145)', async () => {
+  const { getNativeRtsStatusText } = await import('../src/ui/dialogs.js');
+  const states = [
+    {},
+    { enabled: true },
+    { enabled: true, fullscreen: true },
+    { enabled: true, fullscreen: true, keyboardLocked: true },
+    { enabled: true, fullscreen: true, pointerLocked: true },
+  ].map(getNativeRtsStatusText);
+  assert.deepEqual(states, [
+    'OFF',
+    'ON · WINDOWED',
+    'FULLSCREEN · UNLOCKED',
+    'LOCKED · KEYS',
+    'LOCKED · KEYS + CURSOR',
+  ]);
+  for (const s of states) assert.ok(s.length <= 24 && !/PRESS|CLICK/.test(s), s);
+
+  const inspector = read('styles', 'hud', 'inspector.css');
+  const card = inspector.slice(
+    inspector.indexOf('.inspector-card {'),
+    inspector.indexOf('}', inspector.indexOf('.inspector-card {'))
+  );
+  assert.match(card, /\n\s*height: 222px;/);
+  assert.doesNotMatch(card, /min-height/);
+  const responsive = read('styles', 'hud', 'responsive.css');
+  const narrow = responsive.slice(
+    responsive.indexOf('@media (max-width: 1420px)'),
+    responsive.indexOf('@media (max-height: 850px)')
+  );
+  assert.match(narrow, /height: 196px/);
+  assert.match(narrow, /\.tactical-dock \.hudv2-squad-label \{\s*display: none;/);
+  assert.match(read('styles', 'hud', 'topbar.css'), /flex: 0 1 140px;\s*\/\*[^*]*\*\/\s*min-width: max-content;/);
+});

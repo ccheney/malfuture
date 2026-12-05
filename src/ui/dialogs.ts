@@ -781,6 +781,25 @@ function resolveFaction(rawFaction: unknown): string {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
+/** Settings status chip for native RTS key lock: a state, never an instruction (#138). */
+export function getNativeRtsStatusText({
+  enabled = false,
+  fullscreen = false,
+  keyboardLocked = false,
+  pointerLocked = false,
+}: {
+  enabled?: boolean;
+  fullscreen?: boolean;
+  keyboardLocked?: boolean;
+  pointerLocked?: boolean;
+}): string {
+  if (!enabled) return 'OFF';
+  if (fullscreen && pointerLocked) return 'LOCKED · KEYS + CURSOR';
+  if (fullscreen && keyboardLocked) return 'LOCKED · KEYS';
+  if (fullscreen) return 'FULLSCREEN · UNLOCKED';
+  return 'ON · WINDOWED';
+}
+
 export class DialogsController {
   onDeploy: (config: unknown) => void;
   onStartSkirmish: (config: unknown) => void;
@@ -3820,17 +3839,7 @@ export class DialogsController {
       this.btnFullscreenRts.textContent = fullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN RTS MODE';
     }
     if (!this.nativeRtsStatus) return;
-    if (!enabled) {
-      this.nativeRtsStatus.textContent = 'OFF';
-    } else if (fullscreen && (keyboardLocked || pointerLocked)) {
-      this.nativeRtsStatus.textContent = pointerLocked
-        ? 'ACTIVE — KEY + CONFINED CURSOR LOCKED'
-        : 'ACTIVE — FULLSCREEN KEY LOCK ENGAGED';
-    } else if (fullscreen) {
-      this.nativeRtsStatus.textContent = 'FULLSCREEN — CLICK MAP TO ENGAGE LOCKS';
-    } else {
-      this.nativeRtsStatus.textContent = 'ENABLED — PRESS FULLSCREEN TO LOCK ESC / TAB / CMD+W';
-    }
+    this.nativeRtsStatus.textContent = getNativeRtsStatusText({ enabled, fullscreen, keyboardLocked, pointerLocked });
   }
 
   isOpen(): boolean {
