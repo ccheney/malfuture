@@ -3334,20 +3334,26 @@ test('Wave 7 crossing hardware (#71): 6 prop models, crossing-plate mounts, caus
     assert.ok(Array.isArray(mounts) && mounts.length >= 1, `${signedId}: expected crossing-plate sign mount`);
   }
 
-  // Verify orbital_graveyard places roofedTunnelPortal & causewayCulvert while keeping crossings & spawns A* passable
-  const sim = new Simulation({ mapId: 'orbital_graveyard', enableAI: false, seed: 4242 });
-  const portals = sim.destructibleProps.filter((p) => p.type === 'roofedTunnelPortal');
-  const culverts = sim.destructibleProps.filter((p) => p.type === 'causewayCulvert');
-  assert.ok(portals.length >= 1, 'Expected roofedTunnelPortal on orbital_graveyard cliff tunnels');
-  assert.ok(culverts.length >= 1, 'Expected causewayCulvert on orbital_graveyard causeway');
-  for (const p of [...portals, ...culverts]) {
-    assert.equal(p.blocksPath, false, `${p.type} must not block unit pathing over/under crossings`);
-    assert.equal(p.blockedTiles.length, 0, `${p.type} must have empty blockedTiles`);
+  // Each half runs on a map that has the crossing at its played seed: tunnel portals on orbital_graveyard,
+  // causeway culverts on rustbasin (orbital_graveyard has no causeway). Both keep the spawns A* connected.
+  const { resolveMapSeed } = await import('../src/game/mapGen.js');
+  for (const [mapId, type] of [
+    ['orbital_graveyard', 'roofedTunnelPortal'],
+    ['rustbasin', 'causewayCulvert'],
+  ]) {
+    const sim = new Simulation({ mapId, enableAI: false, seed: resolveMapSeed(mapId) });
+    const placed = sim.destructibleProps.filter((p) => p.type === type);
+    assert.ok(placed.length >= 1, `Expected ${type} on ${mapId} at its played seed`);
+    for (const p of placed) {
+      assert.equal(p.blocksPath, false, `${mapId}: ${p.type} must not block unit pathing over/under crossings`);
+      assert.equal(p.blockedTiles.length, 0, `${mapId}: ${p.type} must have empty blockedTiles`);
+    }
+    const pf = new Pathfinder(sim.map);
+    pf.updatePropObstacles(sim.destructibleProps);
+    const [a, b] = sim.map.spawns;
+    const path = pf.findPath(a.tx, a.tz, b.tx, b.tz);
+    assert.ok(path.length >= 2, `${mapId}: crossings with Wave 7 hardware must keep the spawns A* connected`);
   }
-  const pf = new Pathfinder(sim.map);
-  pf.updatePropObstacles(sim.destructibleProps);
-  const path = pf.findPath(sim.map.spawns[0].tx, sim.map.spawns[0].tz, sim.map.spawns[1].tx, sim.map.spawns[1].tz);
-  assert.ok(path.length >= 2, 'Crossings with Wave 7 hardware must remain 100% A* connected between spawns');
 });
 
 test('Wave 7 settlement (#72): 8 prop models, median tri budget, light emitters, sign mounts & shrineGate passability', async () => {
