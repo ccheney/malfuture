@@ -4057,13 +4057,26 @@ export class DialogsController {
       }
     });
 
+    // A surface opened from the menu hands focus back to MENU (the menu's opener) when it closes (#143).
+    document.addEventListener(
+      'close',
+      (e: Event) => {
+        if (e.target === dialog || !this._commandMenuReturnFocus) return;
+        if (this.isAnyModalOpen()) return;
+        const ret = this._commandMenuReturnFocus;
+        this._commandMenuReturnFocus = null;
+        if (ret.isConnected && typeof ret.focus === 'function') ret.focus();
+      },
+      true
+    );
+
     this.btnCmdResume?.addEventListener('click', () => {
       dialog.close('resume');
     });
 
     const navTo = (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish'): void => {
+      // The dialog's close handler plays the click.
       dialog.close('nav');
-      this.onUiClick();
       this.onCommandMenuAction(action);
     };
 
@@ -4094,7 +4107,9 @@ export class DialogsController {
     canSurrender?: boolean;
   } = {}): void {
     if (!this.commandMenuDialog || this.commandMenuDialog.open) return;
-    this._commandMenuReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = document.activeElement;
+    this._commandMenuReturnFocus =
+      opener instanceof HTMLElement && opener !== document.body ? opener : document.getElementById('btn-menu');
     this._wasOnlineCommandMenu = Boolean(isOnline);
     if (!isOnline) {
       this._wasPausedBeforeModal = currentlyPaused;

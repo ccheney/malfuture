@@ -3793,6 +3793,7 @@ async function main(): Promise<void> {
     },
     onToggleMute: toggleMute,
     onToggleMusic: toggleMusicMute,
+    onOpenMenu: () => document.getElementById('btn-menu')?.click(),
     onOpenHelp: () =>
       dialogs.openHelp({
         currentlyPaused: uiState.paused,

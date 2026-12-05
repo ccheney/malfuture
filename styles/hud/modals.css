@@ -857,6 +857,21 @@ dialog::backdrop {
   box-shadow: inset 0 0 24px rgba(44, 246, 255, 0.18);
 }
 
+/* The clip-path hides an outline, so focus draws inside the plate (#143). */
+.mi:focus-visible {
+  outline: none;
+  border-color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.14);
+  box-shadow:
+    inset 0 0 0 2px var(--voltaic),
+    inset 0 0 24px rgba(44, 246, 255, 0.18);
+}
+
+.mi.dg:focus-visible {
+  border-color: var(--vermilion);
+  box-shadow: inset 0 0 0 2px var(--vermilion);
+}
+
 .mi svg {
   width: 18px;
   height: 18px;

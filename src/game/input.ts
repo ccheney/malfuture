@@ -248,6 +248,8 @@ export interface InputControllerOptions {
   onTogglePause?: () => void;
   onToggleMute?: () => void;
   onToggleMusic?: () => void;
+  /** Esc with nothing left to cancel opens the command menu (#143). */
+  onOpenMenu?: () => void;
   onOpenHelp?: () => void;
   onOpenTechTree?: () => void;
   onOpenSettings?: () => void;
@@ -310,6 +312,7 @@ export class InputController {
   onTogglePause: () => void;
   onToggleMute: () => void;
   onToggleMusic: () => void;
+  onOpenMenu: () => void;
   onOpenHelp: () => void;
   onOpenTechTree: () => void;
   onOpenSettings: () => void;
@@ -391,6 +394,7 @@ export class InputController {
       onTogglePause,
       onToggleMute,
       onToggleMusic,
+      onOpenMenu,
       onOpenHelp,
       onOpenTechTree,
       onOpenSettings,
@@ -419,6 +423,7 @@ export class InputController {
     this.onTogglePause = onTogglePause || (() => {});
     this.onToggleMute = onToggleMute || (() => {});
     this.onToggleMusic = onToggleMusic || (() => {});
+    this.onOpenMenu = onOpenMenu || (() => {});
     this.onOpenHelp = onOpenHelp || (() => {});
     this.onOpenTechTree = onOpenTechTree || (() => {});
     this.onOpenSettings = onOpenSettings || (() => {});
@@ -3161,9 +3166,11 @@ export class InputController {
           this._clearPropHover();
           this.uiState.mode = 'normal';
           this.onModeChange();
-        } else {
+        } else if ((this.uiState.selectedIds?.length || 0) > 0 || this.uiState.selectedMapObject) {
           this.uiState.selectedIds = [];
           this.uiState.selectedMapObject = null;
+        } else {
+          this.onOpenMenu();
         }
         this._syncVirtualCursorState();
         break;

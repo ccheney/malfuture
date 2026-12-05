@@ -344,3 +344,33 @@ test('with on-device AI off the debrief uses the offline grade and text (#142)',
   const main = read('src', 'main.ts');
   assert.match(main, /dialogs\.setEndgameDebrief\(\{ \.\.\.buildDeterministicOrbitalDebrief\(debriefSummary\) \}/);
 });
+
+test('command menu: six items that each open their surface, focus ring, Esc opens it (#143)', () => {
+  const html = read('index.html');
+  const menu = html.slice(
+    html.indexOf('id="command-menu-dialog"'),
+    html.indexOf('</dialog>', html.indexOf('id="command-menu-dialog"'))
+  );
+  const items = [...menu.matchAll(/id="(btn-cmd-[a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(items, [
+    'btn-cmd-resume',
+    'btn-cmd-settings',
+    'btn-cmd-saves',
+    'btn-cmd-tech',
+    'btn-cmd-manual',
+    'btn-cmd-skirmish',
+  ]);
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  for (const action of ['settings', 'saves', 'tech', 'manual', 'skirmish']) {
+    assert.ok(dialogs.includes(`navTo('${action}')`), `${action} item navigates`);
+    assert.ok(read('src', 'main.ts').includes(`action === '${action}'`), `main.ts opens ${action}`);
+  }
+  assert.match(dialogs, /this\.btnCmdResume\?\.addEventListener\('click', \(\) => \{\s*dialog\.close\('resume'\)/);
+  assert.match(read('styles', 'hud', 'modals.css'), /\.mi:focus-visible \{[^}]*inset 0 0 0 2px/);
+  assert.match(read('styles', 'hud', 'commandDock.css'), /\.build-tab:focus-visible \{[^}]*inset 0 0 0 2px/);
+  // Esc with nothing selected or pending opens the menu.
+  const input = read('src', 'game', 'input.ts');
+  assert.match(input, /\} else \{\s*this\.onOpenMenu\(\);\s*\}/);
+  // A surface opened from the menu returns focus to MENU when it closes.
+  assert.match(dialogs, /document\.addEventListener\(\s*'close'/);
+});
