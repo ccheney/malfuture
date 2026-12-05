@@ -14,7 +14,7 @@ import type {
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { WakeLockManager } from './engine/wakeLock.js';
-import { AudioEngine } from './engine/audio.js';
+import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import { createModelLibrary } from './assets/models.js';
@@ -1481,6 +1481,7 @@ async function main(): Promise<void> {
           activeSeekToken = null;
           // Announcements and toasts queued while fast-forwarding belong to skipped time.
           discardPendingSimEvents();
+          audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
           consumeSelectionSwaps();
           if (replayPovMode !== 'observer') {
             applyReplayPov(replayPovMode);
@@ -2368,7 +2369,7 @@ async function main(): Promise<void> {
 
       if (!affordable) {
         hud.showToast?.(`Insufficient funds ($${effCost}) for ${getDefName(bDef, team.faction)}`, 2200);
-        audio.playAnnouncement?.('insufficient_funds', team.faction);
+        if (!sim?.gameOver) audio.playAnnouncement?.('insufficient_funds', team.faction);
         return;
       }
 
@@ -3820,9 +3821,9 @@ async function main(): Promise<void> {
         break;
     }
     if (ok) {
-      audio.playAnnouncement?.('voice_cmd_ack', localFaction);
+      if (!sim?.gameOver) audio.playAnnouncement?.('voice_cmd_ack', localFaction);
       hudRef?.showToast?.(`VOICE: ${cmd.canonicalLabel || cmd.action}`, 1800);
-    } else {
+    } else if (!sim?.gameOver) {
       audio.playAnnouncement?.('voice_cmd_denied', localFaction);
     }
     return ok;
@@ -3842,7 +3843,7 @@ async function main(): Promise<void> {
     },
     onUnrecognized: (transcript: string) => {
       const localFaction = sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom';
-      audio.playAnnouncement?.('voice_cmd_denied', localFaction);
+      if (!sim?.gameOver) audio.playAnnouncement?.('voice_cmd_denied', localFaction);
       if (transcript) {
         hudRef?.showToast?.(`Voice unrecognized: "${transcript}"`, 1800);
       }
@@ -4191,6 +4192,16 @@ async function main(): Promise<void> {
     return ANNOUNCE_TOASTS[cue];
   };
 
+  const isWorldPosInViewport = (wx: number, wz: number): boolean => {
+    const vw = gameCanvas?.clientWidth || window.innerWidth || 0;
+    const vh = gameCanvas?.clientHeight || window.innerHeight || 0;
+    if (vw <= 0 || vh <= 0) return false;
+    const wy = sim?.map?.getHeightAtWorld?.(wx, wz) ?? 0;
+    const proj = camera.worldToScreen(wx, Number.isFinite(wy) ? wy : 0, wz, vw, vh);
+    if (!proj || !proj.visible) return false;
+    return proj.x >= vw * 0.1 && proj.x <= vw * 0.9 && proj.y >= vh * 0.1 && proj.y <= vh * 0.9;
+  };
+
   const dispatchAudioCues = () => {
     if (!sim) return;
     const localTeam = getLocalTeam();
@@ -4212,7 +4223,17 @@ async function main(): Promise<void> {
           case 'announce': {
             if (ev.cue === 'path_blocked') {
               audio.playAlert?.(fac);
-            } else if (ev.cue) {
+            } else if (
+              ev.cue &&
+              shouldVoiceAnnounceEvent(
+                { cue: ev.cue, voiced: ev.voiced, voiceForTeam: ev.voiceForTeam, wx, wz },
+                {
+                  gameOver: Boolean(sim.gameOver),
+                  isOwnOrAlly: (team) => team === localTeam || Boolean(sim?.isAllyTeam?.(localTeam, team)),
+                  inViewport: isWorldPosInViewport,
+                }
+              )
+            ) {
               audio.playAnnouncement?.(ev.cue, fac);
             }
             if (ev.pingKind) {
@@ -5033,7 +5054,7 @@ async function main(): Promise<void> {
       const yard = (sim.buildings || []).find(
         (b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard'
       );
-      if (yard) {
+      if (yard && !sim.gameOver) {
         const maxHp = Math.max(1, yard.maxHp || BUILDINGS.yard?.hp || 2000);
         const hpRatio = clamp(yard.hp / maxHp, 0, 1);
         if (hpRatio < lastYardHpRatio - 0.005) {
@@ -5160,6 +5181,7 @@ async function main(): Promise<void> {
         defeatSequencePending = false;
         syncWebMcp();
         syncWakeLockWanted();
+        audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
         if (!replayManager.playback) {
           audio.playAnnouncement?.(isObserverEndgame || isVictory ? 'victory_signoff' : 'defeat_signoff', localFaction);
         }
@@ -5190,7 +5212,7 @@ async function main(): Promise<void> {
 
       if (!isVictory && !isObserverEndgame && !replayManager.playback) {
         defeatSequencePending = true;
-        audio.playAnnouncement?.('yard_lost', localFaction);
+        audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.06 });
         holoComms.playSignalLossDefeat({
           faction: localFaction,
           durationMs: 2200,

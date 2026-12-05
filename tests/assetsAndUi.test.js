@@ -319,28 +319,36 @@ test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and
   );
   assert.ok(sim.getLatestAlertPing(), 'getLatestAlertPing() must return latest alert');
 
-  // Building damage -> under_attack ping + announce event
+  // Yard damage -> attack ping and announce event kept, but not voiced (yard_under_attack owns Yard speech)
   sim.damageBuilding(yard, 40);
-  const evs2 = sim.drainAudioEvents();
+  const evsYard = sim.drainAudioEvents();
   assert.ok(
     sim.alertPings.some((p) => p.kind === 'attack'),
-    'Base damage must push attack radar alert ping'
+    'Yard damage must push attack radar alert ping'
   );
-  assert.ok(
-    evs2.some((e) => e.kind === 'announce' && e.cue === 'under_attack'),
-    'Must emit under_attack voice cue'
-  );
+  const yardAnnounce = evsYard.find((e) => e.kind === 'announce' && e.cue === 'under_attack');
+  assert.ok(yardAnnounce, 'Yard damage keeps the under_attack event for its ping sound, toast and combat music');
+  assert.equal(yardAnnounce.pingKind, 'attack');
+  assert.equal(yardAnnounce.voiced, false, 'Yard damage must not voice the generic under_attack line');
 
   // Low power -> low_power announce
   const sw = sim.map.spawns[0];
   sim.placeBuilding(0, 'factory', sw.tx - 7, sw.tz - 1, { free: true, instant: true });
-  sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
+  const techBld = sim.placeBuilding(0, 'tech', sw.tx + 2, sw.tz + 4, { free: true, instant: true });
   sim.step(SIM_DT);
   const evs3 = sim.drainAudioEvents();
   assert.ok(
     evs3.some((e) => e.kind === 'announce' && e.cue === 'low_power'),
     'Power deficit must emit low_power voice cue'
   );
+
+  // Non-yard building damage -> attack ping + under_attack announce event (far enough from previous attack ping)
+  sim.time += 16;
+  sim.damageBuilding(techBld, 40);
+  const evs2 = sim.drainAudioEvents();
+  const bldAnnounce = evs2.find((e) => e.kind === 'announce' && e.cue === 'under_attack');
+  assert.ok(bldAnnounce, 'Non-yard building damage must emit under_attack voice cue');
+  assert.notEqual(bldAnnounce.voiced, false, 'Non-yard building damage is voiced');
 
   // Silos full -> silos_full announce
   sim.teams[0].credits = sim.teams[0].storageCap;
@@ -351,20 +359,21 @@ test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and
     'Full storage must emit silos_full voice cue'
   );
 
-  // Enemy picking up relic emits enemy_relic announce cue + SFX
-  const relicSim = new Simulation(generateMap('relic_spire', 42), { enableAI: false });
+  // Enemy picking up a Singularity Core emits the enemy_relic announce cue
+  const relicSim = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   relicSim.drainAudioEvents();
-  const relic = relicSim.worldMechanics?.relics?.find((r) => r.state === 'ground');
-  if (relic) {
-    const eUnit = relicSim.spawnUnit(1, 'scout', relic.x, relic.z);
-    relicSim._tryPickupRelic?.(eUnit, relic);
-    relicSim.update(SIM_DT);
-    const rev = relicSim.drainAudioEvents();
-    assert.ok(
-      rev.some((e) => e.kind === 'announce' && (e.cue === 'enemy_relic' || e.cue === 'relic_picked_up')),
-      'Enemy picking up relic must emit enemy_relic announce cue'
-    );
-  }
+  const relic = relicSim.relics.relics[0];
+  assert.ok(relic, 'orbital_graveyard must spawn a Singularity Core');
+  relic.cooldown = 0;
+  const eUnit = relicSim.spawnUnit(1, 'engineer', relic.x, relic.z);
+  eUnit.x = relic.x;
+  eUnit.z = relic.z;
+  assert.ok(relicSim.relics.tryPickup(eUnit, relic.id), 'enemy engineer must pick up the core');
+  const rev = relicSim.drainAudioEvents();
+  assert.ok(
+    rev.some((e) => e.kind === 'announce' && e.cue === 'enemy_relic' && e.voiced !== false),
+    'Enemy picking up relic must emit a voiced enemy_relic announce cue'
+  );
 
   // Verify all 190 ElevenLabs faction voice MP3s (32 cues x 5 factions + 6 _v2 takes x 5 factions) exist on disk (> 10 KB)
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');

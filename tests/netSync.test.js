@@ -2132,3 +2132,54 @@ for (const n of [2, 3]) {
     assert.deepEqual(replay.summary.winningTeams, winningTeams);
   });
 }
+
+test('A guest hears its yard hit once: the snapshot path keeps the ping but does not voice under_attack for the yard (#127)', () => {
+  const slots = [
+    { slotIndex: 0, isHuman: true, faction: 'ironbloom', difficulty: 'normal', allianceTeam: 1, colorIndex: 0 },
+    { slotIndex: 1, isHuman: true, faction: 'chitin', difficulty: 'normal', allianceTeam: 2, colorIndex: 2 },
+  ];
+  const makePair = () => {
+    const host = new Simulation(generateMap('rustbasin'), { slots, localTeam: 0, isNetClient: false, enableAI: false });
+    const guest = new Simulation(generateMap('rustbasin'), { slots, localTeam: 1, isNetClient: true, enableAI: false });
+    guest.applyNetSnapshot(host.packNetSnapshot(0));
+    guest.drainAudioEvents();
+    return { host, guest };
+  };
+
+  // Guest's own yard takes damage on the host
+  {
+    const { host, guest } = makePair();
+    const hYard = host.buildings.find((b) => b.team === 1 && b.type === 'yard');
+    hYard.hp -= 50;
+    guest.applyNetSnapshot(host.packNetSnapshot(0));
+    const ev = guest.drainAudioEvents().find((e) => e.kind === 'announce' && e.cue === 'under_attack');
+    assert.ok(ev, 'yard hit keeps the announce event (ping sound, toast, combat music)');
+    assert.equal(ev.pingKind, 'attack');
+    assert.equal(ev.voiced, false, 'yard_under_attack owns the yard voice on the guest too');
+    assert.ok(
+      guest.alertPings.some((p) => p.kind === 'attack'),
+      'radar ping is kept'
+    );
+  }
+
+  // Any other guest building is still voiced
+  {
+    const { host, guest } = makePair();
+    const hYard = host.buildings.find((b) => b.team === 1 && b.type === 'yard');
+    const other = host.buildings.find((b) => b.team === 1 && b.type !== 'yard');
+    const target =
+      other ||
+      host.placeBuilding(1, 'power', Math.floor(hYard.x / TILE_SIZE) + 5, Math.floor(hYard.z / TILE_SIZE) - 6, {
+        free: true,
+        instant: true,
+      });
+    assert.ok(target, 'need a non-yard guest building');
+    guest.applyNetSnapshot(host.packNetSnapshot(0));
+    guest.drainAudioEvents();
+    target.hp -= 50;
+    guest.applyNetSnapshot(host.packNetSnapshot(0));
+    const ev = guest.drainAudioEvents().find((e) => e.kind === 'announce' && e.cue === 'under_attack');
+    assert.ok(ev, 'non-yard hit emits under_attack');
+    assert.notEqual(ev.voiced, false, 'non-yard hit is voiced');
+  }
+});

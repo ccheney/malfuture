@@ -14,6 +14,9 @@ export const ASCENDANCE_DURATION = 300;
 export const DROP_BUNKER_COOLDOWN = 75;
 export const RELIC_CARRIER_SPEED_MULT = 0.65; // -35% speed
 export const RELIC_DROP_SHOCKWAVE_RADIUS = 6.0;
+/** Per-core voice throttle for transit cues (pickup 18 s, drop 20 s), sharing lastAlertTime. */
+export const RELIC_PICKUP_VOICE_COOLDOWN = 18.0;
+export const RELIC_DROP_VOICE_COOLDOWN = 20.0;
 
 export interface RelicEntry {
   id: number;
@@ -29,6 +32,8 @@ export interface RelicEntry {
   revealAt: number;
   phase: number;
   source: string;
+  /** Sim time of the last voiced transit alert (pickup or drop) for this core; viewer-independent. */
+  lastAlertTime?: number;
 }
 
 export interface AscendanceState {
@@ -104,14 +109,34 @@ export interface RelicSimLike extends Omit<SimulationLike, 'map'> {
   _emitAudioEvent?: (ev: Record<string, unknown>) => void;
   pushEffect?: (effect: Record<string, unknown>) => void;
   pushAlert?: (kind: string, message: string, x: number, z: number, team: number) => void;
-  pushAlertPing?: (kind: string, x: number, z: number, label: string, sound?: string) => void;
+  pushAlertPing?: (
+    kind: string,
+    x: number,
+    z: number,
+    label: string,
+    sound?: string | null,
+    duration?: number,
+    opts?: { voiced?: boolean; bypassDedup?: boolean; voiceForTeam?: number }
+  ) => unknown;
   damageUnit?: (unit: UnitState, dmg: number, source: unknown, opts?: Record<string, unknown>) => void;
   spawnUnit?: (team: number, type: string, x: number, z: number, yaw?: number) => unknown;
   canPlaceBuilding?: (team: number, type: string, tx: number, tz: number, opts?: Record<string, unknown>) => boolean;
   placeBuilding?: (team: number, type: string, tx: number, tz: number, opts?: Record<string, unknown>) => unknown;
 }
 
-type RelicNetRow = [number, number, number, number, number | null, number, number | null, number, number, number];
+type RelicNetRow = [
+  number,
+  number,
+  number,
+  number,
+  number | null,
+  number,
+  number | null,
+  number,
+  number,
+  number,
+  number?,
+];
 
 const APEX_PROTOCOL_SPECS: Record<string, { name: string; summary: string; effects: string[] }> = {
   ironbloom: {
@@ -375,6 +400,7 @@ export class RelicSystem {
       revealAt,
       phase: ((this.nextRelicId - 1) * 1.17) % (Math.PI * 2),
       source: opts.source || 'spawn',
+      lastAlertTime: -999,
     };
     this.relics.push(relic);
     if (relic.exposed && sim?._simInitialized) {
@@ -460,12 +486,20 @@ export class RelicSystem {
     {
       const lt = this.sim?.localTeam ?? 0;
       const isEnemy = this.sim?.isEnemyTeam ? this.sim.isEnemyTeam(lt, unit.team) : unit.team !== lt;
+      // Per-core voice throttle. Synced state depends on sim time only, never on the viewer:
+      // the stamp moves when the throttle lets a line through, and that ping skips the ping
+      // dedup so the stamp is never spent on a ping that was dropped.
+      const now = this.sim?.time ?? 0;
+      const voiced = now - (bestRelic.lastAlertTime ?? -999) >= RELIC_PICKUP_VOICE_COOLDOWN;
+      if (voiced) bestRelic.lastAlertTime = now;
       this.sim?.pushAlertPing?.(
         'relic',
         unit.x,
         unit.z,
         isEnemy ? 'ENEMY SEIZED SINGULARITY CORE' : 'SINGULARITY CORE RECOVERED',
-        isEnemy ? 'enemy_relic' : 'relic_picked_up'
+        isEnemy ? 'enemy_relic' : 'relic_picked_up',
+        undefined,
+        { voiced, bypassDedup: voiced }
       );
     }
     return bestRelic;
@@ -503,7 +537,22 @@ export class RelicSystem {
     this._triggerDropShockwave(relic.x, relic.y, relic.z, prevTeam, unitId);
     this._emitPopup('CORE DROPPED!', relic.x, relic.z, prevTeam >= 0 ? prevTeam : 0, '#ff9c38');
     this._emitAudio('relic_dropped', { x: relic.x, z: relic.z, reason, relicId: relic.id });
-    this.sim?.pushAlertPing?.('relic', relic.x, relic.z, 'SINGULARITY CORE DROPPED', 'relic_dropped');
+    {
+      // The synced stamp ignores the viewer: it moves only when the per-core throttle voices the drop.
+      const now = this.sim?.time ?? 0;
+      const voiced = now - (relic.lastAlertTime ?? -999) >= RELIC_DROP_VOICE_COOLDOWN;
+      if (voiced) relic.lastAlertTime = now;
+      // Which pings skip the 12 s relic ping dedup may depend on the viewer, because the ping
+      // records are neither saved nor synced: a voiced drop, or a drop by the viewer's own team
+      // or an ally (so the consumer can voice it), skips it; any other throttled drop does not.
+      const lt = this.sim?.localTeam ?? 0;
+      const ownOrAlly = prevTeam >= 0 && (prevTeam === lt || Boolean(this.sim?.isAllyTeam?.(lt, prevTeam)));
+      this.sim?.pushAlertPing?.('relic', relic.x, relic.z, 'SINGULARITY CORE DROPPED', 'relic_dropped', undefined, {
+        voiced,
+        bypassDedup: voiced || ownOrAlly,
+        voiceForTeam: prevTeam >= 0 ? prevTeam : undefined,
+      });
+    }
     return relic;
   }
 
@@ -1234,6 +1283,7 @@ export class RelicSystem {
         r.socketTeam,
         r.exposed ? 1 : 0,
         r1(r.cooldown),
+        r.lastAlertTime !== undefined && r.lastAlertTime > -900 ? r1(r.lastAlertTime) : -999,
       ]),
       ascendance: this.ascendance.active
         ? ([
@@ -1279,6 +1329,7 @@ export class RelicSystem {
           revealAt: RELIC_REVEAL_TIME,
           phase: 0,
           source: 'net',
+          lastAlertTime: typeof row[10] === 'number' ? row[10] : -999,
         };
         r.x = row[1];
         r.y = row[2];
@@ -1289,6 +1340,7 @@ export class RelicSystem {
         r.socketTeam = row[7];
         r.exposed = Boolean(row[8]);
         r.cooldown = row[9] || 0;
+        if (typeof row[10] === 'number') r.lastAlertTime = row[10];
         next.push(r);
       }
       this.relics = next;
