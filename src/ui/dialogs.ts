@@ -5857,6 +5857,10 @@ export class DialogsController {
     if (endgameWasOpen) {
       this.onEndgameClose();
     }
+    // Every match start comes through here. The stage also lowers on the lobby's close event, but
+    // a match can start while the lobby is not open (under the boot splash, from a replay link or
+    // the dev API), and the raised stage would then hide the battlefield.
+    if (!this.skirmishDialog?.open) this.lobbyStage?.lower();
     if (!this.isAnyModalOpen()) {
       this.onModalClose();
     }

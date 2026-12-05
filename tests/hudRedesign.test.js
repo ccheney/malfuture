@@ -13,6 +13,7 @@ import {
 import { Camera, CAMERA_DEFAULTS } from '../src/engine/camera.js';
 import {
   advanceLobbySceneIndex,
+  LobbyStage,
   LOBBY_SCENE_STORAGE_KEY,
   LOBBY_SCENES,
   lobbySceneSources,
@@ -1514,4 +1515,39 @@ test('lobby stage: every open path covers the canvas before the splash or debrie
   );
   // The splash scene waits in black while booting; its fade-up starts with the splash fade.
   assert.match(read('styles', 'hud', 'lobbyEntrance.css'), /body\.is-booting \.lobby-stage-scene \{\s*opacity:\s*0;/);
+});
+
+test('lobby stage: a match start lowers the stage even when the lobby never opened, so the battlefield draws', () => {
+  const classes = new Set();
+  const root = {
+    hidden: true,
+    classList: {
+      add: (...c) => c.forEach((x) => classes.add(x)),
+      remove: (...c) => c.forEach((x) => classes.delete(x)),
+      contains: (c) => classes.has(c),
+    },
+    setAttribute() {},
+    querySelector: () => null,
+    addEventListener() {},
+  };
+  const store = new Map();
+  const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
+  const stage = new LobbyStage(root, { storage });
+  assert.equal(stage.covering, false, 'hidden at first');
+  stage.raise();
+  assert.equal(stage.covering, true, 'raised under the splash');
+  assert.equal(root.hidden, false);
+  // Without the stylesheet's fade it goes at once; covering drops as soon as lowering starts.
+  stage.lower();
+  assert.equal(stage.covering, false);
+  assert.equal(root.hidden, true);
+  stage.lower();
+  assert.equal(root.hidden, true, 'lowering twice is harmless');
+
+  // Every match start calls closeAll, which lowers the stage unless the lobby is still open.
+  const dialogs = read('src', 'ui', 'dialogs.ts');
+  const closeAll = dialogs.slice(dialogs.indexOf('\n  closeAll(): void {'));
+  assert.match(closeAll, /if \(!this\.skirmishDialog\?\.open\) this\.lobbyStage\?\.lower\(\);/);
+  // The frame loop skips the 3D pass only while the stage covers the canvas.
+  assert.match(read('src', 'main.ts'), /if \(!dialogs\?\.lobbyStage\?\.covering\) \{\s*renderer\?\.render\(/);
 });
