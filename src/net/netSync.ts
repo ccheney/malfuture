@@ -24,6 +24,7 @@ import {
 } from './p2p.js';
 import {
   MAPGEN_VERSION,
+  type CommandFailure,
   type FactionId,
   type FactionSelectionId,
   type NetCommand,
@@ -454,8 +455,10 @@ export interface NetSessionOptions {
   onChat?: (msg: NetChatMessage) => void;
   onMatchStart?: (payload: NetMatchStartPayload) => void;
   onIntroStart?: (payload: NetIntroStartPayload) => void;
-  onCommand?: (team: number, cmd: NetCommandName | string, payload: Record<string, unknown>, peerId: string) => void;
+  onCommand?: NetCommandHandler;
   onSnapshot?: (snap: NetSnapshot) => void;
+  /** Guest: the host reported the match result (sent after the final snapshot). */
+  onMatchEnd?: (info: NetMatchEndPayload) => void;
   onPeerDisconnectedInGame?: (slotIndex: number, peerName: string, peerId: string) => void;
   onHostDisconnected?: (reason: string) => void;
   onStatusChange?: (status: NetSessionStatus) => void;
@@ -469,6 +472,43 @@ export interface NetSessionOptions {
   /** Guest: the host answered the replay request with a refusal. */
   onReplayUnavailable?: (reason: ReplayRefusalReason) => void;
 }
+
+/** Host to guests, once, right after the snapshot that carries `gameOver` (old guests ignore it). */
+export interface NetMatchEndPayload {
+  winner: number | null;
+  victoryReason: string | null;
+  tick: number;
+}
+
+/**
+ * What the host's command handler returns: `true` applied, `false` rejected, or an object with an
+ * optional refusal reason. Anything else (a handler that returns nothing) sends no acknowledgement.
+ */
+export type NetCommandResult = boolean | { ok: boolean; reason?: CommandFailure | null } | void | undefined;
+
+export type NetCommandHandler = (
+  team: number,
+  cmd: NetCommandName | string,
+  payload: Record<string, unknown>,
+  peerId: string
+) => NetCommandResult;
+
+/**
+ * The host's answer to a guest command sent with `ack: true` (#167). `held`: the intro hold queued it
+ * for the agreed start. `sent`: no answer in time (an older host never answers). `unsent`: it could
+ * not be sent at all.
+ */
+export interface NetCommandAck {
+  seq: number;
+  status: 'applied' | 'rejected' | 'held' | 'sent' | 'unsent';
+  reason?: string;
+  have?: number;
+  need?: number;
+  missing?: string[];
+}
+
+/** How long a guest waits for the host's `cmd_ack` before it reports `sent`. */
+export const COMMAND_ACK_TIMEOUT_MS = 1_500;
 
 export interface BroadcastSnapshotOptions {
   force?: boolean;
@@ -585,6 +625,22 @@ function makeDefaultSlot(slotIndex: number, overrides: LobbySlotInput = {}): Lob
   };
 }
 
+/** The `cmd_ack` body for a handler result, or null when the handler did not say (returned nothing). */
+function commandResultToAck(seq: number, result: NetCommandResult): NetCommandAck | null {
+  if (result === true) return { seq, status: 'applied' };
+  if (result === false) return { seq, status: 'rejected', reason: 'REJECTED' };
+  if (result && typeof result === 'object') {
+    if (result.ok) return { seq, status: 'applied' };
+    const r = result.reason;
+    const ack: NetCommandAck = { seq, status: 'rejected', reason: r?.code || 'REJECTED' };
+    if (r?.have !== undefined) ack.have = r.have;
+    if (r?.need !== undefined) ack.need = r.need;
+    if (r?.missing?.length) ack.missing = [...r.missing];
+    return ack;
+  }
+  return null;
+}
+
 export class NetSession {
   mapgenVersion: number;
   snapshotIntervalMs: number;
@@ -593,8 +649,9 @@ export class NetSession {
   onChat: (msg: NetChatMessage) => void;
   onMatchStart: (payload: NetMatchStartPayload) => void;
   onIntroStart: (payload: NetIntroStartPayload) => void;
-  onCommand: (team: number, cmd: NetCommandName | string, payload: Record<string, unknown>, peerId: string) => void;
+  onCommand: NetCommandHandler;
   onSnapshot: (snap: NetSnapshot) => void;
+  onMatchEnd: (info: NetMatchEndPayload) => void;
   onPeerDisconnectedInGame: (slotIndex: number, peerName: string, peerId: string) => void;
   onHostDisconnected: (reason: string) => void;
   onStatusChange: (status: NetSessionStatus) => void;
@@ -635,6 +692,8 @@ export class NetSession {
   _introPendingStartTick: number;
   _introTimer: ReturnType<typeof setTimeout> | null;
   _introHeldCommands: Array<{ team: number; cmd: string; payload: Record<string, unknown>; peerId: string }>;
+  /** Guest: commands sent with `ack: true` that the host has not answered yet (seq -> waiter). */
+  _pendingAcks: Map<number, { resolve: (ack: NetCommandAck) => void; timer: ReturnType<typeof setTimeout> }>;
   _replayTxSeq: number;
   _replayRxBuffers: Map<string, ReplayRxBuffer>;
   /** The current match has ended (set by the app at game over; cleared at match start). */
@@ -651,6 +710,12 @@ export class NetSession {
   _replayServedPeers: Set<string>;
   /** Host: the faction slot 0 had when the host became a spectator; restored on toggle off. */
   _hostFactionBeforeSpectating: FactionSelectionId | null;
+  /** Host: the snapshot carrying `gameOver` went out this match (it is always sent, never throttled). */
+  _finalSnapshotSent: boolean;
+  /** Guest: the host's `match_end` result for this match, or null. */
+  _matchEndInfo: NetMatchEndPayload | null;
+  /** Guest: the connection to the host was lost this session (the role stays `guest`). */
+  _hostLost: boolean;
   stats: NetSessionStats;
 
   constructor(opts: NetSessionOptions = {}) {
@@ -668,6 +733,7 @@ export class NetSession {
     this.onIntroStart = opts.onIntroStart || (() => {});
     this.onCommand = opts.onCommand || (() => {});
     this.onSnapshot = opts.onSnapshot || (() => {});
+    this.onMatchEnd = opts.onMatchEnd || (() => {});
     this.onPeerDisconnectedInGame = opts.onPeerDisconnectedInGame || (() => {});
     this.onHostDisconnected = opts.onHostDisconnected || (() => {});
     this.onStatusChange = opts.onStatusChange || (() => {});
@@ -714,6 +780,7 @@ export class NetSession {
     this._introPendingStartTick = 0;
     this._introTimer = null;
     this._introHeldCommands = [];
+    this._pendingAcks = new Map();
     this._replayTxSeq = 0;
     this._replayRxBuffers = new Map();
     this._matchOver = false;
@@ -723,6 +790,9 @@ export class NetSession {
     this._replayRequestedPeers = new Set();
     this._replayServedPeers = new Set();
     this._hostFactionBeforeSpectating = null;
+    this._finalSnapshotSent = false;
+    this._matchEndInfo = null;
+    this._hostLost = false;
     this.stats = {
       snapshotsSent: 0,
       snapshotsReceived: 0,
@@ -912,6 +982,7 @@ export class NetSession {
     this.localTeam = -1;
     this.inMatch = false;
     this.lobbyState = null;
+    this._hostLost = false;
 
     const info = await this.room.joinRoom!(roomCode, this.callsign, roomOpts);
     this.roomCode = info.roomCode;
@@ -988,6 +1059,9 @@ export class NetSession {
     this.chatHistory = [];
     this._peerToSlot.clear();
     this._resetReplayDelivery();
+    this._resetMatchEnd();
+    this._hostLost = false;
+    this._settlePendingAcks();
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
@@ -1535,6 +1609,7 @@ export class NetSession {
     this.inMatch = true;
     this.localTeam = this.isSpectatorHost ? -1 : 0;
     this._resetReplayDelivery();
+    this._resetMatchEnd();
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
@@ -1772,6 +1847,65 @@ export class NetSession {
   }
 
   /**
+   * Send a command and learn what happened to it (#167).
+   * - Guest: sends `{ t: 'cmd', ..., seq, ack: true }` and resolves with the host's `cmd_ack`, or
+   *   `sent` after `timeoutMs` (older hosts never answer), or on `leave()` / host loss.
+   * - Host / Offline: runs it through `onCommand` (or the intro hold) and resolves at once.
+   * The pending map lives here only: no sim, save, snapshot or replay state is involved.
+   */
+  sendCommandAwaitAck(
+    cmd: NetCommandName | string,
+    payload: Record<string, unknown> = {},
+    { timeoutMs = COMMAND_ACK_TIMEOUT_MS }: { timeoutMs?: number } = {}
+  ): Promise<NetCommandAck> {
+    if (this.isSpectatorHost || this.localTeam < 0 || !SUPPORTED_COMMANDS.has(cmd)) {
+      return Promise.resolve({ seq: 0, status: 'rejected', reason: 'REJECTED' });
+    }
+    const seq = ++this._cmdSeq;
+    if (this.role !== 'guest') {
+      this.stats.commandsSent++;
+      if (this._isIntroHoldActive()) {
+        this._holdIntroCommand(this.localTeam, cmd, payload || {}, this.localPeerId);
+        return Promise.resolve({ seq, status: 'held' });
+      }
+      const ack = commandResultToAck(seq, this.onCommand(this.localTeam, cmd, payload || {}, this.localPeerId));
+      return Promise.resolve(ack || { seq, status: 'applied' });
+    }
+    if (this._hostLost) return Promise.resolve({ seq, status: 'unsent', reason: 'DISCONNECTED' });
+    return new Promise<NetCommandAck>((resolve) => {
+      const timer = setTimeout(
+        () => {
+          this._pendingAcks.delete(seq);
+          resolve({ seq, status: 'sent' });
+        },
+        Math.max(1, Number(timeoutMs) || COMMAND_ACK_TIMEOUT_MS)
+      );
+      (timer as { unref?: () => void }).unref?.();
+      // Registered before sending: a fast (or in-memory) host may answer inside sendToHost.
+      this._pendingAcks.set(seq, { resolve, timer });
+      const packet = { t: 'cmd', cmd, payload: payload || {}, seq, ack: true };
+      if (this.room.sendToHost(packet)) {
+        this.stats.commandsSent++;
+      } else {
+        this._settleAck({ seq, status: 'unsent' });
+      }
+    });
+  }
+
+  _settleAck(ack: NetCommandAck): void {
+    const waiter = this._pendingAcks.get(ack.seq);
+    if (!waiter) return;
+    this._pendingAcks.delete(ack.seq);
+    clearTimeout(waiter.timer);
+    waiter.resolve(ack);
+  }
+
+  /** Resolve every unanswered command as `sent` (the session is leaving or lost its host). */
+  _settlePendingAcks(): void {
+    for (const seq of [...this._pendingAcks.keys()]) this._settleAck({ seq, status: 'sent' });
+  }
+
+  /**
    * Host packs and broadcasts a compact delta/state snapshot (~12 Hz / every 80 ms)
    * using `sim.packNetSnapshot(this._lastEventSeq, baseline)`.
    */
@@ -1784,6 +1918,10 @@ export class NetSession {
       this._emitError(new Error('Simulation is missing packNetSnapshot(lastEventSeq)'));
       return false;
     }
+    // The snapshot that carries the end of the match is never throttled: the host's frame loop stops
+    // stepping (and broadcasting) at game over, so a skipped one would leave guests in a live match.
+    const isFinal = Boolean(sim.gameOver) && !this._finalSnapshotSent;
+    if (isFinal) force = true;
     if (!force && now - this._lastSnapshotSentAt < this.snapshotIntervalMs) {
       return false;
     }
@@ -1866,6 +2004,15 @@ export class NetSession {
         ? this.room.broadcastSerialized(serializedFrame)
         : this.room.broadcast(wireMsg);
     const sentCount = Number(sent);
+    if (isFinal) {
+      this._finalSnapshotSent = true;
+      const end: NetMatchEndPayload = {
+        winner: typeof sim.winner === 'number' ? sim.winner : null,
+        victoryReason: typeof sim.victoryReason === 'string' ? sim.victoryReason : null,
+        tick: Math.max(0, Math.floor(Number(sim.tick) || 0)),
+      };
+      this.room.broadcast({ t: 'match_end', ...end });
+    }
     if (sentCount > 0 || force) {
       this._lastSnapshotSentAt = now;
       this.stats.snapshotsSent++;
@@ -1936,6 +2083,21 @@ export class NetSession {
     this._replayImporting = false;
     if (ok) this._replayAccepted = true;
     else this._replayRxTransferId = '';
+  }
+
+  _resetMatchEnd(): void {
+    this._finalSnapshotSent = false;
+    this._matchEndInfo = null;
+  }
+
+  /** Guest: the host reported the end of the match with `match_end`, or null. */
+  getMatchEndInfo(): NetMatchEndPayload | null {
+    return this._matchEndInfo ? { ...this._matchEndInfo } : null;
+  }
+
+  /** Guest: the host left or the link dropped; the session keeps its guest role until `leave()`. */
+  isHostLost(): boolean {
+    return this.role === 'guest' && this._hostLost;
   }
 
   _resetReplayDelivery(): void {
@@ -2214,11 +2376,15 @@ export class NetSession {
 
     this.stats.commandsReceived++;
     const payload = msg.payload && typeof msg.payload === 'object' ? (msg.payload as Record<string, unknown>) : {};
+    // Only guests that ask (`ack: true`) get an answer; older guests never send the flag.
+    const seq = msg.ack === true && Number.isInteger(msg.seq) && (msg.seq as number) > 0 ? (msg.seq as number) : 0;
     if (this._isIntroHoldActive()) {
       this._holdIntroCommand(slotIndex, cmd, payload, peerId);
+      if (seq) this.room.send(peerId, { t: 'cmd_ack', seq, status: 'held' });
       return;
     }
-    this.onCommand(slotIndex, cmd as NetCommandName, payload, peerId);
+    const ack = commandResultToAck(seq, this.onCommand(slotIndex, cmd as NetCommandName, payload, peerId));
+    if (seq && ack) this.room.send(peerId, { t: 'cmd_ack', ...ack });
   }
 
   _handleGuestIntroReady(peerId: string): void {
@@ -2319,6 +2485,7 @@ export class NetSession {
         this.localTeam = myTeam >= 0 ? myTeam : 1;
         this.inMatch = true;
         this._resetReplayDelivery();
+        this._resetMatchEnd();
         this._lastAppliedNetSeq = 0;
         this._resetSnapshotSyncState();
         this._resetIntroSync();
@@ -2488,6 +2655,34 @@ export class NetSession {
         break;
       }
 
+      case 'cmd_ack': {
+        const seq = Number(msg.seq);
+        if (!Number.isInteger(seq) || !this._pendingAcks.has(seq)) return;
+        const status =
+          msg.status === 'applied' || msg.status === 'rejected' || msg.status === 'held' ? msg.status : null;
+        if (!status) return;
+        const ack: NetCommandAck = { seq, status };
+        if (typeof msg.reason === 'string') ack.reason = msg.reason.slice(0, 40);
+        if (Number.isFinite(msg.have)) ack.have = Number(msg.have);
+        if (Number.isFinite(msg.need)) ack.need = Number(msg.need);
+        if (Array.isArray(msg.missing)) ack.missing = msg.missing.slice(0, 8).map((m) => String(m).slice(0, 40));
+        this._settleAck(ack);
+        break;
+      }
+
+      case 'match_end': {
+        if (!this.inMatch || this._matchEndInfo) return;
+        const winner = Number(msg.winner);
+        const info: NetMatchEndPayload = {
+          winner: msg.winner != null && Number.isInteger(winner) ? winner : null,
+          victoryReason: typeof msg.victoryReason === 'string' ? msg.victoryReason.slice(0, 64) : null,
+          tick: Math.max(0, Math.floor(Number(msg.tick) || 0)),
+        };
+        this._matchEndInfo = info;
+        this.onMatchEnd({ ...info });
+        break;
+      }
+
       case 'kicked': {
         const reason = typeof msg.reason === 'string' && msg.reason ? msg.reason : 'Removed from lobby';
         this._emitError(new Error(reason));
@@ -2527,6 +2722,8 @@ export class NetSession {
 
   _handleHostDisconnected(reason?: string): void {
     if (this.role !== 'guest') return;
+    this._hostLost = true;
+    this._settlePendingAcks();
     const msg = reason || 'Host disconnected';
     this.postSystemChat(`Connection lost: ${msg}`);
     this.onHostDisconnected(msg);

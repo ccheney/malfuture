@@ -93,6 +93,8 @@ export interface HudMultiplayerStatus {
   maxSlots?: number;
   peerCount?: number;
   rttMs?: number;
+  /** Link state (#167): a lost host or stalled snapshots replace the role tag. */
+  connection?: 'offline' | 'live' | 'stalled' | 'disconnected' | 'ended';
 }
 
 export interface HudChatMessage {
@@ -1438,13 +1440,25 @@ export class HUDController {
       }
       return;
     }
-    const roleTag = info.role === 'host' ? 'HOST' : 'ONLINE';
+    const roleTag =
+      info.connection === 'disconnected'
+        ? 'DISCONNECTED'
+        : info.connection === 'stalled'
+          ? 'STALLED'
+          : info.role === 'host'
+            ? 'HOST'
+            : 'ONLINE';
     const parts = [roleTag];
     if (info.roomCode) parts.push(info.roomCode);
     if (info.role === 'host' && info.maxSlots) {
       parts.push(`${Math.max(1, (info.peerCount || 0) + 1)}/${info.maxSlots}`);
     }
-    if (typeof info.rttMs === 'number' && Number.isFinite(info.rttMs) && info.rttMs >= 0) {
+    if (
+      info.connection !== 'disconnected' &&
+      typeof info.rttMs === 'number' &&
+      Number.isFinite(info.rttMs) &&
+      info.rttMs >= 0
+    ) {
       parts.push(`${Math.round(info.rttMs)}ms`);
     }
     const label = parts.join(' · ');

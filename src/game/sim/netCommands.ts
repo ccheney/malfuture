@@ -4,7 +4,13 @@
 
 import { clamp, lerp, lerpAngle } from '../../engine/math.js';
 import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, UNITS } from '../config.js';
-import { MAPGEN_VERSION, type NetCommandName, type NetSnapshot, type NetTeamSnapshot } from '../types.js';
+import {
+  MAPGEN_VERSION,
+  type CommandFailure,
+  type NetCommandName,
+  type NetSnapshot,
+  type NetTeamSnapshot,
+} from '../types.js';
 import type { SimBuildingState, SimNetEvent, Simulation } from '../simulation.js';
 import { serializeWaypoints } from './commands.js';
 
@@ -365,6 +371,60 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
 }
 
 export const netCommandsMethods = {
+  /**
+   * Why `executeNetCommand(team, cmd, payload)` would refuse (or just refused), from read-only checks on
+   * the sender's own team: production, research, direct placement and market trades. Null when no
+   * check applies or none fails. Used for WebMCP pre-checks and the host's `cmd_ack` reason (#167).
+   */
+  getNetCommandFailureReason(
+    this: Simulation,
+    team: number,
+    cmd: NetCommandName | string,
+    payload: Record<string, unknown> = {}
+  ): CommandFailure | null {
+    if (team === undefined || team === null || team < 0 || team >= this.teams.length) return { code: 'REJECTED' };
+    if (this.teams[team]?.defeated) return { code: 'TEAM_DEFEATED' };
+    const p = payload && typeof payload === 'object' ? payload : {};
+    switch (cmd) {
+      case 'trainUnit': {
+        const type = p.type ?? p.unitType;
+        if (typeof type !== 'string' || !type) return { code: 'UNKNOWN_TYPE' };
+        const category = (typeof p.category === 'string' && p.category) || UNITS[type]?.category || 'vehicle';
+        return this.getProductionFailureReason(team, category, type);
+      }
+      case 'queueBuilding': {
+        const type = p.type ?? p.buildingType;
+        if (typeof type !== 'string' || !type) return { code: 'UNKNOWN_TYPE' };
+        return this.getProductionFailureReason(team, 'building', type);
+      }
+      case 'research': {
+        if (p.cancel) return null;
+        const researchId = p.researchId ?? p.id ?? p.type;
+        if (typeof researchId !== 'string' || !researchId) return { code: 'UNKNOWN_TYPE' };
+        return this.getResearchFailureReason(team, researchId);
+      }
+      case 'placeBuilding': {
+        const type = p.type ?? p.buildingType;
+        if (typeof type !== 'string' || !type) return { code: 'UNKNOWN_TYPE' };
+        const cost = this.getBuildCostFailureReason(team, type);
+        if (cost) return cost;
+        const tx = Number(p.tx);
+        const tz = Number(p.tz);
+        if (!Number.isFinite(tx) || !Number.isFinite(tz)) return { code: 'BLOCKED_TERRAIN' };
+        if (!this.buildings.some((b) => b.team === team && b.hp > 0)) return null;
+        const placement = this.getPlacementFailureReason(team, type, tx, tz);
+        return placement ? { code: placement } : null;
+      }
+      case 'tradeMarket': {
+        const amt = Number(p.amount ?? p.vtxOrAlloyAmount ?? 100);
+        const action = typeof p.action === 'string' && p.action ? p.action : 'buy_alloy';
+        return this.strategy?.getTradeFailureReason?.(team, action, amt) ?? null;
+      }
+      default:
+        return null;
+    }
+  },
+
   executeNetCommand(
     this: Simulation,
     team: number,
@@ -732,8 +792,9 @@ export const netCommandsMethods = {
 
       case 'captureLandmark': {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
-        if (ids.length === 0 || !this.worldMechanics) return false;
-        const lm = this.worldMechanics.techLandmarks?.find((l) => l && (p.landmarkId == null || l.id === p.landmarkId));
+        // A capture names its landmark; without an id it used to take the first landmark on the map.
+        if (ids.length === 0 || !this.worldMechanics || p.landmarkId == null) return false;
+        const lm = this.worldMechanics.techLandmarks?.find((l) => l && l.id === p.landmarkId);
         if (!lm) return false;
         for (let i = 0; i < ids.length; i++) {
           const u = this.units.find((item) => item.id === ids[i]);
