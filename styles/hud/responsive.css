@@ -2,15 +2,9 @@
    Responsive Adjustments (1280x720, 1440x900, 1920x1080, 2560x1440, #145)
    ========================================================= */
 @media (max-width: 1420px) {
+  /* Narrower only: the card keeps its 222 px height at every width. */
   .inspector-card {
     width: 420px;
-    height: 196px;
-  }
-
-  /* A smaller portrait leaves the pinned command row room for two rows in 196 px. */
-  .inspector-emblem-wrap {
-    width: 56px;
-    height: 56px;
   }
 
   .tactical-dock {

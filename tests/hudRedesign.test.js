@@ -495,7 +495,7 @@ test('no title or subhint tells the player what to press (#129)', () => {
   assert.match(html, /id="alert-ticker"[^>]*aria-keyshortcuts="B"/);
 });
 
-test('layout: settings status is a short state, the inspector height holds, and 1280 fits the dock (#138, #145)', async () => {
+test('layout: settings status is a short state, the inspector holds 222 px at every width, and 1280 fits the dock (#138, #145)', async () => {
   const { getNativeRtsStatusText } = await import('../src/ui/dialogs.js');
   const states = [
     {},
@@ -525,7 +525,11 @@ test('layout: settings status is a short state, the inspector height holds, and 
     responsive.indexOf('@media (max-width: 1420px)'),
     responsive.indexOf('@media (max-height: 850px)')
   );
-  assert.match(narrow, /height: 196px/);
+  // The card keeps 222 px at every width; only its width narrows at 1420 and below.
+  assert.doesNotMatch(narrow, /\.inspector-card \{[^}]*height/);
+  assert.match(narrow, /\.inspector-card \{\s*width: 420px;\s*\}/);
+  assert.doesNotMatch(narrow, /\.inspector-emblem-wrap/);
+  assert.match(inspector, /\.inspector-emblem-wrap \{[^}]*width: 56px;\s*height: 56px;/);
   assert.match(narrow, /\.tactical-dock \.hudv2-squad-label \{\s*display: none;/);
   assert.match(read('styles', 'hud', 'topbar.css'), /flex: 0 1 140px;\s*\/\*[^*]*\*\/\s*min-width: max-content;/);
 });
