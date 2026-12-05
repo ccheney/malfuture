@@ -1541,7 +1541,7 @@ export class SignagePass {
       return;
     }
 
-    const resolvedPerfLevel = perfLevel ?? ((atlas.updateIntervalMs ?? 0) >= 300 ? 2 : 0);
+    const resolvedPerfLevel = perfLevel ?? 0;
     const wfAtlas = this._resolveWayfindingAtlas(wayfindingAtlas, atlas.canvas);
     if (wfAtlas && sim?.map) {
       wfAtlas.ensureBaked(sim.map as unknown as WayfindingMapInput, resolvedPerfLevel);

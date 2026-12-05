@@ -1100,9 +1100,8 @@ function glslScalarFn(source, name) {
 
 test('road paint: the decal frame the shader uses reads a word left to right for a viewer facing its yaw (#95)', async () => {
   const { TERRAIN_CEL_FS } = await import('../src/engine/shaders.js');
-  const { bakeGroundDecalMap, createGroundLayersState, packDecalTexel } = await import(
-    '../src/engine/render/groundLayers.js'
-  );
+  const { bakeGroundDecalMap, createGroundLayersState, packDecalTexel } =
+    await import('../src/engine/render/groundLayers.js');
   const localX = glslScalarFn(TERRAIN_CEL_FS, 'decalLocalX');
   const localY = glslScalarFn(TERRAIN_CEL_FS, 'decalLocalY');
   // The yaw the shader decodes from a packed texel (same bit layout as terrainCel.frag).
@@ -1157,4 +1156,69 @@ test('road paint: the decal frame the shader uses reads a word left to right for
     assert.ok(localX(0, -1, yaw) < -0.999, `decal ${id}: the first letter is on the driver's left (north)`);
   }
   assert.deepEqual([...seen].sort(), [10, 13], 'the road carries a SLOW stencil and straight arrows');
+});
+
+// ============================================================================
+// #94 Wayfinding atlas resolution follows the PerfGovernor's own level, through renderer.ts
+// ============================================================================
+test('wayfinding atlas: the renderer hands the governor level to the sign pass, which bakes with it (#94)', async () => {
+  const { ComicRenderer } = await import('../src/engine/renderer.js');
+  const { SignagePass } = await import('../src/engine/render/signagePass.js');
+
+  // The renderer forwards perfRelief.level, whatever the live atlas update interval is.
+  let drawOpts = null;
+  const fakeRenderer = {
+    liveSignageEnabled: true,
+    signageAtlas: { update() {}, updateIntervalMs: 33 },
+    signagePass: {
+      lastQuadCount: 0,
+      draw(o) {
+        drawOpts = { ...o };
+      },
+    },
+    programs: { signage: {} },
+    gbuffer: { fbo: {}, width: 4, height: 4 },
+    gl: { FRAMEBUFFER: 1, bindFramebuffer() {}, viewport() {} },
+    staticProps: [],
+    perfRelief: { level: 3 },
+    _stats: {},
+    ignoreFog: false,
+    hdrActive: false,
+  };
+  ComicRenderer.prototype._drawSignagePass.call(fakeRenderer, null, {}, 0, {});
+  assert.equal(drawOpts.perfLevel, 3);
+  fakeRenderer.perfRelief.level = 0;
+  ComicRenderer.prototype._drawSignagePass.call(fakeRenderer, null, {}, 0, {});
+  assert.equal(drawOpts.perfLevel, 0);
+
+  // The pass bakes with that level; a slow live-atlas interval alone no longer halves the plates.
+  const bakes = [];
+  const stop = new Error('stop after bake');
+  const fakePass = {
+    gl: {},
+    batch: {},
+    reactiveState: null,
+    _resolveWayfindingAtlas: (w) => w,
+    collect() {
+      throw stop;
+    },
+  };
+  const wf = { plan: null, ensureBaked: (_map, level) => bakes.push(level) };
+  const atlas = { enabled: true, texture: {}, updateIntervalMs: 400, canvas: null };
+  const sim = { map: { id: 'm', worldGraph: { places: [], links: [] } }, buildings: [] };
+  for (const perfLevel of [0, 2, undefined]) {
+    try {
+      SignagePass.prototype.draw.call(fakePass, {
+        program: {},
+        atlas,
+        wayfindingAtlas: wf,
+        perfLevel,
+        sim,
+        staticProps: [],
+      });
+    } catch (e) {
+      if (e !== stop && !(e instanceof TypeError)) throw e;
+    }
+  }
+  assert.deepEqual(bakes, [0, 2, 0], 'an interval of 400 ms with no level given bakes full size');
 });

@@ -1346,6 +1346,8 @@ export class ComicRenderer {
     opts.ignoreFog = this.ignoreFog;
     opts.hdrEnabled = this.hdrActive;
     opts.stats = this._stats;
+    // The governor's own level decides the wayfinding atlas resolution (#94: half size from level 2).
+    opts.perfLevel = this.perfRelief?.level ?? 0;
     this.signagePass.draw(opts);
     this._stats.signageQuads = this.signagePass.lastQuadCount;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
