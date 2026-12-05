@@ -411,12 +411,15 @@ interface AmbienceSlotState {
   source: AudioBufferSourceNode | null;
   bedKind: AmbienceBedId | null;
   candidateKey: string | null;
+  worldX: number | null;
+  worldZ: number | null;
   targetGain: number;
   currentGain: number;
   targetPan: number;
   currentPan: number;
   targetAirFreq: number;
   fadingOut: boolean;
+  fogFading: boolean;
   bufferRevision: number;
 }
 
@@ -597,6 +600,39 @@ export function extractCameraListener(camera: AmbienceCameraLike | null | undefi
 }
 
 /**
+ * Soft fog-edge exposure for positional ambience sources: unexplored centers stay silent,
+ * while newly-explored boundary points ease in with attenuated gain and muffled low-pass
+ * until their immediate neighborhood is also explored.
+ */
+function computeFogEdgeExposure(
+  isExplored: ((wx: number, wz: number) => boolean) | null,
+  wx: number,
+  wz: number
+): { visible: boolean; gainScale: number; maxAirFreq: number } {
+  if (!isExplored) {
+    return { visible: true, gainScale: 1, maxAirFreq: 14500 };
+  }
+  if (!isExplored(wx, wz)) {
+    return { visible: false, gainScale: 0, maxAirFreq: 900 };
+  }
+  const probeDist = 4.0;
+  let neighbors = 0;
+  if (isExplored(wx + probeDist, wz)) neighbors++;
+  if (isExplored(wx - probeDist, wz)) neighbors++;
+  if (isExplored(wx, wz + probeDist)) neighbors++;
+  if (isExplored(wx, wz - probeDist)) neighbors++;
+  if (neighbors >= 4) {
+    return { visible: true, gainScale: 1, maxAirFreq: 14500 };
+  }
+  const edgeT = neighbors / 4;
+  return {
+    visible: true,
+    gainScale: 0.55 + 0.45 * edgeT,
+    maxAirFreq: Math.round(2800 + (14500 - 2800) * edgeT),
+  };
+}
+
+/**
  * Pure read-only candidate collector & slot priority ranker.
  * Guarantees at most `maxSlots` (clamped 4..6) entries, prioritizing nearest
  * on-screen emitters and zones, plus weather and open-land fallback beds.
@@ -629,22 +665,27 @@ export function selectAmbienceSlotAssignments(
   for (let i = 0; i < emitters.length; i++) {
     const em = emitters[i];
     if (!em || !Number.isFinite(em.x) || !Number.isFinite(em.z)) continue;
-    if (isExplored && !isExplored(em.x, em.z)) continue;
+    const fog = computeFogEdgeExposure(isExplored, em.x, em.z);
+    if (!fog.visible) continue;
     const rawSound = typeof em.sound === 'string' && em.sound ? em.sound : em.kind;
     const bedKind = resolveSoundBedKind(rawSound, 'flare');
     if (nearDuplicate(em.x, em.z, bedKind, 6)) continue;
 
-    const spatial = computeSpatialParams(listener, em.x, em.z, {
+    const rawSpatial = computeSpatialParams(listener, em.x, em.z, {
       maxDist: 78,
       minGain: 0,
       panScale: 0.76,
       heightInfluence: 1.0,
     });
-    if (!spatial.audible) continue;
+    if (!rawSpatial.audible) continue;
+    const spatial: SpatialParams = {
+      ...rawSpatial,
+      airFreq: Math.min(rawSpatial.airFreq, fog.maxAirFreq),
+    };
 
     const intensity = clamp(Number.isFinite(em.intensity) ? Number(em.intensity) : 0.85, 0.15, 1.5);
     const onScreen = isPointInCameraFrustum(em.x, em.z, camera, 8);
-    const targetGain = clamp(spatial.gain * intensity * BED_BASE_GAIN[bedKind], 0, 1.0);
+    const targetGain = clamp(spatial.gain * intensity * BED_BASE_GAIN[bedKind] * fog.gainScale, 0, 1.0);
     if (targetGain <= 0.015) continue;
 
     positional.push({
@@ -668,23 +709,28 @@ export function selectAmbienceSlotAssignments(
     const site = sites[i];
     if (!site || !Number.isFinite(site.x) || !Number.isFinite(site.z)) continue;
     if (site.state === 'abandoned') continue;
-    if (isExplored && !isExplored(site.x, site.z)) continue;
+    const fog = computeFogEdgeExposure(isExplored, site.x, site.z);
+    if (!fog.visible) continue;
     const rawSound = typeof site.sound === 'string' && site.sound ? site.sound : null;
     if (!rawSound) continue;
 
     const bedKind = resolveSoundBedKind(rawSound, 'wind');
     if (nearDuplicate(site.x, site.z, bedKind, 9)) continue;
 
-    const spatial = computeSpatialParams(listener, site.x, site.z, {
+    const rawSpatial = computeSpatialParams(listener, site.x, site.z, {
       maxDist: 82,
       minGain: 0,
       panScale: 0.76,
       heightInfluence: 1.0,
     });
-    if (!spatial.audible) continue;
+    if (!rawSpatial.audible) continue;
+    const spatial: SpatialParams = {
+      ...rawSpatial,
+      airFreq: Math.min(rawSpatial.airFreq, fog.maxAirFreq),
+    };
 
     const onScreen = isPointInCameraFrustum(site.x, site.z, camera, 10);
-    const targetGain = clamp(spatial.gain * 0.9 * BED_BASE_GAIN[bedKind], 0, 1.0);
+    const targetGain = clamp(spatial.gain * 0.9 * BED_BASE_GAIN[bedKind] * fog.gainScale, 0, 1.0);
     if (targetGain <= 0.015) continue;
 
     positional.push({
@@ -860,6 +906,7 @@ export class AmbienceAudioEngine {
   private _lastSelectX: number;
   private _lastSelectZ: number;
   private _lastSelectH: number;
+  private _revealedFogKeys: Set<string>;
 
   constructor(options: AmbienceEngineOptions = {}) {
     this.maxSlots = clamp(
@@ -901,6 +948,7 @@ export class AmbienceAudioEngine {
     this._lastSelectX = Number.NaN;
     this._lastSelectZ = Number.NaN;
     this._lastSelectH = Number.NaN;
+    this._revealedFogKeys = new Set();
   }
 
   unlock(externalCtx: AudioContext | null = null, output: AmbienceOutputOptions = {}): boolean {
@@ -1000,12 +1048,15 @@ export class AmbienceAudioEngine {
         source: null,
         bedKind: null,
         candidateKey: null,
+        worldX: null,
+        worldZ: null,
         targetGain: 0,
         currentGain: 0,
         targetPan: 0,
         currentPan: 0,
         targetAirFreq: 14500,
         fadingOut: false,
+        fogFading: false,
         bufferRevision: 0,
       });
     }
@@ -1252,7 +1303,10 @@ export class AmbienceAudioEngine {
     }
     slot.bedKind = null;
     slot.candidateKey = null;
+    slot.worldX = null;
+    slot.worldZ = null;
     slot.fadingOut = false;
+    slot.fogFading = false;
     slot.bufferRevision = 0;
   }
 
@@ -1311,6 +1365,9 @@ export class AmbienceAudioEngine {
       !(Math.abs(camX - this._lastSelectX) <= AMBIENCE_RESELECT_JUMP) ||
       !(Math.abs(camZ - this._lastSelectZ) <= AMBIENCE_RESELECT_JUMP) ||
       !(Math.abs(camH - this._lastSelectH) <= AMBIENCE_RESELECT_JUMP);
+    if (sceneKey !== this._lastSceneKey) {
+      this._revealedFogKeys.clear();
+    }
     this._selectAccumSec += safeDt;
     if (sceneKey !== this._lastSceneKey || cameraJumped || this._selectAccumSec >= AMBIENCE_SELECT_INTERVAL_SEC) {
       // Keep the remainder so the cadence holds at 10 Hz whatever the frame rate.
@@ -1346,23 +1403,32 @@ export class AmbienceAudioEngine {
         } else {
           matchedSlots.add(slot.index);
           slot.candidateKey = cand.key;
+          slot.worldX = cand.x;
+          slot.worldZ = cand.z;
           slot.targetGain = cand.targetGain;
           slot.targetPan = cand.spatial.pan;
           slot.targetAirFreq = cand.spatial.airFreq;
           slot.fadingOut = false;
+          slot.fogFading = false;
         }
       } else {
         unmatchedCandidates.push(cand);
       }
     }
 
-    // 2. Any slot not matched this frame ramps down smoothly
+    // 2. Any slot not matched this frame ramps down smoothly (with low-pass rolloff when re-shrouded by fog)
+    const isExplored = input.isExplored ?? null;
     for (let i = 0; i < this._slots.length; i++) {
       const slot = this._slots[i];
       if (!matchedSlots.has(slot.index)) {
         slot.targetGain = 0;
         if (slot.bedKind !== null) {
           slot.fadingOut = true;
+          if (isExplored && slot.worldX !== null && slot.worldZ !== null && !isExplored(slot.worldX, slot.worldZ)) {
+            slot.fogFading = true;
+            slot.targetAirFreq = 900;
+            if (slot.candidateKey) this._revealedFogKeys.delete(slot.candidateKey);
+          }
         }
       }
     }
@@ -1384,23 +1450,39 @@ export class AmbienceAudioEngine {
       if (!freeSlot) break;
       matchedSlots.add(freeSlot.index);
       this._startSlotSource(freeSlot, cand.bedKind, cand.key, now);
+      freeSlot.worldX = cand.x;
+      freeSlot.worldZ = cand.z;
       freeSlot.targetGain = cand.targetGain;
       freeSlot.targetPan = cand.spatial.pan;
       freeSlot.targetAirFreq = cand.spatial.airFreq;
+      freeSlot.fogFading = false;
+      if (
+        isExplored &&
+        (cand.sourceType === 'emitter' || cand.sourceType === 'site') &&
+        !this._revealedFogKeys.has(cand.key)
+      ) {
+        this._revealedFogKeys.add(cand.key);
+        if (freeSlot.airFilter) {
+          freeSlot.airFilter.frequency.cancelScheduledValues?.(now);
+          freeSlot.airFilter.frequency.setValueAtTime?.(Math.min(cand.spatial.airFreq, 1600), now);
+        }
+      }
     }
 
     // 5. Apply smooth exponential ramping to all slots
     const fadeInTau = 0.22;
     const fadeOutTau = 0.16;
+    const fogFadeOutTau = 0.32;
     const panTau = 0.12;
+    const fogAirTau = 0.35;
     for (let i = 0; i < this._slots.length; i++) {
       const slot = this._slots[i];
-      const tau = slot.targetGain >= slot.currentGain ? fadeInTau : fadeOutTau;
+      const tau = slot.targetGain >= slot.currentGain ? fadeInTau : slot.fogFading ? fogFadeOutTau : fadeOutTau;
 
       if (slot.bedKind !== null || slot.currentGain > 0.0001) {
         setParamSmooth(slot.gainNode.gain, slot.targetGain, now, tau);
         if (slot.airFilter) {
-          setParamSmooth(slot.airFilter.frequency, slot.targetAirFreq, now, panTau);
+          setParamSmooth(slot.airFilter.frequency, slot.targetAirFreq, now, slot.fogFading ? fogAirTau : panTau);
         }
         if (slot.panner) {
           setParamSmooth(slot.panner.pan, slot.targetPan, now, panTau);
@@ -1549,6 +1631,7 @@ export class AmbienceAudioEngine {
    */
   reset(): void {
     this._emitterTimers.clear();
+    this._revealedFogKeys.clear();
     this._lastTargets = [];
     this._lastSceneKey = null;
     this._selectAccumSec = 0;
@@ -1568,6 +1651,8 @@ export class AmbienceAudioEngine {
       slot.targetPan = 0;
       slot.currentPan = 0;
       slot.targetAirFreq = 14500;
+      slot.fadingOut = false;
+      slot.fogFading = false;
       if (this.ctx) {
         slot.gainNode.gain.cancelScheduledValues?.(now);
         slot.gainNode.gain.setValueAtTime?.(0, now);

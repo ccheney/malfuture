@@ -6262,7 +6262,9 @@ async function main(): Promise<void> {
         );
         if (!music.manualMode && catActive !== lastCataclysmMusic && !uiState.paused && !dialogs.isOpen?.()) {
           lastCataclysmMusic = catActive;
-          music.setContext({ mode: catActive ? 'cataclysm' : 'ambient' });
+          const exitMode =
+            !catActive && (music.sustainedCombatSec >= 1.6 || music.combatHeat >= 6.0) ? 'battle' : 'ambient';
+          music.setContext({ mode: catActive ? 'cataclysm' : exitMode });
         }
         if (dialogs.hasActiveMatch && !netSession.isOnline()) {
           autosaveAccum += rawDt;

@@ -2110,3 +2110,331 @@ test('the maglev horn is silent past its range instead of a quiet far-off call',
   // Other expansion cues keep their floor and still reach the player from afar.
   assert.equal(audio.playExpansionSfx('crate_alarm', { wx: 400, wz: 400 }), true);
 });
+
+test('Muted caption decoupling (#176): captions emit when muted/unplayable, drain cleanly, and respect setCaptionsEnabled', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    assert.equal(h.audio.captionsEnabled, true);
+    h.audio.ctx.currentTime = 10.0;
+    h.audio.setMuted(true);
+
+    // Muted audio still emits onAnnouncement captions and stamps cooldowns
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true);
+    assert.equal(h.starts.length, 1);
+    assert.equal(h.starts[0].cue, 'under_attack');
+
+    // Cooldown & category anti-spam still gate cleanly while muted
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), false, 'duplicate active cue blocked');
+    assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true, 'Tier 3 queues behind active caption');
+
+    // Advance past 420ms caption hold + 1200ms breathing gap -> queued caption drains without getting stuck
+    await h.tick(0.5);
+    assert.equal(h.audio._voicePlaying, false);
+    await h.tick(1.3);
+    assert.equal(h.starts.length, 2);
+    assert.equal(h.starts[1].cue, 'ion_storm');
+
+    // Also works when AudioContext is suspended or null
+    await h.tick(2.0);
+    h.audio.clearAnnouncements({ resetCooldowns: true });
+    h.audio.ctx.state = 'suspended';
+    assert.equal(h.audio.playAnnouncement('superweapon_ready', 'ironbloom'), true);
+    assert.equal(h.starts.length, 3);
+    assert.equal(h.starts[2].cue, 'superweapon_ready');
+
+    // Disabling captions suppresses emission when muted and when unmuted
+    await h.tick(1.0);
+    h.audio.clearAnnouncements({ resetCooldowns: true });
+    h.audio.setCaptionsEnabled(false);
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), false, 'muted + captions off refuses');
+    h.audio.setMuted(false);
+    h.audio.ctx.state = 'running';
+    assert.equal(h.audio.playAnnouncement('under_attack', 'ironbloom'), true, 'unmuted audio still plays');
+    await h.tick(0);
+    assert.equal(h.starts.length, 3, 'captionsEnabled=false suppresses onAnnouncement even when audio plays');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Priority SFX voice stealing, orbital/expansion global tracking & distance high-pass filter reuse (#178)', () => {
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve({ ok: false });
+
+  let filterCreateCount = 0;
+  const createdFilters = [];
+  const createdGains = [];
+  const baseClass = createMockAudioContextClass();
+  class StealMockCtx extends baseClass {
+    createGain() {
+      const g = super.createGain();
+      g.gain.ramps = [];
+      const origRamp = g.gain.linearRampToValueAtTime;
+      g.gain.linearRampToValueAtTime = function (val, t) {
+        this.ramps.push([val, t]);
+        return origRamp.call(this, val, t);
+      };
+      createdGains.push(g);
+      return g;
+    }
+    createBiquadFilter() {
+      filterCreateCount++;
+      const f = super.createBiquadFilter();
+      createdFilters.push(f);
+      return f;
+    }
+    createBufferSource() {
+      const s = super.createBufferSource();
+      s.stopCalls = [];
+      s.stop = function (when) {
+        this.stopCalls.push(when);
+      };
+      return s;
+    }
+  }
+  globalThis.window = { AudioContext: StealMockCtx };
+
+  try {
+    const audio = new AudioEngine();
+    audio.unlock();
+    audio.maxGlobalVoices = 3;
+    audio.setListener(0, 0, 42, 0);
+
+    // Fill all 3 global voice slots:
+    // 1. harvest (priority 1, quiet)
+    // 2. shot_tracer (priority 2, distant/quiet)
+    // 3. shot_rail (priority 3, medium)
+    const buf = audio.ctx.createBuffer(1, 128, 48000);
+    audio.samples.set('harvest', [buf]);
+    audio.samples.set('wreckage_fire', [buf]);
+    audio.samples.set('shot_tracer', [buf]);
+    audio.samples.set('shot_rail', [buf]);
+    audio.samples.set('explosion_big', [buf]);
+
+    audio.ctx.currentTime = 2.0;
+    assert.equal(audio._playSample('harvest', { gain: 0.4, airFreq: 14500 }), 'played');
+    const harvestGain = createdGains.at(-1);
+
+    audio.ctx.currentTime = 2.1;
+    assert.equal(audio._playSample('shot_tracer', { gain: 0.25, airFreq: 3000 }), 'played');
+    const quietTracerGain = createdGains.at(-1);
+
+    audio.ctx.currentTime = 2.2;
+    assert.equal(audio._playSample('shot_rail', { gain: 0.5, airFreq: 14500 }), 'played');
+    assert.equal(audio.getAudioTelemetry().activeVoices, 3);
+
+    // A priority-1 wreckage_fire at lower gain cannot steal equal/higher-priority active voices
+    audio.ctx.currentTime = 2.3;
+    assert.equal(audio._playSample('wreckage_fire', { gain: 0.2, airFreq: 3000 }), 'blocked');
+
+    // A high-priority explosion_big (priority 4) steals the lowest-priority voice (harvest, priority 1)
+    // with a ~15 ms gain ramp-down
+    audio.ctx.currentTime = 2.4;
+    assert.equal(audio._playSample('explosion_big', { gain: 0.85, airFreq: 14500 }), 'played');
+    assert.equal(audio.getAudioTelemetry().activeVoices, 3);
+    assert.ok(
+      harvestGain.gain.ramps.some(([v, t]) => v <= 0.001 && Math.abs(t - 2.415) < 1e-6),
+      'Evicted harvest voice must ramp gain down over 15 ms'
+    );
+
+    // Next, a loud/close shot_tracer (priority 2, gain 1.0) steals the remaining priority-2 quiet tracer
+    audio.ctx.currentTime = 2.5;
+    assert.equal(audio._playSample('shot_tracer', { gain: 1.0, airFreq: 14500 }), 'played');
+    assert.equal(audio.getAudioTelemetry().activeVoices, 3);
+    assert.ok(
+      quietTracerGain.gain.ramps.some(([v, t]) => v <= 0.001 && Math.abs(t - 2.515) < 1e-6),
+      'Louder/closer shot_tracer must steal quieter shot_tracer with 15 ms ramp-down'
+    );
+
+    // Orbital SFX (playRocketLaunch, playMechazillaCatch) route through global voice tracking
+    audio.ctx.currentTime = 10.0; // expire earlier synth voices if any, clear sample voices
+    audio._activeVoices.clear();
+    audio._activeVoiceMeta.clear();
+    audio._totalActiveVoices = 0;
+    audio.playRocketLaunch(0, 0, 'ironbloom');
+    assert.equal(audio.getAudioTelemetry().activeVoices, 1, 'playRocketLaunch tracks a global voice');
+    audio.ctx.currentTime = 10.5;
+    audio.playMechazillaCatch(0, 0, 'ironbloom');
+    assert.equal(audio.getAudioTelemetry().activeVoices, 2, 'playMechazillaCatch tracks a global voice');
+
+    // Distance high-pass + lowpass filter bus binning and reuse in _routeGain
+    const filtersBefore = filterCreateCount;
+    const g1 = audio.ctx.createGain();
+    audio._routeGain(g1, { airFreq: 6000 });
+    const createdForFirstBin = filterCreateCount - filtersBefore;
+    assert.equal(createdForFirstBin, 2, 'Distant sound creates one highpass + one lowpass bus filter');
+    const hpFilter = createdFilters.slice(-2).find((f) => f.type === 'highpass');
+    const lpFilter = createdFilters.slice(-2).find((f) => f.type === 'lowpass');
+    assert.ok(hpFilter && hpFilter.frequency.value >= 100, 'Distant highpass trims sub-bass mud');
+    assert.ok(lpFilter && lpFilter.frequency.value <= 6500, 'Distant lowpass rolls off highs');
+
+    const g2 = audio.ctx.createGain();
+    audio._routeGain(g2, { airFreq: 6100 });
+    assert.equal(filterCreateCount, filtersBefore + 2, 'Subsequent shots in same distance bin reuse filter bus');
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('AmbienceAudioEngine smooths fog transitions with gain + low-pass ramp (#178)', () => {
+  const MockCtx = createMockAudioContextClass();
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.window = { AudioContext: MockCtx };
+  globalThis.fetch = () => Promise.resolve({ ok: false, status: 404 });
+
+  try {
+    const ambience = new AmbienceAudioEngine({ maxSlots: 5 });
+    ambience.unlock();
+    let explored = false;
+    const isExplored = () => explored;
+    const map = {
+      seed: 123,
+      mapTheme: { ambience: 'wind_dust' },
+      ambientEmitters: [{ x: 96, z: 96, kind: 'flare', intensity: 1.0, sound: 'amb_flare_roar' }],
+    };
+    const camera = { targetX: 96, targetZ: 96, height: 40, yaw: 0 };
+
+    // Unexplored: emitter absent
+    ambience.update(0.05, { map, camera, isExplored });
+    assert.equal(
+      ambience.getSlotStates().some((s) => s.bedKind === 'flare'),
+      false
+    );
+
+    // Reveal emitter through fog: slot starts muffled (<= 1600 Hz) and ramps gain + airFilter smoothly
+    explored = true;
+    ambience.update(0.06, { map, camera, isExplored });
+    ambience.update(0.05, { map, camera, isExplored });
+    const revealedSnap = ambience.getSlotStates().find((s) => s.bedKind === 'flare');
+    assert.ok(revealedSnap);
+    assert.ok(revealedSnap.currentGain < 0.2, 'Reveal starts with smooth gain fade-in');
+
+    for (let i = 0; i < 20; i++) ambience.update(0.05, { map, camera, isExplored });
+    const settledSnap = ambience.getSlotStates().find((s) => s.bedKind === 'flare');
+    assert.ok(settledSnap && settledSnap.currentGain > 0.25);
+
+    // Re-shroud behind fog: ramps both gain down and airFilter low-pass down smoothly (900 Hz)
+    explored = false;
+    ambience.update(0.11, { map, camera, isExplored });
+    const fadingSlot = ambience._slots[settledSnap.index];
+    assert.equal(fadingSlot.fadingOut, true);
+    assert.equal(fadingSlot.fogFading, true);
+    assert.equal(fadingSlot.targetAirFreq, 900);
+    assert.ok(fadingSlot.airFilter.frequency.lastTarget === 900);
+
+    ambience.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
+  }
+});
+
+test('MusicEngine Web Audio routing, pause/defeat low-pass, fallback, and cataclysm combatHeat preservation (#178)', () => {
+  const prevWindow = globalThis.window;
+  const prevAudio = globalThis.Audio;
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve({ ok: false });
+
+  globalThis.Audio = class MockHtmlAudio {
+    constructor() {
+      this.volume = 1;
+      this.currentTime = 0;
+      this.paused = true;
+      this.readyState = 4;
+      this.duration = 180;
+      this.dataset = {};
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    pause() {
+      this.paused = true;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    load() {}
+  };
+
+  const baseClass = createMockAudioContextClass();
+  class MediaMockCtx extends baseClass {
+    createMediaElementSource(el) {
+      return createMockNode({ mediaElement: el });
+    }
+  }
+
+  let music = null;
+  let fallbackMusic = null;
+  try {
+    globalThis.window = { AudioContext: MediaMockCtx };
+    music = new MusicEngine();
+    const audio = new AudioEngine({ music });
+    audio.unlock();
+    music.unlock();
+    music.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+
+    assert.equal(music._webAudioConnected, true, 'Decks connect via MediaElementAudioSourceNode when supported');
+    assert.ok(audio.musicLowpass, 'AudioEngine creates musicLowpass filter on music bus');
+    assert.equal(audio.musicLowpass.frequency.value, 20000);
+
+    // Pause low-passes music instead of hard-muting
+    music.setPauseMuted(true);
+    assert.equal(audio.musicLowpass.frequency.lastTarget, 520, 'setPauseMuted low-passes music bus');
+    const pausedDeck = music._decks[music._activeIdx];
+    assert.ok(pausedDeck._gainNode.gain.lastTarget > 0, 'Pause keeps attenuated muffled music instead of 0 cut');
+
+    music.setPauseMuted(false);
+    assert.equal(audio.musicLowpass.frequency.lastTarget, 20000, 'Unpausing restores music low-pass');
+
+    // Defeat low-passes both SFX and music, and reset restores
+    audio.fadeOutForDefeat(1.2);
+    assert.equal(audio.airLowpass.frequency.lastTarget, 420);
+    assert.equal(audio.musicLowpass.frequency.lastTarget, 420);
+    assert.equal(audio.musicGain.gain.lastTarget, 0.08);
+
+    audio.resetMixAfterDefeat();
+    assert.equal(audio.airLowpass.frequency.lastTarget, 14500);
+    assert.equal(audio.musicLowpass.frequency.lastTarget, 20000);
+    assert.equal(audio.musicGain.gain.lastTarget, 1.0);
+
+    // Combat heat preserved across cataclysm transitions: returns to battle when combat is active
+    music.notifyCombat(8.0, true);
+    music.update(0.1);
+    assert.equal(music.getState().mode, 'battle');
+    const heatBeforeCat = music.combatHeat;
+    music.setContext({ mode: 'cataclysm' });
+    assert.equal(music.getState().mode, 'cataclysm');
+    assert.ok(music.combatHeat >= heatBeforeCat - 0.1, 'Entering cataclysm preserves combatHeat');
+
+    music.notifyCombat(5.0, true);
+    music.update(0.2);
+    music.setContext({ mode: 'ambient' });
+    assert.equal(
+      music.getState().mode,
+      'battle',
+      'Ending cataclysm during active combat returns to battle intensity instead of ambient'
+    );
+    assert.ok(music.combatHeat >= 5.0);
+
+    // Fallback cleanly to raw deck.volume when createMediaElementSource is unavailable
+    globalThis.window = { AudioContext: baseClass };
+    fallbackMusic = new MusicEngine();
+    const fbAudio = new AudioEngine({ music: fallbackMusic });
+    fbAudio.unlock();
+    fallbackMusic.unlock();
+    fallbackMusic.setContext({ mode: 'ambient', mapId: 'rustbasin', factionId: 'ironbloom' });
+    assert.equal(fallbackMusic._webAudioConnected, false);
+    fallbackMusic.setPauseMuted(true);
+    assert.equal(fallbackMusic._decks[fallbackMusic._activeIdx].volume, 0);
+  } finally {
+    music?._clearErrorRetryTimer?.();
+    fallbackMusic?._clearErrorRetryTimer?.();
+    globalThis.window = prevWindow;
+    globalThis.Audio = prevAudio;
+    globalThis.fetch = prevFetch;
+  }
+});

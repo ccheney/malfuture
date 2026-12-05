@@ -119,6 +119,8 @@ interface MusicDeckAudio extends HTMLAudioElement {
   _loadSeq: number;
   _ready: boolean;
   _expectedTrackId: string | null;
+  _mediaSource?: MediaElementAudioSourceNode | null;
+  _gainNode?: GainNode | null;
 }
 
 interface CrossfadeState {
@@ -1309,6 +1311,11 @@ export class MusicEngine {
   private _inputDuckTarget: number;
   private _inputDuckCurrent: number;
   private _inputDuckTauSec: number;
+  private _webAudioCtx: AudioContext | null;
+  private _webAudioDest: AudioNode | null;
+  private _webAudioLowpass: BiquadFilterNode | null;
+  private _webAudioConnected: boolean;
+  private _defeatMixActive: boolean;
   private _cachedState: MusicEngineState | null;
   private _cachedStateKey: string;
 
@@ -1384,6 +1391,108 @@ export class MusicEngine {
     this._inputDuckTarget = 1.0;
     this._inputDuckCurrent = 1.0;
     this._inputDuckTauSec = 0.04;
+    this._webAudioCtx = null;
+    this._webAudioDest = null;
+    this._webAudioLowpass = null;
+    this._webAudioConnected = false;
+    this._defeatMixActive = false;
+  }
+
+  attachWebAudio(
+    ctx: AudioContext | null,
+    destination: AudioNode | null,
+    lowpass: BiquadFilterNode | null = null
+  ): boolean {
+    if (
+      !ctx ||
+      !destination ||
+      typeof ctx.createMediaElementSource !== 'function' ||
+      typeof ctx.createGain !== 'function'
+    ) {
+      return false;
+    }
+    this._webAudioCtx = ctx;
+    this._webAudioDest = destination;
+    this._webAudioLowpass = lowpass;
+    let connectedCount = 0;
+    for (const deck of this._decks) {
+      if (!deck) continue;
+      try {
+        if (!deck._mediaSource) {
+          deck._mediaSource = ctx.createMediaElementSource(deck);
+        }
+        if (!deck._gainNode) {
+          deck._gainNode = ctx.createGain();
+          deck._gainNode.gain.value = 0;
+          deck._mediaSource.connect(deck._gainNode);
+        } else {
+          try {
+            deck._gainNode.disconnect();
+          } catch {}
+        }
+        deck._gainNode.connect(destination);
+        connectedCount++;
+      } catch {
+        this._webAudioConnected = false;
+        this._applyDeckVolumes();
+        return false;
+      }
+    }
+    if (connectedCount === 0) return false;
+    this._webAudioConnected = true;
+    this._applyDeckVolumes();
+    this._syncMusicFilter();
+    return true;
+  }
+
+  setDefeatMixActive(active: boolean): void {
+    this._defeatMixActive = Boolean(active);
+    if (!this._defeatMixActive) {
+      this._syncMusicFilter();
+    }
+  }
+
+  private _syncMusicFilter(): void {
+    if (!this._webAudioConnected || !this._webAudioLowpass || !this._webAudioCtx) return;
+    if (this._defeatMixActive) return;
+    const now = this._webAudioCtx.currentTime || 0;
+    const isPauseMuffled = this.pauseMuted && this.mode !== 'menu' && !this.muted;
+    const targetFreq = isPauseMuffled ? 520 : 20000;
+    const tau = isPauseMuffled ? 0.08 : 0.14;
+    this._webAudioLowpass.frequency.cancelScheduledValues?.(now);
+    if (typeof this._webAudioLowpass.frequency.setTargetAtTime === 'function') {
+      this._webAudioLowpass.frequency.setTargetAtTime(targetFreq, now, tau);
+    } else {
+      this._webAudioLowpass.frequency.value = targetFreq;
+    }
+  }
+
+  private _computeTargetMusicVolume(): number {
+    const duck = Math.min(this._voiceDuckCurrent ?? 1.0, this._inputDuckCurrent ?? 1.0);
+    if (this._webAudioConnected) {
+      if (this.muted) return 0;
+      const pauseFactor = this.pauseMuted && this.mode !== 'menu' ? 0.22 : 1.0;
+      return this.volume * this.masterVolume * duck * pauseFactor;
+    }
+    return this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume * duck;
+  }
+
+  private _setDeckLevel(deck: MusicDeckAudio | undefined, level: number, immediate = false): void {
+    if (!deck) return;
+    const clamped = Math.max(0, Math.min(1, level));
+    if (this._webAudioConnected && deck._gainNode && this._webAudioCtx) {
+      deck.volume = 1;
+      const now = this._webAudioCtx.currentTime || 0;
+      const g = deck._gainNode.gain;
+      g.cancelScheduledValues?.(now);
+      if (!immediate && typeof g.setTargetAtTime === 'function') {
+        g.setTargetAtTime(clamped, now, 0.035);
+      } else {
+        g.value = clamped;
+      }
+    } else {
+      deck.volume = clamped;
+    }
   }
 
   private _clearVoiceDuckTimer(): void {
@@ -1731,8 +1840,7 @@ export class MusicEngine {
         deck.load?.();
       } catch {}
     }
-    const duck = Math.min(this._voiceDuckCurrent ?? 1.0, this._inputDuckCurrent ?? 1.0);
-    deck.volume = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume * duck;
+    this._setDeckLevel(deck, this._computeTargetMusicVolume(), true);
 
     if (this.isEffectivelyMuted()) {
       this._pendingStart = true;
@@ -1796,8 +1904,19 @@ export class MusicEngine {
     let modeChanged = false;
     const isMatchStart = mapId !== undefined || mapSeed !== undefined;
 
-    if (mode && mode !== this.mode) {
-      this.mode = mode;
+    let nextMode = mode;
+    if (
+      prevMode === 'cataclysm' &&
+      nextMode === 'ambient' &&
+      !isMatchStart &&
+      !this.manualMode &&
+      (this.sustainedCombatSec >= 1.6 || this.combatHeat >= 6.0)
+    ) {
+      nextMode = 'battle';
+    }
+
+    if (nextMode && nextMode !== this.mode) {
+      this.mode = nextMode;
       changed = true;
       modeChanged = true;
     }
@@ -1825,7 +1944,7 @@ export class MusicEngine {
       this._discoverySeeded = false;
     }
 
-    if (mode === 'menu' || mode === 'ambient') {
+    if (nextMode === 'menu' || isMatchStart || (nextMode === 'ambient' && prevMode !== 'cataclysm')) {
       this.combatHeat = 0;
       this.sustainedCombatSec = 0;
       this.calmSec = 0;
@@ -1833,6 +1952,7 @@ export class MusicEngine {
 
     if (modeChanged) {
       this._applyDeckVolumes();
+      this._syncMusicFilter();
     }
 
     if (!changed && !isMatchStart) return;
@@ -1954,6 +2074,7 @@ export class MusicEngine {
   setPauseMuted(paused: boolean): void {
     this.pauseMuted = Boolean(paused);
     this._applyDeckVolumes();
+    this._syncMusicFilter();
   }
 
   setMuted(muted: boolean): void {
@@ -1975,8 +2096,8 @@ export class MusicEngine {
     const dt = Math.min(Math.max(rawDt || 0, 0), 0.25);
 
     // Combat intensity hysteresis during active gameplay (disabled while in manual jukebox play)
-    if (!this.manualMode && (this.mode === 'ambient' || this.mode === 'battle')) {
-      const decayRate = this.mode === 'battle' ? 2.6 : 0.95;
+    if (!this.manualMode && (this.mode === 'ambient' || this.mode === 'battle' || this.mode === 'cataclysm')) {
+      const decayRate = this.mode === 'battle' || this.mode === 'cataclysm' ? 2.6 : 0.95;
       this.combatHeat = Math.max(0, this.combatHeat - dt * decayRate);
       if (this.combatHeat >= 3.2) {
         this.sustainedCombatSec += dt;
@@ -2022,7 +2143,7 @@ export class MusicEngine {
         this._fade.active = false;
         const oldDeck = this._decks[this._fade.fromIdx];
         if (oldDeck) {
-          oldDeck.volume = 0;
+          this._setDeckLevel(oldDeck, 0, true);
           oldDeck.pause();
         }
       }
@@ -2172,13 +2293,12 @@ export class MusicEngine {
     if (immediate || !fromPlaying) {
       this._fade.active = false;
       if (fromDeck) {
-        fromDeck.volume = 0;
+        this._setDeckLevel(fromDeck, 0, true);
         fromDeck.pause();
       }
-      const duck = Math.min(this._voiceDuckCurrent ?? 1.0, this._inputDuckCurrent ?? 1.0);
-      toDeck.volume = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume * duck;
+      this._setDeckLevel(toDeck, this._computeTargetMusicVolume(), true);
     } else {
-      toDeck.volume = 0;
+      this._setDeckLevel(toDeck, 0, true);
       const fadeDur =
         typeof fadeDurationSec === 'number' && Number.isFinite(fadeDurationSec) ? fadeDurationSec : this.crossfadeSec;
       this._fade = {
@@ -2216,13 +2336,12 @@ export class MusicEngine {
   }
 
   private _applyDeckVolumes(): void {
-    const duck = Math.min(this._voiceDuckCurrent ?? 1.0, this._inputDuckCurrent ?? 1.0);
-    const targetVol = this.isEffectivelyMuted() ? 0 : this.volume * this.masterVolume * duck;
+    const targetVol = this._computeTargetMusicVolume();
     if (!this._fade.active) {
       const activeDeck = this._decks[this._activeIdx];
       const otherDeck = this._decks[1 - this._activeIdx];
-      if (activeDeck) activeDeck.volume = targetVol;
-      if (otherDeck) otherDeck.volume = 0;
+      this._setDeckLevel(activeDeck, targetVol);
+      this._setDeckLevel(otherDeck, 0);
       return;
     }
 
@@ -2232,8 +2351,8 @@ export class MusicEngine {
     const fadeOut = Math.cos(t * Math.PI * 0.5);
     const fromDeck = this._decks[this._fade.fromIdx];
     const toDeck = this._decks[this._fade.toIdx];
-    if (fromDeck) fromDeck.volume = targetVol * fadeOut;
-    if (toDeck) toDeck.volume = targetVol * fadeIn;
+    this._setDeckLevel(fromDeck, targetVol * fadeOut, true);
+    this._setDeckLevel(toDeck, targetVol * fadeIn, true);
   }
 
   getState(): MusicEngineState {
