@@ -7,6 +7,7 @@ import { TILE_SIZE, clamp, lerp, Mat4, Vec3 } from '../math.js';
 import { COMMON_LIGHTING_UBO_BINDING, COMMON_LIGHTING_UBO_FLOATS } from '../gl.js';
 import { PALETTE, getTeamColor, hexToRgb } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
+import { INTRO_WAVE_PATH_MAX_POINTS, gradeIntroNight } from '../introTimeline.js';
 import {
   SHADOW_RES,
   MAX_POINT_LIGHTS,
@@ -25,6 +26,8 @@ import {
   type RenderableItem,
   type RendererContext,
 } from './programsAndBuffers.js';
+
+const INTRO_WAVE_PATH_EMPTY = new Float32Array(INTRO_WAVE_PATH_MAX_POINTS * 4);
 
 interface PointLightCandidate {
   x: number;
@@ -918,7 +921,7 @@ export const lightingMethods = {
     const elev = Math.cos((t - 0.35) * Math.PI * 2);
     // Night blend: 0 during bright day (t ~ 0.28), smooth ramp to 1 at dusk/midnight/predawn (e.g. t=0.04 -> 1.0)
     const night = clamp((-elev + 0.16) / 0.52, 0, 1);
-    const nightSmooth = night * night * (3 - 2 * night);
+    const nightSmooth = gradeIntroNight(night * night * (3 - 2 * night), this._introDayGrade);
     // Dawn/Dusk twilight warmth around solar horizon crossing (elev ~ 0)
     const twilight = clamp(1 - Math.abs(elev) / 0.42, 0, 1) * (1 - nightSmooth * 0.45);
 
@@ -1174,6 +1177,10 @@ export const lightingMethods = {
       } else {
         gl.uniform4f(u.uIntroPowerWave, 0, 0, 0, 0);
       }
+    }
+    const introPathLoc = u['uIntroWavePath[0]'] || u.uIntroWavePath;
+    if (introPathLoc) {
+      gl.uniform4fv(introPathLoc, this._introWavePath ?? INTRO_WAVE_PATH_EMPTY);
     }
   },
 

@@ -80,6 +80,8 @@ import { fxPassMethods } from './render/fxPass.js';
 import { postProcessMethods } from './render/postProcess.js';
 import { iconBakerMethods } from './render/iconBaker.js';
 import { SignagePass } from './render/signagePass.js';
+import { warmUpMatchRenderer } from './render/introWarmUp.js';
+import { INTRO_WAVE_PATH_MAX_POINTS } from './introTimeline.js';
 import {
   DECAL_ATLAS_SIZE,
   GROUND_LAYER_SIZE,
@@ -229,6 +231,8 @@ export class ComicRenderer {
   _uboSyncedHdrP3: boolean;
   _uboSyncedDisableSsr: boolean;
   _introPowerWave: Float32Array;
+  _introWavePath: Float32Array;
+  _introDayGrade: number;
   _entityPartBatches: Map<ModelPartLike, import('./render/programsAndBuffers.js').EntityPartBatch>;
   programs: RendererProgramMap;
   _shadersReady: boolean;
@@ -450,6 +454,8 @@ export class ComicRenderer {
     this._uboSyncedHdrP3 = false;
     this._uboSyncedDisableSsr = false;
     this._introPowerWave = new Float32Array(4);
+    this._introWavePath = new Float32Array(INTRO_WAVE_PATH_MAX_POINTS * 4);
+    this._introDayGrade = 0;
     this._entityPartBatches = new Map();
     this._initCommonLightingUbo?.();
 
@@ -864,6 +870,18 @@ export class ComicRenderer {
     this._introPowerWave[1] = 0;
     this._introPowerWave[2] = 0;
     this._introPowerWave[3] = 0;
+    this._introWavePath.fill(0);
+  }
+
+  /** Road the intro wave travels along (packed by `packIntroWavePath`); zeros fall back to a radius. */
+  setIntroWavePath(data: Float32Array | null | undefined): void {
+    this._introWavePath.fill(0);
+    if (data) this._introWavePath.set(data.subarray(0, this._introWavePath.length));
+  }
+
+  /** Render-only day-start grade for the intro (0 = the map's own time of day, 1 = fully graded dark). */
+  setIntroDayGrade(grade: number): void {
+    this._introDayGrade = clamp(Number.isFinite(grade) ? grade : 0, 0, 1);
   }
 
   /**
@@ -875,31 +893,7 @@ export class ComicRenderer {
     camera: RenderCameraLike,
     uiState: RenderUiStateLike | null = null
   ): void {
-    const gl = this.gl;
-    if (this._contextLost) return;
-    if (!this._shadersReady || !this.programs?.composite) {
-      this._compileAbort?.abort();
-      this._compileAbort = null;
-      this.programs = createRendererPrograms(gl);
-      this.expansionRenderer?.init?.(this.programs);
-      this.wave2Renderer?.init?.(this.programs);
-      this._shadersReady = true;
-    }
-    this._updateMapDataTextures(sim);
-    this._updateGroundLayers?.(sim);
-    if (this.signageAtlas) {
-      this.signageAtlas.update(sim, this._envUniforms, 0);
-    }
-    if (this.signagePass) {
-      this.signagePass.warmUpWayfindingAtlas(
-        sim?.map || this.map,
-        this.signageAtlas?.canvas ?? null,
-        this.perfRelief?.level ?? 0
-      );
-    }
-    this._shadowDirty = true;
-    this.render(sim, camera, uiState, 0, 1);
-    gl.flush?.();
+    warmUpMatchRenderer(this, sim, camera, uiState);
   }
 
   setPerfRelief(relief: PerfReliefOptions = {}): void {
