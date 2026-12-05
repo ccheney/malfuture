@@ -6,6 +6,7 @@
 import { WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
 import { WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
 import type { MapDataFields, MapGenerationMetrics } from './constants.js';
+import { coverFieldWalkSpread, nearestCoverFieldWalkPerSpawn } from './coverFields.js';
 import { buildWalkableOutskirtsMask } from './landUse.js';
 import { buildLinkLaneClearanceMask } from './networkDressing.js';
 import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
@@ -238,6 +239,10 @@ export interface MapAuditReport {
   coverFieldsWithin18TilesCount: number;
   coverFieldsRuleOverlapCount: number;
   coverFieldsMinSpawnDistance: number;
+  /** Per spawn, walk distance in tiles to its nearest cover field (#112); `Infinity` when none is reachable. */
+  coverFieldsNearestWalkPerSpawn: number[];
+  /** `(max - min) / mean` of `coverFieldsNearestWalkPerSpawn`; 0 with no field or fewer than two spawns. */
+  coverFieldsWalkSpread: number;
   generationMetrics: MapGenerationMetrics;
 }
 
@@ -2182,6 +2187,18 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       coverFieldsRuleOverlapCount++;
     }
   }
+  // Fairness row (#112, #64): each spawn's walk to its nearest field, on the same prop-aware walk
+  // costs as the rule anchor fairness report
+  const coverWalk = coverFields.map((cf) =>
+    allPropSpawnFields.map((sf) => measureAnchorWalkDist(sf.costs, mapData.size, cf.tx, cf.tz))
+  );
+  const coverFieldsNearestWalkPerSpawn = nearestCoverFieldWalkPerSpawn(
+    coverWalk,
+    coverFields.map((_, i) => i),
+    spawns.length
+  );
+  const coverFieldsWalkSpread =
+    coverFields.length > 0 ? Math.round(coverFieldWalkSpread(coverFieldsNearestWalkPerSpawn) * 10000) / 10000 : 0;
 
   return {
     mapId: mapData.id,
@@ -2247,6 +2264,8 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     coverFieldsWithin18TilesCount,
     coverFieldsRuleOverlapCount,
     coverFieldsMinSpawnDistance,
+    coverFieldsNearestWalkPerSpawn,
+    coverFieldsWalkSpread,
     generationMetrics,
   };
 }
