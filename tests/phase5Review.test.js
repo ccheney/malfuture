@@ -996,3 +996,37 @@ test('live atlas: the batch ad slogan and shop name reach their tiles and surviv
     globalThis.OffscreenCanvas = prevOffscreen;
   }
 });
+
+test('road paint bake: a right bend gets the turn arrow, its mirror (a left bend) does not (#95)', async () => {
+  const { bakeGroundDecalMap, createGroundLayersState } = await import('../src/engine/render/groundLayers.js');
+  const turnStamps = (path) => {
+    const map = {
+      size: 64,
+      worldGraph: { places: [], links: [{ cls: 'arterial', state: 'intact', path, crossings: [] }] },
+    };
+    const st = createGroundLayersState();
+    bakeGroundDecalMap(st, map);
+    let turn = 0;
+    let straight = 0;
+    for (let i = 0; i < st.decalPixels.length; i += 4) {
+      const id = st.decalPixels[i] & 0x0f;
+      if (id === 11) turn++;
+      if (id === 10) straight++;
+    }
+    return { turn, straight };
+  };
+  // East along z = 10, then south (+Z): a right bend. Then north (-Z) from z = 40: a left bend.
+  const right = turnStamps([
+    [5, 10],
+    [35, 10],
+    [35, 40],
+  ]);
+  const left = turnStamps([
+    [5, 40],
+    [35, 40],
+    [35, 10],
+  ]);
+  assert.ok(right.straight > 0 && left.straight > 0, 'both roads carry straight arrows');
+  assert.ok(right.turn > 0, 'right bend: turn arrow stamped');
+  assert.equal(left.turn, 0, 'left bend: no forward-right arrow');
+});
