@@ -176,6 +176,7 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     nucleus: { propType: 'monorailStation', dx: 0, dz: 0, surface: 'land', blocksPath: true },
     satellites: [
       { propType: 'monorailGantry', dx: -2, dz: 0, surface: 'land', optional: true },
+      { propType: 'monorailGantry', dx: 0, dz: -2, surface: 'land', optional: true },
       { propType: 'vendingKioskRow', dx: 2, dz: 0, dyaw: HALF_PI, surface: 'land', optional: true },
       { propType: 'highwayLightPylon', dx: 2, dz: 2, surface: 'land', optional: true },
       { propType: 'crosswalkSignalArch', dx: 0, dz: 3, surface: 'asphalt_overhead', blocksPath: false, optional: true },
@@ -368,9 +369,9 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
       footprint: [3, 3],
     },
     access: 'arterial',
-    nucleus: { propType: 'outfallWeir', dx: 0, dz: 0, surface: 'bank', blocksPath: true },
+    nucleus: { propType: 'acidSluiceGate', dx: 0, dz: 0, surface: 'bank', blocksPath: true },
     satellites: [
-      { propType: 'damSegment', dx: 2, dz: 0, surface: 'bank', optional: true },
+      { propType: 'outfallWeir', dx: 2, dz: 0, surface: 'bank', optional: true },
       { propType: 'reedBed', dx: -2, dz: -1, surface: 'bank', blocksPath: false, optional: true },
       { propType: 'floatingChannelBuoy', dx: 1, dz: 2, surface: 'water_or_seep', optional: true },
       { propType: 'floatingChannelBuoy', dx: -1, dz: 3, surface: 'water_or_seep', optional: true },

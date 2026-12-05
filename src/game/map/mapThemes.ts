@@ -937,7 +937,8 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       energy_belt: 1.15,
       border: 1.1,
     },
-    hero: 'tank_farm_depot',
+    // The tank farm finds no site at the played seed even placed first (#78); the crashed ship does.
+    hero: 'crashed_ship',
     kits: [
       'tank_farm_depot',
       'sector_edge_blast_portal',

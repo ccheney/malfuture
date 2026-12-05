@@ -138,6 +138,12 @@ const TAP_END_OFFSETS: readonly number[] = [4, 3.5, 3, 2.5];
 const TAP_END_OFFSET = 3;
 /** Site candidates are sampled every this many tiles. */
 const CANDIDATE_STRIDE = 2;
+/**
+ * Band beside the maglev route a station kit stands in (`nearMaglev`, `offMaglev`), in tiles. The
+ * route's own tiles and the lanes along it leave nothing within 4; at 9 a 5x5 station stands beside
+ * the track on every preset that has one (#78).
+ */
+const MAGLEV_SITE_BAND = 9;
 const MAX_ATTEMPTS_PER_SLOT = 16;
 
 const WAVE6_COLORED_SET = new Set<string>(WAVE6_COLORED_PROP_TYPES);
@@ -886,11 +892,11 @@ function evaluateField(ctx: PlanContext, fieldId: FieldId, tx: number, tz: numbe
     case 'nearMaglev': {
       if (!Array.isArray(map.maglevRoute) || map.maglevRoute.length === 0) return 0;
       const d = maglevDistance(ctx)[idx];
-      return d <= 5 ? (6 - d) / 6 : 0;
+      return d <= MAGLEV_SITE_BAND ? (MAGLEV_SITE_BAND + 1 - d) / (MAGLEV_SITE_BAND + 1) : 0;
     }
     case 'offMaglev': {
       if (!Array.isArray(map.maglevRoute) || map.maglevRoute.length < 2) return 0;
-      return maglevDistance(ctx)[idx] > 4 ? 1 : 0;
+      return maglevDistance(ctx)[idx] > MAGLEV_SITE_BAND ? 1 : 0;
     }
   }
 }
