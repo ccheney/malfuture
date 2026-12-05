@@ -312,7 +312,10 @@ export function filterManualHotkeys(
     if (cat !== 'ALL' && entry.category !== cat) return false;
     if (!q) return true;
     const haystack = `${entry.category} ${entry.keys.join(' ')} ${entry.desc}`.toLowerCase();
-    return haystack.includes(q);
+    if (haystack.includes(q)) return true;
+    // Keys are stored spaced ('W A S D'): match a query typed without spaces too.
+    const squash = (t: string): string => t.replace(/\s+/g, '');
+    return squash(entry.keys.join(' ').toLowerCase()).includes(squash(q)) || squash(haystack).includes(squash(q));
   });
 }
 

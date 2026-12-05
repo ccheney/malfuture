@@ -288,3 +288,15 @@ test("inspector: today's critical threshold, notes as descriptions, toned chips,
   assert.match(main, /onCommandRepair: \(\) =>/);
   assert.match(main, /onCommandSell: \(\) =>/);
 });
+
+test('hotkey filter matches keys typed without spaces (#140)', async () => {
+  const { MANUAL_HOTKEYS, filterManualHotkeys, getManualHotkeys } = await import('../src/ui/dialogs.js');
+  const hits = filterManualHotkeys(MANUAL_HOTKEYS, 'wasd', 'ALL');
+  assert.equal(hits.length, 1);
+  assert.deepEqual(hits[0].keys, ['W A S D', 'Arrows']);
+  assert.equal(filterManualHotkeys(MANUAL_HOTKEYS, 'qe', 'CAMERA').length, 1);
+  // The Field Manual rows carry the faction's names (#125).
+  const chitin = getManualHotkeys('chitin');
+  assert.equal(chitin.length, MANUAL_HOTKEYS.length);
+  assert.ok(!chitin.some((e) => /Hold Esc/.test(e.desc)), 'no instruction text');
+});
