@@ -21,6 +21,24 @@
   .hudv2-toast-stack {
     width: min(292px, calc(100vw - 700px));
   }
+
+  /* 1280x720: room for the resource modules and the whole dock row. */
+  .ribbon-resources {
+    gap: 10px;
+  }
+
+  .music-picker-btn {
+    width: 96px;
+  }
+
+  .tactical-dock .hudv2-squad-label {
+    display: none;
+  }
+
+  .tactical-dock .hudv2-squad-tab,
+  .tactical-dock .dock-btn {
+    padding: 0 4px;
+  }
 }
 
 @media (max-height: 850px) {

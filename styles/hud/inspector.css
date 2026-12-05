@@ -22,7 +22,10 @@
   flex-direction: column;
   gap: 8px;
   width: 500px;
-  min-height: 222px;
+  /* Fixed board height (222, 196 at 1420 and below); long content scrolls inside. */
+  height: 222px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   max-width: calc(100vw - 380px);
   padding: 12px;
   animation-delay: 0.16s;

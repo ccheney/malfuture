@@ -109,13 +109,14 @@
   flex-direction: column;
   gap: 4px;
   flex: 0 1 140px;
-  min-width: 96px;
+  /* Never narrower than its label, rate and value, so VTX cannot run into ALLOY. */
+  min-width: max-content;
 }
 
 .res-module.res-pop {
   width: 104px;
   flex: 0 1 104px;
-  min-width: 80px;
+  min-width: max-content;
 }
 
 .res-module-btn {
