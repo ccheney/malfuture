@@ -835,3 +835,164 @@ test('minimap labels: a portal beats an earlier junction, rule and hazard sites 
   assert.equal(collectExploredPlaceLabels({ map }, fog, 228, 228, 7), a, 'same version: cached');
   assert.deepEqual(collectExploredPlaceLabels({ map }, fog, 228, 228, 8), []);
 });
+
+// ============================================================================
+// #102 Prompt API copy: model-only site lore, sampling mode on create(), named debrief fields
+// ============================================================================
+test('Prompt API: samplingMode goes to create() with a retry, model lore only for sent sites, debrief by named fields (#102)', async () => {
+  const { LocalAiManager, buildDeterministicMatchSignageCopy, SIGNAGE_BATCH_JSON_SCHEMA, DEBRIEF_JSON_SCHEMA } =
+    await import('../src/ai/localAi.js');
+  const sites = [
+    { id: 'site_a', name: 'Cooling Tower Nine', kitId: 'cooling_tower_ruin', authoredLore: 'Authored line A.' },
+    { id: 'site_b', name: 'Vesper Viaduct', kitId: 'ruined_overpass', authoredLore: 'Authored line B.' },
+  ];
+  const input = {
+    mapId: 'rustbasin',
+    mapName: 'Rustbasin',
+    faction: 'ironbloom',
+    districtNames: ['Slag Quarter', 'Cinder Market'],
+    landmarkNames: [],
+    sites,
+    signTone: 'industrial',
+  };
+
+  // Fallback lore is the authored line, unchanged.
+  const fb = buildDeterministicMatchSignageCopy(input);
+  assert.equal(fb.siteLore.site_a, 'Authored line A.');
+  assert.equal(fb.siteLore['Vesper Viaduct'], 'Authored line B.');
+
+  // create() rejects samplingMode (no origin-trial token): the plain session is used instead.
+  const createCalls = [];
+  const prompts = [];
+  const LanguageModel = {
+    async availability() {
+      return 'available';
+    },
+    async create(opts = {}) {
+      createCalls.push(opts.samplingMode ?? null);
+      if (opts.samplingMode) throw new TypeError('samplingMode not allowed');
+      return {
+        async clone() {
+          return {
+            async prompt(text, popts) {
+              prompts.push({ text, popts });
+              if (popts.responseConstraint === SIGNAGE_BATCH_JSON_SCHEMA) {
+                return JSON.stringify({
+                  tickerLines: ['SLAG QUARTER // NIGHT SHIFT ON'],
+                  adSlogans: ['FORGED IN SLAG QUARTER'],
+                  shopNames: ['CINDER NOODLE'],
+                  siteLore: [
+                    { siteName: 'Cooling Tower Nine', lore: 'Model line for the tower.' },
+                    { siteName: 'Invented Plaza', lore: 'A place the map does not have.' },
+                  ],
+                });
+              }
+              if (popts.responseConstraint === DEBRIEF_JSON_SCHEMA) {
+                return JSON.stringify({
+                  headline: 'H',
+                  tacticalGrade: 'A',
+                  turningPoint: 'T',
+                  strengths: ['S'],
+                  improvements: ['I'],
+                  commanderSignoff: 'C',
+                });
+              }
+              throw new Error('unexpected schema');
+            },
+            destroy() {},
+          };
+        },
+        destroy() {},
+      };
+    },
+  };
+  const ai = new LocalAiManager({ LanguageModel });
+  const batch = await ai.generateMatchSignageCopyBatch(input);
+  assert.equal(batch.source, 'ai');
+  assert.deepEqual(createCalls, [null, 'creative'], 'base session, then a creative one that is refused');
+  assert.equal('samplingMode' in prompts[0].popts, false);
+  assert.deepEqual(batch.siteLore, {
+    site_a: 'Model line for the tower.',
+    'Cooling Tower Nine': 'Model line for the tower.',
+  });
+
+  // A refused mode is not retried on every call.
+  await ai.generateMatchSignageCopyBatch(input);
+  assert.deepEqual(createCalls, [null, 'creative']);
+
+  // Debrief: named fields; only the places with counts, all of them reach the model.
+  const manyPlaces = Array.from({ length: 80 }, (_, i) => `Filler District ${i}`);
+  await ai.generateOrbitalDebrief({
+    victory: true,
+    faction: 'ironbloom',
+    mapName: 'Rustbasin',
+    placeNames: manyPlaces,
+    placeKillCounts: [
+      { placeName: 'Vesper Viaduct', kills: 11, losses: 2 },
+      { placeName: 'Slag Quarter', kills: 4, losses: 1 },
+    ],
+    durationSec: 600,
+    enemiesDestroyed: 15,
+    unitsLost: 3,
+    buildingsBuilt: 7,
+    creditsHarvested: 8000,
+  });
+  const debriefPrompt = prompts.at(-1).text;
+  assert.match(
+    debriefPrompt,
+    /Vesper Viaduct: 11 enemy losses seen, 2 own losses; Slag Quarter: 4 enemy losses seen, 1 own losses/
+  );
+  assert.match(debriefPrompt, /15 enemies destroyed, 3 units lost/);
+  assert.match(debriefPrompt, /8000 credits harvested/);
+  assert.equal(debriefPrompt.includes('Filler District'), false, 'the full place list is not sent');
+  assert.deepEqual(createCalls, [null, 'creative', 'predictable']);
+  ai.destroy();
+});
+
+test('live atlas: the batch ad slogan and shop name reach their tiles and survive the per-tick extract (#102)', async () => {
+  const { HtmlSignageAtlas, extractSignageStateFromSim } = await import('../src/engine/htmlSignageAtlas.js');
+  const ctx2d = new Proxy(
+    {},
+    {
+      get: (_t, k) => (k === 'measureText' ? (s) => ({ width: String(s || '').length * 8 }) : () => {}),
+      set: () => true,
+    }
+  );
+  const prevOffscreen = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class {
+    getContext() {
+      return ctx2d;
+    }
+  };
+  try {
+    const gl = new Proxy(
+      { _caps: { maxTextureSize: 4096 }, getExtension: () => null, isContextLost: () => false },
+      { get: (t, k) => (k in t ? t[k] : typeof k === 'string' && /^[A-Z_0-9]+$/.test(k) ? 1 : () => ({})) }
+    );
+    const atlas = new HtmlSignageAtlas(gl, null);
+    const painted = new Map();
+    const orig = atlas._paintFallbackSlot.bind(atlas);
+    atlas._paintFallbackSlot = (ctx, s, d, i, t) => {
+      painted.set(i, d);
+      return orig(ctx, s, d, i, t);
+    };
+    const sim = { time: 1, localTeam: 0, teams: [{ faction: 'ironbloom', powerProduced: 40, powerConsumed: 10 }] };
+    atlas.update(sim, null, 1, 1000);
+    assert.equal(painted.get(3).sub, 'VITRIX GRID NOMINAL // 24H');
+    assert.equal(painted.get(6).sub, 'CYBER RAMEN');
+    // main.ts pushes the extracted state with the slogan and shop name, then update() runs again.
+    atlas.updateState({
+      ...extractSignageStateFromSim(sim, null, 2),
+      adSlogan: 'FORGED IN SLAG QUARTER',
+      shopName: 'CINDER NOODLE',
+    });
+    atlas.update(sim, null, 3, 3000);
+    assert.equal(painted.get(3).sub, 'FORGED IN SLAG QUARTER');
+    assert.equal(painted.get(6).sub, 'CINDER NOODLE');
+    atlas.update(sim, null, 5, 5000);
+    assert.equal(atlas._state.adSlogan, 'FORGED IN SLAG QUARTER', 'kept across the next extract');
+    atlas.dispose();
+  } finally {
+    globalThis.OffscreenCanvas = prevOffscreen;
+  }
+});

@@ -2498,7 +2498,8 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   assert.ok(debriefOffline.turningPoint.includes('Vesper Viaduct') && debriefOffline.turningPoint.includes('11'));
   assert.ok(debriefOffline.strengths.some((s) => s.includes('Vesper Viaduct')));
 
-  // 2. Online mock LanguageModel verifies EVERY prompt carries responseConstraint + samplingMode (never temperature/topK)
+  // 2. Online mock LanguageModel: every prompt carries responseConstraint; samplingMode is a create() option
+  // (one session per mode), never a prompt() one, and raw temperature/topK are never passed.
   const recordedCalls = [];
   const mockLanguageModel = {
     async availability() {
@@ -2507,16 +2508,14 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
     async create(createOpts) {
       assert.equal('temperature' in (createOpts || {}), false, 'create() must not pass raw temperature');
       assert.equal('topK' in (createOpts || {}), false, 'create() must not pass raw topK');
+      const mode = createOpts?.samplingMode ?? null;
       return {
         async clone() {
           return {
             async prompt(promptText, opts) {
-              recordedCalls.push({ promptText, opts });
+              recordedCalls.push({ promptText, opts, mode });
               assert.ok(opts?.responseConstraint, 'Every prompt call must pass responseConstraint');
-              assert.ok(
-                opts?.samplingMode === 'creative' || opts?.samplingMode === 'predictable',
-                'Every prompt call must specify samplingMode'
-              );
+              assert.equal('samplingMode' in (opts || {}), false, 'samplingMode belongs to create()');
               assert.equal('temperature' in (opts || {}), false, 'prompt() must not pass raw temperature');
               assert.equal('topK' in (opts || {}), false, 'prompt() must not pass raw topK');
 
@@ -2570,7 +2569,7 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
   const batch = await ai.generateMatchSignageCopyBatch({ ...sampleInput, signTone: 'corporate' });
   assert.equal(batch.source, 'ai');
   assert.equal(recordedCalls.length, 1, 'Signage batch must execute in ONE prompt call');
-  assert.equal(recordedCalls[0].opts.samplingMode, 'predictable');
+  assert.equal(recordedCalls[0].mode, 'creative', 'ads and shop names use the creative session');
   assert.ok(batch.tickerLines[0].includes('VESPER VIADUCT'));
   assert.ok(batch.siteLore['site_tower'].includes('Slag Quarter'));
 
@@ -2580,7 +2579,7 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
     landmarkNames: ['Cooling Tower Nine'],
   });
   assert.equal(tickerAi.source, 'ai');
-  assert.equal(recordedCalls[1].opts.samplingMode, 'creative');
+  assert.equal(recordedCalls[1].mode, 'creative');
 
   const banterAi = await ai.generateFactionBanter({
     faction: 'ironbloom',
@@ -2588,7 +2587,7 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
     placeNames: ['Slag Quarter'],
   });
   assert.equal(banterAi.source, 'ai');
-  assert.equal(recordedCalls[2].opts.samplingMode, 'creative');
+  assert.equal(recordedCalls[2].mode, 'creative');
 
   const debriefAi = await ai.generateOrbitalDebrief({
     victory: true,
@@ -2597,7 +2596,7 @@ test('LocalAiManager grounds signage batch, ticker, banter & debrief in canonica
     placeKillCounts: [{ placeName: 'Vesper Viaduct', kills: 11, losses: 2 }],
   });
   assert.equal(debriefAi.source, 'ai');
-  assert.equal(recordedCalls[3].opts.samplingMode, 'predictable');
+  assert.equal(recordedCalls[3].mode, 'predictable');
   assert.ok(debriefAi.turningPoint.includes('Vesper Viaduct'));
 
   // 3. Zero src/ai/ imports inside src/game/

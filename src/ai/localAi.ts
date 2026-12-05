@@ -56,7 +56,9 @@ export interface BanterContext {
 
 export interface PlaceKillCount {
   placeName: string;
+  /** Enemy units and buildings lost in view near this place (the sim records no killer, so not kills). */
   kills: number;
+  /** The local team's own units and buildings lost near this place. */
   losses?: number;
 }
 
@@ -658,7 +660,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
     mapLabel;
   const hotspotClause = topHotspot
     ? topHotspot.kills > 0
-      ? ` centered on ${topHotspot.placeName} (${topHotspot.kills} hostile kills)`
+      ? ` centered on ${topHotspot.placeName} (${topHotspot.kills} enemy losses seen)`
       : ` near ${topHotspot.placeName}`
     : fallbackPlace
       ? ` across ${fallbackPlace}`
@@ -691,7 +693,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
 
   const strengths = [];
   if (topHotspot && topHotspot.kills >= 2) {
-    strengths.push(`Held ${topHotspot.placeName} under pressure (${topHotspot.kills} enemy kills logged).`);
+    strengths.push(`Held ${topHotspot.placeName} under pressure (${topHotspot.kills} enemy losses seen there).`);
   }
   if (kdRatio >= 1.4 || enemiesDestroyed >= 10) {
     strengths.push(`Strong engagement trade ratio (${enemiesDestroyed} kills vs ${unitsLost} losses).`);
@@ -820,7 +822,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       tickers: readonly ((a: string, b: string, sector: string) => string)[];
       ads: readonly ((a: string, b: string) => string)[];
       shops: readonly ((tokenA: string, tokenB: string) => string)[];
-      loreTag: (siteName: string, place: string) => string;
     }
   >
 > = Object.freeze({
@@ -836,7 +837,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `HELIO SYNTH: LUXURY QUARTERS IN ${a}`,
     ],
     shops: [(a) => `${a} NOODLE SYNTH`, (_, b) => `${b} BIOMED LOUNGE`, (a) => `${a} DATA BROKER`],
-    loreTag: (site, place) => `Corporate telemetry keeps ${site} illuminated as commerce funnels past ${place}.`,
   },
   industrial: {
     tickers: [
@@ -850,7 +850,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `NO-STOP SHIFTS // ${a} REFINERY`,
     ],
     shops: [(a) => `${a} ARC WELDING`, (_, b) => `${b} STEAM WORKS`, (a) => `${a} ALLOY FOUNDRY`],
-    loreTag: (site, place) => `Exhaust fans and slag chutes at ${site} feed the heavy rigs working ${place}.`,
   },
   frontier: {
     tickers: [
@@ -864,7 +863,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `RUSTBORN FUEL — PURE OCTANE NEAR ${a}`,
     ],
     shops: [(a) => `${a} SALVAGE CO`, (_, b) => `${b} TURBINE YARD`, (a) => `${a} WATER STILLS`],
-    loreTag: (site, place) => `Wasteland crews use ${site} as a waypoint and parts cache on runs out of ${place}.`,
   },
   bio: {
     tickers: [
@@ -878,7 +876,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `CLEAN GENOMICS // ${a} QUARANTINE`,
     ],
     shops: [(a) => `${a} MYCO LABS`, (_, b) => `${b} SPORE APOTHECARY`, (a) => `${a} CRYO CLINIC`],
-    loreTag: (site, place) => `Bioluminescent Vitrix tendrils trace ${site}, leaking spore readings toward ${place}.`,
   },
   military: {
     tickers: [
@@ -892,7 +889,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `ENLIST TODAY — DEFEND ${a} SECTOR`,
     ],
     shops: [(a) => `${a} MUNITIONS`, (_, b) => `${b} ARMORY BAY`, (a) => `${a} COMBAT RATIONS`],
-    loreTag: (site, place) => `Reinforced sightlines make ${site} a natural fire-support anchor overlooking ${place}.`,
   },
   blackout: {
     tickers: [
@@ -906,7 +902,6 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
       (a) => `STATIC-FREE RADIOS // ${a} BUNKER`,
     ],
     shops: [(a) => `${a} BATTERY DEPOT`, (_, b) => `${b} DARKNET RELAY`, (a) => `${a} FLARE CO`],
-    loreTag: (site, place) => `Backup beacons flicker across ${site} while grid power cuts out around ${place}.`,
   },
 });
 
@@ -970,23 +965,17 @@ export function buildDeterministicMatchSignageCopy(
     .map((fn) => sanitizePlainText(fn(tokA, tokB), AI_COPY_SLOT_LIMITS.shopName).toUpperCase())
     .filter(Boolean);
 
+  // Fallback lore is the authored line per kit, unchanged: the input carries no site positions, so
+  // a district named here could be the wrong one.
   const siteLore: Record<string, string> = {};
   const sites = Array.isArray(input.sites) ? input.sites : [];
   for (let i = 0; i < sites.length; i++) {
     const s = sites[i];
     if (!s || !s.name) continue;
-    const siteName = sanitizePlainText(s.name, 40);
-    const nearestPlace = districts[i % Math.max(1, districts.length)] || placeA;
-    const base = sanitizePlainText(s.authoredLore || '', 95);
-    const tail = sanitizePlainText(bank.loreTag(siteName, nearestPlace), AI_COPY_SLOT_LIMITS.siteLore);
-    const combined =
-      base && base.toLowerCase().includes(nearestPlace.toLowerCase())
-        ? base
-        : base
-          ? sanitizePlainText(`${base} (${nearestPlace})`, AI_COPY_SLOT_LIMITS.siteLore)
-          : tail;
-    if (s.id) siteLore[s.id] = combined;
-    siteLore[s.name] = combined;
+    const authored = sanitizePlainText(s.authoredLore || '', AI_COPY_SLOT_LIMITS.siteLore);
+    if (!authored) continue;
+    if (s.id) siteLore[s.id] = authored;
+    siteLore[s.name] = authored;
   }
 
   return {
@@ -1079,6 +1068,9 @@ export class LocalAiManager {
   private _translatorApi: LocalTranslatorApi | null;
   private _baseSession: LocalLanguageModelSession | null;
   private _baseSessionPromise: Promise<LocalLanguageModelSession | null> | null;
+  /** One base session per sampling mode (#102); the mode is a create() option, not a prompt() one. */
+  private _modeSessions = new Map<SamplingMode, LocalLanguageModelSession>();
+  private _modeSessionPromises = new Map<SamplingMode, Promise<LocalLanguageModelSession | null>>();
   private _detector: LocalLanguageDetectorInstance | null;
   private _translators: Map<string, LocalTranslatorInstance>;
   private _cooldowns: Map<string, number>;
@@ -1397,6 +1389,58 @@ export class LocalAiManager {
     return this._baseSessionPromise;
   }
 
+  /**
+   * Base session for a sampling mode. Chrome takes `samplingMode` in `LanguageModel.create()` under the
+   * sampling-parameters origin trial; without the token create() rejects it, and the plain base session
+   * is used for that mode instead.
+   */
+  async _ensureModeSession(mode: SamplingMode): Promise<LocalLanguageModelSession | null> {
+    if (this._destroyed || !this._enabled) return null;
+    const ready = this._modeSessions.get(mode);
+    if (ready) return ready;
+    const pending = this._modeSessionPromises.get(mode);
+    if (pending) return pending;
+    const promise = (async () => {
+      const base = await this._ensureReadyBaseSession();
+      if (!base) return null;
+      const lm = this._getLanguageModelApi();
+      let session: LocalLanguageModelSession = base;
+      if (lm && typeof lm.create === 'function') {
+        try {
+          session = await lm.create({
+            ...MODEL_IO_OPTIONS,
+            samplingMode: mode,
+            initialPrompts: [
+              {
+                role: 'system',
+                content:
+                  'You are a terse cyberpunk RTS tactical communications officer for Malfuture. Respond in plain text only, never HTML or markdown.',
+              },
+            ],
+          });
+        } catch {
+          session = base;
+        }
+      }
+      if (this._destroyed || !this._enabled) {
+        if (session !== base) {
+          try {
+            session.destroy?.();
+          } catch {}
+        }
+        return null;
+      }
+      this._modeSessions.set(mode, session);
+      return session;
+    })();
+    this._modeSessionPromises.set(mode, promise);
+    try {
+      return await promise;
+    } finally {
+      this._modeSessionPromises.delete(mode);
+    }
+  }
+
   _trackAbortSignal(timeoutMs: number): { signal: AbortSignal; cleanup: () => void } {
     const controller = new AbortController();
     this._activeControllers.add(controller);
@@ -1477,7 +1521,7 @@ export class LocalAiManager {
     let cloned: LocalLanguageModelSession | null = null;
     const { signal, cleanup } = this._trackAbortSignal(this._promptTimeoutMs);
     try {
-      baseSession = await this._ensureReadyBaseSession();
+      baseSession = await this._ensureModeSession('creative');
       if (!baseSession) {
         return {
           text: fallbackText,
@@ -1493,7 +1537,6 @@ export class LocalAiManager {
       const prompt = `${persona.primer}\nEvent: ${eventKey}. Context: ${ctxSummary}.\nReturn JSON {"text": "..."} with a 1-2 sentence in-character tactical radio transmission (max ${AI_COPY_SLOT_LIMITS.banterText} chars, plain text, no HTML).`;
       const raw = await cloned.prompt(prompt, {
         responseConstraint: BANTER_JSON_SCHEMA,
-        samplingMode: 'creative' satisfies SamplingMode,
         signal,
       });
       let extracted = '';
@@ -1551,7 +1594,7 @@ export class LocalAiManager {
       return fallback;
     }
 
-    const baseSession = await this._ensureReadyBaseSession();
+    const baseSession = await this._ensureModeSession('predictable');
     if (!baseSession) {
       return fallback;
     }
@@ -1569,29 +1612,31 @@ export class LocalAiManager {
       );
       const reasonLabel = sanitizePlainText(matchSummary.victoryReason || matchSummary.reason || '', 80);
       const opponentSummary = sanitizePlainText(summarizeOpponents(matchSummary), 160);
-      const compactSummary = sanitizePlainText(
-        JSON.stringify({
-          ...matchSummary,
-          durationSec: Math.round(durationSec),
-          ...(reasonLabel ? { victoryReason: reasonLabel } : {}),
-          ...(opponentSummary ? { opponents: opponentSummary } : {}),
-        }),
-        900
-      );
+      // Named fields, not a truncated dump: every count reaches the model, and only the places that
+      // have counts (top six) are named.
+      const num = (v: unknown): number => Math.max(0, Math.round(Number(v ?? 0)) || 0);
+      const mapLabel = sanitizePlainText(matchSummary.mapName || '', 40);
+      const placeLines = (Array.isArray(matchSummary.placeKillCounts) ? matchSummary.placeKillCounts : [])
+        .filter((e) => e && typeof e.placeName === 'string' && e.placeName.trim())
+        .slice(0, 6)
+        .map(
+          (e) => `${sanitizePlainText(e.placeName, 40)}: ${num(e.kills)} enemy losses seen, ${num(e.losses)} own losses`
+        );
       const prompt = [
         `${persona.primer}`,
-        `Analyze this completed RTS match telemetry and produce a concise Orbital Tactical Debrief JSON:`,
-        compactSummary,
+        `Analyze this completed RTS match and produce a concise Orbital Tactical Debrief JSON.`,
+        `Outcome: ${matchSummary.victory ? 'victory' : 'defeat'}${mapLabel ? ` on ${mapLabel}` : ''} after ${Math.round(durationSec / 60)} min.`,
+        `Stats: ${num(stats.enemiesDestroyed)} enemies destroyed, ${num(stats.unitsLost)} units lost, ${num(stats.unitsTrained)} units trained, ${num(stats.buildingsBuilt)} buildings built, ${num(stats.creditsHarvested)} credits harvested.`,
+        placeLines.length > 0 ? `Fighting by place: ${placeLines.join('; ')}.` : '',
         reasonLabel ? `Victory condition / reason: ${reasonLabel}.` : '',
         opponentSummary ? `Opponents faced: ${opponentSummary}.` : '',
-        `Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, 1-2 sentence turningPoint referencing match outcome/opponents and contested map place names or placeKillCounts when provided, 2-3 strengths, 2 improvements, and a short commanderSignoff.`,
+        `Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, 1-2 sentence turningPoint referencing the outcome, opponents and the places above when given (name no other place), 2-3 strengths, 2 improvements, and a short commanderSignoff.`,
       ]
         .filter(Boolean)
         .join('\n');
 
       const raw = await cloned.prompt(prompt, {
         responseConstraint: DEBRIEF_JSON_SCHEMA,
-        samplingMode: 'predictable' satisfies SamplingMode,
         signal,
       });
 
@@ -1656,7 +1701,7 @@ export class LocalAiManager {
       return fallback;
     }
 
-    const baseSession = await this._ensureReadyBaseSession();
+    const baseSession = await this._ensureModeSession('creative');
     if (!baseSession) {
       return fallback;
     }
@@ -1699,7 +1744,6 @@ export class LocalAiManager {
       ].join('\n');
       const raw = await cloned.prompt(prompt, {
         responseConstraint: TICKER_JSON_SCHEMA,
-        samplingMode: 'creative' satisfies SamplingMode,
         signal,
       });
       let extracted = '';
@@ -1748,7 +1792,7 @@ export class LocalAiManager {
       return fallback;
     }
 
-    const baseSession = await this._ensureReadyBaseSession();
+    const baseSession = await this._ensureModeSession('creative');
     if (!baseSession) {
       return fallback;
     }
@@ -1783,7 +1827,6 @@ export class LocalAiManager {
 
       const raw = await cloned.prompt(prompt, {
         responseConstraint: SIGNAGE_BATCH_JSON_SCHEMA,
-        samplingMode: 'predictable' satisfies SamplingMode,
         signal,
       });
       const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as {
@@ -1813,7 +1856,8 @@ export class LocalAiManager {
               .slice(0, 4)
           : [];
 
-        const siteLore: Record<string, string> = { ...fallback.siteLore };
+        // Model lore only, and only for sites that were sent: the model must not name new places.
+        const siteLore: Record<string, string> = {};
         const inputSites = Array.isArray(input.sites) ? input.sites : [];
         if (Array.isArray(parsed.siteLore)) {
           for (const entry of parsed.siteLore) {
@@ -1824,12 +1868,9 @@ export class LocalAiManager {
             const matched = inputSites.find(
               (s) => s.name.trim().toLowerCase() === sName.toLowerCase() || s.id === sName
             );
-            if (matched) {
-              if (matched.id) siteLore[matched.id] = lore;
-              siteLore[matched.name] = lore;
-            } else {
-              siteLore[sName] = lore;
-            }
+            if (!matched) continue;
+            if (matched.id) siteLore[matched.id] = lore;
+            siteLore[matched.name] = lore;
           }
         }
 
@@ -1958,6 +1999,14 @@ export class LocalAiManager {
   }
 
   _destroyBaseSession(): void {
+    for (const session of this._modeSessions.values()) {
+      if (session === this._baseSession) continue;
+      try {
+        session.destroy?.();
+      } catch {}
+    }
+    this._modeSessions.clear();
+    this._modeSessionPromises.clear();
     if (this._baseSession) {
       try {
         this._baseSession.destroy?.();
