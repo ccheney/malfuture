@@ -2357,3 +2357,60 @@ test('Reduced Motion On ends the lobby entrance and stops the drift; Off wins ov
     }
   }
 });
+
+test('HUD scale zooms each HUD block once: no --hud-scale zoom inside another (#176)', () => {
+  // Every simple `.class` / `#id` rule that applies the HUD scale as a zoom.
+  const zoomed = new Set();
+  for (const dir of [['styles'], ['styles', 'hud']]) {
+    for (const f of fs.readdirSync(path.join(rootDir, ...dir)).filter((n) => n.endsWith('.css'))) {
+      for (const { sel, body } of cssRules(read(...dir, f))) {
+        if (!/zoom:\s*var\(--hud-scale/.test(body)) continue;
+        for (const one of splitSelectors(sel)) {
+          const m = one.trim().match(/^([.#])([\w-]+)$/);
+          assert.ok(m, `${f}: HUD-scale zoom on a simple class or id selector (got "${one.trim()}")`);
+          zoomed.add(one.trim());
+        }
+      }
+    }
+  }
+  assert.ok(zoomed.has('#command-sidebar'));
+  assert.ok(!zoomed.has('.build-tabs'), 'the build-tab rail inherits the sidebar zoom');
+
+  // Walk index.html and the panels mounted from script; no zoomed element sits inside another.
+  const html = read('index.html').replace(/<!--[\s\S]*?-->/g, '');
+  const voidTags = new Set([
+    'area',
+    'base',
+    'br',
+    'col',
+    'embed',
+    'hr',
+    'img',
+    'input',
+    'link',
+    'meta',
+    'source',
+    'wbr',
+  ]);
+  const stack = [];
+  let checked = 0;
+  for (const m of html.matchAll(/<(\/?)([a-zA-Z][\w-]*)([^>]*?)(\/?)>/g)) {
+    const [, close, tag, attrs, selfClose] = m;
+    if (close) {
+      while (stack.length && stack.pop().tag !== tag);
+      continue;
+    }
+    const id = attrs.match(/\bid="([^"]+)"/)?.[1];
+    const classes = (attrs.match(/\bclass="([^"]+)"/)?.[1] || '').split(/\s+/);
+    const zoom = (id && zoomed.has(`#${id}`)) || classes.some((c) => zoomed.has(`.${c}`));
+    if (zoom) {
+      checked++;
+      const outer = stack.find((s) => s.zoom);
+      assert.ok(!outer, `<${tag} ${attrs.trim()}> is zoomed inside an already zoomed <${outer?.tag} ${outer?.attrs}>`);
+    }
+    if (!selfClose && !voidTags.has(tag.toLowerCase())) stack.push({ tag, attrs: attrs.trim(), zoom });
+  }
+  assert.ok(checked >= 6, `checked ${checked} zoomed HUD blocks`);
+  // The first-match coach panel is mounted on #app, which has no zoom of its own.
+  assert.match(read('src', 'ui', 'ftueCoach.ts'), /document\.getElementById\('app'\) \|\| document\.body/);
+});
