@@ -57,10 +57,46 @@ function getQueryParam(req: ReplaysRequest, key: string): string {
   }
 }
 
+/**
+ * Rate-limit key for an address. IPv6 clients usually hold a whole /64, so key on that
+ * prefix; IPv4 (including IPv4-mapped IPv6) keys on the full address.
+ */
+export function rateLimitKeyForIp(rawIp: string): string {
+  let ip = String(rawIp || '')
+    .trim()
+    .toLowerCase();
+  if (ip.startsWith('[')) ip = ip.slice(1, ip.indexOf(']') > 0 ? ip.indexOf(']') : undefined);
+  const zone = ip.indexOf('%');
+  if (zone >= 0) ip = ip.slice(0, zone);
+  if (!ip.includes(':')) return ip.slice(0, 64) || 'unknown';
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
+  if (mapped) return mapped[1];
+  const halves = ip.split('::');
+  if (halves.length > 2) return ip.slice(0, 64);
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const groups =
+    halves.length === 2 ? [...head, ...new Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return ip.slice(0, 64);
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ''))
+    .join(':')}::/64`;
+}
+
+/**
+ * Client address for rate limiting. On Vercel the platform sets `x-real-ip` and
+ * `x-vercel-forwarded-for` itself; the first `x-forwarded-for` hop can be supplied by the
+ * client, so it is only a fallback.
+ */
 function getClientIp(req: ReplaysRequest): string {
-  const xf = req.headers?.['x-forwarded-for'];
-  const raw = Array.isArray(xf) ? xf[0] : xf || req.socket?.remoteAddress || 'unknown';
-  return String(raw).split(',')[0].trim().slice(0, 64) || 'unknown';
+  for (const name of ['x-vercel-forwarded-for', 'x-real-ip', 'x-forwarded-for']) {
+    const v = req.headers?.[name];
+    const raw = Array.isArray(v) ? v[0] : v;
+    const first = typeof raw === 'string' ? raw.split(',')[0].trim() : '';
+    if (first) return first.slice(0, 64);
+  }
+  return String(req.socket?.remoteAddress || 'unknown').slice(0, 64);
 }
 
 function getHeaderString(req: ReplaysRequest, name: string): string {
@@ -70,8 +106,11 @@ function getHeaderString(req: ReplaysRequest, name: string): string {
 }
 
 function tokensEqual(a: string, b: string): boolean {
-  if (!a || !b || a.length !== b.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  if (!a || !b) return false;
+  // Hash both sides so the buffers always have equal length, whatever the input encoding.
+  const ha = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hb = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(ha, hb);
 }
 
 async function readPostPayload(req: ReplaysRequest): Promise<{
@@ -125,8 +164,13 @@ async function readPostPayload(req: ReplaysRequest): Promise<{
       };
     }
     if (typeof req.body === 'string') {
-      const parsed = JSON.parse(req.body) as Record<string, unknown>;
-      if (!parsed || typeof parsed.blob !== 'string') {
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(req.body) as Record<string, unknown>;
+      } catch {
+        throw new ReplayHttpError('Malformed JSON body', 400, 'INVALID_JSON');
+      }
+      if (!parsed || typeof parsed !== 'object' || typeof parsed.blob !== 'string') {
         throw new ReplayHttpError('Invalid JSON upload payload', 400, 'INVALID_BODY');
       }
       const gzipBuf = Buffer.from(parsed.blob, 'base64');
@@ -271,8 +315,14 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
           throw new ReplayHttpError('Replay exceeds 512 KB compressed limit', 413, 'PAYLOAD_TOO_LARGE');
         }
 
-        // Rate limit check per IP before decompression/storage
-        const rl = await store.checkRateLimit(getClientIp(req), rateLimitMax, RATE_LIMIT_WINDOW_SEC);
+        // Rate limit check per IP before decompression/storage. A store failure refuses the
+        // upload (503) rather than letting it through unlimited.
+        let rl: { allowed: boolean; count: number };
+        try {
+          rl = await store.checkRateLimit(rateLimitKeyForIp(getClientIp(req)), rateLimitMax, RATE_LIMIT_WINDOW_SEC);
+        } catch {
+          throw new ReplayHttpError('Replay hosting is unavailable right now', 503, 'STORE_UNAVAILABLE');
+        }
         if (!rl.allowed) {
           throw new ReplayHttpError('Upload rate limit exceeded — please try again later', 429, 'RATE_LIMITED');
         }
@@ -328,7 +378,11 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
           ttlSec,
         });
 
-        await store.putReplay(id, meta, payload.gzipBuf.toString('base64'), ttlSec);
+        try {
+          await store.putReplay(id, meta, payload.gzipBuf.toString('base64'), ttlSec);
+        } catch {
+          throw new ReplayHttpError('Replay could not be stored — please try again later', 503, 'STORE_UNAVAILABLE');
+        }
 
         sendJson(res, 201, {
           ok: true,

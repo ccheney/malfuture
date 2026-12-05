@@ -1,6 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { renderReplayCardPng, renderReplayCardSvg } from './_pngCard.js';
-import { REPLAY_ID_RE, type ReplayStore, createUpstashStore, resolveUpstashEnv } from './_replayStore.js';
+import {
+  REPLAY_ID_RE,
+  type ReplayMeta,
+  type ReplayStore,
+  coerceReplayMeta,
+  createUpstashStore,
+  resolveUpstashEnv,
+} from './_replayStore.js';
 
 export interface ReplayOgRequest extends IncomingMessage {
   query?: Record<string, string | string[] | undefined>;
@@ -35,44 +42,57 @@ export function createReplayOgHandler(opts: ReplayOgHandlerOptions = {}) {
     return defaultStore;
   }
 
+  const sendError = (res: ReplayOgResponse, statusCode: number, text: string) => {
+    res.statusCode = statusCode;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(text);
+  };
+
   return async function replayOgHandler(req: ReplayOgRequest, res: ReplayOgResponse): Promise<void> {
     const id = getParam(req, 'id').trim();
     if (!REPLAY_ID_RE.test(id)) {
-      res.statusCode = 400;
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.end('Invalid replay id');
+      sendError(res, 400, 'Invalid replay id');
       return;
     }
 
     const store = resolveStore();
     if (!store) {
-      res.statusCode = 503;
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.end('Replay OG service unavailable');
+      sendError(res, 503, 'Replay card unavailable');
       return;
     }
 
-    const meta = await store.getMeta(id);
+    let meta: ReplayMeta | null;
+    try {
+      meta = coerceReplayMeta(await store.getMeta(id));
+    } catch {
+      sendError(res, 503, 'Replay card unavailable');
+      return;
+    }
     if (!meta) {
-      res.statusCode = 404;
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.end('Replay not found');
+      sendError(res, 404, 'Replay not found');
       return;
     }
 
     const format = getParam(req, 'format').toLowerCase();
-    res.statusCode = 200;
-    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
-
-    if (format === 'svg') {
-      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-      res.end(renderReplayCardSvg(meta));
+    let body: string | Buffer | Uint8Array;
+    let contentType: string;
+    try {
+      if (format === 'svg') {
+        body = renderReplayCardSvg(meta);
+        contentType = 'image/svg+xml; charset=utf-8';
+      } else {
+        body = renderReplayCardPng(meta);
+        contentType = 'image/png';
+      }
+    } catch {
+      sendError(res, 503, 'Replay card unavailable');
       return;
     }
-
-    const png = renderReplayCardPng(meta);
-    res.setHeader('Content-Type', 'image/png');
-    res.end(png);
+    res.statusCode = 200;
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    res.setHeader('Content-Type', contentType);
+    res.end(body);
   };
 }
 

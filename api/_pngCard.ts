@@ -1,10 +1,10 @@
 import { deflateSync } from 'node:zlib';
-import type { ReplayMeta } from './_replayStore.js';
+import { type ReplayMeta, lookupOwn } from './_replayStore.js';
 
 const CARD_W = 1200;
 const CARD_H = 630;
 
-const FACTION_HEX: Record<string, string> = {
+const FACTION_HEX: Readonly<Record<string, string>> = {
   ironbloom: '#e87a2e',
   glassbone: '#2cf6ff',
   aurelia: '#ffd166',
@@ -92,7 +92,9 @@ function parseHexRgb(hex: string): [number, number, number] {
 }
 
 function teamColorHex(faction: string, colorIndex: number): string {
-  return FACTION_HEX[faction] || TEAM_FALLBACK_HEX[Math.abs(colorIndex) % TEAM_FALLBACK_HEX.length] || '#2cf6ff';
+  return (
+    lookupOwn(FACTION_HEX, faction) || TEAM_FALLBACK_HEX[Math.abs(colorIndex) % TEAM_FALLBACK_HEX.length] || '#2cf6ff'
+  );
 }
 
 function formatDuration(sec: number): string {

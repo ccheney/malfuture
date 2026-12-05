@@ -3,6 +3,7 @@ import {
   REPLAY_ID_RE,
   type ReplayMeta,
   type ReplayStore,
+  coerceReplayMeta,
   createUpstashStore,
   resolveUpstashEnv,
 } from './_replayStore.js';
@@ -17,9 +18,6 @@ export interface ReplayPageHandlerOptions {
   store?: ReplayStore | null;
   baseUrl?: string;
 }
-
-const CRAWLER_UA_RE =
-  /Twitterbot|facebookexternalhit|Facebot|Discordbot|Slackbot|LinkedInBot|WhatsApp|TelegramBot|Applebot|Googlebot|bingbot|Embedly|Iframely|vkShare|Pinterest/i;
 
 function getParam(req: ReplayPageRequest, key: string): string {
   const qVal = req.query?.[key];
@@ -47,25 +45,42 @@ function formatDuration(sec: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
-function renderNotFoundHtml(baseUrl: string): string {
+function renderNotFoundHtml(
+  baseUrl: string,
+  heading = 'Replay Not Found',
+  message = 'This match replay has expired or does not exist.'
+): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Replay Not Found — MALFUTURE</title>
+  <title>${escapeHtml(heading)} — MALFUTURE</title>
   <meta name="robots" content="noindex">
 </head>
 <body style="margin:0;background:#060b12;color:#dce4ee;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;">
   <main style="max-width:460px;padding:28px;border:1px solid rgba(44,246,255,0.4);border-radius:8px;background:#0b1320;text-align:center;">
-    <h1 style="margin:0 0 8px;color:#fff;font-size:22px;">Replay Not Found</h1>
-    <p style="margin:0 0 18px;color:#8fa6bf;font-size:14px;">This match replay has expired or does not exist.</p>
+    <h1 style="margin:0 0 8px;color:#fff;font-size:22px;">${escapeHtml(heading)}</h1>
+    <p style="margin:0 0 18px;color:#8fa6bf;font-size:14px;">${escapeHtml(message)}</p>
     <a href="${escapeHtml(baseUrl)}/" style="display:inline-block;padding:10px 18px;background:#2cf6ff;color:#051018;font-weight:800;text-decoration:none;border-radius:4px;">PLAY MALFUTURE</a>
   </main>
 </body>
 </html>`;
 }
 
-function renderReplayHtml(meta: ReplayMeta, baseUrl: string, isCrawler: boolean): string {
+function renderUnavailableHtml(baseUrl: string): string {
+  return renderNotFoundHtml(
+    baseUrl,
+    'Replay Unavailable',
+    'Replay hosting is unavailable right now. Please try the link again later.'
+  );
+}
+
+/**
+ * One body for every client, so a shared cache never hands a crawler's copy to a browser or
+ * the reverse. Crawlers read the Open Graph tags and do not run script; browsers run the
+ * script and go to the game. There is no meta refresh, which some crawlers would follow.
+ */
+function renderReplayHtml(meta: ReplayMeta, baseUrl: string): string {
   const cleanUrl = `${baseUrl}/r/${encodeURIComponent(meta.id)}`;
   const watchPath = `/?replay=${encodeURIComponent(meta.id)}`;
   const ogImageUrl = `${baseUrl}/api/replay-og?id=${encodeURIComponent(meta.id)}`;
@@ -73,10 +88,8 @@ function renderReplayHtml(meta: ReplayMeta, baseUrl: string, isCrawler: boolean)
   const description = `${playersDesc} on ${meta.mapName} (${formatDuration(meta.durationSec)}). Watch full 20 Hz match telemetry in AoE4-style Observer Mode.`;
   const title = `${meta.title} — MALFUTURE Observer Replay`;
 
-  const redirectTags = isCrawler
-    ? ''
-    : `<meta http-equiv="refresh" content="0;url=${escapeHtml(watchPath)}">
-  <script>window.location.replace(${JSON.stringify(watchPath)});</script>`;
+  // JSON.stringify output is safe inside <script> once `<` is escaped (no `</script>` break-out).
+  const redirectScript = `<script>window.location.replace(${JSON.stringify(watchPath).replace(/</g, '\\u003c')});</script>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -98,7 +111,7 @@ function renderReplayHtml(meta: ReplayMeta, baseUrl: string, isCrawler: boolean)
   <meta name="twitter:description" content="${escapeHtml(description)}">
   <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}">
   <link rel="canonical" href="${escapeHtml(cleanUrl)}">
-  ${redirectTags}
+  ${redirectScript}
 </head>
 <body style="margin:0;background:#060b12;color:#dce4ee;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;">
   <main style="max-width:520px;padding:28px;border:1px solid rgba(44,246,255,0.45);border-radius:8px;background:#0b1320;">
@@ -123,42 +136,47 @@ export function createReplayPageHandler(opts: ReplayPageHandlerOptions = {}) {
     return defaultStore;
   }
 
+  const sendHtml = (res: ReplayPageResponse, statusCode: number, html: string) => {
+    res.statusCode = statusCode;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    // Only a found replay may be cached; every error answer is no-store.
+    res.setHeader('Cache-Control', statusCode === 200 ? 'public, max-age=300, s-maxage=300' : 'no-store');
+    res.end(html);
+  };
+
   return async function replayPageHandler(req: ReplayPageRequest, res: ReplayPageResponse): Promise<void> {
     const id = getParam(req, 'id').trim();
-    const store = REPLAY_ID_RE.test(id) ? resolveStore() : null;
-
     if (!REPLAY_ID_RE.test(id)) {
-      res.statusCode = 404;
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-store');
-      res.end(renderNotFoundHtml(baseUrl));
+      sendHtml(res, 404, renderNotFoundHtml(baseUrl));
       return;
     }
 
+    const store = resolveStore();
     if (!store) {
-      res.statusCode = 503;
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.end(renderNotFoundHtml(baseUrl));
+      sendHtml(res, 503, renderUnavailableHtml(baseUrl));
       return;
     }
 
-    const meta = await store.getMeta(id);
+    let meta: ReplayMeta | null;
+    try {
+      meta = coerceReplayMeta(await store.getMeta(id));
+    } catch {
+      sendHtml(res, 503, renderUnavailableHtml(baseUrl));
+      return;
+    }
     if (!meta) {
-      res.statusCode = 404;
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-store');
-      res.end(renderNotFoundHtml(baseUrl));
+      sendHtml(res, 404, renderNotFoundHtml(baseUrl));
       return;
     }
 
-    const uaHeader = req.headers?.['user-agent'];
-    const ua = Array.isArray(uaHeader) ? uaHeader[0] || '' : uaHeader || '';
-    const isCrawler = CRAWLER_UA_RE.test(ua);
-
-    res.statusCode = 200;
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
-    res.end(renderReplayHtml(meta, baseUrl, isCrawler));
+    let html: string;
+    try {
+      html = renderReplayHtml(meta, baseUrl);
+    } catch {
+      sendHtml(res, 503, renderUnavailableHtml(baseUrl));
+      return;
+    }
+    sendHtml(res, 200, html);
   };
 }
 
