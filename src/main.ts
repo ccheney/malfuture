@@ -1525,6 +1525,8 @@ async function main(): Promise<void> {
   const startSkirmish = (opts: MatchOpts = {}) => {
     localAi.releaseSessions?.();
     if (!opts.isReplay) {
+      // Any match that is not a replay ends the mobile spectate bypass.
+      endSpectatorMobileBypass();
       stopReplayPlayback();
       lastFinalizedReplay = null;
       lastFinalizedReplayBytes = null;
@@ -2308,6 +2310,7 @@ async function main(): Promise<void> {
   btnReplayExit?.addEventListener('click', () => {
     stopReplayPlayback();
     setPaused(true);
+    endSpectatorMobileBypass();
     dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
     audio.playClick();
   });

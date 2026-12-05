@@ -2329,7 +2329,7 @@ test('Issue #123: the mobile spectate bypass covers spectating only; every exit 
     assert.ok(m, `${re} exists`);
     return mainSrc.slice(m.index, m.index + n);
   };
-  // Observer Exit, the briefing card's lobby button and the load-error fallback all end the bypass.
+  // Observer Exit, the replay bar Exit, the briefing card's lobby button and the load-error fallback end the bypass.
   assert.match(
     after(/onExit: \(\) => \{\s*stopReplayPlayback\(\);/),
     /endSpectatorMobileBypass\(\);[\s\S]*openSkirmish/
@@ -2339,6 +2339,12 @@ test('Issue #123: the mobile spectate bypass covers spectating only; every exit 
     /endSpectatorMobileBypass\(\);[\s\S]*openSkirmish/
   );
   assert.match(after(/observerHud\.showBriefingError\(/), /endSpectatorMobileBypass\(\);[\s\S]*openSkirmish/);
+  assert.match(
+    after(/btnReplayExit\?\.addEventListener\('click', \(\) => \{/),
+    /endSpectatorMobileBypass\(\);[\s\S]*openSkirmish/
+  );
+  // Starting any match that is not a replay ends it too.
+  assert.match(after(/const startSkirmish = \(/), /if \(!opts\.isReplay\) \{[\s\S]*?endSpectatorMobileBypass\(\);/);
   // Ending the bypass re-runs the gate against the media query and withdraws the spectate button.
   const end = after(/endSpectatorMobileBypass = \(\) => \{/);
   assert.match(end, /spectatorMobileBypass = false;/);
