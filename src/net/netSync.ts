@@ -58,6 +58,15 @@ export {
 export type { NetCommand, NetCommandName, NetSnapshot, SimulationLike };
 
 export const SNAPSHOT_INTERVAL_MS = 80; // ~12.5 Hz
+/** Full snapshots the host keeps as delta baselines. */
+export const SNAPSHOT_HISTORY_SIZE = 24;
+/**
+ * A guest whose last ack is more than this many snapshots old (stalled, or an older build that never
+ * acks) is left out of the shared delta baseline: it gets full keyframes and the others keep getting deltas.
+ */
+export const SNAPSHOT_ACK_WINDOW = 16;
+/** Guest: how long it waits for a requested keyframe before asking again. */
+export const KEYFRAME_REREQUEST_MS = 1_000;
 export const MAX_PLAYERS = 6;
 export const MAX_CHAT_HISTORY = 100;
 /** The intro length is the agreed-start timeout (#108): a peer that never reports ready does not block the start. */
@@ -326,6 +335,10 @@ export interface NetSessionStats {
   commandsReceived: number;
   lastSnapshotBytes: number;
   lastSnapshotAt: number;
+  /** Host: full snapshots sent, counted per receiving guest. */
+  keyframesSent: number;
+  /** Host: delta snapshots sent, counted per receiving guest. */
+  deltasSent: number;
 }
 
 export interface NetSessionStatus {
@@ -432,6 +445,7 @@ export interface NetRoomLike {
   send: (peerId: string, msg: Record<string, unknown>) => unknown;
   broadcast: (msg: Record<string, unknown>, excludePeerId?: string | null) => number | void;
   broadcastSerialized?: (serializedFrame: string, excludePeerId?: string | null) => number;
+  sendSerialized?: (peerId: string, serializedFrame: string) => boolean;
   sendToHost: (msg: Record<string, unknown>) => boolean;
   getPeers: () => NetRoomPeer[];
   getRttMs: (peerId?: string | null) => number | null;
@@ -682,6 +696,16 @@ export class NetSession {
   _hostSnapshotHistory: Map<number, NetSnapshot>;
   _peerAckedNetSeq: Map<string, number>;
   _peerNeedsKeyframe: Set<string>;
+  /** Host: for a guest that asked for a keyframe, the last event seq it applied (its keyframe re-sends newer ones). */
+  _peerKeyframeEventFloor: Map<string, number>;
+  /** Host: netSeq of the last keyframe sent to each guest. */
+  _peerLastKeyframeSeq: Map<string, number>;
+  /** Guest: a delta was refused for a missing baseline; deltas are refused until a keyframe arrives. */
+  _guestAwaitingKeyframe: boolean;
+  /** Guest: when the pending keyframe was requested (wall clock, net layer only). */
+  _guestKeyframeRequestedAt: number;
+  /** Guest: the host event seq covered by the snapshots applied so far. */
+  _guestEventSeq: number;
   _guestFullSnapshots: Map<number, NetSnapshot>;
   _snapshotBuffer: BufferedNetSnapshot[];
   _introExpectedPeers: Set<string>;
@@ -770,6 +794,11 @@ export class NetSession {
     this._hostSnapshotHistory = new Map();
     this._peerAckedNetSeq = new Map();
     this._peerNeedsKeyframe = new Set();
+    this._peerKeyframeEventFloor = new Map();
+    this._peerLastKeyframeSeq = new Map();
+    this._guestAwaitingKeyframe = false;
+    this._guestKeyframeRequestedAt = 0;
+    this._guestEventSeq = 0;
     this._guestFullSnapshots = new Map();
     this._snapshotBuffer = [];
     this._introExpectedPeers = new Set();
@@ -800,6 +829,8 @@ export class NetSession {
       commandsReceived: 0,
       lastSnapshotBytes: 0,
       lastSnapshotAt: 0,
+      keyframesSent: 0,
+      deltasSent: 0,
     };
   }
 
@@ -835,7 +866,12 @@ export class NetSession {
     this._hostSnapshotHistory.clear();
     this._peerAckedNetSeq.clear();
     this._peerNeedsKeyframe.clear();
+    this._peerKeyframeEventFloor.clear();
+    this._peerLastKeyframeSeq.clear();
     this._guestFullSnapshots.clear();
+    this._guestAwaitingKeyframe = false;
+    this._guestKeyframeRequestedAt = 0;
+    this._guestEventSeq = 0;
     this._snapshotBuffer.length = 0;
   }
 
@@ -1075,6 +1111,8 @@ export class NetSession {
       commandsReceived: 0,
       lastSnapshotBytes: 0,
       lastSnapshotAt: 0,
+      keyframesSent: 0,
+      deltasSent: 0,
     };
     if (wasOnline) {
       this._emitStatus();
@@ -1932,38 +1970,47 @@ export class NetSession {
       return false;
     }
 
-    // Resolve shared acknowledged baseline across all connected guests; fall back to full
-    // keyframe on first snapshot, reconnect, or missed/mismatched baseline.
-    let baseline: NetSnapshot | null = null;
-    if (connectedPeers.length > 0 && this._snapshotSeq > 0) {
-      let minAcked = Infinity;
-      let allReady = true;
-      for (let i = 0; i < connectedPeers.length; i++) {
-        const pid = connectedPeers[i].peerId;
-        if (!pid || this._peerNeedsKeyframe.has(pid)) {
-          allReady = false;
-          break;
-        }
-        const acked = this._peerAckedNetSeq.get(pid) || 0;
-        if (acked <= 0) {
-          allReady = false;
-          break;
-        }
+    // Split the guests into a delta group (a recent ack still in history) and a keyframe group
+    // (first snapshot, reconnect, refused delta, or an ack that is stale or never came). The delta
+    // group shares one baseline: the oldest ack among them. The final snapshot is always a keyframe,
+    // because the host stops broadcasting after it and a refused delta would never be repaired.
+    const expectedMapgen = sim.map?.mapgenVersion ?? this.mapgenVersion;
+    const deltaPeers: string[] = [];
+    const keyframePeers: string[] = [];
+    let minAcked = Infinity;
+    for (let i = 0; i < connectedPeers.length; i++) {
+      const pid = connectedPeers[i].peerId;
+      if (!pid) continue;
+      const acked = this._peerAckedNetSeq.get(pid) || 0;
+      const base = acked > 0 ? this._hostSnapshotHistory.get(acked) : undefined;
+      const usable =
+        !isFinal &&
+        !this._peerNeedsKeyframe.has(pid) &&
+        base !== undefined &&
+        base.mapgenVersion === expectedMapgen &&
+        this._snapshotSeq - acked <= SNAPSHOT_ACK_WINDOW;
+      if (usable) {
+        deltaPeers.push(pid);
         if (acked < minAcked) minAcked = acked;
+      } else {
+        keyframePeers.push(pid);
       }
-      if (allReady && Number.isFinite(minAcked)) {
-        const candidate = this._hostSnapshotHistory.get(minAcked) || null;
-        const expectedMapgen = sim.map?.mapgenVersion ?? this.mapgenVersion;
-        if (candidate && candidate.mapgenVersion === expectedMapgen) {
-          baseline = candidate;
-        }
-      }
+    }
+    const baseline: NetSnapshot | null = deltaPeers.length > 0 ? this._hostSnapshotHistory.get(minAcked) || null : null;
+
+    // A guest that refused a delta also lost that snapshot's events: its keyframe re-sends every event
+    // after the last one it applied (guests skip events they already have by seq).
+    let minEventSeq = this._lastEventSeq;
+    for (let i = 0; i < keyframePeers.length; i++) {
+      const floor = this._peerKeyframeEventFloor.get(keyframePeers[i]);
+      if (floor !== undefined && floor < minEventSeq) minEventSeq = floor;
     }
 
     const packFn = sim.packNetSnapshot as (lastEventSeq?: number, baseline?: NetSnapshot | null) => NetSnapshot | null;
-    const snap = packFn.call(sim, this._lastEventSeq, baseline);
+    const snap = packFn.call(sim, minEventSeq, baseline);
     if (!snap) return false;
 
+    const prevEventSeq = this._lastEventSeq;
     const nextSeq = snap.eventSeq ?? snap.lastEventSeq ?? snap.audioEventSeq;
     if (typeof nextSeq === 'number' && nextSeq >= this._lastEventSeq) {
       this._lastEventSeq = nextSeq;
@@ -1977,33 +2024,80 @@ export class NetSession {
     };
 
     const isDelta = Boolean((packetSnap as NetDeltaSnapshot).delta);
-    const fullHistorySnap = isDelta && baseline ? reconstructFullNetSnapshot(baseline, packetSnap) : packetSnap;
-    this._hostSnapshotHistory.set(netSeq, fullHistorySnap);
-    if (this._hostSnapshotHistory.size > 24) {
+    const fullSnap = isDelta && baseline ? reconstructFullNetSnapshot(baseline, packetSnap) : packetSnap;
+    this._hostSnapshotHistory.set(netSeq, fullSnap);
+    while (this._hostSnapshotHistory.size > SNAPSHOT_HISTORY_SIZE) {
       const oldestKey = this._hostSnapshotHistory.keys().next().value;
-      if (oldestKey !== undefined) this._hostSnapshotHistory.delete(oldestKey);
+      if (oldestKey === undefined) break;
+      this._hostSnapshotHistory.delete(oldestKey);
     }
-    if (!isDelta) {
-      for (let i = 0; i < connectedPeers.length; i++) {
-        if (connectedPeers[i].peerId) {
-          this._peerNeedsKeyframe.delete(connectedPeers[i].peerId);
+
+    // Delta guests already have every event up to the previous broadcast.
+    const deltaSnap: NetSnapshot | null = isDelta
+      ? minEventSeq < prevEventSeq
+        ? {
+            ...packetSnap,
+            events: (packetSnap.events || []).filter((e) => ((e as { seq?: number } | null)?.seq ?? 0) > prevEventSeq),
+          }
+        : packetSnap
+      : null;
+    const groups: Array<{ peers: string[]; snap: NetSnapshot; delta: boolean }> = [];
+    if (deltaSnap && deltaPeers.length > 0) groups.push({ peers: deltaPeers, snap: deltaSnap, delta: true });
+    if (keyframePeers.length > 0 || !deltaSnap) groups.push({ peers: keyframePeers, snap: fullSnap, delta: false });
+
+    let sentCount = 0;
+    let statBytes = 0;
+    const split = groups.length > 1;
+    for (let gi = 0; gi < groups.length; gi++) {
+      const group = groups[gi];
+      const wireMsg = { t: 'snap', snap: group.snap };
+      let serializedFrame = '';
+      try {
+        serializedFrame = JSON.stringify({ __p2p: 'app', payload: wireMsg });
+      } catch {
+        serializedFrame = '';
+      }
+      let groupSent = 0;
+      if (!split) {
+        // One audience: one frame for every connected guest.
+        const sent =
+          serializedFrame && typeof this.room.broadcastSerialized === 'function'
+            ? this.room.broadcastSerialized(serializedFrame)
+            : this.room.broadcast(wireMsg);
+        groupSent = Number(sent) || 0;
+      } else {
+        for (let pi = 0; pi < group.peers.length; pi++) {
+          const pid = group.peers[pi];
+          const ok =
+            serializedFrame && typeof this.room.sendSerialized === 'function'
+              ? this.room.sendSerialized(pid, serializedFrame)
+              : this.room.send(pid, wireMsg);
+          if (ok !== false) groupSent++;
+        }
+      }
+      sentCount += groupSent;
+      if (group.delta) this.stats.deltasSent += groupSent;
+      else this.stats.keyframesSent += groupSent;
+      if (!group.delta) {
+        for (let pi = 0; pi < group.peers.length; pi++) {
+          const pid = group.peers[pi];
+          this._peerNeedsKeyframe.delete(pid);
+          this._peerKeyframeEventFloor.delete(pid);
+          this._peerLastKeyframeSeq.set(pid, netSeq);
+        }
+      }
+      if (gi === 0 || group.delta) {
+        statBytes = serializedFrame ? serializedFrame.length : 0;
+        if (!statBytes) {
+          try {
+            statBytes = JSON.stringify(group.snap).length;
+          } catch {
+            statBytes = 0;
+          }
         }
       }
     }
 
-    const wireMsg = { t: 'snap', snap: packetSnap };
-    let serializedFrame = '';
-    try {
-      serializedFrame = JSON.stringify({ __p2p: 'app', payload: wireMsg });
-    } catch {
-      serializedFrame = '';
-    }
-
-    const sent =
-      serializedFrame && typeof this.room.broadcastSerialized === 'function'
-        ? this.room.broadcastSerialized(serializedFrame)
-        : this.room.broadcast(wireMsg);
-    const sentCount = Number(sent);
     if (isFinal) {
       this._finalSnapshotSent = true;
       const end: NetMatchEndPayload = {
@@ -2017,15 +2111,7 @@ export class NetSession {
       this._lastSnapshotSentAt = now;
       this.stats.snapshotsSent++;
       this.stats.lastSnapshotAt = now;
-      if (serializedFrame) {
-        this.stats.lastSnapshotBytes = serializedFrame.length;
-      } else {
-        try {
-          this.stats.lastSnapshotBytes = JSON.stringify(packetSnap).length;
-        } catch {
-          this.stats.lastSnapshotBytes = 0;
-        }
-      }
+      this.stats.lastSnapshotBytes = statBytes;
     }
     return sentCount > 0;
   }
@@ -2228,7 +2314,21 @@ export class NetSession {
   _handleGuestSnapAck(peerId: string, msg: Record<string, unknown>): void {
     if (this.role !== 'host' || !peerId) return;
     if (msg.needKeyframe) {
+      // The guest's last applied snapshot, from before the delta it refused.
+      const applied = typeof msg.netSeq === 'number' && Number.isFinite(msg.netSeq) ? Math.floor(msg.netSeq) : 0;
+      // A keyframe sent after that snapshot is already on its way (the channel is ordered): an older
+      // guest asks once per refused delta, so later requests for the same gap are dropped.
+      const lastKeyframe = this._peerLastKeyframeSeq.get(peerId) || 0;
+      if (lastKeyframe > applied && this._snapshotSeq - lastKeyframe < SNAPSHOT_ACK_WINDOW) return;
+      // Its old ack names a baseline it no longer trusts: deltas stop until it acks a keyframe.
+      this._peerAckedNetSeq.delete(peerId);
       this._peerNeedsKeyframe.add(peerId);
+      const eventSeq =
+        typeof msg.eventSeq === 'number' && Number.isFinite(msg.eventSeq)
+          ? Math.max(0, Math.floor(msg.eventSeq))
+          : (this._hostSnapshotHistory.get(applied)?.eventSeq ?? 0);
+      const prevFloor = this._peerKeyframeEventFloor.get(peerId);
+      this._peerKeyframeEventFloor.set(peerId, prevFloor === undefined ? eventSeq : Math.min(prevFloor, eventSeq));
       return;
     }
     const ackSeq = typeof msg.netSeq === 'number' && Number.isFinite(msg.netSeq) ? Math.floor(msg.netSeq) : 0;
@@ -2397,6 +2497,8 @@ export class NetSession {
   _handleGuestDisconnected(peerId: string, _reason?: string): void {
     this._peerAckedNetSeq.delete(peerId);
     this._peerNeedsKeyframe.delete(peerId);
+    this._peerKeyframeEventFloor.delete(peerId);
+    this._peerLastKeyframeSeq.delete(peerId);
     const slotIndex = this._peerToSlot.get(peerId);
     this._peerToSlot.delete(peerId);
     if (slotIndex == null || !this.lobbyState) return;
@@ -2624,15 +2726,28 @@ export class NetSession {
         if (deltaSnap.delta) {
           const baseSeq = typeof deltaSnap.baseNetSeq === 'number' ? deltaSnap.baseNetSeq : -1;
           const baseSnap = baseSeq > 0 ? this._guestFullSnapshots.get(baseSeq) : undefined;
-          if (!baseSnap || baseSnap.mapgenVersion !== snap.mapgenVersion) {
-            this.room.sendToHost({
-              t: 'snap_ack',
-              netSeq: this._lastAppliedNetSeq,
-              needKeyframe: true,
-            });
+          // After one refused delta every delta is refused until the keyframe: applying a later one
+          // would skip the refused snapshot's events.
+          if (this._guestAwaitingKeyframe || !baseSnap || baseSnap.mapgenVersion !== snap.mapgenVersion) {
+            const requestMs = Date.now();
+            if (!this._guestAwaitingKeyframe || requestMs - this._guestKeyframeRequestedAt >= KEYFRAME_REREQUEST_MS) {
+              this._guestAwaitingKeyframe = true;
+              this._guestKeyframeRequestedAt = requestMs;
+              this.room.sendToHost({
+                t: 'snap_ack',
+                netSeq: this._lastAppliedNetSeq,
+                eventSeq: this._guestEventSeq,
+                needKeyframe: true,
+              });
+            }
             return;
           }
           resolvedSnap = reconstructFullNetSnapshot(baseSnap, deltaSnap);
+        } else {
+          this._guestAwaitingKeyframe = false;
+        }
+        if (typeof resolvedSnap.eventSeq === 'number' && resolvedSnap.eventSeq > this._guestEventSeq) {
+          this._guestEventSeq = resolvedSnap.eventSeq;
         }
 
         if (netSeq !== null) {

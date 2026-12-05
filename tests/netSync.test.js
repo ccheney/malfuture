@@ -2710,7 +2710,11 @@ test('Issue #173: single JSON.stringify per broadcast, chunking over 16KB, basel
     getStatus: () => ({ state: 'connected' }),
     getRttMs: () => 5,
     close() {},
-    send() {},
+    send(pid, msg) {
+      if (msg.t === 'snap') wireToGuest[pid].push(msg.snap);
+      guestSessions[pid].room.onMessage('host-1', msg);
+      return true;
+    },
     broadcast(msg) {
       for (const pid of mockPeers.keys()) {
         wireToGuest[pid].push(msg.snap);
@@ -2764,6 +2768,7 @@ test('Issue #173: single JSON.stringify per broadcast, chunking over 16KB, basel
   hostSim.step(SIM_DT);
   hostAckSession.broadcastSnapshot(hostSim, { force: true, now: 1300 });
   assert.ok(!wireToGuest.g1[3].delta, 'Missing baseline must trigger full-keyframe fallback');
+  assert.equal(wireToGuest.g2[3].delta, true, 'The other guest keeps getting deltas');
 
   // Reconnect fallback: g2 rejoins -> next broadcast falls back to full keyframe
   hostSim.step(SIM_DT);
@@ -2808,4 +2813,184 @@ test('Issue #172: pending placement ghost rendering clears on host confirmation 
   placementOverlayMethods._pushPlacementOverlay.call(fakeCtx, sim, uiState, 1.1);
   assert.equal(uiState.pendingPlacements.length, 0, 'Confirmed building must clear pending placement ghost');
   assert.equal(quads.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Host and guest NetSessions over a fake room that JSON-clones every message, with a
+// broadcast-step latency queue in each direction (#172/#173 follow-ups).
+// ---------------------------------------------------------------------------
+function makeClonedNetRig(hostSim, { guests = ['g1'], latency = 0, dropAcks = [], onSnapshot = null } = {}) {
+  const peers = new Map(guests.map((id) => [id, { peerId: id, callsign: id.toUpperCase() }]));
+  const toGuest = new Map(guests.map((id) => [id, []]));
+  const toHost = [];
+  const dropAckSet = new Set(dropAcks);
+  const framesTo = new Map(guests.map((id) => [id, []]));
+  const queueTo = (pid, json) => {
+    if (!toGuest.has(pid)) return false;
+    toGuest.get(pid).push(json);
+    const parsed = JSON.parse(json);
+    if (parsed.t === 'snap') framesTo.get(pid).push(parsed.snap);
+    return true;
+  };
+  const hostRoom = {
+    localPeerId: 'host',
+    peers,
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 20,
+    close() {},
+    send(pid, msg) {
+      return queueTo(pid, JSON.stringify(msg));
+    },
+    sendSerialized(pid, frame) {
+      return queueTo(pid, JSON.stringify(JSON.parse(frame).payload));
+    },
+    broadcast(msg) {
+      const json = JSON.stringify(msg);
+      for (const pid of peers.keys()) queueTo(pid, json);
+      return peers.size;
+    },
+    broadcastSerialized(frame) {
+      const json = JSON.stringify(JSON.parse(frame).payload);
+      for (const pid of peers.keys()) queueTo(pid, json);
+      return peers.size;
+    },
+    sendToHost: () => false,
+  };
+  const host = new NetSession({ room: hostRoom, callsign: 'Host' });
+  host.role = 'host';
+  host.inMatch = true;
+  host.mapgenVersion = hostSim.map.mapgenVersion;
+  const guestNets = new Map();
+  const resolved = new Map();
+  const keyframeRequests = new Map(guests.map((id) => [id, 0]));
+  for (const pid of guests) {
+    const gRoom = {
+      localPeerId: pid,
+      peers: new Map(),
+      getPeers: () => [{ peerId: 'host', callsign: 'Host' }],
+      getStatus: () => ({ state: 'connected' }),
+      getRttMs: () => 20,
+      close() {},
+      send() {
+        return true;
+      },
+      broadcast() {
+        return 0;
+      },
+      sendToHost(msg) {
+        if (msg.t === 'snap_ack' && dropAckSet.has(pid)) return true;
+        if (msg.t === 'snap_ack' && msg.needKeyframe) keyframeRequests.set(pid, keyframeRequests.get(pid) + 1);
+        toHost.push([pid, JSON.stringify(msg)]);
+        return true;
+      },
+    };
+    resolved.set(pid, []);
+    const g = new NetSession({
+      room: gRoom,
+      callsign: pid,
+      onSnapshot: (s) => {
+        resolved.get(pid).push(s);
+        if (onSnapshot) onSnapshot(pid, s);
+      },
+    });
+    g.role = 'guest';
+    g.inMatch = true;
+    g._introStartAnnounced = true;
+    g.mapgenVersion = hostSim.map.mapgenVersion;
+    guestNets.set(pid, g);
+  }
+  const inflight = [];
+  const deliver = (batch) => {
+    for (const [pid, list] of batch.g) for (const m of list) guestNets.get(pid).room.onMessage('host', JSON.parse(m));
+    for (const [pid, m] of batch.h) hostRoom.onMessage(pid, JSON.parse(m));
+  };
+  const pump = () => {
+    const g = [];
+    for (const [pid, list] of toGuest) g.push([pid, list.splice(0)]);
+    inflight.push({ g, h: toHost.splice(0) });
+    while (inflight.length > latency) deliver(inflight.shift());
+  };
+  const flush = () => {
+    for (let i = 0; i <= latency + 2; i++) pump();
+  };
+  return { host, hostRoom, guestNets, resolved, framesTo, keyframeRequests, pump, flush, peers };
+}
+
+test('Snapshot sync: a rejected delta costs one keyframe request and loses no events under 2-step latency', () => {
+  const hostSim = new Simulation({ mapId: 'quadrant_megaplex', difficulty: 'brutal', enableAI: true });
+  const rig = makeClonedNetRig(hostSim, { latency: 2 });
+  const guest = rig.guestNets.get('g1');
+  let sentEvents = 0;
+  for (let t = 0; t < 600; t++) {
+    hostSim.step(SIM_DT);
+    if (t === 400) guest._guestFullSnapshots.clear();
+    if (t % 2) continue;
+    hostSim._recordNetEvent({ kind: 'net_test_marker', n: t });
+    sentEvents++;
+    rig.host.broadcastSnapshot(hostSim, { force: true, now: 1000 + t * 50 });
+    rig.pump();
+  }
+  rig.flush();
+  const got = new Set();
+  for (const s of rig.resolved.get('g1')) {
+    for (const e of s.events || []) if (e.kind === 'net_test_marker') got.add(e.n);
+  }
+  const requests = rig.keyframeRequests.get('g1');
+  assert.ok(requests >= 1 && requests <= 1, `one lost baseline must cost one keyframe request (got ${requests})`);
+  assert.equal(got.size, sentEvents, `every marker event must reach the guest (${got.size}/${sentEvents})`);
+});
+
+test('Snapshot sync: the final game-over snapshot is a keyframe even when the guest lost its baseline', () => {
+  const hostSim = new Simulation({ mapId: 'quadrant_megaplex', difficulty: 'brutal', enableAI: true });
+  const rig = makeClonedNetRig(hostSim, { latency: 0 });
+  for (let t = 0; t < 200; t++) {
+    hostSim.step(SIM_DT);
+    if (t % 2 === 0) {
+      rig.host.broadcastSnapshot(hostSim, { force: true, now: 1000 + t * 50 });
+      rig.pump();
+    }
+  }
+  rig.guestNets.get('g1')._guestFullSnapshots.clear();
+  hostSim.gameOver = true;
+  hostSim.winner = 1;
+  hostSim.victoryReason = 'annihilation';
+  const before = rig.resolved.get('g1').length;
+  rig.host.broadcastSnapshot(hostSim, { now: 900000 });
+  // The host's frame loop stops at game over, so nothing else is broadcast.
+  rig.flush();
+  const frames = rig.framesTo.get('g1');
+  assert.ok(!frames[frames.length - 1].delta, 'the final snapshot must be a full keyframe');
+  assert.ok(
+    rig.resolved
+      .get('g1')
+      .slice(before)
+      .some((s) => s.gameOver),
+    'the guest must apply the final game-over state'
+  );
+});
+
+test('Snapshot sync: a guest that never acks gets keyframes while acking guests get deltas, with counts in stats', () => {
+  const hostSim = new Simulation({ mapId: 'quadrant_megaplex', difficulty: 'brutal', enableAI: true });
+  const rig = makeClonedNetRig(hostSim, { guests: ['g1', 'old'], latency: 1, dropAcks: ['old'] });
+  for (let t = 0; t < 400; t++) {
+    hostSim.step(SIM_DT);
+    if (t % 2) continue;
+    rig.host.broadcastSnapshot(hostSim, { force: true, now: 1000 + t * 50 });
+    rig.pump();
+  }
+  rig.flush();
+  const late = (pid) => rig.framesTo.get(pid).slice(-100);
+  const deltaShare = late('g1').filter((s) => s.delta).length / late('g1').length;
+  assert.ok(deltaShare > 0.9, `the acking guest must get deltas (share ${deltaShare.toFixed(2)})`);
+  assert.equal(late('old').filter((s) => s.delta).length, 0, 'a guest that never acks gets only keyframes');
+  assert.ok(rig.resolved.get('old').length >= 190, 'the non-acking guest keeps applying snapshots');
+  assert.ok(rig.host.stats.deltasSent > 0 && rig.host.stats.keyframesSent > 0, 'stats count deltas and keyframes');
+  const g1Resolved = rig.resolved.get('g1');
+  const oldResolved = rig.resolved.get('old');
+  assert.deepEqual(
+    g1Resolved[g1Resolved.length - 1].units,
+    oldResolved[oldResolved.length - 1].units,
+    'both guests rebuild the same final state'
+  );
 });
