@@ -528,3 +528,18 @@ test('layout: settings status is a short state, the inspector height holds, and 
   assert.match(narrow, /\.tactical-dock \.hudv2-squad-label \{\s*display: none;/);
   assert.match(read('styles', 'hud', 'topbar.css'), /flex: 0 1 140px;\s*\/\*[^*]*\*\/\s*min-width: max-content;/);
 });
+
+test('optional fixes: valid alloy button markup, quiet status chips, no dead progress layer, fonts ship once (#130, #131, #133)', () => {
+  const html = read('index.html');
+  const alloy = html.slice(
+    html.indexOf('<button type="button" id="btn-alloy-market"'),
+    html.indexOf('</button>', html.indexOf('id="btn-alloy-market"'))
+  );
+  assert.doesNotMatch(alloy, /<div/);
+  assert.doesNotMatch(html, /id="hud-status-chips"[^>]*role="status"/);
+  assert.ok(!read('src', 'ui', 'hud.ts').includes("'prod-progress'"));
+  assert.match(
+    read('vite.config.js'),
+    /filter: \(src\) => !\(src\.startsWith\(fontsDir\) && src\.endsWith\('\.woff2'\)\)/
+  );
+});
