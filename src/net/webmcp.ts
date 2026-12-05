@@ -2252,12 +2252,15 @@ export class WebMcpBridge {
           tz: number;
           x: number;
           z: number;
-          explored: boolean;
         }> = [];
         let totalTiles = 0;
         const linkChain = steps.map((s) => {
           totalTiles += s.segLen;
-          const stepCrossings = (s.link.crossings || []).map((c) => {
+          // Same rule as get_sector_geography: a crossing is listed once its midpoint is explored.
+          const seenCrossings = (s.link.crossings || []).filter((c) =>
+            isTileExplored(sim, (c.a[0] + c.b[0]) * 0.5, (c.a[1] + c.b[1]) * 0.5, localTeam)
+          );
+          const stepCrossings = seenCrossings.map((c) => {
             const midTx = (c.a[0] + c.b[0]) * 0.5;
             const midTz = (c.a[1] + c.b[1]) * 0.5;
             const item = {
@@ -2269,7 +2272,6 @@ export class WebMcpBridge {
               tz: round1(midTz),
               x: round1((midTx + 0.5) * TILE_SIZE),
               z: round1((midTz + 0.5) * TILE_SIZE),
-              explored: isTileExplored(sim, midTx, midTz, localTeam),
             };
             crossings.push(item);
             return item;
