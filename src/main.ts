@@ -113,7 +113,7 @@ import {
 } from './ui/dialogs.js';
 import { BootSplashController } from './ui/bootSplash.js';
 import { HoloCommsController } from './ui/holoComms.js';
-import { createMatchIntroOverlay, installMatchIntroSkipGuard } from './ui/matchIntro.js';
+import { createMatchIntroOverlay, installMatchIntroInputGuard } from './ui/matchIntro.js';
 import { installSafariHintGuard, installAnchoredContainerQueries } from './ui/popoverHelpers.js';
 import {
   NetSession,
@@ -926,7 +926,6 @@ async function main(): Promise<void> {
   let cameraGlide: CameraGlideState | null = null;
   const introSession = new MatchIntroSession();
   let introTargetPose: IntroCameraPose | null = null;
-  let introArmed = false;
   let cameraTourPath: { path: CameraPath; elapsed: number } | null = null;
   interface ActiveMatchIntroState {
     elapsed: number;
@@ -948,7 +947,6 @@ async function main(): Promise<void> {
     ambientOpened: boolean;
     letterboxRetracted: boolean;
     reducedMotion: boolean;
-    canSkip: boolean;
     onStart?: (info: MatchIntroSnapshot) => void;
     onTitleHit?: (info: MatchIntroSnapshot) => void;
     onComplete?: (info: MatchIntroSnapshot) => void;
@@ -1042,7 +1040,6 @@ async function main(): Promise<void> {
     if (!intro && !sessionPlaying) return false;
     activeIntro = null;
     cameraGlide = null;
-    introArmed = false;
     const sessionRes = sessionPlaying ? (skipped ? introSession.skip() : introSession.finish()) : null;
     if (intro) {
       applyCameraPathPose(camera, intro.defaultPose);
@@ -1113,7 +1110,6 @@ async function main(): Promise<void> {
     activeIntro = null;
     cameraGlide = null;
     cameraTourPath = null;
-    introArmed = false;
     deferredIntroToast = null;
     zoomTrackerBaseline = null;
     introOverlay.reset();
@@ -1124,7 +1120,15 @@ async function main(): Promise<void> {
     document.body?.classList?.remove('intro-active');
   };
 
+  /** Ends the intro at once. Only a forced path calls it (a loaded save, the test hook); no input does (#152). */
   const skipMatchIntro = (): boolean => finishMatchIntro(true);
+
+  /**
+   * The opening camera move at match start: the intro, or the locked glide when no intro plays. Input,
+   * jump hotkeys, the minimap and camera tools all wait until it reaches the base (#151, #152).
+   */
+  const isOpeningCameraHeld = (): boolean =>
+    Boolean(activeIntro) || introSession.introPlaying || isCameraGlideLocked(cameraGlide);
   let cinematicReturnCam: { x: number; z: number; height: number } | null = null;
   let wasCinematicActive = false;
   const cataclysmOverlayEl = document.getElementById('cataclysm-cinematic-overlay') as HTMLElement | null;
@@ -1431,7 +1435,10 @@ async function main(): Promise<void> {
     audio.playClick();
   };
 
-  /** Ends the running glide. The locked opening glide ends only when `force` is set (a load, a review pose). */
+  /**
+   * Ends the running glide. The opening move (the intro or the locked glide) ends only when `force` is set:
+   * a loaded save replaces it.
+   */
   const cancelCameraGlide = (force = false) => {
     if (cameraTourPath) {
       // A cancelled tour still ends on the pose it started from (its last keyframe), not mid-path
@@ -1441,7 +1448,7 @@ async function main(): Promise<void> {
       if (returnKey) applyCameraPathPose(camera, returnKey);
     }
     if (activeIntro) {
-      skipMatchIntro();
+      if (force) skipMatchIntro();
       return;
     }
     if (!cameraGlide || !canCancelCameraGlide(cameraGlide, force)) return;
@@ -1702,7 +1709,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToHomeYard = () => {
-    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
+    if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
@@ -1751,7 +1758,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToAlert = () => {
-    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
+    if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
     cancelCameraGlide();
     const ping = typeof sim.getLatestAlertPing === 'function' ? sim.getLatestAlertPing() : null;
     if (ping && Number.isFinite(ping.x) && Number.isFinite(ping.z)) {
@@ -1779,7 +1786,7 @@ async function main(): Promise<void> {
   };
 
   const jumpToHarvester = () => {
-    if (!sim || sim.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
+    if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const harvs = sim.units.filter((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && u.type === 'harvester');
@@ -1874,7 +1881,7 @@ async function main(): Promise<void> {
   let observerAutoDirector = false;
 
   const setObserverCameraTarget = (wx: number, wz: number, immediate = false) => {
-    if (isCameraGlideLocked(cameraGlide)) return;
+    if (isOpeningCameraHeld()) return;
     cancelCameraGlide();
     if (immediate) {
       camera.jumpTo(wx, wz);
@@ -2535,16 +2542,11 @@ async function main(): Promise<void> {
         ambientOpened: false,
         letterboxRetracted: false,
         reducedMotion: false,
-        canSkip: false,
         onStart: opts.onIntroStart,
         onTitleHit: opts.onIntroTitleHit,
         onComplete: opts.onIntroComplete,
         onSkip: opts.onIntroSkip,
       };
-      queueMicrotask(() => {
-        if (activeIntro) activeIntro.canSkip = true;
-        if (introSession.introPlaying) introArmed = true;
-      });
       const startSnap = getMatchIntroSnapshot();
       opts.onIntroStart?.(startSnap);
       externalIntroHooks?.onStart?.(startSnap);
@@ -4095,7 +4097,6 @@ async function main(): Promise<void> {
       if (activeIntro) {
         finishMatchIntro(false);
       } else {
-        introArmed = false;
         cameraGlide = null;
         document.body?.classList?.remove('intro-active');
         document.body?.classList?.remove('is-match-intro');
@@ -4176,7 +4177,7 @@ async function main(): Promise<void> {
 
   minimap = new MinimapController(minimapCanvas, {
     onPanCamera: (wx: number, wz: number) => {
-      if (sim?.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
+      if (sim?.isCinematicLocked?.() || isOpeningCameraHeld()) return;
       cancelCameraGlide();
       camera.jumpTo(wx, wz);
     },
@@ -4990,23 +4991,17 @@ async function main(): Promise<void> {
     true
   );
 
-  // While the intro owns the screen the skipping input is stopped in the capture phase, so it never also
-  // pauses the match, presses a hidden HUD button or zooms the camera (#107).
-  installMatchIntroSkipGuard(window, {
+  // While the intro owns the screen every key, click and wheel turn is stopped in the capture phase, so it
+  // never pauses the match, presses a hidden HUD button or zooms the camera (#107). None of them ends the
+  // intro: the opening always plays to the base (#152).
+  installMatchIntroInputGuard(window, {
     isSwallowing: () => !dialogs.isAnyModalOpen() && isMatchIntroInputLocked(),
-    canSkip: () => !loadingScreenHoldsIntro && Boolean(activeIntro?.canSkip || introArmed),
-    onSkip: () => {
-      skipMatchIntro();
-    },
   });
 
   const interruptGlideOnUserInput = (ev?: Event) => {
     if (dialogs.isAnyModalOpen()) return;
-    if (activeIntro || introSession.introPlaying) {
-      if (!(activeIntro?.canSkip || introArmed)) return;
-      skipMatchIntro();
-      return;
-    }
+    // The opening move is never cut short by input (#152)
+    if (activeIntro || introSession.introPlaying) return;
     if (sim?.isCinematicLocked?.()) return;
     if (cameraGlide || cameraTourPath) {
       cancelCameraGlide();
@@ -5085,7 +5080,7 @@ async function main(): Promise<void> {
         : { ok: false, remote: false, error: `Command "${cmd}" failed simulation validation` };
     },
     setCameraFocus: (x, z) => {
-      if (sim?.isCinematicLocked?.() || isCameraGlideLocked(cameraGlide)) return;
+      if (sim?.isCinematicLocked?.() || isOpeningCameraHeld()) return;
       cameraTourPath = null;
       camera.jumpTo(x, z);
     },
@@ -5097,7 +5092,7 @@ async function main(): Promise<void> {
     }),
     playCameraPath: (path) => {
       // The locked opening glide is not cut short by a tour either
-      if (sim?.isCinematicLocked?.() || activeIntro || isCameraGlideLocked(cameraGlide)) return false;
+      if (sim?.isCinematicLocked?.() || isOpeningCameraHeld()) return false;
       cameraGlide = null;
       cameraTourPath = { path, elapsed: 0 };
       return true;

@@ -758,15 +758,9 @@ test('the opening camera glide always reaches the base, whatever the player does
   assert.match(main, /createCameraGlide\([^;]*OPENING_GLIDE_DURATION_SEC,\s*true\s*\)/);
   assert.match(main, /createCameraGlide\([^;]*CINEMATIC_RETURN_GLIDE_DURATION_SEC,\s*false\s*\)/);
   for (const fn of ['jumpToHomeYard', 'jumpToAlert', 'jumpToHarvester']) {
-    assert.match(
-      main,
-      new RegExp(`const ${fn} = \\(\\) => \\{\\s*if \\([^\\n]*isCameraGlideLocked\\(cameraGlide\\)\\) return;`)
-    );
+    assert.match(main, new RegExp(`const ${fn} = \\(\\) => \\{\\s*if \\([^\\n]*isOpeningCameraHeld\\(\\)\\) return;`));
   }
-  assert.match(
-    main,
-    /onPanCamera: \(wx: number, wz: number\) => \{\s*if \([^\n]*isCameraGlideLocked\(cameraGlide\)\) return;/
-  );
+  assert.match(main, /onPanCamera: \(wx: number, wz: number\) => \{\s*if \([^\n]*isOpeningCameraHeld\(\)\) return;/);
 });
 
 test('settings switches keep the knob inside the track when on', () => {

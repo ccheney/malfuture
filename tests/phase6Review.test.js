@@ -39,6 +39,7 @@ import {
   MATCH_INTRO_HANDOVER_CLASS,
   MATCH_INTRO_HUD_IDS,
   createMatchIntroOverlay,
+  installMatchIntroInputGuard,
   installMatchIntroSkipGuard,
   isIntroSkipKey,
   setMatchIntroHudInert,
@@ -223,6 +224,91 @@ test('Skip guard: bare modifiers and key repeat never skip; nothing is swallowed
   locked = false;
   win.dispatchEvent(makeEvent('keydown', { key: 'Shift', code: 'ShiftLeft' }));
   assert.deepEqual(reached, ['Shift'], 'after hand-over the guard passes everything through');
+});
+
+// ---------------------------------------------------------------------------
+// #152: no input ends the opening; the intro plays to the base
+// ---------------------------------------------------------------------------
+
+test('Intro input guard: keys, clicks, the wheel and Escape are held while the intro owns input, and none ends it (#152)', () => {
+  const win = new EventTarget();
+  let clock = 0;
+  let locked = true;
+  const reached = [];
+  installMatchIntroInputGuard(win, { isSwallowing: () => locked, now: () => clock });
+  for (const type of ['keydown', 'keyup', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'wheel']) {
+    win.addEventListener(type, (e) => reached.push(`${type}:${e.code ?? ''}`));
+  }
+  const presses = [
+    makeEvent('keydown', { key: ' ', code: 'Space' }),
+    makeEvent('keyup', { key: ' ', code: 'Space' }),
+    makeEvent('keydown', { key: 'Escape', code: 'Escape' }),
+    makeEvent('keydown', { key: 'h', code: 'KeyH' }),
+    makeEvent('keydown', { key: 'w', code: 'KeyW' }),
+    makeEvent('pointerdown'),
+    makeEvent('mousedown'),
+    makeEvent('pointerup'),
+    makeEvent('mouseup'),
+    makeEvent('click'),
+    makeEvent('wheel', { deltaY: 100 }),
+  ];
+  for (const e of presses) {
+    clock += 40;
+    win.dispatchEvent(e);
+    assert.equal(e.defaultPrevented, true, `${e.type} is held while the intro owns input`);
+  }
+  assert.deepEqual(reached, [], 'nothing reaches the game or the HUD during the intro');
+  assert.equal(locked, true, 'the intro is still playing: no input ended it');
+
+  // Hand-over at the intro's own end: the next input is a normal one
+  locked = false;
+  clock += 2000;
+  win.dispatchEvent(makeEvent('keydown', { key: 'h', code: 'KeyH' }));
+  win.dispatchEvent(makeEvent('click'));
+  assert.deepEqual(reached, ['keydown:KeyH', 'click:']);
+});
+
+test('main.ts: no input path ends the intro or moves the camera during the opening (#152)', () => {
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  assert.ok(mainSrc.includes('installMatchIntroInputGuard(window'), 'the input-only guard is installed');
+  assert.ok(!mainSrc.includes('installMatchIntroSkipGuard('), 'the skipping guard is not installed');
+
+  // skipMatchIntro is called from the forced cancel (a loaded save) and the test hook only
+  const calls = mainSrc.match(/skipMatchIntro\(\)/g) || [];
+  assert.equal(calls.length, 2, 'two callers of skipMatchIntro');
+  assert.ok(mainSrc.includes('if (force) skipMatchIntro();'), 'cancelCameraGlide ends the intro only when forced');
+  assert.ok(mainSrc.includes('skipIntro: () => skipMatchIntro()'), 'the test hook still ends it');
+
+  // The pointer, wheel and key listener leaves the intro running
+  const start = mainSrc.indexOf('const interruptGlideOnUserInput =');
+  const body = mainSrc.slice(start, mainSrc.indexOf('};', start));
+  assert.ok(start > 0 && body.includes('if (activeIntro || introSession.introPlaying) return;'));
+  assert.ok(!body.includes('skipMatchIntro'), 'input never calls skipMatchIntro');
+
+  // Jumps, the minimap, observer and tool camera moves all wait for the opening move
+  assert.ok(
+    /const isOpeningCameraHeld = \(\): boolean =>\s*Boolean\(activeIntro\) \|\| introSession\.introPlaying \|\| isCameraGlideLocked\(cameraGlide\);/.test(
+      mainSrc
+    )
+  );
+  const held = mainSrc.match(/isOpeningCameraHeld\(\)\) return/g) || [];
+  assert.ok(held.length >= 6, `six camera entry points wait for the opening move (found ${held.length})`);
+  assert.ok(!/isCameraGlideLocked\(cameraGlide\)\) return/.test(mainSrc), 'no entry point checks the glide alone');
+  for (const name of [
+    'const jumpToHomeYard',
+    'const jumpToAlert',
+    'const jumpToHarvester',
+    'const setObserverCameraTarget',
+  ]) {
+    const at = mainSrc.indexOf(name);
+    assert.ok(at > 0, name);
+    assert.ok(mainSrc.slice(at, at + 200).includes('isOpeningCameraHeld()'), `${name} waits for the opening move`);
+  }
+  for (const name of ['onPanCamera:', 'setCameraFocus:', 'playCameraPath:']) {
+    const at = mainSrc.indexOf(name);
+    assert.ok(at > 0, name);
+    assert.ok(mainSrc.slice(at, at + 260).includes('isOpeningCameraHeld()'), `${name} waits for the opening move`);
+  }
 });
 
 test('Saved zoom: the frame the intro ends in, and scripted moves, are never recorded as a player zoom (#103)', () => {
@@ -951,9 +1037,9 @@ test('A lobby deploy shows the loading screen and holds the intro until it fades
   assert.ok(releaseAt > reveal.indexOf('setTimeout('), 'the hold is released after the reveal');
   assert.ok(reveal.indexOf('bootSplash.complete({ waitForStart: false })') > releaseAt);
 
-  // While the screen is up the intro clock does not run and a key press cannot skip it
+  // While the screen is up the intro clock does not run; no input ends the intro at any point (#152)
   assert.ok(mainSrc.includes('} else if (activeIntro && !loadingScreenHoldsIntro && !uiState.paused'));
-  assert.ok(mainSrc.includes('canSkip: () => !loadingScreenHoldsIntro && Boolean(activeIntro?.canSkip || introArmed)'));
+  assert.ok(mainSrc.includes('installMatchIntroInputGuard(window'));
 });
 
 // ---------------------------------------------------------------------------
@@ -1079,13 +1165,11 @@ test('clicks, drags, the wheel and keys do not end the no-intro opening glide ea
   assert.equal(mainSrc.split('cancelCameraGlide(true)').length - 1, 1, 'only the save restore forces the cancel');
   assert.ok(/const interruptGlideOnUserInput = [\s\S]{0,600}cancelCameraGlide\(\);/.test(mainSrc));
   // A WebMCP tour or camera focus waits for it too.
-  assert.ok(/setCameraFocus: \(x, z\) => \{\s*if \([^\n]*isCameraGlideLocked\(cameraGlide\)\) return;/.test(mainSrc));
-  assert.ok(
-    /playCameraPath: \(path\) => \{[\s\S]{0,200}isCameraGlideLocked\(cameraGlide\)\) return false;/.test(mainSrc)
-  );
+  assert.ok(/setCameraFocus: \(x, z\) => \{\s*if \([^\n]*isOpeningCameraHeld\(\)\) return;/.test(mainSrc));
+  assert.ok(/playCameraPath: \(path\) => \{[\s\S]{0,200}isOpeningCameraHeld\(\)\) return false;/.test(mainSrc));
   for (const fn of ['jumpToHomeYard', 'jumpToAlert', 'jumpToHarvester']) {
     assert.ok(
-      new RegExp(`const ${fn} = \\(\\) => \\{\\s*if \\([^\\n]*isCameraGlideLocked\\(cameraGlide\\)`).test(mainSrc),
+      new RegExp(`const ${fn} = \\(\\) => \\{\\s*if \\([^\\n]*isOpeningCameraHeld\\(\\)`).test(mainSrc),
       `${fn} waits for the locked glide`
     );
   }
