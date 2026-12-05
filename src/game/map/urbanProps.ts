@@ -35,8 +35,10 @@ import {
   COLORED_WAVE6_PROP_TYPES,
   COLORED_WAVE7_PROP_TYPES,
   PASSABLE_OVERHEAD_PROPS,
+  isWalkBlockingProp,
   type VignettePlacementContext,
 } from './propPlacement.js';
+import { computeKeptWalkPaths } from './fields.js';
 import {
   placeDistrictSkirtsAndGateways,
   placeGraphBridgeProps,
@@ -228,7 +230,7 @@ export function populateRichProps(
   }
 
   const linkCoreMask = buildLinkCoreMask(map);
-  const anchorLanesMask = map.fields?.anchorLanes;
+  let anchorLanesMask = map.fields?.anchorLanes;
   const canPlaceProp = (
     tx: number,
     tz: number,
@@ -533,6 +535,20 @@ export function populateRichProps(
   }
   // Prop budgets below count props from the first district stage on, as before planned props existed.
   const plannedPropCount = props.length;
+
+  // Kept-clear walk paths (#19, #64) drawn again on the walk grid as the district stages find it: with
+  // the scene and network props that already stand taken out, so the path kept clear is the route units
+  // take around them (a pipe bridge on the bare-terrain path sends the walk round it).
+  if (anchorLanesMask && map.fields) {
+    const blocked = new Uint8Array(MAP_SIZE * MAP_SIZE);
+    for (const p of props) {
+      if (!isWalkBlockingProp(p.type)) continue;
+      const t = map.worldToTile(p.x, p.z);
+      if (t.tx >= 0 && t.tz >= 0 && t.tx < MAP_SIZE && t.tz < MAP_SIZE) blocked[t.tz * MAP_SIZE + t.tx] = 1;
+    }
+    anchorLanesMask = computeKeptWalkPaths(map as Parameters<typeof computeKeptWalkPaths>[0], blocked);
+    map.fields.anchorLanes = anchorLanesMask;
+  }
 
   const farEnough = (type: string | null, tx: number, tz: number, minDist: number): boolean => {
     const wx = (tx + 0.5) * TILE_SIZE;
@@ -934,6 +950,7 @@ export function populateRichProps(
     const stageRng = createStageRng(map.seed, stage);
     return {
       ...vignetteCtx,
+      keptPaths: anchorLanesMask,
       rng: stageRng,
       registerProp: (type, tx, tz, scaleMin, scaleMax, yawOverride = null, jitter = 0.08, stageOverride) => {
         if (props.length >= maxPropCap) return null;

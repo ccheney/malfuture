@@ -14,7 +14,7 @@ import {
 } from './constants.js';
 import { buildTerrainStepMask, octileCostField, RAW_COST_INF } from './fields.js';
 import { buildWalkableOutskirtsMask } from './landUse.js';
-import { buildLinkLaneClearanceMask } from './propPlacement.js';
+import { NON_BLOCKING_AMBIENT_PROPS, buildLinkLaneClearanceMask } from './propPlacement.js';
 import { SCENE_BASE_KEEPOUT_RADIUS } from './sceneComposer.js';
 import { getSceneKitById } from './sceneKits/index.js';
 import { smallestPairGap } from './contestedAnchors.js';
@@ -72,22 +72,6 @@ const NATURE_AND_AMBIENT_PROPS = new Set([
   'stumpCluster',
   'boulderField',
   'rockSpire',
-  'reedBed',
-  'dryGrassTuft',
-  'thornScrub',
-  'marshFungus',
-  'scavengerDroneFlock',
-  'dustDevilVortex',
-  'ashMothSwarm',
-]);
-
-const NON_BLOCKING_AMBIENT_PROPS = new Set([
-  'treeCluster',
-  'bushMoss',
-  'sporeFern',
-  'rockCrag',
-  'acidIslet',
-  'skyDrone',
   'reedBed',
   'dryGrassTuft',
   'thornScrub',

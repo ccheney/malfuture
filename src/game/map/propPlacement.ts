@@ -36,6 +36,28 @@ function clampInt(v: number, lo: number, hi: number): number {
 export const WAVE6_PROP_TYPES = new Set<string>(Object.keys(WAVE6_CITY_PROP_STATS));
 export const WAVE7_PROP_TYPES = new Set<string>(Object.keys(WAVE7_CITY_PROP_STATS));
 
+/** Ambient and natural props units walk through; the audit and the kept-clear paths treat them as open. */
+export const NON_BLOCKING_AMBIENT_PROPS = new Set([
+  'treeCluster',
+  'bushMoss',
+  'sporeFern',
+  'rockCrag',
+  'acidIslet',
+  'skyDrone',
+  'reedBed',
+  'dryGrassTuft',
+  'thornScrub',
+  'marshFungus',
+  'scavengerDroneFlock',
+  'dustDevilVortex',
+  'ashMothSwarm',
+]);
+
+/** Whether a prop of `type` blocks the tile it stands on for walking (the audit's rule). */
+export function isWalkBlockingProp(type: string): boolean {
+  return !PASSABLE_OVERHEAD_PROPS.has(type) && !NON_BLOCKING_AMBIENT_PROPS.has(type);
+}
+
 export const PASSABLE_OVERHEAD_PROPS = new Set<string>([...WAVE6_PASSABLE_PROP_TYPES, ...WAVE7_PASSABLE_PROP_TYPES]);
 
 export const COLORED_WAVE6_PROP_TYPES = new Set<string>(WAVE6_COLORED_PROP_TYPES);
@@ -57,6 +79,12 @@ export interface VignettePlacementContext {
   districtTileIndex: Int16Array;
   reservedClearSet?: Set<number>;
   linkCoreMask?: Uint8Array;
+  /**
+   * Kept-clear walk paths (#19, #64, `fields.anchorLanes`) the stage keeps blocking props off. Set by
+   * the stages that run after the district props (skirts, highway dressing), so they do not close the
+   * route the district stages left open.
+   */
+  keptPaths?: Uint8Array;
   maxPropCap: number;
   stats?: { placementAttempts: number };
   farEnough: (type: string | null, tx: number, tz: number, minDist: number) => boolean;
@@ -391,6 +419,7 @@ export function canPlaceOnSurface(
     if (b !== BIOME.DIRT && b !== BIOME.MARSH) return false;
     if (map.walkGrid[idx] !== 1) return false;
     if (!isPassable && linkCoreMask[idx]) return false;
+    if (!isPassable && ctx.keptPaths?.[idx]) return false;
     if (!options.allowNearBridge && isNearBridgeOrSalvage(map, tx, tz, 2.2)) return false;
     return true;
   }
@@ -400,6 +429,7 @@ export function canPlaceOnSurface(
   if (map.walkGrid[idx] !== 1) return false;
   if (!isPassable && linkCoreMask[idx]) return false;
   if (!isPassable && !options.allowOnLane && map.fields?.lanes?.[idx]) return false;
+  if (!isPassable && ctx.keptPaths?.[idx]) return false;
   if (!isPassable && crystalBuildingClearance[idx]) return false;
   if (!isPassable && isNearProtectedTerrain(map, tx, tz, 2)) return false;
   if (!options.allowNearBridge && isNearBridgeOrSalvage(map, tx, tz, 2.5)) return false;
