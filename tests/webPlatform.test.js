@@ -2321,3 +2321,27 @@ test('Observer gate: replay playback and spectator hosts refuse every local comm
   assert.match(entry(/webMcp = new WebMcpBridge\(/), /isObserving\(\)/);
   assert.doesNotMatch(mainSrc, /sim\.localTeam = idx|sim\.playerTeam = idx|sim\.fog = targetFog/);
 });
+
+test('Issue #123: the mobile spectate bypass covers spectating only; every exit to the lobby restores the gate', () => {
+  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const after = (re, n = 400) => {
+    const m = mainSrc.match(re);
+    assert.ok(m, `${re} exists`);
+    return mainSrc.slice(m.index, m.index + n);
+  };
+  // Observer Exit, the briefing card's lobby button and the load-error fallback all end the bypass.
+  assert.match(
+    after(/onExit: \(\) => \{\s*stopReplayPlayback\(\);/),
+    /endSpectatorMobileBypass\(\);[\s\S]*openSkirmish/
+  );
+  assert.match(
+    after(/onLobby: \(\) => \{\s*stopReplayPlayback\(\);/),
+    /endSpectatorMobileBypass\(\);[\s\S]*openSkirmish/
+  );
+  assert.match(after(/observerHud\.showBriefingError\(/), /endSpectatorMobileBypass\(\);[\s\S]*openSkirmish/);
+  // Ending the bypass re-runs the gate against the media query and withdraws the spectate button.
+  const end = after(/endSpectatorMobileBypass = \(\) => \{/);
+  assert.match(end, /spectatorMobileBypass = false;/);
+  assert.match(end, /mobileSpectateBtn\.hidden = true/);
+  assert.match(end, /syncGateState\(mq\.matches\)/);
+});

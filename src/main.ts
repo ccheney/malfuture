@@ -291,6 +291,12 @@ const nextFrame = (): Promise<void> =>
     setTimeout(done, 48);
   });
 
+/**
+ * Ends the mobile "spectate" bypass so the mobile gate shows again. `initApp` sets it; every way
+ * out of a shared replay to the lobby calls it, so a `?replay=` link unlocks spectating only.
+ */
+let endSpectatorMobileBypass: () => void = () => {};
+
 async function main(): Promise<void> {
   const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
   const overlayCanvas = document.getElementById('ui-overlay') as HTMLCanvasElement | null;
@@ -1503,6 +1509,7 @@ async function main(): Promise<void> {
     onExit: () => {
       stopReplayPlayback();
       setPaused(true);
+      endSpectatorMobileBypass();
       dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
       audio.playClick();
     },
@@ -5347,6 +5354,7 @@ async function main(): Promise<void> {
         onLobby: () => {
           stopReplayPlayback();
           setPaused(true);
+          endSpectatorMobileBypass();
           document.body?.classList?.add('in-lobby');
           dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
         },
@@ -5356,6 +5364,7 @@ async function main(): Promise<void> {
       syncCanvasSize();
       observerHud.showBriefingError(getErrMsg(err) || 'Failed to load replay.', () => {
         observerHud.exit();
+        endSpectatorMobileBypass();
         document.body?.classList?.add('in-lobby');
         dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
       });
@@ -5497,6 +5506,13 @@ function initApp() {
       syncGateState(false);
     });
   }
+  endSpectatorMobileBypass = () => {
+    if (!spectatorMobileBypass) return;
+    spectatorMobileBypass = false;
+    // The spectate button stays offered only while the page still holds a replay link.
+    if (mobileSpectateBtn) mobileSpectateBtn.hidden = true;
+    syncGateState(mq.matches);
+  };
 
   syncGateState(mq.matches);
   if (typeof mq.addEventListener === 'function') {
