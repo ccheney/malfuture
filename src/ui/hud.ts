@@ -298,8 +298,6 @@ const MAP_OBJECT_EMBLEMS: Record<string, string> = {
   crashed_hulk: `<svg viewBox="0 0 64 64"><circle cx="32" cy="40" r="19" fill="none" stroke="#ffb74a" stroke-width="2.6"/><polygon points="10,40 24,20 52,28 42,46" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><polygon points="28,36 33,26 38,34 33,42" fill="#ffb74a" stroke="#111318" stroke-width="1.8"/></svg>`,
 };
 
-const POWER_SEGMENT_COUNT = 24;
-
 const TAB_SVGS: Record<string, string> = {
   structures: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 14V7l4-2v3l4-3v3l4-3v9z"/></svg>`,
   droids: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="8" height="7"/><path d="M8 2v2M6.5 7.5h.01M9.5 7.5h.01M5 11v3M11 11v3"/></svg>`,
@@ -548,9 +546,7 @@ export class HUDController {
   _dockTooltipCleanups: Array<() => void>;
   _buffTooltipCleanups: Array<() => void>;
 
-  powerSegmentsEl: HTMLElement | null;
   powerReadoutEl: HTMLElement | null;
-  _powerSegNodes: HTMLElement[];
 
   productionGrid: HTMLElement | null;
   btnRepair: HTMLButtonElement | null;
@@ -769,9 +765,7 @@ export class HUDController {
     this._dockTooltipCleanups = [];
     this._buffTooltipCleanups = [];
 
-    this.powerSegmentsEl = document.getElementById('power-segments');
     this.powerReadoutEl = document.getElementById('power-readout');
-    this._powerSegNodes = [];
 
     this.productionGrid = document.getElementById('production-grid');
     this.btnRepair = document.getElementById('btn-repair') as HTMLButtonElement | null;
@@ -1376,17 +1370,6 @@ export class HUDController {
     for (const tab of ['structures', 'droids', 'vehicles', 'research']) {
       const el = document.getElementById(`tab-icon-${tab}`);
       if (el) el.innerHTML = TAB_SVGS[tab];
-    }
-
-    // Power segments (bottom -> top)
-    if (this.powerSegmentsEl) {
-      this.powerSegmentsEl.replaceChildren();
-      for (let i = 0; i < POWER_SEGMENT_COUNT; i++) {
-        const seg = document.createElement('div');
-        seg.className = 'power-seg';
-        this.powerSegmentsEl.appendChild(seg);
-        this._powerSegNodes.push(seg);
-      }
     }
   }
 
