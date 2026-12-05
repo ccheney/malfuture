@@ -71,7 +71,7 @@ import {
   type HudSimLike,
   type PerfGovernorState,
 } from './ui/hud.js';
-import { MinimapController, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
+import { MinimapController, minimapViewOptions, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
 import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
   DialogsController,
@@ -5593,10 +5593,7 @@ async function main(): Promise<void> {
         renderSim as unknown as MinimapSimLike,
         camera as unknown as MinimapCameraLike,
         sim.time ?? timeSec,
-        {
-          ignoreFog: Boolean(renderer?.ignoreFog),
-          povTeam: isObserving() ? povTeam : -1,
-        }
+        minimapViewOptions(isObserving(), povTeam, Boolean(renderer?.ignoreFog))
       );
       hud.update(renderSim as unknown as HudSimLike, uiState, metrics, music.getState());
       if (observerHud?.active) {

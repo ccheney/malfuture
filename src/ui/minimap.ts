@@ -132,6 +132,23 @@ export interface MinimapRenderOptions {
   povTeam?: number;
 }
 
+/**
+ * Minimap render options for the frame. Only an observer passes a POV team (-1 is the all-map view);
+ * a player's minimap always reads the local team's fog.
+ */
+export function minimapViewOptions(observing: boolean, povTeam: number, ignoreFog: boolean): MinimapRenderOptions {
+  return observing ? { ignoreFog, povTeam } : { ignoreFog };
+}
+
+/** The team whose fog the minimap reads, and whether it skips fog (a negative team is the all-map view). */
+export function resolveMinimapFogView(
+  sim: { localTeam?: number | null; playerTeam?: number | null },
+  options?: MinimapRenderOptions
+): { ignoreFog: boolean; playerTeam: number } {
+  const rawTeam = options?.povTeam !== undefined ? options.povTeam : (sim.localTeam ?? sim.playerTeam ?? 0);
+  return { ignoreFog: Boolean(options?.ignoreFog) || rawTeam < 0, playerTeam: rawTeam >= 0 ? rawTeam : -1 };
+}
+
 export class MinimapController {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D | null;
@@ -369,9 +386,7 @@ export class MinimapController {
     const ctx = this.ctx;
     const W = this.size;
     const H = this.size;
-    const rawTeam = options?.povTeam !== undefined ? options.povTeam : (sim.localTeam ?? sim.playerTeam ?? 0);
-    const ignoreFog = Boolean(options?.ignoreFog) || rawTeam < 0;
-    const playerTeam = rawTeam >= 0 ? rawTeam : -1;
+    const { ignoreFog, playerTeam } = resolveMinimapFogView(sim, options);
 
     ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
 
