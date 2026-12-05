@@ -1509,3 +1509,22 @@ test('Building ground quad: unselected buildings push no FX quad; selection brac
   assert.equal(brackets.length, 1, 'a selected building still gets its brackets');
   assert.equal(quads.length, 0);
 });
+
+test('Decal atlas: every lookup uses textureGrad with gradients from the continuous world position', async () => {
+  const { TERRAIN_CEL_FS } = await import('../src/engine/shaders.js');
+  const { compileShader } = await import('../tools/verify-shaders.mjs');
+  const main = TERRAIN_CEL_FS.slice(TERRAIN_CEL_FS.indexOf('void main()'));
+  // Derivatives come first, in uniform control flow, before any early return.
+  const dIdx = main.indexOf('vec2 worldDx = dFdx(vWorldPos.xz);');
+  assert.ok(dIdx > 0 && dIdx < main.indexOf('return;'), 'world derivatives are taken before the first return');
+  assert.ok(main.includes('vec2 worldDy = dFdy(vWorldPos.xz);'));
+  // No plain texture() on the atlas: the fract() wrap and the NEAREST per-cell decal centres jump, and an
+  // implicit derivative across that jump picks the coarsest mip (stray atlas texels around decal edges).
+  assert.equal(/texture\(\s*uDecalAtlasTex/.test(TERRAIN_CEL_FS), false, 'no implicit-derivative atlas lookups');
+  const grads = TERRAIN_CEL_FS.match(/textureGrad\(\s*uDecalAtlasTex/g) || [];
+  assert.equal(grads.length, 2, 'stain and decal lookups both pass explicit gradients');
+  assert.ok(main.includes('decalLocalX(worldDx.x, worldDx.y, decYaw)'), 'decal gradients rotate the world derivatives');
+  assert.equal(/dFd[xy]\(\s*(localUv|stainLocal|sampleLocal|stainUv)/.test(TERRAIN_CEL_FS), false);
+  const fs = await compileShader({ name: 'terrainCel.frag', source: TERRAIN_CEL_FS, stage: 'fragment' });
+  assert.equal(fs.ok, true, `terrainCel.frag compile failed: ${(fs.errors || []).join('\n')}`);
+});
