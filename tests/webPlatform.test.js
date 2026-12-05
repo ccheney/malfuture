@@ -2289,6 +2289,73 @@ test('attachFallbackTooltip handles synthetic virtual-cursor hovers even when na
   }
 });
 
+// The jukebox button carries `anchor-name: --anchor-music-picker` and a ribbon tooltip. When the tooltip claimed the
+// button it wrote an inline `anchor-name: --hud-active-anchor` over that name, so the open jukebox lost its anchor and
+// fell to the top-left corner of the viewport.
+test('ribbon tooltip keeps a trigger’s own anchor-name so its popover stays anchored', async () => {
+  const { attachFallbackTooltip } = await import('../src/ui/popoverHelpers.js');
+  const prevCss = globalThis.CSS;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  const prevHtmlButton = globalThis.HTMLButtonElement;
+  const sheetAnchor = new Map();
+  // Interest invokers exist, but the mock triggers lack `interestForElement`, so pointer and focus fallbacks still run.
+  globalThis.HTMLButtonElement = class MockHTMLButtonElement {};
+  globalThis.HTMLButtonElement.prototype.interestForElement = null;
+  globalThis.CSS = {
+    supports: (prop) => prop === 'position-area' || prop === 'anchor-name',
+  };
+  // Inline style wins over the stylesheet, as in the browser cascade.
+  globalThis.getComputedStyle = (el) => ({
+    getPropertyValue: (prop) =>
+      prop === 'anchor-name' ? el.style.getPropertyValue('anchor-name') || sheetAnchor.get(el) || 'none' : '',
+  });
+  try {
+    const tooltip = createDomElementMock('div', { id: 'hud-tooltip-popover' });
+    const musicBtn = createDomElementMock('button', { id: 'btn-music-picker' });
+    const speedBtn = createDomElementMock('button', { id: 'btn-speed' });
+    sheetAnchor.set(musicBtn, '--anchor-music-picker');
+    const opts = { placement: 'bottom', startDelayMs: 0, endDelayMs: 0, sweepWindowMs: 300 };
+    const offMusic = attachFallbackTooltip(musicBtn, tooltip, null, opts);
+    const offSpeed = attachFallbackTooltip(speedBtn, tooltip, null, opts);
+    const anchorNames = (el) =>
+      getComputedStyle(el)
+        .getPropertyValue('anchor-name')
+        .split(',')
+        .map((n) => n.trim());
+
+    musicBtn.dispatchEvent({ type: 'pointerenter' });
+    assert.equal(tooltip.classList.contains('is-open'), true);
+    assert.deepEqual(anchorNames(musicBtn), ['--anchor-music-picker', '--hud-active-anchor']);
+
+    // Showing the same trigger again does not repeat the shared name.
+    musicBtn.dispatchEvent({ type: 'focusin' });
+    assert.deepEqual(anchorNames(musicBtn), ['--anchor-music-picker', '--hud-active-anchor']);
+
+    // Sweeping to a trigger with no anchor of its own hands it the bare name and gives the jukebox button its own back.
+    speedBtn.dispatchEvent({ type: 'pointerenter' });
+    assert.deepEqual(anchorNames(speedBtn), ['--hud-active-anchor']);
+    assert.equal(musicBtn.style.getPropertyValue('anchor-name'), '');
+    assert.deepEqual(anchorNames(musicBtn), ['--anchor-music-picker']);
+
+    // The native `interest` path writes the same merged name.
+    tooltip.dispatchEvent({ type: 'interest', source: musicBtn });
+    assert.deepEqual(anchorNames(musicBtn), ['--anchor-music-picker', '--hud-active-anchor']);
+    tooltip.dispatchEvent({ type: 'toggle', newState: 'closed' });
+    assert.equal(musicBtn.style.getPropertyValue('anchor-name'), '');
+    assert.deepEqual(anchorNames(musicBtn), ['--anchor-music-picker']);
+
+    offMusic();
+    offSpeed();
+  } finally {
+    if (prevCss === undefined) delete globalThis.CSS;
+    else globalThis.CSS = prevCss;
+    if (prevGetComputedStyle === undefined) delete globalThis.getComputedStyle;
+    else globalThis.getComputedStyle = prevGetComputedStyle;
+    if (prevHtmlButton === undefined) delete globalThis.HTMLButtonElement;
+    else globalThis.HTMLButtonElement = prevHtmlButton;
+  }
+});
+
 // ============================================================================
 // #101 WebMCP WorldGraph routes, place descriptions, FoW-clean geography & dev-only audit_map
 // ============================================================================
