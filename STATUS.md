@@ -324,16 +324,17 @@ Shared style block across all 21 one-shot stingers (matching `#92`): `Eight-seco
     - `renderMs`: **`100%` (`585 / 585`) `< 16.7 ms`** — median **`1.900 ms`**, p95 **`2.600 ms`**, max **`3.700 ms`**.
     - `rAF` frame delta: **`95.90%` `<= 16.75 ms`** (`71.79%` `< 16.70 ms`, `99.83%` `<= 20.00 ms`), median **`16.700 ms`**, p95 **`16.700 ms`**, max **`283.200 ms`** (frame `idx: 0` curtain warmup, `1.60 ms` `renderMs`), **`58.41 FPS`** avg (`60.03 FPS` steady).
 
-### Living Maps Later — Infantry Cover Fields & Mirror Balance (`#112`)
-- **Static Deterministic Cover Fields (`src/game/map/sceneKits/tier3Places.ts`, `sceneComposer.ts`, `map.coverFields`)**:
-  - Emits zero-save-byte static `CoverField` zones (`radius: 6.5`, `damageMult: 0.78`, i.e., `-22%` incoming damage for ground infantry `category === 'droid'` & `!flying`, zero cover for vehicles/aircraft) exclusively from the 4 clean Tier-3 ruin kits (`megastructure_remnant`, `shanty_settlement`, `quarry_crusher_pit`, `sign_boneyard_lot`), enforcing strict one-anchor-one-rule separation (`0` overlap with `rule_*` or hazards), `dist(coverField, spawn) >= 18` tiles across all spawns, symmetric multi-spawn pairing, and `sim.mutators.sceneRules !== false` parity across save/restore and `netSync`.
-- **FoW-Gated AI, Ground Decal Tell & Inspector (`src/game/ai/`, `src/engine/render/groundLayers.ts`, `terrainCel.frag`, `mapObjects.ts`, `entityStats.ts`)**:
-  - AI (`AIPerception`, `AIInfluenceMap`, `AISquadCommander`) discovers cover fields strictly behind explored Fog of War (`sceneRules !== false`), positions surplus infantry squads into explored forward cover, and scales visible covered enemy infantry threat by effective durability (`1 / damageMult`).
-  - Terrain ground decal pass (`#83`) stamps a subtle crisp dashed perimeter ring ONLY on explored cover tiles (`fogGrid != 0 && sceneRules !== false`) while preserving road paint (`10..15`), hazard rings (`3`), and `< 2 MB` combined ground-layer GPU memory. Site & unit inspectors expose cover rules/badges only when explored and active.
-- **Headless AI Mirror Balance (`node tools/mirror-balance.mjs`, `84` matches / `42` paired comparisons across all `21` presets, `sceneRules: true` vs `false`)**:
-  - **`sceneRules: true` spawn Side-0 win rate**: **`50.0%` (`21 / 42`)** — strictly within `45%–55%`.
-  - **Decisive matches (`4 / 42`)**: **`50.0%`** Side-0 decisive win rate.
-  - **Median match duration**: `1200s` (`on`) vs `1200s` (`off`), **`0.00%`** median duration delta (decisive median `709.8s` on vs `1014.1s` off, `30.01%`), `0` non-finite coordinates, `wall=835.6s`.
+### Living Maps Later — Infantry Cover Fields (`#112`)
+- **Static deterministic cover fields (`src/game/map/coverFields.ts`, `sceneComposer.ts`, `mapThemes.ts`, `map.coverFields`)**:
+  - A cover field is a static zone (`radius: 6.5`, `damageMult: 0.78`, i.e. `-22%` incoming damage for ground infantry, nothing for vehicles or aircraft). It adds no saved state: fields are regenerated from the map seed and have no effect with `sceneRules: false`.
+  - Fields come only from the 4 ruin kits `megastructure_remnant`, `shanty_settlement`, `quarry_crusher_pit` and `sign_boneyard_lot`. Every preset carries at least one of them in `PRESET_MAP_THEMES`, so every preset has at least one field at its played seed.
+  - Fields keep `0` overlap with rule anchors and hazards and stay at least `18` tiles from every spawn.
+  - Fairness rule: for each spawn, take the walk distance to its nearest field; the spread `(max - min) / mean` must be `<= 0.15`. Per-player groups are kept first, then lone fields; a field that would break the band is dropped (its scene stays, without cover).
+- **Combat**: cover applies to every hit except radiation. Wall cover (`0.7`) and field cover do not stack; the stronger of the two applies.
+- **AI (`src/game/ai/perception.ts`, `coverTactics.ts`, `squadCommander.ts`)**: the AI only knows fields it has explored. It stages spare infantry in the nearest known field on its own side within `150` u of home (at most `6` units per field; the home reserve only uses a field within `45` u), and does not pull units while an attack wave is forming. An attack may stage in a known field `10`-`40` u from its target, on the approach. Covered enemy infantry counts as tougher (`1 / damageMult`) in its threat estimate.
+- **Map tell and inspector (`groundLayers.ts`, `terrainCel.frag`, `mapObjects.ts`, `entityStats.ts`)**: an inked ring on the outer band of an explored field, which keeps road paint and hazard rings intact. Site and unit inspectors show the cover rule only when the field is explored and rules are on.
+- **Audit and tests**: `mapAudit` reports `coverFieldsCount` and each spawn's walk to its nearest field (`coverFieldsWalkSpread`). The rows are checked in `tests/mapAuditCoverFields.test.js` (21 presets) and `tests/mapAuditCoverFieldsSweep.test.js` (24 procedural configs); rule, combat, AI and ring checks are in `tests/coverFieldsReview.test.js`.
+- **Balance**: not measured. By owner decision the mirror-balance rows for this change are recorded as not measured; no win-rate claim is made.
 
 ---
 
