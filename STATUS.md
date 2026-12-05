@@ -360,6 +360,7 @@ Measured on the merged base after Phase 5. The start-view rows use the seed a de
 | Start view: a lit scene's skyline sign beyond the base stand-off in the 16:9 frame | 67 of 77, the Phase 3 (#81) rule and audit | `tests/matchIntroStartView.test.js` |
 | Start view: that sign explored at hand-over | **45 of 77, accepted by owner decision** | `tests/matchIntroStartView.test.js` |
 | Frame time | See below | `tools/measure-intro-frames.mjs` |
+| No intro (mode `never`, or `first_visit` on a seen map): the camera still travels onto the base | Met. The locked 3.2 s opening glide from #151 runs instead of placing the camera; input does not end it early; reduced motion, loaded saves and rejoins place the camera with no move | `tests/phase6Review.test.js`, `tests/hudRedesign.test.js` |
 
 **Start view under tick-0 fog.** The sign is often just outside the opening reveal. The reveal is a 20-tile circle round the player's start and the Phase 3 rule stands the sign 18 tiles out or more, so only a sign in that 2-tile ring starts explored. At 22 spawns the sign is in the frame but on an unexplored tile and is not drawn at hand-over: `bridgehead:0`, `slag_delta:1`, `quadrant_megaplex:0`, `quadrant_megaplex:3`, `fourway_overpass:0`, `fourway_overpass:1`, `fourway_overpass:2`, `vitrix_basin:1`, `vitrix_basin:2`, `vitrix_basin:3`, `six_sector_ring:2`, `spire_citadel_hex:1`, `spire_citadel_hex:2`, `spire_citadel_hex:5`, `orbital_graveyard:2`, `maglev_ringline:0`, `shattered_causeway:1`, `resonator_spire:3`, `resonator_spire:5`, `blackout_megaplex:0`, `neon_undercity:3`, `nomad_badlands:5`. The test names them and fails if the list changes. The owner accepted the row as it stands: the opening reveal and the sign placement are unchanged.
 
@@ -377,6 +378,11 @@ Measured on the merged base after Phase 5. The start-view rows use the seed a de
 - **The long gap.** On every map the largest gap (333 to 617 ms) is before frame 1, also under the curtain: the first frame of a new match. After it, the delivered gap has a median of 16.7 ms. The gap does not decide the row, because headless Chrome paces frames itself.
 
 **Browser checks** on `rustbasin`, `bridgehead`, `maglev_ringline` and `blackout_megaplex`: the tick stays 0 until hand-over, the opening is graded dark and releases to the map's time of day, the title lands at about 4 s, and the HUD (including the diplomacy drawer on four-player maps) is hidden until hand-over. The road wave reads as a faint line. With the Phase 5 skyline place-name strips gone, the frames carry no floating place names; the intro uses only the title card for the map name.
+
+**When the intro does not play.** The opening is the locked glide from #151. It starts from master's start pose: the map centre pulled 72% of the way toward the first urban district, at the default height plus 16. It ends on the pose that "Reset camera at match start" picks. Clicks, drags, the wheel, camera and jump keys, the minimap, and a WebMCP tour or camera focus all wait until the camera reaches the base. A pause holds the glide in place. Checked in the browser on `rustbasin` and `maglev_ringline`, with the intro set to `always` and to `never`:
+- With `always`, the intro ends on the base. A skip also lands on the base.
+- With `never`, and with `first_visit` on a seen map, the camera glides from the map centre onto the base.
+- With `never`, real clicks, a drag, wheel turns, camera keys and a right click during the glide left the path and the landing unchanged.
 
 ---
 
