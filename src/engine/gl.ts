@@ -14,12 +14,19 @@ export interface KHRParallelShaderCompile {
   readonly COMPLETION_STATUS_KHR: number;
 }
 
+export interface EXTTextureFilterAnisotropic {
+  readonly TEXTURE_MAX_ANISOTROPY_EXT: number;
+  readonly MAX_TEXTURE_MAX_ANISOTROPY_EXT: number;
+}
+
 export type HdrStorageFormat = 'RGBA16F' | 'RGBA8';
 
 export interface GLCaps {
   colorBufferFloat: boolean;
   floatLinear: boolean;
   parallelShaderCompile: boolean;
+  anisotropicFiltering: boolean;
+  maxAnisotropy: number;
   drawingBufferStorage: boolean;
   maxColorAttachments: number;
   maxTextureSize: number;
@@ -114,6 +121,9 @@ export interface Texture2DOptions {
   wrapS?: number;
   wrapT?: number;
   compareMode?: number | null;
+  maxLevel?: number | null;
+  anisotropy?: number | null;
+  generateMipmap?: boolean;
 }
 
 export interface FramebufferOptions {
@@ -142,6 +152,7 @@ declare global {
   interface WebGL2RenderingContextBase {
     _caps?: GLCaps;
     _parallelShaderExt?: KHRParallelShaderCompile | null;
+    _anisoExt?: EXTTextureFilterAnisotropic | null;
   }
   interface WebGLProgram {
     _uniforms?: Record<string, WebGLUniformLocation | null>;
@@ -306,12 +317,21 @@ export function refreshGLCaps(gl: WebGL2RenderingContext): GLCaps {
   const extColorBufferFloat = gl.getExtension('EXT_color_buffer_float');
   const extFloatLinear = gl.getExtension('OES_texture_float_linear');
   const extParallelCompile = gl.getExtension('KHR_parallel_shader_compile') as KHRParallelShaderCompile | null;
+  const extAniso = (gl.getExtension('EXT_texture_filter_anisotropic') ||
+    gl.getExtension('MOZ_EXT_texture_filter_anisotropic') ||
+    gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic') ||
+    null) as EXTTextureFilterAnisotropic | null;
+  const maxAnisotropy = extAniso
+    ? Math.max(1, Number(gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) || 1)
+    : 1;
 
   const prevCaps = gl._caps;
   const caps: GLCaps = {
     colorBufferFloat: Boolean(extColorBufferFloat),
     floatLinear: Boolean(extFloatLinear),
     parallelShaderCompile: Boolean(extParallelCompile),
+    anisotropicFiltering: Boolean(extAniso),
+    maxAnisotropy,
     drawingBufferStorage: typeof gl.drawingBufferStorage === 'function',
     maxColorAttachments: Number(gl.getParameter(gl.MAX_COLOR_ATTACHMENTS)) || 0,
     maxTextureSize: Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 0,
@@ -321,6 +341,7 @@ export function refreshGLCaps(gl: WebGL2RenderingContext): GLCaps {
   };
   gl._caps = caps;
   gl._parallelShaderExt = extParallelCompile || null;
+  gl._anisoExt = extAniso;
   return caps;
 }
 
@@ -1019,6 +1040,17 @@ export function createFullscreenQuad(gl: WebGL2RenderingContext): FullscreenQuad
 }
 
 /**
+ * Apply anisotropic filtering to the currently bound `TEXTURE_2D` when supported.
+ */
+export function applyTextureAnisotropy(gl: WebGL2RenderingContext, maxSamples = 8): void {
+  const ext = gl._anisoExt;
+  const maxCap = gl._caps?.maxAnisotropy ?? 1;
+  if (!ext || maxCap <= 1 || typeof gl.texParameterf !== 'function') return;
+  const targetAniso = Math.max(1, Math.min(maxSamples, maxCap));
+  gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, targetAniso);
+}
+
+/**
  * Create a 2D WebGL2 texture with explicit format & sampling parameters.
  */
 export function createTexture2D(
@@ -1035,6 +1067,9 @@ export function createTexture2D(
     wrapS = gl.CLAMP_TO_EDGE,
     wrapT = gl.CLAMP_TO_EDGE,
     compareMode = null,
+    maxLevel = null,
+    anisotropy = null,
+    generateMipmap = false,
   }: Texture2DOptions = {}
 ): WebGLTexture | null {
   const tex = gl.createTexture();
@@ -1046,7 +1081,21 @@ export function createTexture2D(
   if (compareMode !== null) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, compareMode);
   }
+  if (maxLevel !== null && maxLevel !== undefined && gl.TEXTURE_MAX_LEVEL !== undefined) {
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel);
+  }
+  if (anisotropy !== null && anisotropy !== undefined && anisotropy > 1) {
+    applyTextureAnisotropy(gl, anisotropy);
+  }
   gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, width, height, 0, format, type, data);
+  const isMipFilter =
+    minFilter === gl.LINEAR_MIPMAP_LINEAR ||
+    minFilter === gl.LINEAR_MIPMAP_NEAREST ||
+    minFilter === gl.NEAREST_MIPMAP_LINEAR ||
+    minFilter === gl.NEAREST_MIPMAP_NEAREST;
+  if (generateMipmap || isMipFilter) {
+    gl.generateMipmap?.(gl.TEXTURE_2D);
+  }
   gl.bindTexture(gl.TEXTURE_2D, null);
   return tex;
 }

@@ -34,7 +34,10 @@ const float STEP_T2[5] = float[5](0.0169, 0.1089, 0.2809, 0.5329, 0.8649);
 const float STEP_FALLOFF[5] = float[5](0.939655, 0.707303, 0.483696, 0.330576, 0.233284);
 
 float ignHash(vec2 p) {
-  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+  // Temporal frame-phase offset (Jimenez 2014) breaks up half-res SSGI/SSR jitter across frames
+  float phase = mod(floor(uTime * 60.0), 64.0);
+  vec2 tp = p + vec2(5.588238, 11.411762) * phase;
+  return fract(52.9829189 * fract(dot(tp, vec2(0.06711056, 0.00583715))));
 }
 
 void main() {

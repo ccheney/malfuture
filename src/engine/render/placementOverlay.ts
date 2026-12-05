@@ -29,6 +29,15 @@ function strVal(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
 }
 
+const BRACKET_CORNERS: ReadonlyArray<readonly [number, number]> = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+];
+const BULLDOZE_COL: RgbTuple = [1.0, 0.78, 0.24];
+const APRON_COL: RgbTuple = [1.0, 0.72, 0.16];
+
 export const placementOverlayMethods = {
   _applyTerrainPlacementUniforms(
     this: RendererContext,
@@ -89,14 +98,9 @@ export const placementOverlayMethods = {
     const cornerLen = Math.min(halfW, halfD) * 0.45;
     const lw = 0.08;
     const y = cy + 0.08;
-    const corners: Array<[number, number]> = [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ];
     for (let i = 0; i < 4; i++) {
-      const [sx, sz] = corners[i];
+      const sx = BRACKET_CORNERS[i][0];
+      const sz = BRACKET_CORNERS[i][1];
       const vx = cx + sx * halfW;
       const vz = cz + sz * halfD;
       // Horizontal arm
@@ -116,29 +120,70 @@ export const placementOverlayMethods = {
   ): void {
     const selectedSet = uiState?.selectedIds instanceof Set ? uiState.selectedIds : null;
     const buildings = sim?.buildings || [];
+    const { minX: fxMinX, maxX: fxMaxX, minZ: fxMinZ, maxZ: fxMaxZ } = fxBounds;
+    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
 
-    // 1. Selection brackets (ref_hud_vfx.png corner bracket style) & Rally lines
+    // 1. Building ground contact-shadow AO + Selection brackets (ref_hud_vfx.png corner bracket style) & Rally lines
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i] as RenderEntityData | undefined;
-      if (!b || (b.hp !== undefined && b.hp <= 0)) continue;
+      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0)) continue;
       const isSelected = Boolean(b.selected || (selectedSet && b.id !== undefined && selectedSet.has(b.id)));
-      if (!isSelected) continue;
 
       const bType = strVal(b.type);
       const bTeam = numVal(b.team, 0);
       const def = BUILDINGS[bType] || { w: 2, h: 2 };
-      const bw = (b.w ?? def.w) * TILE_SIZE * 0.5 + 0.25;
-      const bd = (b.h ?? def.h) * TILE_SIZE * 0.5 + 0.25;
-      const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? def.w) * 0.5) * TILE_SIZE;
-      const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? def.h) * 0.5) * TILE_SIZE;
+      const wTiles = b.w ?? def.w;
+      const hTiles = b.h ?? def.h;
+      const bwHalf = wTiles * TILE_SIZE * 0.5;
+      const bdHalf = hTiles * TILE_SIZE * 0.5;
+      const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - wTiles * 0.5);
+      const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - hTiles * 0.5);
+      const bx = b.x ?? (btx + wTiles * 0.5) * TILE_SIZE;
+      const bz = b.z ?? (btz + hTiles * 0.5) * TILE_SIZE;
+      const inBounds =
+        bx + bwHalf + 2.0 >= fxMinX &&
+        bx - bwHalf - 2.0 <= fxMaxX &&
+        bz + bdHalf + 2.0 >= fxMinZ &&
+        bz - bdHalf - 2.0 <= fxMaxZ;
+      if (!isSelected && !inBounds) continue;
+
       const by = b.y ?? this.sampleTerrainHeight(bx, bz);
-      const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+      const friendly = bTeam === localTeam || this._isFriendlyTeam(sim, bTeam);
+      if (inBounds && (friendly || this._isBuildingExplored(sim, btx, btz, wTiles, hTiles))) {
+        const sw = bwHalf * 1.18;
+        const sd = bdHalf * 1.18;
+        const sy = by + 0.03;
+        const buildProg = optNum(b.buildProgress) ?? (b.built === false ? 0.5 : 1.0);
+        const aoAlpha = buildProg < 1.0 ? 0.16 + 0.18 * buildProg : 0.34;
+        this._pushFxQuadRaw(
+          bx - sw,
+          sy,
+          bz - sd,
+          bx + sw,
+          sy,
+          bz - sd,
+          bx + sw,
+          sy,
+          bz + sd,
+          bx - sw,
+          sy,
+          bz + sd,
+          PALETTE.ink[0],
+          PALETTE.ink[1],
+          PALETTE.ink[2],
+          0.0,
+          aoAlpha,
+          1.0,
+          0
+        );
+      }
+
+      if (!isSelected) continue;
+
+      const bw = bwHalf + 0.25;
+      const bd = bdHalf + 0.25;
       const bCol =
-        bTeam === localTeam
-          ? PALETTE.fx.selectGreen
-          : this._isFriendlyTeam(sim, bTeam)
-            ? PALETTE.fx.harvestCyan
-            : PALETTE.fx.attackRed;
+        bTeam === localTeam ? PALETTE.fx.selectGreen : friendly ? PALETTE.fx.harvestCyan : PALETTE.fx.attackRed;
       this._pushSelectionBrackets(bx, by, bz, bw, bd, bCol, 0.96);
 
       // Rally line for Droid Assembly / War Foundry
@@ -164,12 +209,23 @@ export const placementOverlayMethods = {
             1
           );
         }
-        this._pushFxQuad(
-          [rallyX - 0.8, ry, rallyZ - 0.8],
-          [rallyX + 0.8, ry, rallyZ - 0.8],
-          [rallyX + 0.8, ry, rallyZ + 0.8],
-          [rallyX - 0.8, ry, rallyZ + 0.8],
-          PALETTE.fx.harvestCyan,
+        const hc = PALETTE.fx.harvestCyan;
+        this._pushFxQuadRaw(
+          rallyX - 0.8,
+          ry,
+          rallyZ - 0.8,
+          rallyX + 0.8,
+          ry,
+          rallyZ - 0.8,
+          rallyX + 0.8,
+          ry,
+          rallyZ + 0.8,
+          rallyX - 0.8,
+          ry,
+          rallyZ + 0.8,
+          hc[0],
+          hc[1],
+          hc[2],
           1.0,
           0.95,
           3.0,
@@ -178,7 +234,6 @@ export const placementOverlayMethods = {
       }
     }
 
-    const { minX: fxMinX, maxX: fxMaxX, minZ: fxMinZ, maxZ: fxMaxZ } = fxBounds;
     const units = sim?.units || [];
     for (let i = 0; i < units.length; i++) {
       const u = units[i] as RenderEntityData | undefined;
@@ -195,53 +250,118 @@ export const placementOverlayMethods = {
       if (!visible) continue;
 
       const uType = strVal(u.type);
+      const unitDef = UNITS[uType];
       const groundY = this.sampleTerrainHeight(ux, uz);
-      const isFlying = Boolean(u.flying || UNITS[uType]?.flying);
+      const isFlying = Boolean(u.flying || unitDef?.flying);
       const uy = isFlying ? groundY : (optNum(u.y) ?? groundY);
-      const rad = (u.radius ?? UNITS[uType]?.radius ?? 0.65) * getUnitVisualScale(uType) + 0.2;
+      const rawRad = u.radius ?? unitDef?.radius ?? 0.65;
+      const rad = rawRad * getUnitVisualScale(uType) + 0.2;
 
-      // Crisp dark-ink oval drop shadow & hover ring beneath flying gunships or maglev units
+      // Crisp dark-ink oval drop shadow & hover ring beneath flying gunships, maglev, or heavy ground units
       if (isFlying) {
         const sw = rad * 1.05;
         const sd = rad * 0.82;
         const sy = groundY + 0.05;
-        this._pushFxQuad(
-          [ux - sw, sy, uz - sd],
-          [ux + sw, sy, uz - sd],
-          [ux + sw, sy, uz + sd],
-          [ux - sw, sy, uz + sd],
-          PALETTE.ink,
+        const ink = PALETTE.ink;
+        this._pushFxQuadRaw(
+          ux - sw,
+          sy,
+          uz - sd,
+          ux + sw,
+          sy,
+          uz - sd,
+          ux + sw,
+          sy,
+          uz + sd,
+          ux - sw,
+          sy,
+          uz + sd,
+          ink[0],
+          ink[1],
+          ink[2],
           0.0,
           0.46,
           5.0,
           0
         );
         const hr = rad * 1.12;
-        this._pushFxQuad(
-          [ux - hr, sy + 0.02, uz - hr],
-          [ux + hr, sy + 0.02, uz - hr],
-          [ux + hr, sy + 0.02, uz + hr],
-          [ux - hr, sy + 0.02, uz + hr],
-          PALETTE.vitrix.voltaicMid,
+        const vm = PALETTE.vitrix.voltaicMid;
+        this._pushFxQuadRaw(
+          ux - hr,
+          sy + 0.02,
+          uz - hr,
+          ux + hr,
+          sy + 0.02,
+          uz - hr,
+          ux + hr,
+          sy + 0.02,
+          uz + hr,
+          ux - hr,
+          sy + 0.02,
+          uz + hr,
+          vm[0],
+          vm[1],
+          vm[2],
           0.9,
           0.32,
           3.0,
           0
         );
-      } else if (u.maglev || UNITS[uType]?.maglev) {
-        const sy = groundY + 0.05;
-        const hr = rad * 0.95;
-        this._pushFxQuad(
-          [ux - hr, sy, uz - hr],
-          [ux + hr, sy, uz - hr],
-          [ux + hr, sy, uz + hr],
-          [ux - hr, sy, uz + hr],
-          PALETTE.vitrix.voltaicMid,
-          0.85,
-          0.35 + 0.12 * Math.sin(time * 8 + i),
-          3.0,
-          0
-        );
+      } else {
+        if (rawRad >= 0.72) {
+          const sw = rad * 1.04;
+          const sd = rad * 0.86;
+          const sy = groundY + 0.03;
+          const ink = PALETTE.ink;
+          const isMaglev = Boolean(u.maglev || unitDef?.maglev);
+          this._pushFxQuadRaw(
+            ux - sw,
+            sy,
+            uz - sd,
+            ux + sw,
+            sy,
+            uz - sd,
+            ux + sw,
+            sy,
+            uz + sd,
+            ux - sw,
+            sy,
+            uz + sd,
+            ink[0],
+            ink[1],
+            ink[2],
+            0.0,
+            isMaglev ? 0.34 : 0.28,
+            5.0,
+            0
+          );
+        }
+        if (u.maglev || unitDef?.maglev) {
+          const sy = groundY + 0.05;
+          const hr = rad * 0.95;
+          const vm = PALETTE.vitrix.voltaicMid;
+          this._pushFxQuadRaw(
+            ux - hr,
+            sy,
+            uz - hr,
+            ux + hr,
+            sy,
+            uz - hr,
+            ux + hr,
+            sy,
+            uz + hr,
+            ux - hr,
+            sy,
+            uz + hr,
+            vm[0],
+            vm[1],
+            vm[2],
+            0.85,
+            0.35 + 0.12 * Math.sin(time * 8 + i),
+            3.0,
+            0
+          );
+        }
       }
 
       // EMP disruption arcs around stunned units
@@ -282,12 +402,23 @@ export const placementOverlayMethods = {
       if (u.irradiated && visible) {
         const pulse = 0.55 + 0.45 * Math.sin(time * 8.0 + i);
         const r = rad * (1.1 + 0.15 * pulse);
-        this._pushFxQuad(
-          [ux - r, uy + 0.06, uz - r],
-          [ux + r, uy + 0.06, uz - r],
-          [ux + r, uy + 0.06, uz + r],
-          [ux - r, uy + 0.06, uz + r],
-          PALETTE.vitrix.viridianCore,
+        const vc = PALETTE.vitrix.viridianCore;
+        this._pushFxQuadRaw(
+          ux - r,
+          uy + 0.06,
+          uz - r,
+          ux + r,
+          uy + 0.06,
+          uz - r,
+          ux + r,
+          uy + 0.06,
+          uz + r,
+          ux - r,
+          uy + 0.06,
+          uz + r,
+          vc[0],
+          vc[1],
+          vc[2],
           1.1,
           0.7 * pulse,
           3.0,
@@ -312,7 +443,7 @@ export const placementOverlayMethods = {
     const pw = placement.w ?? def.w;
     const ph = placement.h ?? def.h;
     const validCol = PALETTE.fx.selectGreen;
-    const bulldozeCol: RgbTuple = [1.0, 0.78, 0.24];
+    const bulldozeCol = BULLDOZE_COL;
     const badCol = PALETTE.fx.attackRed;
 
     if (Array.isArray(placement.lineTiles) && placement.lineTiles.length > 0) {
@@ -324,7 +455,7 @@ export const placementOverlayMethods = {
         const z1 = (item.tz + 1) * TILE_SIZE - 0.06;
         const y = this.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.14;
         const col = !item.valid ? badCol : item.willBulldoze ? bulldozeCol : validCol;
-        this._pushFxQuad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], col, 0.9, 0.9, 4.0, 1);
+        this._pushFxQuadRaw(x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1, col[0], col[1], col[2], 0.9, 0.9, 4.0, 1);
       }
     } else {
       for (let dz = 0; dz < ph; dz++) {
@@ -338,7 +469,7 @@ export const placementOverlayMethods = {
           const y = this.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.12;
           const tileValid = placement.tileMask ? Boolean(placement.tileMask[dz * pw + dx]) : Boolean(placement.valid);
           const col = !tileValid ? badCol : placement.willBulldoze ? bulldozeCol : validCol;
-          this._pushFxQuad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], col, 0.85, 0.88, 4.0, 1);
+          this._pushFxQuadRaw(x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1, col[0], col[1], col[2], 0.85, 0.88, 4.0, 1);
         }
       }
       const fpX0 = placement.tx * TILE_SIZE + 0.04;
@@ -356,7 +487,7 @@ export const placementOverlayMethods = {
       this._pushGroundLine(fpX0, fpY01, fpZ1, fpX0, fpY00, fpZ0, 0.09, fpCol, 1.15, 0.92, 1);
 
       // Draw reserved South Unit Exit / Harvester Dock keep-clear apron for ghost and nearby structures
-      const apronCol: RgbTuple = [1.0, 0.72, 0.16];
+      const apronCol = APRON_COL;
       const pushApronBox = (atx: number, atz: number, apw: number): void => {
         if (atz < 0 || atz >= MAP_SIZE) return;
         const ax0 = atx * TILE_SIZE + 0.08;

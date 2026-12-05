@@ -18,6 +18,8 @@ uniform sampler2D uRoadTex;
 uniform sampler2D uBakedLightTex;
 uniform sampler2D uDecalMapTex;
 uniform sampler2D uDecalAtlasTex;
+uniform sampler2D uHeightFieldTex;
+uniform float uHasHeightField;
 uniform float uShowPlacementGrid;
 uniform vec2 uPlacementCenter;
 uniform float uShowInfluence;
@@ -296,7 +298,7 @@ void main() {
       int stainTile = decalStainOverlay == 1 ? 5 : (decalStainOverlay == 2 ? 4 : 6);
       vec2 stainOrigin = vec2(mod(float(stainTile), 4.0), floor(float(stainTile) / 4.0)) * 0.25;
       vec2 stainLocal = (decalId >= 4 && decalId <= 6) ? localUv : fract(vWorldPos.xz * 0.075 + organicWarp * 1.2);
-      vec2 stainUv = stainOrigin + clamp(stainLocal, 0.025, 0.975) * 0.25;
+      vec2 stainUv = stainOrigin + clamp(stainLocal, 0.04, 0.96) * 0.25;
       vec4 stainSample = texture(uDecalAtlasTex, stainUv);
       float radFade = 1.0 - smoothstep(0.22, 0.98, length(localPos) / max(decRad, 0.5));
       float stainAmt = stainSample.r * radFade * (1.0 - waterMask);
@@ -318,7 +320,7 @@ void main() {
         sampleLocal = vec2(fract(localPos.y * 0.28), clamp(localPos.x / (decRad * 1.5) + 0.5, 0.05, 0.95));
       }
       vec2 tileOrigin = vec2(mod(float(decalId), 4.0), floor(float(decalId) / 4.0)) * 0.25;
-      vec4 atlasSample = texture(uDecalAtlasTex, tileOrigin + clamp(sampleLocal, 0.025, 0.975) * 0.25);
+      vec4 atlasSample = texture(uDecalAtlasTex, tileOrigin + clamp(sampleLocal, 0.04, 0.96) * 0.25);
 
       vec3 decalTint = vec3(0.84, 0.82, 0.72);
       if (decalHueId == 1) decalTint = vec3(0.40, 1.00, 0.20);
@@ -490,6 +492,20 @@ void main() {
   if (pitAO > 0.01) {
     float rimCatch = smoothstep(0.15, 0.65, dot(normalize(vWorldNormal), uSunDir));
     litLand *= mix(1.0, mix(0.44, 0.82, rimCatch), pitAO);
+  }
+
+  // Short-range height-field foundation contact AO for buildings & tall static props (visible at all PerfGovernor levels)
+  if (uHasHeightField > 0.5 && uMapWorldSize > 1.0) {
+    float hfSpan = 1.45 / uMapWorldSize;
+    vec2 hfC = texture(uHeightFieldTex, mapUv).rg;
+    vec2 hfN = texture(uHeightFieldTex, clamp(mapUv + vec2(0.0, hfSpan), 0.001, 0.999)).rg;
+    vec2 hfS = texture(uHeightFieldTex, clamp(mapUv - vec2(0.0, hfSpan), 0.001, 0.999)).rg;
+    vec2 hfE = texture(uHeightFieldTex, clamp(mapUv + vec2(hfSpan, 0.0), 0.001, 0.999)).rg;
+    vec2 hfW = texture(uHeightFieldTex, clamp(mapUv - vec2(hfSpan, 0.0), 0.001, 0.999)).rg;
+    float occC = max(0.0, hfC.g - hfC.r);
+    float occRing = (max(0.0, hfN.g - hfN.r) + max(0.0, hfS.g - hfS.r) + max(0.0, hfE.g - hfE.r) + max(0.0, hfW.g - hfW.r)) * 0.25;
+    float contactOcc = smoothstep(0.015, 0.20, max(occC * 0.55, occRing));
+    litLand *= mix(1.0, 0.72, contactOcc * (1.0 - waterMask) * fogMasks.x);
   }
 
   float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);

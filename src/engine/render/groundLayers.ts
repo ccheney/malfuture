@@ -27,6 +27,7 @@ import { resolveSceneSiteFrame, resolveStaticPropPointLight } from './lighting.j
 
 export const GROUND_LAYER_SIZE = 384;
 export const DECAL_ATLAS_SIZE = 256;
+export const DECAL_ATLAS_MAX_MIP_LEVEL = 2;
 export const GROUND_LAYER_COMBINED_BUDGET_BYTES = 2 * 1024 * 1024;
 export const HEIGHT_FIELD_MIN_Y = -2.0;
 export const HEIGHT_FIELD_MAX_Y = 22.0;
@@ -128,6 +129,9 @@ export interface GroundLayersState {
   needsHeightUpload: boolean;
   /** Simulation tick seen by the last sync; a lower tick means a replay seek rewound the match. */
   lastSimTick: number;
+  scratchLiveFootprints?: StampedFootprint[];
+  scratchAliveEnemyKeys?: Set<string | number>;
+  scratchEnemyFp?: StampedFootprint;
 }
 
 export interface StampedFootprint {
@@ -838,6 +842,9 @@ export function createGroundLayersState(size = GROUND_LAYER_SIZE, atlasSize = DE
     needsFullDecalUpload: false,
     needsHeightUpload: true,
     lastSimTick: -1,
+    scratchLiveFootprints: [],
+    scratchAliveEnemyKeys: new Set(),
+    scratchEnemyFp: { x0: 0, z0: 0, x1: 0, z1: 0, topByte: 0, tx0: 0, tz0: 0, tx1: 0, tz1: 0 },
   };
 }
 
@@ -2419,6 +2426,70 @@ function isFootprintVisible(
   return false;
 }
 
+const FALLBACK_ENEMY_KEYS: string[] = [];
+
+function getFallbackEnemyKey(index: number): string {
+  let key = FALLBACK_ENEMY_KEYS[index];
+  if (key === undefined) {
+    key = `idx${index}`;
+    FALLBACK_ENEMY_KEYS[index] = key;
+  }
+  return key;
+}
+
+function writeFootprint(
+  fp: StampedFootprint,
+  x0: number,
+  x1: number,
+  z0: number,
+  z1: number,
+  topByte: number,
+  tx0: number,
+  tz0: number,
+  tx1: number,
+  tz1: number
+): void {
+  fp.x0 = x0;
+  fp.x1 = x1;
+  fp.z0 = z0;
+  fp.z1 = z1;
+  fp.topByte = topByte;
+  fp.tx0 = tx0;
+  fp.tz0 = tz0;
+  fp.tx1 = tx1;
+  fp.tz1 = tz1;
+}
+
+function copyFootprint(dst: StampedFootprint, src: StampedFootprint): void {
+  dst.x0 = src.x0;
+  dst.x1 = src.x1;
+  dst.z0 = src.z0;
+  dst.z1 = src.z1;
+  dst.topByte = src.topByte;
+  dst.tx0 = src.tx0;
+  dst.tz0 = src.tz0;
+  dst.tx1 = src.tx1;
+  dst.tz1 = src.tz1;
+}
+
+function hashFootprint(sig: number, fp: StampedFootprint): number {
+  let s = (sig * 31 + fp.x0) | 0;
+  s = (s * 31 + fp.z0) | 0;
+  s = (s * 31 + fp.x1) | 0;
+  s = (s * 31 + fp.z1) | 0;
+  return (s * 31 + fp.topByte) | 0;
+}
+
+function stampFootprint(pixels: Uint8Array, texSize: number, fp: StampedFootprint): void {
+  for (let pz = fp.z0; pz <= fp.z1; pz++) {
+    const row = pz * texSize;
+    for (let px = fp.x0; px <= fp.x1; px++) {
+      const o = (row + px) * 2 + 1;
+      if (fp.topByte > pixels[o]) pixels[o] = fp.topByte;
+    }
+  }
+}
+
 /**
  * Stamp buildings into the G (occluder) channel of `heightFieldPixels`, as the local player knows
  * them: own and allied buildings live, enemy buildings only as last seen. An enemy footprint is
@@ -2430,18 +2501,24 @@ export function syncGroundHeightFieldBuildings(
   sim: RenderSimulationLike | null | undefined,
   map: RenderMapLike | null | undefined,
   modelLibrary?: ModelLibraryLike | null,
-  options: HeightFieldBuildingSyncOptions = {}
+  options?: HeightFieldBuildingSyncOptions
 ): boolean {
-  const ignoreFog = Boolean(options.ignoreFog);
+  const ignoreFog = Boolean(options?.ignoreFog);
   const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
-  const isFriendly = options.isFriendlyTeam ?? ((team: number) => team === localTeam);
+  const isFriendlyFn = options?.isFriendlyTeam;
   const texSize = state.size;
   const mapTiles = state.mapTiles;
   const scale = texSize / Math.max(1, state.worldSize);
   const memory = state.rememberedBuildings;
 
-  const live: StampedFootprint[] = [];
-  const aliveEnemyKeys = new Set<string | number>();
+  const live = state.scratchLiveFootprints ?? (state.scratchLiveFootprints = []);
+  let liveCount = 0;
+  const aliveEnemyKeys = state.scratchAliveEnemyKeys ?? (state.scratchAliveEnemyKeys = new Set());
+  aliveEnemyKeys.clear();
+  const enemyScratch =
+    state.scratchEnemyFp ??
+    (state.scratchEnemyFp = { x0: 0, z0: 0, x1: 0, z1: 0, topByte: 0, tx0: 0, tz0: 0, tx1: 0, tz1: 0 });
+
   const bldgs = sim?.buildings;
   if (bldgs) {
     for (let i = 0; i < bldgs.length; i++) {
@@ -2475,47 +2552,64 @@ export function syncGroundHeightFieldBuildings(
       const th = b.y ?? sampleMapTerrainHeight(map, cx, cz, mapTiles);
       const tx0 = clamp(Math.floor(minX / TILE_SIZE), 0, mapTiles - 1);
       const tz0 = clamp(Math.floor(minZ / TILE_SIZE), 0, mapTiles - 1);
-      const fp: StampedFootprint = {
-        x0: clamp(Math.floor(minX * scale), 0, texSize - 1),
-        x1: clamp(Math.ceil(maxX * scale) - 1, 0, texSize - 1),
-        z0: clamp(Math.floor(minZ * scale), 0, texSize - 1),
-        z1: clamp(Math.ceil(maxZ * scale) - 1, 0, texSize - 1),
-        topByte: encodeHeightFieldByte(th + baseHeight * progress),
-        tx0,
-        tz0,
-        tx1: clamp(tx0 + Math.max(1, Math.round(wTiles)) - 1, 0, mapTiles - 1),
-        tz1: clamp(tz0 + Math.max(1, Math.round(hTiles)) - 1, 0, mapTiles - 1),
-      };
+      const x0 = clamp(Math.floor(minX * scale), 0, texSize - 1);
+      const x1 = clamp(Math.ceil(maxX * scale) - 1, 0, texSize - 1);
+      const z0 = clamp(Math.floor(minZ * scale), 0, texSize - 1);
+      const z1 = clamp(Math.ceil(maxZ * scale) - 1, 0, texSize - 1);
+      const topByte = encodeHeightFieldByte(th + baseHeight * progress);
+      const tx1 = clamp(tx0 + Math.max(1, Math.round(wTiles)) - 1, 0, mapTiles - 1);
+      const tz1 = clamp(tz0 + Math.max(1, Math.round(hTiles)) - 1, 0, mapTiles - 1);
 
       const team = typeof b.team === 'number' ? b.team : 0;
-      if (ignoreFog || isFriendly(team)) {
-        live.push(fp);
+      const friendly = isFriendlyFn ? isFriendlyFn(team) : team === localTeam;
+      if (ignoreFog || friendly) {
+        let slot = live[liveCount];
+        if (!slot) {
+          slot = { x0: 0, z0: 0, x1: 0, z1: 0, topByte: 0, tx0: 0, tz0: 0, tx1: 0, tz1: 0 };
+          live[liveCount] = slot;
+        }
+        writeFootprint(slot, x0, x1, z0, z1, topByte, tx0, tz0, tx1, tz1);
+        liveCount++;
         continue;
       }
-      const key = b.id ?? `idx${i}`;
+
+      writeFootprint(enemyScratch, x0, x1, z0, z1, topByte, tx0, tz0, tx1, tz1);
+      const key = b.id ?? getFallbackEnemyKey(i);
       aliveEnemyKeys.add(key);
-      if (isFootprintVisible(sim, fp, mapTiles)) memory.set(key, fp);
+      if (isFootprintVisible(sim, enemyScratch, mapTiles)) {
+        const existing = memory.get(key);
+        if (existing) {
+          copyFootprint(existing, enemyScratch);
+        } else {
+          memory.set(key, {
+            x0,
+            x1,
+            z0,
+            z1,
+            topByte,
+            tx0,
+            tz0,
+            tx1,
+            tz1,
+          });
+        }
+      }
     }
   }
   if (ignoreFog) {
     memory.clear();
-  } else {
+  } else if (memory.size > 0) {
     for (const [key, fp] of memory) {
       if (!aliveEnemyKeys.has(key) && isFootprintVisible(sim, fp, mapTiles)) memory.delete(key);
     }
   }
 
   let sig = 17;
-  const hashFootprint = (fp: StampedFootprint): void => {
-    sig = (sig * 31 + fp.x0) | 0;
-    sig = (sig * 31 + fp.z0) | 0;
-    sig = (sig * 31 + fp.x1) | 0;
-    sig = (sig * 31 + fp.z1) | 0;
-    sig = (sig * 31 + fp.topByte) | 0;
-  };
-  for (let i = 0; i < live.length; i++) hashFootprint(live[i]);
-  for (const fp of memory.values()) hashFootprint(fp);
-  sig = (sig * 31 + live.length + memory.size * 977) | 0;
+  for (let i = 0; i < liveCount; i++) sig = hashFootprint(sig, live[i]);
+  if (memory.size > 0) {
+    for (const fp of memory.values()) sig = hashFootprint(sig, fp);
+  }
+  sig = (sig * 31 + liveCount + memory.size * 977) | 0;
 
   const terrainVer = sim?.terrainVersion ?? 0;
   if (!state.needsHeightUpload && sig === state.lastBuildingSig && terrainVer === state.lastHeightTerrainVer) {
@@ -2531,16 +2625,9 @@ export function syncGroundHeightFieldBuildings(
   for (let i = 0; i < texelCount; i++) {
     pixels[i * 2 + 1] = baseTop[i];
   }
-  const stamp = (fp: StampedFootprint): void => {
-    for (let pz = fp.z0; pz <= fp.z1; pz++) {
-      const row = pz * texSize;
-      for (let px = fp.x0; px <= fp.x1; px++) {
-        const o = (row + px) * 2 + 1;
-        if (fp.topByte > pixels[o]) pixels[o] = fp.topByte;
-      }
-    }
-  };
-  for (let i = 0; i < live.length; i++) stamp(live[i]);
-  for (const fp of memory.values()) stamp(fp);
+  for (let i = 0; i < liveCount; i++) stampFootprint(pixels, texSize, live[i]);
+  if (memory.size > 0) {
+    for (const fp of memory.values()) stampFootprint(pixels, texSize, fp);
+  }
   return true;
 }
