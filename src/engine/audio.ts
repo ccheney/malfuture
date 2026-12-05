@@ -517,6 +517,54 @@ const COMBAT_ALERT_RANK: Record<string, number> = {
 
 const FATIGUE_CATEGORIES = new Set<VoiceCategory>(['combat_alert', 'recon', 'relic_transit']);
 
+/** Localized Tier 2 cues whose spoken line is skipped while the spot is already on screen. */
+export const VIEWPORT_SUPPRESSIBLE_CUES: ReadonlySet<string> = new Set([
+  'enemy_detected',
+  'unit_under_attack',
+  'relic_dropped',
+]);
+
+export interface AnnounceVoiceEvent {
+  cue?: string | null;
+  voiced?: boolean;
+  voiceForTeam?: number;
+  wx?: number;
+  wz?: number;
+}
+
+export interface AnnounceVoiceContext {
+  gameOver: boolean;
+  /** True when the team is the viewer's own team or an ally. */
+  isOwnOrAlly: (team: number) => boolean;
+  /** True when the world position sits inside the inner part of the viewport. */
+  inViewport: (wx: number, wz: number) => boolean;
+}
+
+/**
+ * Decide, on the viewer's side, whether a sim `announce` event is spoken. The event itself
+ * (ping, toast, music, banter) is handled regardless; this only gates playAnnouncement().
+ */
+export function shouldVoiceAnnounceEvent(ev: AnnounceVoiceEvent, ctx: AnnounceVoiceContext): boolean {
+  const cue = ev.cue;
+  if (!cue || cue === 'path_blocked') return false;
+  if (ctx.gameOver) return false;
+  if (ev.voiced === false) {
+    const team = ev.voiceForTeam;
+    if (typeof team !== 'number' || !ctx.isOwnOrAlly(team)) return false;
+  }
+  if (
+    VIEWPORT_SUPPRESSIBLE_CUES.has(cue) &&
+    typeof ev.wx === 'number' &&
+    typeof ev.wz === 'number' &&
+    Number.isFinite(ev.wx) &&
+    Number.isFinite(ev.wz) &&
+    ctx.inViewport(ev.wx, ev.wz)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 const NON_CRITICAL_RAPID_CUES = new Set([
   'shot_tracer',
   'shot_shell',

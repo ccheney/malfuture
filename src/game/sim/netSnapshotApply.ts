@@ -249,7 +249,10 @@ export const netSnapshotApplyMethods = {
           if (hp < existing.hp) {
             existing.hitFlash = 1.0;
             if (existing.team === lt && this._simInitialized) {
-              this.pushAlertPing('attack', existing.x, existing.z, 'BASE UNDER ATTACK', 'under_attack');
+              // Same yard rule as the host path in combatDamage.ts: ping and toast, no second voice line
+              this.pushAlertPing('attack', existing.x, existing.z, 'BASE UNDER ATTACK', 'under_attack', undefined, {
+                voiced: existing.type !== 'yard',
+              });
             }
           }
           if (existing.team !== team) {

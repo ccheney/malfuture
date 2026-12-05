@@ -23,6 +23,7 @@ import {
 } from '../config.js';
 import type { FactionDef } from '../types.js';
 import type {
+  AlertPingOptions,
   SimAlertPing,
   SimBuildingState,
   SimBusAudioEvent,
@@ -659,9 +660,11 @@ export const economyMethods = {
     z: number,
     label: string,
     cue: string | null = null,
-    duration = 5.5
+    duration = 5.5,
+    opts: AlertPingOptions = {}
   ): SimAlertPing | null {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    const voiced = opts.voiced !== false;
     const now = this.time;
     const dedupRadius = kind === 'enemy' ? 24 : 20;
     const isRelicMilestone = cue === 'relic_secured' || cue === 'enemy_relic_socketed' || cue === 'relic_stolen';
@@ -689,7 +692,7 @@ export const economyMethods = {
 
     // Deduplicate same kind within spatial+temporal window, suppress unit_attack near recent base attack,
     // and suppress enemy_detected pings inside active combat zones
-    for (let i = 0; i < this._alertPingRecords.length; i++) {
+    for (let i = 0; !opts.bypassDedup && i < this._alertPingRecords.length; i++) {
       const r = this._alertPingRecords[i];
       const d = Math.hypot(r.x - x, r.z - z);
       if (r.kind === kind && d <= dedupRadius && now - r.time < dedupCooldown) {
@@ -725,7 +728,10 @@ export const economyMethods = {
 
     if (cue) {
       this._announceCooldowns[cue] = now;
-      this._emitAudioEvent({
+      // The event always carries its cue so the radar ping, toast, combat music and banter
+      // still fire. voiced: false asks the consumer to skip only the spoken line;
+      // voiceForTeam lets it voice the line anyway for that team and its allies.
+      const ev: SimBusAudioEvent = {
         kind: 'announce',
         cue,
         pingKind: kind,
@@ -733,7 +739,10 @@ export const economyMethods = {
         wx: x,
         wz: z,
         label: ping.label,
-      });
+      };
+      if (!voiced) ev.voiced = false;
+      if (typeof opts.voiceForTeam === 'number') ev.voiceForTeam = opts.voiceForTeam;
+      this._emitAudioEvent(ev);
     }
     return ping;
   },

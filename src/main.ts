@@ -14,7 +14,7 @@ import type {
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { WakeLockManager } from './engine/wakeLock.js';
-import { AudioEngine } from './engine/audio.js';
+import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import { createModelLibrary } from './assets/models.js';
@@ -2020,7 +2020,7 @@ async function main(): Promise<void> {
 
       if (!affordable) {
         hud.showToast?.(`Insufficient funds ($${effCost}) for ${getDefName(bDef, team.faction)}`, 2200);
-        audio.playAnnouncement?.('insufficient_funds', team.faction);
+        if (!sim?.gameOver) audio.playAnnouncement?.('insufficient_funds', team.faction);
         return;
       }
 
@@ -3393,9 +3393,9 @@ async function main(): Promise<void> {
         break;
     }
     if (ok) {
-      audio.playAnnouncement?.('voice_cmd_ack', localFaction);
+      if (!sim?.gameOver) audio.playAnnouncement?.('voice_cmd_ack', localFaction);
       hudRef?.showToast?.(`VOICE: ${cmd.canonicalLabel || cmd.action}`, 1800);
-    } else {
+    } else if (!sim?.gameOver) {
       audio.playAnnouncement?.('voice_cmd_denied', localFaction);
     }
     return ok;
@@ -3415,7 +3415,7 @@ async function main(): Promise<void> {
     },
     onUnrecognized: (transcript: string) => {
       const localFaction = sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom';
-      audio.playAnnouncement?.('voice_cmd_denied', localFaction);
+      if (!sim?.gameOver) audio.playAnnouncement?.('voice_cmd_denied', localFaction);
       if (transcript) {
         hudRef?.showToast?.(`Voice unrecognized: "${transcript}"`, 1800);
       }
@@ -3719,15 +3719,12 @@ async function main(): Promise<void> {
     return ANNOUNCE_TOASTS[cue];
   };
 
-  const VIEWPORT_SUPPRESSIBLE_CUES = new Set(['enemy_detected', 'unit_under_attack', 'relic_dropped']);
-  const isWorldPosInViewport = (wx: unknown, wz: unknown): boolean => {
-    if (typeof wx !== 'number' || typeof wz !== 'number' || !Number.isFinite(wx) || !Number.isFinite(wz)) {
-      return false;
-    }
+  const isWorldPosInViewport = (wx: number, wz: number): boolean => {
     const vw = gameCanvas?.clientWidth || window.innerWidth || 0;
     const vh = gameCanvas?.clientHeight || window.innerHeight || 0;
     if (vw <= 0 || vh <= 0) return false;
-    const proj = camera.worldToScreen(wx, 0, wz, vw, vh);
+    const wy = sim?.map?.getHeightAtWorld?.(wx, wz) ?? 0;
+    const proj = camera.worldToScreen(wx, Number.isFinite(wy) ? wy : 0, wz, vw, vh);
     if (!proj || !proj.visible) return false;
     return proj.x >= vw * 0.1 && proj.x <= vw * 0.9 && proj.y >= vh * 0.1 && proj.y <= vh * 0.9;
   };
@@ -3753,11 +3750,18 @@ async function main(): Promise<void> {
           case 'announce': {
             if (ev.cue === 'path_blocked') {
               audio.playAlert?.(fac);
-            } else if (ev.cue && !sim.gameOver) {
-              const suppressVoice = VIEWPORT_SUPPRESSIBLE_CUES.has(ev.cue) && isWorldPosInViewport(wx, wz);
-              if (!suppressVoice) {
-                audio.playAnnouncement?.(ev.cue, fac);
-              }
+            } else if (
+              ev.cue &&
+              shouldVoiceAnnounceEvent(
+                { cue: ev.cue, voiced: ev.voiced, voiceForTeam: ev.voiceForTeam, wx, wz },
+                {
+                  gameOver: Boolean(sim.gameOver),
+                  isOwnOrAlly: (team) => team === localTeam || Boolean(sim?.isAllyTeam?.(localTeam, team)),
+                  inViewport: isWorldPosInViewport,
+                }
+              )
+            ) {
+              audio.playAnnouncement?.(ev.cue, fac);
             }
             if (ev.pingKind) {
               audio.playRadarPing?.(ev.pingKind, fac);
@@ -4588,8 +4592,8 @@ async function main(): Promise<void> {
         defeatSequencePending = false;
         syncWebMcp();
         syncWakeLockWanted();
+        audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
         if (!replayManager.playback) {
-          audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
           audio.playAnnouncement?.(isVictory ? 'victory_signoff' : 'defeat_signoff', localFaction);
         }
         dialogs.openEndgame(endgamePayload);

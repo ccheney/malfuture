@@ -617,7 +617,20 @@ export interface SimBusAudioEvent {
   x?: number;
   z?: number;
   label?: string;
+  /** false: an announce event whose spoken line is skipped (ping, toast and sound still play). */
+  voiced?: boolean;
+  /** Voice the line anyway when this team is the viewer's team or an ally. */
+  voiceForTeam?: number;
   [key: string]: unknown;
+}
+
+export interface AlertPingOptions {
+  /** false keeps the ping and the announce event but asks the consumer not to speak the cue. */
+  voiced?: boolean;
+  /** Skip the spatial/temporal ping dedup (used for relic transit pings throttled per core). */
+  bypassDedup?: boolean;
+  /** Voice an unvoiced cue anyway for this team and its allies (decided by the consumer). */
+  voiceForTeam?: number;
 }
 
 export interface SimNetEvent {

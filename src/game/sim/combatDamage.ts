@@ -374,13 +374,10 @@ export const combatDamageMethods = {
     if (building.team === lt) {
       this.pushAlert('attack', 'BASE UNDER ATTACK!', building.x, building.z, lt);
       if (this._simInitialized) {
-        this.pushAlertPing(
-          'attack',
-          building.x,
-          building.z,
-          'BASE UNDER ATTACK',
-          building.type === 'yard' ? null : 'under_attack'
-        );
+        // A yard hit keeps its ping, toast and sound; yard_under_attack / yard_critical own the yard's voice
+        this.pushAlertPing('attack', building.x, building.z, 'BASE UNDER ATTACK', 'under_attack', undefined, {
+          voiced: building.type !== 'yard',
+        });
       }
     }
     if (building.hp <= 0) {
