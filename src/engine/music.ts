@@ -2302,6 +2302,8 @@ export class MusicEngine {
     if ((sim.tick ?? 0) < 4) return null;
     const fog = sim.fog as { isExplored: (tx: number, tz: number) => boolean };
     const size = sim.map.size || 192;
+    // A discovery cue waits while the intro stinger still rings, so the two never play over each other
+    if (this._discoverySeeded && this.isIntroStingerAudible()) return null;
     const seeding = !this._discoverySeeded;
     this._discoverySeeded = true;
 
@@ -2435,6 +2437,12 @@ export class MusicEngine {
       audio.load?.();
     }
     return audio;
+  }
+
+  /** True while the intro stinger is playing (including its skip fade). */
+  isIntroStingerAudible(): boolean {
+    const el = this._introStingerEl;
+    return Boolean(el && !el.paused && !el.ended && el.volume > 0);
   }
 
   /** Fetch the map's stinger during warm-up so the hit is not late on first play. */
