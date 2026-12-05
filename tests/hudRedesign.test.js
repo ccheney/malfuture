@@ -191,3 +191,15 @@ test('power buttons have four distinct states and the cooldown fill starts full 
   assert.match(rule[1], /border-style:\s*solid/);
   assert.match(rule[1], /opacity:\s*1/);
 });
+
+test('surrender: one two-step control in the menu, hidden during replay playback (#143)', async () => {
+  const { isCommandMenuSurrenderShown } = await import('../src/ui/dialogs.js');
+  assert.equal(isCommandMenuSurrenderShown(true, true), true);
+  assert.equal(isCommandMenuSurrenderShown(true, false), false, 'replay playback has no team to surrender');
+  assert.equal(isCommandMenuSurrenderShown(false, true), false);
+  const html = read('index.html');
+  assert.equal((html.match(/id="btn-[a-z-]*surrender"/g) || []).length, 1, 'only #btn-surrender remains');
+  assert.ok(!html.includes('btn-lobby-surrender'));
+  assert.ok(!read('src', 'ui', 'dialogs.ts').includes('btnLobbySurrender'));
+  assert.match(read('src', 'main.ts'), /canSurrender: !replayManager\.playback/);
+});

@@ -230,6 +230,11 @@ export function getDebriefTeamRows(
   });
 }
 
+/** The menu's surrender item shows in a live match with a team to surrender (not replay playback). */
+export function isCommandMenuSurrenderShown(hasActiveMatch: boolean, canSurrender: boolean): boolean {
+  return Boolean(hasActiveMatch && canSurrender);
+}
+
 export interface ManualHotkeyEntry {
   category: 'SELECT' | 'ORDERS' | 'CAMERA' | 'GROUPS' | 'SYSTEM';
   keys: readonly string[];
@@ -751,7 +756,6 @@ export class DialogsController {
   onReplay: (config?: unknown) => void;
   onUiClick: () => void;
   onSurrender: () => void;
-  _surrenderResetTimer: ReturnType<typeof setTimeout> | null;
   onCommandMenuAction: (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => void;
   onFactionPreview: (factionId: string) => void;
   onSettingsChange: (patch: DialogsSettingsState) => void;
@@ -800,7 +804,6 @@ export class DialogsController {
   btnLobbySettings: HTMLButtonElement | null;
   btnLobbySaves: HTMLButtonElement | null;
   btnLobbyHelp: HTMLButtonElement | null;
-  btnLobbySurrender: HTMLButtonElement | null;
 
   lobbyModeToggle: HTMLElement | null;
   lobbyTheaterPanel: HTMLElement | null;
@@ -1068,7 +1071,6 @@ export class DialogsController {
     this.onReplay = onReplay || (() => {});
     this.onUiClick = onUiClick || (() => {});
     this.onSurrender = onSurrender || (() => {});
-    this._surrenderResetTimer = null;
     this.onCommandMenuAction = onCommandMenuAction || (() => {});
     this.onFactionPreview = onFactionPreview || (() => {});
     this.onSettingsChange = onSettingsChange || (() => {});
@@ -1118,7 +1120,6 @@ export class DialogsController {
     this.btnLobbySettings = document.getElementById('btn-lobby-settings') as HTMLButtonElement | null;
     this.btnLobbySaves = document.getElementById('btn-lobby-saves') as HTMLButtonElement | null;
     this.btnLobbyHelp = document.getElementById('btn-lobby-help') as HTMLButtonElement | null;
-    this.btnLobbySurrender = document.getElementById('btn-lobby-surrender') as HTMLButtonElement | null;
 
     this.lobbyModeToggle = document.getElementById('lobby-mode-toggle');
     this.lobbyTheaterPanel = document.querySelector<HTMLElement>('.lobby-theater-panel');
@@ -1851,28 +1852,6 @@ export class DialogsController {
     this.btnLobbyHelp?.addEventListener('click', () => {
       this.onUiClick();
       this.openHelp({ currentlyPaused: true });
-    });
-
-    this.btnLobbySurrender?.addEventListener('click', () => {
-      if (!this.btnLobbySurrender) return;
-      this.onUiClick();
-      if (this.btnLobbySurrender.classList.contains('confirming')) {
-        if (this._surrenderResetTimer !== null) clearTimeout(this._surrenderResetTimer);
-        this.btnLobbySurrender.classList.remove('confirming');
-        this.btnLobbySurrender.textContent = 'SURRENDER';
-        if (this.skirmishDialog?.open) this.skirmishDialog.close('cancel');
-        this.onSurrender();
-      } else {
-        this.btnLobbySurrender.classList.add('confirming');
-        this.btnLobbySurrender.textContent = 'CONFIRM SURRENDER?';
-        if (this._surrenderResetTimer !== null) clearTimeout(this._surrenderResetTimer);
-        this._surrenderResetTimer = setTimeout(() => {
-          if (this.btnLobbySurrender) {
-            this.btnLobbySurrender.classList.remove('confirming');
-            this.btnLobbySurrender.textContent = 'SURRENDER';
-          }
-        }, 3500);
-      }
     });
 
     this.btnResumeAutosave?.addEventListener('click', () => {
@@ -3990,11 +3969,6 @@ export class DialogsController {
     if (this.btnResumeSkirmish) {
       this.btnResumeSkirmish.hidden = !(isPauseMenu && this.hasActiveMatch);
     }
-    if (this.btnLobbySurrender) {
-      this.btnLobbySurrender.hidden = !(isPauseMenu && this.hasActiveMatch);
-      this.btnLobbySurrender.classList.remove('confirming');
-      this.btnLobbySurrender.textContent = 'SURRENDER';
-    }
     this._renderLobbyAll();
     this.skirmishDialog.showModal();
     this.onPauseChange(true);
@@ -4078,11 +4052,14 @@ export class DialogsController {
     isOnline = false,
     matchTimeSec = 0,
     subtitle = '',
+    canSurrender = true,
   }: {
     currentlyPaused?: boolean;
     isOnline?: boolean;
     matchTimeSec?: number;
     subtitle?: string;
+    /** False during replay playback: there is no team to surrender. */
+    canSurrender?: boolean;
   } = {}): void {
     if (!this.commandMenuDialog || this.commandMenuDialog.open) return;
     this._commandMenuReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -4100,7 +4077,7 @@ export class DialogsController {
       this.commandMenuFooter.textContent = subtitle || 'SECTOR SKIRMISH';
     }
     if (this.btnMenuSurrender) {
-      this.btnMenuSurrender.hidden = !this.hasActiveMatch;
+      this.btnMenuSurrender.hidden = !isCommandMenuSurrenderShown(this.hasActiveMatch, canSurrender);
     }
     this.commandMenuDialog.showModal();
     if (!isOnline) {

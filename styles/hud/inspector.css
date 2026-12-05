@@ -617,18 +617,6 @@
   color: #ffe0db;
 }
 
-.surrender-btn {
-  border-color: rgba(255, 71, 87, 0.55);
-  color: #ffb8bf;
-}
-
-.surrender-btn.confirming {
-  background: rgba(255, 71, 87, 0.34);
-  border-color: #ff4757;
-  color: #ffffff;
-  animation: readyPulse 0.55s infinite alternate;
-}
-
 /* Bottom-Center 562x84 Tactical Dock: Squads + Commander Powers (#135) */
 .tactical-dock {
   position: fixed;
