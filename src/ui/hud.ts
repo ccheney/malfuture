@@ -4019,12 +4019,20 @@ export class HUDController {
     const fps = metrics.fps ? metrics.fps.toFixed(1) : '60.0';
     const simMs = metrics.simMs ? metrics.simMs.toFixed(2) : '0.00';
     const renderMs = metrics.renderMs ? metrics.renderMs.toFixed(2) : '0.00';
+    const tick = sim.tick || 0;
+
+    const fpsEl = document.getElementById('dbg-fps');
+    const simEl = document.getElementById('dbg-sim');
+    const renderEl = document.getElementById('dbg-render');
+    const tickEl = document.getElementById('dbg-tick');
+    if (fpsEl) fpsEl.textContent = fps;
+    if (simEl) simEl.innerHTML = `${simMs}<span class="debug-unit"> ms</span>`;
+    if (renderEl) renderEl.innerHTML = `${renderMs}<span class="debug-unit"> ms</span>`;
+    if (tickEl) tickEl.textContent = String(tick);
+
     this.debugText.textContent =
-      `FPS: ${fps}\n` +
-      `SIM: ${simMs} ms | RENDER: ${renderMs} ms\n` +
-      `UNITS: ${units} | BLDG: ${buildings} | TEAMS: ${aliveTeams}/${totalTeams}\n` +
-      `TICK: ${sim.tick || 0} | MAP: ${sim.map?.id || sim.mapId || 'rustbasin'}\n` +
-      `CAM: (${(metrics.camX || 0).toFixed(1)}, ${(metrics.camZ || 0).toFixed(1)}) H=${(metrics.camH || 0).toFixed(1)}`;
+      `UNITS ${units} · BLDG ${buildings} · TEAMS ${aliveTeams}/${totalTeams} · MAP ${sim.map?.id || sim.mapId || 'rustbasin'}\n` +
+      `CAM (${(metrics.camX || 0).toFixed(1)}, ${(metrics.camZ || 0).toFixed(1)}) H=${(metrics.camH || 0).toFixed(1)}`;
   }
 
   renderOverlay(

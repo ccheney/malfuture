@@ -432,6 +432,7 @@ export class ExpansionHud {
     const hudHost =
       opts.topHud ||
       opts.hudContainer ||
+      document.getElementById('hud-intel-column') ||
       document.getElementById('top-left-hud') ||
       opts.app ||
       this.root ||
@@ -477,6 +478,7 @@ export class ExpansionHud {
       } else {
         const el = document.createElement('section');
         el.id = 'relic-vault-strip';
+        el.className = 'pl';
         el.setAttribute('aria-label', 'Singularity Core Vault');
         el.hidden = true;
         el.innerHTML = `
@@ -937,7 +939,7 @@ export class ExpansionHud {
       } else {
         const el = document.createElement('div');
         el.id = 'owned-anchors-strip';
-        el.className = 'owned-anchors-strip';
+        el.className = 'pl owned-anchors-strip';
         el.hidden = true;
         el.innerHTML = `
           <div class="owned-anchors-head">

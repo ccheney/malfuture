@@ -644,29 +644,62 @@
   display: none;
 }
 
-/* Debug Telemetry Panel */
+/* Left-Edge 296px Intel Column & 4-Cell Debug Telemetry Plate (#137) */
+.hud-intel-column {
+  position: fixed;
+  left: 12px;
+  top: 100px;
+  width: 296px;
+  z-index: 17;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.hud-intel-column > * {
+  pointer-events: auto;
+}
+
 .debug-panel {
-  padding: 8px 10px;
-  background: rgba(7, 11, 17, 0.92);
-  color: var(--viridian);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  min-width: 240px;
+  position: relative;
+  width: 100%;
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 10px;
+  color: var(--chalk);
 }
 
 .debug-panel[hidden] {
   display: none;
 }
 
-.debug-title {
-  font-family: var(--font-display);
-  color: var(--voltaic);
-  letter-spacing: 0.08em;
-  margin-bottom: 4px;
+.debug-cell {
+  min-width: 0;
 }
 
-#debug-text {
+.debug-val {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--chalk);
+}
+
+.debug-fps {
+  color: var(--acid-lime);
+}
+
+.debug-unit {
+  font-size: 10px;
+  color: var(--muted-txt);
+}
+
+.debug-lines {
+  grid-column: 1 / -1;
   margin: 0;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--muted-txt);
   white-space: pre-wrap;
 }
 

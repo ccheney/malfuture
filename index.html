@@ -204,7 +204,7 @@
     <canvas id="game-canvas" content="drawable"></canvas>
     <canvas id="ui-overlay"></canvas>
     <div id="virtual-cursor-overlay" class="virtual-cursor-overlay" hidden aria-hidden="true" style="position:fixed;left:0;top:0;width:24px;height:24px;margin:-12px 0 0 -12px;pointer-events:none;z-index:10000;border:1.5px solid #2cf6ff;border-radius:50%;box-shadow:0 0 8px rgba(44,246,255,0.55);display:none;will-change:transform;contain:layout style;"><span style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#a8ff4a;border-radius:50%;"></span></div>
-    <aside id="holo-comms-panel" class="holo-comms-panel" role="status" aria-live="polite" aria-label="Tactical Holo-Comms"></aside>
+    <aside id="holo-comms-panel" class="pl holo-comms-panel" role="status" aria-live="polite" aria-label="Tactical Holo-Comms"></aside>
     <div id="cataclysm-cinematic-overlay" class="cataclysm-cinematic-overlay" hidden aria-hidden="true">
       <div class="cataclysm-cinema-bar cataclysm-cinema-bar-top"></div>
       <div class="cataclysm-cinema-banner">
@@ -414,11 +414,19 @@
         <button type="button" id="btn-replay-exit" class="comic-btn strip-btn danger-btn">EXIT</button>
       </div>
 
-      <!-- Debug Stats Overlay (toggled via F) -->
-      <aside id="debug-panel" class="comic-panel debug-panel" hidden aria-label="Debug Metrics">
-        <div class="debug-title">TELEMETRY</div>
-        <pre id="debug-text"></pre>
+      <!-- Debug Stats Overlay merged into Left Intel Column (#137) -->
+    </div>
+
+    <!-- Left-Edge 296px Intel Column: Debug Telemetry + Core Vault + Owned Anchors (#137) -->
+    <div id="hud-intel-column" class="hud-intel-column">
+      <aside id="debug-panel" class="pl debug-panel" hidden aria-label="Telemetry Overlay">
+        <div class="debug-cell"><div class="lb">FPS</div><div id="dbg-fps" class="nm debug-val debug-fps">60.0</div></div>
+        <div class="debug-cell"><div class="lb">SIM</div><div id="dbg-sim" class="nm debug-val">0.00<span class="debug-unit"> ms</span></div></div>
+        <div class="debug-cell"><div class="lb">RENDER</div><div id="dbg-render" class="nm debug-val">0.00<span class="debug-unit"> ms</span></div></div>
+        <div class="debug-cell"><div class="lb">TICK</div><div id="dbg-tick" class="nm debug-val">0</div></div>
+        <pre id="debug-text" class="nm debug-lines"></pre>
       </aside>
+      <div id="expansion-hud-dock" class="expansion-hud-dock"></div>
     </div>
 
     <!-- Zone 3: Bottom-Left Tactical Dock + Selected Inspector Stack -->
