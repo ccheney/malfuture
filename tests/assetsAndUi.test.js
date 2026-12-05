@@ -25,6 +25,7 @@ import {
   WAVE2_DOCTRINES,
 } from '../src/game/config.js';
 import { DIRECTIVES, DOCTRINES } from '../src/game/strategySystem.js';
+import { FACTION_LORE } from '../src/game/factionLore.js';
 import { FACTION_HOLO_PROFILES } from '../src/ui/holoComms.js';
 import { FACTION_AI_PERSONAS } from '../src/ai/localAi.js';
 import { generateMap } from '../src/game/mapGen.js';
@@ -994,11 +995,7 @@ test('Entity Stats Inspector: descriptions, live boosted stats & modifier badges
     'Optics Tank range must show buff state'
   );
   assert.ok(
-    boostedInfo.buffs.some(
-      (m) =>
-        m.label.includes(getDefName(RESEARCH.upg_voltaic_ammo, 'ironbloom')) ||
-        m.label.includes(getDefShort(RESEARCH.upg_sat_optics, 'ironbloom'))
-    ),
+    boostedInfo.buffs.some((m) => m.label.includes('Depleted-Slag Shells') || m.label.includes('STARLINK FC')),
     'Tank buffs list active faction-themed research'
   );
 
@@ -3045,47 +3042,32 @@ test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preser
   assert.equal(dIds.length, 3);
 
   for (const fac of PLAYABLE_FACTIONS) {
-    // 27 buildings
-    for (const id of bIds) {
-      const def = BUILDINGS[id];
-      const name = getDefName(def, fac);
-      const short = getDefShort(def, fac);
-      const desc = getDefDesc(def, fac);
-      assert.ok(name.length > 0 && name !== id, `Building ${id} missing themed name for ${fac}`);
-      assert.ok(short.length > 0, `Building ${id} missing short name for ${fac}`);
-      assert.ok(desc.length > 10, `Building ${id} missing description for ${fac}`);
+    // Every id needs its own lore entry: getDefName falls back to the base name, so check FACTION_LORE itself.
+    const lore = FACTION_LORE[fac];
+    for (const [table, ids] of [
+      ['buildings', bIds],
+      ['units', uIds],
+      ['research', rIds],
+      ['powers', pIds],
+      ['directives', dIds],
+    ]) {
+      for (const id of ids) {
+        const entry = Object.hasOwn(lore[table], id) ? lore[table][id] : null;
+        assert.ok(entry, `${fac} ${table}.${id} has no lore entry`);
+        assert.ok(typeof entry.name === 'string' && entry.name.length > 0, `${fac} ${table}.${id} name`);
+        assert.ok(typeof entry.short === 'string' && entry.short.length > 0, `${fac} ${table}.${id} short`);
+        assert.ok(typeof entry.desc === 'string' && entry.desc.length > 10, `${fac} ${table}.${id} desc`);
+      }
+      assert.deepEqual(Object.keys(lore[table]).sort(), [...ids].sort(), `${fac} ${table} has no extra ids`);
     }
-    // 18 units
-    for (const id of uIds) {
-      const def = UNITS[id];
-      const name = getDefName(def, fac);
-      const short = getDefShort(def, fac);
-      const desc = getDefDesc(def, fac);
-      assert.ok(name.length > 0 && name !== id, `Unit ${id} missing themed name for ${fac}`);
-      assert.ok(short.length > 0, `Unit ${id} missing short name for ${fac}`);
-      assert.ok(desc.length > 10, `Unit ${id} missing description for ${fac}`);
-    }
-    // 14 research upgrades
-    for (const id of rIds) {
-      const def = RESEARCH[id];
-      assert.ok(getDefName(def, fac).length > 0, `Research ${id} missing name for ${fac}`);
-      assert.ok(getDefShort(def, fac).length > 0, `Research ${id} missing short for ${fac}`);
-      assert.ok(getDefDesc(def, fac).length > 10, `Research ${id} missing desc for ${fac}`);
-    }
-    // 3 powers
-    for (const id of pIds) {
-      const def = POWERS[id];
-      assert.ok(getDefName(def, fac).length > 0, `Power ${id} missing name for ${fac}`);
-      assert.ok(getDefShort(def, fac).length > 0, `Power ${id} missing short for ${fac}`);
-      assert.ok(getDefDesc(def, fac).length > 10, `Power ${id} missing desc for ${fac}`);
-    }
-    // 3 directives
-    for (const id of dIds) {
-      const dt = getDirectiveText(id, fac);
-      assert.ok(
-        dt.name.length > 0 && dt.short.length > 0 && dt.desc.length > 10,
-        `Directive ${id} incomplete for ${fac}`
-      );
+    // The edict research and the edict carry one name each (issue table D).
+    for (const [researchId, directiveId] of [
+      ['upg_edict_overdrive', 'martial_overdrive'],
+      ['upg_edict_silent_grid', 'silent_grid'],
+      ['upg_edict_scorched', 'scorched_earth'],
+    ]) {
+      assert.equal(lore.research[researchId].name, lore.directives[directiveId].name, `${fac} ${researchId} name`);
+      assert.equal(lore.research[researchId].short, lore.directives[directiveId].short, `${fac} ${researchId} short`);
     }
     // 4 yard tiers, 3 vet ranks, 4 sidebar tabs, callsigns, era headers
     const tierNames = [1, 2, 3, 4].map((t) => getYardTierName(t, fac));
@@ -3152,4 +3134,38 @@ test('Tech tree unlock chips come from the definitions: every chip lists its nod
   assert.deepEqual(ids('helipad'), ['gunship']);
   // Every unit is reachable from some node.
   for (const id of Object.keys(UNITS)) assert.ok(seen.has(id), `${id} has a chip`);
+});
+
+test('Issue #125: FACTION_LORE matches the approved name tables A to E cell by cell', () => {
+  const approved = JSON.parse(
+    fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'factionLoreIssue125.json'), 'utf8')
+  );
+  const diffs = [];
+  const cmp = (where, got, want) => {
+    if (got !== want) diffs.push(`${where}: ${JSON.stringify(got)} (approved ${JSON.stringify(want)})`);
+  };
+  let cells = 0;
+  for (const fac of PLAYABLE_FACTIONS) {
+    const want = approved[fac];
+    const lore = FACTION_LORE[fac];
+    for (const table of ['units', 'buildings', 'powers', 'research', 'directives']) {
+      for (const [id, entry] of Object.entries(want[table])) {
+        cmp(`${fac} ${table}.${id}.name`, lore[table][id]?.name, entry.name);
+        cmp(`${fac} ${table}.${id}.short`, lore[table][id]?.short, entry.short);
+        cells += 2;
+      }
+    }
+    for (const [tier, name] of Object.entries(want.yardTiers)) {
+      cmp(`${fac} yardTiers.${tier}`, lore.yardTiers[tier], name);
+      cells += 1;
+    }
+    want.veterancy.forEach((name, i) => cmp(`${fac} veterancy.${i}`, lore.veterancy[i], name));
+    ['structures', 'droids', 'vehicles', 'research'].forEach((tab, i) =>
+      cmp(`${fac} uiTabs.${tab}`, lore.uiTabs[tab], want.uiTabs[i])
+    );
+    cmp(`${fac} callsign`, lore.callsign, want.callsign);
+    cells += 3 + 4 + 1;
+  }
+  assert.equal(cells, 5 * (2 * (18 + 27 + 3 + 14 + 3) + 4 + 8));
+  assert.deepEqual(diffs, []);
 });
