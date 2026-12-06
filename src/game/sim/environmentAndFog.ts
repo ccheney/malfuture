@@ -14,15 +14,16 @@ import { getStarlinkPositions } from './buildingsAndPowers.js';
 export const environmentAndFogMethods = {
   _initStartingForces(this: Simulation): void {
     const spawns = this.map.spawns || [];
-    const teamCount = Math.min(this.teams.length, spawns.length);
     const centerTile = MAP_SIZE * 0.5;
     const yw = BUILDINGS.yard?.w || 4;
     const yh = BUILDINGS.yard?.h || 4;
     const rw = BUILDINGS.refinery?.w || 4;
     const rh = BUILDINGS.refinery?.h || 3;
 
-    for (let team = 0; team < teamCount; team++) {
-      const spawn = spawns[team];
+    let spawnIdx = 0;
+    for (let team = 0; team < this.teams.length; team++) {
+      if (this.teams[team]?.isWaveDirector) continue;
+      const spawn = spawns[spawnIdx++];
       if (!spawn) continue;
 
       // Construction Yard (BUILDINGS.yard.w x BUILDINGS.yard.h, e.g. 4x4) centered at spawn
@@ -31,7 +32,7 @@ export const environmentAndFogMethods = {
       this.placeBuilding(team, 'yard', yardTx, yardTz, { free: true, instant: true });
 
       // Starting Refinery (BUILDINGS.refinery.w x BUILDINGS.refinery.h, e.g. 4x3) adjacent without overlapping Yard
-      const isClassic2P = teamCount === 2 && (team === 0 || team === 1);
+      const isClassic2P = spawns.length === 2 && this.teams.length === 2 && (team === 0 || team === 1);
       const dxCenter = centerTile - spawn.tx;
       const dzCenter = centerTile - spawn.tz;
       const dLen = Math.hypot(dxCenter, dzCenter) || 1;
@@ -197,12 +198,14 @@ export const environmentAndFogMethods = {
     }
 
     // Initialize fair per-team Fog of War for AI & non-local teams around their own spawn
+    let nonDirectorSpawnIdx = 0;
     for (let t = 0; t < this.teams.length; t++) {
-      if (t === lt) continue;
+      const isDirector = Boolean(this.teams[t]?.isWaveDirector);
+      const sp = isDirector ? undefined : this.map.spawns?.[nonDirectorSpawnIdx++];
+      if (t === lt || isDirector) continue;
       const tFog = this.teamFogs?.[t];
       if (!tFog) continue;
       tFog.update(this, t);
-      const sp = this.map.spawns?.[t];
       if (sp) tFog.revealCircle(sp.tx + 0.5, sp.tz + 0.5, 16);
       tFog.version++;
     }

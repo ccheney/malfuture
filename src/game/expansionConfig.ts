@@ -6,6 +6,14 @@
  */
 
 import { MAP_SIZE } from '../engine/math.js';
+import type {
+  FactionId,
+  SiegeConfig,
+  SiegeDefeatRule,
+  SiegeDifficulty,
+  SiegeVariant,
+  WaveThreatClass,
+} from './types.js';
 
 export const MUTATOR_DEFAULTS = {
   relics: true,
@@ -541,3 +549,347 @@ export const STARFIRE_CONFIG = {
   colorHex: '#ffe680',
   accentHex: '#ff48d8',
 };
+
+export interface SiegeVariantSpec {
+  id: SiegeVariant;
+  label: string;
+  targetWaves: number | null;
+  allowWonderVictory: boolean;
+  suppressRelicVictory: boolean;
+}
+
+export interface SiegeDifficultySpec {
+  id: SiegeDifficulty;
+  label: string;
+  graceSec: number;
+  baseBudget: number;
+  budgetGrowthLinear: number;
+  budgetGrowthQuad: number;
+  budgetMult: number;
+  veterancyChance: number;
+  eliteChance: number;
+  multiVectorProb: number;
+}
+
+export interface SiegeDefeatRuleSpec {
+  id: SiegeDefeatRule;
+  label: string;
+  desc: string;
+}
+
+export interface SiegePhasePoolSpec {
+  phase: number;
+  id: string;
+  name: string;
+  minWave: number;
+  maxWave: number | null;
+  threatClass: WaveThreatClass;
+  minVectors: number;
+  maxVectors: number;
+  units: readonly string[];
+  bossUnit?: string;
+}
+
+export interface SiegeFactionTraitSpec {
+  id: FactionId;
+  name: string;
+  shortName: string;
+  traitName: string;
+  traitDesc: string;
+  color: string;
+  secondaryColor: string;
+  preferredUnits: readonly string[];
+}
+
+export const SIEGE_VALID_UNITS = [
+  'droid',
+  'rocket',
+  'scout',
+  'tank',
+  'flamer',
+  'skimmer',
+  'engineer',
+  'gunship',
+  'swarmer',
+  'empwalker',
+  'purge',
+  'siege',
+  'railgun',
+  'leviathan',
+] as const;
+
+export const SIEGE_PROTOCOL_CONFIG: {
+  defaults: SiegeConfig;
+  variants: Record<SiegeVariant, SiegeVariantSpec>;
+  difficulties: Record<SiegeDifficulty, SiegeDifficultySpec>;
+  defeatRules: Record<SiegeDefeatRule, SiegeDefeatRuleSpec>;
+  coopMultipliers: Record<1 | 2 | 3 | 4, number>;
+  timing: {
+    telegraphSec: number;
+    lullBaseSec: number;
+    lullDecayPerWaveSec: number;
+    lullMinSec: number;
+    subWaveSpanMinSec: number;
+    subWaveSpanMaxSec: number;
+    bossFirstWave: number;
+    bossIntervalWaves: number;
+  };
+  unitRoster: readonly (typeof SIEGE_VALID_UNITS)[number][];
+  phases: readonly SiegePhasePoolSpec[];
+  factions: Record<FactionId, SiegeFactionTraitSpec>;
+  factionRotation: readonly FactionId[];
+} = {
+  defaults: {
+    variant: 'endless',
+    difficulty: 'standard',
+    defeatRule: 'essential',
+  },
+  variants: {
+    endless: {
+      id: 'endless',
+      label: 'Endless Siege',
+      targetWaves: null,
+      allowWonderVictory: false,
+      suppressRelicVictory: true,
+    },
+    holdout_15: {
+      id: 'holdout_15',
+      label: 'Holdout — 15 Waves',
+      targetWaves: 15,
+      allowWonderVictory: true,
+      suppressRelicVictory: false,
+    },
+    holdout_20: {
+      id: 'holdout_20',
+      label: 'Holdout — 20 Waves',
+      targetWaves: 20,
+      allowWonderVictory: true,
+      suppressRelicVictory: false,
+    },
+  },
+  difficulties: {
+    standard: {
+      id: 'standard',
+      label: 'Standard',
+      graceSec: 180,
+      baseBudget: 1000,
+      budgetGrowthLinear: 0.3,
+      budgetGrowthQuad: 0.045,
+      budgetMult: 1.0,
+      veterancyChance: 0.05,
+      eliteChance: 0.0,
+      multiVectorProb: 0.25,
+    },
+    hard: {
+      id: 'hard',
+      label: 'Hard',
+      graceSec: 160,
+      baseBudget: 1200,
+      budgetGrowthLinear: 0.32,
+      budgetGrowthQuad: 0.048,
+      budgetMult: 1.2,
+      veterancyChance: 0.15,
+      eliteChance: 0.03,
+      multiVectorProb: 0.45,
+    },
+    brutal: {
+      id: 'brutal',
+      label: 'Brutal',
+      graceSec: 140,
+      baseBudget: 1450,
+      budgetGrowthLinear: 0.35,
+      budgetGrowthQuad: 0.052,
+      budgetMult: 1.45,
+      veterancyChance: 0.3,
+      eliteChance: 0.1,
+      multiVectorProb: 0.65,
+    },
+    nightmare: {
+      id: 'nightmare',
+      label: 'Nightmare',
+      graceSec: 120,
+      baseBudget: 1750,
+      budgetGrowthLinear: 0.38,
+      budgetGrowthQuad: 0.056,
+      budgetMult: 1.75,
+      veterancyChance: 0.5,
+      eliteChance: 0.22,
+      multiVectorProb: 0.85,
+    },
+  },
+  defeatRules: {
+    essential: {
+      id: 'essential',
+      label: 'Essential Base',
+      desc: 'Defeated when all essential structures and MCVs are destroyed.',
+    },
+    all_buildings: {
+      id: 'all_buildings',
+      label: 'Every Structure',
+      desc: 'Defeated only when every structure of any type and all MCVs are destroyed.',
+    },
+  },
+  coopMultipliers: {
+    1: 1.0,
+    2: 1.75,
+    3: 2.45,
+    4: 3.1,
+  },
+  timing: {
+    telegraphSec: 30,
+    lullBaseSec: 95,
+    lullDecayPerWaveSec: 3.5,
+    lullMinSec: 30,
+    subWaveSpanMinSec: 15,
+    subWaveSpanMaxSec: 25,
+    bossFirstWave: 10,
+    bossIntervalWaves: 5,
+  },
+  unitRoster: SIEGE_VALID_UNITS,
+  phases: [
+    {
+      phase: 1,
+      id: 'probes',
+      name: 'Perimeter Probes',
+      minWave: 1,
+      maxWave: 3,
+      threatClass: 'probe',
+      minVectors: 1,
+      maxVectors: 1,
+      units: ['droid', 'rocket', 'scout'],
+    },
+    {
+      phase: 2,
+      id: 'armor_breach',
+      name: 'Armor & Breach',
+      minWave: 4,
+      maxWave: 6,
+      threatClass: 'armor',
+      minVectors: 1,
+      maxVectors: 2,
+      units: ['tank', 'flamer', 'skimmer', 'engineer', 'droid', 'rocket'],
+    },
+    {
+      phase: 3,
+      id: 'electronic_air',
+      name: 'Electronic & Air Warfare',
+      minWave: 7,
+      maxWave: 10,
+      threatClass: 'air_emp',
+      minVectors: 2,
+      maxVectors: 2,
+      units: ['gunship', 'swarmer', 'empwalker', 'purge', 'tank', 'rocket'],
+      bossUnit: 'leviathan',
+    },
+    {
+      phase: 4,
+      id: 'heavy_siege',
+      name: 'Heavy Siege & Bosses',
+      minWave: 11,
+      maxWave: 15,
+      threatClass: 'siege',
+      minVectors: 2,
+      maxVectors: 3,
+      units: ['siege', 'railgun', 'tank', 'gunship', 'swarmer', 'empwalker', 'purge', 'flamer'],
+      bossUnit: 'leviathan',
+    },
+    {
+      phase: 5,
+      id: 'endless_overdrive',
+      name: 'Endless Overdrive',
+      minWave: 16,
+      maxWave: null,
+      threatClass: 'overdrive',
+      minVectors: 3,
+      maxVectors: 4,
+      units: SIEGE_VALID_UNITS,
+      bossUnit: 'leviathan',
+    },
+  ],
+  factionRotation: ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'],
+  factions: {
+    ironbloom: {
+      id: 'ironbloom',
+      name: 'Ironbloom Syndicate',
+      shortName: 'IRONBLOOM',
+      traitName: 'Blast-Plate Spearhead',
+      traitDesc: '+15% hull integrity and +5% firepower across armored siege columns.',
+      color: '#e25236',
+      secondaryColor: '#e8b339',
+      preferredUnits: ['tank', 'siege', 'droid', 'leviathan'],
+    },
+    glassbone: {
+      id: 'glassbone',
+      name: 'Glassbone Collective',
+      shortName: 'GLASSBONE',
+      traitName: 'Prism Blitzkrieg',
+      traitDesc: '+15% speed on fast flankers, skimmers, and precision beam batteries.',
+      color: '#2b9bf0',
+      secondaryColor: '#f5c438',
+      preferredUnits: ['scout', 'skimmer', 'railgun', 'gunship'],
+    },
+    chitin: {
+      id: 'chitin',
+      name: 'Chitin Covenant',
+      shortName: 'CHITIN',
+      traitName: 'Symbiotic Swarm Tide',
+      traitDesc: 'High-density bio-swarm waves with Vitrix crystal regeneration.',
+      color: '#c842ff',
+      secondaryColor: '#9eff38',
+      preferredUnits: ['droid', 'swarmer', 'purge', 'flamer'],
+    },
+    aurelia: {
+      id: 'aurelia',
+      name: 'Aurelia Directorate',
+      shortName: 'AURELIA',
+      traitName: 'Orbital Precision Wing',
+      traitDesc: 'Hover-skimmers, EMP disruptors, and coordinated air gunship strikes.',
+      color: '#dce8f5',
+      secondaryColor: '#f2c144',
+      preferredUnits: ['skimmer', 'gunship', 'empwalker', 'railgun'],
+    },
+    rustborn: {
+      id: 'rustborn',
+      name: 'Rustborn Nomads',
+      shortName: 'RUSTBORN',
+      traitName: 'Convoy Demolition',
+      traitDesc: 'Heavy diesel siege crawlers, thermite breachers, and sapper engineers.',
+      color: '#d96326',
+      secondaryColor: '#f2a92c',
+      preferredUnits: ['flamer', 'tank', 'engineer', 'siege'],
+    },
+  },
+};
+
+export function normalizeSiegeConfig(raw?: Partial<SiegeConfig> | null): SiegeConfig {
+  const def = SIEGE_PROTOCOL_CONFIG.defaults;
+  const variant: SiegeVariant =
+    raw?.variant && Object.hasOwn(SIEGE_PROTOCOL_CONFIG.variants, raw.variant) ? raw.variant : def.variant;
+  const difficulty: SiegeDifficulty =
+    raw?.difficulty && Object.hasOwn(SIEGE_PROTOCOL_CONFIG.difficulties, raw.difficulty)
+      ? raw.difficulty
+      : def.difficulty;
+  const defeatRule: SiegeDefeatRule =
+    raw?.defeatRule && Object.hasOwn(SIEGE_PROTOCOL_CONFIG.defeatRules, raw.defeatRule)
+      ? raw.defeatRule
+      : def.defeatRule;
+  const out: SiegeConfig = { variant, difficulty, defeatRule };
+  if (typeof raw?.graceSec === 'number' && Number.isFinite(raw.graceSec) && raw.graceSec >= 0) {
+    out.graceSec = raw.graceSec;
+  }
+  return out;
+}
+
+export function getSiegeTargetWaves(variant: SiegeVariant | undefined | null): number | null {
+  if (!variant || !Object.hasOwn(SIEGE_PROTOCOL_CONFIG.variants, variant)) return null;
+  return SIEGE_PROTOCOL_CONFIG.variants[variant].targetWaves;
+}
+
+export function getSiegeCoopMultiplier(defenderCount: number): number {
+  const clamped = Math.max(1, Math.min(4, Math.floor(Number.isFinite(defenderCount) ? defenderCount : 1))) as
+    | 1
+    | 2
+    | 3
+    | 4;
+  return SIEGE_PROTOCOL_CONFIG.coopMultipliers[clamped] ?? 1.0;
+}

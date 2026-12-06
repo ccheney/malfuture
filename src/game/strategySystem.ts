@@ -2063,6 +2063,9 @@ export class StrategySystem {
     wonderName = 'WONDER',
     wonderShort = 'WONDER'
   ): void {
+    if (this.sim?.gameMode === 'siege_protocol' && this.sim?.siegeConfig?.variant === 'endless') {
+      return;
+    }
     const alliance = this.sim?._getAlliance?.(team) ?? this.sim?.teams?.[team]?.allianceTeam ?? team;
     if (!this.wonderVictory.active || this.wonderVictory.buildingId !== building.id) {
       this.wonderVictory.active = true;
@@ -2094,7 +2097,13 @@ export class StrategySystem {
       }
     }
 
-    if (!this.wonderVictory.active || this.sim?.gameOver) return;
+    if (
+      !this.wonderVictory.active ||
+      this.sim?.gameOver ||
+      (this.sim?.gameMode === 'siege_protocol' && this.sim?.siegeConfig?.variant === 'endless')
+    ) {
+      return;
+    }
 
     const wonderBld = buildings.find(
       (b) => b && b.id === this.wonderVictory.buildingId && b.hp > 0 && b.team === this.wonderVictory.team

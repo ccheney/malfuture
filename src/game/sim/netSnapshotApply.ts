@@ -3,7 +3,7 @@
  */
 
 import { TILE_SIZE } from '../../engine/math.js';
-import { BASE_ALLOY_STORAGE, BUILDINGS, REPAIR_CONFIG } from '../config.js';
+import { BASE_ALLOY_STORAGE, BUILDINGS, REPAIR_CONFIG, normalizeSiegeConfig } from '../config.js';
 import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
 import { MAPGEN_VERSION, type NetSnapshot } from '../types.js';
 import type {
@@ -230,9 +230,12 @@ export const netSnapshotApplyMethods = {
         if (st.readyBuilding !== undefined) ts.readyBuilding = st.readyBuilding || null;
         if (st.defeated !== undefined) ts.defeated = Boolean(st.defeated);
         if (st.surrendered !== undefined) ts.surrendered = Boolean(st.surrendered);
+        if (st.isWaveDirector !== undefined) ts.isWaveDirector = Boolean(st.isWaveDirector);
         if (st.isHuman !== undefined) {
           ts.isHuman = Boolean(st.isHuman);
-          ts.isAI = !ts.isHuman;
+          ts.isAI = !ts.isHuman && !ts.isWaveDirector;
+        } else if (st.isWaveDirector !== undefined && ts.isWaveDirector) {
+          ts.isAI = false;
         }
         if (Array.isArray(st.research)) {
           ts.research = new Set(st.research);
@@ -976,6 +979,21 @@ export const netSnapshotApplyMethods = {
     }
     if (snap.mutators && typeof snap.mutators === 'object') {
       this.mutators = { ...MUTATOR_DEFAULTS, ...snap.mutators };
+    }
+    if (snap.gameMode !== undefined) {
+      this.gameMode = snap.gameMode === 'siege_protocol' ? 'siege_protocol' : 'skirmish';
+    }
+    if (snap.siegeConfig !== undefined) {
+      this.siegeConfig =
+        this.gameMode === 'siege_protocol'
+          ? normalizeSiegeConfig(snap.siegeConfig)
+          : snap.siegeConfig
+            ? normalizeSiegeConfig(snap.siegeConfig)
+            : null;
+    } else if (this.gameMode === 'siege_protocol' && !this.siegeConfig) {
+      this.siegeConfig = normalizeSiegeConfig(null);
+    } else if (this.gameMode === 'skirmish') {
+      this.siegeConfig = null;
     }
     if (snap.sleepers) this.sleepers?.applyNet?.(snap.sleepers);
     if (snap.hazards) this.hazards?.applyNet?.(snap.hazards);

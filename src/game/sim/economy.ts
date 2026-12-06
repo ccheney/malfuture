@@ -38,6 +38,7 @@ export interface CreateTeamMeta {
   colorIndex?: number;
   difficulty?: string;
   isHuman?: boolean;
+  isWaveDirector?: boolean;
   startingCredits?: number;
   baseStorage?: number;
 }
@@ -54,9 +55,16 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
       : BASE_STORAGE;
   const rawDiff = meta.difficulty || 'normal';
   const difficulty = AI_DIFFICULTIES[rawDiff as keyof typeof AI_DIFFICULTIES] ? rawDiff : 'normal';
-  const isHuman = meta.isHuman !== undefined ? Boolean(meta.isHuman) : id === 0;
+  const isWaveDirector = Boolean(meta.isWaveDirector);
+  const isHuman = isWaveDirector ? false : meta.isHuman !== undefined ? Boolean(meta.isHuman) : id === 0;
   const cleanName = typeof meta.name === 'string' ? meta.name.trim().slice(0, 28) : '';
-  const fallbackName = isHuman ? (id === 0 ? 'Commander' : `Commander ${id + 1}`) : `AI Commander ${id + 1}`;
+  const fallbackName = isWaveDirector
+    ? 'Wave Director'
+    : isHuman
+      ? id === 0
+        ? 'Commander'
+        : `Commander ${id + 1}`
+      : `AI Commander ${id + 1}`;
   return {
     id,
     name: cleanName || fallbackName,
@@ -65,6 +73,7 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
     colorIndex: meta.colorIndex !== undefined ? meta.colorIndex : id,
     difficulty,
     isHuman,
+    ...(isWaveDirector ? { isWaveDirector: true } : {}),
     defeated: false,
     credits: startCredits,
     alloy: STARTING_ALLOY,

@@ -4,9 +4,9 @@
 
 import { exportFogMemory, importFogMemory, type FogMemorySnapshot } from '../fogMemory.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
-import { BASE_STORAGE, BASE_ALLOY_STORAGE, BUILDINGS, CRYSTAL_CONFIG } from '../config.js';
+import { BASE_STORAGE, BASE_ALLOY_STORAGE, BUILDINGS, CRYSTAL_CONFIG, normalizeSiegeConfig } from '../config.js';
 import { FogOfWar } from '../fogOfWar.js';
-import { MAPGEN_VERSION } from '../types.js';
+import { MAPGEN_VERSION, type GameModeId, type SiegeConfig } from '../types.js';
 import { versionMismatchError } from '../versionRefusal.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
 import { AIController } from '../ai.js';
@@ -39,6 +39,7 @@ interface SavedTeamState {
   allianceTeam?: number;
   isHuman?: boolean;
   isAI?: boolean;
+  isWaveDirector?: boolean;
   difficulty?: string;
   aiDifficulty?: string;
   credits?: number;
@@ -282,6 +283,8 @@ interface SavedSnapshot {
     maxLife: number;
   }>;
   mutators?: Record<string, unknown> | null;
+  gameMode?: GameModeId;
+  siegeConfig?: SiegeConfig | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
@@ -833,7 +836,8 @@ export const serializationMethods = {
       colorIndex: t.colorIndex,
       allianceTeam: t.allianceTeam,
       isHuman: Boolean(t.isHuman),
-      isAI: !t.isHuman,
+      isAI: !t.isHuman && !t.isWaveDirector,
+      ...(t.isWaveDirector ? { isWaveDirector: true } : {}),
       difficulty: t.difficulty,
       aiDifficulty: t.difficulty,
       credits: t.credits,
@@ -1062,6 +1066,8 @@ export const serializationMethods = {
       teamFogsExplored,
       reconZones: this.reconZones.map((rz) => ({ ...rz })),
       mutators: this.mutators ? { ...this.mutators } : null,
+      gameMode: this.gameMode || 'skirmish',
+      siegeConfig: this.siegeConfig ? { ...this.siegeConfig } : null,
       victoryReason: this.victoryReason || null,
       relics: this.relics?.serialize?.() || null,
       caches: this.caches?.serialize?.() || null,
@@ -1104,18 +1110,24 @@ export const serializationMethods = {
     this.winningAlliance = snap.winningAlliance ?? null;
     this.gameOver = Boolean(snap.gameOver);
 
+    this.gameMode = snap.gameMode === 'siege_protocol' ? 'siege_protocol' : 'skirmish';
+    this.siegeConfig = this.gameMode === 'siege_protocol' ? normalizeSiegeConfig(snap.siegeConfig) : null;
+
     // 1. Restore teams & stats
     if (Array.isArray(snap.teams) && snap.teams.length > 0) {
       this.teams = snap.teams.map((st, idx) => {
+        const isDirector = Boolean(st.isWaveDirector);
         const ts = createTeamState(st.id ?? idx, st.faction || 'ironbloom', {
           name: st.name,
           allianceTeam: st.allianceTeam,
           colorIndex: st.colorIndex,
           difficulty: st.aiDifficulty || st.difficulty || 'normal',
-          isHuman: st.isHuman !== undefined ? Boolean(st.isHuman) : !st.isAI,
+          isHuman: isDirector ? false : st.isHuman !== undefined ? Boolean(st.isHuman) : !st.isAI,
+          isWaveDirector: isDirector,
           startingCredits: st.credits,
           baseStorage: st.baseStorage || BASE_STORAGE,
         });
+        ts.isAI = !ts.isHuman && !ts.isWaveDirector;
         ts.credits = st.credits !== undefined && Number.isFinite(st.credits) ? st.credits : ts.credits;
         ts.alloy = st.alloy !== undefined && Number.isFinite(st.alloy) ? st.alloy : ts.alloy;
         ts.baseAlloyStorage =
@@ -1604,7 +1616,7 @@ export const serializationMethods = {
     if (this.aiControllers && this.aiControllers.length > 0) {
       this.aiControllers = [];
       for (let i = 0; i < this.teams.length; i++) {
-        if (!this.teams[i].isHuman) {
+        if (!this.teams[i].isHuman && this.teams[i].isAI !== false && !this.teams[i].isWaveDirector) {
           this.aiControllers.push(
             new AIController(this, i, { difficulty: this.teams[i].difficulty }) as unknown as SimAIController
           );
