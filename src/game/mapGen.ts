@@ -53,6 +53,7 @@ import { resolveMapTheme } from './map/mapThemes.js';
 import { SURVIVAL_MAP_BY_ID } from './map/presetsSurvival.js';
 import { NOMAD_MAP_BY_ID } from './map/presetsNomad.js';
 import { SIEGE_MAP_BY_ID } from './map/presetsSiege.js';
+import { GAUNTLET_MAP_BY_ID, attachGauntletScript } from './map/presetsGauntlet.js';
 import { COVER_FIELD_FAIRNESS_TOLERANCE } from './map/coverFields.js';
 import { measureSpawnWalkToPoints } from './map/mapAudit.js';
 import { emitCoverFields, runSceneStage } from './map/sceneComposer.js';
@@ -185,6 +186,7 @@ export function generateMap(
     SURVIVAL_MAP_BY_ID[id] ||
     NOMAD_MAP_BY_ID[id] ||
     SIEGE_MAP_BY_ID[id] ||
+    GAUNTLET_MAP_BY_ID[id] ||
     null;
   const isWave2 = !!WAVE2_MAP_BY_ID[id];
   const reqPlayers = [1, 2, 3, 4, 6].includes(Number(extraOpts?.players))
@@ -348,7 +350,14 @@ export function generateMap(
         ]
       : computeStarterClusters(spawns);
 
-  if (!isLegacy2P && !recipe.survival && !recipe.siege && id !== 'shattered_causeway' && id !== 'orbital_graveyard') {
+  if (
+    !isLegacy2P &&
+    !recipe.survival &&
+    !recipe.siege &&
+    !recipe.gauntlet &&
+    id !== 'shattered_causeway' &&
+    id !== 'orbital_graveyard'
+  ) {
     spreadSalvageNodes(salvageNodes, {
       rng: new SeededRNG((seed ^ 0x517cc1b7) >>> 0),
       spawns,
@@ -475,7 +484,8 @@ export function generateMap(
   const survivalStarterCount = recipe.survival ? Math.min(2, salvageNodes.length) : 0;
   const survivalMidRelayIndices =
     survivalStarterCount > 0 ? salvageNodes.map((_, i) => i).filter((i) => i >= survivalStarterCount) : undefined;
-  const contestedRelays = !recipe.siege && spawns.length >= 2 && salvageNodes.length > survivalStarterCount;
+  const contestedRelays =
+    !recipe.siege && !recipe.gauntlet && spawns.length >= 2 && salvageNodes.length > survivalStarterCount;
   const autoBridgesBefore = expansionHints.autoBridges;
   const restoreRoadTerrain = contestedRelays ? snapshotRoadTerrain(roadTerrain) : null;
   const runRoadStage = (): HighwayRouterResult => {
@@ -554,6 +564,7 @@ export function generateMap(
     wave2: isWave2,
     survival: !!recipe.survival,
     ...(recipe.siege ? { siege: true } : {}),
+    ...(recipe.gauntlet ? { gauntlet: true } : {}),
     ...(roleSpawns ? { roleSpawns } : {}),
     ...(citadelBlueprint ? { citadelBlueprint } : {}),
     terrainFeatures: expansionMeta?.terrainFeatures ? { ...expansionMeta.terrainFeatures } : {},
@@ -656,8 +667,14 @@ export function generateMap(
     // Stage 13: cover fields (#112), once every prop stands: fair on the audit's own walk measure.
     if (!previewOnly)
       emitCoverFields(map, (hosts) => measureSpawnWalkToPoints(map, hosts), COVER_FIELD_FAIRNESS_TOLERANCE);
+    if (recipe.gauntlet) {
+      attachGauntletScript(map);
+    }
   } else {
     assignSeededPlaceNames(map, seed);
+    if (recipe.gauntlet) {
+      attachGauntletScript(map);
+    }
   }
 
   if (recipe.survival) {

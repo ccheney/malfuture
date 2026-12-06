@@ -858,11 +858,36 @@ export class TacticalGauntletSystem {
   applyGauntletScript(script: GauntletScript | null | undefined): void {
     if (!script || typeof script !== 'object') return;
 
+    if (typeof script.operationId === 'string' && script.operationId.trim() && this.config.operationId === 'custom') {
+      this.config.operationId = script.operationId.trim();
+    }
+    if (script.medalThresholds && !this.sim.gauntletConfig?.medalThresholds) {
+      this.config.medalThresholds = normalizeGauntletConfig({
+        ...this.config,
+        medalThresholds: { ...this.config.medalThresholds, ...script.medalThresholds },
+      }).medalThresholds;
+    }
+
     if (this.objectives.length === 0 && Array.isArray(script.objectives) && script.objectives.length > 0) {
       this.setObjectives(script.objectives);
     }
     if (this.checkpoints.length === 0 && Array.isArray(script.checkpoints) && script.checkpoints.length > 0) {
       this.setCheckpoints(script.checkpoints);
+    }
+
+    if (Array.isArray(script.blownBridgeIds) && this.sim.worldMechanics?.destroyBridge) {
+      const wm = this.sim.worldMechanics as unknown as WorldMechanics;
+      const fxLen = this.sim.effects?.length ?? 0;
+      const popLen = this.sim.popups?.length ?? 0;
+      const audLen = this.sim._audioEvents?.length ?? 0;
+      const netLen = this.sim._netEvents?.length ?? 0;
+      for (const bid of script.blownBridgeIds) {
+        wm.destroyBridge(bid);
+      }
+      if (this.sim.effects) this.sim.effects.length = fxLen;
+      if (this.sim.popups) this.sim.popups.length = popLen;
+      if (this.sim._audioEvents) this.sim._audioEvents.length = audLen;
+      if (this.sim._netEvents) this.sim._netEvents.length = netLen;
     }
 
     if (Array.isArray(script.sectors)) {

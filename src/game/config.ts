@@ -53,6 +53,7 @@ import { WAVE2_MAPS, WAVE2_HAZARD_CONFIG } from './wave2MapConfig.js';
 import { SURVIVAL_MAPS, SURVIVAL_MAP_CATALOG, SURVIVAL_MAP_BY_ID } from './map/presetsSurvival.js';
 import { NOMAD_MAPS, NOMAD_MAP_CATALOG, NOMAD_MAP_BY_ID } from './map/presetsNomad.js';
 import { SIEGE_MAPS, SIEGE_MAP_CATALOG, SIEGE_MAP_BY_ID } from './map/presetsSiege.js';
+import { GAUNTLET_MAPS, GAUNTLET_MAP_CATALOG, GAUNTLET_MAP_BY_ID } from './map/presetsGauntlet.js';
 import {
   FACTION_LORE,
   PLAYABLE_FACTIONS,
@@ -235,6 +236,9 @@ export {
   SIEGE_MAPS,
   SIEGE_MAP_CATALOG,
   SIEGE_MAP_BY_ID,
+  GAUNTLET_MAPS,
+  GAUNTLET_MAP_CATALOG,
+  GAUNTLET_MAP_BY_ID,
   FACTION_LORE,
   PLAYABLE_FACTIONS,
   normalizeFactionId,
@@ -2042,7 +2046,7 @@ export const MAP_CATALOG: MapMeta[] = [
 ];
 
 export const MAPS: Record<string, MapMeta> = Object.fromEntries(
-  [...MAP_CATALOG, ...SURVIVAL_MAPS, ...NOMAD_MAPS, ...SIEGE_MAPS].map((m) => [m.id, m])
+  [...MAP_CATALOG, ...SURVIVAL_MAPS, ...NOMAD_MAPS, ...SIEGE_MAPS, ...GAUNTLET_MAPS].map((m) => [m.id, m])
 );
 
 /**
@@ -2050,6 +2054,7 @@ export const MAPS: Record<string, MapMeta> = Object.fromEntries(
  * `siege_protocol` surfaces the 3 dedicated Survival maps;
  * `monolith_siege` surfaces dedicated Siege fortress maps first alongside all compatible Skirmish maps;
  * `nomadic_mcv` surfaces dedicated Nomad maps first alongside all compatible Skirmish maps;
+ * `tactical_gauntlet` surfaces the 3 curated Tactical Gauntlet puzzle operations;
  * standard modes keep `MAP_CATALOG`.
  */
 export function getMapsForMode(mode: GameModeId): MapMeta[] {
@@ -2065,6 +2070,9 @@ export function getMapsForMode(mode: GameModeId): MapMeta[] {
     const nomad = NOMAD_MAPS.filter((m) => !m.modeTags || m.modeTags.includes('nomadic_mcv'));
     const compatible = MAP_CATALOG.filter((m) => !m.modeTags || m.modeTags.includes('nomadic_mcv'));
     return [...nomad, ...compatible];
+  }
+  if (mode === 'tactical_gauntlet') {
+    return GAUNTLET_MAPS.filter((m) => !m.modeTags || m.modeTags.includes('tactical_gauntlet'));
   }
   return MAP_CATALOG.filter((m) => !m.modeTags || m.modeTags.includes(mode));
 }

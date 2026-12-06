@@ -29,6 +29,7 @@ import { applyWave2Recipe } from './presetsWave2.js';
 import { applySurvivalRecipe } from './presetsSurvival.js';
 import { applyNomadRecipe } from './presetsNomad.js';
 import { applySiegeRecipe } from './presetsSiege.js';
+import { applyGauntletRecipe } from './presetsGauntlet.js';
 
 function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
   const {
@@ -643,6 +644,7 @@ export function runLegacyMapRecipe(
     applySurvivalRecipe,
     applyNomadRecipe,
     applySiegeRecipe,
+    applyGauntletRecipe,
   ]) {
     if (applyRecipe(ctx)) break;
   }
@@ -665,6 +667,7 @@ export function runLegacyMapRecipe(
     breachPortals: ctx.breachPortals,
     survival: ctx.survival,
     siege: ctx.siege,
+    gauntlet: ctx.gauntlet,
     oasisBasins: ctx.oasisBasins,
     roleSpawns: ctx.roleSpawns,
     citadelBlueprint: ctx.citadelBlueprint,

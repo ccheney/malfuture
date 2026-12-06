@@ -1186,6 +1186,106 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ambience: 'urban_hum',
     music: 'neon_pulse',
   },
+  gauntlet_blackout: {
+    id: 'gauntlet_blackout',
+    brief: 'Neon-rain megacity stealth parks, live street transformers, canal locks, and an elevated Command Citadel.',
+    ground: ['#363b48', '#20242e', '#4f586b'],
+    zoneMix: {
+      market_fringe: 1.6,
+      industrial_fringe: 1.35,
+      border: 1.25,
+      waterfront: 1.05,
+    },
+    hero: 'monorail_transfer_overpass',
+    kits: [
+      'monorail_transfer_overpass',
+      'highway_toll_checkpoint',
+      'logistics_helipad_depot',
+      'acid_sluice_control',
+      'billboard_forest',
+      'transit_kiosk_plaza',
+      'neon_shanty_cluster',
+      'comm_array_outpost',
+      'container_freight_yard',
+      'border_wall_checkpoint',
+      'shanty_settlement', // cover field host (#112)
+      'megastructure_remnant', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
+    ],
+    districtStyles: [0, 4, 6],
+    naturalSet: 'urban_scrub',
+    sky: { time: 0.08, lockNight: true, weatherBias: 'neon_rain', haze: '#4d6086' },
+    signTone: 'blackout',
+    ambience: 'undercity_rain',
+    music: 'undercity_neon',
+  },
+  gauntlet_cryo_pass: {
+    id: 'gauntlet_cryo_pass',
+    brief: 'Highland badlands canyon ridges, Cryo-Coolant choke corridor, and fortified East Canyon Citadel.',
+    ground: ['#704c3a', '#4a3830', '#966346'],
+    zoneMix: {
+      scrap_wastes: 1.5,
+      industrial_fringe: 1.3,
+      border: 1.25,
+      open_flats: 1.05,
+    },
+    hero: 'crashed_ship',
+    kits: [
+      'crashed_ship',
+      'sector_edge_blast_portal',
+      'convoy_wreckage',
+      'crate_depot',
+      'solar_field',
+      'scrap_salvage_lot',
+      'frontier_sign_gantry',
+      'relay_checkpoint',
+      'pump_station',
+      'roadside_motor_pool',
+      'scrapyard_breaker',
+      'quarry_crusher_pit', // cover field host (#112)
+      'shanty_settlement', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
+    ],
+    districtStyles: [1, 5, 7],
+    naturalSet: 'highland',
+    sky: { time: 0.28, lockNight: false, weatherBias: 'windstorm', haze: '#c79772' },
+    signTone: 'frontier',
+    ambience: 'wind_dust',
+    music: 'frontier_rust',
+  },
+  gauntlet_causeway: {
+    id: 'gauntlet_causeway',
+    brief: 'Coastal acid-marsh archipelago linked by destructible Holo-Bridges, island relays, and a Catalyst Bastion.',
+    ground: ['#324a3e', '#23342c', '#4e6f56'],
+    zoneMix: {
+      waterfront: 1.55,
+      crystal_blight: 1.35,
+      border: 1.25,
+      industrial_fringe: 1.1,
+    },
+    hero: 'acid_sluice_control',
+    kits: [
+      'acid_sluice_control',
+      'highway_toll_checkpoint',
+      'bio_conservatory_glade',
+      'waterfront_cargo_harbor',
+      'water_works',
+      'marsh_monitoring_rig',
+      'hydroponic_outpost',
+      'pump_station',
+      'listening_post',
+      'tank_farm_depot',
+      'shanty_settlement', // cover field host (#112)
+      'megastructure_remnant', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
+    ],
+    districtStyles: [2, 8, 5],
+    naturalSet: 'coastal',
+    sky: { time: 0.31, lockNight: false, weatherBias: 'rain', haze: '#5d8a72' },
+    signTone: 'bio',
+    ambience: 'canal_flow',
+    music: 'causeway_beat',
+  },
 };
 export const PROCEDURAL_MAP_THEMES: Record<string, MapTheme> = {
   wasteland: ARCHETYPE_THEMES.wasteland,
