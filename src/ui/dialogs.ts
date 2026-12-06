@@ -1684,8 +1684,8 @@ export class DialogsController {
   gauntletDifficultyGroup: HTMLElement | null;
   gauntletCoopGroup: HTMLElement | null;
   lobbyModeBrief: HTMLElement | null;
-  lobbyModeBriefKind: HTMLElement | null;
-  lobbyModeBriefTagline: HTMLElement | null;
+  /** One line beside the mode name in the lobby header: what the mode is and what to expect. */
+  lobbyModeTagline: HTMLElement | null;
   lobbyModeBriefWin: HTMLElement | null;
   lobbyModeBriefLose: HTMLElement | null;
   /** The mode setting option under the pointer or focus; its line previews that option. */
@@ -2111,8 +2111,7 @@ export class DialogsController {
     this.gauntletDifficultyGroup = document.getElementById('gauntlet-difficulty-group');
     this.gauntletCoopGroup = document.getElementById('gauntlet-coop-group');
     this.lobbyModeBrief = document.getElementById('lobby-mode-brief');
-    this.lobbyModeBriefKind = document.getElementById('lobby-mode-brief-kind');
-    this.lobbyModeBriefTagline = document.getElementById('lobby-mode-brief-tagline');
+    this.lobbyModeTagline = document.getElementById('lobby-mode-tagline');
     this.lobbyModeBriefWin = document.getElementById('lobby-mode-brief-win');
     this.lobbyModeBriefLose = document.getElementById('lobby-mode-brief-lose');
     this._modeSettingPreview = null;
@@ -4885,8 +4884,10 @@ export class DialogsController {
   _renderModeBrief(): void {
     if (!this.lobbyModeBrief || typeof document === 'undefined') return;
     const brief = getModeBrief(this._getLobbyGameMode(), this._getModeBriefContext());
-    if (this.lobbyModeBriefKind) this.lobbyModeBriefKind.textContent = brief.kind;
-    if (this.lobbyModeBriefTagline) this.lobbyModeBriefTagline.textContent = brief.tagline;
+    if (this.lobbyModeTagline) {
+      this.lobbyModeTagline.textContent = brief.tagline;
+      this.lobbyModeTagline.title = `${brief.kind}: ${brief.tagline}`;
+    }
     const fill = (host: HTMLElement | null, routes: BriefRoute[]): void => {
       if (!host) return;
       host.replaceChildren(
