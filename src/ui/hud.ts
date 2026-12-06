@@ -28,6 +28,8 @@ import {
   getVetRankName,
   getUiTabLabel,
   getUiCategoryLabel,
+  getNomadicReserveScale,
+  normalizeNomadicConfig,
 } from '../game/config.js';
 import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
 import {
@@ -37,7 +39,7 @@ import {
   normalizeKeybindMap,
   type KeybindMap,
 } from '../game/input.js';
-import { TILE_SIZE, clamp, projectToScreen, type ScreenProjection } from '../engine/math.js';
+import { MAP_SIZE, TILE_SIZE, clamp, projectToScreen, type ScreenProjection } from '../engine/math.js';
 import { SOUNDTRACK_CATALOG } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary, STARSHIP_PHASE_LABELS } from '../game/entityStats.js';
@@ -69,6 +71,8 @@ import type {
   DoomsdayTelemetryStrike,
   FactionId,
   HudCallbacks,
+  NomadicConfig,
+  NomadicOasisEntry,
   PowerDef,
   ResearchDef,
   SimulationLike,
@@ -794,6 +798,315 @@ export function getDoomsdayStackViewState(
     wonderVictoryTeam: wv?.team ?? -1,
     wonderVictoryTimeLeft,
     wonderVictoryText: wonderVictoryActive ? formatDoomsdayTimerMmSs(wonderVictoryTimeLeft) : '',
+  };
+}
+
+export type NomadicCaravanStatusKey = 'settled' | 'packing' | 'deploying' | 'transit' | 'eliminated';
+export type NomadicTone = 'ok' | 'warn' | 'danger';
+
+export interface NomadicCaravanViewState {
+  visible: boolean;
+  team: number;
+  statusKey: NomadicCaravanStatusKey;
+  statusText: string;
+  footprintText: string;
+  nonWallBuildings: number;
+  buildingCap: number;
+  integrityPct: number;
+  integrityText: string;
+  integrityTone: NomadicTone;
+  reservePct: number;
+  reserveText: string;
+  reserveTone: NomadicTone;
+  isLowReserve: boolean;
+  actionKind: 'pack' | 'jump' | 'none';
+  actionLabel: 'PACK' | 'JUMP' | 'LOST';
+  targetId: number | null;
+  targetKind: 'yard' | 'mcv' | null;
+  targetX: number | null;
+  targetZ: number | null;
+  anchorKey: string;
+  reserveRemaining: number;
+  reserveBaseline: number;
+}
+
+/**
+ * Computes the presentation state for the Nomadic Protocol Topbar Caravan Integrity
+ * & Local Reserve Meter (#203). Returns `visible: false` outside Nomadic Protocol.
+ */
+export function getNomadicCaravanViewState(
+  sim: HudSimLike | null | undefined,
+  playerTeam = 0,
+  _ignoreFog = false,
+  prevPeakBaseline = 0
+): NomadicCaravanViewState {
+  const empty: NomadicCaravanViewState = {
+    visible: false,
+    team: playerTeam,
+    statusKey: 'settled',
+    statusText: 'YARD T1',
+    footprintText: 'BLD 0/14',
+    nonWallBuildings: 0,
+    buildingCap: 14,
+    integrityPct: 100,
+    integrityText: '100%',
+    integrityTone: 'ok',
+    reservePct: 100,
+    reserveText: '100%',
+    reserveTone: 'ok',
+    isLowReserve: false,
+    actionKind: 'none',
+    actionLabel: 'JUMP',
+    targetId: null,
+    targetKind: null,
+    targetX: null,
+    targetZ: null,
+    anchorKey: '',
+    reserveRemaining: 0,
+    reserveBaseline: 0,
+  };
+  const simAny = sim as Record<string, any> | null | undefined;
+  const nomadic = simAny?.nomadic as
+    | {
+        active?: boolean;
+        config?: Partial<NomadicConfig>;
+        reserveScale?: number;
+        activeOases?: NomadicOasisEntry[];
+      }
+    | null
+    | undefined;
+  if (!sim || (sim.gameMode !== 'nomadic_mcv' && !nomadic?.active)) {
+    return empty;
+  }
+
+  const teamIdx = playerTeam >= 0 ? playerTeam : 0;
+  const cfg = normalizeNomadicConfig(nomadic?.config || (simAny?.nomadicConfig as Partial<NomadicConfig> | undefined));
+  const reserveScale =
+    typeof nomadic?.reserveScale === 'number' && Number.isFinite(nomadic.reserveScale)
+      ? nomadic.reserveScale
+      : getNomadicReserveScale(cfg.depletionRate);
+
+  let nonWallBuildings = 0;
+  let primaryYard: Record<string, any> | null = null;
+  let totalAssetHp = 0;
+  let totalAssetMaxHp = 0;
+
+  for (const b of (sim.buildings || []) as Array<Record<string, any>>) {
+    if (!b || b.dead || !(b.hp > 0) || b.team !== teamIdx) continue;
+    if (!BUILDINGS[b.type]?.isWall) nonWallBuildings++;
+    if (b.type === 'yard') {
+      totalAssetHp += Math.max(0, b.hp || 0);
+      totalAssetMaxHp += Math.max(1, b.maxHp || BUILDINGS.yard?.hp || 1800);
+      if (!primaryYard || (primaryYard.packing && !b.packing)) {
+        primaryYard = b;
+      }
+    }
+  }
+
+  let primaryMcv: Record<string, any> | null = null;
+  for (const u of (sim.units || []) as Array<Record<string, any>>) {
+    if (!u || u.dead || !(u.hp > 0) || u.team !== teamIdx) continue;
+    if (u.type === 'mcv' || UNITS[u.type]?.isMcv) {
+      totalAssetHp += Math.max(0, u.hp || 0);
+      totalAssetMaxHp += Math.max(1, u.maxHp || UNITS.mcv?.hp || 1000);
+      if (!primaryMcv) primaryMcv = u;
+    }
+  }
+
+  const teamDefeated = Boolean(sim.teams?.[teamIdx]?.defeated);
+  let statusKey: NomadicCaravanStatusKey = 'eliminated';
+  let statusText = 'MCV LOST';
+  let targetId: number | null = null;
+  let targetKind: 'yard' | 'mcv' | null = null;
+  let targetX: number | null = null;
+  let targetZ: number | null = null;
+  let actionKind: 'pack' | 'jump' | 'none' = 'none';
+  let actionLabel: 'PACK' | 'JUMP' | 'LOST' = 'LOST';
+
+  if (primaryYard && !teamDefeated) {
+    targetId = primaryYard.id ?? null;
+    targetKind = 'yard';
+    targetX = Number.isFinite(primaryYard.x) ? primaryYard.x : null;
+    targetZ = Number.isFinite(primaryYard.z) ? primaryYard.z : null;
+    const tier = Math.max(1, Math.min(4, Number(primaryYard.yardTier) || 1));
+    if (primaryYard.packing) {
+      statusKey = 'packing';
+      const pPct = Math.round(clamp(primaryYard.packProgress || 0, 0, 1) * 100);
+      statusText = `PACKING ${pPct}%`;
+      actionKind = 'jump';
+      actionLabel = 'JUMP';
+    } else if ((primaryYard.buildProgress ?? 1) < 1) {
+      statusKey = 'deploying';
+      const dPct = Math.round(clamp(primaryYard.buildProgress || 0, 0, 1) * 100);
+      statusText = `DEPLOYING ${dPct}%`;
+      actionKind = 'jump';
+      actionLabel = 'JUMP';
+    } else {
+      statusKey = 'settled';
+      statusText = `YARD T${tier}`;
+      actionKind = playerTeam >= 0 ? 'pack' : 'jump';
+      actionLabel = playerTeam >= 0 ? 'PACK' : 'JUMP';
+    }
+  } else if (primaryMcv && !teamDefeated) {
+    statusKey = 'transit';
+    const tier = Math.max(1, Math.min(4, Number(primaryMcv.yardTier) || 1));
+    statusText = tier > 1 ? `MCV T${tier} TRANSIT` : 'MCV TRANSIT';
+    targetId = primaryMcv.id ?? null;
+    targetKind = 'mcv';
+    targetX = Number.isFinite(primaryMcv.x) ? primaryMcv.x : null;
+    targetZ = Number.isFinite(primaryMcv.z) ? primaryMcv.z : null;
+    actionKind = 'jump';
+    actionLabel = 'JUMP';
+  }
+
+  const integrityPct =
+    totalAssetMaxHp > 0 && !teamDefeated ? clamp(Math.round((totalAssetHp / totalAssetMaxHp) * 100), 0, 100) : 0;
+  const integrityTone: NomadicTone =
+    statusKey === 'eliminated' || integrityPct <= 30
+      ? 'danger'
+      : integrityPct < 65 || statusKey === 'transit'
+        ? 'warn'
+        : 'ok';
+
+  // Compute Local Reserve % around the primary Yard/MCV (Vitrix crystals + Seep reserves + Scrap fields)
+  const anchor = primaryYard || primaryMcv;
+  const anchorKey =
+    anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.z)
+      ? `${Math.round(anchor.x)}:${Math.round(anchor.z)}`
+      : '';
+  let reserveRemaining = 0;
+  let reserveBaseline = 0;
+
+  if (anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.z)) {
+    const hx = anchor.x as number;
+    const hz = anchor.z as number;
+    const vitrixRadius = 38;
+    const vitrixRadiusSq = vitrixRadius * vitrixRadius;
+    const scrapRadius = 46;
+    const scrapRadiusSq = scrapRadius * scrapRadius;
+
+    const mapObj = simAny?.map as
+      | {
+          size?: number;
+          initialCrystals?: Array<{ tx: number; tz: number; amount: number }>;
+          seepNodes?: Array<{ tx: number; tz: number; reserve?: number; maxReserve?: number }>;
+        }
+      | undefined;
+    const mapSize = mapObj?.size || MAP_SIZE;
+    const csAmt = simAny?.crystalSim?.amount as ArrayLike<number> | undefined;
+
+    let vitrixRemaining = 0;
+    if (csAmt && csAmt.length > 0) {
+      const rTiles = Math.ceil(vitrixRadius / TILE_SIZE);
+      const centerTx = Math.floor(hx / TILE_SIZE);
+      const centerTz = Math.floor(hz / TILE_SIZE);
+      const minTx = Math.max(0, centerTx - rTiles);
+      const maxTx = Math.min(mapSize - 1, centerTx + rTiles);
+      const minTz = Math.max(0, centerTz - rTiles);
+      const maxTz = Math.min(mapSize - 1, centerTz + rTiles);
+      for (let tz = minTz; tz <= maxTz; tz++) {
+        const wz = (tz + 0.5) * TILE_SIZE;
+        const row = tz * mapSize;
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          const wx = (tx + 0.5) * TILE_SIZE;
+          if ((wx - hx) * (wx - hx) + (wz - hz) * (wz - hz) > vitrixRadiusSq) continue;
+          vitrixRemaining += Math.max(0, csAmt[row + tx] || 0);
+        }
+      }
+    }
+
+    let vitrixBaseline = 0;
+    const initialCrystals = mapObj?.initialCrystals || [];
+    for (let i = 0; i < initialCrystals.length; i++) {
+      const ic = initialCrystals[i];
+      if (!ic || !(ic.amount > 0)) continue;
+      const wx = (ic.tx + 0.5) * TILE_SIZE;
+      const wz = (ic.tz + 0.5) * TILE_SIZE;
+      if ((wx - hx) * (wx - hx) + (wz - hz) * (wz - hz) > vitrixRadiusSq) continue;
+      vitrixBaseline += Math.max(1, Math.round(ic.amount * reserveScale));
+    }
+
+    // Account for Oasis Blooms that spawned near the current anchor after match start
+    const activeOases = nomadic?.activeOases || [];
+    for (let i = 0; i < activeOases.length; i++) {
+      const o = activeOases[i];
+      if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.z)) continue;
+      if ((o.x - hx) * (o.x - hx) + (o.z - hz) * (o.z - hz) <= vitrixRadiusSq) {
+        vitrixBaseline += Math.max(0, (o.crystalTiles || 0) * 89);
+      }
+    }
+
+    let seepRemaining = 0;
+    let seepBaseline = 0;
+    const seepNodes = mapObj?.seepNodes || [];
+    for (let i = 0; i < seepNodes.length; i++) {
+      const node = seepNodes[i];
+      if (!node) continue;
+      const wx = (node.tx + 0.5) * TILE_SIZE;
+      const wz = (node.tz + 0.5) * TILE_SIZE;
+      if ((wx - hx) * (wx - hx) + (wz - hz) * (wz - hz) > vitrixRadiusSq) continue;
+      const rem = Math.max(0, node.reserve ?? 0);
+      const base = Math.max(rem, node.maxReserve ?? 0);
+      seepRemaining += rem;
+      seepBaseline += base;
+    }
+
+    let scrapRemaining = 0;
+    let scrapBaseline = 0;
+    const scrapFields = (simAny?.scrapFields || []) as Array<{
+      x?: number;
+      z?: number;
+      amount?: number;
+      maxAmount?: number;
+    }>;
+    for (let i = 0; i < scrapFields.length; i++) {
+      const sf = scrapFields[i];
+      if (!sf || !Number.isFinite(sf.x) || !Number.isFinite(sf.z)) continue;
+      const sx = sf.x as number;
+      const sz = sf.z as number;
+      if ((sx - hx) * (sx - hx) + (sz - hz) * (sz - hz) > scrapRadiusSq) continue;
+      const rem = Math.max(0, sf.amount || 0);
+      const base = Math.max(rem, sf.maxAmount || 0);
+      scrapRemaining += rem;
+      scrapBaseline += base;
+    }
+
+    reserveRemaining = vitrixRemaining + seepRemaining + scrapRemaining * 0.5;
+    reserveBaseline = Math.max(
+      vitrixBaseline + seepBaseline + scrapBaseline * 0.5,
+      reserveRemaining,
+      prevPeakBaseline || 0
+    );
+  }
+
+  const reservePct = reserveBaseline > 0 ? clamp(Math.round((reserveRemaining / reserveBaseline) * 100), 0, 100) : 0;
+  const reserveTone: NomadicTone = reservePct <= 10 ? 'danger' : reservePct < 20 ? 'warn' : 'ok';
+  const isLowReserve = reservePct < 20;
+
+  return {
+    visible: true,
+    team: teamIdx,
+    statusKey,
+    statusText,
+    footprintText: `BLD ${nonWallBuildings}/${cfg.buildingCap}`,
+    nonWallBuildings,
+    buildingCap: cfg.buildingCap,
+    integrityPct,
+    integrityText: `${integrityPct}%`,
+    integrityTone,
+    reservePct,
+    reserveText: `${reservePct}%`,
+    reserveTone,
+    isLowReserve,
+    actionKind,
+    actionLabel,
+    targetId,
+    targetKind,
+    targetX,
+    targetZ,
+    anchorKey,
+    reserveRemaining,
+    reserveBaseline,
   };
 }
 
@@ -1705,6 +2018,20 @@ export class HUDController {
     idleChip: HTMLSpanElement;
     structKey: string;
   }> = [];
+  nomadicPillEl: HTMLElement | null;
+  nomadicStatusEl: HTMLElement | null;
+  nomadicFootprintEl: HTMLElement | null;
+  nomadicActionBtn: HTMLButtonElement | null;
+  nomadicActionKeyEl: HTMLElement | null;
+  nomadicActionLabelEl: HTMLElement | null;
+  nomadicIntegrityBarEl: HTMLElement | null;
+  nomadicIntegrityFillEl: HTMLElement | null;
+  nomadicIntegrityTextEl: HTMLElement | null;
+  nomadicReserveBarEl: HTMLElement | null;
+  nomadicReserveFillEl: HTMLElement | null;
+  nomadicReserveTextEl: HTMLElement | null;
+  _nomadicLocalPeakByAnchor: Map<string, number> = new Map();
+  _nomadicLastView: NomadicCaravanViewState | null = null;
   btnTech: HTMLButtonElement | null;
   btnSpeed: HTMLButtonElement | null;
   btnPause: HTMLButtonElement | null;
@@ -1936,6 +2263,20 @@ export class HUDController {
     this.doomsdayAlertEl = document.getElementById('doomsday-stack-alert');
     this.doomsdayRowsEl = document.getElementById('doomsday-stack-rows');
     this._doomsdayRowPool = [];
+    this.nomadicPillEl = document.getElementById('nomadic-caravan-pill');
+    this.nomadicStatusEl = document.getElementById('nomadic-caravan-status');
+    this.nomadicFootprintEl = document.getElementById('nomadic-caravan-footprint');
+    this.nomadicActionBtn = document.getElementById('nomadic-action-btn') as HTMLButtonElement | null;
+    this.nomadicActionKeyEl = document.getElementById('nomadic-action-key');
+    this.nomadicActionLabelEl = document.getElementById('nomadic-action-label');
+    this.nomadicIntegrityBarEl = document.getElementById('nomadic-integrity-bar');
+    this.nomadicIntegrityFillEl = document.getElementById('nomadic-integrity-fill');
+    this.nomadicIntegrityTextEl = document.getElementById('nomadic-integrity-text');
+    this.nomadicReserveBarEl = document.getElementById('nomadic-reserve-bar');
+    this.nomadicReserveFillEl = document.getElementById('nomadic-reserve-fill');
+    this.nomadicReserveTextEl = document.getElementById('nomadic-reserve-text');
+    this._nomadicLocalPeakByAnchor = new Map();
+    this._nomadicLastView = null;
     this.btnTech = document.getElementById('btn-tech') as HTMLButtonElement | null;
     this.btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement | null;
     this.btnPause = document.getElementById('btn-pause') as HTMLButtonElement | null;
@@ -2777,6 +3118,13 @@ export class HUDController {
         this.handleDoomsdayTargetClick(target);
       }
     });
+    this.nomadicActionBtn?.addEventListener('click', (e: MouseEvent) => {
+      e.stopPropagation();
+      this.handleNomadicActionClick();
+    });
+    this.nomadicPillEl?.addEventListener('click', () => {
+      this.handleNomadicPillJump();
+    });
 
     this.btnPowerEmp?.addEventListener('click', () => this._handlePowerClick('emp_shockwave', this.btnPowerEmp));
     this.btnPowerRecon?.addEventListener('click', () => this._handlePowerClick('recon_sweep', this.btnPowerRecon));
@@ -3021,6 +3369,7 @@ export class HUDController {
       setBadge('#cmd-stop .cmd-key', kb.stop);
       setBadge('#cmd-pack-yard .cmd-key', kb.packDeploy);
       setBadge('#cmd-deploy-mcv .cmd-key', kb.packDeploy);
+      setBadge('#nomadic-action-key', kb.packDeploy);
       setBadge('#btn-home .k', kb.homeYard);
       setBadge('#btn-harv .k', kb.harvester);
       setBadge('#btn-power-emp .power-key', kb.powerEmp);
@@ -4311,6 +4660,91 @@ export class HUDController {
     }
     this._updateWaveTracker(sim, uiState);
     this._updateDoomsdayStack(sim, uiState);
+    this._updateNomadicCaravanHud(sim, uiState);
+  }
+
+  handleNomadicPillJump(): boolean {
+    const view = this._nomadicLastView;
+    if (!view || !view.visible || view.targetX === null || view.targetZ === null) return false;
+    this.cb.onUiClick?.();
+    this.cb.onJumpToTarget?.({ x: view.targetX, z: view.targetZ });
+    return true;
+  }
+
+  handleNomadicActionClick(): boolean {
+    const view = this._nomadicLastView;
+    if (!view || !view.visible || view.actionKind === 'none') return false;
+    this.cb.onUiClick?.();
+    if (typeof this.cb.onNomadicPackOrJump === 'function') {
+      this.cb.onNomadicPackOrJump();
+      return true;
+    }
+    if (view.actionKind === 'pack' && typeof this.cb.onPackYard === 'function') {
+      this.cb.onPackYard();
+    }
+    if (view.targetX !== null && view.targetZ !== null) {
+      this.cb.onJumpToTarget?.({ x: view.targetX, z: view.targetZ });
+    }
+    return true;
+  }
+
+  _updateNomadicCaravanHud(sim: HudSimLike, uiState: Record<string, any> = {}): void {
+    const pill = this.nomadicPillEl;
+    if (!pill) return;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
+    const provisional = getNomadicCaravanViewState(sim, playerTeam, ignoreFog);
+    let peak = 0;
+    if (provisional.visible && provisional.anchorKey) {
+      const prev = this._nomadicLocalPeakByAnchor.get(provisional.anchorKey) || 0;
+      peak = Math.max(prev, provisional.reserveBaseline);
+      if (peak > prev) {
+        if (this._nomadicLocalPeakByAnchor.size > 24) this._nomadicLocalPeakByAnchor.clear();
+        this._nomadicLocalPeakByAnchor.set(provisional.anchorKey, peak);
+      }
+    }
+    const view =
+      peak > provisional.reserveBaseline ? getNomadicCaravanViewState(sim, playerTeam, ignoreFog, peak) : provisional;
+    this._nomadicLastView = view;
+    this._setHidden('nomadicPillHidden', pill, !view.visible);
+    if (!view.visible) return;
+
+    const stateSig = `${view.statusKey}|${view.integrityTone}|${view.reserveTone}|${view.isLowReserve ? 1 : 0}`;
+    if (this._domCache.nomadicStateKey !== stateSig) {
+      this._domCache.nomadicStateKey = stateSig;
+      if (pill.dataset) {
+        pill.dataset.status = view.statusKey;
+        pill.dataset.integrityTone = view.integrityTone;
+        pill.dataset.reserveTone = view.reserveTone;
+      }
+      pill.classList?.toggle?.('is-low-reserve', view.isLowReserve);
+    }
+
+    this._setText('nomadicStatus', this.nomadicStatusEl, view.statusText);
+    this._setText('nomadicFootprint', this.nomadicFootprintEl, view.footprintText);
+    this._setText('nomadicIntegrityText', this.nomadicIntegrityTextEl, view.integrityText);
+    this._setText('nomadicReserveText', this.nomadicReserveTextEl, view.reserveText);
+    this._setText('nomadicActionLabel', this.nomadicActionLabelEl, view.actionLabel);
+
+    if (this._domCache.nomadicIntPct !== view.integrityPct) {
+      this._domCache.nomadicIntPct = view.integrityPct;
+      if (this.nomadicIntegrityFillEl?.style) this.nomadicIntegrityFillEl.style.width = `${view.integrityPct}%`;
+      this.nomadicIntegrityBarEl?.setAttribute?.('aria-valuenow', String(view.integrityPct));
+    }
+    if (this._domCache.nomadicResPct !== view.reservePct) {
+      this._domCache.nomadicResPct = view.reservePct;
+      if (this.nomadicReserveFillEl?.style) this.nomadicReserveFillEl.style.width = `${view.reservePct}%`;
+      this.nomadicReserveBarEl?.setAttribute?.('aria-valuenow', String(view.reservePct));
+    }
+    if (this.nomadicActionBtn) {
+      const dis = view.actionKind === 'none';
+      if (this._domCache.nomadicActionDis !== dis) {
+        this._domCache.nomadicActionDis = dis;
+        this.nomadicActionBtn.disabled = dis;
+      }
+      const keyLabel = formatKeyCodeLabel(this._keybinds?.packDeploy || DEFAULT_KEYBINDS.packDeploy);
+      this._setText('nomadicActionKey', this.nomadicActionKeyEl, keyLabel);
+    }
   }
 
   /** Handles click-to-jump on a Doomsday Countdown Stack row or chip; strictly blocked when unrevealed. */

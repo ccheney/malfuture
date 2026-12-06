@@ -5,7 +5,7 @@
  */
 import type { SimulationLike, WaveSurvivalSnapshot } from '../game/types.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
-import { POWERS } from '../game/config.js';
+import { POWERS, UNITS } from '../game/config.js';
 import { getVisibleDoomsdayStrikes, type HudSimLike } from './hud.js';
 import {
   PALETTE,
@@ -272,6 +272,141 @@ export function hitTestBreachPortal(
     }
   }
   return best;
+}
+
+export interface VisibleOasisBeacon {
+  id: number;
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  radiusTiles: number;
+  spawnedAtSec: number;
+}
+
+export interface VisibleHostileMcvTransit {
+  id: number;
+  team: number;
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  yardTier: number;
+}
+
+function resolveSimFogGridForTeam(sim: MinimapSimLike, playerTeam: number): Uint8Array | number[] | null {
+  if (playerTeam >= 0 && Array.isArray(sim.teamFogs) && sim.teamFogs[playerTeam]?.grid instanceof Uint8Array) {
+    return sim.teamFogs[playerTeam].grid;
+  }
+  const fogObj = sim.fog as AnyRecord | Uint8Array | number[] | null | undefined;
+  const fowObj = sim.fogOfWar as AnyRecord | Uint8Array | number[] | null | undefined;
+  if (fogObj && !(fogObj instanceof Uint8Array) && !Array.isArray(fogObj) && fogObj.grid instanceof Uint8Array) {
+    return fogObj.grid;
+  }
+  if (fowObj && !(fowObj instanceof Uint8Array) && !Array.isArray(fowObj) && fowObj.grid instanceof Uint8Array) {
+    return fowObj.grid;
+  }
+  if (fogObj instanceof Uint8Array || Array.isArray(fogObj)) return fogObj;
+  if (fowObj instanceof Uint8Array || Array.isArray(fowObj)) return fowObj;
+  const teamObj = (sim.teams?.[playerTeam] || sim.players?.[playerTeam]) as AnyRecord | undefined;
+  if (teamObj?.fog?.grid instanceof Uint8Array) return teamObj.fog.grid;
+  if (teamObj?.fog instanceof Uint8Array || Array.isArray(teamObj?.fog)) return teamObj.fog;
+  return null;
+}
+
+function isTeamAllyMinimap(sim: MinimapSimLike, teamA: number, teamB: number): boolean {
+  if (teamA < 0) return false;
+  if (teamA === teamB) return true;
+  if (typeof sim.isEnemyTeam === 'function') return !sim.isEnemyTeam(teamA, teamB);
+  const aAll = sim.teams?.[teamA]?.allianceTeam;
+  const bAll = sim.teams?.[teamB]?.allianceTeam;
+  if (aAll !== undefined && bAll !== undefined) return aAll === bAll;
+  return false;
+}
+
+/**
+ * Returns active Starfire Oasis Bloom beacons for Nomadic Protocol minimap rendering (#203).
+ */
+export function getVisibleOasisBeacons(
+  sim: MinimapSimLike | null | undefined,
+  playerTeam = 0,
+  ignoreFog = false
+): VisibleOasisBeacon[] {
+  if (!sim || (sim.gameMode !== 'nomadic_mcv' && !sim.nomadic?.active)) return [];
+  const rawOases = Array.isArray(sim.nomadic?.activeOases)
+    ? sim.nomadic.activeOases
+    : Array.isArray(sim.nomadic?.getState?.()?.activeOases)
+      ? sim.nomadic.getState().activeOases
+      : [];
+  const fog = ignoreFog || playerTeam < 0 ? null : resolveSimFogGridForTeam(sim, playerTeam);
+  const out: VisibleOasisBeacon[] = [];
+  for (let i = 0; i < rawOases.length; i++) {
+    const o = rawOases[i];
+    if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.z)) continue;
+    const tx = Number.isFinite(o.tx) ? o.tx : Math.floor(o.x / TILE_SIZE);
+    const tz = Number.isFinite(o.tz) ? o.tz : Math.floor(o.z / TILE_SIZE);
+    if (!ignoreFog && playerTeam >= 0 && o.exposed === false && !isTileExploredInFog(fog, tx, tz)) {
+      continue;
+    }
+    out.push({
+      id: Number(o.id) || i + 1,
+      x: o.x,
+      z: o.z,
+      tx,
+      tz,
+      radiusTiles: Number(o.radiusTiles) || 4.6,
+      spawnedAtSec: Number(o.spawnedAtSec) || 0,
+    });
+  }
+  return out;
+}
+
+/**
+ * Returns hostile MCVs currently in transit that are strictly visible under Fog of War (#203).
+ * Never leaks enemy MCV positions through unexplored fog, explored-only shroud, or stealth concealment.
+ */
+export function getVisibleHostileMcvTransits(
+  sim: MinimapSimLike | null | undefined,
+  playerTeam = 0,
+  ignoreFog = false
+): VisibleHostileMcvTransit[] {
+  if (!sim || (sim.gameMode !== 'nomadic_mcv' && !sim.nomadic?.active)) return [];
+  const units = sim.units || [];
+  const fog = ignoreFog || playerTeam < 0 ? null : resolveSimFogGridForTeam(sim, playerTeam);
+  const visSim = sim as unknown as VisibilitySimLike;
+  const out: VisibleHostileMcvTransit[] = [];
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || u.dead || !(u.hp > 0)) continue;
+    if (u.type !== 'mcv' && !UNITS[u.type]?.isMcv) continue;
+    const team = Number(u.team);
+    if (!ignoreFog && playerTeam >= 0 && isTeamAllyMinimap(sim, playerTeam, team)) continue;
+    const wx = Number(u.wx ?? u.x ?? 0);
+    const wz = Number(u.wz ?? u.z ?? 0);
+    if (!Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    if (!ignoreFog && playerTeam >= 0) {
+      if (fog) {
+        const gridSize =
+          fog.length === MAP_SIZE * MAP_SIZE ? MAP_SIZE : Math.max(1, Math.round(Math.sqrt(fog.length || 0)));
+        const gx = clamp(tx, 0, gridSize - 1);
+        const gz = clamp(tz, 0, gridSize - 1);
+        if ((fog[gz * gridSize + gx] ?? 0) < 2) continue;
+      }
+      if (isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, playerTeam, false)) continue;
+    }
+    out.push({
+      id: Number(u.id) || i,
+      team,
+      x: wx,
+      z: wz,
+      tx,
+      tz,
+      yardTier: Math.max(1, Math.min(4, Number(u.yardTier) || 1)),
+    });
+  }
+  return out;
 }
 
 export class MinimapController {
@@ -1189,7 +1324,7 @@ export class MinimapController {
       // Standard mode keeps the original ping colours.
       const stdPing = getActiveColorblindMode() === 'normal';
       const primaryCol =
-        kind === 'attack' || kind === 'enemy'
+        kind === 'attack' || kind === 'enemy' || kind === 'mcv_transit'
           ? stdPing
             ? '#ff3b5c'
             : semPing.enemyHex
@@ -1199,9 +1334,11 @@ export class MinimapController {
               : semPing.warningHex
             : kind === 'superweapon'
               ? '#c842ff'
-              : stdPing
-                ? '#2cf6ff'
-                : semPing.allyHex;
+              : kind === 'oasis' || kind === 'oasis_bloom'
+                ? '#ff74d8'
+                : stdPing
+                  ? '#2cf6ff'
+                  : semPing.allyHex;
 
       ctx.save();
       const phase = (age * 1.45) % 1;
@@ -1275,6 +1412,9 @@ export class MinimapController {
 
     // Doomsday Protocol Catalyst Strike 2.5s Windup Reticles (#206, strictly FoW-gated)
     this._drawDoomsdayStrikeReticles(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
+
+    // Nomadic Protocol Oasis Bloom Beacons & Strictly FoW-Gated Hostile MCV Transit Pings (#203)
+    this._drawNomadicBeacons(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
 
     // Electromagnetic Scanline / Static Interference during Ion Storm
     if (sim.disasters?.ionStormActive || sim.disasterSystem?.ionStormActive || sim.ionStormActive) {
@@ -2313,6 +2453,91 @@ export class MinimapController {
       ctx.beginPath();
       ctx.arc(px, py, 1.8, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Renders Starfire Oasis Bloom beacons and strictly FoW-gated hostile MCV transit pings (#203).
+   */
+  _drawNomadicBeacons(
+    ctx: CanvasRenderingContext2D,
+    sim: MinimapSimLike,
+    playerTeam: number,
+    ignoreFog: boolean,
+    W: number,
+    H: number,
+    timeSec: number
+  ): void {
+    const oases = getVisibleOasisBeacons(sim, playerTeam, ignoreFog);
+    const hostileMcvs = getVisibleHostileMcvTransits(sim, playerTeam, ignoreFog);
+    if (oases.length === 0 && hostileMcvs.length === 0) return;
+
+    const sem = getSemanticPalette();
+    const stdColors = getActiveColorblindMode() === 'normal';
+    const reducedMotion = isReducedMotionPreferred();
+
+    for (let i = 0; i < oases.length; i++) {
+      const o = oases[i];
+      const px = (o.x / WORLD_SIZE) * W;
+      const py = (o.z / WORLD_SIZE) * H;
+      const pulse = reducedMotion ? 0.35 : (timeSec * 0.85 + i * 0.27) % 1;
+      const ringR = 4.2 + pulse * 6.5;
+
+      ctx.save();
+      ctx.strokeStyle = '#ff74d8';
+      ctx.globalAlpha = (1 - pulse) * 0.75;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(px, py, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const d = 3.4;
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = '#ff74d8';
+      ctx.strokeStyle = '#fff1b8';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(px, py - d);
+      ctx.lineTo(px + d, py);
+      ctx.lineTo(px, py + d);
+      ctx.lineTo(px - d, py);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const mcvCol = stdColors ? '#ff4757' : sem.enemyHex;
+    const mcvRingCol = stdColors ? '#f5b93b' : sem.warningHex;
+    for (let i = 0; i < hostileMcvs.length; i++) {
+      const m = hostileMcvs[i];
+      const px = (m.x / WORLD_SIZE) * W;
+      const py = (m.z / WORLD_SIZE) * H;
+      const pulse = reducedMotion ? 0.45 : (timeSec * 1.65 + i * 0.31) % 1;
+      const ringR = 4.0 + pulse * 8.0;
+
+      ctx.save();
+      ctx.strokeStyle = mcvRingCol;
+      ctx.globalAlpha = (1 - pulse) * 0.88;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(px, py, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const d = 3.8;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = mcvCol;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(px, py - d);
+      ctx.lineTo(px + d, py);
+      ctx.lineTo(px, py + d);
+      ctx.lineTo(px - d, py);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
   }

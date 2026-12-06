@@ -11,9 +11,11 @@ import {
   MAP_CATALOG,
   MAPS,
   SURVIVAL_MAP_BY_ID,
+  NOMAD_MAP_BY_ID,
   PROCEDURAL_OPTIONS,
   SIEGE_PROTOCOL_CONFIG,
   SUPERWEAPON_RACE_CONFIG,
+  NOMADIC_PROTOCOL_CONFIG,
   BUILDINGS,
   UNITS,
   RESEARCH,
@@ -21,8 +23,10 @@ import {
   getMapsForMode,
   getSiegeCoopMultiplier,
   getSuperweaponEconomyMult,
+  getNomadicReserveScale,
   normalizeSiegeConfig,
   normalizeSuperweaponRaceConfig,
+  normalizeNomadicConfig,
   getDefName,
   getDefShort,
   getDefDesc,
@@ -86,6 +90,8 @@ import type {
   BuildingDef,
   FactionId,
   GameModeId,
+  NomadicConfig,
+  NomadicDepletionRate,
   PowerDef,
   ResearchDef,
   SiegeConfig,
@@ -646,9 +652,10 @@ export interface LobbySlotConfig {
 }
 
 export interface LobbyState {
-  gameMode?: 'skirmish' | 'siege_protocol' | 'superweapon_race';
+  gameMode?: 'skirmish' | 'siege_protocol' | 'superweapon_race' | 'nomadic_mcv';
   siegeConfig?: SiegeConfig;
   superweaponConfig?: SuperweaponRaceConfig;
+  nomadicConfig?: NomadicConfig;
   siegePlayers?: number;
   includeSkirmishMaps?: boolean;
   skirmishCategory?: string;
@@ -1344,6 +1351,11 @@ export class DialogsController {
   doomsdayCapGroup: HTMLElement | null;
   doomsdayPaceGroup: HTMLElement | null;
   doomsdayWonderGroup: HTMLElement | null;
+  lobbyNomadicPanel: HTMLElement | null;
+  lobbyNomadicHint: HTMLElement | null;
+  nomadicDepletionGroup: HTMLElement | null;
+  nomadicSuddenDeathGroup: HTMLElement | null;
+  nomadicCapGroup: HTMLElement | null;
   tabMapSurvival: HTMLElement | null;
 
   autosaveBanner: HTMLElement | null;
@@ -1740,6 +1752,11 @@ export class DialogsController {
     this.doomsdayCapGroup = document.getElementById('doomsday-cap-group');
     this.doomsdayPaceGroup = document.getElementById('doomsday-pace-group');
     this.doomsdayWonderGroup = document.getElementById('doomsday-wonder-group');
+    this.lobbyNomadicPanel = document.getElementById('lobby-nomadic-panel');
+    this.lobbyNomadicHint = document.getElementById('lobby-nomadic-hint');
+    this.nomadicDepletionGroup = document.getElementById('nomadic-depletion-group');
+    this.nomadicSuddenDeathGroup = document.getElementById('nomadic-sudden-death-group');
+    this.nomadicCapGroup = document.getElementById('nomadic-cap-group');
     this.tabMapSurvival = document.getElementById('tab-map-survival');
 
     this.autosaveBanner = document.getElementById('autosave-banner');
@@ -2022,6 +2039,7 @@ export class DialogsController {
       gameMode: 'skirmish',
       siegeConfig: { ...SIEGE_PROTOCOL_CONFIG.defaults },
       superweaponConfig: { ...SUPERWEAPON_RACE_CONFIG.defaults },
+      nomadicConfig: { ...NOMADIC_PROTOCOL_CONFIG.defaults },
       siegePlayers: 1,
       includeSkirmishMaps: false,
       category: '2',
@@ -2080,9 +2098,14 @@ export class DialogsController {
     return this.lobbyState?.gameMode === 'superweapon_race';
   }
 
-  _getLobbyGameMode(): 'skirmish' | 'siege_protocol' | 'superweapon_race' {
+  _isNomadicMode(): boolean {
+    return this.lobbyState?.gameMode === 'nomadic_mcv';
+  }
+
+  _getLobbyGameMode(): 'skirmish' | 'siege_protocol' | 'superweapon_race' | 'nomadic_mcv' {
     if (this._isSiegeMode()) return 'siege_protocol';
     if (this._isDoomsdayMode()) return 'superweapon_race';
+    if (this._isNomadicMode()) return 'nomadic_mcv';
     return 'skirmish';
   }
 
@@ -2100,6 +2123,12 @@ export class DialogsController {
       return this.lobbyState.procedural.players || 2;
     }
     const meta = MAPS[this.lobbyState.mapId];
+    if (NOMAD_MAP_BY_ID[this.lobbyState.mapId]) {
+      const catPlayers = Number(this.lobbyState.category);
+      if (Number.isInteger(catPlayers) && meta?.supportedPlayers?.includes(catPlayers)) {
+        return catPlayers;
+      }
+    }
     return meta?.players > 0 ? meta.players : 2;
   }
 
@@ -2646,7 +2675,7 @@ export class DialogsController {
       });
     }
 
-    // Top-level Game Mode selector (Skirmish | Siege Protocol | Doomsday Protocol)
+    // Top-level Game Mode selector (Skirmish | Siege Protocol | Doomsday Protocol | Nomadic Protocol)
     if (this.lobbyGamemodeToggle) {
       this.lobbyGamemodeToggle.addEventListener('click', (e: MouseEvent) => {
         if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
@@ -2658,11 +2687,45 @@ export class DialogsController {
             ? 'siege_protocol'
             : rawMode === 'superweapon_race'
               ? 'superweapon_race'
-              : 'skirmish';
+              : rawMode === 'nomadic_mcv'
+                ? 'nomadic_mcv'
+                : 'skirmish';
         this._selectGameMode(nextMode);
         this.onUiClick();
       });
     }
+
+    // Nomadic Protocol Settings Panel (Depletion Rate, Sudden Death MCV, Footprint Cap)
+    const updateNomadicCfg = (patch: Partial<NomadicConfig>): void => {
+      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+      this.lobbyState.nomadicConfig = normalizeNomadicConfig({
+        ...(this.lobbyState.nomadicConfig || NOMADIC_PROTOCOL_CONFIG.defaults),
+        ...patch,
+      });
+      this._renderNomadicPanel();
+      this._renderSummaryPill();
+      this._notifyMpHostConfig();
+      this.onUiClick();
+    };
+    this.nomadicDepletionGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-nomadic-depletion]');
+      if (!btn?.dataset.nomadicDepletion) return;
+      const depletionRate: NomadicDepletionRate = btn.dataset.nomadicDepletion === 'extreme' ? 'extreme' : 'fast';
+      updateNomadicCfg({ depletionRate });
+    });
+    this.nomadicSuddenDeathGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-nomadic-sudden-death]');
+      if (!btn?.dataset.nomadicSuddenDeath) return;
+      const suddenDeathMcv = btn.dataset.nomadicSuddenDeath !== 'off';
+      updateNomadicCfg({ suddenDeathMcv });
+    });
+    this.nomadicCapGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-nomadic-cap]');
+      if (!btn?.dataset.nomadicCap) return;
+      const buildingCap = Number(btn.dataset.nomadicCap);
+      if (!Number.isFinite(buildingCap)) return;
+      updateNomadicCfg({ buildingCap });
+    });
 
     // Doomsday Protocol Settings Panel (Catalyst Cap, Economy Pace, Wonder Countdown)
     const updateDoomsdayCfg = (patch: Partial<SuperweaponRaceConfig>): void => {
@@ -3018,11 +3081,12 @@ export class DialogsController {
     const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
     const isSiege = this._isSiegeMode();
     const isDoomsday = this._isDoomsdayMode();
+    const isNomadic = typeof this._isNomadicMode === 'function' ? this._isNomadicMode() : false;
     const rawCount = this._getActivePlayerCount();
     const playerCount = isSiege ? Math.max(2, Math.min(4, rawCount)) : rawCount;
     const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
     return {
-      gameMode: isSiege ? 'siege_protocol' : isDoomsday ? 'superweapon_race' : 'skirmish',
+      gameMode: isSiege ? 'siege_protocol' : isDoomsday ? 'superweapon_race' : isNomadic ? 'nomadic_mcv' : 'skirmish',
       ...(isSiege
         ? { siegeConfig: normalizeSiegeConfig(this.lobbyState.siegeConfig || SIEGE_PROTOCOL_CONFIG.defaults) }
         : {}),
@@ -3033,7 +3097,14 @@ export class DialogsController {
             ),
           }
         : {}),
-      mapId: isProc ? 'procedural' : this.lobbyState.mapId || (isSiege ? 'bastion_caldera' : 'rustbasin'),
+      ...(isNomadic
+        ? {
+            nomadicConfig: normalizeNomadicConfig(this.lobbyState.nomadicConfig || NOMADIC_PROTOCOL_CONFIG.defaults),
+          }
+        : {}),
+      mapId: isProc
+        ? 'procedural'
+        : this.lobbyState.mapId || (isSiege ? 'bastion_caldera' : isNomadic ? 'caravan_wastes' : 'rustbasin'),
       procedural: {
         enabled: isProc,
         players: playerCount,
@@ -3405,6 +3476,9 @@ export class DialogsController {
     } else if (lobby.gameMode === 'superweapon_race' || lobby.superweaponConfig) {
       this.lobbyState.gameMode = 'superweapon_race';
       this.lobbyState.superweaponConfig = normalizeSuperweaponRaceConfig(lobby.superweaponConfig);
+    } else if (lobby.gameMode === 'nomadic_mcv' || lobby.nomadicConfig) {
+      this.lobbyState.gameMode = 'nomadic_mcv';
+      this.lobbyState.nomadicConfig = normalizeNomadicConfig(lobby.nomadicConfig);
     } else if (lobby.gameMode === 'skirmish') {
       this.lobbyState.gameMode = 'skirmish';
     }
@@ -3421,7 +3495,13 @@ export class DialogsController {
         this.lobbyState.procedural.enabled = false;
       } else if (MAPS[lobby.mapId]) {
         this.lobbyState.mapId = lobby.mapId;
-        this.lobbyState.category = String(MAPS[lobby.mapId].players || 2);
+        const nomadMeta = NOMAD_MAP_BY_ID[lobby.mapId];
+        const slotCount = Array.isArray(lobby.slots) ? lobby.slots.length : Number(lobby.procedural?.players);
+        const catP =
+          nomadMeta && Number.isInteger(slotCount) && nomadMeta.supportedPlayers?.includes(slotCount)
+            ? slotCount
+            : MAPS[lobby.mapId].players || 2;
+        this.lobbyState.category = String(catP);
         this.lobbyState.procedural.enabled = false;
       }
     }
@@ -3453,6 +3533,7 @@ export class DialogsController {
     const curMode = this._getLobbyGameMode();
     const isSiege = curMode === 'siege_protocol';
     const isDoomsday = curMode === 'superweapon_race';
+    const isNomadic = curMode === 'nomadic_mcv';
     const role = this.mpState.role || 'offline';
     const isOnline = isMp && (role === 'host' || role === 'guest');
     const isHost = isMp && role === 'host';
@@ -3467,7 +3548,9 @@ export class DialogsController {
           ? 'Siege Protocol'
           : curMode === 'superweapon_race'
             ? 'Doomsday Protocol'
-            : 'Skirmish Setup';
+            : curMode === 'nomadic_mcv'
+              ? 'Nomadic Protocol'
+              : 'Skirmish Setup';
     }
     if (this.lobbyGamemodeToggle) {
       for (const btn of this.lobbyGamemodeToggle.querySelectorAll<HTMLElement>('[data-game-mode]')) {
@@ -3592,7 +3675,9 @@ export class DialogsController {
         ? 'Deploy Siege'
         : isDoomsday
           ? 'Deploy Doomsday'
-          : 'Deploy Skirmish';
+          : isNomadic
+            ? 'Deploy Nomadic'
+            : 'Deploy Skirmish';
     }
     if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp || isSiege;
     if (this.mpOfflineHint) this.mpOfflineHint.hidden = !(isMp && !isOnline);
@@ -3610,9 +3695,15 @@ export class DialogsController {
     if (this.mpGuestWaitLabel) this.mpGuestWaitLabel.hidden = !isGuest;
   }
 
-  _selectGameMode(mode: 'skirmish' | 'siege_protocol' | 'superweapon_race'): void {
-    const nextMode: 'skirmish' | 'siege_protocol' | 'superweapon_race' =
-      mode === 'siege_protocol' ? 'siege_protocol' : mode === 'superweapon_race' ? 'superweapon_race' : 'skirmish';
+  _selectGameMode(mode: 'skirmish' | 'siege_protocol' | 'superweapon_race' | 'nomadic_mcv'): void {
+    const nextMode: 'skirmish' | 'siege_protocol' | 'superweapon_race' | 'nomadic_mcv' =
+      mode === 'siege_protocol'
+        ? 'siege_protocol'
+        : mode === 'superweapon_race'
+          ? 'superweapon_race'
+          : mode === 'nomadic_mcv'
+            ? 'nomadic_mcv'
+            : 'skirmish';
     const curMode = this._getLobbyGameMode();
     if (nextMode === curMode) return;
 
@@ -3649,6 +3740,8 @@ export class DialogsController {
       this.lobbyState.gameMode = nextMode;
       if (nextMode === 'superweapon_race') {
         this.lobbyState.superweaponConfig = normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig);
+      } else if (nextMode === 'nomadic_mcv') {
+        this.lobbyState.nomadicConfig = normalizeNomadicConfig(this.lobbyState.nomadicConfig);
       }
       if (curMode === 'siege_protocol') {
         if (Array.isArray(this.lobbyState.skirmishAlliances) && this.lobbyState.skirmishAlliances.length >= 2) {
@@ -3668,18 +3761,34 @@ export class DialogsController {
       }
       const prevCat = this.lobbyState.skirmishCategory;
       const prevMap = this.lobbyState.skirmishMapId;
-      if (
+      if (nextMode === 'nomadic_mcv') {
+        if (this.lobbyState.category === 'survival' || SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]) {
+          this.lobbyState.category = '4';
+        } else if (this.lobbyState.category === '3') {
+          this.lobbyState.category = '4';
+        }
+        if (this.lobbyState.category !== 'procedural') {
+          this.lobbyState.mapId = getMapsForMode('nomadic_mcv')[0]?.id || 'caravan_wastes';
+          this.lobbyState.procedural.enabled = false;
+        }
+      } else if (
         curMode === 'siege_protocol' &&
         prevCat &&
         prevMap &&
-        (prevMap === 'procedural' || (MAPS[prevMap] && !SURVIVAL_MAP_BY_ID[prevMap]))
+        (prevMap === 'procedural' || (MAPS[prevMap] && !SURVIVAL_MAP_BY_ID[prevMap] && !NOMAD_MAP_BY_ID[prevMap]))
       ) {
         this.lobbyState.category = prevCat;
         this.lobbyState.mapId = prevMap;
         this.lobbyState.procedural.enabled = prevCat === 'procedural' || prevMap === 'procedural';
-      } else if (this.lobbyState.category === 'survival' || SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]) {
-        this.lobbyState.category = '2';
-        this.lobbyState.mapId = MAP_CATALOG.find((m) => m.players === 2)?.id || 'rustbasin';
+      } else if (
+        this.lobbyState.category === 'survival' ||
+        SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ||
+        NOMAD_MAP_BY_ID[this.lobbyState.mapId]
+      ) {
+        const targetP = Number(this.lobbyState.category) || 2;
+        const fallbackCat = [2, 3, 4, 6].includes(targetP) ? targetP : 2;
+        this.lobbyState.category = String(fallbackCat);
+        this.lobbyState.mapId = MAP_CATALOG.find((m) => m.players === fallbackCat)?.id || 'rustbasin';
         this.lobbyState.procedural.enabled = false;
       }
     }
@@ -3734,7 +3843,14 @@ export class DialogsController {
     } else {
       const targetPlayers = Number(cat) || 2;
       this.lobbyState.procedural.enabled = false;
-      const mapsForCount = MAP_CATALOG.filter((m) => m.players === targetPlayers);
+      const curMode = typeof this._getLobbyGameMode === 'function' ? this._getLobbyGameMode() : 'skirmish';
+      const mapsForCount = getMapsForMode(curMode).filter(
+        (m) =>
+          m.players === targetPlayers ||
+          (curMode === 'nomadic_mcv' &&
+            Boolean(NOMAD_MAP_BY_ID[m.id]) &&
+            Boolean(m.supportedPlayers?.includes(targetPlayers)))
+      );
       const currentValid = mapsForCount.some((m) => m.id === this.lobbyState.mapId);
       if (!currentValid && mapsForCount.length > 0) {
         this.lobbyState.mapId = mapsForCount[0].id;
@@ -3791,6 +3907,7 @@ export class DialogsController {
     this._renderMultiplayerChrome();
     this._renderSiegePanel();
     this._renderDoomsdayPanel();
+    this._renderNomadicPanel();
     this._renderMapTabs();
     this._renderMapCards();
     this._renderProceduralControls();
@@ -3886,6 +4003,48 @@ export class DialogsController {
     }
   }
 
+  _renderNomadicPanel(): void {
+    const isNomadic = typeof this._isNomadicMode === 'function' ? this._isNomadicMode() : false;
+    if (!this.lobbyNomadicPanel) return;
+    this.lobbyNomadicPanel.hidden = !isNomadic;
+    const isGuest = this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest';
+    this.lobbyNomadicPanel.classList.toggle('is-readonly', isGuest);
+    if (!isNomadic) return;
+
+    const cfg = normalizeNomadicConfig(this.lobbyState.nomadicConfig);
+    this.lobbyState.nomadicConfig = cfg;
+
+    if (this.nomadicDepletionGroup) {
+      for (const btn of this.nomadicDepletionGroup.querySelectorAll<HTMLElement>('[data-nomadic-depletion]')) {
+        const active = btn.dataset.nomadicDepletion === cfg.depletionRate;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.nomadicSuddenDeathGroup) {
+      const sdVal = cfg.suddenDeathMcv ? 'on' : 'off';
+      for (const btn of this.nomadicSuddenDeathGroup.querySelectorAll<HTMLElement>('[data-nomadic-sudden-death]')) {
+        const active = btn.dataset.nomadicSuddenDeath === sdVal;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.nomadicCapGroup) {
+      for (const btn of this.nomadicCapGroup.querySelectorAll<HTMLElement>('[data-nomadic-cap]')) {
+        const active = Number(btn.dataset.nomadicCap) === cfg.buildingCap;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.lobbyNomadicHint) {
+      const resPct = Math.round(getNomadicReserveScale(cfg.depletionRate) * 100);
+      const packSec = Math.round(cfg.packDurationSec);
+      const refundPct = Math.round(cfg.salvageRefundMult * 100);
+      const sdLabel = cfg.suddenDeathMcv ? 'Sudden Death MCV' : 'Standard Defeat';
+      this.lobbyNomadicHint.textContent = `${resPct}% Reserves · ${packSec}s Pack · ${refundPct}% Salvage · ${sdLabel} · Cap ${cfg.buildingCap}`;
+    }
+  }
+
   _syncMutatorVisibility(): void {
     if (!this.lobbyMutatorsHost) return;
     const isSiege = this._isSiegeMode();
@@ -3941,18 +4100,22 @@ export class DialogsController {
       urbanDensity: string;
       waterLevel: string;
       seed: number;
-    }
+    },
+    playersOverride?: number
   ): GeneratedMapPreview {
     const isProc = mapId === 'procedural' && Boolean(procOpts);
     const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
-    const survivalPlayers = isSurvival
-      ? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4))
-      : undefined;
+    const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
+    const multiCountPlayers = isSurvival
+      ? (playersOverride ?? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
+      : isNomad
+        ? (playersOverride ?? Math.max(2, Math.min(6, Number(this._getActivePlayerCount?.()) || 4)))
+        : undefined;
     const cacheKey =
       isProc && procOpts
         ? `proc:${procOpts.players}:${procOpts.theme}:${procOpts.resources}:${procOpts.urbanDensity}:${procOpts.waterLevel}:${procOpts.seed}`
-        : isSurvival && survivalPlayers
-          ? `map:${mapId}:${survivalPlayers}`
+        : multiCountPlayers
+          ? `map:${mapId}:${multiCountPlayers}`
           : `map:${mapId}`;
     const hit = this._previewMapCache.get(cacheKey);
     if (hit) {
@@ -3975,7 +4138,7 @@ export class DialogsController {
         : generateMap(
             mapId,
             undefined,
-            isSurvival && survivalPlayers ? { previewOnly: true, players: survivalPlayers } : { previewOnly: true }
+            multiCountPlayers ? { previewOnly: true, players: multiCountPlayers } : { previewOnly: true }
           );
 
     while (this._previewMapCache.size >= PREVIEW_MAP_CACHE_LIMIT) {
@@ -3990,13 +4153,16 @@ export class DialogsController {
   /** Card graph for a preset: from the cache, from a preview map already generated, or null if not built yet. */
   _peekCardGraph(mapId: string, theme: string, playersOverride?: number): LobbyCardGraph | null {
     const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
+    const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
     const players = isSurvival
       ? (playersOverride ?? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
-      : undefined;
-    const graphKey = isSurvival && players ? `${mapId}:${players}` : mapId;
+      : isNomad
+        ? (playersOverride ?? Math.max(2, Math.min(6, Number(this._getActivePlayerCount?.()) || 4)))
+        : undefined;
+    const graphKey = (isSurvival || isNomad) && players ? `${mapId}:${players}` : mapId;
     const hit = this._cardGraphCache.get(graphKey);
     if (hit) return hit;
-    const previewKey = isSurvival && players ? `map:${mapId}:${players}` : `map:${mapId}`;
+    const previewKey = (isSurvival || isNomad) && players ? `map:${mapId}:${players}` : `map:${mapId}`;
     const previewMap = this._previewMapCache.get(previewKey);
     if (!previewMap) return null;
     const graph: LobbyCardGraph = {
@@ -4012,14 +4178,19 @@ export class DialogsController {
     const peeked = this._peekCardGraph(mapId, theme, playersOverride);
     if (peeked) return peeked;
     const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
+    const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
     const players = isSurvival
       ? (playersOverride ?? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
-      : undefined;
-    const graphKey = isSurvival && players ? `${mapId}:${players}` : mapId;
+      : isNomad
+        ? (playersOverride ?? Math.max(2, Math.min(6, Number(this._getActivePlayerCount?.()) || 4)))
+        : undefined;
+    const graphKey = (isSurvival || isNomad) && players ? `${mapId}:${players}` : mapId;
     const previewMap = generateMap(
       mapId,
       undefined,
-      isSurvival && players ? { previewOnly: true, graphOnly: true, players } : { previewOnly: true, graphOnly: true }
+      (isSurvival || isNomad) && players
+        ? { previewOnly: true, graphOnly: true, players }
+        : { previewOnly: true, graphOnly: true }
     );
     const graph: LobbyCardGraph = {
       data: extractWorldGraphDiagramData(previewMap),
@@ -4075,9 +4246,16 @@ export class DialogsController {
     const isSiege = this.lobbyState?.gameMode === 'siege_protocol';
     const curMode = typeof this._getLobbyGameMode === 'function' ? this._getLobbyGameMode() : 'skirmish';
     const isSurvivalCat = this.lobbyState.category === 'survival';
+    const targetPlayers = Number(this.lobbyState.category) || 2;
     const maps = isSurvivalCat
       ? getMapsForMode('siege_protocol')
-      : getMapsForMode(curMode).filter((m) => m.players === (Number(this.lobbyState.category) || 2));
+      : getMapsForMode(curMode).filter(
+          (m) =>
+            m.players === targetPlayers ||
+            (curMode === 'nomadic_mcv' &&
+              Boolean(NOMAD_MAP_BY_ID[m.id]) &&
+              Boolean(m.supportedPlayers?.includes(targetPlayers)))
+        );
     this.lobbyMapCards.replaceChildren();
     this._cancelCardQueue();
 
@@ -4109,7 +4287,7 @@ export class DialogsController {
       thumb.appendChild(miniCanvas);
 
       // Cached graphs draw now; the rest show a placeholder and draw one per idle callback
-      const cardPlayers = SURVIVAL_MAP_BY_ID[m.id] ? activeCount : undefined;
+      const cardPlayers = SURVIVAL_MAP_BY_ID[m.id] || NOMAD_MAP_BY_ID[m.id] ? activeCount : undefined;
       const job: LobbyCardJob = {
         mapId: m.id,
         theme: m.theme,
@@ -4641,7 +4819,9 @@ export class DialogsController {
     const activeSlots = this.lobbyState.slots.slice(0, count);
     const isSiege = this._isSiegeMode();
     const isDoomsday = typeof this._isDoomsdayMode === 'function' ? this._isDoomsdayMode() : false;
+    const isNomadic = typeof this._isNomadicMode === 'function' ? this._isNomadicMode() : false;
     const doomsdayCfg = isDoomsday ? normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig) : null;
+    const nomadicCfg = isNomadic ? normalizeNomadicConfig(this.lobbyState.nomadicConfig) : null;
     const mode = isSiege
       ? `${SIEGE_PROTOCOL_CONFIG.variants[normalizeSiegeConfig(this.lobbyState.siegeConfig).variant].label} · ${SIEGE_PROTOCOL_CONFIG.difficulties[normalizeSiegeConfig(this.lobbyState.siegeConfig).difficulty].label}`
       : this._getAllianceModeLabel(activeSlots);
@@ -4656,6 +4836,10 @@ export class DialogsController {
       const paceLabel = doomsdayCfg.economyPace === 'overdrive' ? 'Overdrive' : 'Fast';
       const capLabel = doomsdayCfg.catalystCap === 'unlimited' ? '∞' : String(doomsdayCfg.catalystCap);
       this.lobbySummaryPill.textContent = `${count}P Doomsday · ${mapLabel} · ${mode} · ${paceLabel} · Cap ${capLabel} · ${creditsStr}`;
+    } else if (isNomadic && nomadicCfg) {
+      const depLabel = nomadicCfg.depletionRate === 'extreme' ? 'Extreme' : 'Fast';
+      const sdLabel = nomadicCfg.suddenDeathMcv ? 'SD' : 'Std';
+      this.lobbySummaryPill.textContent = `${count}P Nomadic · ${mapLabel} · ${mode} · ${depLabel} · ${sdLabel} · Cap ${nomadicCfg.buildingCap} · ${creditsStr}`;
     } else {
       this.lobbySummaryPill.textContent = `${count}P · ${mapLabel} · ${mode} · ${creditsStr}`;
     }
@@ -4921,7 +5105,7 @@ export class DialogsController {
     const H = canvas.height;
     const cacheKey = isProc
       ? `proc:${playerCount}:${theme}:${resources}:${urbanDensity}:${waterLevel}:${seed}`
-      : SURVIVAL_MAP_BY_ID[mapMeta.id]
+      : SURVIVAL_MAP_BY_ID[mapMeta.id] || NOMAD_MAP_BY_ID[mapMeta.id]
         ? `map:${mapMeta.id}:${playerCount}`
         : `map:${mapMeta.id}`;
 
@@ -4935,7 +5119,7 @@ export class DialogsController {
             waterLevel,
             seed,
           })
-        : this._getCachedPreviewMap(mapMeta.id);
+        : this._getCachedPreviewMap(mapMeta.id, undefined, playerCount);
       this._previewMap = previewMap;
       this._previewCacheKey = cacheKey;
       this._bakePreviewTerrain(previewMap, theme);
@@ -5434,10 +5618,14 @@ export class DialogsController {
     const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
     const isSiege = this.lobbyState.gameMode === 'siege_protocol';
     const isDoomsday = this.lobbyState.gameMode === 'superweapon_race';
+    const isNomadic = this.lobbyState.gameMode === 'nomadic_mcv';
     const hasGameModeField = 'gameMode' in this.lobbyState;
     const siegeCfg = isSiege ? normalizeSiegeConfig(this.lobbyState.siegeConfig) : undefined;
     const superweaponCfg = isDoomsday ? normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig) : undefined;
-    const mapId = isProc ? 'procedural' : this.lobbyState.mapId || (isSiege ? 'bastion_caldera' : 'rustbasin');
+    const nomadicCfg = isNomadic ? normalizeNomadicConfig(this.lobbyState.nomadicConfig) : undefined;
+    const mapId = isProc
+      ? 'procedural'
+      : this.lobbyState.mapId || (isSiege ? 'bastion_caldera' : isNomadic ? 'caravan_wastes' : 'rustbasin');
     const playerCount = this._getActivePlayerCount();
     const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
 
@@ -5472,9 +5660,11 @@ export class DialogsController {
         ? { gameMode: 'siege_protocol' as GameModeId, siegeConfig: siegeCfg }
         : isDoomsday
           ? { gameMode: 'superweapon_race' as GameModeId, superweaponConfig: superweaponCfg }
-          : hasGameModeField
-            ? { gameMode: 'skirmish' as GameModeId }
-            : {}),
+          : isNomadic
+            ? { gameMode: 'nomadic_mcv' as GameModeId, nomadicConfig: nomadicCfg }
+            : hasGameModeField
+              ? { gameMode: 'skirmish' as GameModeId }
+              : {}),
       mapId,
       procedural: {
         enabled: isProc,
@@ -5505,6 +5695,7 @@ export class DialogsController {
     if (!opts || typeof opts !== 'object') return;
     const isSiege = opts.gameMode === 'siege_protocol' || Boolean(opts.siegeConfig);
     const isDoomsday = !isSiege && (opts.gameMode === 'superweapon_race' || Boolean(opts.superweaponConfig));
+    const isNomadic = !isSiege && !isDoomsday && (opts.gameMode === 'nomadic_mcv' || Boolean(opts.nomadicConfig));
     if (isSiege) {
       this.lobbyState.gameMode = 'siege_protocol';
       this.lobbyState.siegeConfig = normalizeSiegeConfig(opts.siegeConfig);
@@ -5514,6 +5705,9 @@ export class DialogsController {
     } else if (isDoomsday) {
       this.lobbyState.gameMode = 'superweapon_race';
       this.lobbyState.superweaponConfig = normalizeSuperweaponRaceConfig(opts.superweaponConfig);
+    } else if (isNomadic) {
+      this.lobbyState.gameMode = 'nomadic_mcv';
+      this.lobbyState.nomadicConfig = normalizeNomadicConfig(opts.nomadicConfig);
     } else if ('gameMode' in this.lobbyState) {
       this.lobbyState.gameMode = 'skirmish';
     }
@@ -5532,7 +5726,14 @@ export class DialogsController {
       } else if (MAPS[mapId]) {
         this.lobbyState.mapId = mapId;
         this.lobbyState.procedural.enabled = false;
-        this.lobbyState.category = String(MAPS[mapId].players || 2);
+        const nomadMeta = NOMAD_MAP_BY_ID[mapId];
+        const reqP =
+          Number(opts.nomadicPlayers) ||
+          (Array.isArray(opts.slots) ? opts.slots.length : 0) ||
+          MAPS[mapId].players ||
+          2;
+        const catP = nomadMeta && nomadMeta.supportedPlayers?.includes(reqP) ? reqP : MAPS[mapId].players || 2;
+        this.lobbyState.category = String(catP);
         if (isSiege) this.lobbyState.includeSkirmishMaps = true;
       }
     }

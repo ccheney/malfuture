@@ -58,6 +58,14 @@ const DOOMSDAY_CUE_SEVERITY: Record<string, number> = {
   doomsday_launch: 5,
 };
 
+/** Nomadic Protocol alert families supporting merged Oasis Bloom & FoW-gated MCV transit chips (#203). */
+export const NOMADIC_ALERT_FAMILIES = new Set(['oasis_bloom', 'mcv_transit']);
+
+const NOMADIC_CUE_SEVERITY: Record<string, number> = {
+  oasis_bloom: 3,
+  mcv_transit: 4,
+};
+
 /** Sim ping kinds that are one fight: base attack, unit or harvester attack, enemy detected. */
 const COMBAT_PING_KINDS = new Set(['attack', 'unit_attack', 'enemy']);
 
@@ -74,6 +82,12 @@ export function alertFamilyFor(cue?: string | null, pingKind?: string | null): s
   }
   if (cue === 'wonder_stage' || pingKind === 'wonder_stage' || pingKind === 'wonder') {
     return 'wonder_stage';
+  }
+  if (cue === 'oasis_bloom' || pingKind === 'oasis' || pingKind === 'oasis_bloom') {
+    return 'oasis_bloom';
+  }
+  if (cue === 'mcv_transit' || cue === 'mcv_relocate' || pingKind === 'mcv_transit' || pingKind === 'mcv_relocate') {
+    return 'mcv_transit';
   }
   if (cue === 'wave_boss' || pingKind === 'wave_boss') return 'wave_boss';
   if (cue === 'wave_telegraph' || cue === 'wave_incoming' || pingKind === 'wave_telegraph' || pingKind === 'wave') {
@@ -117,16 +131,23 @@ export function alertToastOptions(
     (cue && COMBAT_CUE_SEVERITY[cue]) ||
     (cue && SIEGE_CUE_SEVERITY[cue]) ||
     (cue && DOOMSDAY_CUE_SEVERITY[cue]) ||
+    (cue && NOMADIC_CUE_SEVERITY[cue]) ||
     (family && SIEGE_CUE_SEVERITY[family]) ||
     (family && DOOMSDAY_CUE_SEVERITY[family]) ||
+    (family && NOMADIC_CUE_SEVERITY[family]) ||
     0;
   const opts: AlertToastOptions = { family, severity: sev };
   const isSiegeFamily = Boolean(family && SIEGE_ALERT_FAMILIES.has(family));
   const isDoomsdayFamily = Boolean(family && DOOMSDAY_ALERT_FAMILIES.has(family));
-  if ((pingKind || isSiegeFamily || isDoomsdayFamily) && Number.isFinite(wx) && Number.isFinite(wz)) {
+  const isNomadicFamily = Boolean(family && NOMADIC_ALERT_FAMILIES.has(family));
+  if (
+    (pingKind || isSiegeFamily || isDoomsdayFamily || isNomadicFamily) &&
+    Number.isFinite(wx) &&
+    Number.isFinite(wz)
+  ) {
     opts.x = wx as number;
     opts.z = wz as number;
-    if (isSiegeFamily || isDoomsdayFamily) opts.jump = true;
+    if (isSiegeFamily || isDoomsdayFamily || isNomadicFamily) opts.jump = true;
   }
   return opts;
 }
@@ -209,6 +230,14 @@ export class AlertStackModel {
         // across vectors so they never flood the 4-chip stack.
         if (family === 'wave_telegraph' || family === 'wave_boss') {
           return c;
+        }
+        if (family === 'mcv_transit') {
+          const d = Math.hypot(c.x - (input.x as number), c.z - (input.z as number));
+          if (d <= this.radius && d < bestD) {
+            best = c;
+            bestD = d;
+          }
+          continue;
         }
         if (family === 'wave_event') {
           if (c.title === input.title) return c;

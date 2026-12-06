@@ -31,11 +31,17 @@ import {
   type NetCommand,
   type NetCommandName,
   type NetSnapshot,
+  type NomadicConfig,
   type SiegeConfig,
   type SimulationLike,
   type SuperweaponRaceConfig,
 } from '../game/types.js';
-import { normalizeGameModeId, normalizeSiegeConfig, normalizeSuperweaponRaceConfig } from '../game/config.js';
+import {
+  normalizeGameModeId,
+  normalizeNomadicConfig,
+  normalizeSiegeConfig,
+  normalizeSuperweaponRaceConfig,
+} from '../game/config.js';
 import { resolveMapSeed } from '../game/map/constants.js';
 import { MATCH_INTRO_DURATION_SEC } from '../engine/introTimeline.js';
 import { versionMismatchError, versionRefusalMessage } from '../game/versionRefusal.js';
@@ -252,6 +258,7 @@ export interface LobbyState {
   gameMode: GameModeId;
   siegeConfig: SiegeConfig | null;
   superweaponConfig?: SuperweaponRaceConfig | null;
+  nomadicConfig?: NomadicConfig | null;
   isSpectatorHost?: boolean;
   hostName?: string;
   slots: LobbySlot[];
@@ -280,6 +287,7 @@ export interface LobbyInitInput {
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
+  nomadicConfig?: Partial<NomadicConfig> | null;
   playerCount?: number;
   isSpectatorHost?: boolean;
   slots?: LobbySlotInput[];
@@ -293,6 +301,7 @@ export interface LobbyConfigPatch {
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
+  nomadicConfig?: Partial<NomadicConfig> | null;
   playerCount?: number;
   isSpectatorHost?: boolean;
 }
@@ -399,6 +408,7 @@ export interface MatchConfigInput {
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
+  nomadicConfig?: Partial<NomadicConfig> | null;
   procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
   [key: string]: unknown;
@@ -411,6 +421,7 @@ export interface ResolvedMatchConfig {
   gameMode: GameModeId;
   siegeConfig: SiegeConfig | null;
   superweaponConfig?: SuperweaponRaceConfig | null;
+  nomadicConfig?: NomadicConfig | null;
   procedural: LobbyProceduralConfig;
   startingCredits: number;
   mutators: LobbyMutators;
@@ -1194,6 +1205,7 @@ export class NetSession {
     const siegeConfig = gameMode === 'siege_protocol' ? normalizeSiegeConfig(initial.siegeConfig) : null;
     const superweaponConfig =
       gameMode === 'superweapon_race' ? normalizeSuperweaponRaceConfig(initial.superweaponConfig) : null;
+    const nomadicConfig = gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(initial.nomadicConfig) : null;
     const desiredCount = Math.max(
       2,
       Math.min(
@@ -1251,6 +1263,7 @@ export class NetSession {
       gameMode,
       siegeConfig,
       superweaponConfig,
+      nomadicConfig,
       isSpectatorHost: spectatorHost,
       hostName: this.callsign,
       slots,
@@ -1352,7 +1365,12 @@ export class NetSession {
         ...patch.mutators,
       });
     }
-    if (patch.gameMode !== undefined || patch.siegeConfig !== undefined || patch.superweaponConfig !== undefined) {
+    if (
+      patch.gameMode !== undefined ||
+      patch.siegeConfig !== undefined ||
+      patch.superweaponConfig !== undefined ||
+      patch.nomadicConfig !== undefined
+    ) {
       const prevMode = normalizeGameModeId(this.lobbyState.gameMode);
       const nextMode = patch.gameMode !== undefined ? normalizeGameModeId(patch.gameMode) : prevMode;
       this.lobbyState.gameMode = nextMode;
@@ -1362,6 +1380,7 @@ export class NetSession {
           ...(patch.siegeConfig && typeof patch.siegeConfig === 'object' ? patch.siegeConfig : {}),
         });
         this.lobbyState.superweaponConfig = null;
+        this.lobbyState.nomadicConfig = null;
         if (prevMode !== 'siege_protocol') {
           for (const s of this.lobbyState.slots) {
             s.allianceTeam = 1;
@@ -1381,6 +1400,14 @@ export class NetSession {
           });
         } else {
           this.lobbyState.superweaponConfig = null;
+        }
+        if (nextMode === 'nomadic_mcv') {
+          this.lobbyState.nomadicConfig = normalizeNomadicConfig({
+            ...(this.lobbyState.nomadicConfig || {}),
+            ...(patch.nomadicConfig && typeof patch.nomadicConfig === 'object' ? patch.nomadicConfig : {}),
+          });
+        } else {
+          this.lobbyState.nomadicConfig = null;
         }
       }
     }
@@ -1662,6 +1689,15 @@ export class NetSession {
               : {}),
           })
         : null;
+    const nomadicConfig =
+      gameMode === 'nomadic_mcv'
+        ? normalizeNomadicConfig({
+            ...(this.lobbyState.nomadicConfig || {}),
+            ...(baseConfig.nomadicConfig && typeof baseConfig.nomadicConfig === 'object'
+              ? baseConfig.nomadicConfig
+              : {}),
+          })
+        : null;
     const mapId = baseConfig.mapId || baseConfig.map || this.lobbyState.mapId || 'rustbasin';
     const isProc = Boolean(
       baseConfig.procedural?.enabled || this.lobbyState.procedural?.enabled || mapId === 'procedural'
@@ -1737,6 +1773,7 @@ export class NetSession {
       gameMode,
       siegeConfig,
       superweaponConfig,
+      nomadicConfig,
       procedural: makeDefaultProcedural({
         ...this.lobbyState.procedural,
         ...(baseConfig.procedural || {}),
@@ -2697,6 +2734,8 @@ export class NetSession {
           this.lobbyState.gameMode === 'superweapon_race'
             ? normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig)
             : null;
+        this.lobbyState.nomadicConfig =
+          this.lobbyState.gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(this.lobbyState.nomadicConfig) : null;
         this._peerToSlot.clear();
         let mySlot = -1;
         for (const s of this.lobbyState.slots || []) {
@@ -2735,6 +2774,8 @@ export class NetSession {
             incomingCfg.gameMode === 'superweapon_race'
               ? normalizeSuperweaponRaceConfig(incomingCfg.superweaponConfig)
               : null;
+          incomingCfg.nomadicConfig =
+            incomingCfg.gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(incomingCfg.nomadicConfig) : null;
         }
         const slotPeerMap = (msg.slotPeerMap || {}) as Record<string, SlotPeerMapEntry>;
         this._peerToSlot.clear();

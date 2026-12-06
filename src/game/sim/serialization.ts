@@ -142,6 +142,7 @@ interface SavedBuildingState {
   packing?: boolean;
   packProgress?: number;
   packDuration?: number;
+  deployHpRatio?: number | null;
   rallyCustomized?: boolean;
   shieldHp?: number;
   maxShieldHp?: number;
@@ -292,6 +293,7 @@ interface SavedSnapshot {
   scrapFields?: SimScrapField[];
   nextScrapFieldId?: number;
   seepReserves?: number[];
+  seepMaxReserves?: number[];
   destroyedPropIds?: number[];
   rubblePiles?: SimRubblePile[];
   wreckage?: SimWreckage[];
@@ -957,6 +959,7 @@ export const serializationMethods = {
         packing: Boolean(b.packing),
         packProgress: b.packProgress || 0,
         packDuration: b.packDuration || 3.0,
+        deployHpRatio: b._deployHpRatio ?? null,
         rallyCustomized: Boolean(b.rallyCustomized),
         shieldHp: b.shieldHp !== undefined ? b.shieldHp : undefined,
         maxShieldHp: b.maxShieldHp !== undefined ? b.maxShieldHp : b.shieldMaxHp,
@@ -1093,6 +1096,7 @@ export const serializationMethods = {
       scrapFields: (this.scrapFields || []).map((sf) => ({ ...sf })),
       nextScrapFieldId: this._nextScrapFieldId || 1,
       seepReserves: (this.map?.seepNodes || []).map((n) => n.reserve ?? 0),
+      seepMaxReserves: (this.map?.seepNodes || []).map((n) => n.maxReserve ?? n.reserve ?? 0),
       destroyedPropIds,
       rubblePiles: this.rubblePiles.map((r) => ({ ...r })),
       wreckage: this.wreckage.map((w) => ({ ...w })),
@@ -1335,6 +1339,10 @@ export const serializationMethods = {
           this.map.seepNodes[i].reserve = rVal;
           if (this.crystalSim?.seepReserves) this.crystalSim.seepReserves[i] = rVal;
         }
+        const mVal = snap.seepMaxReserves?.[i];
+        if (typeof mVal === 'number' && Number.isFinite(mVal)) {
+          this.map.seepNodes[i].maxReserve = mVal;
+        }
       }
     }
 
@@ -1383,7 +1391,7 @@ export const serializationMethods = {
           kills: sb.kills || 0,
           constructing: sb.constructing !== undefined ? Boolean(sb.constructing) : prog < 1.0,
           buildDuration: sb.buildDuration || Math.max(1.5, def.buildTime || 6),
-          buildAnim: prog,
+          buildAnim: sb.packing ? clamp(1.0 - (sb.packProgress || 0) * 0.72, 0.28, 1.0) : prog,
           buildProgress: prog,
           wallTier: sb.wallTier || (def.isWall ? this.getWallTier(sb.team) : 1),
           wallMask: sb.wallMask || 0,
@@ -1430,6 +1438,9 @@ export const serializationMethods = {
           packing: Boolean(sb.packing),
           packProgress: sb.packProgress || 0,
           packDuration: sb.packDuration || 3.0,
+          ...(typeof sb.deployHpRatio === 'number' && Number.isFinite(sb.deployHpRatio)
+            ? { _deployHpRatio: sb.deployHpRatio }
+            : {}),
           shieldHp: sb.shieldHp,
           maxShieldHp: sb.maxShieldHp,
           shieldMaxHp: sb.maxShieldHp,

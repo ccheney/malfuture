@@ -54,12 +54,14 @@ import {
   FACTIONS,
   MAPS,
   SURVIVAL_MAP_BY_ID,
+  NOMAD_MAP_BY_ID,
   BUILDINGS,
   UNITS,
   RESEARCH,
   POWERS,
   normalizeSiegeConfig,
   normalizeSuperweaponRaceConfig,
+  normalizeNomadicConfig,
   getDefName,
   getHoloCueMeta,
 } from './game/config.js';
@@ -201,6 +203,7 @@ import type {
   BuildingDef,
   FactionId,
   GameModeId,
+  NomadicConfig,
   PowerDef,
   ResearchDef,
   SiegeConfig,
@@ -293,6 +296,7 @@ interface MatchOpts {
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
+  nomadicConfig?: Partial<NomadicConfig> | null;
   slots?: MatchSlotOpt[] | null;
   seed?: number;
   localTeam?: number;
@@ -1798,10 +1802,16 @@ async function main(): Promise<void> {
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
+    const mcv = !yard
+      ? sim.units.find(
+          (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (u.type === 'mcv' || UNITS[u.type]?.isMcv)
+        )
+      : null;
     const spawn = sim.map?.spawns?.[localTeam] || sim.map?.spawns?.[0];
-    const x = yard ? yard.x : spawn ? (spawn.tx + 0.5) * TILE_SIZE : WORLD_SIZE * 0.2;
-    const z = yard ? yard.z : spawn ? (spawn.tz + 0.5) * TILE_SIZE : WORLD_SIZE * 0.8;
+    const x = yard ? yard.x : mcv ? mcv.x : spawn ? (spawn.tx + 0.5) * TILE_SIZE : WORLD_SIZE * 0.2;
+    const z = yard ? yard.z : mcv ? mcv.z : spawn ? (spawn.tz + 0.5) * TILE_SIZE : WORLD_SIZE * 0.8;
     if (yard) uiState.selectedIds = [yard.id];
+    else if (mcv) uiState.selectedIds = [mcv.id];
     camera.jumpTo(x, z);
     audio.playClick();
   };
@@ -2448,8 +2458,10 @@ async function main(): Promise<void> {
           }))
         : null;
     const rawSlots = slotsWithNames;
-    const gameMode =
-      opts.gameMode || (opts.siegeConfig ? 'siege_protocol' : opts.superweaponConfig ? 'superweapon_race' : undefined);
+    const siegeFallbackMode = opts.siegeConfig ? 'siege_protocol' : undefined;
+    const superweaponFallbackMode = opts.superweaponConfig ? 'superweapon_race' : undefined;
+    const nomadicFallbackMode = opts.nomadicConfig ? 'nomadic_mcv' : undefined;
+    const gameMode = opts.gameMode || siegeFallbackMode || superweaponFallbackMode || nomadicFallbackMode;
     const siegeConfig =
       gameMode === 'siege_protocol'
         ? normalizeSiegeConfig(opts.siegeConfig || currentMatchOpts.siegeConfig)
@@ -2457,6 +2469,10 @@ async function main(): Promise<void> {
     const superweaponConfig =
       gameMode === 'superweapon_race'
         ? normalizeSuperweaponRaceConfig(opts.superweaponConfig || currentMatchOpts.superweaponConfig)
+        : undefined;
+    const nomadicConfig =
+      gameMode === 'nomadic_mcv'
+        ? normalizeNomadicConfig(opts.nomadicConfig || currentMatchOpts.nomadicConfig)
         : undefined;
     const siegeDefenderCount =
       gameMode === 'siege_protocol'
@@ -2470,6 +2486,7 @@ async function main(): Promise<void> {
             )
           )
         : undefined;
+    const nomadicPlayerCount = NOMAD_MAP_BY_ID[mapId] && rawSlots && rawSlots.length > 0 ? rawSlots.length : undefined;
 
     const matchConfig: MatchOpts = {
       mapId,
@@ -2484,6 +2501,7 @@ async function main(): Promise<void> {
       ...(gameMode ? { gameMode } : {}),
       ...(siegeConfig ? { siegeConfig } : {}),
       ...(superweaponConfig ? { superweaponConfig } : {}),
+      ...(nomadicConfig ? { nomadicConfig } : {}),
       slots: rawSlots,
       seed: mapSeed,
       localTeam,
@@ -2503,7 +2521,12 @@ async function main(): Promise<void> {
     const simTimeOfDay = opts.isReplay && typeof opts.timeOfDay === 'number' ? opts.timeOfDay : undefined;
 
     const mapGenOpts =
-      procedural || (SURVIVAL_MAP_BY_ID[mapId] && siegeDefenderCount ? { players: siegeDefenderCount } : undefined);
+      procedural ||
+      (SURVIVAL_MAP_BY_ID[mapId] && siegeDefenderCount
+        ? { players: siegeDefenderCount }
+        : NOMAD_MAP_BY_ID[mapId] && nomadicPlayerCount
+          ? { players: nomadicPlayerCount }
+          : undefined);
     const map = generateMap(mapId, mapSeed, mapGenOpts);
     const { map: _ignoredMapName, ...simMatchOpts } = matchConfig;
     sim = new Simulation(map, {
@@ -2972,7 +2995,12 @@ async function main(): Promise<void> {
     const mapId = cfg.mapId || cfg.map || 'rustbasin';
     const procedural = cfg.procedural ? { ...cfg.procedural } : null;
     const mapSeed = resolveMapSeed(mapId, cfg.seed, cfg.procedural?.seed ?? cfg.seed);
-    const map = generateMap(mapId, mapSeed, procedural || undefined);
+    const savedTeamCount = Array.isArray((saved.sim as { teams?: unknown[] })?.teams)
+      ? ((saved.sim as { teams?: unknown[] }).teams?.length ?? 0)
+      : 0;
+    const restoreMapOpts =
+      procedural || (NOMAD_MAP_BY_ID[mapId] && savedTeamCount > 0 ? { players: savedTeamCount } : undefined);
+    const map = generateMap(mapId, mapSeed, restoreMapOpts);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
     sim = new Simulation(map, {
@@ -5000,6 +5028,31 @@ async function main(): Promise<void> {
     },
     onPackYard: handlePackYard,
     onDeployMcv: handleDeployMcv,
+    onNomadicPackOrJump: () => {
+      if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
+      cancelCameraGlide();
+      const localTeam = getLocalTeam();
+      const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
+      if (yard) {
+        uiState.selectedIds = [yard.id];
+        camera.jumpTo(yard.x, yard.z);
+        if (!yard.packing && (yard.buildProgress ?? 1) >= 1 && observerGate.canCommand()) {
+          if (!dispatchCommand('packYard', { buildingId: yard.id })) {
+            sim.startPackYard?.(localTeam, yard.id);
+          }
+        }
+        audio.playClick();
+        return;
+      }
+      const mcv = sim.units.find(
+        (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (u.type === 'mcv' || UNITS[u.type]?.isMcv)
+      );
+      if (mcv) {
+        uiState.selectedIds = [mcv.id];
+        camera.jumpTo(mcv.x, mcv.z);
+        audio.playClick();
+      }
+    },
     onSurrender: handleSurrender,
     onLensChange: (lens: string) => minimap?.setLens?.(lens),
     onTradeMarket: (action: string, amount: number) => {

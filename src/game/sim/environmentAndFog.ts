@@ -572,7 +572,14 @@ export const environmentAndFogMethods = {
           u.lastSeenLocalTime = this.time;
           if (!u.wasVisibleToLocal) {
             u.wasVisibleToLocal = true;
-            this.pushAlertPing('enemy', u.x, u.z, 'ENEMY DETECTED', 'enemy_detected');
+            if (
+              (this.gameMode === 'nomadic_mcv' || this.nomadic?.active) &&
+              (u.type === 'mcv' || UNITS[u.type]?.isMcv)
+            ) {
+              this.pushAlertPing('mcv_transit', u.x, u.z, 'HOSTILE MCV IN TRANSIT', 'mcv_transit', 8.0);
+            } else {
+              this.pushAlertPing('enemy', u.x, u.z, 'ENEMY DETECTED', 'enemy_detected');
+            }
           }
         } else if (u.wasVisibleToLocal) {
           const lastSeen = typeof u.lastSeenLocalTime === 'number' ? u.lastSeenLocalTime : -999;
