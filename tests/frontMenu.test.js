@@ -238,24 +238,22 @@ function installMenuHarness() {
   const setupMpSlot = reg('setup-mp-bar-slot');
   const mpBar = reg('mp-bar', 'section');
   mpBar.hidden = true;
+  const setupMpSdpSlot = reg('setup-mp-sdp-slot');
+  const mpSdpDrawer = reg('mp-sdp-drawer');
+  mpSdpDrawer.hidden = true;
+  setupMpSdpSlot.appendChild(mpSdpDrawer);
+  mpBar.appendChild(setupMpSdpSlot);
   setupMpSlot.appendChild(mpBar);
   const btnGuidedSkirmish = reg('btn-guided-skirmish', 'button');
   const btnResumeSkirmish = reg('btn-resume-skirmish', 'button');
   btnResumeSkirmish.hidden = true;
   const btnDeploySkirmish = reg('btn-deploy-skirmish', 'button');
-  const mpCallsign = reg('mp-callsign', 'input');
-  mpCallsign.value = 'Commander';
-  const mpRoomInput = reg('mp-room-input', 'input');
-  const btnMpJoin = reg('btn-mp-join', 'button');
   matchSetup.append(
     setupChrome,
     btnSetupBack,
     reg('lobby-subtitle', 'p'),
     reg('lobby-mode-tagline', 'p'),
     setupMpSlot,
-    mpCallsign,
-    mpRoomInput,
-    btnMpJoin,
     btnGuidedSkirmish,
     btnResumeSkirmish,
     btnDeploySkirmish
@@ -267,7 +265,19 @@ function installMenuHarness() {
 
   const frontMp = reg('front-multiplayer', 'section');
   frontMp.hidden = true;
-  frontMp.append(reg('btn-mp-back', 'button'), reg('front-mp-top-chrome'), reg('front-mp-bar-slot'));
+  const mpCallsign = reg('mp-callsign', 'input');
+  mpCallsign.value = 'Commander';
+  const mpRoomInput = reg('mp-room-input', 'input');
+  const btnMpJoin = reg('btn-mp-join', 'button');
+  const frontMpSdpSlot = reg('front-mp-sdp-slot');
+  frontMp.append(
+    reg('btn-mp-back', 'button'),
+    reg('front-mp-top-chrome'),
+    mpCallsign,
+    mpRoomInput,
+    btnMpJoin,
+    frontMpSdpSlot
+  );
 
   skirmishDialog.append(frontMenu, matchSetup, frontMaps, frontMp);
 
@@ -369,8 +379,10 @@ describe('Issue #288: View host, entry points and main menu', () => {
       }
 
       host.showView('multiplayer');
-      assert.equal(dom.byId.get('mp-bar').parentNode, dom.byId.get('front-mp-bar-slot'));
+      assert.equal(dom.byId.get('mp-sdp-drawer').parentNode, dom.byId.get('front-mp-sdp-slot'));
+      assert.equal(dom.byId.get('mp-bar').parentNode, dom.byId.get('setup-mp-bar-slot'));
       host.showView('setup');
+      assert.equal(dom.byId.get('mp-sdp-drawer').parentNode, dom.byId.get('setup-mp-sdp-slot'));
       assert.equal(dom.byId.get('mp-bar').parentNode, dom.byId.get('setup-mp-bar-slot'));
     } finally {
       dom.restore();
@@ -467,7 +479,8 @@ describe('Issue #288: View host, entry points and main menu', () => {
       dom.byId.get('btn-front-multiplayer').click();
       assert.equal(dialogs.frontViewHost.currentView, 'multiplayer');
       assert.equal(dialogs._lobbyMode, 'multiplayer');
-      assert.equal(dom.byId.get('mp-bar').hidden, false);
+      assert.equal(dom.byId.get('front-multiplayer').hidden, false);
+      assert.equal(dom.byId.get('mp-bar').hidden, true);
       dom.byId.get('btn-mp-back').click();
       assert.equal(dialogs.frontViewHost.currentView, 'menu');
       assert.equal(dialogs._lobbyMode, 'solo');

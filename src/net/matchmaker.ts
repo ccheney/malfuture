@@ -43,6 +43,8 @@ export interface MatchmakerRoomInfo {
   maxPlayers?: number;
   mapId?: string;
   mapName?: string;
+  gameMode?: string;
+  createdAt?: number;
   pqc?: MatchmakerRoomPqcInfo;
   [key: string]: unknown;
 }
@@ -70,6 +72,7 @@ export interface MatchmakerRoomPayload {
   maxPlayers: number;
   mapId: string;
   mapName: string;
+  gameMode: string;
 }
 
 export interface MatchmakerApiResponse {
@@ -489,6 +492,7 @@ export class MatchmakerClient {
     defaultPlayers = 2,
     mapId = 'rustbasin',
     mapName = 'Rustbasin Gulch',
+    gameMode = 'skirmish',
     exclude = [],
   }: {
     callsign?: string;
@@ -496,10 +500,12 @@ export class MatchmakerClient {
     defaultPlayers?: number;
     mapId?: string;
     mapName?: string;
+    gameMode?: string;
     exclude?: string[];
   } = {}): Promise<MatchmakerApiResponse> {
     await this.closeRoom();
     const pqcKeys = await this._ensureHostPqcKeys();
+    const resolvedGameMode = gameMode || 'skirmish';
     const res = await this._post({
       action: 'quickmatch',
       callsign,
@@ -507,6 +513,7 @@ export class MatchmakerClient {
       defaultPlayers: Number(defaultPlayers) || 2,
       mapId,
       mapName,
+      gameMode: resolvedGameMode,
       exclude: Array.isArray(exclude) ? exclude : [],
       ...pqcKeys,
     });
@@ -520,6 +527,7 @@ export class MatchmakerClient {
           maxPlayers: res.room?.maxPlayers ?? (Number(desiredPlayers) || 2),
           mapId: res.room?.mapId || mapId,
           mapName: res.room?.mapName || mapName,
+          gameMode: res.room?.gameMode || resolvedGameMode,
         },
         true
       );
@@ -534,6 +542,7 @@ export class MatchmakerClient {
     maxPlayers,
     mapId,
     mapName,
+    gameMode,
   }: {
     roomCode?: string;
     hostName?: string;
@@ -541,6 +550,7 @@ export class MatchmakerClient {
     maxPlayers?: number;
     mapId?: string;
     mapName?: string;
+    gameMode?: string;
   } = {}): Promise<MatchmakerApiResponse> {
     const existingCode = this.activeCode;
     const existingSecret = existingCode === roomCode ? this.hostSecret : '';
@@ -559,6 +569,7 @@ export class MatchmakerClient {
       maxPlayers: Math.max(2, Math.min(6, Number(maxPlayers) || 2)),
       mapId: mapId || 'rustbasin',
       mapName: mapName || 'Rustbasin Gulch',
+      gameMode: gameMode || 'skirmish',
     };
     const res = await this._post({
       action: 'register',
@@ -584,12 +595,14 @@ export class MatchmakerClient {
     maxPlayers,
     mapId,
     mapName,
+    gameMode,
   }: {
     hostName?: string;
     players?: number;
     maxPlayers?: number;
     mapId?: string;
     mapName?: string;
+    gameMode?: string;
   } = {}): Promise<MatchmakerApiResponse | null> {
     if (!this.activeCode || (!this.hostSecret && !this._hostPqcIdentity)) return Promise.resolve(null);
 
@@ -601,6 +614,7 @@ export class MatchmakerClient {
       maxPlayers: m,
       mapId: mapId || this._lastPayload?.mapId || 'rustbasin',
       mapName: mapName || this._lastPayload?.mapName || 'Rustbasin Gulch',
+      gameMode: gameMode || this._lastPayload?.gameMode || 'skirmish',
     };
 
     if (this._syncDebounceTimer) {

@@ -3,8 +3,8 @@
  *
  * Manages the four front-end views hosted inside `#skirmish-dialog` (`menu`, `setup`,
  * `maps`, `multiplayer`), showing one view at a time and moving shared single-element
- * chrome (`#lobby-history-badge`, `#btn-lobby-settings`, `#mp-bar`) into the active
- * view's slot so every element keeps one ID in the document.
+ * chrome (`#lobby-history-badge`, `#btn-lobby-settings`, `#mp-sdp-drawer`) into the
+ * active view's slot so every element keeps one ID in the document.
  */
 
 export type FrontViewId = 'menu' | 'setup' | 'maps' | 'multiplayer';
@@ -29,7 +29,9 @@ export class FrontViewHost {
   settingsBtn: HTMLElement | null;
   mpBar: HTMLElement | null;
   setupMpSlot: HTMLElement | null;
-  multiplayerMpSlot: HTMLElement | null;
+  mpSdpDrawer: HTMLElement | null;
+  setupMpSdpSlot: HTMLElement | null;
+  multiplayerMpSdpSlot: HTMLElement | null;
   private _currentView: FrontViewId = 'menu';
 
   constructor(dialog: HTMLElement | null) {
@@ -53,7 +55,9 @@ export class FrontViewHost {
     this.settingsBtn = byId('btn-lobby-settings');
     this.mpBar = byId('mp-bar');
     this.setupMpSlot = byId('setup-mp-bar-slot');
-    this.multiplayerMpSlot = byId('front-mp-bar-slot');
+    this.mpSdpDrawer = byId('mp-sdp-drawer');
+    this.setupMpSdpSlot = byId('setup-mp-sdp-slot');
+    this.multiplayerMpSdpSlot = byId('front-mp-sdp-slot');
 
     const initial = normalizeFrontView(dialog?.dataset?.frontView);
     this.showView(initial);
@@ -83,9 +87,9 @@ export class FrontViewHost {
     }
 
     if (next === 'multiplayer') {
-      moveIntoSlot(this.mpBar, this.multiplayerMpSlot);
+      moveIntoSlot(this.mpSdpDrawer, this.multiplayerMpSdpSlot);
     } else if (next === 'setup') {
-      moveIntoSlot(this.mpBar, this.setupMpSlot);
+      moveIntoSlot(this.mpSdpDrawer, this.setupMpSdpSlot);
     }
 
     return next;
