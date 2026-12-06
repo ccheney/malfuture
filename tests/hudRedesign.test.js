@@ -1065,14 +1065,12 @@ test('skirmish setup: the map card keeps one height for every map', () => {
     assert.ok(m, `${selector} rule exists`);
     return m[1];
   };
-  // The description is a fixed five lines, clamped, so a long one cannot push the map list down.
+  // The description is a fixed two lines, clamped, so a long one cannot push the Battlefield controls down.
   const desc = rule('.lobby-preview-desc');
-  assert.match(desc, /--lobby-desc-lines:\s*5/);
-  assert.match(desc, /height:\s*calc\(1\.4em \* var\(--lobby-desc-lines\)\)/);
+  assert.match(desc, /--lobby-desc-lines:\s*2/);
+  assert.match(desc, /height:\s*calc\(1\.45em \* var\(--lobby-desc-lines\)\)/);
   assert.match(desc, /-webkit-line-clamp:\s*var\(--lobby-desc-lines\)/);
   assert.match(desc, /overflow:\s*hidden/);
-  // A short window keeps room for the list with four lines.
-  assert.match(css, /@media \(max-height: 760px\) \{\s*\.lobby-preview-desc \{\s*--lobby-desc-lines:\s*4;/);
   // Pills sit three to a row in a two-row block, two to a row in a three-row block when the card is narrow.
   const legend = rule('.lobby-spawn-legend');
   assert.match(legend, /display:\s*grid/);

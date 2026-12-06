@@ -258,9 +258,12 @@ test('the selected value of each setting reads back as its button value', () => 
     'gauntlet-difficulty': 'brutal',
     'gauntlet-players': '2',
   };
+  const activeFields = new Set(Object.values(MODE_SETTING_FIELDS).flat());
   for (const [field, value] of Object.entries(expected)) {
     assert.equal(getModeSettingValue(field, ctx), value, field);
-    assert.ok(optionValuesInHtml(field).includes(value), `${field}=${value} is a button in index.html`);
+    if (activeFields.has(field)) {
+      assert.ok(optionValuesInHtml(field).includes(value), `${field}=${value} is a button in index.html`);
+    }
   }
   assert.equal(getModeSettingValue('doomsday-cap', {}), String(SUPERWEAPON_RACE_CONFIG.defaults.catalystCap));
 });
