@@ -1,0 +1,207 @@
+/**
+ * Disaster camera takeover (render-side only). A disaster cinematic in the sim (`disasters.cinematic`)
+ * freezes the world and locks every command. Siege Protocol fires its wave-synced Dreadnought Fall
+ * with `skipCinematic`, so the world keeps running there; this module still takes the camera for
+ * that crash's impact phase, so the player watches the hulk fall and hit. The focus comes only from
+ * the fields `DisasterSystem.packNet` sends, so guests and replays see the same shot, and nothing
+ * here writes sim state.
+ */
+
+/** Height the camera holds while it watches an orbital crash (the sim's orbital cinematic height). */
+export const ORBITAL_CRASH_CAMERA_HEIGHT = 74;
+/** Corridor fraction the camera looks at when the hulk enters the atmosphere (sim: `_enterOrbitalImpactPhase`). */
+export const ORBITAL_CRASH_TRACK_START = 0.45;
+/** Ease the sim applies to the hulk's fall progress before it tracks it (sim: `Math.pow(rawProg, 1.35)`). */
+export const ORBITAL_CRASH_FALL_EASE = 1.35;
+/** Rate the takeover's goal follows the focus, per second. */
+const TAKEOVER_TRACK_RATE = 6.5;
+/** Rate the camera follows the takeover's goal, per second. */
+const TAKEOVER_FOLLOW_RATE = 10.0;
+/** The sim keeps cinematic focus this far inside the world edge. */
+const FOCUS_EDGE_MARGIN = 12;
+
+interface DisasterCinematicLike {
+  active?: boolean;
+  timeLeft?: number;
+  type?: string;
+  kind?: string;
+  label?: string;
+  title?: string;
+  subtitle?: string;
+  focusX: number;
+  focusZ: number;
+  targetHeight?: number;
+}
+
+interface CorridorPointLike {
+  x: number;
+  z: number;
+}
+
+interface ActiveDisasterLike {
+  type?: string;
+  label?: string;
+  phase?: string;
+  timeLeft?: number;
+  wx?: number;
+  wz?: number;
+  corridorStart?: CorridorPointLike | null;
+  corridorEnd?: CorridorPointLike | null;
+  freighterPos?: { progress?: number } | null;
+}
+
+export interface DisasterSystemCameraLike {
+  cinematic?: DisasterCinematicLike | null;
+  activeDisaster?: ActiveDisasterLike | null;
+}
+
+export interface DisasterCameraTakeover {
+  /** `cinematic`: the sim's hard lock (world frozen, commands locked). `camera`: only the camera is taken. */
+  mode: 'cinematic' | 'camera';
+  kind: string;
+  label: string;
+  subtitle: string;
+  focusX: number;
+  focusZ: number;
+  targetHeight: number;
+}
+
+function clampNum(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function lerpNum(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+/**
+ * Where the camera looks during an orbital crash's impact phase: along the reentry corridor while
+ * the hulk falls (the same track the sim's orbital cinematic follows), then on the crater once the
+ * hulk is down (`freighterPos` is cleared at touchdown).
+ */
+export function orbitalCrashCameraFocus(d: ActiveDisasterLike & { wx: number; wz: number }): { x: number; z: number } {
+  const start = d.corridorStart;
+  const fp = d.freighterPos;
+  if (!start || !fp) return { x: d.wx, z: d.wz };
+  const end = d.corridorEnd || { x: d.wx, z: d.wz };
+  const rawProg = clampNum(Number.isFinite(fp.progress) ? (fp.progress as number) : 0, 0, 1);
+  const fallProgress = Math.pow(rawProg, ORBITAL_CRASH_FALL_EASE);
+  const trackFrac = clampNum(ORBITAL_CRASH_TRACK_START + (1 - ORBITAL_CRASH_TRACK_START) * fallProgress, 0, 1);
+  return { x: lerpNum(start.x, end.x, trackFrac), z: lerpNum(start.z, end.z, trackFrac) };
+}
+
+/**
+ * The camera takeover for this frame, or null. The sim's own cinematic wins; otherwise a Dreadnought
+ * Fall in its impact phase takes the camera without locking commands. Nothing takes the camera once
+ * the match is over.
+ */
+export function resolveDisasterCameraTakeover(
+  disasters: DisasterSystemCameraLike | null | undefined,
+  opts: { gameOver?: boolean; worldSize?: number } = {}
+): DisasterCameraTakeover | null {
+  if (!disasters || opts.gameOver) return null;
+  const cin = disasters.cinematic;
+  if (cin && cin.active && (cin.timeLeft ?? 0) > 0) {
+    return {
+      mode: 'cinematic',
+      kind: cin.type || cin.kind || 'orbital_crash',
+      label: cin.label || cin.title || '',
+      subtitle: cin.subtitle || '',
+      focusX: cin.focusX,
+      focusZ: cin.focusZ,
+      targetHeight: cin.targetHeight || ORBITAL_CRASH_CAMERA_HEIGHT,
+    };
+  }
+  const d = disasters.activeDisaster;
+  if (!d || d.type !== 'orbital_crash' || d.phase !== 'impact' || !((d.timeLeft ?? 0) > 0)) return null;
+  const wx = d.wx;
+  const wz = d.wz;
+  if (typeof wx !== 'number' || typeof wz !== 'number' || !Number.isFinite(wx) || !Number.isFinite(wz)) return null;
+  const focus = orbitalCrashCameraFocus({ ...d, wx, wz });
+  const worldSize = opts.worldSize;
+  const lo = FOCUS_EDGE_MARGIN;
+  const hi = Number.isFinite(worldSize) ? (worldSize as number) - FOCUS_EDGE_MARGIN : Infinity;
+  return {
+    mode: 'camera',
+    kind: 'orbital_crash',
+    label: d.label || 'DREADNOUGHT FALL',
+    subtitle: 'ORBITAL DREADNOUGHT ENTERING ATMOSPHERE — CAMERA LOCKED',
+    focusX: clampNum(focus.x, lo, hi),
+    focusZ: clampNum(focus.z, lo, hi),
+    targetHeight: ORBITAL_CRASH_CAMERA_HEIGHT,
+  };
+}
+
+/** The pose a takeover holds the camera at, smoothed toward the focus. */
+export interface DisasterCameraPose {
+  goalX: number;
+  goalZ: number;
+  goalHeight: number;
+  x: number;
+  z: number;
+  height: number;
+  yaw: number;
+}
+
+/** The camera fields a takeover drives. `RTSCamera` satisfies it. */
+export interface DisasterTakeoverCamera {
+  targetX: number;
+  targetZ: number;
+  goalTargetX: number;
+  goalTargetZ: number;
+  height: number;
+  goalHeight: number;
+  goalYaw: number;
+  minHeight: number;
+  maxHeight: number;
+  worldMin: number;
+  worldMax: number;
+}
+
+/** Start a takeover from where the camera is now. */
+export function beginDisasterCameraPose(camera: DisasterTakeoverCamera): DisasterCameraPose {
+  return {
+    goalX: camera.goalTargetX,
+    goalZ: camera.goalTargetZ,
+    goalHeight: camera.goalHeight,
+    x: camera.targetX,
+    z: camera.targetZ,
+    height: camera.height,
+    yaw: camera.goalYaw,
+  };
+}
+
+/**
+ * Move the pose toward the takeover's focus by `dt` seconds (when `running`), then write it to the
+ * camera. The write happens every frame, paused or not, so pans, zooms, turns and jumps made during
+ * the takeover never move the view off the crash.
+ */
+export function stepDisasterCameraPose(
+  pose: DisasterCameraPose,
+  takeover: DisasterCameraTakeover,
+  camera: DisasterTakeoverCamera,
+  dt: number,
+  running: boolean
+): void {
+  if (running && dt > 0) {
+    const trackBlend = clampNum(1 - Math.exp(-dt * TAKEOVER_TRACK_RATE), 0, 1);
+    const followBlend = clampNum(1 - Math.exp(-dt * TAKEOVER_FOLLOW_RATE), 0, 1);
+    const gx = clampNum(takeover.focusX, camera.worldMin, camera.worldMax);
+    const gz = clampNum(takeover.focusZ, camera.worldMin, camera.worldMax);
+    const gh = clampNum(takeover.targetHeight, camera.minHeight, camera.maxHeight);
+    pose.goalX += (gx - pose.goalX) * trackBlend;
+    pose.goalZ += (gz - pose.goalZ) * trackBlend;
+    pose.goalHeight += (gh - pose.goalHeight) * trackBlend;
+    pose.x += (pose.goalX - pose.x) * followBlend;
+    pose.z += (pose.goalZ - pose.z) * followBlend;
+    pose.height += (pose.goalHeight - pose.height) * followBlend;
+  }
+  camera.targetX = pose.x;
+  camera.goalTargetX = pose.x;
+  camera.targetZ = pose.z;
+  camera.goalTargetZ = pose.z;
+  camera.height = pose.height;
+  camera.goalHeight = pose.height;
+  // Heading is held at the goal it had when the takeover began; the camera eases onto it as usual.
+  camera.goalYaw = pose.yaw;
+}
