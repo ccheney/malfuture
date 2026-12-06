@@ -823,8 +823,10 @@ export interface RenderSimulationLike {
     launcherIsBuilding?: boolean;
   }>;
   repairDrones?: Array<{
+    id?: number;
     team: number;
     hp: number;
+    hitFlash?: number;
     phase?: string;
     x?: number;
     y?: number;

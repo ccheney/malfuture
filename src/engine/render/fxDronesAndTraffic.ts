@@ -4,8 +4,15 @@
  */
 
 import { TILE_SIZE, clamp, lerp } from '../math.js';
-import { PALETTE, getPalette } from '../../assets/palette.js';
-import { BUILDINGS } from '../../game/config.js';
+import { PALETTE } from '../../assets/palette.js';
+import { BUILDINGS, SIM_DT } from '../../game/config.js';
+import { isRenderReducedMotion } from './postProcess.js';
+import {
+  createRepairDroneFlightState,
+  pushDepotRepairDroneFx,
+  stepRepairDroneFlight,
+  type RepairDroneFlightState,
+} from './repairDroneFx.js';
 import {
   isDeadPropColorStyle,
   type CameraLike,
@@ -64,6 +71,9 @@ const DRONE_ETHEREAL_GLASSBONE: RgbTuple = [0.35, 0.96, 1.0];
 const DRONE_ETHEREAL_DEFAULT: RgbTuple = [0.32, 0.95, 0.88];
 const DRONE_CORE_CHITIN: RgbTuple = [0.74, 1.0, 0.52];
 const DRONE_CORE_DEFAULT: RgbTuple = [0.78, 1.0, 0.96];
+/** Visual flight state of each depot drone, per renderer (render memory only). */
+const repairDroneFlightByCtx = new WeakMap<object, Map<number, RepairDroneFlightState>>();
+const REPAIR_FLIGHT_FORGET_SEC = 2.0;
 const ALERT_ATTACK_COL: RgbTuple = [1.0, 0.23, 0.36];
 const ALERT_UNIT_ATTACK_COL: RgbTuple = [1.0, 0.68, 0.17];
 const ALERT_SUPER_COL: RgbTuple = [0.78, 0.26, 1.0];
@@ -643,92 +653,77 @@ export const fxDronesAndTrafficMethods = {
     // 2d. Autonomous Base Repair Depot Drones & Self-Repair Micro-Drones
     const { minX: fxMinX, maxX: fxMaxX, minZ: fxMinZ, maxZ: fxMaxZ } = fxBounds;
     const repairDrones = sim?.repairDrones || [];
+    let flightStates = repairDroneFlightByCtx.get(this);
+    if (!flightStates) {
+      flightStates = new Map();
+      repairDroneFlightByCtx.set(this, flightStates);
+    }
+    const simTime = (sim?.time ?? 0) + alpha * SIM_DT;
+    const droneOpts = {
+      particleScale: this.perfRelief?.particleScale ?? 1.0,
+      reducedMotion: isRenderReducedMotion(this),
+      coreColor: DRONE_CORE_DEFAULT,
+    };
     for (let i = 0; i < repairDrones.length; i++) {
       const dr = repairDrones[i];
       if (!dr || dr.hp <= 0) continue;
       const dx = lerp(dr.prevX ?? dr.x ?? 0, dr.x ?? 0, alpha);
       const dz = lerp(dr.prevZ ?? dr.z ?? 0, dr.z ?? 0, alpha);
-      const fallbackY = this.sampleTerrainHeight(dx, dz) + (dr.hoverHeight || 2.4);
+      const groundY = this.sampleTerrainHeight(dx, dz);
+      const fallbackY = groundY + (dr.hoverHeight || 2.4);
       const dy = lerp(dr.prevY ?? dr.y ?? fallbackY, dr.y ?? fallbackY, alpha);
       if (dx + 6 < fxMinX || dx - 6 > fxMaxX || dz + 6 < fxMinZ || dz - 6 > fxMaxZ) continue;
       if (!this._isFriendlyTeam(sim, dr.team) && !this._isWorldVisible(sim, dx, dz)) continue;
 
-      const fName = strVal(sim?.teams?.[dr.team]?.faction) || 'ironbloom';
-      const fPal = this._getFactionFxPalette(fName);
-      const yaw = dr.yaw || 0;
-      const fwdX = Math.sin(yaw);
-      const fwdZ = Math.cos(yaw);
-      const rightX = fwdZ;
-      const rightZ = -fwdX;
-
-      const fxPal = getPalette().fx;
-      if (dr.phase !== 'repairing') {
-        this._pushGroundLine(dx - fwdX * 0.65, dy, dz - fwdZ * 0.65, dx, dy, dz, 0.05, fxPal.selectGreen, 1.5, 0.72, 0);
+      const id = numVal(dr.id, -1 - i);
+      let flight = flightStates.get(id);
+      if (!flight) {
+        const yaw = dr.yaw || 0;
+        flight = createRepairDroneFlightState(simTime, Math.sin(yaw), Math.cos(yaw));
+        flightStates.set(id, flight);
       }
+      flight.seenAt = time;
+      stepRepairDroneFlight(flight, {
+        x: dr.x ?? dx,
+        z: dr.z ?? dz,
+        prevX: dr.prevX ?? dr.x ?? dx,
+        prevZ: dr.prevZ ?? dr.z ?? dz,
+        simDt: SIM_DT,
+        simTime,
+        seed: (Math.abs(id) % 97) / 97,
+      });
 
-      // Ink chassis + glowing repair core + twin rotor pods
-      this._pushBillboardQuad(dx, dy, dz, 0.38, 0.38, camera, PALETTE.ink, 0.0, 0.96, 5.0);
-      this._pushBillboardQuad(dx, dy + 0.04, dz, 0.24, 0.24, camera, fPal.core || fxPal.selectGreen, 1.9, 0.95, 1.0);
-      const podOff = 0.24;
-      const rotSpin = Math.sin(time * 26.0 + i * 1.7) * 0.06;
-      this._pushBillboardQuad(
-        dx + rightX * podOff,
-        dy + 0.06 + rotSpin,
-        dz + rightZ * podOff,
-        0.16,
-        0.16,
+      const fName = strVal(sim?.teams?.[dr.team]?.faction) || 'ironbloom';
+      droneOpts.coreColor = this._getFactionFxPalette(fName).core || DRONE_CORE_DEFAULT;
+      const beamX = dr.beamX ?? dx;
+      const beamZ = dr.beamZ ?? dz;
+      const weldGroundY = this.sampleTerrainHeight(beamX, beamZ);
+      pushDepotRepairDroneFx(
+        this,
         camera,
-        PALETTE.ink,
-        0.0,
-        0.92,
-        5.0
+        time,
+        {
+          id,
+          x: dx,
+          y: dy,
+          z: dz,
+          groundY,
+          phase: dr.phase || 'outbound',
+          hitFlash: dr.hitFlash || 0,
+          beamActive: Boolean(dr.beamActive && dr.beamX !== undefined && dr.beamZ !== undefined),
+          beamX,
+          beamY: dr.beamY ?? weldGroundY + 0.8,
+          beamZ,
+          weldGroundY,
+          flight,
+        },
+        droneOpts
       );
-      this._pushBillboardQuad(
-        dx - rightX * podOff,
-        dy + 0.06 - rotSpin,
-        dz - rightZ * podOff,
-        0.16,
-        0.16,
-        camera,
-        PALETTE.ink,
-        0.0,
-        0.92,
-        5.0
-      );
-      this._pushBillboardQuad(
-        dx + rightX * podOff,
-        dy + 0.08 + rotSpin,
-        dz + rightZ * podOff,
-        0.1,
-        0.1,
-        camera,
-        fxPal.selectGreen,
-        1.7,
-        0.92,
-        1.0
-      );
-      this._pushBillboardQuad(
-        dx - rightX * podOff,
-        dy + 0.08 - rotSpin,
-        dz - rightZ * podOff,
-        0.1,
-        0.1,
-        camera,
-        fxPal.gold,
-        1.7,
-        0.92,
-        1.0
-      );
-
-      // Active emerald/gold plasma welding arc when repairing
-      if (dr.beamActive && dr.beamX !== undefined && dr.beamZ !== undefined) {
-        const bx = dr.beamX;
-        const by = dr.beamY ?? this.sampleTerrainHeight(bx, dr.beamZ) + 0.8;
-        const bz = dr.beamZ;
-        this._pushGroundLine(dx, dy - 0.04, dz, bx, by, bz, 0.085, fxPal.selectGreen, 1.9, 0.9, 0);
-        this._pushGroundLine(dx, dy - 0.04, dz, bx, by, bz, 0.036, fxPal.gold, 2.3, 0.98, 0);
-        const pulse = 0.3 + 0.12 * Math.sin(time * 22.0 + i * 2.1);
-        this._pushBillboardQuad(bx, by, bz, pulse, pulse, camera, fxPal.selectGreen, 2.1, 0.92, 1.0);
+    }
+    // Forget drones that died or left view a while ago (render memory only)
+    if (flightStates.size > 0) {
+      for (const [id, st] of flightStates) {
+        if (time - st.seenAt > REPAIR_FLIGHT_FORGET_SEC || st.seenAt > time) flightStates.delete(id);
       }
     }
 

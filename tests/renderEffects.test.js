@@ -2419,3 +2419,236 @@ test('#221: 3D colorblind palette & cache invalidation, reduced-motion impact fr
   assert.ok(Math.abs(panned[0][0] / panned[1][0] - 2.0) < 1e-5, 'pan scales inversely with viewportH');
   assert.ok(Math.abs(panned[0][1]) > Math.abs(panned[0][0]), 'vertical drag accounts for pitch foreshortening');
 });
+
+test('repair depot drones: weave in transit, weld sparks, multicolor beam, perf and reduced-motion gates', async () => {
+  const {
+    REPAIR_BEAM_COLORS: C,
+    WEAVE_MAX_AMPLITUDE,
+    createRepairDroneFlightState,
+    stepRepairDroneFlight,
+    repairWeldSpark,
+    pushDepotRepairDroneFx,
+  } = await import('../src/engine/render/repairDroneFx.js');
+  const { fxDronesAndTrafficMethods } = await import('../src/engine/render/fxDronesAndTraffic.js');
+  const { setImpactFrameReducedMotion } = await import('../src/engine/render/postProcess.js');
+  const SIM_DT = 1 / 20;
+
+  // 1. Weave: rises while the drone flies at transit speed, settles while it hovers, freezes when sim time stalls
+  const flight = createRepairDroneFlightState(0, 1, 0);
+  let x = 0;
+  let simTime = 0;
+  let maxLateral = 0;
+  for (let tick = 0; tick < 40; tick++) {
+    const prevX = x;
+    x += 18 * SIM_DT;
+    for (let f = 1; f <= 3; f++) {
+      simTime = tick * SIM_DT + (f / 3) * SIM_DT;
+      stepRepairDroneFlight(flight, { x, z: 0, prevX, prevZ: 0, simDt: SIM_DT, simTime, seed: 0.3 });
+      maxLateral = Math.max(maxLateral, Math.abs(flight.lateral));
+    }
+  }
+  assert.ok(flight.amp > WEAVE_MAX_AMPLITUDE * 0.85, `weave amplitude in transit ${flight.amp}`);
+  assert.ok(maxLateral > 0.5, `drone swings sideways in transit (${maxLateral})`);
+  assert.ok(Math.abs(flight.bank) > 0.01, 'drone banks into the weave');
+
+  const frozen = { lateral: flight.lateral, travel: flight.travel, amp: flight.amp };
+  for (let f = 0; f < 10; f++) {
+    stepRepairDroneFlight(flight, { x: x + 1, z: 0, prevX: x, prevZ: 0, simDt: SIM_DT, simTime, seed: 0.3 });
+  }
+  assert.deepEqual(
+    { lateral: flight.lateral, travel: flight.travel, amp: flight.amp },
+    frozen,
+    'no sim time passing (pause, seek) leaves the weave where it is'
+  );
+
+  for (let tick = 0; tick < 60; tick++) {
+    simTime += SIM_DT;
+    stepRepairDroneFlight(flight, { x, z: 0, prevX: x, prevZ: 0, simDt: SIM_DT, simTime, seed: 0.3 });
+  }
+  assert.ok(flight.amp < 0.05 && Math.abs(flight.lateral) < 0.05, `weave settles while hovering (${flight.amp})`);
+
+  // 2. Weld sparks leave the weld spot, rise, then fall under gravity
+  const spark = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0 };
+  for (let i = 0; i < 8; i++) {
+    let best = null;
+    let peakY = -Infinity;
+    let lastY = 0;
+    let lastAge = -1;
+    let fullCycles = 0;
+    let wholeCycle = false;
+    for (let t = 0; t < 1.2; t += 0.004) {
+      repairWeldSpark(i, t, 1.7, spark);
+      if (spark.age < lastAge) {
+        // A new spark cycle started; judge the one that just ended (the first one was cut short by t = 0)
+        if (wholeCycle) {
+          assert.ok(lastY < peakY - 0.05, `spark ${i} falls after its peak`);
+          fullCycles++;
+        }
+        wholeCycle = true;
+        peakY = -Infinity;
+      }
+      peakY = Math.max(peakY, spark.y);
+      lastY = spark.y;
+      lastAge = spark.age;
+      if (!best || spark.age < best.age) best = { ...spark };
+    }
+    assert.ok(fullCycles >= 1, `spark ${i} loops`);
+    assert.ok(best.age < 0.02, 'sampled near spark birth');
+    assert.ok(Math.hypot(best.x, best.y, best.z) < 0.05, `spark ${i} starts at the weld spot`);
+    assert.ok(best.vy > 0, 'sparks leave upward before falling');
+  }
+
+  // 3. Drawing with a mock renderer: colors, perf scaling and reduced motion
+  const record = () => {
+    const calls = [];
+    return {
+      calls,
+      _pushBillboardQuad: (cx, cy, cz, hw, hh, cam, col, emissive, alpha, mode) =>
+        calls.push({ kind: 'billboard', cx, cy, cz, hw, col: [...col], emissive, alpha, mode: mode ?? 0 }),
+      _pushTaperedBeam: (ax, ay, az, bx, by, bz, wa, wb, cam, col, emissive, alpha, mode) =>
+        calls.push({ kind: 'beam', col: [...col], emissive, alpha, mode: mode ?? 0, wa, wb }),
+      _pushFxQuadRaw: (...a) => calls.push({ kind: 'flat', col: [a[12], a[13], a[14]], emissive: a[15], mode: a[17] }),
+    };
+  };
+  const near = (a, b, tol = 0.08) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < tol;
+  const welding = (overrides = {}) => ({
+    id: 0,
+    x: 10,
+    y: 3,
+    z: 10,
+    groundY: 0,
+    phase: 'repairing',
+    hitFlash: 0,
+    beamActive: true,
+    beamX: 11,
+    beamY: 0.8,
+    beamZ: 11,
+    weldGroundY: 0,
+    flight: createRepairDroneFlightState(0),
+    ...overrides,
+  });
+  const draw = (opts, d = welding(), time = 0.03) => {
+    const ctx = record();
+    pushDepotRepairDroneFx(ctx, {}, time, d, { coreColor: [0.2, 0.8, 1.0], ...opts });
+    return ctx.calls;
+  };
+
+  const full = draw({ particleScale: 1, reducedMotion: false });
+  const beamColors = full.filter((c) => c.kind === 'beam').map((c) => c.col);
+  for (const [name, col] of Object.entries({
+    cyan: C.strandAStart,
+    emerald: C.strandAEnd,
+    magenta: C.strandBStart,
+    gold: C.strandBEnd,
+  })) {
+    assert.ok(
+      beamColors.some((c) => near(c, col)),
+      `welding beam carries the ${name} strand`
+    );
+  }
+  assert.ok(
+    full.some((c) => c.kind === 'beam' && c.mode === 17),
+    'nanite cone (fxOverlay mode 17) under the strands'
+  );
+  assert.ok(
+    full.some((c) => c.kind === 'beam' && c.emissive === 2.8 && c.mode === 0),
+    'weld sparks streak off the hull'
+  );
+  assert.ok(
+    full.some((c) => c.kind === 'billboard' && near(c.col, C.strobe, 1e-6)),
+    'tail strobe blinks at the start of its cycle'
+  );
+
+  const low = draw({ particleScale: 0.3, reducedMotion: false });
+  assert.ok(low.length < full.length, `fewer pushes under perf relief (${low.length} vs ${full.length})`);
+  assert.ok(low.length > 20, 'the drone and its beam still draw under perf relief');
+
+  const calm = draw({ particleScale: 1, reducedMotion: true });
+  assert.ok(!calm.some((c) => c.kind === 'beam' && c.emissive === 2.8), 'no sparks under reduced motion');
+  assert.ok(!calm.some((c) => near(c.col, C.strobe, 1e-6)), 'no strobe under reduced motion');
+  assert.ok(
+    calm.some((c) => c.kind === 'beam' && near(c.col, C.strandBEnd)),
+    'the beam itself still draws under reduced motion'
+  );
+
+  // Chassis (ink oval, half-size 0.21) sits on the weave, or on the plain sim path under reduced motion
+  const chassisAt = (calls) => calls.find((c) => c.kind === 'billboard' && c.mode === 5 && c.hw === 0.21);
+  const swinging = createRepairDroneFlightState(0, 1, 0);
+  swinging.lateral = 0.6;
+  swinging.lift = 0.2;
+  const woven = chassisAt(draw({ particleScale: 1, reducedMotion: false }, welding({ flight: swinging })));
+  assert.ok(Math.hypot(woven.cx - 10, woven.cz - 10) > 0.5, 'weave moves the drone off the sim path');
+  const plain = chassisAt(draw({ particleScale: 1, reducedMotion: true }, welding({ flight: swinging })));
+  assert.deepEqual([plain.cx, plain.cy, plain.cz], [10, 3, 10], 'no weave, lift or bob under reduced motion');
+
+  const idle = draw({ particleScale: 1, reducedMotion: false }, welding({ beamActive: false }));
+  assert.ok(!idle.some((c) => c.mode === 17), 'no beam when not welding');
+
+  // 4. Light trail: age-limited at any frame rate, off under reduced motion and heavy perf relief
+  const travelling = welding({ beamActive: false, phase: 'outbound' });
+  travelling.flight.amp = WEAVE_MAX_AMPLITUDE;
+  let trailPushes = 0;
+  for (let f = 0; f <= 60; f++) {
+    const t = 1 + f / 60;
+    travelling.x = 10 + f * 0.3;
+    const calls = draw({ particleScale: 1, reducedMotion: false }, travelling, t);
+    trailPushes = calls.filter((c) => c.kind === 'beam' && c.emissive === 1.0 && c.mode === 1).length;
+    for (let k = 3; k < travelling.flight.trail.length; k += 4) {
+      assert.ok(t - travelling.flight.trail[k] <= 0.31, 'trail points drop off after their max age');
+    }
+  }
+  assert.ok(trailPushes >= 4, `trail draws while travelling (${trailPushes} segments)`);
+  const rmTrail = draw({ particleScale: 1, reducedMotion: true }, travelling, 3);
+  assert.equal(rmTrail.filter((c) => c.kind === 'beam' && c.mode === 1).length, 0, 'no trail under reduced motion');
+  assert.equal(travelling.flight.trail.length, 0, 'reduced motion clears the trail');
+
+  // 5. Renderer wiring: depot drones draw through the new pass and their render state is forgotten once gone
+  const ctx = {
+    ...record(),
+    perfRelief: { particleScale: 1 },
+    sampleTerrainHeight: () => 0,
+    _isFriendlyTeam: () => true,
+    _isWorldVisible: () => true,
+    _getFactionFxPalette: () => ({ core: [1, 0.5, 0.2] }),
+  };
+  const drone = {
+    id: 7,
+    team: 0,
+    x: 20,
+    y: 3,
+    z: 20,
+    prevX: 19.1,
+    prevY: 3,
+    prevZ: 20,
+    hp: 40,
+    phase: 'repairing',
+    beamActive: true,
+    beamX: 21,
+    beamY: 0.8,
+    beamZ: 21,
+  };
+  const sim = { time: 5, teams: [{ faction: 'ironbloom' }], repairDrones: [drone], buildings: [], units: [] };
+  const bounds = { minX: 0, maxX: 100, minZ: 0, maxZ: 100 };
+  fxDronesAndTrafficMethods._pushRepairDroneFx.call(ctx, sim, {}, 5, 0.5, bounds);
+  const drawn = ctx.calls.length;
+  assert.ok(
+    ctx.calls.some((c) => c.mode === 17),
+    'depot drone draws the nanite beam'
+  );
+  assert.ok(
+    ctx.calls.some((c) => c.kind === 'beam' && near(c.col, C.strandBEnd)),
+    'depot drone draws the gold strand'
+  );
+  setImpactFrameReducedMotion(ctx, true);
+  ctx.calls.length = 0;
+  fxDronesAndTrafficMethods._pushRepairDroneFx.call(ctx, sim, {}, 5.1, 0.5, bounds);
+  assert.ok(
+    !ctx.calls.some((c) => c.kind === 'beam' && c.emissive === 2.8),
+    'renderer reduced motion reaches the drones'
+  );
+  assert.ok(ctx.calls.length < drawn, 'reduced motion draws less');
+  sim.repairDrones = [];
+  ctx.calls.length = 0;
+  fxDronesAndTrafficMethods._pushRepairDroneFx.call(ctx, sim, {}, 9, 0.5, bounds);
+  assert.equal(ctx.calls.length, 0, 'no drones, nothing drawn');
+});
