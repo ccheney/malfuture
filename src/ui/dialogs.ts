@@ -118,7 +118,7 @@ import type { HdrStatus } from '../engine/renderer.js';
 import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
 import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
 import { FrontMenuController } from './frontMenu.js';
-import { parseSeedValue } from './skirmishSetupStore.js';
+import { loadSkirmishSetup, parseSeedValue, skirmishSetupToOptions } from './skirmishSetupStore.js';
 import {
   MODE_SETTING_FIELDS,
   describeModeSetting,
@@ -2480,7 +2480,10 @@ export class DialogsController {
       onGuidedSkirmish: () => {
         this.onUiClick();
         if (this.mpState.role === 'offline') this.setLobbyMode('solo');
-        if (this._getLobbyGameMode() !== 'skirmish') {
+        const saved = loadSkirmishSetup();
+        if (saved && (!saved.gameMode || saved.gameMode === 'skirmish')) {
+          this.setSkirmishOptions(skirmishSetupToOptions(saved));
+        } else if (this._getLobbyGameMode() !== 'skirmish') {
           this._selectGameMode('skirmish');
         }
         this.skirmishDialog?.close('guided');
@@ -4032,7 +4035,12 @@ export class DialogsController {
   }
 
   setFrontView(view: FrontViewId = 'menu'): FrontViewId {
-    return this.frontViewHost ? this.frontViewHost.showView(view) : view;
+    const next = this.frontViewHost ? this.frontViewHost.showView(view) : view;
+    if (next === 'menu') {
+      this.frontMenu?.renderBrief();
+      this._syncContinueSlot?.();
+    }
+    return next;
   }
 
   _buildFrontBriefContext(mode: LobbyGameMode): LobbyBriefContext {
