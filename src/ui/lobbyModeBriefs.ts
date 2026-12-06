@@ -361,7 +361,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
   return {
     mode: 'skirmish',
     name: 'Skirmish',
-    kind: 'Classic RTS',
+    kind: 'Base Conquest',
     tagline: 'Build a base, mine Vitrix and Alloy, and break every rival commander.',
     win: [
       LAST_STANDING,

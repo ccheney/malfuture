@@ -1,0 +1,491 @@
+/**
+ * Main Menu view (`src/ui/frontMenu.ts`).
+ *
+ * Drives `#front-menu`: Continue slot (autosave resume/discard or Resume Battle when
+ * paused mid-match), the six game mode rows with live hover/focus Brief preview,
+ * Multiplayer entry, and the bottom utility bar. All mode text comes from
+ * `lobbyModeBriefs.ts` and map facts from `getMapsForMode` (`config.ts`).
+ */
+
+import { MAPS, getMapsForMode } from '../game/config.js';
+import { getModeBrief, type LobbyBriefContext, type LobbyGameMode } from './lobbyModeBriefs.js';
+
+export const FRONT_MENU_MODES: readonly LobbyGameMode[] = Object.freeze([
+  'skirmish',
+  'siege_protocol',
+  'monolith_siege',
+  'superweapon_race',
+  'nomadic_mcv',
+  'tactical_gauntlet',
+]);
+
+export const FRONT_MENU_ACCENTS: Readonly<Record<LobbyGameMode, string>> = Object.freeze({
+  skirmish: 'var(--voltaic)',
+  siege_protocol: 'var(--vermilion)',
+  monolith_siege: 'var(--amber)',
+  superweapon_race: 'var(--orchid)',
+  nomadic_mcv: 'var(--acid-lime)',
+  tactical_gauntlet: 'var(--gauntlet-accent)',
+});
+
+export const FRONT_MENU_STRIP_MAP_IDS: Readonly<Record<LobbyGameMode, readonly string[]>> = Object.freeze({
+  skirmish: ['six_sector_ring', 'quadrant_megaplex', 'rustbasin'],
+  siege_protocol: ['bastion_caldera', 'spire_causeway', 'deadlock_precinct'],
+  monolith_siege: ['monolith_citadel', 'iron_bastion', 'quadrant_megaplex'],
+  superweapon_race: ['neon_undercity', 'orbital_graveyard', 'maglev_ringline'],
+  nomadic_mcv: ['caravan_wastes', 'nomad_badlands', 'vitrix_basin'],
+  tactical_gauntlet: ['gauntlet_blackout', 'gauntlet_cryo_pass', 'gauntlet_causeway'],
+});
+
+export interface FrontModeMenuMeta {
+  mode: LobbyGameMode;
+  accent: string;
+  playerRange: string;
+  mapsLine: string;
+  stripMaps: Array<{ id: string; name: string }>;
+}
+
+export interface ContinueAutosaveSummaryLike {
+  mapName?: string;
+  mapId?: string;
+  elapsedSec?: number;
+  duration?: number;
+  buildings?: number;
+  units?: number;
+}
+
+export interface ContinueCardInput {
+  isPauseMenu: boolean;
+  hasActiveMatch: boolean;
+  autosaveSummary: ContinueAutosaveSummaryLike | null;
+  autosaveNotice: string | null;
+  activeMode?: LobbyGameMode;
+  activeMapName?: string;
+  activePlayers?: number;
+}
+
+export interface ContinueCardState {
+  visible: boolean;
+  kind: 'resume_battle' | 'autosave' | 'notice' | 'none';
+  title: string;
+  subline: string;
+  clock: string;
+  canResume: boolean;
+  canDiscard: boolean;
+}
+
+export interface FrontMenuCallbacks {
+  onOpenSetup: (mode: LobbyGameMode) => void;
+  onHostOnline: (mode: LobbyGameMode) => void;
+  onOpenMultiplayer: () => void;
+  onGuidedSkirmish: () => void;
+  onOpenSettings: () => void;
+  getBriefContext?: (mode: LobbyGameMode) => LobbyBriefContext;
+  renderMapThumbnail?: (mapId: string, canvas: HTMLCanvasElement, mode: LobbyGameMode) => void;
+}
+
+function formatClock(secRaw: number | undefined): string {
+  const s = Math.max(0, Math.floor(Number(secRaw) || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function stripOperationPrefix(name: string): string {
+  return name.replace(/^Operation\s+/i, '');
+}
+
+/** Computes player range, map count chip, accent, and signature thumbnails from `getMapsForMode`. */
+export function getModeMenuMeta(mode: LobbyGameMode): FrontModeMenuMeta {
+  const maps = getMapsForMode(mode);
+  const procMeta = maps.find((m) => m.id === 'procedural');
+  const presetMaps = maps.filter((m) => m.id !== 'procedural');
+
+  const counts: number[] = [];
+  for (const m of presetMaps) {
+    if (Array.isArray(m.supportedPlayers) && m.supportedPlayers.length > 0) {
+      counts.push(...m.supportedPlayers);
+    } else if (m.players > 0) {
+      counts.push(m.players);
+    }
+  }
+  if (procMeta?.configurablePlayers?.length) {
+    counts.push(...procMeta.configurablePlayers);
+  }
+  const minP = counts.length > 0 ? Math.min(...counts) : 2;
+  const maxP = counts.length > 0 ? Math.max(...counts) : 6;
+
+  let playerRange = minP === maxP ? `${minP}P` : `${minP}-${maxP}P`;
+  if (mode === 'siege_protocol' || mode === 'tactical_gauntlet') {
+    playerRange = `${minP}-${maxP}P CO-OP`;
+  } else if (mode === 'monolith_siege') {
+    playerRange = `${minP}-${maxP}P · DEF vs ATK`;
+  }
+
+  let mapsLine = `${presetMaps.length} MAPS`;
+  if (mode === 'siege_protocol') {
+    mapsLine = `${presetMaps.length} SURVIVAL MAPS + SKIRMISH MAPS`;
+  } else if (mode === 'tactical_gauntlet') {
+    mapsLine = `${presetMaps.length} OPERATIONS`;
+  } else if (procMeta) {
+    mapsLine = `${presetMaps.length} MAPS + CUSTOM SEED`;
+  }
+
+  const preferredIds = FRONT_MENU_STRIP_MAP_IDS[mode] || [];
+  const chosenIds: string[] = [];
+  for (const id of preferredIds) {
+    if (MAPS[id] && !chosenIds.includes(id)) chosenIds.push(id);
+  }
+  for (const m of presetMaps) {
+    if (chosenIds.length >= 3) break;
+    if (!chosenIds.includes(m.id)) chosenIds.push(m.id);
+  }
+  const stripMaps = chosenIds.slice(0, 3).map((id) => ({
+    id,
+    name: stripOperationPrefix(MAPS[id]?.name || id),
+  }));
+
+  return {
+    mode,
+    accent: FRONT_MENU_ACCENTS[mode],
+    playerRange,
+    mapsLine,
+    stripMaps,
+  };
+}
+
+/** Derives the Continue slot presentation from pause/autosave state. */
+export function formatContinueState(input: ContinueCardInput): ContinueCardState {
+  if (input.isPauseMenu && input.hasActiveMatch) {
+    const modeName = getModeBrief(input.activeMode || 'skirmish').name.toUpperCase();
+    const mapLabel = (input.activeMapName || 'ACTIVE SECTOR').toUpperCase();
+    const playersLabel = input.activePlayers ? `${input.activePlayers}P ` : '';
+    return {
+      visible: true,
+      kind: 'resume_battle',
+      title: 'RESUME BATTLE',
+      subline: `PAUSED MATCH · ${mapLabel} · ${playersLabel}${modeName}`,
+      clock: 'LIVE',
+      canResume: true,
+      canDiscard: false,
+    };
+  }
+  if (input.autosaveSummary) {
+    const mapLabel = String(input.autosaveSummary.mapName || input.autosaveSummary.mapId || 'SKIRMISH').toUpperCase();
+    const bldgs = Number.isFinite(Number(input.autosaveSummary.buildings))
+      ? Number(input.autosaveSummary.buildings)
+      : 0;
+    const units = Number.isFinite(Number(input.autosaveSummary.units)) ? Number(input.autosaveSummary.units) : 0;
+    return {
+      visible: true,
+      kind: 'autosave',
+      title: 'CONTINUE',
+      subline: `SAVED MATCH · ${mapLabel} · ${bldgs} BLDG · ${units} UNITS`,
+      clock: formatClock(input.autosaveSummary.elapsedSec ?? input.autosaveSummary.duration),
+      canResume: true,
+      canDiscard: true,
+    };
+  }
+  if (input.autosaveNotice) {
+    return {
+      visible: true,
+      kind: 'notice',
+      title: 'SAVED MATCH',
+      subline: input.autosaveNotice,
+      clock: '',
+      canResume: false,
+      canDiscard: true,
+    };
+  }
+  return {
+    visible: false,
+    kind: 'none',
+    title: 'CONTINUE',
+    subline: '',
+    clock: '',
+    canResume: false,
+    canDiscard: false,
+  };
+}
+
+export class FrontMenuController {
+  root: HTMLElement | null;
+  continueBox: HTMLElement | null;
+  continueTitle: HTMLElement | null;
+  continueSub: HTMLElement | null;
+  continueTime: HTMLElement | null;
+  btnContinueGo: HTMLButtonElement | null;
+  btnContinueDiscard: HTMLButtonElement | null;
+  modeList: HTMLElement | null;
+  btnMultiplayer: HTMLButtonElement | null;
+  briefPanel: HTMLElement | null;
+  briefKind: HTMLElement | null;
+  briefName: HTMLElement | null;
+  briefTag: HTMLElement | null;
+  briefPlayers: HTMLElement | null;
+  briefMaps: HTMLElement | null;
+  briefStrip: HTMLElement | null;
+  briefWin: HTMLElement | null;
+  briefLose: HTMLElement | null;
+  btnMatchSetup: HTMLButtonElement | null;
+  btnHostOnline: HTMLButtonElement | null;
+  btnGuidedSkirmish: HTMLButtonElement | null;
+  btnSettings: HTMLButtonElement | null;
+
+  private _selectedMode: LobbyGameMode = 'skirmish';
+  private _cb: FrontMenuCallbacks;
+  private _bound = false;
+
+  constructor(callbacks: FrontMenuCallbacks) {
+    this._cb = callbacks;
+    const byId = (id: string): HTMLElement | null =>
+      typeof document !== 'undefined' ? document.getElementById(id) : null;
+
+    this.root = byId('front-menu');
+    this.continueBox = byId('front-continue');
+    this.continueTitle = byId('front-continue-title');
+    this.continueSub = byId('front-continue-sub');
+    this.continueTime = byId('front-continue-time');
+    this.btnContinueGo = byId('btn-resume-autosave') as HTMLButtonElement | null;
+    this.btnContinueDiscard = byId('btn-discard-autosave') as HTMLButtonElement | null;
+    this.modeList = byId('front-mode-list');
+    this.btnMultiplayer = byId('btn-front-multiplayer') as HTMLButtonElement | null;
+    this.briefPanel = byId('front-brief');
+    this.briefKind = byId('front-brief-kind');
+    this.briefName = byId('front-brief-name');
+    this.briefTag = byId('front-brief-tag');
+    this.briefPlayers = byId('front-brief-players');
+    this.briefMaps = byId('front-brief-maps');
+    this.briefStrip = byId('front-brief-strip');
+    this.briefWin = byId('front-brief-win');
+    this.briefLose = byId('front-brief-lose');
+    this.btnMatchSetup = byId('btn-front-match-setup') as HTMLButtonElement | null;
+    this.btnHostOnline = byId('btn-front-host-online') as HTMLButtonElement | null;
+    this.btnGuidedSkirmish = byId('btn-front-guided-skirmish') as HTMLButtonElement | null;
+    this.btnSettings = byId('btn-front-settings') as HTMLButtonElement | null;
+
+    this._renderModeRows();
+    this._bindEvents();
+    this.renderBrief();
+  }
+
+  get selectedMode(): LobbyGameMode {
+    return this._selectedMode;
+  }
+
+  setSelectedMode(mode: LobbyGameMode): void {
+    const next: LobbyGameMode = FRONT_MENU_MODES.includes(mode) ? mode : 'skirmish';
+    if (next === this._selectedMode && this.briefName?.textContent) {
+      this._syncRowStates();
+      return;
+    }
+    this._selectedMode = next;
+    this._syncRowStates();
+    this.renderBrief();
+  }
+
+  syncContinue(input: ContinueCardInput): ContinueCardState {
+    const state = formatContinueState(input);
+    if (this.continueBox) {
+      this.continueBox.hidden = !state.visible;
+      this.continueBox.classList.toggle('is-resume-battle', state.kind === 'resume_battle');
+    }
+    if (this.continueTitle) this.continueTitle.textContent = state.title;
+    if (this.continueSub) this.continueSub.textContent = state.subline;
+    if (this.continueTime) {
+      this.continueTime.textContent = state.clock;
+      this.continueTime.hidden = !state.clock;
+    }
+    if (this.btnContinueGo) {
+      this.btnContinueGo.disabled = !state.canResume;
+    }
+    if (this.btnContinueDiscard) {
+      this.btnContinueDiscard.hidden = !state.canDiscard;
+      const discardLabel = state.kind === 'notice' ? 'Dismiss notice' : 'Discard saved match';
+      this.btnContinueDiscard.setAttribute('aria-label', discardLabel);
+      this.btnContinueDiscard.title = discardLabel;
+    }
+    return state;
+  }
+
+  syncGuidedHighlight(firstTime: boolean): void {
+    this.btnGuidedSkirmish?.classList.toggle('is-first-time', firstTime);
+  }
+
+  renderBrief(): void {
+    const mode = this._selectedMode;
+    const meta = getModeMenuMeta(mode);
+    const ctx = this._cb.getBriefContext ? this._cb.getBriefContext(mode) : {};
+    const brief = getModeBrief(mode, ctx);
+
+    if (this.briefPanel?.style) {
+      this.briefPanel.style.setProperty('--a', meta.accent);
+    }
+    if (this.briefKind) this.briefKind.textContent = brief.kind.toUpperCase();
+    if (this.briefName) this.briefName.textContent = brief.name.toUpperCase();
+    if (this.briefTag) this.briefTag.textContent = brief.tagline;
+    if (this.briefPlayers) this.briefPlayers.textContent = meta.playerRange;
+    if (this.briefMaps) this.briefMaps.textContent = meta.mapsLine;
+
+    if (this.briefStrip && typeof document !== 'undefined') {
+      this.briefStrip.replaceChildren();
+      for (const map of meta.stripMaps) {
+        const fig = document.createElement('figure');
+        const thumb = document.createElement('div');
+        thumb.className = 'fm-thumb';
+        const canvas = document.createElement('canvas');
+        canvas.width = 136;
+        canvas.height = 136;
+        canvas.setAttribute('aria-hidden', 'true');
+        thumb.appendChild(canvas);
+        const cap = document.createElement('figcaption');
+        cap.textContent = map.name;
+        cap.title = map.name;
+        fig.append(thumb, cap);
+        this.briefStrip.appendChild(fig);
+        this._cb.renderMapThumbnail?.(map.id, canvas, mode);
+      }
+    }
+
+    if (this.briefWin && typeof document !== 'undefined') {
+      this.briefWin.replaceChildren(
+        ...brief.win.map((r) => {
+          const li = document.createElement('li');
+          li.textContent = r.text;
+          li.title = r.detail;
+          return li;
+        })
+      );
+    }
+    if (this.briefLose && typeof document !== 'undefined') {
+      this.briefLose.replaceChildren(
+        ...brief.lose.map((r) => {
+          const li = document.createElement('li');
+          li.textContent = r.text;
+          li.title = r.detail;
+          return li;
+        })
+      );
+    }
+  }
+
+  private _renderModeRows(): void {
+    if (!this.modeList || typeof document === 'undefined') return;
+    const rows = [...this.modeList.querySelectorAll<HTMLButtonElement>('[data-front-mode]')];
+    if (rows.length === 0) {
+      for (const mode of FRONT_MENU_MODES) {
+        const meta = getModeMenuMeta(mode);
+        const brief = getModeBrief(mode);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'fm-mr';
+        btn.dataset.frontMode = mode;
+        btn.style.setProperty('--a', meta.accent);
+
+        const labelWrap = document.createElement('span');
+        const mn = document.createElement('span');
+        mn.className = 'fm-mn';
+        mn.textContent = brief.name;
+        const kd = document.createElement('span');
+        kd.className = 'fm-kd';
+        kd.textContent = brief.kind;
+        labelWrap.append(mn, kd);
+
+        const pc = document.createElement('span');
+        pc.className = 'nm fm-pc';
+        pc.textContent = meta.playerRange;
+
+        const go = document.createElement('span');
+        go.className = 'fm-go';
+        go.setAttribute('aria-hidden', 'true');
+        go.textContent = '›';
+
+        btn.append(labelWrap, pc, go);
+        this.modeList.appendChild(btn);
+      }
+    } else {
+      for (const btn of rows) {
+        const mode = btn.dataset.frontMode as LobbyGameMode | undefined;
+        if (!mode || !FRONT_MENU_MODES.includes(mode)) continue;
+        const meta = getModeMenuMeta(mode);
+        const brief = getModeBrief(mode);
+        btn.style.setProperty('--a', meta.accent);
+        const mn = btn.querySelector('.fm-mn');
+        const kd = btn.querySelector('.fm-kd');
+        const pc = btn.querySelector('.fm-pc');
+        if (mn) mn.textContent = brief.name;
+        if (kd) kd.textContent = brief.kind;
+        if (pc) pc.textContent = meta.playerRange;
+      }
+    }
+    this._syncRowStates();
+  }
+
+  private _syncRowStates(): void {
+    if (!this.modeList) return;
+    for (const btn of this.modeList.querySelectorAll<HTMLElement>('[data-front-mode]')) {
+      const selected = btn.dataset.frontMode === this._selectedMode;
+      btn.classList.toggle('on', selected);
+      btn.setAttribute('aria-current', selected ? 'true' : 'false');
+    }
+  }
+
+  private _bindEvents(): void {
+    if (this._bound) return;
+    this._bound = true;
+
+    if (this.modeList) {
+      const pickFromEvent = (e: Event): LobbyGameMode | null => {
+        const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-front-mode]');
+        const mode = btn?.dataset?.frontMode as LobbyGameMode | undefined;
+        return mode && FRONT_MENU_MODES.includes(mode) ? mode : null;
+      };
+      this.modeList.addEventListener('pointerover', (e: Event) => {
+        const mode = pickFromEvent(e);
+        if (mode) this.setSelectedMode(mode);
+      });
+      this.modeList.addEventListener('focusin', (e: Event) => {
+        const mode = pickFromEvent(e);
+        if (mode) this.setSelectedMode(mode);
+      });
+      this.modeList.addEventListener('click', (e: Event) => {
+        const mode = pickFromEvent(e);
+        if (!mode) return;
+        this.setSelectedMode(mode);
+        this._cb.onOpenSetup(mode);
+      });
+    }
+
+    const navRoot = this.root?.querySelector<HTMLElement>('.fm-ml');
+    navRoot?.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const items = [...navRoot.querySelectorAll<HTMLButtonElement>('.fm-mr')].filter((b) => !b.hidden && !b.disabled);
+      const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+      if (idx < 0 || items.length === 0) return;
+      e.preventDefault();
+      const delta = e.key === 'ArrowDown' ? 1 : -1;
+      const next = items[(idx + delta + items.length) % items.length];
+      next?.focus();
+    });
+
+    this.btnMatchSetup?.addEventListener('click', () => {
+      this._cb.onOpenSetup(this._selectedMode);
+    });
+
+    this.btnHostOnline?.addEventListener('click', () => {
+      this._cb.onHostOnline(this._selectedMode);
+    });
+
+    this.btnMultiplayer?.addEventListener('click', () => {
+      this._cb.onOpenMultiplayer();
+    });
+
+    this.btnGuidedSkirmish?.addEventListener('click', () => {
+      this._cb.onGuidedSkirmish();
+    });
+
+    this.btnSettings?.addEventListener('click', () => {
+      this._cb.onOpenSettings();
+    });
+  }
+}

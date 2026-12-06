@@ -116,6 +116,8 @@ import {
 import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
+import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
+import { FrontMenuController } from './frontMenu.js';
 import { parseSeedValue } from './skirmishSetupStore.js';
 import {
   MODE_SETTING_FIELDS,
@@ -1631,8 +1633,14 @@ export class DialogsController {
 
   skirmishDialog: HTMLDialogElement | null;
   lobbyStage: LobbyStage;
-  mainMenu: HTMLElement | null;
+  frontViewHost: FrontViewHost;
+  frontMenu: FrontMenuController;
+  matchSetup: HTMLElement | null;
   skirmishForm: HTMLFormElement | null;
+  btnSetupBack: HTMLButtonElement | null;
+  btnMpBack: HTMLButtonElement | null;
+  btnMapsBack: HTMLButtonElement | null;
+  _isPauseMenu = false;
   btnResumeSkirmish: HTMLButtonElement | null;
   btnDeploySkirmish: HTMLButtonElement | null;
   btnGuidedSkirmish: HTMLButtonElement | null;
@@ -1653,7 +1661,6 @@ export class DialogsController {
 
   lobbySubtitle: HTMLElement | null;
   lobbyGamemodeToggle: HTMLElement | null;
-  lobbyModeToggle: HTMLElement | null;
   lobbyTheaterPanel: HTMLElement | null;
   lobbyOptionsPanel: HTMLElement | null;
   lobbySiegePanel: HTMLElement | null;
@@ -2061,8 +2068,11 @@ export class DialogsController {
     // Skirmish & Custom Match Lobby refs
     this.skirmishDialog = document.getElementById('skirmish-dialog') as HTMLDialogElement | null;
     this.lobbyStage = new LobbyStage(document.getElementById('lobby-stage'));
-    this.mainMenu = document.getElementById('main-menu');
+    this.matchSetup = document.getElementById('match-setup');
     this.skirmishForm = document.getElementById('skirmish-form') as HTMLFormElement | null;
+    this.btnSetupBack = document.getElementById('btn-setup-back') as HTMLButtonElement | null;
+    this.btnMpBack = document.getElementById('btn-mp-back') as HTMLButtonElement | null;
+    this.btnMapsBack = document.getElementById('btn-maps-back') as HTMLButtonElement | null;
     this.btnResumeSkirmish = document.getElementById('btn-resume-skirmish') as HTMLButtonElement | null;
     this.btnDeploySkirmish = document.getElementById('btn-deploy-skirmish') as HTMLButtonElement | null;
     this.btnGuidedSkirmish = document.getElementById('btn-guided-skirmish') as HTMLButtonElement | null;
@@ -2080,7 +2090,6 @@ export class DialogsController {
 
     this.lobbySubtitle = document.getElementById('lobby-subtitle');
     this.lobbyGamemodeToggle = document.getElementById('lobby-gamemode-toggle');
-    this.lobbyModeToggle = document.getElementById('lobby-mode-toggle');
     this.lobbyTheaterPanel = document.querySelector<HTMLElement>('.lobby-theater-panel');
     this.lobbyOptionsPanel = document.querySelector<HTMLElement>('.lobby-options-panel');
     this.lobbySiegePanel = document.getElementById('lobby-siege-panel');
@@ -2445,6 +2454,45 @@ export class DialogsController {
         },
       });
     }
+    this.frontViewHost = new FrontViewHost(this.skirmishDialog);
+    this.frontMenu = new FrontMenuController({
+      onOpenSetup: (mode) => {
+        this.onUiClick();
+        if (this.mpState.role === 'offline') this.setLobbyMode('solo');
+        this._selectGameMode(mode);
+        this.setFrontView('setup');
+      },
+      onHostOnline: (mode) => {
+        this.onUiClick();
+        this._selectGameMode(mode);
+        this.setLobbyMode('multiplayer');
+        this.setFrontView('setup');
+        const callsign =
+          (this.mpCallsignInput?.value || this.mpCallsignLiveInput?.value || 'Commander').trim() || 'Commander';
+        this.onHostMultiplayer(callsign, this._buildMpLobbyConfig());
+      },
+      onOpenMultiplayer: () => {
+        this.onUiClick();
+        this.setLobbyMode('multiplayer');
+        this.setFrontView('multiplayer');
+        this._syncOpenLobbiesPolling();
+      },
+      onGuidedSkirmish: () => {
+        this.onUiClick();
+        if (this.mpState.role === 'offline') this.setLobbyMode('solo');
+        if (this._getLobbyGameMode() !== 'skirmish') {
+          this._selectGameMode('skirmish');
+        }
+        this.skirmishDialog?.close('guided');
+      },
+      onOpenSettings: () => {
+        this.onUiClick();
+        this.openSettings(this._lastSettings, { currentlyPaused: true });
+      },
+      getBriefContext: (mode) => this._buildFrontBriefContext(mode),
+      renderMapThumbnail: (mapId, canvas) => this._renderFrontThumbnail(mapId, canvas),
+    });
+
     this._installSwitchFallback();
     this._bindEvents();
     this._bindLobbyEvents();
@@ -2539,6 +2587,7 @@ export class DialogsController {
       skirmishDialog.addEventListener('close', () => {
         if (this._shouldIgnoreSuppressedClose(skirmishDialog)) return;
         this._stopOpenLobbiesPolling();
+        this._isPauseMenu = false;
         // The close event is a queued task: a path that reopened the lobby since keeps its stage and entrance.
         if (!skirmishDialog.open) {
           endLobbyEntrance(skirmishDialog);
@@ -2903,7 +2952,7 @@ export class DialogsController {
           this.setSkirmishOptions(nextOpts);
           this.onNextOperation(nextOpts);
         } else if (rv === 'setup') {
-          this.openSkirmish({ isPauseMenu: false });
+          this.openSkirmish({ isPauseMenu: false, view: 'setup' });
         } else if (!this.isAnyModalOpen()) {
           this.onModalClose();
         }
@@ -3402,6 +3451,11 @@ export class DialogsController {
     });
 
     this.btnResumeAutosave?.addEventListener('click', () => {
+      if (this._isPauseMenu && this.hasActiveMatch) {
+        this.onUiClick();
+        this.skirmishDialog?.close('cancel');
+        return;
+      }
       this.hasActiveMatch = true;
       this.onUiClick();
       this.onResumeAutosave();
@@ -3413,15 +3467,22 @@ export class DialogsController {
       this.onDiscardAutosave();
     });
 
-    // Top-level Lobby Mode Toggle (SOLO SKIRMISH | MULTIPLAYER (P2P))
-    if (this.lobbyModeToggle) {
-      this.lobbyModeToggle.addEventListener('click', (e: MouseEvent) => {
-        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-mode]');
-        if (!btn) return;
-        this.setLobbyMode(btn.dataset.mode === 'multiplayer' ? 'multiplayer' : 'solo');
-        this.onUiClick();
-      });
-    }
+    this.btnSetupBack?.addEventListener('click', () => {
+      this.onUiClick();
+      if (this.mpState.role === 'offline') this.setLobbyMode('solo');
+      this.setFrontView('menu');
+    });
+
+    this.btnMpBack?.addEventListener('click', () => {
+      this.onUiClick();
+      this.setLobbyMode('solo');
+      this.setFrontView('menu');
+    });
+
+    this.btnMapsBack?.addEventListener('click', () => {
+      this.onUiClick();
+      this.setFrontView('setup');
+    });
 
     // Multiplayer Host / Join / Leave / Copy / SDP / Chat / Launch / Ready / Live Callsign
     const saveCallsign = (name: string): void => {
@@ -3970,13 +4031,93 @@ export class DialogsController {
     this._syncOpenLobbiesPolling();
   }
 
+  setFrontView(view: FrontViewId = 'menu'): FrontViewId {
+    return this.frontViewHost ? this.frontViewHost.showView(view) : view;
+  }
+
+  _buildFrontBriefContext(mode: LobbyGameMode): LobbyBriefContext {
+    const activeSlots = this.lobbyState.slots.slice(0, this._getActivePlayerCount());
+    const localSlot = activeSlots[0];
+    const faction = localSlot?.faction || 'ironbloom';
+    const superweaponName =
+      mode === 'superweapon_race' && faction !== 'random' ? getDefName(BUILDINGS.superweapon, faction) : null;
+    return {
+      siegeConfig: this.lobbyState.siegeConfig,
+      superweaponConfig: this.lobbyState.superweaponConfig,
+      nomadicConfig: this.lobbyState.nomadicConfig,
+      monolithConfig: this.lobbyState.monolithSiegeConfig,
+      monolithRole: localSlot?.siegeRole === 'attacker' ? 'attacker' : 'defender',
+      gauntletConfig: this.lobbyState.gauntletConfig,
+      gauntletPlayers: this._lobbyMode === 'multiplayer' ? 2 : this.lobbyState.gauntletPlayers || 1,
+      mutators: this.lobbyState.mutators,
+      superweaponName,
+    };
+  }
+
+  _renderFrontThumbnail(mapId: string, canvas: HTMLCanvasElement): void {
+    const meta = MAPS[mapId];
+    if (!meta) return;
+    const baseColors = this.lobbyState.slots.slice(0, 6).map((s) => getTeamColor(s.colorIndex).primaryHex);
+    const draw = (graph: LobbyCardGraph): void => {
+      const ctx = canvas.getContext?.('2d');
+      if (!ctx) return;
+      drawWorldGraphDiagram(ctx, graph.data, {
+        width: canvas.width,
+        height: canvas.height,
+        drawBackdrop: true,
+        compact: true,
+        accentColor: graph.accentColor,
+        baseColors,
+      });
+    };
+    const cached = this._peekCardGraph(mapId, meta.theme);
+    if (cached) {
+      draw(cached);
+      return;
+    }
+    scheduleLobbyIdle(() => {
+      if (canvas.isConnected === false) return;
+      try {
+        draw(this._buildCardGraph(mapId, meta.theme));
+      } catch {
+        // Ignore thumbnail generation failures in headless test environments
+      }
+    });
+  }
+
+  _syncContinueSlot(): void {
+    const isMp = this._lobbyMode === 'multiplayer';
+    const activeMapName = MAPS[this.lobbyState.mapId]?.name || this.lobbyState.mapId || 'Active Sector';
+    this.frontMenu?.syncContinue({
+      isPauseMenu: Boolean(this._isPauseMenu),
+      hasActiveMatch: Boolean(this.hasActiveMatch),
+      autosaveSummary: this._autosaveSummary,
+      autosaveNotice: this._autosaveNotice,
+      activeMode: this._getLobbyGameMode(),
+      activeMapName,
+      activePlayers: this._getActivePlayerCount(),
+    });
+    if (this.autosaveBanner) {
+      this.autosaveBanner.hidden = isMp || (!this._autosaveSummary && !this._autosaveNotice);
+    }
+  }
+
   openMultiplayerJoin(code = ''): void {
     this.setLobbyMode('multiplayer');
     const normalized = code ? normalizeRoomCode(code) || String(code).trim().toUpperCase() : '';
     if (this.mpRoomInput && normalized) {
       this.mpRoomInput.value = normalized;
     }
-    this.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings: this._lastSettings });
+    if (this.skirmishDialog?.open) {
+      this.setFrontView('setup');
+    } else {
+      this.openSkirmish({
+        isPauseMenu: false,
+        currentlyPaused: true,
+        settings: this._lastSettings,
+        view: 'setup',
+      });
+    }
     if (normalized) {
       this.btnMpJoin?.focus();
     } else {
@@ -4094,6 +4235,7 @@ export class DialogsController {
 
   syncMultiplayerState(state: Partial<MultiplayerLobbyState> & Record<string, any> = {}): void {
     if (!state || typeof state !== 'object') return;
+    const prevRole = this.mpState.role || 'offline';
     const lobby = state.lobbyState && typeof state.lobbyState === 'object' ? state.lobbyState : state;
 
     if (state.role) this.mpState.role = state.role;
@@ -4150,9 +4292,21 @@ export class DialogsController {
       }));
     }
 
-    // If entering host/guest role, ensure multiplayer tab is active
-    if (this.mpState.role === 'host' || this.mpState.role === 'guest') {
+    // If entering host/guest role, ensure multiplayer room setup view is active
+    const nextRole = this.mpState.role || 'offline';
+    if (nextRole === 'host' || nextRole === 'guest') {
       this._lobbyMode = 'multiplayer';
+      if (this.frontViewHost && this.frontViewHost.currentView !== 'setup') {
+        this.frontViewHost.showView('setup');
+      }
+    } else if ((prevRole === 'host' || prevRole === 'guest') && nextRole === 'offline') {
+      if (
+        this.skirmishDialog?.open &&
+        this.frontViewHost?.currentView === 'setup' &&
+        this._lobbyMode === 'multiplayer'
+      ) {
+        this.frontViewHost.showView('multiplayer');
+      }
     }
 
     // Sync gameMode & mode-specific configs from authoritative lobby state
@@ -4290,13 +4444,8 @@ export class DialogsController {
       }
     }
 
-    // Mode tab toggle states
-    if (this.lobbyModeToggle) {
-      for (const btn of this.lobbyModeToggle.querySelectorAll<HTMLElement>('[data-mode]')) {
-        const selected = btn.dataset.mode === this._lobbyMode;
-        btn.setAttribute('aria-selected', String(selected));
-        btn.tabIndex = selected ? 0 : -1;
-      }
+    if (this.btnSetupBack) {
+      this.btnSetupBack.hidden = isOnline;
     }
 
     // Autosave banner only in solo mode so 1280x720 height stays crisp
@@ -6827,6 +6976,7 @@ export class DialogsController {
     if (this.btnGuidedSkirmish) {
       this.btnGuidedSkirmish.classList.toggle('is-first-time', firstTime);
     }
+    this.frontMenu?.syncGuidedHighlight(firstTime);
     if (this.setFtueStatus) {
       this.setFtueStatus.textContent = st.completed ? 'COMPLETE' : st.dismissed ? 'DISMISSED' : 'ACTIVE';
     }
@@ -7009,39 +7159,45 @@ export class DialogsController {
    * because it came from another game version). The resume button is hidden and Discard dismisses it.
    */
   setAutosaveNotice(message: string | null | undefined): void {
-    if (!this.autosaveBanner) return;
     if (!message) {
       this.setAutosaveInfo(this._autosaveSummary);
       return;
     }
     this._autosaveSummary = null;
     this._autosaveNotice = message;
-    if (this.autosaveBannerText) this.autosaveBannerText.textContent = message;
-    if (this.btnResumeAutosave) this.btnResumeAutosave.hidden = true;
-    if (this.btnDiscardAutosave) this.btnDiscardAutosave.textContent = 'Dismiss';
-    this.autosaveBanner.hidden = this._lobbyMode === 'multiplayer';
+    if (this.autosaveBanner) {
+      if (this.autosaveBannerText) this.autosaveBannerText.textContent = message;
+      if (this.btnResumeAutosave) this.btnResumeAutosave.hidden = true;
+      if (this.btnDiscardAutosave) this.btnDiscardAutosave.textContent = 'Dismiss';
+      this.autosaveBanner.hidden = this._lobbyMode === 'multiplayer';
+    }
+    this._syncContinueSlot();
   }
 
   setAutosaveInfo(summary: AutosaveSummary | null | undefined): void {
     this._autosaveSummary = summary && typeof summary === 'object' ? summary : null;
     this._autosaveNotice = null;
-    if (!this.autosaveBanner) return;
-    if (this.btnResumeAutosave) this.btnResumeAutosave.hidden = false;
-    if (this.btnDiscardAutosave) this.btnDiscardAutosave.textContent = 'Discard';
-    if (!this._autosaveSummary) {
-      this.autosaveBanner.hidden = true;
-      return;
+    if (this.autosaveBanner) {
+      if (this.btnResumeAutosave) this.btnResumeAutosave.hidden = false;
+      if (this.btnDiscardAutosave) this.btnDiscardAutosave.textContent = 'Discard';
+      if (!this._autosaveSummary) {
+        this.autosaveBanner.hidden = true;
+      } else {
+        const mapLabel = String(
+          this._autosaveSummary.mapName || this._autosaveSummary.mapId || 'SKIRMISH'
+        ).toUpperCase();
+        const clock = formatClock(this._autosaveSummary.elapsedSec ?? this._autosaveSummary.duration ?? 0);
+        const bldgs = Number.isFinite(Number(this._autosaveSummary.buildings))
+          ? Number(this._autosaveSummary.buildings)
+          : 0;
+        const units = Number.isFinite(Number(this._autosaveSummary.units)) ? Number(this._autosaveSummary.units) : 0;
+        if (this.autosaveBannerText) {
+          this.autosaveBannerText.textContent = `SAVED MATCH FOUND — ${mapLabel} · ${clock} · ${bldgs} BLDG · ${units} UNITS`;
+        }
+        this.autosaveBanner.hidden = this._lobbyMode === 'multiplayer';
+      }
     }
-    const mapLabel = String(this._autosaveSummary.mapName || this._autosaveSummary.mapId || 'SKIRMISH').toUpperCase();
-    const clock = formatClock(this._autosaveSummary.elapsedSec ?? this._autosaveSummary.duration ?? 0);
-    const bldgs = Number.isFinite(Number(this._autosaveSummary.buildings))
-      ? Number(this._autosaveSummary.buildings)
-      : 0;
-    const units = Number.isFinite(Number(this._autosaveSummary.units)) ? Number(this._autosaveSummary.units) : 0;
-    if (this.autosaveBannerText) {
-      this.autosaveBannerText.textContent = `SAVED MATCH FOUND — ${mapLabel} · ${clock} · ${bldgs} BLDG · ${units} UNITS`;
-    }
-    this.autosaveBanner.hidden = this._lobbyMode === 'multiplayer';
+    this._syncContinueSlot();
   }
 
   /**
@@ -7383,14 +7539,26 @@ export class DialogsController {
     isPauseMenu = false,
     currentlyPaused = false,
     settings = null,
-  }: { isPauseMenu?: boolean; currentlyPaused?: boolean; settings?: DialogsSettingsState | null } = {}): void {
+    view = 'menu',
+  }: {
+    isPauseMenu?: boolean;
+    currentlyPaused?: boolean;
+    settings?: DialogsSettingsState | null;
+    view?: FrontViewId;
+  } = {}): void {
     if (!this.skirmishDialog || this.skirmishDialog.open) return;
     this.onLobbyOpen({ isPauseMenu });
     this._wasPausedBeforeModal = currentlyPaused;
+    this._isPauseMenu = Boolean(isPauseMenu && this.hasActiveMatch);
     if (settings) this.applySettingsToUI(settings);
     if (this.btnResumeSkirmish) {
       this.btnResumeSkirmish.hidden = !(isPauseMenu && this.hasActiveMatch);
     }
+    this.frontViewHost?.showView(view);
+    if (view === 'menu') {
+      this.frontMenu?.setSelectedMode(this._getLobbyGameMode?.() ?? 'skirmish');
+    }
+    this._syncContinueSlot?.();
     this._renderLobbyAll();
     // The stage covers the battlefield before the dialog exists (idempotent after boot raised it).
     const stage = this.lobbyStage as LobbyStage | undefined;
