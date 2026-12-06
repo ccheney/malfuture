@@ -702,6 +702,7 @@ export interface SimNetEvent {
   colorStyle?: number;
   oldId?: number;
   newId?: number;
+  instant?: boolean;
   [key: string]: unknown;
 }
 
@@ -916,10 +917,17 @@ export interface SimCrystalSim {
   amountFrac: Float32Array;
   growthScale: Float32Array;
   rootVariant: Uint8Array;
+  fieldMask?: Uint8Array;
+  seepTimer?: number;
   seepReserves?: number[];
   _dirty?: boolean;
   activeCrystalTiles?: Int32Array;
   activeCrystalCount?: number;
+  getTotalCrystalAmount?: () => number;
+  packNet?: () => import('./types.js').NetCrystalSnapshot;
+  applyNet?: (data: import('./types.js').NetCrystalSnapshot | null | undefined) => boolean;
+  serialize?: () => Record<string, unknown>;
+  restore?: (data: Record<string, unknown> | null | undefined) => boolean;
   invalidateWorldHeights?: (minTx?: number, maxTx?: number, minTz?: number, maxTz?: number) => void;
   canTileGrowCrystal: (
     tx: number,
@@ -1385,6 +1393,8 @@ export class Simulation {
   orbitalSat: SimOrbitalSat | null;
   stats: SimStats[];
   winner: number | null;
+  winningTeam: number | null;
+  winningAlliance: number | null;
   gameOver: boolean;
   alertPings: SimAlertPing[];
   _nextAlertPingId: number;
@@ -1737,6 +1747,8 @@ export class Simulation {
     }));
 
     this.winner = null;
+    this.winningTeam = null;
+    this.winningAlliance = null;
     this.gameOver = false;
 
     // Tactical Radar Alert Pings & Faction-Tagged Audio Event Bus
@@ -1831,7 +1843,7 @@ export class Simulation {
     if (this.isNetClient || !ev) return;
     ev.seq = ++this._netEventSeq;
     this._netEvents.push(ev);
-    if (this._netEvents.length > 300) {
+    if (this._netEvents.length > 1000) {
       this._netEvents.shift();
     }
   }
@@ -2335,13 +2347,21 @@ export class Simulation {
     if (!anyAlive || !firstAlive) {
       this.gameOver = true;
       this.winner = -1;
+      this.winningTeam = -1;
+      this.winningAlliance = -1;
     } else if (lt < 0) {
       if (allAliveAllied) {
         this.gameOver = true;
         this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
+        this.winningTeam = firstAlive.id;
+        this.winningAlliance = firstAlive.allianceTeam ?? firstAlive.id + 1;
       }
     } else if (allAliveAllied) {
       this.gameOver = true;
+      const winTeam = this.isAllyTeam(lt, firstAlive.id) ? lt : firstAlive.id;
+      const winTeamObj = this.teams[winTeam] || firstAlive;
+      this.winningTeam = winTeam;
+      this.winningAlliance = winTeamObj.allianceTeam ?? winTeam + 1;
       if (this.isAllyTeam(lt, firstAlive.id)) {
         this.winner = lt;
       } else {
@@ -2349,6 +2369,9 @@ export class Simulation {
       }
     } else if (humanCount <= 1 && this.teams[lt]?.defeated) {
       this.gameOver = true;
+      const winTeamObj = firstAliveEnemy || firstAlive;
+      this.winningTeam = winTeamObj.id;
+      this.winningAlliance = winTeamObj.allianceTeam ?? winTeamObj.id + 1;
       if (firstAliveEnemy) {
         this.winner = teamCount === 2 ? firstAliveEnemy.id : (firstAliveEnemy.allianceTeam ?? firstAliveEnemy.id);
       } else {
@@ -2357,6 +2380,8 @@ export class Simulation {
     } else if (!anyAliveEnemy) {
       this.gameOver = true;
       this.winner = lt;
+      this.winningTeam = lt;
+      this.winningAlliance = this.teams[lt]?.allianceTeam ?? lt + 1;
     }
   }
 }

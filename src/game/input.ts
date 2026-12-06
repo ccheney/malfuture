@@ -161,7 +161,7 @@ export interface InputUnitLike extends UnitState {
   path?: unknown[];
   targetScrapId?: unknown;
   attackTargetId?: unknown;
-  attackPropId?: unknown;
+  attackPropId?: number | null;
   waypoints?: unknown[];
 }
 

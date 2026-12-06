@@ -636,6 +636,7 @@ export const placementMethods = {
           this.pathfinder.clearPropTiles(p.blockedTiles);
           this._unlockDemolishedTiles(p.blockedTiles);
           crushedAnyProp = true;
+          this._recordNetEvent({ k: 'prop', propId: p.propId, instant: true });
           if (wasUrbanBuilding) {
             urbanSalvageCount++;
             this.pushEffect({
@@ -677,6 +678,7 @@ export const placementMethods = {
       this._recordNetEvent({ k: 'clearCrystal', tx, tz, w: def.w, h: def.h });
     }
 
+    let flatEmitted = false;
     if (typeof this.map.flattenCraterArea === 'function') {
       const flatBounds = this.map.flattenCraterArea(tx, tz, def.w, def.h);
       if (flatBounds) {
@@ -686,6 +688,7 @@ export const placementMethods = {
         const bMaxTz = flatBounds.maxTz ?? flatBounds.maxVz ?? tz + def.h;
         this._mergeTerrainDirtyBounds(bMinTx - 1, bMaxTx + 1, bMinTz - 1, bMaxTz + 1);
         this._recordNetEvent({ k: 'flat', tx, tz, w: def.w, h: def.h });
+        flatEmitted = true;
       }
     } else if (this.map.craterDepth) {
       let clearedCrater = false;
@@ -701,7 +704,11 @@ export const placementMethods = {
       if (clearedCrater) {
         this._mergeTerrainDirtyBounds(tx - 1, tx + def.w + 1, tz - 1, tz + def.h + 1);
         this._recordNetEvent({ k: 'flat', tx, tz, w: def.w, h: def.h });
+        flatEmitted = true;
       }
+    }
+    if (!flatEmitted && (rubbleRemoved || wreckRemoved)) {
+      this._recordNetEvent({ k: 'flat', tx, tz, w: def.w, h: def.h });
     }
 
     const faction = this.getFaction(team);

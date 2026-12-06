@@ -4311,11 +4311,13 @@ async function main(): Promise<void> {
       consumeSelectionSwaps();
     }
   };
-  netSession.onMatchEnd = ({ winner, victoryReason }) => {
+  netSession.onMatchEnd = ({ winner, winningTeam, winningAlliance, victoryReason }) => {
     // Fallback only: the final snapshot (sent first, on the same ordered channel) normally ends it.
     if (sim && netSession.isGuest() && !sim.gameOver) {
       sim.gameOver = true;
       sim.winner = winner;
+      if (typeof winningTeam === 'number') sim.winningTeam = winningTeam;
+      if (typeof winningAlliance === 'number') sim.winningAlliance = winningAlliance;
       if (victoryReason) sim.victoryReason = victoryReason;
     }
   };

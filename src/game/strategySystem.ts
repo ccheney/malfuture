@@ -287,11 +287,14 @@ export interface StrategySimLike extends Omit<SimulationLike, 'teams' | 'buildin
   gameOver?: boolean;
   victoryReason?: string;
   winner?: number;
+  winningTeam?: number | null;
+  winningAlliance?: number | null;
   isEnemyTeam?: (a: number, b: number) => boolean;
   isAllyTeam?: (a: number, b: number) => boolean;
   _rebuildDiplomacyMatrices?: () => void;
   _getAlliance?: (team: number) => number;
   _recalcUnitStats?: (unit: StrategyUnitLike) => void;
+  _recordNetEvent?: (ev: Record<string, unknown>) => void;
   getEffectiveCost?: (team: number, baseCost: number, kind?: 'unit' | 'building' | 'other') => number;
   pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
   _emitAudioEvent?: (ev: Record<string, unknown>) => void;
@@ -333,6 +336,10 @@ export interface StrategyNetData {
   wonderVictory: [number] | [number, number, number, number | null, number];
   bounties: Array<[number, number]>;
   diplomacy: Array<[string, DiplomacyStance, number]>;
+  lockdowns?: Array<[number, number, number, number, number]>;
+  sabotages?: Array<[number, number, number, number]>;
+  blueprintBuffs?: Array<[number, number, number]>;
+  activeTows?: Array<[number, number, TowTargetKind, number, number, number]>;
 }
 
 export const ADJACENCY_MAX_GAP_TILES = 2.1;
@@ -1692,6 +1699,7 @@ export class StrategySystem {
           if (idx >= 0) {
             sim.wreckage.splice(idx, 1);
             if (sim.wreckageVersion !== undefined) sim.wreckageVersion++;
+            sim._recordNetEvent?.({ k: 'removeWreck', id: targetObj.id });
           }
         } else if (tow.targetKind === 'hulk') {
           targetObj.scrapped = true;
@@ -2063,6 +2071,8 @@ export class StrategySystem {
       const lt = this.sim.localTeam ?? 0;
       this.sim.gameOver = true;
       this.sim.victoryReason = 'wonder_ascendance';
+      this.sim.winningTeam = this.wonderVictory.team;
+      this.sim.winningAlliance = this.wonderVictory.alliance;
       if (this.sim.isAllyTeam?.(lt, this.wonderVictory.team)) {
         this.sim.winner = lt;
       } else if ((this.sim.teams?.length || 2) === 2) {
@@ -2439,7 +2449,58 @@ export class StrategySystem {
     this.sim?._rebuildDiplomacyMatrices?.();
     // Saves from builds where the AI made truces come back with every AI pair at its lobby stance.
     this.resetAiStances();
+    this._syncEntityMirrorFields();
     return true;
+  }
+
+  _syncEntityMirrorFields(): void {
+    const buildings = this.sim?.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b) continue;
+      const sd = this.shieldDomes.get(b.id);
+      if (sd) {
+        b.shieldHp = sd.shieldHp;
+        b.maxShieldHp = sd.maxShieldHp;
+        b.shieldMaxHp = sd.maxShieldHp;
+      }
+      const ld = this.lockdowns[b.id];
+      if (ld && ld.timer > 0) {
+        b.lockedDown = true;
+        b.lockdownTimer = ld.timer;
+        b.lockdownArmorMult = 1.0 / (1.0 - ld.dr);
+      } else {
+        b.lockedDown = false;
+        b.lockdownTimer = 0;
+        b.lockdownArmorMult = 1.0;
+      }
+      const sab = this.sabotages[b.id];
+      if (sab && sab.timer > 0) {
+        b.sabotaged = true;
+        b.sabotageTimer = sab.timer;
+      } else {
+        b.sabotaged = false;
+        b.sabotageTimer = 0;
+      }
+      if (b.type === 'wonder' && this.wonderStages[b.id] !== undefined) {
+        b.wonderStage = this.wonderStages[b.id];
+      }
+    }
+    const units = this.sim?.units || [];
+    const towByRig = new Map<number, TowEntry>();
+    for (let i = 0; i < this.activeTows.length; i++) {
+      const t = this.activeTows[i];
+      if (t) towByRig.set(t.rigId, t);
+    }
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u) continue;
+      const tow = towByRig.get(u.id);
+      if (tow) {
+        u.towingTargetId = tow.targetId;
+        u.towingTargetKind = tow.targetKind;
+      }
+    }
   }
 
   packNet(): StrategyNetData {
@@ -2481,6 +2542,20 @@ export class StrategySystem {
         : [0],
       bounties: Object.entries(this.bounties).map(([t, v]) => [Number(t), v.total]),
       diplomacy: Object.entries(this.diplomacy).map(([k, v]) => [k, v.stance, r1(v.cooldown)]),
+      lockdowns: Object.entries(this.lockdowns).map(([bId, ld]) => [
+        Number(bId),
+        ld.team,
+        r1(ld.timer),
+        r1(ld.cooldown),
+        r2(ld.dr),
+      ]),
+      sabotages: Object.entries(this.sabotages).map(([bId, sab]) => [Number(bId), sab.team, sab.byTeam, r1(sab.timer)]),
+      blueprintBuffs: Object.entries(this.blueprintBuffs).map(([team, buff]) => [
+        Number(team),
+        r1(buff.timer),
+        r2(buff.damageMult),
+      ]),
+      activeTows: this.activeTows.map((t) => [t.rigId, t.team, t.targetKind, t.targetId, r1(t.x), r1(t.z)]),
     };
   }
 
@@ -2577,6 +2652,50 @@ export class StrategySystem {
       }
       this.sim?._rebuildDiplomacyMatrices?.();
     }
+    if (Array.isArray(d.lockdowns)) {
+      this.lockdowns = {};
+      for (let i = 0; i < d.lockdowns.length; i++) {
+        const row = d.lockdowns[i];
+        this.lockdowns[row[0]] = {
+          team: row[1],
+          timer: row[2] || 0,
+          cooldown: row[3] || 0,
+          dr: row[4] || 0,
+        };
+      }
+    }
+    if (Array.isArray(d.sabotages)) {
+      this.sabotages = {};
+      for (let i = 0; i < d.sabotages.length; i++) {
+        const row = d.sabotages[i];
+        this.sabotages[row[0]] = {
+          team: row[1],
+          byTeam: row[2],
+          timer: row[3] || 0,
+        };
+      }
+    }
+    if (Array.isArray(d.blueprintBuffs)) {
+      this.blueprintBuffs = {};
+      for (let i = 0; i < d.blueprintBuffs.length; i++) {
+        const row = d.blueprintBuffs[i];
+        this.blueprintBuffs[row[0]] = {
+          timer: row[1] || 0,
+          damageMult: row[2] || 1,
+        };
+      }
+    }
+    if (Array.isArray(d.activeTows)) {
+      this.activeTows = d.activeTows.map((row) => ({
+        rigId: row[0],
+        team: row[1],
+        targetKind: row[2],
+        targetId: row[3],
+        x: row[4] || 0,
+        z: row[5] || 0,
+      }));
+    }
+    this._syncEntityMirrorFields();
     return true;
   }
 }

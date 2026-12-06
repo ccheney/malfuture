@@ -272,8 +272,16 @@ export function createUpstashStore(url: string, token: string): MatchmakerStore 
     if (!resp.ok) {
       throw new Error(`Upstash pipeline HTTP ${resp.status}`);
     }
-    const results = (await resp.json()) as Array<{ result?: unknown } | null>;
-    return Array.isArray(results) ? results.map((r) => (r ? r.result : null)) : [];
+    const results = (await resp.json()) as Array<{ result?: unknown; error?: string } | null>;
+    if (!Array.isArray(results) || results.length !== commands.length) {
+      throw new Error('Upstash pipeline returned malformed result array');
+    }
+    return results.map((r) => {
+      if (r && r.error) {
+        throw new Error(`Upstash error: ${r.error}`);
+      }
+      return r ? r.result : null;
+    });
   }
 
   return {
@@ -347,7 +355,13 @@ function sendJson(res: MatchmakerResponse, statusCode: number, payload: Record<s
 async function readBody(req: MatchmakerRequest): Promise<Record<string, unknown>> {
   if (req.body !== undefined && req.body !== null) {
     if (typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
-      return req.body as Record<string, unknown>;
+      return Array.isArray(req.body) ? {} : (req.body as Record<string, unknown>);
+    }
+    const byteLen = Buffer.isBuffer(req.body) ? req.body.length : Buffer.byteLength(String(req.body), 'utf8');
+    if (byteLen > MAX_BODY_BYTES) {
+      const err: HttpError = new Error('Payload too large');
+      err.statusCode = 413;
+      throw err;
     }
     const text = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body);
     if (!text.trim()) return {};
@@ -455,6 +469,19 @@ async function authorizeHostAction(params: {
       }
       expectedPublicKey = existing.hostPqcPublicKey;
       expectedAlg = existing.hostPqcAlg;
+    } else if (action === 'close' && !body.hostPqcPublicKey) {
+      const auth = body.pqcAuth as Record<string, unknown>;
+      if (
+        !auth ||
+        typeof auth !== 'object' ||
+        typeof auth.v !== 'number' ||
+        typeof auth.timestamp !== 'number' ||
+        typeof auth.nonce !== 'string' ||
+        typeof auth.signature !== 'string'
+      ) {
+        throw new PqcError('Malformed PQC auth payload', 400, 'PQC_AUTH_MALFORMED');
+      }
+      return {};
     } else {
       const validated = validateDsaPublicKey(body.hostPqcPublicKey, body.hostPqcAlg);
       expectedPublicKey = validated.publicKey;
@@ -765,7 +792,9 @@ export function createMatchmakerHandler(opts: MatchmakerHandlerOptions = {}): Ma
         body = await readBody(req);
       } catch (err) {
         const httpErr = err as HttpError | null;
-        sendJson(res, httpErr?.statusCode || 400, { ok: false, error: 'Invalid JSON body' });
+        const status = httpErr?.statusCode || 400;
+        const errorMsg = status === 413 && httpErr?.message ? httpErr.message : 'Invalid JSON body';
+        sendJson(res, status, { ok: false, error: errorMsg });
         return;
       }
     } else if (method !== 'GET') {

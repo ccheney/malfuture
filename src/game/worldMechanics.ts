@@ -2372,6 +2372,8 @@ export class WorldMechanics {
       const lt = sim.localTeam ?? 0;
       sim.gameOver = true;
       sim.victoryReason = 'sacred_resonator';
+      sim.winningTeam = firstTeam;
+      sim.winningAlliance = soleAlliance;
       if (sim.isAllyTeam?.(lt, firstTeam)) {
         sim.winner = lt;
       } else if ((sim.teams?.length || 2) === 2) {

@@ -8,13 +8,21 @@ import {
   MAPGEN_VERSION,
   type CommandFailure,
   type NetCommandName,
+  type NetCrystalSnapshot,
   type NetSnapshot,
   type NetTeamSnapshot,
 } from '../types.js';
 import type { SimBuildingState, SimNetEvent, Simulation } from '../simulation.js';
 import { serializeWaypoints } from './commands.js';
 
-export interface NetDeltaSnapshot extends NetSnapshot {
+export interface NetCrystalDelta {
+  version: number;
+  tiles: unknown[][];
+  removedTiles?: number[];
+  seepReserves?: number[];
+}
+
+export interface NetDeltaSnapshot extends Omit<NetSnapshot, 'crystals'> {
   delta?: boolean;
   baseNetSeq?: number;
   removedUnits?: number[];
@@ -24,6 +32,7 @@ export interface NetDeltaSnapshot extends NetSnapshot {
   removedUnitRepairDrones?: number[];
   removedScrapFields?: number[];
   removedSalvageNodes?: number[];
+  crystals?: NetCrystalSnapshot | NetCrystalDelta | null;
 }
 
 export interface BufferedNetSnapshot {
@@ -305,7 +314,7 @@ function reconstructEntityRows(
  * and an incoming `NetDeltaSnapshot` without mutating either input.
  */
 export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: NetDeltaSnapshot): NetSnapshot {
-  if (!deltaSnap || !deltaSnap.delta) return deltaSnap;
+  if (!deltaSnap || !deltaSnap.delta) return deltaSnap as NetSnapshot;
   const baseTeams = Array.isArray(baseSnap.teams) ? baseSnap.teams : [];
   const deltaTeams = Array.isArray(deltaSnap.teams) ? deltaSnap.teams : [];
   const teamCount = Math.max(baseTeams.length, deltaTeams.length);
@@ -337,6 +346,23 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     }
   }
 
+  let crystals: NetCrystalSnapshot | null | undefined = baseSnap.crystals;
+  if (deltaSnap.crystals !== undefined) {
+    const dc = deltaSnap.crystals as NetCrystalDelta | null;
+    const bc = baseSnap.crystals;
+    if (!dc || !bc || !Array.isArray(bc.tiles)) {
+      crystals = deltaSnap.crystals as NetCrystalSnapshot | null;
+    } else {
+      const tiles = reconstructEntityRows(bc.tiles, dc.tiles, dc.removedTiles) as number[][];
+      tiles.sort((a, b) => a[0] - b[0]);
+      crystals = {
+        version: dc.version ?? bc.version,
+        tiles,
+        seepReserves: dc.seepReserves !== undefined ? dc.seepReserves : bc.seepReserves,
+      };
+    }
+  }
+
   return {
     mapgenVersion: deltaSnap.mapgenVersion ?? baseSnap.mapgenVersion,
     netSeq: deltaSnap.netSeq,
@@ -345,6 +371,8 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     tick: deltaSnap.tick,
     time: deltaSnap.time,
     winner: deltaSnap.winner !== undefined ? deltaSnap.winner : baseSnap.winner,
+    winningTeam: deltaSnap.winningTeam !== undefined ? deltaSnap.winningTeam : baseSnap.winningTeam,
+    winningAlliance: deltaSnap.winningAlliance !== undefined ? deltaSnap.winningAlliance : baseSnap.winningAlliance,
     gameOver: deltaSnap.gameOver !== undefined ? deltaSnap.gameOver : baseSnap.gameOver,
     teams,
     units: reconstructEntityRows(baseSnap.units, deltaSnap.units, deltaSnap.removedUnits),
@@ -358,6 +386,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     ),
     salvageNodes: reconstructEntityRows(baseSnap.salvageNodes, deltaSnap.salvageNodes, deltaSnap.removedSalvageNodes),
     scrapFields: reconstructEntityRows(baseSnap.scrapFields, deltaSnap.scrapFields, deltaSnap.removedScrapFields),
+    crystals,
     orbitalSats: deltaSnap.orbitalSats !== undefined ? deltaSnap.orbitalSats : baseSnap.orbitalSats,
     orbitalSat: deltaSnap.orbitalSat !== undefined ? deltaSnap.orbitalSat : baseSnap.orbitalSat,
     reconZones: deltaSnap.reconZones !== undefined ? deltaSnap.reconZones : baseSnap.reconZones,
@@ -1259,6 +1288,8 @@ export const netCommandsMethods = {
       if ((ev.seq ?? 0) > minEventSeq) events.push(ev);
     }
 
+    const crystals = this.crystalSim?.packNet?.() || null;
+
     const mapgenVersion = this.map?.mapgenVersion ?? MAPGEN_VERSION;
     const fullSnap: NetSnapshot = {
       mapgenVersion,
@@ -1266,6 +1297,8 @@ export const netCommandsMethods = {
       tick: this.tick,
       time: r2(this.time),
       winner: this.winner,
+      winningTeam: this.winningTeam ?? null,
+      winningAlliance: this.winningAlliance ?? null,
       gameOver: Boolean(this.gameOver),
       teams,
       units,
@@ -1275,6 +1308,7 @@ export const netCommandsMethods = {
       unitRepairDrones,
       salvageNodes,
       scrapFields,
+      crystals,
       orbitalSats,
       orbitalSat,
       reconZones,
@@ -1324,6 +1358,8 @@ export const netCommandsMethods = {
       tick: fullSnap.tick,
       time: fullSnap.time,
       winner: fullSnap.winner,
+      winningTeam: fullSnap.winningTeam,
+      winningAlliance: fullSnap.winningAlliance,
       gameOver: fullSnap.gameOver,
       teams: diffTeams(teams, baseline.teams),
       units: unitDiff.entries,
@@ -1344,6 +1380,26 @@ export const netCommandsMethods = {
     if (scrapDiff.removed.length > 0) deltaSnap.removedScrapFields = scrapDiff.removed;
     if (salvageDiff.removed.length > 0) deltaSnap.removedSalvageNodes = salvageDiff.removed;
 
+    if (crystals && (!baseline.crystals || !Array.isArray(baseline.crystals.tiles))) {
+      deltaSnap.crystals = crystals;
+    } else if (
+      crystals &&
+      baseline.crystals &&
+      (crystals.version !== baseline.crystals.version ||
+        !deepEqualJson(crystals.seepReserves, baseline.crystals.seepReserves))
+    ) {
+      const crystalDiff = diffEntityRows(crystals.tiles, baseline.crystals.tiles);
+      const cDelta: NetCrystalDelta = {
+        version: crystals.version,
+        tiles: crystalDiff.entries,
+      };
+      if (crystalDiff.removed.length > 0) cDelta.removedTiles = crystalDiff.removed;
+      if (!deepEqualJson(crystals.seepReserves, baseline.crystals.seepReserves)) {
+        cDelta.seepReserves = crystals.seepReserves;
+      }
+      deltaSnap.crystals = cDelta;
+    }
+
     if (!deepEqualJson(orbitalSats, baseline.orbitalSats)) deltaSnap.orbitalSats = orbitalSats;
     if (!deepEqualJson(orbitalSat, baseline.orbitalSat)) deltaSnap.orbitalSat = orbitalSat;
     if (!deepEqualJson(reconZones, baseline.reconZones)) deltaSnap.reconZones = reconZones;
@@ -1361,7 +1417,7 @@ export const netCommandsMethods = {
     if (!deepEqualJson(fullSnap.hazards, baseline.hazards)) deltaSnap.hazards = fullSnap.hazards;
     if (!deepEqualJson(fullSnap.strategy, baseline.strategy)) deltaSnap.strategy = fullSnap.strategy;
 
-    return deltaSnap;
+    return deltaSnap as unknown as NetSnapshot;
   },
 
   stepNetClient(this: Simulation, dt = SIM_DT, snapshotBuffer?: readonly BufferedNetSnapshot[]): void {
@@ -1468,15 +1524,21 @@ export const netCommandsMethods = {
         if (dx * dx + dz * dz > 100) {
           u.x = u._netX;
           u.z = u._netZ;
+          u.y = u._netY ?? u.y;
+          u.yaw = u._netYaw ?? u.yaw;
+          u.turretYaw = u._netTurretYaw ?? u.yaw;
+          u.prevX = u.x;
+          u.prevZ = u.z;
+          u.prevYaw = u.yaw;
         } else {
           u.x += dx * alpha;
           u.z += dz * alpha;
+          u.y = lerp(u.y, u._netY ?? u.y, alpha);
+          u.yaw = lerpAngle(u.yaw, u._netYaw ?? u.yaw, alpha);
+          u.turretYaw = lerpAngle(u.turretYaw, u._netTurretYaw ?? u.yaw, alpha);
+          const moved = Math.hypot(u.x - u.prevX, u.z - u.prevZ);
+          u.walkPhase += moved * 2.2;
         }
-        u.y = lerp(u.y, u._netY ?? u.y, alpha);
-        u.yaw = lerpAngle(u.yaw, u._netYaw ?? u.yaw, alpha);
-        u.turretYaw = lerpAngle(u.turretYaw, u._netTurretYaw ?? u.yaw, alpha);
-        const moved = Math.hypot(u.x - u.prevX, u.z - u.prevZ);
-        u.walkPhase += moved * 2.2;
       }
       u.hitFlash = Math.max(0, (u.hitFlash || 0) - stepDt * 6);
     }

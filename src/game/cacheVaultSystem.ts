@@ -1168,16 +1168,18 @@ export class CacheVaultSystem {
       dropTimer: r1(this.dropTimer),
       caches: this.caches.map(
         (c) =>
-          [c.id, c.kind, r1(c.x), r1(c.y), r1(c.z), c.isDropPod ? 1 : 0, c.armed ? 1 : 0, r1(c.fuseTimer)] as [
-            number,
-            string,
-            number,
-            number,
-            number,
-            number,
-            number,
-            number,
-          ]
+          [
+            c.id,
+            c.kind,
+            r1(c.x),
+            r1(c.y),
+            r1(c.z),
+            c.isDropPod ? 1 : 0,
+            c.armed ? 1 : 0,
+            r1(c.fuseTimer),
+            c.amount ?? null,
+            r1(c.dropAnim),
+          ] as [number, string, number, number, number, number, number, number, number | null, number]
       ),
       vaults: this.vaults.map(
         (v) =>
@@ -1214,7 +1216,7 @@ export class CacheVaultSystem {
     data:
       | {
           dropTimer?: number;
-          caches?: Array<[number, string, number, number, number, number, number, number]>;
+          caches?: Array<[number, string, number, number, number, number, number, number, (number | null)?, number?]>;
           vaults?: Array<[number, number, number, number, number, number, number]>;
           neutralEntities?: Array<[number, string, number, number, number, number, number, number, number]>;
         }
@@ -1224,19 +1226,24 @@ export class CacheVaultSystem {
     if (!data || typeof data !== 'object') return false;
     if (typeof data.dropTimer === 'number' && Number.isFinite(data.dropTimer)) this.dropTimer = data.dropTimer;
     if (Array.isArray(data.caches)) {
-      this.caches = data.caches.map((row) => ({
-        id: row[0],
-        kind: row[1],
-        x: row[2],
-        y: row[3],
-        z: row[4],
-        isDropPod: Boolean(row[5]),
-        armed: Boolean(row[6]),
-        fuseTimer: row[7] || 0,
-        collected: false,
-        phase: 0,
-        dropAnim: 0,
-      }));
+      const prevCachesById = new Map(this.caches.map((c) => [c.id, c]));
+      this.caches = data.caches.map((row) => {
+        const prev = prevCachesById.get(row[0]);
+        return {
+          id: row[0],
+          kind: row[1],
+          x: row[2],
+          y: row[3],
+          z: row[4],
+          isDropPod: Boolean(row[5]),
+          armed: Boolean(row[6]),
+          fuseTimer: row[7] || 0,
+          collected: false,
+          phase: prev?.phase ?? 0,
+          amount: row[8] !== undefined ? row[8] : (prev?.amount ?? null),
+          dropAnim: typeof row[9] === 'number' ? row[9] : (prev?.dropAnim ?? 0),
+        };
+      });
     }
     if (Array.isArray(data.vaults)) {
       const byId = new Map(this.vaults.map((v) => [v.id, v]));

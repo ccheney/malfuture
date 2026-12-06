@@ -406,6 +406,15 @@ export class MatchmakerClient {
       }
     }
 
+    return this._listRoomsHttp(0);
+  }
+
+  async _listRoomsHttp(retryAttempt: number): Promise<{
+    ok: boolean;
+    rooms: MatchmakerRoomInfo[];
+    unavailable: boolean;
+    error: string | null;
+  }> {
     try {
       const signQuery = this.pqcMode !== 'off' && this._pqcBundle ? '?sign=1' : '';
       const resp = await fetch(`${this.endpoint}${signQuery}`, {
@@ -427,9 +436,27 @@ export class MatchmakerClient {
         };
       }
 
+      if (signQuery && !data.pqcSignature) {
+        return {
+          ok: false,
+          rooms: [],
+          unavailable: false,
+          error: 'Missing PQC response signature',
+        };
+      }
+
       if (data.pqcSignature && this._pqcBundle) {
+        let activeBundle = this._pqcBundle;
+        if (data.pqcSignature.keyId !== activeBundle.keyId && retryAttempt === 0) {
+          const refreshed = await this.fetchPqcCapabilities(true);
+          if (refreshed && refreshed.keyId === data.pqcSignature.keyId) {
+            activeBundle = refreshed;
+          } else if (refreshed) {
+            return this._listRoomsHttp(1);
+          }
+        }
         const { pqcSignature, ...unsignedPayload } = data;
-        const validSig = await verifySignedResponsePayload(this._pqcBundle, unsignedPayload, pqcSignature);
+        const validSig = await verifySignedResponsePayload(activeBundle, unsignedPayload, pqcSignature);
         if (!validSig) {
           return {
             ok: false,
@@ -623,6 +650,7 @@ export class MatchmakerClient {
             roomCode: code,
             ...(secret ? { hostSecret: secret } : {}),
             ...(pqcAuth ? { pqcAuth } : {}),
+            ...(identity ? { hostPqcPublicKey: identity.publicKey, hostPqcAlg: identity.alg } : {}),
           },
           { keepalive: true }
         );

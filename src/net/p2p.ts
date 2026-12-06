@@ -195,6 +195,7 @@ interface PeerRecord {
   snapNegotiated: boolean;
   rttMs: number | null;
   pendingIce: unknown[];
+  trackerOfferDir?: 'H' | 'G';
 }
 
 interface PendingOfferRecord {
@@ -1041,6 +1042,15 @@ export class P2PRoom {
       } catch {}
       return { peerId: decoded.peerId, callsign: decoded.callsign, duplicate: true };
     }
+    if (this._activeOrConnectingPeerCount() >= this.maxPeers) {
+      try {
+        pending.dc?.close();
+      } catch {}
+      try {
+        pending.pc?.close();
+      } catch {}
+      throw new Error('Room is full');
+    }
 
     const handshakeStartedAt = Date.now();
     const peer = this._registerPeer(decoded.peerId, {
@@ -1281,7 +1291,7 @@ export class P2PRoom {
         } else if (msg.sig === 'bc_offer' && msg.sdp) {
           const hostId = msg.from;
           if (!hostId) return;
-          if (this.hostPeerId && this._peers.get(this.hostPeerId)?.open) return;
+          if (this.hostPeerId && this._peers.has(this.hostPeerId)) return;
           if (this._peers.has(hostId)) return;
 
           this.hostPeerId = hostId;
@@ -1594,41 +1604,79 @@ export class P2PRoom {
         if (this._activeOrConnectingPeerCount() >= this.maxPeers) return;
       } else if (this.role === 'guest') {
         if (!offerId.startsWith('H:')) return;
-        if (this.hostPeerId && this._peers.get(this.hostPeerId)?.open) return;
-        if (this._peers.has(remotePeerId)) return;
+        if (this.hostPeerId && this._peers.has(this.hostPeerId) && remotePeerId !== this.hostPeerId) return;
+        const existing = this._peers.get(remotePeerId);
+        if (existing) {
+          if (existing.open || existing.transport !== 'tracker' || existing.trackerOfferDir === 'H') return;
+          // Deterministic WebRTC glare resolution: host-initiated H: offer supersedes un-opened G:.
+          this._disposePeerHandles(existing);
+          this._peers.delete(remotePeerId);
+        }
       } else {
         return;
       }
 
+      let peer: PeerRecord | null = null;
+      let pc: PeerConnectionLike | null = null;
       try {
         const offerCreatedAt = Date.now();
-        const pc = this._createPeerConnection({ iceServers: this.iceServers });
+        pc = this._createPeerConnection({ iceServers: this.iceServers });
         if (this.role === 'guest') {
           this.hostPeerId = remotePeerId;
         }
-        const peer = this._registerPeer(remotePeerId, {
+        peer = this._registerPeer(remotePeerId, {
           pc,
           dc: null,
           role: this.role === 'host' ? 'guest' : 'host',
           callsign: 'Commander',
           transport: 'tracker',
+          trackerOfferDir: offerId.startsWith('H:') ? 'H' : 'G',
           offerCreatedAt,
           handshakeStartedAt: offerCreatedAt,
           remoteSdp: msg.offer?.sdp || '',
         });
 
         pc.ondatachannel = (ev) => {
-          if (epoch !== this._sessionEpoch) return;
-          if (ev?.channel) this._attachDataChannel(peer, ev.channel);
+          if (epoch !== this._sessionEpoch || this._peers.get(remotePeerId) !== peer) return;
+          if (ev?.channel && peer) this._attachDataChannel(peer, ev.channel);
         };
 
         await pc.setRemoteDescription(msg.offer);
-        if (epoch !== this._sessionEpoch || !this._peers.has(remotePeerId)) return;
+        if (epoch !== this._sessionEpoch || this._peers.get(remotePeerId) !== peer) {
+          try {
+            pc.close();
+          } catch {}
+          return;
+        }
         const answer = await pc.createAnswer();
+        if (epoch !== this._sessionEpoch || this._peers.get(remotePeerId) !== peer) {
+          try {
+            pc.close();
+          } catch {}
+          return;
+        }
         await pc.setLocalDescription(answer);
+        if (epoch !== this._sessionEpoch || this._peers.get(remotePeerId) !== peer) {
+          try {
+            pc.close();
+          } catch {}
+          return;
+        }
         await waitForIceGathering(pc, TRACKER_ICE_TIMEOUT_MS);
 
-        if (epoch !== this._sessionEpoch || !entry.ws || entry.ws.readyState !== 1) return;
+        if (
+          epoch !== this._sessionEpoch ||
+          this._peers.get(remotePeerId) !== peer ||
+          !entry.ws ||
+          entry.ws.readyState !== 1
+        ) {
+          if (this._peers.get(remotePeerId) !== peer) {
+            try {
+              pc.close();
+            } catch {}
+          }
+          return;
+        }
 
         const localSdp = pc.localDescription?.sdp || answer.sdp || '';
         peer.localSdp = localSdp;
@@ -1651,7 +1699,13 @@ export class P2PRoom {
           })
         );
       } catch {
-        this._removePeer(remotePeerId, 'tracker_offer_failed');
+        if (peer && this._peers.get(remotePeerId) === peer) {
+          this._removePeer(remotePeerId, 'tracker_offer_failed');
+        } else if (pc) {
+          try {
+            pc.close();
+          } catch {}
+        }
       }
       return;
     }
@@ -1664,8 +1718,12 @@ export class P2PRoom {
       if (!pending) return;
       this._pendingTrackerOffers.delete(offerId);
 
-      // Deduplicate if already connected via BroadcastChannel or another tracker
-      if (this._peers.has(remotePeerId)) {
+      if (
+        this.role === 'guest' &&
+        this.hostPeerId &&
+        this._peers.has(this.hostPeerId) &&
+        remotePeerId !== this.hostPeerId
+      ) {
         try {
           pending.dc?.close();
         } catch {}
@@ -1674,14 +1732,25 @@ export class P2PRoom {
         } catch {}
         return;
       }
-      if (this.role === 'guest' && this.hostPeerId && this._peers.get(this.hostPeerId)?.open) {
-        try {
-          pending.dc?.close();
-        } catch {}
-        try {
-          pending.pc?.close();
-        } catch {}
-        return;
+
+      const existing = this._peers.get(remotePeerId);
+      if (existing) {
+        const hostWinsGlare =
+          !existing.open &&
+          existing.transport === 'tracker' &&
+          existing.trackerOfferDir === 'G' &&
+          offerId.startsWith('H:');
+        if (!hostWinsGlare) {
+          try {
+            pending.dc?.close();
+          } catch {}
+          try {
+            pending.pc?.close();
+          } catch {}
+          return;
+        }
+        this._disposePeerHandles(existing);
+        this._peers.delete(remotePeerId);
       }
       if (this.role === 'host' && this._activeOrConnectingPeerCount() >= this.maxPeers) {
         try {
@@ -1704,6 +1773,7 @@ export class P2PRoom {
         role: this.role === 'host' ? 'guest' : 'host',
         callsign: 'Commander',
         transport: 'tracker',
+        trackerOfferDir: offerId.startsWith('H:') ? 'H' : 'G',
         offerCreatedAt: pending.offerCreatedAt,
         handshakeStartedAt,
         localSdp: pending.localSdp,
@@ -1713,9 +1783,12 @@ export class P2PRoom {
 
       try {
         await pending.pc.setRemoteDescription(msg.answer);
+        if (epoch !== this._sessionEpoch || this._peers.get(remotePeerId) !== peer) return;
         this._updatePeerSnapTelemetry(peer);
       } catch {
-        this._removePeer(remotePeerId, 'tracker_answer_failed');
+        if (this._peers.get(remotePeerId) === peer) {
+          this._removePeer(remotePeerId, 'tracker_answer_failed');
+        }
       }
     }
   }
@@ -1740,6 +1813,7 @@ export class P2PRoom {
       handshakeStartedAt = null,
       localSdp = '',
       remoteSdp = '',
+      trackerOfferDir,
     }: {
       pc: PeerConnectionLike;
       dc: DataChannelLike | null;
@@ -1750,6 +1824,7 @@ export class P2PRoom {
       handshakeStartedAt?: number | null;
       localSdp?: string;
       remoteSdp?: string;
+      trackerOfferDir?: 'H' | 'G';
     }
   ): PeerRecord {
     const epoch = this._sessionEpoch;
@@ -1776,6 +1851,7 @@ export class P2PRoom {
       snapNegotiated: false,
       rttMs: null,
       pendingIce: [],
+      ...(trackerOfferDir ? { trackerOfferDir } : {}),
     };
     this._peers.set(peerId, peer);
     this._updatePeerSnapTelemetry(peer);
@@ -1997,12 +2073,14 @@ export class P2PRoom {
         this._chunkBuffers.set(key, entry);
       }
       if (
-        typeof frame.idx === 'number' &&
-        frame.idx >= 0 &&
-        frame.idx < entry.total &&
-        entry.parts[frame.idx] === undefined
+        Number.isInteger(frame.idx) &&
+        (frame.idx as number) >= 0 &&
+        (frame.idx as number) < entry.total &&
+        entry.parts[frame.idx as number] === undefined &&
+        typeof frame.data === 'string' &&
+        frame.data.length <= CHUNK_THRESHOLD_CHARS
       ) {
-        entry.parts[frame.idx] = String(frame.data ?? '');
+        entry.parts[frame.idx as number] = frame.data;
         entry.received++;
       }
       if (entry.received === entry.total) {
@@ -2203,6 +2281,10 @@ export class P2PRoom {
   }
 
   _removePeer(peerId: string, reason = 'disconnected'): void {
+    const chunkPrefix = `${peerId}:`;
+    for (const key of this._chunkBuffers.keys()) {
+      if (key.startsWith(chunkPrefix)) this._chunkBuffers.delete(key);
+    }
     const peer = this._peers.get(peerId);
     if (!peer) return;
     this._peers.delete(peerId);

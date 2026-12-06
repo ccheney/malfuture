@@ -806,6 +806,17 @@ export class SleeperSystem {
     this.nextSleeperId =
       typeof data.nextSleeperId === 'number' && Number.isFinite(data.nextSleeperId) ? data.nextSleeperId : 1;
     this.sleepers = Array.isArray(data.sleepers) ? data.sleepers.map((s) => ({ ...s })) : [];
+    const buildings = this.sim?.buildings || [];
+    for (let i = 0; i < this.sleepers.length; i++) {
+      const s = this.sleepers[i];
+      if (s.buildingId === null) continue;
+      const b = buildings.find((item) => item && item.id === s.buildingId);
+      if (b) {
+        b.sleeperState = s.state;
+        b.stealthed = s.stealthed && s.exposedTimer <= 0;
+        if (s.ambushShotsRemaining !== undefined) b.ambushShotsRemaining = s.ambushShotsRemaining;
+      }
+    }
     return true;
   }
 

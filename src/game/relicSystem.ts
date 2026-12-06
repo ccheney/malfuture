@@ -1024,6 +1024,8 @@ export class RelicSystem {
       const lt = sim.localTeam ?? 0;
       sim.gameOver = true;
       sim.victoryReason = 'relic_ascendance';
+      sim.winningTeam = firstTeam;
+      sim.winningAlliance = soleAlliance;
       if (sim.isAllyTeam?.(lt, firstTeam)) {
         sim.winner = lt;
       } else if ((sim.teams?.length || 2) === 2) {
@@ -1344,6 +1346,19 @@ export class RelicSystem {
         next.push(r);
       }
       this.relics = next;
+      const units = this.sim?.units;
+      if (Array.isArray(units)) {
+        const carrierByUnitId = new Map<number, number>();
+        for (let i = 0; i < next.length; i++) {
+          const relic = next[i];
+          if (relic.carrierId !== null) carrierByUnitId.set(relic.carrierId, relic.id);
+        }
+        for (let i = 0; i < units.length; i++) {
+          const u = units[i];
+          if (!u) continue;
+          u.hasRelicId = carrierByUnitId.get(u.id) ?? null;
+        }
+      }
     }
     if (Array.isArray(data.ascendance)) {
       if (data.ascendance[0]) {
