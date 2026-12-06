@@ -1751,3 +1751,425 @@
 #skirmish-dialog[data-game-mode]:not([data-game-mode='skirmish']) .mp-chat-panel {
   order: 1;
 }
+
+/* =========================================================
+   Front Setup Commanders Column (#283)
+   ========================================================= */
+.fs-col-commanders .fc-ph {
+  height: 44px;
+  padding: 0 16px;
+  gap: 10px;
+}
+
+.fs-col-commanders .fc-roster-line {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--a, var(--voltaic));
+  white-space: nowrap;
+}
+
+.fs-col-commanders .fc-hdr-controls {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fs-col-commanders .fc-hdr-seg {
+  display: flex;
+  gap: 3px;
+  width: auto;
+}
+
+.fs-col-commanders .fc-hdr-seg[hidden],
+.fs-col-commanders .fc-hdr-controls [hidden] {
+  display: none;
+}
+
+.fs-col-commanders .fc-hdr-controls .bt {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(132, 190, 228, 0.34);
+  border-radius: 0;
+  background: rgba(20, 32, 48, 0.72);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--chalk);
+  white-space: nowrap;
+}
+
+.fs-col-commanders .fc-hdr-controls .bt:hover:not(:disabled) {
+  border-color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.14);
+}
+
+.fs-col-commanders .fc-hdr-controls .bt.active,
+.fs-col-commanders .fc-hdr-controls .bt.on,
+.fs-col-commanders .fc-hdr-controls .bt[aria-pressed='true'] {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: rgba(245, 185, 59, 0.14);
+}
+
+.fs-col-commanders .fc-hdr-controls .bt.lk,
+.fs-col-commanders .fc-hdr-controls .bt:disabled {
+  color: var(--muted-locked);
+  border-style: dashed;
+  cursor: default;
+}
+
+.fs-col-commanders .fc-col-body {
+  padding: 0;
+  gap: 0;
+  overflow: visible;
+}
+
+.fs-col-commanders #lobby-roster-list.fc-roster {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px 0;
+  overflow: visible;
+}
+
+.fs-col-commanders #lobby-roster-list.fc-roster[data-room='true'] {
+  gap: 5px;
+}
+
+.fs-col-commanders .lobby-slot-row.fc-rr {
+  display: grid;
+  grid-template-columns: 3px 22px minmax(0, 1fr) 172px 104px 112px;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  min-height: 0;
+  padding: 0 10px 0 0;
+  border-radius: 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--pc, var(--voltaic)) 15%, rgba(12, 19, 29, 0.88)),
+    rgba(12, 19, 29, 0.88) 42%
+  );
+  border: 1px solid rgba(132, 190, 228, 0.16);
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+.fs-col-commanders #lobby-roster-list.fc-roster[data-room='true'] .lobby-slot-row.fc-rr {
+  height: 50px;
+}
+
+.fs-col-commanders .fc-rr .fc-sp {
+  align-self: stretch;
+  width: 3px;
+  background: var(--pc, var(--voltaic));
+  box-shadow: 0 0 10px var(--pc, var(--voltaic));
+}
+
+.fs-col-commanders .fc-rr .fc-no {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--muted-txt);
+  text-align: center;
+}
+
+.fs-col-commanders .fc-rr .fc-who {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fs-col-commanders .fc-rr .lobby-slot-swatch {
+  display: none;
+}
+
+.fs-col-commanders .fc-rr .lobby-slot-labels {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fs-col-commanders .fc-rr .fc-who b,
+.fs-col-commanders .fc-rr .lobby-slot-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--chalk);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fs-col-commanders .fc-rr .fc-who small,
+.fs-col-commanders .fc-rr .lobby-slot-sub {
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--muted-txt);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fs-col-commanders .fc-rr .fc-cin {
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid rgba(132, 190, 228, 0.3);
+  background: rgba(6, 10, 16, 0.7);
+  color: var(--chalk);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  outline: none;
+}
+
+.fs-col-commanders .fc-rr .fc-cin:focus {
+  border-color: var(--voltaic);
+}
+
+.fs-col-commanders .fc-stp {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  min-width: 0;
+  border: 1px solid rgba(132, 190, 228, 0.3);
+  background: rgba(6, 10, 16, 0.85);
+}
+
+.fs-col-commanders .fc-stp-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-txt);
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    background 0.15s;
+}
+
+.fs-col-commanders .fc-stp-btn:hover {
+  color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.1);
+}
+
+.fs-col-commanders .fc-stp-btn svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fs-col-commanders .fc-stp-val {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--chalk);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fs-col-commanders .fc-fx,
+.fs-col-commanders .fc-tx2 {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fs-col-commanders .fc-fx {
+  color: var(--chalk);
+}
+
+.fs-col-commanders .fc-fx.is-open {
+  color: var(--amber);
+}
+
+.fs-col-commanders .fc-tx2 {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--a, var(--voltaic));
+}
+
+.fs-col-commanders .fc-rdy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  width: 100%;
+  padding: 0 6px;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  background: transparent;
+  border: 1px solid rgba(132, 190, 228, 0.3);
+  color: var(--muted-txt);
+  white-space: nowrap;
+}
+
+.fs-col-commanders button.fc-rdy {
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
+}
+
+.fs-col-commanders button.fc-rdy:hover {
+  border-color: var(--voltaic);
+  color: var(--chalk);
+}
+
+.fs-col-commanders .fc-rdy.ok {
+  border-color: rgba(158, 255, 56, 0.55);
+  background: rgba(158, 255, 56, 0.12);
+  color: var(--acid-lime);
+}
+
+.fs-col-commanders #lobby-faction-brief.fc-fb {
+  margin: 14px 16px 16px;
+  padding: 14px 16px;
+  border: 1px solid rgba(132, 190, 228, 0.2);
+  border-left: 3px solid var(--brief-accent, var(--vermilion));
+  border-radius: 0;
+  background: rgba(10, 16, 24, 0.82);
+}
+
+.fs-col-commanders .fc-fbh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fs-col-commanders .fc-fbh i {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 0;
+  background: var(--brief-accent, var(--vermilion));
+  box-shadow: 0 0 8px var(--brief-accent, var(--vermilion));
+}
+
+.fs-col-commanders .fc-fbh b {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--chalk);
+}
+
+.fs-col-commanders .fc-fbh .lb {
+  margin-left: auto;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted-txt);
+}
+
+.fs-col-commanders .fc-fbc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+}
+
+.fs-col-commanders .fc-ch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  background: rgba(6, 10, 16, 0.82);
+  border: 1px solid rgba(132, 190, 228, 0.3);
+  border-radius: 0;
+  color: var(--chalk);
+  white-space: nowrap;
+}
+
+.fs-col-commanders #lobby-faction-brief.fc-fb p {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #c6d3e0;
+}
+
+.fs-col-commanders #mp-chat-panel.fc-chat {
+  margin: auto 16px 14px;
+  border: 1px solid rgba(132, 190, 228, 0.2);
+  border-radius: 0;
+  background: rgba(8, 13, 20, 0.84);
+}
+
+@media (max-width: 1360px) {
+  .fs-col-commanders .lobby-slot-row.fc-rr {
+    grid-template-columns: 3px 20px minmax(0, 1fr) 140px 88px 94px;
+    gap: 6px;
+    padding-right: 8px;
+  }
+}
+
+@media (max-height: 760px) {
+  .fs-col-commanders .fc-col-body {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) .fs-col-commanders .fc-stp-btn,
+  :where(:root:not([data-reduced-motion='false'])) .fs-col-commanders .fc-hdr-controls .bt,
+  :where(:root:not([data-reduced-motion='false'])) .fs-col-commanders button.fc-rdy {
+    transition: none;
+  }
+}
+
+:root[data-reduced-motion='true'] .fs-col-commanders .fc-stp-btn,
+:root[data-reduced-motion='true'] .fs-col-commanders .fc-hdr-controls .bt,
+:root[data-reduced-motion='true'] .fs-col-commanders button.fc-rdy {
+  transition: none;
+}

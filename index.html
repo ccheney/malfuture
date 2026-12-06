@@ -1018,7 +1018,6 @@
                     </div>
                     <p id="lobby-preview-desc" class="lobby-preview-desc">Overgrown terracotta ridges flanking a luminous acid-seep valley with twin bridge crossings.</p>
                     <dl id="lobby-preview-specs" class="lobby-preview-specs"></dl>
-                    <div id="lobby-spawn-legend" class="lobby-spawn-legend" aria-label="Spawn Locations"></div>
                   </div>
                 </div>
               </section>
@@ -1114,25 +1113,25 @@
 
           <!-- Commanders Column (612px at 1440px) -->
           <section class="pl fs-col fs-col-commanders" aria-label="Commanders">
-            <div class="fs-ph"><span class="t">COMMANDERS</span></div>
-            <div class="fs-col-body">
-              <section class="lobby-panel lobby-roster-panel" aria-label="Commanders">
-                <div class="lobby-panel-head">
-                  <span class="lobby-panel-title">Commanders <span id="lobby-roster-count" class="lobby-roster-count">2 slots</span></span>
-                  <div id="lobby-team-presets" class="lobby-team-presets" role="group" aria-label="Alliance Presets"></div>
+            <div class="fs-ph fc-ph">
+              <span class="t">COMMANDERS</span>
+              <span id="lobby-roster-count" class="lb fc-roster-line" aria-live="polite">2 COMMANDERS</span>
+              <div class="fc-hdr-controls">
+                <div id="lobby-map-player-counts" class="lobby-team-presets seg fc-hdr-seg" role="group" aria-label="Player count" hidden></div>
+                <div id="lobby-team-presets" class="lobby-team-presets seg fc-hdr-seg" role="group" aria-label="Alliance Presets"></div>
+                <button type="button" id="btn-monolith-swap-sides" class="bt lobby-preset-btn monolith-swap-btn" title="Flip Attacker and Defender sides" hidden>⇄ Swap</button>
+                <div id="gauntlet-coop-group" class="lobby-seg-group seg fc-hdr-seg" role="group" aria-label="Gauntlet Player Mode" hidden>
+                  <button type="button" class="bt lobby-seg-btn active" data-gauntlet-players="1" aria-pressed="true">Solo 1P</button>
+                  <button type="button" class="bt lobby-seg-btn" data-gauntlet-players="2" aria-pressed="false">2P Co-op</button>
                 </div>
-                <div class="lobby-roster-cols" aria-hidden="true">
-                  <span>Commander</span>
-                  <span>Faction</span>
-                  <span>Difficulty</span>
-                  <span>Team</span>
-                </div>
-                <div id="lobby-roster-list" class="lobby-roster-list"></div>
-              </section>
+              </div>
+            </div>
+            <div class="fs-col-body fc-col-body">
+              <div id="lobby-roster-list" class="lobby-roster-list fc-roster"></div>
 
-              <section id="lobby-faction-brief" class="lobby-panel lobby-faction-brief" aria-label="Selected Faction Brief" aria-live="polite"></section>
+              <section id="lobby-faction-brief" class="lobby-panel lobby-faction-brief fc-fb" aria-label="Selected Faction Brief" aria-live="polite"></section>
 
-              <section id="mp-chat-panel" class="lobby-panel mp-chat-panel" hidden aria-label="Multiplayer Lobby Chat">
+              <section id="mp-chat-panel" class="lobby-panel mp-chat-panel fc-chat" hidden aria-label="Multiplayer Lobby Chat">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                   <span class="mp-inline-label">Lobby Comms</span>
                   <button type="button" id="btn-mp-chat-translate" class="comic-btn mp-mini-btn" aria-pressed="true" title="Toggle Auto-Translated vs Original Lobby Chat" style="height:22px;padding:0 8px;font-size:10.5px;">Translated</button>
@@ -1254,7 +1253,6 @@
                     <div id="monolith-role-group" class="lobby-seg-group fs-seg" role="group" aria-label="Your Monolith Siege Role" aria-describedby="monolith-role-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-role="defender" aria-pressed="true">Defender</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-monolith-role="attacker" aria-pressed="false">Attacker</button>
-                      <button type="button" id="btn-monolith-swap-sides" class="comic-btn lobby-seg-btn monolith-swap-btn" title="Flip Attacker and Defender sides">⇄ Swap</button>
                     </div>
                     <p id="monolith-role-desc" class="lobby-rule-desc"></p>
                   </div>
@@ -1306,14 +1304,6 @@
                       <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-difficulty="brutal" aria-pressed="false">Brutal</button>
                     </div>
                     <p id="gauntlet-difficulty-desc" class="lobby-rule-desc"></p>
-                  </div>
-                  <div class="lobby-rule-row fs-st">
-                    <div class="fs-sth"><span id="gauntlet-players-label" class="lb">Players</span><span id="gauntlet-players-val" class="nm fs-stv">SOLO 1P</span></div>
-                    <div id="gauntlet-coop-group" class="lobby-seg-group fs-seg" role="group" aria-label="Gauntlet Player Mode" aria-describedby="gauntlet-players-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-players="1" aria-pressed="true">Solo 1P</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-players="2" aria-pressed="false">2P Co-op</button>
-                    </div>
-                    <p id="gauntlet-players-desc" class="lobby-rule-desc"></p>
                   </div>
                 </div>
               </section>
