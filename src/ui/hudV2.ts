@@ -21,7 +21,7 @@ import { AlertStackModel, splitJumpSuffix, type AlertToastOptions } from './aler
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
-import { DIRECTIVES, isDiplomacyAvailable } from '../game/strategySystem.js';
+import { DIRECTIVES, getWonderStageCost, isDiplomacyAvailable } from '../game/strategySystem.js';
 import { BUILDINGS, SIEGE_PROTOCOL_CONFIG, UNITS, getDefName, getDefShort, getDirectiveText } from '../game/config.js';
 import {
   getRememberedCache,
@@ -329,7 +329,7 @@ export function isReducedMotionPreferred(): boolean {
 /**
  * Strict FoW / Intel gate for Siege Protocol wave composition previews (#188).
  * Full wave composition is revealed only if the defender (or an allied defender) has an online
- * Radar, owns an Overwatch Spire tech landmark, has an active Starlink pass, or `ignoreFog` is set.
+ * Radar, owns an Overwatch Spire tech landmark, has an active Starshield pass, or `ignoreFog` is set.
  */
 export function hasSiegeWaveIntel(sim: AnyRecord | null | undefined, playerTeam = 0, ignoreFog = false): boolean {
   if (!sim) return false;
@@ -448,7 +448,7 @@ export function formatWaveCompositionPreview(
 
 /**
  * Formats a Breach Portal minimap tooltip string, strictly gating full unit composition behind
- * operational Radar, Overwatch Spire, or active Starlink pass.
+ * operational Radar, Overwatch Spire, or active Starshield pass.
  */
 export function formatBreachPortalTooltip(
   sim: AnyRecord | null | undefined,
@@ -474,7 +474,7 @@ export function formatBreachPortalTooltip(
     const comp = formatWaveCompositionPreview(wsSnap.compositionPreview, wsSnap.waveFaction);
     return `${header} · WAVE ${wsSnap.wave} (${fShort}) · ${threat} · ${comp}`;
   }
-  return `${header} · WAVE ${wsSnap.wave} (${fShort}) · ${threat} · INTEL LOCKED (RADAR / OVERWATCH / STARLINK)`;
+  return `${header} · WAVE ${wsSnap.wave} (${fShort}) · ${threat} · INTEL LOCKED (RADAR / OVERWATCH / STARSHIELD)`;
 }
 
 function _normalizeStance(raw: unknown): 'ally' | 'truce' | 'war' {
@@ -2785,18 +2785,34 @@ export class HudV2 {
       });
       if (stage < 3) {
         const wonderId = selectedWonder.id;
+        // Each stage is bought here: show the price, and say what is missing when it can't be paid.
+        const cost = getWonderStageCost(sim as Parameters<typeof getWonderStageCost>[0], playerTeam);
+        const vtx = Math.round(cost.vtx);
+        const alloy = Math.round(cost.alloy);
+        const team = sim.teams?.[playerTeam];
+        const haveVtx = Math.floor(Number(team?.credits ?? 0));
+        const haveAlloy = Math.floor(Number(team?.alloy ?? 0));
+        const canAfford = haveVtx >= vtx && haveAlloy >= alloy;
+        const price = `$${vtx.toLocaleString('en-US')} + ${alloy.toLocaleString('en-US')} Alloy`;
+        const missing: string[] = [];
+        if (haveVtx < vtx) missing.push(`$${(vtx - haveVtx).toLocaleString('en-US')}`);
+        if (haveAlloy < alloy) missing.push(`${(alloy - haveAlloy).toLocaleString('en-US')} Alloy`);
         actions.push({
           id: 'advance-wonder',
           label: `ADVANCE ${wonderShort}`,
           keyHint: formatKeyCodeLabel(this._keybinds.advanceWonder),
           className: 'comic-btn cmd-btn hudv2-action hudv2-wonder',
           tone: 'cyan',
-          title: `Upgrade ${wonderName} from Stage ${stage} to Stage ${stage + 1}`,
-          disabled: Boolean(selectedWonder.advancing),
-          payload: { buildingId: wonderId, stage },
+          title: canAfford
+            ? `Spend ${price} to raise ${wonderName} from Stage ${stage} to Stage ${stage + 1}`
+            : `Stage ${stage + 1} costs ${price}: ${missing.join(' and ')} short`,
+          disabled: Boolean(selectedWonder.advancing) || !canAfford,
+          payload: { buildingId: wonderId, stage, vtxCost: vtx, alloyCost: alloy },
           onClick: () => this.cb.onAdvanceWonder?.(wonderId),
         });
-        hint = `Stage ${stage} of 3. Stage 3 starts the victory countdown.`;
+        hint = canAfford
+          ? `Stage ${stage} of 3. Stage ${stage + 1} costs ${price}. Stage 3 starts the victory countdown.`
+          : `Stage ${stage} of 3. Stage ${stage + 1} costs ${price} (${missing.join(' and ')} short). Stage 3 starts the victory countdown.`;
       }
     }
 

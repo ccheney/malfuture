@@ -171,7 +171,7 @@ test('Doomsday AI preserves 1.0x fair economy, zero stipends, and strict Fog of 
 });
 
 // =========================================================================
-// 2. Cold-War Tech Priority, Overlapping Aegis Domes & Starlink Launchpad
+// 2. Cold-War Tech Priority, Overlapping Aegis Domes & Starshield Launchpad
 // =========================================================================
 
 test('AIEconomicSolver fast-techs radar -> launchpad + tech, places overlapping Aegis Domes over superweapon/wonder/power, and builds 2nd cannon', () => {
@@ -211,7 +211,7 @@ test('AIEconomicSolver fast-techs radar -> launchpad + tech, places overlapping 
   }
 
   assert.equal(buildOrder[0], 'radar', 'Prioritizes radar right after basic T1 foundation');
-  assert.ok(buildOrder.includes('launchpad'), 'Builds Orbital Launchpad for Starlink recon');
+  assert.ok(buildOrder.includes('launchpad'), 'Builds Orbital Launchpad for Starshield recon');
   assert.ok(buildOrder.includes('tech'), 'Builds Resonance Lab (tech)');
   assert.ok(buildOrder.indexOf('radar') < buildOrder.indexOf('launchpad'), 'radar precedes launchpad');
   assert.ok(buildOrder.indexOf('launchpad') < buildOrder.indexOf('aegis_dome'), 'launchpad precedes aegis_dome');
@@ -270,10 +270,10 @@ test('AIEconomicSolver fast-techs radar -> launchpad + tech, places overlapping 
 });
 
 // =========================================================================
-// 3. FoW-Gated Recon-Before-Strike (recon_sweep & Starlink)
+// 3. FoW-Gated Recon-Before-Strike (recon_sweep & Starshield)
 // =========================================================================
 
-test('Doomsday AI dispatches recon_sweep and orbital Starlink passes to locate enemy silos/power under FoW', () => {
+test('Doomsday AI dispatches recon_sweep and orbital Starshield passes to locate enemy silos/power under FoW', () => {
   const sim = makeDoomsdayAiSim({ seed: 515, enableAI: true, difficulty: 'hard' });
   const ai = sim.aiControllers.find((c) => c.team === 1);
   assert.ok(ai);
@@ -302,14 +302,14 @@ test('Doomsday AI dispatches recon_sweep and orbital Starlink passes to locate e
     return origCast(team, powerId, wx, wz);
   };
 
-  let sawStarlinkLaunched = false;
+  let sawStarshieldLaunched = false;
   for (let t = 0; t < 1200; t++) {
     sim.step(SIM_DT);
     const sat = sim.orbitalSats?.[1];
     if (sat && ((sat.launchingRockets?.length || 0) > 0 || sat.active || (sat.passesRemaining || 0) > 0)) {
-      sawStarlinkLaunched = true;
+      sawStarshieldLaunched = true;
     }
-    if (reconSweeps.length > 0 && sawStarlinkLaunched) break;
+    if (reconSweeps.length > 0 && sawStarshieldLaunched) break;
   }
 
   assert.ok(reconSweeps.length >= 1, 'AI dispatches Orbital Sat-Scan (recon_sweep)');
@@ -318,7 +318,7 @@ test('Doomsday AI dispatches recon_sweep and orbital Starlink passes to locate e
     reconSweeps.some((r) => Math.hypot(r.wx - sw0.x, r.wz - sw0.z) <= 36),
     'recon_sweep targets unexplored enemy spawn / base sector'
   );
-  assert.equal(sawStarlinkLaunched, true, 'AI builds Starship + Starlink payload and launches orbital sweep');
+  assert.equal(sawStarshieldLaunched, true, 'AI builds Starship + Starshield payload and launches orbital sweep');
 });
 
 // =========================================================================

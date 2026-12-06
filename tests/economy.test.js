@@ -1905,7 +1905,7 @@ test('Boot screen START COMMAND button, reserved building exit aprons & Harveste
   );
 });
 
-// The Orbital Launchpad / Starlink flight tests live in tests/orbitalLaunchpad.test.js.
+// The Orbital Launchpad / Starshield flight tests live in tests/orbitalLaunchpad.test.js.
 test('Maglev 3-car train docks at route stations on maglev_ringline', () => {
   // Verify Maglev 3-car train & station docking on maglev_ringline
   const magSim = new Simulation(generateMap('maglev_ringline'), { enableAI: false, seed: 4242 });

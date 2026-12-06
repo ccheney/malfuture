@@ -1158,7 +1158,7 @@ test('Entity Stats Inspector: descriptions, live boosted stats & modifier badges
     'Optics Tank range must show buff state'
   );
   assert.ok(
-    boostedInfo.buffs.some((m) => m.label.includes('Depleted-Slag Shells') || m.label.includes('STARLINK FC')),
+    boostedInfo.buffs.some((m) => m.label.includes('Depleted-Slag Shells') || m.label.includes('STARSHIELD FC')),
     'Tank buffs list active faction-themed research'
   );
 
@@ -4259,7 +4259,7 @@ test('Phase 5 (#99): inspector shows site.name + bespoke kit lore', async () => 
   assert.equal(aiDesc.benefit, 'Neon freight drones idle beside the bay.');
 });
 
-test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preservation, callsign parity & doctrine sync', () => {
+test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starshield preservation, callsign parity & doctrine sync', () => {
   const bIds = Object.keys(BUILDINGS);
   const uIds = Object.keys(UNITS);
   const rIds = Object.keys(RESEARCH);
@@ -4317,12 +4317,12 @@ test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starlink preser
     assert.equal(FACTION_HOLO_PROFILES[fac].callsign, expectedCallsign);
     assert.equal(FACTION_AI_PERSONAS[fac].callsign, expectedCallsign);
 
-    // Starlink constraint preserved across all 5 factions
-    assert.ok(getDefDesc(BUILDINGS.launchpad, fac).includes('Starlink'), `${fac} launchpad must preserve Starlink`);
+    // Starshield constraint preserved across all 5 factions
+    assert.ok(getDefDesc(BUILDINGS.launchpad, fac).includes('Starshield'), `${fac} launchpad must preserve Starshield`);
     assert.ok(
-      getDefName(RESEARCH.upg_sat_optics, fac).includes('Starlink') &&
-        getDefDesc(RESEARCH.upg_sat_optics, fac).includes('Starlink'),
-      `${fac} upg_sat_optics must preserve Starlink`
+      getDefName(RESEARCH.upg_sat_optics, fac).includes('Starshield') &&
+        getDefDesc(RESEARCH.upg_sat_optics, fac).includes('Starshield'),
+      `${fac} upg_sat_optics must preserve Starshield`
     );
   }
 

@@ -664,6 +664,23 @@ export function countHumanTeams(sim: Pick<StrategySimLike, 'teams'> | null | und
   return n;
 }
 
+/** VTX and Alloy one Wonder stage costs `team`, after cost modifiers; the HUD shows the same numbers. */
+export function getWonderStageCost(
+  sim:
+    | { getEffectiveCost?: (team: number, baseCost: number, kind?: 'unit' | 'building' | 'other') => number }
+    | null
+    | undefined,
+  team: number
+): { vtx: number; alloy: number } {
+  const def = BUILDINGS.wonder as { stageCost?: number; stageAlloyCost?: number } | undefined;
+  const baseVtx = def?.stageCost ?? 2200;
+  const baseAlloy = def?.stageAlloyCost ?? 750;
+  if (typeof sim?.getEffectiveCost !== 'function') return { vtx: baseVtx, alloy: baseAlloy };
+  return {
+    vtx: sim.getEffectiveCost(team, baseVtx, 'building'),
+    alloy: sim.getEffectiveCost(team, baseAlloy, 'building'),
+  };
+}
 /**
  * Diplomacy exists in a match when the rule is on, there are three or more teams and at least two of
  * them are human. The HUD shows the Diplomacy panel only then.
@@ -2010,16 +2027,7 @@ export class StrategySystem {
       return { ok: true, buildingId: b.id, stage: 3, ascendanceActive: true };
     }
 
-    const baseVtxCost = (BUILDINGS.wonder as { stageCost?: number })?.stageCost ?? 2200;
-    const baseAlloyCost = (BUILDINGS.wonder as { stageAlloyCost?: number })?.stageAlloyCost ?? 750;
-    const vtxCost =
-      typeof this.sim?.getEffectiveCost === 'function'
-        ? this.sim.getEffectiveCost(team, baseVtxCost, 'building')
-        : baseVtxCost;
-    const alloyCost =
-      typeof this.sim?.getEffectiveCost === 'function'
-        ? this.sim.getEffectiveCost(team, baseAlloyCost, 'building')
-        : baseAlloyCost;
+    const { vtx: vtxCost, alloy: alloyCost } = getWonderStageCost(this.sim, team);
     const ts = this.sim?.teams?.[team];
     if (!ts || (ts.credits ?? 0) < vtxCost || (ts.alloy ?? 0) < alloyCost) {
       return false;

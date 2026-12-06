@@ -6,7 +6,7 @@
  *
  * Preserves hard constraints:
  *   - Ironbloom Syndicate `scout` remains `Cybertruck` (`CYBERTRUCK`).
- *   - `Starlink` remains intact for the 5-satellite orbital constellation, launchpad payload,
+ *   - `Starshield` remains intact for the 5-satellite orbital constellation, launchpad payload,
  *     and orbital HUD status copy across every faction.
  *   - The launchpad's flight hardware is neutral text for every faction: Starship, Super Heavy /
  *     booster, Mechazilla, stage separation, catch and restack popups, the mission-phase telemetry
@@ -215,7 +215,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       launchpad: {
         name: 'Blast-Trench Launchpad',
         short: 'LAUNCHPAD',
-        desc: 'Reusable Starship & Mechazilla spaceport. Build the Starship stack once, load 5 Starlink satellites per launch, catch both stages, and sweep FoW across 2 passes.',
+        desc: 'Reusable Starship & Mechazilla spaceport. Build the Starship stack once, load 5 Starshield satellites per launch, catch both stages, and sweep FoW across 2 passes.',
       },
       tech: {
         name: 'Metallurgy Lab',
@@ -394,9 +394,9 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         desc: '+30% Power output on Union Foundry-Yards & Blast-Stack Turbines, and +20% Furnace Lance-Tower fire rate.',
       },
       upg_sat_optics: {
-        name: 'Starlink Fire-Control',
-        short: 'STARLINK FC',
-        desc: 'Starlink LEO targeting feed: +20% weapon range, +4 sight & faster Starlink orbital passes.',
+        name: 'Starshield Fire-Control',
+        short: 'STARSHIELD FC',
+        desc: 'Starshield LEO targeting feed: +20% weapon range, +4 sight & faster Starshield orbital passes.',
       },
       upg_ai_telemetry: {
         name: 'Foundry Ballistic Core',
@@ -609,7 +609,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       launchpad: {
         name: 'Mass-Driver Launchpad',
         short: 'MASS-DRV',
-        desc: 'Electromagnetic Mechazilla spaceport. Build a reusable Starship stack once, load 5 Starlink satellites per launch, catch both stages, and sweep FoW across 2 passes.',
+        desc: 'Electromagnetic Mechazilla spaceport. Build a reusable Starship stack once, load 5 Starshield satellites per launch, catch both stages, and sweep FoW across 2 passes.',
       },
       tech: {
         name: 'Refraction Synthesis Lab',
@@ -788,9 +788,9 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         desc: '+30% Power output on Stealth Arcologies & Torus Prism-Cells, and +20% Split-Prism Spire fire rate.',
       },
       upg_sat_optics: {
-        name: 'Starlink Prism-HUD',
-        short: 'STARLINK HD',
-        desc: 'Starlink optical uplink: +20% weapon range, +4 sight & faster Starlink orbital passes.',
+        name: 'Starshield Prism-HUD',
+        short: 'STARSHIELD HD',
+        desc: 'Starshield optical uplink: +20% weapon range, +4 sight & faster Starshield orbital passes.',
       },
       upg_ai_telemetry: {
         name: 'Vector-Lock Telemetry',
@@ -1003,7 +1003,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       launchpad: {
         name: 'Spore-Thruster Cradle',
         short: 'ORBIT CRDL',
-        desc: 'Organic bio-spire launchpad. Grow a reusable Starship stack once, load 5 Starlink satellites per launch, catch both stages in its pincers, and sweep FoW across 2 passes.',
+        desc: 'Organic bio-spire launchpad. Grow a reusable Starship stack once, load 5 Starshield satellites per launch, catch both stages in its pincers, and sweep FoW across 2 passes.',
       },
       tech: {
         name: 'Synapse Cathedral',
@@ -1182,9 +1182,9 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         desc: '+30% Power output on Brood Nexuses & Vitrix Bio-Sacs, and +20% Four-Fang Crystal Spire fire rate.',
       },
       upg_sat_optics: {
-        name: 'Starlink Hive-Sight',
-        short: 'STARLINK HS',
-        desc: 'Starlink orbital brood-link: +20% attack range, +4 sight & faster Starlink orbital passes.',
+        name: 'Starshield Hive-Sight',
+        short: 'STARSHIELD HS',
+        desc: 'Starshield orbital brood-link: +20% attack range, +4 sight & faster Starshield orbital passes.',
       },
       upg_ai_telemetry: {
         name: 'Hive-Mind Predation',
@@ -1392,12 +1392,12 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       radar: {
         name: 'Orbital Telemetry Spire',
         short: 'TELEMETRY',
-        desc: 'Orbital satellite telemetry spire unlocking LEO Compliance Sweep [V], Orbital Starlink Port, Swarm Intercept Nest, Ion Suppression Obelisk & Hostile Auditors.',
+        desc: 'Orbital satellite telemetry spire unlocking LEO Compliance Sweep [V], Orbital Starshield Port, Swarm Intercept Nest, Ion Suppression Obelisk & Hostile Auditors.',
       },
       launchpad: {
-        name: 'Orbital Starlink Port',
+        name: 'Orbital Starshield Port',
         short: 'STAR PORT',
-        desc: 'Premium Mechazilla spaceport. Build a reusable Starship stack once, load 5 Starlink satellites per launch, catch both stages, and sweep FoW across 2 passes.',
+        desc: 'Premium Mechazilla spaceport. Build a reusable Starship stack once, load 5 Starshield satellites per launch, catch both stages, and sweep FoW across 2 passes.',
       },
       tech: {
         name: 'Executive R&D Nexus',
@@ -1576,9 +1576,9 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         desc: '+30% Power output on Directorate Citadels & Helios Micro-Reactors, and +20% Solaris Beam Tower fire rate.',
       },
       upg_sat_optics: {
-        name: 'Starlink Executive-Link',
-        short: 'STARLINK EX',
-        desc: 'Starlink corporate visor feed: +20% weapon range, +4 sight & faster Starlink orbital passes.',
+        name: 'Starshield Executive-Link',
+        short: 'STARSHIELD EX',
+        desc: 'Starshield corporate visor feed: +20% weapon range, +4 sight & faster Starshield orbital passes.',
       },
       upg_ai_telemetry: {
         name: 'Predictive Audit Mesh',
@@ -1791,7 +1791,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       launchpad: {
         name: 'Scrap-Gantry Launchpad',
         short: 'GANTRY PAD',
-        desc: 'Wasteland crane-mast gantry. Weld a reusable Starship stack once, load 5 Starlink satellites per launch, grapple both stages back, and sweep FoW across 2 passes.',
+        desc: 'Wasteland crane-mast gantry. Weld a reusable Starship stack once, load 5 Starshield satellites per launch, grapple both stages back, and sweep FoW across 2 passes.',
       },
       tech: {
         name: 'Wasteland Skunkworks',
@@ -1970,9 +1970,9 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         desc: '+30% Power output on Convoy Rig-Citadels & Diesel Dynamo Stacks, and +20% Meltdown Lance Rig fire rate.',
       },
       upg_sat_optics: {
-        name: 'Pirated Starlink Tap',
-        short: 'STARLINK TP',
-        desc: 'Bootleg Starlink telemetry tap: +20% weapon range, +4 sight & faster Starlink orbital passes.',
+        name: 'Pirated Starshield Tap',
+        short: 'STARSHIELD TP',
+        desc: 'Bootleg Starshield telemetry tap: +20% weapon range, +4 sight & faster Starshield orbital passes.',
       },
       upg_ai_telemetry: {
         name: 'Jury-Rigged Aimbot',

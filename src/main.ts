@@ -76,7 +76,7 @@ import {
   getDefName,
   getHoloCueMeta,
 } from './game/config.js';
-import { isGauntletCombatOrSpecialistUnit } from './game/tacticalGauntletSystem.js';
+import { isArmyUnit, isGauntletCombatOrSpecialistUnit } from './game/tacticalGauntletSystem.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
 import { getSceneKitLore } from './game/mapObjects.js';
@@ -636,6 +636,8 @@ async function main(): Promise<void> {
   let currentMatchWasMultiplayer = false;
   let staleJoinTimer: ReturnType<typeof setTimeout> | null = null;
   let sim: Simulation | null = null;
+  // Comms log timestamps read the match clock shown in the top bar.
+  holoComms.setClockSource(() => (sim ? sim.time : null));
   let hudRef: HUDController | null = null;
   let dialogsRef: DialogsController | null = null;
   let inputRef: InputController | null = null;
@@ -2095,16 +2097,9 @@ async function main(): Promise<void> {
   const selectAllArmy = () => {
     if (!sim) return;
     const localTeam = getLocalTeam();
-    const isGauntlet = sim.gameMode === 'tactical_gauntlet';
+    const gameMode = sim.gameMode;
     const ids = sim.units
-      .filter(
-        (u) =>
-          u &&
-          !u.dead &&
-          u.hp > 0 &&
-          u.team === localTeam &&
-          (isGauntlet ? isGauntletCombatOrSpecialistUnit(u) : Boolean(UNITS[u.type]?.weapon))
-      )
+      .filter((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && isArmyUnit(u, gameMode))
       .map((u) => u.id);
     if (ids.length > 0) {
       uiState.selectedIds = ids;

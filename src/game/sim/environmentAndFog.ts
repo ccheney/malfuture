@@ -9,7 +9,7 @@ import type { SimBuildingState, SimFog, Simulation } from '../simulation.js';
 import { syncFogMemory } from '../fogMemory.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer, isIonStormActive } from '../visibilityHelpers.js';
 import { PROP_HASH_CELL, propBucketKey } from './propsAndCraters.js';
-import { getStarlinkPositions } from './buildingsAndPowers.js';
+import { getStarshieldPositions } from './buildingsAndPowers.js';
 
 function resolveTeamSpawns(sim: Simulation): Array<{ tx: number; tz: number } | undefined> {
   const spawns = sim.map.spawns || [];
@@ -340,7 +340,7 @@ export const environmentAndFogMethods = {
 
         const localSat = this.orbitalSats?.[lt] || this.orbitalSat;
         if (localSat?.active) {
-          const nodes = getStarlinkPositions(localSat);
+          const nodes = getStarshieldPositions(localSat);
           for (let k = 0; k < nodes.length; k++) {
             this.fog.revealCircle(
               nodes[k].x / TILE_SIZE,
@@ -405,7 +405,7 @@ export const environmentAndFogMethods = {
         const sat = this.orbitalSats[t];
         if (!sat || !sat.active || !this.isAllyTeam(teamId, t)) continue;
         const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 26 : Math.round((sat.radiusTiles || 22) * 0.85);
-        const nodes = getStarlinkPositions(sat);
+        const nodes = getStarshieldPositions(sat);
         for (let k = 0; k < nodes.length; k++) {
           tFog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
         }
@@ -502,7 +502,7 @@ export const environmentAndFogMethods = {
         const sat = this.orbitalSats[t];
         if (!sat || !sat.active || !this.isAllyTeam(lt, t)) continue;
         const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 26 : Math.round((sat.radiusTiles || 22) * 0.85);
-        const nodes = getStarlinkPositions(sat);
+        const nodes = getStarshieldPositions(sat);
         for (let k = 0; k < nodes.length; k++) {
           this.fog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
         }
@@ -511,7 +511,7 @@ export const environmentAndFogMethods = {
       const satR = this.teams[lt]?.research?.has('upg_sat_optics')
         ? 26
         : Math.round((this.orbitalSat.radiusTiles || 22) * 0.85);
-      const nodes = getStarlinkPositions(this.orbitalSat);
+      const nodes = getStarshieldPositions(this.orbitalSat);
       for (let k = 0; k < nodes.length; k++) {
         this.fog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
       }

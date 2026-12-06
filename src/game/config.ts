@@ -872,7 +872,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     prereq: ['refinery', 'radar'],
     buildable: true,
     requiresPower: true,
-    desc: 'Reusable two-stage Starship & Mechazilla spaceport. Build a reusable Starship stack once, load 5 Starlink satellites per launch, catch both stages, and sweep FoW across 2 passes.',
+    desc: 'Reusable two-stage Starship & Mechazilla spaceport. Build a reusable Starship stack once, load 5 Starshield satellites per launch, catch both stages, and sweep FoW across 2 passes.',
   },
   hive: {
     id: 'hive',
