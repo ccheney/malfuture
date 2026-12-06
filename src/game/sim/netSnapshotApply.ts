@@ -13,6 +13,7 @@ import {
 import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
 import { MAPGEN_VERSION, type NetSnapshot } from '../types.js';
 import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
+import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import type {
   SimActiveSwarm,
   SimBuildingState,
@@ -23,6 +24,7 @@ import type {
   SimScrapField,
   SimUnitRepairDrone,
   SimUnitState,
+  SimWaveSurvivalSystem,
   Simulation,
 } from '../simulation.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
@@ -1025,6 +1027,18 @@ export const netSnapshotApplyMethods = {
       }
     } else {
       this.monolithSiege = null;
+    }
+    if (this.gameMode === 'siege_protocol') {
+      if (!this.waveSurvival) {
+        this.waveSurvival = new WaveSurvivalSystem(
+          this as unknown as ConstructorParameters<typeof WaveSurvivalSystem>[0]
+        ) as unknown as SimWaveSurvivalSystem;
+      }
+      if (snap.waveSurvival) {
+        this.waveSurvival.applyNet?.(snap.waveSurvival);
+      }
+    } else {
+      this.waveSurvival = null;
     }
     if (snap.sleepers) this.sleepers?.applyNet?.(snap.sleepers);
     if (snap.hazards) this.hazards?.applyNet?.(snap.hazards);

@@ -291,7 +291,17 @@ export const combatDamageMethods = {
       }
       if (finalAmount <= 0) return;
     }
+    const prevHp = unit.hp;
     unit.hp -= finalAmount;
+    if (
+      this.waveSurvival &&
+      attacker &&
+      attacker.team !== undefined &&
+      this.teams[unit.team]?.isWaveDirector &&
+      !this.teams[attacker.team]?.isWaveDirector
+    ) {
+      this.waveSurvival.onDamageDealt?.(attacker.team, Math.min(prevHp, finalAmount));
+    }
     unit.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
     unit.selfRepairActive = false;
     if (
@@ -409,6 +419,7 @@ export const combatDamageMethods = {
         this._checkVeterancy(attacker as unknown as SimUnitState);
       }
     }
+    this.waveSurvival?.onHostileKilled?.(unit, attacker);
 
     const blastProfile = this._getBlastProfile(unit);
     const isVehicle = unit.category === 'vehicle';

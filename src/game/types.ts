@@ -970,6 +970,7 @@ export interface NetSnapshot {
   sleepers?: Record<string, unknown> | null;
   hazards?: Record<string, unknown> | null;
   strategy?: Record<string, unknown> | null;
+  waveSurvival?: Record<string, unknown> | null;
   events?: Array<Record<string, unknown>>;
 }
 
