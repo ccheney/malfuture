@@ -136,6 +136,12 @@ import {
   stepFaction,
   stepMpSlotMode,
 } from './frontCommanders.js';
+import {
+  FrontMapBrowserController,
+  THEME_LABELS,
+  buildBattlefieldSpecs,
+  type ProceduralDraftState,
+} from './frontMapBrowser.js';
 import { loadSkirmishSetup, parseSeedValue, skirmishSetupToOptions } from './skirmishSetupStore.js';
 import {
   MODE_SETTING_FIELDS,
@@ -1372,13 +1378,7 @@ export function getTechTreeUnlocks(nodeIds: ReadonlySet<string>): Map<string, Te
 
 const DEFAULT_SLOT_FACTIONS: string[] = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'ironbloom'];
 
-const THEME_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.themes || []).map((t) => [t.id, t.label]));
-
-const RESOURCE_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.resources || []).map((r) => [r.id, r.label]));
-
-const URBAN_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.urbanDensity || []).map((u) => [u.id, u.label]));
-
-const WATER_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.waterLevel || []).map((w) => [w.id, w.label]));
+// Map settings are sourced from frontMapBrowser.ts; commander brief metadata from frontCommanders.ts.
 
 /**
  * Fills a lobby roster identity cell (swatch, slot number, title, sub-label) using text nodes only.
@@ -1599,6 +1599,7 @@ export class DialogsController {
   frontMenu: FrontMenuController;
   frontMultiplayer: FrontMultiplayerController;
   frontSetup: FrontSetupController;
+  frontMapBrowser: FrontMapBrowserController;
   matchSetup: HTMLElement | null;
   skirmishForm: HTMLFormElement | null;
   btnSetupBack: HTMLButtonElement | null;
@@ -2482,6 +2483,68 @@ export class DialogsController {
       },
       onUiClick: () => this.onUiClick(),
     });
+    this.frontMapBrowser = new FrontMapBrowserController({
+      getMode: () => this._getLobbyGameMode(),
+      getIncludeSkirmishMaps: () => Boolean(this.lobbyState.includeSkirmishMaps),
+      getSelectedMapId: () => this.lobbyState.mapId,
+      isProceduralEnabled: () => Boolean(this.lobbyState.procedural.enabled),
+      getProceduralState: () => ({ ...this.lobbyState.procedural }),
+      setProceduralState: (patch: Partial<ProceduralDraftState>, refreshPreview = true) => {
+        const next = { ...this.lobbyState.procedural, ...patch };
+        if (this._isSiegeMode()) {
+          next.players = Math.max(2, Math.min(4, Number(next.players) || 2));
+        }
+        this.lobbyState.procedural = next;
+        this._renderSummaryPill();
+        this._notifyMpHostConfig();
+        if (refreshPreview && (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural')) {
+          this._schedulePreviewRender(40);
+        }
+      },
+      getSiegeConfig: () => normalizeSiegeConfig(this.lobbyState.siegeConfig),
+      isGuestReadonly: () => this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest',
+      onSelectStepMap: (mapId: string) => this._commitSelectedMap(mapId),
+      onCommitBrowserSelection: ({ mapId, playerFilter }) => {
+        this._commitSelectedMap(mapId, playerFilter);
+        this.setFrontView('setup');
+      },
+      onCancelBrowser: (restoreProc) => {
+        if (restoreProc && !this.lobbyState.procedural.enabled) {
+          this.lobbyState.procedural = {
+            ...restoreProc,
+            seedText: restoreProc.seedText ?? String(restoreProc.seed),
+          };
+          this._renderProceduralControls();
+        }
+        this.setFrontView('setup');
+      },
+      onOpenBrowserView: () => {
+        this.setFrontView('maps');
+      },
+      queueCardThumbnail: (deps) => {
+        const activeSlots = this.lobbyState.slots.slice(0, deps.players ?? this._getActivePlayerCount());
+        const baseColors = activeSlots.map((s) => getTeamColor(s.colorIndex).primaryHex);
+        const job: LobbyCardJob = {
+          mapId: deps.mapId,
+          theme: deps.theme,
+          players: deps.players,
+          canvas: deps.canvas,
+          thumb: deps.thumb,
+          baseColors,
+        };
+        const cached = this._peekCardGraph(deps.mapId, deps.theme, deps.players);
+        if (cached) {
+          this._drawCardGraph(job, cached);
+        } else {
+          deps.thumb.classList.add('is-pending');
+          this._cardQueue.push(job);
+        }
+      },
+      cancelCardQueue: () => this._cancelCardQueue(),
+      pumpCardQueue: () => this._pumpCardQueue(),
+      renderDetailPreview: (canvas, mapId) => this._renderMapPreviewCanvas(canvas, mapId),
+      onUiClick: () => this.onUiClick(),
+    });
 
     this._installSwitchFallback();
     this._bindEvents();
@@ -2576,6 +2639,12 @@ export class DialogsController {
     if (skirmishDialog) {
       const handleFrontViewEscape = (e: Event): boolean => {
         const view = this.frontViewHost?.currentView;
+        if (view === 'maps') {
+          e.preventDefault();
+          this.onUiClick();
+          this.frontMapBrowser?.cancel();
+          return true;
+        }
         if (view === 'multiplayer') {
           e.preventDefault();
           this.onUiClick();
@@ -3080,14 +3149,21 @@ export class DialogsController {
       this.procPlayersGroup.addEventListener('click', (e: MouseEvent) => {
         const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-players]');
         if (!btn) return;
-        const p = Number(btn.dataset.players);
-        if (![2, 3, 4, 6].includes(p)) return;
+        const rawP = Number(btn.dataset.players);
+        if (![2, 3, 4, 6].includes(rawP)) return;
+        const p = this._isSiegeMode() ? Math.min(4, rawP) : rawP;
         this.lobbyState.procedural.players = p;
+        if (this._isSiegeMode()) {
+          const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+          this.lobbyState.siegePlayers = Math.max(minP, Math.min(4, p));
+        }
         this._resetTeamsToFFA(p);
         this._renderProceduralControls();
         this._renderRoster();
         this._renderSummaryPill();
-        this._schedulePreviewRender(40);
+        if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
+          this._schedulePreviewRender(40);
+        }
         this._notifyMpHostConfig();
         this.onUiClick();
       });
@@ -3101,8 +3177,11 @@ export class DialogsController {
       if (!el) return;
       el.addEventListener('change', () => {
         this.lobbyState.procedural[key] = el.value;
+        this.frontMapBrowser?.syncProceduralControls(this.lobbyState.procedural);
         this._renderSummaryPill();
-        this._schedulePreviewRender(40);
+        if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
+          this._schedulePreviewRender(40);
+        }
         this._notifyMpHostConfig();
         this.onUiClick();
       });
@@ -3117,8 +3196,11 @@ export class DialogsController {
       procSeed.addEventListener('input', () => {
         this.lobbyState.procedural.seedText = procSeed.value;
         this.lobbyState.procedural.seed = parseSeedValue(procSeed.value);
+        this.frontMapBrowser?.syncProceduralControls(this.lobbyState.procedural);
         this._renderSummaryPill();
-        this._schedulePreviewRender(40);
+        if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
+          this._schedulePreviewRender(40);
+        }
         this._notifyMpHostConfig();
       });
     }
@@ -3129,8 +3211,11 @@ export class DialogsController {
         this.lobbyState.procedural.seed = nextSeed;
         this.lobbyState.procedural.seedText = String(nextSeed);
         if (this.procSeed) this.procSeed.value = String(nextSeed);
+        this.frontMapBrowser?.syncProceduralControls(this.lobbyState.procedural);
         this._renderSummaryPill();
-        this._schedulePreviewRender(40);
+        if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
+          this._schedulePreviewRender(40);
+        }
         this._notifyMpHostConfig();
         this.onUiClick();
       });
@@ -3510,7 +3595,11 @@ export class DialogsController {
 
     this.btnMapsBack?.addEventListener('click', () => {
       this.onUiClick();
-      this.setFrontView('setup');
+      if (this.frontMapBrowser) {
+        this.frontMapBrowser.cancel();
+      } else {
+        this.setFrontView('setup');
+      }
     });
 
     // Multiplayer Host / Join / Leave / Copy / SDP / Chat / Launch / Ready / Live Callsign
@@ -3945,10 +4034,18 @@ export class DialogsController {
   }
 
   setFrontView(view: FrontViewId = 'menu'): FrontViewId {
+    const prev = this.frontViewHost?.currentView;
     const next = this.frontViewHost ? this.frontViewHost.showView(view) : view;
+    if (prev === 'maps' && next !== 'maps') {
+      this._cancelCardQueue();
+    }
     if (next === 'menu') {
       this.frontMenu?.renderBrief();
       this._syncContinueSlot?.();
+    } else if (next === 'maps') {
+      this.frontMapBrowser?.renderBrowser();
+    } else if (next === 'setup') {
+      this.frontMapBrowser?.syncBattlefieldColumn();
     }
     if (next === 'multiplayer') {
       this._syncOpenLobbiesPolling();
@@ -4775,6 +4872,58 @@ export class DialogsController {
     this._notifyMpHostConfig();
   }
 
+  _commitSelectedMap(mapId: string, playerFilter = 'all'): void {
+    const prevCount = this._getActivePlayerCount();
+    if (mapId === 'procedural') {
+      this.lobbyState.mapId = 'procedural';
+      this.lobbyState.category = 'procedural';
+      this.lobbyState.procedural.enabled = true;
+      if (this._isSiegeMode()) {
+        const clamped = Math.max(2, Math.min(4, Number(this.lobbyState.procedural.players) || 2));
+        this.lobbyState.procedural.players = clamped;
+        const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+        this.lobbyState.siegePlayers = Math.max(minP, Math.min(4, clamped));
+      }
+    } else {
+      const meta = MAPS[mapId];
+      this.lobbyState.mapId = mapId;
+      this.lobbyState.procedural.enabled = false;
+      if (this._isGauntletMode() && GAUNTLET_MAP_BY_ID[mapId]) {
+        this.lobbyState.category = 'gauntlet';
+        this.lobbyState.gauntletConfig = normalizeGauntletConfig({
+          ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
+          operationId: mapId as GauntletOperationId,
+        });
+      } else if (SURVIVAL_MAP_BY_ID[mapId]) {
+        this.lobbyState.category = 'survival';
+      } else if ((NOMAD_MAP_BY_ID[mapId] || SIEGE_MAP_BY_ID[mapId]) && meta?.supportedPlayers) {
+        const filterP = Number(playerFilter);
+        const curCatP = Number(this.lobbyState.category);
+        const nextP = meta.supportedPlayers.includes(filterP)
+          ? filterP
+          : meta.supportedPlayers.includes(curCatP)
+            ? curCatP
+            : meta.players || meta.supportedPlayers[0] || 4;
+        this.lobbyState.category = String(nextP);
+      } else {
+        this.lobbyState.category = String(meta?.players || 2);
+      }
+      if (this._isSiegeMode() && !SURVIVAL_MAP_BY_ID[mapId]) {
+        const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+        const mapMax = Math.min(4, meta?.players || 4);
+        this.lobbyState.siegePlayers = Math.max(minP, Math.min(mapMax, Number(this.lobbyState.siegePlayers) || minP));
+      }
+    }
+    const nextCount = this._getActivePlayerCount();
+    if (this._isMonolithSiegeMode()) {
+      normalizeMonolithSlotRoles(this.lobbyState.slots, nextCount);
+    } else if (!this._isSiegeMode() && !this._isGauntletMode() && nextCount !== prevCount) {
+      this._resetTeamsToFFA(nextCount);
+    }
+    this._renderLobbyAll();
+    this._notifyMpHostConfig();
+  }
+
   _setIncludeSkirmishMaps(include: boolean): void {
     this.lobbyState.includeSkirmishMaps = Boolean(include);
     if (!this.lobbyState.includeSkirmishMaps && this._isSiegeMode()) {
@@ -4913,6 +5062,7 @@ export class DialogsController {
       this._syncMutatorVisibility();
     }
     this._renderMapPreview();
+    this.frontMapBrowser?.syncBattlefieldColumn();
     this._renderSummaryPill();
     this.syncMatchHistoryBadge();
     this.syncFtueUi();
@@ -5273,6 +5423,7 @@ export class DialogsController {
     }
     if (this.lobbySiegeIncludeSkirmish) {
       this.lobbySiegeIncludeSkirmish.checked = includeSkirmish;
+      this.lobbySiegeIncludeSkirmish.setAttribute('aria-checked', String(includeSkirmish));
       this.lobbySiegeIncludeSkirmish.disabled = this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest';
     }
     if (!this.lobbyMapTabs) return;
@@ -5298,7 +5449,7 @@ export class DialogsController {
       this.lobbyPrebuiltPanel.hidden = isProc;
       if (!isProc) this.lobbyPrebuiltPanel.setAttribute('aria-labelledby', activeTabId);
     }
-    if (this.lobbyProceduralPanel) {
+    if (this.lobbyProceduralPanel && !this.frontMapBrowser) {
       this.lobbyProceduralPanel.hidden = !isProc;
     }
   }
@@ -5488,7 +5639,12 @@ export class DialogsController {
   }
 
   _renderMapCards(): void {
-    if (!this.lobbyMapCards || (this.lobbyState.category === 'procedural' && !this._isGauntletMode())) return;
+    if (!this.lobbyMapCards) return;
+    if (this.frontMapBrowser) {
+      this.frontMapBrowser.renderBrowser();
+      return;
+    }
+    if (this.lobbyState.category === 'procedural' && !this._isGauntletMode()) return;
     const isSiege = this.lobbyState?.gameMode === 'siege_protocol';
     const isGauntlet = this.lobbyState?.gameMode === 'tactical_gauntlet' || this.lobbyState.category === 'gauntlet';
     const curMode = typeof this._getLobbyGameMode === 'function' ? this._getLobbyGameMode() : 'skirmish';
@@ -5646,6 +5802,7 @@ export class DialogsController {
     if (this.procSeed && document.activeElement !== this.procSeed) {
       this.procSeed.value = proc.seedText ?? String(proc.seed);
     }
+    this.frontMapBrowser?.syncProceduralControls(proc);
   }
 
   _renderCreditsGroup(): void {
@@ -6496,19 +6653,6 @@ export class DialogsController {
     const proc = this.lobbyState.procedural;
     const playerCount = this._getActivePlayerCount();
     const theme = isProc ? proc.theme : mapMeta.theme || 'wasteland';
-    const layout = isProc ? 'procedural' : mapMeta.layout || 'diagonal_river';
-    const resources = isProc ? proc.resources : 'standard';
-    const urbanDensity = isProc ? proc.urbanDensity : theme === 'megacity' ? 'dense' : 'standard';
-    const waterLevel = isProc
-      ? proc.waterLevel
-      : theme === 'acid_marsh' ||
-          layout.includes('river') ||
-          layout.includes('chasm') ||
-          layout.includes('delta') ||
-          layout.includes('cross') ||
-          layout.includes('causeway')
-        ? 'rivers'
-        : 'dry';
     const seed = isProc ? parseSeedValue(proc.seedText ?? proc.seed) : parseSeedValue(mapMeta.id);
 
     // Update intel text & spec badges alongside canvas
@@ -6533,24 +6677,16 @@ export class DialogsController {
     }
 
     if (this.lobbyPreviewSpecs) {
-      const titleCase = (str: string): string =>
-        String(str || '')
-          .replace(/_/g, ' ')
-          .replace(/\b\w/g, (ch) => ch.toUpperCase());
-      const specs = [
-        ['Biome', THEME_LABELS[theme] || theme],
-        ['Vitrix', RESOURCE_LABELS[resources] || 'Standard'],
-        ['Urban', URBAN_LABELS[urbanDensity] || 'Standard'],
-        ['Layout', isProc ? WATER_LABELS[waterLevel] || waterLevel : titleCase(layout)],
-      ];
+      const specs = buildBattlefieldSpecs(mapMeta, { isProcedural: isProc, procedural: proc });
       // Map settings can arrive from a peer host: build the spec list from text nodes.
       this.lobbyPreviewSpecs.replaceChildren(
-        ...specs.map(([k, v]) => {
+        ...specs.map(({ label, value }) => {
           const row = document.createElement('div');
           const dt = document.createElement('dt');
-          dt.textContent = String(k ?? '');
+          dt.textContent = label;
           const dd = document.createElement('dd');
-          dd.textContent = String(v ?? '');
+          dd.textContent = value;
+          dd.title = value;
           row.append(dt, dd);
           return row;
         })
@@ -6565,8 +6701,54 @@ export class DialogsController {
     // Draw fast previewOnly map onto #lobby-map-preview
     const canvas = this.lobbyPreviewCanvas;
     if (!canvas) return;
+    const previewMap = this._renderMapPreviewCanvas(canvas);
+    if (isProc && this.lobbyPreviewTag && previewMap?.proceduralConfig?.archetypeLabel) {
+      this.lobbyPreviewTag.textContent = previewMap.proceduralConfig.archetypeLabel;
+    }
+  }
+
+  _renderMapPreviewCanvas(canvas: HTMLCanvasElement, mapIdOverride?: string): GeneratedMapPreview | null {
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return null;
+
+    const isProc = !mapIdOverride && (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
+    const isSiege = this._isSiegeMode();
+    const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
+    const isGauntlet = typeof this._isGauntletMode === 'function' ? this._isGauntletMode() : false;
+    const mapMeta = MAPS[mapIdOverride || this.lobbyState.mapId] || MAPS.rustbasin;
+    const proc = this.lobbyState.procedural;
+    const playerCount = (() => {
+      if (!mapIdOverride) return this._getActivePlayerCount();
+      if (SURVIVAL_MAP_BY_ID[mapMeta.id]) return Math.max(1, Math.min(4, Number(this._getActivePlayerCount()) || 4));
+      if (GAUNTLET_MAP_BY_ID[mapMeta.id]) return this._lobbyMode === 'multiplayer' ? 2 : 1;
+      if (NOMAD_MAP_BY_ID[mapMeta.id] || SIEGE_MAP_BY_ID[mapMeta.id]) {
+        const filterP = Number(this.frontMapBrowser?.playerFilter);
+        if (Number.isInteger(filterP) && mapMeta.supportedPlayers?.includes(filterP)) return filterP;
+        return mapMeta.players || 4;
+      }
+      return mapMeta.players > 0 ? mapMeta.players : 2;
+    })();
+    const theme = isProc ? proc.theme : mapMeta.theme || 'wasteland';
+    const layout = isProc ? 'procedural' : mapMeta.layout || 'diagonal_river';
+    const resources = isProc ? proc.resources : 'standard';
+    const urbanDensity = isProc ? proc.urbanDensity : theme === 'megacity' ? 'dense' : 'standard';
+    const waterLevel = isProc ? proc.waterLevel : 'dry';
+    const seed = isProc ? parseSeedValue(proc.seedText ?? proc.seed) : parseSeedValue(mapMeta.id);
+
+    const activeSlots = Array.from(
+      { length: playerCount },
+      (_, idx) =>
+        this.lobbyState.slots[idx] || {
+          colorIndex: idx,
+          allianceTeam: idx + 1,
+          isHuman: idx === 0,
+          faction: 'ironbloom',
+          difficulty: 'normal',
+        }
+    );
+    if (isMonolith) {
+      normalizeMonolithSlotRoles(activeSlots, playerCount);
+    }
 
     const W = canvas.width;
     const H = canvas.height;
@@ -6598,9 +6780,6 @@ export class DialogsController {
     }
 
     const previewMap = this._previewMap;
-    if (isProc && this.lobbyPreviewTag) {
-      this.lobbyPreviewTag.textContent = previewMap?.proceduralConfig?.archetypeLabel || 'Seeded Gen';
-    }
     ctx.clearRect(0, 0, W, H);
     if (this._previewOffscreen) {
       ctx.imageSmoothingEnabled = true;
@@ -6800,6 +6979,7 @@ export class DialogsController {
         ctx.fill();
       }
     }
+    return previewMap;
   }
 
   _syncSlider(el: HTMLInputElement | null, outEl: HTMLElement | null, suffix = '%'): void {

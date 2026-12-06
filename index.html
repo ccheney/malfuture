@@ -999,115 +999,34 @@
         <div class="fs-cols">
           <!-- Battlefield Column (372px at 1440px) -->
           <section class="pl fs-col fs-col-battlefield" aria-label="Battlefield">
-            <div class="fs-ph"><span class="t">BATTLEFIELD</span></div>
-            <div class="fs-col-body">
-              <section class="lobby-panel lobby-preview-panel" aria-label="Selected Map Preview">
-                <div class="lobby-preview-wrap">
-                  <div class="lobby-preview-canvas-frame">
-                    <canvas id="lobby-map-preview" width="240" height="240" aria-label="Live Tactical Minimap Preview"></canvas>
-                    <div class="minimap-corner tl" aria-hidden="true"></div>
-                    <div class="minimap-corner tr" aria-hidden="true"></div>
-                    <div class="minimap-corner bl" aria-hidden="true"></div>
-                    <div class="minimap-corner br" aria-hidden="true"></div>
-                    <span id="lobby-preview-badge" class="lobby-preview-badge">2P · Wasteland</span>
-                  </div>
-                  <div class="lobby-preview-intel">
-                    <div class="lobby-preview-head">
-                      <strong id="lobby-preview-name">Rustbasin Gulch</strong>
-                      <span id="lobby-preview-tag" class="lobby-tag-chip">Classic Valley</span>
-                    </div>
-                    <p id="lobby-preview-desc" class="lobby-preview-desc">Overgrown terracotta ridges flanking a luminous acid-seep valley with twin bridge crossings.</p>
-                    <dl id="lobby-preview-specs" class="lobby-preview-specs"></dl>
-                  </div>
-                </div>
-              </section>
-
-              <section class="lobby-panel lobby-theater-panel" aria-label="Battlefield Map Selection">
-                <div class="lobby-panel-head">
-                  <span class="lobby-panel-title">Battlefield Map</span>
-                  <div class="lobby-map-head-right">
-                    <label id="lobby-siege-include-wrap" class="lobby-siege-include-toggle" hidden>
-                      <input type="checkbox" id="lobby-siege-include-skirmish">
-                      <span>Include Skirmish Maps</span>
-                    </label>
-                    <span class="lobby-panel-meta">192×192 Sector</span>
-                  </div>
-                </div>
-
-                <div id="lobby-map-tabs" class="lobby-tablist" role="tablist" aria-label="Map Category">
-                  <button type="button" role="tab" id="tab-map-survival" class="lobby-tab" data-category="survival" aria-selected="false" tabindex="-1" hidden>Survival</button>
-                  <button type="button" role="tab" id="tab-map-gauntlet" class="lobby-tab" data-category="gauntlet" aria-selected="false" tabindex="-1" hidden>Operations</button>
-                  <button type="button" role="tab" id="tab-map-2p" class="lobby-tab" data-category="2" aria-selected="true" tabindex="0">2P</button>
-                  <button type="button" role="tab" id="tab-map-3p" class="lobby-tab" data-category="3" aria-selected="false" tabindex="-1">3P</button>
-                  <button type="button" role="tab" id="tab-map-4p" class="lobby-tab" data-category="4" aria-selected="false" tabindex="-1">4P</button>
-                  <button type="button" role="tab" id="tab-map-6p" class="lobby-tab" data-category="6" aria-selected="false" tabindex="-1">6P</button>
-                  <button type="button" role="tab" id="tab-map-procedural" class="lobby-tab lobby-tab-proc" data-category="procedural" aria-selected="false" tabindex="-1">Custom Seed</button>
-                </div>
-
-                <div id="lobby-prebuilt-panel" class="lobby-tabpanel" role="tabpanel" aria-labelledby="tab-map-2p">
-                  <div id="lobby-map-cards" class="lobby-map-cards"></div>
-                </div>
-
-                <div id="lobby-procedural-panel" class="lobby-tabpanel" role="tabpanel" aria-labelledby="tab-map-procedural" hidden>
-                  <div class="proc-controls-grid">
-                    <div class="proc-field proc-field-wide">
-                      <span class="proc-label">Player Count</span>
-                      <div id="proc-players-group" class="lobby-seg-group" role="group" aria-label="Procedural Player Count">
-                        <button type="button" class="comic-btn lobby-seg-btn active" data-players="2" aria-pressed="true">2P</button>
-                        <button type="button" class="comic-btn lobby-seg-btn" data-players="3" aria-pressed="false">3P</button>
-                        <button type="button" class="comic-btn lobby-seg-btn" data-players="4" aria-pressed="false">4P</button>
-                        <button type="button" class="comic-btn lobby-seg-btn" data-players="6" aria-pressed="false">6P</button>
-                      </div>
-                    </div>
-
-                    <div class="proc-field">
-                      <label for="proc-theme" class="proc-label">Biome Theme</label>
-                      <select id="proc-theme" name="procTheme" class="lobby-select">
-                        <option value="megacity" selected>Megacity</option>
-                        <option value="wasteland">Wasteland</option>
-                        <option value="acid_marsh">Acid Marsh</option>
-                        <option value="voltaic_caldera">Voltaic Caldera</option>
-                      </select>
-                    </div>
-
-                    <div class="proc-field">
-                      <label for="proc-resources" class="proc-label">Vitrix Richness</label>
-                      <select id="proc-resources" name="procResources" class="lobby-select">
-                        <option value="scarce">Scarce</option>
-                        <option value="standard" selected>Standard</option>
-                        <option value="rich">Rich</option>
-                        <option value="abundant">Abundant</option>
-                      </select>
-                    </div>
-
-                    <div class="proc-field">
-                      <label for="proc-urban" class="proc-label">Urban Density</label>
-                      <select id="proc-urban" name="procUrban" class="lobby-select">
-                        <option value="sparse">Sparse</option>
-                        <option value="standard" selected>Standard</option>
-                        <option value="dense">Dense</option>
-                      </select>
-                    </div>
-
-                    <div class="proc-field">
-                      <label for="proc-water" class="proc-label">Acid &amp; Water</label>
-                      <select id="proc-water" name="procWater" class="lobby-select">
-                        <option value="dry">Dry</option>
-                        <option value="rivers" selected>Rivers</option>
-                        <option value="islands">Islands</option>
-                      </select>
-                    </div>
-
-                    <div class="proc-field proc-field-wide">
-                      <label for="proc-seed" class="proc-label">Map Seed</label>
-                      <div class="proc-seed-row">
-                        <input type="text" id="proc-seed" name="procSeed" class="lobby-seed-input" value="1337" maxlength="16" spellcheck="false" autocomplete="off">
-                        <button type="button" id="btn-proc-randomize" class="comic-btn proc-rand-btn" title="Generate Random Map Seed">🎲 Randomize</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </section>
+            <div class="fs-ph">
+              <span class="t">BATTLEFIELD</span>
+              <label id="lobby-siege-include-wrap" class="fs-inc-wrap" hidden>
+                <span class="fs-rl3">SKIRMISH MAPS</span>
+                <input type="checkbox" id="lobby-siege-include-skirmish" class="fs-sw" role="switch" aria-label="Include skirmish maps" aria-checked="false">
+              </label>
+              <span id="lobby-map-pos" class="nm fs-map-pos">1 / 21</span>
+            </div>
+            <div class="fs-mapc">
+              <div class="fs-pv">
+                <canvas id="lobby-map-preview" width="340" height="340" aria-label="Live Tactical Minimap Preview"></canvas>
+                <span id="lobby-preview-badge" class="ch fs-pvp">2P · Wasteland</span>
+              </div>
+              <div id="lobby-preview-name" class="fs-mnm">Rustbasin Gulch</div>
+              <div id="lobby-preview-tag" class="fs-mtg">Classic Valley</div>
+              <dl id="lobby-preview-specs" class="lobby-preview-specs fs-spec"></dl>
+              <p id="lobby-preview-desc" class="lobby-preview-desc fs-mdesc" title="Overgrown terracotta ridges flanking a luminous acid-seep valley with twin bridge crossings.">Overgrown terracotta ridges flanking a luminous acid-seep valley with twin bridge crossings.</p>
+              <div class="fs-mbt">
+                <button type="button" id="btn-map-prev" class="bt ib" aria-label="Previous map">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>
+                </button>
+                <button type="button" id="btn-change-map" class="bt fs-change-map">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z"/></svg>CHANGE MAP
+                </button>
+                <button type="button" id="btn-map-next" class="bt ib" aria-label="Next map">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>
+                </button>
+              </div>
             </div>
           </section>
 
@@ -1279,15 +1198,6 @@
               <section id="lobby-gauntlet-panel" class="lobby-panel lobby-mode-rules lobby-gauntlet-panel" hidden aria-label="Tactical Gauntlet Settings">
                 <div class="lobby-rule-list">
                   <div class="lobby-rule-row fs-st">
-                    <div class="fs-sth"><span id="gauntlet-operation-label" class="lb">Operation</span><span id="gauntlet-operation-val" class="nm fs-stv">BLACKOUT</span></div>
-                    <div id="gauntlet-operation-group" class="lobby-seg-group fs-seg" role="group" aria-label="Gauntlet Operation" aria-describedby="gauntlet-operation-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-operation="gauntlet_blackout" aria-pressed="true">Blackout</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-operation="gauntlet_cryo_pass" aria-pressed="false">Cryo Pass</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-operation="gauntlet_causeway" aria-pressed="false">Causeway</button>
-                    </div>
-                    <p id="gauntlet-operation-desc" class="lobby-rule-desc"></p>
-                  </div>
-                  <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="gauntlet-loadout-label" class="lb">Loadout</span><span id="gauntlet-loadout-val" class="nm fs-stv">COMBINED-ARMS</span></div>
                     <div id="gauntlet-loadout-group" class="lobby-seg-group fs-seg" role="group" aria-label="Strike Loadout" aria-describedby="gauntlet-loadout-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-loadout="combined_arms" aria-pressed="true">Combined-Arms</button>
@@ -1345,17 +1255,124 @@
         </footer>
       </form>
     </div>
-    <section id="front-maps" class="fm-subview" data-front-view="maps" hidden aria-label="Map Browser">
-      <div class="fm-subview-bar">
-        <div class="fm-subview-left">
-          <button type="button" id="btn-maps-back" class="front-back-btn">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>BACK TO SETUP
-          </button>
-          <span class="fm-subview-title">MAP BROWSER</span>
-        </div>
+    <section id="front-maps" class="fm-subview maps-view" data-front-view="maps" hidden aria-label="Map Browser">
+      <div class="maps-veil" aria-hidden="true"></div>
+      <header class="maps-tb">
+        <button type="button" id="btn-maps-back" class="front-back-btn maps-back-btn">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>BACK TO SETUP
+        </button>
+        <span class="maps-ttl">SELECT BATTLEFIELD</span>
+        <span id="maps-mode-badge" class="ch maps-mode-badge">SKIRMISH</span>
+        <span id="maps-shown-count" class="nm maps-shown-count">21 OF 21 MAPS</span>
         <div id="front-maps-top-chrome" class="front-top-chrome"></div>
+      </header>
+      <div class="maps-body">
+        <div class="maps-fbar">
+          <span class="lb">PLAYERS</span>
+          <div id="maps-filter-players" class="seg maps-seg" role="group" aria-label="Player count"></div>
+          <span class="lb maps-biome-lb">BIOME</span>
+          <div id="maps-filter-biomes" class="seg maps-seg" role="group" aria-label="Biome"></div>
+        </div>
+        <div class="maps-main">
+          <div id="lobby-map-cards" class="lobby-map-cards maps-gr" role="listbox" aria-label="Maps"></div>
+          <section class="pl maps-det" aria-label="Selected map" aria-live="polite">
+            <div id="maps-detail-map" class="maps-detail-map">
+              <div class="maps-dpv">
+                <canvas id="maps-detail-preview" width="352" height="352" aria-label="Selected Map Preview"></canvas>
+                <span id="maps-detail-badge" class="ch fs-pvp">2P · Wasteland</span>
+              </div>
+              <div id="maps-detail-name" class="fs-mnm">Rustbasin Gulch</div>
+              <div id="maps-detail-tag" class="fs-mtg">Classic Valley · 2 PLAYERS</div>
+              <p id="maps-detail-desc" class="maps-ddesc"></p>
+              <dl id="maps-detail-specs" class="fs-spec"></dl>
+            </div>
+            <div id="lobby-procedural-panel" class="maps-proc-panel" hidden>
+              <div class="fs-ph maps-proc-ph">
+                <span class="t">CUSTOM SEED</span>
+                <span class="lb maps-proc-sub">SEEDED GENERATOR</span>
+              </div>
+              <div class="maps-gf">
+                <div class="maps-gblock">
+                  <div class="maps-gh"><span class="lb">PLAYER COUNT</span><span id="proc-players-val" class="nm maps-gval">2 PLAYERS</span></div>
+                  <div id="proc-players-group" class="seg lobby-seg-group" role="group" aria-label="Procedural Player Count">
+                    <button type="button" class="bt lobby-seg-btn active" data-players="2" aria-pressed="true">2P</button>
+                    <button type="button" class="bt lobby-seg-btn" data-players="3" aria-pressed="false">3P</button>
+                    <button type="button" class="bt lobby-seg-btn" data-players="4" aria-pressed="false">4P</button>
+                    <button type="button" class="bt lobby-seg-btn" data-players="6" aria-pressed="false">6P</button>
+                  </div>
+                </div>
+                <div class="maps-gblock">
+                  <div class="maps-gh"><span class="lb">BIOME THEME</span><span id="proc-theme-val" class="nm maps-gval">MEGACITY</span></div>
+                  <div id="proc-theme-group" class="maps-g2" role="group" aria-label="Biome Theme">
+                    <button type="button" class="bt on active" data-proc-theme="megacity" aria-pressed="true">MEGACITY</button>
+                    <button type="button" class="bt" data-proc-theme="wasteland" aria-pressed="false">WASTELAND</button>
+                    <button type="button" class="bt" data-proc-theme="acid_marsh" aria-pressed="false">ACID MARSH</button>
+                    <button type="button" class="bt" data-proc-theme="voltaic_caldera" aria-pressed="false">VOLTAIC CALDERA</button>
+                  </div>
+                  <p id="proc-theme-desc" class="maps-gdesc">Dense cyberpunk urban blocks, neon avenues, and concrete plazas.</p>
+                  <select id="proc-theme" name="procTheme" class="lobby-select" hidden aria-hidden="true">
+                    <option value="megacity" selected>Megacity</option>
+                    <option value="wasteland">Wasteland</option>
+                    <option value="acid_marsh">Acid Marsh</option>
+                    <option value="voltaic_caldera">Voltaic Caldera</option>
+                  </select>
+                </div>
+                <div class="maps-gblock">
+                  <div class="maps-gh"><span class="lb">VITRIX RICHNESS</span><span id="proc-resources-val" class="nm maps-gval">STANDARD</span></div>
+                  <div id="proc-resources-group" class="seg" role="group" aria-label="Vitrix Richness">
+                    <button type="button" class="bt" data-proc-resources="scarce" aria-pressed="false">SCARCE</button>
+                    <button type="button" class="bt on active" data-proc-resources="standard" aria-pressed="true">STANDARD</button>
+                    <button type="button" class="bt" data-proc-resources="rich" aria-pressed="false">RICH</button>
+                    <button type="button" class="bt" data-proc-resources="abundant" aria-pressed="false">ABUNDANT</button>
+                  </div>
+                  <select id="proc-resources" name="procResources" class="lobby-select" hidden aria-hidden="true">
+                    <option value="scarce">Scarce</option>
+                    <option value="standard" selected>Standard</option>
+                    <option value="rich">Rich</option>
+                    <option value="abundant">Abundant</option>
+                  </select>
+                </div>
+                <div class="maps-gblock">
+                  <div class="maps-gh"><span class="lb">URBAN DENSITY</span><span id="proc-urban-val" class="nm maps-gval">STANDARD</span></div>
+                  <div id="proc-urban-group" class="seg" role="group" aria-label="Urban Density">
+                    <button type="button" class="bt" data-proc-urban="sparse" aria-pressed="false">SPARSE</button>
+                    <button type="button" class="bt on active" data-proc-urban="standard" aria-pressed="true">STANDARD</button>
+                    <button type="button" class="bt" data-proc-urban="dense" aria-pressed="false">DENSE</button>
+                  </div>
+                  <select id="proc-urban" name="procUrban" class="lobby-select" hidden aria-hidden="true">
+                    <option value="sparse">Sparse</option>
+                    <option value="standard" selected>Standard</option>
+                    <option value="dense">Dense</option>
+                  </select>
+                </div>
+                <div class="maps-gblock">
+                  <div class="maps-gh"><span class="lb">ACID &amp; WATER</span><span id="proc-water-val" class="nm maps-gval">RIVERS</span></div>
+                  <div id="proc-water-group" class="seg" role="group" aria-label="Acid &amp; Water">
+                    <button type="button" class="bt" data-proc-water="dry" aria-pressed="false">DRY</button>
+                    <button type="button" class="bt on active" data-proc-water="rivers" aria-pressed="true">RIVERS</button>
+                    <button type="button" class="bt" data-proc-water="islands" aria-pressed="false">ISLANDS</button>
+                  </div>
+                  <select id="proc-water" name="procWater" class="lobby-select" hidden aria-hidden="true">
+                    <option value="dry">Dry</option>
+                    <option value="rivers" selected>Rivers</option>
+                    <option value="islands">Islands</option>
+                  </select>
+                </div>
+                <div class="maps-gblock">
+                  <div class="maps-gh"><label for="proc-seed" class="lb">MAP SEED</label></div>
+                  <div class="proc-seed-row">
+                    <input type="text" id="proc-seed" name="procSeed" class="in lobby-seed-input" value="1337" maxlength="16" spellcheck="false" autocomplete="off">
+                    <button type="button" id="btn-proc-randomize" class="bt ib maps-dice-btn" title="Generate Random Map Seed" aria-label="Random seed">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v11h-11z"/><path stroke-width="2.6" d="M5.5 5.5h.01M10.5 10.5h.01M8 8h.01M10.5 5.5h.01M5.5 10.5h.01"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <button type="button" id="btn-maps-confirm" class="bt pr fs-dep maps-confirm-btn">CONFIRM MAP</button>
+          </section>
+        </div>
       </div>
-      <div class="fm-subview-body"></div>
     </section>
     <section id="front-multiplayer" class="fm-subview mp-view" data-front-view="multiplayer" hidden aria-label="Multiplayer">
       <div class="mp-veil" aria-hidden="true"></div>
