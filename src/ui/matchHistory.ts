@@ -471,3 +471,300 @@ export function formatSiegeBestBadge(entry: SiegePersonalBestEntry | null | unde
     hasRecord: true,
   };
 }
+
+// =========================================================================
+// Tactical Gauntlet Earned Medal Records (per operationId & difficulty)
+// =========================================================================
+
+export const GAUNTLET_MEDALS_STORAGE_KEY = 'postflesh.gauntletMedals.v1';
+
+export type GauntletMedalRankId = 'gold' | 'silver' | 'bronze';
+
+export interface GauntletMedalEntry {
+  bestMedal: GauntletMedalRankId | null;
+  bestScore: number;
+  bestTimeSec: number;
+  bestPreservationPct: number;
+  bestSecondaryCompleted: number;
+  secondaryTotal: number;
+  difficulty: string;
+  completions: number;
+  updatedAt: number;
+}
+
+export interface GauntletMedalsStore {
+  version: 1;
+  byOperation: Record<string, GauntletMedalEntry>;
+  byKey: Record<string, GauntletMedalEntry>;
+}
+
+export interface GauntletMedalComparison {
+  isNewBest: boolean;
+  previousBestMedal: GauntletMedalRankId | null;
+  bestMedal: GauntletMedalRankId | null;
+  bestScore: number;
+  bestTimeSec: number;
+}
+
+export interface GauntletMedalBadgeView {
+  text: string;
+  title: string;
+  medal: GauntletMedalRankId | null;
+  hasMedal: boolean;
+}
+
+const MEDAL_RANK_ORDER: Record<GauntletMedalRankId, number> = {
+  bronze: 1,
+  silver: 2,
+  gold: 3,
+};
+
+const gauntletMedalsMemoryStore = new Map<string, string>();
+
+const gauntletMedalsMemoryStorage: SiegeBestStorageLike = {
+  getItem: (key: string) => (gauntletMedalsMemoryStore.has(key) ? (gauntletMedalsMemoryStore.get(key) ?? null) : null),
+  setItem: (key: string, value: string) => {
+    gauntletMedalsMemoryStore.set(key, String(value));
+  },
+  removeItem: (key: string) => {
+    gauntletMedalsMemoryStore.delete(key);
+  },
+};
+
+export function clearGauntletMedalsMemoryFallback(): void {
+  gauntletMedalsMemoryStore.clear();
+}
+
+function resolveGauntletMedalsStorage(explicit?: SiegeBestStorageLike | null): SiegeBestStorageLike {
+  if (explicit) return explicit;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  } catch {
+    // Ignore sandboxed storage access errors
+  }
+  try {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    if (desc && 'value' in desc && desc.value) return desc.value as SiegeBestStorageLike;
+  } catch {
+    // Ignore
+  }
+  return gauntletMedalsMemoryStorage;
+}
+
+function normalizeMedalId(raw: unknown): GauntletMedalRankId | null {
+  if (raw === 'gold' || raw === 'silver' || raw === 'bronze') return raw;
+  return null;
+}
+
+function emptyGauntletMedalEntry(): GauntletMedalEntry {
+  return {
+    bestMedal: null,
+    bestScore: 0,
+    bestTimeSec: 0,
+    bestPreservationPct: 0,
+    bestSecondaryCompleted: 0,
+    secondaryTotal: 0,
+    difficulty: 'standard',
+    completions: 0,
+    updatedAt: 0,
+  };
+}
+
+function normalizeGauntletMedalEntry(raw: unknown): GauntletMedalEntry {
+  if (!raw || typeof raw !== 'object') return emptyGauntletMedalEntry();
+  const r = raw as Partial<GauntletMedalEntry>;
+  const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  return {
+    bestMedal: normalizeMedalId(r.bestMedal),
+    bestScore: Math.floor(n(r.bestScore)),
+    bestTimeSec: Math.round(n(r.bestTimeSec) * 10) / 10,
+    bestPreservationPct: Math.min(100, Math.round(n(r.bestPreservationPct))),
+    bestSecondaryCompleted: Math.floor(n(r.bestSecondaryCompleted)),
+    secondaryTotal: Math.floor(n(r.secondaryTotal)),
+    difficulty:
+      typeof r.difficulty === 'string' && r.difficulty.trim() ? r.difficulty.trim().toLowerCase() : 'standard',
+    completions: Math.floor(n(r.completions)),
+    updatedAt: Math.floor(n(r.updatedAt)),
+  };
+}
+
+export function makeGauntletMedalKey({
+  operationId,
+  difficulty = 'standard',
+}: {
+  operationId?: string | null;
+  difficulty?: string | null;
+} = {}): string {
+  const cleanOp = String(operationId || 'gauntlet_blackout')
+    .trim()
+    .toLowerCase();
+  const cleanDiff = String(difficulty || 'standard')
+    .trim()
+    .toLowerCase();
+  return `${cleanOp}:${cleanDiff}`;
+}
+
+export function loadGauntletMedals(storage?: SiegeBestStorageLike | null): GauntletMedalsStore {
+  const store = resolveGauntletMedalsStorage(storage);
+  try {
+    const raw = store.getItem(GAUNTLET_MEDALS_STORAGE_KEY);
+    if (!raw) return { version: 1, byOperation: {}, byKey: {} };
+    const parsed = JSON.parse(raw) as Partial<GauntletMedalsStore> | null;
+    if (!parsed || typeof parsed !== 'object') return { version: 1, byOperation: {}, byKey: {} };
+    const byOperation: Record<string, GauntletMedalEntry> = {};
+    if (parsed.byOperation && typeof parsed.byOperation === 'object') {
+      for (const [k, v] of Object.entries(parsed.byOperation)) {
+        if (k) byOperation[k.toLowerCase()] = normalizeGauntletMedalEntry(v);
+      }
+    }
+    const byKey: Record<string, GauntletMedalEntry> = {};
+    if (parsed.byKey && typeof parsed.byKey === 'object') {
+      for (const [k, v] of Object.entries(parsed.byKey)) {
+        if (k) byKey[k.toLowerCase()] = normalizeGauntletMedalEntry(v);
+      }
+    }
+    return { version: 1, byOperation, byKey };
+  } catch {
+    return { version: 1, byOperation: {}, byKey: {} };
+  }
+}
+
+export function getGauntletBestMedal(
+  store: GauntletMedalsStore | null | undefined,
+  query: { operationId?: string | null; difficulty?: string | null } = {}
+): GauntletMedalEntry {
+  if (!store) return emptyGauntletMedalEntry();
+  const op = String(query.operationId || '')
+    .trim()
+    .toLowerCase();
+  if (!op) return emptyGauntletMedalEntry();
+  if (query.difficulty) {
+    const key = makeGauntletMedalKey({ operationId: op, difficulty: query.difficulty });
+    if (store.byKey?.[key]) return store.byKey[key];
+  }
+  return store.byOperation?.[op] ?? emptyGauntletMedalEntry();
+}
+
+function mergeGauntletMedalEntry(
+  prev: GauntletMedalEntry,
+  input: {
+    medal: GauntletMedalRankId;
+    score: number;
+    timeSec: number;
+    preservationPct: number;
+    secondaryCompleted: number;
+    secondaryTotal: number;
+    difficulty: string;
+    now: number;
+  }
+): { entry: GauntletMedalEntry; upgraded: boolean } {
+  const prevRank = prev.bestMedal ? MEDAL_RANK_ORDER[prev.bestMedal] : 0;
+  const nextRank = MEDAL_RANK_ORDER[input.medal];
+  const upgraded = nextRank > prevRank || (nextRank === prevRank && input.score > prev.bestScore);
+  const bestMedal = nextRank >= prevRank ? input.medal : prev.bestMedal;
+  const bestTimeSec = prev.bestTimeSec > 0 ? Math.min(prev.bestTimeSec, input.timeSec) : Math.max(0, input.timeSec);
+  const entry: GauntletMedalEntry = {
+    bestMedal,
+    bestScore: Math.max(prev.bestScore, input.score),
+    bestTimeSec,
+    bestPreservationPct: Math.max(prev.bestPreservationPct, input.preservationPct),
+    bestSecondaryCompleted: Math.max(prev.bestSecondaryCompleted, input.secondaryCompleted),
+    secondaryTotal: Math.max(prev.secondaryTotal, input.secondaryTotal),
+    difficulty: upgraded ? input.difficulty : prev.difficulty || input.difficulty,
+    completions: prev.completions + 1,
+    updatedAt: upgraded ? input.now : prev.updatedAt || input.now,
+  };
+  return { entry, upgraded };
+}
+
+export function recordGauntletMedal(
+  input: {
+    operationId: string;
+    medal: GauntletMedalRankId;
+    difficulty?: string;
+    score?: number;
+    timeSec?: number;
+    preservationPct?: number;
+    secondaryCompleted?: number;
+    secondaryTotal?: number;
+    now?: number;
+  },
+  storage?: SiegeBestStorageLike | null
+): GauntletMedalComparison {
+  const medal = normalizeMedalId(input.medal) ?? 'bronze';
+  const op = String(input.operationId || 'gauntlet_blackout')
+    .trim()
+    .toLowerCase();
+  const diff = String(input.difficulty || 'standard')
+    .trim()
+    .toLowerCase();
+  const score = Math.max(0, Math.round(Number(input.score) || 0));
+  const timeSec = Math.max(0, Math.round((Number(input.timeSec) || 0) * 10) / 10);
+  const preservationPct = Math.max(0, Math.min(100, Math.round(Number(input.preservationPct) || 0)));
+  const secondaryTotal = Math.max(0, Math.floor(Number(input.secondaryTotal) || 0));
+  const secondaryCompleted = Math.max(
+    0,
+    Math.min(secondaryTotal || 99, Math.floor(Number(input.secondaryCompleted) || 0))
+  );
+  const now = Number.isFinite(input.now) ? Number(input.now) : Date.now();
+
+  const store = resolveGauntletMedalsStorage(storage);
+  const state = loadGauntletMedals(store);
+  const key = makeGauntletMedalKey({ operationId: op, difficulty: diff });
+
+  const prevKey = state.byKey[key] || emptyGauntletMedalEntry();
+  const prevOp = state.byOperation[op] || emptyGauntletMedalEntry();
+  const payload = {
+    medal,
+    score,
+    timeSec,
+    preservationPct,
+    secondaryCompleted,
+    secondaryTotal,
+    difficulty: diff,
+    now,
+  };
+  const mergedKey = mergeGauntletMedalEntry(prevKey, payload);
+  const mergedOp = mergeGauntletMedalEntry(prevOp, payload);
+  state.byKey[key] = mergedKey.entry;
+  state.byOperation[op] = mergedOp.entry;
+
+  try {
+    store.setItem(GAUNTLET_MEDALS_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    try {
+      gauntletMedalsMemoryStorage.setItem(GAUNTLET_MEDALS_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  return {
+    isNewBest: mergedKey.upgraded,
+    previousBestMedal: prevKey.bestMedal,
+    bestMedal: mergedKey.entry.bestMedal,
+    bestScore: mergedKey.entry.bestScore,
+    bestTimeSec: mergedKey.entry.bestTimeSec,
+  };
+}
+
+export function formatGauntletMedalBadge(entry: GauntletMedalEntry | null | undefined): GauntletMedalBadgeView {
+  if (!entry || !entry.bestMedal) {
+    return {
+      text: '',
+      title: 'No medal earned yet for this operation.',
+      medal: null,
+      hasMedal: false,
+    };
+  }
+  const medalLabel = entry.bestMedal.toUpperCase();
+  const mins = Math.floor((entry.bestTimeSec || 0) / 60);
+  const secs = Math.floor((entry.bestTimeSec || 0) % 60);
+  const clock = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  return {
+    text: medalLabel,
+    title: `Best Medal: ${medalLabel} (${entry.difficulty.toUpperCase()}) · Time ${clock} · Squad ${entry.bestPreservationPct}% · Score ${entry.bestScore.toLocaleString()}`,
+    medal: entry.bestMedal,
+    hasMedal: true,
+  };
+}

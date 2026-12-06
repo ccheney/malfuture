@@ -66,6 +66,23 @@ const NOMADIC_CUE_SEVERITY: Record<string, number> = {
   mcv_transit: 4,
 };
 
+/** Tactical Gauntlet alert families supporting merged RTT objective/alarm/skydrop/checkpoint chips (#213). */
+export const GAUNTLET_ALERT_FAMILIES = new Set([
+  'objective_complete',
+  'checkpoint_claimed',
+  'sector_alarm',
+  'skydrop_inbound',
+  'power_blackout',
+]);
+
+const GAUNTLET_CUE_SEVERITY: Record<string, number> = {
+  checkpoint_claimed: 3,
+  objective_complete: 4,
+  skydrop_inbound: 4,
+  power_blackout: 4,
+  sector_alarm: 5,
+};
+
 /** Sim ping kinds that are one fight: base attack, unit or harvester attack, enemy detected. */
 const COMBAT_PING_KINDS = new Set(['attack', 'unit_attack', 'enemy']);
 
@@ -89,6 +106,11 @@ export function alertFamilyFor(cue?: string | null, pingKind?: string | null): s
   if (cue === 'mcv_transit' || cue === 'mcv_relocate' || pingKind === 'mcv_transit' || pingKind === 'mcv_relocate') {
     return 'mcv_transit';
   }
+  if (cue === 'objective_complete' || pingKind === 'objective_complete') return 'objective_complete';
+  if (cue === 'checkpoint_claimed' || pingKind === 'checkpoint_claimed') return 'checkpoint_claimed';
+  if (cue === 'sector_alarm' || pingKind === 'sector_alarm') return 'sector_alarm';
+  if (cue === 'skydrop_inbound' || pingKind === 'skydrop_inbound') return 'skydrop_inbound';
+  if (cue === 'power_blackout' || pingKind === 'power_blackout') return 'power_blackout';
   if (cue === 'wave_boss' || pingKind === 'wave_boss') return 'wave_boss';
   if (cue === 'wave_telegraph' || cue === 'wave_incoming' || pingKind === 'wave_telegraph' || pingKind === 'wave') {
     return 'wave_telegraph';
@@ -132,22 +154,25 @@ export function alertToastOptions(
     (cue && SIEGE_CUE_SEVERITY[cue]) ||
     (cue && DOOMSDAY_CUE_SEVERITY[cue]) ||
     (cue && NOMADIC_CUE_SEVERITY[cue]) ||
+    (cue && GAUNTLET_CUE_SEVERITY[cue]) ||
     (family && SIEGE_CUE_SEVERITY[family]) ||
     (family && DOOMSDAY_CUE_SEVERITY[family]) ||
     (family && NOMADIC_CUE_SEVERITY[family]) ||
+    (family && GAUNTLET_CUE_SEVERITY[family]) ||
     0;
   const opts: AlertToastOptions = { family, severity: sev };
   const isSiegeFamily = Boolean(family && SIEGE_ALERT_FAMILIES.has(family));
   const isDoomsdayFamily = Boolean(family && DOOMSDAY_ALERT_FAMILIES.has(family));
   const isNomadicFamily = Boolean(family && NOMADIC_ALERT_FAMILIES.has(family));
+  const isGauntletFamily = Boolean(family && GAUNTLET_ALERT_FAMILIES.has(family));
   if (
-    (pingKind || isSiegeFamily || isDoomsdayFamily || isNomadicFamily) &&
+    (pingKind || isSiegeFamily || isDoomsdayFamily || isNomadicFamily || isGauntletFamily) &&
     Number.isFinite(wx) &&
     Number.isFinite(wz)
   ) {
     opts.x = wx as number;
     opts.z = wz as number;
-    if (isSiegeFamily || isDoomsdayFamily || isNomadicFamily) opts.jump = true;
+    if (isSiegeFamily || isDoomsdayFamily || isNomadicFamily || isGauntletFamily) opts.jump = true;
   }
   return opts;
 }

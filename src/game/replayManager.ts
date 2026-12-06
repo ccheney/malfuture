@@ -9,6 +9,7 @@ import {
   MAPS,
   SIM_DT,
   normalizeGameModeId,
+  normalizeGauntletConfig,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSiegeConfig,
@@ -18,6 +19,10 @@ import { gzipString, gunzipToString, isGzipBytes } from './storageWorker.js';
 import {
   MAPGEN_VERSION,
   type GameModeId,
+  type GauntletCheckpoint,
+  type GauntletConfig,
+  type GauntletMedalBreakdown,
+  type GauntletObjective,
   type MonolithSiegeConfig,
   type MonolithSiegeState,
   type NomadicConfig,
@@ -73,7 +78,9 @@ export type ReplayEventType =
   | 'wave_cleared'
   | 'mcv_relocate'
   | 'oasis_bloom'
-  | 'citadel_breach';
+  | 'citadel_breach'
+  | 'objective_complete'
+  | 'checkpoint_claimed';
 
 /**
  * Day/night and weather toggles change a recorded match (weather draws from the sim RNG and
@@ -181,6 +188,7 @@ export interface ReplayHeaderInput {
   monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
+  gauntletConfig?: Partial<GauntletConfig> | null;
   teams?: Array<Record<string, unknown>>;
   localTeam?: number;
   mutators?: Record<string, unknown> | null;
@@ -389,6 +397,14 @@ function normalizeHeader(raw: ReplayHeaderInput = {}): ReplayHeader {
     } else if ('monolithSiegeConfig' in matchConfig) {
       matchConfig.monolithSiegeConfig = null;
     }
+    if (normalizedMode === 'tactical_gauntlet') {
+      matchConfig.gauntletConfig = normalizeGauntletConfig(
+        (src.gauntletConfig as Partial<GauntletConfig> | undefined) ??
+          (matchConfig.gauntletConfig as Partial<GauntletConfig> | undefined)
+      );
+    } else if ('gauntletConfig' in matchConfig) {
+      matchConfig.gauntletConfig = null;
+    }
   } else {
     if (src.siegeConfig && typeof src.siegeConfig === 'object') {
       matchConfig.siegeConfig = normalizeSiegeConfig(src.siegeConfig);
@@ -401,6 +417,9 @@ function normalizeHeader(raw: ReplayHeaderInput = {}): ReplayHeader {
     }
     if (src.monolithSiegeConfig && typeof src.monolithSiegeConfig === 'object') {
       matchConfig.monolithSiegeConfig = normalizeMonolithSiegeConfig(src.monolithSiegeConfig);
+    }
+    if (src.gauntletConfig && typeof src.gauntletConfig === 'object') {
+      matchConfig.gauntletConfig = normalizeGauntletConfig(src.gauntletConfig);
     }
   }
 
@@ -1142,6 +1161,128 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     for (let i = 0; i < teams.length; i++) {
       feedStr((teams[i] as { siegeRole?: string }).siegeRole);
     }
+  }
+
+  const tg = (
+    simAny as {
+      tacticalGauntlet?: {
+        active?: boolean;
+        config?: GauntletConfig;
+        elapsedSec?: number;
+        initialSquadCount?: number;
+        nextSkydropId?: number;
+        rng?: { state?: number };
+        outcome?: string;
+        objectives?: GauntletObjective[];
+        checkpoints?: GauntletCheckpoint[];
+        pendingSkydrops?: Array<{
+          id: number;
+          team: number;
+          x: number;
+          z: number;
+          remainingSec: number;
+          squad: string[];
+        }>;
+        sectors?: Map<
+          string,
+          {
+            id: string;
+            alarmState: string;
+            alarmTimer: number;
+            reservesScrambled: boolean;
+            blackedOut: boolean;
+          }
+        >;
+        powerLinks?: Array<{ id: string; blackedOut: boolean }>;
+        unitOrders?: Map<
+          number,
+          {
+            unitId: number;
+            sectorId: string;
+            patrolIndex: number;
+            returning: boolean;
+            scrambled: boolean;
+          }
+        >;
+        claimedSkydropPads?: string[];
+        finalMedalBreakdown?: GauntletMedalBreakdown | null;
+      } | null;
+    }
+  ).tacticalGauntlet;
+  if (tg && tg.active) {
+    feedInt(1);
+    feedStr(tg.config?.loadout);
+    feedStr(tg.config?.operationId);
+    feedStr(tg.config?.difficulty);
+    feedInt(Math.round((tg.elapsedSec ?? 0) * 1000));
+    feedInt(tg.initialSquadCount ?? 0);
+    feedInt(tg.nextSkydropId ?? 1);
+    feedInt(tg.rng?.state ?? 0);
+    feedStr(tg.outcome);
+    if (tg.finalMedalBreakdown) {
+      feedStr(tg.finalMedalBreakdown.medal);
+      feedInt(tg.finalMedalBreakdown.score);
+    }
+    const objs = Array.isArray(tg.objectives) ? tg.objectives : [];
+    feedInt(objs.length);
+    for (let i = 0; i < objs.length; i++) {
+      const o = objs[i];
+      feedStr(o.id);
+      feedInt(o.completed ? 1 : 0);
+      feedInt(o.failed ? 1 : 0);
+      feedInt(Math.round((o.current ?? 0) * 100));
+      feedInt(Math.round((o.target ?? 1) * 100));
+    }
+    const cps = Array.isArray(tg.checkpoints) ? tg.checkpoints : [];
+    feedInt(cps.length);
+    for (let i = 0; i < cps.length; i++) {
+      const c = cps[i];
+      feedStr(c.id);
+      feedInt(c.reached ? 1 : 0);
+      feedInt(c.reachedByTeam ?? -1);
+    }
+    const drops = Array.isArray(tg.pendingSkydrops) ? tg.pendingSkydrops.slice().sort((a, b) => a.id - b.id) : [];
+    feedInt(drops.length);
+    for (let i = 0; i < drops.length; i++) {
+      const d = drops[i];
+      feedInt(d.id);
+      feedInt(d.team);
+      feedInt(Math.round((d.x ?? 0) * 100));
+      feedInt(Math.round((d.z ?? 0) * 100));
+      feedInt(Math.round((d.remainingSec ?? 0) * 1000));
+      feedInt(d.squad?.length ?? 0);
+    }
+    const secs =
+      tg.sectors instanceof Map ? Array.from(tg.sectors.values()).sort((a, b) => a.id.localeCompare(b.id)) : [];
+    feedInt(secs.length);
+    for (let i = 0; i < secs.length; i++) {
+      const s = secs[i];
+      feedStr(s.id);
+      feedStr(s.alarmState);
+      feedInt(Math.round((s.alarmTimer ?? 0) * 1000));
+      feedInt(s.reservesScrambled ? 1 : 0);
+      feedInt(s.blackedOut ? 1 : 0);
+    }
+    const links = Array.isArray(tg.powerLinks) ? tg.powerLinks : [];
+    feedInt(links.length);
+    for (let i = 0; i < links.length; i++) {
+      feedStr(links[i].id);
+      feedInt(links[i].blackedOut ? 1 : 0);
+    }
+    const orders =
+      tg.unitOrders instanceof Map ? Array.from(tg.unitOrders.values()).sort((a, b) => a.unitId - b.unitId) : [];
+    feedInt(orders.length);
+    for (let i = 0; i < orders.length; i++) {
+      const o = orders[i];
+      feedInt(o.unitId);
+      feedStr(o.sectorId);
+      feedInt(o.patrolIndex);
+      feedInt(o.returning ? 1 : 0);
+      feedInt(o.scrambled ? 1 : 0);
+    }
+    const pads = Array.isArray(tg.claimedSkydropPads) ? tg.claimedSkydropPads : [];
+    feedInt(pads.length);
+    for (let i = 0; i < pads.length; i++) feedStr(pads[i]);
   }
 
   return (h >>> 0).toString(16).padStart(8, '0');

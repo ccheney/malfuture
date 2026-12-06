@@ -56,6 +56,7 @@ import {
   SURVIVAL_MAP_BY_ID,
   NOMAD_MAP_BY_ID,
   SIEGE_MAP_BY_ID,
+  GAUNTLET_MAP_BY_ID,
   BUILDINGS,
   UNITS,
   RESEARCH,
@@ -64,9 +65,11 @@ import {
   normalizeMonolithSiegeConfig,
   normalizeSuperweaponRaceConfig,
   normalizeNomadicConfig,
+  normalizeGauntletConfig,
   getDefName,
   getHoloCueMeta,
 } from './game/config.js';
+import { isGauntletCombatOrSpecialistUnit } from './game/tacticalGauntletSystem.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
 import { getSceneKitLore } from './game/mapObjects.js';
@@ -206,6 +209,7 @@ import type {
   BuildingDef,
   FactionId,
   GameModeId,
+  GauntletConfig,
   MonolithSiegeConfig,
   NomadicConfig,
   PowerDef,
@@ -257,6 +261,8 @@ interface MatchSlotOpt {
   name?: string;
   faction?: string;
   difficulty?: string;
+  isHuman?: boolean;
+  allianceTeam?: number;
   isWaveDirector?: boolean;
   siegeRole?: SiegeRole;
   [key: string]: unknown;
@@ -304,6 +310,8 @@ interface MatchOpts {
   monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
+  gauntletConfig?: Partial<GauntletConfig> | null;
+  gauntletPlayers?: number;
   slots?: MatchSlotOpt[] | null;
   seed?: number;
   localTeam?: number;
@@ -1814,11 +1822,35 @@ async function main(): Promise<void> {
           (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (u.type === 'mcv' || UNITS[u.type]?.isMcv)
         )
       : null;
-    const spawn = sim.map?.spawns?.[localTeam] || sim.map?.spawns?.[0];
-    const x = yard ? yard.x : mcv ? mcv.x : spawn ? (spawn.tx + 0.5) * TILE_SIZE : WORLD_SIZE * 0.2;
-    const z = yard ? yard.z : mcv ? mcv.z : spawn ? (spawn.tz + 0.5) * TILE_SIZE : WORLD_SIZE * 0.8;
+    const gauntletLead =
+      !yard && !mcv && sim.gameMode === 'tactical_gauntlet'
+        ? sim.units.find((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && isGauntletCombatOrSpecialistUnit(u))
+        : null;
+    const spawn =
+      sim.gameMode === 'tactical_gauntlet'
+        ? sim.map?.spawns?.[0]
+        : sim.map?.spawns?.[localTeam] || sim.map?.spawns?.[0];
+    const x = yard
+      ? yard.x
+      : mcv
+        ? mcv.x
+        : gauntletLead
+          ? gauntletLead.x
+          : spawn
+            ? (spawn.tx + 0.5) * TILE_SIZE
+            : WORLD_SIZE * 0.2;
+    const z = yard
+      ? yard.z
+      : mcv
+        ? mcv.z
+        : gauntletLead
+          ? gauntletLead.z
+          : spawn
+            ? (spawn.tz + 0.5) * TILE_SIZE
+            : WORLD_SIZE * 0.8;
     if (yard) uiState.selectedIds = [yard.id];
     else if (mcv) uiState.selectedIds = [mcv.id];
+    else if (gauntletLead) uiState.selectedIds = [gauntletLead.id];
     camera.jumpTo(x, z);
     audio.playClick();
   };
@@ -1951,8 +1983,16 @@ async function main(): Promise<void> {
   const selectAllArmy = () => {
     if (!sim) return;
     const localTeam = getLocalTeam();
+    const isGauntlet = sim.gameMode === 'tactical_gauntlet';
     const ids = sim.units
-      .filter((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && Boolean(UNITS[u.type]?.weapon))
+      .filter(
+        (u) =>
+          u &&
+          !u.dead &&
+          u.hp > 0 &&
+          u.team === localTeam &&
+          (isGauntlet ? isGauntletCombatOrSpecialistUnit(u) : Boolean(UNITS[u.type]?.weapon))
+      )
       .map((u) => u.id);
     if (ids.length > 0) {
       uiState.selectedIds = ids;
@@ -2469,8 +2509,14 @@ async function main(): Promise<void> {
     const monolithFallbackMode = opts.monolithSiegeConfig ? 'monolith_siege' : undefined;
     const superweaponFallbackMode = opts.superweaponConfig ? 'superweapon_race' : undefined;
     const nomadicFallbackMode = opts.nomadicConfig ? 'nomadic_mcv' : undefined;
+    const gauntletFallbackMode = opts.gauntletConfig || GAUNTLET_MAP_BY_ID[mapId] ? 'tactical_gauntlet' : undefined;
     const gameMode =
-      opts.gameMode || siegeFallbackMode || monolithFallbackMode || superweaponFallbackMode || nomadicFallbackMode;
+      opts.gameMode ||
+      siegeFallbackMode ||
+      monolithFallbackMode ||
+      superweaponFallbackMode ||
+      nomadicFallbackMode ||
+      gauntletFallbackMode;
     const siegeConfig =
       gameMode === 'siege_protocol'
         ? normalizeSiegeConfig(opts.siegeConfig || currentMatchOpts.siegeConfig)
@@ -2487,6 +2533,14 @@ async function main(): Promise<void> {
       gameMode === 'nomadic_mcv'
         ? normalizeNomadicConfig(opts.nomadicConfig || currentMatchOpts.nomadicConfig)
         : undefined;
+    const gauntletConfig =
+      gameMode === 'tactical_gauntlet'
+        ? normalizeGauntletConfig({
+            ...(currentMatchOpts.gauntletConfig || {}),
+            ...(opts.gauntletConfig || {}),
+            ...(GAUNTLET_MAP_BY_ID[mapId] ? { operationId: mapId } : {}),
+          })
+        : undefined;
     const siegeDefenderCount =
       gameMode === 'siege_protocol'
         ? Math.max(
@@ -2496,6 +2550,18 @@ async function main(): Promise<void> {
               rawSlots
                 ? rawSlots.filter((s) => !s.isWaveDirector).length || 1
                 : Number(opts.siegePlayers) || Number(procedural?.players) || 1
+            )
+          )
+        : undefined;
+    const gauntletPlayerCount =
+      gameMode === 'tactical_gauntlet'
+        ? Math.max(
+            1,
+            Math.min(
+              2,
+              rawSlots
+                ? rawSlots.filter((s) => s && s.isHuman !== false && s.allianceTeam !== 2).length || 1
+                : Number(opts.gauntletPlayers) || 1
             )
           )
         : undefined;
@@ -2524,6 +2590,8 @@ async function main(): Promise<void> {
       ...(monolithSiegeConfig ? { monolithSiegeConfig } : {}),
       ...(superweaponConfig ? { superweaponConfig } : {}),
       ...(nomadicConfig ? { nomadicConfig } : {}),
+      ...(gauntletConfig ? { gauntletConfig } : {}),
+      ...(gauntletPlayerCount ? { gauntletPlayers: gauntletPlayerCount } : {}),
       slots: rawSlots,
       seed: mapSeed,
       localTeam,
@@ -2550,7 +2618,9 @@ async function main(): Promise<void> {
           ? { players: nomadicPlayerCount }
           : SIEGE_MAP_BY_ID[mapId] && monolithPlayerCount
             ? { players: monolithPlayerCount, ...(monolithSplit ? { siegeSplit: monolithSplit } : {}) }
-            : undefined);
+            : GAUNTLET_MAP_BY_ID[mapId] && gauntletPlayerCount
+              ? { players: gauntletPlayerCount }
+              : undefined);
     const map = generateMap(mapId, mapSeed, mapGenOpts);
     const { map: _ignoredMapName, ...simMatchOpts } = matchConfig;
     sim = new Simulation(map, {
@@ -2628,6 +2698,7 @@ async function main(): Promise<void> {
             faction: t.faction,
             allianceTeam: t.allianceTeam,
             ...(t.siegeRole ? { siegeRole: t.siegeRole } : {}),
+            ...(t.isHostileTeam ? { isHostileTeam: true } : {}),
             colorIndex: t.colorIndex,
             isHuman: Boolean(t.isHuman),
             difficulty: t.difficulty,
@@ -2635,6 +2706,7 @@ async function main(): Promise<void> {
           localTeam: resolvedLocalTeam,
           mutators,
           startingCredits,
+          ...(gauntletConfig ? { gauntletConfig } : {}),
         });
         replayManager.recordCheckpoint(0, computeSimCheckpointHash(sim as unknown as ReplaySimLike));
         lastRecordedCheckpointTick = 0;
@@ -2644,11 +2716,32 @@ async function main(): Promise<void> {
       }
     }
 
-    // Center camera on local player's Construction Yard (or sweep in via Opening Tactical Camera Glide)
-    const spawn = sim.map?.spawns?.[resolvedLocalTeam] || sim.map?.spawns?.[0];
+    // Center camera on local player's Construction Yard (or Strike Squad in Tactical Gauntlet)
+    const spawn =
+      sim.gameMode === 'tactical_gauntlet'
+        ? sim.map?.spawns?.[0]
+        : sim.map?.spawns?.[resolvedLocalTeam] || sim.map?.spawns?.[0];
     const yard = sim.buildings.find((b) => b.team === resolvedLocalTeam && b.type === 'yard');
-    const startX = yard ? yard.x : spawn ? (spawn.tx + 0.5) * TILE_SIZE : WORLD_SIZE * 0.2;
-    const startZ = yard ? yard.z : spawn ? (spawn.tz + 0.5) * TILE_SIZE : WORLD_SIZE * 0.8;
+    const gauntletLead =
+      !yard && sim.gameMode === 'tactical_gauntlet'
+        ? sim.units.find(
+            (u) => u && !u.dead && u.hp > 0 && u.team === resolvedLocalTeam && isGauntletCombatOrSpecialistUnit(u)
+          )
+        : null;
+    const startX = yard
+      ? yard.x
+      : gauntletLead
+        ? gauntletLead.x
+        : spawn
+          ? (spawn.tx + 0.5) * TILE_SIZE
+          : WORLD_SIZE * 0.2;
+    const startZ = yard
+      ? yard.z
+      : gauntletLead
+        ? gauntletLead.z
+        : spawn
+          ? (spawn.tz + 0.5) * TILE_SIZE
+          : WORLD_SIZE * 0.8;
     camera.resetYaw(true);
 
     const mapGeo = (sim.map || {}) as unknown as {
@@ -3024,9 +3117,14 @@ async function main(): Promise<void> {
     const procedural = cfg.procedural ? { ...cfg.procedural } : null;
     const mapSeed = resolveMapSeed(mapId, cfg.seed, cfg.procedural?.seed ?? cfg.seed);
     const savedTeams = Array.isArray((saved.sim as { teams?: unknown[] })?.teams)
-      ? ((saved.sim as { teams?: Array<{ siegeRole?: SiegeRole }> }).teams ?? [])
+      ? ((saved.sim as { teams?: Array<{ siegeRole?: SiegeRole; isHuman?: boolean; isHostileTeam?: boolean }> })
+          .teams ?? [])
       : [];
     const savedTeamCount = savedTeams.length;
+    const savedGauntletPlayers =
+      GAUNTLET_MAP_BY_ID[mapId] && savedTeamCount > 0
+        ? Math.max(1, Math.min(2, savedTeams.filter((t) => t && t.isHuman !== false && !t.isHostileTeam).length || 1))
+        : undefined;
     const savedMonolithSplit =
       SIEGE_MAP_BY_ID[mapId] && savedTeamCount >= 2 ? deriveMonolithSiegeSplit(savedTeams, savedTeamCount) : undefined;
     const restoreMapOpts =
@@ -3035,7 +3133,9 @@ async function main(): Promise<void> {
         ? { players: savedTeamCount }
         : SIEGE_MAP_BY_ID[mapId] && savedTeamCount >= 2
           ? { players: savedTeamCount, ...(savedMonolithSplit ? { siegeSplit: savedMonolithSplit } : {}) }
-          : undefined);
+          : GAUNTLET_MAP_BY_ID[mapId] && savedGauntletPlayers
+            ? { players: savedGauntletPlayers }
+            : undefined);
     const map = generateMap(mapId, mapSeed, restoreMapOpts);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
@@ -3240,6 +3340,7 @@ async function main(): Promise<void> {
       procedural: (hdr.procedural as ProceduralOpts | null | undefined) || baseMatchCfg.procedural || null,
       mutators: (hdr.mutators as Record<string, unknown> | null | undefined) ?? baseMatchCfg.mutators ?? null,
       startingCredits: hdr.startingCredits ?? baseMatchCfg.startingCredits,
+      ...(hdr.gauntletConfig ? { gauntletConfig: hdr.gauntletConfig as Partial<GauntletConfig> } : {}),
       dayNightEnabled: hdr.dayNightEnabled !== undefined ? Boolean(hdr.dayNightEnabled) : true,
       weatherEnabled: hdr.weatherEnabled !== undefined ? Boolean(hdr.weatherEnabled) : true,
       ...(typeof hdr.timeOfDay === 'number' ? { timeOfDay: hdr.timeOfDay } : {}),
@@ -4198,6 +4299,7 @@ async function main(): Promise<void> {
       void refreshSavesDialog();
     },
     onReplay: launchSoloRematch,
+    onNextOperation: launchSoloRematch,
     onNewSeedRematch: (rawOpts?: unknown) => {
       const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
       unlockAudio();
@@ -4766,6 +4868,17 @@ async function main(): Promise<void> {
       if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return;
       camera.jumpTo?.(pos.x, pos.z);
     },
+    onSelectUnit: (unitId: number, focus = false) => {
+      if (!sim || !Number.isFinite(unitId)) return;
+      const unit = sim.units.find((u) => u && !u.dead && u.hp > 0 && u.id === unitId);
+      if (!unit) return;
+      if (!isObserving() && unit.team !== getLocalTeam()) return;
+      uiState.selectedIds = [unit.id];
+      if (focus && !sim.isCinematicLocked?.() && !isOpeningCameraHeld()) {
+        cancelCameraGlide();
+        camera.jumpTo(unit.x ?? WORLD_SIZE * 0.5, unit.z ?? WORLD_SIZE * 0.5);
+      }
+    },
     onCycleSpeed: cycleSpeed,
     onTogglePause: () => {
       if (netSession.isOnline()) {
@@ -4802,11 +4915,23 @@ async function main(): Promise<void> {
       const mapId = sim?.map?.id || currentMatchOpts.mapId || 'rustbasin';
       const mapName = (MAPS[mapId]?.name || mapId).toUpperCase();
       const playersCount = sim?.teams?.length || 2;
+      const modeTag =
+        sim?.gameMode === 'tactical_gauntlet'
+          ? 'TACTICAL GAUNTLET'
+          : sim?.gameMode === 'siege_protocol'
+            ? `${playersCount}P SIEGE PROTOCOL`
+            : sim?.gameMode === 'monolith_siege'
+              ? `${playersCount}P MONOLITH SIEGE`
+              : sim?.gameMode === 'superweapon_race'
+                ? `${playersCount}P DOOMSDAY`
+                : sim?.gameMode === 'nomadic_mcv'
+                  ? `${playersCount}P NOMADIC`
+                  : `${playersCount}P SKIRMISH`;
       dialogs.openCommandMenu({
         currentlyPaused: uiState.paused,
         isOnline: netSession.isOnline(),
         matchTimeSec: sim?.time || 0,
-        subtitle: `${mapName} · ${playersCount}P SKIRMISH · ${facName}`,
+        subtitle: `${mapName} · ${modeTag} · ${facName}`,
         // Replay viewers and spectating hosts hold no team to give up.
         canSurrender: !replayManager.playback && observerGate.canSurrender(Boolean(sim?.gameOver)),
       });
@@ -7033,7 +7158,12 @@ async function main(): Promise<void> {
           : finishedSim.winner === localTeam ||
             Boolean(finishedSim.isAllyTeam?.(localTeam, finishedSim.winner)) ||
             Boolean(playerTeamObj && !playerTeamObj.defeated && finishedSim.winner === playerTeamObj.allianceTeam));
-      if (!matchHistoryRecorded && !replayManager.playback && !isObserverEndgame) {
+      if (
+        !matchHistoryRecorded &&
+        !replayManager.playback &&
+        !isObserverEndgame &&
+        finishedSim.gameMode !== 'tactical_gauntlet'
+      ) {
         matchHistoryRecorded = true;
         const aiOpponent = (finishedSim.teams || []).find((t) => t && !t.isHuman && t.id !== localTeam);
         const aiDifficulty =
@@ -7074,9 +7204,12 @@ async function main(): Promise<void> {
         citadel_fallen: 'CITADEL INNER KEEP DESTROYED — ATTACKER VICTORY',
         attackers_eliminated: 'ALL ATTACKING FORCES ELIMINATED — CITADEL HELD',
         orbital_relief: 'ORBITAL RELIEF ARRIVED — CITADEL SECURED',
+        gauntlet_victory: 'PRIMARY OBJECTIVES COMPLETE — SECTOR NEUTRALIZED',
+        gauntlet_defeat: 'ALL STRIKE OPERATIVES LOST IN SECTOR',
       };
       const isSiegeMatch = finishedSim.gameMode === 'siege_protocol';
       const isMonolithMatch = finishedSim.gameMode === 'monolith_siege';
+      const isGauntletMatch = finishedSim.gameMode === 'tactical_gauntlet';
       const msState =
         isMonolithMatch && typeof finishedSim.monolithSiege?.getState === 'function'
           ? finishedSim.monolithSiege.getState()
@@ -7084,6 +7217,10 @@ async function main(): Promise<void> {
       const wsSnap =
         isSiegeMatch && typeof finishedSim.waveSurvival?.getSnapshot === 'function'
           ? finishedSim.waveSurvival.getSnapshot()
+          : null;
+      const tgState =
+        isGauntletMatch && typeof finishedSim.tacticalGauntlet?.getState === 'function'
+          ? finishedSim.tacticalGauntlet.getState()
           : null;
       const canContinueEndless = Boolean(
         isSiegeMatch &&
@@ -7099,6 +7236,37 @@ async function main(): Promise<void> {
         gameMode: finishedSim.gameMode,
         isReplayPlayback: Boolean(replayManager.playback),
         canContinueEndless,
+        gauntletStats:
+          isGauntletMatch && tgState
+            ? (() => {
+                const gCfg = normalizeGauntletConfig(tgState.config);
+                const opMeta = MAPS[gCfg.operationId];
+                const cpList = Array.isArray(tgState.checkpoints) ? tgState.checkpoints : [];
+                return {
+                  operationId: gCfg.operationId,
+                  operationName: opMeta?.shortName || opMeta?.name || gCfg.operationId,
+                  loadout: gCfg.loadout,
+                  difficulty: (gCfg.difficulty === 'hard' || gCfg.difficulty === 'brutal'
+                    ? gCfg.difficulty
+                    : 'standard') as 'standard' | 'hard' | 'brutal',
+                  victory: isVictory,
+                  medal: isVictory ? tgState.medal || 'bronze' : null,
+                  medalBreakdown: tgState.medalBreakdown ?? null,
+                  elapsedSec: tgState.elapsedSec ?? finishedSim.time ?? 0,
+                  squadAlive: tgState.aliveSquadCount ?? 0,
+                  squadInitial: tgState.initialSquadCount ?? 1,
+                  preservationPct: tgState.preservationPct ?? 100,
+                  parGoldSec: gCfg.medalThresholds?.goldMaxTimeSec,
+                  primaryCompleted: tgState.primaryCompleted ?? 0,
+                  primaryTotal: tgState.primaryTotal ?? 0,
+                  secondaryCompleted: tgState.secondaryCompleted ?? 0,
+                  secondaryTotal: tgState.secondaryTotal ?? 0,
+                  checkpointsClaimed: cpList.filter((c) => Boolean(c.reached)).length,
+                  checkpointsTotal: cpList.length,
+                  score: tgState.medalBreakdown?.score ?? 0,
+                };
+              })()
+            : null,
         monolithStats:
           isMonolithMatch && msState
             ? {
@@ -7180,6 +7348,7 @@ async function main(): Promise<void> {
           callsign: t.isHuman ? endgameCallsigns[t.id] || null : null,
           allianceTeam: t.allianceTeam,
           ...(t.siegeRole ? { siegeRole: t.siegeRole } : {}),
+          ...(t.isHostileTeam ? { isHostileTeam: true } : {}),
           colorIndex: t.colorIndex,
           isHuman: Boolean(t.isHuman),
           isWaveDirector: Boolean(t.isWaveDirector),

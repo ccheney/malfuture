@@ -7,6 +7,7 @@ import {
   FACTIONS,
   BUILDINGS,
   BUILDING_ORDER,
+  MAPS,
   SIEGE_PROTOCOL_CONFIG,
   UNITS,
   UNIT_ORDER,
@@ -29,8 +30,11 @@ import {
   getUiTabLabel,
   getUiCategoryLabel,
   getNomadicReserveScale,
+  getGauntletLoadoutSpec,
   normalizeNomadicConfig,
+  normalizeGauntletConfig,
 } from '../game/config.js';
+import { evaluateGauntletMedal, isGauntletCombatOrSpecialistUnit } from '../game/tacticalGauntletSystem.js';
 import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
 import {
   DEFAULT_KEYBINDS,
@@ -71,6 +75,11 @@ import type {
   DoomsdayTelemetryState,
   DoomsdayTelemetryStrike,
   FactionId,
+  GauntletCheckpoint,
+  GauntletMedal,
+  GauntletObjective,
+  GauntletSectorSummary,
+  GauntletState,
   HudCallbacks,
   MonolithSiegeState,
   NomadicConfig,
@@ -1251,6 +1260,307 @@ export function getMonolithSiegeViewState(
   };
 }
 
+export interface GauntletObjectiveViewItem {
+  id: string;
+  label: string;
+  priority: 'primary' | 'secondary';
+  kind: string;
+  completed: boolean;
+  progressText: string;
+  x: number | null;
+  z: number | null;
+  canJump: boolean;
+}
+
+export interface GauntletCheckpointViewItem {
+  id: string;
+  label: string;
+  reached: boolean;
+  x: number | null;
+  z: number | null;
+  canJump: boolean;
+}
+
+export interface GauntletSquadMemberView {
+  id: number;
+  type: string;
+  name: string;
+  roleTag: string;
+  hp: number;
+  maxHp: number;
+  hpPct: number;
+  hpTone: 'ok' | 'warn' | 'crit';
+  selected: boolean;
+  statusTags: string[];
+  x: number;
+  z: number;
+  team: number;
+}
+
+export interface GauntletHudViewState {
+  visible: boolean;
+  operationId: string;
+  operationName: string;
+  loadoutLabel: string;
+  difficultyLabel: string;
+  clockText: string;
+  medalPace: GauntletMedal;
+  medalLabel: string;
+  skydropReady: number;
+  skydropText: string;
+  squadAlive: number;
+  squadInitial: number;
+  preservationPct: number;
+  primaryCompleted: number;
+  primaryTotal: number;
+  secondaryCompleted: number;
+  secondaryTotal: number;
+  alertedSectors: number;
+  objectives: GauntletObjectiveViewItem[];
+  checkpoints: GauntletCheckpointViewItem[];
+  squad: GauntletSquadMemberView[];
+}
+
+const GAUNTLET_DIFFICULTY_LABELS: Record<string, string> = {
+  standard: 'Standard',
+  hard: 'Hard',
+  brutal: 'Brutal',
+};
+
+function getGauntletUnitRoleRank(type: string): { rank: number; tag: string } {
+  if (type === 'engineer') return { rank: 0, tag: 'SAPPER' };
+  if (type === 'towrig') return { rank: 0, tag: 'TOW-RIG' };
+  if (type === 'emp_truck') return { rank: 0, tag: 'EMP' };
+  if (type === 'scout') return { rank: 1, tag: 'RECON' };
+  if (type === 'skimmer') return { rank: 1, tag: 'SKIM' };
+  if (type === 'apc') return { rank: 2, tag: 'APC' };
+  if (UNITS[type]?.category === 'vehicle') return { rank: 2, tag: 'ARMOR' };
+  return { rank: 2, tag: 'SQUAD' };
+}
+
+/**
+ * Pure presentation model for the Tactical Gauntlet RTT HUD (#213):
+ * Objectives & live Medal pace + Checkpoints + Squad Health Roster (Sappers & Tow-Rigs first).
+ */
+export function getGauntletHudViewState(
+  sim: HudSimLike | null | undefined,
+  playerTeam = 0,
+  selectedIds: ReadonlyArray<number> = [],
+  ignoreFog = false
+): GauntletHudViewState {
+  const empty: GauntletHudViewState = {
+    visible: false,
+    operationId: 'gauntlet_blackout',
+    operationName: 'BLACKOUT',
+    loadoutLabel: 'Combined-Arms',
+    difficultyLabel: 'Standard',
+    clockText: '00:00',
+    medalPace: 'gold',
+    medalLabel: 'GOLD PACE',
+    skydropReady: 0,
+    skydropText: '',
+    squadAlive: 0,
+    squadInitial: 0,
+    preservationPct: 100,
+    primaryCompleted: 0,
+    primaryTotal: 0,
+    secondaryCompleted: 0,
+    secondaryTotal: 0,
+    alertedSectors: 0,
+    objectives: [],
+    checkpoints: [],
+    squad: [],
+  };
+  const simAny = sim as Record<string, any> | null | undefined;
+  const tg = simAny?.tacticalGauntlet as
+    | {
+        active?: boolean;
+        getState?: () => GauntletState;
+        getAllSectors?: () => GauntletSectorSummary[];
+      }
+    | null
+    | undefined;
+  if (!sim || (sim.gameMode !== 'tactical_gauntlet' && !tg?.active)) {
+    return empty;
+  }
+
+  const tgState: Partial<GauntletState> =
+    typeof tg?.getState === 'function' ? tg.getState() : (tg as Partial<GauntletState>) || {};
+  const cfg = normalizeGauntletConfig(tgState.config ?? simAny?.gauntletConfig);
+  const opMeta = MAPS[cfg.operationId];
+  const operationName = String(opMeta?.shortName || opMeta?.name || cfg.operationId).toUpperCase();
+  const loadoutLabel = getGauntletLoadoutSpec(cfg.loadout).name;
+  const difficultyLabel = GAUNTLET_DIFFICULTY_LABELS[cfg.difficulty] || 'Standard';
+  const elapsedSec = Math.max(0, Number(tgState.elapsedSec ?? sim.time) || 0);
+
+  const isObserver = playerTeam < 0;
+  const teamFog = (
+    !ignoreFog && !isObserver
+      ? simAny?.teamFogs?.[playerTeam]?.grid || (simAny?.fog as { grid?: Uint8Array } | undefined)?.grid
+      : null
+  ) as Uint8Array | null | undefined;
+  const isExplored = (wx: number, wz: number): boolean => {
+    if (ignoreFog || isObserver || !teamFog || teamFog.length < MAP_SIZE * MAP_SIZE) return true;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    return (teamFog[tz * MAP_SIZE + tx] ?? 0) >= 1;
+  };
+  const isVisible = (wx: number, wz: number): boolean => {
+    if (ignoreFog || isObserver || !teamFog || teamFog.length < MAP_SIZE * MAP_SIZE) return true;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    return (teamFog[tz * MAP_SIZE + tx] ?? 0) >= 2;
+  };
+
+  const rawObjectives: GauntletObjective[] = Array.isArray(tgState.objectives) ? tgState.objectives : [];
+  const objectives: GauntletObjectiveViewItem[] = rawObjectives.map((o) => {
+    const ox = Number.isFinite(o.x) ? Number(o.x) : Number.isFinite(o.tx) ? (Number(o.tx) + 0.5) * TILE_SIZE : NaN;
+    const oz = Number.isFinite(o.z) ? Number(o.z) : Number.isFinite(o.tz) ? (Number(o.tz) + 0.5) * TILE_SIZE : NaN;
+    const hasCoords = Number.isFinite(ox) && Number.isFinite(oz);
+    const req = Math.max(1, Number(o.target ?? o.targetCount) || 1);
+    const cur = Math.max(0, Math.min(req, Number(o.current ?? o.progress) || 0));
+    const progressText = o.completed ? 'DONE' : req > 1 ? `${cur}/${req}` : 'ACTIVE';
+    return {
+      id: o.id,
+      label: o.label,
+      priority: o.priority === 'secondary' ? 'secondary' : 'primary',
+      kind: o.kind,
+      completed: Boolean(o.completed),
+      progressText,
+      x: hasCoords ? ox : null,
+      z: hasCoords ? oz : null,
+      canJump: hasCoords,
+    };
+  });
+
+  const rawCheckpoints: GauntletCheckpoint[] = Array.isArray(tgState.checkpoints) ? tgState.checkpoints : [];
+  const checkpoints: GauntletCheckpointViewItem[] = rawCheckpoints.map((c) => {
+    const cx = Number.isFinite(c.x) ? Number(c.x) : Number.isFinite(c.tx) ? (Number(c.tx) + 0.5) * TILE_SIZE : NaN;
+    const cz = Number.isFinite(c.z) ? Number(c.z) : Number.isFinite(c.tz) ? (Number(c.tz) + 0.5) * TILE_SIZE : NaN;
+    const hasCoords = Number.isFinite(cx) && Number.isFinite(cz);
+    return {
+      id: c.id,
+      label: c.label || c.id.toUpperCase(),
+      reached: Boolean(c.reached),
+      x: hasCoords ? cx : null,
+      z: hasCoords ? cz : null,
+      canJump: hasCoords && (Boolean(c.reached) || isExplored(cx, cz)),
+    };
+  });
+
+  const sectors: GauntletSectorSummary[] = typeof tg?.getAllSectors === 'function' ? tg.getAllSectors() : [];
+  let alertedSectors = 0;
+  for (const sec of sectors) {
+    if (sec && (sec.alarmState === 'alarmed' || sec.alarmState === 'alerting') && isVisible(sec.anchorX, sec.anchorZ)) {
+      alertedSectors++;
+    }
+  }
+
+  const primaryList = objectives.filter((o) => o.priority === 'primary');
+  const secondaryList = objectives.filter((o) => o.priority === 'secondary');
+  const primaryCompleted = primaryList.filter((o) => o.completed).length;
+  const secondaryCompleted = secondaryList.filter((o) => o.completed).length;
+
+  const selectedSet = new Set(selectedIds);
+  const playerTeamSet = new Set<number>();
+  if (isObserver) {
+    for (const t of sim.teams || []) {
+      if (t && t.isHuman !== false && !t.isHostileTeam) playerTeamSet.add(Number(t.id ?? t.team ?? 0));
+    }
+  } else {
+    playerTeamSet.add(playerTeam);
+  }
+
+  let squadAliveAll = 0;
+  const squad: GauntletSquadMemberView[] = [];
+  for (const u of sim.units || []) {
+    if (!u || u.dead || u.hp <= 0 || !isGauntletCombatOrSpecialistUnit(u)) continue;
+    const isAnyFriendly =
+      (sim.teams?.[u.team] as { isHostileTeam?: boolean } | undefined)?.isHostileTeam === false ||
+      (sim.teams?.[u.team] as { isHuman?: boolean } | undefined)?.isHuman === true ||
+      u.team === playerTeam;
+    if (isAnyFriendly) squadAliveAll++;
+    if (!playerTeamSet.has(u.team)) continue;
+
+    const maxHp = Math.max(1, Number(u.maxHp) || Number(UNITS[u.type]?.hp) || 100);
+    const hp = Math.max(0, Math.round(Number(u.hp) || 0));
+    const hpPct = clamp(Math.round((hp / maxHp) * 100), 0, 100);
+    const hpTone: GauntletSquadMemberView['hpTone'] = hpPct >= 65 ? 'ok' : hpPct >= 30 ? 'warn' : 'crit';
+    const facId = (sim.teams?.[u.team]?.faction as string | undefined) || 'ironbloom';
+    const name = getDefShort(UNITS[u.type], facId) || String(u.type || 'UNIT').toUpperCase();
+    const { tag: roleTag } = getGauntletUnitRoleRank(String(u.type || ''));
+    const statusTags: string[] = [];
+    if ((u.chillFactor || 0) > 0.08) statusTags.push('CHILL');
+    if ((u.empTimer || 0) > 0) statusTags.push('EMP');
+    if (u.cloaked || u.stealthActive) statusTags.push('CLOAK');
+    if (u.towingId != null) statusTags.push('TOW');
+    if (u.inCoverField) statusTags.push('CVR');
+
+    squad.push({
+      id: Number(u.id),
+      type: String(u.type || ''),
+      name,
+      roleTag,
+      hp,
+      maxHp,
+      hpPct,
+      hpTone,
+      selected: selectedSet.has(Number(u.id)),
+      statusTags,
+      x: Number(u.x) || 0,
+      z: Number(u.z) || 0,
+      team: Number(u.team) || 0,
+    });
+  }
+
+  squad.sort((a, b) => {
+    const ra = getGauntletUnitRoleRank(a.type).rank;
+    const rb = getGauntletUnitRoleRank(b.type).rank;
+    if (ra !== rb) return ra - rb;
+    return a.id - b.id;
+  });
+
+  const squadInitial = Math.max(1, Number(tgState.initialSquadCount) || squadAliveAll || squad.length || 1);
+  const squadAlive = Math.max(0, Number(tgState.aliveSquadCount ?? squadAliveAll));
+  const preservationPct = clamp(Math.round((squadAlive / squadInitial) * 100), 0, 100);
+
+  const medalEval = evaluateGauntletMedal({
+    completionTimeSec: elapsedSec,
+    squadInitial,
+    squadAlive,
+    secondaryCompleted,
+    secondaryTotal: secondaryList.length,
+    thresholds: cfg.medalThresholds,
+  });
+
+  const skydropReady = Math.max(0, Number(tgState.pendingSkydropCount) || 0);
+  const skydropText = skydropReady > 0 ? `DROP x${skydropReady}` : '';
+
+  return {
+    visible: true,
+    operationId: cfg.operationId,
+    operationName,
+    loadoutLabel,
+    difficultyLabel,
+    clockText: formatWaveTimerMmSs(elapsedSec),
+    medalPace: medalEval.medal,
+    medalLabel: `${medalEval.medal.toUpperCase()} PACE`,
+    skydropReady,
+    skydropText,
+    squadAlive,
+    squadInitial,
+    preservationPct,
+    primaryCompleted,
+    primaryTotal: primaryList.length,
+    secondaryCompleted,
+    secondaryTotal: secondaryList.length,
+    alertedSectors,
+    objectives,
+    checkpoints,
+    squad,
+  };
+}
+
 export interface DoomsdayCueHooks {
   onToast?: (title: string, detail: string, tone: string, durationMs: number, opts: AlertToastOptions) => void;
   onHoloComms?: (opts: {
@@ -1488,6 +1798,7 @@ export class DoomsdayCueTracker {
 
 export interface HudControllerCallbacks extends HudCallbacks {
   onOpenTechTree?: (focusNodeId?: string) => void;
+  onSelectUnit?: (unitId: number, focus?: boolean) => void;
 }
 
 export interface PerfGovernorState {
@@ -2186,6 +2497,46 @@ export class HUDController {
   monolithKeepFillEl: HTMLElement | null;
   monolithKeepTextEl: HTMLElement | null;
   _monolithLastView: MonolithSiegeViewState | null = null;
+  gauntletObjPillEl: HTMLElement | null;
+  gauntletOpBadgeEl: HTMLElement | null;
+  gauntletMedalBadgeEl: HTMLElement | null;
+  gauntletSkydropBadgeEl: HTMLElement | null;
+  gauntletClockTimerEl: HTMLElement | null;
+  gauntletObjListEl: HTMLElement | null;
+  gauntletCheckpointsEl: HTMLElement | null;
+  gauntletSquadPanelEl: HTMLElement | null;
+  gauntletSquadCountEl: HTMLElement | null;
+  btnGauntletSelectAll: HTMLButtonElement | null;
+  gauntletSquadListEl: HTMLElement | null;
+  buildTabsEl: HTMLElement | null;
+  sidebarFooterEl: HTMLElement | null;
+  powersBarEl: HTMLElement | null;
+  ribbonResourcesEl: HTMLElement | null;
+  _gauntletObjPool: Array<{
+    btn: HTMLButtonElement;
+    pri: HTMLSpanElement;
+    lbl: HTMLSpanElement;
+    prog: HTMLSpanElement;
+    sig: string;
+  }> = [];
+  _gauntletCheckpointPool: Array<{
+    btn: HTMLButtonElement;
+    dot: HTMLSpanElement;
+    lbl: HTMLSpanElement;
+    sig: string;
+  }> = [];
+  _gauntletSquadPool: Array<{
+    btn: HTMLButtonElement;
+    topRow: HTMLDivElement;
+    role: HTMLSpanElement;
+    name: HTMLSpanElement;
+    status: HTMLSpanElement;
+    hpText: HTMLSpanElement;
+    barTrack: HTMLDivElement;
+    barFill: HTMLDivElement;
+    sig: string;
+  }> = [];
+  _gauntletLastView: GauntletHudViewState | null = null;
   btnTech: HTMLButtonElement | null;
   btnSpeed: HTMLButtonElement | null;
   btnPause: HTMLButtonElement | null;
@@ -2444,6 +2795,27 @@ export class HUDController {
     this.monolithKeepFillEl = document.getElementById('monolith-keep-fill');
     this.monolithKeepTextEl = document.getElementById('monolith-keep-text');
     this._monolithLastView = null;
+    this.gauntletObjPillEl = document.getElementById('gauntlet-objectives-pill');
+    this.gauntletOpBadgeEl = document.getElementById('gauntlet-op-badge');
+    this.gauntletMedalBadgeEl = document.getElementById('gauntlet-medal-badge');
+    this.gauntletSkydropBadgeEl = document.getElementById('gauntlet-skydrop-badge');
+    this.gauntletClockTimerEl = document.getElementById('gauntlet-clock-timer');
+    this.gauntletObjListEl = document.getElementById('gauntlet-objectives-list');
+    this.gauntletCheckpointsEl = document.getElementById('gauntlet-checkpoints-row');
+    this.gauntletSquadPanelEl = document.getElementById('gauntlet-squad-panel');
+    this.gauntletSquadCountEl = document.getElementById('gauntlet-squad-count');
+    this.btnGauntletSelectAll = document.getElementById('btn-gauntlet-select-all') as HTMLButtonElement | null;
+    this.gauntletSquadListEl = document.getElementById('gauntlet-squad-list');
+    this.buildTabsEl = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.build-tabs') : null;
+    this.sidebarFooterEl =
+      typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.sidebar-footer') : null;
+    this.powersBarEl = document.getElementById('powers-bar');
+    this.ribbonResourcesEl =
+      typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.ribbon-resources') : null;
+    this._gauntletObjPool = [];
+    this._gauntletCheckpointPool = [];
+    this._gauntletSquadPool = [];
+    this._gauntletLastView = null;
     this.btnTech = document.getElementById('btn-tech') as HTMLButtonElement | null;
     this.btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement | null;
     this.btnPause = document.getElementById('btn-pause') as HTMLButtonElement | null;
@@ -3294,6 +3666,38 @@ export class HUDController {
     });
     this.monolithPillEl?.addEventListener('click', () => {
       this.handleMonolithPillJump();
+    });
+    this.gauntletObjListEl?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-jump-x]');
+      if (!btn) return;
+      const x = Number(btn.dataset.jumpX);
+      const z = Number(btn.dataset.jumpZ);
+      if (Number.isFinite(x) && Number.isFinite(z)) {
+        this.cb.onUiClick?.();
+        this.cb.onJumpToTarget?.({ x, z });
+      }
+    });
+    this.gauntletCheckpointsEl?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-jump-x]');
+      if (!btn) return;
+      const x = Number(btn.dataset.jumpX);
+      const z = Number(btn.dataset.jumpZ);
+      if (Number.isFinite(x) && Number.isFinite(z)) {
+        this.cb.onUiClick?.();
+        this.cb.onJumpToTarget?.({ x, z });
+      }
+    });
+    this.gauntletSquadListEl?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-unit-id]');
+      if (!btn) return;
+      const uid = Number(btn.dataset.unitId);
+      if (Number.isFinite(uid)) {
+        this.handleGauntletSquadUnitClick(uid);
+      }
+    });
+    this.btnGauntletSelectAll?.addEventListener('click', () => {
+      this.cb.onUiClick?.();
+      this.cb.onSelectAllArmy?.();
     });
 
     this.btnPowerEmp?.addEventListener('click', () => this._handlePowerClick('emp_shockwave', this.btnPowerEmp));
@@ -4181,12 +4585,19 @@ export class HUDController {
 
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const team = sim.teams?.[playerTeam] || sim.players?.[playerTeam] || {};
-    this._followSelectedProducerTab(sim, uiState, playerTeam);
+    const isGauntlet =
+      sim.gameMode === 'tactical_gauntlet' || Boolean((sim as Record<string, any>).tacticalGauntlet?.active);
+    this._updateGauntletModeChrome(isGauntlet);
+    if (!isGauntlet) {
+      this._followSelectedProducerTab(sim, uiState, playerTeam);
+    }
 
     this._updateTacticalStrip(sim, uiState, musicState);
-    this._updateCommanderPowers(sim, team, uiState);
-    this._updateEconomyAndPower(sim, team);
-    this._updateProductionCards(sim, team, uiState);
+    if (!isGauntlet) {
+      this._updateCommanderPowers(sim, team, uiState);
+      this._updateEconomyAndPower(sim, team);
+      this._updateProductionCards(sim, team, uiState);
+    }
     this._updateCursorAndModeBanner(uiState, sim);
     this._updateInspector(sim, uiState);
     this.expansionHud?.update?.(sim as unknown as SimulationLike & Record<string, any>, uiState);
@@ -4834,6 +5245,249 @@ export class HUDController {
     this._updateDoomsdayStack(sim, uiState);
     this._updateNomadicCaravanHud(sim, uiState);
     this._updateMonolithSiegeHud(sim, uiState);
+    this._updateGauntletHud(sim, uiState);
+  }
+
+  _updateGauntletModeChrome(isGauntlet: boolean): void {
+    if (this._domCache.gauntletChrome === isGauntlet) return;
+    this._domCache.gauntletChrome = isGauntlet;
+    if (this.appEl?.dataset) {
+      this.appEl.dataset.gameMode = isGauntlet ? 'tactical_gauntlet' : 'standard';
+    }
+    if (this.buildTabsEl) this.buildTabsEl.hidden = isGauntlet;
+    if (this.btnTech) this.btnTech.hidden = isGauntlet;
+    if (this.productionGrid) this.productionGrid.hidden = isGauntlet;
+    if (this.sidebarFooterEl) this.sidebarFooterEl.hidden = isGauntlet;
+    if (this.powersBarEl) this.powersBarEl.hidden = isGauntlet;
+    if (this.btnHome) this.btnHome.hidden = isGauntlet;
+    if (this.btnHarv) this.btnHarv.hidden = isGauntlet;
+    if (this.ribbonResourcesEl) this.ribbonResourcesEl.hidden = isGauntlet;
+    if (this.gauntletSquadPanelEl) this.gauntletSquadPanelEl.hidden = !isGauntlet;
+    if (this.gauntletObjPillEl) this.gauntletObjPillEl.hidden = !isGauntlet;
+  }
+
+  handleGauntletSquadUnitClick(unitId: number): boolean {
+    if (!Number.isFinite(unitId)) return false;
+    this.cb.onUiClick?.();
+    if (typeof this.cb.onSelectUnit === 'function') {
+      this.cb.onSelectUnit(unitId, true);
+      return true;
+    }
+    const member = this._gauntletLastView?.squad.find((u) => u.id === unitId);
+    if (member) {
+      this.cb.onJumpToTarget?.({ x: member.x, z: member.z });
+      return true;
+    }
+    return false;
+  }
+
+  _updateGauntletHud(sim: HudSimLike, uiState: Record<string, any> = {}): void {
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
+    const selectedIds = Array.isArray(uiState.selectedIds) ? (uiState.selectedIds as number[]) : [];
+    const view = getGauntletHudViewState(sim, playerTeam, selectedIds, ignoreFog);
+    this._gauntletLastView = view;
+
+    this._setHidden('gauntletObjHidden', this.gauntletObjPillEl, !view.visible);
+    this._setHidden('gauntletSquadHidden', this.gauntletSquadPanelEl, !view.visible);
+    if (!view.visible) return;
+
+    if (this.gauntletObjPillEl) {
+      if (this._domCache.gauntletMedal !== view.medalPace) {
+        this._domCache.gauntletMedal = view.medalPace;
+        if (this.gauntletObjPillEl.dataset) this.gauntletObjPillEl.dataset.medal = view.medalPace;
+        if (this.gauntletMedalBadgeEl?.dataset) this.gauntletMedalBadgeEl.dataset.medal = view.medalPace;
+      }
+      this._setText('gauntletOpBadge', this.gauntletOpBadgeEl, view.operationName);
+      this._setText('gauntletMedalBadge', this.gauntletMedalBadgeEl, view.medalLabel);
+      this._setText('gauntletClockTimer', this.gauntletClockTimerEl, view.clockText);
+      const hasDrop = view.skydropReady > 0;
+      this._setHidden('gauntletDropHidden', this.gauntletSkydropBadgeEl, !hasDrop);
+      if (hasDrop) this._setText('gauntletDropText', this.gauntletSkydropBadgeEl, view.skydropText);
+
+      const objKey =
+        view.objectives
+          .map(
+            (o) =>
+              `${o.id}:${o.priority}:${o.completed ? 1 : 0}:${o.progressText}:${o.canJump ? 1 : 0}:${o.x ?? ''}:${o.z ?? ''}`
+          )
+          .join('|') +
+        ';cp=' +
+        view.checkpoints
+          .map((c) => `${c.id}:${c.reached ? 1 : 0}:${c.canJump ? 1 : 0}:${c.x ?? ''}:${c.z ?? ''}`)
+          .join('|');
+
+      if (this._domCache.gauntletObjKey !== objKey) {
+        this._domCache.gauntletObjKey = objKey;
+        const listEl = this.gauntletObjListEl;
+        if (listEl && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          while (this._gauntletObjPool.length < view.objectives.length) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'gauntlet-obj-row';
+            btn.setAttribute('role', 'listitem');
+            const pri = document.createElement('span');
+            pri.className = 'gauntlet-obj-pri';
+            const lbl = document.createElement('span');
+            lbl.className = 'gauntlet-obj-lbl';
+            const prog = document.createElement('span');
+            prog.className = 'gauntlet-obj-prog nm';
+            btn.append(pri, lbl, prog);
+            listEl.appendChild(btn);
+            this._gauntletObjPool.push({ btn, pri, lbl, prog, sig: '' });
+          }
+          for (let i = 0; i < this._gauntletObjPool.length; i++) {
+            const slot = this._gauntletObjPool[i];
+            if (i >= view.objectives.length) {
+              if (!slot.btn.hidden) slot.btn.hidden = true;
+              continue;
+            }
+            const o = view.objectives[i];
+            if (slot.btn.hidden) slot.btn.hidden = false;
+            const sig = `${o.id}|${o.priority}|${o.completed ? 1 : 0}|${o.label}|${o.progressText}|${o.canJump ? 1 : 0}|${o.x ?? ''}|${o.z ?? ''}`;
+            if (slot.sig !== sig) {
+              slot.sig = sig;
+              slot.btn.classList.toggle('is-done', o.completed);
+              slot.btn.classList.toggle('is-secondary', o.priority === 'secondary');
+              slot.btn.disabled = !o.canJump;
+              if (slot.btn.dataset) {
+                slot.btn.dataset.objectiveId = o.id;
+                if (o.canJump && o.x !== null && o.z !== null) {
+                  slot.btn.dataset.jumpX = String(o.x);
+                  slot.btn.dataset.jumpZ = String(o.z);
+                } else {
+                  delete slot.btn.dataset.jumpX;
+                  delete slot.btn.dataset.jumpZ;
+                }
+              }
+              slot.pri.textContent = o.priority === 'secondary' ? 'BONUS' : 'PRI';
+              slot.lbl.textContent = o.label;
+              slot.prog.textContent = o.progressText;
+            }
+          }
+        }
+
+        const cpRow = this.gauntletCheckpointsEl;
+        if (cpRow) {
+          this._setHidden('gauntletCpRowHidden', cpRow, view.checkpoints.length === 0);
+          if (
+            view.checkpoints.length > 0 &&
+            typeof document !== 'undefined' &&
+            typeof document.createElement === 'function'
+          ) {
+            while (this._gauntletCheckpointPool.length < view.checkpoints.length) {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'gauntlet-cp-chip';
+              const dot = document.createElement('span');
+              dot.className = 'gauntlet-cp-dot';
+              dot.setAttribute('aria-hidden', 'true');
+              const lbl = document.createElement('span');
+              lbl.className = 'gauntlet-cp-lbl';
+              btn.append(dot, lbl);
+              cpRow.appendChild(btn);
+              this._gauntletCheckpointPool.push({ btn, dot, lbl, sig: '' });
+            }
+            for (let i = 0; i < this._gauntletCheckpointPool.length; i++) {
+              const slot = this._gauntletCheckpointPool[i];
+              if (i >= view.checkpoints.length) {
+                if (!slot.btn.hidden) slot.btn.hidden = true;
+                continue;
+              }
+              const cp = view.checkpoints[i];
+              if (slot.btn.hidden) slot.btn.hidden = false;
+              const sig = `${cp.id}|${cp.reached ? 1 : 0}|${cp.canJump ? 1 : 0}|${cp.label}|${cp.x ?? ''}|${cp.z ?? ''}`;
+              if (slot.sig !== sig) {
+                slot.sig = sig;
+                slot.btn.classList.toggle('is-reached', cp.reached);
+                slot.btn.disabled = !cp.canJump;
+                if (slot.btn.dataset) {
+                  slot.btn.dataset.checkpointId = cp.id;
+                  if (cp.canJump && cp.x !== null && cp.z !== null) {
+                    slot.btn.dataset.jumpX = String(cp.x);
+                    slot.btn.dataset.jumpZ = String(cp.z);
+                  } else {
+                    delete slot.btn.dataset.jumpX;
+                    delete slot.btn.dataset.jumpZ;
+                  }
+                }
+                slot.lbl.textContent = cp.label;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (this.gauntletSquadPanelEl) {
+      this._setText(
+        'gauntletSquadCount',
+        this.gauntletSquadCountEl,
+        `${view.squadAlive} / ${view.squadInitial} · ${view.preservationPct}%`
+      );
+      const squadKey = view.squad
+        .map((u) => `${u.id}:${u.hp}:${u.maxHp}:${u.hpPct}:${u.selected ? 1 : 0}:${u.statusTags.join(',')}`)
+        .join('|');
+      if (this._domCache.gauntletSquadKey !== squadKey) {
+        this._domCache.gauntletSquadKey = squadKey;
+        const listEl = this.gauntletSquadListEl;
+        if (listEl && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          while (this._gauntletSquadPool.length < view.squad.length) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'gauntlet-squad-row';
+            btn.setAttribute('role', 'listitem');
+            const topRow = document.createElement('div');
+            topRow.className = 'gauntlet-squad-top';
+            const role = document.createElement('span');
+            role.className = 'gauntlet-squad-role';
+            const name = document.createElement('span');
+            name.className = 'gauntlet-squad-name';
+            const status = document.createElement('span');
+            status.className = 'gauntlet-squad-status';
+            const hpText = document.createElement('span');
+            hpText.className = 'gauntlet-squad-hp nm';
+            topRow.append(role, name, status, hpText);
+            const barTrack = document.createElement('div');
+            barTrack.className = 'gauntlet-squad-bar';
+            const barFill = document.createElement('div');
+            barFill.className = 'gauntlet-squad-fill';
+            barTrack.appendChild(barFill);
+            btn.append(topRow, barTrack);
+            listEl.appendChild(btn);
+            this._gauntletSquadPool.push({ btn, topRow, role, name, status, hpText, barTrack, barFill, sig: '' });
+          }
+          for (let i = 0; i < this._gauntletSquadPool.length; i++) {
+            const slot = this._gauntletSquadPool[i];
+            if (i >= view.squad.length) {
+              if (!slot.btn.hidden) slot.btn.hidden = true;
+              continue;
+            }
+            const u = view.squad[i];
+            if (slot.btn.hidden) slot.btn.hidden = false;
+            const statusStr = u.statusTags.join(' ');
+            const sig = `${u.id}|${u.roleTag}|${u.name}|${u.hp}|${u.maxHp}|${u.hpPct}|${u.hpTone}|${u.selected ? 1 : 0}|${statusStr}`;
+            if (slot.sig !== sig) {
+              slot.sig = sig;
+              slot.btn.classList.toggle('is-selected', u.selected);
+              slot.btn.setAttribute('aria-pressed', String(u.selected));
+              if (slot.btn.dataset) {
+                slot.btn.dataset.unitId = String(u.id);
+                slot.btn.dataset.unitType = u.type;
+                slot.btn.dataset.hpTone = u.hpTone;
+              }
+              slot.role.textContent = u.roleTag;
+              slot.name.textContent = u.name;
+              slot.status.textContent = statusStr;
+              slot.status.hidden = statusStr.length === 0;
+              slot.hpText.textContent = `${u.hpPct}%`;
+              slot.barFill.style.width = `${u.hpPct}%`;
+              if (slot.barFill.dataset) slot.barFill.dataset.tone = u.hpTone;
+            }
+          }
+        }
+      }
+    }
   }
 
   handleMonolithPillJump(): boolean {
