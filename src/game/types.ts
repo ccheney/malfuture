@@ -551,6 +551,7 @@ export interface GauntletCacheSpawnDef {
 }
 
 export interface GauntletScript {
+  operationId?: string;
   sectors?: GauntletSectorDef[];
   patrolRoutes?: GauntletPatrolRouteDef[];
   enemyPlacements?: GauntletEnemyPlacementDef[];
@@ -558,6 +559,8 @@ export interface GauntletScript {
   objectives?: Array<Partial<GauntletObjective>>;
   checkpoints?: Array<Partial<GauntletCheckpoint>>;
   caches?: GauntletCacheSpawnDef[];
+  blownBridgeIds?: string[];
+  medalThresholds?: Partial<GauntletMedalThresholds>;
 }
 
 export interface GauntletSectorSummary {

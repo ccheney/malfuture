@@ -1085,7 +1085,7 @@ function countRoadEndsNotAtPlace(mapData: MapDataFields): number {
   return deadEnds;
 }
 
-function isBlockingAuditPropType(type: string): boolean {
+export function isBlockingAuditPropType(type: string): boolean {
   return (
     !WAVE6_PASSABLE_PROP_TYPES.has(type) &&
     !WAVE7_PASSABLE_PROP_TYPES.has(type) &&
@@ -3012,5 +3012,492 @@ export function auditSiegeMap(mapData: MapDataFields): SiegeMapAuditReport {
     cryoLeaksCount: (mapData.cryoLeaks || []).length,
     salvageRelaysCount: (mapData.salvageNodes || []).length,
     techLandmarkTypes: [...new Set((mapData.techLandmarks || []).map((l) => l.type || l.kind))],
+  };
+}
+
+const GAUNTLET_BUILDING_FOOTPRINTS: Record<string, readonly [number, number]> = {
+  yard: [4, 4],
+  power: [3, 2],
+  refinery: [4, 3],
+  silo: [2, 2],
+  extractor: [3, 3],
+  alloysilo: [2, 2],
+  droidbay: [3, 2],
+  wall: [1, 1],
+  wallgate: [1, 1],
+  wallturret: [1, 1],
+  turret: [2, 2],
+  factory: [5, 3],
+  radar: [3, 2],
+  launchpad: [4, 4],
+  hive: [2, 2],
+  emptower: [2, 2],
+  repairbay: [4, 3],
+  sam: [2, 2],
+  tech: [4, 3],
+  helipad: [4, 3],
+  obelisk: [2, 2],
+  superweapon: [5, 4],
+  geotap: [3, 3],
+  sleeper: [1, 1],
+  relay_pylon: [2, 2],
+  aegis_dome: [3, 3],
+  wonder: [5, 5],
+};
+
+const GAUNTLET_POWER_DEFENSES = new Set(['obelisk', 'aegis_dome', 'emptower', 'sam', 'hive', 'radar', 'superweapon']);
+
+export interface GauntletMapAuditReport {
+  base: MapAuditReport;
+  hasGauntletScript: boolean;
+  sectorsCount: number;
+  unreachableSectorsCount: number;
+  checkpointsCount: number;
+  unreachableCheckpointsCount: number;
+  objectivesCount: number;
+  primaryObjectivesCount: number;
+  secondaryObjectivesCount: number;
+  unreachableObjectivesCount: number;
+  patrolRoutesCount: number;
+  invalidPatrolRoutesCount: number;
+  enemyPlacementsCount: number;
+  invalidBuildingPlacementsCount: number;
+  powerLinksCount: number;
+  brokenPowerLinksCount: number;
+  blackoutObjectivesCount: number;
+  unlinkedBlackoutObjectivesCount: number;
+  cachesCount: number;
+  unreachableCachesCount: number;
+  blownBridgeIdsCount: number;
+  unreachableBlownBridgeKiosksCount: number;
+  maxObjectiveWalkDist: number;
+}
+
+/**
+ * Validates Tactical Gauntlet scripted operation maps (#211):
+ * verifies every sector, checkpoint, objective, patrol route, cache, and blown bridge kiosk is reachable,
+ * every scripted building footprint is valid and non-overlapping, and every power-blackout puzzle links
+ * to live defenses without altering skirmish baselines.
+ */
+export function auditGauntletMap(mapData: MapDataFields): GauntletMapAuditReport {
+  const base = auditMap(mapData);
+  const size = mapData.size;
+  const tileSize = mapData.tileSize || 2;
+  const biomes = mapData.biomes;
+  const heights = mapData.heights;
+  const walkGrid = mapData.walkGrid;
+  const spawns = mapData.spawns || [];
+  const props = mapData.props || [];
+  const script = mapData.gauntletScript || null;
+
+  const allBlockedProps = new Uint8Array(size * size);
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (!p || !isBlockingAuditPropType(p.type)) continue;
+    const ptx = p.tx ?? Math.floor(p.x / tileSize);
+    const ptz = p.tz ?? Math.floor(p.z / tileSize);
+    for (const key of blockingFootprintTiles(p.type, ptx, ptz, size)) allBlockedProps[key] = 1;
+  }
+  const terrainSteps = buildTerrainStepMask(size, biomes, heights, walkGrid);
+  const allPropSteps = withBlockedTiles(terrainSteps, size, allBlockedProps);
+  const playerField =
+    spawns.length > 0
+      ? computeSpawnWalkCosts(mapData, spawns[0].tx, spawns[0].tz, allPropSteps, allBlockedProps)
+      : null;
+
+  const toTileCoord = (spec: {
+    tx?: number;
+    tz?: number;
+    x?: number;
+    z?: number;
+  }): { tx: number; tz: number } | null => {
+    if (
+      typeof spec.tx === 'number' &&
+      Number.isFinite(spec.tx) &&
+      typeof spec.tz === 'number' &&
+      Number.isFinite(spec.tz)
+    ) {
+      return { tx: Math.round(spec.tx), tz: Math.round(spec.tz) };
+    }
+    if (
+      typeof spec.x === 'number' &&
+      Number.isFinite(spec.x) &&
+      typeof spec.z === 'number' &&
+      Number.isFinite(spec.z)
+    ) {
+      return { tx: Math.floor(spec.x / tileSize), tz: Math.floor(spec.z / tileSize) };
+    }
+    return null;
+  };
+
+  const measureReach = (tx: number, tz: number, maxSearchRadius = 6): number => {
+    if (!playerField) return Infinity;
+    const direct = measureAnchorWalkDist(playerField.costs, size, tx, tz);
+    if (Number.isFinite(direct) && direct < WALK_INF) return direct;
+    let best = WALK_INF;
+    const r2 = maxSearchRadius * maxSearchRadius;
+    for (let dz = -maxSearchRadius; dz <= maxSearchRadius; dz++) {
+      const nz = Math.round(tz) + dz;
+      if (nz < 0 || nz >= size) continue;
+      for (let dx = -maxSearchRadius; dx <= maxSearchRadius; dx++) {
+        if (dx * dx + dz * dz > r2) continue;
+        const nx = Math.round(tx) + dx;
+        if (nx < 0 || nx >= size) continue;
+        const val = playerField.costs[nz * size + nx];
+        if (val < best) best = val;
+      }
+    }
+    return best < WALK_INF ? Math.round((best / 5) * 100) / 100 : Infinity;
+  };
+
+  if (!script || typeof script !== 'object') {
+    return {
+      base,
+      hasGauntletScript: false,
+      sectorsCount: 0,
+      unreachableSectorsCount: 0,
+      checkpointsCount: 0,
+      unreachableCheckpointsCount: 0,
+      objectivesCount: 0,
+      primaryObjectivesCount: 0,
+      secondaryObjectivesCount: 0,
+      unreachableObjectivesCount: 0,
+      patrolRoutesCount: 0,
+      invalidPatrolRoutesCount: 0,
+      enemyPlacementsCount: 0,
+      invalidBuildingPlacementsCount: 0,
+      powerLinksCount: 0,
+      brokenPowerLinksCount: 0,
+      blackoutObjectivesCount: 0,
+      unlinkedBlackoutObjectivesCount: 0,
+      cachesCount: 0,
+      unreachableCachesCount: 0,
+      blownBridgeIdsCount: 0,
+      unreachableBlownBridgeKiosksCount: 0,
+      maxObjectiveWalkDist: 0,
+    };
+  }
+
+  const sectors = Array.isArray(script.sectors) ? script.sectors : [];
+  let unreachableSectorsCount = 0;
+  for (const sec of sectors) {
+    const pt = toTileCoord(sec);
+    if (!pt || !Number.isFinite(measureReach(pt.tx, pt.tz, 6))) {
+      unreachableSectorsCount++;
+    }
+  }
+
+  const checkpoints = Array.isArray(script.checkpoints) ? script.checkpoints : [];
+  let unreachableCheckpointsCount = 0;
+  for (const cp of checkpoints) {
+    const pt = toTileCoord(cp);
+    if (!pt || !Number.isFinite(measureReach(pt.tx, pt.tz, 4))) {
+      unreachableCheckpointsCount++;
+    }
+  }
+
+  const patrolRoutes = Array.isArray(script.patrolRoutes) ? script.patrolRoutes : [];
+  let invalidPatrolRoutesCount = 0;
+  for (const route of patrolRoutes) {
+    const pts = Array.isArray(route.points) ? route.points : [];
+    if (pts.length < 2) {
+      invalidPatrolRoutesCount++;
+      continue;
+    }
+    let routeBad = false;
+    for (const wp of pts) {
+      const pt = toTileCoord(wp);
+      if (!pt || pt.tx < 0 || pt.tz < 0 || pt.tx >= size || pt.tz >= size) {
+        routeBad = true;
+        break;
+      }
+      if (!Number.isFinite(measureReach(pt.tx, pt.tz, 3))) {
+        routeBad = true;
+        break;
+      }
+    }
+    if (routeBad) invalidPatrolRoutesCount++;
+  }
+
+  const placements = Array.isArray(script.enemyPlacements) ? script.enemyPlacements : [];
+  let invalidBuildingPlacementsCount = 0;
+  const placedBuildings: Array<{
+    tx: number;
+    tz: number;
+    w: number;
+    h: number;
+    cx: number;
+    cz: number;
+    type: string;
+    sectorId: string;
+    powerTag?: string;
+    linkedPowerTag?: string;
+  }> = [];
+  const buildingOcc = new Uint8Array(size * size);
+  const salvageNodes = mapData.salvageNodes || [];
+
+  const tagPowers = new Map<string, number>();
+  const tagDefenses = new Map<string, number>();
+
+  for (const pl of placements) {
+    if (pl.kind !== 'building' && pl.kind !== 'sleeper') continue;
+    if (typeof pl.tx !== 'number' || typeof pl.tz !== 'number') {
+      if (pl.kind === 'building') invalidBuildingPlacementsCount++;
+      continue;
+    }
+    const baseTx: number = pl.tx;
+    const baseTz: number = pl.tz;
+    const fp = GAUNTLET_BUILDING_FOOTPRINTS[pl.type];
+    if (!fp) {
+      invalidBuildingPlacementsCount++;
+      continue;
+    }
+    const [w, h] = fp;
+    let bad = false;
+    if (baseTx < 1 || baseTz < 1 || baseTx + w > size - 1 || baseTz + h > size - 1) {
+      bad = true;
+    } else {
+      for (let dz = 0; dz < h && !bad; dz++) {
+        for (let dx = 0; dx < w && !bad; dx++) {
+          const bx = baseTx + dx;
+          const bz = baseTz + dz;
+          const idx = bz * size + bx;
+          const b = biomes[idx];
+          if (b === AUDIT_BIOME.SEEP || b === AUDIT_BIOME.WATER || (b === AUDIT_BIOME.CLIFF && walkGrid[idx] === 0)) {
+            bad = true;
+            break;
+          }
+          if (buildingOcc[idx]) {
+            bad = true;
+            break;
+          }
+          if (pl.type !== 'wall' && pl.type !== 'wallgate' && pl.type !== 'wallturret') {
+            for (let s = 0; s < salvageNodes.length; s++) {
+              if (Math.abs(bx - salvageNodes[s].tx) <= 1 && Math.abs(bz - salvageNodes[s].tz) <= 1) {
+                bad = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (bad) {
+      invalidBuildingPlacementsCount++;
+    } else {
+      for (let dz = 0; dz < h; dz++) {
+        for (let dx = 0; dx < w; dx++) {
+          buildingOcc[(baseTz + dz) * size + (baseTx + dx)] = 1;
+        }
+      }
+      placedBuildings.push({
+        tx: baseTx,
+        tz: baseTz,
+        w,
+        h,
+        cx: baseTx + w * 0.5,
+        cz: baseTz + h * 0.5,
+        type: pl.type,
+        sectorId: pl.sectorId || '',
+        powerTag: pl.powerTag,
+        linkedPowerTag: pl.linkedPowerTag,
+      });
+      if ((pl.type === 'power' || pl.type === 'geotap') && pl.powerTag) {
+        tagPowers.set(pl.powerTag, (tagPowers.get(pl.powerTag) || 0) + 1);
+      }
+      if (GAUNTLET_POWER_DEFENSES.has(pl.type) && pl.linkedPowerTag) {
+        tagDefenses.set(pl.linkedPowerTag, (tagDefenses.get(pl.linkedPowerTag) || 0) + 1);
+      }
+    }
+  }
+
+  const allPowerTags = new Set([...tagPowers.keys(), ...tagDefenses.keys()]);
+  const explicitPowerLinks = Array.isArray(script.powerLinks) ? script.powerLinks : [];
+  let brokenPowerLinksCount = 0;
+  for (const tag of allPowerTags) {
+    if ((tagPowers.get(tag) || 0) === 0 || (tagDefenses.get(tag) || 0) === 0) {
+      brokenPowerLinksCount++;
+    }
+  }
+  for (const link of explicitPowerLinks) {
+    const pCount = link.powerBuildingIds?.length || 0;
+    const dCount = link.defenseBuildingIds?.length || 0;
+    if ((pCount === 0 || dCount === 0) && !link.powerTag) {
+      brokenPowerLinksCount++;
+    }
+  }
+  const powerLinksCount = allPowerTags.size + explicitPowerLinks.length;
+
+  const objectives = Array.isArray(script.objectives) ? script.objectives : [];
+  let primaryObjectivesCount = 0;
+  let secondaryObjectivesCount = 0;
+  let unreachableObjectivesCount = 0;
+  let blackoutObjectivesCount = 0;
+  let unlinkedBlackoutObjectivesCount = 0;
+  let maxObjectiveWalkDist = 0;
+
+  const landmarks = mapData.techLandmarks || [];
+  const transformers = mapData.streetTransformers || [];
+  const radiusTiles = (radWorld?: number): number => Math.ceil((radWorld ?? 28) / tileSize);
+
+  for (const obj of objectives) {
+    if (obj.priority === 'secondary') secondaryObjectivesCount++;
+    else primaryObjectivesCount++;
+
+    const coord = toTileCoord(obj);
+    let objReachable = false;
+    let objDist = Infinity;
+
+    if (coord) {
+      const d = measureReach(coord.tx, coord.tz, 8);
+      if (Number.isFinite(d)) {
+        objReachable = true;
+        objDist = d;
+      }
+    }
+
+    if (!objReachable && Array.isArray(obj.targetLandmarkIds) && obj.targetLandmarkIds.length > 0) {
+      for (const id of obj.targetLandmarkIds) {
+        const lm = landmarks.find((l) => l.id === id);
+        if (lm) {
+          const d = measureReach(lm.tx, lm.tz, 6);
+          if (Number.isFinite(d)) {
+            objReachable = true;
+            objDist = Math.min(objDist, d);
+          }
+        }
+      }
+    }
+
+    if (!objReachable && Array.isArray(obj.targetSalvageIds) && obj.targetSalvageIds.length > 0) {
+      for (const sid of obj.targetSalvageIds) {
+        const sn = salvageNodes[sid - 1];
+        if (sn) {
+          const d = measureReach(sn.tx, sn.tz, 6);
+          if (Number.isFinite(d)) {
+            objReachable = true;
+            objDist = Math.min(objDist, d);
+          }
+        }
+      }
+    }
+
+    if (!objReachable) {
+      unreachableObjectivesCount++;
+    } else if (objDist > maxObjectiveWalkDist) {
+      maxObjectiveWalkDist = objDist;
+    }
+
+    if (obj.kind === 'blackout') {
+      blackoutObjectivesCount++;
+      let hasLiveDefenseLink = false;
+
+      if (Array.isArray(obj.targetTransformerIds) && obj.targetTransformerIds.length > 0) {
+        const matchedTfs = transformers.filter((tf) => obj.targetTransformerIds!.includes(tf.id));
+        for (const tf of matchedTfs) {
+          const nearDefense = placedBuildings.some(
+            (b) =>
+              (b.type === 'turret' || GAUNTLET_POWER_DEFENSES.has(b.type)) &&
+              Math.hypot(b.cx - tf.tx, b.cz - tf.tz) <= 5.5
+          );
+          if (nearDefense) {
+            hasLiveDefenseLink = true;
+            break;
+          }
+        }
+      } else {
+        const radT = radiusTiles(obj.radius);
+        const matchingPowers = placedBuildings.filter((b) => {
+          if (b.type !== 'power' && b.type !== 'geotap') return false;
+          if (!coord) return true;
+          return Math.hypot(b.cx - coord.tx, b.cz - coord.tz) <= radT;
+        });
+        for (const pwr of matchingPowers) {
+          if (pwr.powerTag && (tagDefenses.get(pwr.powerTag) || 0) > 0) {
+            hasLiveDefenseLink = true;
+            break;
+          }
+          if (
+            pwr.sectorId &&
+            placedBuildings.some((b) => b.sectorId === pwr.sectorId && GAUNTLET_POWER_DEFENSES.has(b.type))
+          ) {
+            hasLiveDefenseLink = true;
+            break;
+          }
+        }
+      }
+
+      if (!hasLiveDefenseLink) {
+        unlinkedBlackoutObjectivesCount++;
+      }
+    }
+  }
+
+  const caches = Array.isArray(script.caches) ? script.caches : [];
+  let unreachableCachesCount = 0;
+  for (const c of caches) {
+    const pt = toTileCoord(c);
+    if (!pt || !Number.isFinite(measureReach(pt.tx, pt.tz, 4))) {
+      unreachableCachesCount++;
+    }
+  }
+
+  const blownBridgeIds = Array.isArray(script.blownBridgeIds) ? script.blownBridgeIds : [];
+  let unreachableBlownBridgeKiosksCount = 0;
+  const bridges = mapData.bridges || [];
+  if (blownBridgeIds.length > 0 && playerField) {
+    const blownTileBlock = new Uint8Array(allBlockedProps);
+    const matchedBridges: typeof bridges = [];
+    for (const bid of blownBridgeIds) {
+      const br = bridges.find((item) => item.id === bid);
+      if (!br) {
+        unreachableBlownBridgeKiosksCount++;
+        continue;
+      }
+      matchedBridges.push(br);
+      for (const t of br.tiles || []) {
+        blownTileBlock[t.tz * size + t.tx] = 1;
+      }
+    }
+    const blownSteps = withBlockedTiles(terrainSteps, size, blownTileBlock);
+    const blownField =
+      spawns.length > 0 ? computeSpawnWalkCosts(mapData, spawns[0].tx, spawns[0].tz, blownSteps, blownTileBlock) : null;
+    for (const br of matchedBridges) {
+      if (!blownField) {
+        unreachableBlownBridgeKiosksCount++;
+        continue;
+      }
+      const dKiosk = measureAnchorWalkDist(blownField.costs, size, br.kioskTx, br.kioskTz);
+      const dSpan = measureAnchorWalkDist(blownField.costs, size, br.tx, br.tz);
+      if (!Number.isFinite(Math.min(dKiosk, dSpan))) {
+        unreachableBlownBridgeKiosksCount++;
+      }
+    }
+  }
+
+  return {
+    base,
+    hasGauntletScript: true,
+    sectorsCount: sectors.length,
+    unreachableSectorsCount,
+    checkpointsCount: checkpoints.length,
+    unreachableCheckpointsCount,
+    objectivesCount: objectives.length,
+    primaryObjectivesCount,
+    secondaryObjectivesCount,
+    unreachableObjectivesCount,
+    patrolRoutesCount: patrolRoutes.length,
+    invalidPatrolRoutesCount,
+    enemyPlacementsCount: placements.length,
+    invalidBuildingPlacementsCount,
+    powerLinksCount,
+    brokenPowerLinksCount,
+    blackoutObjectivesCount,
+    unlinkedBlackoutObjectivesCount,
+    cachesCount: caches.length,
+    unreachableCachesCount,
+    blownBridgeIdsCount: blownBridgeIds.length,
+    unreachableBlownBridgeKiosksCount,
+    maxObjectiveWalkDist,
   };
 }

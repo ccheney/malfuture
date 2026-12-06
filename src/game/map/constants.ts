@@ -10,6 +10,7 @@ import {
   type CoverField,
   type Crossing,
   type CrossingKind,
+  type GauntletScript,
   type Link,
   type LinkClass,
   type MapFields,
@@ -50,6 +51,12 @@ export const SIEGE_MAP_SEEDS: Record<string, number> = {
   iron_bastion: 19602,
 };
 
+export const GAUNTLET_MAP_SEEDS: Record<string, number> = {
+  gauntlet_blackout: 21101,
+  gauntlet_cryo_pass: 21102,
+  gauntlet_causeway: 21103,
+};
+
 export {
   MAPGEN_VERSION,
   WAVE2_MAPS,
@@ -62,6 +69,7 @@ export {
   type CoverField,
   type Crossing,
   type CrossingKind,
+  type GauntletScript,
   type Link,
   type LinkClass,
   type MapFields,
@@ -300,6 +308,8 @@ export const MAP_SEEDS: Record<string, number> = {
   ...NOMAD_MAP_SEEDS,
   // Monolith Siege asymmetric fortress maps
   ...SIEGE_MAP_SEEDS,
+  // Tactical Gauntlet RTT puzzle operations
+  ...GAUNTLET_MAP_SEEDS,
 };
 
 export const LEGACY_2P_MAPS = new Set(['rustbasin', 'bridgehead', 'caldera']);
@@ -538,6 +548,7 @@ export interface LegacyMapRecipe {
   breachPortals?: SiegePortalDef[];
   survival?: boolean;
   siege?: boolean;
+  gauntlet?: boolean;
   oasisBasins?: OasisBasinDef[];
   roleSpawns?: RoleSpawns;
   citadelBlueprint?: CitadelBlueprintHint;
@@ -568,6 +579,7 @@ export interface LegacyMapContext {
   breachPortals?: SiegePortalDef[];
   survival?: boolean;
   siege?: boolean;
+  gauntlet?: boolean;
   oasisBasins?: OasisBasinDef[];
   roleSpawns?: RoleSpawns;
   citadelBlueprint?: CitadelBlueprintHint;
@@ -711,9 +723,11 @@ export interface MapDataFields {
   breachPortals?: SiegePortalDef[];
   survival?: boolean;
   siege?: boolean;
+  gauntlet?: boolean;
   oasisBasins?: OasisBasinDef[];
   roleSpawns?: RoleSpawns;
   citadelBlueprint?: CitadelBlueprintHint;
+  gauntletScript?: GauntletScript | null;
   _baseCornerR?: Float32Array;
   _baseCornerG?: Float32Array;
   _baseCornerB?: Float32Array;
