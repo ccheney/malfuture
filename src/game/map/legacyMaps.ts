@@ -28,6 +28,7 @@ import { applyWave1Recipe } from './presetsWave1.js';
 import { applyWave2Recipe } from './presetsWave2.js';
 import { applySurvivalRecipe } from './presetsSurvival.js';
 import { applyNomadRecipe } from './presetsNomad.js';
+import { applySiegeRecipe } from './presetsSiege.js';
 
 function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
   const {
@@ -590,7 +591,13 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
   return false;
 }
 
-export function runLegacyMapRecipe(id: string, seed: number, reqPlayers: number | null, GS: number): LegacyMapRecipe {
+export function runLegacyMapRecipe(
+  id: string,
+  seed: number,
+  reqPlayers: number | null,
+  GS: number,
+  opts?: { siegeSplit?: '1v1' | '1v2' | '2v2' | '1v3' } | null
+): LegacyMapRecipe {
   const GC = GS * 0.5;
   const GN = GS * GS;
   const heights = new Float32Array(GN);
@@ -605,6 +612,7 @@ export function runLegacyMapRecipe(id: string, seed: number, reqPlayers: number 
     id,
     seed,
     reqPlayers,
+    siegeSplit: opts?.siegeSplit,
     GS,
     GC,
     GN,
@@ -634,6 +642,7 @@ export function runLegacyMapRecipe(id: string, seed: number, reqPlayers: number 
     applyWave2Recipe,
     applySurvivalRecipe,
     applyNomadRecipe,
+    applySiegeRecipe,
   ]) {
     if (applyRecipe(ctx)) break;
   }
@@ -655,6 +664,9 @@ export function runLegacyMapRecipe(id: string, seed: number, reqPlayers: number 
     starterClusters: ctx.starterClusters,
     breachPortals: ctx.breachPortals,
     survival: ctx.survival,
+    siege: ctx.siege,
     oasisBasins: ctx.oasisBasins,
+    roleSpawns: ctx.roleSpawns,
+    citadelBlueprint: ctx.citadelBlueprint,
   };
 }

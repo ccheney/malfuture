@@ -649,6 +649,27 @@ export interface GauntletState {
   outcome: 'ongoing' | 'victory' | 'defeat';
 }
 export type SiegeRole = 'attacker' | 'defender';
+export type MonolithSiegeSplit = '1v1' | '1v2' | '2v2' | '1v3';
+
+export interface CitadelBlueprintStructureHint {
+  type: string;
+  tx?: number;
+  tz?: number;
+  dx?: number;
+  dz?: number;
+}
+
+export interface CitadelBlueprintHint {
+  centerTx?: number;
+  centerTz?: number;
+  radius?: number;
+  structures?: CitadelBlueprintStructureHint[];
+}
+
+export interface RoleSpawns {
+  defender: Array<{ tx: number; tz: number; team?: number; height?: number }>;
+  attacker: Array<{ tx: number; tz: number; team?: number; height?: number }>;
+}
 export type MonolithSiegeDurationSec = 900 | 1200 | 1500;
 export type CitadelTier = 'standard' | 'fortified';
 export type MonolithDefenderResources = 'standard' | 'boosted' | 'abundant';
@@ -1499,11 +1520,8 @@ export interface SimulationLike {
     worldGraph?: WorldGraph;
     coverFields?: CoverField[];
     breachPortals?: SiegePortalDef[];
-    roleSpawns?: {
-      defender?: Array<{ tx: number; tz: number }>;
-      attacker?: Array<{ tx: number; tz: number }>;
-    };
-    citadelBlueprint?: Record<string, unknown>;
+    roleSpawns?: RoleSpawns;
+    citadelBlueprint?: CitadelBlueprintHint | Record<string, unknown>;
     gauntletScript?: GauntletScript | null;
     oasisBasins?: Array<{ id?: string; tx: number; tz: number; x?: number; z?: number; radius?: number }>;
     worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };

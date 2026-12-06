@@ -5,6 +5,8 @@
 import { MAP_SIZE, SeededRNG, clamp, lerp } from '../../engine/math.js';
 import {
   MAPGEN_VERSION,
+  type CitadelBlueprintHint,
+  type CitadelBlueprintStructureHint,
   type CoverField,
   type Crossing,
   type CrossingKind,
@@ -14,8 +16,10 @@ import {
   type MapId,
   type MapLandUseZones,
   type MapTheme,
+  type MonolithSiegeSplit,
   type Place,
   type PlaceKind,
+  type RoleSpawns,
   type SceneSite,
   type SiegePortalDef,
   type WorldGraph,
@@ -41,6 +45,11 @@ export const NOMAD_MAP_SEEDS: Record<string, number> = {
   caravan_wastes: 20101,
 };
 
+export const SIEGE_MAP_SEEDS: Record<string, number> = {
+  monolith_citadel: 19601,
+  iron_bastion: 19602,
+};
+
 export {
   MAPGEN_VERSION,
   WAVE2_MAPS,
@@ -48,6 +57,8 @@ export {
   WAVE2_MAP_BY_ID,
   WAVE2_HAZARD_CONFIG,
   EXPANSION_MAPS,
+  type CitadelBlueprintHint,
+  type CitadelBlueprintStructureHint,
   type CoverField,
   type Crossing,
   type CrossingKind,
@@ -55,8 +66,10 @@ export {
   type LinkClass,
   type MapFields,
   type MapLandUseZones,
+  type MonolithSiegeSplit,
   type Place,
   type PlaceKind,
+  type RoleSpawns,
   type SceneSite,
   type SiegePortalDef,
   type WorldGraph,
@@ -285,6 +298,8 @@ export const MAP_SEEDS: Record<string, number> = {
   ...SURVIVAL_MAP_SEEDS,
   // Nomadic Protocol signature maps
   ...NOMAD_MAP_SEEDS,
+  // Monolith Siege asymmetric fortress maps
+  ...SIEGE_MAP_SEEDS,
 };
 
 export const LEGACY_2P_MAPS = new Set(['rustbasin', 'bridgehead', 'caldera']);
@@ -301,6 +316,7 @@ export interface WorldTilePoint extends TilePoint {
 
 export interface SpawnPoint extends TilePoint {
   team?: number;
+  height?: number;
 }
 
 export interface SeepNode extends TilePoint {
@@ -521,13 +537,17 @@ export interface LegacyMapRecipe {
   starterClusters?: TilePoint[];
   breachPortals?: SiegePortalDef[];
   survival?: boolean;
+  siege?: boolean;
   oasisBasins?: OasisBasinDef[];
+  roleSpawns?: RoleSpawns;
+  citadelBlueprint?: CitadelBlueprintHint;
 }
 
 export interface LegacyMapContext {
   id: string;
   seed: number;
   reqPlayers: number | null;
+  siegeSplit?: MonolithSiegeSplit;
   GS: number;
   GC: number;
   GN: number;
@@ -547,11 +567,15 @@ export interface LegacyMapContext {
   starterClusters?: TilePoint[];
   breachPortals?: SiegePortalDef[];
   survival?: boolean;
+  siege?: boolean;
   oasisBasins?: OasisBasinDef[];
+  roleSpawns?: RoleSpawns;
+  citadelBlueprint?: CitadelBlueprintHint;
 }
 
 export interface ProceduralMapOptions {
   players?: number;
+  siegeSplit?: MonolithSiegeSplit;
   theme?: string;
   resources?: string;
   urbanDensity?: string;
@@ -686,7 +710,10 @@ export interface MapDataFields {
   generationMetrics?: MapGenerationMetrics;
   breachPortals?: SiegePortalDef[];
   survival?: boolean;
+  siege?: boolean;
   oasisBasins?: OasisBasinDef[];
+  roleSpawns?: RoleSpawns;
+  citadelBlueprint?: CitadelBlueprintHint;
   _baseCornerR?: Float32Array;
   _baseCornerG?: Float32Array;
   _baseCornerB?: Float32Array;
