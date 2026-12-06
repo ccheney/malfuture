@@ -931,26 +931,26 @@
 
       <form id="skirmish-form" method="dialog" class="dialog-body lobby-body fs-form">
         <div id="setup-mp-bar-slot">
-          <!-- Multiplayer (P2P) Live Room Bar & Shared Direct SDP Drawer (until #286) -->
-          <section id="mp-bar" class="mp-bar" hidden aria-label="Multiplayer Connection">
-          <div id="mp-live-bar" class="mp-row mp-live-row" hidden>
-            <div class="mp-live-left">
-              <button type="button" id="mp-room-code-badge" class="mp-room-badge">MALF-XXXX</button>
-              <button type="button" id="btn-mp-copy-code" class="comic-btn mp-mini-btn">Copy Code</button>
-              <button type="button" id="btn-mp-copy-link" class="comic-btn mp-mini-btn">COPY INVITE LINK</button>
-              <span id="mp-status-pill" class="mp-status-pill" aria-live="polite">Hosting · 1/2 · 0ms</span>
-              <span id="mp-snap-badge" class="mp-status-pill" hidden title="Fast connection setup, and how long the link took to open">FAST LINK: OFF</span>
-              <button type="button" id="btn-mp-public-toggle" class="comic-btn mp-mini-btn mp-public-toggle" hidden title="Toggle listing in Open Lobbies">PRIVATE</button>
-              <button type="button" id="btn-mp-spectator-host" class="comic-btn mp-mini-btn" hidden aria-pressed="false" title="Host without occupying a player slot">HOST AS OBSERVER: OFF</button>
+          <!-- Multiplayer (P2P) Live Room Bar & Shared Direct SDP Drawer -->
+          <section id="mp-bar" class="mp-bar" hidden aria-label="Room">
+          <div id="mp-live-bar" class="mp-row mp-live-row mp-rb" hidden>
+            <button type="button" id="mp-room-code-badge" class="mp-room-badge nm" aria-label="Copy room code" title="Click to copy room code"><span class="mp-btn-label">MALF-XXXX</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5h7v7h-7zM3.5 10.5v-7h7"/></svg></button>
+            <button type="button" id="btn-mp-copy-code" class="bt mp-mini-btn"><span class="mp-btn-label">COPY CODE</span></button>
+            <button type="button" id="btn-mp-copy-link" class="bt mp-mini-btn"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2a2.5 2.5 0 0 0-3.5-3.5l-.8.8M9 7a2.5 2.5 0 0 0-3.5 0l-2 2a2.5 2.5 0 0 0 3.5 3.5l.8-.8"/></svg><span class="mp-btn-label">COPY INVITE LINK</span></button>
+            <span id="mp-status-pill" class="mp-status-pill mp-pill" aria-live="polite">HOSTING · 1/2</span>
+            <span id="mp-snap-badge" class="mp-pill mp-snap-badge" hidden title="Fast connection setup, and how long the link took to open">FAST LINK: OFF</span>
+            <span id="mp-bar-divider" class="mp-vr" aria-hidden="true" hidden></span>
+            <div id="mp-public-group" class="seg mp-rb-seg" role="group" aria-label="Room listing" hidden>
+              <button type="button" id="btn-mp-public-toggle" class="bt mp-public-toggle" aria-pressed="false" title="List room in Open Lobbies">PUBLIC</button>
+              <button type="button" id="btn-mp-private-toggle" class="bt on" aria-pressed="true" title="Private room (invite code only)">PRIVATE</button>
             </div>
-            <div class="mp-live-right">
-              <div class="mp-field-inline">
-                <label for="mp-callsign-live" class="mp-inline-label">Callsign</label>
-                <input type="text" id="mp-callsign-live" class="lobby-seed-input mp-callsign-live-input" value="Commander" maxlength="28" spellcheck="false" autocomplete="off" placeholder="Commander">
-              </div>
-              <button type="button" id="btn-mp-sdp-toggle-live" class="comic-btn mp-mini-btn" aria-expanded="false" title="Connect by swapping invite codes by hand">Manual Invite ▾</button>
-              <button type="button" id="btn-mp-leave" class="comic-btn mp-mini-btn danger-btn">Leave Room</button>
-            </div>
+            <span id="mp-spectator-host-label" class="fs-rl3 mp-obs-label" hidden>HOST AS OBSERVER</span>
+            <button type="button" id="btn-mp-spectator-host" class="mp-sw" role="switch" hidden aria-checked="false" aria-label="Host as observer" title="Host without occupying a player slot"></button>
+            <button type="button" id="btn-mp-sdp-toggle-live" class="bt mp-manual-btn" aria-expanded="false" title="Connect by swapping invite codes by hand">MANUAL <svg class="mp-rot" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></button>
+            <button type="button" id="btn-mp-leave" class="bt dg mp-leave-btn"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3H13v10H9.5M10 8H3M6 5L3 8l3 3"/></svg>LEAVE ROOM</button>
+          </div>
+          <div id="mp-callsign-live-dock" hidden>
+            <input type="text" id="mp-callsign-live" class="fc-cin mp-callsign-live-input" value="Commander" maxlength="28" spellcheck="false" autocomplete="off" placeholder="Commander" aria-label="Callsign">
           </div>
 
           <div id="setup-mp-sdp-slot">
@@ -1050,15 +1050,16 @@
 
               <section id="lobby-faction-brief" class="lobby-panel lobby-faction-brief fc-fb" aria-label="Selected Faction Brief" aria-live="polite"></section>
 
-              <section id="mp-chat-panel" class="lobby-panel mp-chat-panel fc-chat" hidden aria-label="Multiplayer Lobby Chat">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                  <span class="mp-inline-label">Lobby Comms</span>
-                  <button type="button" id="btn-mp-chat-translate" class="comic-btn mp-mini-btn" aria-pressed="true" title="Toggle Auto-Translated vs Original Lobby Chat" style="height:22px;padding:0 8px;font-size:10.5px;">Translated</button>
+              <section id="mp-chat-panel" class="lobby-panel mp-chat-panel fc-chat" hidden aria-label="Lobby Comms">
+                <div class="mp-chh">
+                  <span class="lb mp-chh-title">LOBBY COMMS</span>
+                  <span class="fs-rl3 mp-chh-tr-label">TRANSLATED</span>
+                  <button type="button" id="btn-mp-chat-translate" class="mp-sw on" role="switch" aria-checked="true" aria-pressed="true" aria-label="Translate messages" title="Toggle Auto-Translated vs Original Lobby Chat"></button>
                 </div>
                 <div id="mp-chat-log" class="mp-chat-log" role="log" aria-live="polite"></div>
                 <div class="mp-chat-input-row">
-                  <input type="text" id="mp-chat-input" class="lobby-seed-input mp-chat-input" maxlength="200" autocomplete="off" placeholder="Send lobby message (Enter)...">
-                  <button type="button" id="btn-mp-chat-send" class="comic-btn mp-mini-btn">Send</button>
+                  <input type="text" id="mp-chat-input" class="mp-in mp-chat-input" maxlength="200" autocomplete="off" aria-label="Lobby message" placeholder="Send lobby message (Enter)...">
+                  <button type="button" id="btn-mp-chat-send" class="bt mp-chat-send-btn"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h10M9 4.5L12.5 8 9 11.5"/></svg>SEND</button>
                 </div>
               </section>
             </div>
@@ -1242,10 +1243,10 @@
           <div class="lobby-actions-right">
             <div id="lobby-summary-pill" class="lobby-summary-pill fs-sum nm" aria-live="polite">2P · Rustbasin Gulch · 1v1 · $1,500</div>
             <span class="fs-ft-spacer" aria-hidden="true"></span>
-            <span id="mp-offline-hint" class="mp-footer-hint" hidden>Host or join a room above</span>
-            <span id="mp-guest-wait-label" class="mp-footer-hint" hidden>Waiting for host to launch...</span>
-            <button type="button" id="btn-mp-ready" class="bt" hidden>Ready</button>
-            <button type="button" id="btn-mp-launch" class="bt pr fs-dep lobby-deploy-btn" hidden>Launch Match</button>
+            <span id="mp-ready-count" class="nm mp-ready-count" hidden aria-live="polite">0 / 0 READY</span>
+            <span id="mp-guest-wait-label" class="mp-footer-hint" hidden>WAITING FOR HOST TO LAUNCH…</span>
+            <button type="button" id="btn-mp-ready" class="bt mp-ready-btn" hidden aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg><span class="mp-btn-label">READY UP</span></button>
+            <button type="button" id="btn-mp-launch" class="bt pr fs-dep lobby-deploy-btn" hidden>LAUNCH MATCH</button>
             <button type="button" id="btn-guided-skirmish" class="bt fs-guided lobby-guided-btn" title="Start the current setup with the First-Match Coach on">
               <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2"/><path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15"/></svg>GUIDED SKIRMISH
             </button>
