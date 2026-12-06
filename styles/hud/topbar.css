@@ -2154,3 +2154,152 @@ body.observer-mode .doomsday-stack {
 :root[data-reduced-motion='true'] .nomadic-caravan-pill[data-reserve-tone='danger'] .nomadic-action-btn {
   animation: none !important;
 }
+
+/* ---- Monolith Siege Topbar Siege Clock & Citadel Integrity Pill (#198) ---- */
+.monolith-siege-pill {
+  --monolith-accent: #ff6b4a;
+  --monolith-ok: #2cf6ff;
+  --monolith-warn: var(--amber);
+  --monolith-danger: var(--vermilion);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 224px;
+  max-width: 268px;
+  padding: 7px 10px 8px;
+  border-left: 3px solid var(--monolith-accent);
+  cursor: pointer;
+}
+
+.monolith-siege-pill[hidden] {
+  display: none;
+}
+
+.monolith-siege-pill[data-role='defender'] {
+  border-left-color: var(--monolith-ok);
+}
+
+.monolith-siege-pill[data-phase='outer_bailey'] {
+  border-left-color: var(--monolith-warn);
+}
+
+.monolith-siege-pill[data-phase='inner_keep'],
+.monolith-siege-pill[data-phase='collapsed'] {
+  border-left-color: var(--monolith-danger);
+}
+
+.monolith-siege-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.monolith-role-badge {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--chalk);
+}
+
+.monolith-siege-pill[data-role='defender'] .monolith-role-badge {
+  color: #aaf4ff;
+  border-color: rgba(44, 246, 255, 0.45);
+}
+
+.monolith-siege-pill[data-role='attacker'] .monolith-role-badge {
+  color: #ffd1c2;
+  border-color: rgba(255, 107, 74, 0.55);
+}
+
+.monolith-phase-badge {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.monolith-phase-badge[data-phase='outer_bailey'] {
+  border-color: rgba(245, 185, 59, 0.72);
+  color: #ffeaaf;
+}
+
+.monolith-phase-badge[data-phase='inner_keep'],
+.monolith-phase-badge[data-phase='collapsed'] {
+  border-color: rgba(255, 71, 87, 0.8);
+  color: #ffd0d5;
+  background: rgba(255, 71, 87, 0.16);
+}
+
+.monolith-phase-badge[data-phase='relief'] {
+  border-color: rgba(139, 255, 84, 0.75);
+  color: #dcffd0;
+}
+
+.monolith-clock-timer {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+}
+
+.monolith-clock-bar {
+  height: 4px;
+}
+
+.monolith-clock-fill {
+  width: 100%;
+  background: var(--monolith-ok);
+  transition: width 120ms linear;
+}
+
+.monolith-siege-pill[data-role='attacker'] .monolith-clock-fill {
+  background: var(--monolith-accent);
+}
+
+.monolith-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.monolith-meter-row {
+  display: grid;
+  grid-template-columns: 44px 1fr 34px;
+  align-items: center;
+  gap: 6px;
+}
+
+.monolith-meter-lbl {
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.monolith-meter-bar {
+  height: 4px;
+}
+
+.monolith-meter-val {
+  font-size: 10px;
+  font-weight: 700;
+  text-align: right;
+  color: var(--chalk);
+}
+
+.monolith-outer-fill {
+  width: 100%;
+  background: var(--monolith-warn);
+  transition: width 120ms linear;
+}
+
+.monolith-keep-fill {
+  width: 100%;
+  background: var(--monolith-ok);
+  transition: width 120ms linear;
+}
+
+.monolith-siege-pill[data-phase='inner_keep'] .monolith-keep-fill,
+.monolith-siege-pill[data-phase='collapsed'] .monolith-keep-fill {
+  background: var(--monolith-danger);
+}

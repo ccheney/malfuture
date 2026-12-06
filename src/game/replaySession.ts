@@ -191,6 +191,18 @@ export interface TimelineSimLike {
       activeOases?: Array<{ id?: number; x?: number; z?: number }>;
     };
   } | null;
+  monolithSiege?: {
+    active?: boolean;
+    reliefArrived?: boolean;
+    citadelCenter?: { x?: number; z?: number } | null;
+    computeIntegrity?: () => { phase?: string };
+    getState?: () => {
+      active?: boolean;
+      reliefArrived?: boolean;
+      citadelCenter?: { x?: number; z?: number } | null;
+      integrity?: { phase?: string };
+    };
+  } | null;
   alertPings?: ArrayLike<
     | {
         kind?: string;
@@ -222,6 +234,8 @@ export class ReplayEventTracker {
   lastDoomsdayAnnouncementSeq = 0;
   lastNomadicRelocations = new Map<number, number>();
   seenOasisIds = new Set<number>();
+  lastMonolithPhase: string | null = null;
+  lastMonolithRelief = false;
 
   reset(): void {
     this.defeated.clear();
@@ -233,6 +247,8 @@ export class ReplayEventTracker {
     this.lastDoomsdayAnnouncementSeq = 0;
     this.lastNomadicRelocations.clear();
     this.seenOasisIds.clear();
+    this.lastMonolithPhase = null;
+    this.lastMonolithRelief = false;
   }
 
   collect(sim: TimelineSimLike): ReplayTimelineEvent[] {
@@ -443,6 +459,57 @@ export class ReplayEventTracker {
           label: 'STARFIRE OASIS BLOOM',
           ...(typeof o.x === 'number' && Number.isFinite(o.x) ? { x: o.x } : {}),
           ...(typeof o.z === 'number' && Number.isFinite(o.z) ? { z: o.z } : {}),
+        });
+      }
+    }
+
+    const ms = sim.monolithSiege;
+    const msActive = Boolean(ms && ms.active !== false && (sim.gameMode === 'monolith_siege' || ms.active));
+    if (ms && msActive) {
+      const msState = typeof ms.getState === 'function' ? ms.getState() : null;
+      const phase = msState?.integrity?.phase ?? ms.computeIntegrity?.()?.phase ?? 'intact';
+      const relief = Boolean(msState?.reliefArrived ?? ms.reliefArrived);
+      const cc = msState?.citadelCenter ?? ms.citadelCenter ?? null;
+      const pos =
+        cc && typeof cc.x === 'number' && Number.isFinite(cc.x) && typeof cc.z === 'number' && Number.isFinite(cc.z)
+          ? { x: cc.x, z: cc.z }
+          : {};
+      const prevPhase = this.lastMonolithPhase;
+      if (prevPhase === null) {
+        this.lastMonolithPhase = phase;
+      }
+      if (phase === 'outer_bailey' && (prevPhase === null || prevPhase === 'intact')) {
+        this.lastMonolithPhase = 'outer_bailey';
+        out.push({
+          tick: sim.tick,
+          type: 'citadel_breach',
+          label: 'OUTER BAILEY BREACHED',
+          ...pos,
+        });
+      } else if (phase === 'inner_keep' && prevPhase !== 'inner_keep' && prevPhase !== 'collapsed') {
+        this.lastMonolithPhase = 'inner_keep';
+        out.push({
+          tick: sim.tick,
+          type: 'citadel_breach',
+          label: 'INNER KEEP BREACHED',
+          ...pos,
+        });
+      } else if (phase === 'collapsed' && prevPhase !== 'collapsed') {
+        this.lastMonolithPhase = 'collapsed';
+        out.push({
+          tick: sim.tick,
+          type: 'citadel_breach',
+          label: 'CITADEL COLLAPSED',
+          ...pos,
+        });
+      }
+      if (relief && !this.lastMonolithRelief) {
+        this.lastMonolithRelief = true;
+        out.push({
+          tick: sim.tick,
+          type: 'citadel_breach',
+          label: 'ORBITAL RELIEF ARRIVED',
+          ...pos,
         });
       }
     }

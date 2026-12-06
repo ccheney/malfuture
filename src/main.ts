@@ -55,11 +55,13 @@ import {
   MAPS,
   SURVIVAL_MAP_BY_ID,
   NOMAD_MAP_BY_ID,
+  SIEGE_MAP_BY_ID,
   BUILDINGS,
   UNITS,
   RESEARCH,
   POWERS,
   normalizeSiegeConfig,
+  normalizeMonolithSiegeConfig,
   normalizeSuperweaponRaceConfig,
   normalizeNomadicConfig,
   getDefName,
@@ -148,6 +150,7 @@ import { createMatchIntroOverlay, installMatchIntroInputGuard } from './ui/match
 import { installSafariHintGuard, installAnchoredContainerQueries } from './ui/popoverHelpers.js';
 import {
   NetSession,
+  deriveMonolithSiegeSplit,
   type ChatScope,
   type HostSlotPatch,
   type LobbyConfigPatch,
@@ -203,10 +206,12 @@ import type {
   BuildingDef,
   FactionId,
   GameModeId,
+  MonolithSiegeConfig,
   NomadicConfig,
   PowerDef,
   ResearchDef,
   SiegeConfig,
+  SiegeRole,
   SimulationLike,
   SuperweaponRaceConfig,
   UnitDef,
@@ -253,6 +258,7 @@ interface MatchSlotOpt {
   faction?: string;
   difficulty?: string;
   isWaveDirector?: boolean;
+  siegeRole?: SiegeRole;
   [key: string]: unknown;
 }
 
@@ -295,6 +301,7 @@ interface MatchOpts {
   mutators?: Record<string, unknown> | null;
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
+  monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
   slots?: MatchSlotOpt[] | null;
@@ -2459,12 +2466,18 @@ async function main(): Promise<void> {
         : null;
     const rawSlots = slotsWithNames;
     const siegeFallbackMode = opts.siegeConfig ? 'siege_protocol' : undefined;
+    const monolithFallbackMode = opts.monolithSiegeConfig ? 'monolith_siege' : undefined;
     const superweaponFallbackMode = opts.superweaponConfig ? 'superweapon_race' : undefined;
     const nomadicFallbackMode = opts.nomadicConfig ? 'nomadic_mcv' : undefined;
-    const gameMode = opts.gameMode || siegeFallbackMode || superweaponFallbackMode || nomadicFallbackMode;
+    const gameMode =
+      opts.gameMode || siegeFallbackMode || monolithFallbackMode || superweaponFallbackMode || nomadicFallbackMode;
     const siegeConfig =
       gameMode === 'siege_protocol'
         ? normalizeSiegeConfig(opts.siegeConfig || currentMatchOpts.siegeConfig)
+        : undefined;
+    const monolithSiegeConfig =
+      gameMode === 'monolith_siege'
+        ? normalizeMonolithSiegeConfig(opts.monolithSiegeConfig || currentMatchOpts.monolithSiegeConfig)
         : undefined;
     const superweaponConfig =
       gameMode === 'superweapon_race'
@@ -2487,6 +2500,14 @@ async function main(): Promise<void> {
           )
         : undefined;
     const nomadicPlayerCount = NOMAD_MAP_BY_ID[mapId] && rawSlots && rawSlots.length > 0 ? rawSlots.length : undefined;
+    const monolithPlayerCount =
+      gameMode === 'monolith_siege' && SIEGE_MAP_BY_ID[mapId] && rawSlots && rawSlots.length >= 2
+        ? Math.max(2, Math.min(4, rawSlots.length))
+        : undefined;
+    const monolithSplit =
+      gameMode === 'monolith_siege' && SIEGE_MAP_BY_ID[mapId] && rawSlots && monolithPlayerCount
+        ? deriveMonolithSiegeSplit(rawSlots, monolithPlayerCount)
+        : undefined;
 
     const matchConfig: MatchOpts = {
       mapId,
@@ -2500,6 +2521,7 @@ async function main(): Promise<void> {
       mutators,
       ...(gameMode ? { gameMode } : {}),
       ...(siegeConfig ? { siegeConfig } : {}),
+      ...(monolithSiegeConfig ? { monolithSiegeConfig } : {}),
       ...(superweaponConfig ? { superweaponConfig } : {}),
       ...(nomadicConfig ? { nomadicConfig } : {}),
       slots: rawSlots,
@@ -2526,7 +2548,9 @@ async function main(): Promise<void> {
         ? { players: siegeDefenderCount }
         : NOMAD_MAP_BY_ID[mapId] && nomadicPlayerCount
           ? { players: nomadicPlayerCount }
-          : undefined);
+          : SIEGE_MAP_BY_ID[mapId] && monolithPlayerCount
+            ? { players: monolithPlayerCount, ...(monolithSplit ? { siegeSplit: monolithSplit } : {}) }
+            : undefined);
     const map = generateMap(mapId, mapSeed, mapGenOpts);
     const { map: _ignoredMapName, ...simMatchOpts } = matchConfig;
     sim = new Simulation(map, {
@@ -2603,6 +2627,7 @@ async function main(): Promise<void> {
             name: t.name,
             faction: t.faction,
             allianceTeam: t.allianceTeam,
+            ...(t.siegeRole ? { siegeRole: t.siegeRole } : {}),
             colorIndex: t.colorIndex,
             isHuman: Boolean(t.isHuman),
             difficulty: t.difficulty,
@@ -2991,15 +3016,26 @@ async function main(): Promise<void> {
     leaveActiveMultiplayerForSolo();
     if (renderer) renderer.ignoreFog = false;
     stopReplayPlayback();
+    resetMatchIntro();
+    introSession.reset();
+    introTargetPose = null;
     const cfg = saved.matchConfig || {};
     const mapId = cfg.mapId || cfg.map || 'rustbasin';
     const procedural = cfg.procedural ? { ...cfg.procedural } : null;
     const mapSeed = resolveMapSeed(mapId, cfg.seed, cfg.procedural?.seed ?? cfg.seed);
-    const savedTeamCount = Array.isArray((saved.sim as { teams?: unknown[] })?.teams)
-      ? ((saved.sim as { teams?: unknown[] }).teams?.length ?? 0)
-      : 0;
+    const savedTeams = Array.isArray((saved.sim as { teams?: unknown[] })?.teams)
+      ? ((saved.sim as { teams?: Array<{ siegeRole?: SiegeRole }> }).teams ?? [])
+      : [];
+    const savedTeamCount = savedTeams.length;
+    const savedMonolithSplit =
+      SIEGE_MAP_BY_ID[mapId] && savedTeamCount >= 2 ? deriveMonolithSiegeSplit(savedTeams, savedTeamCount) : undefined;
     const restoreMapOpts =
-      procedural || (NOMAD_MAP_BY_ID[mapId] && savedTeamCount > 0 ? { players: savedTeamCount } : undefined);
+      procedural ||
+      (NOMAD_MAP_BY_ID[mapId] && savedTeamCount > 0
+        ? { players: savedTeamCount }
+        : SIEGE_MAP_BY_ID[mapId] && savedTeamCount >= 2
+          ? { players: savedTeamCount, ...(savedMonolithSplit ? { siegeSplit: savedMonolithSplit } : {}) }
+          : undefined);
     const map = generateMap(mapId, mapSeed, restoreMapOpts);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
@@ -3052,9 +3088,6 @@ async function main(): Promise<void> {
     siegeCueTracker.seedFromSim(sim as unknown as HudSimLike);
     doomsdayCueTracker.seedFromSim(sim as unknown as HudSimLike);
 
-    resetMatchIntro();
-    introSession.reset();
-    introTargetPose = null;
     if (saved.camera) {
       const cx = Number.isFinite(saved.camera.x) ? saved.camera.x : camera.targetX;
       const cz = Number.isFinite(saved.camera.z) ? saved.camera.z : camera.targetZ;
@@ -3919,6 +3952,15 @@ async function main(): Promise<void> {
     }
   };
 
+  const launchSoloRematch = (rawOpts?: unknown): void => {
+    const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
+    rememberSkirmishSetup('playAgain', true);
+    unlockAudio();
+    leaveActiveMultiplayerForSolo();
+    clearAutosave();
+    startSkirmish({ ...currentMatchOpts, ...opts, startPaused: false });
+  };
+
   dialogs = new DialogsController({
     onDeploy: handleDeployMatch,
     onStartSkirmish: handleDeployMatch,
@@ -4155,14 +4197,7 @@ async function main(): Promise<void> {
       syncReplayBarUi();
       void refreshSavesDialog();
     },
-    onReplay: (rawOpts?: unknown) => {
-      const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
-      rememberSkirmishSetup('playAgain', true);
-      unlockAudio();
-      leaveActiveMultiplayerForSolo();
-      clearAutosave();
-      startSkirmish({ ...currentMatchOpts, ...opts, startPaused: false });
-    },
+    onReplay: launchSoloRematch,
     onNewSeedRematch: (rawOpts?: unknown) => {
       const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
       unlockAudio();
@@ -4174,6 +4209,7 @@ async function main(): Promise<void> {
       if (!online) rememberSkirmishSetup('newSeedRematch', true);
       startSkirmish({ ...rematchOpts, startPaused: false });
     },
+    onSwapSidesRematch: launchSoloRematch,
     onContinueEndless: () => {
       if (!sim || sim.gameMode !== 'siege_protocol') return;
       if (netSession.isGuest()) return;
@@ -7035,8 +7071,16 @@ async function main(): Promise<void> {
         wonder_ascendance: 'STAGE 3 WONDER ASCENDANCE COMPLETE',
         siege_holdout: 'ALL HOLDOUT WAVES REPELLED — CITADEL SECURED',
         siege_defeat: 'CITADEL DEFENSES OVERRUN BY WAVE ASSAULT',
+        citadel_fallen: 'CITADEL INNER KEEP DESTROYED — ATTACKER VICTORY',
+        attackers_eliminated: 'ALL ATTACKING FORCES ELIMINATED — CITADEL HELD',
+        orbital_relief: 'ORBITAL RELIEF ARRIVED — CITADEL SECURED',
       };
       const isSiegeMatch = finishedSim.gameMode === 'siege_protocol';
+      const isMonolithMatch = finishedSim.gameMode === 'monolith_siege';
+      const msState =
+        isMonolithMatch && typeof finishedSim.monolithSiege?.getState === 'function'
+          ? finishedSim.monolithSiege.getState()
+          : null;
       const wsSnap =
         isSiegeMatch && typeof finishedSim.waveSurvival?.getSnapshot === 'function'
           ? finishedSim.waveSurvival.getSnapshot()
@@ -7055,6 +7099,33 @@ async function main(): Promise<void> {
         gameMode: finishedSim.gameMode,
         isReplayPlayback: Boolean(replayManager.playback),
         canContinueEndless,
+        monolithStats:
+          isMonolithMatch && msState
+            ? {
+                role: isObserverEndgame
+                  ? ('observer' as const)
+                  : playerTeamObj?.siegeRole === 'attacker'
+                    ? ('attacker' as const)
+                    : ('defender' as const),
+                victory: isVictory,
+                victoryReason: finishedSim.victoryReason || null,
+                elapsedSec: msState.elapsedSec,
+                siegeDurationSec: msState.siegeDurationSec,
+                clockRemainingSec: msState.clockRemainingSec,
+                reliefArrived: msState.reliefArrived,
+                citadelTier: msState.citadelTier,
+                citadelHpRemaining: msState.integrity.totalHp,
+                citadelMaxHp: msState.integrity.totalMaxHp,
+                citadelHpPct: msState.integrity.totalPct,
+                outerBaileyStanding: msState.integrity.outerBaileyStanding,
+                outerBaileyTotal: msState.integrity.outerBaileyTotal,
+                innerKeepStanding: msState.integrity.innerKeepStanding,
+                innerKeepTotal: msState.integrity.innerKeepTotal,
+                phase: msState.integrity.phase,
+                firstOuterBreachAtSec: msState.firstOuterBreachAtSec,
+                firstInnerBreachAtSec: msState.firstInnerBreachAtSec,
+              }
+            : null,
         siegeStats:
           isSiegeMatch && wsSnap
             ? {
@@ -7108,6 +7179,7 @@ async function main(): Promise<void> {
           faction: t.faction,
           callsign: t.isHuman ? endgameCallsigns[t.id] || null : null,
           allianceTeam: t.allianceTeam,
+          ...(t.siegeRole ? { siegeRole: t.siegeRole } : {}),
           colorIndex: t.colorIndex,
           isHuman: Boolean(t.isHuman),
           isWaveDirector: Boolean(t.isWaveDirector),

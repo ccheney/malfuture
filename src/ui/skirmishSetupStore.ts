@@ -15,11 +15,20 @@ import {
   MAPS,
   NOMAD_MAP_BY_ID,
   PROCEDURAL_OPTIONS,
+  SIEGE_MAP_BY_ID,
+  normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSiegeConfig,
   normalizeSuperweaponRaceConfig,
 } from '../game/config.js';
-import type { NomadicConfig, SiegeConfig, SuperweaponRaceConfig } from '../game/types.js';
+import type {
+  MonolithSiegeConfig,
+  NomadicConfig,
+  SiegeConfig,
+  SiegeRole,
+  SuperweaponRaceConfig,
+} from '../game/types.js';
+import { normalizeMonolithSlotRoles } from '../net/netSync.js';
 import { TEAM_COLORS } from '../assets/palette.js';
 import { EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 
@@ -38,6 +47,7 @@ export interface SkirmishSetupSlot {
   faction?: string;
   difficulty?: string;
   allianceTeam?: number;
+  siegeRole?: SiegeRole;
   colorIndex?: number;
 }
 
@@ -53,8 +63,9 @@ export interface SkirmishSetupProcedural {
 
 export interface SkirmishSetupRecord {
   version: number;
-  gameMode?: 'skirmish' | 'siege_protocol' | 'superweapon_race' | 'nomadic_mcv';
+  gameMode?: 'skirmish' | 'siege_protocol' | 'monolith_siege' | 'superweapon_race' | 'nomadic_mcv';
   siegeConfig?: SiegeConfig;
+  monolithSiegeConfig?: MonolithSiegeConfig;
   superweaponConfig?: SuperweaponRaceConfig;
   nomadicConfig?: NomadicConfig;
   includeSkirmishMaps?: boolean;
@@ -71,6 +82,7 @@ export interface SkirmishSetupRecord {
 export interface SkirmishLobbyLike {
   gameMode?: string;
   siegeConfig?: Partial<SiegeConfig>;
+  monolithSiegeConfig?: Partial<MonolithSiegeConfig>;
   superweaponConfig?: Partial<SuperweaponRaceConfig>;
   nomadicConfig?: Partial<NomadicConfig>;
   includeSkirmishMaps?: boolean;
@@ -151,11 +163,15 @@ function normalizeProcedural(raw: unknown): SkirmishSetupProcedural | undefined 
   return Object.keys(out).length ? out : undefined;
 }
 
-function normalizeSlot(raw: unknown, idx: number, isSiege = false): SkirmishSetupSlot {
+function normalizeSlot(raw: unknown, idx: number, isSiege = false, isMonolithSiege = false): SkirmishSetupSlot {
   // Solo Setup has one human, in the first slot; every other slot is an AI commander.
   const slot: SkirmishSetupSlot = { isHuman: idx === 0 };
   if (!isRecord(raw)) {
     if (isSiege) slot.allianceTeam = 1;
+    if (isMonolithSiege) {
+      slot.siegeRole = idx === 0 ? 'defender' : 'attacker';
+      slot.allianceTeam = slot.siegeRole === 'defender' ? 1 : 2;
+    }
     return slot;
   }
   if (typeof raw.faction === 'string' && (raw.faction === 'random' || FACTIONS[raw.faction]))
@@ -169,6 +185,15 @@ function normalizeSlot(raw: unknown, idx: number, isSiege = false): SkirmishSetu
   }
   if (isSiege) {
     slot.allianceTeam = 1;
+  } else if (isMonolithSiege) {
+    const role: SiegeRole =
+      raw.siegeRole === 'defender' || raw.siegeRole === 'attacker'
+        ? raw.siegeRole
+        : idx === 0
+          ? 'defender'
+          : 'attacker';
+    slot.siegeRole = role;
+    slot.allianceTeam = role === 'defender' ? 1 : 2;
   } else {
     const team = intIn(raw.allianceTeam, 1, MAX_TEAMS);
     if (team !== undefined) slot.allianceTeam = team;
@@ -186,6 +211,7 @@ export function normalizeSkirmishSetup(raw: unknown): SkirmishSetupRecord | null
   if (!isRecord(raw) || raw.version !== SKIRMISH_SETUP_VERSION) return null;
   const record: SkirmishSetupRecord = { version: SKIRMISH_SETUP_VERSION, slots: [] };
   const isSiege = raw.gameMode === 'siege_protocol';
+  const isMonolithSiege = raw.gameMode === 'monolith_siege';
   const isDoomsday = raw.gameMode === 'superweapon_race';
   const isNomadic = raw.gameMode === 'nomadic_mcv';
   if (isSiege) {
@@ -195,6 +221,13 @@ export function normalizeSkirmishSetup(raw: unknown): SkirmishSetupRecord | null
     }
     if (typeof raw.includeSkirmishMaps === 'boolean') {
       record.includeSkirmishMaps = raw.includeSkirmishMaps;
+    }
+  } else if (isMonolithSiege) {
+    record.gameMode = 'monolith_siege';
+    if (isRecord(raw.monolithSiegeConfig)) {
+      record.monolithSiegeConfig = normalizeMonolithSiegeConfig(
+        raw.monolithSiegeConfig as Partial<MonolithSiegeConfig>
+      );
     }
   } else if (isDoomsday) {
     record.gameMode = 'superweapon_race';
@@ -235,6 +268,10 @@ export function normalizeSkirmishSetup(raw: unknown): SkirmishSetupRecord | null
     const supported = NOMAD_MAP_BY_ID[mapId].supportedPlayers;
     const storedP = intIn(raw.players, 2, 6);
     players = storedP && (!supported || supported.includes(storedP)) ? storedP : Number(MAPS[mapId].players) || 4;
+  } else if (isMonolithSiege && mapId && SIEGE_MAP_BY_ID[mapId]) {
+    const supported = SIEGE_MAP_BY_ID[mapId].supportedPlayers;
+    const storedP = intIn(raw.players, 2, 4);
+    players = storedP && (!supported || supported.includes(storedP)) ? storedP : Number(MAPS[mapId].players) || 4;
   } else {
     players = mapId === 'procedural' ? (procedural?.players ?? null) : mapId ? Number(MAPS[mapId].players) : null;
   }
@@ -242,7 +279,10 @@ export function normalizeSkirmishSetup(raw: unknown): SkirmishSetupRecord | null
   if (players && players >= minPlayers) {
     const rawSlots = Array.isArray(raw.slots) ? raw.slots : [];
     record.players = players;
-    record.slots = Array.from({ length: players }, (_, i) => normalizeSlot(rawSlots[i], i, isSiege));
+    record.slots = Array.from({ length: players }, (_, i) => normalizeSlot(rawSlots[i], i, isSiege, isMonolithSiege));
+    if (isMonolithSiege) {
+      normalizeMonolithSlotRoles(record.slots);
+    }
   }
   return record;
 }
@@ -252,18 +292,22 @@ export function captureSkirmishSetup(lobby: SkirmishLobbyLike, playerCount: numb
   const proc = lobby.procedural || {};
   const isProc = Boolean(proc.enabled || lobby.mapId === 'procedural');
   const isSiege = lobby.gameMode === 'siege_protocol';
+  const isMonolithSiege = lobby.gameMode === 'monolith_siege';
   const isDoomsday = lobby.gameMode === 'superweapon_race';
   const isNomadic = lobby.gameMode === 'nomadic_mcv';
   const raw: Record<string, unknown> = {
     version: SKIRMISH_SETUP_VERSION,
     ...(isSiege
       ? { gameMode: 'siege_protocol' }
-      : isDoomsday
-        ? { gameMode: 'superweapon_race' }
-        : isNomadic
-          ? { gameMode: 'nomadic_mcv' }
-          : {}),
+      : isMonolithSiege
+        ? { gameMode: 'monolith_siege' }
+        : isDoomsday
+          ? { gameMode: 'superweapon_race' }
+          : isNomadic
+            ? { gameMode: 'nomadic_mcv' }
+            : {}),
     ...(isSiege && lobby.siegeConfig ? { siegeConfig: lobby.siegeConfig } : {}),
+    ...(isMonolithSiege && lobby.monolithSiegeConfig ? { monolithSiegeConfig: lobby.monolithSiegeConfig } : {}),
     ...(isDoomsday && lobby.superweaponConfig ? { superweaponConfig: lobby.superweaponConfig } : {}),
     ...(isNomadic && lobby.nomadicConfig ? { nomadicConfig: lobby.nomadicConfig } : {}),
     ...(isSiege && typeof lobby.includeSkirmishMaps === 'boolean'
@@ -350,10 +394,12 @@ export function skirmishSetupToOptions(record: SkirmishSetupRecord): Record<stri
   const opts: Record<string, unknown> = {};
   if (record.gameMode) opts.gameMode = record.gameMode;
   if (record.siegeConfig) opts.siegeConfig = { ...record.siegeConfig };
+  if (record.monolithSiegeConfig) opts.monolithSiegeConfig = { ...record.monolithSiegeConfig };
   if (record.superweaponConfig) opts.superweaponConfig = { ...record.superweaponConfig };
   if (record.nomadicConfig) opts.nomadicConfig = { ...record.nomadicConfig };
   if (typeof record.includeSkirmishMaps === 'boolean') opts.includeSkirmishMaps = record.includeSkirmishMaps;
   if (record.gameMode === 'siege_protocol' && record.players) opts.siegePlayers = record.players;
+  if (record.gameMode === 'monolith_siege' && record.players) opts.monolithPlayers = record.players;
   if (record.gameMode === 'nomadic_mcv' && record.players) opts.nomadicPlayers = record.players;
   if (record.mapId) opts.mapId = record.mapId;
   if (record.procedural) {
