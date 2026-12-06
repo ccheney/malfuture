@@ -58,6 +58,12 @@ export interface AIBrainState {
   shouldTech: boolean;
   allInPush?: boolean;
   contestKind?: 'sacred' | 'wonder' | 'relic' | null;
+  shouldRelocate?: boolean;
+  mcvEmergency?: boolean;
+  relocationUrgency?: number;
+  relocationTarget?: { x: number; z: number } | null;
+  migrationPhase?: string;
+  needsBasinRecon?: boolean;
   targetWaveSize: number;
   readyCombatCount: number;
   harvRaidTarget: KnownEnemyUnit | null;
@@ -487,10 +493,16 @@ export class AIUtilityBrain {
 
     const w = this.personality.weights;
     const baseVuln = this._sampleBaseVulnerability(myBuildings, influenceMap);
-    const underAttack = Boolean(snap.underAttack || snap.baseThreatPos);
+    const nom = snap.nomadicIntel;
+    const mcvEmergency = Boolean(nom?.active && nom.suddenDeathMcv && nom.ownMcvThreatened);
+    const shouldRelocate = Boolean(nom?.active && nom.localReserves?.depleted);
+    const relocationUrgency =
+      shouldRelocate && nom?.localReserves ? clamp(1 - nom.localReserves.combinedPct / 0.15, 0.25, 1.0) : 0;
+    const underAttack = Boolean(snap.underAttack || snap.baseThreatPos || mcvEmergency);
 
     // 1. Defend Home
-    let defendRaw = (underAttack ? 0.85 : 0.08) + baseVuln * 0.65 + (teamState.lowPower ? 0.1 : 0);
+    let defendRaw =
+      (underAttack ? 0.85 : 0.08) + baseVuln * 0.65 + (teamState.lowPower ? 0.1 : 0) + (mcvEmergency ? 0.65 : 0);
     if (underAttack && readyCombatCount < 6) defendRaw += 0.2;
     if (siegeRole === 'defender' && siegeCtx && siegeCtx.breachPhase !== 'intact') {
       defendRaw += siegeCtx.breachPhase === 'inner_keep' ? 0.35 : 0.2;
@@ -502,6 +514,7 @@ export class AIUtilityBrain {
     const vtxLag = clamp((targetVtxMin - vtxRateMin) / targetVtxMin, 0, 1);
     const alloyLag = clamp((targetAlloyMin - alloyRateMin) / targetAlloyMin, 0, 1);
     let expandRaw = 0.25 + harvDeficit * 0.42 + (refCount < 2 ? 0.28 : 0) + (vtxLag * 0.25 + alloyLag * 0.25);
+    if (shouldRelocate) expandRaw += 0.35 * relocationUrgency;
     if (time < 150) expandRaw += 0.2;
     if (siegeRole === 'attacker' && time < 210) expandRaw += 0.18;
     const expandEconomy = clamp(expandRaw * w.expandEconomy, 0, 1.45);
@@ -606,6 +619,9 @@ export class AIUtilityBrain {
         (ch) => ch && ch.state === 'collapsed' && (sceneRulesOn || !isNewSceneRuleItem('choke', ch))
       ).length;
 
+    const unsearchedOasis = nom?.active ? nom.knownOasisPings.filter((p) => !p.explored).length : 0;
+    const spottedEnemyMcvCount = nom?.active ? nom.spottedEnemyMcvs.length : 0;
+
     const objPressure =
       Math.min(0.42, neutralRelays * 0.14) +
       Math.min(0.55, unownedSacredSites * 0.22) +
@@ -616,6 +632,8 @@ export class AIUtilityBrain {
       Math.min(0.16, openRuins * 0.08) +
       Math.min(0.14, unsealedLeaks * 0.07) +
       Math.min(0.16, contestedCrossings * 0.08) +
+      Math.min(0.28, unsearchedOasis * 0.18) +
+      Math.min(0.35, spottedEnemyMcvCount * 0.35) +
       (enemyKothCountdown || enemyRelicCountdown ? 0.55 : 0);
     const hasEngineer = myUnits.some((u) => (u.isEngineer || u.type === 'engineer') && u.hp > 0);
     const objReadiness =
@@ -732,7 +750,7 @@ export class AIUtilityBrain {
     const shouldExpand = expandEconomy >= 0.52;
     const shouldTech = allowTech && techUp >= 0.52;
     const shouldAttackWave =
-      siegeRole === 'defender'
+      siegeRole === 'defender' || mcvEmergency || (nom?.active && !nom.hasYard)
         ? false
         : allInPush
           ? readyCombatCount >= Math.min(4, targetWaveSize)
@@ -748,6 +766,9 @@ export class AIUtilityBrain {
       shouldTech,
       allInPush,
       contestKind,
+      shouldRelocate,
+      mcvEmergency,
+      relocationUrgency,
       targetWaveSize,
       readyCombatCount,
       harvRaidTarget,
@@ -841,14 +862,28 @@ export class AIUtilityBrain {
 
     // 3. Black Market rebalancing
     if (this._marketCooldown <= 0) {
+      const nom = snap.nomadicIntel;
       const credits = teamState.credits || 0;
       const alloy = teamState.alloy || 0;
       const creditCap = teamState.storageCap || 2000;
       const alloyCap = teamState.alloyStorageCap || 1000;
+      const hasRefinery = myBuildings.some((b) => b && b.hp > 0 && b.type === 'refinery');
       const alloyBuyFloor = siegeRole === 'attacker' ? 320 : siegeRole === 'defender' ? 240 : 120;
       const creditBuyFloor = siegeRole ? 1150 : 1400;
       const alloySellFloor = siegeRole === 'defender' ? 1100 : 800;
-      if (credits > creditBuyFloor && alloy < alloyBuyFloor && alloy < alloyCap - 40) {
+      const emergencyRefSell = Boolean(nom?.active && nom.hasYard && !hasRefinery && credits < 2000 && alloy >= 300);
+      if (emergencyRefSell) {
+        const sellAlloy = Math.min(350, Math.max(120, Math.round((alloy - 120) * 0.6)));
+        if (sim.executeNetCommand(this.teamId, 'tradeMarket', { action: 'sell_alloy', amount: sellAlloy })) {
+          actions.marketTrade = { action: 'sell_alloy', amount: sellAlloy };
+          this._marketCooldown = 6.0;
+        }
+      } else if (
+        !(nom?.active && (goal.shouldRelocate || !hasRefinery)) &&
+        credits > creditBuyFloor &&
+        alloy < alloyBuyFloor &&
+        alloy < alloyCap - 40
+      ) {
         const spendVtx = Math.min(500, Math.max(200, Math.round((credits - 900) * 0.5)));
         if (sim.executeNetCommand(this.teamId, 'tradeMarket', { action: 'buy_alloy', amount: spendVtx })) {
           actions.marketTrade = { action: 'buy_alloy', amount: spendVtx };

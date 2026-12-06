@@ -62,6 +62,14 @@ export interface AIControllerState {
 
 const AI_DIFFICULTY_MAP: Record<string, AIDifficultyConfig> = AI_DIFFICULTIES;
 
+export type NomadicMigrationPhase = 'settled' | 'preparing' | 'packing' | 'transit' | 'deploying';
+
+export interface RelocationTarget {
+  x: number;
+  z: number;
+  chosenAt: number;
+}
+
 export class AICommander implements AIControllerState {
   sim: AISimulationLike;
   team: number;
@@ -85,6 +93,15 @@ export class AICommander implements AIControllerState {
   observedThreats: ObservedThreats;
   lastGoal: AIBrainState;
   _mcvFailCounts: Map<number, number>;
+  migrationPhase: NomadicMigrationPhase;
+  _relocationTarget: RelocationTarget | null;
+  _packingYardId: number | null;
+  _relocatingMcvId: number | null;
+  _hasDeployedOnce: boolean;
+  _lastDeployTime: number;
+  _transitStartedAt: number;
+  _lastTransitPos: { x: number; z: number; time: number } | null;
+  _needsBasinRecon: boolean;
 
   constructor(sim: AISimulationLike, teamId = 1, options: AICommanderOptions = {}) {
     this.sim = sim;
@@ -123,6 +140,15 @@ export class AICommander implements AIControllerState {
     this.observedThreats = this.perception.observedThreats;
     this.lastGoal = this.brain.lastGoal;
     this._mcvFailCounts = new Map();
+    this.migrationPhase = 'settled';
+    this._relocationTarget = null;
+    this._packingYardId = null;
+    this._relocatingMcvId = null;
+    this._hasDeployedOnce = false;
+    this._lastDeployTime = -Infinity;
+    this._transitStartedAt = 0;
+    this._lastTransitPos = null;
+    this._needsBasinRecon = false;
   }
 
   /** Returns true when `otherTeam` is hostile to this AI team. */
@@ -157,7 +183,18 @@ export class AICommander implements AIControllerState {
       this.brain.executeStrategicDecisions(this.sim, snap, brainState);
     }
 
-    if (this._elapsed < this.openingDelaySec) return;
+    if (this._elapsed < this.openingDelaySec) {
+      // On Nomadic Caravan Start, deploy the starting MCV promptly instead of leaving it vulnerable
+      if (
+        snap.nomadicIntel?.active &&
+        !this._hasDeployedOnce &&
+        !snap.nomadicIntel.hasYard &&
+        snap.nomadicIntel.hasMcv
+      ) {
+        this._handleMcvDeploy(snap);
+      }
+      return;
+    }
 
     // Layers 4 & 5: Throttled macro/economy & tactical squad execution
     this.thinkTimer += dt;
@@ -165,10 +202,257 @@ export class AICommander implements AIControllerState {
     const stepDt = this.thinkTimer;
     this.thinkTimer = 0;
 
+    this._updateNomadicMigration(snap, brainState);
+    brainState.migrationPhase = this.migrationPhase;
+    brainState.relocationTarget = this._relocationTarget
+      ? { x: this._relocationTarget.x, z: this._relocationTarget.z }
+      : null;
+    brainState.needsBasinRecon = this._needsBasinRecon;
+
     this.economy.update(stepDt, snap, this.influenceMap, brainState);
     this._handleMcvDeploy(snap);
     this._repairDamagedBuildings(snap);
     this.squads.update(stepDt, snap, this.influenceMap, brainState);
+  }
+
+  _sellBuildingForMigration(buildingId: number): boolean {
+    if (typeof this.sim.executeNetCommand === 'function') {
+      return Boolean(this.sim.executeNetCommand(this.team, 'sellBuilding', { buildingId }));
+    }
+    if (typeof this.sim.sellBuilding === 'function') {
+      return Boolean(this.sim.sellBuilding(this.team, buildingId));
+    }
+    return false;
+  }
+
+  _packYardForMigration(buildingId: number): boolean {
+    if (typeof this.sim.executeNetCommand === 'function') {
+      return Boolean(this.sim.executeNetCommand(this.team, 'packYard', { buildingId }));
+    }
+    if (typeof this.sim.startPackYard === 'function') {
+      return Boolean(this.sim.startPackYard(this.team, buildingId));
+    }
+    return false;
+  }
+
+  _cancelQueuesBeforeSell(): void {
+    const sim = this.sim;
+    const ts = sim?.teams?.[this.team];
+    if (!sim || !ts || typeof sim.cancelProduction !== 'function') return;
+    if (ts.readyBuilding) {
+      sim.cancelProduction(this.team, 'building', 0);
+    }
+    const cats: Array<'building' | 'vehicle' | 'droid'> = ['building', 'vehicle', 'droid'];
+    for (let ci = 0; ci < cats.length; ci++) {
+      const cat = cats[ci];
+      const q = ts.queues?.[cat];
+      if (!Array.isArray(q)) continue;
+      for (let idx = q.length - 1; idx >= 0; idx--) {
+        sim.cancelProduction(this.team, cat, idx);
+      }
+    }
+  }
+
+  _updateNomadicMigration(snap: Partial<AIPerceptionSnapshot>, brainState: AIBrainState): void {
+    const nom = snap.nomadicIntel;
+    if (!nom?.active) {
+      this.migrationPhase = 'settled';
+      this._relocationTarget = null;
+      this._packingYardId = null;
+      this._relocatingMcvId = null;
+      this._needsBasinRecon = false;
+      return;
+    }
+
+    const sim = this.sim;
+    const now = sim?.time || 0;
+    const myBuildings = snap.myBuildings || [];
+    const myUnits = snap.myUnits || [];
+    const yards = myBuildings.filter((b) => b && b.hp > 0 && b.type === 'yard');
+    const mcvs = myUnits.filter((u) => u && u.hp > 0 && (u.type === 'mcv' || u.isMcv));
+
+    if (yards.length > 0 && !this._hasDeployedOnce) {
+      this._hasDeployedOnce = true;
+      if (!Number.isFinite(this._lastDeployTime)) this._lastDeployTime = now;
+    }
+
+    if (this.migrationPhase === 'settled') {
+      if (yards.length === 0 && mcvs.length > 0 && this._hasDeployedOnce) {
+        const mcv = mcvs[0];
+        const basin =
+          this.influenceMap.findBestRelocationBasin?.(mcv.x, mcv.z, { minDist: 22 }) ||
+          this.influenceMap.findBestExpansionSpot?.(mcv.x, mcv.z);
+        if (basin) {
+          this._relocationTarget = { x: basin.x, z: basin.z, chosenAt: now };
+          this._relocatingMcvId = mcv.id;
+          this._transitStartedAt = now;
+          this._lastTransitPos = { x: mcv.x, z: mcv.z, time: now };
+          this.migrationPhase = 'transit';
+        }
+        return;
+      }
+
+      const primaryYard = yards.find((y) => (y.buildProgress ?? 1.0) >= 1.0 && !y.packing);
+      const localDepleted = Boolean(nom.localReserves?.depleted && brainState.shouldRelocate);
+      if (primaryYard && localDepleted && now - this._lastDeployTime >= 4.0) {
+        const basin = this.influenceMap.findBestRelocationBasin?.(primaryYard.x, primaryYard.z, { minDist: 48 });
+        if (!basin) {
+          this._needsBasinRecon = true;
+          return;
+        }
+        this._needsBasinRecon = false;
+        this._relocationTarget = { x: basin.x, z: basin.z, chosenAt: now };
+        this._packingYardId = primaryYard.id;
+        this.migrationPhase = 'preparing';
+      } else {
+        this._needsBasinRecon = false;
+      }
+    }
+
+    if (this.migrationPhase === 'preparing') {
+      const yard = (this._packingYardId != null ? yards.find((y) => y.id === this._packingYardId) : null) || yards[0];
+      if (!yard) {
+        if (mcvs.length > 0) {
+          this._relocatingMcvId = mcvs[0].id;
+          this._transitStartedAt = now;
+          this._lastTransitPos = { x: mcvs[0].x, z: mcvs[0].z, time: now };
+          this.migrationPhase = 'transit';
+        } else {
+          this.migrationPhase = 'settled';
+          this._relocationTarget = null;
+        }
+        return;
+      }
+
+      this._cancelQueuesBeforeSell();
+
+      // Sell immobile / obsolete structures around the packing Yard for the 85% salvage refund
+      const multiYard = yards.length > 1;
+      for (let i = 0; i < myBuildings.length; i++) {
+        const b = myBuildings[i];
+        if (!b || b.hp <= 0 || b.type === 'yard' || b.id === yard.id) continue;
+        if (multiYard && Math.hypot(b.x - yard.x, b.z - yard.z) > 34) continue;
+        this._sellBuildingForMigration(b.id);
+      }
+
+      if (!yard.packing) {
+        this._packYardForMigration(yard.id);
+      }
+      if (yard.packing || !yards.includes(yard)) {
+        this.migrationPhase = 'packing';
+      }
+      return;
+    }
+
+    if (this.migrationPhase === 'packing') {
+      const yard =
+        (this._packingYardId != null ? yards.find((y) => y.id === this._packingYardId) : null) ||
+        yards.find((y) => y.packing);
+      if (yard && yard.packing) {
+        return;
+      }
+      if (mcvs.length > 0) {
+        const mcv = mcvs[0];
+        this._relocatingMcvId = mcv.id;
+        this._packingYardId = null;
+        this._transitStartedAt = now;
+        this._lastTransitPos = { x: mcv.x, z: mcv.z, time: now };
+        this.migrationPhase = 'transit';
+        if (this._relocationTarget) {
+          sim.issueMove?.([mcv.id], this._relocationTarget.x, this._relocationTarget.z, { attackMove: false });
+        }
+      } else {
+        this.migrationPhase = 'settled';
+        this._packingYardId = null;
+        this._relocationTarget = null;
+      }
+      return;
+    }
+
+    if (this.migrationPhase === 'transit') {
+      const mcv = (this._relocatingMcvId != null ? mcvs.find((m) => m.id === this._relocatingMcvId) : null) || mcvs[0];
+      if (!mcv) {
+        this.migrationPhase = 'settled';
+        this._relocationTarget = null;
+        this._relocatingMcvId = null;
+        return;
+      }
+
+      if (!this._relocationTarget) {
+        const basin =
+          this.influenceMap.findBestRelocationBasin?.(mcv.x, mcv.z, { minDist: 22 }) ||
+          this.influenceMap.findBestExpansionSpot?.(mcv.x, mcv.z);
+        if (basin) {
+          this._relocationTarget = { x: basin.x, z: basin.z, chosenAt: now };
+        } else {
+          this.migrationPhase = 'deploying';
+          return;
+        }
+      }
+
+      // Re-evaluate target if a heavy enemy threat appears right on top of our destination basin
+      const curThreat = this.influenceMap.sample('threat', this._relocationTarget.x, this._relocationTarget.z);
+      if (curThreat > 9.5) {
+        const alt = this.influenceMap.findBestRelocationBasin?.(mcv.x, mcv.z, { minDist: 20, maxThreat: 6.5 });
+        if (alt && alt.threat < curThreat - 2.0) {
+          this._relocationTarget = { x: alt.x, z: alt.z, chosenAt: now };
+          sim.issueMove?.([mcv.id], alt.x, alt.z, { attackMove: false });
+        }
+      }
+
+      const tgt = this._relocationTarget;
+      const dist = Math.hypot(mcv.x - tgt.x, mcv.z - tgt.z);
+      if (dist <= 11.0) {
+        this.migrationPhase = 'deploying';
+        return;
+      }
+
+      // Detect transit stall/wedge and pick an alternate basin or deploy at nearest valid spot
+      if (this._lastTransitPos) {
+        const moved = Math.hypot(mcv.x - this._lastTransitPos.x, mcv.z - this._lastTransitPos.z);
+        if (moved > 1.8) {
+          this._lastTransitPos = { x: mcv.x, z: mcv.z, time: now };
+        } else if (now - this._lastTransitPos.time > 14.0) {
+          const alt = this.influenceMap.findBestRelocationBasin?.(mcv.x, mcv.z, { minDist: 18 });
+          if (alt && Math.hypot(alt.x - tgt.x, alt.z - tgt.z) > 14) {
+            this._relocationTarget = { x: alt.x, z: alt.z, chosenAt: now };
+            this._lastTransitPos = { x: mcv.x, z: mcv.z, time: now };
+            sim.issueMove?.([mcv.id], alt.x, alt.z, { attackMove: false });
+            return;
+          }
+          if (now - this._transitStartedAt > 30.0) {
+            this.migrationPhase = 'deploying';
+            return;
+          }
+        }
+      }
+
+      const mcvGoal = mcv.moveGoal as { x?: number; z?: number } | null | undefined;
+      const goalMismatch =
+        !mcvGoal ||
+        typeof mcvGoal.x !== 'number' ||
+        typeof mcvGoal.z !== 'number' ||
+        Math.hypot(mcvGoal.x - tgt.x, mcvGoal.z - tgt.z) > 10.0;
+      if (mcv.state === 'IDLE' || goalMismatch) {
+        sim.issueMove?.([mcv.id], tgt.x, tgt.z, { attackMove: false });
+      }
+
+      // Bring stranded Harvesters/Salvagers along with the caravan when no Yard/Refinery exists
+      if (yards.length === 0) {
+        const workerIds: number[] = [];
+        for (let i = 0; i < myUnits.length; i++) {
+          const u = myUnits[i];
+          if (!u || u.hp <= 0 || (u.type !== 'harvester' && u.type !== 'salvager')) continue;
+          if (u.state === 'HARVESTING' || u.state === 'GATHER_SCRAP' || u.state === 'MOVING') continue;
+          if (Math.hypot(u.x - tgt.x, u.z - tgt.z) > 24) {
+            workerIds.push(u.id);
+          }
+        }
+        if (workerIds.length > 0) {
+          sim.issueMove?.(workerIds, tgt.x, tgt.z, { attackMove: false });
+        }
+      }
+    }
   }
 
   _findLocalDeploySpot(
@@ -184,7 +468,7 @@ export class AICommander implements AIControllerState {
     const baseTx = Math.round(u.x / TILE_SIZE - yw * 0.5);
     const baseTz = Math.round(u.z / TILE_SIZE - yh * 0.5);
     const minRadius = attemptOffset > 1 ? 5 : 4;
-    const maxRadius = 18;
+    const maxRadius = attemptOffset > 5 ? 26 : 18;
 
     let best: { x: number; z: number; d2: number } | null = null;
     for (let dz = -maxRadius; dz <= maxRadius; dz++) {
@@ -221,11 +505,30 @@ export class AICommander implements AIControllerState {
       liveMcvIds.add(u.id);
 
       const siegeCtx = getMonolithSiegeContext(sim, this.team);
+      const isNomadic = Boolean(snap?.nomadicIntel?.active || sim.gameMode === 'nomadic_mcv');
+      if (isNomadic && this.migrationPhase === 'transit' && this._relocationTarget) {
+        const distTarget = Math.hypot(u.x - this._relocationTarget.x, u.z - this._relocationTarget.z);
+        if (distTarget > 11.0) {
+          if (u.state === 'IDLE') {
+            sim.issueMove?.([u.id], this._relocationTarget.x, this._relocationTarget.z, { attackMove: false });
+          }
+          continue;
+        }
+        this.migrationPhase = 'deploying';
+      }
       const nearYard = yards.some((y) => Math.hypot(u.x - y.x, u.z - y.z) < 22);
       const shouldTryDeploy = yards.length === 0 || (!nearYard && u.state === 'IDLE' && siegeCtx?.role !== 'defender');
       if (shouldTryDeploy) {
         if (sim.deployMcv?.(this.team, u.id)) {
           this._mcvFailCounts.delete(u.id);
+          if (isNomadic) {
+            this.migrationPhase = 'settled';
+            this._relocationTarget = null;
+            this._relocatingMcvId = null;
+            this._packingYardId = null;
+            this._hasDeployedOnce = true;
+            this._lastDeployTime = sim.time || 0;
+          }
           continue;
         }
       }

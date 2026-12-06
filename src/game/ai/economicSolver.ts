@@ -1124,13 +1124,29 @@ export class AIEconomicSolver {
     const siegeRole = siegeCtx?.role ?? null;
     const isAtk = siegeRole === 'attacker';
     const isDef = siegeRole === 'defender';
+    const nom = perceptionSnap?.nomadicIntel;
+    const nomadicActive = Boolean(nom?.active || this.sim?.gameMode === 'nomadic_mcv');
+    if (
+      nomadicActive &&
+      (brainState?.migrationPhase === 'preparing' ||
+        brainState?.migrationPhase === 'packing' ||
+        brainState?.migrationPhase === 'transit')
+    ) {
+      return null;
+    }
+
+    const nomadicCap = nom?.buildingCap ?? this.sim?.nomadic?.config?.buildingCap ?? 14;
+    const nonWallCount = myBuildings.reduce((acc, b) => acc + (BUILDINGS[b.type]?.isWall ? 0 : 1), 0);
+    const atNomadicBuildingCap = nomadicActive && nonWallCount >= nomadicCap;
 
     const baseDesiredRef = chitin ? Math.min(3, this.maxRefineries + 1) : this.maxRefineries;
-    const desiredRefineries = isAtk
-      ? Math.min(4, Math.max(baseDesiredRef + 1, easy ? 2 : 3))
-      : isDef
-        ? Math.min(2, baseDesiredRef)
-        : baseDesiredRef;
+    const desiredRefineries = nomadicActive
+      ? Math.min(baseDesiredRef, nomadicCap <= 10 ? 1 : 2)
+      : isAtk
+        ? Math.min(4, Math.max(baseDesiredRef + 1, easy ? 2 : 3))
+        : isDef
+          ? Math.min(2, baseDesiredRef)
+          : baseDesiredRef;
     const desiredHives = isAtk
       ? 0
       : isDef
@@ -1138,28 +1154,64 @@ export class AIEconomicSolver {
         : chitin
           ? Math.max(2, Math.round(2 * this.waveScale))
           : this.maxHives;
-    const effMaxWalls = isAtk ? 0 : isDef ? this.maxWalls + 12 : this.maxWalls;
-    const effMaxWallTurrets = isAtk ? 0 : isDef ? this.maxWallTurrets + (easy ? 1 : 3) : this.maxWallTurrets;
-    const effMaxTurrets = isAtk
-      ? brainState?.shouldDefend
-        ? 2
-        : easy
-          ? 0
-          : 1
-      : isDef
-        ? this.maxTurrets + (easy ? 1 : 3)
-        : this.maxTurrets;
+    const effMaxWalls = nomadicActive
+      ? nomadicCap <= 10
+        ? 0
+        : Math.min(this.maxWalls, 6)
+      : isAtk
+        ? 0
+        : isDef
+          ? this.maxWalls + 12
+          : this.maxWalls;
+    const effMaxWallTurrets = nomadicActive
+      ? Math.min(this.maxWallTurrets, 1)
+      : isAtk
+        ? 0
+        : isDef
+          ? this.maxWallTurrets + (easy ? 1 : 3)
+          : this.maxWallTurrets;
+    const effMaxTurrets = nomadicActive
+      ? Math.min(this.maxTurrets, 2)
+      : isAtk
+        ? brainState?.shouldDefend
+          ? 2
+          : easy
+            ? 0
+            : 1
+        : isDef
+          ? this.maxTurrets + (easy ? 1 : 3)
+          : this.maxTurrets;
     const effMaxSam = !this.allowTech
       ? 0
+      : nomadicActive
+        ? Math.min(this.maxSam, 1)
+        : isAtk
+          ? (obs.air || 0) > 0
+            ? Math.min(2, this.maxSam)
+            : 0
+          : isDef
+            ? this.maxSam + 2
+            : this.maxSam;
+    const effMaxObelisks = !this.allowTech
+      ? 0
+      : nomadicActive
+        ? Math.min(this.maxObelisks, 1)
+        : isAtk
+          ? 0
+          : isDef
+            ? this.maxObelisks + 1
+            : this.maxObelisks;
+    const effMaxSleepers = nomadicActive
+      ? 1
       : isAtk
-        ? (obs.air || 0) > 0
-          ? Math.min(2, this.maxSam)
-          : 0
+        ? 0
         : isDef
-          ? this.maxSam + 2
-          : this.maxSam;
-    const effMaxObelisks = !this.allowTech ? 0 : isAtk ? 0 : isDef ? this.maxObelisks + 1 : this.maxObelisks;
-    const effMaxSleepers = isAtk ? 0 : isDef ? (easy ? 0 : 3) : brainState?.personality === 'turtle' ? 3 : 2;
+          ? easy
+            ? 0
+            : 3
+          : brainState?.personality === 'turtle'
+            ? 3
+            : 2;
     const personality = brainState?.personality || 'boom';
     const defenseBias = personality === 'turtle' ? 1.35 : personality === 'harass' ? 0.75 : 1.0;
 
@@ -1172,7 +1224,7 @@ export class AIEconomicSolver {
       wallCount >= 2 && Boolean(this.findBuildSpot('wallturret', myBuildings, perceptionSnap, influenceMap));
     const activeScrap = this._getActiveScrapFields(perceptionSnap);
     const uncoveredScrap = this._getUncoveredScrapFields(myBuildings, perceptionSnap);
-    const maxTotalExtractors = 1 + (easy ? 0 : 2); // 1 early + max 2 expansion Smelters near contested scrapFields
+    const maxTotalExtractors = nomadicActive ? (nomadicCap <= 10 ? 1 : 2) : 1 + (easy ? 0 : 2); // 1 early + max 2 expansion Smelters near contested scrapFields
     const canBuildExpansionSmelter = () =>
       extractorCount >= 1 &&
       extractorCount < maxTotalExtractors &&
@@ -1193,8 +1245,17 @@ export class AIEconomicSolver {
     let desired: string | null = null;
     let reason = 'macro';
 
-    // 1. Power & Storage Stall Prevention
-    if (rates.powerMargin < 45 || (rates.lowPower && rates.pendingPower === 0)) {
+    // 1. Power & Storage Stall Prevention (in Nomadic mode, build initial Refinery first while Yard +40 power covers -35)
+    const netPowerBeforeRef = (ts.powerProduced || 0) + rates.pendingPower - (ts.powerConsumed || 0);
+    const nomadicNeedsFirstRef = nomadicActive && refCount < 1 && !rates.lowPower && netPowerBeforeRef >= 35;
+    const maxSilos = nomadicActive ? 1 : 4;
+    const maxPylons = nomadicActive ? 1 : 3;
+    const localDepleted = Boolean(nomadicActive && nom?.localReserves?.depleted);
+
+    if (nomadicNeedsFirstRef) {
+      desired = 'refinery';
+      reason = 'nomadic_initial_refinery';
+    } else if (rates.powerMargin < 45 || (rates.lowPower && rates.pendingPower === 0)) {
       if (geoSpot && (ts.credits ?? 0) >= 1000 && (ts.alloy ?? 0) >= 220) {
         desired = 'geotap';
         reason = 'geovent_power';
@@ -1204,14 +1265,14 @@ export class AIEconomicSolver {
       }
     } else if (
       rates.vtxStoragePct >= 0.8 &&
-      siloCount < 4 &&
+      siloCount < maxSilos &&
       this.sim?.hasPrereqs?.(this.team, BUILDINGS.silo.prereq)
     ) {
       desired = 'silo';
       reason = 'prevent_vtx_cap';
     } else if (
       rates.alloyStoragePct >= 0.8 &&
-      alloySiloCount < 4 &&
+      alloySiloCount < maxSilos &&
       this.sim?.hasPrereqs?.(this.team, BUILDINGS.alloysilo.prereq)
     ) {
       desired = 'alloysilo';
@@ -1228,6 +1289,9 @@ export class AIEconomicSolver {
     } else if (extractorCount < 1 && ((ts.alloy ?? 0) < factoryAlloyNeed || activeScrap.length > 0)) {
       desired = 'extractor';
       reason = 'alloy_deficit';
+    } else if (localDepleted) {
+      // Hold off non-essential structures while local basin is depleted and awaiting relocation
+      desired = null;
     } else if (waitingFactoryAlloy) {
       if (
         refCount < Math.min(2, desiredRefineries) &&
@@ -1423,7 +1487,7 @@ export class AIEconomicSolver {
       reason = 'superweapon_finisher';
     } else if (
       !easy &&
-      pylonCount < 3 &&
+      pylonCount < maxPylons &&
       time > 240 &&
       this.sim?.hasPrereqs?.(this.team, BUILDINGS.relay_pylon.prereq)
     ) {
@@ -1432,6 +1496,7 @@ export class AIEconomicSolver {
     }
 
     if (!desired) return null;
+    if (atNomadicBuildingCap && !BUILDINGS[desired]?.isWall) return null;
     const spot = this.findBuildSpot(desired, myBuildings, perceptionSnap, influenceMap);
     if (!spot) return null;
     return { type: desired, reason, spot };
@@ -1585,8 +1650,15 @@ export class AIEconomicSolver {
     const popCap = popUsage ? (popUsage.cap ?? 120) : 120;
     const isPopCapped = Boolean(popUsage && popUsedTotal >= popCap);
 
+    const nom = perceptionSnap?.nomadicIntel;
+    const nomadicActive = Boolean(nom?.active || this.sim?.gameMode === 'nomadic_mcv');
+    if (nomadicActive && (brainState?.migrationPhase === 'preparing' || brainState?.migrationPhase === 'packing')) {
+      return null;
+    }
+
     const activeSaving = this._savingForYard || this._savingForBuilding || this._savingForResearch;
     const savingHarvester = activeSaving?.type === 'harvester';
+    const savingRefinery = activeSaving?.type === 'refinery' && this._countBuildings(myBuildings, 'refinery') === 0;
     const savingYard = Boolean(this._savingForYard);
     const savingFactory = activeSaving?.type === 'factory';
     const nearBuildingGoal =
@@ -1596,6 +1668,7 @@ export class AIEconomicSolver {
       activeSaving &&
       (savingYard ||
         savingHarvester ||
+        savingRefinery ||
         (savingFactory && (combatCount >= 2 || this._preFactoryDroidsQueued >= 4)) ||
         nearBuildingGoal ||
         (!brainState?.shouldDefend && combatCount >= minSaveDefenders));
@@ -1663,10 +1736,14 @@ export class AIEconomicSolver {
         if (canAffordType('salvager', true)) return 'salvager';
       }
 
-      // Expansion MCV when rich & economy goal active (Defender holds Citadel instead of building MCV unless Yard lost)
+      // Expansion MCV when rich & economy goal active (respect Nomadic maxYardCount cap)
+      const yardCount = nom?.yardCount ?? this._countBuildings(myBuildings, 'yard');
+      const maxYardCap = nom?.maxYardCount ?? this.sim?.nomadic?.config?.maxYardCount ?? 99;
+      const canExpandMcv = !nomadicActive || yardCount + (counts.mcv || 0) < maxYardCap;
       if (
         !easy &&
         !isDef &&
+        canExpandMcv &&
         hasFactory &&
         (counts.mcv || 0) === 0 &&
         this._countBuildings(myBuildings, 'refinery') >= 2 &&
@@ -1703,12 +1780,14 @@ export class AIEconomicSolver {
         isAtk || brainState?.personality === 'relic_hunter' || brainState?.personality === 'harass' ? 2 : 1;
       addCand('scout', (counts.scout || 0) === 0 && (obs.swarm || 0) < 3 ? 95 : isAtk ? 34 : 28, scoutCap, isDef);
 
-      // Tow-Rig when Rustborn, Defender, known wrecks exist, or heavy vehicles observed
+      // Tow-Rig when Rustborn, Defender, Nomadic Caravan, known wrecks exist, or heavy vehicles observed
       const wreckCount =
         (perceptionSnap?.knownWreckage?.length || 0) +
         (perceptionSnap?.knownCrashedHulks?.filter((h) => h && !h.scrapped).length || 0);
       const towCap = rustborn || (isDef && !easy) ? 2 : 1;
-      const towWeight = (rustborn || isDef ? 48 : 24) + (wreckCount > 0 ? 24 : 0) + ((obs.heavy || 0) > 0 ? 15 : 0);
+      const nomadicTowBonus = nomadicActive && !easy && (counts.towrig || 0) === 0 ? 32 : 0;
+      const towWeight =
+        (rustborn || isDef ? 48 : 24) + nomadicTowBonus + (wreckCount > 0 ? 24 : 0) + ((obs.heavy || 0) > 0 ? 15 : 0);
       addCand('towrig', towWeight, towCap, isDef);
 
       // Counter: EMP Walker vs swarm / air / hover / Citadel defenses
@@ -1966,15 +2045,28 @@ export class AIEconomicSolver {
     }
 
     // 2. Queue next structure if building queue is empty
+    const nom = perceptionSnap?.nomadicIntel;
+    const nomadicActive = Boolean(nom?.active || sim.gameMode === 'nomadic_mcv');
+    const migratingHold =
+      nomadicActive &&
+      (brainState?.migrationPhase === 'preparing' ||
+        brainState?.migrationPhase === 'packing' ||
+        brainState?.migrationPhase === 'transit');
     const harvCount = myUnits.filter((u) => u.type === 'harvester').length;
     const harvInQueue = (ts.queues?.vehicle || []).filter((q) => q && q.type === 'harvester').length;
     const totalHarvs = harvCount + harvInQueue;
     const hasFactory = this._hasBuilding(myBuildings, 'factory', true);
+    const refCountNow = this._countBuildings(myBuildings, 'refinery');
     const isDefenderRole =
       (perceptionSnap?.siegeContext ?? getMonolithSiegeContext(sim, this.team))?.role === 'defender';
-    const needHarv2First = !isDefenderRole && hasFactory && this.targetHarvesters >= 2 && totalHarvs < 2;
+    const needHarv2First =
+      !isDefenderRole &&
+      (!nomadicActive || refCountNow >= 1) &&
+      hasFactory &&
+      this.targetHarvesters >= 2 &&
+      totalHarvs < 2;
 
-    if (!ts.readyBuilding && ts.queues?.building?.length === 0) {
+    if (!migratingHold && !ts.readyBuilding && ts.queues?.building?.length === 0) {
       const plan = this.chooseNextBuilding(ts, myBuildings, myUnits, perceptionSnap, influenceMap, brainState);
       if (plan?.type) {
         const allowDuringHarvSave =
@@ -1984,7 +2076,7 @@ export class AIEconomicSolver {
           plan.type === 'geotap' ||
           plan.type === 'silo' ||
           plan.type === 'alloysilo' ||
-          (plan.type === 'refinery' && this._countBuildings(myBuildings, 'refinery') === 0);
+          (plan.type === 'refinery' && refCountNow === 0);
         const blockedByHarv2 = needHarv2First && !allowDuringHarvSave;
         const blockedByYardSave = Boolean(this._savingForYard) && !allowDuringYardSave;
 
@@ -2003,6 +2095,7 @@ export class AIEconomicSolver {
           ).length;
           const coreEarly =
             plan.type === 'power' ||
+            plan.type === 'refinery' ||
             plan.type === 'droidbay' ||
             plan.type === 'extractor' ||
             plan.type === 'factory' ||
@@ -2025,11 +2118,13 @@ export class AIEconomicSolver {
       }
     }
 
-    // 3. Queue next research
-    const nextTech = this.chooseNextResearch(ts, myBuildings, myUnits);
-    if (nextTech && sim.canQueueResearch?.(this.team, nextTech)) {
-      this._savingForResearch = null;
-      sim.queueResearch?.(this.team, nextTech);
+    // 3. Queue next research (skip starting new research right before selling/packing)
+    if (!migratingHold) {
+      const nextTech = this.chooseNextResearch(ts, myBuildings, myUnits);
+      if (nextTech && sim.canQueueResearch?.(this.team, nextTech)) {
+        this._savingForResearch = null;
+        sim.queueResearch?.(this.team, nextTech);
+      }
     }
 
     // 4. Train units in vehicle & droid lanes
@@ -2045,11 +2140,12 @@ export class AIEconomicSolver {
       salvCount + salvInQueue === 0 &&
       this._getActiveScrapFields(perceptionSnap).length > 0;
     if (
-      this.unitProdCooldown <= 0 ||
-      this._unitProdTimer >= this.unitProdCooldown ||
-      harvUrgent ||
-      salvUrgent ||
-      brainState?.shouldDefend
+      !migratingHold &&
+      (this.unitProdCooldown <= 0 ||
+        this._unitProdTimer >= this.unitProdCooldown ||
+        harvUrgent ||
+        salvUrgent ||
+        brainState?.shouldDefend)
     ) {
       let queued = false;
       if (ts.queues?.vehicle?.length === 0) {
