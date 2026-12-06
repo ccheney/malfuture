@@ -217,6 +217,7 @@ function diffTeams(teams: NetTeamSnapshot[], baseTeams: NetTeamSnapshot[] | unde
       'colorIndex',
       'allianceTeam',
       'isHuman',
+      'isWaveDirector',
       'defeated',
       'surrendered',
       'credits',
@@ -408,6 +409,8 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     dayNight: deltaSnap.dayNight !== undefined ? deltaSnap.dayNight : baseSnap.dayNight,
     weather: deltaSnap.weather !== undefined ? deltaSnap.weather : baseSnap.weather,
     mutators: deltaSnap.mutators !== undefined ? deltaSnap.mutators : baseSnap.mutators,
+    gameMode: deltaSnap.gameMode !== undefined ? deltaSnap.gameMode : baseSnap.gameMode,
+    siegeConfig: deltaSnap.siegeConfig !== undefined ? deltaSnap.siegeConfig : baseSnap.siegeConfig,
     victoryReason: deltaSnap.victoryReason !== undefined ? deltaSnap.victoryReason : baseSnap.victoryReason,
     relics: deltaSnap.relics !== undefined ? deltaSnap.relics : baseSnap.relics,
     caches: deltaSnap.caches !== undefined ? deltaSnap.caches : baseSnap.caches,
@@ -987,6 +990,7 @@ export const netCommandsMethods = {
       colorIndex: t.colorIndex,
       allianceTeam: t.allianceTeam,
       isHuman: Boolean(t.isHuman),
+      isWaveDirector: Boolean(t.isWaveDirector),
       defeated: Boolean(t.defeated),
       surrendered: Boolean(t.surrendered),
       credits: Math.round(t.credits),
@@ -1360,6 +1364,8 @@ export const netCommandsMethods = {
           : null,
         weather: this.weather ? { ...this.weather } : null,
         mutators: this.mutators ? { ...this.mutators } : null,
+        gameMode: this.gameMode || 'skirmish',
+        siegeConfig: this.siegeConfig ? { ...this.siegeConfig } : null,
         victoryReason: this.victoryReason || null,
         relics: packVersionedSubsystem(this.relics as NetVersionedSubsystem),
         caches: packVersionedSubsystem(this.caches as NetVersionedSubsystem),
@@ -1383,6 +1389,8 @@ export const netCommandsMethods = {
       : null;
     const weatherSnap = this.weather ? { ...this.weather } : null;
     const mutatorsSnap = this.mutators ? { ...this.mutators } : null;
+    const gameModeSnap = this.gameMode || 'skirmish';
+    const siegeConfigSnap = this.siegeConfig ? { ...this.siegeConfig } : null;
     const victoryReasonSnap = this.victoryReason || null;
 
     const unitDiff = diffEntityRows(units, baseline.units);
@@ -1449,6 +1457,8 @@ export const netCommandsMethods = {
     if (!deepEqualJson(dayNightSnap, baseline.dayNight)) deltaSnap.dayNight = dayNightSnap;
     if (!deepEqualJson(weatherSnap, baseline.weather)) deltaSnap.weather = weatherSnap;
     if (!deepEqualJson(mutatorsSnap, baseline.mutators)) deltaSnap.mutators = mutatorsSnap;
+    if (gameModeSnap !== (baseline.gameMode || 'skirmish')) deltaSnap.gameMode = gameModeSnap;
+    if (!deepEqualJson(siegeConfigSnap, baseline.siegeConfig ?? null)) deltaSnap.siegeConfig = siegeConfigSnap;
     if (victoryReasonSnap !== baseline.victoryReason) deltaSnap.victoryReason = victoryReasonSnap;
 
     const diffVersionedSubsystem = (

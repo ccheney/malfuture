@@ -13,6 +13,8 @@ import {
   AI_DIFFICULTIES,
   BUILDINGS,
   UNITS,
+  normalizeSiegeConfig,
+  getSiegeTargetWaves,
 } from './config.js';
 import { generateMap, resolveMapSeed } from './mapGen.js';
 import { createCrystalSim, updateCrystalSim, type CrystalSeepNode, type CrystalSimLike } from './crystalSim.js';
@@ -33,18 +35,22 @@ import type {
   BuildingState,
   CoverField,
   FactionId,
+  GameModeId,
   LeviathanAuraBonuses,
   MapTheme,
   ProductionQueueItem,
   RelicTeamBonuses,
   RocketFlameKind,
   RocketStagePose,
+  SiegeConfig,
+  SiegePortalDef,
   StarshipMissionPhase,
   StrategyAdjacencyBonuses,
   StrategyDirectiveBonuses,
   StrategyDoctrineBonuses,
   TeamState,
   UnitState,
+  WaveSurvivalSnapshot,
   WeaponDef,
 } from './types.js';
 export { HARV_STATE, SALVAGER_STATE } from './sim/harvesters.js';
@@ -884,6 +890,7 @@ export interface SimMap {
   seepNodes: CrystalSeepNode[];
   geoVents?: Array<Record<string, unknown>>;
   coverFields?: CoverField[];
+  breachPortals?: SiegePortalDef[];
   terrainFeatures?: Record<string, unknown>;
   mapTheme?: MapTheme;
   forceNight?: boolean;
@@ -1219,6 +1226,7 @@ export interface SimStrategySystem {
   setDiplomacy?: (team: number, targetTeam: unknown, stance: unknown) => boolean;
   resetAiStances?: () => boolean;
   postBounty?: (team: number, targetTeam: unknown, amount: unknown) => boolean;
+  wonderStages?: Record<number, number>;
   advanceWonder?: (team: number, wonderId: unknown) => boolean;
   getWonderBonuses?: (team: number) => {
     stage: number;
@@ -1235,6 +1243,19 @@ export interface SimStrategySystem {
   [key: string]: unknown;
 }
 
+export interface SimWaveSurvivalSystem {
+  wavesCleared?: number;
+  finalWaveCleared?: boolean;
+  ledger?: { wavesCleared?: number };
+  getSnapshot?: () => WaveSurvivalSnapshot;
+  update?: (dt: number) => void;
+  packNet?: () => Record<string, unknown> | null;
+  applyNet?: (data: Record<string, unknown>) => void;
+  serialize?: () => Record<string, unknown> | null;
+  restore?: (data: Record<string, unknown>) => void;
+  [key: string]: unknown;
+}
+
 export interface SimAIController {
   team: number;
   update: (dt: number) => void;
@@ -1244,6 +1265,7 @@ export interface SimulationSlot {
   name?: string;
   isHuman?: boolean;
   isAI?: boolean;
+  isWaveDirector?: boolean;
   type?: 'human' | 'ai' | string;
   faction?: FactionId | 'random' | string;
   difficulty?: string;
@@ -1267,6 +1289,8 @@ export interface SimulationOptions {
   playerTeam?: number;
   isNetClient?: boolean;
   mutators?: Record<string, unknown> | null;
+  gameMode?: GameModeId;
+  siegeConfig?: Partial<SiegeConfig> | null;
   dayNightEnabled?: boolean;
   timeOfDay?: number;
   weatherEnabled?: boolean;
@@ -1278,6 +1302,9 @@ const CORE_PROD_TYPES = new Set(['yard', 'droidbay', 'factory', 'helipad', 'supe
 
 export class Simulation {
   isNetClient: boolean;
+  gameMode: GameModeId;
+  siegeConfig: SiegeConfig | null;
+  waveSurvival: SimWaveSurvivalSystem | null;
   mutators: Record<string, unknown>;
   victoryReason: string | null;
   seed: number;
@@ -1460,9 +1487,14 @@ export class Simulation {
       localTeam = options.playerTeam ?? 0,
       isNetClient = false,
       mutators = null,
+      gameMode = 'skirmish',
+      siegeConfig = null,
     } = options;
 
     this.isNetClient = Boolean(isNetClient);
+    this.gameMode = gameMode === 'siege_protocol' ? 'siege_protocol' : 'skirmish';
+    this.siegeConfig = this.gameMode === 'siege_protocol' ? normalizeSiegeConfig(siegeConfig) : null;
+    this.waveSurvival = null;
     this.mutators = {
       ...MUTATOR_DEFAULTS,
       ...(mutators && typeof mutators === 'object' ? mutators : {}),
@@ -1553,12 +1585,83 @@ export class Simulation {
       slotIndex: number;
       name?: string;
       isHuman: boolean;
+      isWaveDirector?: boolean;
       faction: string;
       difficulty: string;
       allianceTeam: number;
       colorIndex: number;
     }> = [];
-    if (Array.isArray(slots) && slots.length >= 2) {
+    if (this.gameMode === 'siege_protocol') {
+      if (Array.isArray(slots) && slots.length >= 1) {
+        const activeCount = Math.min(slots.length, 6);
+        for (let i = 0; i < activeCount; i++) {
+          const s = slots[i] || {};
+          const isWaveDirector = Boolean(s.isWaveDirector);
+          const slotIsHuman = isWaveDirector
+            ? false
+            : s.isHuman !== undefined
+              ? Boolean(s.isHuman)
+              : s.isAI !== undefined
+                ? !s.isAI
+                : s.type === 'human'
+                  ? true
+                  : s.type === 'ai'
+                    ? false
+                    : i === 0;
+          resolvedSlots.push({
+            slotIndex: i,
+            name: s.name,
+            isHuman: slotIsHuman,
+            isWaveDirector,
+            faction: resolveFaction(s.faction, i),
+            difficulty: s.difficulty || s.aiDifficulty || difficulty,
+            allianceTeam: s.allianceTeam !== undefined ? s.allianceTeam : isWaveDirector ? 99 : 1,
+            colorIndex: s.colorIndex !== undefined ? s.colorIndex : i,
+          });
+        }
+        if (!resolvedSlots.some((s) => s.isWaveDirector) && resolvedSlots.length < 6) {
+          const maxAlliance = resolvedSlots.reduce((m, s) => Math.max(m, s.allianceTeam), 0);
+          const idx = resolvedSlots.length;
+          resolvedSlots.push({
+            slotIndex: idx,
+            name: 'Wave Director',
+            isHuman: false,
+            isWaveDirector: true,
+            faction: resolveFaction(options.aiFaction, idx),
+            difficulty,
+            allianceTeam: Math.max(99, maxAlliance + 1),
+            colorIndex: idx,
+          });
+        }
+      } else {
+        const p0Faction = resolveFaction(playerFaction, 0);
+        const p1Faction = resolveFaction(
+          options.aiFaction !== undefined ? aiFaction : p0Faction === 'ironbloom' ? 'glassbone' : 'ironbloom',
+          1
+        );
+        resolvedSlots.push(
+          {
+            slotIndex: 0,
+            isHuman: true,
+            isWaveDirector: false,
+            faction: p0Faction,
+            difficulty,
+            allianceTeam: 1,
+            colorIndex: 0,
+          },
+          {
+            slotIndex: 1,
+            name: 'Wave Director',
+            isHuman: false,
+            isWaveDirector: true,
+            faction: p1Faction,
+            difficulty,
+            allianceTeam: 99,
+            colorIndex: 1,
+          }
+        );
+      }
+    } else if (Array.isArray(slots) && slots.length >= 2) {
       const activeCount = Math.min(slots.length, maxSlots);
       for (let i = 0; i < activeCount; i++) {
         const s = slots[i] || {};
@@ -1608,12 +1711,13 @@ export class Simulation {
         colorIndex: slot.colorIndex,
         difficulty: slot.difficulty,
         isHuman: slot.isHuman,
+        isWaveDirector: slot.isWaveDirector,
         startingCredits,
         baseStorage,
       })
     );
     for (let i = 0; i < this.teams.length; i++) {
-      this.teams[i].isAI = !this.teams[i].isHuman;
+      this.teams[i].isAI = !this.teams[i].isHuman && !this.teams[i].isWaveDirector;
     }
 
     const rawLocalTeam = Math.floor(Number(localTeam));
@@ -1837,7 +1941,7 @@ export class Simulation {
     this.aiControllers = [];
     if (enableAI && !this.isNetClient) {
       for (let i = 0; i < this.teams.length; i++) {
-        if (!this.teams[i].isHuman && this.teams[i].isAI !== false) {
+        if (!this.teams[i].isHuman && this.teams[i].isAI !== false && !this.teams[i].isWaveDirector) {
           this.aiControllers.push(
             new AIController(this, i, { difficulty: this.teams[i].difficulty }) as unknown as SimAIController
           );
@@ -1850,7 +1954,7 @@ export class Simulation {
   enableAIForTeam(teamIndex: number, difficulty = 'normal'): boolean {
     if (this.isNetClient) return false;
     const ts = this.teams[teamIndex];
-    if (!ts || ts.defeated) return false;
+    if (!ts || ts.defeated || ts.isWaveDirector) return false;
     ts.isHuman = false;
     ts.isAI = true;
     ts.difficulty = Object.hasOwn(AI_DIFFICULTIES, difficulty) ? difficulty : 'normal';
@@ -2348,6 +2452,10 @@ export class Simulation {
 
   _checkVictory(): void {
     if (this.gameOver) return;
+    if (this.gameMode === 'siege_protocol') {
+      this._checkSiegeProtocolVictory();
+      return;
+    }
     const teamCount = this.teams.length;
     if (this._victoryEssential.length < teamCount) {
       this._victoryEssential = new Int32Array(teamCount);
@@ -2492,6 +2600,118 @@ export class Simulation {
       this.winner = lt;
       this.winningTeam = lt;
       this.winningAlliance = this.teams[lt]?.allianceTeam ?? lt + 1;
+    }
+  }
+
+  _checkSiegeProtocolVictory(): void {
+    if (this.gameOver) return;
+    const teamCount = this.teams.length;
+    const essentialCount = new Int32Array(teamCount);
+    const allBuildingsCount = new Int32Array(teamCount);
+    const mcvCount = new Int32Array(teamCount);
+
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.hp <= 0 || b.team < 0 || b.team >= teamCount) continue;
+      allBuildingsCount[b.team]++;
+      const def = BUILDINGS[b.type];
+      if (!def || def.nonEssentialForVictory) continue;
+      essentialCount[b.team]++;
+    }
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u || u.hp <= 0 || u.team < 0 || u.team >= teamCount) continue;
+      if (u.type === 'mcv' || UNITS[u.type]?.isMcv) mcvCount[u.team]++;
+    }
+
+    const cfg = this.siegeConfig || normalizeSiegeConfig(null);
+    const defeatRule = cfg.defeatRule;
+
+    for (let t = 0; t < teamCount; t++) {
+      const ts = this.teams[t];
+      if (!ts) continue;
+      const wasDefeated = Boolean(ts.defeated);
+      if (ts.surrendered) {
+        ts.defeated = true;
+      } else if (ts.isWaveDirector) {
+        // Wave Director never auto-defeats for 0 buildings or 0 units during wave lulls.
+      } else if (defeatRule === 'all_buildings') {
+        if (allBuildingsCount[t] === 0 && mcvCount[t] === 0) {
+          ts.defeated = true;
+        }
+      } else if (essentialCount[t] === 0 && mcvCount[t] === 0) {
+        ts.defeated = true;
+      }
+      if (ts.defeated && !wasDefeated) {
+        this._scuttleDefeatedTeam(t);
+      }
+    }
+
+    const lt = this.localTeam ?? 0;
+    let defenderCount = 0;
+    let firstAliveDefender: SimTeamState | null = null;
+    let directorTeam: SimTeamState | null = null;
+    for (let t = 0; t < teamCount; t++) {
+      const ts = this.teams[t];
+      if (!ts) continue;
+      if (ts.isWaveDirector) {
+        if (!directorTeam) directorTeam = ts;
+        continue;
+      }
+      defenderCount++;
+      if (!ts.defeated && !firstAliveDefender) {
+        firstAliveDefender = ts;
+      }
+    }
+
+    if (defenderCount > 0 && !firstAliveDefender) {
+      this.gameOver = true;
+      this.victoryReason = 'siege_defeat';
+      if (directorTeam) {
+        this.winningTeam = directorTeam.id;
+        this.winningAlliance = directorTeam.allianceTeam ?? directorTeam.id + 1;
+        this.winner = teamCount === 2 ? directorTeam.id : this.winningAlliance;
+      } else {
+        this.winningTeam = -1;
+        this.winningAlliance = -1;
+        this.winner = -1;
+      }
+      return;
+    }
+
+    const targetWaves = getSiegeTargetWaves(cfg.variant);
+    if (targetWaves === null || !firstAliveDefender) return;
+
+    let wonderWinnerTeam: number | null = null;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (!b || b.type !== 'wonder' || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+      const owner = this.teams[b.team];
+      if (!owner || owner.isWaveDirector || owner.defeated) continue;
+      const stage = this.strategy?.wonderStages?.[b.id] ?? b.wonderStage ?? 1;
+      if (stage >= 3) {
+        wonderWinnerTeam = b.team;
+        break;
+      }
+    }
+
+    const ws = this.waveSurvival;
+    const wsSnap = typeof ws?.getSnapshot === 'function' ? ws.getSnapshot() : null;
+    const wavesCleared = ws?.ledger?.wavesCleared ?? ws?.wavesCleared ?? wsSnap?.ledger?.wavesCleared ?? 0;
+    const finalWaveCleared = Boolean(ws?.finalWaveCleared) || wavesCleared >= targetWaves;
+
+    if (wonderWinnerTeam !== null || finalWaveCleared) {
+      const winTeamObj =
+        (wonderWinnerTeam !== null ? this.teams[wonderWinnerTeam] : null) ||
+        (lt >= 0 && this.teams[lt] && !this.teams[lt].isWaveDirector && !this.teams[lt].defeated
+          ? this.teams[lt]
+          : firstAliveDefender);
+      this.gameOver = true;
+      this.victoryReason = wonderWinnerTeam !== null ? 'wonder_ascendance' : 'siege_holdout';
+      this.winningTeam = winTeamObj.id;
+      this.winningAlliance = winTeamObj.allianceTeam ?? winTeamObj.id + 1;
+      this.winner =
+        lt >= 0 && this.isAllyTeam(lt, winTeamObj.id) ? lt : teamCount === 2 ? winTeamObj.id : this.winningAlliance;
     }
   }
 }

@@ -2353,7 +2353,13 @@ export class WorldMechanics {
       }
     }
 
-    if (!sim || sim.gameOver || sim.mutators?.sacredVictory === false || this.sacredSites.length < 3) {
+    if (
+      !sim ||
+      sim.gameOver ||
+      sim.mutators?.sacredVictory === false ||
+      sim.gameMode === 'siege_protocol' ||
+      this.sacredSites.length < 3
+    ) {
       if (this.sacredVictory.active) {
         this.sacredVictory.active = false;
         this._netVer++;

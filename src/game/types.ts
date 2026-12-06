@@ -210,6 +210,85 @@ export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rust
 
 export type FactionSelectionId = FactionId | 'random';
 
+export type GameModeId = 'skirmish' | 'siege_protocol';
+export type SiegeVariant = 'endless' | 'holdout_15' | 'holdout_20';
+export type SiegeDifficulty = 'standard' | 'hard' | 'brutal' | 'nightmare';
+export type SiegeDefeatRule = 'essential' | 'all_buildings';
+
+export interface SiegeConfig {
+  variant: SiegeVariant;
+  difficulty: SiegeDifficulty;
+  defeatRule: SiegeDefeatRule;
+  graceSec?: number;
+}
+
+export interface SiegePortalDef {
+  id: string;
+  name: string;
+  tx: number;
+  tz: number;
+  x?: number;
+  z?: number;
+  sector?: string;
+  laneTag?: string;
+}
+
+export type WavePhase = 'grace' | 'lull' | 'telegraph' | 'spawning' | 'active';
+export type WaveThreatClass =
+  | 'probe'
+  | 'swarm'
+  | 'armor'
+  | 'air_emp'
+  | 'siege'
+  | 'boss'
+  | 'overdrive'
+  | 'combined_arms';
+
+export interface WaveCompositionPreviewItem {
+  unitType: string;
+  count: number;
+  veterancy?: number;
+}
+
+export interface WavePlayerScoreEntry {
+  team: number;
+  kills: number;
+  bossesKilled: number;
+  damageDealt: number;
+  wreckageReclaimed: number;
+  score: number;
+}
+
+export interface WaveScoreLedger {
+  totalScore: number;
+  wavesCleared: number;
+  kills: number;
+  bossesDestroyed: number;
+  earlyClearBonus: number;
+  wreckageReclaimed: number;
+  survivalTimeSec: number;
+  perTeam: Record<number, WavePlayerScoreEntry>;
+}
+
+export interface WaveSurvivalSnapshot {
+  wave: number;
+  targetWaves: number | null;
+  phase: WavePhase;
+  phaseTimeLeft: number;
+  phaseDuration: number;
+  timeToNextWave: number;
+  remainingHostiles: number;
+  totalWaveHostiles: number;
+  threatClass: WaveThreatClass;
+  waveFaction: FactionId;
+  isBossWave: boolean;
+  activePortals: SiegePortalDef[];
+  compositionPreview: WaveCompositionPreviewItem[] | null;
+  activeEvent: string | null;
+  score: number;
+  ledger: WaveScoreLedger;
+}
+
 export interface FactionDef {
   id: FactionId | string;
   name: string;
@@ -467,6 +546,7 @@ export interface TeamState {
   colorIndex: number;
   difficulty: string;
   isHuman: boolean;
+  isWaveDirector?: boolean;
   defeated: boolean;
   surrendered?: boolean;
   credits: number;
@@ -765,6 +845,7 @@ export interface NetTeamSnapshot {
   colorIndex: number;
   allianceTeam: number;
   isHuman: boolean;
+  isWaveDirector?: boolean;
   defeated: boolean;
   surrendered: boolean;
   credits: number;
@@ -827,6 +908,8 @@ export interface NetSnapshot {
   dayNight?: { enabled: boolean; timeOfDay: number; cycleDurationSec?: number; forceNight?: boolean } | null;
   weather?: Record<string, unknown> | null;
   mutators?: (Partial<MatchMutators> & Record<string, unknown>) | null;
+  gameMode?: GameModeId;
+  siegeConfig?: SiegeConfig | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
@@ -860,6 +943,8 @@ export interface SimulationLike {
   winningAlliance?: number | null;
   gameOver?: boolean;
   victoryReason?: string | null;
+  gameMode?: GameModeId;
+  siegeConfig?: SiegeConfig | null;
   mutators?: Partial<MatchMutators> & Record<string, unknown>;
   teams?: TeamState[];
   units?: UnitState[];
@@ -871,6 +956,7 @@ export interface SimulationLike {
     craterDepth?: Float32Array;
     worldGraph?: WorldGraph;
     coverFields?: CoverField[];
+    breachPortals?: SiegePortalDef[];
     worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
     getHeightAtWorld?: (wx: number, wz: number) => number;
     geoVents?: Array<Record<string, any>>;
