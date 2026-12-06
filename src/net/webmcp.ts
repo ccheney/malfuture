@@ -525,6 +525,8 @@ const FAILURE_TEXT: Record<string, string> = {
   BLOCKED_EXIT_ZONE: 'blocks a production exit',
   BLOCKED_TERRAIN: 'blocked terrain',
   BLOCKED_ENTITY: 'blocked by a unit or structure',
+  BUILDING_CAP: 'structure cap reached for Nomadic Protocol',
+  YARD_CAP: 'maximum Construction Yards reached for Nomadic Protocol',
   REJECTED: 'rejected by the simulation',
 };
 

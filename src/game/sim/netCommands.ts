@@ -415,6 +415,8 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     monolithSiegeConfig:
       deltaSnap.monolithSiegeConfig !== undefined ? deltaSnap.monolithSiegeConfig : baseSnap.monolithSiegeConfig,
     monolithSiege: deltaSnap.monolithSiege !== undefined ? deltaSnap.monolithSiege : baseSnap.monolithSiege,
+    nomadicConfig: deltaSnap.nomadicConfig !== undefined ? deltaSnap.nomadicConfig : baseSnap.nomadicConfig,
+    nomadic: deltaSnap.nomadic !== undefined ? deltaSnap.nomadic : baseSnap.nomadic,
     victoryReason: deltaSnap.victoryReason !== undefined ? deltaSnap.victoryReason : baseSnap.victoryReason,
     relics: deltaSnap.relics !== undefined ? deltaSnap.relics : baseSnap.relics,
     caches: deltaSnap.caches !== undefined ? deltaSnap.caches : baseSnap.caches,
@@ -477,6 +479,16 @@ export const netCommandsMethods = {
         const amt = Number(p.amount ?? p.vtxOrAlloyAmount ?? 100);
         const action = typeof p.action === 'string' && p.action ? p.action : 'buy_alloy';
         return this.strategy?.getTradeFailureReason?.(team, action, amt) ?? null;
+      }
+      case 'deployMcv': {
+        if (this.nomadic?.active && !this.nomadic.canDeployMcv(team)) {
+          return {
+            code: 'YARD_CAP',
+            have: this.nomadic.getTeamYardCount(team),
+            need: this.nomadic.config.maxYardCount,
+          };
+        }
+        return null;
       }
       default:
         return null;
@@ -1069,6 +1081,7 @@ export const netCommandsMethods = {
         r1((u.overshieldTimer as number) || 0),
         u.towingTargetId ?? null,
         u.towingTargetKind ?? null,
+        ...(u.type === 'mcv' || UNITS[u.type]?.isMcv ? [u.yardTier || 1] : []),
       ];
       units.push(row);
     }
@@ -1374,6 +1387,8 @@ export const netCommandsMethods = {
         siegeConfig: this.siegeConfig ? { ...this.siegeConfig } : null,
         monolithSiegeConfig: this.monolithSiegeConfig ? { ...this.monolithSiegeConfig } : null,
         monolithSiege: packVersionedSubsystem(this.monolithSiege as NetVersionedSubsystem),
+        nomadicConfig: this.nomadicConfig ? { ...this.nomadicConfig } : null,
+        nomadic: packVersionedSubsystem(this.nomadic as NetVersionedSubsystem),
         victoryReason: this.victoryReason || null,
         relics: packVersionedSubsystem(this.relics as NetVersionedSubsystem),
         caches: packVersionedSubsystem(this.caches as NetVersionedSubsystem),
@@ -1401,6 +1416,7 @@ export const netCommandsMethods = {
     const gameModeSnap = this.gameMode || 'skirmish';
     const siegeConfigSnap = this.siegeConfig ? { ...this.siegeConfig } : null;
     const monolithSiegeConfigSnap = this.monolithSiegeConfig ? { ...this.monolithSiegeConfig } : null;
+    const nomadicConfigSnap = this.nomadicConfig ? { ...this.nomadicConfig } : null;
     const victoryReasonSnap = this.victoryReason || null;
 
     const unitDiff = diffEntityRows(units, baseline.units);
@@ -1472,6 +1488,9 @@ export const netCommandsMethods = {
     if (!deepEqualJson(monolithSiegeConfigSnap, baseline.monolithSiegeConfig ?? null)) {
       deltaSnap.monolithSiegeConfig = monolithSiegeConfigSnap;
     }
+    if (!deepEqualJson(nomadicConfigSnap, baseline.nomadicConfig ?? null)) {
+      deltaSnap.nomadicConfig = nomadicConfigSnap;
+    }
     if (victoryReasonSnap !== baseline.victoryReason) deltaSnap.victoryReason = victoryReasonSnap;
 
     const diffVersionedSubsystem = (
@@ -1515,6 +1534,8 @@ export const netCommandsMethods = {
     } else if (baseline.waveSurvival) {
       deltaSnap.waveSurvival = null;
     }
+    const nomadicDelta = diffVersionedSubsystem(this.nomadic as NetVersionedSubsystem, baseline.nomadic);
+    if (nomadicDelta !== undefined) deltaSnap.nomadic = nomadicDelta;
 
     return deltaSnap as unknown as NetSnapshot;
   },

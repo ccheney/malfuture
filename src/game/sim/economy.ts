@@ -169,6 +169,7 @@ export const economyMethods = {
     );
     if (idx < 0) return false;
     const b = this.buildings[idx];
+    if (b.type === 'yard') return false;
     const def = BUILDINGS[b.type];
     const ts = this.teams[team];
     const refundCredits =
@@ -627,7 +628,7 @@ export const economyMethods = {
           vtxBuildingRate += bDef.creditsPerSec * (ts.lowPower ? 0.5 : 1.0);
         }
       }
-      if (hasYard) rate += BASE_ALLOY_TRICKLE;
+      if (hasYard && !this.nomadic?.suppressAlloyTrickle?.()) rate += BASE_ALLOY_TRICKLE;
       for (let i = 0; i < this.salvageNodes.length; i++) {
         if (this.salvageNodes[i].owner === t) {
           rate += SALVAGE_RELAY_RATE;
@@ -879,9 +880,6 @@ export const economyMethods = {
     const idx = this.buildings.findIndex((b) => b.id === buildingId && b.team === team && b.hp > 0);
     if (idx < 0) return false;
     const b = this.buildings[idx];
-    if (b.constructing || (b.buildProgress ?? 1.0) < 1.0) {
-      return this.cancelConstruction(team, buildingId);
-    }
     if (b.type === 'yard') {
       if (team === (this.localTeam ?? 0)) {
         this.popups.push({
@@ -897,12 +895,22 @@ export const economyMethods = {
       }
       return false;
     }
+    if (b.constructing || (b.buildProgress ?? 1.0) < 1.0) {
+      return this.cancelConstruction(team, buildingId);
+    }
     const def = BUILDINGS[b.type];
-    const refund = Math.round(this.getEffectiveCost(team, def?.cost || 400, 'building') * 0.5);
+    const refundMult = this.nomadic?.active ? this.nomadic.getSalvageRefundMult() : 0.5;
+    const refund = Math.round(this.getEffectiveCost(team, def?.cost || 400, 'building') * refundMult);
+    const alloyCost = this.getEffectiveCost(team, def?.alloyCost || 0, 'building');
+    const alloyRefund = this.nomadic?.active && alloyCost > 0 ? Math.round(alloyCost * refundMult) : 0;
     this.teams[team].credits += refund;
+    if (alloyRefund > 0) {
+      this.teams[team].alloy = (this.teams[team].alloy ?? 0) + alloyRefund;
+    }
 
+    const popupText = alloyRefund > 0 ? `+$${refund} +${alloyRefund}A` : `+$${refund}`;
     this.popups.push({
-      text: `+$${refund}`,
+      text: popupText,
       x: b.x,
       y: b.y + 3.0,
       z: b.z,

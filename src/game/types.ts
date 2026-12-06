@@ -210,7 +210,42 @@ export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rust
 
 export type FactionSelectionId = FactionId | 'random';
 
-export type GameModeId = 'skirmish' | 'siege_protocol' | 'monolith_siege';
+export type GameModeId = 'skirmish' | 'siege_protocol' | 'monolith_siege' | 'nomadic_mcv';
+export type NomadicDepletionRate = 'fast' | 'extreme';
+export type NomadicMaxYardCount = 1 | 2;
+
+export interface NomadicConfig {
+  depletionRate: NomadicDepletionRate;
+  suddenDeathMcv: boolean;
+  maxYardCount: NomadicMaxYardCount;
+  buildingCap: number;
+  packDurationSec: number;
+  salvageRefundMult: number;
+}
+
+export interface NomadicTeamStats {
+  yards: number;
+  mcvs: number;
+  buildings: number;
+  nonWallBuildings: number;
+  relocations: number;
+  suddenDeathEliminated: boolean;
+}
+
+export interface NomadicState {
+  active: boolean;
+  config: NomadicConfig;
+  depletionRate: NomadicDepletionRate;
+  suddenDeathMcv: boolean;
+  maxYardCount: NomadicMaxYardCount;
+  buildingCap: number;
+  packDurationSec: number;
+  salvageRefundMult: number;
+  reserveScale: number;
+  elapsedSec: number;
+  totalRelocations: number;
+  teamStats: Record<number, NomadicTeamStats>;
+}
 export type SiegeRole = 'attacker' | 'defender';
 export type MonolithSiegeDurationSec = 900 | 1200 | 1500;
 export type CitadelTier = 'standard' | 'fortified';
@@ -545,7 +580,9 @@ export type PlacementFailureReason =
   | 'BLOCKED_BY_PROP'
   | 'BLOCKED_EXIT_ZONE'
   | 'BLOCKED_TERRAIN'
-  | 'BLOCKED_ENTITY';
+  | 'BLOCKED_ENTITY'
+  | 'BUILDING_CAP'
+  | 'YARD_CAP';
 
 /**
  * Why a command would be (or was) refused, from read-only checks on the sender's own team (#167).
@@ -962,6 +999,8 @@ export interface NetSnapshot {
   siegeConfig?: SiegeConfig | null;
   monolithSiegeConfig?: MonolithSiegeConfig | null;
   monolithSiege?: Record<string, unknown> | null;
+  nomadicConfig?: NomadicConfig | null;
+  nomadic?: Record<string, unknown> | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
@@ -1000,6 +1039,12 @@ export interface SimulationLike {
   siegeConfig?: SiegeConfig | null;
   monolithSiegeConfig?: MonolithSiegeConfig | null;
   monolithSiege?: { getState?: () => MonolithSiegeState; [key: string]: unknown } | null;
+  nomadicConfig?: NomadicConfig | null;
+  nomadic?: {
+    getState?: () => NomadicState;
+    suppressCrystalRegrowth?: () => boolean;
+    [key: string]: unknown;
+  } | null;
   mutators?: Partial<MatchMutators> & Record<string, unknown>;
   teams?: TeamState[];
   units?: UnitState[];
