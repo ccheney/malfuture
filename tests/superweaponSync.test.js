@@ -630,10 +630,10 @@ describe('Issue #208: Doomsday Protocol lobby ruleset controls, setup store & ma
       expect(modeMaps.filter((m) => m.id !== 'procedural').map((m) => m.id)).toEqual(nonProcMaps.map((m) => m.id));
       expect(modeMaps.some((m) => m.id === 'procedural')).toBe(true);
 
-      // Check rendered map cards across 2P, 3P, 4P, 6P tabs
+      // Check rendered map cards across 2P, 3P, 4P, 6P filters in the Map Browser (led by Custom Seed)
       for (const cat of ['2', '3', '4', '6']) {
-        ctrl._selectMapCategory(cat);
-        const expectedIds = nonProcMaps.filter((m) => m.players === Number(cat)).map((m) => m.id);
+        ctrl.frontMapBrowser.setPlayerFilter(cat);
+        const expectedIds = ['procedural', ...nonProcMaps.filter((m) => m.players === Number(cat)).map((m) => m.id)];
         const renderedIds = byId.get('lobby-map-cards').children.map((c) => c.dataset.mapId);
         expect(renderedIds).toEqual(expectedIds);
       }
