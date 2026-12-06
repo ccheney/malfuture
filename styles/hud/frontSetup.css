@@ -1,0 +1,907 @@
+/* ============================================================================
+   Front-End Match Setup View (#match-setup inside #skirmish-dialog)
+   Full-screen layout matching FrontSetupSiege.dc.html at 1440x900:
+   64px top bar (back, 6-mode tab strip, top chrome) + optional MP room bar +
+   80px mode header + 3 columns (372 / 612 / 344 at 1440px) + 72px footer.
+   ============================================================================ */
+
+#skirmish-dialog[data-front-view='setup'] {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100vh;
+  max-height: 100vh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#skirmish-dialog[data-front-view='setup'].is-entering .lobby-fx-fill,
+#skirmish-dialog[data-front-view='setup'].is-entering .lobby-fx-frame,
+#skirmish-dialog[data-front-view='setup'].is-entering .lobby-fx-ignite,
+#skirmish-dialog[data-front-view='setup'].is-entering .lobby-fx-edge,
+#skirmish-dialog[data-front-view='setup'].is-entering .lobby-fx-scan,
+#skirmish-dialog[data-front-view='setup'].is-entering .lobby-fx-glow {
+  display: none;
+}
+
+#skirmish-dialog[data-front-view='setup'].is-entering .fs-tb,
+#skirmish-dialog[data-front-view='setup'].is-entering .fs-hdr,
+#skirmish-dialog[data-front-view='setup'].is-entering .fs-col,
+#skirmish-dialog[data-front-view='setup'].is-entering .fs-ft {
+  animation: lobbyContentIn 300ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--lobby-intro-delay, 0ms) + var(--fs-step, 60ms))
+    backwards;
+}
+
+#skirmish-dialog[data-front-view='setup'].is-entering .fs-hdr {
+  --fs-step: 90ms;
+}
+
+#skirmish-dialog[data-front-view='setup'].is-entering .fs-col {
+  --fs-step: 130ms;
+}
+
+#skirmish-dialog[data-front-view='setup'].is-entering .fs-ft {
+  --fs-step: 170ms;
+}
+
+.front-setup {
+  --a: var(--voltaic);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  color: var(--chalk);
+}
+
+.front-setup svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+.fs-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 48%, rgba(8, 14, 22, 0.56), rgba(4, 7, 12, 0.88) 78%),
+    linear-gradient(180deg, rgba(5, 8, 13, 0.72), rgba(5, 8, 13, 0.82));
+}
+
+/* ---------- Top Bar (64px) ---------- */
+.fs-tb {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  width: 100%;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 24px;
+  background: linear-gradient(180deg, rgba(5, 8, 13, 0.97), rgba(5, 8, 13, 0.9));
+  border-bottom: 1px solid rgba(132, 190, 228, 0.28);
+}
+
+.fs-bk {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px 0 8px;
+  border: 1px solid rgba(132, 190, 228, 0.3);
+  border-radius: 0;
+  background: rgba(14, 22, 34, 0.7);
+  color: var(--chalk);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fs-bk:hover {
+  border-color: var(--voltaic);
+  color: var(--voltaic);
+}
+
+.fs-bk[hidden] {
+  display: none;
+}
+
+.fs-mtabs.lobby-gamemode-toggle {
+  display: flex;
+  flex-wrap: nowrap;
+  align-self: stretch;
+  margin: 0 auto;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab {
+  --a: var(--voltaic);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--muted-txt);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 0.15s,
+    background-color 0.15s;
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab b::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--a);
+  opacity: 0.55;
+  flex: none;
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab small {
+  padding-left: 13px;
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 3px;
+  background: var(--a);
+  transform: scaleX(0);
+  transition: transform 0.18s;
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab:hover:not(:disabled) {
+  color: var(--chalk);
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab:focus-visible {
+  outline: 2px solid var(--a);
+  outline-offset: -2px;
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab[aria-selected='true'],
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab.on {
+  color: var(--chalk);
+  border-color: transparent;
+  background: linear-gradient(0deg, color-mix(in srgb, var(--a) 18%, transparent), transparent 80%);
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab[aria-selected='true']::after,
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab.on::after {
+  transform: scaleX(1);
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab[aria-selected='true'] b::before,
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab.on b::before {
+  opacity: 1;
+  box-shadow: 0 0 8px var(--a);
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab[aria-selected='true'] small,
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab.on small {
+  color: var(--a);
+  opacity: 1;
+}
+
+.fs-mtabs.lobby-gamemode-toggle .fs-mtab:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+/* ---------- Form & Optional MP Slot ---------- */
+.fs-form {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#setup-mp-bar-slot {
+  flex: none;
+  z-index: 2;
+}
+
+#setup-mp-bar-slot .mp-bar {
+  margin: 0;
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  padding: 8px 24px;
+  background: rgba(5, 8, 13, 0.94);
+  border-bottom: 1px solid rgba(132, 190, 228, 0.2);
+}
+
+/* ---------- Mode Header (80px) ---------- */
+.fs-hdr {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 100%;
+  height: 80px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 9px;
+  padding: 0 32px 0 36px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid rgba(132, 190, 228, 0.2);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--a) 16%, rgba(5, 8, 13, 0.92)),
+    rgba(5, 8, 13, 0.86) 45%,
+    rgba(5, 8, 13, 0.8)
+  );
+}
+
+.fs-hdr::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--a);
+  box-shadow: 0 0 14px var(--a);
+}
+
+.fs-hdr-r1 {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  min-width: 0;
+}
+
+.fs-hdr h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--chalk);
+}
+
+.fs-hdr .fs-kd {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--a);
+  white-space: nowrap;
+  flex: none;
+}
+
+.fs-hdr .fs-tg {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.3;
+  color: #c6d3e0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fs-hdr-r2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fs-hdr-r2 .fs-win-lb {
+  margin-right: 2px;
+}
+
+.fs-hdr-r2 .fs-lose-lb {
+  margin: 0 2px 0 14px;
+}
+
+.fs-routes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.fs-hdr-r2 .mode-brief-route + .mode-brief-route::before {
+  display: none;
+}
+
+.fs-rt {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  border: 1px solid rgba(158, 255, 56, 0.36);
+  background: rgba(158, 255, 56, 0.08);
+  color: #d8ffb0;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.fs-rt.ls {
+  border-color: rgba(255, 90, 69, 0.42);
+  background: rgba(255, 90, 69, 0.09);
+  color: #ffc3ba;
+}
+
+/* ---------- 3 Columns (Battlefield 372 / Commanders 612 / Rules 344 at 1440px) ---------- */
+.fs-cols {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 32px;
+  display: grid;
+  grid-template-columns: minmax(0, 372fr) minmax(0, 612fr) minmax(0, 344fr);
+  gap: 24px;
+  align-items: stretch;
+}
+
+.fs-col {
+  --c: 14px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  animation: none;
+}
+
+.fs-ph {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 40px;
+  padding: 0 16px;
+  border-bottom: 1px solid rgba(132, 190, 228, 0.18);
+}
+
+.fs-ph .t {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--voltaic);
+  white-space: nowrap;
+}
+
+.fs-col-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.fs-col-battlefield .lobby-preview-wrap {
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.fs-col-battlefield .lobby-preview-canvas-frame {
+  width: 128px;
+  height: 128px;
+}
+
+.fs-col-battlefield .lobby-preview-panel,
+.fs-col-battlefield .lobby-theater-panel,
+.fs-col-commanders .lobby-roster-panel,
+.fs-col-commanders .lobby-faction-brief,
+.fs-col-commanders .mp-chat-panel {
+  background: rgba(10, 16, 24, 0.65);
+  border-color: rgba(132, 190, 228, 0.16);
+}
+
+.fs-col-commanders .lobby-roster-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* ---------- Rules Column ---------- */
+.fs-rules-tabs.lobby-left-tablist {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  gap: 0;
+  padding: 0 16px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(132, 190, 228, 0.18);
+  border-radius: 0;
+}
+
+.fs-ptab.lobby-left-tab {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  margin-right: 16px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted-txt);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fs-ptab.lobby-left-tab:hover {
+  color: var(--chalk);
+}
+
+.fs-ptab.lobby-left-tab[aria-selected='true'],
+.fs-ptab.lobby-left-tab.on {
+  color: var(--voltaic);
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--voltaic);
+}
+
+.fs-mut-count {
+  margin-left: 5px;
+  font-size: 10px;
+  color: var(--muted-txt);
+}
+
+.fs-ptab.lobby-left-tab[aria-selected='true'] .fs-mut-count,
+.fs-ptab.lobby-left-tab.on .fs-mut-count {
+  color: var(--voltaic);
+}
+
+/* Never scroll at 1440x900 in any mode */
+.fs-col-rules #lobby-setup-pane.fs-rules-pane,
+.fs-col-rules #lobby-mutators-pane.fs-muts-pane {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+
+.fs-col-rules .lobby-mode-rules,
+.fs-col-rules .lobby-options-panel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+  box-shadow: none;
+}
+
+.fs-col-rules .lobby-rule-list {
+  gap: 0;
+}
+
+.fs-st {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 11px 16px;
+  border-bottom: 1px solid rgba(132, 190, 228, 0.13);
+}
+
+.fs-col-rules .lobby-options-panel .fs-st {
+  border-bottom: 0;
+}
+
+.fs-sth {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.fs-stv {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--a);
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+
+.fs-seg {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+}
+
+.fs-col-rules .fs-seg .lobby-seg-btn {
+  flex: 1;
+  min-width: 0;
+  height: 29px;
+  padding: 0 5px;
+  border: 1px solid rgba(132, 190, 228, 0.34);
+  border-radius: 0;
+  background: rgba(20, 32, 48, 0.72);
+  color: var(--chalk);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: none;
+}
+
+.fs-col-rules .fs-seg .lobby-seg-btn:hover:not(:disabled) {
+  border-color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.14);
+}
+
+.fs-col-rules .fs-seg .lobby-seg-btn.active,
+.fs-col-rules .fs-seg .lobby-seg-btn[aria-pressed='true'] {
+  border-color: var(--a);
+  color: var(--a);
+  background: color-mix(in srgb, var(--a) 15%, transparent);
+  box-shadow: none;
+}
+
+.fs-col-rules .fs-seg .lobby-seg-btn:disabled {
+  color: var(--muted-locked);
+  border-style: dashed;
+  opacity: 0.7;
+}
+
+.fs-col-rules .lobby-rule-desc {
+  margin: 7px 0 0;
+  min-height: 0;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--muted-txt);
+}
+
+/* Mutators inside Rules column */
+.fs-col-rules .mutator-panel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+  flex: 1;
+  min-height: 0;
+}
+
+.fs-col-rules .mutator-head {
+  height: 30px;
+  padding: 0 16px;
+  border-bottom: 1px solid rgba(132, 190, 228, 0.13);
+}
+
+.fs-col-rules .mutator-title,
+.fs-col-rules .mutator-meta {
+  display: none;
+}
+
+.fs-col-rules .mutator-head-right {
+  margin-left: auto;
+}
+
+.fs-col-rules .mutator-reset-btn {
+  height: 22px;
+  padding: 0 8px;
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border-radius: 0;
+}
+
+.fs-col-rules .mutator-grid {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+.fs-col-rules .mutator-item {
+  padding: 8px 16px;
+  gap: 6px;
+  border: 0;
+  border-bottom: 1px solid rgba(132, 190, 228, 0.13);
+  border-radius: 0;
+  background: transparent;
+}
+
+.fs-col-rules .mutator-item:last-child {
+  border-bottom: 0;
+}
+
+.fs-col-rules .mutator-label {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fs-col-rules .mutator-sub {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--muted-txt);
+}
+
+.fs-col-rules .mutator-switch {
+  width: 34px;
+  height: 18px;
+  border-radius: 0;
+  border: 1px solid rgba(132, 190, 228, 0.4);
+  background: rgba(8, 13, 20, 0.9);
+}
+
+.fs-col-rules .mutator-switch::after {
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 0;
+  background: #6d8199;
+}
+
+.fs-col-rules .mutator-switch:checked {
+  border-color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.18);
+}
+
+.fs-col-rules .mutator-switch:checked::after {
+  transform: translateX(16px);
+  background: var(--voltaic);
+  box-shadow: 0 0 8px var(--voltaic);
+}
+
+.fs-col-rules .mutator-seg-group {
+  gap: 3px;
+}
+
+.fs-col-rules .mutator-seg-btn {
+  height: 27px;
+  padding: 0 4px;
+  border: 1px solid rgba(132, 190, 228, 0.34);
+  border-radius: 0;
+  background: rgba(20, 32, 48, 0.72);
+  color: var(--chalk);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fs-col-rules .mutator-seg-btn.active {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: rgba(245, 185, 59, 0.14);
+}
+
+.fs-col-rules .mutator-seg-btn.active[data-value='off'] {
+  border-color: rgba(132, 190, 228, 0.52);
+  color: var(--chalk);
+  background: rgba(132, 190, 228, 0.14);
+}
+
+/* ---------- Footer (72px) ---------- */
+.fs-ft.lobby-actions {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: 100%;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 32px;
+  margin-top: 0;
+  background: linear-gradient(0deg, rgba(5, 8, 13, 0.98), rgba(5, 8, 13, 0.9));
+  border-top: 1px solid rgba(132, 190, 228, 0.28);
+}
+
+.fs-ft .lobby-actions-right {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.fs-ft .lobby-summary-pill.fs-sum {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #c6d3e0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fs-ft-spacer {
+  margin-left: auto;
+}
+
+.fs-ft .fs-guided {
+  height: 44px;
+  padding: 0 16px;
+}
+
+.fs-ft .fs-guided[hidden] {
+  display: none;
+}
+
+.fs-ft .fs-guided.is-first-time {
+  border-color: rgba(158, 255, 56, 0.68);
+  background: rgba(158, 255, 56, 0.12);
+  color: #dcffad;
+}
+
+.fs-ft .fs-dep {
+  height: 44px;
+  padding: 0 28px;
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.fs-ft .fs-resume {
+  height: 44px;
+  padding: 0 16px;
+}
+
+.fs-ft .fs-resume[hidden] {
+  display: none;
+}
+
+/* Shorter viewports (e.g. 1280x720) allow Rules scrolling so controls remain reachable */
+@media (max-height: 820px) {
+  .fs-col-rules #lobby-setup-pane.fs-rules-pane,
+  .fs-col-rules #lobby-mutators-pane.fs-muts-pane {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .fs-hdr {
+    height: 68px;
+    gap: 6px;
+  }
+
+  .fs-hdr h1 {
+    font-size: 24px;
+  }
+
+  .fs-cols {
+    padding: 12px 24px;
+    gap: 16px;
+  }
+
+  .fs-ft.lobby-actions {
+    height: 62px;
+    padding: 0 24px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .fs-cols {
+    padding: 12px 20px;
+    gap: 14px;
+  }
+
+  .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
+    padding: 0 9px;
+  }
+
+  .fs-mtabs.lobby-gamemode-toggle .fs-mtab small {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog[data-front-view='setup'].is-entering .fs-tb,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog[data-front-view='setup'].is-entering .fs-hdr,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog[data-front-view='setup'].is-entering .fs-col,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog[data-front-view='setup'].is-entering .fs-ft {
+    animation: none;
+  }
+
+  :where(:root:not([data-reduced-motion='false'])) .fs-mtabs.lobby-gamemode-toggle .fs-mtab,
+  :where(:root:not([data-reduced-motion='false'])) .fs-mtabs.lobby-gamemode-toggle .fs-mtab::after,
+  :where(:root:not([data-reduced-motion='false'])) .fs-col-rules .mutator-switch,
+  :where(:root:not([data-reduced-motion='false'])) .fs-col-rules .mutator-switch::after {
+    transition: none;
+  }
+}
+
+:root[data-reduced-motion='true'] #skirmish-dialog[data-front-view='setup'].is-entering .fs-tb,
+:root[data-reduced-motion='true'] #skirmish-dialog[data-front-view='setup'].is-entering .fs-hdr,
+:root[data-reduced-motion='true'] #skirmish-dialog[data-front-view='setup'].is-entering .fs-col,
+:root[data-reduced-motion='true'] #skirmish-dialog[data-front-view='setup'].is-entering .fs-ft {
+  animation: none;
+}
+
+:root[data-reduced-motion='true'] .fs-mtabs.lobby-gamemode-toggle .fs-mtab,
+:root[data-reduced-motion='true'] .fs-mtabs.lobby-gamemode-toggle .fs-mtab::after,
+:root[data-reduced-motion='true'] .fs-col-rules .mutator-switch,
+:root[data-reduced-motion='true'] .fs-col-rules .mutator-switch::after {
+  transition: none;
+}
