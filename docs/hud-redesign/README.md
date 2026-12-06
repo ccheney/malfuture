@@ -1,6 +1,6 @@
 # HUD redesign boards
 
-Design source for the MALFUTURE in-game HUD redesign: ten fixed 1440x900 boards covering the HUD, its dialogs, and its component states. The boards are reference material for the implementation issues. Nothing in `src/` or `styles/` loads them.
+Design source for the MALFUTURE HUD and front-end redesign: fifteen fixed 1440x900 boards. Ten cover the in-game HUD, its dialogs, and its component states; five cover the front end, from the main menu to match setup. The boards are reference material for the implementation issues. Nothing in `src/` or `styles/` loads them.
 
 ## Viewing the boards
 
@@ -24,6 +24,11 @@ Opened from this folder they do not render. Each `.dc.html` file depends on the 
 | `Menu.dc.html` | Dialog, command menu | Pause menu that opens from `MENU`, with a two-step surrender control that replaces `GIVE UP` in the top bar |
 | `States.dc.html` | States sheet | Build card states, commander power states, selection buffs and health, resource module states, mode banners, replay transport and point-of-view dropdown, toast tones, tooltips and hover cards |
 | `Popovers.dc.html` | Components | Jukebox, resource exchange, and diplomacy popovers; the control kit |
+| `FrontMenu.dc.html` | Front end, main menu | Continue slot, the six game modes with a brief per mode (players, map pool, map strip, win and lose routes), Multiplayer entry, bottom bar with Guided Skirmish, Saves & Replays, Field Manual and settings |
+| `FrontSetupSiege.dc.html` | Front end, solo match setup | Mode tab strip, mode header with win and lose routes, Battlefield column, Commanders roster with player count, faction brief, Rules and Mutators tabs, Deploy footer; drawn on Siege Protocol 4P co-op, every mode is clickable |
+| `FrontSetupRoom.dc.html` | Front end, multiplayer room setup | The match setup inside a room: room bar (code, invite link, public or private, observer, fast link, manual invite, leave), six-commander roster with editable callsign and ready states, lobby comms with translation, Ready Up and Launch Match; drawn on Skirmish 6P Six-Sector Ring 3V3 |
+| `FrontMapBrowser.dc.html` | Front end, map browser | Player-count and biome filters, map cards, selected map detail, Custom Seed generator |
+| `FrontMultiplayer.dc.html` | Front end, multiplayer | Callsign, Quick Match by size, Host Private Room, Join by Code, Manual Link steps, open lobbies list with mode filter |
 
 ## Design rules
 
@@ -33,6 +38,45 @@ Opened from this folder they do not render. Each `.dc.html` file depends on the 
 - The UI carries no instructional text. Controls explain themselves through shape, state, and hover.
 - Text on a cyan fill is dark (`#06121a`).
 - The settings icon is a cog.
+
+## Front end
+
+The five front-end boards replace the Skirmish Setup dialog (`#skirmish-dialog` in `index.html`). The game opens on a main menu that lists the six game modes. Choosing a mode opens a full-screen match setup whose tab strip switches between modes, so the roster, map, and rules each get a full column instead of sharing one dialog.
+
+### Where the dialog controls go
+
+| Skirmish Setup control | Front-end place |
+| :--- | :--- |
+| Game mode select | Main menu mode list; the tab strip on the match setup |
+| Solo or multiplayer toggle | `MULTIPLAYER` on the main menu, or `HOST ONLINE` in a mode brief |
+| Map category tabs and map cards | Battlefield column (previous, next, `CHANGE MAP`); `CHANGE MAP` opens the map browser |
+| Custom Seed panel | Custom Seed card and generator in the map browser |
+| Siege `Include Skirmish Maps` (`#lobby-siege-include-skirmish`) | Switch in the Battlefield column header, Siege Protocol only |
+| Commander slots | Commanders column; all six rows show without scrolling |
+| Player count and team presets | Selector in the Commanders header |
+| Mode settings | `RULES` tab, with the rules text of the chosen option |
+| Starting credits | `RULES` tab |
+| Mutators | `MUTATORS` tab, defaults from `EXPANSION_MUTATOR_DEFAULTS` |
+| Faction brief | Card under the roster in solo; tooltip on the faction picker in a room |
+| Callsign | Editable on the host's own roster row in a room, and on the Multiplayer screen |
+| Room code, invite, public or private, observer, fast link, manual invite, leave | Room bar on the room setup |
+| Lobby chat | Lobby comms under the roster in a room |
+| `Guided Skirmish` (`#btn-guided-skirmish`) | Main menu bottom bar, and beside `DEPLOY` on a solo Skirmish setup |
+| `Resume Battle` (`#btn-resume-skirmish`) | The main menu `CONTINUE` slot while a match is running |
+| Spawn legend (`#lobby-spawn-legend`) | Removed; each roster row's colour matches its spawn marker on the map preview |
+
+### Decisions
+
+- A mode's kind label says what the mode is. Skirmish reads `Base Conquest` in place of `Classic RTS` (`src/ui/lobbyModeBriefs.ts` and the default text in `index.html`), in line with `Co-op Wave Defense` or `Citadel Assault`.
+- Monolith Siege and Nomadic Protocol take every catalog map from 2P to 6P, as the lobby's map tabs already allow, plus their own maps (owner decision).
+- Monolith Citadel and Iron Bastion take 2, 3 or 4 players and Caravan Wastes 2, 4 or 6. On those maps the Commanders header shows a player-count selector in place of team presets.
+- Tactical Gauntlet's accent is `#4d8dff`. It has no token in `styles/hud/tokens.css`.
+- The open lobbies list shows and filters by mode. `OpenLobbyEntry` (`src/ui/dialogs.ts`) carries no mode today, so it needs one.
+
+### Open points
+
+- The solo Gauntlet board draws 2P co-op as locked, on the assumption that the second commander has to be human.
+- The 2P, 3P and 4P team presets on the boards (`1V1`; `FFA`; `FFA` and `2V2`) are not checked against the lobby.
 
 ## Tokens
 
@@ -60,4 +104,4 @@ These changes follow owner review of the live game and replace what the boards s
 
 ## Limits
 
-The boards are drawn at one size, 1440x900. They do not specify behaviour at other viewport sizes. The game viewport in each board is a placeholder; unit and structure renders are the game's own.
+The boards are drawn at one size, 1440x900. They do not specify behaviour at other viewport sizes. At 1280x720 the 6P room setup does not fit as drawn: lobby comms would move to a tab beside the roster, or the roster rows would shrink. The game viewport in each board is a placeholder; unit and structure renders are the game's own.

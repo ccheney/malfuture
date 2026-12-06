@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MALFUTURE front end: main menu with game modes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+body{margin:0}
+sc-for,sc-if{display:contents}
+.hud{--ln:rgba(126,186,226,.5);--tx:#e3ebf5;--mu:#9db0c6;--cy:#2cf6ff;--am:#f5b93b;--vm:#ff5a45;--li:#9eff38;--fd:'Chakra Petch','DIN Alternate','Bahnschrift',sans-serif;--fu:'Barlow','Avenir Next','Segoe UI',sans-serif;--fm:'JetBrains Mono',ui-monospace,Menlo,monospace;font-family:var(--fu);font-size:12px;line-height:1.3;color:var(--tx)}
+.hud *{box-sizing:border-box}
+:where(.hud) button{font:inherit;color:inherit;cursor:pointer;margin:0}
+.hud svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.pl{position:absolute;isolation:isolate;background:var(--ln);backdrop-filter:blur(10px);clip-path:polygon(var(--c,10px) 0,100% 0,100% calc(100% - var(--c,10px)),calc(100% - var(--c,10px)) 100%,0 100%,0 var(--c,10px));animation:boot .6s cubic-bezier(.2,.8,.2,1) both}
+.pl::before{content:"";position:absolute;inset:1px;z-index:-1;clip-path:inherit;background:linear-gradient(180deg,rgba(15,23,35,.94),rgba(6,10,16,.95))}
+.lb{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--mu)}
+.nm{font-family:var(--fm);font-variant-numeric:tabular-nums}
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 8px;border:1px solid rgba(132,190,228,.34);background:rgba(20,32,48,.72);font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;transition:border-color .15s,background .15s,box-shadow .15s}
+.bt:hover{border-color:var(--cy);background:rgba(44,246,255,.14);box-shadow:0 0 14px rgba(44,246,255,.28)}
+.bt.on{border-color:var(--am);color:var(--am);background:rgba(245,185,59,.14)}
+.bt.lk{color:#93a6bc;border-style:dashed}
+.ib{width:30px;padding:0}
+.k{font-family:var(--fm);font-size:10px;line-height:14px;padding:0 4px;border:1px solid rgba(44,246,255,.5);color:var(--cy)}
+.ch{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;font-family:var(--fm);font-size:10px;letter-spacing:.04em;background:rgba(6,10,16,.82);border:1px solid rgba(132,190,228,.3);white-space:nowrap}
+.bar{height:4px;background:rgba(132,190,228,.18);overflow:hidden}
+.bar>i{display:block;height:100%}
+.flow{background-image:repeating-linear-gradient(115deg,rgba(255,255,255,.35) 0 6px,transparent 6px 14px);background-size:28px 100%;animation:stripe 1s linear infinite}
+.cd{position:relative;display:flex;flex-direction:column;padding:0;border:1px solid rgba(132,190,228,.28);background:#0a1018;text-align:left;overflow:hidden;clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%);transition:transform .15s,border-color .15s,box-shadow .15s}
+.cd:hover,.cd.hv{border-color:var(--cy);box-shadow:inset 0 0 0 1px var(--cy),inset 0 -26px 30px -18px rgba(44,246,255,.5);transform:translateY(-2px)}
+.cd.lk img{filter:grayscale(.85) brightness(.5)}
+.cd.pc{border-color:var(--li);box-shadow:inset 0 0 0 1px var(--li)}
+.cd.na{border-color:rgba(255,90,69,.55)}
+.cd.na img{filter:saturate(.3) brightness(.55)}
+.cd.ab{border-color:var(--cy)}
+.cd.lk .cdn{color:#93a6bc}
+.cdn{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.03em;padding:4px 6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdm{display:flex;justify-content:space-between;font-family:var(--fm);font-size:9.5px;padding:1px 6px 5px;color:var(--mu)}
+.vt{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:0;border:0;border-bottom:1px solid rgba(132,190,228,.26);background:rgba(14,22,34,.6);font-family:var(--fd);font-size:9.5px;font-weight:600;letter-spacing:.1em;color:var(--mu);transition:color .15s,background .15s}
+.vt:last-child{border-bottom:0}
+.vt span{writing-mode:vertical-rl;transform:rotate(180deg)}
+.vt:hover{color:#fff;background:rgba(44,246,255,.14)}
+.vt.on{color:#06121a;background:var(--cy)}
+.vt i{position:absolute;left:0;bottom:0;width:3px;background:var(--li);box-shadow:0 0 8px var(--li);transition:height .4s}
+.sw{position:relative;width:38px;height:20px;padding:0;border:1px solid rgba(132,190,228,.45);background:rgba(8,13,20,.9);transition:.2s;flex:none}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;background:#9db0c6;transition:.2s}
+.sw.on{border-color:var(--cy);background:rgba(44,246,255,.18);box-shadow:0 0 12px rgba(44,246,255,.3)}
+.sw.on::after{left:20px;background:var(--cy)}
+@keyframes drain{to{width:0} }
+.pulse{animation:pulse 1s ease-in-out infinite}
+@keyframes boot{from{opacity:0;transform:translateY(10px)} }
+@keyframes pulse{50%{opacity:.3} }
+@keyframes stripe{to{background-position:28px 0} }
+@keyframes sweep{to{transform:rotate(360deg)} }
+@keyframes ping{from{transform:scale(.2);opacity:1} to{transform:scale(1);opacity:0} }
+@keyframes wave{50%{transform:scaleY(.2)} }
+@keyframes scan{to{transform:translateY(64px)} }
+@media (prefers-reduced-motion:reduce){.hud *{animation:none!important} }
+.bt.pr{background:var(--cy);border-color:var(--cy);color:#06121a;font-weight:700;box-shadow:0 0 18px rgba(44,246,255,.4)}
+.bt.pr:hover{background:#9ffbff;border-color:#9ffbff;color:#06121a}
+.row{display:flex;align-items:center;gap:12px;min-height:34px;border-bottom:1px solid rgba(132,190,228,.13)}
+.rl{flex:1;min-width:0;font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.sh{display:flex;align-items:baseline;gap:8px;height:30px;font-family:var(--fd);font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--cy)}
+.rg{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:transparent;cursor:pointer}
+.rg::-webkit-slider-runnable-track{height:4px;background:linear-gradient(90deg,var(--cy) var(--v,50%),rgba(132,190,228,.22) var(--v,50%))}
+.rg::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:18px;margin-top:-7px;background:var(--cy);box-shadow:0 0 12px var(--cy);clip-path:polygon(0 0,100% 0,100% 70%,50% 100%,0 70%)}
+.rg::-moz-range-track{height:4px;background:linear-gradient(90deg,var(--cy) var(--v,50%),rgba(132,190,228,.22) var(--v,50%))}
+.rg::-moz-range-thumb{width:10px;height:18px;border:0;border-radius:0;background:var(--cy)}
+.dh{display:flex;align-items:center;gap:16px;height:76px;padding:0 24px;border-bottom:1px solid rgba(132,190,228,.28);background:repeating-linear-gradient(0deg,rgba(44,246,255,.045) 0 1px,transparent 1px 4px)}
+.dh h1{margin:0;font-family:var(--fd);font-size:24px;font-weight:700;letter-spacing:.1em}
+.df{display:flex;align-items:center;gap:8px;height:64px;padding:0 24px;border-top:1px solid rgba(132,190,228,.28)}
+.dim{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);object-fit:cover;filter:blur(7px) brightness(.38) saturate(.8)}
+.fe{position:relative;width:1440px;height:900px;overflow:hidden;background:#05080d}
+.bgi{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .6s ease}
+.bgi.on{opacity:1}
+.veil{position:absolute;inset:0;pointer-events:none}
+.tb{position:absolute;left:0;top:0;z-index:3;width:100%;height:64px;display:flex;align-items:center;gap:12px;padding:0 24px;background:linear-gradient(180deg,rgba(5,8,13,.97),rgba(5,8,13,.9));border-bottom:1px solid rgba(132,190,228,.28)}
+.bk{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 8px;border:1px solid rgba(132,190,228,.3);background:rgba(14,22,34,.7);font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap}
+.bk:hover{border-color:var(--cy);color:var(--cy)}
+.ttl{font-family:var(--fd);font-size:14px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;white-space:nowrap}
+.mtabs{display:flex;align-self:stretch;margin:0 auto}
+.mtab{--a:var(--cy);position:relative;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:0 14px;border:0;background:transparent;text-align:left;color:var(--mu)}
+.mtab b{display:flex;align-items:center;gap:7px;font-family:var(--fd);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.mtab b::before{content:"";width:6px;height:6px;background:var(--a);opacity:.55}
+.mtab small{padding-left:13px;font-family:var(--fd);font-size:9px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;opacity:.8}
+.mtab::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:3px;background:var(--a);transform:scaleX(0);transition:transform .18s}
+.mtab:hover{color:var(--tx)}
+.mtab.on{color:var(--tx);background:linear-gradient(0deg,color-mix(in srgb,var(--a) 18%,transparent),transparent 80%)}
+.mtab.on::after{transform:scaleX(1)}
+.mtab.on b::before{opacity:1;box-shadow:0 0 8px var(--a)}
+.mtab.on small{color:var(--a);opacity:1}
+.col{display:flex;flex-direction:column;--c:14px}
+.ph{display:flex;align-items:center;gap:10px;flex:none;height:40px;padding:0 16px;border-bottom:1px solid rgba(132,190,228,.18)}
+.ph .t{font-family:var(--fd);font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--cy);white-space:nowrap}
+.seg{display:flex;gap:3px}
+.seg .bt{flex:1;min-width:0;height:30px;padding:0 4px;font-size:10px}
+.bt.ok{border-color:var(--li);color:var(--li);background:rgba(158,255,56,.12)}
+.bt.dg{border-color:rgba(255,90,69,.5);color:#ff9d90}
+.bt.dg:hover{border-color:var(--vm);background:rgba(255,90,69,.14);box-shadow:0 0 14px rgba(255,90,69,.3)}
+.bt.pr:disabled,.bt.pr:disabled:hover{background:rgba(44,246,255,.12);border-color:rgba(44,246,255,.3);color:#7f97ad;box-shadow:none;cursor:default}
+.dep{height:44px;padding:0 28px;font-size:13px;letter-spacing:.16em}
+.sw{position:relative;flex:none;width:34px;height:18px;padding:0;border:1px solid rgba(132,190,228,.4);background:rgba(8,13,20,.9)}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;background:#6d8199;transition:transform .15s,background .15s}
+.sw.on{border-color:var(--cy);background:rgba(44,246,255,.18)}
+.sw.on::after{transform:translateX(16px);background:var(--cy);box-shadow:0 0 8px var(--cy)}
+.in{height:32px;padding:0 10px;border:1px solid rgba(132,190,228,.34);background:rgba(6,10,16,.9);color:var(--tx);font-family:var(--fm);font-size:12px;letter-spacing:.06em;outline:none}
+.in:focus{border-color:var(--cy);box-shadow:0 0 0 1px var(--cy)}
+.ft{position:absolute;left:0;bottom:0;z-index:2;width:100%;height:72px;display:flex;align-items:center;gap:12px;padding:0 32px;background:linear-gradient(0deg,rgba(5,8,13,.98),rgba(5,8,13,.9));border-top:1px solid rgba(132,190,228,.28)}
+.sum{font-size:11px;letter-spacing:.06em;color:#c6d3e0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mnm{margin-top:12px;font-family:var(--fd);font-size:20px;font-weight:700;letter-spacing:.06em;line-height:1.1;text-transform:uppercase}
+.mtg{margin-top:3px;font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--a,var(--cy))}
+.spec{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:10px}
+.spec div{display:flex;flex-direction:column;gap:2px;padding:3px 0 3px 8px;border-left:2px solid rgba(132,190,228,.25);min-width:0}
+.spec b{font-family:var(--fd);font-size:12px;font-weight:600;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rl3{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.12em;color:var(--mu);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.bgi,.mtab::after,.sw::after,.mr,.mr::before{transition:none}}
+.wm{position:absolute;left:64px;top:44px}
+.wm h1{margin:0;font-family:var(--fd);font-size:46px;font-weight:700;letter-spacing:.3em;line-height:1;color:#f2f7fc;text-shadow:0 0 24px rgba(44,246,255,.35)}
+.wm p{margin:10px 0 0;font-family:var(--fd);font-size:12px;font-weight:600;letter-spacing:.62em;color:var(--cy)}
+.tr{position:absolute;right:40px;top:48px;display:flex;align-items:center;gap:8px}
+.tr .ch b{margin-left:4px}
+.ml{position:absolute;left:64px;top:150px;width:452px;display:flex;flex-direction:column;gap:5px}
+.cont{position:relative;display:flex;align-items:center;gap:6px;height:64px;padding-right:12px;border:1px solid rgba(245,185,59,.5);background:linear-gradient(90deg,rgba(245,185,59,.18),rgba(8,12,18,.75) 70%)}
+.cont::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--am);box-shadow:0 0 12px var(--am)}
+.cgo{flex:1;display:flex;align-items:center;gap:14px;height:100%;padding:0 12px 0 18px;border:0;background:transparent;text-align:left}
+.cgo .cpl{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border:1px solid var(--am);color:var(--am)}
+.cgo .ctx{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.cgo b{font-family:var(--fd);font-size:18px;font-weight:700;letter-spacing:.12em}
+.cgo small{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.14em;color:#e9cf98}
+.cgo .ctm{font-size:12px;color:var(--am)}
+.cgo:hover b{color:var(--am)}
+.mlb{margin:14px 0 3px}
+.mr{--a:var(--cy);position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto 18px;align-items:center;gap:12px;height:56px;padding:0 14px 0 20px;border:1px solid transparent;background:rgba(6,10,16,.58);text-align:left;transition:background .15s,border-color .15s}
+.mr::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;background:var(--a);opacity:.55;transition:top .15s,bottom .15s,opacity .15s}
+.mr .mn{display:block;font-family:var(--fd);font-size:20px;font-weight:700;letter-spacing:.08em;line-height:1;text-transform:uppercase}
+.mr .kd{display:block;margin-top:6px;font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--mu)}
+.mr .pc{font-size:10px;color:var(--mu)}
+.mr .go{display:flex;color:var(--a);opacity:0}
+.mr:hover{border-color:color-mix(in srgb,var(--a) 45%,transparent);background:rgba(10,16,24,.82)}
+.mr.on{border-color:var(--a);background:linear-gradient(90deg,color-mix(in srgb,var(--a) 24%,transparent),rgba(6,10,16,.62) 78%)}
+.mr.on::before{top:0;bottom:0;opacity:1;box-shadow:0 0 12px var(--a)}
+.mr.on .kd{color:var(--a)}
+.mr.on .go{opacity:1}
+.mr .ico{display:flex;align-items:center;gap:12px}
+.sep{height:1px;margin:10px 0 6px;background:rgba(132,190,228,.25)}
+.mm-sec{position:absolute;left:64px;bottom:40px;display:flex;gap:8px}
+.mm-sec .bt{height:38px;padding:0 14px;font-size:11px;background:rgba(6,10,16,.7)}
+.brief{left:888px;top:132px;width:488px;height:676px;padding:30px 30px 28px;display:flex;flex-direction:column}
+.brief .acc{position:absolute;left:0;top:0;width:100%;height:3px;background:var(--a);box-shadow:0 0 16px var(--a)}
+.brief .bkd{font-family:var(--fd);font-size:11px;font-weight:700;letter-spacing:.24em;text-transform:uppercase;color:var(--a)}
+.brief h2{margin:8px 0 0;font-family:var(--fd);font-size:38px;font-weight:700;letter-spacing:.06em;line-height:1.05;text-transform:uppercase}
+.brief .tg{margin:12px 0 0;font-size:16px;line-height:1.45;color:#cfdae6}
+.brief .meta{display:flex;gap:6px;margin-top:16px}
+.strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}
+.strip figure{margin:0;min-width:0}
+.strip img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border:1px solid rgba(132,190,228,.3);background:#04070b}
+.strip figcaption{margin-top:6px;font-family:var(--fd);font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wl{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px 10px;margin-top:20px}
+.wl .lb{padding-top:3px}
+.wl ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+.wl li{position:relative;padding-left:14px;font-size:13.5px;line-height:1.35;cursor:help}
+.wl li::before{content:"";position:absolute;left:0;top:6px;width:6px;height:6px;background:var(--li)}
+.wl .lose li::before{background:var(--vm)}
+.bact{display:flex;gap:8px;margin-top:auto}
+</style>
+</helmet>
+<div class="hud fe">
+<img class="bgi {{bg.main}}" src="/_blob/7028640f981324ca90b9e1a7d237e59a" alt="">
+<img class="bgi {{bg.alt1}}" src="/_blob/fc126fb4f5a5b26d3bd53d45d4a53f6a" alt="">
+<img class="bgi {{bg.alt2}}" src="/_blob/cfe8b716729c98c8438f27a7d6159b45" alt="">
+<div class="veil" style="background: linear-gradient(90deg, rgba(4,7,12,.96) 0, rgba(4,7,12,.86) 30%, rgba(4,7,12,.3) 54%, rgba(4,7,12,.42) 72%, rgba(4,7,12,.8) 100%), linear-gradient(0deg, rgba(4,7,12,.9), transparent 32%)"></div>
+<div class="wm"><h1>MALFUTURE</h1><p>NEON MONOLITH</p></div>
+<div class="tr"><span class="ch">RECORD <b class="nm" style="color: #9eff38">1W</b><b class="nm" style="color: #ff5a45">0L</b></span><span class="ch" style="color: #e3ebf5">COMMANDER</span><button class="bt ib" aria-label="Settings"><svg viewBox="0 0 16 16" aria-hidden="true"><path stroke-width="2.4" stroke-linecap="butt" d="M8 1v2M8 13v2M1 8h2M13 8h2M11.54 4.46l1.41-1.41M4.46 11.54l-1.41 1.41M11.54 11.54l1.41 1.41M4.46 4.46L3.05 3.05"/><circle cx="8" cy="8" r="4.4"/><circle cx="8" cy="8" r="1.6"/></svg></button></div>
+<nav class="ml" aria-label="Main menu">
+<sc-if value="{{cont}}" hint-placeholder-val="{{ true }}">
+<div class="cont">
+<button class="cgo" onClick="{{resume}}"><span class="cpl"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5l7 4.5-7 4.5z"/></svg></span><span class="ctx"><b>CONTINUE</b><small>SAVED MATCH · RUSTBASIN GULCH · 2P SKIRMISH</small></span><span class="nm ctm">07:42</span></button>
+<button class="bt ib" aria-label="Discard saved match" onClick="{{discard}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+</div>
+</sc-if>
+<div class="lb mlb">GAME MODES</div>
+<sc-for list="{{modes}}" as="m" hint-placeholder-count="6">
+<button class="mr {{m.cls}}" style="--a: {{m.a}}" aria-current="{{m.cur}}" onMouseEnter="{{m.pick}}" onFocus="{{m.pick}}" onClick="{{m.pick}}"><span><span class="mn">{{m.name}}</span><span class="kd">{{m.kind}}</span></span><span class="nm pc">{{m.pc}}</span><span class="go"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span></button>
+</sc-for>
+<div class="sep" aria-hidden="true"></div>
+<button class="mr" style="--a: #e3ebf5"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2.2 2.2 2.2 8.8 0 11M8 2.5c-2.2 2.2-2.2 8.8 0 11"/></svg><span><span class="mn">MULTIPLAYER</span><span class="kd">QUICK MATCH · ROOMS · OPEN LOBBIES</span></span></span><span></span><span class="go"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span></button>
+</nav>
+<div class="mm-sec">
+<button class="bt"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2"/><path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15"/></svg>GUIDED SKIRMISH</button>
+<button class="bt"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h8l2 2v9H3zM5.5 2.5v3.5h5V2.5M5.5 13.5v-4h5v4"/></svg>SAVES &amp; REPLAYS</button>
+<button class="bt"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h4.2L8 4v9l-.8-1H3zM13 3H8.8L8 4v9l.8-1H13z"/></svg>FIELD MANUAL</button>
+<button class="bt"><svg viewBox="0 0 16 16" aria-hidden="true"><path stroke-width="2.4" stroke-linecap="butt" d="M8 1v2M8 13v2M1 8h2M13 8h2M11.54 4.46l1.41-1.41M4.46 11.54l-1.41 1.41M11.54 11.54l1.41 1.41M4.46 4.46L3.05 3.05"/><circle cx="8" cy="8" r="4.4"/><circle cx="8" cy="8" r="1.6"/></svg>SETTINGS</button>
+</div>
+<section class="pl brief" style="--a: {{b.a}}; --c: 18px" aria-label="Mode brief" aria-live="polite">
+<i class="acc" aria-hidden="true"></i>
+<span class="bkd">{{b.kind}}</span>
+<h2>{{b.name}}</h2>
+<p class="tg">{{b.tag}}</p>
+<div class="meta"><span class="ch">{{b.pc}}</span><span class="ch">{{b.maps}}</span></div>
+<div class="strip">
+<sc-for list="{{b.strip}}" as="s" hint-placeholder-count="3"><figure><img src="{{s.img}}" alt=""><figcaption>{{s.n}}</figcaption></figure></sc-for>
+</div>
+<div class="wl">
+<span class="lb">WIN</span><ul><sc-for list="{{b.win}}" as="w" hint-placeholder-count="4"><li title="{{w.d}}">{{w.t}}</li></sc-for></ul>
+<span class="lb">LOSE</span><ul class="lose"><sc-for list="{{b.lose}}" as="w" hint-placeholder-count="1"><li title="{{w.d}}">{{w.t}}</li></sc-for></ul>
+</div>
+<div class="bact"><button class="bt pr dep" style="flex: 1">MATCH SETUP <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button><button class="bt dep" style="padding: 0 18px"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2.2 2.2 2.2 8.8 0 11M8 2.5c-2.2 2.2-2.2 8.8 0 11"/></svg>HOST ONLINE</button></div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.D = {"modes":[{"id":"skirmish","name":"Skirmish","kind":"Base Conquest","a":"#2cf6ff","pc":"2-6P","mapsLine":"21 MAPS + CUSTOM SEED","tag":"Build a base, mine Vitrix and Alloy, and break every rival commander.","strip":["six_sector_ring","quadrant_megaplex","rustbasin"],"bg":"main","win":[["Last team standing","Knock out every rival commander and alliance."],["Stage 3 Wonder for 240s","Advance a Wonder to Stage 3 and keep it standing for 240s. Destroying or capturing it resets the clock."],["Relics for 300s","Relic Victory: hold every Singularity Core relic at once for 300s."],["3 Resonators for 360s","Sacred Resonators: hold all 3 Resonator sites at once for 360s."]],"lose":[["All essential buildings and MCVs lost","You're out once every essential building and every MCV is destroyed. Walls, defenses and storage don't keep you in."]]},{"id":"siege_protocol","name":"Siege Protocol","kind":"Co-op Wave Defense","a":"#ff5a45","pc":"1-4P CO-OP","mapsLine":"3 SURVIVAL MAPS + SKIRMISH MAPS","tag":"Hold your base against AI waves that grow stronger every round.","strip":["bastion_caldera","spire_causeway","deadlock_precinct"],"bg":"alt1","win":[["None: survive for score","Endless Siege has no victory. Survive as long as you can; kills, waves cleared and time add to your score."]],"lose":[["Every defender loses their base","The match is lost when every defender has lost all essential buildings and MCVs."]]},{"id":"monolith_siege","name":"Monolith Siege","kind":"Citadel Assault","a":"#f5b93b","pc":"2-6P · DEF vs ATK","mapsLine":"23 MAPS + CUSTOM SEED","tag":"Defend the walled Citadel until orbital relief lands, or storm it first.","strip":["monolith_citadel","iron_bastion","quadrant_megaplex"],"bg":"alt1","win":[["Hold out for 20 min","Orbital relief lands when the 20 min clock runs out. Defenders win if any of them still stands."],["Every Attacker out","Knock out every Attacker before relief lands and the Citadel wins early."]],"lose":[["Every Defender loses their base","A Defender is out once every essential building and MCV is gone. When every Defender is out, the Citadel falls."]]},{"id":"superweapon_race","name":"Doomsday Protocol","kind":"Superweapon Arms Race","a":"#d47bff","pc":"2-6P","mapsLine":"21 MAPS + CUSTOM SEED","tag":"Fast economy and tech. Race for a Wonder under Catalyst fire.","strip":["neon_undercity","orbital_graveyard","maglev_ringline"],"bg":"alt2","win":[["Stage 3 Wonder for 150s","Advance a Wonder to Stage 3 and keep it standing for 150s. Destroying or capturing it resets the clock."],["Last team standing","Knock out every rival commander and alliance."],["Relics for 300s","Relic Victory: hold every Singularity Core relic at once for 300s."],["3 Resonators for 360s","Sacred Resonators: hold all 3 Resonator sites at once for 360s."]],"lose":[["All essential buildings and MCVs lost","You're out once every essential building and every MCV is destroyed. Walls, defenses and storage don't keep you in."]]},{"id":"nomadic_mcv","name":"Nomadic Protocol","kind":"Mobile Base Survival","a":"#9eff38","pc":"2-6P","mapsLine":"22 MAPS + CUSTOM SEED","tag":"Resources never regrow, so pack up and chase fresh fields.","strip":["caravan_wastes","nomad_badlands","vitrix_basin"],"bg":"alt2","win":[["Last team standing","Knock out every rival commander and alliance."],["Stage 3 Wonder for 240s","Advance a Wonder to Stage 3 and keep it standing for 240s. Destroying or capturing it resets the clock."],["Relics for 300s","Relic Victory: hold every Singularity Core relic at once for 300s."],["3 Resonators for 360s","Sacred Resonators: hold all 3 Resonator sites at once for 360s."]],"lose":[["Construction Yard and every MCV lost","Sudden Death MCV: you're out the moment you have no Construction Yard and no MCV, army or not."]]},{"id":"tactical_gauntlet","name":"Tactical Gauntlet","kind":"Commando Operation","a":"#4d8dff","pc":"1-2P CO-OP","mapsLine":"3 OPERATIONS","tag":"No base: lead a strike squad through a fortified enemy stronghold.","strip":["gauntlet_blackout","gauntlet_cryo_pass","gauntlet_causeway"],"bg":"main","win":[["Every primary objective","Complete every primary objective. Time, squad survival and secondary objectives set your Gold, Silver or Bronze medal."]],"lose":[["Squad wiped out","You lose when every squad unit is down with no Skydrop reinforcements on the way, or when every player surrenders."]]}],"maps":{"rustbasin":{"n":"Rustbasin Gulch","img":"/_blob/c9f523c82da2895fdb260809153f79f7"},"bridgehead":{"n":"Acid Bridgehead","img":"/_blob/4df62e73a7153453b89cb20a5dd663e6"},"caldera":{"n":"Twin Seep Caldera","img":"/_blob/d8fa17cdc7c57a050e5c2f6480c5753d"},"shattered_causeway":{"n":"Shattered Causeway","img":"/_blob/2b83a53d74269b03e0e7fb8b11b00617"},"blackout_megaplex":{"n":"Blackout Megaplex","img":"/_blob/e95dd5831e5da7d6783ae2b4b1875bef"},"sunken_harbor":{"n":"Sunken Harbor","img":"/_blob/220ae065cf066c537bee0cde4cc7000c"},"terrace_mesa":{"n":"Terrace Mesa","img":"/_blob/60aa71e51ab1425d96b10e432ba002cd"},"triad_foundry":{"n":"Triad Foundry","img":"/_blob/609f6e48afe923ebd7b78c57a36991ff"},"hex_crossing":{"n":"Hex-Core Crossing","img":"/_blob/f5b82d8d2b32ae0bf1a76063ac4524b3"},"slag_delta":{"n":"Slag Delta","img":"/_blob/675c9c240d5a97450bf2636bf29a99ab"},"quadrant_megaplex":{"n":"Quadrant Megaplex","img":"/_blob/9d9fa4412ce99c87064f58e562a27115"},"fourway_overpass":{"n":"Four-Way Overpass","img":"/_blob/668adace391f3d0393efac27e90a8602"},"vitrix_basin":{"n":"Vitrix Basin","img":"/_blob/421d6d3620298baaf193763ae6efd3f5"},"orbital_graveyard":{"n":"Orbital Graveyard","img":"/_blob/d9d8acef0720f3307121c2c7f621782a"},"maglev_ringline":{"n":"Maglev Ringline","img":"/_blob/d682adf1792f8cb88b16e811ad0d1203"},"neon_undercity":{"n":"Neon Undercity","img":"/_blob/0d176f9d7a0d3e3e87313833a0b0b69a"},"six_sector_ring":{"n":"Six-Sector Ring","img":"/_blob/9849c0983d85b227d0eadc63d2fa7708"},"spire_citadel_hex":{"n":"Spire Citadel Hex","img":"/_blob/80b400e9b85d3fb3ef2650e0d281b139"},"grand_causeway":{"n":"Grand Causeway","img":"/_blob/a6a224bb6d462962db85c7b7ccda7b94"},"resonator_spire":{"n":"Resonator Spire","img":"/_blob/2598494ced68fc2b8dd1b68b02e030ed"},"nomad_badlands":{"n":"Nomad Badlands","img":"/_blob/dc0e7a073f4f934081017aa94a6f05d5"},"bastion_caldera":{"n":"Bastion Caldera","img":"/_blob/dbbda2359f49fef56eb94ae965f63594"},"spire_causeway":{"n":"Spire Causeway","img":"/_blob/5679518c182b60fde8941c5429b472cd"},"deadlock_precinct":{"n":"Deadlock Precinct","img":"/_blob/89db60b6d662f6997a1fbda57e5d5fd6ee"},"monolith_citadel":{"n":"Monolith Citadel","img":"/_blob/7d4cd1fb8fd9f2b5283cb56e28040ee4"},"iron_bastion":{"n":"Iron Bastion","img":"/_blob/93297479de3875c7ca6463c77eb38a95"},"caravan_wastes":{"n":"Caravan Wastes","img":"/_blob/588c95eb384a730f785b975850524d0e"},"gauntlet_blackout":{"n":"Operation Blackout","img":"/_blob/36f1d6ecc66abea7e8c8df42bf1ac5f8"},"gauntlet_cryo_pass":{"n":"Operation Cryo Pass","img":"/_blob/ba2f465943ffe702417dab5e1ff27cad"},"gauntlet_causeway":{"n":"Operation Causeway Strike","img":"/_blob/96bda301dad3614d0092d4cdf9d26b5b"}}};
+    this.state = { mode: 'skirmish', cont: true };
+  }
+  renderVals() {
+    const st = this.state;
+    const D = this.D;
+    const m = D.modes.find((x) => x.id === st.mode);
+    const route = (r) => ({ t: r[0], d: r[1] });
+    return {
+      modes: D.modes.map((x) => ({
+        name: x.name, kind: x.kind, a: x.a, pc: x.pc,
+        cls: x.id === st.mode ? 'on' : '',
+        cur: x.id === st.mode ? 'true' : 'false',
+        pick: () => { if (st.mode !== x.id) this.setState({ mode: x.id }); }
+      })),
+      bg: { main: m.bg === 'main' ? 'on' : '', alt1: m.bg === 'alt1' ? 'on' : '', alt2: m.bg === 'alt2' ? 'on' : '' },
+      b: {
+        a: m.a, kind: m.kind, name: m.name, tag: m.tag, pc: m.pc, maps: m.mapsLine,
+        strip: m.strip.map((id) => ({ img: D.maps[id].img, n: D.maps[id].n.replace(/^Operation /, '') })),
+        win: m.win.map(route), lose: m.lose.map(route)
+      },
+      cont: st.cont,
+      resume: () => {},
+      discard: () => this.setState({ cont: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

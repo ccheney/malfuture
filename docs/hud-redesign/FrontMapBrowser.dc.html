@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MALFUTURE front end: map browser</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+body{margin:0}
+sc-for,sc-if{display:contents}
+.hud{--ln:rgba(126,186,226,.5);--tx:#e3ebf5;--mu:#9db0c6;--cy:#2cf6ff;--am:#f5b93b;--vm:#ff5a45;--li:#9eff38;--fd:'Chakra Petch','DIN Alternate','Bahnschrift',sans-serif;--fu:'Barlow','Avenir Next','Segoe UI',sans-serif;--fm:'JetBrains Mono',ui-monospace,Menlo,monospace;font-family:var(--fu);font-size:12px;line-height:1.3;color:var(--tx)}
+.hud *{box-sizing:border-box}
+:where(.hud) button{font:inherit;color:inherit;cursor:pointer;margin:0}
+.hud svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.pl{position:absolute;isolation:isolate;background:var(--ln);backdrop-filter:blur(10px);clip-path:polygon(var(--c,10px) 0,100% 0,100% calc(100% - var(--c,10px)),calc(100% - var(--c,10px)) 100%,0 100%,0 var(--c,10px));animation:boot .6s cubic-bezier(.2,.8,.2,1) both}
+.pl::before{content:"";position:absolute;inset:1px;z-index:-1;clip-path:inherit;background:linear-gradient(180deg,rgba(15,23,35,.94),rgba(6,10,16,.95))}
+.lb{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--mu)}
+.nm{font-family:var(--fm);font-variant-numeric:tabular-nums}
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 8px;border:1px solid rgba(132,190,228,.34);background:rgba(20,32,48,.72);font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;transition:border-color .15s,background .15s,box-shadow .15s}
+.bt:hover{border-color:var(--cy);background:rgba(44,246,255,.14);box-shadow:0 0 14px rgba(44,246,255,.28)}
+.bt.on{border-color:var(--am);color:var(--am);background:rgba(245,185,59,.14)}
+.bt.lk{color:#93a6bc;border-style:dashed}
+.ib{width:30px;padding:0}
+.k{font-family:var(--fm);font-size:10px;line-height:14px;padding:0 4px;border:1px solid rgba(44,246,255,.5);color:var(--cy)}
+.ch{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;font-family:var(--fm);font-size:10px;letter-spacing:.04em;background:rgba(6,10,16,.82);border:1px solid rgba(132,190,228,.3);white-space:nowrap}
+.bar{height:4px;background:rgba(132,190,228,.18);overflow:hidden}
+.bar>i{display:block;height:100%}
+.flow{background-image:repeating-linear-gradient(115deg,rgba(255,255,255,.35) 0 6px,transparent 6px 14px);background-size:28px 100%;animation:stripe 1s linear infinite}
+.cd{position:relative;display:flex;flex-direction:column;padding:0;border:1px solid rgba(132,190,228,.28);background:#0a1018;text-align:left;overflow:hidden;clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%);transition:transform .15s,border-color .15s,box-shadow .15s}
+.cd:hover,.cd.hv{border-color:var(--cy);box-shadow:inset 0 0 0 1px var(--cy),inset 0 -26px 30px -18px rgba(44,246,255,.5);transform:translateY(-2px)}
+.cd.lk img{filter:grayscale(.85) brightness(.5)}
+.cd.pc{border-color:var(--li);box-shadow:inset 0 0 0 1px var(--li)}
+.cd.na{border-color:rgba(255,90,69,.55)}
+.cd.na img{filter:saturate(.3) brightness(.55)}
+.cd.ab{border-color:var(--cy)}
+.cd.lk .cdn{color:#93a6bc}
+.cdn{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.03em;padding:4px 6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdm{display:flex;justify-content:space-between;font-family:var(--fm);font-size:9.5px;padding:1px 6px 5px;color:var(--mu)}
+.vt{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:0;border:0;border-bottom:1px solid rgba(132,190,228,.26);background:rgba(14,22,34,.6);font-family:var(--fd);font-size:9.5px;font-weight:600;letter-spacing:.1em;color:var(--mu);transition:color .15s,background .15s}
+.vt:last-child{border-bottom:0}
+.vt span{writing-mode:vertical-rl;transform:rotate(180deg)}
+.vt:hover{color:#fff;background:rgba(44,246,255,.14)}
+.vt.on{color:#06121a;background:var(--cy)}
+.vt i{position:absolute;left:0;bottom:0;width:3px;background:var(--li);box-shadow:0 0 8px var(--li);transition:height .4s}
+.sw{position:relative;width:38px;height:20px;padding:0;border:1px solid rgba(132,190,228,.45);background:rgba(8,13,20,.9);transition:.2s;flex:none}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;background:#9db0c6;transition:.2s}
+.sw.on{border-color:var(--cy);background:rgba(44,246,255,.18);box-shadow:0 0 12px rgba(44,246,255,.3)}
+.sw.on::after{left:20px;background:var(--cy)}
+@keyframes drain{to{width:0} }
+.pulse{animation:pulse 1s ease-in-out infinite}
+@keyframes boot{from{opacity:0;transform:translateY(10px)} }
+@keyframes pulse{50%{opacity:.3} }
+@keyframes stripe{to{background-position:28px 0} }
+@keyframes sweep{to{transform:rotate(360deg)} }
+@keyframes ping{from{transform:scale(.2);opacity:1} to{transform:scale(1);opacity:0} }
+@keyframes wave{50%{transform:scaleY(.2)} }
+@keyframes scan{to{transform:translateY(64px)} }
+@media (prefers-reduced-motion:reduce){.hud *{animation:none!important} }
+.bt.pr{background:var(--cy);border-color:var(--cy);color:#06121a;font-weight:700;box-shadow:0 0 18px rgba(44,246,255,.4)}
+.bt.pr:hover{background:#9ffbff;border-color:#9ffbff;color:#06121a}
+.row{display:flex;align-items:center;gap:12px;min-height:34px;border-bottom:1px solid rgba(132,190,228,.13)}
+.rl{flex:1;min-width:0;font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.sh{display:flex;align-items:baseline;gap:8px;height:30px;font-family:var(--fd);font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--cy)}
+.rg{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:transparent;cursor:pointer}
+.rg::-webkit-slider-runnable-track{height:4px;background:linear-gradient(90deg,var(--cy) var(--v,50%),rgba(132,190,228,.22) var(--v,50%))}
+.rg::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:18px;margin-top:-7px;background:var(--cy);box-shadow:0 0 12px var(--cy);clip-path:polygon(0 0,100% 0,100% 70%,50% 100%,0 70%)}
+.rg::-moz-range-track{height:4px;background:linear-gradient(90deg,var(--cy) var(--v,50%),rgba(132,190,228,.22) var(--v,50%))}
+.rg::-moz-range-thumb{width:10px;height:18px;border:0;border-radius:0;background:var(--cy)}
+.dh{display:flex;align-items:center;gap:16px;height:76px;padding:0 24px;border-bottom:1px solid rgba(132,190,228,.28);background:repeating-linear-gradient(0deg,rgba(44,246,255,.045) 0 1px,transparent 1px 4px)}
+.dh h1{margin:0;font-family:var(--fd);font-size:24px;font-weight:700;letter-spacing:.1em}
+.df{display:flex;align-items:center;gap:8px;height:64px;padding:0 24px;border-top:1px solid rgba(132,190,228,.28)}
+.dim{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);object-fit:cover;filter:blur(7px) brightness(.38) saturate(.8)}
+.fe{position:relative;width:1440px;height:900px;overflow:hidden;background:#05080d}
+.bgi{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .6s ease}
+.bgi.on{opacity:1}
+.veil{position:absolute;inset:0;pointer-events:none}
+.tb{position:absolute;left:0;top:0;z-index:3;width:100%;height:64px;display:flex;align-items:center;gap:12px;padding:0 24px;background:linear-gradient(180deg,rgba(5,8,13,.97),rgba(5,8,13,.9));border-bottom:1px solid rgba(132,190,228,.28)}
+.bk{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 8px;border:1px solid rgba(132,190,228,.3);background:rgba(14,22,34,.7);font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap}
+.bk:hover{border-color:var(--cy);color:var(--cy)}
+.ttl{font-family:var(--fd);font-size:14px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;white-space:nowrap}
+.mtabs{display:flex;align-self:stretch;margin:0 auto}
+.mtab{--a:var(--cy);position:relative;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:0 14px;border:0;background:transparent;text-align:left;color:var(--mu)}
+.mtab b{display:flex;align-items:center;gap:7px;font-family:var(--fd);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.mtab b::before{content:"";width:6px;height:6px;background:var(--a);opacity:.55}
+.mtab small{padding-left:13px;font-family:var(--fd);font-size:9px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;opacity:.8}
+.mtab::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:3px;background:var(--a);transform:scaleX(0);transition:transform .18s}
+.mtab:hover{color:var(--tx)}
+.mtab.on{color:var(--tx);background:linear-gradient(0deg,color-mix(in srgb,var(--a) 18%,transparent),transparent 80%)}
+.mtab.on::after{transform:scaleX(1)}
+.mtab.on b::before{opacity:1;box-shadow:0 0 8px var(--a)}
+.mtab.on small{color:var(--a);opacity:1}
+.col{display:flex;flex-direction:column;--c:14px}
+.ph{display:flex;align-items:center;gap:10px;flex:none;height:40px;padding:0 16px;border-bottom:1px solid rgba(132,190,228,.18)}
+.ph .t{font-family:var(--fd);font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--cy);white-space:nowrap}
+.seg{display:flex;gap:3px}
+.seg .bt{flex:1;min-width:0;height:30px;padding:0 4px;font-size:10px}
+.bt.ok{border-color:var(--li);color:var(--li);background:rgba(158,255,56,.12)}
+.bt.dg{border-color:rgba(255,90,69,.5);color:#ff9d90}
+.bt.dg:hover{border-color:var(--vm);background:rgba(255,90,69,.14);box-shadow:0 0 14px rgba(255,90,69,.3)}
+.bt.pr:disabled,.bt.pr:disabled:hover{background:rgba(44,246,255,.12);border-color:rgba(44,246,255,.3);color:#7f97ad;box-shadow:none;cursor:default}
+.dep{height:44px;padding:0 28px;font-size:13px;letter-spacing:.16em}
+.sw{position:relative;flex:none;width:34px;height:18px;padding:0;border:1px solid rgba(132,190,228,.4);background:rgba(8,13,20,.9)}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;background:#6d8199;transition:transform .15s,background .15s}
+.sw.on{border-color:var(--cy);background:rgba(44,246,255,.18)}
+.sw.on::after{transform:translateX(16px);background:var(--cy);box-shadow:0 0 8px var(--cy)}
+.in{height:32px;padding:0 10px;border:1px solid rgba(132,190,228,.34);background:rgba(6,10,16,.9);color:var(--tx);font-family:var(--fm);font-size:12px;letter-spacing:.06em;outline:none}
+.in:focus{border-color:var(--cy);box-shadow:0 0 0 1px var(--cy)}
+.ft{position:absolute;left:0;bottom:0;z-index:2;width:100%;height:72px;display:flex;align-items:center;gap:12px;padding:0 32px;background:linear-gradient(0deg,rgba(5,8,13,.98),rgba(5,8,13,.9));border-top:1px solid rgba(132,190,228,.28)}
+.sum{font-size:11px;letter-spacing:.06em;color:#c6d3e0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mnm{margin-top:12px;font-family:var(--fd);font-size:20px;font-weight:700;letter-spacing:.06em;line-height:1.1;text-transform:uppercase}
+.mtg{margin-top:3px;font-family:var(--fd);font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--a,var(--cy))}
+.spec{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:10px}
+.spec div{display:flex;flex-direction:column;gap:2px;padding:3px 0 3px 8px;border-left:2px solid rgba(132,190,228,.25);min-width:0}
+.spec b{font-family:var(--fd);font-size:12px;font-weight:600;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rl3{font-family:var(--fd);font-size:10px;font-weight:600;letter-spacing:.12em;color:var(--mu);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.bgi,.mtab::after,.sw::after,.mr,.mr::before{transition:none}}
+.fbar{position:absolute;left:32px;top:80px;width:1376px;height:40px;display:flex;align-items:center;gap:10px}
+.fbar .seg .bt{flex:none;padding:0 12px;height:32px;font-size:10.5px}
+.fbar .seg .bt .nm{margin-left:6px;font-size:10px;opacity:.7}
+.gr{position:absolute;left:32px;top:136px;width:968px;height:732px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-content:start;gap:14px;padding-right:8px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(132,190,228,.4) transparent}
+.mc{position:relative;display:flex;flex-direction:column;padding:0 0 10px;border:1px solid rgba(132,190,228,.22);background:rgba(10,16,24,.86);text-align:left;transition:border-color .15s,box-shadow .15s}
+.mc .mi{position:relative;display:block;aspect-ratio:1;background:#04070b;overflow:hidden}
+.mc img{display:block;width:100%;height:100%;object-fit:cover}
+.mc .mp2{position:absolute;left:6px;top:6px;height:20px}
+.mc b{margin:9px 10px 0;font-family:var(--fd);font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc small{margin:3px 10px 0;font-family:var(--fd);font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc:hover{border-color:rgba(44,246,255,.6)}
+.mc.on{border-color:var(--cy);box-shadow:0 0 0 1px var(--cy),0 0 18px rgba(44,246,255,.3)}
+.mc .tick{position:absolute;right:6px;top:6px;display:none;align-items:center;justify-content:center;width:22px;height:22px;background:var(--cy);color:#06121a}
+.mc.on .tick{display:flex}
+.cu .mi{background:repeating-linear-gradient(0deg,rgba(44,246,255,.12) 0 1px,transparent 1px 18px),repeating-linear-gradient(90deg,rgba(44,246,255,.12) 0 1px,transparent 1px 18px),radial-gradient(circle at 50% 50%,rgba(44,246,255,.18),transparent 70%),#04070b}
+.cu .glyph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--cy)}
+.cu .glyph svg{width:48px;height:48px;stroke-width:1}
+.det{left:1024px;top:136px;width:384px;height:732px;--c:14px;display:flex;flex-direction:column;padding:16px}
+.dpv{width:352px;height:352px;flex:none;background:#04070b;border:1px solid rgba(132,190,228,.22)}
+.dpv img{display:block;width:100%;height:100%;object-fit:cover}
+.ddesc{margin:10px 0 0;font-size:12.5px;line-height:1.5;color:#c6d3e0}
+.gf{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow:auto}
+.gf .gh{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:6px}
+.gf p{margin:6px 0 0;font-size:12px;line-height:1.42;color:var(--mu)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.g2 .bt{height:30px;font-size:10px}
+</style>
+</helmet>
+<div class="hud fe">
+<img class="dim" src="/_blob/cfe8b716729c98c8438f27a7d6159b45" alt="">
+<header class="tb">
+<button class="bk"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>MATCH SETUP</button>
+<span class="ttl">SELECT BATTLEFIELD</span>
+<span class="ch" style="color: #2cf6ff; border-color: rgba(44,246,255,.5)">SKIRMISH</span>
+<span class="nm" style="margin-left: auto; font-size: 11px; color: #9db0c6">{{shown}}</span>
+<button class="bt ib" aria-label="Settings"><svg viewBox="0 0 16 16" aria-hidden="true"><path stroke-width="2.4" stroke-linecap="butt" d="M8 1v2M8 13v2M1 8h2M13 8h2M11.54 4.46l1.41-1.41M4.46 11.54l-1.41 1.41M11.54 11.54l1.41 1.41M4.46 4.46L3.05 3.05"/><circle cx="8" cy="8" r="4.4"/><circle cx="8" cy="8" r="1.6"/></svg></button>
+</header>
+<div class="fbar">
+<span class="lb">PLAYERS</span>
+<div class="seg" role="group" aria-label="Player count"><sc-for list="{{pf}}" as="o" hint-placeholder-count="5"><button class="bt {{o.cls}}" aria-pressed="{{o.sel}}" onClick="{{o.pick}}">{{o.l}}<span class="nm">{{o.c}}</span></button></sc-for></div>
+<span class="lb" style="margin-left: 18px">BIOME</span>
+<div class="seg" role="group" aria-label="Biome"><sc-for list="{{bf}}" as="o" hint-placeholder-count="5"><button class="bt {{o.cls}}" aria-pressed="{{o.sel}}" onClick="{{o.pick}}">{{o.l}}<span class="nm">{{o.c}}</span></button></sc-for></div>
+</div>
+<div class="gr" role="listbox" aria-label="Maps">
+<button class="mc cu {{cu.cls}}" role="option" aria-selected="{{cu.sel}}" onClick="{{cu.pick}}"><span class="mi"><span class="glyph"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v11h-11z"/><path stroke-width="2.6" d="M5.5 5.5h.01M10.5 10.5h.01M8 8h.01M10.5 5.5h.01M5.5 10.5h.01"/></svg></span><span class="ch mp2">2-6P</span><span class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg></span></span><b>CUSTOM SEED</b><small>SEEDED GENERATOR</small></button>
+<sc-for list="{{cards}}" as="c" hint-placeholder-count="10"><button class="mc {{c.cls}}" role="option" aria-selected="{{c.sel}}" onClick="{{c.pick}}"><span class="mi"><img src="{{c.img}}" alt=""><span class="ch mp2">{{c.p}}</span><span class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg></span></span><b>{{c.n}}</b><small>{{c.t}}</small></button></sc-for>
+</div>
+<section class="pl det" aria-label="Selected map" aria-live="polite">
+<sc-if value="{{isMap}}" hint-placeholder-val="{{ true }}">
+<div class="dpv"><img src="{{d.img}}" alt="{{d.n}} preview"></div>
+<div class="mnm">{{d.n}}</div>
+<div class="mtg">{{d.t}} · {{d.p}}</div>
+<p class="ddesc">{{d.d}}</p>
+<div class="spec"><sc-for list="{{d.specs}}" as="s" hint-placeholder-count="4"><div><span class="lb">{{s.l}}</span><b title="{{s.v}}">{{s.v}}</b></div></sc-for></div>
+</sc-if>
+<sc-if value="{{isGen}}" hint-placeholder-val="{{ false }}">
+<div class="ph" style="padding: 0; margin-bottom: 6px"><span class="t">CUSTOM SEED</span><span class="lb" style="margin-left: auto">SEEDED GENERATOR</span></div>
+<div class="gf">
+<sc-for list="{{gen}}" as="g" hint-placeholder-count="5"><div><div class="gh"><span class="lb">{{g.l}}</span><span class="nm" style="font-size: 10.5px; color: #2cf6ff">{{g.cur}}</span></div><div class="{{g.lay}}" role="group" aria-label="{{g.l}}"><sc-for list="{{g.opts}}" as="o" hint-placeholder-count="4"><button class="bt {{o.cls}}" aria-pressed="{{o.sel}}" onClick="{{o.pick}}">{{o.l}}</button></sc-for></div><sc-if value="{{g.hasD}}" hint-placeholder-val="{{ false }}"><p>{{g.d}}</p></sc-if></div></sc-for>
+<div><div class="gh"><span class="lb">MAP SEED</span></div><div style="display: flex; gap: 6px"><input class="in" type="text" inputmode="numeric" aria-label="Map seed" value="{{seed}}" onChange="{{setSeed}}" style="flex: 1"><button class="bt ib" style="height: 32px; width: 32px" aria-label="Random seed" onClick="{{roll}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v11h-11z"/><path stroke-width="2.6" d="M5.5 5.5h.01M10.5 10.5h.01M8 8h.01M10.5 5.5h.01M5.5 10.5h.01"/></svg></button></div></div>
+</div>
+</sc-if>
+<button class="bt pr dep" style="margin-top: auto; width: 100%">SELECT MAP</button>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.D = {"order":["rustbasin","bridgehead","caldera","shattered_causeway","blackout_megaplex","sunken_harbor","terrace_mesa","triad_foundry","hex_crossing","slag_delta","quadrant_megaplex","fourway_overpass","vitrix_basin","orbital_graveyard","maglev_ringline","neon_undercity","six_sector_ring","spire_citadel_hex","grand_causeway","resonator_spire","nomad_badlands"],"maps":{"rustbasin":{"n":"Rustbasin Gulch","t":"Classic Valley","p":2,"b":"Wasteland","d":"Overgrown terracotta ridges flanking a luminous acid-seep valley with twin bridge crossings.","img":"/_blob/c9f523c82da2895fdb260809153f79f7","specs":[["BIOME","Wasteland"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Diagonal River"]]},"bridgehead":{"n":"Acid Bridgehead","t":"Chokepoint Assault","p":2,"b":"Acid Marsh","d":"Industrial highway causeways spanning a glowing Vitrix chasm; dominate the bridges to choke rival convoys.","img":"/_blob/4df62e73a7153453b89cb20a5dd663e6","specs":[["BIOME","Acid Marsh"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Chasm Bridges"]]},"caldera":{"n":"Twin Seep Caldera","t":"Voltaic Risk","p":2,"b":"Voltaic Caldera","d":"Volatile central Voltaic crater ringed by mossy terraces and twin crystal vents.","img":"/_blob/d8fa17cdc7c57a050e5c2f6480c5753d","specs":[["BIOME","Voltaic Caldera"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Central Crater"]]},"shattered_causeway":{"n":"Shattered Causeway","t":"5-Bridge Sea","p":2,"b":"Acid Marsh","d":"A sprawling Vitrix acid sea divides opposing shores, linked by five destructible highway spans and fortified mid-sea island vaults packed with high-value salvage.","img":"/_blob/2b83a53d74269b03e0e7fb8b11b00617","specs":[["BIOME","Acid Marsh"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Acid Sea Bridges"]]},"blackout_megaplex":{"n":"Blackout Megaplex","t":"Ion Blackout","p":2,"b":"Megacity","d":"Power grids flicker beneath permanent neon rain. Command Overwatch Sensor Spires to pierce the blackout while frequent Vitrix Ion Storms ground air wings and supercharge Voltaic fields.","img":"/_blob/e95dd5831e5da7d6783ae2b4b1875bef","specs":[["BIOME","Megacity"],["VITRIX","Standard"],["URBAN","Dense"],["LAYOUT","Neon Blackout City"]]},"sunken_harbor":{"n":"Sunken Harbor","t":"Coastal Harbor","p":2,"b":"Megacity","d":"Deep teal-blue harbor bays and tidal canals bisect a drowned megacity port. Ground columns must contest destructible bridges or risk shallow fords while hovercraft skim straight across open water.","img":"/_blob/220ae065cf066c537bee0cde4cc7000c","specs":[["BIOME","Megacity"],["VITRIX","Standard"],["URBAN","Dense"],["LAYOUT","Coastal Harbor Fords"]]},"terrace_mesa":{"n":"Terrace Mesa","t":"Highland Mesas","p":2,"b":"Wasteland","d":"Soaring desert mesas rise over 1.8m above rolling canyon foothills, linked by smooth switchback ramps. Control the upper plateaus for sweeping range superiority and tap active geothermal vents for bonus grid power.","img":"/_blob/60aa71e51ab1425d96b10e432ba002cd","specs":[["BIOME","Wasteland"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Terraced Switchback Mesas"]]},"triad_foundry":{"n":"Triad Foundry","t":"3-Way Industrial","p":3,"b":"Megacity","d":"Three heavy smelter districts converging on a dense central megacity foundry plaza.","img":"/_blob/609f6e48afe923ebd7b78c57a36991ff","specs":[["BIOME","Megacity"],["VITRIX","Standard"],["URBAN","Dense"],["LAYOUT","Tri Radial"]]},"hex_crossing":{"n":"Hex-Core Crossing","t":"Crystal Hub","p":3,"b":"Voltaic Caldera","d":"Tri-axis transit boulevards radiating from a volatile hexagonal Vitrix nexus.","img":"/_blob/f5b82d8d2b32ae0bf1a76063ac4524b3","specs":[["BIOME","Voltaic Caldera"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Tri Spokes"]]},"slag_delta":{"n":"Slag Delta","t":"Tri-River Basin","p":3,"b":"Acid Marsh","d":"Three-branching acid estuary dividing sprawling industrial districts and rich marsh pockets.","img":"/_blob/675c9c240d5a97450bf2636bf29a99ab","specs":[["BIOME","Acid Marsh"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Tri Delta"]]},"quadrant_megaplex":{"n":"Quadrant Megaplex","t":"Urban 4-Corner","p":4,"b":"Megacity","d":"Four fortified megacity quadrants linked by orthogonal neon boulevards and central salvage plazas.","img":"/_blob/9d9fa4412ce99c87064f58e562a27115","specs":[["BIOME","Megacity"],["VITRIX","Standard"],["URBAN","Dense"],["LAYOUT","Quad Grid"]]},"fourway_overpass":{"n":"Four-Way Overpass","t":"Bridge Skirmish","p":4,"b":"Acid Marsh","d":"Cruciform acid canals crossed by four elevated highway causeways ideal for 2v2 or 4P FFA.","img":"/_blob/668adace391f3d0393efac27e90a8602","specs":[["BIOME","Acid Marsh"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Quad Cross"]]},"vitrix_basin":{"n":"Vitrix Basin","t":"Crystal Bowl","p":4,"b":"Voltaic Caldera","d":"Four outer command plateaus overlooking a sunken Vitrix super-deposit primed for chain blasts.","img":"/_blob/421d6d3620298baaf193763ae6efd3f5","specs":[["BIOME","Voltaic Caldera"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Quad Basin"]]},"orbital_graveyard":{"n":"Orbital Graveyard","t":"Relic Crater","p":4,"b":"Voltaic Caldera","d":"A gouged pre-Fracture dreadnought impact trench cuts across a volatile caldera. Five Singularity Cores and radiant Starfire Vitrix veins tempt teams across the central scar.","img":"/_blob/d9d8acef0720f3307121c2c7f621782a","specs":[["BIOME","Voltaic Caldera"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Dreadnought Trench"]]},"maglev_ringline":{"n":"Maglev Ringline","t":"Transit Loop","p":4,"b":"Megacity","d":"Dense corporate arcologies and garrison precincts orbit an elevated Maglev Freight Loop. Capture Waystations for recurring freight dividends or derail the armored train to choke enemy lines.","img":"/_blob/d682adf1792f8cb88b16e811ad0d1203","specs":[["BIOME","Megacity"],["VITRIX","Standard"],["URBAN","Dense"],["LAYOUT","Maglev Ring"]]},"neon_undercity":{"n":"Neon Undercity","t":"Cyberpunk Core","p":4,"b":"Megacity","d":"Wide neon boulevards weave around sunken eco-domes, elevated sky-plazas, and a central cooling canal. Ambush convoys from overgrown stealth bio-parks or detonate live street transformers to chain-stun enemy armor.","img":"/_blob/0d176f9d7a0d3e3e87313833a0b0b69a","specs":[["BIOME","Megacity"],["VITRIX","Standard"],["URBAN","Dense"],["LAYOUT","Undercity Parks Transformers"]]},"six_sector_ring":{"n":"Six-Sector Ring","t":"6-Way Metro Ring","p":6,"b":"Megacity","d":"Six outer perimeter districts orbiting a ring boulevard and contested megacity core.","img":"/_blob/9849c0983d85b227d0eadc63d2fa7708","specs":[["BIOME","Megacity"],["VITRIX","Standard"],["URBAN","Dense"],["LAYOUT","Hex Ring"]]},"spire_citadel_hex":{"n":"Spire Citadel Hex","t":"Voltaic Citadel","p":6,"b":"Voltaic Caldera","d":"Six symmetrical bastions converging on an elevated Voltaic citadel packed with Salvage Relays.","img":"/_blob/80b400e9b85d3fb3ef2650e0d281b139","specs":[["BIOME","Voltaic Caldera"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Hex Citadel"]]},"grand_causeway":{"n":"Grand Causeway","t":"3v3 Split Theater","p":6,"b":"Acid Marsh","d":"Three western and three eastern strongholds separated by a grand bridged acid canal.","img":"/_blob/a6a224bb6d462962db85c7b7ccda7b94","specs":[["BIOME","Acid Marsh"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Hex Causeway"]]},"resonator_spire":{"n":"Resonator Spire","t":"King of the Hill","p":6,"b":"Voltaic Caldera","d":"Concentric fortified terraces ascend toward a commanding central citadel crowned by three Sacred Resonators. Hold the high ground to lock down range bonuses and trigger KOTH victory.","img":"/_blob/2598494ced68fc2b8dd1b68b02e030ed","specs":[["BIOME","Voltaic Caldera"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Terraced Citadel"]]},"nomad_badlands":{"n":"Nomad Badlands","t":"6P Badlands","p":6,"b":"Wasteland","d":"Six nomad strongholds clash across broad undulating armor dunes, ramped badlands mesas, and shallow oasis fords. Ruptured cryo-coolant pipelines bog down heavy tanks or flash-boil into blinding steam clouds under fire.","img":"/_blob/dc0e7a073f4f934081017aa94a6f05d5","specs":[["BIOME","Wasteland"],["VITRIX","Standard"],["URBAN","Standard"],["LAYOUT","Badlands Dunes Cryo"]]}},"gen":[{"k":"players","l":"PLAYER COUNT","opts":[{"v":"2","l":"2P","full":"2 PLAYERS"},{"v":"3","l":"3P","full":"3 PLAYERS"},{"v":"4","l":"4P","full":"4 PLAYERS"},{"v":"6","l":"6P","full":"6 PLAYERS"}]},{"k":"theme","l":"BIOME THEME","opts":[{"v":"megacity","l":"MEGACITY","full":"MEGACITY","d":"Dense cyberpunk urban blocks, neon avenues, and concrete plazas."},{"v":"wasteland","l":"WASTELAND","full":"WASTELAND","d":"Sun-baked ochre ridges, rusted outposts, and open flanking lanes."},{"v":"acid_marsh","l":"ACID MARSH","full":"ACID MARSH","d":"Saturated acid channels, fertile Vitrix marshes, and bridge chokepoints."},{"v":"voltaic_caldera","l":"VOLTAIC CALDERA","full":"VOLTAIC CALDERA","d":"High-yield volatile Voltaic vents and rugged basalt terraces."}]},{"k":"res","l":"VITRIX RICHNESS","opts":[{"v":"scarce","l":"SCARCE","full":"SCARCE"},{"v":"standard","l":"STANDARD","full":"STANDARD"},{"v":"rich","l":"RICH","full":"RICH"},{"v":"abundant","l":"ABUNDANT","full":"ABUNDANT"}]},{"k":"urban","l":"URBAN DENSITY","opts":[{"v":"sparse","l":"SPARSE","full":"SPARSE"},{"v":"standard","l":"STANDARD","full":"STANDARD"},{"v":"dense","l":"DENSE","full":"DENSE"}]},{"k":"water","l":"ACID & WATER","opts":[{"v":"dry","l":"DRY","full":"DRY"},{"v":"rivers","l":"RIVERS","full":"RIVERS"},{"v":"islands","l":"ISLANDS","full":"ISLANDS"}]}]};
+    this.state = { pf: '6P', bf: 'ALL', sel: 'six_sector_ring', g: { players: '4', theme: 'megacity', res: 'standard', urban: 'standard', water: 'rivers' }, seed: '48213', n: 0 };
+  }
+  renderVals() {
+    const st = this.state;
+    const D = this.D;
+    const up = (p) => this.setState(p);
+    const okP = (m) => st.pf === 'ALL' || m.p + 'P' === st.pf;
+    const okB = (m) => st.bf === 'ALL' || m.b.toUpperCase() === st.bf;
+    const list = D.order.map((id) => Object.assign({ id: id }, D.maps[id]));
+    const shown = list.filter((m) => okP(m) && okB(m));
+    const pfs = ['ALL', '2P', '3P', '4P', '6P'];
+    const bfs = ['ALL', 'MEGACITY', 'WASTELAND', 'ACID MARSH', 'VOLTAIC CALDERA'];
+    const sel = D.maps[st.sel];
+    const vals = {
+      shown: shown.length + ' OF ' + list.length + ' MAPS',
+      pf: pfs.map((p) => ({ l: p, c: String(list.filter((m) => (p === 'ALL' || m.p + 'P' === p) && okB(m)).length), cls: st.pf === p ? 'on' : '', sel: st.pf === p ? 'true' : 'false', pick: () => up({ pf: p }) })),
+      bf: bfs.map((b) => ({ l: b, c: String(list.filter((m) => (b === 'ALL' || m.b.toUpperCase() === b) && okP(m)).length), cls: st.bf === b ? 'on' : '', sel: st.bf === b ? 'true' : 'false', pick: () => up({ bf: b }) })),
+      cu: { cls: st.sel === 'custom' ? 'on' : '', sel: st.sel === 'custom' ? 'true' : 'false', pick: () => up({ sel: 'custom' }) },
+      cards: shown.map((m) => ({ img: m.img, n: m.n, t: m.t, p: m.p + 'P', cls: st.sel === m.id ? 'on' : '', sel: st.sel === m.id ? 'true' : 'false', pick: () => up({ sel: m.id }) })),
+      isMap: !!sel, isGen: !sel,
+      d: sel ? { img: sel.img, n: sel.n, t: sel.t, p: sel.p + ' PLAYERS', d: sel.d, specs: sel.specs.map((s) => ({ l: s[0], v: s[1] })) } : { img: '', n: '', t: '', p: '', d: '', specs: [] },
+      gen: D.gen.map((g) => {
+        const cur = g.opts.find((o) => o.v === st.g[g.k]) || g.opts[0];
+        return {
+          l: g.l, cur: cur.full, lay: g.k === 'theme' ? 'g2' : 'seg', hasD: !!cur.d, d: cur.d || '',
+          opts: g.opts.map((o) => ({ l: o.l, cls: o.v === cur.v ? 'on' : '', sel: o.v === cur.v ? 'true' : 'false', pick: () => { const x = Object.assign({}, st.g); x[g.k] = o.v; up({ g: x }); } }))
+        };
+      }),
+      seed: st.seed,
+      setSeed: (e) => up({ seed: e.target.value.replace(/[^0-9]/g, '').slice(0, 9) }),
+      roll: () => { const k = st.n + 1; up({ n: k, seed: String((Number(st.seed || 1) * 48271 + k * 7919) % 99991 + 10000) }); }
+    };
+    return vals;
+  }
+}
+</script>
+</body>
+</html>
