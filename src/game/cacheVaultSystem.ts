@@ -13,7 +13,10 @@ import type { SimulationLike, TeamState, UnitState } from './types.js';
 export const CACHE_PICKUP_RADIUS = 3.2;
 export const VAULT_CRACK_RADIUS = 4.6;
 export const ORBITAL_POD_INTERVAL = 110.0;
+export const NOMADIC_ORBITAL_POD_INTERVAL = 48.0;
 export const NEUTRAL_TEAM = -2;
+
+const NOMADIC_DROP_POD_KINDS = ['alloy_pallet', 'nano_kit', 'combat_chip'] as const;
 
 const CACHE_KINDS = [
   'alloy_pallet',
@@ -106,6 +109,8 @@ export interface CacheVaultSimLike extends Omit<SimulationLike, 'map' | 'relics'
     spawns?: CachePosInput[];
     cacheSpawns?: CachePosInput[];
     vaultSpawns?: CachePosInput[];
+    biomes?: Uint8Array;
+    walkGrid?: Uint8Array;
     tileToWorld?: (tx: number, tz: number) => { x: number; z: number };
   };
   pathfinder?: {
@@ -242,6 +247,77 @@ function findClearDistrictSpot(
   return { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 };
 }
 
+/**
+ * Picks a deterministic drop-pod landing coordinate along an intact transit highway/arterial corridor
+ * (used by Nomadic Protocol's Migration Director to lure caravans onto contested routes).
+ */
+export function findTransitHighwaySpot(
+  sim: CacheVaultSimLike | null | undefined,
+  rng: CacheRngLike | undefined,
+  avoidDistFromSpawns = 22,
+  fallback?: SeededRNG
+): { x: number; z: number } {
+  const spawns = (sim?.map?.spawns || [])
+    .map((s) => resolvePos(sim, s))
+    .filter((p): p is { x: number; z: number } => Boolean(p));
+  const isClear = (tx: number, tz: number, wx: number, wz: number): boolean => {
+    if (tx < 8 || tx >= MAP_SIZE - 8 || tz < 8 || tz >= MAP_SIZE - 8) return false;
+    if (sim?.map?.walkGrid && sim.map.walkGrid[tz * MAP_SIZE + tx] !== 1) return false;
+    if (sim?.pathfinder && sim.pathfinder.isTileWalkable?.(tx, tz, -1) === false) return false;
+    for (let i = 0; i < spawns.length; i++) {
+      if (Math.hypot(wx - spawns[i].x, wz - spawns[i].z) < avoidDistFromSpawns) return false;
+    }
+    return true;
+  };
+
+  const links = sim?.map?.worldGraph?.links || [];
+  const highwayCandidates: Array<{ x: number; z: number }> = [];
+  for (let li = 0; li < links.length; li++) {
+    const link = links[li];
+    if (!link || link.state === 'severed') continue;
+    if (link.cls !== 'highway' && link.cls !== 'arterial') continue;
+    const pts = link.path || [];
+    for (let pi = 0; pi < pts.length; pi++) {
+      const tx = Math.round(pts[pi][0]);
+      const tz = Math.round(pts[pi][1]);
+      const w = sim?.map?.tileToWorld
+        ? sim.map.tileToWorld(tx, tz)
+        : { x: (tx + 0.5) * TILE_SIZE, z: (tz + 0.5) * TILE_SIZE };
+      if (isClear(tx, tz, w.x, w.z)) {
+        highwayCandidates.push(w);
+      }
+    }
+  }
+
+  if (highwayCandidates.length > 0) {
+    const idx = rngInt(rng, 0, highwayCandidates.length - 1, fallback);
+    const chosen = highwayCandidates[idx];
+    return {
+      x: clamp(chosen.x + rngRange(rng, -2.0, 2.0, fallback), TILE_SIZE * 2, WORLD_SIZE - TILE_SIZE * 2),
+      z: clamp(chosen.z + rngRange(rng, -2.0, 2.0, fallback), TILE_SIZE * 2, WORLD_SIZE - TILE_SIZE * 2),
+    };
+  }
+
+  const biomes = sim?.map?.biomes;
+  if (biomes && biomes.length >= MAP_SIZE * MAP_SIZE) {
+    const roadTiles: Array<{ x: number; z: number }> = [];
+    for (let tz = 10; tz < MAP_SIZE - 10; tz += 2) {
+      for (let tx = 10; tx < MAP_SIZE - 10; tx += 2) {
+        if (biomes[tz * MAP_SIZE + tx] === 2) {
+          const wx = (tx + 0.5) * TILE_SIZE;
+          const wz = (tz + 0.5) * TILE_SIZE;
+          if (isClear(tx, tz, wx, wz)) roadTiles.push({ x: wx, z: wz });
+        }
+      }
+    }
+    if (roadTiles.length > 0) {
+      return roadTiles[rngInt(rng, 0, roadTiles.length - 1, fallback)];
+    }
+  }
+
+  return findClearDistrictSpot(sim, rng, avoidDistFromSpawns, fallback);
+}
+
 export class CacheVaultSystem {
   sim: CacheVaultSimLike;
   caches: CacheEntry[];
@@ -264,7 +340,7 @@ export class CacheVaultSystem {
     this.nextCacheId = 1;
     this.nextVaultId = 1;
     this.nextNeutralId = 1;
-    this.dropTimer = ORBITAL_POD_INTERVAL;
+    this.dropTimer = sim?.gameMode === 'nomadic_mcv' ? NOMADIC_ORBITAL_POD_INTERVAL : ORBITAL_POD_INTERVAL;
     this._hasActiveOvershield = false;
     this._netVer = 1;
     this._initInitialCachesAndVaults();
@@ -419,11 +495,18 @@ export class CacheVaultSystem {
   ): CacheEntry | null {
     const sim = this.sim;
     if (!sim || this._getMode() === 'off') return null;
+    const isNomadic = sim.gameMode === 'nomadic_mcv';
     const spot =
       typeof wx === 'number' && Number.isFinite(wx) && typeof wz === 'number' && Number.isFinite(wz)
         ? { x: clamp(wx, TILE_SIZE, WORLD_SIZE - TILE_SIZE), z: clamp(wz, TILE_SIZE, WORLD_SIZE - TILE_SIZE) }
-        : findClearDistrictSpot(sim, sim.rng, 22);
-    const kind = opts.kind || this._pickRandomCacheKind();
+        : isNomadic
+          ? findTransitHighwaySpot(sim, this._rng(), 22, this._fallbackRng)
+          : findClearDistrictSpot(sim, sim.rng, 22);
+    const kind =
+      opts.kind ||
+      (isNomadic
+        ? NOMADIC_DROP_POD_KINDS[rngInt(this._rng(), 0, NOMADIC_DROP_POD_KINDS.length - 1, this._fallbackRng)]
+        : this._pickRandomCacheKind());
     const cache = this.spawnCache(kind, spot.x, spot.z, {
       amount: opts.amount ?? null,
       isDropPod: true,
@@ -444,7 +527,7 @@ export class CacheVaultSystem {
     });
     this._emitPopup('ORBITAL DROP-POD!', spot.x, spot.z, sim.localTeam ?? 0, '#3ef7ff');
     this._emitAudio('cache_drop', { x: spot.x, z: spot.z, cacheId: cache.id });
-    if (opts.emitPing || sim.gameMode === 'siege_protocol') {
+    if (opts.emitPing || sim.gameMode === 'siege_protocol' || isNomadic) {
       const defaultLabels: Record<string, string> = {
         alloy_pallet: 'ORBITAL SUPPLY POD: ALLOY PALLET',
         combat_chip: 'ORBITAL SUPPLY POD: COMBAT CHIP',
@@ -454,6 +537,7 @@ export class CacheVaultSystem {
       sim.pushAlert?.('cache', label, spot.x, spot.z, sim.localTeam ?? 0);
       sim.pushAlertPing?.('cache', spot.x, spot.z, label, 'cache_drop', 7.5);
     }
+    sim.nomadic?.recordDropPodSpawned?.({ id: cache.id, kind: cache.kind, x: cache.x, z: cache.z });
     return cache;
   }
 
@@ -1053,12 +1137,12 @@ export class CacheVaultSystem {
       this._hasActiveOvershield = anyActive;
     }
 
-    // 2. Periodic Orbital Drop-Pods (~110s in Skirmish; Siege Protocol triggers timed lull drops)
+    // 2. Periodic Orbital Drop-Pods (~110s in Skirmish; ~48s along transit highways in Nomadic Protocol)
     if (mode !== 'off' && sim.gameMode !== 'siege_protocol') {
       const prevTimerR1 = Math.round((this.dropTimer || 0) * 10);
       this.dropTimer -= dt;
       if (this.dropTimer <= 0) {
-        this.dropTimer = ORBITAL_POD_INTERVAL;
+        this.dropTimer = sim.gameMode === 'nomadic_mcv' ? NOMADIC_ORBITAL_POD_INTERVAL : ORBITAL_POD_INTERVAL;
         this.spawnOrbitalDropPod();
       }
       if (prevTimerR1 !== Math.round((this.dropTimer || 0) * 10)) {

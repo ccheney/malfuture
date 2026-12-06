@@ -38,6 +38,14 @@ export const DISASTER_CADENCE = Object.freeze({
   chaos: Object.freeze({ enabled: true, firstMin: 340, firstMax: 460, repeatMin: 300, repeatMax: 440 }),
 });
 
+/** Creeping Cataclysm cadence in Nomadic Protocol: nudges stagnant camps toward newly blasted Starfire craters. */
+export const NOMADIC_DISASTER_CADENCE = Object.freeze({
+  off: DISASTER_CADENCE.off,
+  rare: Object.freeze({ enabled: true, firstMin: 380, firstMax: 480, repeatMin: 320, repeatMax: 420 }),
+  standard: Object.freeze({ enabled: true, firstMin: 210, firstMax: 270, repeatMin: 165, repeatMax: 225 }),
+  chaos: Object.freeze({ enabled: true, firstMin: 125, firstMax: 165, repeatMin: 95, repeatMax: 135 }),
+});
+
 const ORBITAL_WARNING_DURATION = 8.0;
 const ORBITAL_IMPACT_DURATION = 7.2;
 const ORBITAL_TOUCHDOWN_TIME = 3.6;
@@ -422,15 +430,22 @@ export class DisasterSystem {
 
   _rollNextDelay(isFirst = false): number {
     if (this.sim?.gameMode === 'siege_protocol') return Infinity;
-    const cfg = DISASTER_CADENCE[this.mode] || DISASTER_CADENCE.standard;
+    const isNomadic = this.sim?.gameMode === 'nomadic_mcv';
+    if (isNomadic && this.sim?.nomadic?.isCreepingCataclysmEnabled?.() === false) {
+      return Infinity;
+    }
+    const table = isNomadic ? NOMADIC_DISASTER_CADENCE : DISASTER_CADENCE;
+    const cfg = table[this.mode] || table.standard;
     if (!cfg.enabled) return Infinity;
     const min = isFirst ? cfg.firstMin : cfg.repeatMin;
     const max = isFirst ? cfg.firstMax : cfg.repeatMax;
     let delay = this._randRange(min, max);
-    if (this.ionStormBias === 'frequent' || this.ionStormBias === true) {
-      delay *= 0.8;
-    } else if (typeof this.ionStormBias === 'number' && this.ionStormBias > 0) {
-      delay /= this.ionStormBias;
+    if (!isNomadic) {
+      if (this.ionStormBias === 'frequent' || this.ionStormBias === true) {
+        delay *= 0.8;
+      } else if (typeof this.ionStormBias === 'number' && this.ionStormBias > 0) {
+        delay /= this.ionStormBias;
+      }
     }
     return delay;
   }
@@ -511,12 +526,16 @@ export class DisasterSystem {
     const sim = this.sim;
     const map = sim?.map;
     const isSiege = sim?.gameMode === 'siege_protocol';
+    const isNomadic = sim?.gameMode === 'nomadic_mcv';
     const minYardSafe =
       typeof opts.minYardTiles === 'number' && Number.isFinite(opts.minYardTiles)
         ? Math.max(ORBITAL_YARD_SAFE_TILES, opts.minYardTiles)
         : isSiege
           ? 22
-          : ORBITAL_YARD_SAFE_TILES;
+          : isNomadic
+            ? 14
+            : ORBITAL_YARD_SAFE_TILES;
+    const stagnantCamp = isNomadic ? (sim?.nomadic?.getStagnantCampSpot?.() ?? null) : null;
 
     if (
       typeof opts.wx === 'number' &&
@@ -634,6 +653,12 @@ export class DisasterSystem {
         if (walk === 1) score += 8;
         if (minHulkDist < 16) score -= 24;
         if (minYardDist >= minYardSafe && minYardDist <= 48) score += 8;
+        if (stagnantCamp) {
+          const campDist = Math.hypot(tx - stagnantCamp.tx, tz - stagnantCamp.tz);
+          if (campDist >= minYardSafe && campDist <= 30) {
+            score += 68 - Math.abs(campDist - 19) * 1.1;
+          }
+        }
         score += this._randRange(-4, 4);
 
         const entry: SpotCandidate = { tx, tz, score, minYardDist };
@@ -732,6 +757,19 @@ export class DisasterSystem {
   }
 
   _pickAutoDisasterType(): DisasterType {
+    if (this.sim?.gameMode === 'nomadic_mcv') {
+      let nomadicPool: DisasterType[] = [
+        DISASTER_TYPES.ORBITAL_CRASH,
+        DISASTER_TYPES.ORBITAL_CRASH,
+        DISASTER_TYPES.ACID_SURGE,
+      ];
+      if (this._lastAutoType === DISASTER_TYPES.ACID_SURGE) {
+        nomadicPool = [DISASTER_TYPES.ORBITAL_CRASH];
+      }
+      const chosen = nomadicPool[this._randInt(0, nomadicPool.length - 1)];
+      this._lastAutoType = chosen;
+      return chosen;
+    }
     let pool: DisasterType[] = [DISASTER_TYPES.ORBITAL_CRASH, DISASTER_TYPES.ION_STORM, DISASTER_TYPES.ACID_SURGE];
     if (this.ionStormBias === 'frequent' || this.ionStormBias === true) {
       pool.push(DISASTER_TYPES.ION_STORM, DISASTER_TYPES.ION_STORM);
@@ -770,8 +808,21 @@ export class DisasterSystem {
 
   _pickAcidFocalSpot(): { x: number; z: number } {
     const map = this.sim?.map;
+    const stagnantCamp =
+      this.sim?.gameMode === 'nomadic_mcv' ? (this.sim?.nomadic?.getStagnantCampSpot?.() ?? null) : null;
     if (Array.isArray(map?.seepNodes) && map.seepNodes.length > 0) {
-      const node = map.seepNodes[this._randInt(0, map.seepNodes.length - 1)];
+      let node = map.seepNodes[this._randInt(0, map.seepNodes.length - 1)];
+      if (stagnantCamp) {
+        let bestDist = Infinity;
+        for (let i = 0; i < map.seepNodes.length; i++) {
+          const cand = map.seepNodes[i];
+          const d = Math.hypot(cand.tx - stagnantCamp.tx, cand.tz - stagnantCamp.tz);
+          if (d < bestDist) {
+            bestDist = d;
+            node = cand;
+          }
+        }
+      }
       const w = map.tileToWorld
         ? map.tileToWorld(node.tx, node.tz)
         : { x: (node.tx + 0.5) * TILE_SIZE, z: (node.tz + 0.5) * TILE_SIZE };
@@ -1119,6 +1170,9 @@ export class DisasterSystem {
     // Seed dense Starfire Vitrix crystal ring around the outer crater rim
     const cs = this._getCrystalSim();
     cs?.seedStarfireRing?.(tx, tz, 9, sim as unknown as Parameters<CrystalSim['seedStarfireRing']>[3]);
+    if (sim?.gameMode === 'nomadic_mcv') {
+      sim.nomadic?.recordCataclysm?.(DISASTER_TYPES.ORBITAL_CRASH, tx, tz, wx, wz);
+    }
 
     // Spawn 4-6 high-yield Alloy Caches around the crash perimeter
     const cacheCount = this._randInt(4, 6);
@@ -1578,6 +1632,15 @@ export class DisasterSystem {
       null,
       8.0
     );
+    if (this.sim?.gameMode === 'nomadic_mcv') {
+      this.sim.nomadic?.recordCataclysm?.(
+        DISASTER_TYPES.ACID_SURGE,
+        disaster.tx,
+        disaster.tz,
+        disaster.wx,
+        disaster.wz
+      );
+    }
 
     return this.getHudState();
   }
@@ -2053,7 +2116,14 @@ export class DisasterSystem {
     }
 
     // Auto-disaster cadence countdown when idle and enabled (suppressed in Siege Protocol where WaveSurvivalSystem schedules beats)
-    if (this.sim?.gameMode !== 'siege_protocol' && this.mode !== 'off' && Number.isFinite(this.nextDisasterTimer)) {
+    const nomadicCataclysmBlocked =
+      this.sim?.gameMode === 'nomadic_mcv' && this.sim?.nomadic?.isCreepingCataclysmEnabled?.() === false;
+    if (
+      this.sim?.gameMode !== 'siege_protocol' &&
+      !nomadicCataclysmBlocked &&
+      this.mode !== 'off' &&
+      Number.isFinite(this.nextDisasterTimer)
+    ) {
       this.nextDisasterTimer -= dt;
       if (this.nextDisasterTimer <= 0) {
         const nextType = this._pickAutoDisasterType();
