@@ -3571,6 +3571,7 @@ async function main(): Promise<void> {
         let pendingAlloy = 0;
         // Pending entries are not population in getPopUsage (they are not the host's), so count them here.
         let pendingPop = 0;
+        let pendingMcv = 0;
         const nowMs = Date.now();
         for (const qName of ['building', 'droid', 'vehicle', 'research'] as const) {
           const list = team.queues?.[qName];
@@ -3586,6 +3587,7 @@ async function main(): Promise<void> {
               pendingVtx += item._optCost ?? 0;
               pendingAlloy += item._optAlloy ?? 0;
               if (qName === 'droid' || qName === 'vehicle') pendingPop += UNITS[item.type || '']?.popCost ?? 1;
+              if (item.type === 'mcv' || UNITS[item.type || '']?.isMcv) pendingMcv++;
             }
           }
         }
@@ -3597,6 +3599,8 @@ async function main(): Promise<void> {
         const popCost = def?.popCost ?? 1;
         const pop = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(localTeam) : null;
         let remPop = pop ? pop.cap - (pop.used + pop.queued + pendingPop) : 999;
+        // Without a yard the host lets one MCV past the cap (isMcvPopCapExempt); a pending one uses it up.
+        let mcvExemptLeft = pendingMcv === 0 && sim.isMcvPopCapExempt?.(localTeam, type) ? 1 : 0;
         const canPrereqs = def ? sim.hasPrereqs(localTeam, def.prereq) : false;
         let queued = 0;
         for (let i = 0; i < batch; i++) {
@@ -3609,11 +3613,12 @@ async function main(): Promise<void> {
             Array.isArray(q) &&
             remCredits >= effCost.vtx &&
             remAlloy >= effCost.alloy &&
-            remPop >= popCost
+            (remPop >= popCost || mcvExemptLeft > 0)
           ) {
             remCredits -= effCost.vtx;
             remAlloy -= effCost.alloy;
-            remPop -= popCost;
+            if (remPop >= popCost) remPop -= popCost;
+            else mcvExemptLeft--;
             const pending = pushOptimisticQueueEntry(
               q,
               { type, progress: 0, buildTime: def.buildTime || 6 },

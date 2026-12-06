@@ -1747,6 +1747,76 @@ test('Yard 4-Tier Upgrades (32->56->84->120), Pop Cap enforcement, upgradeYard/c
   );
 });
 
+// 99b. Losing the last Construction Yard drops the pop cap to 0; one MCV from a War Foundry must still train
+test('No yard + War Foundry at 0 POP cap: one MCV trains past the cap, every other unit stays held', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
+  const ts = sim.teams[0];
+  ts.credits = 20000;
+  ts.alloy = 6000;
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(yard);
+  const placeNear = (type) => {
+    for (let r = 3; r <= 12; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (sim.canPlaceBuilding(0, type, yard.tx + dx, yard.tz + dz)) {
+            return sim.placeBuilding(0, type, yard.tx + dx, yard.tz + dz, { free: true, instant: true });
+          }
+        }
+      }
+    }
+    return null;
+  };
+  assert.ok(placeNear('power'));
+  assert.ok(placeNear('power'));
+  assert.ok(placeNear('factory'));
+
+  // A tank queued while the yard stood sits at the head of the foundry lane.
+  assert.equal(sim.executeNetCommand(0, 'trainUnit', { type: 'tank', category: 'vehicle' }), true);
+  assert.equal(sim.isMcvPopCapExempt(0, 'mcv'), false, 'no exemption while a yard stands');
+
+  sim.damageBuilding(yard, yard.maxHp + 5000);
+  sim.step(SIM_DT);
+  assert.ok(!sim.buildings.some((b) => b.team === 0 && b.type === 'yard' && b.hp > 0), 'yard destroyed');
+  assert.equal(sim.teams[0].defeated, false, 'the foundry keeps the team in the match');
+  assert.equal(sim.getPopCap(0), 0, 'no yard means a 0 POP cap');
+
+  const train = (type) => sim.getNetCommandFailureReason(0, 'trainUnit', { type, category: 'vehicle' });
+  assert.equal(train('tank')?.code, 'POP_CAP', 'other units stay held by the cap');
+  assert.equal(train('scout')?.code, 'POP_CAP', 'other units stay held by the cap');
+  assert.equal(sim.isMcvPopCapExempt(0, 'tank'), false, 'only the MCV is exempt');
+  assert.equal(sim.isMcvPopCapExempt(0, 'mcv'), true);
+  assert.equal(train('mcv'), null, 'the MCV is trainable at 0 POP cap');
+  assert.equal(sim.executeNetCommand(0, 'trainUnit', { type: 'mcv', category: 'vehicle' }), true);
+  assert.equal(train('mcv')?.code, 'POP_CAP', 'at most one MCV queued or in flight');
+  assert.equal(sim.queueProduction(0, 'vehicle', 'mcv'), false);
+  assert.deepEqual(
+    ts.queues.vehicle.map((q) => q.type),
+    ['tank', 'mcv'],
+    'queue order is left alone'
+  );
+
+  const mcvAlive = () => sim.units.filter((u) => u.team === 0 && u.hp > 0 && u.type === 'mcv');
+  const maxTicks = Math.ceil((UNITS.mcv.buildTime * 4) / SIM_DT);
+  for (let i = 0; i < maxTicks && mcvAlive().length === 0; i++) sim.step(SIM_DT);
+  assert.equal(mcvAlive().length, 1, 'the MCV builds past the held tank and spawns at 0 POP cap');
+  assert.deepEqual(
+    ts.queues.vehicle.map((q) => q.type),
+    ['tank'],
+    'the tank stays queued, held by the cap'
+  );
+
+  const tankItem = ts.queues.vehicle[0];
+  const tankTicks = Math.ceil((tankItem.buildTime * 4) / SIM_DT);
+  for (let i = 0; i < tankTicks && tankItem.progress < tankItem.buildTime; i++) sim.step(SIM_DT);
+  for (let i = 0; i < 20; i++) sim.step(SIM_DT);
+  assert.equal(sim.units.filter((u) => u.team === 0 && u.hp > 0 && u.type === 'tank').length, 0, 'tank still held');
+  assert.equal(ts.queues.vehicle[0].progress, ts.queues.vehicle[0].buildTime, 'held tank waits at full progress');
+  assert.equal(sim.isMcvPopCapExempt(0, 'mcv'), false, 'a live MCV ends the exemption');
+  assert.equal(train('mcv')?.code, 'POP_CAP', 'no second MCV while one is alive');
+  assert.equal(train('tank')?.code, 'POP_CAP');
+});
+
 // 101. Boot Start Button, Exit/Dock Clearance Aprons & Worker Path-Blocked Alerts
 test('Boot screen START COMMAND button, reserved building exit aprons & Harvester/Salvager path-blocked alert', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
