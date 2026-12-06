@@ -107,6 +107,7 @@ import {
   runEnvironmentOverride,
 } from './game/replaySession.js';
 import {
+  DoomsdayCueTracker,
   HUDController,
   SiegeCueTracker,
   computeBuildShortfall,
@@ -937,11 +938,13 @@ async function main(): Promise<void> {
   // Track audio triggers across sim ticks
   let lastAudioSeq = 0;
   const siegeCueTracker = new SiegeCueTracker();
+  const doomsdayCueTracker = new DoomsdayCueTracker();
   /** Drop queued sim audio and alert events without playing them (after a replay seek). */
   const discardPendingSimEvents = () => {
     if (!sim) return;
     lastAudioSeq = discardSimEventQueue(sim as unknown as Parameters<typeof discardSimEventQueue>[0]);
     siegeCueTracker.seedFromSim(sim as unknown as HudSimLike);
+    doomsdayCueTracker.seedFromSim(sim as unknown as HudSimLike);
   };
 
   let lastAlertTime = -1;
@@ -1857,7 +1860,14 @@ async function main(): Promise<void> {
       return;
     }
     if (sim.alerts && sim.alerts.length > 0) {
-      const latest = sim.alerts[sim.alerts.length - 1];
+      let latest: (typeof sim.alerts)[number] | null = null;
+      for (let i = sim.alerts.length - 1; i >= 0; i--) {
+        const a = sim.alerts[i];
+        if (a && !(a.type === 'superweapon' && a.x === 0 && a.z === 0)) {
+          latest = a;
+          break;
+        }
+      }
       if (latest) {
         camera.jumpTo(latest.x ?? WORLD_SIZE * 0.5, latest.z ?? WORLD_SIZE * 0.5);
         if (typeof audio.playRadarPing === 'function') {
@@ -2340,6 +2350,7 @@ async function main(): Promise<void> {
     hudRef?.resetForMatch?.();
     holoComms.resetForMatch?.();
     siegeCueTracker.reset();
+    doomsdayCueTracker.reset();
     webMcp?.clearChat?.();
     dialogsRef?.resetPublishPanels?.();
 
@@ -2978,6 +2989,7 @@ async function main(): Promise<void> {
     lastAlertTime = sim.time || -1;
     lastReadyBuilding = sim.teams?.[0]?.readyBuilding || null;
     siegeCueTracker.seedFromSim(sim as unknown as HudSimLike);
+    doomsdayCueTracker.seedFromSim(sim as unknown as HudSimLike);
 
     resetMatchIntro();
     introSession.reset();
@@ -5733,6 +5745,15 @@ async function main(): Promise<void> {
         const wz = ev.wz ?? ev.z;
         switch (ev.kind) {
           case 'announce': {
+            if (
+              sim.gameMode === 'superweapon_race' &&
+              (ev.cue === 'doomsday_built' ||
+                ev.cue === 'superweapon_ready' ||
+                ev.cue === 'wonder_stage' ||
+                ev.cue === 'catalyst_launch')
+            ) {
+              break;
+            }
             if (ev.cue === 'path_blocked') {
               audio.playAlert?.(fac);
             } else if (
@@ -6170,6 +6191,34 @@ async function main(): Promise<void> {
         },
         onPromote: (fac) => {
           audio.playPromote?.(fac);
+        },
+        onExpansionSfx: (kind, opts) => {
+          audio.playExpansionSfx?.(kind, opts);
+        },
+        onCombatMusic: (heat, urgent) => {
+          music.notifyCombat(heat, urgent);
+        },
+      }
+    );
+
+    doomsdayCueTracker.update(
+      sim as unknown as HudSimLike,
+      { localFaction, captionsEnabled: settings.captionsEnabled, ignoreFog: cueIgnoreFog },
+      {
+        onToast: (title, detail, tone, durationMs, opts) => {
+          hud.hudV2?.pushToast?.(title, detail, tone, durationMs, opts);
+        },
+        onHoloComms: (opts) => {
+          holoComms.showTransmission(opts);
+        },
+        onAnnouncement: (cue, fac) => {
+          audio.playAnnouncement?.(cue, fac);
+        },
+        onRadarPing: (kind, fac) => {
+          audio.playRadarPing?.(kind, fac);
+        },
+        onAlert: (fac) => {
+          audio.playAlert?.(fac);
         },
         onExpansionSfx: (kind, opts) => {
           audio.playExpansionSfx?.(kind, opts);
@@ -6828,6 +6877,7 @@ async function main(): Promise<void> {
       dialogs.hasActiveMatch = true;
       music.setContext({ mode: 'ambient', matchOver: false });
       siegeCueTracker.seedFromSim(sim as unknown as HudSimLike);
+      doomsdayCueTracker.seedFromSim(sim as unknown as HudSimLike);
     }
 
     if (sim && sim.gameOver && !endgameShown && !defeatSequencePending) {

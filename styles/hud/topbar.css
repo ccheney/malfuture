@@ -1764,3 +1764,219 @@
   animation: none !important;
   transition: none !important;
 }
+
+/* =========================================================
+   Doomsday Protocol Top-Right Global Countdown Stack (#206)
+   ========================================================= */
+.doomsday-stack {
+  position: fixed;
+  top: 68px;
+  right: 312px;
+  width: 296px;
+  max-width: min(296px, calc(100vw - 640px));
+  z-index: 25;
+  --c: 10px;
+  --doomsday-warn: var(--amber);
+  --doomsday-danger: var(--vermilion);
+  --doomsday-ready: var(--acid-lime);
+  --ln: rgba(255, 90, 69, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 10px 8px;
+  color: var(--chalk);
+  pointer-events: auto;
+  contain: layout style;
+  zoom: var(--hud-scale, 1);
+}
+
+.doomsday-stack[hidden] {
+  display: none;
+}
+
+#app:has(> .hudv2-diplomacy-drawer:not([hidden])) .doomsday-stack {
+  top: 104px;
+}
+
+body.is-match-intro .doomsday-stack {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+body.is-intro-handover .doomsday-stack {
+  transition: opacity 0.72s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+body.observer-mode .doomsday-stack {
+  right: 368px;
+  top: auto;
+  bottom: 224px;
+}
+
+.doomsday-stack-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(132, 190, 228, 0.22);
+}
+
+.doomsday-stack-kicker {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--vermilion);
+}
+
+.doomsday-stack-alert {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 1px 5px;
+  border-color: var(--doomsday-danger);
+  background: rgba(255, 71, 87, 0.22);
+  color: #ffd6da;
+  animation: wavePillPulse 0.9s ease-in-out infinite;
+}
+
+.doomsday-stack-alert[hidden] {
+  display: none;
+}
+
+.doomsday-stack-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.doomsday-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid rgba(132, 190, 228, 0.18);
+  border-left: 3px solid var(--doomsday-team-col, var(--voltaic));
+  background: rgba(8, 13, 21, 0.84);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--chalk);
+  text-align: left;
+}
+
+.doomsday-row[hidden] {
+  display: none;
+}
+
+.doomsday-row[data-revealed='true'] {
+  cursor: pointer;
+}
+
+.doomsday-row[data-revealed='true']:hover {
+  border-color: rgba(44, 246, 255, 0.55);
+  background: rgba(16, 30, 44, 0.92);
+}
+
+.doomsday-row.is-defeated {
+  opacity: 0.48;
+}
+
+.doomsday-row-team {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doomsday-chips {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  flex: none;
+}
+
+.doomsday-chip {
+  appearance: none;
+  border: 1px solid rgba(132, 190, 228, 0.32);
+  background: rgba(12, 20, 32, 0.92);
+  color: var(--chalk);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.doomsday-chip[hidden] {
+  display: none;
+}
+
+.doomsday-chip[data-revealed='true'] {
+  cursor: pointer;
+}
+
+.doomsday-chip[data-revealed='true']:hover {
+  border-color: #ffffff;
+}
+
+.doomsday-chip[data-status='ready'] {
+  border-color: var(--doomsday-ready);
+  background: rgba(158, 255, 56, 0.16);
+  color: #d6ff9c;
+}
+
+.doomsday-chip[data-status='charging'] {
+  border-color: var(--doomsday-warn);
+  background: rgba(245, 185, 59, 0.14);
+  color: #ffe299;
+}
+
+.doomsday-chip[data-status='offline'] {
+  border-color: rgba(255, 71, 87, 0.6);
+  background: rgba(62, 16, 24, 0.85);
+  color: #ffb8bf;
+}
+
+.doomsday-chip[data-status='constructing'] {
+  border-color: rgba(44, 246, 255, 0.42);
+  background: rgba(14, 34, 48, 0.85);
+  color: #9ceeff;
+}
+
+.doomsday-chip.is-wonder[data-ascendance='true'] {
+  border-color: var(--doomsday-danger);
+  background: rgba(255, 71, 87, 0.24);
+  color: #ffffff;
+  animation: wavePillPulse 1.05s ease-in-out infinite;
+}
+
+.doomsday-chip.is-idle {
+  border-color: rgba(132, 190, 228, 0.18);
+  color: var(--muted-txt);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) .doomsday-stack-alert,
+  :where(:root:not([data-reduced-motion='false'])) .doomsday-chip.is-wonder[data-ascendance='true'] {
+    animation: none !important;
+  }
+}
+
+:root[data-reduced-motion='true'] .doomsday-stack-alert,
+:root[data-reduced-motion='true'] .doomsday-chip.is-wonder[data-ascendance='true'] {
+  animation: none !important;
+}

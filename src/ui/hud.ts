@@ -64,6 +64,9 @@ import {
 } from './popoverHelpers.js';
 import type {
   BuildingDef,
+  DoomsdayAnnouncement,
+  DoomsdayTelemetryState,
+  DoomsdayTelemetryStrike,
   FactionId,
   HudCallbacks,
   PowerDef,
@@ -455,6 +458,577 @@ export class SiegeCueTracker {
     this._lastPhase = snap.phase || 'grace';
     this._lastWavesCleared = cleared;
     this._lastEventKey = evKey;
+  }
+}
+
+export interface DoomsdayCannonRowView {
+  buildingId: number;
+  index: number;
+  status: 'ready' | 'charging' | 'offline' | 'constructing';
+  timerText: string;
+  cooldownRemaining: number;
+  chargeProgress: number;
+  revealed: boolean;
+  canJump: boolean;
+  x: number | null;
+  z: number | null;
+}
+
+export interface DoomsdayWonderRowView {
+  buildingId: number;
+  stage: number;
+  constructing: boolean;
+  ascendanceActive: boolean;
+  timerText: string;
+  countdownRemaining: number;
+  revealed: boolean;
+  canJump: boolean;
+  x: number | null;
+  z: number | null;
+}
+
+export interface DoomsdayTeamRowView {
+  team: number;
+  faction: string;
+  name: string;
+  relation: 'self' | 'ally' | 'enemy' | 'observer';
+  colorHex: string;
+  defeated: boolean;
+  lowPower: boolean;
+  cannons: DoomsdayCannonRowView[];
+  wonders: DoomsdayWonderRowView[];
+  wonderStage: number;
+  wonderCountdownRemaining: number | null;
+  canJump: boolean;
+  jumpX: number | null;
+  jumpZ: number | null;
+}
+
+export interface DoomsdayStackViewState {
+  visible: boolean;
+  globalTelemetry: boolean;
+  teams: DoomsdayTeamRowView[];
+  pendingStrikeCount: number;
+  wonderVictoryActive: boolean;
+  wonderVictoryTeam: number;
+  wonderVictoryTimeLeft: number;
+  wonderVictoryText: string;
+}
+
+export function formatDoomsdayTimerMmSs(sec: number): string {
+  return formatWaveTimerMmSs(sec);
+}
+
+function resolveDoomsdayTeamFog(sim: HudSimLike | null | undefined, playerTeam: number): Record<string, any> | null {
+  if (!sim || playerTeam < 0) return null;
+  if (typeof sim.getTeamFog === 'function') {
+    return sim.getTeamFog(playerTeam) || null;
+  }
+  const lt = sim.localTeam ?? sim.playerTeam ?? 0;
+  if (playerTeam === lt && sim.fog && typeof sim.fog === 'object') {
+    return sim.fog as Record<string, any>;
+  }
+  return null;
+}
+
+function isDoomsdayAlly(sim: HudSimLike | null | undefined, viewerTeam: number, ownerTeam: number): boolean {
+  if (viewerTeam < 0) return true;
+  if (viewerTeam === ownerTeam) return true;
+  if (typeof sim?.isAllyTeam === 'function') return Boolean(sim.isAllyTeam(viewerTeam, ownerTeam));
+  const a = sim?.teams?.[viewerTeam]?.allianceTeam;
+  const b = sim?.teams?.[ownerTeam]?.allianceTeam;
+  return a !== undefined && b !== undefined && a === b;
+}
+
+function resolveDoomsdayTeamColor(sim: HudSimLike | null | undefined, teamId: number): string {
+  const teams = Array.isArray(sim?.teams) ? sim.teams : [];
+  const teamObj = teams[teamId] || null;
+  const defaultFaction = teamId === 1 ? 'glassbone' : teamId === 2 ? 'chitin' : 'ironbloom';
+  const faction = (teamObj?.faction || defaultFaction) as FactionId;
+  const isTwoPlayerDistinct =
+    teams.length <= 2 &&
+    (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
+  if (getActiveColorblindMode() === 'normal' && isTwoPlayerDistinct && teamId <= 1) {
+    return PALETTE.factions[faction]?.primaryHex || (teamId === 0 ? '#e25236' : '#2b9bf0');
+  }
+  return getTeamColor(teamObj?.colorIndex ?? teamId).primaryHex;
+}
+
+export function isDoomsdayBuildingRevealed(
+  sim: HudSimLike | null | undefined,
+  playerTeam: number,
+  ownerTeam: number,
+  revealedFlag: boolean | undefined,
+  x: unknown,
+  z: unknown,
+  ignoreFog = false
+): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  if (ignoreFog || playerTeam < 0) return true;
+  if (isDoomsdayAlly(sim, playerTeam, ownerTeam)) return true;
+  if (!revealedFlag) return false;
+  const fog = resolveDoomsdayTeamFog(sim, playerTeam);
+  if (fog && typeof fog.isWorldExplored === 'function') {
+    return Boolean(fog.isWorldExplored(x, z));
+  }
+  return true;
+}
+
+export function getVisibleDoomsdayStrikes(
+  sim: HudSimLike | null | undefined,
+  playerTeam = 0,
+  ignoreFog = false
+): DoomsdayTelemetryStrike[] {
+  if (!sim || sim.gameMode !== 'superweapon_race') return [];
+  const viewerTeam = ignoreFog ? -1 : playerTeam;
+  const doomsday = sim.doomsday as
+    | {
+        active?: boolean;
+        getState?: (team: number) => DoomsdayTelemetryState | null | undefined;
+        pendingStrikes?: DoomsdayTelemetryStrike[];
+      }
+    | null
+    | undefined;
+  if (!doomsday || doomsday.active === false) return [];
+  const tel = typeof doomsday.getState === 'function' ? doomsday.getState(viewerTeam) : null;
+  if (tel && tel.active === false) return [];
+  const raw = Array.isArray(tel?.pendingStrikes)
+    ? tel.pendingStrikes
+    : Array.isArray(doomsday.pendingStrikes)
+      ? doomsday.pendingStrikes
+      : [];
+  const out: DoomsdayTelemetryStrike[] = [];
+  const fog = resolveDoomsdayTeamFog(sim, viewerTeam);
+  const warnRadius = (POWERS.catalyst_strike?.radius ?? 7.5) + 8.0;
+  const warnSq = warnRadius * warnRadius;
+
+  for (let i = 0; i < raw.length; i++) {
+    const s = raw[i];
+    if (!s || !(s.delayRemaining > 0)) continue;
+    const sx = s.x;
+    const sz = s.z;
+    if (typeof sx !== 'number' || typeof sz !== 'number' || !Number.isFinite(sx) || !Number.isFinite(sz)) {
+      continue;
+    }
+    let revealed = true;
+    if (!ignoreFog && viewerTeam >= 0 && !isDoomsdayAlly(sim, viewerTeam, s.team)) {
+      if (s.revealed === false) {
+        revealed = false;
+      } else if (s.revealed === undefined) {
+        revealed = Boolean(fog?.isWorldExplored?.(sx, sz));
+        if (!revealed) {
+          for (const b of sim.buildings || []) {
+            if (!b || b.hp <= 0 || !isDoomsdayAlly(sim, viewerTeam, b.team)) continue;
+            const dx = (b.x ?? 0) - sx;
+            const dz = (b.z ?? 0) - sz;
+            if (dx * dx + dz * dz <= warnSq) {
+              revealed = true;
+              break;
+            }
+          }
+        }
+        if (!revealed) {
+          for (const u of sim.units || []) {
+            if (!u || u.hp <= 0 || !isDoomsdayAlly(sim, viewerTeam, u.team)) continue;
+            const dx = (u.x ?? 0) - sx;
+            const dz = (u.z ?? 0) - sz;
+            if (dx * dx + dz * dz <= warnSq) {
+              revealed = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (!revealed) continue;
+    out.push({
+      ...s,
+      revealed: true,
+      x: sx,
+      z: sz,
+    });
+  }
+  return out;
+}
+
+/**
+ * Computes the presentation state for the Doomsday Protocol Top-Right Global Countdown Stack (#206).
+ * Strictly enforces Zero-Cheat Fog of War: unrevealed enemy buildings carry `revealed: false` and `null` coordinates.
+ */
+export function getDoomsdayStackViewState(
+  sim: HudSimLike | null | undefined,
+  playerTeam = 0,
+  ignoreFog = false
+): DoomsdayStackViewState {
+  const empty: DoomsdayStackViewState = {
+    visible: false,
+    globalTelemetry: false,
+    teams: [],
+    pendingStrikeCount: 0,
+    wonderVictoryActive: false,
+    wonderVictoryTeam: -1,
+    wonderVictoryTimeLeft: 0,
+    wonderVictoryText: '',
+  };
+  if (!sim || sim.gameMode !== 'superweapon_race') return empty;
+  const viewerTeam = ignoreFog ? -1 : playerTeam;
+  const doomsday = sim.doomsday as
+    | { active?: boolean; getState?: (team: number) => DoomsdayTelemetryState | null | undefined }
+    | null
+    | undefined;
+  const tel = typeof doomsday?.getState === 'function' ? doomsday.getState(viewerTeam) : null;
+  if (!tel || tel.active === false) return empty;
+
+  const teamsOut: DoomsdayTeamRowView[] = [];
+  const rawTeams = Array.isArray(tel.teams) ? tel.teams : [];
+
+  for (let i = 0; i < rawTeams.length; i++) {
+    const t = rawTeams[i];
+    if (!t) continue;
+    const relation: DoomsdayTeamRowView['relation'] =
+      viewerTeam < 0
+        ? 'observer'
+        : t.team === viewerTeam
+          ? 'self'
+          : isDoomsdayAlly(sim, viewerTeam, t.team)
+            ? 'ally'
+            : 'enemy';
+    const fShort =
+      FACTIONS[(t.faction || 'ironbloom') as FactionId]?.shortName || String(t.faction || 'AI').toUpperCase();
+    const baseName =
+      relation === 'self'
+        ? `YOU · ${fShort}`
+        : relation === 'ally'
+          ? `ALLY · ${fShort}`
+          : `${(t.name || `P${t.team + 1}`).toUpperCase()} · ${fShort}`;
+
+    const cannons: DoomsdayCannonRowView[] = [];
+    const rawCannons = Array.isArray(t.cannons) ? t.cannons : [];
+    for (let cIdx = 0; cIdx < rawCannons.length; cIdx++) {
+      const c = rawCannons[cIdx];
+      if (!c) continue;
+      const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, t.team, c.revealed, c.x, c.z, ignoreFog);
+      const timerText =
+        c.status === 'constructing'
+          ? `${Math.round(clamp(c.buildProgress || 0, 0, 1) * 100)}%`
+          : c.status === 'offline'
+            ? 'OFFLINE'
+            : c.status === 'ready'
+              ? 'READY'
+              : formatDoomsdayTimerMmSs(c.cooldownRemaining);
+      cannons.push({
+        buildingId: c.buildingId,
+        index: cIdx + 1,
+        status: c.status,
+        timerText,
+        cooldownRemaining: c.cooldownRemaining,
+        chargeProgress: c.chargeProgress,
+        revealed,
+        canJump: revealed,
+        x: revealed ? (c.x as number) : null,
+        z: revealed ? (c.z as number) : null,
+      });
+    }
+
+    const wonders: DoomsdayWonderRowView[] = [];
+    const rawWonders = Array.isArray(t.wonders) ? t.wonders : [];
+    for (let wIdx = 0; wIdx < rawWonders.length; wIdx++) {
+      const w = rawWonders[wIdx];
+      if (!w) continue;
+      const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, t.team, w.revealed, w.x, w.z, ignoreFog);
+      const timerText = w.constructing
+        ? `BUILD ${Math.round(clamp(w.buildProgress || 0, 0, 1) * 100)}%`
+        : w.ascendanceActive
+          ? `3/3 · ${formatDoomsdayTimerMmSs(w.countdownRemaining)}`
+          : `STG ${w.stage}/3`;
+      wonders.push({
+        buildingId: w.buildingId,
+        stage: w.stage,
+        constructing: Boolean(w.constructing),
+        ascendanceActive: Boolean(w.ascendanceActive),
+        timerText,
+        countdownRemaining: w.countdownRemaining,
+        revealed,
+        canJump: revealed,
+        x: revealed ? (w.x as number) : null,
+        z: revealed ? (w.z as number) : null,
+      });
+    }
+
+    const jumpTarget =
+      wonders.find((w) => w.ascendanceActive && w.canJump) ||
+      cannons.find((c) => c.status === 'ready' && c.canJump) ||
+      cannons.find((c) => c.canJump) ||
+      wonders.find((w) => w.canJump) ||
+      null;
+
+    teamsOut.push({
+      team: t.team,
+      faction: t.faction,
+      name: baseName,
+      relation,
+      colorHex: resolveDoomsdayTeamColor(sim, t.team),
+      defeated: Boolean(t.defeated),
+      lowPower: Boolean(t.lowPower),
+      cannons,
+      wonders,
+      wonderStage: t.wonderStage || 0,
+      wonderCountdownRemaining: t.wonderCountdownRemaining ?? null,
+      canJump: Boolean(jumpTarget),
+      jumpX: jumpTarget ? jumpTarget.x : null,
+      jumpZ: jumpTarget ? jumpTarget.z : null,
+    });
+  }
+
+  const visibleStrikes = getVisibleDoomsdayStrikes(sim, playerTeam, ignoreFog);
+  const wv = tel.wonderVictory;
+  const wonderVictoryActive = Boolean(wv?.active);
+  const wonderVictoryTimeLeft = wonderVictoryActive ? Math.max(0, Number(wv?.timeLeft || 0)) : 0;
+
+  return {
+    visible: true,
+    globalTelemetry: tel.globalTelemetry !== false,
+    teams: teamsOut,
+    pendingStrikeCount: visibleStrikes.length,
+    wonderVictoryActive,
+    wonderVictoryTeam: wv?.team ?? -1,
+    wonderVictoryTimeLeft,
+    wonderVictoryText: wonderVictoryActive ? formatDoomsdayTimerMmSs(wonderVictoryTimeLeft) : '',
+  };
+}
+
+export interface DoomsdayCueHooks {
+  onToast?: (title: string, detail: string, tone: string, durationMs: number, opts: AlertToastOptions) => void;
+  onHoloComms?: (opts: {
+    cue: string;
+    faction: string;
+    title: string;
+    subtitle: string;
+    severity: 'normal' | 'alert' | 'critical';
+    durationMs: number;
+    captions: boolean;
+  }) => void;
+  onAnnouncement?: (cue: string, faction: string) => void;
+  onRadarPing?: (kind: string, faction: string) => void;
+  onAlert?: (faction: string) => void;
+  onExpansionSfx?: (kind: string, opts: { wx?: number; wz?: number; faction: string }) => void;
+  onCombatMusic?: (heat: number, urgent: boolean) => void;
+}
+
+/**
+ * Tracks Doomsday Protocol announcements & launches (`doomsday_built`, `doomsday_ready`,
+ * `doomsday_launch`, `wonder_stage`) and fires merged Alert Stack chips, Holo-Comms warnings,
+ * and Web Audio sirens while enforcing strict Zero-Cheat Fog of War (#206).
+ */
+export class DoomsdayCueTracker {
+  private _lastAnnSeq = 0;
+  private _seenStrikeIds = new Set<number>();
+
+  reset(): void {
+    this._lastAnnSeq = 0;
+    this._seenStrikeIds.clear();
+  }
+
+  seedFromSim(sim: HudSimLike | null | undefined): void {
+    this.reset();
+    if (!sim || sim.gameMode !== 'superweapon_race') return;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const tel = (
+      sim.doomsday as { getState?: (team: number) => DoomsdayTelemetryState | null | undefined } | undefined
+    )?.getState?.(playerTeam);
+    if (!tel) return;
+    for (const a of tel.announcements || []) {
+      if (a && a.seq > this._lastAnnSeq) this._lastAnnSeq = a.seq;
+    }
+    for (const s of tel.pendingStrikes || []) {
+      if (s && s.id) this._seenStrikeIds.add(s.id);
+    }
+  }
+
+  update(
+    sim: HudSimLike | null | undefined,
+    {
+      localFaction = 'ironbloom',
+      captionsEnabled = true,
+      ignoreFog = false,
+    }: { localFaction?: string; captionsEnabled?: boolean; ignoreFog?: boolean },
+    hooks: DoomsdayCueHooks
+  ): void {
+    if (!sim || sim.gameMode !== 'superweapon_race' || sim.gameOver) return;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const viewerTeam = ignoreFog ? -1 : playerTeam;
+    const tel = (
+      sim.doomsday as { getState?: (team: number) => DoomsdayTelemetryState | null | undefined } | undefined
+    )?.getState?.(viewerTeam);
+    if (!tel || tel.active === false) return;
+
+    const anns: DoomsdayAnnouncement[] = Array.isArray(tel.announcements) ? tel.announcements : [];
+    const strikes = getVisibleDoomsdayStrikes(sim, playerTeam, ignoreFog);
+
+    for (let i = 0; i < anns.length; i++) {
+      const ann = anns[i];
+      if (!ann || ann.seq <= this._lastAnnSeq) continue;
+      this._lastAnnSeq = ann.seq;
+
+      const fac = ann.faction || localFaction;
+      const teamLabel = (sim.teams?.[ann.team]?.name || `TEAM ${ann.team + 1}`).toUpperCase();
+      const swName = getDefName(BUILDINGS.superweapon, fac).toUpperCase();
+      const catName = getDefName(POWERS.catalyst_strike, fac).toUpperCase();
+      const wonderName = getDefShort(BUILDINGS.wonder, fac).toUpperCase();
+      const isOwnOrAlly = isDoomsdayAlly(sim, viewerTeam, ann.team);
+
+      if (ann.kind === 'doomsday_built') {
+        const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, ann.team, ann.revealed, ann.x, ann.z, ignoreFog);
+        const title = revealed ? `${teamLabel}: ${swName} ONLINE — [B] JUMP` : `${teamLabel}: ${swName} ONLINE`;
+        const detail = revealed ? 'Sector telemetry locked' : 'Unrevealed sector (FoW)';
+        hooks.onToast?.(title, detail, isOwnOrAlly ? 'info' : 'warning', 6500, {
+          family: 'doomsday_built',
+          ...(revealed ? { x: ann.x as number, z: ann.z as number, jump: true } : { jump: false }),
+          severity: 3,
+        });
+        hooks.onHoloComms?.({
+          cue: 'doomsday_built',
+          faction: localFaction,
+          title: `${teamLabel} // ${swName} ONLINE`,
+          subtitle: isOwnOrAlly
+            ? `${swName} operational. Charging strategic capacitor.`
+            : `Hostile ${swName} detected on global telemetry.`,
+          severity: isOwnOrAlly ? 'normal' : 'alert',
+          durationMs: 3000,
+          captions: captionsEnabled,
+        });
+        hooks.onRadarPing?.('superweapon', localFaction);
+      } else if (ann.kind === 'doomsday_ready') {
+        const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, ann.team, ann.revealed, ann.x, ann.z, ignoreFog);
+        const title = revealed ? `✦ ${teamLabel}: ${catName} READY — [B] JUMP` : `⚠ ${teamLabel}: ${catName} ARMED`;
+        const detail = isOwnOrAlly ? 'Ready for tactical strike' : 'Hostile Catalyst Cannon charged!';
+        hooks.onToast?.(title, detail, isOwnOrAlly ? 'doctrine' : 'alert', 7000, {
+          family: 'doomsday_ready',
+          ...(revealed ? { x: ann.x as number, z: ann.z as number, jump: true } : { jump: false }),
+          severity: 4,
+        });
+        hooks.onHoloComms?.({
+          cue: 'doomsday_ready',
+          faction: localFaction,
+          title: `${teamLabel} // ${catName} ARMED`,
+          subtitle: isOwnOrAlly
+            ? `${catName} ready to deploy [C].`
+            : `Enemy ${catName} armed! Raise Aegis Domes or prepare Lockdown.`,
+          severity: 'alert',
+          durationMs: 2800,
+          captions: captionsEnabled,
+        });
+        hooks.onAnnouncement?.('superweapon_ready', fac);
+        hooks.onRadarPing?.('superweapon', localFaction);
+      } else if (ann.kind === 'doomsday_launch') {
+        const matchingStrike =
+          strikes.find((s) => s.launcherId === ann.buildingId) || strikes.find((s) => s.team === ann.team) || null;
+        const targetRevealed = Boolean(
+          matchingStrike && typeof matchingStrike.x === 'number' && typeof matchingStrike.z === 'number'
+        );
+        if (matchingStrike) this._seenStrikeIds.add(matchingStrike.id);
+        const title = targetRevealed
+          ? `☢ ${teamLabel}: ${catName} INBOUND — [B] JUMP`
+          : `☢ ${teamLabel}: ${catName} LAUNCHED`;
+        const detail = targetRevealed
+          ? '2.5s windup — Lockdown [D] or scatter units!'
+          : '2.5s windup — impact outside sensor range';
+        hooks.onToast?.(title, detail, 'alert', 7500, {
+          family: 'doomsday_launch',
+          ...(targetRevealed
+            ? { x: matchingStrike!.x as number, z: matchingStrike!.z as number, jump: true }
+            : { jump: false }),
+          severity: 5,
+        });
+        hooks.onHoloComms?.({
+          cue: 'doomsday_launch',
+          faction: localFaction,
+          title: `${teamLabel} // ${catName} LAUNCH`,
+          subtitle: targetRevealed
+            ? 'Incoming Catalyst Strike! 2.5s until impact — trigger Lockdown or split units!'
+            : `Strategic launch detected (${(tel.strikeWindupSec || 2.5).toFixed(1)}s impact).`,
+          severity: 'critical',
+          durationMs: 3600,
+          captions: captionsEnabled,
+        });
+        hooks.onAnnouncement?.('orbital_warning', localFaction);
+        hooks.onExpansionSfx?.('orbital_reentry', {
+          wx: targetRevealed ? (matchingStrike!.x as number) : undefined,
+          wz: targetRevealed ? (matchingStrike!.z as number) : undefined,
+          faction: localFaction,
+        });
+        hooks.onRadarPing?.('superweapon', localFaction);
+        hooks.onAlert?.(localFaction);
+        hooks.onCombatMusic?.(5.0, true);
+      } else if (ann.kind === 'wonder_stage') {
+        const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, ann.team, ann.revealed, ann.x, ann.z, ignoreFog);
+        const stage = ann.stage ?? 1;
+        const title = revealed
+          ? `◈ ${teamLabel}: ${wonderName} STAGE ${stage}/3 — [B] JUMP`
+          : `◈ ${teamLabel}: ${wonderName} STAGE ${stage}/3`;
+        const detail = stage >= 3 ? 'Ascendance Victory countdown active!' : `Sovereignty Spire advancing (${stage}/3)`;
+        hooks.onToast?.(title, detail, stage >= 3 ? 'alert' : 'warning', 7000, {
+          family: 'wonder_stage',
+          ...(revealed ? { x: ann.x as number, z: ann.z as number, jump: true } : { jump: false }),
+          severity: stage >= 3 ? 5 : 4,
+        });
+        hooks.onHoloComms?.({
+          cue: 'wonder_stage',
+          faction: localFaction,
+          title: `${teamLabel} // ${wonderName} STAGE ${stage}/3`,
+          subtitle:
+            stage >= 3
+              ? 'Sovereignty Spire complete! Neutralize spire before countdown expires!'
+              : `${wonderName} upgraded to Stage ${stage}/3.`,
+          severity: stage >= 3 ? 'critical' : 'alert',
+          durationMs: 3200,
+          captions: captionsEnabled,
+        });
+        hooks.onExpansionSfx?.('wonder_stage', {
+          wx: revealed ? (ann.x as number) : undefined,
+          wz: revealed ? (ann.z as number) : undefined,
+          faction: localFaction,
+        });
+        hooks.onRadarPing?.('superweapon', localFaction);
+        if (stage >= 3) {
+          hooks.onAlert?.(localFaction);
+          hooks.onCombatMusic?.(4.5, true);
+        }
+      }
+    }
+
+    // Fallback: if a visible strike appeared without a matching announcement (e.g. direct NetSync/mock),
+    // still surface the reticle alert chip & siren once.
+    for (let i = 0; i < strikes.length; i++) {
+      const s = strikes[i];
+      if (!s || this._seenStrikeIds.has(s.id)) continue;
+      this._seenStrikeIds.add(s.id);
+      const teamLabel = (sim.teams?.[s.team]?.name || `TEAM ${s.team + 1}`).toUpperCase();
+      hooks.onToast?.(
+        `☢ ${teamLabel}: CATALYST STRIKE INBOUND — [B] JUMP`,
+        '2.5s windup — Lockdown [D] or scatter units!',
+        'alert',
+        7500,
+        { family: 'doomsday_launch', x: s.x as number, z: s.z as number, jump: true, severity: 5 }
+      );
+      hooks.onHoloComms?.({
+        cue: 'doomsday_launch',
+        faction: localFaction,
+        title: `${teamLabel} // CATALYST INBOUND`,
+        subtitle: 'Incoming Catalyst Strike! 2.5s until impact — trigger Lockdown or split units!',
+        severity: 'critical',
+        durationMs: 3600,
+        captions: captionsEnabled,
+      });
+      hooks.onRadarPing?.('superweapon', localFaction);
+      hooks.onAlert?.(localFaction);
+    }
+    if (this._seenStrikeIds.size > 64) {
+      const liveIds = new Set(strikes.map((s) => s.id));
+      for (const id of this._seenStrikeIds) {
+        if (!liveIds.has(id)) this._seenStrikeIds.delete(id);
+      }
+    }
   }
 }
 
@@ -1120,6 +1694,17 @@ export class HUDController {
   waveTelegraphThreatEl: HTMLElement | null;
   waveTelegraphPortalsEl: HTMLElement | null;
   waveTelegraphCompEl: HTMLElement | null;
+  doomsdayStackEl: HTMLElement | null;
+  doomsdayAlertEl: HTMLElement | null;
+  doomsdayRowsEl: HTMLElement | null;
+  _doomsdayRowPool: Array<{
+    row: HTMLButtonElement;
+    label: HTMLElement;
+    chipsWrap: HTMLElement;
+    chips: HTMLButtonElement[];
+    idleChip: HTMLSpanElement;
+    structKey: string;
+  }> = [];
   btnTech: HTMLButtonElement | null;
   btnSpeed: HTMLButtonElement | null;
   btnPause: HTMLButtonElement | null;
@@ -1347,6 +1932,10 @@ export class HUDController {
     this.waveTelegraphThreatEl = document.getElementById('wave-telegraph-threat');
     this.waveTelegraphPortalsEl = document.getElementById('wave-telegraph-portals');
     this.waveTelegraphCompEl = document.getElementById('wave-telegraph-comp');
+    this.doomsdayStackEl = document.getElementById('doomsday-stack');
+    this.doomsdayAlertEl = document.getElementById('doomsday-stack-alert');
+    this.doomsdayRowsEl = document.getElementById('doomsday-stack-rows');
+    this._doomsdayRowPool = [];
     this.btnTech = document.getElementById('btn-tech') as HTMLButtonElement | null;
     this.btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement | null;
     this.btnPause = document.getElementById('btn-pause') as HTMLButtonElement | null;
@@ -2180,6 +2769,14 @@ export class HUDController {
     });
     this.btnHelp?.addEventListener('click', () => this.cb.onOpenHelp?.());
     this.btnMenu?.addEventListener('click', () => this.cb.onOpenMenu?.());
+    this.doomsdayRowsEl?.addEventListener('click', (e: MouseEvent) => {
+      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+        '.doomsday-chip[data-revealed="true"], .doomsday-row[data-revealed="true"]'
+      );
+      if (target) {
+        this.handleDoomsdayTargetClick(target);
+      }
+    });
 
     this.btnPowerEmp?.addEventListener('click', () => this._handlePowerClick('emp_shockwave', this.btnPowerEmp));
     this.btnPowerRecon?.addEventListener('click', () => this._handlePowerClick('recon_sweep', this.btnPowerRecon));
@@ -3713,6 +4310,243 @@ export class HUDController {
       }
     }
     this._updateWaveTracker(sim, uiState);
+    this._updateDoomsdayStack(sim, uiState);
+  }
+
+  /** Handles click-to-jump on a Doomsday Countdown Stack row or chip; strictly blocked when unrevealed. */
+  handleDoomsdayTargetClick(el: HTMLElement | null | undefined): boolean {
+    if (!el || el.dataset?.revealed !== 'true') return false;
+    const x = Number(el.dataset.x);
+    const z = Number(el.dataset.z);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+    this.cb.onUiClick?.();
+    this.cb.onJumpToTarget?.({ x, z });
+    return true;
+  }
+
+  _ensureDoomsdayStackDom(): void {
+    if (this.doomsdayStackEl || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+    const app = this.appEl || document.getElementById('app');
+    if (!app) return;
+    const existing = document.getElementById('doomsday-stack');
+    if (existing) {
+      this.doomsdayStackEl = existing;
+      this.doomsdayAlertEl = existing.querySelector('#doomsday-stack-alert');
+      this.doomsdayRowsEl = existing.querySelector('#doomsday-stack-rows');
+      return;
+    }
+    const aside = document.createElement('aside');
+    aside.id = 'doomsday-stack';
+    aside.className = 'pl doomsday-stack';
+    aside.hidden = true;
+    aside.setAttribute('aria-label', 'Doomsday Protocol Countdown Stack');
+    const head = document.createElement('div');
+    head.className = 'doomsday-stack-head';
+    const kicker = document.createElement('span');
+    kicker.className = 'doomsday-stack-kicker';
+    kicker.textContent = 'DOOMSDAY PROTOCOL';
+    const alert = document.createElement('span');
+    alert.id = 'doomsday-stack-alert';
+    alert.className = 'ch doomsday-stack-alert';
+    alert.hidden = true;
+    alert.textContent = 'STRIKE INBOUND';
+    head.append(kicker, alert);
+    const rows = document.createElement('div');
+    rows.id = 'doomsday-stack-rows';
+    rows.className = 'doomsday-stack-rows';
+    aside.append(head, rows);
+    app.appendChild(aside);
+    this.doomsdayStackEl = aside;
+    this.doomsdayAlertEl = alert;
+    this.doomsdayRowsEl = rows;
+    rows.addEventListener('click', (e: MouseEvent) => {
+      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+        '.doomsday-chip[data-revealed="true"], .doomsday-row[data-revealed="true"]'
+      );
+      if (target) this.handleDoomsdayTargetClick(target);
+    });
+  }
+
+  _updateDoomsdayStack(sim: HudSimLike, uiState: Record<string, any> = {}): void {
+    if (!this.doomsdayStackEl && sim?.gameMode === 'superweapon_race') {
+      this._ensureDoomsdayStackDom();
+    }
+    const stackEl = this.doomsdayStackEl;
+    if (!stackEl) return;
+
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
+    const view = getDoomsdayStackViewState(sim, playerTeam, ignoreFog);
+    this._setHidden('doomsdayStackHidden', stackEl, !view.visible);
+    if (!view.visible) return;
+
+    if (this.doomsdayAlertEl) {
+      const hasStrike = view.pendingStrikeCount > 0;
+      this._setHidden('doomsdayStrikeAlertHidden', this.doomsdayAlertEl, !hasStrike);
+      if (hasStrike) {
+        this._setText(
+          'doomsdayStrikeAlertText',
+          this.doomsdayAlertEl,
+          view.pendingStrikeCount > 1 ? `SALVO ×${view.pendingStrikeCount}` : 'STRIKE INBOUND'
+        );
+      }
+    }
+
+    const rowsHost = this.doomsdayRowsEl;
+    if (!rowsHost || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+    if (!this._doomsdayRowPool) this._doomsdayRowPool = [];
+
+    const stackKey =
+      `${view.pendingStrikeCount}|` +
+      view.teams
+        .map(
+          (t) =>
+            `${t.team}:${t.defeated ? 1 : 0}:${t.lowPower ? 1 : 0}:${t.canJump ? 1 : 0}:${t.jumpX ?? ''}:${t.jumpZ ?? ''}:${t.colorHex}|` +
+            t.cannons
+              .map((c) => `c${c.buildingId}:${c.status}:${c.timerText}:${c.revealed ? 1 : 0}:${c.x ?? ''}:${c.z ?? ''}`)
+              .join(',') +
+            `|` +
+            t.wonders
+              .map(
+                (w) =>
+                  `w${w.buildingId}:${w.ascendanceActive ? 1 : 0}:${w.timerText}:${w.revealed ? 1 : 0}:${w.x ?? ''}:${w.z ?? ''}`
+              )
+              .join(',')
+        )
+        .join(';');
+
+    if (this._domCache.doomsdayStackKey === stackKey) return;
+    this._domCache.doomsdayStackKey = stackKey;
+
+    const teams = view.teams;
+    while (this._doomsdayRowPool.length < teams.length) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'doomsday-row';
+      const label = document.createElement('span');
+      label.className = 'doomsday-row-team';
+      const chipsWrap = document.createElement('span');
+      chipsWrap.className = 'doomsday-chips';
+      const idleChip = document.createElement('span');
+      idleChip.className = 'doomsday-chip is-idle';
+      idleChip.textContent = 'STANDBY';
+      chipsWrap.appendChild(idleChip);
+      row.append(label, chipsWrap);
+      rowsHost.appendChild(row);
+      this._doomsdayRowPool.push({ row, label, chipsWrap, chips: [], idleChip, structKey: '' });
+    }
+
+    for (let i = 0; i < this._doomsdayRowPool.length; i++) {
+      const slot = this._doomsdayRowPool[i];
+      if (i >= teams.length) {
+        if (!slot.row.hidden) slot.row.hidden = true;
+        continue;
+      }
+      const t = teams[i];
+      if (slot.row.hidden) slot.row.hidden = false;
+
+      if (slot.label.textContent !== t.name) slot.label.textContent = t.name;
+      slot.row.classList?.toggle?.('is-defeated', t.defeated);
+      slot.row.style?.setProperty?.('--doomsday-team-col', t.colorHex);
+
+      if (slot.row.dataset) {
+        slot.row.dataset.team = String(t.team);
+        slot.row.dataset.revealed = t.canJump ? 'true' : 'false';
+        if (t.canJump && t.jumpX !== null && t.jumpZ !== null) {
+          slot.row.dataset.x = String(t.jumpX);
+          slot.row.dataset.z = String(t.jumpZ);
+        } else {
+          delete slot.row.dataset.x;
+          delete slot.row.dataset.z;
+        }
+      }
+      slot.row.setAttribute?.('aria-disabled', String(!t.canJump));
+      slot.row.title = t.canJump ? `Click to jump camera to ${t.name}` : `${t.name} — location hidden under Fog of War`;
+
+      const chipItems: Array<{
+        kind: 'cannon' | 'wonder';
+        text: string;
+        status: string;
+        ascendance: boolean;
+        revealed: boolean;
+        x: number | null;
+        z: number | null;
+        tip: string;
+      }> = [];
+
+      for (let c = 0; c < t.cannons.length; c++) {
+        const cn = t.cannons[c];
+        const prefix = t.cannons.length > 1 ? `C${cn.index} ` : '';
+        chipItems.push({
+          kind: 'cannon',
+          text: `${prefix}${cn.timerText}`,
+          status: cn.status,
+          ascendance: false,
+          revealed: cn.revealed,
+          x: cn.x,
+          z: cn.z,
+          tip: cn.revealed
+            ? `Click to jump to Catalyst Cannon (${cn.timerText})`
+            : `Catalyst Cannon (${cn.timerText}) — hidden under Fog of War`,
+        });
+      }
+      for (let w = 0; w < t.wonders.length; w++) {
+        const wn = t.wonders[w];
+        chipItems.push({
+          kind: 'wonder',
+          text: wn.timerText,
+          status: wn.constructing ? 'constructing' : wn.ascendanceActive ? 'ready' : 'charging',
+          ascendance: wn.ascendanceActive,
+          revealed: wn.revealed,
+          x: wn.x,
+          z: wn.z,
+          tip: wn.revealed
+            ? `Click to jump to Sovereignty Spire (${wn.timerText})`
+            : `Sovereignty Spire (${wn.timerText}) — hidden under Fog of War`,
+        });
+      }
+
+      const idleHidden = chipItems.length > 0 || t.defeated;
+      if (slot.idleChip.hidden !== idleHidden) slot.idleChip.hidden = idleHidden;
+      if (!idleHidden) {
+        const idleTxt = t.lowPower ? 'LOW PWR' : 'NO SILO';
+        if (slot.idleChip.textContent !== idleTxt) slot.idleChip.textContent = idleTxt;
+      }
+
+      while (slot.chips.length < chipItems.length) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'doomsday-chip';
+        slot.chipsWrap.appendChild(chip);
+        slot.chips.push(chip);
+      }
+
+      for (let k = 0; k < slot.chips.length; k++) {
+        const chipEl = slot.chips[k];
+        if (k >= chipItems.length) {
+          if (!chipEl.hidden) chipEl.hidden = true;
+          continue;
+        }
+        const item = chipItems[k];
+        if (chipEl.hidden) chipEl.hidden = false;
+        if (chipEl.textContent !== item.text) chipEl.textContent = item.text;
+        chipEl.classList?.toggle?.('is-wonder', item.kind === 'wonder');
+        if (chipEl.dataset) {
+          chipEl.dataset.kind = item.kind;
+          chipEl.dataset.status = item.status;
+          chipEl.dataset.ascendance = item.ascendance ? 'true' : 'false';
+          chipEl.dataset.revealed = item.revealed ? 'true' : 'false';
+          if (item.revealed && item.x !== null && item.z !== null) {
+            chipEl.dataset.x = String(item.x);
+            chipEl.dataset.z = String(item.z);
+          } else {
+            delete chipEl.dataset.x;
+            delete chipEl.dataset.z;
+          }
+        }
+        chipEl.title = item.tip;
+      }
+    }
   }
 
   _updateWaveTracker(sim: HudSimLike, uiState: Record<string, any> = {}): void {
@@ -5682,6 +6516,7 @@ export class HUDController {
       this._drawWaypointAndPatrolPaths(ctx, sim, uiState, viewProj, w, h);
       this._drawEntityOverlays(ctx, sim, uiState, viewProj, w, h);
       this._drawOrderMarkers(ctx, uiState, viewProj, w, h, timeSec);
+      this._drawDoomsdayStrikeReticles(ctx, sim, uiState, viewProj, w, h, timeSec);
       this._drawFtueObjectiveCue(ctx, sim, uiState, viewProj, w, h, timeSec);
       this._drawFloatingPopups(ctx, sim, viewProj, w, h);
     }
@@ -6544,6 +7379,195 @@ export class HUDController {
     ctx.stroke();
     ctx.fill();
     ctx.restore();
+  }
+
+  /**
+   * Renders pulsing red/amber 2D screen-space warning reticles & off-screen chevrons
+   * during the 2.5s pre-impact Catalyst Strike windup (#206). Strictly FoW-gated.
+   */
+  _drawDoomsdayStrikeReticles(
+    ctx: CanvasRenderingContext2D,
+    sim: HudSimLike,
+    uiState: Record<string, any>,
+    viewProj: Float32Array | number[],
+    w: number,
+    h: number,
+    timeSec: number
+  ): void {
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const ignoreFog = Boolean(uiState?.ignoreFog || playerTeam < 0);
+    const strikes = getVisibleDoomsdayStrikes(sim, playerTeam, ignoreFog);
+    if (strikes.length === 0 || w <= 0 || h <= 0) return;
+
+    const sem = getSemanticPalette();
+    const stdColors = getActiveColorblindMode() === 'normal';
+    const redHex = stdColors ? '#ff4757' : sem.enemyHex;
+    const amberHex = stdColors ? '#f5b93b' : sem.warningHex;
+    const reducedMotion = Boolean(uiState?.reducedMotion);
+    const blastRadius = POWERS.catalyst_strike?.radius ?? 7.5;
+    const minX = Math.min(w * 0.35, 326);
+    const maxX = Math.max(minX + 40, w - 370);
+    const minY = 74;
+    const maxY = Math.max(minY + 40, h - 118);
+
+    for (let sIdx = 0; sIdx < strikes.length; sIdx++) {
+      const s = strikes[sIdx];
+      const sx = s.x as number;
+      const sz = s.z as number;
+      const wy = (sim.map?.getHeightAtWorld?.(sx, sz) ?? 0) + 0.35;
+      const totalDelay = Math.max(0.1, s.totalDelay || 2.5);
+      const rem = Math.max(0, s.delayRemaining);
+      const frac = clamp(1 - rem / totalDelay, 0, 1);
+      const pulse = reducedMotion ? 0.75 : 0.5 + 0.5 * Math.sin(timeSec * 14 + sIdx * 1.1);
+      const col = pulse > 0.5 ? redHex : amberHex;
+
+      const centerScr = projectToScreen(sx, wy, sz, viewProj, w, h, this._projScratch);
+      const ringPts: Array<{ x: number; y: number }> = [];
+      const steps = 28;
+      for (let i = 0; i < steps; i++) {
+        const ang = (i / steps) * Math.PI * 2;
+        const px = sx + Math.cos(ang) * blastRadius;
+        const pz = sz + Math.sin(ang) * blastRadius;
+        const py = (sim.map?.getHeightAtWorld?.(px, pz) ?? wy - 0.35) + 0.35;
+        const scr = projectToScreen(px, py, pz, viewProj, w, h, this._projScratch2);
+        if (scr && scr.visible) ringPts.push({ x: scr.x, y: scr.y });
+      }
+
+      if (ringPts.length >= 3 || (centerScr && centerScr.visible)) {
+        ctx.save();
+        if (ringPts.length >= 3) {
+          ctx.beginPath();
+          ctx.moveTo(ringPts[0].x, ringPts[0].y);
+          for (let i = 1; i < ringPts.length; i++) ctx.lineTo(ringPts[i].x, ringPts[i].y);
+          ctx.closePath();
+          ctx.fillStyle = `rgba(255, 71, 87, ${(0.08 + 0.1 * pulse).toFixed(2)})`;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(7, 11, 17, 0.88)';
+          ctx.lineWidth = 4.2;
+          ctx.stroke();
+          ctx.setLineDash([7, 5]);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Contracting convergence ring from 1.8x -> 1.0x blastRadius
+        const convScale = 1.85 - frac * 0.85;
+        const convPts: Array<{ x: number; y: number }> = [];
+        for (let i = 0; i < steps; i++) {
+          const ang = (i / steps) * Math.PI * 2;
+          const px = sx + Math.cos(ang) * blastRadius * convScale;
+          const pz = sz + Math.sin(ang) * blastRadius * convScale;
+          const py = (sim.map?.getHeightAtWorld?.(px, pz) ?? wy - 0.35) + 0.35;
+          const scr = projectToScreen(px, py, pz, viewProj, w, h, this._projScratch2);
+          if (scr && scr.visible) convPts.push({ x: scr.x, y: scr.y });
+        }
+        if (convPts.length >= 3) {
+          ctx.beginPath();
+          ctx.moveTo(convPts[0].x, convPts[0].y);
+          for (let i = 1; i < convPts.length; i++) ctx.lineTo(convPts[i].x, convPts[i].y);
+          ctx.closePath();
+          ctx.strokeStyle = amberHex;
+          ctx.globalAlpha = 0.72;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+
+        if (centerScr && centerScr.visible) {
+          const cx = centerScr.x;
+          const cy = centerScr.y;
+          const r = 14 + pulse * 4;
+          ctx.strokeStyle = '#070b11';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.moveTo(cx - r - 5, cy);
+          ctx.lineTo(cx - 5, cy);
+          ctx.moveTo(cx + 5, cy);
+          ctx.lineTo(cx + r + 5, cy);
+          ctx.moveTo(cx, cy - r - 5);
+          ctx.lineTo(cx, cy - 5);
+          ctx.moveTo(cx, cy + 5);
+          ctx.lineTo(cx, cy + r + 5);
+          ctx.stroke();
+
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+
+          const tag = `STRIKE T-${rem.toFixed(1)}s`;
+          ctx.font = '800 11px "Chakra Petch", "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const tw = ctx.measureText(tag).width;
+          const pw = tw + 14;
+          const bx = cx - pw * 0.5;
+          const by = cy - r - 22;
+          ctx.fillStyle = 'rgba(10, 14, 22, 0.9)';
+          ctx.fillRect(bx, by, pw, 18);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(bx, by, pw, 18);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(tag, cx, by + 9);
+        }
+        ctx.restore();
+      }
+
+      // Off-screen directional warning chevron so defenders can jump or react immediately
+      const inFrame =
+        centerScr &&
+        centerScr.visible &&
+        centerScr.x >= minX &&
+        centerScr.x <= maxX &&
+        centerScr.y >= minY &&
+        centerScr.y <= maxY;
+      if (!inFrame) {
+        const fcx = (minX + maxX) * 0.5;
+        const fcy = (minY + maxY) * 0.5;
+        let dx = 0;
+        let dy = -1;
+        if (centerScr) {
+          dx = centerScr.x - fcx;
+          dy = centerScr.y - fcy;
+        } else {
+          const clipX = viewProj[0] * sx + viewProj[4] * wy + viewProj[8] * sz + viewProj[12];
+          const clipY = viewProj[1] * sx + viewProj[5] * wy + viewProj[9] * sz + viewProj[13];
+          const clipW = viewProj[3] * sx + viewProj[7] * wy + viewProj[11] * sz + viewProj[15];
+          const sign = clipW < 0 ? -1 : 1;
+          dx = clipX * sign;
+          dy = -clipY * sign;
+        }
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len;
+        const uy = dy / len;
+        const halfW = (maxX - minX) * 0.5;
+        const halfH = (maxY - minY) * 0.5;
+        const scaleX = Math.abs(ux) > 1e-4 ? halfW / Math.abs(ux) : Infinity;
+        const scaleY = Math.abs(uy) > 1e-4 ? halfH / Math.abs(uy) : Infinity;
+        const tEdge = Math.min(scaleX, scaleY);
+        const ax = clamp(fcx + ux * tEdge, minX, maxX);
+        const ay = clamp(fcy + uy * tEdge, minY, maxY);
+        const angle = Math.atan2(uy, ux);
+
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(angle);
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#070b11';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(11, 0);
+        ctx.lineTo(-7, -8);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-7, 8);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
   }
 
   _drawMapObjectOverlay(

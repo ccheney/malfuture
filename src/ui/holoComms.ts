@@ -198,6 +198,30 @@ export const CUE_TRANSMISSION_META: Readonly<Record<string, TransmissionMeta>> =
     severity: 'normal',
     durationMs: 2800,
   },
+  doomsday_built: {
+    title: 'DOOMSDAY SILO ONLINE',
+    subtitle: 'Catalyst strategic weapon detected on grid.',
+    severity: 'alert',
+    durationMs: 3000,
+  },
+  doomsday_ready: {
+    title: 'CATALYST ARMED',
+    subtitle: 'Strategic launcher charged and ready to fire.',
+    severity: 'alert',
+    durationMs: 2800,
+  },
+  doomsday_launch: {
+    title: 'CATALYST LAUNCH DETECTED',
+    subtitle: '2.5s impact windup — trigger Lockdown or scatter!',
+    severity: 'critical',
+    durationMs: 3600,
+  },
+  wonder_stage: {
+    title: 'SOVEREIGNTY SPIRE',
+    subtitle: 'Monolith ascendance stage advanced.',
+    severity: 'alert',
+    durationMs: 3200,
+  },
   orbital_warning: {
     title: 'ORBITAL ALERT',
     subtitle: 'Incoming orbital strike signature!',

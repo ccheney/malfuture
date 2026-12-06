@@ -5,6 +5,8 @@
  */
 import type { SimulationLike, WaveSurvivalSnapshot } from '../game/types.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
+import { POWERS } from '../game/config.js';
+import { getVisibleDoomsdayStrikes, type HudSimLike } from './hud.js';
 import {
   PALETTE,
   getActiveColorblindMode,
@@ -1271,6 +1273,9 @@ export class MinimapController {
     // Orbital Impact Ballistic Corridor & Target Reticle
     this._drawOrbitalWarning(ctx, sim, W, H, timeSec);
 
+    // Doomsday Protocol Catalyst Strike 2.5s Windup Reticles (#206, strictly FoW-gated)
+    this._drawDoomsdayStrikeReticles(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
+
     // Electromagnetic Scanline / Static Interference during Ion Storm
     if (sim.disasters?.ionStormActive || sim.disasterSystem?.ionStormActive || sim.ionStormActive) {
       this._drawIonStormStatic(ctx, W, H, timeSec);
@@ -2229,6 +2234,87 @@ export class MinimapController {
     ctx.lineTo(px, py + tick);
     ctx.stroke();
     ctx.restore();
+  }
+
+  /**
+   * Renders pulsing red/amber target reticles on the minimap during the 2.5s Catalyst Strike
+   * windup (#206). Strictly Fog-of-War gated via `getVisibleDoomsdayStrikes`.
+   */
+  _drawDoomsdayStrikeReticles(
+    ctx: CanvasRenderingContext2D,
+    sim: MinimapSimLike,
+    playerTeam: number,
+    ignoreFog: boolean,
+    W: number,
+    H: number,
+    timeSec: number
+  ): void {
+    const strikes = getVisibleDoomsdayStrikes(sim as unknown as HudSimLike, playerTeam, ignoreFog);
+    if (strikes.length === 0) return;
+
+    const sem = getSemanticPalette();
+    const stdColors = getActiveColorblindMode() === 'normal';
+    const redHex = stdColors ? '#ff4757' : sem.enemyHex;
+    const amberHex = stdColors ? '#f5b93b' : sem.warningHex;
+    const reducedMotion = isReducedMotionPreferred();
+    const blastWorldRadius = POWERS.catalyst_strike?.radius ?? 7.5;
+    const pr = Math.max(6, (blastWorldRadius / WORLD_SIZE) * W);
+
+    for (let i = 0; i < strikes.length; i++) {
+      const s = strikes[i];
+      const px = ((s.x as number) / WORLD_SIZE) * W;
+      const py = ((s.z as number) / WORLD_SIZE) * H;
+      const totalDelay = Math.max(0.1, s.totalDelay || 2.5);
+      const frac = clamp(1 - s.delayRemaining / totalDelay, 0, 1);
+      const pulse = reducedMotion ? 0.75 : 0.5 + 0.5 * Math.sin(timeSec * 14 + i * 1.1);
+      const col = pulse > 0.5 ? redHex : amberHex;
+
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 71, 87, ${(0.14 + 0.16 * pulse).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Contracting convergence ring
+      const convR = pr * (1.9 - frac * 0.9);
+      ctx.strokeStyle = amberHex;
+      ctx.globalAlpha = 0.78;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(px, py, convR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Dashed red/amber blast ring
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.75;
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Crosshair ticks + impact center dot
+      const tick = pr + 3.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.moveTo(px - tick, py);
+      ctx.lineTo(px - pr * 0.3, py);
+      ctx.moveTo(px + pr * 0.3, py);
+      ctx.lineTo(px + tick, py);
+      ctx.moveTo(px, py - tick);
+      ctx.lineTo(px, py - pr * 0.3);
+      ctx.moveTo(px, py + pr * 0.3);
+      ctx.lineTo(px, py + tick);
+      ctx.stroke();
+
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(px, py, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   _drawIonStormStatic(ctx: CanvasRenderingContext2D, W: number, H: number, timeSec: number): void {
