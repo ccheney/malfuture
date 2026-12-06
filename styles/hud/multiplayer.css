@@ -879,6 +879,53 @@
   }
 }
 
+/* Compact Roster / Lobby Comms tab switcher (shown at <= 850px height in online rooms) */
+.fc-roster-comms-tabs {
+  display: none;
+  gap: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(132, 190, 228, 0.16);
+  background: rgba(6, 10, 16, 0.65);
+  flex: none;
+}
+
+.fc-roster-comms-tabs[hidden] {
+  display: none;
+}
+
+.fc-rc-tab {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted-txt);
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.fc-rc-tab:hover {
+  color: var(--chalk);
+}
+
+.fc-rc-tab:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: -2px;
+}
+
+.fc-rc-tab[aria-selected='true'],
+.fc-rc-tab.on {
+  color: var(--voltaic);
+  border-bottom-color: var(--voltaic);
+}
+
 /* Lobby Comms (#mp-chat-panel inside .fs-col-commanders) */
 .fs-col-commanders #mp-chat-panel.fc-chat {
   display: flex;
@@ -1130,15 +1177,20 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) #front-multiplayer,
   :where(:root:not([data-reduced-motion='false'])) #front-multiplayer .pl,
   :where(:root:not([data-reduced-motion='false'])) #front-multiplayer .mp-dis .mp-rot,
   :where(:root:not([data-reduced-motion='false'])) #front-multiplayer .mp-fc,
   :where(:root:not([data-reduced-motion='false'])) #front-multiplayer .bt,
+  :where(:root:not([data-reduced-motion='false'])) #mp-bar,
   :where(:root:not([data-reduced-motion='false'])) #mp-bar .mp-room-badge,
   :where(:root:not([data-reduced-motion='false'])) #mp-bar .bt,
   :where(:root:not([data-reduced-motion='false'])) #mp-bar .mp-sw,
   :where(:root:not([data-reduced-motion='false'])) #mp-bar .mp-sw::after,
   :where(:root:not([data-reduced-motion='false'])) #mp-bar .mp-rot,
+  :where(:root:not([data-reduced-motion='false'])) #mp-sdp-drawer,
+  :where(:root:not([data-reduced-motion='false'])) #mp-sdp-drawer .bt,
+  :where(:root:not([data-reduced-motion='false'])) .fc-rc-tab,
   :where(:root:not([data-reduced-motion='false'])) #mp-chat-panel .mp-sw,
   :where(:root:not([data-reduced-motion='false'])) #mp-chat-panel .mp-sw::after,
   :where(:root:not([data-reduced-motion='false'])) .mp-chat-trans-pill,
@@ -1148,15 +1200,20 @@
   }
 }
 
+:root[data-reduced-motion='true'] #front-multiplayer,
 :root[data-reduced-motion='true'] #front-multiplayer .pl,
 :root[data-reduced-motion='true'] #front-multiplayer .mp-dis .mp-rot,
 :root[data-reduced-motion='true'] #front-multiplayer .mp-fc,
 :root[data-reduced-motion='true'] #front-multiplayer .bt,
+:root[data-reduced-motion='true'] #mp-bar,
 :root[data-reduced-motion='true'] #mp-bar .mp-room-badge,
 :root[data-reduced-motion='true'] #mp-bar .bt,
 :root[data-reduced-motion='true'] #mp-bar .mp-sw,
 :root[data-reduced-motion='true'] #mp-bar .mp-sw::after,
 :root[data-reduced-motion='true'] #mp-bar .mp-rot,
+:root[data-reduced-motion='true'] #mp-sdp-drawer,
+:root[data-reduced-motion='true'] #mp-sdp-drawer .bt,
+:root[data-reduced-motion='true'] .fc-rc-tab,
 :root[data-reduced-motion='true'] #mp-chat-panel .mp-sw,
 :root[data-reduced-motion='true'] #mp-chat-panel .mp-sw::after,
 :root[data-reduced-motion='true'] .mp-chat-trans-pill,

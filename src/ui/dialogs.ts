@@ -114,6 +114,7 @@ import {
 import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
+import { bindRovingGroup, focusFirstInteractive, syncRovingTabindex } from './frontKeyboard.js';
 import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
 import { FrontMenuController } from './frontMenu.js';
 import { FrontMultiplayerController } from './frontMultiplayer.js';
@@ -2470,6 +2471,10 @@ export class DialogsController {
       onToggleManualLink: () => {
         this._toggleSdpDrawer();
       },
+      isSdpOpen: (target) => this._isSdpEscapeTarget(target || null),
+      onCloseSdp: () => {
+        this._closeSdpDrawer();
+      },
       onUiClick: () => {
         this.onUiClick();
       },
@@ -2665,7 +2670,34 @@ export class DialogsController {
     const skirmishDialog = this.skirmishDialog;
     if (skirmishDialog) {
       const handleFrontViewEscape = (e: Event): boolean => {
+        if (
+          this.helpDialog?.open ||
+          this.techDialog?.open ||
+          this.settingsDialog?.open ||
+          this.savesDialog?.open ||
+          this.endgameDialog?.open ||
+          this.commandMenuDialog?.open
+        ) {
+          return false;
+        }
         const view = this.frontViewHost?.currentView;
+        if (
+          this.mpSdpDrawer &&
+          !this.mpSdpDrawer.hidden &&
+          ((view === 'setup' &&
+            (this._lobbyMode === 'multiplayer' || this._isSdpEscapeTarget(e.target as HTMLElement | null))) ||
+            (view === 'multiplayer' && this._isSdpEscapeTarget(e.target as HTMLElement | null)))
+        ) {
+          e.preventDefault();
+          this.onUiClick();
+          this._closeSdpDrawer();
+          if (view === 'multiplayer') {
+            this.frontMultiplayer?.btnSdpToggle?.focus?.();
+          } else {
+            this.frontRoom?.btnMpSdpToggleLive?.focus?.();
+          }
+          return true;
+        }
         if (view === 'maps') {
           e.preventDefault();
           this.onUiClick();
@@ -3583,6 +3615,31 @@ export class DialogsController {
       this.onUiClick();
     });
 
+    // Roving tabindex + ArrowLeft/ArrowRight/Home/End across all Match Setup & Map Browser segmented groups
+    for (const group of [
+      this.procPlayersGroup,
+      this.lobbyCreditsGroup,
+      this.lobbyTeamPresets,
+      this.monolithRoleGroup,
+      this.monolithDurationGroup,
+      this.monolithTierGroup,
+      this.nomadicDepletionGroup,
+      this.nomadicSuddenDeathGroup,
+      this.nomadicCapGroup,
+      this.doomsdayCapGroup,
+      this.doomsdayPaceGroup,
+      this.doomsdayWonderGroup,
+      this.gauntletOperationGroup,
+      this.gauntletLoadoutGroup,
+      this.gauntletDifficultyGroup,
+      this.gauntletCoopGroup,
+      this.siegeVariantGroup,
+      this.siegeDifficultyGroup,
+      this.siegeDefeatGroup,
+    ]) {
+      bindRovingGroup(group, { itemSelector: 'button' });
+    }
+
     // Lobby Settings, Saves & Field Manual buttons (stacked native <dialog> modals)
     this.btnLobbySettings?.addEventListener('click', () => {
       this.onUiClick();
@@ -3968,6 +4025,22 @@ export class DialogsController {
     this._syncOpenLobbiesPolling();
   }
 
+  focusFrontView(view: FrontViewId = this.frontViewHost?.currentView || 'menu'): HTMLElement | null {
+    if (view === 'menu') {
+      return this.frontMenu?.focusSelectedModeRow() ?? focusFirstInteractive(this.frontMenu?.root || null);
+    }
+    if (view === 'setup') {
+      return focusFirstInteractive(this.matchSetup);
+    }
+    if (view === 'maps') {
+      return focusFirstInteractive(this.frontMapBrowser?.root || null);
+    }
+    if (view === 'multiplayer') {
+      return focusFirstInteractive(this.frontMultiplayer?.root || null);
+    }
+    return null;
+  }
+
   setFrontView(view: FrontViewId = 'menu'): FrontViewId {
     const prev = this.frontViewHost?.currentView;
     const next = this.frontViewHost ? this.frontViewHost.showView(view) : view;
@@ -3986,6 +4059,9 @@ export class DialogsController {
       this._syncOpenLobbiesPolling();
     } else {
       this._stopOpenLobbiesPolling();
+    }
+    if (next !== prev) {
+      this.focusFrontView(next);
     }
     return next;
   }
@@ -4078,6 +4154,33 @@ export class DialogsController {
     } else {
       this.mpRoomInput?.focus();
     }
+  }
+
+  _isSdpEscapeTarget(target: HTMLElement | null): boolean {
+    if (!this.mpSdpDrawer || this.mpSdpDrawer.hidden) return false;
+    const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    const isInside = (el: HTMLElement | null): boolean => {
+      let cur = el;
+      while (cur) {
+        if (
+          cur === this.mpSdpDrawer ||
+          cur === this.frontMultiplayer?.btnSdpToggle ||
+          cur === this.frontRoom?.btnMpSdpToggleLive
+        ) {
+          return true;
+        }
+        cur = cur.parentNode as HTMLElement | null;
+      }
+      return false;
+    };
+    return isInside(active) || isInside(target);
+  }
+
+  _closeSdpDrawer(): void {
+    if (!this.mpSdpDrawer) return;
+    this.mpSdpDrawer.hidden = true;
+    this.frontMultiplayer?.setSdpExpanded(false);
+    this.frontRoom?.setSdpExpanded(false);
   }
 
   _toggleSdpDrawer(): void {
@@ -4208,10 +4311,12 @@ export class DialogsController {
 
     // If entering host/guest role, ensure multiplayer room setup view is active
     const nextRole = this.mpState.role || 'offline';
+    let viewChangedTo: FrontViewId | null = null;
     if (nextRole === 'host' || nextRole === 'guest') {
       this._lobbyMode = 'multiplayer';
       if (this.frontViewHost && this.frontViewHost.currentView !== 'setup') {
         this.frontViewHost.showView('setup');
+        viewChangedTo = 'setup';
       }
     } else if ((prevRole === 'host' || prevRole === 'guest') && nextRole === 'offline') {
       if (
@@ -4220,6 +4325,7 @@ export class DialogsController {
         this._lobbyMode === 'multiplayer'
       ) {
         this.frontViewHost.showView('multiplayer');
+        viewChangedTo = 'multiplayer';
       }
     }
 
@@ -4314,6 +4420,12 @@ export class DialogsController {
 
     this._renderLobbyAll();
     this._syncOpenLobbiesPolling();
+    if (viewChangedTo) {
+      if (viewChangedTo === 'setup') {
+        this.frontMapBrowser?.syncBattlefieldColumn();
+      }
+      this.focusFrontView(viewChangedTo);
+    }
   }
 
   _renderMultiplayerChrome(): void {
@@ -4930,6 +5042,7 @@ export class DialogsController {
         const active = btn.dataset.siegeVariant === cfg.variant;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.siegeDifficultyGroup) {
@@ -4937,6 +5050,7 @@ export class DialogsController {
         const active = btn.dataset.siegeDifficulty === cfg.difficulty;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.siegeDefeatGroup) {
@@ -4944,6 +5058,7 @@ export class DialogsController {
         const active = btn.dataset.siegeDefeat === cfg.defeatRule;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     this._renderModeSettingDescs('siege_protocol');
@@ -4967,6 +5082,7 @@ export class DialogsController {
         const active = btn.dataset.doomsdayCap === String(cfg.catalystCap);
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.doomsdayPaceGroup) {
@@ -4974,6 +5090,7 @@ export class DialogsController {
         const active = btn.dataset.doomsdayPace === cfg.economyPace;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.doomsdayWonderGroup) {
@@ -4981,6 +5098,7 @@ export class DialogsController {
         const active = Number(btn.dataset.doomsdayWonder) === cfg.wonderCountdownSec;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.lobbyDoomsdayHint) {
@@ -5010,6 +5128,7 @@ export class DialogsController {
         const active = btn.dataset.nomadicDepletion === cfg.depletionRate;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.nomadicSuddenDeathGroup) {
@@ -5018,6 +5137,7 @@ export class DialogsController {
         const active = btn.dataset.nomadicSuddenDeath === sdVal;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.nomadicCapGroup) {
@@ -5025,6 +5145,7 @@ export class DialogsController {
         const active = Number(btn.dataset.nomadicCap) === cfg.buildingCap;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.lobbyNomadicHint) {
@@ -5137,6 +5258,7 @@ export class DialogsController {
         const active = btn.dataset.monolithRole === localRole;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
       if (this.btnMonolithSwapSides) {
         this.btnMonolithSwapSides.hidden = isGuest;
@@ -5147,6 +5269,7 @@ export class DialogsController {
         const active = Number(btn.dataset.monolithDuration) === cfg.siegeDurationSec;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.monolithTierGroup) {
@@ -5154,6 +5277,7 @@ export class DialogsController {
         const active = btn.dataset.monolithTier === cfg.citadelTier;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.lobbyMonolithHint) {
@@ -5196,6 +5320,7 @@ export class DialogsController {
         const active = btn.dataset.gauntletOperation === cfg.operationId;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.gauntletLoadoutGroup) {
@@ -5203,6 +5328,7 @@ export class DialogsController {
         const active = btn.dataset.gauntletLoadout === cfg.loadout;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.gauntletDifficultyGroup) {
@@ -5210,6 +5336,7 @@ export class DialogsController {
         const active = btn.dataset.gauntletDifficulty === cfg.difficulty;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
     if (this.gauntletCoopGroup) {
@@ -5225,7 +5352,9 @@ export class DialogsController {
         btn.classList.toggle('active', active);
         btn.classList.toggle('on', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
+      syncRovingTabindex(this.gauntletCoopGroup, '[data-gauntlet-players]');
       const descEl = typeof document !== 'undefined' ? document.getElementById('gauntlet-players-desc') : null;
       if (descEl) {
         descEl.textContent = describeModeSetting('gauntlet-players', String(playerCount), this._getModeBriefContext());
@@ -5639,7 +5768,9 @@ export class DialogsController {
         const active = pVal === proc.players;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
+      syncRovingTabindex(this.procPlayersGroup, '[data-players]');
     }
     if (this.procTheme) this.procTheme.value = proc.theme;
     if (this.procResources) this.procResources.value = proc.resources;
@@ -5657,7 +5788,9 @@ export class DialogsController {
       const active = Number(btn.dataset.credits) === this.lobbyState.startingCredits;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
+      btn.tabIndex = active ? 0 : -1;
     }
+    syncRovingTabindex(this.lobbyCreditsGroup, '[data-credits]');
     this.frontSetup?.syncRulesValues(
       this._getLobbyGameMode(),
       this._getModeBriefContext(),
@@ -5692,9 +5825,11 @@ export class DialogsController {
         btn.classList.toggle('active', active);
         btn.classList.toggle('on', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
         btn.textContent = c === 1 ? '1P Solo' : `${c}P Co-op`;
         this.lobbyTeamPresets.appendChild(btn);
       }
+      syncRovingTabindex(this.lobbyTeamPresets, 'button');
       return;
     }
     if (typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false) {
@@ -5724,9 +5859,11 @@ export class DialogsController {
         btn.classList.toggle('active', isMatch);
         btn.classList.toggle('on', isMatch);
         btn.setAttribute('aria-pressed', String(isMatch));
+        btn.tabIndex = isMatch ? 0 : -1;
         btn.textContent = p.label;
         this.lobbyTeamPresets.appendChild(btn);
       }
+      syncRovingTabindex(this.lobbyTeamPresets, 'button');
       return;
     }
     const isNomadic = typeof this._isNomadicMode === 'function' ? this._isNomadicMode() : false;
@@ -5763,9 +5900,11 @@ export class DialogsController {
       btn.classList.toggle('active', isMatch);
       btn.classList.toggle('on', isMatch);
       btn.setAttribute('aria-pressed', String(isMatch));
+      btn.tabIndex = isMatch ? 0 : -1;
       btn.textContent = p.label;
       this.lobbyTeamPresets.appendChild(btn);
     }
+    syncRovingTabindex(this.lobbyTeamPresets, 'button');
   }
 
   _renderRoster(): void {
@@ -7560,6 +7699,7 @@ export class DialogsController {
     this._markDialogOpened?.(this.skirmishDialog);
     this.skirmishDialog.showModal();
     if (stage) playLobbyEntrance(this.skirmishDialog, stage);
+    this.focusFrontView?.(view);
     this.onPauseChange(true);
     this._syncOpenLobbiesPolling();
   }
