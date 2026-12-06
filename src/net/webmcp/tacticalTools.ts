@@ -9,6 +9,7 @@
 
 import type {
   VisibleSnapshot,
+  WaveSurvivalWebMcpSummary,
   WebMcpSimLike,
   WebMcpToolDefinitionLike,
   WebMcpCommandStatus,
@@ -46,6 +47,7 @@ export interface TacticalToolContext {
   computeUnderAttack: (sim: WebMcpSimLike, localTeam: number) => { active: boolean; [key: string]: unknown };
   sessionStatus: (sim: WebMcpSimLike) => WebMcpSessionStatus;
   isPaused: () => boolean;
+  getWaveSurvival?: (sim: WebMcpSimLike, localTeam: number) => WaveSurvivalWebMcpSummary | null;
   runCommand: (cmd: string, payload: Record<string, unknown>, summary: string) => Promise<CommandOutcomeLike>;
 }
 
@@ -86,11 +88,16 @@ export function buildTacticalSnapshot(ctx: TacticalToolContext, sim: WebMcpSimLi
   // A guest's pending (unconfirmed) entries are not in the host's queue.
   const queueLen = (q: unknown) => (Array.isArray(q) ? q.filter((e) => !isOptimisticQueueEntry(e)).length : 0);
 
+  const isSiege = sim.gameMode === 'siege_protocol';
+  const waveSurvival =
+    isSiege && typeof ctx.getWaveSurvival === 'function' ? ctx.getWaveSurvival(sim, localTeam) : null;
+
   return {
     ok: true,
     localTeam,
     match: {
       mapId: snap.mapId,
+      ...(isSiege ? { gameMode: sim.gameMode } : {}),
       timeSec: snap.time,
       tick: snap.tick,
       paused: Boolean(ctx.isPaused()),
@@ -100,6 +107,7 @@ export function buildTacticalSnapshot(ctx: TacticalToolContext, sim: WebMcpSimLi
       faction: ts?.faction || null,
       session: ctx.sessionStatus(sim),
     },
+    ...(waveSurvival ? { waveSurvival } : {}),
     economy: {
       credits: Math.floor(ts?.credits ?? 0),
       alloy: Math.floor(ts?.alloy ?? 0),
