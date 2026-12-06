@@ -123,7 +123,7 @@ export const weaponsAndProjectilesMethods = {
       faction.damageMult *
       ammoMult *
       vetDmgMult *
-      (hgBonus?.dmgMult ?? 1.0) *
+      (hgBonus?.damageMult ?? hgBonus?.dmgMult ?? 1.0) *
       relicDefDmgMult *
       (stratDoc?.damageMult ?? 1.0) *
       leviAura *

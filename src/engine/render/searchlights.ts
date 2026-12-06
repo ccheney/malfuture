@@ -296,12 +296,15 @@ export function pickSearchlightTarget(
   units: readonly (SearchlightUnitLike | null | undefined)[] | null | undefined,
   alpha: number,
   canTrack: (unit: SearchlightUnitLike, wx: number, wz: number) => boolean,
-  currentId: number | string | null = null
+  currentId: number | string | null = null,
+  out?: { unit: SearchlightUnitLike; x: number; z: number }
 ): { unit: SearchlightUnitLike; x: number; z: number } | null {
   if (!Array.isArray(units) || units.length === 0 || !(range > 0)) return null;
   const keepR2 = range * range * 1.5625;
   const pickR2 = range * range;
-  let best: { unit: SearchlightUnitLike; x: number; z: number } | null = null;
+  let bestUnit: SearchlightUnitLike | null = null;
+  let bestX = 0;
+  let bestZ = 0;
   let bestD2 = pickR2;
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
@@ -315,13 +318,30 @@ export function pickSearchlightTarget(
     const isCurrent = currentId !== null && u.id === currentId;
     if (!isCurrent && d2 > pickR2) continue;
     if (!canTrack(u, wx, wz)) continue;
-    if (isCurrent) return { unit: u, x: wx, z: wz };
+    if (isCurrent) {
+      if (out) {
+        out.unit = u;
+        out.x = wx;
+        out.z = wz;
+        return out;
+      }
+      return { unit: u, x: wx, z: wz };
+    }
     if (d2 < bestD2) {
       bestD2 = d2;
-      best = { unit: u, x: wx, z: wz };
+      bestUnit = u;
+      bestX = wx;
+      bestZ = wz;
     }
   }
-  return best;
+  if (!bestUnit) return null;
+  if (out) {
+    out.unit = bestUnit;
+    out.x = bestX;
+    out.z = bestZ;
+    return out;
+  }
+  return { unit: bestUnit, x: bestX, z: bestZ };
 }
 
 // ---- Controller ----
@@ -416,6 +436,11 @@ export class SearchlightController {
   private _poolLightPool: SearchlightPoolLight[] = [];
   private _litPool: Array<{ beam: SearchlightBeam; idx: number }> = [];
   private _litScratch: Array<{ beam: SearchlightBeam; idx: number }> = [];
+  private _pickScratch: { unit: SearchlightUnitLike; x: number; z: number } = {
+    unit: null as unknown as SearchlightUnitLike,
+    x: 0,
+    z: 0,
+  };
 
   /** Light entries for the current prop list (for tests and debugging). */
   get entries(): readonly SearchlightEntry[] {
@@ -493,7 +518,16 @@ export class SearchlightController {
 
       let target: { unit: SearchlightUnitLike; x: number; z: number } | null = null;
       if (v.tracker && trackSlots > 0) {
-        target = pickSearchlightTarget(px, pz, beamLen * 1.1, input.units, alpha, input.canTrack, e.targetId);
+        target = pickSearchlightTarget(
+          px,
+          pz,
+          beamLen * 1.1,
+          input.units,
+          alpha,
+          input.canTrack,
+          e.targetId,
+          this._pickScratch
+        );
         if (target) trackSlots--;
       }
 

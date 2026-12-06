@@ -21,6 +21,7 @@ import {
   getRememberedBridge,
   getRememberedCache,
   getRememberedChoke,
+  getRememberedCrashedHulk,
   getRememberedCryoLeak,
   getRememberedGarrison,
   getRememberedGeoVent,
@@ -858,16 +859,16 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   const hulks = sim.disasters?.crashedHulks || [];
   for (let i = 0; i < hulks.length; i++) {
     const h = hulks[i];
-    if (!h || h.scrapped || h.salvaged || (h.hp !== undefined && h.hp <= 0)) continue;
-    const hx = h.x ?? h.wx ?? 0;
-    const hz = h.z ?? h.wz ?? 0;
-    if (!isExploredOrVisible(sim, localTeam, hx, hz, 2)) continue;
+    if (!h) continue;
+    const mem = getRememberedCrashedHulk(sim, h, localTeam, false);
+    if (mem.scrapped || mem.salvaged || mem.hp <= 0) continue;
+    if (!isExploredOrVisible(sim, localTeam, mem.x, mem.z, 2)) continue;
     items.push({
       kind: 'crashed_hulk',
       id: h.id,
-      x: hx,
-      y: groundY(sim, hx, hz, h.y ?? h.wy),
-      z: hz,
+      x: mem.x,
+      y: groundY(sim, mem.x, mem.z, h.y ?? h.wy),
+      z: mem.z,
       hitRadiusPx: 30,
       worldRadius: 5.5,
       priority: 8,
@@ -1732,9 +1733,9 @@ export function describeMapObject(
 
   if (kind === 'crashed_hulk') {
     const h = (sim.disasters?.crashedHulks || []).find((item) => item && item.id === id);
-    if (!h || h.scrapped || h.salvaged || (h.hp !== undefined && h.hp <= 0)) return null;
-    const hx = h.x ?? h.wx ?? 0;
-    const hz = h.z ?? h.wz ?? 0;
+    if (!h) return null;
+    const mem = getRememberedCrashedHulk(sim, h, localTeam, false);
+    if (mem.scrapped || mem.salvaged || mem.hp <= 0) return null;
     return {
       kind,
       id: h.id,
@@ -1750,9 +1751,9 @@ export function describeMapObject(
       badges: ['TOW-RIG TARGET', 'BLUEPRINT +10% DMG'],
       howToUse: `Select a ${kitName(UNITS.towrig)} and right-click this derelict to haul it back to your ${kitName(BUILDINGS.refinery)}, and harvest nearby Starfire crystals.`,
       benefit: 'Delivering the hulk awards a huge Alloy jackpot and a 60s +10% Blueprint weapon damage boost.',
-      x: hx,
-      y: groundY(sim, hx, hz, h.y ?? h.wy),
-      z: hz,
+      x: mem.x,
+      y: groundY(sim, mem.x, mem.z, h.y ?? h.wy),
+      z: mem.z,
       worldRadius: 5.5,
     };
   }

@@ -668,8 +668,14 @@ export class BootSplashController {
     }
     const kickerEl = this.matchMetaEl?.querySelector?.('.boot-match-kicker') as HTMLElement | null;
     if (kickerEl) {
-      kickerEl.textContent =
-        context.gameMode === 'siege_protocol' ? 'SIEGE PROTOCOL // SECTOR DEPLOYMENT' : 'SECTOR DEPLOYMENT';
+      const modeKickers: Record<string, string> = {
+        siege_protocol: 'SIEGE PROTOCOL // SECTOR DEPLOYMENT',
+        monolith_siege: 'MONOLITH SIEGE // SECTOR DEPLOYMENT',
+        superweapon_race: 'DOOMSDAY PROTOCOL // SECTOR DEPLOYMENT',
+        nomadic_mcv: 'NOMADIC PROTOCOL // SECTOR DEPLOYMENT',
+        tactical_gauntlet: 'TACTICAL GAUNTLET // SECTOR DEPLOYMENT',
+      };
+      kickerEl.textContent = (context.gameMode && modeKickers[context.gameMode]) || 'SECTOR DEPLOYMENT';
     }
     if (this.matchMetaEl) {
       this.matchMetaEl.hidden = false;

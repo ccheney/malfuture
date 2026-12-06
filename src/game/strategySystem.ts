@@ -668,7 +668,11 @@ export function countHumanTeams(sim: Pick<StrategySimLike, 'teams'> | null | und
  * Diplomacy exists in a match when the rule is on, there are three or more teams and at least two of
  * them are human. The HUD shows the Diplomacy panel only then.
  */
-export function isDiplomacyAvailable(sim: Pick<StrategySimLike, 'teams' | 'mutators'> | null | undefined): boolean {
+export function isDiplomacyAvailable(
+  sim: (Pick<StrategySimLike, 'teams' | 'mutators'> & { gameMode?: string }) | null | undefined
+): boolean {
+  const gm = sim?.gameMode;
+  if (gm === 'siege_protocol' || gm === 'monolith_siege' || gm === 'tactical_gauntlet') return false;
   if (!isDiplomacyRuleOn(sim)) return false;
   if ((sim?.teams?.length || 0) < 3) return false;
   return countHumanTeams(sim) >= 2;
@@ -1676,6 +1680,9 @@ export class StrategySystem {
           hulk.bridgePos.x += dx;
           hulk.bridgePos.z += dz;
           hulk.bridgePos.y = getGroundY(sim, hulk.bridgePos.x, hulk.bridgePos.z) + 0.6;
+        }
+        if (dx !== 0 || dz !== 0) {
+          (sim?.disasters as { markNetDirty?: () => void } | undefined)?.markNetDirty?.();
         }
       }
       tow.x = newX;

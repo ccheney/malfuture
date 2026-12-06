@@ -21,15 +21,32 @@ function resolveTeamSpawns(sim: Simulation): Array<{ tx: number; tz: number } | 
     if (defList || atkList) {
       let defIdx = 0;
       let atkIdx = 0;
-      let fallbackIdx = 0;
+      const usedKeys = new Set<string>();
+      const claimSpawn = (sp: { tx: number; tz: number } | undefined): { tx: number; tz: number } | undefined => {
+        if (!sp) return undefined;
+        usedKeys.add(`${sp.tx}:${sp.tz}`);
+        return sp;
+      };
+      const nextUnusedSpawn = (): { tx: number; tz: number } | undefined => {
+        for (let i = 0; i < spawns.length; i++) {
+          const sp = spawns[i];
+          if (sp && !usedKeys.has(`${sp.tx}:${sp.tz}`)) return claimSpawn(sp);
+        }
+        return undefined;
+      };
+      const defenderTeams: number[] = [];
+      const attackerTeams: number[] = [];
       for (let t = 0; t < sim.teams.length; t++) {
         const ts = sim.teams[t];
         if (!ts || ts.isWaveDirector) continue;
-        if (ts.siegeRole === 'defender') {
-          out[t] = defList?.[defIdx++] ?? spawns[fallbackIdx++];
-        } else {
-          out[t] = atkList?.[atkIdx++] ?? spawns[fallbackIdx++];
-        }
+        if (ts.siegeRole === 'defender') defenderTeams.push(t);
+        else attackerTeams.push(t);
+      }
+      for (const t of defenderTeams) {
+        out[t] = claimSpawn(defList?.[defIdx++]) ?? nextUnusedSpawn();
+      }
+      for (const t of attackerTeams) {
+        out[t] = claimSpawn(atkList?.[atkIdx++]) ?? nextUnusedSpawn();
       }
       return out;
     }

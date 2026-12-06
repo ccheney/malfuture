@@ -928,9 +928,7 @@ export class SleeperSystem {
           ambushShotsRemaining: row[12] ?? prev.ambushShotsRemaining ?? 0,
         };
         if (next.buildingId !== null) {
-          const b = simBldById
-            ? simBldById.get(next.buildingId)
-            : buildings.find((item) => item && item.id === next.buildingId);
+          const b = simBldById?.get(next.buildingId) ?? buildings.find((item) => item && item.id === next.buildingId);
           if (b) {
             b.sleeperState = next.state;
             b.stealthed = next.stealthed && next.exposedTimer <= 0;

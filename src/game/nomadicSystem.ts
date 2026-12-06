@@ -967,12 +967,51 @@ export class NomadicSystem {
     if (Array.isArray(data.teamSuddenDeathEliminated)) {
       this.teamSuddenDeathEliminated = data.teamSuddenDeathEliminated.map((v) => Boolean(v));
     }
+    const emitNewOases = Boolean(this.bootstrapped && this.sim?._simInitialized);
+    const prevOasisIds = emitNewOases ? new Set(this.activeOases.map((o) => o.id)) : null;
     if (Array.isArray(data.activeOases)) {
       this.activeOases = data.activeOases.map((o) => ({ ...(o as NomadicOasisEntry) }));
       this.nextOasisId = Math.max(
         this.nextOasisId,
         this.activeOases.reduce((m, o) => Math.max(m, (o.id || 0) + 1), 1)
       );
+      if (emitNewOases && prevOasisIds) {
+        for (let i = 0; i < this.activeOases.length; i++) {
+          const o = this.activeOases[i];
+          if (!o || prevOasisIds.has(o.id)) continue;
+          const wy = typeof this.sim.map?.getHeightAtWorld === 'function' ? this.sim.map.getHeightAtWorld(o.x, o.z) : 0;
+          this.sim.pushAlert?.(
+            'oasis',
+            'STARFIRE OASIS BLOOM: Rich Starfire & Scrap detected!',
+            o.x,
+            o.z,
+            this.sim.localTeam ?? 0
+          );
+          this.sim.pushAlertPing?.('oasis', o.x, o.z, 'STARFIRE OASIS BLOOM', 'oasis_bloom', 12.0, {
+            bypassDedup: true,
+          });
+          this.sim.pushEffect?.({
+            type: 'spore_pulse',
+            x: o.x,
+            y: wy + 0.5,
+            z: o.z,
+            variant: CRYSTAL_STARFIRE,
+            radius: 10.0,
+            life: 1.8,
+            maxLife: 1.8,
+          });
+          this.sim.pushEffect?.({
+            type: 'recon_ring',
+            x: o.x,
+            y: wy + 0.5,
+            z: o.z,
+            radius: 14.0,
+            life: 1.5,
+            maxLife: 1.5,
+          });
+          this.sim.pushAudioEvent?.('crystal_bloom', { x: o.x, z: o.z });
+        }
+      }
     }
     if (typeof data.nextOasisBloomTimer === 'number' && Number.isFinite(data.nextOasisBloomTimer)) {
       this.nextOasisBloomTimer = Math.max(0, data.nextOasisBloomTimer);

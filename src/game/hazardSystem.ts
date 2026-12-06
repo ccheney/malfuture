@@ -29,7 +29,7 @@ export const GEOVENT_ERUPTION_INTERVAL = 45.0;
 export const GEOVENT_BLAST_RADIUS = 5.0;
 export const GEOVENT_BLAST_DAMAGE = 110;
 export const GEOTAP_SUPPRESS_RADIUS = 3.5;
-export const GEOTAP_POWER_BONUS = 120;
+export const GEOTAP_POWER_BONUS = 240;
 
 export const CRYO_LEAK_DEFAULT_RADIUS = 6.5;
 export const CRYO_HEAVY_SPEED_MULT = 0.6;

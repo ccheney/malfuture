@@ -597,7 +597,7 @@ export function runLegacyMapRecipe(
   seed: number,
   reqPlayers: number | null,
   GS: number,
-  opts?: { siegeSplit?: '1v1' | '1v2' | '2v2' | '1v3' } | null
+  opts?: { siegeSplit?: '1v1' | '1v2' | '2v1' | '2v2' | '1v3' } | null
 ): LegacyMapRecipe {
   const GC = GS * 0.5;
   const GN = GS * GS;

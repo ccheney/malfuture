@@ -97,6 +97,8 @@ export interface ReplayTeamMeta {
   faction: string;
   allianceTeam: number;
   siegeRole?: SiegeRole;
+  isWaveDirector?: boolean;
+  isHostileTeam?: boolean;
   colorIndex: number;
   isHuman: boolean;
   difficulty: string;
@@ -345,6 +347,8 @@ function normalizeTeamMeta(raw: Record<string, unknown> | undefined, idx: number
     faction: normalizeFactionId(t.faction),
     allianceTeam: Number.isInteger(t.allianceTeam) ? (t.allianceTeam as number) : id + 1,
     ...(siegeRole ? { siegeRole } : {}),
+    ...(t.isWaveDirector ? { isWaveDirector: true } : {}),
+    ...(t.isHostileTeam ? { isHostileTeam: true } : {}),
     colorIndex: Number.isInteger(t.colorIndex) ? (t.colorIndex as number) : id,
     isHuman,
     difficulty: String(t.difficulty || t.aiDifficulty || 'normal'),
@@ -1911,6 +1915,12 @@ export class ReplayManager {
     }
     this._recording = false;
     return this.getReplayData();
+  }
+
+  /** Resumes recording on the active stream after transitioning Holdout Victory into Endless (#187). */
+  resumeRecording(): void {
+    this._recording = true;
+    this._summary = null;
   }
 
   getReplayData(): ReplayData {

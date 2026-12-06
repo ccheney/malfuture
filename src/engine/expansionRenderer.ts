@@ -76,6 +76,8 @@ import {
 
 export type RgbColor = readonly [number, number, number] | number[] | Float32Array;
 
+const EXP_INF_BOUNDS = Object.freeze({ minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 });
+
 export interface ExpansionCameraLike {
   targetX?: number;
   targetZ?: number;
@@ -347,6 +349,12 @@ export class ExpansionRenderer {
   private _fallbackShadowParts: { part: NormalizedExpansionPart; worldMat: Float32Array }[];
   private _fallbackGbufParts: { item: ExpansionDrawItem; part: NormalizedExpansionPart; worldMat: Float32Array }[];
   private _worldPartMatsScratch: Float32Array[];
+  private _markedObjects: Set<object>;
+  private _coveredBridgeIds: Set<string | number>;
+  private _coveredChokeIds: Set<string | number>;
+  private _coveredLeakIds: Set<string | number>;
+  private _coveredLeakCoords: Array<{ x: number; z: number }>;
+  private _focusScratch: { hovered: boolean; selected: boolean };
   private _maglevTrackCache: {
     key: string;
     model: NormalizedExpansionModel;
@@ -396,6 +404,12 @@ export class ExpansionRenderer {
     this._fallbackShadowParts = [];
     this._fallbackGbufParts = [];
     this._worldPartMatsScratch = [];
+    this._markedObjects = new Set();
+    this._coveredBridgeIds = new Set();
+    this._coveredChokeIds = new Set();
+    this._coveredLeakIds = new Set();
+    this._coveredLeakCoords = [];
+    this._focusScratch = { hovered: false, selected: false };
     this._maglevTrackCache = null;
   }
 
@@ -947,13 +961,8 @@ export class ExpansionRenderer {
     const time = ctx?.time ?? sim?.time ?? 0;
     const alpha = ctx?.alpha ?? 1;
     const camera = ctx?.camera || null;
-    const camBounds = this.renderer?._ambientCullBounds ||
-      (camera ? this._computeCullBounds(camera) : ctx?.bounds) || {
-        minX: -1e9,
-        maxX: 1e9,
-        minZ: -1e9,
-        maxZ: 1e9,
-      };
+    const camBounds =
+      this.renderer?._ambientCullBounds || (camera ? this._computeCullBounds(camera) : ctx?.bounds) || EXP_INF_BOUNDS;
     const shadowBounds = ctx?.bounds || this.renderer?._shadowCullBounds || camBounds;
     const minX = Math.min(camBounds.minX, shadowBounds.minX);
     const maxX = Math.max(camBounds.maxX, shadowBounds.maxX);
@@ -3182,7 +3191,9 @@ export class ExpansionRenderer {
     // Each object type paints its own stencil; ownership is a small owner-coloured inlay and a capture
     // in progress adds a thin bar. Salvage relays are marked by the main renderer's relay pass.
     const focusUi = (ctx?.uiState ?? null) as MapObjectFocusLike | null;
-    const markedObjects = new Set<object>();
+    const markedObjects = (this._markedObjects ??= new Set());
+    markedObjects.clear();
+    const focusScratch = (this._focusScratch ??= { hovered: false, selected: false });
     const emitMarking = (
       kind: SiteMarkingKind,
       rx: number,
@@ -3197,21 +3208,23 @@ export class ExpansionRenderer {
         if (markedObjects.has(obj)) return;
         markedObjects.add(obj);
       }
-      const focus = siteMarkingFocus(focusUi, inspectKind, obj?.id);
+      const focus = siteMarkingFocus(focusUi, inspectKind, obj?.id, focusScratch);
       const gy = this._sampleHeight(sim, rx, rz) + 0.07;
-      this._pushSiteMarking(sim, rx, gy, rz, yaw, kind, {
-        ...state,
-        hovered: focus.hovered,
-        selected: focus.selected,
-      });
+      state.hovered = focus.hovered;
+      state.selected = focus.selected;
+      this._pushSiteMarking(sim, rx, gy, rz, yaw, kind, state);
     };
     const findNear = (list: any[], site: { x: number; z: number; anchorId?: unknown }, maxDist: number): any =>
       list.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= maxDist)) || null;
 
-    const coveredBridgeIds = new Set<string | number>();
-    const coveredChokeIds = new Set<string | number>();
-    const coveredLeakIds = new Set<string | number>();
-    const coveredLeakCoords: Array<{ x: number; z: number }> = [];
+    const coveredBridgeIds = (this._coveredBridgeIds ??= new Set());
+    coveredBridgeIds.clear();
+    const coveredChokeIds = (this._coveredChokeIds ??= new Set());
+    coveredChokeIds.clear();
+    const coveredLeakIds = (this._coveredLeakIds ??= new Set());
+    coveredLeakIds.clear();
+    const coveredLeakCoords = (this._coveredLeakCoords ??= []);
+    coveredLeakCoords.length = 0;
     const markLandmarks = sim?.worldMechanics?.techLandmarks || sim?.map?.techLandmarks || landmarks || [];
     const markGarrisons = sim?.worldMechanics?.garrisons || sim?.map?.garrisons || [];
     const markWaystations = sim?.worldMechanics?.maglev?.waystations || sim?.map?.waystations || [];

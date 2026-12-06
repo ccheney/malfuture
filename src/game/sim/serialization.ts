@@ -843,6 +843,7 @@ export const serializationMethods = {
       this.waveSurvival,
       this.nomadic,
       this.doomsday,
+      this.tacticalGauntlet,
     ]) {
       (sys as { markNetDirty?: () => void } | null | undefined)?.markNetDirty?.();
     }

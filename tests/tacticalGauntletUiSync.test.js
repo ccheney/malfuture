@@ -643,18 +643,31 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
         .get('gauntlet-difficulty-group')
         .children.find((b) => b.dataset.gauntletDifficulty === 'hard')
         .click();
-      dom.byId
-        .get('gauntlet-coop-group')
-        .children.find((b) => b.dataset.gauntletPlayers === '2')
-        .click();
+      const coop2Btn = dom.byId.get('gauntlet-coop-group').children.find((b) => b.dataset.gauntletPlayers === '2');
+      assert.equal(coop2Btn.disabled, true);
+      assert.equal(coop2Btn.title, 'Available in Multiplayer Co-op');
+      coop2Btn.click();
 
-      // Each rule row says what its selected option does
+      // Solo remains 1P-locked when 2P Co-op is disabled
       assert.match(dom.byId.get('gauntlet-operation-desc').textContent, /^Canyon assault/);
       assert.match(dom.byId.get('gauntlet-loadout-desc').textContent, /^Squad of 10: 2 Skimmers/);
       assert.equal(
         dom.byId.get('gauntlet-difficulty-desc').textContent,
         'The Hostile Garrison is commanded by the Hard AI.'
       );
+      assert.equal(dom.byId.get('gauntlet-players-desc').textContent, 'You run the whole operation alone.');
+      assert.equal(dom.byId.get('lobby-gauntlet-hint').textContent, 'Operation Cryo Pass · 1P Solo');
+      const soloOpts = dialogs.getSkirmishOptions();
+      assert.equal(soloOpts.gauntletPlayers, 1);
+      assert.equal(soloOpts.slots.length, 2);
+      assert.equal(soloOpts.slots[0].isHuman, true);
+      assert.equal(soloOpts.slots[1].isHuman, false);
+      assert.equal(soloOpts.slots[1].allianceTeam, 2);
+
+      // Switching to Multiplayer Co-op unlocks 2P Co-op cleanly
+      dialogs.setLobbyMode('multiplayer');
+      assert.equal(coop2Btn.disabled, false);
+      coop2Btn.click();
       assert.match(dom.byId.get('gauntlet-players-desc').textContent, /^Two players/);
       assert.equal(dom.byId.get('lobby-gauntlet-hint').textContent, 'Operation Cryo Pass · 2P Co-op');
 
@@ -673,7 +686,7 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
       assert.equal(opts.slots[2].isHuman, false);
       assert.equal(opts.slots[2].allianceTeam, 2);
 
-      // Skirmish setup store captures and restores Gauntlet setup cleanly
+      // Skirmish setup store captures and restores Gauntlet setup cleanly (in multiplayer)
       const captured = captureSkirmishSetup(dialogs.lobbyState, dialogs._getActivePlayerCount());
       const normalized = normalizeSkirmishSetup(captured);
       assert.ok(normalized);
@@ -684,6 +697,9 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
       assert.equal(restoredOpts.gameMode, 'tactical_gauntlet');
       assert.equal(restoredOpts.gauntletConfig.loadout, 'stealth_specops');
       assert.equal(restoredOpts.gauntletPlayers, 2);
+
+      dialogs.setLobbyMode('solo');
+      assert.equal(dialogs.getSkirmishOptions().gauntletPlayers, 1);
 
       // Switching back to Skirmish keeps base Skirmish lobby chrome 100% intact and resets slot 2 back to AI
       dom.byId.get('btn-gamemode-skirmish').click();
@@ -702,7 +718,8 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
       );
       assert.equal(slot2Row.querySelector('.lobby-human-pill'), null, 'Skirmish Slot 2 must not keep HUMAN pill');
 
-      // Toggling Gauntlet 2P Co-op -> Siege Protocol also resets slot 2 back to AI
+      // Toggling Gauntlet 2P Co-op (multiplayer) -> Siege Protocol also resets slot 2 back to AI
+      dialogs.setLobbyMode('multiplayer');
       dom.byId.get('btn-gamemode-gauntlet').click();
       dom.byId
         .get('gauntlet-coop-group')
@@ -712,6 +729,7 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
       dom.byId.get('btn-gamemode-siege').click();
       assert.equal(dialogs.lobbyState.slots[0].isHuman, true);
       assert.equal(dialogs.lobbyState.slots[1].isHuman, false);
+      dialogs.setLobbyMode('solo');
 
       // Medal store keeps higher medal rank (Silver does not overwrite Gold)
       const dupComp = recordGauntletMedal({
@@ -981,14 +999,15 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
       assert.equal(nextCalls[0].gauntletConfig.operationId, 'gauntlet_cryo_pass');
       assert.equal(nextCalls[0].gauntletConfig.loadout, 'stealth_specops');
       assert.equal(nextCalls[0].gauntletConfig.difficulty, 'hard');
-      assert.equal(nextCalls[0].gauntletPlayers, 2);
+      assert.equal(nextCalls[0].gauntletPlayers, 1);
 
-      // Verify helper advances Cryo Pass -> Causeway -> null
+      // Verify helper advances Cryo Pass -> Causeway -> null and preserves explicit 2P count
       const afterCryo = buildNextGauntletOperationOptions(
-        nextCalls[0],
+        { ...nextCalls[0], gauntletPlayers: 2 },
         getNextGauntletOperationId('gauntlet_cryo_pass')
       );
       assert.equal(afterCryo.mapId, 'gauntlet_causeway');
+      assert.equal(afterCryo.gauntletPlayers, 2);
       assert.equal(getNextGauntletOperationId('gauntlet_causeway'), null);
     } finally {
       clearGauntletMedalsMemoryFallback();

@@ -243,21 +243,23 @@ function pushFlatQuad(
   );
 }
 
+const _depotPosScratch = { x: 0, y: 0, z: 0 };
+
 /** Visual drone position: the sim position plus the weave (sideways, along the smoothed heading). */
 export function repairDroneVisualPos(
   simX: number,
   simY: number,
   simZ: number,
   flight: RepairDroneFlightState,
-  bob: number
+  bob: number,
+  out: { x: number; y: number; z: number } = { x: 0, y: 0, z: 0 }
 ): { x: number; y: number; z: number } {
   const rightX = flight.headZ;
   const rightZ = -flight.headX;
-  return {
-    x: simX + rightX * flight.lateral,
-    y: simY + flight.lift + bob,
-    z: simZ + rightZ * flight.lateral,
-  };
+  out.x = simX + rightX * flight.lateral;
+  out.y = simY + flight.lift + bob;
+  out.z = simZ + rightZ * flight.lateral;
+  return out;
 }
 
 /** Draw one depot drone (body, trail and, while welding, the nanite weave beam). */
@@ -276,7 +278,15 @@ export function pushDepotRepairDroneFx(
   const flight = d.flight;
   const bob = rm ? 0 : Math.sin(time * 3.1 + seed * 5.0) * 0.07;
   // Reduced motion flies the plain sim path: no weave, lift or bob
-  const pos = rm ? { x: d.x, y: d.y, z: d.z } : repairDroneVisualPos(d.x, d.y, d.z, flight, bob);
+  let pos: { x: number; y: number; z: number };
+  if (rm) {
+    _depotPosScratch.x = d.x;
+    _depotPosScratch.y = d.y;
+    _depotPosScratch.z = d.z;
+    pos = _depotPosScratch;
+  } else {
+    pos = repairDroneVisualPos(d.x, d.y, d.z, flight, bob, _depotPosScratch);
+  }
   const dx = pos.x;
   const dy = pos.y;
   const dz = pos.z;

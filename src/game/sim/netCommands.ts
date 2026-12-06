@@ -473,8 +473,9 @@ export const netCommandsMethods = {
         if (typeof type !== 'string' || !type) return { code: 'UNKNOWN_TYPE' };
         const cost = this.getBuildCostFailureReason(team, type);
         if (cost) return cost;
-        const tx = Number(p.tx);
-        const tz = Number(p.tz);
+        if (typeof p.tx !== 'number' || typeof p.tz !== 'number') return { code: 'BLOCKED_TERRAIN' };
+        const tx = p.tx;
+        const tz = p.tz;
         if (!Number.isInteger(tx) || !Number.isInteger(tz)) return { code: 'BLOCKED_TERRAIN' };
         const hasTeamBuilding = this.buildings.some((b) => b.team === team && b.hp > 0);
         const placement = this.getPlacementFailureReason(team, type, tx, tz, { ignoreInfluence: !hasTeamBuilding });

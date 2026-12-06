@@ -171,6 +171,7 @@ export function createPovSimView<T extends object>(sim: T, team: number): PovSim
   const size = sourceFog()?.size || src.map?.size || undefined;
   const renderFog = new FogOfWar(size, { trackTexture: true });
   let syncedVersion = Number.NaN;
+  let syncedExploredVersion = Number.NaN;
   let syncedSource: PovFogLike | null = null;
 
   const view = new Proxy(sim, {
@@ -189,17 +190,50 @@ export function createPovSimView<T extends object>(sim: T, team: number): PovSim
     const fog = sourceFog();
     if (!fog?.grid) return;
     const version = Number(fog.version ?? 0);
-    if (fog === syncedSource && version === syncedVersion) return;
+    const srcExplored = (fog as { exploredVersion?: number }).exploredVersion;
+    const hasSrcExplored = typeof srcExplored === 'number' && Number.isFinite(srcExplored);
+    if (
+      fog === syncedSource &&
+      version === syncedVersion &&
+      (!hasSrcExplored || srcExplored === syncedExploredVersion)
+    ) {
+      return;
+    }
+    const hadSource = syncedSource !== null;
     syncedSource = fog;
     syncedVersion = version;
+    let exploredChanged = !hadSource;
     if (fog.grid.length === renderFog.grid.length) {
+      if (!hasSrcExplored && hadSource) {
+        const dst = renderFog.grid;
+        const srcGrid = fog.grid;
+        for (let i = 0; i < srcGrid.length; i++) {
+          if ((dst[i] === 0) !== (srcGrid[i] === 0)) {
+            exploredChanged = true;
+            break;
+          }
+        }
+      }
       renderFog.grid.set(fog.grid);
     } else {
       const n = Math.min(fog.grid.length, renderFog.grid.length);
-      for (let i = 0; i < n; i++) renderFog.grid[i] = fog.grid[i];
+      for (let i = 0; i < n; i++) {
+        if (!hasSrcExplored && hadSource && (renderFog.grid[i] === 0) !== (fog.grid[i] === 0)) {
+          exploredChanged = true;
+        }
+        renderFog.grid[i] = fog.grid[i];
+      }
     }
     renderFog.syncTexData();
     renderFog.version++;
+    if (hasSrcExplored) {
+      if (srcExplored !== syncedExploredVersion) {
+        syncedExploredVersion = srcExplored;
+        renderFog.exploredVersion++;
+      }
+    } else if (exploredChanged) {
+      renderFog.exploredVersion++;
+    }
     syncFogMemory(view, team, renderFog);
   };
   refresh();

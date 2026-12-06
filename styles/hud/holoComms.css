@@ -47,7 +47,7 @@
 
 body.has-command-bar #holo-comms-panel,
 body.has-command-bar .holo-comms-panel {
-  bottom: 108px;
+  bottom: 162px;
 }
 
 #holo-comms-panel.is-active,

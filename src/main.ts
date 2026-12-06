@@ -42,6 +42,7 @@ import {
   resolveDisasterCameraTakeover,
   stepDisasterCameraPose,
   type DisasterCameraPose,
+  type DisasterCameraTakeover,
 } from './engine/disasterCamera.js';
 import {
   CINEMATIC_RETURN_GLIDE_DURATION_SEC,
@@ -974,8 +975,9 @@ async function main(): Promise<void> {
   const discardPendingSimEvents = () => {
     if (!sim) return;
     lastAudioSeq = discardSimEventQueue(sim as unknown as Parameters<typeof discardSimEventQueue>[0]);
-    siegeCueTracker.seedFromSim(sim as unknown as HudSimLike);
-    doomsdayCueTracker.seedFromSim(sim as unknown as HudSimLike);
+    const cueView = (getRenderSim() || sim) as unknown as HudSimLike;
+    siegeCueTracker.seedFromSim(cueView);
+    doomsdayCueTracker.seedFromSim(cueView);
   };
 
   let lastAlertTime = -1;
@@ -1193,6 +1195,16 @@ async function main(): Promise<void> {
   let wasCinematicActive = false;
   // Pose a disaster camera takeover holds (the sim's cinematic, or Siege's camera-only Dreadnought Fall)
   let disasterCameraPose: DisasterCameraPose | null = null;
+  const _cinOpts = { gameOver: false, worldSize: WORLD_SIZE };
+  const _cinOut: DisasterCameraTakeover = {
+    mode: 'camera',
+    kind: 'orbital_crash',
+    label: '',
+    subtitle: '',
+    focusX: 0,
+    focusZ: 0,
+    targetHeight: 0,
+  };
   const cataclysmOverlayEl = document.getElementById('cataclysm-cinematic-overlay') as HTMLElement | null;
   const cataclysmLabelEl = document.getElementById('cataclysm-cinematic-label') as HTMLElement | null;
   const cataclysmSubtitleEl = document.getElementById('cataclysm-cinematic-subtitle') as HTMLElement | null;
@@ -2026,10 +2038,22 @@ async function main(): Promise<void> {
 
     const ownedActive = new Set<string>();
     for (const b of sim.buildings || []) {
-      if (b && !b.dead && b.hp > 0 && b.team === localTeam && !b.poweredOff) ownedActive.add(b.type);
+      if (
+        b &&
+        !b.dead &&
+        b.hp > 0 &&
+        b.team === localTeam &&
+        (b.buildProgress ?? 1.0) >= 1.0 &&
+        !b.poweredOff &&
+        (b.empTimer || 0) <= 1.5
+      ) {
+        ownedActive.add(b.type);
+      }
     }
     const unlocked = (def.prereq || []).every((p) => ownedActive.has(p));
-    const powerBlocked = powerId === 'catalyst_strike' && Boolean(team.lowPower);
+    const powerBlocked =
+      powerId === 'catalyst_strike' &&
+      (Boolean(team.lowPower) || Boolean(sim.doomsday?.active && !sim.doomsday.hasReadyLauncher(localTeam)));
     const cd = team.powerCooldowns?.[powerId] ?? 0;
 
     if (!unlocked || powerBlocked || cd > 0.05) return;
@@ -2132,6 +2156,9 @@ async function main(): Promise<void> {
         replayPovSelect.value = 'observer';
       }
       syncReplayPovListboxUi('observer');
+      const obsView = (getRenderSim() || sim) as unknown as HudSimLike;
+      siegeCueTracker.seedFromSim(obsView);
+      doomsdayCueTracker.seedFromSim(obsView);
       return;
     }
     // The POV is a render and fog choice: the renderer, minimap and HUD read a view of the sim
@@ -2140,6 +2167,9 @@ async function main(): Promise<void> {
     povTeam = idx;
     if (renderer) renderer.ignoreFog = false;
     povViews.get(sim, idx).refresh();
+    const povView = (getRenderSim() || sim) as unknown as HudSimLike;
+    siegeCueTracker.seedFromSim(povView);
+    doomsdayCueTracker.seedFromSim(povView);
     const teamFaction = sim.teams?.[idx]?.faction;
     if (teamFaction) {
       hud?.setFactionTheme(teamFaction);
@@ -2401,6 +2431,7 @@ async function main(): Promise<void> {
       netSession.leave();
       updateHudNetStatus();
     }
+    dialogsRef?.clearMultiplayerChat?.();
     dialogsRef?.syncMultiplayerState?.(buildUiNetState());
   };
 
@@ -2423,7 +2454,20 @@ async function main(): Promise<void> {
     siegeCueTracker.reset();
     doomsdayCueTracker.reset();
     webMcp?.clearChat?.();
+    dialogsRef?.clearMultiplayerChat?.();
     dialogsRef?.resetPublishPanels?.();
+
+    cinematicReturnCam = null;
+    wasCinematicActive = false;
+    disasterCameraPose = null;
+    lastCinKind = '';
+    lastCinTitle = '';
+    lastCinSubtitle = '';
+    if (cataclysmOverlayEl) {
+      cataclysmOverlayEl.classList.remove('is-active');
+      cataclysmOverlayEl.hidden = true;
+      cataclysmOverlayEl.setAttribute('aria-hidden', 'true');
+    }
 
     deferredIntroToast = null;
     lastCataclysmMusic = false;
@@ -2706,6 +2750,7 @@ async function main(): Promise<void> {
             faction: t.faction,
             allianceTeam: t.allianceTeam,
             ...(t.siegeRole ? { siegeRole: t.siegeRole } : {}),
+            ...(t.isWaveDirector ? { isWaveDirector: true } : {}),
             ...(t.isHostileTeam ? { isHostileTeam: true } : {}),
             colorIndex: t.colorIndex,
             isHuman: Boolean(t.isHuman),
@@ -3044,6 +3089,7 @@ async function main(): Promise<void> {
     }
     ftueCoach.startMatch(sim as unknown as FtueSimLike, {
       force: Boolean(opts.forceFtue),
+      gameMode: sim.gameMode,
       isObserver: !(resolvedLocalTeam >= 0),
       isReplay: Boolean(opts.isReplay),
       isMultiplayer: Boolean(opts.isMultiplayer || isNetClient || netSession.isOnline()),
@@ -3125,10 +3171,22 @@ async function main(): Promise<void> {
     const procedural = cfg.procedural ? { ...cfg.procedural } : null;
     const mapSeed = resolveMapSeed(mapId, cfg.seed, cfg.procedural?.seed ?? cfg.seed);
     const savedTeams = Array.isArray((saved.sim as { teams?: unknown[] })?.teams)
-      ? ((saved.sim as { teams?: Array<{ siegeRole?: SiegeRole; isHuman?: boolean; isHostileTeam?: boolean }> })
-          .teams ?? [])
+      ? ((
+          saved.sim as {
+            teams?: Array<{
+              siegeRole?: SiegeRole;
+              isHuman?: boolean;
+              isHostileTeam?: boolean;
+              isWaveDirector?: boolean;
+            }>;
+          }
+        ).teams ?? [])
       : [];
     const savedTeamCount = savedTeams.length;
+    const savedSiegeDefenders =
+      SURVIVAL_MAP_BY_ID[mapId] && savedTeamCount > 0
+        ? Math.max(1, Math.min(4, savedTeams.filter((t) => t && !t.isWaveDirector).length || 1))
+        : undefined;
     const savedGauntletPlayers =
       GAUNTLET_MAP_BY_ID[mapId] && savedTeamCount > 0
         ? Math.max(1, Math.min(2, savedTeams.filter((t) => t && t.isHuman !== false && !t.isHostileTeam).length || 1))
@@ -3137,13 +3195,15 @@ async function main(): Promise<void> {
       SIEGE_MAP_BY_ID[mapId] && savedTeamCount >= 2 ? deriveMonolithSiegeSplit(savedTeams, savedTeamCount) : undefined;
     const restoreMapOpts =
       procedural ||
-      (NOMAD_MAP_BY_ID[mapId] && savedTeamCount > 0
-        ? { players: savedTeamCount }
-        : SIEGE_MAP_BY_ID[mapId] && savedTeamCount >= 2
-          ? { players: savedTeamCount, ...(savedMonolithSplit ? { siegeSplit: savedMonolithSplit } : {}) }
-          : GAUNTLET_MAP_BY_ID[mapId] && savedGauntletPlayers
-            ? { players: savedGauntletPlayers }
-            : undefined);
+      (SURVIVAL_MAP_BY_ID[mapId] && savedSiegeDefenders
+        ? { players: savedSiegeDefenders }
+        : NOMAD_MAP_BY_ID[mapId] && savedTeamCount > 0
+          ? { players: savedTeamCount }
+          : SIEGE_MAP_BY_ID[mapId] && savedTeamCount >= 2
+            ? { players: savedTeamCount, ...(savedMonolithSplit ? { siegeSplit: savedMonolithSplit } : {}) }
+            : GAUNTLET_MAP_BY_ID[mapId] && savedGauntletPlayers
+              ? { players: savedGauntletPlayers }
+              : undefined);
     const map = generateMap(mapId, mapSeed, restoreMapOpts);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
@@ -3613,6 +3673,13 @@ async function main(): Promise<void> {
         audio.playClick();
         return;
       }
+      if (type === 'superweapon') {
+        const capFail = sim.doomsday?.getCatalystCapFailure?.(localTeam, type, { includeReadyAndQueue: true });
+        if (capFail) {
+          hud.showToast?.(`Catalyst cap reached (${capFail.have ?? 0}/${capFail.need ?? 0})`, 2200);
+          return;
+        }
+      }
       if (!sim.hasPrereqs(localTeam, bDef.prereq)) {
         const reqList = (bDef.prereq || [])
           .map((p) => {
@@ -3963,8 +4030,36 @@ async function main(): Promise<void> {
     return true;
   };
 
+  const triggerNomadicPackOrJump = () => {
+    if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
+    cancelCameraGlide();
+    const localTeam = getLocalTeam();
+    const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
+    if (yard) {
+      uiState.selectedIds = [yard.id];
+      camera.jumpTo(yard.x, yard.z);
+      if (!yard.packing && (yard.buildProgress ?? 1) >= 1 && observerGate.canCommand()) {
+        if (!dispatchCommand('packYard', { buildingId: yard.id })) {
+          sim.startPackYard?.(localTeam, yard.id);
+        }
+      }
+      audio.playClick();
+      return;
+    }
+    const mcv = sim.units.find(
+      (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (u.type === 'mcv' || UNITS[u.type]?.isMcv)
+    );
+    if (mcv) {
+      uiState.selectedIds = [mcv.id];
+      camera.jumpTo(mcv.x, mcv.z);
+      audio.playClick();
+    }
+  };
+
   const handlePackOrDeploy = () => {
-    if (!handlePackYard()) handleDeployMcv();
+    if (!handlePackYard() && !handleDeployMcv() && sim?.gameMode === 'nomadic_mcv') {
+      triggerNomadicPackOrJump();
+    }
   };
 
   const handleSurrender = () => {
@@ -4067,7 +4162,14 @@ async function main(): Promise<void> {
     unlockAudio();
     leaveActiveMultiplayerForSolo();
     clearAutosave();
-    startSkirmish({ ...currentMatchOpts, ...opts, startPaused: false });
+    const switchingMap = Boolean(opts.mapId && opts.mapId !== currentMatchOpts.mapId && opts.seed === undefined);
+    const baseOpts: MatchOpts = switchingMap
+      ? (() => {
+          const { seed: _prevSeed, ...rest } = currentMatchOpts;
+          return rest;
+        })()
+      : currentMatchOpts;
+    startSkirmish({ ...baseOpts, ...opts, startPaused: false });
   };
 
   dialogs = new DialogsController({
@@ -4323,8 +4425,16 @@ async function main(): Promise<void> {
     onContinueEndless: () => {
       if (!sim || sim.gameMode !== 'siege_protocol') return;
       if (netSession.isGuest()) return;
+      const continueTick = sim.tick;
       const ok = sim.continueSiegeEndless?.();
       if (!ok) return;
+      if (!replayManager.playback) {
+        replayManager.resumeRecording();
+        replayManager.recordCommand(continueTick, Math.max(0, getLocalTeam()), 'continueSiegeEndless', {});
+      }
+      lastFinalizedReplay = null;
+      lastFinalizedReplayBytes = null;
+      netSession.resetReplayDelivery();
       if (currentMatchOpts.siegeConfig) {
         currentMatchOpts = {
           ...currentMatchOpts,
@@ -4332,7 +4442,7 @@ async function main(): Promise<void> {
         };
       }
       if (netSession.isHost()) {
-        netSession.broadcastSnapshot(sim as unknown as SimulationLike);
+        netSession.broadcastSnapshot(sim as unknown as SimulationLike, { force: true });
       }
       endgameShown = false;
       defeatSequencePending = false;
@@ -4341,7 +4451,7 @@ async function main(): Promise<void> {
       setPaused(false);
       dialogs.hasActiveMatch = true;
       music.setContext({ mode: 'ambient', matchOver: false });
-      siegeCueTracker.seedFromSim(sim as unknown as HudSimLike);
+      siegeCueTracker.seedFromSim((getRenderSim() || sim) as unknown as HudSimLike);
       syncWebMcp();
       syncWakeLockWanted();
       const lt = getLocalTeam();
@@ -4665,7 +4775,7 @@ async function main(): Promise<void> {
   netSession.onMatchStart = ({ matchConfig, mapSeed, localTeam, isSpectatorHost, role }: NetMatchStartPayload) => {
     unlockAudio();
     bootSplash?.skipImmediate();
-    leaveActiveMultiplayerForSolo();
+    clearStaleJoinTimer();
     dialogs._wasPausedBeforeModal = false;
     dialogs.closeAll();
     dialogs.hasActiveMatch = true;
@@ -5202,31 +5312,7 @@ async function main(): Promise<void> {
     },
     onPackYard: handlePackYard,
     onDeployMcv: handleDeployMcv,
-    onNomadicPackOrJump: () => {
-      if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
-      cancelCameraGlide();
-      const localTeam = getLocalTeam();
-      const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
-      if (yard) {
-        uiState.selectedIds = [yard.id];
-        camera.jumpTo(yard.x, yard.z);
-        if (!yard.packing && (yard.buildProgress ?? 1) >= 1 && observerGate.canCommand()) {
-          if (!dispatchCommand('packYard', { buildingId: yard.id })) {
-            sim.startPackYard?.(localTeam, yard.id);
-          }
-        }
-        audio.playClick();
-        return;
-      }
-      const mcv = sim.units.find(
-        (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (u.type === 'mcv' || UNITS[u.type]?.isMcv)
-      );
-      if (mcv) {
-        uiState.selectedIds = [mcv.id];
-        camera.jumpTo(mcv.x, mcv.z);
-        audio.playClick();
-      }
-    },
+    onNomadicPackOrJump: triggerNomadicPackOrJump,
     onSurrender: handleSurrender,
     onLensChange: (lens: string) => minimap?.setLens?.(lens),
     onTradeMarket: (action: string, amount: number) => {
@@ -6411,6 +6497,11 @@ async function main(): Promise<void> {
               handledAlert = true;
             }
             break;
+          case 'crystal_bloom':
+            if (cueVisible(evX, evZ)) {
+              audio.playExpansionSfx?.('relic_detected', { wx: evX, wz: evZ, faction: evFaction, gain: 0.72 });
+            }
+            break;
           case 'click':
             audio.playClick();
             break;
@@ -6442,7 +6533,7 @@ async function main(): Promise<void> {
     }
 
     siegeCueTracker.update(
-      sim as unknown as HudSimLike,
+      cueView as unknown as HudSimLike,
       { localFaction, captionsEnabled: settings.captionsEnabled },
       {
         onToast: (title, detail, tone, durationMs, opts) => {
@@ -6470,8 +6561,13 @@ async function main(): Promise<void> {
     );
 
     doomsdayCueTracker.update(
-      sim as unknown as HudSimLike,
-      { localFaction, captionsEnabled: settings.captionsEnabled, ignoreFog: cueIgnoreFog },
+      cueView as unknown as HudSimLike,
+      {
+        localFaction,
+        captionsEnabled: settings.captionsEnabled,
+        ignoreFog: cueIgnoreFog,
+        keybinds: settings.keybinds,
+      },
       {
         onToast: (title, detail, tone, durationMs, opts) => {
           hud.hudV2?.pushToast?.(title, detail, tone, durationMs, opts);
@@ -6804,10 +6900,8 @@ async function main(): Promise<void> {
       updateHudNetStatus();
     }
     // The sim's disaster cinematic, or Siege's camera-only Dreadnought Fall: either one takes the camera
-    const activeCin = resolveDisasterCameraTakeover(sim?.disasters, {
-      gameOver: Boolean(sim?.gameOver),
-      worldSize: WORLD_SIZE,
-    });
+    _cinOpts.gameOver = Boolean(sim?.gameOver);
+    const activeCin = resolveDisasterCameraTakeover(sim?.disasters, _cinOpts, _cinOut);
     if (activeCin && !wasCinematicActive) {
       cinematicReturnCam = { x: camera.targetX, z: camera.targetZ, height: camera.height };
       disasterCameraPose = beginDisasterCameraPose(camera);
@@ -7141,12 +7235,17 @@ async function main(): Promise<void> {
       }
       endgameShown = false;
       defeatSequencePending = false;
+      matchHistoryRecorded = false;
+      lastFinalizedReplay = null;
+      lastFinalizedReplayBytes = null;
+      netSession.resetReplayDelivery();
       endScreenDismissed = false;
       setPaused(false);
       dialogs.hasActiveMatch = true;
       music.setContext({ mode: 'ambient', matchOver: false });
-      siegeCueTracker.seedFromSim(sim as unknown as HudSimLike);
-      doomsdayCueTracker.seedFromSim(sim as unknown as HudSimLike);
+      const cueView = (getRenderSim() || sim) as unknown as HudSimLike;
+      siegeCueTracker.seedFromSim(cueView);
+      doomsdayCueTracker.seedFromSim(cueView);
     }
 
     if (sim && sim.gameOver && !endgameShown && !defeatSequencePending) {

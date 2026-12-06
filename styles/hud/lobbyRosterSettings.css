@@ -1488,8 +1488,13 @@
 }
 
 .lobby-monolith-panel.is-readonly {
-  opacity: 0.72;
+  opacity: 0.86;
   pointer-events: none;
+}
+
+.lobby-monolith-panel.is-readonly #monolith-role-group,
+.lobby-monolith-panel.is-readonly #monolith-role-group [data-monolith-role] {
+  pointer-events: auto;
 }
 
 .lobby-monolith-panel .lobby-seg-btn.active {

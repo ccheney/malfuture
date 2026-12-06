@@ -1547,6 +1547,7 @@ export function buildNewSeedRematchOptions(currentOpts: Record<string, any> = {}
   const mapId = String(currentOpts.mapId || currentOpts.map || 'rustbasin');
   const rawPlayers = Number(
     currentOpts.procedural?.players ||
+      currentOpts.siegePlayers ||
       (Array.isArray(currentOpts.slots) ? currentOpts.slots.length : 0) ||
       MAPS[mapId]?.players ||
       2
@@ -1558,6 +1559,7 @@ export function buildNewSeedRematchOptions(currentOpts: Record<string, any> = {}
     mapId: 'procedural',
     map: 'procedural',
     seed: nextSeed,
+    ...(currentOpts.gameMode === 'siege_protocol' ? { siegePlayers: players, includeSkirmishMaps: true } : {}),
     procedural: {
       resources: 'standard',
       urbanDensity: 'standard',
@@ -2494,7 +2496,7 @@ export class DialogsController {
         ? this._isGauntletMode()
         : this.lobbyState?.gameMode === 'tactical_gauntlet'
     ) {
-      return Math.max(1, Math.min(2, Number(this.lobbyState.gauntletPlayers) || 1));
+      return this._lobbyMode === 'multiplayer' ? 2 : 1;
     }
     if (
       typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol'
@@ -2503,7 +2505,9 @@ export class DialogsController {
         const procP = Number(this.lobbyState.procedural.players) || 2;
         return Math.max(2, Math.min(4, procP));
       }
-      return Math.max(1, Math.min(4, Number(this.lobbyState.siegePlayers) || 1));
+      const mapMax = !SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ? MAPS[this.lobbyState.mapId]?.players || 4 : 4;
+      const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+      return Math.max(minP, Math.min(4, mapMax, Number(this.lobbyState.siegePlayers) || minP));
     }
     if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
       return this.lobbyState.procedural.players || 2;
@@ -3068,9 +3072,9 @@ export class DialogsController {
       this.lobbyTeamPresets.addEventListener('click', (e: MouseEvent) => {
         const gauntletBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-players]');
         if (gauntletBtn) {
+          if ((gauntletBtn as HTMLButtonElement).disabled) return;
           if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-          const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
-          const nextCount = Math.max(minP, Math.min(2, Number(gauntletBtn.dataset.gauntletPlayers) || minP));
+          const nextCount = this._lobbyMode === 'multiplayer' ? 2 : 1;
           this._setGauntletPlayerCount(nextCount);
           this.onUiClick();
           return;
@@ -3079,7 +3083,13 @@ export class DialogsController {
         if (siegeBtn) {
           if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
           const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
-          const nextCount = Math.max(minP, Math.min(4, Number(siegeBtn.dataset.siegePlayers) || minP));
+          const mapMax =
+            !this.lobbyState.procedural.enabled &&
+            this.lobbyState.mapId !== 'procedural' &&
+            !SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]
+              ? MAPS[this.lobbyState.mapId]?.players || 4
+              : 4;
+          const nextCount = Math.max(minP, Math.min(4, mapMax, Number(siegeBtn.dataset.siegePlayers) || minP));
           this._setSiegeDefenderCount(nextCount);
           this.onUiClick();
           return;
@@ -3111,9 +3121,11 @@ export class DialogsController {
             if (preset === 'swap') {
               this.onMultiplayerLobbyConfigChange({ swapMonolithSides: true });
             } else {
-              for (let i = 0; i < count; i++) {
-                this.onMultiplayerHostSlotChange(i, { siegeRole: this.lobbyState.slots[i].siegeRole });
-              }
+              this.onMultiplayerLobbyConfigChange({
+                monolithSlotRoles: this.lobbyState.slots
+                  .slice(0, count)
+                  .map((s) => (s.siegeRole === 'defender' ? 'defender' : 'attacker')),
+              });
             }
           }
           this._renderMonolithPanel();
@@ -3329,10 +3341,9 @@ export class DialogsController {
     });
     this.gauntletCoopGroup?.addEventListener('click', (e: MouseEvent) => {
       const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-players]');
-      if (!btn?.dataset.gauntletPlayers) return;
+      if (!btn?.dataset.gauntletPlayers || (btn as HTMLButtonElement).disabled) return;
       if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-      const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
-      const nextCount = Math.max(minP, Math.min(2, Number(btn.dataset.gauntletPlayers) || minP));
+      const nextCount = this._lobbyMode === 'multiplayer' ? 2 : 1;
       this._setGauntletPlayerCount(nextCount);
       this.onUiClick();
     });
@@ -3767,29 +3778,62 @@ export class DialogsController {
 
   _buildQuickMatchLobbyConfig(desiredPlayers = 0) {
     const base = this._buildMpLobbyConfig();
-    const isSiege = this._isSiegeMode();
+    const curMode = typeof this._getLobbyGameMode === 'function' ? this._getLobbyGameMode() : 'skirmish';
+    const isSiege = curMode === 'siege_protocol';
+    const isMonolith = curMode === 'monolith_siege';
+    const isNomadic = curMode === 'nomadic_mcv';
     const rawTarget = [2, 3, 4, 6].includes(Number(desiredPlayers)) ? Number(desiredPlayers) : base.playerCount;
-    const targetCount = isSiege ? Math.max(2, Math.min(4, rawTarget)) : rawTarget;
+    const targetCount = isSiege
+      ? Math.max(2, Math.min(4, rawTarget))
+      : isMonolith
+        ? Math.max(2, Math.min(4, rawTarget === 6 ? 4 : rawTarget))
+        : isNomadic && rawTarget === 3
+          ? 4
+          : rawTarget;
     const isProc = Boolean(base.procedural?.enabled || base.mapId === 'procedural');
     let mapId = base.mapId;
     if (isProc) {
       base.procedural.players = targetCount;
     } else if (isSiege && SURVIVAL_MAP_BY_ID[mapId]) {
       // Survival maps natively support 1P-4P co-op
+    } else if (isNomadic && NOMAD_MAP_BY_ID[mapId]?.supportedPlayers?.includes(targetCount)) {
+      // Dedicated nomadic maps scale across supported player counts
+    } else if (isMonolith && SIEGE_MAP_BY_ID[mapId]?.supportedPlayers?.includes(targetCount)) {
+      // Dedicated citadel siege maps scale cleanly between 2P, 3P, and 4P
     } else if (MAPS[mapId]?.players !== targetCount) {
-      const matching = MAP_CATALOG.find((m) => m.players === targetCount);
+      const matching = getMapsForMode(curMode).find(
+        (m) => m.players === targetCount || m.supportedPlayers?.includes(targetCount)
+      );
       if (matching) {
         mapId = matching.id;
       }
     }
-    const slots = Array.from({ length: targetCount }, (_, i) => ({
-      slotIndex: i,
-      type: i === 0 ? 'human' : 'open',
-      faction: this.lobbyState.slots[i]?.faction || DEFAULT_SLOT_FACTIONS[i % DEFAULT_SLOT_FACTIONS.length],
-      allianceTeam: isSiege ? 1 : i + 1,
-      aiDifficulty: this.lobbyState.slots[i]?.difficulty || 'normal',
-      colorIndex: i,
-    }));
+    const slots = Array.from({ length: targetCount }, (_, i) => {
+      const role: SiegeRole | undefined = isMonolith
+        ? this.lobbyState.slots[i]?.siegeRole === 'defender' || (!this.lobbyState.slots[i]?.siegeRole && i === 0)
+          ? 'defender'
+          : 'attacker'
+        : undefined;
+      return {
+        slotIndex: i,
+        type: i === 0 ? 'human' : 'open',
+        faction: this.lobbyState.slots[i]?.faction || DEFAULT_SLOT_FACTIONS[i % DEFAULT_SLOT_FACTIONS.length],
+        ...(role ? { siegeRole: role } : {}),
+        allianceTeam: isSiege ? 1 : isMonolith ? (role === 'defender' ? 1 : 2) : i + 1,
+        aiDifficulty: this.lobbyState.slots[i]?.difficulty || 'normal',
+        colorIndex: i,
+      };
+    });
+    if (isMonolith) {
+      if (!slots.some((s) => s.siegeRole === 'defender')) {
+        slots[0].siegeRole = 'defender';
+        slots[0].allianceTeam = 1;
+      }
+      if (!slots.some((s) => s.siegeRole === 'attacker') && slots.length >= 2) {
+        slots[slots.length - 1].siegeRole = 'attacker';
+        slots[slots.length - 1].allianceTeam = 2;
+      }
+    }
     return {
       ...base,
       mapId,
@@ -3911,8 +3955,14 @@ export class DialogsController {
     if (this._lobbyMode === 'multiplayer' && this._isSiegeMode() && (this.lobbyState.siegePlayers || 1) < 2) {
       this.lobbyState.siegePlayers = 2;
     }
-    if (this._lobbyMode === 'multiplayer' && this._isGauntletMode() && (this.lobbyState.gauntletPlayers || 1) < 2) {
-      this.lobbyState.gauntletPlayers = 2;
+    if (this._isGauntletMode()) {
+      const gauntletCount = this._lobbyMode === 'multiplayer' ? 2 : 1;
+      this.lobbyState.gauntletPlayers = gauntletCount;
+      for (let i = 0; i < 2; i++) {
+        if (this.lobbyState.slots[i]) this.lobbyState.slots[i].isHuman = i < gauntletCount;
+      }
+      this._renderGauntletPanel();
+      this._renderMapPreview();
     }
     this._renderMultiplayerChrome();
     this._renderRoster();
@@ -4003,6 +4053,11 @@ export class DialogsController {
       if (el.dataset) delete el.dataset.perMsgOverride;
       this._renderChatLineContent(el);
     }
+  }
+
+  clearMultiplayerChat(): void {
+    this.mpChatLog?.replaceChildren?.();
+    if (this.mpChatInput) this.mpChatInput.value = '';
   }
 
   appendMultiplayerChat(msg: MultiplayerChatEntry | null | undefined): HTMLDivElement | undefined {
@@ -4409,9 +4464,6 @@ export class DialogsController {
     }
 
     if (nextMode === 'siege_protocol') {
-      this.lobbyState.skirmishCategory = this.lobbyState.category;
-      this.lobbyState.skirmishMapId = this.lobbyState.mapId;
-      this.lobbyState.skirmishAlliances = this.lobbyState.slots.map((s) => s.allianceTeam);
       this.lobbyState.gameMode = 'siege_protocol';
       this.lobbyState.siegeConfig = normalizeSiegeConfig(this.lobbyState.siegeConfig);
       const mpFloor = this._lobbyMode === 'multiplayer' ? 2 : 1;
@@ -4453,13 +4505,13 @@ export class DialogsController {
           ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
           operationId: curOp as GauntletOperationId,
         });
-        const mpFloor = this._lobbyMode === 'multiplayer' ? 2 : 1;
-        this.lobbyState.gauntletPlayers = Math.max(
-          mpFloor,
-          Math.min(2, Number(this.lobbyState.gauntletPlayers) || mpFloor)
-        );
+        const lockedCount = this._lobbyMode === 'multiplayer' ? 2 : 1;
+        this.lobbyState.gauntletPlayers = lockedCount;
         for (let i = 0; i < 2; i++) {
-          if (this.lobbyState.slots[i]) this.lobbyState.slots[i].allianceTeam = 1;
+          if (this.lobbyState.slots[i]) {
+            this.lobbyState.slots[i].isHuman = i < lockedCount;
+            this.lobbyState.slots[i].allianceTeam = 1;
+          }
         }
         this.lobbyState.category = 'gauntlet';
         this.lobbyState.mapId = curOp;
@@ -4560,9 +4612,8 @@ export class DialogsController {
     this._notifyMpHostConfig();
   }
 
-  _setGauntletPlayerCount(count: number): void {
-    const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
-    const clamped = Math.max(minP, Math.min(2, Math.floor(Number(count) || minP)));
+  _setGauntletPlayerCount(_count: number): void {
+    const clamped = this._lobbyMode === 'multiplayer' ? 2 : 1;
     this.lobbyState.gauntletPlayers = clamped;
     for (let i = 0; i < 2; i++) {
       if (this.lobbyState.slots[i]) {
@@ -4576,9 +4627,12 @@ export class DialogsController {
 
   _setSiegeDefenderCount(count: number): void {
     const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
-    const clamped = Math.max(minP, Math.min(4, Math.floor(Number(count) || minP)));
+    const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
+    const mapMax =
+      !isProc && !SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ? MAPS[this.lobbyState.mapId]?.players || 4 : 4;
+    const clamped = Math.max(minP, Math.min(4, mapMax, Math.floor(Number(count) || minP)));
     this.lobbyState.siegePlayers = clamped;
-    if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
+    if (isProc) {
       this.lobbyState.procedural.players = Math.max(2, Math.min(4, clamped));
     }
     for (let i = 0; i < clamped; i++) {
@@ -4652,7 +4706,13 @@ export class DialogsController {
     const nextCount = this._getActivePlayerCount();
     if (this._isMonolithSiegeMode()) {
       normalizeMonolithSlotRoles(this.lobbyState.slots, nextCount);
-    } else if (!this._isSiegeMode() && nextCount !== prevCount) {
+    } else if (this._isSiegeMode()) {
+      if (!SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] && !this.lobbyState.procedural.enabled) {
+        const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+        const mapMax = MAPS[this.lobbyState.mapId]?.players || 4;
+        this.lobbyState.siegePlayers = Math.max(minP, Math.min(mapMax, Number(this.lobbyState.siegePlayers) || minP));
+      }
+    } else if (nextCount !== prevCount) {
       this._resetTeamsToFFA(nextCount);
     }
     this._renderLobbyAll();
@@ -5017,9 +5077,12 @@ export class DialogsController {
     }
     if (this.gauntletCoopGroup) {
       const isMp = this._lobbyMode === 'multiplayer';
-      for (const btn of this.gauntletCoopGroup.querySelectorAll<HTMLElement>('[data-gauntlet-players]')) {
+      for (const btn of this.gauntletCoopGroup.querySelectorAll<HTMLButtonElement>('[data-gauntlet-players]')) {
         const pVal = Number(btn.dataset.gauntletPlayers) || 1;
         btn.hidden = isMp && pVal < 2;
+        const soloLocked = !isMp && pVal >= 2;
+        btn.disabled = soloLocked;
+        btn.title = soloLocked ? 'Available in Multiplayer Co-op' : '';
         const active = pVal === playerCount;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
@@ -5037,15 +5100,19 @@ export class DialogsController {
   _syncMutatorVisibility(): void {
     if (!this.lobbyMutatorsHost) return;
     const isSiege = this._isSiegeMode();
+    const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
+    const isGauntlet = typeof this._isGauntletMode === 'function' ? this._isGauntletMode() : false;
     const cfg = normalizeSiegeConfig(this.lobbyState.siegeConfig);
     const toggleItem = (selector: string, hidden: boolean): void => {
       const el = this.lobbyMutatorsHost?.querySelector<HTMLElement>(selector);
       const item = el?.closest?.('.mutator-item') as HTMLElement | null;
       if (item) item.hidden = hidden;
     };
-    toggleItem('[data-mutator="diplomacy"]', isSiege);
-    toggleItem('[data-mutator="sacredVictory"]', isSiege);
-    toggleItem('[data-mutator="relicVictory"]', isSiege && cfg.variant === 'endless');
+    const hideDiploAndSacred = isSiege || isMonolith || isGauntlet;
+    const hideRelic = (isSiege && cfg.variant === 'endless') || isMonolith || isGauntlet;
+    toggleItem('[data-mutator="diplomacy"]', hideDiploAndSacred);
+    toggleItem('[data-mutator="sacredVictory"]', hideDiploAndSacred);
+    toggleItem('[data-mutator="relicVictory"]', hideRelic);
   }
 
   _renderMapTabs(): void {
@@ -5174,11 +5241,15 @@ export class DialogsController {
           : isGauntletMap
             ? (playersOverride ?? Math.max(1, Math.min(2, Number(this._getActivePlayerCount?.()) || 1)))
             : undefined;
+    const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
+    const siegeSplit =
+      isSiegeMap && isMonolith && players ? deriveMonolithSiegeSplit(this.lobbyState.slots, players) : undefined;
     const isMulti = isSurvival || isNomad || isSiegeMap || isGauntletMap;
-    const graphKey = isMulti && players ? `${mapId}:${players}` : mapId;
+    const graphKey = isMulti && players ? `${mapId}:${players}${siegeSplit ? `:${siegeSplit}` : ''}` : mapId;
     const hit = this._cardGraphCache.get(graphKey);
     if (hit) return hit;
-    const previewKey = isMulti && players ? `map:${mapId}:${players}` : `map:${mapId}`;
+    const previewKey =
+      isMulti && players ? `map:${mapId}:${players}${siegeSplit ? `:${siegeSplit}` : ''}` : `map:${mapId}`;
     const previewMap = this._previewMapCache.get(previewKey);
     if (!previewMap) return null;
     const graph: LobbyCardGraph = {
@@ -5206,12 +5277,17 @@ export class DialogsController {
           : isGauntletMap
             ? (playersOverride ?? Math.max(1, Math.min(2, Number(this._getActivePlayerCount?.()) || 1)))
             : undefined;
+    const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
+    const siegeSplit =
+      isSiegeMap && isMonolith && players ? deriveMonolithSiegeSplit(this.lobbyState.slots, players) : undefined;
     const isMulti = isSurvival || isNomad || isSiegeMap || isGauntletMap;
-    const graphKey = isMulti && players ? `${mapId}:${players}` : mapId;
+    const graphKey = isMulti && players ? `${mapId}:${players}${siegeSplit ? `:${siegeSplit}` : ''}` : mapId;
     const previewMap = generateMap(
       mapId,
       undefined,
-      isMulti && players ? { previewOnly: true, graphOnly: true, players } : { previewOnly: true, graphOnly: true }
+      isMulti && players
+        ? { previewOnly: true, graphOnly: true, players, ...(siegeSplit ? { siegeSplit } : {}) }
+        : { previewOnly: true, graphOnly: true }
     );
     const graph: LobbyCardGraph = {
       data: extractWorldGraphDiagramData(previewMap),
@@ -5381,6 +5457,11 @@ export class DialogsController {
       btn.addEventListener('click', () => {
         this.lobbyState.mapId = m.id;
         this.lobbyState.procedural.enabled = false;
+        if (this._isSiegeMode() && !SURVIVAL_MAP_BY_ID[m.id]) {
+          const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+          const mapMax = m.players || 4;
+          this.lobbyState.siegePlayers = Math.max(minP, Math.min(mapMax, Number(this.lobbyState.siegePlayers) || minP));
+        }
         if (this._isGauntletMode() && GAUNTLET_MAP_BY_ID[m.id]) {
           this.lobbyState.gauntletConfig = normalizeGauntletConfig({
             ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
@@ -5388,9 +5469,7 @@ export class DialogsController {
           });
           this._renderGauntletPanel();
         }
-        this._renderMapCards();
-        this._renderMapPreview();
-        this._renderSummaryPill();
+        this._renderLobbyAll();
         this._notifyMpHostConfig();
         this.onUiClick();
       });
@@ -5437,7 +5516,7 @@ export class DialogsController {
         ? this._isGauntletMode()
         : this.lobbyState?.gameMode === 'tactical_gauntlet'
     ) {
-      const counts = this._lobbyMode === 'multiplayer' ? [2] : [1, 2];
+      const counts = this._lobbyMode === 'multiplayer' ? [2] : [1];
       for (const c of counts) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -5454,7 +5533,11 @@ export class DialogsController {
     if (
       typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol'
     ) {
-      const counts = this._lobbyMode === 'multiplayer' ? [2, 3, 4] : [1, 2, 3, 4];
+      const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
+      const mapMax =
+        !isProc && !SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ? MAPS[this.lobbyState.mapId]?.players || 4 : 4;
+      const baseCounts = this._lobbyMode === 'multiplayer' ? [2, 3, 4] : [1, 2, 3, 4];
+      const counts = baseCounts.filter((c) => c <= mapMax);
       for (const c of counts) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -6448,14 +6531,14 @@ export class DialogsController {
 
     // Numbered Color-Coded Spawn Markers (1..N) using authoritative map.spawns (roleSpawns-aware in Monolith Siege)
     const fallbackSpawns =
-      Array.isArray(previewMap?.spawns) && previewMap.spawns.length >= playerCount
-        ? previewMap.spawns.slice(0, playerCount).map((sp) => [(sp.tx + 0.5) / MAP_SIZE, (sp.tz + 0.5) / MAP_SIZE])
-        : isGauntlet && Array.isArray(previewMap?.spawns) && previewMap.spawns.length >= 1
-          ? activeSlots.map((_, idx) => {
-              const sp = previewMap.spawns[0];
-              const off = activeSlots.length > 1 ? (idx === 0 ? -0.014 : 0.014) : 0;
-              return [(sp.tx + 0.5) / MAP_SIZE + off, (sp.tz + 0.5) / MAP_SIZE];
-            })
+      isGauntlet && Array.isArray(previewMap?.spawns) && previewMap.spawns.length >= 1
+        ? activeSlots.map((_, idx) => {
+            const sp = previewMap.spawns[0];
+            const off = activeSlots.length > 1 ? (idx === 0 ? -0.014 : 0.014) : 0;
+            return [(sp.tx + 0.5) / MAP_SIZE + off, (sp.tz + 0.5) / MAP_SIZE];
+          })
+        : Array.isArray(previewMap?.spawns) && previewMap.spawns.length >= playerCount
+          ? previewMap.spawns.slice(0, playerCount).map((sp) => [(sp.tx + 0.5) / MAP_SIZE, (sp.tz + 0.5) / MAP_SIZE])
           : this._getPreviewSpawnCoords(layout, playerCount);
     const spawns = (() => {
       if (!isMonolith) return fallbackSpawns;
@@ -6469,13 +6552,40 @@ export class DialogsController {
       const atkList =
         Array.isArray(roleSpawns?.attacker) && roleSpawns.attacker.length > 0 ? roleSpawns.attacker : null;
       if (defList || atkList) {
-        let di = 0;
-        let ai = 0;
+        const usedKeys = new Set<string>();
+        const claimNext = (
+          primary: Array<{ tx: number; tz: number }> | null,
+          fallbackList: Array<{ tx: number; tz: number }> | null | undefined,
+          preferredIdx: number
+        ) => {
+          const takeUnused = (cand: { tx: number; tz: number } | undefined) => {
+            if (!cand) return null;
+            const key = `${cand.tx},${cand.tz}`;
+            if (usedKeys.has(key)) return null;
+            usedKeys.add(key);
+            return cand;
+          };
+          if (primary) {
+            for (const cand of primary) {
+              const hit = takeUnused(cand);
+              if (hit) return hit;
+            }
+          }
+          if (Array.isArray(fallbackList)) {
+            const pref = takeUnused(fallbackList[preferredIdx]);
+            if (pref) return pref;
+            for (const cand of fallbackList) {
+              const hit = takeUnused(cand);
+              if (hit) return hit;
+            }
+          }
+          return null;
+        };
         return activeSlots.map((s, idx) => {
           const sp =
             s.siegeRole === 'defender'
-              ? (defList?.[di++] ?? previewMap?.spawns?.[idx])
-              : (atkList?.[ai++] ?? previewMap?.spawns?.[idx]);
+              ? claimNext(defList, previewMap?.spawns, idx)
+              : claimNext(atkList, previewMap?.spawns, idx);
           return sp ? [(sp.tx + 0.5) / MAP_SIZE, (sp.tz + 0.5) / MAP_SIZE] : fallbackSpawns[idx];
         });
       }
@@ -6985,7 +7095,7 @@ export class DialogsController {
         : undefined;
       return {
         slotIndex: idx,
-        isHuman: isGauntlet ? true : idx === 0,
+        isHuman: isGauntlet ? (this._lobbyMode === 'multiplayer' ? idx < 2 : idx === 0) : idx === 0,
         faction: resolveFaction(s.faction),
         difficulty:
           idx === 0 || isGauntlet
@@ -7025,18 +7135,20 @@ export class DialogsController {
     const playerFaction = resolvedSlots[0]?.faction || 'ironbloom';
     const aiFaction = resolvedSlots[1]?.faction || (playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom');
     const baseMutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...(this.lobbyState.mutators || {}) };
-    const mutators = isSiege
-      ? {
-          ...baseMutators,
-          diplomacy: false,
-          sacredVictory: false,
-          ...(siegeCfg?.variant === 'endless' ? { relicVictory: false } : {}),
-        }
-      : baseMutators;
+    const disableDiploSacred = isSiege || isMonolith || isGauntlet;
+    const disableRelic = (isSiege && siegeCfg?.variant === 'endless') || isMonolith || isGauntlet;
+    const mutators =
+      disableDiploSacred || disableRelic
+        ? {
+            ...baseMutators,
+            ...(disableDiploSacred ? { diplomacy: false, sacredVictory: false } : {}),
+            ...(disableRelic ? { relicVictory: false } : {}),
+          }
+        : baseMutators;
 
     return {
       ...(isSiege
-        ? { gameMode: 'siege_protocol' as GameModeId, siegeConfig: siegeCfg }
+        ? { gameMode: 'siege_protocol' as GameModeId, siegeConfig: siegeCfg, siegePlayers: playerCount }
         : isMonolith
           ? { gameMode: 'monolith_siege' as GameModeId, monolithSiegeConfig: monolithCfg }
           : isDoomsday
@@ -7176,12 +7288,12 @@ export class DialogsController {
     }
     if (opts.mutators && typeof opts.mutators === 'object') {
       const nextMutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...opts.mutators };
-      if (isSiege) {
-        // Keep existing Skirmish diplomacy/sacred/relicVictory preferences intact when restoring Siege options
+      if (isSiege || isMonolith || isGauntlet) {
+        // Keep existing Skirmish diplomacy/sacred/relicVictory preferences intact when restoring restricted modes
         nextMutators.diplomacy = this.lobbyState.mutators?.diplomacy ?? EXPANSION_MUTATOR_DEFAULTS.diplomacy;
         nextMutators.sacredVictory =
           this.lobbyState.mutators?.sacredVictory ?? EXPANSION_MUTATOR_DEFAULTS.sacredVictory;
-        if (this.lobbyState.siegeConfig?.variant === 'endless') {
+        if ((isSiege && this.lobbyState.siegeConfig?.variant === 'endless') || isMonolith || isGauntlet) {
           nextMutators.relicVictory = this.lobbyState.mutators?.relicVictory ?? EXPANSION_MUTATOR_DEFAULTS.relicVictory;
         }
       }
@@ -7203,10 +7315,13 @@ export class DialogsController {
       : [];
     if (isSiege) {
       const rawCount = Number(opts.siegePlayers) || defenderSlots.length || Number(opts.procedural?.players) || 1;
-      this.lobbyState.siegePlayers = Math.max(1, Math.min(4, Math.floor(rawCount)));
+      const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+      this.lobbyState.siegePlayers = Math.max(minP, Math.min(4, Math.floor(rawCount)));
+      if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
+        this.lobbyState.procedural.players = Math.max(2, Math.min(4, this.lobbyState.siegePlayers));
+      }
     } else if (isGauntlet) {
-      const rawCount = Number(opts.gauntletPlayers) || gauntletHumanSlots.length || 1;
-      this.lobbyState.gauntletPlayers = Math.max(1, Math.min(2, Math.floor(rawCount)));
+      this.lobbyState.gauntletPlayers = this._lobbyMode === 'multiplayer' ? 2 : 1;
     }
 
     const incomingSlotSource = isGauntlet && gauntletHumanSlots.length > 0 ? gauntletHumanSlots : defenderSlots;
@@ -7253,6 +7368,11 @@ export class DialogsController {
     if (!isGauntlet) {
       for (let i = 0; i < this.lobbyState.slots.length; i++) {
         this.lobbyState.slots[i].isHuman = i === 0;
+      }
+    } else {
+      const isMp = this._lobbyMode === 'multiplayer';
+      for (let i = 0; i < this.lobbyState.slots.length; i++) {
+        this.lobbyState.slots[i].isHuman = i === 0 || (isMp && i === 1);
       }
     }
 
@@ -8405,6 +8525,8 @@ export class DialogsController {
 
     const isSiege = gameMode === 'siege_protocol' || Boolean(siegeStats);
     const isMonolith = gameMode === 'monolith_siege' || Boolean(monolithStats);
+    const isDoomsday = gameMode === 'superweapon_race';
+    const isNomadic = gameMode === 'nomadic_mcv';
     const isGauntlet = gameMode === 'tactical_gauntlet' || Boolean(gauntletStats);
     // An observer's match neither won nor lost: it takes the neutral (non-defeat) styling.
     this.endgameDialog.dataset.outcome = observerMode ? 'observer' : victory ? 'victory' : 'defeat';
@@ -8520,7 +8642,9 @@ export class DialogsController {
       heroTeamsEl.replaceChildren();
       const teamList = Array.isArray(teams) ? teams : [];
       const defenderCount = teamList.filter((t) => !t.isWaveDirector).length;
-      const gauntletPlayerCount = teamList.filter((t) => !(t as { isHostileTeam?: boolean }).isHostileTeam).length;
+      const gauntletPlayerCount = teamList.filter(
+        (t) => t.isHuman !== false && !(t as { isHostileTeam?: boolean }).isHostileTeam
+      ).length;
       if (mapName || teamList.length > 0) {
         const mapChip = document.createElement('span');
         mapChip.className = 'ch';
@@ -8530,9 +8654,13 @@ export class DialogsController {
             ? ` · ${Math.max(1, defenderCount)}P SIEGE PROTOCOL`
             : isMonolith
               ? ` · ${teamList.length}P MONOLITH SIEGE`
-              : teamList.length > 0
-                ? ` · ${teamList.length}P SKIRMISH`
-                : '';
+              : isDoomsday
+                ? ` · ${teamList.length}P DOOMSDAY PROTOCOL`
+                : isNomadic
+                  ? ` · ${teamList.length}P NOMADIC PROTOCOL`
+                  : teamList.length > 0
+                    ? ` · ${teamList.length}P SKIRMISH`
+                    : '';
         mapChip.textContent = `${String(mapName || 'SECTOR').toUpperCase()}${countLabel}`;
         heroTeamsEl.appendChild(mapChip);
       }

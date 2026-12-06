@@ -25,6 +25,185 @@ import {
   type RgbTuple,
 } from './programsAndBuffers.js';
 
+const HIT_FLASH_COL: RgbTuple = [1.0, 0.94, 0.88];
+
+const _repairDroneOptsScratch = {
+  particleScale: 1.0,
+  reducedMotion: false,
+  coreColor: [0.3, 0.9, 1.0] as RgbTuple,
+};
+const _repairDroneInputScratch = {
+  id: 0,
+  x: 0,
+  y: 0,
+  z: 0,
+  groundY: 0,
+  phase: 'outbound' as string,
+  hitFlash: 0,
+  beamActive: false,
+  beamX: 0,
+  beamY: 0,
+  beamZ: 0,
+  weldGroundY: 0,
+  flight: null as unknown as RepairDroneFlightState,
+};
+const _repairStepOptsScratch = {
+  x: 0,
+  z: 0,
+  prevX: 0,
+  prevZ: 0,
+  simDt: SIM_DT,
+  simTime: 0,
+  seed: 0,
+};
+
+function pushMicroDroneFx(
+  ctx: RendererContext,
+  camera: CameraLike,
+  time: number,
+  mx: number,
+  my: number,
+  mz: number,
+  tx: number,
+  ty: number,
+  tz: number,
+  vxDir: number,
+  vzDir: number,
+  droneColor: RgbTuple,
+  beamColor: RgbTuple,
+  showBeam: boolean,
+  phaseSeed: number,
+  hitFlash = 0,
+  scaleMult = 1.0
+): void {
+  const fLen = Math.hypot(vxDir, vzDir) || 1;
+  const fx = vxDir / fLen;
+  const fz = vzDir / fLen;
+  const rx = fz;
+  const rz = -fx;
+
+  ctx._pushTaperedBeam(
+    mx - fx * 0.22 * scaleMult,
+    my,
+    mz - fz * 0.22 * scaleMult,
+    mx,
+    my,
+    mz,
+    0.004 * scaleMult,
+    0.018 * scaleMult,
+    camera,
+    beamColor,
+    1.1,
+    0.34,
+    1.0,
+    0,
+    phaseSeed
+  );
+
+  const auraSz = 0.115 * scaleMult;
+  const hullSz = 0.068 * scaleMult;
+  const coreSz = 0.044 * scaleMult;
+  const wingOff = 0.064 * scaleMult;
+  const flutter = Math.sin(time * 36.0 + phaseSeed * 17.3) * 0.014 * scaleMult;
+  const bodyCol = hitFlash > 0.1 ? HIT_FLASH_COL : droneColor;
+
+  ctx._pushBillboardQuad(mx, my, mz, auraSz, auraSz, camera, beamColor, 1.35, 0.26 + hitFlash * 0.35, 1.0);
+  ctx._pushBillboardQuad(mx, my, mz, hullSz, hullSz, camera, PALETTE.ink, 0.0, 0.92, 5.0);
+  ctx._pushBillboardQuad(mx, my + 0.008, mz, coreSz, coreSz, camera, bodyCol, 1.85 + hitFlash, 0.94, 1.0);
+
+  ctx._pushBillboardQuad(
+    mx + rx * wingOff,
+    my + 0.014 + flutter,
+    mz + rz * wingOff,
+    0.032 * scaleMult,
+    0.032 * scaleMult,
+    camera,
+    PALETTE.ink,
+    0.0,
+    0.88,
+    5.0
+  );
+  ctx._pushBillboardQuad(
+    mx - rx * wingOff,
+    my + 0.014 - flutter,
+    mz - rz * wingOff,
+    0.032 * scaleMult,
+    0.032 * scaleMult,
+    camera,
+    PALETTE.ink,
+    0.0,
+    0.88,
+    5.0
+  );
+  ctx._pushBillboardQuad(
+    mx + rx * wingOff,
+    my + 0.018 + flutter,
+    mz + rz * wingOff,
+    0.022 * scaleMult,
+    0.022 * scaleMult,
+    camera,
+    beamColor,
+    1.9,
+    0.9,
+    1.0
+  );
+  ctx._pushBillboardQuad(
+    mx - rx * wingOff,
+    my + 0.018 - flutter,
+    mz - rz * wingOff,
+    0.022 * scaleMult,
+    0.022 * scaleMult,
+    camera,
+    beamColor,
+    1.9,
+    0.9,
+    1.0
+  );
+
+  if (showBeam) {
+    ctx._pushTaperedBeam(
+      mx,
+      my - 0.02 * scaleMult,
+      mz,
+      tx,
+      ty,
+      tz,
+      0.042 * scaleMult,
+      0.165 * scaleMult,
+      camera,
+      beamColor,
+      2.15,
+      0.9,
+      17.0,
+      0,
+      phaseSeed
+    );
+    const weldPulse = (0.15 + 0.045 * Math.sin(time * 14.0 + phaseSeed * 11.0)) * scaleMult;
+    ctx._pushBillboardQuad(tx, ty + 0.02, tz, weldPulse, weldPulse, camera, beamColor, 2.1, 0.72, 1.0);
+    ctx._pushBillboardQuad(tx, ty + 0.02, tz, weldPulse * 1.35, weldPulse * 1.35, camera, beamColor, 1.7, 0.48, 3.0);
+
+    for (let m = 0; m < 3; m++) {
+      const moteT = (time * 1.65 + phaseSeed * 3.1 + m * 0.333) % 1.0;
+      const moteAng = moteT * 5.4 + m * ((Math.PI * 2) / 3) + phaseSeed * 6.0;
+      const spX = tx + Math.cos(moteAng) * 0.11 * scaleMult;
+      const spZ = tz + Math.sin(moteAng) * 0.11 * scaleMult;
+      const spY = ty + moteT * 0.32 * scaleMult;
+      ctx._pushBillboardQuad(
+        spX,
+        spY,
+        spZ,
+        0.036 * scaleMult,
+        0.036 * scaleMult,
+        camera,
+        beamColor,
+        2.1,
+        (1.0 - moteT) * 0.72,
+        1.0
+      );
+    }
+  }
+}
+
 export interface DustDevilAnchor {
   x: number;
   y: number;
@@ -65,7 +244,6 @@ const DUST_COL: RgbTuple = [0.76, 0.66, 0.52];
 const MOTH_COL: RgbTuple = [1.0, 0.92, 0.68];
 const CYAN_GLOW_COL: RgbTuple = [0.24, 0.94, 1.0];
 const AMBER_GLOW_COL: RgbTuple = [1.0, 0.68, 0.22];
-const HIT_FLASH_COL: RgbTuple = [1.0, 0.94, 0.88];
 const DRONE_ETHEREAL_CHITIN: RgbTuple = [0.42, 1.0, 0.74];
 const DRONE_ETHEREAL_GLASSBONE: RgbTuple = [0.35, 0.96, 1.0];
 const DRONE_ETHEREAL_DEFAULT: RgbTuple = [0.32, 0.95, 0.88];
@@ -659,11 +837,9 @@ export const fxDronesAndTrafficMethods = {
       repairDroneFlightByCtx.set(this, flightStates);
     }
     const simTime = (sim?.time ?? 0) + alpha * SIM_DT;
-    const droneOpts = {
-      particleScale: this.perfRelief?.particleScale ?? 1.0,
-      reducedMotion: isRenderReducedMotion(this),
-      coreColor: DRONE_CORE_DEFAULT,
-    };
+    _repairDroneOptsScratch.particleScale = this.perfRelief?.particleScale ?? 1.0;
+    _repairDroneOptsScratch.reducedMotion = isRenderReducedMotion(this);
+    _repairDroneOptsScratch.coreColor = DRONE_CORE_DEFAULT;
     for (let i = 0; i < repairDrones.length; i++) {
       const dr = repairDrones[i];
       if (!dr || dr.hp <= 0) continue;
@@ -683,210 +859,38 @@ export const fxDronesAndTrafficMethods = {
         flightStates.set(id, flight);
       }
       flight.seenAt = time;
-      stepRepairDroneFlight(flight, {
-        x: dr.x ?? dx,
-        z: dr.z ?? dz,
-        prevX: dr.prevX ?? dr.x ?? dx,
-        prevZ: dr.prevZ ?? dr.z ?? dz,
-        simDt: SIM_DT,
-        simTime,
-        seed: (Math.abs(id) % 97) / 97,
-      });
+      _repairStepOptsScratch.x = dr.x ?? dx;
+      _repairStepOptsScratch.z = dr.z ?? dz;
+      _repairStepOptsScratch.prevX = dr.prevX ?? dr.x ?? dx;
+      _repairStepOptsScratch.prevZ = dr.prevZ ?? dr.z ?? dz;
+      _repairStepOptsScratch.simTime = simTime;
+      _repairStepOptsScratch.seed = (Math.abs(id) % 97) / 97;
+      stepRepairDroneFlight(flight, _repairStepOptsScratch);
 
       const fName = strVal(sim?.teams?.[dr.team]?.faction) || 'ironbloom';
-      droneOpts.coreColor = this._getFactionFxPalette(fName).core || DRONE_CORE_DEFAULT;
+      _repairDroneOptsScratch.coreColor = this._getFactionFxPalette(fName).core || DRONE_CORE_DEFAULT;
       const beamX = dr.beamX ?? dx;
       const beamZ = dr.beamZ ?? dz;
       const weldGroundY = this.sampleTerrainHeight(beamX, beamZ);
-      pushDepotRepairDroneFx(
-        this,
-        camera,
-        time,
-        {
-          id,
-          x: dx,
-          y: dy,
-          z: dz,
-          groundY,
-          phase: dr.phase || 'outbound',
-          hitFlash: dr.hitFlash || 0,
-          beamActive: Boolean(dr.beamActive && dr.beamX !== undefined && dr.beamZ !== undefined),
-          beamX,
-          beamY: dr.beamY ?? weldGroundY + 0.8,
-          beamZ,
-          weldGroundY,
-          flight,
-        },
-        droneOpts
-      );
+      _repairDroneInputScratch.id = id;
+      _repairDroneInputScratch.x = dx;
+      _repairDroneInputScratch.y = dy;
+      _repairDroneInputScratch.z = dz;
+      _repairDroneInputScratch.groundY = groundY;
+      _repairDroneInputScratch.phase = dr.phase || 'outbound';
+      _repairDroneInputScratch.hitFlash = dr.hitFlash || 0;
+      _repairDroneInputScratch.beamActive = Boolean(dr.beamActive && dr.beamX !== undefined && dr.beamZ !== undefined);
+      _repairDroneInputScratch.beamX = beamX;
+      _repairDroneInputScratch.beamY = dr.beamY ?? weldGroundY + 0.8;
+      _repairDroneInputScratch.beamZ = beamZ;
+      _repairDroneInputScratch.weldGroundY = weldGroundY;
+      _repairDroneInputScratch.flight = flight;
+      pushDepotRepairDroneFx(this, camera, time, _repairDroneInputScratch, _repairDroneOptsScratch);
     }
     // Forget drones that died or left view a while ago (render memory only)
     if (flightStates.size > 0) {
       for (const [id, st] of flightStates) {
         if (time - st.seenAt > REPAIR_FLIGHT_FORGET_SEC || st.seenAt > time) flightStates.delete(id);
-      }
-    }
-
-    function pushMicroDroneFx(
-      ctx: RendererContext,
-      camera: CameraLike,
-      time: number,
-      mx: number,
-      my: number,
-      mz: number,
-      tx: number,
-      ty: number,
-      tz: number,
-      vxDir: number,
-      vzDir: number,
-      droneColor: RgbTuple,
-      beamColor: RgbTuple,
-      showBeam: boolean,
-      phaseSeed: number,
-      hitFlash = 0,
-      scaleMult = 1.0
-    ): void {
-      const fLen = Math.hypot(vxDir, vzDir) || 1;
-      const fx = vxDir / fLen;
-      const fz = vzDir / fLen;
-      const rx = fz;
-      const rz = -fx;
-
-      // Faint ethereal flight wake behind weaving micro-drone
-      ctx._pushTaperedBeam(
-        mx - fx * 0.22 * scaleMult,
-        my,
-        mz - fz * 0.22 * scaleMult,
-        mx,
-        my,
-        mz,
-        0.004 * scaleMult,
-        0.018 * scaleMult,
-        camera,
-        beamColor,
-        1.1,
-        0.34,
-        1.0,
-        0,
-        phaseSeed
-      );
-
-      // Tiny miniature fuselage (true-to-scale relative to units), ethereal aura halo, and twin flutter rotors
-      const auraSz = 0.115 * scaleMult;
-      const hullSz = 0.068 * scaleMult;
-      const coreSz = 0.044 * scaleMult;
-      const wingOff = 0.064 * scaleMult;
-      const flutter = Math.sin(time * 36.0 + phaseSeed * 17.3) * 0.014 * scaleMult;
-      const bodyCol = hitFlash > 0.1 ? HIT_FLASH_COL : droneColor;
-
-      ctx._pushBillboardQuad(mx, my, mz, auraSz, auraSz, camera, beamColor, 1.35, 0.26 + hitFlash * 0.35, 1.0);
-      ctx._pushBillboardQuad(mx, my, mz, hullSz, hullSz, camera, PALETTE.ink, 0.0, 0.92, 5.0);
-      ctx._pushBillboardQuad(mx, my + 0.008, mz, coreSz, coreSz, camera, bodyCol, 1.85 + hitFlash, 0.94, 1.0);
-
-      // Twin miniature winglet thrusters
-      ctx._pushBillboardQuad(
-        mx + rx * wingOff,
-        my + 0.014 + flutter,
-        mz + rz * wingOff,
-        0.032 * scaleMult,
-        0.032 * scaleMult,
-        camera,
-        PALETTE.ink,
-        0.0,
-        0.88,
-        5.0
-      );
-      ctx._pushBillboardQuad(
-        mx - rx * wingOff,
-        my + 0.014 - flutter,
-        mz - rz * wingOff,
-        0.032 * scaleMult,
-        0.032 * scaleMult,
-        camera,
-        PALETTE.ink,
-        0.0,
-        0.88,
-        5.0
-      );
-      ctx._pushBillboardQuad(
-        mx + rx * wingOff,
-        my + 0.018 + flutter,
-        mz + rz * wingOff,
-        0.022 * scaleMult,
-        0.022 * scaleMult,
-        camera,
-        beamColor,
-        1.9,
-        0.9,
-        1.0
-      );
-      ctx._pushBillboardQuad(
-        mx - rx * wingOff,
-        my + 0.018 - flutter,
-        mz - rz * wingOff,
-        0.022 * scaleMult,
-        0.022 * scaleMult,
-        camera,
-        beamColor,
-        1.9,
-        0.9,
-        1.0
-      );
-
-      if (showBeam) {
-        // Ethereal shimmering nanite repair cone from tiny drone emitter down to hull weld spot
-        ctx._pushTaperedBeam(
-          mx,
-          my - 0.02 * scaleMult,
-          mz,
-          tx,
-          ty,
-          tz,
-          0.042 * scaleMult,
-          0.165 * scaleMult,
-          camera,
-          beamColor,
-          2.15,
-          0.9,
-          17.0,
-          0,
-          phaseSeed
-        );
-        const weldPulse = (0.15 + 0.045 * Math.sin(time * 14.0 + phaseSeed * 11.0)) * scaleMult;
-        ctx._pushBillboardQuad(tx, ty + 0.02, tz, weldPulse, weldPulse, camera, beamColor, 2.1, 0.72, 1.0);
-        ctx._pushBillboardQuad(
-          tx,
-          ty + 0.02,
-          tz,
-          weldPulse * 1.35,
-          weldPulse * 1.35,
-          camera,
-          beamColor,
-          1.7,
-          0.48,
-          3.0
-        );
-
-        // Three tiny rising nanite motes around weld target
-        for (let m = 0; m < 3; m++) {
-          const moteT = (time * 1.65 + phaseSeed * 3.1 + m * 0.333) % 1.0;
-          const moteAng = moteT * 5.4 + m * ((Math.PI * 2) / 3) + phaseSeed * 6.0;
-          const spX = tx + Math.cos(moteAng) * 0.11 * scaleMult;
-          const spZ = tz + Math.sin(moteAng) * 0.11 * scaleMult;
-          const spY = ty + moteT * 0.32 * scaleMult;
-          ctx._pushBillboardQuad(
-            spX,
-            spY,
-            spZ,
-            0.036 * scaleMult,
-            0.036 * scaleMult,
-            camera,
-            beamColor,
-            2.1,
-            (1.0 - moteT) * 0.72,
-            1.0
-          );
-        }
       }
     }
 

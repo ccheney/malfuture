@@ -534,7 +534,7 @@ export function renderMinimapLensOverlay(
           : 1;
       const targetW = Math.max(1, Math.round(W * dpr));
       const targetH = Math.max(1, Math.round(H * dpr));
-      const cacheKey = `${crystalVer}:${fogVer}:${effectiveIgnore ? 1 : 0}:${W}x${H}:${dpr}:${playerTeam}`;
+      const cacheKey = `${sim.map?.id || ''}:${sim.map?.seed ?? ''}:${crystalVer}:${fogVer}:${effectiveIgnore ? 1 : 0}:${W}x${H}:${dpr}:${playerTeam}`;
       const hasDoc = typeof document !== 'undefined';
 
       const drawClusters = (targetCtx: CanvasRenderingContext2D): void => {
@@ -1257,9 +1257,10 @@ export class HudV2 {
     lens: string,
     W: number,
     H: number,
-    timeSec = 0
+    timeSec = 0,
+    ignoreFog = false
   ): void {
-    return renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec);
+    return renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec, ignoreFog);
   }
 
   renderMinimapLensOverlay(
@@ -1268,9 +1269,10 @@ export class HudV2 {
     lens: string = this.activeLens,
     W = 228,
     H = 228,
-    timeSec = 0
+    timeSec = 0,
+    ignoreFog = false
   ): void {
-    return renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec);
+    return renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec, ignoreFog);
   }
 
   _setText(key: string, el: HTMLElement | null, val: string): void {
@@ -2893,6 +2895,7 @@ export class HudV2 {
     this._marketOpen = false;
     this._domCache.docChoicesKey = null;
     this._domCache.hasCmdBar = false;
+    _econLensKey = '';
     this._setHidden('cmdBarHide', this.commandBarEl, true);
     this._setHidden('dirRowHide', this.directivesRowEl, true);
     this._setHidden('docStripHide', this.doctrineStripEl, true);

@@ -1231,8 +1231,8 @@ export const entityPassMethods = {
         uScale,
         encodeObjectId(objCounter++),
         this._getEntityTeamColors(sim, u),
-        1.0,
         vetStyle.emissiveBoost,
+        1.0,
         hitFlash,
         hitPitch,
         hitRoll
