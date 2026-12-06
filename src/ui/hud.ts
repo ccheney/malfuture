@@ -3688,6 +3688,17 @@ export class HUDController {
     ro.observe(chips);
     ro.observe(column);
     window.addEventListener('resize', fit);
+    // A new --hud-scale (Settings, mid-match) zooms the column without resizing what the
+    // ResizeObserver watches, so fit again once the new scale has laid out.
+    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      let lastScale = document.documentElement.style.getPropertyValue('--hud-scale');
+      new MutationObserver(() => {
+        const scale = document.documentElement.style.getPropertyValue('--hud-scale');
+        if (scale === lastScale) return;
+        lastScale = scale;
+        requestAnimationFrame(fit);
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+    }
   }
 
   _bindEvents(): void {
@@ -4214,6 +4225,18 @@ export class HUDController {
       }, 2400);
     }
     this.showToast(toastMsg, 2400);
+  }
+
+  /** Updates the tooltip of each built inspector action button in place, so a hovered button keeps its node. */
+  _syncExpActionTitles(actions: readonly { id: string; title?: string }[]): void {
+    const host = this._expActionsEl;
+    if (!host) return;
+    for (const a of actions) {
+      const btn = host.querySelector<HTMLButtonElement>(`button[data-action-id="${a.id}"]`);
+      if (!btn) continue;
+      const title = a.title || '';
+      if (btn.title !== title) btn.title = title;
+    }
   }
 
   triggerInspectorAction(actionId: string): boolean {
@@ -7708,6 +7731,8 @@ export class HUDController {
               : `${phaseLabel} · ${activeLaunchpadCtrl.pct}%`;
         this._launchpadProgFillEl.style.width = `${activeLaunchpadCtrl.pct}%`;
       }
+      // Titles carry live amounts (the Advance Monolith shortfall) that the rebuild key leaves out.
+      this._syncExpActionTitles(extras.actions);
     }
 
     if (this.inspectorActionsEl) {
