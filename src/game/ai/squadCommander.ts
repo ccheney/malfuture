@@ -113,6 +113,8 @@ export interface ReserveCheckOptions {
   allowVault?: boolean;
   allowFlank?: boolean;
   allowEscort?: boolean;
+  allowMcvEscort?: boolean;
+  allowMcvIntercept?: boolean;
 }
 
 const CRITICAL_LOCKDOWN_TYPES = new Set([
@@ -313,6 +315,8 @@ export class AISquadCommander {
   ambushUnitIds: Set<number>;
   coverUnitIds: Set<number>;
   leviathanEscortIds: Map<number, number>;
+  mcvEscortIds: Set<number>;
+  mcvInterceptIds: Set<number>;
   kitingCooldowns: Map<number, number>;
   relayAvoidUntil: Map<number, number>;
   _exploreLandmarks: ExploreLandmark[] | null;
@@ -370,6 +374,8 @@ export class AISquadCommander {
     this.ambushUnitIds = new Set();
     this.coverUnitIds = new Set();
     this.leviathanEscortIds = new Map();
+    this.mcvEscortIds = new Set();
+    this.mcvInterceptIds = new Set();
     this.kitingCooldowns = new Map();
     this.relayAvoidUntil = new Map();
 
@@ -542,6 +548,8 @@ export class AISquadCommander {
     if (!options.allowVault && this.vaultRaidAssignments.has(unitId)) return true;
     if (!options.allowFlank && this.flankAssignments.has(unitId)) return true;
     if (!options.allowEscort && this.leviathanEscortIds.has(unitId)) return true;
+    if (!options.allowMcvEscort && this.mcvEscortIds.has(unitId)) return true;
+    if (!options.allowMcvIntercept && this.mcvInterceptIds.has(unitId)) return true;
     return false;
   }
 
@@ -559,6 +567,7 @@ export class AISquadCommander {
     this.ambushUnitIds.delete(unitId);
     this.coverUnitIds.delete(unitId);
     this.leviathanEscortIds.delete(unitId);
+    this.mcvInterceptIds.delete(unitId);
   }
 
   _pruneState(
@@ -755,6 +764,20 @@ export class AISquadCommander {
       }
     }
 
+    for (const id of this.mcvEscortIds) {
+      const u = liveUnits.get(id);
+      if (!u || this.retreatingUnitIds.has(id) || u.hasRelicId != null) {
+        this.mcvEscortIds.delete(id);
+      }
+    }
+
+    for (const id of this.mcvInterceptIds) {
+      const u = liveUnits.get(id);
+      if (!u || this.retreatingUnitIds.has(id) || u.state === 'IDLE') {
+        this.mcvInterceptIds.delete(id);
+      }
+    }
+
     for (const id of this.lastWaveIds) {
       const u = liveUnits.get(id);
       if (!u || u.state === 'IDLE') this.lastWaveIds.delete(id);
@@ -823,8 +846,14 @@ export class AISquadCommander {
     // 3. Repair retreat micro on Hard/Brutal/Unfair (and Normal+ Monolith Defender) (< 32% HP -> > 70% HP)
     this._handleRetreatMicro(myBuildings, myUnits, siegeCtx);
 
+    // 3b. Nomadic Protocol: MCV Escort (combat + towrig), Sudden Death MCV recall/defense, and enemy MCV interception
+    this._handleNomadicMcvProtectionAndEscort(myBuildings, myUnits, visible.units, perceptionSnap, brainState);
+
     // 4. Base defense, harvester protection & Monolith Defender surgical counter-sallies
     this._handleDefense(myBuildings, myUnits, visible.units, perceptionSnap, influenceMap, home, siegeCtx);
+
+    // 4b. Nomadic Protocol: intercept spotted enemy MCVs in transit (strictly FoW-gated)
+    this._handleNomadicMcvIntercept(myUnits, visible.units, perceptionSnap, brainState);
 
     // 5. Sleeper spring, Compound Lockdown & Commander Powers
     this._handleTacticalAbilitiesAndPowers(teamState, myBuildings, visible.units, fog, perceptionSnap, home);
@@ -865,7 +894,7 @@ export class AISquadCommander {
     this._handleTacticalChokes(myUnits, visible.units, perceptionSnap, influenceMap, home);
 
     // 11. Non-aggressive recon scouting ({ attackMove: false }, max 1-2 scouts)
-    this._handleScouting(teamState, myUnits, fog, perceptionSnap, home);
+    this._handleScouting(teamState, myUnits, fog, perceptionSnap, home, brainState);
 
     // 12. Cache & Guarded Vault raiding (>= 3 units for guarded vaults)
     this._handleCachesAndVaults(teamState, myUnits, fog, perceptionSnap);
@@ -1007,6 +1036,272 @@ export class AISquadCommander {
         }
       }
       break;
+    }
+  }
+
+  _handleNomadicMcvProtectionAndEscort(
+    myBuildings: AIBuildingState[],
+    myUnits: AIUnitState[],
+    visibleUnits: VisibleEnemyLike[],
+    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
+    brainState: AIBrainState | null | undefined
+  ): void {
+    const nom = perceptionSnap?.nomadicIntel;
+    const nomadicActive = Boolean(nom?.active || this.sim?.gameMode === 'nomadic_mcv');
+    if (!nomadicActive) {
+      this.mcvEscortIds.clear();
+      return;
+    }
+
+    const mcvUnits = myUnits.filter((u) => u.type === 'mcv' || u.isMcv || UNITS[u.type]?.isMcv);
+    const packingYards = myBuildings.filter((b) => b.type === 'yard' && b.packing);
+    const deployingYards = myBuildings.filter((b) => b.type === 'yard' && (b.buildProgress ?? 1.0) < 1.0);
+    const anchors: Array<{ id: number; x: number; z: number; state?: string }> = [
+      ...mcvUnits,
+      ...packingYards,
+      ...(brainState?.migrationPhase === 'deploying' || brainState?.mcvEmergency ? deployingYards : []),
+    ];
+
+    if (anchors.length === 0) {
+      this.mcvEscortIds.clear();
+      return;
+    }
+
+    const emergencyRecall = Boolean(nom?.suddenDeathMcv && (nom?.ownMcvThreatened || brainState?.mcvEmergency));
+    const phase = brainState?.migrationPhase;
+    const isMigrating =
+      packingYards.length > 0 ||
+      phase === 'preparing' ||
+      phase === 'packing' ||
+      phase === 'transit' ||
+      phase === 'deploying' ||
+      (mcvUnits.length > 0 &&
+        (!nom?.hasYard || mcvUnits.some((m) => m.state === 'MOVING')) &&
+        (this.sim.time || 0) > 4.0);
+
+    if (!emergencyRecall && !isMigrating) {
+      this.mcvEscortIds.clear();
+      return;
+    }
+
+    const anchor = mcvUnits[0] || packingYards[0] || anchors[0];
+    const hasDeployedYard = Boolean(nom?.hasYard && packingYards.length === 0);
+
+    // 1. Recruit & keep Tow-Rigs tightly paired to the MCV for field repair
+    const towRigs = myUnits.filter(
+      (u) =>
+        (u.type === 'towrig' || UNITS[u.type]?.isTowRig) && !this.retreatingUnitIds.has(u.id) && u.hasRelicId == null
+    );
+    const maxRigs = hasDeployedYard ? 1 : towRigs.length;
+    const escortRigs: AIUnitState[] = [];
+    for (let i = 0; i < towRigs.length && escortRigs.length < maxRigs; i++) {
+      const rig = towRigs[i];
+      this.mcvEscortIds.add(rig.id);
+      this._releaseUnitFromNonCriticalRoles(rig.id);
+      escortRigs.push(rig);
+    }
+
+    // 2. Recruit Combat Escorts (all non-scout combat units under Sudden Death sole-MCV transit or emergency)
+    const combatUnits = myUnits.filter(
+      (u) => isCombatUnit(u) && !this.retreatingUnitIds.has(u.id) && u.hasRelicId == null
+    );
+    const desiredEscorts = emergencyRecall
+      ? combatUnits.length
+      : !hasDeployedYard
+        ? Math.max(0, combatUnits.length)
+        : Math.min(6, Math.max(2, Math.floor(combatUnits.length * 0.5)));
+
+    const escorts: AIUnitState[] = [];
+    for (let i = 0; i < combatUnits.length; i++) {
+      const u = combatUnits[i];
+      if (this.mcvEscortIds.has(u.id)) {
+        if (emergencyRecall) {
+          this._releaseUnitFromNonCriticalRoles(u.id);
+          this.lastWaveIds.delete(u.id);
+        }
+        escorts.push(u);
+      }
+    }
+
+    if (escorts.length < desiredEscorts) {
+      const candidates = combatUnits
+        .filter((u) => {
+          if (this.mcvEscortIds.has(u.id)) return false;
+          if (!emergencyRecall && this.scoutingUnitIds.has(u.id) && u.type === 'scout') return false;
+          if (emergencyRecall) return true;
+          return (
+            u.state === 'IDLE' ||
+            !this._isUnitReserved(u.id, { allowMcvEscort: true, allowDefending: !hasDeployedYard })
+          );
+        })
+        .sort((a, b) => dist2D(a.x, a.z, anchor.x, anchor.z) - dist2D(b.x, b.z, anchor.x, anchor.z));
+
+      for (let i = 0; i < candidates.length && escorts.length < desiredEscorts; i++) {
+        const u = candidates[i];
+        this._releaseUnitFromNonCriticalRoles(u.id);
+        this.lastWaveIds.delete(u.id);
+        if (!hasDeployedYard || emergencyRecall) this.activeDefendingIds.delete(u.id);
+        this.mcvEscortIds.add(u.id);
+        escorts.push(u);
+      }
+    }
+
+    // 3. Keep Tow-Rigs within towRange (6.5u) for continuous MCV field-repair
+    const anchorMoving = anchor.state === 'MOVING' || anchor.state === 'ATTACK_MOVE';
+    const rigMoveIds: number[] = [];
+    for (let i = 0; i < escortRigs.length; i++) {
+      const rig = escortRigs[i];
+      const d = dist2D(rig.x, rig.z, anchor.x, anchor.z);
+      if (d > 5.5 && (rig.state === 'IDLE' || anchorMoving || d > 9.5)) {
+        rigMoveIds.push(rig.id);
+      }
+    }
+    if (rigMoveIds.length > 0) {
+      this.sim.issueMove?.(rigMoveIds, anchor.x, anchor.z, { attackMove: false });
+    }
+
+    if (escorts.length === 0) return;
+
+    // 4. Defend MCV against nearby visible threats or maintain tight escort formation
+    const threatRadius = emergencyRecall ? 28 : 17;
+    let nearestThreat: VisibleEnemyLike | null = null;
+    let bestThreatScore = Infinity;
+    for (let i = 0; i < visibleUnits.length; i++) {
+      const e = visibleUnits[i];
+      const d = dist2D(e.x, e.z, anchor.x, anchor.z);
+      if (d <= threatRadius && d < bestThreatScore) {
+        bestThreatScore = d;
+        nearestThreat = e;
+      }
+    }
+
+    if (nearestThreat) {
+      const attackers: number[] = [];
+      const fallbackIds: number[] = [];
+      for (let i = 0; i < escorts.length; i++) {
+        const u = escorts[i];
+        if (emergencyRecall && dist2D(u.x, u.z, anchor.x, anchor.z) > 26) {
+          fallbackIds.push(u.id);
+          continue;
+        }
+        if ((!nearestThreat.flying || u.weapon?.canHitAir) && u.attackTargetId !== nearestThreat.id) {
+          attackers.push(u.id);
+        }
+      }
+      if (fallbackIds.length > 0) {
+        this.sim.issueMove?.(fallbackIds, anchor.x, anchor.z, { attackMove: false });
+      }
+      if (attackers.length > 0) {
+        this.sim.issueAttack?.(attackers, nearestThreat.id);
+      }
+      return;
+    }
+
+    if (emergencyRecall && nom?.ownMcvThreatPos) {
+      const recallMove: number[] = [];
+      const rallyAttack: number[] = [];
+      for (let i = 0; i < escorts.length; i++) {
+        const u = escorts[i];
+        const d = dist2D(u.x, u.z, anchor.x, anchor.z);
+        if (d > 14) recallMove.push(u.id);
+        else if (u.state === 'IDLE') rallyAttack.push(u.id);
+      }
+      if (recallMove.length > 0) {
+        this.sim.issueMove?.(recallMove, anchor.x, anchor.z, { attackMove: false });
+      }
+      if (rallyAttack.length > 0) {
+        this.sim.issueMove?.(rallyAttack, nom.ownMcvThreatPos.x, nom.ownMcvThreatPos.z, { attackMove: true });
+      }
+      return;
+    }
+
+    // Normal escorted transit: keep combat ring tight around MCV
+    const tightDist = 9.5;
+    const recallIds: number[] = [];
+    const shadowIds: number[] = [];
+    for (let i = 0; i < escorts.length; i++) {
+      const u = escorts[i];
+      const d = dist2D(u.x, u.z, anchor.x, anchor.z);
+      if (d > 15 && (u.state === 'IDLE' || anchorMoving || d > 20)) {
+        recallIds.push(u.id);
+      } else if (d > tightDist && (u.state === 'IDLE' || anchorMoving)) {
+        shadowIds.push(u.id);
+      }
+    }
+    if (recallIds.length > 0) {
+      this.sim.issueMove?.(recallIds, anchor.x, anchor.z, { attackMove: false });
+    }
+    if (shadowIds.length > 0) {
+      this.sim.issueMove?.(shadowIds, anchor.x, anchor.z, { attackMove: true });
+    }
+  }
+
+  _handleNomadicMcvIntercept(
+    myUnits: AIUnitState[],
+    visibleUnits: VisibleEnemyLike[],
+    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
+    brainState: AIBrainState | null | undefined
+  ): void {
+    const nom = perceptionSnap?.nomadicIntel;
+    if (!nom?.active || !nom.hasYard || brainState?.mcvEmergency || nom.ownMcvThreatened) return;
+    const spottedMcvs = nom.spottedEnemyMcvs;
+    if (!Array.isArray(spottedMcvs) || spottedMcvs.length === 0) return;
+
+    const myBlds =
+      Array.isArray(perceptionSnap?.myBuildings) && perceptionSnap.myBuildings.length > 0
+        ? perceptionSnap.myBuildings
+        : this._myBuildingsBuf;
+    const myYards = myBlds.filter((b) => b.type === 'yard');
+    const refX = myYards[0]?.x ?? WORLD_SIZE * 0.5;
+    const refZ = myYards[0]?.z ?? WORLD_SIZE * 0.5;
+    const sorted = [...spottedMcvs].sort((a, b) => dist2D(a.x, a.z, refX, refZ) - dist2D(b.x, b.z, refX, refZ));
+    const targetMcv = sorted[0];
+    if (!targetMcv) return;
+
+    const visMcv = visibleUnits.find((e) => e.id === targetMcv.id);
+
+    // Keep garrison reserve at home unless the spotted enemy MCV is already near our base
+    const nearHome = dist2D(targetMcv.x, targetMcv.z, refX, refZ) <= 45;
+    const available = myUnits.filter(
+      (u) =>
+        isCombatUnit(u) &&
+        !this.retreatingUnitIds.has(u.id) &&
+        !this.mcvEscortIds.has(u.id) &&
+        !this.activeDefendingIds.has(u.id) &&
+        u.hasRelicId == null &&
+        (u.state === 'IDLE' || this.mcvInterceptIds.has(u.id)) &&
+        !this._isUnitReserved(u.id, { allowMcvIntercept: true })
+    );
+    const keepHome = nearHome ? 0 : Math.min(this.garrisonReserve, Math.max(0, available.length - 3));
+    const pool = available
+      .sort((a, b) => {
+        const fastA =
+          a.type === 'skimmer' || a.type === 'gunship' || a.type === 'scout' ? -25 : a.type === 'tank' ? -10 : 0;
+        const fastB =
+          b.type === 'skimmer' || b.type === 'gunship' || b.type === 'scout' ? -25 : b.type === 'tank' ? -10 : 0;
+        return (
+          fastA + dist2D(a.x, a.z, targetMcv.x, targetMcv.z) - (fastB + dist2D(b.x, b.z, targetMcv.x, targetMcv.z))
+        );
+      })
+      .slice(0, Math.max(0, Math.min(6, available.length - keepHome)));
+
+    if (pool.length < 2) return;
+
+    for (let i = 0; i < pool.length; i++) {
+      this._releaseUnitFromNonCriticalRoles(pool[i].id);
+      this.mcvInterceptIds.add(pool[i].id);
+    }
+
+    if (visMcv) {
+      const needAtk = pool.filter((u) => u.attackTargetId !== visMcv.id).map((u) => u.id);
+      if (needAtk.length > 0) this.sim.issueAttack?.(needAtk, visMcv.id);
+    } else {
+      const needMove = pool
+        .filter((u) => u.state === 'IDLE' && dist2D(u.x, u.z, targetMcv.x, targetMcv.z) > 6.0)
+        .map((u) => u.id);
+      if (needMove.length > 0) {
+        this.sim.issueMove?.(needMove, targetMcv.x, targetMcv.z, { attackMove: true });
+      }
     }
   }
 
@@ -1520,7 +1815,10 @@ export class AISquadCommander {
   ): void {
     const rigs = myUnits.filter(
       (u) =>
-        (u.type === 'towrig' || UNITS[u.type]?.isTowRig) && !this.retreatingUnitIds.has(u.id) && u.hasRelicId == null
+        (u.type === 'towrig' || UNITS[u.type]?.isTowRig) &&
+        !this.retreatingUnitIds.has(u.id) &&
+        !this.mcvEscortIds.has(u.id) &&
+        u.hasRelicId == null
     );
     if (rigs.length === 0) return;
 
@@ -1940,6 +2238,24 @@ export class AISquadCommander {
       knownGuards.some((g) => g && dist2D(pt.x, pt.z, g.x, g.z) < 16);
 
     const landmarks = this._ensureExploreLandmarks(home.x, home.z);
+
+    // Nomadic Protocol: prioritize scouting unvisited global Oasis Bloom / Drop-Pod radar pings
+    const nom = perceptionSnap?.nomadicIntel;
+    if (nom?.active && Array.isArray(nom.knownOasisPings) && nom.knownOasisPings.length > 0) {
+      const unvisitedPings = nom.knownOasisPings
+        .filter((p) => {
+          if (!p || p.explored) return false;
+          if (fog && typeof fog.isWorldExplored === 'function' && fog.isWorldExplored(p.x, p.z)) return false;
+          const key = `${Math.round(p.x / 8) * 8},${Math.round(p.z / 8) * 8}`;
+          const lastVisit = this._visitedSectors.get(key) ?? -Infinity;
+          if ((this.sim.time || 0) - lastVisit <= 35) return false;
+          return !nearKnownGuard({ x: p.x, z: p.z, kind: 'oasis' });
+        })
+        .sort((a, b) => dist2D(a.x, a.z, home.x, home.z) - dist2D(b.x, b.z, home.x, home.z));
+      if (unvisitedPings.length > 0) {
+        return { x: unvisitedPings[0].x, z: unvisitedPings[0].z, kind: 'oasis' };
+      }
+    }
     const unexplored: ExploreLandmark[] = [];
     for (let i = 0; i < landmarks.length; i++) {
       const pt = landmarks[i];
@@ -2005,17 +2321,27 @@ export class AISquadCommander {
     myUnits: AIUnitState[],
     fog: AIFogLike | null,
     perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
-    home: { x: number; z: number }
+    home: { x: number; z: number },
+    brainState?: AIBrainState | null
   ): void {
-    if ((this.sim.time || 0) < this._getScoutGraceSec(teamState)) {
+    const nom = perceptionSnap?.nomadicIntel;
+    const hasOasisPing = Boolean(nom?.active && nom.knownOasisPings.some((p) => p && !p.explored));
+    const urgentBasinRecon = Boolean(nom?.active && brainState?.needsBasinRecon);
+    const baseGrace = this._getScoutGraceSec(teamState);
+    const effGrace = urgentBasinRecon || hasOasisPing ? 0 : baseGrace;
+    if ((this.sim.time || 0) < effGrace) {
       this.scoutTimer = this.scoutInterval;
       return;
     }
 
     const maxScouts = this.difficulty === 'easy' ? 1 : 2;
     if (this.scoutingUnitIds.size >= maxScouts) return;
-    if (this.scoutTimer < this.scoutInterval && this.scoutingUnitIds.size > 0) return;
-    if (this.scoutTimer < this.scoutInterval * 0.5) return;
+    if (!hasOasisPing && !urgentBasinRecon) {
+      if (this.scoutTimer < this.scoutInterval && this.scoutingUnitIds.size > 0) return;
+      if (this.scoutTimer < this.scoutInterval * 0.5) return;
+    } else if (this.scoutTimer < 4.0 && this.scoutingUnitIds.size > 0) {
+      return;
+    }
 
     const combatCount = myUnits.filter((u) => isCombatUnit(u)).length;
     const findCandidate = (): AIUnitState | null => {
@@ -2023,10 +2349,14 @@ export class AISquadCommander {
         (u) => u.type === 'scout' && u.state === 'IDLE' && u.hasRelicId == null && !this._isUnitReserved(u.id)
       );
       if (scoutUnit) return scoutUnit;
-      if (this.difficulty !== 'easy' && combatCount >= 5) {
+      if (urgentBasinRecon || (hasOasisPing && combatCount >= 2) || (this.difficulty !== 'easy' && combatCount >= 5)) {
         return (
           myUnits.find(
-            (u) => u.type === 'droid' && u.state === 'IDLE' && u.hasRelicId == null && !this._isUnitReserved(u.id)
+            (u) =>
+              (u.type === 'droid' || u.type === 'skimmer' || u.type === 'gunship') &&
+              u.state === 'IDLE' &&
+              u.hasRelicId == null &&
+              !this._isUnitReserved(u.id)
           ) || null
         );
       }
@@ -3202,6 +3532,17 @@ export class AISquadCommander {
       this.waveTimer = 0;
       return;
     }
+    const nom = perceptionSnap?.nomadicIntel;
+    if (
+      nom?.active &&
+      (brainState?.mcvEmergency ||
+        !nom.hasYard ||
+        brainState?.migrationPhase === 'packing' ||
+        brainState?.migrationPhase === 'transit')
+    ) {
+      this.waveTimer = 0;
+      return;
+    }
 
     const allInPush = Boolean(brainState?.allInPush);
     const attackGraceSec = this._getAttackGraceSec(teamState);
@@ -3473,7 +3814,13 @@ export class AISquadCommander {
     refZ: number,
     perceptionSnap?: Partial<AIPerceptionSnapshot> | null
   ): number {
-    const base = FOCUS_PRIORITY[entity.type] ?? 40;
+    const isNomadic = Boolean(perceptionSnap?.nomadicIntel?.active || this.sim?.gameMode === 'nomadic_mcv');
+    const base =
+      isNomadic && entity.type === 'mcv'
+        ? perceptionSnap?.nomadicIntel?.suddenDeathMcv !== false
+          ? 125
+          : 105
+        : (FOCUS_PRIORITY[entity.type] ?? 40);
     const hpFrac = (entity.hp || 1) / Math.max(1, entity.maxHp || 1);
     const finishBonus = (1 - hpFrac) * 28;
     const distPen = dist2D(entity.x, entity.z, refX, refZ) * 0.6;

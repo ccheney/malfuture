@@ -145,6 +145,7 @@ export interface AIScrapField {
   x?: number;
   z?: number;
   amount?: number;
+  maxAmount?: number;
 }
 
 export interface AIRelicRecord {
@@ -272,6 +273,59 @@ export interface AISimulationLike {
   time?: number;
   gameOver?: boolean;
   gameMode?: string;
+  nomadicConfig?: {
+    depletionRate?: string;
+    suddenDeathMcv?: boolean;
+    maxYardCount?: number;
+    buildingCap?: number;
+    packDurationSec?: number;
+    salvageRefundMult?: number;
+  } | null;
+  nomadic?: {
+    active?: boolean;
+    reserveScale?: number;
+    config?: {
+      depletionRate?: string;
+      suddenDeathMcv?: boolean;
+      maxYardCount?: number;
+      buildingCap?: number;
+      packDurationSec?: number;
+      salvageRefundMult?: number;
+    };
+    activeOases?: Array<{ id?: number | string; x: number; z: number; exposed?: boolean; pinged?: boolean }>;
+    oases?: Array<{ id?: number | string; x: number; z: number; exposed?: boolean; pinged?: boolean }>;
+    getState?: () => {
+      active?: boolean;
+      reserveScale?: number;
+      config?: {
+        suddenDeathMcv?: boolean;
+        maxYardCount?: number;
+        buildingCap?: number;
+        packDurationSec?: number;
+        salvageRefundMult?: number;
+      };
+      activeOases?: Array<{ id?: number | string; x: number; z: number; exposed?: boolean; pinged?: boolean }>;
+    };
+  } | null;
+  alertPings?: Array<{
+    id?: number | string;
+    kind?: string;
+    x?: number;
+    z?: number;
+    label?: string;
+    cue?: string | null;
+    time?: number;
+    life?: number;
+  }>;
+  _lastAlertPing?: {
+    x?: number;
+    z?: number;
+    kind?: string;
+    label?: string;
+    cue?: string | null;
+    time?: number;
+  } | null;
+  alerts?: Array<{ type?: string; message?: string; x?: number; z?: number; team?: number; time?: number }>;
   monolithSiege?: {
     active?: boolean;
     clockRemainingSec?: number;
@@ -306,6 +360,7 @@ export interface AISimulationLike {
     seed?: number;
     biomes?: Uint8Array;
     walkGrid?: Uint8Array;
+    initialCrystals?: Array<{ tx: number; tz: number; amount: number; variant?: number }>;
     spawns?: Array<{ tx: number; tz: number; x?: number; z?: number; [key: string]: unknown }>;
     roleSpawns?: {
       defender?: Array<{ tx: number; tz: number; x?: number; z?: number; [key: string]: unknown }>;
@@ -330,6 +385,8 @@ export interface AISimulationLike {
   crystalSim?: {
     amount?: Uint8Array;
     variant?: Uint8Array;
+    activeCrystalTiles?: Int32Array;
+    activeCrystalCount?: number;
   } | null;
   pathfinder?: {
     buildingGrid?: Uint8Array;
@@ -464,6 +521,8 @@ export interface AISimulationLike {
   canQueueResearch?: (team: number, id: string) => boolean;
   queueResearch?: (team: number, id: string) => boolean;
   upgradeYard?: (team: number, buildingId: number) => boolean;
+  startPackYard?: (team: number, buildingId: number) => boolean;
+  sellBuilding?: (team: number, buildingId: number) => boolean;
   canDeployMcvAt?: (team: number, tx: number, tz: number, ignoreUnitId?: number | null) => boolean;
   deployMcv?: (team: number, unitId: number) => AIBuildingState | boolean | null;
   launchpadAction?: (
@@ -510,6 +569,7 @@ export interface KnownEnemyUnit {
   hpEst: number;
   maxHp: number;
   isHarvester: boolean;
+  isMcv?: boolean;
   inCover?: boolean;
   coverDamageMult?: number;
 }
@@ -830,11 +890,55 @@ export function getMonolithSiegeContext(
   };
 }
 
+export interface NomadicLocalReserves {
+  homeX: number;
+  homeZ: number;
+  vitrixRemaining: number;
+  vitrixBaseline: number;
+  vitrixPct: number;
+  scrapRemaining: number;
+  scrapBaseline: number;
+  scrapPct: number;
+  combinedPct: number;
+  depleted: boolean;
+}
+
+export interface KnownOasisPing {
+  id: string | number;
+  x: number;
+  z: number;
+  kind: string;
+  label: string;
+  time: number;
+  explored: boolean;
+  exploredAt: number;
+}
+
+export interface NomadicPerceptionIntel {
+  active: boolean;
+  suddenDeathMcv: boolean;
+  maxYardCount: number;
+  buildingCap: number;
+  salvageRefundMult: number;
+  packDurationSec: number;
+  hasYard: boolean;
+  hasMcv: boolean;
+  yardCount: number;
+  mcvCount: number;
+  nonWallBuildingCount: number;
+  localReserves: NomadicLocalReserves | null;
+  knownOasisPings: KnownOasisPing[];
+  spottedEnemyMcvs: KnownEnemyUnit[];
+  ownMcvThreatened: boolean;
+  ownMcvThreatPos: { x: number; z: number } | null;
+}
+
 export interface AIPerceptionSnapshot {
   time: number;
   team: number;
   fog: AIFogLike | null;
   siegeContext?: MonolithSiegeContext | null;
+  nomadicIntel?: NomadicPerceptionIntel | null;
   myBuildings: AIBuildingState[];
   myUnits: AIUnitState[];
   knownEnemyBuildings: Map<number, KnownEnemyBuilding>;
@@ -1018,6 +1122,12 @@ export class AIPerception {
   _waystationMap: Map<number | string, KnownWaystation>;
   _cargoDropMap: Map<number | string, KnownCargoDrop>;
   _scrapFieldMap: Map<number | string, KnownScrapField>;
+  _scrapBaselines: Map<number | string, { x: number; z: number; maxAmount: number }>;
+  _oasisPingMap: Map<string | number, KnownOasisPing>;
+  _exploredCrystalAmount: Int16Array;
+  _exploredCrystalPeak: Uint8Array;
+  _initialCrystalAmountByIdx: Uint8Array | null;
+  _initialCrystalMapRef: AISimulationLike['map'] | null;
   _wreckageMap: Map<number, KnownWreckage>;
   _crashedHulkMap: Map<number, KnownCrashedHulk>;
   knownRelics: KnownRelic[];
@@ -1039,6 +1149,8 @@ export class AIPerception {
   knownWaystations: KnownWaystation[];
   knownCargoDrops: KnownCargoDrop[];
   knownScrapFields: KnownScrapField[];
+  knownOasisPings: KnownOasisPing[];
+  nomadicIntel: NomadicPerceptionIntel | null;
   knownWreckage: KnownWreckage[];
   knownCrashedHulks: KnownCrashedHulk[];
   _cachedSnapshot: AIPerceptionSnapshot | null;
@@ -1100,6 +1212,13 @@ export class AIPerception {
     this._waystationMap = new Map();
     this._cargoDropMap = new Map();
     this._scrapFieldMap = new Map();
+    this._scrapBaselines = new Map();
+    this._oasisPingMap = new Map();
+    const mapN = (sim?.map?.size || MAP_SIZE) * (sim?.map?.size || MAP_SIZE);
+    this._exploredCrystalAmount = new Int16Array(mapN).fill(-1);
+    this._exploredCrystalPeak = new Uint8Array(mapN);
+    this._initialCrystalAmountByIdx = null;
+    this._initialCrystalMapRef = null;
     this._wreckageMap = new Map();
     this._crashedHulkMap = new Map();
 
@@ -1122,6 +1241,8 @@ export class AIPerception {
     this.knownWaystations = [];
     this.knownCargoDrops = [];
     this.knownScrapFields = [];
+    this.knownOasisPings = [];
+    this.nomadicIntel = null;
     this.knownWreckage = [];
     this.knownCrashedHulks = [];
     this._cachedSnapshot = null;
@@ -1248,6 +1369,9 @@ export class AIPerception {
 
     // 8. Evaluate base attack state from visible threats + own damage alerts
     this._updateUnderAttackState(myBuildings, myUnits, fog, now);
+
+    // 9. Nomadic Protocol telemetry (FoW-gated local depletion, global Oasis pings, spotted MCVs)
+    this._updateNomadicIntel(myBuildings, myUnits, fog, now);
 
     this._cachedSnapshot = this._buildSnapshot();
     return this._cachedSnapshot;
@@ -1433,6 +1557,7 @@ export class AIPerception {
       const threatValue = computeUnitThreatValue(u, def) * (inCover ? 1 / coverDamageMult : 1);
       const maxHp = u.maxHp || def?.hp || u.hp;
       const isHarvester = u.type === 'harvester';
+      const isMcv = u.type === 'mcv' || Boolean(u.isMcv || def?.isMcv);
       const existing = this.knownEnemyUnits.get(u.id);
       if (existing) {
         existing.type = u.type;
@@ -1446,6 +1571,7 @@ export class AIPerception {
         existing.hpEst = u.hp;
         existing.maxHp = maxHp;
         existing.isHarvester = isHarvester;
+        existing.isMcv = isMcv;
         existing.inCover = inCover;
         existing.coverDamageMult = coverDamageMult;
       } else {
@@ -1462,6 +1588,7 @@ export class AIPerception {
           hpEst: u.hp,
           maxHp,
           isHarvester,
+          isMcv,
           inCover,
           coverDamageMult,
         });
@@ -2216,6 +2343,13 @@ export class AIPerception {
       if (!isVis && !isExp) continue;
 
       const prev = this._scrapFieldMap.get(key);
+      const sfMax = typeof sf.maxAmount === 'number' && Number.isFinite(sf.maxAmount) ? sf.maxAmount : (sf.amount ?? 0);
+      const prevBase = this._scrapBaselines.get(key);
+      this._scrapBaselines.set(key, {
+        x: sx,
+        z: sz,
+        maxAmount: Math.max(prevBase?.maxAmount ?? 0, sfMax, sf.amount ?? 0),
+      });
       this._scrapFieldMap.set(key, {
         id: key,
         tx: sf.tx ?? Math.floor(sx / TILE_SIZE),
@@ -2370,6 +2504,354 @@ export class AIPerception {
     }
   }
 
+  _updateNomadicCrystalMemory(fog: AIFogLike | null, myBuildings: AIBuildingState[]): void {
+    const sim = this.sim;
+    const cs = sim?.crystalSim;
+    if (!cs || !cs.amount) return;
+    const mapSize = sim.map?.size || MAP_SIZE;
+    const N = mapSize * mapSize;
+    if (this._exploredCrystalAmount.length !== N) {
+      this._exploredCrystalAmount = new Int16Array(N).fill(-1);
+      this._exploredCrystalPeak = new Uint8Array(N);
+      this._initialCrystalAmountByIdx = null;
+    }
+
+    if (this._initialCrystalMapRef !== (sim.map ?? null)) {
+      this._initialCrystalMapRef = sim.map ?? null;
+      const initList = sim.map?.initialCrystals;
+      if (Array.isArray(initList) && initList.length > 0) {
+        const scale =
+          sim.nomadic?.reserveScale ??
+          sim.nomadic?.getState?.()?.reserveScale ??
+          (sim.nomadicConfig?.depletionRate === 'extreme' ? 0.35 : 0.45);
+        const initArr = new Uint8Array(N);
+        for (let i = 0; i < initList.length; i++) {
+          const c = initList[i];
+          if (!c || c.tx < 0 || c.tx >= mapSize || c.tz < 0 || c.tz >= mapSize) continue;
+          const idx = c.tz * mapSize + c.tx;
+          const scaled = Math.max(1, Math.min(255, Math.round((c.amount || 0) * scale)));
+          if (scaled > initArr[idx]) initArr[idx] = scaled;
+        }
+        this._initialCrystalAmountByIdx = initArr;
+      } else {
+        this._initialCrystalAmountByIdx = null;
+      }
+    }
+
+    const hasIsVis = Boolean(fog && (typeof fog.isVisible === 'function' || typeof fog.isWorldVisible === 'function'));
+    const hasIsExp = Boolean(
+      fog && (typeof fog.isExplored === 'function' || typeof fog.isWorldExplored === 'function')
+    );
+
+    for (let tz = 0; tz < mapSize; tz++) {
+      const row = tz * mapSize;
+      const wz = (tz + 0.5) * TILE_SIZE;
+      for (let tx = 0; tx < mapSize; tx++) {
+        const idx = row + tx;
+        const wx = (tx + 0.5) * TILE_SIZE;
+        let isVis = false;
+        let isExp = false;
+        if (fog) {
+          if (hasIsVis) {
+            isVis = Boolean(typeof fog.isVisible === 'function' ? fog.isVisible(tx, tz) : fog.isWorldVisible?.(wx, wz));
+          }
+          isExp =
+            isVis ||
+            (hasIsExp
+              ? Boolean(typeof fog.isExplored === 'function' ? fog.isExplored(tx, tz) : fog.isWorldExplored?.(wx, wz))
+              : false);
+        } else {
+          for (let bi = 0; bi < myBuildings.length; bi++) {
+            const b = myBuildings[bi];
+            const dx = wx - b.x;
+            const dz = wz - b.z;
+            if (dx * dx + dz * dz <= 38 * 38) {
+              isVis = true;
+              isExp = true;
+              break;
+            }
+          }
+        }
+        if (!isExp) continue;
+        if (isVis || this._exploredCrystalAmount[idx] < 0) {
+          const amt = cs.amount[idx] || 0;
+          this._exploredCrystalAmount[idx] = amt;
+          const initAmt = this._initialCrystalAmountByIdx ? this._initialCrystalAmountByIdx[idx] : 0;
+          const peak = Math.max(this._exploredCrystalPeak[idx], amt, initAmt);
+          this._exploredCrystalPeak[idx] = peak;
+        }
+      }
+    }
+  }
+
+  _updateNomadicOasisPings(fog: AIFogLike | null, now: number): void {
+    const sim = this.sim;
+    const isOasisLikePing = (kind: string, label: string, cue: string): boolean => {
+      if (
+        kind === 'oasis' ||
+        kind === 'oasis_bloom' ||
+        kind === 'bloom' ||
+        kind === 'cache' ||
+        kind === 'drop_pod' ||
+        kind === 'supply_drop'
+      ) {
+        return true;
+      }
+      return /oasis|bloom|starfire|drop[- ]?pod|scrap\s*drop/i.test(`${label} ${cue}`);
+    };
+
+    const recordPing = (
+      id: string | number,
+      x: number,
+      z: number,
+      kind: string,
+      label: string,
+      pingTime: number
+    ): void => {
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      const isExp = isWorldExp(fog, x, z);
+      const prev = this._oasisPingMap.get(id);
+      const exploredAt = isExp ? (prev && prev.exploredAt >= 0 ? prev.exploredAt : now) : -1;
+      this._oasisPingMap.set(id, {
+        id,
+        x,
+        z,
+        kind,
+        label,
+        time: prev ? Math.min(prev.time, pingTime) : pingTime,
+        explored: isExp,
+        exploredAt,
+      });
+    };
+
+    const pings = sim?.alertPings;
+    if (Array.isArray(pings)) {
+      for (let i = 0; i < pings.length; i++) {
+        const p = pings[i];
+        if (!p || typeof p.x !== 'number' || typeof p.z !== 'number') continue;
+        const kind = String(p.kind || '');
+        const label = String(p.label || '');
+        const cue = String(p.cue || '');
+        if (!isOasisLikePing(kind, label, cue)) continue;
+        const key = p.id ?? `ping:${Math.round(p.x)}:${Math.round(p.z)}`;
+        recordPing(key, p.x, p.z, kind || 'oasis', label, p.time ?? now);
+      }
+    }
+
+    const lastPing = sim?._lastAlertPing;
+    if (lastPing && typeof lastPing.x === 'number' && typeof lastPing.z === 'number') {
+      const pTime = lastPing.time ?? now;
+      if (now - pTime <= 60) {
+        const kind = String(lastPing.kind || '');
+        const label = String(lastPing.label || '');
+        const cue = String(lastPing.cue || '');
+        if (isOasisLikePing(kind, label, cue)) {
+          const key = `last:${Math.round(lastPing.x)}:${Math.round(lastPing.z)}:${Math.round(pTime)}`;
+          recordPing(key, lastPing.x, lastPing.z, kind || 'oasis', label, pTime);
+        }
+      }
+    }
+
+    const oasisLists = [sim?.nomadic?.activeOases, sim?.nomadic?.oases, sim?.nomadic?.getState?.()?.activeOases];
+    for (let li = 0; li < oasisLists.length; li++) {
+      const list = oasisLists[li];
+      if (!Array.isArray(list)) continue;
+      for (let i = 0; i < list.length; i++) {
+        const o = list[i];
+        if (!o || typeof o.x !== 'number' || typeof o.z !== 'number') continue;
+        // Zero-cheat FoW: only expose unvisited oases when explicitly pinged/exposed globally or already explored
+        const globallyPinged = o.pinged === true || o.exposed === true;
+        if (!globallyPinged && !isWorldExp(fog, o.x, o.z)) continue;
+        const key = o.id ?? `oasis:${Math.round(o.x)}:${Math.round(o.z)}`;
+        recordPing(key, o.x, o.z, 'oasis', 'STARFIRE OASIS BLOOM', now);
+      }
+    }
+
+    for (const [key, rec] of this._oasisPingMap.entries()) {
+      const isExp = isWorldExp(fog, rec.x, rec.z);
+      if (isExp && !rec.explored) {
+        rec.explored = true;
+        rec.exploredAt = now;
+      }
+      if (now - rec.time > 110 || (rec.explored && rec.exploredAt >= 0 && now - rec.exploredAt > 18)) {
+        this._oasisPingMap.delete(key);
+      }
+    }
+    this.knownOasisPings = Array.from(this._oasisPingMap.values());
+  }
+
+  _updateNomadicIntel(
+    myBuildings: AIBuildingState[],
+    myUnits: AIUnitState[],
+    fog: AIFogLike | null,
+    now: number
+  ): void {
+    const sim = this.sim;
+    const nomadicActive = sim?.gameMode === 'nomadic_mcv' || Boolean(sim?.nomadic?.active);
+    if (!nomadicActive) {
+      this.nomadicIntel = null;
+      this.knownOasisPings = [];
+      return;
+    }
+
+    this._updateNomadicCrystalMemory(fog, myBuildings);
+    this._updateNomadicOasisPings(fog, now);
+
+    const cfg = sim.nomadic?.config || sim.nomadic?.getState?.()?.config || sim.nomadicConfig || {};
+    const suddenDeathMcv = cfg.suddenDeathMcv !== undefined ? Boolean(cfg.suddenDeathMcv) : true;
+    const maxYardCount = typeof cfg.maxYardCount === 'number' ? cfg.maxYardCount : 1;
+    const buildingCap = typeof cfg.buildingCap === 'number' ? cfg.buildingCap : 14;
+    const salvageRefundMult = typeof cfg.salvageRefundMult === 'number' ? cfg.salvageRefundMult : 0.85;
+    const packDurationSec = typeof cfg.packDurationSec === 'number' ? cfg.packDurationSec : 4.0;
+
+    let yardCount = 0;
+    let nonWallBuildingCount = 0;
+    let primaryYard: AIBuildingState | null = null;
+    const packingYards: AIBuildingState[] = [];
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      if (!b || b.hp <= 0) continue;
+      if (!BUILDINGS[b.type]?.isWall) nonWallBuildingCount++;
+      if (b.type === 'yard') {
+        yardCount++;
+        if (!primaryYard) primaryYard = b;
+        if (b.packing) packingYards.push(b);
+      }
+    }
+
+    const myMcvs: AIUnitState[] = [];
+    for (let i = 0; i < myUnits.length; i++) {
+      const u = myUnits[i];
+      if (u && u.hp > 0 && (u.type === 'mcv' || u.isMcv || UNITS[u.type]?.isMcv)) {
+        myMcvs.push(u);
+      }
+    }
+
+    // Compute local Vitrix + Scrap reserves near primary Construction Yard (strictly from FoW-gated memory)
+    let localReserves: NomadicLocalReserves | null = null;
+    if (primaryYard) {
+      const mapSize = sim.map?.size || MAP_SIZE;
+      const hx = primaryYard.x;
+      const hz = primaryYard.z;
+      const vitrixRadius = 38;
+      const scrapRadius = 46;
+      const rTiles = Math.ceil(vitrixRadius / TILE_SIZE);
+      const centerTx = Math.floor(hx / TILE_SIZE);
+      const centerTz = Math.floor(hz / TILE_SIZE);
+      const minTx = Math.max(0, centerTx - rTiles);
+      const maxTx = Math.min(mapSize - 1, centerTx + rTiles);
+      const minTz = Math.max(0, centerTz - rTiles);
+      const maxTz = Math.min(mapSize - 1, centerTz + rTiles);
+
+      let vitrixRemaining = 0;
+      let vitrixBaseline = 0;
+      for (let tz = minTz; tz <= maxTz; tz++) {
+        const wz = (tz + 0.5) * TILE_SIZE;
+        const row = tz * mapSize;
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          const wx = (tx + 0.5) * TILE_SIZE;
+          if ((wx - hx) * (wx - hx) + (wz - hz) * (wz - hz) > vitrixRadius * vitrixRadius) continue;
+          const idx = row + tx;
+          const rem = this._exploredCrystalAmount[idx];
+          if (rem < 0) continue; // Unexplored tile
+          vitrixRemaining += rem;
+          vitrixBaseline += Math.max(rem, this._exploredCrystalPeak[idx] || 0);
+        }
+      }
+
+      let scrapRemaining = 0;
+      let scrapBaseline = 0;
+      for (const [key, base] of this._scrapBaselines.entries()) {
+        if ((base.x - hx) * (base.x - hx) + (base.z - hz) * (base.z - hz) > scrapRadius * scrapRadius) continue;
+        scrapBaseline += base.maxAmount;
+        const cur = this._scrapFieldMap.get(key);
+        if (cur && cur.amount > 0) scrapRemaining += cur.amount;
+      }
+
+      const vitrixPct = vitrixBaseline > 0 ? clamp(vitrixRemaining / vitrixBaseline, 0, 1) : 0;
+      const scrapPct = scrapBaseline > 0 ? clamp(scrapRemaining / scrapBaseline, 0, 1) : 0;
+      const totalBaseline = vitrixBaseline + scrapBaseline * 0.5;
+      const totalRemaining = vitrixRemaining + scrapRemaining * 0.5;
+      const combinedPct = totalBaseline > 0 ? clamp(totalRemaining / totalBaseline, 0, 1) : 0;
+      const depleted =
+        totalBaseline > 0
+          ? combinedPct < 0.15 || (vitrixBaseline > 0 && vitrixPct < 0.1 && vitrixRemaining < 25)
+          : true;
+
+      localReserves = {
+        homeX: hx,
+        homeZ: hz,
+        vitrixRemaining,
+        vitrixBaseline,
+        vitrixPct,
+        scrapRemaining,
+        scrapBaseline,
+        scrapPct,
+        combinedPct,
+        depleted,
+      };
+    }
+
+    const spottedEnemyMcvs: KnownEnemyUnit[] = [];
+    for (const eu of this.knownEnemyUnits.values()) {
+      if (eu && (eu.isMcv || eu.type === 'mcv')) {
+        spottedEnemyMcvs.push(eu);
+      }
+    }
+
+    let ownMcvThreatened = false;
+    let ownMcvThreatPos: { x: number; z: number } | null = null;
+    let bestThreatDist = Infinity;
+    const mcvAnchors: Array<{ id: number; x: number; z: number }> = [
+      ...myMcvs.map((m) => ({ id: m.id, x: m.x, z: m.z })),
+      ...packingYards.map((y) => ({ id: y.id, x: y.x, z: y.z })),
+    ];
+    if (mcvAnchors.length > 0) {
+      for (const eu of this.knownEnemyUnits.values()) {
+        if (now - eu.lastSeen > 4.0) continue;
+        for (let ai = 0; ai < mcvAnchors.length; ai++) {
+          const a = mcvAnchors[ai];
+          const d = Math.hypot(eu.x - a.x, eu.z - a.z);
+          if (d <= 28 && d < bestThreatDist) {
+            bestThreatDist = d;
+            ownMcvThreatened = true;
+            ownMcvThreatPos = { x: eu.x, z: eu.z };
+          }
+        }
+      }
+      if (!ownMcvThreatened) {
+        const anchorIds = new Set(mcvAnchors.map((a) => a.id));
+        for (let i = this.recentDamageEvents.length - 1; i >= 0; i--) {
+          const ev = this.recentDamageEvents[i];
+          if (now - ev.time <= 4.5 && anchorIds.has(ev.entityId)) {
+            ownMcvThreatened = true;
+            ownMcvThreatPos = { x: ev.x, z: ev.z };
+            break;
+          }
+        }
+      }
+    }
+
+    this.nomadicIntel = {
+      active: true,
+      suddenDeathMcv,
+      maxYardCount,
+      buildingCap,
+      salvageRefundMult,
+      packDurationSec,
+      hasYard: yardCount > 0,
+      hasMcv: myMcvs.length > 0,
+      yardCount,
+      mcvCount: myMcvs.length,
+      nonWallBuildingCount,
+      localReserves,
+      knownOasisPings: this.knownOasisPings,
+      spottedEnemyMcvs,
+      ownMcvThreatened,
+      ownMcvThreatPos,
+    };
+  }
+
   _buildSnapshot(): AIPerceptionSnapshot {
     return {
       time: this.sim?.time || 0,
@@ -2405,6 +2887,7 @@ export class AIPerception {
       knownScrapFields: this.knownScrapFields,
       knownWreckage: this.knownWreckage,
       knownCrashedHulks: this.knownCrashedHulks,
+      nomadicIntel: this.nomadicIntel,
       underAttack: this.underAttack,
       baseThreatPos: this.baseThreatPos ? { ...this.baseThreatPos } : null,
       recentDamageEvents: this.recentDamageEvents,

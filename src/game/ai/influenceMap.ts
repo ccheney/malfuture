@@ -17,9 +17,11 @@ import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
 import type {
   AIBuildingState,
+  AIFogLike,
   AIPerceptionSnapshot,
   AISimulationLike,
   KnownEnemyUnit,
+  KnownOasisPing,
   KnownRelay,
 } from './perception.js';
 
@@ -63,6 +65,12 @@ export interface ExpansionSpotResult extends InfluenceWorldCell {
   threat: number;
   control: number;
   score: number;
+}
+
+export interface RelocationBasinResult extends ExpansionSpotResult {
+  crystalRichness: number;
+  scrapRichness: number;
+  basinScore: number;
 }
 
 export interface DefenseHotspotResult extends InfluenceWorldCell {
@@ -125,10 +133,13 @@ export class AIInfluenceMap {
   _waterEdge: Float32Array;
   _friendlyMask: Float32Array;
   _crystalGrid: Float32Array;
+  _scrapGrid: Float32Array;
   _cachedMap: AISimulationLike['map'] | null;
   _cachedWorldSize: number;
   _crossingSig: string;
   _lastKnownRelays: KnownRelay[] | null;
+  _lastOasisPings: KnownOasisPing[] | null;
+  _lastFog: AIFogLike | null;
   _lastBuildingGrid: Uint8Array | null;
   _lastMapSize: number;
   _lastUpdateTime: number;
@@ -165,10 +176,13 @@ export class AIInfluenceMap {
     this._waterEdge = new Float32Array(N);
     this._friendlyMask = new Float32Array(N);
     this._crystalGrid = new Float32Array(N);
+    this._scrapGrid = new Float32Array(N);
     this._cachedMap = null;
     this._cachedWorldSize = 0;
     this._crossingSig = '';
     this._lastKnownRelays = null;
+    this._lastOasisPings = null;
+    this._lastFog = null;
     this._lastBuildingGrid = null;
     this._lastMapSize = MAP_SIZE;
 
@@ -493,6 +507,8 @@ export class AIInfluenceMap {
     this._refreshTerrainCache(sim);
     this._applyCrossingWalkability(sim, perceptionSnapshot);
     this._lastKnownRelays = perceptionSnapshot?.knownRelays ?? null;
+    this._lastOasisPings = perceptionSnapshot?.nomadicIntel?.knownOasisPings ?? null;
+    this._lastFog = perceptionSnapshot?.fog ?? null;
     this._lastBuildingGrid = sim?.pathfinder?.buildingGrid ?? null;
     this._lastMapSize = sim?.map?.size || MAP_SIZE;
 
@@ -644,12 +660,20 @@ export class AIInfluenceMap {
       | undefined;
     const cellSz = this.cellSize || 1;
     const invCellSz = 1.0 / cellSz;
+    this._crystalGrid.fill(0);
+    this._scrapGrid.fill(0);
     if (cs && cs.amount && cs.variant) {
       const mapSize = sim?.map?.size || MAP_SIZE;
       const amt = cs.amount;
       const variant = cs.variant;
-      this._crystalGrid.fill(0);
       const hasIsExplored = Boolean(fog && typeof fog.isExplored === 'function');
+      const hasIsWorldExplored = Boolean(fog && typeof fog.isWorldExplored === 'function');
+      const isTileExplored = (tx: number, tz: number, wx: number, wz: number): boolean =>
+        hasIsExplored
+          ? Boolean(fog!.isExplored!(tx, tz))
+          : hasIsWorldExplored
+            ? Boolean(fog!.isWorldExplored!(wx, wz))
+            : false;
       const useActive = Boolean(
         cs.activeCrystalTiles && cs.activeCrystalCount !== undefined && cs.activeCrystalCount >= 0
       );
@@ -669,7 +693,7 @@ export class AIInfluenceMap {
           const wz = (tz + 0.5) * TILE_SIZE;
 
           if (fog) {
-            if (!hasIsExplored || !fog.isExplored!(tx, tz)) continue;
+            if (!isTileExplored(tx, tz, wx, wz)) continue;
           } else {
             let nearHome = false;
             for (let bi = 0; bi < myBuildings.length; bi++) {
@@ -701,7 +725,7 @@ export class AIInfluenceMap {
 
             const wx = (tx + 0.5) * TILE_SIZE;
             if (fog) {
-              if (!hasIsExplored || !fog.isExplored!(tx, tz)) continue;
+              if (!isTileExplored(tx, tz, wx, wz)) continue;
             } else {
               let nearHome = false;
               for (let bi = 0; bi < myBuildings.length; bi++) {
@@ -856,7 +880,11 @@ export class AIInfluenceMap {
       for (let i = 0; i < scrapFields.length; i++) {
         const sf = scrapFields[i];
         if (!sf || sf.amount <= 0) continue;
-        this._addGaussian(this.resource, sf.x, sf.z, clamp(sf.amount / 45, 6.0, 16.0), 10);
+        const w = clamp(sf.amount / 45, 6.0, 16.0);
+        const gx = clamp(Math.floor(sf.x * invCellSz), 0, GRID_SIZE - 1);
+        const gz = clamp(Math.floor(sf.z * invCellSz), 0, GRID_SIZE - 1);
+        this._scrapGrid[gz * GRID_SIZE + gx] += w;
+        this._addGaussian(this.resource, sf.x, sf.z, w, 10);
       }
     }
   }
@@ -1203,6 +1231,164 @@ export class AIInfluenceMap {
     const bestFallback = scan(0.35);
     if (bestFallback) return bestFallback;
     return this.findSafestTile(hx, hz, 24, 64);
+  }
+
+  /**
+   * Scores scouted Oasis/Vitrix/Scrap basins for Nomadic MCV relocation while avoiding heavy threat zones.
+   * Returns null when no explored basin meets minimum resource thresholds (so AI scouts first instead of wandering).
+   */
+  findBestRelocationBasin(
+    homeX: number,
+    homeZ: number,
+    options: { minDist?: number; maxThreat?: number; minResourceScore?: number } = {}
+  ): RelocationBasinResult | null {
+    const hx = Number.isFinite(homeX) ? homeX : this.worldSize * 0.5;
+    const hz = Number.isFinite(homeZ) ? homeZ : this.worldSize * 0.5;
+    const minDist = options.minDist ?? 48;
+    const maxThreat = options.maxThreat ?? 7.5;
+    const minResourceScore = options.minResourceScore ?? 1.2;
+    const relays = this._lastKnownRelays;
+    const oasisPings = this._lastOasisPings;
+    const fog = this._lastFog;
+    const bGrid = this._lastBuildingGrid;
+    const mapSize = this._lastMapSize || MAP_SIZE;
+    const hasFogCheck = Boolean(
+      fog && (typeof fog.isWorldExplored === 'function' || typeof fog.isExplored === 'function')
+    );
+
+    const scan = (minWalkable: number, threatCap: number): RelocationBasinResult | null => {
+      let best: RelocationBasinResult | null = null;
+      let bestScore = -Infinity;
+
+      for (let gz = 0; gz < GRID_SIZE; gz++) {
+        const row = gz * GRID_SIZE;
+        for (let gx = 0; gx < GRID_SIZE; gx++) {
+          const idx = row + gx;
+          if (this._walkable[idx] < minWalkable) continue;
+
+          // Ensure enough surrounding flat space for a 4x4 Construction Yard + Refinery
+          let walkSum = 0;
+          let walkCount = 0;
+          let maxNeighborThreat = this.threat[idx];
+          for (let dz = -1; dz <= 1; dz++) {
+            const nz = gz + dz;
+            if (nz < 0 || nz >= GRID_SIZE) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = gx + dx;
+              if (nx < 0 || nx >= GRID_SIZE) continue;
+              const nIdx = nz * GRID_SIZE + nx;
+              walkSum += this._walkable[nIdx];
+              walkCount++;
+              if (this.threat[nIdx] > maxNeighborThreat) maxNeighborThreat = this.threat[nIdx];
+            }
+          }
+          if (walkCount === 0 || walkSum / walkCount < 0.52) continue;
+
+          const p = this.cellToWorld(gx, gz);
+          if (hasFogCheck) {
+            const tx = clamp(Math.floor(p.wx / TILE_SIZE), 0, mapSize - 1);
+            const tz = clamp(Math.floor(p.wz / TILE_SIZE), 0, mapSize - 1);
+            const explored =
+              typeof fog!.isWorldExplored === 'function'
+                ? fog!.isWorldExplored(p.wx, p.wz)
+                : Boolean(fog!.isExplored?.(tx, tz));
+            if (!explored) continue;
+          }
+
+          const dist = Math.hypot(p.wx - hx, p.wz - hz);
+          if (dist < minDist) continue;
+
+          const threat = Math.max(this.threat[idx], maxNeighborThreat * 0.85);
+          if (threat > threatCap) continue;
+
+          // Sum scouted Vitrix & Scrap within ~18 world units (~4 grid cells)
+          let crystalRichness = 0;
+          let scrapRichness = 0;
+          for (let dz = -4; dz <= 4; dz++) {
+            const nz = gz + dz;
+            if (nz < 0 || nz >= GRID_SIZE) continue;
+            for (let dx = -4; dx <= 4; dx++) {
+              const nx = gx + dx;
+              if (nx < 0 || nx >= GRID_SIZE) continue;
+              const dCells = Math.hypot(dx, dz);
+              if (dCells > 4.2) continue;
+              const nIdx = nz * GRID_SIZE + nx;
+              const wFalloff = 1.0 / (1.0 + dCells * 0.25);
+              crystalRichness += (this._crystalGrid[nIdx] || 0) * wFalloff;
+              scrapRichness += (this._scrapGrid[nIdx] || 0) * wFalloff;
+            }
+          }
+
+          const basinRes = crystalRichness + scrapRichness * 0.7;
+          if (basinRes < minResourceScore) continue;
+
+          let oasisBonus = 0;
+          if (Array.isArray(oasisPings)) {
+            for (let oi = 0; oi < oasisPings.length; oi++) {
+              const op = oasisPings[oi];
+              if (!op || !op.explored) continue;
+              if (Math.hypot(p.wx - op.x, p.wz - op.z) <= 20) {
+                oasisBonus = Math.max(oasisBonus, 14.0);
+              }
+            }
+          }
+
+          const crystalOnCell = this._crystalGrid[idx] || 0;
+          let relayAdj = 0;
+          if (Array.isArray(relays)) {
+            for (let ri = 0; ri < relays.length; ri++) {
+              const r = relays[ri];
+              if (!r) continue;
+              const dr = Math.hypot(p.wx - r.x, p.wz - r.z);
+              if (dr < 5.5) relayAdj -= 35;
+              else if (dr <= 16.0) relayAdj += 4.0;
+            }
+          }
+
+          let bldPen = 0;
+          if (bGrid) {
+            const tx = clamp(Math.floor(p.wx / TILE_SIZE), 0, mapSize - 1);
+            const tz = clamp(Math.floor(p.wz / TILE_SIZE), 0, mapSize - 1);
+            if (bGrid[tz * mapSize + tx] !== 0) bldPen = 30;
+          }
+
+          const control = this.control[idx];
+          const score =
+            crystalRichness * 2.2 +
+            scrapRichness * 1.4 +
+            oasisBonus +
+            control * 0.3 -
+            threat * 3.8 -
+            dist * 0.08 -
+            Math.min(20, crystalOnCell * 2.0) -
+            bldPen +
+            relayAdj;
+
+          if (score > bestScore) {
+            bestScore = score;
+            best = {
+              ...p,
+              gx,
+              gz,
+              resource: this.resource[idx],
+              threat,
+              control,
+              score,
+              crystalRichness,
+              scrapRichness,
+              basinScore: score,
+            };
+          }
+        }
+      }
+      return best;
+    };
+
+    const safeOpen = scan(0.68, maxThreat);
+    if (safeOpen) return safeOpen;
+    const safeRelaxedWalk = scan(0.45, maxThreat);
+    if (safeRelaxedWalk) return safeRelaxedWalk;
+    return scan(0.5, maxThreat * 2.0);
   }
 
   getHomeDefenseHotspot(homeX: number, homeZ: number): DefenseHotspotResult {
