@@ -1,5 +1,5 @@
 /**
- * Wave 2 Procedural Moebius / Ligne-Claire 3D Models for POSTFLESH.
+ * Wave 2 Procedural Moebius / Ligne-Claire 3D Models for MALFUTURE.
  * Provides:
  *   - `buildingsByFaction`:
  *       * Full 26-building sets for `aurelia` & `rustborn` (21 core + 5 Wave 2)

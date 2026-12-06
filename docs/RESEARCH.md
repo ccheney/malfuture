@@ -1,4 +1,4 @@
-# POSTFLESH — Technical & Design Research
+# MALFUTURE — Technical & Design Research
 
 ## 1. Classic RTS UX & Battlefield Readability
 

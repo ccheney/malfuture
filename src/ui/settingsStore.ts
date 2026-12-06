@@ -1,9 +1,9 @@
 /**
  * Settings storage (`src/ui/settingsStore.ts`).
  *
- * The player's settings live under `postflesh.settings.v1`. Keybinds are also mirrored to
- * `postflesh.keybinds.v1` (read by the input controller) and the intro fields to
- * `postflesh.introSettings.v1` (read by the match intro). The settings key wins at load time; the
+ * The player's settings live under `malfuture.settings.v1`. Keybinds are also mirrored to
+ * `malfuture.keybinds.v1` (read by the input controller) and the intro fields to
+ * `malfuture.introSettings.v1` (read by the match intro). The settings key wins at load time; the
  * other two keys only fill a field the settings key does not hold (first boot, older saves).
  *
  * UI-layer module: nothing on the simulation path imports it. It is Node-safe for tests.
@@ -28,7 +28,7 @@ import {
 } from './introSettings.js';
 import { normalizeReducedMotionMode, type DialogsSettingsState, type ReducedMotionMode } from './dialogs.js';
 
-export const SETTINGS_STORAGE_KEY = 'postflesh.settings.v1';
+export const SETTINGS_STORAGE_KEY = 'malfuture.settings.v1';
 
 export interface MainSettings extends DialogsSettingsState {
   masterVol: number;
@@ -120,7 +120,7 @@ function boolOr(raw: unknown, fallback: boolean): boolean {
 }
 
 /**
- * Turns the parsed `postflesh.settings.v1` object into settings. `fallback` supplies the intro
+ * Turns the parsed `malfuture.settings.v1` object into settings. `fallback` supplies the intro
  * fields and keybinds when the stored object does not hold them.
  */
 export function normalizeStoredSettings(

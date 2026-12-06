@@ -1,5 +1,5 @@
 /**
- * Adaptive Dual-Deck Music Engine for POSTFLESH.
+ * Adaptive Dual-Deck Music Engine for MALFUTURE.
  * Handles menu faction previews, ambient base-building rotation, combat escalation
  * with hysteresis, smooth dual-<audio> crossfades, and graceful missing-track fallback.
  */

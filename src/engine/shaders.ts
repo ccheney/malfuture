@@ -1,5 +1,5 @@
 /**
- * GLSL ES 3.00 shader sources for POSTFLESH's Moebius / Ligne-Claire MRT pipeline:
+ * GLSL ES 3.00 shader sources for MALFUTURE's Moebius / Ligne-Claire MRT pipeline:
  *  - Shadow depth (static/dynamic + instanced props)
  *  - Terrain cel shader with subterranean Vitrix root veins, animated acid river & Fog of War
  *  - Mesh cel shader with triplanar panel-ink seams, faction masking, cross-hatching & hit flash

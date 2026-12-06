@@ -1,5 +1,5 @@
 /**
- * Wave 4 AoE4-Scale Building Enhancer for POSTFLESH.
+ * Wave 4 AoE4-Scale Building Enhancer for MALFUTURE.
  * Uniformly scales hero superstructures (zero squashing!), preserves animated part pivots
  * and parent chains, shifts non-square buildings asymmetrically, and appends rich
  * faction-styled base aprons, plazas, loading bays, condenser tanks, and bastion curtilage

@@ -14,7 +14,7 @@ export type MatchIntroMode = 'always' | 'first_visit' | 'never';
 export const MATCH_INTRO_MODES: readonly MatchIntroMode[] = Object.freeze(['always', 'first_visit', 'never'] as const);
 export const DEFAULT_MATCH_INTRO_MODE: MatchIntroMode = 'first_visit';
 export const DEFAULT_RESET_CAMERA_AT_START = false;
-export const INTRO_SETTINGS_STORAGE_KEY = 'postflesh.introSettings.v1';
+export const INTRO_SETTINGS_STORAGE_KEY = 'malfuture.introSettings.v1';
 
 export interface IntroStorageLike {
   getItem: (key: string) => string | null;

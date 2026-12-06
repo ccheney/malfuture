@@ -254,14 +254,14 @@ async function waitForReviewReady(cdp) {
   const deadline = Date.now() + 45000;
   while (Date.now() < deadline) {
     const ready = await cdp.eval(`(() => {
-      const api = window.__POSTFLESH__;
+      const api = window.__MALFUTURE__;
       if (!api || !api.review || !api.getSim?.()) return false;
       return api.review.getPoses().length > 0;
     })()`);
     if (ready) return;
     await new Promise((r) => setTimeout(r, 150));
   }
-  throw new Error('Timed out waiting for dev review mode (__POSTFLESH__.review) to initialize');
+  throw new Error('Timed out waiting for dev review mode (__MALFUTURE__.review) to initialize');
 }
 
 async function main() {
@@ -315,7 +315,7 @@ async function main() {
     await cdp.send('Page.navigate', { url: `${baseUrl}/?${query.toString()}` });
     await waitForReviewReady(cdp);
 
-    const allPresetIds = await cdp.eval(`window.__POSTFLESH__.review.getPresetMapIds()`);
+    const allPresetIds = await cdp.eval(`window.__MALFUTURE__.review.getPresetMapIds()`);
     const targetMaps = opts.maps && opts.maps.length > 0 ? opts.maps : allPresetIds;
 
     await fs.mkdir(opts.out, { recursive: true });
@@ -336,13 +336,13 @@ async function main() {
       await fs.mkdir(mapDir, { recursive: true });
 
       const loadResult = await cdp.eval(`(() => {
-        const poses = window.__POSTFLESH__.review.loadMap(${JSON.stringify({
+        const poses = window.__MALFUTURE__.review.loadMap(${JSON.stringify({
           mapId,
           seed: opts.seed,
           timeOfDay: opts.tod,
           hideHud: !opts.hud,
         })});
-        const summary = window.__POSTFLESH__.getStateSummary();
+        const summary = window.__MALFUTURE__.getStateSummary();
         return { poses, mapSeed: summary?.mapSeed ?? null };
       })()`);
 
@@ -351,7 +351,7 @@ async function main() {
 
       for (const pose of poses) {
         await cdp.eval(`(async () => {
-          window.__POSTFLESH__.review.applyPose(${JSON.stringify(pose.id)});
+          window.__MALFUTURE__.review.applyPose(${JSON.stringify(pose.id)});
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
         })()`);
 

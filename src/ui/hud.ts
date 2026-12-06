@@ -2997,7 +2997,7 @@ export class HUDController {
     this._keybinds = { ...DEFAULT_KEYBINDS };
     try {
       const savedCats =
-        typeof window !== 'undefined' ? window.localStorage?.getItem('postflesh_collapsed_cats_v1') : null;
+        typeof window !== 'undefined' ? window.localStorage?.getItem('malfuture_collapsed_cats_v1') : null;
       if (savedCats) {
         const parsed = JSON.parse(savedCats) as unknown;
         if (Array.isArray(parsed)) {
@@ -3007,7 +3007,7 @@ export class HUDController {
         }
       }
       const savedCompact =
-        typeof window !== 'undefined' ? window.localStorage?.getItem('postflesh_compact_locked_v1') : null;
+        typeof window !== 'undefined' ? window.localStorage?.getItem('malfuture_compact_locked_v1') : null;
       if (savedCompact === '1' || savedCompact === 'true') {
         this._compactLockedCats = true;
       }
@@ -4301,7 +4301,7 @@ export class HUDController {
       this._compactLockedCats = !this._compactLockedCats;
       try {
         if (typeof window !== 'undefined') {
-          window.localStorage?.setItem('postflesh_compact_locked_v1', this._compactLockedCats ? '1' : '0');
+          window.localStorage?.setItem('malfuture_compact_locked_v1', this._compactLockedCats ? '1' : '0');
         }
       } catch {
         // Ignore storage failures
@@ -4384,7 +4384,7 @@ export class HUDController {
         }
         try {
           if (typeof window !== 'undefined') {
-            window.localStorage?.setItem('postflesh_collapsed_cats_v1', JSON.stringify([...this._collapsedCats]));
+            window.localStorage?.setItem('malfuture_collapsed_cats_v1', JSON.stringify([...this._collapsedCats]));
           }
         } catch {
           // Ignore storage failures

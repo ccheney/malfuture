@@ -1,5 +1,5 @@
 /**
- * Central Faction Lore Nomenclature & Helper Lookups for POSTFLESH (Issue #125).
+ * Central Faction Lore Nomenclature & Helper Lookups for MALFUTURE (Issue #125).
  *
  * Single source of truth across all 5 playable factions:
  *   `ironbloom` | `glassbone` | `chitin` | `aurelia` | `rustborn`

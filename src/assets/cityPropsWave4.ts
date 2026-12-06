@@ -1,6 +1,6 @@
 /**
  * Wave 4 Non-Skyscraper Cyberpunk City Architecture, Infrastructure,
- * Logistics, Bio-Agri, and Civic Prop 3D Models for POSTFLESH.
+ * Logistics, Bio-Agri, and Civic Prop 3D Models for MALFUTURE.
  *
  * Exports:
  *   - buildWave4CityProps({ MeshBuilder, M, makePart, makeModel }) -> 28 prop models

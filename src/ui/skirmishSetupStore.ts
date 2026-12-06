@@ -1,7 +1,7 @@
 /**
  * Last Skirmish Setup (`src/ui/skirmishSetupStore.ts`).
  *
- * Remembers the Skirmish Setup the player last launched solo, under `postflesh.skirmishSetup.v1`, so the
+ * Remembers the Skirmish Setup the player last launched solo, under `malfuture.skirmishSetup.v1`, so the
  * lobby opens on it after a reload. Only solo launches write it (Deploy Skirmish, Guided Skirmish,
  * PLAY AGAIN, NEW SEED REMATCH); multiplayer, replays, observers and loaded saves never do.
  *
@@ -37,7 +37,7 @@ import { EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionH
 
 export const normalizeSuperweaponConfig = normalizeSuperweaponRaceConfig;
 
-export const SKIRMISH_SETUP_STORAGE_KEY = 'postflesh.skirmishSetup.v1';
+export const SKIRMISH_SETUP_STORAGE_KEY = 'malfuture.skirmishSetup.v1';
 export const SKIRMISH_SETUP_VERSION = 1;
 /** The Starting Credits buttons in Skirmish Setup. */
 export const LOBBY_CREDIT_OPTIONS: readonly number[] = Object.freeze([1000, 1500, 3000, 7500]);

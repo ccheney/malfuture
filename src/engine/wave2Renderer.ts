@@ -1,5 +1,5 @@
 /**
- * Wave2Renderer — Wave 2 Visual Graphics & Shader Overhaul for POSTFLESH.
+ * Wave2Renderer — Wave 2 Visual Graphics & Shader Overhaul for MALFUTURE.
  *
  * Implements Moebius / Ligne-Claire WebGL2 rendering alongside ComicRenderer & ExpansionRenderer:
  *  1. Animated Moebius water shader & wave-foam rendering (BIOME.WATER & BIOME.FORD)

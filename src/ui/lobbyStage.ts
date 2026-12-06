@@ -14,7 +14,7 @@
 import { resolveAssetUrl } from '../engine/assetUrl.js';
 
 export const LOBBY_SCENES = ['lobby-bg', 'lobby-bg_alt1', 'lobby-bg_alt2'] as const;
-export const LOBBY_SCENE_STORAGE_KEY = 'postflesh.lobbyScene.v1';
+export const LOBBY_SCENE_STORAGE_KEY = 'malfuture.lobbyScene.v1';
 /** Relative to the app root; static files under `assets/` are copied to `dist/assets/` as-is. */
 export const LOBBY_SCENE_DIR = './assets/lobby-bg/';
 export const LOBBY_SCENE_WIDTHS = [1600, 2560] as const;

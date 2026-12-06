@@ -1,5 +1,5 @@
 /**
- * Wave 2 Factions, Buildings, Units, Branching Doctrines & Global Directives for POSTFLESH.
+ * Wave 2 Factions, Buildings, Units, Branching Doctrines & Global Directives for MALFUTURE.
  * Defines:
  *   - New factions: `aurelia` (Aurelia Directorate) & `rustborn` (Rustborn Nomads)
  *   - 5 Wave 2 buildings: `geotap`, `sleeper`, `relay_pylon`, `aegis_dome`, `wonder`

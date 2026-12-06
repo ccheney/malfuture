@@ -2,13 +2,13 @@
  * Lightweight Local Skirmish Match History (`src/ui/matchHistory.ts`).
  *
  * Tracks wins and matches played per faction and AI difficulty in `localStorage`
- * under `postflesh.matchHistory.v1`, with a Node-safe in-memory fallback.
+ * under `malfuture.matchHistory.v1`, with a Node-safe in-memory fallback.
  * Strictly UI-layer only (never imported by `src/game/`).
  */
 
 import { FACTIONS, AI_DIFFICULTIES } from '../game/config.js';
 
-export const MATCH_HISTORY_STORAGE_KEY = 'postflesh.matchHistory.v1';
+export const MATCH_HISTORY_STORAGE_KEY = 'malfuture.matchHistory.v1';
 
 export interface MatchHistoryStorageLike {
   getItem: (key: string) => string | null;
@@ -260,7 +260,7 @@ export function formatMatchHistoryBadge(
 // Siege Protocol Personal Best Records (per mapId, difficulty, variant)
 // =========================================================================
 
-export const SIEGE_BEST_STORAGE_KEY = 'postflesh.siegeBest.v1';
+export const SIEGE_BEST_STORAGE_KEY = 'malfuture.siegeBest.v1';
 
 export interface SiegeBestStorageLike {
   getItem: (key: string) => string | null;
@@ -476,7 +476,7 @@ export function formatSiegeBestBadge(entry: SiegePersonalBestEntry | null | unde
 // Tactical Gauntlet Earned Medal Records (per operationId & difficulty)
 // =========================================================================
 
-export const GAUNTLET_MEDALS_STORAGE_KEY = 'postflesh.gauntletMedals.v1';
+export const GAUNTLET_MEDALS_STORAGE_KEY = 'malfuture.gauntletMedals.v1';
 
 export type GauntletMedalRankId = 'gold' | 'silver' | 'bronze';
 

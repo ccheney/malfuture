@@ -1,4 +1,4 @@
-# AGENTS.md — MALFUTURE: Neon Monolith (POSTFLESH)
+# AGENTS.md — MALFUTURE: Neon Monolith (MALFUTURE)
 
 ## Architecture & Explicit Non-Goals
 

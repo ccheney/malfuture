@@ -3605,13 +3605,13 @@ export class DialogsController {
     // Multiplayer Host / Join / Leave / Copy / SDP / Chat / Launch / Ready / Live Callsign
     const saveCallsign = (name: string): void => {
       try {
-        localStorage.setItem('postflesh_callsign', name);
+        localStorage.setItem('malfuture_callsign', name);
       } catch {
         // Ignore storage failures
       }
     };
     try {
-      const savedName = (localStorage.getItem('postflesh_callsign') || '').trim();
+      const savedName = (localStorage.getItem('malfuture_callsign') || '').trim();
       if (savedName) {
         if (this.mpCallsignInput) this.mpCallsignInput.value = savedName.slice(0, 18);
         if (this.mpCallsignLiveInput) this.mpCallsignLiveInput.value = savedName.slice(0, 18);

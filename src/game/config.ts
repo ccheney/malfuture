@@ -1,5 +1,5 @@
 /**
- * Authoritative Game Design Data Tables for POSTFLESH.
+ * Authoritative Game Design Data Tables for MALFUTURE.
  * 3-Tier RTS Tech Tree, Factions, Maps, Research, Commander Powers & Mutators.
  */
 

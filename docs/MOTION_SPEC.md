@@ -1,4 +1,4 @@
-# POSTFLESH — Animation & VFX Motion Specification
+# MALFUTURE — Animation & VFX Motion Specification
 
 All unit, building, and crystal animations are procedural and driven deterministically from simulation state + render frame interpolation so motion reads clearly from the 45° RTS camera.
 
