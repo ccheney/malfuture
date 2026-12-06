@@ -38,6 +38,12 @@ import {
   packIntroWavePath,
 } from './engine/introTimeline.js';
 import {
+  beginDisasterCameraPose,
+  resolveDisasterCameraTakeover,
+  stepDisasterCameraPose,
+  type DisasterCameraPose,
+} from './engine/disasterCamera.js';
+import {
   CINEMATIC_RETURN_GLIDE_DURATION_SEC,
   OPENING_GLIDE_DURATION_SEC,
   canCancelCameraGlide,
@@ -1185,6 +1191,8 @@ async function main(): Promise<void> {
     Boolean(activeIntro) || introSession.introPlaying || isCameraGlideLocked(cameraGlide);
   let cinematicReturnCam: { x: number; z: number; height: number } | null = null;
   let wasCinematicActive = false;
+  // Pose a disaster camera takeover holds (the sim's cinematic, or Siege's camera-only Dreadnought Fall)
+  let disasterCameraPose: DisasterCameraPose | null = null;
   const cataclysmOverlayEl = document.getElementById('cataclysm-cinematic-overlay') as HTMLElement | null;
   const cataclysmLabelEl = document.getElementById('cataclysm-cinematic-label') as HTMLElement | null;
   const cataclysmSubtitleEl = document.getElementById('cataclysm-cinematic-subtitle') as HTMLElement | null;
@@ -6795,14 +6803,22 @@ async function main(): Promise<void> {
       lastNetStatusRefreshAt = now;
       updateHudNetStatus();
     }
-    const rawCin = sim?.disasters?.cinematic;
-    const activeCin = !sim?.gameOver && rawCin && rawCin.active && rawCin.timeLeft > 0 ? rawCin : null;
+    // The sim's disaster cinematic, or Siege's camera-only Dreadnought Fall: either one takes the camera
+    const activeCin = resolveDisasterCameraTakeover(sim?.disasters, {
+      gameOver: Boolean(sim?.gameOver),
+      worldSize: WORLD_SIZE,
+    });
     if (activeCin && !wasCinematicActive) {
       cinematicReturnCam = { x: camera.targetX, z: camera.targetZ, height: camera.height };
+      disasterCameraPose = beginDisasterCameraPose(camera);
       cameraGlide = null;
-      input.releaseLocks?.();
-      input.resetInputState?.();
+      // A camera-only takeover leaves commands live, so the player keeps their pointer and keyboard locks
+      if (activeCin.mode === 'cinematic') {
+        input.releaseLocks?.();
+        input.resetInputState?.();
+      }
     } else if (wasCinematicActive && !activeCin) {
+      disasterCameraPose = null;
       if (cataclysmOverlayEl) {
         cataclysmOverlayEl.classList.remove('is-active');
         cataclysmOverlayEl.hidden = true;
@@ -6819,9 +6835,9 @@ async function main(): Promise<void> {
       cinematicReturnCam = null;
     }
     if (activeCin && cataclysmOverlayEl) {
-      const cinKind = activeCin.type || activeCin.kind || 'orbital_crash';
-      const cinTitle = activeCin.label || activeCin.title || '';
-      const cinSub = activeCin.subtitle || '';
+      const cinKind = activeCin.kind;
+      const cinTitle = activeCin.label;
+      const cinSub = activeCin.subtitle;
       if (!wasCinematicActive || cinKind !== lastCinKind) {
         cataclysmOverlayEl.hidden = false;
         cataclysmOverlayEl.setAttribute('aria-hidden', 'false');
@@ -6846,18 +6862,11 @@ async function main(): Promise<void> {
     }
 
     input.update(rawDt);
-    if (activeCin && !uiState.paused && !dialogs.isAnyModalOpen()) {
-      const trackBlend = clamp(1 - Math.exp(-rawDt * 6.5), 0, 1);
-      const followBlend = clamp(1 - Math.exp(-rawDt * 10.0), 0, 1);
-      const goalH = clamp(activeCin.targetHeight || 74, camera.minHeight, camera.maxHeight);
-      const gx = clamp(activeCin.focusX, camera.worldMin, camera.worldMax);
-      const gz = clamp(activeCin.focusZ, camera.worldMin, camera.worldMax);
-      camera.goalTargetX = camera.goalTargetX + (gx - camera.goalTargetX) * trackBlend;
-      camera.goalTargetZ = camera.goalTargetZ + (gz - camera.goalTargetZ) * trackBlend;
-      camera.goalHeight = camera.goalHeight + (goalH - camera.goalHeight) * trackBlend;
-      camera.targetX = camera.targetX + (camera.goalTargetX - camera.targetX) * followBlend;
-      camera.targetZ = camera.targetZ + (camera.goalTargetZ - camera.targetZ) * followBlend;
-      camera.height = camera.height + (camera.goalHeight - camera.height) * followBlend;
+    if (activeCin) {
+      // Written after input every frame, paused or not: pans, zooms, turns and jumps cannot move the view
+      if (!disasterCameraPose) disasterCameraPose = beginDisasterCameraPose(camera);
+      const takeoverRunning = !uiState.paused && !dialogs.isAnyModalOpen();
+      stepDisasterCameraPose(disasterCameraPose, activeCin, camera, rawDt, takeoverRunning);
     } else if (activeIntro && !loadingScreenHoldsIntro && !uiState.paused && !dialogs.isAnyModalOpen()) {
       activeIntro.elapsed += rawDt;
       const tSec = activeIntro.elapsed;
