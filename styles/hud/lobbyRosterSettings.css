@@ -1904,6 +1904,8 @@
 .fs-col-commanders .fc-rr .fc-who {
   display: flex;
   flex-direction: column;
+  /* Multiplayer rows also carry .lobby-slot-identity, whose align-items: center centred each name */
+  align-items: stretch;
   gap: 4px;
   min-width: 0;
 }
