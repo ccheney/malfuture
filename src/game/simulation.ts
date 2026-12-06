@@ -18,6 +18,7 @@ import {
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSuperweaponRaceConfig,
+  normalizeGauntletConfig,
   normalizeGameModeId,
 } from './config.js';
 import { generateMap, resolveMapSeed } from './mapGen.js';
@@ -37,6 +38,7 @@ import { MonolithSiegeSystem } from './monolithSiegeSystem.js';
 import { WaveSurvivalSystem } from './waveSurvivalSystem.js';
 import { NomadicSystem } from './nomadicSystem.js';
 import { SuperweaponModeSystem } from './superweaponMode.js';
+import { TacticalGauntletSystem } from './tacticalGauntletSystem.js';
 import type {
   CommandFailure,
   BlueprintBuff,
@@ -44,6 +46,7 @@ import type {
   CoverField,
   FactionId,
   GameModeId,
+  GauntletConfig,
   LeviathanAuraBonuses,
   MapTheme,
   MonolithSiegeConfig,
@@ -1321,6 +1324,7 @@ export interface SimulationOptions {
   nomadicConfig?: Partial<NomadicConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   superweaponRaceConfig?: Partial<SuperweaponRaceConfig> | null;
+  gauntletConfig?: Partial<GauntletConfig> | null;
   dayNightEnabled?: boolean;
   timeOfDay?: number;
   weatherEnabled?: boolean;
@@ -1337,10 +1341,12 @@ export class Simulation {
   monolithSiegeConfig: MonolithSiegeConfig | null;
   nomadicConfig: NomadicConfig | null;
   superweaponConfig: SuperweaponRaceConfig | null;
+  gauntletConfig: GauntletConfig | null;
   waveSurvival: SimWaveSurvivalSystem | null;
   monolithSiege: MonolithSiegeSystem | null;
   nomadic: NomadicSystem | null;
   doomsday: SuperweaponModeSystem | null;
+  tacticalGauntlet: TacticalGauntletSystem | null;
   mutators: Record<string, unknown>;
   victoryReason: string | null;
   seed: number;
@@ -1530,6 +1536,7 @@ export class Simulation {
       nomadicConfig = null,
       superweaponConfig = null,
       superweaponRaceConfig = null,
+      gauntletConfig = null,
     } = options;
 
     this.isNetClient = Boolean(isNetClient);
@@ -1542,10 +1549,12 @@ export class Simulation {
       this.gameMode === 'superweapon_race'
         ? normalizeSuperweaponRaceConfig(superweaponConfig ?? superweaponRaceConfig)
         : null;
+    this.gauntletConfig = this.gameMode === 'tactical_gauntlet' ? normalizeGauntletConfig(gauntletConfig) : null;
     this.waveSurvival = null;
     this.monolithSiege = null;
     this.nomadic = null;
     this.doomsday = null;
+    this.tacticalGauntlet = null;
     this.mutators = {
       ...MUTATOR_DEFAULTS,
       ...(mutators && typeof mutators === 'object' ? mutators : {}),
@@ -1785,6 +1794,57 @@ export class Simulation {
             faction: p1Faction,
             difficulty,
             allianceTeam: 99,
+            colorIndex: 1,
+          }
+        );
+      }
+    } else if (this.gameMode === 'tactical_gauntlet') {
+      if (Array.isArray(slots) && slots.length >= 1) {
+        const activeCount = Math.min(slots.length, 6);
+        for (let i = 0; i < activeCount; i++) {
+          const s = slots[i] || {};
+          const slotIsHuman =
+            s.isHuman !== undefined
+              ? Boolean(s.isHuman)
+              : s.isAI !== undefined
+                ? !s.isAI
+                : s.type === 'human'
+                  ? true
+                  : s.type === 'ai'
+                    ? false
+                    : i === 0;
+          resolvedSlots.push({
+            slotIndex: i,
+            name: s.name,
+            isHuman: slotIsHuman,
+            faction: resolveFaction(s.faction, i),
+            difficulty: s.difficulty || s.aiDifficulty || difficulty,
+            allianceTeam: s.allianceTeam !== undefined ? s.allianceTeam : slotIsHuman ? 1 : 2,
+            colorIndex: s.colorIndex !== undefined ? s.colorIndex : i,
+          });
+        }
+      } else {
+        const p0Faction = resolveFaction(playerFaction, 0);
+        const p1Faction = resolveFaction(
+          options.aiFaction !== undefined ? aiFaction : p0Faction === 'ironbloom' ? 'glassbone' : 'ironbloom',
+          1
+        );
+        resolvedSlots.push(
+          {
+            slotIndex: 0,
+            isHuman: true,
+            faction: p0Faction,
+            difficulty,
+            allianceTeam: 1,
+            colorIndex: 0,
+          },
+          {
+            slotIndex: 1,
+            name: 'Hostile Garrison',
+            isHuman: false,
+            faction: p1Faction,
+            difficulty,
+            allianceTeam: 2,
             colorIndex: 1,
           }
         );
@@ -2066,6 +2126,9 @@ export class Simulation {
     }
     if (this.gameMode === 'superweapon_race') {
       this.doomsday = new SuperweaponModeSystem(this);
+    }
+    if (this.gameMode === 'tactical_gauntlet') {
+      this.tacticalGauntlet = new TacticalGauntletSystem(this);
     }
     this._rebuildEntityIndexMaps();
     this._rebuildDiplomacyMatrices();
@@ -2515,6 +2578,7 @@ export class Simulation {
       this.waveSurvival?.update?.(stepDt);
       this.nomadic?.update(stepDt);
       this.doomsday?.update(stepDt);
+      this.tacticalGauntlet?.update(stepDt);
     }
 
     this._cleanupDead();
@@ -2605,6 +2669,10 @@ export class Simulation {
     }
     if (this.gameMode === 'monolith_siege') {
       this._checkMonolithSiegeVictory();
+      return;
+    }
+    if (this.gameMode === 'tactical_gauntlet') {
+      this._checkTacticalGauntletVictory();
       return;
     }
     const teamCount = this.teams.length;
@@ -2990,6 +3058,52 @@ export class Simulation {
       const localDefender =
         lt >= 0 && this.teams[lt]?.siegeRole === 'defender' && !this.teams[lt]?.defeated ? this.teams[lt] : null;
       resolveOutcome(localDefender || firstAliveDefender, 'orbital_relief');
+    }
+  }
+
+  _checkTacticalGauntletVictory(): void {
+    if (this.gameOver || !this.tacticalGauntlet) return;
+    this.tacticalGauntlet.evaluateObjectivesAndCheckpoints();
+    const playerTeams = this.tacticalGauntlet.playerTeams;
+    const hostileTeams = this.tacticalGauntlet.hostileTeams;
+    const summary = this.tacticalGauntlet.getObjectiveSummary();
+    const lt = this.localTeam ?? 0;
+
+    const allPlayersSurrendered =
+      playerTeams.length > 0 && playerTeams.every((t) => Boolean(this.teams[t]?.surrendered));
+
+    if (!allPlayersSurrendered && summary.allPrimaryComplete) {
+      this.tacticalGauntlet.lockVictoryOutcome();
+      this.gameOver = true;
+      this.victoryReason = 'gauntlet_victory';
+      const winTeam = lt >= 0 && this.tacticalGauntlet.isPlayerTeam(lt) ? lt : (playerTeams[0] ?? 0);
+      const winObj = this.teams[winTeam];
+      this.winningTeam = winTeam;
+      this.winningAlliance = winObj?.allianceTeam ?? winTeam + 1;
+      this.winner =
+        lt >= 0 && this.isAllyTeam(lt, winTeam) ? lt : this.teams.length === 2 ? winTeam : this.winningAlliance;
+      return;
+    }
+
+    const aliveSquad = this.tacticalGauntlet.countAlivePlayerSquadUnits();
+    const pendingDrops = this.tacticalGauntlet.getPendingSkydropCount();
+    if (allPlayersSurrendered || (playerTeams.length > 0 && aliveSquad === 0 && pendingDrops === 0)) {
+      for (let i = 0; i < playerTeams.length; i++) {
+        const t = playerTeams[i];
+        const ts = this.teams[t];
+        if (ts && !ts.defeated) {
+          ts.defeated = true;
+          this._scuttleDefeatedTeam(t);
+        }
+      }
+      this.tacticalGauntlet.lockDefeatOutcome();
+      this.gameOver = true;
+      this.victoryReason = 'gauntlet_defeat';
+      const hostTeam = hostileTeams[0] ?? -1;
+      const hostObj = hostTeam >= 0 ? this.teams[hostTeam] : null;
+      this.winningTeam = hostObj ? hostObj.id : -1;
+      this.winningAlliance = hostObj ? (hostObj.allianceTeam ?? hostObj.id + 1) : -1;
+      this.winner = hostObj ? (this.teams.length === 2 ? hostObj.id : this.winningAlliance) : -1;
     }
   }
 }

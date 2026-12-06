@@ -12,6 +12,7 @@ import {
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSuperweaponRaceConfig,
+  normalizeGauntletConfig,
   normalizeGameModeId,
   normalizeSiegeConfig,
 } from '../config.js';
@@ -19,6 +20,7 @@ import { FogOfWar } from '../fogOfWar.js';
 import {
   MAPGEN_VERSION,
   type GameModeId,
+  type GauntletConfig,
   type MonolithSiegeConfig,
   type NomadicConfig,
   type SiegeConfig,
@@ -28,6 +30,7 @@ import {
 import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
 import { NomadicSystem } from '../nomadicSystem.js';
 import { SuperweaponModeSystem } from '../superweaponMode.js';
+import { TacticalGauntletSystem } from '../tacticalGauntletSystem.js';
 import { versionMismatchError } from '../versionRefusal.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
 import { AIController } from '../ai.js';
@@ -315,6 +318,8 @@ interface SavedSnapshot {
   nomadic?: Record<string, unknown> | null;
   superweaponConfig?: SuperweaponRaceConfig | null;
   doomsday?: Record<string, unknown> | null;
+  gauntletConfig?: GauntletConfig | null;
+  tacticalGauntlet?: Record<string, unknown> | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
@@ -1110,6 +1115,8 @@ export const serializationMethods = {
       nomadic: this.nomadic?.serialize?.() || null,
       superweaponConfig: this.superweaponConfig ? { ...this.superweaponConfig } : null,
       doomsday: this.doomsday?.serialize?.() || null,
+      gauntletConfig: this.gauntletConfig ? normalizeGauntletConfig(this.gauntletConfig) : null,
+      tacticalGauntlet: this.tacticalGauntlet?.serialize?.() || null,
       victoryReason: this.victoryReason || null,
       relics: this.relics?.serialize?.() || null,
       caches: this.caches?.serialize?.() || null,
@@ -1160,6 +1167,7 @@ export const serializationMethods = {
     this.nomadicConfig = this.gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(snap.nomadicConfig) : null;
     this.superweaponConfig =
       this.gameMode === 'superweapon_race' ? normalizeSuperweaponRaceConfig(snap.superweaponConfig) : null;
+    this.gauntletConfig = this.gameMode === 'tactical_gauntlet' ? normalizeGauntletConfig(snap.gauntletConfig) : null;
 
     // 1. Restore teams & stats
     if (Array.isArray(snap.teams) && snap.teams.length > 0) {
@@ -1740,6 +1748,17 @@ export const serializationMethods = {
       this.doomsday.markNetDirty();
     } else {
       this.doomsday = null;
+    }
+    if (this.gameMode === 'tactical_gauntlet') {
+      if (!this.tacticalGauntlet) {
+        this.tacticalGauntlet = new TacticalGauntletSystem(this, { skipInit: true });
+      }
+      if (snap.tacticalGauntlet) {
+        this.tacticalGauntlet.restore(snap.tacticalGauntlet);
+      }
+      this.tacticalGauntlet.markNetDirty();
+    } else {
+      this.tacticalGauntlet = null;
     }
     this.pathfinder?.invalidateReachabilityCache?.();
     this._updateFog();

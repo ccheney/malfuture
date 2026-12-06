@@ -348,6 +348,7 @@ export const economyMethods = {
   },
 
   upgradeYard(this: Simulation, team: number, buildingId: number | null = null): boolean {
+    if (this.tacticalGauntlet?.active) return false;
     const ts = this.teams[team];
     if (!ts || ts.defeated) return false;
     const b =
@@ -628,7 +629,9 @@ export const economyMethods = {
           vtxBuildingRate += bDef.creditsPerSec * (ts.lowPower ? 0.5 : 1.0);
         }
       }
-      if (hasYard && !this.nomadic?.suppressAlloyTrickle?.()) rate += BASE_ALLOY_TRICKLE;
+      if (hasYard && !this.nomadic?.suppressAlloyTrickle?.() && !this.tacticalGauntlet?.active) {
+        rate += BASE_ALLOY_TRICKLE;
+      }
       for (let i = 0; i < this.salvageNodes.length; i++) {
         if (this.salvageNodes[i].owner === t) {
           rate += SALVAGE_RELAY_RATE;

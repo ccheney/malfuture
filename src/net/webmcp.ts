@@ -527,6 +527,7 @@ const FAILURE_TEXT: Record<string, string> = {
   BLOCKED_ENTITY: 'blocked by a unit or structure',
   BUILDING_CAP: 'structure cap reached for Nomadic Protocol',
   YARD_CAP: 'maximum Construction Yards reached for Nomadic Protocol',
+  ZERO_BASE_MODE: 'base building and unit training are disabled in Tactical Gauntlet',
   REJECTED: 'rejected by the simulation',
 };
 

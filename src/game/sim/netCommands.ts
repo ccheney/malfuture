@@ -3,7 +3,7 @@
  */
 
 import { clamp, lerp, lerpAngle } from '../../engine/math.js';
-import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, UNITS } from '../config.js';
+import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, UNITS, normalizeGauntletConfig } from '../config.js';
 import {
   MAPGEN_VERSION,
   type CommandFailure,
@@ -420,6 +420,8 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     superweaponConfig:
       deltaSnap.superweaponConfig !== undefined ? deltaSnap.superweaponConfig : baseSnap.superweaponConfig,
     doomsday: deltaSnap.doomsday !== undefined ? deltaSnap.doomsday : baseSnap.doomsday,
+    gauntletConfig: deltaSnap.gauntletConfig !== undefined ? deltaSnap.gauntletConfig : baseSnap.gauntletConfig,
+    tacticalGauntlet: deltaSnap.tacticalGauntlet !== undefined ? deltaSnap.tacticalGauntlet : baseSnap.tacticalGauntlet,
     victoryReason: deltaSnap.victoryReason !== undefined ? deltaSnap.victoryReason : baseSnap.victoryReason,
     relics: deltaSnap.relics !== undefined ? deltaSnap.relics : baseSnap.relics,
     caches: deltaSnap.caches !== undefined ? deltaSnap.caches : baseSnap.caches,
@@ -484,6 +486,7 @@ export const netCommandsMethods = {
         return this.strategy?.getTradeFailureReason?.(team, action, amt) ?? null;
       }
       case 'deployMcv': {
+        if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
         if (this.nomadic?.active && !this.nomadic.canDeployMcv(team)) {
           return {
             code: 'YARD_CAP',
@@ -491,6 +494,11 @@ export const netCommandsMethods = {
             need: this.nomadic.config.maxYardCount,
           };
         }
+        return null;
+      }
+      case 'packYard':
+      case 'upgradeYard': {
+        if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
         return null;
       }
       default:
@@ -1401,6 +1409,8 @@ export const netCommandsMethods = {
         nomadic: packVersionedSubsystem(this.nomadic as NetVersionedSubsystem),
         superweaponConfig: this.superweaponConfig ? { ...this.superweaponConfig } : null,
         doomsday: packVersionedSubsystem(this.doomsday as NetVersionedSubsystem),
+        gauntletConfig: this.gauntletConfig ? normalizeGauntletConfig(this.gauntletConfig) : null,
+        tacticalGauntlet: packVersionedSubsystem(this.tacticalGauntlet as NetVersionedSubsystem),
         victoryReason: this.victoryReason || null,
         relics: packVersionedSubsystem(this.relics as NetVersionedSubsystem),
         caches: packVersionedSubsystem(this.caches as NetVersionedSubsystem),
@@ -1430,6 +1440,7 @@ export const netCommandsMethods = {
     const monolithSiegeConfigSnap = this.monolithSiegeConfig ? { ...this.monolithSiegeConfig } : null;
     const nomadicConfigSnap = this.nomadicConfig ? { ...this.nomadicConfig } : null;
     const superweaponConfigSnap = this.superweaponConfig ? { ...this.superweaponConfig } : null;
+    const gauntletConfigSnap = this.gauntletConfig ? normalizeGauntletConfig(this.gauntletConfig) : null;
     const victoryReasonSnap = this.victoryReason || null;
 
     const unitDiff = diffEntityRows(units, baseline.units);
@@ -1507,6 +1518,9 @@ export const netCommandsMethods = {
     if (!deepEqualJson(superweaponConfigSnap, baseline.superweaponConfig ?? null)) {
       deltaSnap.superweaponConfig = superweaponConfigSnap;
     }
+    if (!deepEqualJson(gauntletConfigSnap, baseline.gauntletConfig ?? null)) {
+      deltaSnap.gauntletConfig = gauntletConfigSnap;
+    }
     if (victoryReasonSnap !== baseline.victoryReason) deltaSnap.victoryReason = victoryReasonSnap;
 
     const diffVersionedSubsystem = (
@@ -1554,6 +1568,11 @@ export const netCommandsMethods = {
     if (nomadicDelta !== undefined) deltaSnap.nomadic = nomadicDelta;
     const doomsdayDelta = diffVersionedSubsystem(this.doomsday as NetVersionedSubsystem, baseline.doomsday);
     if (doomsdayDelta !== undefined) deltaSnap.doomsday = doomsdayDelta;
+    const gauntletDelta = diffVersionedSubsystem(
+      this.tacticalGauntlet as NetVersionedSubsystem,
+      baseline.tacticalGauntlet
+    );
+    if (gauntletDelta !== undefined) deltaSnap.tacticalGauntlet = gauntletDelta;
 
     return deltaSnap as unknown as NetSnapshot;
   },

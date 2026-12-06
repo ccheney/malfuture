@@ -3,7 +3,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp } from '../../engine/math.js';
-import { BUILDINGS, TECH_LANDMARKS, UNITS } from '../config.js';
+import { BUILDINGS, TECH_LANDMARKS, UNITS, splitGauntletLoadout } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import type { SimBuildingState, SimFog, Simulation } from '../simulation.js';
 import { syncFogMemory } from '../fogMemory.js';
@@ -48,6 +48,34 @@ function resolveTeamSpawns(sim: Simulation): Array<{ tx: number; tz: number } | 
     return out;
   }
 
+  if (sim.gameMode === 'tactical_gauntlet') {
+    const playerTeams: number[] = [];
+    for (let t = 0; t < sim.teams.length; t++) {
+      const ts = sim.teams[t];
+      if (ts && !ts.isWaveDirector && ts.isHuman) playerTeams.push(t);
+    }
+    if (playerTeams.length === 0 && sim.teams.length > 0 && !sim.teams[0]?.isWaveDirector) {
+      playerTeams.push(0);
+      for (let t = 1; t < sim.teams.length; t++) {
+        const ts = sim.teams[t];
+        if (ts && !ts.isWaveDirector && ts.allianceTeam === sim.teams[0].allianceTeam) {
+          playerTeams.push(t);
+        }
+      }
+    }
+    let hostileSpawnIdx = 1;
+    for (let t = 0; t < sim.teams.length; t++) {
+      if (sim.teams[t]?.isWaveDirector) continue;
+      if (playerTeams.includes(t)) {
+        out[t] = spawns[0];
+      } else {
+        out[t] = spawns[Math.min(hostileSpawnIdx, Math.max(0, spawns.length - 1))];
+        hostileSpawnIdx++;
+      }
+    }
+    return out;
+  }
+
   let spawnIdx = 0;
   for (let t = 0; t < sim.teams.length; t++) {
     if (sim.teams[t]?.isWaveDirector) continue;
@@ -65,6 +93,25 @@ export const environmentAndFogMethods = {
     const yh = BUILDINGS.yard?.h || 4;
     const rw = BUILDINGS.refinery?.w || 4;
     const rh = BUILDINGS.refinery?.h || 3;
+
+    let gauntletPlayerTeams: number[] = [];
+    let gauntletBuckets: string[][] = [];
+    if (this.gameMode === 'tactical_gauntlet') {
+      for (let t = 0; t < this.teams.length; t++) {
+        const ts = this.teams[t];
+        if (ts && !ts.isWaveDirector && ts.isHuman) gauntletPlayerTeams.push(t);
+      }
+      if (gauntletPlayerTeams.length === 0 && this.teams.length > 0 && !this.teams[0]?.isWaveDirector) {
+        gauntletPlayerTeams.push(0);
+        for (let t = 1; t < this.teams.length; t++) {
+          const ts = this.teams[t];
+          if (ts && !ts.isWaveDirector && ts.allianceTeam === this.teams[0].allianceTeam) {
+            gauntletPlayerTeams.push(t);
+          }
+        }
+      }
+      gauntletBuckets = splitGauntletLoadout(this.gauntletConfig?.loadout, Math.max(1, gauntletPlayerTeams.length));
+    }
 
     for (let team = 0; team < this.teams.length; team++) {
       if (this.teams[team]?.isWaveDirector) continue;
@@ -116,6 +163,27 @@ export const environmentAndFogMethods = {
         }
         return [cx0, cz0];
       };
+
+      // Tactical Gauntlet: zero-base mode — suppress Yard/Refinery/default escorts; spawn split Strike Loadout for player teams
+      if (this.gameMode === 'tactical_gauntlet') {
+        const playerIdx = gauntletPlayerTeams.indexOf(team);
+        if (playerIdx >= 0) {
+          const unitList = gauntletBuckets[playerIdx] || [];
+          const lateralBase = (playerIdx - (gauntletPlayerTeams.length - 1) * 0.5) * 6.5;
+          const anchorX = (spawn.tx + 0.5) * TILE_SIZE + px * lateralBase;
+          const anchorZ = (spawn.tz + 0.5) * TILE_SIZE + pz * lateralBase;
+          const cols = Math.max(1, Math.min(3, Math.ceil(Math.sqrt(unitList.length))));
+          for (let ui = 0; ui < unitList.length; ui++) {
+            const row = Math.floor(ui / cols);
+            const col = ui % cols;
+            const lat = (col - (cols - 1) * 0.5) * 2.4;
+            const fwd = (row - 0.5) * -2.4;
+            const [uxPos, uzPos] = resolveClearEscortPos(anchorX + px * lat + ux * fwd, anchorZ + pz * lat + uz * fwd);
+            this.spawnUnit(team, unitList[ui], uxPos, uzPos, yaw);
+          }
+        }
+        continue;
+      }
 
       // Nomadic Protocol: Caravan Start — undeployed MCV + harvester, salvager, scout, and 2 droid escorts
       if (this.gameMode === 'nomadic_mcv') {
