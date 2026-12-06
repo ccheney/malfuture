@@ -2358,6 +2358,7 @@ export class WorldMechanics {
       sim.gameOver ||
       sim.mutators?.sacredVictory === false ||
       sim.gameMode === 'siege_protocol' ||
+      sim.gameMode === 'monolith_siege' ||
       this.sacredSites.length < 3
     ) {
       if (this.sacredVictory.active) {

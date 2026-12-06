@@ -21,7 +21,7 @@ import {
   YARD_TIERS,
   getDefName,
 } from '../config.js';
-import type { FactionDef } from '../types.js';
+import type { FactionDef, SiegeRole } from '../types.js';
 import type {
   AlertPingOptions,
   SimAlertPing,
@@ -39,6 +39,7 @@ export interface CreateTeamMeta {
   difficulty?: string;
   isHuman?: boolean;
   isWaveDirector?: boolean;
+  siegeRole?: SiegeRole;
   startingCredits?: number;
   baseStorage?: number;
 }
@@ -74,6 +75,7 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
     difficulty,
     isHuman,
     ...(isWaveDirector ? { isWaveDirector: true } : {}),
+    ...(meta.siegeRole ? { siegeRole: meta.siegeRole } : {}),
     defeated: false,
     credits: startCredits,
     alloy: STARTING_ALLOY,

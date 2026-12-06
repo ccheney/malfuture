@@ -2063,7 +2063,10 @@ export class StrategySystem {
     wonderName = 'WONDER',
     wonderShort = 'WONDER'
   ): void {
-    if (this.sim?.gameMode === 'siege_protocol' && this.sim?.siegeConfig?.variant === 'endless') {
+    if (
+      (this.sim?.gameMode === 'siege_protocol' && this.sim?.siegeConfig?.variant === 'endless') ||
+      this.sim?.gameMode === 'monolith_siege'
+    ) {
       return;
     }
     const alliance = this.sim?._getAlliance?.(team) ?? this.sim?.teams?.[team]?.allianceTeam ?? team;
@@ -2100,7 +2103,8 @@ export class StrategySystem {
     if (
       !this.wonderVictory.active ||
       this.sim?.gameOver ||
-      (this.sim?.gameMode === 'siege_protocol' && this.sim?.siegeConfig?.variant === 'endless')
+      (this.sim?.gameMode === 'siege_protocol' && this.sim?.siegeConfig?.variant === 'endless') ||
+      this.sim?.gameMode === 'monolith_siege'
     ) {
       return;
     }

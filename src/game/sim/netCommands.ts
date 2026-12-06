@@ -218,6 +218,7 @@ function diffTeams(teams: NetTeamSnapshot[], baseTeams: NetTeamSnapshot[] | unde
       'allianceTeam',
       'isHuman',
       'isWaveDirector',
+      'siegeRole',
       'defeated',
       'surrendered',
       'credits',
@@ -411,6 +412,9 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     mutators: deltaSnap.mutators !== undefined ? deltaSnap.mutators : baseSnap.mutators,
     gameMode: deltaSnap.gameMode !== undefined ? deltaSnap.gameMode : baseSnap.gameMode,
     siegeConfig: deltaSnap.siegeConfig !== undefined ? deltaSnap.siegeConfig : baseSnap.siegeConfig,
+    monolithSiegeConfig:
+      deltaSnap.monolithSiegeConfig !== undefined ? deltaSnap.monolithSiegeConfig : baseSnap.monolithSiegeConfig,
+    monolithSiege: deltaSnap.monolithSiege !== undefined ? deltaSnap.monolithSiege : baseSnap.monolithSiege,
     victoryReason: deltaSnap.victoryReason !== undefined ? deltaSnap.victoryReason : baseSnap.victoryReason,
     relics: deltaSnap.relics !== undefined ? deltaSnap.relics : baseSnap.relics,
     caches: deltaSnap.caches !== undefined ? deltaSnap.caches : baseSnap.caches,
@@ -991,6 +995,7 @@ export const netCommandsMethods = {
       allianceTeam: t.allianceTeam,
       isHuman: Boolean(t.isHuman),
       isWaveDirector: Boolean(t.isWaveDirector),
+      ...(t.siegeRole ? { siegeRole: t.siegeRole } : {}),
       defeated: Boolean(t.defeated),
       surrendered: Boolean(t.surrendered),
       credits: Math.round(t.credits),
@@ -1366,6 +1371,8 @@ export const netCommandsMethods = {
         mutators: this.mutators ? { ...this.mutators } : null,
         gameMode: this.gameMode || 'skirmish',
         siegeConfig: this.siegeConfig ? { ...this.siegeConfig } : null,
+        monolithSiegeConfig: this.monolithSiegeConfig ? { ...this.monolithSiegeConfig } : null,
+        monolithSiege: packVersionedSubsystem(this.monolithSiege as NetVersionedSubsystem),
         victoryReason: this.victoryReason || null,
         relics: packVersionedSubsystem(this.relics as NetVersionedSubsystem),
         caches: packVersionedSubsystem(this.caches as NetVersionedSubsystem),
@@ -1391,6 +1398,7 @@ export const netCommandsMethods = {
     const mutatorsSnap = this.mutators ? { ...this.mutators } : null;
     const gameModeSnap = this.gameMode || 'skirmish';
     const siegeConfigSnap = this.siegeConfig ? { ...this.siegeConfig } : null;
+    const monolithSiegeConfigSnap = this.monolithSiegeConfig ? { ...this.monolithSiegeConfig } : null;
     const victoryReasonSnap = this.victoryReason || null;
 
     const unitDiff = diffEntityRows(units, baseline.units);
@@ -1459,6 +1467,9 @@ export const netCommandsMethods = {
     if (!deepEqualJson(mutatorsSnap, baseline.mutators)) deltaSnap.mutators = mutatorsSnap;
     if (gameModeSnap !== (baseline.gameMode || 'skirmish')) deltaSnap.gameMode = gameModeSnap;
     if (!deepEqualJson(siegeConfigSnap, baseline.siegeConfig ?? null)) deltaSnap.siegeConfig = siegeConfigSnap;
+    if (!deepEqualJson(monolithSiegeConfigSnap, baseline.monolithSiegeConfig ?? null)) {
+      deltaSnap.monolithSiegeConfig = monolithSiegeConfigSnap;
+    }
     if (victoryReasonSnap !== baseline.victoryReason) deltaSnap.victoryReason = victoryReasonSnap;
 
     const diffVersionedSubsystem = (
@@ -1491,6 +1502,11 @@ export const netCommandsMethods = {
     if (hazardsDelta !== undefined) deltaSnap.hazards = hazardsDelta;
     const strategyDelta = diffVersionedSubsystem(this.strategy as NetVersionedSubsystem, baseline.strategy);
     if (strategyDelta !== undefined) deltaSnap.strategy = strategyDelta;
+    const monolithSiegeDelta = diffVersionedSubsystem(
+      this.monolithSiege as NetVersionedSubsystem,
+      baseline.monolithSiege
+    );
+    if (monolithSiegeDelta !== undefined) deltaSnap.monolithSiege = monolithSiegeDelta;
 
     return deltaSnap as unknown as NetSnapshot;
   },

@@ -11,19 +11,64 @@ import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer, isIonStormA
 import { PROP_HASH_CELL, propBucketKey } from './propsAndCraters.js';
 import { getStarlinkPositions } from './buildingsAndPowers.js';
 
+function resolveTeamSpawns(sim: Simulation): Array<{ tx: number; tz: number } | undefined> {
+  const spawns = sim.map.spawns || [];
+  const out: Array<{ tx: number; tz: number } | undefined> = new Array(sim.teams.length);
+  if (sim.gameMode === 'monolith_siege') {
+    const roleSpawns = sim.map.roleSpawns;
+    const defList = Array.isArray(roleSpawns?.defender) && roleSpawns.defender.length > 0 ? roleSpawns.defender : null;
+    const atkList = Array.isArray(roleSpawns?.attacker) && roleSpawns.attacker.length > 0 ? roleSpawns.attacker : null;
+    if (defList || atkList) {
+      let defIdx = 0;
+      let atkIdx = 0;
+      let fallbackIdx = 0;
+      for (let t = 0; t < sim.teams.length; t++) {
+        const ts = sim.teams[t];
+        if (!ts || ts.isWaveDirector) continue;
+        if (ts.siegeRole === 'defender') {
+          out[t] = defList?.[defIdx++] ?? spawns[fallbackIdx++];
+        } else {
+          out[t] = atkList?.[atkIdx++] ?? spawns[fallbackIdx++];
+        }
+      }
+      return out;
+    }
+    // Skirmish-map fallback: Defenders claim Spawn 0.. first; Attackers take outer spawns
+    const defenderTeams: number[] = [];
+    const attackerTeams: number[] = [];
+    for (let t = 0; t < sim.teams.length; t++) {
+      const ts = sim.teams[t];
+      if (!ts || ts.isWaveDirector) continue;
+      if (ts.siegeRole === 'defender') defenderTeams.push(t);
+      else attackerTeams.push(t);
+    }
+    let idx = 0;
+    for (let i = 0; i < defenderTeams.length; i++) out[defenderTeams[i]] = spawns[idx++];
+    for (let i = 0; i < attackerTeams.length; i++) out[attackerTeams[i]] = spawns[idx++];
+    return out;
+  }
+
+  let spawnIdx = 0;
+  for (let t = 0; t < sim.teams.length; t++) {
+    if (sim.teams[t]?.isWaveDirector) continue;
+    out[t] = spawns[spawnIdx++];
+  }
+  return out;
+}
+
 export const environmentAndFogMethods = {
   _initStartingForces(this: Simulation): void {
     const spawns = this.map.spawns || [];
+    const teamSpawns = resolveTeamSpawns(this);
     const centerTile = MAP_SIZE * 0.5;
     const yw = BUILDINGS.yard?.w || 4;
     const yh = BUILDINGS.yard?.h || 4;
     const rw = BUILDINGS.refinery?.w || 4;
     const rh = BUILDINGS.refinery?.h || 3;
 
-    let spawnIdx = 0;
     for (let team = 0; team < this.teams.length; team++) {
       if (this.teams[team]?.isWaveDirector) continue;
-      const spawn = spawns[spawnIdx++];
+      const spawn = teamSpawns[team];
       if (!spawn) continue;
 
       // Construction Yard (BUILDINGS.yard.w x BUILDINGS.yard.h, e.g. 4x4) centered at spawn
@@ -32,7 +77,11 @@ export const environmentAndFogMethods = {
       this.placeBuilding(team, 'yard', yardTx, yardTz, { free: true, instant: true });
 
       // Starting Refinery (BUILDINGS.refinery.w x BUILDINGS.refinery.h, e.g. 4x3) adjacent without overlapping Yard
-      const isClassic2P = spawns.length === 2 && this.teams.length === 2 && (team === 0 || team === 1);
+      const isClassic2P =
+        this.gameMode !== 'monolith_siege' &&
+        spawns.length === 2 &&
+        this.teams.length === 2 &&
+        (team === 0 || team === 1);
       const dxCenter = centerTile - spawn.tx;
       const dzCenter = centerTile - spawn.tz;
       const dLen = Math.hypot(dxCenter, dzCenter) || 1;
@@ -142,9 +191,10 @@ export const environmentAndFogMethods = {
 
   _revealOpeningVista(this: Simulation): void {
     const lt = this.localTeam ?? 0;
+    const teamSpawns = resolveTeamSpawns(this);
     if (lt >= 0) {
       this.fog.update(this, lt);
-      const spawnLocal = this.map.spawns?.[lt] || this.map.spawns?.[0];
+      const spawnLocal = teamSpawns[lt] || this.map.spawns?.[lt] || this.map.spawns?.[0];
       if (spawnLocal) {
         // Reveal 20-tile radius around local team's spawn
         this.fog.revealCircle(spawnLocal.tx + 0.5, spawnLocal.tz + 0.5, 20);
@@ -198,10 +248,9 @@ export const environmentAndFogMethods = {
     }
 
     // Initialize fair per-team Fog of War for AI & non-local teams around their own spawn
-    let nonDirectorSpawnIdx = 0;
     for (let t = 0; t < this.teams.length; t++) {
       const isDirector = Boolean(this.teams[t]?.isWaveDirector);
-      const sp = isDirector ? undefined : this.map.spawns?.[nonDirectorSpawnIdx++];
+      const sp = isDirector ? undefined : teamSpawns[t];
       if (t === lt || isDirector) continue;
       const tFog = this.teamFogs?.[t];
       if (!tFog) continue;
