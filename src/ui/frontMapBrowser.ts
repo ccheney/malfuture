@@ -22,6 +22,7 @@ import {
 } from '../game/config.js';
 import type { MapMeta } from '../game/types.js';
 import { FRONT_MENU_ACCENTS } from './frontMenu.js';
+import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 import { getModeBrief, type LobbyGameMode } from './lobbyModeBriefs.js';
 import {
   formatGauntletMedalBadge,
@@ -467,6 +468,14 @@ export class FrontMapBrowserController {
     bindSegGroup(this.procResourcesGroupEl, 'data-proc-resources', this.procResourcesSelect, 'resources');
     bindSegGroup(this.procUrbanGroupEl, 'data-proc-urban', this.procUrbanSelect, 'urbanDensity');
     bindSegGroup(this.procWaterGroupEl, 'data-proc-water', this.procWaterSelect, 'waterLevel');
+
+    bindRovingGroup(this.playerFiltersEl, { itemSelector: '[data-player-filter]' });
+    bindRovingGroup(this.biomeFiltersEl, { itemSelector: '[data-biome-filter]' });
+    bindRovingGroup(this.procThemeGroupEl, { itemSelector: '[data-proc-theme]', orientation: 'both' });
+    bindRovingGroup(this.procResourcesGroupEl, { itemSelector: '[data-proc-resources]' });
+    bindRovingGroup(this.procUrbanGroupEl, { itemSelector: '[data-proc-urban]' });
+    bindRovingGroup(this.procWaterGroupEl, { itemSelector: '[data-proc-water]' });
+    bindRovingGroup(this.cardsGridEl, { itemSelector: '[data-map-id]', orientation: 'both' });
   }
 
   getCurrentPool(): ModeMapPool {
@@ -611,6 +620,7 @@ export class FrontMapBrowserController {
       btn.className = `bt${opt.active ? ' on' : ''}`;
       btn.setAttribute(attr, opt.id);
       btn.setAttribute('aria-pressed', String(opt.active));
+      btn.tabIndex = opt.active ? 0 : -1;
       btn.textContent = opt.label;
       const countEl = document.createElement('span');
       countEl.className = 'nm';
@@ -618,6 +628,7 @@ export class FrontMapBrowserController {
       btn.appendChild(countEl);
       host.appendChild(btn);
     }
+    syncRovingTabindex(host, `[${attr}]`);
   }
 
   renderGrid(): MapMeta[] {
@@ -640,6 +651,7 @@ export class FrontMapBrowserController {
       customBtn.dataset.mapId = 'procedural';
       customBtn.setAttribute('role', 'option');
       customBtn.setAttribute('aria-selected', String(customSelected));
+      customBtn.tabIndex = customSelected ? 0 : -1;
 
       const media = document.createElement('span');
       media.className = 'maps-card-media';
@@ -691,6 +703,7 @@ export class FrontMapBrowserController {
       btn.setAttribute('role', 'option');
       btn.setAttribute('aria-selected', String(selected));
       btn.setAttribute('aria-pressed', String(selected));
+      btn.tabIndex = selected ? 0 : -1;
 
       const media = document.createElement('span');
       media.className = 'maps-card-media';
@@ -772,6 +785,7 @@ export class FrontMapBrowserController {
     }
 
     this._cb.pumpCardQueue();
+    syncRovingTabindex(this.cardsGridEl, '[data-map-id]');
     return filtered;
   }
 
@@ -782,6 +796,7 @@ export class FrontMapBrowserController {
       card.classList.toggle('selected', selected);
       card.classList.toggle('on', selected);
       card.setAttribute('aria-selected', String(selected));
+      card.tabIndex = selected ? 0 : -1;
       if (card.dataset.mapId !== 'procedural') {
         card.setAttribute('aria-pressed', String(selected));
       }
@@ -866,6 +881,7 @@ export class FrontMapBrowserController {
         btn.classList.toggle('on', active);
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
 
@@ -878,6 +894,7 @@ export class FrontMapBrowserController {
         btn.classList.toggle('on', active);
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
 
@@ -890,6 +907,7 @@ export class FrontMapBrowserController {
         btn.classList.toggle('on', active);
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
 
@@ -902,6 +920,7 @@ export class FrontMapBrowserController {
         btn.classList.toggle('on', active);
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
+        btn.tabIndex = active ? 0 : -1;
       }
     }
   }

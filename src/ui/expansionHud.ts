@@ -11,6 +11,7 @@ import type { HudCallbacks, SimulationLike } from '../game/types.js';
 import { clamp } from '../engine/math.js';
 import { BUILDINGS, getDefName } from '../game/config.js';
 import { isNewSceneRuleItem } from '../game/expansionConfig.js';
+import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 import {
   closePopover,
   installSafariHintGuard,
@@ -1024,7 +1025,7 @@ export class ExpansionHud {
       options
         .map((opt) => {
           const active = opt.value === current;
-          return `<button type="button" class="mutator-seg-btn${active ? ' active' : ''}" data-mutator="${key}" data-value="${opt.value}" aria-pressed="${active}">${opt.label}</button>`;
+          return `<button type="button" class="mutator-seg-btn${active ? ' active' : ''}" data-mutator="${key}" data-value="${opt.value}" aria-pressed="${active}" tabindex="${active ? 0 : -1}">${opt.label}</button>`;
         })
         .join('');
 
@@ -1166,6 +1167,10 @@ export class ExpansionHud {
       const active = btn.dataset.value === m[key];
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
+      btn.tabIndex = active ? 0 : -1;
+    }
+    for (const grp of container.querySelectorAll<HTMLElement>('.mutator-seg-group')) {
+      syncRovingTabindex(grp, '.mutator-seg-btn');
     }
   }
 
@@ -1223,6 +1228,9 @@ export class ExpansionHud {
 
     container.addEventListener('change', onChangeEvt);
     container.addEventListener('click', onClickEvt);
+    for (const grp of container.querySelectorAll<HTMLElement>('.mutator-seg-group')) {
+      bindRovingGroup(grp, { itemSelector: '.mutator-seg-btn' });
+    }
     this._boundMutatorHandlers.set(container, { onChangeEvt, onClickEvt });
   }
 

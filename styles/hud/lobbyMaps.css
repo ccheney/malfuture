@@ -1472,17 +1472,25 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) #front-maps,
+  :where(:root:not([data-reduced-motion='false'])) #front-maps .bt,
+  :where(:root:not([data-reduced-motion='false'])) #front-maps .lobby-select,
   :where(:root:not([data-reduced-motion='false'])) .fs-sw::after,
   :where(:root:not([data-reduced-motion='false'])) .maps-card,
   :where(:root:not([data-reduced-motion='false'])) .lobby-map-card,
   :where(:root:not([data-reduced-motion='false'])) .lobby-map-card-thumb {
+    animation: none;
     transition: none;
   }
 }
 
+:root[data-reduced-motion='true'] #front-maps,
+:root[data-reduced-motion='true'] #front-maps .bt,
+:root[data-reduced-motion='true'] #front-maps .lobby-select,
 :root[data-reduced-motion='true'] .fs-sw::after,
 :root[data-reduced-motion='true'] .maps-card,
 :root[data-reduced-motion='true'] .lobby-map-card,
 :root[data-reduced-motion='true'] .lobby-map-card-thumb {
+  animation: none;
   transition: none;
 }

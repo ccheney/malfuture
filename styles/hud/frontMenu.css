@@ -681,6 +681,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) #front-menu,
   :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog[data-front-view='menu'].is-entering .fm-wm,
   :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog[data-front-view='menu'].is-entering .fm-tr,
   :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog[data-front-view='menu'].is-entering .fm-ml,
@@ -689,12 +690,16 @@
     animation: none;
   }
 
+  :where(:root:not([data-reduced-motion='false'])) #front-menu .fm-mr,
+  :where(:root:not([data-reduced-motion='false'])) #front-menu .fm-mr::before,
+  :where(:root:not([data-reduced-motion='false'])) #front-menu .bt,
   :where(:root:not([data-reduced-motion='false'])) .fm-mr,
   :where(:root:not([data-reduced-motion='false'])) .fm-mr::before {
     transition: none;
   }
 }
 
+:root[data-reduced-motion='true'] #front-menu,
 :root[data-reduced-motion='true'] #skirmish-dialog[data-front-view='menu'].is-entering .fm-wm,
 :root[data-reduced-motion='true'] #skirmish-dialog[data-front-view='menu'].is-entering .fm-tr,
 :root[data-reduced-motion='true'] #skirmish-dialog[data-front-view='menu'].is-entering .fm-ml,
@@ -703,6 +708,9 @@
   animation: none;
 }
 
+:root[data-reduced-motion='true'] #front-menu .fm-mr,
+:root[data-reduced-motion='true'] #front-menu .fm-mr::before,
+:root[data-reduced-motion='true'] #front-menu .bt,
 :root[data-reduced-motion='true'] .fm-mr,
 :root[data-reduced-motion='true'] .fm-mr::before {
   transition: none;

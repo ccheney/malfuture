@@ -15,6 +15,7 @@ import {
   getSiegeCoopMultiplier,
 } from '../game/config.js';
 import type { FactionId, SiegeRole } from '../game/types.js';
+import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 import type { LobbyGameMode } from './lobbyModeBriefs.js';
 
 export const COMMANDER_FACTION_ORDER = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'random'] as const;
@@ -459,6 +460,7 @@ export class FrontCommandersController {
       this._cb.onSelectMapPlayerCount(count);
       this._cb.onUiClick?.();
     });
+    bindRovingGroup(this.mapPlayerCountsEl, { itemSelector: '[data-map-players]' });
   }
 
   syncHeaderControls(opts: {
@@ -494,9 +496,11 @@ export class FrontCommandersController {
           btn.classList.toggle('active', active);
           btn.classList.toggle('on', active);
           btn.setAttribute('aria-pressed', String(active));
+          btn.tabIndex = active ? 0 : -1;
           btn.textContent = `${c}P`;
           this.mapPlayerCountsEl.appendChild(btn);
         }
+        syncRovingTabindex(this.mapPlayerCountsEl, '[data-map-players]');
       } else {
         this.mapPlayerCountsEl.hidden = true;
       }

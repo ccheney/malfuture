@@ -549,6 +549,10 @@ body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-bloom {
 
   :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering #match-setup,
   :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering #front-menu,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering #front-maps,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering #front-multiplayer,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering #mp-bar,
+  :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering #mp-sdp-drawer,
   :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering .lobby-banner,
   :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering .autosave-banner,
   :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog.is-entering .mp-bar,
@@ -593,12 +597,22 @@ body:not(.is-booting) .lobby-stage.is-raised .lobby-stage-bloom {
     0 0 0 1px rgba(44, 246, 255, 0.14);
 }
 
+:root[data-reduced-motion='true'] #skirmish-dialog[data-front-view].is-entering {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
 :root[data-reduced-motion='true'] #skirmish-dialog.is-entering .lobby-fx {
   display: none;
 }
 
 :root[data-reduced-motion='true'] #skirmish-dialog.is-entering #match-setup,
 :root[data-reduced-motion='true'] #skirmish-dialog.is-entering #front-menu,
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering #front-maps,
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering #front-multiplayer,
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering #mp-bar,
+:root[data-reduced-motion='true'] #skirmish-dialog.is-entering #mp-sdp-drawer,
 :root[data-reduced-motion='true'] #skirmish-dialog.is-entering .lobby-banner,
 :root[data-reduced-motion='true'] #skirmish-dialog.is-entering .autosave-banner,
 :root[data-reduced-motion='true'] #skirmish-dialog.is-entering .mp-bar,
