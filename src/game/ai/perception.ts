@@ -2668,7 +2668,7 @@ export class AIPerception {
             const b = myBuildings[bi];
             const dx = wx - b.x;
             const dz = wz - b.z;
-            if (dx * dx + dz * dz <= 38 * 38) {
+            if (dx * dx + dz * dz <= 64 * 64) {
               isVis = true;
               isExp = true;
               break;
@@ -2836,7 +2836,7 @@ export class AIPerception {
       const mapSize = sim.map?.size || MAP_SIZE;
       const hx = primaryYard.x;
       const hz = primaryYard.z;
-      const vitrixRadius = 38;
+      const vitrixRadius = 64;
       const scrapRadius = 46;
       const rTiles = Math.ceil(vitrixRadius / TILE_SIZE);
       const centerTx = Math.floor(hx / TILE_SIZE);
