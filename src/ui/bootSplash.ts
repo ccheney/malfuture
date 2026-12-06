@@ -909,7 +909,7 @@ export class BootSplashController {
     if (waitForStart && this.startBtn) {
       this._readyToStart = true;
       if (this.startWrap) this.startWrap.hidden = false;
-      if (this.hintEl) this.hintEl.textContent = 'PRESS ENTER OR CLICK START COMMAND';
+      if (this.hintEl) this.hintEl.textContent = 'NO ADS // NO COOKIES // OPEN SOURCE';
       this.startBtn.focus?.({ preventScroll: true });
       await new Promise<void>((resolve) => {
         this._startResolver = resolve;
