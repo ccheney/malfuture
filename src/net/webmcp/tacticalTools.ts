@@ -8,6 +8,7 @@
  */
 
 import type {
+  DoomsdayWebMcpSummary,
   VisibleSnapshot,
   WaveSurvivalWebMcpSummary,
   WebMcpSimLike,
@@ -48,6 +49,7 @@ export interface TacticalToolContext {
   sessionStatus: (sim: WebMcpSimLike) => WebMcpSessionStatus;
   isPaused: () => boolean;
   getWaveSurvival?: (sim: WebMcpSimLike, localTeam: number) => WaveSurvivalWebMcpSummary | null;
+  getDoomsday?: (sim: WebMcpSimLike, localTeam: number) => DoomsdayWebMcpSummary | null;
   runCommand: (cmd: string, payload: Record<string, unknown>, summary: string) => Promise<CommandOutcomeLike>;
 }
 
@@ -89,15 +91,17 @@ export function buildTacticalSnapshot(ctx: TacticalToolContext, sim: WebMcpSimLi
   const queueLen = (q: unknown) => (Array.isArray(q) ? q.filter((e) => !isOptimisticQueueEntry(e)).length : 0);
 
   const isSiege = sim.gameMode === 'siege_protocol';
+  const isDoomsday = sim.gameMode === 'superweapon_race';
   const waveSurvival =
     isSiege && typeof ctx.getWaveSurvival === 'function' ? ctx.getWaveSurvival(sim, localTeam) : null;
+  const doomsday = isDoomsday && typeof ctx.getDoomsday === 'function' ? ctx.getDoomsday(sim, localTeam) : null;
 
   return {
     ok: true,
     localTeam,
     match: {
       mapId: snap.mapId,
-      ...(isSiege ? { gameMode: sim.gameMode } : {}),
+      ...(isSiege || isDoomsday ? { gameMode: sim.gameMode } : {}),
       timeSec: snap.time,
       tick: snap.tick,
       paused: Boolean(ctx.isPaused()),
@@ -108,6 +112,7 @@ export function buildTacticalSnapshot(ctx: TacticalToolContext, sim: WebMcpSimLi
       session: ctx.sessionStatus(sim),
     },
     ...(waveSurvival ? { waveSurvival } : {}),
+    ...(doomsday ? { doomsday } : {}),
     economy: {
       credits: Math.floor(ts?.credits ?? 0),
       alloy: Math.floor(ts?.alloy ?? 0),
