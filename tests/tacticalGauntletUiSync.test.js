@@ -389,6 +389,9 @@ function installFakeDom() {
     b.dataset.gauntletDifficulty = d;
     gauntletDiffGroup.appendChild(b);
   }
+  for (const field of ['gauntlet-operation', 'gauntlet-loadout', 'gauntlet-difficulty', 'gauntlet-players']) {
+    reg(`${field}-desc`, 'p');
+  }
   const gauntletCoopGroup = reg('gauntlet-coop-group');
   for (const p of ['1', '2']) {
     const b = makeFakeElement('button');
@@ -644,6 +647,16 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
         .get('gauntlet-coop-group')
         .children.find((b) => b.dataset.gauntletPlayers === '2')
         .click();
+
+      // Each rule row says what its selected option does
+      assert.match(dom.byId.get('gauntlet-operation-desc').textContent, /^Canyon assault/);
+      assert.match(dom.byId.get('gauntlet-loadout-desc').textContent, /^Squad of 10: 2 Skimmers/);
+      assert.equal(
+        dom.byId.get('gauntlet-difficulty-desc').textContent,
+        'The Hostile Garrison is commanded by the Hard AI.'
+      );
+      assert.match(dom.byId.get('gauntlet-players-desc').textContent, /^Two players/);
+      assert.equal(dom.byId.get('lobby-gauntlet-hint').textContent, 'Operation Cryo Pass · 2P Co-op');
 
       const opts = dialogs.getSkirmishOptions();
       assert.equal(opts.gameMode, 'tactical_gauntlet');

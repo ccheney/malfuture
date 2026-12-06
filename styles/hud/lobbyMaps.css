@@ -94,6 +94,14 @@
   display: none;
 }
 
+/* When roster, mode rules, faction brief and credits outgrow the column the pane scrolls;
+   the roster list keeps two rows (one in a one-slot lobby) before that happens. */
+#lobby-setup-pane {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+
 .lobby-mutators-pane {
   overflow-y: auto;
   padding-right: 2px;
@@ -240,13 +248,15 @@
 
 .lobby-map-cards::-webkit-scrollbar,
 .lobby-roster-list::-webkit-scrollbar,
-.lobby-mutators-pane::-webkit-scrollbar {
+.lobby-mutators-pane::-webkit-scrollbar,
+#lobby-setup-pane::-webkit-scrollbar {
   width: 6px;
 }
 
 .lobby-map-cards::-webkit-scrollbar-thumb,
 .lobby-roster-list::-webkit-scrollbar-thumb,
-.lobby-mutators-pane::-webkit-scrollbar-thumb {
+.lobby-mutators-pane::-webkit-scrollbar-thumb,
+#lobby-setup-pane::-webkit-scrollbar-thumb {
   background: rgba(138, 186, 224, 0.26);
   border-radius: 3px;
 }

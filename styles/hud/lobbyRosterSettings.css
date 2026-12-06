@@ -1,7 +1,13 @@
-/* Left Column: Commander Roster */
+/* Left Column: Commander Roster
+   It gives up height before the setup pane scrolls, but never below one slot row, or two rows
+   once the lobby has two or more slots; the rest of the list scrolls inside it. */
 .lobby-roster-panel {
   flex: 0 1 auto;
-  min-height: 0;
+  min-height: 136px;
+}
+
+.lobby-roster-panel:has(.lobby-slot-row ~ .lobby-slot-row) {
+  min-height: 194px;
 }
 
 .lobby-team-presets {
@@ -1348,10 +1354,7 @@
 }
 
 .lobby-siege-panel {
-  border-left: 3px solid var(--vermilion);
-  padding: 10px 14px;
-  gap: 8px;
-  flex-shrink: 0;
+  --mode-accent: var(--vermilion);
 }
 
 .lobby-siege-panel[hidden] {
@@ -1361,41 +1364,6 @@
 .lobby-siege-panel.is-readonly {
   opacity: 0.72;
   pointer-events: none;
-}
-
-.lobby-siege-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 10px;
-}
-
-.lobby-siege-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.lobby-siege-field-wide {
-  grid-column: 1 / -1;
-}
-
-.lobby-siege-seg-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.lobby-siege-seg-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.lobby-siege-seg-4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.lobby-siege-panel .lobby-seg-btn {
-  height: 30px;
-  font-size: 12px;
-  padding: 0 6px;
 }
 
 .lobby-siege-panel .lobby-seg-btn.active {
@@ -1439,10 +1407,7 @@
 }
 
 .lobby-doomsday-panel {
-  border-left: 3px solid #c842ff;
-  padding: 10px 14px;
-  gap: 8px;
-  flex-shrink: 0;
+  --mode-accent: #c842ff;
 }
 
 .lobby-doomsday-panel[hidden] {
@@ -1452,37 +1417,6 @@
 .lobby-doomsday-panel.is-readonly {
   opacity: 0.72;
   pointer-events: none;
-}
-
-.lobby-doomsday-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 10px;
-}
-
-.lobby-doomsday-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.lobby-doomsday-field-wide {
-  grid-column: 1 / -1;
-}
-
-.lobby-doomsday-seg-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.lobby-doomsday-seg-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.lobby-doomsday-panel .lobby-seg-btn {
-  height: 30px;
-  font-size: 12px;
-  padding: 0 6px;
 }
 
 .lobby-doomsday-panel .lobby-seg-btn.active {
@@ -1515,10 +1449,7 @@
 }
 
 .lobby-nomadic-panel {
-  border-left: 3px solid #f5b93b;
-  padding: 10px 14px;
-  gap: 8px;
-  flex-shrink: 0;
+  --mode-accent: #f5b93b;
 }
 
 .lobby-nomadic-panel[hidden] {
@@ -1528,37 +1459,6 @@
 .lobby-nomadic-panel.is-readonly {
   opacity: 0.72;
   pointer-events: none;
-}
-
-.lobby-nomadic-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 10px;
-}
-
-.lobby-nomadic-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.lobby-nomadic-field-wide {
-  grid-column: 1 / -1;
-}
-
-.lobby-nomadic-seg-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.lobby-nomadic-seg-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.lobby-nomadic-panel .lobby-seg-btn {
-  height: 30px;
-  font-size: 12px;
-  padding: 0 6px;
 }
 
 .lobby-nomadic-panel .lobby-seg-btn.active {
@@ -1580,10 +1480,7 @@
 }
 
 .lobby-monolith-panel {
-  border-left: 3px solid #ff6b4a;
-  padding: 10px 14px;
-  gap: 8px;
-  flex-shrink: 0;
+  --mode-accent: #ff6b4a;
 }
 
 .lobby-monolith-panel[hidden] {
@@ -1593,37 +1490,6 @@
 .lobby-monolith-panel.is-readonly {
   opacity: 0.72;
   pointer-events: none;
-}
-
-.lobby-monolith-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 10px;
-}
-
-.lobby-monolith-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.lobby-monolith-field-wide {
-  grid-column: 1 / -1;
-}
-
-.lobby-monolith-seg-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.lobby-monolith-seg-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.lobby-monolith-panel .lobby-seg-btn {
-  height: 30px;
-  font-size: 12px;
-  padding: 0 6px;
 }
 
 .lobby-monolith-panel .lobby-seg-btn.active {
@@ -1658,10 +1524,7 @@
 }
 
 .lobby-gauntlet-panel {
-  border-left: 3px solid #3ef7ff;
-  padding: 10px 14px;
-  gap: 8px;
-  flex-shrink: 0;
+  --mode-accent: #3ef7ff;
 }
 
 .lobby-gauntlet-panel[hidden] {
@@ -1671,37 +1534,6 @@
 .lobby-gauntlet-panel.is-readonly {
   opacity: 0.72;
   pointer-events: none;
-}
-
-.lobby-gauntlet-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 10px;
-}
-
-.lobby-gauntlet-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.lobby-gauntlet-field-wide {
-  grid-column: 1 / -1;
-}
-
-.lobby-gauntlet-seg-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.lobby-gauntlet-seg-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.lobby-gauntlet-panel .lobby-seg-btn {
-  height: 30px;
-  font-size: 11.5px;
-  padding: 0 6px;
 }
 
 .lobby-gauntlet-panel .lobby-seg-btn.active {
@@ -1736,4 +1568,199 @@
   background: rgba(217, 136, 86, 0.22);
   border: 1px solid rgba(217, 136, 86, 0.72);
   color: #ffd5b8;
+}
+
+/* =========================================================
+   Mode Brief & Mode Rule Panels
+   The brief card under the roster says what the mode is and how it is won and lost. In the
+   protocol modes it joins the rule panel below it into one card. Each rule row is
+   label | options with a line under it saying what the selected option does; pointing at
+   another option previews its line.
+   ========================================================= */
+.lobby-mode-brief {
+  --mode-accent: var(--voltaic);
+  padding: 8px 14px;
+  gap: 5px;
+  flex-shrink: 0;
+  border-left: 3px solid var(--mode-accent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--mode-accent) 9%, #101926) 0%, #101926 70%);
+}
+
+#skirmish-dialog[data-game-mode='siege_protocol'] .lobby-mode-brief {
+  --mode-accent: var(--vermilion);
+}
+
+#skirmish-dialog[data-game-mode='monolith_siege'] .lobby-mode-brief {
+  --mode-accent: #ff6b4a;
+}
+
+#skirmish-dialog[data-game-mode='tactical_gauntlet'] .lobby-mode-brief {
+  --mode-accent: #3ef7ff;
+}
+
+#skirmish-dialog[data-game-mode='superweapon_race'] .lobby-mode-brief {
+  --mode-accent: #c842ff;
+}
+
+#skirmish-dialog[data-game-mode='nomadic_mcv'] .lobby-mode-brief {
+  --mode-accent: #f5b93b;
+}
+
+/* Protocol modes: brief and rule panel read as one card. */
+#skirmish-dialog[data-game-mode]:not([data-game-mode='skirmish']) .lobby-mode-brief {
+  margin-bottom: -12px;
+  border-bottom-color: transparent;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+#skirmish-dialog[data-game-mode]:not([data-game-mode='skirmish']) .lobby-mode-rules {
+  border-top-color: rgba(138, 186, 224, 0.1);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.mode-brief-lead {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #e6eef7;
+}
+
+.mode-brief-kind {
+  margin-right: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mode-accent);
+}
+
+.mode-brief-terms {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.mode-brief-term {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+}
+
+.mode-brief-term dt {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-align: center;
+  line-height: 1.6;
+  border-radius: 3px;
+}
+
+.mode-brief-win dt {
+  color: #07110b;
+  background: var(--viridian);
+}
+
+.mode-brief-lose dt {
+  color: #ffe3de;
+  background: rgba(255, 90, 69, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 90, 69, 0.55);
+}
+
+.mode-brief-term dd {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #c2d1e2;
+}
+
+.mode-brief-route {
+  white-space: nowrap;
+  cursor: help;
+}
+
+.mode-brief-route + .mode-brief-route::before {
+  content: 'or';
+  margin: 0 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6f86a1;
+}
+
+.lobby-mode-rules {
+  border-left: 3px solid var(--mode-accent, var(--voltaic));
+  padding: 8px 14px 10px;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lobby-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lobby-rule-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  align-items: center;
+  gap: 3px 12px;
+}
+
+.lobby-rule-seg-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.lobby-rule-seg-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.lobby-rule-seg-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.lobby-mode-rules .lobby-seg-btn {
+  height: 28px;
+  font-size: 12px;
+  padding: 0 6px;
+}
+
+.lobby-rule-desc {
+  grid-column: 1 / -1;
+  margin: 0;
+  min-height: 1.35em;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #93a8c0;
+  text-wrap: pretty;
+}
+
+.lobby-rule-desc.is-preview {
+  color: #e6eef7;
+}
+
+.lobby-rule-desc.is-preview::before {
+  content: '▸ ';
+  color: var(--mode-accent, var(--voltaic));
+}
+
+/* Protocol modes: Starting Credits sits above the faction brief, so anything that scrolls out of
+   view at short heights holds no controls. */
+#skirmish-dialog[data-game-mode]:not([data-game-mode='skirmish']) .lobby-faction-brief,
+#skirmish-dialog[data-game-mode]:not([data-game-mode='skirmish']) .mp-chat-panel {
+  order: 1;
 }

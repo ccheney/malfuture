@@ -27,6 +27,7 @@ import {
   getMapsForMode,
   getSiegeCoopMultiplier,
   getSuperweaponEconomyMult,
+  getSuperweaponTechTimeMult,
   getNomadicReserveScale,
   getGauntletLoadoutSpec,
   normalizeSiegeConfig,
@@ -116,6 +117,17 @@ import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
 import { parseSeedValue } from './skirmishSetupStore.js';
+import {
+  MODE_SETTING_FIELDS,
+  describeModeSetting,
+  getModeBrief,
+  getModeSettingValue,
+  readModeSettingButton,
+  type BriefRoute,
+  type LobbyBriefContext,
+  type LobbyGameMode,
+  type ModeSettingField,
+} from './lobbyModeBriefs.js';
 import type {
   BuildingDef,
   CitadelBreachPhase,
@@ -1671,6 +1683,13 @@ export class DialogsController {
   gauntletLoadoutGroup: HTMLElement | null;
   gauntletDifficultyGroup: HTMLElement | null;
   gauntletCoopGroup: HTMLElement | null;
+  lobbyModeBrief: HTMLElement | null;
+  lobbyModeBriefKind: HTMLElement | null;
+  lobbyModeBriefTagline: HTMLElement | null;
+  lobbyModeBriefWin: HTMLElement | null;
+  lobbyModeBriefLose: HTMLElement | null;
+  /** The mode setting option under the pointer or focus; its line previews that option. */
+  _modeSettingPreview: { field: ModeSettingField; value: string } | null;
   tabMapSurvival: HTMLElement | null;
   tabMapGauntlet: HTMLElement | null;
 
@@ -2091,6 +2110,12 @@ export class DialogsController {
     this.gauntletLoadoutGroup = document.getElementById('gauntlet-loadout-group');
     this.gauntletDifficultyGroup = document.getElementById('gauntlet-difficulty-group');
     this.gauntletCoopGroup = document.getElementById('gauntlet-coop-group');
+    this.lobbyModeBrief = document.getElementById('lobby-mode-brief');
+    this.lobbyModeBriefKind = document.getElementById('lobby-mode-brief-kind');
+    this.lobbyModeBriefTagline = document.getElementById('lobby-mode-brief-tagline');
+    this.lobbyModeBriefWin = document.getElementById('lobby-mode-brief-win');
+    this.lobbyModeBriefLose = document.getElementById('lobby-mode-brief-lose');
+    this._modeSettingPreview = null;
     this.tabMapSurvival = document.getElementById('tab-map-survival');
     this.tabMapGauntlet = document.getElementById('tab-map-gauntlet');
 
@@ -2412,6 +2437,7 @@ export class DialogsController {
         mutators: this.lobbyState.mutators,
         onMutatorChange: (nextMutators) => {
           this.lobbyState.mutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...nextMutators };
+          this._renderModeBrief();
           this._renderSummaryPill();
           this._notifyMpHostConfig();
           this.onUiClick();
@@ -2883,6 +2909,29 @@ export class DialogsController {
   }
 
   _bindLobbyEvents(): void {
+    // Mode rule lines: pointing at or focusing an option previews what it does.
+    const setModeSettingPreview = (next: { field: ModeSettingField; value: string } | null): void => {
+      const cur = this._modeSettingPreview;
+      if (cur?.field === next?.field && cur?.value === next?.value) return;
+      this._modeSettingPreview = next;
+      this._renderModeSettingDescs(this._getLobbyGameMode());
+    };
+    const optionUnder = (e: Event): { field: ModeSettingField; value: string } | null =>
+      readModeSettingButton((e.target as HTMLElement | null)?.closest?.<HTMLElement>('.lobby-seg-btn'));
+    for (const panel of [
+      this.lobbySiegePanel,
+      this.lobbyMonolithPanel,
+      this.lobbyGauntletPanel,
+      this.lobbyDoomsdayPanel,
+      this.lobbyNomadicPanel,
+    ]) {
+      if (!panel || typeof panel.addEventListener !== 'function') continue;
+      panel.addEventListener('pointerover', (e: Event) => setModeSettingPreview(optionUnder(e)));
+      panel.addEventListener('pointerleave', () => setModeSettingPreview(null));
+      panel.addEventListener('focusin', (e: Event) => setModeSettingPreview(optionUnder(e)));
+      panel.addEventListener('focusout', () => setModeSettingPreview(null));
+    }
+
     // Left column tabs: Commanders & Rules vs Tactical Mutators
     const lobbyLeftTabs = this.lobbyLeftTabs;
     if (lobbyLeftTabs) {
@@ -4175,6 +4224,7 @@ export class DialogsController {
                   ? 'Tactical Gauntlet'
                   : 'Skirmish Setup';
     }
+    this._renderModeBrief();
     if (this.lobbyGamemodeToggle) {
       for (const btn of this.lobbyGamemodeToggle.querySelectorAll<HTMLElement>('[data-game-mode]')) {
         const selected = btn.dataset.gameMode === curMode;
@@ -4705,11 +4755,12 @@ export class DialogsController {
       }
     }
     if (this.lobbySiegeHint) {
-      const diffSpec = SIEGE_PROTOCOL_CONFIG.difficulties[cfg.difficulty];
       const defCount = this._getActivePlayerCount();
       const coopMult = getSiegeCoopMultiplier(defCount);
-      this.lobbySiegeHint.textContent = `${diffSpec.graceSec}s Grace · ${coopMult.toFixed(2)}× Wave Budget · Wave Director Hidden`;
+      this.lobbySiegeHint.textContent = `${defCount} ${defCount === 1 ? 'Defender' : 'Defenders'} · Waves ×${coopMult.toFixed(2)}`;
     }
+    this._renderModeSettingDescs('siege_protocol');
+    this._renderModeBrief();
   }
 
   _renderDoomsdayPanel(): void {
@@ -4747,8 +4798,11 @@ export class DialogsController {
     if (this.lobbyDoomsdayHint) {
       const paceMult = getSuperweaponEconomyMult(cfg.economyPace);
       const capLabel = cfg.catalystCap === 'unlimited' ? 'Unlimited' : String(cfg.catalystCap);
-      this.lobbyDoomsdayHint.textContent = `${paceMult.toFixed(2)}× Pace · -40% Tech · Cap ${capLabel} · ${cfg.wonderCountdownSec}s Wonder`;
+      const techPct = Math.round((1 - getSuperweaponTechTimeMult(cfg.economyPace)) * 100);
+      this.lobbyDoomsdayHint.textContent = `${paceMult.toFixed(2)}× Pace · -${techPct}% Tech · Cap ${capLabel} · ${cfg.wonderCountdownSec}s Wonder`;
     }
+    this._renderModeSettingDescs('superweapon_race');
+    this._renderModeBrief();
   }
 
   _renderNomadicPanel(): void {
@@ -4791,6 +4845,76 @@ export class DialogsController {
       const sdLabel = cfg.suddenDeathMcv ? 'Sudden Death MCV' : 'Standard Defeat';
       this.lobbyNomadicHint.textContent = `${resPct}% Reserves · ${packSec}s Pack · ${refundPct}% Salvage · ${sdLabel} · Cap ${cfg.buildingCap}`;
     }
+    this._renderModeSettingDescs('nomadic_mcv');
+    this._renderModeBrief();
+  }
+
+  /** The faction the local commander picked: their own slot in a multiplayer lobby, slot 1 otherwise. */
+  _getLocalSlotFaction(): string | null {
+    const isMp = this._lobbyMode === 'multiplayer';
+    const localTeam = this.mpState?.localTeam ?? -1;
+    const slot = isMp && localTeam >= 0 ? this.mpState.slots?.[localTeam] : this.lobbyState.slots?.[0];
+    return slot?.faction || null;
+  }
+
+  /** The local commander's Monolith Siege side, read from their slot. */
+  _getLocalMonolithRole(): SiegeRole {
+    const isMp = this._lobbyMode === 'multiplayer' && (this.mpState.role === 'host' || this.mpState.role === 'guest');
+    const slots = isMp && this.mpState.slots.length > 0 ? this.mpState.slots : this.lobbyState.slots;
+    const localIdx = isMp && this.mpState.localTeam >= 0 ? this.mpState.localTeam : 0;
+    return slots?.[localIdx]?.siegeRole === 'attacker' ? 'attacker' : 'defender';
+  }
+
+  _getModeBriefContext(): LobbyBriefContext {
+    const faction = this._getLocalSlotFaction();
+    const knownFaction = faction && Object.prototype.hasOwnProperty.call(FACTIONS, faction) ? faction : null;
+    return {
+      siegeConfig: this.lobbyState.siegeConfig,
+      monolithConfig: this.lobbyState.monolithSiegeConfig,
+      monolithRole: this._getLocalMonolithRole(),
+      gauntletConfig: this.lobbyState.gauntletConfig,
+      gauntletPlayers: this._getActivePlayerCount(),
+      superweaponConfig: this.lobbyState.superweaponConfig,
+      nomadicConfig: this.lobbyState.nomadicConfig,
+      mutators: this.lobbyState.mutators,
+      superweaponName: knownFaction ? getDefName(BUILDINGS.superweapon, knownFaction) : null,
+    };
+  }
+
+  /** The brief card under the roster: what the selected mode is, and how it is won and lost. */
+  _renderModeBrief(): void {
+    if (!this.lobbyModeBrief || typeof document === 'undefined') return;
+    const brief = getModeBrief(this._getLobbyGameMode(), this._getModeBriefContext());
+    if (this.lobbyModeBriefKind) this.lobbyModeBriefKind.textContent = brief.kind;
+    if (this.lobbyModeBriefTagline) this.lobbyModeBriefTagline.textContent = brief.tagline;
+    const fill = (host: HTMLElement | null, routes: BriefRoute[]): void => {
+      if (!host) return;
+      host.replaceChildren(
+        ...routes.map((route) => {
+          const span = document.createElement('span');
+          span.className = 'mode-brief-route';
+          span.textContent = route.text;
+          span.title = route.detail;
+          return span;
+        })
+      );
+    };
+    fill(this.lobbyModeBriefWin, brief.win);
+    fill(this.lobbyModeBriefLose, brief.lose);
+  }
+
+  /** One line under each mode setting saying what the selected (or previewed) option does. */
+  _renderModeSettingDescs(mode: LobbyGameMode): void {
+    if (typeof document === 'undefined') return;
+    const ctx = this._getModeBriefContext();
+    for (const field of MODE_SETTING_FIELDS[mode]) {
+      const el = document.getElementById(`${field}-desc`);
+      if (!el) continue;
+      const selected = getModeSettingValue(field, ctx);
+      const preview = this._modeSettingPreview?.field === field ? this._modeSettingPreview.value : null;
+      el.textContent = describeModeSetting(field, preview ?? selected, ctx);
+      el.classList?.toggle('is-preview', preview !== null && preview !== selected);
+    }
   }
 
   _renderMonolithPanel(): void {
@@ -4809,8 +4933,7 @@ export class DialogsController {
     const activeSlots =
       isMp && this.mpState.slots.length > 0 ? this.mpState.slots : this.lobbyState.slots.slice(0, count);
     normalizeMonolithSlotRoles(activeSlots, count);
-    const localIdx = isMp && this.mpState.localTeam >= 0 ? this.mpState.localTeam : 0;
-    const localRole: SiegeRole = activeSlots[localIdx]?.siegeRole === 'attacker' ? 'attacker' : 'defender';
+    const localRole = this._getLocalMonolithRole();
 
     if (this.monolithRoleGroup) {
       for (const btn of this.monolithRoleGroup.querySelectorAll<HTMLElement>('[data-monolith-role]')) {
@@ -4844,10 +4967,12 @@ export class DialogsController {
         if (activeSlots[i]?.siegeRole === 'defender') defCount++;
         else atkCount++;
       }
-      const durMin = Math.round(cfg.siegeDurationSec / 60);
-      const tierLbl = cfg.citadelTier === 'fortified' ? 'Fortified Citadel' : 'Standard Citadel';
-      this.lobbyMonolithHint.textContent = `${durMin}m Relief · ${tierLbl} · ${defCount} Def vs ${atkCount} Atk`;
+      this.lobbyMonolithHint.textContent =
+        `${defCount} ${defCount === 1 ? 'Defender' : 'Defenders'} vs ` +
+        `${atkCount} ${atkCount === 1 ? 'Attacker' : 'Attackers'}`;
     }
+    this._renderModeSettingDescs('monolith_siege');
+    this._renderModeBrief();
   }
 
   _renderGauntletPanel(): void {
@@ -4900,11 +5025,12 @@ export class DialogsController {
       }
     }
     if (this.lobbyGauntletHint) {
-      const loadoutLabel = getGauntletLoadoutSpec(cfg.loadout).name;
-      const diffLabel = GAUNTLET_DIFFICULTY_LABELS[cfg.difficulty] || 'Standard';
+      const opName = GAUNTLET_MAP_BY_ID[cfg.operationId]?.name || 'Custom Operation';
       const coopLabel = playerCount >= 2 ? '2P Co-op' : '1P Solo';
-      this.lobbyGauntletHint.textContent = `${loadoutLabel} · ${diffLabel} · ${coopLabel}`;
+      this.lobbyGauntletHint.textContent = `${opName} · ${coopLabel}`;
     }
+    this._renderModeSettingDescs('tactical_gauntlet');
+    this._renderModeBrief();
   }
 
   _syncMutatorVisibility(): void {
@@ -5523,6 +5649,7 @@ export class DialogsController {
         slot.faction = factionSel.value;
         if (slot.isHuman) {
           this._renderFactionBrief();
+          this._renderModeSettingDescs(this._getLobbyGameMode());
           if (slot.faction !== 'random') {
             this.onFactionPreview(slot.faction);
           }
