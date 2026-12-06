@@ -404,7 +404,10 @@ export class SuperweaponModeSystem {
         };
         this.launchers.set(b.id, rec);
       } else {
-        rec.team = b.team;
+        if (rec.team !== b.team) {
+          rec.team = b.team;
+          rec.readyAnnounced = false;
+        }
         if (rec.cooldownRemaining <= 0) {
           rec.fullCooldown = fullCd;
         }
@@ -623,6 +626,17 @@ export class SuperweaponModeSystem {
       const ts = teams[t];
       if (!ts || ts.defeated || ts.isWaveDirector) continue;
       const active = this._getActiveLaunchersForTeam(t);
+      const activeSet = new Set<number>();
+      for (let i = 0; i < active.length; i++) {
+        activeSet.add(active[i].id);
+      }
+      const buildings = this.sim.buildings || [];
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
+        if (b && b.hp > 0 && b.team === t && b.type === 'superweapon' && !activeSet.has(b.id)) {
+          b.charge = 0;
+        }
+      }
       for (let i = 0; i < active.length; i++) {
         const b = active[i];
         const rec = this.launchers.get(b.id);

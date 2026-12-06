@@ -1185,6 +1185,44 @@ describe('Monolith Siege Lobby, HUD & Sync (#198)', () => {
       harness.restore();
     }
   });
+
+  test('Monolith Siege 2v1 slot role patch updates lobby atomically and derives 2v1 split', () => {
+    assert.equal(
+      deriveMonolithSiegeSplit([{ siegeRole: 'defender' }, { siegeRole: 'defender' }, { siegeRole: 'attacker' }], 3),
+      '2v1'
+    );
+    const fakeRoom = {
+      isHost: true,
+      peers: new Map(),
+      roomCode: 'M2V1TEST',
+      lobbyConfig: null,
+      updateLobbyConfig(cfg) {
+        this.lobbyConfig = cfg;
+      },
+      broadcastLobbyState() {},
+      broadcast() {},
+      send() {},
+    };
+    const session = new NetSession(fakeRoom, { autoReconnect: false });
+    session.role = 'host';
+    session.lobbyState = {
+      gameMode: 'monolith_siege',
+      mapId: 'monolith_citadel',
+      monolithSiegeConfig: { ...MONOLITH_SIEGE_CONFIG.defaults },
+      slots: [
+        { slotIndex: 0, type: 'human', faction: 'ironbloom', siegeRole: 'defender', allianceTeam: 1 },
+        { slotIndex: 1, type: 'ai', faction: 'aurelia', siegeRole: 'attacker', allianceTeam: 2 },
+        { slotIndex: 2, type: 'ai', faction: 'glassbone', siegeRole: 'attacker', allianceTeam: 2 },
+      ],
+    };
+    assert.equal(session.updateLobbyConfig({ monolithSlotRoles: ['defender', 'defender', 'attacker'] }), true);
+    assert.equal(session.lobbyState.slots[0].siegeRole, 'defender');
+    assert.equal(session.lobbyState.slots[0].allianceTeam, 1);
+    assert.equal(session.lobbyState.slots[1].siegeRole, 'defender');
+    assert.equal(session.lobbyState.slots[1].allianceTeam, 1);
+    assert.equal(session.lobbyState.slots[2].siegeRole, 'attacker');
+    assert.equal(session.lobbyState.slots[2].allianceTeam, 2);
+  });
 });
 
 function stepSecondsAndTick(sim, sec) {

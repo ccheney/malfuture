@@ -298,6 +298,7 @@ export interface LobbyInitInput {
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
   monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
+  monolithSlotRoles?: SiegeRole[] | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
   gauntletConfig?: Partial<GauntletConfig> | null;
@@ -314,6 +315,7 @@ export interface LobbyConfigPatch {
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
   monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
+  monolithSlotRoles?: SiegeRole[] | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
   gauntletConfig?: Partial<GauntletConfig> | null;
@@ -428,6 +430,7 @@ export interface MatchConfigInput {
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
   monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
+  monolithSlotRoles?: SiegeRole[] | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
   gauntletConfig?: Partial<GauntletConfig> | null;
@@ -768,6 +771,7 @@ export function deriveMonolithSiegeSplit(
   }
   if (def === 1 && atk === 1) return '1v1';
   if (def === 1 && atk === 2) return '1v2';
+  if (def === 2 && atk === 1) return '2v1';
   if (def === 2 && atk === 2) return '2v2';
   if (def === 1 && atk === 3) return '1v3';
   return undefined;
@@ -1513,6 +1517,7 @@ export class NetSession {
       patch.gameMode !== undefined ||
       patch.siegeConfig !== undefined ||
       patch.monolithSiegeConfig !== undefined ||
+      patch.monolithSlotRoles !== undefined ||
       patch.superweaponConfig !== undefined ||
       patch.nomadicConfig !== undefined ||
       patch.gauntletConfig !== undefined ||
@@ -1558,6 +1563,14 @@ export class NetSession {
           if (patch.swapMonolithSides) {
             swapMonolithSlotRoles(this.lobbyState.slots);
           } else {
+            if (Array.isArray(patch.monolithSlotRoles)) {
+              for (let i = 0; i < Math.min(this.lobbyState.slots.length, patch.monolithSlotRoles.length); i++) {
+                const role = patch.monolithSlotRoles[i];
+                if (role === 'defender' || role === 'attacker') {
+                  this.lobbyState.slots[i].siegeRole = role;
+                }
+              }
+            }
             normalizeMonolithSlotRoles(this.lobbyState.slots);
           }
         } else {
@@ -2034,6 +2047,18 @@ export class NetSession {
     const playerFaction: FactionId = activeSlots[0]?.faction || 'ironbloom';
     const aiFaction: FactionId = activeSlots[1]?.faction || (playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom');
 
+    const resolvedMutators = makeDefaultMutators({
+      ...(this.lobbyState.mutators || {}),
+      ...(baseConfig.mutators || {}),
+    });
+    if (gameMode === 'siege_protocol' || gameMode === 'monolith_siege' || gameMode === 'tactical_gauntlet') {
+      resolvedMutators.diplomacy = false;
+      resolvedMutators.sacredVictory = false;
+      if (gameMode === 'monolith_siege' || gameMode === 'tactical_gauntlet' || siegeConfig?.variant === 'endless') {
+        resolvedMutators.relicVictory = false;
+      }
+    }
+
     const resolvedMatchConfig: ResolvedMatchConfig = {
       ...baseConfig,
       mapgenVersion: this.mapgenVersion,
@@ -2053,7 +2078,7 @@ export class NetSession {
         seed: mapSeed,
       }),
       startingCredits: Number(baseConfig.startingCredits ?? this.lobbyState.startingCredits) || 3000,
-      mutators: makeDefaultMutators({ ...(this.lobbyState.mutators || {}), ...(baseConfig.mutators || {}) }),
+      mutators: resolvedMutators,
       playerFaction,
       faction: playerFaction,
       aiFaction,
@@ -2641,6 +2666,12 @@ export class NetSession {
     this._replayRxBuffers.clear();
     this._replayRequestedPeers.clear();
     this._replayServedPeers.clear();
+  }
+
+  /** Resets post-match delivery & match-end flags when resuming an Endless match (#187). */
+  resetReplayDelivery(): void {
+    this._resetReplayDelivery();
+    this._resetMatchEnd();
   }
 
   /**

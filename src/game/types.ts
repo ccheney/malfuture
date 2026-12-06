@@ -652,7 +652,7 @@ export interface GauntletState {
   outcome: 'ongoing' | 'victory' | 'defeat';
 }
 export type SiegeRole = 'attacker' | 'defender';
-export type MonolithSiegeSplit = '1v1' | '1v2' | '2v2' | '1v3';
+export type MonolithSiegeSplit = '1v1' | '1v2' | '2v1' | '2v2' | '1v3';
 
 export interface CitadelBlueprintStructureHint {
   type: string;
@@ -1073,6 +1073,7 @@ export interface TeamState {
   isHuman: boolean;
   isWaveDirector?: boolean;
   siegeRole?: SiegeRole;
+  isHostileTeam?: boolean;
   defeated: boolean;
   surrendered?: boolean;
   credits: number;
@@ -1374,6 +1375,7 @@ export interface NetTeamSnapshot {
   isHuman: boolean;
   isWaveDirector?: boolean;
   siegeRole?: SiegeRole;
+  isHostileTeam?: boolean;
   defeated: boolean;
   surrendered: boolean;
   credits: number;

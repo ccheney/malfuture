@@ -576,9 +576,14 @@ test('Countdown stack strictly gates enemy camera jumps under Fog of War until r
     // Reveal team 1's superweapon via Sat-Scan / FoW -> enemy row & cannon chip unlock camera jump!
     sim.fog.revealCircle(Math.floor(sw1.x / 2), Math.floor(sw1.z / 2), 1);
     hud._updateDoomsdayStack(sim, {});
+    assert.equal(enemyRow.tagName, 'DIV');
+    const enemyTeamBtn = enemyRow.children.find((c) => c.classList.contains('doomsday-row-team'));
+    assert.equal(enemyTeamBtn?.tagName, 'BUTTON');
     assert.equal(enemyRow.dataset.revealed, 'true');
     assert.equal(Number(enemyRow.dataset.x), sw1.x);
     assert.equal(Number(enemyRow.dataset.z), sw1.z);
+    assert.equal(Number(enemyTeamBtn.dataset.x), sw1.x);
+    assert.equal(Number(enemyTeamBtn.dataset.z), sw1.z);
     assert.equal(hud.handleDoomsdayTargetClick(enemyRow), true);
     assert.deepEqual(jumped, [{ x: sw1.x, z: sw1.z }]);
     assert.equal(wonderChip.dataset.revealed, 'false');
@@ -889,4 +894,75 @@ test('Alert Stack merges doomsday_built/ready/launch/wonder_stage and DoomsdayCu
     globalThis.requestAnimationFrame = prevRaf;
     globalThis.cancelAnimationFrame = prevCancelRaf;
   }
+});
+
+test('DoomsdayCueTracker uses dynamic Lockdown keybind ([L] default, never [D]) & excess silo charge zeroes under cap', () => {
+  const map = generateMap('rustbasin');
+  const sim = new Simulation(map, {
+    enableAI: false,
+    seed: 20699,
+    gameMode: 'superweapon_race',
+    superweaponConfig: { catalystCap: 'one' },
+    slots: [
+      { isHuman: true, faction: 'ironbloom', allianceTeam: 1 },
+      { isHuman: false, faction: 'glassbone', allianceTeam: 2 },
+    ],
+  });
+  const s0 = map.spawns[0];
+  const s1 = map.spawns[1];
+  const placeOpen = (team, sp) => {
+    for (let r = 3; r <= 12; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const b = sim.placeBuilding(team, 'superweapon', sp.tx + dx, sp.tz + dz, { free: true, instant: true });
+          if (b) return b;
+        }
+      }
+    }
+    return null;
+  };
+  const swPrimary = placeOpen(0, s0);
+  const swCaptured = placeOpen(1, s1);
+  assert.ok(swPrimary && swCaptured);
+  swCaptured.team = 0;
+  swCaptured.charge = 45;
+  for (let i = 0; i < 6; i++) sim.step(SIM_DT);
+  assert.equal(swCaptured.charge, 0, 'excess superweapon beyond catalystCap=1 keeps zero charge');
+
+  const tracker = new DoomsdayCueTracker();
+  const mockSim = {
+    gameMode: 'superweapon_race',
+    gameOver: false,
+    localTeam: 0,
+    teams: sim.teams,
+    doomsday: {
+      getState: () => ({
+        active: true,
+        strikeWindupSec: 2.5,
+        teams: [],
+        pendingStrikes: [
+          { id: 77, team: 1, launcherId: 901, revealed: true, delayRemaining: 2.5, totalDelay: 2.5, x: 100, z: 100 },
+        ],
+        announcements: [{ seq: 1, kind: 'doomsday_launch', team: 1, faction: 'glassbone', buildingId: 901 }],
+      }),
+    },
+  };
+  const toastsDefault = [];
+  tracker.update(
+    mockSim,
+    { localFaction: 'ironbloom', captionsEnabled: false, ignoreFog: true },
+    { onToast: (...a) => toastsDefault.push(a) }
+  );
+  assert.equal(toastsDefault.length, 1);
+  assert.ok(toastsDefault[0][1].includes('[L]'), `expected [L] lockdown hint, got: ${toastsDefault[0][1]}`);
+  assert.equal(toastsDefault[0][1].includes('[D]'), false);
+
+  const trackerCustom = new DoomsdayCueTracker();
+  const toastsCustom = [];
+  trackerCustom.update(
+    mockSim,
+    { localFaction: 'ironbloom', captionsEnabled: false, ignoreFog: true, keybinds: { compoundLockdown: 'KeyK' } },
+    { onToast: (...a) => toastsCustom.push(a) }
+  );
+  assert.ok(toastsCustom[0][1].includes('[K]'), `expected custom [K] lockdown hint, got: ${toastsCustom[0][1]}`);
 });

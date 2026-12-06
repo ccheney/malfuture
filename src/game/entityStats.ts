@@ -692,7 +692,10 @@ export function getEntityInspectorData(
     }
 
     if (buildingDef.creditsPerSec) {
-      const yieldMult = (relicBonuses?.yieldMult ?? 1.0) * (ts?.lowPower ? 0.5 : 1.0);
+      const logBoost = sim.strategy?.getLogisticsBoost?.(team) ?? 1.0;
+      const doomsdayMult =
+        (sim as { doomsday?: { getEconomyYieldMult?: () => number } | null })?.doomsday?.getEconomyYieldMult?.() ?? 1.0;
+      const yieldMult = (relicBonuses?.yieldMult ?? 1.0) * logBoost * doomsdayMult * (ts?.lowPower ? 0.5 : 1.0);
       const effVtx = round1(buildingDef.creditsPerSec * yieldMult);
       const vDelta = effVtx - buildingDef.creditsPerSec;
       stats.push({
@@ -705,7 +708,15 @@ export function getEntityInspectorData(
       });
     }
     if (buildingDef.alloyRate && entity.type !== 'extractor') {
-      const yieldMult = (relicBonuses?.yieldMult ?? 1.0) * (ts?.lowPower ? 0.5 : 1.0);
+      const logBoost = sim.strategy?.getLogisticsBoost?.(team) ?? 1.0;
+      const doomsdayMult =
+        (sim as { doomsday?: { getEconomyYieldMult?: () => number } | null })?.doomsday?.getEconomyYieldMult?.() ?? 1.0;
+      const yieldMult =
+        (relicBonuses?.yieldMult ?? 1.0) *
+        logBoost *
+        doomsdayMult *
+        (stratDoc?.salvageMult ?? 1.0) *
+        (ts?.lowPower ? 0.5 : 1.0);
       const effAlloy = round1(buildingDef.alloyRate * yieldMult);
       const aDelta = effAlloy - buildingDef.alloyRate;
       stats.push({

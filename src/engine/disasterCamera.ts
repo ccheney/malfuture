@@ -79,15 +79,39 @@ function lerpNum(a: number, b: number, t: number): number {
  * the hulk falls (the same track the sim's orbital cinematic follows), then on the crater once the
  * hulk is down (`freighterPos` is cleared at touchdown).
  */
-export function orbitalCrashCameraFocus(d: ActiveDisasterLike & { wx: number; wz: number }): { x: number; z: number } {
+const _orbitalFocusScratch = { x: 0, z: 0 };
+const _orbitalEndFallback = { x: 0, z: 0 };
+const _orbitalFocusArg = {
+  wx: 0,
+  wz: 0,
+  corridorStart: undefined,
+  corridorEnd: undefined,
+  freighterPos: undefined,
+} as ActiveDisasterLike & { wx: number; wz: number };
+
+export function orbitalCrashCameraFocus(
+  d: ActiveDisasterLike & { wx: number; wz: number },
+  out: { x: number; z: number } = { x: 0, z: 0 }
+): { x: number; z: number } {
   const start = d.corridorStart;
   const fp = d.freighterPos;
-  if (!start || !fp) return { x: d.wx, z: d.wz };
-  const end = d.corridorEnd || { x: d.wx, z: d.wz };
+  if (!start || !fp) {
+    out.x = d.wx;
+    out.z = d.wz;
+    return out;
+  }
+  let end = d.corridorEnd;
+  if (!end) {
+    _orbitalEndFallback.x = d.wx;
+    _orbitalEndFallback.z = d.wz;
+    end = _orbitalEndFallback;
+  }
   const rawProg = clampNum(Number.isFinite(fp.progress) ? (fp.progress as number) : 0, 0, 1);
   const fallProgress = Math.pow(rawProg, ORBITAL_CRASH_FALL_EASE);
   const trackFrac = clampNum(ORBITAL_CRASH_TRACK_START + (1 - ORBITAL_CRASH_TRACK_START) * fallProgress, 0, 1);
-  return { x: lerpNum(start.x, end.x, trackFrac), z: lerpNum(start.z, end.z, trackFrac) };
+  out.x = lerpNum(start.x, end.x, trackFrac);
+  out.z = lerpNum(start.z, end.z, trackFrac);
+  return out;
 }
 
 /**
@@ -97,39 +121,45 @@ export function orbitalCrashCameraFocus(d: ActiveDisasterLike & { wx: number; wz
  */
 export function resolveDisasterCameraTakeover(
   disasters: DisasterSystemCameraLike | null | undefined,
-  opts: { gameOver?: boolean; worldSize?: number } = {}
+  opts: { gameOver?: boolean; worldSize?: number } = {},
+  out?: DisasterCameraTakeover
 ): DisasterCameraTakeover | null {
   if (!disasters || opts.gameOver) return null;
   const cin = disasters.cinematic;
   if (cin && cin.active && (cin.timeLeft ?? 0) > 0) {
-    return {
-      mode: 'cinematic',
-      kind: cin.type || cin.kind || 'orbital_crash',
-      label: cin.label || cin.title || '',
-      subtitle: cin.subtitle || '',
-      focusX: cin.focusX,
-      focusZ: cin.focusZ,
-      targetHeight: cin.targetHeight || ORBITAL_CRASH_CAMERA_HEIGHT,
-    };
+    const res = out ?? ({} as DisasterCameraTakeover);
+    res.mode = 'cinematic';
+    res.kind = cin.type || cin.kind || 'orbital_crash';
+    res.label = cin.label || cin.title || '';
+    res.subtitle = cin.subtitle || '';
+    res.focusX = cin.focusX;
+    res.focusZ = cin.focusZ;
+    res.targetHeight = cin.targetHeight || ORBITAL_CRASH_CAMERA_HEIGHT;
+    return res;
   }
   const d = disasters.activeDisaster;
   if (!d || d.type !== 'orbital_crash' || d.phase !== 'impact' || !((d.timeLeft ?? 0) > 0)) return null;
   const wx = d.wx;
   const wz = d.wz;
   if (typeof wx !== 'number' || typeof wz !== 'number' || !Number.isFinite(wx) || !Number.isFinite(wz)) return null;
-  const focus = orbitalCrashCameraFocus({ ...d, wx, wz });
+  _orbitalFocusArg.wx = wx;
+  _orbitalFocusArg.wz = wz;
+  _orbitalFocusArg.corridorStart = d.corridorStart;
+  _orbitalFocusArg.corridorEnd = d.corridorEnd;
+  _orbitalFocusArg.freighterPos = d.freighterPos;
+  const focus = orbitalCrashCameraFocus(_orbitalFocusArg, _orbitalFocusScratch);
   const worldSize = opts.worldSize;
   const lo = FOCUS_EDGE_MARGIN;
   const hi = Number.isFinite(worldSize) ? (worldSize as number) - FOCUS_EDGE_MARGIN : Infinity;
-  return {
-    mode: 'camera',
-    kind: 'orbital_crash',
-    label: d.label || 'DREADNOUGHT FALL',
-    subtitle: 'ORBITAL DREADNOUGHT ENTERING ATMOSPHERE — CAMERA LOCKED',
-    focusX: clampNum(focus.x, lo, hi),
-    focusZ: clampNum(focus.z, lo, hi),
-    targetHeight: ORBITAL_CRASH_CAMERA_HEIGHT,
-  };
+  const res = out ?? ({} as DisasterCameraTakeover);
+  res.mode = 'camera';
+  res.kind = 'orbital_crash';
+  res.label = d.label || 'DREADNOUGHT FALL';
+  res.subtitle = 'ORBITAL DREADNOUGHT ENTERING ATMOSPHERE — CAMERA LOCKED';
+  res.focusX = clampNum(focus.x, lo, hi);
+  res.focusZ = clampNum(focus.z, lo, hi);
+  res.targetHeight = ORBITAL_CRASH_CAMERA_HEIGHT;
+  return res;
 }
 
 /** The pose a takeover holds the camera at, smoothed toward the focus. */

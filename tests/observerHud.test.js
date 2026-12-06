@@ -1,8 +1,10 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { SIM_DT, UNITS } from '../src/game/config.js';
+import { createPovSimView } from '../src/game/observerGate.js';
 import { LOCKED_CLICK_FORWARD_SELECTOR } from '../src/game/input.js';
 import { Simulation } from '../src/game/simulation.js';
+import { shouldActivateFtue } from '../src/ui/ftueCoach.js';
 import { ObserverHud, computeObserverSnapshot, formatStat } from '../src/ui/observerHud.js';
 import { placeNearSpawn } from './helpers.js';
 
@@ -459,4 +461,37 @@ test('a mouse click on a card or marker drops focus, so Space still reaches the 
   } finally {
     globalThis.document = prevDoc;
   }
+});
+
+test('createPovSimView bumps exploredVersion when team fog advances and FTUE coach disables in tactical_gauntlet', () => {
+  const sim = new Simulation(aiVsAiOptions({ enableAI: false }));
+  sim.step(SIM_DT);
+  const pov = createPovSimView(sim, 0);
+  const v0 = pov.view.fog.exploredVersion;
+  sim.teamFogs[0].revealCircle(12, 12, 6);
+  pov.refresh();
+  assert.ok(pov.view.fog.exploredVersion > v0, 'POV exploredVersion advances after fog reveal');
+
+  assert.equal(
+    shouldActivateFtue({
+      isReplayPlayback: false,
+      observerMode: false,
+      isMultiplayer: false,
+      dismissed: false,
+      completedCount: 0,
+      gameMode: 'tactical_gauntlet',
+    }),
+    false
+  );
+  assert.equal(
+    shouldActivateFtue({
+      isReplayPlayback: false,
+      observerMode: false,
+      isMultiplayer: false,
+      dismissed: false,
+      completedCount: 0,
+      gameMode: 'skirmish',
+    }),
+    true
+  );
 });

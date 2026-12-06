@@ -19,7 +19,14 @@ import {
 } from '../engine/math.js';
 import { CAMERA_DEFAULTS } from '../engine/camera.js';
 import { BUILDINGS, UNITS, getDefName } from './config.js';
-import { getRememberedBridge, getRememberedGarrison, getRememberedTechLandmark } from './fogMemory.js';
+import {
+  getRememberedBridge,
+  getRememberedCrashedHulk,
+  getRememberedGarrison,
+  getRememberedScrapField,
+  getRememberedTechLandmark,
+} from './fogMemory.js';
+import { isGauntletCombatOrSpecialistUnit } from './tacticalGauntletSystem.js';
 import { pickMapObjectAtScreen } from './mapObjects.js';
 import type { BuildingDef, BuildingState, SimulationLike, UnitDef, UnitState } from './types.js';
 import {
@@ -1114,13 +1121,14 @@ export class InputController {
         return true;
       }
       if (world && Array.isArray(sim.scrapFields)) {
-        const hitField = sim.scrapFields.some(
-          (sf) =>
-            sf &&
-            (sf.amount ?? 0) > 0 &&
-            this._isWorldExplored(sim, sf.x, sf.z) &&
-            Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
-        );
+        const localTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+        const hitField = sim.scrapFields.some((sf) => {
+          if (!sf || !this._isWorldExplored(sim, sf.x, sf.z)) return false;
+          const mem = getRememberedScrapField(sim, sf, localTeam, false);
+          return (
+            !mem.depleted && mem.amount > 0 && Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
+          );
+        });
         if (hitField) return true;
       }
     }
@@ -2978,14 +2986,12 @@ export class InputController {
         const nearHulk = nearWreck
           ? null
           : (sim.disasters?.crashedHulks || []).find((h) => {
-              if (!h || h.scrapped || h.salvaged) return false;
-              const hx = (h.x ?? h.wx) as number | undefined;
-              const hz = (h.z ?? h.wz) as number | undefined;
+              if (!h) return false;
+              const mem = getRememberedCrashedHulk(sim, h, playerTeam, false);
+              if (mem.scrapped || mem.salvaged || mem.hp <= 0) return false;
               return (
-                hx !== undefined &&
-                hz !== undefined &&
-                this._isWorldExplored(sim, hx, hz) &&
-                Math.hypot(hx - clickWorld.wx, hz - clickWorld.wz) <= 5.5
+                this._isWorldExplored(sim, mem.x, mem.z) &&
+                Math.hypot(mem.x - clickWorld.wx, mem.z - clickWorld.wz) <= 5.5
               );
             });
         const towObj = nearWreck || nearHulk;
@@ -3265,13 +3271,13 @@ export class InputController {
       .filter((u) => u.type === 'salvager' || u.isSalvager || (UNITS as Record<string, UnitDef>)[u.type]?.isSalvager)
       .map((u) => u.id);
     if (salvagerIds.length > 0 && Array.isArray(sim.scrapFields)) {
-      const scrapField = sim.scrapFields.find(
-        (sf) =>
-          sf &&
-          (sf.amount ?? 0) > 0 &&
-          this._isWorldExplored(sim, sf.x, sf.z) &&
-          Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
-      );
+      const scrapField = sim.scrapFields.find((sf) => {
+        if (!sf || !this._isWorldExplored(sim, sf.x, sf.z)) return false;
+        const mem = getRememberedScrapField(sim, sf, playerTeam, false);
+        return (
+          !mem.depleted && mem.amount > 0 && Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
+        );
+      });
       if (scrapField) {
         if (
           !this._dispatch('salvage', {
@@ -4020,9 +4026,31 @@ export class InputController {
     const playerTeam = this._getLocalTeam(sim);
     const myBuildings = (sim.buildings || []).filter((b) => b && !b.dead && b.hp > 0 && b.team === playerTeam);
     const yard = myBuildings.find((b) => b.type === 'yard') || myBuildings[0];
-    if (!yard) return;
-    const wx = yard.x ?? yard.wx ?? WORLD_SIZE * 0.5;
-    const wz = yard.z ?? yard.wz ?? WORLD_SIZE * 0.5;
+    const mcv =
+      !yard && sim.units
+        ? sim.units.find(
+            (u) => u && !u.dead && u.hp > 0 && u.team === playerTeam && (u.type === 'mcv' || UNITS[u.type]?.isMcv)
+          )
+        : null;
+    const simMeta = sim as { gameMode?: string; map?: { spawns?: Array<{ tx: number; tz: number }> } };
+    const gauntletLead =
+      !yard && !mcv && simMeta.gameMode === 'tactical_gauntlet' && sim.units
+        ? sim.units.find(
+            (u) => u && !u.dead && u.hp > 0 && u.team === playerTeam && isGauntletCombatOrSpecialistUnit(u)
+          )
+        : null;
+    const fallbackSpawn =
+      simMeta.gameMode === 'tactical_gauntlet'
+        ? simMeta.map?.spawns?.[0]
+        : simMeta.map?.spawns?.[playerTeam] || simMeta.map?.spawns?.[0];
+    const focusTarget = yard || mcv || gauntletLead;
+    if (!focusTarget && !fallbackSpawn) return;
+    const wx = focusTarget
+      ? (focusTarget.x ?? focusTarget.wx ?? WORLD_SIZE * 0.5)
+      : (fallbackSpawn!.tx + 0.5) * TILE_SIZE;
+    const wz = focusTarget
+      ? (focusTarget.z ?? focusTarget.wz ?? WORLD_SIZE * 0.5)
+      : (fallbackSpawn!.tz + 0.5) * TILE_SIZE;
     if (typeof this.camera.jumpTo === 'function') this.camera.jumpTo(wx, wz);
     else if (typeof this.camera.focusOn === 'function') this.camera.focusOn(wx, wz);
   }

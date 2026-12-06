@@ -194,15 +194,19 @@ export interface MapObjectFocusLike {
 export function siteMarkingFocus(
   uiState: MapObjectFocusLike | null | undefined,
   kind: string,
-  id: unknown
+  id: unknown,
+  out: { hovered: boolean; selected: boolean } = { hovered: false, selected: false }
 ): { hovered: boolean; selected: boolean } {
-  if (!uiState || id === undefined || id === null) return { hovered: false, selected: false };
+  if (!uiState || id === undefined || id === null) {
+    out.hovered = false;
+    out.selected = false;
+    return out;
+  }
   const h = uiState.hoveredMapObject;
   const s = uiState.selectedMapObject;
-  return {
-    hovered: Boolean(h && h.kind === kind && h.id === id),
-    selected: Boolean(s && s.kind === kind && s.id === id),
-  };
+  out.hovered = Boolean(h && h.kind === kind && h.id === id);
+  out.selected = Boolean(s && s.kind === kind && s.id === id);
+  return out;
 }
 
 /** Receives one marking quad: corners (uv 0,0 / 1,0 / 1,1 / 0,1), colour, flags and params. */

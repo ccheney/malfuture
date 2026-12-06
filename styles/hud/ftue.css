@@ -46,6 +46,15 @@ body.observer-mode #ftue-coach-panel {
   bottom: 376px;
 }
 
+body.has-command-bar #ftue-coach-panel,
+body.has-command-bar .ftue-coach-panel {
+  bottom: 262px;
+}
+
+body.has-command-bar #app:has(#holo-comms-panel.is-log-open) #ftue-coach-panel {
+  bottom: 430px;
+}
+
 .ftue-hint:empty {
   display: none;
 }

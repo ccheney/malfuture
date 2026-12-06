@@ -3426,3 +3426,55 @@ test('A guest wall upgrade ghost clears when the host snapshot shows the upgrade
   placementOverlayMethods._pushPlacementOverlay.call(fakeCtx, guestSim, uiState, 1.1);
   assert.equal(uiState.pendingPlacements.length, 0, 'the upgraded wall confirms the ghost');
 });
+
+test('Non-numeric placeBuilding coordinates fail safely, ReplayManager.resumeRecording works, and launchMatch clamps restricted mutators', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 9101, enableAI: false });
+  assert.equal(
+    sim.getNetCommandFailureReason(0, 'placeBuilding', { type: 'power', tx: NaN, tz: 10 })?.code,
+    'BLOCKED_TERRAIN'
+  );
+  assert.equal(
+    sim.getNetCommandFailureReason(0, 'placeBuilding', { type: 'power', tx: '10', tz: 10 })?.code,
+    'BLOCKED_TERRAIN'
+  );
+
+  const rm = new ReplayManager();
+  rm.startRecording({
+    seed: 1,
+    mapId: 'rustbasin',
+    players: 2,
+    teams: [{ faction: 'ironbloom' }, { faction: 'glassbone' }],
+  });
+  rm.stopRecording(10, { reason: 'Holdout' });
+  assert.equal(rm._recording, false);
+  rm.resumeRecording();
+  assert.equal(rm._recording, true);
+
+  let startedConfig = null;
+  const fakeRoom = {
+    isHost: true,
+    peers: new Map(),
+    roomCode: 'CLMP01',
+    lobbyConfig: {
+      gameMode: 'monolith_siege',
+      mapId: 'monolith_citadel',
+      mutators: { diplomacy: true, sacredVictory: true, relicVictory: true },
+      slots: [
+        { slotIndex: 0, type: 'human', faction: 'ironbloom', siegeRole: 'defender', allianceTeam: 1 },
+        { slotIndex: 1, type: 'ai', faction: 'glassbone', siegeRole: 'attacker', allianceTeam: 2 },
+      ],
+    },
+    broadcast() {},
+    send() {},
+  };
+  const session = new NetSession(fakeRoom, { autoReconnect: false });
+  session.role = 'host';
+  session.lobbyState = fakeRoom.lobbyConfig;
+  session.onMatchStart = (cfg) => {
+    startedConfig = cfg;
+  };
+  session.launchMatch();
+  assert.equal(startedConfig.matchConfig.mutators.diplomacy, false);
+  assert.equal(startedConfig.matchConfig.mutators.sacredVictory, false);
+  assert.equal(startedConfig.matchConfig.mutators.relicVictory, false);
+});

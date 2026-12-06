@@ -1888,6 +1888,13 @@ body.observer-mode .doomsday-stack {
 .doomsday-row-team {
   flex: 1 1 auto;
   min-width: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: inherit;
   font-weight: 700;
   font-size: 9.5px;
   letter-spacing: 0.04em;

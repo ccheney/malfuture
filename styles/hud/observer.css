@@ -560,7 +560,10 @@ body.observer-mode #inspector-card {
   color: #ff4757;
 }
 
-.obs-event-marker.is-superweapon {
+.obs-event-marker.is-superweapon,
+.obs-event-marker.is-superweapon_built,
+.obs-event-marker.is-catalyst_launch,
+.obs-event-marker.is-wonder_stage {
   background: #c842ff;
   color: #c842ff;
 }

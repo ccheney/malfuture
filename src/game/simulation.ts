@@ -1133,7 +1133,7 @@ export interface SimWorldMechanics {
   hackBridge: (unit: SimUnitState, bridgeId: number | string) => boolean;
   captureLandmark: (unit: SimUnitState, landmarkId: number | string) => boolean;
   triggerDropPod: (team: number, wx: number, wz: number) => boolean;
-  getHighGroundBonus?: (attacker: unknown, target: unknown) => { dmgMult?: number } | null;
+  getHighGroundBonus?: (attacker: unknown, target: unknown) => { damageMult?: number; dmgMult?: number } | null;
   packNet?: () => Record<string, unknown> | null;
   applyNet?: (data: Record<string, unknown>) => void;
   serialize?: () => Record<string, unknown> | null;
@@ -1294,6 +1294,7 @@ export interface SimulationSlot {
   isHuman?: boolean;
   isAI?: boolean;
   isWaveDirector?: boolean;
+  isHostileTeam?: boolean;
   siegeRole?: SiegeRole;
   type?: 'human' | 'ai' | string;
   faction?: FactionId | 'random' | string;
@@ -1559,6 +1560,21 @@ export class Simulation {
       ...MUTATOR_DEFAULTS,
       ...(mutators && typeof mutators === 'object' ? mutators : {}),
     };
+    if (
+      this.gameMode === 'siege_protocol' ||
+      this.gameMode === 'monolith_siege' ||
+      this.gameMode === 'tactical_gauntlet'
+    ) {
+      this.mutators.diplomacy = false;
+      this.mutators.sacredVictory = false;
+      if (
+        this.gameMode === 'monolith_siege' ||
+        this.gameMode === 'tactical_gauntlet' ||
+        this.siegeConfig?.variant === 'endless'
+      ) {
+        this.mutators.relicVictory = false;
+      }
+    }
     this.victoryReason = null;
     this.seed = resolveMapSeed(mapId, seed);
     this.rng = new SeededRNG(this.seed);
@@ -1668,6 +1684,7 @@ export class Simulation {
       name?: string;
       isHuman: boolean;
       isWaveDirector?: boolean;
+      isHostileTeam?: boolean;
       siegeRole?: SiegeRole;
       faction: string;
       difficulty: string;
@@ -1704,9 +1721,11 @@ export class Simulation {
         }
         if (!resolvedSlots.some((s) => s.siegeRole === 'defender') && resolvedSlots.length > 0) {
           resolvedSlots[0].siegeRole = 'defender';
+          resolvedSlots[0].allianceTeam = 1;
         }
         if (!resolvedSlots.some((s) => s.siegeRole === 'attacker') && resolvedSlots.length > 1) {
           resolvedSlots[resolvedSlots.length - 1].siegeRole = 'attacker';
+          resolvedSlots[resolvedSlots.length - 1].allianceTeam = 2;
         }
       } else {
         const p0Faction = resolveFaction(playerFaction, 0);
@@ -1813,13 +1832,15 @@ export class Simulation {
                   : s.type === 'ai'
                     ? false
                     : i === 0;
+          const slotAlliance = s.allianceTeam !== undefined ? s.allianceTeam : slotIsHuman ? 1 : 2;
           resolvedSlots.push({
             slotIndex: i,
             name: s.name,
             isHuman: slotIsHuman,
+            ...(s.isHostileTeam || (!slotIsHuman && slotAlliance !== 1) ? { isHostileTeam: true } : {}),
             faction: resolveFaction(s.faction, i),
             difficulty: s.difficulty || s.aiDifficulty || difficulty,
-            allianceTeam: s.allianceTeam !== undefined ? s.allianceTeam : slotIsHuman ? 1 : 2,
+            allianceTeam: slotAlliance,
             colorIndex: s.colorIndex !== undefined ? s.colorIndex : i,
           });
         }
@@ -1842,6 +1863,7 @@ export class Simulation {
             slotIndex: 1,
             name: 'Hostile Garrison',
             isHuman: false,
+            isHostileTeam: true,
             faction: p1Faction,
             difficulty,
             allianceTeam: 2,
@@ -1901,6 +1923,7 @@ export class Simulation {
         isHuman: slot.isHuman,
         isWaveDirector: slot.isWaveDirector,
         siegeRole: slot.siegeRole,
+        isHostileTeam: slot.isHostileTeam,
         startingCredits,
         baseStorage,
       })

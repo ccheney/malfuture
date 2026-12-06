@@ -383,7 +383,7 @@
   opacity: 0.78;
 }
 
-.lobby-panel.is-readonly button,
+.lobby-panel.is-readonly button:not([data-monolith-role]),
 .lobby-panel.is-readonly select,
 .lobby-panel.is-readonly input {
   pointer-events: none;

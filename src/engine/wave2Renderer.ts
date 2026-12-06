@@ -600,6 +600,8 @@ const VET_STYLE_VETERAN: UnitVeterancyStyle = Object.freeze({
 });
 
 const VET_ELITE_CACHE = new Map<number, UnitVeterancyStyle>();
+const WAVE2_INF_BOUNDS = Object.freeze({ minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 });
+const CATENARY_USED_PAIRS = new Set<string>();
 const VET_STYLE_ELITE_2: UnitVeterancyStyle = Object.freeze({
   vetRank: 2,
   tier: 'elite',
@@ -1531,7 +1533,8 @@ export class Wave2Renderer {
       if (poles.length >= 220) break;
     }
 
-    const usedPairs = new Set<string>();
+    const usedPairs = CATENARY_USED_PAIRS;
+    usedPairs.clear();
     const paletteCols: Wave2RgbColor[] = [PALETTE.vitrix.voltaicMid, [1.0, 0.28, 0.72], PALETTE.fx.gold];
 
     for (let i = 0; i < poles.length && this._catenaries.length < 96; i++) {
@@ -2203,13 +2206,10 @@ export class Wave2Renderer {
     const items = (this._drawItemsActive ??= []);
     const pool = (this._drawItemsPool ??= []);
     items.length = 0;
-    const camBounds = this.renderer?._ambientCullBounds ||
-      (camera ? this._computeCullBounds(camera) : explicitBounds) || {
-        minX: -1e9,
-        maxX: 1e9,
-        minZ: -1e9,
-        maxZ: 1e9,
-      };
+    const camBounds =
+      this.renderer?._ambientCullBounds ||
+      (camera ? this._computeCullBounds(camera) : explicitBounds) ||
+      WAVE2_INF_BOUNDS;
     const shadowBounds = explicitBounds || this.renderer?._shadowCullBounds || camBounds;
     const minX = Math.min(camBounds.minX, shadowBounds.minX);
     const maxX = Math.max(camBounds.maxX, shadowBounds.maxX);

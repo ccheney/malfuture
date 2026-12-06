@@ -706,6 +706,7 @@ export const netSnapshotApplyMethods = {
       this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
       this._updateWallConnections();
     }
+    this._rebuildEntityIndexMaps();
 
     // 3b. Reconcile live returning drone swarms by ID
     if (Array.isArray(snap.activeSwarms)) {

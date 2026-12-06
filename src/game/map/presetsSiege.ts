@@ -140,6 +140,7 @@ export interface ResolvedSiegeSplit {
 export function resolveSiegeSplit(reqPlayers: number | null, siegeSplit?: MonolithSiegeSplit): ResolvedSiegeSplit {
   if (siegeSplit === '1v1') return { split: '1v1', defenderCount: 1, attackerCount: 1, isExplicit: true };
   if (siegeSplit === '1v2') return { split: '1v2', defenderCount: 1, attackerCount: 2, isExplicit: true };
+  if (siegeSplit === '2v1') return { split: '2v1', defenderCount: 2, attackerCount: 1, isExplicit: true };
   if (siegeSplit === '2v2') return { split: '2v2', defenderCount: 2, attackerCount: 2, isExplicit: true };
   if (siegeSplit === '1v3') return { split: '1v3', defenderCount: 1, attackerCount: 3, isExplicit: true };
 
@@ -158,7 +159,7 @@ function buildRoleAndActiveSpawns(
   const activeDef = defPool.slice(0, splitInfo.defenderCount);
   const activeAtk = atkPool.slice(0, splitInfo.attackerCount);
   const spawns = [...activeDef, ...activeAtk];
-  if (splitInfo.isExplicit || splitInfo.split === '1v1' || splitInfo.split === '1v2') {
+  if (splitInfo.isExplicit || splitInfo.split === '1v1') {
     return {
       spawns,
       roleSpawns: {
@@ -167,7 +168,7 @@ function buildRoleAndActiveSpawns(
       },
     };
   }
-  // Default 4P (no explicit siegeSplit): expose both D0..D1 and A0..A2 so both 1v3 and 2v2 slot configs map cleanly.
+  // Default 3P/4P (no explicit siegeSplit): expose full D0..D1 and A0..A2 pools so swaps (1v2 <-> 2v1, 1v3 <-> 2v2) work cleanly.
   return {
     spawns,
     roleSpawns: {

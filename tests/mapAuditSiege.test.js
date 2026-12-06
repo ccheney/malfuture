@@ -359,4 +359,28 @@ describe('Monolith Siege Asymmetric Fortress Maps (#196)', () => {
       expect(siegeAudit.unreachableAttackerSpawnsCount).toBe(0);
     }
   });
+
+  test('Monolith Siege 2v1 split assigns two distinct Defender spawns and one distinct Attacker spawn without collision', () => {
+    const split2v1 = { label: '2v1', players: 3, siegeSplit: '2v1', defCount: 2, atkCount: 1 };
+    for (const mapId of [...SIEGE_IDS, 'triad_foundry']) {
+      const map = generateMap(mapId, undefined, { players: 3, siegeSplit: '2v1' });
+      const sim = new Simulation(map, {
+        enableAI: false,
+        seed: map.seed,
+        gameMode: 'monolith_siege',
+        slots: makeSlotsForSplit(split2v1),
+      });
+      const state = sim.monolithSiege.getState();
+      expect(state.defenderTeams.length).toBe(2);
+      expect(state.attackerTeams.length).toBe(1);
+
+      const yards = [
+        ...state.defenderTeams.map((t) => sim.buildings.find((b) => b.team === t && b.type === 'yard')),
+        ...state.attackerTeams.map((t) => sim.buildings.find((b) => b.team === t && b.type === 'yard')),
+      ];
+      expect(yards.every(Boolean)).toBe(true);
+      const uniqueCoords = new Set(yards.map((y) => `${y.tx},${y.tz}`));
+      expect(uniqueCoords.size).toBe(3);
+    }
+  });
 });

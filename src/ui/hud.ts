@@ -1615,7 +1615,8 @@ export class DoomsdayCueTracker {
       localFaction = 'ironbloom',
       captionsEnabled = true,
       ignoreFog = false,
-    }: { localFaction?: string; captionsEnabled?: boolean; ignoreFog?: boolean },
+      keybinds,
+    }: { localFaction?: string; captionsEnabled?: boolean; ignoreFog?: boolean; keybinds?: Partial<KeybindMap> },
     hooks: DoomsdayCueHooks
   ): void {
     if (!sim || sim.gameMode !== 'superweapon_race' || sim.gameOver) return;
@@ -1625,6 +1626,10 @@ export class DoomsdayCueTracker {
       sim.doomsday as { getState?: (team: number) => DoomsdayTelemetryState | null | undefined } | undefined
     )?.getState?.(viewerTeam);
     if (!tel || tel.active === false) return;
+
+    const jumpKey = formatKeyCodeLabel(keybinds?.jumpAlert || DEFAULT_KEYBINDS.jumpAlert);
+    const catKey = formatKeyCodeLabel(keybinds?.powerCatalyst || DEFAULT_KEYBINDS.powerCatalyst);
+    const lockKey = formatKeyCodeLabel(keybinds?.compoundLockdown || DEFAULT_KEYBINDS.compoundLockdown);
 
     const anns: DoomsdayAnnouncement[] = Array.isArray(tel.announcements) ? tel.announcements : [];
     const strikes = getVisibleDoomsdayStrikes(sim, playerTeam, ignoreFog);
@@ -1643,7 +1648,9 @@ export class DoomsdayCueTracker {
 
       if (ann.kind === 'doomsday_built') {
         const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, ann.team, ann.revealed, ann.x, ann.z, ignoreFog);
-        const title = revealed ? `${teamLabel}: ${swName} ONLINE — [B] JUMP` : `${teamLabel}: ${swName} ONLINE`;
+        const title = revealed
+          ? `${teamLabel}: ${swName} ONLINE — [${jumpKey}] JUMP`
+          : `${teamLabel}: ${swName} ONLINE`;
         const detail = revealed ? 'Sector telemetry locked' : 'Unrevealed sector (FoW)';
         hooks.onToast?.(title, detail, isOwnOrAlly ? 'info' : 'warning', 6500, {
           family: 'doomsday_built',
@@ -1664,7 +1671,9 @@ export class DoomsdayCueTracker {
         hooks.onRadarPing?.('superweapon', localFaction);
       } else if (ann.kind === 'doomsday_ready') {
         const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, ann.team, ann.revealed, ann.x, ann.z, ignoreFog);
-        const title = revealed ? `✦ ${teamLabel}: ${catName} READY — [B] JUMP` : `⚠ ${teamLabel}: ${catName} ARMED`;
+        const title = revealed
+          ? `✦ ${teamLabel}: ${catName} READY — [${jumpKey}] JUMP`
+          : `⚠ ${teamLabel}: ${catName} ARMED`;
         const detail = isOwnOrAlly ? 'Ready for tactical strike' : 'Hostile Catalyst Cannon charged!';
         hooks.onToast?.(title, detail, isOwnOrAlly ? 'doctrine' : 'alert', 7000, {
           family: 'doomsday_ready',
@@ -1676,7 +1685,7 @@ export class DoomsdayCueTracker {
           faction: localFaction,
           title: `${teamLabel} // ${catName} ARMED`,
           subtitle: isOwnOrAlly
-            ? `${catName} ready to deploy [C].`
+            ? `${catName} ready to deploy [${catKey}].`
             : `Enemy ${catName} armed! Raise Aegis Domes or prepare Lockdown.`,
           severity: 'alert',
           durationMs: 2800,
@@ -1692,10 +1701,10 @@ export class DoomsdayCueTracker {
         );
         if (matchingStrike) this._seenStrikeIds.add(matchingStrike.id);
         const title = targetRevealed
-          ? `☢ ${teamLabel}: ${catName} INBOUND — [B] JUMP`
+          ? `☢ ${teamLabel}: ${catName} INBOUND — [${jumpKey}] JUMP`
           : `☢ ${teamLabel}: ${catName} LAUNCHED`;
         const detail = targetRevealed
-          ? '2.5s windup — Lockdown [D] or scatter units!'
+          ? `2.5s windup — Lockdown [${lockKey}] or scatter units!`
           : '2.5s windup — impact outside sensor range';
         hooks.onToast?.(title, detail, 'alert', 7500, {
           family: 'doomsday_launch',
@@ -1728,7 +1737,7 @@ export class DoomsdayCueTracker {
         const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, ann.team, ann.revealed, ann.x, ann.z, ignoreFog);
         const stage = ann.stage ?? 1;
         const title = revealed
-          ? `◈ ${teamLabel}: ${wonderName} STAGE ${stage}/3 — [B] JUMP`
+          ? `◈ ${teamLabel}: ${wonderName} STAGE ${stage}/3 — [${jumpKey}] JUMP`
           : `◈ ${teamLabel}: ${wonderName} STAGE ${stage}/3`;
         const detail = stage >= 3 ? 'Ascendance Victory countdown active!' : `Sovereignty Spire advancing (${stage}/3)`;
         hooks.onToast?.(title, detail, stage >= 3 ? 'alert' : 'warning', 7000, {
@@ -1769,8 +1778,8 @@ export class DoomsdayCueTracker {
       this._seenStrikeIds.add(s.id);
       const teamLabel = (sim.teams?.[s.team]?.name || `TEAM ${s.team + 1}`).toUpperCase();
       hooks.onToast?.(
-        `☢ ${teamLabel}: CATALYST STRIKE INBOUND — [B] JUMP`,
-        '2.5s windup — Lockdown [D] or scatter units!',
+        `☢ ${teamLabel}: CATALYST STRIKE INBOUND — [${jumpKey}] JUMP`,
+        `2.5s windup — Lockdown [${lockKey}] or scatter units!`,
         'alert',
         7500,
         { family: 'doomsday_launch', x: s.x as number, z: s.z as number, jump: true, severity: 5 }
@@ -1872,12 +1881,23 @@ export interface HudMusicPlaybackState {
   mood?: string;
 }
 
-export type HudSimLike = Omit<SimulationLike, 'teams' | 'units' | 'buildings' | 'fog' | 'map'> & {
+export type HudSimLike = Omit<SimulationLike, 'teams' | 'units' | 'buildings' | 'fog' | 'map' | 'doomsday'> & {
   teams?: Array<Record<string, any>>;
   units?: Array<Record<string, any>>;
   buildings?: Array<Record<string, any>>;
   fog?: Record<string, any>;
   map?: Record<string, any>;
+  doomsday?: {
+    active?: boolean;
+    getBuildTimeMult?: (kind: string, type: string) => number;
+    getCatalystCapFailure?: (
+      team: number,
+      type: string,
+      opts?: { free?: boolean; includeReadyAndQueue?: boolean }
+    ) => { code?: string; have?: number; need?: number } | null;
+    getState?: (team: number) => DoomsdayTelemetryState | null | undefined;
+    [key: string]: unknown;
+  } | null;
   [key: string]: any;
 };
 export type HudEntityDef = (BuildingDef | UnitDef | ResearchDef | PowerDef) & Record<string, any>;
@@ -2463,8 +2483,8 @@ export class HUDController {
   doomsdayAlertEl: HTMLElement | null;
   doomsdayRowsEl: HTMLElement | null;
   _doomsdayRowPool: Array<{
-    row: HTMLButtonElement;
-    label: HTMLElement;
+    row: HTMLDivElement;
+    label: HTMLButtonElement;
     chipsWrap: HTMLElement;
     chips: HTMLButtonElement[];
     idleChip: HTMLSpanElement;
@@ -3651,7 +3671,7 @@ export class HUDController {
     this.btnMenu?.addEventListener('click', () => this.cb.onOpenMenu?.());
     this.doomsdayRowsEl?.addEventListener('click', (e: MouseEvent) => {
       const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
-        '.doomsday-chip[data-revealed="true"], .doomsday-row[data-revealed="true"]'
+        '.doomsday-chip[data-revealed="true"], .doomsday-row-team[data-revealed="true"], .doomsday-row[data-revealed="true"]'
       );
       if (target) {
         this.handleDoomsdayTargetClick(target);
@@ -3958,7 +3978,10 @@ export class HUDController {
       };
       setTitle('#cmd-attack-move', `Attack-Move (${formatKeyCodeLabel(kb.attackMove)})`);
       setTitle('#cmd-stop', `Stop (${formatKeyCodeLabel(kb.stop)})`);
+      setTitle('#cmd-pack-yard', `Pack into Mobile MCV (${formatKeyCodeLabel(kb.packDeploy)})`);
+      setTitle('#cmd-deploy-mcv', `Deploy MCV (${formatKeyCodeLabel(kb.packDeploy)})`);
       setTitle('#btn-tech', `Open Command Progression Tech Tree (${formatKeyCodeLabel(kb.techTree)})`);
+      document.getElementById('nomadic-action-btn')?.setAttribute('data-tip-keys', formatKeyCodeLabel(kb.packDeploy));
       document.getElementById('alert-ticker')?.setAttribute('aria-keyshortcuts', keyCodeToAriaShortcut(kb.jumpAlert));
       document.getElementById('btn-voice-ptt')?.setAttribute('data-tip-keys', formatKeyCodeLabel(kb.voicePtt));
       document
@@ -4665,9 +4688,9 @@ export class HUDController {
       const ownedTypes = new Set<string>();
       const onlineTypes = new Set<string>();
       for (const b of sim?.buildings || []) {
-        if (b && !b.dead && b.hp > 0 && b.team === playerTeam) {
+        if (b && !b.dead && b.hp > 0 && b.team === playerTeam && (b.buildProgress ?? 1) >= 1) {
           ownedTypes.add(b.type);
-          if (!b.poweredOff) onlineTypes.add(b.type);
+          if (!b.poweredOff && (b.empTimer || 0) <= 1.5) onlineTypes.add(b.type);
         }
       }
       const prereqs: string[] = def.prereq || [];
@@ -4675,14 +4698,18 @@ export class HUDController {
       const onlineMet = prereqs.every((p) => onlineTypes.has(p));
       const cd =
         typeof sim?.getPowerCooldown === 'function' ? Math.max(0, sim.getPowerCooldown(playerTeam, def.id)) : 0;
+      const fullCd =
+        typeof sim?.getPowerFullCooldown === 'function'
+          ? sim.getPowerFullCooldown(playerTeam, def.id)
+          : Number(def.cooldown || 45);
       const cdBucket = cd > 0.05 ? Math.ceil(cd) : 0;
-      const pwrKey = `power:${def.id}:${factionId}:${hotkey}:${prereqsMet ? 1 : 0}:${onlineMet ? 1 : 0}:${team.lowPower ? 1 : 0}:${cdBucket}:${ownedTypes.size}`;
+      const pwrKey = `power:${def.id}:${factionId}:${hotkey}:${prereqsMet ? 1 : 0}:${onlineMet ? 1 : 0}:${team.lowPower ? 1 : 0}:${cdBucket}:${fullCd}:${ownedTypes.size}`;
       if (this._lastBuildInfoKey === pwrKey) return;
       this._lastBuildInfoKey = pwrKey;
       this._buildInfoVtxChip = null;
       this._buildInfoAlloyChip = null;
       const stats: Array<[string, string]> = [];
-      stats.push(['COOLDOWN', `${def.cooldown}s`]);
+      stats.push(['COOLDOWN', `${Math.round(fullCd)}s`]);
       if (def.radiusTiles || def.radius) stats.push(['RADIUS', `${def.radiusTiles || def.radius} TILES`]);
       if (def.damage) stats.push(['DAMAGE', `${def.damage}`]);
       if (def.duration) stats.push(['DURATION', `${def.duration}s`]);
@@ -4750,10 +4777,17 @@ export class HUDController {
     const doneItem = kind === 'research' && isResearchDone(def.id);
     const isReady = team.readyBuilding === def.id;
     const yardTier = team.yardTier ?? 1;
+    const btMult =
+      typeof sim?.doomsday?.getBuildTimeMult === 'function' ? sim.doomsday.getBuildTimeMult(kind, def.id) : 1;
+    const effBuildTime = Math.round(def.buildTime * btMult * 10) / 10;
+    const capFailure =
+      kind === 'building' && def.id === 'superweapon'
+        ? (sim?.doomsday?.getCatalystCapFailure?.(playerTeam, 'superweapon', { includeReadyAndQueue: true }) ?? null)
+        : null;
     const lackVtx = credits < effCost;
     const lackAlloy = alloy < effAlloy;
     const canToggleInPlace = typeof card.querySelector === 'function';
-    const cardKey = `${kind}:${def.id}:${hotkey}:${factionId}:${effCost}:${effAlloy}:${prereqMask}:${doneItem ? 1 : 0}:${isReady ? 1 : 0}:${popBlocked ? 1 : 0}:${yardTier}${canToggleInPlace ? '' : `:${lackVtx ? 1 : 0}:${lackAlloy ? 1 : 0}`}`;
+    const cardKey = `${kind}:${def.id}:${hotkey}:${factionId}:${effCost}:${effAlloy}:${effBuildTime}:${capFailure ? `${capFailure.have}/${capFailure.need}` : ''}:${prereqMask}:${doneItem ? 1 : 0}:${isReady ? 1 : 0}:${popBlocked ? 1 : 0}:${yardTier}${canToggleInPlace ? '' : `:${lackVtx ? 1 : 0}:${lackAlloy ? 1 : 0}`}`;
     if (this._lastBuildInfoKey === cardKey) {
       if (canToggleInPlace) {
         this._buildInfoVtxChip?.classList?.toggle('lack', lackVtx);
@@ -4852,7 +4886,9 @@ export class HUDController {
       effAlloy > 0 ? `<span class="ch info-cost-chip alloy ${lackAlloy ? 'lack' : ''}">${effAlloy} ALLOY</span>` : '';
     const popChip =
       kind === 'unit' ? `<span class="ch info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} POP</span>` : '';
-    if (popBlocked) {
+    if (capFailure) {
+      bonuses.unshift(`CATALYST CAP REACHED (${capFailure.have}/${capFailure.need})`);
+    } else if (popBlocked) {
       bonuses.unshift(`POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, factionId).toUpperCase()}`);
     }
 
@@ -4862,9 +4898,11 @@ export class HUDController {
         ? 'LOCKED'
         : isReady
           ? 'PLACING'
-          : kind === 'research'
-            ? 'RESEARCH'
-            : `TIER ${def.tier || 1}`;
+          : capFailure
+            ? 'MAX CAP'
+            : kind === 'research'
+              ? 'RESEARCH'
+              : `TIER ${def.tier || 1}`;
     card.dataset.tone = kind === 'research' ? 'orchid' : !prereqsMet ? 'muted' : 'cyan';
 
     card.innerHTML = `
@@ -4877,7 +4915,7 @@ export class HUDController {
         ${alloyChip}
         ${popChip}
         ${pwrChip}
-        <span class="ch info-cost-chip time">${def.buildTime}s</span>
+        <span class="ch info-cost-chip time">${effBuildTime}s</span>
       </div>
       <p class="info-card-desc">${getDefDesc(def, factionDef?.id || team.faction || 'ironbloom')}</p>
       ${stats.length ? `<div class="info-card-stats">${stats.map(([k, v]) => `<div class="info-stat"><span>${k}</span><span>${v}</span></div>`).join('')}</div>` : ''}
@@ -4893,9 +4931,9 @@ export class HUDController {
     const ownedTypes = new Set<string>();
     const onlineTypes = new Set<string>();
     for (const b of sim.buildings || []) {
-      if (b && !b.dead && b.hp > 0 && b.team === playerTeam) {
+      if (b && !b.dead && b.hp > 0 && b.team === playerTeam && (b.buildProgress ?? 1) >= 1) {
         ownedTypes.add(b.type);
-        if (!b.poweredOff) onlineTypes.add(b.type);
+        if (!b.poweredOff && (b.empTimer || 0) <= 1.5) onlineTypes.add(b.type);
       }
     }
 
@@ -5737,10 +5775,10 @@ export class HUDController {
 
     const teams = view.teams;
     while (this._doomsdayRowPool.length < teams.length) {
-      const row = document.createElement('button');
-      row.type = 'button';
+      const row = document.createElement('div');
       row.className = 'doomsday-row';
-      const label = document.createElement('span');
+      const label = document.createElement('button');
+      label.type = 'button';
       label.className = 'doomsday-row-team';
       const chipsWrap = document.createElement('span');
       chipsWrap.className = 'doomsday-chips';
@@ -5777,8 +5815,21 @@ export class HUDController {
           delete slot.row.dataset.z;
         }
       }
-      slot.row.setAttribute?.('aria-disabled', String(!t.canJump));
-      slot.row.title = t.canJump ? `Click to jump camera to ${t.name}` : `${t.name} — location hidden under Fog of War`;
+      if (slot.label.dataset) {
+        slot.label.dataset.team = String(t.team);
+        slot.label.dataset.revealed = t.canJump ? 'true' : 'false';
+        if (t.canJump && t.jumpX !== null && t.jumpZ !== null) {
+          slot.label.dataset.x = String(t.jumpX);
+          slot.label.dataset.z = String(t.jumpZ);
+        } else {
+          delete slot.label.dataset.x;
+          delete slot.label.dataset.z;
+        }
+      }
+      slot.label.setAttribute?.('aria-disabled', String(!t.canJump));
+      slot.label.title = t.canJump
+        ? `Click to jump camera to ${t.name}`
+        : `${t.name} — location hidden under Fog of War`;
 
       const chipItems: Array<{
         kind: 'cannon' | 'wonder';
@@ -5885,17 +5936,21 @@ export class HUDController {
       pill.style?.setProperty?.('--wave-danger', sem.enemyHex);
     }
 
-    if (pill.dataset) {
-      pill.dataset.phase = view.phaseKey;
-      pill.dataset.boss = view.isBoss ? 'true' : 'false';
+    const waveStateSig = `${view.phaseKey}:${view.isBoss ? 1 : 0}`;
+    if (this._domCache.waveStateSig !== waveStateSig) {
+      this._domCache.waveStateSig = waveStateSig;
+      if (pill.dataset) {
+        pill.dataset.phase = view.phaseKey;
+        pill.dataset.boss = view.isBoss ? 'true' : 'false';
+      }
+      if (this.wavePhaseEl?.dataset) {
+        this.wavePhaseEl.dataset.phase = view.phaseKey;
+        this.wavePhaseEl.dataset.boss = view.isBoss ? 'true' : 'false';
+      }
     }
     this._setText('waveNum', this.waveNumEl, view.waveText);
     if (this.wavePhaseEl) {
       this._setText('wavePhase', this.wavePhaseEl, view.phaseText);
-      if (this.wavePhaseEl.dataset) {
-        this.wavePhaseEl.dataset.phase = view.phaseKey;
-        this.wavePhaseEl.dataset.boss = view.isBoss ? 'true' : 'false';
-      }
     }
     this._setText('waveTimer', this.waveTimerEl, view.timerText);
     const pctRounded = Math.round(view.fillPct);
@@ -5909,7 +5964,10 @@ export class HUDController {
       this._setHidden('waveEventHidden', this.waveEventEl, !view.eventText);
       if (view.eventText) {
         this._setText('waveEvent', this.waveEventEl, view.eventText);
-        if (this.waveEventEl.dataset) this.waveEventEl.dataset.tone = view.eventTone;
+        if (this._domCache.waveEventTone !== view.eventTone) {
+          this._domCache.waveEventTone = view.eventTone;
+          if (this.waveEventEl.dataset) this.waveEventEl.dataset.tone = view.eventTone;
+        }
       }
     }
     this._setText('waveScore', this.waveScoreEl, view.scoreText);
@@ -6329,6 +6387,14 @@ export class HUDController {
         popUsedQueued + popCost > popCap &&
         !(mcvPopExempt && (def.id === 'mcv' || def.isMcv))
       );
+      const btMult =
+        typeof sim.doomsday?.getBuildTimeMult === 'function' ? sim.doomsday.getBuildTimeMult(kind, def.id) : 1;
+      const effBuildTime = Math.max(0.01, def.buildTime * btMult);
+      const capFailure =
+        kind === 'building' && def.id === 'superweapon'
+          ? (sim.doomsday?.getCatalystCapFailure?.(playerTeam, 'superweapon', { includeReadyAndQueue: true }) ?? null)
+          : null;
+      const isCapBlocked = Boolean(capFailure);
 
       let pct = 0;
       let count = 0;
@@ -6345,7 +6411,7 @@ export class HUDController {
           pct = clamp(activeBuild.maxProg * 100, 0, 100);
           count = activeBuild.count;
         } else {
-          const info = readQueueInfo(bQueue, def.id, def.buildTime);
+          const info = readQueueInfo(bQueue, def.id, effBuildTime);
           pct = info.pct;
           count = info.count;
         }
@@ -6354,14 +6420,14 @@ export class HUDController {
         if (isDone) {
           pct = 100;
         } else {
-          const info = readQueueInfo(rQueue, def.id, def.buildTime);
+          const info = readQueueInfo(rQueue, def.id, effBuildTime);
           pct = info.pct;
           count = info.count;
         }
       } else {
         const q = def.category === 'droid' ? dQueue : vQueue;
         const trainer = def.category === 'vehicle' ? def.trainer || 'factory' : null;
-        const info = readQueueInfo(q, def.id, def.buildTime, trainer);
+        const info = readQueueInfo(q, def.id, effBuildTime, trainer);
         pct = info.pct;
         count = info.count;
       }
@@ -6379,7 +6445,7 @@ export class HUDController {
       const isLockedCard = cardState === 'locked';
       const isActiveCard = cardState === 'constructing' || cardState === 'training';
       const unaff = cardState === 'short';
-      const stateKey = `${isLockedCard ? 1 : 0}|${isDone ? 1 : 0}|${isPlacingState ? 1 : 0}|${isActiveCard ? 1 : 0}|${isPopCapped ? 1 : 0}|${popCost}|${unaff ? shortfall.label : ''}|${count}|${costText}|${alloyText}|${pctRounded}|${cardShort}`;
+      const stateKey = `${isLockedCard ? 1 : 0}|${isDone ? 1 : 0}|${isPlacingState ? 1 : 0}|${isActiveCard ? 1 : 0}|${isPopCapped ? 1 : 0}|${isCapBlocked ? 1 : 0}|${popCost}|${unaff ? shortfall.label : ''}|${count}|${costText}|${alloyText}|${pctRounded}|${cardShort}`;
       if (entry._lastStateKey === stateKey) continue;
       entry._lastStateKey = stateKey;
 
@@ -6388,11 +6454,12 @@ export class HUDController {
       alloyEl.textContent = alloyText;
 
       if (btn.dataset.cardState !== cardState) btn.dataset.cardState = cardState;
-      btn.disabled = isDone || isPopCapped;
-      btn.setAttribute('aria-disabled', String(isLockedCard || isDone || isPopCapped));
+      btn.disabled = isDone || isPopCapped || isCapBlocked;
+      btn.setAttribute('aria-disabled', String(isLockedCard || isDone || isPopCapped || isCapBlocked));
       btn.classList.toggle('locked', isLockedCard);
       btn.classList.toggle('lk', isLockedCard);
       btn.classList.toggle('is-pop-capped', prereqsMet && !isDone && isPopCapped);
+      btn.classList.toggle('is-cap-blocked', prereqsMet && !isDone && isCapBlocked);
       btn.classList.toggle('research-done', isDone);
       btn.classList.toggle('active-build', isActiveCard);
       btn.classList.toggle('ab', isActiveCard);

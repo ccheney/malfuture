@@ -2900,7 +2900,12 @@ export class MinimapController {
       if (m.type === 'wall' && i % 2 === 1) continue;
       const px = (m.x / WORLD_SIZE) * W;
       const py = (m.z / WORLD_SIZE) * H;
-      const isStrong = m.type === 'gate' || m.type === 'wallturret' || m.type === 'turret' || m.type === 'yard';
+      const isStrong =
+        m.type === 'wallgate' ||
+        m.type === 'gate' ||
+        m.type === 'wallturret' ||
+        m.type === 'turret' ||
+        m.type === 'yard';
       ctx.save();
       ctx.fillStyle = m.ring === 'inner' ? '#2cf6ff' : ringCol;
       ctx.globalAlpha = isStrong ? 0.92 : 0.62;

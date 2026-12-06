@@ -40,6 +40,7 @@ export interface CreateTeamMeta {
   isHuman?: boolean;
   isWaveDirector?: boolean;
   siegeRole?: SiegeRole;
+  isHostileTeam?: boolean;
   startingCredits?: number;
   baseStorage?: number;
 }
@@ -76,6 +77,7 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
     isHuman,
     ...(isWaveDirector ? { isWaveDirector: true } : {}),
     ...(meta.siegeRole ? { siegeRole: meta.siegeRole } : {}),
+    ...(meta.isHostileTeam ? { isHostileTeam: true } : {}),
     defeated: false,
     credits: startCredits,
     alloy: STARTING_ALLOY,

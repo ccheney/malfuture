@@ -37,6 +37,7 @@ export interface FtuePersistenceState {
 export interface ShouldActivateFtueOptions {
   state?: Pick<FtuePersistenceState, 'completed' | 'dismissed'> | null;
   force?: boolean;
+  gameMode?: string;
   isObserver?: boolean;
   isReplay?: boolean;
   isMultiplayer?: boolean;
@@ -295,7 +296,14 @@ export function isFirstTimeFtuePlayer(storage?: FtueStorageLike | null): boolean
 }
 
 export function shouldActivateFtue(opts: ShouldActivateFtueOptions = {}): boolean {
-  if (opts.isObserver || opts.isReplay || opts.isMultiplayer || opts.isLoadedSave || opts.startPaused) {
+  if (
+    opts.gameMode === 'tactical_gauntlet' ||
+    opts.isObserver ||
+    opts.isReplay ||
+    opts.isMultiplayer ||
+    opts.isLoadedSave ||
+    opts.startPaused
+  ) {
     return false;
   }
   if (opts.force) return true;
@@ -814,6 +822,7 @@ export class FtueCoachController {
     sim: FtueSimLike | null | undefined,
     opts: {
       force?: boolean;
+      gameMode?: string;
       isObserver?: boolean;
       isReplay?: boolean;
       isMultiplayer?: boolean;
@@ -827,9 +836,11 @@ export class FtueCoachController {
     this.resetMatch();
 
     const state = loadFtueState(this._storage);
+    const simMode = opts.gameMode ?? (sim as { gameMode?: string } | null | undefined)?.gameMode;
     const shouldRun = shouldActivateFtue({
       state,
       force: opts.force,
+      gameMode: simMode,
       isObserver: opts.isObserver,
       isReplay: opts.isReplay,
       isMultiplayer: opts.isMultiplayer,

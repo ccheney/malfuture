@@ -65,6 +65,14 @@ export interface RememberedScrapFieldState {
   depleted: boolean;
 }
 
+export interface RememberedCrashedHulkState {
+  x: number;
+  z: number;
+  hp: number;
+  scrapped: boolean;
+  salvaged: boolean;
+}
+
 export interface RememberedVaultState {
   state: string;
   unlocked: boolean;
@@ -754,6 +762,50 @@ export function getRememberedScrapField(
   return { amount: initialAmt, depleted: initialAmt <= 0 };
 }
 
+export function getRememberedCrashedHulk(
+  sim: unknown,
+  hulk: {
+    id?: string | number;
+    x?: number;
+    z?: number;
+    wx?: number;
+    wz?: number;
+    hp?: number;
+    scrapped?: boolean;
+    salvaged?: boolean;
+  },
+  team = 0,
+  ignoreFog = false,
+  fogOverride?: unknown
+): RememberedCrashedHulkState {
+  const key = entityKey('crashed_hulk', hulk);
+  const bucket = getBucket(sim, team, true);
+  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
+  const liveX = hulk.x ?? hulk.wx ?? 0;
+  const liveZ = hulk.z ?? hulk.wz ?? 0;
+  const liveHp = hulk.hp ?? 500;
+  const live: RememberedCrashedHulkState = {
+    x: liveX,
+    z: liveZ,
+    hp: liveHp,
+    scrapped: Boolean(hulk.scrapped),
+    salvaged: Boolean(hulk.salvaged),
+  };
+  if (ignoreFog || !grid) {
+    bucket?.set(key, live);
+    return live;
+  }
+  const saved = bucket?.get(key) as RememberedCrashedHulkState | undefined;
+  const liveVis = tileFogAt(grid, liveX, liveZ) >= FOG_VISIBLE;
+  const savedVis = saved ? tileFogAt(grid, saved.x, saved.z) >= FOG_VISIBLE : false;
+  if (liveVis || savedVis) {
+    bucket?.set(key, live);
+    return live;
+  }
+  if (saved) return saved;
+  return { x: liveX, z: liveZ, hp: liveHp, scrapped: false, salvaged: false };
+}
+
 /**
  * Snapshots all currently visible rule objects & world mechanics for `team`
  * so subsequent out-of-sight state changes remain masked under Fog of War.
@@ -771,6 +823,9 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
     };
     salvageNodes?: Array<Parameters<typeof getRememberedSalvageNode>[1]>;
     scrapFields?: Array<Parameters<typeof getRememberedScrapField>[1]>;
+    disasters?: {
+      crashedHulks?: Array<Parameters<typeof getRememberedCrashedHulk>[1]>;
+    };
     hazards?: {
       cryoLeaks?: Array<Parameters<typeof getRememberedCryoLeak>[1]>;
       geoVents?: Array<Parameters<typeof getRememberedGeoVent>[1]>;
@@ -894,6 +949,17 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
     const sf = scraps[i];
     if (sf && tileFogAt(grid, sf.x ?? 0, sf.z ?? 0) >= FOG_VISIBLE) {
       getRememberedScrapField(sim, sf, team, false, grid);
+    }
+  }
+
+  const hulks = s.disasters?.crashedHulks || [];
+  for (let i = 0; i < hulks.length; i++) {
+    const h = hulks[i];
+    if (!h) continue;
+    const hx = h.x ?? h.wx ?? 0;
+    const hz = h.z ?? h.wz ?? 0;
+    if (tileFogAt(grid, hx, hz) >= FOG_VISIBLE) {
+      getRememberedCrashedHulk(sim, h, team, false, grid);
     }
   }
 }
