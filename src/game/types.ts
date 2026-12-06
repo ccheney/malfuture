@@ -217,6 +217,32 @@ export type GameModeId =
   | 'nomadic_mcv'
   | 'superweapon_race'
   | 'tactical_gauntlet';
+
+export interface MapMeta {
+  id: string;
+  name: string;
+  shortName?: string;
+  players: number;
+  configurablePlayers?: number[];
+  supportedPlayers?: number[];
+  size?: number;
+  theme: string;
+  badge?: string;
+  tag: string;
+  tagline?: string;
+  subtitle: string;
+  desc: string;
+  teamsHint?: string;
+  suggestedAlliances?: string[];
+  layout: string;
+  seed?: number;
+  specs?: Record<string, unknown>;
+  terrainFeatures?: Record<string, unknown>;
+  expansion?: boolean;
+  wave2?: boolean;
+  survival?: boolean;
+  modeTags?: GameModeId[];
+}
 export type SuperweaponEconomyPace = 'fast' | 'overdrive';
 export type SuperweaponCatalystCap = 1 | 2 | 'unlimited';
 
