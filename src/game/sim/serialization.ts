@@ -41,6 +41,7 @@ import type {
   SimActiveSwarm,
   SimBuildingState,
   SimOrbitalSat,
+  SimProjectile,
   SimQueueItem,
   SimRepairDrone,
   SimRubblePile,
@@ -283,6 +284,7 @@ interface SavedSnapshot {
   teams?: SavedTeamState[];
   buildings?: SavedBuildingState[];
   units?: SavedUnitState[];
+  projectiles?: SimProjectile[];
   activeSwarms?: SimActiveSwarm[];
   repairDrones?: SimRepairDrone[];
   unitRepairDrones?: SimUnitRepairDrone[];
@@ -1083,6 +1085,7 @@ export const serializationMethods = {
       teams,
       buildings,
       units,
+      ...(this.projectiles.length > 0 ? { projectiles: this.projectiles.map((p) => ({ ...p })) } : {}),
       activeSwarms: this.activeSwarms.map((s) => ({ ...s })),
       repairDrones: this.repairDrones.map((d) => ({ ...d })),
       unitRepairDrones: this.unitRepairDrones.map((d) => ({ ...d })),
@@ -1152,10 +1155,10 @@ export const serializationMethods = {
     };
 
     if (typeof snap.rngState === 'number' && Number.isFinite(snap.rngState) && this.rng) {
-      this.rng.state = snap.rngState >>> 0;
+      this.rng.state = snap.rngState;
     }
     if (typeof snap.ambientRngState === 'number' && Number.isFinite(snap.ambientRngState) && this._ambientRng) {
-      this._ambientRng.state = snap.ambientRngState >>> 0;
+      this._ambientRng.state = snap.ambientRngState;
     }
     this.time = snap.time !== undefined && Number.isFinite(snap.time) ? snap.time : 0;
     this.tick = snap.tick !== undefined && Number.isFinite(snap.tick) ? snap.tick : 0;
@@ -1552,7 +1555,13 @@ export const serializationMethods = {
     }
     this.nextEntityId = maxId;
 
-    // 7b. Restore active returning drone swarms & repair drones
+    // 7b. Restore live projectiles, active returning drone swarms & repair drones
+    if (Array.isArray(snap.projectiles)) {
+      for (let i = 0; i < snap.projectiles.length; i++) {
+        const pr = snap.projectiles[i];
+        if (pr) this.projectiles.push({ ...pr });
+      }
+    }
     if (Array.isArray(snap.activeSwarms)) {
       let maxSwarmId = this._nextSwarmId || 1;
       for (let i = 0; i < snap.activeSwarms.length; i++) {
@@ -1725,11 +1734,10 @@ export const serializationMethods = {
       this.monolithSiege = null;
     }
     if (this.gameMode === 'siege_protocol') {
-      if (!this.waveSurvival) {
-        this.waveSurvival = new WaveSurvivalSystem(
-          this as unknown as ConstructorParameters<typeof WaveSurvivalSystem>[0]
-        ) as unknown as SimWaveSurvivalSystem;
-      }
+      // Reconstruct against restored teams & map so Breach Portals match the loaded state.
+      this.waveSurvival = new WaveSurvivalSystem(
+        this as unknown as ConstructorParameters<typeof WaveSurvivalSystem>[0]
+      ) as unknown as SimWaveSurvivalSystem;
       if (snap.waveSurvival) {
         this.waveSurvival.restore?.(snap.waveSurvival);
       }
@@ -1789,6 +1797,14 @@ export const serializationMethods = {
     this._rebuildDiplomacyMatrices();
     this._rebuildUnitSpatialGrid();
     this._checkVictory();
+    // Re-apply saved RNG states after entity/prop/system restoration so spawnUnit() calls
+    // during reconstruction do not shift deterministic simulation RNG streams.
+    if (typeof snap.rngState === 'number' && Number.isFinite(snap.rngState) && this.rng) {
+      this.rng.state = snap.rngState;
+    }
+    if (typeof snap.ambientRngState === 'number' && Number.isFinite(snap.ambientRngState) && this._ambientRng) {
+      this._ambientRng.state = snap.ambientRngState;
+    }
     return true;
   },
 };

@@ -302,6 +302,10 @@ export const netSnapshotApplyMethods = {
         if (st.readyBuilding !== undefined) ts.readyBuilding = st.readyBuilding || null;
         if (st.defeated !== undefined) ts.defeated = Boolean(st.defeated);
         if (st.surrendered !== undefined) ts.surrendered = Boolean(st.surrendered);
+        if (st.allianceTeam !== undefined && st.allianceTeam !== ts.allianceTeam) {
+          ts.allianceTeam = st.allianceTeam;
+          this._rebuildDiplomacyMatrices();
+        }
         if (st.isWaveDirector !== undefined) ts.isWaveDirector = Boolean(st.isWaveDirector);
         if (st.siegeRole !== undefined) ts.siegeRole = st.siegeRole;
         if (st.isHuman !== undefined) {
