@@ -536,13 +536,13 @@ describe('Issue #282: Match setup frame, mode tabs, header and Rules column', ()
       dom.byId.get('nomadic-cap-group').querySelector('[data-nomadic-cap="20"]').click();
       assert.equal(dom.byId.get('nomadic-cap-val').textContent, '20 (EXPANDED)');
 
-      // 5. Switch to Tactical Gauntlet: customize operation & loadout
+      // 5. Switch to Tactical Gauntlet: customize operation (via Battlefield picker) & loadout
       dom.byId.get('btn-gamemode-gauntlet').click();
       assert.equal(dialogs.lobbyState.gameMode, 'tactical_gauntlet');
       assert.equal(dom.byId.get('tab-lobby-setup').textContent, 'OPERATION');
-      dom.byId.get('gauntlet-operation-group').querySelector('[data-gauntlet-operation="gauntlet_cryo_pass"]').click();
+      dialogs.frontMapBrowser.stepMap(1);
       dom.byId.get('gauntlet-loadout-group').querySelector('[data-gauntlet-loadout="heavy_breacher"]').click();
-      assert.equal(dom.byId.get('gauntlet-operation-val').textContent, 'CRYO PASS');
+      assert.equal(dialogs.lobbyState.gauntletConfig.operationId, 'gauntlet_cryo_pass');
       assert.equal(dom.byId.get('gauntlet-loadout-val').textContent, 'HEAVY BREACHER');
       assert.equal(
         dom.byId.get('gauntlet-loadout-desc').textContent,

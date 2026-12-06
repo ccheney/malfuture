@@ -630,11 +630,11 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
       assert.equal(medalBadgeEl.textContent, 'GOLD');
       assert.equal(medalBadgeEl.classList.contains('medal-gold'), true);
 
-      // Select Cryo Pass, Stealth Spec-Ops, Hard difficulty, and 2P Co-op
-      dom.byId
-        .get('gauntlet-operation-group')
-        .children.find((b) => b.dataset.gauntletOperation === 'gauntlet_cryo_pass')
-        .click();
+      // Select Cryo Pass via Battlefield operation cards, Stealth Spec-Ops, Hard difficulty, and 2P Co-op
+      const cryoCard = cards.find((c) => c.dataset.mapId === 'gauntlet_cryo_pass');
+      assert.ok(cryoCard, 'Cryo Pass card rendered');
+      cryoCard.click();
+      dialogs.frontMapBrowser.commit();
       dom.byId
         .get('gauntlet-loadout-group')
         .children.find((b) => b.dataset.gauntletLoadout === 'stealth_specops')
@@ -649,7 +649,8 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
       coop2Btn.click();
 
       // Solo remains 1P-locked when 2P Co-op is disabled
-      assert.match(dom.byId.get('gauntlet-operation-desc').textContent, /^Canyon assault/);
+      assert.equal(dom.byId.get('lobby-preview-name').textContent, 'Operation Cryo Pass');
+      assert.match(dom.byId.get('lobby-preview-desc').textContent, /canyon assault/i);
       assert.match(dom.byId.get('gauntlet-loadout-desc').textContent, /^Squad of 10: 2 Skimmers/);
       assert.equal(
         dom.byId.get('gauntlet-difficulty-desc').textContent,
