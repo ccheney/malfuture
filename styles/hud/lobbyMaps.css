@@ -1169,6 +1169,8 @@
 .maps-gr {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* Rows keep their full height and the grid scrolls; auto rows shrank to fit the panel */
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 14px;
   min-height: 0;
@@ -1213,6 +1215,7 @@
 .maps-card-media {
   position: relative;
   display: block;
+  flex: none;
   width: 100%;
   aspect-ratio: 1;
   background: #04070b;
