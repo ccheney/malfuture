@@ -177,6 +177,7 @@ import {
   replayFitsGuestTransfer,
 } from './net/netSync.js';
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
+import { HostBackgroundTicker } from './net/hostHeartbeat.js';
 import { normalizeRoomCode } from './net/p2p.js';
 import {
   WebMcpBridge,
@@ -193,6 +194,7 @@ import {
   type WebMcpPhase,
   type WebMcpSessionInfo,
   type WebMcpSimLike,
+  type WebMcpUnifiedPhase,
 } from './net/webmcp.js';
 import {
   ObserverGate,
@@ -443,6 +445,20 @@ interface MalfutureDebugApi {
   showHoloTransmission: (opts?: Parameters<HoloCommsController['showTransmission']>[0]) => void;
   getHoloCommsState: () => ReturnType<HoloCommsController['getState']>;
   registerIntroHooks: (hooks: MatchIntroHooks | null) => void;
+  /** Documented, zero-cheat Agent API mirroring WebMCP tools when `navigator.modelContext` is absent (#297). */
+  agent: {
+    readonly version: number;
+    readonly webmcpAvailable: boolean;
+    readonly modelContextSource: 'injected' | 'navigator' | 'document' | 'none';
+    listTools: () => ReturnType<WebMcpBridge['listTools']>;
+    invoke: (tool: string, args?: Record<string, unknown>) => Promise<Record<string, unknown>>;
+    getPhase: () => WebMcpUnifiedPhase;
+    getSessionStatus: () => Record<string, unknown>;
+    waitForPhase: (
+      targetPhase: string | string[],
+      timeoutMs?: number
+    ) => Promise<{ ok: boolean; phase: string; timedOut?: boolean }>;
+  };
   review?: ReviewDebugApi;
 }
 
@@ -788,13 +804,27 @@ async function main(): Promise<void> {
     const status = netSession.getStatus();
     const peers = netSession.getPeers();
     const mmState = matchmaker.getState();
-    const rawStatus = typeof status.status === 'string' && status.status ? status.status : '';
     const rawPeerCount =
       typeof status.peerCount === 'number' && Number.isFinite(status.peerCount) ? status.peerCount : peers.length;
     const lobby = lobbyOverride || netSession.getLobbyState();
+    const diag = netSession.getSessionDiagnostics();
+    const transportState = typeof status.state === 'string' ? status.state : '';
+    const derivedStatus = !netSession.isOnline()
+      ? 'offline'
+      : diag.reconnecting
+        ? 'reconnecting'
+        : netSession.isHostLost() || transportState === 'closed'
+          ? 'disconnected'
+          : diag.stalled
+            ? 'stalled'
+            : transportState === 'joining' || transportState === 'hosting'
+              ? transportState
+              : rawPeerCount > 0 || netSession.isHost()
+                ? 'connected'
+                : 'connecting';
     return {
       ...status,
-      status: rawStatus || (netSession.isOnline() ? 'connected' : 'offline'),
+      status: derivedStatus,
       peerCount: rawPeerCount,
       online: netSession.isOnline(),
       isHost: netSession.isHost(),
@@ -841,13 +871,41 @@ async function main(): Promise<void> {
     };
   };
 
-  const getWebMcpSessionInfo = (): WebMcpSessionInfo => ({
-    role: netSession.role,
-    hostLost: netSession.isHostLost(),
-    lastSnapshotAt: netSession.stats.lastSnapshotAt,
-    rttMs: netSession.isOnline() ? netSession.getRttMs() : null,
-    roomCode: netSession.roomCode,
-  });
+  const getWebMcpSessionInfo = (): WebMcpSessionInfo => {
+    const diag = netSession.getSessionDiagnostics();
+    return {
+      role: netSession.role,
+      hostLost: netSession.isHostLost(),
+      lastSnapshotAt: netSession.stats.lastSnapshotAt,
+      rttMs: netSession.isOnline() ? netSession.getRttMs() : null,
+      roomCode: netSession.roomCode,
+      inMatch: netSession.inMatch,
+      peerCount: netSession.getPeers().length,
+      localTeam: netSession.localTeam,
+      firstSnapshotReceived: diag.firstSnapshotReceived,
+      reconnecting: diag.reconnecting,
+      reconnectState: diag.reconnectState,
+      reconnectAttempts: diag.reconnectAttempts,
+      stalled: diag.stalled,
+      stallReason: diag.stallReason,
+      stalledPeer: diag.stalledPeer,
+      canCommand: diag.canCommand,
+      canReclaimSlot: diag.canReclaimSlot,
+      recoveryHint: diag.recoveryHint,
+    };
+  };
+
+  const phaseWaiters = new Set<() => void>();
+  const notifyPhaseWaiters = () => {
+    for (const cb of [...phaseWaiters]) {
+      try {
+        cb();
+      } catch {}
+    }
+  };
+  let prevTime = performance.now();
+  let stopHostBackgroundTicker: () => void = () => {};
+  let syncHostBackgroundTicker: () => void = () => {};
 
   const updateHudNetStatus = () => {
     if (!hudRef) return;
@@ -872,6 +930,7 @@ async function main(): Promise<void> {
       peerCount: netSession.getPeers().length,
       maxSlots: activeSlots,
     });
+    notifyPhaseWaiters();
   };
   let currentMatchOpts: MatchOpts = {
     mapId: 'rustbasin',
@@ -963,7 +1022,13 @@ async function main(): Promise<void> {
         phase: currentWebMcpPhase(),
         modalOpen: Boolean(dialogsRef?.isAnyModalOpen?.()),
       });
+      dialogsRef?.setWebMcpStatus?.({
+        enabled: webMcp.isEnabled(),
+        available: webMcp.isSupported(),
+        source: webMcp.getModelContextSource(),
+      });
     }
+    notifyPhaseWaiters();
     updateNotice?.syncVisibility();
   };
 
@@ -1434,6 +1499,13 @@ async function main(): Promise<void> {
     void wakeLock.setEnabled(settings.wakeLockEnabled);
     localAi.setEnabled(settings.localAiEnabled);
     webMcp?.setEnabled(settings.webmcpEnabled);
+    if (webMcp) {
+      dialogsRef?.setWebMcpStatus?.({
+        enabled: webMcp.isEnabled(),
+        available: webMcp.isSupported(),
+        source: webMcp.getModelContextSource(),
+      });
+    }
     voiceCommander?.setEnabled(settings.voiceCmdEnabled);
     if (!prevVoice && settings.voiceCmdEnabled) {
       audio.playAnnouncement?.('voice_online', sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom');
@@ -4601,8 +4673,10 @@ async function main(): Promise<void> {
       clearStaleJoinTimer();
       matchmaker.closeRoom();
       netSession.leave();
+      stopHostBackgroundTicker();
       dialogs.syncMultiplayerState?.(buildUiNetState());
       updateHudNetStatus();
+      syncWebMcp();
     },
     onMultiplayerLobbyConfigChange: (patch: unknown) => {
       netSession.updateLobbyConfig((patch as LobbyConfigPatch | undefined) || {});
@@ -4859,6 +4933,7 @@ async function main(): Promise<void> {
       hudRef?.showToast?.('Reconnected to match', 3200);
       updateHudNetStatus();
       syncWebMcp();
+      syncHostBackgroundTicker();
       return;
     }
 
@@ -4873,6 +4948,7 @@ async function main(): Promise<void> {
     });
     setPaused(false);
     updateHudNetStatus();
+    syncHostBackgroundTicker();
     if (!introSession.introPlaying && netSession.isOnline()) {
       netSession.notifyIntroReady({ startTick: sim?.tick ?? 0 });
     }
@@ -4970,7 +5046,8 @@ async function main(): Promise<void> {
       cancelCameraGlide();
       camera.jumpTo(wx, wz);
     },
-    onIssueMove: (wx: number, wz: number, queue = false) => {
+    isAttackMoveMode: () => uiState.mode === 'attackMove',
+    onIssueMove: (wx: number, wz: number, queue = false, attackMove = false) => {
       if (!sim || sim.isCinematicLocked?.() || isObserving()) return;
       const localTeam = getLocalTeam();
       const selectedUnits = sim.units.filter(
@@ -4978,17 +5055,23 @@ async function main(): Promise<void> {
       );
       if (selectedUnits.length > 0) {
         const unitIds = selectedUnits.map((u) => u.id);
-        if (!dispatchCommand('move', { unitIds, x: wx, z: wz, attackMove: false, queue })) {
-          sim.issueMove(unitIds, wx, wz, { attackMove: false, queue });
+        const useAttackMove = Boolean(attackMove || uiState.mode === 'attackMove');
+        if (!dispatchCommand('move', { unitIds, x: wx, z: wz, attackMove: useAttackMove, queue })) {
+          sim.issueMove(unitIds, wx, wz, { attackMove: useAttackMove, queue });
+        }
+        if (uiState.mode === 'attackMove') {
+          uiState.mode = 'normal';
         }
         uiState.orderMarkers.push({
           wx,
           wy: sim.map?.getHeightAtWorld?.(wx, wz) ?? 0.2,
           wz,
-          kind: queue ? 'patrol' : 'move',
+          kind: useAttackMove ? 'attack' : queue ? 'patrol' : 'move',
           bornAt: performance.now() * 0.001,
         });
         audio.playClick();
+      } else if (uiState.mode === 'attackMove') {
+        uiState.mode = 'normal';
       }
     },
   });
@@ -6023,18 +6106,20 @@ async function main(): Promise<void> {
     enabled: settings.webmcpEnabled,
     getSim: () => sim as unknown as WebMcpSimLike | null,
     getLocalTeam,
-    dispatchCommand: (cmd, payload) => {
+    dispatchCommand: (cmd, payload, opts) => {
       if (isObserving()) {
         return { ok: false, error: 'Observer mode: commands are disabled' };
       }
       if (netSession.isGuest()) {
         // Resolves with the host's answer: applied, rejected (with a reason), held, or sent (no answer).
-        return netSession.sendCommandAwaitAck(cmd, payload).then(ackToDispatchResult);
+        return netSession
+          .sendCommandAwaitAck(cmd, payload, opts?.requestId ? { requestId: opts.requestId } : undefined)
+          .then(ackToDispatchResult);
       }
       if (netSession.isHost() && netSession.isIntroHoldActive()) {
         // Like the HUD: the host's orders wait for the agreed intro start with its guests' (#108)
         netSession.sendCommand(cmd, payload);
-        return { ok: true, remote: false, status: 'held' };
+        return { ok: true, remote: false, status: 'held', ...(opts?.requestId ? { requestId: opts.requestId } : {}) };
       }
       if (!sim || typeof sim.executeNetCommand !== 'function') {
         return { ok: false, error: 'No active match simulation' };
@@ -6046,16 +6131,45 @@ async function main(): Promise<void> {
       }
       const failure = ok ? null : sim.getNetCommandFailureReason?.(localTeam, cmd, payload);
       return ok
-        ? { ok: true, remote: false, status: 'applied' }
+        ? { ok: true, remote: false, status: 'applied', ...(opts?.requestId ? { requestId: opts.requestId } : {}) }
         : {
             ok: false,
             remote: false,
             status: 'rejected',
+            ...(opts?.requestId ? { requestId: opts.requestId } : {}),
             ...(failure
               ? { reason: failure.code, have: failure.have, need: failure.need, missing: failure.missing }
               : {}),
             error: `Command "${cmd}" failed simulation validation`,
           };
+    },
+    getCommandStatus: (idOrReqId) => netSession.getCommandStatus(idOrReqId),
+    reconnectSession: () => {
+      const started = netSession.reconnect();
+      if (started) {
+        updateHudNetStatus();
+        notifyPhaseWaiters();
+      }
+      return started;
+    },
+    setCallsign: (callsign) => {
+      const clean = dialogs.setCallsign(callsign);
+      if (netSession.isOnline()) {
+        netSession.updateMySlot({ name: clean });
+      }
+      dialogs.syncMultiplayerState?.(buildUiNetState());
+      return { ok: true, callsign: clean };
+    },
+    setClientSettings: (patch) => {
+      applySettings({ ...patch });
+      return {
+        ok: true,
+        settings: {
+          quality: settings.quality,
+          sfxMuted: settings.sfxMuted,
+          musicMuted: settings.musicMuted,
+        },
+      };
     },
     setCameraFocus: (x, z) => {
       if (sim?.isCinematicLocked?.() || isOpeningCameraHeld()) return;
@@ -6241,10 +6355,74 @@ async function main(): Promise<void> {
       e.returnValue = '';
     }
   });
+  const stepHostSimTick = (dtSec: number) => {
+    if (!sim || uiState.paused || sim.gameOver) return;
+    if (replayManager.playback || isSimClockHeld(introSession) || netSession.isGuest()) return;
+    const simSpeed = netSession.isOnline() ? 1 : uiState.simSpeed || 1;
+    const steppedSim = sim;
+    const stepped = advanceHeldSimulation(introSession, steppedSim, accumulator, dtSec, SIM_DT, simSpeed, () => {
+      replayManager.advanceTick(steppedSim.tick);
+      if (replayManager.isRecording()) {
+        if (
+          steppedSim.tick > 0 &&
+          steppedSim.tick % KEYFRAME_INTERVAL_TICKS === 0 &&
+          steppedSim.tick !== lastRecordedCheckpointTick
+        ) {
+          lastRecordedCheckpointTick = steppedSim.tick;
+          replayManager.recordCheckpoint(
+            steppedSim.tick,
+            computeSimCheckpointHash(steppedSim as unknown as ReplaySimLike)
+          );
+        }
+        for (const ev of replayEvents.collect(steppedSim as unknown as Parameters<typeof replayEvents.collect>[0])) {
+          replayManager.recordEvent(ev);
+        }
+      }
+    });
+    accumulator = stepped.accumulator;
+    if (netSession.isHost()) {
+      netSession.broadcastSnapshot(steppedSim as unknown as SimulationLike);
+    }
+  };
+
+  // Unthrottled Web Worker ticker keeps the host simulation and snapshots advancing when the host
+  // browser tab is hidden/backgrounded (prevents multi-agent / multi-tab guest STALLED freezes, #297-#301).
+  const hostBgTicker = new HostBackgroundTicker({
+    intervalMs: 50,
+    onTick: (dtSec) => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        hostBgTicker.stop();
+        return;
+      }
+      if (!netSession.isHost() || !netSession.inMatch || !sim || sim.gameOver || uiState.paused) {
+        hostBgTicker.stop();
+        return;
+      }
+      stepHostSimTick(dtSec);
+    },
+  });
+  stopHostBackgroundTicker = () => {
+    hostBgTicker.stop();
+  };
+  syncHostBackgroundTicker = () => {
+    const shouldRun =
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden' &&
+      netSession.isHost() &&
+      netSession.inMatch &&
+      Boolean(sim && !sim.gameOver && !uiState.paused);
+    if (shouldRun) {
+      hostBgTicker.start();
+    } else {
+      hostBgTicker.stop();
+    }
+  };
+
   window.addEventListener('pagehide', () => {
     if (sim && !sim.gameOver && sim.winner == null && dialogs.hasActiveMatch) {
       saveAutosave();
     }
+    hostBgTicker.destroy();
     updateNotice?.destroy();
     webMcp?.destroy?.();
     voiceCommander?.destroy?.();
@@ -6256,6 +6434,10 @@ async function main(): Promise<void> {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && sim && !sim.gameOver && sim.winner == null && dialogs.hasActiveMatch) {
       saveAutosave();
+    }
+    syncHostBackgroundTicker();
+    if (document.visibilityState === 'visible') {
+      prevTime = performance.now();
     }
   });
   window.addEventListener('popstate', () => {
@@ -6983,6 +7165,51 @@ async function main(): Promise<void> {
     registerIntroHooks: (hooks: MatchIntroHooks | null) => {
       externalIntroHooks = hooks;
     },
+    agent: {
+      version: 1,
+      get webmcpAvailable() {
+        return Boolean(webMcp?.isSupported());
+      },
+      get modelContextSource() {
+        return webMcp ? webMcp.getModelContextSource() : 'none';
+      },
+      listTools: () => (webMcp ? webMcp.listTools() : []),
+      invoke: (tool: string, args: Record<string, unknown> = {}) =>
+        webMcp ? webMcp.invokeTool(tool, args) : Promise.resolve({ ok: false, error: 'Agent bridge not ready' }),
+      getPhase: () => (webMcp ? webMcp.getUnifiedPhase() : 'home'),
+      getSessionStatus: () => (webMcp ? webMcp.getSessionSnapshot() : { ok: false, error: 'Agent bridge not ready' }),
+      waitForPhase: (targetPhase: string | string[], timeoutMs = 30_000) => {
+        const targets = Array.isArray(targetPhase) ? targetPhase : [targetPhase];
+        const current = webMcp ? webMcp.getUnifiedPhase() : 'home';
+        if (targets.includes(current)) {
+          return Promise.resolve({ ok: true, phase: current });
+        }
+        return new Promise((resolve) => {
+          let done = false;
+          let timer: ReturnType<typeof setTimeout> | null = null;
+          const check = () => {
+            if (done) return;
+            const p = webMcp ? webMcp.getUnifiedPhase() : 'home';
+            if (targets.includes(p)) {
+              done = true;
+              phaseWaiters.delete(check);
+              if (timer !== null) clearTimeout(timer);
+              resolve({ ok: true, phase: p });
+            }
+          };
+          timer = setTimeout(
+            () => {
+              if (done) return;
+              done = true;
+              phaseWaiters.delete(check);
+              resolve({ ok: false, phase: webMcp ? webMcp.getUnifiedPhase() : 'home', timedOut: true });
+            },
+            Math.max(50, Number(timeoutMs) || 30_000)
+          );
+          phaseWaiters.add(check);
+        });
+      },
+    },
     ...(import.meta.env.DEV
       ? {
           review: {
@@ -7066,8 +7293,35 @@ async function main(): Promise<void> {
       : {}),
   };
 
+  // Same-origin postMessage fallback bridge for browser extensions / agents without navigator.modelContext (#297).
+  window.addEventListener('message', (ev: MessageEvent) => {
+    if (ev.origin !== window.location.origin) return;
+    const data = ev.data as Record<string, unknown> | null;
+    if (!data || typeof data !== 'object' || typeof data.type !== 'string') return;
+    const reqId = data.id;
+    const reply = (payload: Record<string, unknown>) => {
+      try {
+        window.postMessage({ type: 'malfuture:agent:result', id: reqId, ...payload }, window.location.origin);
+      } catch {}
+    };
+    if (data.type === 'malfuture:agent:list') {
+      reply({ ok: true, tools: window.__MALFUTURE__?.agent.listTools() ?? [] });
+    } else if (data.type === 'malfuture:agent:status') {
+      reply({ ok: true, status: window.__MALFUTURE__?.agent.getSessionStatus() ?? null });
+    } else if (data.type === 'malfuture:agent:call') {
+      const toolName = typeof data.tool === 'string' ? data.tool : '';
+      const toolArgs =
+        data.args && typeof data.args === 'object' && !Array.isArray(data.args)
+          ? (data.args as Record<string, unknown>)
+          : {};
+      void (
+        window.__MALFUTURE__?.agent.invoke(toolName, toolArgs) ??
+        Promise.resolve({ ok: false, error: 'Agent bridge not ready' })
+      ).then((result) => reply({ result }));
+    }
+  });
+
   // Main Animation & Fixed-Timestep Loop
-  let prevTime = performance.now();
   // Frame time of the last multiplayer HUD status refresh (UI only, never read by the sim)
   let lastNetStatusRefreshAt = -1;
   ensureFrameLoop = () => {
@@ -7365,30 +7619,7 @@ async function main(): Promise<void> {
         sim.stepNetClient?.(rawDt, netSession.getSnapshotBuffer?.());
         dispatchAudioCues();
       } else {
-        const simSpeed = netSession.isOnline() ? 1 : uiState.simSpeed || 1;
-        const steppedSim = sim;
-        const stepped = advanceHeldSimulation(introSession, steppedSim, accumulator, rawDt, SIM_DT, simSpeed, () => {
-          replayManager.advanceTick(steppedSim.tick);
-          if (replayManager.isRecording()) {
-            if (
-              steppedSim.tick > 0 &&
-              steppedSim.tick % KEYFRAME_INTERVAL_TICKS === 0 &&
-              steppedSim.tick !== lastRecordedCheckpointTick
-            ) {
-              lastRecordedCheckpointTick = steppedSim.tick;
-              replayManager.recordCheckpoint(
-                steppedSim.tick,
-                computeSimCheckpointHash(steppedSim as unknown as ReplaySimLike)
-              );
-            }
-            for (const ev of replayEvents.collect(
-              steppedSim as unknown as Parameters<typeof replayEvents.collect>[0]
-            )) {
-              replayManager.recordEvent(ev);
-            }
-          }
-        });
-        accumulator = stepped.accumulator;
+        stepHostSimTick(rawDt);
         const simWithShake = sim as unknown as {
           cameraShake?: number;
           cameraShakeX?: number;
@@ -7406,9 +7637,6 @@ async function main(): Promise<void> {
           simWithShake.cameraShakeZ = undefined;
         }
         consumeSelectionSwaps();
-        if (netSession.isHost()) {
-          netSession.broadcastSnapshot(sim as unknown as SimulationLike);
-        }
         dispatchAudioCues();
         const catActive = Boolean(
           sim.disasters?.activeDisaster ||
@@ -8055,12 +8283,19 @@ async function main(): Promise<void> {
     dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
     if (joinParam) {
       dialogs.openMultiplayerJoin?.(joinParam);
-      const callsign = (dialogs.mpCallsignInput?.value || 'Commander').trim() || 'Commander';
+      let storedCallsign = '';
+      try {
+        storedCallsign = (localStorage.getItem('malfuture_callsign') || '').trim();
+      } catch {
+        // Ignore storage failures
+      }
+      const callsign = (dialogs.mpCallsignInput?.value || storedCallsign || 'Commander').trim() || 'Commander';
       void netSession
         .join(joinParam, callsign)
         .then(() => {
           dialogs.syncMultiplayerState?.(buildUiNetState());
           updateHudNetStatus();
+          syncWebMcp();
         })
         .catch((err) => {
           hudRef?.showToast?.(getErrMsg(err) || `Unable to auto-join ${joinParam}`, 3600);

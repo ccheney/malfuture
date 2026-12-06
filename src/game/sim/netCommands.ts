@@ -497,9 +497,93 @@ export const netCommandsMethods = {
         }
         return null;
       }
-      case 'packYard':
+      case 'packYard': {
+        if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
+        const bId = p.buildingId ?? p.id;
+        if (bId != null) {
+          const b = typeof bId === 'number' ? this.buildingById.get(bId) : undefined;
+          if (!b || b.hp <= 0 || b.team !== team || b.type !== 'yard') return { code: 'BUILDING_NOT_FOUND' };
+        }
+        return null;
+      }
       case 'upgradeYard': {
         if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
+        const bId = p.buildingId ?? p.id;
+        const yard =
+          (typeof bId === 'number' ? this.buildingById.get(bId) : undefined) ||
+          this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0);
+        if (!yard || yard.hp <= 0 || yard.team !== team || yard.type !== 'yard') {
+          return { code: 'BUILDING_NOT_FOUND' };
+        }
+        if ((yard.yardTier || 1) >= 4) return { code: 'ALREADY_MAX_TIER' };
+        if (yard.upgradingTier) return { code: 'ALREADY_QUEUED' };
+        return null;
+      }
+      case 'move': {
+        const rawIds = p.unitIds ?? p.ids;
+        const arr = Array.isArray(rawIds) ? rawIds : rawIds != null ? [rawIds] : [];
+        const hasOwn = arr.some((id) => {
+          const u = typeof id === 'number' ? this.unitById.get(id) : undefined;
+          return Boolean(u && u.hp > 0 && u.team === team);
+        });
+        if (!hasOwn) return { code: 'NOT_YOUR_UNIT' };
+        const wx = p.x ?? p.wx;
+        const wz = p.z ?? p.wz;
+        if (typeof wx !== 'number' || !Number.isFinite(wx) || typeof wz !== 'number' || !Number.isFinite(wz)) {
+          return { code: 'INVALID_COORDS' };
+        }
+        return null;
+      }
+      case 'stop':
+      case 'setStance':
+      case 'pickupRelic':
+      case 'dropRelic':
+      case 'garrison': {
+        const rawIds = p.unitIds ?? p.ids;
+        const arr = Array.isArray(rawIds) ? rawIds : rawIds != null ? [rawIds] : [];
+        const hasOwn = arr.some((id) => {
+          const u = typeof id === 'number' ? this.unitById.get(id) : undefined;
+          return Boolean(u && u.hp > 0 && u.team === team);
+        });
+        if (!hasOwn) return { code: 'NOT_YOUR_UNIT' };
+        return null;
+      }
+      case 'attackTarget': {
+        const rawIds = p.unitIds ?? p.ids;
+        const arr = Array.isArray(rawIds) ? rawIds : rawIds != null ? [rawIds] : [];
+        const hasOwn = arr.some((id) => {
+          const u = typeof id === 'number' ? this.unitById.get(id) : undefined;
+          return Boolean(u && u.hp > 0 && u.team === team);
+        });
+        if (!hasOwn) return { code: 'NOT_YOUR_UNIT' };
+        const targetId = p.targetId ?? p.id;
+        if (typeof targetId !== 'number' && typeof targetId !== 'string') return { code: 'NO_TARGET' };
+        return null;
+      }
+      case 'sellBuilding':
+      case 'repairBuilding': {
+        const bId = p.buildingId ?? p.id;
+        const b = typeof bId === 'number' ? this.buildingById.get(bId) : undefined;
+        if (!b || b.hp <= 0 || b.team !== team) return { code: 'BUILDING_NOT_FOUND' };
+        return null;
+      }
+      case 'setRally': {
+        const wx = p.x ?? p.wx;
+        const wz = p.z ?? p.wz;
+        if (typeof wx !== 'number' || !Number.isFinite(wx) || typeof wz !== 'number' || !Number.isFinite(wz)) {
+          return { code: 'INVALID_COORDS' };
+        }
+        const ids =
+          Array.isArray(p.buildingIds) && p.buildingIds.length > 0
+            ? p.buildingIds
+            : p.buildingId != null || p.id != null
+              ? [p.buildingId ?? p.id]
+              : [];
+        const hasOwn = ids.some((id) => {
+          const b = typeof id === 'number' ? this.buildingById.get(id) : undefined;
+          return Boolean(b && b.hp > 0 && b.team === team);
+        });
+        if (!hasOwn) return { code: 'BUILDING_NOT_FOUND' };
         return null;
       }
       default:

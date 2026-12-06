@@ -21,11 +21,15 @@ import { getModeBrief } from '../../ui/lobbyModeBriefs.js';
 import type { WebMcpToolDefinitionLike } from '../webmcp.js';
 
 export const WEBMCP_HOME_TOOL_NAMES = Object.freeze([
+  'get_session_status',
+  'get_game_rules',
   'get_game_overview',
   'list_game_options',
   'configure_skirmish',
   'start_skirmish',
   'join_multiplayer_lobby',
+  'set_callsign',
+  'set_client_settings',
 ] as const);
 
 export const HOME_GAME_MODES: readonly GameModeId[] = Object.freeze([
@@ -208,7 +212,9 @@ export function buildHomeTools(ctx: HomeToolContext): WebMcpToolDefinitionLike[]
         howToEnterMatch: {
           solo: 'Call list_game_options to inspect maps/factions, optionally call configure_skirmish, then call start_skirmish to launch. Once the match starts, full tactical WebMCP tools register automatically.',
           multiplayer:
-            'Call list_game_options to see open public lobbies, then call join_multiplayer_lobby ({ action: "join", roomCode }) or ({ action: "host" }) to enter the lobby toolset (get_lobby_status, set_ready, get_chat_history, send_chat).',
+            'Call list_game_options to see open public lobbies, optionally call set_callsign / set_client_settings, then call join_multiplayer_lobby ({ action: "join", roomCode }) or ({ action: "host" }) to enter the lobby toolset (get_session_status, get_lobby_status, set_ready, get_chat_history, send_chat).',
+          strategyTip:
+            'Call get_game_rules for full mechanics: capture Alloy Salvage Relays early for passive Alloy (Smelters generate 0 passive Alloy), grab Singularity Cores and escort carriers back to your Yard/Tech Lab to socket them for massive bonuses & Ascendance Victory, and upgrade your Construction Yard to raise pop cap.',
         },
         currentSetup: state,
         modes: summarizeModes(),

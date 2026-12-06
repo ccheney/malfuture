@@ -26,6 +26,8 @@ export interface AttackerLike {
   team?: number;
   kind?: string;
   type?: string;
+  x?: number;
+  z?: number;
   kills?: number;
   weapon?: { projectile?: string } | null;
 }
@@ -119,11 +121,11 @@ export const combatDamageMethods = {
       mult *= this.strategy?.getDirectiveBonuses?.(attacker.team)?.siegeDmgMult ?? 1.0;
     }
     const dmg = baseDmg * mult;
+    const proj = resolveProjectileKind(weaponInfo, attacker);
+    const attackerType = resolveAttackerType(weaponInfo, attacker);
     if (target.kind === 'unit') {
-      this.damageUnit(target, dmg, attacker);
+      this.damageUnit(target, dmg, attacker, { projectile: proj, attackerType });
     } else if (target.kind === 'building') {
-      const proj = resolveProjectileKind(weaponInfo, attacker);
-      const attackerType = resolveAttackerType(weaponInfo, attacker);
       this.damageBuilding(target, dmg, attacker, { projectile: proj, attackerType });
     }
   },
@@ -331,6 +333,28 @@ export const combatDamageMethods = {
     if (!meta.isRadiation) {
       unit.hitFlash = 1.0;
     }
+    const unitRec = unit as unknown as Record<string, unknown>;
+    unitRec._lastHitTick = this.tick;
+    unitRec._lastHitType = meta.isRadiation
+      ? 'radiation'
+      : meta.isCrystalBlast
+        ? 'crystal_blast'
+        : meta.projectile || attacker?.weapon?.projectile || 'direct';
+    if (
+      attacker &&
+      typeof attacker.x === 'number' &&
+      Number.isFinite(attacker.x) &&
+      typeof attacker.z === 'number' &&
+      Number.isFinite(attacker.z)
+    ) {
+      const dx = attacker.x - unit.x;
+      const dz = attacker.z - unit.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.01) {
+        unitRec._lastHitDirX = dx / d;
+        unitRec._lastHitDirZ = dz / d;
+      }
+    }
     const lt = this.localTeam ?? 0;
     if (unit.team === lt && !meta.isRadiation) {
       this.pushAlert('attack', 'UNDER ATTACK!', unit.x, unit.z, lt);
@@ -390,6 +414,28 @@ export const combatDamageMethods = {
     building.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
     building.selfRepairActive = false;
     building.hitFlash = 1.0;
+    const bldRec = building as unknown as Record<string, unknown>;
+    bldRec._lastHitTick = this.tick;
+    bldRec._lastHitType = meta?.isRadiation
+      ? 'radiation'
+      : meta?.isCrystalBlast
+        ? 'crystal_blast'
+        : meta?.projectile || attacker?.weapon?.projectile || 'direct';
+    if (
+      attacker &&
+      typeof attacker.x === 'number' &&
+      Number.isFinite(attacker.x) &&
+      typeof attacker.z === 'number' &&
+      Number.isFinite(attacker.z)
+    ) {
+      const dx = attacker.x - building.x;
+      const dz = attacker.z - building.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.01) {
+        bldRec._lastHitDirX = dx / d;
+        bldRec._lastHitDirZ = dz / d;
+      }
+    }
     const lt = this.localTeam ?? 0;
     if (building.team === lt) {
       this.pushAlert('attack', 'BASE UNDER ATTACK!', building.x, building.z, lt);
