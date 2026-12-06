@@ -4,9 +4,9 @@
  * Pure ES module with zero runtime npm dependencies.
  */
 
-import { FACTIONS, MAPS, SIM_DT } from './config.js';
+import { FACTIONS, MAPS, SIM_DT, normalizeGameModeId, normalizeSiegeConfig } from './config.js';
 import { gzipString, gunzipToString, isGzipBytes } from './storageWorker.js';
-import { MAPGEN_VERSION, type SimulationLike } from './types.js';
+import { MAPGEN_VERSION, type GameModeId, type SiegeConfig, type SimulationLike } from './types.js';
 import { versionMismatchError } from './versionRefusal.js';
 import type { SimKeyframe } from './sim/serialization.js';
 
@@ -38,7 +38,15 @@ export const KEYFRAME_INTERVAL_TICKS = 600; // 30s at 20 Hz
 export const MAX_PLAYBACK_KEYFRAMES = 12;
 export const VALID_PLAYBACK_SPEEDS = Object.freeze([0.5, 1, 2, 4, 8] as const);
 
-export type ReplayEventType = 'elimination' | 'superweapon' | 'relic' | 'battle' | 'ascendance';
+export type ReplayEventType =
+  | 'elimination'
+  | 'superweapon'
+  | 'relic'
+  | 'battle'
+  | 'ascendance'
+  | 'wave_start'
+  | 'boss_spawn'
+  | 'wave_cleared';
 
 /**
  * Day/night and weather toggles change a recorded match (weather draws from the sim RNG and
@@ -140,6 +148,8 @@ export interface ReplayHeaderInput {
   timeOfDay?: number;
   procedural?: Record<string, unknown> | null;
   matchConfig?: Record<string, unknown>;
+  gameMode?: GameModeId;
+  siegeConfig?: Partial<SiegeConfig> | null;
   teams?: Array<Record<string, unknown>>;
   localTeam?: number;
   mutators?: Record<string, unknown> | null;
@@ -308,6 +318,22 @@ function normalizeHeader(raw: ReplayHeaderInput = {}): ReplayHeader {
   const title = rawTitle || buildDefaultReplayTitle(teams, mapId);
   const timeOfDay =
     typeof src.timeOfDay === 'number' && Number.isFinite(src.timeOfDay) ? ((src.timeOfDay % 1) + 1) % 1 : undefined;
+  const matchConfig = src.matchConfig ? cloneValue(src.matchConfig) : {};
+  const rawMode = src.gameMode ?? matchConfig.gameMode;
+  if (rawMode !== undefined) {
+    const normalizedMode = normalizeGameModeId(rawMode);
+    matchConfig.gameMode = normalizedMode;
+    if (normalizedMode === 'siege_protocol') {
+      matchConfig.siegeConfig = normalizeSiegeConfig(
+        (src.siegeConfig as Partial<SiegeConfig> | undefined) ??
+          (matchConfig.siegeConfig as Partial<SiegeConfig> | undefined)
+      );
+    } else if ('siegeConfig' in matchConfig) {
+      matchConfig.siegeConfig = null;
+    }
+  } else if (src.siegeConfig && typeof src.siegeConfig === 'object') {
+    matchConfig.siegeConfig = normalizeSiegeConfig(src.siegeConfig);
+  }
 
   return {
     title,
@@ -320,7 +346,7 @@ function normalizeHeader(raw: ReplayHeaderInput = {}): ReplayHeader {
     weatherEnabled: src.weatherEnabled !== undefined ? Boolean(src.weatherEnabled) : true,
     ...(timeOfDay !== undefined ? { timeOfDay } : {}),
     procedural: src.procedural ? cloneValue(src.procedural) : null,
-    matchConfig: src.matchConfig ? cloneValue(src.matchConfig) : {},
+    matchConfig,
     teams,
     localTeam: Number.isInteger(src.localTeam) ? (src.localTeam as number) : 0,
     mutators: src.mutators ? cloneValue(src.mutators) : null,
@@ -766,6 +792,41 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
         if (cAmt) feedInt(Math.round(amtVal * 100));
       }
     }
+  }
+
+  const ws = (
+    simAny as {
+      waveSurvival?: {
+        wave?: number;
+        wavesCleared?: number;
+        finalWaveCleared?: boolean;
+        phase?: string;
+        phaseTimeLeft?: number;
+        waveFaction?: string;
+        isBossWave?: boolean;
+        activeEvent?: string | null;
+        totalWaveHostiles?: number;
+        waveUnits?: Map<number, number>;
+        rng?: { state?: number };
+        ledger?: { totalScore?: number; kills?: number; bossesDestroyed?: number };
+      } | null;
+    }
+  ).waveSurvival;
+  if (ws) {
+    feedInt(ws.wave ?? 0);
+    feedInt(ws.wavesCleared ?? 0);
+    feedInt(ws.finalWaveCleared ? 1 : 0);
+    feedStr(ws.phase);
+    feedInt(Math.round((ws.phaseTimeLeft ?? 0) * 1000));
+    feedStr(ws.waveFaction);
+    feedInt(ws.isBossWave ? 1 : 0);
+    feedStr(ws.activeEvent);
+    feedInt(ws.totalWaveHostiles ?? 0);
+    feedInt(ws.waveUnits instanceof Map ? ws.waveUnits.size : 0);
+    feedInt(ws.rng?.state ?? 0);
+    feedInt(ws.ledger?.totalScore ?? 0);
+    feedInt(ws.ledger?.kills ?? 0);
+    feedInt(ws.ledger?.bossesDestroyed ?? 0);
   }
 
   return (h >>> 0).toString(16).padStart(8, '0');

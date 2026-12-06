@@ -27,11 +27,14 @@ import {
   type CommandFailure,
   type FactionId,
   type FactionSelectionId,
+  type GameModeId,
   type NetCommand,
   type NetCommandName,
   type NetSnapshot,
+  type SiegeConfig,
   type SimulationLike,
 } from '../game/types.js';
+import { normalizeGameModeId, normalizeSiegeConfig } from '../game/config.js';
 import { resolveMapSeed } from '../game/map/constants.js';
 import { MATCH_INTRO_DURATION_SEC } from '../engine/introTimeline.js';
 import { versionMismatchError, versionRefusalMessage } from '../game/versionRefusal.js';
@@ -245,6 +248,8 @@ export interface LobbyState {
   procedural: LobbyProceduralConfig;
   mutators: LobbyMutators;
   startingCredits: number;
+  gameMode: GameModeId;
+  siegeConfig: SiegeConfig | null;
   isSpectatorHost?: boolean;
   hostName?: string;
   slots: LobbySlot[];
@@ -270,6 +275,8 @@ export interface LobbyInitInput {
   procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
   startingCredits?: number;
+  gameMode?: GameModeId;
+  siegeConfig?: Partial<SiegeConfig> | null;
   playerCount?: number;
   isSpectatorHost?: boolean;
   slots?: LobbySlotInput[];
@@ -280,6 +287,8 @@ export interface LobbyConfigPatch {
   procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
   startingCredits?: number;
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
+  gameMode?: GameModeId;
+  siegeConfig?: Partial<SiegeConfig> | null;
   playerCount?: number;
   isSpectatorHost?: boolean;
 }
@@ -383,6 +392,8 @@ export interface MatchConfigInput {
   map?: string;
   seed?: number;
   startingCredits?: number;
+  gameMode?: GameModeId;
+  siegeConfig?: Partial<SiegeConfig> | null;
   procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
   [key: string]: unknown;
@@ -392,6 +403,8 @@ export interface ResolvedMatchConfig {
   mapgenVersion?: number;
   mapId: string;
   map: string;
+  gameMode: GameModeId;
+  siegeConfig: SiegeConfig | null;
   procedural: LobbyProceduralConfig;
   startingCredits: number;
   mutators: LobbyMutators;
@@ -1171,6 +1184,8 @@ export class NetSession {
   _buildInitialLobbyState(initial: LobbyInitInput = {}): LobbyState {
     const procedural = makeDefaultProcedural(initial.procedural || {});
     const mapId = initial.mapId || initial.map || (procedural.enabled ? 'procedural' : 'rustbasin');
+    const gameMode = normalizeGameModeId(initial.gameMode);
+    const siegeConfig = gameMode === 'siege_protocol' ? normalizeSiegeConfig(initial.siegeConfig) : null;
     const desiredCount = Math.max(
       2,
       Math.min(
@@ -1184,10 +1199,12 @@ export class NetSession {
     const spectatorHost = Boolean(initial.isSpectatorHost ?? this.isSpectatorHost);
     for (let i = 0; i < desiredCount; i++) {
       const src: LobbySlotInput = Array.isArray(initial.slots) ? initial.slots[i] || {} : {};
+      const coopAlliance = gameMode === 'siege_protocol' && src.allianceTeam === undefined ? { allianceTeam: 1 } : {};
       if (i === 0 && !spectatorHost) {
         slots.push(
           makeDefaultSlot(0, {
             ...src,
+            ...coopAlliance,
             type: 'human',
             peerId: this.localPeerId,
             name: this.callsign,
@@ -1208,6 +1225,7 @@ export class NetSession {
         slots.push(
           makeDefaultSlot(i, {
             ...src,
+            ...coopAlliance,
             type: defaultType,
             peerId: null,
           })
@@ -1222,6 +1240,8 @@ export class NetSession {
       procedural,
       mutators: makeDefaultMutators(initial.mutators),
       startingCredits: Number(initial.startingCredits) || 3000,
+      gameMode,
+      siegeConfig,
       isSpectatorHost: spectatorHost,
       hostName: this.callsign,
       slots,
@@ -1323,6 +1343,24 @@ export class NetSession {
         ...patch.mutators,
       });
     }
+    if (patch.gameMode !== undefined || patch.siegeConfig !== undefined) {
+      const prevMode = normalizeGameModeId(this.lobbyState.gameMode);
+      const nextMode = patch.gameMode !== undefined ? normalizeGameModeId(patch.gameMode) : prevMode;
+      this.lobbyState.gameMode = nextMode;
+      if (nextMode === 'siege_protocol') {
+        this.lobbyState.siegeConfig = normalizeSiegeConfig({
+          ...(this.lobbyState.siegeConfig || {}),
+          ...(patch.siegeConfig && typeof patch.siegeConfig === 'object' ? patch.siegeConfig : {}),
+        });
+        if (prevMode !== 'siege_protocol') {
+          for (const s of this.lobbyState.slots) {
+            s.allianceTeam = 1;
+          }
+        }
+      } else {
+        this.lobbyState.siegeConfig = null;
+      }
+    }
 
     // Resize slots if playerCount specified
     if (patch.playerCount !== undefined) {
@@ -1337,9 +1375,10 @@ export class NetSession {
   _resizeLobbySlots(targetCount: number): void {
     if (!this.lobbyState) return;
     const slots = this.lobbyState.slots;
+    const defaultAlliance = this.lobbyState.gameMode === 'siege_protocol' ? { allianceTeam: 1 } : {};
     while (slots.length < targetCount) {
       const idx = slots.length;
-      slots.push(makeDefaultSlot(idx, { type: 'open' }));
+      slots.push(makeDefaultSlot(idx, { type: 'open', ...defaultAlliance }));
     }
     if (slots.length > targetCount) {
       // Relocate any human guests sitting in trimmed slots if possible
@@ -1583,6 +1622,14 @@ export class NetSession {
     }
 
     const baseConfig: MatchConfigInput = matchConfig ? cloneJson(matchConfig) : {};
+    const gameMode = normalizeGameModeId(baseConfig.gameMode ?? this.lobbyState.gameMode);
+    const siegeConfig =
+      gameMode === 'siege_protocol'
+        ? normalizeSiegeConfig({
+            ...(this.lobbyState.siegeConfig || {}),
+            ...(baseConfig.siegeConfig && typeof baseConfig.siegeConfig === 'object' ? baseConfig.siegeConfig : {}),
+          })
+        : null;
     const mapId = baseConfig.mapId || baseConfig.map || this.lobbyState.mapId || 'rustbasin';
     const isProc = Boolean(
       baseConfig.procedural?.enabled || this.lobbyState.procedural?.enabled || mapId === 'procedural'
@@ -1614,7 +1661,9 @@ export class NetSession {
       const teamIdx = activeSlots.length;
       const faction = resolveConcreteFaction(s.faction, mapSeed + teamIdx * 37);
       const aiDifficulty = normalizeDifficulty(s.aiDifficulty, 'normal');
-      const allianceTeam = normalizeAllianceTeam(s.allianceTeam, teamIdx + 1);
+      const isDirectorSlot = Boolean((s as LobbySlot & { isWaveDirector?: boolean }).isWaveDirector);
+      const allianceTeam =
+        gameMode === 'siege_protocol' ? (isDirectorSlot ? 99 : 1) : normalizeAllianceTeam(s.allianceTeam, teamIdx + 1);
       const name = effectiveType === 'human' ? s.name : `AI Commander ${teamIdx + 1}`;
 
       const resolvedSlot: ResolvedMatchSlot = {
@@ -1653,6 +1702,8 @@ export class NetSession {
       mapgenVersion: this.mapgenVersion,
       mapId,
       map: mapId,
+      gameMode,
+      siegeConfig,
       procedural: makeDefaultProcedural({
         ...this.lobbyState.procedural,
         ...(baseConfig.procedural || {}),
@@ -2000,6 +2051,9 @@ export class NetSession {
     }
     // The snapshot that carries the end of the match is never throttled: the host's frame loop stops
     // stepping (and broadcasting) at game over, so a skipped one would leave guests in a live match.
+    if (!sim.gameOver && this._finalSnapshotSent) {
+      this._finalSnapshotSent = false;
+    }
     const isFinal = Boolean(sim.gameOver) && !this._finalSnapshotSent;
     if (isFinal) force = true;
     if (!force && now - this._lastSnapshotSentAt < this.snapshotIntervalMs) {
@@ -2603,6 +2657,9 @@ export class NetSession {
           return;
         }
         this.lobbyState = cloneJson(incomingState);
+        this.lobbyState.gameMode = normalizeGameModeId(this.lobbyState.gameMode);
+        this.lobbyState.siegeConfig =
+          this.lobbyState.gameMode === 'siege_protocol' ? normalizeSiegeConfig(this.lobbyState.siegeConfig) : null;
         this._peerToSlot.clear();
         let mySlot = -1;
         for (const s of this.lobbyState.slots || []) {
@@ -2632,6 +2689,11 @@ export class NetSession {
         if (hostVer !== this.mapgenVersion) {
           this._refuseHostVersion(hostVer);
           return;
+        }
+        if (incomingCfg && typeof incomingCfg === 'object') {
+          incomingCfg.gameMode = normalizeGameModeId(incomingCfg.gameMode);
+          incomingCfg.siegeConfig =
+            incomingCfg.gameMode === 'siege_protocol' ? normalizeSiegeConfig(incomingCfg.siegeConfig) : null;
         }
         const slotPeerMap = (msg.slotPeerMap || {}) as Record<string, SlotPeerMapEntry>;
         this._peerToSlot.clear();
@@ -2840,6 +2902,9 @@ export class NetSession {
         }
 
         const nowMs = Date.now();
+        if (!resolvedSnap.gameOver && this._matchEndInfo) {
+          this._matchEndInfo = null;
+        }
         this.stats.snapshotsReceived++;
         this.stats.lastSnapshotAt = nowMs;
         this._pushSnapshotToBuffer(resolvedSnap, nowMs);

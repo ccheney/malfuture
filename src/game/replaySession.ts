@@ -6,6 +6,7 @@
  * one, and only read the simulation or call its public command entry points.
  */
 
+import { SIEGE_PROTOCOL_CONFIG, UNITS } from './config.js';
 import {
   collectRelicEvents,
   environmentTogglesLocked,
@@ -104,7 +105,32 @@ type RelicList = Parameters<typeof collectRelicEvents>[0];
 
 export interface TimelineSimLike {
   tick: number;
-  teams?: ArrayLike<{ id: number; name?: string; defeated?: boolean } | null | undefined> | null;
+  gameMode?: string;
+  teams?: ArrayLike<
+    { id: number; name?: string; defeated?: boolean; isWaveDirector?: boolean } | null | undefined
+  > | null;
+  units?: ArrayLike<
+    | {
+        id?: number;
+        type?: string;
+        team?: number;
+        hp?: number;
+        x?: number;
+        z?: number;
+      }
+    | null
+    | undefined
+  > | null;
+  waveSurvival?: {
+    wave?: number;
+    wavesCleared?: number;
+    phase?: string;
+    waveFaction?: string;
+    isBossWave?: boolean;
+    activePortals?: Array<{ x?: number; z?: number; sector?: string; name?: string }>;
+    ledger?: { wavesCleared?: number };
+    isWaveUnit?: (unitId: number) => boolean;
+  } | null;
   relics?: { relics?: RelicList } | null;
   alertPings?: ArrayLike<
     | {
@@ -124,18 +150,24 @@ const SUPERWEAPON_EVENT_GAP_TICKS = 40;
 
 /**
  * Timeline events for a recorded match: eliminations, relic captures and sockets, superweapon
- * strikes and major engagements. Call `collect` after every recorded tick and `reset` when a new
- * match starts.
+ * strikes, major engagements, and Siege Protocol wave milestones (`wave_start`, `boss_spawn`,
+ * `wave_cleared`). Call `collect` after every recorded tick and `reset` when a new match starts.
  */
 export class ReplayEventTracker {
   defeated = new Set<number>();
   relicHolders = new Map<number, RelicWatchEntry>();
   lastBattleTick = -BATTLE_EVENT_GAP_TICKS;
+  lastWaveStarted = 0;
+  lastBossWave = 0;
+  lastWavesCleared = 0;
 
   reset(): void {
     this.defeated.clear();
     this.relicHolders.clear();
     this.lastBattleTick = -BATTLE_EVENT_GAP_TICKS;
+    this.lastWaveStarted = 0;
+    this.lastBossWave = 0;
+    this.lastWavesCleared = 0;
   }
 
   collect(sim: TimelineSimLike): ReplayTimelineEvent[] {
@@ -149,6 +181,81 @@ export class ReplayEventTracker {
       out.push({ tick: sim.tick, type: 'elimination', team: t.id, label: `${t.name || `P${t.id + 1}`} ELIMINATED` });
     }
     for (const ev of collectRelicEvents(sim.relics?.relics, this.relicHolders, sim.tick, teamName)) out.push(ev);
+
+    const ws = sim.waveSurvival;
+    if (ws) {
+      const wave = Number(ws.wave) || 0;
+      const phase = ws.phase || '';
+      const portal0 = ws.activePortals?.[0];
+      const portalPos =
+        portal0 &&
+        typeof portal0.x === 'number' &&
+        Number.isFinite(portal0.x) &&
+        typeof portal0.z === 'number' &&
+        Number.isFinite(portal0.z)
+          ? { x: portal0.x, z: portal0.z }
+          : {};
+
+      if (wave > this.lastWaveStarted && (phase === 'spawning' || phase === 'active')) {
+        this.lastWaveStarted = wave;
+        const facShort =
+          (SIEGE_PROTOCOL_CONFIG.factions as Record<string, { shortName?: string } | undefined>)[
+            String(ws.waveFaction || '')
+          ]?.shortName || String(ws.waveFaction || 'WAVE').toUpperCase();
+        out.push({
+          tick: sim.tick,
+          type: 'wave_start',
+          label: `WAVE ${wave} (${facShort})`,
+          ...portalPos,
+        });
+      }
+
+      if (wave > this.lastBossWave) {
+        if (sim.units != null) {
+          for (let i = 0; i < sim.units.length; i++) {
+            const u = sim.units[i];
+            if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
+            const uType = String(u.type || '');
+            const isBossUnit = uType === 'leviathan' || Boolean(UNITS[uType]?.isLeviathan);
+            if (!isBossUnit) continue;
+            const isWaveTeam =
+              (typeof u.team === 'number' && Boolean(teams[u.team]?.isWaveDirector)) ||
+              (typeof u.id === 'number' && Boolean(ws.isWaveUnit?.(u.id)));
+            if (!isWaveTeam) continue;
+            this.lastBossWave = wave;
+            out.push({
+              tick: sim.tick,
+              type: 'boss_spawn',
+              label: `BOSS WAVE ${wave}: LEVIATHAN`,
+              ...(typeof u.x === 'number' && Number.isFinite(u.x) ? { x: u.x } : {}),
+              ...(typeof u.z === 'number' && Number.isFinite(u.z) ? { z: u.z } : {}),
+            });
+            break;
+          }
+        } else if (ws.isBossWave && (phase === 'spawning' || phase === 'active')) {
+          this.lastBossWave = wave;
+          out.push({
+            tick: sim.tick,
+            type: 'boss_spawn',
+            label: `BOSS WAVE ${wave}: LEVIATHAN`,
+            ...portalPos,
+          });
+        }
+      }
+
+      const cleared = Number(ws.ledger?.wavesCleared ?? ws.wavesCleared ?? 0) || 0;
+      if (cleared > this.lastWavesCleared) {
+        for (let w = this.lastWavesCleared + 1; w <= cleared; w++) {
+          out.push({
+            tick: sim.tick,
+            type: 'wave_cleared',
+            label: `WAVE ${w} CLEARED`,
+          });
+        }
+        this.lastWavesCleared = cleared;
+      }
+    }
+
     const pings = sim.alertPings || [];
     for (let i = 0; i < pings.length; i++) {
       const p = pings[i];
