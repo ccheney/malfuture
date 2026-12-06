@@ -949,170 +949,194 @@
                 <div id="lobby-roster-list" class="lobby-roster-list"></div>
               </section>
 
-              <section id="lobby-siege-panel" class="lobby-panel lobby-siege-panel" hidden aria-label="Siege Protocol Settings">
+              <section id="lobby-mode-brief" class="lobby-panel lobby-mode-brief" aria-label="Game Mode Brief">
+                <p class="mode-brief-lead"><span id="lobby-mode-brief-kind" class="mode-brief-kind">Classic RTS</span> <span id="lobby-mode-brief-tagline" class="mode-brief-tagline">Build a base, mine Vitrix and Alloy, and break every rival commander.</span></p>
+                <dl class="mode-brief-terms">
+                  <div class="mode-brief-term mode-brief-win"><dt>Win</dt><dd id="lobby-mode-brief-win"><span class="mode-brief-route">Last team standing</span></dd></div>
+                  <div class="mode-brief-term mode-brief-lose"><dt>Lose</dt><dd id="lobby-mode-brief-lose"><span class="mode-brief-route">All essential buildings and MCVs lost</span></dd></div>
+                </dl>
+              </section>
+
+              <section id="lobby-siege-panel" class="lobby-panel lobby-mode-rules lobby-siege-panel" hidden aria-label="Siege Protocol Settings">
                 <div class="lobby-panel-head">
-                  <span class="lobby-panel-title">Siege Protocol</span>
-                  <span id="lobby-siege-hint" class="lobby-panel-meta">180s Grace · 1.00× Wave Budget</span>
+                  <span class="lobby-panel-title">Siege Rules</span>
+                  <span id="lobby-siege-hint" class="lobby-panel-meta">1 Defender · Waves ×1.00</span>
                 </div>
-                <div class="lobby-siege-grid">
-                  <div class="lobby-siege-field lobby-siege-field-wide">
-                    <span class="lobby-opt-label">Variant</span>
-                    <div id="siege-variant-group" class="lobby-seg-group lobby-siege-seg-3" role="group" aria-label="Siege Variant">
+                <div class="lobby-rule-list">
+                  <div class="lobby-rule-row">
+                    <span id="siege-variant-label" class="lobby-opt-label">Variant</span>
+                    <div id="siege-variant-group" class="lobby-seg-group lobby-rule-seg-3" role="group" aria-label="Siege Variant" aria-describedby="siege-variant-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-siege-variant="endless" aria-pressed="true">Endless Siege</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-siege-variant="holdout_15" aria-pressed="false">Holdout — 15 Waves</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-siege-variant="holdout_20" aria-pressed="false">Holdout — 20 Waves</button>
                     </div>
+                    <p id="siege-variant-desc" class="lobby-rule-desc"></p>
                   </div>
-                  <div class="lobby-siege-field">
-                    <span class="lobby-opt-label">Difficulty</span>
-                    <div id="siege-difficulty-group" class="lobby-seg-group lobby-siege-seg-4" role="group" aria-label="Siege Difficulty">
+                  <div class="lobby-rule-row">
+                    <span id="siege-difficulty-label" class="lobby-opt-label">Difficulty</span>
+                    <div id="siege-difficulty-group" class="lobby-seg-group lobby-rule-seg-4" role="group" aria-label="Siege Difficulty" aria-describedby="siege-difficulty-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-siege-difficulty="standard" aria-pressed="true">Standard</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="hard" aria-pressed="false">Hard</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="brutal" aria-pressed="false">Brutal</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="nightmare" aria-pressed="false">Nightmare</button>
                     </div>
+                    <p id="siege-difficulty-desc" class="lobby-rule-desc"></p>
                   </div>
-                  <div class="lobby-siege-field">
-                    <span class="lobby-opt-label">Defeat Rule</span>
-                    <div id="siege-defeat-group" class="lobby-seg-group lobby-siege-seg-2" role="group" aria-label="Siege Defeat Rule">
+                  <div class="lobby-rule-row">
+                    <span id="siege-defeat-label" class="lobby-opt-label">Defeat Rule</span>
+                    <div id="siege-defeat-group" class="lobby-seg-group lobby-rule-seg-2" role="group" aria-label="Siege Defeat Rule" aria-describedby="siege-defeat-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-siege-defeat="essential" aria-pressed="true">Essential Base</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-siege-defeat="all_buildings" aria-pressed="false">Every Structure</button>
                     </div>
+                    <p id="siege-defeat-desc" class="lobby-rule-desc"></p>
                   </div>
                 </div>
               </section>
 
-              <section id="lobby-doomsday-panel" class="lobby-panel lobby-doomsday-panel" hidden aria-label="Doomsday Protocol Settings">
+              <section id="lobby-doomsday-panel" class="lobby-panel lobby-mode-rules lobby-doomsday-panel" hidden aria-label="Doomsday Protocol Settings">
                 <div class="lobby-panel-head">
-                  <span class="lobby-panel-title">Doomsday Protocol</span>
+                  <span class="lobby-panel-title">Doomsday Rules</span>
                   <span id="lobby-doomsday-hint" class="lobby-panel-meta">1.75× Pace · -40% Tech · Cap 2 · 150s Wonder</span>
                 </div>
-                <div class="lobby-doomsday-grid">
-                  <div class="lobby-doomsday-field">
-                    <span class="lobby-opt-label">Catalyst Cap</span>
-                    <div id="doomsday-cap-group" class="lobby-seg-group lobby-doomsday-seg-3" role="group" aria-label="Catalyst Cap">
+                <div class="lobby-rule-list">
+                  <div class="lobby-rule-row">
+                    <span id="doomsday-cap-label" class="lobby-opt-label">Catalyst Cap</span>
+                    <div id="doomsday-cap-group" class="lobby-seg-group lobby-rule-seg-3" role="group" aria-label="Catalyst Cap" aria-describedby="doomsday-cap-desc">
                       <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-cap="1" aria-pressed="false">1</button>
                       <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-cap="2" aria-pressed="true">2</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-cap="unlimited" aria-pressed="false">Unlimited</button>
                     </div>
+                    <p id="doomsday-cap-desc" class="lobby-rule-desc"></p>
                   </div>
-                  <div class="lobby-doomsday-field">
-                    <span class="lobby-opt-label">Economy Pace</span>
-                    <div id="doomsday-pace-group" class="lobby-seg-group lobby-doomsday-seg-2" role="group" aria-label="Economy Pace">
+                  <div class="lobby-rule-row">
+                    <span id="doomsday-pace-label" class="lobby-opt-label">Economy Pace</span>
+                    <div id="doomsday-pace-group" class="lobby-seg-group lobby-rule-seg-2" role="group" aria-label="Economy Pace" aria-describedby="doomsday-pace-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-pace="fast" aria-pressed="true">Fast</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-pace="overdrive" aria-pressed="false">Overdrive</button>
                     </div>
+                    <p id="doomsday-pace-desc" class="lobby-rule-desc"></p>
                   </div>
-                  <div class="lobby-doomsday-field lobby-doomsday-field-wide">
-                    <span class="lobby-opt-label">Wonder Countdown</span>
-                    <div id="doomsday-wonder-group" class="lobby-seg-group lobby-doomsday-seg-3" role="group" aria-label="Wonder Countdown">
+                  <div class="lobby-rule-row">
+                    <span id="doomsday-wonder-label" class="lobby-opt-label">Wonder Countdown</span>
+                    <div id="doomsday-wonder-group" class="lobby-seg-group lobby-rule-seg-3" role="group" aria-label="Wonder Countdown" aria-describedby="doomsday-wonder-desc">
                       <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-wonder="120" aria-pressed="false">120s</button>
                       <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-wonder="150" aria-pressed="true">150s</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-wonder="240" aria-pressed="false">240s</button>
                     </div>
+                    <p id="doomsday-wonder-desc" class="lobby-rule-desc"></p>
                   </div>
                 </div>
               </section>
 
-              <section id="lobby-nomadic-panel" class="lobby-panel lobby-nomadic-panel" hidden aria-label="Nomadic Protocol Settings">
+              <section id="lobby-nomadic-panel" class="lobby-panel lobby-mode-rules lobby-nomadic-panel" hidden aria-label="Nomadic Protocol Settings">
                 <div class="lobby-panel-head">
-                  <span class="lobby-panel-title">Nomadic Protocol</span>
+                  <span class="lobby-panel-title">Nomadic Rules</span>
                   <span id="lobby-nomadic-hint" class="lobby-panel-meta">45% Reserves · 4s Pack · 85% Salvage · Sudden Death MCV · Cap 14</span>
                 </div>
-                <div class="lobby-nomadic-grid">
-                  <div class="lobby-nomadic-field">
-                    <span class="lobby-opt-label">Depletion Rate</span>
-                    <div id="nomadic-depletion-group" class="lobby-seg-group lobby-nomadic-seg-2" role="group" aria-label="Depletion Rate">
+                <div class="lobby-rule-list">
+                  <div class="lobby-rule-row">
+                    <span id="nomadic-depletion-label" class="lobby-opt-label">Depletion Rate</span>
+                    <div id="nomadic-depletion-group" class="lobby-seg-group lobby-rule-seg-2" role="group" aria-label="Depletion Rate" aria-describedby="nomadic-depletion-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-depletion="fast" aria-pressed="true">Fast</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-depletion="extreme" aria-pressed="false">Extreme</button>
                     </div>
+                    <p id="nomadic-depletion-desc" class="lobby-rule-desc"></p>
                   </div>
-                  <div class="lobby-nomadic-field">
-                    <span class="lobby-opt-label">Sudden Death MCV</span>
-                    <div id="nomadic-sudden-death-group" class="lobby-seg-group lobby-nomadic-seg-2" role="group" aria-label="Sudden Death MCV">
+                  <div class="lobby-rule-row">
+                    <span id="nomadic-sudden-death-label" class="lobby-opt-label">Sudden Death MCV</span>
+                    <div id="nomadic-sudden-death-group" class="lobby-seg-group lobby-rule-seg-2" role="group" aria-label="Sudden Death MCV" aria-describedby="nomadic-sudden-death-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-sudden-death="on" aria-pressed="true">On</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-sudden-death="off" aria-pressed="false">Off</button>
                     </div>
+                    <p id="nomadic-sudden-death-desc" class="lobby-rule-desc"></p>
                   </div>
-                  <div class="lobby-nomadic-field lobby-nomadic-field-wide">
-                    <span class="lobby-opt-label">Footprint Cap</span>
-                    <div id="nomadic-cap-group" class="lobby-seg-group lobby-nomadic-seg-3" role="group" aria-label="Footprint Cap">
+                  <div class="lobby-rule-row">
+                    <span id="nomadic-cap-label" class="lobby-opt-label">Footprint Cap</span>
+                    <div id="nomadic-cap-group" class="lobby-seg-group lobby-rule-seg-3" role="group" aria-label="Footprint Cap" aria-describedby="nomadic-cap-desc">
                       <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-cap="10" aria-pressed="false">10 (Lean)</button>
                       <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-cap="14" aria-pressed="true">14 (Standard)</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-cap="20" aria-pressed="false">20 (Expanded)</button>
                     </div>
+                    <p id="nomadic-cap-desc" class="lobby-rule-desc"></p>
                   </div>
                 </div>
               </section>
 
-              <section id="lobby-monolith-panel" class="lobby-panel lobby-monolith-panel" hidden aria-label="Monolith Siege Settings">
+              <section id="lobby-monolith-panel" class="lobby-panel lobby-mode-rules lobby-monolith-panel" hidden aria-label="Monolith Siege Settings">
                 <div class="lobby-panel-head">
-                  <span class="lobby-panel-title">Monolith Siege</span>
-                  <span id="lobby-monolith-hint" class="lobby-panel-meta">20m Relief · Standard Citadel · 1 Defender vs 3 Attackers</span>
+                  <span class="lobby-panel-title">Monolith Rules</span>
+                  <span id="lobby-monolith-hint" class="lobby-panel-meta">1 Defender vs 3 Attackers</span>
                 </div>
-                <div class="lobby-monolith-grid">
-                  <div class="lobby-monolith-field lobby-monolith-field-wide">
-                    <span class="lobby-opt-label">Role Assignment</span>
-                    <div id="monolith-role-group" class="lobby-seg-group lobby-monolith-seg-3" role="group" aria-label="Your Monolith Siege Role">
+                <div class="lobby-rule-list">
+                  <div class="lobby-rule-row">
+                    <span id="monolith-role-label" class="lobby-opt-label">Your Side</span>
+                    <div id="monolith-role-group" class="lobby-seg-group lobby-rule-seg-3" role="group" aria-label="Your Monolith Siege Role" aria-describedby="monolith-role-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-role="defender" aria-pressed="true">Defender</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-monolith-role="attacker" aria-pressed="false">Attacker</button>
                       <button type="button" id="btn-monolith-swap-sides" class="comic-btn lobby-seg-btn monolith-swap-btn" title="Flip Attacker and Defender sides">⇄ Swap Sides</button>
                     </div>
+                    <p id="monolith-role-desc" class="lobby-rule-desc"></p>
                   </div>
-                  <div class="lobby-monolith-field">
-                    <span class="lobby-opt-label">Siege Duration</span>
-                    <div id="monolith-duration-group" class="lobby-seg-group lobby-monolith-seg-3" role="group" aria-label="Siege Duration">
+                  <div class="lobby-rule-row">
+                    <span id="monolith-duration-label" class="lobby-opt-label">Relief Clock</span>
+                    <div id="monolith-duration-group" class="lobby-seg-group lobby-rule-seg-3" role="group" aria-label="Siege Duration" aria-describedby="monolith-duration-desc">
                       <button type="button" class="comic-btn lobby-seg-btn" data-monolith-duration="900" aria-pressed="false">15m</button>
                       <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-duration="1200" aria-pressed="true">20m</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-monolith-duration="1500" aria-pressed="false">25m</button>
                     </div>
+                    <p id="monolith-duration-desc" class="lobby-rule-desc"></p>
                   </div>
-                  <div class="lobby-monolith-field">
-                    <span class="lobby-opt-label">Citadel Tier</span>
-                    <div id="monolith-tier-group" class="lobby-seg-group lobby-monolith-seg-2" role="group" aria-label="Citadel Tier">
+                  <div class="lobby-rule-row">
+                    <span id="monolith-tier-label" class="lobby-opt-label">Citadel</span>
+                    <div id="monolith-tier-group" class="lobby-seg-group lobby-rule-seg-2" role="group" aria-label="Citadel Tier" aria-describedby="monolith-tier-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-tier="standard" aria-pressed="true">Standard</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-monolith-tier="fortified" aria-pressed="false">Fortified</button>
                     </div>
+                    <p id="monolith-tier-desc" class="lobby-rule-desc"></p>
                   </div>
                 </div>
               </section>
 
-              <section id="lobby-gauntlet-panel" class="lobby-panel lobby-gauntlet-panel" hidden aria-label="Tactical Gauntlet Settings">
+              <section id="lobby-gauntlet-panel" class="lobby-panel lobby-mode-rules lobby-gauntlet-panel" hidden aria-label="Tactical Gauntlet Settings">
                 <div class="lobby-panel-head">
-                  <span class="lobby-panel-title">Tactical Gauntlet</span>
-                  <span id="lobby-gauntlet-hint" class="lobby-panel-meta">Combined-Arms · Standard · 1P Solo</span>
+                  <span class="lobby-panel-title">Gauntlet Rules</span>
+                  <span id="lobby-gauntlet-hint" class="lobby-panel-meta">Operation Blackout · 1P Solo</span>
                 </div>
-                <div class="lobby-gauntlet-grid">
-                  <div class="lobby-gauntlet-field lobby-gauntlet-field-wide">
-                    <span class="lobby-opt-label">Operation</span>
-                    <div id="gauntlet-operation-group" class="lobby-seg-group lobby-gauntlet-seg-3" role="group" aria-label="Gauntlet Operation">
+                <div class="lobby-rule-list">
+                  <div class="lobby-rule-row">
+                    <span id="gauntlet-operation-label" class="lobby-opt-label">Operation</span>
+                    <div id="gauntlet-operation-group" class="lobby-seg-group lobby-rule-seg-3" role="group" aria-label="Gauntlet Operation" aria-describedby="gauntlet-operation-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-operation="gauntlet_blackout" aria-pressed="true">Blackout</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-operation="gauntlet_cryo_pass" aria-pressed="false">Cryo Pass</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-operation="gauntlet_causeway" aria-pressed="false">Causeway</button>
                     </div>
+                    <p id="gauntlet-operation-desc" class="lobby-rule-desc"></p>
                   </div>
-                  <div class="lobby-gauntlet-field lobby-gauntlet-field-wide">
-                    <span class="lobby-opt-label">Strike Loadout</span>
-                    <div id="gauntlet-loadout-group" class="lobby-seg-group lobby-gauntlet-seg-3" role="group" aria-label="Strike Loadout">
+                  <div class="lobby-rule-row">
+                    <span id="gauntlet-loadout-label" class="lobby-opt-label">Loadout</span>
+                    <div id="gauntlet-loadout-group" class="lobby-seg-group lobby-rule-seg-3" role="group" aria-label="Strike Loadout" aria-describedby="gauntlet-loadout-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-loadout="combined_arms" aria-pressed="true">Combined-Arms</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-loadout="stealth_specops" aria-pressed="false">Stealth Spec-Ops</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-loadout="heavy_breacher" aria-pressed="false">Heavy Breacher</button>
                     </div>
+                    <p id="gauntlet-loadout-desc" class="lobby-rule-desc"></p>
                   </div>
-                  <div class="lobby-gauntlet-field">
-                    <span class="lobby-opt-label">Difficulty</span>
-                    <div id="gauntlet-difficulty-group" class="lobby-seg-group lobby-gauntlet-seg-3" role="group" aria-label="Gauntlet Difficulty">
+                  <div class="lobby-rule-row">
+                    <span id="gauntlet-difficulty-label" class="lobby-opt-label">Difficulty</span>
+                    <div id="gauntlet-difficulty-group" class="lobby-seg-group lobby-rule-seg-3" role="group" aria-label="Gauntlet Difficulty" aria-describedby="gauntlet-difficulty-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-difficulty="standard" aria-pressed="true">Standard</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-difficulty="hard" aria-pressed="false">Hard</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-difficulty="brutal" aria-pressed="false">Brutal</button>
                     </div>
+                    <p id="gauntlet-difficulty-desc" class="lobby-rule-desc"></p>
                   </div>
-                  <div class="lobby-gauntlet-field">
-                    <span class="lobby-opt-label">Commanders</span>
-                    <div id="gauntlet-coop-group" class="lobby-seg-group lobby-gauntlet-seg-2" role="group" aria-label="Gauntlet Player Mode">
+                  <div class="lobby-rule-row">
+                    <span id="gauntlet-players-label" class="lobby-opt-label">Players</span>
+                    <div id="gauntlet-coop-group" class="lobby-seg-group lobby-rule-seg-2" role="group" aria-label="Gauntlet Player Mode" aria-describedby="gauntlet-players-desc">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-players="1" aria-pressed="true">Solo 1P</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-players="2" aria-pressed="false">2P Co-op</button>
                     </div>
+                    <p id="gauntlet-players-desc" class="lobby-rule-desc"></p>
                   </div>
                 </div>
               </section>

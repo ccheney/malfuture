@@ -413,7 +413,15 @@ function createLobbyDomHarness() {
     b.dataset.doomsdayWonder = w;
     wonderGroup.appendChild(b);
   }
-  doomsdayPanel.append(capGroup, paceGroup, wonderGroup, reg('lobby-doomsday-hint'));
+  doomsdayPanel.append(
+    capGroup,
+    reg('doomsday-cap-desc', 'p'),
+    paceGroup,
+    reg('doomsday-pace-desc', 'p'),
+    wonderGroup,
+    reg('doomsday-wonder-desc', 'p'),
+    reg('lobby-doomsday-hint')
+  );
   skirmishDialog.appendChild(doomsdayPanel);
 
   const includeWrap = reg('lobby-siege-include-wrap', 'label');
@@ -644,7 +652,24 @@ describe('Issue #208: Doomsday Protocol lobby ruleset controls, setup store & ma
       expect(byId.get('lobby-doomsday-hint').textContent).toContain('2.25×');
       expect(byId.get('lobby-doomsday-hint').textContent).toContain('Cap Unlimited');
       expect(byId.get('lobby-doomsday-hint').textContent).toContain('120s Wonder');
+      expect(byId.get('lobby-doomsday-hint').textContent).toContain('-40% Tech');
       expect(byId.get('lobby-summary-pill').textContent).toContain('Doomsday');
+
+      // Each setting carries a line saying what the selected option does
+      expect(byId.get('doomsday-cap-desc').textContent).toMatch(/^No limit\. Every Orbital Slag-Silo/);
+      expect(byId.get('doomsday-pace-desc').textContent).toContain('×2.25');
+      expect(byId.get('doomsday-wonder-desc').textContent).toContain('120s');
+
+      // Pointing at another option previews its line; leaving the panel restores the selected one
+      const capOne = byId.get('doomsday-cap-group').querySelector('[data-doomsday-cap="1"]');
+      capOne.dispatchEvent({ type: 'pointerover', target: capOne });
+      expect(byId.get('doomsday-cap-desc').textContent).toMatch(/^One Orbital Slag-Silo per commander/);
+      expect(byId.get('doomsday-cap-desc').classList.contains('is-preview')).toBe(true);
+      byId
+        .get('lobby-doomsday-panel')
+        .dispatchEvent({ type: 'pointerleave', target: byId.get('lobby-doomsday-panel') });
+      expect(byId.get('doomsday-cap-desc').textContent).toMatch(/^No limit\. Every Orbital Slag-Silo/);
+      expect(byId.get('doomsday-cap-desc').classList.contains('is-preview')).toBe(false);
 
       // Test remaining ruleset buttons (Cap 1, Pace Fast, Wonder 240s)
       byId.get('doomsday-cap-group').querySelector('[data-doomsday-cap="1"]').click();

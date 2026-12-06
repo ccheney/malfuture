@@ -352,6 +352,8 @@ function installFakeDom() {
     monolithDurationGroup.appendChild(b);
   }
 
+  for (const field of ['monolith-role', 'monolith-duration', 'monolith-tier']) reg(`${field}-desc`, 'p');
+
   const monolithTierGroup = reg('monolith-tier-group');
   for (const tier of ['standard', 'fortified']) {
     const b = makeFakeElement('button');
@@ -628,6 +630,11 @@ describe('Monolith Siege Lobby, HUD & Sync (#198)', () => {
         citadelTier: 'fortified',
         defenderResources: MONOLITH_SIEGE_CONFIG.defaults.defenderResources,
       });
+      // Each rule row says what its selected option does
+      assert.match(harness.byId.get('monolith-duration-desc').textContent, /^Orbital relief lands after 15 minutes/);
+      assert.match(harness.byId.get('monolith-tier-desc').textContent, /^T3 Yard behind T2 walls/);
+      assert.match(harness.byId.get('monolith-role-desc').textContent, /^Hold the walled Citadel/);
+      assert.match(harness.byId.get('lobby-monolith-hint').textContent, /^1 Defender vs 1 Attacker$/);
 
       // Switching from 2P Skirmish keeps 2P (1v1) on monolith_citadel: slot 0 Defender, slot 1 Attacker
       let opts = dialogs.getSkirmishOptions();
@@ -651,6 +658,11 @@ describe('Monolith Siege Lobby, HUD & Sync (#198)', () => {
       assert.equal(opts.slots[0].allianceTeam, 2);
       assert.equal(opts.slots[1].siegeRole, 'defender');
       assert.equal(opts.slots[1].allianceTeam, 1);
+      assert.match(
+        harness.byId.get('monolith-role-desc').textContent,
+        /^Storm the Citadel/,
+        'the line follows the local side'
+      );
       assert.ok(opts.slots.some((s) => s.siegeRole === 'defender'));
       assert.ok(opts.slots.some((s) => s.siegeRole === 'attacker'));
 
