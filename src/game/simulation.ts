@@ -2147,7 +2147,12 @@ export class Simulation {
     this.aiControllers = [];
     if (enableAI && !this.isNetClient) {
       for (let i = 0; i < this.teams.length; i++) {
-        if (!this.teams[i].isHuman && this.teams[i].isAI !== false && !this.teams[i].isWaveDirector) {
+        if (
+          !this.teams[i].isHuman &&
+          this.teams[i].isAI !== false &&
+          !this.teams[i].isWaveDirector &&
+          !(this.tacticalGauntlet?.active && this.tacticalGauntlet.isHostileTeam(i))
+        ) {
           this.aiControllers.push(
             new AIController(this, i, { difficulty: this.teams[i].difficulty }) as unknown as SimAIController
           );
@@ -2161,6 +2166,7 @@ export class Simulation {
     if (this.isNetClient) return false;
     const ts = this.teams[teamIndex];
     if (!ts || ts.defeated || ts.isWaveDirector) return false;
+    if (this.tacticalGauntlet?.active && this.tacticalGauntlet.isHostileTeam(teamIndex)) return false;
     ts.isHuman = false;
     ts.isAI = true;
     ts.difficulty = Object.hasOwn(AI_DIFFICULTIES, difficulty) ? difficulty : 'normal';

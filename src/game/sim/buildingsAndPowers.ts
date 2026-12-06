@@ -624,7 +624,13 @@ export const buildingsAndPowersMethods = {
 
     if (powerId === 'emp_shockwave') {
       const hasEmpTower = this.buildings.some(
-        (b) => b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === 'emptower' && !b.poweredOff
+        (b) =>
+          b.team === team &&
+          b.hp > 0 &&
+          (b.buildProgress ?? 1.0) >= 1.0 &&
+          b.type === 'emptower' &&
+          !b.poweredOff &&
+          !b.lowPower
       );
       if (!hasEmpTower) return false;
 
@@ -638,7 +644,12 @@ export const buildingsAndPowersMethods = {
       const launcher =
         this.buildings.find(
           (b) =>
-            b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === 'emptower' && !b.poweredOff
+            b.team === team &&
+            b.hp > 0 &&
+            (b.buildProgress ?? 1.0) >= 1.0 &&
+            b.type === 'emptower' &&
+            !b.poweredOff &&
+            !b.lowPower
         ) ?? null;
 
       const killedSwarms = this._interceptProjectilesInRadius(gx, gz, radius + 2.0, team);
@@ -1981,7 +1992,7 @@ export const buildingsAndPowersMethods = {
             continue;
           }
         }
-        if (b.poweredOff || (b.requiresPower && ts.lowPower)) {
+        if (b.poweredOff || b.lowPower || (b.requiresPower && ts.lowPower)) {
           b.charge = Math.max(0, b.charge - dt * 1.5);
           continue;
         }

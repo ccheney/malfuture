@@ -118,6 +118,8 @@ interface SavedBuildingState {
   dispatchCooldown?: number;
   rallyPoint?: { x: number; z: number } | null;
   turretYaw?: number;
+  cooldown?: number;
+  charge?: number;
   kills?: number;
   wallTier?: number;
   wallMask?: number;
@@ -930,6 +932,8 @@ export const serializationMethods = {
         queue: null,
         trainingProgress: 0,
         turretYaw: b.turretYaw ?? 0,
+        cooldown: b.cooldown || 0,
+        charge: b.charge || 0,
         kills: b.kills || 0,
         wallTier: b.wallTier || 1,
         wallMask: b.wallMask || 0,
@@ -1368,9 +1372,9 @@ export const serializationMethods = {
           requiresPower: !!def.requiresPower,
           poweredOff: Boolean(sb.poweredOff),
           turretYaw: sb.turretYaw !== undefined && Number.isFinite(sb.turretYaw) ? sb.turretYaw : 0,
-          cooldown: 0,
+          cooldown: typeof sb.cooldown === 'number' && Number.isFinite(sb.cooldown) ? sb.cooldown : 0,
           recoil: 0,
-          charge: 0,
+          charge: typeof sb.charge === 'number' && Number.isFinite(sb.charge) ? sb.charge : 0,
           hitFlash: 0,
           empTimer: typeof sb.empTimer === 'number' && Number.isFinite(sb.empTimer) ? sb.empTimer : 0,
           kills: sb.kills || 0,
@@ -1675,7 +1679,12 @@ export const serializationMethods = {
     if (this.aiControllers && this.aiControllers.length > 0) {
       this.aiControllers = [];
       for (let i = 0; i < this.teams.length; i++) {
-        if (!this.teams[i].isHuman && this.teams[i].isAI !== false && !this.teams[i].isWaveDirector) {
+        if (
+          !this.teams[i].isHuman &&
+          this.teams[i].isAI !== false &&
+          !this.teams[i].isWaveDirector &&
+          !(this.gameMode === 'tactical_gauntlet' && !this.teams[i].isHuman)
+        ) {
           this.aiControllers.push(
             new AIController(this, i, { difficulty: this.teams[i].difficulty }) as unknown as SimAIController
           );
@@ -1755,6 +1764,10 @@ export const serializationMethods = {
       }
       if (snap.tacticalGauntlet) {
         this.tacticalGauntlet.restore(snap.tacticalGauntlet);
+      }
+      if (this.aiControllers.length > 0) {
+        this.aiControllers = this.aiControllers.filter((c) => !this.tacticalGauntlet?.isHostileTeam(c.team));
+        this.ai = this.aiControllers[0] || null;
       }
       this.tacticalGauntlet.markNetDirty();
     } else {

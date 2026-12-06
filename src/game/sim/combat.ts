@@ -689,6 +689,7 @@ export const combatMethods = {
         target.allianceTeam = this._getAlliance(u.team);
         target.repairing = false;
         target.poweredOff = false;
+        target.lowPower = false;
         target.cooldown = 0;
         u.engineerTargetId = null;
 
@@ -706,6 +707,9 @@ export const combatMethods = {
         this._influenceVersion = (this._influenceVersion || 0) + 1;
         this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
         this._updateWallConnections();
+        if (this.tacticalGauntlet?.active) {
+          this.tacticalGauntlet.onPowerGridChanged?.();
+        }
         this.recalculateEconomy();
         if (prevTeam === this.localTeam || u.team === this.localTeam) {
           this._rebuildInfluenceField();

@@ -428,6 +428,102 @@ export interface GauntletCheckpoint {
   reachedByTeam?: number | null;
   sectorId?: string;
   reinforcementType?: string;
+  reinforcementSquad?: string[];
+  grantNanoKit?: boolean;
+  skydropDelaySec?: number;
+}
+
+export type GauntletUnitRole = 'garrison' | 'patrol' | 'reserve' | 'boss';
+export type GauntletAlarmState = 'calm' | 'alerting' | 'alarmed';
+
+export interface GauntletSectorDef {
+  id: string;
+  label?: string;
+  tx?: number;
+  tz?: number;
+  x?: number;
+  z?: number;
+  radius?: number;
+  leashRadius?: number;
+  alarmDurationSec?: number;
+  powerBuildingIds?: number[];
+  defenseBuildingIds?: number[];
+}
+
+export interface GauntletPatrolRouteDef {
+  id: string;
+  sectorId: string;
+  points: Array<{ tx?: number; tz?: number; x?: number; z?: number }>;
+  leashRadius?: number;
+}
+
+export interface GauntletEnemyPlacementDef {
+  id?: string;
+  sectorId: string;
+  kind: 'unit' | 'building' | 'sleeper' | 'garrison_unit';
+  type: string;
+  team?: number;
+  tx?: number;
+  tz?: number;
+  x?: number;
+  z?: number;
+  yaw?: number;
+  role?: GauntletUnitRole;
+  stance?: 'hold' | 'guard' | 'aggressive' | string;
+  leashRadius?: number;
+  patrolRouteId?: string;
+  patrolPoints?: Array<{ tx?: number; tz?: number; x?: number; z?: number }>;
+  powerTag?: string;
+  linkedPowerTag?: string;
+  graceTimer?: number;
+  garrisonId?: number | string;
+}
+
+export interface GauntletPowerLinkDef {
+  id?: string;
+  sectorId?: string;
+  powerTag?: string;
+  powerBuildingIds?: number[];
+  defenseBuildingIds?: number[];
+}
+
+export interface GauntletCacheSpawnDef {
+  kind: string;
+  tx?: number;
+  tz?: number;
+  x?: number;
+  z?: number;
+  sectorId?: string;
+}
+
+export interface GauntletScript {
+  sectors?: GauntletSectorDef[];
+  patrolRoutes?: GauntletPatrolRouteDef[];
+  enemyPlacements?: GauntletEnemyPlacementDef[];
+  powerLinks?: GauntletPowerLinkDef[];
+  objectives?: Array<Partial<GauntletObjective>>;
+  checkpoints?: Array<Partial<GauntletCheckpoint>>;
+  caches?: GauntletCacheSpawnDef[];
+}
+
+export interface GauntletSectorSummary {
+  id: string;
+  label: string;
+  anchorX: number;
+  anchorZ: number;
+  radius: number;
+  leashRadius: number;
+  alarmDurationSec: number;
+  alarmState: GauntletAlarmState;
+  alarmTimer: number;
+  alarmTargetX: number | null;
+  alarmTargetZ: number | null;
+  reservesScrambled: boolean;
+  blackedOut: boolean;
+  lowPower: boolean;
+  powerBuildingIds: number[];
+  defenseBuildingIds: number[];
+  activeUnitCount: number;
 }
 
 export interface GauntletMedalThresholds {
@@ -1349,6 +1445,7 @@ export interface SimulationLike {
       attacker?: Array<{ tx: number; tz: number }>;
     };
     citadelBlueprint?: Record<string, unknown>;
+    gauntletScript?: GauntletScript | null;
     worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
     getHeightAtWorld?: (wx: number, wz: number) => number;
     geoVents?: Array<Record<string, any>>;
