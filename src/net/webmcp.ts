@@ -15,6 +15,7 @@ import type {
   BuildingState,
   CommandFailure,
   Crossing,
+  DoomsdayTelemetryState,
   GameModeId,
   Link,
   Place,
@@ -185,7 +186,7 @@ export interface FogViewLike {
 
 export interface WebMcpSimLike extends Omit<
   SimulationLike,
-  'fog' | 'getTeamFog' | 'map' | 'disasters' | 'worldMechanics'
+  'fog' | 'getTeamFog' | 'map' | 'disasters' | 'worldMechanics' | 'doomsday'
 > {
   fog?: FogViewLike | null;
   teamFogs?: Array<FogViewLike | null>;
@@ -240,6 +241,11 @@ export interface WebMcpSimLike extends Omit<
   waveSurvival?: {
     getSnapshot?: () => WaveSurvivalSnapshot;
     plannedComposition?: WaveCompositionPreviewItem[];
+    [key: string]: unknown;
+  } | null;
+  doomsday?: {
+    active?: boolean;
+    getState?: (viewerTeam?: number) => DoomsdayTelemetryState | null | undefined;
     [key: string]: unknown;
   } | null;
   disasters?: {
@@ -497,6 +503,8 @@ export interface WaveSurvivalWebMcpSummary {
   intelUnlocked: boolean;
   compositionPreview: WaveCompositionPreviewItem[] | null;
 }
+
+export type DoomsdayWebMcpSummary = DoomsdayTelemetryState;
 
 export interface WebMcpBridgeOptions {
   modelContext?: ModelContextBridgeLike | null;
@@ -935,6 +943,90 @@ export function buildWaveSurvivalWebMcpSummary(
     activeEvent: wsSnap.activeEvent ?? null,
     intelUnlocked,
     compositionPreview,
+  };
+}
+
+/** Builds the read-only Doomsday Protocol WebMCP summary (null outside `superweapon_race`). */
+export function buildDoomsdayWebMcpSummary(
+  sim: WebMcpSimLike | null | undefined,
+  localTeam: number = sim?.localTeam ?? 0,
+  ignoreFog = false
+): DoomsdayWebMcpSummary | null {
+  if (!sim || sim.gameMode !== 'superweapon_race' || !sim.doomsday) return null;
+  const viewerTeam = ignoreFog || localTeam < 0 ? -1 : localTeam;
+  const state = typeof sim.doomsday.getState === 'function' ? sim.doomsday.getState(viewerTeam) : null;
+  if (!state || state.active === false) return null;
+
+  const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
+  const maskPos = (revealed: boolean, x: number | null, z: number | null): { x: number | null; z: number | null } =>
+    revealed && x !== null && z !== null && Number.isFinite(x) && Number.isFinite(z)
+      ? { x: round1(x), z: round1(z) }
+      : { x: null, z: null };
+
+  return {
+    active: Boolean(state.active),
+    config: { ...state.config },
+    economyMult: round2(state.economyMult),
+    techTimeMult: round2(state.techTimeMult),
+    catalystCapLimit: state.catalystCapLimit ?? null,
+    strikeWindupSec: round2(state.strikeWindupSec),
+    elapsedSec: round2(state.elapsedSec),
+    globalTelemetry: Boolean(state.globalTelemetry),
+    teams: (state.teams || []).map((t) => ({
+      ...t,
+      nextReadySec: t.nextReadySec !== null ? round2(t.nextReadySec) : null,
+      wonderCountdownRemaining: t.wonderCountdownRemaining !== null ? round2(t.wonderCountdownRemaining) : null,
+      cannons: (t.cannons || []).map((c) => {
+        const revealed = Boolean(c.revealed);
+        const pos = maskPos(revealed, c.x, c.z);
+        return {
+          ...c,
+          cooldownRemaining: round2(c.cooldownRemaining),
+          fullCooldown: round2(c.fullCooldown),
+          revealed,
+          x: pos.x,
+          z: pos.z,
+        };
+      }),
+      wonders: (t.wonders || []).map((w) => {
+        const revealed = Boolean(w.revealed);
+        const pos = maskPos(revealed, w.x, w.z);
+        return {
+          ...w,
+          countdownRemaining: round2(w.countdownRemaining),
+          revealed,
+          x: pos.x,
+          z: pos.z,
+        };
+      }),
+    })),
+    pendingStrikes: (state.pendingStrikes || []).map((s) => {
+      const revealed = Boolean(s.revealed);
+      const pos = maskPos(revealed, s.x, s.z);
+      return {
+        ...s,
+        delayRemaining: round2(s.delayRemaining),
+        launchedAtSec: round2(s.launchedAtSec),
+        revealed,
+        x: pos.x,
+        z: pos.z,
+      };
+    }),
+    wonderVictory: {
+      ...state.wonderVictory,
+      timeLeft: round2(state.wonderVictory.timeLeft),
+    },
+    announcements: (state.announcements || []).map((a) => {
+      const revealed = Boolean(a.revealed);
+      const pos = maskPos(revealed, a.x, a.z);
+      return {
+        ...a,
+        time: round2(a.time),
+        revealed,
+        x: pos.x,
+        z: pos.z,
+      };
+    }),
   };
 }
 
@@ -1973,13 +2065,15 @@ export class WebMcpBridge {
         });
         const result = resolveMatchWinner(sim as unknown as Parameters<typeof resolveMatchWinner>[0]);
         const isSiege = sim.gameMode === 'siege_protocol';
+        const isDoomsday = sim.gameMode === 'superweapon_race';
         const waveSurvival = isSiege ? buildWaveSurvivalWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
+        const doomsday = isDoomsday ? buildDoomsdayWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
         return {
           ok: true,
           mapId,
           mapName: mapMeta?.name || sim.map?.name || mapId,
           mode: this._isOnline() ? 'multiplayer' : 'skirmish',
-          ...(isSiege ? { gameMode: sim.gameMode } : {}),
+          ...(isSiege || isDoomsday ? { gameMode: sim.gameMode } : {}),
           session,
           paused: Boolean(this._isPaused()),
           gameOver: Boolean(sim.gameOver),
@@ -2004,6 +2098,7 @@ export class WebMcpBridge {
           underAttack,
           alerts: ownAlerts,
           ...(waveSurvival ? { waveSurvival } : {}),
+          ...(doomsday ? { doomsday } : {}),
           teams: (sim.teams || []).map((t) => ({
             id: t.id,
             faction: t.faction,
@@ -3930,6 +4025,7 @@ export class WebMcpBridge {
         resolveSessionStatus(this._getSessionInfo(), { gameOver: Boolean(sim.gameOver), now: this._now() }),
       isPaused: () => Boolean(this._isPaused()),
       getWaveSurvival: (sim, team) => buildWaveSurvivalWebMcpSummary(sim, team, this._ignoreFog()),
+      getDoomsday: (sim, team) => buildDoomsdayWebMcpSummary(sim, team, this._ignoreFog()),
       runCommand: (cmd, payload, summary) => this._runCommand(cmd, payload, summary),
     });
     const chatTools = buildChatTools(this._chatLobbyContext());
