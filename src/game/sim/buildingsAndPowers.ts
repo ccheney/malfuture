@@ -15,6 +15,7 @@ import {
 } from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
 import type {
+  SimBuildingState,
   SimLaunchingRocket,
   SimOrbitalSat,
   SimRepairDrone,
@@ -556,7 +557,8 @@ export const buildingsAndPowersMethods = {
       return ts?.research?.has('upg_swarm_ai') ? (def.reducedCooldown ?? def.cooldown) : def.cooldown;
     }
     if (powerId === 'catalyst_strike') {
-      return def.cooldown * (this.relics?.getTeamBonuses?.(team)?.catalystCooldownMult ?? 1.0);
+      const baseCd = this.doomsday?.active ? this.doomsday.getCatalystBaseCooldownSec() : def.cooldown;
+      return baseCd * (this.relics?.getTeamBonuses?.(team)?.catalystCooldownMult ?? 1.0);
     }
     return def.cooldown;
   },
@@ -575,7 +577,9 @@ export const buildingsAndPowersMethods = {
     const ts = this.teams[team];
     const def = POWERS[powerId];
     if (!ts || !def) return false;
-    if ((ts.powerCooldowns[powerId] || 0) > 0) return false;
+    if (!(powerId === 'catalyst_strike' && this.doomsday?.active) && (ts.powerCooldowns[powerId] || 0) > 0) {
+      return false;
+    }
 
     const gx = clamp(Number.isFinite(wx) ? wx : WORLD_SIZE * 0.5, 1.0, WORLD_SIZE - 1.0);
     const gz = clamp(Number.isFinite(wz) ? wz : WORLD_SIZE * 0.5, 1.0, WORLD_SIZE - 1.0);
@@ -724,6 +728,9 @@ export const buildingsAndPowersMethods = {
 
     if (powerId === 'catalyst_strike') {
       if (ts.lowPower) return false;
+      if (this.doomsday?.active) {
+        return this.doomsday.launchCatalystStrike(team, gx, gz);
+      }
       const launcher = this.buildings.find(
         (b) =>
           b.team === team && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && b.type === 'superweapon' && !b.poweredOff
@@ -731,139 +738,151 @@ export const buildingsAndPowersMethods = {
       if (!launcher) return false;
 
       ts.powerCooldowns.catalyst_strike = this.getPowerFullCooldown(team, 'catalyst_strike');
-      const radius = def.radius ?? 7.5;
-      const baseDmg = def.damage ?? 420;
-      const gy = this.map.getHeightAtWorld(gx, gz);
-
-      // Orbital Catalyst beam & light FX
-      this.pushEffect({
-        type: 'catalyst_beam',
-        x: gx,
-        y: gy,
-        z: gz,
-        radius,
-        shake: 0.95,
-        life: 1.4,
-        maxLife: 1.4,
-      });
-      this.pushEffect({
-        type: 'voltaic_burst',
-        blastProfile: 'crystal_vitrix',
-        x: gx,
-        y: gy + 0.5,
-        z: gz,
-        radius,
-        big: true,
-        shake: 0.95,
-        life: 0.9,
-        maxLife: 0.9,
-      });
-      this.lights.push({
-        x: gx,
-        y: gy + 4.0,
-        z: gz,
-        r: 0.3,
-        g: 0.98,
-        b: 1.0,
-        intensity: 5.0,
-        radius: 18.0,
-        life: 0.35,
-        maxLife: 0.35,
-      });
-      this.pushAudioEvent('catalyst_strike', { x: gx, z: gz, team });
-      const catName = getDefName(POWERS.catalyst_strike, this._getTeamFactionId(team)).toUpperCase();
-      this.pushAlert('power', `${catName} INBOUND!`, gx, gz, team);
-      this.createCrater(gx, gz, 6.0, 1.55);
-      this._damageNearbyProps(gx, gz, radius + 1.5, baseDmg * 1.15, launcher);
-      this._damageGroundTrafficInRadius(gx, gz, radius + 2.0, baseDmg);
-      this._alertCivilians(gx, gz, 26);
-
-      // 420 AoE damage (r = 7.5) to enemy units & buildings
-      const matchedUnits = this._acquireAoeUnitsBuf();
-      try {
-        this._querySpatialUnits(gx, gz, radius + 2.5, true, matchedUnits);
-        for (let i = 0; i < matchedUnits.length; i++) {
-          const u = matchedUnits[i];
-          if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
-          const lim = radius + (u.radius || 0.5);
-          const dx = u.x - gx;
-          const dz = u.z - gz;
-          if (dx * dx + dz * dz <= lim * lim) {
-            const d = Math.hypot(dx, dz);
-            const falloff = 1.0 - 0.35 * clamp(d / radius, 0, 1);
-            this.damageUnit(u, baseDmg * falloff, launcher);
-          }
-        }
-      } finally {
-        this._releaseAoeUnitsBuf(matchedUnits);
-      }
-
-      const matchedBuildings = this._acquireAoeBuildingsBuf();
-      try {
-        this._querySpatialBuildings(gx, gz, radius + 5.0, matchedBuildings);
-        for (let i = 0; i < matchedBuildings.length; i++) {
-          const b = matchedBuildings[i];
-          if (!b || b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
-          const bRadius = Math.max(b.w, b.h) * 0.8;
-          const lim = radius + bRadius;
-          const dx = b.x - gx;
-          const dz = b.z - gz;
-          if (dx * dx + dz * dz <= lim * lim) {
-            const d = Math.hypot(dx, dz);
-            const falloff = 1.0 - 0.35 * clamp(d / lim, 0, 1);
-            this.damageBuilding(b, baseDmg * falloff, launcher, { projectile: 'catalyst' });
-          }
-        }
-      } finally {
-        this._releaseAoeBuildingsBuf(matchedBuildings);
-      }
-
-      // Detonate existing Voltaic crystals inside strike radius
-      const center = this.map.worldToTile(gx, gz);
-      const rTiles = Math.ceil(radius / TILE_SIZE);
-      for (let dz = -rTiles; dz <= rTiles; dz++) {
-        for (let dx = -rTiles; dx <= rTiles; dx++) {
-          const cx = center.tx + dx;
-          const cz = center.tz + dz;
-          if (!this.map.inBounds(cx, cz)) continue;
-          const w = this.map.tileToWorld(cx, cz);
-          if (Math.hypot(w.x - gx, w.z - gz) > radius) continue;
-          const idx = cz * MAP_SIZE + cx;
-          if (this.crystalSim.variant[idx] === CRYSTAL_VOLTAIC && this.crystalSim.amount[idx] > 0) {
-            const detCount = detonateCrystal(cx, cz, 1.25, this as unknown as CrystalSimLike);
-            if (detCount > 0) {
-              this.createCrater(w.x, w.z, 3.6, 0.52);
-              this._damageNearbyProps(w.x, w.z, 5.2, 65, launcher);
-            }
-          }
-        }
-      }
-
-      // Seed fresh volatile Voltaic crystals around impact
-      let seeded = 0;
-      this._ensureCrystalObstructGrid();
-      const obstructGrid = this.crystalObstructGrid || (this.pathfinder ? this.pathfinder.propGrid : null);
-      for (let dz = -2; dz <= 2 && seeded < 6; dz++) {
-        for (let dx = -2; dx <= 2 && seeded < 6; dx++) {
-          const cx = center.tx + dx;
-          const cz = center.tz + dz;
-          if (!this.crystalSim.canTileGrowCrystal(cx, cz, this.pathfinder.buildingGrid, obstructGrid, true)) continue;
-          const idx = cz * MAP_SIZE + cx;
-          this.crystalSim.roots[idx] = Math.max(this.crystalSim.roots[idx], 0.85);
-          if (this.crystalSim.amount[idx] === 0) {
-            this.crystalSim.amount[idx] = 28;
-            this.crystalSim.variant[idx] = CRYSTAL_VOLTAIC;
-            this.crystalSim.rootVariant[idx] = CRYSTAL_VOLTAIC;
-            this.crystalSim.growthScale[idx] = 0.4;
-            seeded++;
-          }
-        }
-      }
-      this.crystalSim.rebuildRenderData();
-      return true;
+      return this._resolveCatalystStrikeImpact(team, gx, gz, launcher);
     }
 
     return false;
+  },
+
+  _resolveCatalystStrikeImpact(
+    this: Simulation,
+    team: number,
+    gx: number,
+    gz: number,
+    launcher: SimBuildingState | null = null
+  ): boolean {
+    const def = POWERS.catalyst_strike;
+    const radius = def?.radius ?? 7.5;
+    const baseDmg = def?.damage ?? 420;
+    const gy = this.map.getHeightAtWorld(gx, gz);
+    const attacker = launcher ?? { team, kind: 'building', type: 'superweapon', kills: 0 };
+
+    // Orbital Catalyst beam & light FX
+    this.pushEffect({
+      type: 'catalyst_beam',
+      x: gx,
+      y: gy,
+      z: gz,
+      radius,
+      shake: 0.95,
+      life: 1.4,
+      maxLife: 1.4,
+    });
+    this.pushEffect({
+      type: 'voltaic_burst',
+      blastProfile: 'crystal_vitrix',
+      x: gx,
+      y: gy + 0.5,
+      z: gz,
+      radius,
+      big: true,
+      shake: 0.95,
+      life: 0.9,
+      maxLife: 0.9,
+    });
+    this.lights.push({
+      x: gx,
+      y: gy + 4.0,
+      z: gz,
+      r: 0.3,
+      g: 0.98,
+      b: 1.0,
+      intensity: 5.0,
+      radius: 18.0,
+      life: 0.35,
+      maxLife: 0.35,
+    });
+    this.pushAudioEvent('catalyst_strike', { x: gx, z: gz, team });
+    const catName = getDefName(POWERS.catalyst_strike, this._getTeamFactionId(team)).toUpperCase();
+    this.pushAlert('power', `${catName} INBOUND!`, gx, gz, team);
+    this.createCrater(gx, gz, 6.0, 1.55);
+    this._damageNearbyProps(gx, gz, radius + 1.5, baseDmg * 1.15, attacker);
+    this._damageGroundTrafficInRadius(gx, gz, radius + 2.0, baseDmg);
+    this._alertCivilians(gx, gz, 26);
+
+    // 420 AoE damage (r = 7.5) to enemy units & buildings
+    const matchedUnits = this._acquireAoeUnitsBuf();
+    try {
+      this._querySpatialUnits(gx, gz, radius + 2.5, true, matchedUnits);
+      for (let i = 0; i < matchedUnits.length; i++) {
+        const u = matchedUnits[i];
+        if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
+        const lim = radius + (u.radius || 0.5);
+        const dx = u.x - gx;
+        const dz = u.z - gz;
+        if (dx * dx + dz * dz <= lim * lim) {
+          const d = Math.hypot(dx, dz);
+          const falloff = 1.0 - 0.35 * clamp(d / radius, 0, 1);
+          this.damageUnit(u, baseDmg * falloff, attacker);
+        }
+      }
+    } finally {
+      this._releaseAoeUnitsBuf(matchedUnits);
+    }
+
+    const matchedBuildings = this._acquireAoeBuildingsBuf();
+    try {
+      this._querySpatialBuildings(gx, gz, radius + 5.0, matchedBuildings);
+      for (let i = 0; i < matchedBuildings.length; i++) {
+        const b = matchedBuildings[i];
+        if (!b || b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
+        const bRadius = Math.max(b.w, b.h) * 0.8;
+        const lim = radius + bRadius;
+        const dx = b.x - gx;
+        const dz = b.z - gz;
+        if (dx * dx + dz * dz <= lim * lim) {
+          const d = Math.hypot(dx, dz);
+          const falloff = 1.0 - 0.35 * clamp(d / lim, 0, 1);
+          this.damageBuilding(b, baseDmg * falloff, attacker, { projectile: 'catalyst' });
+        }
+      }
+    } finally {
+      this._releaseAoeBuildingsBuf(matchedBuildings);
+    }
+
+    // Detonate existing Voltaic crystals inside strike radius
+    const center = this.map.worldToTile(gx, gz);
+    const rTiles = Math.ceil(radius / TILE_SIZE);
+    for (let dz = -rTiles; dz <= rTiles; dz++) {
+      for (let dx = -rTiles; dx <= rTiles; dx++) {
+        const cx = center.tx + dx;
+        const cz = center.tz + dz;
+        if (!this.map.inBounds(cx, cz)) continue;
+        const w = this.map.tileToWorld(cx, cz);
+        if (Math.hypot(w.x - gx, w.z - gz) > radius) continue;
+        const idx = cz * MAP_SIZE + cx;
+        if (this.crystalSim.variant[idx] === CRYSTAL_VOLTAIC && this.crystalSim.amount[idx] > 0) {
+          const detCount = detonateCrystal(cx, cz, 1.25, this as unknown as CrystalSimLike);
+          if (detCount > 0) {
+            this.createCrater(w.x, w.z, 3.6, 0.52);
+            this._damageNearbyProps(w.x, w.z, 5.2, 65, attacker);
+          }
+        }
+      }
+    }
+
+    // Seed fresh volatile Voltaic crystals around impact
+    let seeded = 0;
+    this._ensureCrystalObstructGrid();
+    const obstructGrid = this.crystalObstructGrid || (this.pathfinder ? this.pathfinder.propGrid : null);
+    for (let dz = -2; dz <= 2 && seeded < 6; dz++) {
+      for (let dx = -2; dx <= 2 && seeded < 6; dx++) {
+        const cx = center.tx + dx;
+        const cz = center.tz + dz;
+        if (!this.crystalSim.canTileGrowCrystal(cx, cz, this.pathfinder.buildingGrid, obstructGrid, true)) continue;
+        const idx = cz * MAP_SIZE + cx;
+        this.crystalSim.roots[idx] = Math.max(this.crystalSim.roots[idx], 0.85);
+        if (this.crystalSim.amount[idx] === 0) {
+          this.crystalSim.amount[idx] = 28;
+          this.crystalSim.variant[idx] = CRYSTAL_VOLTAIC;
+          this.crystalSim.rootVariant[idx] = CRYSTAL_VOLTAIC;
+          this.crystalSim.growthScale[idx] = 0.4;
+          seeded++;
+        }
+      }
+    }
+    this.crystalSim.rebuildRenderData();
+    return true;
   },
 
   _buildTeamOrbitalLanes(this: Simulation, teamIndex: number): Array<[number, number, number, number]> {
@@ -1592,6 +1611,9 @@ export const buildingsAndPowersMethods = {
           if (b.type === 'sleeper') {
             this.sleepers?.registerSleeper?.(b);
           }
+          if (this.doomsday?.active) {
+            this.doomsday.onBuildingCompleted(b);
+          }
           this.pushEffect({
             type: 'build_slam',
             x: b.x,
@@ -1616,8 +1638,10 @@ export const buildingsAndPowersMethods = {
           if (b.team === (this.localTeam ?? 0)) {
             if (b.type === 'superweapon' && !ts?.lowPower && (ts?.powerCooldowns?.catalyst_strike || 0) <= 0) {
               this._prevLocalSuperweaponReady = true;
-              const catName = getDefName(POWERS.catalyst_strike, bFaction).toUpperCase();
-              this.pushAlertPing('superweapon', b.x, b.z, `${catName} READY`, 'superweapon_ready');
+              if (!this.doomsday?.active) {
+                const catName = getDefName(POWERS.catalyst_strike, bFaction).toUpperCase();
+                this.pushAlertPing('superweapon', b.x, b.z, `${catName} READY`, 'superweapon_ready');
+              }
             } else {
               this._emitAudioEvent({
                 kind: 'announce',

@@ -17,6 +17,7 @@ import {
   getSiegeTargetWaves,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
+  normalizeSuperweaponRaceConfig,
   normalizeGameModeId,
 } from './config.js';
 import { generateMap, resolveMapSeed } from './mapGen.js';
@@ -31,10 +32,11 @@ import { WorldMechanics } from './worldMechanics.js';
 import { DisasterSystem } from './disasterSystem.js';
 import { SleeperSystem } from './sleeperSystem.js';
 import { HazardSystem } from './hazardSystem.js';
-import { StrategySystem } from './strategySystem.js';
+import { StrategySystem, type WonderVictoryState } from './strategySystem.js';
 import { MonolithSiegeSystem } from './monolithSiegeSystem.js';
 import { WaveSurvivalSystem } from './waveSurvivalSystem.js';
 import { NomadicSystem } from './nomadicSystem.js';
+import { SuperweaponModeSystem } from './superweaponMode.js';
 import type {
   CommandFailure,
   BlueprintBuff,
@@ -57,6 +59,7 @@ import type {
   StrategyAdjacencyBonuses,
   StrategyDirectiveBonuses,
   StrategyDoctrineBonuses,
+  SuperweaponRaceConfig,
   TeamState,
   UnitState,
   WaveSurvivalSnapshot,
@@ -1241,6 +1244,7 @@ export interface SimStrategySystem {
   resetAiStances?: () => boolean;
   postBounty?: (team: number, targetTeam: unknown, amount: unknown) => boolean;
   wonderStages?: Record<number, number>;
+  wonderVictory?: WonderVictoryState;
   advanceWonder?: (team: number, wonderId: unknown) => boolean;
   getWonderBonuses?: (team: number) => {
     stage: number;
@@ -1313,6 +1317,8 @@ export interface SimulationOptions {
   siegeConfig?: Partial<SiegeConfig> | null;
   monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
+  superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
+  superweaponRaceConfig?: Partial<SuperweaponRaceConfig> | null;
   dayNightEnabled?: boolean;
   timeOfDay?: number;
   weatherEnabled?: boolean;
@@ -1328,9 +1334,11 @@ export class Simulation {
   siegeConfig: SiegeConfig | null;
   monolithSiegeConfig: MonolithSiegeConfig | null;
   nomadicConfig: NomadicConfig | null;
+  superweaponConfig: SuperweaponRaceConfig | null;
   waveSurvival: SimWaveSurvivalSystem | null;
   monolithSiege: MonolithSiegeSystem | null;
   nomadic: NomadicSystem | null;
+  doomsday: SuperweaponModeSystem | null;
   mutators: Record<string, unknown>;
   victoryReason: string | null;
   seed: number;
@@ -1518,6 +1526,8 @@ export class Simulation {
       siegeConfig = null,
       monolithSiegeConfig = null,
       nomadicConfig = null,
+      superweaponConfig = null,
+      superweaponRaceConfig = null,
     } = options;
 
     this.isNetClient = Boolean(isNetClient);
@@ -1526,9 +1536,14 @@ export class Simulation {
     this.monolithSiegeConfig =
       this.gameMode === 'monolith_siege' ? normalizeMonolithSiegeConfig(monolithSiegeConfig) : null;
     this.nomadicConfig = this.gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(nomadicConfig) : null;
+    this.superweaponConfig =
+      this.gameMode === 'superweapon_race'
+        ? normalizeSuperweaponRaceConfig(superweaponConfig ?? superweaponRaceConfig)
+        : null;
     this.waveSurvival = null;
     this.monolithSiege = null;
     this.nomadic = null;
+    this.doomsday = null;
     this.mutators = {
       ...MUTATOR_DEFAULTS,
       ...(mutators && typeof mutators === 'object' ? mutators : {}),
@@ -2025,6 +2040,9 @@ export class Simulation {
     if (this.gameMode === 'nomadic_mcv') {
       this.nomadic = new NomadicSystem(this);
     }
+    if (this.gameMode === 'superweapon_race') {
+      this.doomsday = new SuperweaponModeSystem(this);
+    }
     this._rebuildEntityIndexMaps();
     this._rebuildDiplomacyMatrices();
     this.recalculateEconomy();
@@ -2472,6 +2490,7 @@ export class Simulation {
       this.monolithSiege?.update(stepDt);
       this.waveSurvival?.update?.(stepDt);
       this.nomadic?.update(stepDt);
+      this.doomsday?.update(stepDt);
     }
 
     this._cleanupDead();

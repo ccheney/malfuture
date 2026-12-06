@@ -341,9 +341,10 @@ export const placementMethods = {
     }
 
     const wallUpgradeTarget = this.getWallReplacementTarget(team, type, tx, tz);
-    const capFail = this.nomadic?.getBuildingCapFailure?.(team, type, {
-      isWallUpgrade: Boolean(wallUpgradeTarget),
-    });
+    const capFail =
+      this.nomadic?.getBuildingCapFailure?.(team, type, {
+        isWallUpgrade: Boolean(wallUpgradeTarget),
+      }) || this.doomsday?.getCatalystCapFailure?.(team, type);
     if (capFail) {
       return capFail.code as PlacementFailureReason;
     }
@@ -542,6 +543,9 @@ export const placementMethods = {
         free,
       })
     ) {
+      return null;
+    }
+    if (this.doomsday?.active && !this.doomsday.canPlaceBuildingType(team, type, { free })) {
       return null;
     }
     if (options.ignoreInfluence) {
@@ -772,10 +776,11 @@ export const placementMethods = {
       (faction.buildSpeedMult ?? 1.0) *
       (this.relics?.getTeamBonuses?.(team)?.buildSpeedMult ?? 1.0) *
       this._getUnfairAiMult(team, 'buildRateMult');
+    const modeTimeMult = this.doomsday?.getBuildTimeMult?.('building', type) ?? 1.0;
     const buildDuration =
       options.buildDuration !== undefined && Number.isFinite(options.buildDuration)
         ? Math.max(0.2, options.buildDuration)
-        : Math.max(1.5, (def.buildTime || 6) / buildSpeedMult);
+        : Math.max(1.5, ((def.buildTime || 6) * modeTimeMult) / buildSpeedMult);
     const initialProgress = instant ? 1.0 : 0.0;
     const initialHp = instant ? maxHp : Math.max(25, Math.round(maxHp * 0.15));
     const hasDrones = type === 'hive' || (def.droneMax ?? 0) > 0;
@@ -924,6 +929,9 @@ export const placementMethods = {
     }
     if (instant && building.type === 'sleeper') {
       this.sleepers?.registerSleeper?.(building);
+    }
+    if (this.doomsday?.active) {
+      this.doomsday.onBuildingPlaced(building);
     }
     this.stats[team].buildingsBuilt++;
     this._influenceVersion = (this._influenceVersion || 0) + 1;

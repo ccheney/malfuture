@@ -754,13 +754,14 @@ export class StrategySystem {
     this.sabotages = {}; // buildingId -> { team, byTeam, timer }
     this.sapperCooldowns = {}; // unitId -> timer
     this.wonderStages = {}; // buildingId -> stage (1..3)
+    const wonderDur = this._getWonderVictoryDuration();
     this.wonderVictory = {
       active: false,
       team: -1,
       alliance: -1,
       buildingId: null,
-      timeLeft: WONDER_ASCENDANCE_DURATION,
-      duration: WONDER_ASCENDANCE_DURATION,
+      timeLeft: wonderDur,
+      duration: wonderDur,
     };
 
     this.marketPrice = MARKET_BASE_PRICE;
@@ -1194,6 +1195,13 @@ export class StrategySystem {
       const b = bMap ? bMap.get(dome.buildingId) : buildings.find((item) => item && item.id === dome.buildingId);
       if (!b || b.type !== 'aegis_dome' || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
       if (b.poweredOff || (b.empTimer || 0) > 1.5) continue;
+      if (
+        this.sim?.gameMode === 'superweapon_race' &&
+        b.requiresPower !== false &&
+        this.sim?.teams?.[b.team]?.lowPower
+      ) {
+        continue;
+      }
 
       const isSelf = buildingOrUnit === b || buildingOrUnit.id === b.id;
       const distSq = isSelf ? 0 : ((buildingOrUnit.x ?? 0) - b.x) ** 2 + ((buildingOrUnit.z ?? 0) - b.z) ** 2;
@@ -1704,7 +1712,8 @@ export class StrategySystem {
         const rigDef = UNITS[rig.type] as (typeof UNITS)[string] & { salvageBonus?: number };
         const rigBonus = 1 + (rigDef?.salvageBonus ?? 0);
         const baseAlloy = tow.targetKind === 'unit' ? 75 : tow.targetKind === 'hulk' ? 65 : 45;
-        const awardAlloy = Math.round(baseAlloy * doc.salvageMult * factionSalvage * rigBonus);
+        const doomsdayMult = sim?.doomsday?.getEconomyYieldMult?.() ?? 1.0;
+        const awardAlloy = Math.round(baseAlloy * doc.salvageMult * factionSalvage * rigBonus * doomsdayMult);
 
         if (typeof sim?.depositAlloy === 'function') {
           sim.depositAlloy(rig.team, awardAlloy, { silent: true });
@@ -2021,6 +2030,12 @@ export class StrategySystem {
     const wonderName = getDefName(BUILDINGS.wonder, fac).toUpperCase();
     this._emitPopup(`${wonderShort} STAGE ${nextStage}/3`, b.x, b.z, team, '#ffe866');
     this._emitAudio('wonder_stage', { team, buildingId: b.id, stage: nextStage, x: b.x, z: b.z });
+    (
+      this.sim?.doomsday as
+        | { onWonderStageAdvanced?: (team: number, b: StrategyBuildingLike, stage: number) => void }
+        | null
+        | undefined
+    )?.onWonderStageAdvanced?.(team, b, nextStage);
 
     if (nextStage >= 3) {
       this._activateWonderVictory(team, b, wonderName, wonderShort);
@@ -2060,6 +2075,17 @@ export class StrategySystem {
     };
   }
 
+  _getWonderVictoryDuration(): number {
+    if (this.sim?.gameMode === 'superweapon_race') {
+      const custom = this.sim?.superweaponConfig?.wonderCountdownSec;
+      if (typeof custom === 'number' && Number.isFinite(custom) && custom > 0) {
+        return custom;
+      }
+      return 150.0;
+    }
+    return WONDER_ASCENDANCE_DURATION;
+  }
+
   _activateWonderVictory(
     team: number,
     building: StrategyBuildingLike,
@@ -2073,12 +2099,14 @@ export class StrategySystem {
       return;
     }
     const alliance = this.sim?._getAlliance?.(team) ?? this.sim?.teams?.[team]?.allianceTeam ?? team;
+    const dur = this._getWonderVictoryDuration();
     if (!this.wonderVictory.active || this.wonderVictory.buildingId !== building.id) {
       this.wonderVictory.active = true;
       this.wonderVictory.team = team;
       this.wonderVictory.alliance = alliance;
       this.wonderVictory.buildingId = building.id;
-      this.wonderVictory.timeLeft = this.wonderVictory.duration;
+      this.wonderVictory.duration = dur;
+      this.wonderVictory.timeLeft = dur;
       this._netVer++;
       this.sim?.pushAlert?.('wonder', `${wonderName} ASCENDANCE COUNTDOWN INITIATED!`, building.x, building.z, team);
       this.sim?.pushAlertPing?.(
@@ -2116,11 +2144,13 @@ export class StrategySystem {
       (b) => b && b.id === this.wonderVictory.buildingId && b.hp > 0 && b.team === this.wonderVictory.team
     );
     if (!wonderBld) {
+      const dur = this._getWonderVictoryDuration();
       this.wonderVictory.active = false;
       this.wonderVictory.team = -1;
       this.wonderVictory.alliance = -1;
       this.wonderVictory.buildingId = null;
-      this.wonderVictory.timeLeft = this.wonderVictory.duration;
+      this.wonderVictory.duration = dur;
+      this.wonderVictory.timeLeft = dur;
       this._netVer++;
       return;
     }
@@ -2508,6 +2538,9 @@ export class StrategySystem {
     this.wonderStages = { ...(s.wonderStages || {}) };
     if (s.wonderVictory) {
       this.wonderVictory = { ...this.wonderVictory, ...s.wonderVictory };
+      if (s.wonderVictory.duration === undefined) {
+        this.wonderVictory.duration = this._getWonderVictoryDuration();
+      }
     }
     this.marketPrice =
       s.marketPrice !== undefined && Number.isFinite(s.marketPrice) ? s.marketPrice : MARKET_BASE_PRICE;
@@ -2706,15 +2739,17 @@ export class StrategySystem {
       }
     }
     if (Array.isArray(d.wonderVictory)) {
+      const dur = this._getWonderVictoryDuration();
+      this.wonderVictory.duration = dur;
       if (d.wonderVictory[0]) {
         this.wonderVictory.active = true;
         this.wonderVictory.team = d.wonderVictory[1] ?? -1;
         this.wonderVictory.alliance = d.wonderVictory[2] ?? -1;
         this.wonderVictory.buildingId = d.wonderVictory[3] ?? null;
-        this.wonderVictory.timeLeft = d.wonderVictory[4] ?? this.wonderVictory.duration;
+        this.wonderVictory.timeLeft = d.wonderVictory[4] ?? dur;
       } else {
         this.wonderVictory.active = false;
-        this.wonderVictory.timeLeft = this.wonderVictory.duration;
+        this.wonderVictory.timeLeft = dur;
       }
     }
     if (Array.isArray(d.bounties)) {

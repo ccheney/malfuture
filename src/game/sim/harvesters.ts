@@ -453,6 +453,7 @@ export const harvesterMethods = {
         const payout = Math.round(
           (u.cargoValue || 0) *
             (this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0) *
+            (this.doomsday?.getEconomyYieldMult?.() ?? 1.0) *
             this._getUnfairAiMult(u.team, 'incomeMult')
         );
         u.cargo = 0;
@@ -895,7 +896,8 @@ export const harvesterMethods = {
       if (u.unloadTimer >= (u.unloadTime || 2.8)) {
         const faction = this.getFaction(u.team);
         const docSalMult = this.strategy?.getDoctrineBonuses?.(u.team)?.salvageMult ?? 1.0;
-        const yieldMult = this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0;
+        const yieldMult =
+          (this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0) * (this.doomsday?.getEconomyYieldMult?.() ?? 1.0);
         const payout = Math.round(
           (u.cargo || 0) *
             yieldMult *

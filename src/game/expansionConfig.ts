@@ -20,6 +20,9 @@ import type {
   SiegeDefeatRule,
   SiegeDifficulty,
   SiegeVariant,
+  SuperweaponCatalystCap,
+  SuperweaponEconomyPace,
+  SuperweaponRaceConfig,
   WaveThreatClass,
 } from './types.js';
 
@@ -1012,7 +1015,7 @@ export function normalizeMonolithSiegeConfig(raw?: Partial<MonolithSiegeConfig> 
 }
 
 export function normalizeGameModeId(raw: unknown): GameModeId {
-  if (raw === 'siege_protocol' || raw === 'monolith_siege' || raw === 'nomadic_mcv') {
+  if (raw === 'siege_protocol' || raw === 'monolith_siege' || raw === 'nomadic_mcv' || raw === 'superweapon_race') {
     return raw;
   }
   return 'skirmish';
@@ -1099,5 +1102,83 @@ export function normalizeNomadicConfig(raw?: Partial<NomadicConfig> | null): Nom
     buildingCap,
     packDurationSec,
     salvageRefundMult,
+  };
+}
+
+export const SUPERWEAPON_RACE_CONFIG = {
+  defaults: {
+    economyPace: 'fast' as SuperweaponEconomyPace,
+    catalystCap: 2 as SuperweaponCatalystCap,
+    catalystCooldownSec: 45,
+    wonderCountdownSec: 150,
+    globalTelemetry: true,
+  },
+  economyPaces: {
+    fast: {
+      id: 'fast' as SuperweaponEconomyPace,
+      label: 'Fast Arms-Race (1.75×)',
+      economyMult: 1.75,
+      techTimeMult: 0.6,
+    },
+    overdrive: {
+      id: 'overdrive' as SuperweaponEconomyPace,
+      label: 'Overdrive (2.25×)',
+      economyMult: 2.25,
+      techTimeMult: 0.6,
+    },
+  },
+  catalystCaps: [1, 2, 'unlimited'] as readonly SuperweaponCatalystCap[],
+  wonderCountdowns: [120, 150, 240] as readonly number[],
+  strikeWindupSec: 2.5,
+  limits: {
+    minCatalystCooldownSec: 15,
+    maxCatalystCooldownSec: 180,
+    minWonderCountdownSec: 60,
+    maxWonderCountdownSec: 360,
+  },
+} as const;
+
+export function getSuperweaponEconomyMult(pace: SuperweaponEconomyPace | undefined | null): number {
+  if (pace === 'overdrive') return SUPERWEAPON_RACE_CONFIG.economyPaces.overdrive.economyMult;
+  return SUPERWEAPON_RACE_CONFIG.economyPaces.fast.economyMult;
+}
+
+export function getSuperweaponTechTimeMult(pace: SuperweaponEconomyPace | undefined | null): number {
+  if (pace === 'overdrive') return SUPERWEAPON_RACE_CONFIG.economyPaces.overdrive.techTimeMult;
+  return SUPERWEAPON_RACE_CONFIG.economyPaces.fast.techTimeMult;
+}
+
+export function getSuperweaponCatalystCapLimit(cap: SuperweaponCatalystCap | undefined | null): number | null {
+  if (cap === 'unlimited') return null;
+  if (cap === 1) return 1;
+  return 2;
+}
+
+export function normalizeSuperweaponRaceConfig(raw?: Partial<SuperweaponRaceConfig> | null): SuperweaponRaceConfig {
+  const def = SUPERWEAPON_RACE_CONFIG.defaults;
+  const lim = SUPERWEAPON_RACE_CONFIG.limits;
+  const economyPace: SuperweaponEconomyPace =
+    raw?.economyPace === 'fast' || raw?.economyPace === 'overdrive' ? raw.economyPace : def.economyPace;
+  const catalystCap: SuperweaponCatalystCap =
+    raw?.catalystCap === 1 || raw?.catalystCap === 2 || raw?.catalystCap === 'unlimited'
+      ? raw.catalystCap
+      : def.catalystCap;
+  const rawCd = raw?.catalystCooldownSec;
+  const catalystCooldownSec =
+    typeof rawCd === 'number' && Number.isFinite(rawCd)
+      ? Math.round(Math.max(lim.minCatalystCooldownSec, Math.min(lim.maxCatalystCooldownSec, rawCd)) * 100) / 100
+      : def.catalystCooldownSec;
+  const rawWonder = raw?.wonderCountdownSec;
+  const wonderCountdownSec =
+    typeof rawWonder === 'number' && Number.isFinite(rawWonder)
+      ? Math.round(Math.max(lim.minWonderCountdownSec, Math.min(lim.maxWonderCountdownSec, rawWonder)) * 100) / 100
+      : def.wonderCountdownSec;
+  const globalTelemetry = raw?.globalTelemetry !== undefined ? Boolean(raw.globalTelemetry) : def.globalTelemetry;
+  return {
+    economyPace,
+    catalystCap,
+    catalystCooldownSec,
+    wonderCountdownSec,
+    globalTelemetry,
   };
 }

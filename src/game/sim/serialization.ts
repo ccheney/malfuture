@@ -11,6 +11,7 @@ import {
   CRYSTAL_CONFIG,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
+  normalizeSuperweaponRaceConfig,
   normalizeGameModeId,
   normalizeSiegeConfig,
 } from '../config.js';
@@ -22,9 +23,11 @@ import {
   type NomadicConfig,
   type SiegeConfig,
   type SiegeRole,
+  type SuperweaponRaceConfig,
 } from '../types.js';
 import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
 import { NomadicSystem } from '../nomadicSystem.js';
+import { SuperweaponModeSystem } from '../superweaponMode.js';
 import { versionMismatchError } from '../versionRefusal.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
 import { AIController } from '../ai.js';
@@ -310,6 +313,8 @@ interface SavedSnapshot {
   monolithSiege?: Record<string, unknown> | null;
   nomadicConfig?: NomadicConfig | null;
   nomadic?: Record<string, unknown> | null;
+  superweaponConfig?: SuperweaponRaceConfig | null;
+  doomsday?: Record<string, unknown> | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
@@ -826,6 +831,7 @@ export const serializationMethods = {
       this.monolithSiege,
       this.waveSurvival,
       this.nomadic,
+      this.doomsday,
     ]) {
       (sys as { markNetDirty?: () => void } | null | undefined)?.markNetDirty?.();
     }
@@ -1102,6 +1108,8 @@ export const serializationMethods = {
       monolithSiege: this.monolithSiege?.serialize?.() || null,
       nomadicConfig: this.nomadicConfig ? { ...this.nomadicConfig } : null,
       nomadic: this.nomadic?.serialize?.() || null,
+      superweaponConfig: this.superweaponConfig ? { ...this.superweaponConfig } : null,
+      doomsday: this.doomsday?.serialize?.() || null,
       victoryReason: this.victoryReason || null,
       relics: this.relics?.serialize?.() || null,
       caches: this.caches?.serialize?.() || null,
@@ -1150,6 +1158,8 @@ export const serializationMethods = {
     this.monolithSiegeConfig =
       this.gameMode === 'monolith_siege' ? normalizeMonolithSiegeConfig(snap.monolithSiegeConfig) : null;
     this.nomadicConfig = this.gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(snap.nomadicConfig) : null;
+    this.superweaponConfig =
+      this.gameMode === 'superweapon_race' ? normalizeSuperweaponRaceConfig(snap.superweaponConfig) : null;
 
     // 1. Restore teams & stats
     if (Array.isArray(snap.teams) && snap.teams.length > 0) {
@@ -1719,6 +1729,17 @@ export const serializationMethods = {
       }
     } else {
       this.nomadic = null;
+    }
+    if (this.gameMode === 'superweapon_race') {
+      if (!this.doomsday) {
+        this.doomsday = new SuperweaponModeSystem(this, { skipInit: true });
+      }
+      if (snap.doomsday) {
+        this.doomsday.restore(snap.doomsday);
+      }
+      this.doomsday.markNetDirty();
+    } else {
+      this.doomsday = null;
     }
     this.pathfinder?.invalidateReachabilityCache?.();
     this._updateFog();
