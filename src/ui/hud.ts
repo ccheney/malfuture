@@ -3813,7 +3813,9 @@ export class HUDController {
     const popUsage = kind === 'unit' && typeof sim?.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
     const popBlocked = Boolean(
-      popUsage && (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? 120)
+      popUsage &&
+      (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? 120) &&
+      !sim?.isMcvPopCapExempt?.(playerTeam, def.id)
     );
     const doneItem = kind === 'research' && isResearchDone(def.id);
     const isReady = team.readyBuilding === def.id;
@@ -4958,6 +4960,8 @@ export class HUDController {
     const popUsage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     const popUsedQueued = popUsage ? (popUsage.used || 0) + (popUsage.queued || 0) : 0;
     const popCap = popUsage ? (popUsage.cap ?? 120) : 120;
+    // With no yard the cap is 0, but the one MCV that rebuilds it stays trainable (sim rule).
+    const mcvPopExempt = Boolean(sim.isMcvPopCapExempt?.(playerTeam, 'mcv'));
 
     if (this._compactLockedCats && this.productionGrid) {
       let lockSig = `${this.activeTab}:`;
@@ -5004,7 +5008,12 @@ export class HUDController {
       const costText = `$${effCost}`;
       const alloyText = effAlloyCost > 0 ? `${effAlloyCost}A` : '';
       const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
-      const isPopCapped = Boolean(kind === 'unit' && popUsage && popUsedQueued + popCost > popCap);
+      const isPopCapped = Boolean(
+        kind === 'unit' &&
+        popUsage &&
+        popUsedQueued + popCost > popCap &&
+        !(mcvPopExempt && (def.id === 'mcv' || def.isMcv))
+      );
 
       let pct = 0;
       let count = 0;

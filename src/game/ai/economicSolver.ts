@@ -1939,8 +1939,10 @@ export class AIEconomicSolver {
       if (!uDef) return false;
       const isEconWorker = uType === 'harvester' || uType === 'salvager' || Boolean(uDef.isSalvager);
       const popCost = uDef.popCost ?? 1;
-      if (popUsage && popUsedTotal + popCost > popCap) return false;
-      if (!isEconWorker && isPopCapped) return false;
+      // Same rule as the sim: without a yard, one MCV may be queued past the cap (it rebuilds the cap).
+      const mcvPopExempt = Boolean(this.sim?.isMcvPopCapExempt?.(this.team, uType));
+      if (!mcvPopExempt && popUsage && popUsedTotal + popCost > popCap) return false;
+      if (!mcvPopExempt && !isEconWorker && isPopCapped) return false;
       if (!this.sim?.canQueueProduction?.(this.team, category, uType)) return false;
       if (uType === 'harvester') return true;
       if (isEconWorker && totalSalvagers < completedExtractors) return true;

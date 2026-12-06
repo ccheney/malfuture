@@ -538,6 +538,7 @@ export interface AISimulationLike {
   ) => Array<{ tx: number; tz: number; radiusTiles?: number; kind?: string; sourceType?: string }>;
   isInBuildInfluence?: (team: number, tx: number, tz: number, w?: number, h?: number) => boolean;
   getPopUsage?: (team: number) => { used?: number; queued?: number; cap?: number; maxCap?: number } | null;
+  isMcvPopCapExempt?: (team: number, type: string) => boolean;
   hasPrereqs?: (team: number, prereq: string[]) => boolean;
   canPlaceBuilding?: (team: number, type: string, tx: number, tz: number) => boolean;
   placeBuilding?: (team: number, type: string, tx: number, tz: number) => AIBuildingState | null | false;

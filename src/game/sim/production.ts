@@ -16,6 +16,11 @@ import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.j
 import type { CommandFailure } from '../types.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 
+/** True for the Mobile Construction Vehicle (it deploys into a Construction Yard). */
+export function isMcvType(type: string | null | undefined): boolean {
+  return type === 'mcv' || Boolean(type && UNITS[type]?.isMcv);
+}
+
 const PRODUCTION_LANES: ReadonlyArray<readonly [string, string]> = [
   ['droid', 'droidbay'],
   ['vehicle', 'factory'],
@@ -74,6 +79,43 @@ export const productionMethods = {
 
   canQueueProduction(this: Simulation, team: number, category: string, type: string): boolean {
     return this.getProductionFailureReason(team, category, type) === null;
+  },
+
+  /**
+   * True when `team` is stranded without a base: it has no Construction Yard in any state (finished,
+   * deploying or packing) and no live MCV. The population cap is 0 then, and the MCV is the only way
+   * back to a cap above 0. Read-only and derived from buildings and units alone (nothing saved).
+   */
+  _needsMcvRecovery(this: Simulation, team: number): boolean {
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (b && b.team === team && b.hp > 0 && b.type === 'yard') return false;
+    }
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (u && u.team === team && u.hp > 0 && isMcvType(u.type)) return false;
+    }
+    return true;
+  },
+
+  /**
+   * True when `team` may queue an MCV past the population cap: it needs one to recover (see
+   * `_needsMcvRecovery`) and has no MCV in its queues yet, so at most one is queued or in flight. A
+   * guest's pending (unconfirmed) entry does not count, as in `getPopUsage`. Every other unit stays
+   * held by the cap. Read-only.
+   */
+  isMcvPopCapExempt(this: Simulation, team: number, type: string): boolean {
+    if (!isMcvType(type)) return false;
+    const ts = this.teams[team];
+    if (!ts || !this._needsMcvRecovery(team)) return false;
+    for (const cat of ['droid', 'vehicle'] as const) {
+      const q = ts.queues?.[cat] || [];
+      for (let i = 0; i < q.length; i++) {
+        if ((q[i] as { _optCreatedAt?: number })._optCreatedAt !== undefined) continue;
+        if (isMcvType(q[i].type)) return false;
+      }
+    }
+    return true;
   },
 
   /** The prerequisites in `prereqs` that `team` does not have yet (read-only). */
@@ -135,13 +177,15 @@ export const productionMethods = {
     } else {
       laneCount = catQueue.length;
     }
-    if (laneCount >= maxQueue) return { code: 'QUEUE_FULL', have: laneCount, need: maxQueue };
+    // A team without a yard may queue one MCV past the cap, even behind a lane of units the cap holds.
+    const mcvExempt = this.isMcvPopCapExempt(team, type);
+    if (laneCount >= maxQueue && !mcvExempt) return { code: 'QUEUE_FULL', have: laneCount, need: maxQueue };
     if (!this.hasPrereqs(team, def.prereq)) {
       return { code: 'MISSING_PREREQ', missing: this._missingPrereqs(team, def.prereq) };
     }
     const popCost = def.popCost ?? 1;
     const pop = this.getPopUsage(team);
-    if (pop.used + pop.queued + popCost > pop.cap) {
+    if (!mcvExempt && pop.used + pop.queued + popCost > pop.cap) {
       return { code: 'POP_CAP', have: pop.cap - pop.used - pop.queued, need: popCost };
     }
     return this._fundsFailure(
@@ -186,7 +230,7 @@ export const productionMethods = {
           const uDefCheck = UNITS[type];
           const popCost = uDefCheck?.popCost ?? 1;
           const pop = this.getPopUsage(team);
-          if (pop.used + pop.queued + popCost > pop.cap) {
+          if (!this.isMcvPopCapExempt(team, type) && pop.used + pop.queued + popCost > pop.cap) {
             if (this._simInitialized && this.time - (this._popCapWarnAt ?? -999) >= 3.0) {
               this._popCapWarnAt = this.time;
               const yard = this.buildings.find((b) => b.team === team && b.type === 'yard' && b.hp > 0);
@@ -585,6 +629,19 @@ export const productionMethods = {
           }
         }
         if (activeIdx < 0) continue;
+        // Without a yard the cap is 0 and holds every unit at the head of the lane, so a queued MCV
+        // (the way back to a cap) builds first. The queue order itself is left alone.
+        let mcvIdx = -1;
+        for (let qi = activeIdx; qi < q.length; qi++) {
+          if (!isMcvType(q[qi].type)) continue;
+          const needTrainer = UNITS[q[qi].type]?.trainer || (cat === 'droid' ? 'droidbay' : 'factory');
+          if (needTrainer === trainerType) {
+            mcvIdx = qi;
+            break;
+          }
+        }
+        const mcvRecovery = mcvIdx >= 0 && this._needsMcvRecovery(t);
+        if (mcvRecovery) activeIdx = mcvIdx;
 
         const trainers = this._collectOnlineTrainers(t, trainerType, this._onlineTrainersBuf, true);
         if (trainers.length === 0) continue;
@@ -600,7 +657,7 @@ export const productionMethods = {
           const uDef = UNITS[item.type];
           const popCost = uDef?.popCost ?? 1;
           const pop = this.getPopUsage(t);
-          if (pop.used + popCost > pop.cap) {
+          if (!mcvRecovery && pop.used + popCost > pop.cap) {
             item.progress = item.buildTime;
             continue;
           }
