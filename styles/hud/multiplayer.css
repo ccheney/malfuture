@@ -238,7 +238,7 @@
   transform: rotate(180deg);
 }
 
-#front-multiplayer .mp-sdp-drawer {
+#front-multiplayer .mp-sdp-drawer:not([hidden]) {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -537,8 +537,14 @@
 .mp-vr[hidden],
 .mp-rb-seg[hidden],
 .mp-obs-label[hidden],
+.mp-pill[hidden],
+#mp-snap-badge[hidden],
 .mp-sdp-drawer[hidden],
+#front-multiplayer .mp-sdp-drawer[hidden],
+#mp-sdp-drawer[hidden],
 .mp-chat-panel[hidden],
+.fs-col-commanders #mp-chat-panel.fc-chat[hidden],
+#mp-chat-panel[hidden],
 .mp-footer-hint[hidden],
 .mp-ready-count[hidden],
 #mp-callsign-live-dock[hidden],
@@ -789,7 +795,7 @@
   font-size: 13px;
 }
 
-.mp-sdp-drawer {
+.mp-sdp-drawer:not([hidden]) {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
@@ -927,7 +933,7 @@
 }
 
 /* Lobby Comms (#mp-chat-panel inside .fs-col-commanders) */
-.fs-col-commanders #mp-chat-panel.fc-chat {
+.fs-col-commanders #mp-chat-panel.fc-chat:not([hidden]) {
   display: flex;
   flex-direction: column;
   margin: auto 16px 14px;

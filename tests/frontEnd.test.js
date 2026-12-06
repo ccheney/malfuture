@@ -126,6 +126,7 @@ function makeFakeElement(tag = 'div', id = '') {
     title: '',
     setAttribute(k, v) {
       attrs.set(k, String(v));
+      if (k === 'type') this.type = String(v);
       if (k === 'tabindex') this.tabIndex = Number(v);
       if (k === 'hidden') this.hidden = true;
       if (k.startsWith('data-')) {
@@ -1390,6 +1391,231 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
           }
         }
       }
+    }
+  });
+
+  test('CSS [hidden] always wins over front-end display rules and 1280px 6P steppers fit without truncation', () => {
+    const mpCss = read('styles', 'hud', 'multiplayer.css');
+    const mapsCss = read('styles', 'hud', 'lobbyMaps.css');
+    const responsive = read('styles', 'hud', 'responsive.css');
+
+    // Specific high-specificity [hidden] conflicts fixed cleanly
+    assert.match(mpCss, /#front-multiplayer \.mp-sdp-drawer:not\(\[hidden\]\)\s*\{/);
+    assert.doesNotMatch(mpCss, /#front-multiplayer \.mp-sdp-drawer\s*\{/);
+    assert.match(mpCss, /\.mp-sdp-drawer:not\(\[hidden\]\)\s*\{/);
+    assert.match(mpCss, /\.fs-col-commanders #mp-chat-panel\.fc-chat:not\(\[hidden\]\)\s*\{/);
+    assert.doesNotMatch(mpCss, /\.fs-col-commanders #mp-chat-panel\.fc-chat\s*\{[\s\S]*?display:\s*flex;/);
+    assert.match(mpCss, /\.mp-pill\[hidden\]/);
+    assert.match(mpCss, /#mp-snap-badge\[hidden\]/);
+    assert.match(mpCss, /#front-multiplayer \.mp-sdp-drawer\[hidden\]/);
+    assert.match(mpCss, /#mp-sdp-drawer\[hidden\]/);
+    assert.match(mpCss, /\.fs-col-commanders #mp-chat-panel\.fc-chat\[hidden\]/);
+    assert.match(mpCss, /#mp-chat-panel\[hidden\]/);
+    assert.match(mapsCss, /\.lobby-select\[hidden\]/);
+
+    // Audit all front-end CSS files: every selector setting display != none on a [hidden]-controllable
+    // front-end container must either include :not([hidden]) or be beaten by a matching [hidden] { display: none } rule
+    const frontCssFiles = [
+      'styles/hud/multiplayer.css',
+      'styles/hud/lobbyMaps.css',
+      'styles/hud/lobbyRosterSettings.css',
+      'styles/hud/frontMenu.css',
+      'styles/hud/frontSetup.css',
+      'styles/hud/responsive.css',
+    ];
+    const calcSpec = (sel) => {
+      let s = sel.replace(/:where\([^)]*\)/g, '').replace(/:not\(([^)]*)\)/g, ' $1 ');
+      const ids = (s.match(/#[\w-]+/g) || []).length;
+      s = s.replace(/#[\w-]+/g, ' ');
+      const clsAttr = (s.match(/\.[\w-]+|\[[^\]]+\]|:[a-zA-Z-]+(\([^)]*\))?/g) || []).length;
+      s = s.replace(/\.[\w-]+|\[[^\]]+\]|:[a-zA-Z-]+(\([^)]*\))?/g, ' ');
+      const tags = (s.match(/\b[a-zA-Z][\w-]*/g) || []).length;
+      return [ids, clsAttr, tags];
+    };
+    const cmpSpec = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+    const allRules = [];
+    let order = 0;
+    for (const file of frontCssFiles) {
+      const clean = read(...file.split('/')).replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const m of clean.matchAll(/([^{}@]+)\{([^{}]+)\}/g)) {
+        const disp = m[2].match(/display\s*:\s*([^;!}]+)(!important)?/i);
+        if (!disp) continue;
+        for (const sel of splitTopLevelSelectors(m[1])) {
+          allRules.push({
+            file,
+            order: order++,
+            sel,
+            display: disp[1].trim(),
+            important: Boolean(disp[2]),
+            spec: calcSpec(sel),
+          });
+        }
+      }
+    }
+    const hiddenContainers = [
+      { name: '#front-menu', tokens: ['#front-menu', '.front-menu'] },
+      { name: '#match-setup', tokens: ['#match-setup', '.front-setup'] },
+      { name: '#front-maps', tokens: ['#front-maps', '.maps-view', '.fm-subview'] },
+      { name: '#front-multiplayer', tokens: ['#front-multiplayer', '.mp-view', '.fm-subview'] },
+      { name: '#front-continue', tokens: ['#front-continue', '.fm-cont'] },
+      { name: '#mp-bar', tokens: ['#mp-bar', '.mp-bar'] },
+      { name: '#mp-live-bar', tokens: ['#mp-live-bar', '.mp-rb', '.mp-row'] },
+      { name: '#mp-snap-badge', tokens: ['#mp-snap-badge', '.mp-pill'] },
+      { name: '#mp-public-group', tokens: ['#mp-public-group', '.mp-rb-seg'] },
+      { name: '#mp-sdp-drawer', tokens: ['#mp-sdp-drawer', '.mp-sdp-drawer'] },
+      { name: '#lobby-roster-comms-tabs', tokens: ['#lobby-roster-comms-tabs', '.fc-roster-comms-tabs'] },
+      { name: '#mp-chat-panel', tokens: ['#mp-chat-panel', '.mp-chat-panel', '.fc-chat'] },
+      { name: '#lobby-faction-brief', tokens: ['#lobby-faction-brief', '.fc-fb'] },
+      { name: '#lobby-setup-pane', tokens: ['#lobby-setup-pane', '.lobby-left-pane'] },
+      { name: '#lobby-mutators-pane', tokens: ['#lobby-mutators-pane', '.lobby-left-pane'] },
+      { name: '#maps-detail-map', tokens: ['#maps-detail-map', '.maps-detail-map'] },
+      { name: '#lobby-procedural-panel', tokens: ['#lobby-procedural-panel', '.maps-proc-panel'] },
+      { name: '.lobby-select', tokens: ['.lobby-select'] },
+    ];
+    for (const target of hiddenContainers) {
+      const matchesTarget = (sel) => {
+        const last = sel.split(/\s+/).pop() || '';
+        return target.tokens.some((tok) => last.includes(tok));
+      };
+      const showRules = allRules.filter(
+        (r) => r.display !== 'none' && !r.sel.includes(':not([hidden])') && matchesTarget(r.sel)
+      );
+      const hideRules = allRules.filter(
+        (r) =>
+          r.display === 'none' &&
+          r.sel.includes('[hidden]') &&
+          !r.sel.includes(':not([hidden])') &&
+          matchesTarget(r.sel)
+      );
+      assert.ok(hideRules.length > 0, `${target.name} has an explicit [hidden] { display: none } rule`);
+      for (const show of showRules) {
+        const beaten = hideRules.some(
+          (hide) =>
+            hide.important ||
+            (!show.important &&
+              (cmpSpec(hide.spec, show.spec) > 0 || (cmpSpec(hide.spec, show.spec) === 0 && hide.order > show.order)))
+        );
+        assert.ok(beaten, `${target.name}: "${show.sel}" (${show.file}) must not override [hidden]`);
+      }
+    }
+
+    // 1280x720 (@media (max-width: 1420px)): wider team/role & difficulty stepper tracks and 18px chevrons
+    const narrow1420 = extractMediaBlock(responsive, '@media (max-width: 1420px)');
+    assert.match(
+      narrow1420,
+      /#match-setup \.fs-col-commanders \.lobby-slot-row\.fc-rr\s*\{[\s\S]*?grid-template-columns:\s*3px 18px minmax\(0,\s*1fr\) 138px 114px 102px;/
+    );
+    assert.match(narrow1420, /#match-setup \.fs-col-commanders \.fc-stp-btn\s*\{\s*width:\s*18px;\s*\}/);
+
+    const short850 = extractMediaBlock(responsive, '@media (max-height: 850px)');
+    assert.match(
+      short850,
+      /#match-setup\[data-room='true'\] #lobby-col-roster\[data-compact-panel='comms'\] \.fc-col-body\s*\{\s*overflow:\s*hidden;/
+    );
+  });
+
+  test('Map Browser cancel reverts procedural edits even when procedural.enabled starts true, Siege clamps to 4P, and openMultiplayerJoin skips hidden focus', () => {
+    const dom = installFrontEndHarness();
+    try {
+      const dialogs = new DialogsController();
+      dialogs.openSkirmish({ view: 'setup' });
+
+      // When procedural.enabled starts false, selecting Custom Seed + 6P and cancelling reverts everything
+      assert.equal(dialogs.lobbyState.procedural.enabled, false);
+      assert.equal(dialogs.lobbyState.mapId, 'rustbasin');
+      dom.byId.get('btn-change-map').click();
+      dom.byId.get('lobby-map-cards').querySelector('#btn-maps-custom-seed').click();
+      dom.byId.get('proc-players-group').querySelector('[data-players="6"]').click();
+      dom.byId.get('btn-maps-back').click();
+      assert.equal(dialogs.lobbyState.procedural.enabled, false);
+      assert.equal(dialogs.lobbyState.procedural.players, 2);
+      assert.equal(dialogs.lobbyState.mapId, 'rustbasin');
+
+      // Confirm a 2P Custom Seed first so procedural.enabled is ALREADY true before re-opening #front-maps
+      dom.byId.get('btn-change-map').click();
+      dom.byId.get('lobby-map-cards').querySelector('#btn-maps-custom-seed').click();
+      dom.byId.get('proc-seed').value = '4242';
+      dom.byId.get('proc-seed').dispatchEvent({ type: 'input', target: dom.byId.get('proc-seed') });
+      dom.byId.get('btn-maps-confirm').click();
+
+      assert.equal(dialogs.lobbyState.mapId, 'procedural');
+      assert.equal(dialogs.lobbyState.procedural.enabled, true);
+      assert.equal(dialogs.lobbyState.procedural.players, 2);
+      assert.equal(dialogs.lobbyState.procedural.seed, 4242);
+      const savedTeams = dialogs.lobbyState.slots.map((s) => s.allianceTeam);
+
+      // Re-open #front-maps while procedural.enabled === true, mutate 6P + theme + seed, then cancel via Back
+      dom.byId.get('btn-change-map').click();
+      assert.equal(dialogs.frontViewHost.currentView, 'maps');
+      dom.byId.get('proc-players-group').querySelector('[data-players="6"]').click();
+      dom.byId.get('proc-theme-group').querySelector('[data-proc-theme="acid_marsh"]').click();
+      dom.byId.get('proc-seed').value = '99999';
+      dom.byId.get('proc-seed').dispatchEvent({ type: 'input', target: dom.byId.get('proc-seed') });
+      assert.equal(dialogs.lobbyState.procedural.players, 6);
+
+      dom.byId.get('btn-maps-back').click();
+      assert.equal(dialogs.frontViewHost.currentView, 'setup');
+      assert.equal(dialogs.lobbyState.mapId, 'procedural');
+      assert.equal(dialogs.lobbyState.procedural.enabled, true);
+      assert.equal(dialogs.lobbyState.procedural.players, 2);
+      assert.equal(dialogs.lobbyState.procedural.theme, 'megacity');
+      assert.equal(dialogs.lobbyState.procedural.seed, 4242);
+      assert.equal(dialogs.lobbyState.procedural.seedText, '4242');
+      assert.equal(dom.byId.get('proc-seed').value, '4242');
+      assert.deepEqual(
+        dialogs.lobbyState.slots.map((s) => s.allianceTeam),
+        savedTeams
+      );
+      assert.equal(
+        dom.byId.get('proc-players-group').querySelector('[data-players="2"]').classList.contains('active'),
+        true
+      );
+      assert.equal(
+        dom.byId.get('proc-players-group').querySelector('[data-players="6"]').classList.contains('active'),
+        false
+      );
+
+      // Repeat mutation and cancel via Escape while #proc-seed is focused
+      dom.byId.get('btn-change-map').click();
+      dom.byId.get('proc-players-group').querySelector('[data-players="6"]').click();
+      dom.byId.get('proc-seed').focus();
+      dom.byId.get('proc-seed').value = '77777';
+      dom.byId.get('proc-seed').dispatchEvent({ type: 'input', target: dom.byId.get('proc-seed') });
+      dom.skirmishDialog.dispatchEvent({ type: 'keydown', key: 'Escape', target: dom.byId.get('proc-seed') });
+      assert.equal(dialogs.frontViewHost.currentView, 'setup');
+      assert.equal(dialogs.lobbyState.procedural.players, 2);
+      assert.equal(dialogs.lobbyState.procedural.seed, 4242);
+      assert.equal(dom.byId.get('proc-seed').value, '4242');
+
+      // Siege 4P clamping when restoring a saved procedural map whose players exceeded 4
+      dialogs._selectGameMode('siege_protocol');
+      dom.byId.get('lobby-siege-include-skirmish').click();
+      dom.byId.get('btn-change-map').click();
+      dom.byId.get('lobby-map-cards').querySelector('#btn-maps-custom-seed').click();
+      dom.byId.get('btn-maps-confirm').click();
+      assert.equal(dialogs.lobbyState.mapId, 'procedural');
+
+      // Switch to Skirmish, set procedural to 6P, then switch back to Siege
+      dialogs._selectGameMode('skirmish');
+      dialogs.lobbyState.procedural.players = 6;
+      dialogs._selectGameMode('siege_protocol');
+      assert.equal(dialogs.lobbyState.mapId, 'procedural');
+      assert.equal(dialogs.lobbyState.procedural.enabled, true);
+      assert.equal(dialogs.lobbyState.procedural.players, 4);
+      assert.equal(
+        dom.byId.get('proc-players-group').querySelector('[data-players="4"]').classList.contains('active'),
+        true
+      );
+      assert.equal(dom.byId.get('proc-players-group').querySelector('[data-players="6"]').hidden, true);
+
+      // openMultiplayerJoin lands on 'setup' and does not focus hidden #btn-mp-join or #mp-room-input
+      dialogs.openMultiplayerJoin('MALF-4242');
+      assert.equal(dialogs.frontViewHost.currentView, 'setup');
+      assert.equal(dom.byId.get('mp-room-input').value, 'MALF-4242');
+      assert.notEqual(globalThis.document.activeElement, dom.byId.get('btn-mp-join'));
+      assert.notEqual(globalThis.document.activeElement, dom.byId.get('mp-room-input'));
+    } finally {
+      dom.restore();
     }
   });
 });
