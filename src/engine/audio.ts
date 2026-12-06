@@ -4629,7 +4629,7 @@ export class AudioEngine {
     if (!this._reserveSynthVoice('sat_deploy', 0.55, false, g)) return;
     const pm = this._factionPitch(fac);
     const opts: RouteGainOpts = { pan: sp.pan, airFreq: sp.airFreq, faction: fac, reverb: 0.45 };
-    // 5-note ascending orbital Starlink deployment telemetry chime
+    // 5-note ascending orbital Starshield deployment telemetry chime
     const notes = [523.25, 659.25, 783.99, 987.77, 1174.66];
     for (let i = 0; i < notes.length; i++) {
       const f = notes[i] * pm;

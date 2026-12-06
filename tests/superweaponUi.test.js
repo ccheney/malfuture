@@ -463,7 +463,7 @@ test('Doomsday Countdown Stack stays hidden outside superweapon_race and formats
   assert.match(topbarCss, /prefers-reduced-motion: reduce[\s\S]*\.doomsday-stack-alert/);
 });
 
-test('Countdown stack strictly gates enemy camera jumps under Fog of War until revealed by FoW / Starlink / Sat-Scan (#206)', () => {
+test('Countdown stack strictly gates enemy camera jumps under Fog of War until revealed by FoW / Starshield / Sat-Scan (#206)', () => {
   const sim = makeDoomsdaySim({ localTeam: 0, seed: 777 });
   for (let t = 0; t < 2; t++) {
     for (let i = 0; i < 4; i++) placeBuildingNearTeam(sim, t, 'power', { free: true, instant: true });

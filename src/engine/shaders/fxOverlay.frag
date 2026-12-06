@@ -552,7 +552,7 @@ void main() {
     float shape = clamp(outerBrackets + innerBrackets, 0.0, 1.0);
     alpha *= shape;
   } else if (mode >= 14.5 && mode < 15.5) {
-    // Mode 15: LEO Starlink Phased-Array SAR Ground Swath
+    // Mode 15: LEO Starshield Phased-Array SAR Ground Swath
     vec2 p = vUv * 2.0 - 1.0;
     vec2 q = abs(p);
     float edgeFade = clamp(vRadarParam.y, 0.0, 1.0);

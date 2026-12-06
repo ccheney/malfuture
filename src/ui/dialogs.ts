@@ -2641,6 +2641,7 @@ export class DialogsController {
           isSpectatorHost: Boolean(this.mpState.isSpectatorHost),
           localTeam: mySlot.slotIndex,
           slots: this.mpState.slots,
+          gameMode: this.lobbyState?.gameMode,
         });
         this.onMultiplayerMySlotChange({ ready: nextReady });
       },
@@ -4628,6 +4629,7 @@ export class DialogsController {
       isSpectatorHost: isSpecHost,
       slots: this.mpState.slots,
       localTeam: this.mpState.localTeam,
+      gameMode: this.lobbyState?.gameMode,
     });
 
     if (isOnline && this.mpCallsignLiveInput && document.activeElement !== this.mpCallsignLiveInput) {
@@ -8273,9 +8275,9 @@ export class DialogsController {
     );
     setNote(
       'orbital',
-      ['Starlink Orbital Pass'],
+      ['Starshield Orbital Pass'],
       [
-        `Launch your 5-satellite Starlink array from the ${launchpad} to sweep the sector and clear Fog of War along its ground track.`,
+        `Launch your 5-satellite Starshield array from the ${launchpad} to sweep the sector and clear Fog of War along its ground track.`,
       ]
     );
     setNote(

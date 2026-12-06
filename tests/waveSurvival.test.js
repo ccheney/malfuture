@@ -226,11 +226,11 @@ test('cycle steps grace -> telegraph -> staggered spawning -> active -> lull wit
   const preview = ws.getSnapshot().compositionPreview;
   assert.ok(Array.isArray(preview) && preview.length > 0, 'radar unlocks full composition preview');
 
-  // Remove radar -> null again; activate Starlink orbital pass -> revealed again
+  // Remove radar -> null again; activate Starshield orbital pass -> revealed again
   radar.poweredOff = true;
   assert.equal(ws.getSnapshot().compositionPreview, null);
   sim.orbitalSats[0].active = true;
-  assert.ok(ws.getSnapshot().compositionPreview?.length > 0, 'Starlink pass unlocks composition preview');
+  assert.ok(ws.getSnapshot().compositionPreview?.length > 0, 'Starshield pass unlocks composition preview');
   sim.orbitalSats[0].active = false;
 
   // Capture overwatch_spire -> revealed again

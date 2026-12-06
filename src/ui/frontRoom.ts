@@ -96,15 +96,28 @@ export interface RoomReadySummary {
   label: string;
 }
 
-/** Computes ready counts across human slots for footer readout and Launch gating. */
-export function computeRoomReadySummary(slots: readonly Pick<LobbySlotConfig, 'type' | 'ready'>[]): RoomReadySummary {
+/**
+ * Computes ready counts across human slots for footer readout and Launch gating.
+ * A room with no human commander (an observer host watching AI) is ready once it seats two
+ * commanders; open slots fill with AI at launch. Tactical Gauntlet drops AI co-op slots at
+ * launch, so it always needs a human.
+ */
+export function computeRoomReadySummary(
+  slots: readonly Pick<LobbySlotConfig, 'type' | 'ready'>[],
+  gameMode?: string
+): RoomReadySummary {
   const humans = slots.filter((s) => s && s.type === 'human');
   const readyCount = humans.filter((s) => Boolean(s.ready)).length;
   const totalHumans = humans.length;
+  if (totalHumans === 0) {
+    const commanders = slots.filter((s) => s && s.type !== 'closed').length;
+    const allReady = commanders >= 2 && gameMode !== 'tactical_gauntlet';
+    return { readyCount, totalHumans, allReady, label: allReady ? 'AI ONLY · READY' : '0 / 0 READY' };
+  }
   return {
     readyCount,
     totalHumans,
-    allReady: totalHumans > 0 && readyCount === totalHumans,
+    allReady: readyCount === totalHumans,
     label: `${readyCount} / ${totalHumans} READY`,
   };
 }
@@ -212,6 +225,8 @@ export interface SyncRoomChromeOptions {
   isSpectatorHost: boolean;
   slots: readonly LobbySlotConfig[];
   localTeam: number;
+  /** Lobby game mode; Tactical Gauntlet cannot launch without a human commander. */
+  gameMode?: string;
 }
 
 export class FrontRoomController {
@@ -616,7 +631,7 @@ export class FrontRoomController {
     if (this.mpChatPanel) this.mpChatPanel.hidden = !isOnline;
     this._syncTranslateSwitch();
 
-    const readySummary = computeRoomReadySummary(opts.slots);
+    const readySummary = computeRoomReadySummary(opts.slots, opts.gameMode);
     const mySlot = opts.localTeam >= 0 ? opts.slots[opts.localTeam] : null;
     const hasLocalSlot = Boolean(isOnline && mySlot && mySlot.type === 'human');
 
@@ -643,8 +658,14 @@ export class FrontRoomController {
       if (isHost) {
         this.btnMpLaunch.disabled = !readySummary.allReady;
         this.btnMpLaunch.title = readySummary.allReady
-          ? 'Launch multiplayer match'
-          : 'Waiting for every human commander to ready up';
+          ? readySummary.totalHumans === 0
+            ? 'Launch an AI-only match to observe'
+            : 'Launch multiplayer match'
+          : readySummary.totalHumans === 0
+            ? opts.gameMode === 'tactical_gauntlet'
+              ? 'Tactical Gauntlet needs a human commander'
+              : 'Seat at least two commanders to launch'
+            : 'Waiting for every human commander to ready up';
       }
     }
 
