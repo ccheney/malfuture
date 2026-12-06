@@ -865,7 +865,9 @@ export class ObserverHud {
     const durSec = Math.round(replay.summary?.durationSec ?? (replay.totalTicks || 0) / (replay.tickRate || 20));
     const meta = document.createElement('div');
     meta.className = 'replay-briefing-meta';
-    const modeTag = replay.header?.matchConfig?.gameMode === 'siege_protocol' ? 'SIEGE PROTOCOL · ' : '';
+    const gm = replay.header?.matchConfig?.gameMode;
+    const modeTag =
+      gm === 'siege_protocol' ? 'SIEGE PROTOCOL · ' : gm === 'superweapon_race' ? 'DOOMSDAY PROTOCOL · ' : '';
     meta.textContent = `${modeTag}MAP: ${String(replay.header?.mapId || '').toUpperCase()} · DURATION: ${formatMatchTime(durSec)} · ${replay.header?.teams?.length || 2} PLAYERS`;
 
     const grid = document.createElement('div');

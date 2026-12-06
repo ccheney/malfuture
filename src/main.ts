@@ -59,6 +59,7 @@ import {
   RESEARCH,
   POWERS,
   normalizeSiegeConfig,
+  normalizeSuperweaponRaceConfig,
   getDefName,
   getHoloCueMeta,
 } from './game/config.js';
@@ -204,6 +205,7 @@ import type {
   ResearchDef,
   SiegeConfig,
   SimulationLike,
+  SuperweaponRaceConfig,
   UnitDef,
 } from './game/types.js';
 import {
@@ -290,6 +292,7 @@ interface MatchOpts {
   mutators?: Record<string, unknown> | null;
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
+  superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   slots?: MatchSlotOpt[] | null;
   seed?: number;
   localTeam?: number;
@@ -2445,10 +2448,15 @@ async function main(): Promise<void> {
           }))
         : null;
     const rawSlots = slotsWithNames;
-    const gameMode = opts.gameMode || (opts.siegeConfig ? 'siege_protocol' : undefined);
+    const gameMode =
+      opts.gameMode || (opts.siegeConfig ? 'siege_protocol' : opts.superweaponConfig ? 'superweapon_race' : undefined);
     const siegeConfig =
       gameMode === 'siege_protocol'
         ? normalizeSiegeConfig(opts.siegeConfig || currentMatchOpts.siegeConfig)
+        : undefined;
+    const superweaponConfig =
+      gameMode === 'superweapon_race'
+        ? normalizeSuperweaponRaceConfig(opts.superweaponConfig || currentMatchOpts.superweaponConfig)
         : undefined;
     const siegeDefenderCount =
       gameMode === 'siege_protocol'
@@ -2475,6 +2483,7 @@ async function main(): Promise<void> {
       mutators,
       ...(gameMode ? { gameMode } : {}),
       ...(siegeConfig ? { siegeConfig } : {}),
+      ...(superweaponConfig ? { superweaponConfig } : {}),
       slots: rawSlots,
       seed: mapSeed,
       localTeam,

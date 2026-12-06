@@ -1110,6 +1110,20 @@ export const netSnapshotApplyMethods = {
     if (snap.hazards) this.hazards?.applyNet?.(snap.hazards);
     if (snap.strategy) this.strategy?.applyNet?.(snap.strategy);
     if (this.tacticalGauntlet?.active) this.tacticalGauntlet.syncBuildingBlackoutFlags?.();
+    if (this.doomsday?.active) {
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (!b || b.hp <= 0 || b.type !== 'superweapon' || (b.buildProgress ?? 1) < 1) continue;
+        const rec = this.doomsday.launchers.get(b.id);
+        const ts = this.teams[b.team];
+        const online = Boolean(ts && !ts.lowPower && !b.poweredOff && (b.empTimer || 0) <= 1.5);
+        if (!online) {
+          b.charge = 0;
+        } else if (rec) {
+          b.charge = rec.fullCooldown > 0 ? Math.max(0, Math.min(1, 1 - rec.cooldownRemaining / rec.fullCooldown)) : 1;
+        }
+      }
+    }
 
     if (Array.isArray(snap.reconZones)) {
       this.reconZones = snap.reconZones.map((rz) => ({ ...(rz as unknown as SimReconZone) }));
