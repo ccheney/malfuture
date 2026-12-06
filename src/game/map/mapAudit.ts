@@ -2820,3 +2820,197 @@ export function auditSurvivalMap(mapData: MapDataFields): SurvivalMapAuditReport
     resourceGradientValid,
   };
 }
+
+/**
+ * Asymmetric fortress audit metrics for Monolith Siege maps (#196).
+ */
+export interface SiegeMapAuditReport {
+  base: MapAuditReport;
+  hasRoleSpawns: boolean;
+  defenderSpawnCount: number;
+  attackerSpawnCount: number;
+  hasCitadelBlueprint: boolean;
+  citadelCenter: { tx: number; tz: number } | null;
+  citadelSpawnMinHeight: number;
+  citadelBuildableTiles: number;
+  blockedDefenderApronCount: number;
+  blockedAttackerApronCount: number;
+  unreachableAttackerSpawnsCount: number;
+  maxAttackerToCitadelWalkDist: number;
+  multiLaneAttackerReachable: boolean;
+  bridgesCount: number;
+  tunnelsCount: number;
+  fordTilesCount: number;
+  garrisonsCount: number;
+  transformersCount: number;
+  cryoLeaksCount: number;
+  salvageRelaysCount: number;
+  techLandmarkTypes: string[];
+}
+
+/**
+ * Validates Monolith Siege asymmetric fortress layout: roleSpawns & citadelBlueprint metadata,
+ * elevated Citadel build footprint, defender/attacker spawn aprons, and multi-lane attacker reachability.
+ */
+export function auditSiegeMap(mapData: MapDataFields): SiegeMapAuditReport {
+  const base = auditMap(mapData);
+  const size = mapData.size;
+  const biomes = mapData.biomes;
+  const heights = mapData.heights;
+  const walkGrid = mapData.walkGrid;
+  const buildGrid = mapData.buildGrid;
+  const spawns = mapData.spawns || [];
+  const props = mapData.props || [];
+  const roleSpawns = mapData.roleSpawns;
+  const defenderSpawns =
+    Array.isArray(roleSpawns?.defender) && roleSpawns.defender.length > 0
+      ? roleSpawns.defender
+      : spawns.length > 0
+        ? [spawns[0]]
+        : [];
+  const attackerSpawns =
+    Array.isArray(roleSpawns?.attacker) && roleSpawns.attacker.length > 0 ? roleSpawns.attacker : spawns.slice(1);
+  const hasRoleSpawns =
+    Boolean(roleSpawns && Array.isArray(roleSpawns.defender) && roleSpawns.defender.length > 0) &&
+    Boolean(roleSpawns && Array.isArray(roleSpawns.attacker) && roleSpawns.attacker.length > 0);
+
+  const blueprint = mapData.citadelBlueprint;
+  const hasCitadelBlueprint = Boolean(
+    blueprint && Array.isArray(blueprint.structures) && blueprint.structures.length > 0
+  );
+
+  const primaryDef = defenderSpawns[0] ?? null;
+  const citadelCenter = primaryDef ? { tx: primaryDef.tx, tz: primaryDef.tz } : null;
+
+  const tileSize = mapData.tileSize || 2;
+  const allBlockedProps = new Uint8Array(size * size);
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (!p || !isBlockingAuditPropType(p.type)) continue;
+    const ptx = p.tx ?? Math.floor(p.x / tileSize);
+    const ptz = p.tz ?? Math.floor(p.z / tileSize);
+    for (const key of blockingFootprintTiles(p.type, ptx, ptz, size)) allBlockedProps[key] = 1;
+  }
+  const terrainSteps = buildTerrainStepMask(size, biomes, heights, walkGrid);
+  const allPropSteps = withBlockedTiles(terrainSteps, size, allBlockedProps);
+
+  const countBlockedAprons = (list: ReadonlyArray<{ tx: number; tz: number }>): number => {
+    let blocked = 0;
+    for (const sp of list) {
+      let apronBlocked = false;
+      for (let dz = -2; dz <= 3 && !apronBlocked; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const tx = sp.tx + dx;
+          const tz = sp.tz + dz;
+          if (tx < 0 || tz < 0 || tx >= size || tz >= size) continue;
+          const idx = tz * size + tx;
+          if (walkGrid[idx] !== 1 || allBlockedProps[idx]) {
+            apronBlocked = true;
+            break;
+          }
+        }
+      }
+      if (apronBlocked) blocked++;
+    }
+    return blocked;
+  };
+
+  let citadelSpawnMinHeight = defenderSpawns.length > 0 ? Infinity : 0;
+  for (const sp of defenderSpawns) {
+    const h = heights[sp.tz * size + sp.tx] ?? 0;
+    if (h < citadelSpawnMinHeight) citadelSpawnMinHeight = Math.round(h * 1000) / 1000;
+  }
+
+  let citadelBuildableTiles = 0;
+  if (citadelCenter) {
+    const radius = Math.max(24, Number(blueprint?.radius) || 28);
+    const radius2 = radius * radius;
+    for (let tz = 0; tz < size; tz++) {
+      for (let tx = 0; tx < size; tx++) {
+        if ((tx - citadelCenter.tx) ** 2 + (tz - citadelCenter.tz) ** 2 > radius2) continue;
+        const idx = tz * size + tx;
+        if (buildGrid[idx] === 1 && walkGrid[idx] === 1 && !allBlockedProps[idx]) {
+          citadelBuildableTiles++;
+        }
+      }
+    }
+  }
+
+  let unreachableAttackerSpawnsCount = 0;
+  let maxAttackerToCitadelWalkDist = 0;
+  const defField = primaryDef
+    ? computeSpawnWalkCosts(mapData, primaryDef.tx, primaryDef.tz, allPropSteps, allBlockedProps)
+    : null;
+  if (defField) {
+    for (const atk of attackerSpawns) {
+      const dist = measureAnchorWalkDist(defField.costs, size, atk.tx, atk.tz);
+      if (!Number.isFinite(dist) || dist >= WALK_INF) {
+        unreachableAttackerSpawnsCount++;
+      } else if (dist > maxAttackerToCitadelWalkDist) {
+        maxAttackerToCitadelWalkDist = Math.round(dist * 100) / 100;
+      }
+    }
+  } else if (attackerSpawns.length > 0) {
+    unreachableAttackerSpawnsCount = attackerSpawns.length;
+  }
+
+  // Multi-lane attacker reachability: even if any single bridge, viaduct, choke, or tunnel is severed,
+  // every attacker spawn can still reach the defender citadel via an alternate lane.
+  let multiLaneAttackerReachable =
+    unreachableAttackerSpawnsCount === 0 && attackerSpawns.length > 0 && Boolean(primaryDef);
+  if (multiLaneAttackerReachable && primaryDef) {
+    const blockable: Array<ReadonlyArray<{ tx: number; tz: number }>> = [
+      ...(mapData.bridges || []).map((b) => b.tiles || []),
+      ...(mapData.viaducts || []).map((v) => v.tiles || []),
+      ...(mapData.collapsibleChokes || []).map((c) => c.tiles || []),
+      ...(mapData.tunnels || []).map((t) => tunnelCrossSectionTiles(t, walkGrid, size)),
+    ];
+    const checkList = [...defenderSpawns, ...attackerSpawns];
+    const walkCopy = new Uint8Array(walkGrid);
+    for (const tiles of blockable) {
+      if (tiles.length === 0) continue;
+      const saved: number[] = [];
+      for (const t of tiles) {
+        const idx = t.tz * size + t.tx;
+        saved.push(walkCopy[idx]);
+        walkCopy[idx] = 0;
+      }
+      if (!spawnsWalkConnected(walkCopy, biomes, heights, size, checkList)) {
+        multiLaneAttackerReachable = false;
+      }
+      for (let i = 0; i < tiles.length; i++) {
+        walkCopy[tiles[i].tz * size + tiles[i].tx] = saved[i];
+      }
+      if (!multiLaneAttackerReachable) break;
+    }
+  }
+
+  let fordTilesCount = 0;
+  for (let i = 0; i < biomes.length; i++) {
+    if (biomes[i] === AUDIT_BIOME.FORD) fordTilesCount++;
+  }
+
+  return {
+    base,
+    hasRoleSpawns,
+    defenderSpawnCount: defenderSpawns.length,
+    attackerSpawnCount: attackerSpawns.length,
+    hasCitadelBlueprint,
+    citadelCenter,
+    citadelSpawnMinHeight,
+    citadelBuildableTiles,
+    blockedDefenderApronCount: countBlockedAprons(defenderSpawns),
+    blockedAttackerApronCount: countBlockedAprons(attackerSpawns),
+    unreachableAttackerSpawnsCount,
+    maxAttackerToCitadelWalkDist,
+    multiLaneAttackerReachable,
+    bridgesCount: (mapData.bridges || []).length,
+    tunnelsCount: (mapData.tunnels || []).length,
+    fordTilesCount,
+    garrisonsCount: (mapData.garrisons || []).length,
+    transformersCount: (mapData.streetTransformers || []).length,
+    cryoLeaksCount: (mapData.cryoLeaks || []).length,
+    salvageRelaysCount: (mapData.salvageNodes || []).length,
+    techLandmarkTypes: [...new Set((mapData.techLandmarks || []).map((l) => l.type || l.kind))],
+  };
+}

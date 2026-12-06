@@ -1119,6 +1119,73 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ambience: 'undercity_rain',
     music: 'undercity_neon',
   },
+  monolith_citadel: {
+    id: 'monolith_citadel',
+    brief: 'Elevated 2-tier volcanic citadel above an acid moat, bridged ramp avenues, and outer Starfire rings.',
+    ground: ['#493d44', '#2e262b', '#6d5753'],
+    zoneMix: {
+      energy_belt: 1.5,
+      crystal_blight: 1.4,
+      border: 1.25,
+      industrial_fringe: 1.15,
+    },
+    hero: 'refinery_flare_works',
+    kits: [
+      'refinery_flare_works',
+      'sector_edge_blast_portal',
+      'geothermal_flare_station',
+      'grid_power_substation',
+      'capacitor_bank',
+      'solar_field',
+      'listening_post',
+      'scrap_salvage_lot',
+      'relay_checkpoint',
+      'pump_station',
+      'substation_switchyard',
+      'landfill_flare_pit',
+      'quarry_crusher_pit', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
+    ],
+    districtStyles: [3, 4, 9],
+    naturalSet: 'volcanic',
+    sky: { time: 0.26, lockNight: false, weatherBias: 'windstorm', haze: '#6f6582' },
+    signTone: 'industrial',
+    ambience: 'voltaic_arc',
+    music: 'reactor_surge',
+  },
+  iron_bastion: {
+    id: 'iron_bastion',
+    brief: 'East-ridge urban fortress behind a flooded acid canal crossed by four bridges and twin tunnel portals.',
+    ground: ['#3e434f', '#282c36', '#566173'],
+    zoneMix: {
+      market_fringe: 1.55,
+      industrial_fringe: 1.35,
+      border: 1.25,
+      waterfront: 1.1,
+    },
+    hero: 'monorail_transfer_overpass',
+    kits: [
+      'monorail_transfer_overpass',
+      'highway_toll_checkpoint',
+      'logistics_helipad_depot',
+      'acid_sluice_control',
+      'billboard_forest',
+      'transit_kiosk_plaza',
+      'neon_shanty_cluster',
+      'comm_array_outpost',
+      'container_freight_yard',
+      'border_wall_checkpoint',
+      'shanty_settlement', // cover field host (#112)
+      'megastructure_remnant', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
+    ],
+    districtStyles: [0, 4, 6],
+    naturalSet: 'urban_scrub',
+    sky: { time: 0.24, lockNight: false, weatherBias: 'rain', haze: '#697fa3' },
+    signTone: 'corporate',
+    ambience: 'urban_hum',
+    music: 'neon_pulse',
+  },
 };
 export const PROCEDURAL_MAP_THEMES: Record<string, MapTheme> = {
   wasteland: ARCHETYPE_THEMES.wasteland,

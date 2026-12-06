@@ -52,6 +52,7 @@ import {
 import { resolveMapTheme } from './map/mapThemes.js';
 import { SURVIVAL_MAP_BY_ID } from './map/presetsSurvival.js';
 import { NOMAD_MAP_BY_ID } from './map/presetsNomad.js';
+import { SIEGE_MAP_BY_ID } from './map/presetsSiege.js';
 import { COVER_FIELD_FAIRNESS_TOLERANCE } from './map/coverFields.js';
 import { measureSpawnWalkToPoints } from './map/mapAudit.js';
 import { emitCoverFields, runSceneStage } from './map/sceneComposer.js';
@@ -179,7 +180,12 @@ export function generateMap(
 
   const id = MAP_SEEDS[mapId] ? mapId : 'rustbasin';
   const expansionMeta =
-    EXPANSION_MAP_BY_ID[id] || WAVE2_MAP_BY_ID[id] || SURVIVAL_MAP_BY_ID[id] || NOMAD_MAP_BY_ID[id] || null;
+    EXPANSION_MAP_BY_ID[id] ||
+    WAVE2_MAP_BY_ID[id] ||
+    SURVIVAL_MAP_BY_ID[id] ||
+    NOMAD_MAP_BY_ID[id] ||
+    SIEGE_MAP_BY_ID[id] ||
+    null;
   const isWave2 = !!WAVE2_MAP_BY_ID[id];
   const reqPlayers = [1, 2, 3, 4, 6].includes(Number(extraOpts?.players))
     ? Number(extraOpts?.players)
@@ -191,7 +197,7 @@ export function generateMap(
   const isLegacy2P = LEGACY_2P_MAPS.has(id);
 
   const GEN_SIZE = LEGACY_GEN_SIZE;
-  const recipe = runLegacyMapRecipe(id, seed, reqPlayers, GEN_SIZE);
+  const recipe = runLegacyMapRecipe(id, seed, reqPlayers, GEN_SIZE, { siegeSplit: extraOpts?.siegeSplit });
 
   const N = MAP_SIZE * MAP_SIZE;
   const heights = new Float32Array(N);
@@ -223,6 +229,44 @@ export function generateMap(
       : undefined;
 
   const spawns: SpawnPoint[] = recipe.spawns.map((s) => ({ ...s, tx: scaleCoord(s.tx, 12), tz: scaleCoord(s.tz, 12) }));
+  const roleSpawns = recipe.roleSpawns
+    ? {
+        defender: recipe.roleSpawns.defender.map((s) => ({
+          ...s,
+          tx: scaleCoord(s.tx, 12),
+          tz: scaleCoord(s.tz, 12),
+        })),
+        attacker: recipe.roleSpawns.attacker.map((s) => ({
+          ...s,
+          tx: scaleCoord(s.tx, 12),
+          tz: scaleCoord(s.tz, 12),
+        })),
+      }
+    : undefined;
+  const citadelBlueprint = recipe.citadelBlueprint
+    ? {
+        ...(recipe.citadelBlueprint.centerTx !== undefined
+          ? { centerTx: scaleCoord(recipe.citadelBlueprint.centerTx, 4) }
+          : {}),
+        ...(recipe.citadelBlueprint.centerTz !== undefined
+          ? { centerTz: scaleCoord(recipe.citadelBlueprint.centerTz, 4) }
+          : {}),
+        ...(recipe.citadelBlueprint.radius !== undefined
+          ? { radius: Math.round(recipe.citadelBlueprint.radius * SCALE) }
+          : {}),
+        ...(Array.isArray(recipe.citadelBlueprint.structures)
+          ? {
+              structures: recipe.citadelBlueprint.structures.map((st) => ({
+                ...st,
+                ...(st.tx !== undefined ? { tx: scaleCoord(st.tx, 2) } : {}),
+                ...(st.tz !== undefined ? { tz: scaleCoord(st.tz, 2) } : {}),
+                ...(st.dx !== undefined ? { dx: Math.round(st.dx * SCALE) } : {}),
+                ...(st.dz !== undefined ? { dz: Math.round(st.dz * SCALE) } : {}),
+              })),
+            }
+          : {}),
+      }
+    : undefined;
   const seepNodes: SeepNode[] = recipe.seepNodes.map((n) => ({
     ...n,
     tx: scaleCoord(n.tx, 4),
@@ -304,7 +348,7 @@ export function generateMap(
         ]
       : computeStarterClusters(spawns);
 
-  if (!isLegacy2P && !recipe.survival && id !== 'shattered_causeway' && id !== 'orbital_graveyard') {
+  if (!isLegacy2P && !recipe.survival && !recipe.siege && id !== 'shattered_causeway' && id !== 'orbital_graveyard') {
     spreadSalvageNodes(salvageNodes, {
       rng: new SeededRNG((seed ^ 0x517cc1b7) >>> 0),
       spawns,
@@ -362,7 +406,13 @@ export function generateMap(
       preserveRoadElevation
     );
     cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
-    stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
+    if (spawns.some((s) => s.height !== undefined)) {
+      for (const s of spawns) {
+        stampBaseZones([s], biomes, heights, walkGrid, buildGrid, moisture, s.height ?? baseHeight);
+      }
+    } else {
+      stampBaseZones(spawns, biomes, heights, walkGrid, buildGrid, moisture, baseHeight);
+    }
 
     for (let i = 0; i < salvageNodes.length; i++) {
       stampSalvagePad(salvageNodes[i], biomes, heights, walkGrid, buildGrid);
@@ -425,7 +475,7 @@ export function generateMap(
   const survivalStarterCount = recipe.survival ? Math.min(2, salvageNodes.length) : 0;
   const survivalMidRelayIndices =
     survivalStarterCount > 0 ? salvageNodes.map((_, i) => i).filter((i) => i >= survivalStarterCount) : undefined;
-  const contestedRelays = spawns.length >= 2 && salvageNodes.length > survivalStarterCount;
+  const contestedRelays = !recipe.siege && spawns.length >= 2 && salvageNodes.length > survivalStarterCount;
   const autoBridgesBefore = expansionHints.autoBridges;
   const restoreRoadTerrain = contestedRelays ? snapshotRoadTerrain(roadTerrain) : null;
   const runRoadStage = (): HighwayRouterResult => {
@@ -503,6 +553,9 @@ export function generateMap(
     expansion: !!expansionMeta,
     wave2: isWave2,
     survival: !!recipe.survival,
+    ...(recipe.siege ? { siege: true } : {}),
+    ...(roleSpawns ? { roleSpawns } : {}),
+    ...(citadelBlueprint ? { citadelBlueprint } : {}),
     terrainFeatures: expansionMeta?.terrainFeatures ? { ...expansionMeta.terrainFeatures } : {},
     forceNight: Boolean(expansionMeta?.terrainFeatures?.forceNight || mapTheme.sky.lockNight),
     neonRain: Boolean(expansionMeta?.terrainFeatures?.neonRain || mapTheme.sky.weatherBias === 'neon_rain'),
