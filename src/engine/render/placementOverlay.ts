@@ -54,6 +54,13 @@ interface PendingPlacementGhost {
 
 const PENDING_PLACEMENT_TTL_MS = 2000;
 
+function isPlacementTypeMatch(ghostType: string, buildingType: string): boolean {
+  if (buildingType === ghostType) return true;
+  if (ghostType === 'wall' && (buildingType === 'wallgate' || buildingType === 'wallturret')) return true;
+  if (ghostType === 'gate' && buildingType === 'wallgate') return true;
+  return false;
+}
+
 /**
  * Guest: drop the pending placement ghost for `type` at (tx, tz) at once, when the host refused the
  * placement (the 2 s timeout stays as the fallback for hosts that never answer). True if one was removed.
@@ -63,7 +70,13 @@ export function clearPendingPlacementGhost(uiState: unknown, type: unknown, tx: 
   if (!Array.isArray(pending)) return false;
   for (let i = pending.length - 1; i >= 0; i--) {
     const g = pending[i];
-    if (g && g.type === type && g.tx === tx && g.tz === tz) {
+    if (
+      g &&
+      g.tx === tx &&
+      g.tz === tz &&
+      (g.type === type ||
+        (typeof type === 'string' && typeof g.type === 'string' && isPlacementTypeMatch(g.type, type)))
+    ) {
       pending.splice(i, 1);
       return true;
     }
@@ -102,7 +115,13 @@ function pushPendingPlacementGhosts(
     for (let bi = 0; bi < buildings.length; bi++) {
       const b = buildings[bi] as RenderEntityData | undefined;
       if (!b || (b.hp !== undefined && b.hp <= 0)) continue;
-      if (b.tx === g.tx && b.tz === g.tz && b.type === g.type && (b.team === undefined || b.team === localTeam)) {
+      if (
+        b.tx === g.tx &&
+        b.tz === g.tz &&
+        typeof b.type === 'string' &&
+        isPlacementTypeMatch(g.type, b.type) &&
+        (b.team === undefined || b.team === localTeam)
+      ) {
         confirmed = true;
         break;
       }

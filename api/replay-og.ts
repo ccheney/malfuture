@@ -45,6 +45,7 @@ export function createReplayOgHandler(opts: ReplayOgHandlerOptions = {}) {
   const sendError = (res: ReplayOgResponse, statusCode: number, text: string) => {
     res.statusCode = statusCode;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
     res.end(text);
   };
@@ -91,6 +92,8 @@ export function createReplayOgHandler(opts: ReplayOgHandlerOptions = {}) {
     }
     res.statusCode = 200;
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
     res.setHeader('Content-Type', contentType);
     res.end(body);
   };

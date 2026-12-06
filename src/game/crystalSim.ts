@@ -11,7 +11,7 @@
 import { TILE_SIZE, MAP_SIZE, clamp, lerp } from '../engine/math.js';
 import { CRYSTAL_CONFIG, FACTIONS } from './config.js';
 import { BIOME, getSpawnZoneBounds } from './mapGen.js';
-import type { BuildingState, SimulationLike, TeamState, UnitState } from './types.js';
+import type { BuildingState, NetCrystalSnapshot, SimulationLike, TeamState, UnitState } from './types.js';
 
 export const CRYSTAL_NONE = 0;
 export const CRYSTAL_VIRIDIAN = 1;
@@ -143,6 +143,8 @@ export class CrystalSim {
   _crystalWorldX: Float32Array;
   _crystalWorldY: Float32Array;
   _crystalWorldZ: Float32Array;
+  _netPackCache?: { version: number; tiles: number[][] } | null;
+  _lastAppliedNetRef?: unknown;
 
   constructor(map: CrystalMapLike, rng?: unknown) {
     this.map = map;
@@ -560,6 +562,220 @@ export class CrystalSim {
     this._dirty = false;
     this.version++;
     this.renderVersion++;
+  }
+
+  packNet(): NetCrystalSnapshot {
+    const seepReserves = (this.seepReserves || []).map((r) => Math.max(0, Math.round(r || 0)));
+    if (this._netPackCache && this._netPackCache.version === this.version) {
+      return {
+        version: this.version,
+        tiles: this._netPackCache.tiles,
+        seepReserves,
+      };
+    }
+    const tiles: number[][] = [];
+    const N = this.amount.length;
+    for (let idx = 0; idx < N; idx++) {
+      const amt = this.amount[idx];
+      const rootByte = clamp(Math.round(this.roots[idx] * 255), 0, 255);
+      if (amt <= 0 && rootByte <= 0) continue;
+      const v = amt > 0 ? this.variant[idx] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
+      const rv = this.rootVariant[idx] || v;
+      const growthByte = amt > 0 ? clamp(Math.round((this.growthScale[idx] || 0) * 255), 0, 255) : 0;
+      tiles.push([idx, amt, v, rootByte, rv, growthByte]);
+    }
+    this._netPackCache = { version: this.version, tiles };
+    return {
+      version: this.version,
+      tiles,
+      seepReserves,
+    };
+  }
+
+  applyNet(data: NetCrystalSnapshot | null | undefined): boolean {
+    if (!data || !Array.isArray(data.tiles)) return false;
+    if (this._lastAppliedNetRef === data) return true;
+
+    this.amount.fill(0);
+    this.variant.fill(0);
+    this.growthScale.fill(0);
+    this.amountFrac.fill(0);
+    this.roots.fill(0);
+    this.rootVariant.fill(0);
+
+    const N = this.amount.length;
+    for (let i = 0; i < data.tiles.length; i++) {
+      const row = data.tiles[i];
+      if (!Array.isArray(row)) continue;
+      const idx = row[0];
+      if (typeof idx !== 'number' || idx < 0 || idx >= N) continue;
+      const amt = clamp(Math.round(row[1] || 0), 0, CRYSTAL_CONFIG.maxAmount);
+      const v = amt > 0 ? row[2] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
+      const rootByte = clamp(Math.round(row[3] || 0), 0, 255);
+      const rv = row[4] || v;
+      const growthByte = clamp(Math.round(row[5] || 0), 0, 255);
+      this.amount[idx] = amt;
+      this.variant[idx] = v;
+      this.roots[idx] = rootByte / 255;
+      this.rootVariant[idx] = rv;
+      this.growthScale[idx] = amt > 0 ? growthByte / 255 : 0;
+    }
+
+    if (Array.isArray(data.seepReserves)) {
+      const len = data.seepReserves.length;
+      if (!this.seepReserves) this.seepReserves = [];
+      for (let i = 0; i < len; i++) {
+        const r = Math.max(0, Number(data.seepReserves[i]) || 0);
+        this.seepReserves[i] = r;
+        if (Array.isArray(this.map?.seepNodes) && this.map.seepNodes[i]) {
+          this.map.seepNodes[i].reserve = r;
+        }
+      }
+    }
+
+    this._lastAppliedNetRef = data;
+    this.rebuildRenderData();
+    return true;
+  }
+
+  serialize(): {
+    tiles: number[][];
+    seepReserves: number[];
+    seepTimer: number;
+    totalHarvested: number;
+    voltaicSpreadMult: number;
+    hyperBloomMult: number;
+    corrosionAlertCooldown: number;
+    simTick: number;
+    spreadAccum: number;
+    fieldMaskAll?: boolean;
+    fieldMask?: number[];
+  } {
+    const tiles: number[][] = [];
+    const N = this.amount.length;
+    for (let idx = 0; idx < N; idx++) {
+      const amt = this.amount[idx];
+      const root = this.roots[idx];
+      const frac = this.amountFrac[idx];
+      const gs = this.growthScale[idx];
+      if (amt <= 0 && root <= 0 && frac <= 0 && gs <= 0) continue;
+      tiles.push([
+        idx,
+        amt,
+        this.variant[idx],
+        Math.round(root * 10000) / 10000,
+        this.rootVariant[idx],
+        Math.round(frac * 10000) / 10000,
+        Math.round(gs * 10000) / 10000,
+      ]);
+    }
+    const fieldMaskAll = !this.map.seepNodes || this.map.seepNodes.length === 0;
+    const fieldMask: number[] | undefined = fieldMaskAll ? undefined : [];
+    if (fieldMask) {
+      for (let idx = 0; idx < N; idx++) {
+        if (this.fieldMask[idx]) fieldMask.push(idx);
+      }
+    }
+    return {
+      tiles,
+      seepReserves: (this.seepReserves || []).map((r) => Math.max(0, Number(r) || 0)),
+      seepTimer: this.seepTimer,
+      totalHarvested: this.totalHarvested,
+      voltaicSpreadMult: this.voltaicSpreadMult,
+      hyperBloomMult: this.hyperBloomMult,
+      corrosionAlertCooldown: this.corrosionAlertCooldown,
+      simTick: this._simTick,
+      spreadAccum: this._spreadAccum,
+      ...(fieldMaskAll ? { fieldMaskAll: true } : { fieldMask }),
+    };
+  }
+
+  restore(
+    data:
+      | {
+          tiles?: number[][];
+          seepReserves?: number[];
+          seepTimer?: number;
+          totalHarvested?: number;
+          voltaicSpreadMult?: number;
+          hyperBloomMult?: number;
+          corrosionAlertCooldown?: number;
+          simTick?: number;
+          spreadAccum?: number;
+          fieldMaskAll?: boolean;
+          fieldMask?: number[];
+        }
+      | null
+      | undefined
+  ): boolean {
+    if (!data || typeof data !== 'object') return false;
+    this.amount.fill(0);
+    this.variant.fill(0);
+    this.growthScale.fill(0);
+    this.amountFrac.fill(0);
+    this.roots.fill(0);
+    this.rootVariant.fill(0);
+
+    const N = this.amount.length;
+    if (Array.isArray(data.tiles)) {
+      for (let i = 0; i < data.tiles.length; i++) {
+        const row: unknown = data.tiles[i];
+        if (!Array.isArray(row)) continue;
+        const idx = row[0];
+        if (typeof idx !== 'number' || idx < 0 || idx >= N) continue;
+        const amt = clamp(Math.round(row[1] || 0), 0, CRYSTAL_CONFIG.maxAmount);
+        this.amount[idx] = amt;
+        this.variant[idx] = amt > 0 ? row[2] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
+        this.roots[idx] = clamp(Number(row[3]) || 0, 0, 1);
+        this.rootVariant[idx] = row[4] || this.variant[idx];
+        this.amountFrac[idx] = Math.max(0, Number(row[5]) || 0);
+        this.growthScale[idx] = amt > 0 ? clamp(Number(row[6]) || 1.0, 0, 1) : 0;
+      }
+    }
+
+    if (data.fieldMaskAll) {
+      this.fieldMask.fill(1);
+    } else if (Array.isArray(data.fieldMask)) {
+      this.fieldMask.fill(0);
+      for (let i = 0; i < data.fieldMask.length; i++) {
+        const idx = data.fieldMask[i];
+        if (typeof idx === 'number' && idx >= 0 && idx < N) {
+          this.fieldMask[idx] = 1;
+        }
+      }
+    }
+
+    if (Array.isArray(data.seepReserves)) {
+      this.seepReserves = [];
+      for (let i = 0; i < data.seepReserves.length; i++) {
+        const r = Math.max(0, Number(data.seepReserves[i]) || 0);
+        this.seepReserves[i] = r;
+        if (Array.isArray(this.map?.seepNodes) && this.map.seepNodes[i]) {
+          this.map.seepNodes[i].reserve = r;
+        }
+      }
+    }
+
+    this.seepTimer = typeof data.seepTimer === 'number' && Number.isFinite(data.seepTimer) ? data.seepTimer : 0;
+    this.totalHarvested =
+      typeof data.totalHarvested === 'number' && Number.isFinite(data.totalHarvested) ? data.totalHarvested : 0;
+    this.voltaicSpreadMult =
+      typeof data.voltaicSpreadMult === 'number' && Number.isFinite(data.voltaicSpreadMult)
+        ? data.voltaicSpreadMult
+        : 1.0;
+    this.hyperBloomMult =
+      typeof data.hyperBloomMult === 'number' && Number.isFinite(data.hyperBloomMult) ? data.hyperBloomMult : 1.0;
+    this.corrosionAlertCooldown =
+      typeof data.corrosionAlertCooldown === 'number' && Number.isFinite(data.corrosionAlertCooldown)
+        ? data.corrosionAlertCooldown
+        : 0;
+    this._simTick = typeof data.simTick === 'number' && Number.isFinite(data.simTick) ? data.simTick : 0;
+    this._spreadAccum =
+      typeof data.spreadAccum === 'number' && Number.isFinite(data.spreadAccum) ? data.spreadAccum : 0;
+    this._netPackCache = null;
+    this._lastAppliedNetRef = null;
+    this.rebuildRenderData();
+    return true;
   }
 }
 

@@ -41,6 +41,7 @@ export type ReplaysHandler = ((req: ReplaysRequest, res: ReplaysResponse) => Pro
 function sendJson(res: ReplaysResponse, statusCode: number, payload: Record<string, unknown>): void {
   res.statusCode = statusCode;
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.end(JSON.stringify(payload));
 }
@@ -317,6 +318,8 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
         const buf = Buffer.from(blobB64, 'base64');
         res.statusCode = 200;
         res.setHeader('Content-Type', 'application/gzip');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "default-src 'none'");
         res.setHeader('Content-Disposition', `attachment; filename="malfuture-${id}.malfreplay"`);
         // Not immutable: a shared replay expires after 90 days, and its id may be issued again.
         res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');

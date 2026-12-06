@@ -476,6 +476,8 @@ function normalizeSummary(raw: unknown, header: ReplayHeader, totalTicks: number
 interface WinnerSimLike {
   gameOver?: boolean;
   winner?: number | null;
+  winningTeam?: number | null;
+  winningAlliance?: number | null;
   victoryReason?: string | null;
   localTeam?: number | null;
   teams?: ArrayLike<{ id: number; allianceTeam?: number; defeated?: boolean } | null | undefined> | null;
@@ -503,7 +505,9 @@ export function resolveMatchWinner(sim: WinnerSimLike | null | undefined): {
   const none = { winner: null, winningTeams: [] as number[] };
   if (!sim || !sim.gameOver) return none;
   const raw = sim.winner;
-  if (!Number.isInteger(raw) || (raw as number) < 0) return none;
+  const hasExplicitAlliance = Number.isInteger(sim.winningAlliance) && (sim.winningAlliance as number) >= 0;
+  const hasExplicitTeam = Number.isInteger(sim.winningTeam) && (sim.winningTeam as number) >= 0;
+  if (!hasExplicitAlliance && !hasExplicitTeam && (!Number.isInteger(raw) || (raw as number) < 0)) return none;
   const teams: { id: number; alliance: number; defeated: boolean }[] = [];
   const src = sim.teams || [];
   for (let i = 0; i < src.length; i++) {
@@ -525,6 +529,30 @@ export function resolveMatchWinner(sim: WinnerSimLike | null | undefined): {
   if (reason === 'relic_ascendance') alliance = objectiveAlliance(sim.relics?.ascendance?.alliance);
   else if (reason === 'wonder_ascendance') alliance = objectiveAlliance(sim.strategy?.wonderVictory?.alliance);
   else if (reason === 'sacred_resonator') alliance = objectiveAlliance(sim.worldMechanics?.sacredVictory?.alliance);
+  if (alliance === null && hasExplicitAlliance) {
+    const wa = sim.winningAlliance as number;
+    const wt = hasExplicitTeam ? (sim.winningTeam as number) : null;
+    if (wt !== null && typeof sim.isAllyTeam === 'function') {
+      const wtObj = teams.find((t) => t.id === wt);
+      if (wtObj && !wtObj.defeated) {
+        const alliedStanding = teams.filter(
+          (t) => t.alliance === wa || (!t.defeated && Boolean(sim.isAllyTeam?.(wt, t.id)))
+        );
+        if (alliedStanding.length > 0) {
+          return {
+            winner: wa,
+            winningTeams: alliedStanding.map((t) => t.id).sort((a, b) => a - b),
+          };
+        }
+      }
+    }
+    if (teams.some((t) => t.alliance === wa)) {
+      alliance = wa;
+    }
+  }
+  if (alliance === null && hasExplicitTeam) {
+    alliance = allianceOfTeam(sim.winningTeam as number);
+  }
   if (alliance === null) {
     const aliveAlliances = new Set(teams.filter((t) => !t.defeated).map((t) => t.alliance));
     if (aliveAlliances.size === 1) {
@@ -642,7 +670,24 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
   };
 
   if (!sim) return '00000000';
+  const feedStr = (s: string | undefined | null) => {
+    const str = s || '';
+    feedInt(str.length);
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i) & 0xff;
+      h = Math.imul(h, 0x01000193);
+    }
+  };
+  const simAny = sim as ReplaySimLike & {
+    nextId?: number;
+    salvageNodes?: Array<{ id?: number; remaining?: number; amount?: number }>;
+    craters?: Array<unknown>;
+    wreckage?: Array<unknown>;
+    destructibleProps?: Array<unknown>;
+    crystalSim?: { variant?: Uint8Array; grid?: Uint8Array; amount?: ArrayLike<number> } | null;
+  };
   feedInt(sim.tick ?? 0);
+  feedInt(simAny.nextId ?? 0);
 
   const teams = Array.isArray(sim.teams) ? sim.teams : [];
   feedInt(teams.length);
@@ -653,6 +698,9 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     feedInt(t.credits ?? 0);
     feedInt(t.alloy ?? 0);
     feedInt(t.defeated ? 1 : 0);
+    feedInt(typeof t.popCap === 'number' ? t.popCap : 0);
+    feedInt(typeof t.powerIn === 'number' ? t.powerIn : 0);
+    feedInt(typeof t.powerOut === 'number' ? t.powerOut : 0);
   }
 
   const units = Array.isArray(sim.units)
@@ -666,9 +714,12 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     const u = units[i];
     feedInt(u.id ?? 0);
     feedInt(u.team ?? 0);
+    feedStr(u.type);
     feedInt(Math.round(u.hp ?? 0));
     feedInt(Math.round((u.x ?? 0) * 10));
     feedInt(Math.round((u.z ?? 0) * 10));
+    feedInt(Math.round(((u as { shieldHp?: number }).shieldHp ?? 0) * 10));
+    feedInt(Math.round(((u as { cargo?: number }).cargo ?? 0) * 10));
   }
 
   const buildings = Array.isArray(sim.buildings)
@@ -682,9 +733,39 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     const b = buildings[i];
     feedInt(b.id ?? 0);
     feedInt(b.team ?? 0);
+    feedStr(b.type);
     feedInt(Math.round(b.hp ?? 0));
     feedInt(b.tx ?? 0);
     feedInt(b.tz ?? 0);
+    feedInt(Math.round(((b as { buildProgress?: number }).buildProgress ?? 1) * 100));
+    feedInt(Math.round(((b as { shieldHp?: number }).shieldHp ?? 0) * 10));
+  }
+
+  const nodes = Array.isArray(simAny.salvageNodes)
+    ? (simAny.salvageNodes as Array<{ id?: number; remaining?: number; amount?: number }>)
+        .slice()
+        .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+    : [];
+  feedInt(nodes.length);
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    feedInt(n.id ?? i);
+    feedInt(Math.round((n.remaining ?? n.amount ?? 0) * 10));
+  }
+  feedInt(Array.isArray(simAny.craters) ? simAny.craters.length : 0);
+  feedInt(Array.isArray(simAny.wreckage) ? simAny.wreckage.length : 0);
+  feedInt(Array.isArray(simAny.destructibleProps) ? simAny.destructibleProps.length : 0);
+  const cVariant = simAny.crystalSim?.variant ?? simAny.crystalSim?.grid;
+  const cAmt = simAny.crystalSim?.amount;
+  if (cVariant && typeof cVariant.length === 'number') {
+    for (let i = 0; i < cVariant.length; i++) {
+      const amtVal = cAmt ? (cAmt[i] ?? 0) : 0;
+      if (cVariant[i] > 0 || amtVal > 0) {
+        feedInt(i);
+        feedInt(cVariant[i]);
+        if (cAmt) feedInt(Math.round(amtVal * 100));
+      }
+    }
   }
 
   return (h >>> 0).toString(16).padStart(8, '0');

@@ -450,6 +450,7 @@ export interface NetRoomLike {
   getPeers: () => NetRoomPeer[];
   getRttMs: (peerId?: string | null) => number | null;
   getStatus?: () => Record<string, unknown>;
+  setInMatch?: (inMatch: boolean) => void;
   close?: () => void;
   onPeerJoined?: ((peer: NetRoomPeer) => void) | null;
   onPeerLeft?: ((peerId: string, reason?: string) => void) | null;
@@ -490,6 +491,8 @@ export interface NetSessionOptions {
 /** Host to guests, once, right after the snapshot that carries `gameOver` (old guests ignore it). */
 export interface NetMatchEndPayload {
   winner: number | null;
+  winningTeam?: number | null;
+  winningAlliance?: number | null;
   victoryReason: string | null;
   tick: number;
 }
@@ -695,6 +698,8 @@ export class NetSession {
   _cmdSeq: number;
   _hostSnapshotHistory: Map<number, NetSnapshot>;
   _peerAckedNetSeq: Map<string, number>;
+  /** Host: last eventSeq acked by each guest (carried via snap_ack or resolved from snapshot history). */
+  _peerAckedEventSeq: Map<string, number>;
   _peerNeedsKeyframe: Set<string>;
   /** Host: for a guest that asked for a keyframe, the last event seq it applied (its keyframe re-sends newer ones). */
   _peerKeyframeEventFloor: Map<string, number>;
@@ -797,6 +802,7 @@ export class NetSession {
     this._cmdSeq = 0;
     this._hostSnapshotHistory = new Map();
     this._peerAckedNetSeq = new Map();
+    this._peerAckedEventSeq = new Map();
     this._peerNeedsKeyframe = new Set();
     this._peerKeyframeEventFloor = new Map();
     this._peerLastKeyframeSeq = new Map();
@@ -872,6 +878,7 @@ export class NetSession {
   _resetSnapshotSyncState(): void {
     this._hostSnapshotHistory.clear();
     this._peerAckedNetSeq.clear();
+    this._peerAckedEventSeq.clear();
     this._peerNeedsKeyframe.clear();
     this._peerKeyframeEventFloor.clear();
     this._peerLastKeyframeSeq.clear();
@@ -1003,6 +1010,7 @@ export class NetSession {
     this.isSpectatorHost = Boolean(initialLobby.isSpectatorHost);
     this.localTeam = this.isSpectatorHost ? -1 : 0;
     this.inMatch = false;
+    this.room.setInMatch?.(false);
 
     const info = await this.room.hostRoom!(this.callsign, roomOpts);
     this.roomCode = info.roomCode;
@@ -1047,6 +1055,7 @@ export class NetSession {
     this.role = 'guest';
     this.localTeam = -1;
     this.inMatch = false;
+    this.room.setInMatch?.(false);
     this.lobbyState = null;
     this._hostLost = false;
 
@@ -1095,6 +1104,7 @@ export class NetSession {
       this.localTeam = -1;
       this.callsign = name;
       this.inMatch = false;
+      this.room.setInMatch?.(false);
     }
     const token = await this.room.acceptManualOfferToken!(offerToken, { ...opts, callsign: name });
     this.roomCode = this.room.roomCode || '';
@@ -1121,6 +1131,7 @@ export class NetSession {
     this.isSpectatorHost = false;
     this.roomCode = '';
     this.inMatch = false;
+    this.room.setInMatch?.(false);
     this.lobbyState = null;
     this.chatHistory = [];
     this._peerToSlot.clear();
@@ -1675,6 +1686,7 @@ export class NetSession {
     }));
 
     this.inMatch = true;
+    this.room.setInMatch?.(true);
     this.localTeam = this.isSpectatorHost ? -1 : 0;
     this._resetReplayDelivery();
     this._resetMatchEnd();
@@ -2028,12 +2040,19 @@ export class NetSession {
     }
     const baseline: NetSnapshot | null = deltaPeers.length > 0 ? this._hostSnapshotHistory.get(minAcked) || null : null;
 
-    // A guest that refused a delta also lost that snapshot's events: its keyframe re-sends every event
-    // after the last one it applied (guests skip events they already have by seq).
+    // A guest that refused a delta, fell out of the ack window, or dropped a frame also needs any
+    // events it has not yet acked: its keyframe re-sends every event after its acked floor
+    // (guests skip events they already have by seq).
     let minEventSeq = this._lastEventSeq;
     for (let i = 0; i < keyframePeers.length; i++) {
-      const floor = this._peerKeyframeEventFloor.get(keyframePeers[i]);
-      if (floor !== undefined && floor < minEventSeq) minEventSeq = floor;
+      const pid = keyframePeers[i];
+      const floor = this._peerKeyframeEventFloor.get(pid);
+      if (floor !== undefined && floor < minEventSeq) {
+        minEventSeq = floor;
+      } else if (floor === undefined && this._peerAckedEventSeq.has(pid)) {
+        const ackedEv = this._peerAckedEventSeq.get(pid)!;
+        if (ackedEv < minEventSeq) minEventSeq = ackedEv;
+      }
     }
 
     const packFn = sim.packNetSnapshot as (lastEventSeq?: number, baseline?: NetSnapshot | null) => NetSnapshot | null;
@@ -2134,6 +2153,8 @@ export class NetSession {
         winner: typeof sim.winner === 'number' ? sim.winner : null,
         victoryReason: typeof sim.victoryReason === 'string' ? sim.victoryReason : null,
         tick: Math.max(0, Math.floor(Number(sim.tick) || 0)),
+        ...(typeof sim.winningTeam === 'number' ? { winningTeam: sim.winningTeam } : {}),
+        ...(typeof sim.winningAlliance === 'number' ? { winningAlliance: sim.winningAlliance } : {}),
       };
       this.room.broadcast({ t: 'match_end', ...end });
     }
@@ -2365,6 +2386,16 @@ export class NetSession {
     if (ackSeq > 0) {
       const prev = this._peerAckedNetSeq.get(peerId) || 0;
       if (ackSeq > prev) this._peerAckedNetSeq.set(peerId, ackSeq);
+      const msgEv =
+        typeof msg.eventSeq === 'number' && Number.isFinite(msg.eventSeq)
+          ? Math.max(0, Math.floor(msg.eventSeq))
+          : null;
+      const histEv = this._hostSnapshotHistory.get(ackSeq)?.eventSeq;
+      const ackEv = msgEv ?? (typeof histEv === 'number' ? histEv : null);
+      if (ackEv !== null) {
+        const prevEv = this._peerAckedEventSeq.get(peerId) ?? 0;
+        if (ackEv > prevEv) this._peerAckedEventSeq.set(peerId, ackEv);
+      }
     }
   }
 
@@ -2526,6 +2557,7 @@ export class NetSession {
 
   _handleGuestDisconnected(peerId: string, _reason?: string): void {
     this._peerAckedNetSeq.delete(peerId);
+    this._peerAckedEventSeq.delete(peerId);
     this._peerNeedsKeyframe.delete(peerId);
     this._peerKeyframeEventFloor.delete(peerId);
     this._peerLastKeyframeSeq.delete(peerId);
@@ -2616,6 +2648,7 @@ export class NetSession {
         }
         this.localTeam = myTeam >= 0 ? myTeam : 1;
         this.inMatch = true;
+        this.room.setInMatch?.(true);
         this._resetReplayDelivery();
         this._resetMatchEnd();
         this._lastAppliedNetSeq = 0;
@@ -2756,9 +2789,25 @@ export class NetSession {
         if (deltaSnap.delta) {
           const baseSeq = typeof deltaSnap.baseNetSeq === 'number' ? deltaSnap.baseNetSeq : -1;
           const baseSnap = baseSeq > 0 ? this._guestFullSnapshots.get(baseSeq) : undefined;
+          let minEv = Infinity;
+          if (Array.isArray(deltaSnap.events)) {
+            for (let ei = 0; ei < deltaSnap.events.length; ei++) {
+              const eseq = (deltaSnap.events[ei] as { seq?: number } | null)?.seq;
+              if (typeof eseq === 'number' && eseq < minEv) minEv = eseq;
+            }
+          }
+          const snapEvSeq = typeof deltaSnap.eventSeq === 'number' ? deltaSnap.eventSeq : 0;
+          const missedEvents =
+            (snapEvSeq > this._guestEventSeq && minEv === Infinity) ||
+            (minEv !== Infinity && minEv > this._guestEventSeq + 1);
           // After one refused delta every delta is refused until the keyframe: applying a later one
           // would skip the refused snapshot's events.
-          if (this._guestAwaitingKeyframe || !baseSnap || baseSnap.mapgenVersion !== snap.mapgenVersion) {
+          if (
+            this._guestAwaitingKeyframe ||
+            !baseSnap ||
+            baseSnap.mapgenVersion !== snap.mapgenVersion ||
+            missedEvents
+          ) {
             const requestMs = Date.now();
             if (!this._guestAwaitingKeyframe || requestMs - this._guestKeyframeRequestedAt >= KEYFRAME_REREQUEST_MS) {
               this._guestAwaitingKeyframe = true;
@@ -2787,7 +2836,7 @@ export class NetSession {
             const oldestKey = this._guestFullSnapshots.keys().next().value;
             if (oldestKey !== undefined) this._guestFullSnapshots.delete(oldestKey);
           }
-          this.room.sendToHost({ t: 'snap_ack', netSeq });
+          this.room.sendToHost({ t: 'snap_ack', netSeq, eventSeq: this._guestEventSeq });
         }
 
         const nowMs = Date.now();
@@ -2823,6 +2872,12 @@ export class NetSession {
           victoryReason: typeof msg.victoryReason === 'string' ? msg.victoryReason.slice(0, 64) : null,
           tick: Math.max(0, Math.floor(Number(msg.tick) || 0)),
         };
+        if (typeof msg.winningTeam === 'number' && Number.isInteger(msg.winningTeam)) {
+          info.winningTeam = msg.winningTeam;
+        }
+        if (typeof msg.winningAlliance === 'number' && Number.isInteger(msg.winningAlliance)) {
+          info.winningAlliance = msg.winningAlliance;
+        }
         this._matchEndInfo = info;
         this.onMatchEnd({ ...info });
         break;

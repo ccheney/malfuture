@@ -175,6 +175,8 @@ export const netSnapshotApplyMethods = {
     }
     if (Number.isFinite(snap.tick)) this.tick = snap.tick;
     if (snap.winner !== undefined) this.winner = snap.winner;
+    if (snap.winningTeam !== undefined) this.winningTeam = snap.winningTeam;
+    if (snap.winningAlliance !== undefined) this.winningAlliance = snap.winningAlliance;
     if (snap.gameOver !== undefined) this.gameOver = Boolean(snap.gameOver);
 
     // 1. Sync team state & stats
@@ -437,7 +439,7 @@ export const netSnapshotApplyMethods = {
         const yardTier = (row[23] as number) || 1;
         const upgradingTier = (row[24] as number) || 0;
         const upgradeProgress = (row[25] as number) || 0;
-        const rocketStage = (row[26] as string | undefined) || undefined;
+        const rocketStage = typeof row[26] === 'string' ? row[26] : undefined;
         const rocketProgress = (row[27] as number | undefined) || 0;
         const flightCount = (row[28] as number | undefined) || 0;
         const catchCarriageY = row[29] as number | undefined;
@@ -461,6 +463,7 @@ export const netSnapshotApplyMethods = {
               localInfluenceChanged = true;
             }
             existing.team = team;
+            buildingsChanged = true;
           }
           const wasConstructing = (existing.buildProgress ?? 1.0) < 1.0;
           existing.hp = hp;
@@ -490,7 +493,7 @@ export const netSnapshotApplyMethods = {
           existing.yardTier = yardTier;
           existing.upgradingTier = upgradingTier;
           existing.upgradeProgress = upgradeProgress;
-          if (rocketStage) existing.rocketStage = rocketStage;
+          if (rocketStage !== undefined) existing.rocketStage = rocketStage;
           existing.rocketProgress = rocketProgress;
           if (row.length > 28 && existing.type === 'launchpad') {
             existing.flightCount = flightCount;
@@ -897,6 +900,10 @@ export const netSnapshotApplyMethods = {
       this._rebuildInfluenceField();
     }
 
+    if (snap.crystals) {
+      this.crystalSim?.applyNet?.(snap.crystals);
+    }
+
     if (Array.isArray(snap.orbitalSats) && this.orbitalSats) {
       for (let t = 0; t < snap.orbitalSats.length; t++) {
         const srcSat = snap.orbitalSats[t];
@@ -1008,12 +1015,34 @@ export const netSnapshotApplyMethods = {
         } else if (ev.k === 'prop') {
           const prop = ev.propId != null ? this._propById.get(ev.propId) : undefined;
           if (prop && prop.state === 'intact') {
-            prop.state = 'collapsing';
-            prop.hp = 0;
-            prop.collapseProgress = 0;
-            this._collapsingProps.push(prop);
-            this.propsVersion++;
-            this._alertCivilians(prop.x, prop.z, 20);
+            if (ev.instant) {
+              prop.state = 'destroyed';
+              prop.hp = 0;
+              prop.scale = 0.0;
+              prop.blocksPath = false;
+              this.pathfinder.clearPropTiles(prop.blockedTiles);
+              this._unlockDemolishedTiles(prop.blockedTiles);
+              this._rebuildCrystalObstructGrid();
+              this.propsVersion++;
+              this.propsDirty = true;
+            } else {
+              prop.state = 'collapsing';
+              prop.hp = 0;
+              prop.collapseProgress = 0;
+              this._collapsingProps.push(prop);
+              this._rebuildCrystalObstructGrid();
+              this.propsVersion++;
+              this._alertCivilians(prop.x, prop.z, 20);
+            }
+          }
+        } else if (ev.k === 'removeWreck') {
+          if (ev.id != null) {
+            for (let wi = this.wreckage.length - 1; wi >= 0; wi--) {
+              if (this.wreckage[wi]?.id === ev.id) {
+                this.wreckage.splice(wi, 1);
+                this.wreckageVersion++;
+              }
+            }
           }
         } else if (ev.k === 'crater') {
           this.createCrater(ev.wx ?? 0, ev.wz ?? 0, ev.radius, ev.depth);

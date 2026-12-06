@@ -5,6 +5,7 @@
 import { exportFogMemory, importFogMemory, type FogMemorySnapshot } from '../fogMemory.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
 import { BASE_STORAGE, BASE_ALLOY_STORAGE, BUILDINGS, CRYSTAL_CONFIG } from '../config.js';
+import { FogOfWar } from '../fogOfWar.js';
 import { MAPGEN_VERSION } from '../types.js';
 import { versionMismatchError } from '../versionRefusal.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
@@ -112,6 +113,7 @@ interface SavedBuildingState {
   rallyCustomized?: boolean;
   shieldHp?: number;
   maxShieldHp?: number;
+  empTimer?: number;
   sleeperState?: string;
   stealthed?: boolean;
   ambushShotsRemaining?: number;
@@ -168,6 +170,14 @@ interface SavedUnitState {
   overshieldTimer?: number;
   towingTargetId?: number | null;
   towingTargetKind?: string | null;
+  cargoStarfire?: number;
+  empTimer?: number;
+  guardAnchor?: { x: number; z: number } | null;
+  attackPropId?: number | null;
+  xp?: number;
+  firingRevealTimer?: number;
+  cryoChillTimer?: number;
+  exposedTimer?: number;
 }
 
 interface SavedSalvageNode {
@@ -236,6 +246,8 @@ interface SavedSnapshot {
   tick?: number;
   nextEntityId?: number;
   winner?: number | null;
+  winningTeam?: number | null;
+  winningAlliance?: number | null;
   gameOver?: boolean;
   teams?: SavedTeamState[];
   buildings?: SavedBuildingState[];
@@ -252,10 +264,22 @@ interface SavedSnapshot {
   wreckage?: SimWreckage[];
   craters?: SavedCrater[];
   crystals?: number[];
+  crystalState?: Record<string, unknown> | null;
   orbitalSats?: Array<Partial<SimOrbitalSat>>;
   dayNight?: Record<string, unknown> | null;
   weather?: Record<string, unknown> | null;
   explored?: string;
+  teamFogsExplored?: string[];
+  reconZones?: Array<{
+    team: number;
+    x: number;
+    z: number;
+    tx: number;
+    tz: number;
+    radiusTiles: number;
+    life: number;
+    maxLife: number;
+  }>;
   mutators?: Record<string, unknown> | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
@@ -802,6 +826,7 @@ export const serializationMethods = {
         rallyCustomized: Boolean(b.rallyCustomized),
         shieldHp: b.shieldHp !== undefined ? b.shieldHp : undefined,
         maxShieldHp: b.maxShieldHp !== undefined ? b.maxShieldHp : b.shieldMaxHp,
+        empTimer: b.empTimer || 0,
         sleeperState: b.sleeperState,
         stealthed: b.stealthed,
         ambushShotsRemaining: b.ambushShotsRemaining,
@@ -866,6 +891,14 @@ export const serializationMethods = {
         overshieldTimer: (u.overshieldTimer as number) || 0,
         towingTargetId: (u.towingTargetId as number | null | undefined) ?? null,
         towingTargetKind: (u.towingTargetKind as string | null | undefined) ?? null,
+        cargoStarfire: u.cargoStarfire || 0,
+        empTimer: u.empTimer || 0,
+        guardAnchor: u.guardAnchor ? { x: u.guardAnchor.x, z: u.guardAnchor.z } : null,
+        attackPropId: u.attackPropId ?? null,
+        xp: (u.xp as number) || 0,
+        firingRevealTimer: u.firingRevealTimer || 0,
+        cryoChillTimer: (u.cryoChillTimer as number) || 0,
+        exposedTimer: (u.exposedTimer as number) || 0,
       });
     }
 
@@ -893,10 +926,15 @@ export const serializationMethods = {
       }
     }
 
-    const exploredBytes = new Uint8Array(this.fog.grid.length);
-    for (let i = 0; i < this.fog.grid.length; i++) {
-      exploredBytes[i] = this.fog.grid[i] > 0 ? 1 : 0;
-    }
+    const encodeFogGrid = (grid: Uint8Array): string => {
+      const bytes = new Uint8Array(grid.length);
+      for (let i = 0; i < grid.length; i++) {
+        bytes[i] = grid[i] > 0 ? 1 : 0;
+      }
+      return encodeBytes(bytes);
+    };
+    const explored = encodeFogGrid(this.fog.grid);
+    const teamFogsExplored = (this.teamFogs || []).map((tf) => (tf?.grid ? encodeFogGrid(tf.grid) : ''));
 
     return {
       v: SAVE_VERSION,
@@ -907,6 +945,8 @@ export const serializationMethods = {
       tick: this.tick,
       nextEntityId: this.nextEntityId,
       winner: this.winner,
+      winningTeam: this.winningTeam ?? null,
+      winningAlliance: this.winningAlliance ?? null,
       gameOver: this.gameOver,
       teams,
       buildings,
@@ -923,6 +963,7 @@ export const serializationMethods = {
       wreckage: this.wreckage.map((w) => ({ ...w })),
       craters: (this._craterHistory || []).map((c) => ({ ...c })),
       crystals,
+      crystalState: this.crystalSim?.serialize?.() || null,
       orbitalSats: (this.orbitalSats || []).map(({ lanes: _lanes, launchingRockets, burnupSats, ...rest }) => ({
         ...rest,
         launchingRockets: (launchingRockets || []).map((r) => ({
@@ -934,7 +975,9 @@ export const serializationMethods = {
       })),
       dayNight: this.dayNight ? { ...this.dayNight } : null,
       weather: this.weather ? { ...this.weather } : null,
-      explored: encodeBytes(exploredBytes),
+      explored,
+      teamFogsExplored,
+      reconZones: this.reconZones.map((rz) => ({ ...rz })),
       mutators: this.mutators ? { ...this.mutators } : null,
       victoryReason: this.victoryReason || null,
       relics: this.relics?.serialize?.() || null,
@@ -974,6 +1017,8 @@ export const serializationMethods = {
     this.time = snap.time !== undefined && Number.isFinite(snap.time) ? snap.time : 0;
     this.tick = snap.tick !== undefined && Number.isFinite(snap.tick) ? snap.tick : 0;
     this.winner = snap.winner ?? null;
+    this.winningTeam = snap.winningTeam ?? null;
+    this.winningAlliance = snap.winningAlliance ?? null;
     this.gameOver = Boolean(snap.gameOver);
 
     // 1. Restore teams & stats
@@ -1032,6 +1077,11 @@ export const serializationMethods = {
     // 2. Clear live entities & transient queues
     this.buildings.length = 0;
     this.units.length = 0;
+    this.unitById.clear();
+    this.buildingById.clear();
+    this.repairDroneById.clear();
+    this.unitRepairDroneById.clear();
+    this.scrapFieldById.clear();
     this.projectiles.length = 0;
     this.activeSwarms.length = 0;
     this.repairDrones.length = 0;
@@ -1072,7 +1122,7 @@ export const serializationMethods = {
         p.scale = p.baseScale;
         p.y = p.baseY;
         p.yaw = p.baseYaw ?? p.yaw;
-        p.blocksPath = true;
+        p.blocksPath = !p.passable;
       }
     }
     this.pathfinder.updatePropObstacles(this.destructibleProps);
@@ -1168,7 +1218,7 @@ export const serializationMethods = {
           recoil: 0,
           charge: 0,
           hitFlash: 0,
-          empTimer: 0,
+          empTimer: typeof sb.empTimer === 'number' && Number.isFinite(sb.empTimer) ? sb.empTimer : 0,
           kills: sb.kills || 0,
           constructing: sb.constructing !== undefined ? Boolean(sb.constructing) : prog < 1.0,
           buildDuration: sb.buildDuration || Math.max(1.5, def.buildTime || 6),
@@ -1318,6 +1368,24 @@ export const serializationMethods = {
         }
         if (su.towingTargetId !== undefined) u.towingTargetId = su.towingTargetId;
         if (su.towingTargetKind !== undefined) u.towingTargetKind = su.towingTargetKind;
+        u.cargoStarfire =
+          typeof su.cargoStarfire === 'number' && Number.isFinite(su.cargoStarfire) ? su.cargoStarfire : 0;
+        u.empTimer = typeof su.empTimer === 'number' && Number.isFinite(su.empTimer) ? su.empTimer : 0;
+        u.guardAnchor =
+          su.guardAnchor && Number.isFinite(su.guardAnchor.x) && Number.isFinite(su.guardAnchor.z)
+            ? { x: su.guardAnchor.x, z: su.guardAnchor.z }
+            : null;
+        u.attackPropId = su.attackPropId ?? null;
+        if (typeof su.xp === 'number' && Number.isFinite(su.xp)) u.xp = su.xp;
+        if (typeof su.firingRevealTimer === 'number' && Number.isFinite(su.firingRevealTimer)) {
+          u.firingRevealTimer = su.firingRevealTimer;
+        }
+        if (typeof su.cryoChillTimer === 'number' && Number.isFinite(su.cryoChillTimer)) {
+          u.cryoChillTimer = su.cryoChillTimer;
+        }
+        if (typeof su.exposedTimer === 'number' && Number.isFinite(su.exposedTimer)) {
+          u.exposedTimer = su.exposedTimer;
+        }
         if (typeof su.patrolIndex === 'number' && Number.isFinite(su.patrolIndex)) {
           u.patrolIndex = su.patrolIndex;
         }
@@ -1362,10 +1430,15 @@ export const serializationMethods = {
     this.wreckageVersion++;
 
     // 9. Restore crystals
-    if (Array.isArray(snap.crystals)) {
+    if (snap.crystalState && this.crystalSim?.restore) {
+      this.crystalSim.restore(snap.crystalState);
+    } else if (Array.isArray(snap.crystals)) {
       this.crystalSim.amount.fill(0);
       this.crystalSim.variant.fill(0);
       this.crystalSim.growthScale.fill(0);
+      this.crystalSim.amountFrac.fill(0);
+      this.crystalSim.roots.fill(0);
+      this.crystalSim.rootVariant.fill(0);
       const step = snap.crystals.length % 3 === 0 ? 3 : 2;
       for (let i = 0; i + step - 1 < snap.crystals.length; i += step) {
         const idx = snap.crystals[i];
@@ -1419,6 +1492,31 @@ export const serializationMethods = {
       }
     }
 
+    if (Array.isArray(snap.reconZones)) {
+      this.reconZones = snap.reconZones.map((rz) => ({ ...rz }));
+    }
+
+    // Ensure teamFogs matches teams.length and restore each AI/team's explored Fog of War
+    const lt = this.localTeam ?? 0;
+    if (!Array.isArray(this.teamFogs) || this.teamFogs.length !== this.teams.length) {
+      this.teamFogs = this.teams.map(
+        (_, ti) => this.teamFogs?.[ti] ?? new FogOfWar(MAP_SIZE, { trackTexture: ti === lt })
+      );
+    }
+    const teamFogsExplored = Array.isArray(snap.teamFogsExplored) ? snap.teamFogsExplored : null;
+    for (let ti = 0; ti < this.teamFogs.length; ti++) {
+      const tf = this.teamFogs[ti];
+      if (!tf) continue;
+      tf.reset();
+      const b64 = teamFogsExplored?.[ti];
+      const bytes = b64 ? decodeBytes(b64) : null;
+      if (bytes && bytes.length === tf.grid.length) {
+        for (let i = 0; i < bytes.length; i++) {
+          if (bytes[i]) tf.grid[i] = 1; // FOG_EXPLORED
+        }
+      }
+    }
+
     // 11. Rebuild AI controllers if active, economy, influence, spatial hash & terrain dirty flags
     if (this.aiControllers && this.aiControllers.length > 0) {
       this.aiControllers = [];
@@ -1443,6 +1541,7 @@ export const serializationMethods = {
       this.mutators = { ...MUTATOR_DEFAULTS, ...snap.mutators };
     }
     this.victoryReason = snap.victoryReason || null;
+    this._rebuildEntityIndexMaps();
     if (snap.relics) this.relics?.restore?.(snap.relics);
     if (snap.caches) this.caches?.restore?.(snap.caches);
     if (snap.worldMechanics) this.worldMechanics?.restore?.(snap.worldMechanics);
@@ -1454,6 +1553,10 @@ export const serializationMethods = {
     if (snap.strategy) this.strategy?.restore?.(snap.strategy);
     this.pathfinder?.invalidateReachabilityCache?.();
     this._updateFog();
+    for (let ti = 0; ti < this.teamFogs.length; ti++) {
+      if (ti === lt) continue;
+      this.updateTeamFog(ti);
+    }
 
     this.terrainFullDirty = true;
     this._mergeTerrainDirtyBounds(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);

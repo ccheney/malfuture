@@ -553,6 +553,13 @@ export interface UnitState {
   overshieldTimer?: number;
   towingTargetId?: number | null;
   towingTargetKind?: string | null;
+  cargoStarfire?: number;
+  xp?: number;
+  firingRevealTimer?: number;
+  cryoChillTimer?: number;
+  exposedTimer?: number;
+  guardAnchor?: { x: number; z: number } | null;
+  attackPropId?: number | null;
   [key: string]: unknown;
 }
 
@@ -596,7 +603,14 @@ export interface BuildingState {
   packing?: boolean;
   packProgress?: number;
   shieldHp?: number;
+  maxShieldHp?: number;
   shieldMaxHp?: number;
+  lockedDown?: boolean;
+  lockdownTimer?: number;
+  lockdownArmorMult?: number;
+  sabotaged?: boolean;
+  sabotageTimer?: number;
+  wonderStage?: number;
   socketedCores?: number;
   rocketStage?: string;
   rocketProgress?: number;
@@ -779,6 +793,12 @@ export interface NetTeamSnapshot {
   stats: Record<string, unknown>;
 }
 
+export interface NetCrystalSnapshot {
+  version: number;
+  tiles: number[][];
+  seepReserves: number[];
+}
+
 export interface NetSnapshot {
   mapgenVersion?: number;
   netSeq?: number;
@@ -789,6 +809,8 @@ export interface NetSnapshot {
   tick: number;
   time: number;
   winner: number | null;
+  winningTeam?: number | null;
+  winningAlliance?: number | null;
   gameOver: boolean;
   teams: NetTeamSnapshot[];
   units: unknown[][];
@@ -798,6 +820,7 @@ export interface NetSnapshot {
   unitRepairDrones?: unknown[][];
   salvageNodes?: unknown[][];
   scrapFields?: unknown[][];
+  crystals?: NetCrystalSnapshot | null;
   orbitalSats?: Array<Record<string, unknown>>;
   orbitalSat?: Record<string, unknown> | null;
   reconZones?: Array<Record<string, unknown>>;
@@ -833,6 +856,8 @@ export interface SimulationLike {
   localTeam?: number;
   playerTeam?: number;
   winner?: number | null;
+  winningTeam?: number | null;
+  winningAlliance?: number | null;
   gameOver?: boolean;
   victoryReason?: string | null;
   mutators?: Partial<MatchMutators> & Record<string, unknown>;

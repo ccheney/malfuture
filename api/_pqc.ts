@@ -653,13 +653,25 @@ export function signPqcResponsePayload(
   };
 }
 
+export const MAX_SIGNED_RESPONSE_SKEW_MS = MAX_HOST_AUTH_SKEW_MS;
+
 export function verifyPqcResponsePayloadSignature(
   bundle: PqcPublicKeyBundle,
   payload: Record<string, unknown>,
-  sig: PqcResponseSignature
+  sig: PqcResponseSignature,
+  nowMs = Date.now()
 ): boolean {
   try {
-    if (!sig || sig.v !== 1 || sig.keyId !== bundle.keyId || sig.alg !== bundle.dsa.alg) return false;
+    if (
+      !sig ||
+      sig.v !== 1 ||
+      sig.keyId !== bundle.keyId ||
+      sig.alg !== bundle.dsa.alg ||
+      !Number.isFinite(sig.timestamp) ||
+      Math.abs(nowMs - sig.timestamp) > MAX_SIGNED_RESPONSE_SKEW_MS
+    ) {
+      return false;
+    }
     const dsaDer = fromBase64Url(bundle.dsa.publicKey);
     const pubKey = crypto.createPublicKey({ key: dsaDer, format: 'der', type: 'spki' });
     const msg = buildSignedResponseMessage(sig.keyId, sig.timestamp, payload);

@@ -290,13 +290,23 @@ export async function verifyServerKeyBundle(bundle: PqcPublicKeyBundle): Promise
   }
 }
 
+export const MAX_SIGNED_RESPONSE_SKEW_MS = 120_000;
+
 export async function verifySignedResponsePayload(
   bundle: PqcPublicKeyBundle,
   payload: Record<string, unknown>,
-  sig: PqcResponseSignature
+  sig: PqcResponseSignature,
+  nowMs = Date.now()
 ): Promise<boolean> {
   try {
-    if (!sig || sig.v !== 1 || sig.keyId !== bundle.keyId || sig.alg !== bundle.dsa.alg) {
+    if (
+      !sig ||
+      sig.v !== 1 ||
+      sig.keyId !== bundle.keyId ||
+      sig.alg !== bundle.dsa.alg ||
+      !Number.isFinite(sig.timestamp) ||
+      Math.abs(nowMs - sig.timestamp) > MAX_SIGNED_RESPONSE_SKEW_MS
+    ) {
       return false;
     }
     const subtle = getSubtle();
