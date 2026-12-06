@@ -1236,6 +1236,7 @@ export const serializationMethods = {
         unitsBuilt: st.stats?.unitsBuilt || 0,
         unitsLost: st.stats?.unitsLost || 0,
         buildingsBuilt: st.stats?.buildingsBuilt || 0,
+        buildingsLost: st.stats?.buildingsLost || 0,
         kills: st.stats?.kills || 0,
       }));
     }

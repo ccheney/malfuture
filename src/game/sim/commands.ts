@@ -111,14 +111,27 @@ export function restoreWaypoints(raw: unknown): ExtendedWaypoint[] {
 
 export const commandsMethods = {
   _computePathForUnit(this: Simulation, u: SimUnitState, tx: number, tz: number): Array<{ x: number; z: number }> {
-    if (u.flying) return [{ x: tx, z: tz }];
+    if (u.flying) {
+      u.pathBlocked = false;
+      u.pathBlockedReason = undefined;
+      return [{ x: tx, z: tz }];
+    }
     const movementClass = u.movementClass || (u.maglev ? 'hover' : 'ground');
     const path = this.pathfinder.findPathWorld(u.x, u.z, tx, tz, {
       teamAlliance: this._getAlliance(u.team),
       teamId: u.team,
       movementClass,
     });
-    return path.length > 0 ? path : [{ x: tx, z: tz }];
+    if (path.length > 0) {
+      u.pathBlocked = false;
+      u.pathBlockedReason = undefined;
+      return path;
+    }
+    if (Math.hypot(tx - u.x, tz - u.z) > 1.5) {
+      u.pathBlocked = true;
+      u.pathBlockedReason = 'no_path';
+    }
+    return [{ x: tx, z: tz }];
   },
 
   setUnitStance(this: Simulation, unitIds: number | number[], stance: string): boolean {
@@ -197,6 +210,7 @@ export const commandsMethods = {
         u.moveGoal = { x: tx, z: tz };
         u.attackMove = attackMove;
         u.attackTargetId = null;
+        u._engagedTargetId = null;
         u.state = attackMove ? 'ATTACK_MOVE' : 'MOVING';
         u.guardAnchor = u.stance === 'guard' ? { x: tx, z: tz } : null;
         u.stuckTimer = 0;

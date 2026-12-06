@@ -458,6 +458,15 @@ export const combatDamageMethods = {
     this._clearUnitRepairDronesForOwner(unit.id, true);
     unit.hp = 0;
     this.stats[unit.team].unitsLost++;
+    this._recordEntityLoss(
+      'unit',
+      unit.id,
+      unit.type,
+      unit.team,
+      unit.x,
+      unit.z,
+      attacker && attacker.team !== undefined ? attacker.team : null
+    );
     if (attacker && attacker.team !== undefined && this.isEnemyTeam(attacker.team, unit.team)) {
       this.stats[attacker.team].kills++;
       attacker.kills = (attacker.kills || 0) + 1;
@@ -594,6 +603,18 @@ export const combatDamageMethods = {
     if (building._deadHandled) return;
     building._deadHandled = true;
     this._bldSpatialVer++;
+    if (this.stats[building.team]) {
+      this.stats[building.team].buildingsLost = (this.stats[building.team].buildingsLost || 0) + 1;
+    }
+    this._recordEntityLoss(
+      'building',
+      building.id,
+      building.type,
+      building.team,
+      building.x,
+      building.z,
+      attacker && attacker.team !== undefined ? attacker.team : null
+    );
     if (attacker && attacker.team !== undefined && this.isEnemyTeam(attacker.team, building.team)) {
       this.stats[attacker.team].kills++;
       attacker.kills = (attacker.kills || 0) + 1;

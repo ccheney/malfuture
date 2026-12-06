@@ -1157,6 +1157,10 @@ export interface UnitState {
   stealthed?: boolean;
   pathBlocked?: boolean;
   pathBlockedReason?: string;
+  moveGoal?: { x: number; z: number } | null;
+  stuckTimer?: number;
+  _engagedTargetId?: number | string | null;
+  _lastArrivedTick?: number;
   droneMax: number;
   droneReserve: number;
   selfRepairActive: boolean;
@@ -1239,6 +1243,8 @@ export interface BuildingState {
   stealthed?: boolean;
   ambushShotsRemaining?: number;
   rallyPoint: { x: number; z: number } | null;
+  queueLength?: number;
+  trainProgress?: number;
   [key: string]: unknown;
 }
 
@@ -1377,8 +1383,20 @@ export interface NetCommand<TPayload extends Record<string, unknown> = Record<st
   seq?: number;
 }
 
+export interface EntityLossRecord {
+  kind: 'unit' | 'building';
+  id: number;
+  type: string;
+  team: number;
+  x: number;
+  z: number;
+  killerTeam: number | null;
+  tick: number;
+}
+
 export interface NetTeamSnapshot {
   id: number;
+  name?: string;
   faction: FactionId | string;
   colorIndex: number;
   allianceTeam: number;
@@ -1429,6 +1447,7 @@ export interface NetSnapshot {
   audioEventSeq?: number;
   tick: number;
   time: number;
+  startingCredits?: number;
   winner: number | null;
   winningTeam?: number | null;
   winningAlliance?: number | null;

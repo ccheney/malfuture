@@ -882,6 +882,7 @@ export const combatMethods = {
 
     // 5. Engage or chase acquired target
     if (target && weapon) {
+      u._engagedTargetId = typeof target.id === 'number' ? target.id : null;
       const dist = Math.hypot(target.x - u.x, target.z - u.z);
       const targetRadius =
         target.kind === 'building' ? Math.max(target.w ?? 1, target.h ?? 1) * 0.8 : target.radius || 0.5;
@@ -903,6 +904,7 @@ export const combatMethods = {
       return;
     }
 
+    u._engagedTargetId = null;
     // 6. Resume ATTACK_MOVE / patrol / waypoints if target cleared
     if (u.state === 'ATTACK_MOVE') {
       if (u.path.length === 0 && u.moveGoal) {
@@ -984,6 +986,11 @@ export const combatMethods = {
       u.path.shift();
       u.stuckTimer = 0;
       u.lastDistToWaypoint = Infinity;
+      if (u.path.length === 0) {
+        u._lastArrivedTick = this.tick;
+        u.pathBlocked = false;
+        u.pathBlockedReason = undefined;
+      }
       return u.path.length === 0;
     }
 

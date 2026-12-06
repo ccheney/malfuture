@@ -23,6 +23,8 @@ import type {
   WebMcpSessionStatus,
 } from '../webmcp.js';
 import { isOptimisticQueueEntry } from '../../game/sim/netSnapshotApply.js';
+import { MAP_SIZE, TILE_SIZE } from '../../engine/math.js';
+import { buildThreatSummary, type EnemyGhostEntry, type RecentLossSummary } from './deltaTracker.js';
 
 /** Caps that keep one snapshot small; `truncated` says when a list was cut. */
 export const TACTICAL_SNAPSHOT_CAPS = Object.freeze({
@@ -51,9 +53,35 @@ export interface TacticalToolContext {
   ) => WebMcpToolDefinitionLike;
   requireActiveSim: () => { sim: WebMcpSimLike; localTeam: number };
   buildSnapshot: (sim: WebMcpSimLike, localTeam: number) => VisibleSnapshot | null;
-  collectAlerts: (sim: WebMcpSimLike, localTeam: number) => unknown[];
-  computeUnderAttack: (sim: WebMcpSimLike, localTeam: number) => { active: boolean; [key: string]: unknown };
+  collectAlerts: (
+    sim: WebMcpSimLike,
+    localTeam: number
+  ) => Array<{
+    type: string;
+    text: string;
+    x: number;
+    z: number;
+    source: 'alert' | 'ping';
+  }>;
+  computeUnderAttack: (
+    sim: WebMcpSimLike,
+    localTeam: number
+  ) => {
+    active: boolean;
+    windowSec?: number;
+    unitCount?: number;
+    buildingCount?: number;
+    units?: Array<Record<string, unknown>>;
+    buildings?: Array<Record<string, unknown>>;
+    [key: string]: unknown;
+  };
   sessionStatus: (sim: WebMcpSimLike) => WebMcpSessionStatus;
+  getUnifiedPhase?: () => string;
+  getCanCommand?: (sim: WebMcpSimLike) => boolean;
+  getWinnerDetails?: (sim: WebMcpSimLike) => Record<string, unknown> | null;
+  getDelta?: (opts: { sinceTick?: number; sinceEventSeq?: number; limit?: number }) => Record<string, unknown>;
+  getRecentLosses?: (sim: WebMcpSimLike, localTeam: number, sinceTick?: number) => RecentLossSummary[];
+  getEnemyGhosts?: (sim: WebMcpSimLike, localTeam: number) => EnemyGhostEntry[];
   isPaused: () => boolean;
   getWaveSurvival?: (sim: WebMcpSimLike, localTeam: number) => WaveSurvivalWebMcpSummary | null;
   getDoomsday?: (sim: WebMcpSimLike, localTeam: number) => DoomsdayWebMcpSummary | null;
@@ -82,13 +110,20 @@ function compactOwnUnit(u: VisibleUnitSummary): Record<string, unknown> {
   const out: Record<string, unknown> = {
     id: u.id,
     type: u.type,
+    role: u.role,
     x: u.x,
     z: u.z,
     hp: u.hp,
     maxHp: u.maxHp,
     state: u.state,
+    movementState: u.movementState,
   };
   if (u.isIdle) out.isIdle = true;
+  if (u.destination) out.destination = u.destination;
+  if (u.acquiring) out.acquiring = true;
+  if (u.engagedTargetId != null) out.engagedTargetId = u.engagedTargetId;
+  if (u.nearestVisibleEnemy) out.nearestVisibleEnemy = u.nearestVisibleEnemy;
+  if (u.vetRank > 0) out.vetRank = u.vetRank;
   if (u.cargo > 0 || u.type === 'harvester' || u.type === 'salvager') {
     out.cargo = u.cargo;
     out.cargoCapacity = u.cargoCapacity;
@@ -113,9 +148,43 @@ function compactOwnBuilding(b: VisibleBuildingSummary): Record<string, unknown> 
     out.buildProgress = b.buildProgress;
   }
   if (b.poweredOff) out.poweredOff = true;
-  if (b.type === 'yard') out.yardTier = b.yardTier;
+  if (b.repairing) out.repairing = true;
+  if (b.queueLength && b.queueLength > 0) {
+    out.queueLength = b.queueLength;
+    out.trainProgress = b.trainProgress ?? 0;
+  }
+  if (b.type === 'yard') {
+    out.yardTier = b.yardTier;
+    if (b.upgradingTier && b.upgradingTier > 0) out.upgradingTier = b.upgradingTier;
+  }
   if (b.rallyPoint) out.rallyPoint = b.rallyPoint;
   return out;
+}
+
+export function groupSocketedVaults(
+  relics: VisibleSnapshot['visibleRelics']
+): Array<{ buildingId: number; ownerTeam: number | null; x: number; z: number; coreIds: number[]; coreCount: number }> {
+  const byBuilding = new Map<
+    number,
+    { buildingId: number; ownerTeam: number | null; x: number; z: number; coreIds: number[] }
+  >();
+  for (let i = 0; i < relics.length; i++) {
+    const r = relics[i];
+    if (r.state !== 'socketed' || r.socketBuildingId == null) continue;
+    let entry = byBuilding.get(r.socketBuildingId);
+    if (!entry) {
+      entry = {
+        buildingId: r.socketBuildingId,
+        ownerTeam: r.ownerTeam,
+        x: r.x,
+        z: r.z,
+        coreIds: [],
+      };
+      byBuilding.set(r.socketBuildingId, entry);
+    }
+    if (!entry.coreIds.includes(r.id)) entry.coreIds.push(r.id);
+  }
+  return Array.from(byBuilding.values()).map((v) => ({ ...v, coreCount: v.coreIds.length }));
 }
 
 /** Pure: the snapshot body from a visible snapshot plus the bridge lookups (exported for tests). */
@@ -123,7 +192,7 @@ export function buildTacticalSnapshot(
   ctx: TacticalToolContext,
   sim: WebMcpSimLike,
   localTeam: number,
-  opts: { compact?: boolean } = {}
+  opts: { compact?: boolean; sinceTick?: number } = {}
 ) {
   const compact = Boolean(opts.compact);
   const snap = ctx.buildSnapshot(sim, localTeam);
@@ -192,10 +261,12 @@ export function buildTacticalSnapshot(
       }
     : null;
 
+  const socketedVaults = groupSocketedVaults(snap.visibleRelics);
   const objectives: Record<string, unknown> = {
     ...(carryingRelicUnitIds.length > 0 ? { carryingRelicUnitIds } : {}),
     ...(relicStatus ? { relicStatus } : {}),
     relics: snap.visibleRelics.slice(0, 12),
+    ...(socketedVaults.length > 0 ? { socketedVaults } : {}),
     salvageNodes: snap.visibleObjectives.salvageNodes.slice(0, 16),
     ...(!compact || snap.visibleObjectives.scrapFields.length > 0
       ? { scrapFields: snap.visibleObjectives.scrapFields.slice(0, 12) }
@@ -210,6 +281,31 @@ export function buildTacticalSnapshot(
       : {}),
   };
 
+  const underAttack = ctx.computeUnderAttack(sim, localTeam);
+  const alerts = ctx.collectAlerts(sim, localTeam);
+  const recentLosses =
+    typeof ctx.getRecentLosses === 'function'
+      ? ctx
+          .getRecentLosses(sim, localTeam)
+          .filter((l) => l.team === localTeam)
+          .slice(-10)
+      : [];
+  const enemyGhosts = typeof ctx.getEnemyGhosts === 'function' ? ctx.getEnemyGhosts(sim, localTeam) : [];
+  const threatSummary = buildThreatSummary(ownBuildings, snap.visibleEnemies.units, snap.visibleEnemies.buildings);
+  const mapSizeTiles = sim.map?.size || sim.map?.width || MAP_SIZE;
+  const ownYard = ownBuildings.find((b) => b.type === 'yard') || ownBuildings[0] || null;
+  const mapSummary = {
+    sizeTiles: mapSizeTiles,
+    sizeWorld: mapSizeTiles * TILE_SIZE,
+    tileSizeWorld: TILE_SIZE,
+    ownBase: ownYard ? { tx: ownYard.tx, tz: ownYard.tz, x: ownYard.x, z: ownYard.z } : null,
+  };
+  const winnerDetails = snap.gameOver && typeof ctx.getWinnerDetails === 'function' ? ctx.getWinnerDetails(sim) : null;
+  const changesSince =
+    typeof opts.sinceTick === 'number' && Number.isFinite(opts.sinceTick) && typeof ctx.getDelta === 'function'
+      ? ctx.getDelta({ sinceTick: opts.sinceTick })
+      : null;
+
   return {
     ok: true,
     localTeam,
@@ -222,8 +318,12 @@ export function buildTacticalSnapshot(
       paused: Boolean(ctx.isPaused()),
       gameOver: snap.gameOver,
       winner: snap.winner,
+      ...(winnerDetails ? { winnerDetails } : {}),
       victoryReason: snap.victoryReason,
       faction: ts?.faction || null,
+      ...((sim as { startingCredits?: number }).startingCredits !== undefined
+        ? { startingCredits: (sim as { startingCredits?: number }).startingCredits }
+        : {}),
       session: ctx.sessionStatus(sim),
     },
     ...(waveSurvival ? { waveSurvival } : {}),
@@ -231,6 +331,8 @@ export function buildTacticalSnapshot(
     ...(nomadic ? { nomadic } : {}),
     ...(monolithSiege ? { monolithSiege } : {}),
     ...(gauntlet ? { gauntlet } : {}),
+    mapSummary,
+    threatSummary,
     economy: {
       credits: Math.floor(ts?.credits ?? 0),
       alloy: Math.floor(ts?.alloy ?? 0),
@@ -253,11 +355,14 @@ export function buildTacticalSnapshot(
       },
     },
     objectives,
-    underAttack: ctx.computeUnderAttack(sim, localTeam),
-    alerts: ctx.collectAlerts(sim, localTeam),
+    underAttack,
+    recentLosses,
+    alerts,
+    ...(changesSince ? { changesSince } : {}),
     // The local team's own counters only (snapshots carry every team's; other teams' stay hidden)
     ownStats: {
       unitsLost: n(stats.unitsLost),
+      buildingsLost: n(stats.buildingsLost),
       kills: n(stats.kills),
       unitsBuilt: n(stats.unitsBuilt),
       buildingsBuilt: n(stats.buildingsBuilt),
@@ -274,6 +379,7 @@ export function buildTacticalSnapshot(
         ? eb.items.map((b) => ({ id: b.id, type: b.type, team: b.team, x: b.x, z: b.z, hp: b.hp, maxHp: b.maxHp }))
         : eb.items,
     },
+    ...(enemyGhosts.length > 0 ? { enemyGhosts } : {}),
     counts: {
       ownUnits: units.total,
       ownBuildings: buildings.total,
@@ -286,13 +392,14 @@ export function buildTacticalSnapshot(
 
 export function buildTacticalTools(ctx: TacticalToolContext): {
   getTacticalSnapshot: WebMcpToolDefinitionLike;
+  getTacticalDelta: WebMcpToolDefinitionLike;
   tradeAlloy: WebMcpToolDefinitionLike;
 } {
   const getTacticalSnapshot = ctx.wrapTool(
     {
       name: 'get_tactical_snapshot',
       description:
-        'One read of the tactical picture: match and connection status, economy (with alloyIncome & marketPrice), strategic objectives (Singularity Cores/relics, carryingRelicUnitIds, Alloy Salvage Relays, scrap fields, caches/vaults, landmarks), own units and buildings, visible enemies (nearest first), alerts, underAttack (with recentDamage/direction/attackType), and own stats. Pass compact: true to omit static/redundant fields and stay well under 10 KB.',
+        'One read of the tactical picture: match and connection status, mapSummary, threatSummary, economy, strategic objectives (Singularity Cores + socketedVaults, Alloy Salvage Relays, scrap/caches/vaults/landmarks), own units (with role, movementState, destination, acquireRange, nearestVisibleEnemy) and buildings, visible enemies + enemyGhosts, alerts, underAttack (with attackerIds/recentDamage/direction), recentLosses, and own stats. Pass compact: true to stay well under 10 KB, and optional sinceTick to include compact changesSince.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -301,14 +408,51 @@ export function buildTacticalTools(ctx: TacticalToolContext): {
             description:
               'Omit static/redundant fields (w, h, isOwn, stance, non-harvester cargoCapacity) for a smaller payload',
           },
+          sinceTick: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Optional last-seen sim tick cursor to include a compact changesSince summary',
+          },
         },
         additionalProperties: false,
       },
       annotations: { readOnlyHint: true },
     },
-    (input: { compact?: boolean }) => {
+    (input: { compact?: boolean; sinceTick?: number }) => {
       const { sim, localTeam } = ctx.requireActiveSim();
-      return buildTacticalSnapshot(ctx, sim, localTeam, { compact: Boolean(input?.compact) });
+      return buildTacticalSnapshot(ctx, sim, localTeam, {
+        compact: Boolean(input?.compact),
+        ...(typeof input?.sinceTick === 'number' ? { sinceTick: input.sinceTick } : {}),
+      });
+    }
+  );
+
+  const getTacticalDelta = ctx.wrapTool(
+    {
+      name: 'get_tactical_delta',
+      description:
+        'Compact combat and event delta since sinceTick or sinceEventSeq (much smaller than get_tactical_snapshot). Returns new alerts, underAttack (with attackerIds), recentLosses (units & buildings with killerTeam and tick), structured events (base_under_attack, unit_lost, building_lost, production_complete, research_complete, harvester_idle, low_power, enemy_spotted/enemy_lost_sight), changed own units/buildings, enemy vision diffs, economy/phase/canCommand diffs, and cursorReset/truncated indicators.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sinceTick: { type: 'integer', minimum: 0, description: 'Last-seen simulation tick cursor' },
+          sinceEventSeq: { type: 'integer', minimum: 0, description: 'Last-seen monotonic event sequence number' },
+          limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Max events to return (default 40)' },
+        },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (input: { sinceTick?: number; sinceEventSeq?: number; limit?: number }) => {
+      ctx.requireActiveSim();
+      if (typeof ctx.getDelta !== 'function') {
+        return { ok: false, error: 'Delta tracker is unavailable' };
+      }
+      return ctx.getDelta({
+        ...(typeof input?.sinceTick === 'number' ? { sinceTick: input.sinceTick } : {}),
+        ...(typeof input?.sinceEventSeq === 'number' ? { sinceEventSeq: input.sinceEventSeq } : {}),
+        ...(typeof input?.limit === 'number' ? { limit: input.limit } : {}),
+      });
     }
   );
 
@@ -364,5 +508,5 @@ export function buildTacticalTools(ctx: TacticalToolContext): {
     }
   );
 
-  return { getTacticalSnapshot, tradeAlloy };
+  return { getTacticalSnapshot, getTacticalDelta, tradeAlloy };
 }

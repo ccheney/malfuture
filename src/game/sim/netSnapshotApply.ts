@@ -190,6 +190,9 @@ export const netSnapshotApplyMethods = {
       }
     }
     if (Number.isFinite(snap.tick)) this.tick = snap.tick;
+    if (typeof snap.startingCredits === 'number' && Number.isFinite(snap.startingCredits)) {
+      this.startingCredits = Math.round(snap.startingCredits);
+    }
     if (snap.winner !== undefined) this.winner = snap.winner;
     if (snap.winningTeam !== undefined) this.winningTeam = snap.winningTeam;
     if (snap.winningAlliance !== undefined) this.winningAlliance = snap.winningAlliance;
@@ -259,6 +262,7 @@ export const netSnapshotApplyMethods = {
         const ts = this.teams[i];
         if (!ts || !st) continue;
         const prevLow = Boolean(ts.lowPower);
+        if (typeof st.name === 'string' && st.name) ts.name = st.name;
         if (st.credits !== undefined) ts.credits = st.credits;
         if (st.alloy !== undefined) ts.alloy = st.alloy;
         if (st.alloyIncome !== undefined) ts.alloyIncome = st.alloyIncome;
@@ -401,6 +405,18 @@ export const netSnapshotApplyMethods = {
         const towingTargetId = (row[23] as number | null | undefined) ?? null;
         const towingTargetKind = (row[24] as string | null | undefined) ?? null;
         const unitYardTier = row.length > 25 && typeof row[25] === 'number' ? row[25] : undefined;
+        const stance = row.length > 26 && typeof row[26] === 'string' ? row[26] : undefined;
+        const rawMoveGoal = row.length > 27 ? row[27] : undefined;
+        const moveGoal =
+          Array.isArray(rawMoveGoal) && typeof rawMoveGoal[0] === 'number' && typeof rawMoveGoal[1] === 'number'
+            ? { x: rawMoveGoal[0], z: rawMoveGoal[1] }
+            : rawMoveGoal === null
+              ? null
+              : undefined;
+        const attackTargetId = row.length > 28 ? (row[28] as number | null) : undefined;
+        const engagedTargetId = row.length > 29 ? (row[29] as number | null) : undefined;
+        const pathBlockedCode = row.length > 30 && typeof row[30] === 'number' ? row[30] : undefined;
+        const lastArrivedTick = row.length > 31 && typeof row[31] === 'number' ? row[31] : undefined;
 
         seenUnitIds.add(id);
         let u = existingById.get(id);
@@ -432,6 +448,17 @@ export const netSnapshotApplyMethods = {
           }
           if (unitYardTier !== undefined) {
             u.yardTier = unitYardTier;
+          }
+          if (stance !== undefined) u.stance = stance;
+          if (moveGoal !== undefined) u.moveGoal = moveGoal;
+          if (attackTargetId !== undefined) u.attackTargetId = attackTargetId;
+          if (engagedTargetId !== undefined) u._engagedTargetId = engagedTargetId;
+          if (pathBlockedCode !== undefined) {
+            u.pathBlocked = pathBlockedCode > 0;
+            u.pathBlockedReason = pathBlockedCode === 2 ? 'no_path' : pathBlockedCode === 1 ? 'blocked' : undefined;
+          }
+          if (lastArrivedTick !== undefined && lastArrivedTick >= 0) {
+            u._lastArrivedTick = lastArrivedTick;
           }
           u._netX = x;
           u._netY = y;
@@ -472,6 +499,17 @@ export const netSnapshotApplyMethods = {
             if (unitYardTier !== undefined) {
               u.yardTier = unitYardTier;
             }
+            if (stance !== undefined) u.stance = stance;
+            if (moveGoal !== undefined) u.moveGoal = moveGoal;
+            if (attackTargetId !== undefined) u.attackTargetId = attackTargetId;
+            if (engagedTargetId !== undefined) u._engagedTargetId = engagedTargetId;
+            if (pathBlockedCode !== undefined) {
+              u.pathBlocked = pathBlockedCode > 0;
+              u.pathBlockedReason = pathBlockedCode === 2 ? 'no_path' : pathBlockedCode === 1 ? 'blocked' : undefined;
+            }
+            if (lastArrivedTick !== undefined && lastArrivedTick >= 0) {
+              u._lastArrivedTick = lastArrivedTick;
+            }
             u._netX = x;
             u._netY = y;
             u._netZ = z;
@@ -511,6 +549,8 @@ export const netSnapshotApplyMethods = {
         const maxHp = row[6] as number;
         const buildProgress = (row[7] as number | undefined) ?? 1.0;
         const turretYaw = (row[8] as number | undefined) ?? 0;
+        const trainProgress = (row[9] as number | undefined) ?? 0;
+        const queueLength = (row[10] as number | undefined) ?? 0;
         const poweredOff = Boolean(row[11]);
         const repairing = Boolean(row[12]);
         const droneReserve = row[13] as number | undefined;
@@ -559,6 +599,8 @@ export const netSnapshotApplyMethods = {
           existing.buildAnim = packing ? clamp(1.0 - packProgress * 0.72, 0.28, 1.0) : buildProgress;
           existing.buildProgress = buildProgress;
           existing._netTurretYaw = turretYaw;
+          existing.trainProgress = trainProgress;
+          existing.queueLength = queueLength;
           existing.poweredOff = poweredOff;
           existing.repairing = repairing;
           existing.selfRepairActive = selfRepairActive;
@@ -651,6 +693,8 @@ export const netSnapshotApplyMethods = {
             buildDuration: def.buildTime || 6,
             buildAnim: packing ? clamp(1.0 - packProgress * 0.72, 0.28, 1.0) : buildProgress,
             buildProgress,
+            trainProgress,
+            queueLength,
             wallTier,
             wallMask,
             gateOpen,
@@ -1276,6 +1320,25 @@ export const netSnapshotApplyMethods = {
         } else if (ev.k === 'selSwap') {
           if (ev.team !== undefined && ev.oldId !== undefined && ev.newId !== undefined) {
             this._selectionSwaps.push({ team: ev.team, oldId: ev.oldId, newId: ev.newId });
+          }
+        } else if (ev.k === 'loss') {
+          const lossKind = ev.kind === 'building' ? 'building' : 'unit';
+          const lossId = typeof ev.id === 'number' ? ev.id : 0;
+          const lossTeam = typeof ev.team === 'number' ? ev.team : -1;
+          if (lossId > 0 && lossTeam >= 0) {
+            this._recentLosses.push({
+              kind: lossKind,
+              id: lossId,
+              type: typeof ev.type === 'string' ? ev.type : 'unknown',
+              team: lossTeam,
+              x: typeof ev.x === 'number' ? ev.x : 0,
+              z: typeof ev.z === 'number' ? ev.z : 0,
+              killerTeam: typeof ev.killerTeam === 'number' ? ev.killerTeam : null,
+              tick: typeof ev.tick === 'number' ? ev.tick : this.tick,
+            });
+            if (this._recentLosses.length > 128) {
+              this._recentLosses.shift();
+            }
           }
         }
       }

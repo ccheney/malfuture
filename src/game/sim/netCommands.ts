@@ -213,6 +213,7 @@ function diffTeams(teams: NetTeamSnapshot[], baseTeams: NetTeamSnapshot[] | unde
     let changed = false;
 
     const scalarKeys: Array<keyof NetTeamSnapshot> = [
+      'name',
       'faction',
       'colorIndex',
       'allianceTeam',
@@ -387,6 +388,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     eventSeq: deltaSnap.eventSeq,
     tick: deltaSnap.tick,
     time: deltaSnap.time,
+    startingCredits: deltaSnap.startingCredits !== undefined ? deltaSnap.startingCredits : baseSnap.startingCredits,
     winner: deltaSnap.winner !== undefined ? deltaSnap.winner : baseSnap.winner,
     winningTeam: deltaSnap.winningTeam !== undefined ? deltaSnap.winningTeam : baseSnap.winningTeam,
     winningAlliance: deltaSnap.winningAlliance !== undefined ? deltaSnap.winningAlliance : baseSnap.winningAlliance,
@@ -1111,6 +1113,7 @@ export const netCommandsMethods = {
 
     const teams = this.teams.map((t, idx) => ({
       id: t.id,
+      ...(t.name ? { name: t.name } : {}),
       faction: t.faction,
       colorIndex: t.colorIndex,
       allianceTeam: t.allianceTeam,
@@ -1189,7 +1192,13 @@ export const netCommandsMethods = {
         r1((u.overshieldTimer as number) || 0),
         u.towingTargetId ?? null,
         u.towingTargetKind ?? null,
-        ...(u.type === 'mcv' || UNITS[u.type]?.isMcv ? [u.yardTier || 1] : []),
+        u.type === 'mcv' || UNITS[u.type]?.isMcv ? u.yardTier || 1 : null,
+        u.stance || 'aggressive',
+        u.moveGoal ? [r1(u.moveGoal.x), r1(u.moveGoal.z)] : null,
+        typeof u.attackTargetId === 'number' ? u.attackTargetId : null,
+        typeof u._engagedTargetId === 'number' ? u._engagedTargetId : null,
+        u.pathBlocked ? (u.pathBlockedReason === 'no_path' ? 2 : 1) : (u.stuckTimer || 0) >= 1.5 ? 1 : 0,
+        u._lastArrivedTick ?? -1,
       ];
       units.push(row);
     }
@@ -1465,6 +1474,7 @@ export const netCommandsMethods = {
         eventSeq: this._netEventSeq,
         tick: this.tick,
         time: r2(this.time),
+        startingCredits: this.startingCredits,
         winner: this.winner,
         winningTeam: this.winningTeam ?? null,
         winningAlliance: this.winningAlliance ?? null,
