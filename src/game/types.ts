@@ -1799,6 +1799,7 @@ export interface HudCallbacks {
   onCommandSell?: () => void;
   onPackYard?: () => void;
   onDeployMcv?: () => void;
+  onNomadicPackOrJump?: () => void;
   onSurrender?: () => void;
   onLensChange?: (lens: string) => void;
   onTradeMarket?: (action: string, amount: number) => void;

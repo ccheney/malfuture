@@ -432,6 +432,34 @@
         </div>
       </section>
 
+      <!-- Nomadic Protocol Topbar Caravan Integrity & Local Reserve Pill (#203) -->
+      <section id="nomadic-caravan-pill" class="pl nomadic-caravan-pill" hidden aria-label="Nomadic Protocol Caravan Telemetry" data-status="settled" data-reserve-tone="ok">
+        <div class="nomadic-caravan-head">
+          <span id="nomadic-caravan-status" class="nm nomadic-caravan-status">YARD T1</span>
+          <span id="nomadic-caravan-footprint" class="ch nomadic-caravan-footprint">BLD 0/14</span>
+          <button type="button" id="nomadic-action-btn" class="bt nomadic-action-btn" data-tip="Pack Yard / Jump to Caravan" data-tip-keys="U">
+            <span id="nomadic-action-key" class="k">U</span>
+            <span id="nomadic-action-label">PACK</span>
+          </button>
+        </div>
+        <div class="nomadic-meters">
+          <div class="nomadic-meter-row">
+            <span class="lb nomadic-meter-lbl">INTEGRITY</span>
+            <div id="nomadic-integrity-bar" class="bar nomadic-meter-bar" role="progressbar" aria-label="MCV or Yard integrity" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+              <i id="nomadic-integrity-fill" class="bar-i nomadic-integrity-fill"></i>
+            </div>
+            <span id="nomadic-integrity-text" class="nm nomadic-meter-val">100%</span>
+          </div>
+          <div class="nomadic-meter-row">
+            <span class="lb nomadic-meter-lbl">RESERVES</span>
+            <div id="nomadic-reserve-bar" class="bar nomadic-meter-bar" role="progressbar" aria-label="Local basin reserves" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+              <i id="nomadic-reserve-fill" class="bar-i nomadic-reserve-fill"></i>
+            </div>
+            <span id="nomadic-reserve-text" class="nm nomadic-meter-val">100%</span>
+          </div>
+        </div>
+      </section>
+
       <!-- In-Match Pause Status Banner -->
       <div id="pause-banner" class="pl pause-banner" hidden role="status" aria-live="polite">
         <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
@@ -738,6 +766,7 @@
             <button type="button" role="tab" id="btn-gamemode-skirmish" class="lobby-mode-btn" data-game-mode="skirmish" aria-selected="true" tabindex="0">Skirmish</button>
             <button type="button" role="tab" id="btn-gamemode-siege" class="lobby-mode-btn" data-game-mode="siege_protocol" aria-selected="false" tabindex="-1">Siege Protocol</button>
             <button type="button" role="tab" id="btn-gamemode-doomsday" class="lobby-mode-btn" data-game-mode="superweapon_race" aria-selected="false" tabindex="-1">Doomsday Protocol</button>
+            <button type="button" role="tab" id="btn-gamemode-nomadic" class="lobby-mode-btn" data-game-mode="nomadic_mcv" aria-selected="false" tabindex="-1">Nomadic Protocol</button>
           </div>
         </div>
         <div class="lobby-banner-right">
@@ -928,6 +957,37 @@
                       <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-wonder="120" aria-pressed="false">120s</button>
                       <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-wonder="150" aria-pressed="true">150s</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-wonder="240" aria-pressed="false">240s</button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section id="lobby-nomadic-panel" class="lobby-panel lobby-nomadic-panel" hidden aria-label="Nomadic Protocol Settings">
+                <div class="lobby-panel-head">
+                  <span class="lobby-panel-title">Nomadic Protocol</span>
+                  <span id="lobby-nomadic-hint" class="lobby-panel-meta">45% Reserves · 4s Pack · 85% Salvage · Sudden Death MCV · Cap 14</span>
+                </div>
+                <div class="lobby-nomadic-grid">
+                  <div class="lobby-nomadic-field">
+                    <span class="lobby-opt-label">Depletion Rate</span>
+                    <div id="nomadic-depletion-group" class="lobby-seg-group lobby-nomadic-seg-2" role="group" aria-label="Depletion Rate">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-depletion="fast" aria-pressed="true">Fast</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-depletion="extreme" aria-pressed="false">Extreme</button>
+                    </div>
+                  </div>
+                  <div class="lobby-nomadic-field">
+                    <span class="lobby-opt-label">Sudden Death MCV</span>
+                    <div id="nomadic-sudden-death-group" class="lobby-seg-group lobby-nomadic-seg-2" role="group" aria-label="Sudden Death MCV">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-sudden-death="on" aria-pressed="true">On</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-sudden-death="off" aria-pressed="false">Off</button>
+                    </div>
+                  </div>
+                  <div class="lobby-nomadic-field lobby-nomadic-field-wide">
+                    <span class="lobby-opt-label">Footprint Cap</span>
+                    <div id="nomadic-cap-group" class="lobby-seg-group lobby-nomadic-seg-3" role="group" aria-label="Footprint Cap">
+                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-cap="10" aria-pressed="false">10 (Lean)</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-cap="14" aria-pressed="true">14 (Standard)</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-cap="20" aria-pressed="false">20 (Expanded)</button>
                     </div>
                   </div>
                 </div>

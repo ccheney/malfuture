@@ -9,6 +9,7 @@ import {
   MAPS,
   SIM_DT,
   normalizeGameModeId,
+  normalizeNomadicConfig,
   normalizeSiegeConfig,
   normalizeSuperweaponRaceConfig,
 } from './config.js';
@@ -16,6 +17,8 @@ import { gzipString, gunzipToString, isGzipBytes } from './storageWorker.js';
 import {
   MAPGEN_VERSION,
   type GameModeId,
+  type NomadicConfig,
+  type NomadicOasisEntry,
   type SiegeConfig,
   type SimulationLike,
   type SuperweaponRaceConfig,
@@ -62,7 +65,9 @@ export type ReplayEventType =
   | 'ascendance'
   | 'wave_start'
   | 'boss_spawn'
-  | 'wave_cleared';
+  | 'wave_cleared'
+  | 'mcv_relocate'
+  | 'oasis_bloom';
 
 /**
  * Day/night and weather toggles change a recorded match (weather draws from the sim RNG and
@@ -167,6 +172,7 @@ export interface ReplayHeaderInput {
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
+  nomadicConfig?: Partial<NomadicConfig> | null;
   teams?: Array<Record<string, unknown>>;
   localTeam?: number;
   mutators?: Record<string, unknown> | null;
@@ -356,12 +362,23 @@ function normalizeHeader(raw: ReplayHeaderInput = {}): ReplayHeader {
     } else if ('superweaponConfig' in matchConfig) {
       matchConfig.superweaponConfig = null;
     }
+    if (normalizedMode === 'nomadic_mcv') {
+      matchConfig.nomadicConfig = normalizeNomadicConfig(
+        (src.nomadicConfig as Partial<NomadicConfig> | undefined) ??
+          (matchConfig.nomadicConfig as Partial<NomadicConfig> | undefined)
+      );
+    } else if ('nomadicConfig' in matchConfig) {
+      matchConfig.nomadicConfig = null;
+    }
   } else {
     if (src.siegeConfig && typeof src.siegeConfig === 'object') {
       matchConfig.siegeConfig = normalizeSiegeConfig(src.siegeConfig);
     }
     if (src.superweaponConfig && typeof src.superweaponConfig === 'object') {
       matchConfig.superweaponConfig = normalizeSuperweaponRaceConfig(src.superweaponConfig);
+    }
+    if (src.nomadicConfig && typeof src.nomadicConfig === 'object') {
+      matchConfig.nomadicConfig = normalizeNomadicConfig(src.nomadicConfig);
     }
   }
 
@@ -953,6 +970,106 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
       feedInt(wv.team ?? -1);
       feedInt(Math.round((wv.timeLeft ?? 0) * 1000));
       feedInt(Math.round((wv.duration ?? 0) * 1000));
+    }
+  }
+
+  const nom = (
+    simAny as {
+      nomadic?: {
+        active?: boolean;
+        config?: NomadicConfig;
+        reserveScale?: number;
+        elapsedSec?: number;
+        totalRelocations?: number;
+        teamRelocations?: number[];
+        teamSuddenDeathEliminated?: boolean[];
+        activeOases?: NomadicOasisEntry[];
+        nextOasisId?: number;
+        nextOasisBloomTimer?: number;
+        oasisBloomsTriggered?: number;
+        dropPodsTriggered?: number;
+        cataclysmsTriggered?: number;
+        creepingCataclysmEnabled?: boolean;
+        rng?: { state?: number };
+      } | null;
+      scrapFields?: Array<{ id?: number; amount?: number; maxAmount?: number }>;
+    }
+  ).nomadic;
+  if (nom && nom.active) {
+    feedInt(1);
+    feedStr(nom.config?.depletionRate);
+    feedInt(nom.config?.suddenDeathMcv ? 1 : 0);
+    feedInt(nom.config?.maxYardCount ?? 1);
+    feedInt(nom.config?.buildingCap ?? 14);
+    feedInt(Math.round((nom.config?.packDurationSec ?? 4) * 100));
+    feedInt(Math.round((nom.config?.salvageRefundMult ?? 0.85) * 100));
+    feedInt(Math.round((nom.reserveScale ?? 0.45) * 1000));
+    feedInt(Math.round((nom.elapsedSec ?? 0) * 1000));
+    feedInt(nom.totalRelocations ?? 0);
+    feedInt(nom.nextOasisId ?? 1);
+    feedInt(Math.round((nom.nextOasisBloomTimer ?? 0) * 1000));
+    feedInt(nom.oasisBloomsTriggered ?? 0);
+    feedInt(nom.dropPodsTriggered ?? 0);
+    feedInt(nom.cataclysmsTriggered ?? 0);
+    feedInt(nom.creepingCataclysmEnabled ? 1 : 0);
+    feedInt(nom.rng?.state ?? 0);
+
+    const relocs = Array.isArray(nom.teamRelocations) ? nom.teamRelocations : [];
+    feedInt(relocs.length);
+    for (let i = 0; i < relocs.length; i++) feedInt(relocs[i] ?? 0);
+
+    const elims = Array.isArray(nom.teamSuddenDeathEliminated) ? nom.teamSuddenDeathEliminated : [];
+    feedInt(elims.length);
+    for (let i = 0; i < elims.length; i++) feedInt(elims[i] ? 1 : 0);
+
+    const oases = Array.isArray(nom.activeOases)
+      ? nom.activeOases.slice().sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+      : [];
+    feedInt(oases.length);
+    for (let i = 0; i < oases.length; i++) {
+      const o = oases[i];
+      feedInt(o.id ?? 0);
+      feedInt(o.tx ?? 0);
+      feedInt(o.tz ?? 0);
+      feedInt(o.crystalTiles ?? 0);
+      feedInt(o.scrapFieldId ?? -1);
+      feedInt(Math.round((o.spawnedAtSec ?? 0) * 100));
+    }
+
+    const scrapFields = Array.isArray(
+      (simAny as { scrapFields?: Array<{ id?: number; amount?: number; maxAmount?: number }> }).scrapFields
+    )
+      ? (simAny as { scrapFields: Array<{ id?: number; amount?: number; maxAmount?: number }> }).scrapFields
+          .slice()
+          .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+      : [];
+    feedInt(scrapFields.length);
+    for (let i = 0; i < scrapFields.length; i++) {
+      feedInt(scrapFields[i].id ?? 0);
+      feedInt(Math.round(scrapFields[i].amount ?? 0));
+    }
+
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i] as {
+        id?: number;
+        type?: string;
+        packing?: boolean;
+        packProgress?: number;
+        yardTier?: number;
+      };
+      if (b.type === 'yard') {
+        feedInt(b.id ?? 0);
+        feedInt(b.packing ? 1 : 0);
+        feedInt(Math.round((b.packProgress ?? 0) * 1000));
+        feedInt(b.yardTier ?? 1);
+      }
+    }
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i] as { id?: number; type?: string; yardTier?: number };
+      if (u.type === 'mcv') {
+        feedInt(u.id ?? 0);
+        feedInt(u.yardTier ?? 1);
+      }
     }
   }
 

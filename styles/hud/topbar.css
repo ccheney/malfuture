@@ -1980,3 +1980,177 @@ body.observer-mode .doomsday-stack {
 :root[data-reduced-motion='true'] .doomsday-chip.is-wonder[data-ascendance='true'] {
   animation: none !important;
 }
+
+/* =========================================================
+   Nomadic Protocol Caravan Integrity & Local Reserve Pill (#203)
+   ========================================================= */
+.nomadic-caravan-pill {
+  position: relative;
+  width: 316px;
+  --c: 8px;
+  --nomad-ok: var(--viridian);
+  --nomad-warn: var(--amber);
+  --nomad-danger: var(--vermilion);
+  --ln: var(--nomad-warn);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 11px 8px;
+  color: var(--chalk);
+  cursor: pointer;
+}
+
+.nomadic-caravan-pill[hidden] {
+  display: none;
+}
+
+.nomadic-caravan-pill[data-reserve-tone='warn'] {
+  --ln: var(--nomad-warn);
+  box-shadow: 0 0 14px rgba(245, 185, 59, 0.24);
+}
+
+.nomadic-caravan-pill[data-reserve-tone='danger'],
+.nomadic-caravan-pill[data-status='eliminated'] {
+  --ln: var(--nomad-danger);
+  box-shadow: 0 0 16px rgba(255, 71, 87, 0.28);
+}
+
+.nomadic-caravan-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nomadic-caravan-status {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.nomadic-caravan-pill[data-status='packing'] .nomadic-caravan-status,
+.nomadic-caravan-pill[data-status='transit'] .nomadic-caravan-status {
+  color: var(--voltaic);
+}
+
+.nomadic-caravan-pill[data-status='eliminated'] .nomadic-caravan-status {
+  color: var(--nomad-danger);
+}
+
+.nomadic-caravan-footprint {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-color: rgba(132, 190, 228, 0.35);
+  color: #cfeaff;
+  white-space: nowrap;
+}
+
+.nomadic-action-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--chalk);
+}
+
+.nomadic-caravan-pill[data-reserve-tone='warn'] .nomadic-action-btn {
+  border-color: var(--nomad-warn);
+  background: rgba(245, 185, 59, 0.2);
+  color: #fff2cc;
+  animation: wavePillPulse 1.4s ease-in-out infinite;
+}
+
+.nomadic-caravan-pill[data-reserve-tone='danger'] .nomadic-action-btn {
+  border-color: var(--nomad-danger);
+  background: rgba(255, 71, 87, 0.24);
+  color: #ffffff;
+  animation: wavePillPulse 1.05s ease-in-out infinite;
+}
+
+.nomadic-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nomadic-meter-row {
+  display: grid;
+  grid-template-columns: 62px 1fr 42px;
+  align-items: center;
+  gap: 6px;
+}
+
+.nomadic-meter-lbl {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--muted-txt);
+}
+
+.nomadic-meter-bar {
+  height: 4px;
+}
+
+.nomadic-meter-val {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: right;
+  color: var(--chalk);
+}
+
+.nomadic-integrity-fill {
+  width: 100%;
+  background: var(--voltaic);
+  transition: width 120ms linear;
+}
+
+.nomadic-caravan-pill[data-integrity-tone='warn'] .nomadic-integrity-fill {
+  background: var(--nomad-warn);
+}
+
+.nomadic-caravan-pill[data-integrity-tone='danger'] .nomadic-integrity-fill {
+  background: var(--nomad-danger);
+}
+
+.nomadic-reserve-fill {
+  width: 100%;
+  background: var(--nomad-ok);
+  transition: width 120ms linear;
+}
+
+.nomadic-caravan-pill[data-reserve-tone='warn'] .nomadic-reserve-fill {
+  background: var(--nomad-warn);
+}
+
+.nomadic-caravan-pill[data-reserve-tone='warn'] .nomadic-meter-row:last-child .nomadic-meter-val {
+  color: var(--nomad-warn);
+}
+
+.nomadic-caravan-pill[data-reserve-tone='danger'] .nomadic-reserve-fill {
+  background: var(--nomad-danger);
+}
+
+.nomadic-caravan-pill[data-reserve-tone='danger'] .nomadic-meter-row:last-child .nomadic-meter-val {
+  color: var(--nomad-danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) .nomadic-caravan-pill[data-reserve-tone='warn'] .nomadic-action-btn,
+  :where(:root:not([data-reduced-motion='false'])) .nomadic-caravan-pill[data-reserve-tone='danger'] .nomadic-action-btn {
+    animation: none !important;
+  }
+}
+
+:root[data-reduced-motion='true'] .nomadic-caravan-pill[data-reserve-tone='warn'] .nomadic-action-btn,
+:root[data-reduced-motion='true'] .nomadic-caravan-pill[data-reserve-tone='danger'] .nomadic-action-btn {
+  animation: none !important;
+}

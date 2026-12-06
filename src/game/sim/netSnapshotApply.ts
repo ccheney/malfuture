@@ -2,7 +2,7 @@
  * Network client snapshot application and entity reconciliation.
  */
 
-import { TILE_SIZE } from '../../engine/math.js';
+import { TILE_SIZE, clamp } from '../../engine/math.js';
 import {
   BASE_ALLOY_STORAGE,
   BUILDINGS,
@@ -556,7 +556,7 @@ export const netSnapshotApplyMethods = {
           existing.hp = hp;
           existing.maxHp = maxHp;
           existing.constructing = buildProgress < 1.0;
-          existing.buildAnim = buildProgress;
+          existing.buildAnim = packing ? clamp(1.0 - packProgress * 0.72, 0.28, 1.0) : buildProgress;
           existing.buildProgress = buildProgress;
           existing._netTurretYaw = turretYaw;
           existing.poweredOff = poweredOff;
@@ -649,7 +649,7 @@ export const netSnapshotApplyMethods = {
             kills: 0,
             constructing: buildProgress < 1.0,
             buildDuration: def.buildTime || 6,
-            buildAnim: buildProgress,
+            buildAnim: packing ? clamp(1.0 - packProgress * 0.72, 0.28, 1.0) : buildProgress,
             buildProgress,
             wallTier,
             wallMask,
@@ -981,6 +981,12 @@ export const netSnapshotApplyMethods = {
       }
       this.scrapFields = nextScrap;
       this._nextScrapFieldId = maxScrapId;
+      if (this.scrapFieldById) {
+        this.scrapFieldById.clear();
+        for (let i = 0; i < nextScrap.length; i++) {
+          this.scrapFieldById.set(nextScrap[i].id, nextScrap[i]);
+        }
+      }
     }
 
     if (localInfluenceChanged) {

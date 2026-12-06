@@ -172,6 +172,25 @@ export interface TimelineSimLike {
       z?: number;
     }>;
   } | null;
+  nomadic?: {
+    active?: boolean;
+    teamRelocations?: number[];
+    totalRelocations?: number;
+    activeOases?: Array<{
+      id?: number;
+      tx?: number;
+      tz?: number;
+      x?: number;
+      z?: number;
+      spawnedAtSec?: number;
+    }>;
+    getState?: () => {
+      active?: boolean;
+      totalRelocations?: number;
+      teamStats?: Record<number, { relocations?: number }>;
+      activeOases?: Array<{ id?: number; x?: number; z?: number }>;
+    };
+  } | null;
   alertPings?: ArrayLike<
     | {
         kind?: string;
@@ -201,6 +220,8 @@ export class ReplayEventTracker {
   lastBossWave = 0;
   lastWavesCleared = 0;
   lastDoomsdayAnnouncementSeq = 0;
+  lastNomadicRelocations = new Map<number, number>();
+  seenOasisIds = new Set<number>();
 
   reset(): void {
     this.defeated.clear();
@@ -210,6 +231,8 @@ export class ReplayEventTracker {
     this.lastBossWave = 0;
     this.lastWavesCleared = 0;
     this.lastDoomsdayAnnouncementSeq = 0;
+    this.lastNomadicRelocations.clear();
+    this.seenOasisIds.clear();
   }
 
   collect(sim: TimelineSimLike): ReplayTimelineEvent[] {
@@ -354,6 +377,73 @@ export class ReplayEventTracker {
             ...(typeof rawZ === 'number' && Number.isFinite(rawZ) ? { z: rawZ } : {}),
           });
         }
+      }
+    }
+
+    const nom = sim.nomadic;
+    const nomActive = Boolean(nom && nom.active !== false && (sim.gameMode === 'nomadic_mcv' || nom.active));
+    if (nom && nomActive) {
+      const nomState = typeof nom.getState === 'function' ? nom.getState() : null;
+      const teamRelocs: Array<[number, number]> = [];
+      if (Array.isArray(nom.teamRelocations)) {
+        for (let t = 0; t < nom.teamRelocations.length; t++) {
+          teamRelocs.push([t, Number(nom.teamRelocations[t]) || 0]);
+        }
+      } else if (nomState?.teamStats) {
+        for (const [k, st] of Object.entries(nomState.teamStats)) {
+          teamRelocs.push([Number(k), Number(st?.relocations) || 0]);
+        }
+      }
+      for (let i = 0; i < teamRelocs.length; i++) {
+        const [team, count] = teamRelocs[i];
+        const prev = this.lastNomadicRelocations.get(team) ?? 0;
+        if (count > prev) {
+          this.lastNomadicRelocations.set(team, count);
+          let posX: number | undefined;
+          let posZ: number | undefined;
+          if (sim.units) {
+            for (let ui = 0; ui < sim.units.length; ui++) {
+              const u = sim.units[ui];
+              if (
+                u &&
+                (u.hp === undefined || u.hp > 0) &&
+                u.team === team &&
+                (u.type === 'mcv' || UNITS[u.type || '']?.isMcv)
+              ) {
+                posX = u.x;
+                posZ = u.z;
+                break;
+              }
+            }
+          }
+          out.push({
+            tick: sim.tick,
+            type: 'mcv_relocate',
+            team,
+            label: `${teamName(team)} MCV RELOCATING`,
+            ...(typeof posX === 'number' && Number.isFinite(posX) ? { x: posX } : {}),
+            ...(typeof posZ === 'number' && Number.isFinite(posZ) ? { z: posZ } : {}),
+          });
+        }
+      }
+
+      const oases = Array.isArray(nom.activeOases)
+        ? nom.activeOases
+        : Array.isArray(nomState?.activeOases)
+          ? nomState.activeOases
+          : [];
+      for (let i = 0; i < oases.length; i++) {
+        const o = oases[i];
+        const oid = Number(o?.id);
+        if (!o || !Number.isFinite(oid) || this.seenOasisIds.has(oid)) continue;
+        this.seenOasisIds.add(oid);
+        out.push({
+          tick: sim.tick,
+          type: 'oasis_bloom',
+          label: 'STARFIRE OASIS BLOOM',
+          ...(typeof o.x === 'number' && Number.isFinite(o.x) ? { x: o.x } : {}),
+          ...(typeof o.z === 'number' && Number.isFinite(o.z) ? { z: o.z } : {}),
+        });
       }
     }
 

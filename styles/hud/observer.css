@@ -569,6 +569,16 @@ body.observer-mode #inspector-card {
   color: #2cf6ff;
 }
 
+.obs-event-marker.is-mcv_relocate {
+  background: #f5b93b;
+  color: #f5b93b;
+}
+
+.obs-event-marker.is-oasis_bloom {
+  background: #ff74d8;
+  color: #ff74d8;
+}
+
 .obs-timeline-tooltip {
   position: absolute;
   bottom: 24px;
