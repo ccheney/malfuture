@@ -15,13 +15,14 @@ import { FACTIONS } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { DOCTRINES, DIRECTIVES } from '../strategySystem.js';
 import type { AIInfluenceMap } from './influenceMap.js';
-import type {
-  AIBuildingState,
-  AIDifficultyConfig,
-  AIPerceptionSnapshot,
-  AISimulationLike,
-  AIUnitState,
-  KnownEnemyUnit,
+import {
+  getMonolithSiegeContext,
+  type AIBuildingState,
+  type AIDifficultyConfig,
+  type AIPerceptionSnapshot,
+  type AISimulationLike,
+  type AIUnitState,
+  type KnownEnemyUnit,
 } from './perception.js';
 
 export type AIPersonalityId = 'turtle' | 'harass' | 'boom' | 'relic_hunter' | 'siege';
@@ -208,7 +209,8 @@ export function selectPersonality(
   teamId = 1,
   factionId = 'ironbloom',
   difficulty: string | AIDifficultyConfig = 'normal',
-  seed = 1337
+  seed = 1337,
+  siegeRole: string | null = null
 ): AIPersonalityId {
   const baseWeights = FACTION_AFFINITY_WEIGHTS[factionId] || FACTION_AFFINITY_WEIGHTS.ironbloom;
   const diffId = typeof difficulty === 'string' ? difficulty : difficulty?.id || 'normal';
@@ -217,6 +219,14 @@ export function selectPersonality(
 
   for (let i = 0; i < PERSONALITY_KEYS.length; i++) {
     const k = PERSONALITY_KEYS[i];
+    if (siegeRole === 'attacker' && k === 'turtle') {
+      weights[k] = 0;
+      continue;
+    }
+    if (siegeRole === 'defender' && k === 'harass') {
+      weights[k] = 0;
+      continue;
+    }
     let w = baseWeights[k] ?? 0.15;
     if (diffId === 'easy') {
       if (k === 'harass') w *= 0.45;
@@ -231,10 +241,11 @@ export function selectPersonality(
   let roll = hashSeed(teamId, factionId, diffId, seed) * total;
   for (let i = 0; i < PERSONALITY_KEYS.length; i++) {
     const k = PERSONALITY_KEYS[i];
+    if ((weights[k] || 0) <= 0) continue;
     roll -= weights[k];
     if (roll <= 0) return k;
   }
-  return PERSONALITY_KEYS[0];
+  return siegeRole === 'attacker' ? 'siege' : siegeRole === 'defender' ? 'turtle' : PERSONALITY_KEYS[0];
 }
 
 export class AIUtilityBrain {
@@ -253,7 +264,13 @@ export class AIUtilityBrain {
   _wonderCooldown: number;
   lastGoal: AIBrainState;
 
-  constructor(teamId = 1, factionId = 'ironbloom', diffConfig: AIDifficultyConfig = {}, seed = 1337) {
+  constructor(
+    teamId = 1,
+    factionId = 'ironbloom',
+    diffConfig: AIDifficultyConfig = {},
+    seed = 1337,
+    siegeRole: string | null = null
+  ) {
     this.team = teamId;
     this.teamId = teamId;
     this.factionId = factionId || 'ironbloom';
@@ -261,7 +278,7 @@ export class AIUtilityBrain {
     this.difficulty = this.diffConfig.id || 'normal';
     this.seed = seed;
 
-    this.personalityId = selectPersonality(this.teamId, this.factionId, this.difficulty, seed);
+    this.personalityId = selectPersonality(this.teamId, this.factionId, this.difficulty, seed, siegeRole);
     this.personality = AI_PERSONALITIES[this.personalityId] || AI_PERSONALITIES.boom;
 
     this.evalInterval = 1.5;
@@ -415,6 +432,16 @@ export class AIUtilityBrain {
     const time = sim?.time || 0;
     this.factionId = teamState.faction || teamState.factionId || this.factionId;
 
+    const siegeCtx = snap.siegeContext ?? getMonolithSiegeContext(sim, this.teamId);
+    const siegeRole = siegeCtx?.role ?? null;
+    if (siegeRole === 'attacker' && this.personalityId === 'turtle') {
+      this.personalityId = 'siege';
+      this.personality = AI_PERSONALITIES.siege;
+    } else if (siegeRole === 'defender' && this.personalityId === 'harass') {
+      this.personalityId = 'turtle';
+      this.personality = AI_PERSONALITIES.turtle;
+    }
+
     const myBuildings = this._getOwnBuildings(sim, snap);
     const myUnits = this._getOwnUnits(sim, snap);
 
@@ -452,7 +479,8 @@ export class AIUtilityBrain {
       (teamState.vtxRelayIncome || 0) * 60 + harvCount * 360 * (FACTIONS[this.factionId]?.harvestMult ?? 1.0);
 
     const targetHarvs = Math.round(
-      (this.diffConfig.targetHarvesters ?? 2) * (this.personality.economyTargetMult ?? 1.0)
+      ((this.diffConfig.targetHarvesters ?? 2) + (siegeRole === 'attacker' ? 1 : 0)) *
+        (this.personality.economyTargetMult ?? 1.0)
     );
     const targetVtxMin = 500 + (time > 240 ? 450 : 0);
     const targetAlloyMin = 140 + (time > 240 ? 150 : 0);
@@ -464,6 +492,9 @@ export class AIUtilityBrain {
     // 1. Defend Home
     let defendRaw = (underAttack ? 0.85 : 0.08) + baseVuln * 0.65 + (teamState.lowPower ? 0.1 : 0);
     if (underAttack && readyCombatCount < 6) defendRaw += 0.2;
+    if (siegeRole === 'defender' && siegeCtx && siegeCtx.breachPhase !== 'intact') {
+      defendRaw += siegeCtx.breachPhase === 'inner_keep' ? 0.35 : 0.2;
+    }
     const defendHome = clamp(defendRaw * w.defendHome, 0, 1.5);
 
     // 2. Expand Economy
@@ -472,6 +503,7 @@ export class AIUtilityBrain {
     const alloyLag = clamp((targetAlloyMin - alloyRateMin) / targetAlloyMin, 0, 1);
     let expandRaw = 0.25 + harvDeficit * 0.42 + (refCount < 2 ? 0.28 : 0) + (vtxLag * 0.25 + alloyLag * 0.25);
     if (time < 150) expandRaw += 0.2;
+    if (siegeRole === 'attacker' && time < 210) expandRaw += 0.18;
     const expandEconomy = clamp(expandRaw * w.expandEconomy, 0, 1.45);
 
     // 3. Tech Up
@@ -482,6 +514,7 @@ export class AIUtilityBrain {
       const midgameCurve = clamp((time - 90) / 240, 0, 0.45);
       const missingTier = (!hasFactory ? 0.25 : 0) + (!hasRadar ? 0.2 : 0) + (!hasTech ? 0.3 : 0);
       techRaw = 0.1 + surplus * 0.55 + midgameCurve * 0.45 + missingTier * 0.45;
+      if (siegeRole === 'attacker' && (!hasRadar || !hasTech)) techRaw += 0.2;
       if (hasTech && credits < 1000) techRaw *= 0.45;
     }
     const techUp = clamp(techRaw * w.techUp, 0, 1.35);
@@ -490,22 +523,27 @@ export class AIUtilityBrain {
     const sceneRulesOn = sim?.mutators?.sceneRules !== false;
     const bridgesOn = sim?.mutators?.bridges !== false;
     const sacredV = sim?.worldMechanics?.sacredVictory;
-    const enemyKothCountdown = Boolean(
-      sim?.mutators?.sacredVictory !== false &&
-      sacredV?.active &&
-      sacredV.team !== undefined &&
-      this._isEnemyTeam(sim, sacredV.team)
-    );
+    const enemyKothCountdown =
+      !siegeCtx &&
+      Boolean(
+        sim?.mutators?.sacredVictory !== false &&
+        sacredV?.active &&
+        sacredV.team !== undefined &&
+        this._isEnemyTeam(sim, sacredV.team)
+      );
     const wonderV = sim?.strategy?.wonderVictory;
     const enemyWonderCountdown = Boolean(wonderV?.active && this._isEnemyTeam(sim, wonderV.team));
     const relicV = sim?.relics?.ascendance;
-    const enemyRelicCountdown = Boolean(
-      sim?.mutators?.relicVictory !== false &&
-      relicV?.active &&
-      relicV.team !== undefined &&
-      this._isEnemyTeam(sim, relicV.team)
-    );
-    const allInPush = enemyKothCountdown || enemyWonderCountdown || enemyRelicCountdown;
+    const enemyRelicCountdown =
+      !siegeCtx &&
+      Boolean(
+        sim?.mutators?.relicVictory !== false &&
+        relicV?.active &&
+        relicV.team !== undefined &&
+        this._isEnemyTeam(sim, relicV.team)
+      );
+    const attackerClockAllIn = Boolean(siegeRole === 'attacker' && siegeCtx && siegeCtx.clockRemainingSec <= 150);
+    const allInPush = enemyKothCountdown || enemyWonderCountdown || enemyRelicCountdown || attackerClockAllIn;
     const contestKind: 'sacred' | 'wonder' | 'relic' | null = enemyWonderCountdown
       ? 'wonder'
       : enemyKothCountdown
@@ -545,7 +583,7 @@ export class AIUtilityBrain {
         powerLandmarkCount++;
         landmarkPressure += powerShortage ? (lm.type === 'substation' ? 0.28 : 0.3) : 0.09;
       } else if (lm.type === 'watch_post' || lm.type === 'overwatch_spire') {
-        landmarkPressure += needsRecon ? 0.16 : 0.08;
+        landmarkPressure += needsRecon || siegeRole === 'attacker' ? 0.22 : 0.08;
       } else {
         landmarkPressure += 0.08;
       }
@@ -588,32 +626,48 @@ export class AIUtilityBrain {
           : 0.45;
     const captureObjectives = clamp((0.12 + objPressure) * objReadiness * w.captureObjectives, 0, 1.45);
 
-    // 5. Launch Attack (STRICT anti-trickle: requires full wave readiness & grace elapsed, unless enemy victory countdown triggers allInPush)
+    // 5. Launch Attack (STRICT anti-trickle: requires full wave readiness & grace elapsed, unless enemy victory countdown or Siege Clock emergency triggers allInPush)
     const baseMinWave = Math.max(6, this.diffConfig.minWaveSize ?? 8);
-    const targetWaveSize = Math.max(baseMinWave, Math.round(baseMinWave + (this.personality.waveSizeDelta || 0)));
-    const attackGraceSec =
+    let targetWaveSize = Math.max(baseMinWave, Math.round(baseMinWave + (this.personality.waveSizeDelta || 0)));
+    if (siegeRole === 'attacker' && siegeCtx && siegeCtx.clockRemainingSec <= 240) {
+      targetWaveSize = Math.max(6, baseMinWave - 2);
+    }
+    const baseAttackGrace =
       this.diffConfig.attackGraceSec ??
       (this.difficulty === 'easy' ? 240 : this.difficulty === 'normal' ? 160 : this.difficulty === 'hard' ? 110 : 85);
+    const attackGraceSec =
+      siegeRole === 'attacker'
+        ? Math.min(
+            baseAttackGrace,
+            this.difficulty === 'easy' ? 140 : this.difficulty === 'normal' ? 105 : this.difficulty === 'hard' ? 80 : 65
+          )
+        : baseAttackGrace;
     const myPower = this._estimateArmyPower(combatUnits);
     const enemyPower = Math.max(4, this._estimateObservedThreatPower(snap));
     const powerRatio = myPower / enemyPower;
 
     let launchRaw = 0.04;
-    if (allInPush) {
+    if (siegeRole === 'defender') {
+      launchRaw = 0.02;
+    } else if (allInPush) {
       launchRaw = readyCombatCount >= 4 ? 1.28 : 0.78;
     } else if (readyCombatCount >= targetWaveSize && time >= attackGraceSec) {
       const sizeBonus = clamp((readyCombatCount - targetWaveSize) / Math.max(4, targetWaveSize), 0, 0.4);
       const ratioScore = clamp((powerRatio - 0.55) * 0.65, 0.12, 0.72);
-      launchRaw = 0.36 + ratioScore + sizeBonus - (underAttack ? 0.25 : 0);
+      const clockUrgencyBoost = siegeRole === 'attacker' && siegeCtx ? 0.16 + siegeCtx.urgency * 0.36 : 0;
+      launchRaw = 0.36 + ratioScore + sizeBonus + clockUrgencyBoost - (underAttack ? 0.25 : 0);
     } else if (readyCombatCount < 4 || time < attackGraceSec) {
       launchRaw = 0.02;
     } else {
       launchRaw = 0.12 * clamp(readyCombatCount / targetWaveSize, 0, 1);
     }
-    const launchAttack = clamp(launchRaw * (allInPush ? Math.max(1.0, w.launchAttack) : w.launchAttack), 0, 1.5);
+    const launchAttack =
+      siegeRole === 'defender'
+        ? 0.02
+        : clamp(launchRaw * (allInPush ? Math.max(1.0, w.launchAttack) : w.launchAttack), 0, 1.5);
 
-    // 6. Harass Harvesters (ONLY when difficulty allows AND a scouted enemy harvester exists)
-    const harvRaidChance = this.diffConfig.harvRaidChance ?? 0;
+    // 6. Harass Harvesters (ONLY when difficulty allows AND a scouted enemy harvester exists; disabled for Monolith Defender)
+    const harvRaidChance = siegeRole === 'defender' ? 0 : (this.diffConfig.harvRaidChance ?? 0);
     let harvRaidTarget: KnownEnemyUnit | null = null;
     if (harvRaidChance > 0 && snap.knownEnemyUnits && typeof snap.knownEnemyUnits.values === 'function') {
       for (const eu of snap.knownEnemyUnits.values()) {
@@ -631,7 +685,7 @@ export class AIUtilityBrain {
 
     // 7. Late-game finishers: Advance Wonder & Build Superweapon
     let wonderRaw = 0;
-    if (allowTech && hasTech) {
+    if (!siegeCtx && allowTech && hasTech) {
       const wonderStage = wonder ? (sim?.strategy?.wonderStages?.[wonder.id] ?? wonder.wonderStage ?? 1) : 0;
       if (wonder && wonderStage < 3 && (wonder.buildProgress ?? 1) >= 1) {
         const canStage = credits >= 2200 && alloy >= 750;
@@ -643,9 +697,14 @@ export class AIUtilityBrain {
     const advanceWonder = clamp(wonderRaw * w.advanceWonder, 0, 1.35);
 
     let superRaw = 0;
-    if (allowTech && hasTech && !hasSuperweapon && time >= 360) {
+    const superTimeGate = siegeRole === 'attacker' ? 220 : 360;
+    if (allowTech && hasTech && !hasSuperweapon && time >= superTimeGate) {
       const richFactor = clamp((credits - 2800) / 3000, 0, 0.5) + clamp((alloy - 900) / 1100, 0, 0.5);
-      superRaw = 0.15 + richFactor * 0.72;
+      if (siegeRole === 'defender') {
+        superRaw = credits >= 5200 && alloy >= 1900 ? 0.45 : 0.05;
+      } else {
+        superRaw = (siegeRole === 'attacker' ? 0.34 : 0.15) + richFactor * 0.72;
+      }
     }
     const buildSuperweapon = clamp(superRaw * w.buildSuperweapon, 0, 1.25);
 
@@ -672,9 +731,12 @@ export class AIUtilityBrain {
     const shouldDefend = underAttack || defendHome >= 0.7;
     const shouldExpand = expandEconomy >= 0.52;
     const shouldTech = allowTech && techUp >= 0.52;
-    const shouldAttackWave = allInPush
-      ? readyCombatCount >= Math.min(4, targetWaveSize)
-      : readyCombatCount >= targetWaveSize && time >= attackGraceSec && !shouldDefend && launchAttack >= 0.45;
+    const shouldAttackWave =
+      siegeRole === 'defender'
+        ? false
+        : allInPush
+          ? readyCombatCount >= Math.min(4, targetWaveSize)
+          : readyCombatCount >= targetWaveSize && time >= attackGraceSec && !shouldDefend && launchAttack >= 0.45;
 
     this.lastGoal = {
       topGoal,
@@ -694,15 +756,20 @@ export class AIUtilityBrain {
   }
 
   _pickDoctrineForTeam(
-    _sim: AISimulationLike | null | undefined,
+    sim: AISimulationLike | null | undefined,
     snap: Partial<AIPerceptionSnapshot> | null | undefined
   ): string {
     const pair = CANONICAL_DOCTRINES[this.factionId] || CANONICAL_DOCTRINES.ironbloom;
+    const siegeRole = (snap?.siegeContext ?? getMonolithSiegeContext(sim, this.teamId))?.role ?? null;
     const preferDefense =
-      this.personality.preferDefensiveDoctrine ||
-      Boolean(snap?.underAttack) ||
-      this.lastGoal?.topGoal === 'defendHome' ||
-      this.lastGoal?.topGoal === 'advanceWonder';
+      siegeRole === 'defender'
+        ? true
+        : siegeRole === 'attacker'
+          ? Boolean(snap?.underAttack) && (this.lastGoal?.readyCombatCount ?? 0) < 4
+          : this.personality.preferDefensiveDoctrine ||
+            Boolean(snap?.underAttack) ||
+            this.lastGoal?.topGoal === 'defendHome' ||
+            this.lastGoal?.topGoal === 'advanceWonder';
     const candidate = preferDefense ? pair.defense : pair.offense;
     if ((DOCTRINES as Record<string, unknown>)[candidate]) return candidate;
     return pair.defense || pair.offense;
@@ -721,6 +788,8 @@ export class AIUtilityBrain {
     const goal = goalState || this.lastGoal;
     const snap: Partial<AIPerceptionSnapshot> = perceptionSnap || {};
     const myBuildings = this._getOwnBuildings(sim, snap);
+    const siegeCtx = snap.siegeContext ?? getMonolithSiegeContext(sim, this.teamId);
+    const siegeRole = siegeCtx?.role ?? null;
     const actions: StrategicDecisionActions = {};
 
     // 1. Choose branching Doctrine once Tech Lab (Resonance Lab) is completed
@@ -740,10 +809,18 @@ export class AIUtilityBrain {
       const obsWalls = snap?.observedThreats?.walls || 0;
       const directiveMap = DIRECTIVES as Record<string, unknown>;
       const isUnlocked = (id: string): boolean => Boolean(sim.strategy?.isDirectiveUnlocked?.(this.teamId, id));
-      if (goal.shouldAttackWave && obsWalls >= 2 && directiveMap.scorched_earth && isUnlocked('scorched_earth')) {
+      if (
+        ((siegeRole === 'attacker' &&
+          (goal.shouldAttackWave || (obsWalls >= 1 && (goal.readyCombatCount || 0) >= 6))) ||
+          (goal.shouldAttackWave && obsWalls >= 2)) &&
+        directiveMap.scorched_earth &&
+        isUnlocked('scorched_earth')
+      ) {
         chosenEdict = 'scorched_earth';
       } else if (
-        (goal.shouldAttackWave || (goal.shouldDefend && (goal.readyCombatCount || 0) >= 5)) &&
+        (goal.shouldAttackWave ||
+          (goal.shouldDefend && (goal.readyCombatCount || 0) >= 5) ||
+          (siegeRole === 'defender' && siegeCtx && siegeCtx.breachPhase !== 'intact')) &&
         directiveMap.martial_overdrive &&
         isUnlocked('martial_overdrive')
       ) {
@@ -768,13 +845,16 @@ export class AIUtilityBrain {
       const alloy = teamState.alloy || 0;
       const creditCap = teamState.storageCap || 2000;
       const alloyCap = teamState.alloyStorageCap || 1000;
-      if (credits > 1400 && alloy < 120 && alloy < alloyCap - 40) {
-        const spendVtx = Math.min(450, Math.max(200, Math.round((credits - 1000) * 0.5)));
+      const alloyBuyFloor = siegeRole === 'attacker' ? 320 : siegeRole === 'defender' ? 240 : 120;
+      const creditBuyFloor = siegeRole ? 1150 : 1400;
+      const alloySellFloor = siegeRole === 'defender' ? 1100 : 800;
+      if (credits > creditBuyFloor && alloy < alloyBuyFloor && alloy < alloyCap - 40) {
+        const spendVtx = Math.min(500, Math.max(200, Math.round((credits - 900) * 0.5)));
         if (sim.executeNetCommand(this.teamId, 'tradeMarket', { action: 'buy_alloy', amount: spendVtx })) {
           actions.marketTrade = { action: 'buy_alloy', amount: spendVtx };
           this._marketCooldown = 8.0;
         }
-      } else if (alloy > 800 && credits < 300 && credits < creditCap - 150) {
+      } else if (alloy > alloySellFloor && credits < 300 && credits < creditCap - 150) {
         const sellAlloy = Math.min(350, Math.max(150, Math.round((alloy - 450) * 0.5)));
         if (sim.executeNetCommand(this.teamId, 'tradeMarket', { action: 'sell_alloy', amount: sellAlloy })) {
           actions.marketTrade = { action: 'sell_alloy', amount: sellAlloy };

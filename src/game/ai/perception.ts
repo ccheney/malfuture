@@ -12,7 +12,18 @@
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS, REPAIR_CONFIG } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
-import type { BuildingDef, BuildingState, CoverField, CrossingKind, TeamState, UnitDef, UnitState } from '../types.js';
+import type {
+  BuildingDef,
+  BuildingState,
+  CitadelBreachPhase,
+  CoverField,
+  CrossingKind,
+  MonolithSiegeState,
+  SiegeRole,
+  TeamState,
+  UnitDef,
+  UnitState,
+} from '../types.js';
 
 export const PERCEPTION_UPDATE_INTERVAL = 0.5;
 export const UNIT_MEMORY_DECAY_SEC = 16.0;
@@ -260,6 +271,13 @@ export interface AISimulationLike {
   seed?: number;
   time?: number;
   gameOver?: boolean;
+  gameMode?: string;
+  monolithSiege?: {
+    active?: boolean;
+    clockRemainingSec?: number;
+    siegeDurationSec?: number;
+    getState?: () => MonolithSiegeState;
+  } | null;
   mutators?: {
     bridges?: boolean;
     sacredVictory?: boolean;
@@ -289,6 +307,10 @@ export interface AISimulationLike {
     biomes?: Uint8Array;
     walkGrid?: Uint8Array;
     spawns?: Array<{ tx: number; tz: number; x?: number; z?: number; [key: string]: unknown }>;
+    roleSpawns?: {
+      defender?: Array<{ tx: number; tz: number; x?: number; z?: number; [key: string]: unknown }>;
+      attacker?: Array<{ tx: number; tz: number; x?: number; z?: number; [key: string]: unknown }>;
+    };
     tileToWorld?: (tx: number, tz: number) => { x: number; z: number };
     geoVents?: AIHazardRecord[];
     stealthParks?: AIHazardRecord[];
@@ -758,10 +780,61 @@ export interface KnownCrashedHulk {
   lastSeen: number;
 }
 
+export interface MonolithSiegeContext {
+  active: boolean;
+  role: SiegeRole;
+  clockRemainingSec: number;
+  siegeDurationSec: number;
+  clockPctRemaining: number;
+  urgency: number;
+  breachPhase: CitadelBreachPhase;
+  outerBaileyPct: number;
+  innerKeepPct: number;
+}
+
+/**
+ * Read-only public Monolith Siege HUD/mode telemetry for a team.
+ * Never exposes Citadel coordinates or any unscouted unit/building state.
+ */
+export function getMonolithSiegeContext(
+  sim: AISimulationLike | null | undefined,
+  teamId: number
+): MonolithSiegeContext | null {
+  if (!sim || sim.gameMode !== 'monolith_siege') return null;
+  const role = sim.teams?.[teamId]?.siegeRole;
+  if (role !== 'attacker' && role !== 'defender') return null;
+
+  const ms = sim.monolithSiege;
+  const state = typeof ms?.getState === 'function' ? ms.getState() : null;
+  const duration = Math.max(
+    1,
+    state?.siegeDurationSec ?? (typeof ms?.siegeDurationSec === 'number' ? ms.siegeDurationSec : 1200)
+  );
+  const remaining = clamp(
+    state?.clockRemainingSec ?? (typeof ms?.clockRemainingSec === 'number' ? ms.clockRemainingSec : duration),
+    0,
+    duration
+  );
+  const clockPctRemaining = clamp(remaining / duration, 0, 1);
+  const integrity = state?.integrity;
+  return {
+    active: state?.active ?? ms?.active ?? true,
+    role,
+    clockRemainingSec: remaining,
+    siegeDurationSec: duration,
+    clockPctRemaining,
+    urgency: clamp(1 - clockPctRemaining, 0, 1),
+    breachPhase: integrity?.phase ?? 'intact',
+    outerBaileyPct: integrity?.outerBaileyPct ?? 1,
+    innerKeepPct: integrity?.innerKeepPct ?? 1,
+  };
+}
+
 export interface AIPerceptionSnapshot {
   time: number;
   team: number;
   fog: AIFogLike | null;
+  siegeContext?: MonolithSiegeContext | null;
   myBuildings: AIBuildingState[];
   myUnits: AIUnitState[];
   knownEnemyBuildings: Map<number, KnownEnemyBuilding>;
@@ -1517,43 +1590,78 @@ export class AIPerception {
 
     const spawns = Array.isArray(map?.spawns) ? map.spawns : [];
     const unvisited: InferredSpawn[] = [];
+    const siegeCtx = getMonolithSiegeContext(this.sim, this.team);
 
-    for (let i = 0; i < spawns.length; i++) {
-      if (i === this.team || this.isAlly(i)) continue;
-      const sp = spawns[i];
-      const pos = resolveFeaturePos(this.sim, sp);
-      if (!pos) continue;
+    if (siegeCtx) {
+      const rolePool = siegeCtx.role === 'attacker' ? map?.roleSpawns?.defender : map?.roleSpawns?.attacker;
+      const staticSpawns = Array.isArray(rolePool) && rolePool.length > 0 ? rolePool : spawns;
+      for (let i = 0; i < staticSpawns.length; i++) {
+        const sp = staticSpawns[i];
+        const pos = resolveFeaturePos(this.sim, sp);
+        if (!pos) continue;
+        if (Math.hypot(pos.x - home.x, pos.z - home.z) < 24) continue;
+        if (myBuildings.some((b) => Math.hypot(b.x - pos.x, b.z - pos.z) < 20)) continue;
+        if (isWorldExp(fog, pos.x, pos.z)) continue;
 
-      if (Math.hypot(pos.x - home.x, pos.z - home.z) < 24) continue;
-      if (myBuildings.some((b) => Math.hypot(b.x - pos.x, b.z - pos.z) < 20)) continue;
-
-      const explored = isWorldExp(fog, pos.x, pos.z);
-      if (explored) continue;
-
-      // Score likelihood using static geometry (mirror symmetry + distance + known unit direction hints)
-      const mirrorDist = Math.hypot(pos.x - mirrorX, pos.z - mirrorZ);
-      const mirrorScore = 1.0 / (1.0 + mirrorDist / Math.max(40, worldSize * 0.35));
-
-      let unitHintBoost = 0;
-      for (const u of this.knownEnemyUnits.values()) {
-        const du = Math.hypot(u.x - pos.x, u.z - pos.z);
-        if (du < 70) {
-          unitHintBoost = Math.max(unitHintBoost, (70 - du) / 140);
+        let unitHintBoost = 0;
+        for (const u of this.knownEnemyUnits.values()) {
+          const du = Math.hypot(u.x - pos.x, u.z - pos.z);
+          if (du < 70) {
+            unitHintBoost = Math.max(unitHintBoost, (70 - du) / 140);
+          }
         }
+        const rolePriority = Array.isArray(rolePool) && rolePool.length > 0 ? 0.92 : 0.72;
+        const likelihood = clamp(rolePriority + unitHintBoost * 0.07, 0.1, 0.99);
+        unvisited.push({
+          x: pos.x,
+          z: pos.z,
+          tx: sp.tx ?? Math.floor(pos.x / TILE_SIZE),
+          tz: sp.tz ?? Math.floor(pos.z / TILE_SIZE),
+          spawnIndex: i,
+          likelihood,
+          explored: false,
+          confirmed: false,
+          kind: 'spawn',
+        });
       }
+    } else {
+      for (let i = 0; i < spawns.length; i++) {
+        if (i === this.team || this.isAlly(i)) continue;
+        const sp = spawns[i];
+        const pos = resolveFeaturePos(this.sim, sp);
+        if (!pos) continue;
 
-      const likelihood = clamp(0.45 + mirrorScore * 0.45 + unitHintBoost, 0.1, 0.99);
-      unvisited.push({
-        x: pos.x,
-        z: pos.z,
-        tx: sp.tx ?? Math.floor(pos.x / TILE_SIZE),
-        tz: sp.tz ?? Math.floor(pos.z / TILE_SIZE),
-        spawnIndex: i,
-        likelihood,
-        explored: false,
-        confirmed: false,
-        kind: 'spawn',
-      });
+        if (Math.hypot(pos.x - home.x, pos.z - home.z) < 24) continue;
+        if (myBuildings.some((b) => Math.hypot(b.x - pos.x, b.z - pos.z) < 20)) continue;
+
+        const explored = isWorldExp(fog, pos.x, pos.z);
+        if (explored) continue;
+
+        // Score likelihood using static geometry (mirror symmetry + distance + known unit direction hints)
+        const mirrorDist = Math.hypot(pos.x - mirrorX, pos.z - mirrorZ);
+        const mirrorScore = 1.0 / (1.0 + mirrorDist / Math.max(40, worldSize * 0.35));
+
+        let unitHintBoost = 0;
+        for (const u of this.knownEnemyUnits.values()) {
+          const du = Math.hypot(u.x - pos.x, u.z - pos.z);
+          if (du < 70) {
+            unitHintBoost = Math.max(unitHintBoost, (70 - du) / 140);
+          }
+        }
+
+        const likelihood = clamp(0.45 + mirrorScore * 0.45 + unitHintBoost, 0.1, 0.99);
+        unvisited.push({
+          x: pos.x,
+          z: pos.z,
+          tx: sp.tx ?? Math.floor(pos.x / TILE_SIZE),
+          tz: sp.tz ?? Math.floor(pos.z / TILE_SIZE),
+          spawnIndex: i,
+          likelihood,
+          explored: false,
+          confirmed: false,
+          kind: 'spawn',
+        });
+      }
     }
 
     // Fallback to unexplored static map sectors if all spawns have been visited
@@ -2267,6 +2375,7 @@ export class AIPerception {
       time: this.sim?.time || 0,
       team: this.team,
       fog: this._lastFog,
+      siegeContext: getMonolithSiegeContext(this.sim, this.team),
       myBuildings: this._myBuildings,
       myUnits: this._myUnits,
       knownEnemyBuildings: this.knownEnemyBuildings,

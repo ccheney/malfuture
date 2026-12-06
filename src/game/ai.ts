@@ -17,6 +17,7 @@ import { MAP_SIZE, TILE_SIZE, clamp } from '../engine/math.js';
 import { AI_DIFFICULTIES, BUILDINGS } from './config.js';
 import {
   AIPerception,
+  getMonolithSiegeContext,
   type AIDifficultyConfig,
   type AIFogLike,
   type AIPerceptionSnapshot,
@@ -111,7 +112,7 @@ export class AICommander implements AIControllerState {
     // 5 Decoupled AI Layers
     this.perception = new AIPerception(sim, teamId, this.diffConfig);
     this.influenceMap = new AIInfluenceMap();
-    this.brain = new AIUtilityBrain(teamId, factionId, this.diffConfig, seed);
+    this.brain = new AIUtilityBrain(teamId, factionId, this.diffConfig, seed, ts?.siegeRole ?? null);
     this.economy = new AIEconomicSolver(sim, teamId, this.diffConfig);
     this.squads = new AISquadCommander(sim, teamId, this.diffConfig);
 
@@ -147,6 +148,7 @@ export class AICommander implements AIControllerState {
 
     // Layer 3 (1.5s): Utility goal evaluation & high-level strategic powers (no diplomacy: humans only)
     const brainState = this.brain.evaluate(this.sim, snap, this.influenceMap, dt);
+    this.personalityId = this.brain.personalityId;
     this.lastGoal = brainState;
 
     this._strategicTimer += dt;
@@ -218,8 +220,9 @@ export class AICommander implements AIControllerState {
       if (!u || u.hp <= 0 || u.type !== 'mcv') continue;
       liveMcvIds.add(u.id);
 
+      const siegeCtx = getMonolithSiegeContext(sim, this.team);
       const nearYard = yards.some((y) => Math.hypot(u.x - y.x, u.z - y.z) < 22);
-      const shouldTryDeploy = yards.length === 0 || (!nearYard && u.state === 'IDLE');
+      const shouldTryDeploy = yards.length === 0 || (!nearYard && u.state === 'IDLE' && siegeCtx?.role !== 'defender');
       if (shouldTryDeploy) {
         if (sim.deployMcv?.(this.team, u.id)) {
           this._mcvFailCounts.delete(u.id);
@@ -250,6 +253,8 @@ export class AICommander implements AIControllerState {
           continue;
         }
 
+        if (siegeCtx?.role === 'defender' && yards.length > 0) continue;
+
         const spot = this.influenceMap.findBestExpansionSpot?.(home.x, home.z);
         if (spot && Math.hypot(spot.x - u.x, spot.z - u.z) > 6) {
           sim.issueMove?.([u.id], spot.x, spot.z, { attackMove: false });
@@ -272,10 +277,17 @@ export class AICommander implements AIControllerState {
     if (this.difficulty === 'easy') return;
     const ts = this.sim?.teams?.[this.team];
     if (!ts || (ts.credits || 0) < 180) return;
+    const siegeCtx = getMonolithSiegeContext(this.sim, this.team);
+    const preserveDefenderCredits = siegeCtx?.role === 'defender' && (ts.credits || 0) < 450;
     const myBuildings = snap?.myBuildings || [];
     for (let i = 0; i < myBuildings.length; i++) {
       const b = myBuildings[i];
       if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+      const isWall = Boolean((BUILDINGS as Record<string, { isWall?: boolean } | undefined>)[b.type]?.isWall);
+      if (preserveDefenderCredits && isWall) {
+        if (b.repairing) this.sim.repairBuilding?.(this.team, b.id);
+        continue;
+      }
       if (b.hp < b.maxHp * 0.72 && !b.repairing) {
         this.sim.repairBuilding?.(this.team, b.id);
       } else if (b.hp >= b.maxHp * 0.99 && b.repairing) {
