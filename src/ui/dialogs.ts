@@ -7,7 +7,6 @@ import {
   FACTIONS,
   FACTION_ORDER,
   AI_DIFFICULTIES,
-  AI_DIFFICULTY_ORDER,
   MAP_CATALOG,
   MAPS,
   SURVIVAL_MAP_BY_ID,
@@ -25,7 +24,6 @@ import {
   RESEARCH,
   POWERS,
   getMapsForMode,
-  getSiegeCoopMultiplier,
   getSuperweaponEconomyMult,
   getSuperweaponTechTimeMult,
   getNomadicReserveScale,
@@ -120,6 +118,24 @@ import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
 import { FrontMenuController } from './frontMenu.js';
 import { FrontMultiplayerController } from './frontMultiplayer.js';
 import { FrontSetupController } from './frontSetup.js';
+import {
+  FrontCommandersController,
+  buildFixedTeamLabel,
+  buildStepper,
+  formatCommanderRosterLine,
+  formatShortDifficulty,
+  formatShortFaction,
+  getFactionBriefData,
+  getMonolithRoleAtSlot,
+  getMpRoleSubline,
+  getMpSlotModeDisplay,
+  getSoloRoleSubline,
+  renderFactionBriefCard,
+  stepAiDifficulty,
+  stepCycle,
+  stepFaction,
+  stepMpSlotMode,
+} from './frontCommanders.js';
 import { loadSkirmishSetup, parseSeedValue, skirmishSetupToOptions } from './skirmishSetupStore.js';
 import {
   MODE_SETTING_FIELDS,
@@ -1356,74 +1372,6 @@ export function getTechTreeUnlocks(nodeIds: ReadonlySet<string>): Map<string, Te
 
 const DEFAULT_SLOT_FACTIONS: string[] = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'ironbloom'];
 
-const FACTION_BRIEF_META: Record<
-  string,
-  { color: string; secondary: string; role: string; chips: Array<{ label: string; accent: string }> }
-> = {
-  ironbloom: {
-    color: '#e25236',
-    secondary: '#e8b339',
-    role: 'HEAVY ARMOR & SIEGE',
-    chips: [
-      { label: '+15% HP', accent: 'ironbloom' },
-      { label: '+5% FIREPOWER', accent: 'ironbloom' },
-      { label: 'BLAST-PLATE DOCTRINE', accent: 'neutral' },
-    ],
-  },
-  glassbone: {
-    color: '#2b9bf0',
-    secondary: '#f5c438',
-    role: 'PRISM TECH & MOBILITY',
-    chips: [
-      { label: '+15% SPEED', accent: 'glassbone' },
-      { label: '+20% HARVEST', accent: 'glassbone' },
-      { label: 'EMP / PRISM RUNNERS', accent: 'neutral' },
-    ],
-  },
-  chitin: {
-    color: '#c842ff',
-    secondary: '#9eff38',
-    role: 'VITRIX BIO-SWARM',
-    chips: [
-      { label: '-15% COST · +28% BUILD', accent: 'chitin' },
-      { label: '+25% HARVEST', accent: 'chitin' },
-      { label: 'VITRIX IMMUNE · +6 HP/S', accent: 'viridian' },
-    ],
-  },
-  aurelia: {
-    color: '#dce8f5',
-    secondary: '#f2c144',
-    role: 'ORBITAL HOVER & AEGIS',
-    chips: [
-      { label: '+10% SPEED', accent: 'glassbone' },
-      { label: '+15% SHIELDS & POWER', accent: 'neutral' },
-      { label: 'VALKYRIE HOVER-LANCES', accent: 'viridian' },
-    ],
-  },
-  rustborn: {
-    color: '#d96326',
-    secondary: '#f2a92c',
-    role: 'SALVAGE CONVOY & SIEGE',
-    chips: [
-      { label: '-10% UNIT COST', accent: 'ironbloom' },
-      { label: '+25% WRECK SALVAGE', accent: 'ironbloom' },
-      { label: 'TOW-RIGS & BEHEMOTHS', accent: 'neutral' },
-    ],
-  },
-  random: {
-    color: '#2cf6ff',
-    secondary: '#f5b93b',
-    role: 'ADAPTIVE COMMAND',
-    chips: [
-      { label: 'IRONBLOOM', accent: 'ironbloom' },
-      { label: 'GLASSBONE', accent: 'glassbone' },
-      { label: 'CHITIN', accent: 'chitin' },
-      { label: 'AURELIA', accent: 'neutral' },
-      { label: 'RUSTBORN', accent: 'ironbloom' },
-    ],
-  },
-};
-
 const THEME_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.themes || []).map((t) => [t.id, t.label]));
 
 const RESOURCE_LABELS = Object.fromEntries((PROCEDURAL_OPTIONS?.resources || []).map((r) => [r.id, r.label]));
@@ -1679,7 +1627,6 @@ export class DialogsController {
   lobbyTheaterPanel: HTMLElement | null;
   lobbyOptionsPanel: HTMLElement | null;
   lobbySiegePanel: HTMLElement | null;
-  lobbySiegeHint: HTMLElement | null;
   siegeVariantGroup: HTMLElement | null;
   siegeDifficultyGroup: HTMLElement | null;
   siegeDefeatGroup: HTMLElement | null;
@@ -1770,7 +1717,6 @@ export class DialogsController {
   lobbyPreviewTag: HTMLElement | null;
   lobbyPreviewDesc: HTMLElement | null;
   lobbyPreviewSpecs: HTMLElement | null;
-  lobbySpawnLegend: HTMLElement | null;
 
   procPlayersGroup: HTMLElement | null;
   procTheme: HTMLSelectElement | null;
@@ -1785,6 +1731,7 @@ export class DialogsController {
   lobbyRosterList: HTMLElement | null;
   lobbyFactionBrief: HTMLElement | null;
   lobbyCreditsGroup: HTMLElement | null;
+  frontCommanders: FrontCommandersController | null;
 
   helpDialog: HTMLDialogElement | null;
   helpHotkeyFilter: HTMLInputElement | null;
@@ -2098,7 +2045,6 @@ export class DialogsController {
     this.lobbyTheaterPanel = document.querySelector<HTMLElement>('.lobby-theater-panel');
     this.lobbyOptionsPanel = document.querySelector<HTMLElement>('.lobby-options-panel');
     this.lobbySiegePanel = document.getElementById('lobby-siege-panel');
-    this.lobbySiegeHint = document.getElementById('lobby-siege-hint');
     this.siegeVariantGroup = document.getElementById('siege-variant-group');
     this.siegeDifficultyGroup = document.getElementById('siege-difficulty-group');
     this.siegeDefeatGroup = document.getElementById('siege-defeat-group');
@@ -2188,7 +2134,6 @@ export class DialogsController {
     this.lobbyPreviewTag = document.getElementById('lobby-preview-tag');
     this.lobbyPreviewDesc = document.getElementById('lobby-preview-desc');
     this.lobbyPreviewSpecs = document.getElementById('lobby-preview-specs');
-    this.lobbySpawnLegend = document.getElementById('lobby-spawn-legend');
 
     this.procPlayersGroup = document.getElementById('proc-players-group');
     this.procTheme = document.getElementById('proc-theme') as HTMLSelectElement | null;
@@ -2527,6 +2472,13 @@ export class DialogsController {
       onSelectMode: (mode) => {
         if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
         this._selectGameMode(mode);
+      },
+      onUiClick: () => this.onUiClick(),
+    });
+    this.frontCommanders = new FrontCommandersController({
+      onSelectMapPlayerCount: (count) => {
+        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+        this._selectMapCategory(String(count));
       },
       onUiClick: () => this.onUiClick(),
     });
@@ -3320,22 +3272,22 @@ export class DialogsController {
       this._notifyMpHostConfig();
       this.onUiClick();
     };
+    this.btnMonolithSwapSides?.addEventListener('click', () => {
+      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+      const count = this._getActivePlayerCount();
+      swapMonolithSlotRoles(this.lobbyState.slots, count);
+      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
+        this.onMultiplayerLobbyConfigChange({ swapMonolithSides: true });
+      }
+      this._renderMonolithPanel();
+      this._renderRoster();
+      this._renderMapPreview();
+      this._renderSummaryPill();
+      this.onUiClick();
+    });
     this.monolithRoleGroup?.addEventListener('click', (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       const count = this._getActivePlayerCount();
-      if (target?.closest('#btn-monolith-swap-sides')) {
-        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-        swapMonolithSlotRoles(this.lobbyState.slots, count);
-        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
-          this.onMultiplayerLobbyConfigChange({ swapMonolithSides: true });
-        }
-        this._renderMonolithPanel();
-        this._renderRoster();
-        this._renderMapPreview();
-        this._renderSummaryPill();
-        this.onUiClick();
-        return;
-      }
       const roleBtn = target?.closest<HTMLElement>('[data-monolith-role]');
       if (!roleBtn?.dataset.monolithRole) return;
       const wantRole: SiegeRole = roleBtn.dataset.monolithRole === 'attacker' ? 'attacker' : 'defender';
@@ -3871,15 +3823,7 @@ export class DialogsController {
     const isNomadic = curMode === 'nomadic_mcv';
     const isGauntlet = curMode === 'tactical_gauntlet';
     const rawTarget = [2, 3, 4, 6].includes(Number(desiredPlayers)) ? Number(desiredPlayers) : base.playerCount;
-    const targetCount = isGauntlet
-      ? 2
-      : isSiege
-        ? Math.max(2, Math.min(4, rawTarget))
-        : isMonolith
-          ? Math.max(2, Math.min(4, rawTarget === 6 ? 4 : rawTarget))
-          : isNomadic && rawTarget === 3
-            ? 4
-            : rawTarget;
+    const targetCount = isGauntlet ? 2 : isSiege ? Math.max(2, Math.min(4, rawTarget)) : rawTarget;
     const isProc = Boolean(base.procedural?.enabled || base.mapId === 'procedural');
     let mapId = base.mapId;
     if (isProc) {
@@ -4708,9 +4652,14 @@ export class DialogsController {
           }
           if (this.lobbyState.category !== 'procedural') {
             const catNum = Number(this.lobbyState.category);
-            const validCat = catNum === 2 || catNum === 3 || catNum === 4 ? catNum : 4;
+            const validCat = [2, 3, 4, 6].includes(catNum) ? catNum : 4;
             this.lobbyState.category = String(validCat);
-            if (!SIEGE_MAP_BY_ID[this.lobbyState.mapId]) {
+            if (validCat === 6) {
+              if (!MAPS[this.lobbyState.mapId] || MAPS[this.lobbyState.mapId]?.players !== 6) {
+                const sixMap = getMapsForMode('monolith_siege').find((m) => m.players === 6);
+                this.lobbyState.mapId = sixMap?.id || 'six_sector_ring';
+              }
+            } else if (!SIEGE_MAP_BY_ID[this.lobbyState.mapId]) {
               this.lobbyState.mapId = getMapsForMode('monolith_siege')[0]?.id || 'monolith_citadel';
             }
             this.lobbyState.procedural.enabled = false;
@@ -4739,11 +4688,17 @@ export class DialogsController {
             GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
           ) {
             this.lobbyState.category = '4';
-          } else if (this.lobbyState.category === '3') {
-            this.lobbyState.category = '4';
           }
           if (this.lobbyState.category !== 'procedural') {
-            this.lobbyState.mapId = getMapsForMode('nomadic_mcv')[0]?.id || 'caravan_wastes';
+            const catNum = Number(this.lobbyState.category);
+            if (catNum === 3) {
+              if (!MAPS[this.lobbyState.mapId] || MAPS[this.lobbyState.mapId]?.players !== 3) {
+                const threeMap = getMapsForMode('nomadic_mcv').find((m) => m.players === 3);
+                this.lobbyState.mapId = threeMap?.id || 'triad_foundry';
+              }
+            } else {
+              this.lobbyState.mapId = getMapsForMode('nomadic_mcv')[0]?.id || 'caravan_wastes';
+            }
             this.lobbyState.procedural.enabled = false;
           }
         }
@@ -4994,11 +4949,6 @@ export class DialogsController {
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
       }
-    }
-    if (this.lobbySiegeHint) {
-      const defCount = this._getActivePlayerCount();
-      const coopMult = getSiegeCoopMultiplier(defCount);
-      this.lobbySiegeHint.textContent = `${defCount} ${defCount === 1 ? 'Defender' : 'Defenders'} · Waves ×${coopMult.toFixed(2)}`;
     }
     this._renderModeSettingDescs('siege_protocol');
     this.frontSetup?.syncRulesValues('siege_protocol', this._getModeBriefContext(), this.lobbyState.startingCredits);
@@ -5273,10 +5223,16 @@ export class DialogsController {
         btn.hidden = isMp && pVal < 2;
         const soloLocked = !isMp && pVal >= 2;
         btn.disabled = soloLocked;
+        btn.classList?.toggle('lk', soloLocked);
         btn.title = soloLocked ? 'Available in Multiplayer Co-op' : '';
         const active = pVal === playerCount;
         btn.classList.toggle('active', active);
+        btn.classList.toggle('on', active);
         btn.setAttribute('aria-pressed', String(active));
+      }
+      const descEl = typeof document !== 'undefined' ? document.getElementById('gauntlet-players-desc') : null;
+      if (descEl) {
+        descEl.textContent = describeModeSetting('gauntlet-players', String(playerCount), this._getModeBriefContext());
       }
     }
     if (this.lobbyGauntletHint) {
@@ -5709,28 +5665,16 @@ export class DialogsController {
   _renderTeamPresets(count: number, activeSlots: LobbySlotConfig[]): void {
     if (!this.lobbyTeamPresets) return;
     this.lobbyTeamPresets.replaceChildren();
-    if (
+    const isGauntlet =
       typeof this._isGauntletMode === 'function'
         ? this._isGauntletMode()
-        : this.lobbyState?.gameMode === 'tactical_gauntlet'
-    ) {
-      const counts = this._lobbyMode === 'multiplayer' ? [2] : [1];
-      for (const c of counts) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'comic-btn lobby-preset-btn';
-        btn.dataset.gauntletPlayers = String(c);
-        const active = count === c;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', String(active));
-        btn.textContent = c === 1 ? 'Solo 1P' : '2P Co-op';
-        this.lobbyTeamPresets.appendChild(btn);
-      }
+        : this.lobbyState?.gameMode === 'tactical_gauntlet';
+    if (isGauntlet) {
       return;
     }
-    if (
-      typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol'
-    ) {
+    const isSiege =
+      typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol';
+    if (isSiege) {
       const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
       const mapMax =
         !isProc && !SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ? MAPS[this.lobbyState.mapId]?.players || 4 : 4;
@@ -5739,10 +5683,11 @@ export class DialogsController {
       for (const c of counts) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'comic-btn lobby-preset-btn';
+        btn.className = 'bt lobby-preset-btn';
         btn.dataset.siegePlayers = String(c);
         const active = count === c;
         btn.classList.toggle('active', active);
+        btn.classList.toggle('on', active);
         btn.setAttribute('aria-pressed', String(active));
         btn.textContent = c === 1 ? '1P Solo' : `${c}P Co-op`;
         this.lobbyTeamPresets.appendChild(btn);
@@ -5755,34 +5700,35 @@ export class DialogsController {
       const splitLabel = `${defCount}v${atkCount}`;
       const presets =
         count === 2
-          ? [
-              { id: '1v1', label: '1v1' },
-              { id: 'swap', label: '⇄ Swap' },
-            ]
+          ? [{ id: '1v1', label: '1v1' }]
           : count === 3
             ? [
                 { id: '1v2', label: '1v2' },
                 { id: '2v1', label: '2v1' },
-                { id: 'swap', label: '⇄ Swap' },
               ]
             : count === 4
               ? [
                   { id: '1v3', label: '1v3' },
                   { id: '2v2', label: '2v2' },
-                  { id: 'swap', label: '⇄ Swap' },
                 ]
-              : [{ id: 'swap', label: '⇄ Swap' }];
+              : [];
       for (const p of presets) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'comic-btn lobby-preset-btn';
+        btn.className = 'bt lobby-preset-btn';
         btn.dataset.monolithPreset = p.id;
-        const isMatch = p.id !== 'swap' && splitLabel === p.id;
+        const isMatch = splitLabel === p.id;
         btn.classList.toggle('active', isMatch);
+        btn.classList.toggle('on', isMatch);
         btn.setAttribute('aria-pressed', String(isMatch));
         btn.textContent = p.label;
         this.lobbyTeamPresets.appendChild(btn);
       }
+      return;
+    }
+    const isNomadic = typeof this._isNomadicMode === 'function' ? this._isNomadicMode() : false;
+    const isProc = Boolean(this.lobbyState?.procedural?.enabled || this.lobbyState?.mapId === 'procedural');
+    if (isNomadic && !isProc && NOMAD_MAP_BY_ID[this.lobbyState?.mapId || '']) {
       return;
     }
     const presets =
@@ -5808,10 +5754,11 @@ export class DialogsController {
     for (const p of presets) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'comic-btn lobby-preset-btn';
+      btn.className = 'bt lobby-preset-btn';
       btn.dataset.preset = p.id;
       const isMatch = (p.id === 'ffa' && modeLabel.includes('FFA')) || modeLabel === p.label;
       btn.classList.toggle('active', isMatch);
+      btn.classList.toggle('on', isMatch);
       btn.setAttribute('aria-pressed', String(isMatch));
       btn.textContent = p.label;
       this.lobbyTeamPresets.appendChild(btn);
@@ -5828,13 +5775,10 @@ export class DialogsController {
       this._renderMultiplayerRoster();
       return;
     }
-    const isSiege =
-      typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol';
-    const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
-    const isGauntlet =
-      typeof this._isGauntletMode === 'function'
-        ? this._isGauntletMode()
-        : this.lobbyState?.gameMode === 'tactical_gauntlet';
+    const curMode = typeof this._getLobbyGameMode === 'function' ? this._getLobbyGameMode() : 'skirmish';
+    const isSiege = curMode === 'siege_protocol';
+    const isMonolith = curMode === 'monolith_siege';
+    const isGauntlet = curMode === 'tactical_gauntlet';
     const count = this._getActivePlayerCount();
     const activeSlots = this.lobbyState.slots.slice(0, count);
     if (isSiege || isGauntlet) {
@@ -5851,184 +5795,171 @@ export class DialogsController {
       }
     }
 
+    const defCount = isMonolith ? activeSlots.filter((s) => s.siegeRole === 'defender').length : 0;
+    const atkCount = isMonolith ? count - defCount : 0;
     if (this.lobbyRosterCount) {
-      if (isGauntlet) {
-        this.lobbyRosterCount.textContent = count === 1 ? '1P SOLO · STRIKE SQUAD' : '2P CO-OP · SPLIT STRIKE SQUAD';
-      } else if (isSiege) {
-        this.lobbyRosterCount.textContent = count === 1 ? '1 DEFENDER · SOLO' : `${count} DEFENDERS · CO-OP ALLY`;
-      } else if (isMonolith) {
-        const defCount = activeSlots.filter((s) => s.siegeRole === 'defender').length;
-        const atkCount = count - defCount;
-        this.lobbyRosterCount.textContent = `${defCount} DEFENDER${defCount === 1 ? '' : 'S'} vs ${atkCount} ATTACKER${atkCount === 1 ? '' : 'S'}`;
-      } else {
-        this.lobbyRosterCount.textContent = `${count} slots · ${this._getAllianceModeLabel(activeSlots)}`;
-      }
+      this.lobbyRosterCount.textContent = formatCommanderRosterLine({
+        mode: curMode,
+        playerCount: count,
+        defenderCount: defCount,
+        attackerCount: atkCount,
+      });
     }
     this._renderTeamPresets(count, activeSlots);
+    const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
+    this.frontCommanders?.setRoomMode(false);
+    this.frontCommanders?.syncHeaderControls({
+      mode: curMode,
+      mapId: this.lobbyState.mapId,
+      isProcedural: isProc,
+      playerCount: count,
+      defenderCount: defCount,
+      attackerCount: atkCount,
+      isGuest: false,
+      hasTeamPresets: Boolean(this.lobbyTeamPresets && this.lobbyTeamPresets.children.length > 0),
+    });
 
+    const doc = this.lobbyRosterList.ownerDocument || document;
+    const teamList = Array.from({ length: count }, (_, idx) => idx + 1);
     this.lobbyRosterList.replaceChildren();
-    this.lobbyRosterList.dataset.count = String(isGauntlet ? count + 1 : count);
+    if (this.lobbyRosterList.dataset) {
+      this.lobbyRosterList.dataset.count = String(isGauntlet ? count + 1 : count);
+    }
 
     for (let i = 0; i < count; i++) {
       const slot = activeSlots[i];
       const tc = getTeamColor(slot.colorIndex);
-      const row = document.createElement('div');
-      row.className = `lobby-slot-row${slot.isHuman ? ' is-human' : ''}`;
-      row.dataset.slotIndex = String(i);
+      const row = doc.createElement('div');
+      row.className = `lobby-slot-row fc-rr${slot.isHuman ? ' is-human' : ''}`;
+      row.style?.setProperty('--pc', tc.primaryHex);
+      if (row.dataset) row.dataset.slotIndex = String(i);
 
-      // Column 1: Slot identity + Team color swatch
-      const idCell = document.createElement('div');
-      idCell.className = 'lobby-slot-identity';
-      fillLobbySlotIdentity(
-        idCell,
-        i,
-        tc,
-        slot.isHuman
-          ? isGauntlet && i > 0
-            ? `Co-op Operative ${i + 1}`
-            : 'You (Commander)'
-          : isSiege
-            ? `Allied AI ${i + 1}`
-            : `AI Commander ${i + 1}`,
-        slot.isHuman
-          ? isGauntlet
-            ? i === 0
-              ? 'Lead Operative'
-              : 'Co-op Partner'
-            : isSiege || (isMonolith && slot.siegeRole === 'defender')
-              ? 'Defender'
-              : isMonolith
-                ? 'Attacker'
-                : 'Local Player'
+      const bar = doc.createElement('i');
+      bar.className = 'fc-sp';
+      bar.setAttribute('aria-hidden', 'true');
+
+      const num = doc.createElement('span');
+      num.className = 'fc-no nm';
+      num.textContent = String(i + 1);
+
+      const ally =
+        isSiege || isGauntlet
+          ? true
           : isMonolith
-            ? slot.siegeRole === 'defender'
-              ? 'Citadel Defender'
-              : 'Siege Attacker'
-            : tc.name
-      );
+            ? getMonolithRoleAtSlot(slot.siegeRole) === getMonolithRoleAtSlot(activeSlots[0]?.siegeRole)
+            : slot.allianceTeam === activeSlots[0]?.allianceTeam;
 
-      // Column 2: Faction selector
-      const factionSel = document.createElement('select');
-      factionSel.className = 'lobby-select lobby-slot-faction';
-      factionSel.name = `slotFaction_${i}`;
-      factionSel.setAttribute('aria-label', slot.isHuman ? 'Your Faction' : `AI ${i + 1} Faction`);
-      const factionOpts = [
-        { value: 'ironbloom', label: 'Ironbloom Syndicate' },
-        { value: 'glassbone', label: 'Glassbone Collective' },
-        { value: 'chitin', label: 'Chitin Covenant' },
-        { value: 'aurelia', label: 'Aurelia Directorate' },
-        { value: 'rustborn', label: 'Rustborn Nomads' },
-        { value: 'random', label: 'Random Faction' },
-      ];
-      for (const fo of factionOpts) {
-        const opt = document.createElement('option');
-        opt.value = fo.value;
-        opt.textContent = fo.label;
-        if (slot.faction === fo.value) opt.selected = true;
-        factionSel.appendChild(opt);
-      }
-      factionSel.addEventListener('change', () => {
-        slot.faction = factionSel.value;
-        if (slot.isHuman) {
-          this._renderFactionBrief();
-          this._renderModeSettingDescs(this._getLobbyGameMode());
-          if (slot.faction !== 'random') {
-            this.onFactionPreview(slot.faction);
-          }
-        }
-        this._renderMapPreview();
-        this._renderSummaryPill();
-        this.onUiClick();
+      const who = doc.createElement('span');
+      who.className = 'fc-who';
+      const nameEl = doc.createElement('b');
+      nameEl.className = 'lobby-slot-title';
+      nameEl.textContent = slot.isHuman
+        ? isGauntlet && i > 0
+          ? `CO-OP OPERATIVE ${i + 1}`
+          : 'COMMANDER'
+        : isSiege
+          ? `ALLIED AI ${i + 1}`
+          : `AI ${i + 1}`;
+      const roleEl = doc.createElement('small');
+      roleEl.className = 'lobby-slot-sub';
+      roleEl.textContent = getSoloRoleSubline({
+        slotIndex: i,
+        isHuman: Boolean(slot.isHuman),
+        isGauntlet,
+        isAlly: ally,
       });
+      who.append(nameEl, roleEl);
 
-      // Column 3: Difficulty (Human badge for Slot 1, select for AI)
-      let diffCell: HTMLDivElement | HTMLSelectElement;
-      if (slot.isHuman) {
-        diffCell = document.createElement('div');
-        diffCell.className = 'lobby-human-pill';
-        diffCell.textContent = 'HUMAN';
-      } else {
-        const diffSel = document.createElement('select');
-        diffSel.className = 'lobby-select lobby-slot-diff';
-        diffSel.name = `slotDifficulty_${i}`;
-        diffSel.setAttribute('aria-label', `AI ${i + 1} Difficulty`);
-        for (const dId of AI_DIFFICULTY_ORDER) {
-          const d = AI_DIFFICULTIES[dId as keyof typeof AI_DIFFICULTIES];
-          const opt = document.createElement('option');
-          opt.value = d.id;
-          opt.textContent = d.label;
-          if (slot.difficulty === d.id) opt.selected = true;
-          diffSel.appendChild(opt);
-        }
-        diffSel.addEventListener('change', () => {
-          slot.difficulty = diffSel.value;
-          this.onUiClick();
-        });
-        diffCell = diffSel;
-      }
-
-      // Column 4: Alliance Team / Monolith Role selector (locked to Alliance 0 / Team 1 in Siege Protocol & Tactical Gauntlet)
-      let teamCell: HTMLSelectElement | HTMLDivElement;
-      if (isSiege || isGauntlet) {
-        slot.allianceTeam = 1;
-        teamCell = document.createElement('div');
-        teamCell.className = 'lobby-ally-lock-pill';
-        teamCell.textContent = 'ALLY · T1';
-        teamCell.title = isGauntlet
-          ? 'Strike squad commanders share Alliance 1 against the Hostile Garrison'
-          : 'All Siege Protocol defenders share Alliance 1 against the Wave Director';
-      } else if (isMonolith) {
-        const roleSel = document.createElement('select');
-        const curRole: SiegeRole = slot.siegeRole === 'defender' ? 'defender' : 'attacker';
-        roleSel.className = `lobby-select lobby-slot-team lobby-slot-role is-${curRole}`;
-        roleSel.name = `slotRole_${i}`;
-        roleSel.setAttribute('aria-label', `Slot ${i + 1} Siege Role`);
-        for (const ro of [
-          { value: 'defender', label: 'Defender (T1)' },
-          { value: 'attacker', label: 'Attacker (T2)' },
-        ]) {
-          const opt = document.createElement('option');
-          opt.value = ro.value;
-          opt.textContent = ro.label;
-          if (curRole === ro.value) opt.selected = true;
-          roleSel.appendChild(opt);
-        }
-        roleSel.addEventListener('change', () => {
-          const nextRole: SiegeRole = roleSel.value === 'defender' ? 'defender' : 'attacker';
-          setMonolithSlotRole(this.lobbyState.slots, i, nextRole, count);
-          this._renderMonolithPanel();
+      const factionBrief = getFactionBriefData(slot.faction);
+      const factionCell = buildStepper(doc, {
+        control: 'faction',
+        valueText: formatShortFaction(slot.faction),
+        prevLabel: `Previous faction for slot ${i + 1}`,
+        nextLabel: `Next faction for slot ${i + 1}`,
+        title: factionBrief.tooltip,
+        extraClass: 'lobby-slot-faction',
+        onStep: (dir) => {
+          const nextFaction = stepFaction(slot.faction, dir);
+          slot.faction = nextFaction;
+          if (slot.isHuman) {
+            this._renderFactionBrief();
+            this._renderModeSettingDescs(this._getLobbyGameMode());
+            if (nextFaction !== 'random') {
+              this.onFactionPreview(nextFaction);
+            }
+          }
           this._renderRoster();
           this._renderMapPreview();
           this._renderSummaryPill();
           this.onUiClick();
+        },
+      });
+
+      let teamCell: HTMLElement;
+      if (isSiege || isGauntlet) {
+        slot.allianceTeam = 1;
+        teamCell = buildFixedTeamLabel(doc, isSiege ? 'DEFENDER' : 'SQUAD', {
+          extraClass: 'lobby-ally-lock-pill',
+          title: isGauntlet
+            ? 'Strike squad commanders share Alliance 1 against the Hostile Garrison'
+            : 'All Siege Protocol defenders share Alliance 1 against the Wave Director',
         });
-        teamCell = roleSel;
+      } else if (isMonolith) {
+        const curRole = getMonolithRoleAtSlot(slot.siegeRole);
+        teamCell = buildStepper(doc, {
+          control: 'team',
+          valueText: curRole === 'defender' ? 'DEFENDER' : 'ATTACKER',
+          prevLabel: `Previous side for slot ${i + 1}`,
+          nextLabel: `Next side for slot ${i + 1}`,
+          extraClass: `lobby-slot-team lobby-slot-role is-${curRole}`,
+          onStep: () => {
+            const nextRole: SiegeRole = curRole === 'defender' ? 'attacker' : 'defender';
+            setMonolithSlotRole(this.lobbyState.slots, i, nextRole, count);
+            this._renderMonolithPanel();
+            this._renderRoster();
+            this._renderMapPreview();
+            this._renderSummaryPill();
+            this.onUiClick();
+          },
+        });
       } else {
-        const teamSel = document.createElement('select');
-        teamSel.className = 'lobby-select lobby-slot-team';
-        teamSel.name = `slotTeam_${i}`;
-        teamSel.setAttribute('aria-label', `Slot ${i + 1} Alliance Team`);
-        for (let t = 1; t <= 6; t++) {
-          const opt = document.createElement('option');
-          opt.value = String(t);
-          opt.textContent = `Team ${t}`;
-          if (slot.allianceTeam === t) opt.selected = true;
-          teamSel.appendChild(opt);
-        }
-        teamSel.addEventListener('change', () => {
-          slot.allianceTeam = Number(teamSel.value) || i + 1;
-          this._renderTeamPresets(count, this.lobbyState.slots.slice(0, count));
-          if (this.lobbyRosterCount) {
-            this.lobbyRosterCount.textContent = `${count} SLOTS · ${this._getAllianceModeLabel(this.lobbyState.slots.slice(0, count))}`;
-          }
-          this._renderMapPreview();
-          this._renderSummaryPill();
-          this.onUiClick();
+        const curTeam = Math.max(1, Math.min(count, Number(slot.allianceTeam) || i + 1));
+        teamCell = buildStepper(doc, {
+          control: 'team',
+          valueText: `TEAM ${curTeam}`,
+          prevLabel: `Previous team for slot ${i + 1}`,
+          nextLabel: `Next team for slot ${i + 1}`,
+          extraClass: 'lobby-slot-team',
+          onStep: (dir) => {
+            slot.allianceTeam = stepCycle(teamList, curTeam, dir);
+            this._renderRoster();
+            this._renderMapPreview();
+            this._renderSummaryPill();
+            this.onUiClick();
+          },
         });
-        teamCell = teamSel;
       }
 
-      row.append(idCell, factionSel, diffCell, teamCell);
+      const rowChildren: HTMLElement[] = [bar, num, who, factionCell, teamCell];
+      if (!slot.isHuman) {
+        const diffMeta = formatShortDifficulty(slot.difficulty);
+        const diffCell = buildStepper(doc, {
+          control: 'diff',
+          valueText: diffMeta.label,
+          prevLabel: `Lower AI difficulty for slot ${i + 1}`,
+          nextLabel: `Raise AI difficulty for slot ${i + 1}`,
+          title: diffMeta.title,
+          extraClass: 'lobby-slot-diff',
+          onStep: (dir) => {
+            slot.difficulty = stepAiDifficulty(slot.difficulty, dir);
+            this._renderRoster();
+            this.onUiClick();
+          },
+        });
+        rowChildren.push(diffCell);
+      }
+
+      row.append(...rowChildren);
       this.lobbyRosterList.appendChild(row);
     }
 
@@ -6036,41 +5967,53 @@ export class DialogsController {
       const gCfg = normalizeGauntletConfig(this.lobbyState.gauntletConfig);
       const diffLabel = GAUNTLET_DIFFICULTY_LABELS[gCfg.difficulty] || 'Standard';
       const tc = getTeamColor(2);
-      const hRow = document.createElement('div');
-      hRow.className = 'lobby-slot-row';
-      hRow.dataset.slotIndex = String(count);
-      hRow.dataset.gauntletHostile = 'true';
+      const hRow = doc.createElement('div');
+      hRow.className = 'lobby-slot-row fc-rr';
+      hRow.style?.setProperty('--pc', tc.primaryHex);
+      if (hRow.dataset) {
+        hRow.dataset.slotIndex = String(count);
+        hRow.dataset.gauntletHostile = 'true';
+      }
 
-      const idCell = document.createElement('div');
-      idCell.className = 'lobby-slot-identity';
-      fillLobbySlotIdentity(idCell, count, tc, 'Hostile Garrison', 'Sector Encounter Director');
+      const bar = doc.createElement('i');
+      bar.className = 'fc-sp';
+      bar.setAttribute('aria-hidden', 'true');
 
-      const facPill = document.createElement('div');
-      facPill.className = 'lobby-human-pill';
-      facPill.textContent = 'GARRISON AI';
+      const num = doc.createElement('span');
+      num.className = 'fc-no nm';
+      num.textContent = String(count + 1);
 
-      const diffPill = document.createElement('div');
-      diffPill.className = 'lobby-human-pill';
-      diffPill.textContent = diffLabel.toUpperCase();
+      const who = doc.createElement('span');
+      who.className = 'fc-who';
+      const titleEl = doc.createElement('b');
+      titleEl.className = 'lobby-slot-title';
+      titleEl.textContent = 'HOSTILE GARRISON';
+      const roleEl = doc.createElement('small');
+      roleEl.className = 'lobby-slot-sub';
+      roleEl.textContent = 'SECTOR ENCOUNTER DIRECTOR';
+      who.append(titleEl, roleEl);
 
-      const teamPill = document.createElement('div');
-      teamPill.className = 'lobby-ally-lock-pill';
-      teamPill.textContent = 'HOSTILE · T2';
+      const facLabel = doc.createElement('span');
+      facLabel.className = 'fc-fx';
+      facLabel.textContent = 'GARRISON AI';
 
-      hRow.append(idCell, facPill, diffPill, teamPill);
+      const teamPill = buildFixedTeamLabel(doc, 'HOSTILE · T2', { extraClass: 'lobby-ally-lock-pill' });
+
+      const diffLabelEl = doc.createElement('span');
+      diffLabelEl.className = 'fc-fx';
+      diffLabelEl.textContent = diffLabel.toUpperCase();
+
+      hRow.append(bar, num, who, facLabel, teamPill, diffLabelEl);
       this.lobbyRosterList.appendChild(hRow);
     }
   }
 
   _renderMultiplayerRoster(): void {
     if (!this.lobbyRosterList) return;
-    const isSiege =
-      typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol';
-    const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
-    const isGauntlet =
-      typeof this._isGauntletMode === 'function'
-        ? this._isGauntletMode()
-        : this.lobbyState?.gameMode === 'tactical_gauntlet';
+    const curMode: LobbyGameMode = typeof this._getLobbyGameMode === 'function' ? this._getLobbyGameMode() : 'skirmish';
+    const isSiege = curMode === 'siege_protocol';
+    const isMonolith = curMode === 'monolith_siege';
+    const isGauntlet = curMode === 'tactical_gauntlet';
     const rawSlots = this.mpState.slots;
     const slots = isSiege ? rawSlots.slice(0, 4) : isGauntlet ? rawSlots.slice(0, 2) : rawSlots;
     const count = slots.length;
@@ -6080,38 +6023,42 @@ export class DialogsController {
       normalizeMonolithSlotRoles(slots, count);
     }
 
+    const defCount = isMonolith ? slots.filter((s) => s.type !== 'closed' && s.siegeRole === 'defender').length : 0;
+    const atkCount = isMonolith ? slots.filter((s) => s.type !== 'closed' && s.siegeRole !== 'defender').length : 0;
     if (this.lobbyRosterCount) {
-      if (isGauntlet) {
-        this.lobbyRosterCount.textContent = `${count} COMMANDERS · CO-OP STRIKE`;
-      } else if (isSiege) {
-        this.lobbyRosterCount.textContent = `${count} DEFENDERS · CO-OP ALLY`;
-      } else if (isMonolith) {
-        const defCount = slots.filter((s) => s.type !== 'closed' && s.siegeRole === 'defender').length;
-        const atkCount = slots.filter((s) => s.type !== 'closed' && s.siegeRole !== 'defender').length;
-        this.lobbyRosterCount.textContent = `${defCount} DEFENDER${defCount === 1 ? '' : 'S'} vs ${atkCount} ATTACKER${atkCount === 1 ? '' : 'S'}`;
-      } else {
-        this.lobbyRosterCount.textContent = `${count} SLOTS · ${this._getAllianceModeLabel(slots)}`;
-      }
+      this.lobbyRosterCount.textContent = formatCommanderRosterLine({
+        mode: curMode,
+        playerCount: count,
+        defenderCount: defCount,
+        attackerCount: atkCount,
+      });
     }
     if (isHost) {
       this._renderTeamPresets(count, slots);
     } else if (this.lobbyTeamPresets) {
       this.lobbyTeamPresets.replaceChildren();
     }
+    const isProc = Boolean(this.lobbyState?.procedural?.enabled || this.lobbyState?.mapId === 'procedural');
+    this.frontCommanders?.setRoomMode(true);
+    this.frontCommanders?.syncHeaderControls({
+      mode: curMode,
+      mapId: this.lobbyState?.mapId || 'rustbasin',
+      isProcedural: isProc,
+      playerCount: count,
+      defenderCount: defCount,
+      attackerCount: atkCount,
+      isGuest: !isHost,
+      hasTeamPresets: Boolean(this.lobbyTeamPresets && this.lobbyTeamPresets.children.length > 0),
+    });
 
+    const doc = this.lobbyRosterList.ownerDocument || document;
+    const teamList = Array.from({ length: Math.max(2, count) }, (_, idx) => idx + 1);
     this.lobbyRosterList.replaceChildren();
-    this.lobbyRosterList.dataset.count = String(count);
+    if (this.lobbyRosterList.dataset) {
+      this.lobbyRosterList.dataset.count = String(count);
+    }
 
-    const factionOpts = [
-      { value: 'ironbloom', label: 'Ironbloom Syndicate' },
-      { value: 'glassbone', label: 'Glassbone Collective' },
-      { value: 'chitin', label: 'Chitin Covenant' },
-      { value: 'aurelia', label: 'Aurelia Directorate' },
-      { value: 'rustborn', label: 'Rustborn Nomads' },
-      { value: 'random', label: 'Random Faction' },
-    ];
-    const factionLabel = (v: string): string => factionOpts.find((o) => o.value === v)?.label || 'Random';
-
+    const localSlot = localTeam >= 0 ? slots[localTeam] : slots[0];
     for (let i = 0; i < count; i++) {
       const slot = slots[i];
       const slotType = slot.type || 'ai';
@@ -6120,225 +6067,212 @@ export class DialogsController {
       const isHostSlot = i === 0 && !this.mpState.isSpectatorHost;
       const isHumanPeer = slotType === 'human';
       const isAI = slotType === 'ai';
-      const row = document.createElement('div');
-      row.className = `lobby-slot-row${isMe ? ' is-human' : ''}`;
-      row.dataset.slotIndex = String(i);
+      const row = doc.createElement('div');
+      row.className = `lobby-slot-row fc-rr${isMe ? ' is-human' : ''}`;
+      row.style?.setProperty('--pc', tc.primaryHex);
+      if (row.dataset) row.dataset.slotIndex = String(i);
 
-      // Column 1: Slot identity + Peer name / Ready state
-      const idCell = document.createElement('div');
-      idCell.className = 'lobby-slot-identity';
+      const bar = doc.createElement('i');
+      bar.className = 'fc-sp';
+      bar.setAttribute('aria-hidden', 'true');
+
+      const num = doc.createElement('span');
+      num.className = 'fc-no nm';
+      num.textContent = String(i + 1);
+
+      const isAlly =
+        isSiege || isGauntlet
+          ? true
+          : isMonolith
+            ? getMonolithRoleAtSlot(slot.siegeRole) === getMonolithRoleAtSlot(localSlot?.siegeRole)
+            : slot.allianceTeam === localSlot?.allianceTeam;
+
+      const idCell = doc.createElement('div');
+      idCell.className = 'lobby-slot-identity fc-who';
       const titleText = isHumanPeer
         ? `${slot.name || `Player ${i + 1}`}${isMe ? ' (YOU)' : ''}`
         : slotType === 'open'
           ? 'OPEN SLOT'
           : slotType === 'closed'
             ? 'CLOSED'
-            : `AI COMMANDER ${i + 1}`;
-      const subText = isHumanPeer
-        ? isHostSlot
-          ? 'ROOM HOST'
-          : slot.ready
-            ? '✓ READY'
-            : 'CONNECTED'
-        : slotType === 'open'
-          ? 'AWAITING PEER'
-          : slotType === 'closed'
-            ? 'DISABLED'
-            : tc.name.toUpperCase();
-      // Peer callsigns are untrusted: the identity cell is built from text nodes, never markup.
-      fillLobbySlotIdentity(idCell, i, tc, titleText, subText);
+            : `AI ${i + 1}`;
+      const subText = getMpRoleSubline({
+        isMe,
+        isHostSlot,
+        isSpectatorHost: Boolean(this.mpState.isSpectatorHost),
+        isHumanPeer,
+        slotType,
+        isAlly,
+      });
 
-      // Column 2: Faction selector (editable for own slot, or Host editing AI slots)
-      let factionCell: HTMLSelectElement | HTMLDivElement;
-      const canEditFaction = isMe || (isHost && isAI);
-      if (canEditFaction) {
-        const factionSel = document.createElement('select');
-        factionSel.className = 'lobby-select lobby-slot-faction';
-        factionSel.name = `mpFaction_${i}`;
-        for (const fo of factionOpts) {
-          const opt = document.createElement('option');
-          opt.value = fo.value;
-          opt.textContent = fo.label;
-          if (slot.faction === fo.value) opt.selected = true;
-          factionSel.appendChild(opt);
-        }
-        factionSel.addEventListener('change', () => {
-          const nextFaction = factionSel.value;
-          if (isMe && !isHost) {
-            this.onMultiplayerMySlotChange({ faction: nextFaction });
-          } else if (isHost) {
-            this.onMultiplayerHostSlotChange(i, { faction: nextFaction });
+      if (isMe && isHost && isHostSlot) {
+        const callsignInput = doc.createElement('input') as HTMLInputElement;
+        callsignInput.type = 'text';
+        callsignInput.className = 'fc-cin';
+        callsignInput.maxLength = 28;
+        callsignInput.setAttribute('aria-label', 'Callsign');
+        callsignInput.value = slot.name || 'Commander';
+        const commitCallsign = (): void => {
+          const clean = callsignInput.value.trim();
+          if (clean && clean !== slot.name) {
+            this.onMultiplayerMySlotChange({ name: clean });
+          } else {
+            callsignInput.value = slot.name || 'Commander';
           }
-          if (isMe && nextFaction !== 'random') this.onFactionPreview(nextFaction);
-          this.onUiClick();
+        };
+        callsignInput.addEventListener('change', commitCallsign);
+        callsignInput.addEventListener('keydown', (e: KeyboardEvent) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitCallsign();
+            callsignInput.blur?.();
+          }
         });
-        factionCell = factionSel;
+        const sub = doc.createElement('small');
+        sub.className = 'lobby-slot-sub';
+        sub.textContent = subText;
+        idCell.append(callsignInput, sub);
       } else {
-        factionCell = document.createElement('div');
-        factionCell.className = `mp-slot-badge${slotType === 'open' ? ' is-open' : ''}`;
-        factionCell.textContent =
-          slotType === 'open' ? 'OPEN FOR JOIN' : slotType === 'closed' ? '—' : factionLabel(slot.faction);
+        // Peer callsigns are untrusted: the identity cell is built from text nodes, never markup.
+        fillLobbySlotIdentity(idCell, i, tc, titleText, subText);
       }
 
-      // Column 3: Slot Type / AI Difficulty / Ready Toggle
-      let midCell: HTMLSelectElement | HTMLButtonElement | HTMLDivElement;
-      if (isHost && !isHumanPeer) {
-        const midSel = document.createElement('select');
-        midSel.className = 'lobby-select lobby-slot-diff';
-        midSel.name = `mpSlotType_${i}`;
-        const opts = [
-          { value: 'open', label: 'Open Slot' },
-          { value: 'ai:easy', label: 'AI · Easy' },
-          { value: 'ai:normal', label: 'AI · Normal' },
-          { value: 'ai:hard', label: 'AI · Hard' },
-          { value: 'ai:brutal', label: 'AI · Brutal' },
-          { value: 'ai:unfair', label: 'AI · Insane (Unfair 1.4×)' },
-          { value: 'closed', label: 'Closed' },
-        ];
-        const curVal = isAI ? `ai:${slot.aiDifficulty || 'normal'}` : slotType;
-        for (const o of opts) {
-          const opt = document.createElement('option');
-          opt.value = o.value;
-          opt.textContent = o.label;
-          if (curVal === o.value) opt.selected = true;
-          midSel.appendChild(opt);
-        }
-        midSel.addEventListener('change', () => {
-          const val = midSel.value;
-          if (val.startsWith('ai:')) {
-            this.onMultiplayerHostSlotChange(i, { type: 'ai', aiDifficulty: val.slice(3) });
-          } else {
-            this.onMultiplayerHostSlotChange(i, { type: val });
-          }
-          this.onUiClick();
+      let factionCell: HTMLElement;
+      const canEditFaction = isMe || (isHost && isAI);
+      if (canEditFaction) {
+        const factionBrief = getFactionBriefData(slot.faction);
+        factionCell = buildStepper(doc, {
+          control: 'faction',
+          valueText: formatShortFaction(slot.faction),
+          prevLabel: `Previous faction for slot ${i + 1}`,
+          nextLabel: `Next faction for slot ${i + 1}`,
+          title: factionBrief.tooltip,
+          extraClass: 'lobby-slot-faction',
+          onStep: (dir) => {
+            const nextFaction = stepFaction(slot.faction, dir);
+            if (isMe && !isHost) {
+              this.onMultiplayerMySlotChange({ faction: nextFaction });
+            } else if (isHost) {
+              this.onMultiplayerHostSlotChange(i, { faction: nextFaction });
+            }
+            if (isMe && nextFaction !== 'random') this.onFactionPreview(nextFaction);
+            this.onUiClick();
+          },
         });
-        midCell = midSel;
+      } else {
+        factionCell = doc.createElement('span');
+        factionCell.className = `fc-fx${slotType === 'open' ? ' is-open' : ''}`;
+        if (slotType === 'open') {
+          factionCell.textContent = 'OPEN FOR JOIN';
+        } else if (slotType === 'closed') {
+          factionCell.textContent = '—';
+        } else {
+          const factionBrief = getFactionBriefData(slot.faction);
+          factionCell.textContent = formatShortFaction(slot.faction);
+          factionCell.title = factionBrief.tooltip;
+        }
+      }
+
+      let teamCell: HTMLElement;
+      const canEditTeam = !isSiege && !isGauntlet && (isMe || (isHost && slotType !== 'closed'));
+      if (isSiege || isGauntlet) {
+        teamCell = buildFixedTeamLabel(doc, slotType === 'closed' ? '—' : isSiege ? 'DEFENDER' : 'SQUAD', {
+          extraClass: 'lobby-ally-lock-pill',
+        });
+      } else if (isMonolith && canEditTeam && slotType !== 'closed') {
+        const curRole = getMonolithRoleAtSlot(slot.siegeRole);
+        teamCell = buildStepper(doc, {
+          control: 'team',
+          valueText: curRole === 'defender' ? 'DEFENDER' : 'ATTACKER',
+          prevLabel: `Previous side for slot ${i + 1}`,
+          nextLabel: `Next side for slot ${i + 1}`,
+          extraClass: `lobby-slot-team lobby-slot-role is-${curRole}`,
+          onStep: () => {
+            const nextRole: SiegeRole = curRole === 'defender' ? 'attacker' : 'defender';
+            if (isMe && !isHost) {
+              this.onMultiplayerMySlotChange({ siegeRole: nextRole });
+            } else if (isHost) {
+              this.onMultiplayerHostSlotChange(i, { siegeRole: nextRole });
+            }
+            this.onUiClick();
+          },
+        });
+      } else if (isMonolith) {
+        teamCell = buildFixedTeamLabel(
+          doc,
+          slotType === 'closed' ? '—' : slot.siegeRole === 'defender' ? 'DEFENDER' : 'ATTACKER'
+        );
+      } else if (canEditTeam && slotType !== 'closed') {
+        const curTeam = Math.max(1, Math.min(teamList.length, Number(slot.allianceTeam) || i + 1));
+        teamCell = buildStepper(doc, {
+          control: 'team',
+          valueText: `TEAM ${curTeam}`,
+          prevLabel: `Previous team for slot ${i + 1}`,
+          nextLabel: `Next team for slot ${i + 1}`,
+          extraClass: 'lobby-slot-team',
+          onStep: (dir) => {
+            const teamNum = stepCycle(teamList, curTeam, dir);
+            if (isMe && !isHost) {
+              this.onMultiplayerMySlotChange({ allianceTeam: teamNum });
+            } else if (isHost) {
+              this.onMultiplayerHostSlotChange(i, { allianceTeam: teamNum });
+            }
+            this.onUiClick();
+          },
+        });
+      } else {
+        teamCell = buildFixedTeamLabel(doc, slotType === 'closed' ? '—' : `TEAM ${slot.allianceTeam || i + 1}`);
+      }
+
+      let rightCell: HTMLElement;
+      if (isHost && !isHumanPeer) {
+        const disp = getMpSlotModeDisplay(slotType, slot.aiDifficulty);
+        rightCell = buildStepper(doc, {
+          control: 'diff',
+          valueText: disp.label,
+          prevLabel: `Previous slot mode for slot ${i + 1}`,
+          nextLabel: `Next slot mode for slot ${i + 1}`,
+          title: disp.title,
+          extraClass: 'lobby-slot-diff',
+          onStep: (dir) => {
+            const next = stepMpSlotMode(slotType, slot.aiDifficulty, dir);
+            this.onMultiplayerHostSlotChange(i, next);
+            this.onUiClick();
+          },
+        });
       } else if (isMe && !isHost) {
-        midCell = document.createElement('button');
-        midCell.type = 'button';
-        midCell.className = `comic-btn mp-ready-inline-btn${slot.ready ? ' is-ready' : ''}`;
-        midCell.textContent = slot.ready ? '✓ READY' : 'READY?';
-        midCell.setAttribute('aria-pressed', String(Boolean(slot.ready)));
-        midCell.addEventListener('click', () => {
+        const rdyBtn = doc.createElement('button') as HTMLButtonElement;
+        rdyBtn.type = 'button';
+        rdyBtn.className = `fc-rdy mp-ready-inline-btn${slot.ready ? ' ok is-ready' : ''}`;
+        rdyBtn.textContent = slot.ready ? 'READY' : 'READY UP';
+        rdyBtn.setAttribute('aria-pressed', String(Boolean(slot.ready)));
+        rdyBtn.addEventListener('click', () => {
           this.onUiClick();
           this.onMultiplayerMySlotChange({ ready: !slot.ready });
         });
+        rightCell = rdyBtn;
+      } else if (isHumanPeer) {
+        const rdyBadge = doc.createElement('span');
+        const isReady = isHostSlot || Boolean(slot.ready);
+        rdyBadge.className = `fc-rdy${isReady ? ' ok' : ''}`;
+        rdyBadge.textContent = isHostSlot ? 'HOST' : slot.ready ? 'READY' : 'NOT READY';
+        rightCell = rdyBadge;
       } else {
-        midCell = document.createElement('div');
-        const cls = isHostSlot
-          ? ' is-host'
-          : isHumanPeer && slot.ready
-            ? ' is-ready'
-            : slotType === 'open'
-              ? ' is-open'
-              : '';
-        midCell.className = `mp-slot-badge${cls}`;
-        const diffKey = (slot.aiDifficulty || 'normal') as keyof typeof AI_DIFFICULTIES;
-        midCell.textContent = isHostSlot
-          ? 'HOST'
-          : isHumanPeer
-            ? slot.ready
-              ? '✓ READY'
-              : 'NOT READY'
-            : isAI
-              ? `AI · ${(AI_DIFFICULTIES[diffKey]?.label || 'Normal').toUpperCase()}`
-              : slotType.toUpperCase();
+        const disp = getMpSlotModeDisplay(slotType, slot.aiDifficulty);
+        const badge = doc.createElement('span');
+        badge.className = `fc-fx${slotType === 'open' ? ' is-open' : ''}`;
+        badge.textContent = disp.label;
+        badge.title = disp.title;
+        rightCell = badge;
       }
 
-      // Column 4: Alliance Team / Monolith Role selector (locked to Alliance 1 in Siege Protocol & Tactical Gauntlet)
-      let teamCell: HTMLSelectElement | HTMLDivElement;
-      const canEditTeam = !isSiege && !isGauntlet && (isMe || (isHost && slotType !== 'closed'));
-      if (isSiege || isGauntlet) {
-        teamCell = document.createElement('div');
-        teamCell.className = 'lobby-ally-lock-pill';
-        teamCell.textContent = slotType === 'closed' ? '—' : 'ALLY · T1';
-      } else if (isMonolith && canEditTeam && slotType !== 'closed') {
-        const roleSel = document.createElement('select');
-        const curRole: SiegeRole = slot.siegeRole === 'defender' ? 'defender' : 'attacker';
-        roleSel.className = `lobby-select lobby-slot-team lobby-slot-role is-${curRole}`;
-        roleSel.name = `mpRole_${i}`;
-        for (const ro of [
-          { value: 'defender', label: 'Defender (T1)' },
-          { value: 'attacker', label: 'Attacker (T2)' },
-        ]) {
-          const opt = document.createElement('option');
-          opt.value = ro.value;
-          opt.textContent = ro.label;
-          if (curRole === ro.value) opt.selected = true;
-          roleSel.appendChild(opt);
-        }
-        roleSel.addEventListener('change', () => {
-          const nextRole: SiegeRole = roleSel.value === 'defender' ? 'defender' : 'attacker';
-          if (isMe && !isHost) {
-            this.onMultiplayerMySlotChange({ siegeRole: nextRole });
-          } else if (isHost) {
-            this.onMultiplayerHostSlotChange(i, { siegeRole: nextRole });
-          }
-          this.onUiClick();
-        });
-        teamCell = roleSel;
-      } else if (isMonolith) {
-        teamCell = document.createElement('div');
-        teamCell.className = 'mp-slot-badge';
-        teamCell.textContent = slotType === 'closed' ? '—' : slot.siegeRole === 'defender' ? 'DEFENDER' : 'ATTACKER';
-      } else if (canEditTeam && slotType !== 'closed') {
-        const teamSel = document.createElement('select');
-        teamSel.className = 'lobby-select lobby-slot-team';
-        teamSel.name = `mpTeam_${i}`;
-        for (let t = 1; t <= 6; t++) {
-          const opt = document.createElement('option');
-          opt.value = String(t);
-          opt.textContent = `Team ${t}`;
-          if (slot.allianceTeam === t) opt.selected = true;
-          teamSel.appendChild(opt);
-        }
-        teamSel.addEventListener('change', () => {
-          const teamNum = Number(teamSel.value) || i + 1;
-          if (isMe && !isHost) {
-            this.onMultiplayerMySlotChange({ allianceTeam: teamNum });
-          } else if (isHost) {
-            this.onMultiplayerHostSlotChange(i, { allianceTeam: teamNum });
-          }
-          this.onUiClick();
-        });
-        teamCell = teamSel;
-      } else {
-        teamCell = document.createElement('div');
-        teamCell.className = 'mp-slot-badge';
-        teamCell.textContent = slotType === 'closed' ? '—' : `Team ${slot.allianceTeam || i + 1}`;
-      }
-
-      row.append(idCell, factionCell, midCell, teamCell);
+      row.append(bar, num, idCell, factionCell, teamCell, rightCell);
       this.lobbyRosterList.appendChild(row);
     }
   }
 
   _renderFactionBrief() {
-    if (!this.lobbyFactionBrief) return;
-    const raw = this.lobbyState.slots[0]?.faction || 'ironbloom';
-    const meta = FACTION_BRIEF_META[raw] || FACTION_BRIEF_META.ironbloom;
-    const fDef = FACTIONS[raw];
-    const title = fDef ? fDef.name : 'Random Doctrine';
-    const desc = fDef
-      ? fDef.tagline
-      : 'Assigns Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn doctrine at orbital drop.';
-
-    const chipsHtml = meta.chips
-      .map((c) => `<span class="faction-brief-chip accent-${c.accent}">${c.label}</span>`)
-      .join('');
-
-    this.lobbyFactionBrief.style.setProperty('--brief-accent', meta.color);
-    this.lobbyFactionBrief.innerHTML = `
-      <div class="faction-brief-top">
-        <div class="faction-brief-id">
-          <span class="faction-swatch ${raw}" style="background:${meta.color}"></span>
-          <strong class="faction-brief-name">${title}</strong>
-          <span class="faction-brief-role">${meta.role}</span>
-        </div>
-        <div class="faction-brief-chips">${chipsHtml}</div>
-      </div>
-      <p class="faction-brief-desc">${desc}</p>
-    `;
+    renderFactionBriefCard(this.lobbyFactionBrief, this.lobbyState.slots[0]?.faction);
   }
 
   _renderSummaryPill() {
@@ -6626,25 +6560,6 @@ export class DialogsController {
     const activeSlots = this.lobbyState.slots.slice(0, playerCount);
     if (isMonolith) {
       normalizeMonolithSlotRoles(activeSlots, playerCount);
-    }
-    if (this.lobbySpawnLegend) {
-      this.lobbySpawnLegend.replaceChildren(
-        ...activeSlots.map((s, idx) => {
-          const tc = getTeamColor(s.colorIndex);
-          const fShort = s.faction === 'random' ? 'RND' : FACTIONS[s.faction]?.shortName?.slice(0, 3) || 'CMD';
-          const alliance = Number.isInteger(s.allianceTeam) ? s.allianceTeam : idx + 1;
-          const roleTag = isMonolith ? (s.siegeRole === 'defender' ? 'DEF' : 'ATK') : `T${alliance}`;
-          const pill = document.createElement('span');
-          pill.className = 'spawn-leg-pill';
-          pill.title = isMonolith
-            ? `Slot ${idx + 1} · ${s.siegeRole === 'defender' ? 'Defender' : 'Attacker'}`
-            : `Slot ${idx + 1} · Team ${alliance}`;
-          const dot = document.createElement('i');
-          dot.style.background = tc.primaryHex;
-          pill.append(dot, `${idx + 1}:${fShort}·${roleTag}`);
-          return pill;
-        })
-      );
     }
 
     // Draw fast previewOnly map onto #lobby-map-preview

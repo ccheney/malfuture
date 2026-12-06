@@ -131,7 +131,7 @@ export const MODE_SETTING_FIELDS: Readonly<Record<LobbyGameMode, readonly ModeSe
   skirmish: [],
   siege_protocol: ['siege-variant', 'siege-difficulty', 'siege-defeat'],
   monolith_siege: ['monolith-role', 'monolith-duration', 'monolith-tier'],
-  tactical_gauntlet: ['gauntlet-operation', 'gauntlet-loadout', 'gauntlet-difficulty', 'gauntlet-players'],
+  tactical_gauntlet: ['gauntlet-operation', 'gauntlet-loadout', 'gauntlet-difficulty'],
   superweapon_race: ['doomsday-cap', 'doomsday-pace', 'doomsday-wonder'],
   nomadic_mcv: ['nomadic-depletion', 'nomadic-sudden-death', 'nomadic-cap'],
 });
