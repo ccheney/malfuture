@@ -9,14 +9,20 @@
  *  6. Strategy Inspector Extras (SLEEPER: SPRING, COMPOUND LOCKDOWN, ADVANCE WONDER, SABOTAGE)
  *  7. The one alert stack (pushToast): notices and alerts merge by family and place (alertStack.ts)
  */
-import type { HudCallbacks, SimulationLike } from '../game/types.js';
+import type {
+  HudCallbacks,
+  SiegePortalDef,
+  SimulationLike,
+  WaveCompositionPreviewItem,
+  WaveSurvivalSnapshot,
+} from '../game/types.js';
 import type { InspectorAction, InspectorBadge, InspectorExtras } from './expansionHud.js';
 import { AlertStackModel, splitJumpSuffix, type AlertToastOptions } from './alertStack.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
-import { PALETTE, getActiveColorblindMode, getTeamColor } from '../assets/palette.js';
+import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
 import { DIRECTIVES, isDiplomacyAvailable } from '../game/strategySystem.js';
-import { BUILDINGS, getDefName, getDefShort, getDirectiveText } from '../game/config.js';
+import { BUILDINGS, SIEGE_PROTOCOL_CONFIG, UNITS, getDefName, getDefShort, getDirectiveText } from '../game/config.js';
 import {
   getRememberedCache,
   getRememberedSalvageNode,
@@ -300,6 +306,175 @@ function _formatClockSec(sec: unknown): string {
     return `${m}:${r}`;
   }
   return `${s}s`;
+}
+
+export interface ResolvedSiegePortal extends SiegePortalDef {
+  wx: number;
+  wz: number;
+}
+
+/** Checks whether reduced motion is active via document dataset or media query. */
+export function isReducedMotionPreferred(): boolean {
+  if (typeof document !== 'undefined') {
+    const rm = document.documentElement?.dataset?.reducedMotion;
+    if (rm === 'true') return true;
+    if (rm === 'false') return false;
+  }
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  return false;
+}
+
+/**
+ * Strict FoW / Intel gate for Siege Protocol wave composition previews (#188).
+ * Full wave composition is revealed only if the defender (or an allied defender) has an online
+ * Radar, owns an Overwatch Spire tech landmark, has an active Starlink pass, or `ignoreFog` is set.
+ */
+export function hasSiegeWaveIntel(sim: AnyRecord | null | undefined, playerTeam = 0, ignoreFog = false): boolean {
+  if (!sim) return false;
+  if (ignoreFog || playerTeam < 0) return true;
+  const teams = Array.isArray(sim.teams) ? sim.teams : [];
+  const isFriendlyDefender = (teamId: number): boolean => {
+    if (teamId < 0) return false;
+    const ts = teams[teamId];
+    if (ts && (ts.isWaveDirector || ts.defeated)) return false;
+    return _isFriendlyTeam(sim, playerTeam, teamId);
+  };
+
+  const buildings = Array.isArray(sim.buildings) ? sim.buildings : [];
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b || b.dead || b.hp <= 0 || b.type !== 'radar') continue;
+    if ((b.buildProgress ?? 1.0) < 1.0 || b.poweredOff || b.packing || (b.empTimer || 0) > 1.5) continue;
+    const ts = teams[b.team];
+    if (ts?.lowPower) continue;
+    if (isFriendlyDefender(b.team)) return true;
+  }
+
+  const worldSys = sim.worldMechanics || sim.world || null;
+  const landmarks = Array.isArray(worldSys?.techLandmarks) ? worldSys.techLandmarks : [];
+  for (let i = 0; i < landmarks.length; i++) {
+    const lm = landmarks[i];
+    if (!lm || lm.type !== 'overwatch_spire' || (lm.owner ?? -1) < 0) continue;
+    if (isFriendlyDefender(lm.owner)) return true;
+  }
+
+  const sats = Array.isArray(sim.orbitalSats) ? sim.orbitalSats : [];
+  for (let t = 0; t < sats.length; t++) {
+    if (sats[t]?.active && isFriendlyDefender(t)) return true;
+  }
+  if (sim.orbitalSat?.active) {
+    const satTeam = sim.orbitalSat.team ?? playerTeam;
+    if (isFriendlyDefender(satTeam)) return true;
+  }
+  return false;
+}
+
+/** Collects Breach Portals with resolved world coordinates for Siege Protocol. */
+export function getSiegePortalList(sim: AnyRecord | null | undefined): ResolvedSiegePortal[] {
+  if (!sim || sim.gameMode !== 'siege_protocol') return [];
+  const ws = sim.waveSurvival || null;
+  const raw: SiegePortalDef[] =
+    (typeof ws?.getPortals === 'function' ? ws.getPortals() : null) ||
+    (Array.isArray(ws?.portals) ? ws.portals : null) ||
+    (Array.isArray(sim.map?.breachPortals) ? sim.map.breachPortals : null) ||
+    [];
+  const out: ResolvedSiegePortal[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const p = raw[i];
+    if (!p) continue;
+    const wx = Number.isFinite(p.x) ? Number(p.x) : (Number(p.tx ?? 0) + 0.5) * TILE_SIZE;
+    const wz = Number.isFinite(p.z) ? Number(p.z) : (Number(p.tz ?? 0) + 0.5) * TILE_SIZE;
+    out.push({ ...p, wx, wz });
+  }
+  return out;
+}
+
+/** True when `portal` matches one of the active ingress portals in `wsSnap`. */
+export function isBreachPortalActive(
+  portal: { id?: string; tx?: number; tz?: number; x?: number; z?: number; wx?: number; wz?: number },
+  wsSnap: Partial<WaveSurvivalSnapshot> | null | undefined
+): boolean {
+  const active = wsSnap?.activePortals;
+  if (!Array.isArray(active) || active.length === 0) return false;
+  const pWx = portal.wx ?? portal.x ?? (portal.tx != null ? (portal.tx + 0.5) * TILE_SIZE : NaN);
+  const pWz = portal.wz ?? portal.z ?? (portal.tz != null ? (portal.tz + 0.5) * TILE_SIZE : NaN);
+  for (let i = 0; i < active.length; i++) {
+    const a = active[i];
+    if (!a) continue;
+    if (portal.id && a.id && portal.id === a.id) return true;
+    const aWx = a.x ?? (a.tx != null ? (a.tx + 0.5) * TILE_SIZE : NaN);
+    const aWz = a.z ?? (a.tz != null ? (a.tz + 0.5) * TILE_SIZE : NaN);
+    if (Number.isFinite(pWx) && Number.isFinite(aWx) && Math.hypot(pWx - aWx, pWz - aWz) < 4) return true;
+  }
+  return false;
+}
+
+const THREAT_CLASS_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  probe: 'PERIMETER PROBE',
+  swarm: 'BIO-SWARM TIDE',
+  armor: 'ARMOR COLUMN',
+  air_emp: 'AIR & EMP STRIKE',
+  siege: 'HEAVY SIEGE',
+  boss: 'APEX LEVIATHAN',
+  overdrive: 'ENDLESS OVERDRIVE',
+  combined_arms: 'COMBINED ARMS',
+});
+
+/** Human-readable threat class label for Breach Portal banners & tooltips. */
+export function formatThreatClassLabel(threatClass: string | null | undefined, isBossWave = false): string {
+  if (isBossWave || threatClass === 'boss') return THREAT_CLASS_LABELS.boss;
+  if (threatClass && threatClass in THREAT_CLASS_LABELS) return THREAT_CLASS_LABELS[threatClass];
+  return 'HOSTILE WAVE';
+}
+
+/** Formats unit composition preview items using the incoming wave faction's localized short names. */
+export function formatWaveCompositionPreview(
+  compositionPreview: readonly WaveCompositionPreviewItem[] | null | undefined,
+  waveFaction: string | null | undefined
+): string {
+  if (!Array.isArray(compositionPreview) || compositionPreview.length === 0) return '';
+  const fac = waveFaction || 'ironbloom';
+  return compositionPreview
+    .map((item) => {
+      const def = (UNITS as Record<string, AnyRecord>)[item.unitType];
+      const name = def ? getDefShort(def, fac) : String(item.unitType || 'UNIT').toUpperCase();
+      const vetTag = item.veterancy && item.veterancy > 0 ? ` V${item.veterancy}` : '';
+      return `${item.count}× ${name}${vetTag}`;
+    })
+    .join(' · ');
+}
+
+/**
+ * Formats a Breach Portal minimap tooltip string, strictly gating full unit composition behind
+ * operational Radar, Overwatch Spire, or active Starlink pass.
+ */
+export function formatBreachPortalTooltip(
+  sim: AnyRecord | null | undefined,
+  portal: ResolvedSiegePortal,
+  playerTeam = 0,
+  ignoreFog = false
+): string {
+  const wsSnap: WaveSurvivalSnapshot | null =
+    typeof sim?.waveSurvival?.getSnapshot === 'function' ? sim.waveSurvival.getSnapshot() : null;
+  const header = `${portal.name || 'Breach Portal'}${portal.sector ? ` (${portal.sector})` : ''}`;
+  if (!wsSnap) return header;
+  const active = isBreachPortalActive(portal, wsSnap);
+  const inIngress = wsSnap.phase === 'telegraph' || wsSnap.phase === 'spawning' || wsSnap.phase === 'active';
+  if (!active || !inIngress) {
+    return `${header} · DORMANT`;
+  }
+  const fShort =
+    (SIEGE_PROTOCOL_CONFIG.factions as Record<string, { shortName?: string }>)[wsSnap.waveFaction]?.shortName ||
+    String(wsSnap.waveFaction || '').toUpperCase();
+  const threat = formatThreatClassLabel(wsSnap.threatClass, wsSnap.isBossWave);
+  const hasIntel = hasSiegeWaveIntel(sim, playerTeam, ignoreFog);
+  if (hasIntel && Array.isArray(wsSnap.compositionPreview) && wsSnap.compositionPreview.length > 0) {
+    const comp = formatWaveCompositionPreview(wsSnap.compositionPreview, wsSnap.waveFaction);
+    return `${header} · WAVE ${wsSnap.wave} (${fShort}) · ${threat} · ${comp}`;
+  }
+  return `${header} · WAVE ${wsSnap.wave} (${fShort}) · ${threat} · INTEL LOCKED (RADAR / OVERWATCH / STARLINK)`;
 }
 
 function _normalizeStance(raw: unknown): 'ally' | 'truce' | 'war' {
@@ -646,6 +821,49 @@ export function renderMinimapLensOverlay(
       ctx.arc(px, py, ring, 0, Math.PI * 2);
       ctx.stroke();
     }
+
+    // Siege Protocol Breach Portals & Threat Vectors on THR lens (#188)
+    const portals = getSiegePortalList(sim);
+    if (portals.length > 0) {
+      const wsSnap: WaveSurvivalSnapshot | null =
+        typeof sim.waveSurvival?.getSnapshot === 'function' ? sim.waveSurvival.getSnapshot() : null;
+      const sem = getSemanticPalette();
+      const reducedMotion = isReducedMotionPreferred();
+      const inIngress = wsSnap?.phase === 'telegraph' || wsSnap?.phase === 'spawning' || wsSnap?.phase === 'active';
+      const cx = W * 0.5;
+      const cy = H * 0.5;
+      for (let i = 0; i < portals.length; i++) {
+        const portal = portals[i];
+        const px = portal.wx * scaleX;
+        const py = portal.wz * scaleY;
+        const active = inIngress && isBreachPortalActive(portal, wsSnap);
+        const col = active ? sem.enemyHex : sem.warningHex;
+        const pulse = active && !reducedMotion ? 0.5 + 0.5 * Math.sin(timeSec * 6.5 + i) : 1.0;
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = active ? 1.8 : 1.1;
+        ctx.globalAlpha = active ? 0.65 + 0.35 * pulse : 0.68;
+        ctx.beginPath();
+        ctx.arc(px, py, active ? 7.5 + pulse * 3.5 : 5.5, 0, Math.PI * 2);
+        ctx.stroke();
+        if (active) {
+          const dx = cx - px;
+          const dy = cy - py;
+          const dist = Math.max(1, Math.hypot(dx, dy));
+          const ux = dx / dist;
+          const uy = dy / dist;
+          const tipX = px + ux * Math.min(24, dist * 0.45);
+          const tipY = py + uy * Math.min(24, dist * 0.45);
+          ctx.setLineDash([3, 2]);
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(tipX, tipY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+      }
+    }
   } else if (lens === 'power') {
     ctx.fillStyle = 'rgba(8, 16, 28, 0.24)';
     ctx.fillRect(0, 0, W, H);
@@ -839,6 +1057,38 @@ export function renderMinimapLensOverlay(
       ctx.beginPath();
       ctx.arc(pos.wx * scaleX, pos.wz * scaleY, 4.8, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Siege Protocol Breach Portals on TRN lens (#188)
+    const breachPortals = getSiegePortalList(sim);
+    if (breachPortals.length > 0) {
+      const wsSnap: WaveSurvivalSnapshot | null =
+        typeof sim.waveSurvival?.getSnapshot === 'function' ? sim.waveSurvival.getSnapshot() : null;
+      const sem = getSemanticPalette();
+      const cx = W * 0.5;
+      const cy = H * 0.5;
+      for (let i = 0; i < breachPortals.length; i++) {
+        const portal = breachPortals[i];
+        const px = portal.wx * scaleX;
+        const py = portal.wz * scaleY;
+        const active =
+          (wsSnap?.phase === 'telegraph' || wsSnap?.phase === 'spawning' || wsSnap?.phase === 'active') &&
+          isBreachPortalActive(portal, wsSnap);
+        ctx.save();
+        ctx.strokeStyle = active ? sem.enemyHex : '#d47bff';
+        ctx.lineWidth = active ? 1.8 : 1.3;
+        ctx.beginPath();
+        ctx.arc(px, py, active ? 6.2 : 4.8, 0, Math.PI * 2);
+        ctx.stroke();
+        const dx = cx - px;
+        const dy = cy - py;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + (dx / dist) * 12, py + (dy / dist) * 12);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 
@@ -1680,7 +1930,7 @@ export class HudV2 {
         x: opts.x,
         z: opts.z,
         severity: opts.severity ?? 0,
-        jump,
+        jump: Boolean(opts.jump || jump),
       },
       now
     );
@@ -1781,6 +2031,20 @@ export class HudV2 {
   getAlertStackActivity(): { live: number; msSinceLastNotice: number } {
     const now = toastNow();
     return { live: this.alertModel.live(now).length, msSinceLastNotice: now - this.alertModel.lastNoticeAt };
+  }
+
+  /** Most recently refreshed live alert chip with jump coordinates (for `[B] JUMP`). */
+  getLatestJumpableAlert(): { x: number; z: number; family: string | null } | null {
+    const live = this.alertModel.live(toastNow());
+    let best: { x: number; z: number; family: string | null; refreshedAt: number } | null = null;
+    for (let i = 0; i < live.length; i++) {
+      const c = live[i];
+      if (!c.jump || c.x == null || c.z == null) continue;
+      if (!best || c.refreshedAt >= best.refreshedAt) {
+        best = { x: c.x, z: c.z, family: c.family, refreshedAt: c.refreshedAt };
+      }
+    }
+    return best ? { x: best.x, z: best.z, family: best.family } : null;
   }
 
   _scheduleToastExpiry(id: number, delayMs: number): void {

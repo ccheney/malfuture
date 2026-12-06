@@ -7,6 +7,7 @@ import {
   FACTIONS,
   BUILDINGS,
   BUILDING_ORDER,
+  SIEGE_PROTOCOL_CONFIG,
   UNITS,
   UNIT_ORDER,
   RESEARCH,
@@ -41,7 +42,13 @@ import { SOUNDTRACK_CATALOG } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary, STARSHIP_PHASE_LABELS } from '../game/entityStats.js';
 import { ExpansionHud } from './expansionHud.js';
-import { HudV2, formatRatePerMin } from './hudV2.js';
+import {
+  HudV2,
+  formatRatePerMin,
+  formatThreatClassLabel,
+  formatWaveCompositionPreview,
+  hasSiegeWaveIntel,
+} from './hudV2.js';
 import { shouldShowAlertTicker, type AlertToastOptions } from './alertStack.js';
 import {
   attachFallbackTooltip,
@@ -63,7 +70,393 @@ import type {
   ResearchDef,
   SimulationLike,
   UnitDef,
+  WavePhase,
+  WaveSurvivalSnapshot,
 } from '../game/types.js';
+
+export type WavePhaseChipLabel = 'GRACE' | 'LULL' | 'INCOMING' | 'SIEGE' | 'BOSS';
+
+export interface WaveTrackerViewState {
+  visible: boolean;
+  waveNumber: number;
+  targetWaves: number | null;
+  waveText: string;
+  phaseKey: WavePhase;
+  phaseText: WavePhaseChipLabel;
+  isBoss: boolean;
+  timerText: string;
+  fillPct: number;
+  hostilesText: string;
+  eventText: string;
+  eventTone: 'warn' | 'danger' | 'ok';
+  scoreText: string;
+  telegraphBanner: {
+    visible: boolean;
+    threatText: string;
+    portalsText: string;
+    compText: string;
+    intelUnlocked: boolean;
+  };
+}
+
+const SIEGE_EVENT_BADGES: Readonly<Record<string, { label: string; tone: 'warn' | 'danger' | 'ok' }>> = Object.freeze({
+  ion_storm: { label: 'ION STORM', tone: 'danger' },
+  acid_surge: { label: 'ACID SURGE', tone: 'danger' },
+  orbital_crash: { label: 'ORBITAL CRASH', tone: 'danger' },
+  orbital_supply_drop: { label: 'SUPPLY DROP', tone: 'ok' },
+  guarded_vault: { label: 'VAULT RAID', tone: 'warn' },
+});
+
+function formatWaveTimerMmSs(sec: number): string {
+  const s = Math.max(0, Math.ceil(Number.isFinite(sec) ? sec : 0));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+/**
+ * Computes the complete presentation state for the Siege Protocol Topbar Wave Tracker Pill
+ * and Telegraph Intel Banner (#188). Returns `visible: false` in Skirmish and other modes.
+ */
+export function getWaveTrackerViewState(
+  sim: HudSimLike | null | undefined,
+  playerTeam = 0,
+  ignoreFog = false
+): WaveTrackerViewState {
+  const empty: WaveTrackerViewState = {
+    visible: false,
+    waveNumber: 0,
+    targetWaves: null,
+    waveText: 'WAVE 0',
+    phaseKey: 'grace',
+    phaseText: 'GRACE',
+    isBoss: false,
+    timerText: '00:00',
+    fillPct: 0,
+    hostilesText: 'HOSTILES 0',
+    eventText: '',
+    eventTone: 'warn',
+    scoreText: 'SCORE 0',
+    telegraphBanner: {
+      visible: false,
+      threatText: '',
+      portalsText: '',
+      compText: '',
+      intelUnlocked: false,
+    },
+  };
+  if (!sim || sim.gameMode !== 'siege_protocol') return empty;
+  const ws = sim.waveSurvival as { getSnapshot?: () => WaveSurvivalSnapshot } | null | undefined;
+  const snap = typeof ws?.getSnapshot === 'function' ? ws.getSnapshot() : null;
+  if (!snap) return empty;
+
+  const waveNumber = Math.max(0, Math.floor(snap.wave || 0));
+  const targetWaves = snap.targetWaves ?? null;
+  const waveText = targetWaves != null ? `WAVE ${waveNumber} / ${targetWaves}` : `WAVE ${waveNumber}`;
+  const isBoss = Boolean(snap.isBossWave);
+  const phaseKey = snap.phase || 'grace';
+  let phaseText: WavePhaseChipLabel = 'GRACE';
+  if (phaseKey === 'grace') phaseText = 'GRACE';
+  else if (phaseKey === 'lull') phaseText = 'LULL';
+  else if (phaseKey === 'telegraph') phaseText = 'INCOMING';
+  else phaseText = isBoss ? 'BOSS' : 'SIEGE';
+
+  const timeLeft = Math.max(0, Number(snap.phaseTimeLeft || 0));
+  const duration = Math.max(1, Number(snap.phaseDuration || 1));
+  const fillPct = clamp((timeLeft / duration) * 100, 0, 100);
+  const timerText = formatWaveTimerMmSs(timeLeft);
+
+  const rem = Math.max(0, Math.floor(snap.remainingHostiles || 0));
+  const tot = Math.max(0, Math.floor(snap.totalWaveHostiles || 0));
+  const hostilesText =
+    phaseKey === 'telegraph'
+      ? `EST ${tot || rem} HOSTILES`
+      : tot > 0 && (phaseKey === 'spawning' || phaseKey === 'active')
+        ? `HOSTILES ${rem}/${tot}`
+        : `HOSTILES ${rem}`;
+
+  let eventText = '';
+  let eventTone: 'warn' | 'danger' | 'ok' = 'warn';
+  if (snap.activeEvent && SIEGE_EVENT_BADGES[snap.activeEvent]) {
+    eventText = SIEGE_EVENT_BADGES[snap.activeEvent].label;
+    eventTone = SIEGE_EVENT_BADGES[snap.activeEvent].tone;
+  } else if (snap.lastEvent && snap.lastEvent.wave === waveNumber && waveNumber > 0) {
+    const meta = SIEGE_EVENT_BADGES[snap.lastEvent.type];
+    if (meta) {
+      eventText = meta.label;
+      eventTone = meta.tone;
+    }
+  } else if (typeof snap.nextEventWave === 'number' && snap.nextEventWave > 0) {
+    eventText = `EVT W${snap.nextEventWave}`;
+    eventTone = 'warn';
+  }
+
+  const scoreText = `SCORE ${Math.max(0, Math.round(snap.score || 0)).toLocaleString()}`;
+
+  const showTelegraph = phaseKey === 'telegraph';
+  const fShort =
+    (SIEGE_PROTOCOL_CONFIG.factions as Record<string, { shortName?: string }>)[snap.waveFaction]?.shortName ||
+    String(snap.waveFaction || '').toUpperCase();
+  const threatText = showTelegraph ? `${fShort} · ${formatThreatClassLabel(snap.threatClass, isBoss)}` : '';
+  const portalsText = showTelegraph
+    ? (snap.activePortals || [])
+        .map((p) => p.sector || p.name)
+        .filter(Boolean)
+        .join(' · ') || 'PERIMETER'
+    : '';
+  const intelUnlocked = showTelegraph && hasSiegeWaveIntel(sim, playerTeam, ignoreFog);
+  const compText = showTelegraph
+    ? intelUnlocked && Array.isArray(snap.compositionPreview) && snap.compositionPreview.length > 0
+      ? formatWaveCompositionPreview(snap.compositionPreview, snap.waveFaction)
+      : 'INTEL LOCKED · RADAR / OVERWATCH / STARLINK REQ'
+    : '';
+
+  return {
+    visible: true,
+    waveNumber,
+    targetWaves,
+    waveText,
+    phaseKey,
+    phaseText,
+    isBoss,
+    timerText,
+    fillPct,
+    hostilesText,
+    eventText,
+    eventTone,
+    scoreText,
+    telegraphBanner: {
+      visible: showTelegraph,
+      threatText,
+      portalsText,
+      compText,
+      intelUnlocked,
+    },
+  };
+}
+
+export interface SiegeCueHooks {
+  onToast?: (title: string, detail: string, tone: string, durationMs: number, opts: AlertToastOptions) => void;
+  onHoloComms?: (opts: {
+    cue: string;
+    faction: string;
+    title: string;
+    subtitle: string;
+    severity: 'normal' | 'alert' | 'critical';
+    durationMs: number;
+    captions: boolean;
+  }) => void;
+  onRadarPing?: (kind: string, faction: string) => void;
+  onAlert?: (faction: string) => void;
+  onPromote?: (faction: string) => void;
+  onExpansionSfx?: (kind: string, opts: { wx?: number; wz?: number; faction: string }) => void;
+  onCombatMusic?: (heat: number, urgent: boolean) => void;
+}
+
+/**
+ * Tracks Siege Protocol wave/event transitions and triggers Alert Stack `[B] JUMP` chips,
+ * Holo-Comms transmissions (honoring decoupled captions), and Web Audio stingers (#188).
+ */
+export class SiegeCueTracker {
+  private _lastWave = 0;
+  private _lastPhase: WavePhase | null = null;
+  private _lastWavesCleared = 0;
+  private _lastEventKey = '';
+
+  reset(): void {
+    this._lastWave = 0;
+    this._lastPhase = null;
+    this._lastWavesCleared = 0;
+    this._lastEventKey = '';
+  }
+
+  seedFromSim(sim: HudSimLike | null | undefined): void {
+    this.reset();
+    if (!sim || sim.gameMode !== 'siege_protocol') return;
+    const snap = (sim.waveSurvival as { getSnapshot?: () => WaveSurvivalSnapshot } | undefined)?.getSnapshot?.();
+    if (!snap) return;
+    this._lastWave = snap.wave || 0;
+    this._lastPhase = snap.phase || 'grace';
+    this._lastWavesCleared = snap.ledger?.wavesCleared ?? 0;
+    const ev = snap.lastEvent;
+    this._lastEventKey = ev ? `${ev.wave}:${ev.type}:${ev.time}` : '';
+  }
+
+  update(
+    sim: HudSimLike | null | undefined,
+    { localFaction = 'ironbloom', captionsEnabled = true }: { localFaction?: string; captionsEnabled?: boolean },
+    hooks: SiegeCueHooks
+  ): void {
+    if (!sim || sim.gameMode !== 'siege_protocol' || sim.gameOver) return;
+    const snap = (sim.waveSurvival as { getSnapshot?: () => WaveSurvivalSnapshot } | undefined)?.getSnapshot?.();
+    if (!snap) return;
+
+    const fShort =
+      (SIEGE_PROTOCOL_CONFIG.factions as Record<string, { shortName?: string }>)[snap.waveFaction]?.shortName ||
+      String(snap.waveFaction || '').toUpperCase();
+    const p0 = snap.activePortals?.[0];
+    const portalsLabel =
+      (snap.activePortals || [])
+        .map((p) => p.sector || p.name)
+        .filter(Boolean)
+        .join('/') || 'PERIMETER';
+    const threatLabel = formatThreatClassLabel(snap.threatClass, snap.isBossWave);
+
+    // 1. Telegraph phase entered
+    if (snap.phase === 'telegraph' && (this._lastPhase !== 'telegraph' || snap.wave !== this._lastWave)) {
+      const family = snap.isBossWave ? 'wave_boss' : 'wave_telegraph';
+      const title = snap.isBossWave
+        ? `⚠ BOSS WAVE ${snap.wave} (${fShort}) — [B] JUMP`
+        : `⚠ WAVE ${snap.wave} (${fShort}) INBOUND — [B] JUMP`;
+      const detail = `${threatLabel} · SECTOR ${portalsLabel}`;
+      hooks.onToast?.(title, detail, snap.isBossWave ? 'alert' : 'warning', 8000, {
+        family,
+        x: p0?.x,
+        z: p0?.z,
+        severity: snap.isBossWave ? 5 : 3,
+        jump: true,
+      });
+      hooks.onRadarPing?.(snap.isBossWave ? 'superweapon' : 'enemy', localFaction);
+    }
+
+    // 2. Wave Start / Boss Spawn (`spawning` entered)
+    if (snap.phase === 'spawning' && (this._lastPhase !== 'spawning' || snap.wave !== this._lastWave)) {
+      if (snap.isBossWave) {
+        hooks.onToast?.(
+          `⚠ LEVIATHAN BOSS WAVE ${snap.wave} — [B] JUMP`,
+          `${fShort} APEX ASSAULT · SECTOR ${portalsLabel}`,
+          'alert',
+          8500,
+          { family: 'wave_boss', x: p0?.x, z: p0?.z, severity: 5, jump: true }
+        );
+        hooks.onHoloComms?.({
+          cue: 'wave_boss',
+          faction: localFaction,
+          title: `LEVIATHAN BREACH // WAVE ${snap.wave}`,
+          subtitle: `${fShort} apex Leviathan column entering sector ${portalsLabel}!`,
+          severity: 'critical',
+          durationMs: 3600,
+          captions: captionsEnabled,
+        });
+        hooks.onRadarPing?.('superweapon', localFaction);
+        hooks.onExpansionSfx?.('relic_alert', { wx: p0?.x, wz: p0?.z, faction: localFaction });
+        hooks.onCombatMusic?.(5.0, true);
+      } else {
+        hooks.onHoloComms?.({
+          cue: 'wave_start',
+          faction: localFaction,
+          title: `WAVE ${snap.wave} ENGAGED`,
+          subtitle: `${fShort} ${threatLabel.toLowerCase()} breaching sector ${portalsLabel}.`,
+          severity: 'alert',
+          durationMs: 2800,
+          captions: captionsEnabled,
+        });
+        hooks.onAlert?.(localFaction);
+        hooks.onRadarPing?.('attack', localFaction);
+        hooks.onCombatMusic?.(3.5, true);
+      }
+    }
+
+    // 3. Dynamic Event Triggered
+    const ev = snap.lastEvent;
+    const evKey = ev ? `${ev.wave}:${ev.type}:${ev.time}` : '';
+    if (ev && evKey && evKey !== this._lastEventKey) {
+      const eventMeta: Record<
+        string,
+        { title: string; subtitle: string; tone: string; sfx: string; sev: 'normal' | 'alert' | 'critical' }
+      > = {
+        ion_storm: {
+          title: '⚡ ION STORM SURGE — [B] JUMP',
+          subtitle: 'Electromagnetic storm sweeping ingress sector.',
+          tone: 'alert',
+          sfx: 'ion_thunder',
+          sev: 'critical',
+        },
+        acid_surge: {
+          title: '⚠ ACID SEEP SURGE — [B] JUMP',
+          subtitle: 'Corrosive fissure erupting across perimeter lanes.',
+          tone: 'alert',
+          sfx: 'relic_alert',
+          sev: 'critical',
+        },
+        orbital_crash: {
+          title: '☄ ORBITAL DERELICT CRASH — [B] JUMP',
+          subtitle: 'Debris impact vector tracked in outer sector.',
+          tone: 'alert',
+          sfx: 'orbital_reentry',
+          sev: 'critical',
+        },
+        orbital_supply_drop: {
+          title: '◈ ORBITAL SUPPLY POD — [B] JUMP',
+          subtitle: 'Lull resupply pod dropped in contested ring.',
+          tone: 'amber',
+          sfx: 'cache_pickup',
+          sev: 'normal',
+        },
+        guarded_vault: {
+          title: '◆ GUARDED VAULT OBJECTIVE — [B] JUMP',
+          subtitle: 'Corporate vault security locks disengaged.',
+          tone: 'amber',
+          sfx: 'relic_alert',
+          sev: 'alert',
+        },
+      };
+      const meta = eventMeta[ev.type] || {
+        title: '⚡ SECTOR EVENT — [B] JUMP',
+        subtitle: 'Battlefield anomaly detected.',
+        tone: 'warning',
+        sfx: 'relic_alert',
+        sev: 'alert' as const,
+      };
+      hooks.onToast?.(meta.title, meta.subtitle, meta.tone, 7000, {
+        family: 'wave_event',
+        x: ev.x,
+        z: ev.z,
+        severity: 4,
+        jump: true,
+      });
+      hooks.onHoloComms?.({
+        cue: 'wave_event',
+        faction: localFaction,
+        title: meta.title.replace(/\s*[—-]+\s*\[B\]\s*JUMP\s*$/i, ''),
+        subtitle: meta.subtitle,
+        severity: meta.sev,
+        durationMs: 2800,
+        captions: captionsEnabled,
+      });
+      hooks.onExpansionSfx?.(meta.sfx, { wx: ev.x, wz: ev.z, faction: localFaction });
+      hooks.onRadarPing?.(meta.sev === 'critical' ? 'superweapon' : 'enemy', localFaction);
+    }
+
+    // 4. Wave Cleared
+    const cleared = snap.ledger?.wavesCleared ?? 0;
+    if (cleared > this._lastWavesCleared) {
+      hooks.onToast?.(
+        `✓ WAVE ${cleared} CLEARED`,
+        `SCORE ${Math.max(0, Math.round(snap.score || 0)).toLocaleString()}`,
+        'success',
+        3800,
+        { family: 'wave_cleared' }
+      );
+      hooks.onHoloComms?.({
+        cue: 'wave_cleared',
+        faction: localFaction,
+        title: `WAVE ${cleared} NEUTRALIZED`,
+        subtitle: `Hostile wave eliminated. Score: ${Math.max(0, Math.round(snap.score || 0)).toLocaleString()}.`,
+        severity: 'normal',
+        durationMs: 2600,
+        captions: captionsEnabled,
+      });
+      hooks.onPromote?.(localFaction);
+      hooks.onRadarPing?.('lock', localFaction);
+    }
+
+    this._lastWave = snap.wave || 0;
+    this._lastPhase = snap.phase || 'grace';
+    this._lastWavesCleared = cleared;
+    this._lastEventKey = evKey;
+  }
+}
 
 export interface HudControllerCallbacks extends HudCallbacks {
   onOpenTechTree?: (focusNodeId?: string) => void;
@@ -714,6 +1107,19 @@ export class HUDController {
   envPillEl: HTMLElement | null;
   envIconEl: HTMLElement | null;
   envTextEl: HTMLElement | null;
+  waveTrackerPillEl: HTMLElement | null;
+  waveNumEl: HTMLElement | null;
+  wavePhaseEl: HTMLElement | null;
+  waveTimerEl: HTMLElement | null;
+  waveProgressEl: HTMLElement | null;
+  waveFillEl: HTMLElement | null;
+  waveHostilesEl: HTMLElement | null;
+  waveEventEl: HTMLElement | null;
+  waveScoreEl: HTMLElement | null;
+  waveTelegraphBannerEl: HTMLElement | null;
+  waveTelegraphThreatEl: HTMLElement | null;
+  waveTelegraphPortalsEl: HTMLElement | null;
+  waveTelegraphCompEl: HTMLElement | null;
   btnTech: HTMLButtonElement | null;
   btnSpeed: HTMLButtonElement | null;
   btnPause: HTMLButtonElement | null;
@@ -925,6 +1331,19 @@ export class HUDController {
     this.envPillEl = document.getElementById('env-status-pill');
     this.envIconEl = document.getElementById('env-status-icon');
     this.envTextEl = document.getElementById('env-status-text');
+    this.waveTrackerPillEl = document.getElementById('wave-tracker-pill');
+    this.waveNumEl = document.getElementById('wave-tracker-num');
+    this.wavePhaseEl = document.getElementById('wave-tracker-phase');
+    this.waveTimerEl = document.getElementById('wave-tracker-timer');
+    this.waveProgressEl = document.getElementById('wave-tracker-progress');
+    this.waveFillEl = document.getElementById('wave-tracker-fill');
+    this.waveHostilesEl = document.getElementById('wave-tracker-hostiles');
+    this.waveEventEl = document.getElementById('wave-tracker-event');
+    this.waveScoreEl = document.getElementById('wave-tracker-score');
+    this.waveTelegraphBannerEl = document.getElementById('wave-telegraph-banner');
+    this.waveTelegraphThreatEl = document.getElementById('wave-telegraph-threat');
+    this.waveTelegraphPortalsEl = document.getElementById('wave-telegraph-portals');
+    this.waveTelegraphCompEl = document.getElementById('wave-telegraph-comp');
     this.btnTech = document.getElementById('btn-tech') as HTMLButtonElement | null;
     this.btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement | null;
     this.btnPause = document.getElementById('btn-pause') as HTMLButtonElement | null;
@@ -3255,6 +3674,64 @@ export class HUDController {
       if (musicState.trackId !== this._lastActiveTrackId) {
         this._lastActiveTrackId = musicState.trackId ?? null;
         if (this._jukeboxOpen) this._syncJukeboxActiveRow();
+      }
+    }
+    this._updateWaveTracker(sim, uiState);
+  }
+
+  _updateWaveTracker(sim: HudSimLike, uiState: Record<string, any> = {}): void {
+    const pill = this.waveTrackerPillEl;
+    if (!pill) return;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
+    const view = getWaveTrackerViewState(sim, playerTeam, ignoreFog);
+    this._setHidden('waveTrackerPill', pill, !view.visible);
+    if (!view.visible) return;
+
+    const sem = getSemanticPalette();
+    const cbMode = getActiveColorblindMode();
+    if (this._domCache.wavePalette !== cbMode) {
+      this._domCache.wavePalette = cbMode;
+      pill.style?.setProperty?.('--wave-accent', sem.allyHex);
+      pill.style?.setProperty?.('--wave-ok', sem.friendlyHex);
+      pill.style?.setProperty?.('--wave-warn', sem.warningHex);
+      pill.style?.setProperty?.('--wave-danger', sem.enemyHex);
+    }
+
+    if (pill.dataset) {
+      pill.dataset.phase = view.phaseKey;
+      pill.dataset.boss = view.isBoss ? 'true' : 'false';
+    }
+    this._setText('waveNum', this.waveNumEl, view.waveText);
+    if (this.wavePhaseEl) {
+      this._setText('wavePhase', this.wavePhaseEl, view.phaseText);
+      if (this.wavePhaseEl.dataset) {
+        this.wavePhaseEl.dataset.phase = view.phaseKey;
+        this.wavePhaseEl.dataset.boss = view.isBoss ? 'true' : 'false';
+      }
+    }
+    this._setText('waveTimer', this.waveTimerEl, view.timerText);
+    const pctRounded = Math.round(view.fillPct);
+    if (this._domCache.wavePct !== pctRounded) {
+      this._domCache.wavePct = pctRounded;
+      if (this.waveFillEl?.style) this.waveFillEl.style.width = `${pctRounded}%`;
+      this.waveProgressEl?.setAttribute?.('aria-valuenow', String(pctRounded));
+    }
+    this._setText('waveHostiles', this.waveHostilesEl, view.hostilesText);
+    if (this.waveEventEl) {
+      this._setHidden('waveEventHidden', this.waveEventEl, !view.eventText);
+      if (view.eventText) {
+        this._setText('waveEvent', this.waveEventEl, view.eventText);
+        if (this.waveEventEl.dataset) this.waveEventEl.dataset.tone = view.eventTone;
+      }
+    }
+    this._setText('waveScore', this.waveScoreEl, view.scoreText);
+    if (this.waveTelegraphBannerEl) {
+      this._setHidden('waveTelegraphHidden', this.waveTelegraphBannerEl, !view.telegraphBanner.visible);
+      if (view.telegraphBanner.visible) {
+        this._setText('waveTelegraphThreat', this.waveTelegraphThreatEl, view.telegraphBanner.threatText);
+        this._setText('waveTelegraphPortals', this.waveTelegraphPortalsEl, view.telegraphBanner.portalsText);
+        this._setText('waveTelegraphComp', this.waveTelegraphCompEl, view.telegraphBanner.compText);
       }
     }
   }

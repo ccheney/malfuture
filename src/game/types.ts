@@ -1054,6 +1054,7 @@ export type NetCommandName =
   | 'advanceWonder'
   | 'towTarget'
   | 'sabotageFactory'
+  | 'continueSiegeEndless'
   /** Host-only: a disconnected player's team is handed to the AI. Never accepted from guests. */
   | 'aiTakeover';
 

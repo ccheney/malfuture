@@ -408,6 +408,30 @@
 
     <!-- Top-Center Mode & Pause Banners (#136); alerts and LOW POWER live in #alert-stack -->
     <div id="top-left-hud" class="top-left-hud">
+      <!-- Siege Protocol Topbar Wave Tracker Pill & Telegraph Banner (#188) -->
+      <section id="wave-tracker-pill" class="pl wave-tracker-pill" hidden aria-label="Siege Protocol Wave Tracker">
+        <div class="wave-tracker-head">
+          <span id="wave-tracker-num" class="nm wave-tracker-num">WAVE 0</span>
+          <span id="wave-tracker-phase" class="ch wave-tracker-phase" data-phase="grace">GRACE</span>
+          <span id="wave-tracker-timer" class="nm wave-tracker-timer">03:00</span>
+        </div>
+        <div id="wave-tracker-progress" class="bar wave-tracker-bar" role="progressbar" aria-label="Wave phase countdown" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+          <i id="wave-tracker-fill" class="bar-i wave-tracker-fill"></i>
+        </div>
+        <div class="wave-tracker-meta">
+          <span id="wave-tracker-hostiles" class="nm wave-tracker-hostiles">HOSTILES 0</span>
+          <span id="wave-tracker-event" class="ch wave-tracker-event" hidden></span>
+          <span id="wave-tracker-score" class="nm wave-tracker-score">SCORE 0</span>
+        </div>
+        <div id="wave-telegraph-banner" class="wave-telegraph-banner" hidden>
+          <div class="wave-telegraph-head">
+            <span id="wave-telegraph-threat" class="wave-telegraph-threat"></span>
+            <span id="wave-telegraph-portals" class="nm wave-telegraph-portals"></span>
+          </div>
+          <div id="wave-telegraph-comp" class="nm wave-telegraph-comp"></div>
+        </div>
+      </section>
+
       <!-- In-Match Pause Status Banner -->
       <div id="pause-banner" class="pl pause-banner" hidden role="status" aria-live="polite">
         <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
@@ -1461,6 +1485,13 @@
       </header>
       <div class="dialog-body endgame-body">
         <div id="endgame-stats" class="stats-grid endgame-stats"></div>
+        <section id="endgame-siege-coop" class="endgame-siege-coop" hidden aria-label="Siege Defender Breakdown">
+          <div class="sh endgame-siege-coop-head">
+            <span class="nm sh-num">CO-OP</span>
+            <span>DEFENDER BREAKDOWN</span>
+          </div>
+          <div id="endgame-siege-coop-rows" class="endgame-siege-coop-rows"></div>
+        </section>
         <div class="endgame-main">
           <aside id="endgame-grade-col" class="endgame-grade-col" data-grade="">
             <div class="gr" role="img" aria-label="Tactical grade">
@@ -1514,6 +1545,7 @@
         <form method="dialog" class="endgame-footer-actions">
           <button type="submit" value="setup" class="bt dialog-btn secondary">CHANGE SETUP</button>
           <button type="submit" value="new-seed" id="btn-endgame-new-seed" class="bt dialog-btn secondary">NEW SEED REMATCH</button>
+          <button type="submit" value="continue-endless" id="btn-endgame-continue-endless" class="bt pr dialog-btn primary endgame-continue-btn" hidden>CONTINUE ENDLESS</button>
           <button type="submit" value="replay" id="btn-endgame-play-again" class="bt pr dialog-btn primary" autofocus>PLAY AGAIN</button>
         </form>
       </footer>

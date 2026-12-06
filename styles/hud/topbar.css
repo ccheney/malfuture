@@ -1533,3 +1533,234 @@
   background: rgba(255, 90, 69, 0.16);
   box-shadow: 0 0 12px rgba(255, 90, 69, 0.28);
 }
+
+/* =========================================================
+   Siege Protocol Wave Tracker Pill & Telegraph Banner (#188)
+   ========================================================= */
+.wave-tracker-pill {
+  position: relative;
+  width: 316px;
+  --c: 8px;
+  --wave-accent: var(--voltaic);
+  --wave-ok: var(--viridian);
+  --wave-warn: var(--amber);
+  --wave-danger: var(--vermilion);
+  --ln: var(--wave-accent);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 11px 8px;
+  color: var(--chalk);
+}
+
+.wave-tracker-pill[hidden] {
+  display: none;
+}
+
+.wave-tracker-pill[data-phase='lull'] {
+  --ln: var(--wave-ok);
+}
+
+.wave-tracker-pill[data-phase='telegraph'] {
+  --ln: var(--wave-warn);
+}
+
+.wave-tracker-pill[data-phase='spawning'],
+.wave-tracker-pill[data-phase='active'] {
+  --ln: var(--wave-danger);
+}
+
+.wave-tracker-pill[data-boss='true'] {
+  --ln: var(--wave-danger);
+  box-shadow: 0 0 16px rgba(255, 71, 87, 0.22);
+}
+
+.wave-tracker-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wave-tracker-num {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #ffffff;
+}
+
+.wave-tracker-phase {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border-color: var(--wave-accent);
+  color: var(--wave-accent);
+}
+
+.wave-tracker-phase[data-phase='lull'] {
+  border-color: var(--wave-ok);
+  color: var(--wave-ok);
+  background: rgba(109, 242, 138, 0.12);
+}
+
+.wave-tracker-phase[data-phase='telegraph'] {
+  border-color: var(--wave-warn);
+  color: var(--wave-warn);
+  background: rgba(245, 185, 59, 0.14);
+  animation: wavePillPulse 1.4s ease-in-out infinite;
+}
+
+.wave-tracker-phase[data-phase='spawning'],
+.wave-tracker-phase[data-phase='active'] {
+  border-color: var(--wave-danger);
+  color: var(--wave-danger);
+  background: rgba(255, 71, 87, 0.16);
+}
+
+.wave-tracker-phase[data-boss='true'] {
+  border-color: var(--wave-danger);
+  color: #ffffff;
+  background: var(--wave-danger);
+  animation: wavePillPulse 1.1s ease-in-out infinite;
+}
+
+.wave-tracker-timer {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--chalk);
+}
+
+.wave-tracker-bar {
+  height: 4px;
+}
+
+.wave-tracker-fill {
+  width: 100%;
+  background: var(--wave-accent);
+  transition: width 120ms linear;
+}
+
+.wave-tracker-pill[data-phase='lull'] .wave-tracker-fill {
+  background: var(--wave-ok);
+}
+
+.wave-tracker-pill[data-phase='telegraph'] .wave-tracker-fill {
+  background: var(--wave-warn);
+}
+
+.wave-tracker-pill[data-phase='spawning'] .wave-tracker-fill,
+.wave-tracker-pill[data-phase='active'] .wave-tracker-fill,
+.wave-tracker-pill[data-boss='true'] .wave-tracker-fill {
+  background: var(--wave-danger);
+}
+
+.wave-tracker-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9.5px;
+}
+
+.wave-tracker-hostiles {
+  color: #cfeaff;
+  font-weight: 700;
+}
+
+.wave-tracker-event {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-color: rgba(245, 185, 59, 0.55);
+  color: var(--wave-warn);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 126px;
+}
+
+.wave-tracker-event[data-tone='danger'] {
+  border-color: var(--wave-danger);
+  color: var(--wave-danger);
+}
+
+.wave-tracker-event[data-tone='ok'] {
+  border-color: var(--wave-ok);
+  color: var(--wave-ok);
+}
+
+.wave-tracker-event[hidden] {
+  display: none;
+}
+
+.wave-tracker-score {
+  margin-left: auto;
+  color: var(--wave-warn);
+  font-weight: 700;
+}
+
+.wave-telegraph-banner {
+  margin-top: 2px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(132, 190, 228, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wave-telegraph-banner[hidden] {
+  display: none;
+}
+
+.wave-telegraph-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 9.5px;
+}
+
+.wave-telegraph-threat {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--wave-warn);
+}
+
+.wave-telegraph-portals {
+  color: var(--wave-accent);
+  font-weight: 700;
+}
+
+.wave-telegraph-comp {
+  font-size: 9.5px;
+  line-height: 1.3;
+  color: #c9d6e6;
+}
+
+@keyframes wavePillPulse {
+  0%,
+  100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) .wave-tracker-phase,
+  :where(:root:not([data-reduced-motion='false'])) .wave-tracker-fill {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+:root[data-reduced-motion='true'] .wave-tracker-phase,
+:root[data-reduced-motion='true'] .wave-tracker-fill {
+  animation: none !important;
+  transition: none !important;
+}

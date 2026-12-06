@@ -50,7 +50,17 @@ import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
 import { parseSeedValue } from './skirmishSetupStore.js';
-import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from '../game/types.js';
+import type {
+  BuildingDef,
+  FactionId,
+  GameModeId,
+  PowerDef,
+  ResearchDef,
+  SimulationLike,
+  UnitDef,
+  WavePlayerScoreEntry,
+  WaveScoreLedger,
+} from '../game/types.js';
 
 export interface TwoStepSurrenderState {
   armed: boolean;
@@ -162,6 +172,297 @@ export interface DebriefStatCell {
   value: string;
   sub: string;
   tone: 'default' | 'amber' | 'lime' | 'vermilion';
+  badge?: string;
+}
+
+export const SIEGE_BEST_STORAGE_KEY = 'postflesh.siegeBest.v1';
+
+export interface SiegeBestStorageLike {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+  removeItem?: (key: string) => void;
+}
+
+export interface SiegePersonalBestEntry {
+  bestScore: number;
+  bestWavesCleared: number;
+  bestSurvivalTimeSec: number;
+  updatedAt: number;
+}
+
+export interface SiegePersonalBestStore {
+  version: 1;
+  overall: SiegePersonalBestEntry;
+  byKey: Record<string, SiegePersonalBestEntry>;
+}
+
+export interface SiegeEndgameStats {
+  wavesCleared: number;
+  targetWaves?: number | null;
+  survivalTimeSec: number;
+  score: number;
+  bossesDestroyed: number;
+  unitsKilled: number;
+  wreckageReclaimed: number;
+  earlyClearBonus?: number;
+  peakIncomePerMin?: number;
+  variant?: string;
+  difficulty?: string;
+  ledger?: WaveScoreLedger | null;
+}
+
+export interface SiegeBestComparison {
+  isNewBest: boolean;
+  previousBestScore: number;
+  bestScore: number;
+  bestWavesCleared: number;
+  bestSurvivalTimeSec: number;
+}
+
+const siegeBestMemoryStore = new Map<string, string>();
+
+const siegeBestMemoryStorage: SiegeBestStorageLike = {
+  getItem: (key: string) => (siegeBestMemoryStore.has(key) ? (siegeBestMemoryStore.get(key) ?? null) : null),
+  setItem: (key: string, value: string) => {
+    siegeBestMemoryStore.set(key, String(value));
+  },
+  removeItem: (key: string) => {
+    siegeBestMemoryStore.delete(key);
+  },
+};
+
+export function clearSiegeBestMemoryFallback(): void {
+  siegeBestMemoryStore.clear();
+}
+
+function resolveSiegeBestStorage(explicit?: SiegeBestStorageLike | null): SiegeBestStorageLike {
+  if (explicit) return explicit;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  } catch {
+    // Ignore sandboxed storage access errors
+  }
+  try {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    if (desc && 'value' in desc && desc.value) return desc.value as SiegeBestStorageLike;
+  } catch {
+    // Ignore
+  }
+  return siegeBestMemoryStorage;
+}
+
+function emptySiegeBestEntry(): SiegePersonalBestEntry {
+  return { bestScore: 0, bestWavesCleared: 0, bestSurvivalTimeSec: 0, updatedAt: 0 };
+}
+
+function normalizeSiegeBestEntry(raw: unknown): SiegePersonalBestEntry {
+  if (!raw || typeof raw !== 'object') return emptySiegeBestEntry();
+  const r = raw as Partial<SiegePersonalBestEntry>;
+  const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  return {
+    bestScore: Math.floor(n(r.bestScore)),
+    bestWavesCleared: Math.floor(n(r.bestWavesCleared)),
+    bestSurvivalTimeSec: Math.round(n(r.bestSurvivalTimeSec) * 10) / 10,
+    updatedAt: Math.floor(n(r.updatedAt)),
+  };
+}
+
+export function loadSiegePersonalBests(storage?: SiegeBestStorageLike | null): SiegePersonalBestStore {
+  const store = resolveSiegeBestStorage(storage);
+  try {
+    const raw = store.getItem(SIEGE_BEST_STORAGE_KEY);
+    if (!raw) return { version: 1, overall: emptySiegeBestEntry(), byKey: {} };
+    const parsed = JSON.parse(raw) as Partial<SiegePersonalBestStore> | null;
+    if (!parsed || typeof parsed !== 'object') return { version: 1, overall: emptySiegeBestEntry(), byKey: {} };
+    const byKey: Record<string, SiegePersonalBestEntry> = {};
+    if (parsed.byKey && typeof parsed.byKey === 'object') {
+      for (const [k, v] of Object.entries(parsed.byKey)) {
+        if (k) byKey[k] = normalizeSiegeBestEntry(v);
+      }
+    }
+    return {
+      version: 1,
+      overall: normalizeSiegeBestEntry(parsed.overall),
+      byKey,
+    };
+  } catch {
+    return { version: 1, overall: emptySiegeBestEntry(), byKey: {} };
+  }
+}
+
+export function recordSiegePersonalBest(
+  input: {
+    score: number;
+    wavesCleared: number;
+    survivalTimeSec: number;
+    variant?: string;
+    difficulty?: string;
+    now?: number;
+  },
+  storage?: SiegeBestStorageLike | null
+): SiegeBestComparison {
+  const store = resolveSiegeBestStorage(storage);
+  const state = loadSiegePersonalBests(store);
+  const key = `${input.variant || 'endless'}:${input.difficulty || 'standard'}`;
+  const prevEntry = state.byKey[key] || emptySiegeBestEntry();
+  const score = Math.max(0, Math.round(Number(input.score) || 0));
+  const waves = Math.max(0, Math.floor(Number(input.wavesCleared) || 0));
+  const survivalSec = Math.max(0, Math.round((Number(input.survivalTimeSec) || 0) * 10) / 10);
+  const prevBest = prevEntry.bestScore;
+  const isNewBest = score > 0 && score > prevBest;
+  const now = Number.isFinite(input.now) ? Number(input.now) : Date.now();
+
+  const nextEntry: SiegePersonalBestEntry = {
+    bestScore: Math.max(prevBest, score),
+    bestWavesCleared: Math.max(prevEntry.bestWavesCleared, waves),
+    bestSurvivalTimeSec: Math.max(prevEntry.bestSurvivalTimeSec, survivalSec),
+    updatedAt: isNewBest || waves > prevEntry.bestWavesCleared ? now : prevEntry.updatedAt,
+  };
+  state.byKey[key] = nextEntry;
+  state.overall = {
+    bestScore: Math.max(state.overall.bestScore, score),
+    bestWavesCleared: Math.max(state.overall.bestWavesCleared, waves),
+    bestSurvivalTimeSec: Math.max(state.overall.bestSurvivalTimeSec, survivalSec),
+    updatedAt: Math.max(state.overall.updatedAt, nextEntry.updatedAt),
+  };
+
+  try {
+    store.setItem(SIEGE_BEST_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    try {
+      siegeBestMemoryStorage.setItem(SIEGE_BEST_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  return {
+    isNewBest,
+    previousBestScore: prevBest,
+    bestScore: nextEntry.bestScore,
+    bestWavesCleared: nextEntry.bestWavesCleared,
+    bestSurvivalTimeSec: nextEntry.bestSurvivalTimeSec,
+  };
+}
+
+export function computeSiegeDebriefStats(
+  siegeStats: SiegeEndgameStats,
+  bestInfo?: SiegeBestComparison | null
+): DebriefStatCell[] {
+  const waves = Math.max(0, Math.floor(Number(siegeStats.wavesCleared) || 0));
+  const target = siegeStats.targetWaves ?? null;
+  const survivalSec = Math.max(0, Number(siegeStats.survivalTimeSec) || 0);
+  const score = Math.max(0, Math.round(Number(siegeStats.score) || 0));
+  const bosses = Math.max(0, Math.floor(Number(siegeStats.bossesDestroyed) || 0));
+  const kills = Math.max(0, Math.floor(Number(siegeStats.unitsKilled) || 0));
+  const wreckage = Math.max(0, Math.round(Number(siegeStats.wreckageReclaimed) || 0));
+  const earlyBonus = Math.max(0, Math.round(Number(siegeStats.earlyClearBonus) || 0));
+  const isNewBest = Boolean(bestInfo?.isNewBest);
+  const bestScore = Math.max(score, bestInfo?.bestScore ?? score);
+
+  return [
+    {
+      label: 'WAVES CLEARED',
+      value: target != null ? `${waves} / ${target}` : String(waves),
+      sub: target != null ? `HOLDOUT TARGET ${target}` : 'ENDLESS ESCALATION',
+      tone: 'lime',
+    },
+    {
+      label: 'SURVIVAL TIME',
+      value: formatClock(survivalSec),
+      sub: siegeStats.peakIncomePerMin
+        ? `PEAK ${Math.round(siegeStats.peakIncomePerMin).toLocaleString()} / MIN`
+        : `${Math.round(survivalSec * 20).toLocaleString()} TICKS`,
+      tone: 'default',
+    },
+    {
+      label: 'FINAL SCORE',
+      value: score.toLocaleString(),
+      sub: isNewBest ? 'PERSONAL RECORD' : `BEST ${bestScore.toLocaleString()}`,
+      tone: 'amber',
+      ...(isNewBest ? { badge: 'NEW BEST' } : {}),
+    },
+    {
+      label: 'BOSSES DESTROYED',
+      value: String(bosses),
+      sub: bosses === 1 ? 'LEVIATHAN FELLED' : 'LEVIATHANS FELLED',
+      tone: bosses > 0 ? 'amber' : 'default',
+    },
+    {
+      label: 'UNITS KILLED',
+      value: kills.toLocaleString(),
+      sub: earlyBonus > 0 ? `+${earlyBonus.toLocaleString()} EARLY CLEAR` : 'HOSTILES ELIMINATED',
+      tone: 'lime',
+    },
+    {
+      label: 'WRECKAGE RECLAIMED',
+      value: wreckage.toLocaleString(),
+      sub: 'ALLOY SALVAGED',
+      tone: 'default',
+    },
+  ];
+}
+
+export interface SiegeCoopBreakdownRow {
+  teamId: number;
+  label: string;
+  tone: 'is-player' | 'is-human' | 'is-ally';
+  kills: number;
+  bossesKilled: number;
+  damageDealt: number;
+  wreckageReclaimed: number;
+  score: number;
+}
+
+export function getSiegeCoopBreakdownRows(
+  ledger: WaveScoreLedger | null | undefined,
+  teams: readonly DebriefTeam[],
+  localTeam: number
+): SiegeCoopBreakdownRow[] {
+  const perTeam = ledger?.perTeam || {};
+  const defenders = teams.filter((t) => !t.isWaveDirector);
+  const seen = new Set<number>();
+  const rows: SiegeCoopBreakdownRow[] = [];
+
+  const pushEntry = (teamObj: DebriefTeam | null, teamId: number, entry?: WavePlayerScoreEntry) => {
+    if (seen.has(teamId)) return;
+    seen.add(teamId);
+    const facInfo = teamObj?.faction
+      ? (FACTIONS as Record<string, { name?: string; shortName?: string }>)[teamObj.faction]
+      : null;
+    const facLabel = (facInfo?.shortName || facInfo?.name || String(teamObj?.faction || 'DEFENDER')).toUpperCase();
+    const callsign = String(teamObj?.callsign || '').trim();
+    const who =
+      teamId === localTeam
+        ? 'YOU'
+        : teamObj?.isHuman
+          ? (callsign || `COMMANDER ${teamId + 1}`).toUpperCase()
+          : `ALLY AI ${teamId + 1}`;
+    const tone: SiegeCoopBreakdownRow['tone'] =
+      teamId === localTeam ? 'is-player' : teamObj?.isHuman ? 'is-human' : 'is-ally';
+    rows.push({
+      teamId,
+      label: `${who} · ${facLabel}`,
+      tone,
+      kills: Math.max(0, Math.floor(entry?.kills ?? 0)),
+      bossesKilled: Math.max(0, Math.floor(entry?.bossesKilled ?? 0)),
+      damageDealt: Math.max(0, Math.round(entry?.damageDealt ?? 0)),
+      wreckageReclaimed: Math.max(0, Math.round(entry?.wreckageReclaimed ?? 0)),
+      score: Math.max(0, Math.round(entry?.score ?? 0)),
+    });
+  };
+
+  for (const t of defenders) {
+    pushEntry(t, t.id, perTeam[t.id]);
+  }
+  for (const [k, v] of Object.entries(perTeam)) {
+    const tid = Number(k);
+    if (!Number.isFinite(tid)) continue;
+    const tObj = teams.find((t) => t.id === tid) || null;
+    if (tObj?.isWaveDirector) continue;
+    pushEntry(tObj, tid, v);
+  }
+  return rows;
 }
 
 export function computeDebriefStats(raw: DebriefRawStats = {}): DebriefStatCell[] {
@@ -228,6 +529,7 @@ export interface DebriefTeam {
   faction?: string;
   allianceTeam?: number;
   isHuman?: boolean;
+  isWaveDirector?: boolean;
   defeated?: boolean;
   callsign?: string | null;
 }
@@ -241,6 +543,9 @@ export function getDebriefTeamRows(
   localTeam: number
 ): Array<{ id: number; label: string; tone: 'is-player' | 'is-human' | 'is-hostile' }> {
   return teams.map((t) => {
+    if (t.isWaveDirector) {
+      return { id: t.id, label: 'WAVE DIRECTOR · HOSTILE ASSAULT', tone: 'is-hostile' };
+    }
     const facInfo = t.faction ? (FACTIONS as Record<string, { name?: string; shortName?: string }>)[t.faction] : null;
     const facLabel = (facInfo?.name || facInfo?.shortName || String(t.faction || 'COMMAND')).toUpperCase();
     if (t.id === localTeam) return { id: t.id, label: `YOU · ${facLabel}`, tone: 'is-player' };
@@ -638,6 +943,7 @@ export interface DialogsControllerOptions {
   onPauseChange?: (paused: boolean) => void;
   onReplay?: (config?: unknown) => void;
   onNewSeedRematch?: (config?: unknown) => void;
+  onContinueEndless?: () => void;
   onReplayCoach?: () => void;
   onUiClick?: () => void;
   onFactionPreview?: (factionId: string) => void;
@@ -1059,6 +1365,7 @@ export class DialogsController {
   onPauseChange: (paused: boolean) => void;
   onReplay: (config?: unknown) => void;
   onNewSeedRematch: (config?: unknown) => void;
+  onContinueEndless: () => void;
   onReplayCoach: () => void;
   onUiClick: () => void;
   onSurrender: () => void;
@@ -1113,8 +1420,10 @@ export class DialogsController {
   btnDeploySkirmish: HTMLButtonElement | null;
   btnGuidedSkirmish: HTMLButtonElement | null;
   btnEndgameNewSeed: HTMLButtonElement | null = null;
+  btnEndgameContinueEndless: HTMLButtonElement | null = null;
   btnEndgamePlayAgain: HTMLButtonElement | null = null;
   _endgameCanRematch = true;
+  _endgameCanContinueEndless = false;
   lobbyHistoryBadge: HTMLElement | null;
   btnLobbySettings: HTMLButtonElement | null;
   btnLobbySaves: HTMLButtonElement | null;
@@ -1308,6 +1617,8 @@ export class DialogsController {
   endgameTitle: HTMLElement | null;
   endgameSubtitle: HTMLElement | null;
   endgameStats: HTMLElement | null;
+  endgameSiegeCoop: HTMLElement | null;
+  endgameSiegeCoopRows: HTMLElement | null;
   endgameDebrief: HTMLElement | null;
   endgameDebriefGrade: HTMLElement | null;
   endgameDebriefHeadline: HTMLElement | null;
@@ -1380,6 +1691,7 @@ export class DialogsController {
     onPauseChange,
     onReplay,
     onNewSeedRematch,
+    onContinueEndless,
     onReplayCoach,
     onUiClick,
     onFactionPreview,
@@ -1433,6 +1745,7 @@ export class DialogsController {
     this.onPauseChange = onPauseChange || (() => {});
     this.onReplay = onReplay || (() => {});
     this.onNewSeedRematch = onNewSeedRematch || this.onReplay;
+    this.onContinueEndless = onContinueEndless || (() => {});
     this.onReplayCoach = onReplayCoach || (() => {});
     this.onUiClick = onUiClick || (() => {});
     this.onSurrender = onSurrender || (() => {});
@@ -1488,6 +1801,9 @@ export class DialogsController {
     this.btnDeploySkirmish = document.getElementById('btn-deploy-skirmish') as HTMLButtonElement | null;
     this.btnGuidedSkirmish = document.getElementById('btn-guided-skirmish') as HTMLButtonElement | null;
     this.btnEndgameNewSeed = document.getElementById('btn-endgame-new-seed') as HTMLButtonElement | null;
+    this.btnEndgameContinueEndless = document.getElementById(
+      'btn-endgame-continue-endless'
+    ) as HTMLButtonElement | null;
     this.btnEndgamePlayAgain = document.getElementById('btn-endgame-play-again') as HTMLButtonElement | null;
     this.lobbyHistoryBadge = document.getElementById('lobby-history-badge');
     this.btnLobbySettings = document.getElementById('btn-lobby-settings') as HTMLButtonElement | null;
@@ -1696,6 +2012,8 @@ export class DialogsController {
     this.endgameTitle = document.getElementById('endgame-title');
     this.endgameSubtitle = document.getElementById('endgame-subtitle');
     this.endgameStats = document.getElementById('endgame-stats');
+    this.endgameSiegeCoop = document.getElementById('endgame-siege-coop');
+    this.endgameSiegeCoopRows = document.getElementById('endgame-siege-coop-rows');
     this.endgameDebrief = document.getElementById('endgame-debrief');
     this.endgameDebriefGrade = document.getElementById('endgame-debrief-grade');
     this.endgameDebriefHeadline = document.getElementById('endgame-debrief-headline');
@@ -2199,6 +2517,8 @@ export class DialogsController {
           this.onReplay(this.getSkirmishOptions());
         } else if (rv === 'new-seed' && this._endgameCanRematch) {
           this.onNewSeedRematch(this.getSkirmishOptions());
+        } else if (rv === 'continue-endless' && this._endgameCanContinueEndless) {
+          this.onContinueEndless();
         } else if (rv === 'setup') {
           this.openSkirmish({ isPauseMenu: false });
         } else if (!this.isAnyModalOpen()) {
@@ -5814,6 +6134,10 @@ export class DialogsController {
     victory,
     observerMode = false,
     canRematch = true,
+    canContinueEndless = false,
+    isReplayPlayback = false,
+    gameMode = 'skirmish',
+    siegeStats = null,
     reason,
     mapName,
     teams,
@@ -5826,6 +6150,11 @@ export class DialogsController {
     observerMode?: boolean;
     /** False after an online, replay or observer match: PLAY AGAIN and NEW SEED REMATCH hide. */
     canRematch?: boolean;
+    /** True after a Holdout Victory in Siege Protocol to continue seamlessly into Endless. */
+    canContinueEndless?: boolean;
+    isReplayPlayback?: boolean;
+    gameMode?: GameModeId | string;
+    siegeStats?: SiegeEndgameStats | null;
     reason?: string;
     mapName?: string;
     localTeam?: number;
@@ -5836,6 +6165,7 @@ export class DialogsController {
   }): void {
     if (!this.endgameDialog || this.endgameDialog.open) return;
 
+    const isSiege = gameMode === 'siege_protocol' || Boolean(siegeStats);
     // An observer's match neither won nor lost: it takes the neutral (non-defeat) styling.
     this.endgameDialog.dataset.outcome = observerMode ? 'observer' : victory ? 'victory' : 'defeat';
 
@@ -5860,8 +6190,15 @@ export class DialogsController {
     grWrap?.setAttribute('aria-label', 'Tactical grade pending');
 
     this._endgameCanRematch = Boolean(canRematch);
+    this._endgameCanContinueEndless = Boolean(isSiege && victory && !observerMode && canContinueEndless);
     if (this.btnEndgameNewSeed) this.btnEndgameNewSeed.hidden = !canRematch;
-    if (this.btnEndgamePlayAgain) this.btnEndgamePlayAgain.hidden = !canRematch;
+    if (this.btnEndgamePlayAgain) {
+      this.btnEndgamePlayAgain.hidden = !canRematch;
+      this.btnEndgamePlayAgain.textContent = isSiege ? 'SAME SEED REMATCH' : 'PLAY AGAIN';
+    }
+    if (this.btnEndgameContinueEndless) {
+      this.btnEndgameContinueEndless.hidden = !this._endgameCanContinueEndless;
+    }
     if (this.btnEndgameExportReplay) {
       this.btnEndgameExportReplay.hidden = !canExportReplay;
     }
@@ -5876,7 +6213,15 @@ export class DialogsController {
     }
 
     if (this.endgameKicker) {
-      this.endgameKicker.textContent = observerMode ? 'MATCH CONCLUDED' : victory ? 'SECTOR SECURED' : 'COMMAND LOST';
+      this.endgameKicker.textContent = observerMode
+        ? 'MATCH CONCLUDED'
+        : isSiege
+          ? victory
+            ? 'SIEGE PROTOCOL // CITADEL HELD'
+            : 'SIEGE PROTOCOL // CITADEL FALLEN'
+          : victory
+            ? 'SECTOR SECURED'
+            : 'COMMAND LOST';
     }
     if (this.endgameTitle) {
       this.endgameTitle.textContent = observerMode ? 'MATCH COMPLETE' : victory ? 'VICTORY' : 'DEFEAT';
@@ -5894,10 +6239,16 @@ export class DialogsController {
     const heroTeamsEl = document.getElementById('endgame-hero-teams');
     if (heroTeamsEl) {
       heroTeamsEl.replaceChildren();
-      if (mapName || (Array.isArray(teams) && teams.length > 0)) {
+      const teamList = Array.isArray(teams) ? teams : [];
+      const defenderCount = teamList.filter((t) => !t.isWaveDirector).length;
+      if (mapName || teamList.length > 0) {
         const mapChip = document.createElement('span');
         mapChip.className = 'ch';
-        const countLabel = Array.isArray(teams) && teams.length > 0 ? ` · ${teams.length}P SKIRMISH` : '';
+        const countLabel = isSiege
+          ? ` · ${Math.max(1, defenderCount)}P SIEGE PROTOCOL`
+          : teamList.length > 0
+            ? ` · ${teamList.length}P SKIRMISH`
+            : '';
         mapChip.textContent = `${String(mapName || 'SECTOR').toUpperCase()}${countLabel}`;
         heroTeamsEl.appendChild(mapChip);
       }
@@ -5911,7 +6262,33 @@ export class DialogsController {
 
     if (this.endgameStats) {
       this.endgameStats.replaceChildren();
-      const entries = computeDebriefStats(stats);
+      let entries: DebriefStatCell[];
+      if (isSiege && siegeStats) {
+        let bestInfo: SiegeBestComparison;
+        if (!observerMode && !isReplayPlayback) {
+          bestInfo = recordSiegePersonalBest({
+            score: siegeStats.score,
+            wavesCleared: siegeStats.wavesCleared,
+            survivalTimeSec: siegeStats.survivalTimeSec,
+            variant: siegeStats.variant,
+            difficulty: siegeStats.difficulty,
+          });
+        } else {
+          const stored = loadSiegePersonalBests();
+          const key = `${siegeStats.variant || 'endless'}:${siegeStats.difficulty || 'standard'}`;
+          const prev = stored.byKey[key] || stored.overall;
+          bestInfo = {
+            isNewBest: false,
+            previousBestScore: prev.bestScore,
+            bestScore: prev.bestScore,
+            bestWavesCleared: prev.bestWavesCleared,
+            bestSurvivalTimeSec: prev.bestSurvivalTimeSec,
+          };
+        }
+        entries = computeSiegeDebriefStats(siegeStats, bestInfo);
+      } else {
+        entries = computeDebriefStats(stats);
+      }
       for (const item of entries) {
         const tile = document.createElement('div');
         tile.className = 'st stat-tile';
@@ -5921,6 +6298,12 @@ export class DialogsController {
         const lEl = document.createElement('span');
         lEl.className = 'lb stat-label';
         lEl.textContent = item.label;
+        if (item.badge) {
+          const badge = document.createElement('span');
+          badge.className = 'ch siege-new-best-badge';
+          badge.textContent = item.badge;
+          lEl.appendChild(badge);
+        }
         const vEl = document.createElement('b');
         vEl.className = 'stat-value';
         vEl.textContent = item.value;
@@ -5929,6 +6312,28 @@ export class DialogsController {
         sEl.textContent = item.sub;
         tile.append(lEl, vEl, sEl);
         this.endgameStats.appendChild(tile);
+      }
+    }
+
+    if (this.endgameSiegeCoop && this.endgameSiegeCoopRows) {
+      const coopRows =
+        isSiege && siegeStats
+          ? getSiegeCoopBreakdownRows(siegeStats.ledger, Array.isArray(teams) ? teams : [], localTeam)
+          : [];
+      this.endgameSiegeCoop.hidden = coopRows.length === 0;
+      this.endgameSiegeCoopRows.replaceChildren();
+      for (const row of coopRows) {
+        const rowEl = document.createElement('div');
+        rowEl.className = `endgame-siege-coop-row ${row.tone}`;
+        const nameEl = document.createElement('div');
+        nameEl.className = 'endgame-siege-coop-name';
+        nameEl.textContent = row.label;
+        const metricsEl = document.createElement('div');
+        metricsEl.className = 'endgame-siege-coop-metrics';
+        const bossPart = row.bossesKilled > 0 ? ` · ${row.bossesKilled} BOSS` : '';
+        metricsEl.textContent = `SCORE ${row.score.toLocaleString()} · ${row.kills} KILLS${bossPart} · ${row.wreckageReclaimed} WRECK · ${row.damageDealt.toLocaleString()} DMG`;
+        rowEl.append(nameEl, metricsEl);
+        this.endgameSiegeCoopRows.appendChild(rowEl);
       }
     }
 

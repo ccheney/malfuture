@@ -318,6 +318,36 @@ export const CUE_TRANSMISSION_META: Readonly<Record<string, TransmissionMeta>> =
     severity: 'alert',
     durationMs: 2600,
   },
+  wave_telegraph: {
+    title: 'BREACH DETECTED',
+    subtitle: 'Hostile ingress signature forming at perimeter.',
+    severity: 'alert',
+    durationMs: 3000,
+  },
+  wave_start: {
+    title: 'WAVE INBOUND',
+    subtitle: 'Hostile column breaching perimeter.',
+    severity: 'alert',
+    durationMs: 2800,
+  },
+  wave_boss: {
+    title: 'LEVIATHAN DETECTED',
+    subtitle: 'Apex siege Leviathan entering sector!',
+    severity: 'critical',
+    durationMs: 3600,
+  },
+  wave_event: {
+    title: 'SECTOR ANOMALY',
+    subtitle: 'Battlefield event detected in perimeter sector.',
+    severity: 'alert',
+    durationMs: 2800,
+  },
+  wave_cleared: {
+    title: 'WAVE NEUTRALIZED',
+    subtitle: 'Perimeter clear. Reinforce before next assault.',
+    severity: 'normal',
+    durationMs: 2600,
+  },
 });
 
 const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
@@ -776,7 +806,7 @@ export class HoloCommsController {
     severity,
     cue = null,
     transmitMs,
-    captions = true,
+    captions,
   }: {
     faction?: string;
     title?: string;
@@ -822,7 +852,7 @@ export class HoloCommsController {
       this.rootEl.classList?.toggle('is-severity-alert', this.severity === 'alert');
       this.rootEl.classList?.toggle('is-severity-critical', this.severity === 'critical');
     }
-    const showCaption = captions !== false;
+    const showCaption = captions === undefined ? this.captionsEnabled : captions !== false;
     if (this.titleEl) this.titleEl.textContent = this.title;
     if (this.subtitleEl) this.subtitleEl.textContent = showCaption ? this.subtitle : '';
     this.rootEl?.classList?.toggle?.('is-caption-hidden', !showCaption);

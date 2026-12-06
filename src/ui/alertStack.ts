@@ -39,11 +39,33 @@ const COMBAT_CUE_SEVERITY: Record<string, number> = {
   under_attack: 4,
 };
 
+/** Siege Protocol alert families supporting [B] JUMP and clean merging (#188). */
+export const SIEGE_ALERT_FAMILIES = new Set(['wave_telegraph', 'wave_boss', 'wave_event']);
+
+const SIEGE_CUE_SEVERITY: Record<string, number> = {
+  wave_telegraph: 3,
+  wave_event: 4,
+  wave_boss: 5,
+};
+
 /** Sim ping kinds that are one fight: base attack, unit or harvester attack, enemy detected. */
 const COMBAT_PING_KINDS = new Set(['attack', 'unit_attack', 'enemy']);
 
 /** The merge family of an announcer cue and its ping kind, or null for a notice with no place. */
 export function alertFamilyFor(cue?: string | null, pingKind?: string | null): string | null {
+  if (cue === 'wave_boss' || pingKind === 'wave_boss') return 'wave_boss';
+  if (cue === 'wave_telegraph' || cue === 'wave_incoming' || pingKind === 'wave_telegraph' || pingKind === 'wave') {
+    return 'wave_telegraph';
+  }
+  if (
+    cue === 'wave_event' ||
+    cue === 'orbital_supply_drop' ||
+    cue === 'guarded_vault' ||
+    pingKind === 'wave_event' ||
+    pingKind === 'vault'
+  ) {
+    return 'wave_event';
+  }
   if ((cue && cue in COMBAT_CUE_SEVERITY) || (pingKind && COMBAT_PING_KINDS.has(pingKind))) return 'combat';
   if (cue === 'low_power') return 'power';
   if (pingKind) return `ping:${pingKind}`;
@@ -55,11 +77,12 @@ export interface AlertToastOptions {
   x?: number;
   z?: number;
   severity?: number;
+  jump?: boolean;
 }
 
 /**
- * Chip options for an announcer event. Only events with a sim ping carry a place; the rest merge
- * by their text.
+ * Chip options for an announcer event. Only events with a sim ping (or Siege portal/event)
+ * carry a place; the rest merge by their text.
  */
 export function alertToastOptions(
   cue: string | null | undefined,
@@ -68,10 +91,17 @@ export function alertToastOptions(
   wz: number | null | undefined
 ): AlertToastOptions {
   const family = alertFamilyFor(cue, pingKind);
-  const opts: AlertToastOptions = { family, severity: (cue && COMBAT_CUE_SEVERITY[cue]) || 0 };
-  if (pingKind && Number.isFinite(wx) && Number.isFinite(wz)) {
+  const sev =
+    (cue && COMBAT_CUE_SEVERITY[cue]) ||
+    (cue && SIEGE_CUE_SEVERITY[cue]) ||
+    (family && SIEGE_CUE_SEVERITY[family]) ||
+    0;
+  const opts: AlertToastOptions = { family, severity: sev };
+  const isSiegeFamily = Boolean(family && SIEGE_ALERT_FAMILIES.has(family));
+  if ((pingKind || isSiegeFamily) && Number.isFinite(wx) && Number.isFinite(wz)) {
     opts.x = wx as number;
     opts.z = wz as number;
+    if (isSiegeFamily) opts.jump = true;
   }
   return opts;
 }
@@ -145,6 +175,20 @@ export class AlertStackModel {
       if (c.expiresAt <= now) continue;
       if (placed) {
         if (c.family !== family || c.x == null || c.z == null) continue;
+        // Multi-vector Siege telegraphs and boss alerts merge cleanly into one portal-jump chip
+        // across vectors so they never flood the 4-chip stack.
+        if (family === 'wave_telegraph' || family === 'wave_boss') {
+          return c;
+        }
+        if (family === 'wave_event') {
+          if (c.title === input.title) return c;
+          const d = Math.hypot(c.x - (input.x as number), c.z - (input.z as number));
+          if (d <= this.radius && d < bestD) {
+            best = c;
+            bestD = d;
+          }
+          continue;
+        }
         // Outside combat a place can hold different events (a core detected, then dropped).
         if (family !== 'combat' && c.title !== input.title) continue;
         const d = Math.hypot(c.x - (input.x as number), c.z - (input.z as number));
@@ -173,6 +217,7 @@ export class AlertStackModel {
       if (severity >= match.severity) {
         match.severity = severity;
         match.title = input.title;
+        if (input.detail) match.detail = input.detail;
         match.tone = input.tone;
         match.jump = match.jump || Boolean(input.jump);
       }
