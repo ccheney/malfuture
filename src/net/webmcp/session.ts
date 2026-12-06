@@ -101,6 +101,7 @@ export interface WebMcpSessionStatus {
   /** Guest: ms since the last host snapshot (null before the first one); host and offline: 0. */
   lastAuthoritativeUpdateAgeMs: number | null;
   rttMs: number | null;
+  stalled?: boolean;
   reconnecting?: boolean;
   reconnectState?: 'idle' | 'reconnecting' | 'failed';
   peerCount?: number;
@@ -135,9 +136,24 @@ export function resolveSessionStatus(
   const out: WebMcpSessionStatus = {
     state,
     role,
-    lastAuthoritativeUpdateAgeMs: age,
+    lastAuthoritativeUpdateAgeMs: gameOver ? null : age,
     rttMs: role === 'offline' ? null : rttMs,
   };
+  if (gameOver) {
+    // Once the match is over, snapshots stop normally: never report stalled, canCommand: true, or suggest reconnect.
+    out.stalled = false;
+    out.canCommand = false;
+    out.reconnecting = false;
+    out.reconnectState = 'idle';
+    out.canReclaimSlot = false;
+    out.stallReason = null;
+    out.stalledPeer = null;
+    out.recoveryHint = null;
+    if (typeof info?.peerCount === 'number') out.peerCount = info.peerCount;
+    if (info?.firstSnapshotReceived !== undefined) out.firstSnapshotReceived = Boolean(info.firstSnapshotReceived);
+    return out;
+  }
+  if (info?.stalled !== undefined) out.stalled = Boolean(info.stalled);
   if (info?.reconnecting !== undefined) out.reconnecting = Boolean(info.reconnecting);
   if (info?.reconnectState !== undefined) out.reconnectState = info.reconnectState;
   if (typeof info?.peerCount === 'number') out.peerCount = info.peerCount;
@@ -184,6 +200,7 @@ export function resolveUnifiedSessionPhase(
 export const WEBMCP_ENDED_TOOL_NAMES: readonly string[] = Object.freeze([
   'get_session_status',
   'get_match_status',
+  'get_post_match_summary',
   'get_chat_history',
   'send_chat',
 ]);

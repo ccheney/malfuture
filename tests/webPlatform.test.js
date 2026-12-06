@@ -243,9 +243,9 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   for (const name of [...WEBMCP_READONLY_TOOL_NAMES, ...WEBMCP_DEV_TOOL_NAMES]) {
     assert.equal(registered.get(name).tool.annotations?.readOnlyHint, true, `${name} must have readOnlyHint: true`);
   }
-  assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 16);
+  assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 19);
   assert.equal(WEBMCP_DEV_TOOL_NAMES.length, 1);
-  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 18);
+  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 19);
 
   const firstVig = sim.map.vignettes?.[0];
   if (firstVig) {

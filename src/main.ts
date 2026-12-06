@@ -458,6 +458,7 @@ interface MalfutureDebugApi {
       targetPhase: string | string[],
       timeoutMs?: number
     ) => Promise<{ ok: boolean; phase: string; timedOut?: boolean }>;
+    subscribe: (listener: (event: Record<string, unknown>) => void) => () => void;
   };
   review?: ReviewDebugApi;
 }
@@ -6201,6 +6202,36 @@ async function main(): Promise<void> {
     sendChat: (text, scope) => netSession.sendChat(text, scope),
     getLobbyStatus: () => buildLobbyStatus(netSession),
     setReady: (ready) => netSession.updateMySlot({ ready }),
+    waitForPhase: (targets, timeoutMs) => {
+      const current = webMcp ? webMcp.getUnifiedPhase() : 'home';
+      if (targets.includes(current)) {
+        return Promise.resolve({ ok: true, phase: current });
+      }
+      return new Promise((resolve) => {
+        let done = false;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const check = () => {
+          if (done) return;
+          const p = webMcp ? webMcp.getUnifiedPhase() : 'home';
+          if (targets.includes(p)) {
+            done = true;
+            phaseWaiters.delete(check);
+            if (timer !== null) clearTimeout(timer);
+            resolve({ ok: true, phase: p });
+          }
+        };
+        timer = setTimeout(
+          () => {
+            if (done) return;
+            done = true;
+            phaseWaiters.delete(check);
+            resolve({ ok: false, phase: webMcp ? webMcp.getUnifiedPhase() : 'home', timedOut: true });
+          },
+          Math.max(50, Number(timeoutMs) || 15_000)
+        );
+        phaseWaiters.add(check);
+      });
+    },
     homeActions,
   });
   updateNotice = new UpdateNoticeController({ isNonGameplayScreen, getActiveModalHost });
@@ -7209,6 +7240,8 @@ async function main(): Promise<void> {
           phaseWaiters.add(check);
         });
       },
+      subscribe: (listener: (event: Record<string, unknown>) => void) =>
+        webMcp ? webMcp.subscribeEvents((ev) => listener(ev as unknown as Record<string, unknown>)) : () => {},
     },
     ...(import.meta.env.DEV
       ? {

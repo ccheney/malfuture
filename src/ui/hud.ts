@@ -6489,6 +6489,31 @@ export class HUDController {
       alloyEl.textContent = alloyText;
 
       if (btn.dataset.cardState !== cardState) btn.dataset.cardState = cardState;
+      const cardReason = isDone
+        ? 'done'
+        : isLockedCard
+          ? 'locked'
+          : isPopCapped
+            ? 'pop_cap'
+            : isCapBlocked
+              ? 'cap_blocked'
+              : unaff
+                ? shortfall.shortVtx > 0 && shortfall.shortAlloy > 0
+                  ? 'short_credits_and_alloy'
+                  : shortfall.shortAlloy > 0
+                    ? 'short_alloy'
+                    : 'short_credits'
+                : isPlacingState
+                  ? 'placing'
+                  : isActiveCard
+                    ? 'active'
+                    : 'ready';
+      if (btn.dataset.cardReason !== cardReason) btn.dataset.cardReason = cardReason;
+      if (unaff && shortfall.label) {
+        btn.setAttribute('aria-description', shortfall.label);
+      } else {
+        btn.removeAttribute('aria-description');
+      }
       btn.disabled = isDone || isPopCapped || isCapBlocked;
       btn.setAttribute('aria-disabled', String(isLockedCard || isDone || isPopCapped || isCapBlocked));
       btn.classList.toggle('locked', isLockedCard);

@@ -55,6 +55,7 @@ export interface WebMcpLobbyStatus {
   role: 'host' | 'guest';
   roomCode: string;
   mapId: string;
+  startingCredits?: number;
   mySlot: number | null;
   /** The host watches as an observer and holds no slot. */
   spectatorHost: boolean;
@@ -71,6 +72,7 @@ export interface LobbyNetLike {
     roomCode?: string;
     isSpectatorHost?: boolean;
     mapId?: string;
+    startingCredits?: number;
     slots?: Array<{
       slotIndex: number;
       type: string;
@@ -101,6 +103,9 @@ export function buildLobbyStatus(net: LobbyNetLike): WebMcpLobbyStatus | null {
     role,
     roomCode: net.roomCode || lobby.roomCode || '',
     mapId: lobby.mapId || '',
+    ...(typeof lobby.startingCredits === 'number' && Number.isFinite(lobby.startingCredits)
+      ? { startingCredits: Math.round(lobby.startingCredits) }
+      : {}),
     mySlot: slots.find((s) => s.isMe)?.slotIndex ?? null,
     spectatorHost: Boolean(lobby.isSpectatorHost),
     slots,
@@ -167,6 +172,10 @@ export interface ChatLobbyToolContext {
   sendChat: ((text: string, scope: 'all' | 'ally') => boolean) | null;
   getLobbyStatus: (() => WebMcpLobbyStatus | null) | null;
   getUnifiedPhase?: () => WebMcpUnifiedPhase;
+  waitForPhase?: (
+    targets: WebMcpUnifiedPhase[],
+    timeoutMs: number
+  ) => Promise<{ ok: boolean; phase: WebMcpUnifiedPhase; timedOut?: boolean }>;
   setReady: ((ready: boolean) => boolean) | null;
   setCallsign?: ((callsign: string) => { ok: boolean; callsign?: string; error?: string } | boolean) | null;
   setClientSettings?: (
@@ -355,6 +364,7 @@ export function buildClientSetupTools(ctx: {
 export function buildLobbyTools(ctx: ChatLobbyToolContext): {
   getLobbyStatus: WebMcpToolDefinitionLike;
   setReady: WebMcpToolDefinitionLike;
+  waitForMatchStart: WebMcpToolDefinitionLike;
 } {
   const readLobby = () => {
     const lobby = ctx.getLobbyStatus?.() ?? null;
@@ -379,6 +389,7 @@ export function buildLobbyTools(ctx: ChatLobbyToolContext): {
         role: lobby.role,
         roomCode: lobby.roomCode,
         mapId: lobby.mapId,
+        ...(lobby.startingCredits !== undefined ? { startingCredits: lobby.startingCredits } : {}),
         mySlot: lobby.mySlot,
         // No slot: this player watches (a spectator host)
         isObserver: lobby.mySlot === null,
@@ -417,5 +428,50 @@ export function buildLobbyTools(ctx: ChatLobbyToolContext): {
     }
   );
 
-  return { getLobbyStatus, setReady };
+  const waitForMatchStart = ctx.wrapTool(
+    {
+      name: 'wait_for_match_start',
+      description:
+        'Block up to timeoutMs (500-30000 ms, default 15000 ms) waiting for the multiplayer lobby to launch into a match (loading/live) or terminate (disconnected/ended), avoiding rapid polling.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          timeoutMs: {
+            type: 'integer',
+            minimum: 500,
+            maximum: 30000,
+            description: 'Maximum milliseconds to wait before returning (default 15000)',
+          },
+        },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (input: { timeoutMs?: number }) => {
+      const timeoutMs = Math.max(500, Math.min(30_000, Number(input?.timeoutMs) || 15_000));
+      const targets: WebMcpUnifiedPhase[] = ['loading', 'live', 'ended', 'disconnected'];
+      const current = ctx.getUnifiedPhase ? ctx.getUnifiedPhase() : 'lobby';
+      if (targets.includes(current)) {
+        return {
+          ok: true,
+          started: current === 'loading' || current === 'live',
+          timedOut: false,
+          phase: current,
+        };
+      }
+      if (!ctx.waitForPhase) {
+        return { ok: true, started: false, timedOut: true, phase: current };
+      }
+      const res = await ctx.waitForPhase(targets, timeoutMs);
+      const started = res.phase === 'loading' || res.phase === 'live';
+      return {
+        ok: true,
+        started,
+        timedOut: Boolean(res.timedOut),
+        phase: res.phase,
+      };
+    }
+  );
+
+  return { getLobbyStatus, setReady, waitForMatchStart };
 }

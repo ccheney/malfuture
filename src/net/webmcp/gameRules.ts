@@ -8,11 +8,64 @@
  */
 
 import { TILE_SIZE } from '../../engine/math.js';
-import { YARD_TIERS } from '../../game/config.js';
+import { FACTIONS, FACTION_ORDER, UNITS, UNIT_ORDER, YARD_TIERS } from '../../game/config.js';
 import { ASCENDANCE_DURATION, RELIC_CARRIER_SPEED_MULT, RELIC_REVEAL_TIME } from '../../game/relicSystem.js';
 import type { WebMcpSimLike } from '../webmcp.js';
+import { resolveUnitRole } from './unitTelemetry.js';
 
-export function buildGameRulesBrief(sim?: WebMcpSimLike | null, localTeam = 0) {
+function buildUnitCounterMatrix() {
+  return UNIT_ORDER.map((id) => UNITS[id])
+    .filter((def): def is NonNullable<typeof def> => Boolean(def))
+    .map((def) => {
+      const w = def.weapon;
+      const strongAgainst: string[] = [];
+      if (w?.bonusVsDroid && w.bonusVsDroid > 1.05) strongAgainst.push('infantry');
+      if (w?.bonusVsVehicle && w.bonusVsVehicle > 1.05) strongAgainst.push('armor');
+      if (w?.bonusVsAir && w.bonusVsAir > 1.05) strongAgainst.push('air');
+      if (w?.bonusVsBuilding && w.bonusVsBuilding > 1.05) strongAgainst.push('buildings');
+      if (w?.canHitAir && !strongAgainst.includes('air')) strongAgainst.push('air (can hit)');
+      return {
+        id: def.id,
+        role: resolveUnitRole(def.id, def),
+        cost: def.cost,
+        alloyCost: def.alloyCost || 0,
+        hp: def.hp,
+        range: w?.range ?? 0,
+        canHitAir: Boolean(w?.canHitAir),
+        strongAgainst,
+      };
+    });
+}
+
+function buildFactionCheatSheet(targetFaction?: string | null) {
+  const keys =
+    targetFaction && FACTIONS[targetFaction] ? [targetFaction] : FACTION_ORDER.filter((id) => Boolean(FACTIONS[id]));
+  return keys.map((id) => {
+    const f = FACTIONS[id];
+    const traits: string[] = [];
+    if ((f.hpMult ?? 1) !== 1) traits.push(`${Math.round(((f.hpMult ?? 1) - 1) * 100)}% HP`);
+    if ((f.damageMult ?? 1) !== 1) traits.push(`${Math.round(((f.damageMult ?? 1) - 1) * 100)}% damage`);
+    if ((f.speedMult ?? 1) !== 1) traits.push(`${Math.round(((f.speedMult ?? 1) - 1) * 100)}% speed`);
+    if ((f.costMult ?? 1) !== 1) traits.push(`${Math.round(((f.costMult ?? 1) - 1) * 100)}% cost`);
+    if ((f.buildSpeedMult ?? 1) !== 1) traits.push(`${Math.round(((f.buildSpeedMult ?? 1) - 1) * 100)}% build speed`);
+    if ((f.harvestMult ?? 1) !== 1) traits.push(`${Math.round(((f.harvestMult ?? 1) - 1) * 100)}% harvest yield`);
+    if (f.vitrixImmune) traits.push('Vitrix radiation immune');
+    return {
+      id: f.id,
+      name: f.name,
+      tagline: f.tagline,
+      traits,
+      openingBuildOrder: [
+        '1. Place Turbine (power) + send starting scout/units to capture nearest Alloy Salvage Relay.',
+        '2. Place Barracks (droidbay) and train 3-4 droids/rockets for relay control and early raid defense.',
+        '3. Place Vitrix Refinery (refinery) for a second Harvester, then War Factory (factory) + 1 Defense Turret (turret).',
+        '4. Transition into Tanks/Anti-Air/Siege, grab Singularity Cores (escort carriers to Yard/Tech Lab), and upgrade Yard before hitting pop cap.',
+      ],
+    };
+  });
+}
+
+export function buildGameRulesBrief(sim?: WebMcpSimLike | null, localTeam = 0, opts: { faction?: string | null } = {}) {
   const mutators = (sim?.mutators || {}) as Record<string, unknown>;
   const gameMode = sim?.gameMode || 'skirmish';
   const relicsEnabled = mutators.relics !== false;
@@ -106,12 +159,16 @@ export function buildGameRulesBrief(sim?: WebMcpSimLike | null, localTeam = 0) {
       },
     },
     ...(ts ? { yourFaction: ts.faction } : {}),
+    practiceMode:
+      'Solo skirmish (configure_skirmish + start_skirmish on the home screen) runs against the built-in AI with the exact same tactical WebMCP tool interface for offline iteration.',
+    factionCheatSheet: buildFactionCheatSheet(opts.faction ?? ts?.faction ?? null),
+    unitCounterMatrix: buildUnitCounterMatrix(),
     recommendedTurnLoop: [
-      '1. Call get_tactical_snapshot({ compact: true }) each turn — it includes economy, units, buildings, visible enemies, underAttack, AND objectives (Singularity Cores, carryingRelicUnitIds, Alloy Salvage Relays, scrap fields, caches/vaults).',
+      '1. Call get_tactical_snapshot({ compact: true }) once to establish baseline, then poll get_tactical_delta({ sinceTick }) every 2-5 seconds for compact raids, losses, enemy sightings, and unit movement changes.',
       '2. Check objectives.carryingRelicUnitIds first: if non-empty, immediately move those carriers to your own Yard or Tech Lab to socket!',
       '3. Check objectives.relics for any state: "ground" cores or enemy carriers to grab/intercept, and objectives.salvageNodes for unowned relays to capture early.',
-      '4. Call get_map_objectives when scouting to see exploredPlaces and unexplored scoutFrontiers.',
-      '5. Use place_building (autoPlaceNearBase: true or near), train_unit, research_tech, upgrade_yard, set_rally_point, repair_building, and issue_unit_order (supports world x/z OR tile tx/tz, plus unitIds: "army").',
+      '4. Use manage_unit_group to keep separate "defense" and "strike" squads, and find_placement({ type, near, maxResults: 4, maxRadius: 10 }) for defensive bunkers/turrets.',
+      '5. Use place_building, train_unit, research_tech, upgrade_yard, set_rally_point, repair_building, get_advice, and issue_unit_order (supports world x/z OR tile tx/tz, plus "army" or "group:<name>").',
     ],
   };
 }

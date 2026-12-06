@@ -734,7 +734,13 @@ test('#167 4.1: get_tactical_snapshot matches the separate tools and never shows
   assert.ok(fogged.economy.marketPrice > 0, 'the market price is listed');
   assert.equal(fogged.truncated, false);
   assert.ok(!('visibleCrystals' in fogged), 'crystals are left to get_map_objectives');
-  assert.deepEqual(Object.keys(fogged.ownStats).sort(), ['buildingsBuilt', 'kills', 'unitsBuilt', 'unitsLost']);
+  assert.deepEqual(Object.keys(fogged.ownStats).sort(), [
+    'buildingsBuilt',
+    'buildingsLost',
+    'kills',
+    'unitsBuilt',
+    'unitsLost',
+  ]);
 
   revealAll(sim, 0);
   const seen = await call('get_tactical_snapshot');

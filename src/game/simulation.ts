@@ -155,6 +155,8 @@ export interface SimUnitState extends UnitState {
   engineerTargetId: number | null;
   moveGoal: { x: number; z: number } | null;
   stuckTimer: number;
+  _engagedTargetId?: number | string | null;
+  _lastArrivedTick?: number;
   lastDistToWaypoint: number;
   unloadTime: number;
   selfRepair: number;
@@ -653,6 +655,7 @@ export interface SimStats {
   unitsBuilt: number;
   unitsLost: number;
   buildingsBuilt: number;
+  buildingsLost: number;
   kills: number;
   [key: string]: number;
 }
@@ -1350,6 +1353,17 @@ export class Simulation {
   tacticalGauntlet: TacticalGauntletSystem | null;
   mutators: Record<string, unknown>;
   victoryReason: string | null;
+  startingCredits: number;
+  _recentLosses: Array<{
+    kind: 'unit' | 'building';
+    id: number;
+    type: string;
+    team: number;
+    x: number;
+    z: number;
+    killerTeam: number | null;
+    tick: number;
+  }>;
   seed: number;
   speed?: number;
   paused?: boolean;
@@ -1938,6 +1952,9 @@ export class Simulation {
         ? -1
         : clamp(Number.isFinite(rawLocalTeam) ? rawLocalTeam : 0, 0, Math.max(0, this.teams.length - 1));
     this.playerTeam = this.localTeam;
+    this.startingCredits =
+      Number.isFinite(startingCredits) && startingCredits >= 0 ? Math.round(startingCredits) : STARTING_CREDITS;
+    this._recentLosses = [];
     this._netEvents = [];
     this._netEventSeq = 0;
     this._lastAppliedEventSeq = 0;
@@ -2085,6 +2102,7 @@ export class Simulation {
       unitsBuilt: 0,
       unitsLost: 0,
       buildingsBuilt: 0,
+      buildingsLost: 0,
       kills: 0,
     }));
 
@@ -2222,6 +2240,42 @@ export class Simulation {
     if (this._netEvents.length > 1000) {
       this._netEvents.shift();
     }
+  }
+
+  _recordEntityLoss(
+    kind: 'unit' | 'building',
+    id: number,
+    type: string,
+    team: number,
+    x: number,
+    z: number,
+    killerTeam: number | null
+  ): void {
+    const rec = {
+      kind,
+      id,
+      type,
+      team,
+      x: Math.round((Number(x) || 0) * 10) / 10,
+      z: Math.round((Number(z) || 0) * 10) / 10,
+      killerTeam: typeof killerTeam === 'number' && Number.isInteger(killerTeam) && killerTeam >= 0 ? killerTeam : null,
+      tick: this.tick ?? 0,
+    };
+    this._recentLosses.push(rec);
+    if (this._recentLosses.length > 128) {
+      this._recentLosses.shift();
+    }
+    this._recordNetEvent({
+      k: 'loss',
+      kind: rec.kind,
+      id: rec.id,
+      type: rec.type,
+      team: rec.team,
+      x: rec.x,
+      z: rec.z,
+      killerTeam: rec.killerTeam,
+      tick: rec.tick,
+    });
   }
 
   _rebuildEntityIndexMaps(): void {
