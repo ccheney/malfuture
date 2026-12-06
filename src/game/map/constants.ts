@@ -17,6 +17,7 @@ import {
   type Place,
   type PlaceKind,
   type SceneSite,
+  type SiegePortalDef,
   type WorldGraph,
   type ZoneId,
 } from '../types.js';
@@ -29,6 +30,12 @@ import {
   WAVE2_HAZARD_CONFIG,
 } from '../wave2MapConfig.js';
 import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
+
+export const SURVIVAL_MAP_SEEDS: Record<string, number> = {
+  bastion_caldera: 18401,
+  spire_causeway: 18402,
+  deadlock_precinct: 18403,
+};
 
 export {
   MAPGEN_VERSION,
@@ -47,6 +54,7 @@ export {
   type Place,
   type PlaceKind,
   type SceneSite,
+  type SiegePortalDef,
   type WorldGraph,
   type ZoneId,
 };
@@ -269,6 +277,8 @@ export const MAP_SEEDS: Record<string, number> = {
   blackout_megaplex: 7541,
   // Wave 2 signature maps
   ...WAVE2_MAP_SEEDS,
+  // Siege Protocol survival maps
+  ...SURVIVAL_MAP_SEEDS,
 };
 
 export const LEGACY_2P_MAPS = new Set(['rustbasin', 'bridgehead', 'caldera']);
@@ -493,6 +503,9 @@ export interface LegacyMapRecipe {
   preserveRoadElevation: boolean;
   presetRoads?: Array<Array<[number, number]>>;
   expansionHints: ExpansionHints;
+  starterClusters?: TilePoint[];
+  breachPortals?: SiegePortalDef[];
+  survival?: boolean;
 }
 
 export interface LegacyMapContext {
@@ -515,6 +528,9 @@ export interface LegacyMapContext {
   preserveRoadElevation: boolean;
   presetRoads: Array<Array<[number, number]>>;
   expansionHints: ExpansionHints;
+  starterClusters?: TilePoint[];
+  breachPortals?: SiegePortalDef[];
+  survival?: boolean;
 }
 
 export interface ProceduralMapOptions {
@@ -651,6 +667,8 @@ export interface MapDataFields {
   severedOverpass?: { tx: number; tz: number; yaw: number; linkId: number };
   worldGraph: WorldGraph;
   generationMetrics?: MapGenerationMetrics;
+  breachPortals?: SiegePortalDef[];
+  survival?: boolean;
   _baseCornerR?: Float32Array;
   _baseCornerG?: Float32Array;
   _baseCornerB?: Float32Array;

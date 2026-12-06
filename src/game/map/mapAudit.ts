@@ -2658,3 +2658,165 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     generationMetrics,
   };
 }
+
+/**
+ * Survival-specific audit metrics for Siege Protocol maps (#184).
+ */
+export interface SurvivalMapAuditReport {
+  base: MapAuditReport;
+  breachPortalsCount: number;
+  unreachableBreachPortalsCount: number;
+  maxBreachPortalSpawnWalkDist: number;
+  breachPortalsInWorldGraph: number;
+  portalArchPropCount: number;
+  coreBuildableTiles: number;
+  coreSpawnMinHeight: number;
+  blockedBaseApronCount: number;
+  coreStarterCrystals: number;
+  midOuterVoltaicCount: number;
+  outerStarfireCount: number;
+  coreStarterScrapCount: number;
+  midOuterScrapCount: number;
+  resourceGradientValid: boolean;
+}
+
+/**
+ * Validates Siege Protocol 3-ring survival layout, Core buildable footprint,
+ * Breach Portal -> Core spawn lane walkability, road/portal integration, and resource gradient.
+ */
+export function auditSurvivalMap(mapData: MapDataFields): SurvivalMapAuditReport {
+  const base = auditMap(mapData);
+  const size = mapData.size;
+  const biomes = mapData.biomes;
+  const heights = mapData.heights;
+  const walkGrid = mapData.walkGrid;
+  const buildGrid = mapData.buildGrid;
+  const spawns = mapData.spawns || [];
+  const props = mapData.props || [];
+  const breachPortals = mapData.breachPortals || [];
+
+  const tileSize = mapData.tileSize || 2;
+  const allBlockedProps = new Uint8Array(size * size);
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (!p || !isBlockingAuditPropType(p.type)) continue;
+    const ptx = p.tx ?? Math.floor(p.x / tileSize);
+    const ptz = p.tz ?? Math.floor(p.z / tileSize);
+    for (const key of blockingFootprintTiles(p.type, ptx, ptz, size)) allBlockedProps[key] = 1;
+  }
+  const terrainSteps = buildTerrainStepMask(size, biomes, heights, walkGrid);
+  const allPropSteps = withBlockedTiles(terrainSteps, size, allBlockedProps);
+  const spawnFields = spawns.map((s) => computeSpawnWalkCosts(mapData, s.tx, s.tz, allPropSteps, allBlockedProps));
+
+  let unreachableBreachPortalsCount = 0;
+  let maxBreachPortalSpawnWalkDist = 0;
+  for (const portal of breachPortals) {
+    let portalReachableAll = spawns.length > 0;
+    for (const sf of spawnFields) {
+      const dist = measureAnchorWalkDist(sf.costs, size, portal.tx, portal.tz);
+      if (!Number.isFinite(dist) || dist >= WALK_INF) {
+        portalReachableAll = false;
+      } else if (dist > maxBreachPortalSpawnWalkDist) {
+        maxBreachPortalSpawnWalkDist = Math.round(dist * 100) / 100;
+      }
+    }
+    if (!portalReachableAll) unreachableBreachPortalsCount++;
+  }
+
+  const edgePortalPlaces = (mapData.worldGraph?.places || []).filter((p) => p.kind === 'portal');
+  const breachPortalsInWorldGraph = breachPortals.filter((bp) =>
+    edgePortalPlaces.some((pl) => Math.hypot(pl.tx - bp.tx, pl.tz - bp.tz) <= 4)
+  ).length;
+  const portalArchPropCount = props.filter(
+    (p) => p.type === 'sectorEdgeBlastPortal' || p.type === 'tunnelPortalArch'
+  ).length;
+
+  let coreCx = size * 0.5;
+  let coreCz = size * 0.5;
+  if (spawns.length > 0) {
+    coreCx = spawns.reduce((acc, s) => acc + s.tx, 0) / spawns.length;
+    coreCz = spawns.reduce((acc, s) => acc + s.tz, 0) / spawns.length;
+  }
+
+  let coreBuildableTiles = 0;
+  const coreRadius2 = 36 * 36;
+  for (let tz = 0; tz < size; tz++) {
+    for (let tx = 0; tx < size; tx++) {
+      if ((tx - coreCx) ** 2 + (tz - coreCz) ** 2 > coreRadius2) continue;
+      const idx = tz * size + tx;
+      if (buildGrid[idx] === 1 && walkGrid[idx] === 1 && !allBlockedProps[idx]) {
+        coreBuildableTiles++;
+      }
+    }
+  }
+
+  let coreSpawnMinHeight = spawns.length > 0 ? Infinity : 0;
+  let blockedBaseApronCount = 0;
+  for (const sp of spawns) {
+    const h = heights[sp.tz * size + sp.tx] ?? 0;
+    if (h < coreSpawnMinHeight) coreSpawnMinHeight = Math.round(h * 1000) / 1000;
+    let apronBlocked = false;
+    for (let dz = -2; dz <= 3 && !apronBlocked; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const tx = sp.tx + dx;
+        const tz = sp.tz + dz;
+        if (tx < 0 || tz < 0 || tx >= size || tz >= size) continue;
+        const idx = tz * size + tx;
+        if (walkGrid[idx] !== 1 || allBlockedProps[idx]) {
+          apronBlocked = true;
+          break;
+        }
+      }
+    }
+    if (apronBlocked) blockedBaseApronCount++;
+  }
+
+  const crystals = mapData.initialCrystals || [];
+  let coreStarterCrystals = 0;
+  let midOuterVoltaicCount = 0;
+  let outerStarfireCount = 0;
+  for (const c of crystals) {
+    const d = Math.hypot(c.tx - coreCx, c.tz - coreCz);
+    if (c.starfire || c.variant === 3) {
+      if (d >= 42) outerStarfireCount++;
+    } else if (c.variant === 2) {
+      if (d >= 30) midOuterVoltaicCount++;
+    } else {
+      if (d <= 36) coreStarterCrystals++;
+    }
+  }
+
+  const salvageNodes = mapData.salvageNodes || [];
+  let coreStarterScrapCount = 0;
+  let midOuterScrapCount = 0;
+  for (const s of salvageNodes) {
+    const d = Math.hypot(s.tx - coreCx, s.tz - coreCz);
+    if (d <= 36) coreStarterScrapCount++;
+    else midOuterScrapCount++;
+  }
+
+  const resourceGradientValid =
+    coreStarterCrystals >= 12 &&
+    midOuterVoltaicCount >= 8 &&
+    outerStarfireCount >= 4 &&
+    coreStarterScrapCount >= 2 &&
+    midOuterScrapCount >= 4;
+
+  return {
+    base,
+    breachPortalsCount: breachPortals.length,
+    unreachableBreachPortalsCount,
+    maxBreachPortalSpawnWalkDist,
+    breachPortalsInWorldGraph,
+    portalArchPropCount,
+    coreBuildableTiles,
+    coreSpawnMinHeight,
+    blockedBaseApronCount,
+    coreStarterCrystals,
+    midOuterVoltaicCount,
+    outerStarfireCount,
+    coreStarterScrapCount,
+    midOuterScrapCount,
+    resourceGradientValid,
+  };
+}

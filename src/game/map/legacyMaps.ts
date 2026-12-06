@@ -26,6 +26,7 @@ import { applyCore2PRecipe } from './presetsCore2P.js';
 import { applyCoreMultiRecipe } from './presetsCoreMulti.js';
 import { applyWave1Recipe } from './presetsWave1.js';
 import { applyWave2Recipe } from './presetsWave2.js';
+import { applySurvivalRecipe } from './presetsSurvival.js';
 
 function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
   const {
@@ -630,6 +631,7 @@ export function runLegacyMapRecipe(id: string, seed: number, reqPlayers: number 
     applyCore6PRecipe,
     applyWave1Recipe,
     applyWave2Recipe,
+    applySurvivalRecipe,
   ]) {
     if (applyRecipe(ctx)) break;
   }
@@ -648,5 +650,8 @@ export function runLegacyMapRecipe(id: string, seed: number, reqPlayers: number 
     preserveRoadElevation: ctx.preserveRoadElevation,
     presetRoads: ctx.presetRoads,
     expansionHints: ctx.expansionHints,
+    starterClusters: ctx.starterClusters,
+    breachPortals: ctx.breachPortals,
+    survival: ctx.survival,
   };
 }

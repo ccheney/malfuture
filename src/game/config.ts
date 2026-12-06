@@ -50,6 +50,7 @@ import {
   WAVE2_UNITS,
 } from './wave2Factions.js';
 import { WAVE2_MAPS, WAVE2_HAZARD_CONFIG } from './wave2MapConfig.js';
+import { SURVIVAL_MAPS, SURVIVAL_MAP_CATALOG, SURVIVAL_MAP_BY_ID } from './map/presetsSurvival.js';
 import {
   FACTION_LORE,
   PLAYABLE_FACTIONS,
@@ -95,6 +96,7 @@ import type {
   GauntletObjectiveKind,
   GauntletObjectivePriority,
   GauntletState,
+  MapMeta,
   MonolithDefenderResources,
   MonolithSiegeConfig,
   MonolithSiegeDurationSec,
@@ -153,6 +155,7 @@ export type {
   GauntletObjectiveKind,
   GauntletObjectivePriority,
   GauntletState,
+  MapMeta,
   MonolithDefenderResources,
   MonolithSiegeConfig,
   MonolithSiegeDurationSec,
@@ -221,6 +224,9 @@ export {
   WAVE2_FACTION_PALETTES,
   WAVE2_MAPS,
   WAVE2_HAZARD_CONFIG,
+  SURVIVAL_MAPS,
+  SURVIVAL_MAP_CATALOG,
+  SURVIVAL_MAP_BY_ID,
   FACTION_LORE,
   PLAYABLE_FACTIONS,
   normalizeFactionId,
@@ -1880,7 +1886,7 @@ export const CRYSTAL_CONFIG = {
   voltaicBlastDamage: 48,
 };
 
-export const MAP_CATALOG = [
+export const MAP_CATALOG: MapMeta[] = [
   // ---- 2-PLAYER MAPS ----
   {
     id: 'rustbasin',
@@ -2027,7 +2033,20 @@ export const MAP_CATALOG = [
   },
 ];
 
-export const MAPS = Object.fromEntries(MAP_CATALOG.map((m) => [m.id, m]));
+export const MAPS: Record<string, MapMeta> = Object.fromEntries(
+  [...MAP_CATALOG, ...SURVIVAL_MAPS].map((m) => [m.id, m])
+);
+
+/**
+ * Returns the map catalog entries compatible with a game mode.
+ * `siege_protocol` surfaces the 3 dedicated Survival maps; standard modes keep `MAP_CATALOG`.
+ */
+export function getMapsForMode(mode: GameModeId): MapMeta[] {
+  if (mode === 'siege_protocol') {
+    return SURVIVAL_MAPS.filter((m) => !m.modeTags || m.modeTags.includes('siege_protocol'));
+  }
+  return MAP_CATALOG.filter((m) => !m.modeTags || m.modeTags.includes(mode));
+}
 
 export const PROCEDURAL_OPTIONS = {
   players: [2, 3, 4, 6],

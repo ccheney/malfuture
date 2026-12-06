@@ -50,6 +50,7 @@ import {
   type TilePoint,
 } from './map/constants.js';
 import { resolveMapTheme } from './map/mapThemes.js';
+import { SURVIVAL_MAP_BY_ID } from './map/presetsSurvival.js';
 import { COVER_FIELD_FAIRNESS_TOLERANCE } from './map/coverFields.js';
 import { measureSpawnWalkToPoints } from './map/mapAudit.js';
 import { emitCoverFields, runSceneStage } from './map/sceneComposer.js';
@@ -176,9 +177,9 @@ export function generateMap(
   }
 
   const id = MAP_SEEDS[mapId] ? mapId : 'rustbasin';
-  const expansionMeta = EXPANSION_MAP_BY_ID[id] || WAVE2_MAP_BY_ID[id] || null;
+  const expansionMeta = EXPANSION_MAP_BY_ID[id] || WAVE2_MAP_BY_ID[id] || SURVIVAL_MAP_BY_ID[id] || null;
   const isWave2 = !!WAVE2_MAP_BY_ID[id];
-  const reqPlayers = [2, 3, 4, 6].includes(Number(extraOpts?.players))
+  const reqPlayers = [1, 2, 3, 4, 6].includes(Number(extraOpts?.players))
     ? Number(extraOpts?.players)
     : expansionMeta?.players || null;
   // An options object carries a procedural seed, which a preset never reads (see resolveMapSeed).
@@ -275,14 +276,19 @@ export function generateMap(
   }
 
   const legacyClusterOff = Math.round(13 * SCALE);
-  const starterClusters = isLegacy2P
-    ? [
-        { tx: spawns[0].tx + legacyClusterOff, tz: spawns[0].tz - legacyClusterOff },
-        { tx: spawns[1].tx - legacyClusterOff, tz: spawns[1].tz + legacyClusterOff },
-      ]
-    : computeStarterClusters(spawns);
+  const starterClusters = recipe.starterClusters?.length
+    ? recipe.starterClusters.map((pt) => ({
+        tx: Math.round(pt.tx * SCALE),
+        tz: Math.round(pt.tz * SCALE),
+      }))
+    : isLegacy2P
+      ? [
+          { tx: spawns[0].tx + legacyClusterOff, tz: spawns[0].tz - legacyClusterOff },
+          { tx: spawns[1].tx - legacyClusterOff, tz: spawns[1].tz + legacyClusterOff },
+        ]
+      : computeStarterClusters(spawns);
 
-  if (!isLegacy2P && id !== 'shattered_causeway' && id !== 'orbital_graveyard') {
+  if (!isLegacy2P && !recipe.survival && id !== 'shattered_causeway' && id !== 'orbital_graveyard') {
     spreadSalvageNodes(salvageNodes, {
       rng: new SeededRNG((seed ^ 0x517cc1b7) >>> 0),
       spawns,
@@ -400,7 +406,10 @@ export function generateMap(
   // road stage runs with the relays on their tiles. A relay that its own pad and roads pushed out of the
   // band is picked again on that terrain and the road stage runs again, up to RELAY_REPICK_ROUNDS times.
   const roadTerrain = { biomes, heights, walkGrid, buildGrid, moisture };
-  const contestedRelays = spawns.length >= 2 && salvageNodes.length > 0;
+  const survivalStarterCount = recipe.survival ? Math.min(2, salvageNodes.length) : 0;
+  const survivalMidRelayIndices =
+    survivalStarterCount > 0 ? salvageNodes.map((_, i) => i).filter((i) => i >= survivalStarterCount) : undefined;
+  const contestedRelays = spawns.length >= 2 && salvageNodes.length > survivalStarterCount;
   const autoBridgesBefore = expansionHints.autoBridges;
   const restoreRoadTerrain = contestedRelays ? snapshotRoadTerrain(roadTerrain) : null;
   const runRoadStage = (): HighwayRouterResult => {
@@ -425,7 +434,11 @@ export function generateMap(
     if (autoBridgesBefore) expansionHints.autoBridges = autoBridgesBefore;
     else delete expansionHints.autoBridges;
   };
-  const pickRelays = (repick?: number[], avoid?: TilePoint[], spawnCosts?: readonly Int32Array[]): void =>
+  const pickRelays = (
+    repick: number[] | undefined = survivalMidRelayIndices,
+    avoid?: TilePoint[],
+    spawnCosts?: readonly Int32Array[]
+  ): void =>
     placeContestedSalvageNodes({
       salvageNodes,
       spawns,
@@ -449,7 +462,8 @@ export function generateMap(
   if (contestedRelays) {
     const tried: TilePoint[] = [];
     for (let round = 0; round < RELAY_REPICK_ROUNDS; round++) {
-      const { outside, costs } = relaysOutsideContestedBandWithCosts(salvageNodes, spawns, roadTerrain);
+      const { outside: rawOutside, costs } = relaysOutsideContestedBandWithCosts(salvageNodes, spawns, roadTerrain);
+      const outside = survivalStarterCount > 0 ? rawOutside.filter((i) => i >= survivalStarterCount) : rawOutside;
       if (outside.length === 0) break;
       for (const i of outside) tried.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
       pickRelays(outside, tried, costs ?? undefined);
@@ -472,6 +486,7 @@ export function generateMap(
     isProcedural: false,
     expansion: !!expansionMeta,
     wave2: isWave2,
+    survival: !!recipe.survival,
     terrainFeatures: expansionMeta?.terrainFeatures ? { ...expansionMeta.terrainFeatures } : {},
     forceNight: Boolean(expansionMeta?.terrainFeatures?.forceNight || mapTheme.sky.lockNight),
     neonRain: Boolean(expansionMeta?.terrainFeatures?.neonRain || mapTheme.sky.weatherBias === 'neon_rain'),
@@ -575,6 +590,49 @@ export function generateMap(
     assignSeededPlaceNames(map, seed);
   }
 
+  if (recipe.survival) {
+    const recipePortals = (recipe.breachPortals ?? []).map((p) => ({
+      ...p,
+      tx: Math.round(p.tx * SCALE),
+      tz: Math.round(p.tz * SCALE),
+    }));
+    const unmatched = [...recipePortals];
+    map.breachPortals = edgePortals.map((ep, idx) => {
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < unmatched.length; i++) {
+        const cand = unmatched[i];
+        const d = Math.hypot(cand.tx - ep.tx, cand.tz - ep.tz);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      const matched = bestIdx >= 0 ? unmatched.splice(bestIdx, 1)[0] : undefined;
+      return {
+        id: matched?.id ?? `portal_${idx + 1}`,
+        name: matched?.name ?? ep.label,
+        tx: ep.tx,
+        tz: ep.tz,
+        x: ep.x,
+        z: ep.z,
+        sector: matched?.sector ?? ep.label,
+        laneTag: matched?.laneTag ?? ep.id,
+      };
+    });
+    for (const leftover of unmatched) {
+      map.breachPortals.push({
+        id: leftover.id,
+        name: leftover.name,
+        tx: leftover.tx,
+        tz: leftover.tz,
+        x: (leftover.tx + 0.5) * TILE_SIZE,
+        z: (leftover.tz + 0.5) * TILE_SIZE,
+        sector: leftover.sector,
+        laneTag: leftover.laneTag,
+      });
+    }
+  }
   map.generationMetrics = {
     routerNodeExpansions: highwayPlan.routerNodeExpansions,
     placementAttempts: propStats.placementAttempts,
