@@ -224,8 +224,8 @@
         "short": "BOILER GRD"
       },
       "upg_sat_optics": {
-        "name": "Starlink Fire-Control",
-        "short": "STARLINK FC"
+        "name": "Starshield Fire-Control",
+        "short": "STARSHIELD FC"
       },
       "upg_ai_telemetry": {
         "name": "Foundry Ballistic Core",
@@ -505,8 +505,8 @@
         "short": "HARMONIC"
       },
       "upg_sat_optics": {
-        "name": "Starlink Prism-HUD",
-        "short": "STARLINK HD"
+        "name": "Starshield Prism-HUD",
+        "short": "STARSHIELD HD"
       },
       "upg_ai_telemetry": {
         "name": "Vector-Lock Telemetry",
@@ -786,8 +786,8 @@
         "short": "BIO-CAP"
       },
       "upg_sat_optics": {
-        "name": "Starlink Hive-Sight",
-        "short": "STARLINK HS"
+        "name": "Starshield Hive-Sight",
+        "short": "STARSHIELD HS"
       },
       "upg_ai_telemetry": {
         "name": "Hive-Mind Predation",
@@ -995,7 +995,7 @@
         "short": "TELEMETRY"
       },
       "launchpad": {
-        "name": "Orbital Starlink Port",
+        "name": "Orbital Starshield Port",
         "short": "STAR PORT"
       },
       "tech": {
@@ -1067,8 +1067,8 @@
         "short": "HELIOS GRD"
       },
       "upg_sat_optics": {
-        "name": "Starlink Executive-Link",
-        "short": "STARLINK EX"
+        "name": "Starshield Executive-Link",
+        "short": "STARSHIELD EX"
       },
       "upg_ai_telemetry": {
         "name": "Predictive Audit Mesh",
@@ -1348,8 +1348,8 @@
         "short": "OVERBOOST"
       },
       "upg_sat_optics": {
-        "name": "Pirated Starlink Tap",
-        "short": "STARLINK TP"
+        "name": "Pirated Starshield Tap",
+        "short": "STARSHIELD TP"
       },
       "upg_ai_telemetry": {
         "name": "Jury-Rigged Aimbot",

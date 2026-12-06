@@ -38,7 +38,7 @@ import {
   getRememberedVault,
   getRememberedWaystation,
 } from '../game/fogMemory.js';
-import { getStarlinkPositions } from '../game/sim/buildingsAndPowers.js';
+import { getStarshieldPositions } from '../game/sim/buildingsAndPowers.js';
 import { regionStylesForMap, resolveRegionDistrictStyle } from '../game/map/mapThemes.js';
 import {
   isEnemySleeperHiddenToViewer,
@@ -1439,7 +1439,7 @@ export class MinimapController {
       this._drawRadarSweep(ctx, rx, ry, pr, timeSec * 1.95 + i * 1.7, 0.9 * fade);
     }
 
-    // Orbiting LEO Starlink Constellation Ground-Track, Phased-Array SAR Swath & Re-entry Streaks
+    // Orbiting LEO Starshield Constellation Ground-Track, Phased-Array SAR Swath & Re-entry Streaks
     const isWorldVis = (wx: number, wz: number): boolean => {
       if (!fog) return true;
       const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
@@ -1486,8 +1486,8 @@ export class MinimapController {
 
         this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * swathFade);
 
-        // 5-node Starlink staggered train blips + optical link line (full brightness until 75% deorbit)
-        const nodes = getStarlinkPositions({
+        // 5-node Starshield staggered train blips + optical link line (full brightness until 75% deorbit)
+        const nodes = getStarshieldPositions({
           x: sat.x,
           z: sat.z,
           progress: prog,
@@ -3215,7 +3215,7 @@ export class MinimapController {
     ctx.lineTo(-hl, hw - bLen);
     ctx.stroke();
 
-    // 3 tiny Starlink constellation pips along ground track
+    // 3 tiny Starshield constellation pips along ground track
     ctx.fillStyle = '#e4ffff';
     for (const px of [-hl * 0.35, hl * 0.25, hl * 0.85]) {
       ctx.beginPath();

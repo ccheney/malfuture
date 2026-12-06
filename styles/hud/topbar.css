@@ -265,6 +265,11 @@
   pointer-events: auto;
 }
 
+/* `.ch` and the chip buttons set display, which beats the [hidden] attribute (Reconnect, COMMS, MP status). */
+.hud-status-chips > [hidden] {
+  display: none !important;
+}
+
 .holo-comms-chip-btn {
   display: inline-flex;
   align-items: center;
@@ -2152,7 +2157,9 @@ body.observer-mode .doomsday-stack {
 
 @media (prefers-reduced-motion: reduce) {
   :where(:root:not([data-reduced-motion='false'])) .nomadic-caravan-pill[data-reserve-tone='warn'] .nomadic-action-btn,
-  :where(:root:not([data-reduced-motion='false'])) .nomadic-caravan-pill[data-reserve-tone='danger'] .nomadic-action-btn {
+  :where(:root:not([data-reduced-motion='false']))
+    .nomadic-caravan-pill[data-reserve-tone='danger']
+    .nomadic-action-btn {
     animation: none !important;
   }
 }

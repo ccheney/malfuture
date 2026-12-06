@@ -198,6 +198,21 @@ export function isGauntletCombatOrSpecialistUnit(
   return true;
 }
 
+/**
+ * The units the ARMY dock button counts and F2 selects: armed units, never harvesters, salvage
+ * crawlers or MCVs. Tactical Gauntlet also counts its unarmed specialists.
+ */
+export function isArmyUnit(
+  unit: { type?: string; hp?: number; isSalvager?: boolean } | null | undefined,
+  gameMode?: string | null
+): boolean {
+  if (!unit || (unit.hp ?? 0) <= 0) return false;
+  if (gameMode === 'tactical_gauntlet') return isGauntletCombatOrSpecialistUnit(unit);
+  const t = unit.type || '';
+  if (t === 'harvester' || t === 'salvager' || unit.isSalvager) return false;
+  return Boolean(UNITS[t]?.weapon);
+}
+
 export function evaluateGauntletMedal(params: {
   completionTimeSec: number;
   squadAlive: number;
