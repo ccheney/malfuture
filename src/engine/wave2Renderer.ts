@@ -30,6 +30,7 @@ import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
   releaseProgram,
+  setStaticSampler,
   uploadMesh,
   destroyMesh,
   createDynamicBuffer,
@@ -38,10 +39,25 @@ import {
   type CpuMeshInput,
 } from './gl.js';
 import {
+  type SharedPartBatch,
+  canUseHardwareInstancing,
+  disposeSharedPartBatches,
+  ensurePartGbufStorage,
+  ensurePartShadowStorage,
+  flushGbufPartBatches,
+  flushShadowPartBatches,
+  getOrCreateSharedPartBatch,
+  packPartGbufInstance,
+  packPartShadowInstance,
+} from './render/partBatchPool.js';
+import {
   SHADOW_DEPTH_VS,
   SHADOW_DEPTH_FS,
+  SHADOW_MATRIX_INSTANCED_VS,
   MESH_CEL_VS,
   MESH_CEL_FS,
+  MESH_CEL_INSTANCED_VS,
+  MESH_CEL_INSTANCED_FS,
   WAVE2_WATER_VS,
   WAVE2_WATER_FS,
   WAVE2_HEX_DOME_VS,
@@ -124,6 +140,8 @@ export interface Wave2RendererHost {
   inkColor?: Wave2RgbColor | null;
   _lightViewProj?: Float32Array;
   _ambientCullBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
+  _shadowCullBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
+  _frameRenderSeq?: number;
   _envUniforms?: { snow?: number; night?: number; ionStorm?: number; disasterReentry?: number } | null;
   sunDir?: ArrayLike<number> | Float32Array | number[] | null;
   _stats?: { drawCalls: number; triangles: number; fxVertices: number };
@@ -135,7 +153,8 @@ export interface Wave2RendererHost {
   _computeNormalMat3?: (m: Float32Array) => Float32Array;
   _computeAmbientCullBounds?: (camera: any) => { minX: number; maxX: number; minZ: number; maxZ: number };
   _bindCommonLightingUniforms?: (program: any, camera: any, time: number) => void;
-  perfRelief?: { level?: number } | null;
+  _syncCommonLightingUbo?: (camera: any, time: number) => boolean;
+  perfRelief?: { level?: number; particleScale?: number; allowExtraShadows?: boolean } | null;
   /** Searchlight state stepped by the host renderer before it gathers point lights. */
   _searchlights?: unknown;
 }
@@ -205,6 +224,8 @@ export interface Wave2DrawItem {
   vetRank: number;
   stealthFade: number;
   castShadow: boolean;
+  inCamera: boolean;
+  inShadow: boolean;
   entity: any;
   objectId: number;
 }
@@ -336,7 +357,8 @@ function createHemisphereMeshData(latSegs = 10, lonSegs = 22): CpuMeshInput {
       const b = a + stride;
       const c = a + 1;
       const d = b + 1;
-      indices.push(a, b, c, c, b, d);
+      // Outward CCW winding so BACK face culling keeps exterior shell faces intact
+      indices.push(a, c, b, c, d, b);
     }
   }
 
@@ -686,6 +708,9 @@ export class Wave2Renderer {
   _fxIndexCount: number;
   _waterMesh: GpuMesh | null;
   _waterTileCount: number;
+  _waterMapSize: number;
+  _waterRowIndexOffset: Uint32Array | null;
+  _waterRowIndexCount: Uint32Array | null;
   _lastMapRef: unknown;
   _lastMapSeed: unknown;
   _wakePoints: Float32Array;
@@ -696,9 +721,42 @@ export class Wave2Renderer {
   _tracks: Wave2TrackMark[];
   _trackCursor: number;
   _particles: Wave2Particle[];
+  _particleFree: Wave2Particle[];
   _particleCursor: number;
   _unitMotion: Map<string | number, UnitMotionState>;
   _seenUnitIds: Set<string | number>;
+  _unitByIdScratch: Map<string | number, any>;
+  _drawItemsPool: Wave2DrawItem[];
+  _drawItemsActive: Wave2DrawItem[];
+  _collectedSeq: number;
+  _collectedSim: unknown;
+  _partBatches: Map<
+    NormalizedWave2Part & { indexCount: number },
+    SharedPartBatch<NormalizedWave2Part & { indexCount: number }>
+  >;
+  _activeShadowBatches: SharedPartBatch<NormalizedWave2Part & { indexCount: number }>[];
+  _activeGbufBatches: SharedPartBatch<NormalizedWave2Part & { indexCount: number }>[];
+  _fallbackShadowParts: { part: NormalizedWave2Part; worldMat: Float32Array }[];
+  _fallbackGbufParts: { item: Wave2DrawItem; part: NormalizedWave2Part; worldMat: Float32Array }[];
+  _worldPartMatsScratch: Float32Array[];
+  _domePool: Array<{
+    wx: number;
+    wy: number;
+    wz: number;
+    radius: number;
+    ratio: number;
+    hitPulse: number;
+    color: Wave2RgbColor;
+  }>;
+  _domeActive: Array<{
+    wx: number;
+    wy: number;
+    wz: number;
+    radius: number;
+    ratio: number;
+    hitPulse: number;
+    color: Wave2RgbColor;
+  }>;
   _fxPropsRef: unknown;
   _fxPropsLen: number;
   _searchlights: SearchlightController | null;
@@ -751,6 +809,12 @@ export class Wave2Renderer {
     // Water & ford surface mesh cache
     this._waterMesh = null;
     this._waterTileCount = 0;
+    this._waterMapSize = 0;
+    this._waterRowIndexOffset = null;
+    this._waterRowIndexCount = null;
+    this._waterMapSize = 0;
+    this._waterRowIndexOffset = null;
+    this._waterRowIndexCount = null;
     this._lastMapRef = null;
     this._lastMapSeed = null;
     this._wakePoints = new Float32Array(MAX_WATER_WAKES * 4);
@@ -758,6 +822,8 @@ export class Wave2Renderer {
 
     // Aegis dome hemisphere mesh
     this._domeMesh = null;
+    this._domePool = [];
+    this._domeActive = [];
 
     // Catenary urban cable cache
     this._catenaries = [];
@@ -769,11 +835,23 @@ export class Wave2Renderer {
 
     // Pooled Wave 2 particles (damage smoke/sparks, dust, steam, cryo boil, transformer sparks)
     this._particles = [];
+    this._particleFree = [];
     this._particleCursor = 0;
 
     // Per-unit motion state for secondary motion & track stamping
     this._unitMotion = new Map();
     this._seenUnitIds = new Set();
+    this._unitByIdScratch = new Map();
+    this._drawItemsPool = [];
+    this._drawItemsActive = [];
+    this._collectedSeq = -1;
+    this._collectedSim = null;
+    this._partBatches = new Map();
+    this._activeShadowBatches = [];
+    this._activeGbufBatches = [];
+    this._fallbackShadowParts = [];
+    this._fallbackGbufParts = [];
+    this._worldPartMatsScratch = [];
     this._fxPropsRef = null;
     this._fxPropsLen = -1;
     this._searchlights = null;
@@ -796,7 +874,9 @@ export class Wave2Renderer {
   getProgramSpecs(): Wave2ProgramSpec[] {
     return [
       { key: 'shadowDepth', vs: SHADOW_DEPTH_VS, fs: SHADOW_DEPTH_FS },
+      { key: 'shadowMatrixInstanced', vs: SHADOW_MATRIX_INSTANCED_VS, fs: SHADOW_DEPTH_FS },
       { key: 'meshCel', vs: MESH_CEL_VS, fs: MESH_CEL_FS },
+      { key: 'meshCelInstanced', vs: MESH_CEL_INSTANCED_VS, fs: MESH_CEL_INSTANCED_FS },
       { key: 'wave2Water', vs: WAVE2_WATER_VS, fs: WAVE2_WATER_FS },
       { key: 'wave2HexDome', vs: WAVE2_HEX_DOME_VS, fs: WAVE2_HEX_DOME_FS },
       { key: 'wave2Fx', vs: WAVE2_FX_VS, fs: WAVE2_FX_FS },
@@ -830,7 +910,9 @@ export class Wave2Renderer {
       };
 
       ensureProgram('shadowDepth', SHADOW_DEPTH_VS, SHADOW_DEPTH_FS);
+      ensureProgram('shadowMatrixInstanced', SHADOW_MATRIX_INSTANCED_VS, SHADOW_DEPTH_FS);
       ensureProgram('meshCel', MESH_CEL_VS, MESH_CEL_FS);
+      ensureProgram('meshCelInstanced', MESH_CEL_INSTANCED_VS, MESH_CEL_INSTANCED_FS);
       ensureProgram('wave2Water', WAVE2_WATER_VS, WAVE2_WATER_FS);
       ensureProgram('wave2HexDome', WAVE2_HEX_DOME_VS, WAVE2_HEX_DOME_FS);
       ensureProgram('wave2Fx', WAVE2_FX_VS, WAVE2_FX_FS);
@@ -1222,6 +1304,9 @@ export class Wave2Renderer {
     }
     this._waterMesh = null;
     this._waterTileCount = 0;
+    this._waterMapSize = 0;
+    this._waterRowIndexOffset = null;
+    this._waterRowIndexCount = null;
 
     const biomes = map?.biomes;
     if (!biomes || !biomes.length) return;
@@ -1338,12 +1423,20 @@ export class Wave2Renderer {
       return nearLand ? 0.42 : 0.0;
     };
 
+    const rowOffset = new Uint32Array(size);
+    const rowCount = new Uint32Array(size);
+    let curTz = -1;
     let vOff = 0;
     let iOff = 0;
     let vBase = 0;
 
     for (let i = 0; i < numTiles; i++) {
       const [tx, tz, isFord] = waterTiles[i];
+      if (tz !== curTz) {
+        rowOffset[tz] = iOff;
+        curTz = tz;
+      }
+      rowCount[tz] += 6;
       const x0 = tx * TILE_SIZE;
       const x1 = (tx + 1) * TILE_SIZE;
       const z0 = tz * TILE_SIZE;
@@ -1400,6 +1493,9 @@ export class Wave2Renderer {
     }
 
     this._waterTileCount = numTiles;
+    this._waterMapSize = size;
+    this._waterRowIndexOffset = rowOffset;
+    this._waterRowIndexCount = rowCount;
     if (this.gl) {
       this._waterMesh = uploadMesh(this.gl, { vertices, indices });
     }
@@ -1476,12 +1572,93 @@ export class Wave2Renderer {
   // ---- Simulation Tracking, Particle Emitters & Tire Tracks ----
 
   _spawnParticle(p: Wave2Particle): void {
-    if (this._particles.length < MAX_WAVE2_PARTICLES) {
-      this._particles.push(p);
+    this._emitPooledParticle(
+      p.x,
+      p.y,
+      p.z,
+      p.vx,
+      p.vy,
+      p.vz,
+      p.size,
+      p.endSize,
+      p.life,
+      p.maxLife,
+      p.col,
+      p.emissive,
+      p.alpha,
+      p.mode,
+      p.gravity ?? 0,
+      p.drag ?? 0,
+      this._effectiveMaxParticles()
+    );
+  }
+
+  _effectiveMaxParticles(): number {
+    const pScale = clamp(this.renderer?.perfRelief?.particleScale ?? 1.0, 0.1, 1.0);
+    return Math.max(24, Math.round(MAX_WAVE2_PARTICLES * pScale));
+  }
+
+  _emitPooledParticle(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    size: number,
+    endSize: number,
+    life: number,
+    maxLife: number,
+    col: Wave2RgbColor,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    gravity = 0,
+    drag = 0,
+    cap = this._effectiveMaxParticles()
+  ): void {
+    let slot: Wave2Particle;
+    if (this._particles.length < cap) {
+      slot = this._particleFree.pop() ?? {
+        x,
+        y,
+        z,
+        vx,
+        vy,
+        vz,
+        size,
+        endSize,
+        life,
+        maxLife,
+        col,
+        emissive,
+        alpha,
+        mode,
+        gravity,
+        drag,
+      };
+      this._particles.push(slot);
     } else {
-      this._particles[this._particleCursor] = p;
-      this._particleCursor = (this._particleCursor + 1) % MAX_WAVE2_PARTICLES;
+      const idx = this._particleCursor % cap;
+      this._particleCursor = (idx + 1) % cap;
+      slot = this._particles[idx];
     }
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
+    slot.vx = vx;
+    slot.vy = vy;
+    slot.vz = vz;
+    slot.size = size;
+    slot.endSize = endSize;
+    slot.life = life;
+    slot.maxLife = maxLife;
+    slot.col = col;
+    slot.emissive = emissive;
+    slot.alpha = alpha;
+    slot.mode = mode;
+    slot.gravity = gravity;
+    slot.drag = drag;
   }
 
   _stampTrack(
@@ -1553,12 +1730,20 @@ export class Wave2Renderer {
       if (this._trackCursor >= this._tracks.length) this._trackCursor = 0;
 
       // Step pooled particles
+      const maxParticles = this._effectiveMaxParticles();
+      while (this._particles.length > maxParticles) {
+        const dropped = this._particles.pop();
+        if (dropped) this._particleFree.push(dropped);
+      }
       for (let i = this._particles.length - 1; i >= 0; i--) {
         const p = this._particles[i];
         p.life -= stepDt;
         if (p.life <= 0) {
-          this._particles[i] = this._particles[this._particles.length - 1];
-          this._particles.pop();
+          const last = this._particles.pop();
+          if (i < this._particles.length && last) {
+            this._particles[i] = last;
+          }
+          this._particleFree.push(p);
           continue;
         }
         p.x += p.vx * stepDt;
@@ -1571,10 +1756,14 @@ export class Wave2Renderer {
 
     if (!sim) return;
 
+    const pScale = clamp(this.renderer?.perfRelief?.particleScale ?? 1.0, 0.1, 1.0);
+    const maxParticles = this._effectiveMaxParticles();
+    const emitThreshold = 0.055 / Math.max(0.25, pScale);
+    const sparkThreshold = 0.11 / Math.max(0.25, pScale);
     this._emitAccum += stepDt;
     this._sparkAccum += stepDt;
-    const doEmit = stepDt > 0 && this._emitAccum >= 0.055;
-    const doSpark = stepDt > 0 && this._sparkAccum >= 0.11;
+    const doEmit = stepDt > 0 && this._emitAccum >= emitThreshold;
+    const doSpark = stepDt > 0 && this._sparkAccum >= sparkThreshold;
     if (doEmit) this._emitAccum = 0;
     if (doSpark) this._sparkAccum = 0;
 
@@ -1741,33 +1930,35 @@ export class Wave2Renderer {
             }
           }
 
-          if (doEmit && isTracked && st.speed > 0.65 && unitVisible && !concealed) {
+          if (doEmit && pScale > 0.35 && isTracked && st.speed > 0.65 && unitVisible && !concealed) {
             const r = u.radius ?? 0.85;
             const bx = ux - Math.sin(yaw) * r * 0.9;
             const bz = uz - Math.cos(yaw) * r * 0.9;
             const isFord = biome === BIOME_ID.FORD;
-            const dustCol = isFord
+            const dustCol: Wave2RgbColor = isFord
               ? [0.76, 0.94, 0.92]
               : biome === BIOME_ID.ASPHALT || biome === BIOME_ID.CONCRETE
                 ? [0.46, 0.48, 0.52]
                 : [0.64, 0.46, 0.34];
-            this._spawnParticle({
-              x: bx + (this._rand() - 0.5) * 0.45,
-              y: uy + 0.18,
-              z: bz + (this._rand() - 0.5) * 0.45,
-              vx: (this._rand() - 0.5) * 0.7 - Math.sin(yaw) * 0.4,
-              vy: isFord ? 0.85 + this._rand() * 0.6 : 0.55 + this._rand() * 0.5,
-              vz: (this._rand() - 0.5) * 0.7 - Math.cos(yaw) * 0.4,
-              size: isFord ? 0.24 : 0.28,
-              endSize: isFord ? 0.65 : 0.88,
-              life: isFord ? 0.55 : 0.85,
-              maxLife: isFord ? 0.55 : 0.85,
-              col: dustCol,
-              emissive: isFord ? 0.25 : 0.0,
-              alpha: isFord ? 0.52 : 0.42,
-              mode: 2.0,
-              gravity: isFord ? 1.2 : 0,
-            });
+            this._emitPooledParticle(
+              bx + (this._rand() - 0.5) * 0.45,
+              uy + 0.18,
+              bz + (this._rand() - 0.5) * 0.45,
+              (this._rand() - 0.5) * 0.7 - Math.sin(yaw) * 0.4,
+              isFord ? 0.85 + this._rand() * 0.6 : 0.55 + this._rand() * 0.5,
+              (this._rand() - 0.5) * 0.7 - Math.cos(yaw) * 0.4,
+              isFord ? 0.24 : 0.28,
+              isFord ? 0.65 : 0.88,
+              isFord ? 0.55 : 0.85,
+              isFord ? 0.55 : 0.85,
+              dustCol,
+              isFord ? 0.25 : 0.0,
+              isFord ? 0.52 : 0.42,
+              2.0,
+              isFord ? 1.2 : 0,
+              0,
+              maxParticles
+            );
           }
         }
       }
@@ -1775,43 +1966,48 @@ export class Wave2Renderer {
       // Low-HP damage smoke & electrical spark emitters (hp < maxHp * 0.5)
       if (!concealed && u.maxHp > 0 && u.hp < u.maxHp * 0.5 && this._isVisible(sim, ux, uz)) {
         const sev = clamp(1.0 - u.hp / (u.maxHp * 0.5), 0.1, 1.0);
-        if (doEmit && this._rand() < 0.35 + sev * 0.45) {
-          this._spawnParticle({
-            x: ux + (this._rand() - 0.5) * 0.45,
-            y: uy + (isFlying ? 1.4 : 0.65),
-            z: uz + (this._rand() - 0.5) * 0.45,
-            vx: (this._rand() - 0.5) * 0.55,
-            vy: 1.1 + this._rand() * 1.1,
-            vz: (this._rand() - 0.5) * 0.55,
-            size: 0.24,
-            endSize: 0.78 + sev * 0.4,
-            life: 1.15,
-            maxLife: 1.15,
-            col: u.hp < u.maxHp * 0.25 ? [0.12, 0.13, 0.16] : [0.22, 0.24, 0.28],
-            emissive: 0.0,
-            alpha: 0.62,
-            mode: 2.0,
-          });
+        if (doEmit && this._rand() < (0.35 + sev * 0.45) * pScale) {
+          this._emitPooledParticle(
+            ux + (this._rand() - 0.5) * 0.45,
+            uy + (isFlying ? 1.4 : 0.65),
+            uz + (this._rand() - 0.5) * 0.45,
+            (this._rand() - 0.5) * 0.55,
+            1.1 + this._rand() * 1.1,
+            (this._rand() - 0.5) * 0.55,
+            0.24,
+            0.78 + sev * 0.4,
+            1.15,
+            1.15,
+            u.hp < u.maxHp * 0.25 ? [0.12, 0.13, 0.16] : [0.22, 0.24, 0.28],
+            0.0,
+            0.62,
+            2.0,
+            0,
+            0,
+            maxParticles
+          );
         }
-        if (doSpark && this._rand() < 0.28 + sev * 0.55) {
+        if (doSpark && this._rand() < (0.28 + sev * 0.55) * pScale) {
           const cyan = this._rand() > 0.35;
-          this._spawnParticle({
-            x: ux + (this._rand() - 0.5) * 0.4,
-            y: uy + (isFlying ? 1.3 : 0.55),
-            z: uz + (this._rand() - 0.5) * 0.4,
-            vx: (this._rand() - 0.5) * 4.2,
-            vy: 1.6 + this._rand() * 2.4,
-            vz: (this._rand() - 0.5) * 4.2,
-            size: 0.14,
-            endSize: 0.05,
-            life: 0.36,
-            maxLife: 0.36,
-            col: cyan ? [0.46, 0.94, 1.0] : [1.0, 0.74, 0.22],
-            emissive: 2.2,
-            alpha: 0.96,
-            mode: 12.0,
-            gravity: 7.5,
-          });
+          this._emitPooledParticle(
+            ux + (this._rand() - 0.5) * 0.4,
+            uy + (isFlying ? 1.3 : 0.55),
+            uz + (this._rand() - 0.5) * 0.4,
+            (this._rand() - 0.5) * 4.2,
+            1.6 + this._rand() * 2.4,
+            (this._rand() - 0.5) * 4.2,
+            0.14,
+            0.05,
+            0.36,
+            0.36,
+            cyan ? [0.46, 0.94, 1.0] : [1.0, 0.74, 0.22],
+            2.2,
+            0.96,
+            12.0,
+            7.5,
+            0,
+            maxParticles
+          );
         }
       }
     }
@@ -1835,42 +2031,47 @@ export class Wave2Renderer {
         if (!this._isVisible(sim, bx, bz)) continue;
         const by = b.y ?? this._sampleHeight(sim, bx, bz);
         const sev = clamp(1.0 - b.hp / (b.maxHp * 0.5), 0.1, 1.0);
-        if (doEmit && this._rand() < 0.42 + sev * 0.4) {
-          this._spawnParticle({
-            x: bx + (this._rand() - 0.5) * 1.6,
-            y: by + 1.2 + this._rand() * 0.8,
-            z: bz + (this._rand() - 0.5) * 1.6,
-            vx: (this._rand() - 0.5) * 0.65,
-            vy: 1.4 + this._rand() * 1.3,
-            vz: (this._rand() - 0.5) * 0.65,
-            size: 0.45,
-            endSize: 1.45 + sev * 0.5,
-            life: 1.6,
-            maxLife: 1.6,
-            col: [0.16, 0.18, 0.22],
-            emissive: 0.0,
-            alpha: 0.64,
-            mode: 2.0,
-          });
+        if (doEmit && this._rand() < (0.42 + sev * 0.4) * pScale) {
+          this._emitPooledParticle(
+            bx + (this._rand() - 0.5) * 1.6,
+            by + 1.2 + this._rand() * 0.8,
+            bz + (this._rand() - 0.5) * 1.6,
+            (this._rand() - 0.5) * 0.65,
+            1.4 + this._rand() * 1.3,
+            (this._rand() - 0.5) * 0.65,
+            0.45,
+            1.45 + sev * 0.5,
+            1.6,
+            1.6,
+            [0.16, 0.18, 0.22],
+            0.0,
+            0.64,
+            2.0,
+            0,
+            0,
+            maxParticles
+          );
         }
-        if (doSpark && this._rand() < 0.35 + sev * 0.45) {
-          this._spawnParticle({
-            x: bx + (this._rand() - 0.5) * 1.5,
-            y: by + 0.9 + this._rand() * 0.9,
-            z: bz + (this._rand() - 0.5) * 1.5,
-            vx: (this._rand() - 0.5) * 4.6,
-            vy: 1.8 + this._rand() * 2.8,
-            vz: (this._rand() - 0.5) * 4.6,
-            size: 0.18,
-            endSize: 0.06,
-            life: 0.4,
-            maxLife: 0.4,
-            col: this._rand() > 0.4 ? [0.46, 0.94, 1.0] : [1.0, 0.68, 0.18],
-            emissive: 2.2,
-            alpha: 0.96,
-            mode: 12.0,
-            gravity: 8.0,
-          });
+        if (doSpark && this._rand() < (0.35 + sev * 0.45) * pScale) {
+          this._emitPooledParticle(
+            bx + (this._rand() - 0.5) * 1.5,
+            by + 0.9 + this._rand() * 0.9,
+            bz + (this._rand() - 0.5) * 1.5,
+            (this._rand() - 0.5) * 4.6,
+            1.8 + this._rand() * 2.8,
+            (this._rand() - 0.5) * 4.6,
+            0.18,
+            0.06,
+            0.4,
+            0.4,
+            this._rand() > 0.4 ? [0.46, 0.94, 1.0] : [1.0, 0.68, 0.18],
+            2.2,
+            0.96,
+            12.0,
+            8.0,
+            0,
+            maxParticles
+          );
         }
       }
     }
@@ -1892,23 +2093,26 @@ export class Wave2Renderer {
         const erupting = vis && Boolean(gv.erupting || (gv.eruptionDurationLeft ?? 0) > 0);
         const suppressed = memGv.suppressed;
 
-        if (doEmit && this._rand() < (erupting ? 0.95 : suppressed ? 0.35 : 0.65)) {
-          this._spawnParticle({
-            x: gx + (this._rand() - 0.5) * (erupting ? 1.4 : 0.7),
-            y: gy + (suppressed ? 1.7 : 0.4),
-            z: gz + (this._rand() - 0.5) * (erupting ? 1.4 : 0.7),
-            vx: (this._rand() - 0.5) * (erupting ? 2.4 : 0.7),
-            vy: erupting ? 5.5 + this._rand() * 4.5 : 1.6 + this._rand() * 1.4,
-            vz: (this._rand() - 0.5) * (erupting ? 2.4 : 0.7),
-            size: erupting ? 0.65 : 0.32,
-            endSize: erupting ? 2.4 : 1.15,
-            life: erupting ? 1.35 : 1.2,
-            maxLife: erupting ? 1.35 : 1.2,
-            col: erupting ? [1.0, 0.74, 0.42] : [0.76, 0.92, 0.94],
-            emissive: erupting ? 1.6 : 0.35,
-            alpha: erupting ? 0.85 : 0.48,
-            mode: 2.0,
-          });
+        if (doEmit && this._rand() < (erupting ? 0.95 : suppressed ? 0.35 : 0.65) * pScale) {
+          this._emitPooledParticle(
+            gx + (this._rand() - 0.5) * (erupting ? 1.4 : 0.7),
+            gy + (suppressed ? 1.7 : 0.4),
+            gz + (this._rand() - 0.5) * (erupting ? 1.4 : 0.7),
+            (this._rand() - 0.5) * (erupting ? 2.4 : 0.7),
+            erupting ? 5.5 + this._rand() * 4.5 : 1.6 + this._rand() * 1.4,
+            (this._rand() - 0.5) * (erupting ? 2.4 : 0.7),
+            erupting ? 0.65 : 0.32,
+            erupting ? 2.4 : 1.15,
+            erupting ? 1.35 : 1.2,
+            erupting ? 1.35 : 1.2,
+            erupting ? [1.0, 0.74, 0.42] : [0.76, 0.92, 0.94],
+            erupting ? 1.6 : 0.35,
+            erupting ? 0.85 : 0.48,
+            2.0,
+            0,
+            0,
+            maxParticles
+          );
         }
       }
 
@@ -1924,24 +2128,27 @@ export class Wave2Renderer {
         const cy = cl.y ?? this._sampleHeight(sim, cx, cz);
         const vis = this._isVisible(sim, cx, cz);
         const boiling = vis && (cl.steamTimer || cl.flashBoilTimer || 0) > 0;
-        if (doEmit && this._rand() < (boiling ? 0.92 : 0.38)) {
+        if (doEmit && this._rand() < (boiling ? 0.92 : 0.38) * pScale) {
           const rad = cl.radius ?? 4.2;
-          this._spawnParticle({
-            x: cx + (this._rand() - 0.5) * rad * 1.1,
-            y: cy + 0.25,
-            z: cz + (this._rand() - 0.5) * rad * 1.1,
-            vx: (this._rand() - 0.5) * (boiling ? 1.8 : 0.45),
-            vy: boiling ? 1.8 + this._rand() * 1.6 : 0.45 + this._rand() * 0.4,
-            vz: (this._rand() - 0.5) * (boiling ? 1.8 : 0.45),
-            size: boiling ? 0.85 : 0.35,
-            endSize: boiling ? 2.6 : 1.0,
-            life: boiling ? 1.45 : 1.05,
-            maxLife: boiling ? 1.45 : 1.05,
-            col: boiling ? [0.88, 0.97, 1.0] : [0.56, 0.92, 1.0],
-            emissive: boiling ? 0.55 : 0.4,
-            alpha: boiling ? 0.72 : 0.36,
-            mode: 2.0,
-          });
+          this._emitPooledParticle(
+            cx + (this._rand() - 0.5) * rad * 1.1,
+            cy + 0.25,
+            cz + (this._rand() - 0.5) * rad * 1.1,
+            (this._rand() - 0.5) * (boiling ? 1.8 : 0.45),
+            boiling ? 1.8 + this._rand() * 1.6 : 0.45 + this._rand() * 0.4,
+            (this._rand() - 0.5) * (boiling ? 1.8 : 0.45),
+            boiling ? 0.85 : 0.35,
+            boiling ? 2.6 : 1.0,
+            boiling ? 1.45 : 1.05,
+            boiling ? 1.45 : 1.05,
+            boiling ? [0.88, 0.97, 1.0] : [0.56, 0.92, 1.0],
+            boiling ? 0.55 : 0.4,
+            boiling ? 0.72 : 0.36,
+            2.0,
+            0,
+            0,
+            maxParticles
+          );
         }
       }
 
@@ -1955,24 +2162,26 @@ export class Wave2Renderer {
         if (!this._isVisible(sim, tx, tz)) continue;
         const ty = tr.y ?? this._sampleHeight(sim, tx, tz);
         const blown = Boolean(tr.destroyed || (tr.hp !== undefined && tr.hp <= 0) || (tr.empTimer || 0) > 0);
-        if (doSpark && this._rand() < (blown ? 0.88 : 0.36)) {
-          this._spawnParticle({
-            x: tx + (this._rand() - 0.5) * 0.7,
-            y: ty + 1.1,
-            z: tz + (this._rand() - 0.5) * 0.7,
-            vx: (this._rand() - 0.5) * (blown ? 7.5 : 3.2),
-            vy: (blown ? 2.6 : 1.2) + this._rand() * 2.5,
-            vz: (this._rand() - 0.5) * (blown ? 7.5 : 3.2),
-            size: blown ? 0.24 : 0.14,
-            endSize: 0.06,
-            life: blown ? 0.48 : 0.32,
-            maxLife: blown ? 0.48 : 0.32,
-            col: this._rand() > 0.3 ? [0.36, 0.95, 1.0] : [0.76, 0.48, 1.0],
-            emissive: 2.4,
-            alpha: 0.96,
-            mode: 12.0,
-            gravity: 7.0,
-          });
+        if (doSpark && this._rand() < (blown ? 0.88 : 0.36) * pScale) {
+          this._emitPooledParticle(
+            tx + (this._rand() - 0.5) * 0.7,
+            ty + 1.1,
+            tz + (this._rand() - 0.5) * 0.7,
+            (this._rand() - 0.5) * (blown ? 7.5 : 3.2),
+            (blown ? 2.6 : 1.2) + this._rand() * 2.5,
+            (this._rand() - 0.5) * (blown ? 7.5 : 3.2),
+            blown ? 0.24 : 0.14,
+            0.06,
+            blown ? 0.48 : 0.32,
+            blown ? 0.48 : 0.32,
+            this._rand() > 0.3 ? [0.36, 0.95, 1.0] : [0.76, 0.48, 1.0],
+            2.4,
+            0.96,
+            12.0,
+            7.0,
+            0,
+            maxParticles
+          );
         }
       }
     }
@@ -1986,17 +2195,29 @@ export class Wave2Renderer {
     camera: Wave2CameraLike | null,
     explicitBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null
   ): Wave2DrawItem[] {
-    const items: Wave2DrawItem[] = [];
-    const bounds = explicitBounds ||
-      (camera ? this._computeCullBounds(camera) : this.renderer?._ambientCullBounds) || {
+    const frameSeq = this.renderer?._frameRenderSeq;
+    if (typeof frameSeq === 'number' && frameSeq > 0 && this._collectedSeq === frameSeq && this._collectedSim === sim) {
+      return this._drawItemsActive;
+    }
+
+    const items = (this._drawItemsActive ??= []);
+    const pool = (this._drawItemsPool ??= []);
+    items.length = 0;
+    const camBounds = this.renderer?._ambientCullBounds ||
+      (camera ? this._computeCullBounds(camera) : explicitBounds) || {
         minX: -1e9,
         maxX: 1e9,
         minZ: -1e9,
         maxZ: 1e9,
       };
-    const { minX, maxX, minZ, maxZ } = bounds;
+    const shadowBounds = explicitBounds || this.renderer?._shadowCullBounds || camBounds;
+    const minX = Math.min(camBounds.minX, shadowBounds.minX);
+    const maxX = Math.max(camBounds.maxX, shadowBounds.maxX);
+    const minZ = Math.min(camBounds.minZ, shadowBounds.minZ);
+    const maxZ = Math.max(camBounds.maxZ, shadowBounds.maxZ);
     const inBounds = (wx: number, wz: number, pad = 10.0): boolean =>
       wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
+    let poolIdx = 0;
     let objIdx = 1;
 
     const pushItem = (
@@ -2021,30 +2242,76 @@ export class Wave2Renderer {
     ): void => {
       const model = this.models[modelKey] as NormalizedWave2Model | undefined;
       if (!model || !model.parts || model.parts.length === 0) return;
+      const pad = 10.0;
+      const inCamera =
+        wx + pad >= camBounds.minX &&
+        wx - pad <= camBounds.maxX &&
+        wz + pad >= camBounds.minZ &&
+        wz - pad <= camBounds.maxZ;
+      const castShadow = opts.castShadow !== false;
+      const inShadow =
+        castShadow &&
+        wx + pad >= shadowBounds.minX &&
+        wx - pad <= shadowBounds.maxX &&
+        wz + pad >= shadowBounds.minZ &&
+        wz - pad <= shadowBounds.maxZ;
+      if (!inCamera && !inShadow) return;
+
       const sc = opts.scale ?? 1.0;
-      items.push({
-        model,
-        modelKey,
-        wx,
-        wy,
-        wz,
-        rx: opts.rx ?? 0,
-        yaw: opts.yaw ?? 0,
-        rz: opts.rz ?? 0,
-        sx: Array.isArray(sc) ? sc[0] : sc,
-        sy: Array.isArray(sc) ? sc[1] : sc,
-        sz: Array.isArray(sc) ? sc[2] : sc,
-        team: opts.team ?? -1,
-        factionColors: this._getTeamColors(sim, opts.team ?? -1),
-        emissiveBoost: opts.emissiveBoost ?? 1.0,
-        hitFlash: opts.hitFlash ?? 0.0,
-        buildProgress: opts.buildProgress ?? 1.0,
-        vetRank: opts.vetRank ?? 0,
-        stealthFade: opts.stealthFade ?? 0,
-        castShadow: opts.castShadow !== false,
-        entity: opts.entity || null,
-        objectId: encodeWave2ObjectId(objIdx++),
-      });
+      let item = pool[poolIdx];
+      if (!item) {
+        item = {
+          model,
+          modelKey,
+          wx,
+          wy,
+          wz,
+          rx: 0,
+          yaw: 0,
+          rz: 0,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+          team: -1,
+          factionColors: this._getTeamColors(sim, -1),
+          emissiveBoost: 1.0,
+          hitFlash: 0.0,
+          buildProgress: 1.0,
+          vetRank: 0,
+          stealthFade: 0,
+          castShadow: true,
+          inCamera: true,
+          inShadow: true,
+          entity: null,
+          objectId: 0,
+        };
+        pool[poolIdx] = item;
+      }
+      poolIdx++;
+      item.model = model;
+      item.modelKey = modelKey;
+      item.wx = wx;
+      item.wy = wy;
+      item.wz = wz;
+      item.rx = opts.rx ?? 0;
+      item.yaw = opts.yaw ?? 0;
+      item.rz = opts.rz ?? 0;
+      item.sx = Array.isArray(sc) ? sc[0] : sc;
+      item.sy = Array.isArray(sc) ? sc[1] : sc;
+      item.sz = Array.isArray(sc) ? sc[2] : sc;
+      item.team = opts.team ?? -1;
+      item.factionColors = this._getTeamColors(sim, item.team);
+      item.emissiveBoost = opts.emissiveBoost ?? 1.0;
+      item.hitFlash = opts.hitFlash ?? 0.0;
+      item.buildProgress = opts.buildProgress ?? 1.0;
+      item.vetRank = opts.vetRank ?? 0;
+      item.stealthFade = opts.stealthFade ?? 0;
+      item.castShadow = castShadow;
+      item.inCamera = inCamera;
+      item.inShadow = inShadow;
+      item.entity = opts.entity || null;
+      item.objectId = encodeWave2ObjectId(objIdx++);
+      items.push(item);
     };
 
     // 1. Base Logistics Drones
@@ -2170,6 +2437,10 @@ export class Wave2Renderer {
       });
     }
 
+    if (typeof frameSeq === 'number' && frameSeq > 0) {
+      this._collectedSeq = frameSeq;
+      this._collectedSim = sim;
+    }
     return items;
   }
 
@@ -2254,8 +2525,10 @@ export class Wave2Renderer {
   ): void {
     if (!this.initialized) this.init();
     const gl = this.gl;
-    const prog = this.programs.shadowDepth;
-    if (!gl || !prog || !sim) return;
+    const smProg = this.programs.shadowMatrixInstanced;
+    const fallbackProg = this.programs.shadowDepth;
+    const canInstance = Boolean(smProg && canUseHardwareInstancing(gl));
+    if (!gl || (!canInstance && !fallbackProg) || !sim) return;
 
     const { viewProj: vp, camera, ctxObj, time } = this._resolvePassContext(viewProj, sim, timeSec);
     const lightVP = ctxObj?.lightViewProj || this.renderer?._lightViewProj || vp;
@@ -2264,27 +2537,71 @@ export class Wave2Renderer {
     const items = this._collectWave2MeshItems(sim, time, camera, ctxObj?.bounds ?? null);
     if (items.length === 0) return;
 
-    const u = prog._uniforms ?? {};
-    gl.useProgram(prog);
-    if (u.uLightViewProj) {
-      gl.uniformMatrix4fv(u.uLightViewProj, false, lightVP);
-    }
+    this._activeShadowBatches.length = 0;
+    this._fallbackShadowParts.length = 0;
+    let fbIdx = 0;
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      if (!item.castShadow) continue;
+      if (!item.castShadow || !item.inShadow) continue;
       Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, item.rx, item.yaw, item.rz, item.sx, item.sy, item.sz);
       const parts = item.model.parts;
       for (let p = 0; p < parts.length; p++) {
         const part = parts[p];
-        if (!part?.vao || !part.indexCount) continue;
+        if (!part?.indexCount) continue;
         this._computePartMatrix(this._worldPartMat, this._modelMat, part, item, time);
-        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
-        gl.bindVertexArray(part.vao);
-        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+        const batch = canInstance
+          ? getOrCreateSharedPartBatch(this._partBatches, part as NormalizedWave2Part & { indexCount: number })
+          : null;
+        if (!batch) {
+          if (part.vao) {
+            let wm = this._worldPartMatsScratch[fbIdx];
+            if (!wm) {
+              wm = new Float32Array(16);
+              this._worldPartMatsScratch[fbIdx] = wm;
+            }
+            wm.set(this._worldPartMat);
+            fbIdx++;
+            this._fallbackShadowParts.push({ part, worldMat: wm });
+          }
+          continue;
+        }
+        const idx = batch.shadowCount;
+        const data = ensurePartShadowStorage(gl, batch, idx + 1);
+        packPartShadowInstance(data, idx, this._worldPartMat);
+        if (idx === 0) this._activeShadowBatches.push(batch);
+        batch.shadowCount = idx + 1;
       }
     }
-    gl.bindVertexArray(null);
+
+    if (this._activeShadowBatches.length > 0 && smProg) {
+      const su = smProg._uniforms ?? {};
+      gl.useProgram(smProg);
+      if (su.uLightViewProj) {
+        gl.uniformMatrix4fv(su.uLightViewProj, false, lightVP);
+      }
+      flushShadowPartBatches(gl, this._activeShadowBatches, this.renderer?._stats);
+    }
+
+    if (this._fallbackShadowParts.length > 0 && fallbackProg) {
+      const u = fallbackProg._uniforms ?? {};
+      gl.useProgram(fallbackProg);
+      if (u.uLightViewProj) {
+        gl.uniformMatrix4fv(u.uLightViewProj, false, lightVP);
+      }
+      for (let f = 0; f < this._fallbackShadowParts.length; f++) {
+        const entry = this._fallbackShadowParts[f];
+        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, entry.worldMat);
+        gl.bindVertexArray(entry.part.vao ?? null);
+        gl.drawElements(gl.TRIANGLES, entry.part.indexCount || 0, entry.part.indexType || gl.UNSIGNED_INT, 0);
+        if (this.renderer?._stats && entry.part.indexCount) {
+          this.renderer._stats.drawCalls++;
+          this.renderer._stats.triangles += entry.part.indexCount / 3;
+        }
+      }
+      this._fallbackShadowParts.length = 0;
+      gl.bindVertexArray(null);
+    }
   }
 
   drawGBuffer(
@@ -2296,79 +2613,164 @@ export class Wave2Renderer {
     const gl = this.gl;
     if (!gl || !sim) return;
 
-    const { viewProj: vp, camera, time } = this._resolvePassContext(viewProj, sim, timeSec);
+    const { viewProj: vp, camera, ctxObj, time } = this._resolvePassContext(viewProj, sim, timeSec);
     this._syncMapCaches(sim);
 
-    // 1. Animated Moebius Water & Shallow Ford Surface (BIOME.WATER & BIOME.FORD)
+    // 1. Animated Moebius Water & Shallow Ford Surface (BIOME.WATER & BIOME.FORD), Z-row culled
     const waterProg = this.programs.wave2Water;
     if (waterProg && this._waterMesh && this._waterMesh.vao && this._waterTileCount > 0) {
-      const wu = waterProg._uniforms ?? {};
-      gl.useProgram(waterProg);
-      this._bindLightingUniforms(waterProg, vp, camera, time, sim);
-
-      if (wu.uWakeCount) gl.uniform1i(wu.uWakeCount, this._wakeCount);
-      if (wu['uWakePoints[0]'] || wu.uWakePoints) {
-        gl.uniform4fv(wu['uWakePoints[0]'] || wu.uWakePoints, this._wakePoints);
+      let firstIndex = 0;
+      let drawCount = this._waterMesh.indexCount;
+      const bounds =
+        ctxObj?.bounds || this.renderer?._ambientCullBounds || (camera ? this._computeCullBounds(camera) : null);
+      if (bounds && this._waterRowIndexOffset && this._waterRowIndexCount && this._waterMapSize > 0) {
+        const size = this._waterMapSize;
+        const zMin = clamp(Math.floor(bounds.minZ / TILE_SIZE) - 1, 0, size - 1);
+        const zMax = clamp(Math.ceil(bounds.maxZ / TILE_SIZE), 0, size - 1);
+        drawCount = 0;
+        let foundFirst = false;
+        for (let tz = zMin; tz <= zMax; tz++) {
+          const rc = this._waterRowIndexCount[tz];
+          if (rc > 0) {
+            if (!foundFirst) {
+              firstIndex = this._waterRowIndexOffset[tz];
+              foundFirst = true;
+            }
+            drawCount += rc;
+          }
+        }
       }
 
-      gl.enable(gl.DEPTH_TEST);
-      gl.enable(gl.POLYGON_OFFSET_FILL);
-      gl.polygonOffset(-1.0, -2.0);
-      gl.bindVertexArray(this._waterMesh.vao);
-      gl.drawElements(gl.TRIANGLES, this._waterMesh.indexCount, gl.UNSIGNED_INT, 0);
-      gl.disable(gl.POLYGON_OFFSET_FILL);
-      gl.bindVertexArray(null);
+      if (drawCount > 0) {
+        const wu = waterProg._uniforms ?? {};
+        gl.useProgram(waterProg);
+        this._bindLightingUniforms(waterProg, vp, camera, time, sim);
 
-      if (this.renderer?._stats) {
-        this.renderer._stats.drawCalls++;
-        this.renderer._stats.triangles += this._waterMesh.indexCount / 3;
+        if (wu.uWakeCount) gl.uniform1i(wu.uWakeCount, this._wakeCount);
+        if (wu['uWakePoints[0]'] || wu.uWakePoints) {
+          gl.uniform4fv(wu['uWakePoints[0]'] || wu.uWakePoints, this._wakePoints);
+        }
+
+        gl.enable(gl.DEPTH_TEST);
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(-1.0, -2.0);
+        gl.bindVertexArray(this._waterMesh.vao);
+        gl.drawElements(gl.TRIANGLES, drawCount, gl.UNSIGNED_INT, firstIndex * 4);
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.bindVertexArray(null);
+
+        if (this.renderer?._stats) {
+          this.renderer._stats.drawCalls++;
+          this.renderer._stats.triangles += drawCount / 3;
+        }
       }
     }
 
     // 2. Wave 2 3D Feature Meshes (Logistics Drones, Wonder Crown, Geo-Vent Collars, Cryo Tanks, Transformers)
+    const iProg = this.programs.meshCelInstanced;
     const mProg = this.programs.meshCel;
-    if (!mProg) return;
+    const canInstance = Boolean(iProg && canUseHardwareInstancing(gl));
+    if (!canInstance && !mProg) return;
     const items = this._collectWave2MeshItems(sim, time, camera);
     if (items.length === 0) return;
 
-    const u = mProg._uniforms ?? {};
-    gl.useProgram(mProg);
-    this._bindLightingUniforms(mProg, vp, camera, time, sim);
+    const entitySnow = this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0;
+    this._activeGbufBatches.length = 0;
+    this._fallbackGbufParts.length = 0;
+    let fbIdx = 0;
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
+      if (!item.inCamera) continue;
       Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, item.rx, item.yaw, item.rz, item.sx, item.sy, item.sz);
-
-      if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
-      if (u.uFactionPrimary) gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
-      if (u.uFactionSecondary) gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
-      if (u.uFactionAccent) gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
-      if (u.uHitFlash) gl.uniform1f(u.uHitFlash, item.hitFlash);
-      if (u.uEmissiveBoost) gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
-      if (u.uBuildProgress) gl.uniform1f(u.uBuildProgress, item.buildProgress);
-      if (u.uEntitySnow)
-        gl.uniform1f(u.uEntitySnow, this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0);
-      if (u.uTint) gl.uniform3f(u.uTint, 1, 1, 1);
-      if (u.uVetRank) gl.uniform1f(u.uVetRank, item.vetRank);
-      if (u.uVetTrimColor) gl.uniform3f(u.uVetTrimColor, 0.0, 0.0, 0.0);
-      if (u.uStealthFade) gl.uniform1f(u.uStealthFade, item.stealthFade);
-
+      const fc = item.factionColors;
       const parts = item.model.parts;
       for (let p = 0; p < parts.length; p++) {
         const part = parts[p];
-        if (!part?.vao || !part.indexCount) continue;
+        if (!part?.indexCount) continue;
         this._computePartMatrix(this._worldPartMat, this._modelMat, part, item, time);
-        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
-        if (u.uNormalMat) gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(this._worldPartMat));
-        gl.bindVertexArray(part.vao);
-        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
-        if (this.renderer?._stats) {
-          this.renderer._stats.drawCalls++;
-          this.renderer._stats.triangles += part.indexCount / 3;
+        const batch = canInstance
+          ? getOrCreateSharedPartBatch(this._partBatches, part as NormalizedWave2Part & { indexCount: number })
+          : null;
+        if (!batch) {
+          if (part.vao) {
+            let wm = this._worldPartMatsScratch[fbIdx];
+            if (!wm) {
+              wm = new Float32Array(16);
+              this._worldPartMatsScratch[fbIdx] = wm;
+            }
+            wm.set(this._worldPartMat);
+            fbIdx++;
+            this._fallbackGbufParts.push({ item, part, worldMat: wm });
+          }
+          continue;
         }
+        const idx = batch.gbufCount;
+        const data = ensurePartGbufStorage(gl, batch, idx + 1);
+        packPartGbufInstance(
+          data,
+          idx,
+          this._worldPartMat,
+          fc.primary,
+          item.objectId,
+          fc.secondary,
+          item.hitFlash,
+          fc.accent,
+          item.emissiveBoost,
+          1.0,
+          1.0,
+          1.0,
+          item.buildProgress,
+          0.0,
+          0.0,
+          0.0,
+          item.vetRank,
+          entitySnow,
+          item.stealthFade
+        );
+        if (idx === 0) this._activeGbufBatches.push(batch);
+        batch.gbufCount = idx + 1;
       }
     }
-    gl.bindVertexArray(null);
+
+    if (this._activeGbufBatches.length > 0 && iProg) {
+      gl.useProgram(iProg);
+      this._bindLightingUniforms(iProg, vp, camera, time, sim);
+      flushGbufPartBatches(gl, this._activeGbufBatches, this.renderer?._stats);
+    }
+
+    if (this._fallbackGbufParts.length > 0 && mProg) {
+      const u = mProg._uniforms ?? {};
+      gl.useProgram(mProg);
+      this._bindLightingUniforms(mProg, vp, camera, time, sim);
+      if (u.uEntitySnow) gl.uniform1f(u.uEntitySnow, entitySnow);
+      if (u.uTint) gl.uniform3f(u.uTint, 1, 1, 1);
+      if (u.uVetTrimColor) gl.uniform3f(u.uVetTrimColor, 0.0, 0.0, 0.0);
+
+      for (let f = 0; f < this._fallbackGbufParts.length; f++) {
+        const entry = this._fallbackGbufParts[f];
+        const item = entry.item;
+        if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
+        if (u.uFactionPrimary) gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
+        if (u.uFactionSecondary) gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
+        if (u.uFactionAccent) gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
+        if (u.uHitFlash) gl.uniform1f(u.uHitFlash, item.hitFlash);
+        if (u.uEmissiveBoost) gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
+        if (u.uBuildProgress) gl.uniform1f(u.uBuildProgress, item.buildProgress);
+        if (u.uVetRank) gl.uniform1f(u.uVetRank, item.vetRank);
+        if (u.uStealthFade) gl.uniform1f(u.uStealthFade, item.stealthFade);
+        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, entry.worldMat);
+        if (u.uNormalMat) gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(entry.worldMat));
+        gl.bindVertexArray(entry.part.vao ?? null);
+        gl.drawElements(gl.TRIANGLES, entry.part.indexCount || 0, entry.part.indexType || gl.UNSIGNED_INT, 0);
+        if (this.renderer?._stats && entry.part.indexCount) {
+          this.renderer._stats.drawCalls++;
+          this.renderer._stats.triangles += entry.part.indexCount / 3;
+        }
+      }
+      this._fallbackGbufParts.length = 0;
+      gl.bindVertexArray(null);
+    }
   }
 
   // ---- Dynamic FX Batch Builders ----
@@ -3158,9 +3560,15 @@ export class Wave2Renderer {
 
     // 7. Units: Ripple Wakes, Veterancy Chevrons, Concealed Silhouette Fade, Tow-Rig Tether, Leviathan Halo
     const units = sim.units || [];
-    const unitById = new Map();
-    for (let i = 0; i < units.length; i++) {
-      if (units[i]?.id != null) unitById.set(units[i].id, units[i]);
+    let unitById: Map<string | number, any>;
+    if (sim.unitById && typeof sim.unitById.get === 'function') {
+      unitById = sim.unitById;
+    } else {
+      unitById = this._unitByIdScratch;
+      unitById.clear();
+      for (let i = 0; i < units.length; i++) {
+        if (units[i]?.id != null) unitById.set(units[i].id, units[i]);
+      }
     }
 
     for (let i = 0; i < units.length; i++) {
@@ -3749,15 +4157,10 @@ export class Wave2Renderer {
 
     const bounds = this._computeCullBounds(camera);
     const buildings = sim?.buildings || [];
-    const domes: Array<{
-      wx: number;
-      wy: number;
-      wz: number;
-      radius: number;
-      ratio: number;
-      hitPulse: number;
-      color: Wave2RgbColor;
-    }> = [];
+    const domes = (this._domeActive ??= []);
+    const domePool = (this._domePool ??= []);
+    domes.length = 0;
+    let poolIdx = 0;
 
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
@@ -3774,15 +4177,21 @@ export class Wave2Renderer {
         continue;
       }
       if (!this._isExplored(sim, bx, bz)) continue;
-      domes.push({
-        wx: bx,
-        wy: (b.y ?? this._sampleHeight(sim, bx, bz)) - 0.25,
-        wz: bz,
-        radius: rad,
-        ratio: clamp(shieldHp / maxShieldHp, 0, 1),
-        hitPulse: clamp(b.shieldHitFlash ?? b.hitFlash ?? 0, 0, 1),
-        color: this._getTeamColors(sim, b.team).secondary,
-      });
+      let entry = domePool[poolIdx];
+      const col = this._getTeamColors(sim, b.team).secondary;
+      if (!entry) {
+        entry = { wx: 0, wy: 0, wz: 0, radius: 0, ratio: 0, hitPulse: 0, color: col };
+        domePool[poolIdx] = entry;
+      }
+      poolIdx++;
+      entry.wx = bx;
+      entry.wy = (b.y ?? this._sampleHeight(sim, bx, bz)) - 0.25;
+      entry.wz = bz;
+      entry.radius = rad;
+      entry.ratio = clamp(shieldHp / maxShieldHp, 0, 1);
+      entry.hitPulse = clamp(b.shieldHitFlash ?? b.hitFlash ?? 0, 0, 1);
+      entry.color = col;
+      domes.push(entry);
     }
 
     if (domes.length === 0) return;
@@ -3794,23 +4203,29 @@ export class Wave2Renderer {
     const hasDepth = Boolean(gbufferRt1 && camera?.view);
 
     gl.useProgram(prog);
-    if (u.uViewProj && vp) gl.uniformMatrix4fv(u.uViewProj, false, vp);
-    if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera?.view || this._identityMat);
-    if (u.uCameraPos) gl.uniform3fv(u.uCameraPos, camera?.eye || this._fallbackCamera.eye);
+    const activeCam = camera || this._fallbackCamera;
+    const uboOk = Boolean(prog._hasCommonLightingUbo && this.renderer?._syncCommonLightingUbo?.(activeCam, time));
     if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
-    if (u.uTime) gl.uniform1f(u.uTime, time);
     if (u.uSkipDepthTest) gl.uniform1f(u.uSkipDepthTest, hasDepth ? 0.0 : 1.0);
-    const hdrActive = Boolean(this.renderer?.hdrActive);
-    const hdrP3 = Boolean(hdrActive && this.renderer?.hdrColorSpace === 'display-p3-linear');
-    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrActive ? 1.0 : 0.0);
-    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, hdrP3 ? 1.0 : 0.0);
+    if (!uboOk) {
+      if (u.uViewProj && vp) gl.uniformMatrix4fv(u.uViewProj, false, vp);
+      if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera?.view || this._identityMat);
+      if (u.uCameraPos) gl.uniform3fv(u.uCameraPos, camera?.eye || this._fallbackCamera.eye);
+      if (u.uTime) gl.uniform1f(u.uTime, time);
+      const hdrActive = Boolean(this.renderer?.hdrActive);
+      const hdrP3 = Boolean(hdrActive && this.renderer?.hdrColorSpace === 'display-p3-linear');
+      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrActive ? 1.0 : 0.0);
+      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, hdrP3 ? 1.0 : 0.0);
+    }
 
     if (hasDepth && gbufferRt1 && u.uDepthTex) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, gbufferRt1);
-      gl.uniform1i(u.uDepthTex, 0);
+      setStaticSampler(gl, prog, 'uDepthTex', u.uDepthTex, 0);
     }
 
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
     gl.bindVertexArray(this._domeMesh.vao);
     for (let i = 0; i < domes.length; i++) {
       const d = domes[i];
@@ -3827,6 +4242,7 @@ export class Wave2Renderer {
       }
     }
     gl.bindVertexArray(null);
+    gl.disable(gl.CULL_FACE);
   }
 
   drawComposite(
@@ -3862,30 +4278,37 @@ export class Wave2Renderer {
       const gbufferRt1 = this.renderer?.gbuffer?.rt1 ?? null;
       const hasDepth = Boolean(gbufferRt1 && view);
       gl.useProgram(prog);
-      if (u.uViewProj && vp) gl.uniformMatrix4fv(u.uViewProj, false, vp);
-      if (u.uView) gl.uniformMatrix4fv(u.uView, false, view || this._identityMat);
+      const activeCam = camera || this._fallbackCamera;
+      const uboOk = Boolean(prog._hasCommonLightingUbo && this.renderer?._syncCommonLightingUbo?.(activeCam, time));
       if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
-      if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
-      if (u.uTime) gl.uniform1f(u.uTime, time);
       if (u.uSkipDepthTest) gl.uniform1f(u.uSkipDepthTest, hasDepth ? 0.0 : 1.0);
-      const hdrActive = Boolean(this.renderer?.hdrActive);
-      const hdrP3 = Boolean(hdrActive && this.renderer?.hdrColorSpace === 'display-p3-linear');
-      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrActive ? 1.0 : 0.0);
-      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, hdrP3 ? 1.0 : 0.0);
+      if (!uboOk) {
+        if (u.uViewProj && vp) gl.uniformMatrix4fv(u.uViewProj, false, vp);
+        if (u.uView) gl.uniformMatrix4fv(u.uView, false, view || this._identityMat);
+        if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
+        if (u.uTime) gl.uniform1f(u.uTime, time);
+        const hdrActive = Boolean(this.renderer?.hdrActive);
+        const hdrP3 = Boolean(hdrActive && this.renderer?.hdrColorSpace === 'display-p3-linear');
+        if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrActive ? 1.0 : 0.0);
+        if (u.uHdrP3) gl.uniform1f(u.uHdrP3, hdrP3 ? 1.0 : 0.0);
+        const mapWorldSize = this.renderer?.mapWorldSize || (sim?.map?.size || MAP_SIZE) * TILE_SIZE;
+        if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, mapWorldSize);
+        if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, this.renderer?.fogTex && !this.renderer?.ignoreFog ? 0.0 : 1.0);
+      } else {
+        // Standalone drawComposite without fogTex still needs uIgnoreFog = 1 if renderer fogTex absent
+        if (!this.renderer?.fogTex && u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, 1.0);
+      }
 
       if (hasDepth && gbufferRt1 && u.uDepthTex) {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, gbufferRt1);
-        gl.uniform1i(u.uDepthTex, 0);
+        setStaticSampler(gl, prog, 'uDepthTex', u.uDepthTex, 0);
       }
       const fogTex = this.renderer?.fogTex ?? null;
-      const mapWorldSize = this.renderer?.mapWorldSize || (sim?.map?.size || MAP_SIZE) * TILE_SIZE;
-      if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, mapWorldSize);
-      if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, fogTex && !this.renderer?.ignoreFog ? 0.0 : 1.0);
       if (fogTex && u.uFogTex) {
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, fogTex);
-        gl.uniform1i(u.uFogTex, 1);
+        setStaticSampler(gl, prog, 'uFogTex', u.uFogTex, 1);
       }
 
       gl.bindVertexArray(this.fxBatch.vao);
@@ -3930,7 +4353,16 @@ export class Wave2Renderer {
 
   dispose(freeGpu = true): void {
     const gl = this.gl;
-    if (freeGpu && gl && !gl.isContextLost?.()) {
+    const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
+    disposeSharedPartBatches(gl, this._partBatches, canFree);
+    this._activeShadowBatches.length = 0;
+    this._activeGbufBatches.length = 0;
+    this._fallbackShadowParts.length = 0;
+    this._fallbackGbufParts.length = 0;
+    this._drawItemsActive.length = 0;
+    this._collectedSeq = -1;
+    this._collectedSim = null;
+    if (canFree && gl) {
       if (this._waterMesh) {
         destroyMesh(gl, this._waterMesh);
       }
@@ -3955,6 +4387,9 @@ export class Wave2Renderer {
     this.fxBatch = null;
     this._waterMesh = null;
     this._waterTileCount = 0;
+    this._waterMapSize = 0;
+    this._waterRowIndexOffset = null;
+    this._waterRowIndexCount = null;
     this._lastMapRef = null;
     this._lastMapSeed = null;
     this._domeMesh = null;

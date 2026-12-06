@@ -1009,9 +1009,10 @@ test('HtmlSignageAtlas falls back to Canvas2D, extracts disaster/prop-HP state; 
     });
     assert.deepEqual(sdrRes, { hdrActive: false, colorSpace: 'srgb', storageFormat: 'RGBA8' });
 
-    assert.match(COMPOSITE_FS, /uniform\s+float\s+uHdrEnabled/);
+    assert.match(COMPOSITE_FS, /layout\s*\(\s*std140\s*\)\s*uniform\s+CommonLighting/);
+    assert.match(COMPOSITE_FS, /#define\s+uHdrEnabled\b/);
     assert.match(COMPOSITE_FS, /uniform\s+float\s+uHdrPeak/);
-    assert.match(COMPOSITE_FS, /uniform\s+float\s+uHdrP3/);
+    assert.match(COMPOSITE_FS, /#define\s+uHdrP3\b/);
 
     // 3. ShaderRegistry deduplication + compileProgramsAsync (KHR_parallel_shader_compile + fallback)
     const reg = new ShaderRegistry(mockGl);
@@ -1515,7 +1516,7 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
 
   assert.match(RT_GI_FS, /uniform\s+vec4\s+uCursorLightScreen/);
   assert.match(RT_GI_FS, /uniform\s+vec3\s+uCursorLightColor/);
-  assert.match(RT_GI_FS, /uniform\s+float\s+uHdrEnabled/);
+  assert.match(RT_GI_FS, /#define\s+uHdrEnabled\b/);
   assert.match(RT_GI_FS, /uNormalDepthIdTex/);
 
   gov.destroy();

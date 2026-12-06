@@ -405,9 +405,15 @@ const SPRITE_SUBTYPE_FLAG: Record<EmissiveSpriteKind, number> = {
  */
 export function collectEmissiveSpriteCandidates(
   staticProps: readonly PropInstanceLike[] | null | undefined,
-  options: EmissiveSpriteCollectOptions = {}
+  options: EmissiveSpriteCollectOptions & {
+    out?: EmissiveSpriteInstance[] | null;
+    pool?: EmissiveSpriteInstance[] | null;
+  } = {}
 ): EmissiveSpriteInstance[] {
-  if (!Array.isArray(staticProps) || staticProps.length === 0) return [];
+  const out: EmissiveSpriteInstance[] = options.out ?? [];
+  out.length = 0;
+  if (!Array.isArray(staticProps) || staticProps.length === 0) return out;
+  const pool = options.pool ?? null;
   const reliefLevel = Math.max(0, Math.floor(options.reliefLevel ?? 0));
   const heroOnly = reliefLevel >= 4;
   const shedHalfNonHero = reliefLevel >= 2 && !heroOnly;
@@ -418,8 +424,8 @@ export function collectEmissiveSpriteCandidates(
   const sampleH = options.sampleTerrainHeight ?? null;
 
   const sources = getStaticFxSources(staticProps, null, _spriteSourceCache).sprites;
-  const out: EmissiveSpriteInstance[] = [];
   let nonHeroSeen = 0;
+  let poolCursor = 0;
 
   for (let k = 0; k < sources.length && out.length < maxSprites; k++) {
     const src = sources[k];
@@ -455,18 +461,54 @@ export function collectEmissiveSpriteCandidates(
     const ly = spec.dy * heightScale * sc;
     const lz = spec.dz * sc;
 
-    out.push({
-      x: wx + lx * cosY + lz * sinY,
-      y: wy + ly,
-      z: wz - lx * sinY + lz * cosY,
-      size: spec.size * sc,
-      emissive: spec.emissive,
-      kind: spec.kind,
-      color: spec.color,
-      // Beacons share their blink phase with the prop instance; the other kinds only flicker.
-      seed: spec.kind === 'beacon' ? beaconBlinkPhase(wx, wz) : (p.seed ?? i * 1.37 + wx * 0.19 + wz * 0.23),
-      hero: spec.hero,
-    });
+    const sx = wx + lx * cosY + lz * sinY;
+    const sy = wy + ly;
+    const sz = wz - lx * sinY + lz * cosY;
+    const sSize = spec.size * sc;
+    const sSeed = spec.kind === 'beacon' ? beaconBlinkPhase(wx, wz) : (p.seed ?? i * 1.37 + wx * 0.19 + wz * 0.23);
+
+    if (pool) {
+      let slot = pool[poolCursor];
+      if (!slot) {
+        slot = {
+          x: sx,
+          y: sy,
+          z: sz,
+          size: sSize,
+          emissive: spec.emissive,
+          kind: spec.kind,
+          color: spec.color,
+          seed: sSeed,
+          hero: spec.hero,
+        };
+        pool[poolCursor] = slot;
+      } else {
+        slot.x = sx;
+        slot.y = sy;
+        slot.z = sz;
+        slot.size = sSize;
+        slot.emissive = spec.emissive;
+        slot.kind = spec.kind;
+        slot.color = spec.color;
+        slot.seed = sSeed;
+        slot.hero = spec.hero;
+      }
+      poolCursor++;
+      out.push(slot);
+    } else {
+      out.push({
+        x: sx,
+        y: sy,
+        z: sz,
+        size: sSize,
+        emissive: spec.emissive,
+        kind: spec.kind,
+        color: spec.color,
+        // Beacons share their blink phase with the prop instance; the other kinds only flicker.
+        seed: sSeed,
+        hero: spec.hero,
+      });
+    }
   }
   return out;
 }
@@ -479,25 +521,56 @@ export function collectEmissiveSpriteCandidates(
  * Columns read from `sim.buildings` follow live vision (`isWorldVisible`). A site's column goes
  * out with its nucleus prop (`propIds[0]`).
  */
+const HERO_SMOKE_REFINERY_COL: readonly [number, number, number] = [0.24, 0.23, 0.26];
+
 function pushSmokeColumn(
   out: HeroSmokeColumnInstance[],
+  pool: HeroSmokeColumnInstance[] | null,
   minX: number,
   maxX: number,
   minZ: number,
   maxZ: number,
   minDistSq: number,
-  col: HeroSmokeColumnInstance,
+  x: number,
+  y: number,
+  z: number,
+  width: number,
+  height: number,
+  kind: HeroSmokeColumnInstance['kind'],
+  color: readonly [number, number, number],
+  emberIntensity: number,
+  seed: number,
   fogTest: ((wx: number, wz: number) => boolean) | null | undefined
 ): void {
   if (out.length >= MAX_SMOKE_COLUMNS) return;
-  if (col.x < minX || col.x > maxX || col.z < minZ || col.z > maxZ) return;
-  if (fogTest && !fogTest(col.x, col.z)) return;
+  if (x < minX || x > maxX || z < minZ || z > maxZ) return;
+  if (fogTest && !fogTest(x, z)) return;
   for (let i = 0; i < out.length; i++) {
-    const dx = col.x - out[i].x;
-    const dz = col.z - out[i].z;
+    const dx = x - out[i].x;
+    const dz = z - out[i].z;
     if (dx * dx + dz * dz < minDistSq) return;
   }
-  out.push(col);
+  const idx = out.length;
+  if (pool) {
+    let slot = pool[idx];
+    if (!slot) {
+      slot = { x, y, z, width, height, kind, color, emberIntensity, seed };
+      pool[idx] = slot;
+    } else {
+      slot.x = x;
+      slot.y = y;
+      slot.z = z;
+      slot.width = width;
+      slot.height = height;
+      slot.kind = kind;
+      slot.color = color;
+      slot.emberIntensity = emberIntensity;
+      slot.seed = seed;
+    }
+    out[idx] = slot;
+  } else {
+    out.push({ x, y, z, width, height, kind, color, emberIntensity, seed });
+  }
 }
 
 function isSmokeNucleusLit(
@@ -511,6 +584,7 @@ function isSmokeNucleusLit(
 
 function pushSmokeSource(
   out: HeroSmokeColumnInstance[],
+  pool: HeroSmokeColumnInstance[] | null,
   minX: number,
   maxX: number,
   minZ: number,
@@ -523,22 +597,21 @@ function pushSmokeSource(
   const gy = src.baseY ?? (sampleTerrainHeight ? sampleTerrainHeight(src.x, src.z) : 0);
   pushSmokeColumn(
     out,
+    pool,
     minX,
     maxX,
     minZ,
     maxZ,
     minDistSq,
-    {
-      x: src.x,
-      y: gy + src.offY,
-      z: src.z,
-      width: src.width,
-      height: src.height,
-      kind: src.kind,
-      color: src.color,
-      emberIntensity: src.emberIntensity,
-      seed: src.seed,
-    },
+    src.x,
+    gy + src.offY,
+    src.z,
+    src.width,
+    src.height,
+    src.kind,
+    src.color,
+    src.emberIntensity,
+    src.seed,
     isWorldExplored
   );
 }
@@ -549,9 +622,13 @@ export function collectHeroSmokeColumns(
   camBounds: CullBounds | null | undefined,
   isWorldExplored?: ((wx: number, wz: number) => boolean) | null,
   sampleTerrainHeight?: ((wx: number, wz: number) => number) | null,
-  isWorldVisible?: ((wx: number, wz: number) => boolean) | null
+  isWorldVisible?: ((wx: number, wz: number) => boolean) | null,
+  outArg?: HeroSmokeColumnInstance[] | null,
+  poolArg?: HeroSmokeColumnInstance[] | null
 ): HeroSmokeColumnInstance[] {
-  const out: HeroSmokeColumnInstance[] = [];
+  const out: HeroSmokeColumnInstance[] = outArg ?? [];
+  out.length = 0;
+  const pool = poolArg ?? null;
   const spanX = camBounds ? Math.max(48, camBounds.maxX - camBounds.minX) : 96;
   const spanZ = camBounds ? Math.max(48, camBounds.maxZ - camBounds.minZ) : 96;
   const marginX = spanX * 1.25;
@@ -569,14 +646,14 @@ export function collectHeroSmokeColumns(
   for (let i = 0; i < sources.propSmoke.length && out.length < MAX_SMOKE_COLUMNS; i++) {
     const src = sources.propSmoke[i];
     if (!isSmokeNucleusLit(src, isWorldVisible)) continue;
-    pushSmokeSource(out, minX, maxX, minZ, maxZ, minDistSq, src, sampleTerrainHeight, isWorldExplored);
+    pushSmokeSource(out, pool, minX, maxX, minZ, maxZ, minDistSq, src, sampleTerrainHeight, isWorldExplored);
   }
 
   // 2. Scene sites (refinery_flare_works / crashed_ship), gated on their nucleus prop
   for (let i = 0; i < sources.siteSmoke.length && out.length < MAX_SMOKE_COLUMNS; i++) {
     const src = sources.siteSmoke[i];
     if (!isSmokeNucleusLit(src, isWorldVisible)) continue;
-    pushSmokeSource(out, minX, maxX, minZ, maxZ, minDistSq, src, sampleTerrainHeight, isWorldExplored);
+    pushSmokeSource(out, pool, minX, maxX, minZ, maxZ, minDistSq, src, sampleTerrainHeight, isWorldExplored);
   }
 
   // 3. Player refinery buildings (live vision)
@@ -590,22 +667,21 @@ export function collectHeroSmokeColumns(
       const by = b.y ?? (sampleTerrainHeight ? sampleTerrainHeight(bx, bz) : 0);
       pushSmokeColumn(
         out,
+        pool,
         minX,
         maxX,
         minZ,
         maxZ,
         minDistSq,
-        {
-          x: bx,
-          y: by + 3.8,
-          z: bz,
-          width: 2.1,
-          height: 15.0,
-          kind: 'refinery',
-          color: [0.24, 0.23, 0.26],
-          emberIntensity: 0.95,
-          seed: (b.id ?? i) * 1.41,
-        },
+        bx,
+        by + 3.8,
+        bz,
+        2.1,
+        15.0,
+        'refinery',
+        HERO_SMOKE_REFINERY_COL,
+        0.95,
+        (b.id ?? i) * 1.41,
         isWorldVisible
       );
     }
@@ -625,7 +701,14 @@ interface PreBloomCallbackCache {
   isWorldVis: (wx: number, wz: number) => boolean;
   isWorldExplored: (wx: number, wz: number) => boolean;
   sampleH: (wx: number, wz: number) => number;
-  spriteOpts: EmissiveSpriteCollectOptions;
+  smokeOut: HeroSmokeColumnInstance[];
+  smokePool: HeroSmokeColumnInstance[];
+  spriteOut: EmissiveSpriteInstance[];
+  spritePool: EmissiveSpriteInstance[];
+  spriteOpts: EmissiveSpriteCollectOptions & {
+    out?: EmissiveSpriteInstance[];
+    pool?: EmissiveSpriteInstance[];
+  };
 }
 
 const _preBloomBatchByCtx = new WeakMap<object, PreBloomBatchState>();
@@ -637,18 +720,26 @@ function getPreBloomCallbacks(
 ): PreBloomCallbackCache {
   let cache = _preBloomCallbacksByCtx.get(ctx);
   if (!cache) {
+    const spriteOut: EmissiveSpriteInstance[] = [];
+    const spritePool: EmissiveSpriteInstance[] = [];
     const entry: PreBloomCallbackCache = {
       sim,
       isWorldVis: (wx: number, wz: number): boolean => ctx._isWorldVisible(entry.sim, wx, wz),
       isWorldExplored: (wx: number, wz: number): boolean =>
         ctx._isBuildingExplored(entry.sim, Math.floor(wx / TILE_SIZE), Math.floor(wz / TILE_SIZE), 1, 1),
       sampleH: (wx: number, wz: number): number => ctx.sampleTerrainHeight(wx, wz),
+      smokeOut: [],
+      smokePool: [],
+      spriteOut,
+      spritePool,
       spriteOpts: {
         reliefLevel: 0,
         camBounds: null,
         isWorldExplored: null,
         isWorldVisible: null,
         sampleTerrainHeight: null,
+        out: spriteOut,
+        pool: spritePool,
       },
     };
     entry.spriteOpts.isWorldExplored = entry.isWorldExplored;
@@ -1772,7 +1863,9 @@ export const fxPassMethods = {
       camBounds,
       cb.isWorldExplored,
       cb.sampleH,
-      cb.isWorldVis
+      cb.isWorldVis,
+      cb.smokeOut,
+      cb.smokePool
     );
     const sprites = collectEmissiveSpriteCandidates(this.staticProps, cb.spriteOpts);
 

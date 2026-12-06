@@ -9,7 +9,7 @@ import { PALETTE, getPalette } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
 import { getStarlinkPositions } from '../../game/sim/buildingsAndPowers.js';
 import { LAUNCHPAD_STACK } from '../../game/launchpadStack.js';
-import { VERTEX_STRIDE_FLOATS } from '../gl.js';
+import { VERTEX_STRIDE_FLOATS, setStaticSampler } from '../gl.js';
 import { getRememberedSalvageNode, getRememberedScrapField } from '../../game/fogMemory.js';
 import {
   isEnemySleeperHiddenToViewer,
@@ -866,30 +866,29 @@ export const fxPrimitivesMethods = {
         const bz = numVal(b.z, 0);
         const vyOff = 1.6 + this._randP() * 3.4;
         const ang = this._randP() * Math.PI * 2;
-        this._pushParticle({
-          kind: 'smoke',
-          x: bx + Math.cos(ang) * 0.45,
-          y: (b.y ?? this.sampleTerrainHeight(bx, bz)) + vyOff,
-          z: bz + Math.sin(ang) * 0.45,
-          vx: Math.cos(ang) * 0.55 + 0.35,
-          vy: 0.45 + this._randP() * 0.45,
-          vz: Math.sin(ang) * 0.55,
-          size: 0.28,
-          endSize: 0.95,
-          life: 0.95,
-          maxLife: 0.95,
-          gravity: -0.2,
-          drag: 1.6,
-          bounce: 0.0,
-          rot: this._randP() * Math.PI * 2,
-          vrot: 1.2,
-          r: 0.86,
-          g: 0.94,
-          b: 1.0,
-          emissive: 0.45,
-          alpha: 0.3,
-          fxMode: 1.0,
-        });
+        this._emitPooledParticle(
+          'smoke',
+          bx + Math.cos(ang) * 0.45,
+          (b.y ?? this.sampleTerrainHeight(bx, bz)) + vyOff,
+          bz + Math.sin(ang) * 0.45,
+          Math.cos(ang) * 0.55 + 0.35,
+          0.45 + this._randP() * 0.45,
+          Math.sin(ang) * 0.55,
+          0.28,
+          0.95,
+          0.95,
+          -0.2,
+          1.6,
+          0.0,
+          this._randP() * Math.PI * 2,
+          1.2,
+          0.86,
+          0.94,
+          1.0,
+          0.45,
+          0.3,
+          1.0
+        );
       }
     }
 
@@ -968,30 +967,29 @@ export const fxPrimitivesMethods = {
           1
         );
         if (this._randP() < 0.65) {
-          this._pushParticle({
-            kind: 'spark',
-            x: bx + (this._randP() - 0.5) * 0.7,
-            y: by + (this._randP() - 0.5) * 0.4,
-            z: bz + (this._randP() - 0.5) * 0.7,
-            vx: ux * (2.2 + this._randP() * 2.5) + (this._randP() - 0.5) * 1.4,
-            vy: 1.8 + this._randP() * 2.2,
-            vz: uz * (2.2 + this._randP() * 2.5) + (this._randP() - 0.5) * 1.4,
-            size: 0.24,
-            endSize: 0.05,
-            life: 0.48,
-            maxLife: 0.48,
-            gravity: 1.5,
-            drag: 1.4,
-            bounce: 0,
-            rot: 0,
-            vrot: 4.0,
-            r: 1.0,
-            g: 0.52,
-            b: 0.14,
-            emissive: 3.0,
-            alpha: 0.9 * pScale,
-            fxMode: 1.0,
-          });
+          this._emitPooledParticle(
+            'spark',
+            bx + (this._randP() - 0.5) * 0.7,
+            by + (this._randP() - 0.5) * 0.4,
+            bz + (this._randP() - 0.5) * 0.7,
+            ux * (2.2 + this._randP() * 2.5) + (this._randP() - 0.5) * 1.4,
+            1.8 + this._randP() * 2.2,
+            uz * (2.2 + this._randP() * 2.5) + (this._randP() - 0.5) * 1.4,
+            0.24,
+            0.05,
+            0.48,
+            1.5,
+            1.4,
+            0,
+            0,
+            4.0,
+            1.0,
+            0.52,
+            0.14,
+            3.0,
+            0.9 * pScale,
+            1.0
+          );
         }
         return;
       }
@@ -1062,58 +1060,56 @@ export const fxPrimitivesMethods = {
       if (this._randP() < 0.72 * thr) {
         const ang = this._randP() * Math.PI * 2;
         const radSpd = 0.6 + this._randP() * 2.2;
-        this._pushParticle({
-          kind: 'spark',
-          x: stage.x + (this._randP() - 0.5) * 0.5,
-          y: Math.max(groundY + 0.3, stage.y + ey * 0.4),
-          z: stage.z + (this._randP() - 0.5) * 0.5,
-          vx: ex * 3.5 + Math.cos(ang) * radSpd,
-          vy: ey * 3.5,
-          vz: ez * 3.5 + Math.sin(ang) * radSpd,
-          size: 0.26,
-          endSize: 0.08,
-          life: 0.4,
-          maxLife: 0.4,
-          gravity: 3.0,
-          drag: 1.8,
-          bounce: 0.25,
-          rot: this._randP() * Math.PI * 2,
-          vrot: 5.0,
-          r: coreCol[0],
-          g: coreCol[1],
-          b: coreCol[2],
-          emissive: 2.8,
-          alpha: 0.95,
-          fxMode: 1.0,
-        });
+        this._emitPooledParticle(
+          'spark',
+          stage.x + (this._randP() - 0.5) * 0.5,
+          Math.max(groundY + 0.3, stage.y + ey * 0.4),
+          stage.z + (this._randP() - 0.5) * 0.5,
+          ex * 3.5 + Math.cos(ang) * radSpd,
+          ey * 3.5,
+          ez * 3.5 + Math.sin(ang) * radSpd,
+          0.26,
+          0.08,
+          0.4,
+          3.0,
+          1.8,
+          0.25,
+          this._randP() * Math.PI * 2,
+          5.0,
+          coreCol[0],
+          coreCol[1],
+          coreCol[2],
+          2.8,
+          0.95,
+          1.0
+        );
       }
       if (!isVac && alt < 10.0 && this._randP() < 0.6 * thr) {
         const ang = this._randP() * Math.PI * 2;
         const radSpd = 2.4 + this._randP() * 3.4;
-        this._pushParticle({
-          kind: 'smoke',
-          x: stage.x + Math.cos(ang) * 0.4,
-          y: groundY + 0.6,
-          z: stage.z + Math.sin(ang) * 0.4,
-          vx: Math.cos(ang) * radSpd,
-          vy: 0.8 + this._randP() * 1.3,
-          vz: Math.sin(ang) * radSpd,
-          size: 0.95,
-          endSize: 2.35,
-          life: 0.85,
-          maxLife: 0.85,
-          gravity: -0.5,
-          drag: 2.4,
-          bounce: 0.1,
-          rot: this._randP() * Math.PI * 2,
-          vrot: 1.6,
-          r: 0.82,
-          g: 0.84,
-          b: 0.88,
-          emissive: 0.3,
-          alpha: 0.42,
-          fxMode: 1.0,
-        });
+        this._emitPooledParticle(
+          'smoke',
+          stage.x + Math.cos(ang) * 0.4,
+          groundY + 0.6,
+          stage.z + Math.sin(ang) * 0.4,
+          Math.cos(ang) * radSpd,
+          0.8 + this._randP() * 1.3,
+          Math.sin(ang) * radSpd,
+          0.95,
+          2.35,
+          0.85,
+          -0.5,
+          2.4,
+          0.1,
+          this._randP() * Math.PI * 2,
+          1.6,
+          0.82,
+          0.84,
+          0.88,
+          0.3,
+          0.42,
+          1.0
+        );
       }
     };
 
@@ -1204,30 +1200,29 @@ export const fxPrimitivesMethods = {
               ? LAUNCHPAD_STACK.shipHoverY + LAUNCHPAD_STACK.shipPinY
               : LAUNCHPAD_STACK.boosterHoverY + LAUNCHPAD_STACK.boosterPinY);
           const ang = this._randP() * Math.PI * 2;
-          this._pushParticle({
-            kind: 'spark',
-            x: (r.padX ?? r.x) + (this._randP() - 0.5) * 0.9,
-            y: cy + (this._randP() - 0.5) * 0.4,
-            z: (r.padZ ?? r.z) + (this._randP() - 0.5) * 0.9,
-            vx: Math.cos(ang) * (1.5 + this._randP() * 2.5),
-            vy: 0.6 + this._randP() * 1.4,
-            vz: Math.sin(ang) * (1.5 + this._randP() * 2.5),
-            size: 0.24,
-            endSize: 0.05,
-            life: 0.38,
-            maxLife: 0.38,
-            gravity: 4.5,
-            drag: 1.8,
-            bounce: 0.2,
-            rot: 0,
-            vrot: 6,
-            r: 1.0,
-            g: 0.85,
-            b: 0.32,
-            emissive: 3.2,
-            alpha: 0.95,
-            fxMode: 1.0,
-          });
+          this._emitPooledParticle(
+            'spark',
+            (r.padX ?? r.x) + (this._randP() - 0.5) * 0.9,
+            cy + (this._randP() - 0.5) * 0.4,
+            (r.padZ ?? r.z) + (this._randP() - 0.5) * 0.9,
+            Math.cos(ang) * (1.5 + this._randP() * 2.5),
+            0.6 + this._randP() * 1.4,
+            Math.sin(ang) * (1.5 + this._randP() * 2.5),
+            0.24,
+            0.05,
+            0.38,
+            4.5,
+            1.8,
+            0.2,
+            0,
+            6,
+            1.0,
+            0.85,
+            0.32,
+            3.2,
+            0.95,
+            1.0
+          );
         }
       }
 
@@ -1336,56 +1331,54 @@ export const fxPrimitivesMethods = {
 
         // Trailing ember sparks + fiery smoke plumes shedding off the heat shield
         if (this._randP() < 0.82) {
-          this._pushParticle({
-            kind: 'spark',
-            x: bx + (this._randP() - 0.5) * 0.9,
-            y: by + (this._randP() - 0.5) * 0.9,
-            z: bz + (this._randP() - 0.5) * 0.9,
-            vx: tx * (3.2 + this._randP() * 4.8) + (this._randP() - 0.5) * 3.2,
-            vy: ty * (2.6 + this._randP() * 3.6) + (this._randP() - 0.5) * 2.2,
-            vz: tz * (3.2 + this._randP() * 4.8) + (this._randP() - 0.5) * 3.2,
-            size: 0.3,
-            endSize: 0.06,
-            life: 0.6,
-            maxLife: 0.6,
-            gravity: 2.5,
-            drag: 1.4,
-            bounce: 0.0,
-            rot: this._randP() * Math.PI * 2,
-            vrot: 7.0,
-            r: 1.0,
-            g: 0.48 + this._randP() * 0.38,
-            b: 0.14,
-            emissive: 3.1,
-            alpha: 0.94 * fade,
-            fxMode: 1.0,
-          });
+          this._emitPooledParticle(
+            'spark',
+            bx + (this._randP() - 0.5) * 0.9,
+            by + (this._randP() - 0.5) * 0.9,
+            bz + (this._randP() - 0.5) * 0.9,
+            tx * (3.2 + this._randP() * 4.8) + (this._randP() - 0.5) * 3.2,
+            ty * (2.6 + this._randP() * 3.6) + (this._randP() - 0.5) * 2.2,
+            tz * (3.2 + this._randP() * 4.8) + (this._randP() - 0.5) * 3.2,
+            0.3,
+            0.06,
+            0.6,
+            2.5,
+            1.4,
+            0.0,
+            this._randP() * Math.PI * 2,
+            7.0,
+            1.0,
+            0.48 + this._randP() * 0.38,
+            0.14,
+            3.1,
+            0.94 * fade,
+            1.0
+          );
         }
         if (this._randP() < 0.45) {
-          this._pushParticle({
-            kind: 'smoke',
-            x: bx + tx * 2.2 + (this._randP() - 0.5) * 0.8,
-            y: by + ty * 2.2 + (this._randP() - 0.5) * 0.6,
-            z: bz + tz * 2.2 + (this._randP() - 0.5) * 0.8,
-            vx: tx * 1.4 + (this._randP() - 0.5) * 0.9,
-            vy: 0.6 + this._randP() * 0.9,
-            vz: tz * 1.4 + (this._randP() - 0.5) * 0.9,
-            size: 0.65,
-            endSize: 2.2,
-            life: 1.15,
-            maxLife: 1.15,
-            gravity: -0.35,
-            drag: 1.8,
-            bounce: 0.0,
-            rot: this._randP() * Math.PI * 2,
-            vrot: 1.8,
-            r: 0.72,
-            g: 0.34,
-            b: 0.18,
-            emissive: 0.6,
-            alpha: 0.36 * fade,
-            fxMode: 2.0,
-          });
+          this._emitPooledParticle(
+            'smoke',
+            bx + tx * 2.2 + (this._randP() - 0.5) * 0.8,
+            by + ty * 2.2 + (this._randP() - 0.5) * 0.6,
+            bz + tz * 2.2 + (this._randP() - 0.5) * 0.8,
+            tx * 1.4 + (this._randP() - 0.5) * 0.9,
+            0.6 + this._randP() * 0.9,
+            tz * 1.4 + (this._randP() - 0.5) * 0.9,
+            0.65,
+            2.2,
+            1.15,
+            -0.35,
+            1.8,
+            0.0,
+            this._randP() * Math.PI * 2,
+            1.8,
+            0.72,
+            0.34,
+            0.18,
+            0.6,
+            0.36 * fade,
+            2.0
+          );
         }
       }
     }
@@ -1622,30 +1615,29 @@ export const fxPrimitivesMethods = {
         const pCol = this._randP() > 0.45 ? fPal.core : fPal.primary;
         const maxLife = 0.34 + this._randP() * 0.28;
         const sz = teamFaction === 'glassbone' ? 0.19 : 0.15;
-        this._pushParticle({
-          kind: 'spark',
-          x: ix,
-          y: scanY + 0.08,
-          z: iz,
-          vx: Math.cos(ang) * spd,
+        this._emitPooledParticle(
+          'spark',
+          ix,
+          scanY + 0.08,
+          iz,
+          Math.cos(ang) * spd,
           vy,
-          vz: Math.sin(ang) * spd,
-          size: sz,
-          endSize: sz * 0.35,
-          life: maxLife,
+          Math.sin(ang) * spd,
+          sz,
+          sz * 0.35,
           maxLife,
           gravity,
-          drag: 1.4,
-          bounce: 0.25,
-          rot: this._randP() * Math.PI * 2,
-          vrot: 6.0,
-          r: pCol[0],
-          g: pCol[1],
-          b: pCol[2],
-          emissive: 2.2,
-          alpha: 0.95,
-          fxMode: 1.0,
-        });
+          1.4,
+          0.25,
+          this._randP() * Math.PI * 2,
+          6.0,
+          pCol[0],
+          pCol[1],
+          pCol[2],
+          2.2,
+          0.95,
+          1.0
+        );
       }
     }
   },
@@ -1829,17 +1821,20 @@ export const fxPrimitivesMethods = {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 
     gl.useProgram(prog);
-    gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
-    gl.uniformMatrix4fv(u.uView, false, camera.view);
+    const uboOk = Boolean(prog._hasCommonLightingUbo && this._syncCommonLightingUbo?.(camera, time));
     gl.uniform2f(u.uResolution, this.width, this.height);
-    gl.uniform3fv(u.uInkColor, this.inkColor);
-    if (u.uTime) gl.uniform1f(u.uTime, time);
-    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
-    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+    if (!uboOk) {
+      gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+      gl.uniformMatrix4fv(u.uView, false, camera.view);
+      gl.uniform3fv(u.uInkColor, this.inkColor);
+      if (u.uTime) gl.uniform1f(u.uTime, time);
+      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+    }
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt1);
-    gl.uniform1i(u.uDepthTex, 0);
+    setStaticSampler(gl, prog, 'uDepthTex', u.uDepthTex, 0);
 
     gl.bindVertexArray(this.fxBatch.vao);
     gl.drawElements(gl.TRIANGLES, this._fxIndexCount, gl.UNSIGNED_INT, 0);

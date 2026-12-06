@@ -423,8 +423,10 @@ export class ComicRenderer {
       dprCap: null,
       dprScale: 1.0,
       maxParticles: MAX_PARTICLES,
+      particleScale: 1.0,
       maxPointLights: null,
       disableRtGi: false,
+      allowExtraShadows: true,
       shadowSkip: 1,
       trimAmbientFx: false,
       ambientTrafficScale: 1.0,
@@ -960,6 +962,20 @@ export class ComicRenderer {
           : level === 1
             ? 500
             : MAX_PARTICLES;
+    const nextParticleScale =
+      relief.particleScale != null && Number.isFinite(relief.particleScale)
+        ? clamp(relief.particleScale, 0.05, 1.0)
+        : level >= 4
+          ? 0.12
+          : level === 3
+            ? 0.22
+            : level === 2
+              ? 0.35
+              : level === 1
+                ? 0.6
+                : 1.0;
+    const nextAllowExtraShadows =
+      relief.allowExtraShadows !== undefined ? Boolean(relief.allowExtraShadows) : level < 1;
     const nextTrafficScale =
       relief.ambientTrafficScale != null && Number.isFinite(relief.ambientTrafficScale)
         ? clamp(relief.ambientTrafficScale, 0, 1)
@@ -980,11 +996,13 @@ export class ComicRenderer {
       dprCap: relief.dprCap != null && Number.isFinite(relief.dprCap) ? relief.dprCap : null,
       dprScale: relief.dprScale != null && Number.isFinite(relief.dprScale) ? clamp(relief.dprScale, 0.25, 1.0) : 1.0,
       maxParticles: nextMaxP,
+      particleScale: nextParticleScale,
       maxPointLights:
         relief.maxPointLights != null && Number.isFinite(relief.maxPointLights)
           ? Math.max(0, Math.floor(relief.maxPointLights))
           : null,
       disableRtGi: Boolean(relief.disableRtGi),
+      allowExtraShadows: nextAllowExtraShadows,
       shadowSkip: Math.max(1, Math.floor(relief.shadowSkip ?? 1)),
       trimAmbientFx: Boolean(relief.trimAmbientFx),
       ambientTrafficScale: nextTrafficScale,
@@ -1415,6 +1433,17 @@ export class ComicRenderer {
     }
     if (opts.quality !== undefined && opts.quality !== prevQuality) {
       this._initRenderTargets(this.width, this.height);
+    } else {
+      if (this.graphics.bloom === false && this.bloom) {
+        this._disposeBloomTargets?.(true);
+      } else if (this.graphics.bloom !== false && !this.bloom && this.gbuffer) {
+        this._ensureBloomTargets?.();
+      }
+      if (this.graphics.rayTracing === false && this.rtgi) {
+        this._disposeRtgiTargets?.(true);
+      } else if (this.graphics.rayTracing !== false && !this.rtgi && this.gbuffer) {
+        this._ensureRtgiTargets?.();
+      }
     }
   }
 
@@ -1573,12 +1602,14 @@ export class ComicRenderer {
     this._drawSignagePass(sim, camera, time, camBounds);
     this._drawEmissiveSpritesAndSmokePass?.(sim, camera, time);
     if (this.graphics.bloom) {
+      if (!this.bloom) this._ensureBloomTargets?.();
       this._drawBloomPass();
     }
-    if (this.graphics.rayTracing && !this.perfRelief?.disableRtGi && this.rtgi) {
-      this._drawRayTracePass(time, camera);
+    if (this.graphics.rayTracing && !this.perfRelief?.disableRtGi) {
+      if (!this.rtgi) this._ensureRtgiTargets?.();
+      if (this.rtgi) this._drawRayTracePass(time, camera);
     }
-    this._drawCompositePass(camera);
+    this._drawCompositePass(camera, time);
     this._drawUnitZoomOutlines(drawList, sim, camera, time);
 
     this._buildFxBatch(sim, camera, uiState, time, alpha);

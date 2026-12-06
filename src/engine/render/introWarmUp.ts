@@ -4,7 +4,200 @@
  */
 
 import type { ComicRenderer, RenderCameraLike } from '../renderer.js';
-import { createRendererPrograms, type RenderSimulationLike, type RenderUiStateLike } from './programsAndBuffers.js';
+import { VERTEX_STRIDE_FLOATS, bindVertexLayout, setStaticSampler } from '../gl.js';
+import {
+  SHADOW_RES,
+  createRendererPrograms,
+  type ProgramLike,
+  type RenderSimulationLike,
+  type RenderUiStateLike,
+} from './programsAndBuffers.js';
+
+const WARMUP_VERT_ZERO = new Float32Array(VERTEX_STRIDE_FLOATS);
+const WARMUP_IDX_ZERO = new Uint32Array([0, 0, 0]);
+const WARMUP_INST_ZERO = new Float32Array(16);
+
+function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): void {
+  const gl = renderer.gl;
+  if (!gl || typeof gl.createVertexArray !== 'function') return;
+  const progs = renderer.programs;
+  if (!progs) return;
+
+  const vao = gl.createVertexArray();
+  const vbo = gl.createBuffer();
+  const ebo = gl.createBuffer();
+  const instVbo = gl.createBuffer();
+  if (!vao || !vbo || !ebo || !instVbo) {
+    if (vao) gl.deleteVertexArray(vao);
+    if (vbo) gl.deleteBuffer(vbo);
+    if (ebo) gl.deleteBuffer(ebo);
+    if (instVbo) gl.deleteBuffer(instVbo);
+    return;
+  }
+
+  try {
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, WARMUP_VERT_ZERO, gl.STATIC_DRAW);
+    bindVertexLayout(gl);
+
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, WARMUP_IDX_ZERO, gl.STATIC_DRAW);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, WARMUP_INST_ZERO, gl.STATIC_DRAW);
+    for (let k = 0; k < 4; k++) {
+      const loc = 5 + k;
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 64, k * 16);
+      gl.vertexAttribDivisor?.(loc, 1);
+    }
+
+    gl.colorMask?.(false, false, false, false);
+    gl.depthMask(false);
+
+    // 1. Depth-only shadow PSOs (matching _drawShadowPass state)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.shadowFbo ?? null);
+    gl.viewport(0, 0, SHADOW_RES, SHADOW_RES);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+
+    const drawShadowProg = (prog: ProgramLike | undefined, instanced: boolean): void => {
+      if (!prog) return;
+      const u = prog._uniforms;
+      gl.useProgram(prog);
+      if (u.uLightViewProj && renderer._lightViewProj) {
+        gl.uniformMatrix4fv(u.uLightViewProj, false, renderer._lightViewProj);
+      }
+      if (!instanced && u.uModel) {
+        gl.uniformMatrix4fv(u.uModel, false, renderer._lightViewProj);
+      }
+      if (instanced && typeof gl.drawElementsInstanced === 'function') {
+        gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0, 1);
+      } else {
+        gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0);
+      }
+    };
+    drawShadowProg(progs.shadowDepth, false);
+    drawShadowProg(progs.shadowInstanced, true);
+    drawShadowProg(progs.shadowMatrixInstanced, true);
+
+    // 2. MRT G-Buffer crystal PSO (matching _drawGBufferPass state)
+    const crystalProg = progs.crystalInstanced;
+    if (crystalProg && renderer.gbuffer?.fbo) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.gbuffer.fbo);
+      gl.viewport(0, 0, renderer.gbuffer.width, renderer.gbuffer.height);
+      gl.useProgram(crystalProg);
+      renderer._bindCommonLightingUniforms?.(crystalProg, camera, 0);
+      if (typeof gl.drawElementsInstanced === 'function') {
+        gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0, 1);
+      }
+    }
+
+    // 3. Default framebuffer blend PSOs (outlines, FX overlays, hex shields)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, renderer.width, renderer.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    if (gl.blendFuncSeparate) {
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    } else {
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    }
+
+    const bindOverlayCommon = (prog: ProgramLike): void => {
+      const u = prog._uniforms;
+      const uboOk = Boolean(prog._hasCommonLightingUbo && renderer._syncCommonLightingUbo?.(camera, 0));
+      if (u.uResolution) gl.uniform2f(u.uResolution, renderer.width, renderer.height);
+      if (!uboOk) {
+        if (u.uViewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+        if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera.view);
+        if (u.uCameraPos && camera.eye) gl.uniform3fv(u.uCameraPos, camera.eye);
+        if (u.uTime) gl.uniform1f(u.uTime, 0);
+        if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, renderer.hdrActive ? 1.0 : 0.0);
+        if (u.uHdrP3) gl.uniform1f(u.uHdrP3, renderer.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+      }
+    };
+
+    const outlineProg = progs.unitOutlineInstanced;
+    if (outlineProg && renderer.gbuffer?.rt1 && typeof gl.drawElementsInstanced === 'function') {
+      const ou = outlineProg._uniforms;
+      gl.useProgram(outlineProg);
+      bindOverlayCommon(outlineProg);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, renderer.gbuffer.rt1);
+      setStaticSampler(gl, outlineProg, 'uNormalDepthIdTex', ou.uNormalDepthIdTex, 0);
+      if (ou.uOutlineAlpha) gl.uniform1f(ou.uOutlineAlpha, 0.0);
+      if (ou.uOutlineRadiusNdc) gl.uniform2f(ou.uOutlineRadiusNdc, 0.0, 0.0);
+      gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0, 1);
+    }
+
+    const fxProg = progs.fxOverlay;
+    if (fxProg) {
+      const fu = fxProg._uniforms;
+      gl.useProgram(fxProg);
+      bindOverlayCommon(fxProg);
+      if (renderer.gbuffer?.rt1 && fu.uDepthTex) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, renderer.gbuffer.rt1);
+        setStaticSampler(gl, fxProg, 'uDepthTex', fu.uDepthTex, 0);
+      }
+      gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0);
+    }
+
+    const w2FxProg = progs.wave2Fx;
+    if (w2FxProg) {
+      const wu = w2FxProg._uniforms;
+      gl.useProgram(w2FxProg);
+      bindOverlayCommon(w2FxProg);
+      if (wu.uSkipDepthTest) gl.uniform1f(wu.uSkipDepthTest, 1.0);
+      if (renderer.gbuffer?.rt1 && wu.uDepthTex) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, renderer.gbuffer.rt1);
+        setStaticSampler(gl, w2FxProg, 'uDepthTex', wu.uDepthTex, 0);
+      }
+      if (renderer.fogTex && wu.uFogTex) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, renderer.fogTex);
+        setStaticSampler(gl, w2FxProg, 'uFogTex', wu.uFogTex, 1);
+      }
+      gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0);
+    }
+
+    const domeProg = progs.wave2HexDome;
+    if (domeProg) {
+      const du = domeProg._uniforms;
+      gl.useProgram(domeProg);
+      bindOverlayCommon(domeProg);
+      if (du.uSkipDepthTest) gl.uniform1f(du.uSkipDepthTest, 1.0);
+      if (renderer.gbuffer?.rt1 && du.uDepthTex) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, renderer.gbuffer.rt1);
+        setStaticSampler(gl, domeProg, 'uDepthTex', du.uDepthTex, 0);
+      }
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+      gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0);
+    }
+  } finally {
+    gl.colorMask?.(true, true, true, true);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteVertexArray(vao);
+    gl.deleteBuffer(vbo);
+    gl.deleteBuffer(ebo);
+    gl.deleteBuffer(instVbo);
+  }
+}
 
 export function warmUpMatchRenderer(
   renderer: ComicRenderer,
@@ -34,6 +227,7 @@ export function warmUpMatchRenderer(
       renderer.perfRelief?.level ?? 0
     );
   }
+  warmUpDeferredPsos(renderer, camera);
   renderer._shadowDirty = true;
   renderer.render(sim, camera, uiState, 0, 1);
   gl.flush?.();

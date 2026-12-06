@@ -121,6 +121,17 @@ export interface GroundLayersState {
   lastIgnoreFog: boolean;
   lastHazardSig: number;
   lastBuildingSig: number;
+  lastDecalFogVersion?: number;
+  lastDecalFogRef?: unknown;
+  lastDecalIgnoreFog?: boolean;
+  lastDecalSceneRules?: boolean;
+  lastDecalTileSig?: number;
+  lastHfTick?: number;
+  lastHfSimRef?: unknown;
+  lastHfFogVersion?: number;
+  lastHfFogRef?: unknown;
+  lastHfIgnoreFog?: boolean;
+  lastHfBldgLen?: number;
   /** Enemy building footprints as last seen by the local player, keyed by building id. */
   rememberedBuildings: Map<string | number, StampedFootprint>;
   lastHeightTerrainVer: number;
@@ -838,6 +849,17 @@ export function createGroundLayersState(size = GROUND_LAYER_SIZE, atlasSize = DE
     lastIgnoreFog: false,
     lastHazardSig: 0,
     lastBuildingSig: -1,
+    lastDecalFogVersion: -1,
+    lastDecalFogRef: null,
+    lastDecalIgnoreFog: false,
+    lastDecalSceneRules: true,
+    lastDecalTileSig: -1,
+    lastHfTick: -1,
+    lastHfSimRef: null,
+    lastHfFogVersion: -1,
+    lastHfFogRef: null,
+    lastHfIgnoreFog: false,
+    lastHfBldgLen: -1,
     rememberedBuildings: new Map(),
     lastHeightTerrainVer: -1,
     needsFullLightUpload: true,
@@ -2086,12 +2108,38 @@ export function syncGroundDecalFogAndRules(
     return { updated: false, revealedCount: 0, hiddenCount: 0, dirtyRect: null };
   }
 
-  const texSize = state.size;
+  const sceneRulesOn = sim?.mutators?.sceneRules !== false;
+  const fogRef = sim?.fog ?? sim?.fogOfWar ?? sim?.playerFog ?? null;
+  const fogMeta = fogRef && !Array.isArray(fogRef) && !ArrayBuffer.isView(fogRef) ? (fogRef as RenderFogLike) : null;
+  const fogVersion = fogMeta?.version ?? -1;
   const mapTiles = state.mapTiles;
+  let decalTileSig = entries.length;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    decalTileSig =
+      (decalTileSig * 31 + (sceneRulesOn && sampleTileFogState(sim, ignoreFog, e.tx, e.tz, mapTiles) >= 1 ? 1 : 0)) | 0;
+  }
+  if (
+    !state.needsFullDecalUpload &&
+    fogRef === state.lastDecalFogRef &&
+    fogVersion === state.lastDecalFogVersion &&
+    fogVersion !== -1 &&
+    ignoreFog === state.lastDecalIgnoreFog &&
+    sceneRulesOn === state.lastDecalSceneRules &&
+    decalTileSig === state.lastDecalTileSig
+  ) {
+    return { updated: false, revealedCount: 0, hiddenCount: 0, dirtyRect: null };
+  }
+  state.lastDecalFogRef = fogRef;
+  state.lastDecalFogVersion = fogVersion;
+  state.lastDecalIgnoreFog = ignoreFog;
+  state.lastDecalSceneRules = sceneRulesOn;
+  state.lastDecalTileSig = decalTileSig;
+
+  const texSize = state.size;
   const worldSize = Math.max(1, state.worldSize);
   const invScale = worldSize / texSize;
   const pixels = state.decalPixels;
-  const sceneRulesOn = sim?.mutators?.sceneRules !== false;
 
   let dirtyRect: GroundDirtyRect | null = state.needsFullDecalUpload
     ? { x0: 0, z0: 0, x1: texSize - 1, z1: texSize - 1 }
@@ -2506,6 +2554,29 @@ export function syncGroundHeightFieldBuildings(
   options?: HeightFieldBuildingSyncOptions
 ): boolean {
   const ignoreFog = Boolean(options?.ignoreFog);
+  const simTick = typeof sim?.tick === 'number' && Number.isFinite(sim.tick) ? sim.tick : -1;
+  const terrainVer = sim?.terrainVersion ?? 0;
+  const fogRef = sim?.fog ?? sim?.fogOfWar ?? sim?.playerFog ?? null;
+  const fogMeta = fogRef && !Array.isArray(fogRef) && !ArrayBuffer.isView(fogRef) ? (fogRef as RenderFogLike) : null;
+  const fogVersion = fogMeta?.version ?? -1;
+  const bldgs = sim?.buildings;
+  const bldgLen = Array.isArray(bldgs) ? bldgs.length : 0;
+
+  if (
+    !state.needsHeightUpload &&
+    simTick >= 0 &&
+    sim === state.lastHfSimRef &&
+    simTick === state.lastHfTick &&
+    fogRef === state.lastHfFogRef &&
+    fogVersion === state.lastHfFogVersion &&
+    fogVersion !== -1 &&
+    terrainVer === state.lastHeightTerrainVer &&
+    ignoreFog === state.lastHfIgnoreFog &&
+    bldgLen === state.lastHfBldgLen
+  ) {
+    return false;
+  }
+
   const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
   const isFriendlyFn = options?.isFriendlyTeam;
   const texSize = state.size;
@@ -2521,7 +2592,6 @@ export function syncGroundHeightFieldBuildings(
     state.scratchEnemyFp ??
     (state.scratchEnemyFp = { x0: 0, z0: 0, x1: 0, z1: 0, topByte: 0, tx0: 0, tz0: 0, tx1: 0, tz1: 0 });
 
-  const bldgs = sim?.buildings;
   if (bldgs) {
     for (let i = 0; i < bldgs.length; i++) {
       const b = bldgs[i];
@@ -2613,7 +2683,13 @@ export function syncGroundHeightFieldBuildings(
   }
   sig = (sig * 31 + liveCount + memory.size * 977) | 0;
 
-  const terrainVer = sim?.terrainVersion ?? 0;
+  state.lastHfSimRef = sim ?? null;
+  state.lastHfTick = simTick;
+  state.lastHfFogRef = fogRef;
+  state.lastHfFogVersion = fogVersion;
+  state.lastHfIgnoreFog = ignoreFog;
+  state.lastHfBldgLen = bldgLen;
+
   if (!state.needsHeightUpload && sig === state.lastBuildingSig && terrainVer === state.lastHeightTerrainVer) {
     return false;
   }

@@ -34,12 +34,25 @@ import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
   releaseProgram,
+  setStaticSampler,
   uploadMesh,
   destroyMesh,
   createDynamicBuffer,
   type DynamicBufferState,
   type GpuMesh,
 } from './gl.js';
+import {
+  type SharedPartBatch,
+  canUseHardwareInstancing,
+  disposeSharedPartBatches,
+  ensurePartGbufStorage,
+  ensurePartShadowStorage,
+  flushGbufPartBatches,
+  flushShadowPartBatches,
+  getOrCreateSharedPartBatch,
+  packPartGbufInstance,
+  packPartShadowInstance,
+} from './render/partBatchPool.js';
 import { CATENARY_LINK_CAP } from '../game/map/propPlacement.js';
 import {
   emitSiteMarking,
@@ -49,7 +62,17 @@ import {
   type SiteMarkingKind,
   type SiteMarkingState,
 } from './render/siteMarkings.js';
-import { SHADOW_DEPTH_VS, SHADOW_DEPTH_FS, MESH_CEL_VS, MESH_CEL_FS, FX_OVERLAY_VS, FX_OVERLAY_FS } from './shaders.js';
+import {
+  SHADOW_DEPTH_VS,
+  SHADOW_DEPTH_FS,
+  SHADOW_MATRIX_INSTANCED_VS,
+  MESH_CEL_VS,
+  MESH_CEL_FS,
+  MESH_CEL_INSTANCED_VS,
+  MESH_CEL_INSTANCED_FS,
+  FX_OVERLAY_VS,
+  FX_OVERLAY_FS,
+} from './shaders.js';
 
 export type RgbColor = readonly [number, number, number] | number[] | Float32Array;
 
@@ -90,6 +113,19 @@ export interface ExpansionRendererHost {
     minZ: number;
     maxZ: number;
   } | null;
+  _shadowCullBounds?: {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  } | null;
+  _frameRenderSeq?: number;
+  perfRelief?: {
+    level?: number;
+    particleScale?: number;
+    allowExtraShadows?: boolean;
+  } | null;
+  _syncCommonLightingUbo?: (camera: any, time: number) => boolean;
   _computeAmbientCullBounds?: (camera: any) => {
     minX: number;
     maxX: number;
@@ -201,6 +237,8 @@ interface ExpansionDrawItem {
   buildProgress: number;
   tint: RgbColor;
   castShadow: boolean;
+  inCamera: boolean;
+  inShadow: boolean;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   entity: any;
   objectId: number;
@@ -243,6 +281,15 @@ interface ExpansionParticle {
 }
 
 const MAX_EXP_PARTICLES = 2400;
+const EXP_DEFAULT_TINT: RgbColor = [1, 1, 1];
+const EXP_COL_SMOKE_WARM: RgbColor = [0.16, 0.15, 0.19];
+const EXP_COL_FLAME: RgbColor = [1.0, 0.62, 0.18];
+const EXP_COL_SPARK_WHITE: RgbColor = [0.98, 0.96, 1.0];
+const EXP_COL_ACID_GREEN: RgbColor = [0.46, 0.98, 0.24];
+const EXP_COL_ACID_LIME: RgbColor = [0.76, 1.0, 0.42];
+const EXP_COL_HULK_SMOKE: RgbColor = [0.18, 0.2, 0.24];
+const EXP_COL_EMBER_ORANGE: RgbColor = [1.0, 0.56, 0.14];
+const EXP_COL_EMBER_PINK: RgbColor = [1.0, 0.28, 0.68];
 /**
  * Catenary vertex budget: 4 ribbon vertices per segment, 4 segments per span once a map holds more
  * than 220 spans (6 below that, which still fits), for every span the map may hold.
@@ -285,10 +332,21 @@ export class ExpansionRenderer {
   private _fxIndexCount: number;
   private _useRendererFx: boolean;
   private _particles: ExpansionParticle[];
+  private _particleFree: ExpansionParticle[];
   private _particleCursor: number;
   private _lastTime: number | null;
   private _emitAccum: number;
   private _rngState: number;
+  private _drawItemsPool: ExpansionDrawItem[];
+  private _drawItemsActive: ExpansionDrawItem[];
+  private _collectedSeq: number;
+  private _collectedSim: unknown;
+  private _partBatches: Map<NormalizedExpansionPart, SharedPartBatch<NormalizedExpansionPart>>;
+  private _activeShadowBatches: SharedPartBatch<NormalizedExpansionPart>[];
+  private _activeGbufBatches: SharedPartBatch<NormalizedExpansionPart>[];
+  private _fallbackShadowParts: { part: NormalizedExpansionPart; worldMat: Float32Array }[];
+  private _fallbackGbufParts: { item: ExpansionDrawItem; part: NormalizedExpansionPart; worldMat: Float32Array }[];
+  private _worldPartMatsScratch: Float32Array[];
   private _maglevTrackCache: {
     key: string;
     model: NormalizedExpansionModel;
@@ -323,10 +381,21 @@ export class ExpansionRenderer {
     this._useRendererFx = false;
 
     this._particles = [];
+    this._particleFree = [];
     this._particleCursor = 0;
     this._lastTime = null;
     this._emitAccum = 0;
     this._rngState = 0x7a2b51d9;
+    this._drawItemsPool = [];
+    this._drawItemsActive = [];
+    this._collectedSeq = -1;
+    this._collectedSim = null;
+    this._partBatches = new Map();
+    this._activeShadowBatches = [];
+    this._activeGbufBatches = [];
+    this._fallbackShadowParts = [];
+    this._fallbackGbufParts = [];
+    this._worldPartMatsScratch = [];
     this._maglevTrackCache = null;
   }
 
@@ -532,7 +601,9 @@ export class ExpansionRenderer {
   getProgramSpecs(): ExpansionProgramSpec[] {
     return [
       { key: 'shadowDepth', vs: SHADOW_DEPTH_VS, fs: SHADOW_DEPTH_FS },
+      { key: 'shadowMatrixInstanced', vs: SHADOW_MATRIX_INSTANCED_VS, fs: SHADOW_DEPTH_FS },
       { key: 'meshCel', vs: MESH_CEL_VS, fs: MESH_CEL_FS },
+      { key: 'meshCelInstanced', vs: MESH_CEL_INSTANCED_VS, fs: MESH_CEL_INSTANCED_FS },
       { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
     ];
   }
@@ -559,7 +630,9 @@ export class ExpansionRenderer {
     };
 
     ensureProgram('shadowDepth', SHADOW_DEPTH_VS, SHADOW_DEPTH_FS);
+    ensureProgram('shadowMatrixInstanced', SHADOW_MATRIX_INSTANCED_VS, SHADOW_DEPTH_FS);
     ensureProgram('meshCel', MESH_CEL_VS, MESH_CEL_FS);
+    ensureProgram('meshCelInstanced', MESH_CEL_INSTANCED_VS, MESH_CEL_INSTANCED_FS);
     ensureProgram('fxOverlay', FX_OVERLAY_VS, FX_OVERLAY_FS);
 
     if (gl) {
@@ -866,50 +939,109 @@ export class ExpansionRenderer {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private _collectDrawItems(sim: any, ctx: ExpansionRenderContext): ExpansionDrawItem[] {
+    const frameSeq = this.renderer?._frameRenderSeq;
+    if (typeof frameSeq === 'number' && frameSeq > 0 && this._collectedSeq === frameSeq && this._collectedSim === sim) {
+      return this._drawItemsActive;
+    }
+
     const time = ctx?.time ?? sim?.time ?? 0;
     const alpha = ctx?.alpha ?? 1;
     const camera = ctx?.camera || null;
-    const bounds =
-      ctx?.bounds ||
-      (camera
-        ? this._computeCullBounds(camera)
-        : this.renderer?._ambientCullBounds || { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 });
-    const { minX, maxX, minZ, maxZ } = bounds;
+    const camBounds = this.renderer?._ambientCullBounds ||
+      (camera ? this._computeCullBounds(camera) : ctx?.bounds) || {
+        minX: -1e9,
+        maxX: 1e9,
+        minZ: -1e9,
+        maxZ: 1e9,
+      };
+    const shadowBounds = ctx?.bounds || this.renderer?._shadowCullBounds || camBounds;
+    const minX = Math.min(camBounds.minX, shadowBounds.minX);
+    const maxX = Math.max(camBounds.maxX, shadowBounds.maxX);
+    const minZ = Math.min(camBounds.minZ, shadowBounds.minZ);
+    const maxZ = Math.max(camBounds.maxZ, shadowBounds.maxZ);
     const inBounds = (wx: number, wz: number, pad = 6.0): boolean =>
       wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
 
-    const items: ExpansionDrawItem[] = [];
+    const items = (this._drawItemsActive ??= []);
+    const pool = (this._drawItemsPool ??= []);
+    items.length = 0;
+    let poolIdx = 0;
     let objIdx = 1;
 
     const pushMesh = (modelKey: string, wx: number, wy: number, wz: number, opts: PushMeshOpts = {}): void => {
       const model = this.models[modelKey];
       if (!model || !model.parts || model.parts.length === 0) return;
+      const pad = 12.0;
+      const inCamera =
+        wx + pad >= camBounds.minX &&
+        wx - pad <= camBounds.maxX &&
+        wz + pad >= camBounds.minZ &&
+        wz - pad <= camBounds.maxZ;
+      const castShadow = opts.castShadow !== false;
+      const inShadow =
+        castShadow &&
+        wx + pad >= shadowBounds.minX &&
+        wx - pad <= shadowBounds.maxX &&
+        wz + pad >= shadowBounds.minZ &&
+        wz - pad <= shadowBounds.maxZ;
+      if (!inCamera && !inShadow) return;
+
       const sc = opts.scale ?? 1.0;
       const sx = Array.isArray(sc) ? sc[0] : (opts.sx ?? (sc as number));
       const sy = Array.isArray(sc) ? sc[1] : (opts.sy ?? (sc as number));
       const sz = Array.isArray(sc) ? sc[2] : (opts.sz ?? (sc as number));
-      items.push({
-        model,
-        modelKey,
-        wx,
-        wy,
-        wz,
-        rx: opts.rx ?? 0,
-        yaw: opts.yaw ?? 0,
-        rz: opts.rz ?? 0,
-        sx,
-        sy,
-        sz,
-        team: opts.team ?? -1,
-        factionColors: opts.factionColors || this._getTeamColors(sim, opts.team ?? -1),
-        emissiveBoost: opts.emissiveBoost ?? 1.0,
-        hitFlash: opts.hitFlash ?? 0.0,
-        buildProgress: opts.buildProgress ?? 1.0,
-        tint: opts.tint || [1, 1, 1],
-        castShadow: opts.castShadow !== false,
-        entity: opts.entity || null,
-        objectId: encodeExpansionObjectId(objIdx++),
-      });
+      let item = pool[poolIdx];
+      if (!item) {
+        item = {
+          model,
+          modelKey,
+          wx,
+          wy,
+          wz,
+          rx: 0,
+          yaw: 0,
+          rz: 0,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+          team: -1,
+          factionColors: this._getTeamColors(sim, -1),
+          emissiveBoost: 1.0,
+          hitFlash: 0.0,
+          buildProgress: 1.0,
+          tint: EXP_DEFAULT_TINT,
+          castShadow: true,
+          inCamera: true,
+          inShadow: true,
+          entity: null,
+          objectId: 0,
+        };
+        pool[poolIdx] = item;
+      }
+      poolIdx++;
+      item.model = model;
+      item.modelKey = modelKey;
+      item.wx = wx;
+      item.wy = wy;
+      item.wz = wz;
+      item.rx = opts.rx ?? 0;
+      item.yaw = opts.yaw ?? 0;
+      item.rz = opts.rz ?? 0;
+      item.sx = sx;
+      item.sy = sy;
+      item.sz = sz;
+      item.team = opts.team ?? -1;
+      item.factionColors = opts.factionColors || this._getTeamColors(sim, item.team);
+      item.emissiveBoost = opts.emissiveBoost ?? 1.0;
+      item.hitFlash = opts.hitFlash ?? 0.0;
+      item.buildProgress = opts.buildProgress ?? 1.0;
+      item.tint = opts.tint || EXP_DEFAULT_TINT;
+      item.castShadow = castShadow;
+      item.inCamera = inCamera;
+      item.inShadow = inShadow;
+      item.entity = opts.entity || null;
+      item.objectId = encodeExpansionObjectId(objIdx++);
+      items.push(item);
     };
 
     // 1. Singularity Cores & Sockets
@@ -1158,28 +1290,58 @@ export class ExpansionRenderer {
     // 8. Futuristic Maglev Viaduct, Waystations & 3-Car Articulated Bullet Train
     const trackModel = this._ensureMaglevTrackModel(sim);
     if (trackModel) {
-      items.push({
-        model: trackModel,
-        modelKey: 'maglev_viaduct',
-        wx: 0,
-        wy: 0,
-        wz: 0,
-        rx: 0,
-        yaw: 0,
-        rz: 0,
-        sx: 1,
-        sy: 1,
-        sz: 1,
-        team: -1,
-        factionColors: this._getTeamColors(sim, -1),
-        emissiveBoost: 1.25,
-        hitFlash: 0,
-        buildProgress: 1,
-        tint: [1, 1, 1],
-        castShadow: true,
-        entity: null,
-        objectId: encodeExpansionObjectId(objIdx++),
-      });
+      let item = this._drawItemsPool[poolIdx];
+      if (!item) {
+        item = {
+          model: trackModel,
+          modelKey: 'maglev_viaduct',
+          wx: 0,
+          wy: 0,
+          wz: 0,
+          rx: 0,
+          yaw: 0,
+          rz: 0,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+          team: -1,
+          factionColors: this._getTeamColors(sim, -1),
+          emissiveBoost: 1.25,
+          hitFlash: 0,
+          buildProgress: 1,
+          tint: EXP_DEFAULT_TINT,
+          castShadow: true,
+          inCamera: true,
+          inShadow: true,
+          entity: null,
+          objectId: 0,
+        };
+        this._drawItemsPool[poolIdx] = item;
+      }
+      poolIdx++;
+      item.model = trackModel;
+      item.modelKey = 'maglev_viaduct';
+      item.wx = 0;
+      item.wy = 0;
+      item.wz = 0;
+      item.rx = 0;
+      item.yaw = 0;
+      item.rz = 0;
+      item.sx = 1;
+      item.sy = 1;
+      item.sz = 1;
+      item.team = -1;
+      item.factionColors = this._getTeamColors(sim, -1);
+      item.emissiveBoost = 1.25;
+      item.hitFlash = 0;
+      item.buildProgress = 1;
+      item.tint = EXP_DEFAULT_TINT;
+      item.castShadow = true;
+      item.inCamera = true;
+      item.inShadow = true;
+      item.entity = null;
+      item.objectId = encodeExpansionObjectId(objIdx++);
+      items.push(item);
     }
 
     const waystations =
@@ -1391,6 +1553,10 @@ export class ExpansionRenderer {
       }
     }
 
+    if (typeof frameSeq === 'number' && frameSeq > 0) {
+      this._collectedSeq = frameSeq;
+      this._collectedSim = sim;
+    }
     return items;
   }
 
@@ -1464,88 +1630,191 @@ export class ExpansionRenderer {
   renderShadow(sim: any, ctx: ExpansionRenderContext = {}): void {
     if (!this.initialized) this.init();
     const gl = this.gl;
-    const prog = this.programs.shadowDepth;
-    if (!gl || !prog) return;
-    const u = prog._uniforms ?? {};
+    const smProg = this.programs.shadowMatrixInstanced;
+    const fallbackProg = this.programs.shadowDepth;
+    const canInstance = Boolean(smProg && canUseHardwareInstancing(gl));
+    if (!gl || (!canInstance && !fallbackProg)) return;
 
     const items = this._collectDrawItems(sim, ctx);
     if (items.length === 0) return;
     const time = ctx.time ?? sim?.time ?? 0;
 
-    gl.useProgram(prog);
-    if (u.uLightViewProj && this.renderer?._lightViewProj) {
-      gl.uniformMatrix4fv(u.uLightViewProj, false, this.renderer._lightViewProj);
-    } else if (u.uLightViewProj && ctx.lightViewProj) {
-      gl.uniformMatrix4fv(u.uLightViewProj, false, ctx.lightViewProj);
-    }
+    this._activeShadowBatches.length = 0;
+    this._fallbackShadowParts.length = 0;
+    let fbIdx = 0;
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      if (!item.castShadow) continue;
+      if (!item.castShadow || !item.inShadow) continue;
       Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, item.rx, item.yaw, item.rz, item.sx, item.sy, item.sz);
       const parts = item.model.parts;
       for (let p = 0; p < parts.length; p++) {
         const part = parts[p];
-        if (!part?.vao || !part.indexCount) continue;
+        if (!part?.indexCount) continue;
         this._computePartMatrix(this._worldPartMat, this._modelMat, part, item, time);
-        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
-        gl.bindVertexArray(part.vao);
-        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+        const batch = canInstance ? getOrCreateSharedPartBatch(this._partBatches, part) : null;
+        if (!batch) {
+          if (part.vao) {
+            let wm = this._worldPartMatsScratch[fbIdx];
+            if (!wm) {
+              wm = new Float32Array(16);
+              this._worldPartMatsScratch[fbIdx] = wm;
+            }
+            wm.set(this._worldPartMat);
+            fbIdx++;
+            this._fallbackShadowParts.push({ part, worldMat: wm });
+          }
+          continue;
+        }
+        const idx = batch.shadowCount;
+        const data = ensurePartShadowStorage(gl, batch, idx + 1);
+        packPartShadowInstance(data, idx, this._worldPartMat);
+        if (idx === 0) this._activeShadowBatches.push(batch);
+        batch.shadowCount = idx + 1;
       }
     }
-    gl.bindVertexArray(null);
+
+    const lightViewProj = this.renderer?._lightViewProj ?? ctx.lightViewProj;
+    if (this._activeShadowBatches.length > 0 && smProg) {
+      gl.useProgram(smProg);
+      const su = smProg._uniforms ?? {};
+      if (su.uLightViewProj && lightViewProj) {
+        gl.uniformMatrix4fv(su.uLightViewProj, false, lightViewProj);
+      }
+      flushShadowPartBatches(gl, this._activeShadowBatches, this.renderer?._stats);
+    }
+
+    if (this._fallbackShadowParts.length > 0 && fallbackProg) {
+      const u = fallbackProg._uniforms ?? {};
+      gl.useProgram(fallbackProg);
+      if (u.uLightViewProj && lightViewProj) {
+        gl.uniformMatrix4fv(u.uLightViewProj, false, lightViewProj);
+      }
+      for (let f = 0; f < this._fallbackShadowParts.length; f++) {
+        const entry = this._fallbackShadowParts[f];
+        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, entry.worldMat);
+        gl.bindVertexArray(entry.part.vao);
+        gl.drawElements(gl.TRIANGLES, entry.part.indexCount, entry.part.indexType || gl.UNSIGNED_INT, 0);
+        if (this.renderer?._stats) {
+          this.renderer._stats.drawCalls++;
+          this.renderer._stats.triangles += entry.part.indexCount / 3;
+        }
+      }
+      this._fallbackShadowParts.length = 0;
+      gl.bindVertexArray(null);
+    }
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   renderGBuffer(sim: any, ctx: ExpansionRenderContext = {}): void {
     if (!this.initialized) this.init();
     const gl = this.gl;
-    const prog = this.programs.meshCel;
-    if (!gl || !prog) return;
+    const iProg = this.programs.meshCelInstanced;
+    const fallbackProg = this.programs.meshCel;
+    const canInstance = Boolean(iProg && canUseHardwareInstancing(gl));
+    if (!gl || (!canInstance && !fallbackProg)) return;
 
     const items = this._collectDrawItems(sim, ctx);
     if (items.length === 0) return;
     const time = ctx.time ?? sim?.time ?? 0;
     const camera = ctx.camera || null;
-    const u = prog._uniforms ?? {};
+    const entitySnow = this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0;
 
-    gl.useProgram(prog);
-    this._bindLightingUniforms(prog, camera, time, sim);
+    this._activeGbufBatches.length = 0;
+    this._fallbackGbufParts.length = 0;
+    let fbIdx = 0;
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
+      if (!item.inCamera) continue;
       Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, item.rx, item.yaw, item.rz, item.sx, item.sy, item.sz);
+      const fc = item.factionColors;
+      const tint = item.tint;
+      const parts = item.model.parts;
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        if (!part?.indexCount) continue;
+        this._computePartMatrix(this._worldPartMat, this._modelMat, part, item, time);
+        const batch = canInstance ? getOrCreateSharedPartBatch(this._partBatches, part) : null;
+        if (!batch) {
+          if (part.vao) {
+            let wm = this._worldPartMatsScratch[fbIdx];
+            if (!wm) {
+              wm = new Float32Array(16);
+              this._worldPartMatsScratch[fbIdx] = wm;
+            }
+            wm.set(this._worldPartMat);
+            fbIdx++;
+            this._fallbackGbufParts.push({ item, part, worldMat: wm });
+          }
+          continue;
+        }
+        const idx = batch.gbufCount;
+        const data = ensurePartGbufStorage(gl, batch, idx + 1);
+        packPartGbufInstance(
+          data,
+          idx,
+          this._worldPartMat,
+          fc.primary,
+          item.objectId,
+          fc.secondary,
+          item.hitFlash,
+          fc.accent,
+          item.emissiveBoost,
+          tint[0] ?? 1.0,
+          tint[1] ?? 1.0,
+          tint[2] ?? 1.0,
+          item.buildProgress,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          entitySnow,
+          0.0
+        );
+        if (idx === 0) this._activeGbufBatches.push(batch);
+        batch.gbufCount = idx + 1;
+      }
+    }
 
-      if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
-      if (u.uFactionPrimary) gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
-      if (u.uFactionSecondary) gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
-      if (u.uFactionAccent) gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
-      if (u.uHitFlash) gl.uniform1f(u.uHitFlash, item.hitFlash);
-      if (u.uEmissiveBoost) gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
-      if (u.uBuildProgress) gl.uniform1f(u.uBuildProgress, item.buildProgress);
-      if (u.uEntitySnow)
-        gl.uniform1f(u.uEntitySnow, this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0);
-      if (u.uTint) gl.uniform3fv(u.uTint, item.tint);
+    if (this._activeGbufBatches.length > 0 && iProg) {
+      gl.useProgram(iProg);
+      this._bindLightingUniforms(iProg, camera, time, sim);
+      flushGbufPartBatches(gl, this._activeGbufBatches, this.renderer?._stats);
+    }
+
+    if (this._fallbackGbufParts.length > 0 && fallbackProg) {
+      const u = fallbackProg._uniforms ?? {};
+      gl.useProgram(fallbackProg);
+      this._bindLightingUniforms(fallbackProg, camera, time, sim);
+      if (u.uEntitySnow) gl.uniform1f(u.uEntitySnow, entitySnow);
       if (u.uVetRank) gl.uniform1f(u.uVetRank, 0.0);
       if (u.uVetTrimColor) gl.uniform3f(u.uVetTrimColor, 0.0, 0.0, 0.0);
       if (u.uStealthFade) gl.uniform1f(u.uStealthFade, 0.0);
 
-      const parts = item.model.parts;
-      for (let p = 0; p < parts.length; p++) {
-        const part = parts[p];
-        if (!part?.vao || !part.indexCount) continue;
-        this._computePartMatrix(this._worldPartMat, this._modelMat, part, item, time);
-        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, this._worldPartMat);
-        if (u.uNormalMat) gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(this._worldPartMat));
-        gl.bindVertexArray(part.vao);
-        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+      for (let f = 0; f < this._fallbackGbufParts.length; f++) {
+        const entry = this._fallbackGbufParts[f];
+        const item = entry.item;
+        if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
+        if (u.uFactionPrimary) gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
+        if (u.uFactionSecondary) gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
+        if (u.uFactionAccent) gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
+        if (u.uHitFlash) gl.uniform1f(u.uHitFlash, item.hitFlash);
+        if (u.uEmissiveBoost) gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
+        if (u.uBuildProgress) gl.uniform1f(u.uBuildProgress, item.buildProgress);
+        if (u.uTint) gl.uniform3fv(u.uTint, item.tint);
+        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, entry.worldMat);
+        if (u.uNormalMat) gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(entry.worldMat));
+        gl.bindVertexArray(entry.part.vao);
+        gl.drawElements(gl.TRIANGLES, entry.part.indexCount, entry.part.indexType || gl.UNSIGNED_INT, 0);
         if (this.renderer?._stats) {
           this.renderer._stats.drawCalls++;
-          this.renderer._stats.triangles += part.indexCount / 3;
+          this.renderer._stats.triangles += entry.part.indexCount / 3;
         }
       }
+      this._fallbackGbufParts.length = 0;
+      gl.bindVertexArray(null);
     }
-    gl.bindVertexArray(null);
   }
 
   // ---- Dynamic FX Batch & Particle Pool ----
@@ -2007,21 +2276,77 @@ export class ExpansionRenderer {
     );
   }
 
-  private _spawnParticle(p: ExpansionParticle): void {
-    if (this._particles.length < MAX_EXP_PARTICLES) {
-      this._particles.push(p);
+  private _emitPooledParticle(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    size: number,
+    endSize: number,
+    life: number,
+    maxLife: number,
+    col: RgbColor,
+    emissive: number,
+    alpha: number,
+    mode: number,
+    cap: number
+  ): void {
+    let slot: ExpansionParticle;
+    if (this._particles.length < cap) {
+      slot = this._particleFree.pop() ?? {
+        x,
+        y,
+        z,
+        vx,
+        vy,
+        vz,
+        size,
+        endSize,
+        life,
+        maxLife,
+        col,
+        emissive,
+        alpha,
+        mode,
+      };
+      this._particles.push(slot);
     } else {
-      this._particles[this._particleCursor] = p;
-      this._particleCursor = (this._particleCursor + 1) % MAX_EXP_PARTICLES;
+      const idx = this._particleCursor % cap;
+      this._particleCursor = (idx + 1) % cap;
+      slot = this._particles[idx];
     }
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
+    slot.vx = vx;
+    slot.vy = vy;
+    slot.vz = vz;
+    slot.size = size;
+    slot.endSize = endSize;
+    slot.life = life;
+    slot.maxLife = maxLife;
+    slot.col = col;
+    slot.emissive = emissive;
+    slot.alpha = alpha;
+    slot.mode = mode;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private _stepParticles(sim: any, dt: number): void {
+    const pScale = clamp(this.renderer?.perfRelief?.particleScale ?? 1.0, 0.1, 1.0);
+    const maxParticles = Math.max(24, Math.round(MAX_EXP_PARTICLES * pScale));
+    while (this._particles.length > maxParticles) {
+      const dropped = this._particles.pop();
+      if (dropped) this._particleFree.push(dropped);
+    }
+    const emitInterval = 0.06 / Math.max(0.25, pScale);
+
     const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
     if (dt > 0 && dVis) {
       this._emitAccum += dt;
-      if (this._emitAccum >= 0.06) {
+      if (this._emitAccum >= emitInterval) {
         this._emitAccum = 0;
 
         // Descending freighter colossal plasma wake & smoke trail (scaled for 5.5x Dreadnought)
@@ -2036,26 +2361,28 @@ export class ExpansionRenderer {
           const bz = -Math.cos(yaw) * Math.cos(pitch);
           const wingX = Math.cos(yaw);
           const wingZ = -Math.sin(yaw);
-          for (let ex = 0; ex < 10; ex++) {
-            const smoke = ex < 4;
+          const wakeCount = Math.max(2, Math.round(10 * pScale));
+          for (let ex = 0; ex < wakeCount; ex++) {
+            const smoke = ex < Math.max(1, Math.round(wakeCount * 0.4));
             const distBack = (0.8 + this._rand() * 11.0) * sc * 0.72;
             const lat = (this._rand() - 0.5) * 20.0;
-            this._spawnParticle({
-              x: fp.x + bx * distBack + wingX * lat + (this._rand() - 0.5) * 3.5,
-              y: fy + by * distBack + (this._rand() - 0.5) * 5.0,
-              z: fp.z + bz * distBack + wingZ * lat + (this._rand() - 0.5) * 3.5,
-              vx: bx * (11.0 + this._rand() * 9.0) + (this._rand() - 0.5) * 5.5,
-              vy: by * (11.0 + this._rand() * 9.0) + 1.5 + this._rand() * 3.5,
-              vz: bz * (11.0 + this._rand() * 9.0) + (this._rand() - 0.5) * 5.5,
-              size: smoke ? 2.4 : 1.1,
-              endSize: smoke ? 10.5 : 0.22,
-              life: smoke ? 2.2 : 1.05,
-              maxLife: smoke ? 2.2 : 1.05,
-              col: smoke ? [0.16, 0.15, 0.19] : this._rand() > 0.35 ? [1.0, 0.62, 0.18] : [0.98, 0.96, 1.0],
-              emissive: smoke ? 0.08 : 2.6,
-              alpha: smoke ? 0.68 : 0.96,
-              mode: smoke ? 2.0 : 1.0,
-            });
+            this._emitPooledParticle(
+              fp.x + bx * distBack + wingX * lat + (this._rand() - 0.5) * 3.5,
+              fy + by * distBack + (this._rand() - 0.5) * 5.0,
+              fp.z + bz * distBack + wingZ * lat + (this._rand() - 0.5) * 3.5,
+              bx * (11.0 + this._rand() * 9.0) + (this._rand() - 0.5) * 5.5,
+              by * (11.0 + this._rand() * 9.0) + 1.5 + this._rand() * 3.5,
+              bz * (11.0 + this._rand() * 9.0) + (this._rand() - 0.5) * 5.5,
+              smoke ? 2.4 : 1.1,
+              smoke ? 10.5 : 0.22,
+              smoke ? 2.2 : 1.05,
+              smoke ? 2.2 : 1.05,
+              smoke ? EXP_COL_SMOKE_WARM : this._rand() > 0.35 ? EXP_COL_FLAME : EXP_COL_SPARK_WHITE,
+              smoke ? 0.08 : 2.6,
+              smoke ? 0.68 : 0.96,
+              smoke ? 2.0 : 1.0,
+              maxParticles
+            );
           }
         }
 
@@ -2067,28 +2394,30 @@ export class ExpansionRenderer {
           const isAcidCin = Boolean(cin?.active && (cin.type ?? cin.kind) === 'acid_surge');
           const fx = isAcidCin ? cin.focusX : fallbackX;
           const fz = isAcidCin ? cin.focusZ : fallbackZ;
-          for (let ap = 0; ap < 2; ap++) {
+          const acidCount = pScale < 0.5 ? 1 : 2;
+          for (let ap = 0; ap < acidCount; ap++) {
             const ang = this._rand() * Math.PI * 2;
             const rad = this._rand() * 14.0;
             const px = fx + Math.cos(ang) * rad;
             const pz = fz + Math.sin(ang) * rad;
             const py = this._sampleHeight(sim, px, pz) + 0.2;
-            this._spawnParticle({
-              x: px,
-              y: py,
-              z: pz,
-              vx: (this._rand() - 0.5) * 1.4,
-              vy: 1.8 + this._rand() * 2.6,
-              vz: (this._rand() - 0.5) * 1.4,
-              size: 0.45 + this._rand() * 0.55,
-              endSize: 2.1,
-              life: 1.4,
-              maxLife: 1.4,
-              col: this._rand() > 0.4 ? [0.46, 0.98, 0.24] : [0.76, 1.0, 0.42],
-              emissive: 1.9,
-              alpha: 0.78,
-              mode: 1.0,
-            });
+            this._emitPooledParticle(
+              px,
+              py,
+              pz,
+              (this._rand() - 0.5) * 1.4,
+              1.8 + this._rand() * 2.6,
+              (this._rand() - 0.5) * 1.4,
+              0.45 + this._rand() * 0.55,
+              2.1,
+              1.4,
+              1.4,
+              this._rand() > 0.4 ? EXP_COL_ACID_GREEN : EXP_COL_ACID_LIME,
+              1.9,
+              0.78,
+              1.0,
+              maxParticles
+            );
           }
         }
 
@@ -2103,41 +2432,43 @@ export class ExpansionRenderer {
           const hx = h.x ?? h.wx ?? 0;
           const hz = h.z ?? h.wz ?? 0;
           const hy = h.y ?? this._sampleHeight(sim, hx, hz);
-          if (this._rand() < 0.75) {
-            this._spawnParticle({
-              x: hx + (this._rand() - 0.5) * 5.2,
-              y: hy + 0.8 + this._rand() * 0.9,
-              z: hz + (this._rand() - 0.5) * 5.2,
-              vx: (this._rand() - 0.5) * 0.9,
-              vy: 1.8 + this._rand() * 1.6,
-              vz: (this._rand() - 0.5) * 0.9,
-              size: 0.75,
-              endSize: 3.1,
-              life: 2.2,
-              maxLife: 2.2,
-              col: [0.18, 0.2, 0.24],
-              emissive: 0.0,
-              alpha: 0.58,
-              mode: 2.0,
-            });
+          if (pScale > 0.35 && this._rand() < 0.75 * pScale) {
+            this._emitPooledParticle(
+              hx + (this._rand() - 0.5) * 5.2,
+              hy + 0.8 + this._rand() * 0.9,
+              hz + (this._rand() - 0.5) * 5.2,
+              (this._rand() - 0.5) * 0.9,
+              1.8 + this._rand() * 1.6,
+              (this._rand() - 0.5) * 0.9,
+              0.75,
+              3.1,
+              2.2,
+              2.2,
+              EXP_COL_HULK_SMOKE,
+              0.0,
+              0.58,
+              2.0,
+              maxParticles
+            );
           }
-          if (this._rand() < 0.6) {
-            this._spawnParticle({
-              x: hx + (this._rand() - 0.5) * 4.5,
-              y: hy + 0.5,
-              z: hz + (this._rand() - 0.5) * 4.5,
-              vx: (this._rand() - 0.5) * 2.2,
-              vy: 2.8 + this._rand() * 3.4,
-              vz: (this._rand() - 0.5) * 2.2,
-              size: 0.18,
-              endSize: 0.06,
-              life: 1.1,
-              maxLife: 1.1,
-              col: this._rand() > 0.4 ? [1.0, 0.56, 0.14] : [1.0, 0.28, 0.68],
-              emissive: 2.2,
-              alpha: 0.96,
-              mode: 1.0,
-            });
+          if (this._rand() < 0.6 * pScale) {
+            this._emitPooledParticle(
+              hx + (this._rand() - 0.5) * 4.5,
+              hy + 0.5,
+              hz + (this._rand() - 0.5) * 4.5,
+              (this._rand() - 0.5) * 2.2,
+              2.8 + this._rand() * 3.4,
+              (this._rand() - 0.5) * 2.2,
+              0.18,
+              0.06,
+              1.1,
+              1.1,
+              this._rand() > 0.4 ? EXP_COL_EMBER_ORANGE : EXP_COL_EMBER_PINK,
+              2.2,
+              0.96,
+              1.0,
+              maxParticles
+            );
           }
         }
       }
@@ -2148,8 +2479,11 @@ export class ExpansionRenderer {
       const p = this._particles[i];
       p.life -= dt;
       if (p.life <= 0) {
-        this._particles[i] = this._particles[this._particles.length - 1];
-        this._particles.pop();
+        const last = this._particles.pop();
+        if (i < this._particles.length && last) {
+          this._particles[i] = last;
+        }
+        this._particleFree.push(p);
         continue;
       }
       p.x += p.vx * dt;
@@ -3719,20 +4053,25 @@ export class ExpansionRenderer {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 
     gl.useProgram(prog);
-    if (u.uViewProj && camera?.viewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
-    if (u.uView && camera?.view) gl.uniformMatrix4fv(u.uView, false, camera.view);
+    const uboOk = Boolean(
+      prog._hasCommonLightingUbo && camera && this.renderer?._syncCommonLightingUbo?.(camera, time)
+    );
+    if (!uboOk) {
+      if (u.uViewProj && camera?.viewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+      if (u.uView && camera?.view) gl.uniformMatrix4fv(u.uView, false, camera.view);
+      if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
+      if (u.uTime) gl.uniform1f(u.uTime, time);
+      const hdrActive = Boolean(this.renderer?.hdrActive);
+      const hdrP3 = Boolean(hdrActive && this.renderer?.hdrColorSpace === 'display-p3-linear');
+      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrActive ? 1.0 : 0.0);
+      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, hdrP3 ? 1.0 : 0.0);
+    }
     if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
-    if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
-    if (u.uTime) gl.uniform1f(u.uTime, time);
-    const hdrActive = Boolean(this.renderer?.hdrActive);
-    const hdrP3 = Boolean(hdrActive && this.renderer?.hdrColorSpace === 'display-p3-linear');
-    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrActive ? 1.0 : 0.0);
-    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, hdrP3 ? 1.0 : 0.0);
 
     if (this.renderer?.gbuffer?.rt1 && u.uDepthTex) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.renderer.gbuffer.rt1);
-      gl.uniform1i(u.uDepthTex, 0);
+      setStaticSampler(gl, prog, 'uDepthTex', u.uDepthTex, 0);
     }
 
     gl.bindVertexArray(this.fxBatch.vao);
@@ -3773,6 +4112,15 @@ export class ExpansionRenderer {
   dispose(freeGpu = true): void {
     const gl = this.gl;
     const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
+    disposeSharedPartBatches(gl, this._partBatches, canFree);
+    this._activeShadowBatches.length = 0;
+    this._activeGbufBatches.length = 0;
+    this._fallbackShadowParts.length = 0;
+    this._fallbackGbufParts.length = 0;
+    this._drawItemsActive.length = 0;
+    this._collectedSeq = -1;
+    this._collectedSim = null;
+
     if (this._maglevTrackCache) {
       if (canFree) destroyMesh(gl!, this._maglevTrackCache.gpuMesh);
       this._maglevTrackCache = null;

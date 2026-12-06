@@ -58,6 +58,7 @@ export interface ProgramLike extends WebGLProgram {
   _uniforms: Record<string, WebGLUniformLocation | null>;
   _hasCommonLightingUbo?: boolean;
   _commonSamplersBound?: boolean;
+  _boundSamplers?: Record<string, number>;
 }
 
 export interface RendererProgramSpec {
@@ -233,8 +234,10 @@ export interface PerfReliefOptions {
   level?: number;
   dprCap?: number | null;
   maxParticles?: number | null;
+  particleScale?: number;
   maxPointLights?: number | null;
   disableRtGi?: boolean;
+  allowExtraShadows?: boolean;
   shadowSkip?: number;
   trimAmbientFx?: boolean;
   ambientTrafficScale?: number | null;
@@ -336,6 +339,7 @@ export interface PropBatch {
   scaleMult: number;
   heightScale: number;
   count: number;
+  camVisibleCount?: number;
   visibleCount: number;
   vbo: WebGLBuffer | null;
   instData: Float32Array;
@@ -343,6 +347,8 @@ export interface PropBatch {
   chunks: PropChunk[];
   chunkGrid: number;
   chunkSize: number;
+  _lastCamMaskLo?: number;
+  _lastCamMaskHi?: number;
   _lastMaskLo: number;
   _lastMaskHi: number;
   _dirty: boolean;
@@ -1241,6 +1247,7 @@ export interface RendererContext {
   _commonLightingUbo?: WebGLBuffer | null;
   _commonLightingData?: Float32Array;
   _frameRenderSeq?: number;
+  _commonTexturesBoundSeq?: number;
   _uboSyncedSeq?: number;
   _uboSyncedTime?: number;
   _uboSyncedCam?: CameraLike | null;
@@ -1302,6 +1309,10 @@ export interface RendererContext {
   _initCommonLightingUbo?: () => void;
   _syncCommonLightingUbo?: (camera: CameraLike | null | undefined, time: number) => boolean;
   _bindCommonLightingUniforms: (program: ProgramLike, camera: CameraLike, time: number) => void;
+  _ensureBloomTargets?: () => PingPongTargets | null;
+  _ensureRtgiTargets?: () => PingPongTargets | null;
+  _disposeBloomTargets?: (freeGpu?: boolean) => void;
+  _disposeRtgiTargets?: (freeGpu?: boolean) => void;
   _disposeEntityPartBatches?: (freeGpu?: boolean) => void;
   _drawEntitiesShadowInstanced?: (
     drawList: RenderableItem[],
@@ -1623,6 +1634,7 @@ export const NON_SHADOW_PROP_TYPES = new Set<string>([
   'sporeFern',
   'acidIslet',
   'cyberCrateCluster',
+  'parkedCar',
   ...WAVE6_NON_SHADOW_PROPS,
   ...WAVE7_NON_SHADOW_PROPS,
 ]);
@@ -2111,6 +2123,34 @@ export const programsAndBuffersMethods = {
     });
   },
 
+  _disposeBloomTargets(this: RendererContext, freeGpu = true): void {
+    const gl = this.gl;
+    const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
+    if (this.bloom) {
+      if (canFree) {
+        gl.deleteFramebuffer(this.bloom.fboA);
+        gl.deleteFramebuffer(this.bloom.fboB);
+        gl.deleteTexture(this.bloom.texA);
+        gl.deleteTexture(this.bloom.texB);
+      }
+      this.bloom = null;
+    }
+  },
+
+  _disposeRtgiTargets(this: RendererContext, freeGpu = true): void {
+    const gl = this.gl;
+    const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
+    if (this.rtgi) {
+      if (canFree) {
+        gl.deleteFramebuffer(this.rtgi.fboA);
+        gl.deleteFramebuffer(this.rtgi.fboB);
+        gl.deleteTexture(this.rtgi.texA);
+        gl.deleteTexture(this.rtgi.texB);
+      }
+      this.rtgi = null;
+    }
+  },
+
   _disposeRenderTargets(this: RendererContext, freeGpu = true): void {
     const gl = this.gl;
     const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
@@ -2124,24 +2164,82 @@ export const programsAndBuffersMethods = {
       }
       this.gbuffer = null;
     }
-    if (this.bloom) {
-      if (canFree) {
-        gl.deleteFramebuffer(this.bloom.fboA);
-        gl.deleteFramebuffer(this.bloom.fboB);
-        gl.deleteTexture(this.bloom.texA);
-        gl.deleteTexture(this.bloom.texB);
-      }
-      this.bloom = null;
-    }
-    if (this.rtgi) {
-      if (canFree) {
-        gl.deleteFramebuffer(this.rtgi.fboA);
-        gl.deleteFramebuffer(this.rtgi.fboB);
-        gl.deleteTexture(this.rtgi.texA);
-        gl.deleteTexture(this.rtgi.texB);
-      }
-      this.rtgi = null;
-    }
+    this._disposeBloomTargets?.(freeGpu);
+    this._disposeRtgiTargets?.(freeGpu);
+  },
+
+  _ensureBloomTargets(this: RendererContext): PingPongTargets | null {
+    if (this.bloom) return this.bloom;
+    const gl = this.gl;
+    const w = Math.max(1, this.gbuffer?.width ?? this.width ?? 1);
+    const h = Math.max(1, this.gbuffer?.height ?? this.height ?? 1);
+    const useHdrFloat = Boolean(
+      this.gbuffer?.floatHdr ??
+      (this.graphics?.quality !== 'low' && this.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear)
+    );
+    const bw = Math.max(1, Math.floor(w / 2));
+    const bh = Math.max(1, Math.floor(h / 2));
+    const useR11f = Boolean(useHdrFloat && typeof gl.R11F_G11F_B10F === 'number' && typeof gl.RGB === 'number');
+    const intFmt = useR11f ? gl.R11F_G11F_B10F : useHdrFloat ? gl.RGBA16F : gl.RGBA8;
+    const fmt = useR11f ? gl.RGB : gl.RGBA;
+    const type = useR11f
+      ? typeof gl.UNSIGNED_INT_10F_11F_11F_REV === 'number'
+        ? gl.UNSIGNED_INT_10F_11F_11F_REV
+        : gl.HALF_FLOAT
+      : useHdrFloat
+        ? gl.HALF_FLOAT
+        : gl.UNSIGNED_BYTE;
+    const texA = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, {
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+    });
+    const texB = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, {
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+    });
+    const fboA = createFramebuffer(gl, { colorAttachments: [texA] });
+    const fboB = createFramebuffer(gl, { colorAttachments: [texB] });
+    this.bloom = { fboA, fboB, texA, texB, width: bw, height: bh };
+    return this.bloom;
+  },
+
+  _ensureRtgiTargets(this: RendererContext): PingPongTargets | null {
+    if (this.rtgi) return this.rtgi;
+    const gl = this.gl;
+    const w = Math.max(1, this.gbuffer?.width ?? this.width ?? 1);
+    const h = Math.max(1, this.gbuffer?.height ?? this.height ?? 1);
+    const useHdrFloat = Boolean(
+      this.gbuffer?.floatHdr ??
+      (this.graphics?.quality !== 'low' && this.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear)
+    );
+    const bw = Math.max(1, Math.floor(w / 2));
+    const bh = Math.max(1, Math.floor(h / 2));
+    const useR11f = Boolean(useHdrFloat && typeof gl.R11F_G11F_B10F === 'number' && typeof gl.RGB === 'number');
+    const intFmt = useR11f ? gl.R11F_G11F_B10F : useHdrFloat ? gl.RGBA16F : gl.RGBA8;
+    const fmt = useR11f ? gl.RGB : gl.RGBA;
+    const type = useR11f
+      ? typeof gl.UNSIGNED_INT_10F_11F_11F_REV === 'number'
+        ? gl.UNSIGNED_INT_10F_11F_11F_REV
+        : gl.HALF_FLOAT
+      : useHdrFloat
+        ? gl.HALF_FLOAT
+        : gl.UNSIGNED_BYTE;
+    const rtTexA = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, {
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+      wrapS: gl.CLAMP_TO_EDGE,
+      wrapT: gl.CLAMP_TO_EDGE,
+    });
+    const rtTexB = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, {
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+      wrapS: gl.CLAMP_TO_EDGE,
+      wrapT: gl.CLAMP_TO_EDGE,
+    });
+    const rtFboA = createFramebuffer(gl, { colorAttachments: [rtTexA] });
+    const rtFboB = createFramebuffer(gl, { colorAttachments: [rtTexB] });
+    this.rtgi = { fboA: rtFboA, fboB: rtFboB, texA: rtTexA, texB: rtTexB, width: bw, height: bh };
+    return this.rtgi;
   },
 
   _initRenderTargets(this: RendererContext, w: number, h: number): void {
@@ -2149,21 +2247,26 @@ export const programsAndBuffersMethods = {
     this._disposeRenderTargets();
 
     // Preserve floating-point headroom across MRT emissive, bloom & RT-GI when HDR is active,
-    // while enforcing RGBA8 across all render targets on low quality.
+    // using 4-byte R11F_G11F_B10F for alpha-free HDR targets (rt0, bloom, rtgi) while enforcing
+    // RGBA8 across all render targets on low quality.
     const isLowQuality = this.graphics?.quality === 'low';
     const useHdrFloat = Boolean(!isLowQuality && this.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear);
-    const useFloatRt0 = useHdrFloat;
     const useFloatRt1 = Boolean(!isLowQuality && this.hasFloatRT1);
+    const useR11f = Boolean(useHdrFloat && typeof gl.R11F_G11F_B10F === 'number' && typeof gl.RGB === 'number');
+    const rgbHdrIntFmt = useR11f ? gl.R11F_G11F_B10F : useHdrFloat ? gl.RGBA16F : gl.RGBA8;
+    const rgbHdrFmt = useR11f ? gl.RGB : gl.RGBA;
+    const rgbHdrType = useR11f
+      ? typeof gl.UNSIGNED_INT_10F_11F_11F_REV === 'number'
+        ? gl.UNSIGNED_INT_10F_11F_11F_REV
+        : gl.HALF_FLOAT
+      : useHdrFloat
+        ? gl.HALF_FLOAT
+        : gl.UNSIGNED_BYTE;
 
-    const rt0 = useFloatRt0
-      ? createTexture2D(gl, w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, {
-          minFilter: gl.LINEAR,
-          magFilter: gl.LINEAR,
-        })
-      : createTexture2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
-          minFilter: gl.LINEAR,
-          magFilter: gl.LINEAR,
-        });
+    const rt0 = createTexture2D(gl, w, h, rgbHdrIntFmt, rgbHdrFmt, rgbHdrType, null, {
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+    });
 
     // RT1: RGBA16F when EXT_color_buffer_float is available (and not low quality), else clean RGBA8 fallback
     const rt1 = useFloatRt1
@@ -2198,38 +2301,12 @@ export const programsAndBuffersMethods = {
 
     this.gbuffer = { fbo: gbufferFbo, rt0, rt1, rt2, depthRbo, width: w, height: h, floatHdr: useHdrFloat };
 
-    const bw = Math.max(1, Math.floor(w / 2));
-    const bh = Math.max(1, Math.floor(h / 2));
-    const bloomIntFmt = useHdrFloat ? gl.RGBA16F : gl.RGBA8;
-    const bloomType = useHdrFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
-    const texA = createTexture2D(gl, bw, bh, bloomIntFmt, gl.RGBA, bloomType, null, {
-      minFilter: gl.LINEAR,
-      magFilter: gl.LINEAR,
-    });
-    const texB = createTexture2D(gl, bw, bh, bloomIntFmt, gl.RGBA, bloomType, null, {
-      minFilter: gl.LINEAR,
-      magFilter: gl.LINEAR,
-    });
-    const fboA = createFramebuffer(gl, { colorAttachments: [texA] });
-    const fboB = createFramebuffer(gl, { colorAttachments: [texB] });
-
-    this.bloom = { fboA, fboB, texA, texB, width: bw, height: bh };
-
-    const rtTexA = createTexture2D(gl, bw, bh, bloomIntFmt, gl.RGBA, bloomType, null, {
-      minFilter: gl.LINEAR,
-      magFilter: gl.LINEAR,
-      wrapS: gl.CLAMP_TO_EDGE,
-      wrapT: gl.CLAMP_TO_EDGE,
-    });
-    const rtTexB = createTexture2D(gl, bw, bh, bloomIntFmt, gl.RGBA, bloomType, null, {
-      minFilter: gl.LINEAR,
-      magFilter: gl.LINEAR,
-      wrapS: gl.CLAMP_TO_EDGE,
-      wrapT: gl.CLAMP_TO_EDGE,
-    });
-    const rtFboA = createFramebuffer(gl, { colorAttachments: [rtTexA] });
-    const rtFboB = createFramebuffer(gl, { colorAttachments: [rtTexB] });
-    this.rtgi = { fboA: rtFboA, fboB: rtFboB, texA: rtTexA, texB: rtTexB, width: bw, height: bh };
+    if (this.graphics?.bloom !== false) {
+      this._ensureBloomTargets?.();
+    }
+    if (this.graphics?.rayTracing !== false) {
+      this._ensureRtgiTargets?.();
+    }
   },
 
   _uploadMapTex(this: RendererContext, tex: WebGLTexture | null, pixels: Uint8Array, w: number, h: number): void {

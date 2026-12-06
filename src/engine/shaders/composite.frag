@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+// @include ./commonUbo.glsl
+
 in vec2 vUv;
 
 uniform sampler2D uColorTex;
@@ -9,19 +11,12 @@ uniform sampler2D uBloomTex;
 uniform sampler2D uEmissiveTex;
 uniform sampler2D uRayTraceTex;
 uniform vec2 uResolution;
-uniform vec3 uInkColor;
-uniform vec3 uHazeColor;
 uniform float uCameraHeight;
 uniform float uBloomStrength;
 uniform float uOutlineStrength;
-uniform float uWeatherLightning;
+uniform float uImpactLightning;
 uniform float uRayTraceStrength;
-uniform float uWeatherNight;
-uniform float uDisasterReentry;
-uniform float uIonStorm;
-uniform float uHdrEnabled;
 uniform float uHdrPeak;
-uniform float uHdrP3;
 
 out vec4 outColor;
 
@@ -141,7 +136,8 @@ void main() {
     float giBoost = uRayTraceStrength * mix(0.42, 0.76, uWeatherNight) * mix(1.0, 0.28, edge);
     rtAdd = rtSample * giBoost;
   }
-  vec3 lightningAdd = uWeatherLightning > 0.01 ? vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.14) : vec3(0.0);
+  float totalLightning = uWeatherLightning + uImpactLightning;
+  vec3 lightningAdd = totalLightning > 0.01 ? vec3(0.75, 0.85, 1.0) * (totalLightning * 0.14) : vec3(0.0);
 
   // Subtle comic vignette factor
   vec2 vigUv = vUv * 2.0 - 1.0;
@@ -197,7 +193,7 @@ void main() {
     finalCol += rtAdd;
     finalCol = finalCol / (vec3(1.0) + max(vec3(0.0), finalCol - vec3(0.85)) * 0.35);
   }
-  if (uWeatherLightning > 0.01) {
+  if (totalLightning > 0.01) {
     finalCol += lightningAdd;
   }
   if (uDisasterReentry > 0.001) {

@@ -160,6 +160,7 @@ declare global {
     _uniforms?: Record<string, WebGLUniformLocation | null>;
     _hasCommonLightingUbo?: boolean;
     _commonSamplersBound?: boolean;
+    _boundSamplers?: Record<string, number>;
   }
 }
 
@@ -831,7 +832,7 @@ export function bindCommonLightingBlock(gl: WebGL2RenderingContext, program: Web
 }
 
 /**
- * Query all active uniform locations in a linked program.
+ * Query all non-UBO active uniform locations in a linked program.
  */
 export function getUniformLocations(
   gl: WebGL2RenderingContext,
@@ -839,7 +840,20 @@ export function getUniformLocations(
 ): Record<string, WebGLUniformLocation | null> {
   const uniforms: Record<string, WebGLUniformLocation | null> = Object.create(null);
   const count = Number(gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS)) || 0;
+  let blockIndices: number[] | Int32Array | null = null;
+  if (count > 0 && typeof gl.getActiveUniforms === 'function' && gl.UNIFORM_BLOCK_INDEX !== undefined) {
+    const indices: number[] = [];
+    for (let i = 0; i < count; i++) indices.push(i);
+    const res = gl.getActiveUniforms(program, indices, gl.UNIFORM_BLOCK_INDEX);
+    if (res && typeof res.length === 'number') {
+      blockIndices = res as number[] | Int32Array;
+    }
+  }
   for (let i = 0; i < count; i++) {
+    if (blockIndices) {
+      const blk = blockIndices[i];
+      if (typeof blk === 'number' && blk >= 0 && blk !== 0xffffffff) continue;
+    }
     const info = gl.getActiveUniform(program, i);
     if (!info) continue;
     const cleanName = info.name.replace(/\[0\]$/, '');
@@ -852,6 +866,27 @@ export function getUniformLocations(
     }
   }
   return uniforms;
+}
+
+/**
+ * Bind a sampler uniform slot once per program+name when its texture unit has not yet been set.
+ */
+export function setStaticSampler(
+  gl: WebGL2RenderingContext,
+  program: WebGLProgram | null | undefined,
+  name: string,
+  loc: WebGLUniformLocation | null | undefined,
+  unit: number
+): void {
+  if (!program || !loc) return;
+  let cache = program._boundSamplers;
+  if (!cache) {
+    cache = Object.create(null) as Record<string, number>;
+    program._boundSamplers = cache;
+  }
+  if (cache[name] === unit) return;
+  cache[name] = unit;
+  gl.uniform1i(loc, unit);
 }
 
 /**

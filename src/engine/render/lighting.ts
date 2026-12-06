@@ -22,6 +22,7 @@ import {
   SHADOW_RES,
   MAX_POINT_LIGHTS,
   NON_SHADOW_PROP_TYPES,
+  isCityBuildingProp,
   WAVE6_LIGHT_EMITTERS,
   WAVE7_LIGHT_EMITTERS,
   getFactionColors,
@@ -507,13 +508,25 @@ export const lightingMethods = {
       pushLight(cursorLight.worldX, groundY + 1.4, cursorLight.worldZ, 12.0, 0.38, 0.84, 0.98, cursorBoost);
     }
 
-    // Priority 1: explicit simulation dynamic lights + active explosion/prism FX
+    // Priority 1: explicit simulation dynamic lights + active explosion/prism FX (culled off-screen)
+    const cullBounds = this._ambientCullBounds;
     const simLights = sim?.lights || [];
     for (let i = 0; i < simLights.length && count < MAX_POINT_LIGHTS; i++) {
       const l = simLights[i];
-      if (!l || !this._isWorldVisible(sim, l.x, l.z)) continue;
+      if (!l) continue;
+      const rad = l.radius ?? 9.0;
+      if (
+        cullBounds &&
+        (l.x + rad < cullBounds.minX ||
+          l.x - rad > cullBounds.maxX ||
+          l.z + rad < cullBounds.minZ ||
+          l.z - rad > cullBounds.maxZ)
+      ) {
+        continue;
+      }
+      if (!this._isWorldVisible(sim, l.x, l.z)) continue;
       const fade = clamp((l.life ?? 1) / Math.max(0.01, l.maxLife ?? 1), 0, 1);
-      pushLight(l.x, l.y ?? 1.2, l.z, l.radius ?? 9.0, l.r ?? 0.5, l.g ?? 1.0, l.b ?? 0.6, (l.intensity ?? 2.0) * fade);
+      pushLight(l.x, l.y ?? 1.2, l.z, rad, l.r ?? 0.5, l.g ?? 1.0, l.b ?? 0.6, (l.intensity ?? 2.0) * fade);
     }
 
     const effects = sim?.effects || sim?.fx || [];
@@ -533,6 +546,17 @@ export const lightingMethods = {
       ) {
         const fxX = fx.x ?? 0;
         const fxZ = fx.z ?? 0;
+        const isCatalyst = kind === 'catalyst_beam';
+        const rad = isCatalyst ? (fx.radius ?? 14.0) * 1.4 : (fx.radius ?? (fx.big ? 11.0 : 7.0));
+        if (
+          cullBounds &&
+          (fxX + rad < cullBounds.minX ||
+            fxX - rad > cullBounds.maxX ||
+            fxZ + rad < cullBounds.minZ ||
+            fxZ - rad > cullBounds.maxZ)
+        ) {
+          continue;
+        }
         if (!this._isWorldVisible(sim, fxX, fxZ)) continue;
         const life = fx.life ?? 1.0;
         const maxLife = fx.maxLife ?? 1.0;
@@ -547,13 +571,12 @@ export const lightingMethods = {
           fx.blastProfile === 'crystal_vitrix' ||
           fx.blastProfile === 'emp_plasma';
         const c = isVoltaic ? PALETTE.vitrix.voltaicGlow : PALETTE.fx.explosionOrange;
-        const isCatalyst = kind === 'catalyst_beam';
         const isThermo = fx.blastProfile === 'fuel_thermobaric';
         pushLight(
           fxX,
           (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + (isCatalyst ? 3.5 : 1.2),
           fxZ,
-          isCatalyst ? (fx.radius ?? 14.0) * 1.4 : (fx.radius ?? (fx.big ? 11.0 : 7.0)),
+          rad,
           c[0],
           c[1],
           c[2],
@@ -1347,27 +1370,30 @@ export const lightingMethods = {
       }
     }
 
+    const seq = this._frameRenderSeq || 0;
+    const bindTextures = !seq || this._commonTexturesBoundSeq !== seq;
+    if (seq) this._commonTexturesBoundSeq = seq;
     const bindSamplers = !uboActive || !program._commonSamplersBound;
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.shadowDepthTex);
-    if (bindSamplers && u.uShadowMap) gl.uniform1i(u.uShadowMap, 0);
-
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.procTex.hatchTex);
-    if (bindSamplers && u.uHatchTex) gl.uniform1i(u.uHatchTex, 1);
-
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, this.fogTex);
-    if (bindSamplers && u.uFogTex) gl.uniform1i(u.uFogTex, 2);
-
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, this.procTex.panelInkTex);
-    if (bindSamplers && u.uPanelInkTex) gl.uniform1i(u.uPanelInkTex, 3);
-
-    if (this.cityGlowTex) {
-      gl.activeTexture(gl.TEXTURE10);
-      gl.bindTexture(gl.TEXTURE_2D, this.cityGlowTex);
-      if (bindSamplers && u.uCityGlowTex) gl.uniform1i(u.uCityGlowTex, 10);
+    if (bindTextures) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.shadowDepthTex);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.procTex.hatchTex);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, this.fogTex);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.procTex.panelInkTex);
+      if (this.cityGlowTex) {
+        gl.activeTexture(gl.TEXTURE10);
+        gl.bindTexture(gl.TEXTURE_2D, this.cityGlowTex);
+      }
+    }
+    if (bindSamplers) {
+      if (u.uShadowMap) gl.uniform1i(u.uShadowMap, 0);
+      if (u.uHatchTex) gl.uniform1i(u.uHatchTex, 1);
+      if (u.uFogTex) gl.uniform1i(u.uFogTex, 2);
+      if (u.uPanelInkTex) gl.uniform1i(u.uPanelInkTex, 3);
+      if (this.cityGlowTex && u.uCityGlowTex) gl.uniform1i(u.uCityGlowTex, 10);
     }
     if (uboActive && !program._commonSamplersBound) {
       program._commonSamplersBound = true;
@@ -1439,8 +1465,10 @@ export const lightingMethods = {
     }
 
     // Instanced static environment props & shadow-casting ambient vehicles
+    const allowExtraShadows = this.perfRelief?.allowExtraShadows !== false;
     const hasShadowAmbients =
-      (this._ambientBatches.hoverCar?.count ?? 0) > 0 || (this._ambientBatches.groundCar?.count ?? 0) > 0;
+      allowExtraShadows &&
+      ((this._ambientBatches.hoverCar?.count ?? 0) > 0 || (this._ambientBatches.groundCar?.count ?? 0) > 0);
     const iProg = this.programs.shadowInstanced;
     if (iProg && (this._propBatches.length > 0 || hasShadowAmbients)) {
       gl.useProgram(iProg);
@@ -1452,7 +1480,14 @@ export const lightingMethods = {
       for (let i = 0; i < this._propBatches.length; i++) {
         const batch = this._propBatches[i];
         const drawCount = batch.visibleCount ?? batch.count;
-        if (!batch.castShadow || NON_SHADOW_PROP_TYPES.has(batch.type) || drawCount <= 0) continue;
+        if (
+          !batch.castShadow ||
+          NON_SHADOW_PROP_TYPES.has(batch.type) ||
+          (!allowExtraShadows && !isCityBuildingProp(batch.type)) ||
+          drawCount <= 0
+        ) {
+          continue;
+        }
         if (iProg._uniforms.uPropHeightScale) {
           gl.uniform1f(iProg._uniforms.uPropHeightScale, batch.heightScale ?? 1.0);
         }
@@ -1465,29 +1500,37 @@ export const lightingMethods = {
         }
       }
 
-      if (iProg._uniforms.uPropHeightScale) gl.uniform1f(iProg._uniforms.uPropHeightScale, 1.0);
-      for (const key of ['hoverCar', 'groundCar'] as const) {
-        const batch = this._ambientBatches[key];
-        if (!batch || !batch.castShadow || batch.count <= 0) continue;
-        for (let p = 0; p < batch.parts.length; p++) {
-          const part = batch.parts[p];
-          gl.bindVertexArray(part.vao);
-          gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, batch.count);
-          this._stats.drawCalls++;
-          this._stats.triangles += (part.mesh.indexCount / 3) * batch.count;
+      if (allowExtraShadows) {
+        if (iProg._uniforms.uPropHeightScale) gl.uniform1f(iProg._uniforms.uPropHeightScale, 1.0);
+        for (const key of ['hoverCar', 'groundCar'] as const) {
+          const batch = this._ambientBatches[key];
+          if (!batch || !batch.castShadow || batch.count <= 0) continue;
+          for (let p = 0; p < batch.parts.length; p++) {
+            const part = batch.parts[p];
+            gl.bindVertexArray(part.vao);
+            gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, batch.count);
+            this._stats.drawCalls++;
+            this._stats.triangles += (part.mesh.indexCount / 3) * batch.count;
+          }
         }
       }
     }
 
     // Skip instanced crystal shadow casting so translucent/emissive crystal clusters don't turn pitch black
-    this.expansionRenderer?.renderShadow?.(sim, {
-      sim,
-      time,
-      stats: this._stats,
-      lightViewProj: this._lightViewProj,
-      bounds: this._shadowCullBounds,
-    });
-    this.wave2Renderer?.drawShadow?.({ lightViewProj: this._lightViewProj, bounds: this._shadowCullBounds }, sim, time);
+    if (allowExtraShadows) {
+      this.expansionRenderer?.renderShadow?.(sim, {
+        sim,
+        time,
+        stats: this._stats,
+        lightViewProj: this._lightViewProj,
+        bounds: this._shadowCullBounds,
+      });
+      this.wave2Renderer?.drawShadow?.(
+        { lightViewProj: this._lightViewProj, bounds: this._shadowCullBounds },
+        sim,
+        time
+      );
+    }
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

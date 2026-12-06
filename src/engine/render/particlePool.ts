@@ -4,7 +4,7 @@
  */
 
 import { clamp, lerp } from '../math.js';
-import { isAmbientLifeEnabled, collectOpenFlatDustDevils, collectHighMastLampMoths } from './fxDronesAndTraffic.js';
+import { isAmbientLifeEnabled, fillOpenFlatDustDevils, fillHighMastLampMoths } from './fxDronesAndTraffic.js';
 import { triggerRenderImpactFrame, isRenderReducedMotion } from './postProcess.js';
 import { impactScreenFalloff } from '../camera.js';
 import {
@@ -48,6 +48,10 @@ interface ParticlePoolCallbacks {
   sim: RenderSimulationLike | null | undefined;
   isWorldVis: (wx: number, wz: number) => boolean;
   sampleH: (wx: number, wz: number) => number;
+  dustOut: Array<{ x: number; y: number; z: number; radius: number; seed: number }>;
+  dustPool: Array<{ x: number; y: number; z: number; radius: number; seed: number }>;
+  mothsOut: Array<{ x: number; y: number; z: number; seed: number }>;
+  mothsPool: Array<{ x: number; y: number; z: number; seed: number }>;
 }
 
 const _particleCallbacksByCtx = new WeakMap<RendererContext, ParticlePoolCallbacks>();
@@ -62,6 +66,10 @@ function getParticleCallbacks(
       sim,
       isWorldVis: (wx: number, wz: number): boolean => ctx._isWorldVisible(entry.sim, wx, wz),
       sampleH: (wx: number, wz: number): number => ctx.sampleTerrainHeight(wx, wz),
+      dustOut: [],
+      dustPool: [],
+      mothsOut: [],
+      mothsPool: [],
     };
     cb = entry;
     _particleCallbacksByCtx.set(ctx, cb);
@@ -842,11 +850,14 @@ export const particlePoolMethods = {
         // Open-flats dust-devil puffs & high-mast lamp moth motes (disabled at PerfGovernor level >= 2)
         if (ambientEmitted < 10) {
           const cb = getParticleCallbacks(this, sim);
-          const dustDevils = collectOpenFlatDustDevils(
+          const dustDevils = fillOpenFlatDustDevils(
             sim,
             bounds,
             this._envUniforms?.wetness ?? 0,
             this._envUniforms?.snow ?? 0,
+            cb.dustOut,
+            cb.dustPool,
+            this,
             cb.isWorldVis,
             cb.sampleH
           );
@@ -880,7 +891,16 @@ export const particlePoolMethods = {
             );
             ambientEmitted++;
           }
-          const moths = collectHighMastLampMoths(sProps, bounds, cb.isWorldVis, cb.sampleH);
+          const moths = fillHighMastLampMoths(
+            sim,
+            sProps,
+            bounds,
+            cb.mothsOut,
+            cb.mothsPool,
+            this,
+            cb.isWorldVis,
+            cb.sampleH
+          );
           for (let i = 0; i < moths.length && ambientEmitted < 10; i++) {
             const mc = moths[i];
             if (this._randP() > 0.35) continue;

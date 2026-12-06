@@ -38,8 +38,10 @@ export const blastParticleMethods = {
     const cy = fx.y !== undefined ? Math.max(fx.y, groundY + 0.15) : groundY + 0.45;
     const radScale = clamp((fx.radius || 2.8) / 3.0, 0.65, 2.2);
 
+    const pScale = clamp(this.perfRelief?.particleScale ?? 1.0, 0.1, 1.0);
     const emitRadial = (count: number, kind: string, cfg: BlastEmitterConfig): void => {
-      for (let i = 0; i < count; i++) {
+      const scaledCount = count <= 0 ? 0 : Math.max(1, Math.round(count * pScale));
+      for (let i = 0; i < scaledCount; i++) {
         const ang = this._randP() * Math.PI * 2;
         const speed = this._randRange(cfg.spdMin, cfg.spdMax) * (cfg.scaleSpd ? radScale : 1.0);
         const vy = this._randRange(cfg.vyMin, cfg.vyMax) * (cfg.scaleSpd ? Math.sqrt(radScale) : 1.0);
@@ -48,30 +50,29 @@ export const blastParticleMethods = {
           ? (cfg.colors as RgbTuple[])[Math.floor(this._randP() * cfg.colors.length)]
           : (cfg.colors as RgbTuple);
         const maxLife = this._randRange(cfg.lifeMin, cfg.lifeMax);
-        this._pushParticle({
+        this._emitPooledParticle(
           kind,
-          x: cx + Math.cos(ang) * rOff,
-          y: cy + this._randRange(cfg.yOffMin ?? 0.0, cfg.yOffMax ?? 0.6),
-          z: cz + Math.sin(ang) * rOff,
-          vx: Math.cos(ang) * speed,
+          cx + Math.cos(ang) * rOff,
+          cy + this._randRange(cfg.yOffMin ?? 0.0, cfg.yOffMax ?? 0.6),
+          cz + Math.sin(ang) * rOff,
+          Math.cos(ang) * speed,
           vy,
-          vz: Math.sin(ang) * speed,
-          size: this._randRange(cfg.sizeMin, cfg.sizeMax),
-          endSize: this._randRange(cfg.endMin, cfg.endMax),
-          life: maxLife,
+          Math.sin(ang) * speed,
+          this._randRange(cfg.sizeMin, cfg.sizeMax),
+          this._randRange(cfg.endMin, cfg.endMax),
           maxLife,
-          gravity: cfg.gravity ?? 16.0,
-          drag: cfg.drag ?? 1.2,
-          bounce: cfg.bounce ?? 0.0,
-          rot: this._randP() * Math.PI * 2,
-          vrot: this._randRange(-11.0, 11.0),
-          r: col[0],
-          g: col[1],
-          b: col[2],
-          emissive: cfg.emissive ?? 0.0,
-          alpha: cfg.alpha ?? 0.92,
-          fxMode: cfg.fxMode ?? 0.0,
-        });
+          cfg.gravity ?? 16.0,
+          cfg.drag ?? 1.2,
+          cfg.bounce ?? 0.0,
+          this._randP() * Math.PI * 2,
+          this._randRange(-11.0, 11.0),
+          col[0],
+          col[1],
+          col[2],
+          cfg.emissive ?? 0.0,
+          cfg.alpha ?? 0.92,
+          cfg.fxMode ?? 0.0
+        );
       }
     };
 

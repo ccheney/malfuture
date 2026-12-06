@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+// @include ./commonUbo.glsl
+
 in vec2 vUv;
 in vec3 vColor;
 in vec3 vFlags;
@@ -10,10 +12,6 @@ in vec2 vRadarParam;
 
 uniform sampler2D uDepthTex;
 uniform vec2 uResolution;
-uniform vec3 uInkColor;
-uniform float uTime;
-uniform float uHdrEnabled;
-uniform float uHdrP3;
 
 out vec4 outColor;
 
