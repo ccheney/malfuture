@@ -9,6 +9,7 @@
 
 import type {
   DoomsdayWebMcpSummary,
+  MonolithSiegeWebMcpSummary,
   NomadicWebMcpSummary,
   VisibleSnapshot,
   WaveSurvivalWebMcpSummary,
@@ -52,6 +53,7 @@ export interface TacticalToolContext {
   getWaveSurvival?: (sim: WebMcpSimLike, localTeam: number) => WaveSurvivalWebMcpSummary | null;
   getDoomsday?: (sim: WebMcpSimLike, localTeam: number) => DoomsdayWebMcpSummary | null;
   getNomadic?: (sim: WebMcpSimLike, localTeam: number) => NomadicWebMcpSummary | null;
+  getMonolithSiege?: (sim: WebMcpSimLike, localTeam: number) => MonolithSiegeWebMcpSummary | null;
   runCommand: (cmd: string, payload: Record<string, unknown>, summary: string) => Promise<CommandOutcomeLike>;
 }
 
@@ -95,17 +97,20 @@ export function buildTacticalSnapshot(ctx: TacticalToolContext, sim: WebMcpSimLi
   const isSiege = sim.gameMode === 'siege_protocol';
   const isDoomsday = sim.gameMode === 'superweapon_race';
   const isNomadic = sim.gameMode === 'nomadic_mcv';
+  const isMonolith = sim.gameMode === 'monolith_siege';
   const waveSurvival =
     isSiege && typeof ctx.getWaveSurvival === 'function' ? ctx.getWaveSurvival(sim, localTeam) : null;
   const doomsday = isDoomsday && typeof ctx.getDoomsday === 'function' ? ctx.getDoomsday(sim, localTeam) : null;
   const nomadic = isNomadic && typeof ctx.getNomadic === 'function' ? ctx.getNomadic(sim, localTeam) : null;
+  const monolithSiege =
+    isMonolith && typeof ctx.getMonolithSiege === 'function' ? ctx.getMonolithSiege(sim, localTeam) : null;
 
   return {
     ok: true,
     localTeam,
     match: {
       mapId: snap.mapId,
-      ...(isSiege || isDoomsday || isNomadic ? { gameMode: sim.gameMode } : {}),
+      ...(isSiege || isDoomsday || isNomadic || isMonolith ? { gameMode: sim.gameMode } : {}),
       timeSec: snap.time,
       tick: snap.tick,
       paused: Boolean(ctx.isPaused()),
@@ -118,6 +123,7 @@ export function buildTacticalSnapshot(ctx: TacticalToolContext, sim: WebMcpSimLi
     ...(waveSurvival ? { waveSurvival } : {}),
     ...(doomsday ? { doomsday } : {}),
     ...(nomadic ? { nomadic } : {}),
+    ...(monolithSiege ? { monolithSiege } : {}),
     economy: {
       credits: Math.floor(ts?.credits ?? 0),
       alloy: Math.floor(ts?.alloy ?? 0),

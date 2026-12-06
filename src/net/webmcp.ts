@@ -13,11 +13,17 @@
 
 import type {
   BuildingState,
+  CitadelBreachPhase,
+  CitadelIntegrityTelemetry,
+  CitadelTier,
   CommandFailure,
   Crossing,
   DoomsdayTelemetryState,
   GameModeId,
   Link,
+  MonolithDefenderResources,
+  MonolithSiegeConfig,
+  MonolithSiegeState,
   NomadicDepletionRate,
   NomadicMaxYardCount,
   NomadicOasisEntry,
@@ -25,6 +31,7 @@ import type {
   Place,
   SceneSite,
   SiegePortalDef,
+  SiegeRole,
   SimulationLike,
   UnitState,
   WaveCompositionPreviewItem,
@@ -67,6 +74,7 @@ import {
   POWERS,
   MAPS,
   getNomadicReserveScale,
+  normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
 } from '../game/config.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../game/crystalSim.js';
@@ -567,6 +575,32 @@ export interface NomadicWebMcpSummary {
     cataclysmsTriggered: number;
     creepingCataclysmEnabled: boolean;
   };
+}
+
+export interface MonolithSiegeWebMcpSummary {
+  active: boolean;
+  role: SiegeRole | 'observer';
+  timeRemainingSec: number;
+  siegeDurationSec: number;
+  elapsedSec: number;
+  clockFillPct: number;
+  reliefArrived: boolean;
+  breachPhase: CitadelBreachPhase;
+  citadelTier: CitadelTier;
+  defenderResources: MonolithDefenderResources;
+  citadelIntegrityPct: number;
+  outerBaileyPct: number;
+  innerKeepPct: number;
+  outerBaileyStanding: number;
+  outerBaileyTotal: number;
+  innerKeepStanding: number;
+  innerKeepTotal: number;
+  defenderTeams: number[];
+  attackerTeams: number[];
+  firstOuterBreachAtSec: number | null;
+  firstInnerBreachAtSec: number | null;
+  citadelRevealed: boolean;
+  citadelCenter: { tx: number; tz: number; x: number; z: number } | null;
 }
 
 export interface WebMcpBridgeOptions {
@@ -1359,6 +1393,149 @@ export function buildNomadicWebMcpSummary(
       cataclysmsTriggered: Math.max(0, Math.round(Number(dir?.cataclysmsTriggered) || 0)),
       creepingCataclysmEnabled: Boolean(dir?.creepingCataclysmEnabled),
     },
+  };
+}
+
+/**
+ * Builds the read-only Monolith Siege WebMCP summary (null outside `monolith_siege`).
+ * Integrity %, breach phase, and Siege Clock match the Topbar HUD; Citadel coordinates
+ * are strictly gated under Fog of War for Attackers (`ignoreFog || localTeam < 0 || role === 'defender'`).
+ */
+export function buildMonolithSiegeWebMcpSummary(
+  sim: WebMcpSimLike | null | undefined,
+  localTeam: number = sim?.localTeam ?? 0,
+  ignoreFog = false
+): MonolithSiegeWebMcpSummary | null {
+  if (!sim || sim.gameMode !== 'monolith_siege') return null;
+  const msObj = sim.monolithSiege as
+    | {
+        active?: boolean;
+        getState?: () => MonolithSiegeState;
+        computeIntegrity?: () => CitadelIntegrityTelemetry;
+        clockRemainingSec?: number;
+        siegeDurationSec?: number;
+        elapsedSec?: number;
+        reliefArrived?: boolean;
+        citadelTier?: CitadelTier;
+        defenderResources?: MonolithDefenderResources;
+        defenderTeams?: number[];
+        attackerTeams?: number[];
+        citadelCenter?: { tx: number; tz: number; x: number; z: number } | null;
+        firstOuterBreachAtSec?: number | null;
+        firstInnerBreachAtSec?: number | null;
+        config?: Partial<MonolithSiegeConfig>;
+        integrity?: CitadelIntegrityTelemetry;
+      }
+    | null
+    | undefined;
+  if (!msObj || msObj.active === false) return null;
+
+  const msState: Partial<MonolithSiegeState> =
+    typeof msObj.getState === 'function' ? msObj.getState() : (msObj as Partial<MonolithSiegeState>);
+  const integrity =
+    msState.integrity || (typeof msObj.computeIntegrity === 'function' ? msObj.computeIntegrity() : null);
+  const cfg = normalizeMonolithSiegeConfig(sim.monolithSiegeConfig || msObj.config || undefined);
+
+  const defenderTeams = Array.isArray(msState.defenderTeams)
+    ? msState.defenderTeams.map(Number).filter((t) => Number.isFinite(t))
+    : (sim.teams || [])
+        .filter(
+          (t) =>
+            t &&
+            !(t as { isWaveDirector?: boolean }).isWaveDirector &&
+            (t as { siegeRole?: string }).siegeRole === 'defender'
+        )
+        .map((t) => t.id);
+  const attackerTeams = Array.isArray(msState.attackerTeams)
+    ? msState.attackerTeams.map(Number).filter((t) => Number.isFinite(t))
+    : (sim.teams || [])
+        .filter(
+          (t) =>
+            t &&
+            !(t as { isWaveDirector?: boolean }).isWaveDirector &&
+            (t as { siegeRole?: string }).siegeRole === 'attacker'
+        )
+        .map((t) => t.id);
+
+  const isObserver = localTeam < 0;
+  const teamRoleRaw = !isObserver
+    ? (sim.teams?.[localTeam] as { siegeRole?: SiegeRole } | undefined)?.siegeRole
+    : undefined;
+  const role: SiegeRole | 'observer' = isObserver
+    ? 'observer'
+    : teamRoleRaw === 'attacker'
+      ? 'attacker'
+      : teamRoleRaw === 'defender'
+        ? 'defender'
+        : attackerTeams.includes(localTeam)
+          ? 'attacker'
+          : 'defender';
+
+  const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
+  const siegeDurationSec = Math.max(
+    60,
+    Math.round(Number(msState.siegeDurationSec ?? msObj.siegeDurationSec ?? cfg.siegeDurationSec) || 1200)
+  );
+  const timeRemainingSec = round2(
+    Math.max(0, Number(msState.clockRemainingSec ?? msObj.clockRemainingSec ?? siegeDurationSec))
+  );
+  const elapsedSec = round2(Math.max(0, Number(msState.elapsedSec ?? msObj.elapsedSec ?? 0)));
+  const reliefArrived = Boolean(msState.reliefArrived ?? msObj.reliefArrived) || timeRemainingSec <= 0;
+  const clockFillPct = clamp(Math.round((timeRemainingSec / siegeDurationSec) * 100), 0, 100);
+
+  const breachPhase: CitadelBreachPhase = integrity?.phase ?? 'intact';
+  const citadelIntegrityPct = clamp(Math.round((integrity?.totalPct ?? 1) * 100), 0, 100);
+  const outerBaileyPct = clamp(Math.round((integrity?.outerBaileyPct ?? 1) * 100), 0, 100);
+  const innerKeepPct = clamp(Math.round((integrity?.innerKeepPct ?? 1) * 100), 0, 100);
+
+  const cc = msState.citadelCenter ?? msObj.citadelCenter ?? null;
+  let citadelRevealed = Boolean(ignoreFog || isObserver || role === 'defender');
+  if (!citadelRevealed && cc && Number.isFinite(cc.tx) && Number.isFinite(cc.tz)) {
+    const fog = getFogForTeam(sim, localTeam);
+    if (fog) {
+      citadelRevealed = isTileExplored(sim, cc.tx, cc.tz, localTeam);
+    }
+  }
+  const citadelCenter =
+    citadelRevealed && cc && Number.isFinite(cc.tx) && Number.isFinite(cc.tz)
+      ? {
+          tx: Math.floor(cc.tx),
+          tz: Math.floor(cc.tz),
+          x: round1(Number.isFinite(cc.x) ? cc.x : (cc.tx + 0.5) * TILE_SIZE),
+          z: round1(Number.isFinite(cc.z) ? cc.z : (cc.tz + 0.5) * TILE_SIZE),
+        }
+      : null;
+
+  return {
+    active: true,
+    role,
+    timeRemainingSec,
+    siegeDurationSec,
+    elapsedSec,
+    clockFillPct,
+    reliefArrived,
+    breachPhase,
+    citadelTier: msState.citadelTier ?? cfg.citadelTier,
+    defenderResources: msState.defenderResources ?? cfg.defenderResources,
+    citadelIntegrityPct,
+    outerBaileyPct,
+    innerKeepPct,
+    outerBaileyStanding: Math.max(0, Math.round(Number(integrity?.outerBaileyStanding) || 0)),
+    outerBaileyTotal: Math.max(0, Math.round(Number(integrity?.outerBaileyTotal) || 0)),
+    innerKeepStanding: Math.max(0, Math.round(Number(integrity?.innerKeepStanding) || 0)),
+    innerKeepTotal: Math.max(0, Math.round(Number(integrity?.innerKeepTotal) || 0)),
+    defenderTeams,
+    attackerTeams,
+    firstOuterBreachAtSec:
+      typeof msState.firstOuterBreachAtSec === 'number' && Number.isFinite(msState.firstOuterBreachAtSec)
+        ? round2(msState.firstOuterBreachAtSec)
+        : null,
+    firstInnerBreachAtSec:
+      typeof msState.firstInnerBreachAtSec === 'number' && Number.isFinite(msState.firstInnerBreachAtSec)
+        ? round2(msState.firstInnerBreachAtSec)
+        : null,
+    citadelRevealed,
+    citadelCenter,
   };
 }
 
@@ -2399,15 +2576,17 @@ export class WebMcpBridge {
         const isSiege = sim.gameMode === 'siege_protocol';
         const isDoomsday = sim.gameMode === 'superweapon_race';
         const isNomadic = sim.gameMode === 'nomadic_mcv';
+        const isMonolith = sim.gameMode === 'monolith_siege';
         const waveSurvival = isSiege ? buildWaveSurvivalWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
         const doomsday = isDoomsday ? buildDoomsdayWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
         const nomadic = isNomadic ? buildNomadicWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
+        const monolithSiege = isMonolith ? buildMonolithSiegeWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
         return {
           ok: true,
           mapId,
           mapName: mapMeta?.name || sim.map?.name || mapId,
           mode: this._isOnline() ? 'multiplayer' : 'skirmish',
-          ...(isSiege || isDoomsday || isNomadic ? { gameMode: sim.gameMode } : {}),
+          ...(isSiege || isDoomsday || isNomadic || isMonolith ? { gameMode: sim.gameMode } : {}),
           session,
           paused: Boolean(this._isPaused()),
           gameOver: Boolean(sim.gameOver),
@@ -2434,6 +2613,7 @@ export class WebMcpBridge {
           ...(waveSurvival ? { waveSurvival } : {}),
           ...(doomsday ? { doomsday } : {}),
           ...(nomadic ? { nomadic } : {}),
+          ...(monolithSiege ? { monolithSiege } : {}),
           teams: (sim.teams || []).map((t) => ({
             id: t.id,
             faction: t.faction,
@@ -4362,6 +4542,7 @@ export class WebMcpBridge {
       getWaveSurvival: (sim, team) => buildWaveSurvivalWebMcpSummary(sim, team, this._ignoreFog()),
       getDoomsday: (sim, team) => buildDoomsdayWebMcpSummary(sim, team, this._ignoreFog()),
       getNomadic: (sim, team) => buildNomadicWebMcpSummary(sim, team, this._ignoreFog()),
+      getMonolithSiege: (sim, team) => buildMonolithSiegeWebMcpSummary(sim, team, this._ignoreFog()),
       runCommand: (cmd, payload, summary) => this._runCommand(cmd, payload, summary),
     });
     const chatTools = buildChatTools(this._chatLobbyContext());
