@@ -117,6 +117,7 @@ import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js
 import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
 import { FrontMenuController } from './frontMenu.js';
 import { FrontMultiplayerController } from './frontMultiplayer.js';
+import { FrontRoomController } from './frontRoom.js';
 import { FrontSetupController } from './frontSetup.js';
 import {
   FrontCommandersController,
@@ -1699,10 +1700,10 @@ export class DialogsController {
   btnMpChatSend: HTMLButtonElement | null;
   btnMpChatTranslate: HTMLButtonElement | null;
   _chatShowTranslated: boolean;
-  mpOfflineHint: HTMLElement | null;
   mpGuestWaitLabel: HTMLElement | null;
   btnMpReady: HTMLButtonElement | null;
   btnMpLaunch: HTMLButtonElement | null;
+  frontRoom: FrontRoomController | null;
 
   lobbySummaryPill: HTMLElement | null;
   lobbyLeftTabs: HTMLElement | null;
@@ -2116,10 +2117,10 @@ export class DialogsController {
     this.btnMpChatSend = document.getElementById('btn-mp-chat-send') as HTMLButtonElement | null;
     this.btnMpChatTranslate = document.getElementById('btn-mp-chat-translate') as HTMLButtonElement | null;
     this._chatShowTranslated = true;
-    this.mpOfflineHint = document.getElementById('mp-offline-hint');
     this.mpGuestWaitLabel = document.getElementById('mp-guest-wait-label');
     this.btnMpReady = document.getElementById('btn-mp-ready') as HTMLButtonElement | null;
     this.btnMpLaunch = document.getElementById('btn-mp-launch') as HTMLButtonElement | null;
+    this.frontRoom = null;
 
     this.lobbySummaryPill = document.getElementById('lobby-summary-pill');
     this.lobbyLeftTabs = document.getElementById('lobby-left-tabs');
@@ -2389,6 +2390,11 @@ export class DialogsController {
         mutatorsContainer: this.lobbyMutatorsHost,
         mutators: this.lobbyState.mutators,
         onMutatorChange: (nextMutators) => {
+          if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') {
+            this._mutatorHud?.syncMutators?.(this.lobbyMutatorsHost, this.lobbyState.mutators);
+            this.frontRoom?.syncGuestReadonlyControls(true, { mutatorsHost: this.lobbyMutatorsHost });
+            return;
+          }
           this.lobbyState.mutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...nextMutators };
           this._renderModeBrief();
           this.frontSetup?.syncMutatorBadge(
@@ -2543,6 +2549,27 @@ export class DialogsController {
       cancelCardQueue: () => this._cancelCardQueue(),
       pumpCardQueue: () => this._pumpCardQueue(),
       renderDetailPreview: (canvas, mapId) => this._renderMapPreviewCanvas(canvas, mapId),
+      onUiClick: () => this.onUiClick(),
+    });
+    this.frontRoom = new FrontRoomController({
+      getRoomCode: () => this.mpState.roomCode || '',
+      getInviteUrl: () => buildRoomInviteUrl(this.mpState.roomCode, getAssetRoot(), window.location.href),
+      getPublicMode: () => Boolean(this.mpState.publicMode),
+      onTogglePublicLobby: () => this.onTogglePublicLobby(),
+      onToggleSpectatorHost: () => this.onToggleSpectatorHost(),
+      onToggleSdpDrawer: () => this._toggleSdpDrawer(),
+      onLeaveRoom: () => this.onLeaveMultiplayer(),
+      onSendChat: (text) => this.onMultiplayerChat(text, 'all'),
+      onToggleChatTranslation: (showTranslated) => {
+        this._chatShowTranslated = showTranslated;
+        this.onToggleChatTranslation(showTranslated);
+      },
+      onToggleReady: () => {
+        const mySlot = this.mpState.slots[this.mpState.localTeam];
+        if (!mySlot || mySlot.type !== 'human') return;
+        this.onMultiplayerMySlotChange({ ready: !mySlot.ready });
+      },
+      onLaunchMatch: () => this.onMultiplayerLaunch(this.getSkirmishOptions()),
       onUiClick: () => this.onUiClick(),
     });
 
@@ -3224,6 +3251,7 @@ export class DialogsController {
     // Starting credits segmented buttons
     if (this.lobbyCreditsGroup) {
       this.lobbyCreditsGroup.addEventListener('click', (e: MouseEvent) => {
+        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
         const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-credits]');
         if (!btn) return;
         const credits = Number(btn.dataset.credits);
@@ -3306,6 +3334,7 @@ export class DialogsController {
         }
         const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-preset]');
         if (!btn) return;
+        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
         const preset = btn.dataset.preset;
         const count = this._getActivePlayerCount();
         this._applyTeamPreset(preset, count);
@@ -3681,65 +3710,6 @@ export class DialogsController {
         mpCallsignLiveInput.blur();
       }
     });
-    const copyTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
-    const flashCopied = (btn: HTMLButtonElement | null, origText?: string | null): void => {
-      if (!btn) return;
-      const prev = origText || btn.textContent || '';
-      btn.textContent = 'COPIED ✓';
-      const existing = copyTimers.get(btn);
-      if (existing !== undefined) clearTimeout(existing);
-      copyTimers.set(
-        btn,
-        setTimeout(() => {
-          btn.textContent = prev;
-        }, 1200)
-      );
-    };
-    const copyText = (text: string, btn: HTMLButtonElement | null, origText?: string | null): void => {
-      if (!text) return;
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(text).catch(() => {});
-      }
-      flashCopied(btn, origText);
-    };
-
-    this.btnMpPublicToggle?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onTogglePublicLobby();
-    });
-
-    this.btnMpSpectatorHost?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onToggleSpectatorHost();
-    });
-
-    this.btnMpLeave?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onLeaveMultiplayer();
-    });
-
-    this.btnMpSdpToggleLive?.addEventListener('click', () => {
-      this.onUiClick();
-      this._toggleSdpDrawer();
-    });
-
-    this.mpRoomCodeBadge?.addEventListener('click', () => {
-      if (!this.mpState.roomCode) return;
-      this.onUiClick();
-      copyText(this.mpState.roomCode, this.btnMpCopyCode, 'COPY CODE');
-    });
-    this.btnMpCopyCode?.addEventListener('click', () => {
-      if (!this.mpState.roomCode) return;
-      this.onUiClick();
-      copyText(this.mpState.roomCode, this.btnMpCopyCode, 'COPY CODE');
-    });
-    this.btnMpCopyLink?.addEventListener('click', () => {
-      if (!this.mpState.roomCode) return;
-      const url = buildRoomInviteUrl(this.mpState.roomCode, getAssetRoot(), window.location.href);
-      this.onUiClick();
-      copyText(url, this.btnMpCopyLink, 'COPY INVITE LINK');
-    });
-
     this.btnMpManualOffer?.addEventListener('click', () => {
       this.onUiClick();
       this.onManualCreateOffer(getCallsign());
@@ -3755,41 +3725,6 @@ export class DialogsController {
       if (!tok) return;
       this.onUiClick();
       this.onManualCompleteAnswer(tok);
-    });
-
-    const sendChat = (): void => {
-      const text = (this.mpChatInput?.value || '').trim();
-      if (!text || !this.mpChatInput) return;
-      this.mpChatInput.value = '';
-      this.onMultiplayerChat(text, 'all');
-    };
-    this.btnMpChatSend?.addEventListener('click', sendChat);
-    const btnMpChatTranslate = this.btnMpChatTranslate;
-    btnMpChatTranslate?.addEventListener('click', () => {
-      this._chatShowTranslated = !this._chatShowTranslated;
-      btnMpChatTranslate.textContent = this._chatShowTranslated ? 'Translated' : 'Original';
-      btnMpChatTranslate.setAttribute('aria-pressed', String(this._chatShowTranslated));
-      this._refreshChatLines();
-      this.onToggleChatTranslation(this._chatShowTranslated);
-      this.onUiClick();
-    });
-    this.mpChatInput?.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        sendChat();
-      }
-    });
-
-    this.btnMpLaunch?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onMultiplayerLaunch(this.getSkirmishOptions());
-    });
-
-    this.btnMpReady?.addEventListener('click', () => {
-      const mySlot = this.mpState.slots[this.mpState.localTeam];
-      const nextReady = !mySlot?.ready;
-      this.onUiClick();
-      this.onMultiplayerMySlotChange({ ready: nextReady });
     });
   }
 
@@ -4151,7 +4086,7 @@ export class DialogsController {
     this.mpSdpDrawer.hidden = nextHidden;
     const expanded = !nextHidden;
     this.frontMultiplayer?.setSdpExpanded(expanded);
-    this.btnMpSdpToggleLive?.setAttribute('aria-expanded', String(expanded));
+    this.frontRoom?.setSdpExpanded(expanded);
   }
 
   openSdpFallbackDrawer(_reason?: string): void {
@@ -4159,7 +4094,7 @@ export class DialogsController {
       this.mpSdpDrawer.hidden = false;
     }
     this.frontMultiplayer?.setSdpExpanded(true);
-    this.btnMpSdpToggleLive?.setAttribute('aria-expanded', 'true');
+    this.frontRoom?.setSdpExpanded(true);
   }
 
   setManualOfferToken(tok: unknown): void {
@@ -4180,86 +4115,36 @@ export class DialogsController {
     }
   }
 
-  _renderChatLineContent(line: HTMLElement | null): void {
-    if (!line || line.classList.contains('is-system')) return;
-    const senderName = line.dataset.senderName || 'Commander';
-    const orig = line.dataset.originalText || '';
-    const trans = line.dataset.translatedText || '';
-    const lang = line.dataset.sourceLang || '';
-    const hasTrans = Boolean(trans && trans !== orig);
-    const override = line.dataset.perMsgOverride || '';
-    const showTrans = hasTrans && (override === 'translated' || (override !== 'original' && this._chatShowTranslated));
-    line.replaceChildren();
-    const sender = document.createElement('span');
-    sender.className = 'mp-chat-sender';
-    sender.textContent = `${senderName}:`;
-    const body = document.createElement('span');
-    body.textContent = showTrans ? trans : orig;
-    line.append(sender, body);
-    if (hasTrans) {
-      const langLabel = lang ? lang.toUpperCase() : 'AUTO';
-      const pill = document.createElement('button');
-      pill.type = 'button';
-      pill.className = 'comic-btn mp-mini-btn mp-chat-trans-pill';
-      pill.style.cssText = 'margin-left:6px;height:18px;padding:0 6px;font-size:9.5px;vertical-align:baseline;';
-      pill.textContent = showTrans
-        ? `Translated from ${langLabel} · Show original`
-        : `Original (${langLabel}) · Show translation`;
-      pill.setAttribute('aria-pressed', String(showTrans));
-      pill.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        line.dataset.perMsgOverride = showTrans ? 'original' : 'translated';
-        this._renderChatLineContent(line);
-      });
-      line.appendChild(pill);
-    }
-  }
-
   _refreshChatLines(): void {
-    if (!this.mpChatLog) return;
-    for (const line of this.mpChatLog.children) {
-      const el = line as HTMLElement;
-      if (el.dataset) delete el.dataset.perMsgOverride;
-      this._renderChatLineContent(el);
+    if (this.frontRoom) {
+      this.frontRoom.showTranslated = this._chatShowTranslated;
+      this.frontRoom.refreshChatLines();
     }
   }
 
   clearMultiplayerChat(): void {
-    this.mpChatLog?.replaceChildren?.();
-    if (this.mpChatInput) this.mpChatInput.value = '';
+    this.frontRoom?.clearChat();
   }
 
   appendMultiplayerChat(msg: MultiplayerChatEntry | null | undefined): HTMLDivElement | undefined {
-    if (!this.mpChatLog || !msg) return undefined;
-    const line = document.createElement('div');
-    const isSystem = msg.scope === 'system' || !msg.senderName;
-    line.className = `mp-chat-line${isSystem ? ' is-system' : ''}`;
-    if (isSystem) {
-      line.textContent = `[SYS] ${msg.text || ''}`;
-    } else {
-      line.dataset.senderName = String(msg.senderName || 'Commander');
-      line.dataset.originalText = String(msg.originalText ?? msg.text ?? '');
-      line.dataset.translatedText = String(msg.translatedText ?? '');
-      line.dataset.sourceLang = String(msg.sourceLang ?? '');
-      this._renderChatLineContent(line);
-    }
-    this.mpChatLog.appendChild(line);
-    while (this.mpChatLog.children.length > 80) {
-      this.mpChatLog.firstElementChild?.remove();
-    }
-    this.mpChatLog.scrollTop = this.mpChatLog.scrollHeight;
-    return line;
+    if (!this.frontRoom || !msg) return undefined;
+    this.frontRoom.showTranslated = this._chatShowTranslated;
+    const senderTeam = typeof msg.senderTeam === 'number' ? msg.senderTeam : -1;
+    const matchedSlot =
+      senderTeam >= 0
+        ? this.mpState.slots[senderTeam]
+        : this.mpState.slots.find((s) => s.type === 'human' && s.name === msg.senderName);
+    const colorIndex = matchedSlot?.colorIndex ?? (senderTeam >= 0 ? senderTeam : undefined);
+    return this.frontRoom.appendChatMessage(msg, colorIndex);
   }
 
   updateMultiplayerChatTranslation(
     line: HTMLElement | null | undefined,
     { translated, sourceLang }: { translated?: string; sourceLang?: string } = {}
   ): void {
-    if (!line || !translated) return;
-    line.dataset.translatedText = String(translated);
-    if (sourceLang) line.dataset.sourceLang = String(sourceLang);
-    this._renderChatLineContent(line);
+    if (!this.frontRoom) return;
+    this.frontRoom.showTranslated = this._chatShowTranslated;
+    this.frontRoom.updateChatTranslation(line, { translated, sourceLang });
   }
 
   syncMultiplayerState(state: Partial<MultiplayerLobbyState> & Record<string, any> = {}): void {
@@ -4477,101 +4362,73 @@ export class DialogsController {
       this.autosaveBanner.hidden = isMp || (!this._autosaveSummary && !this._autosaveNotice);
     }
 
-    // Live room bar (visible only when online in a hosted/joined room)
-    if (this.mpBar) this.mpBar.hidden = !isOnline;
-    if (this.mpLiveBar) this.mpLiveBar.hidden = !isOnline;
-    if (!isOnline && this.mpSnapBadge) this.mpSnapBadge.hidden = true;
-    if (this.btnMpPublicToggle) {
-      this.btnMpPublicToggle.hidden = !isHost;
-      if (isHost) {
-        const isPub = Boolean(this.mpState.publicMode);
-        const isListed = Boolean(this.mpState.publicListed);
-        this.btnMpPublicToggle.classList.toggle('is-public', isPub);
-        this.btnMpPublicToggle.textContent = isPub ? (isListed ? 'PUBLIC · LISTED' : 'PUBLIC · FULL') : 'PRIVATE';
-      }
-    }
-    if (this.btnMpSpectatorHost) {
-      this.btnMpSpectatorHost.hidden = !isHost;
-      if (isHost) {
-        const isSpecHost = Boolean(this.mpState.isSpectatorHost);
-        this.btnMpSpectatorHost.classList.toggle('is-public', isSpecHost);
-        this.btnMpSpectatorHost.setAttribute('aria-pressed', String(isSpecHost));
-        this.btnMpSpectatorHost.textContent = isSpecHost ? 'HOST AS OBSERVER: ON' : 'HOST AS OBSERVER: OFF';
+    // Room bar, comms, and footer (delegated to FrontRoomController)
+    const slots = this.mpState.slots.length
+      ? this.mpState.slots
+      : this.lobbyState.slots.slice(0, this._getActivePlayerCount());
+    const isSpecHost = Boolean(this.mpState.isSpectatorHost);
+    const humanCount = slots.some((s) => s.type === 'human')
+      ? slots.filter((s) => s.type === 'human').length
+      : isSpecHost
+        ? this.mpState.peerCount || 0
+        : Math.max(1, (this.mpState.peerCount || 0) + 1);
+    const maxSlots = slots.length || this._getActivePlayerCount();
+
+    this.frontRoom?.syncRoomChrome({
+      isOnline,
+      isHost,
+      isGuest,
+      roomCode: this.mpState.roomCode || 'MALF-XXXX',
+      humanCount,
+      maxSlots,
+      peerCount: this.mpState.peerCount || 0,
+      rttMs: this.mpState.rttMs || 0,
+      connectionPhase: this.mpState.connectionPhase || '',
+      trackerConnectedCount: this.mpState.trackerConnectedCount,
+      trackerTotalCount: this.mpState.trackerTotalCount,
+      snapNegotiated: this.mpState.snapNegotiated,
+      dataChannelOpenMs: this.mpState.dataChannelOpenMs,
+      publicMode: Boolean(this.mpState.publicMode),
+      publicListed: Boolean(this.mpState.publicListed),
+      isSpectatorHost: isSpecHost,
+      slots: this.mpState.slots,
+      localTeam: this.mpState.localTeam,
+    });
+
+    if (isOnline && this.mpCallsignLiveInput && document.activeElement !== this.mpCallsignLiveInput) {
+      const mySlot = this.mpState.localTeam >= 0 ? this.mpState.slots[this.mpState.localTeam] : null;
+      const fallback = (this.mpCallsignInput?.value || 'Commander').trim() || 'Commander';
+      const nextVal = mySlot?.name || (isSpecHost ? this.mpState.hostName || fallback : fallback);
+      if (this.mpCallsignLiveInput.value !== nextVal) {
+        this.mpCallsignLiveInput.value = nextVal;
       }
     }
 
-    if (isOnline) {
-      const code = this.mpState.roomCode || 'MALF-XXXX';
-      if (this.mpRoomCodeBadge) this.mpRoomCodeBadge.textContent = code;
-      const slots = this.mpState.slots.length
-        ? this.mpState.slots
-        : this.lobbyState.slots.slice(0, this._getActivePlayerCount());
-      const isSpecHost = Boolean(this.mpState.isSpectatorHost);
-      const humanCount = slots.some((s) => s.type === 'human')
-        ? slots.filter((s) => s.type === 'human').length
-        : isSpecHost
-          ? this.mpState.peerCount || 0
-          : Math.max(1, (this.mpState.peerCount || 0) + 1);
-      const maxSlots = slots.length || this._getActivePlayerCount();
-      const peerCount = this.mpState.peerCount || 0;
-      const phase = this.mpState.connectionPhase || '';
-      const trackerTotal = this.mpState.trackerTotalCount ?? 0;
-      const trackerConnected = this.mpState.trackerConnectedCount ?? 0;
-      const trackerPart = trackerTotal > 0 ? ` · Lobby Links ${trackerConnected}/${trackerTotal}` : '';
-      const pingPart = this.mpState.rttMs > 0 ? ` · ${this.mpState.rttMs}ms` : '';
-      if (this.mpStatusPill) {
-        if (isHost) {
-          if (peerCount > 0 || phase === 'connected') {
-            this.mpStatusPill.textContent = `Connected · ${humanCount}/${maxSlots}${pingPart}${trackerPart}`;
-          } else if (phase === 'negotiating') {
-            this.mpStatusPill.textContent = `Linking Players · ${humanCount}/${maxSlots}${trackerPart}`;
-          } else if (trackerTotal > 0 && trackerConnected === 0) {
-            this.mpStatusPill.textContent = `Finding Lobby · ${humanCount}/${maxSlots}${trackerPart}`;
-          } else {
-            this.mpStatusPill.textContent = `Hosting · ${humanCount}/${maxSlots}${trackerPart}`;
-          }
-        } else if (peerCount > 0 || phase === 'connected') {
-          this.mpStatusPill.textContent = `Connected · ${humanCount}/${maxSlots}${pingPart}${trackerPart}`;
-        } else if (phase === 'reconnecting') {
-          this.mpStatusPill.textContent = `Reconnecting…${trackerPart}`;
-        } else if (phase === 'negotiating') {
-          this.mpStatusPill.textContent = `Linking Players…${trackerPart}`;
-        } else if (trackerTotal > 0 && trackerConnected === 0) {
-          this.mpStatusPill.textContent = `Finding Lobby…${trackerPart}`;
-        } else {
-          this.mpStatusPill.textContent = `Finding Host…${trackerPart}`;
-        }
-      }
-      if (this.mpSnapBadge) {
-        const snapLabel = this.mpState.snapNegotiated ? 'FAST LINK: ON' : 'FAST LINK: OFF';
-        const dcPart = this.mpState.dataChannelOpenMs != null ? ` · OPEN ${this.mpState.dataChannelOpenMs}ms` : '';
-        this.mpSnapBadge.textContent = `${snapLabel}${dcPart}`;
-        this.mpSnapBadge.hidden = false;
-      }
-      if (this.mpCallsignLiveInput && document.activeElement !== this.mpCallsignLiveInput) {
-        const mySlot = this.mpState.localTeam >= 0 ? this.mpState.slots[this.mpState.localTeam] : null;
-        const fallback = (this.mpCallsignInput?.value || 'Commander').trim() || 'Commander';
-        const nextVal = mySlot?.name || (this.mpState.isSpectatorHost ? this.mpState.hostName || fallback : fallback);
-        if (this.mpCallsignLiveInput.value !== nextVal) {
-          this.mpCallsignLiveInput.value = nextVal;
-        }
-      }
-    }
-
-    // Guest read-only styling on map & match option panels; hide Skirmish credit options in Tactical Gauntlet
+    // Guest read-only styling & disabled controls across map, rules, credits, and mutators
     this.lobbyTheaterPanel?.classList.toggle('is-readonly', isGuest);
     if (this.lobbyOptionsPanel) {
       this.lobbyOptionsPanel.hidden = isGauntlet;
       this.lobbyOptionsPanel.classList.toggle('is-readonly', isGuest);
     }
+    this.frontRoom?.syncGuestReadonlyControls(isGuest, {
+      rulePanels: [
+        this.lobbySiegePanel,
+        this.lobbyMonolithPanel,
+        this.lobbyDoomsdayPanel,
+        this.lobbyNomadicPanel,
+        this.lobbyGauntletPanel,
+      ],
+      creditsGroup: this.lobbyCreditsGroup,
+      mutatorsHost: this.lobbyMutatorsHost,
+    });
 
     // Swap Faction Brief <-> Live Lobby Chat when online in Multiplayer
     if (this.lobbyFactionBrief) this.lobbyFactionBrief.hidden = isOnline;
     if (this.mpChatPanel) this.mpChatPanel.hidden = !isOnline;
 
-    // Action footer buttons
+    // Solo action footer buttons
     if (this.btnDeploySkirmish) {
-      this.btnDeploySkirmish.hidden = isMp;
+      this.btnDeploySkirmish.hidden = isMp || isOnline;
       this.btnDeploySkirmish.textContent = isSiege
         ? 'Deploy Siege'
         : isMonolith
@@ -4584,20 +4441,7 @@ export class DialogsController {
                 ? 'Deploy Operation'
                 : 'Deploy Skirmish';
     }
-    if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp || curMode !== 'skirmish';
-    if (this.mpOfflineHint) this.mpOfflineHint.hidden = !(isMp && !isOnline);
-    if (this.btnMpLaunch) this.btnMpLaunch.hidden = !isHost;
-    if (this.btnMpReady) {
-      this.btnMpReady.hidden = !isGuest;
-      if (isGuest) {
-        const mySlot = this.mpState.slots[this.mpState.localTeam];
-        const ready = Boolean(mySlot?.ready);
-        this.btnMpReady.textContent = ready ? '✓ READY (UNREADY)' : 'READY UP';
-        this.btnMpReady.classList.toggle('active', ready);
-        this.btnMpReady.setAttribute('aria-pressed', String(ready));
-      }
-    }
-    if (this.mpGuestWaitLabel) this.mpGuestWaitLabel.hidden = !isGuest;
+    if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp || isOnline || curMode !== 'skirmish';
   }
 
   _selectGameMode(
@@ -5060,6 +4904,8 @@ export class DialogsController {
     if (this.lobbyMutatorsHost) {
       this._mutatorHud?.syncMutators?.(this.lobbyMutatorsHost, this.lobbyState.mutators);
       this._syncMutatorVisibility();
+      const isGuest = this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest';
+      this.frontRoom?.syncGuestReadonlyControls(isGuest, { mutatorsHost: this.lobbyMutatorsHost });
     }
     this._renderMapPreview();
     this.frontMapBrowser?.syncBattlefieldColumn();
@@ -6210,6 +6056,7 @@ export class DialogsController {
 
     const doc = this.lobbyRosterList.ownerDocument || document;
     const teamList = Array.from({ length: Math.max(2, count) }, (_, idx) => idx + 1);
+    this.frontRoom?.parkCallsignInput?.();
     this.lobbyRosterList.replaceChildren();
     if (this.lobbyRosterList.dataset) {
       this.lobbyRosterList.dataset.count = String(count);
@@ -6262,7 +6109,9 @@ export class DialogsController {
         isAlly,
       });
 
-      if (isMe && isHost && isHostSlot) {
+      if (isMe && this.frontRoom?.placeLocalCallsignInput?.(idCell, subText, slot.name || 'Commander')) {
+        // Shared #mp-callsign-live moved into the local player's roster row.
+      } else if (isMe && isHost && isHostSlot) {
         const callsignInput = doc.createElement('input') as HTMLInputElement;
         callsignInput.type = 'text';
         callsignInput.className = 'fc-cin';

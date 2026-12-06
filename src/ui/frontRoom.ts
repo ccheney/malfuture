@@ -1,0 +1,693 @@
+/**
+ * Multiplayer Room Setup controller and formatting helpers (`src/ui/frontRoom.ts`).
+ *
+ * Drives the room variant of `#match-setup` when hosting or joining a multiplayer
+ * room:
+ * - 48 px Room Bar (`#mp-bar` / `#mp-live-bar`): room code + copy, invite link,
+ *   connection status pill, Fast Link badge, Public/Private listing, Host as
+ *   Observer switch, Manual SDP disclosure, and Leave Room.
+ * - Local callsign placement (`#mp-callsign-live`) inside the local player's own
+ *   roster row (host or guest), with a hidden fallback dock (`#mp-callsign-live-dock`)
+ *   when spectating or offline so the document never duplicates `#mp-callsign-live`.
+ * - Lobby Comms (`#mp-chat-panel`) with safe DOM text rendering and source-language
+ *   translation badges.
+ * - Room footer (`#mp-ready-count`, `#btn-mp-ready`, `#btn-mp-launch`,
+ *   `#mp-guest-wait-label`) and read-only enforcement for guests.
+ */
+
+import { getTeamColor } from '../assets/palette.js';
+import type { LobbySlotConfig, MultiplayerChatEntry } from './dialogs.js';
+
+export interface RoomStatusFormatInput {
+  isHost: boolean;
+  peerCount: number;
+  humanCount: number;
+  maxSlots: number;
+  rttMs: number;
+  connectionPhase: string;
+  trackerConnectedCount?: number;
+  trackerTotalCount?: number;
+}
+
+export interface RoomStatusDisplay {
+  text: string;
+  isPending: boolean;
+}
+
+/** Formats `#mp-status-pill` text in uppercase matching `HOSTING · 4/6 · 38MS`. */
+export function formatRoomStatusPill(opts: RoomStatusFormatInput): RoomStatusDisplay {
+  const peerCount = Math.max(0, Number(opts.peerCount) || 0);
+  const humanCount = Math.max(0, Number(opts.humanCount) || 0);
+  const maxSlots = Math.max(1, Number(opts.maxSlots) || 2);
+  const rttMs = Math.max(0, Math.round(Number(opts.rttMs) || 0));
+  const phase = String(opts.connectionPhase || '');
+  const trackerTotal = Math.max(0, Number(opts.trackerTotalCount) || 0);
+  const trackerConnected = Math.max(0, Number(opts.trackerConnectedCount) || 0);
+  const trackerPart = trackerTotal > 0 ? ` · LOBBY LINKS ${trackerConnected}/${trackerTotal}` : '';
+  const pingPart = rttMs > 0 ? ` · ${rttMs}MS` : '';
+
+  if (opts.isHost) {
+    if (peerCount > 0 || phase === 'connected') {
+      return { text: `CONNECTED · ${humanCount}/${maxSlots}${pingPart}${trackerPart}`, isPending: false };
+    }
+    if (phase === 'negotiating') {
+      return { text: `LINKING PLAYERS · ${humanCount}/${maxSlots}${trackerPart}`, isPending: true };
+    }
+    if (trackerTotal > 0 && trackerConnected === 0) {
+      return { text: `FINDING LOBBY · ${humanCount}/${maxSlots}${trackerPart}`, isPending: true };
+    }
+    return { text: `HOSTING · ${humanCount}/${maxSlots}${pingPart}${trackerPart}`, isPending: false };
+  }
+
+  if (peerCount > 0 || phase === 'connected') {
+    return { text: `CONNECTED · ${humanCount}/${maxSlots}${pingPart}${trackerPart}`, isPending: false };
+  }
+  if (phase === 'reconnecting') {
+    return { text: `RECONNECTING…${trackerPart}`, isPending: true };
+  }
+  if (phase === 'negotiating') {
+    return { text: `LINKING PLAYERS…${trackerPart}`, isPending: true };
+  }
+  if (trackerTotal > 0 && trackerConnected === 0) {
+    return { text: `FINDING LOBBY…${trackerPart}`, isPending: true };
+  }
+  return { text: `FINDING HOST…${trackerPart}`, isPending: true };
+}
+
+/** Formats `#mp-snap-badge` text and active flag. */
+export function formatFastLinkBadge(opts: { snapNegotiated?: boolean; dataChannelOpenMs?: number | null }): {
+  text: string;
+  active: boolean;
+} {
+  const active = Boolean(opts.snapNegotiated);
+  const snapLabel = active ? 'FAST LINK: ON' : 'FAST LINK: OFF';
+  const dcPart =
+    typeof opts.dataChannelOpenMs === 'number' && Number.isFinite(opts.dataChannelOpenMs)
+      ? ` · OPEN ${Math.round(opts.dataChannelOpenMs)}MS`
+      : '';
+  return { text: `${snapLabel}${dcPart}`, active };
+}
+
+export interface RoomReadySummary {
+  readyCount: number;
+  totalHumans: number;
+  allReady: boolean;
+  label: string;
+}
+
+/** Computes ready counts across human slots for footer readout and Launch gating. */
+export function computeRoomReadySummary(slots: readonly Pick<LobbySlotConfig, 'type' | 'ready'>[]): RoomReadySummary {
+  const humans = slots.filter((s) => s && s.type === 'human');
+  const readyCount = humans.filter((s) => Boolean(s.ready)).length;
+  const totalHumans = humans.length;
+  return {
+    readyCount,
+    totalHumans,
+    allReady: totalHumans > 0 && readyCount === totalHumans,
+    label: `${readyCount} / ${totalHumans} READY`,
+  };
+}
+
+/** Updates a button's `.mp-btn-label` child when present, preserving icon children. */
+export function setButtonLabel(btn: HTMLElement | null, label: string): void {
+  if (!btn) return;
+  const span = btn.querySelector?.('.mp-btn-label') as HTMLElement | null;
+  if (span) {
+    span.textContent = label;
+  } else {
+    btn.textContent = label;
+  }
+}
+
+export function getButtonLabel(btn: HTMLElement | null): string {
+  if (!btn) return '';
+  const span = btn.querySelector?.('.mp-btn-label') as HTMLElement | null;
+  return (span ? span.textContent : btn.textContent) || '';
+}
+
+/** Renders a chat line's DOM children from untrusted text fields without HTML parsing. */
+export function renderRoomChatLineContent(line: HTMLElement | null, showTranslatedGlobal: boolean): void {
+  if (!line || line.classList?.contains('is-system')) return;
+  const doc = line.ownerDocument || (typeof document !== 'undefined' ? document : null);
+  if (!doc) return;
+
+  const senderName = line.dataset?.senderName || 'Commander';
+  const orig = line.dataset?.originalText || '';
+  const trans = line.dataset?.translatedText || '';
+  const lang = line.dataset?.sourceLang || '';
+  const hasTrans = Boolean(trans && trans !== orig);
+  const override = line.dataset?.perMsgOverride || '';
+  const showTrans = hasTrans && (override === 'translated' || (override !== 'original' && showTranslatedGlobal));
+
+  line.replaceChildren();
+
+  const sender = doc.createElement('b');
+  sender.className = 'mp-chat-sender';
+  sender.textContent = senderName;
+  const colorHex = line.dataset?.senderColor || '';
+  if (colorHex && sender.style) {
+    sender.style.color = colorHex;
+  }
+
+  const body = doc.createElement('span');
+  body.className = 'mp-chat-text';
+  body.textContent = showTrans ? trans : orig;
+
+  line.append(sender, body);
+
+  if (hasTrans) {
+    const langLabel = lang ? lang.toUpperCase() : 'AUTO';
+    const badge = doc.createElement('button') as HTMLButtonElement;
+    badge.type = 'button';
+    badge.className = 'mp-chat-trans-pill nm';
+    badge.textContent = showTrans ? `${langLabel} → EN` : `${langLabel} · ORIG`;
+    badge.title = showTrans
+      ? `Translated from ${langLabel} · Click to show original`
+      : `Original (${langLabel}) · Click to show translation`;
+    badge.setAttribute('aria-pressed', String(showTrans));
+    badge.addEventListener('click', (ev: Event) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (line.dataset) {
+        line.dataset.perMsgOverride = showTrans ? 'original' : 'translated';
+      }
+      renderRoomChatLineContent(line, showTranslatedGlobal);
+    });
+    line.appendChild(badge);
+  }
+}
+
+export interface FrontRoomCallbacks {
+  getRoomCode: () => string;
+  getInviteUrl: (roomCode?: string) => string;
+  getPublicMode: () => boolean;
+  onTogglePublicLobby: () => void;
+  onToggleSpectatorHost: () => void;
+  onToggleSdpDrawer: () => void;
+  onLeaveRoom: () => void;
+  onSendChat: (text: string) => void;
+  onToggleChatTranslation: (showTranslated: boolean) => void;
+  onToggleReady: () => void;
+  onLaunchMatch: () => void;
+  onUiClick?: () => void;
+}
+
+export interface SyncRoomChromeOptions {
+  isOnline: boolean;
+  isHost: boolean;
+  isGuest: boolean;
+  roomCode: string;
+  humanCount: number;
+  maxSlots: number;
+  peerCount: number;
+  rttMs: number;
+  connectionPhase: string;
+  trackerConnectedCount?: number;
+  trackerTotalCount?: number;
+  snapNegotiated?: boolean;
+  dataChannelOpenMs?: number | null;
+  publicMode: boolean;
+  publicListed: boolean;
+  isSpectatorHost: boolean;
+  slots: readonly LobbySlotConfig[];
+  localTeam: number;
+}
+
+export class FrontRoomController {
+  matchSetup: HTMLElement | null;
+  mpBar: HTMLElement | null;
+  mpLiveBar: HTMLElement | null;
+  mpBarDivider: HTMLElement | null;
+  mpRoomCodeBadge: HTMLElement | null;
+  btnMpCopyCode: HTMLButtonElement | null;
+  btnMpCopyLink: HTMLButtonElement | null;
+  mpStatusPill: HTMLElement | null;
+  mpSnapBadge: HTMLElement | null;
+  mpPublicGroup: HTMLElement | null;
+  btnMpPublicToggle: HTMLButtonElement | null;
+  btnMpPrivateToggle: HTMLButtonElement | null;
+  mpSpectatorHostLabel: HTMLElement | null;
+  btnMpSpectatorHost: HTMLButtonElement | null;
+  btnMpSdpToggleLive: HTMLButtonElement | null;
+  btnMpLeave: HTMLButtonElement | null;
+  mpCallsignLiveDock: HTMLElement | null;
+  mpCallsignLiveInput: HTMLInputElement | null;
+  mpChatPanel: HTMLElement | null;
+  mpChatLog: HTMLElement | null;
+  mpChatInput: HTMLInputElement | null;
+  btnMpChatSend: HTMLButtonElement | null;
+  btnMpChatTranslate: HTMLButtonElement | null;
+  mpReadyCount: HTMLElement | null;
+  mpGuestWaitLabel: HTMLElement | null;
+  btnMpReady: HTMLButtonElement | null;
+  btnMpLaunch: HTMLButtonElement | null;
+
+  showTranslated = true;
+
+  private _cb: FrontRoomCallbacks;
+  private _bound = false;
+  private _copyTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
+  private _callsignWasFocused = false;
+
+  constructor(callbacks: FrontRoomCallbacks) {
+    this._cb = callbacks;
+    const byId = (id: string): HTMLElement | null =>
+      typeof document !== 'undefined' ? document.getElementById(id) : null;
+
+    this.matchSetup = byId('match-setup');
+    this.mpBar = byId('mp-bar');
+    this.mpLiveBar = byId('mp-live-bar');
+    this.mpBarDivider = byId('mp-bar-divider');
+    this.mpRoomCodeBadge = byId('mp-room-code-badge');
+    this.btnMpCopyCode = byId('btn-mp-copy-code') as HTMLButtonElement | null;
+    this.btnMpCopyLink = byId('btn-mp-copy-link') as HTMLButtonElement | null;
+    this.mpStatusPill = byId('mp-status-pill');
+    this.mpSnapBadge = byId('mp-snap-badge');
+    this.mpPublicGroup = byId('mp-public-group');
+    this.btnMpPublicToggle = byId('btn-mp-public-toggle') as HTMLButtonElement | null;
+    this.btnMpPrivateToggle = byId('btn-mp-private-toggle') as HTMLButtonElement | null;
+    this.mpSpectatorHostLabel = byId('mp-spectator-host-label');
+    this.btnMpSpectatorHost = byId('btn-mp-spectator-host') as HTMLButtonElement | null;
+    this.btnMpSdpToggleLive = byId('btn-mp-sdp-toggle-live') as HTMLButtonElement | null;
+    this.btnMpLeave = byId('btn-mp-leave') as HTMLButtonElement | null;
+    this.mpCallsignLiveDock = byId('mp-callsign-live-dock');
+    this.mpCallsignLiveInput = byId('mp-callsign-live') as HTMLInputElement | null;
+    this.mpChatPanel = byId('mp-chat-panel');
+    this.mpChatLog = byId('mp-chat-log');
+    this.mpChatInput = byId('mp-chat-input') as HTMLInputElement | null;
+    this.btnMpChatSend = byId('btn-mp-chat-send') as HTMLButtonElement | null;
+    this.btnMpChatTranslate = byId('btn-mp-chat-translate') as HTMLButtonElement | null;
+    this.mpReadyCount = byId('mp-ready-count');
+    this.mpGuestWaitLabel = byId('mp-guest-wait-label');
+    this.btnMpReady = byId('btn-mp-ready') as HTMLButtonElement | null;
+    this.btnMpLaunch = byId('btn-mp-launch') as HTMLButtonElement | null;
+
+    this._bindEvents();
+  }
+
+  private _flashCopied(btn: HTMLButtonElement | null, fallbackOrig?: string): void {
+    if (!btn) return;
+    const prev = fallbackOrig || getButtonLabel(btn);
+    setButtonLabel(btn, 'COPIED ✓');
+    const existing = this._copyTimers.get(btn);
+    if (existing !== undefined) clearTimeout(existing);
+    this._copyTimers.set(
+      btn,
+      setTimeout(() => {
+        setButtonLabel(btn, prev);
+      }, 1200)
+    );
+  }
+
+  private _copyText(text: string, btn: HTMLButtonElement | null, fallbackOrig?: string): void {
+    if (!text) return;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    this._flashCopied(btn, fallbackOrig);
+  }
+
+  private _bindEvents(): void {
+    if (this._bound) return;
+    this._bound = true;
+
+    this.mpRoomCodeBadge?.addEventListener('click', () => {
+      const code = this._cb.getRoomCode();
+      if (!code) return;
+      this._cb.onUiClick?.();
+      this._copyText(code, this.btnMpCopyCode, 'COPY CODE');
+    });
+
+    this.btnMpCopyCode?.addEventListener('click', () => {
+      const code = this._cb.getRoomCode();
+      if (!code) return;
+      this._cb.onUiClick?.();
+      this._copyText(code, this.btnMpCopyCode, 'COPY CODE');
+    });
+
+    this.btnMpCopyLink?.addEventListener('click', () => {
+      const code = this._cb.getRoomCode();
+      if (!code) return;
+      const url = this._cb.getInviteUrl(code);
+      this._cb.onUiClick?.();
+      this._copyText(url, this.btnMpCopyLink, 'COPY INVITE LINK');
+    });
+
+    this.btnMpPublicToggle?.addEventListener('click', () => {
+      this._cb.onUiClick?.();
+      if (this.btnMpPrivateToggle && this._cb.getPublicMode()) return;
+      this._cb.onTogglePublicLobby();
+    });
+
+    this.btnMpPrivateToggle?.addEventListener('click', () => {
+      this._cb.onUiClick?.();
+      if (!this._cb.getPublicMode()) return;
+      this._cb.onTogglePublicLobby();
+    });
+
+    this.btnMpSpectatorHost?.addEventListener('click', () => {
+      this._cb.onUiClick?.();
+      this._cb.onToggleSpectatorHost();
+    });
+
+    this.btnMpSdpToggleLive?.addEventListener('click', () => {
+      this._cb.onUiClick?.();
+      this._cb.onToggleSdpDrawer();
+    });
+
+    this.btnMpLeave?.addEventListener('click', () => {
+      this._cb.onUiClick?.();
+      this._cb.onLeaveRoom();
+    });
+
+    const submitChat = (): void => {
+      const text = (this.mpChatInput?.value || '').trim();
+      if (!text || !this.mpChatInput) return;
+      this.mpChatInput.value = '';
+      this._cb.onSendChat(text);
+    };
+
+    this.btnMpChatSend?.addEventListener('click', submitChat);
+    this.mpChatInput?.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitChat();
+      }
+    });
+
+    this.btnMpChatTranslate?.addEventListener('click', () => {
+      this.showTranslated = !this.showTranslated;
+      this._syncTranslateSwitch();
+      this.refreshChatLines();
+      this._cb.onToggleChatTranslation(this.showTranslated);
+      this._cb.onUiClick?.();
+    });
+
+    this.btnMpReady?.addEventListener('click', () => {
+      this._cb.onUiClick?.();
+      this._cb.onToggleReady();
+    });
+
+    this.btnMpLaunch?.addEventListener('click', () => {
+      if (this.btnMpLaunch?.disabled) return;
+      this._cb.onUiClick?.();
+      this._cb.onLaunchMatch();
+    });
+  }
+
+  private _syncTranslateSwitch(): void {
+    const btn = this.btnMpChatTranslate;
+    if (!btn) return;
+    btn.classList.toggle('on', this.showTranslated);
+    btn.setAttribute('aria-checked', String(this.showTranslated));
+    btn.setAttribute('aria-pressed', String(this.showTranslated));
+    if (!btn.classList.contains('mp-sw')) {
+      btn.textContent = this.showTranslated ? 'Translated' : 'Original';
+    }
+  }
+
+  setSdpExpanded(expanded: boolean): void {
+    if (!this.btnMpSdpToggleLive) return;
+    this.btnMpSdpToggleLive.setAttribute('aria-expanded', String(expanded));
+    this.btnMpSdpToggleLive.classList.toggle('open', expanded);
+  }
+
+  /**
+   * Moves `#mp-callsign-live` into the hidden dock before `#lobby-roster-list.replaceChildren()`
+   * so the single element is never lost or duplicated across re-renders.
+   */
+  parkCallsignInput(): void {
+    const input = this.mpCallsignLiveInput;
+    if (!input) {
+      this._callsignWasFocused = false;
+      return;
+    }
+    this._callsignWasFocused = typeof document !== 'undefined' && document.activeElement === input;
+    if (this.mpCallsignLiveDock && input.parentNode !== this.mpCallsignLiveDock) {
+      this.mpCallsignLiveDock.appendChild(input);
+    }
+  }
+
+  /**
+   * Places the shared `#mp-callsign-live` element inside the local player's roster row.
+   * Returns `false` if no `#mp-callsign-live` element exists in the document.
+   */
+  placeLocalCallsignInput(idCell: HTMLElement, subText: string, slotName: string): boolean {
+    const input = this.mpCallsignLiveInput;
+    if (!input) return false;
+    const doc = idCell.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (!doc) return false;
+
+    input.classList.add('fc-cin');
+    if (typeof document === 'undefined' || document.activeElement !== input) {
+      input.value = slotName || 'Commander';
+    }
+    const sub = doc.createElement('small');
+    sub.className = 'lobby-slot-sub';
+    sub.textContent = subText;
+    idCell.append(input, sub);
+    if (this._callsignWasFocused) {
+      this._callsignWasFocused = false;
+      input.focus?.();
+    }
+    return true;
+  }
+
+  syncRoomChrome(opts: SyncRoomChromeOptions): void {
+    const { isOnline, isHost, isGuest } = opts;
+
+    if (this.matchSetup?.dataset) {
+      if (isOnline) {
+        this.matchSetup.dataset.room = 'true';
+      } else {
+        delete this.matchSetup.dataset.room;
+      }
+    }
+
+    if (this.mpBar) this.mpBar.hidden = !isOnline;
+    if (this.mpLiveBar) this.mpLiveBar.hidden = !isOnline;
+    if (this.mpBarDivider) this.mpBarDivider.hidden = !isOnline || !isHost;
+    if (!isOnline && this.mpSnapBadge) this.mpSnapBadge.hidden = true;
+
+    if (!isOnline) {
+      this.parkCallsignInput();
+    }
+
+    if (this.mpPublicGroup) this.mpPublicGroup.hidden = !isHost;
+    if (this.btnMpPublicToggle) {
+      this.btnMpPublicToggle.hidden = !isHost;
+      if (isHost) {
+        const isPub = Boolean(opts.publicMode);
+        this.btnMpPublicToggle.classList.toggle('on', isPub);
+        this.btnMpPublicToggle.classList.toggle('is-public', isPub);
+        this.btnMpPublicToggle.setAttribute('aria-pressed', String(isPub));
+        if (this.btnMpPrivateToggle) {
+          setButtonLabel(this.btnMpPublicToggle, 'PUBLIC');
+          this.btnMpPublicToggle.title = isPub
+            ? opts.publicListed
+              ? 'Listed in Open Lobbies'
+              : 'Public room full — not currently listed'
+            : 'List room in Open Lobbies';
+          this.btnMpPrivateToggle.classList.toggle('on', !isPub);
+          this.btnMpPrivateToggle.setAttribute('aria-pressed', String(!isPub));
+        } else {
+          this.btnMpPublicToggle.textContent = isPub
+            ? opts.publicListed
+              ? 'PUBLIC · LISTED'
+              : 'PUBLIC · FULL'
+            : 'PRIVATE';
+        }
+      }
+    }
+
+    if (this.mpSpectatorHostLabel) this.mpSpectatorHostLabel.hidden = !isHost;
+    if (this.btnMpSpectatorHost) {
+      this.btnMpSpectatorHost.hidden = !isHost;
+      if (isHost) {
+        const isSpec = Boolean(opts.isSpectatorHost);
+        this.btnMpSpectatorHost.classList.toggle('on', isSpec);
+        this.btnMpSpectatorHost.classList.toggle('is-public', isSpec);
+        this.btnMpSpectatorHost.setAttribute('aria-checked', String(isSpec));
+        this.btnMpSpectatorHost.setAttribute('aria-pressed', String(isSpec));
+      }
+    }
+
+    if (isOnline) {
+      const code = opts.roomCode || 'MALF-XXXX';
+      setButtonLabel(this.mpRoomCodeBadge, code);
+
+      if (this.mpStatusPill) {
+        const statusDisp = formatRoomStatusPill({
+          isHost,
+          peerCount: opts.peerCount,
+          humanCount: opts.humanCount,
+          maxSlots: opts.maxSlots,
+          rttMs: opts.rttMs,
+          connectionPhase: opts.connectionPhase,
+          trackerConnectedCount: opts.trackerConnectedCount,
+          trackerTotalCount: opts.trackerTotalCount,
+        });
+        this.mpStatusPill.textContent = statusDisp.text;
+        if (this.mpStatusPill.dataset) {
+          this.mpStatusPill.dataset.phase = statusDisp.isPending ? 'pending' : 'live';
+        }
+      }
+
+      if (this.mpSnapBadge) {
+        const snap = formatFastLinkBadge({
+          snapNegotiated: opts.snapNegotiated,
+          dataChannelOpenMs: opts.dataChannelOpenMs,
+        });
+        this.mpSnapBadge.textContent = snap.text;
+        this.mpSnapBadge.classList.toggle('is-fast', snap.active);
+        this.mpSnapBadge.hidden = false;
+      }
+    }
+
+    if (this.mpChatPanel) this.mpChatPanel.hidden = !isOnline;
+    this._syncTranslateSwitch();
+
+    const readySummary = computeRoomReadySummary(opts.slots);
+    const mySlot = opts.localTeam >= 0 ? opts.slots[opts.localTeam] : null;
+    const hasLocalSlot = Boolean(isOnline && mySlot && mySlot.type === 'human');
+
+    if (this.mpReadyCount) {
+      this.mpReadyCount.hidden = !isOnline;
+      if (isOnline) {
+        this.mpReadyCount.textContent = readySummary.label;
+      }
+    }
+
+    if (this.btnMpReady) {
+      this.btnMpReady.hidden = !hasLocalSlot;
+      if (hasLocalSlot && mySlot) {
+        const ready = Boolean(mySlot.ready);
+        setButtonLabel(this.btnMpReady, ready ? 'READY' : 'READY UP');
+        this.btnMpReady.classList.toggle('ok', ready);
+        this.btnMpReady.classList.toggle('active', ready);
+        this.btnMpReady.setAttribute('aria-pressed', String(ready));
+      }
+    }
+
+    if (this.btnMpLaunch) {
+      this.btnMpLaunch.hidden = !isHost;
+      if (isHost) {
+        this.btnMpLaunch.disabled = !readySummary.allReady;
+        this.btnMpLaunch.title = readySummary.allReady
+          ? 'Launch multiplayer match'
+          : 'Waiting for every human commander to ready up';
+      }
+    }
+
+    if (this.mpGuestWaitLabel) {
+      this.mpGuestWaitLabel.hidden = !isGuest;
+    }
+  }
+
+  /**
+   * Enforces read-only state on Rules, Starting Credits, and Mutators controls when a guest.
+   */
+  syncGuestReadonlyControls(
+    isGuest: boolean,
+    {
+      rulePanels = [],
+      creditsGroup = null,
+      mutatorsHost = null,
+    }: {
+      rulePanels?: Array<HTMLElement | null>;
+      creditsGroup?: HTMLElement | null;
+      mutatorsHost?: HTMLElement | null;
+    } = {}
+  ): void {
+    for (const panel of rulePanels) {
+      if (!panel) continue;
+      panel.classList.toggle('is-readonly', isGuest);
+      for (const btn of panel.querySelectorAll<HTMLButtonElement>('.lobby-seg-btn')) {
+        if (btn.dataset?.monolithRole) {
+          btn.disabled = false;
+          continue;
+        }
+        if (btn.dataset?.gauntletPlayers) {
+          // Gauntlet 2P Co-op preserves its own solo/MP lock while locking for guests.
+          if (isGuest) btn.disabled = true;
+          continue;
+        }
+        btn.disabled = isGuest;
+      }
+    }
+
+    if (creditsGroup) {
+      for (const btn of creditsGroup.querySelectorAll<HTMLButtonElement>('[data-credits]')) {
+        btn.disabled = isGuest;
+      }
+    }
+
+    if (mutatorsHost) {
+      const mutPanel = mutatorsHost.querySelector<HTMLElement>('.mutator-panel');
+      mutPanel?.classList.toggle('is-readonly', isGuest);
+      const relicsOn = mutatorsHost.querySelector<HTMLInputElement>('[data-mutator="relics"]')?.checked ?? true;
+      for (const chk of mutatorsHost.querySelectorAll<HTMLInputElement>('.mutator-switch')) {
+        chk.disabled = isGuest || (chk.dataset?.mutator === 'relicVictory' && !relicsOn);
+      }
+      for (const btn of mutatorsHost.querySelectorAll<HTMLButtonElement>('.mutator-seg-btn, [data-mutator-reset]')) {
+        btn.disabled = isGuest;
+      }
+    }
+  }
+
+  clearChat(): void {
+    this.mpChatLog?.replaceChildren?.();
+    if (this.mpChatInput) this.mpChatInput.value = '';
+  }
+
+  appendChatMessage(msg: MultiplayerChatEntry | null | undefined, colorIndex?: number): HTMLDivElement | undefined {
+    if (!this.mpChatLog || !msg) return undefined;
+    const doc = this.mpChatLog.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (!doc) return undefined;
+
+    const line = doc.createElement('div') as HTMLDivElement;
+    const isSystem = msg.scope === 'system' || !msg.senderName;
+    line.className = `mp-chat-line${isSystem ? ' is-system' : ''}`;
+    if (isSystem) {
+      line.textContent = `[SYS] ${msg.text || ''}`;
+    } else {
+      if (line.dataset) {
+        line.dataset.senderName = String(msg.senderName || 'Commander');
+        line.dataset.originalText = String(msg.originalText ?? msg.text ?? '');
+        line.dataset.translatedText = String(msg.translatedText ?? '');
+        line.dataset.sourceLang = String(msg.sourceLang ?? '');
+        if (typeof colorIndex === 'number' && Number.isFinite(colorIndex) && colorIndex >= 0) {
+          line.dataset.senderColor = getTeamColor(colorIndex).primaryHex;
+        }
+      }
+      renderRoomChatLineContent(line, this.showTranslated);
+    }
+    this.mpChatLog.appendChild(line);
+    while (this.mpChatLog.children.length > 80) {
+      this.mpChatLog.firstElementChild?.remove();
+    }
+    this.mpChatLog.scrollTop = this.mpChatLog.scrollHeight;
+    return line;
+  }
+
+  updateChatTranslation(
+    line: HTMLElement | null | undefined,
+    { translated, sourceLang }: { translated?: string; sourceLang?: string } = {}
+  ): void {
+    if (!line || !translated) return;
+    if (line.dataset) {
+      line.dataset.translatedText = String(translated);
+      if (sourceLang) line.dataset.sourceLang = String(sourceLang);
+    }
+    renderRoomChatLineContent(line, this.showTranslated);
+  }
+
+  refreshChatLines(): void {
+    if (!this.mpChatLog) return;
+    for (const child of this.mpChatLog.children) {
+      const el = child as HTMLElement;
+      if (el.dataset) delete el.dataset.perMsgOverride;
+      renderRoomChatLineContent(el, this.showTranslated);
+    }
+  }
+}
