@@ -54,6 +54,7 @@ export interface RoomRecord {
   maxPlayers: number;
   mapId: string;
   mapName: string;
+  gameMode?: string;
   createdAt: number;
   hostPqcPublicKey?: string;
   hostPqcAlg?: PqcDsaAlgorithm;
@@ -68,6 +69,7 @@ export interface PublicRoomRecord {
   maxPlayers: number;
   mapId: string;
   mapName: string;
+  gameMode: string;
   createdAt: number;
   pqc?: RoomPqcInfo;
 }
@@ -168,6 +170,7 @@ export function sanitizePublicRoom(room: RoomRecord): PublicRoomRecord {
     maxPlayers: room.maxPlayers,
     mapId: room.mapId,
     mapName: room.mapName,
+    gameMode: sanitizeText(room.gameMode, 32, 'skirmish'),
     createdAt: room.createdAt,
   };
   if (room.hostKemPublicKey || room.hostPqcPublicKey) {
@@ -536,12 +539,14 @@ async function executeAction(
     const rawDesired = Number(body.desiredPlayers);
     const desiredPlayers =
       Number.isFinite(rawDesired) && rawDesired >= 2 && rawDesired <= 6 ? Math.floor(rawDesired) : 0;
+    const requestedGameMode = sanitizeText(body.gameMode, 32, '');
     const excludeList = Array.isArray(body.exclude) ? body.exclude.slice(0, 10) : [];
     const excludeSet = new Set(excludeList.map(normalizeRoomCode).filter((c) => ROOM_CODE_RE.test(c)));
 
     const openRooms = sortOpenRooms(await store.listRooms()).filter((r) => {
       if (excludeSet.has(r.code)) return false;
       if (desiredPlayers > 0 && Number(r.maxPlayers) !== desiredPlayers) return false;
+      if (requestedGameMode && sanitizeText(r.gameMode, 32, 'skirmish') !== requestedGameMode) return false;
       return true;
     });
 
@@ -583,6 +588,7 @@ async function executeAction(
       maxPlayers,
       mapId: sanitizeText(body.mapId, 32, 'rustbasin'),
       mapName: sanitizeText(body.mapName, 40, 'Rustbasin Gulch'),
+      gameMode: sanitizeText(body.gameMode, 32, 'skirmish'),
       createdAt: ctx.now(),
       ...pqcKeys,
     };
@@ -634,6 +640,7 @@ async function executeAction(
       maxPlayers,
       mapId: sanitizeText(body.mapId, 32, existing?.mapId || 'rustbasin'),
       mapName: sanitizeText(body.mapName, 40, existing?.mapName || 'Rustbasin Gulch'),
+      gameMode: sanitizeText(body.gameMode, 32, existing?.gameMode || 'skirmish'),
       createdAt: existing?.createdAt || ctx.now(),
       ...pqcKeys,
     };
@@ -687,6 +694,7 @@ async function executeAction(
       maxPlayers,
       mapId: sanitizeText(body.mapId, 32, existing?.mapId || 'rustbasin'),
       mapName: sanitizeText(body.mapName, 40, existing?.mapName || 'Rustbasin Gulch'),
+      gameMode: sanitizeText(body.gameMode, 32, existing?.gameMode || 'skirmish'),
       createdAt: existing?.createdAt || ctx.now(),
       ...pqcKeys,
     };

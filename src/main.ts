@@ -827,6 +827,7 @@ async function main(): Promise<void> {
     const maxHumanSlots = Math.max(2, Math.max(humanCount, Math.min(6, humanCount + openCount)));
     const mapId = lobbyState?.mapId || 'rustbasin';
     const mapName = mapId === 'procedural' ? 'Procedural' : MAPS[mapId]?.name || mapId;
+    const gameMode = lobbyState?.gameMode || 'skirmish';
     const hostName = lobbyState?.hostName || (!isSpectator ? slots[0]?.name : '') || netSession.callsign || 'Commander';
     return {
       hostName,
@@ -834,6 +835,7 @@ async function main(): Promise<void> {
       maxPlayers: maxHumanSlots,
       mapId,
       mapName,
+      gameMode,
     };
   };
 
@@ -4097,6 +4099,7 @@ async function main(): Promise<void> {
             roomCode: String(r.roomCode || r.code || ''),
             hostName: r.hostName,
             mapId: r.mapId,
+            gameMode: r.gameMode || 'skirmish',
             players: typeof r.players === 'number' ? r.players : undefined,
             maxPlayers: typeof r.maxPlayers === 'number' ? r.maxPlayers : undefined,
           }))
@@ -4118,9 +4121,10 @@ async function main(): Promise<void> {
     clearStaleJoinTimer();
     const initialLobby = (
       rawInitialLobby && typeof rawInitialLobby === 'object' ? rawInitialLobby : {}
-    ) as LobbyInitInput & { mapId?: string; playerCount?: number };
+    ) as LobbyInitInput & { mapId?: string; playerCount?: number; gameMode?: string };
     const mapId = initialLobby?.mapId || 'rustbasin';
     const mapName = mapId === 'procedural' ? 'Procedural' : MAPS[mapId]?.name || mapId;
+    const gameMode = initialLobby?.gameMode || 'skirmish';
     const defaultPlayers = Number(initialLobby?.playerCount) || 2;
 
     try {
@@ -4130,6 +4134,7 @@ async function main(): Promise<void> {
         defaultPlayers,
         mapId,
         mapName,
+        gameMode,
         exclude,
       });
 

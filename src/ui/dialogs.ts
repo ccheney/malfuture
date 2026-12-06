@@ -118,6 +118,7 @@ import type { HdrStatus } from '../engine/renderer.js';
 import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
 import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
 import { FrontMenuController } from './frontMenu.js';
+import { FrontMultiplayerController } from './frontMultiplayer.js';
 import { loadSkirmishSetup, parseSeedValue, skirmishSetupToOptions } from './skirmishSetupStore.js';
 import {
   MODE_SETTING_FIELDS,
@@ -1127,10 +1128,12 @@ export interface OpenLobbyEntry {
   hostName?: string;
   mapId?: string;
   mapName?: string;
+  gameMode?: string;
   playerCount?: number;
   players?: number;
   maxPlayers?: number;
   ageSec?: number;
+  createdAt?: number;
   [key: string]: unknown;
 }
 
@@ -1635,10 +1638,10 @@ export class DialogsController {
   lobbyStage: LobbyStage;
   frontViewHost: FrontViewHost;
   frontMenu: FrontMenuController;
+  frontMultiplayer: FrontMultiplayerController;
   matchSetup: HTMLElement | null;
   skirmishForm: HTMLFormElement | null;
   btnSetupBack: HTMLButtonElement | null;
-  btnMpBack: HTMLButtonElement | null;
   btnMapsBack: HTMLButtonElement | null;
   _isPauseMenu = false;
   btnResumeSkirmish: HTMLButtonElement | null;
@@ -1708,22 +1711,13 @@ export class DialogsController {
   btnDiscardAutosave: HTMLButtonElement | null;
 
   mpBar: HTMLElement | null;
-  mpOfflineCard: HTMLElement | null;
   mpLiveBar: HTMLElement | null;
   mpCallsignInput: HTMLInputElement | null;
   mpCallsignLiveInput: HTMLInputElement | null;
   mpRoomInput: HTMLInputElement | null;
-  mpQmSize: HTMLSelectElement | null;
-  btnMpQuickMatch: HTMLButtonElement | null;
-  btnMpHost: HTMLButtonElement | null;
   btnMpJoin: HTMLButtonElement | null;
-  mpOpenLobbies: HTMLElement | null;
-  mpOpenLobbiesCount: HTMLElement | null;
-  mpOpenLobbiesList: HTMLElement | null;
-  btnMpRefreshLobbies: HTMLButtonElement | null;
   btnMpPublicToggle: HTMLButtonElement | null;
   btnMpSpectatorHost: HTMLButtonElement | null;
-  btnMpSdpToggle: HTMLButtonElement | null;
   btnMpSdpToggleLive: HTMLButtonElement | null;
   mpSdpDrawer: HTMLElement | null;
   mpRoomCodeBadge: HTMLElement | null;
@@ -2071,7 +2065,6 @@ export class DialogsController {
     this.matchSetup = document.getElementById('match-setup');
     this.skirmishForm = document.getElementById('skirmish-form') as HTMLFormElement | null;
     this.btnSetupBack = document.getElementById('btn-setup-back') as HTMLButtonElement | null;
-    this.btnMpBack = document.getElementById('btn-mp-back') as HTMLButtonElement | null;
     this.btnMapsBack = document.getElementById('btn-maps-back') as HTMLButtonElement | null;
     this.btnResumeSkirmish = document.getElementById('btn-resume-skirmish') as HTMLButtonElement | null;
     this.btnDeploySkirmish = document.getElementById('btn-deploy-skirmish') as HTMLButtonElement | null;
@@ -2136,22 +2129,13 @@ export class DialogsController {
 
     // Multiplayer (P2P) refs
     this.mpBar = document.getElementById('mp-bar');
-    this.mpOfflineCard = document.getElementById('mp-offline-card');
     this.mpLiveBar = document.getElementById('mp-live-bar');
     this.mpCallsignInput = document.getElementById('mp-callsign') as HTMLInputElement | null;
     this.mpCallsignLiveInput = document.getElementById('mp-callsign-live') as HTMLInputElement | null;
     this.mpRoomInput = document.getElementById('mp-room-input') as HTMLInputElement | null;
-    this.mpQmSize = document.getElementById('mp-qm-size') as HTMLSelectElement | null;
-    this.btnMpQuickMatch = document.getElementById('btn-mp-quickmatch') as HTMLButtonElement | null;
-    this.btnMpHost = document.getElementById('btn-mp-host') as HTMLButtonElement | null;
     this.btnMpJoin = document.getElementById('btn-mp-join') as HTMLButtonElement | null;
-    this.mpOpenLobbies = document.getElementById('mp-open-lobbies');
-    this.mpOpenLobbiesCount = document.getElementById('mp-open-lobbies-count');
-    this.mpOpenLobbiesList = document.getElementById('mp-open-lobbies-list');
-    this.btnMpRefreshLobbies = document.getElementById('btn-mp-refresh-lobbies') as HTMLButtonElement | null;
     this.btnMpPublicToggle = document.getElementById('btn-mp-public-toggle') as HTMLButtonElement | null;
     this.btnMpSpectatorHost = document.getElementById('btn-mp-spectator-host') as HTMLButtonElement | null;
-    this.btnMpSdpToggle = document.getElementById('btn-mp-sdp-toggle') as HTMLButtonElement | null;
     this.btnMpSdpToggleLive = document.getElementById('btn-mp-sdp-toggle-live') as HTMLButtonElement | null;
     this.mpSdpDrawer = document.getElementById('mp-sdp-drawer');
     this.mpRoomCodeBadge = document.getElementById('mp-room-code-badge');
@@ -2495,6 +2479,32 @@ export class DialogsController {
       getBriefContext: (mode) => this._buildFrontBriefContext(mode),
       renderMapThumbnail: (mapId, canvas) => this._renderFrontThumbnail(mapId, canvas),
     });
+    this.frontMultiplayer = new FrontMultiplayerController({
+      onBack: () => {
+        this.setLobbyMode('solo');
+        this.setFrontView('menu');
+      },
+      onQuickMatch: async (callsign, desiredPlayers) => {
+        const lobbyCfg = this._buildQuickMatchLobbyConfig(desiredPlayers);
+        await this.onQuickMatch(callsign, desiredPlayers, lobbyCfg);
+      },
+      onHostPrivate: (callsign) => {
+        this.onHostMultiplayer(callsign, this._buildMpLobbyConfig());
+      },
+      onJoinByCode: (code, callsign) => {
+        this.onJoinMultiplayer(code, callsign);
+      },
+      onRefreshLobbies: () => {
+        this.onRefreshOpenLobbies();
+      },
+      onToggleManualLink: () => {
+        this._toggleSdpDrawer();
+      },
+      onUiClick: () => {
+        this.onUiClick();
+      },
+      renderMapThumbnail: (mapId, canvas) => this._renderFrontThumbnail(mapId, canvas),
+    });
 
     this._installSwitchFallback();
     this._bindEvents();
@@ -2587,6 +2597,22 @@ export class DialogsController {
   _bindEvents(): void {
     const skirmishDialog = this.skirmishDialog;
     if (skirmishDialog) {
+      skirmishDialog.addEventListener('cancel', (e: Event) => {
+        if (this.frontViewHost?.currentView === 'multiplayer') {
+          e.preventDefault();
+          this.onUiClick();
+          this.setLobbyMode('solo');
+          this.setFrontView('menu');
+        }
+      });
+      skirmishDialog.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (e.key === 'Escape' && this.frontViewHost?.currentView === 'multiplayer') {
+          e.preventDefault();
+          this.onUiClick();
+          this.setLobbyMode('solo');
+          this.setFrontView('menu');
+        }
+      });
       skirmishDialog.addEventListener('close', () => {
         if (this._shouldIgnoreSuppressedClose(skirmishDialog)) return;
         this._stopOpenLobbiesPolling();
@@ -3476,12 +3502,6 @@ export class DialogsController {
       this.setFrontView('menu');
     });
 
-    this.btnMpBack?.addEventListener('click', () => {
-      this.onUiClick();
-      this.setLobbyMode('solo');
-      this.setFrontView('menu');
-    });
-
     this.btnMapsBack?.addEventListener('click', () => {
       this.onUiClick();
       this.setFrontView('setup');
@@ -3588,28 +3608,6 @@ export class DialogsController {
       flashCopied(btn, origText);
     };
 
-    const btnMpQuickMatch = this.btnMpQuickMatch;
-    btnMpQuickMatch?.addEventListener('click', async () => {
-      if (btnMpQuickMatch.disabled) return;
-      this.onUiClick();
-      const desiredPlayers = Number(this.mpQmSize?.value) || 0;
-      const lobbyCfg = this._buildQuickMatchLobbyConfig(desiredPlayers);
-      const prevLabel = btnMpQuickMatch.textContent;
-      btnMpQuickMatch.disabled = true;
-      btnMpQuickMatch.textContent = 'Searching…';
-      try {
-        await this.onQuickMatch(getCallsign(), desiredPlayers, lobbyCfg);
-      } finally {
-        btnMpQuickMatch.disabled = false;
-        btnMpQuickMatch.textContent = prevLabel;
-      }
-    });
-
-    this.btnMpRefreshLobbies?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onRefreshOpenLobbies();
-    });
-
     this.btnMpPublicToggle?.addEventListener('click', () => {
       this.onUiClick();
       this.onTogglePublicLobby();
@@ -3620,44 +3618,15 @@ export class DialogsController {
       this.onToggleSpectatorHost();
     });
 
-    this.btnMpHost?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onHostMultiplayer(getCallsign(), this._buildMpLobbyConfig());
-    });
-
-    this.btnMpJoin?.addEventListener('click', () => {
-      const rawCode = (this.mpRoomInput?.value || '').trim().toUpperCase();
-      if (!rawCode) {
-        this.mpRoomInput?.focus();
-        return;
-      }
-      this.onUiClick();
-      this.onJoinMultiplayer(rawCode, getCallsign());
-    });
-
-    this.mpRoomInput?.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        this.btnMpJoin?.click();
-      }
-    });
-
     this.btnMpLeave?.addEventListener('click', () => {
       this.onUiClick();
       this.onLeaveMultiplayer();
     });
 
-    const toggleSdp = (): void => {
-      if (!this.mpSdpDrawer) return;
-      const nextHidden = !this.mpSdpDrawer.hidden;
-      this.mpSdpDrawer.hidden = nextHidden;
-      const expanded = String(!nextHidden);
-      this.btnMpSdpToggle?.setAttribute('aria-expanded', expanded);
-      this.btnMpSdpToggleLive?.setAttribute('aria-expanded', expanded);
+    this.btnMpSdpToggleLive?.addEventListener('click', () => {
       this.onUiClick();
-    };
-    this.btnMpSdpToggle?.addEventListener('click', toggleSdp);
-    this.btnMpSdpToggleLive?.addEventListener('click', toggleSdp);
+      this._toggleSdpDrawer();
+    });
 
     this.mpRoomCodeBadge?.addEventListener('click', () => {
       if (!this.mpState.roomCode) return;
@@ -3846,14 +3815,17 @@ export class DialogsController {
     const isSiege = curMode === 'siege_protocol';
     const isMonolith = curMode === 'monolith_siege';
     const isNomadic = curMode === 'nomadic_mcv';
+    const isGauntlet = curMode === 'tactical_gauntlet';
     const rawTarget = [2, 3, 4, 6].includes(Number(desiredPlayers)) ? Number(desiredPlayers) : base.playerCount;
-    const targetCount = isSiege
-      ? Math.max(2, Math.min(4, rawTarget))
-      : isMonolith
-        ? Math.max(2, Math.min(4, rawTarget === 6 ? 4 : rawTarget))
-        : isNomadic && rawTarget === 3
-          ? 4
-          : rawTarget;
+    const targetCount = isGauntlet
+      ? 2
+      : isSiege
+        ? Math.max(2, Math.min(4, rawTarget))
+        : isMonolith
+          ? Math.max(2, Math.min(4, rawTarget === 6 ? 4 : rawTarget))
+          : isNomadic && rawTarget === 3
+            ? 4
+            : rawTarget;
     const isProc = Boolean(base.procedural?.enabled || base.mapId === 'procedural');
     let mapId = base.mapId;
     if (isProc) {
@@ -3908,7 +3880,10 @@ export class DialogsController {
 
   _syncOpenLobbiesPolling(): void {
     const shouldPoll = Boolean(
-      this.skirmishDialog?.open && this._lobbyMode === 'multiplayer' && (this.mpState.role || 'offline') === 'offline'
+      this.skirmishDialog?.open &&
+      this._lobbyMode === 'multiplayer' &&
+      (this.mpState.role || 'offline') === 'offline' &&
+      (!this.frontViewHost || this.frontViewHost.currentView === 'multiplayer')
     );
     if (!shouldPoll) {
       this._stopOpenLobbiesPolling();
@@ -3920,7 +3895,8 @@ export class DialogsController {
         if (
           this.skirmishDialog?.open &&
           this._lobbyMode === 'multiplayer' &&
-          (this.mpState.role || 'offline') === 'offline'
+          (this.mpState.role || 'offline') === 'offline' &&
+          (!this.frontViewHost || this.frontViewHost.currentView === 'multiplayer')
         ) {
           this.onRefreshOpenLobbies();
         } else {
@@ -3939,73 +3915,9 @@ export class DialogsController {
 
   renderOpenLobbies(
     rooms: OpenLobbyEntry[] = [],
-    {
-      loading = false,
-      error = null,
-      unavailable = false,
-    }: { loading?: boolean; error?: unknown; unavailable?: boolean } = {}
+    opts: { loading?: boolean; error?: unknown; unavailable?: boolean } = {}
   ): void {
-    if (!this.mpOpenLobbiesList) return;
-    const list = Array.isArray(rooms) ? rooms : [];
-    if (this.mpOpenLobbiesCount) {
-      this.mpOpenLobbiesCount.textContent = String(list.length);
-    }
-    this.mpOpenLobbiesList.textContent = '';
-
-    if (loading) {
-      const msg = document.createElement('span');
-      msg.className = 'mp-open-empty';
-      msg.textContent = 'Checking open lobbies…';
-      this.mpOpenLobbiesList.appendChild(msg);
-      return;
-    }
-
-    if (unavailable || error) {
-      const msg = document.createElement('span');
-      msg.className = 'mp-open-empty';
-      msg.textContent = 'Public matchmaking offline — use Host Private / Room Code';
-      this.mpOpenLobbiesList.appendChild(msg);
-      return;
-    }
-
-    if (list.length === 0) {
-      const msg = document.createElement('span');
-      msg.className = 'mp-open-empty';
-      msg.textContent = 'No open lobbies yet — click Quick Match to host one';
-      this.mpOpenLobbiesList.appendChild(msg);
-      return;
-    }
-
-    const getCallsign = (): string =>
-      (this.mpCallsignInput?.value || this.mpCallsignLiveInput?.value || 'Commander').trim() || 'Commander';
-    for (const room of list) {
-      const chip = document.createElement('div');
-      chip.className = 'mp-lobby-chip';
-
-      const hostEl = document.createElement('span');
-      hostEl.className = 'mp-lobby-chip-host';
-      hostEl.textContent = room.hostName || 'Commander';
-
-      const mapEl = document.createElement('span');
-      mapEl.className = 'mp-lobby-chip-map';
-      mapEl.textContent = (room.mapId && MAPS[room.mapId]?.name) || room.mapName || 'Skirmish';
-
-      const slotsEl = document.createElement('span');
-      slotsEl.className = 'mp-lobby-chip-slots';
-      slotsEl.textContent = `${room.players || 1}/${room.maxPlayers || 2}`;
-
-      const joinBtn = document.createElement('button');
-      joinBtn.type = 'button';
-      joinBtn.className = 'comic-btn mp-lobby-chip-join';
-      joinBtn.textContent = 'Join';
-      joinBtn.addEventListener('click', () => {
-        this.onUiClick();
-        this.onJoinMultiplayer(String(room.code || room.roomCode || ''), getCallsign());
-      });
-
-      chip.append(hostEl, mapEl, slotsEl, joinBtn);
-      this.mpOpenLobbiesList.appendChild(chip);
-    }
+    this.frontMultiplayer?.renderOpenLobbies(rooms, opts);
   }
 
   _notifyMpHostConfig(): void {
@@ -4039,6 +3951,11 @@ export class DialogsController {
     if (next === 'menu') {
       this.frontMenu?.renderBrief();
       this._syncContinueSlot?.();
+    }
+    if (next === 'multiplayer') {
+      this._syncOpenLobbiesPolling();
+    } else {
+      this._stopOpenLobbiesPolling();
     }
     return next;
   }
@@ -4133,11 +4050,20 @@ export class DialogsController {
     }
   }
 
+  _toggleSdpDrawer(): void {
+    if (!this.mpSdpDrawer) return;
+    const nextHidden = !this.mpSdpDrawer.hidden;
+    this.mpSdpDrawer.hidden = nextHidden;
+    const expanded = !nextHidden;
+    this.frontMultiplayer?.setSdpExpanded(expanded);
+    this.btnMpSdpToggleLive?.setAttribute('aria-expanded', String(expanded));
+  }
+
   openSdpFallbackDrawer(_reason?: string): void {
     if (this.mpSdpDrawer) {
       this.mpSdpDrawer.hidden = false;
     }
-    this.btnMpSdpToggle?.setAttribute('aria-expanded', 'true');
+    this.frontMultiplayer?.setSdpExpanded(true);
     this.btnMpSdpToggleLive?.setAttribute('aria-expanded', 'true');
   }
 
@@ -4461,10 +4387,8 @@ export class DialogsController {
       this.autosaveBanner.hidden = isMp || (!this._autosaveSummary && !this._autosaveNotice);
     }
 
-    // Multiplayer bar & offline/live sub-rows
-    if (this.mpBar) this.mpBar.hidden = !isMp;
-    if (this.mpOfflineCard) this.mpOfflineCard.hidden = isOnline;
-    if (this.mpOpenLobbies) this.mpOpenLobbies.hidden = !isMp || isOnline;
+    // Live room bar (visible only when online in a hosted/joined room)
+    if (this.mpBar) this.mpBar.hidden = !isOnline;
     if (this.mpLiveBar) this.mpLiveBar.hidden = !isOnline;
     if (!isOnline && this.mpSnapBadge) this.mpSnapBadge.hidden = true;
     if (this.btnMpPublicToggle) {
