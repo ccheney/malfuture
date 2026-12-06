@@ -11,6 +11,9 @@ import { HudV2 } from '../src/ui/hudV2.js';
 import { DEFAULT_KEYBINDS } from '../src/game/input.js';
 import { getWonderStageCost } from '../src/game/strategySystem.js';
 import { isArmyUnit } from '../src/game/tacticalGauntletSystem.js';
+import { computeObserverSnapshot } from '../src/ui/observerHud.js';
+import { computeLobbyReadyState } from '../src/net/lobbyReady.js';
+import { buildLobbyTools } from '../src/net/webmcp/chatLobbyTools.js';
 
 const rootDir = path.resolve(import.meta.dirname, '..');
 const read = (...parts) => fs.readFileSync(path.join(rootDir, ...parts), 'utf8');
@@ -248,4 +251,125 @@ test('Advance Monolith shows the stage price and stays off until it can be paid'
   assert.equal(richAction.disabled, false);
   assert.doesNotMatch(rich.hint, /short/);
   assert.match(rich.hint, /Stage 3 starts the victory countdown/);
+});
+
+test('Advance Monolith tooltip follows the shortfall without rebuilding the button', () => {
+  const btn = { title: 'Stage 2 costs $2,200 + 750 Alloy: $1,200 and 300 Alloy short' };
+  const queried = [];
+  const hud = Object.create(HUDController.prototype);
+  hud._expActionsEl = {
+    querySelector(sel) {
+      queried.push(sel);
+      return sel === 'button[data-action-id="advance-wonder"]' ? btn : null;
+    },
+  };
+  hud._syncExpActionTitles([
+    { id: 'advance-wonder', title: 'Stage 2 costs $2,200 + 750 Alloy: $200 short' },
+    { id: 'gone', title: 'no button' },
+  ]);
+  assert.equal(btn.title, 'Stage 2 costs $2,200 + 750 Alloy: $200 short', 'same node, new title');
+  assert.deepEqual(queried, ['button[data-action-id="advance-wonder"]', 'button[data-action-id="gone"]']);
+  hud._syncExpActionTitles([{ id: 'advance-wonder' }]);
+  assert.equal(btn.title, '', 'a dropped title clears');
+
+  // The rebuild key leaves titles out, and the render syncs them every pass.
+  const src = read('src', 'ui', 'hud.ts');
+  assert.match(
+    src,
+    /extras\.actions\.map\(\(a\) => a\.id \+ ':' \+ a\.label \+ ':' \+ String\(Boolean\(a\.disabled\)\)\)/
+  );
+  assert.match(src, /this\._syncExpActionTitles\(extras\.actions\);/);
+});
+
+test('get_lobby_status canLaunch follows the room Launch gate', () => {
+  const ai = () => ({ type: 'ai', ready: false });
+  const human = (ready) => ({ type: 'human', ready });
+  const cases = [
+    [[ai(), ai()], undefined],
+    [[ai(), { type: 'open', ready: false }], undefined],
+    [[ai(), { type: 'closed', ready: false }], undefined],
+    [[ai(), ai()], 'tactical_gauntlet'],
+    [[human(false), ai()], undefined],
+    [[human(true), ai()], undefined],
+    [[], undefined],
+  ];
+  for (const [slots, mode] of cases) {
+    assert.equal(computeLobbyReadyState(slots, mode).allReady, computeRoomReadySummary(slots, mode).allReady);
+  }
+
+  let lobby = null;
+  const tools = buildLobbyTools({
+    wrapTool: (def, handler) => ({ ...def, execute: handler }),
+    chatLog: null,
+    isOnline: () => true,
+    isObserving: () => false,
+    now: () => 0,
+    sendChat: null,
+    getLobbyStatus: () => lobby,
+    setReady: null,
+    onAction: () => {},
+  });
+  const status = (slots, gameMode) => {
+    lobby = {
+      role: 'host',
+      roomCode: 'ABCD',
+      mapId: 'rustbasin',
+      ...(gameMode ? { gameMode } : {}),
+      mySlot: null,
+      spectatorHost: true,
+      slots: slots.map((s, i) => ({
+        slotIndex: i,
+        name: '',
+        faction: 'ironbloom',
+        allianceTeam: i,
+        isMe: false,
+        ...s,
+      })),
+    };
+    return tools.getLobbyStatus.execute({});
+  };
+  const aiOnly = status([ai(), ai()]);
+  assert.equal(aiOnly.allHumansReady, false, 'no humans: allHumansReady keeps its meaning');
+  assert.equal(aiOnly.canLaunch, true, 'an observer host can launch two AI commanders');
+  const gauntlet = status([ai(), ai()], 'tactical_gauntlet');
+  assert.equal(gauntlet.gameMode, 'tactical_gauntlet');
+  assert.equal(gauntlet.canLaunch, false, 'Gauntlet needs a human');
+  assert.equal(status([human(false), ai()]).canLaunch, false);
+  const ready = status([human(true), ai()]);
+  assert.equal(ready.allHumansReady, true);
+  assert.equal(ready.canLaunch, true);
+});
+
+test('observer ARMY count uses the player HUD rule, Gauntlet specialists included', () => {
+  const sim = (gameMode) => ({
+    gameMode,
+    time: 0,
+    teams: [{ faction: 'ironbloom', credits: 0, alloy: 0 }],
+    units: [
+      { id: 1, team: 0, type: 'scout', hp: 200 },
+      { id: 2, team: 0, type: 'engineer', hp: 120 },
+      { id: 3, team: 0, type: 'harvester', hp: 300 },
+      { id: 4, team: 0, type: 'salvager', hp: 300, isSalvager: true },
+    ],
+    buildings: [],
+    salvageNodes: [],
+    stats: [],
+  });
+  const skirmish = computeObserverSnapshot(sim('skirmish'))[0];
+  assert.equal(skirmish.combatUnitCount, 1, 'engineers are not army in a skirmish');
+  assert.equal(skirmish.harvesters, 1);
+  assert.equal(skirmish.salvagers, 1);
+  const gauntlet = computeObserverSnapshot(sim('tactical_gauntlet'))[0];
+  assert.equal(gauntlet.combatUnitCount, 2, 'Gauntlet specialists count, as on the player HUD');
+  assert.ok(gauntlet.armyValue > skirmish.armyValue);
+  assert.match(read('src', 'ui', 'observerHud.ts'), /else if \(isArmyUnit\(u, gameMode\)\)/);
+});
+
+test('status chip clearance fits again when --hud-scale changes', () => {
+  const src = read('src', 'ui', 'hud.ts');
+  const body = src.slice(src.indexOf('_initStatusChipsClearance(): void {'), src.indexOf('_bindEvents(): void {'));
+  assert.match(body, /new MutationObserver\(/);
+  assert.match(body, /getPropertyValue\('--hud-scale'\)/);
+  assert.match(body, /requestAnimationFrame\(fit\)/);
+  assert.match(body, /attributeFilter: \['style'\]/);
 });

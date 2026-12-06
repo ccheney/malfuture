@@ -7,6 +7,7 @@
  * repeats a page. Only type imports come from `../webmcp.js`.
  */
 
+import { computeLobbyReadyState } from '../lobbyReady.js';
 import type { WebMcpToolDefinitionLike } from '../webmcp.js';
 import type { WebMcpUnifiedPhase } from './session.js';
 
@@ -55,6 +56,8 @@ export interface WebMcpLobbyStatus {
   role: 'host' | 'guest';
   roomCode: string;
   mapId: string;
+  /** Game mode id; the launch rule differs in Tactical Gauntlet. */
+  gameMode?: string;
   startingCredits?: number;
   mySlot: number | null;
   /** The host watches as an observer and holds no slot. */
@@ -72,6 +75,7 @@ export interface LobbyNetLike {
     roomCode?: string;
     isSpectatorHost?: boolean;
     mapId?: string;
+    gameMode?: string;
     startingCredits?: number;
     slots?: Array<{
       slotIndex: number;
@@ -103,6 +107,7 @@ export function buildLobbyStatus(net: LobbyNetLike): WebMcpLobbyStatus | null {
     role,
     roomCode: net.roomCode || lobby.roomCode || '',
     mapId: lobby.mapId || '',
+    ...(typeof lobby.gameMode === 'string' && lobby.gameMode ? { gameMode: lobby.gameMode } : {}),
     ...(typeof lobby.startingCredits === 'number' && Number.isFinite(lobby.startingCredits)
       ? { startingCredits: Math.round(lobby.startingCredits) }
       : {}),
@@ -389,6 +394,7 @@ export function buildLobbyTools(ctx: ChatLobbyToolContext): {
         role: lobby.role,
         roomCode: lobby.roomCode,
         mapId: lobby.mapId,
+        ...(lobby.gameMode ? { gameMode: lobby.gameMode } : {}),
         ...(lobby.startingCredits !== undefined ? { startingCredits: lobby.startingCredits } : {}),
         mySlot: lobby.mySlot,
         // No slot: this player watches (a spectator host)
@@ -396,6 +402,9 @@ export function buildLobbyTools(ctx: ChatLobbyToolContext): {
         spectatorHost: lobby.spectatorHost,
         myReady: lobby.slots.find((s) => s.isMe)?.ready ?? null,
         allHumansReady: humans.length > 0 && humans.every((s) => s.ready),
+        // The room's Launch gate: every human ready, or an AI-only room seating two commanders
+        // (open slots fill with AI at launch; Tactical Gauntlet always needs a human).
+        canLaunch: computeLobbyReadyState(lobby.slots, lobby.gameMode).allReady,
         slots: lobby.slots.map((s) => ({ ...s, untrustedText: true })),
       };
     }
