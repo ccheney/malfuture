@@ -101,6 +101,7 @@ import {
   type WebMcpLobbyStatus,
 } from './webmcp/chatLobbyTools.js';
 import { resolveMatchWinner } from '../game/replayManager.js';
+import { buildHomeTools, type HomeToolActions } from './webmcp/homeTools.js';
 import {
   WEBMCP_ENDED_TOOL_NAMES,
   resolveSessionStatus,
@@ -122,6 +123,13 @@ export {
   type WebMcpLobbySlot,
   type WebMcpLobbyStatus,
 } from './webmcp/chatLobbyTools.js';
+export {
+  WEBMCP_HOME_TOOL_NAMES,
+  type HomeOpenLobbyEntry,
+  type HomeSetupState,
+  type HomeSkirmishPatch,
+  type HomeToolActions,
+} from './webmcp/homeTools.js';
 export {
   NET_STATUS_REFRESH_MS,
   SESSION_STALL_MS,
@@ -703,6 +711,8 @@ export interface WebMcpBridgeOptions {
   getLobbyStatus?: () => WebMcpLobbyStatus | null;
   /** Sets the local player's own ready flag (`set_ready`). */
   setReady?: (ready: boolean) => boolean;
+  /** Homepage setup & launch actions for `home` phase discovery tools. */
+  homeActions?: HomeToolActions | null;
   enabled?: boolean;
   allowDevTools?: boolean;
 }
@@ -2271,6 +2281,7 @@ export class WebMcpBridge {
   private _sendChat: ((text: string, scope: 'all' | 'ally') => boolean) | null;
   private _getLobbyStatus: (() => WebMcpLobbyStatus | null) | null;
   private _setReady: ((ready: boolean) => boolean) | null;
+  private _homeActions: HomeToolActions | null;
   /** Chat received by this player, paged by a bridge-local counter (not the host's message id). */
   private _chatLog: ChatLog;
   private _phase: WebMcpPhase;
@@ -2308,6 +2319,7 @@ export class WebMcpBridge {
     this._sendChat = typeof opts.sendChat === 'function' ? opts.sendChat : null;
     this._getLobbyStatus = typeof opts.getLobbyStatus === 'function' ? opts.getLobbyStatus : null;
     this._setReady = typeof opts.setReady === 'function' ? opts.setReady : null;
+    this._homeActions = opts.homeActions ?? null;
     this._chatLog = new ChatLog();
     this._phase = 'none';
     this._hpMemory = new Map();
@@ -2756,6 +2768,14 @@ export class WebMcpBridge {
       const { getLobbyStatus, setReady } = buildLobbyTools(ctx);
       const { getChatHistory, sendChat } = buildChatTools(ctx);
       return [getLobbyStatus, setReady, getChatHistory, sendChat];
+    }
+    if (phase === 'home') {
+      return buildHomeTools({
+        wrapTool: (def, handler) => this._wrapTool(def, handler),
+        actions: this._homeActions,
+        isOnline: this._isOnline,
+        onAction: (info) => this._onAction(info),
+      });
     }
     return this.buildTools();
   }

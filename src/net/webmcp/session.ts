@@ -5,8 +5,8 @@
  * touches sim state; it only reads what the bridge passes in.
  */
 
-/** Which tool set is registered: in a match, on the end screen, in a multiplayer lobby, or none. */
-export type WebMcpPhase = 'match' | 'ended' | 'lobby' | 'none';
+/** Which tool set is registered: on the home/setup screen, in a multiplayer lobby, in a match, on the end screen, or none. */
+export type WebMcpPhase = 'home' | 'lobby' | 'match' | 'ended' | 'none';
 
 /** What decides the tool phase (main.ts reads these from the sim, the dialogs and `NetSession`). */
 export interface WebMcpPhaseInputs {
@@ -18,17 +18,21 @@ export interface WebMcpPhaseInputs {
   online: boolean;
   /** `NetSession.inMatch`: true from launch until the player leaves the session. */
   netInMatch: boolean;
+  /** The home/skirmish screen is active (no match running, or the home lobby dialog is open). */
+  homeOpen?: boolean;
 }
 
 /**
  * `match` while a match runs, `ended` on the end screen, `lobby` in a multiplayer lobby before launch,
- * else `none`. Between launch and the open match (and after a multiplayer match) the lobby no longer
- * takes ready changes, so no lobby tools are registered there.
+ * `home` on the home/skirmish setup screen before launch, else `none`. Between launch and the open
+ * match (and after a multiplayer match) the lobby no longer takes ready changes, so no lobby tools
+ * are registered there.
  */
 export function resolveWebMcpPhase(inputs: WebMcpPhaseInputs): WebMcpPhase {
   if (inputs.matchOpen && !inputs.gameOver) return 'match';
   if (inputs.matchOpen && inputs.gameOver && !inputs.endScreenDismissed) return 'ended';
   if (inputs.online && !inputs.netInMatch) return 'lobby';
+  if (inputs.homeOpen && !inputs.netInMatch) return 'home';
   return 'none';
 }
 

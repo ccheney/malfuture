@@ -43,10 +43,12 @@ interface ModelContextLike {
 interface Document {
   modelContext?: ModelContextLike;
   interestFor?: unknown;
+  ariaNotify?: (text: string, opts?: { priority?: 'normal' | 'high' }) => void;
 }
 
 interface Element {
   interestForElement?: Element | null;
+  moveBefore?: (node: Node, child: Node | null) => void;
 }
 
 interface HTMLElement {
@@ -170,3 +172,4 @@ declare var SpeechRecognition: (new () => SpeechRecognitionLike) | undefined;
 declare var webkitSpeechRecognition: (new () => SpeechRecognitionLike) | undefined;
 declare var SpeechRecognitionPhrase: (new (phrase: string, boost?: number) => SpeechRecognitionPhraseLike) | undefined;
 declare var ResizeObserver: typeof window extends { ResizeObserver: infer R } ? R : any;
+declare const __MALFUTURE_BUILD_ID__: string | undefined;

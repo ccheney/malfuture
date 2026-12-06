@@ -1,4 +1,5 @@
-import { copyFileSync, cpSync, existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { copyFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
 
@@ -19,17 +20,27 @@ export function shouldCopyStaticAsset(src, assetsDir) {
   return true;
 }
 
+function resolveBuildId(command) {
+  if (command !== 'build') return 'dev';
+  return (
+    process.env.MALFUTURE_BUILD_ID ||
+    process.env.VERCEL_DEPLOYMENT_ID ||
+    `build-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
+  );
+}
+
 /**
- * Copies runtime static media (`assets/` audio/images) and root metadata files
- * into `dist/` so dynamic runtime URLs (`./assets/music/*.mp3`, `./assets/sfx/...`)
- * resolve alongside Vite's content-hashed JS/CSS bundles in `dist/assets/`.
+ * Copies runtime static media (`assets/` audio/images), root metadata files,
+ * and a fresh `version.json` deployment stamp into `dist/` so dynamic runtime
+ * URLs resolve and live clients detect newly deployed builds automatically.
  */
-function copyStaticRuntimeAssets() {
+function copyStaticRuntimeAssets(buildId) {
   return {
     name: 'copy-static-runtime-assets',
     closeBundle() {
       const rootDir = import.meta.dirname;
       const outDir = resolve(rootDir, 'dist');
+      mkdirSync(outDir, { recursive: true });
       const staticAssetsSrc = resolve(rootDir, 'assets');
       const staticAssetsDst = resolve(outDir, 'assets');
       if (existsSync(staticAssetsSrc)) {
@@ -45,18 +56,29 @@ function copyStaticRuntimeAssets() {
           copyFileSync(src, resolve(outDir, file));
         }
       }
+      writeFileSync(
+        resolve(outDir, 'version.json'),
+        JSON.stringify({ buildId, builtAt: new Date().toISOString() }, null, 2) + '\n',
+        'utf8'
+      );
     },
   };
 }
 
-export default defineConfig({
-  base: './',
-  publicDir: false,
-  build: {
-    target: 'es2022',
-    outDir: 'dist',
-    emptyOutDir: true,
-    chunkSizeWarningLimit: 1200,
-  },
-  plugins: [copyStaticRuntimeAssets()],
+export default defineConfig(({ command }) => {
+  const buildId = resolveBuildId(command);
+  return {
+    base: './',
+    publicDir: false,
+    define: {
+      __MALFUTURE_BUILD_ID__: JSON.stringify(buildId),
+    },
+    build: {
+      target: 'es2022',
+      outDir: 'dist',
+      emptyOutDir: true,
+      chunkSizeWarningLimit: 1200,
+    },
+    plugins: [copyStaticRuntimeAssets(buildId)],
+  };
 });

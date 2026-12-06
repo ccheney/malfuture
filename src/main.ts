@@ -155,6 +155,7 @@ import {
 import { BootSplashController } from './ui/bootSplash.js';
 import { HoloCommsController } from './ui/holoComms.js';
 import { FtueCoachController, resetFtueState, type FtueObjectiveTarget, type FtueSimLike } from './ui/ftueCoach.js';
+import { UpdateNoticeController } from './ui/updateNotice.js';
 import { recordMatchResult } from './ui/matchHistory.js';
 import { createMatchIntroOverlay, installMatchIntroInputGuard } from './ui/matchIntro.js';
 import { installSafariHintGuard, installAnchoredContainerQueries } from './ui/popoverHelpers.js';
@@ -184,6 +185,10 @@ import {
   resolveSessionStatus,
   resolveWebMcpPhase,
   shouldRefreshNetStatus,
+  type HomeOpenLobbyEntry,
+  type HomeSetupState,
+  type HomeSkirmishPatch,
+  type HomeToolActions,
   type WebMcpPhase,
   type WebMcpSessionInfo,
   type WebMcpSimLike,
@@ -909,6 +914,8 @@ async function main(): Promise<void> {
   const wakeLock = new WakeLockManager({ enabled: settings.wakeLockEnabled });
   const localAi = new LocalAiManager({ enabled: settings.localAiEnabled });
   let webMcp: WebMcpBridge | null = null;
+  let updateNotice: UpdateNoticeController | null = null;
+  let cachedOpenLobbies: HomeOpenLobbyEntry[] = [];
   let voiceCommander: VoiceCommander | null = null;
 
   const syncWakeLockWanted = () => {
@@ -929,7 +936,8 @@ async function main(): Promise<void> {
   };
 
   // Tool set by phase (#167): the match set, the status and chat tools on the end screen until the
-  // player leaves it, the lobby set in a multiplayer room before launch, or nothing.
+  // player leaves it, the lobby set in a multiplayer room before launch, the home set on the
+  // skirmish setup screen, or nothing.
   const currentWebMcpPhase = (): WebMcpPhase =>
     resolveWebMcpPhase({
       matchOpen: Boolean(sim && dialogsRef?.hasActiveMatch),
@@ -937,15 +945,21 @@ async function main(): Promise<void> {
       endScreenDismissed,
       online: netSession.isOnline(),
       netInMatch: netSession.inMatch,
+      homeOpen: Boolean(
+        !dialogsRef?.hasActiveMatch ||
+        (dialogsRef?.skirmishDialog?.open && dialogsRef?.btnResumeSkirmish?.hidden !== false)
+      ),
     });
   const syncWebMcp = () => {
-    if (!webMcp) return;
-    // A new multiplayer session starts a new chat log for get_chat_history
-    if (!netSession.isOnline()) webMcp.clearChat();
-    webMcp.syncMatchState({
-      phase: currentWebMcpPhase(),
-      modalOpen: Boolean(dialogsRef?.isAnyModalOpen?.()),
-    });
+    if (webMcp) {
+      // A new multiplayer session starts a new chat log for get_chat_history
+      if (!netSession.isOnline()) webMcp.clearChat();
+      webMcp.syncMatchState({
+        phase: currentWebMcpPhase(),
+        modalOpen: Boolean(dialogsRef?.isAnyModalOpen?.()),
+      });
+    }
+    updateNotice?.syncVisibility();
   };
 
   // Performance metrics
@@ -4077,6 +4091,17 @@ async function main(): Promise<void> {
 
   const refreshOpenLobbies = async () => {
     const res = await matchmaker.listRooms();
+    cachedOpenLobbies = Array.isArray(res.rooms)
+      ? res.rooms
+          .map((r) => ({
+            roomCode: String(r.roomCode || r.code || ''),
+            hostName: r.hostName,
+            mapId: r.mapId,
+            players: typeof r.players === 'number' ? r.players : undefined,
+            maxPlayers: typeof r.maxPlayers === 'number' ? r.maxPlayers : undefined,
+          }))
+          .filter((r) => r.roomCode.length > 0)
+      : [];
     dialogsRef?.renderOpenLobbies?.(res.rooms, {
       unavailable: res.unavailable,
       error: res.error,
@@ -5804,6 +5829,140 @@ async function main(): Promise<void> {
     }
   });
 
+  const isNonGameplayScreen = (): boolean => {
+    if (observerHud?.briefingEl && !observerHud.briefingEl.hidden) return true;
+    if (dialogsRef?.endgameDialog?.open) return true;
+    if (replayManager.playback) return false;
+    if (!dialogsRef?.hasActiveMatch) return true;
+    if (dialogsRef?.skirmishDialog?.open && dialogsRef?.btnResumeSkirmish?.hidden !== false) return true;
+    return false;
+  };
+
+  const getActiveModalHost = (): HTMLElement | null => {
+    const candidates = [
+      dialogsRef?.endgameDialog,
+      dialogsRef?.settingsDialog,
+      dialogsRef?.savesDialog,
+      dialogsRef?.helpDialog,
+      dialogsRef?.skirmishDialog,
+    ];
+    for (const dlg of candidates) {
+      if (dlg?.open) return dlg;
+    }
+    return null;
+  };
+
+  const getHomeState = (): HomeSetupState => {
+    const opts = dialogs.getSkirmishOptions() as MatchOpts;
+    const lobbyMode: 'solo' | 'multiplayer' =
+      netSession.isOnline() || dialogs._lobbyMode === 'multiplayer' ? 'multiplayer' : 'solo';
+    const players =
+      Number(opts.procedural?.enabled ? opts.procedural?.players : Array.isArray(opts.slots) ? opts.slots.length : 2) ||
+      2;
+    return {
+      lobbyMode,
+      skirmishOpen: Boolean(dialogs.skirmishDialog?.open),
+      hasActiveMatch: Boolean(dialogs.hasActiveMatch),
+      gameMode: opts.gameMode || 'skirmish',
+      mapId: String(opts.mapId || 'rustbasin'),
+      playerFaction: String(opts.playerFaction || opts.faction || 'ironbloom'),
+      aiFaction: String(opts.aiFaction || 'glassbone'),
+      difficulty: String(opts.difficulty || 'normal'),
+      players,
+      startingCredits: Number(opts.startingCredits) || 5000,
+      seed: opts.procedural?.seed,
+      openLobbies: [...cachedOpenLobbies],
+    };
+  };
+
+  const configureHomeSkirmish = (patch: HomeSkirmishPatch): HomeSetupState => {
+    const current = dialogs.getSkirmishOptions() as MatchOpts;
+    const next: Record<string, unknown> = {};
+    if (patch.gameMode !== undefined) {
+      next.gameMode = patch.gameMode;
+    } else if (current.gameMode) {
+      next.gameMode = current.gameMode;
+      if (current.siegeConfig) next.siegeConfig = current.siegeConfig;
+      if (current.monolithSiegeConfig) next.monolithSiegeConfig = current.monolithSiegeConfig;
+      if (current.superweaponConfig) next.superweaponConfig = current.superweaponConfig;
+      if (current.nomadicConfig) next.nomadicConfig = current.nomadicConfig;
+      if (current.gauntletConfig) next.gauntletConfig = current.gauntletConfig;
+    }
+    if (patch.mapId !== undefined) next.mapId = patch.mapId;
+    if (patch.faction !== undefined) next.playerFaction = patch.faction;
+    if (patch.aiFaction !== undefined) next.aiFaction = patch.aiFaction;
+    if (patch.difficulty !== undefined) next.difficulty = patch.difficulty;
+    if (patch.startingCredits !== undefined) next.startingCredits = patch.startingCredits;
+    if (patch.players !== undefined || patch.seed !== undefined) {
+      next.procedural = {
+        ...(patch.players !== undefined ? { players: patch.players } : {}),
+        ...(patch.seed !== undefined ? { seed: patch.seed } : {}),
+      };
+    }
+    dialogs.setSkirmishOptions(next);
+    return getHomeState();
+  };
+
+  const homeActions: HomeToolActions = {
+    getHomeState,
+    configureSkirmish: configureHomeSkirmish,
+    startSkirmish: async (patch?: HomeSkirmishPatch) => {
+      if (patch) {
+        configureHomeSkirmish(patch);
+      }
+      const opts = dialogs.getSkirmishOptions();
+      dialogs._wasPausedBeforeModal = false;
+      dialogs.closeAll();
+      dialogs.hasActiveMatch = true;
+      dialogs.lobbyStage?.lower?.();
+      handleDeployMatch(opts);
+      syncWebMcp();
+      updateNotice?.syncVisibility();
+      return { ok: true, launched: getHomeState() };
+    },
+    joinMultiplayerLobby: async ({ action, roomCode, callsign }) => {
+      unlockAudio();
+      clearStaleJoinTimer();
+      await matchmaker.closeRoom();
+      try {
+        const cleanCallsign = callsign || 'Commander';
+        if (action === 'host') {
+          await netSession.host(cleanCallsign, {});
+        } else if (action === 'join') {
+          const code =
+            normalizeRoomCode(roomCode) ||
+            String(roomCode || '')
+              .trim()
+              .toUpperCase();
+          if (!code) {
+            return { ok: false, error: 'A valid roomCode is required to join a multiplayer lobby' };
+          }
+          dialogs.openMultiplayerJoin?.(code);
+          await netSession.join(code, cleanCallsign);
+        } else {
+          return { ok: false, error: `Unknown lobby action "${String(action)}"` };
+        }
+        dialogs.syncMultiplayerState?.(buildUiNetState());
+        updateHudNetStatus();
+        syncWebMcp();
+        return {
+          ok: true,
+          role: netSession.role,
+          roomCode: netSession.roomCode || roomCode,
+          state: buildLobbyStatus(netSession),
+        };
+      } catch (err) {
+        dialogs.syncMultiplayerState?.(buildUiNetState());
+        updateHudNetStatus();
+        return { ok: false, error: getErrMsg(err) || 'Failed to enter multiplayer lobby' };
+      }
+    },
+    refreshOpenLobbies: async () => {
+      await refreshOpenLobbies();
+      return [...cachedOpenLobbies];
+    },
+  };
+
   webMcp = new WebMcpBridge({
     enabled: settings.webmcpEnabled,
     getSim: () => sim as unknown as WebMcpSimLike | null,
@@ -5872,7 +6031,11 @@ async function main(): Promise<void> {
     sendChat: (text, scope) => netSession.sendChat(text, scope),
     getLobbyStatus: () => buildLobbyStatus(netSession),
     setReady: (ready) => netSession.updateMySlot({ ready }),
+    homeActions,
   });
+  updateNotice = new UpdateNoticeController({ isNonGameplayScreen, getActiveModalHost });
+  syncWebMcp();
+  updateNotice.start();
 
   input = new InputController(gameCanvas, {
     camera: camera as unknown as InputCameraLike,
@@ -5977,12 +6140,36 @@ async function main(): Promise<void> {
   const syncLobbyChrome = () => {
     const inLobby = Boolean(dialogs.skirmishDialog?.open || !dialogs.hasActiveMatch);
     document.body?.classList?.toggle('in-lobby', inLobby);
+    updateNotice?.syncVisibility();
   };
-  if (dialogs.skirmishDialog && typeof MutationObserver !== 'undefined') {
-    new MutationObserver(syncLobbyChrome).observe(dialogs.skirmishDialog, {
-      attributes: true,
-      attributeFilter: ['open'],
-    });
+  if (typeof MutationObserver !== 'undefined') {
+    if (dialogs.skirmishDialog) {
+      new MutationObserver(() => {
+        syncLobbyChrome();
+        syncWebMcp();
+      }).observe(dialogs.skirmishDialog, {
+        attributes: true,
+        attributeFilter: ['open'],
+      });
+    }
+    for (const dlg of [dialogs.endgameDialog, dialogs.settingsDialog, dialogs.savesDialog, dialogs.helpDialog]) {
+      if (dlg) {
+        new MutationObserver(() => {
+          updateNotice?.syncVisibility();
+        }).observe(dlg, {
+          attributes: true,
+          attributeFilter: ['open'],
+        });
+      }
+    }
+    if (observerHud?.briefingEl) {
+      new MutationObserver(() => {
+        updateNotice?.syncVisibility();
+      }).observe(observerHud.briefingEl, {
+        attributes: true,
+        attributeFilter: ['hidden'],
+      });
+    }
   }
 
   let externalMatchStarted = false;
@@ -6002,6 +6189,7 @@ async function main(): Promise<void> {
     if (sim && !sim.gameOver && sim.winner == null && dialogs.hasActiveMatch) {
       saveAutosave();
     }
+    updateNotice?.destroy();
     webMcp?.destroy?.();
     voiceCommander?.destroy?.();
     holoComms?.destroy?.();
@@ -7480,6 +7668,7 @@ async function main(): Promise<void> {
         });
         if (signoff) audio.playAnnouncement?.(signoff, localFaction);
         dialogs.openEndgame(endgamePayload);
+        updateNotice?.syncVisibility();
         const allTrackedPlaces = new Set([...placeKillsByName.keys(), ...placeLossesByName.keys()]);
         const placeKillCounts = [...allTrackedPlaces]
           .map((placeName) => ({
@@ -7729,25 +7918,31 @@ async function main(): Promise<void> {
             setPaused(false);
             syncReplayBarUi();
           }
+          updateNotice?.syncVisibility();
         },
         onLobby: () => {
           stopReplayPlayback();
           setPaused(true);
           document.body?.classList?.add('in-lobby');
           dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
+          updateNotice?.syncVisibility();
         },
       });
+      updateNotice?.syncVisibility();
     } catch (err) {
       const reason = getErrMsg(err) || 'Failed to load replay.';
       // On a phone the gate comes back here; it shows the reason the replay did not load.
       spectatorBypass.end(`Replay could not load: ${reason}`);
       startSkirmish({ ...currentMatchOpts, startPaused: true });
+      dialogs.hasActiveMatch = false;
       syncCanvasSize();
       observerHud.showBriefingError(reason, () => {
         observerHud.exit();
         document.body?.classList?.add('in-lobby');
         dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
+        updateNotice?.syncVisibility();
       });
+      updateNotice?.syncVisibility();
     }
   } else if (import.meta.env.DEV && devReviewUrlOpts?.enabled) {
     const poses = window.__POSTFLESH__?.review?.loadMap({
@@ -7763,6 +7958,9 @@ async function main(): Promise<void> {
     bootSplash.syncAudio(music.getState());
   } else if (!externalMatchStarted) {
     startSkirmish({ ...currentMatchOpts, startPaused: true });
+    dialogs.hasActiveMatch = false;
+    syncWebMcp();
+    updateNotice.syncVisibility();
     syncCanvasSize();
     bootSplash.syncAudio(music.getState());
   }
