@@ -300,7 +300,7 @@ dialog::backdrop {
 }
 
 /* =========================================================
-   Clean AAA Custom Skirmish & Procedural Map Lobby (#skirmish-dialog / #main-menu)
+   Clean AAA Custom Skirmish & Procedural Map Lobby (#skirmish-dialog / #match-setup)
    Readable 12px-26px typography, map preview on top, tabbed mutators, zero clipping at 1280x720.
    ========================================================= */
 .skirmish-dialog {
