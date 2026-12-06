@@ -17,6 +17,7 @@
 
 import { getTeamColor } from '../assets/palette.js';
 import type { LobbySlotConfig, MultiplayerChatEntry } from './dialogs.js';
+import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 
 export interface RoomStatusFormatInput {
   isHost: boolean;
@@ -232,6 +233,10 @@ export class FrontRoomController {
   btnMpLeave: HTMLButtonElement | null;
   mpCallsignLiveDock: HTMLElement | null;
   mpCallsignLiveInput: HTMLInputElement | null;
+  rosterCol: HTMLElement | null;
+  rosterCommsTabs: HTMLElement | null;
+  tabRoster: HTMLButtonElement | null;
+  tabComms: HTMLButtonElement | null;
   mpChatPanel: HTMLElement | null;
   mpChatLog: HTMLElement | null;
   mpChatInput: HTMLInputElement | null;
@@ -272,6 +277,10 @@ export class FrontRoomController {
     this.btnMpLeave = byId('btn-mp-leave') as HTMLButtonElement | null;
     this.mpCallsignLiveDock = byId('mp-callsign-live-dock');
     this.mpCallsignLiveInput = byId('mp-callsign-live') as HTMLInputElement | null;
+    this.rosterCol = byId('lobby-col-roster');
+    this.rosterCommsTabs = byId('lobby-roster-comms-tabs');
+    this.tabRoster = byId('tab-lobby-roster') as HTMLButtonElement | null;
+    this.tabComms = byId('tab-lobby-comms') as HTMLButtonElement | null;
     this.mpChatPanel = byId('mp-chat-panel');
     this.mpChatLog = byId('mp-chat-log');
     this.mpChatInput = byId('mp-chat-input') as HTMLInputElement | null;
@@ -344,6 +353,24 @@ export class FrontRoomController {
       if (!this._cb.getPublicMode()) return;
       this._cb.onTogglePublicLobby();
     });
+    bindRovingGroup(this.mpPublicGroup, { itemSelector: 'button' });
+
+    this.rosterCommsTabs?.addEventListener('click', (e: MouseEvent) => {
+      const tab = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-roster-tab]');
+      const panel =
+        tab?.dataset?.rosterTab === 'comms' ? 'comms' : tab?.dataset?.rosterTab === 'roster' ? 'roster' : null;
+      if (!panel) return;
+      this.setCompactPanel(panel);
+      this._cb.onUiClick?.();
+    });
+    bindRovingGroup(this.rosterCommsTabs, {
+      itemSelector: '[data-roster-tab]',
+      onActivate: (el) => {
+        const panel = el.dataset?.rosterTab === 'comms' ? 'comms' : 'roster';
+        this.setCompactPanel(panel);
+        this._cb.onUiClick?.();
+      },
+    });
 
     this.btnMpSpectatorHost?.addEventListener('click', () => {
       this._cb.onUiClick?.();
@@ -404,6 +431,22 @@ export class FrontRoomController {
     if (!btn.classList.contains('mp-sw')) {
       btn.textContent = this.showTranslated ? 'Translated' : 'Original';
     }
+  }
+
+  setCompactPanel(panel: 'roster' | 'comms'): 'roster' | 'comms' {
+    const next: 'roster' | 'comms' = panel === 'comms' ? 'comms' : 'roster';
+    if (this.rosterCol?.dataset) {
+      this.rosterCol.dataset.compactPanel = next;
+    }
+    if (this.rosterCommsTabs) {
+      for (const tab of this.rosterCommsTabs.querySelectorAll<HTMLElement>('[data-roster-tab]')) {
+        const sel = tab.dataset?.rosterTab === next;
+        tab.classList.toggle('on', sel);
+        tab.setAttribute('aria-selected', String(sel));
+        tab.tabIndex = sel ? 0 : -1;
+      }
+    }
+    return next;
   }
 
   setSdpExpanded(expanded: boolean): void {
@@ -471,6 +514,10 @@ export class FrontRoomController {
 
     if (!isOnline) {
       this.parkCallsignInput();
+      this.setCompactPanel('roster');
+    }
+    if (this.rosterCommsTabs) {
+      this.rosterCommsTabs.hidden = !isOnline;
     }
 
     if (this.mpPublicGroup) this.mpPublicGroup.hidden = !isHost;
@@ -497,6 +544,7 @@ export class FrontRoomController {
               : 'PUBLIC · FULL'
             : 'PRIVATE';
         }
+        syncRovingTabindex(this.mpPublicGroup, 'button');
       }
     }
 

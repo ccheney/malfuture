@@ -878,6 +878,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) #match-setup,
   :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog[data-front-view='setup'].is-entering .fs-tb,
   :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog[data-front-view='setup'].is-entering .fs-hdr,
   :where(:root:not([data-reduced-motion='false'])) #skirmish-dialog[data-front-view='setup'].is-entering .fs-col,
@@ -885,6 +886,9 @@
     animation: none;
   }
 
+  :where(:root:not([data-reduced-motion='false'])) #match-setup .bt,
+  :where(:root:not([data-reduced-motion='false'])) #match-setup .fs-bk,
+  :where(:root:not([data-reduced-motion='false'])) #match-setup .fs-ptab,
   :where(:root:not([data-reduced-motion='false'])) .fs-mtabs.lobby-gamemode-toggle .fs-mtab,
   :where(:root:not([data-reduced-motion='false'])) .fs-mtabs.lobby-gamemode-toggle .fs-mtab::after,
   :where(:root:not([data-reduced-motion='false'])) .fs-col-rules .mutator-switch,
@@ -893,6 +897,7 @@
   }
 }
 
+:root[data-reduced-motion='true'] #match-setup,
 :root[data-reduced-motion='true'] #skirmish-dialog[data-front-view='setup'].is-entering .fs-tb,
 :root[data-reduced-motion='true'] #skirmish-dialog[data-front-view='setup'].is-entering .fs-hdr,
 :root[data-reduced-motion='true'] #skirmish-dialog[data-front-view='setup'].is-entering .fs-col,
@@ -900,6 +905,9 @@
   animation: none;
 }
 
+:root[data-reduced-motion='true'] #match-setup .bt,
+:root[data-reduced-motion='true'] #match-setup .fs-bk,
+:root[data-reduced-motion='true'] #match-setup .fs-ptab,
 :root[data-reduced-motion='true'] .fs-mtabs.lobby-gamemode-toggle .fs-mtab,
 :root[data-reduced-motion='true'] .fs-mtabs.lobby-gamemode-toggle .fs-mtab::after,
 :root[data-reduced-motion='true'] .fs-col-rules .mutator-switch,
