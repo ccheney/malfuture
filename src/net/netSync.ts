@@ -13,6 +13,8 @@
 import {
   P2PRoom,
   MAX_GUEST_PEERS,
+  SNAPSHOT_BACKPRESSURE_BYTES,
+  REPLAY_BACKPRESSURE_BYTES,
   generateRoomCode,
   normalizeRoomCode,
   isValidRoomCode,
@@ -21,6 +23,7 @@ import {
   decodeManualToken,
   hasSnapSdpAttribute,
   inspectSnapNegotiation,
+  type SendFrameOptions,
 } from './p2p.js';
 import {
   MAPGEN_VERSION,
@@ -76,12 +79,14 @@ export type { NetCommand, NetCommandName, NetSnapshot, SimulationLike };
 
 export const SNAPSHOT_INTERVAL_MS = 80; // ~12.5 Hz
 /** Full snapshots the host keeps as delta baselines. */
-export const SNAPSHOT_HISTORY_SIZE = 24;
+export const SNAPSHOT_HISTORY_SIZE = 40;
 /**
  * A guest whose last ack is more than this many snapshots old (stalled, or an older build that never
  * acks) is left out of the shared delta baseline: it gets full keyframes and the others keep getting deltas.
  */
-export const SNAPSHOT_ACK_WINDOW = 16;
+export const SNAPSHOT_ACK_WINDOW = 32;
+/** Minimum spacing between unrequested repeat keyframes sent to the same unacked/lagging guest. */
+export const KEYFRAME_THROTTLE_MS = 400;
 /** Guest: how long it waits for a requested keyframe before asking again. */
 export const KEYFRAME_REREQUEST_MS = 1_000;
 export const MAX_PLAYERS = 6;
@@ -471,6 +476,7 @@ export interface NetMatchStartPayload {
   slotPeerMap: Record<number, SlotPeerMapEntry>;
   localTeam: number;
   isSpectatorHost?: boolean;
+  isReconnect?: boolean;
   role: 'host' | 'guest';
 }
 
@@ -499,13 +505,18 @@ export interface NetRoomLike {
   createManualInviteToken?: (opts?: Record<string, unknown>) => Promise<string>;
   acceptManualOfferToken?: (offerToken: string, opts?: Record<string, unknown>) => Promise<string>;
   completeManualAnswerToken?: (answerToken: string) => Promise<unknown>;
-  send: (peerId: string, msg: Record<string, unknown>) => unknown;
-  broadcast: (msg: Record<string, unknown>, excludePeerId?: string | null) => number | void;
-  broadcastSerialized?: (serializedFrame: string, excludePeerId?: string | null) => number;
-  sendSerialized?: (peerId: string, serializedFrame: string) => boolean;
+  send: (peerId: string, msg: Record<string, unknown>, opts?: SendFrameOptions) => unknown;
+  broadcast: (msg: Record<string, unknown>, excludePeerId?: string | null, opts?: SendFrameOptions) => number | void;
+  broadcastSerialized?: (serializedFrame: string, excludePeerId?: string | null, opts?: SendFrameOptions) => number;
+  sendSerialized?: (peerId: string, serializedFrame: string, opts?: SendFrameOptions) => boolean;
   sendToHost: (msg: Record<string, unknown>) => boolean;
   getPeers: () => NetRoomPeer[];
   getRttMs: (peerId?: string | null) => number | null;
+  getPeerBufferedAmount?: (peerId: string) => number;
+  isPeerBackpressured?: (peerId: string, thresholdBytes?: number) => boolean;
+  isReconnecting?: () => boolean;
+  disconnectPeer?: (peerId: string, reason?: string) => boolean;
+  reconnect?: () => boolean;
   getStatus?: () => Record<string, unknown>;
   setInMatch?: (inMatch: boolean) => void;
   close?: () => void;
@@ -532,6 +543,7 @@ export interface NetSessionOptions {
   /** Guest: the host reported the match result (sent after the final snapshot). */
   onMatchEnd?: (info: NetMatchEndPayload) => void;
   onPeerDisconnectedInGame?: (slotIndex: number, peerName: string, peerId: string) => void;
+  onPeerReconnectedInGame?: (slotIndex: number, peerName: string, peerId: string) => void;
   onHostDisconnected?: (reason: string) => void;
   onStatusChange?: (status: NetSessionStatus) => void;
   onError?: (err: Error) => void;
@@ -824,6 +836,24 @@ function commandResultToAck(seq: number, result: NetCommandResult): NetCommandAc
   return null;
 }
 
+interface DisconnectedMatchSeat {
+  slotIndex: number;
+  name: string;
+  prevPeerId: string;
+  disconnectedAt: number;
+}
+
+interface ReplayTxJob {
+  peerId: string;
+  transferId: string;
+  b64: string;
+  chunkSize: number;
+  total: number;
+  nextIndex: number;
+  meta: Record<string, unknown>;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
 export class NetSession {
   mapgenVersion: number;
   snapshotIntervalMs: number;
@@ -836,6 +866,7 @@ export class NetSession {
   onSnapshot: (snap: NetSnapshot) => void;
   onMatchEnd: (info: NetMatchEndPayload) => void;
   onPeerDisconnectedInGame: (slotIndex: number, peerName: string, peerId: string) => void;
+  onPeerReconnectedInGame: (slotIndex: number, peerName: string, peerId: string) => void;
   onHostDisconnected: (reason: string) => void;
   onStatusChange: (status: NetSessionStatus) => void;
   onError: (err: Error) => void;
@@ -871,6 +902,16 @@ export class NetSession {
   _peerKeyframeEventFloor: Map<string, number>;
   /** Host: netSeq of the last keyframe sent to each guest. */
   _peerLastKeyframeSeq: Map<string, number>;
+  /** Host: wall-clock ms of the last keyframe sent to each guest (throttles repeat unacked keyframes). */
+  _peerLastKeyframeSentAt: Map<string, number>;
+  /** Host: mid-match peers refused for MATCH_IN_PROGRESS; never sent snapshots or allowed to chat. */
+  _rejectedMidMatchPeers: Set<string>;
+  /** Host: human seats handed to AI on mid-match drop, eligible for reclamation on reconnect. */
+  _disconnectedMatchSeats: Map<number, DisconnectedMatchSeat>;
+  /** Host: cached match_start wire payload sent to reconnecting guests reclaiming a seat. */
+  _lastMatchStartWire: Record<string, unknown> | null;
+  /** Host: paced replay chunk transfers awaiting DataChannel buffer drain. */
+  _replayTxJobs: Map<string, ReplayTxJob>;
   /** Guest: a delta was refused for a missing baseline; deltas are refused until a keyframe arrives. */
   _guestAwaitingKeyframe: boolean;
   /** Guest: when the pending keyframe was requested (wall clock, net layer only). */
@@ -915,6 +956,8 @@ export class NetSession {
   _matchEndInfo: NetMatchEndPayload | null;
   /** Guest: the connection to the host was lost this session (the role stays `guest`). */
   _hostLost: boolean;
+  /** Guest: host refused a mid-match join with MATCH_IN_PROGRESS; stray snapshots are ignored. */
+  _matchRejected: boolean;
   stats: NetSessionStats;
 
   constructor(opts: NetSessionOptions = {}) {
@@ -934,6 +977,7 @@ export class NetSession {
     this.onSnapshot = opts.onSnapshot || (() => {});
     this.onMatchEnd = opts.onMatchEnd || (() => {});
     this.onPeerDisconnectedInGame = opts.onPeerDisconnectedInGame || (() => {});
+    this.onPeerReconnectedInGame = opts.onPeerReconnectedInGame || (() => {});
     this.onHostDisconnected = opts.onHostDisconnected || (() => {});
     this.onStatusChange = opts.onStatusChange || (() => {});
     this.onError = opts.onError || (() => {});
@@ -972,6 +1016,11 @@ export class NetSession {
     this._peerNeedsKeyframe = new Set();
     this._peerKeyframeEventFloor = new Map();
     this._peerLastKeyframeSeq = new Map();
+    this._peerLastKeyframeSentAt = new Map();
+    this._rejectedMidMatchPeers = new Set();
+    this._disconnectedMatchSeats = new Map();
+    this._lastMatchStartWire = null;
+    this._replayTxJobs = new Map();
     this._guestAwaitingKeyframe = false;
     this._guestKeyframeRequestedAt = 0;
     this._guestEventSeq = 0;
@@ -1001,6 +1050,7 @@ export class NetSession {
     this._finalSnapshotSent = false;
     this._matchEndInfo = null;
     this._hostLost = false;
+    this._matchRejected = false;
     this.stats = {
       snapshotsSent: 0,
       snapshotsReceived: 0,
@@ -1048,6 +1098,7 @@ export class NetSession {
     this._peerNeedsKeyframe.clear();
     this._peerKeyframeEventFloor.clear();
     this._peerLastKeyframeSeq.clear();
+    this._peerLastKeyframeSentAt.clear();
     this._guestFullSnapshots.clear();
     this._guestAwaitingKeyframe = false;
     this._guestKeyframeRequestedAt = 0;
@@ -1224,6 +1275,7 @@ export class NetSession {
     this.room.setInMatch?.(false);
     this.lobbyState = null;
     this._hostLost = false;
+    this._matchRejected = false;
 
     const info = await this.room.joinRoom!(roomCode, this.callsign, roomOpts);
     this.roomCode = info.roomCode;
@@ -1301,9 +1353,13 @@ export class NetSession {
     this.lobbyState = null;
     this.chatHistory = [];
     this._peerToSlot.clear();
+    this._rejectedMidMatchPeers.clear();
+    this._disconnectedMatchSeats.clear();
+    this._lastMatchStartWire = null;
     this._resetReplayDelivery();
     this._resetMatchEnd();
     this._hostLost = false;
+    this._matchRejected = false;
     this._settlePendingAcks();
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
@@ -2106,6 +2162,8 @@ export class NetSession {
     this.inMatch = true;
     this.room.setInMatch?.(true);
     this.localTeam = this.isSpectatorHost ? -1 : 0;
+    this._disconnectedMatchSeats.clear();
+    this._rejectedMidMatchPeers.clear();
     this._resetReplayDelivery();
     this._resetMatchEnd();
     this._lastEventSeq = 0;
@@ -2123,6 +2181,7 @@ export class NetSession {
       slotPeerMap,
       isSpectatorHost: this.isSpectatorHost,
     };
+    this._lastMatchStartWire = cloneJson(wirePayload);
     this.room.broadcast(wirePayload);
 
     const localPayload: NetMatchStartPayload = {
@@ -2433,7 +2492,22 @@ export class NetSession {
       return false;
     }
 
-    // Split the guests into a delta group (a recent ack still in history) and a keyframe group
+    // Filter out rejected mid-match peers and (for non-final snapshots) peers whose SCTP send buffer
+    // is currently backpressured so heartbeats/commands are never head-of-line blocked.
+    const eligiblePeers: NetRoomPeer[] = [];
+    for (let i = 0; i < connectedPeers.length; i++) {
+      const p = connectedPeers[i];
+      const pid = p?.peerId;
+      if (!pid || this._rejectedMidMatchPeers.has(pid)) continue;
+      if (!isFinal && this.room.isPeerBackpressured?.(pid, SNAPSHOT_BACKPRESSURE_BYTES)) continue;
+      eligiblePeers.push(p);
+    }
+    if (eligiblePeers.length === 0 && !force) {
+      this._lastSnapshotSentAt = now;
+      return false;
+    }
+
+    // Split eligible guests into a delta group (a recent ack still in history) and a keyframe group
     // (first snapshot, reconnect, refused delta, or an ack that is stale or never came). The delta
     // group shares one baseline: the oldest ack among them. The final snapshot is always a keyframe,
     // because the host stops broadcasting after it and a refused delta would never be repaired.
@@ -2441,8 +2515,8 @@ export class NetSession {
     const deltaPeers: string[] = [];
     const keyframePeers: string[] = [];
     let minAcked = Infinity;
-    for (let i = 0; i < connectedPeers.length; i++) {
-      const pid = connectedPeers[i].peerId;
+    for (let i = 0; i < eligiblePeers.length; i++) {
+      const pid = eligiblePeers[i].peerId;
       if (!pid) continue;
       const acked = this._peerAckedNetSeq.get(pid) || 0;
       const base = acked > 0 ? this._hostSnapshotHistory.get(acked) : undefined;
@@ -2456,8 +2530,21 @@ export class NetSession {
         deltaPeers.push(pid);
         if (acked < minAcked) minAcked = acked;
       } else {
+        // Throttle unrequested repeat keyframes when previous bytes are still sitting un-drained
+        // in the peer's SCTP send buffer, while letting healthy draining peers receive smooth updates.
+        if (!force && !isFinal && !this._peerNeedsKeyframe.has(pid)) {
+          const buffered = this.room.getPeerBufferedAmount?.(pid) ?? 0;
+          const lastKfAt = this._peerLastKeyframeSentAt.get(pid) || 0;
+          if (buffered > 0 && lastKfAt > 0 && now - lastKfAt < KEYFRAME_THROTTLE_MS) {
+            continue;
+          }
+        }
         keyframePeers.push(pid);
       }
+    }
+    if (deltaPeers.length === 0 && keyframePeers.length === 0 && !force) {
+      this._lastSnapshotSentAt = now;
+      return false;
     }
     const baseline: NetSnapshot | null = deltaPeers.length > 0 ? this._hostSnapshotHistory.get(minAcked) || null : null;
 
@@ -2517,7 +2604,14 @@ export class NetSession {
 
     let sentCount = 0;
     let statBytes = 0;
-    const split = groups.length > 1;
+    const sendOpts: SendFrameOptions | undefined = isFinal
+      ? undefined
+      : { maxBufferedBytes: SNAPSHOT_BACKPRESSURE_BYTES, silentOnBackpressure: true };
+    const canBroadcastWholeRoom =
+      groups.length === 1 &&
+      this._rejectedMidMatchPeers.size === 0 &&
+      eligiblePeers.length === connectedPeers.length &&
+      groups[0].peers.length === connectedPeers.length;
     for (let gi = 0; gi < groups.length; gi++) {
       const group = groups[gi];
       const wireMsg = { t: 'snap', snap: group.snap };
@@ -2528,32 +2622,40 @@ export class NetSession {
         serializedFrame = '';
       }
       let groupSent = 0;
-      if (!split) {
-        // One audience: one frame for every connected guest.
+      const deliveredPeers: string[] = [];
+      if (canBroadcastWholeRoom) {
+        // One audience covering every connected guest: one frame for the room.
         const sent =
           serializedFrame && typeof this.room.broadcastSerialized === 'function'
-            ? this.room.broadcastSerialized(serializedFrame)
-            : this.room.broadcast(wireMsg);
+            ? this.room.broadcastSerialized(serializedFrame, null, sendOpts)
+            : this.room.broadcast(wireMsg, null, sendOpts);
         groupSent = Number(sent) || 0;
+        if (groupSent > 0) {
+          for (let pi = 0; pi < group.peers.length; pi++) deliveredPeers.push(group.peers[pi]);
+        }
       } else {
         for (let pi = 0; pi < group.peers.length; pi++) {
           const pid = group.peers[pi];
           const ok =
             serializedFrame && typeof this.room.sendSerialized === 'function'
-              ? this.room.sendSerialized(pid, serializedFrame)
-              : this.room.send(pid, wireMsg);
-          if (ok !== false) groupSent++;
+              ? this.room.sendSerialized(pid, serializedFrame, sendOpts)
+              : this.room.send(pid, wireMsg, sendOpts);
+          if (ok !== false) {
+            groupSent++;
+            deliveredPeers.push(pid);
+          }
         }
       }
       sentCount += groupSent;
       if (group.delta) this.stats.deltasSent += groupSent;
       else this.stats.keyframesSent += groupSent;
       if (!group.delta) {
-        for (let pi = 0; pi < group.peers.length; pi++) {
-          const pid = group.peers[pi];
+        for (let pi = 0; pi < deliveredPeers.length; pi++) {
+          const pid = deliveredPeers[pi];
           this._peerNeedsKeyframe.delete(pid);
           this._peerKeyframeEventFloor.delete(pid);
           this._peerLastKeyframeSeq.set(pid, netSeq);
+          this._peerLastKeyframeSentAt.set(pid, now);
         }
       }
       if (gi === 0 || group.delta) {
@@ -2579,8 +2681,10 @@ export class NetSession {
       };
       this.room.broadcast({ t: 'match_end', ...end });
     }
+    // Always advance the send clock so a backpressured/failed broadcast obeys `snapshotIntervalMs`
+    // instead of spinning at 60-120 Hz every animation frame.
+    this._lastSnapshotSentAt = now;
     if (sentCount > 0 || force) {
-      this._lastSnapshotSentAt = now;
       this.stats.snapshotsSent++;
       this.stats.lastSnapshotAt = now;
       this.stats.lastSnapshotBytes = statBytes;
@@ -2658,7 +2762,74 @@ export class NetSession {
     return this.role === 'guest' && this._hostLost;
   }
 
+  /** Guest: true while the transport is actively reconnecting to the host. */
+  isReconnecting(): boolean {
+    return this.role === 'guest' && Boolean(this.room.isReconnecting?.());
+  }
+
+  /** Guest: manually initiate a reconnect attempt to the current room (in-lobby or mid-match). */
+  reconnect(): boolean {
+    if (this.role !== 'guest' || !this.roomCode) return false;
+    const started = Boolean(this.room.reconnect?.());
+    if (started) {
+      this._emitStatus();
+    }
+    return started;
+  }
+
+  _cancelReplayTxJob(peerId: string): void {
+    const job = this._replayTxJobs.get(peerId);
+    if (!job) return;
+    if (job.timer !== null) clearTimeout(job.timer);
+    this._replayTxJobs.delete(peerId);
+  }
+
+  _pumpReplayTxJob(job: ReplayTxJob): void {
+    if (this._replayTxJobs.get(job.peerId) !== job) return;
+    job.timer = null;
+    if (this.role !== 'host') {
+      this._cancelReplayTxJob(job.peerId);
+      return;
+    }
+    while (job.nextIndex < job.total) {
+      const buffered = this.room.getPeerBufferedAmount?.(job.peerId) ?? 0;
+      if (buffered >= REPLAY_BACKPRESSURE_BYTES) {
+        job.timer = setTimeout(() => this._pumpReplayTxJob(job), 40);
+        const maybeTimer = job.timer as { unref?: () => void } | null;
+        maybeTimer?.unref?.();
+        return;
+      }
+      const index = job.nextIndex;
+      const slice = job.b64.slice(index * job.chunkSize, (index + 1) * job.chunkSize);
+      const packet: Record<string, unknown> = {
+        t: 'replay_chunk',
+        transferId: job.transferId,
+        index,
+        total: job.total,
+        data: slice,
+      };
+      if (index === 0) packet.meta = job.meta;
+      const ok = this.room.send(job.peerId, packet, { silentOnBackpressure: true });
+      if (ok === false) {
+        const stillOpen = this.room.getPeers().some((p) => p.peerId === job.peerId);
+        if (!stillOpen) {
+          this._cancelReplayTxJob(job.peerId);
+          return;
+        }
+        job.timer = setTimeout(() => this._pumpReplayTxJob(job), 60);
+        const maybeTimer = job.timer as { unref?: () => void } | null;
+        maybeTimer?.unref?.();
+        return;
+      }
+      job.nextIndex++;
+    }
+    this._cancelReplayTxJob(job.peerId);
+  }
+
   _resetReplayDelivery(): void {
+    for (const peerId of [...this._replayTxJobs.keys()]) {
+      this._cancelReplayTxJob(peerId);
+    }
     this._matchOver = false;
     this._replayAccepted = false;
     this._replayImporting = false;
@@ -2710,19 +2881,22 @@ export class NetSession {
     const total = Math.max(1, Math.ceil(b64.length / chunkSize));
     const transferId = `${++this._replayTxSeq}`;
 
-    for (let index = 0; index < total; index++) {
-      const slice = b64.slice(index * chunkSize, (index + 1) * chunkSize);
-      const packet: Record<string, unknown> = {
-        t: 'replay_chunk',
+    for (const p of peers) {
+      this._replayServedPeers.add(p.peerId);
+      this._cancelReplayTxJob(p.peerId);
+      const job: ReplayTxJob = {
+        peerId: p.peerId,
         transferId,
-        index,
+        b64,
+        chunkSize,
         total,
-        data: slice,
+        nextIndex: 0,
+        meta,
+        timer: null,
       };
-      if (index === 0) packet.meta = meta;
-      for (const p of peers) this.room.send(p.peerId, packet);
+      this._replayTxJobs.set(p.peerId, job);
+      this._pumpReplayTxJob(job);
     }
-    for (const p of peers) this._replayServedPeers.add(p.peerId);
     return true;
   }
 
@@ -2860,11 +3034,92 @@ export class NetSession {
     }
 
     if (this.inMatch) {
+      // Check whether this peer is reclaiming a disconnected human seat (either auto-reconnect
+      // keeping the same peerId, or a manual rejoin matching the disconnected commander's callsign).
+      let reclaimed: DisconnectedMatchSeat | null = null;
+      for (const seat of this._disconnectedMatchSeats.values()) {
+        if (seat.prevPeerId === peerId) {
+          reclaimed = seat;
+          break;
+        }
+      }
+      if (!reclaimed) {
+        const lower = cleanName.toLowerCase();
+        for (const seat of this._disconnectedMatchSeats.values()) {
+          if (seat.name.toLowerCase() === lower) {
+            reclaimed = seat;
+            break;
+          }
+        }
+      }
+
+      if (reclaimed && this._lastMatchStartWire) {
+        this._disconnectedMatchSeats.delete(reclaimed.slotIndex);
+        this._rejectedMidMatchPeers.delete(peerId);
+        const slot = this.lobbyState.slots[reclaimed.slotIndex];
+        if (slot) {
+          slot.type = 'human';
+          slot.peerId = peerId;
+          slot.name = reclaimed.name;
+          slot.ready = true;
+        }
+        this._peerToSlot.set(peerId, reclaimed.slotIndex);
+        this._peerAckedNetSeq.delete(peerId);
+        this._peerAckedEventSeq.delete(peerId);
+        this._peerLastKeyframeSeq.delete(peerId);
+        this._peerLastKeyframeSentAt.delete(peerId);
+        this._peerNeedsKeyframe.add(peerId);
+
+        // Keep cached match_start payload up to date with the reconnected peerId
+        const cachedMap = this._lastMatchStartWire.slotPeerMap as Record<string, SlotPeerMapEntry> | undefined;
+        if (cachedMap && cachedMap[reclaimed.slotIndex]) {
+          cachedMap[reclaimed.slotIndex] = {
+            ...cachedMap[reclaimed.slotIndex],
+            type: 'human',
+            peerId,
+            name: reclaimed.name,
+          };
+        }
+        const cachedCfg = this._lastMatchStartWire.matchConfig as ResolvedMatchConfig | undefined;
+        if (cachedCfg && Array.isArray(cachedCfg.slots) && cachedCfg.slots[reclaimed.slotIndex]) {
+          cachedCfg.slots[reclaimed.slotIndex] = {
+            ...cachedCfg.slots[reclaimed.slotIndex],
+            type: 'human',
+            isHuman: true,
+            peerId,
+            name: reclaimed.name,
+          };
+        }
+
+        this.room.send(peerId, {
+          ...this._lastMatchStartWire,
+          t: 'match_start',
+          isReconnect: true,
+          assignedSlot: reclaimed.slotIndex,
+        });
+        if (this._introStartAnnounced) {
+          this.room.send(peerId, {
+            t: 'intro_start',
+            startTick: this._introStartTick ?? 0,
+            reason: 'all_ready',
+            readyPeers: [...this._introReadyPeers],
+            timedOut: false,
+          });
+        }
+        this.onPeerReconnectedInGame(reclaimed.slotIndex, reclaimed.name, peerId);
+        this.postSystemChat(`${reclaimed.name} reconnected — reclaimed Slot ${reclaimed.slotIndex + 1}.`);
+        return;
+      }
+
+      // Unauthorized mid-match joiner: refuse, mark rejected so snapshots never stream to them, and close.
+      this._rejectedMidMatchPeers.add(peerId);
+      this._peerNeedsKeyframe.delete(peerId);
       this.room.send(peerId, {
         t: 'error',
         code: 'MATCH_IN_PROGRESS',
         message: 'Match is already in progress',
       });
+      this.room.disconnectPeer?.(peerId, 'match_in_progress');
       return;
     }
 
@@ -2941,6 +3196,8 @@ export class NetSession {
   }
 
   _handleGuestChat(peerId: string, msg: Record<string, unknown>): void {
+    if (this._rejectedMidMatchPeers.has(peerId)) return;
+    if (this.inMatch && !this._peerToSlot.has(peerId)) return;
     const cleanText = sanitizeChatText(msg.text);
     if (!cleanText) return;
     const slotIndex = this._peerToSlot.get(peerId);
@@ -2987,11 +3244,14 @@ export class NetSession {
   }
 
   _handleGuestDisconnected(peerId: string, _reason?: string): void {
+    this._cancelReplayTxJob(peerId);
+    this._rejectedMidMatchPeers.delete(peerId);
     this._peerAckedNetSeq.delete(peerId);
     this._peerAckedEventSeq.delete(peerId);
     this._peerNeedsKeyframe.delete(peerId);
     this._peerKeyframeEventFloor.delete(peerId);
     this._peerLastKeyframeSeq.delete(peerId);
+    this._peerLastKeyframeSentAt.delete(peerId);
     const slotIndex = this._peerToSlot.get(peerId);
     this._peerToSlot.delete(peerId);
     if (slotIndex == null || !this.lobbyState) return;
@@ -3000,6 +3260,12 @@ export class NetSession {
     const peerName = slot?.name || 'Commander';
 
     if (this.inMatch) {
+      this._disconnectedMatchSeats.set(slotIndex, {
+        slotIndex,
+        name: peerName,
+        prevPeerId: peerId,
+        disconnectedAt: Date.now(),
+      });
       if (slot) {
         slot.type = 'ai';
         slot.peerId = null;
@@ -3065,6 +3331,7 @@ export class NetSession {
           }
         }
         this.localTeam = mySlot;
+        this._matchRejected = false;
         this.onLobbyState(this.getLobbyState());
         break;
       }
@@ -3102,8 +3369,12 @@ export class NetSession {
             incomingCfg.gameMode === 'tactical_gauntlet' ? normalizeGauntletConfig(incomingCfg.gauntletConfig) : null;
         }
         const slotPeerMap = (msg.slotPeerMap || {}) as Record<string, SlotPeerMapEntry>;
+        const isReconnect = Boolean(msg.isReconnect);
         this._peerToSlot.clear();
-        let myTeam = this.localTeam;
+        let myTeam =
+          typeof msg.assignedSlot === 'number' && Number.isInteger(msg.assignedSlot) && msg.assignedSlot >= 0
+            ? msg.assignedSlot
+            : this.localTeam;
         for (const key of Object.keys(slotPeerMap)) {
           const entry = slotPeerMap[key];
           if (entry && entry.peerId) {
@@ -3116,13 +3387,19 @@ export class NetSession {
         }
         this.localTeam = myTeam >= 0 ? myTeam : 1;
         this.inMatch = true;
+        this._hostLost = false;
+        this._matchRejected = false;
         this.room.setInMatch?.(true);
         this._resetReplayDelivery();
         this._resetMatchEnd();
         this._lastAppliedNetSeq = 0;
         this._resetSnapshotSyncState();
         this._resetIntroSync();
-        this._beginGuestIntroSync();
+        if (!isReconnect) {
+          this._beginGuestIntroSync();
+        } else {
+          this._introStartAnnounced = true;
+        }
 
         const payload: NetMatchStartPayload = {
           mapgenVersion: this.mapgenVersion,
@@ -3132,6 +3409,7 @@ export class NetSession {
           slotPeerMap: slotPeerMap as unknown as Record<number, SlotPeerMapEntry>,
           localTeam: this.localTeam,
           isSpectatorHost: Boolean(msg.isSpectatorHost),
+          ...(isReconnect ? { isReconnect: true } : {}),
           role: 'guest',
         };
         this._emitStatus();
@@ -3239,6 +3517,9 @@ export class NetSession {
       }
 
       case 'snap': {
+        // Ignore snapshots if this guest was refused mid-match or holds no seat outside a match
+        // (prevents ghost-guest state updates when a mid-match join was rejected).
+        if (this._matchRejected || (!this.inMatch && this.localTeam < 0)) return;
         const snap = msg.snap as NetSnapshot | undefined;
         if (!snap || typeof snap !== 'object') return;
         if (snap.mapgenVersion !== this.mapgenVersion) {
@@ -3300,7 +3581,7 @@ export class NetSession {
         if (netSeq !== null) {
           this._lastAppliedNetSeq = netSeq;
           this._guestFullSnapshots.set(netSeq, resolvedSnap);
-          if (this._guestFullSnapshots.size > 24) {
+          if (this._guestFullSnapshots.size > SNAPSHOT_HISTORY_SIZE) {
             const oldestKey = this._guestFullSnapshots.keys().next().value;
             if (oldestKey !== undefined) this._guestFullSnapshots.delete(oldestKey);
           }
@@ -3369,6 +3650,9 @@ export class NetSession {
         if (msg.code === 'MAPGEN_VERSION_MISMATCH') {
           this._refuseHostVersion(msg.mapgenVersion);
           break;
+        }
+        if (msg.code === 'MATCH_IN_PROGRESS') {
+          this._matchRejected = true;
         }
         this._emitError(new Error(errMsg));
         break;

@@ -31,12 +31,23 @@ export const DEFAULT_ICE_SERVERS: readonly RTCIceServer[] = Object.freeze([
 
 export const MAX_GUEST_PEERS = 5; // Host + 5 Guests = 6 Players
 export const PING_INTERVAL_MS = 2000;
-export const PEER_TIMEOUT_MS = 12000;
+export const PEER_TIMEOUT_MS = 25000;
+export const SNAPSHOT_BACKPRESSURE_BYTES = 64 * 1024;
+export const REPLAY_BACKPRESSURE_BYTES = 256 * 1024;
+export const CHANNEL_MAX_BUFFERED_BYTES = 1024 * 1024;
 const CHUNK_THRESHOLD_CHARS = 16384;
 const MANUAL_ICE_TIMEOUT_MS = 2500;
 const TRACKER_ICE_TIMEOUT_MS = 2200;
 const TRACKER_OFFER_TTL_MS = 90000;
-const DEFAULT_RECONNECT_TIMEOUT_MS = 5000;
+const DEFAULT_RECONNECT_TIMEOUT_MS = 15000;
+const BACKPRESSURE_ERROR_THROTTLE_MS = 5000;
+
+export interface SendFrameOptions {
+  /** Skip sending when `dc.bufferedAmount` is already at or above this limit (allows a single idle-channel frame). */
+  maxBufferedBytes?: number;
+  /** Suppress `onError` callbacks when a frame is dropped due to send-buffer backpressure. */
+  silentOnBackpressure?: boolean;
+}
 
 const PEER_ID_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const ROOM_CODE_REGEX = new RegExp(`^MALF-[${ROOM_ALPHABET}]{4}$`);
@@ -106,12 +117,15 @@ export interface P2PRoomStatus {
 
 export interface DataChannelLike {
   readyState: string;
+  bufferedAmount?: number;
+  bufferedAmountLowThreshold?: number;
   send: (data: string) => void;
   close: () => void;
   onopen: ((ev?: unknown) => void) | null;
   onmessage: ((ev: { data?: unknown }) => void) | null;
   onclose: ((ev?: unknown) => void) | null;
   onerror: ((ev?: unknown) => void) | null;
+  onbufferedamountlow?: ((ev?: unknown) => void) | null;
 }
 
 export interface PeerConnectionLike {
@@ -559,6 +573,7 @@ export class P2PRoom {
   private _bcJoinTimer: ReturnType<typeof setInterval> | null;
   private _trackerSockets: Map<string, TrackerSocketEntry>;
   private _pingTimer: ReturnType<typeof setInterval> | null;
+  private _lastBackpressureErrorAt: number;
 
   constructor(opts: P2PRoomOptions = {}) {
     this.trackers = Array.isArray(opts.trackers) ? [...opts.trackers] : [...DEFAULT_TRACKERS];
@@ -623,6 +638,7 @@ export class P2PRoom {
     this._bcJoinTimer = null;
     this._trackerSockets = new Map(); // url -> { ws, state, intervalSec, reconnectTimer, announceTimer }
     this._pingTimer = null;
+    this._lastBackpressureErrorAt = 0;
   }
 
   setInMatch(inMatch: boolean): void {
@@ -733,19 +749,19 @@ export class P2PRoom {
   /**
    * Send an application message to a specific peer.
    */
-  send(peerId: string, msg: unknown): boolean {
+  send(peerId: string, msg: unknown, opts?: SendFrameOptions): boolean {
     const peer = this._peers.get(peerId);
     if (!peer || !peer.open || !peer.dc || peer.dc.readyState !== 'open') {
       return false;
     }
-    return this._sendFrame(peer, { __p2p: 'app', payload: msg });
+    return this._sendFrame(peer, { __p2p: 'app', payload: msg }, opts);
   }
 
   /**
    * Broadcast an application message to all connected peers (optionally excluding one).
    * Serializes the frame once across all recipients.
    */
-  broadcast(msg: unknown, excludePeerId: string | null = null): number {
+  broadcast(msg: unknown, excludePeerId: string | null = null, opts?: SendFrameOptions): number {
     let serialized: string | null = null;
     let sent = 0;
     for (const [peerId, peer] of this._peers) {
@@ -759,7 +775,7 @@ export class P2PRoom {
             return 0;
           }
         }
-        if (this._sendFrame(peer, serialized)) {
+        if (this._sendFrame(peer, serialized, opts)) {
           sent++;
         }
       }
@@ -771,13 +787,13 @@ export class P2PRoom {
    * Broadcast a pre-serialized `{ __p2p: 'app', payload: ... }` frame string to all connected
    * peers without re-serializing per peer.
    */
-  broadcastSerialized(serializedFrame: string, excludePeerId: string | null = null): number {
+  broadcastSerialized(serializedFrame: string, excludePeerId: string | null = null, opts?: SendFrameOptions): number {
     if (typeof serializedFrame !== 'string') return 0;
     let sent = 0;
     for (const [peerId, peer] of this._peers) {
       if (peerId === excludePeerId) continue;
       if (peer.open && peer.dc && peer.dc.readyState === 'open') {
-        if (this._sendFrame(peer, serializedFrame)) {
+        if (this._sendFrame(peer, serializedFrame, opts)) {
           sent++;
         }
       }
@@ -788,13 +804,73 @@ export class P2PRoom {
   /**
    * Send a pre-serialized `{ __p2p: 'app', payload: ... }` frame string to one peer.
    */
-  sendSerialized(peerId: string, serializedFrame: string): boolean {
+  sendSerialized(peerId: string, serializedFrame: string, opts?: SendFrameOptions): boolean {
     if (typeof serializedFrame !== 'string') return false;
     const peer = this._peers.get(peerId);
     if (!peer || !peer.open || !peer.dc || peer.dc.readyState !== 'open') {
       return false;
     }
-    return this._sendFrame(peer, serializedFrame);
+    return this._sendFrame(peer, serializedFrame, opts);
+  }
+
+  /**
+   * Current SCTP DataChannel buffered byte count for a peer (0 when unavailable or closed).
+   */
+  getPeerBufferedAmount(peerId: string): number {
+    const dc = this._peers.get(peerId)?.dc;
+    if (!dc || dc.readyState !== 'open') return 0;
+    const n = dc.bufferedAmount;
+    return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  /**
+   * True when a peer's DataChannel is closed or already holds at least `thresholdBytes` queued.
+   */
+  isPeerBackpressured(peerId: string, thresholdBytes = SNAPSHOT_BACKPRESSURE_BYTES): boolean {
+    const peer = this._peers.get(peerId);
+    if (!peer || !peer.open || !peer.dc || peer.dc.readyState !== 'open') return true;
+    return this.getPeerBufferedAmount(peerId) >= thresholdBytes;
+  }
+
+  /**
+   * True while a guest is actively attempting to re-establish its host link.
+   */
+  isReconnecting(): boolean {
+    return this._reconnecting;
+  }
+
+  /**
+   * Host/Guest: notify and cleanly disconnect a single peer.
+   */
+  disconnectPeer(peerId: string, reason = 'kicked'): boolean {
+    const peer = this._peers.get(peerId);
+    if (!peer) return false;
+    if (peer.open && peer.dc && peer.dc.readyState === 'open') {
+      this._sendRaw(peer, { __p2p: 'bye', reason });
+    }
+    this._removePeer(peerId, reason);
+    return true;
+  }
+
+  /**
+   * Guest: manually trigger a reconnect attempt to the current `roomCode` (both in-lobby and in-match).
+   */
+  reconnect(): boolean {
+    if (this.role !== 'guest' || !this.roomCode) return false;
+    if (this.hostPeerId && this._peers.get(this.hostPeerId)?.open) return true;
+    if (this._reconnecting) return true;
+    this._manualClose = false;
+    this._reconnectAttempted = false;
+    if (!this._pingTimer) {
+      this._startHeartbeat();
+    }
+    // Clear any stale half-open peer handles before reconnecting
+    for (const peer of this._peers.values()) {
+      this._disposePeerHandles(peer);
+    }
+    this._peers.clear();
+    this._startGuestReconnect(this.hostPeerId || 'host', 'manual_reconnect');
+    return true;
   }
 
   /**
@@ -1973,18 +2049,47 @@ export class P2PRoom {
     }
   }
 
+  _isQueueFullError(err: unknown): boolean {
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    return /send queue is full|resource exhausted|buffered/i.test(msg);
+  }
+
+  _emitSendError(err: unknown, silentOnBackpressure = false): void {
+    if (this._isQueueFullError(err)) {
+      if (silentOnBackpressure) return;
+      const now = Date.now();
+      if (now - this._lastBackpressureErrorAt < BACKPRESSURE_ERROR_THROTTLE_MS) return;
+      this._lastBackpressureErrorAt = now;
+    }
+    this._emitError(err);
+  }
+
   _sendRaw(peer: PeerRecord | null | undefined, obj: unknown): boolean {
     if (!peer?.dc || peer.dc.readyState !== 'open') return false;
+    let serialized: string;
     try {
-      peer.dc.send(JSON.stringify(obj));
-      return true;
+      serialized = JSON.stringify(obj);
     } catch (err) {
       this._emitError(err);
       return false;
     }
+    const buffered =
+      typeof peer.dc.bufferedAmount === 'number' && Number.isFinite(peer.dc.bufferedAmount)
+        ? peer.dc.bufferedAmount
+        : 0;
+    if (buffered + serialized.length > CHANNEL_MAX_BUFFERED_BYTES) {
+      return false;
+    }
+    try {
+      peer.dc.send(serialized);
+      return true;
+    } catch (err) {
+      this._emitSendError(err, true);
+      return false;
+    }
   }
 
-  _sendFrame(peer: PeerRecord | null | undefined, objOrSerialized: unknown): boolean {
+  _sendFrame(peer: PeerRecord | null | undefined, objOrSerialized: unknown, opts?: SendFrameOptions): boolean {
     if (!peer?.dc || peer.dc.readyState !== 'open') return false;
     let serialized: string;
     if (typeof objOrSerialized === 'string') {
@@ -1998,26 +2103,44 @@ export class P2PRoom {
       }
     }
 
+    const buffered =
+      typeof peer.dc.bufferedAmount === 'number' && Number.isFinite(peer.dc.bufferedAmount)
+        ? peer.dc.bufferedAmount
+        : 0;
+    const softCap = opts?.maxBufferedBytes ?? CHANNEL_MAX_BUFFERED_BYTES;
+    const silent = Boolean(opts?.silentOnBackpressure);
+
     if (serialized.length <= CHUNK_THRESHOLD_CHARS) {
+      if (buffered + serialized.length > CHANNEL_MAX_BUFFERED_BYTES || (buffered > 0 && buffered >= softCap)) {
+        return false;
+      }
       try {
         peer.dc.send(serialized);
         return true;
       } catch (err) {
-        this._emitError(err);
+        this._emitSendError(err, silent);
         return false;
       }
     }
 
     // Transparent chunking for large snapshots (> 16 KB). A frame sent to several peers in a row is
     // split and serialized once; chunk ids are per sender and reassembled per peer.
+    // Check buffer headroom for ALL chunks before sending chunk 0 so partial frames never leak.
     try {
       const frames = this._chunkFrames(serialized);
+      let totalBytes = 0;
+      for (let idx = 0; idx < frames.length; idx++) {
+        totalBytes += frames[idx].length;
+      }
+      if (buffered + totalBytes > CHANNEL_MAX_BUFFERED_BYTES || (buffered > 0 && buffered >= softCap)) {
+        return false;
+      }
       for (let idx = 0; idx < frames.length; idx++) {
         peer.dc.send(frames[idx]);
       }
       return true;
     } catch (err) {
-      this._emitError(err);
+      this._emitSendError(err, silent);
       return false;
     }
   }
@@ -2296,17 +2419,17 @@ export class P2PRoom {
       reason === 'room_closed' ||
       reason === 'peer_left' ||
       reason === 'kicked' ||
+      reason === 'match_in_progress' ||
       reason === 'closed';
-    const isTransientInLobbyDrop =
+    const isTransientDrop =
       isGuestHostDrop &&
       !isIntentionalClose &&
-      !this.inMatch &&
       peer.joinedEmitted &&
       !this._reconnectAttempted &&
       !this._reconnecting &&
       Boolean(this.roomCode);
 
-    if (isTransientInLobbyDrop) {
+    if (isTransientDrop) {
       this._startGuestReconnect(peerId, reason);
       return;
     }

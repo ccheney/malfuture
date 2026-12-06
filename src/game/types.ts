@@ -1358,7 +1358,9 @@ export type NetCommandName =
   | 'sabotageFactory'
   | 'continueSiegeEndless'
   /** Host-only: a disconnected player's team is handed to the AI. Never accepted from guests. */
-  | 'aiTakeover';
+  | 'aiTakeover'
+  /** Host-only: a reconnected player reclaims their team from the AI. Never accepted from guests. */
+  | 'humanReclaim';
 
 export interface NetCommand<TPayload extends Record<string, unknown> = Record<string, unknown>> {
   t: 'cmd';

@@ -101,6 +101,19 @@ export function handOffSlotToAi(sim: CommandSimLike, recorder: CommandRecorderLi
   return ok;
 }
 
+/**
+ * Hand an AI-taken-over team back to a reconnected human player on the host. Recorded as a command
+ * so replay playback restores human control on the same tick.
+ */
+export function handBackSlotToHuman(sim: CommandSimLike, recorder: CommandRecorderLike, slotIdx: number): boolean {
+  const tick = sim.tick;
+  const ok = Boolean(sim.executeNetCommand?.(slotIdx, 'humanReclaim', {}));
+  if (ok && recorder.isRecording()) {
+    recorder.recordCommand(tick, slotIdx, 'humanReclaim', {});
+  }
+  return ok;
+}
+
 type RelicList = Parameters<typeof collectRelicEvents>[0];
 
 export interface TimelineSimLike {
