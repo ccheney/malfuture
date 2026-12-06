@@ -20,12 +20,12 @@
   inset: auto 12px 18px 12px;
   margin: 0 auto;
   width: fit-content;
-  max-width: min(470px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding: 9px 12px 9px 14px;
+  gap: 6px 10px;
+  padding: 5px 5px 5px 12px;
   border: 1px solid rgba(44, 246, 255, 0.52);
   border-radius: 6px;
   background: linear-gradient(180deg, rgba(10, 20, 32, 0.96) 0%, rgba(6, 12, 20, 0.98) 100%);
@@ -45,6 +45,12 @@
   .update-notice-chip[popover] {
     transform: translateY(10px);
   }
+}
+
+/* The main menu's bottom row runs from the left edge to the centre, so the chip sits bottom right there */
+#skirmish-dialog[data-front-view='menu'] .update-notice-chip[popover] {
+  inset: auto 18px 18px auto;
+  margin: 0;
 }
 
 .update-notice-chip[popover][hidden] {
@@ -97,10 +103,8 @@
 
 .update-notice-copy {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
   min-width: 0;
-  flex: 1 1 180px;
+  flex: 0 1 auto;
 }
 
 .update-notice-title {
@@ -108,29 +112,23 @@
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.08em;
+  white-space: nowrap;
   color: var(--voltaic, #2cf6ff);
-}
-
-.update-notice-detail {
-  font-family: var(--font-ui, system-ui, sans-serif);
-  font-size: 0.78rem;
-  line-height: 1.35;
-  color: #cbd9e8;
 }
 
 .update-notice-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   flex: none;
 }
 
 .update-notice-refresh {
   padding: 5px 11px;
-  border: 1px solid rgba(44, 246, 255, 0.8);
+  border: 1px solid var(--voltaic, #2cf6ff);
   border-radius: 4px;
-  background: rgba(44, 246, 255, 0.16);
-  color: #dffcff;
+  background: var(--voltaic, #2cf6ff);
+  color: #04131a;
   font-family: var(--font-display, system-ui, sans-serif);
   font-size: 0.74rem;
   font-weight: 700;
@@ -139,7 +137,7 @@
 }
 
 .update-notice-refresh:hover {
-  background: rgba(44, 246, 255, 0.28);
+  background: #8ffbff;
 }
 
 .update-notice-refresh:focus-visible,
@@ -152,9 +150,9 @@
   width: 26px;
   height: 26px;
   padding: 0;
-  border: 1px solid rgba(140, 178, 210, 0.28);
+  border: 1px solid transparent;
   border-radius: 4px;
-  background: rgba(18, 28, 42, 0.8);
+  background: transparent;
   color: #b4c8dc;
   font-size: 1rem;
   line-height: 1;

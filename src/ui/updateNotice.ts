@@ -126,7 +126,6 @@ export class UpdateNoticeController {
   private _chipEl: HTMLElement | null = null;
   private _liveEl: HTMLElement | null = null;
   private _titleEl: HTMLElement | null = null;
-  private _detailEl: HTMLElement | null = null;
   private _refreshBtn: HTMLButtonElement | null = null;
   private _dismissBtn: HTMLButtonElement | null = null;
   private _priorFocusEl: HTMLElement | null = null;
@@ -326,11 +325,7 @@ export class UpdateNoticeController {
     title.className = 'update-notice-title';
     title.textContent = 'NEW UPDATE READY';
 
-    const detail = document.createElement('span');
-    detail.className = 'update-notice-detail';
-    detail.textContent = 'Refresh to load the latest deployment.';
-
-    textCol.append(title, detail);
+    textCol.append(title);
 
     const actions = document.createElement('div');
     actions.className = 'update-notice-actions';
@@ -366,7 +361,6 @@ export class UpdateNoticeController {
     this._liveEl = live;
     this._chipEl = chip;
     this._titleEl = title;
-    this._detailEl = detail;
     this._refreshBtn = refreshBtn;
     this._dismissBtn = dismissBtn;
     return true;
@@ -393,9 +387,8 @@ export class UpdateNoticeController {
   private _announceUpdate(): void {
     if (!this._availableBuildId || this._announcedBuildId === this._availableBuildId) return;
     this._announcedBuildId = this._availableBuildId;
-    const text = `${this._titleEl?.textContent || 'New update ready'}. ${
-      this._detailEl?.textContent || 'Refresh to load the latest deployment.'
-    } Actions available`;
+    // The chip shows the title only; screen readers also hear what the Refresh action does.
+    const text = `${this._titleEl?.textContent || 'New update ready'}. Refresh to load the latest deployment. Actions available`;
     if (typeof document !== 'undefined' && typeof document.ariaNotify === 'function') {
       try {
         document.ariaNotify(text, { priority: 'normal' });
