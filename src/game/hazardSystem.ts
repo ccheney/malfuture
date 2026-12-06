@@ -280,6 +280,7 @@ export class HazardSystem {
   _geoTapCacheBldLen: number;
   _geoTapPowerByTeam: number[];
   _geoTapByVent: Array<BuildingState | null>;
+  _netVer: number;
 
   constructor(sim: HazardSimLike) {
     this.sim = sim;
@@ -297,8 +298,13 @@ export class HazardSystem {
     this._geoTapCacheBldLen = -1;
     this._geoTapPowerByTeam = [0, 0, 0, 0, 0, 0, 0, 0];
     this._geoTapByVent = [];
+    this._netVer = 1;
 
     this._initFeatures();
+  }
+
+  markNetDirty(): void {
+    this._netVer++;
   }
 
   _isEnemy(teamA: number | undefined, teamB: number | undefined): boolean {
@@ -759,6 +765,7 @@ export class HazardSystem {
 
     target.sealed = true;
     target.steamTimer = 0;
+    this._netVer++;
     this._emitPopup('CRYO LEAK SEALED!', target.pumpX, target.pumpZ, engineer.team, '#54d9ff');
     this._emitAudio('cryo_sealed', { x: target.pumpX, z: target.pumpZ, leakId: target.id, team: engineer.team });
     return target;
@@ -789,6 +796,7 @@ export class HazardSystem {
       }
     }
 
+    if (boiledCount > 0) this._netVer++;
     return boiledCount;
   }
 
@@ -806,6 +814,7 @@ export class HazardSystem {
 
     t.hp = Math.max(0, t.hp - dmg);
     t.hitFlash = 1.0;
+    this._netVer++;
 
     if (t.hp > 0) {
       return { destroyed: false, transformer: t, hp: t.hp, stunnedCount: 0 };
@@ -952,6 +961,7 @@ export class HazardSystem {
     const sim = this.sim;
     vent.eruptionTimer = vent.eruptionInterval || GEOVENT_ERUPTION_INTERVAL;
     vent.activeBlastTimer = 2.0;
+    this._netVer++;
 
     if (!sim) return;
     const r = vent.radius || GEOVENT_BLAST_RADIUS;
@@ -1040,20 +1050,30 @@ export class HazardSystem {
     }
 
     // 2. Geothermal Vents
+    let dirty = false;
     for (let i = 0; i < this.geoVents.length; i++) {
       const v = this.geoVents[i];
-      v.activeBlastTimer = Math.max(0, (v.activeBlastTimer || 0) - dt);
+      if ((v.activeBlastTimer || 0) > 0) {
+        v.activeBlastTimer = Math.max(0, (v.activeBlastTimer || 0) - dt);
+        dirty = true;
+      }
       const tap = this._findTappingGeoTap(v);
       if (tap) {
+        const defInterval = v.eruptionInterval || GEOVENT_ERUPTION_INTERVAL;
+        if (!v.suppressed || v.tappedByTeam !== tap.team || v.eruptionTimer !== defInterval) {
+          dirty = true;
+        }
         v.suppressed = true;
         v.tappedByTeam = tap.team;
         v.tappedBuildingId = tap.id;
-        v.eruptionTimer = v.eruptionInterval || GEOVENT_ERUPTION_INTERVAL;
+        v.eruptionTimer = defInterval;
       } else {
+        if (v.suppressed || v.tappedByTeam !== -1) dirty = true;
         v.suppressed = false;
         v.tappedByTeam = -1;
         v.tappedBuildingId = null;
         v.eruptionTimer -= dt;
+        dirty = true;
         if (v.eruptionTimer <= 0) {
           this._eruptVent(v);
         }
@@ -1065,11 +1085,15 @@ export class HazardSystem {
     for (let i = 0; i < this.cryoLeaks.length; i++) {
       const c = this.cryoLeaks[i];
       if (c.sealed) {
-        c.steamTimer = 0;
+        if (c.steamTimer !== 0) {
+          c.steamTimer = 0;
+          dirty = true;
+        }
         continue;
       }
       if (c.steamTimer > 0) {
         c.steamTimer = Math.max(0, c.steamTimer - dt);
+        dirty = true;
       }
       if (sceneRulesOn) {
         for (let ui = 0; ui < units.length; ui++) {
@@ -1096,8 +1120,12 @@ export class HazardSystem {
     for (let i = 0; i < this.streetTransformers.length; i++) {
       const t = this.streetTransformers[i];
       if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - dt * 4);
-      if (t.arcTimer > 0) t.arcTimer = Math.max(0, t.arcTimer - dt);
+      if (t.arcTimer > 0) {
+        t.arcTimer = Math.max(0, t.arcTimer - dt);
+        dirty = true;
+      }
     }
+    if (dirty) this._netVer++;
   }
 
   getHudSummary(team = this.sim?.localTeam ?? 0) {
@@ -1192,6 +1220,7 @@ export class HazardSystem {
     if (Array.isArray(data.streetTransformers)) {
       this.streetTransformers = data.streetTransformers.map((t) => ({ ...t }));
     }
+    this._netVer++;
     return true;
   }
 
@@ -1264,6 +1293,7 @@ export class HazardSystem {
         }
       }
     }
+    this._netVer++;
     return true;
   }
 }

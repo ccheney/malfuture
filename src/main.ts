@@ -3968,11 +3968,16 @@ async function main(): Promise<void> {
         const replayData = await replayManager.importReplayData(file);
         const bytes = await replayManager.exportReplayBytes(replayData);
         const mapId = replayData.header?.mapId || 'skirmish';
-        const saveRes = await storage.saveReplay(`import-${mapId}-${Date.now()}`, bytes, {
-          mapName: MAPS[mapId]?.name || mapId,
-          totalTicks: replayData.totalTicks || 0,
-          commandCount: replayData.commands?.length || 0,
-        });
+        const saveRes = await storage.saveReplay(
+          `import-${mapId}-${Date.now()}`,
+          bytes,
+          {
+            mapName: MAPS[mapId]?.name || mapId,
+            totalTicks: replayData.totalTicks || 0,
+            commandCount: replayData.commands?.length || 0,
+          },
+          { transfer: true }
+        );
         if (saveRes && !saveRes.ok) {
           hudRef?.showToast?.(
             saveRes.errorCode === 'QuotaExceededError'

@@ -739,27 +739,38 @@ export const environmentAndFogMethods = {
 
     // Extreme windstorm / blizzard gusts can slam aircraft into tall megacity towers or base buildings
     if (w.windSpeed >= 10.5) {
-      for (let i = 0; i < this.buildings.length; i++) {
-        const b = this.buildings[i];
-        if (!b || b.hp <= 0) continue;
-        const def = BUILDINGS[b.type];
-        if (def?.isWall) continue; // Tall structures catch aircraft
-        const hitR = Math.max(b.w || 2, b.h || 2) * TILE_SIZE * 0.42 + (u.radius || 0.7) * 0.5;
-        if (Math.hypot(u.x - b.x, u.z - b.z) < hitR) {
-          this.popups.push({
-            text: 'WIND CRASH!',
-            x: u.x,
-            y: u.y + 1.4,
-            z: u.z,
-            team: u.team,
-            color: '#ff5d6c',
-            life: 1.5,
-            maxLife: 1.5,
-          });
-          this.damageBuilding(b, 45, null);
-          this.damageUnit(u as never, u.maxHp + 500, null);
-          return;
+      const matchedBuildings = this._acquireAoeBuildingsBuf();
+      let crashedBuilding: SimBuildingState | null = null;
+      try {
+        this._querySpatialBuildings(u.x, u.z, (u.radius || 0.7) * 0.5 + 4.5, matchedBuildings);
+        for (let i = 0; i < matchedBuildings.length; i++) {
+          const b = matchedBuildings[i];
+          if (!b || b.hp <= 0) continue;
+          const def = BUILDINGS[b.type];
+          if (def?.isWall) continue; // Tall structures catch aircraft
+          const hitR = Math.max(b.w || 2, b.h || 2) * TILE_SIZE * 0.42 + (u.radius || 0.7) * 0.5;
+          if (Math.hypot(u.x - b.x, u.z - b.z) < hitR) {
+            crashedBuilding = b;
+            break;
+          }
         }
+      } finally {
+        this._releaseAoeBuildingsBuf(matchedBuildings);
+      }
+      if (crashedBuilding) {
+        this.popups.push({
+          text: 'WIND CRASH!',
+          x: u.x,
+          y: u.y + 1.4,
+          z: u.z,
+          team: u.team,
+          color: '#ff5d6c',
+          life: 1.5,
+          maxLife: 1.5,
+        });
+        this.damageBuilding(crashedBuilding, 45, null);
+        this.damageUnit(u as never, u.maxHp + 500, null);
+        return;
       }
 
       if (this._propHash) {

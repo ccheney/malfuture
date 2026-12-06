@@ -467,7 +467,8 @@ export const commandsMethods = {
     const queue = Boolean(options?.queue);
     let targetField: SimScrapField | null = null;
     if (tz == null && scrapFieldIdOrTx != null) {
-      targetField = (this.scrapFields || []).find((sf) => sf && sf.id === scrapFieldIdOrTx && sf.amount > 0) || null;
+      const cand = this.scrapFieldById.get(scrapFieldIdOrTx);
+      targetField = cand && cand.amount > 0 ? cand : null;
     }
     if (
       !targetField &&
@@ -490,9 +491,8 @@ export const commandsMethods = {
     }
     let ordered = false;
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find(
-        (item) => item.id === ids[i] && item.hp > 0 && (item.type === 'salvager' || item.isSalvager)
-      );
+      const cand = this.unitById.get(ids[i]);
+      const u = cand && cand.hp > 0 && (cand.type === 'salvager' || cand.isSalvager) ? cand : undefined;
       if (!u) continue;
       const isBusy = isUnitBusyForQueue(u);
       if (queue && isBusy && targetField) {

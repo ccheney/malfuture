@@ -171,6 +171,13 @@ export interface SimUnitState extends UnitState {
   _netYaw?: number;
   _netTurretYaw?: number;
   _simIdx?: number;
+  _activeMicroDrones?: number;
+  _microDronesReturning?: boolean;
+  _wallTick?: number;
+  _wallBldVer?: number;
+  _wallX?: number;
+  _wallZ?: number;
+  _wallBehind?: boolean;
 }
 
 export interface InfluenceSource {
@@ -1352,6 +1359,7 @@ export class Simulation {
   _collapseDepth: number;
   _collateralDepth: number;
   crystalObstructGrid?: Uint8Array;
+  _crystalObstructDirty: boolean;
   influenceField: Uint8Array;
   influenceDirty: boolean;
   _unitGridCellSize: number;
@@ -1374,6 +1382,14 @@ export class Simulation {
   _flyingUnitsBuf: SimUnitState[];
   _aoeUnitsBuf: SimUnitState[];
   _aoeBuildingsBuf: SimBuildingState[];
+  _aoeUnitsPool: SimUnitState[][];
+  _aoeBuildingsPool: SimBuildingState[][];
+  _aoeUnitsPoolDepth: number;
+  _aoeBuildingsPoolDepth: number;
+  _yardCounts: Int32Array;
+  _onlineTrainersBuf: SimBuildingState[];
+  _repairDroneTargetCounts: Map<number | string, number>;
+  _strTargetCache: Map<string, SimTarget>;
   _infSourcesCache: Array<
     { tick: number; infVer: number; salvageHash: number; sources: InfluenceSource[] } | undefined
   >;
@@ -1658,6 +1674,7 @@ export class Simulation {
     this._propHash = new Map();
     this._collapseDepth = 0;
     this._collateralDepth = 0;
+    this._crystalObstructDirty = false;
 
     // Unified Team 0 base influence field (144x144 Uint8Array: 0=outside, 128=border, 255=inside)
     this.influenceField = new Uint8Array(MAP_SIZE * MAP_SIZE);
@@ -1685,6 +1702,14 @@ export class Simulation {
     this._flyingUnitsBuf = [];
     this._aoeUnitsBuf = [];
     this._aoeBuildingsBuf = [];
+    this._aoeUnitsPool = [[], [], [], [], []];
+    this._aoeBuildingsPool = [[], [], [], [], []];
+    this._aoeUnitsPoolDepth = 0;
+    this._aoeBuildingsPoolDepth = 0;
+    this._yardCounts = new Int32Array(Math.max(8, this.teams.length));
+    this._onlineTrainersBuf = [];
+    this._repairDroneTargetCounts = new Map();
+    this._strTargetCache = new Map();
     this._infSourcesCache = new Array(8);
     this._exitApronGrid = new Uint8Array(MAP_SIZE * MAP_SIZE);
     this._exitApronBuiltVer = -1;
@@ -1849,10 +1874,15 @@ export class Simulation {
   }
 
   _rebuildEntityIndexMaps(): void {
+    this._strTargetCache.clear();
     this.unitById.clear();
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
-      if (u && u.id != null) this.unitById.set(u.id, u);
+      if (u) {
+        u._activeMicroDrones = 0;
+        u._microDronesReturning = false;
+        if (u.id != null) this.unitById.set(u.id, u);
+      }
     }
     this.buildingById.clear();
     for (let i = 0; i < this.buildings.length; i++) {
@@ -1867,7 +1897,16 @@ export class Simulation {
     this.unitRepairDroneById.clear();
     for (let i = 0; i < this.unitRepairDrones.length; i++) {
       const d = this.unitRepairDrones[i];
-      if (d && d.id != null) this.unitRepairDroneById.set(d.id, d);
+      if (d && d.id != null) {
+        this.unitRepairDroneById.set(d.id, d);
+        if (d.hp > 0 && !d._deadHandled) {
+          const owner = this.unitById.get(d.ownerUnitId);
+          if (owner) {
+            owner._activeMicroDrones = (owner._activeMicroDrones || 0) + 1;
+            if (d.phase === 'returning') owner._microDronesReturning = true;
+          }
+        }
+      }
     }
     this.scrapFieldById.clear();
     for (let i = 0; i < this.scrapFields.length; i++) {
@@ -1908,6 +1947,7 @@ export class Simulation {
         }
       }
     }
+    this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
     this.pathfinder?.invalidateReachabilityCache?.();
   }
 
@@ -2001,35 +2041,102 @@ export class Simulation {
     return this.teams?.[team]?.allianceTeam ?? team ?? -1;
   }
 
+  _getPooledStringTarget(
+    id: string,
+    kind: SimTarget['kind'],
+    rawId: number | string,
+    src: Record<string, unknown>,
+    hpVal?: number
+  ): SimTarget {
+    let cached = this._strTargetCache.get(id) as (SimTarget & Record<string, unknown>) | undefined;
+    if (!cached) {
+      cached = { ...src, id, _rawId: rawId, kind } as unknown as SimTarget & Record<string, unknown>;
+      this._strTargetCache.set(id, cached);
+    } else {
+      Object.assign(cached, src);
+      cached.id = id;
+      cached._rawId = rawId;
+      cached.kind = kind;
+    }
+    if (cached.y === undefined) cached.y = 0;
+    if (hpVal !== undefined) cached.hp = hpVal;
+    else if (cached.hp === undefined) cached.hp = 1;
+    return cached;
+  }
+
   findEntityById(id: number | string | null | undefined): SimTarget | null {
     if (id == null) return null;
     if (typeof id === 'string') {
       if (id.startsWith('neutral:')) {
         const rawId = Number(id.slice(8));
-        const n = this.caches?.neutralEntities?.find((e) => e && e.id === rawId);
-        return n ? { ...n, id, _rawId: n.id, kind: 'neutral' } : null;
+        const list = this.caches?.neutralEntities;
+        if (!list) return null;
+        for (let i = 0; i < list.length; i++) {
+          const n = list[i];
+          if (n && n.id === rawId) {
+            return this._getPooledStringTarget(id, 'neutral', n.id, n as unknown as Record<string, unknown>, n.hp);
+          }
+        }
+        return null;
       }
       if (id.startsWith('garrison:')) {
         const rawKey = id.slice(9);
-        const g = this.worldMechanics?.garrisons?.find((e) => e && String(e.id) === rawKey && !e.destroyed);
-        return g ? { ...g, y: g.y ?? 0, hp: (g.hp as number) ?? 1, id, _rawId: g.id, kind: 'garrison' } : null;
+        const list = this.worldMechanics?.garrisons;
+        if (!list) return null;
+        for (let i = 0; i < list.length; i++) {
+          const g = list[i];
+          if (g && String(g.id) === rawKey && !g.destroyed) {
+            return this._getPooledStringTarget(
+              id,
+              'garrison',
+              g.id,
+              g as unknown as Record<string, unknown>,
+              (g.hp as number) ?? 1
+            );
+          }
+        }
+        return null;
       }
       if (id.startsWith('bridge:')) {
         const rawKey = id.slice(7);
-        const b = this.worldMechanics?.bridges?.find((e) => e && String(e.id) === rawKey && e.state !== 'destroyed');
-        return b ? { ...b, y: b.y ?? 0, hp: (b.hp as number) ?? 1, id, _rawId: b.id, kind: 'bridge' } : null;
+        const list = this.worldMechanics?.bridges;
+        if (!list) return null;
+        for (let i = 0; i < list.length; i++) {
+          const b = list[i];
+          if (b && String(b.id) === rawKey && b.state !== 'destroyed') {
+            return this._getPooledStringTarget(
+              id,
+              'bridge',
+              b.id,
+              b as unknown as Record<string, unknown>,
+              (b.hp as number) ?? 1
+            );
+          }
+        }
+        return null;
       }
       if (id.startsWith('choke:')) {
         const rawKey = id.slice(6);
-        const c = this.worldMechanics?.collapsibleChokes?.find((e) => e && String(e.id) === rawKey);
-        if (!c || c.state === 'cleared') return null;
-        const chokeHp =
-          c.state === 'collapsed' ? ((c.debrisHp as number | undefined) ?? 0) : ((c.hp as number | undefined) ?? 1);
-        return chokeHp > 0 ? { ...c, y: (c.y as number) ?? 0, hp: chokeHp, id, _rawId: c.id, kind: 'choke' } : null;
+        const list = this.worldMechanics?.collapsibleChokes;
+        if (!list) return null;
+        for (let i = 0; i < list.length; i++) {
+          const c = list[i];
+          if (c && String(c.id) === rawKey) {
+            if (c.state === 'cleared') return null;
+            const chokeHp =
+              c.state === 'collapsed' ? ((c.debrisHp as number | undefined) ?? 0) : ((c.hp as number | undefined) ?? 1);
+            return chokeHp > 0
+              ? this._getPooledStringTarget(id, 'choke', c.id, c as unknown as Record<string, unknown>, chokeHp)
+              : null;
+          }
+        }
+        return null;
       }
       if (id === 'maglev:train') {
         const tr = this.worldMechanics?.maglev?.train;
-        return tr && tr.hp > 0 ? { ...tr, id, _rawId: 'train', kind: 'maglev' } : null;
+        return tr && tr.hp > 0
+          ? this._getPooledStringTarget(id, 'maglev', 'train', tr as unknown as Record<string, unknown>, tr.hp)
+          : null;
       }
       return null;
     }
@@ -2142,6 +2249,7 @@ export class Simulation {
       this._updateRepairDrones(stepDt);
       this._updateUnitRepairDrones(stepDt);
       this._updateAmbientCity(stepDt);
+      this._ensureCrystalObstructGrid();
       updateCrystalSim(this as unknown as CrystalSimLike, stepDt);
       this.relics?.update(stepDt);
       this.caches?.update(stepDt);
@@ -2149,6 +2257,7 @@ export class Simulation {
     }
 
     this._updateCollapsingProps(stepDt);
+    this._ensureCrystalObstructGrid();
     this.disasters?.update(stepDt);
 
     if (!cinLocked) {
@@ -2158,6 +2267,7 @@ export class Simulation {
     }
 
     this._cleanupDead();
+    this._ensureCrystalObstructGrid();
     this._updateVisualQueues(stepDt);
     this._updateAlertPings(stepDt);
 

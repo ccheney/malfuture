@@ -143,8 +143,8 @@ export const combatMethods = {
       const u = units[i];
       if (!u || u.hp <= 0) continue;
       u._simIdx = i;
-      const cx = clamp(Math.floor(u.x * invCell), 0, maxC);
-      const cz = clamp(Math.floor(u.z * invCell), 0, maxC);
+      const cx = clamp(Math.floor(u.x * invCell) || 0, 0, maxC);
+      const cz = clamp(Math.floor(u.z * invCell) || 0, 0, maxC);
       const cIdx = cz * dim + cx;
       const cell = allCells[cIdx];
       if (cell.length === 0) dirty.push(cIdx);
@@ -173,17 +173,17 @@ export const combatMethods = {
     const maxC = dim - 1;
     for (let i = 0; i < bLen; i++) {
       const b = this.buildings[i];
-      if (!b || b.hp <= 0) continue;
+      if (!b || b.hp <= 0 || b._deadHandled) continue;
       b._simIdx = i;
       if (BUILDINGS[b.type]?.isWall) {
         this._wallBuildings.push(b);
       }
       const halfW = (b.w || 2) * TILE_SIZE * 0.5;
       const halfH = (b.h || 2) * TILE_SIZE * 0.5;
-      const minCx = clamp(Math.floor((b.x - halfW) * invCell), 0, maxC);
-      const maxCx = clamp(Math.floor((b.x + halfW) * invCell), 0, maxC);
-      const minCz = clamp(Math.floor((b.z - halfH) * invCell), 0, maxC);
-      const maxCz = clamp(Math.floor((b.z + halfH) * invCell), 0, maxC);
+      const minCx = clamp(Math.floor((b.x - halfW) * invCell) || 0, 0, maxC);
+      const maxCx = clamp(Math.floor((b.x + halfW) * invCell) || 0, 0, maxC);
+      const minCz = clamp(Math.floor((b.z - halfH) * invCell) || 0, 0, maxC);
+      const maxCz = clamp(Math.floor((b.z + halfH) * invCell) || 0, 0, maxC);
       for (let cz = minCz; cz <= maxCz; cz++) {
         const rowOff = cz * dim;
         for (let cx = minCx; cx <= maxCx; cx++) {
@@ -196,6 +196,112 @@ export const combatMethods = {
     }
     this._bldSpatialBuiltVer = this._bldSpatialVer;
     this._bldSpatialBuiltLen = bLen;
+  },
+
+  _acquireAoeUnitsBuf(this: Simulation): SimUnitState[] {
+    const idx = this._aoeUnitsPoolDepth++;
+    let buf = this._aoeUnitsPool[idx];
+    if (!buf) {
+      buf = [];
+      this._aoeUnitsPool[idx] = buf;
+    }
+    buf.length = 0;
+    return buf;
+  },
+
+  _releaseAoeUnitsBuf(this: Simulation, buf: SimUnitState[]): void {
+    buf.length = 0;
+    if (this._aoeUnitsPoolDepth > 0) this._aoeUnitsPoolDepth--;
+  },
+
+  _acquireAoeBuildingsBuf(this: Simulation): SimBuildingState[] {
+    const idx = this._aoeBuildingsPoolDepth++;
+    let buf = this._aoeBuildingsPool[idx];
+    if (!buf) {
+      buf = [];
+      this._aoeBuildingsPool[idx] = buf;
+    }
+    buf.length = 0;
+    return buf;
+  },
+
+  _releaseAoeBuildingsBuf(this: Simulation, buf: SimBuildingState[]): void {
+    buf.length = 0;
+    if (this._aoeBuildingsPoolDepth > 0) this._aoeBuildingsPoolDepth--;
+  },
+
+  _querySpatialUnits(
+    this: Simulation,
+    wx: number,
+    wz: number,
+    searchR: number,
+    includeAir: boolean,
+    out: SimUnitState[]
+  ): SimUnitState[] {
+    out.length = 0;
+    if (this.units.length === 0) return out;
+    if (this._unitGridBuiltTick !== this.tick) {
+      this._rebuildUnitSpatialGrid();
+    }
+    const invCell = 1.0 / this._unitGridCellSize;
+    const dim = this._unitGridDim;
+    const maxC = dim - 1;
+    const minCx = clamp(Math.floor((wx - searchR) * invCell), 0, maxC);
+    const maxCx = clamp(Math.floor((wx + searchR) * invCell), 0, maxC);
+    const minCz = clamp(Math.floor((wz - searchR) * invCell), 0, maxC);
+    const maxCz = clamp(Math.floor((wz + searchR) * invCell), 0, maxC);
+    const grid = includeAir ? this._unitGridCells : this._unitGridGroundCells;
+    for (let cz = minCz; cz <= maxCz; cz++) {
+      const rowOff = cz * dim;
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const cell = grid[rowOff + cx];
+        for (let i = 0; i < cell.length; i++) {
+          const u = cell[i];
+          if (u && u.hp > 0) out.push(u);
+        }
+      }
+    }
+    if (out.length > 1) {
+      out.sort((a, b) => (a._simIdx ?? 0) - (b._simIdx ?? 0));
+    }
+    return out;
+  },
+
+  _querySpatialBuildings(
+    this: Simulation,
+    wx: number,
+    wz: number,
+    searchR: number,
+    out: SimBuildingState[]
+  ): SimBuildingState[] {
+    out.length = 0;
+    if (this.buildings.length === 0) return out;
+    this._ensureBuildingSpatialGrid();
+    const invCell = 1.0 / this._unitGridCellSize;
+    const dim = this._unitGridDim;
+    const maxC = dim - 1;
+    const minCx = clamp(Math.floor((wx - searchR) * invCell), 0, maxC);
+    const maxCx = clamp(Math.floor((wx + searchR) * invCell), 0, maxC);
+    const minCz = clamp(Math.floor((wz - searchR) * invCell), 0, maxC);
+    const maxCz = clamp(Math.floor((wz + searchR) * invCell), 0, maxC);
+    const bCells = this._bldGridCells;
+    const visitSeq = ++this._bldVisitSeq;
+    for (let cz = minCz; cz <= maxCz; cz++) {
+      const rowOff = cz * dim;
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const cell = bCells[rowOff + cx];
+        for (let i = 0; i < cell.length; i++) {
+          const b = cell[i];
+          if (b._visitSeq === visitSeq) continue;
+          b._visitSeq = visitSeq;
+          if (b.hp > 0 && !b._deadHandled) out.push(b);
+        }
+      }
+    }
+    if (out.length > 1) {
+      out.sort((a, b) => (a._simIdx ?? 0) - (b._simIdx ?? 0));
+    }
+    return out;
   },
 
   _computeSeparationFast(this: Simulation, unit: SimUnitState, isFlying: boolean, strength = 2.4): void {
@@ -448,8 +554,8 @@ export const combatMethods = {
 
       if (kind === 'salvage' && (u.type === 'salvager' || u.isSalvager)) {
         const fieldId = nextWp.scrapFieldId;
-        const field =
-          fieldId != null ? (this.scrapFields || []).find((sf) => sf && sf.id === fieldId && sf.amount > 0) : null;
+        const candField = fieldId != null ? this.scrapFieldById.get(fieldId) : undefined;
+        const field = candField && candField.amount > 0 ? candField : null;
         if (field) {
           u.targetScrapId = field.id;
           u.moveGoal = { x: field.x, z: field.z };
@@ -1017,7 +1123,7 @@ export const combatMethods = {
           const b = cell[i];
           if (b._visitSeq === visitSeq) continue;
           b._visitSeq = visitSeq;
-          if (b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
+          if (b.hp <= 0 || b._deadHandled || !this.isEnemyTeam(team, b.team)) continue;
           const bRadius = Math.max(b.w, b.h) * 0.8;
           const lim = maxRange + bRadius;
           const dx = b.x - x;
@@ -1075,14 +1181,13 @@ export const combatMethods = {
         const dist = Math.hypot(g.x - x, g.z - z);
         if (dist <= maxRange + (g.radius || 2.2) && dist < bestScore) {
           bestScore = dist;
-          best = {
-            ...g,
-            y: g.y ?? 0,
-            hp: (g.hp as number) ?? 1,
-            id: 'garrison:' + g.id,
-            _rawId: g.id,
-            kind: 'garrison',
-          };
+          best = this._getPooledStringTarget(
+            'garrison:' + g.id,
+            'garrison',
+            g.id,
+            g as unknown as Record<string, unknown>,
+            (g.hp as number) ?? 1
+          );
         }
       }
     }
@@ -1090,7 +1195,13 @@ export const combatMethods = {
     if (!best && this.caches) {
       const nt = this.caches.getNearestNeutralTarget(x, z, maxRange);
       if (nt && (!nt.flying || canHitAir)) {
-        best = { ...nt, id: 'neutral:' + nt.id, _rawId: nt.id, kind: 'neutral' };
+        best = this._getPooledStringTarget(
+          'neutral:' + nt.id,
+          'neutral',
+          nt.id,
+          nt as unknown as Record<string, unknown>,
+          nt.hp
+        );
       }
     }
 
@@ -1103,19 +1214,58 @@ export const combatMethods = {
   ): boolean {
     if (!unit || unit.flying) return false;
     this._ensureBuildingSpatialGrid();
-    const walls = this._wallBuildings;
-    if (walls.length === 0) return false;
+    if (this._wallBuildings.length === 0) return false;
     const ux = unit.x;
     const uz = unit.z;
-    for (let i = 0; i < walls.length; i++) {
-      const b = walls[i];
-      if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
-      if (!this.isAllyTeam(unit.team, b.team)) continue;
-      const dx = ux - b.x;
-      const dz = uz - b.z;
-      if (dx * dx + dz * dz <= 20.25) return true; // <= 4.5 world units (~2.25 tiles)
+    const uCache = unit as SimUnitState;
+    const bldVer = this._bldSpatialVer;
+    if (
+      uCache._wallTick === this.tick &&
+      uCache._wallBldVer === bldVer &&
+      uCache._wallX === ux &&
+      uCache._wallZ === uz &&
+      uCache._wallBehind !== undefined
+    ) {
+      return uCache._wallBehind;
     }
-    return false;
+
+    const invCell = 1.0 / this._unitGridCellSize;
+    const dim = this._unitGridDim;
+    const maxC = dim - 1;
+    const cx0 = clamp(Math.floor(ux * invCell), 0, maxC);
+    const cz0 = clamp(Math.floor(uz * invCell), 0, maxC);
+    const minCx = cx0 > 0 ? cx0 - 1 : 0;
+    const maxCx = cx0 < maxC ? cx0 + 1 : maxC;
+    const minCz = cz0 > 0 ? cz0 - 1 : 0;
+    const maxCz = cz0 < maxC ? cz0 + 1 : maxC;
+    const cells = this._bldGridCells;
+    let behind = false;
+
+    for (let cz = minCz; cz <= maxCz && !behind; cz++) {
+      const rowOff = cz * dim;
+      for (let cx = minCx; cx <= maxCx && !behind; cx++) {
+        const cell = cells[rowOff + cx];
+        for (let i = 0; i < cell.length; i++) {
+          const b = cell[i];
+          if (!b || b.hp <= 0 || b._deadHandled || (b.buildProgress ?? 1.0) < 1.0) continue;
+          if (!BUILDINGS[b.type]?.isWall) continue;
+          if (!this.isAllyTeam(unit.team, b.team)) continue;
+          const dx = ux - b.x;
+          const dz = uz - b.z;
+          if (dx * dx + dz * dz <= 20.25) {
+            behind = true;
+            break;
+          }
+        }
+      }
+    }
+
+    uCache._wallTick = this.tick;
+    uCache._wallBldVer = bldVer;
+    uCache._wallX = ux;
+    uCache._wallZ = uz;
+    uCache._wallBehind = behind;
+    return behind;
   },
 
   isUnitInCover(this: Simulation, unit: CoverEligibleUnit | null | undefined): boolean {

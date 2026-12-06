@@ -12,7 +12,7 @@ import {
   type NetSnapshot,
   type NetTeamSnapshot,
 } from '../types.js';
-import type { SimBuildingState, SimNetEvent, Simulation } from '../simulation.js';
+import type { SimBuildingState, SimNetEvent, SimUnitState, Simulation } from '../simulation.js';
 import { serializeWaypoints } from './commands.js';
 
 export interface NetCrystalDelta {
@@ -81,6 +81,21 @@ interface SnapshotEntityIndex {
 }
 
 const snapshotIndexCache = new WeakMap<NetSnapshot, SnapshotEntityIndex>();
+
+interface NetVersionedSubsystem {
+  _netVer?: number;
+  packNet?: () => Record<string, unknown> | null;
+}
+
+const subsystemPackVersionMap = new WeakMap<object, { sys: NetVersionedSubsystem; ver: number }>();
+
+function packVersionedSubsystem(sys: NetVersionedSubsystem | null | undefined): Record<string, unknown> | null {
+  const packed = sys?.packNet?.() || null;
+  if (packed && typeof packed === 'object' && sys && typeof sys._netVer === 'number') {
+    subsystemPackVersionMap.set(packed, { sys, ver: sys._netVer });
+  }
+  return packed;
+}
 
 function indexRowsById(rows: unknown[][] | undefined): Map<number, unknown[]> {
   const map = new Map<number, unknown[]>();
@@ -475,15 +490,16 @@ export const netCommandsMethods = {
       const out: number[] = [];
       for (let i = 0; i < arr.length; i++) {
         const id = arr[i];
-        const u = this.units.find((item) => item && item.id === id && item.hp > 0 && item.team === team);
-        if (u) out.push(u.id);
+        const u = typeof id === 'number' ? this.unitById.get(id) : undefined;
+        if (u && u.hp > 0 && u.team === team) out.push(u.id);
       }
       return out;
     };
 
     const ownBuilding = (buildingId: unknown): SimBuildingState | null => {
-      if (buildingId == null) return null;
-      return this.buildings.find((b) => b && b.id === buildingId && b.hp > 0 && b.team === team) || null;
+      if (typeof buildingId !== 'number') return null;
+      const b = this.buildingById.get(buildingId);
+      return b && b.hp > 0 && b.team === team ? b : null;
     };
 
     switch (cmd) {
@@ -772,7 +788,7 @@ export const netCommandsMethods = {
         if (!r) return false;
         this.issueMove(ids, r.x, r.z, { attackMove: false });
         for (let i = 0; i < ids.length; i++) {
-          const u = this.units.find((item) => item.id === ids[i]);
+          const u = this.unitById.get(ids[i]);
           if (u) this.relics.tryPickup(u, r.id);
         }
         return true;
@@ -797,13 +813,13 @@ export const netCommandsMethods = {
         if (!sp) return false;
         let anyImmediate = false;
         for (let i = 0; i < ids.length; i++) {
-          const u = this.units.find((item) => item.id === ids[i]);
+          const u = this.unitById.get(ids[i]);
           if (u && this.worldMechanics.enterGarrison(u, sp.id)) anyImmediate = true;
         }
         if (!anyImmediate) {
           this.issueMove(ids, sp.x, sp.z, { attackMove: false });
           for (let i = 0; i < ids.length; i++) {
-            const u = this.units.find((item) => item.id === ids[i]);
+            const u = this.unitById.get(ids[i]);
             if (u) u._pendingGarrisonId = sp.id;
           }
         }
@@ -825,7 +841,7 @@ export const netCommandsMethods = {
         );
         if (!br) return false;
         for (let i = 0; i < ids.length; i++) {
-          const u = this.units.find((item) => item.id === ids[i]);
+          const u = this.unitById.get(ids[i]);
           if (!u) continue;
           if (!this.worldMechanics.hackBridge(u, br.id)) {
             this.issueMove([u.id], br.kioskX ?? br.x, br.kioskZ ?? br.z, { attackMove: false });
@@ -841,7 +857,7 @@ export const netCommandsMethods = {
         const lm = this.worldMechanics.techLandmarks?.find((l) => l && l.id === p.landmarkId);
         if (!lm) return false;
         for (let i = 0; i < ids.length; i++) {
-          const u = this.units.find((item) => item.id === ids[i]);
+          const u = this.unitById.get(ids[i]);
           if (!u) continue;
           if (!this.worldMechanics.captureLandmark(u, lm.id)) {
             this.issueMove([u.id], lm.x, lm.z, { attackMove: false });
@@ -927,15 +943,30 @@ export const netCommandsMethods = {
 
       case 'towTarget': {
         const ids = ownUnitIds(p.unitIds ?? p.ids ?? (p.rigId != null ? [p.rigId] : []));
-        const rig = this.units.find((u) => ids.includes(u.id) && (u.type === 'towrig' || UNITS[u.type]?.isTowRig));
+        let rig: SimUnitState | undefined;
+        for (let i = 0; i < ids.length; i++) {
+          const u = this.unitById.get(ids[i]);
+          if (u && (u.type === 'towrig' || UNITS[u.type]?.isTowRig)) {
+            rig = u;
+            break;
+          }
+        }
         if (!rig || !this.strategy) return false;
         return Boolean(this.strategy.towTarget(rig, p.targetId));
       }
 
       case 'sabotageFactory': {
         const ids = ownUnitIds(p.unitIds ?? p.ids ?? (p.sapperId != null ? [p.sapperId] : []));
-        const sapper = this.units.find((u) => ids.includes(u.id) && (u.type === 'engineer' || u.isEngineer));
-        const bTarget = this.buildings.find((b) => b && b.id === (p.buildingId ?? p.targetId));
+        let sapper: SimUnitState | undefined;
+        for (let i = 0; i < ids.length; i++) {
+          const u = this.unitById.get(ids[i]);
+          if (u && (u.type === 'engineer' || u.isEngineer)) {
+            sapper = u;
+            break;
+          }
+        }
+        const bId = p.buildingId ?? p.targetId;
+        const bTarget = typeof bId === 'number' ? this.buildingById.get(bId) : undefined;
         if (!sapper || !bTarget || !this.strategy) return false;
         return Boolean(this.strategy.sabotageFactory(sapper, bTarget));
       }
@@ -1291,56 +1322,68 @@ export const netCommandsMethods = {
     const crystals = this.crystalSim?.packNet?.() || null;
 
     const mapgenVersion = this.map?.mapgenVersion ?? MAPGEN_VERSION;
-    const fullSnap: NetSnapshot = {
-      mapgenVersion,
-      eventSeq: this._netEventSeq,
-      tick: this.tick,
-      time: r2(this.time),
-      winner: this.winner,
-      winningTeam: this.winningTeam ?? null,
-      winningAlliance: this.winningAlliance ?? null,
-      gameOver: Boolean(this.gameOver),
-      teams,
-      units,
-      buildings,
-      activeSwarms,
-      repairDrones,
-      unitRepairDrones,
-      salvageNodes,
-      scrapFields,
-      crystals,
-      orbitalSats,
-      orbitalSat,
-      reconZones,
-      dayNight: this.dayNight
-        ? {
-            enabled: this.dayNight.enabled,
-            timeOfDay: r2(this.dayNight.timeOfDay),
-            cycleDurationSec: this.dayNight.cycleDurationSec,
-            forceNight: Boolean(this.dayNight.forceNight),
-          }
-        : null,
-      weather: this.weather ? { ...this.weather } : null,
-      mutators: this.mutators ? { ...this.mutators } : null,
-      victoryReason: this.victoryReason || null,
-      relics: this.relics?.packNet?.() || null,
-      caches: this.caches?.packNet?.() || null,
-      worldMechanics: this.worldMechanics?.packNet?.() || null,
-      disasters: this.disasters?.packNet?.() || null,
-      sleepers: this.sleepers?.packNet?.() || null,
-      hazards: this.hazards?.packNet?.() || null,
-      strategy: this.strategy?.packNet?.() || null,
-      events,
-    };
-
     const validBaseline =
       baseline &&
       typeof baseline === 'object' &&
       !(baseline as NetDeltaSnapshot).delta &&
       baseline.mapgenVersion === mapgenVersion;
+
     if (!validBaseline) {
+      const fullSnap: NetSnapshot = {
+        mapgenVersion,
+        eventSeq: this._netEventSeq,
+        tick: this.tick,
+        time: r2(this.time),
+        winner: this.winner,
+        winningTeam: this.winningTeam ?? null,
+        winningAlliance: this.winningAlliance ?? null,
+        gameOver: Boolean(this.gameOver),
+        teams,
+        units,
+        buildings,
+        activeSwarms,
+        repairDrones,
+        unitRepairDrones,
+        salvageNodes,
+        scrapFields,
+        crystals,
+        orbitalSats,
+        orbitalSat,
+        reconZones,
+        dayNight: this.dayNight
+          ? {
+              enabled: this.dayNight.enabled,
+              timeOfDay: r2(this.dayNight.timeOfDay),
+              cycleDurationSec: this.dayNight.cycleDurationSec,
+              forceNight: Boolean(this.dayNight.forceNight),
+            }
+          : null,
+        weather: this.weather ? { ...this.weather } : null,
+        mutators: this.mutators ? { ...this.mutators } : null,
+        victoryReason: this.victoryReason || null,
+        relics: packVersionedSubsystem(this.relics as NetVersionedSubsystem),
+        caches: packVersionedSubsystem(this.caches as NetVersionedSubsystem),
+        worldMechanics: packVersionedSubsystem(this.worldMechanics as NetVersionedSubsystem),
+        disasters: packVersionedSubsystem(this.disasters as NetVersionedSubsystem),
+        sleepers: packVersionedSubsystem(this.sleepers as NetVersionedSubsystem),
+        hazards: packVersionedSubsystem(this.hazards as NetVersionedSubsystem),
+        strategy: packVersionedSubsystem(this.strategy as NetVersionedSubsystem),
+        events,
+      };
       return fullSnap;
     }
+
+    const dayNightSnap = this.dayNight
+      ? {
+          enabled: this.dayNight.enabled,
+          timeOfDay: r2(this.dayNight.timeOfDay),
+          cycleDurationSec: this.dayNight.cycleDurationSec,
+          forceNight: Boolean(this.dayNight.forceNight),
+        }
+      : null;
+    const weatherSnap = this.weather ? { ...this.weather } : null;
+    const mutatorsSnap = this.mutators ? { ...this.mutators } : null;
+    const victoryReasonSnap = this.victoryReason || null;
 
     const unitDiff = diffEntityRows(units, baseline.units);
     const bldDiff = diffEntityRows(buildings, baseline.buildings);
@@ -1354,13 +1397,13 @@ export const netCommandsMethods = {
       mapgenVersion,
       delta: true,
       baseNetSeq: baseline.netSeq ?? 0,
-      eventSeq: fullSnap.eventSeq,
-      tick: fullSnap.tick,
-      time: fullSnap.time,
-      winner: fullSnap.winner,
-      winningTeam: fullSnap.winningTeam,
-      winningAlliance: fullSnap.winningAlliance,
-      gameOver: fullSnap.gameOver,
+      eventSeq: this._netEventSeq,
+      tick: this.tick,
+      time: r2(this.time),
+      winner: this.winner,
+      winningTeam: this.winningTeam ?? null,
+      winningAlliance: this.winningAlliance ?? null,
+      gameOver: Boolean(this.gameOver),
       teams: diffTeams(teams, baseline.teams),
       units: unitDiff.entries,
       buildings: bldDiff.entries,
@@ -1403,19 +1446,41 @@ export const netCommandsMethods = {
     if (!deepEqualJson(orbitalSats, baseline.orbitalSats)) deltaSnap.orbitalSats = orbitalSats;
     if (!deepEqualJson(orbitalSat, baseline.orbitalSat)) deltaSnap.orbitalSat = orbitalSat;
     if (!deepEqualJson(reconZones, baseline.reconZones)) deltaSnap.reconZones = reconZones;
-    if (!deepEqualJson(fullSnap.dayNight, baseline.dayNight)) deltaSnap.dayNight = fullSnap.dayNight;
-    if (!deepEqualJson(fullSnap.weather, baseline.weather)) deltaSnap.weather = fullSnap.weather;
-    if (!deepEqualJson(fullSnap.mutators, baseline.mutators)) deltaSnap.mutators = fullSnap.mutators;
-    if (fullSnap.victoryReason !== baseline.victoryReason) deltaSnap.victoryReason = fullSnap.victoryReason;
-    if (!deepEqualJson(fullSnap.relics, baseline.relics)) deltaSnap.relics = fullSnap.relics;
-    if (!deepEqualJson(fullSnap.caches, baseline.caches)) deltaSnap.caches = fullSnap.caches;
-    if (!deepEqualJson(fullSnap.worldMechanics, baseline.worldMechanics)) {
-      deltaSnap.worldMechanics = fullSnap.worldMechanics;
-    }
-    if (!deepEqualJson(fullSnap.disasters, baseline.disasters)) deltaSnap.disasters = fullSnap.disasters;
-    if (!deepEqualJson(fullSnap.sleepers, baseline.sleepers)) deltaSnap.sleepers = fullSnap.sleepers;
-    if (!deepEqualJson(fullSnap.hazards, baseline.hazards)) deltaSnap.hazards = fullSnap.hazards;
-    if (!deepEqualJson(fullSnap.strategy, baseline.strategy)) deltaSnap.strategy = fullSnap.strategy;
+    if (!deepEqualJson(dayNightSnap, baseline.dayNight)) deltaSnap.dayNight = dayNightSnap;
+    if (!deepEqualJson(weatherSnap, baseline.weather)) deltaSnap.weather = weatherSnap;
+    if (!deepEqualJson(mutatorsSnap, baseline.mutators)) deltaSnap.mutators = mutatorsSnap;
+    if (victoryReasonSnap !== baseline.victoryReason) deltaSnap.victoryReason = victoryReasonSnap;
+
+    const diffVersionedSubsystem = (
+      sys: NetVersionedSubsystem | null | undefined,
+      baseVal: Record<string, unknown> | null | undefined
+    ): Record<string, unknown> | null | undefined => {
+      const tag = baseVal && typeof baseVal === 'object' ? subsystemPackVersionMap.get(baseVal) : undefined;
+      if (tag && tag.sys === sys && typeof sys?._netVer === 'number' && tag.ver === sys._netVer) {
+        return undefined;
+      }
+      const curVal = packVersionedSubsystem(sys);
+      if (!deepEqualJson(curVal, baseVal)) return curVal;
+      return undefined;
+    };
+
+    const relicsDelta = diffVersionedSubsystem(this.relics as NetVersionedSubsystem, baseline.relics);
+    if (relicsDelta !== undefined) deltaSnap.relics = relicsDelta;
+    const cachesDelta = diffVersionedSubsystem(this.caches as NetVersionedSubsystem, baseline.caches);
+    if (cachesDelta !== undefined) deltaSnap.caches = cachesDelta;
+    const worldMechDelta = diffVersionedSubsystem(
+      this.worldMechanics as NetVersionedSubsystem,
+      baseline.worldMechanics
+    );
+    if (worldMechDelta !== undefined) deltaSnap.worldMechanics = worldMechDelta;
+    const disastersDelta = diffVersionedSubsystem(this.disasters as NetVersionedSubsystem, baseline.disasters);
+    if (disastersDelta !== undefined) deltaSnap.disasters = disastersDelta;
+    const sleepersDelta = diffVersionedSubsystem(this.sleepers as NetVersionedSubsystem, baseline.sleepers);
+    if (sleepersDelta !== undefined) deltaSnap.sleepers = sleepersDelta;
+    const hazardsDelta = diffVersionedSubsystem(this.hazards as NetVersionedSubsystem, baseline.hazards);
+    if (hazardsDelta !== undefined) deltaSnap.hazards = hazardsDelta;
+    const strategyDelta = diffVersionedSubsystem(this.strategy as NetVersionedSubsystem, baseline.strategy);
+    if (strategyDelta !== undefined) deltaSnap.strategy = strategyDelta;
 
     return deltaSnap as unknown as NetSnapshot;
   },

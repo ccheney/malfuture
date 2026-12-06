@@ -1022,7 +1022,7 @@ export const netSnapshotApplyMethods = {
               prop.blocksPath = false;
               this.pathfinder.clearPropTiles(prop.blockedTiles);
               this._unlockDemolishedTiles(prop.blockedTiles);
-              this._rebuildCrystalObstructGrid();
+              this._crystalObstructDirty = true;
               this.propsVersion++;
               this.propsDirty = true;
             } else {
@@ -1030,7 +1030,7 @@ export const netSnapshotApplyMethods = {
               prop.hp = 0;
               prop.collapseProgress = 0;
               this._collapsingProps.push(prop);
-              this._rebuildCrystalObstructGrid();
+              this._crystalObstructDirty = true;
               this.propsVersion++;
               this._alertCivilians(prop.x, prop.z, 20);
             }
@@ -1130,6 +1130,7 @@ export const netSnapshotApplyMethods = {
       }
     }
 
+    this._ensureCrystalObstructGrid();
     this._rebuildEntityIndexMaps();
     this._rebuildDiplomacyMatrices();
     this._rebuildUnitSpatialGrid();

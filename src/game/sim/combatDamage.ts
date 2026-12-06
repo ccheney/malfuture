@@ -140,84 +140,44 @@ export const combatDamageMethods = {
   ): void {
     const attackerTeam = attacker?.team !== undefined ? attacker.team : -1;
     const canHitAir = Boolean(weaponInfo?.canHitAir);
-    if (this._unitGridBuiltTick !== this.tick && this.units.length > 0) {
-      this._rebuildUnitSpatialGrid();
-    }
-    const invCell = 1.0 / this._unitGridCellSize;
-    const dim = this._unitGridDim;
-    const maxC = dim - 1;
-    const uSearchR = radius + 2.5;
-    const uMinCx = clamp(Math.floor((wx - uSearchR) * invCell), 0, maxC);
-    const uMaxCx = clamp(Math.floor((wx + uSearchR) * invCell), 0, maxC);
-    const uMinCz = clamp(Math.floor((wz - uSearchR) * invCell), 0, maxC);
-    const uMaxCz = clamp(Math.floor((wz + uSearchR) * invCell), 0, maxC);
-    const matchedUnits = this._aoeUnitsBuf;
-    matchedUnits.length = 0;
-    const unitGrid = canHitAir ? this._unitGridCells : this._unitGridGroundCells;
-    for (let cz = uMinCz; cz <= uMaxCz; cz++) {
-      const rowOff = cz * dim;
-      for (let cx = uMinCx; cx <= uMaxCx; cx++) {
-        const cell = unitGrid[rowOff + cx];
-        for (let i = 0; i < cell.length; i++) {
-          const u = cell[i];
-          if (!u || u.hp <= 0 || u.id === excludeId) continue;
-          if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, u.team)) continue;
-          const lim = radius + u.radius;
-          const dx = u.x - wx;
-          const dz = u.z - wz;
-          if (dx * dx + dz * dz <= lim * lim) {
-            matchedUnits.push(u);
-          }
+    const matchedUnits = this._acquireAoeUnitsBuf();
+    try {
+      this._querySpatialUnits(wx, wz, radius + 2.5, canHitAir, matchedUnits);
+      for (let i = 0; i < matchedUnits.length; i++) {
+        const u = matchedUnits[i];
+        if (!u || u.hp <= 0 || u.id === excludeId) continue;
+        if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, u.team)) continue;
+        const lim = radius + u.radius;
+        const dx = u.x - wx;
+        const dz = u.z - wz;
+        if (dx * dx + dz * dz <= lim * lim) {
+          const d = Math.hypot(dx, dz);
+          const falloff = 1.0 - 0.5 * clamp(d / lim, 0, 1);
+          this._applyWeaponDamage(u, splashDmg * falloff, weaponInfo, attacker);
         }
       }
-    }
-    if (matchedUnits.length > 1) {
-      matchedUnits.sort((a, b) => (a._simIdx ?? 0) - (b._simIdx ?? 0));
-    }
-    for (let i = 0; i < matchedUnits.length; i++) {
-      const u = matchedUnits[i];
-      const d = Math.hypot(u.x - wx, u.z - wz);
-      const falloff = 1.0 - 0.5 * clamp(d / (radius + u.radius), 0, 1);
-      this._applyWeaponDamage(u, splashDmg * falloff, weaponInfo, attacker);
+    } finally {
+      this._releaseAoeUnitsBuf(matchedUnits);
     }
 
-    this._ensureBuildingSpatialGrid();
-    const bSearchR = radius + 5.0;
-    const bMinCx = clamp(Math.floor((wx - bSearchR) * invCell), 0, maxC);
-    const bMaxCx = clamp(Math.floor((wx + bSearchR) * invCell), 0, maxC);
-    const bMinCz = clamp(Math.floor((wz - bSearchR) * invCell), 0, maxC);
-    const bMaxCz = clamp(Math.floor((wz + bSearchR) * invCell), 0, maxC);
-    const bCells = this._bldGridCells;
-    const visitSeq = ++this._bldVisitSeq;
-    const matchedBuildings = this._aoeBuildingsBuf;
-    matchedBuildings.length = 0;
-    for (let cz = bMinCz; cz <= bMaxCz; cz++) {
-      const rowOff = cz * dim;
-      for (let cx = bMinCx; cx <= bMaxCx; cx++) {
-        const cell = bCells[rowOff + cx];
-        for (let i = 0; i < cell.length; i++) {
-          const b = cell[i];
-          if (b._visitSeq === visitSeq) continue;
-          b._visitSeq = visitSeq;
-          if (b.hp <= 0 || b.id === excludeId) continue;
-          if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, b.team)) continue;
-          const lim = radius + Math.max(b.w, b.h);
-          const dx = b.x - wx;
-          const dz = b.z - wz;
-          if (dx * dx + dz * dz <= lim * lim) {
-            matchedBuildings.push(b);
-          }
+    const matchedBuildings = this._acquireAoeBuildingsBuf();
+    try {
+      this._querySpatialBuildings(wx, wz, radius + 5.0, matchedBuildings);
+      for (let i = 0; i < matchedBuildings.length; i++) {
+        const b = matchedBuildings[i];
+        if (!b || b.hp <= 0 || b.id === excludeId) continue;
+        if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, b.team)) continue;
+        const lim = radius + Math.max(b.w, b.h);
+        const dx = b.x - wx;
+        const dz = b.z - wz;
+        if (dx * dx + dz * dz <= lim * lim) {
+          const d = Math.hypot(dx, dz);
+          const falloff = 1.0 - 0.5 * clamp(d / lim, 0, 1);
+          this._applyWeaponDamage(b, splashDmg * falloff, weaponInfo, attacker);
         }
       }
-    }
-    if (matchedBuildings.length > 1) {
-      matchedBuildings.sort((a, b) => (a._simIdx ?? 0) - (b._simIdx ?? 0));
-    }
-    for (let i = 0; i < matchedBuildings.length; i++) {
-      const b = matchedBuildings[i];
-      const d = Math.hypot(b.x - wx, b.z - wz);
-      const falloff = 1.0 - 0.5 * clamp(d / (radius + Math.max(b.w, b.h)), 0, 1);
-      this._applyWeaponDamage(b, splashDmg * falloff, weaponInfo, attacker);
+    } finally {
+      this._releaseAoeBuildingsBuf(matchedBuildings);
     }
     if (canHitAir && this.repairDrones && this.repairDrones.length > 0) {
       for (let i = 0; i < this.repairDrones.length; i++) {
@@ -301,13 +261,14 @@ export const combatDamageMethods = {
   ): void {
     if (!unit || unit.hp <= 0 || amount <= 0) return;
     let finalAmount = amount;
-    if (!meta.isRadiation && this.isUnitBehindFriendlyWall(unit)) {
+    const behindWall = !meta.isRadiation && this.isUnitBehindFriendlyWall(unit);
+    if (behindWall) {
       finalAmount *= 0.7; // -30% damage behind friendly fortress walls/gates
     }
     if (!meta.isRadiation) {
       // Cover field (#112): every hit but radiation; does not stack with wall cover, the stronger applies
       const fieldMult = getCoverDamageMultiplier(this, unit);
-      if (fieldMult < 1) finalAmount *= coverFieldMultiplierAfterWall(fieldMult, this.isUnitBehindFriendlyWall(unit));
+      if (fieldMult < 1) finalAmount *= coverFieldMultiplierAfterWall(fieldMult, behindWall);
     }
     const armorMult =
       (this.relics?.getTeamBonuses?.(unit.team)?.armorMult ?? 1.0) *
@@ -333,7 +294,12 @@ export const combatDamageMethods = {
     unit.hp -= finalAmount;
     unit.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
     unit.selfRepairActive = false;
-    if (!meta.isRadiation && this.unitRepairDrones && this.unitRepairDrones.length > 0) {
+    if (
+      !meta.isRadiation &&
+      (unit._activeMicroDrones ?? 0) > 0 &&
+      this.unitRepairDrones &&
+      this.unitRepairDrones.length > 0
+    ) {
       let nearestDrone = null;
       let nearestDist = (unit.radius || 0.7) + 1.6;
       for (let i = 0; i < this.unitRepairDrones.length; i++) {
@@ -347,6 +313,7 @@ export const combatDamageMethods = {
           nearestDrone = dr;
         }
       }
+      unit._microDronesReturning = true;
       if (nearestDrone) {
         this.damageUnitRepairDrone(nearestDrone, finalAmount * 0.45, attacker);
       }
@@ -569,6 +536,7 @@ export const combatDamageMethods = {
   killBuilding(this: Simulation, building: SimBuildingState, attacker: AttackerLike | null = null): void {
     if (building._deadHandled) return;
     building._deadHandled = true;
+    this._bldSpatialVer++;
     if (attacker && attacker.team !== undefined && this.isEnemyTeam(attacker.team, building.team)) {
       this.stats[attacker.team].kills++;
       attacker.kills = (attacker.kills || 0) + 1;
@@ -715,6 +683,7 @@ export const combatDamageMethods = {
     this._alertCivilians(wx, wz, 18);
 
     let placed = 0;
+    this._ensureCrystalObstructGrid();
     const obstructGrid = this.crystalObstructGrid || (this.pathfinder ? this.pathfinder.propGrid : null);
     for (let dz = -2; dz <= 2 && placed < count; dz++) {
       for (let dx = -2; dx <= 2 && placed < count; dx++) {

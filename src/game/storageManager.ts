@@ -419,8 +419,8 @@ export class StorageManager {
     return removed;
   }
 
-  async _fallbackSaveSlot(slotId: string, payload: SavePayloadLike): Promise<StorageResult> {
-    const json = JSON.stringify(payload);
+  async _fallbackSaveSlot(slotId: string, payload: SavePayloadLike, preEncodedJson?: string): Promise<StorageResult> {
+    const json = preEncodedJson ?? JSON.stringify(payload);
     const { bytes, compressed, uncompressedBytes } = await gzipString(json);
     const meta = buildSlotMeta(slotId, payload, bytes.byteLength, uncompressedBytes, compressed);
 
@@ -630,9 +630,19 @@ export class StorageManager {
 
   async _saveSlotInternal(slotIdRaw: unknown, payload: SavePayloadLike): Promise<StorageResult> {
     const slotId = sanitizeSlotId(slotIdRaw);
+    let preEncodedJson: string | undefined;
     if (this._backend === 'opfs-worker' && this._worker) {
       try {
-        const res = await this._postWorker({ action: 'saveSlot', slotId, payload });
+        preEncodedJson = JSON.stringify(payload);
+        const jsonBytes = new TextEncoder().encode(preEncodedJson);
+        const metaInput: SavePayloadLike = {
+          name: payload?.name,
+          savedAt: payload?.savedAt,
+          summary: payload?.summary ?? null,
+        };
+        const res = await this._postWorker({ action: 'saveSlot', slotId, jsonBytes, metaInput }, 15000, [
+          jsonBytes.buffer,
+        ]);
         if (res?.ok || res?.errorCode === 'QuotaExceededError') {
           return res;
         }
@@ -640,7 +650,7 @@ export class StorageManager {
         this._backend = this._getIndexedDb() ? 'indexeddb' : this._getLocalStorage() ? 'localstorage' : 'memory';
       }
     }
-    return this._fallbackSaveSlot(slotId, payload);
+    return this._fallbackSaveSlot(slotId, payload, preEncodedJson);
   }
 
   async saveSlot(slotId: unknown, payload: SavePayloadLike, options?: { name?: string }): Promise<StorageResult> {
@@ -770,24 +780,38 @@ export class StorageManager {
   async saveReplay(
     replayIdRaw: unknown,
     bytesOrBlob: Uint8Array | ArrayBufferLike | Blob,
-    meta: Record<string, unknown> | null = null
+    meta: Record<string, unknown> | null = null,
+    options?: { transfer?: boolean }
   ): Promise<StorageResult> {
     await this.init();
     const replayId = sanitizeSlotId(replayIdRaw);
-    const rawBytes =
+    const isBlob = Boolean(bytesOrBlob && typeof (bytesOrBlob as Blob).arrayBuffer === 'function');
+    let rawBytes =
       bytesOrBlob instanceof Uint8Array
         ? bytesOrBlob
-        : bytesOrBlob && typeof (bytesOrBlob as Blob).arrayBuffer === 'function'
+        : isBlob
           ? new Uint8Array(await (bytesOrBlob as Blob).arrayBuffer())
           : new Uint8Array(bytesOrBlob as ArrayBufferLike);
 
     if (this._backend === 'opfs-worker' && this._worker) {
       try {
-        const copy = new Uint8Array(rawBytes);
-        const res = await this._postWorker({ action: 'saveReplay', replayId, bytes: copy, meta }, 15000, [copy.buffer]);
+        const canTransferInPlace =
+          (isBlob || Boolean(options?.transfer)) &&
+          rawBytes.buffer instanceof ArrayBuffer &&
+          rawBytes.byteOffset === 0 &&
+          rawBytes.byteLength === rawBytes.buffer.byteLength;
+        const sendBytes = canTransferInPlace ? rawBytes : new Uint8Array(rawBytes);
+        const res = await this._postWorker({ action: 'saveReplay', replayId, bytes: sendBytes, meta }, 15000, [
+          sendBytes.buffer,
+        ]);
         if (res?.ok || res?.errorCode === 'QuotaExceededError') return res;
+        if (canTransferInPlace && isBlob) {
+          rawBytes = new Uint8Array(await (bytesOrBlob as Blob).arrayBuffer());
+        }
       } catch {
-        // Fall through
+        if (isBlob && rawBytes.byteLength === 0) {
+          rawBytes = new Uint8Array(await (bytesOrBlob as Blob).arrayBuffer());
+        }
       }
     }
 

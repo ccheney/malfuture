@@ -292,7 +292,8 @@ export const repairDronesMethods = {
     nearEntity: { x: number; z: number } | null = null
   ): SimUnitState | SimBuildingState | null {
     if (!depot) return null;
-    const counts = new Map<number | string, number>();
+    const counts = this._repairDroneTargetCounts;
+    counts.clear();
     for (let i = 0; i < this.repairDrones.length; i++) {
       const rd = this.repairDrones[i];
       if (!rd || rd.hp <= 0 || rd.phase === 'returning' || rd.targetId == null) continue;
@@ -358,7 +359,8 @@ export const repairDronesMethods = {
     if (!drone || drone._deadHandled) return;
     drone._deadHandled = true;
     drone.hp = 0;
-    const depot = this.buildings.find((b) => b.id === drone.depotId && b.hp > 0);
+    const candDepot = this.buildingById.get(drone.depotId);
+    const depot = candDepot && candDepot.hp > 0 ? candDepot : undefined;
     if (depot) {
       // Do NOT refund droneReserve on destruction so the depot must slowly regenerate lost drones
       depot.droneDeployed = Math.max(0, (depot.droneDeployed || 0) - 1);
@@ -385,11 +387,6 @@ export const repairDronesMethods = {
   _updateRepairDrones(this: Simulation, dt: number): void {
     if (!this.repairDrones || this.repairDrones.length === 0) return;
     const def = BUILDINGS.repairbay || {};
-    const depotMap = new Map<number, SimBuildingState>();
-    for (let i = 0; i < this.buildings.length; i++) {
-      const b = this.buildings[i];
-      if (b && b.hp > 0 && b.type === 'repairbay') depotMap.set(b.id, b);
-    }
 
     for (let i = this.repairDrones.length - 1; i >= 0; i--) {
       const d = this.repairDrones[i];
@@ -398,7 +395,8 @@ export const repairDronesMethods = {
         this.repairDrones.splice(i, 1);
         continue;
       }
-      const depot = depotMap.get(d.depotId);
+      const candDepot = this.buildingById.get(d.depotId);
+      const depot = candDepot && candDepot.hp > 0 && candDepot.type === 'repairbay' ? candDepot : undefined;
       if (!depot) {
         this.killRepairDrone(d, null);
         this.repairDroneById.delete(d.id);
@@ -556,19 +554,26 @@ export const repairDronesMethods = {
     }
     const desiredCount = Math.max(0, Math.min(unit.selfRepairDrones ?? 0, unit.selfRepairDronesMax ?? 0));
     if (desiredCount <= 0) return;
+    const knownCount = unit._activeMicroDrones ?? 0;
+    if (knownCount >= desiredCount && !unit._microDronesReturning) {
+      return;
+    }
 
     let existingSlotMask = 0;
-    for (let i = 0; i < this.unitRepairDrones.length; i++) {
-      const dr = this.unitRepairDrones[i];
-      if (!dr || dr.hp <= 0 || dr.ownerUnitId !== unit.id) continue;
-      dr.slotCount = desiredCount;
-      if (dr.phase === 'returning') {
-        dr.phase = 'darting';
-        dr.phaseTimer = 0.45 + this.rng.next() * 0.45;
-        pickMicroDronePerch(this, unit, dr);
+    if (knownCount > 0) {
+      for (let i = 0; i < this.unitRepairDrones.length; i++) {
+        const dr = this.unitRepairDrones[i];
+        if (!dr || dr.hp <= 0 || dr.ownerUnitId !== unit.id) continue;
+        dr.slotCount = desiredCount;
+        if (dr.phase === 'returning') {
+          dr.phase = 'darting';
+          dr.phaseTimer = 0.45 + this.rng.next() * 0.45;
+          pickMicroDronePerch(this, unit, dr);
+        }
+        existingSlotMask |= 1 << dr.slotIndex;
       }
-      existingSlotMask |= 1 << dr.slotIndex;
     }
+    unit._microDronesReturning = false;
 
     const baseY = (unit.y ?? this.map.getHeightAtWorld(unit.x, unit.z)) + (unit.flying ? 0.3 : 0.48);
     let activeCount = 0;
@@ -614,6 +619,7 @@ export const repairDronesMethods = {
       pickMicroDronePerch(this, unit, drone);
       this.unitRepairDrones.push(drone);
       this.unitRepairDroneById.set(drone.id, drone);
+      unit._activeMicroDrones = (unit._activeMicroDrones || 0) + 1;
       existingSlotMask |= 1 << slot;
       activeCount++;
     }
@@ -643,6 +649,8 @@ export const repairDronesMethods = {
     const owner = this.unitById.get(drone.ownerUnitId);
     if (owner) {
       owner.selfRepairDrones = Math.max(0, (owner.selfRepairDrones ?? 1) - 1);
+      owner._activeMicroDrones = Math.max(0, (owner._activeMicroDrones ?? 1) - 1);
+      owner._microDronesReturning = true;
       if (owner.selfRepairDrones <= 0) {
         owner.selfRepairActive = false;
       }
@@ -661,6 +669,11 @@ export const repairDronesMethods = {
   },
 
   _clearUnitRepairDronesForOwner(this: Simulation, unitId: number, fizzle = true): void {
+    const owner = this.unitById.get(unitId);
+    if (owner) {
+      owner._activeMicroDrones = 0;
+      owner._microDronesReturning = false;
+    }
     if (!this.unitRepairDrones || this.unitRepairDrones.length === 0) return;
     for (let i = this.unitRepairDrones.length - 1; i >= 0; i--) {
       const dr = this.unitRepairDrones[i];
@@ -696,7 +709,13 @@ export const repairDronesMethods = {
     for (let i = this.unitRepairDrones.length - 1; i >= 0; i--) {
       const d = this.unitRepairDrones[i];
       if (!d || d.hp <= 0 || d._deadHandled) {
-        if (d) this.unitRepairDroneById.delete(d.id);
+        if (d) {
+          if (!d._deadHandled) {
+            const o = this.unitById.get(d.ownerUnitId);
+            if (o) o._activeMicroDrones = Math.max(0, (o._activeMicroDrones ?? 1) - 1);
+          }
+          this.unitRepairDroneById.delete(d.id);
+        }
         this.unitRepairDrones.splice(i, 1);
         continue;
       }
@@ -729,6 +748,7 @@ export const repairDronesMethods = {
       if (!canStayOut) {
         d.phase = 'returning';
         d.beamActive = false;
+        owner._microDronesReturning = true;
       }
 
       const ownerY = owner.y ?? this.map.getHeightAtWorld(owner.x, owner.z);
@@ -747,6 +767,7 @@ export const repairDronesMethods = {
           d.yaw = Math.atan2(dx, dz);
         }
         if (dist <= 0.38) {
+          owner._activeMicroDrones = Math.max(0, (owner._activeMicroDrones ?? 1) - 1);
           this.unitRepairDroneById.delete(d.id);
           this.unitRepairDrones.splice(i, 1);
         }
@@ -806,6 +827,7 @@ export const repairDronesMethods = {
         } else {
           d.beamActive = false;
           d.phase = 'returning';
+          owner._microDronesReturning = true;
         }
       } else {
         d.beamActive = false;

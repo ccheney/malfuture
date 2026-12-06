@@ -115,6 +115,7 @@ export const weaponsAndProjectilesMethods = {
         : 1.0;
     if (attacker.kind === 'building' && ambushMult > 1.0) {
       attacker.ambushShotsRemaining = Math.max(0, (attacker.ambushShotsRemaining || 0) - 1);
+      (this.sleepers as { markNetDirty?: () => void } | undefined)?.markNetDirty?.();
     }
     const hazAccMult = this.hazards?.getAccuracyMult?.(attacker) ?? 1.0;
     const dmg =
