@@ -88,6 +88,8 @@ const ENEMY_BUILDING_THREAT: Record<string, number> = {
   turret: 7.0,
   aegis_dome: 6.0,
   wallturret: 5.5,
+  superweapon: 5.0,
+  wonder: 5.0,
   yard: 4.5,
   launchpad: 4.5,
   factory: 3.0,
@@ -104,7 +106,9 @@ const FRIENDLY_BUILDING_CONTROL: Record<string, number> = {
   sam: 8.5,
   sleeper: 8.5,
   turret: 7.0,
+  wonder: 6.0,
   wallturret: 5.5,
+  superweapon: 5.0,
   launchpad: 4.0,
 };
 

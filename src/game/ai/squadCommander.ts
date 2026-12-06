@@ -15,9 +15,10 @@
  */
 
 import { WORLD_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
-import { UNITS } from '../config.js';
+import { UNITS, POWERS } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
+import { AEGIS_SHIELD_MAX_HP, AEGIS_SHIELD_RADIUS } from '../strategySystem.js';
 import type { WeaponDef } from '../types.js';
 import {
   COVER_FIELD_CAPACITY,
@@ -37,9 +38,11 @@ import {
   type AISimulationLike,
   type AITeamState,
   type AIUnitState,
+  type DoomsdayPerceptionIntel,
   type KnownBridge,
   type KnownChoke,
   type KnownCryoLeak,
+  type KnownEnemyBuilding,
   type KnownLandmark,
   type MonolithSiegeContext,
 } from './perception.js';
@@ -97,6 +100,220 @@ export interface ChokeAssignment {
   id: number | string;
   action: 'clear' | 'destroy';
   assignedAt: number;
+}
+
+export interface DoomsdayStrikePlan {
+  x: number;
+  z: number;
+  salvoCount: number;
+  kind: 'exposed_power' | 'exposed_target' | 'weakened_shield' | 'saturation_strike';
+  score: number;
+  strikesNeeded: number;
+  shielded: boolean;
+  targetTypes: string[];
+}
+
+function scoreDoomsdayBuildingValue(b: KnownEnemyBuilding, enemyHasShieldsOrSilo: boolean): number {
+  if (b.type === 'wonder') {
+    const stage = b.wonderStage ?? 1;
+    return 68 + (stage >= 3 ? 35 : stage >= 2 ? 12 : 0);
+  }
+  if (b.type === 'superweapon') return 60;
+  if (b.type === 'power' || b.type === 'geotap') return enemyHasShieldsOrSilo ? 54 : 24;
+  if (b.type === 'tech') return 38;
+  if (b.type === 'launchpad') return 34;
+  if (b.type === 'aegis_dome') return 32;
+  if (b.type === 'yard') return 30;
+  if (b.type === 'factory' || b.type === 'helipad' || b.type === 'repairbay') return 26;
+  if (b.type === 'obelisk' || b.type === 'emptower' || b.type === 'sam' || b.type === 'hive') return 18;
+  return 12;
+}
+
+/**
+ * Evaluates strictly FoW-known enemy buildings for Doomsday Catalyst Strike targeting:
+ *  - Never fires into unscouted Fog of War.
+ *  - Never wastes single strikes on active full-HP `aegis_dome` bubbles.
+ *  - Prioritizes exposed `power`/`geotap` plants to brown out domes, or unshielded `superweapon`/`wonder` targets.
+ *  - Synchronizes `2+` charged Catalyst Cannons for a saturation strike when shielded clusters can be overloaded.
+ */
+export function evaluateDoomsdayCatalystStrike(
+  knownBuildings: KnownEnemyBuilding[],
+  readyCannons: number,
+  doomsdayIntel: DoomsdayPerceptionIntel | null | undefined,
+  home: { x: number; z: number },
+  isAllyFn: (teamA: number, teamB: number) => boolean,
+  pendingStrikes: ReadonlyArray<{ team: number; x: number; z: number }> = [],
+  team = 1
+): DoomsdayStrikePlan | null {
+  if (readyCannons <= 0 || knownBuildings.length === 0) return null;
+
+  const strikeRadius = POWERS.catalyst_strike?.radius ?? 7.5;
+  const baseDmg = POWERS.catalyst_strike?.damage ?? 420;
+  const domeRadius = AEGIS_SHIELD_RADIUS;
+  const domeRadiusSq = domeRadius * domeRadius;
+
+  const enemyLowPowerByTeam = new Map<number, boolean>();
+  if (doomsdayIntel?.globalTelemetry && Array.isArray(doomsdayIntel.enemies)) {
+    for (let i = 0; i < doomsdayIntel.enemies.length; i++) {
+      const e = doomsdayIntel.enemies[i];
+      enemyLowPowerByTeam.set(e.team, Boolean(e.lowPower));
+    }
+  }
+
+  const activeDomes: KnownEnemyBuilding[] = [];
+  const enemyHasShieldsOrSilo = new Set<number>();
+  for (let i = 0; i < knownBuildings.length; i++) {
+    const b = knownBuildings[i];
+    if (!b) continue;
+    if (b.type === 'aegis_dome' || b.type === 'superweapon' || b.type === 'wonder') {
+      enemyHasShieldsOrSilo.add(b.team);
+    }
+    if (b.type !== 'aegis_dome') continue;
+    if (b.poweredOff || b.empDisabled || enemyLowPowerByTeam.get(b.team)) continue;
+    const shieldHp = b.shieldHpEst ?? b.maxShieldHp ?? AEGIS_SHIELD_MAX_HP;
+    if (shieldHp > 0) activeDomes.push(b);
+  }
+
+  // Generate candidate aim points: every known building center + pairwise midpoints for saturation splash
+  const candidates: Array<{ x: number; z: number }> = [];
+  for (let i = 0; i < knownBuildings.length; i++) {
+    const a = knownBuildings[i];
+    candidates.push({ x: a.x, z: a.z });
+    for (let j = i + 1; j < knownBuildings.length; j++) {
+      const b = knownBuildings[j];
+      if (!isAllyFn(a.team, b.team)) continue;
+      if (dist2D(a.x, a.z, b.x, b.z) <= 16.0) {
+        candidates.push({ x: (a.x + b.x) * 0.5, z: (a.z + b.z) * 0.5 });
+      }
+    }
+  }
+
+  const domeById = new Map<number, KnownEnemyBuilding>();
+  for (let i = 0; i < activeDomes.length; i++) {
+    domeById.set(activeDomes[i].id, activeDomes[i]);
+  }
+
+  let bestPlan: DoomsdayStrikePlan | null = null;
+  const domeDrainPerStrike = new Map<number, number>();
+
+  for (let ci = 0; ci < candidates.length; ci++) {
+    const cx = candidates[ci].x;
+    const cz = candidates[ci].z;
+
+    let alreadyInbound = false;
+    for (let pi = 0; pi < pendingStrikes.length; pi++) {
+      const ps = pendingStrikes[pi];
+      if (ps && ps.team === team && dist2D(ps.x, ps.z, cx, cz) <= strikeRadius) {
+        alreadyInbound = true;
+        break;
+      }
+    }
+    if (alreadyInbound) continue;
+
+    domeDrainPerStrike.clear();
+    let unshieldedValue = 0;
+    let shieldedValue = 0;
+    let hasExposedPower = false;
+    let maxExposedPowerHp = 0;
+    const targetTypes: string[] = [];
+
+    for (let bi = 0; bi < knownBuildings.length; bi++) {
+      const b = knownBuildings[bi];
+      const bRadius = Math.max(b.w || 2, b.h || 2) * 0.8;
+      const lim = strikeRadius + bRadius;
+      const d = dist2D(b.x, b.z, cx, cz);
+      if (d > lim) continue;
+
+      targetTypes.push(b.type);
+      const dmg = baseDmg * (1.0 - 0.35 * clamp(d / lim, 0, 1));
+      const val = scoreDoomsdayBuildingValue(b, enemyHasShieldsOrSilo.has(b.team));
+
+      // Mirror absorbDomeDamage: pick covering active dome with highest shield pool
+      let bestDome: KnownEnemyBuilding | null = null;
+      let bestPool = 0;
+      for (let di = 0; di < activeDomes.length; di++) {
+        const dome = activeDomes[di];
+        if (!isAllyFn(dome.team, b.team)) continue;
+        const dSq = b.id === dome.id ? 0 : distSq2D(b.x, b.z, dome.x, dome.z);
+        if (dSq > domeRadiusSq) continue;
+        const pool = dome.shieldHpEst ?? dome.maxShieldHp ?? AEGIS_SHIELD_MAX_HP;
+        if (pool > bestPool) {
+          bestPool = pool;
+          bestDome = dome;
+        }
+      }
+
+      if (bestDome) {
+        domeDrainPerStrike.set(bestDome.id, (domeDrainPerStrike.get(bestDome.id) || 0) + dmg);
+        shieldedValue += val * (dmg / baseDmg);
+      } else {
+        unshieldedValue += val * (dmg / baseDmg);
+        if (b.type === 'power' || b.type === 'geotap') {
+          hasExposedPower = true;
+          if (b.hpEst > maxExposedPowerHp) maxExposedPowerHp = b.hpEst;
+        }
+      }
+    }
+
+    if (targetTypes.length === 0) continue;
+
+    const distPenalty = dist2D(cx, cz, home.x, home.z) * 0.03;
+
+    if (unshieldedValue >= 18) {
+      const hasStrategicPowerTarget =
+        hasExposedPower &&
+        knownBuildings.some((b) => (b.type === 'power' || b.type === 'geotap') && enemyHasShieldsOrSilo.has(b.team));
+      const kind: DoomsdayStrikePlan['kind'] = hasStrategicPowerTarget ? 'exposed_power' : 'exposed_target';
+      const salvoCount =
+        kind === 'exposed_power' && readyCannons >= 2 && maxExposedPowerHp > 410 && maxExposedPowerHp <= 820 ? 2 : 1;
+      const score = unshieldedValue + (kind === 'exposed_power' ? 20 : 0) - distPenalty;
+      if (!bestPlan || score > bestPlan.score) {
+        bestPlan = {
+          x: cx,
+          z: cz,
+          salvoCount,
+          kind,
+          score,
+          strikesNeeded: salvoCount,
+          shielded: false,
+          targetTypes,
+        };
+      }
+      continue;
+    }
+
+    if (shieldedValue > 0 && domeDrainPerStrike.size > 0) {
+      let strikesNeeded = 1;
+      for (const [domeId, drain] of domeDrainPerStrike.entries()) {
+        const dome = domeById.get(domeId);
+        const pool = dome?.shieldHpEst ?? dome?.maxShieldHp ?? AEGIS_SHIELD_MAX_HP;
+        const needed = Math.ceil((pool + 40) / Math.max(1, drain));
+        if (needed > strikesNeeded) strikesNeeded = needed;
+      }
+
+      // Never waste single strikes (or undersized salvos) against active full-HP Aegis Domes
+      if (strikesNeeded > readyCannons) continue;
+      if (strikesNeeded >= 2 && readyCannons < 2) continue;
+
+      const kind: DoomsdayStrikePlan['kind'] = strikesNeeded <= 1 ? 'weakened_shield' : 'saturation_strike';
+      const score =
+        shieldedValue * (kind === 'saturation_strike' ? 0.92 : 0.96) - (strikesNeeded - 1) * 4 - distPenalty;
+      if (!bestPlan || score > bestPlan.score) {
+        bestPlan = {
+          x: cx,
+          z: cz,
+          salvoCount: strikesNeeded,
+          kind,
+          score,
+          strikesNeeded,
+          shielded: true,
+          targetTypes,
+        };
+      }
+    }
+  }
+
+  return bestPlan;
 }
 
 export interface ReserveCheckOptions {
@@ -296,6 +513,7 @@ export class AISquadCommander {
   vaultCooldown: number;
   flankCooldown: number;
   sapperCooldown: number;
+  doomsdayRaidCooldown: number;
   stagingTicks: number;
   lastWaveIds: Set<number>;
   scoutingUnitIds: Set<number>;
@@ -321,6 +539,7 @@ export class AISquadCommander {
   relayAvoidUntil: Map<number, number>;
   _exploreLandmarks: ExploreLandmark[] | null;
   _visitedSectors: Map<string, number>;
+  _reconSweepHistory: Map<string, number>;
   _liveUnitsMap: Map<number, AIUnitState>;
   _myBuildingsBuf: AIBuildingState[];
   _myUnitsBuf: AIUnitState[];
@@ -354,6 +573,7 @@ export class AISquadCommander {
     this.vaultCooldown = 0;
     this.flankCooldown = 0;
     this.sapperCooldown = 0;
+    this.doomsdayRaidCooldown = 0;
     this.stagingTicks = 0;
     this.lastWaveIds = new Set();
 
@@ -381,6 +601,7 @@ export class AISquadCommander {
 
     this._exploreLandmarks = null;
     this._visitedSectors = new Map();
+    this._reconSweepHistory = new Map();
     this._liveUnitsMap = new Map();
     this._myBuildingsBuf = [];
     this._myUnitsBuf = [];
@@ -438,6 +659,9 @@ export class AISquadCommander {
     const role = teamState?.siegeRole || getMonolithSiegeContext(this.sim, this.team)?.role;
     if (this.sim?.gameMode === 'monolith_siege' && role === 'attacker') {
       return Math.min(eff, this.difficulty === 'easy' ? 60 : 24);
+    }
+    if (this.sim?.gameMode === 'superweapon_race') {
+      return Math.min(eff, this.difficulty === 'easy' ? 75 : 25);
     }
     return eff;
   }
@@ -810,6 +1034,7 @@ export class AISquadCommander {
     this.vaultCooldown = Math.max(0, this.vaultCooldown - dt);
     this.flankCooldown = Math.max(0, this.flankCooldown - dt);
     this.sapperCooldown = Math.max(0, this.sapperCooldown - dt);
+    this.doomsdayRaidCooldown = Math.max(0, this.doomsdayRaidCooldown - dt);
 
     const myBuildings = this._myBuildingsBuf;
     myBuildings.length = 0;
@@ -905,7 +1130,8 @@ export class AISquadCommander {
     // 13b. Idle infantry stand in an explored cover field within reach of home (FoW- & sceneRules-gated)
     this._handleCoverPositioning(myUnits, fog, perceptionSnap, home);
 
-    // 14. Hover Skimmer & Gunship water/flank-corridor raids
+    // 14. Hover Skimmer & Gunship water/flank-corridor raids (+ Doomsday power-sniping & EMP dome-breaker raids)
+    this._handleDoomsdayRaids(teamState, myUnits, perceptionSnap, influenceMap, home);
     this._handleFlankingRaids(teamState, myUnits, perceptionSnap, influenceMap, home);
 
     // 15. Strict Zero-Trickle offensive attack waves
@@ -1677,12 +1903,19 @@ export class AISquadCommander {
 
     const hasCompleted = (type: string): boolean =>
       myBuildings.some((b) => b.type === type && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff);
+    const dd = perceptionSnap?.doomsdayIntel;
+    const doomsdayActive = Boolean(dd?.active || this.sim?.gameMode === 'superweapon_race');
 
-    // 3. Recon Sweep on unexplored sector / inferred enemy base / contested relay
+    // 3. Recon Sweep on unexplored sector / inferred enemy base / contested relay (or Cold-War silo/power recon)
     if (hasCompleted('radar') && (teamState.powerCooldowns.recon_sweep || 0) <= 0 && (this.sim.time || 0) >= 18) {
-      const tgt = this._pickReconTarget(fog, perceptionSnap, home, true);
+      const tgt = doomsdayActive
+        ? this._pickDoomsdayReconTarget(fog, perceptionSnap, home)
+        : this._pickReconTarget(fog, perceptionSnap, home, true);
       if (tgt) {
-        this.sim.castPower?.(this.team, 'recon_sweep', tgt.x, tgt.z);
+        if (this.sim.castPower?.(this.team, 'recon_sweep', tgt.x, tgt.z)) {
+          const key = `${Math.round(tgt.x / 10) * 10},${Math.round(tgt.z / 10) * 10}`;
+          this._reconSweepHistory.set(key, this.sim.time || 0);
+        }
       }
     }
 
@@ -1712,72 +1945,95 @@ export class AISquadCommander {
       }
     }
 
-    // 5. Catalyst Strike on highest-value known enemy buildings (or dense scouted wall/defense clusters in Monolith Siege)
-    if (
-      hasCompleted('superweapon') &&
-      !teamState.lowPower &&
-      (teamState.powerCooldowns.catalyst_strike || 0) <= 0 &&
-      (this.sim.time || 0) >= 75
-    ) {
+    // 5. Catalyst Strike on highest-value known enemy buildings
+    //    In Doomsday Protocol: avoid wasting single strikes on active Aegis Domes; snipe exposed power or fire 2+ saturation salvo
+    if (hasCompleted('superweapon') && !teamState.lowPower) {
       const knownBlds = toArray(perceptionSnap?.knownEnemyBuildings);
-      let bestPos: { x: number; z: number } | null = null;
-      let bestScore = -Infinity;
-      if (siegeRole === 'attacker' && knownBlds.length > 0) {
-        const strikeR = 7.5;
-        for (let i = 0; i < knownBlds.length; i++) {
-          const center = knownBlds[i];
-          let clusterScore = 0;
-          for (let j = 0; j < knownBlds.length; j++) {
-            const b = knownBlds[j];
-            if (dist2D(center.x, center.z, b.x, b.z) > strikeR) continue;
-            clusterScore +=
-              b.type === 'aegis_dome' || b.type === 'obelisk' || b.type === 'repairbay'
-                ? 28
-                : b.type === 'yard' || b.type === 'tech' || b.type === 'factory' || b.type === 'superweapon'
-                  ? 30
-                  : b.type === 'turret' || b.type === 'sam' || b.type === 'emptower' || b.type === 'hive'
-                    ? 20
-                    : b.type === 'wallturret'
-                      ? 16
-                      : b.type === 'wall' || b.type === 'wallgate'
-                        ? 9
-                        : 10;
-          }
-          for (let ui = 0; ui < visibleUnits.length; ui++) {
-            if (dist2D(center.x, center.z, visibleUnits[ui].x, visibleUnits[ui].z) <= strikeR) {
-              clusterScore += 6;
+      if (doomsdayActive) {
+        const ownTel = this.sim.doomsday?.getState?.(this.team)?.teams?.find((t) => t.team === this.team);
+        const readyCannons = ownTel?.readyCannonCount ?? dd?.ownReadyCannonCount ?? 0;
+        if (readyCannons > 0 && (teamState.powerCooldowns.catalyst_strike || 0) <= 0) {
+          const plan = evaluateDoomsdayCatalystStrike(
+            knownBlds,
+            readyCannons,
+            dd,
+            home,
+            (a, b) => {
+              if (a === b) return true;
+              if (typeof this.sim?.isAllyTeam === 'function') return Boolean(this.sim.isAllyTeam(a, b));
+              const ta = this.sim?.teams?.[a]?.allianceTeam;
+              const tb = this.sim?.teams?.[b]?.allianceTeam;
+              return ta !== undefined && tb !== undefined && ta === tb;
+            },
+            this.sim.doomsday?.pendingStrikes || [],
+            this.team
+          );
+          if (plan) {
+            for (let s = 0; s < plan.salvoCount; s++) {
+              if (!this.sim.castPower?.(this.team, 'catalyst_strike', plan.x, plan.z)) break;
             }
           }
-          const score = clusterScore - dist2D(center.x, center.z, home.x, home.z) * 0.04;
-          if (score > bestScore) {
-            bestScore = score;
-            bestPos = center;
+        }
+      } else if ((teamState.powerCooldowns.catalyst_strike || 0) <= 0 && (this.sim.time || 0) >= 75) {
+        let bestPos: { x: number; z: number } | null = null;
+        let bestScore = -Infinity;
+        if (siegeRole === 'attacker' && knownBlds.length > 0) {
+          const strikeR = 7.5;
+          for (let i = 0; i < knownBlds.length; i++) {
+            const center = knownBlds[i];
+            let clusterScore = 0;
+            for (let j = 0; j < knownBlds.length; j++) {
+              const b = knownBlds[j];
+              if (dist2D(center.x, center.z, b.x, b.z) > strikeR) continue;
+              clusterScore +=
+                b.type === 'aegis_dome' || b.type === 'obelisk' || b.type === 'repairbay'
+                  ? 28
+                  : b.type === 'yard' || b.type === 'tech' || b.type === 'factory' || b.type === 'superweapon'
+                    ? 30
+                    : b.type === 'turret' || b.type === 'sam' || b.type === 'emptower' || b.type === 'hive'
+                      ? 20
+                      : b.type === 'wallturret'
+                        ? 16
+                        : b.type === 'wall' || b.type === 'wallgate'
+                          ? 9
+                          : 10;
+            }
+            for (let ui = 0; ui < visibleUnits.length; ui++) {
+              if (dist2D(center.x, center.z, visibleUnits[ui].x, visibleUnits[ui].z) <= strikeR) {
+                clusterScore += 6;
+              }
+            }
+            const score = clusterScore - dist2D(center.x, center.z, home.x, home.z) * 0.04;
+            if (score > bestScore) {
+              bestScore = score;
+              bestPos = center;
+            }
+          }
+        } else {
+          for (let i = 0; i < knownBlds.length; i++) {
+            const b = knownBlds[i];
+            const val =
+              b.type === 'superweapon' || b.type === 'wonder'
+                ? 45
+                : b.type === 'tech'
+                  ? 35
+                  : b.type === 'launchpad'
+                    ? 32
+                    : b.type === 'factory' || b.type === 'helipad'
+                      ? 28
+                      : b.type === 'yard'
+                        ? 24
+                        : 12;
+            const score = val - dist2D(b.x, b.z, home.x, home.z) * 0.05;
+            if (score > bestScore) {
+              bestScore = score;
+              bestPos = b;
+            }
           }
         }
-      } else {
-        for (let i = 0; i < knownBlds.length; i++) {
-          const b = knownBlds[i];
-          const val =
-            b.type === 'superweapon' || b.type === 'wonder'
-              ? 45
-              : b.type === 'tech'
-                ? 35
-                : b.type === 'launchpad'
-                  ? 32
-                  : b.type === 'factory' || b.type === 'helipad'
-                    ? 28
-                    : b.type === 'yard'
-                      ? 24
-                      : 12;
-          const score = val - dist2D(b.x, b.z, home.x, home.z) * 0.05;
-          if (score > bestScore) {
-            bestScore = score;
-            bestPos = b;
-          }
+        if (bestPos) {
+          this.sim.castPower?.(this.team, 'catalyst_strike', bestPos.x, bestPos.z);
         }
-      }
-      if (bestPos) {
-        this.sim.castPower?.(this.team, 'catalyst_strike', bestPos.x, bestPos.z);
       }
     }
 
@@ -2114,7 +2370,10 @@ export class AISquadCommander {
 
       if (isDefender) continue;
 
-      // 6. Attacker Sappers capture breached Citadel buildings when supported (strictly via knownEnemyBuildings)
+      // 6. Attacker Sappers capture breached Citadel buildings; Doomsday Sappers infiltrate power/domes/silos
+      const doomsdayActive = Boolean(
+        perceptionSnap?.doomsdayIntel?.active || this.sim?.gameMode === 'superweapon_race'
+      );
       if (isAttacker && captureCandidates.length > 0) {
         captureCandidates.sort((a, b) => {
           const prio = (t: string): number =>
@@ -2139,6 +2398,44 @@ export class AISquadCommander {
         if (capTarget) {
           this.sim.issueEngineerAction?.([sapper.id], capTarget.id);
           continue;
+        }
+      } else if (doomsdayActive && knownEnemyBlds.length > 0) {
+        const doomsdayTargets = knownEnemyBlds.filter(
+          (b) =>
+            b.type === 'power' ||
+            b.type === 'geotap' ||
+            b.type === 'aegis_dome' ||
+            b.type === 'superweapon' ||
+            b.type === 'wonder'
+        );
+        if (doomsdayTargets.length > 0) {
+          const hasEnemyShield = knownEnemyBlds.some((b) => b.type === 'aegis_dome');
+          doomsdayTargets.sort((a, b) => {
+            const prio = (t: string): number =>
+              t === 'power' || t === 'geotap'
+                ? hasEnemyShield
+                  ? 55
+                  : 32
+                : t === 'aegis_dome'
+                  ? 48
+                  : t === 'superweapon' || t === 'wonder'
+                    ? 46
+                    : 20;
+            return (
+              dist2D(sapper.x, sapper.z, a.x, a.z) -
+              prio(a.type) -
+              (dist2D(sapper.x, sapper.z, b.x, b.z) - prio(b.type))
+            );
+          });
+          const capTarget = doomsdayTargets.find((tb) => {
+            const nearAlly = myUnits.some((u) => isCombatUnit(u) && dist2D(u.x, u.z, tb.x, tb.z) < 18);
+            const threat = influenceMap?.sample?.('threat', tb.x, tb.z) || 0;
+            return nearAlly || threat < 5.5;
+          });
+          if (capTarget) {
+            this.sim.issueEngineerAction?.([sapper.id], capTarget.id);
+            continue;
+          }
         }
       }
 
@@ -2314,6 +2611,102 @@ export class AISquadCommander {
       }
     }
     return stalest;
+  }
+
+  _pickDoomsdayReconTarget(
+    fog: AIFogLike | null,
+    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
+    home: { x: number; z: number }
+  ): ExploreLandmark | null {
+    const now = this.sim?.time || 0;
+    const isRecentlyScanned = (x: number, z: number, cooldownSec = 24): boolean => {
+      const key = `${Math.round(x / 10) * 10},${Math.round(z / 10) * 10}`;
+      const last = this._reconSweepHistory.get(key) ?? -Infinity;
+      return now - last < cooldownSec;
+    };
+
+    // 1. Unexplored enemy spawns / inferred bases first (strictly FoW-gated)
+    const inferred = [...(perceptionSnap?.inferredEnemyBases || []), ...(perceptionSnap?.inferredEnemySpawns || [])];
+    for (let i = 0; i < inferred.length; i++) {
+      const sp = inferred[i];
+      if (!sp || !Number.isFinite(sp.x) || !Number.isFinite(sp.z)) continue;
+      if (dist2D(sp.x, sp.z, home.x, home.z) < 32) continue;
+      if (isRecentlyScanned(sp.x, sp.z, 26)) continue;
+      if (!fog || typeof fog.isWorldExplored !== 'function' || !fog.isWorldExplored(sp.x, sp.z)) {
+        return { x: sp.x, z: sp.z, kind: 'doomsday_spawn' };
+      }
+    }
+
+    // 2. If enemy has unrevealed silos/wonders or we lack silo/power intel, sweep unexplored perimeter around inferred/known enemy bases
+    const dd = perceptionSnap?.doomsdayIntel;
+    const knownBlds = toArray(perceptionSnap?.knownEnemyBuildings);
+    const needTargetIntel =
+      Boolean(dd?.enemyHasUnrevealedSuperweapon) ||
+      knownBlds.filter((b) => b.type === 'superweapon' || b.type === 'power' || b.type === 'wonder').length === 0;
+    if (needTargetIntel) {
+      const anchors: Array<{ x: number; z: number }> = [];
+      for (let i = 0; i < inferred.length; i++) {
+        if (dist2D(inferred[i].x, inferred[i].z, home.x, home.z) >= 32) {
+          anchors.push(inferred[i]);
+        }
+      }
+      for (let i = 0; i < knownBlds.length; i++) {
+        if (knownBlds[i].isYard || knownBlds[i].type === 'refinery') {
+          anchors.push(knownBlds[i]);
+          break;
+        }
+      }
+      const offsets: Array<[number, number]> = [
+        [20, 0],
+        [-20, 0],
+        [0, 20],
+        [0, -20],
+        [16, 16],
+        [-16, -16],
+        [16, -16],
+        [-16, 16],
+      ];
+      for (let ai = 0; ai < anchors.length; ai++) {
+        const anc = anchors[ai];
+        for (let oi = 0; oi < offsets.length; oi++) {
+          const sx = clamp(anc.x + offsets[oi][0], 14, WORLD_SIZE - 14);
+          const sz = clamp(anc.z + offsets[oi][1], 14, WORLD_SIZE - 14);
+          if (isRecentlyScanned(sx, sz, 24)) continue;
+          if (!fog || typeof fog.isWorldExplored !== 'function' || !fog.isWorldExplored(sx, sz)) {
+            return { x: sx, z: sz, kind: 'doomsday_perimeter' };
+          }
+        }
+      }
+    }
+
+    // 3. Refresh stale vision on known enemy domes / superweapons / wonders / power to verify live shield & power state
+    if (knownBlds.length > 0) {
+      let stalest: KnownEnemyBuilding | null = null;
+      let oldestSeen = Infinity;
+      for (let i = 0; i < knownBlds.length; i++) {
+        const b = knownBlds[i];
+        if (
+          b.type !== 'aegis_dome' &&
+          b.type !== 'superweapon' &&
+          b.type !== 'wonder' &&
+          b.type !== 'power' &&
+          b.type !== 'geotap'
+        ) {
+          continue;
+        }
+        if (isRecentlyScanned(b.x, b.z, 22)) continue;
+        if (fog && typeof fog.isWorldVisible === 'function' && fog.isWorldVisible(b.x, b.z)) continue;
+        if (b.lastSeen < oldestSeen) {
+          oldestSeen = b.lastSeen;
+          stalest = b;
+        }
+      }
+      if (stalest && now - oldestSeen > 10) {
+        return { x: stalest.x, z: stalest.z, kind: 'doomsday_refresh' };
+      }
+    }
+
+    return this._pickReconTarget(fog, perceptionSnap, home, true);
   }
 
   _handleScouting(
@@ -3452,6 +3845,127 @@ export class AISquadCommander {
     return null;
   }
 
+  _handleDoomsdayRaids(
+    _teamState: AITeamState,
+    myUnits: AIUnitState[],
+    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
+    influenceMap: AIInfluenceMap | null | undefined,
+    home: { x: number; z: number }
+  ): void {
+    const dd = perceptionSnap?.doomsdayIntel;
+    const doomsdayActive = Boolean(dd?.active || this.sim?.gameMode === 'superweapon_race');
+    if (!doomsdayActive || this.difficulty === 'easy' || this.doomsdayRaidCooldown > 0 || perceptionSnap?.underAttack) {
+      return;
+    }
+
+    const knownBlds = toArray(perceptionSnap?.knownEnemyBuildings);
+    if (knownBlds.length === 0) return;
+
+    const enemyShieldDomes = knownBlds.filter((b) => b.type === 'aegis_dome');
+    const enemyPower = knownBlds.filter((b) => b.type === 'power' || b.type === 'geotap');
+    const enemyStrategic = knownBlds.filter((b) => b.type === 'superweapon' || b.type === 'wonder');
+    if (enemyShieldDomes.length === 0 && enemyPower.length === 0 && enemyStrategic.length === 0) return;
+
+    const isShieldedByActiveDome = (b: KnownEnemyBuilding): boolean =>
+      enemyShieldDomes.some(
+        (d) =>
+          !d.poweredOff &&
+          !d.empDisabled &&
+          (d.shieldHpEst ?? d.maxShieldHp ?? AEGIS_SHIELD_MAX_HP) > 0 &&
+          (d.id === b.id || dist2D(b.x, b.z, d.x, d.z) <= AEGIS_SHIELD_RADIUS)
+      );
+
+    // 1. Gunship Power-Sniping Wing (flies over walls/terrain to snipe exposed power plants or unshielded silos)
+    const idleGunships = myUnits.filter(
+      (u) => u.type === 'gunship' && u.state === 'IDLE' && u.hasRelicId == null && !this._isUnitReserved(u.id)
+    );
+    const powerOrSiloTargets = [...enemyPower, ...enemyStrategic].sort((a, b) => {
+      const unshieldedA = isShieldedByActiveDome(a) ? 0 : -40;
+      const unshieldedB = isShieldedByActiveDome(b) ? 0 : -40;
+      const threatA = (influenceMap?.sample?.('threat', a.x, a.z) || 0) * 3;
+      const threatB = (influenceMap?.sample?.('threat', b.x, b.z) || 0) * 3;
+      return (
+        unshieldedA +
+        threatA +
+        dist2D(home.x, home.z, a.x, a.z) * 0.25 -
+        (unshieldedB + threatB + dist2D(home.x, home.z, b.x, b.z) * 0.25)
+      );
+    });
+
+    if (idleGunships.length >= 2 && powerOrSiloTargets.length > 0) {
+      const target = powerOrSiloTargets[0];
+      const raidWing = idleGunships.slice(0, Math.min(4, idleGunships.length));
+      const ids = raidWing.map((u) => u.id);
+      const waypoint = this._findWaterOrFlankWaypoint(home, target, influenceMap, perceptionSnap);
+      const now = this.sim.time || 0;
+      this.doomsdayRaidCooldown = 28;
+      for (let i = 0; i < raidWing.length; i++) {
+        this.flankAssignments.set(raidWing[i].id, {
+          targetX: target.x,
+          targetZ: target.z,
+          waypointX: waypoint?.x ?? target.x,
+          waypointZ: waypoint?.z ?? target.z,
+          assignedAt: now,
+        });
+      }
+      if (waypoint && dist2D(raidWing[0].x, raidWing[0].z, target.x, target.z) > 22) {
+        this.sim.issueMove?.(ids, waypoint.x, waypoint.z, { attackMove: false });
+        this.sim.issueMove?.(ids, target.x, target.z, { attackMove: true, queue: true });
+      } else {
+        this.sim.issueAttack?.(ids, target.id);
+      }
+      return;
+    }
+
+    // 2. EMP Disruptor + Escort Dome-Breaker Strike Team (disables active Aegis Domes or snipes power)
+    const idleEmps = myUnits.filter(
+      (u) => u.type === 'empwalker' && u.state === 'IDLE' && u.hasRelicId == null && !this._isUnitReserved(u.id)
+    );
+    if (idleEmps.length === 0) return;
+
+    const activeDomeTarget = enemyShieldDomes.find((d) => !d.poweredOff && !d.empDisabled);
+    const empTarget = activeDomeTarget || powerOrSiloTargets[0];
+    if (!empTarget) return;
+
+    const idleEscorts = myUnits.filter(
+      (u) =>
+        isCombatUnit(u) &&
+        u.id !== idleEmps[0].id &&
+        u.type !== 'scout' &&
+        u.state === 'IDLE' &&
+        u.hasRelicId == null &&
+        !this._isUnitReserved(u.id)
+    );
+    if (idleEscorts.length < 2) return;
+
+    const totalIdleCombat = myUnits.filter(
+      (u) => isCombatUnit(u) && u.state === 'IDLE' && u.hasRelicId == null && !this._isUnitReserved(u.id)
+    ).length;
+    if (totalIdleCombat - 3 < Math.min(2, this.garrisonReserve)) return;
+
+    idleEscorts.sort((a, b) => dist2D(a.x, a.z, empTarget.x, empTarget.z) - dist2D(b.x, b.z, empTarget.x, empTarget.z));
+    const strikeTeam = [idleEmps[0], ...idleEscorts.slice(0, Math.min(4, idleEscorts.length))];
+    const ids = strikeTeam.map((u) => u.id);
+    const waypoint = this._findWaterOrFlankWaypoint(home, empTarget, influenceMap, perceptionSnap);
+    const now = this.sim.time || 0;
+    this.doomsdayRaidCooldown = 30;
+    for (let i = 0; i < strikeTeam.length; i++) {
+      this.flankAssignments.set(strikeTeam[i].id, {
+        targetX: empTarget.x,
+        targetZ: empTarget.z,
+        waypointX: waypoint?.x ?? empTarget.x,
+        waypointZ: waypoint?.z ?? empTarget.z,
+        assignedAt: now,
+      });
+    }
+    if (waypoint && dist2D(idleEmps[0].x, idleEmps[0].z, empTarget.x, empTarget.z) > 26) {
+      this.sim.issueMove?.(ids, waypoint.x, waypoint.z, { attackMove: false });
+      this.sim.issueMove?.(ids, empTarget.x, empTarget.z, { attackMove: true, queue: true });
+    } else {
+      this.sim.issueMove?.(ids, empTarget.x, empTarget.z, { attackMove: true });
+    }
+  }
+
   _handleFlankingRaids(
     teamState: AITeamState,
     myUnits: AIUnitState[],
@@ -3688,7 +4202,33 @@ export class AISquadCommander {
         knownHarvesters.sort((a, b) => dist2D(a.x, a.z, cx, cz) - dist2D(b.x, b.z, cx, cz));
         target = knownHarvesters[0];
       } else if (knownBuildings.length > 0) {
-        if (siegeRole === 'attacker') {
+        const doomsdayActive = Boolean(
+          perceptionSnap?.doomsdayIntel?.active || this.sim?.gameMode === 'superweapon_race'
+        );
+        if (doomsdayActive) {
+          const hasEnemyShield = knownBuildings.some((b) => b.type === 'aegis_dome');
+          const scoreDoomsdayWaveTarget = (b: (typeof knownBuildings)[number]): number => {
+            const pri =
+              b.type === 'wonder'
+                ? 54
+                : b.type === 'superweapon'
+                  ? 50
+                  : b.type === 'power' || b.type === 'geotap'
+                    ? hasEnemyShield
+                      ? 48
+                      : 26
+                    : b.type === 'aegis_dome'
+                      ? 44
+                      : b.type === 'tech'
+                        ? 34
+                        : b.type === 'yard'
+                          ? 28
+                          : 14;
+            return pri - dist2D(b.x, b.z, cx, cz) * 0.45;
+          };
+          knownBuildings.sort((a, b) => scoreDoomsdayWaveTarget(b) - scoreDoomsdayWaveTarget(a));
+          target = knownBuildings[0];
+        } else if (siegeRole === 'attacker') {
           const innerPhase = siegeCtx?.breachPhase === 'inner_keep' || siegeCtx?.breachPhase === 'collapsed';
           const scoreBreachBuilding = (b: (typeof knownBuildings)[number]): number => {
             const pri = innerPhase
@@ -3815,12 +4355,19 @@ export class AISquadCommander {
     perceptionSnap?: Partial<AIPerceptionSnapshot> | null
   ): number {
     const isNomadic = Boolean(perceptionSnap?.nomadicIntel?.active || this.sim?.gameMode === 'nomadic_mcv');
+    const isDoomsday = Boolean(perceptionSnap?.doomsdayIntel?.active || this.sim?.gameMode === 'superweapon_race');
+    const powerSnipeBoost =
+      isDoomsday &&
+      (entity.type === 'power' || entity.type === 'geotap') &&
+      (perceptionSnap?.doomsdayIntel?.knownEnemyShieldDomes?.length || 0) > 0;
     const base =
       isNomadic && entity.type === 'mcv'
         ? perceptionSnap?.nomadicIntel?.suddenDeathMcv !== false
           ? 125
           : 105
-        : (FOCUS_PRIORITY[entity.type] ?? 40);
+        : powerSnipeBoost
+          ? 94
+          : (FOCUS_PRIORITY[entity.type] ?? 40);
     const hpFrac = (entity.hp || 1) / Math.max(1, entity.maxHp || 1);
     const finishBonus = (1 - hpFrac) * 28;
     const distPen = dist2D(entity.x, entity.z, refX, refZ) * 0.6;

@@ -27,6 +27,7 @@ import {
 import { GEOTAP_SUPPRESS_RADIUS } from '../hazardSystem.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
+import { AEGIS_SHIELD_RADIUS } from '../strategySystem.js';
 import type { BuildingDef, UnitDef } from '../types.js';
 import type { AIInfluenceMap } from './influenceMap.js';
 import {
@@ -188,6 +189,23 @@ const DEFENDER_RESEARCH_PRIORITY = [
   'upg_swarm_ai',
   'upg_edict_silent_grid',
   'upg_edict_scorched',
+];
+
+const DOOMSDAY_RESEARCH_PRIORITY = [
+  'upg_harv_boost',
+  'upg_power_grid',
+  'upg_sat_optics',
+  'upg_sensors',
+  'upg_armor_hp',
+  'upg_edict_silent_grid',
+  'upg_rad_shield',
+  'upg_voltaic_ammo',
+  'upg_ai_telemetry',
+  'upg_swarm_ai',
+  'upg_edict_overdrive',
+  'upg_edict_scorched',
+  'upg_wall_t2',
+  'upg_wall_t3',
 ];
 
 function getBuildingGapTiles(
@@ -807,6 +825,64 @@ export class AIEconomicSolver {
     return Math.min(2, count);
   }
 
+  _scoreAegisDomeSpot(
+    tx: number,
+    tz: number,
+    w: number,
+    h: number,
+    myBuildings: AIBuildingState[],
+    distHome: number,
+    forwardDotHome: number
+  ): number {
+    const domeWx = (tx + w * 0.5) * TILE_SIZE;
+    const domeWz = (tz + h * 0.5) * TILE_SIZE;
+    const existingDomes = myBuildings.filter((b) => b && b.hp > 0 && b.type === 'aegis_dome');
+    const coverRadius = AEGIS_SHIELD_RADIUS - 0.5;
+
+    let coverageBonus = 0;
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      if (!b || b.hp <= 0) continue;
+      const val =
+        b.type === 'superweapon' || b.type === 'wonder'
+          ? 52
+          : b.type === 'power' || b.type === 'geotap'
+            ? 28
+            : b.type === 'yard'
+              ? 24
+              : b.type === 'tech'
+                ? 20
+                : b.type === 'launchpad'
+                  ? 14
+                  : 0;
+      if (val <= 0) continue;
+      if (Math.hypot(domeWx - b.x, domeWz - b.z) > coverRadius) continue;
+
+      let existingCover = 0;
+      for (let di = 0; di < existingDomes.length; di++) {
+        const d = existingDomes[di];
+        if (Math.hypot(b.x - d.x, b.z - d.z) <= AEGIS_SHIELD_RADIUS) {
+          existingCover++;
+        }
+      }
+      if (existingCover === 0) coverageBonus += val * 1.35;
+      else if (existingCover === 1) coverageBonus += val * 0.55;
+      else coverageBonus += val * 0.15;
+    }
+
+    let spacingPenalty = 0;
+    let overlapRingBonus = 0;
+    for (let di = 0; di < existingDomes.length; di++) {
+      const d = existingDomes[di];
+      const dist = Math.hypot(domeWx - d.x, domeWz - d.z);
+      // Avoid clustering two domes inside a single Catalyst Strike splash (7.5u)
+      if (dist < 7.5) spacingPenalty += 48;
+      else if (dist <= 18.0) overlapRingBonus += 10;
+    }
+
+    return Math.abs(distHome - 5.5) - forwardDotHome * 0.15 - coverageBonus - overlapRingBonus + spacingPenalty;
+  }
+
   findBuildSpot(
     type: string,
     myBuildings: AIBuildingState[],
@@ -1007,7 +1083,25 @@ export class AIEconomicSolver {
               (this._footprintHasCrystals(tx, tz, 1, 1) ? 4.0 : 0.0);
           } else if (type === 'power') {
             const adjHubs = this._countPowerAdjacencyNeighbors(tx, tz, def.w, def.h, myBuildings);
-            score = distHome - adjHubs * 18.0;
+            let shieldBonus = 0;
+            let clusterPenalty = 0;
+            if (this.sim?.gameMode === 'superweapon_race' || perceptionSnap?.doomsdayIntel?.active) {
+              const pWx = (tx + def.w * 0.5) * TILE_SIZE;
+              const pWz = (tz + def.h * 0.5) * TILE_SIZE;
+              let nearPowerCount = 0;
+              for (let bi = 0; bi < myBuildings.length; bi++) {
+                const ob = myBuildings[bi];
+                if (!ob || ob.hp <= 0) continue;
+                const d = Math.hypot(pWx - ob.x, pWz - ob.z);
+                if (ob.type === 'aegis_dome' && d <= AEGIS_SHIELD_RADIUS - 1.0) {
+                  shieldBonus = 14.0;
+                } else if (ob.type === 'power' && d <= 7.5) {
+                  nearPowerCount++;
+                }
+              }
+              if (nearPowerCount >= 2) clusterPenalty = 18.0;
+            }
+            score = distHome - adjHubs * 18.0 - shieldBonus + clusterPenalty + (score - distHome);
           } else if (POWER_ADJACENCY_TARGETS.has(type)) {
             const adjPowers = this._countAdjacentPowerPlants(tx, tz, def.w, def.h, myBuildings);
             if (type === 'refinery' && anchor.isSalvage && isExpansionRefinery) {
@@ -1050,7 +1144,25 @@ export class AIEconomicSolver {
                 (Number.isFinite(bestScrapTileDist) ? bestScrapTileDist * 0.9 : 0) +
                 (score - distHome);
           } else if (type === 'aegis_dome') {
-            score = Math.abs(distHome - 4.5) - forwardDotHome * 0.25 + (score - distHome);
+            score =
+              this._scoreAegisDomeSpot(tx, tz, def.w, def.h, myBuildings, distHome, forwardDotHome) +
+              (score - distHome);
+          } else if (type === 'superweapon' || type === 'wonder') {
+            const bWx = (tx + def.w * 0.5) * TILE_SIZE;
+            const bWz = (tz + def.h * 0.5) * TILE_SIZE;
+            let shieldCoverBonus = 0;
+            let swSpreadPenalty = 0;
+            for (let bi = 0; bi < myBuildings.length; bi++) {
+              const ob = myBuildings[bi];
+              if (!ob || ob.hp <= 0) continue;
+              const d = Math.hypot(bWx - ob.x, bWz - ob.z);
+              if (ob.type === 'aegis_dome' && d <= AEGIS_SHIELD_RADIUS - 1.0) {
+                shieldCoverBonus += 24;
+              } else if (type === 'superweapon' && ob.type === 'superweapon' && d < 9.0) {
+                swSpreadPenalty += 55;
+              }
+            }
+            score = Math.abs(distHome - 6.5) - Math.min(36, shieldCoverBonus) + swSpreadPenalty + (score - distHome);
           } else if (anchor.isSalvage) {
             score = distHome + 8.0 + (score - distHome);
           }
@@ -1095,13 +1207,22 @@ export class AIEconomicSolver {
     const hasDroidBay = this._hasBuilding(myBuildings, 'droidbay');
     const hasFactory = this._hasBuilding(myBuildings, 'factory');
     const hasRadar = this._hasBuilding(myBuildings, 'radar');
+    const hasRadarComplete = this._hasBuilding(myBuildings, 'radar', true);
     const hasRepairBay = this._hasBuilding(myBuildings, 'repairbay');
     const hasTech = this._hasBuilding(myBuildings, 'tech');
+    const hasTechComplete = this._hasBuilding(myBuildings, 'tech', true);
     const hasLaunchpad = this._hasBuilding(myBuildings, 'launchpad');
     const hasHelipad = this._hasBuilding(myBuildings, 'helipad');
     const hasSuperweapon = this._hasBuilding(myBuildings, 'superweapon');
     const hasAegis = this._hasBuilding(myBuildings, 'aegis_dome');
     const hasWonder = this._hasBuilding(myBuildings, 'wonder');
+    const dd = perceptionSnap?.doomsdayIntel;
+    const doomsdayActive = Boolean(dd?.active || this.sim?.gameMode === 'superweapon_race');
+    const superweaponCount = this._countBuildings(myBuildings, 'superweapon');
+    const swCap = doomsdayActive ? (dd?.catalystCapLimit === null ? 3 : (dd?.catalystCapLimit ?? 2)) : 1;
+    const canBuildMoreSuperweapon =
+      superweaponCount < swCap &&
+      Boolean(this.sim?.canQueueProduction?.(this.team, 'building', 'superweapon') || hasTech);
 
     const refCount = this._countBuildings(myBuildings, 'refinery');
     const extractorCount = this._countBuildings(myBuildings, 'extractor');
@@ -1252,10 +1373,11 @@ export class AIEconomicSolver {
     const maxPylons = nomadicActive ? 1 : 3;
     const localDepleted = Boolean(nomadicActive && nom?.localReserves?.depleted);
 
+    const minPowerMargin = doomsdayActive && hasTech ? 95 : 45;
     if (nomadicNeedsFirstRef) {
       desired = 'refinery';
       reason = 'nomadic_initial_refinery';
-    } else if (rates.powerMargin < 45 || (rates.lowPower && rates.pendingPower === 0)) {
+    } else if (rates.powerMargin < minPowerMargin || (rates.lowPower && rates.pendingPower === 0)) {
       if (geoSpot && (ts.credits ?? 0) >= 1000 && (ts.alloy ?? 0) >= 220) {
         desired = 'geotap';
         reason = 'geovent_power';
@@ -1312,6 +1434,85 @@ export class AIEconomicSolver {
     } else if (brainState?.shouldDefend && turretCount < Math.min(3, Math.round(effMaxTurrets * defenseBias))) {
       desired = 'turret';
       reason = 'urgent_defense';
+    } else if (doomsdayActive && this.allowTech && !easy) {
+      const desiredAegis =
+        superweaponCount >= 2 || hasWonder
+          ? this.difficulty === 'normal'
+            ? 2
+            : 3
+          : superweaponCount >= 1 || (dd?.enemies?.some((e) => e.cannonCount > 0) ?? false)
+            ? 2
+            : 1;
+      const desiredCannons = Math.min(swCap, this.difficulty === 'normal' ? 2 : swCap);
+      const wantWonderFirst =
+        brainState?.topGoal === 'advanceWonder' && (ts.credits ?? 0) >= 3400 && (ts.alloy ?? 0) >= 1100;
+
+      if (!hasRadar) {
+        desired = 'radar';
+        reason = 'doomsday_radar_uplink';
+      } else if (refCount < Math.min(2, desiredRefineries) && rates.vtxPerMin < rates.targetVtxPerMin) {
+        desired = 'refinery';
+        reason = 'rate_vtx_expand';
+      } else if (
+        extractorCount < 1 &&
+        rates.alloyPerMin < rates.targetAlloyPerMin &&
+        this.sim?.hasPrereqs?.(this.team, BUILDINGS.extractor.prereq)
+      ) {
+        desired = 'extractor';
+        reason = 'rate_alloy_initial';
+      } else if (!hasLaunchpad && hasRadarComplete && this.sim?.hasPrereqs?.(this.team, BUILDINGS.launchpad.prereq)) {
+        desired = 'launchpad';
+        reason = 'doomsday_starlink_launchpad';
+      } else if (!hasTech && hasFactory && hasRadarComplete) {
+        desired = 'tech';
+        reason = 'doomsday_tier3_tech';
+      } else if (!hasRepairBay && hasFactory && (ts.credits ?? 0) >= 1800 && (ts.alloy ?? 0) >= 400 && hasTech) {
+        desired = 'repairbay';
+        reason = 'repair_sustain';
+      } else if (hasTechComplete && aegisCount < 1) {
+        desired = 'aegis_dome';
+        reason = 'doomsday_primary_aegis';
+      } else if (hasTechComplete && wantWonderFirst && !hasWonder) {
+        desired = 'wonder';
+        reason = 'doomsday_wonder';
+      } else if (hasTechComplete && superweaponCount < 1 && canBuildMoreSuperweapon) {
+        desired = 'superweapon';
+        reason = 'doomsday_primary_catalyst';
+      } else if (hasTechComplete && aegisCount < desiredAegis) {
+        desired = 'aegis_dome';
+        reason = 'doomsday_overlapping_aegis';
+      } else if (hasTechComplete && superweaponCount < desiredCannons && canBuildMoreSuperweapon) {
+        desired = 'superweapon';
+        reason = 'doomsday_saturation_catalyst';
+      } else if (
+        hasTechComplete &&
+        !hasWonder &&
+        (superweaponCount >= 1 || brainState?.topGoal === 'advanceWonder' || time > 180)
+      ) {
+        desired = 'wonder';
+        reason = 'doomsday_wonder';
+      } else if (hasTechComplete && !hasHelipad) {
+        desired = 'helipad';
+        reason = 'doomsday_gunship_pad';
+      } else if (hasRadarComplete && samCount < Math.max(1, effMaxSam)) {
+        desired = 'sam';
+        reason = 'counter_air';
+      } else if (hasRadarComplete && empCount < 1) {
+        desired = 'emptower';
+        reason = 'counter_swarm_emp';
+      } else if (turretCount < Math.min(2, effMaxTurrets)) {
+        desired = 'turret';
+        reason = 'base_defense';
+      } else if (canBuildExpansionSmelter()) {
+        desired = 'extractor';
+        reason = 'rate_alloy_expand';
+      } else if (refCount < desiredRefineries) {
+        desired = 'refinery';
+        reason = 'economy_scale';
+      } else if (hasTechComplete && obeliskCount < effMaxObelisks) {
+        desired = 'obelisk';
+        reason = 'heavy_defense';
+      }
     } else if (
       !isDef &&
       effMaxWalls > 0 &&
@@ -1517,14 +1718,17 @@ export class AIEconomicSolver {
 
     const factionId = ts.faction || ts.factionId || 'ironbloom';
     const siegeRole = getMonolithSiegeContext(this.sim, this.team)?.role ?? null;
+    const isDoomsday = this.sim?.gameMode === 'superweapon_race';
     const baseList =
       siegeRole === 'attacker'
         ? ATTACKER_RESEARCH_PRIORITY
         : siegeRole === 'defender'
           ? DEFENDER_RESEARCH_PRIORITY
-          : factionId === 'chitin'
-            ? CHITIN_RESEARCH_PRIORITY
-            : DEFAULT_RESEARCH_PRIORITY;
+          : isDoomsday
+            ? DOOMSDAY_RESEARCH_PRIORITY
+            : factionId === 'chitin'
+              ? CHITIN_RESEARCH_PRIORITY
+              : DEFAULT_RESEARCH_PRIORITY;
     const priority = !this.allowTech ? ['upg_rad_shield', 'upg_harv_boost', 'upg_wall_t2'] : baseList;
 
     for (let i = 0; i < priority.length; i++) {
@@ -1625,6 +1829,15 @@ export class AIEconomicSolver {
     const siegeRole = siegeCtx?.role ?? null;
     const isAtk = siegeRole === 'attacker';
     const isDef = siegeRole === 'defender';
+    const dd = perceptionSnap?.doomsdayIntel;
+    const doomsdayActive = Boolean(dd?.active || this.sim?.gameMode === 'superweapon_race');
+    const doomsdayStalemate = Boolean(
+      doomsdayActive &&
+      ((dd?.knownEnemyShieldDomes?.length || 0) > 0 ||
+        (dd?.knownEnemySuperweapons?.length || 0) > 0 ||
+        (dd?.knownEnemyWonders?.length || 0) > 0 ||
+        dd?.enemies?.some((e) => e.cannonCount > 0 || e.wonderStage > 0))
+    );
 
     const baseDesiredHarvs = chitin ? Math.min(4, this.targetHarvesters + 1) : this.targetHarvesters;
     const desiredHarvs = isAtk
@@ -1664,11 +1877,22 @@ export class AIEconomicSolver {
     const nearBuildingGoal =
       this._savingForBuilding && (ts.credits || 0) >= (this._savingForBuilding.credits || 0) * 0.5 && combatCount >= 2;
     const minSaveDefenders = this.minEarlyDefenders;
+    const baseTakingHeavyDamage = myBuildings.some((b) => b && b.hp < b.maxHp * 0.75);
+    const savingDoomsdayTech =
+      doomsdayActive &&
+      !easy &&
+      !baseTakingHeavyDamage &&
+      (activeSaving?.type === 'radar' ||
+        activeSaving?.type === 'launchpad' ||
+        activeSaving?.type === 'tech' ||
+        activeSaving?.type === 'aegis_dome') &&
+      combatCount >= Math.max(4, minSaveDefenders);
     const isSavingTarget =
       activeSaving &&
       (savingYard ||
         savingHarvester ||
         savingRefinery ||
+        savingDoomsdayTech ||
         (savingFactory && (combatCount >= 2 || this._preFactoryDroidsQueued >= 4)) ||
         nearBuildingGoal ||
         (!brainState?.shouldDefend && combatCount >= minSaveDefenders));
@@ -1790,14 +2014,15 @@ export class AIEconomicSolver {
         (rustborn || isDef ? 48 : 24) + nomadicTowBonus + (wreckCount > 0 ? 24 : 0) + ((obs.heavy || 0) > 0 ? 15 : 0);
       addCand('towrig', towWeight, towCap, isDef);
 
-      // Counter: EMP Walker vs swarm / air / hover / Citadel defenses
+      // Counter: EMP Walker vs swarm / air / hover / Citadel defenses / Doomsday Aegis Domes
       const empWeight =
         24 +
         (obs.swarm || 0) * 28 +
         (obs.air || 0) * 14 +
         (obs.hover || 0) * 12 +
+        (doomsdayStalemate ? 34 : doomsdayActive ? 16 : 0) +
         (isAtk ? 28 + Math.min(32, knownCitadelDefenses * 8) : 0);
-      addCand('empwalker', empWeight, Math.max(1, Math.round((isAtk ? 2.5 : 1.6) * scale)), isDef);
+      addCand('empwalker', empWeight, Math.max(1, Math.round((isAtk || doomsdayStalemate ? 2.5 : 1.6) * scale)), isDef);
 
       // Hover Skimmer vs heavy / water / Aurelia / harass / flanking
       const skimmerWeight =
@@ -1832,14 +2057,20 @@ export class AIEconomicSolver {
         Math.max(1, Math.round((isAtk ? 3.5 : 2.2) * scale) + ((obs.walls || 0) >= 2 ? 1 : 0))
       );
 
-      // Gunship (Helipad) — Attacker flankers & Defender counter-sally artillery snipers
+      // Gunship (Helipad) — Attacker flankers, Defender counter-sally & Doomsday power-snipers
       const gunshipWeight =
         28 +
         (hoverMap ? 26 : 0) +
         (aurelia ? 18 : 0) +
+        (doomsdayStalemate ? 32 : doomsdayActive ? 16 : 0) +
         (isAtk ? 26 : isDef ? 32 : 0) +
         (brainState?.topGoal === 'harassHarvesters' ? 16 : 0);
-      addCand('gunship', gunshipWeight, Math.max(1, Math.round((isAtk || isDef ? 3.0 : 2.5) * scale)), isDef);
+      addCand(
+        'gunship',
+        gunshipWeight,
+        Math.max(1, Math.round((isAtk || isDef || doomsdayStalemate ? 3.0 : 2.5) * scale)),
+        isDef
+      );
 
       // Swarmer
       const swarmerWeight = 22 + (chitin ? 26 : 0) + (obs.air || 0) * 10 + (obs.infantry || 0) * 12;
@@ -1907,12 +2138,14 @@ export class AIEconomicSolver {
           ? 3
           : isDef
             ? 2
-            : unownedLandmarks > 0 ||
-                unsealedLeaks > 0 ||
-                brokenBridges > 0 ||
-                brainState?.personality === 'relic_hunter'
+            : doomsdayStalemate
               ? 2
-              : 1;
+              : unownedLandmarks > 0 ||
+                  unsealedLeaks > 0 ||
+                  brokenBridges > 0 ||
+                  brainState?.personality === 'relic_hunter'
+                ? 2
+                : 1;
 
       if (
         !easy &&
@@ -1927,7 +2160,7 @@ export class AIEconomicSolver {
       if (
         !easy &&
         hasRadar &&
-        (isAtk || isDef) &&
+        (isAtk || isDef || doomsdayStalemate) &&
         combatCount >= 3 &&
         (counts.engineer || 0) < (isAtk ? 2 : 1) &&
         canAffordType('engineer', true)
@@ -2167,7 +2400,7 @@ export class AIEconomicSolver {
     }
 
     // 5. Operate Orbital Launchpads (build_rocket -> build_sat -> launch)
-    this._manageLaunchpads(ts, myBuildings);
+    this._manageLaunchpads(ts, myBuildings, perceptionSnap);
 
     return {
       rates: this.computeEconomyRates(ts, myBuildings, myUnits),
@@ -2176,7 +2409,11 @@ export class AIEconomicSolver {
     };
   }
 
-  _manageLaunchpads(ts: AITeamState, myBuildings: AIBuildingState[]): void {
+  _manageLaunchpads(
+    ts: AITeamState,
+    myBuildings: AIBuildingState[],
+    perceptionSnap?: Partial<AIPerceptionSnapshot> | null
+  ): void {
     if (!this.allowTech || this.difficulty === 'easy') return;
     const sim = this.sim;
     if (!sim) return;
@@ -2200,6 +2437,16 @@ export class AIEconomicSolver {
         ? sim.getEffectiveCost(this.team, LAUNCHPAD_CONFIG.satCost)
         : LAUNCHPAD_CONFIG.satCost;
     const holdFunds = Boolean(this._savingForYard || ts.lowPower);
+    const doomsdayActive = Boolean(perceptionSnap?.doomsdayIntel?.active || sim.gameMode === 'superweapon_race');
+    const teamSat = sim.orbitalSats?.[this.team];
+    const riding = (teamSat?.launchingRockets || []).filter((r) => !r.satsDeployed).length;
+    const orbitEmpty = (teamSat?.passesRemaining || 0) === 0 && riding === 0;
+    const allowWhileSaving =
+      doomsdayActive &&
+      orbitEmpty &&
+      (this._savingForBuilding?.type === 'superweapon' ||
+        this._savingForBuilding?.type === 'wonder' ||
+        this._savingForBuilding?.type === 'aegis_dome');
 
     for (let i = 0; i < myBuildings.length; i++) {
       const b = myBuildings[i];
@@ -2208,8 +2455,6 @@ export class AIEconomicSolver {
       }
       const stage = b.rocketStage || 'empty';
       if (stage === 'ready_to_launch') {
-        const teamSat = sim.orbitalSats?.[this.team];
-        const riding = (teamSat?.launchingRockets || []).filter((r) => !r.satsDeployed).length;
         const committed = (teamSat?.passesRemaining || 0) + riding * LAUNCHPAD_CONFIG.maxPasses;
         if (committed + LAUNCHPAD_CONFIG.maxPasses <= LAUNCHPAD_CONFIG.maxOrbitPasses) {
           triggerAction(b.id, 'launch');
@@ -2218,7 +2463,7 @@ export class AIEconomicSolver {
         if ((ts.credits || 0) >= satVtx && (ts.alloy || 0) >= LAUNCHPAD_CONFIG.satAlloy) {
           triggerAction(b.id, 'build_sat');
         }
-      } else if (stage === 'empty' && !holdFunds && !this._savingForBuilding) {
+      } else if (stage === 'empty' && !holdFunds && (!this._savingForBuilding || allowWhileSaving)) {
         if ((ts.credits || 0) >= rocketVtx && (ts.alloy || 0) >= LAUNCHPAD_CONFIG.rocketAlloy) {
           triggerAction(b.id, 'build_rocket');
         }
