@@ -635,3 +635,160 @@ test('MatchmakerClient publishes and syncs a spectator host with 0 players, list
     globalThis.fetch = origFetch;
   }
 });
+
+test('Matchmaker gameMode field: quickmatch, register, heartbeat, sanitisation, missing-field Skirmish default & client payload', async () => {
+  const store = createMemoryStore();
+  const handler = createMatchmakerHandler({ store });
+
+  // 1. Older room record without gameMode defaults to 'skirmish' when listed
+  await store.putRoom({
+    code: 'MALF-OLD2',
+    hostSecret: 'b'.repeat(32),
+    hostName: 'LegacyHost',
+    players: 1,
+    maxPlayers: 4,
+    mapId: 'rustbasin',
+    mapName: 'Rustbasin Gulch',
+    createdAt: 1_700_000_000_000,
+  });
+
+  // 2. Register with explicit gameMode and dirty whitespace/newline input -> sanitised like mapName
+  const regSiege = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'register',
+      roomCode: 'MALF-SG23',
+      hostName: 'SiegeHost',
+      players: 1,
+      maxPlayers: 4,
+      mapId: 'bastion_caldera',
+      mapName: 'Bastion Caldera',
+      gameMode: '  siege_protocol\n\t  ',
+    },
+  });
+  assert.equal(regSiege.status, 200);
+  assert.equal(regSiege.data.room.gameMode, 'siege_protocol');
+
+  // 3. Overlong gameMode is truncated to 32 chars and blank defaults to 'skirmish'
+  const regLong = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'register',
+      roomCode: 'MALF-LN23',
+      hostName: 'LongHost',
+      players: 1,
+      maxPlayers: 2,
+      gameMode: 'mode_' + 'x'.repeat(50),
+    },
+  });
+  assert.equal(regLong.data.room.gameMode.length, 32);
+
+  const regBlank = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'register',
+      roomCode: 'MALF-BL23',
+      hostName: 'BlankHost',
+      players: 1,
+      maxPlayers: 2,
+      gameMode: '   \n\t  ',
+    },
+  });
+  assert.equal(regBlank.data.room.gameMode, 'skirmish');
+
+  // 4. Heartbeat preserves existing gameMode if omitted and updates it when supplied
+  const hbKeep = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'heartbeat',
+      roomCode: 'MALF-SG23',
+      hostSecret: regSiege.data.hostSecret,
+      players: 2,
+      maxPlayers: 4,
+    },
+  });
+  assert.equal(hbKeep.data.room.gameMode, 'siege_protocol');
+
+  // 5. List returns gameMode on every room, defaulting legacy room to 'skirmish'
+  const listRes = await invokeHandler(handler, { method: 'GET' });
+  assert.equal(listRes.status, 200);
+  const byCode = new Map(listRes.data.rooms.map((r) => [r.code, r]));
+  assert.equal(byCode.get('MALF-OLD2').gameMode, 'skirmish');
+  assert.equal(byCode.get('MALF-SG23').gameMode, 'siege_protocol');
+  assert.equal(byCode.get('MALF-BL23').gameMode, 'skirmish');
+
+  // 6. QuickMatch filters by gameMode and stores gameMode when creating a new room
+  const qmNomad = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'quickmatch',
+      callsign: 'NomadHost',
+      desiredPlayers: 4,
+      mapId: 'caravan_wastes',
+      mapName: 'Caravan Wastes',
+      gameMode: 'nomadic_mcv',
+    },
+  });
+  assert.equal(qmNomad.status, 200);
+  assert.equal(qmNomad.data.mode, 'host', 'does not join Skirmish or Siege rooms when looking for nomadic_mcv');
+  assert.equal(qmNomad.data.room.gameMode, 'nomadic_mcv');
+
+  const qmJoinNomad = await invokeHandler(handler, {
+    method: 'POST',
+    body: {
+      action: 'quickmatch',
+      callsign: 'NomadGuest',
+      desiredPlayers: 4,
+      gameMode: 'nomadic_mcv',
+    },
+  });
+  assert.equal(qmJoinNomad.data.mode, 'join');
+  assert.equal(qmJoinNomad.data.roomCode, qmNomad.data.roomCode);
+  assert.equal(qmJoinNomad.data.room.gameMode, 'nomadic_mcv');
+
+  // 7. MatchmakerClient sends gameMode on quickMatch, publishRoom, and syncRoom
+  const sentBodies = [];
+  const origFetch = globalThis.fetch;
+  const handlerFetch = makeHandlerFetch(handler);
+  globalThis.fetch = (url, init = {}) => {
+    if (typeof init.body === 'string' && init.body) sentBodies.push(JSON.parse(init.body));
+    return handlerFetch(url, init);
+  };
+  try {
+    const client = new MatchmakerClient({
+      endpoint: 'https://malfuture.test/api/matchmake',
+      heartbeatIntervalMs: 60_000,
+      pqcMode: 'off',
+    });
+    const pub = await client.publishRoom({
+      roomCode: 'MALF-DM23',
+      hostName: 'DoomHost',
+      players: 1,
+      maxPlayers: 4,
+      mapId: 'neon_undercity',
+      mapName: 'Neon Undercity',
+      gameMode: 'superweapon_race',
+    });
+    assert.equal(pub.room.gameMode, 'superweapon_race');
+    assert.equal(sentBodies.find((b) => b.action === 'register').gameMode, 'superweapon_race');
+
+    await client.syncRoom({ players: 2, maxPlayers: 4 });
+    const hbBody = sentBodies.filter((b) => b.action === 'heartbeat').at(-1);
+    assert.equal(hbBody.gameMode, 'superweapon_race');
+    await client.closeRoom();
+
+    const qmClient = await client.quickMatch({
+      callsign: 'GauntletHost',
+      desiredPlayers: 2,
+      mapId: 'gauntlet_blackout',
+      mapName: 'Operation Blackout',
+      gameMode: 'tactical_gauntlet',
+    });
+    assert.equal(qmClient.mode, 'host');
+    assert.equal(qmClient.room.gameMode, 'tactical_gauntlet');
+    assert.equal(sentBodies.filter((b) => b.action === 'quickmatch').at(-1).gameMode, 'tactical_gauntlet');
+    await client.closeRoom();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

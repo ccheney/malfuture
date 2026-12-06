@@ -939,44 +939,8 @@
 
       <form id="skirmish-form" method="dialog" class="dialog-body lobby-body">
         <div id="setup-mp-bar-slot">
-          <!-- Multiplayer (P2P) Connection Bar & Collapsible Direct SDP Drawer -->
+          <!-- Multiplayer (P2P) Live Room Bar & Shared Direct SDP Drawer (until #286) -->
           <section id="mp-bar" class="mp-bar" hidden aria-label="Multiplayer Connection">
-          <div id="mp-offline-card" class="mp-row">
-            <div class="mp-field-inline">
-              <label for="mp-callsign" class="mp-inline-label">Callsign</label>
-              <input type="text" id="mp-callsign" class="lobby-seed-input mp-callsign-input" value="Commander" maxlength="28" spellcheck="false" autocomplete="off" placeholder="Commander">
-            </div>
-            <div class="mp-qm-group">
-              <select id="mp-qm-size" class="lobby-select mp-qm-size" aria-label="Quick Match Player Count" title="Preferred match size for Quick Match">
-                <option value="0" selected>Any</option>
-                <option value="2">2P</option>
-                <option value="3">3P</option>
-                <option value="4">4P</option>
-                <option value="6">6P</option>
-              </select>
-              <button type="button" id="btn-mp-quickmatch" class="comic-btn dialog-btn primary mp-action-btn">Quick Match</button>
-            </div>
-            <button type="button" id="btn-mp-host" class="comic-btn mp-action-btn">Host Private</button>
-            <div class="mp-divider" aria-hidden="true"></div>
-            <div class="mp-field-inline">
-              <label for="mp-room-input" class="mp-inline-label">Code</label>
-              <input type="text" id="mp-room-input" class="lobby-seed-input mp-room-input" maxlength="12" spellcheck="false" autocomplete="off" placeholder="MALF-XXXX">
-            </div>
-            <button type="button" id="btn-mp-join" class="comic-btn mp-action-btn mp-join-btn">Join</button>
-            <button type="button" id="btn-mp-sdp-toggle" class="comic-btn mp-sdp-toggle-btn" aria-expanded="false" title="Connect by swapping invite codes by hand, for firewalled networks">Manual ▾</button>
-          </div>
-
-          <div id="mp-open-lobbies" class="mp-open-lobbies">
-            <div class="mp-open-lobbies-head">
-              <span class="mp-inline-label">Open Lobbies</span>
-              <span id="mp-open-lobbies-count" class="mp-open-count">0</span>
-              <button type="button" id="btn-mp-refresh-lobbies" class="comic-btn mp-refresh-btn" title="Refresh open lobbies">↻</button>
-            </div>
-            <div id="mp-open-lobbies-list" class="mp-open-lobbies-list" aria-live="polite">
-              <span class="mp-open-empty">Checking open lobbies…</span>
-            </div>
-          </div>
-
           <div id="mp-live-bar" class="mp-row mp-live-row" hidden>
             <div class="mp-live-left">
               <button type="button" id="mp-room-code-badge" class="mp-room-badge">MALF-XXXX</button>
@@ -997,29 +961,31 @@
             </div>
           </div>
 
+          <div id="setup-mp-sdp-slot">
           <div id="mp-sdp-drawer" class="mp-sdp-drawer" hidden>
             <div class="mp-sdp-col">
               <div class="mp-sdp-head">
-                <span>1. Host: Create Offer</span>
-                <button type="button" id="btn-mp-manual-offer" class="comic-btn mp-mini-btn">Create Offer</button>
+                <span class="lb">1 · HOST OFFER</span>
+                <button type="button" id="btn-mp-manual-offer" class="bt comic-btn mp-mini-btn">CREATE OFFER</button>
               </div>
-              <textarea id="mp-manual-offer-out" class="mp-sdp-text" rows="2" readonly placeholder="Click Create Offer to generate MF-OFFER-... token"></textarea>
+              <textarea id="mp-manual-offer-out" class="mp-sdp-text" rows="2" readonly aria-label="Offer token" placeholder="MF-OFFER-..."></textarea>
             </div>
             <div class="mp-sdp-col">
               <div class="mp-sdp-head">
-                <span>2. Guest: Paste Offer → Answer</span>
-                <button type="button" id="btn-mp-manual-accept" class="comic-btn mp-mini-btn">Accept Offer</button>
+                <span class="lb">2 · GUEST ANSWER</span>
+                <button type="button" id="btn-mp-manual-accept" class="bt comic-btn mp-mini-btn">ACCEPT OFFER</button>
               </div>
-              <textarea id="mp-manual-offer-in" class="mp-sdp-text" rows="1" placeholder="Paste MF-OFFER-... here"></textarea>
-              <textarea id="mp-manual-answer-out" class="mp-sdp-text" rows="1" readonly placeholder="Generated MF-ANSWER-... appears here"></textarea>
+              <textarea id="mp-manual-offer-in" class="mp-sdp-text" rows="1" aria-label="Paste offer token" placeholder="MF-OFFER-..."></textarea>
+              <textarea id="mp-manual-answer-out" class="mp-sdp-text" rows="1" readonly aria-label="Answer token" placeholder="MF-ANSWER-..."></textarea>
             </div>
             <div class="mp-sdp-col">
               <div class="mp-sdp-head">
-                <span>3. Host: Paste Answer → Connect</span>
-                <button type="button" id="btn-mp-manual-complete" class="comic-btn mp-mini-btn">Complete</button>
+                <span class="lb">3 · HOST CONNECT</span>
+                <button type="button" id="btn-mp-manual-complete" class="bt comic-btn mp-mini-btn">COMPLETE</button>
               </div>
-              <textarea id="mp-manual-answer-in" class="mp-sdp-text" rows="2" placeholder="Paste Guest MF-ANSWER-... here"></textarea>
+              <textarea id="mp-manual-answer-in" class="mp-sdp-text" rows="2" aria-label="Paste answer token" placeholder="MF-ANSWER-..."></textarea>
             </div>
+          </div>
           </div>
           </section>
         </div>
@@ -1410,17 +1376,81 @@
       </div>
       <div class="fm-subview-body"></div>
     </section>
-    <section id="front-multiplayer" class="fm-subview" data-front-view="multiplayer" hidden aria-label="Multiplayer">
-      <div class="fm-subview-bar">
-        <div class="fm-subview-left">
-          <button type="button" id="btn-mp-back" class="front-back-btn">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>MAIN MENU
-          </button>
-          <span class="fm-subview-title">MULTIPLAYER</span>
-        </div>
-        <div id="front-mp-top-chrome" class="front-top-chrome"></div>
+    <section id="front-multiplayer" class="fm-subview mp-view" data-front-view="multiplayer" hidden aria-label="Multiplayer">
+      <div class="mp-veil" aria-hidden="true"></div>
+      <header class="mp-topbar">
+        <button type="button" id="btn-mp-back" class="front-back-btn mp-back-btn">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>MAIN MENU
+        </button>
+        <span class="mp-topbar-title">MULTIPLAYER</span>
+        <div id="front-mp-top-chrome" class="front-top-chrome mp-top-chrome"></div>
+      </header>
+      <div class="mp-body">
+        <section class="pl mp-panel-find" aria-label="Find a match">
+          <div class="mp-blk">
+            <label for="mp-callsign" class="lb">CALLSIGN</label>
+            <input type="text" id="mp-callsign" class="in mp-callsign-field" value="Commander" maxlength="28" spellcheck="false" autocomplete="off" placeholder="Commander" aria-label="Callsign">
+          </div>
+          <div class="mp-blk">
+            <h3>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2.2 2.2 2.2 8.8 0 11M8 2.5c-2.2 2.2-2.2 8.8 0 11"/></svg>QUICK MATCH
+            </h3>
+            <span class="lb">MATCH SIZE</span>
+            <div id="mp-qm-size" class="seg mp-seg" role="group" aria-label="Quick match size" data-qm-size="0">
+              <button type="button" class="bt on" data-qm-size="0" aria-pressed="true">ANY</button>
+              <button type="button" class="bt" data-qm-size="2" aria-pressed="false">2P</button>
+              <button type="button" class="bt" data-qm-size="3" aria-pressed="false">3P</button>
+              <button type="button" class="bt" data-qm-size="4" aria-pressed="false">4P</button>
+              <button type="button" class="bt" data-qm-size="6" aria-pressed="false">6P</button>
+            </div>
+            <button type="button" id="btn-mp-quickmatch" class="bt pr mp-qm">QUICK MATCH</button>
+          </div>
+          <div class="mp-blk">
+            <h3>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2a2.5 2.5 0 0 0-3.5-3.5l-.8.8M9 7a2.5 2.5 0 0 0-3.5 0l-2 2a2.5 2.5 0 0 0 3.5 3.5l.8-.8"/></svg>PRIVATE ROOM
+            </h3>
+            <button type="button" id="btn-mp-host" class="bt mp-host-btn">HOST PRIVATE ROOM</button>
+          </div>
+          <div class="mp-blk">
+            <h3>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>JOIN BY CODE
+            </h3>
+            <div class="mp-row2">
+              <input type="text" id="mp-room-input" class="in mp-room-field" maxlength="12" spellcheck="false" autocomplete="off" placeholder="MALF-XXXX" aria-label="Room code">
+              <button type="button" id="btn-mp-join" class="bt mp-join-action-btn">JOIN</button>
+            </div>
+          </div>
+          <div class="mp-man">
+            <button type="button" id="btn-mp-sdp-toggle" class="mp-dis" aria-expanded="false" title="Connect by swapping invite codes by hand, for firewalled networks">
+              MANUAL LINK<span class="mp-rot"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></span>
+            </button>
+            <div id="front-mp-sdp-slot"></div>
+          </div>
+        </section>
+
+        <section id="mp-open-lobbies" class="pl mp-panel-lobbies" aria-label="Open lobbies">
+          <div class="mp-ph">
+            <span class="t">OPEN LOBBIES</span>
+            <span id="mp-open-lobbies-count" class="ch nm mp-open-count">0</span>
+            <div id="mp-lobby-mode-filters" class="mp-chips" role="group" aria-label="Filter by mode"></div>
+            <button type="button" id="btn-mp-refresh-lobbies" class="bt ib mp-refresh-btn" aria-label="Refresh open lobbies" title="Refresh open lobbies">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg>
+            </button>
+          </div>
+          <div class="mp-lt mp-lth">
+            <span></span>
+            <span class="lb">HOST</span>
+            <span class="lb">MODE</span>
+            <span class="lb">MAP</span>
+            <span class="lb">SLOTS</span>
+            <span class="lb">OPEN</span>
+            <span></span>
+          </div>
+          <div id="mp-open-lobbies-list" class="mp-open-lobbies-list" aria-live="polite">
+            <div class="mp-empty">CHECKING OPEN LOBBIES…</div>
+          </div>
+        </section>
       </div>
-      <div id="front-mp-bar-slot" class="fm-subview-body"></div>
     </section>
     <div class="lobby-fx lobby-fx-over" aria-hidden="true">
       <span class="lobby-fx-ignite"></span>
