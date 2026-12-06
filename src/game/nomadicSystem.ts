@@ -485,12 +485,12 @@ export class NomadicSystem {
       return candidates;
     };
 
-    let candidates = evalCandidates(18, 14, 22);
+    let candidates = evalCandidates(28, 14, 24);
     if (candidates.length === 0) {
-      candidates = evalCandidates(12, 6, 18);
+      candidates = evalCandidates(18, 8, 18);
     }
     if (candidates.length === 0) {
-      candidates = evalCandidates(6, 0, 14);
+      candidates = evalCandidates(8, 0, 14);
     }
     if (candidates.length === 0) return null;
 

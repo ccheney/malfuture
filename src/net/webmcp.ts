@@ -18,6 +18,10 @@ import type {
   DoomsdayTelemetryState,
   GameModeId,
   Link,
+  NomadicDepletionRate,
+  NomadicMaxYardCount,
+  NomadicOasisEntry,
+  NomadicState,
   Place,
   SceneSite,
   SiegePortalDef,
@@ -49,7 +53,7 @@ import {
   type VisibilityUnitLike,
 } from '../game/visibilityHelpers.js';
 import { auditMap } from '../game/map/mapAudit.js';
-import { TILE_SIZE, MAP_SIZE } from '../engine/math.js';
+import { TILE_SIZE, MAP_SIZE, clamp } from '../engine/math.js';
 import { CAMERA_DEFAULTS } from '../engine/camera.js';
 import { buildPlaceTourPath, type CameraPath, type CameraPose } from '../engine/cameraPath.js';
 import {
@@ -62,6 +66,8 @@ import {
   RESEARCH_ORDER,
   POWERS,
   MAPS,
+  getNomadicReserveScale,
+  normalizeNomadicConfig,
 } from '../game/config.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../game/crystalSim.js';
 import { SUPPORTED_COMMANDS } from './netSync.js';
@@ -214,6 +220,9 @@ export interface WebMcpSimLike extends Omit<
     sceneSites?: SceneSite[];
     landUseZones?: { size: number; grid: Uint8Array; zoneByIndex: readonly string[] };
     aiSiteLore?: Record<string, string>;
+    initialCrystals?: Array<{ tx: number; tz: number; amount: number }>;
+    seepNodes?: Array<{ tx: number; tz: number; reserve?: number; maxReserve?: number }>;
+    oasisBasins?: Array<{ id?: string; tx: number; tz: number; x?: number; z?: number; radius?: number }>;
   };
   crystalSim?: {
     amount?: ArrayLike<number>;
@@ -505,6 +514,60 @@ export interface WaveSurvivalWebMcpSummary {
 }
 
 export type DoomsdayWebMcpSummary = DoomsdayTelemetryState;
+
+export type NomadicWebMcpMcvStatus = 'settled' | 'packing' | 'deploying' | 'transit' | 'eliminated' | 'observer';
+
+export interface NomadicWebMcpOasisSummary {
+  id: number;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+  radiusTiles: number;
+  spawnedAtSec: number;
+  crystalTiles: number;
+  scrapFieldId: number | null;
+  explored: boolean;
+}
+
+export interface NomadicWebMcpEnemyMcvSummary {
+  id: number;
+  team: number;
+  x: number;
+  z: number;
+  yardTier: number;
+  state: string;
+}
+
+export interface NomadicWebMcpSummary {
+  active: boolean;
+  depletionRate: NomadicDepletionRate;
+  suddenDeathMcv: boolean;
+  maxYardCount: NomadicMaxYardCount;
+  buildingCap: number;
+  packDurationSec: number;
+  salvageRefundMult: number;
+  reserveScale: number;
+  elapsedSec: number;
+  mcvStatus: NomadicWebMcpMcvStatus;
+  yardTier: number | null;
+  packProgress: number | null;
+  localReservePct: number | null;
+  nonWallBuildings: number;
+  yards: number;
+  mcvs: number;
+  relocationsCompleted: number;
+  suddenDeathEliminated: boolean;
+  activeOases: NomadicWebMcpOasisSummary[];
+  visibleEnemyMcvs: NomadicWebMcpEnemyMcvSummary[];
+  director: {
+    nextOasisBloomIn: number;
+    oasisBloomsTriggered: number;
+    dropPodsTriggered: number;
+    cataclysmsTriggered: number;
+    creepingCataclysmEnabled: boolean;
+  };
+}
 
 export interface WebMcpBridgeOptions {
   modelContext?: ModelContextBridgeLike | null;
@@ -1027,6 +1090,275 @@ export function buildDoomsdayWebMcpSummary(
         z: pos.z,
       };
     }),
+  };
+}
+
+/** Computes local reserve % (0..100) around `anchor` (Vitrix + Seep + Scrap), matching Caravan HUD. */
+function computeNomadicLocalReservePct(
+  sim: WebMcpSimLike,
+  anchorX: number,
+  anchorZ: number,
+  reserveScale: number,
+  activeOases: readonly NomadicOasisEntry[]
+): number {
+  const vitrixRadius = 64;
+  const vitrixRadiusSq = vitrixRadius * vitrixRadius;
+  const scrapRadius = 46;
+  const scrapRadiusSq = scrapRadius * scrapRadius;
+
+  const mapSize = sim.map?.size || MAP_SIZE;
+  const csAmt = sim.crystalSim?.amount;
+
+  let vitrixRemaining = 0;
+  if (csAmt && csAmt.length > 0) {
+    const rTiles = Math.ceil(vitrixRadius / TILE_SIZE);
+    const centerTx = Math.floor(anchorX / TILE_SIZE);
+    const centerTz = Math.floor(anchorZ / TILE_SIZE);
+    const minTx = Math.max(0, centerTx - rTiles);
+    const maxTx = Math.min(mapSize - 1, centerTx + rTiles);
+    const minTz = Math.max(0, centerTz - rTiles);
+    const maxTz = Math.min(mapSize - 1, centerTz + rTiles);
+    for (let tz = minTz; tz <= maxTz; tz++) {
+      const wz = (tz + 0.5) * TILE_SIZE;
+      const row = tz * mapSize;
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        const wx = (tx + 0.5) * TILE_SIZE;
+        if ((wx - anchorX) * (wx - anchorX) + (wz - anchorZ) * (wz - anchorZ) > vitrixRadiusSq) continue;
+        vitrixRemaining += Math.max(0, Number(csAmt[row + tx]) || 0);
+      }
+    }
+  }
+
+  let vitrixBaseline = 0;
+  const initialCrystals = sim.map?.initialCrystals || [];
+  for (let i = 0; i < initialCrystals.length; i++) {
+    const ic = initialCrystals[i];
+    if (!ic || !(ic.amount > 0)) continue;
+    const wx = (ic.tx + 0.5) * TILE_SIZE;
+    const wz = (ic.tz + 0.5) * TILE_SIZE;
+    if ((wx - anchorX) * (wx - anchorX) + (wz - anchorZ) * (wz - anchorZ) > vitrixRadiusSq) continue;
+    vitrixBaseline += Math.max(1, Math.round(ic.amount * reserveScale));
+  }
+
+  for (let i = 0; i < activeOases.length; i++) {
+    const o = activeOases[i];
+    if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.z)) continue;
+    if ((o.x - anchorX) * (o.x - anchorX) + (o.z - anchorZ) * (o.z - anchorZ) <= vitrixRadiusSq) {
+      vitrixBaseline += Math.max(0, (o.crystalTiles || 0) * 89);
+    }
+  }
+
+  let seepRemaining = 0;
+  let seepBaseline = 0;
+  const seepNodes = sim.map?.seepNodes || [];
+  for (let i = 0; i < seepNodes.length; i++) {
+    const node = seepNodes[i];
+    if (!node) continue;
+    const wx = (node.tx + 0.5) * TILE_SIZE;
+    const wz = (node.tz + 0.5) * TILE_SIZE;
+    if ((wx - anchorX) * (wx - anchorX) + (wz - anchorZ) * (wz - anchorZ) > vitrixRadiusSq) continue;
+    const rem = Math.max(0, node.reserve ?? 0);
+    const base = Math.max(rem, node.maxReserve ?? 0);
+    seepRemaining += rem;
+    seepBaseline += base;
+  }
+
+  let scrapRemaining = 0;
+  let scrapBaseline = 0;
+  const scrapFields = sim.scrapFields || [];
+  for (let i = 0; i < scrapFields.length; i++) {
+    const sf = scrapFields[i];
+    if (!sf || !Number.isFinite(sf.x) || !Number.isFinite(sf.z)) continue;
+    if ((sf.x - anchorX) * (sf.x - anchorX) + (sf.z - anchorZ) * (sf.z - anchorZ) > scrapRadiusSq) continue;
+    const rem = Math.max(0, sf.amount || 0);
+    const base = Math.max(rem, sf.maxAmount || 0);
+    scrapRemaining += rem;
+    scrapBaseline += base;
+  }
+
+  const reserveRemaining = vitrixRemaining + seepRemaining + scrapRemaining * 0.5;
+  const reserveBaseline = Math.max(vitrixBaseline + seepBaseline + scrapBaseline * 0.5, reserveRemaining);
+  if (reserveBaseline <= 0 || !Number.isFinite(reserveRemaining) || !Number.isFinite(reserveBaseline)) {
+    return 0;
+  }
+  return clamp(Math.round((reserveRemaining / reserveBaseline) * 100), 0, 100);
+}
+
+/** Builds the read-only Nomadic Protocol WebMCP summary (null outside `nomadic_mcv`). */
+export function buildNomadicWebMcpSummary(
+  sim: WebMcpSimLike | null | undefined,
+  localTeam: number = sim?.localTeam ?? 0,
+  ignoreFog = false
+): NomadicWebMcpSummary | null {
+  if (!sim || sim.gameMode !== 'nomadic_mcv') return null;
+  const nomadicObj = sim.nomadic as
+    | {
+        active?: boolean;
+        getState?: () => NomadicState;
+        activeOases?: NomadicOasisEntry[];
+        config?: Record<string, unknown>;
+        reserveScale?: number;
+      }
+    | null
+    | undefined;
+  if (!nomadicObj || nomadicObj.active === false) return null;
+  const state = typeof nomadicObj.getState === 'function' ? nomadicObj.getState() : null;
+  const cfg = normalizeNomadicConfig(state?.config || sim.nomadicConfig || undefined);
+  const reserveScale =
+    typeof state?.reserveScale === 'number' && Number.isFinite(state.reserveScale)
+      ? state.reserveScale
+      : getNomadicReserveScale(cfg.depletionRate);
+  const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
+
+  const isObserver = localTeam < 0;
+  const unmasked = ignoreFog || isObserver;
+
+  let mcvStatus: NomadicWebMcpMcvStatus = isObserver ? 'observer' : 'eliminated';
+  let yardTier: number | null = null;
+  let packProgress: number | null = null;
+  let localReservePct: number | null = isObserver ? null : 0;
+  let nonWallBuildings = 0;
+  let yards = 0;
+  let mcvs = 0;
+  let relocationsCompleted = isObserver ? Math.max(0, Math.round(Number(state?.totalRelocations) || 0)) : 0;
+  let suddenDeathEliminated = false;
+
+  const rawOases = Array.isArray(state?.activeOases)
+    ? state.activeOases
+    : Array.isArray(nomadicObj.activeOases)
+      ? nomadicObj.activeOases
+      : [];
+
+  if (!isObserver) {
+    const teamDefeated = Boolean(sim.teams?.[localTeam]?.defeated);
+    const teamStat = state?.teamStats?.[localTeam];
+    relocationsCompleted = Math.max(0, Math.round(Number(teamStat?.relocations) || 0));
+    suddenDeathEliminated = Boolean(teamStat?.suddenDeathEliminated);
+
+    let primaryYard: BuildingState | null = null;
+    for (const b of sim.buildings || []) {
+      if (!b || b.hp <= 0 || b.team !== localTeam) continue;
+      if (!BUILDINGS[b.type]?.isWall) nonWallBuildings++;
+      if (b.type === 'yard') {
+        yards++;
+        if (!primaryYard || (primaryYard.packing && !b.packing)) {
+          primaryYard = b;
+        }
+      }
+    }
+
+    let primaryMcv: UnitState | null = null;
+    for (const u of sim.units || []) {
+      if (!u || u.hp <= 0 || u.team !== localTeam) continue;
+      if (u.type === 'mcv' || UNITS[u.type]?.isMcv) {
+        mcvs++;
+        if (!primaryMcv) primaryMcv = u;
+      }
+    }
+
+    if (primaryYard && !teamDefeated) {
+      yardTier = clamp(Math.round(Number(primaryYard.yardTier) || 1), 1, 4);
+      if (primaryYard.packing) {
+        mcvStatus = 'packing';
+        packProgress = round2(clamp(Number(primaryYard.packProgress) || 0, 0, 1));
+      } else if ((primaryYard.buildProgress ?? 1) < 1) {
+        mcvStatus = 'deploying';
+      } else {
+        mcvStatus = 'settled';
+      }
+    } else if (primaryMcv && !teamDefeated) {
+      mcvStatus = 'transit';
+      yardTier = clamp(Math.round(Number(primaryMcv.yardTier) || 1), 1, 4);
+    } else {
+      mcvStatus = 'eliminated';
+    }
+
+    const anchor = primaryYard || primaryMcv;
+    if (anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.z) && !teamDefeated) {
+      localReservePct = computeNomadicLocalReservePct(sim, anchor.x, anchor.z, reserveScale, rawOases);
+    }
+  }
+
+  const activeOases: NomadicWebMcpOasisSummary[] = [];
+  for (let i = 0; i < rawOases.length; i++) {
+    const o = rawOases[i];
+    if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.z)) continue;
+    const tx = Number.isFinite(o.tx) ? Math.floor(o.tx) : Math.floor(o.x / TILE_SIZE);
+    const tz = Number.isFinite(o.tz) ? Math.floor(o.tz) : Math.floor(o.z / TILE_SIZE);
+    const explored = unmasked || isTileExplored(sim, tx, tz, localTeam);
+    const globallyExposed = o.exposed !== false && o.pinged !== false;
+    if (!unmasked && !globallyExposed && !explored) continue;
+    activeOases.push({
+      id: Number(o.id) || i + 1,
+      tx,
+      tz,
+      x: round1(o.x),
+      z: round1(o.z),
+      radiusTiles: round2(o.radiusTiles ?? 4.6),
+      spawnedAtSec: round2(o.spawnedAtSec ?? 0),
+      crystalTiles: Math.max(0, Math.round(Number(o.crystalTiles) || 0)),
+      scrapFieldId: o.scrapFieldId ?? null,
+      explored,
+    });
+  }
+
+  const visibleEnemyMcvs: NomadicWebMcpEnemyMcvSummary[] = [];
+  for (const u of sim.units || []) {
+    if (!u || u.hp <= 0) continue;
+    if (u.type !== 'mcv' && !UNITS[u.type]?.isMcv) continue;
+    if (!isObserver && !isEnemy(sim, localTeam, u.team)) continue;
+    if (!unmasked) {
+      if (
+        isEnemyUnitConcealedToViewer(
+          u as unknown as VisibilityUnitLike,
+          sim as unknown as VisibilitySimLike,
+          localTeam,
+          false
+        )
+      ) {
+        continue;
+      }
+      if (!isWorldPositionVisible(sim, u.x, u.z, localTeam)) continue;
+    }
+    visibleEnemyMcvs.push({
+      id: u.id,
+      team: u.team,
+      x: round1(u.x),
+      z: round1(u.z),
+      yardTier: clamp(Math.round(Number(u.yardTier) || 1), 1, 4),
+      state: u.state || 'IDLE',
+    });
+  }
+
+  const dir = state?.director;
+  return {
+    active: true,
+    depletionRate: cfg.depletionRate,
+    suddenDeathMcv: Boolean(cfg.suddenDeathMcv),
+    maxYardCount: cfg.maxYardCount,
+    buildingCap: cfg.buildingCap,
+    packDurationSec: round2(cfg.packDurationSec),
+    salvageRefundMult: round2(cfg.salvageRefundMult),
+    reserveScale: round2(reserveScale),
+    elapsedSec: round2(state?.elapsedSec ?? 0),
+    mcvStatus,
+    yardTier,
+    packProgress,
+    localReservePct,
+    nonWallBuildings,
+    yards,
+    mcvs,
+    relocationsCompleted,
+    suddenDeathEliminated,
+    activeOases,
+    visibleEnemyMcvs,
+    director: {
+      nextOasisBloomIn: round2(dir?.nextOasisBloomIn ?? 0),
+      oasisBloomsTriggered: Math.max(0, Math.round(Number(dir?.oasisBloomsTriggered) || 0)),
+      dropPodsTriggered: Math.max(0, Math.round(Number(dir?.dropPodsTriggered) || 0)),
+      cataclysmsTriggered: Math.max(0, Math.round(Number(dir?.cataclysmsTriggered) || 0)),
+      creepingCataclysmEnabled: Boolean(dir?.creepingCataclysmEnabled),
+    },
   };
 }
 
@@ -2066,14 +2398,16 @@ export class WebMcpBridge {
         const result = resolveMatchWinner(sim as unknown as Parameters<typeof resolveMatchWinner>[0]);
         const isSiege = sim.gameMode === 'siege_protocol';
         const isDoomsday = sim.gameMode === 'superweapon_race';
+        const isNomadic = sim.gameMode === 'nomadic_mcv';
         const waveSurvival = isSiege ? buildWaveSurvivalWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
         const doomsday = isDoomsday ? buildDoomsdayWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
+        const nomadic = isNomadic ? buildNomadicWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
         return {
           ok: true,
           mapId,
           mapName: mapMeta?.name || sim.map?.name || mapId,
           mode: this._isOnline() ? 'multiplayer' : 'skirmish',
-          ...(isSiege || isDoomsday ? { gameMode: sim.gameMode } : {}),
+          ...(isSiege || isDoomsday || isNomadic ? { gameMode: sim.gameMode } : {}),
           session,
           paused: Boolean(this._isPaused()),
           gameOver: Boolean(sim.gameOver),
@@ -2099,6 +2433,7 @@ export class WebMcpBridge {
           alerts: ownAlerts,
           ...(waveSurvival ? { waveSurvival } : {}),
           ...(doomsday ? { doomsday } : {}),
+          ...(nomadic ? { nomadic } : {}),
           teams: (sim.teams || []).map((t) => ({
             id: t.id,
             faction: t.faction,
@@ -4026,6 +4361,7 @@ export class WebMcpBridge {
       isPaused: () => Boolean(this._isPaused()),
       getWaveSurvival: (sim, team) => buildWaveSurvivalWebMcpSummary(sim, team, this._ignoreFog()),
       getDoomsday: (sim, team) => buildDoomsdayWebMcpSummary(sim, team, this._ignoreFog()),
+      getNomadic: (sim, team) => buildNomadicWebMcpSummary(sim, team, this._ignoreFog()),
       runCommand: (cmd, payload, summary) => this._runCommand(cmd, payload, summary),
     });
     const chatTools = buildChatTools(this._chatLobbyContext());

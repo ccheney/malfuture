@@ -32,7 +32,7 @@ function makeNomadicSim(opts = {}) {
   });
 }
 
-function clearLocalReservesAround(sim, cx, cz, vitrixR = 40, scrapR = 48) {
+function clearLocalReservesAround(sim, cx, cz, vitrixR = 66, scrapR = 66) {
   const cs = sim.crystalSim;
   const rTiles = Math.ceil(vitrixR / TILE_SIZE);
   const ctx = Math.floor(cx / TILE_SIZE);
@@ -175,7 +175,7 @@ test('Depletion detection (<15%) and AIInfluenceMap basin scoring avoid heavy en
   assert.equal(snapFresh.nomadicIntel.localReserves.depleted, false, 'fresh basin is not depleted');
 
   // Deplete local Vitrix & Scrap near team 1 Yard to < 10% and ensure live FoW observes the depleted local tiles
-  clearLocalReservesAround(sim, yard1.x, yard1.z, 38, 46);
+  clearLocalReservesAround(sim, yard1.x, yard1.z, 66, 66);
   const localObserverOffsets = [
     [22, 0],
     [-22, 0],
@@ -269,7 +269,7 @@ test('Caravan Start deploys MCV, builds Refinery first, then executes sell -> pa
   const nonYardBefore = sim.buildings.filter((b) => b.team === 1 && b.hp > 0 && b.type !== 'yard').length;
   assert.ok(nonYardBefore >= 2, 'AI has non-yard buildings to sell for 85% refund before packing');
 
-  clearLocalReservesAround(sim, initialYard.x, initialYard.z, 40, 48);
+  clearLocalReservesAround(sim, initialYard.x, initialYard.z, 66, 66);
   for (const [ox, oz] of [
     [22, 0],
     [-22, 0],
