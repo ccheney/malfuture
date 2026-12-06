@@ -68,15 +68,21 @@ The five front-end boards replace the Skirmish Setup dialog (`#skirmish-dialog` 
 ### Decisions
 
 - A mode's kind label says what the mode is. Skirmish reads `Base Conquest` in place of `Classic RTS` (`src/ui/lobbyModeBriefs.ts` and the default text in `index.html`), in line with `Co-op Wave Defense` or `Citadel Assault`.
-- Monolith Siege and Nomadic Protocol take every catalog map from 2P to 6P, as the lobby's map tabs already allow, plus their own maps (owner decision).
+- Monolith Siege and Nomadic Protocol take every catalog map from 2P to 6P, as the lobby's map tabs already allow, plus their own maps (owner decision). Two places in `src/ui/dialogs.ts` still narrow that range: `_selectGameMode` resets Monolith to 2P-4P and Nomadic from 3P to 4P on entry, and `_buildQuickMatchLobbyConfig` clamps Quick Match the same way.
 - Monolith Citadel and Iron Bastion take 2, 3 or 4 players and Caravan Wastes 2, 4 or 6. On those maps the Commanders header shows a player-count selector in place of team presets.
 - Tactical Gauntlet's accent is `#4d8dff`. It has no token in `styles/hud/tokens.css`.
 - The open lobbies list shows and filters by mode. `OpenLobbyEntry` (`src/ui/dialogs.ts`) carries no mode today, so it needs one.
 
-### Open points
+### Rules the boards take from the lobby
 
-- The solo Gauntlet board draws 2P co-op as locked, on the assumption that the second commander has to be human.
-- The 2P, 3P and 4P team presets on the boards (`1V1`; `FFA`; `FFA` and `2V2`) are not checked against the lobby.
+The lobby code owns these rules; the boards draw them and the implementation keeps them.
+
+- Team presets (`_renderTeamPresets`): none at 2P, `FFA` and `2v1` at 3P, `FFA` and `2v2` at 4P, `FFA`, `3v3` and `2v2v2` at 6P.
+- Monolith Siege presets split defenders and attackers: `1v1` at 2P, `1v2` and `2v1` at 3P, `1v3` and `2v2` at 4P, each with a swap. The boards draw one defender and no split selector; follow the lobby.
+- Siege Protocol counts are `1P Solo` to `4P Co-op` solo and `2P Co-op` to `4P Co-op` online, capped by a skirmish map's own player count.
+- Tactical Gauntlet is `Solo 1P` solo, with `2P Co-op` locked, and `2P Co-op` online (`#gauntlet-coop-group`).
+- Mutators (`_syncMutatorVisibility`): Diplomacy and Sacred Resonators are hidden for Siege Protocol, Monolith Siege and Tactical Gauntlet; Relic Victory is hidden for Monolith Siege, Tactical Gauntlet and Endless Siege.
+- Mode names, kinds, taglines, win and lose routes, and setting text come from `src/ui/lobbyModeBriefs.ts`. Board text is a snapshot of it.
 
 ## Tokens
 
