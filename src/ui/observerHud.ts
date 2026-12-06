@@ -6,6 +6,7 @@
 import { getActiveColorblindMode, getTeamColor, PALETTE } from '../assets/palette.js';
 import { BUILDINGS, FACTIONS, RESEARCH, UNITS } from '../game/config.js';
 import type { ReplayData, ReplayTimelineEvent } from '../game/replayManager.js';
+import { isArmyUnit } from '../game/tacticalGauntletSystem.js';
 import type { FactionId, SimulationLike } from '../game/types.js';
 
 export type ObserverModeKind = 'replay' | 'live';
@@ -190,6 +191,7 @@ export function computeObserverSnapshot(
   const salvageNodes = Array.isArray(sim?.salvageNodes) ? sim.salvageNodes : [];
   const statsArr = Array.isArray(sim?.stats) ? sim.stats : [];
   const simTime = Number(sim?.time ?? 0);
+  const gameMode = typeof sim?.gameMode === 'string' ? sim.gameMode : null;
 
   let sampleRates = false;
   let dtMin = 0;
@@ -364,10 +366,10 @@ export function computeObserverSnapshot(
       snap.harvesters++;
     } else if (u.type === 'salvager' || u.isSalvager) {
       snap.salvagers++;
-    } else if (uDef?.weapon) {
-      // Army value covers the fighting units the ARMY column counts, not harvesters or engineers.
+    } else if (isArmyUnit(u, gameMode)) {
+      // The player HUD's ARMY rule: armed units, plus Gauntlet specialists. Army value covers the same set.
       snap.combatUnitCount++;
-      snap.armyValue += Math.round((uDef.cost || 100) + (uDef.alloyCost || 0) * 2.5);
+      snap.armyValue += Math.round((uDef?.cost || 100) + (uDef?.alloyCost || 0) * 2.5);
     }
     if (snap.hqX == null && u.x != null && u.z != null) {
       snap.hqX = u.x;
