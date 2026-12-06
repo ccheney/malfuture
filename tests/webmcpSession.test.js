@@ -2,6 +2,8 @@
 // NetSessions over in-memory fake rooms (no browser) and the WebMcpBridge over a mock modelContext.
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { SIM_DT } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
@@ -17,6 +19,7 @@ import {
   UNDER_ATTACK_MEMORY_MS,
   TACTICAL_SNAPSHOT_CAPS,
   WEBMCP_LOBBY_TOOL_NAMES,
+  WEBMCP_HOME_TOOL_NAMES,
   CHAT_LOG_LIMIT,
   CHAT_RATE_LIMIT,
   CHAT_RATE_WINDOW_MS,
@@ -1102,4 +1105,249 @@ test('A guest pending queue entry is not reported as queued by the tactical snap
   assert.deepEqual(econAfter.queues, econBefore.queues);
   assert.equal(econAfter.popQueued, econBefore.popQueued);
   bridge.destroy();
+});
+
+// ---------------------------------------------------------------------------
+// Home / Pre-match WebMCP tools & phase resolution
+// ---------------------------------------------------------------------------
+
+test('resolveWebMcpPhase returns home when homeOpen is true and respects lobby/match/ended precedence', () => {
+  const base = {
+    matchOpen: false,
+    gameOver: false,
+    endScreenDismissed: false,
+    online: false,
+    netInMatch: false,
+    homeOpen: false,
+  };
+  assert.equal(resolveWebMcpPhase(base), 'none');
+  assert.equal(resolveWebMcpPhase({ ...base, homeOpen: true }), 'home');
+  assert.equal(
+    resolveWebMcpPhase({ ...base, homeOpen: true, online: true }),
+    'lobby',
+    'multiplayer lobby takes precedence over home'
+  );
+  assert.equal(
+    resolveWebMcpPhase({ ...base, homeOpen: true, matchOpen: true }),
+    'match',
+    'active match takes precedence over home'
+  );
+  assert.equal(
+    resolveWebMcpPhase({ ...base, homeOpen: true, matchOpen: true, gameOver: true }),
+    'ended',
+    'end screen takes precedence over home'
+  );
+  assert.equal(
+    resolveWebMcpPhase({ ...base, homeOpen: true, netInMatch: true }),
+    'none',
+    'launched multiplayer match suppresses home tools before match view opens'
+  );
+});
+
+test('WebMcpBridge registers and executes WEBMCP_HOME_TOOL_NAMES in home phase even when modalOpen is true', async () => {
+  let online = false;
+  let setupState = {
+    lobbyMode: 'solo',
+    skirmishOpen: true,
+    hasActiveMatch: false,
+    gameMode: 'skirmish',
+    mapId: 'rustbasin',
+    playerFaction: 'ironbloom',
+    aiFaction: 'chitin',
+    difficulty: 'normal',
+    players: 2,
+    startingCredits: 5000,
+    openLobbies: [{ roomCode: 'OLD1', hostName: 'Alpha', mapId: 'rustbasin', players: 1, maxPlayers: 2 }],
+  };
+  const refreshedLobbies = [{ roomCode: 'NEW9', hostName: 'Beta', mapId: 'neon_nexus', players: 1, maxPlayers: 4 }];
+  const actionsLog = [];
+  const startCalls = [];
+  const joinCalls = [];
+
+  const { bridge, registered, call } = makeBridge({
+    isOnline: () => online,
+    onAction: (info) => actionsLog.push(info),
+    homeActions: {
+      getHomeState: () => ({ ...setupState }),
+      configureSkirmish: (patch) => {
+        setupState = {
+          ...setupState,
+          ...(patch.gameMode !== undefined ? { gameMode: patch.gameMode } : {}),
+          ...(patch.mapId !== undefined ? { mapId: patch.mapId } : {}),
+          ...(patch.faction !== undefined ? { playerFaction: patch.faction } : {}),
+          ...(patch.aiFaction !== undefined ? { aiFaction: patch.aiFaction } : {}),
+          ...(patch.difficulty !== undefined ? { difficulty: patch.difficulty } : {}),
+          ...(patch.players !== undefined ? { players: patch.players } : {}),
+          ...(patch.startingCredits !== undefined ? { startingCredits: patch.startingCredits } : {}),
+          ...(patch.seed !== undefined ? { seed: patch.seed } : {}),
+        };
+        return { ...setupState };
+      },
+      startSkirmish: async (patch) => {
+        startCalls.push(patch ?? null);
+        if (patch) {
+          setupState = { ...setupState, ...patch };
+        }
+        return { ok: true, launched: { ...setupState } };
+      },
+      joinMultiplayerLobby: async (opts) => {
+        joinCalls.push(opts);
+        return {
+          ok: true,
+          role: opts.action === 'host' ? 'host' : 'guest',
+          roomCode: opts.roomCode || 'HOST7',
+          state: { role: opts.action === 'host' ? 'host' : 'guest', roomCode: opts.roomCode || 'HOST7' },
+        };
+      },
+      refreshOpenLobbies: async () => refreshedLobbies,
+    },
+  });
+
+  // Home screen itself is a modal dialog; modalOpen: true must keep home tools registered
+  bridge.syncMatchState({ phase: 'home', modalOpen: true });
+  assert.deepEqual(bridge.getRegisteredToolNames(), [...WEBMCP_HOME_TOOL_NAMES]);
+  assert.deepEqual([...registered.keys()], [...WEBMCP_HOME_TOOL_NAMES]);
+
+  // 1. get_game_overview
+  const overview = await call('get_game_overview');
+  assert.equal(overview.ok, true);
+  assert.equal(overview.phase, 'home');
+  assert.equal(overview.title, 'MALFUTURE: Neon Monolith');
+  assert.equal(overview.currentSetup.mapId, 'rustbasin');
+  assert.ok(overview.modes.length >= 6);
+  assert.ok(overview.factions.length >= 5);
+
+  // 2. list_game_options (filters + refreshLobbies)
+  const gauntletOpts = await call('list_game_options', { gameMode: 'tactical_gauntlet' });
+  assert.equal(gauntletOpts.ok, true);
+  assert.equal(gauntletOpts.supportsProcedural, false);
+  assert.ok(gauntletOpts.maps.length > 0);
+
+  const twoPlayerOpts = await call('list_game_options', { gameMode: 'skirmish', players: 2, refreshLobbies: true });
+  assert.equal(twoPlayerOpts.ok, true);
+  assert.equal(twoPlayerOpts.supportsProcedural, true);
+  assert.ok(twoPlayerOpts.maps.every((m) => m.players === 2 || m.supportedPlayers?.includes(2)));
+  assert.deepEqual(twoPlayerOpts.openLobbies, refreshedLobbies);
+
+  // 3. configure_skirmish (valid + invalid + online guard)
+  const badMap = await call('configure_skirmish', { mapId: 'nonexistent_map_xyz' });
+  assert.equal(badMap.ok, false);
+  assert.match(badMap.error, /Unknown mapId/);
+
+  const badPlayers = await call('configure_skirmish', { players: 9 });
+  assert.equal(badPlayers.ok, false);
+
+  const configured = await call('configure_skirmish', {
+    gameMode: 'siege_protocol',
+    faction: 'aurelia',
+    difficulty: 'hard',
+    startingCredits: 7500,
+    seed: 4242,
+  });
+  assert.equal(configured.ok, true);
+  assert.equal(configured.setup.gameMode, 'siege_protocol');
+  assert.equal(configured.setup.playerFaction, 'aurelia');
+  assert.equal(configured.setup.difficulty, 'hard');
+  assert.equal(configured.setup.startingCredits, 7500);
+  assert.equal(configured.setup.seed, 4242);
+
+  // 4. start_skirmish
+  const launched = await call('start_skirmish', { startingCredits: 6000 });
+  assert.equal(launched.ok, true);
+  assert.equal(launched.nextPhase, 'match');
+  assert.equal(launched.launched.startingCredits, 6000);
+  assert.equal(startCalls.length, 1);
+
+  // 5. join_multiplayer_lobby
+  const missingCode = await call('join_multiplayer_lobby', { action: 'join' });
+  assert.equal(missingCode.ok, false);
+  assert.match(missingCode.error, /roomCode/);
+
+  const joined = await call('join_multiplayer_lobby', {
+    action: 'join',
+    roomCode: ' ab12 ',
+    callsign: '  Vanguard  ',
+  });
+  assert.equal(joined.ok, true);
+  assert.equal(joined.action, 'join');
+  assert.equal(joined.roomCode, 'AB12');
+  assert.equal(joined.nextPhase, 'lobby');
+  assert.deepEqual(joinCalls.at(-1), { action: 'join', roomCode: 'AB12', callsign: 'Vanguard' });
+
+  const hosted = await call('join_multiplayer_lobby', { action: 'host', callsign: 'HostOne' });
+  assert.equal(hosted.ok, true);
+  assert.equal(hosted.role, 'host');
+  assert.equal(hosted.roomCode, 'HOST7');
+  assert.equal(hosted.nextPhase, 'lobby');
+
+  online = true;
+  assert.equal((await call('configure_skirmish', { difficulty: 'easy' })).ok, false);
+  assert.equal((await call('start_skirmish')).ok, false);
+  assert.ok(actionsLog.some((a) => a.cmd === 'configure_skirmish'));
+  assert.ok(actionsLog.some((a) => a.cmd === 'start_skirmish'));
+  assert.ok(actionsLog.some((a) => a.cmd === 'join_multiplayer_lobby'));
+  bridge.destroy();
+});
+
+test('WebMcpBridge transitions cleanly from home to match and from home to lobby', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, seed: 101 });
+  const expectedMatchTools = WEBMCP_TOOL_NAMES.filter((n) => !WEBMCP_DEV_TOOL_NAMES.includes(n));
+
+  // home -> match
+  const homeToMatch = makeBridge({
+    getSim: () => sim,
+    getLocalTeam: () => 0,
+    homeActions: {
+      getHomeState: () => ({
+        lobbyMode: 'solo',
+        skirmishOpen: true,
+        hasActiveMatch: false,
+        gameMode: 'skirmish',
+        mapId: 'rustbasin',
+        playerFaction: 'ironbloom',
+        aiFaction: 'chitin',
+        difficulty: 'normal',
+        players: 2,
+        startingCredits: 5000,
+      }),
+      configureSkirmish: () => {
+        throw new Error('unused');
+      },
+      startSkirmish: async () => ({ ok: true }),
+    },
+  });
+  homeToMatch.bridge.syncMatchState({ phase: 'home', modalOpen: true });
+  assert.deepEqual([...homeToMatch.registered.keys()], [...WEBMCP_HOME_TOOL_NAMES]);
+
+  homeToMatch.bridge.syncMatchState({ phase: 'match', modalOpen: false });
+  assert.deepEqual([...homeToMatch.registered.keys()], expectedMatchTools);
+  assert.equal(homeToMatch.registered.has('get_game_overview'), false);
+  assert.equal(homeToMatch.registered.has('start_skirmish'), false);
+  assert.equal(homeToMatch.registered.has('get_match_status'), true);
+  homeToMatch.bridge.destroy();
+
+  // home -> lobby
+  const homeToLobby = makeBridge({
+    isOnline: () => true,
+    getLobbyStatus: () => null,
+  });
+  homeToLobby.bridge.syncMatchState({ phase: 'home', modalOpen: true });
+  assert.deepEqual([...homeToLobby.registered.keys()], [...WEBMCP_HOME_TOOL_NAMES]);
+
+  homeToLobby.bridge.syncMatchState({ phase: 'lobby', modalOpen: true });
+  assert.deepEqual([...homeToLobby.registered.keys()], [...WEBMCP_LOBBY_TOOL_NAMES]);
+  assert.equal(homeToLobby.registered.has('get_game_overview'), false);
+  assert.equal(homeToLobby.registered.has('get_lobby_status'), true);
+  assert.equal(homeToLobby.registered.has('set_ready'), true);
+  homeToLobby.bridge.destroy();
+});
+
+test('main.ts boot warm-up clears hasActiveMatch and passes homeActions + homeOpen to WebMCP', () => {
+  const mainSrc = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
+  const bootWarmupIdx = mainSrc.lastIndexOf('startSkirmish({ ...currentMatchOpts, startPaused: true });');
+  assert.ok(bootWarmupIdx >= 0, 'boot warm-up startSkirmish call exists');
+  const afterWarmup = mainSrc.slice(bootWarmupIdx, bootWarmupIdx + 300);
+  assert.match(afterWarmup, /dialogs\.hasActiveMatch\s*=\s*false;/);
+  assert.match(mainSrc, /homeOpen:\s*Boolean\(/);
+  assert.match(mainSrc, /homeActions\s*[,:]/);
 });
