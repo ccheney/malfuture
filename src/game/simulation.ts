@@ -2203,6 +2203,18 @@ export class Simulation {
     return true;
   }
 
+  disableAIForTeam(teamIndex: number): boolean {
+    if (this.isNetClient) return false;
+    const ts = this.teams[teamIndex];
+    if (!ts || ts.defeated || ts.isWaveDirector) return false;
+    if (this.tacticalGauntlet?.active && this.tacticalGauntlet.isHostileTeam(teamIndex)) return false;
+    ts.isHuman = true;
+    ts.isAI = false;
+    this.aiControllers = this.aiControllers.filter((c) => !c || c.team !== teamIndex);
+    this.ai = this.aiControllers[0] || null;
+    return true;
+  }
+
   _recordNetEvent(ev: SimNetEvent | null): void {
     if (this.isNetClient || !ev) return;
     ev.seq = ++this._netEventSeq;

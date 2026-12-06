@@ -1808,6 +1808,7 @@ export class DoomsdayCueTracker {
 export interface HudControllerCallbacks extends HudCallbacks {
   onOpenTechTree?: (focusNodeId?: string) => void;
   onSelectUnit?: (unitId: number, focus?: boolean) => void;
+  onReconnect?: () => void;
 }
 
 export interface PerfGovernorState {
@@ -1842,6 +1843,8 @@ export interface HudMultiplayerStatus {
   rttMs?: number;
   /** Link state (#167): a lost host or stalled snapshots replace the role tag. */
   connection?: 'offline' | 'live' | 'stalled' | 'disconnected' | 'ended';
+  /** Guest: true while P2PRoom is actively attempting to reconnect to the host. */
+  reconnecting?: boolean;
 }
 
 export interface HudChatMessage {
@@ -2706,6 +2709,7 @@ export class HUDController {
   _tabRail: { tabBtn: HTMLElement; name: string; barEl: HTMLElement | null }[] | null = null;
 
   _mpStatusEl: HTMLElement | null;
+  _mpReconnectBtn: HTMLButtonElement | null;
   _chatRoot: HTMLElement | null;
   _chatFeed: HTMLElement | null;
   _chatForm: HTMLFormElement | null;
@@ -3017,6 +3021,7 @@ export class HUDController {
     this._domCache = Object.create(null);
 
     this._mpStatusEl = null;
+    this._mpReconnectBtn = null;
     this._chatRoot = null;
     this._chatFeed = null;
     this._chatForm = null;
@@ -3235,6 +3240,21 @@ export class HUDController {
       pill.hidden = true;
       strip.appendChild(pill);
       this._mpStatusEl = pill;
+
+      const reconnectBtn = document.createElement('button');
+      reconnectBtn.id = 'hud-mp-reconnect-btn';
+      reconnectBtn.type = 'button';
+      reconnectBtn.className = 'ch hud-mp-reconnect-btn';
+      reconnectBtn.textContent = 'RECONNECT';
+      reconnectBtn.hidden = true;
+      reconnectBtn.style.cssText =
+        'cursor:pointer;margin-left:4px;padding:2px 8px;border:1px solid rgba(126,249,255,0.65);background:rgba(12,30,44,0.92);color:#7ef9ff;font-weight:700;letter-spacing:0.06em;';
+      reconnectBtn.addEventListener('click', () => {
+        this.cb.onUiClick?.();
+        this.cb.onReconnect?.();
+      });
+      strip.appendChild(reconnectBtn);
+      this._mpReconnectBtn = reconnectBtn;
     }
 
     // 2. Floating bottom-left P2P chat feed + Enter-to-send input (zero CSS file conflict)
@@ -3357,10 +3377,16 @@ export class HUDController {
         this._mpStatusEl.hidden = true;
         this._mpStatusEl.style.display = 'none';
       }
+      if (this._mpReconnectBtn && !this._mpReconnectBtn.hidden) {
+        this._mpReconnectBtn.hidden = true;
+        this._mpReconnectBtn.style.display = 'none';
+      }
       return;
     }
-    const roleTag =
-      info.connection === 'disconnected'
+    const isReconnecting = Boolean(info.reconnecting);
+    const roleTag = isReconnecting
+      ? 'RECONNECTING'
+      : info.connection === 'disconnected'
         ? 'DISCONNECTED'
         : info.connection === 'stalled'
           ? 'STALLED'
@@ -3373,6 +3399,7 @@ export class HUDController {
       parts.push(`${Math.max(1, (info.peerCount || 0) + 1)}/${info.maxSlots}`);
     }
     if (
+      !isReconnecting &&
       info.connection !== 'disconnected' &&
       typeof info.rttMs === 'number' &&
       Number.isFinite(info.rttMs) &&
@@ -3387,6 +3414,14 @@ export class HUDController {
       this._mpStatusEl.style.display = 'inline-flex';
     }
     this._setText('mpStatusLabel', this._mpStatusEl, label);
+    if (this._mpReconnectBtn) {
+      const showReconnect = info.role === 'guest' && info.connection === 'disconnected' && !isReconnecting;
+      if (this._domCache.mpShowReconnect !== showReconnect) {
+        this._domCache.mpShowReconnect = showReconnect;
+        this._mpReconnectBtn.hidden = !showReconnect;
+        this._mpReconnectBtn.style.display = showReconnect ? 'inline-flex' : 'none';
+      }
+    }
   }
 
   _renderHudChatLine(line: HTMLElement): void {

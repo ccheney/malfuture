@@ -119,6 +119,7 @@ import {
   buildReplaySummary,
   discardPendingSimEvents as discardSimEventQueue,
   endgameSignoffCue,
+  handBackSlotToHuman,
   handOffSlotToAi,
   ReplayEventTracker,
   runEnvironmentOverride,
@@ -329,6 +330,7 @@ interface MatchOpts {
   localTeam?: number;
   isNetClient?: boolean;
   isMultiplayer?: boolean;
+  isReconnect?: boolean;
   isReplay?: boolean;
   matchIntroMode?: 'always' | 'first_visit' | 'never';
   resetCameraAtStart?: boolean;
@@ -863,6 +865,7 @@ async function main(): Promise<void> {
     hudRef.setMultiplayerStatus({
       online: true,
       connection,
+      reconnecting: netSession.isReconnecting(),
       role: netSession.role,
       roomCode: netSession.roomCode,
       rttMs: netSession.getRttMs() ?? undefined,
@@ -2887,6 +2890,7 @@ async function main(): Promise<void> {
         visitedMapIds: introSettingsState.visitedMapIds,
       },
       isReplay: Boolean(opts.isReplay),
+      isReconnect: Boolean(opts.isReconnect),
       // A spectating host or teamless viewer has no base: the player intro would fly to someone else's (#123)
       isObserver: !(resolvedLocalTeam >= 0),
       startPaused: Boolean(opts.startPaused),
@@ -4795,14 +4799,30 @@ async function main(): Promise<void> {
     hudRef?.showToast?.(`${peerName || `Player ${slotIdx + 1}`} disconnected — AI took command`, 4500);
     updateHudNetStatus();
   };
+  netSession.onPeerReconnectedInGame = (slotIdx: number, peerName: string) => {
+    if (sim && netSession.isHost()) {
+      // Recorded as a command so playback restores human control on the same tick.
+      handBackSlotToHuman(sim as unknown as Parameters<typeof handBackSlotToHuman>[0], replayManager, slotIdx);
+      netSession.broadcastSnapshot(sim as unknown as SimulationLike, { force: true });
+    }
+    hudRef?.showToast?.(`${peerName || `Player ${slotIdx + 1}`} reconnected — back in command`, 4000);
+    updateHudNetStatus();
+  };
   netSession.onHostDisconnected = (reason?: string) => {
-    hudRef?.showToast?.(`Host disconnected${reason ? ` (${reason})` : ''}`, 5000);
+    hudRef?.showToast?.(`Host disconnected${reason ? ` (${reason})` : ''} — use Reconnect to rejoin`, 5500);
     updateHudNetStatus();
   };
   netSession.onError = (err: Error | string) => {
     hudRef?.showToast?.(getErrMsg(err) || 'Connection error', 4000);
   };
-  netSession.onMatchStart = ({ matchConfig, mapSeed, localTeam, isSpectatorHost, role }: NetMatchStartPayload) => {
+  netSession.onMatchStart = ({
+    matchConfig,
+    mapSeed,
+    localTeam,
+    isSpectatorHost,
+    isReconnect,
+    role,
+  }: NetMatchStartPayload) => {
     unlockAudio();
     bootSplash?.skipImmediate();
     clearStaleJoinTimer();
@@ -4812,18 +4832,43 @@ async function main(): Promise<void> {
     document.body?.classList?.remove('in-lobby');
     const cfg = (matchConfig || {}) as unknown as MatchOpts;
     const cfgMapId = cfg.mapId || cfg.map || 'rustbasin';
+    const resolvedSeed = resolveMapSeed(cfgMapId, mapSeed ?? cfg?.seed, mapSeed ?? cfg?.procedural?.seed ?? cfg?.seed);
     const resolvedNetTeam =
       role === 'host' && (isSpectatorHost || netSession.isSpectatorHost)
         ? -1
         : Number.isInteger(localTeam)
           ? localTeam
           : netSession.getLocalTeam();
+
+    // Seamless in-place resume when reconnecting to the exact same running match: skip rebuilding
+    // the map/WebGL scene and let the incoming host keyframe snap the simulation to live state.
+    if (
+      isReconnect &&
+      role === 'guest' &&
+      sim &&
+      !sim.gameOver &&
+      sim.map?.mapId === cfgMapId &&
+      sim.map?.seed === resolvedSeed
+    ) {
+      sim.localTeam = resolvedNetTeam;
+      sim.playerTeam = resolvedNetTeam;
+      const isLiveObserver = resolvedNetTeam < 0;
+      hud?.setReadOnly?.(isLiveObserver);
+      input?.setReadOnly?.(isLiveObserver);
+      setPaused(false);
+      hudRef?.showToast?.('Reconnected to match', 3200);
+      updateHudNetStatus();
+      syncWebMcp();
+      return;
+    }
+
     startSkirmish({
       ...cfg,
-      seed: resolveMapSeed(cfgMapId, mapSeed ?? cfg?.seed, mapSeed ?? cfg?.procedural?.seed ?? cfg?.seed),
+      seed: resolvedSeed,
       localTeam: resolvedNetTeam,
       isNetClient: role === 'guest',
       isMultiplayer: true,
+      isReconnect: Boolean(isReconnect),
       startPaused: false,
     });
     setPaused(false);
@@ -4958,6 +5003,12 @@ async function main(): Promise<void> {
 
   hud = new HUDController(overlayCanvas, {
     onUiClick: () => audio.playClick(),
+    onReconnect: () => {
+      if (netSession.reconnect()) {
+        hudRef?.showToast?.('Reconnecting to host…', 3000);
+        updateHudNetStatus();
+      }
+    },
     onSendChat: (text: string, scope: string) => {
       if (netSession.isOnline()) {
         netSession.sendChat(text, scope as ChatScope);

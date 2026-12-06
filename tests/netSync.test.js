@@ -20,6 +20,8 @@ import {
   replayTransferChunkCount,
   replayFitsGuestTransfer,
 } from '../src/net/netSync.js';
+import { SNAPSHOT_BACKPRESSURE_BYTES, REPLAY_BACKPRESSURE_BYTES, CHANNEL_MAX_BUFFERED_BYTES } from '../src/net/p2p.js';
+import { handOffSlotToAi, handBackSlotToHuman } from '../src/game/replaySession.js';
 import { CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
 import { HudV2, HUD2_LENSES } from '../src/ui/hudV2.js';
 import { placementOverlayMethods, clearPendingPlacementGhost } from '../src/engine/render/placementOverlay.js';
@@ -3477,4 +3479,399 @@ test('Non-numeric placeBuilding coordinates fail safely, ReplayManager.resumeRec
   assert.equal(startedConfig.matchConfig.mutators.diplomacy, false);
   assert.equal(startedConfig.matchConfig.mutators.sacredVictory, false);
   assert.equal(startedConfig.matchConfig.mutators.relicVictory, false);
+});
+
+test('P2PRoom enforces DataChannel bufferedAmount backpressure, prevents partial chunk leaks, and throttles queue-full errors', () => {
+  const errors = [];
+  const room = new P2PRoom({ onError: (err) => errors.push(err.message) });
+  room.role = 'host';
+  room.localPeerId = 'host-bp';
+
+  const sent = [];
+  const dc = {
+    readyState: 'open',
+    bufferedAmount: 0,
+    send(data) {
+      sent.push(data);
+    },
+    close() {},
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+  };
+  room._peers.set('g1', {
+    peerId: 'g1',
+    callsign: 'G1',
+    role: 'guest',
+    open: true,
+    joinedEmitted: true,
+    dc,
+    pc: null,
+  });
+
+  // 1. Droppable snapshot at bufferedAmount === 0 succeeds even if single frame > SNAPSHOT_BACKPRESSURE_BYTES
+  const hugeIdleFrame = JSON.stringify({
+    __p2p: 'app',
+    payload: { t: 'snap', pad: 'x'.repeat(SNAPSHOT_BACKPRESSURE_BYTES + 4096) },
+  });
+  assert.equal(
+    room.sendSerialized('g1', hugeIdleFrame, {
+      maxBufferedBytes: SNAPSHOT_BACKPRESSURE_BYTES,
+      silentOnBackpressure: true,
+    }),
+    true
+  );
+  assert.ok(sent.length >= 4);
+
+  // 2. Once bufferedAmount >= SNAPSHOT_BACKPRESSURE_BYTES, droppable snapshots are silently skipped
+  sent.length = 0;
+  dc.bufferedAmount = SNAPSHOT_BACKPRESSURE_BYTES;
+  assert.equal(room.isPeerBackpressured('g1'), true);
+  assert.equal(
+    room.sendSerialized('g1', JSON.stringify({ __p2p: 'app', payload: { t: 'snap' } }), {
+      maxBufferedBytes: SNAPSHOT_BACKPRESSURE_BYTES,
+      silentOnBackpressure: true,
+    }),
+    false
+  );
+  assert.equal(sent.length, 0, 'backpressured peer must not have droppable snapshots queued');
+  assert.equal(errors.length, 0, 'silent backpressure drop must not spam onError');
+
+  // 3. Control frames still pass while below CHANNEL_MAX_BUFFERED_BYTES, but multi-chunk frames
+  // that would exceed CHANNEL_MAX_BUFFERED_BYTES are rejected BEFORE sending chunk 0 (zero partial chunks)
+  assert.equal(room.send('g1', { t: 'cmd_ack', seq: 1, status: 'applied' }), true);
+  assert.equal(sent.length, 1);
+
+  sent.length = 0;
+  dc.bufferedAmount = CHANNEL_MAX_BUFFERED_BYTES - 10_000;
+  const multiChunkFrame = JSON.stringify({ __p2p: 'app', payload: { t: 'big', pad: 'y'.repeat(40_000) } });
+  assert.equal(room.sendSerialized('g1', multiChunkFrame), false);
+  assert.equal(sent.length, 0, 'multi-chunk frame exceeding hard cap must not send partial chunks');
+
+  // 4. Even if browser send() throws send queue is full, silentOnBackpressure suppresses toast spam
+  dc.bufferedAmount = 0;
+  dc.send = () => {
+    throw new Error("Failed to execute 'send' on 'RTCDataChannel': RTCDataChannel send queue is full");
+  };
+  for (let i = 0; i < 20; i++) {
+    assert.equal(room.send('g1', { t: 'snap' }, { silentOnBackpressure: true }), false);
+  }
+  assert.equal(errors.length, 0, 'silent backpressure throws must not trigger HUD error toasts');
+  for (let i = 0; i < 10; i++) {
+    assert.equal(room.send('g1', { t: 'chat', text: 'hi' }), false);
+  }
+  assert.equal(errors.length, 1, 'non-silent queue-full throws are throttled to a single alert per window');
+});
+
+test('broadcastSnapshot skips backpressured peers without spinning or evicting history, and replay transfer paces on backpressure', async () => {
+  const hostSim = new Simulation({ mapId: 'quadrant_megaplex', difficulty: 'easy', enableAI: false, seed: 2266 });
+  const bufferedByPeer = { g1: 0, g2: SNAPSHOT_BACKPRESSURE_BYTES + 1024 };
+  const sentByPeer = { g1: [], g2: [] };
+  const peers = new Map([
+    ['g1', { peerId: 'g1', callsign: 'G1' }],
+    ['g2', { peerId: 'g2', callsign: 'G2' }],
+  ]);
+  const hostRoom = {
+    localPeerId: 'host-1',
+    peers,
+    getPeers: () => [...peers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 5,
+    getPeerBufferedAmount: (pid) => bufferedByPeer[pid] || 0,
+    isPeerBackpressured: (pid, threshold = SNAPSHOT_BACKPRESSURE_BYTES) => (bufferedByPeer[pid] || 0) >= threshold,
+    close() {},
+    send(pid, msg) {
+      sentByPeer[pid].push(msg);
+      return true;
+    },
+    sendSerialized(pid, frame) {
+      sentByPeer[pid].push(JSON.parse(frame).payload);
+      return true;
+    },
+    broadcast(msg) {
+      for (const pid of peers.keys()) sentByPeer[pid].push(msg);
+      return peers.size;
+    },
+    broadcastSerialized(frame) {
+      const payload = JSON.parse(frame).payload;
+      for (const pid of peers.keys()) sentByPeer[pid].push(payload);
+      return peers.size;
+    },
+    sendToHost: () => false,
+  };
+
+  const host = new NetSession({ room: hostRoom, callsign: 'Host' });
+  host.role = 'host';
+  host.inMatch = true;
+  host.mapgenVersion = hostSim.map.mapgenVersion;
+
+  // g2 is backpressured, g1 is healthy -> only g1 receives snapshot
+  assert.equal(host.broadcastSnapshot(hostSim, { now: 1000 }), true);
+  assert.equal(sentByPeer.g1.length, 1);
+  assert.equal(sentByPeer.g2.length, 0);
+
+  // Now BOTH peers are backpressured -> broadcastSnapshot advances _lastSnapshotSentAt, skips packing,
+  // does NOT increment _snapshotSeq, and obeys snapshotIntervalMs instead of spinning every 16ms frame!
+  bufferedByPeer.g1 = SNAPSHOT_BACKPRESSURE_BYTES + 1024;
+  const seqBefore = host._snapshotSeq;
+  assert.equal(host.broadcastSnapshot(hostSim, { now: 1100 }), false);
+  assert.equal(host._snapshotSeq, seqBefore, 'no snapshotSeq increment when all peers are backpressured');
+  assert.equal(host._lastSnapshotSentAt, 1100, '_lastSnapshotSentAt must advance even when sentCount === 0');
+  // 16ms later (next rAF) is cleanly throttled
+  bufferedByPeer.g1 = 0;
+  assert.equal(host.broadcastSnapshot(hostSim, { now: 1116 }), false);
+  // After 80ms interval elapses, healthy peer resumes cleanly
+  assert.equal(host.broadcastSnapshot(hostSim, { now: 1185 }), true);
+  assert.equal(sentByPeer.g1.length, 2);
+
+  // Replay transfer pacing: pauses when bufferedAmount >= REPLAY_BACKPRESSURE_BYTES and resumes once drained
+  sentByPeer.g1.length = 0;
+  bufferedByPeer.g1 = REPLAY_BACKPRESSURE_BYTES + 1;
+  const replayBytes = new Uint8Array(25_000);
+  for (let i = 0; i < replayBytes.length; i++) replayBytes[i] = (i * 31) & 0xff;
+  assert.equal(host.sendReplayToGuests(replayBytes, { title: 'Paced' }, 'g1'), true);
+  assert.equal(sentByPeer.g1.length, 0, 'replay transfer pauses while peer buffer is above threshold');
+  bufferedByPeer.g1 = 0;
+  await new Promise((r) => setTimeout(r, 90));
+  assert.equal(
+    sentByPeer.g1.length,
+    replayTransferChunkCount(replayBytes.byteLength),
+    'replay transfer delivers all chunks once buffer drains'
+  );
+  host.leave();
+});
+
+test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat reclamation from AI, and unauthorized ghost-guest rejection', async () => {
+  // 1. P2PRoom triggers auto-reconnect on transient drop even when inMatch === true, and supports manual reconnect()
+  const prevBc = globalThis.BroadcastChannel;
+  globalThis.BroadcastChannel = class MockBC {
+    constructor() {
+      this.onmessage = null;
+    }
+    postMessage() {}
+    close() {}
+  };
+  try {
+    const failed = [];
+    const p2pGuest = new P2PRoom({
+      reconnectTimeoutMs: 40,
+      enableTrackers: false,
+      createBroadcastChannel: () => new globalThis.BroadcastChannel('test-inmatch'),
+      onReconnectFailed: (info) => failed.push(info),
+    });
+    p2pGuest.role = 'guest';
+    p2pGuest.roomCode = 'MALF-7777';
+    p2pGuest.setInMatch(true);
+    const fakeDc = {
+      readyState: 'open',
+      send() {},
+      close() {},
+      onopen: null,
+      onmessage: null,
+      onerror: null,
+      onclose: null,
+    };
+    const peer = p2pGuest._registerPeer('host-peer', {
+      pc: { close() {} },
+      dc: null,
+      role: 'host',
+      callsign: 'Host',
+      transport: 'broadcast',
+    });
+    p2pGuest.hostPeerId = peer.peerId;
+    p2pGuest._attachDataChannel(peer, fakeDc);
+    fakeDc.onopen();
+    p2pGuest._removePeer('host-peer', 'timeout');
+    assert.equal(p2pGuest.isReconnecting(), true, 'in-match transient timeout must trigger auto-reconnect');
+    await new Promise((r) => setTimeout(r, 70));
+    assert.equal(failed.length, 1);
+    assert.equal(p2pGuest.state, 'closed');
+    // Manual reconnect re-engages reconnect cleanly
+    assert.equal(p2pGuest.reconnect(), true);
+    assert.equal(p2pGuest.isReconnecting(), true);
+    p2pGuest.close();
+  } finally {
+    if (prevBc === undefined) delete globalThis.BroadcastChannel;
+    else globalThis.BroadcastChannel = prevBc;
+  }
+
+  // 2. Host <-> Guest mid-match disconnect -> AI takeover -> unauthorized stranger rejected -> returning player reclaims seat
+  const hostSim = new Simulation({ mapId: 'quadrant_megaplex', difficulty: 'easy', enableAI: false, seed: 3344 });
+  const rm = new ReplayManager();
+  rm.startRecording({
+    seed: 3344,
+    mapId: 'quadrant_megaplex',
+    players: 2,
+    teams: [{ faction: 'ironbloom' }, { faction: 'glassbone' }],
+  });
+
+  const peerInbox = new Map();
+  const disconnectedReasons = new Map();
+  const activePeers = new Map([['peer-grok-1', { peerId: 'peer-grok-1', callsign: 'Grok' }]]);
+  const hostRoom = {
+    localPeerId: 'host-0',
+    peers: activePeers,
+    getPeers: () => [...activePeers.values()],
+    getStatus: () => ({ state: 'connected' }),
+    getRttMs: () => 8,
+    setInMatch() {},
+    setMaxPeers() {},
+    close() {},
+    disconnectPeer(pid, reason) {
+      disconnectedReasons.set(pid, reason);
+      activePeers.delete(pid);
+      return true;
+    },
+    send(pid, msg) {
+      if (!peerInbox.has(pid)) peerInbox.set(pid, []);
+      peerInbox.get(pid).push(msg);
+      return true;
+    },
+    sendSerialized(pid, frame) {
+      if (!peerInbox.has(pid)) peerInbox.set(pid, []);
+      peerInbox.get(pid).push(JSON.parse(frame).payload);
+      return true;
+    },
+    broadcast(msg) {
+      for (const pid of activePeers.keys()) {
+        if (!peerInbox.has(pid)) peerInbox.set(pid, []);
+        peerInbox.get(pid).push(msg);
+      }
+      return activePeers.size;
+    },
+    broadcastSerialized(frame) {
+      const payload = JSON.parse(frame).payload;
+      for (const pid of activePeers.keys()) {
+        if (!peerInbox.has(pid)) peerInbox.set(pid, []);
+        peerInbox.get(pid).push(payload);
+      }
+      return activePeers.size;
+    },
+    sendToHost: () => false,
+  };
+
+  const reclaimedEvents = [];
+  const hostNet = new NetSession({
+    room: hostRoom,
+    callsign: 'Host',
+    onPeerDisconnectedInGame: (slotIdx) => {
+      handOffSlotToAi(hostSim, rm, slotIdx);
+    },
+    onPeerReconnectedInGame: (slotIdx, name, peerId) => {
+      reclaimedEvents.push({ slotIdx, name, peerId });
+      handBackSlotToHuman(hostSim, rm, slotIdx);
+    },
+    onCommand: (teamIdx, cmd, payload) => hostSim.executeNetCommand(teamIdx, cmd, payload),
+  });
+  hostNet.role = 'host';
+  hostNet.localPeerId = 'host-0';
+  hostNet.roomCode = 'MALF-BZCA';
+  hostNet.lobbyState = hostNet._buildInitialLobbyState({ mapId: 'quadrant_megaplex', hostName: 'Host' });
+  hostNet.lobbyState.slots[0].peerId = 'host-0';
+  hostRoom.onPeerJoined({ peerId: 'peer-grok-1', callsign: 'Grok' });
+  hostRoom.onMessage('peer-grok-1', { t: 'hello', name: 'Grok', mapgenVersion: hostNet.mapgenVersion });
+  assert.equal(hostNet._peerToSlot.get('peer-grok-1'), 1);
+
+  hostNet.launchMatch();
+  hostNet._announceIntroStart('all_ready', 0);
+
+  // Guest cannot issue host-only humanReclaim
+  assert.equal(SUPPORTED_COMMAND_LIST.includes('humanReclaim'), false);
+
+  // Grok disconnects mid-match -> AI takes over Slot 1
+  activePeers.delete('peer-grok-1');
+  hostRoom.onPeerLeft('peer-grok-1', 'timeout');
+  assert.equal(hostSim.teams[1].isHuman, false, 'disconnect hands slot to AI');
+  assert.equal(hostSim.teams[1].isAI, true);
+  assert.equal(hostNet.lobbyState.slots[1].type, 'ai');
+
+  // Unauthorized stranger tries to join mid-match -> refused, disconnected, no snapshots, no chat
+  activePeers.set('stranger-99', { peerId: 'stranger-99', callsign: 'Intruder' });
+  hostRoom.onPeerJoined({ peerId: 'stranger-99', callsign: 'Intruder' });
+  hostRoom.onMessage('stranger-99', { t: 'hello', name: 'Intruder', mapgenVersion: hostNet.mapgenVersion });
+  assert.equal(disconnectedReasons.get('stranger-99'), 'match_in_progress');
+  assert.ok(
+    (peerInbox.get('stranger-99') || []).some((m) => m.t === 'error' && m.code === 'MATCH_IN_PROGRESS'),
+    'stranger receives MATCH_IN_PROGRESS error'
+  );
+  const chatCountBefore = hostNet.chatHistory.length;
+  hostRoom.onMessage('stranger-99', { t: 'chat', text: 'ghost spam', scope: 'all' });
+  assert.equal(hostNet.chatHistory.length, chatCountBefore, 'rejected mid-match peer cannot send chat');
+
+  // Guest-side guard: a guest not inMatch ignores stray snap frames
+  let straySnaps = 0;
+  const unseatedGuest = new NetSession({
+    room: {
+      localPeerId: 'stranger-99',
+      getPeers: () => [],
+      getRttMs: () => null,
+      send() {},
+      broadcast() {},
+      sendToHost: () => false,
+    },
+    onSnapshot: () => straySnaps++,
+  });
+  unseatedGuest.role = 'guest';
+  unseatedGuest.localTeam = -1;
+  unseatedGuest.inMatch = false;
+  unseatedGuest.room.onMessage('host-0', { t: 'snap', snap: hostSim.packNetSnapshot(0) });
+  assert.equal(straySnaps, 0, 'unseated guest must ignore match snapshots');
+
+  // Grok rejoins manually with a brand-new peerId ('peer-grok-2') and matching callsign 'Grok'
+  activePeers.set('peer-grok-2', { peerId: 'peer-grok-2', callsign: 'Grok' });
+  hostRoom.onPeerJoined({ peerId: 'peer-grok-2', callsign: 'Grok' });
+  hostRoom.onMessage('peer-grok-2', { t: 'hello', name: 'Grok', mapgenVersion: hostNet.mapgenVersion });
+
+  assert.equal(reclaimedEvents.length, 1);
+  assert.equal(reclaimedEvents[0].slotIdx, 1);
+  assert.equal(hostNet._peerToSlot.get('peer-grok-2'), 1, 'rejoined Grok regains Slot 1');
+  assert.equal(hostNet.lobbyState.slots[1].type, 'human');
+  assert.equal(hostNet.lobbyState.slots[1].peerId, 'peer-grok-2');
+  assert.equal(hostSim.teams[1].isHuman, true, 'sim restores human control on reclaimed slot');
+  assert.equal(hostSim.teams[1].isAI, false);
+  assert.equal(
+    hostSim.aiControllers.some((c) => c && c.team === 1),
+    false,
+    'temporary AI controller is removed on human reclaim'
+  );
+
+  const grokInbox = peerInbox.get('peer-grok-2') || [];
+  const startMsg = grokInbox.find((m) => m.t === 'match_start');
+  assert.ok(startMsg, 'rejoining guest receives match_start');
+  assert.equal(startMsg.isReconnect, true);
+  assert.equal(startMsg.assignedSlot, 1);
+
+  // Guest NetSession processes the reconnect match_start -> localTeam = 1, inMatch = true, hostLost = false
+  let receivedStart = null;
+  const grokNet = new NetSession({
+    room: {
+      localPeerId: 'peer-grok-2',
+      getPeers: () => [{ peerId: 'host-0', callsign: 'Host' }],
+      getRttMs: () => 8,
+      setInMatch() {},
+      send() {},
+      broadcast() {},
+      sendToHost(msg) {
+        hostRoom.onMessage('peer-grok-2', msg);
+        return true;
+      },
+    },
+    onMatchStart: (p) => {
+      receivedStart = p;
+    },
+  });
+  grokNet.role = 'guest';
+  grokNet.localPeerId = 'peer-grok-2';
+  grokNet._hostLost = true;
+  grokNet.room.onMessage('host-0', startMsg);
+  assert.equal(grokNet.localTeam, 1);
+  assert.equal(grokNet.inMatch, true);
+  assert.equal(grokNet.isHostLost(), false);
+  assert.equal(receivedStart?.isReconnect, true);
+
+  // Grok can now issue commands that execute on the host!
+  const cmdBefore = hostNet.stats.commandsReceived;
+  assert.equal(grokNet.sendCommand('move', { unitIds: [], x: 10, z: 10 }), true);
+  assert.equal(hostNet.stats.commandsReceived, cmdBefore + 1);
 });

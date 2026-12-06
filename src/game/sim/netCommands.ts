@@ -784,6 +784,11 @@ export const netCommandsMethods = {
         return this.enableAIForTeam(team, typeof p.difficulty === 'string' ? p.difficulty : 'normal');
       }
 
+      case 'humanReclaim': {
+        // Host-only: not in the guest command list, so only the host's own sim or a replay runs it.
+        return this.disableAIForTeam(team);
+      }
+
       case 'sellBuilding': {
         const b = ownBuilding(p.buildingId ?? p.id);
         if (!b) return false;
