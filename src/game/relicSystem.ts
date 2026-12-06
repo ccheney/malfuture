@@ -985,7 +985,9 @@ export class RelicSystem {
     const prevTime = Math.round((this.ascendance.timeLeft || 0) * 10);
     const prevCores = this.ascendance.totalCores;
     const sim = this.sim;
-    const suppressEndlessRelicWin = sim?.gameMode === 'siege_protocol' && sim?.siegeConfig?.variant === 'endless';
+    const suppressEndlessRelicWin =
+      (sim?.gameMode === 'siege_protocol' && sim?.siegeConfig?.variant === 'endless') ||
+      sim?.gameMode === 'monolith_siege';
     if (!sim || sim.gameOver || sim.mutators?.relicVictory === false || suppressEndlessRelicWin) {
       this.ascendance.active = false;
       if (prevActive) this._netVer++;

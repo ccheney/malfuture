@@ -3,9 +3,16 @@
  */
 
 import { TILE_SIZE } from '../../engine/math.js';
-import { BASE_ALLOY_STORAGE, BUILDINGS, REPAIR_CONFIG, normalizeSiegeConfig } from '../config.js';
+import {
+  BASE_ALLOY_STORAGE,
+  BUILDINGS,
+  REPAIR_CONFIG,
+  normalizeMonolithSiegeConfig,
+  normalizeSiegeConfig,
+} from '../config.js';
 import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
 import { MAPGEN_VERSION, type NetSnapshot } from '../types.js';
+import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
 import type {
   SimActiveSwarm,
   SimBuildingState,
@@ -231,6 +238,7 @@ export const netSnapshotApplyMethods = {
         if (st.defeated !== undefined) ts.defeated = Boolean(st.defeated);
         if (st.surrendered !== undefined) ts.surrendered = Boolean(st.surrendered);
         if (st.isWaveDirector !== undefined) ts.isWaveDirector = Boolean(st.isWaveDirector);
+        if (st.siegeRole !== undefined) ts.siegeRole = st.siegeRole;
         if (st.isHuman !== undefined) {
           ts.isHuman = Boolean(st.isHuman);
           ts.isAI = !ts.isHuman && !ts.isWaveDirector;
@@ -981,7 +989,12 @@ export const netSnapshotApplyMethods = {
       this.mutators = { ...MUTATOR_DEFAULTS, ...snap.mutators };
     }
     if (snap.gameMode !== undefined) {
-      this.gameMode = snap.gameMode === 'siege_protocol' ? 'siege_protocol' : 'skirmish';
+      this.gameMode =
+        snap.gameMode === 'siege_protocol'
+          ? 'siege_protocol'
+          : snap.gameMode === 'monolith_siege'
+            ? 'monolith_siege'
+            : 'skirmish';
     }
     if (snap.siegeConfig !== undefined) {
       this.siegeConfig =
@@ -992,8 +1005,26 @@ export const netSnapshotApplyMethods = {
             : null;
     } else if (this.gameMode === 'siege_protocol' && !this.siegeConfig) {
       this.siegeConfig = normalizeSiegeConfig(null);
-    } else if (this.gameMode === 'skirmish') {
+    } else if (this.gameMode !== 'siege_protocol') {
       this.siegeConfig = null;
+    }
+    if (snap.monolithSiegeConfig !== undefined) {
+      this.monolithSiegeConfig =
+        this.gameMode === 'monolith_siege' ? normalizeMonolithSiegeConfig(snap.monolithSiegeConfig) : null;
+    } else if (this.gameMode === 'monolith_siege' && !this.monolithSiegeConfig) {
+      this.monolithSiegeConfig = normalizeMonolithSiegeConfig(null);
+    } else if (this.gameMode !== 'monolith_siege') {
+      this.monolithSiegeConfig = null;
+    }
+    if (this.gameMode === 'monolith_siege') {
+      if (!this.monolithSiege) {
+        this.monolithSiege = new MonolithSiegeSystem(this, { skipBootstrap: true });
+      }
+      if (snap.monolithSiege) {
+        this.monolithSiege.applyNet(snap.monolithSiege);
+      }
+    } else {
+      this.monolithSiege = null;
     }
     if (snap.sleepers) this.sleepers?.applyNet?.(snap.sleepers);
     if (snap.hazards) this.hazards?.applyNet?.(snap.hazards);

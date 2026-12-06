@@ -4,9 +4,23 @@
 
 import { exportFogMemory, importFogMemory, type FogMemorySnapshot } from '../fogMemory.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
-import { BASE_STORAGE, BASE_ALLOY_STORAGE, BUILDINGS, CRYSTAL_CONFIG, normalizeSiegeConfig } from '../config.js';
+import {
+  BASE_STORAGE,
+  BASE_ALLOY_STORAGE,
+  BUILDINGS,
+  CRYSTAL_CONFIG,
+  normalizeMonolithSiegeConfig,
+  normalizeSiegeConfig,
+} from '../config.js';
 import { FogOfWar } from '../fogOfWar.js';
-import { MAPGEN_VERSION, type GameModeId, type SiegeConfig } from '../types.js';
+import {
+  MAPGEN_VERSION,
+  type GameModeId,
+  type MonolithSiegeConfig,
+  type SiegeConfig,
+  type SiegeRole,
+} from '../types.js';
+import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
 import { versionMismatchError } from '../versionRefusal.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
 import { AIController } from '../ai.js';
@@ -40,6 +54,7 @@ interface SavedTeamState {
   isHuman?: boolean;
   isAI?: boolean;
   isWaveDirector?: boolean;
+  siegeRole?: SiegeRole;
   difficulty?: string;
   aiDifficulty?: string;
   credits?: number;
@@ -285,6 +300,8 @@ interface SavedSnapshot {
   mutators?: Record<string, unknown> | null;
   gameMode?: GameModeId;
   siegeConfig?: SiegeConfig | null;
+  monolithSiegeConfig?: MonolithSiegeConfig | null;
+  monolithSiege?: Record<string, unknown> | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
@@ -797,6 +814,7 @@ export const serializationMethods = {
       this.sleepers,
       this.hazards,
       this.strategy,
+      this.monolithSiege,
     ]) {
       (sys as { markNetDirty?: () => void } | null | undefined)?.markNetDirty?.();
     }
@@ -838,6 +856,7 @@ export const serializationMethods = {
       isHuman: Boolean(t.isHuman),
       isAI: !t.isHuman && !t.isWaveDirector,
       ...(t.isWaveDirector ? { isWaveDirector: true } : {}),
+      ...(t.siegeRole ? { siegeRole: t.siegeRole } : {}),
       difficulty: t.difficulty,
       aiDifficulty: t.difficulty,
       credits: t.credits,
@@ -1068,6 +1087,8 @@ export const serializationMethods = {
       mutators: this.mutators ? { ...this.mutators } : null,
       gameMode: this.gameMode || 'skirmish',
       siegeConfig: this.siegeConfig ? { ...this.siegeConfig } : null,
+      monolithSiegeConfig: this.monolithSiegeConfig ? { ...this.monolithSiegeConfig } : null,
+      monolithSiege: this.monolithSiege?.serialize?.() || null,
       victoryReason: this.victoryReason || null,
       relics: this.relics?.serialize?.() || null,
       caches: this.caches?.serialize?.() || null,
@@ -1110,13 +1131,22 @@ export const serializationMethods = {
     this.winningAlliance = snap.winningAlliance ?? null;
     this.gameOver = Boolean(snap.gameOver);
 
-    this.gameMode = snap.gameMode === 'siege_protocol' ? 'siege_protocol' : 'skirmish';
+    this.gameMode =
+      snap.gameMode === 'siege_protocol'
+        ? 'siege_protocol'
+        : snap.gameMode === 'monolith_siege'
+          ? 'monolith_siege'
+          : 'skirmish';
     this.siegeConfig = this.gameMode === 'siege_protocol' ? normalizeSiegeConfig(snap.siegeConfig) : null;
+    this.monolithSiegeConfig =
+      this.gameMode === 'monolith_siege' ? normalizeMonolithSiegeConfig(snap.monolithSiegeConfig) : null;
 
     // 1. Restore teams & stats
     if (Array.isArray(snap.teams) && snap.teams.length > 0) {
       this.teams = snap.teams.map((st, idx) => {
         const isDirector = Boolean(st.isWaveDirector);
+        const siegeRole: SiegeRole | undefined =
+          st.siegeRole === 'defender' || st.siegeRole === 'attacker' ? st.siegeRole : undefined;
         const ts = createTeamState(st.id ?? idx, st.faction || 'ironbloom', {
           name: st.name,
           allianceTeam: st.allianceTeam,
@@ -1124,6 +1154,7 @@ export const serializationMethods = {
           difficulty: st.aiDifficulty || st.difficulty || 'normal',
           isHuman: isDirector ? false : st.isHuman !== undefined ? Boolean(st.isHuman) : !st.isAI,
           isWaveDirector: isDirector,
+          siegeRole,
           startingCredits: st.credits,
           baseStorage: st.baseStorage || BASE_STORAGE,
         });
@@ -1646,6 +1677,16 @@ export const serializationMethods = {
     if (snap.sleepers) this.sleepers?.restore?.(snap.sleepers);
     if (snap.hazards) this.hazards?.restore?.(snap.hazards);
     if (snap.strategy) this.strategy?.restore?.(snap.strategy);
+    if (this.gameMode === 'monolith_siege') {
+      if (!this.monolithSiege) {
+        this.monolithSiege = new MonolithSiegeSystem(this, { skipBootstrap: true });
+      }
+      if (snap.monolithSiege) {
+        this.monolithSiege.restore(snap.monolithSiege);
+      }
+    } else {
+      this.monolithSiege = null;
+    }
     this.pathfinder?.invalidateReachabilityCache?.();
     this._updateFog();
     for (let ti = 0; ti < this.teamFogs.length; ti++) {

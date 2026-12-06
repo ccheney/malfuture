@@ -210,7 +210,55 @@ export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rust
 
 export type FactionSelectionId = FactionId | 'random';
 
-export type GameModeId = 'skirmish' | 'siege_protocol';
+export type GameModeId = 'skirmish' | 'siege_protocol' | 'monolith_siege';
+export type SiegeRole = 'attacker' | 'defender';
+export type MonolithSiegeDurationSec = 900 | 1200 | 1500;
+export type CitadelTier = 'standard' | 'fortified';
+export type MonolithDefenderResources = 'standard' | 'boosted' | 'abundant';
+export type CitadelBreachPhase = 'intact' | 'outer_bailey' | 'inner_keep' | 'collapsed';
+
+export interface MonolithSiegeConfig {
+  siegeDurationSec: MonolithSiegeDurationSec;
+  citadelTier: CitadelTier;
+  defenderResources: MonolithDefenderResources;
+}
+
+export interface CitadelIntegrityTelemetry {
+  outerBaileyHp: number;
+  outerBaileyMaxHp: number;
+  outerBaileyPct: number;
+  outerBaileyStanding: number;
+  outerBaileyTotal: number;
+  innerKeepHp: number;
+  innerKeepMaxHp: number;
+  innerKeepPct: number;
+  innerKeepStanding: number;
+  innerKeepTotal: number;
+  totalHp: number;
+  totalMaxHp: number;
+  totalPct: number;
+  phase: CitadelBreachPhase;
+}
+
+export interface MonolithSiegeState {
+  active: boolean;
+  siegeDurationSec: MonolithSiegeDurationSec;
+  clockRemainingSec: number;
+  elapsedSec: number;
+  reliefArrived: boolean;
+  citadelTier: CitadelTier;
+  defenderResources: MonolithDefenderResources;
+  defenderTeams: number[];
+  attackerTeams: number[];
+  citadelCenter: { tx: number; tz: number; x: number; z: number } | null;
+  outerBaileyBuildingIds: number[];
+  innerKeepBuildingIds: number[];
+  garrisonIds: Array<number | string>;
+  integrity: CitadelIntegrityTelemetry;
+  firstOuterBreachAtSec: number | null;
+  firstInnerBreachAtSec: number | null;
+}
+
 export type SiegeVariant = 'endless' | 'holdout_15' | 'holdout_20';
 export type SiegeDifficulty = 'standard' | 'hard' | 'brutal' | 'nightmare';
 export type SiegeDefeatRule = 'essential' | 'all_buildings';
@@ -547,6 +595,7 @@ export interface TeamState {
   difficulty: string;
   isHuman: boolean;
   isWaveDirector?: boolean;
+  siegeRole?: SiegeRole;
   defeated: boolean;
   surrendered?: boolean;
   credits: number;
@@ -846,6 +895,7 @@ export interface NetTeamSnapshot {
   allianceTeam: number;
   isHuman: boolean;
   isWaveDirector?: boolean;
+  siegeRole?: SiegeRole;
   defeated: boolean;
   surrendered: boolean;
   credits: number;
@@ -910,6 +960,8 @@ export interface NetSnapshot {
   mutators?: (Partial<MatchMutators> & Record<string, unknown>) | null;
   gameMode?: GameModeId;
   siegeConfig?: SiegeConfig | null;
+  monolithSiegeConfig?: MonolithSiegeConfig | null;
+  monolithSiege?: Record<string, unknown> | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
@@ -945,6 +997,8 @@ export interface SimulationLike {
   victoryReason?: string | null;
   gameMode?: GameModeId;
   siegeConfig?: SiegeConfig | null;
+  monolithSiegeConfig?: MonolithSiegeConfig | null;
+  monolithSiege?: { getState?: () => MonolithSiegeState; [key: string]: unknown } | null;
   mutators?: Partial<MatchMutators> & Record<string, unknown>;
   teams?: TeamState[];
   units?: UnitState[];
@@ -957,6 +1011,11 @@ export interface SimulationLike {
     worldGraph?: WorldGraph;
     coverFields?: CoverField[];
     breachPortals?: SiegePortalDef[];
+    roleSpawns?: {
+      defender?: Array<{ tx: number; tz: number }>;
+      attacker?: Array<{ tx: number; tz: number }>;
+    };
+    citadelBlueprint?: Record<string, unknown>;
     worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
     getHeightAtWorld?: (wx: number, wz: number) => number;
     geoVents?: Array<Record<string, any>>;

@@ -7,7 +7,11 @@
 
 import { MAP_SIZE } from '../engine/math.js';
 import type {
+  CitadelTier,
   FactionId,
+  MonolithDefenderResources,
+  MonolithSiegeConfig,
+  MonolithSiegeDurationSec,
   SiegeConfig,
   SiegeDefeatRule,
   SiegeDifficulty,
@@ -892,4 +896,113 @@ export function getSiegeCoopMultiplier(defenderCount: number): number {
     | 3
     | 4;
   return SIEGE_PROTOCOL_CONFIG.coopMultipliers[clamped] ?? 1.0;
+}
+
+export const MONOLITH_SIEGE_VALID_DURATIONS: readonly MonolithSiegeDurationSec[] = [900, 1200, 1500] as const;
+
+export const MONOLITH_SIEGE_CONFIG = {
+  defaults: {
+    siegeDurationSec: 1200 as MonolithSiegeDurationSec,
+    citadelTier: 'standard' as CitadelTier,
+    defenderResources: 'boosted' as MonolithDefenderResources,
+  },
+  durations: {
+    900: { sec: 900 as MonolithSiegeDurationSec, label: '15 Min Siege', shortLabel: '15m' },
+    1200: { sec: 1200 as MonolithSiegeDurationSec, label: '20 Min Siege', shortLabel: '20m' },
+    1500: { sec: 1500 as MonolithSiegeDurationSec, label: '25 Min Siege', shortLabel: '25m' },
+  },
+  citadelTiers: {
+    standard: {
+      id: 'standard' as CitadelTier,
+      label: 'Standard Citadel',
+      desc: 'T2 Construction Yard, T2 Bastion Walls, 2 Gates, 2 Wall Turrets, 2 Flak Bunkers, 2 Garrison Strongpoints, Power, Refinery, Smelter, Droid Bay & Repair Depot.',
+      yardTier: 2,
+      wallTier: 2,
+      powerCount: 2,
+      turretCount: 2,
+      wallTurretCount: 2,
+      gateCount: 2,
+      garrisonStrongpointCount: 2,
+      garrisonInfantryPerStrongpoint: 2,
+    },
+    fortified: {
+      id: 'fortified' as CitadelTier,
+      label: 'Fortified Citadel',
+      desc: 'T3 Megaplex Yard, T2 Bastion Walls, 3 Gates, 4 Wall Turrets, 3 Flak Bunkers, 3 Garrison Strongpoints, 3 Power Plants, Refinery, Smelter, Droid Bay & Repair Depot.',
+      yardTier: 3,
+      wallTier: 2,
+      powerCount: 3,
+      turretCount: 3,
+      wallTurretCount: 4,
+      gateCount: 3,
+      garrisonStrongpointCount: 3,
+      garrisonInfantryPerStrongpoint: 3,
+    },
+  },
+  defenderResources: {
+    standard: {
+      id: 'standard' as MonolithDefenderResources,
+      label: 'Standard Reserves',
+      defenderCredits: 2200,
+      defenderAlloy: 450,
+      attackerCredits: 1500,
+      attackerAlloy: 200,
+      internalCrystalCapFrac: 0.45,
+      internalScrapCapFrac: 0.45,
+      outerCrystalBoostMult: 1.35,
+      outerScrapBoostMult: 1.35,
+    },
+    boosted: {
+      id: 'boosted' as MonolithDefenderResources,
+      label: 'Boosted Reserves',
+      defenderCredits: 3000,
+      defenderAlloy: 700,
+      attackerCredits: 1500,
+      attackerAlloy: 200,
+      internalCrystalCapFrac: 0.4,
+      internalScrapCapFrac: 0.4,
+      outerCrystalBoostMult: 1.4,
+      outerScrapBoostMult: 1.4,
+    },
+    abundant: {
+      id: 'abundant' as MonolithDefenderResources,
+      label: 'Abundant Reserves',
+      defenderCredits: 4000,
+      defenderAlloy: 1000,
+      attackerCredits: 1800,
+      attackerAlloy: 300,
+      internalCrystalCapFrac: 0.55,
+      internalScrapCapFrac: 0.5,
+      outerCrystalBoostMult: 1.4,
+      outerScrapBoostMult: 1.4,
+    },
+  },
+  dualEconomy: {
+    internalDepositRadiusTiles: 26,
+    attackerDepositRadiusTiles: 26,
+    minCappedCrystalTileAmount: 10,
+    maxCappedCrystalTileAmount: 36,
+    minCappedScrapAmount: 450,
+    maxCappedScrapAmount: 900,
+  },
+};
+
+export function normalizeMonolithSiegeConfig(raw?: Partial<MonolithSiegeConfig> | null): MonolithSiegeConfig {
+  const def = MONOLITH_SIEGE_CONFIG.defaults;
+  const rawDur = raw?.siegeDurationSec;
+  const siegeDurationSec: MonolithSiegeDurationSec =
+    rawDur === 900 || rawDur === 1200 || rawDur === 1500 ? rawDur : def.siegeDurationSec;
+  const citadelTier: CitadelTier =
+    raw?.citadelTier === 'standard' || raw?.citadelTier === 'fortified' ? raw.citadelTier : def.citadelTier;
+  const defenderResources: MonolithDefenderResources =
+    raw?.defenderResources === 'standard' ||
+    raw?.defenderResources === 'boosted' ||
+    raw?.defenderResources === 'abundant'
+      ? raw.defenderResources
+      : def.defenderResources;
+  return {
+    siegeDurationSec,
+    citadelTier,
+    defenderResources,
+  };
 }
