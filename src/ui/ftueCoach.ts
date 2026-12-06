@@ -3,7 +3,7 @@
  *
  * Strictly read-only on `sim`: never mutates simulation state, never calls `Math.random()`
  * in simulation steps, and degrades gracefully when `localStorage` / DOM are unavailable.
- * Persists completion and dismissal flags under `postflesh.ftue.v1`.
+ * Persists completion and dismissal flags under `malfuture.ftue.v1`.
  */
 
 import { TILE_SIZE } from '../engine/math.js';
@@ -12,7 +12,7 @@ import { getRememberedSalvageNode } from '../game/fogMemory.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
 import type { FactionId } from '../game/types.js';
 
-export const FTUE_STORAGE_KEY = 'postflesh.ftue.v1';
+export const FTUE_STORAGE_KEY = 'malfuture.ftue.v1';
 
 export type FtueMilestoneId =
   | 'build_power'

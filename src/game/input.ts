@@ -1,5 +1,5 @@
 /**
- * Input Controller for POSTFLESH:
+ * Input Controller for MALFUTURE:
  * - Left-click selection, double-click visible type select, Shift-click toggle, marquee drag
  * - Context-sensitive right-click smart orders (Attack, Harvest, Return Cargo, Move, Set Rally)
  * - Building placement snapping & validation
@@ -339,7 +339,7 @@ export interface KeybindActionMeta {
   defaultCode: string;
 }
 
-export const KEYBINDS_STORAGE_KEY = 'postflesh.keybinds.v1';
+export const KEYBINDS_STORAGE_KEY = 'malfuture.keybinds.v1';
 
 export const KEYBIND_ACTION_META: readonly KeybindActionMeta[] = Object.freeze([
   { id: 'attackMove', label: 'Attack-Move', category: 'ORDERS', defaultCode: 'KeyG' },

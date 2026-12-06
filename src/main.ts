@@ -1,5 +1,5 @@
 /**
- * POSTFLESH Application Entry Point.
+ * MALFUTURE Application Entry Point.
  * Bootstraps WebGL2, ComicRenderer, procedural 3D models, AudioEngine, Camera,
  * 20 Hz Simulation + AI, InputController, HUD, Minimap, and native <dialog> modals.
  */
@@ -408,7 +408,7 @@ interface SavedMatchPayload extends SavePayloadLike {
   summary?: SavedMatchSummary;
 }
 
-interface PostfleshDebugApi {
+interface MalfutureDebugApi {
   getMetrics: () => Record<string, unknown>;
   getMusicState: () => ReturnType<MusicEngine['getState']>;
   triggerBattleMusic: () => void;
@@ -446,7 +446,7 @@ interface PostfleshDebugApi {
 
 declare global {
   interface Window {
-    __POSTFLESH__?: PostfleshDebugApi;
+    __MALFUTURE__?: MalfutureDebugApi;
   }
 }
 
@@ -1167,8 +1167,8 @@ async function main(): Promise<void> {
       intro.onComplete?.(snap);
       externalIntroHooks?.onComplete?.(snap);
     }
-    const extIntro = (window as unknown as { __POSTFLESH_INTRO__?: { skip?: () => void; finish?: () => void } })
-      .__POSTFLESH_INTRO__;
+    const extIntro = (window as unknown as { __MALFUTURE_INTRO__?: { skip?: () => void; finish?: () => void } })
+      .__MALFUTURE_INTRO__;
     if (skipped) {
       extIntro?.skip?.();
     } else {
@@ -3926,7 +3926,7 @@ async function main(): Promise<void> {
     }, LOADING_SCREEN_REVEAL_MS);
   };
 
-  // The lobby setup of a solo launch is kept for the next visit (postflesh.skirmishSetup.v1). Read the
+  // The lobby setup of a solo launch is kept for the next visit (malfuture.skirmishSetup.v1). Read the
   // lobby before the launch writes the resolved factions and numeric seed back into it.
   const rememberSkirmishSetup = (trigger: string, relaunch = false) => {
     const online = netSession.isOnline();
@@ -4847,7 +4847,7 @@ async function main(): Promise<void> {
         if (introTargetPose) {
           applyIntroTargetPose(introTargetPose);
         }
-        (window as unknown as { __POSTFLESH_INTRO__?: { finish?: () => void } }).__POSTFLESH_INTRO__?.finish?.();
+        (window as unknown as { __MALFUTURE_INTRO__?: { finish?: () => void } }).__MALFUTURE_INTRO__?.finish?.();
       }
     }
   };
@@ -6787,8 +6787,8 @@ async function main(): Promise<void> {
     );
   };
 
-  // Expose QA & Inspection API on window.__POSTFLESH__
-  window.__POSTFLESH__ = {
+  // Expose QA & Inspection API on window.__MALFUTURE__
+  window.__MALFUTURE__ = {
     getMetrics: () => ({
       ...metrics,
       ...(typeof renderer?.getStats === 'function' ? renderer.getStats() : {}),
@@ -7950,7 +7950,7 @@ async function main(): Promise<void> {
       updateNotice?.syncVisibility();
     }
   } else if (import.meta.env.DEV && devReviewUrlOpts?.enabled) {
-    const poses = window.__POSTFLESH__?.review?.loadMap({
+    const poses = window.__MALFUTURE__?.review?.loadMap({
       mapId: devReviewUrlOpts.mapId,
       seed: devReviewUrlOpts.seed,
       timeOfDay: devReviewUrlOpts.timeOfDay,
@@ -7958,7 +7958,7 @@ async function main(): Promise<void> {
     });
     if (devReviewUrlOpts.pose && poses) {
       const idx = /^\d+$/.test(devReviewUrlOpts.pose) ? Number(devReviewUrlOpts.pose) : devReviewUrlOpts.pose;
-      window.__POSTFLESH__?.review?.applyPose(idx);
+      window.__MALFUTURE__?.review?.applyPose(idx);
     }
     bootSplash.syncAudio(music.getState());
   } else if (!externalMatchStarted) {
@@ -8094,7 +8094,7 @@ function initApp() {
         if (splash) splash.hidden = true;
       });
     } else if (blocked && gameBooted) {
-      window.__POSTFLESH__?.pauseForViewport?.();
+      window.__MALFUTURE__?.pauseForViewport?.();
     }
   };
 

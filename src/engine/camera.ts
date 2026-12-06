@@ -1,5 +1,5 @@
 /**
- * RTS Perspective Camera for POSTFLESH.
+ * RTS Perspective Camera for MALFUTURE.
  * Classic ~48 deg pitch, 45 deg yaw, 34 deg FOV, Q/E +/-20 deg yaw nudge,
  * R reset, clamped [0, WORLD_SIZE] target, clamped [20..102] height, exponential damping.
  */

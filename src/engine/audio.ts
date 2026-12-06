@@ -1,6 +1,6 @@
 /**
  * Hybrid Studio Sample + Procedural Web Audio Synthesizer & 3-Level Robotic
- * Vocoder Announcer for POSTFLESH.
+ * Vocoder Announcer for MALFUTURE.
  * - Preloads 72 ElevenLabs SFX v3 studio samples (assets/sfx/*.mp3) with
  *   automatic procedural synthesis fallback and 3D camera-relative spatialization.
  * - Preloads/lazy-loads 30 ElevenLabs faction voice lines

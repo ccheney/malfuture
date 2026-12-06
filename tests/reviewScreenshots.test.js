@@ -164,7 +164,7 @@ test('Dev review URL hook and API are strictly gated behind import.meta.env.DEV 
   );
   assert.ok(
     mainSrc.includes('...(import.meta.env.DEV\n      ? {\n          review:'),
-    'window.__POSTFLESH__.review must be gated behind import.meta.env.DEV'
+    'window.__MALFUTURE__.review must be gated behind import.meta.env.DEV'
   );
   assert.ok(
     mainSrc.includes('if (import.meta.env.DEV && devReviewUrlOpts?.enabled)'),

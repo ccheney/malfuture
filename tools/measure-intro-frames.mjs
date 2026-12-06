@@ -215,7 +215,7 @@ async function launchChromeCdp(chromePath, width, height) {
  * TIME_ELAPSED query.
  */
 const PAGE_INSTRUMENT = `(() => {
-  localStorage.setItem('postflesh.introSettings.v1', JSON.stringify({ matchIntroMode: 'always', resetCameraAtStart: false, visitedMapIds: [] }));
+  localStorage.setItem('malfuture.introSettings.v1', JSON.stringify({ matchIntroMode: 'always', resetCameraAtStart: false, visitedMapIds: [] }));
   const st = (window.__introFrames = { gl: null, ext: null, recording: false, queryOpen: false, frames: [], byTs: new Map(), renderer: null });
   const origGetContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (type, attrs) {
@@ -258,7 +258,7 @@ const PAGE_INSTRUMENT = `(() => {
   const origRaf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (cb) =>
     origRaf((ts) => {
-      const api = window.__POSTFLESH__;
+      const api = window.__MALFUTURE__;
       const intro = st.recording && api && api.getIntroState ? api.getIntroState() : null;
       const rec = Boolean(intro && intro.active);
       const { gl, ext } = st;
@@ -329,7 +329,7 @@ async function openGame(cdp, baseUrl) {
   await waitFor(cdp, `document.readyState === 'complete'`, 30000, 'page load');
   // Dismiss the boot splash with a real key press, as a player does
   const deadline = Date.now() + 30000;
-  while (!(await cdp.eval(`Boolean(window.__POSTFLESH__ && window.__POSTFLESH__.startSkirmish)`))) {
+  while (!(await cdp.eval(`Boolean(window.__MALFUTURE__ && window.__MALFUTURE__.startSkirmish)`))) {
     if (Date.now() > deadline) throw new Error('Timed out waiting for the game hooks');
     await pressKey(cdp, 'Enter', 'Enter', 13);
     await new Promise((r) => setTimeout(r, 400));
@@ -345,13 +345,13 @@ async function measureMap(cdp, mapId) {
     return true;
   })()`);
   await cdp.eval(`(() => {
-    window.__POSTFLESH__.applySettings({ quality: 'high', perfGovernorEnabled: false });
+    window.__MALFUTURE__.applySettings({ quality: 'high', perfGovernorEnabled: false });
     window.__introFrames.recording = true;
-    window.__POSTFLESH__.startSkirmish({ mapId: ${JSON.stringify(mapId)} });
+    window.__MALFUTURE__.startSkirmish({ mapId: ${JSON.stringify(mapId)} });
     return true;
   })()`);
-  await waitFor(cdp, `window.__POSTFLESH__.getIntroState().active`, 15000, `${mapId} intro start`);
-  await waitFor(cdp, `!window.__POSTFLESH__.getIntroState().active`, 20000, `${mapId} intro end`);
+  await waitFor(cdp, `window.__MALFUTURE__.getIntroState().active`, 15000, `${mapId} intro start`);
+  await waitFor(cdp, `!window.__MALFUTURE__.getIntroState().active`, 20000, `${mapId} intro end`);
   // Let the last queries resolve
   await cdp.eval(`(async () => {
     window.__introFrames.recording = false;
@@ -363,7 +363,7 @@ async function measureMap(cdp, mapId) {
   })()`);
   return await cdp.eval(`(() => {
     const st = window.__introFrames;
-    const s = window.__POSTFLESH__.getStateSummary();
+    const s = window.__MALFUTURE__.getStateSummary();
     return {
       mapSeed: s ? s.mapSeed : null,
       timerQuery: Boolean(st.ext),

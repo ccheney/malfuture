@@ -114,7 +114,7 @@ function createFakeDom() {
   return { doc, rootEl };
 }
 
-test('FTUE persistence: postflesh.ftue.v1 saves, dismisses, resets, and falls back gracefully (#179)', () => {
+test('FTUE persistence: malfuture.ftue.v1 saves, dismisses, resets, and falls back gracefully (#179)', () => {
   clearFtueMemoryFallback();
   const storage = createMemoryStorage();
 
@@ -355,7 +355,7 @@ test('FtueCoachController lifecycle: intro handover, skip dismissal, completion 
   assert.equal(rootEl.classList.contains('is-complete'), true);
 });
 
-test('Local match history (postflesh.matchHistory.v1): records faction & difficulty wins and formats badge (#179)', () => {
+test('Local match history (malfuture.matchHistory.v1): records faction & difficulty wins and formats badge (#179)', () => {
   clearMatchHistoryMemoryFallback();
   const storage = createMemoryStorage();
 

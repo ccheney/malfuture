@@ -367,7 +367,7 @@ export function createGL(canvas: HTMLCanvasElement, options: WebGLContextAttribu
   });
 
   if (!gl) {
-    throw new Error('WebGL2 is required for POSTFLESH but is unavailable on this device.');
+    throw new Error('WebGL2 is required for MALFUTURE but is unavailable on this device.');
   }
 
   refreshGLCaps(gl);

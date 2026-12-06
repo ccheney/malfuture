@@ -1,5 +1,5 @@
 /**
- * Shared TypeScript contracts for POSTFLESH / Malfuture game data, simulation,
+ * Shared TypeScript contracts for MALFUTURE / Malfuture game data, simulation,
  * networking, entity stats, map objects, and HUD callbacks.
  */
 

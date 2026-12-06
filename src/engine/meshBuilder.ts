@@ -1,5 +1,5 @@
 /**
- * Procedural flat-shaded 3D mesh builder for POSTFLESH WebGL2 comic renderer.
+ * Procedural flat-shaded 3D mesh builder for MALFUTURE WebGL2 comic renderer.
  * Vertex layout (14 floats):
  *   [px, py, pz, nx, ny, nz, u, v, r, g, b, emissive, specHatch, factionMask]
  * Indices: Uint32Array, CCW outward winding, zero degenerate triangles.

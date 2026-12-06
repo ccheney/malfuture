@@ -1,5 +1,5 @@
 /**
- * Procedural 3D model library for POSTFLESH (Moebius / Ligne-Claire Cyberpunk RTS).
+ * Procedural 3D model library for MALFUTURE (Moebius / Ligne-Claire Cyberpunk RTS).
  * Contains 14 buildings (yard + 13 buildable), 10 units, 3 crystals, and 6 lush props.
  * Every mesh uses the 14-float flat-shaded comic vertex layout from MeshBuilder.
  */

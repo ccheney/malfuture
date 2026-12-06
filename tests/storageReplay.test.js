@@ -113,7 +113,7 @@ test('Gzip helpers perform lossless compression and round-trip binary & UTF-8 pa
   assert.equal(isGzipSupported(), true, 'Node runtime must provide CompressionStream/DecompressionStream');
 
   const rawText = JSON.stringify({
-    title: 'POSTFLESH // MALFUTURE',
+    title: 'MALFUTURE // MALFUTURE',
     units: Array.from({ length: 120 }, (_, i) => ({ id: i, x: i * 1.5, z: i * 2.25, faction: 'aurelia' })),
   });
 
@@ -904,7 +904,7 @@ test('Issue #123: rewinding a replay with an AI team and seeking forward reaches
   assert.equal(pb.diverged, false);
 });
 
-// Last Skirmish Setup (postflesh.skirmishSetup.v1)
+// Last Skirmish Setup (malfuture.skirmishSetup.v1)
 
 const SLOT_FACTION_DEFAULTS = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'ironbloom'];
 

@@ -1,5 +1,5 @@
 /**
- * Procedural 3D Faction-Unique Unit Library for POSTFLESH (Moebius / Ligne-Claire Cyberpunk RTS).
+ * Procedural 3D Faction-Unique Unit Library for MALFUTURE (Moebius / Ligne-Claire Cyberpunk RTS).
  * Builds 39 bespoke, non-humanoid future-warfare & bio-cybernetic 3D unit models:
  *   13 unit types x 3 distinct factions (ironbloom, glassbone, chitin).
  *

@@ -1,5 +1,5 @@
 /**
- * Bespoke Cyberpunk Faction-Unique 3D Building Library for POSTFLESH.
+ * Bespoke Cyberpunk Faction-Unique 3D Building Library for MALFUTURE.
  * 57 distinct architectural silhouettes: 19 buildings x 3 factions
  *   - ironbloom : Brutalist heavy cyber-industrial foundry / Cyberdyne mega-complex
  *   - glassbone : Stealth-faceted F-117 / Anduril corporate arcology with cyan holo-rings

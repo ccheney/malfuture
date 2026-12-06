@@ -1,4 +1,4 @@
-# POSTFLESH — Game Design Bible
+# MALFUTURE — Game Design Bible
 
 ## 1. World & Lore
 

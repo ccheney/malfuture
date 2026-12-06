@@ -1,7 +1,7 @@
-# MALFUTURE (formerly POSTFLESH) — Global Project Status & Decision Log
+# MALFUTURE (formerly MALFUTURE) — Global Project Status & Decision Log
 
-**Genre**: Cyberpunk Comic-Book / Graphic-Novel Real-Time Strategy (RTS)  
-**Platform**: Zero-dependency Browser WebGL2 + ES Modules + Web Audio API  
+**Genre**: Cyberpunk Comic-Book / Graphic-Novel Real-Time Strategy (RTS)
+**Platform**: Zero-dependency Browser WebGL2 + ES Modules + Web Audio API
 **Core Fantasy**: Harvesting dangerous, self-replicating **Vitrix** crystal fields while building bases, managing power & silos, and fighting rival factions across toxic industrial valleys.
 
 ---
@@ -234,7 +234,7 @@ Shared style block across all 21 one-shot stingers (matching `#92`): `Eight-seco
   - **Deep 3-Tier RTS Tech Tree**: Expanded to 14 structures (`yard` + 13 buildable), 10 units (`droid`, `rocket`, `engineer`, `purge`, `harvester`, `scout`, `flamer`, `tank`, `siege`, flying `gunship`), 6 research upgrades (`RESEARCH` tab), 2 Commander Powers (`Recon Sweep [V]`, `Catalyst Strike [C]`), Veterancy ranks, Stances (`AGG`/`GRD`/`HLD`), Patrol, Shift-waypoints, Sapper capture, Repair Depot auto-heal, Building Power toggle, and Interactive Tech Tree modal (`TECH [T]`).
 - **Final Verification**:
   - `node tools/verify-sim.mjs`: **22 passed, 0 failed**.
-  - Live Browser (`agent-browser --session postflesh`): **59.98 FPS**, **0.5–0.7ms renderMs**, **61–67 drawCalls**, `hasFloatRT1: true`, **0 console/page errors**.
+  - Live Browser (`agent-browser --session malfuture`): **59.98 FPS**, **0.5–0.7ms renderMs**, **61–67 drawCalls**, `hasFloatRT1: true`, **0 console/page errors**.
   - Final Visual & Style Critic: **8.2 / 10 — PASS**.
   - Final Gameplay, Tech Tree & Performance Critic: **8 / 10 — PASS**.
   - Post-critic polish applied: fixed Gunship hover `wy`/ground shadow alignment, added Fog-of-War popup culling and explored-building picking guard, added inked highway/bridge deck seams & lane markings, and synced powered-off Silo storage handling.
@@ -262,7 +262,7 @@ Shared style block across all 21 one-shot stingers (matching `#92`): `Eight-seco
   - Redesigned HUD into dark-obsidian translucent glass with zero overlap at `1280×720`, hover/focus `<aside popover="hint">` build info cards, full Menu & In-Game Settings (`masterVol`, `sfxVol`, `musicVol` defaulting to `50%`, Graphics Quality / Outlines / Shadows / Bloom, `Dev Mode` for `$0` instant build while still gating on normal Tech Tree prerequisites), `Space` pause toggle (with automatic in-match music muting & pause banner), and an interactive RimWorld/Factorio-style 29-node SVG Bezier DAG Tech Tree (`TECH [T]`) with dependency tracing and direct build/research actions.
 - **Verification**:
   - `node --check` + `node tools/verify-sim.mjs`: **25 passed, 0 failed**.
-  - Live headless Chromium (`agent-browser --session postflesh`, `1280×720`): **60.0 FPS**, **0.6–0.8ms renderMs**, **93 drawCalls**, `hasFloatRT1: true`, **0 console/page errors**.
+  - Live headless Chromium (`agent-browser --session malfuture`, `1280×720`): **60.0 FPS**, **0.6–0.8ms renderMs**, **93 drawCalls**, `hasFloatRT1: true`, **0 console/page errors**.
 
 ### Phase 7 — Studio SFX Varieties, 3D Spatial Audio, Full Soundtrack Rotation & Zero-Shift HUD
 - **ElevenLabs SFX v3 Studio Library (`assets/sfx/*.mp3`, 72 files in Phase 7; 125 today, see Current Asset Inventory)**:

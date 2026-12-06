@@ -1,5 +1,5 @@
 /**
- * Authoritative 20 Hz Deterministic RTS Simulation Engine for POSTFLESH.
+ * Authoritative 20 Hz Deterministic RTS Simulation Engine for MALFUTURE.
  * Pure ES module with zero DOM/WebGL dependencies.
  */
 
