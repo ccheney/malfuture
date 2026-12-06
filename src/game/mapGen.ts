@@ -51,6 +51,7 @@ import {
 } from './map/constants.js';
 import { resolveMapTheme } from './map/mapThemes.js';
 import { SURVIVAL_MAP_BY_ID } from './map/presetsSurvival.js';
+import { NOMAD_MAP_BY_ID } from './map/presetsNomad.js';
 import { COVER_FIELD_FAIRNESS_TOLERANCE } from './map/coverFields.js';
 import { measureSpawnWalkToPoints } from './map/mapAudit.js';
 import { emitCoverFields, runSceneStage } from './map/sceneComposer.js';
@@ -177,7 +178,8 @@ export function generateMap(
   }
 
   const id = MAP_SEEDS[mapId] ? mapId : 'rustbasin';
-  const expansionMeta = EXPANSION_MAP_BY_ID[id] || WAVE2_MAP_BY_ID[id] || SURVIVAL_MAP_BY_ID[id] || null;
+  const expansionMeta =
+    EXPANSION_MAP_BY_ID[id] || WAVE2_MAP_BY_ID[id] || SURVIVAL_MAP_BY_ID[id] || NOMAD_MAP_BY_ID[id] || null;
   const isWave2 = !!WAVE2_MAP_BY_ID[id];
   const reqPlayers = [1, 2, 3, 4, 6].includes(Number(extraOpts?.players))
     ? Number(extraOpts?.players)
@@ -233,6 +235,20 @@ export function generateMap(
     tx: scaleCoord(n.tx, 4),
     tz: scaleCoord(n.tz, 4),
   }));
+  const oasisBasins = Array.isArray(recipe.oasisBasins)
+    ? recipe.oasisBasins.map((b) => {
+        const btx = scaleCoord(b.tx, 8);
+        const btz = scaleCoord(b.tz, 8);
+        return {
+          id: b.id,
+          tx: btx,
+          tz: btz,
+          x: (btx + 0.5) * TILE_SIZE,
+          z: (btz + 0.5) * TILE_SIZE,
+          radius: b.radius * SCALE,
+        };
+      })
+    : undefined;
   const initialCrystals: CrystalTile[] = [];
   const props: MapProp[] = [];
   const baseHeight = recipe.baseHeight;
@@ -513,6 +529,7 @@ export function generateMap(
     edgePortals,
     worldGraph: highwayPlan.worldGraph,
     spawns,
+    ...(oasisBasins ? { oasisBasins } : {}),
   });
 
   // Seed initial starter bio-mineral fields right near base vistas + rich expansion blooms

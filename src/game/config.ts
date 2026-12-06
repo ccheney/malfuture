@@ -51,6 +51,7 @@ import {
 } from './wave2Factions.js';
 import { WAVE2_MAPS, WAVE2_HAZARD_CONFIG } from './wave2MapConfig.js';
 import { SURVIVAL_MAPS, SURVIVAL_MAP_CATALOG, SURVIVAL_MAP_BY_ID } from './map/presetsSurvival.js';
+import { NOMAD_MAPS, NOMAD_MAP_CATALOG, NOMAD_MAP_BY_ID } from './map/presetsNomad.js';
 import {
   FACTION_LORE,
   PLAYABLE_FACTIONS,
@@ -227,6 +228,9 @@ export {
   SURVIVAL_MAPS,
   SURVIVAL_MAP_CATALOG,
   SURVIVAL_MAP_BY_ID,
+  NOMAD_MAPS,
+  NOMAD_MAP_CATALOG,
+  NOMAD_MAP_BY_ID,
   FACTION_LORE,
   PLAYABLE_FACTIONS,
   normalizeFactionId,
@@ -2034,16 +2038,23 @@ export const MAP_CATALOG: MapMeta[] = [
 ];
 
 export const MAPS: Record<string, MapMeta> = Object.fromEntries(
-  [...MAP_CATALOG, ...SURVIVAL_MAPS].map((m) => [m.id, m])
+  [...MAP_CATALOG, ...SURVIVAL_MAPS, ...NOMAD_MAPS].map((m) => [m.id, m])
 );
 
 /**
  * Returns the map catalog entries compatible with a game mode.
- * `siege_protocol` surfaces the 3 dedicated Survival maps; standard modes keep `MAP_CATALOG`.
+ * `siege_protocol` surfaces the 3 dedicated Survival maps;
+ * `nomadic_mcv` surfaces dedicated Nomad maps first alongside all compatible Skirmish maps;
+ * standard modes keep `MAP_CATALOG`.
  */
 export function getMapsForMode(mode: GameModeId): MapMeta[] {
   if (mode === 'siege_protocol') {
     return SURVIVAL_MAPS.filter((m) => !m.modeTags || m.modeTags.includes('siege_protocol'));
+  }
+  if (mode === 'nomadic_mcv') {
+    const nomad = NOMAD_MAPS.filter((m) => !m.modeTags || m.modeTags.includes('nomadic_mcv'));
+    const compatible = MAP_CATALOG.filter((m) => !m.modeTags || m.modeTags.includes('nomadic_mcv'));
+    return [...nomad, ...compatible];
   }
   return MAP_CATALOG.filter((m) => !m.modeTags || m.modeTags.includes(mode));
 }

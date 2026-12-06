@@ -976,6 +976,41 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ambience: 'dune_wind',
     music: 'nomad_convoy',
   },
+  caravan_wastes: {
+    id: 'caravan_wastes',
+    brief:
+      'Seven canyon oasis basins linked by wide MCV highways, Stealth Bio-Park ambush gorges, and Cryo bottlenecks.',
+    ground: ['#76543d', '#4f392b', '#9e7452'],
+    zoneMix: {
+      scrap_wastes: 1.6,
+      open_flats: 1.35,
+      energy_belt: 1.15,
+      border: 1.1,
+    },
+    hero: 'crashed_ship',
+    kits: [
+      'crashed_ship',
+      'sector_edge_blast_portal',
+      'convoy_wreckage',
+      'orbital_refuel_stop',
+      'scrap_salvage_lot',
+      'pump_station',
+      'frontier_sign_gantry',
+      'solar_field',
+      'roadside_motor_pool',
+      'relay_checkpoint',
+      'scrapyard_breaker',
+      'landfill_flare_pit',
+      'quarry_crusher_pit', // cover field host (#112)
+      'sign_boneyard_lot', // cover field host (#112)
+    ],
+    districtStyles: [1, 7, 9],
+    naturalSet: 'arid',
+    sky: { time: 0.3, lockNight: false, weatherBias: 'windstorm', haze: '#c9a176' },
+    signTone: 'frontier',
+    ambience: 'dune_wind',
+    music: 'nomad_convoy',
+  },
   bastion_caldera: {
     id: 'bastion_caldera',
     brief: 'Elevated basalt citadel ringed by an acid moat, Starfire craters, and four highway Breach Portals.',

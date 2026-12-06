@@ -37,6 +37,10 @@ export const SURVIVAL_MAP_SEEDS: Record<string, number> = {
   deadlock_precinct: 18403,
 };
 
+export const NOMAD_MAP_SEEDS: Record<string, number> = {
+  caravan_wastes: 20101,
+};
+
 export {
   MAPGEN_VERSION,
   WAVE2_MAPS,
@@ -279,6 +283,8 @@ export const MAP_SEEDS: Record<string, number> = {
   ...WAVE2_MAP_SEEDS,
   // Siege Protocol survival maps
   ...SURVIVAL_MAP_SEEDS,
+  // Nomadic Protocol signature maps
+  ...NOMAD_MAP_SEEDS,
 };
 
 export const LEGACY_2P_MAPS = new Set(['rustbasin', 'bridgehead', 'caldera']);
@@ -489,6 +495,15 @@ export interface ExpansionHints {
   midAngles?: number[];
 }
 
+export interface OasisBasinDef {
+  id: string;
+  tx: number;
+  tz: number;
+  x?: number;
+  z?: number;
+  radius: number;
+}
+
 export interface LegacyMapRecipe {
   genHeights: Float32Array;
   genBiomes: Uint8Array;
@@ -506,6 +521,7 @@ export interface LegacyMapRecipe {
   starterClusters?: TilePoint[];
   breachPortals?: SiegePortalDef[];
   survival?: boolean;
+  oasisBasins?: OasisBasinDef[];
 }
 
 export interface LegacyMapContext {
@@ -531,6 +547,7 @@ export interface LegacyMapContext {
   starterClusters?: TilePoint[];
   breachPortals?: SiegePortalDef[];
   survival?: boolean;
+  oasisBasins?: OasisBasinDef[];
 }
 
 export interface ProceduralMapOptions {
@@ -669,6 +686,7 @@ export interface MapDataFields {
   generationMetrics?: MapGenerationMetrics;
   breachPortals?: SiegePortalDef[];
   survival?: boolean;
+  oasisBasins?: OasisBasinDef[];
   _baseCornerR?: Float32Array;
   _baseCornerG?: Float32Array;
   _baseCornerB?: Float32Array;

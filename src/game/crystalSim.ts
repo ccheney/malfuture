@@ -375,6 +375,84 @@ export class CrystalSim {
   }
 
   /**
+   * Seeds a high-yield Starfire Oasis Bloom around (cxTx, czTx) for Nomadic Protocol's
+   * Migration Director, keeping an inner MCV deploy pocket clear and respecting spawns/relays.
+   */
+  seedStarfireOasisBloom(
+    cxTx: number,
+    czTx: number,
+    opts: {
+      radiusTiles?: number;
+      clearInnerTiles?: number;
+      minAmount?: number;
+      maxAmount?: number;
+      sim?: CrystalSimLike | null;
+    } = {}
+  ): number {
+    if (!this.map) return 0;
+    const centerTx = Math.round(cxTx);
+    const centerTz = Math.round(czTx);
+    const outerR = Math.max(2.5, opts.radiusTiles ?? 4.6);
+    const innerR = Math.max(0, opts.clearInnerTiles ?? 1.4);
+    const minAmt = clamp(Math.round(opts.minAmount ?? 78), 1, CRYSTAL_CONFIG.maxAmount);
+    const maxAmt = clamp(Math.round(opts.maxAmount ?? 100), minAmt, CRYSTAL_CONFIG.maxAmount);
+
+    const sim = opts.sim ?? null;
+    const spawnBounds = (this.map.spawns || []).map((s) => getSpawnZoneBounds(s));
+    const salvageNodes = this.map.salvageNodes || [];
+    const buildingGrid = sim?.pathfinder?.buildingGrid || this._lastBuildingGrid || null;
+    const obstructGrid = sim?.crystalObstructGrid || sim?.pathfinder?.propGrid || this._lastObstructGrid || null;
+
+    const isBlockedZone = (tx: number, tz: number): boolean => {
+      for (let i = 0; i < spawnBounds.length; i++) {
+        const b = spawnBounds[i];
+        if (tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ) return true;
+      }
+      for (let i = 0; i < salvageNodes.length; i++) {
+        const sn = salvageNodes[i];
+        if (Math.abs(tx - sn.tx) <= 2 && Math.abs(tz - sn.tz) <= 2) return true;
+      }
+      return false;
+    };
+
+    const rCeil = Math.ceil(outerR);
+    let seeded = 0;
+    for (let dz = -rCeil; dz <= rCeil; dz++) {
+      const tz = centerTz + dz;
+      if (tz < 1 || tz >= MAP_SIZE - 1) continue;
+      for (let dx = -rCeil; dx <= rCeil; dx++) {
+        const tx = centerTx + dx;
+        if (tx < 1 || tx >= MAP_SIZE - 1) continue;
+        const dist = Math.hypot(dx, dz);
+        if (dist < innerR || dist > outerR) continue;
+        const idx = tz * MAP_SIZE + tx;
+        if (this.fieldMask) this.fieldMask[idx] = 1;
+        if (isBlockedZone(tx, tz)) continue;
+        if (!this.canTileGrowCrystal(tx, tz, buildingGrid, obstructGrid, true)) continue;
+
+        const h = tileHash(tx, tz, 173);
+        const denseZone = dist <= outerR * 0.72;
+        if (denseZone ? h > 0.9 : h > 0.62) continue;
+
+        const amt = Math.round(lerp(minAmt, maxAmt, tileHash(tx, tz, 211)));
+        this.roots[idx] = Math.max(this.roots[idx], denseZone ? 0.96 : 0.78);
+        this.rootVariant[idx] = CRYSTAL_STARFIRE;
+        this.variant[idx] = CRYSTAL_STARFIRE;
+        this.amount[idx] = clamp(Math.max(this.amount[idx], amt), 1, CRYSTAL_CONFIG.maxAmount);
+        this.amountFrac[idx] = 0;
+        this.growthScale[idx] = 0.38;
+        seeded++;
+      }
+    }
+
+    if (seeded > 0) {
+      this._dirty = true;
+      this.rebuildRenderData();
+    }
+    return seeded;
+  }
+
+  /**
    * Seeds dense Starfire Vitrix vents around an Orbital Crash crater rim
    * without blocking any player spawn zone or salvage relay pad.
    */

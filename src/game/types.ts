@@ -390,6 +390,32 @@ export interface NomadicTeamStats {
   suddenDeathEliminated: boolean;
 }
 
+export interface NomadicOasisEntry {
+  id: number;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+  radiusTiles: number;
+  spawnedAtSec: number;
+  crystalTiles: number;
+  scrapFieldId: number | null;
+  exposed: boolean;
+  pinged: boolean;
+}
+
+export interface NomadicDirectorState {
+  nextOasisBloomIn: number;
+  oasisBloomsTriggered: number;
+  dropPodsTriggered: number;
+  cataclysmsTriggered: number;
+  lastBloomAtSec: number | null;
+  lastDropPodAtSec: number | null;
+  lastCataclysmAtSec: number | null;
+  lastCataclysmType: string | null;
+  creepingCataclysmEnabled: boolean;
+}
+
 export interface NomadicState {
   active: boolean;
   config: NomadicConfig;
@@ -403,6 +429,8 @@ export interface NomadicState {
   elapsedSec: number;
   totalRelocations: number;
   teamStats: Record<number, NomadicTeamStats>;
+  activeOases: NomadicOasisEntry[];
+  director: NomadicDirectorState;
 }
 
 export type GauntletLoadoutId = 'combined_arms' | 'stealth_specops' | 'heavy_breacher';
@@ -1434,8 +1462,13 @@ export interface SimulationLike {
   monolithSiege?: { getState?: () => MonolithSiegeState; [key: string]: unknown } | null;
   nomadicConfig?: NomadicConfig | null;
   nomadic?: {
+    active?: boolean;
     getState?: () => NomadicState;
     suppressCrystalRegrowth?: () => boolean;
+    isCreepingCataclysmEnabled?: () => boolean;
+    getStagnantCampSpot?: () => { team: number; tx: number; tz: number; x: number; z: number; campSec: number } | null;
+    recordDropPodSpawned?: (cache: { id: number; kind: string; x: number; z: number }) => void;
+    recordCataclysm?: (type: string, tx: number, tz: number, wx: number, wz: number) => void;
     [key: string]: unknown;
   } | null;
   superweaponConfig?: SuperweaponRaceConfig | null;
@@ -1472,6 +1505,7 @@ export interface SimulationLike {
     };
     citadelBlueprint?: Record<string, unknown>;
     gauntletScript?: GauntletScript | null;
+    oasisBasins?: Array<{ id?: string; tx: number; tz: number; x?: number; z?: number; radius?: number }>;
     worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
     getHeightAtWorld?: (wx: number, wz: number) => number;
     geoVents?: Array<Record<string, any>>;
