@@ -28,6 +28,7 @@ import {
   type FactionId,
   type FactionSelectionId,
   type GameModeId,
+  type GauntletConfig,
   type MonolithSiegeConfig,
   type MonolithSiegeSplit,
   type NetCommand,
@@ -40,7 +41,9 @@ import {
   type SuperweaponRaceConfig,
 } from '../game/types.js';
 import {
+  GAUNTLET_MAP_BY_ID,
   normalizeGameModeId,
+  normalizeGauntletConfig,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSiegeConfig,
@@ -265,6 +268,7 @@ export interface LobbyState {
   monolithSiegeConfig?: MonolithSiegeConfig | null;
   superweaponConfig?: SuperweaponRaceConfig | null;
   nomadicConfig?: NomadicConfig | null;
+  gauntletConfig?: GauntletConfig | null;
   isSpectatorHost?: boolean;
   hostName?: string;
   slots: LobbySlot[];
@@ -296,6 +300,7 @@ export interface LobbyInitInput {
   monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
+  gauntletConfig?: Partial<GauntletConfig> | null;
   playerCount?: number;
   isSpectatorHost?: boolean;
   slots?: LobbySlotInput[];
@@ -311,6 +316,7 @@ export interface LobbyConfigPatch {
   monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
+  gauntletConfig?: Partial<GauntletConfig> | null;
   swapMonolithSides?: boolean;
   playerCount?: number;
   isSpectatorHost?: boolean;
@@ -424,6 +430,7 @@ export interface MatchConfigInput {
   monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
+  gauntletConfig?: Partial<GauntletConfig> | null;
   procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
   [key: string]: unknown;
@@ -438,6 +445,7 @@ export interface ResolvedMatchConfig {
   monolithSiegeConfig?: MonolithSiegeConfig | null;
   superweaponConfig?: SuperweaponRaceConfig | null;
   nomadicConfig?: NomadicConfig | null;
+  gauntletConfig?: GauntletConfig | null;
   procedural: LobbyProceduralConfig;
   startingCredits: number;
   mutators: LobbyMutators;
@@ -1332,6 +1340,7 @@ export class NetSession {
     const superweaponConfig =
       gameMode === 'superweapon_race' ? normalizeSuperweaponRaceConfig(initial.superweaponConfig) : null;
     const nomadicConfig = gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(initial.nomadicConfig) : null;
+    const gauntletConfig = gameMode === 'tactical_gauntlet' ? normalizeGauntletConfig(initial.gauntletConfig) : null;
     const desiredCount = Math.max(
       2,
       Math.min(
@@ -1345,7 +1354,10 @@ export class NetSession {
     const spectatorHost = Boolean(initial.isSpectatorHost ?? this.isSpectatorHost);
     for (let i = 0; i < desiredCount; i++) {
       const src: LobbySlotInput = Array.isArray(initial.slots) ? initial.slots[i] || {} : {};
-      const coopAlliance = gameMode === 'siege_protocol' && src.allianceTeam === undefined ? { allianceTeam: 1 } : {};
+      const coopAlliance =
+        (gameMode === 'siege_protocol' || gameMode === 'tactical_gauntlet') && src.allianceTeam === undefined
+          ? { allianceTeam: 1 }
+          : {};
       if (i === 0 && !spectatorHost) {
         slots.push(
           makeDefaultSlot(0, {
@@ -1395,6 +1407,7 @@ export class NetSession {
       monolithSiegeConfig,
       superweaponConfig,
       nomadicConfig,
+      gauntletConfig,
       isSpectatorHost: spectatorHost,
       hostName: this.callsign,
       slots,
@@ -1502,6 +1515,7 @@ export class NetSession {
       patch.monolithSiegeConfig !== undefined ||
       patch.superweaponConfig !== undefined ||
       patch.nomadicConfig !== undefined ||
+      patch.gauntletConfig !== undefined ||
       patch.swapMonolithSides !== undefined
     ) {
       const prevMode = normalizeGameModeId(this.lobbyState.gameMode);
@@ -1515,6 +1529,7 @@ export class NetSession {
         this.lobbyState.monolithSiegeConfig = null;
         this.lobbyState.superweaponConfig = null;
         this.lobbyState.nomadicConfig = null;
+        this.lobbyState.gauntletConfig = null;
         if (prevMode !== 'siege_protocol') {
           for (const s of this.lobbyState.slots) {
             s.allianceTeam = 1;
@@ -1523,7 +1538,11 @@ export class NetSession {
         }
       } else {
         this.lobbyState.siegeConfig = null;
-        if (prevMode === 'siege_protocol' || (prevMode === 'monolith_siege' && nextMode !== 'monolith_siege')) {
+        if (
+          prevMode === 'siege_protocol' ||
+          prevMode === 'tactical_gauntlet' ||
+          (prevMode === 'monolith_siege' && nextMode !== 'monolith_siege')
+        ) {
           for (const s of this.lobbyState.slots) {
             s.allianceTeam = s.slotIndex + 1;
             delete s.siegeRole;
@@ -1560,6 +1579,20 @@ export class NetSession {
         } else {
           this.lobbyState.nomadicConfig = null;
         }
+        if (nextMode === 'tactical_gauntlet') {
+          this.lobbyState.gauntletConfig = normalizeGauntletConfig({
+            ...(this.lobbyState.gauntletConfig || {}),
+            ...(patch.gauntletConfig && typeof patch.gauntletConfig === 'object' ? patch.gauntletConfig : {}),
+          });
+          if (prevMode !== 'tactical_gauntlet') {
+            for (const s of this.lobbyState.slots) {
+              s.allianceTeam = 1;
+              delete s.siegeRole;
+            }
+          }
+        } else {
+          this.lobbyState.gauntletConfig = null;
+        }
       }
     }
 
@@ -1579,7 +1612,10 @@ export class NetSession {
   _resizeLobbySlots(targetCount: number): void {
     if (!this.lobbyState) return;
     const slots = this.lobbyState.slots;
-    const defaultAlliance = this.lobbyState.gameMode === 'siege_protocol' ? { allianceTeam: 1 } : {};
+    const defaultAlliance =
+      this.lobbyState.gameMode === 'siege_protocol' || this.lobbyState.gameMode === 'tactical_gauntlet'
+        ? { allianceTeam: 1 }
+        : {};
     while (slots.length < targetCount) {
       const idx = slots.length;
       slots.push(makeDefaultSlot(idx, { type: 'open', ...defaultAlliance }));
@@ -1870,6 +1906,16 @@ export class NetSession {
           })
         : null;
     const mapId = baseConfig.mapId || baseConfig.map || this.lobbyState.mapId || 'rustbasin';
+    const gauntletConfig =
+      gameMode === 'tactical_gauntlet'
+        ? normalizeGauntletConfig({
+            ...(this.lobbyState.gauntletConfig || {}),
+            ...(baseConfig.gauntletConfig && typeof baseConfig.gauntletConfig === 'object'
+              ? baseConfig.gauntletConfig
+              : {}),
+            ...(GAUNTLET_MAP_BY_ID[mapId] && !baseConfig.gauntletConfig?.operationId ? { operationId: mapId } : {}),
+          })
+        : null;
     const isProc = Boolean(
       baseConfig.procedural?.enabled || this.lobbyState.procedural?.enabled || mapId === 'procedural'
     );
@@ -1895,11 +1941,18 @@ export class NetSession {
     if (gameMode === 'monolith_siege') {
       normalizeMonolithSlotRoles(sourceSlots);
     }
+    const gauntletHasExplicitHostile =
+      gameMode === 'tactical_gauntlet' &&
+      sourceSlots.some((s) => s.type !== 'closed' && normalizeAllianceTeam(s.allianceTeam, s.slotIndex + 1) !== 1);
     for (let i = 0; i < sourceSlots.length; i++) {
       const s = sourceSlots[i];
       if (s.type === 'closed') continue;
-      // Open unfilled slots become Normal AI on match launch so teams stay balanced
+      // Open unfilled slots become Normal AI on match launch so teams stay balanced; in Tactical Gauntlet,
+      // unfilled co-op slots are skipped when appending the Hostile Garrison team unless explicitly configured.
       const effectiveType: 'human' | 'ai' = s.type === 'human' && s.peerId ? 'human' : 'ai';
+      if (gameMode === 'tactical_gauntlet' && !gauntletHasExplicitHostile && effectiveType !== 'human') {
+        continue;
+      }
       const teamIdx = activeSlots.length;
       const faction = resolveConcreteFaction(s.faction, mapSeed + teamIdx * 37);
       const aiDifficulty = normalizeDifficulty(s.aiDifficulty, 'normal');
@@ -1915,7 +1968,9 @@ export class NetSession {
             ? siegeRole === 'defender'
               ? 1
               : 2
-            : normalizeAllianceTeam(s.allianceTeam, teamIdx + 1);
+            : gameMode === 'tactical_gauntlet' && !gauntletHasExplicitHostile
+              ? 1
+              : normalizeAllianceTeam(s.allianceTeam, teamIdx + 1);
       const name = effectiveType === 'human' ? s.name : `AI Commander ${teamIdx + 1}`;
 
       const resolvedSlot: ResolvedMatchSlot = {
@@ -1948,6 +2003,34 @@ export class NetSession {
       }
     }
 
+    if (gameMode === 'tactical_gauntlet' && !activeSlots.some((s) => s.allianceTeam !== 1)) {
+      const hostIdx = activeSlots.length;
+      const hostFaction = resolveConcreteFaction('random', mapSeed + hostIdx * 37);
+      const hostDiff = normalizeDifficulty(gauntletConfig?.difficulty, 'normal');
+      const hostileSlot: ResolvedMatchSlot = {
+        slotIndex: hostIdx,
+        type: 'ai',
+        isHuman: false,
+        peerId: null,
+        name: 'Hostile Garrison',
+        faction: hostFaction,
+        difficulty: hostDiff,
+        aiDifficulty: hostDiff,
+        allianceTeam: 2,
+        colorIndex: hostIdx,
+      };
+      activeSlots.push(hostileSlot);
+      slotPeerMap[hostIdx] = {
+        slotIndex: hostIdx,
+        type: 'ai',
+        peerId: null,
+        name: hostileSlot.name,
+        faction: hostFaction,
+        allianceTeam: 2,
+        aiDifficulty: hostDiff,
+      };
+    }
+
     const playerFaction: FactionId = activeSlots[0]?.faction || 'ironbloom';
     const aiFaction: FactionId = activeSlots[1]?.faction || (playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom');
 
@@ -1961,6 +2044,7 @@ export class NetSession {
       monolithSiegeConfig,
       superweaponConfig,
       nomadicConfig,
+      gauntletConfig,
       procedural: makeDefaultProcedural({
         ...this.lobbyState.procedural,
         ...(baseConfig.procedural || {}),
@@ -2935,6 +3019,10 @@ export class NetSession {
             : null;
         this.lobbyState.nomadicConfig =
           this.lobbyState.gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(this.lobbyState.nomadicConfig) : null;
+        this.lobbyState.gauntletConfig =
+          this.lobbyState.gameMode === 'tactical_gauntlet'
+            ? normalizeGauntletConfig(this.lobbyState.gauntletConfig)
+            : null;
         this._peerToSlot.clear();
         let mySlot = -1;
         for (const s of this.lobbyState.slots || []) {
@@ -2979,6 +3067,8 @@ export class NetSession {
               : null;
           incomingCfg.nomadicConfig =
             incomingCfg.gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(incomingCfg.nomadicConfig) : null;
+          incomingCfg.gauntletConfig =
+            incomingCfg.gameMode === 'tactical_gauntlet' ? normalizeGauntletConfig(incomingCfg.gauntletConfig) : null;
         }
         const slotPeerMap = (msg.slotPeerMap || {}) as Record<string, SlotPeerMapEntry>;
         this._peerToSlot.clear();

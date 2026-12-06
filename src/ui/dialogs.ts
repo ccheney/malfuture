@@ -13,11 +13,13 @@ import {
   SURVIVAL_MAP_BY_ID,
   NOMAD_MAP_BY_ID,
   SIEGE_MAP_BY_ID,
+  GAUNTLET_MAP_BY_ID,
   PROCEDURAL_OPTIONS,
   SIEGE_PROTOCOL_CONFIG,
   MONOLITH_SIEGE_CONFIG,
   SUPERWEAPON_RACE_CONFIG,
   NOMADIC_PROTOCOL_CONFIG,
+  TACTICAL_GAUNTLET_CONFIG,
   BUILDINGS,
   UNITS,
   RESEARCH,
@@ -26,10 +28,12 @@ import {
   getSiegeCoopMultiplier,
   getSuperweaponEconomyMult,
   getNomadicReserveScale,
+  getGauntletLoadoutSpec,
   normalizeSiegeConfig,
   normalizeMonolithSiegeConfig,
   normalizeSuperweaponRaceConfig,
   normalizeNomadicConfig,
+  normalizeGauntletConfig,
   getDefName,
   getDefShort,
   getDefDesc,
@@ -60,14 +64,23 @@ import { attachFallbackTooltip } from './popoverHelpers.js';
 import { normalizeMatchIntroMode, type MatchIntroMode } from './introSettings.js';
 import { isFirstTimeFtuePlayer, loadFtueState } from './ftueCoach.js';
 import {
+  GAUNTLET_MEDALS_STORAGE_KEY,
   SIEGE_BEST_STORAGE_KEY,
+  clearGauntletMedalsMemoryFallback,
   clearSiegeBestMemoryFallback,
+  formatGauntletMedalBadge,
   formatMatchHistoryBadge,
   formatSiegeBestBadge,
+  getGauntletBestMedal,
   getSiegePersonalBest,
+  loadGauntletMedals,
   loadMatchHistory,
   loadSiegePersonalBests,
+  recordGauntletMedal,
   recordSiegePersonalBest,
+  type GauntletMedalComparison,
+  type GauntletMedalEntry,
+  type GauntletMedalsStore,
   type MatchHistoryState,
   type SiegeBestComparison,
   type SiegeBestStorageLike,
@@ -75,10 +88,18 @@ import {
   type SiegePersonalBestStore,
 } from './matchHistory.js';
 export {
+  GAUNTLET_MEDALS_STORAGE_KEY,
   SIEGE_BEST_STORAGE_KEY,
+  clearGauntletMedalsMemoryFallback,
   clearSiegeBestMemoryFallback,
+  getGauntletBestMedal,
+  loadGauntletMedals,
   loadSiegePersonalBests,
+  recordGauntletMedal,
   recordSiegePersonalBest,
+  type GauntletMedalComparison,
+  type GauntletMedalEntry,
+  type GauntletMedalsStore,
   type SiegeBestComparison,
   type SiegeBestStorageLike,
   type SiegePersonalBestEntry,
@@ -101,6 +122,10 @@ import type {
   CitadelTier,
   FactionId,
   GameModeId,
+  GauntletConfig,
+  GauntletLoadoutId,
+  GauntletMedal,
+  GauntletMedalBreakdown,
   MonolithSiegeConfig,
   MonolithSiegeDurationSec,
   NomadicConfig,
@@ -404,6 +429,132 @@ export function computeMonolithSiegeDebriefStats(
       label: 'VITRIX HARVESTED',
       value: credits.toLocaleString(),
       sub: `${trained.toLocaleString()} UNITS TRAINED`,
+      tone: 'default',
+    },
+  ];
+}
+
+export type GauntletDifficulty = 'standard' | 'hard' | 'brutal';
+export type GauntletOperationId = 'gauntlet_blackout' | 'gauntlet_cryo_pass' | 'gauntlet_causeway';
+
+const GAUNTLET_DIFFICULTY_LABELS: Record<string, string> = {
+  standard: 'Standard',
+  hard: 'Hard',
+  brutal: 'Brutal',
+};
+
+export const GAUNTLET_OPERATION_ORDER: readonly GauntletOperationId[] = [
+  'gauntlet_blackout',
+  'gauntlet_cryo_pass',
+  'gauntlet_causeway',
+];
+
+export interface GauntletEndgameStats {
+  operationId: GauntletOperationId | string;
+  operationName?: string;
+  loadout: GauntletLoadoutId;
+  difficulty: GauntletDifficulty;
+  victory: boolean;
+  medal: GauntletMedal | null;
+  medalBreakdown?: GauntletMedalBreakdown | null;
+  elapsedSec: number;
+  squadAlive: number;
+  squadInitial: number;
+  preservationPct: number;
+  parGoldSec?: number;
+  primaryCompleted: number;
+  primaryTotal: number;
+  secondaryCompleted: number;
+  secondaryTotal: number;
+  checkpointsClaimed: number;
+  checkpointsTotal: number;
+  score: number;
+  nextOperationId?: GauntletOperationId | null;
+  nextOperationName?: string | null;
+}
+
+export function getNextGauntletOperationId(opId: string): GauntletOperationId | null {
+  const idx = GAUNTLET_OPERATION_ORDER.indexOf(opId as GauntletOperationId);
+  if (idx < 0 || idx + 1 >= GAUNTLET_OPERATION_ORDER.length) return null;
+  return GAUNTLET_OPERATION_ORDER[idx + 1];
+}
+
+export function buildNextGauntletOperationOptions<T extends Record<string, any>>(
+  currentOpts: T,
+  nextOperationId: GauntletOperationId
+): T {
+  const nextCfg = normalizeGauntletConfig({
+    ...(currentOpts?.gauntletConfig || {}),
+    operationId: nextOperationId,
+  });
+  return {
+    ...currentOpts,
+    gameMode: 'tactical_gauntlet',
+    mapId: nextOperationId,
+    map: nextOperationId,
+    gauntletConfig: nextCfg,
+  };
+}
+
+export function computeGauntletDebriefStats(
+  gStats: GauntletEndgameStats,
+  medalComp?: GauntletMedalComparison
+): DebriefStatCell[] {
+  const medalUpper = gStats.medal ? gStats.medal.toUpperCase() : 'NONE';
+  const medalTone: DebriefStatCell['tone'] =
+    gStats.medal === 'gold'
+      ? 'lime'
+      : gStats.medal === 'silver'
+        ? 'default'
+        : gStats.medal === 'bronze'
+          ? 'amber'
+          : 'vermilion';
+  const badge = medalComp?.isNewBest && gStats.victory ? 'NEW MEDAL' : undefined;
+  const parGoldSec = Math.round(
+    Number(gStats.parGoldSec || TACTICAL_GAUNTLET_CONFIG.defaults.medalThresholds.goldMaxTimeSec || 420)
+  );
+  const loadoutLabel = getGauntletLoadoutSpec(gStats.loadout).name.toUpperCase();
+  const diffLabel = String(gStats.difficulty || 'standard').toUpperCase();
+  const presPct = Math.max(0, Math.min(100, Math.round(Number(gStats.preservationPct) || 0)));
+
+  return [
+    {
+      label: 'OPERATION MEDAL',
+      value: gStats.victory ? medalUpper : 'FAILED',
+      sub: gStats.victory
+        ? `${loadoutLabel} · ${diffLabel}`
+        : `BEST: ${medalComp?.bestMedal ? medalComp.bestMedal.toUpperCase() : 'NONE'}`,
+      tone: gStats.victory ? medalTone : 'vermilion',
+      badge,
+    },
+    {
+      label: 'COMPLETION TIME',
+      value: formatClock(gStats.elapsedSec),
+      sub: `GOLD PAR ${formatClock(parGoldSec)}`,
+      tone: gStats.victory && gStats.elapsedSec <= parGoldSec ? 'lime' : gStats.victory ? 'default' : 'vermilion',
+    },
+    {
+      label: 'SQUAD PRESERVED',
+      value: `${presPct}%`,
+      sub: `${gStats.squadAlive} / ${Math.max(1, gStats.squadInitial)} OPERATIVES`,
+      tone: presPct >= 85 ? 'lime' : presPct >= 50 ? 'amber' : 'vermilion',
+    },
+    {
+      label: 'SECONDARY PUZZLES',
+      value: `${gStats.secondaryCompleted} / ${gStats.secondaryTotal}`,
+      sub: `PRIMARY ${gStats.primaryCompleted} / ${gStats.primaryTotal}`,
+      tone: gStats.secondaryTotal > 0 && gStats.secondaryCompleted >= gStats.secondaryTotal ? 'lime' : 'default',
+    },
+    {
+      label: 'CHECKPOINTS',
+      value: `${gStats.checkpointsClaimed} / ${Math.max(0, gStats.checkpointsTotal)}`,
+      sub: `SCORE ${Math.max(0, Math.round(gStats.score)).toLocaleString()}`,
+      tone: 'default',
+    },
+    {
+      label: 'OPERATION',
+      value: String(gStats.operationName || MAPS[gStats.operationId]?.shortName || gStats.operationId).toUpperCase(),
+      sub: gStats.nextOperationName ? `NEXT: ${gStats.nextOperationName.toUpperCase()}` : 'FINAL OPERATION',
       tone: 'default',
     },
   ];
@@ -786,12 +937,20 @@ export interface LobbySlotConfig {
 }
 
 export interface LobbyState {
-  gameMode?: 'skirmish' | 'siege_protocol' | 'monolith_siege' | 'superweapon_race' | 'nomadic_mcv';
+  gameMode?:
+    | 'skirmish'
+    | 'siege_protocol'
+    | 'monolith_siege'
+    | 'superweapon_race'
+    | 'nomadic_mcv'
+    | 'tactical_gauntlet';
   siegeConfig?: SiegeConfig;
   monolithSiegeConfig?: MonolithSiegeConfig;
   superweaponConfig?: SuperweaponRaceConfig;
   nomadicConfig?: NomadicConfig;
+  gauntletConfig?: GauntletConfig;
   siegePlayers?: number;
+  gauntletPlayers?: number;
   includeSkirmishMaps?: boolean;
   skirmishCategory?: string;
   skirmishMapId?: string;
@@ -983,6 +1142,7 @@ export interface DialogsControllerOptions {
   onNewSeedRematch?: (config?: unknown) => void;
   onSwapSidesRematch?: (config?: unknown) => void;
   onContinueEndless?: () => void;
+  onNextOperation?: (config?: unknown) => void;
   onReplayCoach?: () => void;
   onUiClick?: () => void;
   onFactionPreview?: (factionId: string) => void;
@@ -1408,6 +1568,7 @@ export class DialogsController {
   onNewSeedRematch: (config?: unknown) => void;
   onSwapSidesRematch: (config?: unknown) => void;
   onContinueEndless: () => void;
+  onNextOperation: (config?: unknown) => void;
   onReplayCoach: () => void;
   onUiClick: () => void;
   onSurrender: () => void;
@@ -1465,9 +1626,12 @@ export class DialogsController {
   btnEndgameSwapSides: HTMLButtonElement | null = null;
   btnEndgameContinueEndless: HTMLButtonElement | null = null;
   btnEndgamePlayAgain: HTMLButtonElement | null = null;
+  btnEndgameNextOperation: HTMLButtonElement | null = null;
   _endgameCanRematch = true;
   _endgameCanSwapSides = false;
   _endgameCanContinueEndless = false;
+  _endgameCanNextOperation = false;
+  _endgameNextOperationId: GauntletOperationId | null = null;
   lobbyHistoryBadge: HTMLElement | null;
   btnLobbySettings: HTMLButtonElement | null;
   btnLobbySaves: HTMLButtonElement | null;
@@ -1501,7 +1665,14 @@ export class DialogsController {
   btnMonolithSwapSides: HTMLButtonElement | null;
   monolithDurationGroup: HTMLElement | null;
   monolithTierGroup: HTMLElement | null;
+  lobbyGauntletPanel: HTMLElement | null;
+  lobbyGauntletHint: HTMLElement | null;
+  gauntletOperationGroup: HTMLElement | null;
+  gauntletLoadoutGroup: HTMLElement | null;
+  gauntletDifficultyGroup: HTMLElement | null;
+  gauntletCoopGroup: HTMLElement | null;
   tabMapSurvival: HTMLElement | null;
+  tabMapGauntlet: HTMLElement | null;
 
   autosaveBanner: HTMLElement | null;
   autosaveBannerText: HTMLElement | null;
@@ -1763,6 +1934,7 @@ export class DialogsController {
     onNewSeedRematch,
     onSwapSidesRematch,
     onContinueEndless,
+    onNextOperation,
     onReplayCoach,
     onUiClick,
     onFactionPreview,
@@ -1818,6 +1990,7 @@ export class DialogsController {
     this.onNewSeedRematch = onNewSeedRematch || this.onReplay;
     this.onSwapSidesRematch = onSwapSidesRematch || this.onReplay;
     this.onContinueEndless = onContinueEndless || (() => {});
+    this.onNextOperation = onNextOperation || this.onReplay;
     this.onReplayCoach = onReplayCoach || (() => {});
     this.onUiClick = onUiClick || (() => {});
     this.onSurrender = onSurrender || (() => {});
@@ -1878,6 +2051,7 @@ export class DialogsController {
       'btn-endgame-continue-endless'
     ) as HTMLButtonElement | null;
     this.btnEndgamePlayAgain = document.getElementById('btn-endgame-play-again') as HTMLButtonElement | null;
+    this.btnEndgameNextOperation = document.getElementById('btn-endgame-next-operation') as HTMLButtonElement | null;
     this.lobbyHistoryBadge = document.getElementById('lobby-history-badge');
     this.btnLobbySettings = document.getElementById('btn-lobby-settings') as HTMLButtonElement | null;
     this.btnLobbySaves = document.getElementById('btn-lobby-saves') as HTMLButtonElement | null;
@@ -1911,7 +2085,14 @@ export class DialogsController {
     this.btnMonolithSwapSides = document.getElementById('btn-monolith-swap-sides') as HTMLButtonElement | null;
     this.monolithDurationGroup = document.getElementById('monolith-duration-group');
     this.monolithTierGroup = document.getElementById('monolith-tier-group');
+    this.lobbyGauntletPanel = document.getElementById('lobby-gauntlet-panel');
+    this.lobbyGauntletHint = document.getElementById('lobby-gauntlet-hint');
+    this.gauntletOperationGroup = document.getElementById('gauntlet-operation-group');
+    this.gauntletLoadoutGroup = document.getElementById('gauntlet-loadout-group');
+    this.gauntletDifficultyGroup = document.getElementById('gauntlet-difficulty-group');
+    this.gauntletCoopGroup = document.getElementById('gauntlet-coop-group');
     this.tabMapSurvival = document.getElementById('tab-map-survival');
+    this.tabMapGauntlet = document.getElementById('tab-map-gauntlet');
 
     this.autosaveBanner = document.getElementById('autosave-banner');
     this.autosaveBannerText = document.getElementById('autosave-banner-text');
@@ -2195,7 +2376,9 @@ export class DialogsController {
       monolithSiegeConfig: { ...MONOLITH_SIEGE_CONFIG.defaults },
       superweaponConfig: { ...SUPERWEAPON_RACE_CONFIG.defaults },
       nomadicConfig: { ...NOMADIC_PROTOCOL_CONFIG.defaults },
+      gauntletConfig: normalizeGauntletConfig(TACTICAL_GAUNTLET_CONFIG.defaults),
       siegePlayers: 1,
+      gauntletPlayers: 1,
       includeSkirmishMaps: false,
       category: '2',
       mapId: 'rustbasin',
@@ -2261,15 +2444,33 @@ export class DialogsController {
     return this.lobbyState?.gameMode === 'nomadic_mcv';
   }
 
-  _getLobbyGameMode(): 'skirmish' | 'siege_protocol' | 'monolith_siege' | 'superweapon_race' | 'nomadic_mcv' {
+  _isGauntletMode(): boolean {
+    return this.lobbyState?.gameMode === 'tactical_gauntlet';
+  }
+
+  _getLobbyGameMode():
+    | 'skirmish'
+    | 'siege_protocol'
+    | 'monolith_siege'
+    | 'superweapon_race'
+    | 'nomadic_mcv'
+    | 'tactical_gauntlet' {
     if (this._isSiegeMode()) return 'siege_protocol';
     if (this._isMonolithSiegeMode()) return 'monolith_siege';
     if (this._isDoomsdayMode()) return 'superweapon_race';
     if (this._isNomadicMode()) return 'nomadic_mcv';
+    if (this._isGauntletMode()) return 'tactical_gauntlet';
     return 'skirmish';
   }
 
   _getActivePlayerCount(): number {
+    if (
+      typeof this._isGauntletMode === 'function'
+        ? this._isGauntletMode()
+        : this.lobbyState?.gameMode === 'tactical_gauntlet'
+    ) {
+      return Math.max(1, Math.min(2, Number(this.lobbyState.gauntletPlayers) || 1));
+    }
     if (
       typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol'
     ) {
@@ -2668,6 +2869,10 @@ export class DialogsController {
           this.onSwapSidesRematch(swapped);
         } else if (rv === 'continue-endless' && this._endgameCanContinueEndless) {
           this.onContinueEndless();
+        } else if (rv === 'next-operation' && this._endgameCanNextOperation && this._endgameNextOperationId) {
+          const nextOpts = buildNextGauntletOperationOptions(this.getSkirmishOptions(), this._endgameNextOperationId);
+          this.setSkirmishOptions(nextOpts);
+          this.onNextOperation(nextOpts);
         } else if (rv === 'setup') {
           this.openSkirmish({ isPauseMenu: false });
         } else if (!this.isAnyModalOpen()) {
@@ -2810,9 +3015,18 @@ export class DialogsController {
       });
     }
 
-    // Team quick presets & Siege defender count selector
+    // Team quick presets & Siege defender / Gauntlet commander count selector
     if (this.lobbyTeamPresets) {
       this.lobbyTeamPresets.addEventListener('click', (e: MouseEvent) => {
+        const gauntletBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-players]');
+        if (gauntletBtn) {
+          if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+          const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+          const nextCount = Math.max(minP, Math.min(2, Number(gauntletBtn.dataset.gauntletPlayers) || minP));
+          this._setGauntletPlayerCount(nextCount);
+          this.onUiClick();
+          return;
+        }
         const siegeBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-players]');
         if (siegeBtn) {
           if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
@@ -2878,7 +3092,7 @@ export class DialogsController {
       });
     }
 
-    // Top-level Game Mode selector (Skirmish | Siege Protocol | Monolith Siege | Doomsday Protocol | Nomadic Protocol)
+    // Top-level Game Mode selector (Skirmish | Siege Protocol | Monolith Siege | Doomsday Protocol | Nomadic Protocol | Tactical Gauntlet)
     if (this.lobbyGamemodeToggle) {
       this.lobbyGamemodeToggle.addEventListener('click', (e: MouseEvent) => {
         if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
@@ -2894,7 +3108,9 @@ export class DialogsController {
                 ? 'superweapon_race'
                 : rawMode === 'nomadic_mcv'
                   ? 'nomadic_mcv'
-                  : 'skirmish';
+                  : rawMode === 'tactical_gauntlet'
+                    ? 'tactical_gauntlet'
+                    : 'skirmish';
         this._selectGameMode(nextMode);
         this.onUiClick();
       });
@@ -3025,6 +3241,52 @@ export class DialogsController {
       const wonderCountdownSec = Number(btn.dataset.doomsdayWonder);
       if (!Number.isFinite(wonderCountdownSec)) return;
       updateDoomsdayCfg({ wonderCountdownSec });
+    });
+
+    // Tactical Gauntlet Settings Panel (Operation, Strike Loadout, Difficulty, 1P/2P Co-op)
+    const updateGauntletCfg = (patch: Partial<GauntletConfig>, refreshCards = false): void => {
+      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+      const nextCfg = normalizeGauntletConfig({
+        ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
+        ...patch,
+      });
+      this.lobbyState.gauntletConfig = nextCfg;
+      if (patch.operationId && GAUNTLET_MAP_BY_ID[nextCfg.operationId]) {
+        this.lobbyState.mapId = nextCfg.operationId;
+        this.lobbyState.procedural.enabled = false;
+      }
+      this._renderGauntletPanel();
+      if (refreshCards) {
+        this._renderMapCards();
+        this._renderMapPreview();
+      }
+      this._renderSummaryPill();
+      this._notifyMpHostConfig();
+      this.onUiClick();
+    };
+    this.gauntletOperationGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-operation]');
+      if (!btn?.dataset.gauntletOperation) return;
+      updateGauntletCfg({ operationId: btn.dataset.gauntletOperation as GauntletOperationId }, true);
+    });
+    this.gauntletLoadoutGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-loadout]');
+      if (!btn?.dataset.gauntletLoadout) return;
+      updateGauntletCfg({ loadout: btn.dataset.gauntletLoadout as GauntletLoadoutId }, false);
+    });
+    this.gauntletDifficultyGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-difficulty]');
+      if (!btn?.dataset.gauntletDifficulty) return;
+      updateGauntletCfg({ difficulty: btn.dataset.gauntletDifficulty as GauntletDifficulty }, false);
+    });
+    this.gauntletCoopGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-players]');
+      if (!btn?.dataset.gauntletPlayers) return;
+      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+      const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+      const nextCount = Math.max(minP, Math.min(2, Number(btn.dataset.gauntletPlayers) || minP));
+      this._setGauntletPlayerCount(nextCount);
+      this.onUiClick();
     });
 
     // Siege Protocol Settings Panel (Variant, Difficulty, Defeat Rule)
@@ -3350,12 +3612,21 @@ export class DialogsController {
     const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
     const isDoomsday = this._isDoomsdayMode();
     const isNomadic = typeof this._isNomadicMode === 'function' ? this._isNomadicMode() : false;
+    const isGauntlet = typeof this._isGauntletMode === 'function' ? this._isGauntletMode() : false;
     const rawCount = this._getActivePlayerCount();
-    const playerCount = isSiege ? Math.max(2, Math.min(4, rawCount)) : rawCount;
+    const playerCount = isSiege ? Math.max(2, Math.min(4, rawCount)) : isGauntlet ? 2 : rawCount;
     const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
     if (isMonolith) {
       normalizeMonolithSlotRoles(this.lobbyState.slots, playerCount);
     }
+    const gauntletCfg = isGauntlet
+      ? normalizeGauntletConfig({
+          ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
+          ...(GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
+            ? { operationId: this.lobbyState.mapId as GauntletOperationId }
+            : {}),
+        })
+      : undefined;
     return {
       gameMode: isSiege
         ? 'siege_protocol'
@@ -3365,7 +3636,9 @@ export class DialogsController {
             ? 'superweapon_race'
             : isNomadic
               ? 'nomadic_mcv'
-              : 'skirmish',
+              : isGauntlet
+                ? 'tactical_gauntlet'
+                : 'skirmish',
       ...(isSiege
         ? { siegeConfig: normalizeSiegeConfig(this.lobbyState.siegeConfig || SIEGE_PROTOCOL_CONFIG.defaults) }
         : {}),
@@ -3388,10 +3661,20 @@ export class DialogsController {
             nomadicConfig: normalizeNomadicConfig(this.lobbyState.nomadicConfig || NOMADIC_PROTOCOL_CONFIG.defaults),
           }
         : {}),
-      mapId: isProc
-        ? 'procedural'
-        : this.lobbyState.mapId ||
-          (isSiege ? 'bastion_caldera' : isMonolith ? 'monolith_citadel' : isNomadic ? 'caravan_wastes' : 'rustbasin'),
+      ...(isGauntlet ? { gauntletConfig: gauntletCfg } : {}),
+      mapId:
+        isProc && !isGauntlet
+          ? 'procedural'
+          : this.lobbyState.mapId ||
+            (isSiege
+              ? 'bastion_caldera'
+              : isMonolith
+                ? 'monolith_citadel'
+                : isNomadic
+                  ? 'caravan_wastes'
+                  : isGauntlet
+                    ? 'gauntlet_blackout'
+                    : 'rustbasin'),
       procedural: {
         enabled: isProc,
         players: playerCount,
@@ -3579,6 +3862,9 @@ export class DialogsController {
     this._lobbyMode = mode === 'multiplayer' ? 'multiplayer' : 'solo';
     if (this._lobbyMode === 'multiplayer' && this._isSiegeMode() && (this.lobbyState.siegePlayers || 1) < 2) {
       this.lobbyState.siegePlayers = 2;
+    }
+    if (this._lobbyMode === 'multiplayer' && this._isGauntletMode() && (this.lobbyState.gauntletPlayers || 1) < 2) {
+      this.lobbyState.gauntletPlayers = 2;
     }
     this._renderMultiplayerChrome();
     this._renderRoster();
@@ -3793,13 +4079,28 @@ export class DialogsController {
     } else if (lobby.gameMode === 'nomadic_mcv' || lobby.nomadicConfig) {
       this.lobbyState.gameMode = 'nomadic_mcv';
       this.lobbyState.nomadicConfig = normalizeNomadicConfig(lobby.nomadicConfig);
+    } else if (lobby.gameMode === 'tactical_gauntlet' || lobby.gauntletConfig) {
+      this.lobbyState.gameMode = 'tactical_gauntlet';
+      this.lobbyState.gauntletConfig = normalizeGauntletConfig(lobby.gauntletConfig);
+      this.lobbyState.gauntletPlayers = 2;
     } else if (lobby.gameMode === 'skirmish') {
       this.lobbyState.gameMode = 'skirmish';
     }
 
     // Sync map, procedural, and credits from authoritative lobby state
     if (lobby.mapId) {
-      if (lobby.mapId === 'procedural' || lobby.procedural?.enabled) {
+      if (GAUNTLET_MAP_BY_ID[lobby.mapId] || this.lobbyState.gameMode === 'tactical_gauntlet') {
+        const opId = GAUNTLET_MAP_BY_ID[lobby.mapId]
+          ? lobby.mapId
+          : this.lobbyState.gauntletConfig?.operationId || 'gauntlet_blackout';
+        this.lobbyState.mapId = opId;
+        this.lobbyState.category = 'gauntlet';
+        this.lobbyState.procedural.enabled = false;
+        this.lobbyState.gauntletConfig = normalizeGauntletConfig({
+          ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
+          operationId: opId as GauntletOperationId,
+        });
+      } else if (lobby.mapId === 'procedural' || lobby.procedural?.enabled) {
         this.lobbyState.mapId = 'procedural';
         this.lobbyState.category = 'procedural';
         this.lobbyState.procedural.enabled = true;
@@ -3851,6 +4152,7 @@ export class DialogsController {
     const isMonolith = curMode === 'monolith_siege';
     const isDoomsday = curMode === 'superweapon_race';
     const isNomadic = curMode === 'nomadic_mcv';
+    const isGauntlet = curMode === 'tactical_gauntlet';
     const role = this.mpState.role || 'offline';
     const isOnline = isMp && (role === 'host' || role === 'guest');
     const isHost = isMp && role === 'host';
@@ -3869,7 +4171,9 @@ export class DialogsController {
               ? 'Doomsday Protocol'
               : curMode === 'nomadic_mcv'
                 ? 'Nomadic Protocol'
-                : 'Skirmish Setup';
+                : curMode === 'tactical_gauntlet'
+                  ? 'Tactical Gauntlet'
+                  : 'Skirmish Setup';
     }
     if (this.lobbyGamemodeToggle) {
       for (const btn of this.lobbyGamemodeToggle.querySelectorAll<HTMLElement>('[data-game-mode]')) {
@@ -3979,9 +4283,12 @@ export class DialogsController {
       }
     }
 
-    // Guest read-only styling on map & match option panels
+    // Guest read-only styling on map & match option panels; hide Skirmish credit options in Tactical Gauntlet
     this.lobbyTheaterPanel?.classList.toggle('is-readonly', isGuest);
-    this.lobbyOptionsPanel?.classList.toggle('is-readonly', isGuest);
+    if (this.lobbyOptionsPanel) {
+      this.lobbyOptionsPanel.hidden = isGauntlet;
+      this.lobbyOptionsPanel.classList.toggle('is-readonly', isGuest);
+    }
 
     // Swap Faction Brief <-> Live Lobby Chat when online in Multiplayer
     if (this.lobbyFactionBrief) this.lobbyFactionBrief.hidden = isOnline;
@@ -3998,9 +4305,11 @@ export class DialogsController {
             ? 'Deploy Doomsday'
             : isNomadic
               ? 'Deploy Nomadic'
-              : 'Deploy Skirmish';
+              : isGauntlet
+                ? 'Deploy Operation'
+                : 'Deploy Skirmish';
     }
-    if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp || isSiege;
+    if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp || isSiege || isGauntlet;
     if (this.mpOfflineHint) this.mpOfflineHint.hidden = !(isMp && !isOnline);
     if (this.btnMpLaunch) this.btnMpLaunch.hidden = !isHost;
     if (this.btnMpReady) {
@@ -4016,8 +4325,16 @@ export class DialogsController {
     if (this.mpGuestWaitLabel) this.mpGuestWaitLabel.hidden = !isGuest;
   }
 
-  _selectGameMode(mode: 'skirmish' | 'siege_protocol' | 'monolith_siege' | 'superweapon_race' | 'nomadic_mcv'): void {
-    const nextMode: 'skirmish' | 'siege_protocol' | 'monolith_siege' | 'superweapon_race' | 'nomadic_mcv' =
+  _selectGameMode(
+    mode: 'skirmish' | 'siege_protocol' | 'monolith_siege' | 'superweapon_race' | 'nomadic_mcv' | 'tactical_gauntlet'
+  ): void {
+    const nextMode:
+      | 'skirmish'
+      | 'siege_protocol'
+      | 'monolith_siege'
+      | 'superweapon_race'
+      | 'nomadic_mcv'
+      | 'tactical_gauntlet' =
       mode === 'siege_protocol'
         ? 'siege_protocol'
         : mode === 'monolith_siege'
@@ -4026,9 +4343,16 @@ export class DialogsController {
             ? 'superweapon_race'
             : mode === 'nomadic_mcv'
               ? 'nomadic_mcv'
-              : 'skirmish';
+              : mode === 'tactical_gauntlet'
+                ? 'tactical_gauntlet'
+                : 'skirmish';
     const curMode = this._getLobbyGameMode();
     if (nextMode === curMode) return;
+    if (curMode !== 'siege_protocol' && curMode !== 'tactical_gauntlet') {
+      this.lobbyState.skirmishCategory = this.lobbyState.category;
+      this.lobbyState.skirmishMapId = this.lobbyState.mapId;
+      this.lobbyState.skirmishAlliances = this.lobbyState.slots.map((s) => s.allianceTeam);
+    }
 
     if (nextMode === 'siege_protocol') {
       this.lobbyState.skirmishCategory = this.lobbyState.category;
@@ -4067,8 +4391,27 @@ export class DialogsController {
         this.lobbyState.nomadicConfig = normalizeNomadicConfig(this.lobbyState.nomadicConfig);
       } else if (nextMode === 'monolith_siege') {
         this.lobbyState.monolithSiegeConfig = normalizeMonolithSiegeConfig(this.lobbyState.monolithSiegeConfig);
+      } else if (nextMode === 'tactical_gauntlet') {
+        const curOp = GAUNTLET_MAP_BY_ID[this.lobbyState.gauntletConfig?.operationId || '']
+          ? this.lobbyState.gauntletConfig!.operationId
+          : getMapsForMode('tactical_gauntlet')[0]?.id || 'gauntlet_blackout';
+        this.lobbyState.gauntletConfig = normalizeGauntletConfig({
+          ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
+          operationId: curOp as GauntletOperationId,
+        });
+        const mpFloor = this._lobbyMode === 'multiplayer' ? 2 : 1;
+        this.lobbyState.gauntletPlayers = Math.max(
+          mpFloor,
+          Math.min(2, Number(this.lobbyState.gauntletPlayers) || mpFloor)
+        );
+        for (let i = 0; i < 2; i++) {
+          if (this.lobbyState.slots[i]) this.lobbyState.slots[i].allianceTeam = 1;
+        }
+        this.lobbyState.category = 'gauntlet';
+        this.lobbyState.mapId = curOp;
+        this.lobbyState.procedural.enabled = false;
       }
-      if (curMode === 'siege_protocol') {
+      if (curMode === 'siege_protocol' || curMode === 'tactical_gauntlet') {
         if (Array.isArray(this.lobbyState.skirmishAlliances) && this.lobbyState.skirmishAlliances.length >= 2) {
           for (let i = 0; i < Math.min(6, this.lobbyState.slots.length); i++) {
             const savedTeam = this.lobbyState.skirmishAlliances[i];
@@ -4089,8 +4432,10 @@ export class DialogsController {
       if (nextMode === 'monolith_siege') {
         if (
           this.lobbyState.category === 'survival' ||
+          this.lobbyState.category === 'gauntlet' ||
           SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ||
-          NOMAD_MAP_BY_ID[this.lobbyState.mapId]
+          NOMAD_MAP_BY_ID[this.lobbyState.mapId] ||
+          GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
         ) {
           this.lobbyState.category = '4';
         }
@@ -4105,11 +4450,16 @@ export class DialogsController {
         }
         const activeP = this._getActivePlayerCount();
         normalizeMonolithSlotRoles(this.lobbyState.slots, activeP);
+      } else if (nextMode === 'tactical_gauntlet') {
+        this.lobbyState.category = 'gauntlet';
+        this.lobbyState.procedural.enabled = false;
       } else if (nextMode === 'nomadic_mcv') {
         if (
           this.lobbyState.category === 'survival' ||
+          this.lobbyState.category === 'gauntlet' ||
           SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ||
-          SIEGE_MAP_BY_ID[this.lobbyState.mapId]
+          SIEGE_MAP_BY_ID[this.lobbyState.mapId] ||
+          GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
         ) {
           this.lobbyState.category = '4';
         } else if (this.lobbyState.category === '3') {
@@ -4120,20 +4470,26 @@ export class DialogsController {
           this.lobbyState.procedural.enabled = false;
         }
       } else if (
-        curMode === 'siege_protocol' &&
+        (curMode === 'siege_protocol' || curMode === 'tactical_gauntlet') &&
         prevCat &&
         prevMap &&
         (prevMap === 'procedural' ||
-          (MAPS[prevMap] && !SURVIVAL_MAP_BY_ID[prevMap] && !NOMAD_MAP_BY_ID[prevMap] && !SIEGE_MAP_BY_ID[prevMap]))
+          (MAPS[prevMap] &&
+            !SURVIVAL_MAP_BY_ID[prevMap] &&
+            !NOMAD_MAP_BY_ID[prevMap] &&
+            !SIEGE_MAP_BY_ID[prevMap] &&
+            !GAUNTLET_MAP_BY_ID[prevMap]))
       ) {
         this.lobbyState.category = prevCat;
         this.lobbyState.mapId = prevMap;
         this.lobbyState.procedural.enabled = prevCat === 'procedural' || prevMap === 'procedural';
       } else if (
         this.lobbyState.category === 'survival' ||
+        this.lobbyState.category === 'gauntlet' ||
         SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ||
         NOMAD_MAP_BY_ID[this.lobbyState.mapId] ||
-        SIEGE_MAP_BY_ID[this.lobbyState.mapId]
+        SIEGE_MAP_BY_ID[this.lobbyState.mapId] ||
+        GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
       ) {
         const targetP = Number(this.lobbyState.category) || 2;
         const fallbackCat = [2, 3, 4, 6].includes(targetP) ? targetP : 2;
@@ -4144,6 +4500,20 @@ export class DialogsController {
       if (curMode === 'monolith_siege' && nextMode !== 'monolith_siege') {
         this._resetTeamsToFFA(6);
         for (const s of this.lobbyState.slots) delete s.siegeRole;
+      }
+    }
+    this._renderLobbyAll();
+    this._notifyMpHostConfig();
+  }
+
+  _setGauntletPlayerCount(count: number): void {
+    const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+    const clamped = Math.max(minP, Math.min(2, Math.floor(Number(count) || minP)));
+    this.lobbyState.gauntletPlayers = clamped;
+    for (let i = 0; i < 2; i++) {
+      if (this.lobbyState.slots[i]) {
+        this.lobbyState.slots[i].isHuman = i < clamped;
+        this.lobbyState.slots[i].allianceTeam = 1;
       }
     }
     this._renderLobbyAll();
@@ -4188,6 +4558,18 @@ export class DialogsController {
       ) {
         this.lobbyState.procedural.players = Math.max(2, Math.min(4, Number(this.lobbyState.procedural.players) || 2));
       }
+    } else if (cat === 'gauntlet') {
+      this.lobbyState.procedural.enabled = false;
+      const gMaps = getMapsForMode('tactical_gauntlet');
+      if (!gMaps.some((m) => m.id === this.lobbyState.mapId) && gMaps.length > 0) {
+        this.lobbyState.mapId = gMaps[0].id;
+      }
+      this.lobbyState.gauntletConfig = normalizeGauntletConfig({
+        ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
+        operationId: (GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
+          ? this.lobbyState.mapId
+          : 'gauntlet_blackout') as GauntletOperationId,
+      });
     } else if (cat === 'survival') {
       this.lobbyState.procedural.enabled = false;
       const survivalMaps = getMapsForMode('siege_protocol');
@@ -4268,6 +4650,7 @@ export class DialogsController {
     this._renderMonolithPanel();
     this._renderDoomsdayPanel();
     this._renderNomadicPanel();
+    this._renderGauntletPanel();
     this._renderMapTabs();
     this._renderMapCards();
     this._renderProceduralControls();
@@ -4462,6 +4845,63 @@ export class DialogsController {
     }
   }
 
+  _renderGauntletPanel(): void {
+    const isGauntlet = typeof this._isGauntletMode === 'function' ? this._isGauntletMode() : false;
+    if (!this.lobbyGauntletPanel) return;
+    this.lobbyGauntletPanel.hidden = !isGauntlet;
+    const isGuest = this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest';
+    this.lobbyGauntletPanel.classList.toggle('is-readonly', isGuest);
+    if (!isGauntlet) return;
+
+    const opId = GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
+      ? this.lobbyState.mapId
+      : this.lobbyState.gauntletConfig?.operationId || 'gauntlet_blackout';
+    const cfg = normalizeGauntletConfig({
+      ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
+      operationId: opId as GauntletOperationId,
+    });
+    this.lobbyState.gauntletConfig = cfg;
+    const playerCount = this._getActivePlayerCount();
+
+    if (this.gauntletOperationGroup) {
+      for (const btn of this.gauntletOperationGroup.querySelectorAll<HTMLElement>('[data-gauntlet-operation]')) {
+        const active = btn.dataset.gauntletOperation === cfg.operationId;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.gauntletLoadoutGroup) {
+      for (const btn of this.gauntletLoadoutGroup.querySelectorAll<HTMLElement>('[data-gauntlet-loadout]')) {
+        const active = btn.dataset.gauntletLoadout === cfg.loadout;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.gauntletDifficultyGroup) {
+      for (const btn of this.gauntletDifficultyGroup.querySelectorAll<HTMLElement>('[data-gauntlet-difficulty]')) {
+        const active = btn.dataset.gauntletDifficulty === cfg.difficulty;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.gauntletCoopGroup) {
+      const isMp = this._lobbyMode === 'multiplayer';
+      for (const btn of this.gauntletCoopGroup.querySelectorAll<HTMLElement>('[data-gauntlet-players]')) {
+        const pVal = Number(btn.dataset.gauntletPlayers) || 1;
+        btn.hidden = isMp && pVal < 2;
+        const active = pVal === playerCount;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.lobbyGauntletHint) {
+      const loadoutLabel = getGauntletLoadoutSpec(cfg.loadout).name;
+      const diffLabel = GAUNTLET_DIFFICULTY_LABELS[cfg.difficulty] || 'Standard';
+      const coopLabel = playerCount >= 2 ? '2P Co-op' : '1P Solo';
+      this.lobbyGauntletHint.textContent = `${loadoutLabel} · ${diffLabel} · ${coopLabel}`;
+    }
+  }
+
   _syncMutatorVisibility(): void {
     if (!this.lobbyMutatorsHost) return;
     const isSiege = this._isSiegeMode();
@@ -4478,6 +4918,7 @@ export class DialogsController {
 
   _renderMapTabs(): void {
     const isSiege = this._isSiegeMode();
+    const isGauntlet = typeof this._isGauntletMode === 'function' ? this._isGauntletMode() : false;
     const includeSkirmish = Boolean(this.lobbyState.includeSkirmishMaps);
     if (this.lobbySiegeIncludeWrap) {
       this.lobbySiegeIncludeWrap.hidden = !isSiege;
@@ -4487,18 +4928,24 @@ export class DialogsController {
       this.lobbySiegeIncludeSkirmish.disabled = this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest';
     }
     if (!this.lobbyMapTabs) return;
-    const cat = this.lobbyState.category;
-    let activeTabId = isSiege ? 'tab-map-survival' : 'tab-map-2p';
+    const cat = isGauntlet ? 'gauntlet' : this.lobbyState.category;
+    let activeTabId = isGauntlet ? 'tab-map-gauntlet' : isSiege ? 'tab-map-survival' : 'tab-map-2p';
     for (const tab of this.lobbyMapTabs.querySelectorAll<HTMLElement>('[role="tab"]')) {
       const tabCat = tab.dataset.category || '';
-      const tabHidden = isSiege ? (tabCat !== 'survival' && !includeSkirmish) || tabCat === '6' : tabCat === 'survival';
+      const tabHidden = isGauntlet
+        ? tabCat !== 'gauntlet'
+        : tabCat === 'gauntlet'
+          ? true
+          : isSiege
+            ? (tabCat !== 'survival' && !includeSkirmish) || tabCat === '6'
+            : tabCat === 'survival';
       tab.hidden = tabHidden;
       const selected = !tabHidden && tabCat === cat;
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
       if (selected) activeTabId = tab.id;
     }
-    const isProc = cat === 'procedural' && (!isSiege || includeSkirmish);
+    const isProc = !isGauntlet && cat === 'procedural' && (!isSiege || includeSkirmish);
     if (this.lobbyPrebuiltPanel) {
       this.lobbyPrebuiltPanel.hidden = isProc;
       if (!isProc) this.lobbyPrebuiltPanel.setAttribute('aria-labelledby', activeTabId);
@@ -4524,13 +4971,16 @@ export class DialogsController {
     const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
     const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
     const isSiegeMap = Boolean(SIEGE_MAP_BY_ID[mapId]);
+    const isGauntletMap = Boolean(GAUNTLET_MAP_BY_ID[mapId]);
     const multiCountPlayers = isSurvival
       ? (playersOverride ?? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
       : isNomad
         ? (playersOverride ?? Math.max(2, Math.min(6, Number(this._getActivePlayerCount?.()) || 4)))
         : isSiegeMap
           ? (playersOverride ?? Math.max(2, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
-          : undefined;
+          : isGauntletMap
+            ? (playersOverride ?? Math.max(1, Math.min(2, Number(this._getActivePlayerCount?.()) || 1)))
+            : undefined;
     const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
     const siegeSplit =
       isSiegeMap && isMonolith && multiCountPlayers
@@ -4582,17 +5032,21 @@ export class DialogsController {
     const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
     const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
     const isSiegeMap = Boolean(SIEGE_MAP_BY_ID[mapId]);
+    const isGauntletMap = Boolean(GAUNTLET_MAP_BY_ID[mapId]);
     const players = isSurvival
       ? (playersOverride ?? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
       : isNomad
         ? (playersOverride ?? Math.max(2, Math.min(6, Number(this._getActivePlayerCount?.()) || 4)))
         : isSiegeMap
           ? (playersOverride ?? Math.max(2, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
-          : undefined;
-    const graphKey = (isSurvival || isNomad || isSiegeMap) && players ? `${mapId}:${players}` : mapId;
+          : isGauntletMap
+            ? (playersOverride ?? Math.max(1, Math.min(2, Number(this._getActivePlayerCount?.()) || 1)))
+            : undefined;
+    const isMulti = isSurvival || isNomad || isSiegeMap || isGauntletMap;
+    const graphKey = isMulti && players ? `${mapId}:${players}` : mapId;
     const hit = this._cardGraphCache.get(graphKey);
     if (hit) return hit;
-    const previewKey = (isSurvival || isNomad || isSiegeMap) && players ? `map:${mapId}:${players}` : `map:${mapId}`;
+    const previewKey = isMulti && players ? `map:${mapId}:${players}` : `map:${mapId}`;
     const previewMap = this._previewMapCache.get(previewKey);
     if (!previewMap) return null;
     const graph: LobbyCardGraph = {
@@ -4610,20 +5064,22 @@ export class DialogsController {
     const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
     const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
     const isSiegeMap = Boolean(SIEGE_MAP_BY_ID[mapId]);
+    const isGauntletMap = Boolean(GAUNTLET_MAP_BY_ID[mapId]);
     const players = isSurvival
       ? (playersOverride ?? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
       : isNomad
         ? (playersOverride ?? Math.max(2, Math.min(6, Number(this._getActivePlayerCount?.()) || 4)))
         : isSiegeMap
           ? (playersOverride ?? Math.max(2, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
-          : undefined;
-    const graphKey = (isSurvival || isNomad || isSiegeMap) && players ? `${mapId}:${players}` : mapId;
+          : isGauntletMap
+            ? (playersOverride ?? Math.max(1, Math.min(2, Number(this._getActivePlayerCount?.()) || 1)))
+            : undefined;
+    const isMulti = isSurvival || isNomad || isSiegeMap || isGauntletMap;
+    const graphKey = isMulti && players ? `${mapId}:${players}` : mapId;
     const previewMap = generateMap(
       mapId,
       undefined,
-      (isSurvival || isNomad || isSiegeMap) && players
-        ? { previewOnly: true, graphOnly: true, players }
-        : { previewOnly: true, graphOnly: true }
+      isMulti && players ? { previewOnly: true, graphOnly: true, players } : { previewOnly: true, graphOnly: true }
     );
     const graph: LobbyCardGraph = {
       data: extractWorldGraphDiagramData(previewMap),
@@ -4675,23 +5131,26 @@ export class DialogsController {
   }
 
   _renderMapCards(): void {
-    if (!this.lobbyMapCards || this.lobbyState.category === 'procedural') return;
+    if (!this.lobbyMapCards || (this.lobbyState.category === 'procedural' && !this._isGauntletMode())) return;
     const isSiege = this.lobbyState?.gameMode === 'siege_protocol';
+    const isGauntlet = this.lobbyState?.gameMode === 'tactical_gauntlet' || this.lobbyState.category === 'gauntlet';
     const curMode = typeof this._getLobbyGameMode === 'function' ? this._getLobbyGameMode() : 'skirmish';
     const isSurvivalCat = this.lobbyState.category === 'survival';
     const targetPlayers = Number(this.lobbyState.category) || 2;
-    const maps = isSurvivalCat
-      ? getMapsForMode('siege_protocol')
-      : getMapsForMode(curMode).filter(
-          (m) =>
-            m.players === targetPlayers ||
-            (curMode === 'nomadic_mcv' &&
-              Boolean(NOMAD_MAP_BY_ID[m.id]) &&
-              Boolean(m.supportedPlayers?.includes(targetPlayers))) ||
-            (curMode === 'monolith_siege' &&
-              Boolean(SIEGE_MAP_BY_ID[m.id]) &&
-              Boolean(m.supportedPlayers?.includes(targetPlayers)))
-        );
+    const maps = isGauntlet
+      ? getMapsForMode('tactical_gauntlet')
+      : isSurvivalCat
+        ? getMapsForMode('siege_protocol')
+        : getMapsForMode(curMode).filter(
+            (m) =>
+              m.players === targetPlayers ||
+              (curMode === 'nomadic_mcv' &&
+                Boolean(NOMAD_MAP_BY_ID[m.id]) &&
+                Boolean(m.supportedPlayers?.includes(targetPlayers))) ||
+              (curMode === 'monolith_siege' &&
+                Boolean(SIEGE_MAP_BY_ID[m.id]) &&
+                Boolean(m.supportedPlayers?.includes(targetPlayers)))
+          );
     this.lobbyMapCards.replaceChildren();
     this._cancelCardQueue();
 
@@ -4703,6 +5162,7 @@ export class DialogsController {
     const baseColors = activeSlots.map((s) => getTeamColor(s.colorIndex).primaryHex);
     const siegeCfg = normalizeSiegeConfig(this.lobbyState.siegeConfig);
     const siegeStore = isSiege ? loadSiegePersonalBests() : null;
+    const gauntletStore = isGauntlet ? loadGauntletMedals() : null;
 
     for (const m of maps) {
       const selected = m.id === this.lobbyState.mapId;
@@ -4724,7 +5184,9 @@ export class DialogsController {
 
       // Cached graphs draw now; the rest show a placeholder and draw one per idle callback
       const cardPlayers =
-        SURVIVAL_MAP_BY_ID[m.id] || NOMAD_MAP_BY_ID[m.id] || SIEGE_MAP_BY_ID[m.id] ? activeCount : undefined;
+        SURVIVAL_MAP_BY_ID[m.id] || NOMAD_MAP_BY_ID[m.id] || SIEGE_MAP_BY_ID[m.id] || GAUNTLET_MAP_BY_ID[m.id]
+          ? activeCount
+          : undefined;
       const job: LobbyCardJob = {
         mapId: m.id,
         theme: m.theme,
@@ -4763,6 +5225,16 @@ export class DialogsController {
           recEl.title = bestBadge.title;
           badges.appendChild(recEl);
         }
+      } else if (isGauntlet && gauntletStore) {
+        const bestEntry = getGauntletBestMedal(gauntletStore, { operationId: m.id });
+        const medalBadge = formatGauntletMedalBadge(bestEntry);
+        if (medalBadge.hasMedal && medalBadge.medal) {
+          const recEl = document.createElement('span');
+          recEl.className = `lobby-map-record-badge gauntlet-medal-badge medal-${medalBadge.medal}`;
+          recEl.textContent = medalBadge.text;
+          recEl.title = medalBadge.title;
+          badges.appendChild(recEl);
+        }
       }
       const chip = document.createElement('span');
       chip.className = `lobby-map-theme-chip theme-${m.theme}`;
@@ -4777,6 +5249,13 @@ export class DialogsController {
       btn.addEventListener('click', () => {
         this.lobbyState.mapId = m.id;
         this.lobbyState.procedural.enabled = false;
+        if (this._isGauntletMode() && GAUNTLET_MAP_BY_ID[m.id]) {
+          this.lobbyState.gauntletConfig = normalizeGauntletConfig({
+            ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
+            operationId: m.id as GauntletOperationId,
+          });
+          this._renderGauntletPanel();
+        }
         this._renderMapCards();
         this._renderMapPreview();
         this._renderSummaryPill();
@@ -4821,6 +5300,25 @@ export class DialogsController {
   _renderTeamPresets(count: number, activeSlots: LobbySlotConfig[]): void {
     if (!this.lobbyTeamPresets) return;
     this.lobbyTeamPresets.replaceChildren();
+    if (
+      typeof this._isGauntletMode === 'function'
+        ? this._isGauntletMode()
+        : this.lobbyState?.gameMode === 'tactical_gauntlet'
+    ) {
+      const counts = this._lobbyMode === 'multiplayer' ? [2] : [1, 2];
+      for (const c of counts) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'comic-btn lobby-preset-btn';
+        btn.dataset.gauntletPlayers = String(c);
+        const active = count === c;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+        btn.textContent = c === 1 ? 'Solo 1P' : '2P Co-op';
+        this.lobbyTeamPresets.appendChild(btn);
+      }
+      return;
+    }
     if (
       typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol'
     ) {
@@ -4920,16 +5418,25 @@ export class DialogsController {
     const isSiege =
       typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol';
     const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
+    const isGauntlet =
+      typeof this._isGauntletMode === 'function'
+        ? this._isGauntletMode()
+        : this.lobbyState?.gameMode === 'tactical_gauntlet';
     const count = this._getActivePlayerCount();
     const activeSlots = this.lobbyState.slots.slice(0, count);
-    if (isSiege) {
-      for (const s of activeSlots) s.allianceTeam = 1;
+    if (isSiege || isGauntlet) {
+      for (let i = 0; i < activeSlots.length; i++) {
+        activeSlots[i].allianceTeam = 1;
+        if (isGauntlet) activeSlots[i].isHuman = true;
+      }
     } else if (isMonolith) {
       normalizeMonolithSlotRoles(activeSlots, count);
     }
 
     if (this.lobbyRosterCount) {
-      if (isSiege) {
+      if (isGauntlet) {
+        this.lobbyRosterCount.textContent = count === 1 ? '1P SOLO · STRIKE SQUAD' : '2P CO-OP · SPLIT STRIKE SQUAD';
+      } else if (isSiege) {
         this.lobbyRosterCount.textContent = count === 1 ? '1 DEFENDER · SOLO' : `${count} DEFENDERS · CO-OP ALLY`;
       } else if (isMonolith) {
         const defCount = activeSlots.filter((s) => s.siegeRole === 'defender').length;
@@ -4942,7 +5449,7 @@ export class DialogsController {
     this._renderTeamPresets(count, activeSlots);
 
     this.lobbyRosterList.replaceChildren();
-    this.lobbyRosterList.dataset.count = String(count);
+    this.lobbyRosterList.dataset.count = String(isGauntlet ? count + 1 : count);
 
     for (let i = 0; i < count; i++) {
       const slot = activeSlots[i];
@@ -4958,13 +5465,23 @@ export class DialogsController {
         idCell,
         i,
         tc,
-        slot.isHuman ? 'You (Commander)' : isSiege ? `Allied AI ${i + 1}` : `AI Commander ${i + 1}`,
         slot.isHuman
-          ? isSiege || (isMonolith && slot.siegeRole === 'defender')
-            ? 'Defender'
-            : isMonolith
-              ? 'Attacker'
-              : 'Local Player'
+          ? isGauntlet && i > 0
+            ? `Co-op Operative ${i + 1}`
+            : 'You (Commander)'
+          : isSiege
+            ? `Allied AI ${i + 1}`
+            : `AI Commander ${i + 1}`,
+        slot.isHuman
+          ? isGauntlet
+            ? i === 0
+              ? 'Lead Operative'
+              : 'Co-op Partner'
+            : isSiege || (isMonolith && slot.siegeRole === 'defender')
+              ? 'Defender'
+              : isMonolith
+                ? 'Attacker'
+                : 'Local Player'
           : isMonolith
             ? slot.siegeRole === 'defender'
               ? 'Citadel Defender'
@@ -5031,14 +5548,16 @@ export class DialogsController {
         diffCell = diffSel;
       }
 
-      // Column 4: Alliance Team / Monolith Role selector (locked to Alliance 0 / Team 1 in Siege Protocol)
+      // Column 4: Alliance Team / Monolith Role selector (locked to Alliance 0 / Team 1 in Siege Protocol & Tactical Gauntlet)
       let teamCell: HTMLSelectElement | HTMLDivElement;
-      if (isSiege) {
+      if (isSiege || isGauntlet) {
         slot.allianceTeam = 1;
         teamCell = document.createElement('div');
         teamCell.className = 'lobby-ally-lock-pill';
         teamCell.textContent = 'ALLY · T1';
-        teamCell.title = 'All Siege Protocol defenders share Alliance 1 against the Wave Director';
+        teamCell.title = isGauntlet
+          ? 'Strike squad commanders share Alliance 1 against the Hostile Garrison'
+          : 'All Siege Protocol defenders share Alliance 1 against the Wave Director';
       } else if (isMonolith) {
         const roleSel = document.createElement('select');
         const curRole: SiegeRole = slot.siegeRole === 'defender' ? 'defender' : 'attacker';
@@ -5093,6 +5612,35 @@ export class DialogsController {
       row.append(idCell, factionSel, diffCell, teamCell);
       this.lobbyRosterList.appendChild(row);
     }
+
+    if (isGauntlet) {
+      const gCfg = normalizeGauntletConfig(this.lobbyState.gauntletConfig);
+      const diffLabel = GAUNTLET_DIFFICULTY_LABELS[gCfg.difficulty] || 'Standard';
+      const tc = getTeamColor(2);
+      const hRow = document.createElement('div');
+      hRow.className = 'lobby-slot-row';
+      hRow.dataset.slotIndex = String(count);
+      hRow.dataset.gauntletHostile = 'true';
+
+      const idCell = document.createElement('div');
+      idCell.className = 'lobby-slot-identity';
+      fillLobbySlotIdentity(idCell, count, tc, 'Hostile Garrison', 'Sector Encounter Director');
+
+      const facPill = document.createElement('div');
+      facPill.className = 'lobby-human-pill';
+      facPill.textContent = 'GARRISON AI';
+
+      const diffPill = document.createElement('div');
+      diffPill.className = 'lobby-human-pill';
+      diffPill.textContent = diffLabel.toUpperCase();
+
+      const teamPill = document.createElement('div');
+      teamPill.className = 'lobby-ally-lock-pill';
+      teamPill.textContent = 'HOSTILE · T2';
+
+      hRow.append(idCell, facPill, diffPill, teamPill);
+      this.lobbyRosterList.appendChild(hRow);
+    }
   }
 
   _renderMultiplayerRoster(): void {
@@ -5100,8 +5648,12 @@ export class DialogsController {
     const isSiege =
       typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol';
     const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
+    const isGauntlet =
+      typeof this._isGauntletMode === 'function'
+        ? this._isGauntletMode()
+        : this.lobbyState?.gameMode === 'tactical_gauntlet';
     const rawSlots = this.mpState.slots;
-    const slots = isSiege ? rawSlots.slice(0, 4) : rawSlots;
+    const slots = isSiege ? rawSlots.slice(0, 4) : isGauntlet ? rawSlots.slice(0, 2) : rawSlots;
     const count = slots.length;
     const isHost = this.mpState.role === 'host';
     const localTeam = this.mpState.localTeam;
@@ -5110,7 +5662,9 @@ export class DialogsController {
     }
 
     if (this.lobbyRosterCount) {
-      if (isSiege) {
+      if (isGauntlet) {
+        this.lobbyRosterCount.textContent = `${count} COMMANDERS · CO-OP STRIKE`;
+      } else if (isSiege) {
         this.lobbyRosterCount.textContent = `${count} DEFENDERS · CO-OP ALLY`;
       } else if (isMonolith) {
         const defCount = slots.filter((s) => s.type !== 'closed' && s.siegeRole === 'defender').length;
@@ -5272,10 +5826,10 @@ export class DialogsController {
               : slotType.toUpperCase();
       }
 
-      // Column 4: Alliance Team / Monolith Role selector (locked to Alliance 1 in Siege Protocol)
+      // Column 4: Alliance Team / Monolith Role selector (locked to Alliance 1 in Siege Protocol & Tactical Gauntlet)
       let teamCell: HTMLSelectElement | HTMLDivElement;
-      const canEditTeam = !isSiege && (isMe || (isHost && slotType !== 'closed'));
-      if (isSiege) {
+      const canEditTeam = !isSiege && !isGauntlet && (isMe || (isHost && slotType !== 'closed'));
+      if (isSiege || isGauntlet) {
         teamCell = document.createElement('div');
         teamCell.className = 'lobby-ally-lock-pill';
         teamCell.textContent = slotType === 'closed' ? '—' : 'ALLY · T1';
@@ -5376,18 +5930,25 @@ export class DialogsController {
     const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
     const isDoomsday = typeof this._isDoomsdayMode === 'function' ? this._isDoomsdayMode() : false;
     const isNomadic = typeof this._isNomadicMode === 'function' ? this._isNomadicMode() : false;
+    const isGauntlet = typeof this._isGauntletMode === 'function' ? this._isGauntletMode() : false;
     const monolithCfg = isMonolith ? normalizeMonolithSiegeConfig(this.lobbyState.monolithSiegeConfig) : null;
     const doomsdayCfg = isDoomsday ? normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig) : null;
     const nomadicCfg = isNomadic ? normalizeNomadicConfig(this.lobbyState.nomadicConfig) : null;
+    const gauntletCfg = isGauntlet ? normalizeGauntletConfig(this.lobbyState.gauntletConfig) : null;
     const mode = isSiege
       ? `${SIEGE_PROTOCOL_CONFIG.variants[normalizeSiegeConfig(this.lobbyState.siegeConfig).variant].label} · ${SIEGE_PROTOCOL_CONFIG.difficulties[normalizeSiegeConfig(this.lobbyState.siegeConfig).difficulty].label}`
       : this._getAllianceModeLabel(activeSlots);
-    const isProc = this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural';
+    const isProc = !isGauntlet && (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
     const mapLabel = isProc
       ? `${THEME_LABELS[this.lobbyState.procedural.theme] || 'Megacity'} #${this.lobbyState.procedural.seed}`
       : MAPS[this.lobbyState.mapId]?.name || 'Rustbasin Gulch';
     const creditsStr = `$${this.lobbyState.startingCredits.toLocaleString()}`;
-    if (isSiege) {
+    if (isGauntlet && gauntletCfg) {
+      const loadoutLabel = getGauntletLoadoutSpec(gauntletCfg.loadout).name;
+      const diffLabel = GAUNTLET_DIFFICULTY_LABELS[gauntletCfg.difficulty] || 'Standard';
+      const coopLabel = count >= 2 ? '2P Co-op' : '1P Solo';
+      this.lobbySummaryPill.textContent = `${coopLabel} Gauntlet · ${mapLabel} · ${loadoutLabel} · ${diffLabel}`;
+    } else if (isSiege) {
       this.lobbySummaryPill.textContent = `${count}P Siege · ${mapLabel} · ${mode} · ${creditsStr}`;
     } else if (isMonolith && monolithCfg) {
       normalizeMonolithSlotRoles(activeSlots, count);
@@ -5577,6 +6138,7 @@ export class DialogsController {
     const isProc = this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural';
     const isSiege = this._isSiegeMode();
     const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
+    const isGauntlet = typeof this._isGauntletMode === 'function' ? this._isGauntletMode() : false;
     const mapMeta = MAPS[this.lobbyState.mapId] || MAPS.rustbasin;
     const proc = this.lobbyState.procedural;
     const playerCount = this._getActivePlayerCount();
@@ -5598,9 +6160,10 @@ export class DialogsController {
 
     // Update intel text & spec badges alongside canvas
     if (this.lobbyPreviewBadge) {
-      this.lobbyPreviewBadge.textContent = isSiege
-        ? `${playerCount === 1 ? '1P SOLO' : `${playerCount}P CO-OP`} · ${THEME_LABELS[theme] || theme}`
-        : `${playerCount}P · ${THEME_LABELS[theme] || theme}`;
+      this.lobbyPreviewBadge.textContent =
+        isSiege || isGauntlet
+          ? `${playerCount === 1 ? '1P SOLO' : `${playerCount}P CO-OP`} · ${THEME_LABELS[theme] || theme}`
+          : `${playerCount}P · ${THEME_LABELS[theme] || theme}`;
     }
     if (this.lobbyPreviewName) {
       this.lobbyPreviewName.textContent = isProc ? `Procedural Sector #${seed}` : mapMeta.name;
@@ -5677,7 +6240,10 @@ export class DialogsController {
       isMonolith && SIEGE_MAP_BY_ID[mapMeta.id] ? deriveMonolithSiegeSplit(activeSlots, playerCount) : undefined;
     const cacheKey = isProc
       ? `proc:${playerCount}:${theme}:${resources}:${urbanDensity}:${waterLevel}:${seed}`
-      : SURVIVAL_MAP_BY_ID[mapMeta.id] || NOMAD_MAP_BY_ID[mapMeta.id] || SIEGE_MAP_BY_ID[mapMeta.id]
+      : SURVIVAL_MAP_BY_ID[mapMeta.id] ||
+          NOMAD_MAP_BY_ID[mapMeta.id] ||
+          SIEGE_MAP_BY_ID[mapMeta.id] ||
+          GAUNTLET_MAP_BY_ID[mapMeta.id]
         ? `map:${mapMeta.id}:${playerCount}${siegeSplit ? `:${siegeSplit}` : ''}`
         : `map:${mapMeta.id}`;
 
@@ -5746,7 +6312,13 @@ export class DialogsController {
     const fallbackSpawns =
       Array.isArray(previewMap?.spawns) && previewMap.spawns.length >= playerCount
         ? previewMap.spawns.slice(0, playerCount).map((sp) => [(sp.tx + 0.5) / MAP_SIZE, (sp.tz + 0.5) / MAP_SIZE])
-        : this._getPreviewSpawnCoords(layout, playerCount);
+        : isGauntlet && Array.isArray(previewMap?.spawns) && previewMap.spawns.length >= 1
+          ? activeSlots.map((_, idx) => {
+              const sp = previewMap.spawns[0];
+              const off = activeSlots.length > 1 ? (idx === 0 ? -0.014 : 0.014) : 0;
+              return [(sp.tx + 0.5) / MAP_SIZE + off, (sp.tz + 0.5) / MAP_SIZE];
+            })
+          : this._getPreviewSpawnCoords(layout, playerCount);
     const spawns = (() => {
       if (!isMonolith) return fallbackSpawns;
       const roleSpawns = (
@@ -6233,15 +6805,33 @@ export class DialogsController {
     const isMonolith = this.lobbyState.gameMode === 'monolith_siege';
     const isDoomsday = this.lobbyState.gameMode === 'superweapon_race';
     const isNomadic = this.lobbyState.gameMode === 'nomadic_mcv';
+    const isGauntlet = this.lobbyState.gameMode === 'tactical_gauntlet';
     const hasGameModeField = 'gameMode' in this.lobbyState;
     const siegeCfg = isSiege ? normalizeSiegeConfig(this.lobbyState.siegeConfig) : undefined;
     const monolithCfg = isMonolith ? normalizeMonolithSiegeConfig(this.lobbyState.monolithSiegeConfig) : undefined;
     const superweaponCfg = isDoomsday ? normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig) : undefined;
     const nomadicCfg = isNomadic ? normalizeNomadicConfig(this.lobbyState.nomadicConfig) : undefined;
-    const mapId = isProc
-      ? 'procedural'
-      : this.lobbyState.mapId ||
-        (isSiege ? 'bastion_caldera' : isMonolith ? 'monolith_citadel' : isNomadic ? 'caravan_wastes' : 'rustbasin');
+    const gauntletCfg = isGauntlet
+      ? normalizeGauntletConfig({
+          ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
+          ...(GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
+            ? { operationId: this.lobbyState.mapId as GauntletOperationId }
+            : {}),
+        })
+      : undefined;
+    const mapId =
+      isProc && !isGauntlet
+        ? 'procedural'
+        : isGauntlet && gauntletCfg
+          ? gauntletCfg.operationId
+          : this.lobbyState.mapId ||
+            (isSiege
+              ? 'bastion_caldera'
+              : isMonolith
+                ? 'monolith_citadel'
+                : isNomadic
+                  ? 'caravan_wastes'
+                  : 'rustbasin');
     const playerCount = this._getActivePlayerCount();
     const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
 
@@ -6249,7 +6839,7 @@ export class DialogsController {
       normalizeMonolithSlotRoles(this.lobbyState.slots, playerCount);
     }
 
-    const resolvedSlots = this.lobbyState.slots.slice(0, playerCount).map((s, idx) => {
+    const baseResolvedSlots = this.lobbyState.slots.slice(0, playerCount).map((s, idx) => {
       const role: SiegeRole | undefined = isMonolith
         ? s.siegeRole === 'defender'
           ? 'defender'
@@ -6257,25 +6847,42 @@ export class DialogsController {
         : undefined;
       return {
         slotIndex: idx,
-        isHuman: idx === 0,
+        isHuman: isGauntlet ? true : idx === 0,
         faction: resolveFaction(s.faction),
         difficulty:
-          idx === 0
+          idx === 0 || isGauntlet
             ? 'normal'
             : s.difficulty && AI_DIFFICULTIES[s.difficulty as keyof typeof AI_DIFFICULTIES]
               ? s.difficulty
               : 'normal',
-        allianceTeam: isSiege
-          ? 1
-          : isMonolith
-            ? role === 'defender'
-              ? 1
-              : 2
-            : Math.max(1, Math.min(6, Number(s.allianceTeam) || idx + 1)),
+        allianceTeam:
+          isSiege || isGauntlet
+            ? 1
+            : isMonolith
+              ? role === 'defender'
+                ? 1
+                : 2
+              : Math.max(1, Math.min(6, Number(s.allianceTeam) || idx + 1)),
         ...(role ? { siegeRole: role } : {}),
         colorIndex: s.colorIndex ?? idx,
       };
     });
+    const resolvedSlots =
+      isGauntlet && gauntletCfg
+        ? [
+            ...baseResolvedSlots,
+            {
+              slotIndex: playerCount,
+              isHuman: false,
+              name: 'Hostile Garrison',
+              faction: resolveFaction(this.lobbyState.slots[playerCount]?.faction || 'ironbloom'),
+              difficulty:
+                gauntletCfg.difficulty === 'brutal' ? 'brutal' : gauntletCfg.difficulty === 'hard' ? 'hard' : 'normal',
+              allianceTeam: 2,
+              colorIndex: this.lobbyState.slots[playerCount]?.colorIndex ?? 2,
+            },
+          ]
+        : baseResolvedSlots;
 
     const playerFaction = resolvedSlots[0]?.faction || 'ironbloom';
     const aiFaction = resolvedSlots[1]?.faction || (playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom');
@@ -6298,12 +6905,18 @@ export class DialogsController {
             ? { gameMode: 'superweapon_race' as GameModeId, superweaponConfig: superweaponCfg }
             : isNomadic
               ? { gameMode: 'nomadic_mcv' as GameModeId, nomadicConfig: nomadicCfg }
-              : hasGameModeField
-                ? { gameMode: 'skirmish' as GameModeId }
-                : {}),
+              : isGauntlet
+                ? {
+                    gameMode: 'tactical_gauntlet' as GameModeId,
+                    gauntletConfig: gauntletCfg,
+                    gauntletPlayers: playerCount,
+                  }
+                : hasGameModeField
+                  ? { gameMode: 'skirmish' as GameModeId }
+                  : {}),
       mapId,
       procedural: {
-        enabled: isProc,
+        enabled: isProc && !isGauntlet,
         players: playerCount,
         theme: this.lobbyState.procedural.theme || 'megacity',
         resources: this.lobbyState.procedural.resources || 'standard',
@@ -6323,7 +6936,7 @@ export class DialogsController {
       // The seed field belongs to the procedural card: a preset plays its curated seed (#79), so the
       // top-level seed, which startSkirmish and launchMatch read as an explicit override, is sent only
       // for a procedural map.
-      ...(isProc ? { seed } : {}),
+      ...(isProc && !isGauntlet ? { seed } : {}),
     };
   }
 
@@ -6335,6 +6948,14 @@ export class DialogsController {
       !isSiege && !isMonolith && (opts.gameMode === 'superweapon_race' || Boolean(opts.superweaponConfig));
     const isNomadic =
       !isSiege && !isMonolith && !isDoomsday && (opts.gameMode === 'nomadic_mcv' || Boolean(opts.nomadicConfig));
+    const isGauntlet =
+      !isSiege &&
+      !isMonolith &&
+      !isDoomsday &&
+      !isNomadic &&
+      (opts.gameMode === 'tactical_gauntlet' ||
+        Boolean(opts.gauntletConfig) ||
+        Boolean(GAUNTLET_MAP_BY_ID[opts.mapId || opts.map]));
     if (isSiege) {
       this.lobbyState.gameMode = 'siege_protocol';
       this.lobbyState.siegeConfig = normalizeSiegeConfig(opts.siegeConfig);
@@ -6350,12 +6971,26 @@ export class DialogsController {
     } else if (isNomadic) {
       this.lobbyState.gameMode = 'nomadic_mcv';
       this.lobbyState.nomadicConfig = normalizeNomadicConfig(opts.nomadicConfig);
+    } else if (isGauntlet) {
+      this.lobbyState.gameMode = 'tactical_gauntlet';
+      const opCandidate = GAUNTLET_MAP_BY_ID[opts.mapId || opts.map]
+        ? opts.mapId || opts.map
+        : opts.gauntletConfig?.operationId;
+      this.lobbyState.gauntletConfig = normalizeGauntletConfig({
+        ...(opts.gauntletConfig || {}),
+        ...(opCandidate ? { operationId: opCandidate } : {}),
+      });
     } else if ('gameMode' in this.lobbyState) {
       this.lobbyState.gameMode = 'skirmish';
     }
 
     const mapId = opts.mapId || opts.map;
-    if (mapId) {
+    if (isGauntlet) {
+      const gOpId = this.lobbyState.gauntletConfig?.operationId || 'gauntlet_blackout';
+      this.lobbyState.mapId = gOpId;
+      this.lobbyState.procedural.enabled = false;
+      this.lobbyState.category = 'gauntlet';
+    } else if (mapId) {
       if (mapId === 'procedural' || opts.procedural?.enabled) {
         this.lobbyState.mapId = 'procedural';
         this.lobbyState.category = 'procedural';
@@ -6418,21 +7053,36 @@ export class DialogsController {
     const defenderSlots = Array.isArray(opts.slots)
       ? opts.slots.filter((s: { isWaveDirector?: boolean } | null | undefined) => s && !s.isWaveDirector)
       : [];
+    const gauntletHumanSlots = isGauntlet
+      ? defenderSlots.filter(
+          (s: { isHuman?: boolean; allianceTeam?: number; name?: string }) =>
+            s.allianceTeam !== 2 &&
+            s.isHuman !== false &&
+            !String(s.name || '')
+              .toLowerCase()
+              .includes('garrison')
+        )
+      : [];
     if (isSiege) {
       const rawCount = Number(opts.siegePlayers) || defenderSlots.length || Number(opts.procedural?.players) || 1;
       this.lobbyState.siegePlayers = Math.max(1, Math.min(4, Math.floor(rawCount)));
+    } else if (isGauntlet) {
+      const rawCount = Number(opts.gauntletPlayers) || gauntletHumanSlots.length || 1;
+      this.lobbyState.gauntletPlayers = Math.max(1, Math.min(2, Math.floor(rawCount)));
     }
 
-    const minIncomingSlots = isSiege ? 1 : 2;
-    if (defenderSlots.length >= minIncomingSlots) {
-      for (let i = 0; i < Math.min(defenderSlots.length, 6); i++) {
-        const src = defenderSlots[i];
+    const incomingSlotSource = isGauntlet && gauntletHumanSlots.length > 0 ? gauntletHumanSlots : defenderSlots;
+    const minIncomingSlots = isSiege || isGauntlet ? 1 : 2;
+    if (incomingSlotSource.length >= minIncomingSlots) {
+      for (let i = 0; i < Math.min(incomingSlotSource.length, 6); i++) {
+        const src = incomingSlotSource[i];
         if (!src) continue;
         const dst = this.lobbyState.slots[i];
         if (src.faction) dst.faction = src.faction;
         if (src.difficulty) dst.difficulty = src.difficulty;
-        if (isSiege) {
+        if (isSiege || isGauntlet) {
           dst.allianceTeam = 1;
+          if (isGauntlet) dst.isHuman = true;
         } else if (isMonolith) {
           const role: SiegeRole =
             src.siegeRole === 'defender' || src.siegeRole === 'attacker'
@@ -7580,6 +8230,7 @@ export class DialogsController {
     gameMode = 'skirmish',
     siegeStats = null,
     monolithStats = null,
+    gauntletStats = null,
     reason,
     mapName,
     teams,
@@ -7598,6 +8249,7 @@ export class DialogsController {
     gameMode?: GameModeId | string;
     siegeStats?: SiegeEndgameStats | null;
     monolithStats?: MonolithSiegeEndgameStats | null;
+    gauntletStats?: GauntletEndgameStats | null;
     reason?: string;
     mapName?: string;
     localTeam?: number;
@@ -7610,6 +8262,7 @@ export class DialogsController {
 
     const isSiege = gameMode === 'siege_protocol' || Boolean(siegeStats);
     const isMonolith = gameMode === 'monolith_siege' || Boolean(monolithStats);
+    const isGauntlet = gameMode === 'tactical_gauntlet' || Boolean(gauntletStats);
     // An observer's match neither won nor lost: it takes the neutral (non-defeat) styling.
     this.endgameDialog.dataset.outcome = observerMode ? 'observer' : victory ? 'victory' : 'defeat';
 
@@ -7633,17 +8286,37 @@ export class DialogsController {
     const grWrap = gradeColEl?.querySelector('.gr');
     grWrap?.setAttribute('aria-label', 'Tactical grade pending');
 
+    const nextOpId = isGauntlet
+      ? (gauntletStats?.nextOperationId ??
+        getNextGauntletOperationId(String(gauntletStats?.operationId || 'gauntlet_blackout')))
+      : null;
+    const nextOpName = nextOpId
+      ? gauntletStats?.nextOperationName || MAPS[nextOpId]?.shortName || MAPS[nextOpId]?.name || nextOpId
+      : null;
+
     this._endgameCanRematch = Boolean(canRematch);
     this._endgameCanSwapSides = Boolean(isMonolith && canRematch && !observerMode);
     this._endgameCanContinueEndless = Boolean(isSiege && victory && !observerMode && canContinueEndless);
-    if (this.btnEndgameNewSeed) this.btnEndgameNewSeed.hidden = !canRematch;
+    this._endgameNextOperationId = nextOpId;
+    this._endgameCanNextOperation = Boolean(isGauntlet && nextOpId && canRematch && !observerMode);
+    if (this.btnEndgameNewSeed) this.btnEndgameNewSeed.hidden = !canRematch || isGauntlet;
     if (this.btnEndgameSwapSides) this.btnEndgameSwapSides.hidden = !this._endgameCanSwapSides;
     if (this.btnEndgamePlayAgain) {
       this.btnEndgamePlayAgain.hidden = !canRematch;
-      this.btnEndgamePlayAgain.textContent = isSiege || isMonolith ? 'SAME SEED REMATCH' : 'PLAY AGAIN';
+      this.btnEndgamePlayAgain.textContent = isGauntlet
+        ? 'RETRY OPERATION'
+        : isSiege || isMonolith
+          ? 'SAME SEED REMATCH'
+          : 'PLAY AGAIN';
     }
     if (this.btnEndgameContinueEndless) {
       this.btnEndgameContinueEndless.hidden = !this._endgameCanContinueEndless;
+    }
+    if (this.btnEndgameNextOperation) {
+      this.btnEndgameNextOperation.hidden = !this._endgameCanNextOperation;
+      if (this._endgameCanNextOperation && nextOpName) {
+        this.btnEndgameNextOperation.textContent = `NEXT: ${String(nextOpName).toUpperCase()}`;
+      }
     }
     if (this.btnEndgameExportReplay) {
       this.btnEndgameExportReplay.hidden = !canExportReplay;
@@ -7662,21 +8335,25 @@ export class DialogsController {
       const msRole = monolithStats?.role;
       this.endgameKicker.textContent = observerMode
         ? 'MATCH CONCLUDED'
-        : isSiege
+        : isGauntlet
           ? victory
-            ? 'SIEGE PROTOCOL // CITADEL HELD'
-            : 'SIEGE PROTOCOL // CITADEL FALLEN'
-          : isMonolith
-            ? msRole === 'attacker'
-              ? victory
-                ? 'MONOLITH SIEGE // CITADEL BREACHED'
-                : 'MONOLITH SIEGE // SIEGE REPELLED'
+            ? `TACTICAL GAUNTLET // ${(gauntletStats?.medal || 'OPERATIONAL').toUpperCase()} MEDAL`
+            : 'TACTICAL GAUNTLET // OPERATION FAILED'
+          : isSiege
+            ? victory
+              ? 'SIEGE PROTOCOL // CITADEL HELD'
+              : 'SIEGE PROTOCOL // CITADEL FALLEN'
+            : isMonolith
+              ? msRole === 'attacker'
+                ? victory
+                  ? 'MONOLITH SIEGE // CITADEL BREACHED'
+                  : 'MONOLITH SIEGE // SIEGE REPELLED'
+                : victory
+                  ? 'MONOLITH SIEGE // CITADEL HELD'
+                  : 'MONOLITH SIEGE // CITADEL FALLEN'
               : victory
-                ? 'MONOLITH SIEGE // CITADEL HELD'
-                : 'MONOLITH SIEGE // CITADEL FALLEN'
-            : victory
-              ? 'SECTOR SECURED'
-              : 'COMMAND LOST';
+                ? 'SECTOR SECURED'
+                : 'COMMAND LOST';
     }
     if (this.endgameTitle) {
       this.endgameTitle.textContent = observerMode ? 'MATCH COMPLETE' : victory ? 'VICTORY' : 'DEFEAT';
@@ -7686,9 +8363,13 @@ export class DialogsController {
         reason ||
         (observerMode
           ? 'OBSERVER FEED ENDED — TELEMETRY READY FOR REPLAY'
-          : victory
-            ? 'HOSTILE FORCES & STRUCTURES NEUTRALIZED'
-            : 'ALL FRIENDLY STRUCTURES DESTROYED');
+          : isGauntlet
+            ? victory
+              ? 'OPERATION OBJECTIVES COMPLETED'
+              : 'STRIKE SQUAD NEUTRALIZED'
+            : victory
+              ? 'HOSTILE FORCES & STRUCTURES NEUTRALIZED'
+              : 'ALL FRIENDLY STRUCTURES DESTROYED');
     }
 
     const heroTeamsEl = document.getElementById('endgame-hero-teams');
@@ -7696,16 +8377,19 @@ export class DialogsController {
       heroTeamsEl.replaceChildren();
       const teamList = Array.isArray(teams) ? teams : [];
       const defenderCount = teamList.filter((t) => !t.isWaveDirector).length;
+      const gauntletPlayerCount = teamList.filter((t) => !(t as { isHostileTeam?: boolean }).isHostileTeam).length;
       if (mapName || teamList.length > 0) {
         const mapChip = document.createElement('span');
         mapChip.className = 'ch';
-        const countLabel = isSiege
-          ? ` · ${Math.max(1, defenderCount)}P SIEGE PROTOCOL`
-          : isMonolith
-            ? ` · ${teamList.length}P MONOLITH SIEGE`
-            : teamList.length > 0
-              ? ` · ${teamList.length}P SKIRMISH`
-              : '';
+        const countLabel = isGauntlet
+          ? ` · ${Math.max(1, gauntletPlayerCount)}P TACTICAL GAUNTLET`
+          : isSiege
+            ? ` · ${Math.max(1, defenderCount)}P SIEGE PROTOCOL`
+            : isMonolith
+              ? ` · ${teamList.length}P MONOLITH SIEGE`
+              : teamList.length > 0
+                ? ` · ${teamList.length}P SKIRMISH`
+                : '';
         mapChip.textContent = `${String(mapName || 'SECTOR').toUpperCase()}${countLabel}`;
         heroTeamsEl.appendChild(mapChip);
       }
@@ -7720,7 +8404,35 @@ export class DialogsController {
     if (this.endgameStats) {
       this.endgameStats.replaceChildren();
       let entries: DebriefStatCell[];
-      if (isSiege && siegeStats) {
+      if (isGauntlet && gauntletStats) {
+        let medalComp: GauntletMedalComparison;
+        if (victory && gauntletStats.medal && !observerMode && !isReplayPlayback) {
+          medalComp = recordGauntletMedal({
+            operationId: String(gauntletStats.operationId),
+            medal: gauntletStats.medal,
+            difficulty: gauntletStats.difficulty,
+            score: gauntletStats.score,
+            timeSec: gauntletStats.elapsedSec,
+            preservationPct: gauntletStats.preservationPct,
+            secondaryCompleted: gauntletStats.secondaryCompleted,
+            secondaryTotal: gauntletStats.secondaryTotal,
+          });
+        } else {
+          const stored = loadGauntletMedals();
+          const prev = getGauntletBestMedal(stored, {
+            operationId: String(gauntletStats.operationId),
+            difficulty: gauntletStats.difficulty,
+          });
+          medalComp = {
+            isNewBest: false,
+            previousBestMedal: prev.bestMedal,
+            bestMedal: prev.bestMedal,
+            bestScore: prev.bestScore,
+            bestTimeSec: prev.bestTimeSec,
+          };
+        }
+        entries = computeGauntletDebriefStats(gauntletStats, medalComp);
+      } else if (isSiege && siegeStats) {
         let bestInfo: SiegeBestComparison;
         if (!observerMode && !isReplayPlayback) {
           bestInfo = recordSiegePersonalBest({

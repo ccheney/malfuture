@@ -203,6 +203,44 @@ export interface TimelineSimLike {
       integrity?: { phase?: string };
     };
   } | null;
+  tacticalGauntlet?: {
+    active?: boolean;
+    objectives?: Array<{
+      id?: string;
+      label?: string;
+      priority?: string;
+      completed?: boolean;
+      x?: number;
+      z?: number;
+    }>;
+    checkpoints?: Array<{
+      id?: string;
+      label?: string;
+      reached?: boolean;
+      reachedByTeam?: number | null;
+      x?: number;
+      z?: number;
+    }>;
+    getState?: () => {
+      active?: boolean;
+      objectives?: Array<{
+        id?: string;
+        label?: string;
+        priority?: string;
+        completed?: boolean;
+        x?: number;
+        z?: number;
+      }>;
+      checkpoints?: Array<{
+        id?: string;
+        label?: string;
+        reached?: boolean;
+        reachedByTeam?: number | null;
+        x?: number;
+        z?: number;
+      }>;
+    };
+  } | null;
   alertPings?: ArrayLike<
     | {
         kind?: string;
@@ -236,6 +274,8 @@ export class ReplayEventTracker {
   seenOasisIds = new Set<number>();
   lastMonolithPhase: string | null = null;
   lastMonolithRelief = false;
+  completedObjectiveIds = new Set<string>();
+  claimedCheckpointIds = new Set<string>();
 
   reset(): void {
     this.defeated.clear();
@@ -249,6 +289,8 @@ export class ReplayEventTracker {
     this.seenOasisIds.clear();
     this.lastMonolithPhase = null;
     this.lastMonolithRelief = false;
+    this.completedObjectiveIds.clear();
+    this.claimedCheckpointIds.clear();
   }
 
   collect(sim: TimelineSimLike): ReplayTimelineEvent[] {
@@ -510,6 +552,50 @@ export class ReplayEventTracker {
           type: 'citadel_breach',
           label: 'ORBITAL RELIEF ARRIVED',
           ...pos,
+        });
+      }
+    }
+
+    const tg = sim.tacticalGauntlet;
+    const tgActive = Boolean(tg && tg.active !== false && (sim.gameMode === 'tactical_gauntlet' || tg.active));
+    if (tg && tgActive) {
+      const tgState = typeof tg.getState === 'function' ? tg.getState() : null;
+      const objs = Array.isArray(tgState?.objectives)
+        ? tgState.objectives
+        : Array.isArray(tg.objectives)
+          ? tg.objectives
+          : [];
+      for (let i = 0; i < objs.length; i++) {
+        const o = objs[i];
+        const oid = String(o?.id || '').trim();
+        if (!o || !oid || !o.completed || this.completedObjectiveIds.has(oid)) continue;
+        this.completedObjectiveIds.add(oid);
+        const prefix = o.priority === 'secondary' ? 'BONUS' : 'OBJECTIVE';
+        out.push({
+          tick: sim.tick,
+          type: 'objective_complete',
+          label: `${prefix}: ${String(o.label || oid).toUpperCase()}`,
+          ...(typeof o.x === 'number' && Number.isFinite(o.x) ? { x: o.x } : {}),
+          ...(typeof o.z === 'number' && Number.isFinite(o.z) ? { z: o.z } : {}),
+        });
+      }
+      const cps = Array.isArray(tgState?.checkpoints)
+        ? tgState.checkpoints
+        : Array.isArray(tg.checkpoints)
+          ? tg.checkpoints
+          : [];
+      for (let i = 0; i < cps.length; i++) {
+        const cp = cps[i];
+        const cid = String(cp?.id || '').trim();
+        if (!cp || !cid || !cp.reached || this.claimedCheckpointIds.has(cid)) continue;
+        this.claimedCheckpointIds.add(cid);
+        out.push({
+          tick: sim.tick,
+          type: 'checkpoint_claimed',
+          ...(Number.isInteger(cp.reachedByTeam) ? { team: cp.reachedByTeam as number } : {}),
+          label: `CHECKPOINT: ${String(cp.label || cid).toUpperCase()}`,
+          ...(typeof cp.x === 'number' && Number.isFinite(cp.x) ? { x: cp.x } : {}),
+          ...(typeof cp.z === 'number' && Number.isFinite(cp.z) ? { z: cp.z } : {}),
         });
       }
     }

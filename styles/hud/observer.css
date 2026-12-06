@@ -15,7 +15,9 @@ body.observer-mode #tactical-strip > :not(#hud-system-bar),
 body.observer-mode #btn-surrender,
 body.observer-mode #replay-playback-bar,
 body.observer-mode #inspector-actions,
-body.observer-mode #hudv2-command-bar {
+body.observer-mode #hudv2-command-bar,
+body.observer-mode #gauntlet-squad-panel,
+body.observer-mode #gauntlet-objectives-pill {
   display: none !important;
 }
 
@@ -582,6 +584,16 @@ body.observer-mode #inspector-card {
 .obs-event-marker.is-citadel_breach {
   background: #ff6b4a;
   color: #ff6b4a;
+}
+
+.obs-event-marker.is-objective_complete {
+  background: #8bff54;
+  color: #8bff54;
+}
+
+.obs-event-marker.is-checkpoint_claimed {
+  background: #3ef7ff;
+  color: #3ef7ff;
 }
 
 .obs-timeline-tooltip {

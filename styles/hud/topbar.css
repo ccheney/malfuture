@@ -2303,3 +2303,194 @@ body.observer-mode .doomsday-stack {
 .monolith-siege-pill[data-phase='collapsed'] .monolith-keep-fill {
   background: var(--monolith-danger);
 }
+
+/* ── Tactical Gauntlet Objectives & Medal Pace Pill (#213) ── */
+.ribbon-resources[hidden],
+#powers-bar[hidden],
+.gauntlet-objectives-pill[hidden],
+.gauntlet-skydrop-badge[hidden],
+.gauntlet-checkpoints-row[hidden] {
+  display: none !important;
+}
+
+.gauntlet-objectives-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 248px;
+  max-width: 340px;
+  padding: 6px 8px;
+  pointer-events: auto;
+  border-color: rgba(44, 246, 255, 0.45);
+}
+
+.gauntlet-objectives-pill[data-medal='gold'] {
+  border-color: rgba(245, 185, 59, 0.72);
+}
+
+.gauntlet-objectives-pill[data-medal='silver'] {
+  border-color: rgba(176, 212, 232, 0.65);
+}
+
+.gauntlet-objectives-pill[data-medal='bronze'] {
+  border-color: rgba(224, 134, 80, 0.65);
+}
+
+.gauntlet-obj-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gauntlet-op-badge {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.14);
+  border-color: rgba(44, 246, 255, 0.45);
+}
+
+.gauntlet-medal-pace {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.gauntlet-medal-pace[data-medal='gold'] {
+  color: #ffe38f;
+  background: rgba(245, 185, 59, 0.22);
+  border-color: rgba(245, 185, 59, 0.75);
+}
+
+.gauntlet-medal-pace[data-medal='silver'] {
+  color: #e4f3fc;
+  background: rgba(176, 212, 232, 0.18);
+  border-color: rgba(176, 212, 232, 0.65);
+}
+
+.gauntlet-medal-pace[data-medal='bronze'] {
+  color: #ffd3b3;
+  background: rgba(224, 134, 80, 0.2);
+  border-color: rgba(224, 134, 80, 0.65);
+}
+
+.gauntlet-skydrop-badge {
+  font-size: 9px;
+  font-weight: 800;
+  color: #dcffd0;
+  background: rgba(109, 242, 138, 0.18);
+  border-color: rgba(109, 242, 138, 0.6);
+}
+
+.gauntlet-clock-timer {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.gauntlet-objectives-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gauntlet-obj-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 6px;
+  border: 1px solid rgba(132, 190, 228, 0.24);
+  background: rgba(10, 16, 24, 0.78);
+  color: var(--chalk);
+  font-size: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gauntlet-obj-row:hover:not(:disabled),
+.gauntlet-obj-row:focus-visible:not(:disabled) {
+  border-color: var(--voltaic);
+  outline: none;
+}
+
+.gauntlet-obj-row.is-done {
+  border-color: rgba(109, 242, 138, 0.45);
+  background: rgba(18, 42, 26, 0.56);
+  color: #c8f9d2;
+}
+
+.gauntlet-obj-pri {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: rgba(44, 246, 255, 0.14);
+  color: var(--voltaic);
+}
+
+.gauntlet-obj-row.is-secondary .gauntlet-obj-pri {
+  background: rgba(245, 185, 59, 0.16);
+  color: #ffe38f;
+}
+
+.gauntlet-obj-lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.gauntlet-obj-prog {
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.gauntlet-obj-row.is-done .gauntlet-obj-prog {
+  color: #6df28a;
+}
+
+.gauntlet-checkpoints-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.gauntlet-cp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid rgba(132, 190, 228, 0.26);
+  background: rgba(10, 16, 24, 0.74);
+  color: var(--ink-muted);
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gauntlet-cp-chip:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.gauntlet-cp-chip.is-reached {
+  border-color: rgba(109, 242, 138, 0.55);
+  color: #dcffd0;
+}
+
+.gauntlet-cp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(132, 190, 228, 0.45);
+}
+
+.gauntlet-cp-chip.is-reached .gauntlet-cp-dot {
+  background: #6df28a;
+}

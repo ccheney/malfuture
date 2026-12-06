@@ -952,3 +952,155 @@
   animation: none !important;
   transition: none !important;
 }
+
+/* ── Tactical Gauntlet No-Base Squad Health Roster (#213) ── */
+.build-tabs[hidden],
+.production-grid[hidden],
+.sidebar-footer[hidden],
+.gauntlet-squad-panel[hidden],
+.gauntlet-squad-row[hidden],
+.gauntlet-squad-status[hidden] {
+  display: none !important;
+}
+
+.gauntlet-squad-panel {
+  position: absolute;
+  top: 284px;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  pointer-events: auto;
+}
+
+.gauntlet-squad-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(132, 190, 228, 0.22);
+}
+
+.gauntlet-squad-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--voltaic);
+}
+
+.gauntlet-squad-count {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--chalk);
+}
+
+.gauntlet-squad-all-btn {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 9.5px;
+}
+
+.gauntlet-squad-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 2px;
+}
+
+.gauntlet-squad-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid rgba(132, 190, 228, 0.26);
+  background: rgba(10, 16, 24, 0.88);
+  color: var(--chalk);
+  text-align: left;
+  cursor: pointer;
+}
+
+.gauntlet-squad-row:hover,
+.gauntlet-squad-row:focus-visible {
+  border-color: var(--voltaic);
+  outline: none;
+}
+
+.gauntlet-squad-row.is-selected {
+  border-color: var(--voltaic);
+  background: rgba(20, 44, 62, 0.9);
+  box-shadow: inset 0 0 0 1px rgba(44, 246, 255, 0.45);
+}
+
+.gauntlet-squad-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gauntlet-squad-role {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: rgba(44, 246, 255, 0.14);
+  color: var(--voltaic);
+}
+
+.gauntlet-squad-row[data-unit-type='engineer'] .gauntlet-squad-role,
+.gauntlet-squad-row[data-unit-type='towrig'] .gauntlet-squad-role {
+  background: rgba(245, 185, 59, 0.2);
+  color: #ffe38f;
+}
+
+.gauntlet-squad-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.gauntlet-squad-status {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #ffcf6f;
+}
+
+.gauntlet-squad-hp {
+  font-size: 10px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.gauntlet-squad-bar {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.gauntlet-squad-fill {
+  height: 100%;
+  background: #6df28a;
+  transition: width 100ms linear;
+}
+
+.gauntlet-squad-fill[data-tone='warn'] {
+  background: #f5b93b;
+}
+
+.gauntlet-squad-fill[data-tone='crit'] {
+  background: #ff5d6c;
+}

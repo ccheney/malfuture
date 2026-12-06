@@ -875,7 +875,9 @@ export class ObserverHud {
             ? 'DOOMSDAY PROTOCOL · '
             : gm === 'nomadic_mcv'
               ? 'NOMADIC PROTOCOL · '
-              : '';
+              : gm === 'tactical_gauntlet'
+                ? 'TACTICAL GAUNTLET · '
+                : '';
     meta.textContent = `${modeTag}MAP: ${String(replay.header?.mapId || '').toUpperCase()} · DURATION: ${formatMatchTime(durSec)} · ${replay.header?.teams?.length || 2} PLAYERS`;
 
     const grid = document.createElement('div');

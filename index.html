@@ -488,6 +488,18 @@
         </div>
       </section>
 
+      <!-- Tactical Gauntlet Objectives & Medal Pace Pill (#213) -->
+      <section id="gauntlet-objectives-pill" class="pl gauntlet-objectives-pill" hidden aria-label="Tactical Gauntlet Objectives" data-medal="gold">
+        <div class="gauntlet-obj-head">
+          <span id="gauntlet-op-badge" class="ch gauntlet-op-badge">BLACKOUT</span>
+          <span id="gauntlet-medal-badge" class="ch gauntlet-medal-pace" data-medal="gold">GOLD PACE</span>
+          <span id="gauntlet-skydrop-badge" class="ch gauntlet-skydrop-badge" hidden>DROP</span>
+          <span id="gauntlet-clock-timer" class="nm gauntlet-clock-timer">00:00</span>
+        </div>
+        <div id="gauntlet-objectives-list" class="gauntlet-objectives-list" role="list"></div>
+        <div id="gauntlet-checkpoints-row" class="gauntlet-checkpoints-row" hidden aria-label="Operation Checkpoints"></div>
+      </section>
+
       <!-- In-Match Pause Status Banner -->
       <div id="pause-banner" class="pl pause-banner" hidden role="status" aria-live="polite">
         <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
@@ -729,6 +741,16 @@
         </button>
       </nav>
 
+      <!-- Tactical Gauntlet Squad Health Roster (#213) -->
+      <section id="gauntlet-squad-panel" class="gauntlet-squad-panel" hidden aria-label="Strike Squad Health Roster">
+        <div class="gauntlet-squad-head">
+          <span class="lb gauntlet-squad-title">STRIKE SQUAD</span>
+          <span id="gauntlet-squad-count" class="nm gauntlet-squad-count">0 / 0 · 100%</span>
+          <button type="button" id="btn-gauntlet-select-all" class="bt gauntlet-squad-all-btn" title="Select All Squad Units (F2)">ALL <span class="k">F2</span></button>
+        </div>
+        <div id="gauntlet-squad-list" class="gauntlet-squad-list" role="list"></div>
+      </section>
+
       <div class="sidebar-shell pl">
         <!-- Interactive Tactical Minimap -->
         <div class="minimap-frame">
@@ -796,6 +818,7 @@
             <button type="button" role="tab" id="btn-gamemode-monolith" class="lobby-mode-btn" data-game-mode="monolith_siege" aria-selected="false" tabindex="-1">Monolith Siege</button>
             <button type="button" role="tab" id="btn-gamemode-doomsday" class="lobby-mode-btn" data-game-mode="superweapon_race" aria-selected="false" tabindex="-1">Doomsday Protocol</button>
             <button type="button" role="tab" id="btn-gamemode-nomadic" class="lobby-mode-btn" data-game-mode="nomadic_mcv" aria-selected="false" tabindex="-1">Nomadic Protocol</button>
+            <button type="button" role="tab" id="btn-gamemode-gauntlet" class="lobby-mode-btn" data-game-mode="tactical_gauntlet" aria-selected="false" tabindex="-1">Tactical Gauntlet</button>
           </div>
         </div>
         <div class="lobby-banner-right">
@@ -1054,6 +1077,46 @@
                 </div>
               </section>
 
+              <section id="lobby-gauntlet-panel" class="lobby-panel lobby-gauntlet-panel" hidden aria-label="Tactical Gauntlet Settings">
+                <div class="lobby-panel-head">
+                  <span class="lobby-panel-title">Tactical Gauntlet</span>
+                  <span id="lobby-gauntlet-hint" class="lobby-panel-meta">Combined-Arms · Standard · 1P Solo</span>
+                </div>
+                <div class="lobby-gauntlet-grid">
+                  <div class="lobby-gauntlet-field lobby-gauntlet-field-wide">
+                    <span class="lobby-opt-label">Operation</span>
+                    <div id="gauntlet-operation-group" class="lobby-seg-group lobby-gauntlet-seg-3" role="group" aria-label="Gauntlet Operation">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-operation="gauntlet_blackout" aria-pressed="true">Blackout</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-operation="gauntlet_cryo_pass" aria-pressed="false">Cryo Pass</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-operation="gauntlet_causeway" aria-pressed="false">Causeway</button>
+                    </div>
+                  </div>
+                  <div class="lobby-gauntlet-field lobby-gauntlet-field-wide">
+                    <span class="lobby-opt-label">Strike Loadout</span>
+                    <div id="gauntlet-loadout-group" class="lobby-seg-group lobby-gauntlet-seg-3" role="group" aria-label="Strike Loadout">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-loadout="combined_arms" aria-pressed="true">Combined-Arms</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-loadout="stealth_specops" aria-pressed="false">Stealth Spec-Ops</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-loadout="heavy_breacher" aria-pressed="false">Heavy Breacher</button>
+                    </div>
+                  </div>
+                  <div class="lobby-gauntlet-field">
+                    <span class="lobby-opt-label">Difficulty</span>
+                    <div id="gauntlet-difficulty-group" class="lobby-seg-group lobby-gauntlet-seg-3" role="group" aria-label="Gauntlet Difficulty">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-difficulty="standard" aria-pressed="true">Standard</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-difficulty="hard" aria-pressed="false">Hard</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-difficulty="brutal" aria-pressed="false">Brutal</button>
+                    </div>
+                  </div>
+                  <div class="lobby-gauntlet-field">
+                    <span class="lobby-opt-label">Commanders</span>
+                    <div id="gauntlet-coop-group" class="lobby-seg-group lobby-gauntlet-seg-2" role="group" aria-label="Gauntlet Player Mode">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-players="1" aria-pressed="true">Solo 1P</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-players="2" aria-pressed="false">2P Co-op</button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
               <section id="lobby-faction-brief" class="lobby-panel lobby-faction-brief" aria-label="Selected Faction Brief" aria-live="polite"></section>
 
               <section id="mp-chat-panel" class="lobby-panel mp-chat-panel" hidden aria-label="Multiplayer Lobby Chat">
@@ -1124,6 +1187,7 @@
 
               <div id="lobby-map-tabs" class="lobby-tablist" role="tablist" aria-label="Map Category">
                 <button type="button" role="tab" id="tab-map-survival" class="lobby-tab" data-category="survival" aria-selected="false" tabindex="-1" hidden>Survival</button>
+                <button type="button" role="tab" id="tab-map-gauntlet" class="lobby-tab" data-category="gauntlet" aria-selected="false" tabindex="-1" hidden>Operations</button>
                 <button type="button" role="tab" id="tab-map-2p" class="lobby-tab" data-category="2" aria-selected="true" tabindex="0">2P</button>
                 <button type="button" role="tab" id="tab-map-3p" class="lobby-tab" data-category="3" aria-selected="false" tabindex="-1">3P</button>
                 <button type="button" role="tab" id="tab-map-4p" class="lobby-tab" data-category="4" aria-selected="false" tabindex="-1">4P</button>
@@ -1746,6 +1810,7 @@
           <button type="submit" value="swap-sides" id="btn-endgame-swap-sides" class="bt dialog-btn secondary" hidden>SWAP SIDES REMATCH</button>
           <button type="submit" value="continue-endless" id="btn-endgame-continue-endless" class="bt pr dialog-btn primary endgame-continue-btn" hidden>CONTINUE ENDLESS</button>
           <button type="submit" value="replay" id="btn-endgame-play-again" class="bt pr dialog-btn primary" autofocus>PLAY AGAIN</button>
+          <button type="submit" value="next-operation" id="btn-endgame-next-operation" class="bt pr dialog-btn primary" hidden>NEXT OPERATION</button>
         </form>
       </footer>
     </div>

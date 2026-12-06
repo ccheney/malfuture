@@ -3,7 +3,14 @@
  * Renders terrain biomes, Vitrix crystal blooms, Fog of War shroud, team units/buildings,
  * alert ping rings, and live white camera frustum trapezoid.
  */
-import type { SimulationLike, WaveSurvivalSnapshot } from '../game/types.js';
+import type {
+  GauntletCheckpoint,
+  GauntletObjective,
+  GauntletSectorSummary,
+  GauntletState,
+  SimulationLike,
+  WaveSurvivalSnapshot,
+} from '../game/types.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
 import { POWERS, UNITS } from '../game/config.js';
 import { getVisibleDoomsdayStrikes, type HudSimLike } from './hud.js';
@@ -229,6 +236,14 @@ function isTileExploredInFog(fog: Uint8Array | number[] | null | undefined, tx: 
   const cx = clamp(Math.floor(tx), 0, gridSize - 1);
   const cz = clamp(Math.floor(tz), 0, gridSize - 1);
   return (fog[cz * gridSize + cx] ?? 0) >= 1;
+}
+
+function isTileVisibleInFog(fog: Uint8Array | number[] | null | undefined, tx: number, tz: number): boolean {
+  if (!fog) return true;
+  const gridSize = fog.length === MAP_SIZE * MAP_SIZE ? MAP_SIZE : Math.max(1, Math.round(Math.sqrt(fog.length || 0)));
+  const cx = clamp(Math.floor(tx), 0, gridSize - 1);
+  const cz = clamp(Math.floor(tz), 0, gridSize - 1);
+  return (fog[cz * gridSize + cx] ?? 0) >= 2;
 }
 
 export interface MinimapRenderOptions {
@@ -521,6 +536,173 @@ export function getVisibleCitadelPerimeterMarkers(
     outerRadiusWorld: maxOuterDist > 0 ? clamp(maxOuterDist, 24, 120) : 44,
     innerRadiusWorld: maxInnerDist > 0 ? clamp(maxInnerDist, 14, 72) : 22,
     markers,
+  };
+}
+
+export interface VisibleGauntletObjectiveMarker {
+  id: string;
+  label: string;
+  priority: 'primary' | 'secondary';
+  completed: boolean;
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+}
+
+export interface VisibleGauntletCheckpointMarker {
+  id: string;
+  label: string;
+  reached: boolean;
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+}
+
+export interface VisibleGauntletSkydropMarker {
+  id: number;
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  remainingSec: number;
+}
+
+export interface VisibleGauntletSectorAlarmMarker {
+  id: string;
+  label: string;
+  alarmState: 'alerting' | 'alarmed';
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  radius: number;
+}
+
+export interface VisibleGauntletMarkers {
+  visible: boolean;
+  objectives: VisibleGauntletObjectiveMarker[];
+  checkpoints: VisibleGauntletCheckpointMarker[];
+  skydrops: VisibleGauntletSkydropMarker[];
+  sectorAlarms: VisibleGauntletSectorAlarmMarker[];
+}
+
+/**
+ * Returns Tactical Gauntlet minimap markers (#213):
+ * objective beacons, explored/claimed checkpoints, inbound skydrops, and strictly FoW-gated sector alarms.
+ */
+export function getVisibleGauntletMarkers(
+  sim: MinimapSimLike | null | undefined,
+  playerTeam = 0,
+  ignoreFog = false
+): VisibleGauntletMarkers {
+  const empty: VisibleGauntletMarkers = {
+    visible: false,
+    objectives: [],
+    checkpoints: [],
+    skydrops: [],
+    sectorAlarms: [],
+  };
+  const tg = sim?.tacticalGauntlet as
+    | {
+        active?: boolean;
+        pendingSkydrops?: Array<{ id: number; team: number; x: number; z: number; remainingSec: number }>;
+        getState?: () => GauntletState;
+        getAllSectors?: () => GauntletSectorSummary[];
+      }
+    | null
+    | undefined;
+  if (!sim || (sim.gameMode !== 'tactical_gauntlet' && !tg?.active)) {
+    return empty;
+  }
+
+  const tgState: Partial<GauntletState> =
+    typeof tg?.getState === 'function' ? tg.getState() : (tg as Partial<GauntletState>) || {};
+  const isObserver = playerTeam < 0;
+  const fullIntel = Boolean(ignoreFog || isObserver);
+  const fog = fullIntel ? null : resolveSimFogGridForTeam(sim, playerTeam);
+
+  const objectives: VisibleGauntletObjectiveMarker[] = [];
+  for (const o of (tgState.objectives || []) as GauntletObjective[]) {
+    const ox = Number.isFinite(o?.x) ? Number(o.x) : Number.isFinite(o?.tx) ? (Number(o.tx) + 0.5) * TILE_SIZE : NaN;
+    const oz = Number.isFinite(o?.z) ? Number(o.z) : Number.isFinite(o?.tz) ? (Number(o.tz) + 0.5) * TILE_SIZE : NaN;
+    if (!Number.isFinite(ox) || !Number.isFinite(oz)) continue;
+    objectives.push({
+      id: o.id,
+      label: o.label,
+      priority: o.priority === 'secondary' ? 'secondary' : 'primary',
+      completed: Boolean(o.completed),
+      x: ox,
+      z: oz,
+      tx: clamp(Math.floor(ox / TILE_SIZE), 0, MAP_SIZE - 1),
+      tz: clamp(Math.floor(oz / TILE_SIZE), 0, MAP_SIZE - 1),
+    });
+  }
+
+  const checkpoints: VisibleGauntletCheckpointMarker[] = [];
+  for (const c of (tgState.checkpoints || []) as GauntletCheckpoint[]) {
+    const cx = Number.isFinite(c?.x) ? Number(c.x) : Number.isFinite(c?.tx) ? (Number(c.tx) + 0.5) * TILE_SIZE : NaN;
+    const cz = Number.isFinite(c?.z) ? Number(c.z) : Number.isFinite(c?.tz) ? (Number(c.tz) + 0.5) * TILE_SIZE : NaN;
+    if (!Number.isFinite(cx) || !Number.isFinite(cz)) continue;
+    const tx = clamp(Math.floor(cx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(cz / TILE_SIZE), 0, MAP_SIZE - 1);
+    if (!c.reached && !fullIntel && !isTileExploredInFog(fog, tx, tz)) continue;
+    checkpoints.push({
+      id: c.id,
+      label: c.label || c.id.toUpperCase(),
+      reached: Boolean(c.reached),
+      x: cx,
+      z: cz,
+      tx,
+      tz,
+    });
+  }
+
+  const skydrops: VisibleGauntletSkydropMarker[] = [];
+  if (Array.isArray(tg?.pendingSkydrops)) {
+    for (const drop of tg.pendingSkydrops) {
+      if (!drop || !Number.isFinite(drop.x) || !Number.isFinite(drop.z)) continue;
+      const tx = clamp(Math.floor(drop.x / TILE_SIZE), 0, MAP_SIZE - 1);
+      const tz = clamp(Math.floor(drop.z / TILE_SIZE), 0, MAP_SIZE - 1);
+      if (!fullIntel && drop.team !== playerTeam && !isTileExploredInFog(fog, tx, tz)) continue;
+      skydrops.push({
+        id: drop.id,
+        x: drop.x,
+        z: drop.z,
+        tx,
+        tz,
+        remainingSec: Math.max(0, Number(drop.remainingSec) || 0),
+      });
+    }
+  }
+
+  const sectorAlarms: VisibleGauntletSectorAlarmMarker[] = [];
+  const sectors = typeof tg?.getAllSectors === 'function' ? tg.getAllSectors() : [];
+  for (const sec of sectors) {
+    if (!sec || (sec.alarmState !== 'alerting' && sec.alarmState !== 'alarmed')) continue;
+    if (!Number.isFinite(sec.anchorX) || !Number.isFinite(sec.anchorZ)) continue;
+    const tx = clamp(Math.floor(sec.anchorX / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(sec.anchorZ / TILE_SIZE), 0, MAP_SIZE - 1);
+    if (!fullIntel && !isTileVisibleInFog(fog, tx, tz)) continue;
+    sectorAlarms.push({
+      id: sec.id,
+      label: sec.label,
+      alarmState: sec.alarmState,
+      x: sec.anchorX,
+      z: sec.anchorZ,
+      tx,
+      tz,
+      radius: Number(sec.radius) || 24,
+    });
+  }
+
+  return {
+    visible: true,
+    objectives,
+    checkpoints,
+    skydrops,
+    sectorAlarms,
   };
 }
 
@@ -1533,6 +1715,9 @@ export class MinimapController {
 
     // Monolith Siege Citadel Perimeter Markers & Breach Ring (#198, strictly FoW-gated)
     this._drawCitadelPerimeter(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
+
+    // Tactical Gauntlet Objectives, Checkpoints, Skydrops & FoW-Gated Sector Alarms (#213)
+    this._drawGauntletMarkers(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
 
     // Electromagnetic Scanline / Static Interference during Ion Storm
     if (sim.disasters?.ionStormActive || sim.disasterSystem?.ionStormActive || sim.ionStormActive) {
@@ -2721,6 +2906,85 @@ export class MinimapController {
       ctx.globalAlpha = isStrong ? 0.92 : 0.62;
       const sz = isStrong ? 2.6 : 1.6;
       ctx.fillRect(px - sz * 0.5, py - sz * 0.5, sz, sz);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Renders Tactical Gauntlet objective diamonds, checkpoint beacons, skydrops, and FoW-gated alarms (#213).
+   */
+  _drawGauntletMarkers(
+    ctx: CanvasRenderingContext2D,
+    sim: MinimapSimLike,
+    playerTeam: number,
+    ignoreFog: boolean,
+    W: number,
+    H: number,
+    timeSec: number
+  ): void {
+    const state = getVisibleGauntletMarkers(sim, playerTeam, ignoreFog);
+    if (!state.visible) return;
+    const reducedMotion = isReducedMotionPreferred();
+    const pulse = reducedMotion ? 0.7 : 0.55 + 0.45 * Math.abs(Math.sin(timeSec * 3.4));
+
+    // Strictly FoW-gated sector alarm rings
+    for (const sec of state.sectorAlarms) {
+      const px = (sec.x / WORLD_SIZE) * W;
+      const py = (sec.z / WORLD_SIZE) * H;
+      const r = Math.max(6, Math.min(20, (sec.radius / WORLD_SIZE) * W));
+      ctx.save();
+      ctx.strokeStyle = sec.alarmState === 'alarmed' ? '#ff4757' : '#ffaa3b';
+      ctx.globalAlpha = 0.5 + pulse * 0.4;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Checkpoints (hex/circle beacons)
+    for (const cp of state.checkpoints) {
+      const px = (cp.x / WORLD_SIZE) * W;
+      const py = (cp.z / WORLD_SIZE) * H;
+      ctx.save();
+      ctx.fillStyle = cp.reached ? '#6df28a' : '#2cf6ff';
+      ctx.strokeStyle = '#090d12';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(px, py, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Inbound Skydrop reinforcement beacons
+    for (const drop of state.skydrops) {
+      const px = (drop.x / WORLD_SIZE) * W;
+      const py = (drop.z / WORLD_SIZE) * H;
+      ctx.save();
+      ctx.strokeStyle = '#6df28a';
+      ctx.globalAlpha = 0.6 + pulse * 0.35;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5 + pulse * 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Primary & secondary objective diamonds
+    for (const obj of state.objectives) {
+      if (obj.completed) continue;
+      const px = (obj.x / WORLD_SIZE) * W;
+      const py = (obj.z / WORLD_SIZE) * H;
+      const sz = obj.priority === 'primary' ? 4.2 : 3.2;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = obj.priority === 'primary' ? '#2cf6ff' : '#f5b93b';
+      ctx.strokeStyle = '#080c12';
+      ctx.lineWidth = 1;
+      ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
+      ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
       ctx.restore();
     }
   }
