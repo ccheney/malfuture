@@ -484,7 +484,7 @@ test('the diplomacy rule defaults on, round-trips through saves and snapshots, a
 });
 
 test('replays recorded before AI diplomacy was removed are reported as a simulation version mismatch', () => {
-  assert.equal(REPLAY_SIM_VERSION, '2.2.0');
+  assert.notEqual(REPLAY_SIM_VERSION, '2.1.0', 'bumped past 2.1.0 when AI diplomacy was removed');
   assert.equal(replaySimVersionDiffers({ simVersion: '2.1.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: REPLAY_SIM_VERSION }), false);
 });
