@@ -4353,6 +4353,11 @@ export class DialogsController {
       this.lobbyState.skirmishMapId = this.lobbyState.mapId;
       this.lobbyState.skirmishAlliances = this.lobbyState.slots.map((s) => s.allianceTeam);
     }
+    if (curMode === 'tactical_gauntlet' && nextMode !== 'tactical_gauntlet') {
+      for (let i = 0; i < this.lobbyState.slots.length; i++) {
+        this.lobbyState.slots[i].isHuman = i === 0;
+      }
+    }
 
     if (nextMode === 'siege_protocol') {
       this.lobbyState.skirmishCategory = this.lobbyState.category;
@@ -5427,10 +5432,15 @@ export class DialogsController {
     if (isSiege || isGauntlet) {
       for (let i = 0; i < activeSlots.length; i++) {
         activeSlots[i].allianceTeam = 1;
-        if (isGauntlet) activeSlots[i].isHuman = true;
+        activeSlots[i].isHuman = isGauntlet ? true : i === 0;
       }
-    } else if (isMonolith) {
-      normalizeMonolithSlotRoles(activeSlots, count);
+    } else {
+      for (let i = 0; i < activeSlots.length; i++) {
+        activeSlots[i].isHuman = i === 0;
+      }
+      if (isMonolith) {
+        normalizeMonolithSlotRoles(activeSlots, count);
+      }
     }
 
     if (this.lobbyRosterCount) {
@@ -7110,6 +7120,11 @@ export class DialogsController {
       }
       if (opts.difficulty && AI_DIFFICULTIES[opts.difficulty as keyof typeof AI_DIFFICULTIES]) {
         this.lobbyState.slots[1].difficulty = opts.difficulty;
+      }
+    }
+    if (!isGauntlet) {
+      for (let i = 0; i < this.lobbyState.slots.length; i++) {
+        this.lobbyState.slots[i].isHuman = i === 0;
       }
     }
 

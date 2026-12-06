@@ -131,6 +131,11 @@ function matchesSimpleSelector(el, sel) {
   return parts.some((p) => {
     if (p.startsWith('#')) return el.id === p.slice(1);
     if (p.startsWith('.')) return el.classList?.contains?.(p.slice(1));
+    if (/^[a-z]+$/i.test(p)) return el.tagName === p.toUpperCase();
+    const tagClsMatch = /^([a-z]+)\.([a-zA-Z0-9_-]+)$/i.exec(p);
+    if (tagClsMatch) {
+      return el.tagName === tagClsMatch[1].toUpperCase() && el.classList?.contains?.(tagClsMatch[2]);
+    }
     if (p === '[role="tab"]') return el.attributes?.role === 'tab';
     const attrMatch = /^\[([a-zA-Z0-9_-]+)(?:=["']?([^"'\]]+)["']?)?\]$/.exec(p);
     if (attrMatch) {
@@ -667,13 +672,33 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
       assert.equal(restoredOpts.gauntletConfig.loadout, 'stealth_specops');
       assert.equal(restoredOpts.gauntletPlayers, 2);
 
-      // Switching back to Skirmish keeps base Skirmish lobby chrome 100% intact
+      // Switching back to Skirmish keeps base Skirmish lobby chrome 100% intact and resets slot 2 back to AI
       dom.byId.get('btn-gamemode-skirmish').click();
       assert.equal(dialogs._isGauntletMode(), false);
       assert.equal(dom.byId.get('lobby-gauntlet-panel').hidden, true);
       assert.equal(dom.bySelector.get('.lobby-options-panel').hidden, false);
       assert.equal(dom.byId.get('tab-map-2p').hidden, false);
       assert.equal(dom.byId.get('tab-map-gauntlet').hidden, true);
+      assert.equal(dialogs.lobbyState.slots[0].isHuman, true);
+      assert.equal(dialogs.lobbyState.slots[1].isHuman, false);
+      const slot2Row = dom.byId.get('lobby-roster-list').children[1];
+      assert.ok(slot2Row, 'Skirmish Slot 2 roster row rendered');
+      assert.ok(
+        slot2Row.querySelector('select.lobby-slot-diff'),
+        'Skirmish Slot 2 renders AI difficulty <select> after leaving 2P Co-op Gauntlet'
+      );
+      assert.equal(slot2Row.querySelector('.lobby-human-pill'), null, 'Skirmish Slot 2 must not keep HUMAN pill');
+
+      // Toggling Gauntlet 2P Co-op -> Siege Protocol also resets slot 2 back to AI
+      dom.byId.get('btn-gamemode-gauntlet').click();
+      dom.byId
+        .get('gauntlet-coop-group')
+        .children.find((b) => b.dataset.gauntletPlayers === '2')
+        .click();
+      assert.equal(dialogs.lobbyState.slots[1].isHuman, true);
+      dom.byId.get('btn-gamemode-siege').click();
+      assert.equal(dialogs.lobbyState.slots[0].isHuman, true);
+      assert.equal(dialogs.lobbyState.slots[1].isHuman, false);
 
       // Medal store keeps higher medal rank (Silver does not overwrite Gold)
       const dupComp = recordGauntletMedal({
