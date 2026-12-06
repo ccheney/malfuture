@@ -8,6 +8,7 @@
 
 import { MAPS } from '../game/config.js';
 import { FRONT_MENU_ACCENTS } from './frontMenu.js';
+import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 import { getModeBrief, type LobbyGameMode } from './lobbyModeBriefs.js';
 import type { OpenLobbyEntry } from './dialogs.js';
 
@@ -171,6 +172,8 @@ export interface FrontMultiplayerCallbacks {
   onJoinByCode: (code: string, callsign: string) => void;
   onRefreshLobbies: () => void;
   onToggleManualLink: () => void;
+  isSdpOpen?: (target?: HTMLElement | null) => boolean;
+  onCloseSdp?: () => void;
   onUiClick?: () => void;
   renderMapThumbnail?: (mapId: string, canvas: HTMLCanvasElement) => void;
 }
@@ -286,7 +289,9 @@ export class FrontMultiplayerController {
       const active = Number(btn.dataset.qmSize) === this._quickMatchSize;
       btn.classList.toggle('on', active);
       btn.setAttribute('aria-pressed', String(active));
+      btn.tabIndex = active ? 0 : -1;
     }
+    syncRovingTabindex(this.qmSizeGroup, '[data-qm-size]');
   }
 
   private _renderModeFilterChips(): void {
@@ -329,11 +334,13 @@ export class FrontMultiplayerController {
       const active = id === this._modeFilter;
       btn.classList.toggle('on', active);
       btn.setAttribute('aria-pressed', String(active));
+      btn.tabIndex = active ? 0 : -1;
       const countEl = btn.querySelector('.mp-fc-count');
       if (countEl) {
         countEl.textContent = String(counts[id] ?? 0);
       }
     }
+    syncRovingTabindex(this.modeFiltersGroup, '[data-mode-filter]');
   }
 
   private _renderLobbyRows(): void {
@@ -452,6 +459,11 @@ export class FrontMultiplayerController {
         e.preventDefault();
         e.stopPropagation();
         this._cb.onUiClick?.();
+        if (this._cb.isSdpOpen?.(e.target as HTMLElement | null)) {
+          this._cb.onCloseSdp?.();
+          this.btnSdpToggle?.focus?.();
+          return;
+        }
         this._cb.onBack();
       }
     });
@@ -462,6 +474,7 @@ export class FrontMultiplayerController {
       this._cb.onUiClick?.();
       this.setQuickMatchSize(Number(btn.dataset.qmSize));
     });
+    bindRovingGroup(this.qmSizeGroup, { itemSelector: '[data-qm-size]' });
 
     this.btnQuickMatch?.addEventListener('click', async () => {
       const btn = this.btnQuickMatch;
@@ -512,6 +525,7 @@ export class FrontMultiplayerController {
       this._cb.onUiClick?.();
       this.setModeFilter(mode);
     });
+    bindRovingGroup(this.modeFiltersGroup, { itemSelector: '[data-mode-filter]' });
 
     this.btnRefreshLobbies?.addEventListener('click', () => {
       this._cb.onUiClick?.();

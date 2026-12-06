@@ -430,6 +430,17 @@ export class FrontMenuController {
     }
   }
 
+  /** Moves focus to the currently selected mode row (`.fm-mr.on`) or the first enabled mode row. */
+  focusSelectedModeRow(): HTMLElement | null {
+    if (!this.modeList) return null;
+    const rows = [...this.modeList.querySelectorAll<HTMLButtonElement>('[data-front-mode]')].filter(
+      (b) => !b.hidden && !b.disabled
+    );
+    const target = rows.find((b) => b.dataset.frontMode === this._selectedMode) ?? rows[0] ?? null;
+    target?.focus?.();
+    return target;
+  }
+
   private _bindEvents(): void {
     if (this._bound) return;
     this._bound = true;
@@ -458,14 +469,41 @@ export class FrontMenuController {
 
     const navRoot = this.root?.querySelector<HTMLElement>('.fm-ml');
     navRoot?.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       const items = [...navRoot.querySelectorAll<HTMLButtonElement>('.fm-mr')].filter((b) => !b.hidden && !b.disabled);
-      const idx = items.indexOf(document.activeElement as HTMLButtonElement);
-      if (idx < 0 || items.length === 0) return;
+      const active = typeof document !== 'undefined' ? (document.activeElement as HTMLButtonElement | null) : null;
+      const idx = items.indexOf(active as HTMLButtonElement);
+      if (e.key === 'Enter' && active && items.includes(active)) {
+        const mode = active.dataset?.frontMode as LobbyGameMode | undefined;
+        if (mode && FRONT_MENU_MODES.includes(mode)) {
+          e.preventDefault();
+          this.setSelectedMode(mode);
+          this._cb.onOpenSetup(mode);
+          return;
+        }
+        if (active === this.btnMultiplayer) {
+          e.preventDefault();
+          this._cb.onOpenMultiplayer();
+          return;
+        }
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+      if (items.length === 0) return;
       e.preventDefault();
-      const delta = e.key === 'ArrowDown' ? 1 : -1;
-      const next = items[(idx + delta + items.length) % items.length];
-      next?.focus();
+      let nextIdx = 0;
+      if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = items.length - 1;
+      else {
+        const base = idx >= 0 ? idx : 0;
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        nextIdx = (base + delta + items.length) % items.length;
+      }
+      const next = items[nextIdx];
+      if (!next) return;
+      next.focus?.();
+      const nextMode = next.dataset?.frontMode as LobbyGameMode | undefined;
+      if (nextMode && FRONT_MENU_MODES.includes(nextMode)) {
+        this.setSelectedMode(nextMode);
+      }
     });
 
     this.btnMatchSetup?.addEventListener('click', () => {

@@ -40,6 +40,99 @@
   .tactical-dock .dock-btn {
     padding: 0 4px;
   }
+
+  /* Front-end views (1280-1420 px wide) */
+  #front-menu .fm-wm {
+    left: 40px;
+  }
+
+  #front-menu .fm-tr {
+    right: 28px;
+  }
+
+  #front-menu .fm-ml {
+    left: 40px;
+    width: 416px;
+  }
+
+  #front-menu .fm-sec {
+    left: 40px;
+    flex-wrap: wrap;
+  }
+
+  #front-menu .fm-brief {
+    right: 40px;
+    width: min(460px, calc(100vw - 40px - 416px - 36px));
+  }
+
+  #match-setup .fs-tb {
+    padding: 0 16px;
+    gap: 8px;
+  }
+
+  #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
+    padding: 0 10px;
+  }
+
+  #match-setup #setup-mp-bar-slot .mp-rb {
+    padding: 0 16px;
+    gap: 6px;
+  }
+
+  #match-setup .fs-hdr {
+    padding: 0 24px 0 28px;
+  }
+
+  #match-setup .fs-cols {
+    grid-template-columns: minmax(0, 320fr) minmax(0, 560fr) minmax(0, 310fr);
+    padding: 12px 24px;
+    gap: 16px;
+  }
+
+  #match-setup .fs-col-commanders .lobby-slot-row.fc-rr {
+    grid-template-columns: 3px 20px minmax(0, 1fr) 140px 88px 94px;
+    gap: 6px;
+    padding-right: 8px;
+  }
+
+  #match-setup .fs-ft.lobby-actions {
+    padding: 0 24px;
+  }
+
+  #front-maps .maps-tb {
+    padding: 0 18px;
+  }
+
+  #front-maps .maps-body {
+    padding: 14px 24px 24px;
+    gap: 12px;
+  }
+
+  #front-maps .maps-main {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 344px);
+    gap: 16px;
+  }
+
+  #front-maps .maps-gr {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  #front-multiplayer .mp-topbar {
+    padding: 0 18px;
+  }
+
+  #front-multiplayer .mp-body {
+    grid-template-columns: clamp(330px, 32vw, 400px) minmax(0, 1fr);
+    gap: 18px;
+    padding: 18px 24px 24px;
+  }
+
+  #front-multiplayer .mp-lt {
+    grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1.15fr) 78px 60px 76px;
+    gap: 10px;
+    padding: 0 14px;
+  }
 }
 
 @media (max-height: 850px) {
@@ -58,6 +151,245 @@
     top: auto;
     bottom: 12px;
     height: min(418px, calc(100vh - 300px));
+  }
+
+  /* Front-end views on short viewports (e.g. 1280x720): 6 commander rows fit with zero roster scrollbar */
+  #front-menu .fm-wm {
+    top: 24px;
+  }
+
+  #front-menu .fm-wm h1 {
+    font-size: 36px;
+  }
+
+  #front-menu .fm-tr {
+    top: 28px;
+  }
+
+  #front-menu .fm-ml {
+    top: 104px;
+    gap: 4px;
+  }
+
+  #front-menu .fm-cont {
+    height: 52px;
+  }
+
+  #front-menu .fm-mlb {
+    margin: 6px 0 2px;
+  }
+
+  #front-menu .fm-mr {
+    height: 44px;
+  }
+
+  #front-menu .fm-mn {
+    font-size: 17px;
+  }
+
+  #front-menu .fm-sec {
+    bottom: 20px;
+  }
+
+  #front-menu .fm-brief {
+    top: 90px;
+    height: auto;
+    max-height: calc(100vh - 90px - 20px);
+    padding: 20px 22px 18px;
+    overflow-y: auto;
+  }
+
+  #front-menu .fm-brief h2 {
+    font-size: 28px;
+  }
+
+  #front-menu .fm-tg {
+    font-size: 14px;
+    margin-top: 8px;
+  }
+
+  #front-menu .fm-strip {
+    margin-top: 10px;
+    gap: 8px;
+  }
+
+  #front-menu .fm-wl {
+    margin-top: 12px;
+  }
+
+  #match-setup .fs-tb {
+    height: 52px;
+  }
+
+  #match-setup #setup-mp-bar-slot .mp-rb {
+    height: 40px;
+  }
+
+  #match-setup .fs-hdr {
+    height: 62px;
+    gap: 4px;
+  }
+
+  #match-setup .fs-hdr h1 {
+    font-size: 23px;
+  }
+
+  #match-setup .fs-cols {
+    padding: 10px 20px;
+    gap: 14px;
+  }
+
+  #match-setup .fs-ft.lobby-actions {
+    height: 56px;
+    padding: 0 20px;
+  }
+
+  #match-setup .fs-mapc {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 10px 14px;
+  }
+
+  #match-setup .fs-pv {
+    width: auto;
+    height: 204px;
+    max-width: 100%;
+    margin: 0 auto;
+    aspect-ratio: 1;
+  }
+
+  #match-setup[data-room='true'] .fs-pv,
+  #match-setup:has(#mp-bar:not([hidden])) .fs-pv {
+    width: auto;
+    height: 184px;
+    aspect-ratio: 1;
+  }
+
+  #match-setup[data-room='true'] #lobby-map-preview,
+  #match-setup:has(#mp-bar:not([hidden])) #lobby-map-preview {
+    width: 100%;
+    height: 100%;
+  }
+
+  #match-setup .fs-col-commanders .fc-ph {
+    height: 38px;
+    padding: 0 12px;
+  }
+
+  #match-setup .fs-col-commanders .fc-col-body {
+    overflow: visible;
+  }
+
+  #match-setup .fs-col-commanders #lobby-roster-list.fc-roster {
+    gap: 4px;
+    padding: 8px 12px 0;
+    overflow: visible;
+  }
+
+  #match-setup .fs-col-commanders .lobby-slot-row.fc-rr {
+    height: 46px;
+  }
+
+  #match-setup .fs-col-commanders #lobby-roster-list.fc-roster[data-room='true'] .lobby-slot-row.fc-rr {
+    height: 44px;
+  }
+
+  #match-setup .fs-col-commanders #lobby-faction-brief.fc-fb {
+    margin: 8px 12px 10px;
+    padding: 10px 12px;
+  }
+
+  #match-setup .fs-col-commanders #lobby-faction-brief.fc-fb p {
+    margin-top: 6px;
+    font-size: 12px;
+  }
+
+  #match-setup .fs-col-rules #lobby-setup-pane.fs-rules-pane,
+  #match-setup .fs-col-rules #lobby-mutators-pane.fs-muts-pane {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  #match-setup .fs-st {
+    padding: 8px 14px;
+  }
+
+  /* Compact online room: swap Roster <-> Lobby Comms inside #lobby-col-roster so 6 rows show without scrolling */
+  #match-setup[data-room='true'] .fc-roster-comms-tabs:not([hidden]) {
+    display: flex;
+  }
+
+  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='roster'] #mp-chat-panel {
+    display: none;
+  }
+
+  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #lobby-roster-list {
+    display: none;
+  }
+
+  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #mp-chat-panel:not([hidden]) {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    margin: 8px 12px 10px;
+  }
+
+  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #mp-chat-log {
+    flex: 1;
+    height: auto;
+    min-height: 120px;
+  }
+
+  #front-maps .maps-tb {
+    height: 54px;
+  }
+
+  #front-maps .maps-body {
+    padding: 12px 24px 16px;
+    gap: 10px;
+  }
+
+  #front-maps .maps-dpv {
+    max-height: 240px;
+    width: 240px;
+    margin: 0 auto;
+  }
+
+  #front-maps .maps-det {
+    padding: 12px;
+  }
+
+  #front-maps .maps-gf {
+    gap: 8px;
+  }
+
+  #front-multiplayer .mp-topbar {
+    height: 54px;
+  }
+
+  #front-multiplayer .mp-body {
+    padding: 14px 24px 18px;
+    gap: 14px;
+  }
+
+  #front-multiplayer .mp-blk {
+    padding: 11px 16px;
+  }
+
+  #front-multiplayer .mp-blk h3 {
+    margin-bottom: 8px;
+  }
+
+  #front-multiplayer .mp-qm {
+    height: 38px;
+  }
+
+  #front-multiplayer .mp-host-btn {
+    height: 34px;
+  }
+
+  #front-multiplayer .mp-man {
+    max-height: 240px;
   }
 }
 
@@ -100,6 +432,104 @@
   .lobby-actions .lobby-deploy-btn {
     padding: 0 20px;
   }
+
+  /* Front-end views <= 1180 px */
+  #front-menu .fm-wm {
+    left: 28px;
+    top: 32px;
+  }
+
+  #front-menu .fm-tr {
+    right: 20px;
+    top: 34px;
+  }
+
+  #front-menu .fm-ml {
+    left: 28px;
+    width: 360px;
+  }
+
+  #front-menu .fm-sec {
+    left: 28px;
+    right: 28px;
+    flex-wrap: wrap;
+  }
+
+  #front-menu .fm-brief {
+    right: 28px;
+    width: calc(100vw - 28px - 360px - 24px - 28px);
+    padding: 22px;
+  }
+
+  #front-menu .fm-brief h2 {
+    font-size: 30px;
+  }
+
+  #match-setup .fs-tb {
+    padding: 0 12px;
+  }
+
+  #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
+    padding: 0 8px;
+  }
+
+  #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab small {
+    display: none;
+  }
+
+  #match-setup .fs-cols {
+    grid-template-columns: minmax(0, 290fr) minmax(0, 490fr) minmax(0, 280fr);
+    padding: 12px 16px;
+    gap: 12px;
+  }
+
+  #match-setup .fs-col-commanders .lobby-slot-row.fc-rr {
+    grid-template-columns: 3px 18px minmax(0, 1fr) 122px 76px 84px;
+    gap: 5px;
+  }
+
+  #match-setup #setup-mp-bar-slot .mp-rb {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+
+  #front-maps .maps-main {
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 14px;
+  }
+
+  #front-maps .maps-gr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  #front-maps .maps-fbar {
+    flex-wrap: wrap;
+    height: auto;
+  }
+
+  #front-multiplayer .mp-body {
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 14px;
+    padding: 16px;
+  }
+
+  #front-multiplayer .mp-ph {
+    flex-wrap: wrap;
+    height: auto;
+  }
+
+  #front-multiplayer .mp-chips {
+    margin-left: 0;
+    order: 4;
+    width: 100%;
+  }
+
+  #front-multiplayer .mp-lt {
+    grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 68px 52px 70px;
+    gap: 8px;
+  }
 }
 
 /* The narrowed card (196 px at 1024 px and HUD scale 1.15) cannot fit the full header row. The
@@ -132,6 +562,163 @@
   .lobby-grid {
     grid-template-columns: 1fr;
   }
+
+  /* Stacked single-column page scroll for all front-end views; #lobby-roster-list never gets its own scrollbar */
+  #front-menu {
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px;
+  }
+
+  #front-menu .fm-wm,
+  #front-menu .fm-tr,
+  #front-menu .fm-ml,
+  #front-menu .fm-brief,
+  #front-menu .fm-sec {
+    position: static;
+    width: 100%;
+    height: auto;
+    max-height: none;
+  }
+
+  #match-setup {
+    overflow-y: auto;
+  }
+
+  #match-setup .fs-form {
+    overflow: visible;
+    flex: none;
+  }
+
+  #match-setup .fs-tb {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 10px 16px;
+  }
+
+  #match-setup .fs-mtabs.lobby-gamemode-toggle {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  #match-setup .fs-hdr {
+    height: auto;
+    padding: 12px 16px;
+  }
+
+  #match-setup .fs-cols {
+    grid-template-columns: 1fr;
+    flex: none;
+    overflow: visible;
+    padding: 12px 16px;
+    gap: 14px;
+  }
+
+  #match-setup .fs-col {
+    height: auto;
+    min-height: 0;
+  }
+
+  #match-setup .fs-col-body,
+  #match-setup .fs-col-commanders .fc-col-body,
+  #match-setup .fs-mapc {
+    overflow: visible;
+    flex: none;
+  }
+
+  #match-setup .fs-col-commanders #lobby-roster-list.fc-roster {
+    overflow: visible;
+    height: auto;
+    max-height: none;
+  }
+
+  #match-setup[data-room='true'] .fc-roster-comms-tabs {
+    display: none;
+  }
+
+  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel] #lobby-roster-list {
+    display: flex;
+  }
+
+  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel] #mp-chat-panel:not([hidden]) {
+    display: flex;
+    flex: none;
+    margin: 10px 14px 12px;
+  }
+
+  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel] #mp-chat-log {
+    height: 120px;
+  }
+
+  #match-setup .fs-col-rules #lobby-setup-pane.fs-rules-pane,
+  #match-setup .fs-col-rules #lobby-mutators-pane.fs-muts-pane {
+    overflow: visible;
+  }
+
+  #match-setup .fs-ft.lobby-actions {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 12px 16px;
+  }
+
+  #front-maps {
+    overflow-y: auto;
+  }
+
+  #front-maps .maps-tb {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 10px 16px;
+  }
+
+  #front-maps .maps-body {
+    overflow: visible;
+    flex: none;
+    padding: 12px 16px 20px;
+  }
+
+  #front-maps .maps-main {
+    grid-template-columns: 1fr;
+    flex: none;
+  }
+
+  #front-maps .maps-gr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: visible;
+    max-height: none;
+  }
+
+  #front-maps .maps-detail-map,
+  #front-maps .maps-gf {
+    overflow: visible;
+  }
+
+  #front-multiplayer {
+    overflow-y: auto;
+  }
+
+  #front-multiplayer .mp-topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 10px 16px;
+  }
+
+  #front-multiplayer .mp-body {
+    grid-template-columns: 1fr;
+    flex: none;
+    padding: 14px 16px 20px;
+  }
+
+  #front-multiplayer .mp-man {
+    max-height: none;
+  }
+
+  #front-multiplayer .mp-open-lobbies-list {
+    overflow: visible;
+    max-height: none;
+  }
 }
 
 @media (max-width: 720px) {
@@ -148,6 +735,83 @@
   }
   .tech-insp-right {
     align-items: flex-start;
+  }
+
+  #front-menu {
+    padding: 14px;
+  }
+
+  #front-menu .fm-wm h1 {
+    font-size: 28px;
+    letter-spacing: 0.18em;
+  }
+
+  #front-menu .fm-mr {
+    padding: 0 10px 0 14px;
+  }
+
+  #front-menu .fm-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #front-menu .fm-bact {
+    flex-direction: column;
+  }
+
+  #match-setup .fs-hdr-r1 {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #match-setup .fs-hdr-r2 {
+    flex-wrap: wrap;
+  }
+
+  #match-setup .fs-col-commanders .fc-ph {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 8px 12px;
+  }
+
+  #match-setup .fs-col-commanders .lobby-slot-row.fc-rr {
+    grid-template-columns: 3px 18px minmax(0, 1fr);
+    height: auto;
+    padding: 8px 10px 8px 0;
+  }
+
+  #match-setup .fs-col-battlefield .fs-spec {
+    grid-template-columns: 1fr;
+  }
+
+  #match-setup .fs-ft .lobby-actions-right {
+    flex-wrap: wrap;
+  }
+
+  #front-maps .maps-gr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  #front-maps .maps-fbar {
+    gap: 6px;
+  }
+
+  #front-multiplayer .mp-lt {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  #front-multiplayer .mp-lth {
+    display: none;
+  }
+
+  #front-multiplayer .mp-ltr {
+    height: auto;
+  }
+
+  #front-multiplayer .mp-sdp-drawer {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -312,6 +976,43 @@
     background:
       radial-gradient(circle at 50% 15%, rgba(44, 246, 255, 0.14), transparent 55%),
       radial-gradient(circle at 80% 85%, rgba(232, 76, 61, 0.1), transparent 50%), var(--void);
+  }
+
+  /* Front-end fallback layout when bypass or landscape coarse viewport renders views */
+  #front-menu {
+    overflow-y: auto;
+  }
+
+  #front-menu .fm-mr {
+    min-height: 44px;
+  }
+
+  #match-setup {
+    overflow-y: auto;
+  }
+
+  #match-setup .fs-cols {
+    grid-template-columns: 1fr;
+  }
+
+  #match-setup .fs-col-commanders #lobby-roster-list.fc-roster {
+    overflow: visible;
+  }
+
+  #front-maps {
+    overflow-y: auto;
+  }
+
+  #front-maps .maps-main {
+    grid-template-columns: 1fr;
+  }
+
+  #front-multiplayer {
+    overflow-y: auto;
+  }
+
+  #front-multiplayer .mp-body {
+    grid-template-columns: 1fr;
   }
 }
 

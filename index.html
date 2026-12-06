@@ -941,8 +941,8 @@
             <span id="mp-snap-badge" class="mp-pill mp-snap-badge" hidden title="Fast connection setup, and how long the link took to open">FAST LINK: OFF</span>
             <span id="mp-bar-divider" class="mp-vr" aria-hidden="true" hidden></span>
             <div id="mp-public-group" class="seg mp-rb-seg" role="group" aria-label="Room listing" hidden>
-              <button type="button" id="btn-mp-public-toggle" class="bt mp-public-toggle" aria-pressed="false" title="List room in Open Lobbies">PUBLIC</button>
-              <button type="button" id="btn-mp-private-toggle" class="bt on" aria-pressed="true" title="Private room (invite code only)">PRIVATE</button>
+              <button type="button" id="btn-mp-public-toggle" class="bt mp-public-toggle" aria-pressed="false" tabindex="-1" title="List room in Open Lobbies">PUBLIC</button>
+              <button type="button" id="btn-mp-private-toggle" class="bt on" aria-pressed="true" tabindex="0" title="Private room (invite code only)">PRIVATE</button>
             </div>
             <span id="mp-spectator-host-label" class="fs-rl3 mp-obs-label" hidden>HOST AS OBSERVER</span>
             <button type="button" id="btn-mp-spectator-host" class="mp-sw" role="switch" hidden aria-checked="false" aria-label="Host as observer" title="Host without occupying a player slot"></button>
@@ -1031,7 +1031,7 @@
           </section>
 
           <!-- Commanders Column (612px at 1440px) -->
-          <section class="pl fs-col fs-col-commanders" aria-label="Commanders">
+          <section id="lobby-col-roster" class="pl fs-col fs-col-commanders" data-compact-panel="roster" aria-label="Commanders">
             <div class="fs-ph fc-ph">
               <span class="t">COMMANDERS</span>
               <span id="lobby-roster-count" class="lb fc-roster-line" aria-live="polite">2 COMMANDERS</span>
@@ -1040,10 +1040,14 @@
                 <div id="lobby-team-presets" class="lobby-team-presets seg fc-hdr-seg" role="group" aria-label="Alliance Presets"></div>
                 <button type="button" id="btn-monolith-swap-sides" class="bt lobby-preset-btn monolith-swap-btn" title="Flip Attacker and Defender sides" hidden>⇄ Swap</button>
                 <div id="gauntlet-coop-group" class="lobby-seg-group seg fc-hdr-seg" role="group" aria-label="Gauntlet Player Mode" hidden>
-                  <button type="button" class="bt lobby-seg-btn active" data-gauntlet-players="1" aria-pressed="true">Solo 1P</button>
-                  <button type="button" class="bt lobby-seg-btn" data-gauntlet-players="2" aria-pressed="false">2P Co-op</button>
+                  <button type="button" class="bt lobby-seg-btn active" data-gauntlet-players="1" aria-pressed="true" tabindex="0">Solo 1P</button>
+                  <button type="button" class="bt lobby-seg-btn" data-gauntlet-players="2" aria-pressed="false" tabindex="-1">2P Co-op</button>
                 </div>
               </div>
+            </div>
+            <div id="lobby-roster-comms-tabs" class="fc-roster-comms-tabs" role="tablist" aria-label="Commanders and Lobby Comms" hidden>
+              <button type="button" role="tab" id="tab-lobby-roster" class="fc-rc-tab on" data-roster-tab="roster" aria-selected="true" tabindex="0">ROSTER</button>
+              <button type="button" role="tab" id="tab-lobby-comms" class="fc-rc-tab" data-roster-tab="comms" aria-selected="false" tabindex="-1">LOBBY COMMS</button>
             </div>
             <div class="fs-col-body fc-col-body">
               <div id="lobby-roster-list" class="lobby-roster-list fc-roster"></div>
@@ -1078,27 +1082,27 @@
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="siege-variant-label" class="lb">Variant</span><span id="siege-variant-val" class="nm fs-stv">ENDLESS SIEGE</span></div>
                     <div id="siege-variant-group" class="lobby-seg-group fs-seg" role="group" aria-label="Siege Variant" aria-describedby="siege-variant-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-siege-variant="endless" aria-pressed="true">Endless</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-variant="holdout_15" aria-pressed="false">Holdout 15</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-variant="holdout_20" aria-pressed="false">Holdout 20</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-siege-variant="endless" aria-pressed="true" tabindex="0">Endless</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-variant="holdout_15" aria-pressed="false" tabindex="-1">Holdout 15</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-variant="holdout_20" aria-pressed="false" tabindex="-1">Holdout 20</button>
                     </div>
                     <p id="siege-variant-desc" class="lobby-rule-desc"></p>
                   </div>
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="siege-difficulty-label" class="lb">Difficulty</span><span id="siege-difficulty-val" class="nm fs-stv">STANDARD</span></div>
                     <div id="siege-difficulty-group" class="lobby-seg-group fs-seg" role="group" aria-label="Siege Difficulty" aria-describedby="siege-difficulty-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-siege-difficulty="standard" aria-pressed="true">Standard</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="hard" aria-pressed="false">Hard</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="brutal" aria-pressed="false">Brutal</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="nightmare" aria-pressed="false">Nightmare</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-siege-difficulty="standard" aria-pressed="true" tabindex="0">Standard</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="hard" aria-pressed="false" tabindex="-1">Hard</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="brutal" aria-pressed="false" tabindex="-1">Brutal</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="nightmare" aria-pressed="false" tabindex="-1">Nightmare</button>
                     </div>
                     <p id="siege-difficulty-desc" class="lobby-rule-desc"></p>
                   </div>
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="siege-defeat-label" class="lb">Defeat Rule</span><span id="siege-defeat-val" class="nm fs-stv">ESSENTIAL BASE</span></div>
                     <div id="siege-defeat-group" class="lobby-seg-group fs-seg" role="group" aria-label="Siege Defeat Rule" aria-describedby="siege-defeat-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-siege-defeat="essential" aria-pressed="true">Essential Base</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-defeat="all_buildings" aria-pressed="false">Every Structure</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-siege-defeat="essential" aria-pressed="true" tabindex="0">Essential Base</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-defeat="all_buildings" aria-pressed="false" tabindex="-1">Every Structure</button>
                     </div>
                     <p id="siege-defeat-desc" class="lobby-rule-desc"></p>
                   </div>
@@ -1110,26 +1114,26 @@
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="doomsday-cap-label" class="lb">Catalyst Cap</span><span id="doomsday-cap-val" class="nm fs-stv">2</span></div>
                     <div id="doomsday-cap-group" class="lobby-seg-group fs-seg" role="group" aria-label="Catalyst Cap" aria-describedby="doomsday-cap-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-cap="1" aria-pressed="false">1</button>
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-cap="2" aria-pressed="true">2</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-cap="unlimited" aria-pressed="false">Unlimited</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-cap="1" aria-pressed="false" tabindex="-1">1</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-cap="2" aria-pressed="true" tabindex="0">2</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-cap="unlimited" aria-pressed="false" tabindex="-1">Unlimited</button>
                     </div>
                     <p id="doomsday-cap-desc" class="lobby-rule-desc"></p>
                   </div>
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="doomsday-pace-label" class="lb">Economy Pace</span><span id="doomsday-pace-val" class="nm fs-stv">FAST</span></div>
                     <div id="doomsday-pace-group" class="lobby-seg-group fs-seg" role="group" aria-label="Economy Pace" aria-describedby="doomsday-pace-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-pace="fast" aria-pressed="true">Fast</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-pace="overdrive" aria-pressed="false">Overdrive</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-pace="fast" aria-pressed="true" tabindex="0">Fast</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-pace="overdrive" aria-pressed="false" tabindex="-1">Overdrive</button>
                     </div>
                     <p id="doomsday-pace-desc" class="lobby-rule-desc"></p>
                   </div>
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="doomsday-wonder-label" class="lb">Wonder Countdown</span><span id="doomsday-wonder-val" class="nm fs-stv">150S</span></div>
                     <div id="doomsday-wonder-group" class="lobby-seg-group fs-seg" role="group" aria-label="Wonder Countdown" aria-describedby="doomsday-wonder-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-wonder="120" aria-pressed="false">120s</button>
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-wonder="150" aria-pressed="true">150s</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-wonder="240" aria-pressed="false">240s</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-wonder="120" aria-pressed="false" tabindex="-1">120s</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-wonder="150" aria-pressed="true" tabindex="0">150s</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-wonder="240" aria-pressed="false" tabindex="-1">240s</button>
                     </div>
                     <p id="doomsday-wonder-desc" class="lobby-rule-desc"></p>
                   </div>
@@ -1141,25 +1145,25 @@
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="nomadic-depletion-label" class="lb">Depletion Rate</span><span id="nomadic-depletion-val" class="nm fs-stv">FAST</span></div>
                     <div id="nomadic-depletion-group" class="lobby-seg-group fs-seg" role="group" aria-label="Depletion Rate" aria-describedby="nomadic-depletion-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-depletion="fast" aria-pressed="true">Fast</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-depletion="extreme" aria-pressed="false">Extreme</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-depletion="fast" aria-pressed="true" tabindex="0">Fast</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-depletion="extreme" aria-pressed="false" tabindex="-1">Extreme</button>
                     </div>
                     <p id="nomadic-depletion-desc" class="lobby-rule-desc"></p>
                   </div>
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="nomadic-sudden-death-label" class="lb">Sudden Death MCV</span><span id="nomadic-sudden-death-val" class="nm fs-stv">ON</span></div>
                     <div id="nomadic-sudden-death-group" class="lobby-seg-group fs-seg" role="group" aria-label="Sudden Death MCV" aria-describedby="nomadic-sudden-death-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-sudden-death="on" aria-pressed="true">On</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-sudden-death="off" aria-pressed="false">Off</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-sudden-death="on" aria-pressed="true" tabindex="0">On</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-sudden-death="off" aria-pressed="false" tabindex="-1">Off</button>
                     </div>
                     <p id="nomadic-sudden-death-desc" class="lobby-rule-desc"></p>
                   </div>
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="nomadic-cap-label" class="lb">Footprint Cap</span><span id="nomadic-cap-val" class="nm fs-stv">14 (STANDARD)</span></div>
                     <div id="nomadic-cap-group" class="lobby-seg-group fs-seg" role="group" aria-label="Footprint Cap" aria-describedby="nomadic-cap-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-cap="10" aria-pressed="false">10 Lean</button>
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-cap="14" aria-pressed="true">14 Standard</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-cap="20" aria-pressed="false">20 Expanded</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-cap="10" aria-pressed="false" tabindex="-1">10 Lean</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-cap="14" aria-pressed="true" tabindex="0">14 Standard</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-cap="20" aria-pressed="false" tabindex="-1">20 Expanded</button>
                     </div>
                     <p id="nomadic-cap-desc" class="lobby-rule-desc"></p>
                   </div>
@@ -1171,25 +1175,25 @@
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="monolith-role-label" class="lb">Your Side</span><span id="monolith-role-val" class="nm fs-stv">DEFENDER</span></div>
                     <div id="monolith-role-group" class="lobby-seg-group fs-seg" role="group" aria-label="Your Monolith Siege Role" aria-describedby="monolith-role-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-role="defender" aria-pressed="true">Defender</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-role="attacker" aria-pressed="false">Attacker</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-role="defender" aria-pressed="true" tabindex="0">Defender</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-role="attacker" aria-pressed="false" tabindex="-1">Attacker</button>
                     </div>
                     <p id="monolith-role-desc" class="lobby-rule-desc"></p>
                   </div>
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="monolith-duration-label" class="lb">Relief Clock</span><span id="monolith-duration-val" class="nm fs-stv">20M</span></div>
                     <div id="monolith-duration-group" class="lobby-seg-group fs-seg" role="group" aria-label="Siege Duration" aria-describedby="monolith-duration-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-duration="900" aria-pressed="false">15m</button>
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-duration="1200" aria-pressed="true">20m</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-duration="1500" aria-pressed="false">25m</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-duration="900" aria-pressed="false" tabindex="-1">15m</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-duration="1200" aria-pressed="true" tabindex="0">20m</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-duration="1500" aria-pressed="false" tabindex="-1">25m</button>
                     </div>
                     <p id="monolith-duration-desc" class="lobby-rule-desc"></p>
                   </div>
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="monolith-tier-label" class="lb">Citadel</span><span id="monolith-tier-val" class="nm fs-stv">STANDARD</span></div>
                     <div id="monolith-tier-group" class="lobby-seg-group fs-seg" role="group" aria-label="Citadel Tier" aria-describedby="monolith-tier-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-tier="standard" aria-pressed="true">Standard</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-tier="fortified" aria-pressed="false">Fortified</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-tier="standard" aria-pressed="true" tabindex="0">Standard</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-tier="fortified" aria-pressed="false" tabindex="-1">Fortified</button>
                     </div>
                     <p id="monolith-tier-desc" class="lobby-rule-desc"></p>
                   </div>
@@ -1201,18 +1205,18 @@
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="gauntlet-loadout-label" class="lb">Loadout</span><span id="gauntlet-loadout-val" class="nm fs-stv">COMBINED-ARMS</span></div>
                     <div id="gauntlet-loadout-group" class="lobby-seg-group fs-seg" role="group" aria-label="Strike Loadout" aria-describedby="gauntlet-loadout-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-loadout="combined_arms" aria-pressed="true">Combined-Arms</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-loadout="stealth_specops" aria-pressed="false">Spec-Ops</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-loadout="heavy_breacher" aria-pressed="false">Breacher</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-loadout="combined_arms" aria-pressed="true" tabindex="0">Combined-Arms</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-loadout="stealth_specops" aria-pressed="false" tabindex="-1">Spec-Ops</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-loadout="heavy_breacher" aria-pressed="false" tabindex="-1">Breacher</button>
                     </div>
                     <p id="gauntlet-loadout-desc" class="lobby-rule-desc"></p>
                   </div>
                   <div class="lobby-rule-row fs-st">
                     <div class="fs-sth"><span id="gauntlet-difficulty-label" class="lb">Difficulty</span><span id="gauntlet-difficulty-val" class="nm fs-stv">STANDARD</span></div>
                     <div id="gauntlet-difficulty-group" class="lobby-seg-group fs-seg" role="group" aria-label="Gauntlet Difficulty" aria-describedby="gauntlet-difficulty-desc">
-                      <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-difficulty="standard" aria-pressed="true">Standard</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-difficulty="hard" aria-pressed="false">Hard</button>
-                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-difficulty="brutal" aria-pressed="false">Brutal</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-gauntlet-difficulty="standard" aria-pressed="true" tabindex="0">Standard</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-difficulty="hard" aria-pressed="false" tabindex="-1">Hard</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-gauntlet-difficulty="brutal" aria-pressed="false" tabindex="-1">Brutal</button>
                     </div>
                     <p id="gauntlet-difficulty-desc" class="lobby-rule-desc"></p>
                   </div>
@@ -1223,10 +1227,10 @@
                 <div class="lobby-credits-block fs-st">
                   <div class="fs-sth"><span class="lb">Starting Credits</span><span id="lobby-credits-val" class="nm fs-stv">$1,500</span></div>
                   <div id="lobby-credits-group" class="lobby-seg-group fs-seg" role="group" aria-label="Starting Credits">
-                    <button type="button" class="comic-btn lobby-seg-btn nm" data-credits="1000" aria-pressed="false">$1,000</button>
-                    <button type="button" class="comic-btn lobby-seg-btn nm active" data-credits="1500" aria-pressed="true">$1,500</button>
-                    <button type="button" class="comic-btn lobby-seg-btn nm" data-credits="3000" aria-pressed="false">$3,000</button>
-                    <button type="button" class="comic-btn lobby-seg-btn nm" data-credits="7500" aria-pressed="false">$7,500</button>
+                    <button type="button" class="comic-btn lobby-seg-btn nm" data-credits="1000" aria-pressed="false" tabindex="-1">$1,000</button>
+                    <button type="button" class="comic-btn lobby-seg-btn nm active" data-credits="1500" aria-pressed="true" tabindex="0">$1,500</button>
+                    <button type="button" class="comic-btn lobby-seg-btn nm" data-credits="3000" aria-pressed="false" tabindex="-1">$3,000</button>
+                    <button type="button" class="comic-btn lobby-seg-btn nm" data-credits="7500" aria-pressed="false" tabindex="-1">$7,500</button>
                   </div>
                 </div>
               </section>
@@ -1251,7 +1255,7 @@
               <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2"/><path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15"/></svg>GUIDED SKIRMISH
             </button>
             <button type="submit" id="btn-resume-skirmish" value="cancel" class="bt fs-resume" hidden>Resume Battle</button>
-            <button type="submit" id="btn-deploy-skirmish" value="deploy" class="bt pr fs-dep lobby-deploy-btn" autofocus>Deploy Skirmish</button>
+            <button type="submit" id="btn-deploy-skirmish" value="deploy" class="bt pr fs-dep lobby-deploy-btn">Deploy Skirmish</button>
           </div>
         </footer>
       </form>
@@ -1296,19 +1300,19 @@
                 <div class="maps-gblock">
                   <div class="maps-gh"><span class="lb">PLAYER COUNT</span><span id="proc-players-val" class="nm maps-gval">2 PLAYERS</span></div>
                   <div id="proc-players-group" class="seg lobby-seg-group" role="group" aria-label="Procedural Player Count">
-                    <button type="button" class="bt lobby-seg-btn active" data-players="2" aria-pressed="true">2P</button>
-                    <button type="button" class="bt lobby-seg-btn" data-players="3" aria-pressed="false">3P</button>
-                    <button type="button" class="bt lobby-seg-btn" data-players="4" aria-pressed="false">4P</button>
-                    <button type="button" class="bt lobby-seg-btn" data-players="6" aria-pressed="false">6P</button>
+                    <button type="button" class="bt lobby-seg-btn active" data-players="2" aria-pressed="true" tabindex="0">2P</button>
+                    <button type="button" class="bt lobby-seg-btn" data-players="3" aria-pressed="false" tabindex="-1">3P</button>
+                    <button type="button" class="bt lobby-seg-btn" data-players="4" aria-pressed="false" tabindex="-1">4P</button>
+                    <button type="button" class="bt lobby-seg-btn" data-players="6" aria-pressed="false" tabindex="-1">6P</button>
                   </div>
                 </div>
                 <div class="maps-gblock">
                   <div class="maps-gh"><span class="lb">BIOME THEME</span><span id="proc-theme-val" class="nm maps-gval">MEGACITY</span></div>
                   <div id="proc-theme-group" class="maps-g2" role="group" aria-label="Biome Theme">
-                    <button type="button" class="bt on active" data-proc-theme="megacity" aria-pressed="true">MEGACITY</button>
-                    <button type="button" class="bt" data-proc-theme="wasteland" aria-pressed="false">WASTELAND</button>
-                    <button type="button" class="bt" data-proc-theme="acid_marsh" aria-pressed="false">ACID MARSH</button>
-                    <button type="button" class="bt" data-proc-theme="voltaic_caldera" aria-pressed="false">VOLTAIC CALDERA</button>
+                    <button type="button" class="bt on active" data-proc-theme="megacity" aria-pressed="true" tabindex="0">MEGACITY</button>
+                    <button type="button" class="bt" data-proc-theme="wasteland" aria-pressed="false" tabindex="-1">WASTELAND</button>
+                    <button type="button" class="bt" data-proc-theme="acid_marsh" aria-pressed="false" tabindex="-1">ACID MARSH</button>
+                    <button type="button" class="bt" data-proc-theme="voltaic_caldera" aria-pressed="false" tabindex="-1">VOLTAIC CALDERA</button>
                   </div>
                   <p id="proc-theme-desc" class="maps-gdesc">Dense cyberpunk urban blocks, neon avenues, and concrete plazas.</p>
                   <select id="proc-theme" name="procTheme" class="lobby-select" hidden aria-hidden="true">
@@ -1321,10 +1325,10 @@
                 <div class="maps-gblock">
                   <div class="maps-gh"><span class="lb">VITRIX RICHNESS</span><span id="proc-resources-val" class="nm maps-gval">STANDARD</span></div>
                   <div id="proc-resources-group" class="seg" role="group" aria-label="Vitrix Richness">
-                    <button type="button" class="bt" data-proc-resources="scarce" aria-pressed="false">SCARCE</button>
-                    <button type="button" class="bt on active" data-proc-resources="standard" aria-pressed="true">STANDARD</button>
-                    <button type="button" class="bt" data-proc-resources="rich" aria-pressed="false">RICH</button>
-                    <button type="button" class="bt" data-proc-resources="abundant" aria-pressed="false">ABUNDANT</button>
+                    <button type="button" class="bt" data-proc-resources="scarce" aria-pressed="false" tabindex="-1">SCARCE</button>
+                    <button type="button" class="bt on active" data-proc-resources="standard" aria-pressed="true" tabindex="0">STANDARD</button>
+                    <button type="button" class="bt" data-proc-resources="rich" aria-pressed="false" tabindex="-1">RICH</button>
+                    <button type="button" class="bt" data-proc-resources="abundant" aria-pressed="false" tabindex="-1">ABUNDANT</button>
                   </div>
                   <select id="proc-resources" name="procResources" class="lobby-select" hidden aria-hidden="true">
                     <option value="scarce">Scarce</option>
@@ -1336,9 +1340,9 @@
                 <div class="maps-gblock">
                   <div class="maps-gh"><span class="lb">URBAN DENSITY</span><span id="proc-urban-val" class="nm maps-gval">STANDARD</span></div>
                   <div id="proc-urban-group" class="seg" role="group" aria-label="Urban Density">
-                    <button type="button" class="bt" data-proc-urban="sparse" aria-pressed="false">SPARSE</button>
-                    <button type="button" class="bt on active" data-proc-urban="standard" aria-pressed="true">STANDARD</button>
-                    <button type="button" class="bt" data-proc-urban="dense" aria-pressed="false">DENSE</button>
+                    <button type="button" class="bt" data-proc-urban="sparse" aria-pressed="false" tabindex="-1">SPARSE</button>
+                    <button type="button" class="bt on active" data-proc-urban="standard" aria-pressed="true" tabindex="0">STANDARD</button>
+                    <button type="button" class="bt" data-proc-urban="dense" aria-pressed="false" tabindex="-1">DENSE</button>
                   </div>
                   <select id="proc-urban" name="procUrban" class="lobby-select" hidden aria-hidden="true">
                     <option value="sparse">Sparse</option>
@@ -1349,9 +1353,9 @@
                 <div class="maps-gblock">
                   <div class="maps-gh"><span class="lb">ACID &amp; WATER</span><span id="proc-water-val" class="nm maps-gval">RIVERS</span></div>
                   <div id="proc-water-group" class="seg" role="group" aria-label="Acid &amp; Water">
-                    <button type="button" class="bt" data-proc-water="dry" aria-pressed="false">DRY</button>
-                    <button type="button" class="bt on active" data-proc-water="rivers" aria-pressed="true">RIVERS</button>
-                    <button type="button" class="bt" data-proc-water="islands" aria-pressed="false">ISLANDS</button>
+                    <button type="button" class="bt" data-proc-water="dry" aria-pressed="false" tabindex="-1">DRY</button>
+                    <button type="button" class="bt on active" data-proc-water="rivers" aria-pressed="true" tabindex="0">RIVERS</button>
+                    <button type="button" class="bt" data-proc-water="islands" aria-pressed="false" tabindex="-1">ISLANDS</button>
                   </div>
                   <select id="proc-water" name="procWater" class="lobby-select" hidden aria-hidden="true">
                     <option value="dry">Dry</option>
@@ -1396,11 +1400,11 @@
             </h3>
             <span class="lb">MATCH SIZE</span>
             <div id="mp-qm-size" class="seg mp-seg" role="group" aria-label="Quick match size" data-qm-size="0">
-              <button type="button" class="bt on" data-qm-size="0" aria-pressed="true">ANY</button>
-              <button type="button" class="bt" data-qm-size="2" aria-pressed="false">2P</button>
-              <button type="button" class="bt" data-qm-size="3" aria-pressed="false">3P</button>
-              <button type="button" class="bt" data-qm-size="4" aria-pressed="false">4P</button>
-              <button type="button" class="bt" data-qm-size="6" aria-pressed="false">6P</button>
+              <button type="button" class="bt on" data-qm-size="0" aria-pressed="true" tabindex="0">ANY</button>
+              <button type="button" class="bt" data-qm-size="2" aria-pressed="false" tabindex="-1">2P</button>
+              <button type="button" class="bt" data-qm-size="3" aria-pressed="false" tabindex="-1">3P</button>
+              <button type="button" class="bt" data-qm-size="4" aria-pressed="false" tabindex="-1">4P</button>
+              <button type="button" class="bt" data-qm-size="6" aria-pressed="false" tabindex="-1">6P</button>
             </div>
             <button type="button" id="btn-mp-quickmatch" class="bt pr mp-qm">QUICK MATCH</button>
           </div>
