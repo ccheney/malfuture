@@ -20,6 +20,14 @@ import type {
   Crossing,
   DoomsdayTelemetryState,
   GameModeId,
+  GauntletCheckpoint,
+  GauntletLoadoutId,
+  GauntletMedal,
+  GauntletMedalBreakdown,
+  GauntletObjective,
+  GauntletObjectiveKind,
+  GauntletSectorSummary,
+  GauntletState,
   Link,
   MonolithDefenderResources,
   MonolithSiegeConfig,
@@ -73,10 +81,13 @@ import {
   RESEARCH_ORDER,
   POWERS,
   MAPS,
+  getGauntletLoadoutSpec,
   getNomadicReserveScale,
+  normalizeGauntletConfig,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
 } from '../game/config.js';
+import { evaluateGauntletMedal, isGauntletCombatOrSpecialistUnit } from '../game/tacticalGauntletSystem.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../game/crystalSim.js';
 import { SUPPORTED_COMMANDS } from './netSync.js';
 import { isOptimisticQueueEntry } from '../game/sim/netSnapshotApply.js';
@@ -601,6 +612,62 @@ export interface MonolithSiegeWebMcpSummary {
   firstInnerBreachAtSec: number | null;
   citadelRevealed: boolean;
   citadelCenter: { tx: number; tz: number; x: number; z: number } | null;
+}
+
+export interface GauntletWebMcpObjectiveSummary {
+  id: string;
+  label: string;
+  priority: 'primary' | 'secondary';
+  kind: GauntletObjectiveKind;
+  completed: boolean;
+  current: number;
+  target: number;
+  x: number | null;
+  z: number | null;
+}
+
+export interface GauntletWebMcpCheckpointSummary {
+  id: string;
+  label: string;
+  reached: boolean;
+  reachedAtSec: number | null;
+  revealed: boolean;
+  x: number | null;
+  z: number | null;
+}
+
+export interface GauntletWebMcpAlertedSectorSummary {
+  id: string;
+  label: string;
+  alarmState: 'alerting' | 'alarmed';
+  alarmTimer: number;
+  x: number;
+  z: number;
+}
+
+export interface GauntletWebMcpSummary {
+  active: boolean;
+  operationId: string;
+  loadoutId: GauntletLoadoutId;
+  difficulty: string;
+  outcome: 'ongoing' | 'victory' | 'defeat';
+  elapsedSec: number;
+  squadAlive: number;
+  squadStart: number;
+  preservationPct: number;
+  pendingSkydropCount: number;
+  primaryCompleted: number;
+  primaryTotal: number;
+  secondaryCompleted: number;
+  secondaryTotal: number;
+  checkpointsClaimed: number;
+  checkpointsTotal: number;
+  projectedMedal: GauntletMedal;
+  medalBreakdown: GauntletMedalBreakdown | null;
+  alertedSectors: number;
+  visibleAlertedSectors: GauntletWebMcpAlertedSectorSummary[];
+  objectives: GauntletWebMcpObjectiveSummary[];
+  checkpoints: GauntletWebMcpCheckpointSummary[];
 }
 
 export interface WebMcpBridgeOptions {
@@ -1536,6 +1603,155 @@ export function buildMonolithSiegeWebMcpSummary(
         : null,
     citadelRevealed,
     citadelCenter,
+  };
+}
+
+/**
+ * Builds the read-only Tactical Gauntlet WebMCP summary (null outside `tactical_gauntlet`).
+ * Squad counts, objectives, and projected medal match the Gauntlet RTT HUD; sector alarms
+ * and unreached checkpoint coordinates are strictly gated under Fog of War.
+ */
+export function buildGauntletWebMcpSummary(
+  sim: WebMcpSimLike | null | undefined,
+  localTeam: number = sim?.localTeam ?? 0,
+  ignoreFog = false
+): GauntletWebMcpSummary | null {
+  if (!sim || sim.gameMode !== 'tactical_gauntlet') return null;
+  const tgObj = sim.tacticalGauntlet as
+    | {
+        active?: boolean;
+        getState?: () => GauntletState;
+        getAllSectors?: () => GauntletSectorSummary[];
+      }
+    | null
+    | undefined;
+  if (!tgObj || tgObj.active === false) return null;
+
+  const tgState: Partial<GauntletState> =
+    typeof tgObj.getState === 'function' ? tgObj.getState() : (tgObj as Partial<GauntletState>);
+  const cfg = normalizeGauntletConfig(tgState.config || sim.gauntletConfig || undefined);
+  const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
+
+  const isObserver = localTeam < 0;
+  const unmasked = Boolean(ignoreFog || isObserver);
+  const elapsedSec = round2(Math.max(0, Number(tgState.elapsedSec ?? sim.time) || 0));
+
+  const rawObjectives: GauntletObjective[] = Array.isArray(tgState.objectives) ? tgState.objectives : [];
+  const objectives: GauntletWebMcpObjectiveSummary[] = rawObjectives.map((o) => {
+    const ox = Number.isFinite(o.x) ? Number(o.x) : Number.isFinite(o.tx) ? (Number(o.tx) + 0.5) * TILE_SIZE : NaN;
+    const oz = Number.isFinite(o.z) ? Number(o.z) : Number.isFinite(o.tz) ? (Number(o.tz) + 0.5) * TILE_SIZE : NaN;
+    const hasCoords = Number.isFinite(ox) && Number.isFinite(oz);
+    const req = Math.max(1, Number(o.target ?? o.targetCount) || 1);
+    const completed = Boolean(o.completed);
+    const cur = completed ? req : Math.max(0, Math.min(req, Number(o.current ?? o.progress) || 0));
+    return {
+      id: o.id,
+      label: o.label,
+      priority: o.priority === 'secondary' ? 'secondary' : 'primary',
+      kind: o.kind,
+      completed,
+      current: cur,
+      target: req,
+      x: hasCoords ? round1(ox) : null,
+      z: hasCoords ? round1(oz) : null,
+    };
+  });
+
+  const primaryList = objectives.filter((o) => o.priority === 'primary');
+  const secondaryList = objectives.filter((o) => o.priority === 'secondary');
+  const primaryCompleted = primaryList.filter((o) => o.completed).length;
+  const secondaryCompleted = secondaryList.filter((o) => o.completed).length;
+
+  const rawCheckpoints: GauntletCheckpoint[] = Array.isArray(tgState.checkpoints) ? tgState.checkpoints : [];
+  const checkpoints: GauntletWebMcpCheckpointSummary[] = rawCheckpoints.map((c) => {
+    const cx = Number.isFinite(c.x) ? Number(c.x) : Number.isFinite(c.tx) ? (Number(c.tx) + 0.5) * TILE_SIZE : NaN;
+    const cz = Number.isFinite(c.z) ? Number(c.z) : Number.isFinite(c.tz) ? (Number(c.tz) + 0.5) * TILE_SIZE : NaN;
+    const hasCoords = Number.isFinite(cx) && Number.isFinite(cz);
+    const reached = Boolean(c.reached);
+    const explored = hasCoords && isWorldPositionExplored(sim, cx, cz, localTeam);
+    const revealed = Boolean(unmasked || reached || explored);
+    return {
+      id: c.id,
+      label: c.label || c.id.toUpperCase(),
+      reached,
+      reachedAtSec:
+        typeof c.reachedAtSec === 'number' && Number.isFinite(c.reachedAtSec) ? round2(c.reachedAtSec) : null,
+      revealed,
+      x: revealed && hasCoords ? round1(cx) : null,
+      z: revealed && hasCoords ? round1(cz) : null,
+    };
+  });
+  const checkpointsClaimed = checkpoints.filter((c) => c.reached).length;
+
+  let fallbackAlive = 0;
+  for (const u of sim.units || []) {
+    if (!u || u.hp <= 0 || !isGauntletCombatOrSpecialistUnit(u)) continue;
+    const friendly = isObserver
+      ? Array.isArray(tgState.playerTeams)
+        ? tgState.playerTeams.includes(u.team)
+        : Boolean(sim.teams?.[u.team]?.isHuman)
+      : isAllyOrOwn(sim, localTeam, u.team);
+    if (friendly) fallbackAlive++;
+  }
+  const squadStart = Math.max(
+    1,
+    Number(tgState.initialSquadCount) || getGauntletLoadoutSpec(cfg.loadout).totalUnits || fallbackAlive || 1
+  );
+  const squadAlive = Math.max(0, Number(tgState.aliveSquadCount ?? fallbackAlive));
+  const preservationPct = clamp(Math.round((squadAlive / squadStart) * 100), 0, 100);
+
+  const medalEval =
+    tgState.medalBreakdown ??
+    evaluateGauntletMedal({
+      completionTimeSec: elapsedSec,
+      squadAlive,
+      squadInitial: squadStart,
+      secondaryCompleted,
+      secondaryTotal: secondaryList.length,
+      thresholds: cfg.medalThresholds,
+    });
+  const projectedMedal: GauntletMedal = tgState.medal ?? medalEval.medal;
+  const medalBreakdown = tgState.medalBreakdown ? { ...tgState.medalBreakdown } : null;
+
+  const sectors: GauntletSectorSummary[] = typeof tgObj.getAllSectors === 'function' ? tgObj.getAllSectors() : [];
+  const visibleAlertedSectors: GauntletWebMcpAlertedSectorSummary[] = [];
+  for (const sec of sectors) {
+    if (!sec || (sec.alarmState !== 'alerting' && sec.alarmState !== 'alarmed')) continue;
+    if (!Number.isFinite(sec.anchorX) || !Number.isFinite(sec.anchorZ)) continue;
+    if (!unmasked && !isWorldPositionVisible(sim, sec.anchorX, sec.anchorZ, localTeam)) continue;
+    visibleAlertedSectors.push({
+      id: sec.id,
+      label: sec.label,
+      alarmState: sec.alarmState,
+      alarmTimer: round2(Math.max(0, Number(sec.alarmTimer) || 0)),
+      x: round1(sec.anchorX),
+      z: round1(sec.anchorZ),
+    });
+  }
+
+  return {
+    active: true,
+    operationId: cfg.operationId,
+    loadoutId: (tgState.loadout ?? cfg.loadout) as GauntletLoadoutId,
+    difficulty: cfg.difficulty,
+    outcome: tgState.outcome === 'victory' || tgState.outcome === 'defeat' ? tgState.outcome : 'ongoing',
+    elapsedSec,
+    squadAlive,
+    squadStart,
+    preservationPct,
+    pendingSkydropCount: Math.max(0, Number(tgState.pendingSkydropCount) || 0),
+    primaryCompleted,
+    primaryTotal: primaryList.length,
+    secondaryCompleted,
+    secondaryTotal: secondaryList.length,
+    checkpointsClaimed,
+    checkpointsTotal: checkpoints.length,
+    projectedMedal,
+    medalBreakdown,
+    alertedSectors: visibleAlertedSectors.length,
+    visibleAlertedSectors,
+    objectives,
+    checkpoints,
   };
 }
 
@@ -2577,16 +2793,18 @@ export class WebMcpBridge {
         const isDoomsday = sim.gameMode === 'superweapon_race';
         const isNomadic = sim.gameMode === 'nomadic_mcv';
         const isMonolith = sim.gameMode === 'monolith_siege';
+        const isGauntlet = sim.gameMode === 'tactical_gauntlet';
         const waveSurvival = isSiege ? buildWaveSurvivalWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
         const doomsday = isDoomsday ? buildDoomsdayWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
         const nomadic = isNomadic ? buildNomadicWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
         const monolithSiege = isMonolith ? buildMonolithSiegeWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
+        const gauntlet = isGauntlet ? buildGauntletWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
         return {
           ok: true,
           mapId,
           mapName: mapMeta?.name || sim.map?.name || mapId,
           mode: this._isOnline() ? 'multiplayer' : 'skirmish',
-          ...(isSiege || isDoomsday || isNomadic || isMonolith ? { gameMode: sim.gameMode } : {}),
+          ...(isSiege || isDoomsday || isNomadic || isMonolith || isGauntlet ? { gameMode: sim.gameMode } : {}),
           session,
           paused: Boolean(this._isPaused()),
           gameOver: Boolean(sim.gameOver),
@@ -2614,6 +2832,7 @@ export class WebMcpBridge {
           ...(doomsday ? { doomsday } : {}),
           ...(nomadic ? { nomadic } : {}),
           ...(monolithSiege ? { monolithSiege } : {}),
+          ...(gauntlet ? { gauntlet } : {}),
           teams: (sim.teams || []).map((t) => ({
             id: t.id,
             faction: t.faction,
@@ -4543,6 +4762,7 @@ export class WebMcpBridge {
       getDoomsday: (sim, team) => buildDoomsdayWebMcpSummary(sim, team, this._ignoreFog()),
       getNomadic: (sim, team) => buildNomadicWebMcpSummary(sim, team, this._ignoreFog()),
       getMonolithSiege: (sim, team) => buildMonolithSiegeWebMcpSummary(sim, team, this._ignoreFog()),
+      getGauntlet: (sim, team) => buildGauntletWebMcpSummary(sim, team, this._ignoreFog()),
       runCommand: (cmd, payload, summary) => this._runCommand(cmd, payload, summary),
     });
     const chatTools = buildChatTools(this._chatLobbyContext());

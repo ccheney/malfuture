@@ -9,6 +9,7 @@
 
 import type {
   DoomsdayWebMcpSummary,
+  GauntletWebMcpSummary,
   MonolithSiegeWebMcpSummary,
   NomadicWebMcpSummary,
   VisibleSnapshot,
@@ -54,6 +55,7 @@ export interface TacticalToolContext {
   getDoomsday?: (sim: WebMcpSimLike, localTeam: number) => DoomsdayWebMcpSummary | null;
   getNomadic?: (sim: WebMcpSimLike, localTeam: number) => NomadicWebMcpSummary | null;
   getMonolithSiege?: (sim: WebMcpSimLike, localTeam: number) => MonolithSiegeWebMcpSummary | null;
+  getGauntlet?: (sim: WebMcpSimLike, localTeam: number) => GauntletWebMcpSummary | null;
   runCommand: (cmd: string, payload: Record<string, unknown>, summary: string) => Promise<CommandOutcomeLike>;
 }
 
@@ -98,19 +100,21 @@ export function buildTacticalSnapshot(ctx: TacticalToolContext, sim: WebMcpSimLi
   const isDoomsday = sim.gameMode === 'superweapon_race';
   const isNomadic = sim.gameMode === 'nomadic_mcv';
   const isMonolith = sim.gameMode === 'monolith_siege';
+  const isGauntlet = sim.gameMode === 'tactical_gauntlet';
   const waveSurvival =
     isSiege && typeof ctx.getWaveSurvival === 'function' ? ctx.getWaveSurvival(sim, localTeam) : null;
   const doomsday = isDoomsday && typeof ctx.getDoomsday === 'function' ? ctx.getDoomsday(sim, localTeam) : null;
   const nomadic = isNomadic && typeof ctx.getNomadic === 'function' ? ctx.getNomadic(sim, localTeam) : null;
   const monolithSiege =
     isMonolith && typeof ctx.getMonolithSiege === 'function' ? ctx.getMonolithSiege(sim, localTeam) : null;
+  const gauntlet = isGauntlet && typeof ctx.getGauntlet === 'function' ? ctx.getGauntlet(sim, localTeam) : null;
 
   return {
     ok: true,
     localTeam,
     match: {
       mapId: snap.mapId,
-      ...(isSiege || isDoomsday || isNomadic || isMonolith ? { gameMode: sim.gameMode } : {}),
+      ...(isSiege || isDoomsday || isNomadic || isMonolith || isGauntlet ? { gameMode: sim.gameMode } : {}),
       timeSec: snap.time,
       tick: snap.tick,
       paused: Boolean(ctx.isPaused()),
@@ -124,6 +128,7 @@ export function buildTacticalSnapshot(ctx: TacticalToolContext, sim: WebMcpSimLi
     ...(doomsday ? { doomsday } : {}),
     ...(nomadic ? { nomadic } : {}),
     ...(monolithSiege ? { monolithSiege } : {}),
+    ...(gauntlet ? { gauntlet } : {}),
     economy: {
       credits: Math.floor(ts?.credits ?? 0),
       alloy: Math.floor(ts?.alloy ?? 0),
