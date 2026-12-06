@@ -633,6 +633,9 @@ export const combatDamageMethods = {
       this._dropWreckageScrap(building.x, building.z, Math.max(12, Math.round(def.alloyCost * 0.15)));
     }
     this.relics?.releaseFromBuilding?.(building, 'destroyed');
+    if (this.tacticalGauntlet?.active) {
+      this.tacticalGauntlet.onPowerGridChanged?.();
+    }
     if (
       attacker &&
       attacker.team !== undefined &&

@@ -1143,7 +1143,7 @@ export class StrategySystem {
       }
 
       const ts = this.sim?.teams?.[b.team];
-      const online = !b.poweredOff && !ts?.lowPower && (b.empTimer || 0) <= 1.5;
+      const online = !b.poweredOff && !b.lowPower && !ts?.lowPower && (b.empTimer || 0) <= 1.5;
       let remDt = dt;
       if (dome.rechargeDelay > 0) {
         const used = Math.min(remDt, dome.rechargeDelay);
@@ -1194,7 +1194,7 @@ export class StrategySystem {
       if (!this._isAlly(dome.team, buildingOrUnit.team)) continue;
       const b = bMap ? bMap.get(dome.buildingId) : buildings.find((item) => item && item.id === dome.buildingId);
       if (!b || b.type !== 'aegis_dome' || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
-      if (b.poweredOff || (b.empTimer || 0) > 1.5) continue;
+      if (b.poweredOff || b.lowPower || (b.empTimer || 0) > 1.5) continue;
       if (
         this.sim?.gameMode === 'superweapon_race' &&
         b.requiresPower !== false &&

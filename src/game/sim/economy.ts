@@ -243,8 +243,13 @@ export const economyMethods = {
       produced += this.strategy?.getTeamPowerBonus?.(t) || 0;
       ts.powerProduced = produced;
       ts.powerConsumed = consumed;
-      ts.lowPower = consumed > produced;
-      ts.powerFactor = ts.lowPower ? 0.5 : 1.0;
+      if (this.tacticalGauntlet?.active && this.tacticalGauntlet.managesTeamPowerGrid(t)) {
+        ts.lowPower = false;
+        ts.powerFactor = 1.0;
+      } else {
+        ts.lowPower = consumed > produced;
+        ts.powerFactor = ts.lowPower ? 0.5 : 1.0;
+      }
       ts.storageCap = storage;
       ts.alloyStorageCap = alloyStorage;
     }

@@ -1105,6 +1105,7 @@ export const netSnapshotApplyMethods = {
     if (snap.sleepers) this.sleepers?.applyNet?.(snap.sleepers);
     if (snap.hazards) this.hazards?.applyNet?.(snap.hazards);
     if (snap.strategy) this.strategy?.applyNet?.(snap.strategy);
+    if (this.tacticalGauntlet?.active) this.tacticalGauntlet.syncBuildingBlackoutFlags?.();
 
     if (Array.isArray(snap.reconZones)) {
       this.reconZones = snap.reconZones.map((rz) => ({ ...(rz as unknown as SimReconZone) }));

@@ -1263,6 +1263,13 @@ export const TACTICAL_GAUNTLET_CONFIG = {
   },
   loadoutOrder: ['combined_arms', 'stealth_specops', 'heavy_breacher'] as readonly GauntletLoadoutId[],
   loadouts: GAUNTLET_LOADOUTS,
+  encounterDefaults: {
+    sectorRadius: 32,
+    leashRadius: 40,
+    alarmDurationSec: 4.5,
+    skydropDelaySec: 1.5,
+    contactHoldSec: 2.5,
+  },
 } as const;
 
 export function normalizeGauntletLoadoutId(raw: unknown): GauntletLoadoutId {
@@ -1413,6 +1420,14 @@ export function normalizeGauntletCheckpoint(
   if (typeof raw.reachedByTeam === 'number' || raw.reachedByTeam === null) cp.reachedByTeam = raw.reachedByTeam;
   if (typeof raw.sectorId === 'string') cp.sectorId = raw.sectorId;
   if (typeof raw.reinforcementType === 'string') cp.reinforcementType = raw.reinforcementType;
+  if (Array.isArray(raw.reinforcementSquad)) {
+    const clean = raw.reinforcementSquad.filter((s): s is string => typeof s === 'string' && s.length > 0);
+    if (clean.length > 0) cp.reinforcementSquad = clean;
+  }
+  if (raw.grantNanoKit !== undefined) cp.grantNanoKit = Boolean(raw.grantNanoKit);
+  if (typeof raw.skydropDelaySec === 'number' && Number.isFinite(raw.skydropDelaySec) && raw.skydropDelaySec > 0) {
+    cp.skydropDelaySec = raw.skydropDelaySec;
+  }
   return cp;
 }
 
