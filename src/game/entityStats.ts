@@ -767,7 +767,7 @@ export function getEntityInspectorData(
         empty: 'EMPTY PAD',
         building_rocket: 'BUILDING STARSHIP',
         rocket_ready: 'STARSHIP READY',
-        building_sat: 'LOADING STARLINK',
+        building_sat: 'LOADING STARSHIELD',
         ready_to_launch: 'ARMED FOR LAUNCH',
         launching: 'FLIGHT ACTIVE',
       };

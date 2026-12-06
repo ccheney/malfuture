@@ -4,7 +4,7 @@ import { WORLD_SIZE } from '../src/engine/math.js';
 import { SIM_DT, LAUNCHPAD_CONFIG, BUILDINGS, getDefShort } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
-import { getStarlinkPositions } from '../src/game/sim/buildingsAndPowers.js';
+import { getStarshieldPositions } from '../src/game/sim/buildingsAndPowers.js';
 import {
   CARRIAGE,
   LAUNCHPAD_STACK,
@@ -177,7 +177,7 @@ test('Orbital Launchpad reusable two-stage Starship: stack once, payload per lau
     milestones.deploy.downrange >= 14 && milestones.deploy.downrange <= 18,
     `Deployment 14 to 18 units downrange (got ${milestones.deploy.downrange.toFixed(2)})`
   );
-  assert.equal(milestones.deploy.active, true, 'Starlink pass 1 starts at deployment');
+  assert.equal(milestones.deploy.active, true, 'Starshield pass 1 starts at deployment');
   assert.equal(milestones.deploy.passes, LAUNCHPAD_CONFIG.maxPasses);
   assert.ok(milestones.boosterCatch.age >= 12.8 && milestones.boosterCatch.age <= 13.0, 'Booster caught at 12.9 s');
   assert.ok(Math.abs(milestones.boosterOnMount.age - 14.0) <= TICK_TOL);
@@ -224,7 +224,7 @@ test('Orbital Launchpad reusable two-stage Starship: stack once, payload per lau
   assert.equal(pad.flightCount, 2, 'Repeat launch increments flightCount to 2');
 });
 
-test('Orbital Launchpad natural Starlink run: pass 1 to the edge, gap, final pass ends at 75% and burns up inside the map', () => {
+test('Orbital Launchpad natural Starshield run: pass 1 to the edge, gap, final pass ends at 75% and burns up inside the map', () => {
   const { sim, pad } = padSim();
   armNaturally(sim, pad);
   const sat = sim.orbitalSats[0];
@@ -266,7 +266,7 @@ test('Orbital Launchpad natural Starlink run: pass 1 to the edge, gap, final pas
 
   // The 5 burn-up satellites start where the 5 live satellites were at 75%
   const [sx, sz, ex, ez, passIndex] = finalLane;
-  const live = getStarlinkPositions({
+  const live = getStarshieldPositions({
     ...sat,
     startX: sx,
     startZ: sz,

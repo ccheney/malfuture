@@ -7,7 +7,7 @@
 import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE, getPalette } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
-import { getStarlinkPositions } from '../../game/sim/buildingsAndPowers.js';
+import { getStarshieldPositions } from '../../game/sim/buildingsAndPowers.js';
 import { LAUNCHPAD_STACK } from '../../game/launchpadStack.js';
 import { VERTEX_STRIDE_FLOATS, setStaticSampler } from '../gl.js';
 import { getRememberedSalvageNode, getRememberedScrapField } from '../../game/fogMemory.js';
@@ -42,9 +42,9 @@ function strVal(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
 }
 
-const STARLINK_GLINT_COL: RgbTuple = [0.85, 0.99, 1.0];
-const STARLINK_WING_COL: RgbTuple = [0.16, 0.72, 1.0];
-const STARLINK_LASER_COL: RgbTuple = [0.25, 0.96, 1.0];
+const STARSHIELD_GLINT_COL: RgbTuple = [0.85, 0.99, 1.0];
+const STARSHIELD_WING_COL: RgbTuple = [0.16, 0.72, 1.0];
+const STARSHIELD_LASER_COL: RgbTuple = [0.25, 0.96, 1.0];
 const FLAME_CORE_COL: RgbTuple = [1.0, 0.94, 0.72];
 const FLAME_OUTER_COL: RgbTuple = [1.0, 0.48, 0.12];
 const VACUUM_CORE_COL: RgbTuple = [0.76, 0.96, 1.0];
@@ -622,7 +622,7 @@ export const fxPrimitivesMethods = {
 
     const sy = this.sampleTerrainHeight(sat.x, sat.z) + 0.18;
 
-    // 1. Oriented Mode 15 LEO Starlink Phased-Array SAR Swath on ground (U = cross-track, V = along-track)
+    // 1. Oriented Mode 15 LEO Starshield Phased-Array SAR Swath on ground (U = cross-track, V = along-track)
     const vm = PALETTE.vitrix.voltaicMid;
     this._pushFxQuadRaw(
       sat.x - perpX * hw - dirX * hl,
@@ -723,12 +723,12 @@ export const fxPrimitivesMethods = {
       1
     );
 
-    // 4. High-altitude 5-node Starlink orbital train + solar wings + optical laser links
+    // 4. High-altitude 5-node Starshield orbital train + solar wings + optical laser links
     const satAltY = sy + 26.0;
-    const glintCol = STARLINK_GLINT_COL;
-    const wingCol = STARLINK_WING_COL;
-    const laserCol = STARLINK_LASER_COL;
-    const nodes = getStarlinkPositions({
+    const glintCol = STARSHIELD_GLINT_COL;
+    const wingCol = STARSHIELD_WING_COL;
+    const laserCol = STARSHIELD_LASER_COL;
+    const nodes = getStarshieldPositions({
       x: sat.x,
       z: sat.z,
       progress: prog,
@@ -764,7 +764,7 @@ export const fxPrimitivesMethods = {
           1
         );
       }
-      // Twin Starlink solar-array wing panels
+      // Twin Starshield solar-array wing panels
       const wingSpan = 1.65;
       const wingChord = 0.34;
       this._pushFxQuadRaw(
@@ -1152,7 +1152,7 @@ export const fxPrimitivesMethods = {
           );
         }
 
-        // 5 glowing Starlink payload pods visibly ejected near apogee (T+9.5..12.2s)
+        // 5 glowing Starshield payload pods visibly ejected near apogee (T+9.5..12.2s)
         if (age >= 9.5 && age <= 12.2 && r.ship) {
           const deployU = clamp((age - 9.5) / 2.7, 0, 1);
           const ux = numVal(r.dirX, Math.SQRT1_2);
@@ -1760,7 +1760,7 @@ export const fxPrimitivesMethods = {
       this._pushRadarContactPings(sim, zx, zz, zr, time * sweepSpeed + sweepPhase, camera);
     }
 
-    // Orbiting LEO Starlink Constellation Phased-Array SAR Swath + Contact Pings
+    // Orbiting LEO Starshield Constellation Phased-Array SAR Swath + Contact Pings
     const orbitalSats = sim?.orbitalSats || (sim?.orbitalSat ? [sim.orbitalSat] : []);
     for (let sIdx = 0; sIdx < orbitalSats.length; sIdx++) {
       const sat = orbitalSats[sIdx];

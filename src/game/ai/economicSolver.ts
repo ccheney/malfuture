@@ -1462,7 +1462,7 @@ export class AIEconomicSolver {
         reason = 'rate_alloy_initial';
       } else if (!hasLaunchpad && hasRadarComplete && this.sim?.hasPrereqs?.(this.team, BUILDINGS.launchpad.prereq)) {
         desired = 'launchpad';
-        reason = 'doomsday_starlink_launchpad';
+        reason = 'doomsday_starshield_launchpad';
       } else if (!hasTech && hasFactory && hasRadarComplete) {
         desired = 'tech';
         reason = 'doomsday_tier3_tech';

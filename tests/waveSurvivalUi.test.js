@@ -350,7 +350,7 @@ test('Minimap renders Breach Portals, directional telegraphs, THR/TRN lenses, an
       wave: 5,
       threatClass: 'armor',
       waveFaction: 'ironbloom',
-      // Even if snapshot carries compositionPreview, UI must gate it without Radar / Overwatch / Starlink
+      // Even if snapshot carries compositionPreview, UI must gate it without Radar / Overwatch / Starshield
       compositionPreview: [
         { unitType: 'tank', count: 6, veterancy: 1 },
         { unitType: 'flamer', count: 4 },
@@ -358,7 +358,7 @@ test('Minimap renders Breach Portals, directional telegraphs, THR/TRN lenses, an
     },
   });
 
-  // Strict intel gating: false with no radar/overwatch/starlink
+  // Strict intel gating: false with no radar/overwatch/starshield
   assert.equal(hasSiegeWaveIntel(simNoIntel, 0, false), false);
   const lockedView = getWaveTrackerViewState(simNoIntel, 0, false);
   assert.equal(lockedView.telegraphBanner.visible, true);
@@ -396,13 +396,13 @@ test('Minimap renders Breach Portals, directional telegraphs, THR/TRN lenses, an
   });
   assert.equal(hasSiegeWaveIntel(simOverwatch, 0, false), true);
 
-  // 3) Active Starlink pass unlocks composition
-  const simStarlink = makeSiegeSimMock({
+  // 3) Active Starshield pass unlocks composition
+  const simStarshield = makeSiegeSimMock({
     sim: {
       orbitalSats: [{ active: true }],
     },
   });
-  assert.equal(hasSiegeWaveIntel(simStarlink, 0, false), true);
+  assert.equal(hasSiegeWaveIntel(simStarshield, 0, false), true);
 
   // Hit-testing Breach Portals on minimap
   const hit = hitTestBreachPortal(simNoIntel, 342, 42);

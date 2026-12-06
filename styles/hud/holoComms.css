@@ -212,8 +212,28 @@ body.has-command-bar .holo-comms-panel {
   min-width: 0;
 }
 
-/* Holographic Scanline Overlay */
-#holo-comms-panel::before,
+/* Inner plate. `.pl` paints --ln (the faction tint) as its background and relies on ::before, inset
+   1px, for the dark fill, so the tint shows only as the border. Keep that fill here, faction-tinted
+   and under faint scanlines: without it the whole card and its log paint solid faction color. */
+#holo-comms-panel::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  clip-path: inherit;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(var(--holo-accent-rgb), 0.06) 0px,
+      rgba(var(--holo-accent-rgb), 0.06) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, var(--holo-bg), rgba(4, 7, 12, 0.96) 70%), #05080d;
+}
+
+/* Holographic Scanline Overlay (portrait viewport) */
 .holo-comms-scanlines {
   content: '';
   position: absolute;

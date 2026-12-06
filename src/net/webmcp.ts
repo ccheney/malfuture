@@ -1140,7 +1140,7 @@ function notVisibleError(what: string, id: unknown): string {
  * Strict FoW / Radar Recon gate for Siege Protocol wave composition previews (#189).
  * Composition preview is revealed only when `ignoreFog` / `localTeam < 0` applies, or when
  * `localTeam` (or an allied, non-defeated defender) has an operational Radar, owns an
- * Overwatch Spire, or has an active Starlink pass.
+ * Overwatch Spire, or has an active Starshield pass.
  */
 export function hasSiegeWaveIntelForWebMcp(
   sim: WebMcpSimLike | null | undefined,

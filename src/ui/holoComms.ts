@@ -57,6 +57,8 @@ export interface HoloCommsState {
   captionsEnabled: boolean;
   logOpen: boolean;
   captionCount: number;
+  /** Entries logged since the log was last open: the COMMS chip badge. */
+  captionUnread: number;
 }
 
 export interface CaptionHistoryEntry {
@@ -481,6 +483,10 @@ export class HoloCommsController {
   logOpen: boolean;
   captionHistory: CaptionHistoryEntry[];
   private _captionSeq: number;
+  /** Entries logged while the log was closed; opening the log reads them. */
+  private _captionUnread: number;
+  /** Match clock in seconds for log timestamps; null falls back to the wall clock. */
+  private _clockSource: (() => number | null | undefined) | null;
   ctx: CanvasRenderingContext2D | null;
   titleEl: HTMLElement | null;
   subtitleEl: HTMLElement | null;
@@ -561,6 +567,8 @@ export class HoloCommsController {
     this.logOpen = false;
     this.captionHistory = [];
     this._captionSeq = 0;
+    this._captionUnread = 0;
+    this._clockSource = null;
 
     this._reducedMotion = false;
     this._reducedMotionOverride = null;
@@ -612,6 +620,8 @@ export class HoloCommsController {
   toggleCaptionLog(open?: boolean): boolean {
     const next = open === undefined ? !this.logOpen : Boolean(open);
     this.logOpen = next;
+    // Opening the log reads every entry; the history itself stays until the match resets.
+    if (next) this._captionUnread = 0;
     this._syncCaptionLogUi();
     this._emitState();
     return this.logOpen;
@@ -619,8 +629,14 @@ export class HoloCommsController {
 
   clearCaptionHistory(): void {
     this.captionHistory = [];
+    this._captionUnread = 0;
     this._syncCaptionLogUi();
     this._emitState();
+  }
+
+  /** Timestamps log entries with the match clock (seconds) instead of the wall clock. */
+  setClockSource(source: (() => number | null | undefined) | null): void {
+    this._clockSource = typeof source === 'function' ? source : null;
   }
 
   setAudioEngine(audio: HoloCommsAudioLike | null): void {
@@ -701,6 +717,17 @@ export class HoloCommsController {
   }
 
   private _formatCaptionTime(): string {
+    let matchSec: number | null = null;
+    try {
+      const raw = this._clockSource?.();
+      if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) matchSec = raw;
+    } catch {
+      matchSec = null;
+    }
+    if (matchSec !== null) {
+      const t = Math.floor(matchSec);
+      return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+    }
     const d = new Date();
     const mm = String(d.getMinutes()).padStart(2, '0');
     const ss = String(d.getSeconds()).padStart(2, '0');
@@ -728,15 +755,24 @@ export class HoloCommsController {
     if (this.captionHistory.length > 40) {
       this.captionHistory.shift();
     }
+    if (!(this.logOpen && this.captionsEnabled)) {
+      this._captionUnread = Math.min(this.captionHistory.length, (this._captionUnread || 0) + 1);
+    }
     this._syncCaptionLogUi();
   }
 
   private _syncCaptionLogUi(): void {
     const showControls = this.captionsEnabled && this.captionHistory.length > 0;
     if (this.chipLogBtnEl) {
+      const unread = this.logOpen ? 0 : this._captionUnread || 0;
       this.chipLogBtnEl.hidden = !showControls;
       this.chipLogBtnEl.setAttribute?.('aria-pressed', String(this.logOpen));
-      this.chipLogBtnEl.textContent = this.logOpen ? 'COMMS ▾' : `COMMS (${this.captionHistory.length})`;
+      this.chipLogBtnEl.setAttribute?.(
+        'aria-label',
+        unread > 0 ? `Toggle comms caption history, ${unread} unread` : 'Toggle comms caption history'
+      );
+      this.chipLogBtnEl.classList?.toggle?.('has-unread', unread > 0);
+      this.chipLogBtnEl.textContent = this.logOpen ? 'COMMS ▾' : unread > 0 ? `COMMS (${unread})` : 'COMMS';
     }
     if (this.logBtnEl) {
       this.logBtnEl.hidden = !this.captionsEnabled;
@@ -1792,6 +1828,7 @@ export class HoloCommsController {
       captionsEnabled: this.captionsEnabled,
       logOpen: this.logOpen,
       captionCount: this.captionHistory.length,
+      captionUnread: this.logOpen ? 0 : this._captionUnread || 0,
     };
   }
 

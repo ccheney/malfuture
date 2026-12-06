@@ -34,7 +34,7 @@ import {
   normalizeNomadicConfig,
   normalizeGauntletConfig,
 } from '../game/config.js';
-import { evaluateGauntletMedal, isGauntletCombatOrSpecialistUnit } from '../game/tacticalGauntletSystem.js';
+import { evaluateGauntletMedal, isArmyUnit, isGauntletCombatOrSpecialistUnit } from '../game/tacticalGauntletSystem.js';
 import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
 import {
   DEFAULT_KEYBINDS,
@@ -227,7 +227,7 @@ export function getWaveTrackerViewState(
   const compText = showTelegraph
     ? intelUnlocked && Array.isArray(snap.compositionPreview) && snap.compositionPreview.length > 0
       ? formatWaveCompositionPreview(snap.compositionPreview, snap.waveFaction)
-      : 'INTEL LOCKED · RADAR / OVERWATCH / STARLINK REQ'
+      : 'INTEL LOCKED · RADAR / OVERWATCH / STARSHIELD REQ'
     : '';
 
   return {
@@ -3069,6 +3069,7 @@ export class HUDController {
     this._initStaticChrome();
     this._initDynamicInspectorControls();
     this._initMultiplayerChrome();
+    this._initStatusChipsClearance();
     this._bindEvents();
     this._bindNativePopovers();
     this._rebuildTabGrid('structures');
@@ -3238,6 +3239,7 @@ export class HUDController {
       pill.id = 'hud-mp-status-pill';
       pill.className = 'ch hud-mp-status-pill';
       pill.hidden = true;
+      pill.style.display = 'none';
       strip.appendChild(pill);
       this._mpStatusEl = pill;
 
@@ -3247,8 +3249,10 @@ export class HUDController {
       reconnectBtn.className = 'ch hud-mp-reconnect-btn';
       reconnectBtn.textContent = 'RECONNECT';
       reconnectBtn.hidden = true;
+      // `.ch` sets display:inline-flex, which beats the [hidden] attribute: start with display:none
+      // so offline and AI matches never show it.
       reconnectBtn.style.cssText =
-        'cursor:pointer;margin-left:4px;padding:2px 8px;border:1px solid rgba(126,249,255,0.65);background:rgba(12,30,44,0.92);color:#7ef9ff;font-weight:700;letter-spacing:0.06em;';
+        'display:none;cursor:pointer;margin-left:4px;padding:2px 8px;border:1px solid rgba(126,249,255,0.65);background:rgba(12,30,44,0.92);color:#7ef9ff;font-weight:700;letter-spacing:0.06em;';
       reconnectBtn.addEventListener('click', () => {
         this.cb.onUiClick?.();
         this.cb.onReconnect?.();
@@ -3277,9 +3281,12 @@ export class HUDController {
 
       const feed = document.createElement('div');
       feed.id = 'hud-mp-chat-feed';
+      // Newest line sits at the bottom; when lines overflow, the oldest clip at the top and
+      // _fitChatFeed drops them, so the latest message is always readable in full.
       feed.style.cssText = [
         'display:flex',
         'flex-direction:column',
+        'justify-content:flex-end',
         'gap:3px',
         'max-height:142px',
         'overflow:hidden',
@@ -3377,9 +3384,10 @@ export class HUDController {
         this._mpStatusEl.hidden = true;
         this._mpStatusEl.style.display = 'none';
       }
-      if (this._mpReconnectBtn && !this._mpReconnectBtn.hidden) {
+      if (this._mpReconnectBtn) {
         this._mpReconnectBtn.hidden = true;
         this._mpReconnectBtn.style.display = 'none';
+        this._domCache.mpShowReconnect = false;
       }
       return;
     }
@@ -3463,6 +3471,7 @@ export class HUDController {
         e.stopPropagation();
         line.dataset.showTranslated = line.dataset.showTranslated === '0' ? '1' : '0';
         this._renderHudChatLine(line);
+        this._fitChatFeed();
         this._scheduleChatFade();
       });
       line.appendChild(pill);
@@ -3516,6 +3525,7 @@ export class HUDController {
     while (this._chatFeed.children.length > 6) {
       (this._chatFeed.firstChild as ChildNode | null)?.remove?.();
     }
+    this._fitChatFeed();
 
     this._chatRoot.style.opacity = '1';
     this._scheduleChatFade();
@@ -3544,11 +3554,28 @@ export class HUDController {
     targetLine.dataset.targetLang = String(patch.targetLang || targetLine.dataset.targetLang || 'EN');
     targetLine.dataset.showTranslated = '1';
     this._renderHudChatLine(targetLine);
+    this._fitChatFeed();
     if (this._chatRoot) {
       this._chatRoot.style.opacity = '1';
     }
     this._scheduleChatFade();
     return true;
+  }
+
+  /** Drops the oldest chat lines until the rest fit the feed, so no line shows cut off. */
+  _fitChatFeed(): void {
+    const feed = this._chatFeed;
+    if (!feed || typeof feed.clientHeight !== 'number') return;
+    const limit = feed.clientHeight;
+    if (!(limit > 0)) return;
+    while (feed.children.length > 1) {
+      const first = feed.firstElementChild as HTMLElement | null;
+      const last = feed.lastElementChild as HTMLElement | null;
+      if (!first || !last) break;
+      const contentHeight = last.offsetTop + last.offsetHeight - first.offsetTop;
+      if (!(contentHeight > limit + 1)) break;
+      first.remove();
+    }
   }
 
   _scheduleChatFade(): void {
@@ -3631,6 +3658,36 @@ export class HUDController {
         root.style.setProperty('--inspector-card-h', `${h}px`);
       }).observe(card);
     }
+  }
+
+  /**
+   * The status chips (left 12px) and the mode pill column `#top-left-hud` share the row under the
+   * top bar. Online play adds the link pill (and Reconnect), perf relief adds AUTO-TUNE and long
+   * weather labels widen the row, so when the chips reach into a column that shows a pill, the
+   * column drops below the chips instead of covering them.
+   */
+  _initStatusChipsClearance(): void {
+    if (typeof document === 'undefined' || typeof window === 'undefined' || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const chips = document.getElementById('hud-status-chips');
+    const column = document.getElementById('top-left-hud');
+    if (!chips || !column) return;
+    const fit = (): void => {
+      column.style.removeProperty('top');
+      const c = chips.getBoundingClientRect();
+      const t = column.getBoundingClientRect();
+      if (c.width <= 0 || c.height <= 0 || t.height <= 0) return;
+      const overlaps = c.right + 8 > t.left && c.left < t.right && c.top < t.bottom && c.bottom > t.top;
+      if (!overlaps) return;
+      // `top` is scaled by the column's own zoom (--hud-scale), so convert back from viewport px.
+      const zoom = Number.parseFloat(getComputedStyle(column).zoom) || 1;
+      column.style.top = `${Math.ceil((c.bottom + 8) / zoom)}px`;
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(chips);
+    ro.observe(column);
+    window.addEventListener('resize', fit);
   }
 
   _bindEvents(): void {
@@ -5092,7 +5149,7 @@ export class HUDController {
         const curPass = Math.max(1, maxPasses - passesLeft + 1);
         const passDenom = passesLeft <= 1 ? LAUNCHPAD_CONFIG.finalPassBurnupProgress : 1.0;
         const pct = Math.min(100, Math.round(((sat.progress || 0) / Math.max(0.05, passDenom)) * 100));
-        satTxt = `STARLINK ${curPass}/${maxPasses} · ${pct}%`;
+        satTxt = `STARSHIELD ${curPass}/${maxPasses} · ${pct}%`;
       } else if (hasBurnup) {
         satTxt = 'SAT DEORBITING';
       } else if (passesLeft > 0) {
@@ -5142,10 +5199,12 @@ export class HUDController {
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     let harvCount = 0;
     let armyCount = 0;
+    const gameMode = (sim as { gameMode?: string }).gameMode;
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam) continue;
       if (u.type === 'harvester') harvCount++;
-      else armyCount++;
+      // Same rule as the F2 select: salvage crawlers, engineers and MCVs are not army.
+      else if (isArmyUnit(u, gameMode)) armyCount++;
     }
     this._setText('harvCount', this.harvCountEl, String(harvCount));
     this._setText('armyCount', this.armyCountEl, String(armyCount));
@@ -7572,7 +7631,7 @@ export class HUDController {
                 st === 'building_rocket'
                   ? `BUILDING STARSHIP STACK · ${activeLaunchpadCtrl.pct}%`
                   : st === 'building_sat'
-                    ? `LOADING ${LAUNCHPAD_CONFIG.satCount} STARLINK SATS · ${activeLaunchpadCtrl.pct}%`
+                    ? `LOADING ${LAUNCHPAD_CONFIG.satCount} STARSHIELD SATS · ${activeLaunchpadCtrl.pct}%`
                     : `${phaseLabel} · ${activeLaunchpadCtrl.pct}%`;
               const track = document.createElement('div');
               track.className = 'yard-upgrade-track';
@@ -7591,14 +7650,14 @@ export class HUDController {
               bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
               const titleSp = document.createElement('span');
               titleSp.className = 'yard-upg-title';
-              titleSp.textContent = `BUILD ${LAUNCHPAD_CONFIG.satCount} STARLINK SATS (${LAUNCHPAD_CONFIG.satTime}s)`;
+              titleSp.textContent = `BUILD ${LAUNCHPAD_CONFIG.satCount} STARSHIELD SATS (${LAUNCHPAD_CONFIG.satTime}s)`;
               const costSp = document.createElement('span');
               costSp.className = 'yard-upg-cost';
               costSp.textContent = `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY`;
               bt.append(titleSp, costSp);
               bt.disabled = !activeLaunchpadCtrl.canAfford;
               bt.title = activeLaunchpadCtrl.canAfford
-                ? 'Load 5 Starlink recon satellites into Starship payload bay'
+                ? 'Load 5 Starshield recon satellites into Starship payload bay'
                 : `Requires $${activeLaunchpadCtrl.cost} VTX and ${activeLaunchpadCtrl.alloy} Alloy`;
               bt.addEventListener('click', () =>
                 this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'build_sat')
@@ -7620,7 +7679,7 @@ export class HUDController {
               bt.append(titleSp, costSp);
               bt.disabled = !activeLaunchpadCtrl.canAfford;
               bt.title = activeLaunchpadCtrl.canAfford
-                ? 'Launch Starship into LEO to deploy Starlink and catch both stages via Mechazilla'
+                ? 'Launch Starship into LEO to deploy Starshield and catch both stages via Mechazilla'
                 : `Requires $${activeLaunchpadCtrl.cost} VTX and ${activeLaunchpadCtrl.alloy} Alloy`;
               bt.addEventListener('click', () => this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'launch'));
               this._expActionsEl.appendChild(bt);
@@ -7645,7 +7704,7 @@ export class HUDController {
           st === 'building_rocket'
             ? `BUILDING STARSHIP STACK · ${activeLaunchpadCtrl.pct}%`
             : st === 'building_sat'
-              ? `LOADING ${LAUNCHPAD_CONFIG.satCount} STARLINK SATS · ${activeLaunchpadCtrl.pct}%`
+              ? `LOADING ${LAUNCHPAD_CONFIG.satCount} STARSHIELD SATS · ${activeLaunchpadCtrl.pct}%`
               : `${phaseLabel} · ${activeLaunchpadCtrl.pct}%`;
         this._launchpadProgFillEl.style.width = `${activeLaunchpadCtrl.pct}%`;
       }

@@ -350,7 +350,7 @@ function updateStarshipMissionKinematics(
       ship.throttle = t < 9.2 ? 0.95 : 0.25;
       ship.flameKind = 'vacuum_cyan';
     } else if (t < 11.5) {
-      // Level off near apogee & visibly eject 5 Starlink satellites
+      // Level off near apogee & visibly eject 5 Starshield satellites
       const u = smoothstep01(9.5, 11.5, t);
       const dr = lerp(16.5, 17.5, u);
       const alt = 38.0 - 1.2 * u * u;
@@ -498,14 +498,14 @@ function updateStarshipMissionKinematics(
   return { catchCarriageY, catchArmClose, events, completed, aborted };
 }
 
-export interface StarlinkNode {
+export interface StarshieldNode {
   index: number;
   x: number;
   z: number;
   t: number;
 }
 
-export function getStarlinkPositions(sat: Partial<SimOrbitalSat> | null | undefined): StarlinkNode[] {
+export function getStarshieldPositions(sat: Partial<SimOrbitalSat> | null | undefined): StarshieldNode[] {
   if (!sat) return [];
   const sx = sat.startX ?? sat.x ?? 0;
   const sz = sat.startZ ?? sat.z ?? 0;
@@ -528,7 +528,7 @@ export function getStarlinkPositions(sat: Partial<SimOrbitalSat> | null | undefi
       baseProg = 0;
     }
   }
-  const out: StarlinkNode[] = [];
+  const out: StarshieldNode[] = [];
   for (let i = 0; i < count; i++) {
     // Sleek LEO orbital string-of-pearls train with narrow alternating echelon separation
     const t = clamp(baseProg - i * 0.024, 0, 1);
@@ -1097,7 +1097,7 @@ export const buildingsAndPowersMethods = {
       this.pushAudioEvent('rocket_launch', { team, x: b.x, z: b.z });
       this._emitAudioEvent({ kind: 'rocket_launch', faction: this._getTeamFactionId(team), wx: b.x, wz: b.z });
       if (team === (this.localTeam ?? 0)) {
-        this.pushAlertPing('recon', b.x, b.z, 'STARSHIP LAUNCHED — STARLINK DEPLOYING', 'rocket_launch');
+        this.pushAlertPing('recon', b.x, b.z, 'STARSHIP LAUNCHED — STARSHIELD DEPLOYING', 'rocket_launch');
         this.popups.push({
           text: 'LIFTOFF! STARSHIP STACK ASCENDING',
           x: b.x,
@@ -1125,7 +1125,7 @@ export const buildingsAndPowersMethods = {
       const hasSatLink = this.teams[t]?.research?.has('upg_sat_optics');
       const lanes = sat.lanes && sat.lanes.length > 0 ? sat.lanes : this._buildTeamOrbitalLanes(t);
 
-      // 1. Advance two-stage Starship liftoff, hot-stage separation, Starlink deploy & Mechazilla catches
+      // 1. Advance two-stage Starship liftoff, hot-stage separation, Starshield deploy & Mechazilla catches
       if (Array.isArray(sat.launchingRockets) && sat.launchingRockets.length > 0) {
         for (let rIdx = sat.launchingRockets.length - 1; rIdx >= 0; rIdx--) {
           const r = sat.launchingRockets[rIdx];
@@ -1211,11 +1211,11 @@ export const buildingsAndPowersMethods = {
                   'recon',
                   r.ship.x,
                   r.ship.z,
-                  'STARLINK DEPLOYED — ORBITAL SWEEP ONLINE',
+                  'STARSHIELD DEPLOYED — ORBITAL SWEEP ONLINE',
                   'sat_deploy'
                 );
                 this.popups.push({
-                  text: 'STARLINK ARRAY DEPLOYED!',
+                  text: 'STARSHIELD ARRAY DEPLOYED!',
                   x: r.ship.x,
                   y: r.ship.y + 2.8,
                   z: r.ship.z,
@@ -1348,7 +1348,7 @@ export const buildingsAndPowersMethods = {
         }
       }
 
-      // 2. Advance active Starlink pass or inter-pass gap (only while passesRemaining > 0)
+      // 2. Advance active Starshield pass or inter-pass gap (only while passesRemaining > 0)
       if (sat.active) {
         const isFinalPass = (sat.passesRemaining || 1) <= 1;
         const passEnd = isFinalPass ? LAUNCHPAD_CONFIG.finalPassBurnupProgress : 1.0;
@@ -1368,7 +1368,7 @@ export const buildingsAndPowersMethods = {
             const uz = vz / vLen;
             const px = -uz;
             const pz = ux;
-            const liveNodes = getStarlinkPositions({ ...sat, progress: passEnd });
+            const liveNodes = getStarshieldPositions({ ...sat, progress: passEnd });
 
             sat.active = false;
             sat.progress = 0;
@@ -1439,12 +1439,12 @@ export const buildingsAndPowersMethods = {
                 'recon',
                 dropCx,
                 dropCz,
-                'STARLINK DEORBITING — ATMOSPHERIC BURN-UP',
+                'STARSHIELD DEORBITING — ATMOSPHERIC BURN-UP',
                 'sat_burnup',
                 6.0
               );
               this.popups.push({
-                text: 'STARLINK ARRAY DEORBITING — ATMOSPHERIC BURN-UP',
+                text: 'STARSHIELD ARRAY DEORBITING — ATMOSPHERIC BURN-UP',
                 x: dropCx,
                 y: 12,
                 z: dropCz,
@@ -1744,7 +1744,7 @@ export const buildingsAndPowersMethods = {
         }
       }
 
-      // Orbital Launchpad reusable Starship stack -> Starlink payload -> two-stage flight & Mechazilla recovery
+      // Orbital Launchpad reusable Starship stack -> Starshield payload -> two-stage flight & Mechazilla recovery
       if (b.type === 'launchpad') {
         const st = b.rocketStage || 'empty';
         if (st === 'building_rocket' || st === 'building_sat') {
@@ -1769,7 +1769,7 @@ export const buildingsAndPowersMethods = {
               b.catchArmClose = ARM_CLOSE_READY;
               if (b.team === (this.localTeam ?? 0)) {
                 this.popups.push({
-                  text: 'STARSHIP STACK READY — LOAD STARLINK ARRAY',
+                  text: 'STARSHIP STACK READY — LOAD STARSHIELD ARRAY',
                   x: b.x,
                   y: b.y + 4.4,
                   z: b.z,
@@ -1787,7 +1787,7 @@ export const buildingsAndPowersMethods = {
               b.catchArmClose = ARM_CLOSE_ARMED;
               if (b.team === (this.localTeam ?? 0)) {
                 this.popups.push({
-                  text: 'STARLINK PAYLOAD ARMED — READY TO LAUNCH',
+                  text: 'STARSHIELD PAYLOAD ARMED — READY TO LAUNCH',
                   x: b.x,
                   y: b.y + 4.6,
                   z: b.z,

@@ -1722,7 +1722,7 @@ function buildAmbientModels(): ModelMap<CpuMesh> {
   for (const sx of [-0.47, 0.47]) {
     orbitalStarship.addBox(sx, 2.0, 0, 0.24, 0.12, 0.14, M.steel);
   }
-  // Dorsal Starlink payload-bay dispenser slot (-Z face)
+  // Dorsal Starshield payload-bay dispenser slot (-Z face)
   orbitalStarship.addBox(0, 1.52, -0.39, 0.38, 0.4, 0.1, M.cyanGlow);
   // Aft & forward delta aero flaps
   for (const sx of [-1, 1]) {
